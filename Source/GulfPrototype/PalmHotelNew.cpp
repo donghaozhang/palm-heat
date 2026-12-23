@@ -994,6 +994,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
 {
     if (!bBuilt) return TEXT("the new hotel is not built");
     const double Start = FPlatformTime::Seconds(), Now = Clock();
+    auto Lap = [Last = Start]() mutable { const double T = FPlatformTime::Seconds(), Ms = (T - Last) * 1000.; Last = T; return Ms; };
     const FVector Hit = ToWorld.InverseTransformPosition(Where);
     const double Reach = FMath::Clamp(double(Radius), 100., 900.);
     const FBox Whole(FVector(-80., -80., 0.), FVector(HouseW + 80., HouseL + 80., HouseH));
@@ -1026,6 +1027,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
         Fracture(Which, Layer, SizeAt, 1500, Made);
         Cut += Made.Num();
     }
+    const double CutMs = Lap();
 
     TArray<int32> Torn1;
     int32 Shards = 0;
@@ -1096,13 +1098,18 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
         PassFor(MakeBody({ I }, FTransform::Identity, P.C, V, W), .1 + .12 * Rng.FRand());
         ++MadeNow;
     }
+    const double BodyMs = Lap();
     Connect();
     Weigh();
+    const double WeighMs = Lap();
     if (Hits.Num() == CollapseAt) LoseCorners();
     DropTheUnheld(Now, Hit);
-    MakeCracks(Hits.Last());
+    const double FallMs = Lap();
     RebuildDirty();
+    const double BuildMs = Lap();
+    MakeCracks(Hits.Last());
     MakeBars();
+    const double DressMs = Lap();
 
     Heard.Panes(this, Where, Shards);
     for (UStaticMeshComponent* Card : Cards) if (Card && FVector::Dist(Card->GetRelativeLocation(), Hit) < 620.) Card->SetVisibility(false);
@@ -1116,7 +1123,8 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     Cloud.Burst(ToWorld.TransformPosition(Hit - Inward * 90. - FVector(0., 0., 220.)), Out * 180. - FVector(0., 0., 330.), 260.f, 45, Rng);
     for (int32 K = 0; K < 6; ++K)
         PuffsToCome.Add({ Now + .8 + .22 * K, FVector(Hit.X, Hit.Y, 20.) - Inward * Rng.FRandRange(60.f, 380.f) + FVector(Rng.VRand().GetSafeNormal2D()) * Rng.FRandRange(50.f, 380.f), Rng.FRandRange(1.2f, 2.2f), 0, 0.f });
-    const FString Result = FString::Printf(TEXT("hit=%d local=(%.0f,%.0f,%.0f) cut=%d torn=%d bodies=%d panes=%d falls=%d limit=%.2f %s ms=%.0f"), Hits.Num(), Hit.X, Hit.Y, Hit.Z, Cut, Torn1.Num(), MadeNow, Shards, Falls.Num(), Limit, *Facts(), (FPlatformTime::Seconds() - Start) * 1000.);
+    const FString Result = FString::Printf(TEXT("hit=%d local=(%.0f,%.0f,%.0f) cut=%d torn=%d bodies=%d panes=%d falls=%d limit=%.2f %s cut_ms=%.0f body_ms=%.0f weigh_ms=%.0f fall_ms=%.0f build_ms=%.0f dress_ms=%.0f ms=%.0f"), Hits.Num(), Hit.X, Hit.Y, Hit.Z, Cut, Torn1.Num(), MadeNow, Shards, Falls.Num(), Limit, *Facts(),
+        CutMs, BodyMs, WeighMs, FallMs, BuildMs, DressMs, (FPlatformTime::Seconds() - Start) * 1000.);
     UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_BLAST at=(%.0f,%.0f,%.0f) radius=%.0f %s"), Where.X, Where.Y, Where.Z, Radius, *Result);
     return Result;
 }

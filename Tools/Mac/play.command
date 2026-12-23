@@ -10,7 +10,7 @@ FPS=30           # 帧率上限，0 是不限。不限时平均 35 帧左右，�
 # 整个文件夹可以搬走；名字里别带英文逗号、右括号、$ 和双引号，引擎会读错存放位置。
 D="${0:A:h}"; N=GulfPrototype-Mac-Shipping; A="$D/app/Palm Heat.app"; X="$A/Contents/MacOS/$N"
 [ -x "$X" ] || { echo "没找到游戏。请把 Palm Heat.app 放到这里：$D/app/"; exit 1; }
-if pgrep -x "$N" >/dev/null; then echo "游戏已经开着了，点程序坞里的 Palm Heat 图标就能过去。"; exit 0; fi
+if pgrep -x "$N" >/dev/null; then echo "游戏已经开着了，点程序坞里的 Palm Heat 图标就能过去。程序坞里没有的话，是自动测试在后台跑，一般几分钟就完。要是一直不完，在终端执行 pkill -x $N 关掉它，再重新打开。"; exit 0; fi
 H="$D/home/Library"; C="$H/Application Support/Epic/Unreal Engine/Engine/Config"; G="$D/user/Saved/Config/Mac"
 mkdir -p "$C" "$G" "$H/Preferences" "$H/Caches" "$D/home/Documents" "$D/logs" || { echo "这个文件夹写不进去，看看硬盘是不是没接好：$D"; exit 1; }
 
@@ -43,10 +43,13 @@ FrameRateLimit=$FPS" > "$G/GameUserSettings.ini"
 echo "正在打开 Palm Heat。先是黑屏读图，半分钟到一分钟；第一次打开系统要先验证，可能要三四分钟。"
 echo "退出：Command-Q。玩的时候别关这个终端窗口。"
 export CFFIXED_USER_HOME="$D/home"
+# 自动测试用：给了 BACKGROUND（后台插件的位置，见 playtest.py），游戏就一直待在后台，不抢屏幕。
+# 平时玩则用正常优先级；不写这一句，zsh 会把放到后面的程序都降级，电脑忙的时候游戏先变慢。
+if [ -n "$BACKGROUND" ]; then export DYLD_INSERT_LIBRARIES="$BACKGROUND"; else setopt no_bg_nice; fi
 "$X" -neverfirst -UserDir="$D/user" "$@" >"$D/logs/last.txt" 2>&1 & P=$!
 
 # 这样启动时窗口不会自己到最前面。等系统登记好这个程序，再把它叫到前面，最多试 15 次。
-if [ -z "$NOFRONT" ]; then
+if [ -z "$BACKGROUND" ]; then
   for i in {1..500}; do kill -0 $P 2>/dev/null || break; lsappinfo find pid=$P 2>/dev/null | grep -q ASN && break; sleep 0.5; done
   for i in {1..15}; do
     kill -0 $P 2>/dev/null || break
@@ -56,3 +59,4 @@ if [ -z "$NOFRONT" ]; then
 fi
 wait $P; R=$?
 [ $R -eq 0 ] && echo "游戏已退出，这个窗口可以关了。" || echo "游戏不是正常退出的（代码 $R）。"
+exit $R

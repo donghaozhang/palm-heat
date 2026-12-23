@@ -2374,8 +2374,9 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                 {
                     if (Now) Now->DestroyComponent();
                     GExitPlate.Reset();
-                    GetWorldTimerManager().ClearTimer(GExitPlateTimer);
                     UE_LOG(LogTemp, Display, TEXT("PALM_EXITPLAN2 id=%s roof_plate=off"), *ModelId);
+                    // Last on purpose: clearing the timer destroys this lambda and the this it captured.
+                    GetWorldTimerManager().ClearTimer(GExitPlateTimer);
                 }
             }), .2f, true);
         }

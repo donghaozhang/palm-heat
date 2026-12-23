@@ -781,7 +781,7 @@ bool AGulfHUD::LauncherReticle(float W, float H, float S)
 {
     auto* PC = Cast<APalmController>(GetOwningPlayerController());
     AGulfCharacter* Hero = PC ? Cast<AGulfCharacter>(PC->GetPawn()) : nullptr;
-    if (!Canvas || !Hero || !FPalmWeaponWheel::Enabled()) return false;
+    if (!Canvas || !Hero || !Hero->InputEnabled() || !FPalmWeaponWheel::Enabled()) return false;
     FPalmWheelView View;
     Hero->GetWheelView(View);
     if (!View.bReticle) return false;

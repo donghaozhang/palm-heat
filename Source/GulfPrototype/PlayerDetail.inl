@@ -83,7 +83,7 @@
             Sprite(Lit ? TEXT("hud_lit") : TEXT("hud_dim"),
                 3724.f - (StarCount - 1 - I) * 74.f - Size * 0.5f, 110.f - Size * 0.5f, Size, Size, Lit ? Glow : 1.f);
         }
-        if (Escape >= 0.f) Text(FString::Printf(TEXT("Hiding  ·  %d s"), FMath::CeilToInt(Escape)), 3776, 196, 34, 0xFFFFFF, 1.f, 2);
+        if (Escape >= 0.f) Text(FString::Format(*PalmText::T(TEXT("Hiding  ·  {0} s")), {FMath::CeilToInt(Escape)}), 3776, 196, 34, 0xFFFFFF, 1.f, 2);
 
         int32 Message = -1;
         float SpeechAge = 999.f;

@@ -5,6 +5,7 @@
 #include "PalmMotion.h"
 #include "PalmGroundFinish.h"
 #include "PalmMap.h"
+#include "PalmText.h"
 
 #include "PalmMapBeachMM.h"
 
@@ -66,6 +67,7 @@ TSharedRef<FCompositeFont> PalmFont(const TCHAR* Filename)
     Cyrillic.CharacterRanges.Add(FInt32Range::Inclusive(0x0400,0x052F));
     Cyrillic.Typeface.AppendFont(NAME_None,FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Regular.ttf"),
         EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+    PalmText::AddHan(*Font);
     return Font;
 }
 }
@@ -74,7 +76,7 @@ void AGulfHUD::Label(const FString& Value,float X,float Y,float Scale,FLinearCol
     static const auto Heading=PalmFont(TEXT("Anton-Regular.ttf"));
     static const auto Body=PalmFont(TEXT("BarlowCondensed-SemiBold.ttf"));
     const FSlateFontInfo Font(Scale>=2.f?Heading:Body, FMath::Max(8.f,16.f*Scale));
-    FCanvasTextItem T(FVector2D(X,Y),FText::FromString(Value),Font,Color);
+    FCanvasTextItem T(FVector2D(X,Y),FText::FromString(PalmText::T(Value)),Font,Color);
 
     T.Font=GEngine->GetMediumFont();
     T.bCentreX=Center;

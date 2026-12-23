@@ -1398,7 +1398,7 @@ void APalmBlastFxActor::Tick(float Dt)
             Mesh->SetWorldScale3D(FVector(Row.Size * FMath::Clamp(Share, .001f, 1.f)));
 
             if (Row.bFace && Camera)
-                Mesh->SetWorldRotation(FRotationMatrix::MakeFromZ(Camera->GetCameraLocation() - Mesh->GetComponentLocation()).Rotator());
+                Mesh->SetWorldRotation(FRotationMatrix::MakeFromZX(Camera->GetCameraLocation() - Mesh->GetComponentLocation(), Row.Up).Rotator());
         }
     }
     if (Age >= Life) Destroy();

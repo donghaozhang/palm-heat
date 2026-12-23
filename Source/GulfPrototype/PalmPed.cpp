@@ -111,11 +111,12 @@ void APalmPed::Alarm(const FVector& Location)
     ReplyState = EReplyState::None;
     FVector Away=(GetActorLocation()-Location).GetSafeNormal2D();
     if (Away.IsNearlyZero()) Away=Along;
+    const bool bOnHisWay=FleeLeft>0.f && ((Goal-GetActorLocation())|Away)>300.;        // perhaps round a wall: the next shot must not turn him against it again
     if (FleeLeft<=0.f) { LastPosition=GetActorLocation(); ThinkTimer=.37f; }
     bFollowing=false; FleeLeft=6.f+Index%7; Phase=0.f;
     const float Pace=360.f+(Index%6)*18.f;      // a run, not the jog he had: nobody jogs away from gunfire
     GetCharacterMovement()->MaxWalkSpeed=Pace;
-    Goal=GetActorLocation()+Away*FMath::Min(FleeLeft*Pace,3500.f);
+    if (!bOnHisWay) Goal=GetActorLocation()+Away*FMath::Min(FleeLeft*Pace,3500.f);
 }
 
 bool APalmPed::Scream(float Delay)

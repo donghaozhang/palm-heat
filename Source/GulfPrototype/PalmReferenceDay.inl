@@ -18,11 +18,13 @@ struct FReferenceDay
     float LobbyBias = -.2f;
     float LobbyGlow = 2.9f;
     float LobbyWeight = 0.f;
+    float Daylight = 1.f;       // 0 = a night with its own moon and sky: lamps and explosions are what they are in the dark
 
     explicit FReferenceDay(const FLookPreset& Preset)
     {
         LookNum(Preset, TEXT("PuddleNormal"), PuddleNormal);
         LookNum(Preset, TEXT("LocalLamps"), LocalLamps);
+        LookNum(Preset, TEXT("Daylight"), Daylight);
         LookNum(Preset, TEXT("WalkAlbedo"), Ground.WalkAlbedo);
         LookNum(Preset, TEXT("RoadAlbedo"), Ground.RoadAlbedo);
         LookNum(Preset, TEXT("RoadRoughness"), Ground.RoadRoughness);

@@ -1,3 +1,6 @@
+#include "Containers/Queue.h"
+#include "Modules/ModuleManager.h"
+#include "Tasks/Task.h"
 #include "PalmSpriteAtlas.inl"
 
 bool PalmClipLook();
@@ -13,6 +16,10 @@ struct FDetailHUD
     AGulfCharacter* Hero = nullptr;
     APalmVehicle* Car = nullptr;
     TMap<FName, TStrongObjectPtr<UTexture2D>> Atlas;
+    struct FCooked { FName Name; FImage Image; };
+    TQueue<FCooked> Cooked;
+    UE::Tasks::FTask Reading;
+    std::atomic<bool> bLeaving{false};
     double Now = 0., StartAt = -1., HitAt = -1., LobbyAt = -1., DefeatAt = -1., BoardAt = -1.;
     bool bScenario = false;
     int32 Stars = 0;
@@ -24,13 +31,37 @@ struct FDetailHUD
         int32 Clip = 0;
         FParse::Value(FCommandLine::Get(), TEXT("-PalmClipPolice="), Clip);
         bScenario = Clip == 1 && PalmClipLook();
-        const FString Dir = FPaths::ProjectDir() / TEXT("Resources/PalmDetail");
-        for (const auto& Sprite : PalmSprites::Layout)
+        // Reading and cutting them takes seconds, so a task does it. The module has to be there before a task can use it.
+        FModuleManager::Get().LoadModule(TEXT("ImageWrapper"));
+        Reading = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Dir = FPaths::ProjectDir() / TEXT("Resources/PalmDetail")]
         {
-            if (Sprite.bFilm && !bScenario) continue;
-            if (UTexture2D* Sheet = PalmSprites::Load(Dir, Sprite))
-                Atlas.Emplace(FName(Sprite.Name), TStrongObjectPtr<UTexture2D>(Sheet));
-        }
+            for (const auto& Sprite : PalmSprites::Layout)
+            {
+                if (bLeaving) return;
+                if (Sprite.bFilm && !bScenario) continue;
+                FCooked Next;
+                Next.Name = Sprite.Name;
+                if (PalmSprites::Cook(Dir, Sprite, Next.Image)) Cooked.Enqueue(MoveTemp(Next));
+            }
+        }, UE::Tasks::ETaskPriority::BackgroundNormal);
+    }
+    ~FDetailHUD()
+    {
+        bLeaving = true;
+        Reading.Wait();
+    }
+
+    /** Makes textures of the pictures that are ready: a few a frame, so that no frame waits for them. */
+    void TakePictures()
+    {
+        if (!Reading.IsValid()) return;
+        const bool bLast = Reading.IsCompleted();       // asked first: what it left behind is then all there is
+        FCooked Next;
+        for (int32 I = 0; I < 2 && Cooked.Dequeue(Next); ++I)
+            if (UTexture2D* Sheet = FImageUtils::CreateTexture2DFromImage(Next.Image))
+                Atlas.Emplace(Next.Name, TStrongObjectPtr<UTexture2D>(Sheet));
+        if (!bLast || !Cooked.IsEmpty()) return;
+        Reading = {};
         UE_LOG(LogTemp, Display, TEXT("PALM_DETAIL icons=%d scenario=%d"), Atlas.Num(), bScenario);
     }
 
@@ -103,6 +134,7 @@ struct FDetailHUD
         Target = &Canvas;
         PC = &Controller;
         Now = Hud->GetWorld()->GetTimeSeconds();
+        TakePictures();
         if (Hero != PC->GetHero())
         {
             Hero = PC->GetHero();

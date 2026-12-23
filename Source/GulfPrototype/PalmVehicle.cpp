@@ -632,9 +632,10 @@ void APalmVehicle::SetupPlayerInputComponent(UInputComponent* In)
     In->BindAxisKey(EKeys::MouseY,this,&APalmVehicle::LookVertical);
     In->BindKey(EKeys::F,IE_Pressed,this,&APalmVehicle::ExitPressed);
     In->BindKey(EKeys::SpaceBar,IE_Pressed,this,&APalmVehicle::SetBrake);
-    In->BindKey(EKeys::SpaceBar,IE_Released,this,&APalmVehicle::ReleaseBrake);
+    // Letting go counts in the pause as well: otherwise the hand brake is still on after it.
+    In->BindKey(EKeys::SpaceBar,IE_Released,this,&APalmVehicle::ReleaseBrake).bExecuteWhenPaused=true;
     In->BindKey(EKeys::LeftControl,IE_Pressed,this,&APalmVehicle::SetDescend);
-    In->BindKey(EKeys::LeftControl,IE_Released,this,&APalmVehicle::ReleaseDescend);
+    In->BindKey(EKeys::LeftControl,IE_Released,this,&APalmVehicle::ReleaseDescend).bExecuteWhenPaused=true;
     In->BindKey(EKeys::H,IE_Pressed,this,&APalmVehicle::Horn);
     In->BindKey(EKeys::Home,IE_Pressed,this,&APalmVehicle::CenterView);
     if (UPalmCarGrenade::Asked()) In->BindKey(EKeys::G,IE_Pressed,this,&APalmVehicle::GrenadePressed);

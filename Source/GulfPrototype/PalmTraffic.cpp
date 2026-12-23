@@ -1624,8 +1624,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (Player && Player->PlayerCameraManager)
             {
                 const float Away = float(FVector::Dist(Player->PlayerCameraManager->GetCameraLocation(), V.GetActorLocation()));
-                Volume = .7f * FMath::Square(FMath::Clamp(1.f - Away / 9000.f, 0.f, 1.f));
-                if (Volume > .01f) V.PlayCue(TEXT("car_horn_short"), Volume);
+                Volume = Away < 13000.f ? .6f : 0.f;                  // UPalmSound makes it fainter with the distance
+                if (Volume > 0.f) V.PlayCue(TEXT("car_horn_short"), Volume);
             }
         }
         if (GPalmTrafficLog != 0) UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC horn car=%s t=%.1f why=%s volume=%.2f at=(%.0f,%.0f)"),

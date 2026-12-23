@@ -218,6 +218,45 @@ struct FDetailHUD
 #include "PlayerDetail.inl"
 #include "DashDetail.inl"
 
+    /** The rim of the picture glows red on the side a blow came from, and faintly all round while he is nearly down. */
+    void DrawHurt()
+    {
+        FVector From;
+        const float Blow = Hero->HurtShown(From);
+        const float Low = Hero->GetHealth() < 25.f ? .15f + .06f * FMath::Sin(float(FMath::Fmod(Now, 60.)) * 4.4f) : 0.f;
+        if ((Blow <= 0.f && Low <= 0.f) || !Target->DefaultTexture || !PC->PlayerCameraManager) return;
+        const FVector Way = FRotator(0., PC->PlayerCameraManager->GetCameraRotation().Yaw, 0.).UnrotateVector(From);    // X is ahead, Y to the right
+        const bool bOneSide = !From.IsNearlyZero();
+        auto Side = [&](double Toward) { return Low + .6f * Blow * (bOneSide ? .25f + .75f * FMath::Max(0.f, float(Toward)) : .75f); };
+        const float Top = Side(Way.X), Right = Side(Way.Y), Bottom = Side(-Way.X), Left = Side(-Way.Y);
+
+        // Eight points round the rim, each with its own strength, and two rings inwards from them: no steps and no seams at the corners.
+        const float W = Target->ClipX, H = Target->ClipY, D = H * .2f;
+        const float Glow[8] = {(Left + Top) * .5f, Top, (Top + Right) * .5f, Right, (Right + Bottom) * .5f, Bottom, (Bottom + Left) * .5f, Left};
+        const FVector2D Rim[8] = {{0, 0}, {W * .5f, 0}, {W, 0}, {W, H * .5f}, {W, H}, {W * .5f, H}, {0, H}, {0, H * .5f}};
+        const FVector2D In[8] = {{D, D}, {0, D}, {-D, D}, {-D, 0}, {-D, -D}, {0, -D}, {D, -D}, {D, 0}};
+        const float Deep[3] = {0.f, .4f, 1.f}, Fade[3] = {1.f, .36f, 0.f};
+        TArray<FCanvasUVTri> Tris;
+        auto Put = [&](int32 A, int32 RingA, int32 B, int32 RingB, int32 C, int32 RingC)
+        {
+            FCanvasUVTri& T = Tris.AddDefaulted_GetRef();
+            T.V0_Pos = Rim[A] + In[A] * Deep[RingA];
+            T.V1_Pos = Rim[B] + In[B] * Deep[RingB];
+            T.V2_Pos = Rim[C] + In[C] * Deep[RingC];
+            T.V0_Color = Ink(0xc0101c, Glow[A] * Fade[RingA]);
+            T.V1_Color = Ink(0xc0101c, Glow[B] * Fade[RingB]);
+            T.V2_Color = Ink(0xc0101c, Glow[C] * Fade[RingC]);
+        };
+        for (int32 Ring = 0; Ring < 2; ++Ring)
+            for (int32 I = 0; I < 8; ++I)
+            {
+                Put(I, Ring, (I + 1) % 8, Ring, (I + 1) % 8, Ring + 1);
+                Put(I, Ring, (I + 1) % 8, Ring + 1, I, Ring + 1);
+            }
+        FCanvasTriangleItem Item(Tris, Target->DefaultTexture->GetResource());
+        Item.BlendMode = SE_BLEND_Translucent;
+        Target->DrawItem(Item);
+    }
     void Draw(AGulfHUD& Owner, UCanvas& Canvas, APalmController& Controller)
     {
         Hud = &Owner;
@@ -259,6 +298,7 @@ struct FDetailHUD
         FPalmWheelView Wheel;
         Hero->GetWheelView(Wheel);
         Clear = 1.f - Wheel.Alpha;
+        if (!PalmClipLook()) DrawHurt();
         DrawPlayer();
         DrawMap();
         if (!Hero->IsWeaponWheelOpen()) DrawDash();

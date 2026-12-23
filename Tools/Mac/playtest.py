@@ -256,7 +256,6 @@ class Player:
             elif what == 'say': say(*rest)
             elif what == 'loop':
                 for _ in range(rest[0]): self.play(rest[1])
-            else: raise Stop(f'剧本里有不认识的步骤：{what}')
 
 
 def starter(options):
@@ -266,8 +265,18 @@ def starter(options):
             if '$BACKGROUND' in file.read(): return path
 
 
+def mistakes(steps):
+    """剧本里写错的键名和步骤。"""
+    for what, *rest in steps:
+        if what in ('down', 'up', 'tap'): yield from (f'没有 {name} 这个键' for name in rest if name not in KEYS)
+        elif what == 'loop': yield from mistakes(rest[1])
+        elif what not in ('wait', 'shot', 'meas', 'cmd', 'say'): yield f'没有 {what} 这种步骤'
+
+
 def trouble(options, extra, plan):
     """跑不了的原因。都没问题就是 None。"""
+    wrong = '，'.join(dict.fromkeys(mistakes(plan)))
+    if wrong: return f'剧本写错了：{wrong}。能用的键：{" ".join(KEYS)}'
     if not os.path.exists(options.game):
         return f'没找到游戏：{options.game}。用 --dir 指到放着 play.command 和 app/ 的文件夹'
     if not options.no_fix and not starter(options):

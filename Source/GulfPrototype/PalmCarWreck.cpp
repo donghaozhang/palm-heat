@@ -46,6 +46,7 @@ void UPalmCarWreck::Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDo
     const auto& Col = Lod.VertexBuffers.ColorVertexBuffer;
     const int32 Count = int32(Pos.GetNumVertices()), Uvs = FMath::Clamp(int32(Tan.GetNumTexCoords()), 1, 4);
     if (Count == 0 || !Pos.GetVertexData()) { UE_LOG(LogTemp, Warning, TEXT("PALM_WRECK no vertices of %s"), *Mesh->GetName()); return; }
+    Kept.AddUnique(Mesh);    // the car shows its own bent copies from now on, and Make still reads this one's materials
     const FVector Offset = From->GetRelativeLocation();
     TArray<FVert> All;
     All.SetNum(Count);

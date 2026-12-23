@@ -1814,6 +1814,7 @@ void UPalmHotelNew::Crumbs(const FVector& Where, int32 Count, double Spread, con
     {
         FCrumb C;
         C.X = ToWorld.TransformPosition(Where + FVector(Rng.VRand()) * Spread * FMath::Pow(Rng.FRand(), .5f));
+        C.From = C.X;
         C.V = ToWorld.TransformVectorNoScale(Push * Rng.FRandRange(.3f, 1.3f) + FVector(Rng.VRand()) * Speed * Rng.FRandRange(.2f, 1.f));
         C.W = FVector(Rng.VRand()) * Rng.FRandRange(2.f, 16.f);
         C.Q = FRotator(Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.f, 360.f)).Quaternion();
@@ -1833,14 +1834,18 @@ void UPalmHotelNew::TendCrumbs(float Dt)
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmHotelNewCrumb), false);
     FCollisionObjectQueryParams What(ECC_WorldStatic);
     What.AddObjectTypesToQuery(ECC_WorldDynamic);
-    for (FCrumb& C : Small)
+    const double Street = ToWorld.GetLocation().Z;
+    for (int32 I = 0; I < Small.Num(); ++I)
     {
+        FCrumb& C = Small[I];
         if (!C.bLive) continue;
         C.V += G * Dt;
         const FVector To = C.X + C.V * Dt;
         FHitResult Hit;
         const double Half = 4. * FMath::Min3(C.S.X, C.S.Y, C.S.Z);
-        if (World->LineTraceSingleByObjectType(Hit, C.X, To + C.V.GetSafeNormal() * Half, What, Query))
+        // Each looks for what it hits every third frame, back from where it last looked, and in the frame it reaches the street.
+        const bool bLook = (GFrameCounter + I) % 3 == 0 || (C.X.Z >= Street && To.Z < Street);
+        if (bLook && World->LineTraceSingleByObjectType(Hit, C.From, To + C.V.GetSafeNormal() * Half, What, Query))
         {
             C.X = Hit.ImpactPoint + Hit.ImpactNormal * Half;
             const double In = FVector::DotProduct(C.V, Hit.ImpactNormal);
@@ -1849,7 +1854,8 @@ void UPalmHotelNew::TendCrumbs(float Dt)
             if ((++C.Bounces > 5 && Hit.ImpactNormal.Z > .1) || C.Bounces > 40 || (Hit.ImpactNormal.Z > .3 && C.V.Size() < 60.)) C.bLive = false;
         }
         else C.X = To;
-        if (C.X.Z < ToWorld.GetLocation().Z - 400.) C.bLive = false;
+        if (bLook) C.From = C.X;
+        if (C.X.Z < Street - 400.) C.bLive = false;
         const double Turn = C.W.Size() * Dt;
         if (Turn > 1.e-4) C.Q = FQuat(C.W.GetSafeNormal(), Turn) * C.Q;
         CrumbParts[C.Kind]->UpdateInstanceTransform(C.Slot, FTransform(C.Q, C.X, FVector(C.S)), true, false, true);

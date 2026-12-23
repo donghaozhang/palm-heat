@@ -2,6 +2,8 @@
 #include "PalmCarGrenade.h"
 #include "PalmCarWreck.h"
 #include "PalmWantedNow.h"
+#include "PalmImpactFeedback.h"
+#include "PalmPed.h"
 #include "PalmPoliceNear.h"
 #include "PalmSound.h"
 #include "PalmVehicleCabin.h"
@@ -45,9 +47,16 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Sound/SoundBase.h"
+#include "TimerManager.h"
 
 namespace
 {
+// A car against somebody on foot, in cm/s. Below HurtFrom he is only pushed out of the way; at FellsAt one blow takes all a passer-by has.
+constexpr float HurtFrom = 333.f, FellsAt = 1250.f;
+// A driver of the traffic still waits behind somebody he touches slower than this; the player's car never gets stuck on a person.
+constexpr float TouchOnly = 120.f;
+constexpr float PersonKg = 75.f;
+
 struct FPartDescription { FName Name; FVector Offset; };
 struct FModelDescription
 {
@@ -972,6 +981,20 @@ void APalmVehicle::DriveRoad(float Dt)
         AddActorWorldOffset((Road.Velocity + FVector(0, 0, VerticalSpeed)) * Unused, true, &Hit);
     }
 
+    for (int32 People = 0; People < 3 && Hit.bBlockingHit && Hit.ImpactNormal.Z <= .55f; ++People)
+    {
+        ACharacter* Person = Cast<ACharacter>(Hit.GetActor());
+        const FVector N = Hit.ImpactNormal.GetSafeNormal2D();
+        const float Closing = -FVector::DotProduct(Road.Velocity, N);
+        if (!Person || Closing < (Driver ? 1.f : TouchOnly)) break;
+        const FVector Before = Road.Velocity;
+        Knock(*Person, Hit, N, Closing);
+        Road.ApplyChassisImpulse((Road.Velocity - Before) * 4.f, Forward, Right);
+        Unused *= 1.f - Hit.Time;
+        Hit = FHitResult();
+        AddActorWorldOffset((Road.Velocity + FVector(0, 0, VerticalSpeed)) * Unused, true, &Hit);
+    }
+
     if (Hit.bBlockingHit && Hit.ImpactNormal.Z > .55f) UPalmMapBeachPalms::WallForCar(*this, Hit, FVector(0., 0., VerticalSpeed * Unused));
 
     if (Hit.bBlockingHit && FPalmBeachCar::Street(GetWorld())) FPalmBeachCar::Met(*this, Hit);
@@ -1013,8 +1036,6 @@ void APalmVehicle::DriveRoad(float Dt)
 
         {
             const float ImpactSpeed = -FVector::DotProduct(Road.Velocity, Hit.ImpactNormal.GetSafeNormal2D());
-            if (Driver && Cast<ACharacter>(Hit.GetActor()) && ImpactSpeed > 560.f)
-                UGameplayStatics::ApplyDamage(Hit.GetActor(), FMath::Clamp(ImpactSpeed * .026f, 10.f, 78.f), Controller, this, nullptr);
             auto* Other = Cast<APalmVehicle>(Hit.GetActor());
             const bool bPedestrian = Cast<ACharacter>(Hit.GetActor()) != nullptr;
 
@@ -1063,6 +1084,60 @@ void APalmVehicle::DriveRoad(float Dt)
             Driver != nullptr, Road.Velocity, PkHeld);
 
     Speed = FVector::DotProduct(Road.Velocity, GetActorForwardVector());
+}
+
+void APalmVehicle::Knock(ACharacter& Person, const FHitResult& Hit, const FVector& Normal, float Closing)
+{
+    // For a moment the two pass through each other: he would shiver against the box of the car, and the car would stop dead at him.
+    Hull->IgnoreActorWhenMoving(&Person, true);
+    Person.GetCapsuleComponent()->IgnoreActorWhenMoving(this, true);
+    FTimerHandle Later;
+    GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateUObject(this, &APalmVehicle::MeetAgain, TWeakObjectPtr<ACharacter>(&Person)), 1.f, false);
+
+    APalmPed* Ped = Cast<APalmPed>(&Person);
+    const FVector There = Person.GetActorLocation();
+    const FVector Across = GetActorRightVector().GetSafeNormal2D();
+    const FVector Side = Across * (FVector::DotProduct(There - GetActorLocation(), Across) < 0. ? -1. : 1.);
+    float Damage = 0.f;
+    if (Closing >= HurtFrom)
+    {
+        const FVector2f Least(HurtFrom, FellsAt), Harm = Ped ? FVector2f(25.f, 110.f) : FVector2f(12.f, 60.f);
+        Damage = FMath::GetMappedRangeValueClamped(Least, Harm, Closing);
+        UGameplayStatics::ApplyDamage(&Person, Damage, Controller, this, nullptr);
+        UPalmSound::Play(this, TEXT("body_fall"), Hit.ImpactPoint, .8f);
+        if (auto* Feedback = GetWorld()->GetSubsystem<UPalmImpactFeedback>()) Feedback->CarImpact(Hit.ImpactPoint, Normal, Closing * .5f, 0.f, false, Controller);
+    }
+    UCharacterMovementComponent* Legs = Person.GetCharacterMovement();
+    const bool bDown = Legs->MovementMode == MOVE_None;
+    if (!bDown)
+    {
+        const FVector Push = -Normal * FMath::Min(Closing, 900.f) + Side * 240.f;
+        if (Damage > 0.f) Person.LaunchCharacter(Push + FVector(0, 0, 150.f), true, true);
+        else Legs->Velocity = Push;
+        if (Ped) Ped->Alarm(There - Side * 200.f);
+    }
+    const float Kmh = GetSpeedKmh();
+    Road.Velocity += Normal * (Closing * PersonKg / (Road.MassKg + PersonKg));
+    if (Damage > 0.f)
+        UE_LOG(LogTemp, Display, TEXT("PALM_KNOCK person=%s car=%s player_drives=%d kmh=%.0f into_kmh=%.0f damage=%.0f down=%d kept=%.2f"), *Person.GetName(), *ModelId,
+            Driver ? 1 : 0, Kmh, Closing * .036f, Damage, bDown ? 1 : 0, GetSpeedKmh() / FMath::Max(Kmh, 1.f));
+}
+
+void APalmVehicle::MeetAgain(TWeakObjectPtr<ACharacter> Who)
+{
+    ACharacter* Person = Who.Get();
+    if (!Person) return;
+    UCapsuleComponent* Capsule = Person->GetCapsuleComponent();
+    const FVector Apart = GetActorTransform().InverseTransformPositionNoScale(Person->GetActorLocation()).GetAbs();
+    const FVector Room = Hull->GetUnscaledBoxExtent() + FVector(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+    if (Person != Driver && Apart.X < Room.X && Apart.Y < Room.Y && Apart.Z < Room.Z)
+    {
+        FTimerHandle Later;
+        GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateUObject(this, &APalmVehicle::MeetAgain, Who), .25f, false);
+        return;
+    }
+    Hull->IgnoreActorWhenMoving(Person, false);
+    Capsule->IgnoreActorWhenMoving(this, false);
 }
 
 void APalmVehicle::Drive(float Dt)

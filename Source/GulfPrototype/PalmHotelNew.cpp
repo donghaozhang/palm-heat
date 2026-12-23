@@ -1828,7 +1828,6 @@ void UPalmHotelNew::TendCrumbs(float Dt)
 {
     UWorld* World = GetWorld();
     if (!World || Dt <= 0.f) return;
-    bool Touched[4] = { false, false, false, false };
     const FVector G(0., 0., -980.);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmHotelNewCrumb), false);
     FCollisionObjectQueryParams What(ECC_WorldStatic);
@@ -1853,9 +1852,7 @@ void UPalmHotelNew::TendCrumbs(float Dt)
         const double Turn = C.W.Size() * Dt;
         if (Turn > 1.e-4) C.Q = FQuat(C.W.GetSafeNormal(), Turn) * C.Q;
         CrumbParts[C.Kind]->UpdateInstanceTransform(C.Slot, FTransform(C.Q, C.X, FVector(C.S)), true, false, true);
-        Touched[C.Kind] = true;
     }
-    for (int32 K = 0; K < 4; ++K) if (Touched[K] && CrumbParts.IsValidIndex(K) && CrumbParts[K]) { CrumbParts[K]->UpdateBounds(); CrumbParts[K]->MarkRenderStateDirty(); }
 }
 void UPalmHotelNew::Puff(const FVector& Where, float Scale, int32 Kind, float For)
 {

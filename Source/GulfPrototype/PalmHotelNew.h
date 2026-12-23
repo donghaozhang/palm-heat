@@ -12,6 +12,8 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UPhysicsConstraintComponent;
 class UPrimitiveComponent;
+struct FPalmHNMesh;
+struct FPalmHNCast;
 
 namespace PalmHN
 {
@@ -34,6 +36,7 @@ namespace PalmHN
     enum class ELayer : uint8 { Column, Beam, Slab, Brick, Inner, Ledge, Plaster, Glass, Fit, Count };
     enum class EState : uint8 { Stands, Falls, Body, Gone };
     struct FLink { int32 To; FVector At; double Area; };
+    struct FSolid;                      // what a piece collides with
     struct FPiece
     {
         TArray<FPart> Parts;
@@ -50,6 +53,7 @@ namespace PalmHN
         double Cost = 1.e9;
         FVector Shift = FVector::ZeroVector;
         FRotator Turn = FRotator::ZeroRotator;
+        mutable TSharedPtr<FSolid> Solid;       // of a standing piece, once somebody asked for it; gone with every change of its shape
     };
     struct FBatch
     {
@@ -71,6 +75,9 @@ namespace PalmHN
         bool bLive = true;
         bool bSolid = false; double LetUntil = 0., Wide = -1.; FVector Lies = FVector::ZeroVector;
     };
+    // What comes off in one lump: where its middle is, how fast it goes and turns, and how long it passes through the rest. Since: when it came
+    // off, if it is made some frames later; it then starts from where it would have been by now.
+    struct FLoose { TArray<int32> Pieces; FVector Rest, V, W; double Pass = 0., Since = 0.; FTransform At; };
     struct FFallGroup { TArray<int32> Pieces; double At = 0.; FVector Hinge = FVector::ZeroVector; FVector HingeAxis = FVector::ZeroVector; bool bHinge = false; double HingeFor = 0.; bool bLean = false; };
     struct FHit { FVector At; double Reach; double When; };
     struct FCrumb { FVector X, V, W, From; FQuat Q; FVector3f S; int32 Kind; int32 Slot; int32 Bounces; bool bLive; };
@@ -139,14 +146,19 @@ protected:
 
     FVector Rough(const FVector& P, const PalmHN::FPart& Part, ELayer Layer) const;
     float SootAt(const FVector& P) const;
-    void Emit(struct FPalmHNMesh& Out, const PalmHN::FPiece& Piece, const FVector& Origin, float Dust, bool bPose) const;
-    UStaticMesh* Finish(struct FPalmHNMesh& In, const TArray<int32>* Shapes, const FVector& Origin, double Shrink, bool bTraced);
-    void Rebuild(PalmHN::FBatch& Batch);
-    void RebuildDirty();
-    int32 MakeBody(const TArray<int32>& Which, const FTransform& At, const FVector& Rest, const FVector& V, const FVector& W);
+    // A part of the house is made in two halves: its triangles and its shapes on all threads at once (Emit, Shape and what FPalmHNCast does),
+    // and on the game thread only what has to be done there (Finish, and the component).
+    void Emit(FPalmHNMesh& Out, const PalmHN::FPiece& Piece, const FVector& Origin, float Dust, bool bPose) const;
+    TSharedPtr<PalmHN::FSolid> Shape(const PalmHN::FPiece& Piece, const FVector& Origin, double Shrink) const;
+    UStaticMesh* Finish(FPalmHNCast& In, bool bTraced);
+    UStaticMesh* Finish(const FPalmHNMesh& In);
+    void Rebuild(const TArray<int32>& Which);
+    bool RebuildDirty(double Seconds = 1.e9);       // false: there was no time for all of it
+    void MakeBodies(const TArray<PalmHN::FLoose>& New, TArray<int32>* Made = nullptr);
+    void SendOff(double Seconds);
     bool Carried(const UStaticMeshComponent* Part) const;
     void PassFor(int32 BodyIndex, double Seconds);
-    void Split(int32 BodyIndex);
+    void Split(int32 BodyIndex, TArray<PalmHN::FLoose>& Into);
     void TendBodies(double Now, float Dt);
 
     static bool Recorded();
@@ -176,6 +188,7 @@ protected:
     TMap<FString, int32> BatchNames;
     TArray<PalmHN::FBody> Bodies;
     TArray<PalmHN::FFallGroup> Falls;
+    TArray<PalmHN::FLoose> Coming;      // broken out by a hit and not made yet, the largest last: they are the next
     TArray<PalmHN::FHit> Hits;
     TArray<PalmHN::FCrumb> Small;
     TArray<PalmHN::FCrack> Cracks;

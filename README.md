@@ -20,7 +20,11 @@ For offline setup, save all six `Palm-Heat-Data-*.bin` files beside the installe
 
 The standalone Mac edition includes the compiled game and the full city. It requires Apple M2 or newer and macOS 14 or newer. Download the DMG and all four numbered parts to one folder, open `Palm-Heat-Mac.dmg` and drag **Palm Heat** to Applications. [Download the Mac installer](https://github.com/david-higgsfield/palm-heat/releases/latest)
 
-On an M4 Pro, version 1.0.1 crashed soon after the character started walking. Starting it with [play.command](Tools/Mac/play.command) avoids that and holds 30 fps. [Mac guide with every key, in Chinese](docs/mac.zh.md)
+On an M4 Pro, version 1.0.1 crashed soon after the character started walking. [play.command](Tools/Mac/play.command) avoids that and runs at 28 to 29 fps, with a 30 fps cap that keeps frame times even. Make a new folder, move **Palm Heat** into a folder named `app` inside it instead of Applications, then get the launcher by running this in Terminal from the new folder. Always start the game with `play.command`. [Mac guide with every key, in Chinese](docs/mac.zh.md)
+
+```bash
+curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Mac/play.command && chmod +x play.command
+```
 
 ## Controls
 

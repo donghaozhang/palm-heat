@@ -628,6 +628,7 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
     double Mass = 0.;
     FVector Where = FVector::ZeroVector, Pane = FVector::ZeroVector;
     const double T0 = FPlatformTime::Seconds();
+    TArray<FLoose> Loose;
     for (int32 I : Go)
     {
         FPiece& P = Pieces[I];
@@ -660,9 +661,9 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
             Crumbs(P.C, 3, Size * .35, V, 130., P.Layer == ELayer::Plaster ? 2 : P.Layer == ELayer::Brick || P.Layer == ELayer::Inner ? 1 : 0, 5.f, 13.f);
             continue;
         }
-        const int32 Body = MakeBody({ I }, FTransform::Identity, P.C, V, Wv);
-        PassFor(Body, .12 + .14 * Rng.FRand());
+        Loose.Add({ { I }, P.C, V, Wv, .12 + .14 * Rng.FRand() });
     }
+    MakeBodies(Loose);
     Torn += Go.Num();
     Heard.Panes(this, ToWorld.TransformPosition(Pane), Panes);
 

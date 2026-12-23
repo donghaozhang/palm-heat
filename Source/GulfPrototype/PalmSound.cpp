@@ -108,6 +108,11 @@ UAudioComponent* UPalmSound::Loop(USceneComponent* On, FName Name)
 
 void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float Volume, float Pitch)
 {
+    Play(World, Name, At, Volume, Pitch, ReachNum);
+}
+
+void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float Volume, float Pitch, EReach Reach)
+{
     UPalmSound* Self = Name.IsNone() ? nullptr : Of(World);
     if (!Self) return;
     FTakes& Its = Self->Takes(Name);
@@ -115,8 +120,9 @@ void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float
     if (!Num) return;
     Its.Last = Num == 1 ? 0 : Its.Last < 0 ? FMath::RandHelper(Num) : (Its.Last + 1 + FMath::RandHelper(Num - 1)) % Num;
     const bool bFlat = CVarFlat.GetValueOnGameThread() != 0;
-    UGameplayStatics::PlaySoundAtLocation(World, Its.Sounds[Its.Last], At, Volume, Pitch, 0.f, bFlat ? nullptr : Self->Falloff[Its.Reach].Get(),
-        bFlat ? nullptr : Self->Limit[Its.Reach].Get());
+    if (Reach == ReachNum) Reach = Its.Reach;
+    UGameplayStatics::PlaySoundAtLocation(World, Its.Sounds[Its.Last], At, Volume, Pitch, 0.f, bFlat ? nullptr : Self->Falloff[Reach].Get(),
+        bFlat ? nullptr : Self->Limit[Reach].Get());
 }
 
 void UPalmSound::Initialize(FSubsystemCollectionBase& Collection)

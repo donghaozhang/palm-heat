@@ -12,6 +12,7 @@ struct FDetailGround
     float RoadAlbedo = .6672f;
     float RoadRoughness = .74f;
     float WalkNormal = .6f;
+    float SeaSpecular = -1.f, SeaRoughness = .1f;       // what the sea mirrors at a flat angle; below 0 the sea stays as it is
 
     struct FSlot
     {
@@ -59,6 +60,7 @@ struct FDetailGround
         const FString Name = Parent->GetName();
         const bool bWalk = Name.Contains(TEXT("MI_Sidewalk01_Red")) || Name.Contains(TEXT("MI_SidewalkTrim")) || Name.Contains(TEXT("MI_Curbs01"));
         const bool bRoad = Name.Contains(TEXT("RoadAsphalt"));
+        const bool bSea = SeaSpecular >= 0.f && Name == TEXT("MI_Ocean");
         if (bRoad && Name.Contains(TEXT("Light")) && !Name.EndsWith(TEXT("_WT")))
         {
             if (auto* Dark = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Tileable/Roads/MI_RoadAsphalt_01.MI_RoadAsphalt_01")))
@@ -68,9 +70,15 @@ struct FDetailGround
                 return Replacement;
             }
         }
-        auto* MID = (bWalk || bRoad) ? UMaterialInstanceDynamic::Create(Parent, nullptr) : nullptr;
+        auto* MID = (bWalk || bRoad || bSea) ? UMaterialInstanceDynamic::Create(Parent, nullptr) : nullptr;
         Ground.Add(Parent, TStrongObjectPtr<UMaterialInstanceDynamic>(MID));
         if (!MID) return nullptr;
+        if (bSea)
+        {
+            MID->SetScalarParameterValue(TEXT("Water Fresnel Specular"), SeaSpecular);
+            MID->SetScalarParameterValue(TEXT("Water Fresnel Roughness"), SeaRoughness);
+            return MID;
+        }
         if (bWalk || Name.Contains(TEXT("MI_RoadAsphalt_Light_WT")))
         {
             const float K = bWalk ? WalkAlbedo : RoadAlbedo;

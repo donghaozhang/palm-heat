@@ -1246,6 +1246,22 @@ void FPalmDriveCamState::CabinHead(APalmVehicle& V, FPalmDriveCamState& S, bool 
     }
 }
 
+// Without this the chase arm of every car in the city would feel for walls behind it each frame.
+void APalmVehicle::BecomeViewTarget(APlayerController* PC)
+{
+    Super::BecomeViewTarget(PC);
+    Boom->SetComponentTickEnabled(true);
+    Boom->bEnableCameraLag = false;             // at once to its place, not flying there from where it was last used
+    Boom->TickComponent(0.f, LEVELTICK_All, nullptr);
+    Boom->bEnableCameraLag = true;
+}
+
+void APalmVehicle::EndViewTarget(APlayerController* PC)
+{
+    Super::EndViewTarget(PC);
+    Boom->SetComponentTickEnabled(false);
+}
+
 void APalmVehicle::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     Super::CalcCamera(DeltaTime, OutResult);

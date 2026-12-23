@@ -111,20 +111,31 @@ K、B、U、7、8、9、0、减号、等号，还有走路时的 H，是开发�
 
 崩在 `FPalmMotionProxy::PreUpdate`。人物动画由 `UPalmMotionLibrary` 载入，只挂在这个类的默认对象上；打包版的默认对象在一个永久池子里，垃圾回收不会去看它引用了谁，于是动画被当成没人用的东西收掉，下一次起步、停步或转身就读到了已经释放的内存。
 
-解决办法是关掉那个池子：
+这份源码里已经修好，有两道保护，有一道就不会崩：
 
-```ini
-[/Script/Engine.GarbageCollectionSettings]
-gc.MaxObjectsNotConsideredByGC=0
-```
+- [PalmMotion.cpp](../Source/GulfPrototype/PalmMotion.cpp) 里，`UPalmMotionLibrary::LoadFamily` 每载入一段动画就 `AddToRoot`，告诉引擎别收它
+- [DefaultEngine.ini](../Config/DefaultEngine.ini) 里关掉那个池子：
 
-[Config/DefaultEngine.ini](../Config/DefaultEngine.ini) 里已经加上，以后重新打包的版本自带。已经装好的 1.0.1 靠 `play.command` 写进用户设置，在这里：
+  ```ini
+  [/Script/Engine.GarbageCollectionSettings]
+  gc.MaxObjectsNotConsideredByGC=0
+  ```
+
+源码的改动要重新打包才有。现成的 1.0.1 用的是第二道，由 `play.command` 写进用户设置，在这里：
 
 `<家目录>/Library/Application Support/Epic/Unreal Engine/Engine/Config/UserEngine.ini`
 
 中间的 `Epic` 这一级不能少。写在 `-UserDir` 下面的 `Engine.ini` 没用，游戏正常退出时会把它删掉。
 
-验证方法：同一套走、停、转身的动作，不加这条设置走了 3 秒就崩，加上之后连续 246 秒没事。
+用 1.0.1 成品验证，每次都是同一套走、停、转身：
+
+| 情况 | 结果 |
+| --- | --- |
+| 什么都不加 | 进城时 131 段动画已经被收走 68 段，走了 6 秒就崩 |
+| 游戏运行时，在内存里补上 `AddToRoot` 那一步 | 一段都没被收走，81 秒跑完没崩 |
+| 只加关池子的设置 | 跑了两次，246 秒和 82 秒，都没崩 |
+
+改过的 C++ 用 5.9 预览版编译通过，还没有用 5.8 重新打包试过。
 
 ## 自动试玩，在后台跑
 

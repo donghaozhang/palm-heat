@@ -62,6 +62,7 @@ private:
     void StartPlay();
     void MenuUp();
     void MenuDown();
+    void MoveRow(int32 Step);
     void MenuLeft();
     void MenuRight();
     void MenuClick();

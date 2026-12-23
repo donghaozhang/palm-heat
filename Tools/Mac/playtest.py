@@ -89,19 +89,18 @@ def capture(window, path):
     run('screencapture', '-x', '-o', '-l', str(window), path)
 
 
-def brightness(path):
-    """画面的平均亮度，0 到 255。缩成 8x8，去掉最上面两行（标题栏）再算。"""
+def colours(path):
+    """画面缩成 32x32 以后的颜色，去掉最上面两行（标题栏）。没截到就是空的。"""
     small = path + '.bmp'
-    run('sips', '-s', 'format', 'bmp', '-z', '8', '8', path, '--out', small)
+    run('sips', '-s', 'format', 'bmp', '-z', '32', '32', path, '--out', small)
     try:
         with open(small, 'rb') as file: data = file.read()
         os.remove(small)
     except FileNotFoundError:
-        return 0
+        return b''
     begin, height, size = struct.unpack_from('<I', data, 10)[0], struct.unpack_from('<i', data, 22)[0], struct.unpack_from('<H', data, 28)[0] // 8
-    if height < 0: begin += 8 * 2 * size            # 负数说明从最上面一行存起
-    pixels = data[begin:begin + 8 * 6 * size]
-    return sum(value for i, value in enumerate(pixels) if i % size < 3) / (8 * 6 * 3)
+    if height < 0: begin += 32 * 2 * size           # 负数说明从最上面一行存起
+    return bytes(value for i, value in enumerate(data[begin:begin + 32 * 30 * size]) if i % size < 3)
 
 
 def gpu():
@@ -341,7 +340,7 @@ def why(options, folder, child):
 
 def wait_for_city(options, child, folder, limit=600):
     """读图时是黑屏，等到画面亮起来，返回游戏的进程号。平时半分钟，硬盘慢又没有缓存时要四五分钟。"""
-    begin, path, seen, missed = time.time(), folder + '/loading.png', False, 0
+    begin, path, seen, missed, lit = time.time(), folder + '/loading.png', False, 0, None
     while time.time() - begin < limit:
         if child.poll() is not None: raise Stop(why(options, folder, child))
         pid = game_pid(child)
@@ -352,8 +351,12 @@ def wait_for_city(options, child, folder, limit=600):
             capture(window, path); seen = True
             missed = 0 if os.path.exists(path) else missed + 1
             if missed >= 10: raise Stop('连着十次截不到游戏窗口')
-            if not missed and brightness(path) > 25:
-                os.remove(path); time.sleep(3); say(f'进城了，用了 {time.time() - begin:.0f} 秒'); return pid
+            now = colours(path)
+            if not now or sum(now) / len(now) <= 25: lit = None                 # 还是黑的
+            elif not lit: lit = time.time(), now
+            # 读图途中画面偶尔会亮一下又黑回去，碰到过。所以要亮够三秒，画面还得在动，才算进城
+            elif time.time() - lit[0] > 3 and now != lit[1]:
+                os.remove(path); say(f'进城了，用了 {time.time() - begin:.0f} 秒'); return pid
         time.sleep(.5)
     raise Stop('等了太久，画面还是黑的' if seen else '等了太久，游戏窗口一直没出来')
 

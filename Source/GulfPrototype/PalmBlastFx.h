@@ -197,7 +197,7 @@ private:
     UMaterialInterface* FlameMaterial(UMaterialInterface* Source);
     void ShapeBurst(const FPalmBlastFxPiece& Piece, class UParticleSystemComponent& Particle);
     void FadeBurst();
-    struct FGlinting { TWeakObjectPtr<class UStaticMeshComponent> Mesh; float Size = 0.f, Rise = 0.f, Hold = 0.f, Fall = 0.f; bool bFace = true, bRide = false; };
+    struct FGlinting { TWeakObjectPtr<class UStaticMeshComponent> Mesh; float Size = 0.f, Rise = 0.f, Hold = 0.f, Fall = 0.f; bool bFace = true, bRide = false; FVector Up = FMath::VRand(); };
     TArray<FGlinting> Glinting;
     TArray<TWeakObjectPtr<class UParticleSystemComponent>> Loose;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;

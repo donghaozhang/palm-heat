@@ -146,7 +146,7 @@ UPalmMapBeachLotSettings::UPalmMapBeachLotSettings()
     KeepRadius = 300.f;
 
     CalmTicks = 24;
-    MaxWaitSeconds = 100.f;
+    MaxWaitSeconds = 240.f;
 }
 
 bool UPalmMapBeachLot::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -234,6 +234,8 @@ void UPalmMapBeachLot::Tick(float DeltaTime)
     const double Now = FPlatformTime::Seconds();
     if (!bLaid)
     {
+        if (TickedAt >= 0.) Waited += FMath::Min(Now - TickedAt, .25);      // a slow disk makes one frame last ten seconds: the map is on its way then
+        TickedAt = Now;
 
         int32 Levels = 0, Pending = 0;
         for (const ULevelStreaming* Streaming : World->GetStreamingLevels())
@@ -252,9 +254,9 @@ void UPalmMapBeachLot::Tick(float DeltaTime)
             return;
         }
         if (Calm >= FMath::Max(1, Settings->CalmTicks)) Lay(*World, TEXT("arrived"));
-        else if (Now - Began > double(Settings->MaxWaitSeconds))
+        else if (Waited > double(Settings->MaxWaitSeconds))
         {
-            UE_LOG(LogTemp, Warning, TEXT("PALM_BEACH_LOT the map had not arrived after %.0f s: the lot is laid on what is there"), Settings->MaxWaitSeconds);
+            UE_LOG(LogTemp, Warning, TEXT("PALM_BEACH_LOT the map had not arrived after %.0f s (%.0f s of frames): the lot is laid on what is there"), Now - Began, Waited);
             Lay(*World, TEXT("timeout"));
         }
         return;

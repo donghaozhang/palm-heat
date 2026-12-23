@@ -242,7 +242,13 @@ void UPalmHotelLobby::Design()
                 if (S == 0)
                 {
                     if (Side == 0 && B == 0) { Wall1(R, 0, A0, A1, 70., 400., 70., 350., Wall, RoomA, BW); Win(R, 70., 400., 70., 350., 3, BF, BG, nullptr); }
-                    else if (Side == 0 && B == 1) { Wall1(R, 0, A0, A1, 640., 930., 5., 370., Wall, RoomA, BW); Win(R, 640., 930., 5., 290., 4, BF, BG, nullptr); Win(R, 640., 930., 290., 370., 2, BF, BG, nullptr); }
+                    else if (Side == 0 && B == 1)
+                    {
+                        // The way in for someone on foot: the two middle doors stand open.
+                        Wall1(R, 0, A0, A1, 640., 930., 5., 370., Wall, RoomA, BW);
+                        Win(R, 640., 712., 5., 290., 1, BF, BG, nullptr); Win(R, 858., 930., 5., 290., 1, BF, BG, nullptr);
+                        Win(R, 640., 930., 290., 370., 2, BF, BG, nullptr);
+                    }
                     else if (Side == 0) { Wall1(R, 0, A0, A1, 1070., 1430., 40., 400., Wall, RoomA, BW); Screen(R, 1070., 4., 9, 40., 9, BatchOf(TEXT("screenW"))); }
                     else if (Side == 1 && B == 2)
                     {

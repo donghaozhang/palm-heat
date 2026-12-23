@@ -3,6 +3,9 @@ void LookAround(const APawn& Pawn)
 {
     Patrols.Reset();
     Officers.Reset();
+    Pickups.Reset();
+    for (TActorIterator<APalmPickup> It(Pawn.GetWorld()); It; ++It)
+        if (!It->IsHidden()) Pickups.Add(*It);
     APalmVehicle* Ronin = nullptr;
     for (TActorIterator<APalmVehicle> It(Pawn.GetWorld()); It; ++It)
     {
@@ -186,14 +189,43 @@ void DrawMap()
         Pin(72,128,TEXT("mapcafe"));
         Pin(48,169,TEXT("mapgas"));
     }
+    /** Where a place is on the map. Past its edge it is pulled back along its line from him: to clamp each side by itself would put it
+        into a corner for nearly every direction. */
+    auto Held = [&](const FVector& At, bool& bOnMap)
+    {
+        const FVector2D Him(496., 1894.), Off = Project(At.X*.01, At.Y*.01) - Him;
+        const double Reach = FMath::Min(360. / FMath::Max(1., FMath::Abs(Off.X)), (Off.Y < 0. ? 274. : 130.) / FMath::Max(1., FMath::Abs(Off.Y)));
+        bOnMap = Reach >= 1.;
+        return Him + Off * FMath::Min(1., Reach);
+    };
+    if (!bScenario)
+    {
+        // What lies about to be picked up. When he is hurt, the way to the nearest medkit stays at the edge.
+        const APalmPickup* Cure = nullptr;
+        if (Hero && Hero->GetHealth() < 50.f)
+            for (const auto& It : Pickups)
+                if (It.IsValid() && It->GetItem() == TEXT("medkit") && (!Cure || It->GetSquaredDistanceTo(Pawn) < Cure->GetSquaredDistanceTo(Pawn))) Cure = It.Get();
+        for (const auto& It : Pickups)
+        {
+            const APalmPickup* const Item = It.Get();
+            if (!Item || Item->IsHidden()) continue;
+            bool bOnMap = false;
+            const FVector2D Q = Held(Item->GetActorLocation(), bOnMap);
+            if (!bOnMap && Item != Cure) continue;
+            const FName Kind = Item->GetItem();
+            const uint32 RGB = Kind == TEXT("medkit") ? 0xff4b5c : Kind == TEXT("vest") ? 0xffd23c : Kind == TEXT("cash") ? 0x57d98b : 0xf4f1e6;
+            for (const bool bRim : {true, false})
+            {
+                const double Half = bRim ? 18. : 13.;
+                Fill(Q - FVector2D(0,Half), Q + FVector2D(Half,0), Q + FVector2D(0,Half), Q - FVector2D(Half,0), bRim ? 0x10131b : RGB, bRim ? .9f : 1.f);
+            }
+        }
+    }
     if (!Car && Parked)
     {
         const FVector At = Parked->GetActorLocation();
-        // Pulled back along its line from him: to clamp each side by itself would put it into a corner for nearly every direction.
-        const FVector2D Him(496., 1894.), Off = Project(At.X*.01, At.Y*.01) - Him;
-        const double Reach = FMath::Min(360. / FMath::Max(1., FMath::Abs(Off.X)), (Off.Y < 0. ? 274. : 130.) / FMath::Max(1., FMath::Abs(Off.Y)));
-        const bool bOnMap = Reach >= 1.;
-        const FVector2D Edge = Him + Off * FMath::Min(1., Reach);
+        bool bOnMap = false;
+        const FVector2D Edge = Held(At, bOnMap);
         const float Size = bOnMap ? 46.f : 40.f;
         if (bScenario) Pin(At.X*.01,At.Y*.01,TEXT("mapcar"));
         else Sprite(TEXT("mapcar"),Edge.X-Size*.5f,Edge.Y-Size*.5f,Size,Size,bOnMap ? 1.f : .75f);      // off the map: at its edge, the way to it

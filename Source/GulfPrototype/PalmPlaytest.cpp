@@ -17,6 +17,7 @@
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
 //   go X Y Z yaw                 put the player there
 //   ped 900                      put the nearest free pedestrian so many centimetres ahead of the player, or of the car, face to face
+//   fresh                        a healthy player on foot without stars, and the car of the start back in its place
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
@@ -41,9 +42,11 @@
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
 #include "PalmAction.h"
 #include "PalmPed.h"
 #include "PalmPopulation.h"
+#include "PalmVehicle.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/FileHelper.h"
@@ -111,6 +114,8 @@ public:
             if (UPalmMapStage::Cover(World) > 0.f) return true;
             bReady = true;
             LastFrame = Until = Now;
+            FirstCar = APalmVehicle::FindNearest(Cast<ACharacter>(PC->GetPawn()), 1500.f);
+            if (FirstCar.IsValid()) FirstPlace = FirstCar->GetActorTransform();
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST ready after %.1f s"), Now - Began);
         }
 
@@ -147,6 +152,8 @@ private:
     double MouseLeft = 0.;      // seconds
     FVector2D Mouse = FVector2D::ZeroVector;
     TWeakObjectPtr<ACameraActor> Fixed;
+    TWeakObjectPtr<APalmVehicle> FirstCar;
+    FTransform FirstPlace;
     struct FStick { FKey Key; float Far; double Until; };
     TArray<FStick> Sticks;
     FString Recording;
@@ -194,6 +201,13 @@ private:
                 FPlayStep Hold; Hold.What = TEXT("wait"); Hold.Args = { TEXT("0.08") }; Hold.Line = Step.Line;
                 Step.What = TEXT("down"); Steps.Add(Step); Steps.Add(Hold);
                 Step.What = TEXT("up");
+            }
+            if (Step.What == TEXT("fresh"))
+            {
+                Step.What = TEXT("fresh out"); Steps.Add(Step);
+                Step.What = TEXT("fresh down"); Steps.Add(Step);
+                Step.What = TEXT("fresh car"); Steps.Add(MoveTemp(Step));
+                continue;
             }
             if (!Known.Contains(Step.What)) return Wrong(Step, TEXT("unknown step"));
             if (Step.What == TEXT("down") || Step.What == TEXT("up"))
@@ -269,6 +283,21 @@ private:
             SettleUntil = Now + Step.Number(0, 600.);
         }
         else if (Step.What == TEXT("ped")) BringPed(Step, World, PC);
+        else if (Step.What == TEXT("fresh out"))
+        {
+            if (APalmVehicle* Car = Cast<APalmVehicle>(PC.GetPawn())) { Car->TryExit(); Until = Now + 6.; }
+        }
+        else if (Step.What == TEXT("fresh down"))
+        {
+            // Knocked out here and let out of the clinic: the game's own way back, so nothing in here has to know what a new life resets.
+            UGameplayStatics::ApplyDamage(PC.GetPawn(), 1.e6f, nullptr, nullptr, nullptr);
+            Until = Now + 5.5;
+        }
+        else if (Step.What == TEXT("fresh car"))
+        {
+            if (FirstCar.IsValid() && !FirstCar->GetDriverCharacter() && !FirstCar->IsBoarding())
+                FirstCar->SetActorTransform(FirstPlace, false, nullptr, ETeleportType::TeleportPhysics);
+        }
         else if (Step.What == TEXT("axis")) Sticks.Add({ FKey(*Step.Args[0]), float(Step.Number(1)), Now + Step.Number(2) });
         else if (Step.What == TEXT("record")) Record(Step.Rest, World, Now);
         else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);

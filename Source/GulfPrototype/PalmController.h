@@ -8,7 +8,7 @@ class AGulfCharacter;
 class APalmVehicle;
 class UAudioComponent;
 class USoundBase;
-
+bool PalmTesterKey(const FInputKeyEventArgs& Params, const APawn* Pawn);
 enum class EPalmScreen : uint8 { Title, Playing, Pause, Controls, Settings, Map };
 
 UCLASS()
@@ -20,6 +20,10 @@ public:
     virtual void SetupInputComponent() override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void Tick(float DeltaSeconds) override;
+    // Everything that looks at a key gets it through here, so one test is enough to keep the keys that only compare versions of the
+    // game from the player. -PalmDevKeys lets them through.
+    using Super::InputKey;
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override { return !PalmTesterKey(Params, GetPawn()) && Super::InputKey(Params); }
     EPalmScreen GetScreen() const { return Screen; }
     AGulfCharacter* GetHero() const;
     FString District() const;

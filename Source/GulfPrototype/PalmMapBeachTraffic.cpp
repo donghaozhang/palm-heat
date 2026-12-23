@@ -32,6 +32,10 @@ FAutoConsoleVariableRef CVarPalmBeachBothWays(TEXT("palm.Traffic.Beach.BothWays"
     TEXT("1 = every fourth car drives the table's circuit BX: block B the other way round, every turn a LEFT turn, so that the strip's beach-side lane has cars too ")
     TEXT("(the order of the loops is then B, BX, A, C). NOT THE DEFAULT: left turns are new to the corner driver. Read when a session starts. Start switch -PalmBeachBothWays=."));
 FString GPalmBeachOnly;
+int32 GPalmBeachFollow = 1;
+FAutoConsoleVariableRef CVarPalmBeachFollow(TEXT("palm.Traffic.Beach.Follow"), GPalmBeachFollow,
+    TEXT("On the Beach City map: 1 = the cars go with the player (default): they drive round all blocks, most of them round his, and those far behind him move on to where he is, ")
+    TEXT("always out of his sight. 0 = every car stays on the loop palm.Traffic.Beach.Loops gave it. Read when a session starts. Start switch -PalmBeachFollow=."));
 
 int32 GPalmBeachHiddenYes = 0, GPalmBeachHiddenNo = 0, GPalmBeachRoadNotUnder = 0;
 
@@ -124,6 +128,49 @@ const std::array<ph::traffic::GraphLane, PalmMapBeach::LaneCount>& PalmBeachGrap
     return Graph;
 }
 
+struct FPalmBeachRound { FString Name; TArray<FVector> Corners; float Weight = 1.f; bool bLeft = false; };
+
+FVector PalmBeachMeet(const PalmMapBeach::FLane& One, const PalmMapBeach::FLane& Two)
+{
+    const FVector2D A(One.az, One.ax), B(Two.az, Two.ax), Along(One.bz - One.az, One.bx - One.ax), Across(Two.bz - Two.az, Two.bx - Two.ax);
+    const double Angle = FVector2D::CrossProduct(Along, Across);
+    return FVector((FMath::IsNearlyZero(Angle) ? B : A + Along * (FVector2D::CrossProduct(B - A, Across) / Angle)) * 100., 0.);
+}
+
+// The table's loops round one block, and for the core ones, which are those along the strip, the same block the other way round on the opposite lanes:
+// so there is oncoming traffic everywhere he can drive along the sea. All corners of a loop are right turns, or all left ones. Left turns on the other
+// blocks as well would let four cars wait for each other in a ring at one junction.
+const TArray<FPalmBeachRound>& PalmBeachRounds()
+{
+    static const TArray<FPalmBeachRound> All = []
+    {
+        TArray<FPalmBeachRound> Out;
+        for (const PalmMapBeach::FCircuit& C : PalmMapBeach::Circuits)
+        {
+            if (C.laneCount != C.cornerCount || (!C.core && !C.heavy)) continue;
+            FPalmBeachRound& Right = Out.AddDefaulted_GetRef();
+            Right.Name = ANSI_TO_TCHAR(C.name);
+            Right.Weight = C.core ? 1.f : .75f;
+            for (int32 K = 0; K < C.cornerCount; ++K)
+                Right.Corners.Emplace(PalmMapBeach::CircuitCorners[C.cornerFirst + K][0], PalmMapBeach::CircuitCorners[C.cornerFirst + K][1], 0.);
+            if (!C.core) continue;
+
+            TArray<const PalmMapBeach::FLane*, TInlineAllocator<8>> Back;
+            for (int32 K = C.laneCount - 1; K >= 0; --K)
+            {
+                const int32 Opposite = PalmMapBeach::Lanes[PalmMapBeach::CircuitLanes[C.laneFirst + K]].uturn;
+                if (Opposite >= 0) Back.Add(&PalmMapBeach::Lanes[Opposite]);
+            }
+            if (Back.Num() != C.laneCount) continue;
+            FPalmBeachRound Left{ Out.Last().Name + TEXT("x"), {}, .8f, true };
+            for (int32 K = 0; K < Back.Num(); ++K) Left.Corners.Add(PalmBeachMeet(*Back[K], *Back[(K + 1) % Back.Num()]));
+            Out.Add(MoveTemp(Left));
+        }
+        return Out;
+    }();
+    return All;
+}
+
 double PalmBeachRectDepth(const PalmMapBeach::FRoadRect& R, double X, double Y)
 {
     const double A = FMath::DegreesToRadians(double(R.yawDeg));
@@ -151,6 +198,7 @@ void PalmBeachTraffic::Begin(UWorld& World)
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachHidden="), Number)) GPalmBeachHidden = Number;
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachBothWays="), Number)) GPalmBeachBothWays = Number;
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachHeavy="), Share)) GPalmBeachHeavy = Share;
+    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachFollow="), Number)) GPalmBeachFollow = Number;
     GPalmBeachOnly.Reset();
     FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachLoop="), GPalmBeachOnly);
     int32 Heavy = 0;
@@ -284,6 +332,39 @@ bool PalmBeachTraffic::Circuit(bool bHeavy, int32 Index, TArray<FVector>& OutRou
     }
     OutName = ANSI_TO_TCHAR(C.name);
     return OutRoute.Num() >= 3;
+}
+
+int32 PalmBeachTraffic::RoundCount()
+{
+    return GPalmBeachActive && GPalmBeachFollow != 0 && GPalmBeachOnly.IsEmpty() ? PalmBeachRounds().Num() : 0;
+}
+
+const TArray<FVector>& PalmBeachTraffic::RoundCorners(int32 Which)
+{
+    return PalmBeachRounds()[Which].Corners;
+}
+
+const FString& PalmBeachTraffic::RoundName(int32 Which)
+{
+    return PalmBeachRounds()[Which].Name;
+}
+
+TArray<float> PalmBeachTraffic::RoundShares(const FVector& Him, int32 Cars)
+{
+    constexpr double HalfAt = 7000.;                // centimetres: a block that far from him gets half as many as his own
+    TArray<float> Out;
+    float Sum = 0.f;
+    for (const FPalmBeachRound& R : PalmBeachRounds())
+    {
+        double Near = UE_BIG_NUMBER;
+        for (int32 K = 0; K < R.Corners.Num(); ++K)
+            Near = FMath::Min(Near, FMath::PointDistToSegment(FVector(Him.X, Him.Y, 0.), R.Corners[K], R.Corners[(K + 1) % R.Corners.Num()]));
+        const float Weight = R.bLeft && GPalmBeachBothWays == 0 ? 0.f : float(double(R.Weight) / (1. + FMath::Square(Near / HalfAt)));
+        Out.Add(Weight);
+        Sum += Weight;
+    }
+    for (float& Share : Out) Share *= float(Cars) / FMath::Max(Sum, UE_KINDA_SMALL_NUMBER);
+    return Out;
 }
 
 float PalmBeachTraffic::HeavyShare()

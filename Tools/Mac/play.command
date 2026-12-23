@@ -45,7 +45,7 @@ FrameRateLimit=$FPS${V:+
 $V}" > "$G/GameUserSettings.ini"
 
 echo "正在打开 Palm Heat。先是黑屏读图，半分钟到一分钟；第一次打开系统要先验证，可能要三四分钟。"
-echo "退出：Command-Q。玩的时候别关这个终端窗口。"
+echo "退出：按 Esc，选“退出游戏”；Command-Q 也行。玩的时候别关这个终端窗口。"
 export CFFIXED_USER_HOME="$D/home"
 # 自动测试用：给了 BACKGROUND（后台插件的位置，见 playtest.py），游戏就一直待在后台，不抢屏幕。
 # 平时玩则用正常优先级；不写这一句，zsh 会把放到后面的程序都降级，电脑忙的时候游戏先变慢。

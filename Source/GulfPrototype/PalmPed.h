@@ -21,6 +21,7 @@ public:
     bool InitializePed(int32 Preset, EPalmRole Role, FVector Along, AGulfCharacter* Hero);
     void Alarm(const FVector& Location);
     void Resettle(const FVector& Place, const FVector& Way);
+    bool Scream(float Delay);                   // false: he has only just done so
     void Speak(AGulfCharacter* Hero, bool bFriendly);
     virtual void Tick(float DeltaSeconds) override;
     virtual float TakeDamage(float Value, const FDamageEvent& Event, AController* Source, AActor* Causer) override;
@@ -42,6 +43,7 @@ private:
     EPalmRole Role = EPalmRole::Resident;
     FVector Home, Along, Goal, LastPosition;
     float Stamina = 100.f, ThinkTimer = 0.f, Phase = 0.f, FleeLeft = 0.f, Recovery = 0.f, Contact = 0.f;
+    double QuietUntil = 0.;
     int32 Index = INDEX_NONE, Leg = 0;
     bool bChasing = false, bFollowing = false;
     void Decide(float Step);

@@ -4,6 +4,7 @@
 #include "PalmPed.h"
 #include "PalmRagdoll.h"
 #include "PalmSound.h"
+#include "PalmVehicle.h"
 #include "PalmWorldDamage.h"
 #include "GulfCharacter.h"
 #include "Animation/AnimSequence.h"
@@ -243,8 +244,52 @@ void FPalmMelee::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
         if (UPalmMeleeWorld* Fight = World->GetSubsystem<UPalmMeleeWorld>()) Fight->Swing(Hero, Motion);
 }
 
-bool FPalmMelee::HeroDown(AGulfCharacter&, USkeletalMeshComponent*, FPalmMotionDriver&) { return false; }
-void FPalmMelee::HeroUp(AGulfCharacter&, USkeletalMeshComponent*) {}
+void FPalmMelee::Blow(const AActor& Body, float Damage, const FDamageEvent& Event, const AActor* Causer, FVector& Thrown, FVector& Chest)
+{
+    const FVector At = Body.GetActorLocation();
+    FVector Way = Causer ? (At - Causer->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+    if (Event.IsOfType(FPointDamageEvent::ClassID))
+    {
+        Way = static_cast<const FPointDamageEvent&>(Event).ShotDirection.GetSafeNormal2D();
+        Thrown = Way * 140. + FVector(0., 0., 30.);
+        Chest = Way * FMath::GetMappedRangeValueClamped(FVector2f(25.f, 100.f), FVector2f(150.f, 420.f), Damage);
+    }
+    else if (Event.IsOfType(FRadialDamageEvent::ClassID))
+    {
+        const FVector Off = At - static_cast<const FRadialDamageEvent&>(Event).Origin;
+        Thrown = (Off.GetSafeNormal2D() * 380. + FVector(0., 0., 290.)) * FMath::GetMappedRangeValueClamped(FVector2f(100.f, 500.f), FVector2f(1.f, .5f), float(Off.Size()));
+        Chest = FVector::ZeroVector;
+    }
+    else if (const APalmVehicle* Car = Cast<APalmVehicle>(Causer))
+    {
+        // Along with the car and out of its way; the legs go first.
+        const FVector Ahead = Car->GetActorForwardVector().GetSafeNormal2D();
+        Way = (Ahead * ((Ahead | Way) < 0. ? -2. : 2.) + Way).GetSafeNormal2D();
+        const float Speed = FMath::Min(Car->GetSpeedKmh() / .036f * .8f, 900.f);
+        Thrown = Way * Speed + FVector(0., 0., 160.);
+        Chest = Way * Speed * -.25;
+    }
+    else
+    {
+        Thrown = Way * 120. + FVector(0., 0., 30.);
+        Chest = Way * 190.;
+    }
+}
+
+bool FPalmMelee::HeroDown(AGulfCharacter& Hero, float Damage, const FDamageEvent& Event, const AActor* Causer)
+{
+    UPalmMeleeWorld* Fight = UWorld::GetSubsystem<UPalmMeleeWorld>(Hero.GetWorld());
+    if (!Fight || RagdollMode() == 0) return false;
+    FVector Thrown, Chest;
+    Blow(Hero, Damage, Event, Causer, Thrown, Chest);
+    return Fight->Drop(Hero, Thrown, Chest);
+}
+
+void FPalmMelee::HeroUp(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
+{
+    if (UPalmMeleeWorld* Fight = UWorld::GetSubsystem<UPalmMeleeWorld>(Hero.GetWorld())) Fight->Lift(Hero, Motion);
+}
+
 void FPalmMelee::HeroHurt(AGulfCharacter&, FPalmMotionDriver&, float, AActor*) {}
 
 void UPalmMeleeJolt::Shake(AController* Who, float Degrees, float Seconds, float Side)
@@ -385,9 +430,57 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
         Hero.GetVelocity().Size2D(), Punch.Contact, Set->WindupSeconds, Spec.Step, StepApart);
 }
 
+bool UPalmMeleeWorld::Drop(AGulfCharacter& Hero, const FVector& Thrown, const FVector& Chest)
+{
+    // In a car nobody sees him, and in the water or high in the air there is nothing for him to come to rest on.
+    if (HeroBody.IsLimp() || Hero.IsHidden() || Hero.GetAttachParentActor() || Hero.IsSwimmingNow()) return false;
+    const FVector At = Hero.GetActorLocation();
+    FHitResult Ground;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmHeroDrop), false, &Hero);
+    if (!GetWorld()->LineTraceSingleByObjectType(Ground, At, At - FVector(0., 0., 340.), FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
+
+    FVector Speed = Hero.GetVelocity();
+    Speed.Z = FMath::Max(Speed.Z, -300.);           // out of a fall he is on the ground already
+    if (!HeroBody.Begin(Hero, Speed + Thrown, Chest)) return false;
+    Fallen = &Hero;
+    FellHipsZ = float(HeroBody.HipsNow().Z);
+    bThud = false;
+    UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE hero_down thrown=%.0f chest=%.0f at=%.1f,%.1f,%.1f"), Thrown.Size(), Chest.Size(), At.X, At.Y, At.Z);
+    return true;
+}
+
+void UPalmMeleeWorld::Lie(float DeltaTime)
+{
+    AGulfCharacter* Hero = Fallen.Get();
+    if (!Hero)
+    {
+        HeroBody = FPalmRagdoll();
+        return;
+    }
+    const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
+    const FVector From = Hero->GetActorLocation();
+    HeroBody.Follow(*Hero, DeltaTime, Set->RestCm, Set->RestSeconds, Set->SimSecondsMost);
+    // The camera hangs on him: it sinks after the body instead of jumping onto it.
+    const FVector Over = HeroBody.HipsNow() + FVector(0., 0., Hero->IsFirstPerson() ? -20. : 55.);
+    Hero->SetActorLocation(FMath::VInterpTo(From, Over, DeltaTime, 6.f), false, nullptr, ETeleportType::TeleportPhysics);
+    if (!bThud && HeroBody.HipsNow().Z < FellHipsZ - 40.f)
+    {
+        bThud = true;
+        if (Set->BodyFallVolume > 0.f) PalmAction::Sound(Hero, TEXT("body_fall"), Set->BodyFallVolume);
+    }
+}
+
+void UPalmMeleeWorld::Lift(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
+{
+    if (HeroBody.IsLimp() && Fallen == &Hero) HeroBody.Rise(Hero, Motion, 0.f);
+    Fallen.Reset();
+}
+
 void UPalmMeleeWorld::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    if (HeroBody.IsLimp()) Lie(DeltaTime);
+    if (!bWaiting) return;
     AGulfCharacter* Hero = Striker.Get();
     if (!Hero || !StrikerMotion)
     {

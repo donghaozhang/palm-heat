@@ -11,6 +11,8 @@ struct GULFPROTOTYPE_API FPalmBeachFleet
 
     static bool Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHAR* Id, float X, float Y, float Base, float Heading)> Make);
 
+    static void SpawnBikes(UWorld* World, TFunctionRef<APalmVehicle*(const TCHAR* Id, float X, float Y, float Base, float Heading)> Make);
+
     static bool OwnEdge(const UWorld* World);
 
     static bool IsWater(const APalmVehicle& Vehicle, const FVector& P, const FVector& Step);

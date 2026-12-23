@@ -35,14 +35,20 @@ flowchart TD
 
 ## 公开源码和发布版差在哪
 
-源码里的函数和成品基本都对得上，有这几样只在成品里：
+上游公开的源码里缺两段代码和一张默认地图，本仓库照着 1.0.1 的行为补上了：
+
+| 上游缺的 | 管什么 | 现在 |
+| --- | --- | --- |
+| 启动模块往命令行后面接的 38 个开关，`-PalmPlay -PalmLookPreset=RefDay -PalmTrafficCount=80 …` | 直接进游戏、晴天画面、80 辆车、警察、能炸塌的酒店、Lido 大堂、车上扔手雷 | 写在 [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp) 的 `GReleaseSwitches`。用 `-game` 打开或者打包以后才接；在编辑器里点运行、跑命令行工具都不接 |
+| 读认楼表 `PalmDetail/UI/city-tags.tsv` 的代码 | 告诉程序哪个物件属于哪栋楼，刷颜色、换外形、换招牌要用 | `PalmActorMap`。有表就用表；没有表，在编辑器里照旧认得出，打包后刷不上颜色 |
+| 默认地图 | 打开就在街上 | 编辑器、`-game`、打包都是海滩城，不再是 `Miami` |
+
+有两样是从买来的地图里取的数据，不放进仓库：
 
 | 只在成品里 | 管什么 | 从仓库直接编会怎样 |
 | --- | --- | --- |
-| 一长串启动参数。启动模块自己把 `-PalmPlay -PalmLookPreset=RefDay -PalmTrafficCount=80 …` 接到命令行后面 | 直接进游戏、晴天画面、80 辆车、警察、能炸塌的酒店、Lido 大堂、车上扔手雷 | [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp) 是空模块，要自己照 [build.md](build.md) 带参数。那一串里没有 `-PalmPlay`，会先停在标题页，按 Enter 才开始 |
 | 十张实测表，`PalmMapBeach_*.inl` | 车道、停着的车、开局旁边的车、行人站位、能撞飞的物件、棕榈树、围栏和海、小地图、招牌名、年代不对要藏起来的东西 | 仓库里的是样表，每张只有几行假数据：车流只有一个假圈可绕，东西撞不飞，小地图是假的 |
-| 认楼的表 `PalmDetail/UI/city-tags.tsv`，和读它的代码 | 告诉程序哪个物件属于哪栋楼，刷颜色、换外形要用 | 只在编辑器里认得出，打包后刷不上颜色 |
-| 只装了海滩城一张图 | 打开就在街上 | 默认打开的是 `Miami` |
+| 认楼表 `PalmDetail/UI/city-tags.tsv` 本身 | 一行一个物件：在哪个关卡、哪个文件夹、叫什么 | 见上面那张表 |
 
 样表的文件头写明了，真表是从买来的地图量的，不放进仓库。所以拿这份源码重新编译，换进成品里，会比原来的成品少很多东西。
 
@@ -50,7 +56,7 @@ flowchart TD
 
 先说一个词：关卡。虚幻可以把一张大地图拆成许多块，边走边载入，每一块叫一个关卡，灯光也单独占一块。
 
-1. 启动模块接上参数。
+1. 启动模块接上发布版那一串开关。
 2. 打开地图。`PalmMap::Of` 按地图名的结尾认图，返回一张 `FPalmMapRecord`：几十个 `bXxx` 开关，加上出生点、诊所、警局的位置。和地图有关的系统都先问它：这张图归不归我管。
 3. 引擎给这个世界建好三十来个子系统，`AGulfGameMode::RestartPlayer` 放好主角。
 4. 子系统在 `OnWorldBeginPlay` 里开工。`UPalmMapStage` 就在这时拉上黑幕，锁住走路和转视角。
@@ -218,6 +224,8 @@ flowchart TD
 
 读完写进控制台变量 `palm.Xxx`。照 [build.md](build.md) 编出来的开发版里，按 `~` 打开控制台，输入 `palm.Xxx 1` 就能当场改。想知道一个开关现在是几、从哪来的，在开发版日志里搜 `PALM_`，多半有一行 `start value=… from=config`。发布版默认不写日志，也打不开控制台，只能用启动参数，Mac 上接在 `./play.command` 后面写。
 
+用 `-game` 打开或者打包以后，程序会自己带上发布版那 38 个开关，日志里有一行 `PALM_START`。不想要它们，加 `-PalmBare`，一个都不接。
+
 有的开关在引擎启动时读，有的在打开地图时读，有的第一次用到才读。想知道是哪种，搜它的 `-PalmXxx=`，看写在哪个函数里。
 
 有几个例外，只认启动参数，写在 ini 里没用：
@@ -230,9 +238,9 @@ flowchart TD
 
 ## 想改什么，去哪里改
 
-改了配置没反应，先看 [build.md](build.md) 那串启动参数里有没有管同一件事的，参数会盖过配置，发布版也带着差不多的一串。现在被参数写死的有：主角外形、车流数量、开局用哪一段、房子用哪套颜色、第几炮炸塌酒店、特警车的速度。
+改了配置没反应，先看 [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp) 的 `GReleaseSwitches` 里有没有管同一件事的，参数会盖过配置。现在被参数写死的有：主角外形、车流数量、开局用哪一段、房子用哪套颜色、第几炮炸塌酒店、特警车的速度。
 
-同一个参数写了两遍，前面那个算数。发布版把自己那串接在最后面，所以你在命令里写的会赢。
+同一个参数写了两遍，前面那个算数。程序把自己那串接在最后面，所以你在命令里写的会赢。
 
 | 想改 | 去哪里 | 留意 |
 | --- | --- | --- |
@@ -252,7 +260,7 @@ flowchart TD
 | 主角外形 | 启动参数 `-PalmOursHero=`，填外形编号 | 游戏里按减号键，在 `DefaultPalmOursHero.ini` 列的几个里轮换 |
 | 晴天画面 | `DefaultPalmBeachLook.ini` 的 `[RefDay]` | |
 | 招牌上的字 | `DefaultPalmBeachOursSigns.ini` 的 `Words` | Lido 门头在 `PalmHotelLobby.cpp` 的 `Letters`，只会拼 L、I、D、O、H、T、E。大地图上的酒店名在 `PalmMapBeach_MiniMap.inl` |
-| 房子颜色 | `DefaultPalmBeachOursPaint.ini` 的 `[A]` | 另外三套，游戏里按 7 换。自己打包的程序刷不上颜色，要用 `UnrealEditor … -game` 看 |
+| 房子颜色 | `DefaultPalmBeachOursPaint.ini` 的 `[A]` | 另外三套，游戏里按 7 换。没有认楼表时，打包的程序刷不上颜色，要用 `UnrealEditor … -game` 看 |
 | 爆炸的大小和亮度 | `DefaultPalmBlastFx.ini` | 晴天里 `PalmBlastFx.cpp` 还会再乘一遍，搜 `bBrightBurst`。烟的亮度在 `PalmMapBeachFlash.cpp` 里定死成 0.2 |
 | 第几炮炸塌酒店 | 启动参数 `-PalmHotelNewCollapse=`，不写是 3，发布版是 1 | 这个参数还会关掉别的东西，见下面“容易踩的坑” |
 | 多快能撞飞桌椅 | `PalmWorldDamage.cpp` 的 `Response`，每行第一个数，单位厘米每秒 | 重过 40 公斤的东西，再低也要 200 |

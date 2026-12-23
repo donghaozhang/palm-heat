@@ -70,9 +70,11 @@ uint8 UPalmHotelLobby::Lets(const APalmVehicle& Car)
     return bInside ? PalmSolid::House | PalmSolid::Rubble : PalmSolid::Rubble;
 }
 
+// -PalmHotelRecorded: the walls and the rubble let him through, as in the recorded clips. It has a switch of its own because
+// -PalmHotelNewCollapse=, which only says at which hit the corners go, is always on the release's command line.
 bool UPalmHotelNew::Recorded()
 {
-    static const bool bClip = [] { int32 V = 0; return FParse::Value(FCommandLine::Get(), TEXT("-PalmHotelNewCollapse="), V); }();
+    static const bool bClip = FParse::Param(FCommandLine::Get(), TEXT("PalmHotelRecorded"));
     return bClip;
 }
 

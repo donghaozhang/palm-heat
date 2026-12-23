@@ -48,7 +48,6 @@ private:
     static void Away(UStaticMeshComponent* Grenade);
     UStaticMeshComponent* Loose(UStaticMesh* Mesh, const FTransform& At, UStaticMeshComponent* Look, double MassKg);
 
-    UPROPERTY() TArray<TObjectPtr<UObject>> Kept;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Pieces;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Soot;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Clear;

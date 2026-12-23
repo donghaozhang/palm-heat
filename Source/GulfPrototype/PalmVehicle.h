@@ -154,6 +154,8 @@ private:
     int32 NextStop = 0;
     float Speed = 0.f;
     float Throttle = 0.f;
+    float ThrottleWas = 0.f;
+    double WantsOutUntil = -1.;     // he asked to get out while it still rolled: until then it brakes by itself and lets him out when it stands
     float Steering = 0.f;
     float VerticalSpeed = 0.f;
 
@@ -187,7 +189,7 @@ private:
     void ReleaseBrake() { bBrake = false; }
     void SetDescend() { bDescend = true; }
     void ReleaseDescend() { bDescend = false; }
-    void ExitPressed() { TryExit(); }
+    void ExitPressed();
     void LookHorizontal(float Value);
     void LookVertical(float Value);
     void Horn();

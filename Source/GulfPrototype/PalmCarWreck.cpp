@@ -35,19 +35,47 @@ bool UPalmCarWreck::Asked()
 }
 UPalmCarWreck* UPalmCarWreck::In(const UObject* C) { const UWorld* World = C ? C->GetWorld() : nullptr; return World && Asked() ? World->GetSubsystem<UPalmCarWreck>() : nullptr; }
 
-void UPalmCarWreck::Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDoor, int32 Side)
+// Reading the car's skin and cutting it fine takes a good part of a second. It starts when he sits down in the car and is long done when he hits a wall.
+void UPalmCarWreck::Prepare(APalmVehicle& Car)
 {
-    UStaticMesh* Mesh = From ? From->GetStaticMesh() : nullptr;
-    if (!Mesh || !Mesh->GetRenderData() || Mesh->GetRenderData()->LODResources.Num() == 0) return;
-    const FStaticMeshLODResources& Lod = Mesh->GetRenderData()->LODResources[0];
+    if (Ready && Ready->Car == &Car) return;
+    Cutting.Wait();
+    Ready = MakeShared<FReady>();
+    Ready->Car = &Car;
+    if (!Car.Body || !Car.LeftDoor || !Car.RightDoor || FString(Car.GetBodyKey()) != TEXT("pack:Muscle")) return;
+    TArray<FSource> From;
+    for (UStaticMeshComponent* Part : { Car.Body.Get(), Car.LeftDoor.Get(), Car.RightDoor.Get() })
+    {
+        UStaticMesh* Mesh = Part->GetStaticMesh();
+        if (!Mesh || !Mesh->GetRenderData() || Mesh->GetRenderData()->LODResources.Num() == 0) continue;
+        Kept.AddUnique(Mesh);    // the car shows its own bent copies later on, and Make still reads this one's materials
+        FSource& In = From.AddDefaulted_GetRef();
+        In.Lod = &Mesh->GetRenderData()->LODResources[0];
+        In.From = Part; In.Mesh = Mesh; In.Offset = Part->GetRelativeLocation();
+        In.Side = Part == Car.Body ? 0 : In.Offset.Y < 0. ? -1 : 1;
+        for (const FStaticMaterial& M : Mesh->GetStaticMaterials()) In.Slots.Add(M.MaterialSlotName.ToString());
+    }
+    Cutting = UE::Tasks::Launch(UE_SOURCE_LOCATION, [From = MoveTemp(From), To = Ready]
+    {
+        const double T0 = FPlatformTime::Seconds();
+        for (const FSource& In : From) Read(In, To->Parts);
+        int32 Was[PartCount];
+        for (uint8 W = 0; W < PartCount; ++W) Was[W] = To->Parts[W].T.Num();
+        ParallelFor(PartCount, [&To](int32 W) { Fine(To->Parts[W], false); });
+        for (uint8 W = 0; W < PartCount; ++W) To->Say += FString::Printf(TEXT(" %d:%d>%d"), W, Was[W], To->Parts[W].T.Num());
+        To->Ms = (FPlatformTime::Seconds() - T0) * 1000.;
+    });
+}
+void UPalmCarWreck::Read(const FSource& In, FPart* Parts)
+{
+    const FStaticMeshLODResources& Lod = *In.Lod;
     const FIndexArrayView Index = Lod.IndexBuffer.GetArrayView();
     const auto& Pos = Lod.VertexBuffers.PositionVertexBuffer;
     const auto& Tan = Lod.VertexBuffers.StaticMeshVertexBuffer;
     const auto& Col = Lod.VertexBuffers.ColorVertexBuffer;
     const int32 Count = int32(Pos.GetNumVertices()), Uvs = FMath::Clamp(int32(Tan.GetNumTexCoords()), 1, 4);
-    if (Count == 0 || !Pos.GetVertexData()) { UE_LOG(LogTemp, Warning, TEXT("PALM_WRECK no vertices of %s"), *Mesh->GetName()); return; }
-    Kept.AddUnique(Mesh);    // the car shows its own bent copies from now on, and Make still reads this one's materials
-    const FVector Offset = From->GetRelativeLocation();
+    if (Count == 0 || !Pos.GetVertexData()) { UE_LOG(LogTemp, Warning, TEXT("PALM_WRECK no vertices, side=%d"), In.Side); return; }
+    const FVector Offset = In.Offset;
     TArray<FVert> All;
     All.SetNum(Count);
     TMap<FIntVector, int32> Same;
@@ -78,16 +106,16 @@ void UPalmCarWreck::Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDo
         }
     TMap<int32, FBox> Boxes;
     for (const FTri& T : Tris) { FBox& B = Boxes.FindOrAdd(Root(T.V[0]), FBox(ForceInit)); for (int32 K = 0; K < 3; ++K) B += All[T.V[K]].P; }
-    auto SlotHas = [Mesh](int32 Slot, const TCHAR* Word) { return Mesh->GetStaticMaterials().IsValidIndex(Slot) && Mesh->GetStaticMaterials()[Slot].MaterialSlotName.ToString().Contains(Word); };
+    auto SlotHas = [&In](int32 Slot, const TCHAR* Word) { return In.Slots.IsValidIndex(Slot) && In.Slots[Slot].Contains(Word); };
     auto Which = [&](const FTri& T) -> uint8
     {
         const FBox& B = Boxes[Root(T.V[0])];
         const FVector S = B.GetSize(), C = B.GetCenter();
-        if (bDoor)
+        if (In.Side != 0)
         {
-            if (S.X < 30. && B.Min.Z - Offset.Z > 30. && FMath::Abs(C.Y) > FMath::Abs(Offset.Y) - 2. && C.X - Offset.X > -36.) return Side < 0 ? MirrorL : MirrorR;
-            if (SlotHas(T.Slot, TEXT("MI_Pack_Glass"))) return Side < 0 ? PaneL : PaneR;
-            return Side < 0 ? DoorL : DoorR;
+            if (S.X < 30. && B.Min.Z - Offset.Z > 30. && FMath::Abs(C.Y) > FMath::Abs(Offset.Y) - 2. && C.X - Offset.X > -36.) return In.Side < 0 ? MirrorL : MirrorR;
+            if (SlotHas(T.Slot, TEXT("MI_Pack_Glass"))) return In.Side < 0 ? PaneL : PaneR;
+            return In.Side < 0 ? DoorL : DoorR;
         }
         if (B.Min.X > 70. && B.Max.X < 230. && B.Min.Z > 60. && S.Y > 140. && S.X > 110.) return Hood;
         if (B.Min.X > 195. && S.Y > 150. && B.Max.Z < 78.) return BumperF;
@@ -102,7 +130,7 @@ void UPalmCarWreck::Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDo
     for (const FTri& T : Tris)
     {
         const uint8 W = Which(T);
-        FPart& Part = PartsOf[W];
+        FPart& Part = Parts[W];
         FTri New; New.Slot = T.Slot;
         for (int32 K = 0; K < 3; ++K)
         {
@@ -110,10 +138,10 @@ void UPalmCarWreck::Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDo
             else { New.V[K] = Part.V.Add(All[T.V[K]]); To[W].Add(T.V[K], New.V[K]); Part.Box += All[T.V[K]].P; }
         }
         Part.T.Add(New);
-        Part.Uvs = Uvs; Part.From = From; Part.Source = Mesh; Part.Offset = Offset;
+        Part.Uvs = Uvs; Part.From = In.From; Part.Source = In.Mesh; Part.Offset = Offset;
     }
 }
-void UPalmCarWreck::Fine(FPart& Part) const
+void UPalmCarWreck::Fine(FPart& Part, bool bTail)
 {
     const bool bLight = WkLight();
     auto PlaySpacing = [](const FVector& M)
@@ -135,7 +163,7 @@ void UPalmCarWreck::Fine(FPart& Part) const
             const FVector M = .5 * (P + Q);
             if (bLight) return FVector::DistSquared(P, Q) > FMath::Square(PlaySpacing(M));
             const bool bPanel = M.Z > 23. && (FMath::Abs(M.Y) > 70. || M.X > 88.);
-            const double Most = bPanel ? 2.6 : M.Z > 62. || (TailStage > 0 && M.X < -130.) ? 3.8 : 9.;
+            const double Most = bPanel ? 2.6 : M.Z > 62. || (bTail && M.X < -130.) ? 3.8 : 9.;
             return FVector::DistSquared(P, Q) > Most * Most;
         };
         auto Half = [&](int32 A, int32 B)
@@ -201,29 +229,25 @@ bool UPalmCarWreck::TakeUp(const APalmVehicle& Car)
 bool UPalmCarWreck::Take(APalmVehicle& Car)
 {
     if (Is(Car) || TakeUp(Car)) return true;
-    if (!Car.Body || !Car.LeftDoor || !Car.RightDoor || FString(Car.GetBodyKey()) != TEXT("pack:Muscle")) return false;
-    if (His.IsValid() || PartsOf[Main].T.Num() > 0) Rest();
     const double T0 = FPlatformTime::Seconds();
+    Prepare(Car);
+    Cutting.Wait();
+    if (Ready->Parts[Main].T.Num() < 1000) return false;
+    if (His.IsValid() || PartsOf[Main].T.Num() > 0) Rest();
 
     for (int32 I = 0; I < 4; ++I) { Car.DamageZones[I].Point = FVector(45., 0., 108.); Car.DamageZones[I].Crush = 0.f; }
     Car.DamageZones[0].Glazing = .75f;
     Car.UpdateDamageMaterials();
-    Read(Car, Car.Body, false, 0);
-    Read(Car, Car.LeftDoor, true, Car.LeftDoor->GetRelativeLocation().Y < 0. ? -1 : 1);
-    Read(Car, Car.RightDoor, true, Car.RightDoor->GetRelativeLocation().Y < 0. ? -1 : 1);
-    if (PartsOf[Main].T.Num() < 1000) return false;
+    const TSharedPtr<FReady> Cut = MoveTemp(Ready);
     His = &Car;
     UMaterialInterface* Dust = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_RoninWear.M_RoninWear"));
     if (!Dust) Dust = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/M_LB_CarDust.M_LB_CarDust"));
     if (Dust) Dirt = UMaterialInstanceDynamic::Create(Dust, this);
-    FString Say;
     for (uint8 W = 0; W < PartCount; ++W)
     {
         FPart& Part = PartsOf[W];
-        if (Part.T.Num() == 0) { Part.bGone = true; Say += FString::Printf(TEXT(" %d:none"), W); continue; }
-        const int32 Was = Part.T.Num();
-        Fine(Part);
-        Say += FString::Printf(TEXT(" %d:%d>%d"), W, Was, Part.T.Num());
+        Part = MoveTemp(Cut->Parts[W]);
+        if (Part.T.Num() == 0) { Part.bGone = true; continue; }
         if (W == Main || W == DoorL || W == DoorR) { Part.Comp = Part.From; continue; }
         UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(&Car, NAME_None, RF_Transient);
         C->SetMobility(EComponentMobility::Movable);
@@ -267,7 +291,7 @@ bool UPalmCarWreck::Take(APalmVehicle& Car)
     SparkPart->SetCanEverAffectNavigation(false);
     SparkPart->RegisterComponent();
     SparkPart->SetWorldTransform(FTransform::Identity);
-    UE_LOG(LogTemp, Display, TEXT("PALM_WRECK read car=%s dirt=%d ms=%.0f parts%s"), *Car.GetName(), Dirt ? 1 : 0, (FPlatformTime::Seconds() - T0) * 1000., *Say);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WRECK read car=%s dirt=%d ms=%.0f beside_ms=%.0f parts%s"), *Car.GetName(), Dirt ? 1 : 0, (FPlatformTime::Seconds() - T0) * 1000., Cut->Ms, *Cut->Say);
     return true;
 }
 
@@ -465,7 +489,7 @@ void UPalmCarWreck::Tail(APalmVehicle& Car, int32 Next)
         const float Dusts[4] = { 0.f, .22f, .34f, .44f };
         if (Dirt) Dirt->SetScalarParameterValue(TEXT("Level"), Dusts[FMath::Max(S, Stage)]);
     }
-    if (bFirst && !WkLight()) for (uint8 W = 0; W < PartCount; ++W) if (!PartsOf[W].bGone && PartsOf[W].Box.Min.X < -130.) Fine(PartsOf[W]);
+    if (bFirst && !WkLight()) ParallelFor(PartCount, [this](int32 W) { if (!PartsOf[W].bGone && PartsOf[W].Box.Min.X < -130.) Fine(PartsOf[W], true); });
     Shape();
 
     TInlineComponentArray<UStaticMeshComponent*> All(&Car);
@@ -577,7 +601,7 @@ double UPalmCarWreck::OverBonnet(const APalmVehicle& Car, double Z)
 void UPalmCarWreck::Before(APalmVehicle& Car)
 {
     UPalmCarWreck* S = In(&Car);
-    if (S && S->Shelf.Num() > 0 && Car.Driver && !S->Is(Car)) S->TakeUp(Car);
+    if (S && Car.Driver && !S->Is(Car) && !S->TakeUp(Car)) S->Prepare(Car);
     if (S && S->bLaid && S->Is(Car)) Car.ModelRoot->SetRelativeLocationAndRotation(S->BasePlace, S->BaseTurn);
 }
 void UPalmCarWreck::After(APalmVehicle& Car, float Dt)

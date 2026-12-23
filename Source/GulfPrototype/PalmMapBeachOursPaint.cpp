@@ -1,5 +1,6 @@
 #include "PalmMapBeachOursPaint.h"
 
+#include "PalmActorMap.h"
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmPortHud.h"
@@ -212,13 +213,12 @@ int32 KindOf(const FString& Name)
 
 bool FolderHouse(const AActor* Actor, FString& OutId)
 {
-#if WITH_EDITOR
     if (!Actor) return false;
-    FString Path = Actor->GetFolderPath().ToString();
+    FString Path = PalmActorMap::Folder(Actor);
     Path.RemoveFromStart(TEXT("/"));
 
     for (const FString& Far : GFarFolders)
-        if (Path.Equals(Far, ESearchCase::IgnoreCase)) { OutId = Actor->GetActorLabel(); return !OutId.IsEmpty(); }
+        if (Path.Equals(Far, ESearchCase::IgnoreCase)) { OutId = PalmActorMap::Label(Actor); return !OutId.IsEmpty(); }
 
     if (!Path.StartsWith(GWords.Folder, ESearchCase::IgnoreCase)) return false;
     Path.RightChopInline(GWords.Folder.Len());
@@ -226,9 +226,6 @@ bool FolderHouse(const AActor* Actor, FString& OutId)
     if (Path.FindChar(TEXT('/'), Slash)) Path.LeftInline(Slash);
     OutId = Path;
     return !OutId.IsEmpty();
-#else
-    return false;
-#endif
 }
 
 FString LevelName(const ULevel* Level)

@@ -1,5 +1,6 @@
 #include "PalmMapBeachOursShapes.h"
 
+#include "PalmActorMap.h"
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmPortHud.h"
@@ -195,9 +196,8 @@ bool ShAnyWord(const FString& Name, const TArray<FString>& Words)
 
 bool ShFolderHouse(const AActor* Actor, const FString& Folder, FString& OutId)
 {
-#if WITH_EDITOR
     if (!Actor) return false;
-    FString Path = Actor->GetFolderPath().ToString();
+    FString Path = PalmActorMap::Folder(Actor);
     Path.RemoveFromStart(TEXT("/"));
     if (!Path.StartsWith(Folder, ESearchCase::IgnoreCase)) return false;
     Path.RightChopInline(Folder.Len());
@@ -205,9 +205,6 @@ bool ShFolderHouse(const AActor* Actor, const FString& Folder, FString& OutId)
     if (Path.FindChar(TEXT('/'), Slash)) Path.LeftInline(Slash);
     OutId = Path;
     return !OutId.IsEmpty();
-#else
-    return false;
-#endif
 }
 
 FString ShSourceName(const UMaterialInterface* Material)
@@ -284,14 +281,10 @@ void ShScan(UWorld* World, const FString& Folder, TArray<FShScan>& Houses, const
 
 bool ShInFolder(const AActor* Actor, const FString& Folder)
 {
-#if WITH_EDITOR
     if (!Actor) return false;
-    FString Path = Actor->GetFolderPath().ToString();
+    FString Path = PalmActorMap::Folder(Actor);
     Path.RemoveFromStart(TEXT("/"));
     return Path.Equals(Folder, ESearchCase::IgnoreCase) || Path.StartsWith(Folder + TEXT("/"), ESearchCase::IgnoreCase);
-#else
-    return false;
-#endif
 }
 
 void ShFolderScan(UWorld* World, const FString& Folder, TArray<AActor*>& Out, const AActor* Skip)
@@ -919,11 +912,7 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
                 for (AActor* Actor : From)
                 {
                     if (!bPieces) break;
-                    if (!Names.IsEmpty() && !Names.Contains(Actor->GetName())
-#if WITH_EDITOR
-                        && !Names.Contains(Actor->GetActorLabel(false))
-#endif
-                        ) continue;
+                    if (!Names.IsEmpty() && !Names.Contains(Actor->GetName()) && !Names.Contains(PalmActorMap::Label(Actor))) continue;
                     Prims.Reset();
                     Actor->GetComponents(Prims);
                     for (UPrimitiveComponent* Part : Prims)
@@ -1007,11 +996,7 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
 
                 for (AActor* Actor : House.Actors)
                 {
-                    bool bThis = Actor->GetName() == F.First;
-#if WITH_EDITOR
-                    bThis = bThis || Actor->GetActorLabel(false) == F.First;
-#endif
-                    if (bThis) { Found = Actor; break; }
+                    if (Actor->GetName() == F.First || PalmActorMap::Label(Actor) == F.First) { Found = Actor; break; }
                 }
                 USceneComponent* MoveRoot = Found ? Found->GetRootComponent() : nullptr;
                 if (!MoveRoot || !F.Has(TEXT("at")))

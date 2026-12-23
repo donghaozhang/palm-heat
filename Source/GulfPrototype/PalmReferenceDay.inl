@@ -44,13 +44,15 @@ struct FReferenceDay
         return FLinearColor(Values[0], Values[1], Values[2]);
     }
 
-    static UTextureCube* Cube(const FLookPreset& Preset, const TCHAR* Key)
+    static FSoftObjectPath CubePath(const FLookPreset& Preset, const TCHAR* Key)
     {
         const FString* Number = LookText(Preset, Key);
-        if (!Number) return nullptr;
+        if (!Number) return FSoftObjectPath();
         const FString Asset = FString::Printf(TEXT("T_HDRI_%02d"), FCString::Atoi(**Number));
-        return LoadObject<UTextureCube>(nullptr, *FString::Printf(TEXT("/Game/CityBeachStrip/HDRI/%s.%s"), *Asset, *Asset));
+        return FSoftObjectPath(FString::Printf(TEXT("/Game/CityBeachStrip/HDRI/%s.%s"), *Asset, *Asset));
     }
+
+    static UTextureCube* Cube(const FLookPreset& Preset, const TCHAR* Key) { return Cast<UTextureCube>(CubePath(Preset, Key).TryLoad()); }
 
     void ApplySun(UDirectionalLightComponent& Sun, const FLookPreset& Preset)
     {

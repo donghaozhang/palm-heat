@@ -241,16 +241,18 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
         UPlayerInput::AddEngineDefinedAxisMapping(FInputAxisKeyMapping("GulfRight", EKeys::A,-1));
         bAxes = true;
     }
+    // Letting go counts while the game is paused too: the engine does not send the missed release afterwards.
+    const auto Release = [this, Input](const FKey& Key, auto Method) { Input->BindKey(Key, IE_Released, this, Method).bExecuteWhenPaused = true; };
     Input->BindAxis("GulfForward", this, &AGulfCharacter::MoveForward);
     Input->BindAxis("GulfRight", this, &AGulfCharacter::MoveRight);
     Input->BindAxisKey(EKeys::MouseX, this, &AGulfCharacter::Turn);
     Input->BindAxisKey(EKeys::MouseY, this, &AGulfCharacter::LookUp);
     Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AGulfCharacter::PlayerJump);
-    Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ACharacter::StopJumping);
+    Release(EKeys::SpaceBar, &ACharacter::StopJumping);
     Input->BindKey(EKeys::LeftShift, IE_Pressed, this, &AGulfCharacter::StartSprint);
-    Input->BindKey(EKeys::LeftShift, IE_Released, this, &AGulfCharacter::EndSprint);
+    Release(EKeys::LeftShift, &AGulfCharacter::EndSprint);
     Input->BindKey(EKeys::LeftAlt, IE_Pressed, this, &AGulfCharacter::StartWalk);
-    Input->BindKey(EKeys::LeftAlt, IE_Released, this, &AGulfCharacter::EndWalk);
+    Release(EKeys::LeftAlt, &AGulfCharacter::EndWalk);
     Input->BindKey(EKeys::C, IE_Pressed, this, &AGulfCharacter::ToggleCrouch);
     Input->BindKey(EKeys::LeftControl, IE_Pressed, this, &AGulfCharacter::ToggleCrouch);
     Input->BindKey(EKeys::V, IE_Pressed, this, &AGulfCharacter::ToggleCamera);
@@ -262,7 +264,7 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::Z, IE_Pressed, this, &AGulfCharacter::Melee);
     Input->BindKey(EKeys::G, IE_Pressed, this, &AGulfCharacter::ThrowGrenade);
     Input->BindKey(EKeys::Q, IE_Pressed, this, &AGulfCharacter::Holster);
-    Input->BindKey(EKeys::Q, IE_Released, this, &AGulfCharacter::ReleaseHolsterKey);
+    Release(EKeys::Q, &AGulfCharacter::ReleaseHolsterKey);
     Input->BindKey(EKeys::R, IE_Pressed, this, &AGulfCharacter::Reload);
     Input->BindKey(EKeys::Tab, IE_Pressed, this, &AGulfCharacter::WheelOn);
     Input->BindKey(EKeys::Tab, IE_Released, this, &AGulfCharacter::WheelOff);
@@ -272,9 +274,9 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AGulfCharacter::NextWeapon);
     Input->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AGulfCharacter::PreviousWeapon);
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AGulfCharacter::StartFire);
-    Input->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AGulfCharacter::EndFire);
+    Release(EKeys::LeftMouseButton, &AGulfCharacter::EndFire);
     Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AGulfCharacter::BeginAim);
-    Input->BindKey(EKeys::RightMouseButton, IE_Released, this, &AGulfCharacter::ReleaseAim);
+    Release(EKeys::RightMouseButton, &AGulfCharacter::ReleaseAim);
     const FKey Numbers[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
     for (int32 I = 0; I < UE_ARRAY_COUNT(Numbers); ++I)
     {

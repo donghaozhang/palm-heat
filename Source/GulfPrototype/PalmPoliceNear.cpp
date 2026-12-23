@@ -4,7 +4,9 @@
 #include "GulfCharacter.h"
 #include "PalmController.h"
 #include "PalmPed.h"
+#include "PalmSound.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -306,8 +308,9 @@ struct FPalmPoliceNear::FBar
     TWeakObjectPtr<UStaticMeshComponent> Card[2];
     TWeakObjectPtr<UMaterialInstanceDynamic> Glow[2];
     TWeakObjectPtr<UPointLightComponent> Light[2];
+    TWeakObjectPtr<UAudioComponent> Wail;
     float GlowOwn = 1.f;
-    bool bMade = false, bLit = false;
+    bool bMade = false, bLit = false, bWails = false;
     int32 Phase = -2;
     FString What;
 };
@@ -682,6 +685,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
     static bool bDone = false, bOpen = false;
     static double OpenedAt = 0.;
     if (Known.Get() != World) { Known = World; Last = 0; bDone = bOpen = false; GPalmPoliceNearBars.Reset(); }
+    Sirens();
 
     ClipPolice::GLive = ClipPolice::On(World);
     if (ClipPolice::GLive)
@@ -1751,6 +1755,31 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
     UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR bar made unit=%s id=%s body=%s what=%s bar_materials=%d (scalar On, own %.2f) lamp_materials=%d (scalar Lights, own %.2f) cards=%d glow_own %.2f red_left=%d"),
         *V.GetName(), *V.ModelId, *V.GetBodyKey(), *Bar.What, Bar.Siren.Num(), Bar.SirenWas.Num() ? Bar.SirenWas[0] : -1.f, Bar.Head.Num(), Bar.HeadWas.Num() ? Bar.HeadWas[0] : -1.f,
         (Bar.Card[0].IsValid() ? 1 : 0) + (Bar.Card[1].IsValid() ? 1 : 0), Bar.GlowOwn, GSet.RedLeft);
+}
+
+// The siren goes with the lit bar. The cars are asked from here and not in their own tick: one that is blown up stops ticking with its bar lit.
+void FPalmPoliceNear::Sirens()
+{
+    for (auto& [Car, Bar] : GPalmPoliceNearBars)
+    {
+        APalmVehicle* V = Car.Get();
+        const bool bWails = V && Bar.bLit && !V->IsHidden();
+        if (!V || bWails == Bar.bWails) continue;
+        Bar.bWails = bWails;
+        if (!Bar.Wail.IsValid()) Bar.Wail = UPalmSound::Loop(V->Hull, TEXT("police_siren_loop"));
+        UAudioComponent* Wail = Bar.Wail.Get();
+        if (Wail && bWails)
+        {
+            // Two cars must not wail in step.
+            Wail->SetPitchMultiplier(FMath::FRandRange(.97f, 1.03f));
+            Wail->FadeIn(.25f, .35f, FMath::FRandRange(0.f, 3.5f));
+        }
+        else if (Wail) Wail->FadeOut(.8f, 0.f);
+        const APlayerController* PC = V->GetWorld()->GetFirstPlayerController();
+        const FVector Ear = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V->GetActorLocation();
+        UE_LOG(LogTemp, Display, TEXT("PALM_SIREN on=%d sound=%d unit=%s id=%s away=%.0f t=%.3f"), bWails ? 1 : 0, Wail ? 1 : 0, *V->GetName(), *V->ModelId,
+            FVector::Dist(Ear, V->GetActorLocation()), V->GetWorld()->GetTimeSeconds());
+    }
 }
 
 void FPalmPoliceNear::Lights(APalmVehicle& V)

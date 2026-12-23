@@ -73,14 +73,17 @@
                 Text(FString(TEXT("+")) + PlayerMoney(Rewards[Event] * 10), 1100, 97, 32, 0x59EFD3, Alpha * Fade((1.7f - BonusAge) / 0.28f));
         }
         const int32 StarCount = bScenario ? 6 : 5;      // there are five levels; the film shows six
+        const float Escape = bScenario ? -1.f : Hero->GetEscapeLeft();
+        const float Glow = Escape < 0.f ? 1.f : 0.45f + 0.55f * FMath::Abs(FMath::Sin(Now * 4.));
         for (int32 I = 0; I < StarCount; ++I)
         {
             const bool Lit = I < Stars;
             const float Pulse = I == Stars - 1 ? Fade(1.f - FMath::Abs(BonusAge - 0.42f) / 0.32f) : 0.f;
             const float Size = 116.f + Pulse * 29.f;
             Sprite(Lit ? TEXT("hud_lit") : TEXT("hud_dim"),
-                3724.f - (StarCount - 1 - I) * 74.f - Size * 0.5f, 110.f - Size * 0.5f, Size, Size);
+                3724.f - (StarCount - 1 - I) * 74.f - Size * 0.5f, 110.f - Size * 0.5f, Size, Size, Lit ? Glow : 1.f);
         }
+        if (Escape >= 0.f) Text(FString::Printf(TEXT("Hiding  ·  %d s"), FMath::CeilToInt(Escape)), 3776, 196, 34, 0xFFFFFF, 1.f, 2);
 
         int32 Message = -1;
         float SpeechAge = 999.f;

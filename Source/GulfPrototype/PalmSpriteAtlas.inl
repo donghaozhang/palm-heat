@@ -26,7 +26,7 @@ static constexpr FSprite Layout[] = {
     {TEXT("dashneedle"), 1200, 1200, 689, 518, 412, 165, EInk::Original},
     {TEXT("dashpill"), 392, 224, -17, -6, 426, 236, EInk::Glass},
     {TEXT("dashthrow"), 128, 144, -14, -4, 154, 152, EInk::Original},
-    {TEXT("hud_actions"), 1104, 288, -17, -89, 1145, 458, EInk::Glass},
+    {TEXT("hud_actions"), 1104, 288, -17, -89, 1145, 458, EInk::Glass, true},
     {TEXT("hud_avenue"), 1288, 356, -37, -111, 1373, 583, EInk::Text, true},
     {TEXT("hud_bonus1"), 1166, 324, -22, -81, 1216, 498, EInk::Glass, true},
     {TEXT("hud_bonus2"), 1768, 324, -48, -218, 1875, 775, EInk::Glass, true},
@@ -48,11 +48,11 @@ static constexpr FSprite Layout[] = {
     {TEXT("hud_say2"), 1046, 88, -39, -176, 1086, 457, EInk::Original, true},
     {TEXT("hud_say3"), 1264, 88, -48, -229, 1327, 556, EInk::Original, true},
     {TEXT("hud_say4"), 954, 88, -37, -166, 990, 421, EInk::Original, true},
-    {TEXT("hud_shield"), 52, 60, -1, 2, 56, 61, EInk::Original},
+    {TEXT("hud_shield"), 52, 60, -1, 2, 56, 61, EInk::Original, true},
     {TEXT("hud_shield_light"), 52, 60, -2, 2, 56, 61, EInk::Original},
     {TEXT("hud_speaking"), 1104, 288, -34, -90, 1162, 470, EInk::Glass, true},
     {TEXT("hud_wallet"), 196, 210, 0, 15, 199, 203, EInk::Text},
-    {TEXT("hud_weather"), 480, 210, -14, 5, 511, 219, EInk::Text},
+    {TEXT("hud_weather"), 480, 210, -14, 5, 511, 219, EInk::Text, true},
     {TEXT("maparrow"), 404, 502, -18, -39, 439, 579, EInk::Heading},
     {TEXT("mapbar"), 96, 96, -4, -4, 104, 104, EInk::Original, true},
     {TEXT("mapbasket"), 96, 96, -4, -4, 104, 104, EInk::Original, true},
@@ -67,7 +67,7 @@ static constexpr FSprite Layout[] = {
     {TEXT("maprimblue"), 1588, 956, -130, -41, 1846, 1038, EInk::Original},
     {TEXT("maprimred"), 1588, 956, -129, -41, 1845, 1037, EInk::RedRim},
     {TEXT("mapshop"), 96, 96, -4, -4, 104, 104, EInk::Original, true},
-    {TEXT("maptools"), 164, 956, -196, -37, 559, 1032, EInk::Original},
+    {TEXT("maptools"), 164, 956, -196, -37, 559, 1032, EInk::Original, true},
 };
 
 static FColor Composite(FColor Pixel, const FSprite& Sprite, int32 X, int32 Y)

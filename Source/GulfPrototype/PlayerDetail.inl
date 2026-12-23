@@ -72,13 +72,14 @@
             if (ShowDemoCash)
                 Text(FString(TEXT("+")) + PlayerMoney(Rewards[Event] * 10), 1100, 97, 32, 0x59EFD3, Alpha * Fade((1.7f - BonusAge) / 0.28f));
         }
-        for (int32 I = 0; I < 6; ++I)
+        const int32 StarCount = bScenario ? 6 : 5;      // there are five levels; the film shows six
+        for (int32 I = 0; I < StarCount; ++I)
         {
             const bool Lit = I < Stars;
             const float Pulse = I == Stars - 1 ? Fade(1.f - FMath::Abs(BonusAge - 0.42f) / 0.32f) : 0.f;
             const float Size = 116.f + Pulse * 29.f;
             Sprite(Lit ? TEXT("hud_lit") : TEXT("hud_dim"),
-                3354.f + I * 74.f - Size * 0.5f, 110.f - Size * 0.5f, Size, Size);
+                3724.f - (StarCount - 1 - I) * 74.f - Size * 0.5f, 110.f - Size * 0.5f, Size, Size);
         }
 
         int32 Message = -1;

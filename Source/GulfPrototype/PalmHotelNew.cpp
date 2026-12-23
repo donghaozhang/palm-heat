@@ -18,14 +18,14 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "MeshDescription.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
-#include "StaticMeshAttributes.h"
+#include "RenderUtils.h"
+#include "StaticMeshResources.h"
 #include "TimerManager.h"
 
 using namespace PalmHN;
@@ -41,10 +41,14 @@ constexpr double Long = 3000., Wide = 2400., Bay = 600., Slab = 22., Round = 160
 const double Level[6] = { 0., 450., 820., 1190., 1560., 1930. };
 constexpr double Cell = 160.;
 constexpr double SmallestTraced = 45.;      // a smaller block is not worth an acceleration structure of its own
-constexpr double FrameShare = .005;         // seconds of a frame for making what falls, and as many for splitting what broke; the rest waits for the next frames,
-constexpr double MostLate = .1;             // but never longer than this, or the house would seem to hang in the air
+constexpr double FrameShare = .008;         // seconds of a frame for sending off what a hit broke out, and as many for making the walls without it
+constexpr int32 MostThrown = 400;           // of the blocks a hit breaks out, the largest; the smaller ones fly as crumbs of their size
+constexpr int32 PerFrame = 36;              // new blocks a frame from what falls, and as many from what breaks when it lands; the rest waits for the next frames
 constexpr double Restless = 6.;             // seconds after anything moved in which many lying blocks a frame are asked whether something still carries them
 constexpr double LargestTidied = 90., TidiedFrom = 2500.;     // the shape of the ruin is in the larger blocks: they stay, and so does everything he is near
+
+struct FTook { double Sites = 0., Clip = 0., Join = 0., Cook = 0., Make = 0.; };
+FTook Took;                                 // seconds since the last hit, for its line in the log
 
 uint32 Bit(ELayer L) { return 1u << uint32(L); }
 bool Is(ELayer A, std::initializer_list<ELayer> In) { for (ELayer B : In) if (A == B) return true; return false; }
@@ -59,6 +63,8 @@ uint8 CutSlot(ELayer L)
     default: return SWood;
     }
 }
+
+int32 GritOf(ELayer L) { return L == ELayer::Glass ? 3 : L == ELayer::Plaster ? 2 : Is(L, { ELayer::Brick, ELayer::Inner }) ? 1 : 0; }        // the crumbs it leaves
 
 double Torn(ELayer L)
 {
@@ -117,52 +123,102 @@ void Measure(FPart& Part)
 }
 }
 
+// Triangles by material, three corners to each.
 struct FPalmHNMesh
 {
-    FMeshDescription MD;
-    TArray<FPolygonGroupID> Groups;
-    TArray<uint8> Used;
-    int32 Triangles = 0;
-    TVertexAttributesRef<FVector3f> Pos;
-    TVertexInstanceAttributesRef<FVector3f> Nor, Tan;
-    TVertexInstanceAttributesRef<float> Sgn;
-    TVertexInstanceAttributesRef<FVector4f> Col;
-    TVertexInstanceAttributesRef<FVector2f> Tex;
-    FPalmHNMesh()
-    {
-        FStaticMeshAttributes A(MD);
-        A.Register();
-        A.GetVertexInstanceUVs().SetNumChannels(1);
-        Pos = A.GetVertexPositions(); Nor = A.GetVertexInstanceNormals(); Tan = A.GetVertexInstanceTangents(); Sgn = A.GetVertexInstanceBinormalSigns(); Col = A.GetVertexInstanceColors(); Tex = A.GetVertexInstanceUVs();
-        Groups.Init(INDEX_NONE, SCount);
-    }
+    struct FCorner { FVector3f P, N, T; FVector2f Tex; FColor Tint; };
+    TArray<FCorner> Of[SCount];
 
     void Tri(uint8 Slot, const FVector (&P)[3], const FVector (&Rest)[3], const FVector& N, const FVector& TexN, const float (&Soot)[3], float Dust)
     {
         if (FVector::CrossProduct(P[1] - P[0], P[2] - P[0]).SizeSquared() < 1.e-4) return;
-        if (Groups[Slot] == INDEX_NONE)
-        {
-            Groups[Slot] = MD.CreatePolygonGroup();
-            FStaticMeshAttributes(MD).GetPolygonGroupMaterialSlotNames()[Groups[Slot]] = FName(SlotNames[Slot]);
-            Used.Add(Slot);
-        }
-        FVector U = FMath::Abs(TexN.Z) > .8 ? FVector(1., 0., 0.) : FVector::CrossProduct(FVector::UpVector, TexN).GetSafeNormal();
+        const FVector U = FMath::Abs(TexN.Z) > .8 ? FVector(1., 0., 0.) : FVector::CrossProduct(FVector::UpVector, TexN).GetSafeNormal();
         const FVector W = FVector::CrossProduct(TexN, U).GetSafeNormal();
         const FVector T = (U - N * FVector::DotProduct(U, N)).GetSafeNormal();
-        FVertexInstanceID I[3];
-        const int32 Order[3] = { 0, 2, 1 };
-        for (int32 K = 0; K < 3; ++K)
+        const float Dusty = FMath::Pow(FMath::Clamp(Dust, 0.f, 1.f), 2.2f);
+        for (int32 C : { 0, 2, 1 })
+            Of[Slot].Add({ FVector3f(P[C]), FVector3f(N), FVector3f(T), FVector2f(float(FVector::DotProduct(Rest[C], U) * .01), float(-FVector::DotProduct(Rest[C], W) * .01)),
+                FLinearColor(FMath::Pow(FMath::Clamp(Soot[C], 0.f, 1.f), 2.2f), Dusty, 0.f, 1.f).ToFColor(true) });
+    }
+};
+
+struct PalmHN::FSolid
+{
+    struct FHull { TArray<FVector> Points; TArray<int32> Index; FBox Box; Chaos::FConvexPtr Shape; };
+    TArray<FKBoxElem> Boxes;
+    TArray<FHull> Hulls;
+};
+
+// A mesh the way the engine keeps it, and the shapes that go with it: everything of a UStaticMesh that may be made on any thread.
+struct FPalmHNCast
+{
+    TUniquePtr<FStaticMeshRenderData> Data;
+    TArray<uint8> Used;
+    TArray<FKBoxElem> Boxes;
+    TArray<FKConvexElem> Hulls;
+
+    void Fill(TConstArrayView<FPalmHNMesh> From)
+    {
+        int32 Count = 0;
+        for (const FPalmHNMesh& M : From) for (const TArray<FPalmHNMesh::FCorner>& L : M.Of) Count += L.Num();
+        if (Count == 0) return;
+        Data = MakeUnique<FStaticMeshRenderData>();
+        Data->AllocateLODResources(1);
+        FStaticMeshLODResources& Lod = Data->LODResources[0];
+        FPositionVertexBuffer& Where = Lod.VertexBuffers.PositionVertexBuffer;
+        FStaticMeshVertexBuffer& Skin = Lod.VertexBuffers.StaticMeshVertexBuffer;
+        FColorVertexBuffer& Tint = Lod.VertexBuffers.ColorVertexBuffer;
+        Skin.SetUseFullPrecisionUVs(true);
+        Where.Init(uint32(Count)); Skin.Init(uint32(Count), 1u); Tint.Init(uint32(Count));
+        TArray<uint32> Index;
+        Index.SetNumUninitialized(Count);
+        FBox3f Box(ForceInit);
+        uint32 At = 0;
+        for (int32 S = 0; S < SCount; ++S)
         {
-            const int32 C = Order[K];
-            const FVertexID V = MD.CreateVertex();
-            Pos[V] = FVector3f(P[C]);
-            I[K] = MD.CreateVertexInstance(V);
-            Nor[I[K]] = FVector3f(N); Tan[I[K]] = FVector3f(T); Sgn[I[K]] = -1.f;
-            Col[I[K]] = FVector4f(FMath::Pow(FMath::Clamp(Soot[C], 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Dust, 0.f, 1.f), 2.2f), 0.f, 1.f);
-            Tex.Set(I[K], 0, FVector2f(float(FVector::DotProduct(Rest[C], U) * .01), float(-FVector::DotProduct(Rest[C], W) * .01)));
+            const uint32 First = At;
+            for (const FPalmHNMesh& M : From)
+                for (const FPalmHNMesh::FCorner& C : M.Of[S])
+                {
+                    Where.VertexPosition(At) = C.P;
+                    Skin.SetVertexTangents(At, C.T, -FVector3f::CrossProduct(C.N, C.T).GetSafeNormal(), C.N);
+                    Skin.SetVertexUV(At, 0, C.Tex);
+                    Tint.VertexColor(At) = C.Tint;
+                    Box += C.P;
+                    Index[At] = At;
+                    ++At;
+                }
+            if (At == First) continue;
+            FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
+            Section.MaterialIndex = Used.Add(uint8(S));
+            Section.FirstIndex = Section.MinVertexIndex = First;
+            Section.MaxVertexIndex = At - 1;
+            Section.NumTriangles = (At - First) / 3;
+            Section.bEnableCollision = Section.bCastShadow = true;
         }
-        MD.CreateTriangle(Groups[Slot], TArrayView<const FVertexInstanceID>(I, 3));
-        ++Triangles;
+        const EIndexBufferStride::Type Bits = At > 65536 ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
+        Lod.IndexBuffer.TrySetAllowCPUAccess(false);
+        Lod.IndexBuffer.SetIndices(Index, Bits);
+        Lod.DepthOnlyIndexBuffer.SetIndices(Index, Bits);       // with it all the sections cast their shadow in one draw
+        Lod.DepthOnlyNumTriangles = Count / 3;
+        Lod.bHasDepthOnlyIndices = Lod.bHasColorVertexData = true;
+        const FVector3f Mid = Box.GetCenter();
+        float Far = 0.f;
+        for (uint32 V = 0; V < At; ++V) Far = FMath::Max(Far, (Where.VertexPosition(V) - Mid).SizeSquared());
+        Data->Bounds = FBoxSphereBounds(FVector(Mid), FVector(Box.GetExtent()), FMath::Sqrt(double(Far)));
+        Data->ScreenSize[0].Default = 1.f;
+    }
+
+    void Collide(const PalmHN::FSolid& Solid)
+    {
+        Boxes.Append(Solid.Boxes);
+        Hulls.Reserve(Hulls.Num() + Solid.Hulls.Num());
+        for (const PalmHN::FSolid::FHull& H : Solid.Hulls)
+        {
+            FKConvexElem& Hull = Hulls.AddDefaulted_GetRef();
+            Hull.VertexData = H.Points; Hull.IndexData = H.Index; Hull.ElemBox = H.Box;
+            Hull.SetConvexMeshObject(Chaos::FConvexPtr(H.Shape), FKConvexElem::EConvexDataUpdateMethod::UpdateConvexDataOnlyIfMissing);
+        }
     }
 };
 
@@ -217,6 +273,7 @@ void UPalmHotelNew::Refresh(FPiece& Piece) const
     Piece.Box = FBox(ForceInit); Piece.C = FVector::ZeroVector; Piece.Vol = 0.;
     for (FPart& Part : Piece.Parts) { Measure(Part); Piece.Box += Part.Box; Piece.C += Part.C * Part.Vol; Piece.Vol += Part.Vol; }
     Piece.C = Piece.Vol > 1.e-3 ? Piece.C / Piece.Vol : Piece.Box.GetCenter();
+    Piece.Solid.Reset();
 }
 int32 UPalmHotelNew::AddPrism(ELayer Layer, const TArray<FVector2D>& In, double Z0, double Z1, uint8 Side, uint8 Top, uint8 Bottom, int32 Batch, int32 Join, int32 SlotOfSide, uint8 SlotThere)
 {
@@ -600,7 +657,7 @@ FString UPalmHotelNew::BuildAt(const FTransform& Place)
         Refresh(Stone);
         FPalmHNMesh Out;
         Emit(Out, Stone, FVector::ZeroVector, K == 3 ? 0.f : .25f, false);
-        UStaticMesh* Mesh = Finish(Out, nullptr, FVector::ZeroVector, 0., false);
+        UStaticMesh* Mesh = Finish(Out);
         UInstancedStaticMeshComponent* Part2 = NewObject<UInstancedStaticMeshComponent>(Holder);
         Part2->SetMobility(EComponentMobility::Movable);
         Part2->SetStaticMesh(Mesh);
@@ -629,7 +686,7 @@ void UPalmHotelNew::Clear()
     Cloud.Clear();
     if (Holder) Holder->Destroy();
     Holder = nullptr;
-    Pieces.Reset(); Batches.Reset(); BatchNames.Reset(); Bodies.Reset(); Falls.Reset(); Hits.Reset(); Small.Reset(); Cracks.Reset(); PuffsToCome.Reset(); Grid.Reset();
+    Pieces.Reset(); Batches.Reset(); BatchNames.Reset(); Bodies.Reset(); Falls.Reset(); Coming.Reset(); Hits.Reset(); Small.Reset(); Cracks.Reset(); PuffsToCome.Reset(); Grid.Reset();
     CrumbParts.Reset(); Cards.Reset(); CrackPart = nullptr; BarPart = nullptr;
     bBuilt = bAwake = false; Splits = MadeBodies = PuffsMade = NextStep = 0; GroundBatch = -1;
 }
@@ -680,17 +737,39 @@ bool UPalmHotelNew::Clip(FPart& Part, const FVector& N, double D, uint8 Slot) co
     return Part.F.Num() >= 4;
 }
 
+// The sites that are the nearest one to some point of the box, and a few more. No other has a share in what lies inside it, nor an edge there:
+// the nearest site of any point of a ball is no further from the middle than the middle's own nearest and the ball's width.
+static void NearestIn(const FBox& Box, TConstArrayView<int32> Of, const TArray<FVector>& Sites, TBitArray<>& Is)
+{
+    const FVector C = Box.GetCenter(), E = Box.GetExtent();
+    const double R = E.Size();
+    TArray<double, TInlineAllocator<128>> Away;
+    double Least = TNumericLimits<double>::Max();
+    for (int32 S : Of) Least = FMath::Min(Least, Away.Add_GetRef(FVector::Dist(Sites[S], C)));
+    TArray<int32, TInlineAllocator<128>> Left;
+    for (int32 K = 0; K < Of.Num(); ++K) if (Away[K] <= Least + 2. * R + .01) Left.Add(Of[K]);
+    if (Left.Num() < 4 || R < 14.) { for (int32 S : Left) Is[S] = true; return; }
+    const int32 A = E.X >= E.Y ? (E.X >= E.Z ? 0 : 2) : (E.Y >= E.Z ? 1 : 2);
+    FBox Low = Box, High = Box;
+    Low.Max[A] = High.Min[A] = C[A];
+    NearestIn(Low, Left, Sites, Is);
+    NearestIn(High, Left, Sites, Is);
+}
+
 void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunctionRef<double(const FVector&)> SizeAt, int32 MostSites, TArray<int32>& Made)
 {
     if (Which.Num() == 0) return;
+    const double Start = FPlatformTime::Seconds();
 
     TArray<FVector> Sites;
     TArray<double> Sizes;
     double Tries = 0.;
     TArray<double> Share;
+    FBox Room(ForceInit);
     for (int32 Index : Which)
     {
         double Sum = 0.;
+        Room += Pieces[Index].Box;
         for (const FPart& Part : Pieces[Index].Parts)
         {
             const FVector E = Part.Box.GetSize();
@@ -701,9 +780,11 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
         Tries += Sum;
     }
     const double Scale = Tries > 90000. ? 90000. / Tries : 1.;
-    TMap<FIntVector, TArray<int32>> Near;
     constexpr double NearCell = 90.;
     auto Key = [](const FVector& P) { return FIntVector(FMath::FloorToInt32(P.X / NearCell), FMath::FloorToInt32(P.Y / NearCell), FMath::FloorToInt32(P.Z / NearCell)); };
+    const FIntVector First = Key(Room.Min), Cells = Key(Room.Max) - First + FIntVector(1);
+    TArray<int32> Newest, Older;        // the sites of a cell are a chain: its newest, and for each site the one before it
+    Newest.Init(-1, Cells.X * Cells.Y * Cells.Z);
     for (int32 W = 0; W < Which.Num() && Sites.Num() < MostSites; ++W)
     {
         const FPiece& Piece = Pieces[Which[W]];
@@ -721,66 +802,82 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
                 const double G = (Rng.FRand() + Rng.FRand() + Rng.FRand() - 1.5) * 1.9;
                 const double Mine = FMath::Clamp(Mean * FMath::Exp(G), 9., 320.);
                 bool bFree = true;
-                const FIntVector K = Key(P);
+                const FIntVector K = Key(P) - First;
                 const int32 Out = FMath::CeilToInt32(Mine / NearCell);
-                for (int32 X = -Out; X <= Out && bFree; ++X) for (int32 Y = -Out; Y <= Out && bFree; ++Y) for (int32 Z = -Out; Z <= Out && bFree; ++Z)
-                    if (const TArray<int32>* There = Near.Find(K + FIntVector(X, Y, Z)))
-                        for (int32 S : *There) if (FVector::DistSquared(Sites[S], P) < FMath::Square(.42 * (Mine + Sizes[S]))) { bFree = false; break; }
+                for (int32 Z = FMath::Max(0, K.Z - Out); Z <= FMath::Min(Cells.Z - 1, K.Z + Out) && bFree; ++Z)
+                    for (int32 Y = FMath::Max(0, K.Y - Out); Y <= FMath::Min(Cells.Y - 1, K.Y + Out) && bFree; ++Y)
+                        for (int32 X = FMath::Max(0, K.X - Out); X <= FMath::Min(Cells.X - 1, K.X + Out) && bFree; ++X)
+                            for (int32 S = Newest[X + Cells.X * (Y + Cells.Y * Z)]; S >= 0 && bFree; S = Older[S])
+                                bFree = FVector::DistSquared(Sites[S], P) >= FMath::Square(.42 * (Mine + Sizes[S]));
                 if (!bFree) continue;
-                Near.FindOrAdd(K).Add(Sites.Num());
+                int32& Last = Newest[K.X + Cells.X * (K.Y + Cells.Y * K.Z)];
+                Older.Add(Last); Last = Sites.Num();
                 Sites.Add(P); Sizes.Add(Mine);
             }
         }
     }
     if (Sites.Num() < 2) return;
 
-    TArray<TArray<TPair<double, int32>>> Around;
-    Around.SetNum(Sites.Num());
-    ParallelFor(Sites.Num(), [&](int32 I)
-    {
-        TArray<TPair<double, int32>>& L = Around[I];
-        for (int32 J = 0; J < Sites.Num(); ++J) if (J != I) L.Add({ FVector::DistSquared(Sites[I], Sites[J]), J });
-        L.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
-    });
+    const double Sown = FPlatformTime::Seconds();
     struct FBit { int32 Site; int32 From; FPart Part; };
     TArray<TArray<FBit>> Bits;
     Bits.SetNum(Which.Num());
+    TArray<int32> All;
+    for (int32 S = 0; S < Sites.Num(); ++S) All.Add(S);
     const uint8 Inside = CutSlot(Layer);
     ParallelFor(Which.Num(), [&](int32 W)
     {
         const FPiece& Piece = Pieces[Which[W]];
+        TArray<int32> Mine;
+        TArray<TPair<double, int32>> Around;
         for (int32 Q = 0; Q < Piece.Parts.Num(); ++Q)
-            for (int32 Pass = 0; Pass < 2; ++Pass)
+        {
+            const FPart& Whole = Piece.Parts[Q];
+            TBitArray<> Is(false, Sites.Num());
+            NearestIn(Whole.Box, All, Sites, Is);
+            Mine.Reset();
+            for (TConstSetBitIterator<> It(Is); It; ++It) Mine.Add(It.GetIndex());
+            TArray<FBit> Got;
+            double Vol = 0.;
+            for (int32 S : Mine)
             {
-                const FPart& Whole = Piece.Parts[Q];
-                TArray<FBit> Got;
-                double Vol = 0.;
-                for (int32 S = 0; S < Sites.Num(); ++S)
+                Around.Reset();
+                for (int32 J : Mine) if (J != S) Around.Add({ FVector::DistSquared(Sites[S], Sites[J]), J });
+                Around.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+                FPart Part = Whole;
+                FVector C = FVector::ZeroVector;    // a ball around what is left of it, and how far that still reaches from the site
+                double R = 0., Far = 0.;
+                const auto Look = [&]
                 {
-                    const double Away = FMath::Sqrt(Whole.Box.ComputeSquaredDistanceToPoint(Sites[S]));
-                    if (Away > (Pass == 0 ? 1.6 * Sizes[S] + 60. : 900.)) continue;
-                    FPart Part = Whole;
-                    bool bLeft = true;
-                    for (const TPair<double, int32>& Other : Around[S])
-                    {
-                        double Far = 0.;
-                        for (const FFace& F : Part.F) for (const FVector& V : F.P) Far = FMath::Max(Far, FVector::DistSquared(V, Sites[S]));
-                        if (Other.Key * .25 > Far) break;
-                        const FVector D = Sites[Other.Value] - Sites[S], N = D.GetSafeNormal();
-                        if (!Clip(Part, N, FVector::DotProduct(N, .5 * (Sites[Other.Value] + Sites[S])), Inside)) { bLeft = false; break; }
-                    }
-                    if (!bLeft) continue;
-                    Measure(Part);
-                    Vol += Part.Vol;
-                    if (Part.Vol < 2.) continue;
-                    Got.Add({ S, W, MoveTemp(Part) });
+                    int32 Count = 0;
+                    C = FVector::ZeroVector; R = Far = 0.;
+                    for (const FFace& F : Part.F) for (const FVector& V : F.P) { C += V; ++Count; }
+                    C /= double(FMath::Max(1, Count));
+                    for (const FFace& F : Part.F) for (const FVector& V : F.P) { R = FMath::Max(R, FVector::DistSquared(V, C)); Far = FMath::Max(Far, FVector::DistSquared(V, Sites[S])); }
+                    R = FMath::Sqrt(R);
+                };
+                Look();
+                bool bLeft = true;
+                for (const TPair<double, int32>& Other : Around)
+                {
+                    if (Other.Key * .25 > Far) break;
+                    const FVector N = (Sites[Other.Value] - Sites[S]).GetSafeNormal();
+                    const double D = FVector::DotProduct(N, .5 * (Sites[Other.Value] + Sites[S])), Off = FVector::DotProduct(N, C) - D;
+                    if (Off + R <= 0.) continue;
+                    if (Off - R >= 0. || !Clip(Part, N, D, Inside)) { bLeft = false; break; }
+                    Look();
                 }
-                if (Pass == 0 && Vol < Whole.Vol * .985) continue;
-                if (Vol < Whole.Vol * .9) { Got.Reset(); Got.Add({ -1 - (W * 64 + Q), W, Whole }); }
-                Bits[W].Append(MoveTemp(Got));
-                break;
+                if (!bLeft) continue;
+                Measure(Part);
+                Vol += Part.Vol;
+                if (Part.Vol < 2.) continue;
+                Got.Add({ S, W, MoveTemp(Part) });
             }
-    });
+            if (Vol < Whole.Vol * .9) { Got.Reset(); Got.Add({ -1 - (W * 64 + Q), W, Whole }); }
+            Bits[W].Append(MoveTemp(Got));
+        }
+    }, EParallelForFlags::Unbalanced);
+    const double Clipped = FPlatformTime::Seconds();
 
     TMap<int32, TArray<FBit*>> BySite;
     for (TArray<FBit>& L : Bits) for (FBit& B : L) BySite.FindOrAdd(B.Site).Add(&B);
@@ -813,8 +910,9 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
         Old.State = EState::Gone;
         Batches[Old.Batch].bDirty = true;
         Batches[Old.Batch].Pieces.RemoveSwap(Index);
-        Old.Parts.Reset(); Old.Links.Reset();
+        Old.Parts.Reset(); Old.Links.Reset(); Old.Solid.Reset();
     }
+    Took.Sites += Sown - Start; Took.Clip += Clipped - Sown; Took.Join += FPlatformTime::Seconds() - Clipped;
 }
 
 static bool Apart(const FPart& A, const FPart& B)
@@ -1012,6 +1110,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     const FBox Whole(FVector(-80., -80., 0.), FVector(HouseW + 80., HouseL + 80., HouseH));
     if (Whole.ComputeSquaredDistanceToPoint(Hit) > FMath::Square(Reach * .6)) return TEXT("too far from the new hotel");
     FollowUp(true);
+    Took = FTook();
     Hits.Add({ Hit, Reach, Now });
     Limit = Hits.Num() >= CollapseAt() && !OpenToCars() ? .45 : 1.;
     const double Seed = Hits.Num() * 37.7;
@@ -1081,7 +1180,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
         if (bThrown) Part->SetPhysicsLinearVelocity(ToWorld.TransformVectorNoScale((Mine - Blow).GetSafeNormal() + FVector(0., 0., .3)) * (700. * (1. - D / Reach) * FMath::Clamp(60. / FMath::Max(B.Size, 20.), .3, 1.4)), true);
         B.LastV = Part->GetPhysicsLinearVelocity();
     }
-    int32 MadeNow = 0;
+    TArray<FLoose> Thrown;
     TSet<int32> Holed;
     for (int32 I : Torn1)
     {
@@ -1104,15 +1203,32 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
         if (Size < 17.)
         {
             P.State = EState::Gone;
-            Crumbs(P.C, 2, Size * .3, V, 120., P.Layer == ELayer::Plaster ? 2 : Is(P.Layer, { ELayer::Brick, ELayer::Inner }) ? 1 : 0, 7.f, 15.f);
+            Crumbs(P.C, 2, Size * .3, V, 120., GritOf(P.Layer), 7.f, 15.f);
             continue;
         }
-        PassFor(MakeBody({ I }, FTransform::Identity, P.C, V, W), .1 + .12 * Rng.FRand());
-        ++MadeNow;
+        P.State = EState::Body;
+        Thrown.Add({ { I }, P.C, V, W, .1 + .12 * Rng.FRand(), Now });
     }
+    const auto Smaller = [this](const FLoose& A, const FLoose& B) { return Pieces[A.Pieces[0]].Box.GetSize().GetMax() < Pieces[B.Pieces[0]].Box.GetSize().GetMax(); };
+    Thrown.Sort(Smaller);
+    const int32 Ground = FMath::Max(0, Thrown.Num() - MostThrown);
+    double Finest = 17.;
+    for (int32 K = 0; K < Ground; ++K)
+    {
+        FPiece& P = Pieces[Thrown[K].Pieces[0]];
+        P.State = EState::Gone;
+        Finest = P.Box.GetSize().GetMax();
+        Crumbs(P.C, 2, Finest * .3, Thrown[K].V, 120., GritOf(P.Layer), float(.4 * Finest), float(FMath::Max(15., .75 * Finest)));
+    }
+    Thrown.RemoveAt(0, Ground);
+    const int32 Bodied = Thrown.Num();
+    Coming.Append(MoveTemp(Thrown));
+    Coming.Sort(Smaller);
     const double BodyMs = Lap();
-    for (int32 B : Holed) Rebuild(Batches[B]);
+    Rebuild(Holed.Array());
     const double BuildMs = Lap();
+    SendOff(FrameShare);
+    const double SendMs = Lap();
     NextStep = 1;
     LastStep = GFrameCounter;
     StirUntil = Now + Restless;
@@ -1129,14 +1245,15 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     Cloud.Burst(ToWorld.TransformPosition(Hit - Inward * 90. - FVector(0., 0., 220.)), Out * 180. - FVector(0., 0., 330.), 260.f, 45, Rng);
     for (int32 K = 0; K < 6; ++K)
         PuffsToCome.Add({ Now + .8 + .22 * K, FVector(Hit.X, Hit.Y, 20.) - Inward * Rng.FRandRange(60.f, 380.f) + FVector(Rng.VRand().GetSafeNormal2D()) * Rng.FRandRange(50.f, 380.f), Rng.FRandRange(1.2f, 2.2f), 0, 0.f });
-    const FString Result = FString::Printf(TEXT("hit=%d local=(%.0f,%.0f,%.0f) cut=%d torn=%d bodies=%d panes=%d limit=%.2f %s cut_ms=%.0f body_ms=%.0f build_ms=%.0f ms=%.0f"), Hits.Num(), Hit.X, Hit.Y, Hit.Z, Cut, Torn1.Num(), MadeNow, Shards, Limit, *Facts(),
-        CutMs, BodyMs, BuildMs, (FPlatformTime::Seconds() - Start) * 1000.);
+    const FString Result = FString::Printf(TEXT("hit=%d local=(%.0f,%.0f,%.0f) cut=%d torn=%d bodies=%d coming=%d finest=%.0f panes=%d limit=%.2f %s cut_ms=%.0f (sites %.0f clip %.0f join %.0f) body_ms=%.0f build_ms=%.0f send_ms=%.0f (cook %.0f make %.0f) ms=%.0f"),
+        Hits.Num(), Hit.X, Hit.Y, Hit.Z, Cut, Torn1.Num(), Bodied, Coming.Num(), Finest, Shards, Limit, *Facts(), CutMs, Took.Sites * 1000., Took.Clip * 1000., Took.Join * 1000.,
+        BodyMs, BuildMs, SendMs, Took.Cook * 1000., Took.Make * 1000., (FPlatformTime::Seconds() - Start) * 1000.);
     UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_BLAST at=(%.0f,%.0f,%.0f) radius=%.0f %s"), Where.X, Where.Y, Where.Z, Radius, *Result);
     return Result;
 }
 
-// The hole and the blocks that fly out of it are there at once, in BlastAt. The rest comes one step a frame, behind the dust, so that no single
-// frame has to wait for all of it.
+// The hole and the largest blocks that fly out of it are there at once, in BlastAt. The rest comes one step a frame, behind the dust, so that no
+// single frame has to wait for all of it, and the walls take as many frames as they need.
 void UPalmHotelNew::FollowUp(bool bAll)
 {
     while (NextStep > 0 && (bAll || GFrameCounter > LastStep))
@@ -1154,7 +1271,7 @@ void UPalmHotelNew::FollowUp(bool bAll)
             if (Hits.Num() == CollapseAt()) LoseCorners();
             DropTheUnheld(Clock(), Hits.Last().At);
             break;
-        case 2: RebuildDirty(); break;
+        case 2: if (!RebuildDirty(bAll ? 1.e9 : FrameShare)) NextStep = Step; break;
         case 3: MakeCracks(Hits.Last()); break;
         default: MakeBars(); break;
         }
@@ -1394,77 +1511,77 @@ void UPalmHotelNew::Emit(FPalmHNMesh& Out, const FPiece& Piece, const FVector& O
         }
 }
 
-UStaticMesh* UPalmHotelNew::Finish(FPalmHNMesh& In, const TArray<int32>* Shapes, const FVector& Origin, double Shrink, bool bTraced)
+TSharedPtr<FSolid> UPalmHotelNew::Shape(const FPiece& P, const FVector& Origin, double Shrink) const
 {
-    if (In.Triangles == 0) return nullptr;
+    TSharedPtr<FSolid> Out = MakeShared<FSolid>();
+    for (const FPart& Part : P.Parts)
+    {
+        const double Weld = FMath::Square(FMath::Min(1., .3 * Part.Box.GetExtent().GetMin()));
+        bool bBox = !P.bCut && Part.F.Num() == 6;
+        for (const FFace& F : Part.F) bBox = bBox && F.N.GetAbs().GetMax() > .9999;
+        const FVector C = Part.Box.GetCenter() - Origin, E = Part.Box.GetExtent();
+        const auto AddBox = [&](double Least, double Share)
+        {
+            FKBoxElem& Box = Out->Boxes.Emplace_GetRef(FMath::Max(Least, Share * E.X), FMath::Max(Least, Share * E.Y), FMath::Max(Least, Share * E.Z));
+            Box.Center = C;
+        };
+        if (bBox) { AddBox(1., 2. * (1. - Shrink)); continue; }
+        FSolid::FHull Hull;
+        TArray<Chaos::FConvex::FVec3Type> Points;
+        for (const FFace& F : Part.F)
+        {
+            TArray<int32, TInlineAllocator<16>> Way;
+            for (const FVector& V : F.P)
+            {
+                const FVector Q = Part.C + (V - Part.C) * (1. - Shrink) - Origin;
+                int32 Known = Hull.Points.IndexOfByPredicate([&](const FVector& O) { return FVector::DistSquared(O, Q) < Weld; });
+                if (Known < 0) { Known = Hull.Points.Add(Q); Points.Add(Chaos::FConvex::FVec3Type(Q)); }
+                Way.AddUnique(Known);
+            }
+            for (int32 I = 1; I + 1 < Way.Num(); ++I) Hull.Index.Append({ Way[0], Way[I], Way[I + 1] });
+        }
+        if (Points.Num() < 4 || E.GetMin() < .3) { AddBox(1.5, 1.6); continue; }
+        Hull.Shape = Chaos::FConvexPtr(new Chaos::FConvex(Points, 0.));
+        if (!Recorded() && (Hull.Shape->NumVertices() < 4 || Hull.Shape->NumPlanes() < 4)) { AddBox(1.5, 1.6); continue; }
+        Hull.Box = FBox(Hull.Points);
+        Out->Hulls.Add(MoveTemp(Hull));
+    }
+    return Out;
+}
+
+UStaticMesh* UPalmHotelNew::Finish(FPalmHNCast& In, bool bTraced)
+{
+    if (!In.Data) return nullptr;
+#if !WITH_EDITOR
+    bTraced = bTraced && IsRayTracingAllowed();
+#endif
+    // The steps of UStaticMesh::BuildFromMeshDescriptions, without the mesh description.
     UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+    Mesh->NeverStream = Mesh->bDoFastBuild = true;
     Mesh->bSupportRayTracing = bTraced;
     for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S])));
-    UStaticMesh::FBuildMeshDescriptionsParams Params;
-    Params.bMarkPackageDirty = false;
-    Params.bCommitMeshDescription = false;
-    Params.bFastBuild = true;
-    Params.bBuildSimpleCollision = false;
-    UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
-    Lod.bUseFullPrecisionUVs = true;
-    Params.PerLODOverrides.Add(Lod);
-    Mesh->BuildFromMeshDescriptions({ &In.MD }, Params);
+#if WITH_EDITOR
+    for (int32 S = 0; S < In.Used.Num(); ++S) Mesh->GetSectionInfoMap().Set(0, S, FMeshSectionInfo(S));
+#endif
+    Mesh->SetRenderData(MoveTemp(In.Data));
+    if (bTraced) Mesh->GetRenderData()->InitializeRayTracingRepresentationFromRenderingLODs();
+    Mesh->InitResources();
+    Mesh->CalculateExtendedBounds();
+    Mesh->CreateBodySetup();
     UBodySetup* Body = Mesh->GetBodySetup();
-    if (!Body) { Mesh->CreateBodySetup(); Body = Mesh->GetBodySetup(); }
+    Body->InvalidatePhysicsData();
     Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
     Body->bNeverNeedsCookedCollisionData = true;
-    Body->AggGeom.EmptyElements();
-    if (Shapes)
-        for (int32 I : *Shapes)
-        {
-            const FPiece& P = Pieces[I];
-            for (const FPart& Part : P.Parts)
-            {
-                const double Weld = FMath::Square(FMath::Min(1., .3 * Part.Box.GetExtent().GetMin()));
-                bool bBox = !P.bCut && Part.F.Num() == 6;
-                for (const FFace& F : Part.F) bBox = bBox && F.N.GetAbs().GetMax() > .9999;
-                const FVector C = Part.Box.GetCenter() - Origin, E = Part.Box.GetExtent();
-                if (bBox)
-                {
-                    FKBoxElem Box(FMath::Max(1., 2. * E.X * (1. - Shrink)), FMath::Max(1., 2. * E.Y * (1. - Shrink)), FMath::Max(1., 2. * E.Z * (1. - Shrink)));
-                    Box.Center = C;
-                    Body->AggGeom.BoxElems.Add(Box);
-                    continue;
-                }
-                TArray<Chaos::FConvex::FVec3Type> Points;
-                TArray<FVector> Seen;
-                for (const FFace& F : Part.F)
-                    for (const FVector& V : F.P)
-                    {
-                        const FVector Q = Part.C + (V - Part.C) * (1. - Shrink) - Origin;
-                        bool bNew = true;
-                        for (const FVector& O : Seen) if (FVector::DistSquared(O, Q) < Weld) { bNew = false; break; }
-                        if (bNew) { Seen.Add(Q); Points.Add(Chaos::FConvex::FVec3Type(Q)); }
-                    }
-                if (Points.Num() < 4 || E.GetMin() < .3)
-                {
-                    FKBoxElem Box(FMath::Max(1.5, 1.6 * E.X), FMath::Max(1.5, 1.6 * E.Y), FMath::Max(1.5, 1.6 * E.Z));
-                    Box.Center = C;
-                    Body->AggGeom.BoxElems.Add(Box);
-                    continue;
-                }
-                FKConvexElem Hull;
-                Hull.VertexData = Seen;
-                Hull.UpdateElemBox();
-                Chaos::FConvexPtr Shape(new Chaos::FConvex(Points, 0.));
-                if (!Recorded() && (Shape->NumVertices() < 4 || Shape->NumPlanes() < 4))
-                {
-                    FKBoxElem Box(FMath::Max(1.5, 1.6 * E.X), FMath::Max(1.5, 1.6 * E.Y), FMath::Max(1.5, 1.6 * E.Z));
-                    Box.Center = C;
-                    Body->AggGeom.BoxElems.Add(Box);
-                    continue;
-                }
-                Body->AggGeom.ConvexElems.Add(Hull);
-                Body->AggGeom.ConvexElems.Last().SetConvexMeshObject(MoveTemp(Shape));
-            }
-        }
+    Body->AggGeom.BoxElems = MoveTemp(In.Boxes);
+    Body->AggGeom.ConvexElems = MoveTemp(In.Hulls);
     Body->bCreatedPhysicsMeshes = true;
     return Mesh;
+}
+UStaticMesh* UPalmHotelNew::Finish(const FPalmHNMesh& In)
+{
+    FPalmHNCast Cast;
+    Cast.Fill(MakeArrayView(&In, 1));
+    return Finish(Cast, false);
 }
 
 UStaticMeshComponent* UPalmHotelNew::NewPart(UStaticMesh* Mesh, bool bCollide)
@@ -1479,26 +1596,79 @@ UStaticMeshComponent* UPalmHotelNew::NewPart(UStaticMesh* Mesh, bool bCollide)
     Part->SetupAttachment(Holder->GetRootComponent());
     return Part;
 }
-void UPalmHotelNew::Rebuild(FBatch& Batch)
+void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
 {
-    Batch.bDirty = false;
-    if (UStaticMeshComponent* Old = Batch.Part.Get()) Old->DestroyComponent();
-    Batch.Part.Reset();
-    if (Batch.Pieces.Num() == 0) return;
-    FPalmHNMesh Out;
-    for (int32 I : Batch.Pieces) Emit(Out, Pieces[I], FVector::ZeroVector, 0.f, true);
-    UStaticMesh* Mesh = Finish(Out, &Batch.Pieces, FVector::ZeroVector, 0., true);
-    if (UStaticMeshComponent* Part = NewPart(Mesh, true))
+    if (Which.Num() == 0) return;
+    // By the piece and not by the batch: one of these can be half of the front.
+    struct FJob { int32 K, First, Last; };
+    TArray<FJob> Jobs;
+    TArray<int32> From;
+    for (int32 K = 0; K < Which.Num(); ++K)
     {
+        From.Add(Jobs.Num());
+        for (int32 First = 0, N = Batches[Which[K]].Pieces.Num(); First < N; First += 16) Jobs.Add({ K, First, FMath::Min(First + 16, N) });
+    }
+    From.Add(Jobs.Num());
+    const double Start = FPlatformTime::Seconds();
+    TArray<FPalmHNMesh> Bits;
+    Bits.SetNum(Jobs.Num());
+    ParallelFor(Jobs.Num(), [&](int32 J)
+    {
+        const TArray<int32>& Of = Batches[Which[Jobs[J].K]].Pieces;
+        for (int32 I = Jobs[J].First; I < Jobs[J].Last; ++I)
+        {
+            const FPiece& P = Pieces[Of[I]];
+            Emit(Bits[J], P, FVector::ZeroVector, 0.f, true);
+            if (!P.Solid) P.Solid = Shape(P, FVector::ZeroVector, 0.);
+        }
+    }, EParallelForFlags::Unbalanced);
+    TArray<FPalmHNCast> Casts;
+    Casts.SetNum(Which.Num());
+    ParallelFor(Which.Num(), [&](int32 K)
+    {
+        Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], From[K + 1] - From[K]));
+        for (int32 I : Batches[Which[K]].Pieces) Casts[K].Collide(*Pieces[I].Solid);
+    }, EParallelForFlags::Unbalanced);
+    const double Cooked = FPlatformTime::Seconds();
+
+    for (int32 K = 0; K < Which.Num(); ++K)
+    {
+        FBatch& Batch = Batches[Which[K]];
+        Batch.bDirty = false;
+        if (UStaticMeshComponent* Old = Batch.Part.Get()) Old->DestroyComponent();
+        Batch.Part.Reset();
+        UStaticMeshComponent* Part = NewPart(Finish(Casts[K], true), true);
+        if (!Part) continue;
         if (OpenToCars())
         {
-            if (GroundBatch >= 0 && &Batch == &Batches[GroundBatch]) Part->SetCollisionObjectType(ECC_WorldStatic);
+            if (Which[K] == GroundBatch) Part->SetCollisionObjectType(ECC_WorldStatic);
             else { Part->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore); Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore); }
         }
-        Part->RegisterComponent(); Batch.Part = Part;
+        Part->RegisterComponent();
+        Batch.Part = Part;
     }
+    Took.Cook += Cooked - Start; Took.Make += FPlatformTime::Seconds() - Cooked;
 }
-void UPalmHotelNew::RebuildDirty() { for (FBatch& B : Batches) if (B.bDirty) Rebuild(B); }
+
+// The latest batches first: what is about to fall has got one of its own, and it must be there before the wall it came out of is made without it.
+bool UPalmHotelNew::RebuildDirty(double Seconds)
+{
+    const double Until = FPlatformTime::Seconds() + Seconds;
+    TArray<int32> Which;
+    int32 Load = 0;
+    for (int32 B = Batches.Num() - 1; B >= 0; --B)
+    {
+        if (!Batches[B].bDirty) continue;
+        Which.Add(B);
+        Load += 6 + Batches[B].Pieces.Num();
+        if (Load < 250 || Seconds > 1.) continue;
+        Rebuild(Which);
+        Which.Reset(); Load = 0;
+        if (FPlatformTime::Seconds() > Until) return false;
+    }
+    Rebuild(Which);
+    return true;
+}
 
 void UPalmHotelNew::MakeCracks(const FHit& Hit)
 {
@@ -1548,7 +1718,7 @@ void UPalmHotelNew::MakeCracks(const FHit& Hit)
             Out.Tri(SCrack, T1, T1, K.N, K.N, S, 0.f); Out.Tri(SCrack, T2, T2, K.N, K.N, S, 0.f);
         }
     if (CrackPart) CrackPart->DestroyComponent();
-    CrackPart = NewPart(Finish(Out, nullptr, FVector::ZeroVector, 0., false), false);
+    CrackPart = NewPart(Finish(Out), false);
     if (CrackPart) { CrackPart->SetCastShadow(false); CrackPart->RegisterComponent(); }
 }
 
@@ -1602,7 +1772,7 @@ void UPalmHotelNew::MakeBars()
             }
     }
     if (BarPart) BarPart->DestroyComponent();
-    BarPart = NewPart(Finish(Out, nullptr, FVector::ZeroVector, 0., false), false);
+    BarPart = NewPart(Finish(Out), false);
     if (BarPart) BarPart->RegisterComponent();
 }
 
@@ -1617,45 +1787,80 @@ void UPalmHotelNew::PassFor(int32 Index, double Seconds)
     Bodies[Index].PassUntil = Clock() + Seconds;
 }
 
-int32 UPalmHotelNew::MakeBody(const TArray<int32>& Which, const FTransform& At, const FVector& Rest, const FVector& V, const FVector& W)
+void UPalmHotelNew::MakeBodies(const TArray<FLoose>& New, TArray<int32>* Made)
 {
+    if (New.Num() == 0) return;
+    const double Start = FPlatformTime::Seconds(), Now = Clock();
+    TArray<FPalmHNCast> Casts;
+    Casts.SetNum(New.Num());
+    TArray<int32> Seeds;
+    for (int32 K = 0; K < New.Num(); ++K) Seeds.Add(Rng.RandHelper(MAX_int32));
+    ParallelFor(New.Num(), [&](int32 K)
+    {
+        FRandomStream Own(Seeds[K]);
+        FPalmHNMesh Out;
+        for (int32 I : New[K].Pieces) { Emit(Out, Pieces[I], New[K].Rest, .22f + .3f * Own.FRand(), false); Casts[K].Collide(*Shape(Pieces[I], New[K].Rest, .07)); }
+        Casts[K].Fill(MakeArrayView(&Out, 1));
+    }, EParallelForFlags::Unbalanced);
+    const double Cooked = FPlatformTime::Seconds(), Pull = GetWorld()->GetGravityZ();
 
-    FPalmHNMesh Out;
-    FBox Box(ForceInit);
-    for (int32 I : Which)
+    for (int32 K = 0; K < New.Num(); ++K)
     {
-        Emit(Out, Pieces[I], Rest, .22f + .3f * Rng.FRand(), false);
-        Box += Pieces[I].Box;
-        Pieces[I].State = EState::Body;
+        const FLoose& L = New[K];
+        FBox Box(ForceInit);
+        for (int32 I : L.Pieces) { Box += Pieces[I].Box; Pieces[I].State = EState::Body; }
+        UStaticMeshComponent* Part = NewPart(Finish(Casts[K], Box.GetSize().GetMax() >= SmallestTraced), true);
+        if (Made) Made->Add(Part ? Bodies.Num() : -1);
+        if (!Part) continue;
+        const double Late = L.Since > 0. ? Now - L.Since : 0.;
+        FTransform At = FTransform(FQuat::Identity, L.Rest) * L.At;
+        FVector V = L.V;
+        if (Late > 0.)
+        {
+            At.AddToTranslation(V * Late + FVector(0., 0., .5 * Pull * Late * Late));
+            At.SetRotation(FQuat(L.W.GetSafeNormal(), L.W.Size() * Late) * At.GetRotation());
+            V.Z += Pull * Late;
+        }
+        Part->SetRelativeTransform(At);
+        Part->SetCollisionObjectType(ECC_PhysicsBody);
+        Part->SetCollisionResponseToAllChannels(ECR_Block);
+        Part->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+        Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
+        Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+        if (OpenToCars()) Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Block);
+        Part->SetLinearDamping(.05f);
+        Part->SetAngularDamping(.35f);
+        Part->RegisterComponent();
+        Part->SetSimulatePhysics(true);
+        if (OpenToCars()) Part->BodyInstance.SetMaxDepenetrationVelocity(260.f);
+        FBody Body;
+        Body.Pieces = L.Pieces; Body.Part = Part; Body.Rest = L.Rest; Body.Born = Now; Body.Size = Box.GetSize().GetMax();
+        const FVector Vw = ToWorld.TransformVectorNoScale(V);
+        Part->SetPhysicsLinearVelocity(Vw);
+        Part->SetPhysicsAngularVelocityInRadians(ToWorld.TransformVectorNoScale(L.W));
+        Body.LastV = Vw;
+        ++MadeBodies;
+        const int32 Index = Bodies.Add(MoveTemp(Body));
+        if (L.Pass > 0.) PassFor(Index, FMath::Max(L.Pass - Late, .05));
     }
-    UStaticMeshComponent* Part = NewPart(Finish(Out, &Which, Rest, .07, Box.GetSize().GetMax() >= SmallestTraced), true);
-    if (!Part) return -1;
-    Part->SetRelativeTransform(FTransform(FQuat::Identity, Rest) * At);
-    Part->SetCollisionObjectType(ECC_PhysicsBody);
-    Part->SetCollisionResponseToAllChannels(ECR_Block);
-    Part->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-    Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
-    Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-    if (OpenToCars())
-    {
-        Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Block);
-    }
-    Part->SetLinearDamping(.05f);
-    Part->SetAngularDamping(.35f);
-    Part->RegisterComponent();
-    Part->SetSimulatePhysics(true);
-    if (OpenToCars()) Part->BodyInstance.SetMaxDepenetrationVelocity(260.f);
-    FBody Body;
-    Body.Pieces = Which; Body.Part = Part; Body.Rest = Rest; Body.Born = Clock(); Body.Size = Box.GetSize().GetMax();
-    const FVector Vw = ToWorld.TransformVectorNoScale(V);
-    Part->SetPhysicsLinearVelocity(Vw);
-    Part->SetPhysicsAngularVelocityInRadians(ToWorld.TransformVectorNoScale(W));
-    Body.LastV = Vw;
-    ++MadeBodies;
-    return Bodies.Add(MoveTemp(Body));
+    Took.Cook += Cooked - Start; Took.Make += FPlatformTime::Seconds() - Cooked;
 }
 
-void UPalmHotelNew::Split(int32 Index)
+// The blocks a hit has broken out, the largest first, for as long as the frame has time. The others follow in the next frames, behind the fire
+// and the dust: nothing could have stopped them yet, because they pass through their neighbours at first.
+void UPalmHotelNew::SendOff(double Seconds)
+{
+    const double Until = FPlatformTime::Seconds() + Seconds;
+    do
+    {
+        TArray<FLoose> Next;
+        while (Coming.Num() && Next.Num() < 32) Next.Add(Coming.Pop(EAllowShrinking::No));
+        MakeBodies(Next);
+    }
+    while (Coming.Num() && FPlatformTime::Seconds() < Until);
+}
+
+void UPalmHotelNew::Split(int32 Index, TArray<FLoose>& Into)
 {
     UStaticMeshComponent* Part = Bodies[Index].Part.Get();
     const TArray<int32> All = Bodies[Index].Pieces;
@@ -1698,11 +1903,10 @@ void UPalmHotelNew::Split(int32 Index)
         if (Group.Num() == 1 && (L == ELayer::Glass || Size < 17.))
         {
             Pieces[Group[0]].State = EState::Gone;
-            Crumbs(At.TransformPosition(C), L == ELayer::Glass ? 9 : 2, Size * .3, Vel, 140., L == ELayer::Glass ? 3 : L == ELayer::Plaster ? 2 : L == ELayer::Brick ? 1 : 0, 5.f, 14.f);
+            Crumbs(At.TransformPosition(C), L == ELayer::Glass ? 9 : 2, Size * .3, Vel, 140., GritOf(L), 5.f, 14.f);
             continue;
         }
-        const int32 Part2 = MakeBody(Group, At, C, Vel, ToWorld.InverseTransformVectorNoScale(W) + FVector(Rng.VRand()) * Rng.FRandRange(.2f, 1.6f));
-        if (bHung) PassFor(Part2, .22);
+        Into.Add({ Group, C, Vel, ToWorld.InverseTransformVectorNoScale(W) + FVector(Rng.VRand()) * Rng.FRandRange(.2f, 1.6f), bHung ? .22 : 0., 0., At });
     }
 }
 
@@ -1786,8 +1990,9 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
         if (!B.Hinge.IsValid() && ((B.Still > .6 && Age > 1.) || (Age > 16. && V.Size() < 60.))) { Part->SetSimulatePhysics(false); Part->SetCollisionObjectType(ECC_WorldDynamic); B.bLive = false; }
     }
     if (Loudest.Size > 0.) Heard.Land(this, Loudest.At, Loudest.Size, Loudest.Jolt, Loudest.bWood);
-    const double Until = FPlatformTime::Seconds() + FrameShare;
-    for (int32 I : ToSplit) if (I == ToSplit[0] || Now > Bodies[I].BreakAt + MostLate || FPlatformTime::Seconds() < Until) Split(I);
+    TArray<FLoose> Broken;
+    for (int32 I : ToSplit) if (Broken.Num() < PerFrame) Split(I, Broken);
+    MakeBodies(Broken);
     if (ToSplit.Num()) StirUntil = Now + Restless;
 }
 
@@ -1844,12 +2049,13 @@ void UPalmHotelNew::Tick(float DeltaTime)
     if (!bBuilt || (Hits.Num() == 0 && !bAwake)) return;
     const double Now = Clock();
     FollowUp(false);
+    if (Coming.Num()) SendOff(FrameShare);
     bool bChanged = false;
-    const double Until = FPlatformTime::Seconds() + FrameShare;
-    for (int32 I = 0; I < Falls.Num(); ++I)
+    TArray<FFallGroup> Off;
+    TArray<FLoose> Down;
+    for (int32 I = 0; I < Falls.Num() && Off.Num() < PerFrame; ++I)
     {
-        if (Now < Falls[I].At) continue;
-        if (bChanged && Now < Falls[I].At + MostLate && FPlatformTime::Seconds() > Until) continue;
+        if (Now < Falls[I].At || NextStep == 1 || NextStep == 2) continue;      // not before the walls stand there without it
         FFallGroup G = MoveTemp(Falls[I]);
         Falls.RemoveAtSwap(I--);
         FVector C = FVector::ZeroVector; double Vol = 0.;
@@ -1872,24 +2078,27 @@ void UPalmHotelNew::Tick(float DeltaTime)
         {
             Lean = FVector(C.X < .5 * HouseW ? -1. : 1., C.Y < .5 * HouseL ? -1. : 1., 0.).GetSafeNormal() * (40. + .11 * C.Z) * (.5 + Rng.FRand());
         }
-        const int32 Made = MakeBody(Good, FTransform::Identity, C, Lean + FVector(Rng.VRand()) * 12., FVector(Rng.VRand()) * .08 + FVector::CrossProduct(FVector::UpVector, Lean) * .0022);
-        if (Made >= 0) PassFor(Made, G.bLean ? .5 : .16);
-        if (Made >= 0 && G.bHinge)
-        {
-
-            UPhysicsConstraintComponent* H = NewObject<UPhysicsConstraintComponent>(Holder);
-            H->SetupAttachment(Holder->GetRootComponent());
-            H->SetRelativeLocation(G.Hinge);
-            H->SetRelativeRotation(FRotationMatrix::MakeFromX(G.HingeAxis).Rotator());
-            H->SetLinearXLimit(LCM_Locked, 0.f); H->SetLinearYLimit(LCM_Locked, 0.f); H->SetLinearZLimit(LCM_Locked, 0.f);
-            H->SetAngularTwistLimit(ACM_Free, 0.f); H->SetAngularSwing1Limit(ACM_Limited, 8.f); H->SetAngularSwing2Limit(ACM_Limited, 8.f);
-            H->SetDisableCollision(true);
-            H->RegisterComponent();
-            H->SetConstrainedComponents(Bodies[Made].Part.Get(), NAME_None, nullptr, NAME_None);
-            Bodies[Made].Hinge = H;
-            Bodies[Made].HingeUntil = Now + G.HingeFor;
-        }
         if (Good.Num() > 4 && Cloud.Num() < 1200) Cloud.Burst(ToWorld.TransformPosition(C), FVector(0., 0., -160.), FMath::Clamp(90.f + 9.f * Good.Num(), 120.f, 300.f), 7, Rng);
+        Down.Add({ MoveTemp(Good), C, Lean + FVector(Rng.VRand()) * 12., FVector(Rng.VRand()) * .08 + FVector::CrossProduct(FVector::UpVector, Lean) * .0022, G.bLean ? .5 : .16 });
+        Off.Add(MoveTemp(G));
+    }
+    TArray<int32> Made;
+    MakeBodies(Down, &Made);
+    for (int32 K = 0; K < Made.Num(); ++K)
+    {
+        const FFallGroup& G = Off[K];
+        if (Made[K] < 0 || !G.bHinge) continue;
+        UPhysicsConstraintComponent* H = NewObject<UPhysicsConstraintComponent>(Holder);
+        H->SetupAttachment(Holder->GetRootComponent());
+        H->SetRelativeLocation(G.Hinge);
+        H->SetRelativeRotation(FRotationMatrix::MakeFromX(G.HingeAxis).Rotator());
+        H->SetLinearXLimit(LCM_Locked, 0.f); H->SetLinearYLimit(LCM_Locked, 0.f); H->SetLinearZLimit(LCM_Locked, 0.f);
+        H->SetAngularTwistLimit(ACM_Free, 0.f); H->SetAngularSwing1Limit(ACM_Limited, 8.f); H->SetAngularSwing2Limit(ACM_Limited, 8.f);
+        H->SetDisableCollision(true);
+        H->RegisterComponent();
+        H->SetConstrainedComponents(Bodies[Made[K]].Part.Get(), NAME_None, nullptr, NAME_None);
+        Bodies[Made[K]].Hinge = H;
+        Bodies[Made[K]].HingeUntil = Now + G.HingeFor;
     }
 
     if (bChanged || Now < CrumbsWakeUntil)

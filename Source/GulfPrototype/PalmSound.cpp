@@ -20,7 +20,8 @@ TAutoConsoleVariable<int32> CVarFlat(TEXT("palm.Sound.Flat"), 0, TEXT("1 plays t
 // Full: as loud as at the source up to here, in centimetres. The camera follows five to seven metres behind, so your own sounds lie inside.
 // Fade: how much further it is until nothing is left. Most: so many at a time, then the farthest one stops.
 struct FCarry { float Full, Fade; int32 Most; };
-constexpr FCarry Carry[] = { { 900.f, 2600.f, 10 }, { 900.f, 5000.f, 8 }, { 1200.f, 12000.f, 10 }, { 1500.f, 32000.f, 10 }, { 2500.f, 60000.f, 6 } };
+constexpr FCarry Carry[] = { { 900.f, 2600.f, 10 }, { 900.f, 5000.f, 8 }, { 300.f, 6500.f, 12 }, { 1200.f, 12000.f, 10 }, { 1500.f, 32000.f, 10 },
+    { 2500.f, 60000.f, 6 } };
 
 const TCHAR* const Often[] = {
     TEXT("pistol_shot"), TEXT("pistol_reload"), TEXT("smg_shot"), TEXT("smg_reload"), TEXT("shotgun_shot"), TEXT("shotgun_reload"),
@@ -28,7 +29,9 @@ const TCHAR* const Often[] = {
     TEXT("explosion_big"), TEXT("body_fall"), TEXT("punch_hit"), TEXT("pain_m"), TEXT("pain_f"), TEXT("greet_m"), TEXT("greet_f"),
     TEXT("hero_taunt"), TEXT("cop_shout"), TEXT("pickup"), TEXT("cash"), TEXT("chute_open"), TEXT("splash_big"),
     TEXT("footstep_concrete"), TEXT("footstep_sand"), TEXT("car_horn_short"), TEXT("car_door_open"), TEXT("car_door_close"), TEXT("car_start"),
-    TEXT("car_engine_low"), TEXT("bike_engine_low"), TEXT("scooter_engine"), TEXT("bus_engine_loop"), TEXT("boat_engine_loop"),
+    TEXT("car_engine_idle"), TEXT("car_engine_low"), TEXT("car_engine_mid"), TEXT("car_engine_high"), TEXT("car_engine_muscle_low"),
+    TEXT("car_engine_muscle_high"), TEXT("truck_engine_low"), TEXT("tire_roll_loop"), TEXT("tire_skid_loop"), TEXT("wind_speed_loop"),
+    TEXT("bike_engine_low"), TEXT("bike_engine_high"), TEXT("scooter_engine"), TEXT("bus_engine_loop"), TEXT("boat_engine_loop"),
     TEXT("jetski_engine_loop"), TEXT("heli_start"), TEXT("heli_rotor_loop"), TEXT("heli_alarm"), TEXT("police_siren_loop"), TEXT("car_scrape") };
 }
 
@@ -49,7 +52,8 @@ UPalmSound::EReach UPalmSound::ReachOf(const FString& Name)
     if (Name.Contains(TEXT("_shot")) || Is({ TEXT("rocket_launch"), TEXT("shot_tail"), TEXT("police_siren") })) return Shot;
     if (Is({ TEXT("car_door"), TEXT("car_start"), TEXT("pain_"), TEXT("greet_"), TEXT("insult_"), TEXT("ped_"), TEXT("hero_"), TEXT("cop_"), TEXT("swat_"),
         TEXT("crowd_"), TEXT("body_fall"), TEXT("splash_"), TEXT("chute_"), TEXT("ricochet"), TEXT("impact_"), TEXT("glass_") })) return Voice;
-    if (Is({ TEXT("car_"), TEXT("heli_"), TEXT("bus_"), TEXT("boat_"), TEXT("bike_"), TEXT("truck_"), TEXT("jetski_"), TEXT("scooter_"), TEXT("tire_"),
+    if (Name.Contains(TEXT("_engine")) || Is({ TEXT("tire_") })) return Passing;
+    if (Is({ TEXT("car_"), TEXT("heli_"), TEXT("bus_"), TEXT("boat_"), TEXT("bike_"), TEXT("truck_"), TEXT("jetski_"), TEXT("scooter_"),
         TEXT("metal_crunch"), TEXT("air_brake") })) return Street;
     return Near;
 }

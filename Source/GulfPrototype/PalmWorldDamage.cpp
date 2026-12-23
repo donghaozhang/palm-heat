@@ -1102,7 +1102,7 @@ int32 UPalmWorldDebris::Blast(const FVector& Where, float RadiusCm, AActor* Sour
             ++Bodies;
             ++Thrown;
             ++FuThrown;
-            if (Effects && Sounded++ < 6) Effects->PropBreak(Piece.Foot + FVector(0., 0., 50.), -Out, Speed, static_cast<EPalmDebrisSurface>(FuSurface));
+            if (Effects && Sounded++ < 6) Effects->PropBreak(Piece.Foot + FVector(0., 0., 50.), -Out, Speed, static_cast<EPalmDebrisSurface>(FuSurface), Debris->GetStaticMeshComponent());
             UE_LOG(LogTemp, Display, TEXT("PALM_PROP_BREAK type=%s location=%s normal_speed=%.0f remaining=-1 point=0 blast=%d"),
                 *Piece.Label.ToString(), *Piece.Foot.ToCompactString(), Speed * MassShare(Mass), Serial);
         }

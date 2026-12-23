@@ -14,12 +14,6 @@ constexpr double SmallestToHear = 45., Largest = 300.;
 double Now(const UObject* World) { const UWorld* In = World ? World->GetWorld() : nullptr; return In ? In->GetTimeSeconds() : -1.; }
 }
 
-void FPalmRubbleSound::Load(const UObject* World)
-{
-    for (const TCHAR* Name : { TEXT("explosion_big"), TEXT("explosion_small"), TEXT("impact_concrete"), TEXT("impact_wood"), TEXT("glass_break"), TEXT("car_crash_heavy"), TEXT("metal_crunch") })
-        UPalmSound::Find(World, Name);
-}
-
 void FPalmRubbleSound::Fall(const UObject* World, const FVector& At, int32 Pieces, bool bHouse)
 {
     const double T = Now(World);

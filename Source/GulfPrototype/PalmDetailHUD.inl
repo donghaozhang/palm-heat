@@ -25,6 +25,7 @@ struct FDetailHUD
     bool bScenario = false;
     int32 Stars = 0;
     float Scale = 1.f;
+    float Clear = 1.f;          // 0 while the weapon wheel is over the middle of the picture
     FVector2D Origin = FVector2D::ZeroVector;
 
     FDetailHUD()
@@ -96,22 +97,34 @@ struct FDetailHUD
         Hud->DrawTexture(Sheet->Get(), Origin.X+X*Scale, Origin.Y+Y*Scale, W*Scale*Fraction, H*Scale,
                          0.f,0.f,Fraction,1.f, FLinearColor(1.f,1.f,1.f,Opacity), BLEND_Translucent,1.f,false,Angle,FVector2D(.5,.5));
     }
-    void Text(const FString& Label, float X, float Y, float Height, uint32 RGB, float Opacity=1.f, int32 Align=0)
+    struct FLabelItem : FCanvasTextItem
+    {
+        using FCanvasTextItem::FCanvasTextItem;
+        using FCanvasTextItem::GetTextSize;
+    };
+    FLabelItem Words(const FString& Label, float X, float Y, float Height, uint32 RGB, float Opacity) const
     {
         static const auto Face = MakeShared<FCompositeFont>(NAME_None, FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Bold.ttf"),
                                                            EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
         const float Pixels = Height*Scale;
         FSlateFontInfo Font(Face, FMath::Max(7.f, Pixels*1.05f));
-        struct FLabelItem : FCanvasTextItem
-        {
-            using FCanvasTextItem::FCanvasTextItem;
-            using FCanvasTextItem::GetTextSize;
-        };
         FLabelItem Item(Origin + FVector2D(X*Scale,Y*Scale-Pixels*.28f), FText::FromString(Label), Font, Ink(RGB,Opacity));
         Item.Font = GEngine->GetMediumFont();
+        return Item;
+    }
+    void Text(const FString& Label, float X, float Y, float Height, uint32 RGB, float Opacity=1.f, int32 Align=0)
+    {
+        FLabelItem Item = Words(Label, X, Y, Height, RGB, Opacity);
         if (Align) Item.Position.X -= Item.GetTextSize(1.f).X * (Align==1 ? .5 : 1.);
         Item.EnableShadow(FLinearColor(0.f,0.f,0.f,.55f*Opacity), FVector2D(2,3)*Scale);
         Target->DrawItem(Item);
+    }
+    /** Words in the middle on a dark plate, to be read on sand and on a white wall as well. */
+    void Notice(const FString& Label, float Y, float Height, float Opacity)
+    {
+        const float Half = Words(Label, 0, 0, Height, 0, 1.f).GetTextSize(1.f).X * .5f / Scale + 28;
+        Rect(1920 - Half, Y - 18, 2 * Half, Height + 36, 0x0b0d16, .6f * Opacity);
+        Text(Label, 1920, Y, Height, 0xffffff, Opacity, 1);
     }
 
     float CarIntegrity() const
@@ -131,9 +144,7 @@ struct FDetailHUD
         const int32 Gun = Hero->GetEquippedSlot();
         const bool bAim = Hero->IsAiming();
         if (Car || !Hero->InputEnabled() || Gun == 6 || (!Gun && !Hero->IsGrenadeInHand()) || (PalmClipLook() && !bAim)) return;     // 6 has its own
-        FPalmWheelView Wheel;
-        Hero->GetWheelView(Wheel);
-        const float Opacity = (bAim ? 1.f : .6f) * (1.f - Wheel.Alpha);
+        const float Opacity = (bAim ? 1.f : .6f) * Clear;
         if (Opacity <= 0.f) return;
         // In whole pixels: at other sizes one line would come out thicker than the next.
         auto Pixels = [this](float Size) { return FMath::Max(1, FMath::RoundToInt(Size * Scale)); };
@@ -149,6 +160,15 @@ struct FDetailHUD
         Bar(X + Thick + Gap, Y, Long, Thick);
         Bar(X, Y - Gap - Long, Thick, Long);
         Bar(X, Y + Thick + Gap, Thick, Long);
+    }
+
+    /** What just happened, else what F does here. In a car only while it stands: on the way the words would be in front of it all the time. */
+    void DrawHint()
+    {
+        FString Say = Hero->GetInteractionHint();
+        if (Say.IsEmpty() && !Car) Say = Hero->GetPrompt();
+        if (Say.IsEmpty() && Car && !Car->IsBoarding() && Car->GetSpeedKmh() < 2.8f) Say = TEXT("F  ·  Exit");
+        if (!Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
     }
 
 #include "MapDetail.inl"
@@ -192,15 +212,13 @@ struct FDetailHUD
         }
         Scale = FMath::Min(Canvas.ClipX/3840.f, Canvas.ClipY/2160.f);
         Origin = FVector2D((Canvas.ClipX-3840.f*Scale)*.5, (Canvas.ClipY-2160.f*Scale)*.5);
+        FPalmWheelView Wheel;
+        Hero->GetWheelView(Wheel);
+        Clear = 1.f - Wheel.Alpha;
         DrawPlayer();
         DrawMap();
         if (!Hero->IsWeaponWheelOpen()) DrawDash();
-        if (!PalmClipLook() && !Hero->IsWeaponWheelOpen())
-        {
-            FString Say = Hero->GetInteractionHint();
-            if (Say.IsEmpty() && Car) Say = TEXT("F  ·  Exit");
-            if (!Say.IsEmpty()) Text(Say, 1920, 1836, 34, 0xffffff, .9f, 1);
-        }
+        if (!PalmClipLook()) DrawHint();
         DrawCrosshair();
     }
 };

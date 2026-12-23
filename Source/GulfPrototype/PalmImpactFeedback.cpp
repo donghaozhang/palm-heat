@@ -1,6 +1,7 @@
 #include "PalmImpactFeedback.h"
 #include "PalmMap.h"
 
+#include "PalmAction.h"
 #include "PalmMapBeachCar.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
@@ -90,7 +91,7 @@ APalmImpactFragments::APalmImpactFragments()
 }
 
 void APalmImpactFragments::Launch(UStaticMesh* Shape, UMaterialInterface* Surface, EPalmDebrisSurface Kind,
-                                  const FVector& Normal, float Speed, int32 Seed)
+                                  const FVector& Normal, float Speed, int32 Seed, bool bBullet)
 {
     Meshes->SetStaticMesh(Shape);
     Meshes->SetMaterial(0, Surface);
@@ -121,10 +122,16 @@ void APalmImpactFragments::Launch(UStaticMesh* Shape, UMaterialInterface* Surfac
         Chip.Spin = Random.FRandRange(-12.f, 12.f);
         Chip.Scale = Proportions * Random.FRandRange(.55f, 1.65f);
         Chip.Life = Random.FRandRange(1.15f, 2.15f);
+        if (bBullet)            // smaller, faster and sooner gone
+        {
+            Chip.Velocity = (Out + Random.VRand() * .7f) * Random.FRandRange(120.f, 420.f);
+            Chip.Scale *= .4f;
+            Chip.Life *= .4f;
+        }
         Transforms.Emplace(Chip.Rotation, Chip.Offset, Chip.Scale);
     }
     Meshes->AddInstances(Transforms, false, false, false);
-    SetLifeSpan(2.18f);
+    SetLifeSpan(bBullet ? .9f : 2.18f);
 }
 
 void APalmImpactFragments::Tick(float Dt)
@@ -216,6 +223,45 @@ EPalmGround UPalmImpactFeedback::GroundOf(const FHitResult& Hit)
     return Told ? *Told : EPalmGround::Concrete;
 }
 
+EPalmGround UPalmImpactFeedback::Bullet(const FVector& From, const FVector& Way, const FHitResult* Struck, bool bHeard)
+{
+    // The sea has nothing a shot could strike.
+    const double ToSea = Way.Z < -.01 && PalmMap::Of(GetWorld()).bBeachSea ? (-500. - From.Z) / Way.Z : -1.;
+    const bool bSea = ToSea > 0. && ToSea < (Struck ? double(Struck->Distance) : 11500.);
+    if (!bOn || (!Struck && !bSea)) return EPalmGround::None;
+
+    FHitResult Hit = Struck && !bSea ? *Struck : FHitResult();
+    if (!bSea && !Cast<APawn>(Hit.GetActor()))
+    {
+        // The shot goes by the simple shapes; the triangle that is seen there tells the material.
+        FCollisionQueryParams Seen(SCENE_QUERY_STAT(PalmBulletFace), true, UGameplayStatics::GetPlayerPawn(this, 0));
+        Seen.bReturnFaceIndex = true;
+        FHitResult Face;
+        if (GetWorld()->LineTraceSingleByChannel(Face, Hit.ImpactPoint - Way * 20., Hit.ImpactPoint + Way * 80., ECC_Visibility, Seen)) Hit = Face;
+    }
+    const EPalmGround Ground = bSea ? EPalmGround::Water : GroundOf(Hit);
+    const FVector Where = bSea ? From + Way * ToSea : FVector(Hit.ImpactPoint), Out = bSea ? FVector::UpVector : FVector(Hit.ImpactNormal);
+    const bool bHard = Ground == EPalmGround::Metal || Ground == EPalmGround::Concrete;
+    if (bHeard)
+    {
+        static const TCHAR* const Names[] = { TEXT("impact_concrete"), TEXT("impact_asphalt"), TEXT("impact_sand"), TEXT("impact_sand"), TEXT("impact_wood"),
+            TEXT("impact_metal"), TEXT("impact_glass"), TEXT("impact_sand"), TEXT("impact_water"), TEXT("impact_flesh") };
+        UPalmSound::Play(this, Names[int32(Ground)], Where, .6f, Ground == EPalmGround::Soft ? .8f : 1.f);
+        if (bHard && FMath::FRand() < .35f) UPalmSound::Play(this, TEXT("ricochet"), Where, .35f);
+    }
+    if (Ground == EPalmGround::Flesh) return Ground;
+
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    if (!Cam || FVector::DistSquared(Where, Cam->GetCameraLocation()) > FMath::Square(6000.)) return Ground;
+    if (Ground != EPalmGround::Glass)
+        PalmAction::Effect(this, Ground == EPalmGround::Metal ? TEXT("HitSpark") : Ground == EPalmGround::Sand ? TEXT("HitSand") : TEXT("HitDust"), Where, Out, 1.6f);
+    ++Variation;
+    if (bHard || Ground == EPalmGround::Asphalt || Ground == EPalmGround::Wood || Ground == EPalmGround::Glass)
+        Fragments(Where, Out, 420.f, Ground == EPalmGround::Metal ? EPalmDebrisSurface::Metal : Ground == EPalmGround::Wood ? EPalmDebrisSurface::Timber
+            : Ground == EPalmGround::Glass ? EPalmDebrisSurface::Glass : EPalmDebrisSurface::Masonry, true);
+    return Ground;
+}
+
 void UPalmImpactFeedback::Blast(const FVector& Where, const FHitResult* On)
 {
     if (!bOn) return;
@@ -257,21 +303,22 @@ void UPalmImpactFeedback::Mark(UMaterialInterface* With, const FHitResult& On, f
     }
 }
 
-void UPalmImpactFeedback::Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface)
+void UPalmImpactFeedback::Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, bool bBullet)
 {
     const int32 Index = static_cast<int32>(Surface);
     const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this,0);
     if (!ChipShape || !Surfaces.IsValidIndex(Index) || !Surfaces[Index] || !Cam ||
         FVector::DistSquared(Where,Cam->GetCameraLocation()) > FMath::Square(4200.f)) return;
-    Bursts.RemoveAll([](const auto& Item){ return !Item.IsValid(); });
-    if (Bursts.Num() >= 10) return;
+    auto& Flying = bBullet ? Splinters : Bursts;
+    Flying.RemoveAll([](const auto& Item){ return !Item.IsValid(); });
+    if (Flying.Num() >= 10) return;
     FActorSpawnParameters Spawn;
     Spawn.ObjectFlags |= RF_Transient;
     Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     if (auto* Burst = GetWorld()->SpawnActor<APalmImpactFragments>(Where, FRotator::ZeroRotator, Spawn))
     {
-        Burst->Launch(ChipShape, Surfaces[Index], Surface, Normal, Speed, int32(Variation));
-        Bursts.Add(Burst);
+        Burst->Launch(ChipShape, Surfaces[Index], Surface, Normal, Speed, int32(Variation), bBullet);
+        Flying.Add(Burst);
     }
 }
 

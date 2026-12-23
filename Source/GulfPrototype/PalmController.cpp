@@ -129,6 +129,7 @@ void APalmController::SetScreen(EPalmScreen Next)
 
     if (Next!=EPalmScreen::Playing) if (AGulfCharacter* Hero=GetHero()) Hero->CloseWeaponWheel(TEXT("screen"));
     Screen=Next;
+    ScreenAt=FPlatformTime::Seconds();
     MenuRow=0;
     bOnBack=false;
     QuitAskedAt=-100.;

@@ -677,6 +677,29 @@ FString AGulfCharacter::GetInteractionHint() const
     if (GetWorld() && GetWorld()->GetTimeSeconds() < HintEnds) return Hint;
     return FString();
 }
+/** What F does where he stands: the same choice as Interact, made a few times a second and not for every picture. */
+const TCHAR* AGulfCharacter::GetPrompt() const
+{
+    const double Now = GetWorld()->GetRealTimeSeconds();
+    if (Now < NextPromptAt) return Prompt;
+    NextPromptAt = Now + .12;
+    Prompt = TEXT("");
+    if (IsDead() || !InputEnabled() || BoardCar.IsValid() || !GetCharacterMovement()->IsMovingOnGround()) return Prompt;
+    if (APalmVehicle::FindNearest(this)) return Prompt = TEXT("F  ·  Get in");
+    const APalmPopulation* Pop = APalmPopulation::Find(GetWorld());
+    const APalmPed* Ped = Pop ? Pop->Closest(GetActorLocation(), 320.f) : nullptr;
+    if (!Ped) return Prompt;
+    if (Ped->GetRole() == EPalmRole::Vendor)
+    {
+        if (Cash >= 5 && Health < 100.f) Prompt = TEXT("F  ·  Ice cream $5");
+        return Prompt;
+    }
+    // Only when both stand still, face to face: in a busy street the words would come and go all the time.
+    const FVector To = Ped->GetActorLocation() - GetActorLocation();
+    const bool bStill = GetVelocity().SizeSquared2D() < 100. && Ped->GetVelocity().SizeSquared2D() < 900.;
+    if (bStill && To.SizeSquared2D() < FMath::Square(190.) && (To.GetSafeNormal2D() | GetActorForwardVector()) > .5) Prompt = TEXT("F  ·  Talk");
+    return Prompt;
+}
 FString AGulfCharacter::GetWeaponLabel() const { return bGrenadeHand ? TEXT("Grenades") : bHolstered ? TEXT("Unarmed") : FString(Arsenal[Slot].Display); }
 void AGulfCharacter::Interact()
 {

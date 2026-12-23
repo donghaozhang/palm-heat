@@ -130,7 +130,11 @@ void AGulfHUD::DrawHUD()
     const bool Detailed = DetailOverlay.GetValueOnGameThread() && !PalmClipWheelOnly() && !PalmMap::Of(GetWorld()).bIslandMaps;
     const float WheelScale = Detailed ? FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,3.f) : S;
     PrepareWheelArt(WheelScale);
-    if (Detailed && !Detail) Detail = MakeShared<FDetailHUD>();     // while the black curtain still hides the wait
+    if (Detailed)
+    {
+        if (!Detail) Detail = MakeShared<FDetailHUD>();
+        Detail->TakePictures();         // under the black curtain too, so that they are there when it lifts
+    }
 
     const float MapCover=UPalmMapStage::Cover(this);
     if(MapCover>0.f) DrawRect(FLinearColor(0,0,0,MapCover),0,0,W,H);

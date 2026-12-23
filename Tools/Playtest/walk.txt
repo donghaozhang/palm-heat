@@ -1,0 +1,29 @@
+# Walks, stops, turns, sprints and jumps for a minute and a half, with the memory cleaned every 5 seconds:
+# what shows whether an animation is thrown away while it is still in use.
+run gc.TimeBetweenPurgingPendingKillObjects 5
+repeat 6
+  down W
+  wait 1.8
+  up W
+  wait 0.6
+  down A
+  wait 1
+  up A
+  wait 0.5
+  down S
+  wait 1.4
+  up S
+  wait 0.6
+  down D
+  wait 1
+  up D
+  wait 0.5
+  down LeftShift W
+  wait 1.8
+  up W LeftShift
+  wait 0.7
+  tap SpaceBar
+  wait 0.9
+end
+measure standing 3
+shot end

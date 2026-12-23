@@ -610,6 +610,7 @@ FString UPalmHotelNew::BuildAt(const FTransform& Place)
     }
     UMaterialInterface* DustSkin = LoadObject<UMaterialInterface>(nullptr, OpenToCars() ? TEXT("/Game/PalmHeat/HotelNew/M_LB_Dust.M_LB_Dust") : TEXT("/Game/PalmHeat/HotelNew/M_HN_Dust.M_HN_Dust"));
     Cloud.Start(Holder, DustSkin);
+    FPalmRubbleSound::Load(this);
     bBuilt = true;
     const FString Result = FString::Printf(TEXT("state=on elements=%d batches=%d cards=%d missing_materials=%d weak=%d%s dust=%d at=(%.0f,%.0f,%.1f) yaw=%.0f ms=%.0f"), Elements, Batches.Num(), Cards.Num(), Missing, Weak, *First,
         DustSkin ? 1 : 0, ToWorld.GetLocation().X, ToWorld.GetLocation().Y, ToWorld.GetLocation().Z, ToWorld.Rotator().Yaw, (FPlatformTime::Seconds() - Start) * 1000.);
@@ -1103,6 +1104,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     RebuildDirty();
     MakeBars();
 
+    Heard.Panes(this, Where, Shards);
     for (UStaticMeshComponent* Card : Cards) if (Card && FVector::Dist(Card->GetRelativeLocation(), Hit) < 620.) Card->SetVisibility(false);
     Crumbs(Hit - Inward * 20., 260, 120., -Inward * 520. + FVector(0., 0., 260.), 620., 0, 3.f, 11.f);
     Crumbs(Hit - Inward * 20., 230, 150., -Inward * 430. + FVector(0., 0., 220.), 560., 1, 4.f, 12.f);
@@ -1251,6 +1253,7 @@ void UPalmHotelNew::DropTheUnheld(double Now, const FVector& Hit)
         Falls.Add(G);
     }
 
+    Heard.Fall(this, ToWorld.TransformPosition(Hit), Lost.Num(), bBig && !OpenToCars());
     UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_FALL pieces=%d lumps=%d falls=%d low=%.0f big=%d"), Lost.Num(), Centres.Num(), Falls.Num(), Low, bBig ? 1 : 0);
 }
 
@@ -1700,6 +1703,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
     const FVector Fall(0., 0., (GetWorld() ? GetWorld()->GetGravityZ() : -980.f) * Dt);
     TArray<int32> ToSplit;
     int32 PuffsLeft = 2;
+    struct { FVector At; double Size = 0., Jolt = 0.; bool bWood = false; } Loudest;
     for (int32 I = 0; I < Bodies.Num(); ++I)
     {
         FBody& B = Bodies[I];
@@ -1715,6 +1719,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
         if (Age > .12 && Jolt > 210.)
         {
             const int32 L = B.Pieces.Num() ? int32(Pieces[B.Pieces[0]].Layer) : 0;
+            if (B.Size * Jolt > Loudest.Size * Loudest.Jolt) Loudest = { Where, B.Size, Jolt, L == int32(ELayer::Fit) };
             if (B.Size > 60. && B.Puffs < 2 && PuffsLeft > 0 && Rng.FRand() < FMath::Clamp(B.Size / 170., .12, .9))
             {
                 ++B.Puffs; --PuffsLeft;
@@ -1736,6 +1741,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
         if (!B.Hinge.IsValid() && B.Still > .6 && Age > 1. && Part->Bounds.GetBox().Min.Z > ToWorld.GetLocation().Z + 60. && !Carried(Part)) { B.Still = 0.; PassFor(I, .3); Part->WakeAllRigidBodies(); continue; }
         if (!B.Hinge.IsValid() && ((B.Still > .6 && Age > 1.) || (Age > 16. && V.Size() < 60.))) { Part->SetSimulatePhysics(false); Part->SetCollisionObjectType(ECC_WorldDynamic); B.bLive = false; }
     }
+    if (Loudest.Size > 0.) Heard.Land(this, Loudest.At, Loudest.Size, Loudest.Jolt, Loudest.bWood);
     for (int32 I : ToSplit) Split(I);
 }
 

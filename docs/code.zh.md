@@ -269,6 +269,7 @@ flowchart TD
 | 普通警车追人的速度 | `DefaultPalmPoliceNear.ini` 的 `Top` | 不会超过那辆车自己的极速 |
 | 车流数量 | 启动参数 `-PalmTrafficCount=` | 超过 40 辆，再写 `-PalmTrafficCap=`，最多 80 |
 | 海滩城的行人数量 | 启动参数 `-PalmWalkCount=`，0 到 60，不写是 30 | `DefaultPalmPeople.ini` 的 `Count` 在海滩城不起作用 |
+| 海滩城里会下车抓人的警员 | 启动参数 `-PalmWalkPolice=`，不写是 4，另有 2 个特警 | 写 0 就回到原来的样子：只有警车追，没人下车。会不会开枪是另一样，在游戏的“设置”里，也可以用 `palm.PoliceShoot` |
 | 开局位置 | `DefaultPalmBeachOursStart.ini` 的 `[now]` | 停在旁边的车写在 `PalmMapBeach_OursStart.inl`，不跟着挪 |
 | 主角外形 | 启动参数 `-PalmOursHero=`，填外形编号 | 带 `-PalmDevKeys` 启动时，按减号键在 `DefaultPalmOursHero.ini` 列的几个里轮换 |
 | 晴天、黑夜的画面 | `DefaultPalmBeachLook.ini` 的 `[RefDay]`、`[BlueDay]`、`[CloudDay]`、`[Night]` | `Base=` 是从上面哪一套接着写；`SeaEdgeSpecular`、`SeaEdgeRoughness` 管海面远处的反光；`Daylight=0` 表示这是夜里 |

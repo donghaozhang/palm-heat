@@ -750,7 +750,7 @@ bool APalmVehicle::DrivePolice(float Dt)
             if(!bResponding && PalmWantedNow::On())
                 UE_LOG(LogTemp,Display,TEXT("PALM_WANTEDNOW responding unit=%s id=%s siren=%d dist %.0f level %d frame %llu t=%.3f"),*GetName(),*ModelId,
                     Heli?0:1,FVector::Dist(Position,Target),Hero->GetWantedLevel(),(unsigned long long)GFrameCounter,GetWorld()->GetTimeSeconds());
-            if(!bResponding) { RoadWaypoint=FVector::ZeroVector; if(!Heli) PlayCue(TEXT("police_siren_loop"),.28f); }
+            if(!bResponding) RoadWaypoint=FVector::ZeroVector;
             bResponding=true; SearchRemaining=4.f;
             SetActorTickInterval(0);
         }

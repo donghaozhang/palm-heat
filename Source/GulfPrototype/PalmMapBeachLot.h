@@ -137,6 +137,7 @@ private:
     float LastWant = -2.f;
     int32 GroundPoints = 0, GroundOther = 0, PodiumTiles = 0, Steps = 0, LevelsAtLay = 0;
     double Began = 0., LaidAt = -1., LastLook = 0., LayMs = 0.;
+    double TickedAt = -1., Waited = 0.;         // seconds in which frames went by: one long frame counts as a quarter of a second
     double GroundLow = 0., GroundHigh = 0., GroundMid = 0., FrontGround = 0., PodiumTop = 0.;
     FString GroundOtherNames;
 };

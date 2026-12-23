@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PalmHotelNewDust.h"
+#include "PalmRubbleSound.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmHotelNew.generated.h"
 
@@ -161,6 +162,7 @@ protected:
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Slots;
     UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> CrumbParts;
     FPalmHotelDust Cloud;
+    FPalmRubbleSound Heard;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cards;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> CrackPart;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> BarPart;

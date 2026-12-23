@@ -130,6 +130,7 @@ void AGulfHUD::DrawHUD()
     const bool Detailed = DetailOverlay.GetValueOnGameThread() && !PalmClipWheelOnly() && !PalmMap::Of(GetWorld()).bIslandMaps;
     const float WheelScale = Detailed ? FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,3.f) : S;
     PrepareWheelArt(WheelScale);
+    if (Detailed && !Detail) Detail = MakeShared<FDetailHUD>();     // while the black curtain still hides the wait
 
     const float MapCover=UPalmMapStage::Cover(this);
     if(MapCover>0.f) DrawRect(FLinearColor(0,0,0,MapCover),0,0,W,H);
@@ -215,7 +216,6 @@ void AGulfHUD::DrawHUD()
     if(!PC->ShowsOverlay() || PalmClipWheelOnly()){ WeaponWheel(W,H,WheelScale); return; }
     if (Detailed)
     {
-        if (!Detail) Detail = MakeShared<FDetailHUD>();
         Detail->Draw(*this, *Canvas, *PC);
         WeaponWheel(W,H,WheelScale);
         return;

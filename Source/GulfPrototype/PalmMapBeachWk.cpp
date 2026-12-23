@@ -3,8 +3,11 @@
 #include "PalmAction.h"
 #include "PalmCrowd.h"
 #include "PalmMap.h"
+#include "PalmVehicle.h"
 #include "GulfCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Components/PrimitiveComponent.h"
@@ -75,6 +78,9 @@ TAutoConsoleVariable<float> CVarWalkStroll(TEXT("palm.Walk.Stroll"), 0.f,
     TEXT("free strips of the main strip's two pavements, up to that many cm long (9000 = 90 m), to and fro; he begins at the point of it nearest to the middle of the first picture. ")
     TEXT("0 = the old stretches (the default). Read when the population is made; start switch -PalmWalkStroll=."));
 
+TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
+    TEXT("The Beach City map: 1 = people run to the side before the player's car reaches them, some of them too late; 0 = they walk on as if it were not there."));
+
 bool GActive = false, GRosterEnded = false, GReadySaid = false, GRingSaid = false;
 int32 GCount = 60, GPlan = 1, GCensusNo = 0, GNotMade = 0;
 double GNextCensus = -1.;
@@ -99,11 +105,12 @@ int32 GRowsOffered[kKinds] = {};
 
 struct FKnown
 {
-    TWeakObjectPtr<const APalmPed> Ped;
+    TWeakObjectPtr<APalmPed> Ped;
     int32 I = 0, Kind = 0, Row = INDEX_NONE;
     EPalmRole Role = EPalmRole::Resident;
     FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector, Last = FVector::ZeroVector, Prev = FVector::ZeroVector;
     float Extent = 0.f, Travel = 0.f;
+    double NextLook = 0.;
 };
 TArray<FKnown> GKnown;
 TSharedPtr<FStreamableHandle> GPrefetch;
@@ -426,6 +433,33 @@ void KeepRingOff()
     }
 }
 
+void MakeWay(const UWorld* World)
+{
+    const APlayerController* PC = World->GetFirstPlayerController();
+    const APalmVehicle* Car = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
+    if (!Car || Car->GetVehicleKind() > EPalmVehicleKind::Bike) return;
+    const float Pace = FMath::Abs(Car->GetSignedSpeed());
+    if (Pace < 250.f) return;
+    const double Now = World->GetTimeSeconds();
+    const FVector Way = Car->GetActorForwardVector().GetSafeNormal2D() * FMath::Sign(Car->GetSignedSpeed());
+    const FVector Across(-Way.Y, Way.X, 0.);
+    const FVector Half = Car->GetHullExtentOld();
+    for (FKnown& K : GKnown)
+    {
+        APalmPed* Ped = K.Ped.Get();
+        if (!Ped || Now < K.NextLook || !Ped->IsAvailable() || Ped->IsOfficer()) continue;
+        const FVector To = Ped->GetActorLocation() - Car->GetActorLocation();
+        const double Ahead = FVector::DotProduct(To, Way) - Half.X, Beside = FVector::DotProduct(To, Across);
+        // Everybody has his own moment of looking up: 0.25 to 1.05 s before the car is there.
+        const float Looks = .25f + .2f * (Ped->GetRosterIndex() % 5);
+        if (Ahead < 0. || Ahead > 120. + Pace * Looks || FMath::Abs(Beside) > Half.Y + 80. || FMath::Abs(To.Z) > 250.) continue;
+        const FVector Side = Across * (Beside < 0. ? -1. : 1.);
+        Ped->Alarm(Ped->GetActorLocation() - Side * 100.);
+        Ped->GetCharacterMovement()->Velocity += Side * 200.;
+        K.NextLook = Now + 1.5;
+    }
+}
+
 void Census(UWorld* World, const TArray<TObjectPtr<APalmPed>>& People, const AGulfCharacter* Hero)
 {
     const double Now = World->GetTimeSeconds();
@@ -679,6 +713,7 @@ void PalmBeachWalk::Tick(UWorld* World, const TArray<TObjectPtr<APalmPed>>& Peop
 {
     if (!GActive || !World) return;
     KeepRingOff();
+    if (CVarWalkMakeWay.GetValueOnGameThread() != 0) MakeWay(World);
     const float Every = CVarWalkCensus.GetValueOnGameThread();
     if (Every <= 0.f) return;
     for (FKnown& K : GKnown)

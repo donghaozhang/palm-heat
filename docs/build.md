@@ -10,7 +10,7 @@ Run the [Windows release builder](https://github.com/david-higgsfield/palm-heat/
 
 ## Run in Unreal Editor
 
-1. Install Unreal Engine 5.8 with its C++ build tools.
+1. Install Unreal Engine 5.9 Preview 1 with its C++ build tools.
 2. Open `GulfPrototype.uproject` and build the `GulfPrototypeEditor` target in Development. The editor opens the Beach City map by default. That map is bought and is not in the repository; without it the editor starts with an empty level.
 3. To play the Beach City scene with the daytime lighting, traffic, police and destructible hotel, run this command from the project directory in a POSIX shell with `UnrealEditor` on your path.
 

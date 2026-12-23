@@ -49,14 +49,15 @@
 
 namespace
 {
-struct FArcadeSlot { const TCHAR* Id; const TCHAR* Display; int32 Capacity; float Cooldown; float Impact; };
+// Kick: degrees the view jumps up, and the seconds it takes to come back; the launcher has its own in CalcCamera.
+struct FArcadeSlot { const TCHAR* Id; const TCHAR* Display; int32 Capacity; float Cooldown; float Impact; float Kick; float KickTime; };
 constexpr FArcadeSlot Arsenal[] = {
-    {TEXT("pistol"), TEXT("KESTREL 9"), 12, .24f, 25.f},
-    {TEXT("revolver"), TEXT("BISHOP .357"), 6, .52f, 45.f},
-    {TEXT("smg"), TEXT("CORAL SMG"), 24, .105f, 17.f},
-    {TEXT("rifle"), TEXT("HAVOC AR"), 30, .15f, 26.f},
-    {TEXT("shotgun"), TEXT("BRUTE 12"), 5, .78f, 58.f},
-    {TEXT("rpg"), TEXT("BULLHORN RPG"), 1, 1.2f, 70.f}};
+    {TEXT("pistol"), TEXT("KESTREL 9"), 12, .24f, 25.f, .5f, .12f},
+    {TEXT("revolver"), TEXT("BISHOP .357"), 6, .52f, 45.f, 1.1f, .16f},
+    {TEXT("smg"), TEXT("CORAL SMG"), 24, .105f, 17.f, .28f, .08f},
+    {TEXT("rifle"), TEXT("HAVOC AR"), 30, .15f, 26.f, .38f, .10f},
+    {TEXT("shotgun"), TEXT("BRUTE 12"), 5, .78f, 58.f, 1.6f, .20f},
+    {TEXT("rpg"), TEXT("BULLHORN RPG"), 1, 1.2f, 70.f, 0.f, 0.f}};
 constexpr float Thresholds[] = {15,45,110,200,320};
 constexpr float ClearTimes[] = {0,12,20,30,40,50};
 }
@@ -734,6 +735,7 @@ void AGulfCharacter::GrenadeAtWheel()
 void AGulfCharacter::SelectSlot(int32 Index)
 {
     if (IsDead() || Index<0 || Index>=UE_ARRAY_COUNT(Arsenal)) return;
+    if (Slot!=Index || bHolstered || bGrenadeHand) PalmAction::Sound(this,TEXT("weapon_switch"),.5f);
     Slot=Index; bHolstered=false; bGrenadeHand=false; ReloadEnds=0.; RefitEquipment();
 
     if (Slot==5 && Clips[5]<=0 && FPalmWeaponWheel::Enabled()) Reload();
@@ -743,6 +745,7 @@ void AGulfCharacter::Holster()
 {
     if (bHolsterKeyDown) return;
     bHolsterKeyDown=true;
+    PalmAction::Sound(this,TEXT("weapon_switch"),.4f);
     if (bGrenadeHand) { bGrenadeHand=false; bFiring=false; RefitEquipment(); return; }
     bHolstered=!bHolstered; bFiring=false; ReloadEnds=0.;
     if (bHolstered) EndAim();
@@ -1146,7 +1149,15 @@ void AGulfCharacter::FireOnce()
 {
     const double Now=GetWorld()->GetTimeSeconds();
     if (!GetController() || IsDead() || bHolstered || ReloadEnds>0. || Now<NextFire) return;
-    if (Clips[Slot]<=0) { Reload(); return; }
+    if (Clips[Slot]<=0)
+    {
+        Reload();
+        if (Reserves[Slot]>0) return;
+        bFiring=false;          // one click for one pull of the trigger, not one for every shot it would have been
+        Feedback(TEXT("Out of ammo"),1.2f);
+        PalmAction::Sound(this,TEXT("dry_fire"),.6f);
+        return;
+    }
     --Clips[Slot];
     NextFire=Now+Arsenal[Slot].Cooldown;
     if (Slot == 5) LauncherFireTime = Now;
@@ -1184,6 +1195,20 @@ void AGulfCharacter::FireOnce()
         }
     }
     PalmAction::Sound(this,Slot==5 ? FName(TEXT("rocket_launch")) : FName(*(FString(Arsenal[Slot].Id)+TEXT("_shot"))),.7f);
+    if (Slot!=5)
+    {
+        UPalmMeleeJolt::Shake(GetController(),-Arsenal[Slot].Kick,Arsenal[Slot].KickTime,FMath::FRandRange(-1.f,1.f));
+        const auto Later=[this](FTimerHandle& When,FName Name,float Volume,float Delay)
+        {
+            GetWorldTimerManager().SetTimer(When,FTimerDelegate::CreateWeakLambda(this,[this,Name,Volume] { PalmAction::Sound(this,Name,Volume); }),Delay,false);
+        };
+        const bool bPump=Slot==4;
+        FTimerHandle Pump;
+        if (bPump) Later(Pump,TEXT("shotgun_pump"),.5f,.33f);
+        Later(ShotTail,TEXT("shot_tail"),.35f,.12f);         // started again by every shot: only the last of a burst rolls away
+        // The revolver keeps its shells. In a burst not every one is heard.
+        if (Slot!=1 && !GetWorldTimerManager().IsTimerActive(ShellDrop)) Later(ShellDrop,TEXT("shell_drop"),.25f,bPump ? .85f : .4f);
+    }
     const int32 WasLevel=WantedLevel; const float WasHeat=Heat; WantedNowShot(PalmWantedNow::Least(Slot==5));
     if (auto* Pop=APalmPopulation::Find(GetWorld()))
     {

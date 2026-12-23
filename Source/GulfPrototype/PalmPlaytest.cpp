@@ -10,15 +10,24 @@
 //   up W LeftShift               let go
 //   tap F                        both, a moment apart
 //   mouse 600 -80 0.5            move the mouse by so much, in so many seconds
+//   settle 600                   until the editor has compiled every shader and texture it waits for, so many seconds at most
 //   shot street                  a picture: <folder>/street.png
 //   measure driving 5            frame times over so many seconds, for the log and <folder>/results.json
 //   run stat unit                a console command
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
 //   go X Y Z yaw                 put the player there
+//   ped 900                      put the nearest free pedestrian so many centimetres ahead of the player, or of the car, face to face
+//   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
+//   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
+//                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
 //   say text                     a line for the log
 //   repeat 3 ... end             the steps between them, three times
 #include "PalmMap.h"
 
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif
+#include "AudioMixerBlueprintLibrary.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Containers/Ticker.h"
@@ -32,6 +41,9 @@
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
+#include "PalmAction.h"
+#include "PalmPed.h"
+#include "PalmPopulation.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/FileHelper.h"
@@ -106,6 +118,12 @@ public:
         LastFrame = Now;
         if (!Measuring.IsEmpty()) Note(Frame);
         if (MouseLeft > 0.) MoveMouse(*PC, Frame);
+        for (int32 I = Sticks.Num() - 1; I >= 0; --I)
+        {
+            const bool bHeld = Now < Sticks[I].Until;
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(Sticks[I].Key, IE_Axis, bHeld ? Sticks[I].Far : 0.f));
+            if (!bHeld) Sticks.RemoveAt(I);
+        }
 
         while (Now >= Until && !Waiting())
         {
@@ -125,9 +143,13 @@ private:
 
     FString Picture;            // asked for and not on the disk yet
     double PictureUntil = 0.;
+    double SettleBegan = 0., SettleUntil = 0., SettleTold = 0., Busy = 0.;
     double MouseLeft = 0.;      // seconds
     FVector2D Mouse = FVector2D::ZeroVector;
     TWeakObjectPtr<ACameraActor> Fixed;
+    struct FStick { FKey Key; float Far; double Until; };
+    TArray<FStick> Sticks;
+    FString Recording;
 
     FString Measuring;
     TArray<double> Frames;
@@ -137,7 +159,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("record") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -177,6 +199,7 @@ private:
             if (Step.What == TEXT("down") || Step.What == TEXT("up"))
                 for (const FString& Key : Step.Args)
                     if (!FKey(*Key).IsValid()) return Wrong(Step, *(TEXT("no key ") + Key));
+            if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
             Steps.Add(MoveTemp(Step));
         }
         return !Depth || Wrong(FPlayStep(), TEXT("a repeat without its end"));
@@ -240,7 +263,48 @@ private:
             if (APawn* Pawn = PC.GetPawn()) Pawn->TeleportTo(FVector(Step.Number(0), Step.Number(1), Step.Number(2)), Facing);
             PC.SetControlRotation(Facing);
         }
+        else if (Step.What == TEXT("settle"))
+        {
+            SettleBegan = Busy = Now;
+            SettleUntil = Now + Step.Number(0, 600.);
+        }
+        else if (Step.What == TEXT("ped")) BringPed(Step, World, PC);
+        else if (Step.What == TEXT("axis")) Sticks.Add({ FKey(*Step.Args[0]), float(Step.Number(1)), Now + Step.Number(2) });
+        else if (Step.What == TEXT("record")) Record(Step.Rest, World, Now);
         else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);
+    }
+
+    void BringPed(const FPlayStep& Step, UWorld& World, APlayerController& PC)
+    {
+        APawn* Pawn = PC.GetPawn();
+        const APalmPopulation* People = APalmPopulation::Find(&World);
+        APalmPed* Ped = Pawn && People ? People->Closest(Pawn->GetActorLocation(), 1.e6f) : nullptr;
+        if (!Ped)
+        {
+            UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: nobody to bring"), Step.Line);
+            return;
+        }
+        const FVector Ahead = Pawn->GetActorForwardVector().GetSafeNormal2D();
+        const FVector Place = PalmAction::Floor(&World, Pawn->GetActorLocation() + Ahead * Step.Number(0, 900.), 94.f, Pawn);
+        const bool bThere = Ped->TeleportTo(Place, (-Ahead).Rotation());
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST ped %s at %s%s"), *Ped->GetName(), *Place.ToCompactString(), bThere ? TEXT("") : TEXT(", no room there"));
+    }
+
+    void Record(const FString& Name, UWorld& World, double Now)
+    {
+        if (!Recording.IsEmpty())
+        {
+            Picture = Folder / Recording + TEXT(".wav");                // waited for like a picture
+            PictureUntil = Now + 60.;
+            IFileManager::Get().Delete(*Picture, false, true, true);
+            UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(&World, EAudioRecordingExportType::WavFile, Recording, Folder);
+            Recording.Reset();
+        }
+        else if (!Name.IsEmpty())
+        {
+            Recording = FPaths::MakeValidFileName(Name, TEXT('-'));
+            UAudioMixerBlueprintLibrary::StartRecordingOutput(&World, 60.f);
+        }
     }
 
     void MoveMouse(APlayerController& PC, double Frame)
@@ -256,6 +320,25 @@ private:
     /** The next step waits for the picture: it shows this moment, not the one after. */
     bool Waiting()
     {
+        if (SettleUntil > 0.)
+        {
+            const double Now = FPlatformTime::Seconds();
+            int32 Left = 0;
+#if WITH_EDITOR
+            Left = FAssetCompilingManager::Get().GetNumRemainingAssets();
+#endif
+            if (Left) Busy = Now;
+            if (Left && Now >= SettleTold)
+            {
+                UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST settling, %d to compile"), Left);
+                SettleTold = Now + 10.;
+            }
+            if (Now < SettleUntil && Now - Busy < 3.) return true;      // the work comes in waves
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST settled after %.1f s, %d left"), Now - SettleBegan, Left);
+            Longest += Now - SettleBegan;
+            SettleUntil = 0.;
+            LastFrame = Now;
+        }
         if (Picture.IsEmpty()) return false;
         if (IFileManager::Get().FileSize(*Picture) <= 0)
         {

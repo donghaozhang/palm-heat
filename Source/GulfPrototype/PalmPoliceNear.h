@@ -45,4 +45,5 @@ private:
     static bool TryPut(UWorld& World, class APlayerController& PC, class APawn& Pawn, int32 Level, bool bSwat = false);
     static bool Seen(UWorld& World, const FView& View, const APalmVehicle& V, const FVector& Centre, float Yaw, const struct FCollisionQueryParams& Query, int32* OutInPicture = nullptr);
     static void MakeBar(APalmVehicle& V, FBar& Bar);
+    static void Sirens();
 };

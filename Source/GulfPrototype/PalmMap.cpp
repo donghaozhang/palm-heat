@@ -211,7 +211,7 @@ int32 LightWayNow()
 }
 
 const int32 CalmTicks = 30;
-const double MaxHoldSeconds = 90.;
+const double MaxHoldSeconds = 240.;
 const float FadeSeconds = .7f;
 
 const int32 NightQuietTicks = 20;
@@ -618,7 +618,12 @@ void UPalmMapStage::Tick(float DeltaTime)
     if (!World) return;
     ++Ticks;
     const double Now = FPlatformTime::Seconds();
-    if (FirstTick < 0.) FirstTick = Now;
+    if (FirstTick < 0.) FirstTick = TickedAt = Now;
+    // A slow disk makes a single frame last ten seconds. That is the map on its way and not a map that never comes.
+    const double Passed = FMath::Min(Now - TickedAt, .25);
+    TickedAt = Now;
+    Waited += Passed;
+    NightWaited = NightStep == 1 || NightStep == 2 ? NightWaited + Passed : 0.;
 
     if (bHolding || (Ticks % 15 == 0 && Now - Began < 60.)) TakeOut(*World);
     FollowLightWay(*World);
@@ -635,9 +640,9 @@ void UPalmMapStage::Tick(float DeltaTime)
         else
 
         if (Settled(*World)) Free(TEXT("arrived"));
-        else if (Now - FirstTick > MaxHoldSeconds)
+        else if (Waited > MaxHoldSeconds || Now - FirstTick > 4. * MaxHoldSeconds)
         {
-            UE_LOG(LogTemp, Warning, TEXT("PALM_MAP the map had not arrived after %.0f s: the picture is freed as it is"), MaxHoldSeconds);
+            UE_LOG(LogTemp, Warning, TEXT("PALM_MAP the map had not arrived after %.0f s (%.0f s of frames): the picture is freed as it is"), Now - FirstTick, Waited);
             Free(TEXT("timeout"));
         }
     }
@@ -790,9 +795,10 @@ void UPalmMapStage::NightTick(UWorld& World)
 
         return;
     }
-    if ((NightStep == 1 || NightStep == 2) && Now - NightStepAt > 30.)
+    // Under the held picture nobody sees the wait, and giving up would leave the whole game in the wrong light.
+    if ((NightStep == 1 || NightStep == 2) && NightWaited > (bHolding ? MaxHoldSeconds : 30.))
     {
-        UE_LOG(LogTemp, Warning, TEXT("PALM_MAP night: the night level had not come in after 30 s (step %d): the day stays"), NightStep);
+        UE_LOG(LogTemp, Warning, TEXT("PALM_MAP night: the night level had not come in after %.0f s (step %d): the day stays"), Now - NightStepAt, NightStep);
         NightStep = 0;
         bNightCover = false;
         FreedAt = Now;

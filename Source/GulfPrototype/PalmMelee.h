@@ -11,7 +11,6 @@ class AActor;
 class UAnimSequence;
 class USkeletalMeshComponent;
 class UPhysicsAsset;
-class USoundBase;
 struct FHitResult;
 struct FPalmMotionDriver;
 
@@ -133,9 +132,6 @@ private:
         float StepIn = 0.f;
     };
     UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> Clips;
-    UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> SwingSounds;
-    UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> HitSounds;
-    UPROPERTY(Transient) TObjectPtr<USoundBase> BodyFall;
     UPROPERTY(Transient) TObjectPtr<UPhysicsAsset> Limbs;           // read before the first one falls
     TArray<FPunch> Punches;
     bool bLoaded = false;
@@ -149,5 +145,4 @@ private:
     void Land(AGulfCharacter& Hero);
 
     APalmPed* Sweep(AGulfCharacter& Hero, float Range, FHitResult& WalkerHit, FHitResult& ThingHit, bool& bThing, float& Angle, float& Apart) const;
-    void Play(const TArray<TObjectPtr<USoundBase>>& From, const FVector& Where, float Volume);
 };

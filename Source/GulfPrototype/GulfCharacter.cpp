@@ -670,7 +670,7 @@ void AGulfCharacter::Interact()
         return;
     }
     if (auto* Vehicle = APalmVehicle::FindNearest(this))
-        if (Vehicle->TryEnter(this)) { CloseWeaponWheel(TEXT("boarding")); EndFire(); EndAim(); EndSprint(); return; }
+        if (Vehicle->TryEnter(this)) { CloseWeaponWheel(TEXT("boarding")); EndFire(); EndAim(); EndSprint(); EndWalk(); ReleaseHolsterKey(); return; }
     if (auto* Pop = APalmPopulation::Find(GetWorld()))
         if (auto* Ped = Pop->Closest(GetActorLocation(), 320.f))
         {
@@ -1258,7 +1258,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
     CloseParachute();
     Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0;
     Health=100; Armor=0; bSwimming=false; bChute=false; bFiring=false; bHolstered=true;
-    bSprinting=false; bWalking=false; bWheel=false;
+    bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;
     UnCrouch(); EndAim(); UpdateSpeed(); RefitEquipment();
     FPalmMelee::HeroUp(*this, Outfit);

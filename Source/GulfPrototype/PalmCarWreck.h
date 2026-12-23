@@ -98,8 +98,6 @@ private:
     bool TakeUp(const APalmVehicle& Car);
     void Tail(APalmVehicle& Car, int32 Next);
     void Pane(uint8 Which, const FTransform& Model);
-    void Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDoor, int32 Side);
-    void Fine(FPart& Part) const;
     FVector Bent(const FVector& P, uint8 Which) const;
     UStaticMesh* Make(const FPart& Part, uint8 Which);
     void Shape();

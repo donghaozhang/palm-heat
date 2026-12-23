@@ -22,7 +22,7 @@ With `-game`, and in a packaged build, the game module puts the switches of the 
 
 ### Let it play by itself
 
-`-PalmPlaytest=tour` plays a script of [Tools/Playtest](../Tools/Playtest): it walks, drives, shoots, takes pictures, measures frame times and quits. [PalmPlaytest.cpp](../Source/GulfPrototype/PalmPlaytest.cpp) lists the steps a script can have. Pictures and `results.json` go to `Saved/Playtest/tour`. With Unreal 5.9, `-AgentMode` keeps the window off the screen:
+`-PalmPlaytest=tour` plays a script of [Tools/Playtest](../Tools/Playtest): it walks, drives, shoots, takes pictures, measures frame times and quits. [PalmPlaytest.cpp](../Source/GulfPrototype/PalmPlaytest.cpp) lists the steps a script can have. Pictures and `results.json` go to `Saved/Playtest/tour`. The game does not pause itself during a playtest when another program is in front. A script that presses the development keys (K, B, 7 and so on) needs `-PalmDevKeys`. With Unreal 5.9, `-AgentMode` keeps the window off the screen:
 
 ```sh
 UnrealEditor "$PWD/GulfPrototype.uproject" -game -AgentMode -nosound -windowed -ResX=1920 -ResY=1080 -PalmPlaytest=tour
@@ -30,4 +30,4 @@ UnrealEditor "$PWD/GulfPrototype.uproject" -game -AgentMode -nosound -windowed -
 
 The release draws at full resolution with a long view distance. For a slower computer, add `"-ExecCmds=r.ScreenPercentage 60, r.ViewDistanceScale 1"`.
 
-`-PalmNight=1` loads the lighting level on which the `RefDay` preset builds the daylight scene.
+`-PalmNight=1` loads the lighting level on which the presets build their scenes: `-PalmLookPreset=RefDay` (the default), `BlueDay`, `CloudDay` or `Night`.

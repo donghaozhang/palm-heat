@@ -20,6 +20,7 @@ public:
     APalmPed();
     bool InitializePed(int32 Preset, EPalmRole Role, FVector Along, AGulfCharacter* Hero);
     void Alarm(const FVector& Location);
+    void Resettle(const FVector& Place, const FVector& Way);
     void Speak(AGulfCharacter* Hero, bool bFriendly);
     virtual void Tick(float DeltaSeconds) override;
     virtual float TakeDamage(float Value, const FDamageEvent& Event, AController* Source, AActor* Causer) override;

@@ -77,6 +77,7 @@ private:
     friend class UPalmCarGrenade;
     void GrenadePressed();
     friend class UPalmCarWreck;
+    friend class UPalmCarSound;
     friend class UPalmHotelLobby;
     friend struct FPalmHeliPort; friend struct FPalmDriveCamPort; friend struct FPalmTrafficPort;
     friend struct FPalmHullFit;

@@ -624,9 +624,9 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
     }
     if (Go.Num() == 0 && Cut == 0) return;
     bAwake = true;
-    int32 Solid = 0;
+    int32 Solid = 0, Panes = 0;
     double Mass = 0.;
-    FVector Where = FVector::ZeroVector;
+    FVector Where = FVector::ZeroVector, Pane = FVector::ZeroVector;
     const double T0 = FPlatformTime::Seconds();
     for (int32 I : Go)
     {
@@ -647,6 +647,7 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
         if (P.Layer == ELayer::Glass)
         {
             P.State = EState::Gone;
+            ++Panes; Pane = P.C;
             const FVector E = P.Box.GetSize();
             const int32 N = FMath::Clamp(int32(E.X * E.Z / 900. + E.Y * E.Z / 900.), 3, 26);
             for (int32 K = 0; K < N; ++K) Crumbs(P.Box.Min + E * FVector(Rng.FRand(), Rng.FRand(), Rng.FRand()), 5, 9., V * .8, 150., 3, 3.f, 15.f);
@@ -663,6 +664,7 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
         PassFor(Body, .12 + .14 * Rng.FRand());
     }
     Torn += Go.Num();
+    Heard.Panes(this, ToWorld.TransformPosition(Pane), Panes);
 
     UPalmCarWreck* Wreck = UPalmCarWreck::In(this);
     APalmVehicle* Own = R.Car.Get();
@@ -697,6 +699,7 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
         {
             R.LastBig = Now;
             ++R.Walls;
+            FPalmRubbleSound::Ram(this, World, Pace, Solid > 5, bHis || !R.Car.IsValid());
             if (Solid > 5)
             {
                 Cloud.Burst(World + Fwd * 40., R.V * .55 + FVector(0., 0., 60.), 270.f, bWide ? 26 : 46, Rng);

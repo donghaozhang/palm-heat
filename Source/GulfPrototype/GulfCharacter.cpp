@@ -805,7 +805,8 @@ void AGulfCharacter::Melee()
 }
 void AGulfCharacter::ThrowGrenade()
 {
-    if (IsDead() || Grenades<=0 || GetWorld()->GetTimeSeconds()<NextFire) return;
+    if (IsDead() || GetWorld()->GetTimeSeconds()<NextFire) return;
+    if (Grenades<=0) { Feedback(TEXT("No grenades"),1.6f); return; }
     if (!FacesShot()) { ShotWaits=2; return; }
     --Grenades;
     NextFire=GetWorld()->GetTimeSeconds()+.8f;

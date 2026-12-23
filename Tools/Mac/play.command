@@ -15,8 +15,8 @@ if pgrep -x "$N" >/dev/null; then echo "游戏已经开着了，点程序坞里�
 H="$D/home/Library"; C="$H/Application Support/Epic/Unreal Engine/Engine/Config"; G="$D/user/Saved/Config/Mac"
 mkdir -p "$C" "$G" "$H/Preferences" "$H/Caches" "$D/home/Documents" "$D/logs" || { echo "这个文件夹写不进去，看看硬盘是不是没接好：$D"; exit 1; }
 
-# 两份设置每次启动都重写一遍，所以在游戏里切过全屏，下次打开还是窗口。只有环境音量照旧。
-V=$(sed -n 's/^AmbiencePercent=//p' "$G/GameUserSettings.ini" 2>/dev/null)
+# 两份设置每次启动都重写一遍，所以在游戏里切过全屏，下次打开还是窗口。只有游戏自己记的照旧：[PalmHeat. 开头的几段，里面是环境音量、语言这些。
+V=$(awk '/^\[/{Ours=/^\[PalmHeat\./} Ours' "$G/GameUserSettings.ini" 2>/dev/null)
 # 第一条是防闪退的，不能删：不加它，进城后人物一走动，不到一分钟就会闪退（实测）。
 print -r -- "[/Script/Engine.GarbageCollectionSettings]
 gc.MaxObjectsNotConsideredByGC=0
@@ -42,8 +42,7 @@ ResolutionSizeX=${SIZE%x*}
 ResolutionSizeY=${SIZE#*x}
 FrameRateLimit=$FPS${V:+
 
-[PalmHeat.Audio]
-AmbiencePercent=$V}" > "$G/GameUserSettings.ini"
+$V}" > "$G/GameUserSettings.ini"
 
 echo "正在打开 Palm Heat。先是黑屏读图，半分钟到一分钟；第一次打开系统要先验证，可能要三四分钟。"
 echo "退出：Command-Q。玩的时候别关这个终端窗口。"

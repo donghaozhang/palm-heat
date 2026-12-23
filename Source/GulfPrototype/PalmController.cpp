@@ -1,4 +1,5 @@
 #include "PalmController.h"
+#include "InputKeyEventArgs.h"
 #include "GulfCharacter.h"
 #include "PalmMap.h"
 
@@ -33,6 +34,16 @@ namespace
 {
 const float Crossings[] = {-192,-150,0,150,192};
 const TCHAR* CrossNames[] = {TEXT("SOUTH POINTE DRIVE"),TEXT("3RD STREET"),TEXT("PALM STREET"),TEXT("PIER AVENUE"),TEXT("INLET BOULEVARD")};
+}
+
+bool PalmTesterKey(const FInputKeyEventArgs& Params, const APawn* Pawn)
+{
+    static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("PalmDevKeys"));
+    // The walk, the houses, the clothes, the cameras. A key that is held down repeats itself and must not get past either.
+    static const TSet<FKey> Keys = {EKeys::K, EKeys::B, EKeys::O, EKeys::U, EKeys::J, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero,
+        EKeys::Hyphen, EKeys::Equals};
+    if (bTesting || Params.Event == IE_Released) return false;
+    return Keys.Contains(Params.Key) || (Params.Key == EKeys::H && !Cast<APalmVehicle>(Pawn));      // in a car H is the horn
 }
 
 void APalmController::SetupInputComponent()

@@ -491,7 +491,7 @@ void UPalmCarGrenade::Prepare(APalmVehicle& T)
         for (int32 Slot = 0; Slot < Tris[W].Num(); ++Slot)
         {
             const FName Name(*FString::Printf(TEXT("S%d"), Slot));
-            Mesh->GetStaticMaterials().Add(FStaticMaterial(Src->GetStaticMaterials()[Slot].MaterialInterface, Name, Name));
+            Mesh->GetStaticMaterials().Add(FStaticMaterial(Src->GetStaticMaterials()[Slot].MaterialInterface, Name));
             const TArray<int32>& Tri = Tris[W][Slot];
             if (Tri.Num() == 0) continue;
             const FPolygonGroupID Group = MD.CreatePolygonGroup();

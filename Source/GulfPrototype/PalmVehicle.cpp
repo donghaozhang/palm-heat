@@ -1262,6 +1262,8 @@ void APalmVehicle::Animate(float Dt)
     }
     if(Driver)
     {
+        // Getting in again while the view still leaves this car does not make it the view target a second time.
+        if (!Boom->IsComponentTickEnabled()) Boom->SetComponentTickEnabled(true);
         Boom->SetRelativeRotation(FRotator(ViewPitch,ViewYaw,0));
         if (!Engine->IsPlaying() && Engine->Sound) Engine->Play();
         Engine->SetPitchMultiplier(.76f+FMath::Clamp(FMath::Abs(Speed)/2150.f,0.f,1.f)*.69f+FMath::Abs(Throttle)*.12f);

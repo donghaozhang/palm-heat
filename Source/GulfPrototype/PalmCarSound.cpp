@@ -1,0 +1,234 @@
+#include "PalmCarSound.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "PalmRoster.h"
+#include "PalmSound.h"
+#include "PalmVehicle.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarCarSound(TEXT("palm.Car.Sound"), 1, TEXT("0 silences engines, tyres and wind, to compare the frame time"));
+
+constexpr double EarShot = 4500.;           // centimetres; nothing is left of a car farther away
+constexpr double SoundSpeed = 34300.;
+constexpr float OwnLevel = .26f, PassingLevel = .22f;
+
+// A recording of an engine: the note it was made at, and what brings it to the loudness it should have beside the others.
+struct FTake { const TCHAR* Name; float Hz, Gain; };
+struct FEngine { TArray<FTake, TInlineAllocator<4>> Takes; float Idle, Red; bool bGears = true; };
+
+const FEngine& EngineOf(const APalmVehicle& V, const FString& Id, float MassKg)
+{
+    static const FEngine Family = { { { TEXT("car_engine_idle"), 49.f, 1.25f }, { TEXT("car_engine_low"), 100.f, 1.f }, { TEXT("car_engine_mid"), 190.f, .8f },
+        { TEXT("car_engine_high"), 297.f, .62f } }, 49.f, 320.f };
+    static const FEngine Muscle = { { { TEXT("car_engine_idle"), 49.f, 1.25f }, { TEXT("car_engine_muscle_low"), 82.f, 1.1f },
+        { TEXT("car_engine_muscle_high"), 207.f, .75f } }, 44.f, 245.f };
+    static const FEngine Truck = { { { TEXT("truck_engine_low"), 42.f, 1.15f }, { TEXT("truck_engine_high"), 106.f, .85f } }, 30.f, 118.f };
+    static const FEngine Bus = { { { TEXT("bus_engine_loop"), 90.f, .9f } }, 56.f, 128.f };
+    static const FEngine Bike = { { { TEXT("bike_engine_low"), 64.f, 1.f }, { TEXT("bike_engine_high"), 155.f, .85f } }, 45.f, 195.f };
+    static const FEngine Scooter = { { { TEXT("scooter_engine"), 110.f, .5f } }, 66.f, 170.f, false };
+    static const TSet<FString> Strong = { TEXT("Cabana"), TEXT("Meteora"), TEXT("Ronin"), TEXT("Scythe"), TEXT("ThresherGT"), TEXT("VantaGT"), TEXT("Vespera") };
+    if (V.GetVehicleKind() == EPalmVehicleKind::Bike) return Id == TEXT("Scooter") ? Scooter : Bike;
+    if (Id == TEXT("IslandBus")) return Bus;
+    return MassKg > 4000.f ? Truck : Strong.Contains(Id) ? Muscle : Family;
+}
+
+// From 0 at the lower recording to 1 at the upper one. Each is only bent halfway to the other: farther, an engine sounds like a toy.
+float Between(float Lower, float Upper, float Hz)
+{
+    return FMath::SmoothStep(.3f, .7f, FMath::Loge(Hz / Lower) / FMath::Loge(Upper / Lower));
+}
+
+// A voice nobody hears is stopped, there are only 32; and one that has not changed is left alone.
+void Set(UAudioComponent* Voice, float Volume, float Pitch)
+{
+    if (!Voice) return;
+    const bool bHeard = Volume > .004f;
+    if (bHeard && FMath::Abs(Voice->VolumeMultiplier - Volume) > .003f) Voice->SetVolumeMultiplier(Volume);
+    if (bHeard && FMath::Abs(Voice->PitchMultiplier - Pitch) > .003f) Voice->SetPitchMultiplier(Pitch);
+    if (bHeard == Voice->IsPlaying()) return;
+    if (bHeard) Voice->Play(FMath::FRandRange(0.f, .6f));
+    else Voice->Stop();
+}
+}
+
+// An automatic with four gears: it changes early when you roll along and late when you keep your foot down.
+float UPalmCarSound::FGears::Turn(const APalmVehicle& V, bool bGears, float Dt)
+{
+    static constexpr float Reach[] = { .30f, .52f, .78f, 1.15f };           // the speed at the end of each gear, in parts of the top speed
+    const float Speed = FMath::Abs(V.Speed) / FMath::Max(1.f, V.Road.TopSpeed), Push = FMath::Min(1.f, FMath::Abs(V.Road.Power));
+    Since += Dt;
+    if (!bGears) Gear = UE_ARRAY_COUNT(Reach) - 1;
+    else if (Since > .45f)
+    {
+        const int32 Was = Gear;
+        if (Gear + 1 < UE_ARRAY_COUNT(Reach) && V.Speed > 0.f && Speed > Reach[Gear] * FMath::Lerp(.56f, .88f, Push)) ++Gear;
+        else if (Gear > 0 && Speed < Reach[Gear - 1] * FMath::Lerp(.40f, .62f, Push)) --Gear;
+        if (Gear != Was) Since = 0.f;
+    }
+    // Before the car moves, the engine already answers the pedal.
+    Rev = FMath::FInterpTo(Rev, FMath::Clamp(FMath::Max(Speed / Reach[Gear], Push * (bGears ? .22f : .55f)), 0.f, 1.f), Dt, 9.f);
+    return Rev;
+}
+
+void UPalmCarSound::Run(APalmVehicle& V, bool bRuns)
+{
+    UPalmCarSound* Self = V.GetWorld() ? V.GetWorld()->GetSubsystem<UPalmCarSound>() : nullptr;
+    if (!Self || (!bRuns && Self->Car.Get() != &V)) return;
+    if (bRuns) { Self->Car = &V; Self->Gears = FGears(); }
+    Self->bOn = bRuns;
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARSOUND engine=%d car=%s first=%s"), bRuns ? 1 : 0, *V.ModelId, EngineOf(V, V.ModelId, V.Road.MassKg).Takes[0].Name);
+}
+
+void UPalmCarSound::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    Booth = World.SpawnActor<AActor>();
+    if (!Booth) return;
+    USceneComponent* Root = NewObject<USceneComponent>(Booth);
+    Booth->SetRootComponent(Root);
+    Root->RegisterComponent();
+    for (FPassing& P : Others)
+    {
+        USceneComponent* At = NewObject<USceneComponent>(Booth);
+        At->SetupAttachment(Root);
+        At->RegisterComponent();
+        P.At = At;
+    }
+}
+
+UAudioComponent* UPalmCarSound::Own(FName Name)
+{
+    if (const TObjectPtr<UAudioComponent>* Found = Voices.Find(Name)) return *Found;
+    UAudioComponent* Voice = Booth ? UPalmSound::Loop(Booth->GetRootComponent(), Name) : nullptr;
+    // Around you and not at the car: the camera changes its distance to it with the view you have chosen.
+    if (Voice) Voice->bAllowSpatialization = false;
+    return Voices.Add(Name, Voice);
+}
+
+// How much the tyres slide, 0 to 1. A rear axle that goes sideways at more than two metres a second has no grip left; an ordinary bend stays below.
+float UPalmCarSound::Slide(const APalmVehicle& V)
+{
+    const FPalmRoadDynamics& R = V.Road;
+    const float Fast = R.Velocity.Size2D();
+    const bool bGround = V.RoadWheels.ContainsByPredicate([](const APalmVehicle::FRoadWheel& Wheel) { return Wheel.SupportNormal.Z > .5f; });
+    // Braking with all your might squeals from some speed on, and then until the car is slow.
+    bLocked = R.LongAcceleration * FMath::Sign(V.Speed) < -700.f && Fast > (bLocked ? 500.f : 1100.f);
+    if (!bGround || Fast < 300.f) return 0.f;
+    const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
+    return FMath::Max3(FMath::Clamp((Aside - 220.f) / 500.f, 0.f, 1.f), R.Handbrake > .5f && Fast > 500.f ? .6f : 0.f, bLocked ? .4f : 0.f);
+}
+
+void UPalmCarSound::TuneOwn(float Dt)
+{
+    APalmVehicle* V = Car.Get();
+    const bool bRuns = V && bOn && V->Driver && CVarCarSound.GetValueOnGameThread() != 0;
+    Running = !V ? 0.f : FMath::FInterpConstantTo(Running, bRuns ? 1.f : 0.f, Dt, bRuns ? 1.6f : 6.f);         // the starter is heard first
+    if (Running <= 0.f)
+    {
+        for (const auto& [Name, Voice] : Voices) Set(Voice, 0.f, 1.f);
+        if (!bOn) Car = nullptr;
+        return;
+    }
+
+    const FEngine& E = EngineOf(*V, V->ModelId, V->Road.MassKg);
+    const float Hz = FMath::Lerp(E.Idle, E.Red, Gears.Turn(*V, E.bGears, Dt));
+    // Louder with the foot down, and off the gas for the moment of a gear change.
+    const float Level = Running * OwnLevel * (Gears.Since < .16f ? .6f : FMath::Lerp(.65f, 1.f, FMath::Min(1.f, FMath::Abs(V->Road.Power))));
+    for (int32 I = 0; I < E.Takes.Num(); ++I)
+    {
+        const FTake& T = E.Takes[I];
+        float Share = 1.f;
+        if (Hz < T.Hz && I > 0) Share = FMath::Sin(UE_HALF_PI * Between(E.Takes[I - 1].Hz, T.Hz, Hz));
+        else if (Hz > T.Hz && I + 1 < E.Takes.Num()) Share = FMath::Cos(UE_HALF_PI * Between(T.Hz, E.Takes[I + 1].Hz, Hz));
+        Set(Own(T.Name), Level * T.Gain * Share, Hz / T.Hz);
+    }
+
+    const float Kmh = V->GetSpeedKmh();
+    Squeal = FMath::FInterpConstantTo(Squeal, Slide(*V), Dt, 8.f);
+    Set(Own(TEXT("tire_skid_loop")), Running * .35f * Squeal, .9f + .25f * Squeal);
+    Set(Own(TEXT("tire_roll_loop")), Running * .5f * FMath::Clamp(Kmh / 90.f, 0.f, 1.f), .8f + Kmh * .004f);
+    const float Wind = FMath::Clamp((Kmh - 55.f) / 65.f, 0.f, 1.f);
+    Set(Own(TEXT("wind_speed_loop")), Running * .5f * Wind * FMath::Sqrt(Wind), .85f + .3f * Wind);
+
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Squeal > .3f && SquealMost <= 0.f) { SquealAt = Now; SquealFrom = Kmh; }
+    if (Squeal > .3f) SquealMost = FMath::Max(SquealMost, Squeal);
+    else if (Squeal <= 0.f && SquealMost > 0.f)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKID car=%s most=%.2f secs=%.2f kmh=%.0f..%.0f"), *V->ModelId, SquealMost, Now - SquealAt, SquealFrom, Kmh);
+        SquealMost = 0.f;
+    }
+}
+
+void UPalmCarSound::Choose(const FVector& Ear)
+{
+    TArray<TPair<double, APalmVehicle*>, TInlineAllocator<32>> Near;
+    for (const TWeakObjectPtr<APalmVehicle>& Entry : UPalmRoster::Cars(GetWorld()))
+    {
+        APalmVehicle* V = Entry.Get();
+        const double Away = V ? FVector::DistSquared(Ear, V->GetActorLocation()) : 0.;
+        if (!V || V->Driver || !V->IsRoadVehicle() || V->IsHidden() || Away > EarShot * EarShot) continue;
+        if (!V->Route.IsEmpty() || V->bResponding || V->GetSpeedKmh() > 3.f) Near.Emplace(Away, V);
+    }
+    Near.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
+    if (Near.Num() > UE_ARRAY_COUNT(Others)) Near.SetNum(UE_ARRAY_COUNT(Others));
+    for (FPassing& P : Others) P.bNear = P.Car.IsValid() && Near.RemoveAll([&P](const auto& N) { return N.Value == P.Car.Get(); }) > 0;
+    for (FPassing& P : Others)
+    {
+        if (P.Car.IsValid() || P.Gain > 0.f || Near.IsEmpty() || !P.At.IsValid()) continue;
+        APalmVehicle* V = Near[0].Value;
+        Near.RemoveAt(0);
+        P.Car = V;
+        P.bNear = true;
+        P.Gears = FGears();
+        const FEngine& E = EngineOf(*V, V->ModelId, V->Road.MassKg);
+        const TCHAR* Name = E.Takes[E.Takes.Num() > 2 ? 1 : 0].Name;
+        if (!P.Engine.IsValid()) P.Engine = UPalmSound::Loop(P.At.Get(), Name);
+        else P.Engine->SetSound(UPalmSound::Find(this, Name));
+        if (!P.Tyres.IsValid()) P.Tyres = UPalmSound::Loop(P.At.Get(), TEXT("tire_roll_loop"));
+    }
+}
+
+void UPalmCarSound::TunePassing(const FVector& Ear, const FVector& EarMoves, float Dt)
+{
+    const bool bAudible = CVarCarSound.GetValueOnGameThread() != 0;
+    if ((NextChoice -= Dt) <= 0.f) { NextChoice = .25f; Choose(Ear); }
+    for (FPassing& P : Others)
+    {
+        APalmVehicle* V = P.Car.Get();
+        P.Gain = V ? FMath::FInterpConstantTo(P.Gain, P.bNear && bAudible ? 1.f : 0.f, Dt, 5.f) : 0.f;
+        if (!V || (P.Gain <= 0.f && !P.bNear))
+        {
+            P.Car = nullptr;
+            Set(P.Engine.Get(), 0.f, 1.f);
+            Set(P.Tyres.Get(), 0.f, 1.f);
+            continue;
+        }
+        const FVector At = V->GetActorLocation();
+        P.At->SetWorldLocation(At);
+        const FEngine& E = EngineOf(*V, V->ModelId, V->Road.MassKg);
+        const FTake& T = E.Takes[E.Takes.Num() > 2 ? 1 : 0];
+        const float Hz = FMath::Lerp(E.Idle, E.Red, P.Gears.Turn(*V, E.bGears, Dt)), Kmh = V->GetSpeedKmh();
+        // The tone drops as a car goes by.
+        const float Tone = float(SoundSpeed / (SoundSpeed + FVector::DotProduct(V->Road.Velocity - EarMoves, (At - Ear).GetSafeNormal())));
+        Set(P.Engine.Get(), P.Gain * PassingLevel * T.Gain * FMath::Lerp(.6f, 1.f, FMath::Min(1.f, FMath::Abs(V->Road.Power))), FMath::Clamp(Hz / T.Hz, .6f, 1.7f) * Tone);
+        Set(P.Tyres.Get(), P.Gain * .65f * FMath::Clamp(Kmh / 60.f, 0.f, 1.f), (.85f + Kmh * .004f) * Tone);
+    }
+}
+
+void UPalmCarSound::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+    if (!Booth || !PC || !PC->PlayerCameraManager) return;
+    TuneOwn(Dt);
+    const APawn* Me = PC->GetPawn();
+    TunePassing(PC->PlayerCameraManager->GetCameraLocation(), Car.IsValid() ? Car->Road.Velocity : Me ? Me->GetVelocity() : FVector::ZeroVector, Dt);
+}

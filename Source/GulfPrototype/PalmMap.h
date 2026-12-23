@@ -182,6 +182,7 @@ private:
     bool bBegun = false, bHolding = false, bInputHeld = false, bDayAsked = false, bLightWayDone = false, bRaised = false;
     int32 TakenOut = 0, Hidden = 0, Calm = 0, LastLevels = -1, Ticks = 0, LightWay = 0;
     double Began = 0., FirstTick = -1., FreedAt = -1., HeldSeconds = 0.;
+    double TickedAt = -1., Waited = 0., NightWaited = 0.;       // seconds in which frames went by: one long frame counts as a quarter of a second
     float CoverNow = 0.f;
     FString LightWayLine;
 

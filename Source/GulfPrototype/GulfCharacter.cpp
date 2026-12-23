@@ -717,6 +717,7 @@ void AGulfCharacter::Interact()
         {
             if (Ped->GetRole() == EPalmRole::Vendor && Cash >= 5)
             {
+                if (Health >= 100.f) { Feedback(TEXT("You're not hurt: keep your $5")); return; }
                 Cash -= 5; Health=FMath::Min(100.f,Health+15.f); Feedback(TEXT("Ice cream  −$5")); PalmAction::Sound(this,TEXT("cash")); return;
             }
             Motion.Gesture(TEXT("Talk")); Ped->Speak(this,true); return;

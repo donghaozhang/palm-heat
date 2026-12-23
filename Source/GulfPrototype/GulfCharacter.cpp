@@ -189,6 +189,9 @@ bool AGulfCharacter::FitOutfit(USkeletalMeshComponent* Leader, USkeletalMeshComp
     USkeletalMesh* Mesh = Preset.Asset.LoadSynchronous();
     if (!Mesh) return false;
     Leader->SetVisibility(false, false);
+    // The leader is never drawn, so its level of detail says nothing: what is seen chooses its own by its size on the screen.
+    Visible->bIgnoreLeaderPoseComponentLOD = true;
+    Visible->bSyncAttachParentLOD = false;
     Visible->SetSkeletalMeshAsset(Mesh);
     Visible->SetLeaderPoseComponent(Leader, true);
     return true;

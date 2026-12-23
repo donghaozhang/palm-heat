@@ -41,3 +41,5 @@ curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Ma
 | M / F1 | Toggle the map / HUD |
 
 [Build yourself (optional developer guide)](docs/build.md)
+
+[Guide to the source code, in Chinese](docs/code.zh.md)

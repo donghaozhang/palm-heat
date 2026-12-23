@@ -184,7 +184,7 @@ void AGulfHUD::DrawHUD()
             Column(Rest,X+500*S);
         }else{
             const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings"),PC->AsksToQuit()?TEXT("Press again to quit"):TEXT("Quit game")};
-            const TCHAR* Settings[]={TEXT("Ambience"),TEXT("Time of day")};
+            const TCHAR* Settings[]={TEXT("Ambience"),TEXT("Time of day"),TEXT("Language")};
             const TCHAR* Lights[]={TEXT("Day"),TEXT("Sunset"),TEXT("Night")};
             const int32 Rows=FMath::Min<int32>(APalmController::MenuRows(Page),Page==EPalmScreen::Pause?UE_ARRAY_COUNT(Main):UE_ARRAY_COUNT(Settings));
             for(int32 I=0;I<Rows;++I){
@@ -195,7 +195,8 @@ void AGulfHUD::DrawHUD()
                 Label(Page==EPalmScreen::Pause?Main[I]:Settings[I],X,Row,1.4f*S,Color);
                 if(Page!=EPalmScreen::Settings)continue;
                 const float Middle=X+APalmController::MenuValue*S;
-                Label(I==1?FString(Lights[PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
+                Label(I==2?FString(PalmText::Chinese()?TEXT("中文"):TEXT("English")):
+                    I==1?FString(Lights[PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
                     FString::Printf(TEXT("%d%%"),PC->GetAmbiencePercent()),Middle,Row,1.4f*S,Color,true);
                 Label(TEXT("‹"),Middle-80*S,Row,1.4f*S,Color,true);
                 Label(TEXT("›"),Middle+80*S,Row,1.4f*S,Color,true);

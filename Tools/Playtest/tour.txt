@@ -1,0 +1,69 @@
+# The first two minutes of a player: stand, walk, look round, take the car, drive, stop, get out, shoot, throw, be wanted.
+wait 5
+measure standing 4
+shot 01-standing
+
+tap Home
+wait 0.8
+down W
+measure walking 3
+shot 02-walking
+down LeftShift
+measure sprinting 3
+shot 03-sprinting
+up LeftShift W
+wait 0.8
+mouse 900 0 1.5
+wait 0.5
+shot 04-looking-round
+mouse -900 0 1.5
+
+# The way back to the car he starts beside
+down S
+wait 4.5
+up S
+wait 0.6
+tap F
+wait 2.5
+shot 05-getting-in
+wait 4
+down W
+wait 2.6
+shot 06-driving
+measure driving 5
+up W
+down S
+wait 1.5
+up S
+down SpaceBar
+wait 2
+up SpaceBar
+wait 0.5
+shot 07-stopped
+tap F
+wait 4
+shot 08-out-again
+
+tap Two
+wait 1.2
+down RightMouseButton
+wait 0.8
+shot 09-aiming
+down LeftMouseButton
+wait 0.6
+up LeftMouseButton
+wait 0.3
+shot 10-shooting
+up RightMouseButton
+wait 0.5
+tap G
+wait 1.7
+shot 11-grenade
+wait 5
+measure wanted 5
+shot 12-wanted
+tap M
+wait 1.5
+shot 13-map
+tap M
+wait 1

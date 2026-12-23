@@ -6,13 +6,11 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "GulfCharacter.h"
 #include "PalmMelee.h"
 #include "PalmPopulation.h"
-#include "PalmVehicle.h"
 
 #include "PalmMapBeachWk.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -173,39 +171,6 @@ void APalmPed::TurnToSpeaker(float DeltaSeconds)
     }
 }
 
-/** How the blow that kills him throws him. Thrown: all of him, Chest: still more for his upper half. */
-static void Blow(const APalmPed& Ped,float Damage,const FDamageEvent& Event,const AActor* Causer,FVector& Thrown,FVector& Chest)
-{
-    const FVector At=Ped.GetActorLocation();
-    FVector Way=Causer?(At-Causer->GetActorLocation()).GetSafeNormal2D():FVector::ZeroVector;
-    if (Event.IsOfType(FPointDamageEvent::ClassID))
-    {
-        Way=static_cast<const FPointDamageEvent&>(Event).ShotDirection.GetSafeNormal2D();
-        Thrown=Way*140.+FVector(0,0,30);
-        Chest=Way*FMath::GetMappedRangeValueClamped(FVector2f(25.f,100.f),FVector2f(150.f,420.f),Damage);
-    }
-    else if (Event.IsOfType(FRadialDamageEvent::ClassID))
-    {
-        const FVector Off=At-static_cast<const FRadialDamageEvent&>(Event).Origin;
-        Thrown=(Off.GetSafeNormal2D()*380.+FVector(0,0,290))*FMath::GetMappedRangeValueClamped(FVector2f(100.f,500.f),FVector2f(1.f,.5f),float(Off.Size()));
-        Chest=FVector::ZeroVector;
-    }
-    else if (const auto* Car=Cast<APalmVehicle>(Causer))
-    {
-        // Along with the car and out of its way; the legs go first.
-        const FVector Ahead=Car->GetActorForwardVector().GetSafeNormal2D();
-        Way=(Ahead*((Ahead|Way)<0.?-2.:2.)+Way).GetSafeNormal2D();
-        const float Speed=FMath::Min(Car->GetSpeedKmh()/.036f*.8f,900.f);
-        Thrown=Way*Speed+FVector(0,0,160);
-        Chest=Way*Speed*-.25;
-    }
-    else
-    {
-        Thrown=Way*120.+FVector(0,0,30);
-        Chest=Way*190.;
-    }
-}
-
 float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* Source,AActor* Causer)
 {
     { float Ported=0.f; if (FPalmFightPort::TakeDamage(*this,Damage,Event,Source,Causer,Ported)) return Ported; }
@@ -221,7 +186,7 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
         Recovery=25.f; Contact=0; bFollowing=false; bChasing=false;
         FPalmCrowdPort::Detail(*this,0.f);      // or the crowd takes him for a walker who got stuck and puts him away
         FVector Thrown,Chest;
-        Blow(*this,Damage,Event,Causer,Thrown,Chest);
+        FPalmMelee::Blow(*this,Damage,Event,Causer,Thrown,Chest);
         if (FPalmFightPort::Fall(*this,Thrown,Chest,Causer)) return Applied;
         Motion.Suspend(GetMesh());
         GetCharacterMovement()->StopMovementImmediately();

@@ -32,8 +32,11 @@ public:
 private:
     EPalmScreen Screen = EPalmScreen::Title;
     UPROPERTY() TObjectPtr<UAudioComponent> Ambience;
+    UPROPERTY() TObjectPtr<UAudioComponent> AmbienceBefore;     // still dies away while the next one comes up
+    UPROPERTY() TObjectPtr<UAudioComponent> Air;                // quieter, over the first: gulls, people, wind
+    UPROPERTY() TObjectPtr<UAudioComponent> AirBefore;
     UPROPERTY() TMap<FName,TObjectPtr<USoundBase>> Sounds;
-    FName AmbientName;
+    FName AmbientName, AirName;
     int32 LightPhase = 1;
     FPalmSceneLighting SceneLighting;
     int32 MenuRow = 0;
@@ -58,5 +61,5 @@ private:
     void SetScreen(EPalmScreen Next);
     USoundBase* Sound(FName Name);
     void UpdateAudio(float Seconds);
-    void SetLoop(UAudioComponent* Channel, FName& Previous, FName Desired, float Volume);
+    void SetLoop(TObjectPtr<UAudioComponent>& Channel, TObjectPtr<UAudioComponent>& Before, FName& Previous, FName Desired, float Volume);
 };

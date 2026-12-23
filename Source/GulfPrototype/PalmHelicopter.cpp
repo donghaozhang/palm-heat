@@ -1,5 +1,6 @@
 #include "PalmVehicle.h"
 #include "PalmHeliFlight.h"
+#include "PalmSound.h"
 #include "GulfCharacter.h"
 #include "PalmController.h"
 #include "PalmPortHud.h"
@@ -719,7 +720,7 @@ FVector EnginePoint(const FPalmHeliState& S)
 
 void PlayAt(FHeliView& H, const TCHAR* Name, const FVector& At, float Volume, float Pitch = 1.f)
 {
-    if (USoundBase* Sound = HeliSound(Name)) UGameplayStatics::PlaySoundAtLocation(&H.V, Sound, At, Volume, Pitch);
+    UPalmSound::Play(&H.V, Name, At, Volume, Pitch);
 }
 
 void EngineFailure(FHeliView& H, FPalmHeliState& S)

@@ -601,6 +601,7 @@ FString UPalmHotelNew::BuildAt(const FTransform& Place)
         Part2->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Part2->SetCanEverAffectNavigation(false);
         Part2->SetCastShadow(K != 3);
+        Part2->SetVisibleInRayTracing(false);
         Part2->SetupAttachment(Root);
         Part2->SetUsingAbsoluteLocation(true); Part2->SetUsingAbsoluteRotation(true);
         Part2->SetWorldTransform(FTransform::Identity);

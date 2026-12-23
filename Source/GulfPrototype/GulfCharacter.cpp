@@ -437,7 +437,7 @@ void AGulfCharacter::UpdateSpeed()
     SpeedPlan = UPalmMotionLibrary::ActivePlanIndex();
 
     GetCharacterMovement()->MaxWalkSpeed = bAiming ? 170.f : BoardPace == 1 ? Plan.WalkSpeed : BoardPace == 2 ? Plan.JogSpeed :
-        bSprinting ? PalmRun2B::SprintSpeed(Plan.SprintSpeed) : bWalking ? Plan.WalkSpeed : Plan.JogSpeed;
+        bSprinting && !bHipFire ? PalmRun2B::SprintSpeed(Plan.SprintSpeed) : bWalking ? Plan.WalkSpeed : Plan.JogSpeed;
     GetCharacterMovement()->MaxFlySpeed = bSprinting ? 250.f : 150.f;
     PalmLoco2A::SpeedSet(*this);
     PalmRun2Game::SpeedSet(*this);
@@ -665,9 +665,32 @@ void AGulfCharacter::UpdateView()
     Arm->bDoCollisionTest = bChute || !bFirstPerson;
     Outfit->SetOwnerNoSee(bFirstPerson && !bChute);
 
-    bUseControllerRotationYaw = !bChute && (bAiming || bFirstPerson);
+    const bool bFollowed = bUseControllerRotationYaw;
+    bUseControllerRotationYaw = !bChute && (bAiming || bFirstPerson || bHipFire);
+    bTurnsToView = bUseControllerRotationYaw && (bTurnsToView || !bFollowed) && !bFirstPerson;
     GetCharacterMovement()->bOrientRotationToMovement = !bChute && !bUseControllerRotationYaw;
     RefitEquipment();
+}
+
+/** He turns to where he looks, in a fifth of a second at most, instead of facing there from one picture to the next. */
+void AGulfCharacter::FaceRotation(FRotator View, float Dt)
+{
+    if (bTurnsToView && bUseControllerRotationYaw)
+    {
+        const float Yaw = GetActorRotation().Yaw, Off = FRotator::NormalizeAxis(View.Yaw - Yaw), Step = FMath::Max(540.f, 14.f * FMath::Abs(Off)) * Dt;
+        if (FMath::Abs(Off) <= Step) bTurnsToView = false;
+        else View.Yaw = Yaw + FMath::Clamp(Off, -Step, Step);
+    }
+    Super::FaceRotation(View, Dt);
+}
+
+/** Shooting without aiming turns him to where he looks. False while his back is still turned: the shot waits for the gun to point the right way. */
+bool AGulfCharacter::FacesShot()
+{
+    if (bAiming || bFirstPerson || bChute || bSwimming) return true;
+    HipUntil = GetWorld()->GetTimeSeconds() + .8;
+    if (!bHipFire) { bHipFire = true; UpdateView(); UpdateSpeed(); }
+    return FMath::Abs(FRotator::NormalizeAxis(GetControlRotation().Yaw - GetActorRotation().Yaw)) <= 35.f;
 }
 
 void AGulfCharacter::Feedback(const FString& Text, float Duration)
@@ -707,7 +730,7 @@ FString AGulfCharacter::GetWeaponLabel() const { return bGrenadeHand ? TEXT("Gre
 bool AGulfCharacter::Board(APalmVehicle& Car)
 {
     if (!Car.TryEnter(this)) return false;
-    WantsCarUntil = 0.;
+    WantsCarUntil = HipUntil = 0.; ShotWaits = 0;
     CloseWeaponWheel(TEXT("boarding")); EndFire(); EndAim(); EndSprint(); EndWalk(); ReleaseHolsterKey();
     return true;
 }
@@ -783,6 +806,7 @@ void AGulfCharacter::Melee()
 void AGulfCharacter::ThrowGrenade()
 {
     if (IsDead() || Grenades<=0 || GetWorld()->GetTimeSeconds()<NextFire) return;
+    if (!FacesShot()) { ShotWaits=2; return; }
     --Grenades;
     NextFire=GetWorld()->GetTimeSeconds()+.8f;
     const FVector Dir=GetControlRotation().Vector();
@@ -1251,6 +1275,7 @@ void AGulfCharacter::FireOnce()
         PalmAction::Sound(this,TEXT("dry_fire"),.6f);
         return;
     }
+    if (!FacesShot()) { ShotWaits=1; return; }
     --Clips[Slot];
     NextFire=Now+Arsenal[Slot].Cooldown;
     if (Slot == 5) LauncherFireTime = Now;
@@ -1394,7 +1419,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
 {
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
-    Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0;
+    Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0;
     Health=100; Armor=0; bSwimming=false; bChute=false; bFiring=false; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;
@@ -1494,5 +1519,7 @@ void AGulfCharacter::Tick(float Dt)
         const int32 Count=FMath::Min(Arsenal[Slot].Capacity-Clips[Slot],Reserves[Slot]);
         Clips[Slot]+=Count; Reserves[Slot]-=Count; ReloadEnds=0.;
     }
-    if (bFiring && (Slot==2 || Slot==3)) FireOnce();
+    if (const uint8 Waited=ShotWaits) { ShotWaits=0; if (Waited==2) ThrowGrenade(); else FireOnce(); }
+    else if (bFiring && (Slot==2 || Slot==3)) FireOnce();
+    if (bHipFire && Now>HipUntil) { bHipFire=false; UpdateView(); UpdateSpeed(); }
 }

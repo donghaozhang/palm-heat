@@ -39,7 +39,7 @@ public:
 
     /** The menu pages: the HUD draws their rows here, and the mouse looks for them here. */
     static float MenuScale(float W, float H) { return FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,1.55f); }
-    static float MenuRowStep(EPalmScreen Page) { return Page==EPalmScreen::Settings ? 46.f : 54.f; }
+    static float MenuRowStep(EPalmScreen Page) { return Page==EPalmScreen::Settings ? 43.f : 54.f; }
     static float MenuRowY(EPalmScreen Page, int32 Row, float H, float S) { return H*.23f+(120+Row*MenuRowStep(Page))*S; }
     static constexpr float MenuValue = 290.f;       // the middle of a setting's value, counted from the left edge of the rows
     static constexpr float MenuWidth = 430.f;       // and where a row ends

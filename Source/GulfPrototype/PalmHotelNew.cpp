@@ -40,6 +40,9 @@ constexpr int32 Layers = int32(ELayer::Count);
 constexpr double Long = 3000., Wide = 2400., Bay = 600., Slab = 22., Round = 160.;
 const double Level[6] = { 0., 450., 820., 1190., 1560., 1930. };
 constexpr double Cell = 160.;
+constexpr double SmallestTraced = 45.;      // a smaller block is not worth an acceleration structure of its own
+constexpr double FrameShare = .005;         // seconds of a frame for making what falls, and as many for splitting what broke; the rest waits for the next frames,
+constexpr double MostLate = .1;             // but never longer than this, or the house would seem to hang in the air
 
 uint32 Bit(ELayer L) { return 1u << uint32(L); }
 bool Is(ELayer A, std::initializer_list<ELayer> In) { for (ELayer B : In) if (A == B) return true; return false; }
@@ -625,7 +628,7 @@ void UPalmHotelNew::Clear()
     Holder = nullptr;
     Pieces.Reset(); Batches.Reset(); BatchNames.Reset(); Bodies.Reset(); Falls.Reset(); Hits.Reset(); Small.Reset(); Cracks.Reset(); PuffsToCome.Reset(); Grid.Reset();
     CrumbParts.Reset(); Cards.Reset(); CrackPart = nullptr; BarPart = nullptr;
-    bBuilt = bAwake = false; Splits = MadeBodies = PuffsMade = 0; GroundBatch = -1;
+    bBuilt = bAwake = false; Splits = MadeBodies = PuffsMade = NextStep = 0; GroundBatch = -1;
 }
 
 bool UPalmHotelNew::Clip(FPart& Part, const FVector& N, double D, uint8 Slot) const
@@ -990,6 +993,12 @@ bool UPalmHotelNew::StandsAt(const FVector& P, uint32 Mask) const
     return false;
 }
 
+static int32 CollapseAt()
+{
+    static const int32 At = [] { int32 N = 3; FParse::Value(FCommandLine::Get(), TEXT("-PalmHotelNewCollapse="), N); return FMath::Clamp(N, 1, 9); }();
+    return At;
+}
+
 FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
 {
     if (!bBuilt) return TEXT("the new hotel is not built");
@@ -999,11 +1008,9 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     const double Reach = FMath::Clamp(double(Radius), 100., 900.);
     const FBox Whole(FVector(-80., -80., 0.), FVector(HouseW + 80., HouseL + 80., HouseH));
     if (Whole.ComputeSquaredDistanceToPoint(Hit) > FMath::Square(Reach * .6)) return TEXT("too far from the new hotel");
+    FollowUp(true);
     Hits.Add({ Hit, Reach, Now });
-
-    static int32 CollapseAt = 0;
-    if (CollapseAt == 0) { CollapseAt = 3; FParse::Value(FCommandLine::Get(), TEXT("-PalmHotelNewCollapse="), CollapseAt); CollapseAt = FMath::Clamp(CollapseAt, 1, 9); }
-    Limit = Hits.Num() >= CollapseAt && !OpenToCars() ? .45 : 1.;
+    Limit = Hits.Num() >= CollapseAt() && !OpenToCars() ? .45 : 1.;
     const double Seed = Hits.Num() * 37.7;
     const FVector Core(FMath::Clamp(Hit.X, 320., HouseW - 320.), FMath::Clamp(Hit.Y, 320., HouseL - 320.), Hit.Z);
     const FVector Inward = (Core - Hit).GetSafeNormal();
@@ -1072,9 +1079,11 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
         B.LastV = Part->GetPhysicsLinearVelocity();
     }
     int32 MadeNow = 0;
+    TSet<int32> Holed;
     for (int32 I : Torn1)
     {
         FPiece& P = Pieces[I];
+        Holed.Add(P.Batch);
         Batches[P.Batch].bDirty = true;
         Batches[P.Batch].Pieces.RemoveSwap(I);
         if (P.Card >= 0 && Cards.IsValidIndex(P.Card) && Cards[P.Card]) Cards[P.Card]->SetVisibility(false);
@@ -1099,17 +1108,10 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
         ++MadeNow;
     }
     const double BodyMs = Lap();
-    Connect();
-    Weigh();
-    const double WeighMs = Lap();
-    if (Hits.Num() == CollapseAt) LoseCorners();
-    DropTheUnheld(Now, Hit);
-    const double FallMs = Lap();
-    RebuildDirty();
+    for (int32 B : Holed) Rebuild(Batches[B]);
     const double BuildMs = Lap();
-    MakeCracks(Hits.Last());
-    MakeBars();
-    const double DressMs = Lap();
+    NextStep = 1;
+    LastStep = GFrameCounter;
 
     Heard.Panes(this, Where, Shards);
     for (UStaticMeshComponent* Card : Cards) if (Card && FVector::Dist(Card->GetRelativeLocation(), Hit) < 620.) Card->SetVisibility(false);
@@ -1123,10 +1125,37 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     Cloud.Burst(ToWorld.TransformPosition(Hit - Inward * 90. - FVector(0., 0., 220.)), Out * 180. - FVector(0., 0., 330.), 260.f, 45, Rng);
     for (int32 K = 0; K < 6; ++K)
         PuffsToCome.Add({ Now + .8 + .22 * K, FVector(Hit.X, Hit.Y, 20.) - Inward * Rng.FRandRange(60.f, 380.f) + FVector(Rng.VRand().GetSafeNormal2D()) * Rng.FRandRange(50.f, 380.f), Rng.FRandRange(1.2f, 2.2f), 0, 0.f });
-    const FString Result = FString::Printf(TEXT("hit=%d local=(%.0f,%.0f,%.0f) cut=%d torn=%d bodies=%d panes=%d falls=%d limit=%.2f %s cut_ms=%.0f body_ms=%.0f weigh_ms=%.0f fall_ms=%.0f build_ms=%.0f dress_ms=%.0f ms=%.0f"), Hits.Num(), Hit.X, Hit.Y, Hit.Z, Cut, Torn1.Num(), MadeNow, Shards, Falls.Num(), Limit, *Facts(),
-        CutMs, BodyMs, WeighMs, FallMs, BuildMs, DressMs, (FPlatformTime::Seconds() - Start) * 1000.);
+    const FString Result = FString::Printf(TEXT("hit=%d local=(%.0f,%.0f,%.0f) cut=%d torn=%d bodies=%d panes=%d limit=%.2f %s cut_ms=%.0f body_ms=%.0f build_ms=%.0f ms=%.0f"), Hits.Num(), Hit.X, Hit.Y, Hit.Z, Cut, Torn1.Num(), MadeNow, Shards, Limit, *Facts(),
+        CutMs, BodyMs, BuildMs, (FPlatformTime::Seconds() - Start) * 1000.);
     UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_BLAST at=(%.0f,%.0f,%.0f) radius=%.0f %s"), Where.X, Where.Y, Where.Z, Radius, *Result);
     return Result;
+}
+
+// The hole and the blocks that fly out of it are there at once, in BlastAt. The rest comes one step a frame, behind the dust, so that no single
+// frame has to wait for all of it.
+void UPalmHotelNew::FollowUp(bool bAll)
+{
+    while (NextStep > 0 && (bAll || GFrameCounter > LastStep))
+    {
+        const double Start = FPlatformTime::Seconds();
+        const int32 Step = NextStep;
+        NextStep = Step < 4 ? Step + 1 : 0;
+        LastStep = GFrameCounter;
+        if (bAll && Step == 4) continue;            // another hit is coming, and it sets all the bars again
+        switch (Step)
+        {
+        case 1:
+            Connect();
+            Weigh();
+            if (Hits.Num() == CollapseAt()) LoseCorners();
+            DropTheUnheld(Clock(), Hits.Last().At);
+            break;
+        case 2: RebuildDirty(); break;
+        case 3: MakeCracks(Hits.Last()); break;
+        default: MakeBars(); break;
+        }
+        UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_AFTER step=%s falls=%d ms=%.0f"), Step == 1 ? TEXT("fall") : Step == 2 ? TEXT("walls") : Step == 3 ? TEXT("cracks") : TEXT("bars"), Falls.Num(), (FPlatformTime::Seconds() - Start) * 1000.);
+    }
 }
 
 void UPalmHotelNew::LoseCorners()
@@ -1361,10 +1390,11 @@ void UPalmHotelNew::Emit(FPalmHNMesh& Out, const FPiece& Piece, const FVector& O
         }
 }
 
-UStaticMesh* UPalmHotelNew::Finish(FPalmHNMesh& In, const TArray<int32>* Shapes, const FVector& Origin, double Shrink, bool bWhole)
+UStaticMesh* UPalmHotelNew::Finish(FPalmHNMesh& In, const TArray<int32>* Shapes, const FVector& Origin, double Shrink, bool bTraced)
 {
     if (In.Triangles == 0) return nullptr;
     UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+    Mesh->bSupportRayTracing = bTraced;
     for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S])));
     UStaticMesh::FBuildMeshDescriptionsParams Params;
     Params.bMarkPackageDirty = false;
@@ -1594,7 +1624,7 @@ int32 UPalmHotelNew::MakeBody(const TArray<int32>& Which, const FTransform& At, 
         Box += Pieces[I].Box;
         Pieces[I].State = EState::Body;
     }
-    UStaticMeshComponent* Part = NewPart(Finish(Out, &Which, Rest, .07, false), true);
+    UStaticMeshComponent* Part = NewPart(Finish(Out, &Which, Rest, .07, Box.GetSize().GetMax() >= SmallestTraced), true);
     if (!Part) return -1;
     Part->SetRelativeTransform(FTransform(FQuat::Identity, Rest) * At);
     Part->SetCollisionObjectType(ECC_PhysicsBody);
@@ -1734,7 +1764,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
                 Puff(FVector(Mine.X, Mine.Y, FMath::Max(20., Mine.Z - B.Size * .3)), float(FMath::Clamp(B.Size / 170. * (.5 + Jolt / 1100.), .4, 1.7)), 0, .35f);
             }
             if (B.Size > 30. && Small.Num() < 9000) Crumbs(Mine, FMath::Clamp(int32(B.Size / 14.), 2, 12), B.Size * .35, ToWorld.InverseTransformVectorNoScale(V) * .4 + FVector(0., 0., 90.), 170., L == int32(ELayer::Plaster) ? 2 : L == int32(ELayer::Brick) || L == int32(ELayer::Inner) ? 1 : 0, 3.f, 10.f);
-            if (B.Pieces.Num() > 1 && Jolt > 260.) ToSplit.AddUnique(I);
+            if (B.Pieces.Num() > 1 && Jolt > 260. && B.BreakAt == 0.) B.BreakAt = Now;
         }
         if (B.Size > 80. && V.Size() > 300. && Cloud.Num() < 1100 && Rng.FRand() < .12f) Cloud.Trail(Where, V, float(FMath::Min(B.Size * 1.3, 220.)), Rng);
         if (B.PassUntil > 0. && Now > B.PassUntil)
@@ -1743,14 +1773,16 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
             Part->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
             Part->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
         }
-        if (B.Pieces.Num() > 1 && !B.Hinge.IsValid() && B.Still > .25 && Age > .7 && Mine.Z > 260. && ToSplit.Num() < 12) { ToSplit.AddUnique(I); continue; }
+        if (B.Pieces.Num() > 1 && !B.Hinge.IsValid() && B.Still > .25 && Age > .7 && Mine.Z > 260. && B.BreakAt == 0.) B.BreakAt = Now;
+        if (B.BreakAt > 0.) { ToSplit.Add(I); continue; }
         const bool bCalm = V.Size() < 9. && W.Size() < .2;
         B.Still = bCalm ? B.Still + Dt : 0.;
         if (!B.Hinge.IsValid() && B.Still > .6 && Age > 1. && Part->Bounds.GetBox().Min.Z > ToWorld.GetLocation().Z + 60. && !Carried(Part)) { B.Still = 0.; PassFor(I, .3); Part->WakeAllRigidBodies(); continue; }
         if (!B.Hinge.IsValid() && ((B.Still > .6 && Age > 1.) || (Age > 16. && V.Size() < 60.))) { Part->SetSimulatePhysics(false); Part->SetCollisionObjectType(ECC_WorldDynamic); B.bLive = false; }
     }
     if (Loudest.Size > 0.) Heard.Land(this, Loudest.At, Loudest.Size, Loudest.Jolt, Loudest.bWood);
-    for (int32 I : ToSplit) Split(I);
+    const double Until = FPlatformTime::Seconds() + FrameShare;
+    for (int32 I : ToSplit) if (I == ToSplit[0] || Now > Bodies[I].BreakAt + MostLate || FPlatformTime::Seconds() < Until) Split(I);
 }
 
 void UPalmHotelNew::Tick(float DeltaTime)
@@ -1758,10 +1790,13 @@ void UPalmHotelNew::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     if (!bBuilt || (Hits.Num() == 0 && !bAwake)) return;
     const double Now = Clock();
+    FollowUp(false);
     bool bChanged = false;
+    const double Until = FPlatformTime::Seconds() + FrameShare;
     for (int32 I = 0; I < Falls.Num(); ++I)
     {
         if (Now < Falls[I].At) continue;
+        if (bChanged && Now < Falls[I].At + MostLate && FPlatformTime::Seconds() > Until) continue;
         FFallGroup G = MoveTemp(Falls[I]);
         Falls.RemoveAtSwap(I--);
         FVector C = FVector::ZeroVector; double Vol = 0.;

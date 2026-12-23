@@ -4,6 +4,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmSound.generated.h"
 
+class UAudioComponent;
+class USceneComponent;
 class USoundAttenuation;
 class USoundBase;
 class USoundConcurrency;
@@ -19,7 +21,10 @@ class GULFPROTOTYPE_API UPalmSound : public UWorldSubsystem
     GENERATED_BODY()
 public:
     static void Play(const UObject* World, FName Name, const FVector& At, float Volume = 1.f, float Pitch = 1.f);
-    static USoundBase* Find(const UObject* World, FName Name);          // the first recording, for a loop that has its own component
+    static USoundBase* Find(const UObject* World, FName Name);          // the first recording, as a loop, for a component of your own
+    // A sound that goes on until it is stopped, sitting on that part of an actor: silent until you tell it to play or to fade in.
+    // It fades with the distance as the others do, but nobody counts these: whoever makes them keeps their number small.
+    static UAudioComponent* Loop(USceneComponent* On, FName Name);
 
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void OnWorldBeginPlay(UWorld& World) override;
@@ -27,7 +32,7 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    // How far a sound carries: hands and steps; voices and doors; horns and engines; shots; blasts and sirens.
+    // How far a sound carries: hands and steps; voices and doors; horns and engines; shots and sirens; blasts.
     enum EReach { Near, Voice, Street, Shot, Blast, ReachNum };
     struct FTakes { TArray<USoundBase*, TInlineAllocator<5>> Sounds; EReach Reach = Near; int32 Last = -1; };
 

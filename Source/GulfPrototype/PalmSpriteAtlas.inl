@@ -111,17 +111,18 @@ static FColor Composite(FColor Pixel, const FSprite& Sprite, int32 X, int32 Y)
     return Pixel;
 }
 
-static UTexture2D* Load(const FString& Directory, const FSprite& Sprite)
+/** Reads a picture, cuts it to its frame and sets its opacity. On any thread, once the ImageWrapper module is loaded. */
+static bool Cook(const FString& Directory, const FSprite& Sprite, FImage& Canvas)
 {
     const FString Path = Directory / (FString(Sprite.Name) + TEXT(".png"));
     FImage Input;
-    if (!FImageUtils::LoadImage(*Path, Input)) return nullptr;
+    if (!FImageUtils::LoadImage(*Path, Input)) return false;
 
     FImage Resized(Sprite.ImageWidth, Sprite.ImageHeight, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
     using FImageCore::EResizeImageFilter;
     FImageCore::ResizeImage(Input, Resized, EResizeImageFilter::AdaptiveSharp | EResizeImageFilter::Flag_AlphaWeighted);
 
-    FImage Canvas(Sprite.Width, Sprite.Height, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+    Canvas.Init(Sprite.Width, Sprite.Height, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
     FMemory::Memzero(Canvas.RawData.GetData(), Canvas.RawData.Num());
     const int32 Left = FMath::Max(0, Sprite.Left);
     const int32 Right = FMath::Min(Sprite.Width, Sprite.Left + Sprite.ImageWidth);
@@ -135,6 +136,12 @@ static UTexture2D* Load(const FString& Directory, const FSprite& Sprite)
             OutputRow[X - Left] = Composite(InputRow[X - Left], Sprite, X, Y);
         }
     }
-    return FImageUtils::CreateTexture2DFromImage(Canvas);
+    return true;
+}
+
+static UTexture2D* Load(const FString& Directory, const FSprite& Sprite)
+{
+    FImage Canvas;
+    return Cook(Directory, Sprite, Canvas) ? FImageUtils::CreateTexture2DFromImage(Canvas) : nullptr;
 }
 }

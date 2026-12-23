@@ -261,7 +261,12 @@ private:
         }
         else if (Step.What == TEXT("run"))
         {
-            if (!GEngine->Exec(&World, *Step.Rest)) { bGood = false; Wrong(Step, TEXT("the console does not know this command")); }
+            // The engine first, then the player's own commands: slomo and the like.
+            if (!GEngine->Exec(&World, *Step.Rest) && PC.ConsoleCommand(Step.Rest, false).Contains(TEXT("not recognized")))
+            {
+                bGood = false;
+                Wrong(Step, TEXT("the console does not know this command"));
+            }
         }
         else if (Step.What == TEXT("view"))
         {

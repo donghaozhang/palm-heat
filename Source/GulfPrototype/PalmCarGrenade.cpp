@@ -423,7 +423,7 @@ void UPalmCarGrenade::Burst(const FVector& At, FName Effect, bool bNearTruck)
     {
         TArray<AActor*> Not;
         if (His.IsValid()) { Not.Add(His.Get()); if (ACharacter* C = His->GetDriverCharacter()) Not.Add(C); }
-        UGameplayStatics::ApplyRadialDamage(this, 70.f, At, 620.f, nullptr, Not, His.Get(), nullptr, false);
+        PalmAction::BlastDamage(World, At, Not, His.Get(), nullptr);
     }
 }
 UStaticMeshComponent* UPalmCarGrenade::Loose(UStaticMesh* Mesh, const FTransform& At, UStaticMeshComponent* Look, double MassKg)

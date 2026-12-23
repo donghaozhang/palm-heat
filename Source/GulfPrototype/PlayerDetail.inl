@@ -29,17 +29,17 @@
         auto Fade = [](float Value) { return FMath::Clamp(Value, 0.f, 1.f); };
         const float Age = float(FMath::Max(0., Now - StartAt));
         const FVector Position = Car ? Car->GetActorLocation() : Hero->GetActorLocation();
-        const bool InLobby = Position.X >= 1750. && Position.X <= 3950. && Position.Y >= 11200. && Position.Y <= 12700.;
-        const int32 Minute = (18 * 60 + 42 + int32(Age / 9.f)) % 1440;
-        Sprite(TEXT("hud_weather"), 80, 56, 240, 105);
-        Text(FString::Printf(TEXT("%02d:%02d"), Minute / 60, Minute % 60), 182, 149, 24, 0xFFFFFF, 0.78f);
         if (bScenario)
         {
+            const bool InLobby = Position.X >= 1750. && Position.X <= 3950. && Position.Y >= 11200. && Position.Y <= 12700.;
+            const int32 Minute = (18 * 60 + 42 + int32(Age / 9.f)) % 1440;
+            Sprite(TEXT("hud_weather"), 80, 56, 240, 105);
+            Text(FString::Printf(TEXT("%02d:%02d"), Minute / 60, Minute % 60), 182, 149, 24, 0xFFFFFF, 0.78f);
             Sprite(TEXT("hud_points"), 340, 56, 300, 105);
             Sprite(InLobby ? TEXT("hud_hotel") : Position.Y > 12700. ? TEXT("hud_lane") : TEXT("hud_avenue"), 70, 178, 644, 178);
         }
-        else if (PC) Text(PC->District(), 102, 209, 56, 0xFFFFFF);
-        const float WalletX = bScenario ? 660.f : 340.f;
+        else if (PalmMapBeachMM::On(Hud)) Text(PalmMapBeachMM::PlaceNameHere(Hud->GetWorld(), Position), 102, 196, 48, 0xFFFFFF);
+        const float WalletX = bScenario ? 660.f : 80.f;
         Sprite(TEXT("hud_wallet"), WalletX, 56, 98, 105);
 
         const double Events[] = {HitAt, LobbyAt, DefeatAt};
@@ -103,9 +103,9 @@
             Sprite(*FString::Printf(TEXT("hud_say%d"), Message), X + 145, 1492, Width - 195, 44, Alpha, 0, Fade(SpeechAge / 1.05f));
         }
 
-        Sprite(SpeechAge < 1.9f ? TEXT("hud_speaking") : TEXT("hud_actions"), 1360, 1902, 552, 144);
         if (bScenario)
         {
+            Sprite(SpeechAge < 1.9f ? TEXT("hud_speaking") : TEXT("hud_actions"), 1360, 1902, 552, 144);
             Sprite(TEXT("hud_progress"), 1360, 2020, 700, 72);
             const float EndX = 1396.f + 480.f * (0.52f + XP / 2900.f);
             Rect(1396, 2048, EndX - 1396.f, 12, 0xFFFFFF);

@@ -7,6 +7,7 @@
 #include "PalmSound.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/ProjectileMovementComponent.h"
@@ -63,7 +64,10 @@ void PalmAction::BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*
         const FVector At = Hero->GetActorLocation();
         if (!World->LineTraceTestByChannel(Where + FVector(0, 0, 20), At, ECC_Visibility, Params))
             Hurt = FMath::GetMappedRangeValueClamped(FVector2f(Near, Far), FVector2f(45.f, 0.f), float(FVector::Dist(Where, At)));
-        if (Hurt > 0.f) UGameplayStatics::ApplyDamage(Hero, Hurt, By, Causer, nullptr);
+        FRadialDamageEvent Event;           // it throws him away from the blast; the least it may do is Hurt, because the engine takes the rest off for the distance
+        Event.Origin = Where;
+        Event.Params = FRadialDamageParams(Hurt, Hurt, 0.f, 0.f, 1.f);
+        if (Hurt > 0.f) Hero->TakeDamage(Hurt, Event, By, Causer);
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_BURST at=%s hero_damage=%.0f"), *Where.ToCompactString(), Hurt);
 }

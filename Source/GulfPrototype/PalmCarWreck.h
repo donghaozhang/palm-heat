@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Tasks/Task.h"
 #include "PalmCarWreck.generated.h"
 
 class APalmVehicle;
+struct FStaticMeshLODResources;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -75,6 +77,7 @@ public:
     static double OverBonnet(const APalmVehicle& Car, double Z);
 
     virtual void Tick(float DeltaTime) override;
+    virtual void Deinitialize() override { Cutting.Wait(); Super::Deinitialize(); }
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmCarWreck, STATGROUP_Tickables); }
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
@@ -83,6 +86,13 @@ private:
 
     struct FRest { FPalmCarWreckOne One; TWeakObjectPtr<UInstancedStaticMeshComponent> SparkPart; TWeakObjectPtr<UMaterialInstanceDynamic> Dirt; };
 
+    // What is read off one mesh of the car. Everything that needs the game thread is asked for beforehand, so that the cutting can run beside the game.
+    struct FSource { const FStaticMeshLODResources* Lod = nullptr; TWeakObjectPtr<UStaticMeshComponent> From; TWeakObjectPtr<UStaticMesh> Mesh; TArray<FString> Slots; FVector Offset = FVector::ZeroVector; int32 Side = 0; };
+    struct FReady { TWeakObjectPtr<APalmVehicle> Car; FPart Parts[PartCount]; FString Say; double Ms = 0.; };
+
+    void Prepare(APalmVehicle& Car);
+    static void Read(const FSource& In, FPart* Parts);
+    static void Fine(FPart& Part, bool bTail);
     bool Take(APalmVehicle& Car);
     void Rest();
     bool TakeUp(const APalmVehicle& Car);
@@ -97,6 +107,8 @@ private:
     void Dents(int32 Count, const FBox& Where, const FVector& Dir, double Low, double High, double RLow, double RHigh);
     void Sparks(const FVector& At, const FVector& V, int32 Count);
 
+    TSharedPtr<FReady> Ready;           // the skin of the car he sits in, cut fine before he needs it
+    UE::Tasks::FTask Cutting;
     UPROPERTY() TArray<TObjectPtr<UObject>> Kept;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SparkPart;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Dirt;

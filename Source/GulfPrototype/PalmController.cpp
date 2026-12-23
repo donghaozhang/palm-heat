@@ -90,6 +90,7 @@ void APalmController::SetupInputComponent()
     Bind(EKeys::Down, &APalmController::MenuDown);
     Bind(EKeys::Left, &APalmController::MenuLeft);
     Bind(EKeys::Right, &APalmController::MenuRight);
+    Bind(EKeys::LeftMouseButton, &APalmController::MenuClick);
 }
 
 void APalmController::BeginPlay()
@@ -129,9 +130,37 @@ void APalmController::SetScreen(EPalmScreen Next)
     QuitAskedAt=-100.;
     const bool Freeze=Next!=EPalmScreen::Playing || UPalmMapStage::NightHoldsPause(this);
     if (Freeze != IsPaused()) SetPause(Freeze);
-    bShowMouseCursor=false;
+    const bool bMenu=Next==EPalmScreen::Pause || Next==EPalmScreen::Controls || Next==EPalmScreen::Settings;
+    bShowMouseCursor=bMenu;
     if (Freeze && Ambience) Ambience->Stop();
-    SetInputMode(FInputModeGameOnly());
+    if (bMenu) SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+    else SetInputMode(FInputModeGameOnly());
+}
+
+/** What the mouse points at: a row, or MenuRows() for the last line of the page, or nothing (-1). Side is which way a click turns a setting. */
+int32 APalmController::RowUnderMouse(int32& Side) const
+{
+    int32 W=0, H=0;
+    float X=0.f, Y=0.f;
+    GetViewportSize(W,H);
+    if (!H || !GetMousePosition(X,Y)) return INDEX_NONE;
+    const float S=MenuScale(W,H), Left=W*.13f, Last=H*.84f;
+    Side=X>Left+(MenuValue-110)*S && X<Left+MenuValue*S ? -1 : 1;
+    if (X<Left-30*S || X>Left+430*S) return INDEX_NONE;
+    if (Y>Last-12*S && Y<Last+40*S) return MenuRows(Screen);
+    const int32 Row=FMath::FloorToInt32((Y-MenuRowY(0,H,S)+10*S)/(54*S));
+    return Row>=0 && Row<MenuRows(Screen) ? Row : INDEX_NONE;
+}
+void APalmController::MenuClick()
+{
+    if (Screen!=EPalmScreen::Pause && Screen!=EPalmScreen::Controls && Screen!=EPalmScreen::Settings) return;
+    int32 Side=1;
+    const int32 Row=RowUnderMouse(Side);
+    if (Row==INDEX_NONE) return;
+    if (Row==MenuRows(Screen)) { if (Screen!=EPalmScreen::Pause) SetScreen(EPalmScreen::Pause); return; }
+    if (MenuRow!=Row) MoveRow(Row-MenuRow);
+    if (Screen==EPalmScreen::Pause) StartPlay();
+    else AdjustSetting(Side);
 }
 void APalmController::StartPlay()
 {
@@ -338,6 +367,15 @@ void APalmController::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (!IsPaused()) return;
     if (AGulfCharacter* Hero=GetHero()) Hero->TickWeaponWheel(); else FPalmWeaponWheel::Guard(GetWorld(), false);
+
+    // The row follows the mouse only while it moves, so that a mouse that lies still does not take the row from the arrow keys.
+    float X=0.f, Y=0.f;
+    if (!bShowMouseCursor || !GetMousePosition(X,Y) || MouseWas.Equals(FVector2D(X,Y),.5)) return;
+    MouseWas=FVector2D(X,Y);
+    int32 Side=1;
+    const int32 Row=RowUnderMouse(Side);
+    bOnBack=Row==MenuRows(Screen) && Screen!=EPalmScreen::Pause;
+    if (Row>=0 && Row<MenuRows(Screen) && Row!=MenuRow) MoveRow(Row-MenuRow);
 }
 void APalmController::UpdateAudio(float Seconds)
 {

@@ -33,7 +33,7 @@ public:
 
     /** The menu pages: the HUD draws their rows here, and the mouse looks for them here. */
     static float MenuScale(float W, float H) { return FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,1.55f); }
-    static float MenuRowY(int32 Row, float H, float S) { return H*.23f+(100+Row*54)*S; }
+    static float MenuRowY(int32 Row, float H, float S) { return H*.23f+(120+Row*54)*S; }
     static constexpr float MenuValue = 290.f;       // the middle of a setting's value, counted from the left edge of the rows
     static int32 MenuRows(EPalmScreen Page) { return Page==EPalmScreen::Pause ? 4 : Page==EPalmScreen::Settings ? 3 : 0; }
     bool PointsAtBack() const { return bOnBack; }

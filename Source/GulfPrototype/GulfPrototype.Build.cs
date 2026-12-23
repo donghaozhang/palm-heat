@@ -25,6 +25,9 @@ public class GulfPrototype : ModuleRules
 
         PrivateDependencyModuleNames.AddRange(new[] { "MeshDescription", "StaticMeshDescription", "PhysicsCore" });
 
+        // The frame times PalmPlaytest writes down.
+        PrivateDependencyModuleNames.AddRange(new[] { "RenderCore", "RHI" });
+
         // The tables of the bought map: your own measurements (a folder git ignores) are found before the samples of the same names.
         foreach (string Folder in new[] { "Measured", "Samples" })
         {

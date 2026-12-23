@@ -228,6 +228,16 @@ bool FPalmMelee::HeroDown(AGulfCharacter&, USkeletalMeshComponent*, FPalmMotionD
 void FPalmMelee::HeroUp(AGulfCharacter&, USkeletalMeshComponent*) {}
 void FPalmMelee::HeroHurt(AGulfCharacter&, FPalmMotionDriver&, float, AActor*) {}
 
+void UPalmMeleeJolt::Shake(AController* Who, float Degrees, float Seconds, float Side)
+{
+    const auto* PC = Cast<APlayerController>(Who);
+    APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
+    if (!Cam) return;
+    auto* Jolt = Cast<UPalmMeleeJolt>(Cam->FindCameraModifierByClass(StaticClass()));
+    if (!Jolt) Jolt = Cast<UPalmMeleeJolt>(Cam->AddNewCameraModifier(StaticClass()));
+    if (Jolt) Jolt->Kick(Degrees, Seconds, Side);
+}
+
 void UPalmMeleeJolt::Kick(float Degrees, float Seconds, float Side)
 {
     Pitch = -Degrees;
@@ -470,13 +480,7 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
         ++Hits;
         const FVector Point = WalkerHit.bStartPenetrating ? Walker->GetActorLocation() + FVector(0., 0., Set->ChestHeight) : FVector(WalkerHit.ImpactPoint);
         Play(HitSounds, Point, Set->HitVolume);
-        if (APlayerController* PC = Cast<APlayerController>(Hero.GetController()))
-            if (APlayerCameraManager* Cam = PC->PlayerCameraManager)
-            {
-                auto* Jolt = Cast<UPalmMeleeJolt>(Cam->FindCameraModifierByClass(UPalmMeleeJolt::StaticClass()));
-                if (!Jolt) Jolt = Cast<UPalmMeleeJolt>(Cam->AddNewCameraModifier(UPalmMeleeJolt::StaticClass()));
-                if (Jolt) Jolt->Kick(Set->JoltDegrees, Set->JoltSeconds, Combo % 2 ? -1.f : 1.f);
-            }
+        UPalmMeleeJolt::Shake(Hero.GetController(), Set->JoltDegrees, Set->JoltSeconds, Combo % 2 ? -1.f : 1.f);
         const int32 LevelBefore = Hero.GetWantedLevel();
         GMeleePunch.Hero = &Hero;
         GMeleePunch.Direction = Forward;

@@ -30,6 +30,14 @@ public:
     FString Street() const;
     int32 GetLightPhase() const { return LightPhase; }
     int32 GetMenuRow() const { return MenuRow; }
+
+    /** The menu pages: the HUD draws their rows here, and the mouse looks for them here. */
+    static float MenuScale(float W, float H) { return FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,1.55f); }
+    static float MenuRowY(int32 Row, float H, float S) { return H*.23f+(100+Row*54)*S; }
+    static constexpr float MenuValue = 290.f;       // the middle of a setting's value, counted from the left edge of the rows
+    static int32 MenuRows(EPalmScreen Page) { return Page==EPalmScreen::Pause ? 4 : Page==EPalmScreen::Settings ? 2 : 0; }
+    bool PointsAtBack() const { return bOnBack; }
+    bool AsksToQuit() const { return FPlatformTime::Seconds()-QuitAskedAt<3.; }
     int32 GetAmbiencePercent() const { return AmbiencePercent; }
     bool ShowsOverlay() const { return bOverlay; }
     static float Coast(float North);
@@ -44,6 +52,9 @@ private:
     int32 LightPhase = 1;
     FPalmSceneLighting SceneLighting;
     int32 MenuRow = 0;
+    bool bOnBack = false;
+    double QuitAskedAt = -100.;
+    FVector2D MouseWas = FVector2D(-1., -1.);
     int32 AmbiencePercent = 100;
     bool bOverlay = true;
     bool bHadFocus = false;
@@ -53,6 +64,8 @@ private:
     void MenuDown();
     void MenuLeft();
     void MenuRight();
+    void MenuClick();
+    int32 RowUnderMouse(int32& Side) const;
     void AdjustSetting(int32 Direction);
     void ToggleOverlay();
     void NextMotionPlan();

@@ -1,5 +1,6 @@
 #include "PalmVehicle.h"
 #include "PalmCarGrenade.h"
+#include "PalmCarSound.h"
 #include "PalmCarWreck.h"
 #include "PalmWantedNow.h"
 #include "PalmImpactFeedback.h"
@@ -670,12 +671,9 @@ void APalmVehicle::PlayCue(const TCHAR* Name,float Volume)
 }
 void APalmVehicle::SetEngine(bool Active)
 {
+    if(IsRoadVehicle()) { UPalmCarSound::Run(*this,Active); return; }
     if(!Active){Engine->Stop();return;}
-    const TCHAR* Sound=TEXT("car_engine_low");
-    if(Kind==EPalmVehicleKind::Bike) Sound=ModelId==TEXT("Scooter")?TEXT("scooter_engine"):TEXT("bike_engine_low");
-    if(Kind==EPalmVehicleKind::Boat) Sound=ModelId==TEXT("JetSki")?TEXT("jetski_engine_loop"):TEXT("boat_engine_loop");
-    if(Kind==EPalmVehicleKind::Helicopter) Sound=TEXT("heli_rotor_loop");
-    if(ModelId==TEXT("IslandBus")) Sound=TEXT("bus_engine_loop");
+    const TCHAR* Sound=Kind==EPalmVehicleKind::Helicopter?TEXT("heli_rotor_loop"):ModelId==TEXT("JetSki")?TEXT("jetski_engine_loop"):TEXT("boat_engine_loop");
     Engine->SetSound(UPalmSound::Find(this,Sound)); Engine->SetVolumeMultiplier(.26f); Engine->Play();
 }
 

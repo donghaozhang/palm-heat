@@ -262,6 +262,7 @@ struct FLook
     TWeakObjectPtr<ULevel> Level;
     FString LevelName;
     FString Preset;
+    FString BeforeDark;
     bool bWanted = true;
     bool bNight = false;
     bool bApplied = false;
@@ -773,9 +774,23 @@ void FPalmBeachLook::NightGone(UWorld& World)
     if (!PalmMap::Of(&World).bBeachLook || GLook.World.Get() != &World) return;
     FLook& L = GLook;
     if (L.bApplied) PutBack(L, TEXT("the day is given back"), true);
+    if (!L.BeforeDark.IsEmpty()) L.Preset = L.BeforeDark;
+    L.BeforeDark.Reset();
     L.bNight = false;
     L.Level = nullptr;
     L.LevelName.Reset();
+}
+
+bool FPalmBeachLook::GoDark(UWorld& World)
+{
+    FLook& L = GLook;
+    const FString Dark = HeadText(TEXT("Dark"), TEXT(""));
+    if (L.World.Get() != &World || !L.bApplied || !IsReferenceDay(&World) || !BringsSun(Dark)) return false;
+    PutBack(L, TEXT("night falls"), false);
+    L.BeforeDark = L.Preset;
+    L.Preset = Dark;
+    Apply(L, TEXT("night falls"));
+    return true;
 }
 
 FString FPalmBeachLook::Status(const UWorld* World)
@@ -787,5 +802,5 @@ FString FPalmBeachLook::Status(const UWorld* World)
 
 bool FPalmBeachLook::IsReferenceDay(const UWorld* World)
 {
-    return GLook.Reference && World && GLook.World.Get() == World;
+    return GLook.Reference && GLook.Reference->Daylight > .5f && World && GLook.World.Get() == World;
 }

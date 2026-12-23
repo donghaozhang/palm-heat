@@ -326,6 +326,7 @@ private:
 
     void Record(const FString& Name, UWorld& World, double Now)
     {
+        if (!World.GetAudioDeviceRaw()) return;                         // run without sound: there is nothing to wait for
         if (!Recording.IsEmpty())
         {
             Picture = Folder / Recording + TEXT(".wav");                // waited for like a picture

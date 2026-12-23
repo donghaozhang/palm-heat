@@ -938,9 +938,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         T.Cars.Reset(); T.Foreign.Reset(); T.People.Reset();
         const ACharacter* Seated = nullptr;
         bool bSeatedInCar = false;
-        for (TActorIterator<APalmVehicle> It(World); It; ++It)
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
         {
-            APalmVehicle& X = **It;
+            if (!Each.IsValid()) continue;
+            APalmVehicle& X = *Each;
             if (!X.TrafficPort.IsValid())
             {
                 X.TrafficPort = MakeShared<FPalmTrafficCar>();
@@ -978,10 +979,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             }
         }
         T.Player = pt::PlayerInfo{};
-        for (TActorIterator<ACharacter> It(World); It; ++It)
+        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
         {
-            ACharacter* Person = *It;
-            const UCapsuleComponent* Capsule = Person->GetCapsuleComponent();
+            ACharacter* Person = Each.Get();
+            const UCapsuleComponent* Capsule = Person ? Person->GetCapsuleComponent() : nullptr;
             if (!Capsule) continue;
             const float Radius = Capsule->GetScaledCapsuleRadius() * .01f, Half = Capsule->GetScaledCapsuleHalfHeight() * .01f;
             const FVector Where = Person->GetActorLocation();

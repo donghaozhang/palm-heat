@@ -2,6 +2,7 @@
 #include "PalmMap.h"
 
 #include "PalmMapBeachCar.h"
+#include "PalmSound.h"
 #include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -13,9 +14,40 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Sound/SoundAttenuation.h"
-#include "Sound/SoundBase.h"
-#include "Sound/SoundConcurrency.h"
+
+namespace
+{
+/** What a material is made of, by the first word of its name that tells. nullptr: none does. */
+const EPalmGround* Tells(const UMaterialInterface* Of)
+{
+    while (const auto* Dynamic = Cast<UMaterialInstanceDynamic>(Of)) Of = Dynamic->Parent;
+    struct FWord { const TCHAR* Word; EPalmGround Ground; };
+    static const FWord Words[] = {          // the first that fits: a window's frame is no glass, a road of concrete no asphalt
+        {TEXT("Trim"), EPalmGround::Concrete}, {TEXT("Concrete"), EPalmGround::Concrete}, {TEXT("Tile"), EPalmGround::Concrete},
+        {TEXT("Pot"), EPalmGround::Concrete},
+        {TEXT("Asphalt"), EPalmGround::Asphalt}, {TEXT("Road"), EPalmGround::Asphalt},
+        {TEXT("Sand"), EPalmGround::Sand}, {TEXT("Landscape"), EPalmGround::Sand},
+        {TEXT("Water"), EPalmGround::Water}, {TEXT("Ocean"), EPalmGround::Water},
+        {TEXT("Window"), EPalmGround::Glass}, {TEXT("Glass"), EPalmGround::Glass}, {TEXT("Bottle"), EPalmGround::Glass},
+        {TEXT("Grass"), EPalmGround::Grass}, {TEXT("Soil"), EPalmGround::Grass}, {TEXT("Hedge"), EPalmGround::Grass},
+        {TEXT("Shrub"), EPalmGround::Grass}, {TEXT("Leaves"), EPalmGround::Grass}, {TEXT("Flower"), EPalmGround::Grass},
+        {TEXT("Bag"), EPalmGround::Soft}, {TEXT("Cardboa"), EPalmGround::Soft}, {TEXT("Fabric"), EPalmGround::Soft},
+        {TEXT("Cloth"), EPalmGround::Soft}, {TEXT("Carpet"), EPalmGround::Soft}, {TEXT("Curtain"), EPalmGround::Soft},
+        {TEXT("Umbrella"), EPalmGround::Soft}, {TEXT("Rubber"), EPalmGround::Soft}, {TEXT("Plastic"), EPalmGround::Soft},
+        {TEXT("Wood"), EPalmGround::Wood}, {TEXT("Bench"), EPalmGround::Wood}, {TEXT("Deck"), EPalmGround::Wood},
+        {TEXT("Bark"), EPalmGround::Wood}, {TEXT("Trunk"), EPalmGround::Wood}, {TEXT("PalmTree"), EPalmGround::Wood},
+        {TEXT("Pallet"), EPalmGround::Wood}, {TEXT("Garage"), EPalmGround::Metal}, {TEXT("Door"), EPalmGround::Wood},
+        {TEXT("Chrome"), EPalmGround::Metal}, {TEXT("Chair"), EPalmGround::Metal}, {TEXT("Table"), EPalmGround::Wood},
+        {TEXT("Metal"), EPalmGround::Metal}, {TEXT("Furniture"), EPalmGround::Metal}, {TEXT("Sign"), EPalmGround::Metal},
+        {TEXT("Lamp"), EPalmGround::Metal}, {TEXT("Light"), EPalmGround::Metal}, {TEXT("Pole"), EPalmGround::Metal},
+        {TEXT("Trash"), EPalmGround::Metal}, {TEXT("Bin"), EPalmGround::Metal}, {TEXT("Dumpster"), EPalmGround::Metal},
+        {TEXT("Hydrant"), EPalmGround::Metal}, {TEXT("AirCon"), EPalmGround::Metal}, {TEXT("AirDuct"), EPalmGround::Metal},
+        {TEXT("Pipe"), EPalmGround::Metal}, {TEXT("Gutter"), EPalmGround::Metal}, {TEXT("Electric"), EPalmGround::Metal} };
+    const FString Name = GetNameSafe(Of);
+    for (const FWord& W : Words) if (Name.Contains(W.Word, ESearchCase::CaseSensitive)) return &W.Ground;
+    return nullptr;
+}
+}
 
 void UPalmCrashCameraModifier::Impulse(FVector CameraNormal, float Strength)
 {
@@ -126,28 +158,8 @@ void UPalmImpactFeedback::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);
 
-    bCsCarOnly = !PalmMap::Of(&InWorld).bImpact && FPalmBeachCar::CrashFeedback(&InWorld) && InWorld.GetNetMode() != NM_DedicatedServer;
-    if (!bCsCarOnly)
-
-    if (!PalmMap::Of(&InWorld).bImpact || InWorld.GetNetMode() == NM_DedicatedServer) return;
-    Attenuation = NewObject<USoundAttenuation>(this);
-    auto& Settings = Attenuation->Attenuation;
-    Settings.bSpatialize = true;
-    Settings.bAttenuate = true;
-    Settings.AttenuationShapeExtents = FVector(170.f,0.f,0.f);
-    Settings.FalloffDistance = 3800.f;
-    Concurrency = NewObject<USoundConcurrency>(this);
-    Concurrency->Concurrency.MaxCount = 12;
-    Concurrency->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopFarthestThenOldest;
-    const TCHAR* Names[] = { TEXT("car_crash_light"), TEXT("car_crash_light_2"), TEXT("car_crash_heavy"),
-        TEXT("car_crash_heavy_2"), TEXT("car_scrape"), TEXT("metal_crunch"), TEXT("metal_crunch_2"),
-        TEXT("glass_break"), TEXT("glass_break_2"), TEXT("impact_metal"), TEXT("impact_metal_2"),
-        TEXT("impact_wood"), TEXT("impact_wood_2"), TEXT("impact_concrete"), TEXT("impact_concrete_2") };
-    for (const TCHAR* Name : Names)
-    {
-        const FString Path = FString::Printf(TEXT("/Game/PalmHeat/Audio/%s.%s"),Name,Name);
-        if (USoundBase* S = LoadObject<USoundBase>(nullptr,*Path)) Sounds.Add(FName(Name),S);
-    }
+    bOn = (PalmMap::Of(&InWorld).bImpact || FPalmBeachCar::CrashFeedback(&InWorld)) && InWorld.GetNetMode() != NM_DedicatedServer;
+    if (!bOn) return;
     ChipShape = LoadObject<UStaticMesh>(nullptr,TEXT("/Game/PalmHeat/Destruction/SM_ImpactChip.SM_ImpactChip"));
     UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmHeat/Destruction/M_ImpactChip.M_ImpactChip"));
     UMaterialInterface* Glass = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmHeat/Destruction/M_ImpactGlass.M_ImpactGlass"));
@@ -200,39 +212,13 @@ EPalmGround UPalmImpactFeedback::GroundOf(const FHitResult& Hit)
 
     int32 Section = 0;
     const UMaterialInterface* Of = Hit.FaceIndex != INDEX_NONE ? Part->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section) : nullptr;
-    if (!Of) Of = Part->GetMaterial(0);
-    while (const auto* Dynamic = Cast<UMaterialInstanceDynamic>(Of)) Of = Dynamic->Parent;
-    if (!Of) return EPalmGround::Concrete;
-
-    struct FWord { const TCHAR* Word; EPalmGround Ground; };
-    static const FWord Words[] = {          // the first that fits: a window's frame is no glass, a road of concrete no asphalt
-        {TEXT("Trim"), EPalmGround::Concrete}, {TEXT("Concrete"), EPalmGround::Concrete}, {TEXT("Tile"), EPalmGround::Concrete},
-        {TEXT("Asphalt"), EPalmGround::Asphalt}, {TEXT("Road"), EPalmGround::Asphalt},
-        {TEXT("Sand"), EPalmGround::Sand}, {TEXT("Landscape"), EPalmGround::Sand},
-        {TEXT("Water"), EPalmGround::Water}, {TEXT("Ocean"), EPalmGround::Water},
-        {TEXT("Window"), EPalmGround::Glass}, {TEXT("Glass"), EPalmGround::Glass}, {TEXT("Bottle"), EPalmGround::Glass},
-        {TEXT("Grass"), EPalmGround::Grass}, {TEXT("Soil"), EPalmGround::Grass}, {TEXT("Hedge"), EPalmGround::Grass},
-        {TEXT("Shrub"), EPalmGround::Grass}, {TEXT("Leaves"), EPalmGround::Grass}, {TEXT("Flower"), EPalmGround::Grass},
-        {TEXT("Bag"), EPalmGround::Soft}, {TEXT("Cardboa"), EPalmGround::Soft}, {TEXT("Fabric"), EPalmGround::Soft},
-        {TEXT("Cloth"), EPalmGround::Soft}, {TEXT("Carpet"), EPalmGround::Soft}, {TEXT("Curtain"), EPalmGround::Soft},
-        {TEXT("Umbrella"), EPalmGround::Soft}, {TEXT("Rubber"), EPalmGround::Soft}, {TEXT("Plastic"), EPalmGround::Soft},
-        {TEXT("Wood"), EPalmGround::Wood}, {TEXT("Bench"), EPalmGround::Wood}, {TEXT("Deck"), EPalmGround::Wood},
-        {TEXT("Bark"), EPalmGround::Wood}, {TEXT("Trunk"), EPalmGround::Wood}, {TEXT("PalmTree"), EPalmGround::Wood},
-        {TEXT("Pallet"), EPalmGround::Wood}, {TEXT("Garage"), EPalmGround::Metal}, {TEXT("Door"), EPalmGround::Wood},
-        {TEXT("Chrome"), EPalmGround::Metal}, {TEXT("Chair"), EPalmGround::Wood}, {TEXT("Table"), EPalmGround::Wood},
-        {TEXT("Metal"), EPalmGround::Metal}, {TEXT("Furniture"), EPalmGround::Wood}, {TEXT("Sign"), EPalmGround::Metal},
-        {TEXT("Lamp"), EPalmGround::Metal}, {TEXT("Light"), EPalmGround::Metal}, {TEXT("Pole"), EPalmGround::Metal},
-        {TEXT("Trash"), EPalmGround::Metal}, {TEXT("Bin"), EPalmGround::Metal}, {TEXT("Dumpster"), EPalmGround::Metal},
-        {TEXT("Hydrant"), EPalmGround::Metal}, {TEXT("AirCon"), EPalmGround::Metal}, {TEXT("AirDuct"), EPalmGround::Metal},
-        {TEXT("Pipe"), EPalmGround::Metal}, {TEXT("Gutter"), EPalmGround::Metal}, {TEXT("Electric"), EPalmGround::Metal} };
-    const FString Name = Of->GetName();
-    for (const FWord& W : Words) if (Name.Contains(W.Word, ESearchCase::CaseSensitive)) return W.Ground;
-    return EPalmGround::Concrete;
+    const EPalmGround* Told = Tells(Of ? Of : Part->GetMaterial(0));
+    return Told ? *Told : EPalmGround::Concrete;
 }
 
 void UPalmImpactFeedback::Blast(const FVector& Where, const FHitResult* On)
 {
-    if (!Attenuation) return;
+    if (!bOn) return;
     if (auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
     {
         const FVector Away = Cam->GetCameraLocation() - Where;
@@ -271,12 +257,6 @@ void UPalmImpactFeedback::Mark(UMaterialInterface* With, const FHitResult& On, f
     }
 }
 
-void UPalmImpactFeedback::Cue(FName Name, const FVector& Where, float Volume, float Pitch)
-{
-    if (const auto* Sound = Sounds.Find(Name))
-        UGameplayStatics::PlaySoundAtLocation(this, Sound->Get(), Where, Volume, Pitch, 0.f, Attenuation, Concurrency);
-}
-
 void UPalmImpactFeedback::Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface)
 {
     const int32 Index = static_cast<int32>(Surface);
@@ -298,28 +278,20 @@ void UPalmImpactFeedback::Fragments(const FVector& Where, const FVector& Normal,
 void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal, float NormalSpeed,
                                      float SlideSpeed, bool bGlassBroke, AController* Driver)
 {
-    if (!Attenuation) return;
+    if (!bOn) return;
 
-    TGuardValue<bool> CsFromCar(bCsFromCar, true);
-    if (bCsCarOnly)
-        UE_LOG(LogTemp, Display, TEXT("PALM_CS feedback normal_kmh=%.1f slide_kmh=%.1f sound=%s crunch=%d scrape=%d glass_burst=%d camera_kick=%.2f sounds_loaded=%d"),
-            NormalSpeed * .036f, SlideSpeed * .036f, NormalSpeed > 715.f ? TEXT("car_crash_heavy") : NormalSpeed > 105.f ? TEXT("car_crash_light") : TEXT("none"),
-            NormalSpeed > 1000.f ? 1 : 0, SlideSpeed > 260.f && SlideSpeed > NormalSpeed * 1.3f ? 1 : 0, bGlassBroke ? 1 : 0,
-            NormalSpeed < 370.f || !Cast<APlayerController>(Driver) ? 0.f : FMath::Clamp((NormalSpeed - 310.f) / 1300.f, 0.f, 1.f), Sounds.Num());
+    // What the car has just knocked over has made its own noise in this frame.
+    const TCHAR* Crash = NormalSpeed > 715.f ? TEXT("car_crash_heavy") : NormalSpeed > 105.f && PropFrame != GFrameCounter ? TEXT("car_crash_light") : TEXT("none");
+    UE_LOG(LogTemp, Display, TEXT("PALM_CS feedback normal_kmh=%.1f slide_kmh=%.1f sound=%s crunch=%d scrape=%d glass_burst=%d camera_kick=%.2f"),
+        NormalSpeed * .036f, SlideSpeed * .036f, Crash,
+        NormalSpeed > 1000.f ? 1 : 0, SlideSpeed > 260.f && SlideSpeed > NormalSpeed * 1.3f ? 1 : 0, bGlassBroke ? 1 : 0,
+        NormalSpeed < 370.f || !Cast<APlayerController>(Driver) ? 0.f : FMath::Clamp((NormalSpeed - 310.f) / 1300.f, 0.f, 1.f));
 
-    const bool Alt = (++Variation & 1u) != 0;
-    const float Pitch = 1.f + (int32(Variation % 5u) - 2) * .025f;
-    if (NormalSpeed > 105.f)
-    {
-        const bool Heavy = NormalSpeed > 715.f;
-        const FName Name = Heavy ? (Alt ? TEXT("car_crash_heavy") : TEXT("car_crash_heavy_2"))
-                                 : (Alt ? TEXT("car_crash_light") : TEXT("car_crash_light_2"));
-        Cue(Name, Where, FMath::Clamp(NormalSpeed / 930.f, .14f, .90f), Pitch);
-        if (NormalSpeed > 1000.f)
-            Cue(Alt ? TEXT("metal_crunch") : TEXT("metal_crunch_2"), Where, .36f, Pitch);
-    }
+    const float Pitch = 1.f + (int32(++Variation % 5u) - 2) * .025f;
+    UPalmSound::Play(this, Crash, Where, FMath::Clamp(NormalSpeed / 930.f, .14f, .90f), Pitch);
+    if (NormalSpeed > 1000.f) UPalmSound::Play(this, TEXT("metal_crunch"), Where, .36f, Pitch);
     if (SlideSpeed > 260.f && SlideSpeed > NormalSpeed * 1.3f)
-        Cue(TEXT("car_scrape"), Where, FMath::Clamp(SlideSpeed / 1450.f, .13f, .53f), Pitch);
+        UPalmSound::Play(this, TEXT("car_scrape"), Where, FMath::Clamp(SlideSpeed / 1450.f, .13f, .53f), Pitch);
     if (bGlassBroke) PropBreak(Where, Normal, FMath::Max(420.f,NormalSpeed), EPalmDebrisSurface::Glass);
     if (NormalSpeed < 370.f) return;
     auto* PC = Cast<APlayerController>(Driver);
@@ -327,22 +299,24 @@ void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal,
     if (Cam) UPalmCrashCameraModifier::Jolt(*Cam, Normal, FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
 }
 
-void UPalmImpactFeedback::PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface)
+void UPalmImpactFeedback::PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, const UPrimitiveComponent* Body)
 {
-    if (!Attenuation) return;
+    if (!bOn) return;
 
-    if (bCsCarOnly && !bCsFromCar) return;
-
-    const bool Alt = (++Variation & 1u) != 0;
-    FName Name;
-    switch (Surface)
-    {
-        case EPalmDebrisSurface::Metal: Name = Alt ? TEXT("impact_metal") : TEXT("impact_metal_2"); break;
-        case EPalmDebrisSurface::Timber: Name = Alt ? TEXT("impact_wood") : TEXT("impact_wood_2"); break;
-        case EPalmDebrisSurface::Glass: Name = Alt ? TEXT("glass_break") : TEXT("glass_break_2"); break;
-        case EPalmDebrisSurface::Masonry: Name = Alt ? TEXT("impact_concrete") : TEXT("impact_concrete_2"); break;
-        case EPalmDebrisSurface::Plastic: Name = Alt ? TEXT("car_crash_light_2") : TEXT("car_crash_light"); break;
-    }
-    Cue(Name, Where, FMath::Clamp(.25f + Speed / 1400.f,.28f,.82f), Alt ? .96f : 1.035f);
+    const float Loud = FMath::Clamp(.25f + Speed / 1400.f,.28f,.82f), Pitch = (++Variation & 1u) != 0 ? .96f : 1.035f;
+    PropFrame = GFrameCounter;
+    if (const EPalmGround* Told = Body ? Tells(Body->GetMaterial(0)) : nullptr)
+        switch (*Told)
+        {
+            case EPalmGround::Soft: case EPalmGround::Grass:            // cardboard, bags, cloth, a hedge: a dull thud, nothing chips off
+                UPalmSound::Play(this, TEXT("impact_sand"), Where, Loud, Pitch * .8f);
+                return;
+            case EPalmGround::Concrete: Surface = EPalmDebrisSurface::Masonry; break;
+            case EPalmGround::Metal: Surface = EPalmDebrisSurface::Metal; break;
+            case EPalmGround::Wood: Surface = EPalmDebrisSurface::Timber; break;
+            default: break;
+        }
+    static const TCHAR* const Names[] = { TEXT("impact_metal"), TEXT("impact_wood"), TEXT("glass_break"), TEXT("impact_concrete"), TEXT("car_crash_light") };
+    UPalmSound::Play(this, Names[int32(Surface)], Where, Loud, Pitch);
     Fragments(Where, Normal, Speed, Surface);
 }

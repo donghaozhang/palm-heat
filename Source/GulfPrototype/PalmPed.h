@@ -33,8 +33,10 @@ public:
 private:
     friend struct FPalmFightPort; friend struct FPalmCrowdPort;
     friend struct FPalmFightState; friend struct FPalmCrowdState;
+    friend struct FPalmPoliceFire;
     TSharedPtr<FPalmFightState> FightPort;
     TSharedPtr<FPalmCrowdState> CrowdPort;
+    TSharedPtr<struct FPalmPoliceFireState> Fire;
     enum class EReplyState : uint8 { None, Stopping, Talking };
     EReplyState ReplyState = EReplyState::None;
     UPROPERTY(Transient) FPalmMotionDriver Motion;

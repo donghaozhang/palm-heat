@@ -138,10 +138,4 @@ static bool Cook(const FString& Directory, const FSprite& Sprite, FImage& Canvas
     }
     return true;
 }
-
-static UTexture2D* Load(const FString& Directory, const FSprite& Sprite)
-{
-    FImage Canvas;
-    return Cook(Directory, Sprite, Canvas) ? FImageUtils::CreateTexture2DFromImage(Canvas) : nullptr;
-}
 }

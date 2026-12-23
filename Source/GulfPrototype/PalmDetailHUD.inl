@@ -1,6 +1,8 @@
 #include "Containers/Queue.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
+#include "PalmCrowd.h"
+#include "PalmPed.h"
 #include "PalmWeaponWheel.h"
 #include "PalmSpriteAtlas.inl"
 
@@ -24,6 +26,11 @@ struct FDetailHUD
     double Now = 0., StartAt = -1., HitAt = -1., LobbyAt = -1., DefeatAt = -1., BoardAt = -1.;
     bool bScenario = false;
     int32 Stars = 0;
+    TWeakObjectPtr<APalmVehicle> Own;           // the car he drove last; until then the Ronin that waits for him
+    struct FPatrol { TWeakObjectPtr<APalmVehicle> Unit; bool bTruck; };
+    TArray<FPatrol> Patrols;
+    TArray<TWeakObjectPtr<APalmPed>> Officers;  // on foot and near, only while he is wanted
+    double LookAt = 0.;
     float Scale = 1.f;
     float Clear = 1.f;          // 0 while the weapon wheel is over the middle of the picture
     FVector2D Origin = FVector2D::ZeroVector;
@@ -197,6 +204,7 @@ struct FDetailHUD
         if (Driving != Car)
         {
             Car = Driving;
+            if (Car) Own = Car;
             BoardAt = Car ? Now : -1.;
         }
         Stars = Hero->GetWantedLevel();

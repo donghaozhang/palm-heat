@@ -92,6 +92,17 @@ void APalmPed::NextStop()
     GetCharacterMovement()->MaxWalkSpeed=(Role==EPalmRole::Beachgoer?103.f:135.f+(Index%6)*5.f)*UPalmMotionLibrary::ActivePlan().PedestrianPace;
 }
 
+// From now on he lives here: he walks that way first, and to and fro from there.
+void APalmPed::Resettle(const FVector& Place,const FVector& Way)
+{
+    SetActorLocationAndRotation(Place,Way.Rotation(),false,nullptr,ETeleportType::TeleportPhysics);
+    GetCharacterMovement()->StopMovementImmediately();
+    Home=LastPosition=Place; Along=Way;
+    Leg=0; FleeLeft=Contact=0.f; bFollowing=false;
+    NextStop();
+    Phase=0.f;
+}
+
 void APalmPed::Alarm(const FVector& Location)
 {
     if (!IsAvailable() || IsOfficer()) return;

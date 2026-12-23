@@ -20,5 +20,8 @@ namespace PalmMapBeachMM
 
     GULFPROTOTYPE_API FString PlaceName(const FVector& World);
 
+    /** PlaceName for something that asks for every picture: looked up again only after he has moved, and every change is logged. */
+    FString PlaceNameHere(const UWorld* World, const FVector& At);
+
     GULFPROTOTYPE_API FString SoundDistrict(const FVector& World);
 }

@@ -689,6 +689,7 @@ void UPalmHotelLobby::Ram(FRammer& R, float Dt, double Now)
         Where /= double(Solid);
         LastHit = Where;
         bPending = true;
+        StirUntil = Now + 6.;
         SettleAt = Now + .1;
         const int32 N = FMath::Min(Solid, 26);
         Crumbs(Where, N * 4, 62., R.V * .75 + FVector(0., 0., 130.), 330., 1, 2.5f, 10.f);

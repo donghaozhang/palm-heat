@@ -55,6 +55,7 @@ public:
     UFUNCTION(BlueprintPure) int32 GetCash() const { return Cash; }
     UFUNCTION(BlueprintPure) int32 GetWantedLevel() const { return WantedLevel; }
     UFUNCTION(BlueprintPure) bool IsSearching() const { return bSearching; }
+    float GetEscapeLeft() const;        // seconds he still has to stay out of sight; below zero while he is seen or not wanted
     UFUNCTION(BlueprintPure) FVector GetLastKnownPosition() const { return LastKnownPosition; }
     UFUNCTION(BlueprintPure) bool IsDead() const { return Health <= 0.f; }
     UFUNCTION(BlueprintPure) bool IsAiming() const { return bAiming; }

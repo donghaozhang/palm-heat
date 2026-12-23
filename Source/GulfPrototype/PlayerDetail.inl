@@ -6,13 +6,13 @@
         return Digits;
     }
 
-    void PlayerBar(float Y, float Height, float Value, uint32 Color)
+    void PlayerBar(float X, float Y, float Height, float Value, uint32 Color)
     {
         const float Slant = Height * 0.24f;
         auto Fill = [&](float Top, float Bottom, float Width, uint32 ColorRGB, float Opacity)
         {
-            const FVector2D A(1916.f + Slant * (1.f - Top), Y + Height * Top);
-            const FVector2D B(1916.f + Slant * (1.f - Bottom), Y + Height * Bottom);
+            const FVector2D A(X + Slant * (1.f - Top), Y + Height * Top);
+            const FVector2D B(X + Slant * (1.f - Bottom), Y + Height * Bottom);
             const FVector2D D(Width, 0.f);
             Tri(A, A + D, B + D, ColorRGB, Opacity);
             Tri(A, B + D, B, ColorRGB, Opacity);
@@ -113,10 +113,22 @@
             Sprite(TEXT("hud_dot"), EndX - 6.f, 2048, 12, 12);
         }
         const float Health = Fade(Hero->GetHealth() / 100.f);
-        const float Main = bScenario ? Health : Fade(Hero->GetArmor() / 100.f);
-        const float Secondary = bScenario && Car ? CarIntegrity() : Health;
-        PlayerBar(1932, 50, Main, 0xFFE235);
-        PlayerBar(1996, 22, Secondary, 0xFF617D);
-        Sprite(Main >= 0.12f ? TEXT("hud_shield") : TEXT("hud_shield_light"), 1945, 1942, 26, 30);
-        Text(FString::FromInt(FMath::RoundToInt(100.f * Main)), 1991, 1946, 26, Main >= 0.25f ? 0x453200 : 0xFFFFFF);
+        const float Armor = Fade(Hero->GetArmor() / 100.f);
+        if (bScenario)
+        {
+            PlayerBar(1916, 1932, 50, Health, 0xFFE235);
+            PlayerBar(1916, 1996, 22, Car ? CarIntegrity() : Health, 0xFF617D);
+            Sprite(Health >= 0.12f ? TEXT("hud_shield") : TEXT("hud_shield_light"), 1945, 1942, 26, 30);
+            Text(FString::FromInt(FMath::RoundToInt(100.f * Health)), 1991, 1946, 26, Health >= 0.25f ? 0x453200 : 0xFFFFFF);
+            return;
+        }
+        const bool bLow = Health < 0.3f && FMath::Sin(Now * 8.) > 0.;
+        PlayerBar(1648, 1932, 50, Health, bLow ? 0xFF2238 : 0xFF617D);
+        Text(FString::FromInt(FMath::CeilToInt(100.f * Health)), 1680, 1941, 32, 0xFFFFFF);
+        if (Armor > 0.f)
+        {
+            PlayerBar(1648, 1996, 22, Armor, 0xFFE235);
+            Sprite(TEXT("hud_shield_light"), 2204, 1992, 26, 30);
+            Text(FString::FromInt(FMath::CeilToInt(100.f * Armor)), 2240, 1994, 26, 0xFFE235);
+        }
     }

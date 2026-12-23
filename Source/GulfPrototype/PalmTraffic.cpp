@@ -1397,7 +1397,11 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     const bool bStraight = FVector2D::DotProduct(Me.WayIn, Me.WayOut) > .7, bTheirsStraight = FVector2D::DotProduct(Them->WayIn, Them->WayOut) > .7;
                     const bool bMerge = Ins < .7 && FVector2D::DotProduct(Me.WayOut, Them->WayOut) > .7;
                     const bool bCross = FMath::Abs(Ins) < .3 && bStraight && bTheirsStraight;
-                    if (!bMerge && !bCross) continue;
+                    // Of two cars that turn, one at least to the left, the one that leaves the way the other comes in drives across the other's path.
+                    const bool bAcross = !bStraight && !bTheirsStraight
+                        && FMath::Min(FVector2D::CrossProduct(Me.WayIn, Me.WayOut), FVector2D::CrossProduct(Them->WayIn, Them->WayOut)) < -.7
+                        && FMath::Max(FVector2D::DotProduct(Me.WayOut, Them->WayIn), FVector2D::DotProduct(Them->WayOut, Me.WayIn)) > .7;
+                    if (!bMerge && !bCross && !bAcross) continue;
                     if (bMerge && !bCross && bStraight != bTheirsStraight)
                     {
 

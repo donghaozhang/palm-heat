@@ -184,6 +184,8 @@ APalmVehicle::APalmVehicle()
     Boom->bEnableCameraLag = true;
     Boom->CameraLagSpeed = 11.f;
     Boom->ProbeSize = 10.f;
+    Boom->bAutoActivate = false;                // it works only while somebody looks through it, see BecomeViewTarget
+    Boom->PrimaryComponentTick.bStartWithTickEnabled = false;
     Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
     Camera->SetupAttachment(Boom,USpringArmComponent::SocketName);
     Camera->FieldOfView = 76.f;

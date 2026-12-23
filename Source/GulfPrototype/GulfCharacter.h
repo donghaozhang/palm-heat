@@ -75,6 +75,7 @@ public:
     UFUNCTION(BlueprintPure) int32 GetAmmo() const { return Clips[Slot]; }
     UFUNCTION(BlueprintPure) int32 GetReserveAmmo() const { return Reserves[Slot]; }
     UFUNCTION(BlueprintPure) FString GetInteractionHint() const;
+    const TCHAR* GetPrompt() const;
     UFUNCTION(BlueprintCallable) void ReportCrime(float Amount);
 
     UFUNCTION(BlueprintPure) FString GetWeaponWheelState() const;
@@ -145,6 +146,8 @@ private:
     float BailoutTime = 0.f, OpeningTime = 0.f, GlideForward = 0.f, GlideTurn = 0.f;
     float AimView = 0.f;                        // 0 = the camera as it walks behind him, 1 = as it looks past his shoulder
     FString Hint;
+    mutable const TCHAR* Prompt = TEXT("");
+    mutable double NextPromptAt = 0.;
     bool ApplyPreset(int32 Index);
     void CyclePreset(int32 Direction);
     void MoveForward(float Value);

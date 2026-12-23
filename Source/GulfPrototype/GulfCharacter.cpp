@@ -5,6 +5,7 @@
 #include "Misc/Paths.h"
 #include "PalmWantedNow.h"
 #include "PalmAction.h"
+#include "PalmImpactFeedback.h"
 #include "PalmMap.h"
 
 #include "PalmMapBeachEdges.h"
@@ -49,14 +50,14 @@
 
 namespace
 {
-// Kick: degrees the view jumps up, and the seconds it takes to come back; the launcher has its own in CalcCamera.
-struct FArcadeSlot { const TCHAR* Id; const TCHAR* Display; int32 Capacity; float Cooldown; float Impact; float Kick; float KickTime; };
+// Impact: of one pellet. Kick: degrees the view jumps up, and the seconds it takes to come back; the launcher has its own in CalcCamera.
+struct FArcadeSlot { const TCHAR* Id; const TCHAR* Display; int32 Capacity; float Cooldown; float Impact; float Kick; float KickTime; int32 Pellets = 1; };
 constexpr FArcadeSlot Arsenal[] = {
     {TEXT("pistol"), TEXT("KESTREL 9"), 12, .24f, 25.f, .5f, .12f},
     {TEXT("revolver"), TEXT("BISHOP .357"), 6, .52f, 45.f, 1.1f, .16f},
     {TEXT("smg"), TEXT("CORAL SMG"), 24, .105f, 17.f, .28f, .08f},
     {TEXT("rifle"), TEXT("HAVOC AR"), 30, .15f, 26.f, .38f, .10f},
-    {TEXT("shotgun"), TEXT("BRUTE 12"), 5, .78f, 58.f, 1.6f, .20f},
+    {TEXT("shotgun"), TEXT("BRUTE 12"), 5, .78f, 13.f, 1.6f, .20f, 8},
     {TEXT("rpg"), TEXT("BULLHORN RPG"), 1, 1.2f, 70.f, 0.f, 0.f}};
 constexpr float Thresholds[] = {15,45,110,200,320};
 constexpr float ClearTimes[] = {0,12,20,30,40,50};
@@ -1185,14 +1186,37 @@ void AGulfCharacter::FireOnce()
     }
     else
     {
-        FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmArcadeShot),false,this);
-        FHitResult Hit;
-        if (GetWorld()->LineTraceSingleByChannel(Hit,Start,Start+Dir*11500.f,ECC_Visibility,Params))
+        const FArcadeSlot& Gun=Arsenal[Slot];
+        const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmArcadeShot),false,this);
+        auto* Feels=GetWorld()->GetSubsystem<UPalmImpactFeedback>();
+        // All pellets that strike the same thing are one blow: one cry, one dent, one crime.
+        struct FStruck { FHitResult Hit; int32 Pellets; };
+        TArray<FStruck,TInlineAllocator<8>> Struck;
+        EPalmGround Ground=EPalmGround::None;
+        for (int32 I=0; I<Gun.Pellets; ++I)
         {
-            const float Amount = Arsenal[Slot].Impact;
-            if (!FPalmWorldDamage::TryPointDamage(Hit, Dir, Amount, this))
-                UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Amount, Dir, Hit, GetController(), this, nullptr);
+            const FVector Way=Gun.Pellets>1 ? FMath::VRandCone(Dir,FMath::DegreesToRadians(2.2f)) : Dir;
+            FHitResult Hit;
+            const bool bHit=GetWorld()->LineTraceSingleByChannel(Hit,Start,Start+Way*11500.f,ECC_Visibility,Params);
+            const EPalmGround Its=Feels ? Feels->Bullet(Start,Way,bHit ? &Hit : nullptr,I<2) : EPalmGround::None;
+            if (I==0) Ground=Its;
+            if (!bHit) continue;
+            FStruck* Same=Struck.FindByPredicate([&Hit](const FStruck& Other)
+            {
+                return Other.Hit.GetActor()==Hit.GetActor() && (Cast<APawn>(Hit.GetActor()) || (Other.Hit.GetComponent()==Hit.GetComponent() && Other.Hit.Item==Hit.Item));
+            });
+            if (Same) ++Same->Pellets; else Struck.Add({Hit,1});
         }
+        for (const FStruck& One : Struck)
+        {
+            const float Amount=Gun.Impact*One.Pellets;
+            if (!FPalmWorldDamage::TryPointDamage(One.Hit,Dir,Amount,this))
+                UGameplayStatics::ApplyPointDamage(One.Hit.GetActor(),Amount,Dir,One.Hit,GetController(),this,nullptr);
+        }
+        FVector Muzzle;
+        if (FPalmWeaponFit::MuzzlePoint(*this,Muzzle)) PalmAction::Effect(this,Slot==1 || Slot==4 ? TEXT("MuzzleBig") : TEXT("Muzzle"),Muzzle,Dir,.2f);
+        UE_LOG(LogTemp,Display,TEXT("PALM_SHOT gun=%s pellets=%d struck=%d ground=%d first=%s"),Gun.Id,Gun.Pellets,Struck.Num(),int32(Ground),
+            Struck.Num() ? *GetNameSafe(Struck[0].Hit.GetActor()) : TEXT("-"));
     }
     PalmAction::Sound(this,Slot==5 ? FName(TEXT("rocket_launch")) : FName(*(FString(Arsenal[Slot].Id)+TEXT("_shot"))),.7f);
     if (Slot!=5)

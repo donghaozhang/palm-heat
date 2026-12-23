@@ -5,6 +5,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmAction.h"
 #include "GulfCharacter.h"
 #include "PalmMelee.h"
+#include "PalmPoliceFire.h"
 #include "PalmPopulation.h"
 
 #include "PalmMapBeachWk.h"
@@ -228,6 +229,7 @@ void APalmPed::Decide(float Step)
         bChasing=true; Phase=0.f; Goal=Hero->IsSearching()?Hero->GetLastKnownPosition():Target;
 
         GetCharacterMovement()->MaxWalkSpeed=(Role==EPalmRole::Swat?500.f:450.f)*UPalmMotionLibrary::ActivePlan().SprintSpeed/690.f;
+        bool bSees=false;
         if (Dist<4900.f)
         {
             FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmWitness),false,this);
@@ -235,6 +237,7 @@ void APalmPed::Decide(float Step)
             FHitResult Obstruction;
             if (!GetWorld()->LineTraceSingleByChannel(Obstruction,P+FVector(0,0,46),Target+FVector(0,0,40),ECC_Visibility,Params))
             {
+                bSees=true;
                 Hero->WitnessedByPolice(); Goal=Target;
                 if (Current==Hero && Dist<162.f)
                 {
@@ -250,9 +253,10 @@ void APalmPed::Decide(float Step)
             }
         }
         Goal=PalmLaw::Way(*this,Goal);
+        if (FPalmPoliceFire::Decide(*this,*Hero,Current==Hero,Dist,bSees)) Phase=.5f;      // he stands and shoots
         PalmPoliceLook::Held(*this,P,LastPosition,Goal,Current,Hero,Contact);
     }
-    else if (bChasing) { bChasing=false; Contact=0.f; NextStop(); }
+    else if (bChasing) { bChasing=false; Contact=0.f; FPalmPoliceFire::Away(*this); NextStop(); }
     else if (FleeLeft>0)
     {
         ReplyState = EReplyState::None;
@@ -288,6 +292,7 @@ void APalmPed::Tick(float Dt)
 {
     Super::Tick(Dt);
     if (Index==INDEX_NONE) return;
+    if (!IsAvailable()) FPalmPoliceFire::Away(*this);
     if (FPalmFightPort::Tick(*this, Dt)) return;
     if (!IsAvailable())
     {
@@ -306,7 +311,7 @@ void APalmPed::Tick(float Dt)
     ThinkTimer-=Dt;
     if (ThinkTimer<=0.f) { ThinkTimer=.37f; Decide(.37f); }
     TurnToSpeaker(Dt);
-    Motion.Update(*this, Dt);
+    if (!FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
     if (GetActorLocation().Z<-1700.f) { SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics); NextStop(); }
     if (Phase<=0.f && FVector::DistSquared2D(GetActorLocation(),Goal)>FMath::Square(bChasing?115.f:60.f))
         AddMovementInput((Goal-GetActorLocation()).GetSafeNormal2D(),1.f,true);

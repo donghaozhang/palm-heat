@@ -27,6 +27,7 @@ THIRD_PARTY_INCLUDES_END
 #include "PalmMap.h"
 #include "PalmMapBeachCar.h"
 #include "PalmRoster.h"
+#include "PalmVehicleCabin.h"
 
 namespace pt = ph::traffic;
 
@@ -658,7 +659,12 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
         const TCHAR* const* Ids = bHeavyCar ? HeavyIds : CivilIds;
         const int32 IdCount = bHeavyCar ? int32(UE_ARRAY_COUNT(HeavyIds)) : int32(UE_ARRAY_COUNT(CivilIds));
         int32 Best = 0;
-        for (int32 K = 1; K < IdCount; ++K) { if (Worn.FindRef(Ids[K]) < Worn.FindRef(Ids[Best])) Best = K; }
+        for (int32 K = 1; K < IdCount; ++K)
+        {
+            // The own body of this one is an open car: everybody would see that nobody drives it.
+            if (FCString::Strcmp(Ids[K], TEXT("Cabana")) == 0 && !PalmVehicleCabin::FindPackRow(Ids[K])) continue;
+            if (Worn.FindRef(Ids[K]) < Worn.FindRef(Ids[Best])) Best = K;
+        }
 
         static const int32 SouthOrder[] = { 4, 12, 15, 6, 4, 13, 12, 15 };
         static int32 SouthAsked = -1;

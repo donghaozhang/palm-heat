@@ -344,7 +344,7 @@ UStaticMesh* UPalmCarWreck::Make(const FPart& Part, uint8 Which)
     for (int32 S = 0; S < Mats.Num(); ++S)
     {
         const FName Name(*FString::Printf(TEXT("S%d"), S));
-        Mesh->GetStaticMaterials().Add(FStaticMaterial(Mats[S].MaterialInterface, Name, Name));
+        Mesh->GetStaticMaterials().Add(FStaticMaterial(Mats[S].MaterialInterface, Name));
         Groups.Add(INDEX_NONE);
     }
     TArray<FVertexInstanceID> Made;

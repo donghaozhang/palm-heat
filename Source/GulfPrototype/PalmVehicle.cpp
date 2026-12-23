@@ -273,6 +273,7 @@ bool APalmVehicle::Configure(const FString& Id)
     }
 
     if (IsRoadVehicle()) Road.Configure(Id, Kind == EPalmVehicleKind::Bike, Model->Dimensions);
+    if (Kind == EPalmVehicleKind::Bike) ModelRoot->SetRelativeRotation(FRotator(0, 0, StandLean));
     BaseMotorAcceleration = Road.MotorAcceleration;
     BaseTyreGrip = Road.TyreGrip;
     Boom->TargetArmLength=FMath::Clamp(static_cast<float>(Dimensions.X)*1.1f+180.f,410.f,1320.f);
@@ -514,6 +515,7 @@ void APalmVehicle::SpawnFleet(UWorld* World)
     UE_LOG(LogTemp,Display,TEXT("Palm Heat vehicle fleet spawned on the Miami street grid"));
 
     }
+    else FPalmBeachFleet::SpawnBikes(World,Spawn);
 
     FPalmPoliceNear::ClipFleet(World,Spawn);
 
@@ -632,7 +634,7 @@ bool APalmVehicle::TryExit()
     }
     PC->SetControlRotation(FRotator(-9.f,GetActorRotation().Yaw,0));
     SetEngine(false); Speed=VerticalSpeed=0; Throttle=Steering=0;
-    if(Kind==EPalmVehicleKind::Bike) Road.ResetMotion();
+    if(Kind==EPalmVehicleKind::Bike) { Road.ResetMotion(); ModelRoot->SetRelativeRotation(FRotator(0,0,StandLean)); }
     bBrake=bDescend=false;
     SetActorTickEnabled(Aerial);
     if (Kind==EPalmVehicleKind::Helicopter) FPalmHeliPort::OnExit(*this, Aerial);
@@ -918,8 +920,9 @@ void APalmVehicle::DriveRoad(float Dt)
     if (!Road.bPalmettoPrototype)
     {
         Road.BodyPitch = FMath::Clamp(Road.LongAcceleration * .0034f, -4.f, 4.f);
-        const float Lean = Kind == EPalmVehicleKind::Bike ? -.031f : .0065f;
-        Road.BodyRoll = FMath::Clamp(Road.LateralAcceleration * Lean, -26.f, 26.f);
+        // A bike leans into the turn as far as it must not to fall over, the body of a car a little out of it.
+        Road.BodyRoll = Kind == EPalmVehicleKind::Bike ? FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Road.LateralAcceleration / 980.f)), -40.f, 40.f)
+            : Road.LateralAcceleration * -.0065f;
     }
     const float Yaw = GetActorRotation().Yaw + FMath::RadiansToDegrees(Road.YawRate * Dt);
     const float Follow = WheelsDown ? 1.f - FMath::Exp(-Dt * 14.f) : 0.f;
@@ -1220,7 +1223,7 @@ void APalmVehicle::Animate(float Dt)
         Parts[I]->SetRelativeRotation(Rotation.Quaternion()*FRotator(0,180,0).Quaternion());
     }
     const float Forward=FMath::Clamp(Speed/1450.f,-1.f,1.f);
-    const float Roll=IsRoadVehicle()?Road.BodyRoll:Kind==EPalmVehicleKind::Boat?-Steering*Forward*8.f:
+    const float Roll=Kind==EPalmVehicleKind::Bike&&!Driver?StandLean:IsRoadVehicle()?Road.BodyRoll:Kind==EPalmVehicleKind::Boat?-Steering*Forward*8.f:
         Kind==EPalmVehicleKind::Helicopter?-Steering*8.f:0.f;
     const float Pitch=IsRoadVehicle()?Road.BodyPitch:Kind==EPalmVehicleKind::Boat?Forward*4.f+FMath::Sin(Clock*1.7f)*.5f:
         Kind==EPalmVehicleKind::Helicopter?-Forward*8.f:0.f;
@@ -1229,6 +1232,13 @@ void APalmVehicle::Animate(float Dt)
     ModelRoot->SetRelativeRotation(Road.bPalmettoPrototype ? BodyAttitude :
         FMath::RInterpTo(ModelRoot->GetRelativeRotation(), BodyAttitude, Dt, 5.f));
     UPalmCarWreck::After(*this, Dt);
+    FTransform Frame = ModelRoot->GetComponentTransform();
+    if (Kind == EPalmVehicleKind::Bike)
+    {
+        FRotator Upright = ModelRoot->GetRelativeRotation();
+        Upright.Roll = 0.;                      // the wheels of a bike lean with it, the body of a car rolls above its wheels
+        Frame.SetRotation(GetActorQuat() * Upright.Quaternion());
+    }
     for (const FRoadWheel& Wheel : RoadWheels)
     {
         const FVector Hub = GetActorTransform().TransformPosition(Wheel.Rest - FVector(0,0,GroundOffset));
@@ -1243,7 +1253,7 @@ void APalmVehicle::Animate(float Dt)
         }
         const float Side = FMath::Sign(Wheel.Rest.Y);
         const FVector Misalignment(0, -Side * Wheel.Damage * 5.f, -Wheel.Damage * 4.f);
-        Parts[Wheel.Part]->SetRelativeLocation(ModelRoot->GetComponentTransform().InverseTransformPosition(WorldHub) + Misalignment);
+        Parts[Wheel.Part]->SetRelativeLocation(Frame.InverseTransformPosition(WorldHub) + Misalignment);
         if (Wheel.Damage > 0.f)
         {
             const FQuat Bent = FRotator(0, Side * Wheel.Damage * 4.f, Side * Wheel.Damage * 10.f).Quaternion();

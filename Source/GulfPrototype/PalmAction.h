@@ -14,6 +14,8 @@ namespace PalmAction
     void Sound(AActor* Source, FName ID, float Volume = 1.f);
     FVector Floor(UWorld* World, FVector Position, float Lift, const AActor* Ignore = nullptr);
     UStaticMesh* EquipmentMesh(FName ID);
+    /** A small effect that stands where it is, from the rows of that name in the effects' table. Way: where its X points. */
+    void Effect(const UObject* World, FName Rows, const FVector& At, const FVector& Way, float Seconds);
     /** Kills who stands within three metres, hurts who stands within six. The player on foot is only hurt: his own grenade at his feet does not end the game. */
     void BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*> Spared, AActor* Causer, AController* By);
 }

@@ -1,5 +1,6 @@
 #include "PalmMapBeachOursNames.h"
 
+#include "PalmActorMap.h"
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmPortHud.h"
@@ -254,14 +255,6 @@ FString NoSpace(FString Text)
     return Text.IsEmpty() ? FString(TEXT("-")) : Text;
 }
 
-FString FolderOf(const AActor* Actor)
-{
-#if WITH_EDITOR
-    if (Actor && !Actor->GetFolderPath().IsNone()) return Actor->GetFolderPath().ToString();
-#endif
-    return FString();
-}
-
 FString LevelNameOf(const ULevel* Level)
 {
     return Level && Level->GetOutermost() ? FPackageName::GetShortName(Level->GetOutermost()->GetName()) : FString();
@@ -276,7 +269,7 @@ bool LevelFits(const FString& LevelName, const TCHAR* Word)
 bool FolderFits(const AActor* Actor, const TCHAR* Folder)
 {
     if (!Folder || !Folder[0]) return true;
-    const FString Has = FolderOf(Actor);
+    const FString Has = PalmActorMap::Folder(Actor);
     return Has.IsEmpty() || Has.Contains(Folder);
 }
 
@@ -656,7 +649,7 @@ void UPalmMapBeachOursNames::Census()
         }
         const TCHAR* House = Thing.Kind == KindPiece ? GPieces[Thing.Row].House : Thing.Kind == KindLamp ? GLamps[Thing.Row].House : Thing.Kind == KindLevelLamp ? GLampLevels[Thing.Row].House : GReliefs[Thing.Row].House;
         UE_LOG(LogTemp, Display, TEXT("PALM_NAMES census kind=%s row=%d house=%s by_mesh=%d hidden=%d actor=%s folder=%s level=%s class=%s at=%.0f,%.0f,%.0f yaw=%.1f mobility=%d%s"),
-            KindNames[Thing.Kind], Thing.Row, House, Thing.bByMesh ? 1 : 0, Thing.bHidden ? 1 : 0, *Actor->GetName(), *NoSpace(FolderOf(Actor)), *NoSpace(LevelNameOf(Actor->GetLevel())),
+            KindNames[Thing.Kind], Thing.Row, House, Thing.bByMesh ? 1 : 0, Thing.bHidden ? 1 : 0, *Actor->GetName(), *NoSpace(PalmActorMap::Folder(Actor)), *NoSpace(LevelNameOf(Actor->GetLevel())),
             *Actor->GetClass()->GetName(), At.X, At.Y, At.Z, Turn.Yaw, int32(Part->Mobility.GetValue()), *More);
         ++Lines;
     }
@@ -679,7 +672,7 @@ void UPalmMapBeachOursNames::Census()
                 if (Least > 150.) continue;
                 const FColor Colour = Light->LightColor;
                 UE_LOG(LogTemp, Display, TEXT("PALM_NAMES census kind=near cm=%.0f actor=%s folder=%s level=%s class=%s at=%.0f,%.0f,%.0f light=%s rgb=%d,%d,%d intensity=%.2f radius=%.0f visible=%d mobility=%d"),
-                    Least, *Actor->GetName(), *NoSpace(FolderOf(Actor)), *NoSpace(LevelNameOf(Level)), *Actor->GetClass()->GetName(), At.X, At.Y, At.Z, *Light->GetClass()->GetName(),
+                    Least, *Actor->GetName(), *NoSpace(PalmActorMap::Folder(Actor)), *NoSpace(LevelNameOf(Level)), *Actor->GetClass()->GetName(), At.X, At.Y, At.Z, *Light->GetClass()->GetName(),
                     Colour.R, Colour.G, Colour.B, Light->Intensity, Light->AttenuationRadius, Light->GetVisibleFlag() ? 1 : 0, int32(Light->Mobility.GetValue()));
                 ++Near;
             }

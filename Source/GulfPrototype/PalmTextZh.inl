@@ -25,6 +25,7 @@
     {TEXT("F  ·  Ice cream $5"), TEXT("F  ·  买冰淇淋 $5，回血")},
     {TEXT("Ice cream  −$5"), TEXT("冰淇淋  −$5")},
     {TEXT("You're not hurt: keep your $5"), TEXT("你没受伤，$5 先留着")},
+    {TEXT("The door is blocked"), TEXT("车门被挡住了")},
     // The first time
     {TEXT("W A S D  ·  Walk     SHIFT  ·  Run     ESC  ·  Menu"), TEXT("W A S D  ·  移动     Shift  ·  奔跑     Esc  ·  菜单")},
     {TEXT("The purple car is yours: walk up and press F"), TEXT("那辆紫色跑车是你的，走过去按 F 上车")},

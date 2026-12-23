@@ -30,6 +30,13 @@ namespace PalmBeachTraffic
 
     GULFPROTOTYPE_API bool Circuit(bool bHeavy, int32 Index, TArray<FVector>& OutRoute, FString& OutName);
 
+    // The ways round one block each: the cars that go with the player are shared out over these. None where the table has none, or with palm.Traffic.Beach.Follow 0.
+    GULFPROTOTYPE_API int32 RoundCount();
+    GULFPROTOTYPE_API const TArray<FVector>& RoundCorners(int32 Which);
+    GULFPROTOTYPE_API const FString& RoundName(int32 Which);
+    // How many out of so many cars belong on each while he is there: most round his own block, some everywhere.
+    GULFPROTOTYPE_API TArray<float> RoundShares(const FVector& Him, int32 Cars);
+
     GULFPROTOTYPE_API float HeavyShare();
 
     GULFPROTOTYPE_API ph::Vec3 PlayerStart();

@@ -1179,12 +1179,10 @@ void APalmVehicle::Tick(float Dt)
     if (AdvanceBoarding(Dt)) return;
     Clock+=Dt;
 
-    float Remaining=FMath::Min(Dt,.20f);
-    while(Remaining>UE_SMALL_NUMBER)
-    {
-        const float Step=FMath::Min(Remaining,1.f / 60.f);
-        Drive(Step); Remaining-=Step;
-    }
+    // Equal steps: a frame a hair longer than 1/30 s must not cost a third step that moves the car by a few microseconds.
+    const float Total=FMath::Min(Dt,.20f);
+    const int32 Steps=Total>UE_SMALL_NUMBER ? FMath::Max(1,FMath::CeilToInt(Total*60.f-.1f)) : 0;
+    for(int32 I=0;I<Steps;++I) Drive(Total/Steps);
     Animate(Dt);
     if (FPalmPoliceNear::On()) FPalmPoliceNear::Lights(*this);
     if (IsRoadVehicle() && !Driver && Route.IsEmpty() && !bResponding && !bPatrolUnit &&

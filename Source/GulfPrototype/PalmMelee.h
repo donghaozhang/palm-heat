@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Camera/CameraModifier.h"
+#include "PalmRagdoll.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmMelee.generated.h"
 
@@ -9,8 +10,8 @@ class AGulfCharacter;
 class APalmPed;
 class AActor;
 class UAnimSequence;
-class USkeletalMeshComponent;
 class UPhysicsAsset;
+struct FDamageEvent;
 struct FHitResult;
 struct FPalmMotionDriver;
 
@@ -23,8 +24,12 @@ struct FPalmMelee
     /** Whether the player could see a body that lies there, give or take a turn of his head. */
     static bool Seen(const AActor& Body, const FVector& Where);
 
-    static bool HeroDown(AGulfCharacter& Hero, USkeletalMeshComponent* Outfit, FPalmMotionDriver& Motion);
-    static void HeroUp(AGulfCharacter& Hero, USkeletalMeshComponent* Outfit);
+    /** How a blow that kills throws a body. Thrown: the speed it gives all of him, Chest: still more for his upper half. */
+    static void Blow(const AActor& Body, float Damage, const FDamageEvent& Event, const AActor* Causer, FVector& Thrown, FVector& Chest);
+
+    /** He drops as a limp body and the camera goes down with him. False: he cannot, tilt him. */
+    static bool HeroDown(AGulfCharacter& Hero, float Damage, const FDamageEvent& Event, const AActor* Causer);
+    static void HeroUp(AGulfCharacter& Hero, FPalmMotionDriver& Motion);
     static void HeroHurt(AGulfCharacter& Hero, FPalmMotionDriver& Motion, float Applied, AActor* Causer);
 };
 
@@ -118,9 +123,11 @@ class UPalmMeleeWorld : public UTickableWorldSubsystem
 public:
     virtual void Tick(float DeltaTime) override;
     virtual TStatId GetStatId() const override;
-    virtual bool IsTickable() const override { return bWaiting; }
+    virtual bool IsTickable() const override { return bWaiting || HeroBody.IsLimp(); }
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     void Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion);
+    bool Drop(AGulfCharacter& Hero, const FVector& Thrown, const FVector& Chest);
+    void Lift(AGulfCharacter& Hero, FPalmMotionDriver& Motion);
 
     UFUNCTION(BlueprintCallable, Category="Palm Heat|Melee", meta=(WorldContext="WorldContext"))
     static FString Describe(const UObject* WorldContext);
@@ -135,6 +142,11 @@ private:
     UPROPERTY(Transient) TObjectPtr<UPhysicsAsset> Limbs;           // read before the first one falls
     TArray<FPunch> Punches;
     bool bLoaded = false;
+    FPalmRagdoll HeroBody;
+    TWeakObjectPtr<AGulfCharacter> Fallen;
+    float FellHipsZ = 0.f;
+    bool bThud = false;
+    void Lie(float DeltaTime);
     TWeakObjectPtr<AGulfCharacter> Striker;
     FPalmMotionDriver* StrikerMotion = nullptr;
     bool bWaiting = false;

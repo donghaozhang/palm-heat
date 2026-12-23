@@ -391,6 +391,15 @@ void FPalmWeaponFit::Fired(AGulfCharacter& Hero)
     WfPoint(*Held, 0.f, true);
 }
 
+bool FPalmWeaponFit::MuzzlePoint(const AGulfCharacter& Hero, FVector& Out)
+{
+    const FWfHeld* Held = Value() ? WfFind(Hero.Equipment) : nullptr;
+    const UStaticMeshComponent* Comp = Held ? Held->Comp.Get() : nullptr;
+    if (!Comp || !Comp->IsVisible()) return false;
+    Out = Comp->GetComponentTransform().TransformPosition(Held->Muzzle);
+    return true;
+}
+
 void FPalmWeaponFit::LaunchPoint(const AGulfCharacter& Hero, FVector& InOutMuzzle)
 {
     if (!Value()) return;

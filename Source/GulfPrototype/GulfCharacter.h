@@ -137,6 +137,7 @@ private:
     bool bSearching = false, bFirstPerson = false, bAiming = false, bSprinting = false, bWalking = false;
     bool bHolsterKeyDown = false;
     bool bHolstered = true, bFiring = false, bWheel = false, bSwimming = false, bChute = false;
+    FTimerHandle ShotTail, ShellDrop;
     bool bBailout = false;
     float BailoutTime = 0.f, OpeningTime = 0.f, GlideForward = 0.f, GlideTurn = 0.f;
     FString Hint;

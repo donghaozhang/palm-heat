@@ -20,6 +20,8 @@ For offline setup, save all six `Palm-Heat-Data-*.bin` files beside the installe
 
 The standalone Mac edition includes the compiled game and the full city. It requires Apple M2 or newer and macOS 14 or newer. Download the DMG and all four numbered parts to one folder, open `Palm-Heat-Mac.dmg` and drag **Palm Heat** to Applications. [Download the Mac installer](https://github.com/david-higgsfield/palm-heat/releases/latest)
 
+Version 1.0.1 crashes on a Mac soon after the character starts walking. Start it with [play.command](Tools/Mac/play.command) to avoid that and to hold 30 fps. [Mac guide with every key, in Chinese](docs/mac.zh.md)
+
 ## Controls
 
 | Input | Action |

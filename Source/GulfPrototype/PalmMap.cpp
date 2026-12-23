@@ -825,6 +825,7 @@ bool UPalmMapStage::ToggleNight(const UObject* WorldContext)
     }
     if (Stage->bNight)
     {
+        if (FPalmBeachLook::GoDark(*World)) return true;
         Stage->NightKeyAt = FPlatformTime::Seconds();
         Stage->NightSwitch(*World, false);
         Stage->NightQuietUntil = Stage->Ticks + NightQuietTicks;
@@ -926,6 +927,7 @@ bool UPalmMapStage::SetNight(const UObject* WorldContext, bool bNightWanted)
     }
 
     const bool bTaken = Stage->NightStep == 0 && ToggleNight(World);
+    if (bTaken && !bNightWanted && Stage->bNight) ToggleNight(World);       // the key goes through the dark; who asks for the day gets the day
     UE_LOG(LogTemp, Display, TEXT("PALM_MAP night console: want=%d taken=%d (as the L key)"), bNightWanted ? 1 : 0, bTaken ? 1 : 0);
     return bTaken;
 }

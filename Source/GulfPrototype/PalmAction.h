@@ -48,6 +48,7 @@ class GULFPROTOTYPE_API APalmPickup : public AActor
 public:
     APalmPickup();
     void SetItem(FName Item);
+    FName GetItem() const { return Kind; }
     virtual void NotifyActorBeginOverlap(AActor* Other) override;
     virtual void Tick(float DeltaSeconds) override;
 private:

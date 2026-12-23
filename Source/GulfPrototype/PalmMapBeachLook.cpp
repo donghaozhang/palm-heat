@@ -81,6 +81,16 @@ void ParseLook(const FString& Text, TMap<FString, FLookPreset>& Out)
         if (Value.FindChar(TEXT(';'), Note)) Value.LeftInline(Note);
         Key.TrimStartAndEndInline();
         Value.TrimStartAndEndInline();
+        if (Key.Equals(TEXT("Base"), ESearchCase::IgnoreCase))
+        {
+            // The lines of a preset further up come first, its own after them: the last of two equal keys counts.
+            if (const FLookPreset* Base = Out.Find(Value))
+            {
+                const TArray<TPair<FString, FString>> Theirs = Base->Lines;
+                Out.FindOrAdd(Section).Lines.Append(Theirs);
+            }
+            continue;
+        }
         if (!Key.IsEmpty()) Out.FindOrAdd(Section).Lines.Emplace(Key, Value);
     }
 }
@@ -109,6 +119,13 @@ const FString* LookText(const FLookPreset& Preset, const TCHAR* Key)
     for (int32 I = Preset.Lines.Num() - 1; I >= 0; --I)
         if (Preset.Lines[I].Key.Equals(Key, ESearchCase::IgnoreCase)) return Preset.Lines[I].Value.IsEmpty() ? nullptr : &Preset.Lines[I].Value;
     return nullptr;
+}
+
+// RefDay and what is built on it bring a sun, a sky and a fog of their own; the others keep the level's.
+bool BringsSun(const FString& Name)
+{
+    const FLookPreset* Preset = GLookSections.Find(Name);
+    return Preset && LookText(*Preset, TEXT("SunPitch"));
 }
 
 bool LookNum(const FLookPreset& Preset, const TCHAR* Key, float& Out)
@@ -296,9 +313,8 @@ FLook& LookOf(UWorld& World)
             if (GLookSections.Contains(Name) && !Name.Equals(GLookHead, ESearchCase::IgnoreCase)) GLook.Preset = GLookSections[Name].Name;
             else UE_LOG(LogTemp, Warning, TEXT("PALM_LOOK -PalmLookPreset=%s is no preset of the ini (%s): %s stays"), *Name, *PresetNames(), *GLook.Preset);
         }
-        GLook.bAllowReference = Name.Equals(TEXT("RefDay"), ESearchCase::IgnoreCase);
-        if (!GLook.bAllowReference && GLook.Preset.Equals(TEXT("RefDay"), ESearchCase::IgnoreCase))
-            GLook.Preset = TEXT("M2");
+        GLook.bAllowReference = BringsSun(Name);
+        if (!GLook.bAllowReference && BringsSun(GLook.Preset)) GLook.Preset = TEXT("M2");
         if (!GLookHooked)
         {
             GLookHooked = true;
@@ -401,7 +417,7 @@ void Apply(FLook& L, const TCHAR* Why)
         return;
     }
     L.bApplied = true;
-    if (L.bAllowReference && Preset->Name.Equals(TEXT("RefDay"), ESearchCase::IgnoreCase))
+    if (L.bAllowReference && BringsSun(L.Preset))
         L.Reference = MakeUnique<FReferenceDay>(*Preset);
 
     const TCHAR* const Named[3][2] = {
@@ -672,7 +688,7 @@ FAutoConsoleCommandWithWorldAndArgs CmdLook(TEXT("palm.Map.Look"),
     }));
 
 FAutoConsoleCommandWithWorldAndArgs CmdLookPreset(TEXT("palm.Map.Look.Preset"),
-    TEXT("palm.Map.Look.Preset <name>: another preset of Config/DefaultPalmBeachLook.ini (M1, M2, M3), at once in the running game."),
+    TEXT("palm.Map.Look.Preset <name>: another preset of Config/DefaultPalmBeachLook.ini (M1, M2, M3, RefDay, BlueDay, CloudDay), at once in the running game."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (!LookWorld(World, TEXT("preset"))) return;
@@ -683,9 +699,9 @@ FAutoConsoleCommandWithWorldAndArgs CmdLookPreset(TEXT("palm.Map.Look.Preset"),
             UE_LOG(LogTemp, Display, TEXT("PALM_LOOK preset: palm.Map.Look.Preset <one of %s> (now: %s)"), *PresetNames(), *StatusOf(L));
             return;
         }
-        if (!L.bAllowReference && Found->Name.Equals(TEXT("RefDay"), ESearchCase::IgnoreCase))
+        if (!L.bAllowReference && BringsSun(Found->Name))
         {
-            UE_LOG(LogTemp, Display, TEXT("PALM_LOOK RefDay requires -PalmLookPreset=RefDay"));
+            UE_LOG(LogTemp, Display, TEXT("PALM_LOOK %s requires -PalmLookPreset=RefDay (or another with a sun of its own)"), *Found->Name);
             return;
         }
         if (L.bApplied) PutBack(L, TEXT("another preset"), false);

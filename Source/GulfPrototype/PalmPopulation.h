@@ -41,6 +41,7 @@ public:
     UFUNCTION(BlueprintPure) int32 GetPedCount() const { return People.Num(); }
     APalmPed* Closest(const FVector& Location, float Radius) const;
     void BroadcastAlarm(const FVector& Location);
+    bool MayShout();                            // one officer at a time, and then a while nobody
     virtual void Tick(float DeltaSeconds) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
@@ -52,6 +53,7 @@ private:
     TSharedPtr<FStreamableHandle> PendingAppearance;
     float SpawnClock = 0.f;
     int32 NextIndex = 0;
+    double NextScream = 0., NextPanic = 0., NextShout = 0.;
     bool bPickupsReady = false;
     void SpawnOne();
     void SpawnTick(float DeltaSeconds);

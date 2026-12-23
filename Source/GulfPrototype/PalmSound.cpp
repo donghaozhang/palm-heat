@@ -155,6 +155,7 @@ void UPalmSound::Initialize(FSubsystemCollectionBase& Collection)
         Few.ResolutionRule = EMaxConcurrentResolutionRule::StopFarthestThenOldest;
         Few.VoiceStealReleaseTime = .08f;
     }
+    Limit[Voice]->Concurrency.MaxCount += 8;        // bullets strike among the voices, and a burst of fire alone has eight strikes sounding at once
 }
 
 void UPalmSound::OnWorldBeginPlay(UWorld& World)

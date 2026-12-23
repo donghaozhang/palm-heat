@@ -27,6 +27,8 @@ struct FReferenceDay
         LookNum(Preset, TEXT("RoadAlbedo"), Ground.RoadAlbedo);
         LookNum(Preset, TEXT("RoadRoughness"), Ground.RoadRoughness);
         LookNum(Preset, TEXT("WalkNormal"), Ground.WalkNormal);
+        LookNum(Preset, TEXT("SeaEdgeSpecular"), Ground.SeaSpecular);
+        LookNum(Preset, TEXT("SeaEdgeRoughness"), Ground.SeaRoughness);
         LookNum(Preset, TEXT("LobbyContrast"), LobbyContrast);
         LookNum(Preset, TEXT("LobbyBias"), LobbyBias);
         LookNum(Preset, TEXT("LobbyGlow"), LobbyGlow);

@@ -10,6 +10,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/SphereComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -69,6 +70,17 @@ int32 CgPieceOf(const FVector& C)
     if (C.X - J < -262. && C.Z + J > 78.) return C.Y < 0. ? 6 : 7;
     if (C.Y > 88. && C.X + J > -225. && C.X + J < -62. && C.Z + J > 128. && C.Z < 238.) return 8;
     return 0;
+}
+
+void CgFall(UPrimitiveComponent& C, double MassKg)
+{
+    C.SetCollisionProfileName(TEXT("BlockAll"));
+    C.SetCollisionObjectType(ECC_PhysicsBody);
+    C.SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); C.SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore); C.SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+    C.SetLinearDamping(.05f); C.SetAngularDamping(.35f);
+    C.SetSimulatePhysics(true);
+    C.SetMassOverrideInKg(NAME_None, float(MassKg), true);
+    C.BodyInstance.SetMaxDepenetrationVelocity(250.f);
 }
 }
 
@@ -425,14 +437,8 @@ UStaticMeshComponent* UPalmCarGrenade::Loose(UStaticMesh* Mesh, const FTransform
     C->SetWorldTransform(At);
     C->SetCanEverAffectNavigation(false);
     C->RegisterComponent();
-    if (MassKg <= 0.) { C->SetCollisionEnabled(ECollisionEnabled::NoCollision); return C; }
-    C->SetCollisionProfileName(TEXT("BlockAll"));
-    C->SetCollisionObjectType(ECC_PhysicsBody);
-    C->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); C->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore); C->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-    C->SetLinearDamping(.05f); C->SetAngularDamping(.35f);
-    C->SetSimulatePhysics(true);
-    C->SetMassOverrideInKg(NAME_None, float(MassKg), true);
-    C->BodyInstance.SetMaxDepenetrationVelocity(250.f);
+    if (MassKg > 0.) CgFall(*C, MassKg);
+    else C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     return C;
 }
 void UPalmCarGrenade::Hold()
@@ -567,26 +573,21 @@ void UPalmCarGrenade::BlowUp()
         UStaticMeshComponent* P = T->Parts[I];
         if (!P || !P->GetStaticMesh() || !T->PartNames.IsValidIndex(I) || !T->PartNames[I].ToString().Contains(TEXT("Wheel"))) continue;
         const FString N = T->PartNames[I].ToString();
-        const bool bGoes = N.EndsWith(TEXT("FL")) || N.EndsWith(TEXT("RR"));
-        UStaticMesh* Mesh = P->GetStaticMesh();
-        if (bGoes)
-        {
-            Mesh = DuplicateObject<UStaticMesh>(P->GetStaticMesh(), this);
-            Mesh->SetFlags(RF_Transient);
-            Kept.Add(Mesh);
-            UBodySetup* B = Mesh->GetBodySetup();
-            if (!B) { Mesh->CreateBodySetup(); B = Mesh->GetBodySetup(); }
-            B->CollisionTraceFlag = CTF_UseSimpleAsComplex; B->bNeverNeedsCookedCollisionData = true;
-            B->AggGeom.EmptyElements();
-            FKSphereElem Ball(52.f); Ball.Center = Mesh->GetBounds().Origin;
-            B->AggGeom.SphereElems.Add(Ball);
-            B->bCreatedPhysicsMeshes = true;
-        }
-        UStaticMeshComponent* C = Loose(Mesh, P->GetComponentTransform(), P, bGoes ? 85. : 0.);
-        if (!bGoes) { C->AttachToComponent(H, FAttachmentTransformRules::KeepWorldTransform); continue; }
         const bool bFront = N.EndsWith(TEXT("FL"));
-        C->SetPhysicsLinearVelocity(V * .9 + Q.RotateVector(bFront ? FVector(520., -330., 640.) : FVector(-160., 420., 430.)));
-        C->SetPhysicsAngularVelocityInRadians(Q.RotateVector(FVector(0., 14., 2.)));
+        UStaticMeshComponent* C = Loose(P->GetStaticMesh(), P->GetComponentTransform(), P, 0.);
+        if (!bFront && !N.EndsWith(TEXT("RR"))) { C->AttachToComponent(H, FAttachmentTransformRules::KeepWorldTransform); continue; }
+
+        // An unseen ball does the falling and the wheel rides on it. Do not copy the wheel's mesh to give it a ball of its own:
+        // duplicating a cooked mesh is a fatal error in a packaged game (its NavCollision then counts as not cooked).
+        USphereComponent* Ball = NewObject<USphereComponent>(Holder.Get(), NAME_None, RF_Transient);
+        Ball->InitSphereRadius(52.f);
+        Ball->SetWorldLocation(P->GetComponentTransform().TransformPosition(P->GetStaticMesh()->GetBounds().Origin));
+        Ball->SetCanEverAffectNavigation(false);
+        Ball->RegisterComponent();
+        CgFall(*Ball, 85.);
+        C->AttachToComponent(Ball, FAttachmentTransformRules::KeepWorldTransform);
+        Ball->SetPhysicsLinearVelocity(V * .9 + Q.RotateVector(bFront ? FVector(520., -330., 640.) : FVector(-160., 420., 430.)));
+        Ball->SetPhysicsAngularVelocityInRadians(Q.RotateVector(FVector(0., 14., 2.)));
     }
 
     T->Road.Velocity = FVector::ZeroVector;

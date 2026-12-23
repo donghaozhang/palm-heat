@@ -11,6 +11,7 @@ class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UPrimitiveComponent;
 class USoundAttenuation;
 class USoundBase;
 class USoundConcurrency;
@@ -66,7 +67,8 @@ public:
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     void CarImpact(const FVector& Where, const FVector& Normal, float NormalSpeed, float SlideSpeed,
                    bool bGlassBroke, AController* Driver);
-    void PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface);
+    /** Something of the street is knocked over or bursts. Body: the thing itself; if its material tells what it is made of, that counts and not Surface. */
+    void PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, const UPrimitiveComponent* Body = nullptr);
 
     /** The camera near an explosion jolts, and what it went off on stays burnt and broken. On = nullptr: whatever lies below it. */
     void Blast(const FVector& Where, const FHitResult* On = nullptr);
@@ -85,6 +87,8 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrokenWall;
     TArray<TWeakObjectPtr<UDecalComponent>> Marks;
     uint32 Variation = 0;
+    uint64 PropFrame = 0;
+    bool bOn = false;
 
     bool bCsCarOnly = false, bCsFromCar = false;
 

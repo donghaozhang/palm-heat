@@ -71,7 +71,7 @@ namespace PalmHN
     };
     struct FFallGroup { TArray<int32> Pieces; double At = 0.; FVector Hinge = FVector::ZeroVector; FVector HingeAxis = FVector::ZeroVector; bool bHinge = false; double HingeFor = 0.; bool bLean = false; };
     struct FHit { FVector At; double Reach; double When; };
-    struct FCrumb { FVector X, V, W; FQuat Q; FVector3f S; int32 Kind; int32 Slot; int32 Bounces; bool bLive; };
+    struct FCrumb { FVector X, V, W, From; FQuat Q; FVector3f S; int32 Kind; int32 Slot; int32 Bounces; bool bLive; };
     struct FCrack { TArray<FVector> P; TArray<float> W; FVector N; };
     struct FPuff { double At; FVector Where; float Scale; int32 Kind; float For; };
 }

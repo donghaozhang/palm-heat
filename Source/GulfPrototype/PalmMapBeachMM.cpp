@@ -303,26 +303,6 @@ const APawn* PawnOf(AGulfHUD& Hud)
     return PC ? PC->GetPawn() : nullptr;
 }
 
-FString CachedName(const UWorld* World, const FVector& At)
-{
-    static TWeakObjectPtr<const UWorld> For;
-    static FVector Last(FVector::ZeroVector);
-    static FString Name;
-    if (For.Get() != World || FVector::DistSquared2D(Last, At) > FMath::Square(50.))
-    {
-        For = World;
-        Last = At;
-        FString Now = PalmMapBeachMM::PlaceName(At);
-        if (Now != Name)
-        {
-            UE_LOG(LogTemp, Display, TEXT("PALM_MM name \"%s\" at world=(%.0f,%.0f) map=(E %.1f, N %.1f) street=\"%s\" district=\"%s\""), *Now, At.X, At.Y,
-                B::MapEast(At), B::MapNorth(At), *PalmMapBeachMM::Street(At), *PalmMapBeachMM::District(At));
-            Name = MoveTemp(Now);
-        }
-    }
-    return Name;
-}
-
 bool Saying()
 {
     return CVarBeachMapSay.GetValueOnGameThread() > 0;
@@ -366,8 +346,29 @@ FString PalmMapBeachMM::Street(const FVector& World)
 
 FString PalmMapBeachMM::PlaceName(const FVector& World)
 {
+    if (B::RectCount == 1) return FString();        // the sample table: its one street and district are placeholders
     const FString OnStreet = Street(World);
     return OnStreet.IsEmpty() ? District(World) : OnStreet;
+}
+
+FString PalmMapBeachMM::PlaceNameHere(const UWorld* World, const FVector& At)
+{
+    static TWeakObjectPtr<const UWorld> For;
+    static FVector Last(FVector::ZeroVector);
+    static FString Name;
+    if (For.Get() != World || FVector::DistSquared2D(Last, At) > FMath::Square(50.))
+    {
+        For = World;
+        Last = At;
+        FString Now = PlaceName(At);
+        if (Now != Name)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_MM name \"%s\" at world=(%.0f,%.0f) map=(E %.1f, N %.1f) street=\"%s\" district=\"%s\""), *Now, At.X, At.Y,
+                B::MapEast(At), B::MapNorth(At), *Street(At), *District(At));
+            Name = MoveTemp(Now);
+        }
+    }
+    return Name;
 }
 
 FString PalmMapBeachMM::SoundDistrict(const FVector& World)
@@ -401,7 +402,7 @@ void PalmMapBeachMM::DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, 
     DrawTable(Hud, Canvas, V, V.K >= .3f ? B::ShowBig : B::ShowMini, Drawn);
     FVector2D Mark(FMath::Clamp(V.PX(E), V.X0 + 5, V.X1 - 5), FMath::Clamp(V.PY(N), V.Y0 + 5, V.Y1 - 5));
     if (Pawn) DrawArrow(Canvas, Mark, FVector2D(B::DirEast(Facing), -B::DirNorth(Facing)), 6.f * S, 1.6f * S);
-    const FString Name = CachedName(Hud.GetWorld(), At);
+    const FString Name = PalmMapBeachMM::PlaceNameHere(Hud.GetWorld(), At);
     Hud.Label(Name, Left, Top - 29 * S, 1.03f * S, Cream);
     if (Saying())
     {

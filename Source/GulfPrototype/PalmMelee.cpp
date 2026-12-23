@@ -3,6 +3,7 @@
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmRagdoll.h"
+#include "PalmSound.h"
 #include "PalmWorldDamage.h"
 #include "GulfCharacter.h"
 #include "Animation/AnimSequence.h"
@@ -18,11 +19,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
-#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"
-#include "Sound/SoundBase.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmMelee, Log, All);
 
@@ -168,10 +167,10 @@ void MeasureMeleeContact(const UAnimSequence& Clip, float From, float End, float
     for (float Time = FMath::Max(From, Coarse - 1.f / 30.f); Time <= FMath::Min(End, Coarse + 1.f / 30.f); Time += 1.f / 240.f) Try(Time);
 }
 
-USoundBase* LoadMeleeCue(const FString& Name)
+void MeleeSound(const UObject* World, const TCHAR* Name, const FVector& Where, float Volume)
 {
-    const FString Package = TEXT("/Game/PalmHeat/Audio/") + Name;
-    return FPackageName::DoesPackageExist(Package) ? LoadObject<USoundBase>(nullptr, *(Package + TEXT(".") + Name)) : nullptr;
+    const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
+    if (Volume > 0.f) UPalmSound::Play(World, Name, Where, Volume, FMath::FRandRange(Set->PitchLow, Set->PitchHigh));
 }
 
 bool MeleeSeen(const UWorld& World, const FVector& Place, const AActor* Body, float Beyond)
@@ -331,21 +330,7 @@ void UPalmMeleeWorld::Load()
             FMath::FindDeltaAngleDegrees(First.GetRotation().Rotator().Yaw, Last.GetRotation().Rotator().Yaw),
             Clip->bEnableRootMotion ? 1 : 0, Clip->bForceRootLock ? 1 : 0, Punch.Step);
     }
-    for (const TCHAR* Name : {TEXT("punch_swing"), TEXT("punch_swing_2"), TEXT("punch_swing_3"), TEXT("punch_swing_4")})
-        if (USoundBase* Cue = LoadMeleeCue(Name)) SwingSounds.Add(Cue);
-    for (const TCHAR* Name : {TEXT("punch_hit"), TEXT("punch_hit_2"), TEXT("punch_hit_3"), TEXT("punch_hit_4")})
-        if (USoundBase* Cue = LoadMeleeCue(Name)) HitSounds.Add(Cue);
-    BodyFall = LoadMeleeCue(TEXT("body_fall"));
-    UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE loaded clips=%d of %d swing_sounds=%d hit_sounds=%d body_fall=%d"),
-        Clips.Num(), Set->Punches.Num(), SwingSounds.Num(), HitSounds.Num(), BodyFall ? 1 : 0);
-}
-
-void UPalmMeleeWorld::Play(const TArray<TObjectPtr<USoundBase>>& From, const FVector& Where, float Volume)
-{
-    if (From.IsEmpty() || Volume <= 0.f) return;
-    const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
-    USoundBase* Cue = From[FMath::RandHelper(From.Num())];
-    UGameplayStatics::PlaySoundAtLocation(this, Cue, Where, Volume, FMath::FRandRange(Set->PitchLow, Set->PitchHigh), 0.f);
+    UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE loaded clips=%d of %d"), Clips.Num(), Set->Punches.Num());
 }
 
 void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
@@ -394,7 +379,7 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     bWaiting = true;
     ++Swings;
     const FVector At = Hero.GetActorLocation();
-    Play(SwingSounds, At + FVector(0., 0., Set->ChestHeight), Set->SwingVolume);
+    MeleeSound(this, TEXT("punch_swing"), At + FVector(0., 0., Set->ChestHeight), Set->SwingVolume);
     UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE swing n=%d clip=%s combo=%d frame=%llu game_s=%.3f hero=%.1f,%.1f,%.1f yaw=%.1f speed=%.0f contact_clip_s=%.3f windup_s=%.3f step=%.2f in_front_cm=%.0f"),
         Swings, *Spec.Clip->GetName(), Combo, (unsigned long long)GFrameCounter, Now, At.X, At.Y, At.Z, Hero.GetActorRotation().Yaw,
         Hero.GetVelocity().Size2D(), Punch.Contact, Set->WindupSeconds, Spec.Step, StepApart);
@@ -500,7 +485,7 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
     {
         ++Hits;
         const FVector Point = WalkerHit.bStartPenetrating ? Walker->GetActorLocation() + FVector(0., 0., Set->ChestHeight) : FVector(WalkerHit.ImpactPoint);
-        Play(HitSounds, Point, Set->HitVolume);
+        MeleeSound(this, TEXT("punch_hit"), Point, Set->HitVolume);
         UPalmMeleeJolt::Shake(Hero.GetController(), Set->JoltDegrees, Set->JoltSeconds, Combo % 2 ? -1.f : 1.f);
         const int32 LevelBefore = Hero.GetWantedLevel();
         GMeleePunch.Hero = &Hero;
@@ -516,7 +501,7 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
     if (bThing && FPalmWorldDamage::TryPointDamage(ThingHit, Forward, Set->Damage, &Hero))
     {
         ++Props;
-        Play(HitSounds, ThingHit.ImpactPoint, Set->HitVolume * .8f);
+        MeleeSound(this, TEXT("punch_hit"), ThingHit.ImpactPoint, Set->HitVolume * .8f);
         UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE prop n=%d thing=%s frame=%llu game_s=%.3f"), Swings,
             ThingHit.GetActor() ? *ThingHit.GetActor()->GetName() : TEXT("?"), (unsigned long long)GFrameCounter, Now);
         return;

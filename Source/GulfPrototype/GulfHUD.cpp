@@ -7,6 +7,7 @@
 #include "PalmMap.h"
 #include "PalmText.h"
 
+#include "PalmMapBeachLook.h"
 #include "PalmMapBeachMM.h"
 
 #include "PalmMapBeachEdges.h"
@@ -196,7 +197,7 @@ void AGulfHUD::DrawHUD()
                 if(Page!=EPalmScreen::Settings)continue;
                 const float Middle=X+APalmController::MenuValue*S;
                 Label(I==2?FString(PalmText::Chinese()?TEXT("中文"):TEXT("English")):
-                    I==1?FString(Lights[PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
+                    I==1?FString(Lights[FPalmBeachLook::IsReferenceNight(GetWorld())?2:PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
                     FString::Printf(TEXT("%d%%"),PC->GetAmbiencePercent()),Middle,Row,1.4f*S,Color,true);
                 Label(TEXT("‹"),Middle-80*S,Row,1.4f*S,Color,true);
                 Label(TEXT("›"),Middle+80*S,Row,1.4f*S,Color,true);

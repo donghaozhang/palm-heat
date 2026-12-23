@@ -154,7 +154,8 @@ APalmPickup::APalmPickup()
 void APalmPickup::SetItem(FName Item)
 {
     Kind = Item;
-    if (auto* Mesh = PalmAction::EquipmentMesh(FName(*(TEXT("PK_") + Item.ToString()))))
+    // The model called PK_ammo is damaged, the box of rounds is whole.
+    if (auto* Mesh = PalmAction::EquipmentMesh(Item == TEXT("ammo") ? FName(TEXT("PK_rounds")) : FName(*(TEXT("PK_") + Item.ToString()))))
     {
         Visual->SetStaticMesh(Mesh);
         const float Size = FMath::Max(1.f, Mesh->GetBounds().BoxExtent.GetMax() * 2.f);

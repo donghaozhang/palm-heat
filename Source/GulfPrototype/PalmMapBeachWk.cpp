@@ -56,6 +56,9 @@ static const int32 GPalmWalkCountDefault = 30;
 
 TAutoConsoleVariable<int32> CVarWalkCount(TEXT("palm.Walk.Count"), GPalmWalkCountDefault,
     TEXT("The Beach City map: how many of the roster of 60 are made (roster numbers 0..n-1). Read when the population is made; start switch -PalmWalkCount=."));
+TAutoConsoleVariable<int32> CVarWalkPolice(TEXT("palm.Walk.Police"), 4,
+    TEXT("The Beach City map: so many officers, and half as many SWAT men, are made on top of palm.Walk.Count, those whose posts are nearest to his start. The posts are at the junctions, ")
+    TEXT("further off than thirty people reach: with 0 there are no police on foot, and nobody ever comes from behind a police car. Read when the population is made; start switch -PalmWalkPolice=."));
 TAutoConsoleVariable<int32> CVarWalkPlan(TEXT("palm.Walk.Plan"), 1,
     TEXT("The Beach City map: 0 = everybody but the police walks a stand of the main strip's pavements, the nearest to his start first; ")
     TEXT("1 = the roster's roles on the table's rows (strip, terraces, beach, boards, dunes, junctions). Read when the population is made; start switch -PalmWalkPlan=."));
@@ -87,7 +90,7 @@ TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
     TEXT("The Beach City map: 1 = people run to the side before the player's car reaches them, some of them too late; 0 = they walk on as if it were not there."));
 
 bool GActive = false, GRosterEnded = false, GReadySaid = false, GRingSaid = false;
-int32 GCount = 60, GPlan = 1, GCensusNo = 0, GNotMade = 0;
+int32 GCount = 60, GPolice = 0, GPlan = 1, GCensusNo = 0, GNotMade = 0;
 double GNextCensus = -1.;
 constexpr double kKeepApart = 150.;
 
@@ -103,6 +106,7 @@ struct FAssign
     FVector P = FVector::ZeroVector, Along = FVector::ForwardVector;
     bool bCrowded = false;
     bool bStroll = false;
+    bool bPolice = false;           // made although the count does not reach him
     float Extent = 0.f;
     FVector Stand = FVector::ZeroVector;
 };
@@ -635,9 +639,10 @@ void PalmBeachWalk::Begin(UWorld* World)
     GCensusNo = 0; GNotMade = 0; GNextCensus = -1.;
     GNextMove = 0.; GMoveFrom = GMoved = 0;
     if (!GActive) return;
-    int32 Count = 0, Plan = 0;
+    int32 Count = 0, Police = 0, Plan = 0;
     float Every = 0.f;
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkCount="), Count)) CVarWalkCount->Set(Count, ECVF_SetByCommandline);
+    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkPolice="), Police)) CVarWalkPolice->Set(Police, ECVF_SetByCommandline);
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkPlan="), Plan)) CVarWalkPlan->Set(Plan, ECVF_SetByCommandline);
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkCensus="), Every)) CVarWalkCensus->Set(Every, ECVF_SetByCommandline);
     GCount = FMath::Clamp(CVarWalkCount.GetValueOnGameThread(), 0, 60);
@@ -658,10 +663,20 @@ void PalmBeachWalk::Begin(UWorld* World)
     Stroll = FMath::Clamp(CVarWalkStroll.GetValueOnGameThread(), 0.f, 40000.f);
     if (Stroll > 0.f) Stroll = FMath::Max(Stroll, 1400.f);
     BuildPlan(Map.Start, Map.StartYaw, FirstRun, FillNear, Stroll, GetDefault<AGulfCharacter>()->GetPresetCount());
+    GPolice = 0;
+    int32 Officers = FMath::Max(0, CVarWalkPolice.GetValueOnGameThread()), Swat = (Officers + 1) / 2;
+    for (int32 I = GCount; I < GAssign.Num(); ++I)
+    {
+        int32* const Left = GAssign[I].Role == EPalmRole::Officer ? &Officers : GAssign[I].Role == EPalmRole::Swat ? &Swat : nullptr;
+        if (!Left || *Left <= 0) continue;
+        --*Left;
+        GAssign[I].bPolice = true;
+        ++GPolice;
+    }
     if (Stroll > 0.f)
         UE_LOG(LogTemp, Display, TEXT("PALM_WALK stroll longest_way_cm=%.0f ways_from_the_strips=%d residents_on_long_ways=%d (the others pace a stand as before)"), Stroll, GStrollsOffered, GStrolls);
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALK start map=%s count=%d plan=%d fill=%d (within %.0f cm of the middle of his first picture: %d of the roster) first_run_kept_free_cm=%.0f census_s=%.0f table: spots=%d strips=%d terraces=%d start_row=%d (used %d: the ways of the others run through them) rows_offered: stand=%d (%d of them the table's spare stands beside its start row) beach=%d board=%d dune=%d terrace_place=%d junction=%d rows_passed_over=%d (their way meets a way taken before) crowded=%d"),
-        *World->GetMapName(), GCount, GPlan, GFill, FillNear, GNear, FirstRun, CVarWalkCensus.GetValueOnGameThread(), int32(UE_ARRAY_COUNT(Marks)), int32(UE_ARRAY_COUNT(Strips)), int32(UE_ARRAY_COUNT(Terraces)), int32(UE_ARRAY_COUNT(StartRow)),
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALK start map=%s count=%d police_on_top=%d plan=%d fill=%d (within %.0f cm of the middle of his first picture: %d of the roster) first_run_kept_free_cm=%.0f census_s=%.0f table: spots=%d strips=%d terraces=%d start_row=%d (used %d: the ways of the others run through them) rows_offered: stand=%d (%d of them the table's spare stands beside its start row) beach=%d board=%d dune=%d terrace_place=%d junction=%d rows_passed_over=%d (their way meets a way taken before) crowded=%d"),
+        *World->GetMapName(), GCount, GPolice, GPlan, GFill, FillNear, GNear, FirstRun, CVarWalkCensus.GetValueOnGameThread(), int32(UE_ARRAY_COUNT(Marks)), int32(UE_ARRAY_COUNT(Strips)), int32(UE_ARRAY_COUNT(Terraces)), int32(UE_ARRAY_COUNT(StartRow)),
         GRowUsed, GRowsOffered[2], GSpareStands, GRowsOffered[4], GRowsOffered[7], GRowsOffered[12], GRowsOffered[13], GRowsOffered[15], GPassedOver, GCrowded);
 }
 
@@ -718,7 +733,7 @@ bool PalmBeachWalk::Hurry(UWorld* World, int32 NextIndex)
 
 bool PalmBeachWalk::Makes(int32 I)
 {
-    return I < GCount;
+    return I < GCount || (GAssign.IsValidIndex(I) && GAssign[I].bPolice);
 }
 
 EPalmRole PalmBeachWalk::RoleFor(int32 I)
@@ -801,7 +816,7 @@ void PalmBeachWalk::RosterEnded(UWorld* World, int32 Total)
                 X.I, RoleName(X.Role), X.Kind, X.Row, Y.I, RoleName(Y.Role), Y.Kind, Y.Row, Apart);
         }
     UE_LOG(LogTemp, Display, TEXT("PALM_WALK roster made=%d asked=%d of=%d not_made=%d plan=%d residents=%d terrace=%d beach=%d vendors=%d lifeguards=%d musicians=%d officers=%d swat=%d rows: start_row=%d long_way=%d strip_stand=%d terrace_place=%d beach_place=%d board=%d dune=%d junction=%d ways_checked_pairs=%d WAYS_THAT_CROSS=%d t=%.2f picture_cover=%.2f"),
-        GKnown.Num(), GCount, Total, GNotMade, GPlan, ByRole[int32(EPalmRole::Resident)], ByRole[int32(EPalmRole::Waiter)], ByRole[int32(EPalmRole::Beachgoer)], ByRole[int32(EPalmRole::Vendor)],
+        GKnown.Num(), GCount + GPolice, Total, GNotMade, GPlan, ByRole[int32(EPalmRole::Resident)], ByRole[int32(EPalmRole::Waiter)], ByRole[int32(EPalmRole::Beachgoer)], ByRole[int32(EPalmRole::Vendor)],
         ByRole[int32(EPalmRole::Lifeguard)], ByRole[int32(EPalmRole::Musician)], ByRole[int32(EPalmRole::Officer)], ByRole[int32(EPalmRole::Swat)],
         ByKind[kKinds], OnLongWays, ByKind[2], ByKind[13], ByKind[4], ByKind[7], ByKind[12], ByKind[15], Pairs, Cross, World ? World->GetTimeSeconds() : 0.f, World ? UPalmMapStage::Cover(World) : 0.f);
 }

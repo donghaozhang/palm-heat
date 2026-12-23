@@ -20,7 +20,11 @@ class GULFPROTOTYPE_API UPalmSound : public UWorldSubsystem
 {
     GENERATED_BODY()
 public:
+    // How far a sound carries: hands and steps; voices and doors; engines and tyres that go by; horns; shots and sirens; blasts. Its name says which.
+    enum EReach { Near, Voice, Passing, Street, Shot, Blast, ReachNum };
+
     static void Play(const UObject* World, FName Name, const FVector& At, float Volume = 1.f, float Pitch = 1.f);
+    static void Play(const UObject* World, FName Name, const FVector& At, float Volume, float Pitch, EReach Reach);   // carries farther than its name says
     static USoundBase* Find(const UObject* World, FName Name);          // the first recording, as a loop, for a component of your own
     // A sound that goes on until it is stopped, sitting on that part of an actor: silent until you tell it to play or to fade in.
     // It fades with the distance as the others do, but nobody counts these: whoever makes them keeps their number small.
@@ -32,8 +36,6 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    // How far a sound carries: hands and steps; voices and doors; engines and tyres that go by; horns; shots and sirens; blasts.
-    enum EReach { Near, Voice, Passing, Street, Shot, Blast, ReachNum };
     struct FTakes { TArray<USoundBase*, TInlineAllocator<5>> Sounds; EReach Reach = Near; int32 Last = -1; };
 
     static UPalmSound* Of(const UObject* World);

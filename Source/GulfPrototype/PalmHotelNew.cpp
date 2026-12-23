@@ -44,6 +44,7 @@ constexpr double SmallestTraced = 45.;      // a smaller block is not worth an a
 constexpr double FrameShare = .005;         // seconds of a frame for making what falls, and as many for splitting what broke; the rest waits for the next frames,
 constexpr double MostLate = .1;             // but never longer than this, or the house would seem to hang in the air
 constexpr double Restless = 6.;             // seconds after anything moved in which many lying blocks a frame are asked whether something still carries them
+constexpr double LargestTidied = 90., TidiedFrom = 2500.;     // the shape of the ruin is in the larger blocks: they stay, and so does everything he is near
 
 uint32 Bit(ELayer L) { return 1u << uint32(L); }
 bool Is(ELayer A, std::initializer_list<ELayer> In) { for (ELayer B : In) if (A == B) return true; return false; }
@@ -191,6 +192,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewBlast(TEXT("palm.HotelNew.
         }
     }));
 FString UPalmHotelNew::Status(UObject* WorldContext) { const UPalmHotelNew* S = Of(WorldContext); return S ? S->Facts() : FString(TEXT("none")); }
+static TAutoConsoleVariable<int32> CVarHotelNewMaxBodies(TEXT("palm.HotelNew.MaxBodies"), 600, TEXT("How many lying blocks a house keeps before the small ones that nobody sees are taken away"));
 double UPalmHotelNew::Clock() const { return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.; }
 FString UPalmHotelNew::Facts() const
 {
@@ -1790,6 +1792,52 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
     if (ToSplit.Num()) StirUntil = Now + Restless;
 }
 
+bool UPalmHotelNew::Loaded(const UStaticMeshComponent* Part) const
+{
+    const FBox Box = Part->Bounds.GetBox();
+    const FVector C = Box.GetCenter(), E = Box.GetExtent();
+    FCollisionObjectQueryParams What(ECC_WorldDynamic);
+    What.AddObjectTypesToQuery(ECC_PhysicsBody);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmHotelNewLoaded), false);
+    Query.AddIgnoredComponent(Part);
+    return GetWorld()->OverlapAnyTestByObjectType(FVector(C.X, C.Y, Box.Max.Z + 8.), FQuat::Identity, What, FCollisionShape::MakeBox(FVector(.7 * E.X, .7 * E.Y, 8.)), Query);
+}
+
+void UPalmHotelNew::Tidy(double Now)
+{
+    if (Now < TidyAt) return;
+    TidyAt = Now + .5;
+    const APlayerCameraManager* Lens = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    const APawn* Him = UGameplayStatics::GetPlayerPawn(this, 0);
+    if (!Lens || !Him) return;
+    TArray<int32> Can;
+    int32 Lying = 0;
+    for (int32 I = 0; I < Bodies.Num(); ++I)
+    {
+        const FBody& B = Bodies[I];
+        const UStaticMeshComponent* Part = B.Part.Get();
+        if (!Part || B.bLive) continue;
+        ++Lying;
+        const FVector At = Part->Bounds.Origin;
+        if (B.Size < LargestTidied && Now - B.Born > 20. && !Part->WasRecentlyRendered(3.f)
+            && FMath::Min(FVector::Dist(At, Lens->GetCameraLocation()), FVector::Dist(At, Him->GetActorLocation())) > TidiedFrom) Can.Add(I);
+    }
+    const int32 Over = FMath::Min(Lying - CVarHotelNewMaxBodies.GetValueOnGameThread(), 40);
+    if (Over <= 0 || Can.Num() == 0) return;
+    Can.Sort([this](int32 A, int32 B) { return Bodies[A].Size < Bodies[B].Size; });
+    int32 Taken = 0;
+    for (int32 K = 0; K < Can.Num() && Taken < Over; ++K)
+    {
+        FBody& B = Bodies[Can[K]];
+        if (Loaded(B.Part.Get())) continue;
+        B.Part->DestroyComponent();
+        B.Part.Reset();
+        for (int32 P : B.Pieces) Pieces[P].State = EState::Gone;
+        ++Taken;
+    }
+    if (Taken) UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_TIDY house=%s taken=%d of=%d"), *HolderTag().ToString(), Taken, Lying);
+}
+
 void UPalmHotelNew::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
@@ -1852,6 +1900,7 @@ void UPalmHotelNew::Tick(float DeltaTime)
     }
     if (bChanged) { RebuildDirty(); if (Falls.Num() == 0) { MakeBars(); } }
     TendBodies(Now, DeltaTime);
+    Tidy(Now);
     CarryHim(Now);
     TendCrumbs(DeltaTime);
     TendPuffs(Now);

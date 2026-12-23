@@ -481,6 +481,8 @@ void AGulfCharacter::Landed(const FHitResult& Hit)
     Super::Landed(Hit);
     if (!bChute && Down > 1450.f && !bSwimming)
         UGameplayStatics::ApplyDamage(this, (Down-1450.f)*.09f, nullptr, this, nullptr);
+    if (Down > 300.f && !bSwimming) PalmAction::Sound(this, TEXT("jump_land"), FMath::Clamp(Down/1400.f, .25f, .8f));
+    if (Down > 500.f && !bSwimming) UPalmMeleeJolt::Shake(GetController(), FMath::Clamp(Down/2400.f, .2f, .6f), .16f, 0.f);
     CloseParachute();
 }
 float AGulfCharacter::Clearance() const
@@ -638,12 +640,25 @@ void AGulfCharacter::ReleaseAim()
     EndAim();
 }
 void AGulfCharacter::ToggleCamera() { bFirstPerson=!bFirstPerson; UpdateView(); }
+void AGulfCharacter::PlaceCamera()
+{
+    // Out of AimView and never out of the arm itself: what keeps the camera clear of walls moves the arm as well, and takes what it did not write for the new length.
+    Arm->TargetArmLength = bChute ? 900.f : bFirstPerson ? 0.f : FMath::Lerp(325.f, 190.f, AimView);
+    Arm->SocketOffset = bChute ? FVector(0,25,210) : bFirstPerson ? FVector(12,0,65) : FMath::Lerp(FVector(0,32,12), FVector(0,42,38), AimView);
+    Camera->SetFieldOfView(FMath::Lerp(78.f, 61.f, AimView));
+}
+void AGulfCharacter::EaseAim(float Dt)
+{
+    const float Want = bAiming ? 1.f : 0.f;
+    if (AimView == Want) return;
+    AimView += (Want - AimView) * (1.f - FMath::Exp(-Dt / .045f));
+    if (FMath::IsNearlyEqual(AimView, Want, .004f)) AimView = Want;
+    PlaceCamera();
+}
 void AGulfCharacter::UpdateView()
 {
-    Arm->TargetArmLength = bChute ? 900.f : bFirstPerson ? 0.f : bAiming ? 190.f : 325.f;
-    Arm->SocketOffset = bChute ? FVector(0,25,210) : bFirstPerson ? FVector(12,0,65) : bAiming ? FVector(0,42,38) : FVector(0,32,12);
+    PlaceCamera();
     Arm->bDoCollisionTest = bChute || !bFirstPerson;
-    Camera->SetFieldOfView(bAiming ? 61.f : 78.f);
     Outfit->SetOwnerNoSee(bFirstPerson && !bChute);
 
     bUseControllerRotationYaw = !bChute && (bAiming || bFirstPerson);
@@ -1344,6 +1359,7 @@ void AGulfCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
     const double Now=GetWorld()->GetTimeSeconds();
+    EaseAim(Dt);
     if (IsDead()) { EndBoardWalk(TEXT("dead")); ReleaseMotionCommand(); if (Now>=DeathEnds && IsPlayerControlled()) Respawn(false); return; }
     StarsGoDown();
     if (!IsPlayerControlled()) { bFiring=false; ReleaseMotionCommand(); return; }

@@ -1,0 +1,300 @@
+# Palm Heat 代码导览
+
+给想看懂、想改这套代码的人。对照的是 1.0.1 的公开源码和 Mac 成品，写于 2026 年 12 月。行号会变，下面只写文件名和函数名，在编辑器里都搜得到。
+
+## 先看这几句
+
+- 虚幻 5.8 的 C++ 工程，约 7.8 万行，全在 [Source/GulfPrototype](../Source/GulfPrototype)。玩法都写在 C++ 里。
+- 地图、人物、车、动画这些素材不在仓库里，`Content` 只有两个文件。光靠这个仓库编得出程序，打不出能玩的游戏。
+- 一套代码管两张地图：早期的 `Miami`，和发布版用的海滩城 `CityBeachStrip`。两张图走的代码差很多，改之前先确认自己在哪张图上。
+- 海滩城是买来的地图，原文件一个没改。换招牌、刷颜色、搭酒店、调光，全是游戏打开以后在内存里做的。
+- 同一个功能常有两三代写法并存，用开关选。找到一段代码，先确认它在发布版里跑不跑。
+
+几大块是这样连起来的，箭头是谁影响谁，不是谁调用谁：
+
+```mermaid
+flowchart TD
+  map["认地图、开关表<br>PalmMap"] --> hero["主角、开枪<br>GulfCharacter"]
+  map --> car["车<br>PalmVehicle"]
+  map --> ped["行人和步行警员<br>PalmPed"]
+  map --> city["海滩城改造<br>PalmMapBeach…"]
+  hero --> anim["人物动画<br>PalmMotion"]
+  ped --> anim
+  hero --> gun["手雷、火箭<br>PalmAction"]
+  hero -- "犯事涨星" --> ped
+  hero -- "犯事涨星" --> police["警车<br>PalmPoliceNear"]
+  police -- "开" --> car
+  traffic["车流司机<br>PalmTraffic"] -- "开" --> car
+  gun -- "炸" --> tower["能炸塌的塔楼<br>PalmHotelNew"]
+  gun -- "炸" --> street["街上的东西<br>PalmWorldDamage"]
+  car -- "撞" --> street
+  car -- "撞" --> lobby["Lido 大堂<br>PalmHotelLobby"]
+```
+
+代码里常常是反过来问的。比如主角不会去叫警车，是警车每帧来看他几颗星；认地图那几条，也是各块自己去问 `PalmMap::Of`。
+
+## 公开源码和发布版差在哪
+
+源码里的函数和成品基本都对得上，有这几样只在成品里：
+
+| 只在成品里 | 管什么 | 从仓库直接编会怎样 |
+| --- | --- | --- |
+| 一长串启动参数。启动模块自己把 `-PalmPlay -PalmLookPreset=RefDay -PalmTrafficCount=80 …` 接到命令行后面 | 直接进游戏、晴天画面、80 辆车、警察、能炸塌的酒店、Lido 大堂、车上扔手雷 | [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp) 是空模块，要自己照 [build.md](build.md) 带参数。那一串里没有 `-PalmPlay`，会先停在标题页，按 Enter 才开始 |
+| 十张实测表，`PalmMapBeach_*.inl` | 车道、停着的车、开局旁边的车、行人站位、能撞飞的物件、棕榈树、围栏和海、小地图、招牌名、年代不对要藏起来的东西 | 仓库里的是样表，每张只有几行假数据：车流只有一个假圈可绕，东西撞不飞，小地图是假的 |
+| 认楼的表 `PalmDetail/UI/city-tags.tsv`，和读它的代码 | 告诉程序哪个物件属于哪栋楼，刷颜色、换外形要用 | 只在编辑器里认得出，打包后刷不上颜色 |
+| 只装了海滩城一张图 | 打开就在街上 | 默认打开的是 `Miami` |
+
+样表的文件头写明了，真表是从买来的地图量的，不放进仓库。所以拿这份源码重新编译，换进成品里，会比原来的成品少很多东西。
+
+## 从打开到能走路
+
+先说一个词：关卡。虚幻可以把一张大地图拆成许多块，边走边载入，每一块叫一个关卡，灯光也单独占一块。
+
+1. 启动模块接上参数。
+2. 打开地图。`PalmMap::Of` 按地图名的结尾认图，返回一张 `FPalmMapRecord`：几十个 `bXxx` 开关，加上出生点、诊所、警局的位置。和地图有关的系统都先问它：这张图归不归我管。
+3. 引擎给这个世界建好三十来个子系统，`AGulfGameMode::RestartPlayer` 放好主角。
+4. 子系统在 `OnWorldBeginPlay` 里开工。`UPalmMapStage` 就在这时拉上黑幕，锁住走路和转视角。
+5. `AGulfGameMode::StartPlay` 造车队，再造出管行人的 `APalmPopulation`，行人由它在后面一个个造。
+6. 黑幕后面：换上灯光关卡 `Lighting_Sunset_02`，再由 `PalmMapBeachLook` 改成晴天；同时换主角、刷房子、写招牌、搭酒店、造起点附近的行人。黑幕不等这些做完，没做完的会在玩家眼前接着做。
+7. 该显示的关卡都显示出来了，数量又连续 30 帧不变，黑幕淡掉，可以走了。最多等 90 秒，到点强行放开。
+
+命中标记、爆炸画面、武器、车上扔手雷这些不问 `PalmMap`，两张图都跑，改了两边一起变。
+
+## 每一帧
+
+1. 引擎派发按键。走路、转视角、上车的键绑在 `AGulfCharacter::SetupPlayerInputComponent`；上了车，换成 `APalmVehicle` 自己绑的那一套。`APalmController` 只管 Enter、暂停、地图、换灯光这些全局键。
+2. 移动组件推动人。平常走跑，用的是刚按下的键；起步、停步、转身时，用的是上一帧 `ApplyMotionCommand` 按动画写好的速度。
+3. 人和车各走各的 `Tick`：主角管通缉倒计时、下水、挑动画、换弹；车把一帧切成不超过 1/60 秒的小步来开；行人每 0.37 秒想一次事，每帧走一步。这几样谁先谁后没有规定，别依赖它。
+4. 定时器，然后是各子系统的 `Tick`：路灯、招牌、塌楼、爆炸画面。
+5. 引擎更新镜头。
+6. 挂在 `OnWorldPostActorTick` 上的：警车出动和收队、枪口对准、命中标记、防止东西陷进地里、晴天画面的修正。
+7. `AGulfHUD::DrawHUD` 画界面。
+
+有两种时候 `Tick` 是停着的，加每帧要做的事之前先想一下：主角开小汽车时，他自己的停掉，下车才恢复；没人开又停稳了的车，也会停。
+
+## 各块代码在哪
+
+文件都在 `Source/GulfPrototype`，多数 `.h` 和 `.cpp` 同名。`PalmVehicleDamage` 和 `PalmVehicleBoarding` 的声明在 `PalmVehicle.h`，`PalmHotelSolid` 的在 `PalmHotelLobby.h` 和 `PalmHotelNew.h`。
+
+### 启动和地图
+
+| 文件 | 管什么 |
+| --- | --- |
+| `GulfGameMode` | 指定主角、控制器、界面三个类；开局放主角、车队、行人 |
+| `PalmMap` | 认地图、地图开关表、黑幕、换灯光（L 键） |
+| `PalmMapBeachOursStart` | 几套开局位置 |
+| `PalmPortSeams.h` | 车和行人留给直升机、开车镜头、车流、打架、人群的接口，每帧都走 |
+| `Public/ph/`、`PalmPortCore` | 从 Unity 版搬来的纯 C++ 规则和它的自测。发布版基本没在跑：车流只借用了坐标、车道和随机数，通缉、武器、车辆那些只有自测在用 |
+
+### 主角、界面、武器
+
+| 文件 | 管什么 |
+| --- | --- |
+| `GulfCharacter` | 主角本体：按键、移动、镜头、开枪、扔手雷、通缉、受伤、复活 |
+| `PalmController` | 标题、暂停、设置、地图页，全局按键，环境声 |
+| `PalmDetailHUD.inl`、`PlayerDetail.inl`、`MapDetail.inl`、`DashDetail.inl` | 玩的时候屏幕上的界面：血条、小地图、仪表盘。只在 `bScenario` 为真时画的字幕和横幅是录像用的，发布版不画 |
+| `GulfHUD` | 标题、暂停、设置、大地图页、黑幕、死亡字样。里面那套旧的小界面，发布版不画 |
+| `PalmPortHud` | 屏幕上弹一句提示。自己的功能也能用：`FPalmPortHud::Flash(文字, 秒数)` |
+| `PalmWeaponWheel` | 武器轮盘和慢动作 |
+| `PalmWeaponFit`、`PalmWeaponCarry` | 枪握在手里的位置；不瞄准时把枪放低 |
+| `PalmAction` | 飞出去的火箭和手雷，地上的补给 |
+| `PalmHitMarker` | 打中目标时的叉 |
+| `PalmNearCam` | 走路时镜头被挤到跟前怎么办 |
+| `PalmMelee`、`PalmRagdoll` | 新拳法和布娃娃，默认关着 |
+
+### 人物动画
+
+不靠动画蓝图做判断，每帧由 C++ 挑一段动画，再逐根骨头修正。
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmMotion` | 核心：装动画表、挑动画、起步停步转身、钉住踩地的脚 |
+| `PalmLoco2A` | 换一组更顺的起步停步，速度渐变 |
+| `PalmLoco2B` | 原地转身和转弯弧线。发布版没开；`DefaultPalmLoco2Turns.ini` 里看着是开的，其实要带 `-PalmLoco2=3` 才跑 |
+| `PalmRun2B` | 直着冲刺的姿势，用公式现算 |
+| `PalmRun2C`、`PalmRun2CTable.inl` | 直着慢跑的姿势，查表 |
+| `PalmRun2Seam`、`PalmRun2SeamB` | 几种跑姿之间的衔接，松手刹车 |
+| `PalmRun2Game` | 转弯倾身、急转、落地屈膝，跑到墙跟前伸手撑住，撞上行人时身子侧开 |
+| `PalmStrideData.inl` | 每段动画的脚步数据 |
+| `PalmClipAuthoring`、`PalmMotionAuthoring` | 编辑器里加工动画的工具，游戏里不用 |
+
+`PalmLoco2` 和 `PalmRun2` 开头的只管主角，不管行人。
+
+起步、停步、转身用的是自带位移的动画（代码里叫 `FPalmLead`）：不是人动了再配动画，而是动画走多少，人就被推多少，所以脚不打滑。
+
+### 车和直升机
+
+没用引擎自带的车辆系统，全是自己算的。`APalmVehicle::DriveRoad` 每一小步往每个轮子下面打一条射线找地面，算出速度和转向，再推着车身的碰撞盒走一步；碰上了，要么把东西撞飞，要么自己停下、弹开、撞瘪。玩家、车流司机、警车都只给油门和方向，后面是同一套。警车有两处例外，都在 `PalmPoliceNear`：巡逻车掉头时直接转车身，特警车的极速、动力、刹车会被抬高。
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmVehicle` | 车本体，汽车、摩托、船、直升机四类；开局放车，找最近的车，上下车的入口 |
+| `PalmVehicleData.inl`、`PalmVehiclePackData.inl` | 29 种车的重量、尺寸、轮子。其中 16 种小汽车换了新车身，看得见的尺寸、轮子、车门以第二个文件为准 |
+| `PalmRoadDynamics` | 汽车和摩托怎么跑：油门、刹车、抓地、侧滑。`Palmetto` 这款走单独的 `StepPalmetto`，改 `Step` 对它没用。别的车加速抬头、转弯侧倾，在 `PalmVehicle.cpp` 的 `DriveRoad` 里算 |
+| `PalmHullFit` | 让碰撞盒和看到的车身一样大 |
+| `PalmVehicleDamage` | 撞瘪、碎玻璃、轮子歪。车头瘪了动力变小，前轮歪了会跑偏 |
+| `PalmCarWreck` | 开跑车撞穿 Lido 大堂时的真变形：引擎盖拱起来，零件往下掉。平时撞车走不到这里 |
+| `PalmVehicleCamera` | 开车的镜头 |
+| `PalmCarGrenade` | 从车窗往后扔手雷 |
+| `PalmHelicopter`、`PalmHeliFlight.h` | 直升机的飞法。海滩城上没有直升机 |
+| `PalmPhysStep` | 帧率低于 30 时，让碎块、桌椅这些不跟着变慢。车不靠它，车自己切小步 |
+
+### 上下车、警察、通缉
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmVehicleBoarding` | 上下小汽车：选车门、走过去、坐下，以及中途死掉、被抓、车毁怎么收场 |
+| `PalmVehicleSeats.inl`、`PalmVehiclePackSeats.inl` | 每种车的座位。第二个管换了新车身的那 16 种 |
+| `PalmVehicleBoardingNewB` | 开局那辆紫色跑车左门专用的新上车动画 |
+| `PalmWantedNow` | 这张图能不能涨星，开一枪给几颗 |
+| `PalmPoliceNear` | 警车出动、跟车、绕行、收队、警灯，也把步行警员从远处挪到你附近 |
+| `PalmPoliceLook` | 警员的体型和警服 |
+| `PalmPed` | 行人和步行警员。抓人只在这里，警车只跟不抓 |
+
+警车不是新造的，是把停在远处的那两辆趁你看不见挪过来，沿着你开过的路线跟。只有特警车被炸毁以后，等星清了、你又走远了看不见，才会在原处补一辆。
+
+### 车流和行人
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmTraffic` | 车流司机：沿圈子绕、让路口、避让、堵了就倒车绕开。文件里有两套司机，发布版跑的是 `Drive` 里 `if (!bLane)` 那一支 |
+| `PalmMapBeachTraffic` | 海滩城的车道和圈子。把车放上路的是 `PalmTraffic.cpp` 的 `PutOnLaneBeach` |
+| `PalmPopulation` | 按 60 个外形的名单一个个造人 |
+| `PalmMapBeachWk` | 海滩城的站位和造人顺序，默认造 30 个 |
+| `PalmCrowd` | 开局给玩家让路。里面还有“远的收走、近的叫醒”，路线是照 Miami 写的，在海滩城上打开也会被 `PalmMapBeachWk` 关掉 |
+| `PalmOursWardrobe` | 给海滩城的行人换人、换衣服颜色 |
+
+车和人都是开局造好，一直留着，走远了不销毁。
+
+### 海滩城的街面
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmMapBeachFleet` | 停着的车，车能开到哪 |
+| `PalmMapBeachEdges` | 围栏、海、泳池、地板上的洞 |
+| `PalmMapBeachProps` | 能撞飞的桌椅、垃圾桶、路牌 |
+| `PalmMapBeachPalms` | 棕榈树干的碰撞 |
+| `PalmMapBeachCrash`、`PalmMapBeachPockets`、`PalmMapBeachCar` | 撞车手感、卡住脱困、手刹和马路牙子 |
+| `PalmMapBeachCarLamps`、`PalmMapBeachInt` | 车灯、路灯。发布版的晴天里，灯罩和尾灯不发光，只有头灯亮 |
+| `PalmMapBeachMM` | 按 M 打开的大地图，街名、区名。角上的小地图在 `MapDetail.inl`，这里的 `DrawMini` 发布版不画 |
+| `PalmMapBeachLot` | 给能炸的酒店清地、铺台基，塔楼放在哪也在这里定 |
+
+### 海滩城的外观
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmMapBeachLook`、`PalmReferenceDay.inl`、`PalmReferenceSurfaces.inl` | 光照、天空、路面。开局那辆跑车的车漆颜色也写死在 `PalmReferenceSurfaces.inl` 里 |
+| `PalmMapBeachFlash` | 跟着光照改爆炸的亮度。发布版的晴天里只管烟，`DefaultPalmBeachFlash.ini` 用不上 |
+| `PalmMapBeachOursNames`、`PalmMapBeachOursSigns` | 藏掉原来的酒店名，写上自己的招牌 |
+| `PalmMapBeachOursPaint`、`PalmMapBeachOursShapes` | 房子的颜色和外形 |
+| `PalmMapBeachPeriod` | 藏掉年代不对的东西 |
+| `PalmOursHero` | 换主角 |
+
+### 酒店、爆炸、可破坏物
+
+| 文件 | 管什么 |
+| --- | --- |
+| `PalmHotelNew`、`PalmHotelNewDetails`、`PalmHotelNewDust` | 能炸塌的塔楼。墙、梁、楼板都是代码现造的块，挨炸时现场切碎，重算谁还撑得住，撑不住的往下掉 |
+| `PalmHotelLobby` | Lido 大堂：开车能撞穿，出来几秒后塌一跨 |
+| `PalmHotelSolid` | 人走近时让墙和碎块变实，让火箭和手雷炸得动 Lido。发布版里几乎不跑，原因见“容易踩的坑” |
+| `PalmPackBlock` | 把塔楼造出来，再把爆炸转给它。文件里大半是没启用的旧楼，可是旧楼的零件表和模型别删：造塔楼前要先装一遍，缺一个就不造 |
+| `PalmPackBlast` | 爆炸打到楼的统一入口 |
+| `PalmBlast`、`PalmWorldDamage` | 街上的东西被撞飞、炸飞，过后悄悄放回原位 |
+| `PalmBlastFx` | 爆炸的火光、烟、灯 |
+| `PalmImpactFeedback` | 撞车的响声、碎玻璃、镜头一颠。桌椅、垃圾桶自己的碎屑和响声只在 Miami 上有 |
+| `PalmPackPaintTest` | 名字像测试，其实酒店的窗户和台基靠它换材质，别删 |
+
+### 只在 Miami 上跑的
+
+`PalmHotel`、`PalmPropFracture`、`PalmWorldInstances`、`PalmGroundFinish`、`PalmColorGrade`、`PalmSceneLighting`。改这些，在发布版里看不到变化。
+
+## 开关怎么读
+
+大多数功能的开关分三层，后面的盖前面的：
+
+1. 代码里的默认值
+2. [Config](../Config) 里的 `DefaultPalmXxx.ini`
+3. 启动参数 `-PalmXxx=`
+
+读完写进控制台变量 `palm.Xxx`。照 [build.md](build.md) 编出来的开发版里，按 `~` 打开控制台，输入 `palm.Xxx 1` 就能当场改。想知道一个开关现在是几、从哪来的，在开发版日志里搜 `PALM_`，多半有一行 `start value=… from=config`。发布版默认不写日志，也打不开控制台，只能用启动参数，Mac 上接在 `./play.command` 后面写。
+
+有的开关在引擎启动时读，有的在打开地图时读，有的第一次用到才读。想知道是哪种，搜它的 `-PalmXxx=`，看写在哪个函数里。
+
+有几个例外，只认启动参数，写在 ini 里没用：
+
+- `-PalmClipBlock=1`：给酒店清地。不带它，塔楼和大堂都不会造出来
+- `-PalmHotelNew=`、`-PalmHotelNewCollapse=`、`-PalmHotelLobby=`：能炸塌的塔楼、第几炮塌、Lido 大堂
+- `-PalmClipPolice=1`：警察。不带它，海滩城怎么开枪都不涨星
+- `-PalmCarWreck=`、`-PalmCarGrenade=`：撞穿大堂时车身变形、车上扔手雷
+- `-PalmLookPreset=RefDay`：晴天。ini 里写了会被改回傍晚
+
+## 想改什么，去哪里改
+
+改了配置没反应，先看 [build.md](build.md) 那串启动参数里有没有管同一件事的，参数会盖过配置，发布版也带着差不多的一串。现在被参数写死的有：主角外形、车流数量、开局用哪一段、房子用哪套颜色、第几炮炸塌酒店、特警车的速度。
+
+同一个参数写了两遍，前面那个算数。发布版把自己那串接在最后面，所以你在命令里写的会赢。
+
+| 想改 | 去哪里 | 留意 |
+| --- | --- | --- |
+| 走路、慢跑速度 | `DefaultGame.ini` 里 `Name="BF"` 那行的 `WalkSpeed`、`JogSpeed` | 同一行的 `JogFrom`、`SprintFrom` 是换动画的分界，速度过了线，播的动画也跟着变 |
+| 冲刺速度 | `DefaultPalmRun2B.ini` 的 `SprintSpeed` | `BF` 那行的 `SprintSpeed` 不管主角冲多快，但松开冲刺后的减速、行人逃跑、徒步警员追人都按它算 |
+| 枪的弹夹、射速、伤害 | `GulfCharacter.cpp` 的 `Arsenal` | 开局的子弹数在 `GulfCharacter.h` 的 `Clips` 和 `Reserves` |
+| 火箭、手雷的伤害和半径 | `PalmAction.cpp` 里调 `ApplyRadialDamage` 的那行 | 上一行炸楼用的 620 要一起改。车上扔的另写在 `PalmCarGrenade.cpp` |
+| 多少分一颗星、多久清星 | `GulfCharacter.cpp` 的 `Thresholds` 和 `ClearTimes` | 开一枪至少一颗星，打火箭至少两颗，写在 `PalmWantedNow::Least`。改 `Public/ph/Heat.h` 没用 |
+| 塔楼放在哪 | `DefaultPalmMapBeachLot.ini` 的 `Origin` 和 `Yaw` | `DefaultPalmHotelBlock.ini` 里同名的会被它盖掉 |
+| 多近、多久会被抓 | `PalmPed.cpp` 里调 `Arrest` 的那几行 | |
+| 车的极速、加速、刹车 | 摩托、重车、跑车在 `PalmRoadDynamics.cpp` 的 `Configure`，普通车在 `PalmRoadDynamics.h` | 特警车还要和 `-PalmPoliceSwatTop=`、`-PalmPoliceSwatMotor=`、`-PalmPoliceSwatBrake=` 比，取大的 |
+| 加一种新车 | `PalmVehicleData.inl` | 还要在 `PalmVehicleSeats.inl` 里加一行座位，漏了就选不出车门，上不了车 |
+| 普通警车追人的速度 | `DefaultPalmPoliceNear.ini` 的 `Top` | 不会超过那辆车自己的极速 |
+| 车流数量 | 启动参数 `-PalmTrafficCount=` | 超过 40 辆，再写 `-PalmTrafficCap=`，最多 80 |
+| 海滩城的行人数量 | 启动参数 `-PalmWalkCount=`，0 到 60，不写是 30 | `DefaultPalmPeople.ini` 的 `Count` 在海滩城不起作用 |
+| 开局位置 | `DefaultPalmBeachOursStart.ini` 的 `[now]` | 停在旁边的车写在 `PalmMapBeach_OursStart.inl`，不跟着挪 |
+| 主角外形 | 启动参数 `-PalmOursHero=`，填外形编号 | 游戏里按减号键，在 `DefaultPalmOursHero.ini` 列的几个里轮换 |
+| 晴天画面 | `DefaultPalmBeachLook.ini` 的 `[RefDay]` | |
+| 招牌上的字 | `DefaultPalmBeachOursSigns.ini` 的 `Words` | Lido 门头在 `PalmHotelLobby.cpp` 的 `Letters`，只会拼 L、I、D、O、H、T、E。大地图上的酒店名在 `PalmMapBeach_MiniMap.inl` |
+| 房子颜色 | `DefaultPalmBeachOursPaint.ini` 的 `[A]` | 另外三套，游戏里按 7 换。自己打包的程序刷不上颜色，要用 `UnrealEditor … -game` 看 |
+| 爆炸的大小和亮度 | `DefaultPalmBlastFx.ini` | 晴天里 `PalmBlastFx.cpp` 还会再乘一遍，搜 `bBrightBurst`。烟的亮度在 `PalmMapBeachFlash.cpp` 里定死成 0.2 |
+| 第几炮炸塌酒店 | 启动参数 `-PalmHotelNewCollapse=`，不写是 3，发布版是 1 | 这个参数还会关掉别的东西，见下面“容易踩的坑” |
+| 多快能撞飞桌椅 | `PalmWorldDamage.cpp` 的 `Response`，每行第一个数，单位厘米每秒 | 重过 40 公斤的东西，再低也要 200 |
+| 撞飞的东西多久放回去 | `DefaultPalmPropBlast.ini` 的 `PutBackSeconds` | 时间到了，还要主角走开 80 米又看不见，才会放回去 |
+| 换一段动画 | `DefaultGame.ini` 的 `+Clips=` | 新动画的脚步数据要补进 `PalmStrideData.inl`，缺了不报错，只是步子对不上。有几处把动画名写死在代码里，先全文搜一遍旧名字 |
+
+## 别让还在用的对象被回收
+
+虚幻会定期回收没人用的对象。它认两种引用：标了 `UPROPERTY` 的，和用 `AddToRoot`、`TStrongObjectPtr` 专门登记过的。裸指针它看不见。
+
+打包版还多一个坑。每个类都自带一份样板，叫类默认对象，`GetDefault` 和 `GetMutableDefault` 拿到的就是它。打包版把这些样板放在一个永久池里，回收时连它们的 `UPROPERTY` 也不看。编辑器里没有这个池子，所以在编辑器里怎么走都不崩。
+
+1.0.1 一走路就闪退，就是两样碰到了一起。平常站、走、跑的动画，每个人身上还用 `UPROPERTY` 记着一份，没事；起步、停步、转身那些（`FPalmLead`）只存了裸指针，唯一的 `UPROPERTY` 记录在 `UPalmMotionLibrary` 的默认对象上。动画被收走，下一次起步就读到了已经释放的内存。
+
+现在有两道保护，有一道就不会崩：
+
+- `UPalmMotionLibrary::LoadFamily` 载入一段动画，马上 `AddToRoot`
+- [DefaultEngine.ini](../Config/DefaultEngine.ini) 里的 `gc.MaxObjectsNotConsideredByGC=0` 关掉那个池子
+
+写新代码时：
+
+- 游戏里载入的对象，放进 Actor、组件或子系统的 `UPROPERTY`
+- 普通结构体或全局变量里要留住一个对象，用 `TStrongObjectPtr`，`PalmDetailHUD.inl` 的 `Atlas` 就是这样
+- 只存了裸指针，或者只能挂在默认对象上，就 `AddToRoot`
+- 不归你留着、还在的时候才用一下的，用 `TWeakObjectPtr`，用之前先判空。一直要用的别这样，它会悄悄消失
+- 定时器的回调里要清掉这个定时器，把 `ClearTimer` 放在最后一行。它一清，回调连同捕获的 `this` 当场就没了
+
+## 只有打包版才出的错
+
+编辑器里一切正常，打包以后才崩，除了上一节说的回收，还有这两样：
+
+- 别用 `DuplicateObject` 复制模型。引擎会把复制出来的导航碰撞当成没打包好的数据，直接报错退出。1.0.1 在车上用手雷炸毁特警车就会这样，现在改成让一个看不见的球带着轮子飞。真要一份新模型，照 `UPalmCarWreck::Make` 那样从头造。
+- 代码要读模型的顶点，就给那个模型勾上 `Allow CPU Access`，不然打包后读不到。`PalmWeaponWheel` 会先查这一项，`PalmCarGrenade` 没查。
+
+## 容易踩的坑
+
+- 发布版看到的晴天，是拿傍晚那张灯光关卡改出来的。所以 `DefaultPalmBlastFx.ini` 里 `Day` 那一列用不上：火光和光片主要看 `Night`；`+Lights` 那几行，`Sunset` 和 `Night` 都管用，要一起改。
+- `PalmMapBeachInt` 里装的是路灯，类名叫 `UPalmMapBeachLamps`。
+- `PalmWorldDamage.cpp` 和 `PalmImpactFeedback.cpp` 里有两个 `if` 叠着写、没加大括号，意思是两个条件都成立才返回。中间插一行，意思就变了。
+- 发布版带着 `-PalmHotelNewCollapse=1`。这个参数只要出现，不管是几，Lido 就不怕手雷和火箭，墙也挡不住走路的人和镜头，塔楼的碎块托不住人。想改这几样，先去掉它。
+- 主角的 `MaxWalkSpeed` 有四处代码在改。`AGulfCharacter::UpdateSpeed` 和 `PalmLoco2A` 直接写；`PalmRun2SeamB` 和 `PalmRun2Game` 先看现在的值是不是自己上次写的，再决定还不还原。要加一种速度，加在 `UpdateSpeed` 里，别在别处写。
+- 开发用的切换键在发布版里照样有效：K、H、B、7、8、9、0、减号、等号。按了 K，走跑就换成另一套动作和速度，再改 `BF` 那行就没反应。觉得自己改坏了，先重开一次。
+- 酒店的碎块没有总数上限，一直炸会越来越慢。
+- 车流没有按距离省，80 辆车不管多远都全算。想提速先看这里。
+- 认图只看名字的结尾。测试用的地图要以 `CityBeachStrip` 结尾，不然什么都不开，也不报错，只在日志里写一句 `record=none`。

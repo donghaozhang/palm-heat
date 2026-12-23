@@ -25,6 +25,7 @@ struct FDetailHUD
     std::atomic<bool> bLeaving{false};
     double Now = 0., StartAt = -1., HitAt = -1., LobbyAt = -1., DefeatAt = -1., BoardAt = -1.;
     bool bScenario = false;
+    bool bWelcome = false;      // he has never played before
     int32 Stars = 0;
     TWeakObjectPtr<APalmVehicle> Own;           // the car he drove last; until then the Ronin that waits for him
     struct FPatrol { TWeakObjectPtr<APalmVehicle> Unit; bool bTruck; };
@@ -40,6 +41,9 @@ struct FDetailHUD
         int32 Clip = 0;
         FParse::Value(FCommandLine::Get(), TEXT("-PalmClipPolice="), Clip);
         bScenario = Clip == 1 && PalmClipLook();
+        bool bKnown = false;
+        GConfig->GetBool(TEXT("PalmHeat.Interface"), TEXT("Welcomed"), bKnown, GGameUserSettingsIni);
+        bWelcome = !bKnown;
         // Reading and cutting them takes seconds, so a task does it. The module has to be there before a task can use it.
         FModuleManager::Get().LoadModule(TEXT("ImageWrapper"));
         Reading = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Dir = FPaths::ProjectDir() / TEXT("Resources/PalmDetail")]
@@ -176,6 +180,25 @@ struct FDetailHUD
         if (Say.IsEmpty() && !Car) Say = Hero->GetPrompt();
         if (Say.IsEmpty() && Car && !Car->IsBoarding() && Car->GetSpeedKmh() < 2.8f) Say = TEXT("F  ·  Exit");
         if (!Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
+        if (bWelcome) Welcome();
+    }
+
+    /** How to walk, and that a car waits: once, the very first time, and no longer than it takes him to find the car. */
+    void Welcome()
+    {
+        const double Age = Now - StartAt, Turn = Age < 10. ? Age : Age - 10.;
+        if (Car || Age > 22.)
+        {
+            bWelcome = false;
+            GConfig->SetBool(TEXT("PalmHeat.Interface"), TEXT("Welcomed"), true, GGameUserSettingsIni);
+            GConfig->Flush(false, GGameUserSettingsIni);
+            UE_LOG(LogTemp, Display, TEXT("PALM_WELCOME done after %.1f s car=%d"), Age, Car ? 1 : 0);
+            return;
+        }
+        const float Shown = Clear * FMath::Clamp(FMath::Min(Turn, (Age < 10. ? 10. : 12.) - Turn) * 2., 0., 1.);
+        if (Shown <= 0.f) return;
+        if (Age < 10.) Notice(TEXT("W A S D  ·  Walk     SHIFT  ·  Run     ESC  ·  Menu"), 1716, 36, Shown);
+        else if (Own.IsValid()) Notice(TEXT("The purple car is yours: walk up and press F"), 1716, 36, Shown);
     }
 
 #include "MapDetail.inl"

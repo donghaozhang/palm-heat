@@ -7,6 +7,7 @@
 
 #include "PalmMotion.h"
 #include "PalmSound.h"
+#include "PalmText.h"
 #include "PalmGroundFinish.h"
 #include "PalmImpactFeedback.h"
 #include "PalmVehicle.h"
@@ -231,6 +232,7 @@ void APalmController::CenterView()
 void APalmController::AdjustSetting(int32 Direction)
 {
     if (Screen!=EPalmScreen::Settings) return;
+    if (MenuRow==2) { PalmText::SetChinese(!PalmText::Chinese()); return; }
     if (MenuRow==1) {
         if (PalmMap::Of(GetWorld()).NightLevel) { UPalmMapStage::ToggleNight(this); return; }
         LightPhase=(LightPhase+3+Direction)%3;

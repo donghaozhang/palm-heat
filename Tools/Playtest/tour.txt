@@ -1,4 +1,6 @@
 # The first two minutes of a player: stand, walk, look round, take the car, drive, stop, get out, shoot, throw, be wanted.
+# The first run in the editor has every shader to compile: wait for that, or the frame times mean nothing.
+settle 1800
 wait 5
 measure standing 4
 shot 01-standing

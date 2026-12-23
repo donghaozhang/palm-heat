@@ -770,15 +770,16 @@ void FPalmTrafficCar::Follow(UWorld& World, FPalmTrafficState& T)
     const int32 To = int32(Algo::MinElement(Over) - Over.GetData());
     if (Over[To] > -1.f) return;
     const TArray<TWeakObjectPtr<APalmVehicle>>& Cars = UPalmRoster::Cars(&World);
-    for (int32 K = 0, Looks = 0; K < Cars.Num() && Looks < 4; ++K)
+    for (int32 K = 0, First = T.MoveFrom, Looks = 0; K < Cars.Num() && Looks < 4; ++K)
     {
-        const int32 Index = (T.MoveFrom + K) % Cars.Num();
+        const int32 Index = (First + K) % Cars.Num();
         APalmVehicle* V = Cars[Index].Get();
         if (!V || !V->TrafficPort.IsValid() || V->Route.IsEmpty() || V->Driver || V->IsHidden()) continue;
         FPalmTrafficCar& Me = *V->TrafficPort;
         const FVector From = V->GetActorLocation();
         if (!Over.IsValidIndex(Me.Round) || Over[Me.Round] < 1.f || ph::Distance(PH::UnityPos(From), T.Player.position) < 180.f) continue;
         ++Looks;
+        T.MoveFrom = Index + 1;
         if (PalmTrafficSeen(World, From, 400.)) continue;
 
         const int32 Was = Me.Round, Stop = V->NextStop;
@@ -787,7 +788,7 @@ void FPalmTrafficCar::Follow(UWorld& World, FPalmTrafficState& T)
         if (PutOnLane(*V, Me, T, World, 85.f, Lane, Place, PlayerM))
         {
             Me.StartAt = Place; Me.bFar = false; Me.Still = 0.f;
-            ++T.Moved; T.LastMove = T.Clock; T.MoveFrom = Index + 1;
+            ++T.Moved; T.LastMove = T.Clock;
         }
         else { SetRound(*V, Was); V->NextStop = Stop; T.NotNow = To; }  // the streets there are full, or he looks at them: another round comes first
         return;

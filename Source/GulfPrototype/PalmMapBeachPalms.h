@@ -69,6 +69,8 @@ private:
     TArray<bool> RowMatched;
     TArray<TArray<TArray<FVector>>> PackRings;
     TArray<bool> PackRingsTried;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Leaves;
+    FVector2f WindFar = FVector2f::ZeroVector;      // up to where the wind moves the palms, and what is lower; 0 = however far
     FDelegateHandle AddedHandle;
     bool bBegun = false, bSummaryDue = false, bOursNow = true;
     int32 Levels = 0, Ticks = 0, Calm = 0, Summaries = 0, Unlisted = 0, FoliagePalms = 0, Pieces = 0, PiecesFailed = 0;

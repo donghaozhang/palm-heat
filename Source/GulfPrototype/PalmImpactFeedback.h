@@ -6,7 +6,10 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmImpactFeedback.generated.h"
 
+class APlayerCameraManager;
+class UDecalComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USoundAttenuation;
 class USoundBase;
@@ -14,6 +17,7 @@ class USoundConcurrency;
 class UStaticMesh;
 
 enum class EPalmDebrisSurface : uint8 { Metal, Timber, Glass, Masonry, Plastic };
+enum class EPalmGround : uint8 { Concrete, Asphalt, Sand, Grass, Wood, Metal, Glass, Soft, Water, Flesh };
 
 UCLASS(Transient, NotBlueprintable)
 class UPalmCrashCameraModifier : public UCameraModifier
@@ -21,6 +25,7 @@ class UPalmCrashCameraModifier : public UCameraModifier
     GENERATED_BODY()
 public:
     void Impulse(FVector CameraNormal, float Strength);
+    static void Jolt(APlayerCameraManager& Cam, const FVector& Normal, float Strength);
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& POV) override;
 private:
     float Age = 1.f;
@@ -62,6 +67,12 @@ public:
     void CarImpact(const FVector& Where, const FVector& Normal, float NormalSpeed, float SlideSpeed,
                    bool bGlassBroke, AController* Driver);
     void PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface);
+
+    /** The camera near an explosion jolts, and what it went off on stays burnt and broken. On = nullptr: whatever lies below it. */
+    void Blast(const FVector& Where, const FHitResult* On = nullptr);
+
+    /** What was hit, told by the names of its materials: the city's meshes carry no physical surfaces. */
+    static EPalmGround GroundOf(const FHitResult& Hit);
 private:
     UPROPERTY() TObjectPtr<USoundAttenuation> Attenuation;
     UPROPERTY() TObjectPtr<USoundConcurrency> Concurrency;
@@ -69,10 +80,15 @@ private:
     UPROPERTY() TObjectPtr<UStaticMesh> ChipShape;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
     TArray<TWeakObjectPtr<APalmImpactFragments>> Bursts;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Soot;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrokenRoad;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrokenWall;
+    TArray<TWeakObjectPtr<UDecalComponent>> Marks;
     uint32 Variation = 0;
 
     bool bCsCarOnly = false, bCsFromCar = false;
 
     void Cue(FName Name, const FVector& Where, float Volume, float Pitch);
     void Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface);
+    void Mark(UMaterialInterface* With, const FHitResult& On, float HalfSize, int32 Order);
 };

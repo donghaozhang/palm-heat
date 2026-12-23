@@ -29,6 +29,9 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#endif
 #include "PalmReferenceSurfaces.inl"
 
 bool PalmClipLook();
@@ -503,6 +506,14 @@ void Apply(FLook& L, const TCHAR* Why)
             L.SetSun += SunAsked;
         }
 
+#if WITH_EDITOR
+    // Until the editor has built a texture it shows a stand-in, and the one for a colour table is plain white. Mixed into every
+    // pixel at GradeIntensity it looks like thick haze, for as long as the table waits behind the other textures of the map.
+    TArray<UTexture*> Tables;
+    for (APostProcessVolume* Volume : Volumes)
+        if (UTexture* Table = Volume->Settings.ColorGradingLUT) Tables.AddUnique(Table);
+    FTextureCompilingManager::Get().FinishCompilation(Tables);
+#endif
     for (APostProcessVolume* Volume : Volumes)
     {
         FKeptVolume Kept;

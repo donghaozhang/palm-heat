@@ -5,6 +5,7 @@
 #include "PalmMapBeachMM.h"
 
 #include "PalmMotion.h"
+#include "PalmSound.h"
 #include "PalmGroundFinish.h"
 #include "PalmVehicle.h"
 #include "PalmWeaponWheel.h"
@@ -274,10 +275,8 @@ void APalmController::UpdateAudio(float Seconds)
     if(auto* Hero=Cast<AGulfCharacter>(GetPawn()); Hero && Hero->GetCharacterMovement()->IsMovingOnGround()){
         const float Speed=Hero->GetVelocity().Size2D(); WalkClock+=Speed*Seconds;
         if(Speed>35 && WalkClock>155) {
-            WalkClock=0; Step=(Step+1)%4;
-            const FString Prefix=Zone==TEXT("SOUTH BEACH")?TEXT("footstep_sand"):TEXT("footstep_concrete");
-            const FName Clip(*(Step==0?Prefix:Prefix+FString::Printf(TEXT("_%d"),Step+1)));
-            if(USoundBase* Foot=Sound(Clip)) UGameplayStatics::PlaySoundAtLocation(this,Foot,Hero->GetActorLocation(),.28f);
+            WalkClock=0;
+            UPalmSound::Play(this,Zone==TEXT("SOUTH BEACH")?TEXT("footstep_sand"):TEXT("footstep_concrete"),Hero->GetActorLocation(),.28f);
         }
     }
 }

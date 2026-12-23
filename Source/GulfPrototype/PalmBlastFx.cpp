@@ -352,14 +352,15 @@ void UPalmBlastFx::MeasureDay()
 {
     UWorld* World = GetWorld();
     if (!World) return;
-    if (!Sun.IsValid())
+    const float MapDay = UPalmMapStage::EffectsDay(World);
+    if (MapDay < 0.f && !Sun.IsValid())
         for (TActorIterator<ADirectionalLight> It(World); It; ++It)
             if (It->ActorHasTag(TEXT("PalmFinish"))) { Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()); break; }
 
     const float Lux = Sun.IsValid() ? FMath::Max(Sun->Intensity, .01f) : 42000.f;
     Day = FMath::Clamp(FMath::Loge(Lux / 2.5f) / FMath::Loge(42000.f / 2.5f), 0.f, 1.f);
 
-    if (const float MapDay = UPalmMapStage::EffectsDay(World); MapDay >= 0.f) Day = FMath::Clamp(MapDay, 0.f, 1.f);
+    if (MapDay >= 0.f) Day = FMath::Clamp(MapDay, 0.f, 1.f);
     if (FMath::IsNearlyEqual(Day, DayApplied, .002f)) return;
     DayApplied = Day;
     const UPalmBlastFxSettings* Settings = GetDefault<UPalmBlastFxSettings>();

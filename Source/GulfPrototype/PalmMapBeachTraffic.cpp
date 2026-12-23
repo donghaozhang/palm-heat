@@ -267,7 +267,8 @@ bool PalmBeachTraffic::Circuit(bool bHeavy, int32 Index, TArray<FVector>& OutRou
         const int32 Loops = FMath::Clamp(GPalmBeachLoops, 1, FMath::Min(3, PalmMapBeach::CircuitCountCore));
         for (int32 K = 0; K < Loops; ++K)
         {
-            Pick.Add(Order[K]);
+            // A table with one loop, like the sample one, has no loop 1.
+            Pick.Add(FMath::Min(Order[K], PalmMapBeach::CircuitCountCore - 1));
             if (K == 0 && GPalmBeachBothWays != 0)
             {
 

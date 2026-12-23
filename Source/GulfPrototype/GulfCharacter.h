@@ -106,6 +106,7 @@ private:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Equipment;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Canopy;
     UPROPERTY() TMap<int32,TObjectPtr<UAnimSequence>> EquipmentPoses;
+    UAnimSequence* ReloadClip(bool bPistol);
 
     int32 PresetIndex = INDEX_NONE, Slot = 0, Cash = 120, WantedLevel = 0, Grenades = 3;
     int32 SpeedPlan = MIN_int32;

@@ -3,6 +3,7 @@
 #include "PalmCrowd.h"
 #include "PalmPed.h"
 #include "PalmPoliceLook.h"
+#include "PalmSound.h"
 #include "GulfCharacter.h"
 #include "PHPedMap.h"
 
@@ -196,7 +197,41 @@ APalmPed* APalmPopulation::Closest(const FVector& Position,float Radius) const
 }
 void APalmPopulation::BroadcastAlarm(const FVector& Point)
 {
-    for (APalmPed* Ped:People) if (IsValid(Ped) && !FPalmCrowd::IsAway(Ped) && FVector::DistSquared2D(Ped->GetActorLocation(),Point)<FMath::Square(3800.f)) Ped->Alarm(Point);
+    TArray<APalmPed*> Frightened;
+    for (APalmPed* Ped:People) if (IsValid(Ped) && !FPalmCrowd::IsAway(Ped))
+    {
+        const double Away=FVector::DistSquared2D(Ped->GetActorLocation(),Point);
+        if (Away>=FMath::Square(3800.)) continue;
+        Ped->Alarm(Point);
+        if (Away<FMath::Square(2600.) && Ped->IsAvailable() && !Ped->IsOfficer()) Frightened.Add(Ped);
+    }
+
+    // Shots follow each other faster than people scream: two or three of the closest at a time, one after the other.
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (Now<NextScream || Frightened.IsEmpty()) return;
+    NextScream=Now+1.6;
+    Frightened.Sort([&Point](const APalmPed& A,const APalmPed& B) { return FVector::DistSquared2D(A.GetActorLocation(),Point)<FVector::DistSquared2D(B.GetActorLocation(),Point); });
+    int32 Heard=0;
+    float Delay=FMath::FRandRange(.05f,.25f);
+    for (int32 I=0; I<Frightened.Num() && Heard<(Frightened.Num()<6?2:3); ++I) if (Frightened[I]->Scream(Delay))
+    {
+        ++Heard;
+        Delay+=FMath::FRandRange(.35f,.6f);
+    }
+    const bool bPanic=Frightened.Num()>=8 && Now>=NextPanic;
+    if (bPanic)
+    {
+        NextPanic=Now+9.;
+        UPalmSound::Play(this,TEXT("ped_panic"),Frightened[Frightened.Num()/2]->GetActorLocation(),.3f);
+    }
+    if (Heard || bPanic) UE_LOG(LogTemp,Display,TEXT("PALM_PANIC frightened=%d screams=%d crowd=%d"),Frightened.Num(),Heard,bPanic?1:0);
+}
+bool APalmPopulation::MayShout()
+{
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (Now<NextShout) return false;
+    NextShout=Now+FMath::FRandRange(4.f,7.f);
+    return true;
 }
 void APalmPopulation::PlacePickups()
 {

@@ -2,7 +2,7 @@
 
 ![Palm Heat on Ocean Drive with the purple Ronin](docs/palm-heat.png)
 
-Palm Heat is a third-person driving and action game built in Unreal Engine 5.8. On the Miami Beach strip, you can draw a police pursuit, take the wheel of the Ronin and drive through the lobby of the Lido Hotel. The car crumples on impact and leaves pieces of its bodywork behind.
+Palm Heat is a third-person driving and action game built in Unreal Engine. The 1.0.1 release was made with 5.8, the source here is for the 5.9 preview. On the Miami Beach strip, you can draw a police pursuit, take the wheel of the Ronin and drive through the lobby of the Lido Hotel. The car crumples on impact and leaves pieces of its bodywork behind.
 
 ## Install on Windows
 
@@ -32,12 +32,17 @@ curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Ma
 | --- | --- |
 | Enter / Esc | Start / pause |
 | WASD + mouse | Move or drive and look around |
-| Left Shift / C | Sprint / crouch |
-| Space | Jump on foot or brake in a car |
+| Left Shift / Left Alt / C | Sprint / walk slowly / crouch |
+| Space | Jump on foot or pull the handbrake in a car |
 | F | Enter or leave a vehicle |
 | Hold Tab, move the mouse, release Tab | Choose a weapon |
+| 1 to 6 / Q | Weapons 1 to 6 / put the weapon away |
 | Right mouse / left mouse / R | Aim / fire / reload |
+| Z | Punch |
 | G | Throw a grenade on foot or from a car |
+| V / H | Change the view / sound the horn |
+| L | Change the time of day |
+| [ / ] | Previous / next character |
 | M / F1 | Toggle the map / HUD |
 
 [Build yourself (optional developer guide)](docs/build.md)

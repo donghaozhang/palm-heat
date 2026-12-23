@@ -922,7 +922,7 @@ void APalmVehicle::DriveRoad(float Dt)
         Road.BodyPitch = FMath::Clamp(Road.LongAcceleration * .0034f, -4.f, 4.f);
         // A bike leans into the turn as far as it must not to fall over, the body of a car a little out of it.
         Road.BodyRoll = Kind == EPalmVehicleKind::Bike ? FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Road.LateralAcceleration / 980.f)), -40.f, 40.f)
-            : Road.LateralAcceleration * -.0065f;
+            : FMath::Clamp(Road.LateralAcceleration * -.0065f, -26.f, 26.f);     // a blow from the side is far more than any turn
     }
     const float Yaw = GetActorRotation().Yaw + FMath::RadiansToDegrees(Road.YawRate * Dt);
     const float Follow = WheelsDown ? 1.f - FMath::Exp(-Dt * 14.f) : 0.f;

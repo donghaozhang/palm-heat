@@ -1491,6 +1491,8 @@ void AGulfCharacter::Tick(float Dt)
     EaseAim(Dt);
     if (IsDead()) { EndBoardWalk(TEXT("dead")); ReleaseMotionCommand(); if (Now>=DeathEnds && IsPlayerControlled()) Respawn(false); return; }
     StarsGoDown();
+    // Six seconds out of the fire and he gets his breath back, but only half of him: the rest is for the first-aid kits and the ice cream.
+    if (Health<50.f && Now>=HurtAt+6.) Health=FMath::Min(50.f,Health+6.f*Dt);
     if (!IsPlayerControlled()) { bFiring=false; ReleaseMotionCommand(); return; }
     if (SpeedPlan != UPalmMotionLibrary::ActivePlanIndex()) UpdateSpeed();
     UpdateWater();

@@ -1,0 +1,144 @@
+#include "PalmSound.h"
+#include "Engine/AssetManager.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundConcurrency.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPalmSound, Log, All);
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarFlat(TEXT("palm.Sound.Flat"), 0, TEXT("1 plays the sounds of the world equally loud everywhere, as before"));
+
+// Full: as loud as at the source up to here, in centimetres. The camera follows five to seven metres behind, so your own sounds lie inside.
+// Fade: how much further it is until nothing is left. Most: so many at a time, then the farthest one stops.
+struct FCarry { float Full, Fade; int32 Most; };
+constexpr FCarry Carry[] = { { 900.f, 2600.f, 10 }, { 900.f, 5000.f, 8 }, { 1200.f, 12000.f, 10 }, { 1500.f, 32000.f, 10 }, { 2500.f, 60000.f, 6 } };
+
+const TCHAR* const Often[] = {
+    TEXT("pistol_shot"), TEXT("pistol_reload"), TEXT("smg_shot"), TEXT("smg_reload"), TEXT("shotgun_shot"), TEXT("shotgun_reload"),
+    TEXT("rifle_shot"), TEXT("rifle_reload"), TEXT("revolver_shot"), TEXT("revolver_reload"), TEXT("rocket_launch"), TEXT("grenade_throw"),
+    TEXT("explosion_big"), TEXT("body_fall"), TEXT("punch_hit"), TEXT("pain_m"), TEXT("pain_f"), TEXT("greet_m"), TEXT("greet_f"),
+    TEXT("hero_taunt"), TEXT("cop_shout"), TEXT("pickup"), TEXT("cash"), TEXT("chute_open"), TEXT("splash_big"),
+    TEXT("footstep_concrete"), TEXT("footstep_sand"), TEXT("car_horn_short"), TEXT("car_door_open"), TEXT("car_door_close"), TEXT("car_start"),
+    TEXT("car_engine_low"), TEXT("bike_engine_low"), TEXT("scooter_engine"), TEXT("bus_engine_loop"), TEXT("boat_engine_loop"),
+    TEXT("jetski_engine_loop"), TEXT("heli_start"), TEXT("heli_rotor_loop"), TEXT("heli_alarm"), TEXT("police_siren_loop"), TEXT("car_scrape") };
+}
+
+UPalmSound* UPalmSound::Of(const UObject* World)
+{
+    const UWorld* In = GEngine ? GEngine->GetWorldFromContextObject(World, EGetWorldErrorMode::ReturnNull) : nullptr;
+    return In ? In->GetSubsystem<UPalmSound>() : nullptr;
+}
+
+UPalmSound::EReach UPalmSound::ReachOf(const FString& Name)
+{
+    const auto Is = [&Name](std::initializer_list<const TCHAR*> Words)
+    {
+        for (const TCHAR* Word : Words) if (Name.StartsWith(Word)) return true;
+        return false;
+    };
+    if (Is({ TEXT("explosion"), TEXT("police_siren") })) return Blast;
+    if (Name.Contains(TEXT("_shot")) || Is({ TEXT("rocket_launch"), TEXT("shot_tail") })) return Shot;
+    if (Is({ TEXT("car_door"), TEXT("car_start"), TEXT("pain_"), TEXT("greet_"), TEXT("insult_"), TEXT("ped_"), TEXT("hero_"), TEXT("cop_"), TEXT("swat_"),
+        TEXT("crowd_"), TEXT("body_fall"), TEXT("splash_"), TEXT("chute_"), TEXT("ricochet"), TEXT("impact_"), TEXT("glass_") })) return Voice;
+    if (Is({ TEXT("car_"), TEXT("heli_"), TEXT("bus_"), TEXT("boat_"), TEXT("bike_"), TEXT("truck_"), TEXT("jetski_"), TEXT("scooter_"), TEXT("tire_"),
+        TEXT("metal_crunch"), TEXT("air_brake") })) return Street;
+    return Near;
+}
+
+TArray<FSoftObjectPath> UPalmSound::Recordings(const FString& Name)
+{
+    TArray<FSoftObjectPath> Out;
+    for (int32 N = 1;; ++N)
+    {
+        const FString Id = N == 1 ? Name : FString::Printf(TEXT("%s_%d"), *Name, N);
+        const FString Package = TEXT("/Game/PalmHeat/Audio/") + Id;
+        if (!FPackageName::DoesPackageExist(Package)) return Out;
+        Out.Emplace(Package + TEXT(".") + Id);
+    }
+}
+
+UPalmSound::FTakes& UPalmSound::Takes(FName Name)
+{
+    if (FTakes* Found = Known.Find(Name)) return *Found;
+    FTakes& New = Known.Add(Name);
+    const FString Id = Name.ToString();
+    New.Reach = ReachOf(Id);
+    for (const FSoftObjectPath& Path : Recordings(Id))
+        if (USoundBase* Sound = Cast<USoundBase>(Path.TryLoad())) { New.Sounds.Add(Sound); Kept.Add(Sound); }
+    return New;
+}
+
+USoundBase* UPalmSound::Find(const UObject* World, FName Name)
+{
+    UPalmSound* Self = Name.IsNone() ? nullptr : Of(World);
+    if (!Self) return nullptr;
+    const FTakes& Its = Self->Takes(Name);
+    return Its.Sounds.IsEmpty() ? nullptr : Its.Sounds[0];
+}
+
+void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float Volume, float Pitch)
+{
+    UPalmSound* Self = Name.IsNone() ? nullptr : Of(World);
+    if (!Self) return;
+    FTakes& Its = Self->Takes(Name);
+    const int32 Num = Its.Sounds.Num();
+    if (!Num) return;
+    Its.Last = Num == 1 ? 0 : Its.Last < 0 ? FMath::RandHelper(Num) : (Its.Last + 1 + FMath::RandHelper(Num - 1)) % Num;
+    const bool bFlat = CVarFlat.GetValueOnGameThread() != 0;
+    UGameplayStatics::PlaySoundAtLocation(World, Its.Sounds[Its.Last], At, Volume, Pitch, 0.f, bFlat ? nullptr : Self->Falloff[Its.Reach].Get(),
+        bFlat ? nullptr : Self->Limit[Its.Reach].Get());
+}
+
+void UPalmSound::Initialize(FSubsystemCollectionBase& Collection)
+{
+    Super::Initialize(Collection);
+    static_assert(UE_ARRAY_COUNT(Carry) == ReachNum);
+    for (const FCarry& C : Carry)
+    {
+        FSoundAttenuationSettings& Fall = Falloff.Add_GetRef(NewObject<USoundAttenuation>(this))->Attenuation;
+        Fall.bAttenuate = Fall.bSpatialize = true;
+        Fall.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+        Fall.AttenuationShape = EAttenuationShape::Sphere;
+        Fall.AttenuationShapeExtents = FVector(C.Full, 0.f, 0.f);
+        Fall.FalloffDistance = C.Fade;
+        Fall.bAttenuateWithLPF = true;                                  // far away only the low part is left
+        Fall.LPFRadiusMin = C.Full * 2.f;
+        Fall.LPFRadiusMax = C.Full + C.Fade * .7f;
+        Fall.LPFFrequencyAtMax = 1600.f;
+
+        FSoundConcurrencySettings& Few = Limit.Add_GetRef(NewObject<USoundConcurrency>(this))->Concurrency;
+        Few.MaxCount = C.Most;
+        Few.ResolutionRule = EMaxConcurrentResolutionRule::StopFarthestThenOldest;
+        Few.VoiceStealReleaseTime = .08f;
+    }
+}
+
+void UPalmSound::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    if (World.GetNetMode() == NM_DedicatedServer) return;
+    TArray<FSoftObjectPath> Paths;
+    for (const TCHAR* Name : Often) Paths.Append(Recordings(Name));
+    Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this, Began = FPlatformTime::Seconds()]
+    {
+        for (const TCHAR* Name : Often)
+            for (USoundBase* Sound : Takes(Name).Sounds) UGameplayStatics::PrimeSound(Sound);
+        UE_LOG(LogPalmSound, Display, TEXT("PALM_SOUND ready: %d names, %d recordings, %.0f ms after the start"), Known.Num(), Kept.Num(), 1000. * (FPlatformTime::Seconds() - Began));
+        Loading.Reset();
+    }));
+}
+
+void UPalmSound::Deinitialize()
+{
+    if (Loading) Loading->CancelHandle();
+    Loading.Reset();
+    Known.Reset();
+    Super::Deinitialize();
+}

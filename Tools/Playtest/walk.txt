@@ -1,5 +1,6 @@
 # Walks, stops, turns, sprints and jumps for a minute and a half, with the memory cleaned every 5 seconds:
 # what shows whether an animation is thrown away while it is still in use.
+settle 1800
 run gc.TimeBetweenPurgingPendingKillObjects 5
 repeat 6
   down W

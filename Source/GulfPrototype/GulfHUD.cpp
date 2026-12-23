@@ -126,7 +126,7 @@ void AGulfHUD::DrawHUD()
     Super::DrawHUD();
     auto* PC=Cast<APalmController>(GetOwningPlayerController());
     if(!Canvas || !PC) return;
-    const float W=Canvas->ClipX,H=Canvas->ClipY,S=FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,1.55f);
+    const float W=Canvas->ClipX,H=Canvas->ClipY,S=APalmController::MenuScale(W,H);
     const bool Detailed = DetailOverlay.GetValueOnGameThread() && !PalmClipWheelOnly() && !PalmMap::Of(GetWorld()).bIslandMaps;
     const float WheelScale = Detailed ? FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,3.f) : S;
     PrepareWheelArt(WheelScale);
@@ -161,29 +161,45 @@ void AGulfHUD::DrawHUD()
         const float X=W*.13f,Y=H*.23f;
         Label(Page==EPalmScreen::Pause?TEXT("PAUSED"):Page==EPalmScreen::Settings?TEXT("SETTINGS"):TEXT("CONTROLS"),X,Y,3.5f*S,Cream);
         if(Page==EPalmScreen::Controls){
-            const TCHAR* Keys[]={TEXT("W A S D"),TEXT("SHIFT / ALT"),TEXT("SPACE / C"),TEXT("F / T"),TEXT("[  /  ]"),TEXT("V / M"),TEXT("L"),TEXT("P / F1")};
-            const TCHAR* Actions[]={TEXT("Move or drive"),TEXT("Sprint / walk"),TEXT("Jump / crouch"),TEXT("Interact or enter a vehicle / greet"),TEXT("Previous / next character"),TEXT("Camera / map"),TEXT("Time of day"),TEXT("Pause / hide HUD")};
-            for(int32 I=0;I<UE_ARRAY_COUNT(Keys);++I){
-                const float Row=Y+(100+I*32)*S;
-                Label(Keys[I],X,Row,1.12f*S,Mint);Label(Actions[I],X+160*S,Row,1.12f*S,Cream);
-            }
-            Label(TEXT("ENTER   /   BACK"),X,H*.84f,S,Cream);
+            struct FKeyRow { const TCHAR* Key; const TCHAR* Action; };       // a heading has no action
+            static const FKeyRow OnFoot[]={{TEXT("ON FOOT"),nullptr},{TEXT("W A S D"),TEXT("Walk")},{TEXT("SHIFT / ALT"),TEXT("Sprint / walk")},
+                {TEXT("SPACE / C"),TEXT("Jump / crouch")},{TEXT("F"),TEXT("Get into a car, talk, buy")},
+                {TEXT("RIGHT / LEFT MOUSE"),TEXT("Aim / fire, or punch")},{TEXT("HOLD TAB"),TEXT("Choose a weapon")},
+                {TEXT("1 – 6 / Q"),TEXT("Weapons 1 to 6 / put away")},{TEXT("R / G"),TEXT("Reload / grenade")},
+                {TEXT("T / Y"),TEXT("Greet / taunt")},{TEXT("V"),TEXT("View")}};
+            static const FKeyRow Rest[]={{TEXT("DRIVING"),nullptr},{TEXT("W / S"),TEXT("Gas / brake, reverse")},{TEXT("A / D"),TEXT("Steer")},
+                {TEXT("SPACE"),TEXT("Handbrake")},{TEXT("V / C"),TEXT("View / look back")},{TEXT("H / G"),TEXT("Horn / grenade out of the window")},
+                {TEXT("F"),TEXT("Get out")},{TEXT("ALWAYS"),nullptr},{TEXT("M / L"),TEXT("Map / time of day")},
+                {TEXT("[  /  ]"),TEXT("Previous / next character")},{TEXT("ESC / F1"),TEXT("Pause / hide HUD")}};
+            auto Column=[&](TArrayView<const FKeyRow> Lines,float Left){
+                for(int32 I=0;I<Lines.Num();++I){
+                    const float Row=Y+(98+I*32)*S;
+                    Label(Lines[I].Key,Left,Row,1.12f*S,Lines[I].Action?Mint:Coral);
+                    if(Lines[I].Action)Label(Lines[I].Action,Left+185*S,Row,1.12f*S,Cream);
+                }
+            };
+            Column(OnFoot,X);
+            Column(Rest,X+500*S);
         }else{
-            const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings")};
+            const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings"),PC->AsksToQuit()?TEXT("Press again to quit"):TEXT("Quit game")};
             const TCHAR* Settings[]={TEXT("Ambience"),TEXT("Time of day")};
             const TCHAR* Lights[]={TEXT("Day"),TEXT("Sunset"),TEXT("Night")};
-            const int32 Rows = Page==EPalmScreen::Pause ? UE_ARRAY_COUNT(Main) : UE_ARRAY_COUNT(Settings);
+            const int32 Rows=FMath::Min<int32>(APalmController::MenuRows(Page),Page==EPalmScreen::Pause?UE_ARRAY_COUNT(Main):UE_ARRAY_COUNT(Settings));
             for(int32 I=0;I<Rows;++I){
-                const float Row=Y+(100+I*54)*S;
-                const FLinearColor Color=I==PC->GetMenuRow()?Mint:Cream;
-                if(I==PC->GetMenuRow())DrawRect(Coral,X-16*S,Row+3*S,4*S,25*S);
+                const float Row=APalmController::MenuRowY(I,H,S);
+                const bool bHere=I==PC->GetMenuRow() && !PC->PointsAtBack();
+                const FLinearColor Color=bHere?Mint:Cream;
+                if(bHere)DrawRect(Coral,X-16*S,Row+3*S,4*S,25*S);
                 Label(Page==EPalmScreen::Pause?Main[I]:Settings[I],X,Row,1.4f*S,Color);
-
-                if(Page==EPalmScreen::Settings)Label(I==1?FString(Lights[PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
-                    FString::Printf(TEXT("%d%%"),PC->GetAmbiencePercent()),X+200*S,Row,1.4f*S,Color);
+                if(Page!=EPalmScreen::Settings)continue;
+                const float Middle=X+APalmController::MenuValue*S;
+                Label(I==1?FString(Lights[PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
+                    FString::Printf(TEXT("%d%%"),PC->GetAmbiencePercent()),Middle,Row,1.4f*S,Color,true);
+                Label(TEXT("‹"),Middle-80*S,Row,1.4f*S,Color,true);
+                Label(TEXT("›"),Middle+80*S,Row,1.4f*S,Color,true);
             }
-            Label(Page==EPalmScreen::Pause?TEXT("UP / DOWN    ·    ENTER TO SELECT"):TEXT("LEFT / RIGHT TO ADJUST    ·    ENTER TO RETURN"),X,H*.84f,S,Cream);
         }
+        Label(Page==EPalmScreen::Pause?TEXT("UP / DOWN    ·    ENTER TO SELECT"):TEXT("ENTER   /   BACK"),X,H*.84f,S,PC->PointsAtBack()?Mint:Cream);
         return;
     }
     if(PC->GetScreen()==EPalmScreen::Map){

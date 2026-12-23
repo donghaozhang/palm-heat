@@ -1353,7 +1353,7 @@ UStaticMesh* UPalmHotelNew::Finish(FPalmHNMesh& In, const TArray<int32>* Shapes,
 {
     if (In.Triangles == 0) return nullptr;
     UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
-    for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S]), FName(SlotNames[S])));
+    for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S])));
     UStaticMesh::FBuildMeshDescriptionsParams Params;
     Params.bMarkPackageDirty = false;
     Params.bCommitMeshDescription = false;

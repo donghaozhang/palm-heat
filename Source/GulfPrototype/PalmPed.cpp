@@ -5,6 +5,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmAction.h"
 #include "GulfCharacter.h"
 #include "PalmMelee.h"
+#include "PalmPopulation.h"
 #include "PalmVehicle.h"
 
 #include "PalmMapBeachWk.h"
@@ -112,10 +113,24 @@ void APalmPed::Alarm(const FVector& Location)
     ReplyState = EReplyState::None;
     FVector Away=(GetActorLocation()-Location).GetSafeNormal2D();
     if (Away.IsNearlyZero()) Away=Along;
+    if (FleeLeft<=0.f) { LastPosition=GetActorLocation(); ThinkTimer=.37f; }
     bFollowing=false; FleeLeft=6.f+Index%7; Phase=0.f;
-    Goal=GetActorLocation()+Away*(1300.f+Index%7*115.f);
+    const float Pace=360.f+(Index%6)*18.f;      // a run, not the jog he had: nobody jogs away from gunfire
+    GetCharacterMovement()->MaxWalkSpeed=Pace;
+    Goal=GetActorLocation()+Away*FMath::Min(FleeLeft*Pace,3500.f);
+}
 
-    GetCharacterMovement()->MaxWalkSpeed=430.f*UPalmMotionLibrary::ActivePlan().SprintSpeed/690.f;
+bool APalmPed::Scream(float Delay)
+{
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (!IsAvailable() || Now<QuietUntil) return false;
+    QuietUntil=Now+FMath::FRandRange(6.f,8.f);
+    FTimerHandle Later;
+    GetWorldTimerManager().SetTimer(Later,FTimerDelegate::CreateWeakLambda(this,[this]
+    {
+        if (IsAvailable()) PalmAction::Sound(this,Index<40?TEXT("ped_scream_m"):TEXT("ped_scream_f"),.32f);
+    }),Delay,false);
+    return true;
 }
 
 void APalmPed::Speak(AGulfCharacter* Hero,bool bFriendly)
@@ -242,6 +257,8 @@ void APalmPed::Decide(float Step)
         if (!bChasing && PalmWantedNow::On())
             UE_LOG(LogTemp,Display,TEXT("PALM_WANTEDNOW chase officer=%d role=%s dist %.0f level %d frame %llu t=%.3f"),Index,
                 Role==EPalmRole::Swat?TEXT("swat"):TEXT("officer"),Dist,Level,(unsigned long long)GFrameCounter,GetWorld()->GetTimeSeconds());
+        if ((!bChasing && Dist<4500.f) || Dist<2000.f)
+            if (auto* Pop=APalmPopulation::Find(GetWorld()); Pop && Pop->MayShout()) PalmAction::Sound(this,Role==EPalmRole::Swat?TEXT("swat_shout"):TEXT("cop_shout"),Role==EPalmRole::Swat?.4f:.6f);
         bChasing=true; Phase=0.f; Goal=Hero->IsSearching()?Hero->GetLastKnownPosition():Target;
 
         GetCharacterMovement()->MaxWalkSpeed=(Role==EPalmRole::Swat?500.f:450.f)*UPalmMotionLibrary::ActivePlan().SprintSpeed/690.f;
@@ -275,6 +292,8 @@ void APalmPed::Decide(float Step)
         ReplyState = EReplyState::None;
         FleeLeft-=Step;
         if (FleeLeft<=0.f) NextStop();
+        else if (FVector::DistSquared2D(P,LastPosition)<FMath::Square(20.f))        // something is in his way: along it, not against it
+            Goal=P+(Goal-P).GetSafeNormal2D().RotateAngleAxis(Index%2?60.f:-60.f,FVector::UpVector)*FMath::Min(FleeLeft*GetCharacterMovement()->MaxWalkSpeed,3500.f);
     }
     else if (ReplyState != EReplyState::None)
     {

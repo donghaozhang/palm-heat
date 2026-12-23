@@ -24,6 +24,7 @@ constexpr FCarry Carry[] = { { 900.f, 2600.f, 10 }, { 900.f, 5000.f, 8 }, { 300.
     { 2500.f, 60000.f, 6 } };
 
 const TCHAR* const Often[] = {
+    TEXT("explosion_small"),
     TEXT("pistol_shot"), TEXT("pistol_reload"), TEXT("smg_shot"), TEXT("smg_reload"), TEXT("shotgun_shot"), TEXT("shotgun_reload"),
     TEXT("rifle_shot"), TEXT("rifle_reload"), TEXT("revolver_shot"), TEXT("revolver_reload"), TEXT("rocket_launch"), TEXT("grenade_throw"),
     TEXT("explosion_big"), TEXT("body_fall"), TEXT("punch_hit"), TEXT("pain_m"), TEXT("pain_f"), TEXT("greet_m"), TEXT("greet_f"),

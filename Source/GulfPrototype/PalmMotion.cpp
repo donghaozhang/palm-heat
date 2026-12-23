@@ -1162,6 +1162,11 @@ void UPalmMotionLibrary::LoadFamily(FName Family, const FPalmMotionPlan& Plan, c
         {
             UAnimSequence* Sequence = Clip.Sequence.LoadSynchronous();
             Loaded.Add(Path, Sequence);
+
+            // This library is a class default object. Packaged builds keep those in a pool that garbage collection does not
+            // scan, so Loaded alone does not keep a clip alive, and FPalmLead only has a raw pointer to it: the start, stop
+            // and turn clips were freed and the next step crashed in FPalmMotionProxy::PreUpdate.
+            if (Sequence) Sequence->AddToRoot();
             if (!Sequence || Sequence->GetSkeleton() != Skeleton || Sequence->IsValidAdditive())
                 UE_LOG(LogTemp, Warning, TEXT("Palm motion requires a full-body sequence on the leader skeleton: %s"), *Path.ToString());
         }

@@ -23,6 +23,7 @@
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
 //   say text                     a line for the log
 //   repeat 3 ... end             the steps between them, three times
+#include "GulfCharacter.h"
 #include "PalmMap.h"
 
 #if WITH_EDITOR
@@ -296,6 +297,9 @@ private:
         {
             PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
             if (Cast<APalmVehicle>(PC.GetPawn())) UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: he is still in the car"), Step.Line);
+            // The three grenades he begins with: the parts of a string of scripts before this one have thrown them.
+            if (auto* Hero = Cast<AGulfCharacter>(PC.GetPawn()))
+                while (Hero->GetGrenades() < 3) Hero->AddPickup(TEXT("ammo"));
             // Knocked out here and let out of the clinic: the game's own way back, so nothing in here has to know what a new life resets.
             UGameplayStatics::ApplyDamage(PC.GetPawn(), 1.e6f, nullptr, nullptr, nullptr);
             Until = Now + 5.5;

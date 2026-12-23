@@ -26,6 +26,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "NiagaraComponent.h"
@@ -51,6 +52,14 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
+
+// 5.9 moved Cascade into a plugin and its emitter calls with it; UGameplayStatics only forwards them until they are removed.
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
+using FPalmEmitters = UGameplayStatics;
+#else
+#include "CascadeFunctionLibrary.h"
+using FPalmEmitters = UCascadeFunctionLibrary;
+#endif
 
 #ifndef PALM_BLASTFX_TESTS
 #define PALM_BLASTFX_TESTS 0
@@ -954,7 +963,7 @@ UFXSystemComponent* APalmBlastFxActor::Start(const FPalmBlastFxPiece& Piece, con
         UParticleSystemComponent* P = nullptr;
         if (bAttach)
         {
-            P = UGameplayStatics::SpawnEmitterAttached(Pack, Root, NAME_None, Placed.GetLocation(), Placed.Rotator(), Placed.GetScale3D(),
+            P = FPalmEmitters::SpawnEmitterAttached(Pack, Root, NAME_None, Placed.GetLocation(), Placed.Rotator(), Placed.GetScale3D(),
                 EAttachLocation::KeepRelativeOffset, true, EPSCPoolMethod::None, false);
             if (P && Piece.bUpright) P->SetUsingAbsoluteRotation(true);
         }
@@ -963,7 +972,7 @@ UFXSystemComponent* APalmBlastFxActor::Start(const FPalmBlastFxPiece& Piece, con
             FTransform World = Placed * Frame;
 
             if (Piece.bUpright) World.SetRotation(FQuat(FRotator(0.f, Piece.Turn.Yaw, 0.f)));
-            P = UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), Pack, World, true, EPSCPoolMethod::None, false);
+            P = FPalmEmitters::SpawnEmitterAtLocation(GetWorld(), Pack, World, true, EPSCPoolMethod::None, false);
         }
         if (!P) return nullptr;
 

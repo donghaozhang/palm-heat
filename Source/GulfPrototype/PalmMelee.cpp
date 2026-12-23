@@ -20,6 +20,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"
 #include "Sound/SoundBase.h"
 
@@ -49,6 +50,7 @@ struct FPalmFightState
     int32 Taken = 0, Falls = 0, Stood = 0;
     float LastStagger = 0.f;
     ~FPalmFightState();
+    static FPalmFightState& Of(APalmPed& P);
 };
 
 namespace
@@ -172,7 +174,7 @@ USoundBase* LoadMeleeCue(const FString& Name)
     return FPackageName::DoesPackageExist(Package) ? LoadObject<USoundBase>(nullptr, *(Package + TEXT(".") + Name)) : nullptr;
 }
 
-bool MeleeSeen(UWorld& World, const FVector& Place, const AActor* Body, float Beyond)
+bool MeleeSeen(const UWorld& World, const FVector& Place, const AActor* Body, float Beyond)
 {
     const APlayerController* PC = World.GetFirstPlayerController();
     const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
@@ -199,6 +201,18 @@ FPalmFightState::~FPalmFightState()
     if (Mode != EMode::None) --GMeleeLive;
 }
 
+FPalmFightState& FPalmFightState::Of(APalmPed& P)
+{
+    if (!P.FightPort.IsValid())
+    {
+        P.FightPort = MakeShared<FPalmFightState>();
+        P.FightPort->Ped = &P;
+        GMeleeStates.RemoveAll([](const TWeakPtr<FPalmFightState>& Old) { return !Old.IsValid(); });
+        GMeleeStates.Add(P.FightPort);
+    }
+    return *P.FightPort;
+}
+
 bool FPalmMelee::Enabled()
 {
     if (!GMeleeStartRead)
@@ -217,6 +231,12 @@ bool FPalmMelee::Enabled()
 }
 
 int32 FPalmMelee::RagdollMode() { return GPalmMeleeRagdoll; }
+
+bool FPalmMelee::Seen(const AActor& Body, const FVector& Where)
+{
+    const UWorld* World = Body.GetWorld();
+    return World && MeleeSeen(*World, Where, &Body, GetDefault<UPalmMeleeSettings>()->UnseenBeyond);
+}
 
 void FPalmMelee::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
 {
@@ -264,6 +284,7 @@ TStatId UPalmMeleeWorld::GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(UPa
 void UPalmMeleeWorld::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);
+    if (FPalmMelee::RagdollMode() != 0) Limbs = FPalmRagdoll::Bodies();
     if (FPalmMelee::Enabled()) Load();
 }
 
@@ -550,14 +571,7 @@ bool FPalmFightPort::TakeDamage(APalmPed& P, float Damage, const FDamageEvent& E
         Hero->ReportCrime(P.IsOfficer() ? 55.f : 32.f);
     PalmAction::Sound(&P, P.Index < 40 ? TEXT("pain_m") : TEXT("pain_f"), .65f);
     OutApplied = Applied;
-    if (!P.FightPort.IsValid())
-    {
-        P.FightPort = MakeShared<FPalmFightState>();
-        P.FightPort->Ped = &P;
-        GMeleeStates.RemoveAll([](const TWeakPtr<FPalmFightState>& Old) { return !Old.IsValid(); });
-        GMeleeStates.Add(P.FightPort);
-    }
-    FPalmFightState& S = *P.FightPort;
+    FPalmFightState& S = FPalmFightState::Of(P);
     UCharacterMovementComponent* Move = P.GetCharacterMovement();
     UWorld* World = P.GetWorld();
     ++S.Taken;
@@ -569,39 +583,7 @@ bool FPalmFightPort::TakeDamage(APalmPed& P, float Damage, const FDamageEvent& E
     P.bFollowing = false;
     const bool bFinished = !P.IsAvailable();
     const bool bDown = bFinished || (Set->DownUnder > 0.f && P.Stamina < Set->DownUnder);
-    if (bDown && FPalmMelee::RagdollMode() != 0)
-    {
-        if (S.Mode == FPalmFightState::EMode::Stagger) ReleaseWalker(S, *Move);
-        const FVector Carried = P.GetVelocity();
-        if (S.Body.Begin(P, Carried + GMeleePunch.Direction * Set->KnockSpeed + FVector(0., 0., Set->KnockUp), GMeleePunch.Direction * Set->KnockChest))
-        {
-
-            P.Stamina = 0.f;
-            P.Recovery = 25.f; P.Contact = 0.f; P.bChasing = false; P.FleeLeft = 0.f;
-            SetFightMode(S, FPalmFightState::EMode::Limp);
-            S.LieLeft = bFinished ? Set->DownSeconds : Set->LieSeconds;
-            S.Unseen = 0.f;
-            S.FellHipsZ = float(S.Body.HipsNow().Z);
-            S.bThud = false;
-            S.Order = ++GMeleeOrder;
-            ++S.Falls;
-
-            int32 Limp = 0;
-            FPalmFightState* Oldest = nullptr;
-            for (const TWeakPtr<FPalmFightState>& Weak : GMeleeStates)
-                if (const TSharedPtr<FPalmFightState> Other = Weak.Pin())
-                    if (Other->Mode == FPalmFightState::EMode::Limp)
-                    {
-                        ++Limp;
-                        if (!Oldest || Other->Order < Oldest->Order) Oldest = Other.Get();
-                    }
-            if (Limp > FMath::Max(1, Set->LimpMost) && Oldest && Oldest != &S) Oldest->LieLeft = 0.f;
-            UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE down walker=%s roster=%d limp=1 health=%.0f finished=%d limp_now=%d frame=%llu game_s=%.3f at=%.1f,%.1f,%.1f hips_z=%.1f"),
-                *P.GetName(), P.Index, S.Health, bFinished ? 1 : 0, Limp, (unsigned long long)GFrameCounter, World->GetTimeSeconds(),
-                P.GetActorLocation().X, P.GetActorLocation().Y, P.GetActorLocation().Z, S.FellHipsZ);
-            return true;
-        }
-    }
+    if (bDown && Fall(P, GMeleePunch.Direction * Set->KnockSpeed + FVector(0., 0., Set->KnockUp), GMeleePunch.Direction * Set->KnockChest, GMeleePunch.Hero)) return true;
     if (bFinished)
     {
 
@@ -629,6 +611,42 @@ bool FPalmFightPort::TakeDamage(APalmPed& P, float Damage, const FDamageEvent& E
     SetFightMode(S, FPalmFightState::EMode::Stagger);
     UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE stagger walker=%s roster=%d health=%.0f face_hero=%d frame=%llu game_s=%.3f"),
         *P.GetName(), P.Index, P.Stamina, S.bFaceHero ? 1 : 0, (unsigned long long)GFrameCounter, World->GetTimeSeconds());
+    return true;
+}
+
+bool FPalmFightPort::Fall(APalmPed& P, const FVector& Thrown, const FVector& Chest, AActor* By)
+{
+    if (FPalmMelee::RagdollMode() == 0) return false;
+    const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
+    FPalmFightState& S = FPalmFightState::Of(P);
+    if (S.Mode == FPalmFightState::EMode::Stagger) ReleaseWalker(S, *P.GetCharacterMovement());
+    if (!S.Body.Begin(P, P.GetVelocity() + Thrown, Chest)) return false;
+
+    S.By = By;
+    S.Health = P.Stamina;
+    P.Stamina = 0.f;
+    P.Recovery = 25.f; P.Contact = 0.f; P.bChasing = false; P.FleeLeft = 0.f;
+    SetFightMode(S, FPalmFightState::EMode::Limp);
+    S.LieLeft = S.Health <= 0.f ? Set->DownSeconds : Set->LieSeconds;
+    S.Unseen = 0.f;
+    S.FellHipsZ = float(S.Body.HipsNow().Z);
+    S.bThud = false;
+    S.Order = ++GMeleeOrder;
+    ++S.Falls;
+
+    int32 Limp = 0;
+    FPalmFightState* Oldest = nullptr;
+    for (const TWeakPtr<FPalmFightState>& Weak : GMeleeStates)
+        if (const TSharedPtr<FPalmFightState> Other = Weak.Pin())
+            if (Other->Mode == FPalmFightState::EMode::Limp)
+            {
+                ++Limp;
+                if (!Oldest || Other->Order < Oldest->Order) Oldest = Other.Get();
+            }
+    if (Limp > FMath::Max(1, Set->LimpMost) && Oldest && Oldest != &S) Oldest->LieLeft = 0.f;
+    UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE down walker=%s roster=%d by=%s thrown=%.0f limp=1 health=%.0f limp_now=%d frame=%llu game_s=%.3f at=%.1f,%.1f,%.1f hips_z=%.1f"),
+        *P.GetName(), P.Index, *GetNameSafe(By), Thrown.Size(), S.Health, Limp, (unsigned long long)GFrameCounter, P.GetWorld()->GetTimeSeconds(),
+        P.GetActorLocation().X, P.GetActorLocation().Y, P.GetActorLocation().Z, S.FellHipsZ);
     return true;
 }
 
@@ -703,12 +721,15 @@ bool FPalmFightPort::Tick(APalmPed& P, float Dt)
         if (Set->RiseUnseenOnly != 0)
         {
 
+            // Who is dead does not get up where he fell: somebody new sets out from his place, and nobody may see that either.
             const FVector Hips = S.Body.HipsNow();
-            const bool bSeen = MeleeSeen(*World, Hips, &P, Set->UnseenBeyond) || MeleeSeen(*World, Hips + FVector(0., 0., 60.), &P, Set->UnseenBeyond);
+            const bool bDead = S.Health <= 0.f;
+            const bool bSeen = FPalmMelee::Seen(P, Hips) || FPalmMelee::Seen(P, Hips + FVector(0., 0., 60.)) || (bDead && FPalmMelee::Seen(P, P.Home));
             S.Unseen = bSeen ? 0.f : S.Unseen + Dt;
             if (S.Unseen < Set->UnseenSeconds) return true;
             if (S.Body.Rise(P, P.Motion, 0.f))
             {
+                if (bDead) P.SetActorLocation(P.Home, false, nullptr, ETeleportType::TeleportPhysics);
                 UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE stood_unseen walker=%s roster=%d frame=%llu game_s=%.3f yaw=%.1f lowest_hips_z=%.1f put_back=%d limp_s=%.2f"),
                     *P.GetName(), P.Index, (unsigned long long)GFrameCounter, World->GetTimeSeconds(), P.GetActorRotation().Yaw,
                     S.Body.LowestHips(), S.Body.WasPutBack() ? 1 : 0, S.Body.Seconds());

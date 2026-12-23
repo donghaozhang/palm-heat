@@ -4,6 +4,7 @@
 namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmAction.h"
 #include "GulfCharacter.h"
+#include "PalmMelee.h"
 
 #include "PalmMapBeachWk.h"
 
@@ -267,6 +268,7 @@ void APalmPed::Tick(float Dt)
     if (!IsAvailable())
     {
         Recovery-=Dt;
+        if (Recovery<=0.f && (FPalmMelee::Seen(*this,GetActorLocation()) || FPalmMelee::Seen(*this,Home))) Recovery=.5f;
         if (Recovery<=0.f)
         {
             SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);

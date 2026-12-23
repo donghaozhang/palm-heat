@@ -13,6 +13,10 @@ public class GulfPrototype : ModuleRules
 
         PrivateDependencyModuleNames.AddRange(new[] { "GeometryCollectionEngine", "Chaos", "ChaosSolverEngine", "FieldSystemEngine" });
         PrivateDependencyModuleNames.Add("Niagara");
+#if UE_5_9_OR_LATER
+        // 5.9 moved the Cascade particle classes out of Engine into the Cascade plugin.
+        PrivateDependencyModuleNames.Add("CascadeRuntime");
+#endif
 
         bUseUnity = false;
 

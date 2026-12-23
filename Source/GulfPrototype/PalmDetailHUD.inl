@@ -3,6 +3,7 @@
 #include "Tasks/Task.h"
 #include "PalmCrowd.h"
 #include "PalmPed.h"
+#include "PalmText.h"
 #include "PalmWeaponWheel.h"
 #include "PalmSpriteAtlas.inl"
 
@@ -115,11 +116,16 @@ struct FDetailHUD
     };
     FLabelItem Words(const FString& Label, float X, float Y, float Height, uint32 RGB, float Opacity) const
     {
-        static const auto Face = MakeShared<FCompositeFont>(NAME_None, FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Bold.ttf"),
-                                                           EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+        static const auto Face = []
+        {
+            auto Font = MakeShared<FCompositeFont>(NAME_None, FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Bold.ttf"),
+                                                   EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+            PalmText::AddHan(*Font);
+            return Font;
+        }();
         const float Pixels = Height*Scale;
         FSlateFontInfo Font(Face, FMath::Max(7.f, Pixels*1.05f));
-        FLabelItem Item(Origin + FVector2D(X*Scale,Y*Scale-Pixels*.28f), FText::FromString(Label), Font, Ink(RGB,Opacity));
+        FLabelItem Item(Origin + FVector2D(X*Scale,Y*Scale-Pixels*.28f), FText::FromString(PalmText::T(Label)), Font, Ink(RGB,Opacity));
         Item.Font = GEngine->GetMediumFont();
         return Item;
     }

@@ -189,9 +189,11 @@ void DrawMap()
     if (!Car && Parked)
     {
         const FVector At = Parked->GetActorLocation();
-        const FVector2D Spot = Project(At.X*.01, At.Y*.01);
-        const FVector2D Edge(FMath::Clamp(Spot.X, 136., 856.), FMath::Clamp(Spot.Y, 1620., 2024.));
-        const bool bOnMap = Spot == Edge;
+        // Pulled back along its line from him: to clamp each side by itself would put it into a corner for nearly every direction.
+        const FVector2D Him(496., 1894.), Off = Project(At.X*.01, At.Y*.01) - Him;
+        const double Reach = FMath::Min(360. / FMath::Max(1., FMath::Abs(Off.X)), (Off.Y < 0. ? 274. : 130.) / FMath::Max(1., FMath::Abs(Off.Y)));
+        const bool bOnMap = Reach >= 1.;
+        const FVector2D Edge = Him + Off * FMath::Min(1., Reach);
         const float Size = bOnMap ? 46.f : 40.f;
         if (bScenario) Pin(At.X*.01,At.Y*.01,TEXT("mapcar"));
         else Sprite(TEXT("mapcar"),Edge.X-Size*.5f,Edge.Y-Size*.5f,Size,Size,bOnMap ? 1.f : .75f);      // off the map: at its edge, the way to it

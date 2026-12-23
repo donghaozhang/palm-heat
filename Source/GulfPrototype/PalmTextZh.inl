@@ -74,6 +74,7 @@
     {TEXT("Nice day for a walk."), TEXT("这天气，适合散步。")},
     // In the car
     {TEXT("V  ·  View     C  ·  Look back"), TEXT("V  ·  切换视角     C  ·  向后看")},
+    {TEXT("V  ·  View"), TEXT("V  ·  切换视角")},
     {TEXT("V  ·  View: behind"), TEXT("V  ·  视角：车后")},
     {TEXT("V  ·  View: cabin"), TEXT("V  ·  视角：车内")},
     {TEXT("V  ·  View: hood"), TEXT("V  ·  视角：引擎盖")},

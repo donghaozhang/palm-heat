@@ -58,7 +58,7 @@ FString MeshOf(const FString& In)
     {
         const TCHAR Head = FChar::ToUpper(Word[0]);
         if (Head == TEXT('M')) return FString::Printf(TEXT("SKM_Preset_Male_%02d"), FCString::Atoi(*Word.Mid(1)));
-        if (Head == TEXT('F')) return FString::Printf(TEXT("SKM_Preset_Female_%02d"), FCString::Atoi(*Word.Mid(1)));
+        if (Head == TEXT('F')) return FString::Printf(TEXT("SKM_F_Preset_Female_%02d"), FCString::Atoi(*Word.Mid(1)));
     }
     return Word;
 }

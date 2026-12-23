@@ -100,6 +100,7 @@ flowchart TD
 | --- | --- |
 | `GulfCharacter` | 主角本体：按键、移动、镜头、开枪、扔手雷、通缉、受伤、复活 |
 | `PalmController` | 标题、暂停、设置、地图页，全局按键，两层环境声，按脚下材质挑的脚步声 |
+| `PalmSettings` | 设置页的八行：每行写什么字、按一下变什么、存在哪。存进 `GameUserSettings.ini` 里 `[PalmHeat.` 开头的几段；没动过的一行什么也不存，照工程里的配置来 |
 | `PalmText`、`PalmTextZh.inl` | 界面的两种语言。代码里只写英文，对应的中文加在 `PalmTextZh.inl`；两边的空格数要一致，带数字的句子用 `{0}`。默认中文，`-PalmLang=en` 看英文 |
 | `PalmDetailHUD.inl`、`PlayerDetail.inl`、`MapDetail.inl`、`DashDetail.inl` | 玩的时候屏幕上的界面：血条、小地图、仪表盘。只在 `bScenario` 为真时画的字幕和横幅是录像用的，发布版不画 |
 | `GulfHUD` | 标题、暂停、设置、大地图页、黑幕、死亡字样。里面那套旧的小界面，发布版不画 |
@@ -161,6 +162,7 @@ flowchart TD
 | `PalmPoliceNear` | 警车出动、跟车、绕行、收队，警灯和警笛，也把步行警员从远处挪到你附近。要循环放的声音都用 `UPalmSound::Loop` |
 | `PalmPoliceLook` | 警员的体型和警服 |
 | `PalmPed` | 行人和步行警员。抓人只在这里，警车只跟不抓 |
+| `PalmPoliceFire` | 两颗星起，步行的警员看得见你就站住举枪开火，两次之间跑近一点。你在车里他们不开枪 |
 
 警车不是新造的，是把停在远处的那两辆趁你看不见挪过来，沿着你开过的路线跟。只有特警车被炸毁以后，等星清了、你又走远了看不见，才会在原处补一辆。
 
@@ -261,6 +263,7 @@ flowchart TD
 | 多少分一颗星、多久清星 | `GulfCharacter.cpp` 的 `Thresholds` 和 `ClearTimes` | 开一枪至少一颗星，打火箭至少两颗，写在 `PalmWantedNow::Least`。改 `Public/ph/Heat.h` 没用 |
 | 塔楼放在哪 | `DefaultPalmMapBeachLot.ini` 的 `Origin` 和 `Yaw` | `DefaultPalmHotelBlock.ini` 里同名的会被它盖掉 |
 | 多近、多久会被抓 | `PalmPed.cpp` 里调 `Arrest` 的那几行 | |
+| 警察开枪有多准、多疼 | `PalmPoliceFire.cpp` 开头那几个常量 | 不想让他们开枪，在设置页里改，或者 `palm.PoliceShoot 0`。你六秒没挨打会慢慢回血，回到 50 为止，写在 `GulfCharacter.cpp` 的 `Tick` |
 | 车的极速、加速、刹车 | 摩托、重车、跑车在 `PalmRoadDynamics.cpp` 的 `Configure`，普通车在 `PalmRoadDynamics.h` | 特警车还要和 `-PalmPoliceSwatTop=`、`-PalmPoliceSwatMotor=`、`-PalmPoliceSwatBrake=` 比，取大的 |
 | 加一种新车 | `PalmVehicleData.inl` | 还要在 `PalmVehicleSeats.inl` 里加一行座位，漏了就选不出车门，上不了车 |
 | 普通警车追人的速度 | `DefaultPalmPoliceNear.ini` 的 `Top` | 不会超过那辆车自己的极速 |

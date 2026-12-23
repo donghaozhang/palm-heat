@@ -7,9 +7,11 @@
 #include "PalmMotion.h"
 #include "PalmSound.h"
 #include "PalmGroundFinish.h"
+#include "PalmImpactFeedback.h"
 #include "PalmVehicle.h"
 #include "PalmWeaponWheel.h"
 #include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/InputComponent.h"
@@ -20,7 +22,7 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Sound/SoundBase.h"
+#include "Sound/SoundWave.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ConfigCacheIni.h"
@@ -68,10 +70,13 @@ void APalmController::BeginPlay()
 {
     Super::BeginPlay();
     if (!IsLocalController()) return;
-    Ambience=NewObject<UAudioComponent>(this);
-    Ambience->bAutoActivate=false;
-    Ambience->bAllowSpatialization=false;
-    Ambience->RegisterComponent();
+    for(TObjectPtr<UAudioComponent>* Channel : {&Ambience,&AmbienceBefore,&Air,&AirBefore})
+    {
+        *Channel=NewObject<UAudioComponent>(this);
+        (*Channel)->bAutoActivate=false;
+        (*Channel)->bAllowSpatialization=false;
+        (*Channel)->RegisterComponent();
+    }
     GConfig->GetInt(TEXT("PalmHeat.Audio"), TEXT("AmbiencePercent"), AmbiencePercent, GGameUserSettingsIni);
     AmbiencePercent=FMath::Clamp(AmbiencePercent,0,100);
     ApplyLight();
@@ -235,15 +240,42 @@ USoundBase* APalmController::Sound(FName Name)
     if(auto* Item=Sounds.Find(Name)) return *Item;
     FString Id=Name.ToString();
     USoundBase* Asset=LoadObject<USoundBase>(nullptr,*(TEXT("/Game/PalmHeat/Audio/")+Id+TEXT(".")+Id));
+    if(auto* Wave=Cast<USoundWave>(Asset)) Wave->bLooping=true;         // cut to loop, but not marked so
     Sounds.Add(Name,Asset);
     return Asset;
 }
-void APalmController::SetLoop(UAudioComponent* Channel,FName& Previous,FName Desired,float Volume)
+/** What a step sounds like where he stands. */
+static const TCHAR* StepSound(const ACharacter& Hero)
 {
-    if(!Channel) return;
-    if(Previous!=Desired) { Channel->Stop(); Channel->SetSound(Sound(Desired)); Previous=Desired; }
+    const FVector Feet=Hero.GetActorLocation()-FVector(0,0,Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+    if(Feet.Z<-506. && PalmMap::Of(Hero.GetWorld()).bBeachSea) return TEXT("footstep_water");
+    FHitResult Floor;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmStep),true,&Hero);        // the triangle he stands on tells the material
+    Params.bReturnFaceIndex=true;
+    if(!Hero.GetWorld()->LineTraceSingleByObjectType(Floor,Feet+FVector(0,0,30),Feet-FVector(0,0,60),FCollisionObjectQueryParams(ECC_WorldStatic),Params)) return TEXT("footstep_concrete");
+    switch(UPalmImpactFeedback::GroundOf(Floor))
+    {
+    case EPalmGround::Asphalt: return TEXT("footstep_asphalt");
+    case EPalmGround::Sand: return TEXT("footstep_sand");
+    case EPalmGround::Grass: return TEXT("footstep_grass");
+    case EPalmGround::Wood: return TEXT("footstep_wood");
+    case EPalmGround::Metal: return TEXT("footstep_metal");
+    case EPalmGround::Water: return TEXT("footstep_water");
+    default: return TEXT("footstep_concrete");
+    }
+}
+void APalmController::SetLoop(TObjectPtr<UAudioComponent>& Channel,TObjectPtr<UAudioComponent>& Before,FName& Previous,FName Desired,float Volume)
+{
+    if(!Channel || !Before) return;
+    if(Previous!=Desired && !Before->IsPlaying())       // one change at a time, or it flutters along the border of two places
+    {
+        Swap(Channel,Before);
+        Before->FadeOut(1.5f,0.f);
+        Channel->SetSound(Sound(Desired));
+        Previous=Desired;
+    }
     Channel->SetVolumeMultiplier(Volume*AmbiencePercent*0.01f);
-    if(!Desired.IsNone() && Channel->Sound && !Channel->IsPlaying()) Channel->Play();
+    if(Channel->Sound && !Channel->IsPlaying()) Channel->FadeIn(1.5f);
 }
 void APalmController::PlayerTick(float DeltaTime)
 {
@@ -271,12 +303,17 @@ void APalmController::UpdateAudio(float Seconds)
         Zone==TEXT("PALM PARK") || Zone==TEXT("SOUTH POINTE PARK") ? TEXT("amb_park") :
         Zone==TEXT("BACK ALLEY") ? TEXT("amb_alley_hum") : TEXT("amb_city_traffic");
     APalmVehicle* Vehicle=Cast<APalmVehicle>(GetPawn());
-    SetLoop(Ambience,AmbientName,Ambient,Vehicle ? .18f : .37f);
+    SetLoop(Ambience,AmbienceBefore,AmbientName,Ambient,Vehicle ? .18f : .37f);
+    // By night neither people nor gulls are at the water.
+    const bool bWater=Zone==TEXT("ATLANTIC OCEAN") || Zone==TEXT("SUNSET PIER") || Zone==TEXT("MARINA") || Zone==TEXT("BISCAYNE BAY");
+    const FName Over = Zone.IsEmpty() || Zone==TEXT("BACK ALLEY") ? FName(NAME_None) : LightPhase==2 ? TEXT("amb_palm_wind") :
+        Zone==TEXT("SOUTH BEACH") ? TEXT("amb_beach_crowd") : bWater ? TEXT("amb_seagulls") : TEXT("amb_palm_wind");
+    SetLoop(Air,AirBefore,AirName,Over,Vehicle ? .08f : .17f);
     if(auto* Hero=Cast<AGulfCharacter>(GetPawn()); Hero && Hero->GetCharacterMovement()->IsMovingOnGround()){
         const float Speed=Hero->GetVelocity().Size2D(); WalkClock+=Speed*Seconds;
         if(Speed>35 && WalkClock>155) {
             WalkClock=0;
-            UPalmSound::Play(this,Zone==TEXT("SOUTH BEACH")?TEXT("footstep_sand"):TEXT("footstep_concrete"),Hero->GetActorLocation(),.28f);
+            UPalmSound::Play(this,StepSound(*Hero),Hero->GetActorLocation(),.28f);
         }
     }
 }

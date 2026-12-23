@@ -221,6 +221,7 @@ void AGulfHUD::DrawHUD()
     if (Detailed)
     {
         Detail->Draw(*this, *Canvas, *PC);
+        if (!PalmClipLook()) LauncherReticle(W,H,WheelScale);
         WeaponWheel(W,H,WheelScale);
         return;
     }

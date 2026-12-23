@@ -71,16 +71,32 @@ namespace PalmHN
         double Born = 0., Still = 0., HingeUntil = 0., PassUntil = 0.;
         double Size = 0.;
         double BreakAt = 0.;            // it hit something hard then and is to be split
+        double Lay = 0.;                // since when it lies
+        int32 Heap = -1;                // the one that draws it while it lies
+        int32 Seed = 0, Hits = 0;       // its look: how dusty each piece of it is, and the soot of so many hits
         int32 Puffs = 0;
         bool bLive = true;
         bool bSolid = false; double LetUntil = 0., Wide = -1.; FVector Lies = FVector::ZeroVector;
     };
+    // The blocks that lie in the same cube of 5 m are drawn as one mesh. A house leaves thousands of them, and drawn one by one they cost more than
+    // the rest of the street; in every other way each stays a body of its own.
+    struct FHeap { TArray<int32> Bodies; TWeakObjectPtr<UStaticMeshComponent> Part; bool bStale = false; };
     // What comes off in one lump: where its middle is, how fast it goes and turns, and how long it passes through the rest. Since: when it came
     // off, if it is made some frames later; it then starts from where it would have been by now.
     struct FLoose { TArray<int32> Pieces; FVector Rest, V, W; double Pass = 0., Since = 0.; FTransform At; };
     struct FFallGroup { TArray<int32> Pieces; double At = 0.; FVector Hinge = FVector::ZeroVector; FVector HingeAxis = FVector::ZeroVector; bool bHinge = false; double HingeFor = 0.; bool bLean = false; };
     struct FHit { FVector At; double Reach; double When; };
-    struct FCrumb { FVector X, V, W, From; FQuat Q; FVector3f S; int32 Kind; int32 Slot; int32 Bounces; bool bLive; };
+    struct FCrumb
+    {
+        FVector X, V, W, From;          // From: as far as it has looked for what is in its way
+        FQuat Q;
+        FVector3f S;
+        int32 Kind = 0, Slot = 0, Bounces = 0;
+        bool bLive = false, bMeets = false;
+        double Left = 0.;               // seconds until it is at Meets, or has to look again
+        FVector Meets = FVector::ZeroVector, Normal = FVector::UpVector;
+        TWeakObjectPtr<const UPrimitiveComponent> On;       // what it hit last: what it lies on
+    };
     struct FCrack { TArray<FVector> P; TArray<float> W; FVector N; };
     struct FPuff { double At; FVector Where; float Scale; int32 Kind; float For; };
 }
@@ -145,10 +161,10 @@ protected:
     void Tidy(double Now);
 
     FVector Rough(const FVector& P, const PalmHN::FPart& Part, ELayer Layer) const;
-    float SootAt(const FVector& P) const;
+    float SootAt(const FVector& P, int32 Of = MAX_int32) const;
     // A part of the house is made in two halves: its triangles and its shapes on all threads at once (Emit, Shape and what FPalmHNCast does),
     // and on the game thread only what has to be done there (Finish, and the component).
-    void Emit(FPalmHNMesh& Out, const PalmHN::FPiece& Piece, const FVector& Origin, float Dust, bool bPose) const;
+    void Emit(FPalmHNMesh& Out, const PalmHN::FPiece& Piece, const FVector& Origin, float Dust, bool bPose, int32 OfHits = MAX_int32) const;
     TSharedPtr<PalmHN::FSolid> Shape(const PalmHN::FPiece& Piece, const FVector& Origin, double Shrink) const;
     UStaticMesh* Finish(FPalmHNCast& In, bool bTraced);
     UStaticMesh* Finish(const FPalmHNMesh& In);
@@ -160,6 +176,11 @@ protected:
     void PassFor(int32 BodyIndex, double Seconds);
     void Split(int32 BodyIndex, TArray<PalmHN::FLoose>& Into);
     void TendBodies(double Now, float Dt);
+    void Wake(int32 BodyIndex, double Now);
+    void Pile(double Now);
+    void Discard(UStaticMeshComponent* Part);
+    void Sweep();
+    void Unpile(int32 HeapIndex);
 
     static bool Recorded();
     void CarryHim(double Now);
@@ -187,6 +208,10 @@ protected:
     TArray<PalmHN::FBatch> Batches;
     TMap<FString, int32> BatchNames;
     TArray<PalmHN::FBody> Bodies;
+    TArray<PalmHN::FHeap> Heaps;
+    TArray<TArray<int32>> ToPile;       // who shall lie in one heap, the fullest places last
+    TArray<TPair<TWeakObjectPtr<UStaticMesh>, uint64>> Dead;    // meshes nobody shows any more, and the frame they went in
+    double PileAt = 0.;
     TArray<PalmHN::FFallGroup> Falls;
     TArray<PalmHN::FLoose> Coming;      // broken out by a hit and not made yet, the largest last: they are the next
     TArray<PalmHN::FHit> Hits;
@@ -199,6 +224,8 @@ protected:
     FRandomStream Rng;
     bool bBuilt = false;
     double Limit = 1., CrumbsWakeUntil = 0.;
+    int32 OldCrumb = 0;                 // where to look for one that may fly again
+    int32 Moving = 0;                   // blocks in motion, in the last frame
     int32 LookAt = 0, Splits = 0, MadeBodies = 0, PuffsMade = 0;
     int32 NextStep = 0;                 // what the last hit still has to do, see FollowUp; 0: nothing
     uint64 LastStep = 0;

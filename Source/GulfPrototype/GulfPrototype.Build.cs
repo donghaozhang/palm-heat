@@ -1,3 +1,4 @@
+using System.IO;
 using UnrealBuildTool;
 
 public class GulfPrototype : ModuleRules
@@ -23,5 +24,12 @@ public class GulfPrototype : ModuleRules
         PrivateDependencyModuleNames.Add("Landscape");
 
         PrivateDependencyModuleNames.AddRange(new[] { "MeshDescription", "StaticMeshDescription", "PhysicsCore" });
+
+        // The tables of the bought map: your own measurements (a folder git ignores) are found before the samples of the same names.
+        foreach (string Folder in new[] { "Measured", "Samples" })
+        {
+            string Tables = Path.Combine(ModuleDirectory, Folder);
+            if (Directory.Exists(Tables)) PrivateIncludePaths.Add(Tables);
+        }
     }
 }

@@ -19,9 +19,9 @@ class GULFPROTOTYPE_API APalmPed : public ACharacter
 public:
     APalmPed();
     bool InitializePed(int32 Preset, EPalmRole Role, FVector Along, AGulfCharacter* Hero);
+    bool Scream(float Delay);                   // false: he has only just done so
     void Alarm(const FVector& Location);
     void Resettle(const FVector& Place, const FVector& Way);
-    bool Scream(float Delay);                   // false: he has only just done so
     void Speak(AGulfCharacter* Hero, bool bFriendly);
     virtual void Tick(float DeltaSeconds) override;
     virtual float TakeDamage(float Value, const FDamageEvent& Event, AController* Source, AActor* Causer) override;

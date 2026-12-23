@@ -115,9 +115,10 @@ TAutoConsoleVariable<float> CVarWindShrubs(TEXT("palm.Map.Wind.Shrubs"), 20.f, T
 FVector2f WindWanted() { return 100.f * FVector2f(CVarWindPalms.GetValueOnGameThread(), CVarWindShrubs.GetValueOnGameThread()); }
 
 // What draws the part takes no new distance: only one that is made afterwards reads it.
+// The strings of lights round the trunks lie in the palms' folder: they sway as far away as the trunk does, or they would hang beside it.
 void StopWind(UStaticMeshComponent& Part, const FVector2f& Far)
 {
-    const int32 Cm = FMath::RoundToInt32(KindIndex().Contains(Part.GetStaticMesh()->GetFName()) ? Far.X : Far.Y);
+    const int32 Cm = FMath::RoundToInt32(Part.GetStaticMesh()->GetPathName().Contains(TEXT("/PalmTrees/")) ? Far.X : Far.Y);
     if (Part.WorldPositionOffsetDisableDistance == Cm) return;
     Part.SetWorldPositionOffsetDisableDistance(Cm);
     Part.MarkRenderStateDirty();

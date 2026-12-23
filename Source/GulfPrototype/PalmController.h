@@ -46,6 +46,7 @@ private:
     int32 MenuRow = 0;
     int32 AmbiencePercent = 100;
     bool bOverlay = true;
+    bool bHadFocus = false;
     float AudioClock = 0.f, WalkClock = 0.f;
     void StartPlay();
     void MenuUp();

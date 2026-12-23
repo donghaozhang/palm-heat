@@ -5,6 +5,7 @@
 #include "PalmMap.h"
 #include "PalmVehicle.h"
 #include "GulfCharacter.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -78,6 +79,10 @@ TAutoConsoleVariable<float> CVarWalkStroll(TEXT("palm.Walk.Stroll"), 0.f,
     TEXT("free strips of the main strip's two pavements, up to that many cm long (9000 = 90 m), to and fro; he begins at the point of it nearest to the middle of the first picture. ")
     TEXT("0 = the old stretches (the default). Read when the population is made; start switch -PalmWalkStroll=."));
 
+TAutoConsoleVariable<int32> CVarWalkFollow(TEXT("palm.Walk.Follow"), 1,
+    TEXT("The Beach City map: 1 = the people go with the player: whoever he has left far behind walks on near him, always put there out of his sight; 0 = everybody stays where the start put him. ")
+    TEXT("Start switch -PalmWalkFollow=."));
+
 TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
     TEXT("The Beach City map: 1 = people run to the side before the player's car reaches them, some of them too late; 0 = they walk on as if it were not there."));
 
@@ -85,6 +90,11 @@ bool GActive = false, GRosterEnded = false, GReadySaid = false, GRingSaid = fals
 int32 GCount = 60, GPlan = 1, GCensusNo = 0, GNotMade = 0;
 double GNextCensus = -1.;
 constexpr double kKeepApart = 150.;
+
+double GNextMove = 0., GLastMove = 0.;
+int32 GMoveFrom = 0, GMoved = 0;
+constexpr double kSight = 20000.;               // a little more than the distance at which a walker is no longer drawn
+constexpr double kLeftBehind = 15000., kRound = 12000., kNearest = 3500.;
 
 struct FAssign
 {
@@ -168,6 +178,24 @@ double SegmentsApart2D(const FVector& A0, const FVector& A1, const FVector& B0, 
 float LongestExtent(EPalmRole Role)
 {
     return FMath::Max(ExtentFor(Role, 4), ExtentFor(Role, 0));
+}
+
+struct FBeat { FVector P, Dir; float Extent; int32 Kind; };
+
+// One of the table's free strips, cut into ways of up to so many centimetres, 3 m apart.
+TArray<FBeat> Cut(const FWalkStrip& S, double Longest)
+{
+    TArray<FBeat> Out;
+    const FVector A0(S.X0, S.Y0, S.Z0), A1(S.X1, S.Y1, S.Z1);
+    const double L = FVector::Dist2D(A0, A1);
+    const double Use = L - 60.;
+    if (Use < 1360.) return Out;
+    const int32 N = FMath::Max(1, FMath::CeilToInt32((Use + 300.) / (Longest + 300.)));
+    const double Each = (Use - 300. * (N - 1)) / N;
+    if (Each < 1360.) return Out;
+    for (int32 K = 0; K < N; ++K)
+        Out.Add({A0 + (A1 - A0) * ((30. + K * (Each + 300.) + Each * .5) / L), (A1 - A0).GetSafeNormal2D(), float(Each * .5), kStrollKind});
+    return Out;
 }
 
 void BuildPlan(const FVector& Start, float StartYaw, float FirstRun, float FillNear, float Stroll, int32 Total)
@@ -272,21 +300,13 @@ void BuildPlan(const FVector& Start, float StartYaw, float FirstRun, float FillN
         for (const FWalkStrip& S : Strips)
         {
             if (S.Tier != 0 && S.Tier != 1) continue;
-            const FVector A0(S.X0, S.Y0, S.Z0), A1(S.X1, S.Y1, S.Z1);
-            const double L = FVector::Dist2D(A0, A1);
-            const double Use = L - 60.;
-            if (Use < 1360.) continue;
-            const int32 N = FMath::Max(1, FMath::CeilToInt32((Use + 300.) / (double(Stroll) + 300.)));
-            const double Each = (Use - 300. * (N - 1)) / N;
-            if (Each < 1360.) continue;
-            const FVector Dir = (A1 - A0).GetSafeNormal2D();
-            for (int32 K = 0; K < N; ++K)
+            for (const FBeat& Beat : Cut(S, Stroll))
             {
                 FStrollWay W;
-                W.Extent = float(Each * .5);
-                W.P = A0 + (A1 - A0) * ((30. + K * (Each + 300.) + Each * .5) / L);
-                W.Dir = Dir;
-                W.Stand = W.P + Dir * FMath::Clamp(FVector::DotProduct(Centre - W.P, Dir), -double(W.Extent) + 60., double(W.Extent) - 60.);
+                W.Extent = Beat.Extent;
+                W.P = Beat.P;
+                W.Dir = Beat.Dir;
+                W.Stand = W.P + W.Dir * FMath::Clamp(FVector::DotProduct(Centre - W.P, W.Dir), -double(W.Extent) + 60., double(W.Extent) - 60.);
                 W.Strip = S.Id;
                 W.bTaken = false;
                 Strolls.Add(W);
@@ -460,6 +480,106 @@ void MakeWay(const UWorld* World)
     }
 }
 
+bool Sees(const APlayerController* PC, const FVector& Body)
+{
+    const APlayerCameraManager* Camera = PC->PlayerCameraManager;
+    if (!Camera) return true;
+    const FVector Eye = Camera->GetCameraLocation(), To = Body - Eye;
+    const double Away = To.Size(), Half = FMath::DegreesToRadians(FMath::Min(Camera->GetFOVAngle() * .5 + 8., 90.));
+    if (Away > kSight || (Away > 400. && FVector::DotProduct(To, Camera->GetCameraRotation().Vector()) < Away * FMath::Cos(Half))) return false;
+    const FVector Beside = FVector(-To.Y, To.X, 0.).GetSafeNormal() * 35.;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBeachWalkSight), false);
+    for (const double Up : {-60., 10., 75.})
+        for (const double Side : {-1., 0., 1.})
+            if (!PC->GetWorld()->LineTraceTestByObjectType(Eye, Body + Beside * Side + FVector(0., 0., Up), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return true;
+    return false;
+}
+
+// Every way a walker can have: all free strips of the city for everybody, the stands on the sand and on the terraces for those who belong there.
+const TArray<FBeat>& Beats()
+{
+    static const TArray<FBeat> All = []
+    {
+        TArray<FBeat> Out;
+        for (const FWalkStrip& S : Strips) Out.Append(Cut(S, 4500.));
+        for (const EPalmRole Role : {EPalmRole::Beachgoer, EPalmRole::Waiter})
+            for (const FMark& M : Marks)
+            {
+                if (M.Kind != KindFor(Role)) continue;
+                const FVector Dir = FRotator(0.f, M.Yaw, 0.f).Vector();
+                Out.Add({FVector(M.X, M.Y, M.Z) + Dir * (Role == EPalmRole::Beachgoer ? 110. : 85.), Dir, ExtentFor(Role, 0), M.Kind});
+            }
+        return Out;
+    }();
+    return All;
+}
+
+// He takes the people along: twice a second one of those he has left behind is put on the free way nearest to him, or when he drives to where he will be in
+// some seconds, and walks on there. Neither the old place nor the new one may be in his sight.
+void Follow(UWorld* World)
+{
+    const double Now = World->GetTimeSeconds();
+    const APlayerController* PC = World->GetFirstPlayerController();
+    const APawn* Him = PC ? PC->GetPawn() : nullptr;
+    if (!Him || !GRosterEnded || Now < GNextMove) return;
+    GNextMove = Now + .5;
+    const FVector At = Him->GetActorLocation();
+    if (GMoved > 0 && Now > GLastMove + 5.)
+    {
+        int32 Near = 0;
+        for (const FKnown& K : GKnown) if (K.Ped.IsValid() && FVector::DistSquared2D(K.Ped->GetActorLocation(), At) < FMath::Square(kRound)) ++Near;
+        UE_LOG(LogTemp, Display, TEXT("PALM_WALK_FOLLOW t=%.1f moved=%d him=(%.0f,%.0f) people within %.0f m: %d of %d"), Now, GMoved, At.X, At.Y, kRound / 100., Near, GKnown.Num());
+        GMoved = 0;
+    }
+
+    const APalmVehicle* Car = Cast<APalmVehicle>(Him);
+    const FVector Speed = Car ? Car->GetActorForwardVector() * Car->GetSignedSpeed() : Him->GetVelocity();
+    const FVector Round = At + (Speed * 8.).GetClampedToMaxSize2D(kSight);
+    FKnown* Who = nullptr;
+    for (int32 N = 0; N < GKnown.Num() && !Who; ++N)
+    {
+        GMoveFrom = (GMoveFrom + 1) % GKnown.Num();
+        FKnown& K = GKnown[GMoveFrom];
+        if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
+        const FVector P = K.Ped->GetActorLocation();
+        if (FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(kLeftBehind) && !Sees(PC, P)) Who = &K;
+    }
+    if (!Who) return;
+
+    struct FOffer { double Far; const FBeat* Beat; };
+    TArray<FOffer> Offers;
+    for (const FBeat& B : Beats())
+    {
+        const double Far = FVector::DistSquared2D(B.P, Round);
+        if (Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(kNearest) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role))) Offers.Add({Far, &B});
+    }
+    Offers.Sort([](const FOffer& A, const FOffer& B) { return A.Far < B.Far; });
+
+    APalmPed* Ped = Who->Ped.Get();
+    const auto IsFree = [Who](const FBeat& B)
+    {
+        for (const FKnown& K : GKnown)
+            if (&K != Who && SegmentsApart2D(B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent, K.Home - K.Along * K.Extent, K.Home + K.Along * K.Extent) < kKeepApart) return false;
+        return true;
+    };
+    int32 InSight = 0;
+    for (const FOffer& Offer : Offers)
+    {
+        const FBeat& B = *Offer.Beat;
+        if (!IsFree(B)) continue;
+        const FVector Place = PalmAction::Floor(World, B.P, 94.f, Ped);
+        if (Sees(PC, Place)) { if (++InSight < 12) continue; else break; }
+        if (FMath::Abs(Place.Z - 94. - B.P.Z) > 60.
+            || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) continue;
+        Who->Home = Who->Last = Who->Prev = Place;
+        Who->Along = FVector::DotProduct(Round - Place, B.Dir) < 0. ? -B.Dir : B.Dir;
+        Who->Extent = B.Extent; Who->Kind = B.Kind;
+        Ped->Resettle(Place, Who->Along);
+        ++GMoved; GLastMove = Now;
+        return;
+    }
+}
+
 void Census(UWorld* World, const TArray<TObjectPtr<APalmPed>>& People, const AGulfCharacter* Hero)
 {
     const double Now = World->GetTimeSeconds();
@@ -513,6 +633,7 @@ void PalmBeachWalk::Begin(UWorld* World)
     GKnown.Reset();
     GRosterEnded = GReadySaid = GRingSaid = false;
     GCensusNo = 0; GNotMade = 0; GNextCensus = -1.;
+    GNextMove = 0.; GMoveFrom = GMoved = 0;
     if (!GActive) return;
     int32 Count = 0, Plan = 0;
     float Every = 0.f;
@@ -530,6 +651,8 @@ void PalmBeachWalk::Begin(UWorld* World)
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkFillNear="), FillNear)) CVarWalkFillNear->Set(FillNear, ECVF_SetByCommandline);
     GFill = FMath::Clamp(CVarWalkFill.GetValueOnGameThread(), 0, 2);
     FillNear = FMath::Max(0.f, CVarWalkFillNear.GetValueOnGameThread());
+    int32 Go = 0;
+    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkFollow="), Go)) CVarWalkFollow->Set(Go, ECVF_SetByCommandline);
     float Stroll = 0.f;
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmWalkStroll="), Stroll)) CVarWalkStroll->Set(Stroll, ECVF_SetByCommandline);
     Stroll = FMath::Clamp(CVarWalkStroll.GetValueOnGameThread(), 0.f, 40000.f);
@@ -641,7 +764,10 @@ void PalmBeachWalk::Made(int32 I, EPalmRole Role, APalmPed* Ped)
 
 float PalmBeachWalk::Extent(const FVector& Home, float Own)
 {
-    if (!GActive || !GStrolls) return Own;
+    if (!GActive) return Own;
+    for (const FKnown& K : GKnown)
+        if (K.Home == Home) return K.Extent;
+    if (!GStrolls) return Own;
     for (const FAssign& A : GAssign)
         if (A.bStroll && FVector::DistSquared2D(A.P, Home) < FMath::Square(80.)) return A.Extent;
     return Own;
@@ -714,6 +840,7 @@ void PalmBeachWalk::Tick(UWorld* World, const TArray<TObjectPtr<APalmPed>>& Peop
     if (!GActive || !World) return;
     KeepRingOff();
     if (CVarWalkMakeWay.GetValueOnGameThread() != 0) MakeWay(World);
+    if (CVarWalkFollow.GetValueOnGameThread() != 0) Follow(World);
     const float Every = CVarWalkCensus.GetValueOnGameThread();
     if (Every <= 0.f) return;
     for (FKnown& K : GKnown)

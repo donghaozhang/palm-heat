@@ -17,4 +17,6 @@ struct GULFPROTOTYPE_API FPalmBeachLook
 
     static FString Status(const UWorld* World);
     static bool IsReferenceDay(const UWorld* World);
+    // After sundown: the ini's Dark look is on.
+    static bool IsReferenceNight(const UWorld* World);
 };

@@ -197,7 +197,7 @@ APalmPed* APalmPopulation::Closest(const FVector& Position,float Radius) const
 }
 void APalmPopulation::BroadcastAlarm(const FVector& Point)
 {
-    TArray<APalmPed*> Frightened;
+    TArray<APalmPed*,TInlineAllocator<48>> Frightened;
     for (APalmPed* Ped:People) if (IsValid(Ped) && !FPalmCrowd::IsAway(Ped))
     {
         const double Away=FVector::DistSquared2D(Ped->GetActorLocation(),Point);

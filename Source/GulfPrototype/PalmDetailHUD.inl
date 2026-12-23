@@ -160,7 +160,14 @@ struct FDetailHUD
     {
         const int32 Gun = Hero->GetEquippedSlot();
         const bool bAim = Hero->IsAiming();
-        if (Car || !Hero->InputEnabled() || Gun == 6 || (!Gun && !Hero->IsGrenadeInHand()) || (PalmClipLook() && !bAim)) return;     // 6 has its own
+        if (PalmClipLook())     // the film has a dot, and only while he aims
+        {
+            if (!bAim || Car || Hero->IsWeaponWheelOpen()) return;
+            Rect(1915,1075,10,10,0x171526,.48f);
+            Rect(1917,1077,6,6,0xffffff,.91f);
+            return;
+        }
+        if (Car || !Hero->InputEnabled() || Gun == 6 || (!Gun && !Hero->IsGrenadeInHand())) return;     // 6 has its own
         const float Opacity = (bAim ? 1.f : .6f) * Clear;
         if (Opacity <= 0.f) return;
         // In whole pixels: at other sizes one line would come out thicker than the next.

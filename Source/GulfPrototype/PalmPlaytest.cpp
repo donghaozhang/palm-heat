@@ -104,7 +104,7 @@ public:
             if (Context.WorldType == EWorldType::Game && Context.World()) { World = Context.World(); break; }
         APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 
-        if (Now - Began > Longest) return Finish(false, TEXT("took too long"));
+        if (SettleUntil <= 0. && Now - Began > Longest) return Finish(false, TEXT("took too long"));     // settling has its own limit
         if (!PC || !World->HasBegunPlay()) return true;
         if (!bReady)
         {

@@ -52,6 +52,8 @@ public:
     static void ConfigureGroundContact(UCharacterMovementComponent* Movement);
     static bool FitOutfit(USkeletalMeshComponent* Leader, USkeletalMeshComponent* Visible, const FGulfPreset& Preset);
     UFUNCTION(BlueprintPure) float GetHealth() const { return Health; }
+    /** How strongly the rim of the picture shows the last blow, 1 to 0, and which way it came from (nothing: from no one side). */
+    float HurtShown(FVector& From) const;
     UFUNCTION(BlueprintPure) float GetArmor() const { return Armor; }
     UFUNCTION(BlueprintPure) int32 GetCash() const { return Cash; }
     UFUNCTION(BlueprintPure) int32 GetWantedLevel() const { return WantedLevel; }
@@ -140,6 +142,10 @@ private:
     bool bHipFire = false, bTurnsToView = false;
     uint8 ShotWaits = 0;                        // for his back to have turned: 1 a bullet, 2 a grenade
     bool FacesShot();
+    double HurtAt = -10., MoanAt = -10.;        // the last blow he took, and the last time he was heard about one
+    float HurtDeep = 0.f;
+    FVector HurtFrom = FVector::ZeroVector;
+    void Wince(float Applied, const AActor* Causer);
     bool bBoardAimHeld = false;
     double BoardAimUpSince = -1.;
     double AimPressedAt = -1.;

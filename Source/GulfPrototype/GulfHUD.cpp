@@ -175,7 +175,7 @@ void AGulfHUD::DrawHUD()
                 {TEXT("[  /  ]"),TEXT("Previous / next character")},{TEXT("ESC / F1"),TEXT("Pause / hide HUD")}};
             auto Column=[&](TArrayView<const FKeyRow> Lines,float Left){
                 for(int32 I=0;I<Lines.Num();++I){
-                    const float Row=Y+(98+I*32)*S;
+                    const float Row=Y+(116+I*32)*S;
                     Label(Lines[I].Key,Left,Row,1.12f*S,Lines[I].Action?Mint:Coral);
                     if(Lines[I].Action)Label(Lines[I].Action,Left+185*S,Row,1.12f*S,Cream);
                 }

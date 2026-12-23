@@ -134,6 +134,8 @@ protected:
     void MakeCracks(const PalmHN::FHit& Hit);
     void MakeBars();
     void FollowUp(bool bAll);
+    bool Loaded(const UStaticMeshComponent* Part) const;
+    void Tidy(double Now);
 
     FVector Rough(const FVector& P, const PalmHN::FPart& Part, ELayer Layer) const;
     float SootAt(const FVector& P) const;
@@ -187,4 +189,5 @@ protected:
     int32 LookAt = 0, Splits = 0, MadeBodies = 0, PuffsMade = 0;
     int32 NextStep = 0;                 // what the last hit still has to do, see FollowUp; 0: nothing
     uint64 LastStep = 0;
+    double StirUntil = 0., TidyAt = 0.;
 };

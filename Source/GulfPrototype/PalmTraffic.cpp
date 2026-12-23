@@ -1408,6 +1408,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                         if (bStraight ? TheirAway < 1000. : (TheirAway < 1000. || bComing)) { bGiveWay = true; Me.Lead = Other.Car.id; break; }
                         continue;
                     }
+                    // One that waits there itself holds up nobody with a lower number: three cars could wait for each other in a ring.
+                    if (Them->bWaiting && Me.Id < Them->Id && TheirAway >= 1000.) continue;
                 }
                 if (TheirAway < 1000. || (bComing && bFirst)) { bGiveWay = true; Me.Lead = Other.Car.id; break; }
             }

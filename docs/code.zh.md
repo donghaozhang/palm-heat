@@ -226,6 +226,8 @@ flowchart TD
 
 用 `-game` 打开或者打包以后，程序会自己带上发布版那 38 个开关，日志里有一行 `PALM_START`。不想要它们，加 `-PalmBare`，一个都不接。
 
+在编辑器里直接点运行时不带它们：先停在标题页，天是傍晚，车只有 16 辆，没有警察，也没有能炸塌的酒店和 Lido 大堂。想和发布版一样，运行方式选 Standalone Game（独立进程），它就是 `-game`；或者打开编辑器时，把 [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp) 里 `GReleaseSwitches` 那一串自己写在命令后面。
+
 有的开关在引擎启动时读，有的在打开地图时读，有的第一次用到才读。想知道是哪种，搜它的 `-PalmXxx=`，看写在哪个函数里。
 
 有几个例外，只认启动参数，写在 ini 里没用：

@@ -38,14 +38,17 @@ namespace
 const float Crossings[] = {-192,-150,0,150,192};
 const TCHAR* CrossNames[] = {TEXT("SOUTH POINTE DRIVE"),TEXT("3RD STREET"),TEXT("PALM STREET"),TEXT("PIER AVENUE"),TEXT("INLET BOULEVARD")};
 
-/** An automatic run plays behind other windows from start to end, and some people want that too. */
+/** An automatic run and a film play behind other windows from start to end, and some people want that too. */
 bool PlaysUnattended()
 {
     static const bool bAsked = []
     {
         const TCHAR* Line = FCommandLine::Get();
         FString Script;
-        return FParse::Param(Line, TEXT("PalmKeepRunning")) || FParse::Param(Line, TEXT("AgentMode")) || FParse::Value(Line, TEXT("PalmPlaytest="), Script);
+        int32 Film = 0;
+        FParse::Value(Line, TEXT("PalmClipHud="), Film);
+        return Film > 0 || FParse::Param(Line, TEXT("PalmKeepRunning")) || FParse::Param(Line, TEXT("AgentMode")) ||
+            FParse::Value(Line, TEXT("PalmPlaytest="), Script);
     }();
     return bAsked;
 }

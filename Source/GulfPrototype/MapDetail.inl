@@ -199,5 +199,5 @@ void DrawMap()
     const double Bearing = (StoryMap ? 1. : -1.) * FMath::Min(357. / FMath::Max(.001, FMath::Abs(Dx)), 204. / FMath::Max(.001, FMath::Abs(Dy)));
     Sprite(TEXT("mapnorth"),472 + Dx * Bearing,1798 - Dy * Bearing,48,48);
     Sprite(TEXT("maparrow"),395,1682,202,251);
-    Sprite(TEXT("maptools"),911,1583,82,478);
+    if (bScenario) Sprite(TEXT("maptools"),911,1583,82,478);
 }

@@ -2,6 +2,7 @@
 #include "PalmVehicle.h"
 #include "PalmPed.h"
 #include "GulfCharacter.h"
+#include "Algo/MinElement.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -25,6 +26,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "PalmMap.h"
 #include "PalmMapBeachCar.h"
+#include "PalmRoster.h"
 
 namespace pt = ph::traffic;
 
@@ -203,6 +205,11 @@ struct FPalmTrafficCar
     static bool PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTrafficState& T, UWorld& World, float AwayM, int32& OutLane, FVector& OutPlace, float& OutPlayerM);
     static void BeachPump(UWorld& World, FPalmTrafficState& T);
 
+    int32 Round = INDEX_NONE;       // which way round a block it drives, if it is one of the cars that go with the player
+    static void SetRound(APalmVehicle& V, int32 Which);
+    static TArray<float> TooMany(const UWorld& World, const FPalmTrafficState& T, int32 Coming);
+    static void Follow(UWorld& World, FPalmTrafficState& T);
+
     TArray<FVector> StruckRoute;
     double StruckSeen = -1.e9;
     double StruckAt = -1., StruckUntil = -1., StruckFreeAt = -1.;
@@ -244,6 +251,9 @@ struct FPalmTrafficState
     TArray<TWeakObjectPtr<APalmVehicle>> Asleep;
     double NextWake = 0.;
     int32 Wanted = 8, Made = 0, Woken = 0, WakeTries = 0;
+
+    double NextMove = 0., LastMove = 0.;
+    int32 Moved = 0, MoveFrom = 0, NotNow = INDEX_NONE;
 
     FPalmTrafficCar* Find(ph::EntityId Id) const
     {
@@ -658,7 +668,12 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
 
         APalmVehicle* V = MakeCar(World, T, Ids[Best], B.South, B.North, B.West, B.East, I);
 
-        if (V && PalmBeachTraffic::Active())
+        if (V && !bHeavyCar && PalmBeachTraffic::RoundCount() > 0)
+        {
+            const TArray<float> Over = TooMany(World, T, 1);
+            SetRound(*V, int32(Algo::MinElement(Over) - Over.GetData()));
+        }
+        else if (V && PalmBeachTraffic::Active())
         {
             FString Loop;
             if (PalmBeachTraffic::Circuit(bHeavyCar, bHeavyCar ? HeavyMade : CivilMade, V->Route, Loop))
@@ -700,6 +715,77 @@ void FPalmTrafficCar::BeachPump(UWorld& World, FPalmTrafficState& T)
         }
     }
     PalmBeachTraffic::Summary(T.Clock, T.Woken, T.Asleep.Num(), T.Made);
+}
+
+void FPalmTrafficCar::SetRound(APalmVehicle& V, int32 Which)
+{
+    V.Route = PalmBeachTraffic::RoundCorners(Which);
+    V.NextStop = 1;
+    V.TrafficPort->Round = Which;
+    PalmTrafficFindCircuit(*V.TrafficPort, V.Route);
+}
+
+// How many cars each round has above its share while he is where he is, with so many more still to come.
+TArray<float> FPalmTrafficCar::TooMany(const UWorld& World, const FPalmTrafficState& T, int32 Coming)
+{
+    TArray<int32> On;
+    On.SetNumZeroed(PalmBeachTraffic::RoundCount());
+    for (const TWeakObjectPtr<APalmVehicle>& Entry : UPalmRoster::Cars(&World))
+    {
+        const APalmVehicle* V = Entry.Get();
+        if (V && V->TrafficPort.IsValid() && On.IsValidIndex(V->TrafficPort->Round) && !V->Route.IsEmpty()) { ++On[V->TrafficPort->Round]; ++Coming; }
+    }
+    TArray<float> Out = PalmBeachTraffic::RoundShares(PH::ToUE(T.Player.exists ? T.Player.position : PalmBeachTraffic::PlayerStart()), Coming);
+    for (int32 I = 0; I < On.Num(); ++I) Out[I] = float(On[I]) - Out[I];
+    return Out;
+}
+
+// He takes the traffic along: a car far from him that he does not see changes to the round that lacks cars most, and starts there by the rules by which
+// every car is put on a street. At most four a second.
+void FPalmTrafficCar::Follow(UWorld& World, FPalmTrafficState& T)
+{
+    if (PalmBeachTraffic::RoundCount() == 0 || T.Clock < T.NextMove || !T.Player.exists) return;
+    T.NextMove = T.Clock + .25;
+    if (T.Moved > 0 && T.Clock > T.LastMove + 5.)
+    {
+        TArray<int32> On;
+        On.SetNumZeroed(PalmBeachTraffic::RoundCount());
+        for (const FPalmTrafficState::FCar& Car : T.Cars) if (On.IsValidIndex(Car.Port->Round)) ++On[Car.Port->Round];
+        FString Where;
+        for (int32 I = 0; I < On.Num(); ++I) Where += FString::Printf(TEXT(" %s:%d"), *PalmBeachTraffic::RoundName(I), On[I]);
+        const FVector Him = PH::ToUE(T.Player.position);
+        UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_FOLLOW t=%.1f moved=%d him=(%.0f,%.0f) cars on%s"), T.Clock, T.Moved, Him.X, Him.Y, *Where);
+        T.Moved = 0;
+    }
+
+    TArray<float> Over = TooMany(World, T, 0);
+    if (T.NotNow != INDEX_NONE) Over[T.NotNow] = 0.f;
+    T.NotNow = INDEX_NONE;
+    const int32 To = int32(Algo::MinElement(Over) - Over.GetData());
+    if (Over[To] > -1.f) return;
+    const TArray<TWeakObjectPtr<APalmVehicle>>& Cars = UPalmRoster::Cars(&World);
+    for (int32 K = 0, Looks = 0; K < Cars.Num() && Looks < 4; ++K)
+    {
+        const int32 Index = (T.MoveFrom + K) % Cars.Num();
+        APalmVehicle* V = Cars[Index].Get();
+        if (!V || !V->TrafficPort.IsValid() || V->Route.IsEmpty() || V->Driver || V->IsHidden()) continue;
+        FPalmTrafficCar& Me = *V->TrafficPort;
+        const FVector From = V->GetActorLocation();
+        if (!Over.IsValidIndex(Me.Round) || Over[Me.Round] < 1.f || ph::Distance(PH::UnityPos(From), T.Player.position) < 180.f) continue;
+        ++Looks;
+        if (PalmTrafficSeen(World, From, 400.)) continue;
+
+        const int32 Was = Me.Round, Stop = V->NextStop;
+        SetRound(*V, To);
+        int32 Lane = INDEX_NONE; FVector Place = From; float PlayerM = 0.f;
+        if (PutOnLane(*V, Me, T, World, 85.f, Lane, Place, PlayerM))
+        {
+            Me.StartAt = Place; Me.bFar = false; Me.Still = 0.f;
+            ++T.Moved; T.LastMove = T.Clock; T.MoveFrom = Index + 1;
+        }
+        else { SetRound(*V, Was); V->NextStop = Stop; T.NotNow = To; }  // the streets there are full, or he looks at them: another round comes first
+        return;
+    }
 }
 
 void FPalmTrafficCar::Struck(UWorld& World, FPalmTrafficState& T)
@@ -1757,6 +1843,7 @@ void UPalmTrafficSubsystem::Tick(float DeltaSeconds)
     if (PalmBeachTraffic::Active() && GetWorld()) FPalmTrafficCar::BeachPump(*GetWorld(), *State);
 
     if (PalmBeachTraffic::Active() && GetWorld()) FPalmTrafficCar::Struck(*GetWorld(), *State);
+    if (PalmBeachTraffic::Active() && GetWorld()) FPalmTrafficCar::Follow(*GetWorld(), *State);
 
     FPalmTrafficState& T = *State;
     if (T.Clock < T.NextSummary) return;

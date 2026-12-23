@@ -5,6 +5,7 @@
 
 class AActor;
 class ACharacter;
+class UPhysicsAsset;
 struct FPalmMotionDriver;
 
 struct FPalmRagdoll
@@ -16,6 +17,7 @@ struct FPalmRagdoll
 
     bool Rise(ACharacter& Body, FPalmMotionDriver& Motion, float BlendSeconds);
     static void ShowNow(ACharacter& Body);
+    static UPhysicsAsset* Bodies();             // the limbs everybody falls with
     bool IsLimp() const { return bLimp; }
     bool IsAsleep() const { return bAsleep; }
     float Seconds() const { return Age; }

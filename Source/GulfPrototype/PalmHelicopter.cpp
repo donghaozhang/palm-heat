@@ -29,12 +29,21 @@
 #include "Math/RandomStream.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+
+// 5.9 moved Cascade into a plugin and its emitter calls with it; UGameplayStatics only forwards them until they are removed.
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
+using FPalmEmitters = UGameplayStatics;
+#else
+#include "CascadeFunctionLibrary.h"
+using FPalmEmitters = UCascadeFunctionLibrary;
+#endif
 
 static TAutoConsoleVariable<int32> CVarPalmHeliFlight(TEXT("palm.HeliFlight"), 0,
     TEXT("1: the helicopter flies as in the Unity game (rotor wind-up, the machine tilts to move, hover hold, sprung skids). 0: today's flight (nothing of the port runs). J in a helicopter switches it."));
@@ -808,8 +817,8 @@ void Explode(FHeliView& H, FPalmHeliState& S)
     S.StillSeconds = 0.;
     if (UParticleSystem* Boom = LoadObject<UParticleSystem>(nullptr, TEXT("/Game/Realistic_Starter_VFX_Pack_Vol2/Particles/Explosion/P_Explosion_Big_B.P_Explosion_Big_B")))
     {
-        UGameplayStatics::SpawnEmitterAtLocation(&H.V, Boom, Centre, FRotator::ZeroRotator, FVector(3.2));
-        UGameplayStatics::SpawnEmitterAtLocation(&H.V, Boom, Bay, FRotator::ZeroRotator, FVector(2.2));
+        FPalmEmitters::SpawnEmitterAtLocation(&H.V, Boom, Centre, FRotator::ZeroRotator, FVector(3.2));
+        FPalmEmitters::SpawnEmitterAtLocation(&H.V, Boom, Bay, FRotator::ZeroRotator, FVector(2.2));
     }
     else UE_LOG(LogTemp, Warning, TEXT("PALM_HELI explosion=missing: the effects pack's explosion is not in the build"));
     PlayAt(H, TEXT("explosion_big"), Centre, 1.f);

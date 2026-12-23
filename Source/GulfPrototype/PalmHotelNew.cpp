@@ -617,7 +617,6 @@ FString UPalmHotelNew::BuildAt(const FTransform& Place)
     }
     UMaterialInterface* DustSkin = LoadObject<UMaterialInterface>(nullptr, OpenToCars() ? TEXT("/Game/PalmHeat/HotelNew/M_LB_Dust.M_LB_Dust") : TEXT("/Game/PalmHeat/HotelNew/M_HN_Dust.M_HN_Dust"));
     Cloud.Start(Holder, DustSkin);
-    FPalmRubbleSound::Load(this);
     bBuilt = true;
     const FString Result = FString::Printf(TEXT("state=on elements=%d batches=%d cards=%d missing_materials=%d weak=%d%s dust=%d at=(%.0f,%.0f,%.1f) yaw=%.0f ms=%.0f"), Elements, Batches.Num(), Cards.Num(), Missing, Weak, *First,
         DustSkin ? 1 : 0, ToWorld.GetLocation().X, ToWorld.GetLocation().Y, ToWorld.GetLocation().Z, ToWorld.Rotator().Yaw, (FPlatformTime::Seconds() - Start) * 1000.);

@@ -1101,9 +1101,20 @@ void AGulfCharacter::UpdateEquipmentPose(float Dt)
         else Motion.Update(*this, Dt);
         return;
     }
-    if (bCarryLow) { Motion.Update(*this, Dt); return; }
     const FVector Local=GetActorRotation().UnrotateVector(GetVelocity());
     const float Speed=Local.Size2D();
+    if (IsReloading() && Slot!=5 && Speed<18.f)
+    {
+        const bool bPistol=Slot<2;
+        TObjectPtr<UAnimSequence>& Clip=EquipmentPoses.FindOrAdd(bPistol?24:25);
+        if (!Clip) Clip=LoadObject<UAnimSequence>(nullptr,bPistol?TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Reload.MM_Pistol_Reload"):TEXT("/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Reload.MM_Rifle_Reload"));
+        if (Clip)
+        {
+            Motion.EquipmentPose(GetMesh(), Clip, false, Clip->GetPlayLength()/1.25f*.98f);      // a touch slow, or it starts over before the gun is loaded
+            return;
+        }
+    }
+    if (bCarryLow) { Motion.Update(*this, Dt); return; }
 
     if (bSprinting && !bAiming && (Speed > 18.f || !GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero()))
     {
@@ -1132,12 +1143,18 @@ void AGulfCharacter::UpdateEquipmentPose(float Dt)
     }
     else Motion.Update(*this, Dt);
 }
+void AGulfCharacter::SoundLater(FTimerHandle& When,FName Name,float Volume,float Delay)
+{
+    GetWorldTimerManager().SetTimer(When,FTimerDelegate::CreateWeakLambda(this,[this,Name,Volume] { PalmAction::Sound(this,Name,Volume); }),Delay,false);
+}
 void AGulfCharacter::Reload()
 {
     if (IsDead() || bHolstered || ReloadEnds>0. || Clips[Slot]>=Arsenal[Slot].Capacity || Reserves[Slot]<=0) return;
     ReloadEnds=GetWorld()->GetTimeSeconds()+1.25f;
     Feedback(TEXT("Reloading"),1.25f);
-    if (Slot!=5) PalmAction::Sound(this,FName(*(FString(Arsenal[Slot].Id)+TEXT("_reload"))),.65f);
+    if (Slot==5) return;
+    PalmAction::Sound(this,FName(*(FString(Arsenal[Slot].Id)+TEXT("_reload"))),.65f);
+    SoundLater(MagDrop,Slot==1 ? TEXT("shell_drop") : Slot==4 ? TEXT("shotgun_shell_insert") : TEXT("mag_drop"),.3f,.45f);
 }
 
 void AGulfCharacter::StartFire()
@@ -1237,16 +1254,12 @@ void AGulfCharacter::FireOnce()
     if (Slot!=5)
     {
         UPalmMeleeJolt::Shake(GetController(),-Arsenal[Slot].Kick,Arsenal[Slot].KickTime,FMath::FRandRange(-1.f,1.f));
-        const auto Later=[this](FTimerHandle& When,FName Name,float Volume,float Delay)
-        {
-            GetWorldTimerManager().SetTimer(When,FTimerDelegate::CreateWeakLambda(this,[this,Name,Volume] { PalmAction::Sound(this,Name,Volume); }),Delay,false);
-        };
         const bool bPump=Slot==4;
         FTimerHandle Pump;
-        if (bPump) Later(Pump,TEXT("shotgun_pump"),.5f,.33f);
-        Later(ShotTail,TEXT("shot_tail"),.35f,.12f);         // started again by every shot: only the last of a burst rolls away
+        if (bPump) SoundLater(Pump,TEXT("shotgun_pump"),.5f,.33f);
+        SoundLater(ShotTail,TEXT("shot_tail"),.35f,.12f);         // started again by every shot: only the last of a burst rolls away
         // The revolver keeps its shells. In a burst not every one is heard.
-        if (Slot!=1 && !GetWorldTimerManager().IsTimerActive(ShellDrop)) Later(ShellDrop,TEXT("shell_drop"),.25f,bPump ? .85f : .4f);
+        if (Slot!=1 && !GetWorldTimerManager().IsTimerActive(ShellDrop)) SoundLater(ShellDrop,TEXT("shell_drop"),.25f,bPump ? .85f : .4f);
     }
     const int32 WasLevel=WantedLevel; const float WasHeat=Heat; WantedNowShot(PalmWantedNow::Least(Slot==5));
     if (auto* Pop=APalmPopulation::Find(GetWorld()))

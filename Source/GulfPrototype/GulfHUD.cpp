@@ -5,6 +5,7 @@
 #include "PalmMotion.h"
 #include "PalmGroundFinish.h"
 #include "PalmMap.h"
+#include "PalmSettings.h"
 #include "PalmText.h"
 
 #include "PalmMapBeachLook.h"
@@ -160,8 +161,10 @@ void AGulfHUD::DrawHUD()
         return;
     }
     if(Page==EPalmScreen::Pause || Page==EPalmScreen::Controls || Page==EPalmScreen::Settings){
-        DrawRect(FLinearColor(.01f,.028f,.038f,.86f),0,0,W,H);
         const float X=W*.13f,Y=H*.23f;
+        // The settings leave the right of the picture open, because some of them change it.
+        const float Dimmed=Page==EPalmScreen::Settings?X+APalmController::MenuWidth*S:W;
+        DrawRect(FLinearColor(.01f,.028f,.038f,.86f),0,0,Dimmed,H);
         Label(Page==EPalmScreen::Pause?TEXT("PAUSED"):Page==EPalmScreen::Settings?TEXT("SETTINGS"):TEXT("CONTROLS"),X,Y,3.5f*S,Cream);
         if(Page==EPalmScreen::Controls){
             struct FKeyRow { const TCHAR* Key; const TCHAR* Action; };       // a heading has no action
@@ -185,23 +188,20 @@ void AGulfHUD::DrawHUD()
             Column(Rest,X+500*S);
         }else{
             const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings"),PC->AsksToQuit()?TEXT("Press again to quit"):TEXT("Quit game")};
-            const TCHAR* Settings[]={TEXT("Ambience"),TEXT("Time of day"),TEXT("Language")};
-            const TCHAR* Lights[]={TEXT("Day"),TEXT("Sunset"),TEXT("Night")};
-            const int32 Rows=FMath::Min<int32>(APalmController::MenuRows(Page),Page==EPalmScreen::Pause?UE_ARRAY_COUNT(Main):UE_ARRAY_COUNT(Settings));
+            const int32 Rows=Page==EPalmScreen::Pause?FMath::Min<int32>(APalmController::MenuRows(Page),UE_ARRAY_COUNT(Main)):APalmController::MenuRows(Page);
             for(int32 I=0;I<Rows;++I){
-                const float Row=APalmController::MenuRowY(I,H,S);
+                const float Row=APalmController::MenuRowY(Page,I,H,S);
                 const bool bHere=I==PC->GetMenuRow() && !PC->PointsAtBack();
                 const FLinearColor Color=bHere?Mint:Cream;
                 if(bHere)DrawRect(Coral,X-16*S,Row+3*S,4*S,25*S);
-                Label(Page==EPalmScreen::Pause?Main[I]:Settings[I],X,Row,1.4f*S,Color);
+                Label(Page==EPalmScreen::Pause?Main[I]:PalmSettings::Name(I),X,Row,1.4f*S,Color);
                 if(Page!=EPalmScreen::Settings)continue;
                 const float Middle=X+APalmController::MenuValue*S;
-                Label(I==2?FString(PalmText::Chinese()?TEXT("中文"):TEXT("English")):
-                    I==1?FString(Lights[FPalmBeachLook::IsReferenceNight(GetWorld())?2:PalmMap::Of(GetWorld()).NightLevel?(UPalmMapStage::NightAsked(this)?1:0):PC->GetLightPhase()]):
-                    FString::Printf(TEXT("%d%%"),PC->GetAmbiencePercent()),Middle,Row,1.4f*S,Color,true);
+                Label(PalmSettings::Value(I,*PC),Middle,Row,1.4f*S,Color,true);
                 Label(TEXT("‹"),Middle-80*S,Row,1.4f*S,Color,true);
                 Label(TEXT("›"),Middle+80*S,Row,1.4f*S,Color,true);
             }
+            if(Page==EPalmScreen::Settings)Label(PalmSettings::Hint(PC->GetMenuRow()),X,H*.84f-36*S,S,FLinearColor(Cream.R,Cream.G,Cream.B,.65f));
         }
         Label(Page==EPalmScreen::Pause?TEXT("UP / DOWN    ·    ENTER TO SELECT"):TEXT("ENTER   /   BACK"),X,H*.84f,S,PC->PointsAtBack()?Mint:Cream);
         return;

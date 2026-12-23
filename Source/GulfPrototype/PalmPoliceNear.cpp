@@ -973,6 +973,8 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
         const float Radius = Body->GetScaledCapsuleRadius(), Half = Body->GetScaledCapsuleHalfHeight();
         const auto Put = [&](FVector P, const TCHAR* Where)
         {
+            // Only to a place that is well nearer: whoever is on his way already must not be taken back to the car again and again.
+            if (FVector::Dist2D(P, Him) > FVector::Dist2D(From, Him) - 1500.) return false;
             FHitResult Floor, Way;
             P.Z = By[0]->GetActorLocation().Z;
             if (!By[0]->Surface(P, Floor) || FMath::Abs(Floor.ImpactPoint.Z - (By[0]->GetActorLocation().Z - double(By[0]->GroundOffset))) > 60.) return false;

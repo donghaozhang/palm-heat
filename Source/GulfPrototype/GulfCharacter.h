@@ -36,6 +36,7 @@ public:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& View) override;
+    virtual void FaceRotation(FRotator View, float DeltaTime = 0.f) override;
     double GetLauncherFireTime() const { return LauncherFireTime; }
     double GetReloadEnds() const { return ReloadEnds; }
     virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* Source, AActor* Causer) override;
@@ -135,6 +136,10 @@ private:
     FVector2D BoardHeld = FVector2D::ZeroVector;
     FVector2D BoardUpSince = FVector2D(-1., -1.);
     int32 BoardPace = 0;
+    double HipUntil = 0.;                       // he shot without aiming: until then he keeps facing what he shoots at
+    bool bHipFire = false, bTurnsToView = false;
+    uint8 ShotWaits = 0;                        // for his back to have turned: 1 a bullet, 2 a grenade
+    bool FacesShot();
     bool bBoardAimHeld = false;
     double BoardAimUpSince = -1.;
     double AimPressedAt = -1.;

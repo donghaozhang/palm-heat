@@ -74,10 +74,10 @@ TAutoConsoleVariable<int32> CVarWalkFill(TEXT("palm.Walk.Fill"), 1,
 TAutoConsoleVariable<float> CVarWalkFillNear(TEXT("palm.Walk.FillNear"), 7000.f,
     TEXT("The Beach City map, palm.Walk.Fill 1: cm from the middle of his first picture (20 m ahead of his start) within which a walker is made before the picture comes. Start switch -PalmWalkFillNear=."));
 
-TAutoConsoleVariable<float> CVarWalkStroll(TEXT("palm.Walk.Stroll"), 0.f,
+TAutoConsoleVariable<float> CVarWalkStroll(TEXT("palm.Walk.Stroll"), 9000.f,
     TEXT("The Beach City map, plan 1: above 0 = the residents of the strip do not pace the old stretch of 14 to 19 m at a stand: each walks a way of his own along one of the table's ")
     TEXT("free strips of the main strip's two pavements, up to that many cm long (9000 = 90 m), to and fro; he begins at the point of it nearest to the middle of the first picture. ")
-    TEXT("0 = the old stretches (the default). Read when the population is made; start switch -PalmWalkStroll=."));
+    TEXT("0 = the old stretches. Read when the population is made; start switch -PalmWalkStroll=."));
 
 TAutoConsoleVariable<int32> CVarWalkFollow(TEXT("palm.Walk.Follow"), 1,
     TEXT("The Beach City map: 1 = the people go with the player: whoever he has left far behind walks on near him, always put there out of his sight; 0 = everybody stays where the start put him. ")

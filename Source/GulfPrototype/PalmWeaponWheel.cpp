@@ -3,6 +3,7 @@
 #include "GulfHUD.h"
 #include "PalmAction.h"
 #include "PalmController.h"
+#include "PalmText.h"
 #include "Algo/Sort.h"
 #include "Application/SlateApplicationBase.h"
 #include "CanvasItem.h"
@@ -499,12 +500,14 @@ TSharedRef<FCompositeFont> WheelFont(const TCHAR* Filename)
     Cyrillic.CharacterRanges.Add(FInt32Range::Inclusive(0x0400, 0x052F));
     Cyrillic.Typeface.AppendFont(NAME_None, FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf"),
         EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+    PalmText::AddHan(*Font);
     return Font;
 }
 
-void WheelText(UCanvas* Canvas, const FString& Value, float X, float Y, float Pixels, const FLinearColor& Color, bool bHeading, float MaxWidth = 0.f)
+void WheelText(UCanvas* Canvas, const FString& English, float X, float Y, float Pixels, const FLinearColor& Color, bool bHeading, float MaxWidth = 0.f)
 {
-    if (!Canvas || Value.IsEmpty() || Color.A <= 0.f) return;
+    if (!Canvas || English.IsEmpty() || Color.A <= 0.f) return;
+    const FString Value = PalmText::T(English);
     static const auto Heading = WheelFont(TEXT("Anton-Regular.ttf"));
     static const auto Body = WheelFont(TEXT("BarlowCondensed-SemiBold.ttf"));
     FSlateFontInfo Font(bHeading ? Heading : Body, FMath::Max(7.f, Pixels));

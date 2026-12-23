@@ -58,6 +58,7 @@ public:
     UFUNCTION(BlueprintPure) FVector GetLastKnownPosition() const { return LastKnownPosition; }
     UFUNCTION(BlueprintPure) bool IsDead() const { return Health <= 0.f; }
     UFUNCTION(BlueprintPure) bool IsAiming() const { return bAiming; }
+    bool IsReloading() const { return ReloadEnds > 0.; }
     UFUNCTION(BlueprintPure) bool IsFirstPerson() const { return bFirstPerson; }
     UFUNCTION(BlueprintPure) bool IsSwimmingNow() const { return bSwimming; }
     UFUNCTION(BlueprintPure) bool IsParachuteOpen() const { return bChute; }
@@ -137,7 +138,8 @@ private:
     bool bSearching = false, bFirstPerson = false, bAiming = false, bSprinting = false, bWalking = false;
     bool bHolsterKeyDown = false;
     bool bHolstered = true, bFiring = false, bWheel = false, bSwimming = false, bChute = false;
-    FTimerHandle ShotTail, ShellDrop;
+    FTimerHandle ShotTail, ShellDrop, MagDrop;
+    void SoundLater(FTimerHandle& When, FName Name, float Volume, float Delay);
     bool bBailout = false;
     float BailoutTime = 0.f, OpeningTime = 0.f, GlideForward = 0.f, GlideTurn = 0.f;
     float AimView = 0.f;                        // 0 = the camera as it walks behind him, 1 = as it looks past his shoulder

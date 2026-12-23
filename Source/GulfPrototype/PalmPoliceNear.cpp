@@ -4,6 +4,7 @@
 #include "GulfCharacter.h"
 #include "PalmController.h"
 #include "PalmPed.h"
+#include "PalmRoster.h"
 #include "PalmSound.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
@@ -1124,9 +1125,10 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
     const float Reach = Pace * Pace / (2.f * Brake) + Pace * .3f + 900.f;
     float Out = Want;
     const AActor* What = nullptr;
-    for (TActorIterator<ACharacter> It(World); It; ++It)
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
     {
-        const ACharacter& Man = **It;
+        if (!Each.IsValid()) continue;
+        const ACharacter& Man = *Each;
         if (&Man == Pawn || &Man == Hero || Man.IsHidden()) continue;
         const FVector To = Man.GetActorLocation() - Here;
         if (FMath::Abs(To.Z) > 250.) continue;
@@ -1143,9 +1145,10 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
     const APalmVehicle* SlowCar = nullptr;
     const float OutMen = Out;
     if (bCars)
-    for (TActorIterator<APalmVehicle> It(World); It; ++It)
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
     {
-        const APalmVehicle& W = **It;
+        if (!Each.IsValid()) continue;
+        const APalmVehicle& W = *Each;
 
         const bool bOwnTruck = &W == GPalmPoliceSwatUnit.Get();
         if (&W == &V || &W == Pawn || W.Kind != EPalmVehicleKind::Car || (W.IsHidden() && !Wreck(W)) || (bOwnTruck && !Law::On())) continue;
@@ -1203,9 +1206,10 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
             const float Ahead = float(FVector::DotProduct(To, Way)), Side = float(FVector::DotProduct(To, Beside));
             const float Line = Side - (float(Mine.Y + Its.Y) + 75.f);
             bool bComes = false;
-            for (TActorIterator<APalmVehicle> It(World); It && !bComes; ++It)
+            for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
             {
-                const APalmVehicle& W = **It;
+                if (bComes || !Each.IsValid()) continue;
+                const APalmVehicle& W = *Each;
                 if (&W == &V || &W == Round || &W == Pawn || W.Kind != EPalmVehicleKind::Car || W.IsHidden()) continue;
                 const FVector ToW = W.GetActorLocation() - Here;
                 const float AheadW = float(FVector::DotProduct(ToW, Way)), OffW = float(FVector::DotProduct(ToW, Beside)) - Line;
@@ -1313,10 +1317,10 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
                 const FVector CarFwd = V.GetActorForwardVector(), CarRight = V.GetActorRightVector();
                 float ManAhead = 1400.f, ManSide = 0.f;
                 bool bMan = false;
-                for (TActorIterator<ACharacter> It(V.GetWorld()); It; ++It)
+                for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(V.GetWorld()))
                 {
-                    if (*It == HisPawn || It->IsHidden()) continue;
-                    const FVector To = It->GetActorLocation() - Here;
+                    if (!Each.IsValid() || Each.Get() == HisPawn || Each->IsHidden()) continue;
+                    const FVector To = Each->GetActorLocation() - Here;
                     const float Ahead = float(FVector::DotProduct(To, CarFwd)), Side = float(FVector::DotProduct(To, CarRight));
                     if (Ahead > 150.f && Ahead < ManAhead && FMath::Abs(Side) < 190.f) { ManAhead = Ahead; ManSide = Side; bMan = true; }
                 }
@@ -1408,9 +1412,10 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
         static double SlowUnitSince = 0.;
         const double Clock = World->GetTimeSeconds();
         const bool bHeGetsAway = FVector::DistSquared2D(HisPawn->GetActorLocation(), Here) > FMath::Square(double(GPalmPoliceSwatHoldMax));
-        for (TActorIterator<APalmVehicle> It(World); It; ++It)
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
         {
-            const APalmVehicle& W = **It;
+            if (!Each.IsValid()) continue;
+            const APalmVehicle& W = *Each;
             if (&W == &V || &W == His || W.Kind != EPalmVehicleKind::Car || (W.IsHidden() && !Wreck(W)  )) continue;
             if (W.bPatrolUnit)
             {
@@ -1421,9 +1426,10 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
             Consider(W, W.GetActorLocation(), W.Hull->GetUnscaledBoxExtent(), float(FVector::DotProduct(W.Road.Velocity, Fwd)), &W);
         }
 
-        for (TActorIterator<ACharacter> It(World); It; ++It)
+        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
         {
-            const ACharacter& Man = **It;
+            if (!Each.IsValid()) continue;
+            const ACharacter& Man = *Each;
             if (&Man == HisPawn || &Man == HeroMan) continue;
             if (Man.IsHidden() || FVector::DistSquared2D(Man.GetActorLocation(), Here) > FMath::Square(2600.)) continue;
             Consider(Man, Man.GetActorLocation(), FVector(45., 45., 90.), float(FVector::DotProduct(Man.GetVelocity(), Fwd)), nullptr);
@@ -1446,9 +1452,10 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
             }
             const FVector Beside = SlowAt + Right * double(Way * Aside);
             bool bComes = false;
-            for (TActorIterator<APalmVehicle> It(World); It && !bComes && SlowCar; ++It)
+            for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
             {
-                const APalmVehicle& W = **It;
+                if (bComes || !SlowCar || !Each.IsValid()) continue;
+                const APalmVehicle& W = *Each;
                 if (&W == &V || &W == His || &W == SlowCar || W.Kind != EPalmVehicleKind::Car || W.IsHidden()) continue;
                 const FVector To = W.GetActorLocation() - Here;
                 const float Ahead = float(FVector::DotProduct(To, Fwd)), Off = float(FVector::DotProduct(W.GetActorLocation() - Beside, Right));
@@ -1490,9 +1497,10 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
                     const float NextAhead = float(FVector::DotProduct(Next - Here, StreetFwd)), NextSide = float(FVector::DotProduct(Next - Here, StreetRight));
                     float Keep = NextSide;
                     bool bKeeps = false;
-                    for (TActorIterator<APalmVehicle> It(World); It; ++It)
+                    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
                     {
-                        const APalmVehicle& W = **It;
+                        if (!Each.IsValid()) continue;
+                        const APalmVehicle& W = *Each;
                         if (&W == &V || &W == His || W.Kind != EPalmVehicleKind::Car || W.IsHidden() || W.bPatrolUnit) continue;
                         if (float(FVector::DotProduct(W.Road.Velocity, StreetFwd)) < 150.f) continue;
                         const FVector To = W.GetActorLocation() - Here;
@@ -1625,9 +1633,10 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
 
     const APalmVehicle* Before = nullptr;
     float BeforeRoom = 0.f;
-    for (TActorIterator<APalmVehicle> It(World); It && Want > 0.f; ++It)
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
     {
-        const APalmVehicle& W = **It;
+        if (Want <= 0.f || !Each.IsValid()) continue;
+        const APalmVehicle& W = *Each;
         if (&W == &V || &W == His || W.Kind != EPalmVehicleKind::Car || W.IsHidden()) continue;
         if (bDrives && GPalmPoliceSwatWaitsFor.Get() != &W) continue;
         if (GPalmPoliceSwatPasses.Get() == &W) continue;

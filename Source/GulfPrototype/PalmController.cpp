@@ -25,6 +25,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Sound/SoundBase.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ConfigCacheIni.h"
@@ -34,6 +35,18 @@ namespace
 {
 const float Crossings[] = {-192,-150,0,150,192};
 const TCHAR* CrossNames[] = {TEXT("SOUTH POINTE DRIVE"),TEXT("3RD STREET"),TEXT("PALM STREET"),TEXT("PIER AVENUE"),TEXT("INLET BOULEVARD")};
+
+/** An automatic run plays behind other windows from start to end, and some people want that too. */
+bool PlaysUnattended()
+{
+    static const bool bAsked = []
+    {
+        const TCHAR* Line = FCommandLine::Get();
+        FString Script;
+        return FParse::Param(Line, TEXT("PalmKeepRunning")) || FParse::Param(Line, TEXT("AgentMode")) || FParse::Value(Line, TEXT("PalmPlaytest="), Script);
+    }();
+    return bAsked;
+}
 }
 
 bool PalmTesterKey(const FInputKeyEventArgs& Params, const APawn* Pawn)
@@ -296,6 +309,17 @@ void APalmController::PlayerTick(float DeltaTime)
     if (AGulfCharacter* Hero=GetHero()) Hero->TickWeaponWheel(); else FPalmWeaponWheel::Guard(GetWorld(), false);
     SceneLighting.Tick(GetWorld(), DeltaTime);
     if(Screen!=EPalmScreen::Playing || !GetPawn()) return;
+
+    // Only somebody who was here can leave: a game that starts in the background goes on. Nor does the black curtain stop, because the
+    // city is made ready under it.
+    const bool bFocus = FApp::HasFocus();
+    bHadFocus |= bFocus;
+    if (bHadFocus && !bFocus && !PlaysUnattended() && UPalmMapStage::Cover(this) <= 0.f)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_AWAY paused: another program is in front"));
+        SetScreen(EPalmScreen::Pause);
+        return;
+    }
     AudioClock+=DeltaTime;
     if(AudioClock>=0.16f){UpdateAudio(AudioClock);AudioClock=0;}
 }

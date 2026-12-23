@@ -391,6 +391,21 @@ void FPalmWeaponFit::Fired(AGulfCharacter& Hero)
     WfPoint(*Held, 0.f, true);
 }
 
+bool FPalmWeaponFit::InHand(UStaticMeshComponent& Gun, USkeletalMeshComponent& Body, const TCHAR* Id, FVector& OutMuzzle)
+{
+    Value();
+    const FWfRow* Row = GWfRows.Find(FString(Id));
+    UStaticMesh* Mesh = Row && Row->Len > 0.f ? PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_")) + Id))) : nullptr;
+    if (!Mesh) return false;
+    FWfHeld Held;
+    WfSolve(Held, *Row, *Mesh);
+    Gun.SetStaticMesh(Mesh);
+    Gun.AttachToComponent(&Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, GWfBone);
+    Gun.SetRelativeTransform(Held.Hip);
+    OutMuzzle = Held.Muzzle;
+    return true;
+}
+
 bool FPalmWeaponFit::MuzzlePoint(const AGulfCharacter& Hero, FVector& Out)
 {
     const FWfHeld* Held = Value() ? WfFind(Hero.Equipment) : nullptr;

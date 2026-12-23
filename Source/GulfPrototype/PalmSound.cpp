@@ -1,4 +1,5 @@
 #include "PalmSound.h"
+#include "Components/AudioComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -8,6 +9,7 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundConcurrency.h"
+#include "Sound/SoundWave.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmSound, Log, All);
 
@@ -43,8 +45,8 @@ UPalmSound::EReach UPalmSound::ReachOf(const FString& Name)
         for (const TCHAR* Word : Words) if (Name.StartsWith(Word)) return true;
         return false;
     };
-    if (Is({ TEXT("explosion"), TEXT("police_siren") })) return Blast;
-    if (Name.Contains(TEXT("_shot")) || Is({ TEXT("rocket_launch"), TEXT("shot_tail") })) return Shot;
+    if (Is({ TEXT("explosion") })) return Blast;
+    if (Name.Contains(TEXT("_shot")) || Is({ TEXT("rocket_launch"), TEXT("shot_tail"), TEXT("police_siren") })) return Shot;
     if (Is({ TEXT("car_door"), TEXT("car_start"), TEXT("pain_"), TEXT("greet_"), TEXT("insult_"), TEXT("ped_"), TEXT("hero_"), TEXT("cop_"), TEXT("swat_"),
         TEXT("crowd_"), TEXT("body_fall"), TEXT("splash_"), TEXT("chute_"), TEXT("ricochet"), TEXT("impact_"), TEXT("glass_") })) return Voice;
     if (Is({ TEXT("car_"), TEXT("heli_"), TEXT("bus_"), TEXT("boat_"), TEXT("bike_"), TEXT("truck_"), TEXT("jetski_"), TEXT("scooter_"), TEXT("tire_"),
@@ -80,7 +82,24 @@ USoundBase* UPalmSound::Find(const UObject* World, FName Name)
     UPalmSound* Self = Name.IsNone() ? nullptr : Of(World);
     if (!Self) return nullptr;
     const FTakes& Its = Self->Takes(Name);
-    return Its.Sounds.IsEmpty() ? nullptr : Its.Sounds[0];
+    USoundBase* First = Its.Sounds.IsEmpty() ? nullptr : Its.Sounds[0];
+    // The recordings are cut to be repeated but do not say so: played again each time they end, an engine would fall silent every two seconds.
+    if (USoundWave* Wave = Cast<USoundWave>(First)) Wave->bLooping = true;
+    return First;
+}
+
+UAudioComponent* UPalmSound::Loop(USceneComponent* On, FName Name)
+{
+    USoundBase* Sound = On && On->GetOwner() ? Find(On, Name) : nullptr;
+    if (!Sound) return nullptr;
+    UPalmSound* Self = Of(On);
+    UAudioComponent* Voice = NewObject<UAudioComponent>(On->GetOwner(), NAME_None, RF_Transient);
+    Voice->bAutoActivate = false;
+    Voice->SetupAttachment(On);
+    Voice->SetSound(Sound);
+    if (CVarFlat.GetValueOnGameThread() == 0) Voice->AttenuationSettings = Self->Falloff[Self->Takes(Name).Reach];
+    Voice->RegisterComponent();
+    return Voice;
 }
 
 void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float Volume, float Pitch)

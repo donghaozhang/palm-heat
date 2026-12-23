@@ -6,7 +6,6 @@
 class FPalmRubbleSound
 {
 public:
-    static void Load(const UObject* World);
     void Fall(const UObject* World, const FVector& At, int32 Pieces, bool bHouse);          // so many lose their hold; the house itself, or a part of it
     void Land(const UObject* World, const FVector& At, double Size, double Jolt, bool bWood);
     void Panes(const UObject* World, const FVector& At, int32 Count);

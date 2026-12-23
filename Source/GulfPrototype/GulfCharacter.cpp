@@ -1389,6 +1389,11 @@ void AGulfCharacter::AddPickup(FName Item)
     else { for(int32& Reserve:Reserves) Reserve+=8; ++Grenades; Feedback(TEXT("Ammo restocked")); }
     PalmAction::Sound(this,Item==TEXT("cash")?TEXT("cash"):TEXT("pickup"),.7f);
 }
+float AGulfCharacter::GetEscapeLeft() const
+{
+    if (!bSearching || WantedLevel<=0) return -1.f;
+    return FMath::Max(0.f,ClearTimes[WantedLevel]-float(GetWorld()->GetTimeSeconds()-SeenAt));
+}
 void AGulfCharacter::StarsGoDown()
 {
     if (IsDead() || WantedLevel<=0) return;

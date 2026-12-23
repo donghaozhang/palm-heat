@@ -255,9 +255,10 @@ FString NoSpace(FString Text)
     return Text.IsEmpty() ? FString(TEXT("-")) : Text;
 }
 
+// Play In Editor puts UEDPIE_0_ before the name.
 FString LevelNameOf(const ULevel* Level)
 {
-    return Level && Level->GetOutermost() ? FPackageName::GetShortName(Level->GetOutermost()->GetName()) : FString();
+    return Level && Level->GetOutermost() ? UWorld::RemovePIEPrefix(FPackageName::GetShortName(Level->GetOutermost()->GetName())) : FString();
 }
 
 bool LevelFits(const FString& LevelName, const TCHAR* Word)

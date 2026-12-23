@@ -157,6 +157,7 @@ APalmPickup::APalmPickup()
     SetRootComponent(Collision);
     Collision->InitSphereRadius(82.f);
     Collision->SetCollisionProfileName(TEXT("OverlapOnlyPawn"));
+    Collision->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);     // or the empty air round it would stop bullets
     Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PickupMesh"));
     Visual->SetupAttachment(Collision);
     Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);

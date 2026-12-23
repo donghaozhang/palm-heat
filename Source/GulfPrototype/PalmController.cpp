@@ -6,8 +6,8 @@
 #include "PalmMapBeachMM.h"
 
 #include "PalmMotion.h"
+#include "PalmSettings.h"
 #include "PalmSound.h"
-#include "PalmText.h"
 #include "PalmGroundFinish.h"
 #include "PalmImpactFeedback.h"
 #include "PalmVehicle.h"
@@ -30,7 +30,6 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
 
 namespace
@@ -108,8 +107,7 @@ void APalmController::BeginPlay()
         (*Channel)->bAllowSpatialization=false;
         (*Channel)->RegisterComponent();
     }
-    GConfig->GetInt(TEXT("PalmHeat.Audio"), TEXT("AmbiencePercent"), AmbiencePercent, GGameUserSettingsIni);
-    AmbiencePercent=FMath::Clamp(AmbiencePercent,0,100);
+    PalmSettings::Begin(*this);
     ApplyLight();
     FPalmWeaponWheel::Enabled();
     const bool bStartInWorld = FParse::Param(FCommandLine::Get(),TEXT("PalmPlay"));
@@ -142,6 +140,10 @@ void APalmController::SetScreen(EPalmScreen Next)
     else SetInputMode(FInputModeGameOnly());
 }
 
+int32 APalmController::MenuRows(EPalmScreen Page)
+{
+    return Page==EPalmScreen::Pause ? 4 : Page==EPalmScreen::Settings ? PalmSettings::Rows : 0;
+}
 /** What the mouse points at: a row, or MenuRows() for the last line of the page, or nothing (-1). Side is which way a click turns a setting. */
 int32 APalmController::RowUnderMouse(int32& Side) const
 {
@@ -151,9 +153,9 @@ int32 APalmController::RowUnderMouse(int32& Side) const
     if (!H || !GetMousePosition(X,Y)) return INDEX_NONE;
     const float S=MenuScale(W,H), Left=W*.13f, Last=H*.84f;
     Side=X>Left+(MenuValue-110)*S && X<Left+MenuValue*S ? -1 : 1;
-    if (X<Left-30*S || X>Left+430*S) return INDEX_NONE;
+    if (X<Left-30*S || X>Left+MenuWidth*S) return INDEX_NONE;
     if (Y>Last-12*S && Y<Last+40*S) return MenuRows(Screen);
-    const int32 Row=FMath::FloorToInt32((Y-MenuRowY(0,H,S)+10*S)/(54*S));
+    const int32 Row=FMath::FloorToInt32((Y-MenuRowY(Screen,0,H,S)+10*S)/(MenuRowStep(Screen)*S));
     return Row>=0 && Row<MenuRows(Screen) ? Row : INDEX_NONE;
 }
 void APalmController::MenuClick()
@@ -235,25 +237,19 @@ void APalmController::CenterView()
 }
 void APalmController::AdjustSetting(int32 Direction)
 {
-    if (Screen!=EPalmScreen::Settings) return;
-    if (MenuRow==2) { PalmText::SetChinese(!PalmText::Chinese()); return; }
-    if (MenuRow==1) {
-        if (PalmMap::Of(GetWorld()).NightLevel) { UPalmMapStage::ToggleNight(this); return; }
-        LightPhase=(LightPhase+3+Direction)%3;
-        ApplyLight();
-        return;
-    }
-    AmbiencePercent=FMath::Clamp(AmbiencePercent+Direction*10,0,100);
-    GConfig->SetInt(TEXT("PalmHeat.Audio"),TEXT("AmbiencePercent"),AmbiencePercent,GGameUserSettingsIni);
-    GConfig->Flush(false,GGameUserSettingsIni);
+    if (Screen==EPalmScreen::Settings) PalmSettings::Step(MenuRow,Direction,*this);
+}
+void APalmController::StepLight(int32 Direction)
+{
+    if (PalmMap::Of(GetWorld()).NightLevel) { UPalmMapStage::ToggleNight(this); return; }
+    LightPhase=(LightPhase+3+Direction)%3;
+    ApplyLight();
 }
 void APalmController::ToggleMap() { if (Screen==EPalmScreen::Map || Screen==EPalmScreen::Playing) SetScreen(Screen==EPalmScreen::Map?EPalmScreen::Playing:EPalmScreen::Map); }
 void APalmController::NextLight()
 {
 
-    if (Screen==EPalmScreen::Playing && PalmMap::Of(GetWorld()).NightLevel) { UPalmMapStage::ToggleNight(this); return; }
-
-    if (Screen==EPalmScreen::Playing) { LightPhase=(LightPhase+1)%3; ApplyLight(); }
+    if (Screen==EPalmScreen::Playing) StepLight(1);
 }
 void APalmController::ApplyLight()
 {
@@ -343,7 +339,7 @@ void APalmController::SetLoop(TObjectPtr<UAudioComponent>& Channel,TObjectPtr<UA
         Channel->SetSound(Sound(Desired));
         Previous=Desired;
     }
-    Channel->SetVolumeMultiplier(Volume*AmbiencePercent*0.01f);
+    Channel->SetVolumeMultiplier(Volume*PalmSettings::Ambience());
     if(Channel->Sound && !Channel->IsPlaying()) Channel->FadeIn(1.5f);
 }
 void APalmController::PlayerTick(float DeltaTime)
@@ -371,6 +367,7 @@ void APalmController::PlayerTick(float DeltaTime)
 void APalmController::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    PalmSettings::Watch(*this);
     if (!IsPaused()) return;
     if (AGulfCharacter* Hero=GetHero()) Hero->TickWeaponWheel(); else FPalmWeaponWheel::Guard(GetWorld(), false);
 

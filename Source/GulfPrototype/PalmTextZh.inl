@@ -50,7 +50,7 @@
     {TEXT("Ammo restocked"), TEXT("弹药已补充")},
     {TEXT("Hiding  ·  {0} s"), TEXT("躲藏中  ·  {0} 秒")},
     {TEXT("You lost them"), TEXT("甩掉警察了")},
-    {TEXT("Released at the station"), TEXT("从警局出来了")},
+    {TEXT("Released at the station"), TEXT("从警局出来了，交了罚款")},
     {TEXT("Discharged from the clinic"), TEXT("从诊所出来了")},
     {TEXT("Blacked out"), TEXT("昏过去了")},
     {TEXT("OUT COLD"), TEXT("不省人事")},

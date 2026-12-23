@@ -818,3 +818,8 @@ bool FPalmBeachLook::IsReferenceDay(const UWorld* World)
 {
     return GLook.Reference && GLook.Reference->Daylight > .5f && World && GLook.World.Get() == World;
 }
+
+bool FPalmBeachLook::IsReferenceNight(const UWorld* World)
+{
+    return GLook.Reference && GLook.Reference->Daylight <= .5f && World && GLook.World.Get() == World;
+}

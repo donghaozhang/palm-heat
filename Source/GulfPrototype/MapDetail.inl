@@ -1,23 +1,36 @@
+/** Finds what the map has to show. Not for every picture: this goes through all the cars and people of the city. */
+void LookAround(const APawn& Pawn)
+{
+    Patrols.Reset();
+    Officers.Reset();
+    APalmVehicle* Ronin = nullptr;
+    for (TActorIterator<APalmVehicle> It(Pawn.GetWorld()); It; ++It)
+    {
+        if (It->IsHidden()) continue;
+        if (It->IsBoarding() && It->GetDriverCharacter() == Hero) Own = *It;
+        const FString Name = It->GetDisplayName();
+        if (!Ronin && Name == TEXT("Ronin")) Ronin = *It;
+        if (*It != &Pawn && *It != Own.Get() && It->GetVehicleKind() == EPalmVehicleKind::Car && Name.Contains(TEXT("Police")))
+            Patrols.Add({*It, Name.Contains(TEXT("SWAT"))});
+    }
+    if (!Own.IsValid()) Own = Ronin;
+    if (!Stars || bScenario) return;
+    for (TActorIterator<APalmPed> It(Pawn.GetWorld()); It; ++It)
+        if (It->IsOfficer() && It->IsAvailable() && !FPalmCrowd::IsAway(*It) && It->GetSquaredDistanceTo(&Pawn) < FMath::Square(6000.)) Officers.Add(*It);
+}
+
 void DrawMap()
 {
     APawn* Pawn = PC->GetPawn();
     if (!Pawn) return;
     const FVector WorldPoint = Pawn->GetActorLocation();
     FVector2D Focus(WorldPoint.X * .01, WorldPoint.Y * .01);
-    APalmVehicle* Parked = nullptr;
-    APalmVehicle* Truck = nullptr;
-    APalmVehicle* Police = nullptr;
-    for (TActorIterator<APalmVehicle> It(Pawn->GetWorld()); It; ++It)
+    if (Now >= LookAt)
     {
-        if (It->IsHidden()) continue;
-        const FString Name = It->GetDisplayName();
-        if (Name == TEXT("Ronin") && !Parked) Parked = *It;
-        if (Name.Contains(TEXT("Police")) && It->GetVehicleKind() == EPalmVehicleKind::Car)
-        {
-            APalmVehicle*& Unit = Name.Contains(TEXT("SWAT")) ? Truck : Police;
-            if (!Unit || It->GetSquaredDistanceTo(Pawn) < Unit->GetSquaredDistanceTo(Pawn)) Unit = *It;
-        }
+        LookAt = Now + .25;
+        LookAround(*Pawn);
     }
+    APalmVehicle* Parked = Own.IsValid() && !Own->IsHidden() ? Own.Get() : nullptr;
     double Heading = Car ? Car->GetActorRotation().Yaw : PC->GetControlRotation().Yaw;
     if (!Car && Parked && Parked->IsBoarding())
     {
@@ -176,7 +189,12 @@ void DrawMap()
     if (!Car && Parked)
     {
         const FVector At = Parked->GetActorLocation();
-        Pin(At.X*.01,At.Y*.01,TEXT("mapcar"));
+        const FVector2D Spot = Project(At.X*.01, At.Y*.01);
+        const FVector2D Edge(FMath::Clamp(Spot.X, 136., 856.), FMath::Clamp(Spot.Y, 1620., 2024.));
+        const bool bOnMap = Spot == Edge;
+        const float Size = bOnMap ? 46.f : 40.f;
+        if (bScenario) Pin(At.X*.01,At.Y*.01,TEXT("mapcar"));
+        else Sprite(TEXT("mapcar"),Edge.X-Size*.5f,Edge.Y-Size*.5f,Size,Size,bOnMap ? 1.f : .75f);      // off the map: at its edge, the way to it
     }
     Sprite(TEXT("maprim"),99,1583,794,478);
     if (Stars && (Breached || !StoryMap))
@@ -184,17 +202,26 @@ void DrawMap()
         const double Pulse = FMath::Sin(Now * 5.25);
         const bool Alert = Pulse > 0.;
         Sprite(Alert ? TEXT("maprimred") : TEXT("maprimblue"),99,1583,794,478,.82 * FMath::Abs(Pulse));
-        auto Pursuer = [&](APalmVehicle* Unit, bool Red)
+        auto Mark = [&](const AActor& Unit, bool Red, float Size, bool Always)
         {
-            if (!Unit) return;
-            const FVector At = Unit->GetActorLocation();
-            FVector2D Q = Project(At.X*.01, At.Y*.01);
-            Q.X = FMath::Clamp(Q.X, 136., 856.);
-            Q.Y = FMath::Clamp(Q.Y, 1620., 2024.);
-            Sprite(Red ? TEXT("mapred") : TEXT("mapblue"),Q.X-34,Q.Y-34,68,68);
+            const FVector At = Unit.GetActorLocation();
+            const FVector2D Spot = Project(At.X*.01, At.Y*.01);
+            const FVector2D Q(FMath::Clamp(Spot.X, 136., 856.), FMath::Clamp(Spot.Y, 1620., 2024.));
+            if (Always || Q == Spot) Sprite(Red ? TEXT("mapred") : TEXT("mapblue"),Q.X-Size*.5f,Q.Y-Size*.5f,Size,Size);
         };
-        Pursuer(Police, !Alert);
-        Pursuer(Truck, Alert);
+        APalmVehicle* Nearest[2] = {nullptr, nullptr};
+        for (const FPatrol& It : Patrols)
+            if (APalmVehicle* Unit = It.Unit.Get(); Unit && !Unit->IsHidden() &&
+                (!Nearest[It.bTruck] || Unit->GetSquaredDistanceTo(Pawn) < Nearest[It.bTruck]->GetSquaredDistanceTo(Pawn))) Nearest[It.bTruck] = Unit;
+        if (!bScenario)
+        {
+            for (const auto& Officer : Officers)
+                if (Officer.IsValid() && Officer->IsAvailable()) Mark(*Officer, false, 32.f, false);
+            for (const FPatrol& It : Patrols)
+                if (APalmVehicle* Unit = It.Unit.Get(); Unit && !Unit->IsHidden() && Unit != Nearest[It.bTruck]) Mark(*Unit, Alert, 50.f, false);
+        }
+        if (Nearest[0]) Mark(*Nearest[0], !Alert, 68.f, true);
+        if (Nearest[1]) Mark(*Nearest[1], Alert, 68.f, true);
     }
     const double Bearing = (StoryMap ? 1. : -1.) * FMath::Min(357. / FMath::Max(.001, FMath::Abs(Dx)), 204. / FMath::Max(.001, FMath::Abs(Dy)));
     Sprite(TEXT("mapnorth"),472 + Dx * Bearing,1798 - Dy * Bearing,48,48);

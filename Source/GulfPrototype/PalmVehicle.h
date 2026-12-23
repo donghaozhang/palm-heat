@@ -121,6 +121,8 @@ private:
         AActor* Obstacle, bool& bBrokeGlass, bool bPointDamage = false);
     void UpdateDamageMaterials();
     void ReportImpact(const FHitResult& Hit, APalmVehicle* Other, float ObstacleRetention = 1.f);
+    void Knock(ACharacter& Person, const FHitResult& Hit, const FVector& Normal, float Closing);
+    void MeetAgain(TWeakObjectPtr<ACharacter> Who);
     FPalmRoadDynamics Road;
     struct FRoadWheel
     {

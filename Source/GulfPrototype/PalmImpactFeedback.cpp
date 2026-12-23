@@ -2,11 +2,14 @@
 #include "PalmMap.h"
 
 #include "PalmMapBeachCar.h"
+#include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -20,6 +23,13 @@ void UPalmCrashCameraModifier::Impulse(FVector CameraNormal, float Strength)
     Roll = FMath::Clamp((Age < .24f ? Roll * .35f : 0.f) - Strength * CameraNormal.Y, -1.2f, 1.2f);
     Age = 0.f;
     EnableModifier();
+}
+
+void UPalmCrashCameraModifier::Jolt(APlayerCameraManager& Cam, const FVector& Normal, float Strength)
+{
+    auto* Modifier = Cast<UPalmCrashCameraModifier>(Cam.FindCameraModifierByClass(StaticClass()));
+    if (!Modifier) Modifier = Cast<UPalmCrashCameraModifier>(Cam.AddNewCameraModifier(StaticClass()));
+    if (Modifier) Modifier->Impulse(Cam.GetCameraRotation().UnrotateVector(Normal), Strength);
 }
 
 bool UPalmCrashCameraModifier::ModifyCamera(float Dt, FMinimalViewInfo& POV)
@@ -158,6 +168,107 @@ void UPalmImpactFeedback::OnWorldBeginPlay(UWorld& InWorld)
         Surfaces.Add(Mat);
     }
     if (Glass) Surfaces[static_cast<int32>(EPalmDebrisSurface::Glass)] = Glass;
+
+    const auto Decal = [this](const TCHAR* Path, const FLinearColor& Tint)
+    {
+        UMaterialInterface* Of = LoadObject<UMaterialInterface>(nullptr, Path);
+        UMaterialInstanceDynamic* Mat = Of ? UMaterialInstanceDynamic::Create(Of, this) : nullptr;
+        if (Mat) Mat->SetVectorParameterValue(TEXT("Albedo Color"), Tint);
+        return Mat;
+    };
+    // The outline of a puddle, black and dull, is the best scorch among the city's decals.
+    Soot = Decal(TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"), FLinearColor(.012f,.011f,.010f));
+    if (Soot) Soot->SetScalarParameterValue(TEXT("Roughness"), 4.f);
+    BrokenRoad = Decal(TEXT("/Game/CityBeachStrip/Materials/Decals/Asphalt/MI_RoadDamage01.MI_RoadDamage01"), FLinearColor(.5f,.5f,.5f));
+    BrokenWall = Decal(TEXT("/Game/CityBeachStrip/Materials/Decals/Stucco/MI_StuccoDamage01.MI_StuccoDamage01"), FLinearColor(.75f,.74f,.72f));
+    if (BrokenWall)
+    {
+        // Only the one big hole in the plaster, out of a picture with holes scattered all over it.
+        BrokenWall->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+        for (const TCHAR* Offset : { TEXT("U Offset"), TEXT("V Offset") }) BrokenWall->SetScalarParameterValue(Offset, .0195f);
+        for (const TCHAR* Tile : { TEXT("TileU"), TEXT("TileV") }) BrokenWall->SetScalarParameterValue(Tile, -.8145f);
+    }
+}
+
+EPalmGround UPalmImpactFeedback::GroundOf(const FHitResult& Hit)
+{
+    const UPrimitiveComponent* Part = Hit.GetComponent();
+    if (!Part) return EPalmGround::Concrete;
+    if (Cast<ACharacter>(Hit.GetActor())) return EPalmGround::Flesh;
+    if (Cast<APalmVehicle>(Hit.GetActor())) return EPalmGround::Metal;
+    if (Part->GetClass()->GetName().Contains(TEXT("Landscape"))) return EPalmGround::Sand;
+
+    int32 Section = 0;
+    const UMaterialInterface* Of = Hit.FaceIndex != INDEX_NONE ? Part->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section) : nullptr;
+    if (!Of) Of = Part->GetMaterial(0);
+    while (const auto* Dynamic = Cast<UMaterialInstanceDynamic>(Of)) Of = Dynamic->Parent;
+    if (!Of) return EPalmGround::Concrete;
+
+    struct FWord { const TCHAR* Word; EPalmGround Ground; };
+    static const FWord Words[] = {          // the first that fits: a window's frame is no glass, a road of concrete no asphalt
+        {TEXT("Trim"), EPalmGround::Concrete}, {TEXT("Concrete"), EPalmGround::Concrete}, {TEXT("Tile"), EPalmGround::Concrete},
+        {TEXT("Asphalt"), EPalmGround::Asphalt}, {TEXT("Road"), EPalmGround::Asphalt},
+        {TEXT("Sand"), EPalmGround::Sand}, {TEXT("Landscape"), EPalmGround::Sand},
+        {TEXT("Water"), EPalmGround::Water}, {TEXT("Ocean"), EPalmGround::Water},
+        {TEXT("Window"), EPalmGround::Glass}, {TEXT("Glass"), EPalmGround::Glass}, {TEXT("Bottle"), EPalmGround::Glass},
+        {TEXT("Grass"), EPalmGround::Grass}, {TEXT("Soil"), EPalmGround::Grass}, {TEXT("Hedge"), EPalmGround::Grass},
+        {TEXT("Shrub"), EPalmGround::Grass}, {TEXT("Leaves"), EPalmGround::Grass}, {TEXT("Flower"), EPalmGround::Grass},
+        {TEXT("Bag"), EPalmGround::Soft}, {TEXT("Cardboa"), EPalmGround::Soft}, {TEXT("Fabric"), EPalmGround::Soft},
+        {TEXT("Cloth"), EPalmGround::Soft}, {TEXT("Carpet"), EPalmGround::Soft}, {TEXT("Curtain"), EPalmGround::Soft},
+        {TEXT("Umbrella"), EPalmGround::Soft}, {TEXT("Rubber"), EPalmGround::Soft}, {TEXT("Plastic"), EPalmGround::Soft},
+        {TEXT("Wood"), EPalmGround::Wood}, {TEXT("Bench"), EPalmGround::Wood}, {TEXT("Deck"), EPalmGround::Wood},
+        {TEXT("Bark"), EPalmGround::Wood}, {TEXT("Trunk"), EPalmGround::Wood}, {TEXT("PalmTree"), EPalmGround::Wood},
+        {TEXT("Pallet"), EPalmGround::Wood}, {TEXT("Garage"), EPalmGround::Metal}, {TEXT("Door"), EPalmGround::Wood},
+        {TEXT("Chrome"), EPalmGround::Metal}, {TEXT("Chair"), EPalmGround::Wood}, {TEXT("Table"), EPalmGround::Wood},
+        {TEXT("Metal"), EPalmGround::Metal}, {TEXT("Furniture"), EPalmGround::Wood}, {TEXT("Sign"), EPalmGround::Metal},
+        {TEXT("Lamp"), EPalmGround::Metal}, {TEXT("Light"), EPalmGround::Metal}, {TEXT("Pole"), EPalmGround::Metal},
+        {TEXT("Trash"), EPalmGround::Metal}, {TEXT("Bin"), EPalmGround::Metal}, {TEXT("Dumpster"), EPalmGround::Metal},
+        {TEXT("Hydrant"), EPalmGround::Metal}, {TEXT("AirCon"), EPalmGround::Metal}, {TEXT("AirDuct"), EPalmGround::Metal},
+        {TEXT("Pipe"), EPalmGround::Metal}, {TEXT("Gutter"), EPalmGround::Metal}, {TEXT("Electric"), EPalmGround::Metal} };
+    const FString Name = Of->GetName();
+    for (const FWord& W : Words) if (Name.Contains(W.Word, ESearchCase::CaseSensitive)) return W.Ground;
+    return EPalmGround::Concrete;
+}
+
+void UPalmImpactFeedback::Blast(const FVector& Where, const FHitResult* On)
+{
+    if (!Attenuation) return;
+    if (auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+    {
+        const FVector Away = Cam->GetCameraLocation() - Where;
+        UPalmCrashCameraModifier::Jolt(*Cam, Away.GetSafeNormal(), FMath::Clamp(1.f - float(Away.Size()) / 2500.f, 0.f, 1.f));
+    }
+
+    FHitResult Below;
+    if (!On && GetWorld()->LineTraceSingleByObjectType(Below, Where + FVector(0, 0, 30), Where - FVector(0, 0, 250), FCollisionObjectQueryParams(ECC_WorldStatic))) On = &Below;
+    const UPrimitiveComponent* Part = On ? On->GetComponent() : nullptr;
+    // Not on a car, a person or anything that lies loose: it would carry the mark away.
+    if (!Part || Part->Mobility == EComponentMobility::Movable) return;
+    const EPalmGround Ground = GroundOf(*On);
+    const bool bWall = FMath::Abs(On->ImpactNormal.Z) < .6f;
+    if (Ground == EPalmGround::Water) return;
+    Mark(Soot, *On, bWall ? 150.f : 200.f, 0);
+    if (bWall) Mark(BrokenWall, *On, 75.f, 1);
+    else if (Ground == EPalmGround::Asphalt || Ground == EPalmGround::Concrete) Mark(BrokenRoad, *On, 115.f, 1);
+}
+
+void UPalmImpactFeedback::Mark(UMaterialInterface* With, const FHitResult& On, float HalfSize, int32 Order)
+{
+    if (!With) return;
+    Marks.RemoveAll([](const auto& Item) { return !Item.IsValid(); });
+    if (Marks.Num() >= 30)
+    {
+        Marks[0]->DestroyComponent();
+        Marks.RemoveAt(0);
+    }
+    // Flat, so that whoever walks through it gets black soles and not black trousers.
+    const FVector N = On.ImpactNormal;
+    const FQuat Into = FQuat(N, FMath::FRandRange(0., UE_DOUBLE_TWO_PI)) * FRotationMatrix::MakeFromX(-N).ToQuat();
+    if (auto* Decal = UGameplayStatics::SpawnDecalAtLocation(this, With, FVector(15.f, HalfSize, HalfSize), On.ImpactPoint, Into.Rotator()))
+    {
+        Decal->SetSortOrder(Order);
+        Marks.Add(Decal);
+    }
 }
 
 void UPalmImpactFeedback::Cue(FName Name, const FVector& Where, float Volume, float Pitch)
@@ -213,11 +324,7 @@ void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal,
     if (NormalSpeed < 370.f) return;
     auto* PC = Cast<APlayerController>(Driver);
     auto* Cam = PC && PC->IsLocalController() ? PC->PlayerCameraManager.Get() : nullptr;
-    if (!Cam) return;
-    auto* Modifier = Cast<UPalmCrashCameraModifier>(Cam->FindCameraModifierByClass(UPalmCrashCameraModifier::StaticClass()));
-    if (!Modifier) Modifier = Cast<UPalmCrashCameraModifier>(Cam->AddNewCameraModifier(UPalmCrashCameraModifier::StaticClass()));
-    if (Modifier) Modifier->Impulse(Cam->GetCameraRotation().UnrotateVector(Normal),
-        FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
+    if (Cam) UPalmCrashCameraModifier::Jolt(*Cam, Normal, FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
 }
 
 void UPalmImpactFeedback::PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface)

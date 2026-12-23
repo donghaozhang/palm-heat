@@ -134,7 +134,6 @@ struct FDetailHUD
         Target = &Canvas;
         PC = &Controller;
         Now = Hud->GetWorld()->GetTimeSeconds();
-        TakePictures();
         if (Hero != PC->GetHero())
         {
             Hero = PC->GetHero();

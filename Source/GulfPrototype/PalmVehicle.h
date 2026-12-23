@@ -139,6 +139,7 @@ private:
     TArray<FRoadWheel, TInlineAllocator<4>> RoadWheels;
     bool IsRoadVehicle() const { return Kind == EPalmVehicleKind::Car || Kind == EPalmVehicleKind::Bike; }
     static constexpr float BoardingMaxSpeedKmh = 2.8f;
+    static constexpr float StandLean = -9.f;    // a bike nobody sits on leans on its stand
     void DriveRoad(float Dt);
     void SetTrafficSpeed(float Desired);
     TArray<FVector> Route;

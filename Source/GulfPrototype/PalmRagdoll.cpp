@@ -20,6 +20,8 @@ const FName RagdollThighLeft(TEXT("thigh_l")), RagdollThighRight(TEXT("thigh_r")
 const FName RagdollProfile(TEXT("Ragdoll"));
 }
 
+UPhysicsAsset* FPalmRagdoll::Bodies() { return LoadObject<UPhysicsAsset>(nullptr, RagdollBodiesPath); }
+
 void FPalmRagdoll::LayFloor(ACharacter& Body, const FVector& Toward)
 {
     UWorld* World = Body.GetWorld();
@@ -30,15 +32,21 @@ void FPalmRagdoll::LayFloor(ACharacter& Body, const FVector& Toward)
     Spawn.ObjectFlags |= RF_Transient;
     AActor* Slab = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
     if (!Slab) return;
-    const double Tile = 90., Deep = 100.;
+    // Small tiles all round him when he only drops, a row of larger ones as far as he flies and slides when he is thrown.
+    const FVector Way = Toward.GetSafeNormal2D();
+    const double Reach = FMath::Clamp(Toward.Size2D() * 1.3 - 250., 0., 1200.);
+    const double Tile = Reach > 0. ? 150. : 90., Deep = 100.;
+    const int32 Far = 2 + FMath::CeilToInt32(Reach / Tile);
     const double Feet = Fell.Z - Capsule->GetScaledCapsuleHalfHeight();
-    const FVector Centre = Fell + Toward.GetSafeNormal2D() * 60.;
+    const FVector Centre = Fell + Way * 60.;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmRagdollFloor), false, &Body);
     int32 Tiles = 0;
-    for (int32 Ix = -2; Ix <= 2; ++Ix)
-        for (int32 Iy = -2; Iy <= 2; ++Iy)
+    for (int32 Ix = -Far; Ix <= Far; ++Ix)
+        for (int32 Iy = -Far; Iy <= Far; ++Iy)
         {
-            const FVector At(Centre.X + Ix * Tile, Centre.Y + Iy * Tile, Feet);
+            const FVector Off(Ix * Tile, Iy * Tile, 0.);
+            if (Reach > 0. && FMath::PointDistToSegment(Off, FVector::ZeroVector, Way * Reach) > Tile * 1.5) continue;
+            const FVector At(Centre.X + Off.X, Centre.Y + Off.Y, Feet);
             FHitResult Ground;
             if (!World->LineTraceSingleByObjectType(Ground, At + FVector(0., 0., 60.), At - FVector(0., 0., 250.), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
                 continue;
@@ -73,7 +81,7 @@ bool FPalmRagdoll::Begin(ACharacter& Body, const FVector& Velocity, const FVecto
     if (!Leader->GetPhysicsAsset())
     {
 
-        UPhysicsAsset* Asset = LoadObject<UPhysicsAsset>(nullptr, RagdollBodiesPath);
+        UPhysicsAsset* Asset = Bodies();
         if (!Asset) return false;
         Leader->SetPhysicsAsset(Asset, true);
     }

@@ -25,6 +25,8 @@ double WkFold(double X) { return FMath::Asin(-.90 * FMath::Cos(2. * UE_PI * X)) 
 double WkStep(double X, double A, double B) { const double T = FMath::Clamp((X - A) / (B - A), 0., 1.); return T * T * (3. - 2. * T); }
 
 bool WkClip() { static const bool bClip = [] { int32 V = 0; return FParse::Value(FCommandLine::Get(), TEXT("-PalmClipHud="), V) && V != 0; }(); return bClip; }
+// The release always cuts the panels to 2.6 cm. -PalmWreckLight=1 leaves them coarser, for a cheaper first crash.
+bool WkLight() { static const bool bLight = [] { int32 V = 0; return FParse::Value(FCommandLine::Get(), TEXT("-PalmWreckLight="), V) && V != 0; }(); return bLight; }
 double WkRoof(const FVector& P) { return 1. - .9 * FMath::Max(WkStep(P.X, -18., 8.), (1. - WkStep(FMath::Abs(P.Y + 35.), 34., 64.)) * WkStep(P.X, -98., -72.)); }
 }
 
@@ -115,7 +117,7 @@ void UPalmCarWreck::Read(APalmVehicle& Car, UStaticMeshComponent* From, bool bDo
 }
 void UPalmCarWreck::Fine(FPart& Part) const
 {
-    const bool bClip = WkClip();
+    const bool bLight = WkLight();
     auto PlaySpacing = [](const FVector& M)
     {
         const double AbsX = FMath::Abs(M.X);
@@ -133,7 +135,7 @@ void UPalmCarWreck::Fine(FPart& Part) const
         {
             const FVector& P = Part.V[A].P; const FVector& Q = Part.V[B].P;
             const FVector M = .5 * (P + Q);
-            if (!bClip) return FVector::DistSquared(P, Q) > FMath::Square(PlaySpacing(M));
+            if (bLight) return FVector::DistSquared(P, Q) > FMath::Square(PlaySpacing(M));
             const bool bPanel = M.Z > 23. && (FMath::Abs(M.Y) > 70. || M.X > 88.);
             const double Most = bPanel ? 2.6 : M.Z > 62. || (TailStage > 0 && M.X < -130.) ? 3.8 : 9.;
             return FVector::DistSquared(P, Q) > Most * Most;
@@ -461,7 +463,7 @@ void UPalmCarWreck::Tail(APalmVehicle& Car, int32 Next)
         const float Dusts[4] = { 0.f, .22f, .34f, .44f };
         if (Dirt) Dirt->SetScalarParameterValue(TEXT("Level"), Dusts[FMath::Max(S, Stage)]);
     }
-    if (bFirst && WkClip()) for (uint8 W = 0; W < PartCount; ++W) if (!PartsOf[W].bGone && PartsOf[W].Box.Min.X < -130.) Fine(PartsOf[W]);
+    if (bFirst && !WkLight()) for (uint8 W = 0; W < PartCount; ++W) if (!PartsOf[W].bGone && PartsOf[W].Box.Min.X < -130.) Fine(PartsOf[W]);
     Shape();
 
     TInlineComponentArray<UStaticMeshComponent*> All(&Car);

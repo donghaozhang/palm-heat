@@ -15,7 +15,7 @@ class UPrimitiveComponent;
 class UStaticMesh;
 
 enum class EPalmDebrisSurface : uint8 { Metal, Timber, Glass, Masonry, Plastic };
-enum class EPalmGround : uint8 { Concrete, Asphalt, Sand, Grass, Wood, Metal, Glass, Soft, Water, Flesh };
+enum class EPalmGround : uint8 { Concrete, Asphalt, Sand, Grass, Wood, Metal, Glass, Soft, Water, Flesh, None };
 
 UCLASS(Transient, NotBlueprintable)
 class UPalmCrashCameraModifier : public UCameraModifier
@@ -38,7 +38,7 @@ class APalmImpactFragments : public AActor
 public:
     APalmImpactFragments();
     void Launch(UStaticMesh* Shape, UMaterialInterface* Surface, EPalmDebrisSurface Kind,
-                const FVector& Normal, float Speed, int32 Seed);
+                const FVector& Normal, float Speed, int32 Seed, bool bBullet = false);
     virtual void Tick(float DeltaTime) override;
 private:
     struct FChip
@@ -67,6 +67,9 @@ public:
     /** Something of the street is knocked over or bursts. Body: the thing itself; if its material tells what it is made of, that counts and not Surface. */
     void PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, const UPrimitiveComponent* Body = nullptr);
 
+    /** Where a bullet ends: the sound of what it struck and what it knocks out of it. Struck = nullptr: nothing, but the sea may still have it. */
+    EPalmGround Bullet(const FVector& From, const FVector& Way, const FHitResult* Struck, bool bHeard);
+
     /** The camera near an explosion jolts, and what it went off on stays burnt and broken. On = nullptr: whatever lies below it. */
     void Blast(const FVector& Where, const FHitResult* On = nullptr);
 
@@ -75,7 +78,7 @@ public:
 private:
     UPROPERTY() TObjectPtr<UStaticMesh> ChipShape;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
-    TArray<TWeakObjectPtr<APalmImpactFragments>> Bursts;
+    TArray<TWeakObjectPtr<APalmImpactFragments>> Bursts, Splinters;        // of crashes, of bullets: a burst of fire must not use up the chips of a crash
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Soot;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrokenRoad;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BrokenWall;
@@ -84,6 +87,6 @@ private:
     uint64 PropFrame = 0;
     bool bOn = false;
 
-    void Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface);
+    void Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, bool bBullet = false);
     void Mark(UMaterialInterface* With, const FHitResult& On, float HalfSize, int32 Order);
 };

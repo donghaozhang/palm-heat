@@ -113,7 +113,8 @@ void Begin(UWorld& World)
     }));
 }
 
-FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit, []
+// Not EndOfEngineInit: the engine opens the first level before that phase, and this would never hear of it.
+FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::ObjectSystemReady, []
 {
     FWorldDelegates::OnWorldInitializedActors.AddLambda([](const FActorsInitializedParams& In)
     {

@@ -43,6 +43,7 @@ constexpr double Cell = 160.;
 constexpr double SmallestTraced = 45.;      // a smaller block is not worth an acceleration structure of its own
 constexpr double FrameShare = .005;         // seconds of a frame for making what falls, and as many for splitting what broke; the rest waits for the next frames,
 constexpr double MostLate = .1;             // but never longer than this, or the house would seem to hang in the air
+constexpr double Restless = 6.;             // seconds after anything moved in which many lying blocks a frame are asked whether something still carries them
 
 uint32 Bit(ELayer L) { return 1u << uint32(L); }
 bool Is(ELayer A, std::initializer_list<ELayer> In) { for (ELayer B : In) if (A == B) return true; return false; }
@@ -1113,6 +1114,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     const double BuildMs = Lap();
     NextStep = 1;
     LastStep = GFrameCounter;
+    StirUntil = Now + Restless;
 
     Heard.Panes(this, Where, Shards);
     for (UStaticMeshComponent* Card : Cards) if (Card && FVector::Dist(Card->GetRelativeLocation(), Hit) < 620.) Card->SetVisibility(false);
@@ -1727,7 +1729,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
 {
 
     if (Bodies.Num())
-        for (int32 K = 0, N = FMath::Min(Bodies.Num(), 260); K < N; ++K)
+        for (int32 K = 0, N = FMath::Min(Bodies.Num(), Now < StirUntil ? 260 : 60); K < N; ++K)
         {
             LookAt = (LookAt + 1) % Bodies.Num();
             FBody& B = Bodies[LookAt];
@@ -1736,6 +1738,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
             Part->SetCollisionObjectType(ECC_PhysicsBody);
             Part->SetSimulatePhysics(true);
             B.bLive = true; B.Still = 0.; B.Born = Now; B.LastV = FVector::ZeroVector;
+            StirUntil = Now + Restless;
             PassFor(LookAt, .3);
             CrumbsWakeUntil = FMath::Max(CrumbsWakeUntil, Now + 1.5);
         }
@@ -1784,6 +1787,7 @@ void UPalmHotelNew::TendBodies(double Now, float Dt)
     if (Loudest.Size > 0.) Heard.Land(this, Loudest.At, Loudest.Size, Loudest.Jolt, Loudest.bWood);
     const double Until = FPlatformTime::Seconds() + FrameShare;
     for (int32 I : ToSplit) if (I == ToSplit[0] || Now > Bodies[I].BreakAt + MostLate || FPlatformTime::Seconds() < Until) Split(I);
+    if (ToSplit.Num()) StirUntil = Now + Restless;
 }
 
 void UPalmHotelNew::Tick(float DeltaTime)
@@ -1842,7 +1846,7 @@ void UPalmHotelNew::Tick(float DeltaTime)
 
     if (bChanged || Now < CrumbsWakeUntil)
     {
-        if (bChanged) CrumbsWakeUntil = Now + 4.;
+        if (bChanged) { CrumbsWakeUntil = Now + 4.; StirUntil = Now + Restless; }
         if (bChanged || FMath::FloorToInt32(Now * 3.) != FMath::FloorToInt32((Now - DeltaTime) * 3.))
             for (FCrumb& C : Small) if (!C.bLive && C.X.Z > ToWorld.GetLocation().Z + 110.) { C.bLive = true; C.Bounces = 3; C.V = FVector::ZeroVector; }
     }

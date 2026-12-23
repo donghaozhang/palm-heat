@@ -23,7 +23,12 @@ public:
     // Everything that looks at a key gets it through here, so one test is enough to keep the keys that only compare versions of the
     // game from the player. -PalmDevKeys lets them through.
     using Super::InputKey;
-    virtual bool InputKey(const FInputKeyEventArgs& Params) override { return !PalmTesterKey(Params, GetPawn()) && Super::InputKey(Params); }
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override
+    {
+        // The second half of a double click must not reach what the first half opened: another row of a menu, or the trigger.
+        const bool bLateClick = Params.Key==EKeys::LeftMouseButton && Params.Event!=IE_Released && FPlatformTime::Seconds()-ScreenAt<.3;
+        return !bLateClick && !PalmTesterKey(Params, GetPawn()) && Super::InputKey(Params);
+    }
     EPalmScreen GetScreen() const { return Screen; }
     AGulfCharacter* GetHero() const;
     FString District() const;
@@ -52,6 +57,7 @@ private:
     int32 LightPhase = 1;
     FPalmSceneLighting SceneLighting;
     int32 MenuRow = 0;
+    double ScreenAt = -100.;
     bool bOnBack = false;
     double QuitAskedAt = -100.;
     FVector2D MouseWas = FVector2D(-1., -1.);

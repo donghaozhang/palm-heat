@@ -66,6 +66,7 @@ namespace PalmHN
         FVector LastV = FVector::ZeroVector;
         double Born = 0., Still = 0., HingeUntil = 0., PassUntil = 0.;
         double Size = 0.;
+        double BreakAt = 0.;            // it hit something hard then and is to be split
         int32 Puffs = 0;
         bool bLive = true;
         bool bSolid = false; double LetUntil = 0., Wide = -1.; FVector Lies = FVector::ZeroVector;
@@ -172,7 +173,6 @@ protected:
     TArray<PalmHN::FBatch> Batches;
     TMap<FString, int32> BatchNames;
     TArray<PalmHN::FBody> Bodies;
-    TArray<int32> Breaking;             // the bodies that hit something hard and wait to be split
     TArray<PalmHN::FFallGroup> Falls;
     TArray<PalmHN::FHit> Hits;
     TArray<PalmHN::FCrumb> Small;

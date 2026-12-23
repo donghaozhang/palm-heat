@@ -1818,7 +1818,8 @@ void UPalmHotelNew::Tidy(double Now)
         if (!Part || B.bLive) continue;
         ++Lying;
         const FVector At = Part->Bounds.Origin;
-        if (B.Size < LargestTidied && Now - B.Born > 20. && !Part->WasRecentlyRendered(3.f)
+        // On screen, not WasRecentlyRendered: the time that one reads is also refreshed by the shadow a block throws behind the camera
+        if (B.Size < LargestTidied && Now - B.Born > 20. && Now - Part->GetLastRenderTimeOnScreen() > 3.
             && FMath::Min(FVector::Dist(At, Lens->GetCameraLocation()), FVector::Dist(At, Him->GetActorLocation())) > TidiedFrom) Can.Add(I);
     }
     const int32 Over = FMath::Min(Lying - CVarHotelNewMaxBodies.GetValueOnGameThread(), 40);

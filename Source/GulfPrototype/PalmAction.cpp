@@ -174,6 +174,7 @@ void APalmPickup::SetItem(FName Item)
         Visual->SetStaticMesh(Mesh);
         const float Size = FMath::Max(1.f, Mesh->GetBounds().BoxExtent.GetMax() * 2.f);
         Visual->SetRelativeScale3D(FVector(44.f / Size));
+        AddActorWorldOffset(FVector(0, 0, -Mesh->GetBounds().Origin.Z * 44.f / Size));      // the rounds lie well above the zero of their model
     }
     else if (auto* Mat = Visual->CreateAndSetMaterialInstanceDynamic(0))
     {

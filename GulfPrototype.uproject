@@ -1,6 +1,6 @@
 {
   "FileVersion": 3,
-  "EngineAssociation": "5.8",
+  "EngineAssociation": "5.9",
   "Category": "Games",
   "Description": "Palm Heat — Miami Beach",
   "Modules": [
@@ -11,6 +11,14 @@
     }
   ],
   "Plugins": [
+    {
+      "Name": "Cascade",
+      "Enabled": true
+    },
+    {
+      "Name": "Niagara",
+      "Enabled": true
+    },
     {
       "Name": "PixelStreaming2",
       "Enabled": true,

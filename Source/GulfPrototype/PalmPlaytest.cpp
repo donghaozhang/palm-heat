@@ -1,0 +1,328 @@
+// Plays the game by itself from a text script: presses keys, moves the mouse, takes pictures, measures frame times, then
+// quits. For tests nobody has to sit through; not in Shipping builds. docs/build.md tells how to run it out of sight.
+//
+//   UnrealEditor <project> -game -AgentMode -nosound -PalmPlaytest=tour [-PalmPlaytestOut=<folder>] [-PalmPlaytestMax=<seconds>]
+//
+// -PalmPlaytest= takes a file, or the name of one in Tools/Playtest. It starts when the black curtain of the opening is gone.
+// One step per line, # starts a comment:
+//   wait 2.5                     seconds of real time
+//   down W LeftShift             press and hold; the names Unreal gives its keys: SpaceBar, LeftMouseButton, One, Escape...
+//   up W LeftShift               let go
+//   tap F                        both, a moment apart
+//   mouse 600 -80 0.5            move the mouse by so much, in so many seconds
+//   shot street                  a picture: <folder>/street.png
+//   measure driving 5            frame times over so many seconds, for the log and <folder>/results.json
+//   run stat unit                a console command
+//   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
+//   go X Y Z yaw                 put the player there
+//   say text                     a line for the log
+//   repeat 3 ... end             the steps between them, three times
+#include "PalmMap.h"
+
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Containers/Ticker.h"
+#include "DynamicRHI.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/CommandLine.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "RenderTimer.h"
+#include "RHIStats.h"
+#include "UnrealClient.h"
+
+#if !UE_BUILD_SHIPPING
+
+DEFINE_LOG_CATEGORY_STATIC(LogPalmPlaytest, Log, All);
+
+namespace
+{
+
+struct FPlayStep
+{
+    FString What;
+    FString Rest;               // the line without its first word
+    TArray<FString> Args;
+    int32 Line = 0;
+
+    double Number(int32 I, double Otherwise = 0.) const { return Args.IsValidIndex(I) ? FCString::Atod(*Args[I]) : Otherwise; }
+};
+
+class FPalmPlaytest
+{
+public:
+    bool Load(const FString& Name)
+    {
+        FString File = Name;
+        if (!FPaths::FileExists(File)) File = FPaths::ProjectDir() / TEXT("Tools/Playtest") / Name + TEXT(".txt");
+        TArray<FString> Lines;
+        if (!FFileHelper::LoadFileToStringArray(Lines, *File))
+        {
+            UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST no script %s"), *File);
+            return false;
+        }
+        int32 At = 0;
+        if (!Parse(Lines, At, 0)) return false;
+
+        if (!FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestOut="), Folder)) Folder = FPaths::ProjectSavedDir() / TEXT("Playtest") / FPaths::GetBaseFilename(File);
+        Folder = FPaths::ConvertRelativePathToFull(Folder);
+        IFileManager::Get().MakeDirectory(*Folder, true);
+        FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestMax="), Longest);
+        Began = FPlatformTime::Seconds();
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST script %s steps=%d out=%s"), *File, Steps.Num(), *Folder);
+        return true;
+    }
+
+    /** Once a frame, before the world's own tick. False = the script is over. */
+    bool Tick()
+    {
+        const double Now = FPlatformTime::Seconds();
+        UWorld* World = nullptr;
+        for (const FWorldContext& Context : GEngine->GetWorldContexts())
+            if (Context.WorldType == EWorldType::Game && Context.World()) { World = Context.World(); break; }
+        APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+
+        if (Now - Began > Longest) return Finish(false, TEXT("took too long"));
+        if (!PC || !World->HasBegunPlay()) return true;
+        if (!bReady)
+        {
+            if (UPalmMapStage::Cover(World) > 0.f) return true;
+            bReady = true;
+            LastFrame = Until = Now;
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST ready after %.1f s"), Now - Began);
+        }
+
+        const double Frame = Now - LastFrame;
+        LastFrame = Now;
+        if (!Measuring.IsEmpty()) Note(Frame);
+        if (MouseLeft > 0.) MoveMouse(*PC, Frame);
+
+        while (Now >= Until && !Waiting())
+        {
+            if (!Measuring.IsEmpty()) Tell();
+            if (Next >= Steps.Num()) return Finish(bGood, bGood ? TEXT("done") : TEXT("done, with mistakes"));
+            Do(Steps[Next++], *World, *PC, Now);
+        }
+        return true;
+    }
+
+private:
+    TArray<FPlayStep> Steps;
+    FString Folder;
+    double Longest = 420., Began = 0., Until = 0., LastFrame = 0.;
+    int32 Next = 0;
+    bool bReady = false, bGood = true;
+
+    FString Picture;            // asked for and not on the disk yet
+    double PictureUntil = 0.;
+    double MouseLeft = 0.;      // seconds
+    FVector2D Mouse = FVector2D::ZeroVector;
+    TWeakObjectPtr<ACameraActor> Fixed;
+
+    FString Measuring;
+    TArray<double> Frames;
+    double Game = 0., Render = 0., Rhi = 0., Gpu = 0., Draws = 0., Triangles = 0.;
+    TArray<FString> Results;
+
+    bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
+    {
+        static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("measure"),
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say") };
+        while (At < Lines.Num())
+        {
+            FPlayStep Step;
+            Step.Line = ++At;
+            FString Text = Lines[At - 1];
+            int32 Hash;
+            if (Text.FindChar(TEXT('#'), Hash)) Text.LeftInline(Hash);
+            Text.TrimStartAndEndInline();
+            if (Text.IsEmpty()) continue;
+            Text.ParseIntoArrayWS(Step.Args);
+            Step.What = Step.Args[0].ToLower();
+            Step.Args.RemoveAt(0);
+            Step.Rest = Text.Mid(Step.What.Len()).TrimStart();
+
+            if (Step.What == TEXT("end"))
+            {
+                if (Depth) return true;
+                return Wrong(Step, TEXT("no repeat for this end"));
+            }
+            if (Step.What == TEXT("repeat"))
+            {
+                const int32 First = Steps.Num(), Times = FMath::Clamp(int32(Step.Number(0, 1.)), 0, 1000);
+                if (!Parse(Lines, At, Depth + 1)) return false;
+                const TArray<FPlayStep> Body(Steps.GetData() + First, Steps.Num() - First);
+                Steps.SetNum(First);
+                if (int64(Body.Num()) * Times > 100000) return Wrong(Step, TEXT("too many steps"));
+                for (int32 I = 0; I < Times; ++I) Steps.Append(Body);
+                continue;
+            }
+            if (Step.What == TEXT("tap"))
+            {
+                FPlayStep Hold; Hold.What = TEXT("wait"); Hold.Args = { TEXT("0.08") }; Hold.Line = Step.Line;
+                Step.What = TEXT("down"); Steps.Add(Step); Steps.Add(Hold);
+                Step.What = TEXT("up");
+            }
+            if (!Known.Contains(Step.What)) return Wrong(Step, TEXT("unknown step"));
+            if (Step.What == TEXT("down") || Step.What == TEXT("up"))
+                for (const FString& Key : Step.Args)
+                    if (!FKey(*Key).IsValid()) return Wrong(Step, *(TEXT("no key ") + Key));
+            Steps.Add(MoveTemp(Step));
+        }
+        return !Depth || Wrong(FPlayStep(), TEXT("a repeat without its end"));
+    }
+
+    static bool Wrong(const FPlayStep& Step, const TCHAR* Why)
+    {
+        UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST script line %d: %s"), Step.Line, Why);
+        return false;
+    }
+
+    void Do(const FPlayStep& Step, UWorld& World, APlayerController& PC, double Now)
+    {
+        const bool bDown = Step.What == TEXT("down");
+        if (bDown || Step.What == TEXT("up"))
+        {
+            for (const FString& Key : Step.Args)
+                PC.InputKey(FInputKeyEventArgs::CreateSimulated(FKey(*Key), bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
+        }
+        else if (Step.What == TEXT("wait")) Until = Now + Step.Number(0);
+        else if (Step.What == TEXT("mouse"))
+        {
+            Mouse = FVector2D(Step.Number(0), Step.Number(1));
+            MouseLeft = FMath::Max(.01, Step.Number(2, .3));
+            Until = Now + MouseLeft;
+        }
+        else if (Step.What == TEXT("shot"))
+        {
+            Picture = Folder / FPaths::MakeValidFileName(Step.Rest, TEXT('-')) + TEXT(".png");
+            PictureUntil = Now + 60.;                                   // a busy disk can take that long
+            IFileManager::Get().Delete(*Picture, false, true, true);
+            FScreenshotRequest::RequestScreenshot(Picture, false, false);
+        }
+        else if (Step.What == TEXT("measure"))
+        {
+            Measuring = Step.Args.Num() ? Step.Args[0] : TEXT("frames");
+            Until = Now + Step.Number(1, 3.);
+            Frames.Reset();
+            Game = Render = Rhi = Gpu = Draws = Triangles = 0.;
+        }
+        else if (Step.What == TEXT("run"))
+        {
+            if (!GEngine->Exec(&World, *Step.Rest)) { bGood = false; Wrong(Step, TEXT("the console does not know this command")); }
+        }
+        else if (Step.What == TEXT("view"))
+        {
+            if (Fixed.IsValid()) Fixed->Destroy();
+            if (Step.Args.Num() < 5) PC.SetViewTarget(PC.GetPawn());
+            else if (ACameraActor* Camera = World.SpawnActor<ACameraActor>(FVector(Step.Number(0), Step.Number(1), Step.Number(2)),
+                FRotator(Step.Number(3), Step.Number(4), 0.)))
+            {
+                Camera->GetCameraComponent()->SetFieldOfView(Step.Number(5, 90.));
+                Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+                PC.SetViewTarget(Camera);
+                Fixed = Camera;
+            }
+        }
+        else if (Step.What == TEXT("go"))
+        {
+            const FRotator Facing(0., Step.Number(3), 0.);
+            if (APawn* Pawn = PC.GetPawn()) Pawn->TeleportTo(FVector(Step.Number(0), Step.Number(1), Step.Number(2)), Facing);
+            PC.SetControlRotation(Facing);
+        }
+        else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);
+    }
+
+    void MoveMouse(APlayerController& PC, double Frame)
+    {
+        const double Part = FMath::Min(1., Frame / MouseLeft);
+        const FVector2D Move = Mouse * Part;
+        Mouse -= Move;
+        MouseLeft = Part < 1. ? MouseLeft - Frame : 0.;
+        PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX, IE_Axis, float(Move.X)));
+        PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY, IE_Axis, float(Move.Y)));
+    }
+
+    /** The next step waits for the picture: it shows this moment, not the one after. */
+    bool Waiting()
+    {
+        if (Picture.IsEmpty()) return false;
+        if (IFileManager::Get().FileSize(*Picture) <= 0)
+        {
+            if (FPlatformTime::Seconds() < PictureUntil) return true;
+            bGood = false;
+            UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST no picture %s"), *Picture);
+        }
+        else UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST shot %s"), *Picture);
+        Picture.Reset();
+        LastFrame = FPlatformTime::Seconds();                           // writing it is not the game's frame time
+        return false;
+    }
+
+    void Note(double Frame)
+    {
+        Frames.Add(Frame * 1000.);
+        Game += FPlatformTime::ToMilliseconds(GGameThreadTime);
+        Render += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+        Rhi += FPlatformTime::ToMilliseconds(GRHIThreadTime);
+        Gpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+        Draws += GNumDrawCallsRHI[0];
+        Triangles += GNumPrimitivesDrawnRHI[0];
+    }
+
+    void Tell()
+    {
+        const int32 Count = FMath::Max(1, Frames.Num());
+        Frames.Sort();
+        double Sum = 0.;
+        int32 Long = 0;
+        for (const double Ms : Frames) { Sum += Ms; Long += Ms > 50.; }
+        auto Part = [this](double P) { return Frames.Num() ? Frames[FMath::Min(Frames.Num() - 1, int32(P * Frames.Num()))] : 0.; };
+        const FString Line = FString::Printf(TEXT("{\"name\": \"%s\", \"fps\": %.1f, \"ms\": %.1f, \"ms95\": %.1f, \"ms99\": %.1f, \"worst\": %.1f, \"over50ms\": %d, ")
+            TEXT("\"game\": %.1f, \"render\": %.1f, \"rhi\": %.1f, \"gpu\": %.1f, \"draws\": %.0f, \"triangles\": %.0f, \"memory_mb\": %.0f, \"objects\": %d}"),
+            *Measuring.ReplaceCharWithEscapedChar(), Sum > 0. ? 1000. * Frames.Num() / Sum : 0., Sum / Count, Part(.95), Part(.99), Part(1.), Long,
+            Game / Count, Render / Count, Rhi / Count, Gpu / Count, Draws / Count, Triangles / Count,
+            FPlatformMemory::GetStats().UsedPhysical / 1048576., GUObjectArray.GetObjectArrayNumMinusAvailable());
+        Results.Add(Line);
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST measure %s"), *Line);
+        Measuring.Reset();
+        Save();                                                         // now, in case the rest of the script crashes
+    }
+
+    void Save() const
+    {
+        FFileHelper::SaveStringToFile(TEXT("[\n") + FString::Join(Results, TEXT(",\n")) + TEXT("\n]\n"), *(Folder / TEXT("results.json")),
+            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    }
+
+    bool Finish(bool bWell, const TCHAR* How)
+    {
+        Save();
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST %s, step %d of %d, %.1f s"), How, Next, Steps.Num(), FPlatformTime::Seconds() - Began);
+        FPlatformMisc::RequestExitWithStatus(false, bWell ? 0 : 1);
+        return false;
+    }
+};
+
+FDelayedAutoRegisterHelper GPalmPlaytestStart(EDelayedRegisterRunPhase::EndOfEngineInit, []
+{
+    FString Name;
+    if (!IsRunningGame() || !FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytest="), Name)) return;
+    const TSharedRef<FPalmPlaytest> Test = MakeShared<FPalmPlaytest>();
+    if (!Test->Load(Name)) { FPlatformMisc::RequestExitWithStatus(false, 1); return; }
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Test](float) { return Test->Tick(); }));
+});
+
+}
+
+#endif

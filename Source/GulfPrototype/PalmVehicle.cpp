@@ -3,6 +3,7 @@
 #include "PalmCarWreck.h"
 #include "PalmWantedNow.h"
 #include "PalmPoliceNear.h"
+#include "PalmSound.h"
 #include "PalmVehicleCabin.h"
 #include "PalmWorldDamage.h"
 #include "PalmHullFit.h"
@@ -75,10 +76,6 @@ float Shore(float North)
 bool IsWater(const FVector& P)
 {
     return FMath::Abs(P.X) > 24000.f || P.Y < -17600.f || P.Y > 100.f * Shore(P.X / 100.f);
-}
-USoundBase* Cue(const TCHAR* Name)
-{
-    return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/PalmHeat/Audio/%s.%s"),Name,Name));
 }
 }
 
@@ -659,7 +656,7 @@ void APalmVehicle::CenterView(){if (FPalmDriveCamPort::Center(*this)) return; Vi
 void APalmVehicle::Horn(){if(Kind==EPalmVehicleKind::Car) PlayCue(TEXT("car_horn_short"));}
 void APalmVehicle::PlayCue(const TCHAR* Name,float Volume)
 {
-    if(auto* Sound=Cue(Name)) UGameplayStatics::PlaySoundAtLocation(this,Sound,GetActorLocation(),Volume);
+    UPalmSound::Play(this,Name,GetActorLocation(),Volume);
 }
 void APalmVehicle::SetEngine(bool Active)
 {
@@ -669,7 +666,7 @@ void APalmVehicle::SetEngine(bool Active)
     if(Kind==EPalmVehicleKind::Boat) Sound=ModelId==TEXT("JetSki")?TEXT("jetski_engine_loop"):TEXT("boat_engine_loop");
     if(Kind==EPalmVehicleKind::Helicopter) Sound=TEXT("heli_rotor_loop");
     if(ModelId==TEXT("IslandBus")) Sound=TEXT("bus_engine_loop");
-    Engine->SetSound(Cue(Sound)); Engine->SetVolumeMultiplier(.26f); Engine->Play();
+    Engine->SetSound(UPalmSound::Find(this,Sound)); Engine->SetVolumeMultiplier(.26f); Engine->Play();
 }
 
 bool APalmVehicle::Surface(const FVector& At,FHitResult& Hit) const

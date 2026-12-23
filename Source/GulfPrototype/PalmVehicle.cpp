@@ -573,6 +573,14 @@ bool APalmVehicle::TryEnter(ACharacter* C)
     return true;
 }
 
+// While it still rolls it brakes to a stop first. A new touch on the throttle calls that off, and so do 5 s.
+void APalmVehicle::ExitPressed()
+{
+    const bool bRolls = IsRoadVehicle() && GetSpeedKmh() > BoardingMaxSpeedKmh;
+    WantsOutUntil = bRolls ? GetWorld()->GetTimeSeconds() + 5. : -1.;
+    if (!bRolls) TryExit();
+}
+
 bool APalmVehicle::TryExit()
 {
     if(!Driver||GetWorld()->GetTimeSeconds()<ExitUnlockTime) return false;
@@ -877,17 +885,19 @@ void APalmVehicle::DriveRoad(float Dt)
     for (const FRoadWheel& Wheel : RoadWheels)
         if (Wheel.Rest.X > 0.) ToePull += FMath::Sign(Wheel.Rest.Y) * Wheel.Damage;
     const float DamagePull = ToePull * .115f * FMath::Clamp(float(Road.Velocity.Size2D()) / 400.f, 0.f, 1.f);
+    const float Along = FVector::DotProduct(Road.Velocity, Forward);
+    const float Pedal = WantsOutUntil < 0. ? Throttle : FMath::Abs(Along) > 60.f ? -FMath::Sign(Along) : 0.f;
 
     if (FPalmBeachCar::Street(GetWorld()))
     {
         FPalmBeachCar::Wheels(*this, Dt);
         const FVector CsPushed = FPalmBeachCar::Park(*this, Dt, Forward, RearContact);
-        Road.Step(Dt, Forward, Right, Throttle, FMath::Clamp(Steering + DamagePull, -1.f, 1.f), bBrake, FrontContact, RearContact, Grade);
+        Road.Step(Dt, Forward, Right, Pedal, FMath::Clamp(Steering + DamagePull, -1.f, 1.f), bBrake, FrontContact, RearContact, Grade);
         if (!CsPushed.IsZero() && Road.Velocity.IsZero()) Road.Velocity = CsPushed;
     }
     else
 
-    Road.Step(Dt, Forward, Right, Throttle, FMath::Clamp(Steering + DamagePull, -1.f, 1.f), bBrake, FrontContact, RearContact, Grade);
+    Road.Step(Dt, Forward, Right, Pedal, FMath::Clamp(Steering + DamagePull, -1.f, 1.f), bBrake, FrontContact, RearContact, Grade);
 
     if (Road.Crash.bActive || !Road.Crash.Given.IsZero())
         FPalmBeachCrash::Tend(FPalmBeachCrash::FCar{this, Hull, &Road, Driver, ModelId, Dimensions, Kind == EPalmVehicleKind::Car});
@@ -1259,6 +1269,13 @@ void APalmVehicle::Tick(float Dt)
     for(int32 I=0;I<Steps;++I) Drive(Total/Steps);
     Animate(Dt);
     if (FPalmPoliceNear::On()) FPalmPoliceNear::Lights(*this);
+    if (WantsOutUntil >= 0.)
+    {
+        const bool bStands = GetSpeedKmh() <= BoardingMaxSpeedKmh;
+        if (bStands || !Driver || (Throttle > .1f && ThrottleWas <= .1f) || GetWorld()->GetTimeSeconds() > WantsOutUntil) WantsOutUntil = -1.;
+        if (bStands) TryExit();
+    }
+    ThrottleWas = Throttle;
     if (IsRoadVehicle() && !Driver && Route.IsEmpty() && !bResponding && !bPatrolUnit &&
         Road.Velocity.IsNearlyZero() && FMath::Abs(VerticalSpeed) < .1f && Road.HasSettled())
         SetActorTickEnabled(false);

@@ -225,7 +225,7 @@ namespace
         if (!Comp || !Hero) return;
         const UWorld* World = Hero->GetWorld();
         const double Now = World ? World->GetTimeSeconds() : 0.;
-        const bool bWant = Held.Point > 0.f && !Hero->IsDead() && (Hero->IsAiming() || Now < Held.PointUntil);
+        const bool bWant = Held.Point > 0.f && !Hero->IsDead() && !Hero->IsReloading() && (Hero->IsAiming() || Now < Held.PointUntil);
         if (!bSnap && Held.Id == TEXT("rpg") && Hero->GetLauncherFireTime() >= 0.
             && Now - Hero->GetLauncherFireTime() < .44) return;
         const float Goal = bWant ? 1.f : 0.f;

@@ -3,6 +3,7 @@
 #include "PalmPackBlast.h"
 #include "GulfCharacter.h"
 #include "PalmPopulation.h"
+#include "PalmSound.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -11,17 +12,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
-#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 void PalmAction::Sound(AActor* Source, FName ID, float Volume)
 {
-    if (!Source || ID.IsNone()) return;
-    const FString Name = ID.ToString();
-    const FString Package = TEXT("/Game/PalmHeat/Audio/") + Name;
-    if (!FPackageName::DoesPackageExist(Package)) return;
-    if (USoundBase* Clip = LoadObject<USoundBase>(nullptr, *(Package + TEXT(".") + Name)))
-        UGameplayStatics::PlaySoundAtLocation(Source, Clip, Source->GetActorLocation(), Volume, 1.f, 0.f);
+    if (Source) UPalmSound::Play(Source, ID, Source->GetActorLocation(), Volume);
 }
 
 FVector PalmAction::Floor(UWorld* World, FVector Position, float Lift, const AActor* Ignore)

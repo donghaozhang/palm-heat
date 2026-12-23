@@ -1,0 +1,44 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmSound.generated.h"
+
+class USoundAttenuation;
+class USoundBase;
+class USoundConcurrency;
+struct FStreamableHandle;
+
+// The sounds of /Game/PalmHeat/Audio that happen somewhere in the world. They come from their own side and grow fainter with the
+// distance, only so many of a kind sound at once, and where a sound was recorded more than once (x, x_2, x_3...) another recording
+// is taken each time. The ones the game needs often are read in the background when the level begins and stay in memory until it ends.
+//   palm.Sound.Flat 1    as before: equally loud everywhere, from no side
+UCLASS()
+class GULFPROTOTYPE_API UPalmSound : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    static void Play(const UObject* World, FName Name, const FVector& At, float Volume = 1.f, float Pitch = 1.f);
+    static USoundBase* Find(const UObject* World, FName Name);          // the first recording, for a loop that has its own component
+
+    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+    virtual void OnWorldBeginPlay(UWorld& World) override;
+    virtual void Deinitialize() override;
+    virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+
+private:
+    // How far a sound carries: hands and steps; voices and doors; horns and engines; shots; blasts and sirens.
+    enum EReach { Near, Voice, Street, Shot, Blast, ReachNum };
+    struct FTakes { TArray<USoundBase*, TInlineAllocator<5>> Sounds; EReach Reach = Near; int32 Last = -1; };
+
+    static UPalmSound* Of(const UObject* World);
+    static EReach ReachOf(const FString& Name);
+    static TArray<FSoftObjectPath> Recordings(const FString& Name);
+    FTakes& Takes(FName Name);
+
+    TMap<FName, FTakes> Known;
+    UPROPERTY() TArray<TObjectPtr<USoundBase>> Kept;                    // what Known points to
+    UPROPERTY() TArray<TObjectPtr<USoundAttenuation>> Falloff;          // one per reach
+    UPROPERTY() TArray<TObjectPtr<USoundConcurrency>> Limit;
+    TSharedPtr<FStreamableHandle> Loading;
+};

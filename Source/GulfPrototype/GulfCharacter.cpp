@@ -704,6 +704,31 @@ const TCHAR* AGulfCharacter::GetPrompt() const
     return Prompt;
 }
 FString AGulfCharacter::GetWeaponLabel() const { return bGrenadeHand ? TEXT("Grenades") : bHolstered ? TEXT("Unarmed") : FString(Arsenal[Slot].Display); }
+bool AGulfCharacter::Board(APalmVehicle& Car)
+{
+    if (!Car.TryEnter(this)) return false;
+    WantsCarUntil = 0.;
+    CloseWeaponWheel(TEXT("boarding")); EndFire(); EndAim(); EndSprint(); EndWalk(); ReleaseHolsterKey();
+    return true;
+}
+/** Somebody walked past the door, or a car did, when he pressed F: he gets in as soon as it is free, unless he goes away. */
+void AGulfCharacter::WaitForDoor()
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now < NextDoorTry) return;
+    NextDoorTry = Now + .1;
+    APalmVehicle* Car = APalmVehicle::FindNearest(this);
+    const FVector Pace = GetVelocity();
+    if (Car && Pace.SizeSquared2D() > 2500. && (Pace | (Car->GetActorLocation() - GetActorLocation())) < 0.) Car = nullptr;
+    const double Left = WantsCarUntil - Now;
+    if (Car && Left > 0.)
+    {
+        if (Board(*Car)) UE_LOG(LogTemp, Display, TEXT("PALM_DOOR free after=%.1f"), 2.5 - Left);
+        return;
+    }
+    WantsCarUntil = 0.;
+    if (Car) Feedback(TEXT("The door is blocked"));
+}
 void AGulfCharacter::Interact()
 {
     if (IsDead() || GetWorld()->GetTimeSeconds()<NextInteractAt) return;
@@ -714,7 +739,11 @@ void AGulfCharacter::Interact()
         return;
     }
     if (auto* Vehicle = APalmVehicle::FindNearest(this))
-        if (Vehicle->TryEnter(this)) { CloseWeaponWheel(TEXT("boarding")); EndFire(); EndAim(); EndSprint(); EndWalk(); ReleaseHolsterKey(); return; }
+    {
+        if (Board(*Vehicle)) return;
+        WantsCarUntil = GetWorld()->GetTimeSeconds() + 2.5;
+        UE_LOG(LogTemp, Display, TEXT("PALM_DOOR waits car=%s kmh=%.1f ground=%d"), *Vehicle->GetDisplayName(), Vehicle->GetSpeedKmh(), GetCharacterMovement()->IsMovingOnGround() ? 1 : 0);
+    }
     if (auto* Pop = APalmPopulation::Find(GetWorld()))
         if (auto* Ped = Pop->Closest(GetActorLocation(), 320.f))
         {
@@ -1365,7 +1394,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
 {
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
-    Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0;
+    Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0;
     Health=100; Armor=0; bSwimming=false; bChute=false; bFiring=false; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;
@@ -1429,6 +1458,11 @@ void AGulfCharacter::Tick(float Dt)
     else
     {
         Movement->RotationRate.Yaw = 480.f;
+    }
+    if (WantsCarUntil > 0.)
+    {
+        WaitForDoor();
+        if (!IsActorTickEnabled() || !IsPlayerControlled()) return;
     }
     if (BoardPace != 0)
     {

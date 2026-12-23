@@ -33,6 +33,7 @@
 #include "Camera/CameraComponent.h"
 #include "Containers/Ticker.h"
 #include "DynamicRHI.h"
+#include "DynamicResolutionState.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -160,7 +161,7 @@ private:
 
     FString Measuring;
     TArray<double> Frames;
-    double Game = 0., Render = 0., Rhi = 0., Gpu = 0., Draws = 0., Triangles = 0.;
+    double Game = 0., Render = 0., Rhi = 0., Gpu = 0., Draws = 0., Triangles = 0., Sharp = 0., LeastSharp = 0.;
     TArray<FString> Results;
 
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
@@ -252,7 +253,8 @@ private:
             Measuring = Step.Args.Num() ? Step.Args[0] : TEXT("frames");
             Until = Now + Step.Number(1, 3.);
             Frames.Reset();
-            Game = Render = Rhi = Gpu = Draws = Triangles = 0.;
+            Game = Render = Rhi = Gpu = Draws = Triangles = Sharp = 0.;
+            LeastSharp = 1000.;
         }
         else if (Step.What == TEXT("run"))
         {
@@ -396,6 +398,14 @@ private:
         Gpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
         Draws += GNumDrawCallsRHI[0];
         Triangles += GNumPrimitivesDrawnRHI[0];
+        // How much of the picture's width and height is really drawn: the console's own number, or what the engine picks when it may choose.
+        static const IConsoleVariable* const Asked = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+        FDynamicResolutionStateInfos Infos;
+        GEngine->GetDynamicResolutionCurrentStateInfos(Infos);
+        const double Drawn = Infos.Status == EDynamicResolutionStatus::Enabled ? 100. * Infos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction] :
+            Asked ? double(Asked->GetFloat()) : 100.;
+        Sharp += Drawn;
+        LeastSharp = FMath::Min(LeastSharp, Drawn);
     }
 
     void Tell()
@@ -407,9 +417,9 @@ private:
         for (const double Ms : Frames) { Sum += Ms; Long += Ms > 50.; }
         auto Part = [this](double P) { return Frames.Num() ? Frames[FMath::Min(Frames.Num() - 1, int32(P * Frames.Num()))] : 0.; };
         const FString Line = FString::Printf(TEXT("{\"name\": \"%s\", \"fps\": %.1f, \"ms\": %.1f, \"ms95\": %.1f, \"ms99\": %.1f, \"worst\": %.1f, \"over50ms\": %d, ")
-            TEXT("\"game\": %.1f, \"render\": %.1f, \"rhi\": %.1f, \"gpu\": %.1f, \"draws\": %.0f, \"triangles\": %.0f, \"memory_mb\": %.0f, \"objects\": %d}"),
+            TEXT("\"game\": %.1f, \"render\": %.1f, \"rhi\": %.1f, \"gpu\": %.1f, \"draws\": %.0f, \"triangles\": %.0f, \"sharp\": %.0f, \"least_sharp\": %.0f, \"memory_mb\": %.0f, \"objects\": %d}"),
             *Measuring.ReplaceCharWithEscapedChar(), Sum > 0. ? 1000. * Frames.Num() / Sum : 0., Sum / Count, Part(.95), Part(.99), Part(1.), Long,
-            Game / Count, Render / Count, Rhi / Count, Gpu / Count, Draws / Count, Triangles / Count,
+            Game / Count, Render / Count, Rhi / Count, Gpu / Count, Draws / Count, Triangles / Count, Sharp / Count, Frames.Num() ? LeastSharp : 0.,
             FPlatformMemory::GetStats().UsedPhysical / 1048576., GUObjectArray.GetObjectArrayNumMinusAvailable());
         Results.Add(Line);
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST measure %s"), *Line);

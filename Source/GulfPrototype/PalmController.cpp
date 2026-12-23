@@ -23,6 +23,7 @@
 #include "Sound/SoundWave.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Sound/SoundBase.h"
 #include "Misc/App.h"
@@ -124,6 +125,8 @@ void APalmController::SetScreen(EPalmScreen Next)
     if (Next!=EPalmScreen::Playing) if (AGulfCharacter* Hero=GetHero()) Hero->CloseWeaponWheel(TEXT("screen"));
     Screen=Next;
     MenuRow=0;
+    bOnBack=false;
+    QuitAskedAt=-100.;
     const bool Freeze=Next!=EPalmScreen::Playing || UPalmMapStage::NightHoldsPause(this);
     if (Freeze != IsPaused()) SetPause(Freeze);
     bShowMouseCursor=false;
@@ -134,7 +137,13 @@ void APalmController::StartPlay()
 {
     if(Screen==EPalmScreen::Pause) {
         const EPalmScreen Pages[]={EPalmScreen::Playing,EPalmScreen::Controls,EPalmScreen::Settings};
-        SetScreen(Pages[MenuRow]);
+        if (MenuRow<UE_ARRAY_COUNT(Pages)) { SetScreen(Pages[MenuRow]); return; }
+        const double Since=FPlatformTime::Seconds()-QuitAskedAt;
+        if (!AsksToQuit()) QuitAskedAt=FPlatformTime::Seconds();
+        else if (Since>.3) {        // a double click is one wish, not two
+            UE_LOG(LogTemp, Display, TEXT("PALM_MENU quit"));
+            UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+        }
     } else if(Screen==EPalmScreen::Controls || Screen==EPalmScreen::Settings) SetScreen(EPalmScreen::Pause);
     else if(Screen!=EPalmScreen::Playing) SetScreen(EPalmScreen::Playing);
 }
@@ -143,15 +152,15 @@ void APalmController::TogglePause()
     const bool OpenMenu=Screen==EPalmScreen::Playing || Screen==EPalmScreen::Controls || Screen==EPalmScreen::Settings;
     SetScreen(OpenMenu?EPalmScreen::Pause:EPalmScreen::Playing);
 }
-void APalmController::MenuUp()
+void APalmController::MenuUp() { MoveRow(-1); }
+void APalmController::MenuDown() { MoveRow(1); }
+void APalmController::MoveRow(int32 Step)
 {
-    if (Screen==EPalmScreen::Pause) MenuRow=(MenuRow+2)%3;
-    else if (Screen==EPalmScreen::Settings) MenuRow=1-MenuRow;
-}
-void APalmController::MenuDown()
-{
-    if (Screen==EPalmScreen::Pause) MenuRow=(MenuRow+1)%3;
-    else if (Screen==EPalmScreen::Settings) MenuRow=1-MenuRow;
+    const int32 Rows=MenuRows(Screen);
+    if (!Rows) return;
+    MenuRow=(MenuRow+Step+Rows)%Rows;
+    bOnBack=false;
+    QuitAskedAt=-100.;
 }
 void APalmController::MenuLeft() { AdjustSetting(-1); }
 void APalmController::MenuRight() { AdjustSetting(1); }

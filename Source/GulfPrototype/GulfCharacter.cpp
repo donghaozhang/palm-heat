@@ -172,6 +172,7 @@ void AGulfCharacter::BeginPlay()
 {
     Super::BeginPlay();
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
+    for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
     if (!StartingAppearance.IsNull())
     {
         const int32 Index = Presets.IndexOfByPredicate([this](const FGulfPreset& Preset)
@@ -1091,6 +1092,12 @@ void AGulfCharacter::AfterMovement(float DeltaSeconds, FVector OldLocation, FVec
     SetActorRotation(FRotator(0.f, GetActorRotation().Yaw + PendingYaw, 0.f));
     PendingYaw = 0.f;
 }
+UAnimSequence* AGulfCharacter::ReloadClip(bool bPistol)
+{
+    TObjectPtr<UAnimSequence>& Clip=EquipmentPoses.FindOrAdd(bPistol?24:25);        // the walks and stands of the two take up to 23
+    if (!Clip) Clip=LoadObject<UAnimSequence>(nullptr,bPistol?TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Reload.MM_Pistol_Reload"):TEXT("/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Reload.MM_Rifle_Reload"));
+    return Clip;
+}
 void AGulfCharacter::UpdateEquipmentPose(float Dt)
 {
     const bool bCarryLow = FPalmWeaponCarry::Tick(*this, Dt, bSprinting, bBailout);
@@ -1105,10 +1112,7 @@ void AGulfCharacter::UpdateEquipmentPose(float Dt)
     const float Speed=Local.Size2D();
     if (IsReloading() && Slot!=5 && Speed<18.f)
     {
-        const bool bPistol=Slot<2;
-        TObjectPtr<UAnimSequence>& Clip=EquipmentPoses.FindOrAdd(bPistol?24:25);
-        if (!Clip) Clip=LoadObject<UAnimSequence>(nullptr,bPistol?TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Reload.MM_Pistol_Reload"):TEXT("/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Reload.MM_Rifle_Reload"));
-        if (Clip)
+        if (UAnimSequence* Clip=ReloadClip(Slot<2))
         {
             Motion.EquipmentPose(GetMesh(), Clip, false, Clip->GetPlayLength()/1.25f*.98f);      // a touch slow, or it starts over before the gun is loaded
             return;

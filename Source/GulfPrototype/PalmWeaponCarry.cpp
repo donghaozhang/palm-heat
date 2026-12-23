@@ -516,7 +516,7 @@ bool FPalmWeaponCarry::Tick(AGulfCharacter& Hero, float Dt, bool bSprinting, boo
     const FCarryPose* Wanted = GCarryRows.Find(Row);
     const FCarryHand* Hand = GCarryHands.Find(Id);
 
-    const bool bCarry = bArmed && !bAimingNow && Now >= GCarry.HipUntil && Wanted && Hand && GCarryClips[Hand->Family].bReady;
+    const bool bCarry = bArmed && !bAimingNow && !Hero.IsReloading() && Now >= GCarry.HipUntil && Wanted && Hand && GCarryClips[Hand->Family].bReady;
 
     const UCharacterMovementComponent* Move = Hero.GetCharacterMovement();
     const bool bOffGround = Move && !Move->IsMovingOnGround();

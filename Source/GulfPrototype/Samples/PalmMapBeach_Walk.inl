@@ -1,5 +1,5 @@
 // SAMPLE TABLE. The real table is measured from the bought map 'Beach City' and is not part of this repository.
-// Every number and name below is a placeholder in the right form; replace this file with your own measurement of the map you own.
+// Every number and name below is a placeholder in the right form; put your own measurement of the map you own in ../Measured, under the same file name.
 #if !defined(PALM_WALK_SPOT) && !defined(PALM_WALK_STRIP) && !defined(PALM_WALK_TERRACE) && !defined(PALM_WALK_STARTROW)
 #define PALM_WALK_SPOT(Kind, X, Y, Z, Yaw) {Kind, X, Y, Z, Yaw},
 #define PALM_WALK_INL_OWN_SPOT

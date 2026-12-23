@@ -9,6 +9,7 @@
 #include "Components/LocalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/DecalActor.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -263,6 +264,7 @@ struct FLook
     FString LevelName;
     FString Preset;
     FString BeforeDark;
+    TSharedPtr<FStreamableHandle> DarkSky;
     bool bWanted = true;
     bool bNight = false;
     bool bApplied = false;
@@ -653,6 +655,17 @@ void PutBack(FLook& L, const TCHAR* Why, bool bSay)
             *L.Preset, L.LevelName.IsEmpty() ? TEXT("none") : *L.LevelName, Count, Gone, Why);
 }
 
+// Has the sky of the dark look read beside the game, so that the key does not wait for the disk.
+void FetchDark(FLook& L)
+{
+    const FLookPreset* Dark = GLookSections.Find(HeadText(TEXT("Dark"), TEXT("")));
+    if (!Dark || !L.Reference || L.DarkSky) return;
+    TArray<FSoftObjectPath> Skies;
+    for (const TCHAR* Key : { TEXT("SkyHDRI"), TEXT("DomeHDRI") })
+        if (const FSoftObjectPath Path = FReferenceDay::CubePath(*Dark, Key); Path.IsValid()) Skies.AddUnique(Path);
+    if (Skies.Num()) L.DarkSky = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Skies));
+}
+
 FString StatusOf(const FLook& L)
 {
     return FString::Printf(TEXT("preset=%s wanted=%d night_level=%s looks_level=%s applied=%d set=%d missed=%d decals=%d sun_values=%d volume_values=%d console=%d applies=%d ini=%s presets=%s"),
@@ -767,6 +780,7 @@ void FPalmBeachLook::NightShown(UWorld& World, ULevel* NightLevel, const FString
         return;
     }
     Apply(L, TEXT("the night's level is shown"));
+    FetchDark(L);
 }
 
 void FPalmBeachLook::NightGone(UWorld& World)

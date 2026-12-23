@@ -11,22 +11,15 @@ Run the [Windows release builder](https://github.com/david-higgsfield/palm-heat/
 ## Run in Unreal Editor
 
 1. Install Unreal Engine 5.8 with its C++ build tools.
-2. Open `GulfPrototype.uproject` and build the `GulfPrototypeEditor` target in Development. The editor opens the Miami map by default.
+2. Open `GulfPrototype.uproject` and build the `GulfPrototypeEditor` target in Development. The editor opens the Beach City map by default. That map is bought and is not in the repository; without it the editor starts with an empty level.
 3. To play the Beach City scene with the daytime lighting, traffic, police and destructible hotel, run this command from the project directory in a POSIX shell with `UnrealEditor` on your path.
 
 ```sh
-UnrealEditor "$PWD/GulfPrototype.uproject" /Game/CityBeachStrip/Maps/CityBeachStrip -game -culture=en \
-  -PalmNight=1 -PalmLookPreset=RefDay -PalmClipHud=0 -PalmClipNoMap=0 \
-  "-ExecCmds=r.Streaming.PoolSize 3072" \
-  -PalmStartPreset=now -PalmOursHero=3 -PalmOursWardrobe=S60 -PalmOursCast=1 \
-  -PalmOursPaint=A -PalmOursNames=1 -PalmOursSigns=1 -PalmOursShapes=1 -PalmOursFar=1 \
-  -PalmTrafficPaces=1 -PalmTrafficCount=80 -PalmTrafficCap=80 -PalmTrafficTurns=2 \
-  -PalmBeachLoops=1 -PalmBeachBothWays=1 -PalmBoardNew=b -PalmBoardView=23 \
-  -PalmClipBlock=1 -PalmClipPolice=1 -PalmClipPoliceGlow=0.45 \
-  -PalmClipPoliceLight=0.08 -PalmClipPoliceHead=0.25 \
-  -PalmPoliceSwatHoldMin=750 -PalmPoliceSwatHoldMax=1350 -PalmPoliceSwatBrake=1400 \
-  -PalmPoliceSwatMotor=1800 -PalmPoliceSwatTop=3600 -PalmPoliceSwatStand=2100 \
-  -PalmHotelNew=1 -PalmHotelNewCollapse=1 -PalmHotelLobby=1 -PalmCarWreck=1 -PalmCarGrenade=1
+UnrealEditor "$PWD/GulfPrototype.uproject" -game -culture=en
 ```
+
+With `-game`, and in a packaged build, the game module puts the switches of the 1.0.1 release on its own command line. They are in `GReleaseSwitches`, in [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp). A switch that you give yourself wins: `-PalmTrafficCount=20` drives 20 cars instead of 80. `-PalmBare` leaves them all off. Play In Editor and commandlets do not get them.
+
+The release draws at full resolution with a long view distance. For a slower computer, add `"-ExecCmds=r.ScreenPercentage 60, r.ViewDistanceScale 1"`.
 
 `-PalmNight=1` loads the lighting level on which the `RefDay` preset builds the daylight scene.

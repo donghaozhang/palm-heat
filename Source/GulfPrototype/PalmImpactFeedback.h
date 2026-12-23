@@ -12,9 +12,6 @@ class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPrimitiveComponent;
-class USoundAttenuation;
-class USoundBase;
-class USoundConcurrency;
 class UStaticMesh;
 
 enum class EPalmDebrisSurface : uint8 { Metal, Timber, Glass, Masonry, Plastic };
@@ -76,9 +73,6 @@ public:
     /** What was hit, told by the names of its materials: the city's meshes carry no physical surfaces. */
     static EPalmGround GroundOf(const FHitResult& Hit);
 private:
-    UPROPERTY() TObjectPtr<USoundAttenuation> Attenuation;
-    UPROPERTY() TObjectPtr<USoundConcurrency> Concurrency;
-    UPROPERTY() TMap<FName, TObjectPtr<USoundBase>> Sounds;
     UPROPERTY() TObjectPtr<UStaticMesh> ChipShape;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
     TArray<TWeakObjectPtr<APalmImpactFragments>> Bursts;
@@ -90,9 +84,6 @@ private:
     uint64 PropFrame = 0;
     bool bOn = false;
 
-    bool bCsCarOnly = false, bCsFromCar = false;
-
-    void Cue(FName Name, const FVector& Where, float Volume, float Pitch);
     void Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface);
     void Mark(UMaterialInterface* With, const FHitResult& On, float HalfSize, int32 Order);
 };

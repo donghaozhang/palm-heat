@@ -140,6 +140,7 @@ private:
     FTimerHandle ShotTail, ShellDrop;
     bool bBailout = false;
     float BailoutTime = 0.f, OpeningTime = 0.f, GlideForward = 0.f, GlideTurn = 0.f;
+    float AimView = 0.f;                        // 0 = the camera as it walks behind him, 1 = as it looks past his shoulder
     FString Hint;
     bool ApplyPreset(int32 Index);
     void CyclePreset(int32 Direction);
@@ -148,7 +149,7 @@ private:
     void Turn(float Value);
     void LookUp(float Value);
     void StartSprint(); void EndSprint(); void StartWalk(); void EndWalk(); void ToggleCrouch();
-    void PlayerJump(); void BeginAim(); void EndAim(); void ReleaseAim(); void ToggleCamera(); void UpdateView(); void UpdateSpeed();
+    void PlayerJump(); void BeginAim(); void EndAim(); void ReleaseAim(); void ToggleCamera(); void UpdateView(); void EaseAim(float Dt); void PlaceCamera(); void UpdateSpeed();
     void Interact(); void Greet(); void Taunt(); void Melee(); void ThrowGrenade();
     void StartFire(); void EndFire(); void FireOnce(); void Reload(); void Holster(); void ReleaseHolsterKey();
     void WheelOn(); void WheelOff(); void NextWeapon(); void PreviousWeapon(); void SelectSlot(int32 Index);

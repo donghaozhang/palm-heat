@@ -14,6 +14,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/PackageName.h"
+#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmPreload, Log, All);
 
@@ -106,6 +107,9 @@ void Begin(UWorld& World)
         const double Ms = 1000. * (FPlatformTime::Seconds() - Began);
         const int32 Shown = DrawOnce(World);
         UE_LOG(LogPalmPreload, Display, TEXT("PALM_PRELOAD wanted=%d shown=%d ms=%.0f t=%.1f"), Num, Shown, Ms, World.GetTimeSeconds());
+        // Once more in the light he plays in, together with the explosions: the camera may have jumped away from the first ones before they were drawn.
+        FTimerHandle Again;
+        World.GetTimerManager().SetTimer(Again, FTimerDelegate::CreateWeakLambda(&World, [&World] { DrawOnce(World); }), FMath::Max(8.f - World.GetTimeSeconds(), 1.f), false);
     }));
 }
 

@@ -1,6 +1,7 @@
 #include "Containers/Queue.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
+#include "PalmAction.h"
 #include "PalmCrowd.h"
 #include "PalmPed.h"
 #include "PalmText.h"
@@ -32,6 +33,7 @@ struct FDetailHUD
     struct FPatrol { TWeakObjectPtr<APalmVehicle> Unit; bool bTruck; };
     TArray<FPatrol> Patrols;
     TArray<TWeakObjectPtr<APalmPed>> Officers;  // on foot and near, only while he is wanted
+    TArray<TWeakObjectPtr<APalmPickup>> Pickups;
     double LookAt = 0.;
     float Scale = 1.f;
     float Clear = 1.f;          // 0 while the weapon wheel is over the middle of the picture

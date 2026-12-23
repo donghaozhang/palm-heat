@@ -107,6 +107,22 @@ TAutoConsoleVariable<int32> CVarPalmMapPalmsShow(TEXT("palm.Map.Palms.Show"), 0,
     TEXT("BEACH PM, for stills: 1 = our shape is drawn (green rings) round the palms near the camera, 2 = and the pack's blocking shape (red). Debug lines only."),
     ECVF_Default);
 
+// A leaf that sways makes the sun's shadow under it be drawn anew in every frame.
+TAutoConsoleVariable<float> CVarWindPalms(TEXT("palm.Map.Wind.Palms"), 80.f,
+    TEXT("How far from the camera the wind moves the palms, in metres (times r.ViewDistanceScale); 0 = however far. Followed while playing."), ECVF_Default);
+TAutoConsoleVariable<float> CVarWindShrubs(TEXT("palm.Map.Wind.Shrubs"), 20.f, TEXT("The same for hedges, bushes and dragon trees."), ECVF_Default);
+
+FVector2f WindWanted() { return 100.f * FVector2f(CVarWindPalms.GetValueOnGameThread(), CVarWindShrubs.GetValueOnGameThread()); }
+
+// What draws the part takes no new distance: only one that is made afterwards reads it.
+void StopWind(UStaticMeshComponent& Part, const FVector2f& Far)
+{
+    const int32 Cm = FMath::RoundToInt32(KindIndex().Contains(Part.GetStaticMesh()->GetFName()) ? Far.X : Far.Y);
+    if (Part.WorldPositionOffsetDisableDistance == Cm) return;
+    Part.SetWorldPositionOffsetDisableDistance(Cm);
+    Part.MarkRenderStateDirty();
+}
+
 bool WantOurs()
 {
     static bool bSwitchRead = false;
@@ -312,6 +328,11 @@ void UPalmMapBeachPalms::Look(ULevel* Level)
         {
             const UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
             const int32* Kind = Mesh ? Index.Find(Mesh->GetFName()) : nullptr;
+            if (Mesh && Mesh->GetPathName().StartsWith(TEXT("/Game/CityBeachStrip/Meshes/Foliage/")))
+            {
+                Leaves.Add(Part);
+                StopWind(*Part, WindFar);
+            }
             if (!Kind || Seen.Contains(FObjectKey(Part))) continue;
             Seen.Add(FObjectKey(Part));
             if (const UInstancedStaticMeshComponent* Many = Cast<UInstancedStaticMeshComponent>(Part))
@@ -460,6 +481,13 @@ void UPalmMapBeachPalms::Tick(float DeltaTime)
     {
         bSummaryDue = false;
         Summary(TEXT("arrived"));
+    }
+    if (const FVector2f Far = WindWanted(); Far != WindFar)
+    {
+        WindFar = Far;
+        for (const auto& Leaf : Leaves)
+            if (UStaticMeshComponent* Part = Leaf.Get(); Part && Part->GetStaticMesh()) StopWind(*Part, WindFar);
+        UE_LOG(LogTemp, Display, TEXT("PALM_PALMS wind parts=%d palms_m=%.0f lower_m=%.0f (0 = however far)"), Leaves.Num(), WindFar.X / 100.f, WindFar.Y / 100.f);
     }
     const int32 Show = CVarPalmMapPalmsShow.GetValueOnGameThread();
     if (Show > 0 && GetWorld()) Draw(*GetWorld(), Show);

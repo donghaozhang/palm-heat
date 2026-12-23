@@ -1,6 +1,7 @@
 #include "Containers/Queue.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
+#include "PalmWeaponWheel.h"
 #include "PalmSpriteAtlas.inl"
 
 bool PalmClipLook();
@@ -124,6 +125,32 @@ struct FDetailHUD
         return FMath::Clamp(1.f-Loss, 0.f, 1.f);
     }
 
+    /** Four short lines around the middle for a gun or a grenade in his hand: wide and faint, tight and clear while he aims. */
+    void DrawCrosshair()
+    {
+        const int32 Gun = Hero->GetEquippedSlot();
+        const bool bAim = Hero->IsAiming();
+        if (Car || !Hero->InputEnabled() || Gun == 6 || (!Gun && !Hero->IsGrenadeInHand()) || (PalmClipLook() && !bAim)) return;     // 6 has its own
+        FPalmWheelView Wheel;
+        Hero->GetWheelView(Wheel);
+        const float Opacity = (bAim ? 1.f : .6f) * (1.f - Wheel.Alpha);
+        if (Opacity <= 0.f) return;
+        // In whole pixels: at other sizes one line would come out thicker than the next.
+        auto Pixels = [this](float Size) { return FMath::Max(1, FMath::RoundToInt(Size * Scale)); };
+        const int32 Thick = Pixels(4), Long = Pixels(16), Gap = Pixels(bAim ? 12 : 22), Rim = Pixels(2);
+        const int32 X = FMath::RoundToInt(Origin.X + 1920. * Scale - Thick * .5), Y = FMath::RoundToInt(Origin.Y + 1080. * Scale - Thick * .5);
+        auto Bar = [&](int32 AtX, int32 AtY, int32 W, int32 H)
+        {
+            Hud->DrawRect(Ink(0x0b0d16, .55f * Opacity), AtX - Rim, AtY - Rim, W + 2 * Rim, H + 2 * Rim);
+            Hud->DrawRect(Ink(0xffffff, Opacity), AtX, AtY, W, H);
+        };
+        Bar(X, Y, Thick, Thick);
+        Bar(X - Gap - Long, Y, Long, Thick);
+        Bar(X + Thick + Gap, Y, Long, Thick);
+        Bar(X, Y - Gap - Long, Thick, Long);
+        Bar(X, Y + Thick + Gap, Thick, Long);
+    }
+
 #include "MapDetail.inl"
 #include "PlayerDetail.inl"
 #include "DashDetail.inl"
@@ -174,10 +201,6 @@ struct FDetailHUD
             if (Say.IsEmpty() && Car) Say = TEXT("F  ·  Exit");
             if (!Say.IsEmpty()) Text(Say, 1920, 1836, 34, 0xffffff, .9f, 1);
         }
-        if (Hero->IsAiming() && !Car && !Hero->IsWeaponWheelOpen())
-        {
-            Rect(1915,1075,10,10,0x171526,.48f);
-            Rect(1917,1077,6,6,0xffffff,.91f);
-        }
+        DrawCrosshair();
     }
 };

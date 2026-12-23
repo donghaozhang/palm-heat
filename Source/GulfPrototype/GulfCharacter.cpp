@@ -1411,15 +1411,40 @@ float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AControl
         DeathEnds=GetWorld()->GetTimeSeconds()+4.2;
         Feedback(TEXT("Blacked out"),4.2f);
     }
-    else FPalmMelee::HeroHurt(*this, Motion, Applied, Causer);
+    else
+    {
+        FPalmMelee::HeroHurt(*this, Motion, Applied, Causer);
+        Wince(Applied,Causer);
+    }
     return Applied;
+}
+void AGulfCharacter::Wince(float Applied,const AActor* Causer)
+{
+    FVector Shown;
+    const float Still=HurtShown(Shown);
+    const double Now=GetWorld()->GetTimeSeconds();
+    HurtDeep=FMath::Max(Still,FMath::GetMappedRangeValueClamped(FVector2f(3.f,30.f),FVector2f(.4f,1.f),Applied));
+    HurtAt=Now;
+    HurtFrom=Causer && Causer!=this ? (Causer->GetActorLocation()-GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+    APlayerController* View=GetWorld()->GetFirstPlayerController();      // while he drives, the car holds it and not he
+    const float Side=View ? float(FRotationMatrix(FRotator(0.,View->GetControlRotation().Yaw,0.)).GetUnitAxis(EAxis::Y)|HurtFrom) : 0.f;
+    UPalmMeleeJolt::Shake(View,.4f+.9f*HurtDeep,.2f,-Side);
+    if (Now>=MoanAt+.8) { MoanAt=Now; PalmAction::Sound(this,TEXT("pain_m"),.5f+.3f*HurtDeep); }
+    UE_LOG(LogTemp,Display,TEXT("PALM_HURT by=%s took=%.0f health=%.0f armor=%.0f deep=%.2f side=%.1f"),
+        *GetNameSafe(Causer),Applied,Health,Armor,HurtDeep,Side);
+}
+float AGulfCharacter::HurtShown(FVector& From) const
+{
+    From=HurtFrom;
+    const double Age=GetWorld()->GetTimeSeconds()-HurtAt;
+    return Age>=0. && Age<.8 ? HurtDeep*FMath::Square(1.f-float(Age/.8)) : 0.f;
 }
 void AGulfCharacter::Arrest() { if (!IsDead() && WantedLevel>0 && IsPlayerControlled()) Respawn(true); }
 void AGulfCharacter::Respawn(bool bAtPolice)
 {
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
-    Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0;
+    Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0; HurtAt=-10;
     Health=100; Armor=0; bSwimming=false; bChute=false; bFiring=false; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;

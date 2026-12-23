@@ -958,10 +958,15 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     if (Level < 2 || By.Num() == 0) { StoodSince = -1.; return; }
     if (StoodSince < 0.) StoodSince = Now;
     if (Now - StoodSince < 1.) return;
+    // Two officers for two stars, four for more; from four stars on the SWAT men as well.
+    int32 Room = Level >= 3 ? 4 : 2;
+    for (TActorIterator<APalmPed> It(&World); It; ++It)
+        if (It->GetRole() == EPalmRole::Officer && It->IsAvailable() && FVector::Dist2D(It->GetActorLocation(), Him) < 4500.) --Room;
     for (TActorIterator<APalmPed> It(&World); It; ++It)
     {
         APalmPed* Man = *It;
-        if (!Man->IsOfficer() || !Man->IsAvailable() || Man->IsHidden() || (Man->GetRole() == EPalmRole::Swat && Level < 4)) continue;
+        const bool bSwat = Man->GetRole() == EPalmRole::Swat;
+        if (!Man->IsOfficer() || !Man->IsAvailable() || Man->IsHidden() || (bSwat ? Level < 4 : Room <= 0)) continue;
         const FVector From = Man->GetActorLocation();
         if (FVector::Dist2D(From, Him) < 4500. || SeesMan(From, Man)) continue;
         const UCapsuleComponent* Body = Man->GetCapsuleComponent();
@@ -997,13 +1002,12 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
                 bPut = Put(At + F * Back + R * S, TEXT("behind the unit"));
             }
         }
-        if (bPut || Now - StoodSince < 3.) continue;
-
         double Along = 0., Side = 0.;
-        const int32 Own = ClipPolice::NearestLane(Him, 3000., 2600., nullptr, Along, Side);
-        if (Own < 0) continue;
-        for (double Aside : {Side, 0., Side * .5}) for (double D : {3000., -3000., 3500., -3500., 4000., -4000., 4400., -4400.})
-            if (!bPut) bPut = Put(ClipPolice::LanePoint(Own, Along + D, Aside, 0.), TEXT("up the street"));
+        const int32 Own = bPut || Now - StoodSince < 3. ? -1 : ClipPolice::NearestLane(Him, 3000., 2600., nullptr, Along, Side);
+        if (Own >= 0)
+            for (double Aside : {Side, 0., Side * .5}) for (double D : {3000., -3000., 3500., -3500., 4000., -4000., 4400., -4400.})
+                if (!bPut) bPut = Put(ClipPolice::LanePoint(Own, Along + D, Aside, 0.), TEXT("up the street"));
+        if (bPut && !bSwat) --Room;
     }
 }
 

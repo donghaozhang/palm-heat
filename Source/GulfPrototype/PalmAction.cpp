@@ -38,6 +38,16 @@ UStaticMesh* PalmAction::EquipmentMesh(FName ID)
     return FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name)) : nullptr;
 }
 
+void PalmAction::Effect(const UObject* World, FName Rows, const FVector& At, const FVector& Way, float Seconds)
+{
+    if (!UPalmBlastFx::Enabled(World)) return;
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    if (auto* Fx = World->GetWorld()->SpawnActor<APalmBlastFxActor>(At, Way.Rotation(), Params))
+        Fx->Begin(TEXT("Shot"), {Rows}, Seconds, nullptr, Way);
+}
+
 void PalmAction::BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*> Spared, AActor* Causer, AController* By)
 {
     const float Near = 260.f, Far = 620.f;

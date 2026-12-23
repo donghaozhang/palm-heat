@@ -10,11 +10,9 @@
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "MeshDescription.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "PhysicsEngine/BodySetup.h"
-#include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 
 namespace
@@ -318,70 +316,74 @@ FVector UPalmCarWreck::Bent(const FVector& In, uint8 Which) const
     }
     return P;
 }
+// Fills the vertex and index buffers itself, where the engine would first have a mesh description made: for the half million triangles of this car
+// that detour is most of the time a crash takes.
 UStaticMesh* UPalmCarWreck::Make(const FPart& Part, uint8 Which)
 {
     const int32 Count = Part.V.Num();
-    TArray<FVector> P, N, T;
-    P.SetNum(Count); N.SetNum(Count); T.SetNum(Count);
+    const TArray<FStaticMaterial>& Mats = Part.Source->GetStaticMaterials();
+    TArray<TArray<uint32>> Corners;
+    Corners.SetNum(FMath::Max(1, Mats.Num()));
+    for (const FTri& X : Part.T)
+        if (X.V[0] != X.V[1] && X.V[1] != X.V[2] && X.V[2] != X.V[0])
+            Corners[Mats.IsValidIndex(X.Slot) ? X.Slot : 0].Append({ uint32(X.V[0]), uint32(X.V[1]), uint32(X.V[2]) });
+
+    UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+    Mesh->NeverStream = Mesh->bDoFastBuild = true;
+    Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+    FStaticMeshRenderData& Data = *Mesh->GetRenderData();
+    Data.AllocateLODResources(1);
+    FStaticMeshLODResources& Lod = Data.LODResources[0];
+    FPositionVertexBuffer& Pos = Lod.VertexBuffers.PositionVertexBuffer;
+    FStaticMeshVertexBuffer& Tan = Lod.VertexBuffers.StaticMeshVertexBuffer;
+    FColorVertexBuffer& Col = Lod.VertexBuffers.ColorVertexBuffer;
+    Tan.SetUseFullPrecisionUVs(true); Tan.SetUseHighPrecisionTangentBasis(true);
+    Pos.Init(Count); Tan.Init(Count, Part.Uvs); Col.Init(Count);
+    Lod.bHasColorVertexData = true;
+    auto Turned = [](const FVector& Q) { return FVector3f(FVector(-Q.X, -Q.Y, Q.Z)); };
     ParallelFor(Count, [&](int32 I)
     {
         const FVert& V = Part.V[I];
         constexpr double E = 1.6;
         const FVector A = V.T.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector), B = FVector::CrossProduct(V.N, A).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
-        P[I] = Bent(V.P, Which);
         const FVector Da = Bent(V.P + A * E, Which) - Bent(V.P - A * E, Which), Db = Bent(V.P + B * E, Which) - Bent(V.P - B * E, Which);
         FVector M = FVector::CrossProduct(Da, Db);
         if (!M.Normalize()) M = V.N;
-        N[I] = M;
-        T[I] = (Da - M * FVector::DotProduct(Da, M)).GetSafeNormal(UE_SMALL_NUMBER, A);
+        const FVector3f Nz = Turned(M), Tx = Turned((Da - M * FVector::DotProduct(Da, M)).GetSafeNormal(UE_SMALL_NUMBER, A));
+        Pos.VertexPosition(I) = Turned(Bent(V.P, Which) - Part.Offset);
+        Tan.SetVertexTangents(I, Tx, FVector3f::CrossProduct(Nz, Tx).GetSafeNormal() * V.Sign, Nz);
+        for (int32 U = 0; U < Part.Uvs; ++U) Tan.SetVertexUV(I, U, V.Uv[U]);
+        Col.VertexColor(I) = FLinearColor(V.C).ToFColor(true);
     });
-    FMeshDescription MD;
-    FStaticMeshAttributes At(MD);
-    At.Register();
-    At.GetVertexInstanceUVs().SetNumChannels(Part.Uvs);
-    auto Pos = At.GetVertexPositions(); auto Nor = At.GetVertexInstanceNormals(); auto Tan = At.GetVertexInstanceTangents(); auto Sgn = At.GetVertexInstanceBinormalSigns(); auto Col = At.GetVertexInstanceColors(); auto Tex = At.GetVertexInstanceUVs();
-    const TArray<FStaticMaterial>& Mats = Part.Source->GetStaticMaterials();
-    TArray<FPolygonGroupID> Groups;
-    UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+
+    TArray<uint32> Index;
+    Index.Reserve(Part.T.Num() * 3);
     for (int32 S = 0; S < Mats.Num(); ++S)
     {
-        const FName Name(*FString::Printf(TEXT("S%d"), S));
-        Mesh->GetStaticMaterials().Add(FStaticMaterial(Mats[S].MaterialInterface, Name));
-        Groups.Add(INDEX_NONE);
+        Mesh->GetStaticMaterials().Add(FStaticMaterial(Mats[S].MaterialInterface, FName(*FString::Printf(TEXT("S%d"), S))));
+        if (Corners[S].Num() == 0) continue;
+#if WITH_EDITOR
+        Mesh->GetSectionInfoMap().Set(0, Lod.Sections.Num(), FMeshSectionInfo(S));    // InitResources puts these over what is set below
+#endif
+        FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
+        Section.MaterialIndex = S;
+        Section.FirstIndex = Index.Num(); Section.NumTriangles = Corners[S].Num() / 3;
+        Section.MinVertexIndex = 0; Section.MaxVertexIndex = Count - 1;
+        Section.bEnableCollision = Section.bCastShadow = true;
+        Index.Append(Corners[S]);
     }
-    TArray<FVertexInstanceID> Made;
-    Made.SetNum(Count);
-    MD.ReserveNewVertices(Count); MD.ReserveNewVertexInstances(Count); MD.ReserveNewTriangles(Part.T.Num());
-    auto Back = [&Part](const FVector& Q) { const FVector R = Q - Part.Offset; return FVector3f(FVector(-R.X, -R.Y, R.Z)); };
-    for (int32 I = 0; I < Count; ++I)
-    {
-        const FVertexID V = MD.CreateVertex();
-        Pos[V] = Back(P[I]);
-        const FVertexInstanceID K = MD.CreateVertexInstance(V);
-        Nor[K] = FVector3f(FVector(-N[I].X, -N[I].Y, N[I].Z)); Tan[K] = FVector3f(FVector(-T[I].X, -T[I].Y, T[I].Z)); Sgn[K] = Part.V[I].Sign; Col[K] = Part.V[I].C;
-        for (int32 U = 0; U < Part.Uvs; ++U) Tex.Set(K, U, Part.V[I].Uv[U]);
-        Made[I] = K;
-    }
-    for (const FTri& X : Part.T)
-    {
-        const int32 S = Mats.IsValidIndex(X.Slot) ? X.Slot : 0;
-        if (Groups[S] == INDEX_NONE) { Groups[S] = MD.CreatePolygonGroup(); At.GetPolygonGroupMaterialSlotNames()[Groups[S]] = FName(*FString::Printf(TEXT("S%d"), S)); }
-        if (X.V[0] == X.V[1] || X.V[1] == X.V[2] || X.V[2] == X.V[0]) continue;
-        const FVertexInstanceID K[3] = { Made[X.V[0]], Made[X.V[1]], Made[X.V[2]] };
-        MD.CreateTriangle(Groups[S], TArrayView<const FVertexInstanceID>(K, 3));
-    }
-    UStaticMesh::FBuildMeshDescriptionsParams Params;
-    Params.bMarkPackageDirty = false; Params.bCommitMeshDescription = false; Params.bFastBuild = true; Params.bBuildSimpleCollision = false;
-    UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
-    Lod.bUseFullPrecisionUVs = true; Lod.bUseHighPrecisionTangentBasis = true;
-    Params.PerLODOverrides.Add(Lod);
-    Mesh->BuildFromMeshDescriptions({ &MD }, Params);
-    UBodySetup* Body = Mesh->GetBodySetup();
-    if (!Body) { Mesh->CreateBodySetup(); Body = Mesh->GetBodySetup(); }
-    Body->CollisionTraceFlag = CTF_UseSimpleAsComplex; Body->bNeverNeedsCookedCollisionData = true;
-    Body->AggGeom.EmptyElements();
+    Lod.IndexBuffer.SetIndices(Index, EIndexBufferStride::AutoDetect);
+
     FBox Box(ForceInit);
-    for (const FVector& Q : P) Box += FVector(Back(Q));
+    for (int32 I = 0; I < Count; ++I) Box += FVector(Pos.VertexPosition(I));
+    Data.Bounds = FBoxSphereBounds(Box);
+    Data.ScreenSize[0].Default = 1.f;
+    if (Mesh->bSupportRayTracing) Data.InitializeRayTracingRepresentationFromRenderingLODs();
+    Mesh->InitResources();
+    Mesh->CalculateExtendedBounds();
+    Mesh->CreateBodySetup();
+    UBodySetup* Body = Mesh->GetBodySetup();
+    Body->CollisionTraceFlag = CTF_UseSimpleAsComplex; Body->bNeverNeedsCookedCollisionData = true;
     const FVector Size = Box.GetSize();
     FKBoxElem Elem(FMath::Max(4., Size.X * .8), FMath::Max(4., Size.Y * .94), FMath::Max(4., Size.Z * (Which == Hood ? .4 : .8)));
     Elem.Center = Box.GetCenter();

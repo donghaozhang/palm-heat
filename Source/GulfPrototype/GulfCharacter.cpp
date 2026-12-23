@@ -1289,10 +1289,11 @@ float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AControl
         CloseParachute();
         bFiring=false; EndAim(); bWheel=false;
         CloseWeaponWheel(TEXT("dead"));
-        GetCharacterMovement()->DisableMovement();
-        if (!FPalmMelee::HeroDown(*this, Outfit, Motion)) {
-        Outfit->SetRelativeRotation(FRotator(0,0,-65.f));
-        Motion.Suspend(GetMesh());
+        if (!FPalmMelee::HeroDown(*this, Damage, Event, Causer))
+        {
+            GetCharacterMovement()->DisableMovement();
+            Outfit->SetRelativeRotation(FRotator(0,0,-65.f));
+            Motion.Suspend(GetMesh());
         }
         DeathEnds=GetWorld()->GetTimeSeconds()+4.2;
         Feedback(TEXT("Blacked out"),4.2f);
@@ -1310,7 +1311,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;
     UnCrouch(); EndAim(); UpdateSpeed(); RefitEquipment();
-    FPalmMelee::HeroUp(*this, Outfit);
+    FPalmMelee::HeroUp(*this, Motion);
     Outfit->SetRelativeRotation(FRotator::ZeroRotator);
     GetCharacterMovement()->GravityScale=2.05f;
     GetCharacterMovement()->SetMovementMode(MOVE_Walking);

@@ -32,8 +32,8 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    // How far a sound carries: hands and steps; voices and doors; horns and engines; shots and sirens; blasts.
-    enum EReach { Near, Voice, Street, Shot, Blast, ReachNum };
+    // How far a sound carries: hands and steps; voices and doors; engines and tyres that go by; horns; shots and sirens; blasts.
+    enum EReach { Near, Voice, Passing, Street, Shot, Blast, ReachNum };
     struct FTakes { TArray<USoundBase*, TInlineAllocator<5>> Sounds; EReach Reach = Near; int32 Last = -1; };
 
     static UPalmSound* Of(const UObject* World);

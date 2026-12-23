@@ -101,6 +101,8 @@ class UPalmMeleeJolt : public UCameraModifier
 {
     GENERATED_BODY()
 public:
+    /** Kicks the view of a player's own camera; nothing for anybody else. Degrees: down, below zero up. Side: -1 to 1, a little to the left or right as well. */
+    static void Shake(AController* Who, float Degrees, float Seconds, float Side);
     void Kick(float Degrees, float Seconds, float Side);
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& POV) override;
 private:

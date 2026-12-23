@@ -780,7 +780,7 @@ int32 UPalmBeachPropsKeeper::GiveWay(const FHitResult& Hit, const FVector& Veloc
         if (Debris == First) Launch = float(Body->GetPhysicsLinearVelocity().Size());
     }
     if (auto* Effects = World->GetSubsystem<UPalmImpactFeedback>())
-        Effects->PropBreak(Hit.ImpactPoint, Hit.ImpactNormal, ClosingSpeedCm, static_cast<EPalmDebrisSurface>(Surface));
+        Effects->PropBreak(Hit.ImpactPoint, Hit.ImpactNormal, ClosingSpeedCm, static_cast<EPalmDebrisSurface>(Surface), First->GetStaticMeshComponent());
     ++Given;
 
     LastGiveKg = KgAll;

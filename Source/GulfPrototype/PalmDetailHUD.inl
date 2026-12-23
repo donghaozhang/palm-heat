@@ -27,6 +27,7 @@ struct FDetailHUD
         const FString Dir = FPaths::ProjectDir() / TEXT("Resources/PalmDetail");
         for (const auto& Sprite : PalmSprites::Layout)
         {
+            if (Sprite.bFilm && !bScenario) continue;
             if (UTexture2D* Sheet = PalmSprites::Load(Dir, Sprite))
                 Atlas.Emplace(FName(Sprite.Name), TStrongObjectPtr<UTexture2D>(Sheet));
         }

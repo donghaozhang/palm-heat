@@ -2,6 +2,7 @@
 #include "GulfCharacter.h"
 #include "GulfHUD.h"
 #include "PalmController.h"
+#include "PalmText.h"
 #include "PalmWeaponWheel.h"
 #include "Application/SlateApplicationBase.h"
 #include "Engine/Canvas.h"
@@ -48,10 +49,12 @@ TSharedRef<FCompositeFont> PortFont()
     Cyrillic.CharacterRanges.Add(FInt32Range::Inclusive(0x0400,0x052F));
     Cyrillic.Typeface.AppendFont(NAME_None,FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Regular.ttf"),
         EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+    PalmText::AddHan(*Font);
     return Font;
 }
-FVector2D PortTextSize(const FString& Value, float Scale)
+FVector2D PortTextSize(const FString& English, float Scale)
 {
+    const FString Value = PalmText::T(English);
     const float Points = FMath::Max(8.f, 16.f * Scale);
     FVector2D Size(Value.Len() * Points * .6f, Points * 1.6f);
     if (FSlateApplicationBase::IsInitialized() && FSlateApplicationBase::Get().GetRenderer())

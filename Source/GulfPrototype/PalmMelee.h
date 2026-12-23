@@ -10,6 +10,7 @@ class APalmPed;
 class AActor;
 class UAnimSequence;
 class USkeletalMeshComponent;
+class UPhysicsAsset;
 class USoundBase;
 struct FHitResult;
 struct FPalmMotionDriver;
@@ -20,6 +21,8 @@ struct FPalmMelee
     static void Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion);
 
     static int32 RagdollMode();
+    /** Whether the player could see a body that lies there, give or take a turn of his head. */
+    static bool Seen(const AActor& Body, const FVector& Where);
 
     static bool HeroDown(AGulfCharacter& Hero, USkeletalMeshComponent* Outfit, FPalmMotionDriver& Motion);
     static void HeroUp(AGulfCharacter& Hero, USkeletalMeshComponent* Outfit);
@@ -133,6 +136,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> SwingSounds;
     UPROPERTY(Transient) TArray<TObjectPtr<USoundBase>> HitSounds;
     UPROPERTY(Transient) TObjectPtr<USoundBase> BodyFall;
+    UPROPERTY(Transient) TObjectPtr<UPhysicsAsset> Limbs;           // read before the first one falls
     TArray<FPunch> Punches;
     bool bLoaded = false;
     TWeakObjectPtr<AGulfCharacter> Striker;

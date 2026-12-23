@@ -34,16 +34,18 @@ public:
     FString District() const;
     FString Street() const;
     int32 GetLightPhase() const { return LightPhase; }
+    void StepLight(int32 Direction);
     int32 GetMenuRow() const { return MenuRow; }
 
     /** The menu pages: the HUD draws their rows here, and the mouse looks for them here. */
     static float MenuScale(float W, float H) { return FMath::Clamp(FMath::Min(W/1400.f,H/850.f),.55f,1.55f); }
-    static float MenuRowY(int32 Row, float H, float S) { return H*.23f+(120+Row*54)*S; }
+    static float MenuRowStep(EPalmScreen Page) { return Page==EPalmScreen::Settings ? 46.f : 54.f; }
+    static float MenuRowY(EPalmScreen Page, int32 Row, float H, float S) { return H*.23f+(120+Row*MenuRowStep(Page))*S; }
     static constexpr float MenuValue = 290.f;       // the middle of a setting's value, counted from the left edge of the rows
-    static int32 MenuRows(EPalmScreen Page) { return Page==EPalmScreen::Pause ? 4 : Page==EPalmScreen::Settings ? 3 : 0; }
+    static constexpr float MenuWidth = 430.f;       // and where a row ends
+    static int32 MenuRows(EPalmScreen Page);
     bool PointsAtBack() const { return bOnBack; }
     bool AsksToQuit() const { return FPlatformTime::Seconds()-QuitAskedAt<3.; }
-    int32 GetAmbiencePercent() const { return AmbiencePercent; }
     bool ShowsOverlay() const { return bOverlay; }
     static float Coast(float North);
 private:
@@ -61,7 +63,6 @@ private:
     bool bOnBack = false;
     double QuitAskedAt = -100.;
     FVector2D MouseWas = FVector2D(-1., -1.);
-    int32 AmbiencePercent = 100;
     bool bOverlay = true;
     bool bHadFocus = false;
     float AudioClock = 0.f, WalkClock = 0.f;

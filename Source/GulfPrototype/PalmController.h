@@ -40,7 +40,6 @@ private:
     int32 AmbiencePercent = 100;
     bool bOverlay = true;
     float AudioClock = 0.f, WalkClock = 0.f;
-    int32 Step = 0;
     void StartPlay();
     void MenuUp();
     void MenuDown();

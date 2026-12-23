@@ -132,11 +132,12 @@ protected:
     void DropTheUnheld(double Now, const FVector& Hit);
     void MakeCracks(const PalmHN::FHit& Hit);
     void MakeBars();
+    void FollowUp(bool bAll);
 
     FVector Rough(const FVector& P, const PalmHN::FPart& Part, ELayer Layer) const;
     float SootAt(const FVector& P) const;
     void Emit(struct FPalmHNMesh& Out, const PalmHN::FPiece& Piece, const FVector& Origin, float Dust, bool bPose) const;
-    UStaticMesh* Finish(struct FPalmHNMesh& In, const TArray<int32>* Shapes, const FVector& Origin, double Shrink, bool bWhole);
+    UStaticMesh* Finish(struct FPalmHNMesh& In, const TArray<int32>* Shapes, const FVector& Origin, double Shrink, bool bTraced);
     void Rebuild(PalmHN::FBatch& Batch);
     void RebuildDirty();
     int32 MakeBody(const TArray<int32>& Which, const FTransform& At, const FVector& Rest, const FVector& V, const FVector& W);
@@ -171,6 +172,7 @@ protected:
     TArray<PalmHN::FBatch> Batches;
     TMap<FString, int32> BatchNames;
     TArray<PalmHN::FBody> Bodies;
+    TArray<int32> Breaking;             // the bodies that hit something hard and wait to be split
     TArray<PalmHN::FFallGroup> Falls;
     TArray<PalmHN::FHit> Hits;
     TArray<PalmHN::FCrumb> Small;
@@ -183,4 +185,6 @@ protected:
     bool bBuilt = false;
     double Limit = 1., CrumbsWakeUntil = 0.;
     int32 LookAt = 0, Splits = 0, MadeBodies = 0, PuffsMade = 0;
+    int32 NextStep = 0;                 // what the last hit still has to do, see FollowUp; 0: nothing
+    uint64 LastStep = 0;
 };

@@ -114,6 +114,27 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
     return true;
 }
 
+// Two bikes to ride, each in the middle of a gap between two cars that stand in one row at the kerb.
+void FPalmBeachFleet::SpawnBikes(UWorld* World, TFunctionRef<APalmVehicle*(const TCHAR* Id, float X, float Y, float Base, float Heading)> Make)
+{
+    int32 Row = 0;
+    for (const TCHAR* Id : {TEXT("SportBike"), TEXT("Scooter")})
+        for (bool bPlaced = false; !bPlaced && Row + 1 < UE_ARRAY_COUNT(GCars); ++Row)
+        {
+            const FBeachCar& One = GCars[Row];
+            const FBeachCar& Next = GCars[Row + 1];
+            if (One.Heading != Next.Heading) continue;
+            const FVector Middle = (FVector(One.X, One.Y, One.Base) + FVector(Next.X, Next.Y, Next.Base)) * .5;
+            FHitResult Floor;
+            if (!World->LineTraceSingleByObjectType(Floor, Middle + FVector(0., 0., 130.), Middle - FVector(0., 0., 150.), FCollisionObjectQueryParams(ECC_WorldStatic),
+                    FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachBikeFloor), false))
+                || World->OverlapBlockingTestByChannel(Floor.ImpactPoint + FVector(0., 0., 95.), FRotator(0.f, One.Heading, 0.f).Quaternion(), ECC_Pawn,
+                    FCollisionShape::MakeBox(FVector(130., 50., 60.)))) continue;
+            bPlaced = Make(Id, float(Middle.X), float(Middle.Y), float(Floor.ImpactPoint.Z), One.Heading) != nullptr;
+            UE_LOG(LogTemp, Display, TEXT("PALM_FLEET_BEACH bike id=%s after_row=%d made=%d"), Id, Row, bPlaced ? 1 : 0);
+        }
+}
+
 bool FPalmBeachFleet::OwnEdge(const UWorld* World)
 {
     return World && !PalmMap::Of(World).bIslandEdge;

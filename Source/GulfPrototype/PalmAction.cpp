@@ -2,6 +2,7 @@
 #include "PalmBlastFx.h"
 #include "PalmPackBlast.h"
 #include "GulfCharacter.h"
+#include "PalmImpactFeedback.h"
 #include "PalmPopulation.h"
 #include "PalmSound.h"
 #include "Components/SphereComponent.h"
@@ -35,6 +36,26 @@ UStaticMesh* PalmAction::EquipmentMesh(FName ID)
     const FString Name = ID.ToString();
     const FString Path = TEXT("/Game/PalmHeat/Equipment/") + Name;
     return FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name)) : nullptr;
+}
+
+void PalmAction::BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*> Spared, AActor* Causer, AController* By)
+{
+    const float Near = 260.f, Far = 620.f;
+    auto* Hero = Cast<AGulfCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
+    if (Hero) Spared.AddUnique(Hero);
+    UGameplayStatics::ApplyRadialDamageWithFalloff(World, 160.f, 20.f, Where, Near, Far, 3.f, nullptr, Spared, Causer, By);
+
+    float Hurt = 0.f;
+    if (Hero)
+    {
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmBlastHero), false, Causer);
+        Params.AddIgnoredActors(Spared);
+        const FVector At = Hero->GetActorLocation();
+        if (!World->LineTraceTestByChannel(Where + FVector(0, 0, 20), At, ECC_Visibility, Params))
+            Hurt = FMath::GetMappedRangeValueClamped(FVector2f(Near, Far), FVector2f(45.f, 0.f), float(FVector::Dist(Where, At)));
+        if (Hurt > 0.f) UGameplayStatics::ApplyDamage(Hero, Hurt, By, Causer, nullptr);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_BURST at=%s hero_damage=%.0f"), *Where.ToCompactString(), Hurt);
 }
 
 APalmArcadeProjectile::APalmArcadeProjectile()
@@ -98,19 +119,16 @@ void APalmArcadeProjectile::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other
     bool bSelfMoved, FVector Location, FVector Normal, FVector Impulse, const FHitResult& Hit)
 {
     Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, Location, Normal, Impulse, Hit);
-    if (!bBounce && Other != GetOwner() && !Passed.Contains(Other)) Burst();
+    if (!bBounce && Other != GetOwner() && !Passed.Contains(Other)) Burst(&Hit);
 }
 
-void APalmArcadeProjectile::Burst()
+void APalmArcadeProjectile::Burst(const FHitResult* On)
 {
     if (bFinished) return;
     bFinished = true;
-    TArray<AActor*> Ignored;
-    Ignored.Add(this);
-
     if (UPalmPackBlast::Enabled(this)) UPalmPackBlast::Blast(this, GetActorLocation(), 620.f, true);
-    UGameplayStatics::ApplyRadialDamage(this, 70.f, GetActorLocation(), 620.f, nullptr, Ignored, this,
-        GetInstigatorController(), false);
+    PalmAction::BlastDamage(GetWorld(), GetActorLocation(), {this}, this, GetInstigatorController());
+    if (auto* Feedback = GetWorld()->GetSubsystem<UPalmImpactFeedback>()) Feedback->Blast(GetActorLocation(), On);
     PalmAction::Sound(this, TEXT("explosion_big"), .8f);
     if (auto* Population = APalmPopulation::Find(GetWorld())) Population->BroadcastAlarm(GetActorLocation());
 

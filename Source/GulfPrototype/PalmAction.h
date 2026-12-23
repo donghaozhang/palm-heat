@@ -14,6 +14,8 @@ namespace PalmAction
     void Sound(AActor* Source, FName ID, float Volume = 1.f);
     FVector Floor(UWorld* World, FVector Position, float Lift, const AActor* Ignore = nullptr);
     UStaticMesh* EquipmentMesh(FName ID);
+    /** Kills who stands within three metres, hurts who stands within six. The player on foot is only hurt: his own grenade at his feet does not end the game. */
+    void BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*> Spared, AActor* Causer, AController* By);
 }
 
 UCLASS()
@@ -34,7 +36,7 @@ private:
     bool bBounce = false, bFinished = false;
     float Remaining = 1.8f;
     TArray<TWeakObjectPtr<AActor>> Passed;
-    void Burst();
+    void Burst(const FHitResult* On = nullptr);
 };
 
 UCLASS()

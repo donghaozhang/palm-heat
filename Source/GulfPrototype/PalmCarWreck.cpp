@@ -232,7 +232,7 @@ bool UPalmCarWreck::Take(APalmVehicle& Car)
     const double T0 = FPlatformTime::Seconds();
     Prepare(Car);
     Cutting.Wait();
-    if (Ready->Parts[Main].T.Num() < 1000) return false;
+    if (Ready->Parts[Main].T.Num() < 1000) { Ready.Reset(); return false; }      // nothing to read yet: asked again
     if (His.IsValid() || PartsOf[Main].T.Num() > 0) Rest();
 
     for (int32 I = 0; I < 4; ++I) { Car.DamageZones[I].Point = FVector(45., 0., 108.); Car.DamageZones[I].Crush = 0.f; }

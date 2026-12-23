@@ -10,7 +10,7 @@ namespace
 {
 
 // What the 1.0.1 release puts on its own command line: no title page, the sunny look, 80 cars, the police, the tower
-// that comes down, the Lido lobby, grenades from the car. docs/build.md has the same list without -PalmPlay.
+// that comes down, the Lido lobby, grenades from the car. docs/build.md tells how to play without them.
 const TCHAR* const GReleaseSwitches =
     TEXT(" -PalmPlay -PalmClipBlock=1 -PalmClipPolice=1 -PalmNight=1 -PalmLookPreset=RefDay -PalmClipHud=0 -PalmClipNoMap=0")
     TEXT(" -PalmClipPoliceGlow=0.45 -PalmClipPoliceLight=0.08 -PalmClipPoliceHead=0.25")

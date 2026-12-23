@@ -40,6 +40,8 @@ struct FPalmFightPort
     static bool Tick(APalmPed& P, float Dt);
     static bool Decide(APalmPed& P, float Step);
     static bool Taunt(APalmPed& P, AGulfCharacter* Hero);
+    /** He drops as a limp body. Thrown: the speed the blow gives him besides his own, Chest: still more for the upper half of him. False: he cannot, tilt him. */
+    static bool Fall(APalmPed& P, const FVector& Thrown, const FVector& Chest, AActor* By);
 };
 struct FPalmCrowdPort
 {

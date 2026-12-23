@@ -16,7 +16,8 @@
 //   run stat unit                a console command
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
 //   go X Y Z yaw                 put the player there
-//   ped 900                      put the nearest free pedestrian so many centimetres ahead of the player, or of the car, face to face
+//   ped 900                      put the nearest free pedestrian so many centimetres ahead of the player, or of the car, face to face;
+//                                "ped 900 officer" and "ped 900 swat" want one of the police
 //   fresh                        a healthy player on foot without stars, and the car of the start back in its place
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
@@ -37,6 +38,7 @@
 #include "DynamicResolutionState.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
@@ -318,7 +320,17 @@ private:
     {
         APawn* Pawn = PC.GetPawn();
         const APalmPopulation* People = APalmPopulation::Find(&World);
-        APalmPed* Ped = Pawn && People ? People->Closest(Pawn->GetActorLocation(), 1.e6f) : nullptr;
+        APalmPed* Ped = Pawn && People && Step.Args.Num() < 2 ? People->Closest(Pawn->GetActorLocation(), 1.e6f) : nullptr;
+        if (Pawn && Step.Args.Num() > 1)
+        {
+            const EPalmRole Wanted = Step.Args[1] == TEXT("swat") ? EPalmRole::Swat : EPalmRole::Officer;
+            double Best = MAX_dbl;
+            for (TActorIterator<APalmPed> It(&World); It; ++It)
+            {
+                const double Far = FVector::DistSquared(It->GetActorLocation(), Pawn->GetActorLocation());
+                if (It->GetRole() == Wanted && It->IsAvailable() && Far < Best) { Best = Far; Ped = *It; }
+            }
+        }
         if (!Ped)
         {
             UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: nobody to bring"), Step.Line);

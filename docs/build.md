@@ -20,6 +20,14 @@ UnrealEditor "$PWD/GulfPrototype.uproject" -game -culture=en
 
 With `-game`, and in a packaged build, the game module puts the switches of the 1.0.1 release on its own command line. They are in `GReleaseSwitches`, in [GulfPrototype.cpp](../Source/GulfPrototype/GulfPrototype.cpp). A switch that you give yourself wins: `-PalmTrafficCount=20` drives 20 cars instead of 80. `-PalmBare` leaves them all off. Play In Editor and commandlets do not get them.
 
+### Let it play by itself
+
+`-PalmPlaytest=tour` plays a script of [Tools/Playtest](../Tools/Playtest): it walks, drives, shoots, takes pictures, measures frame times and quits. [PalmPlaytest.cpp](../Source/GulfPrototype/PalmPlaytest.cpp) lists the steps a script can have. Pictures and `results.json` go to `Saved/Playtest/tour`. With Unreal 5.9, `-AgentMode` keeps the window off the screen:
+
+```sh
+UnrealEditor "$PWD/GulfPrototype.uproject" -game -AgentMode -nosound -windowed -ResX=1920 -ResY=1080 -PalmPlaytest=tour
+```
+
 The release draws at full resolution with a long view distance. For a slower computer, add `"-ExecCmds=r.ScreenPercentage 60, r.ViewDistanceScale 1"`.
 
 `-PalmNight=1` loads the lighting level on which the `RefDay` preset builds the daylight scene.

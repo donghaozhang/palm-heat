@@ -43,6 +43,7 @@
     {TEXT("1–6   ·   Select gear"), TEXT("1–6   ·   选武器")},
     // Short notices
     {TEXT("Reloading"), TEXT("换弹中")},
+    {TEXT("Out of ammo"), TEXT("没子弹了")},
     {TEXT("No grenades"), TEXT("没有手雷了")},
     {TEXT("First-aid kit"), TEXT("急救包")},
     {TEXT("Armor +50"), TEXT("护甲 +50")},
@@ -118,7 +119,7 @@
     {TEXT("Handbrake"), TEXT("手刹，用来甩尾")},
     {TEXT("View / look back"), TEXT("切换视角 / 向后看")},
     {TEXT("Horn / grenade out of the window"), TEXT("喇叭 / 往车后扔手雷")},
-    {TEXT("Get out"), TEXT("下车，先停稳")},
+    {TEXT("Get out"), TEXT("下车")},
     {TEXT("ALWAYS"), TEXT("通用")},
     {TEXT("Map / time of day"), TEXT("地图 / 切换昼夜")},
     {TEXT("Previous / next character"), TEXT("更换人物外形")},

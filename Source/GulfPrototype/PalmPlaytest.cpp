@@ -204,7 +204,7 @@ private:
             }
             if (Step.What == TEXT("fresh"))
             {
-                Step.What = TEXT("fresh out"); Steps.Add(Step);
+                Step.What = TEXT("fresh out"); Steps.Add(Step); Steps.Add(Step);     // twice: somebody may have stood at the door
                 Step.What = TEXT("fresh down"); Steps.Add(Step);
                 Step.What = TEXT("fresh car"); Steps.Add(MoveTemp(Step));
                 continue;
@@ -285,10 +285,15 @@ private:
         else if (Step.What == TEXT("ped")) BringPed(Step, World, PC);
         else if (Step.What == TEXT("fresh out"))
         {
-            if (APalmVehicle* Car = Cast<APalmVehicle>(PC.GetPawn())) { Car->TryExit(); Until = Now + 6.; }
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
+            if (!Cast<APalmVehicle>(PC.GetPawn())) return;
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Pressed, 1.f));        // the key and not TryExit: it brakes a car that still rolls
+            Until = Now + 7.;
         }
         else if (Step.What == TEXT("fresh down"))
         {
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
+            if (Cast<APalmVehicle>(PC.GetPawn())) UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: he is still in the car"), Step.Line);
             // Knocked out here and let out of the clinic: the game's own way back, so nothing in here has to know what a new life resets.
             UGameplayStatics::ApplyDamage(PC.GetPawn(), 1.e6f, nullptr, nullptr, nullptr);
             Until = Now + 5.5;

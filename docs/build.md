@@ -22,7 +22,7 @@ With `-game`, and in a packaged build, the game module puts the switches of the 
 
 ### Let it play by itself
 
-`-PalmPlaytest=tour` plays a script of [Tools/Playtest](../Tools/Playtest): it walks, drives, shoots, takes pictures, measures frame times and quits. [PalmPlaytest.cpp](../Source/GulfPrototype/PalmPlaytest.cpp) lists the steps a script can have. Pictures and `results.json` go to `Saved/Playtest/tour`. The game does not pause itself during a playtest when another program is in front. A script that presses the development keys (K, B, 7 and so on) needs `-PalmDevKeys`. With Unreal 5.9, `-AgentMode` keeps the window off the screen:
+`-PalmPlaytest=tour` plays a script of [Tools/Playtest](../Tools/Playtest): it walks, drives, shoots, takes pictures, measures frame times and quits. [PalmPlaytest.cpp](../Source/GulfPrototype/PalmPlaytest.cpp) lists the steps a script can have. With `early` as its first step a script does not wait until the city stands, and `shotui` takes a picture with everything the interface draws; the title picture of the start only shows in a playtest with `-PalmCover=1`. Pictures and `results.json` go to `Saved/Playtest/tour`. The game does not pause itself during a playtest when another program is in front. A script that presses the development keys (K, B, 7 and so on) needs `-PalmDevKeys`. With Unreal 5.9, `-AgentMode` keeps the window off the screen:
 
 ```sh
 UnrealEditor "$PWD/GulfPrototype.uproject" -game -AgentMode -nosound -windowed -ResX=1920 -ResY=1080 -PalmPlaytest=tour

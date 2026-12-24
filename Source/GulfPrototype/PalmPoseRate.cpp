@@ -177,7 +177,7 @@ int32 EveryFor(const FMan& Man, bool bStill, float Far, float True, float Near)
         return FramesFor(True < Near ? FMath::Max(30.f, Away) : True < Near * 1.7f ? 2.f * Away : True < 60.f ? Away : .5f * Away);       // a low sun lays the shadows of those behind us into the picture
     }
     if (Man.bBehind && Far > Near * .6f) return FramesFor(Far < Near * 6.7f ? 10.f : 4.f);
-    if (Far < Near) return 1;
+    if (Far < Near) return bStill && Man.bSits && Far > Near * .55f ? FramesFor(30.f) : 1;
     if (Man.bBusy) return Far < Near * 1.7f ? 1 : FramesFor(Far < Near * 6.7f ? 30.f : 15.f);
     if (bStill) return FramesFor(Far < Near * 2.f ? 20.f : Far < Near * 3.7f ? 10.f : Far < Near * 6.7f ? 5.f : 3.f);
     return FramesFor(Far < Near * 2.f ? 30.f : Far < Near * 3.7f ? 20.f : Far < Near * 6.7f ? 15.f : Far < Near * 11.f ? 8.f : 4.5f);
@@ -224,7 +224,8 @@ void Pass(UWorld* World, ELevelTick Kind, float)
     Street.bEye = bEye;
 
     const FPalmCityState& City = PalmCity::Now(World);
-    const float Near = FMath::Clamp(CVarPoseNear.GetValueOnGameThread(), 2.f, 200.f) * (City.bFilmed || City.bSlow ? 1.4f : 1.f);
+    const float Finer = City.bFilmed || City.bSlow ? 1.4f : 1.f;        // a film is looked at more closely
+    const float Near = FMath::Clamp(CVarPoseNear.GetValueOnGameThread(), 2.f, 200.f) * Finer;
     const double Margin = FMath::Min(.09 + 5. * Street.Turn, .7);
     const double Zoom = FMath::Tan(Eye.Half) / .84;             // 1 for the usual picture of 80 degrees
     const FVector Soon = Street.Drift * 6.;
@@ -280,7 +281,7 @@ void Pass(UWorld* World, ELevelTick Kind, float)
             Street.Now.Woken += bWake ? 1 : 0;
         }
         else if (Mesh->GetComponentTickInterval() != Rest) Mesh->SetComponentTickInterval(Rest);
-        if (Every == 1 || Man.PosedAt == Real) Cut(Man, Man.bNear ? True * float(Zoom) : True * 1.5f);
+        if (Every == 1 || Man.PosedAt == Real) Cut(Man, (Man.bNear ? True * float(Zoom) : True * 1.5f) / Finer);
         Man.Every = Every;
     }
 

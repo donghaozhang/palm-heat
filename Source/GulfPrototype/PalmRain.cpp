@@ -1,6 +1,7 @@
 #include "PalmRain.h"
 #include "PalmCityState.h"
 #include "PalmMapBeachLook.h"
+#include "PalmStreetWater.h"
 
 #include "Async/Async.h"
 #include "Camera/PlayerCameraManager.h"
@@ -26,15 +27,17 @@ TAutoConsoleVariable<int32> CVarRainRings(TEXT("palm.Weather.Rings"), 1, TEXT("1
 constexpr double TileWide = 1600., TileHigh = 900., FarScale = 2.2, FallSpeed = 950.;
 constexpr double Lean = .14;            // the wind: how far a drop drifts for every centimetre it falls
 constexpr double SplashWide = 1400., CellWide = 900.;
-constexpr int32 RingSide = 256, RingFrames = 12, MaxPuddles = 20;
+constexpr int32 RingSide = 256, SmallestRing = 8, RingFrames = 12, MaxPuddles = 20;
 
 // Twelve pictures of the slopes of a wet surface with rings that open and fade; the twelfth goes over into the first.
-TArray<TArray<FColor>> PaintRings()
+// The small ones are for water of a known size, a hand to two hands wide there, and bring their own smaller copies, or a far pool would glitter.
+TArray<TArray<FColor>> PaintRings(bool bSmall)
 {
     struct FRing { float X, Y, Reach, From; };
     FRandomStream Rng(1987);
     TArray<FRing> Drops;
-    for (int32 I = 0; I < 60; ++I) Drops.Add({Rng.FRandRange(0.f, float(RingSide)), Rng.FRandRange(0.f, float(RingSide)), Rng.FRandRange(14.f, 32.f), Rng.FRand()});
+    for (int32 I = 0; I < (bSmall ? 110 : 60); ++I)
+        Drops.Add({Rng.FRandRange(0.f, float(RingSide)), Rng.FRandRange(0.f, float(RingSide)), bSmall ? Rng.FRandRange(9.f, 21.f) : Rng.FRandRange(14.f, 32.f), Rng.FRand()});
     TArray<TArray<FColor>> Out;
     TArray<FVector2f> Slope;
     for (int32 Frame = 0; Frame < RingFrames; ++Frame)
@@ -58,6 +61,17 @@ TArray<TArray<FColor>> PaintRings()
         Picture.SetNumUninitialized(Slope.Num());
         for (int32 I = 0; I < Slope.Num(); ++I)
             Picture[I] = FColor(uint8(127.5f + 120.f * FMath::Clamp(Slope[I].X, -1.f, 1.f)), uint8(127.5f + 120.f * FMath::Clamp(Slope[I].Y, -1.f, 1.f)), 255, 255);
+        for (int32 Side = RingSide / 2, From = 0; bSmall && Side >= SmallestRing; Side /= 2)
+        {
+            const int32 Next = Picture.Num();
+            for (int32 I = 0; I < Side * Side; ++I)
+            {
+                const int32 At = From + (I / Side) * Side * 4 + (I % Side) * 2;
+                const FColor A = Picture[At], B = Picture[At + 1], C = Picture[At + Side * 2], D = Picture[At + Side * 2 + 1];
+                Picture.Add(FColor(uint8((A.R + B.R + C.R + D.R + 2) / 4), uint8((A.G + B.G + C.G + D.G + 2) / 4), 255, 255));
+            }
+            From = Next;
+        }
     }
     return Out;
 }
@@ -226,11 +240,16 @@ void UPalmRain::Prepare(UWorld& World)
             Decals.Add(Decal);
         }
 
+    PaintPictures();
+}
+
+void UPalmRain::PaintPictures()
+{
     Painted = MakeShared<TArray<TArray<FColor>>, ESPMode::ThreadSafe>();
     PaintDone = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
-    AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Into = Painted, Done = PaintDone]
+    AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Into = Painted, Done = PaintDone, bSmall = bStreets]
     {
-        *Into = PaintRings();
+        *Into = PaintRings(bSmall);
         *Done = true;
     });
 }
@@ -295,7 +314,7 @@ void UPalmRain::MovePuddles(UWorld& World, const FVector& Camera, float Wet, flo
     {
         FPuddle& Puddle = Puddles[I];
         const bool bUsed = Puddle.Cell.X != MAX_int32;
-        const bool bStays = bUsed && I < Most && Wet > .02f && FMath::Max(FMath::Abs(Puddle.Cell.X - Middle.X), FMath::Abs(Puddle.Cell.Y - Middle.Y)) <= 4;
+        const bool bStays = bUsed && I < Most && Wet > .02f && !(bStreets && Puddle.bStreet) && FMath::Max(FMath::Abs(Puddle.Cell.X - Middle.X), FMath::Abs(Puddle.Cell.Y - Middle.Y)) <= 4;
         if (!bUsed) { if (I < Most && Free == INDEX_NONE) Free = I; continue; }
         const float Goal = bStays ? Wet : 0.f, Was = Puddle.Share;
         Puddle.Share = FMath::FInterpConstantTo(Puddle.Share, Goal, DeltaTime, .8f);
@@ -322,6 +341,8 @@ void UPalmRain::MovePuddles(UWorld& World, const FVector& Camera, float Wet, flo
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainPuddle), false);
     if (!World.LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 1500.), Fixed, Query) || Hit.ImpactNormal.Z < .985 || Hit.bStartPenetrating) return;
     if (!bSplashGround || FMath::Abs(Hit.ImpactPoint.Z - SplashAt.Z) > 60.) return;       // the roof of a parked car is flat, too
+    const bool bStreet = UPalmStreetWater::OnStreet(Hit.ImpactPoint);
+    if (bStreets && bStreet) return;        // the streets have water of their own, where it would gather
     if (World.LineTraceTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 20.), Hit.ImpactPoint + FVector(0., 0., 2500.), Fixed, Query)) return;
     UDecalComponent* Decal = Decals[Free];
     const double Size = Rng.FRandRange(110.f, 210.f);
@@ -330,6 +351,7 @@ void UPalmRain::MovePuddles(UWorld& World, const FVector& Camera, float Wet, flo
     Decal->SetVisibility(true);
     Puddles[Free].Cell = Cell;
     Puddles[Free].Share = 0.f;
+    Puddles[Free].bStreet = bStreet;
 }
 
 void UPalmRain::DropRings()
@@ -353,24 +375,38 @@ void UPalmRain::MoveRings(UWorld& World, const FVector& Camera, float Rain, floa
         UTexture2D* Ring = UTexture2D::CreateTransient(RingSide, RingSide, PF_B8G8R8A8);
         if (!Ring || !Ring->GetPlatformData() || Ring->GetPlatformData()->Mips.Num() == 0) { Painted.Reset(); return; }
         Ring->SRGB = false;
-        Ring->Filter = TF_Bilinear;
+        Ring->Filter = Picture.Num() > RingSide * RingSide ? TF_Trilinear : TF_Bilinear;
         Ring->AddressX = Ring->AddressY = TA_Wrap;
         Ring->NeverStream = true;
-        FTexture2DMipMap& Mip = Ring->GetPlatformData()->Mips[0];
-        if (void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE)) FMemory::Memcpy(Data, Picture.GetData(), Picture.Num() * sizeof(FColor));
-        Mip.BulkData.Unlock();
+        for (int32 Side = RingSide, From = 0; From < Picture.Num(); From += Side * Side, Side /= 2)
+        {
+            if (From > 0) Ring->GetPlatformData()->Mips.Add(new FTexture2DMipMap(Side, Side, 1));
+            FTexture2DMipMap& Mip = Ring->GetPlatformData()->Mips.Last();
+            const int64 Bytes = int64(Side) * Side * sizeof(FColor);
+            void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+            if (From > 0) Data = Mip.BulkData.Realloc(Bytes);
+            if (Data) FMemory::Memcpy(Data, &Picture[From], Bytes);
+            Mip.BulkData.Unlock();
+        }
         Ring->UpdateResource();
         Rings.Add(Ring);
         if (Rings.Num() == RingFrames) Painted.Reset();
         return;
     }
-    if (Rain < .05f || CVarRainRings.GetValueOnGameThread() == 0) { if (Ringed.Num()) DropRings(); return; }
+    UPalmStreetWater* const Water = bStreets ? World.GetSubsystem<UPalmStreetWater>() : nullptr;
+    if (Rain < .05f || CVarRainRings.GetValueOnGameThread() == 0)
+    {
+        if (Ringed.Num()) DropRings();
+        if (Water) Water->Ripple(nullptr, 0.f);
+        return;
+    }
     NextRinged -= DeltaTime;
     if (NextRinged <= 0.f)
     {
         NextRinged = 1.f;
         TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Near;
-        FPalmBeachLook::Puddles(&World, Camera, 3500.f, Near);
+        // The map's own puddles are pictures of twenty metres, and a ring in them is as wide as a car. With water on the streets they stay smooth.
+        if (!bStreets) FPalmBeachLook::Puddles(&World, Camera, 3500.f, Near);
         if (Near.Num() > 12) Near.SetNum(12);
         for (const FPuddle& Puddle : Puddles) if (Puddle.Cell.X != MAX_int32) Near.Add(Puddle.Look);
         for (int32 I = Ringed.Num() - 1; I >= 0; --I)
@@ -398,19 +434,29 @@ void UPalmRain::MoveRings(UWorld& World, const FVector& Camera, float Rain, floa
     NextRing = 1.f / 12.f;
     RingAt = (RingAt + 1) % RingFrames;
     for (const FRinged& Each : Ringed) if (UMaterialInstanceDynamic* Look = Each.Look.Get()) Look->SetTextureParameterValue(TEXT("Normal"), Rings[RingAt]);
+    if (Water) Water->Ripple(Rings[RingAt], .75f * Rain);
 }
 
 void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float DeltaTime)
 {
     const APlayerController* PC = World.GetFirstPlayerController();
     if (!bPrepared || Pieces.Num() < 3 || !PC || !PC->PlayerCameraManager) return;
+    const FVector Camera = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
+    UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>();
+    if (Water) Water->Step(World, Camera, Ahead, Rain, Wet, bSpare, DeltaTime);
     if (Rain <= 0.f && Wet <= 0.f) { Hide(); return; }
+    if (const bool bNow = Water && Water->IsOn(); bNow != bStreets)
+    {
+        bStreets = bNow;        // the other rings
+        DropRings();
+        Rings.Reset();
+        PaintPictures();
+    }
     if (!bShown)
     {
         bShown = true;
         UE_LOG(LogTemp, Display, TEXT("PALM_RAIN start tiles=2 puddles=%d rings=%d"), Puddles.Num(), Rings.Num());
     }
-    const FVector Camera = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
     const AActor* His = PC->GetPawn();
     const bool bCut = FVector::DistSquared(Camera, CameraWas) > FMath::Square(1000.);
     CameraWas = Camera;
@@ -453,5 +499,7 @@ FString UPalmRain::Status() const
 {
     int32 Lying = 0;
     for (const FPuddle& Puddle : Puddles) Lying += Puddle.Cell.X != MAX_int32 ? 1 : 0;
-    return FString::Printf(TEXT("shown=%d far=%.2f roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d"), bShown ? 1 : 0, FarShare, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num());
+    const UPalmStreetWater* const Water = GetWorld() ? GetWorld()->GetSubsystem<UPalmStreetWater>() : nullptr;
+    return FString::Printf(TEXT("shown=%d far=%.2f roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d %s"), bShown ? 1 : 0, FarShare, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num(),
+        Water ? *Water->Status() : TEXT("streets=0"));
 }

@@ -545,7 +545,9 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     Tally.Hidden += Rig.Hidden();
     Tally.Crowded += Rig.Crowded();
     if (PC.GetViewTarget() != Camera.Get()) return;         // the game has taken it already
-    PC.SetViewTarget(PC.GetPawn());
+    // While he gets into a car it is the car that is looked at, and he himself is hidden.
+    PC.SetViewTarget(Theirs.IsValid() && TheirsWith.IsValid() && TheirsWith == PC.GetPawn() ? Theirs.Get() : PC.GetPawn());
+    Theirs = nullptr;
     if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();
 }
 
@@ -638,6 +640,8 @@ void UPalmDirector::Tick(float DeltaTime)
             Only = nullptr;
             return Home(*PC, TEXT("taken"), 3.);
         }
+        Theirs = PC->GetViewTarget();
+        TheirsWith = Pawn;
         PC->SetViewTarget(Camera.Get());
     }
     else Retaken = 0;

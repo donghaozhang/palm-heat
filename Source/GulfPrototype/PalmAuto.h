@@ -56,6 +56,7 @@ private:
 
     // on foot
     FVector Near = FVector::ZeroVector, End = FVector::ZeroVector;
+    FVector LastWay = FVector::ZeroVector;          // the way he went last, where there is no pavement
     TArray<int32> Walked;
     bool bOnWay = false, bHasWay = false;
     float Bend = 0.f, BendTo = 0.f, Lean = 1.f;
@@ -68,6 +69,8 @@ private:
     double WithUntil = 0., LookAt2 = 0.;
     TWeakObjectPtr<APalmVehicle> Car;
     TArray<TWeakObjectPtr<APalmVehicle>> Bad;       // he did not get into these, or they did not get away
+    struct FJam { FVector At; double When; };
+    TArray<FJam> Jams;                              // where that was
 
     FPalmAutoCam Pictures;
 
@@ -103,6 +106,10 @@ private:
     APalmVehicle* FindTarget(const FVector& From, const AActor* NotThis) const;
     bool WantsTrouble() const;
     bool CanGo(const APalmVehicle& Ride) const;
+    /** How many stand in the way before it, further off. */
+    int32 Before(const APalmVehicle& Ride) const;
+    /** Somebody drives by on the side where he gets out. */
+    bool IsPassed(const APalmVehicle& Ride) const;
     void WalkToCar(float Dt);
     void AtWheel(APalmVehicle& Ride, float Dt);
     void MakeTrouble(float Dt);

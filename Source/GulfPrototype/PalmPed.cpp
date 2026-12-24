@@ -159,7 +159,8 @@ void APalmPed::Speak(AGulfCharacter* Hero,bool bFriendly)
 
 void APalmPed::TurnToSpeaker(float DeltaSeconds)
 {
-    if (ReplyState == EReplyState::None && FacesFor > 0.f && Phase > 0.f && !bChasing)
+    if (bAsked || bChasing || Phase <= 0.f || ReplyState != EReplyState::None) FacesFor = 0.f;
+    if (FacesFor > 0.f)
     {
         FacesFor -= DeltaSeconds;
         const FVector Way = (Faces - GetActorLocation()).GetSafeNormal2D();

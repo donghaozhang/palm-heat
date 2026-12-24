@@ -21,6 +21,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarReact(TEXT("palm.React"), 1, TEXT("1 = people look at him, mind being pushed, run from a gun that points at them, jump out of the way of a car, chat with each other and come to look after a bang. 0 = they do not."));
 
+TAutoConsoleVariable<int32> CVarStare(TEXT("palm.React.Stare"), 1, TEXT("1 = heads turn after a patrol car with its siren on, a helicopter, and the player's car when it races by. 0 = nobody minds them."));
+
 constexpr float Beat = .25f;            // they think four times a second
 constexpr int32 MostOnlookers = 6;
 
@@ -120,6 +122,7 @@ void UPalmReact::Tick(float DeltaSeconds)
         const float Step = float(FMath::Min(1., Now - Thought));
         Thought = Now;
         Think(*Hero, OnFoot != nullptr, Now, Step);
+        if (CVarStare.GetValueOnGameThread() != 0) Stare(*Hero, Now);
     }
     static const IConsoleVariable* const MakesWay = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Walk.MakeWay"));
     if (bOn && Now >= Watched + .07 && (!MakesWay || MakesWay->GetInt() != 0))
@@ -344,6 +347,49 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
             LookAt(*Ped, Car, Car->GetActorLocation(), Now + 3.5);
             PalmAction::Sound(Ped, Ped->IsOfficer() ? TEXT("cop_shout") : Ped->GetRosterIndex() < 40 ? TEXT("insult_m") : TEXT("insult_f"), .7f);
         }
+}
+
+// Something loud goes by. Most look after it, each a moment later than the next; with a siren some who walk stop for it.
+void UPalmReact::Stare(const AGulfCharacter& Hero, double Now)
+{
+    struct FLoud { const APalmVehicle* Car; FVector At; double Reach; bool bSiren; };
+    TArray<FLoud, TInlineAllocator<8>> Loud;
+    const FVector Here = Hero.GetActorLocation();
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        if (!Car || Car->IsHidden() || Loud.Num() >= 8) continue;
+        const FVector P = Car->GetActorLocation();
+        if (FVector::DistSquared2D(P, Here) > FMath::Square(12000.)) continue;
+        const bool bFlies = Car->GetVehicleKind() == EPalmVehicleKind::Helicopter, bSiren = Car->IsResponding();
+        const double Goes = FMath::Abs(double(Car->GetSignedSpeed()));
+        if (bFlies ? P.Z > Here.Z + 700. : bSiren ? Goes > 350. : Car->GetDriverCharacter() == &Hero && Goes > 1900.) Loud.Add({Car, P, bFlies ? 7500. : bSiren ? 3600. : 2400., bSiren && !bFlies});
+    }
+    if (Loud.IsEmpty()) return;
+    int32 Looks = 0;
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+    {
+        APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+        if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->IsOfficer() || Ped->FleeLeft > 0.f || Ped->bAsked || Ped->ReplyState != APalmPed::EReplyState::None) continue;
+        const FVector P = Ped->GetActorLocation();
+        for (const FLoud& Its : Loud)
+        {
+            if (FVector::DistSquared2D(P, Its.At) > FMath::Square(Its.Reach)) continue;
+            FMood& Mood = Moods.FindOrAdd(Ped);
+            if (Now < Mood.StaresAt) break;
+            if (FMath::FRand() < .45f) break;       // perhaps the next moment
+            Mood.StaresAt = Now + FMath::FRandRange(8.f, 16.f);
+            LookAt(*Ped, Its.Car, FVector::ZeroVector, Now + FMath::FRandRange(2.2f, 4.2f));
+            ++Looks;
+            if (Its.bSiren && Ped->MayAsk() && Ped->Phase <= 0.f && Ped->GetVelocity().SizeSquared2D() < FMath::Square(190.) && FMath::FRand() < .4f) Stop(*Ped, FMath::FRandRange(2.f, 3.6f), Its.At, Now);
+            break;
+        }
+    }
+    if (Looks && Now > StaredAt + 5.)
+    {
+        StaredAt = Now;
+        UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT %d look after something loud"), Looks);
+    }
 }
 
 // Two who walk past each other stop for a word.

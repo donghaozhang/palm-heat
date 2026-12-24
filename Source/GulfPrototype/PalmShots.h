@@ -9,7 +9,7 @@ class UWorld;
 // moves no camera itself; UPalmDirector does.
 namespace PalmShots
 {
-enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, Drone, Mount, Path, Count };
+enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, Drone, Mount, Wide, Path, Count };
 const TCHAR* Name(EKind Kind);
 /** Count, if there is none of that name. */
 EKind Named(const FString& Word);
@@ -19,7 +19,7 @@ struct FShot
     EKind Kind = EKind::Kerb;
     // From him, as he is turned; in the world where it stands or goes a way of its own. Round him: how far, at which angle, how high.
     FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
-    FVector LookFrom = FVector::ZeroVector, LookTo = FVector::ZeroVector;   // a way of its own; screwed to the car: from him, as he is turned
+    FVector LookFrom = FVector::ZeroVector, LookTo = FVector::ZeroVector;   // a way of its own; for the others from him, as he is turned, and nothing where they look at him
     float FovFrom = 50.f, FovTo = 50.f;     // where bFits: the narrowest and the widest, and he fills his part of the picture
     float Seconds = 5.f, Blur = 0.f, Hand = 0.f;
     float Ahead = 0.f;                      // looks where he goes, so far before him, and not at him

@@ -263,14 +263,16 @@ int32 UPalmBirds::Scare(FFlock& Flock, const FVector& Where, double Radius, cons
         ++Off;
     }
     if (Off == 0) return 0;
-    // When some go, all go.
+    // When some go, all go, and those that were about to come down stay up: the flock finds its next place together.
     for (FBird& Bird : Flock.Birds)
-        if (Bird.Is == EBird::Ground && Bird.UpAt < 0.)
-        {
-            Bird.UpAt = Now + Dice.FRandRange(.15f, .6f);
-            Bird.Flees = (Flat(Bird.At - Where) + Flat(Flock.Above - Bird.At)).GetSafeNormal2D().RotateAngleAxis(Dice.FRandRange(-40.f, 40.f), FVector::UpVector);
-            ++Off;
-        }
+    {
+        if (Bird.Is == EBird::Round) { Bird.UpAt = -1.; continue; }
+        if (Bird.Is == EBird::Up || Bird.UpAt >= 0.) continue;
+        Bird.Flees = (Flat(Bird.At - Where) + Flat(Flock.Above - Bird.At)).GetSafeNormal2D().RotateAngleAxis(Dice.FRandRange(-40.f, 40.f), FVector::UpVector);
+        if (Bird.Is == EBird::Ground) Bird.UpAt = Now + Dice.FRandRange(.15f, .6f);
+        else { Bird.Is = EBird::Up; Bird.Next = Now + Dice.FRandRange(.8f, 1.3f); }
+        ++Off;
+    }
     Flock.CalmAt = Now + Dice.FRandRange(8.f, 15.f);
     Flock.LookAt = Flock.CalmAt;
     if (Flock.bShown)
@@ -360,6 +362,7 @@ void UPalmBirds::Keep(FFlock& Flock, const FEye& Eye, double Now)
     Flock.CalmAt = Now + 5.;
     for (FBird& Bird : Flock.Birds)
     {
+        if (Bird.Is == EBird::Ground) continue;         // it would walk there
         const float Angle = Dice.FRandRange(0.f, 2.f * UE_PI);
         Bird.Spot = Middle + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * (Flock.bGull ? Dice.FRandRange(60.f, 420.f) : Dice.FRandRange(25.f, 210.f));
         if (Bird.Is == EBird::Round) Bird.UpAt = Now + Dice.FRandRange(0.f, 2.5f);       // then it goes down

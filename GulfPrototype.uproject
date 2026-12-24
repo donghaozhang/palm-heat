@@ -5,6 +5,11 @@
   "Description": "Palm Heat — Miami Beach",
   "Modules": [
     {
+      "Name": "PalmCover",
+      "Type": "Runtime",
+      "LoadingPhase": "PreLoadingScreen"
+    },
+    {
       "Name": "GulfPrototype",
       "Type": "Runtime",
       "LoadingPhase": "Default"

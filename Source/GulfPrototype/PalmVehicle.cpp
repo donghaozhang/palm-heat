@@ -755,7 +755,7 @@ bool APalmVehicle::DrivePolice(float Dt)
             const FVector Target=TargetPawn->GetActorLocation();
             const bool Near=FVector::DistSquared(Position,Target)<FMath::Square(Heli?12400.f:6200.f);
             FHitResult Cover;
-            if(Near&&!GetWorld()->LineTraceSingleByChannel(Cover,Position+FVector(0,0,85),Target+FVector(0,0,32),ECC_Visibility,Q))
+            if(Near&&(Heli||FPalmPoliceNear::Looks(*this,*Hero,Target))&&!GetWorld()->LineTraceSingleByChannel(Cover,Position+FVector(0,0,85),Target+FVector(0,0,32),ECC_Visibility,Q))
                 Hero->WitnessedByPolice();
             const FVector Last=Hero->IsSearching()?Hero->GetLastKnownPosition():Target;
             PoliceTarget=Last;

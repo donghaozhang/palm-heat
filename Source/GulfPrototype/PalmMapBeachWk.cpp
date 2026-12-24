@@ -918,7 +918,7 @@ bool PalmBeachWalk::Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& 
     return true;
 }
 
-bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector& Way)
+bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector& Way, bool bWoman)
 {
     const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
     if (!GActive || !GRosterEnded || !PC || CVarWalkFollow.GetValueOnGameThread() == 0) return false;
@@ -937,11 +937,18 @@ bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector
     for (const FMark& M : Marks) bSand |= M.Kind == KindFor(EPalmRole::Beachgoer) && FVector::DistSquared2D(FVector(M.X, M.Y, 0.), Ground) < FMath::Square(400.);
     const EPalmRole Role = bSand ? EPalmRole::Beachgoer : EPalmRole::Resident;
     if (bSand) Free = ExtentFor(Role, 0);
-    else if (Free < 450.) return false;
-    // Rather who is farthest away; two of them are looked at.
+    else if (Free < 380.) return false;
+    // Rather who is farthest away; six of them are looked at, for behind a car that drives fast the farthest are all in the picture.
+    const auto Woman = [](const APalmPed& Ped)
+    {
+        for (const USceneComponent* const Part : Ped.GetMesh()->GetAttachChildren())
+            if (const USkeletalMeshComponent* const Worn = Cast<USkeletalMeshComponent>(Part); Worn && Worn->GetSkeletalMeshAsset() && Worn->GetSkeletalMeshAsset()->GetPathName().Contains(TEXT("/Female/"))) return true;
+        return false;
+    };
     FKnown* Who = nullptr;
+    FKnown* Other = nullptr;        // unseen too, but it would be a man for a woman
     double Least = 1.e12;
-    for (int32 Try = 0; Try < 2 && !Who; ++Try)
+    for (int32 Try = 0; Try < 6 && !Who; ++Try)
     {
         FKnown* Best = nullptr;
         double Most = FMath::Square(3500.);
@@ -954,10 +961,12 @@ bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector
             Most = Far;
             Best = &K;
         }
-        if (!Best) return false;
+        if (!Best) break;
         Least = Most;
-        if (!Sees(PC, Best->Ped->GetActorLocation())) Who = Best;
+        const bool bSame = Woman(*Best->Ped) == bWoman;
+        if ((bSame || !Other) && !Sees(PC, Best->Ped->GetActorLocation())) (bSame ? Who : Other) = Best;
     }
+    if (!Who) Who = Other;
     if (!Who) return false;
     APalmPed* const Ped = Who->Ped.Get();
     const FVector Place = PalmAction::Floor(World, Ground, 94.f, Ped);

@@ -69,6 +69,8 @@ private:
     double LeanUntil = 0., LookAt = 0., GreetAt = 0., MovedAt = 0., StepAsideUntil = 0., OutAt = -10.;
     float Swings = 0.f;                             // how fast his view turns, degrees a second
     double LookedAt = 0.;
+    double GlanceAt = 0., GlanceEnds = 0.;
+    FVector2D GlanceTo = FVector2D::ZeroVector;
     FVector MovedFrom = FVector::ZeroVector;
     // Where he does not get on: a jump and a step aside, then back the way he came, then to the nearest path, then something else.
     TArray<FVector> Track;                          // where he has walked, a step and a half apart
@@ -142,6 +144,8 @@ private:
     /** Where there is no pavement: a little way over free ground, off the road if there is one. */
     bool SomeWay(const FVector& From, FVector& OutEnd) const;
     void Look(const FRotator& To, float Dt, double Quick);
+    /** Walking along he looks about him now and then, up at the houses or out to the other side. How far to the side of his way, and how high. */
+    FVector2D Glance(double Goes, double Far);
     void Stroll(float Dt);
     void Greet();
     /** He stands with whoever he has greeted. */

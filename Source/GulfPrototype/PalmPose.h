@@ -25,7 +25,7 @@ namespace PalmPose
 struct FPalmPoseAsk
 {
     EPalmPose Kind = EPalmPose::None;
-    bool bGesture = false;          // he talks or waves: the arms are the clip's
+    bool bGesture = false;          // he talks or waves: the arms are the clip's, but not of one who sits
     bool bAtOnce = false;           // no blend: he has been put there while nobody looked
     float SeatZ = 45.f;             // the seat, above the floor under him, in his own measure
     float TableZ = 0.f;             // the table before him; 0: none
@@ -41,7 +41,7 @@ struct FPalmPoseLayer
 private:
     static constexpr int32 Parts = 18;
     FPalmPoseAsk Now;
-    float Weight = 0.f, Arms = 1.f, Age = 0.f, Lean = 0.f, Nod = 0.f;
+    float Weight = 0.f, Arms = 1.f, Age = 0.f, Lean = 0.f, Nod = 0.f, Tells = 0.f;       // Tells: he sits and talks with his hands
     int32 Bones[Parts] = {}, Fingers[4][3] = {};
     PalmPose::FHandShape RightHand;
     uint16 Serial = 0;

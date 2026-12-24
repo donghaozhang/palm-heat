@@ -45,8 +45,8 @@ namespace PalmBeachWalk
     int32 StripCount();
     bool Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf, bool& bOutSand);
 
-    // One of the people who walk far off, where the player does not look, goes on from this place on the ground instead. False: nobody can, or the place is not free.
-    bool TakeOver(UWorld* World, const FVector& Ground, const FVector& Way);
+    // One of the people who walk far off, where the player does not look, goes on from this place on the ground instead, a woman for a woman if there is one. False: nobody can, or the place is not free.
+    bool TakeOver(UWorld* World, const FVector& Ground, const FVector& Way, bool bWoman);
 
     // How fast he goes, and where to. A car is moved without a movement component, so only the car itself knows.
     FVector Going(const APawn& Him);

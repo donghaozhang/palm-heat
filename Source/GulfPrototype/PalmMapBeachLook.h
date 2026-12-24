@@ -46,5 +46,6 @@ struct GULFPROTOTYPE_API FPalmBeachLook
     static int32 LampCount(const UWorld* World);
     static bool LampAt(const UWorld* World, int32 Index, FLampSeen& Out);       // the map's lamps, in no order
     static void Wet(UWorld& World, float Share, bool bGround);     // the puddles of the map; bGround: its roads and walks, too
+    static void Smooth(UWorld& World, float Share);     // a film of water on the roads and walks, where the renderer's own multiplier is not used; 0 takes it off
     static void Puddles(const UWorld* World, const FVector& Near, float Within, TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& Out);
 };

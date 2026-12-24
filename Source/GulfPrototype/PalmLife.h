@@ -127,7 +127,6 @@ private:
         bool bServes = false, bGuest = false, bAtOnce = false;
         EJob Job = EJob::None;
         bool bJogs = false, bFar = false, bRays = true, bMoved = false;
-        uint8 Coarse = 0;                       // the finest model he may be drawn from: 1 from 14 m on, 2 when he is far
         double Until = 0., SwerveUntil = 0., NotDuck = 0.;
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };

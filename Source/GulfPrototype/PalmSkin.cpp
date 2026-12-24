@@ -2,11 +2,13 @@
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmMap.h"
+#include "PalmPaint.h"
 #include "PalmPicture.h"
 #include "PalmRoster.h"
 #include "GulfCharacter.h"
 
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -29,10 +31,7 @@ TAutoConsoleVariable<float> CVarPalmSkinLight(TEXT("palm.Skin.Light"), 1.f,
 TAutoConsoleVariable<float> CVarPalmSkinWet(TEXT("palm.Skin.Wet"), -1.f,
     TEXT("Below 0: people get wet in the rain and dry again. 0 to 1: that wet, always."));
 
-enum EPalmHair { HairFull, HairTail, HairLong, HairBeard, HairMen, HairKinds };
-const TCHAR* const PalmHairFiles[HairKinds] = { TEXT("hair_full"), TEXT("hair_tail"), TEXT("hair_long"), TEXT("hair_beard"), TEXT("hair_men") };
-const TCHAR* const PalmEyeFiles[] = { TEXT("eye_dark"), TEXT("eye_brown"), TEXT("eye_hazel"), TEXT("eye_green"), TEXT("eye_blue") };
-constexpr int32 PalmEyeKinds = UE_ARRAY_COUNT(PalmEyeFiles);
+constexpr int32 PalmHairKinds = PalmPaint::HairKinds, PalmEyeKinds = PalmPaint::EyeKinds;
 
 // The hair of the roster is made of strips, and each maker laid his strips out on the picture in his own way. Who has which at which place of his figure:
 // F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men. Braids are not among them and keep what they have.
@@ -115,8 +114,7 @@ const TCHAR* const PalmNotCloth[] = { TEXT("glasses"), TEXT("headphones"), TEXT(
 
 struct UPalmSkin::FRead
 {
-    PalmPicture::FSizes Cover[HairKinds], Shade[HairKinds], Slope, Eyes[PalmEyeKinds], Shirt;
-    int32 Files = 0;
+    PalmPicture::FSizes Cover[PalmHairKinds], Shade[PalmHairKinds], Slope, Eyes[PalmEyeKinds], Shirt;
     double Ms = 0.;
 };
 
@@ -134,16 +132,16 @@ void UPalmSkin::OnWorldBeginPlay(UWorld& World)
     {
         const double From = FPlatformTime::Seconds();
         TSharedPtr<FRead> Into = MakeShared<FRead>();
-        TArray<FColor> Dots;
-        int32 W = 0, H = 0;
-        for (int32 K = 0; K < HairKinds; ++K)
+        ParallelFor(PalmHairKinds, [&Into](int32 K)
         {
-            if (!PalmPicture::Read(PalmHairFiles[K], Dots, W, H) || H < 2) continue;
-            ++Into->Files;
+            constexpr int32 W = PalmPaint::HairSize, H = W;
+            const bool bLean = K == PalmPaint::HairFull;        // one picture of leaning hairs is enough for all
+            TArray<FColor> Dots;
+            PalmPaint::Hair(PalmPaint::EHair(K), Dots);
             // Red is where a hair is, green how light it is, blue which way it leans. Along the hair little changes, so two lines make one for the colour.
             TArray<FColor> Colour, Lean;
             Colour.SetNumUninitialized(W * (H / 2));
-            if (K == HairFull) Lean.SetNumUninitialized(W * (H / 2));
+            if (bLean) Lean.SetNumUninitialized(W * (H / 2));
             for (int32 Y = 0; Y < H / 2; ++Y)
                 for (int32 X = 0; X < W; ++X)
                 {
@@ -151,21 +149,22 @@ void UPalmSkin::OnWorldBeginPlay(UWorld& World)
                     const FColor& B = Dots[(Y * 2 + 1) * W + X];
                     const FColor Light = FLinearColor(FVector3f((A.G + B.G) / 510.f)).ToFColor(true);
                     Colour[Y * W + X] = FColor(Light.R, Light.G, Light.B, 255);
-                    if (K != HairFull) continue;
+                    if (!bLean) continue;
                     const float Nx = FMath::Clamp((A.B + B.B) / 255.f - 1.f, -.9f, .9f);
                     Lean[Y * W + X] = FColor(uint8(127.5f + 127.5f * Nx), 128, uint8(127.5f + 127.5f * FMath::Sqrt(1.f - Nx * Nx)), 255);
                 }
             PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Cover, Into->Cover[K]);
             PalmPicture::Shrink(MoveTemp(Colour), W, H / 2, PalmPicture::EUse::Colour, Into->Shade[K]);
-            if (K == HairFull) PalmPicture::Shrink(MoveTemp(Lean), W, H / 2, PalmPicture::EUse::Data, Into->Slope);
-        }
+            if (bLean) PalmPicture::Shrink(MoveTemp(Lean), W, H / 2, PalmPicture::EUse::Data, Into->Slope);
+        });
+        TArray<FColor> Dots;
         for (int32 K = 0; K < PalmEyeKinds; ++K)
-            if (PalmPicture::Read(PalmEyeFiles[K], Dots, W, H))
-            {
-                ++Into->Files;
-                PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Eyes[K]);
-            }
-        // The player's shirt comes from a file as well, and without its smaller pictures: from a few steps away its threads crawl.
+        {
+            PalmPaint::Eye(PalmPaint::EEye(K), Dots);
+            PalmPicture::Shrink(MoveTemp(Dots), PalmPaint::EyeSize, PalmPaint::EyeSize, PalmPicture::EUse::Colour, Into->Eyes[K]);
+        }
+        // The player's shirt comes from a file, and without its smaller pictures: from a few steps away its threads crawl.
+        int32 W = 0, H = 0;
         if (PalmPicture::Read(TEXT("Shirt_Detail"), Dots, W, H)) PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Shirt);
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
         return Into;
@@ -192,20 +191,22 @@ bool UPalmSkin::Hang()
         SkinBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PH/Chars/Mat/M_PH_Skin.M_PH_Skin"));
         EyeBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PH/Chars/Mat/M_PH_Eye.M_PH_Eye"));
         ClothBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Hero/M_HeroB_Cloth.M_HeroB_Cloth"));
-        Cover.SetNum(HairKinds);
-        Shade.SetNum(HairKinds);
+        Cover.SetNum(PalmHairKinds);
+        Shade.SetNum(PalmHairKinds);
         Eyes.SetNum(PalmEyeKinds);
     }
     const int32 K = Hung++;
-    if (K < HairKinds) Cover[K] = PalmPicture::Make(Got->Cover[K]);
-    else if (K < HairKinds * 2) Shade[K - HairKinds] = PalmPicture::Make(Got->Shade[K - HairKinds]);
-    else if (K == HairKinds * 2) Slope = PalmPicture::Make(Got->Slope);
-    else if (K <= HairKinds * 2 + PalmEyeKinds) Eyes[K - HairKinds * 2 - 1] = PalmPicture::Make(Got->Eyes[K - HairKinds * 2 - 1]);
-    else if (K == HairKinds * 2 + PalmEyeKinds + 1) Shirt = PalmPicture::Make(Got->Shirt);
+    if (K < PalmHairKinds) Cover[K] = PalmPicture::Make(Got->Cover[K]);
+    else if (K < PalmHairKinds * 2) Shade[K - PalmHairKinds] = PalmPicture::Make(Got->Shade[K - PalmHairKinds]);
+    else if (K == PalmHairKinds * 2) Slope = PalmPicture::Make(Got->Slope);
+    else if (K <= PalmHairKinds * 2 + PalmEyeKinds) Eyes[K - PalmHairKinds * 2 - 1] = PalmPicture::Make(Got->Eyes[K - PalmHairKinds * 2 - 1]);
+    else if (K == PalmHairKinds * 2 + PalmEyeKinds + 1) Shirt = PalmPicture::Make(Got->Shirt);
     else
     {
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready files=%d of %d shirt=%d read_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
-            Got->Files, HairKinds + PalmEyeKinds, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
+        int32 Pictures = Slope ? 1 : 0;
+        for (const TArray<TObjectPtr<UTexture2D>>* const Some : { &Cover, &Shade, &Eyes }) for (const TObjectPtr<UTexture2D>& Each : *Some) Pictures += Each ? 1 : 0;
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready pictures=%d of %d shirt=%d drawn_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
+            Pictures, PalmHairKinds * 2 + PalmEyeKinds + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
         Got.Reset();
         return true;
     }
@@ -358,7 +359,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 // The picture gives back a little under half of the light, with dark between the hairs.
                 FLinearColor Colour = Tint * 2.1f;
                 Colour.A = 1.f;
-                Keep(Key, Ours, TEXT("Roughness"), Hair == HairBeard ? .55f : .45f, .24f, Colour, .55f);
+                Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .55f : .45f, .24f, Colour, .55f);
                 break;
             }
             case EKind::Cloth:

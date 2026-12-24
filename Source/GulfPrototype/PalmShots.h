@@ -139,6 +139,8 @@ private:
     double Behind = 0., Before = 0., Crowd = 0., Gliding = 0., More = 0.;
     int32 Blocked = 0;                      // so many looks ahead in a row found something between
     uint32 Close = 0;                       // the points of the picture with something right before the lens
+    TWeakObjectPtr<const AActor> Fellow;    // in a picture of two: the other one, and where his heart is. It stays with him when the first one has turned to somebody else
+    FVector FellowAt = FVector::ZeroVector, FellowOff = FVector::ZeroVector;
 
     bool Sees(const FSubject& Him, const UWorld& World, const FCollisionQueryParams& Query, const FVector& Up, double In) const;
 };

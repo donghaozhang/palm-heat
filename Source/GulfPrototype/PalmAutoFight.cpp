@@ -118,12 +118,14 @@ bool FPalmAutoFight::Begin(const AGulfCharacter& Hero, double Clock, bool bAnyho
 void FPalmAutoFight::End(const AGulfCharacter& Hero, EStage How, double Clock, const TCHAR* Why)
 {
     Stage = How;
+    bRests = false;
     UE_LOG(LogPalmAutoFight, Display, TEXT("PALM_AUTO fight over: %s after=%.0f rounds=%d shots=%d down=%d moves=%d health=%.0f stars=%d t=%.1f"), Why, Clock - BeganAt, Rounds, Shots, Fallen, Moves,
         Hero.GetHealth(), Hero.GetWantedLevel(), Clock);
 }
 
 void FPalmAutoFight::MoveOn(const AGulfCharacter& Hero, double Clock, const TCHAR* Why)
 {
+    bRests = false;
     Spoilt.Add({Cover.Duck, Clock + 30.});
     if (++Moves > 4 || !Take(Hero, Clock)) End(Hero, EStage::Lost, Clock, Why);
 }
@@ -194,6 +196,8 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
     {
         Wish.bLow = true;
         Watch(4.f);
+        if (!bRested && Rounds >= 2 && Cover.Behind.IsValid() && SeenFor <= 0.) { bRests = bRested = true; Rest = 6.; }
+        if (bRests && (Clock > Since + Rest || SeenFor > .5 || (Foes.Num() && Foes[0].Away < 600.))) bRests = false;
         if (bEmpty)
         {
             if (Gun == 5) { End(Hero, EStage::Lost, Clock, TEXT("no bullets left")); break; }
@@ -232,7 +236,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
             bLobs = !bLobbed && Rounds > 0 && MayLob(Hero, Foe->At);
             Turn(EStage::Out, Clock);
         }
-        else if (Foes.Num() && Clock > Since + 6.) MoveOn(Hero, Clock, TEXT("they keep away"));
+        else if (Foes.Num() && Clock > Since + Rest + 5.) MoveOn(Hero, Clock, TEXT("they keep away"));
         break;
     }
     case EStage::Out:

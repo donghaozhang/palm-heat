@@ -329,7 +329,8 @@ void UPalmSkyGlow::Prepare(UWorld& World)
         const auto Sea = [X, Y](float Sx, float Sy, float Wide) { return FMath::Exp(-(FMath::Square(X - Sx) + FMath::Square(Y - Sy)) / (Wide * Wide)); };
         return (1.f - .45f * FMath::Min(1.f, Sea(-.3f, .35f, .3f) + Sea(.2f, .45f, .22f) + Sea(-.45f, -.1f, .28f) + .7f * Sea(.4f, .05f, .2f))) * (1.f - FMath::SmoothStep(.86f, 1.f, Share));
     }));
-    Meshes.Add(Meshes[2]);
+    UStaticMesh* const RoundTheSun = Meshes[2];        // an array must not be given a piece of itself
+    Meshes.Add(RoundTheSun);
     Meshes.Add(Clouds(this, GlowMaterial));
     for (int32 I = 0; I < ShellCount; ++I)
     {

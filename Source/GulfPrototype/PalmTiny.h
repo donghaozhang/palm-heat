@@ -38,6 +38,27 @@ AActor* PalmTinyHolder(UWorld& World);
 /** Many of one shape, on that actor, that nothing bumps into. Not registered yet when bRegister is false, to set more before that. */
 UInstancedStaticMeshComponent* PalmTinyMany(AActor* Holder, UStaticMesh* Mesh, bool bShadow, bool bRegister = true);
 
+// When things are put up: as many as can be behind the black picture of the opening, where nobody sees a slow frame. What is left over, or is switched on while he
+// plays, goes up a step a frame. Whoever uses it ticks in the pause, too, for the title page is one.
+struct FPalmBlack
+{
+    bool bNow = false;          // the picture is black
+    bool bGround = false;       // the map has arrived, so that there is a ground to ask for
+
+    /** Once a tick. False while the picture fades in: then nothing is built. */
+    bool Look(const UWorld* World);
+    /** Calls Step until it returns true, which this returns, too, or until the frame has had its share: one step where he looks on, some milliseconds behind the black. */
+    template <typename FStep> bool Build(FStep&& Step) const
+    {
+        const double From = FPlatformTime::Seconds();
+        do { if (Step()) return true; } while (bNow && FPlatformTime::Seconds() - From < .015);
+        return false;
+    }
+
+private:
+    int32 Levels = -1, Calm = 0;
+};
+
 // Many of one shape that are moved every frame: write At, then Flush.
 struct FPalmSwarm
 {

@@ -3,6 +3,7 @@
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmMapBeachOursSigns.h"
+#include "PalmMapBeachTraffic.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -15,6 +16,9 @@ namespace
 TAutoConsoleVariable<int32> CVarWindows(TEXT("palm.NightWindows"), 1, TEXT("1 = after sunset some rooms are dark, some dim, some bright, with coloured curtains and televisions, and lamps go on and off. 0 = every window shines alike, as the map has it."));
 TAutoConsoleVariable<int32> CVarNeon(TEXT("palm.NightNeon"), 1, TEXT("1 = the neon of the houses lights up floor by floor, takes turns or breathes, and a sign flickers at times. 0 = all of it shines steadily."));
 TAutoConsoleVariable<float> CVarCurtain(TEXT("palm.NightWindows.Curtain"), 2.2f, TEXT("How bright a lit curtain is."));
+TAutoConsoleVariable<float> CVarBright(TEXT("palm.NightWindows.Bright"), .5f, TEXT("How much of their light the brightest window paints keep at night, so that the room behind the glass is seen and not a white pane. 1 = all of it."));
+TAutoConsoleVariable<float> CVarVivid(TEXT("palm.NightNeon.Vivid"), 1.7f, TEXT("How deep the colour of the neon is at night: what shines so bright turns white otherwise. 1 = the colour the map has."));
+TAutoConsoleVariable<float> CVarNeonBright(TEXT("palm.NightNeon.Bright"), 1.35f, TEXT("The brightness of the neon at night, times this."));
 
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 22: the paint of a curtain with a light behind it. The table ends with a row that is not one, for there may be none.
@@ -24,17 +28,29 @@ const FPartRow Parts[] = {
     {-1, nullptr}};
 
 const FName ColourName(TEXT("Color")), BrightName(TEXT("Brightness")), RandomName(TEXT("RandomScale")), TilingName(TEXT("Tiling")), GlowName(TEXT("EmissiveColour")), TintName(TEXT("TintColorAndOpacity"));
-constexpr int32 HomeGroups = 32, ShopGroups = 12, FewGroups = 4, Phases = 4, TubeKinds = Phases + 1;       // the last kind of tube is worn out
+constexpr int32 HomeGroups = 32, ShopGroups = 12, FewGroups = 10, Phases = 4, TubeKinds = Phases + 1;       // the last kind of tube is worn out
 constexpr double Storey = 350.;
 enum EWay : int32 { Climbs, Turns, Breathes, Steady, Ways };
 
-const FLinearColor CurtainColours[] = {{1.f, .58f, .22f}, {1.f, .74f, .40f}, {1.f, .30f, .34f}, {.35f, .85f, .72f}, {.72f, .42f, 1.f}, {.36f, .56f, 1.f}, {.42f, .66f, 1.f}};
-constexpr int32 FirstTelevision = 5;
+// Warm rooms, two with cold tubes, three coloured curtains, and the televisions: blue, blue, greenish.
+const FLinearColor CurtainColours[] = {{1.f, .54f, .18f}, {1.f, .74f, .40f}, {.80f, .92f, 1.f}, {.62f, .84f, 1.f}, {1.f, .30f, .34f}, {.35f, .85f, .72f}, {.72f, .42f, 1.f}, {.36f, .56f, 1.f}, {.42f, .66f, 1.f}, {.40f, 1.f, .72f}};
+constexpr int32 FirstTelevision = 7;
+// How often each is taken: most rooms are warm.
+const int32 CurtainDraw[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9};
 
 float Hash(const FVector& At, int32 Salt)
 {
     const uint32 H = HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt32(At.X / 20.)), GetTypeHash(FMath::RoundToInt32(At.Y / 20.))), GetTypeHash(FMath::RoundToInt32(At.Z / 20.) + Salt * 7919));
     return ((H * 2654435761u) >> 8) / float(1 << 24);
+}
+
+// The weaker parts of a colour made weaker still.
+FLinearColor Deep(const FLinearColor& Colour, float Power)
+{
+    const float Most = FMath::Max3(Colour.R, Colour.G, Colour.B);
+    if (Most <= 0.f || Power == 1.f) return Colour;
+    const auto Part = [&](float Is) { return Most * FMath::Pow(FMath::Max(Is, 0.f) / Most, Power); };
+    return FLinearColor(Part(Colour.R), Part(Colour.G), Part(Colour.B), Colour.A);
 }
 
 // How much of its light a room gives, for a roll from 0 to 1.
@@ -94,6 +110,7 @@ int32 UPalmNightWindows::SourceOf(UMaterialInterface* Paint)
     }
     if (From.Kind == EKind::None) { Known.Add(Paint, 0); return 0; }
 
+    From.Shown = From.Colour;
     From.First = Made.Num();
     From.Many = From.Kind == EKind::Neon ? TubeKinds : From.Base > 3.f ? FewGroups : From.Kind == EKind::Shops ? ShopGroups : HomeGroups;
     const int32 Index = Sources.Num();
@@ -132,7 +149,9 @@ int32 UPalmNightWindows::Pick(const FSource& From, const UStaticMeshComponent& P
         if (From.Way == Climbs) return From.First + (FMath::FloorToInt32(At.Z / Storey) % Phases + Phases) % Phases;
         return From.First + int32(Hash(At, 4) * Phases) % Phases;
     }
-    if (From.Kind == EKind::Homes && Curtains.Num() && Hash(At, 1) < .45f)
+    // Behind the large panes of the houses by the sea, too, but not on the ground floor, where the shops and the bars are.
+    const float Share = From.Kind == EKind::Homes ? .45f : From.Kind == EKind::Shops && At.Z > PalmBeachTraffic::RoadZ() + 480. ? .4f : 0.f;
+    if (Curtains.Num() && Hash(At, 1) < Share)
     {
         // The curtain's paint decides by the place of the window whether there is light behind it. Only where there is does it get a colour.
         float Scale = 0.f;
@@ -140,7 +159,7 @@ int32 UPalmNightWindows::Pick(const FSource& From, const UStaticMeshComponent& P
         if (Scale > 1.f)
         {
             const double X = FMath::Frac(At.X / Scale), Y = FMath::Frac(At.Y / Scale), Z = FMath::Frac(At.Z / Scale);
-            if (X + FMath::Sin(2. * UE_DOUBLE_PI * X) + Y + FMath::Sin(2. * UE_DOUBLE_PI * Z) < .42) return Curtains[int32(Hash(At, 2) * Curtains.Num()) % Curtains.Num()];
+            if (X + FMath::Sin(2. * UE_DOUBLE_PI * X) + Y + FMath::Sin(2. * UE_DOUBLE_PI * Z) < .42) return Curtains[CurtainDraw[int32(Hash(At, 2) * UE_ARRAY_COUNT(CurtainDraw)) % UE_ARRAY_COUNT(CurtainDraw)] % Curtains.Num()];
         }
     }
     return From.First + int32(Hash(At, 5) * From.Many) % From.Many;
@@ -221,8 +240,12 @@ void UPalmNightWindows::Follow(FSource& From)
     FLinearColor Colour = From.Colour;
     Worn->GetVectorParameterValue(ColourName, Colour);
     Worn->GetScalarParameterValue(BrightName, From.Base);
-    if (Colour.Equals(From.Colour, .001f)) return;
     From.Colour = Colour;
+    // Deep by night only: by day the tubes are what they are.
+    const float Dark = bNeonOn && !UPalmMapStage::DayRaised(GetWorld()) ? PalmCity::Dark(GetWorld()) : 0.f;
+    Colour = Deep(Colour, FMath::Lerp(1.f, FMath::Clamp(CVarVivid.GetValueOnGameThread(), 1.f, 4.f), Dark));
+    if (Colour.Equals(From.Shown, .004f) && (Dark > 0.f || Colour == From.Shown)) return;
+    From.Shown = Colour;
     for (int32 I = From.First; I < From.First + From.Many; ++I) Made[I]->SetVectorParameterValue(ColourName, Colour);
 }
 
@@ -247,6 +270,7 @@ void UPalmNightWindows::Homes(double Now, float Show)
     for (const FSource& From : Sources)
     {
         if (From.Kind != EKind::Homes && From.Kind != EKind::Shops) continue;
+        const float Full = From.Base > 3.f ? FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f) : 1.f;
         for (int32 I = From.First; I < From.First + From.Many; ++I)
         {
             FGroup& Group = Groups[I];
@@ -255,7 +279,7 @@ void UPalmNightWindows::Homes(double Now, float Show)
                 Group.Next = Now + (From.Kind == EKind::Shops ? Dice.FRandRange(150.f, 400.f) : Dice.FRandRange(60.f, 180.f));
                 if (Now > 5.) Group.Level = Room(From.Kind == EKind::Shops, Dice.FRand());
             }
-            const float Want = From.Base * FMath::Lerp(1.f, Group.Level, Show);
+            const float Want = From.Base * FMath::Lerp(1.f, Group.Level * Full, Show);
             if (FMath::Abs(Want - Group.Shown) < .002f) continue;
             Group.Shown = Want;
             Made[I]->SetScalarParameterValue(BrightName, Want);
@@ -280,6 +304,7 @@ void UPalmNightWindows::Homes(double Now, float Show)
 
 void UPalmNightWindows::Tubes(double Now, float Show)
 {
+    const float Boost = FMath::Lerp(1.f, FMath::Clamp(CVarNeonBright.GetValueOnGameThread(), .1f, 5.f), UPalmMapStage::DayRaised(GetWorld()) ? 0.f : PalmCity::Dark(GetWorld()));
     const bool bCheck = Now >= CheckAt;
     if (bCheck) CheckAt = Now + 2.;
     for (int32 S = 1; S < Sources.Num(); ++S)
@@ -306,7 +331,7 @@ void UPalmNightWindows::Tubes(double Now, float Show)
             else if (From.Way == Turns) Part = ((FMath::FloorToInt32(Clock / .8) + K) & 1) ? 1.3f : .3f;
             else if (From.Way == Breathes) Part = .8f + .45f * float(FMath::Sin(Clock * 1.5 + K * 1.2));
             FGroup& Group = Groups[From.First + K];
-            const float Want = From.Base * FMath::Lerp(1.f, Part, Show);
+            const float Want = From.Base * Boost * FMath::Lerp(1.f, Part, Show);
             if (FMath::Abs(Want - Group.Shown) < .015f * From.Base) continue;
             Group.Shown = Want;
             Made[From.First + K]->SetScalarParameterValue(BrightName, Want);

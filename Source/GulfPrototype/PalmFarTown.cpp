@@ -51,7 +51,11 @@ constexpr int32 LitCount = UE_ARRAY_COUNT(LitRows), RoofLamps = LitCount;
 const FLinearColor Plain(1.f, .70f, .42f);      // for a room without the paint that has rooms
 const FName RoomNames[] = {TEXT("Interior TexCube"), TEXT("Param"), TEXT("Param_1"), TEXT("Param_2")};
 
-constexpr float Split = 11000.f, End = 300000.f;       // up to where a window has bars, and where it ends
+// A window near by has bars; then it is plain; then it also stands further off the wall, which is drawn coarser out there and would swallow it. Each is taken over
+// by the next where the bars, and then the step away from the wall, are about a dot of the picture. Off, Till: centimetres off the wall, and up to where.
+struct FTier { double Off; float Till; };
+constexpr FTier Tiers[] = {{2.5, 7000.f}, {6., 26000.f}, {30., 300000.f}};
+constexpr int32 TierCount = UE_ARRAY_COUNT(Tiers);
 constexpr double GroundFloor = 330., HighHouse = 4000.;
 constexpr float RoofDusk = .3f;
 constexpr float ComesOn = 20.f, Least = .3f;    // hundreds of windows of a kind come on together: in so many seconds, and from about as bright as the painted ones are at dusk
@@ -247,27 +251,28 @@ void UPalmFarTown::Shine(int32 Which)
 
 bool UPalmFarTown::Light()
 {
-    // Every kind of light twice, with bars from near by and plain from far away, and the lamps on the high roofs.
-    if (Next > LitCount * 2) { Next = 0; return true; }
-    const int32 Which = Next / 2;
-    const bool bRoof = Which == RoofLamps, bFar = (Next & 1) != 0;
+    // Every kind of light in each of the tiers, and the lamps on the high roofs.
+    if (Next > LitCount * TierCount) { Next = 0; return true; }
+    const int32 Which = Next / TierCount, Tier = Next % TierCount;
+    const bool bRoof = Which == RoofLamps;
     ++Next;
     if (Lit[Which].Num() == 0) return false;
     FPalmTiny Shape;
     const int32 Turn = bRoof ? 0 : LitRows[Which].Turn;
     const FVector2f Cell(float(Turn & 1), float(Turn >> 1));
     if (bRoof) Shape.Box(FVector::ZeroVector, FVector(45.), 0);
-    else if (bFar) Pane(Shape, .06, .94, .06, .94, 30., Cell);       // as much light as between the bars, and further off the wall, which is drawn coarser there
+    else if (Tier > 0) Pane(Shape, .04, .96, .04, .96, Tiers[Tier].Off, Cell);
     else
         for (int32 X = 0; X < 3; ++X)
-            for (int32 Y = 0; Y < 3; ++Y) Pane(Shape, X / 3. + .018, (X + 1) / 3. - .018, Y / 3. + .022, (Y + 1) / 3. - .022, 2.5, Cell);
+            for (int32 Y = 0; Y < 3; ++Y) Pane(Shape, X / 3. + .018, (X + 1) / 3. - .018, Y / 3. + .022, (Y + 1) / 3. - .022, Tiers[0].Off, Cell);
     UStaticMesh* const Mesh = Shape.Make(this, {Glow(Which)}, !bRoof);
     Meshes.Add(Mesh);
     UInstancedStaticMeshComponent* const Many = PalmTinyMany(Holder, Mesh, false, false);
     if (!Many) return false;
-    const float Till = bRoof || bFar ? End : Split;
-    Many->SetCullDistances(FMath::RoundToInt32(Till) - 100, FMath::RoundToInt32(Till));
-    if (bFar) Many->InstanceMinDrawDistance = FMath::RoundToInt32(Split);
+    const int32 Till = FMath::RoundToInt32(Tiers[bRoof ? TierCount - 1 : Tier].Till);
+    Many->SetCullDistances(Till - 100, Till);
+    // A metre of both: they are not measured from quite the same place, and without it a window would blink there.
+    if (Tier > 0) Many->InstanceMinDrawDistance = FMath::RoundToInt32(Tiers[Tier - 1].Till) - 100;
     Many->SetVisibility(false);
     Many->AddInstances(Lit[Which], false, true);
     Many->RegisterComponent();

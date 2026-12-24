@@ -49,14 +49,31 @@ struct FSheets
         auto Signs = At.GetVertexInstanceBinormalSigns();
         auto Colours = At.GetVertexInstanceColors();
         auto Uvs = At.GetVertexInstanceUVs();
-        TArray<FVertexInstanceID> Corners;
-        Corners.Reserve((Across + 1) * (Along + 1));
+        struct FCorner { FVector Place = FVector::ZeroVector; float U = 1.f; };
+        TArray<FCorner> Wanted;
+        Wanted.SetNum((Across + 1) * (Along + 1));
         for (int32 K = 0; K <= Along; ++K)
             for (int32 I = 0; I <= Across; ++I)
             {
-                FVector Place = FVector::ZeroVector;
-                float U = 1.f;
-                Each(I, K, Place, U);
+                FCorner& Corner = Wanted[K * (Across + 1) + I];
+                Each(I, K, Corner.Place, Corner.U);
+            }
+        // Squares without any light are left out: they would cost as much as the others.
+        const auto Dark = [&](int32 A) { const int32 B = A + Across + 1; return FMath::Min(FMath::Min(Wanted[A].U, Wanted[A + 1].U), FMath::Min(Wanted[B].U, Wanted[B + 1].U)) > .985f; };
+        TArray<bool> Used;
+        Used.Init(false, Wanted.Num());
+        for (int32 K = 0; K < Along; ++K)
+            for (int32 I = 0; I < Across; ++I)
+                if (const int32 A = K * (Across + 1) + I, B = A + Across + 1; !Dark(A)) Used[A] = Used[A + 1] = Used[B] = Used[B + 1] = true;
+        TArray<FVertexInstanceID> Corners;
+        Corners.Init(FVertexInstanceID(INDEX_NONE), Wanted.Num());
+        for (int32 K = 0; K <= Along; ++K)
+            for (int32 I = 0; I <= Across; ++I)
+            {
+                const int32 This = K * (Across + 1) + I;
+                if (!Used[This]) continue;
+                const FVector& Place = Wanted[This].Place;
+                const float U = Wanted[This].U;
                 const FVertexID Vertex = Description.CreateVertex();
                 Places[Vertex] = FVector3f(Place);
                 const FVertexInstanceID Corner = Description.CreateVertexInstance(Vertex);
@@ -65,12 +82,13 @@ struct FSheets
                 Signs[Corner] = 1.f;
                 Colours[Corner] = FVector4f(1.f, 1.f, 1.f, 1.f);
                 Uvs.Set(Corner, 0, FVector2f(U, .5f));
-                Corners.Add(Corner);
+                Corners[This] = Corner;
             }
         for (int32 K = 0; K < Along; ++K)
             for (int32 I = 0; I < Across; ++I)
             {
                 const int32 A = K * (Across + 1) + I, B = A + Across + 1;
+                if (Dark(A)) continue;
                 const FVertexInstanceID One[3] = {Corners[A], Corners[A + 1], Corners[B + 1]}, Two[3] = {Corners[A], Corners[B + 1], Corners[B]};
                 Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(One, 3));
                 Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Two, 3));
@@ -142,6 +160,26 @@ UStaticMesh* Stars(UObject* Outer, UMaterialInterface* Material)
             U = I == 1 && K == 1 ? InPicture(Light) : 1.f;
         });
     }
+    return Sheets.Finish(Outer, Material);
+}
+
+// Long thin clouds between three and forty degrees, brighter towards the sun: noise on a cylinder, so that it closes behind one's back, stretched sideways,
+// its rows bent by a slower noise.
+UStaticMesh* Clouds(UObject* Outer, UMaterialInterface* Material)
+{
+    constexpr int32 Round = 400, High = 80;
+    FSheets Sheets;
+    Sheets.Add(Round, High, [&](int32 I, int32 K, FVector& Place, float& U)
+    {
+        const float Yaw = 360.f * I / Round - 180.f, Up = 3.f + 39.f * K / High, Angle = FMath::DegreesToRadians(Yaw);
+        const float X = 2.6f * FMath::Cos(Angle), Y = 2.6f * FMath::Sin(Angle);
+        const float Row = (Up + 5.f * FMath::PerlinNoise3D(FVector(X * .6f + 11.f, Y * .6f, Up * .05f))) * .3f / (1.f + .02f * Up);
+        float Sum = .22f * FMath::PerlinNoise3D(FVector(X * .5f, Y * .5f + 7.f, 1.5f + .03f * Up)), Part = 1.f, Fine = 1.f;
+        for (int32 Step = 0; Step < 4; ++Step, Part *= .55f, Fine *= 2.03f) Sum += Part * FMath::PerlinNoise3D(FVector(X * Fine + 31.f * Step, Y * Fine, Row * Fine));
+        const float Near = FMath::Pow(.5f + .5f * FMath::Cos(Angle), 1.6f);
+        Place = Toward(Yaw, Up);
+        U = InPicture(FMath::SmoothStep(-.02f, .62f, Sum) * FMath::SmoothStep(3.f, 9.f, Up) * (1.f - FMath::SmoothStep(24.f, 42.f, Up)) * (.35f + .65f * Near));
+    });
     return Sheets.Finish(Outer, Material);
 }
 
@@ -292,6 +330,7 @@ void UPalmSkyGlow::Prepare(UWorld& World)
         return (1.f - .45f * FMath::Min(1.f, Sea(-.3f, .35f, .3f) + Sea(.2f, .45f, .22f) + Sea(-.45f, -.1f, .28f) + .7f * Sea(.4f, .05f, .2f))) * (1.f - FMath::SmoothStep(.86f, 1.f, Share));
     }));
     Meshes.Add(Meshes[2]);
+    Meshes.Add(Clouds(this, GlowMaterial));
     for (int32 I = 0; I < ShellCount; ++I)
     {
         Shells.Add(Place(Meshes[I], -5));
@@ -353,6 +392,12 @@ void UPalmSkyGlow::Step(UWorld& World)
         Shells[6]->SetRelativeRotation(FRotator(MoonUp, Want.SunYaw, 0.));
         Shells[7]->SetRelativeRotation(FRotator(MoonUp, Want.SunYaw, 0.));
     }
+    // The clouds drift, eight degrees this way and that in an hour.
+    if (const float Drift = Want.SunYaw + 8.f * float(FMath::Sin(World.GetTimeSeconds() * .002)); FMath::Abs(Drift - DriftShown) > .01f)
+    {
+        DriftShown = Drift;
+        Shells[8]->SetRelativeRotation(FRotator(0., Drift, 0.));
+    }
     Paint(0, Want.Sun * Strong);
     Paint(1, Want.Belt * Strong);
     Paint(2, Want.Halo * Strong);
@@ -361,6 +406,7 @@ void UPalmSkyGlow::Step(UWorld& World)
     Paint(5, Want.Stars * Strong);
     Paint(6, Want.Moon * Strong);
     Paint(7, Want.Moon * (.05f * Strong));
+    Paint(8, Want.Clouds * Strong);
 }
 
 float UPalmSkyGlow::Storm(UWorld& World, float Rain, float Dark, float DeltaTime)
@@ -427,6 +473,6 @@ void UPalmSkyGlow::HideShells()
 
 FString UPalmSkyGlow::Status() const
 {
-    return FString::Printf(TEXT("glow=%d sun=%.2f belt=%.2f halo=%.2f disc=%.2f high=%.2f stars=%.2f moon=%.2f up=%.1f strikes=%d"), bShown ? 1 : 0, Shown[0].GetLuminance(), Shown[1].GetLuminance(),
-        Shown[2].GetLuminance(), Shown[3].GetLuminance(), Shown[4].GetLuminance(), Shown[5].GetLuminance(), Shown[6].GetLuminance(), UpShown, Strikes);
+    return FString::Printf(TEXT("glow=%d sun=%.2f belt=%.2f halo=%.2f disc=%.2f high=%.2f stars=%.2f moon=%.2f clouds=%.2f up=%.1f strikes=%d"), bShown ? 1 : 0, Shown[0].GetLuminance(), Shown[1].GetLuminance(),
+        Shown[2].GetLuminance(), Shown[3].GetLuminance(), Shown[4].GetLuminance(), Shown[5].GetLuminance(), Shown[6].GetLuminance(), Shown[8].GetLuminance(), UpShown, Strikes);
 }

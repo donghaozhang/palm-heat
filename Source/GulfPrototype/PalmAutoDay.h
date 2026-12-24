@@ -24,6 +24,8 @@ public:
     bool WantsWalk() const { return bPatient && Walked < 2 && Missed < 3; }
     /** He begins, or has just got out of a car. */
     void Afresh() { What = EPalmErrand::Beach; Stage = EStage::Done; Walked = Missed = 0; }
+    /** He goes to a car without an errand: then for a drive, not only to get out of it again. */
+    void Drives() { What = EPalmErrand::Cruise; Stage = EStage::Done; }
 
     /** What he feels like now. bTrouble: he may break the peace. */
     EPalmErrand Next(const AGulfCharacter& Hero, const FPalmAutoNet& Net, double Clock, bool bTrouble, double& OutScore) const;

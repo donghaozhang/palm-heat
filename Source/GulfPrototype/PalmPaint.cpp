@@ -1,0 +1,204 @@
+#include "PalmPaint.h"
+
+#include "Math/RandomStream.h"
+
+namespace
+{
+constexpr float PalmTurn = 6.2831853f;
+
+float PalmRoll(FRandomStream& Chance, float Middle, float Spread)
+{
+    const float A = FMath::Max(Chance.FRand(), 1.e-6f), B = Chance.FRand();
+    return Middle + Spread * FMath::Sqrt(-2.f * FMath::Loge(A)) * FMath::Cos(PalmTurn * B);
+}
+float PalmStep(float From, float To, float X)
+{
+    const float T = FMath::Clamp((X - From) / (To - From), 0.f, 1.f);
+    return T * T * (3.f - 2.f * T);
+}
+float PalmLinear(float Byte)
+{
+    const float S = Byte / 255.f;
+    return S <= .04045f ? S / 12.92f : FMath::Pow((S + .055f) / 1.055f, 2.4f);
+}
+uint8 PalmByte(float Light)
+{
+    const float S = Light <= .0031308f ? Light * 12.92f : 1.055f * FMath::Pow(FMath::Min(Light, 1.f), 1.f / 2.4f) - .055f;
+    return uint8(FMath::Clamp(S * 255.f + .5f, 0.f, 255.f));
+}
+
+// One strip: left, right, top, bottom of its place on the picture.
+struct FPalmStrip { float Left, Right, Top, Bottom; };
+const FPalmStrip PalmFull[] = { {0.f,.03f,0.f,1.f},{.03f,.10f,0.f,1.f},{.10f,.155f,0.f,1.f},{.155f,.204f,0.f,1.f},{.204f,.33f,0.f,1.f},{.33f,.395f,0.f,1.f},{.395f,.552f,0.f,1.f},{.552f,.655f,0.f,1.f},
+    {.655f,.79f,0.f,1.f},{.79f,.855f,0.f,1.f},{.855f,.92f,0.f,1.f},{.92f,1.f,0.f,1.f} };
+const FPalmStrip PalmTail[] = { {0.f,.128f,0.f,1.f},{.128f,.27f,0.f,1.f},{.27f,.505f,0.f,1.f},{.505f,.72f,0.f,1.f},{.72f,1.f,0.f,1.f} };
+const FPalmStrip PalmLong[] = { {0.f,.135f,0.f,.885f},{.135f,.345f,0.f,.885f},{.345f,.62f,0.f,.885f},{.62f,.79f,0.f,.885f},{.79f,1.f,0.f,.89f} };
+const FPalmStrip PalmBeard[] = { {.005f,.13f,.01f,.49f},{.13f,.28f,.02f,.475f},{.285f,.545f,.02f,.35f},{.56f,.73f,.03f,.385f},{.735f,.90f,.035f,.365f},{.30f,.465f,.39f,.63f},{.468f,.64f,.38f,.675f},
+    {.64f,.84f,.37f,.695f},{.842f,.975f,.41f,.66f},{.02f,.205f,.595f,.955f},{.205f,.47f,.625f,.955f},{.50f,.632f,.69f,.965f},{.735f,.945f,.69f,.97f} };
+const FPalmStrip PalmMen[] = { {0.f,.26f,.02f,.51f},{.265f,.37f,.02f,.485f},{.395f,.70f,.01f,.285f},{.44f,.68f,.285f,.50f},{.79f,.91f,.08f,.265f},{.735f,.80f,.275f,.50f},{.86f,.985f,.265f,.51f},
+    {0.f,.348f,.505f,1.f},{.35f,.56f,.59f,1.f},{.56f,.84f,.50f,1.f},{.84f,1.f,.555f,1.f} };
+
+// Curl: how far a hair strays; Thin: over which part of its length it runs out; Short: how short the shortest is; bRootAbove: where in the picture it grows from.
+struct FPalmHairKind { const FPalmStrip* Strips; int32 Num; float Curl, Thin, Short; bool bRootAbove; };
+const FPalmHairKind PalmHairKinds[PalmPaint::HairKinds] =
+{
+    { PalmFull, UE_ARRAY_COUNT(PalmFull), 1.f, .22f, .90f, true },
+    { PalmTail, UE_ARRAY_COUNT(PalmTail), 1.f, .40f, .62f, false },
+    { PalmLong, UE_ARRAY_COUNT(PalmLong), 1.f, .40f, .62f, true },
+    { PalmBeard, UE_ARRAY_COUNT(PalmBeard), 1.5f, .60f, .50f, true },
+    { PalmMen, UE_ARRAY_COUNT(PalmMen), 1.2f, .50f, .55f, false }
+};
+
+/** Three layers of hairs, the dark ones below. Each strays a little, and neighbours come together towards their ends. */
+void PalmFillStrip(const FPalmStrip& Strip, const FPalmHairKind& Kind, FRandomStream& Chance, TArray<float>& Cover, TArray<float>& Light, TArray<float>& Lean)
+{
+    constexpr int32 N = PalmPaint::HairSize;
+    const float X0 = Strip.Left * N, X1 = Strip.Right * N;
+    const int32 From = int32(X0), To = FMath::Min(N, FMath::CeilToInt(X1)), Y0 = int32(Strip.Top * N), Y1 = FMath::Min(N, FMath::CeilToInt(Strip.Bottom * N)), High = Y1 - Y0;
+    const float Many[3] = { 1.f, 1.f, .8f }, Wide[3] = { 1.25f, 1.f, .8f }, Bright[3] = { .34f, .55f, .8f }, Differ[3] = { .07f, .12f, .15f };
+    for (int32 Layer = 0; Layer < 3; ++Layer)
+        for (int32 Hair = FMath::Max(3, int32((X1 - X0) / N * 230.f * Many[Layer])); Hair > 0; --Hair)
+        {
+            const float At = Chance.FRandRange(X0, X1), Width = Chance.FRandRange(1.5f, 2.9f) * Wide[Layer];
+            const float Lock = FMath::RoundToFloat((At - X0) / 19.f) * 19.f + X0 + PalmRoll(Chance, 0.f, 3.f), Pull = Chance.FRandRange(.1f, .75f);
+            const float Length = FMath::Min(1.03f, Kind.Short + (1.06f - Kind.Short) * FMath::Pow(Chance.FRand(), .6f));
+            const float Shade = FMath::Clamp(PalmRoll(Chance, Bright[Layer], Differ[Layer]), .12f, 1.f), Tilt = PalmRoll(Chance, 0.f, .35f);
+            const float Phase = Chance.FRandRange(0.f, PalmTurn), Phase2 = Chance.FRandRange(0.f, PalmTurn), Waves = Chance.FRandRange(.6f, 1.7f) * PalmTurn, Stray = Chance.FRandRange(.5f, 3.2f) * Kind.Curl;
+            for (int32 Row = 0; Row < High; ++Row)
+            {
+                const float T = Kind.bRootAbove ? (Row + .5f) / High : 1.f - (Row + .5f) / High;       // 0 where it grows, 1 at the end
+                const float Left = FMath::Clamp((Length - T) / Kind.Thin, 0.f, 1.f), Thick = Width * FMath::Pow(Left, .6f);
+                if (Thick <= .25f) continue;
+                const float X = At + Stray * (FMath::Sin(Waves * T + Phase) + .35f * FMath::Sin(Waves * 3.1f * T + Phase2)) + (Lock - At) * Pull * T * T;
+                const float Down = Shade * (.62f + .46f * FMath::Pow(T, .8f)), Ends = FMath::Min(1.f, Left * 2.2f);
+                const int32 Middle = FMath::FloorToInt(X);
+                for (int32 Dot = FMath::Max(From, Middle - 4); Dot <= FMath::Min(To - 1, Middle + 4); ++Dot)
+                {
+                    const float Side = (Dot + .5f - X) / FMath::Max(Thick, .3f), Full = FMath::Min(1.f, 1.25f * (1.f - Side * Side));
+                    if (Full <= 0.f) continue;
+                    const int32 I = (Y0 + Row) * N + Dot;
+                    Cover[I] = FMath::Max(Cover[I], Full * Ends);
+                    if (Full <= .12f) continue;
+                    Light[I] = FMath::Lerp(Light[I], Down * (.62f + .38f * Full), Full);
+                    Lean[I] = FMath::Lerp(Lean[I], FMath::Clamp(Side, -1.f, 1.f) * .45f + Tilt, Full);
+                }
+            }
+        }
+    // Close to the skin it is dense, or the scalp would show between the first hairs.
+    for (int32 Row = 0; Row < High; ++Row)
+    {
+        const float T = Kind.bRootAbove ? (Row + .5f) / High : 1.f - (Row + .5f) / High, Dense = FMath::Clamp((.60f - T) / .22f, 0.f, 1.f) * .62f;
+        if (Dense > 0.f) for (int32 X = From; X < To; ++X) Cover[(Y0 + Row) * N + X] = FMath::Max(Cover[(Y0 + Row) * N + X], Dense);
+    }
+}
+
+/** A row of random numbers that closes on itself, read between them. */
+struct FPalmRing
+{
+    TArray<float> Values;
+    FPalmRing(FRandomStream& Chance, int32 Num) { Values.SetNumUninitialized(Num); for (float& Each : Values) Each = Chance.FRand(); }
+    float At(float Turns) const
+    {
+        const float X = (Turns - FMath::FloorToFloat(Turns)) * Values.Num();
+        const int32 I = int32(X);
+        const float F = X - I;
+        return FMath::Lerp(Values[I % Values.Num()], Values[(I + 1) % Values.Num()], F * F * (3.f - 2.f * F));
+    }
+};
+}
+
+void PalmPaint::Hair(EHair Kind, TArray<FColor>& Dots)
+{
+    constexpr int32 N = HairSize;
+    TArray<float> Cover, Light, Lean;
+    Cover.Init(0.f, N * N);
+    Light.Init(.2f, N * N);
+    Lean.Init(0.f, N * N);
+    const FPalmHairKind& How = PalmHairKinds[Kind];
+    for (int32 I = 0; I < How.Num; ++I)
+    {
+        FRandomStream Chance(1000 + I * 17 + int32(Kind) * 101);
+        PalmFillStrip(How.Strips[I], How, Chance, Cover, Light, Lean);
+    }
+    // The shade runs on under the edge of what is empty. Else a dark line would come in from the smaller pictures.
+    TArray<uint8> Has;
+    Has.SetNumUninitialized(N * N);
+    for (int32 I = 0; I < N * N; ++I) Has[I] = Cover[I] > .1f ? 1 : 0;
+    for (int32 Ring = 2; Ring < 12; ++Ring)
+        for (int32 Y = 0; Y < N; ++Y)
+            for (int32 X = 0; X < N; ++X)
+            {
+                const int32 I = Y * N + X;
+                if (Has[I]) continue;
+                float Sum = 0.f;
+                int32 Num = 0;
+                const auto Ask = [&](int32 J) { if (Has[J] && Has[J] < Ring) { Sum += Light[J]; ++Num; } };
+                if (X > 0) Ask(I - 1);
+                if (X < N - 1) Ask(I + 1);
+                if (Y > 0) Ask(I - N);
+                if (Y < N - 1) Ask(I + N);
+                if (Num) { Light[I] = Sum / Num; Has[I] = uint8(Ring); }
+            }
+    Dots.SetNumUninitialized(N * N);
+    const auto Byte = [](float Value) { return uint8(FMath::Clamp(Value * 255.f + .5f, 0.f, 255.f)); };
+    for (int32 I = 0; I < N * N; ++I) Dots[I] = FColor(Byte(Cover[I]), Byte(Light[I]), Byte(.5f + .4f * Lean[I]), 255);
+}
+
+void PalmPaint::Eye(EEye Kind, TArray<FColor>& Dots)
+{
+    // The outer and the inner colour of the iris.
+    static const uint8 Iris[EyeKinds][6] = { { 46,29,20, 82,52,33 }, { 72,45,26, 122,80,45 }, { 68,60,36, 120,92,50 }, { 50,66,52, 98,106,72 }, { 46,62,78, 84,104,118 } };
+    constexpr int32 Fine = 3, M = EyeSize * Fine;
+    FRandomStream Chance(40 + int32(Kind));
+    float Outer[3], Inner[3];
+    for (int32 C = 0; C < 3; ++C) { Outer[C] = PalmLinear(Iris[Kind][C]); Inner[C] = PalmLinear(Iris[Kind][C + 3]); }
+    const float White[3] = { PalmLinear(196.f), PalmLinear(184.f), PalmLinear(174.f) }, Pink[3] = { .10f, .34f, .36f }, Red[3] = { .05f, .35f, .35f }, Hole[3] = { .004f, .0035f, .003f }, Sky[3] = { .62f, .66f, .70f };
+    const FPalmRing Threads(Chance, 170), Folds(Chance, 61);
+
+    // Fine veins come in from the corners.
+    TArray<uint8> Veins;
+    Veins.Init(0, M * M);
+    for (int32 Vein = 0; Vein < 26; ++Vein)
+    {
+        const float Side = Chance.FRand() < .5f ? -1.f : 1.f;
+        float X = .5f + Side * Chance.FRandRange(.30f, .36f), Y = .5f + Chance.FRandRange(-.09f, .13f), Way = (Side > 0.f ? PalmTurn * .5f : 0.f) + PalmRoll(Chance, 0.f, .35f);
+        for (int32 Step = int32(Chance.FRandRange(60.f, 150.f)); Step > 0; --Step)
+        {
+            Way += PalmRoll(Chance, 0.f, .13f);
+            X += FMath::Cos(Way) * .0014f;
+            Y += FMath::Sin(Way) * .0014f;
+            const int32 I = int32(Y * M), J = int32(X * M);
+            if (I < 2 || J < 2 || I > M - 3 || J > M - 3) continue;
+            Veins[I * M + J] = Veins[I * M + J + 1] = Veins[(I + 1) * M + J] = 1;
+        }
+    }
+
+    TArray<float> Sum;
+    Sum.Init(0.f, EyeSize * EyeSize * 3);
+    for (int32 Y = 0; Y < M; ++Y)
+        for (int32 X = 0; X < M; ++X)
+        {
+            const float U = (X + .5f) / M, V = (Y + .5f) / M, Dx = U - .5f, Dy = V - .5f, R = FMath::Sqrt(Dx * Dx + Dy * Dy) / .142f;
+            const float Corner = PalmStep(.17f, .36f, FMath::Abs(Dx)) * .8f, Vein = Veins[Y * M + X] ? .5f : 0.f;
+            const float Turn = FMath::Atan2(Dy, Dx) / PalmTurn + .5f, Fibre = .55f * Threads.At(Turn) + .45f * Folds.At(Turn);
+            const float In = 1.f - PalmStep(.34f, .92f, R + .16f * (Fibre - .5f));
+            const float Lit = (.58f + .8f * Fibre) * (1.f - .78f * PalmStep(.80f, 1.f, R)) * (.72f + .75f * PalmStep(-.75f, .95f, Dy / .142f) * (1.f - PalmStep(.75f, 1.f, R)));
+            const float Pupil = 1.f - PalmStep(.345f, .39f, R), Edge = 1.f - PalmStep(.965f, 1.045f, R);
+            const float Lids = FMath::Clamp(1.f - .74f * (1.f - PalmStep(.385f, .50f, V)) - .22f * PalmStep(.60f, .66f, V), .12f, 1.f) * (1.f - .45f * PalmStep(.24f, .33f, FMath::Abs(Dx)));
+            // What a wet eye shows of the bright sky, small and soft. It is only paint, and so it gets dark with the face.
+            const float Hx = (U - .45f) / .020f, Hy = (V - .474f) / .016f, Glint = .85f * FMath::Exp(-FMath::Pow(Hx * Hx + Hy * Hy, 1.3f));
+            float* const Into = &Sum[((Y / Fine) * EyeSize + X / Fine) * 3];
+            for (int32 C = 0; C < 3; ++C)
+            {
+                const float Ball = White[C] * (1.f - Corner * Pink[C]) * (1.f - Vein * Red[C]);
+                const float Ring = FMath::Lerp(FMath::Lerp(Outer[C], Inner[C], In) * Lit, Hole[C], Pupil);
+                Into[C] += FMath::Lerp(FMath::Lerp(Ball, Ring, Edge) * Lids, Sky[C], Glint);
+            }
+        }
+    Dots.SetNumUninitialized(EyeSize * EyeSize);
+    for (int32 I = 0; I < EyeSize * EyeSize; ++I)
+    {
+        constexpr float Each = 1.f / (Fine * Fine);
+        Dots[I] = FColor(PalmByte(Sum[I * 3] * Each), PalmByte(Sum[I * 3 + 1] * Each), PalmByte(Sum[I * 3 + 2] * Each), 255);
+    }
+}

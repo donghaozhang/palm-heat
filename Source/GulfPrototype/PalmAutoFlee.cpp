@@ -16,9 +16,10 @@ constexpr int32 RaysAFrame = 6;
 void FPalmAutoFlee::Begin(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock)
 {
     const TArray<FSpoilt> Known = MoveTemp(Spoilt);
-    const bool bWasStill = bStill;
+    const bool bWasStill = bStill, bWasCorner = bCorner;
     *this = FPalmAutoFlee();
     bStill = bWasStill;
+    bCorner = bWasCorner;
     for (const FSpoilt& Each : Known) if (Each.Until > Clock) Spoilt.Add(Each);
     BeganAt = Clock;
     bWanted = Hero.GetWantedLevel() > 0;
@@ -200,6 +201,7 @@ FPalmAutoWish FPalmAutoFlee::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net,
         {
             Stage = EStage::Hides;
             Since = PeeksAt = LooksAt = Clock;
+            bDrew = false;
             const int32 Last = Way.Nodes.Num() - 1;
             const FVector From = Last > 0 ? Net.All()[Way.Nodes[Last - 1]].At : P - Hero.GetActorForwardVector() * 300.;
             Back = Peek = float((From - Net.All()[Goal].At).Rotation().Yaw);
@@ -224,6 +226,20 @@ FPalmAutoWish FPalmAutoFlee::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net,
             Peek = Clock < Since + 1. ? Back : Back + FMath::FRandRange(-55.f, 55.f);
         }
         Wish.Look = FRotator(-5., Peek, 0.);
+        if (bCorner && bAfterHim)
+        {
+            // He has run in with his face to the wall, and the view alone does not turn him: a step back towards the way he came does.
+            if (Clock < Since + 1.6 && FMath::Abs(FMath::FindDeltaAngleDegrees(Hero.GetActorRotation().Yaw, double(Back))) > 35.)
+            {
+                Wish.bGo = Wish.bSlow = true;
+                Wish.To = P + FRotator(0., Back, 0.).Vector() * 220.;
+            }
+            else if (!bDrew)        // with empty hands he would crouch there like a wrestler
+            {
+                bDrew = true;
+                if (Hero.GetEquippedSlot() == 0 || Hero.GetEquippedSlot() == 6) Wish.Tap = EKeys::One;
+            }
+        }
         if (!bAfterHim)
         {
             // The stars are gone: a moment more, then he gets up. Nobody was after him at all: he sits there for a while.

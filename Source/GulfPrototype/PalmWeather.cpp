@@ -337,6 +337,7 @@ void UPalmWeather::Show(UWorld& World, float DeltaTime, bool bAtOnce)
     Mods.Flash = FlashShown = Flash;
     Mods.bOneByOne = CVarWeatherOneByOne.GetValueOnGameThread() != 0;
     const int32 Way = WayShown = GoldenWay();
+    Mods.bGolden = Way > 0;
     const TConstArrayView<FHourKey> Hours = KeysOf(Way);
     const double Hour = OneDay(At);
     const int32 I = KeyAt(Hours, Hour);
@@ -456,7 +457,10 @@ static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherSet(TEXT("palm.Weather.Se
 static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherStrike(TEXT("palm.Weather.Strike"), TEXT("palm.Weather.Strike: one bolt of lightning now, in front of the camera."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
     {
-        if (UPalmSkyGlow* Glow = World && FPalmBeachLook::Follows(World) ? World->GetSubsystem<UPalmSkyGlow>() : nullptr) Glow->Strike(*World);
+        // Only the running weather takes a bolt off the sky again.
+        UPalmSkyGlow* Glow = World && CVarWeather.GetValueOnGameThread() != 0 && FPalmBeachLook::Follows(World) ? World->GetSubsystem<UPalmSkyGlow>() : nullptr;
+        if (Glow) Glow->Strike(*World);
+        else UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER strike: not while palm.Weather is 0 or the map shows another look"));
     }));
 static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherLook(TEXT("palm.Weather.Look"),
     TEXT("palm.Weather.Look <preset> <Key> <value>: one number of a preset the clock goes through (Golden, SunsetGold, Afterglow, BlueHour, NightCity, FirstRose, DawnGold, NoonClear), until the game ends. No file is written."),

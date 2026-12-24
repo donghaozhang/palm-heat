@@ -189,7 +189,7 @@ void StopDriving(const TCHAR* Why)
 
 void Change(float To, const PalmFps::FSpan& Span, const TCHAR* Why)
 {
-    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY share=%.2f was=%.2f gpu=%.1f ms=%.1f late=%.0f%% why=%s patience=%.0f"), To, Now01, Span.Gpu, Span.Ms, 100.f * Span.Late, Why, Patience);
+    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY share=%.2f was=%.2f gpu=%.1f ms=%.1f steady=%.1f late=%.0f%% why=%s patience=%.0f"), To, Now01, Span.Gpu, Span.Ms, Span.Steady, 100.f * Span.Late, Why, Patience);
     Now01 = To;
     ChangedCount = PalmFps::Counted();
     ChangedAt = FPlatformTime::Seconds();
@@ -209,17 +209,19 @@ void Steer(const FIntPoint& Size)
     const float Square = Now01 * Now01;
     // A frame that is late while the chip has time to spare waits for the processor: fewer pixels would not help it.
     // The time of the chip alone says little: where the rate has a limit it slows itself down until the frame is nearly full.
-    if (Span.Late > .2f && Span.Gpu > .8f * Budget)
+    // Late frames alone are not enough to go by: all of them can take a millisecond or two too long, 55 a second, without one of them being called late.
+    const bool bLate = Span.Late > .2f;
+    if ((bLate || Span.Steady > 1.03f * Budget) && Span.Gpu > .8f * Budget)
     {
         if (Now01 <= Range.Low + .005f) return;
         const float Want = FMath::Sqrt(FMath::Max(Square + (Target - Span.Gpu) / Slope, 0.f));
         const float To = FMath::Max(Range.Low, FMath::FloorToFloat(100.f * FMath::Clamp(Want, Now01 - .05f, Now01 - .01f) + .01f) * .01f);
         if (Now - RoseAt < 6.) Patience = FMath::Min(Patience * 2.f, 60.f);     // the last step up was one too many
         FellAt = Now;
-        Change(To, Span, TEXT("late"));
+        Change(To, Span, bLate ? TEXT("late") : TEXT("slow"));
         return;
     }
-    if (Span.Late > .02f || Now01 >= Range.High - .005f || Now - ChangedAt < 1.5 || Now - FellAt < Patience) return;
+    if (Span.Late > .02f || Span.Steady > 1.015f * Budget || Now01 >= Range.High - .005f || Now - ChangedAt < 1.5 || Now - FellAt < Patience) return;
     if (Now - FellAt > 90.) Patience = 4.f;
     const bool bRoom = Span.Gpu < Target - .7f;
     if (!bRoom && Now - ChangedAt < 10.) return;                // may be only the slowed chip: try one step now and then
@@ -317,12 +319,16 @@ bool PalmQuality::CanDrive()
     return InForce != Off && !bBroken && Mode() && GEngine && GRHISupportsDynamicResolution;
 }
 
+bool PalmQuality::MayFollow()
+{
+    // With a fixed step, for films, the frame times say nothing.
+    return CanDrive() && CVarQualityAuto.GetValueOnGameThread() != 0 && !FApp::UseFixedTimeStep();
+}
+
 bool PalmQuality::Drives()
 {
-    if (!CanDrive()) return false;
-    if (CVarQualityShare.GetValueOnGameThread() > 0.f) return true;
-    // With a fixed step, for films, the frame times say nothing.
-    return !bLinesHeld && CVarQualityAuto.GetValueOnGameThread() != 0 && !FApp::UseFixedTimeStep();
+    if (CVarQualityShare.GetValueOnGameThread() > 0.f) return CanDrive();
+    return !bLinesHeld && MayFollow();
 }
 
 float PalmQuality::Share()

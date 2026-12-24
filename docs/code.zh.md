@@ -91,6 +91,7 @@ flowchart TD
 | `GulfGameMode` | 指定主角、控制器、界面三个类；开局放主角、车队、行人 |
 | `PalmMap` | 认地图、地图开关表、黑幕、换灯光（L 键）。L 键的顺序是傍晚的晴天、黑夜、地图自己的白天，再回到傍晚的晴天；黑夜用哪一套，写在 `DefaultPalmBeachLook.ini` 开头的 `Dark=`，删掉这一行就直接去白天 |
 | `PalmMapBeachOursStart` | 几套开局位置 |
+| `PalmUploads` | 只在 Mac 上做：城市站好后，先在显存里留出几整块空位。引擎在 Metal 上找空位是从头一格一格找的；玩久了，尤其炸过楼，空位碎成许多小块，画面一动不动每帧也要多等二十多毫秒。最前面有一整块空的，就一下子找到。留几块按内存定，`palm.Uploads.Room` 可以改，0 是不留；`palm.Uploads.Probe` 把现在找一次要多久写进日志 |
 | `PalmPortSeams.h` | 车和行人留给直升机、开车镜头、车流、打架、人群的接口，每帧都走 |
 | `Public/ph/`、`PalmPortCore` | 从 Unity 版搬来的纯 C++ 规则和它的自测。发布版基本没在跑：车流只借用了坐标、车道和随机数，通缉、武器、车辆那些只有自测在用 |
 
@@ -208,7 +209,7 @@ flowchart TD
 
 | 文件 | 管什么 |
 | --- | --- |
-| `PalmHotelNew`、`PalmHotelNewDetails`、`PalmHotelNewDust` | 能炸塌的塔楼。墙、梁、楼板都是代码现造的块，挨炸时现场切碎，重算谁还撑得住，撑不住的往下掉 |
+| `PalmHotelNew`、`PalmHotelNewDetails`、`PalmHotelNewDust` | 能炸塌的塔楼。墙、梁、楼板都是代码现造的块，挨炸时现场切碎，重算谁还撑得住，撑不住的往下掉。一次爆炸分几帧做完，免得卡住：这一帧只切开、扬起灰，下一帧把碎块崩出去、墙上开出洞，再往后才是塌和裂纹。切开的碎片按 6 米见方归成一块来画、来碰撞，躺稳的碎块再合成一堆堆。`palm.HotelNew.Status` 把站着的、在动的、躺着的数目写进日志 |
 | `PalmHotelLobby` | Lido 大堂：正门中间两扇开着，人能走进去；开车能撞穿，出来几秒后塌一跨 |
 | `PalmHotelSolid` | 人走近时让墙和碎块变实，让火箭和手雷炸得动 Lido。平时就跑，带 `-PalmHotelRecorded` 才停 |
 | `PalmRubbleSound` | 塌楼、碎块、玻璃、撞墙的声音 |

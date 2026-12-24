@@ -115,7 +115,7 @@ const TCHAR* const PalmNotCloth[] = { TEXT("glasses"), TEXT("headphones"), TEXT(
 
 struct UPalmSkin::FRead
 {
-    PalmPicture::FSizes Cover[HairKinds], Shade[HairKinds], Slope, Eyes[PalmEyeKinds];
+    PalmPicture::FSizes Cover[HairKinds], Shade[HairKinds], Slope, Eyes[PalmEyeKinds], Shirt;
     int32 Files = 0;
     double Ms = 0.;
 };
@@ -165,6 +165,8 @@ void UPalmSkin::OnWorldBeginPlay(UWorld& World)
                 ++Into->Files;
                 PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Eyes[K]);
             }
+        // The player's shirt comes from a file as well, and without its smaller pictures: from a few steps away its threads crawl.
+        if (PalmPicture::Read(TEXT("Shirt_Detail"), Dots, W, H)) PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Shirt);
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
         return Into;
     });
@@ -199,10 +201,11 @@ bool UPalmSkin::Hang()
     else if (K < HairKinds * 2) Shade[K - HairKinds] = PalmPicture::Make(Got->Shade[K - HairKinds]);
     else if (K == HairKinds * 2) Slope = PalmPicture::Make(Got->Slope);
     else if (K <= HairKinds * 2 + PalmEyeKinds) Eyes[K - HairKinds * 2 - 1] = PalmPicture::Make(Got->Eyes[K - HairKinds * 2 - 1]);
+    else if (K == HairKinds * 2 + PalmEyeKinds + 1) Shirt = PalmPicture::Make(Got->Shirt);
     else
     {
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready files=%d of %d read_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
-            Got->Files, HairKinds + PalmEyeKinds, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready files=%d of %d shirt=%d read_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
+            Got->Files, HairKinds + PalmEyeKinds, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
         Got.Reset();
         return true;
     }
@@ -368,6 +371,9 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 const FString Key = FString::Printf(TEXT("C|%s|%s|%.3f,%.3f,%.3f"), *Named->GetPathName(), *Colour->GetName(), Tint.R, Tint.G, Tint.B);
                 Ours = Paint(Key, ClothBase, bNew);
                 if (!Ours || !bNew) break;
+                // The same picture, but with its smaller ones.
+                if (const UTexture2D* const Flat = Cast<UTexture2D>(Colour); Flat && Shirt && Flat->GetNumMips() == 1 && Flat->GetSizeX() == Shirt->GetSizeX() && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue")))
+                    Colour = Shirt;
                 const FPalmClothKind* Stuff = PalmClothKinds;
                 while (*Stuff->Word && !Name.Contains(Stuff->Word)) ++Stuff;
                 Ours->SetTextureParameterValue(TEXT("BaseColor"), Colour);

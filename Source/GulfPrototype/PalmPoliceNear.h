@@ -40,7 +40,15 @@ struct FPalmPoliceNear
     static void HeldBy(const APalmVehicle& V, const APalmVehicle* By);          // and what does
     static bool Round(APalmVehicle& V, float& Want);                            // last of all. True: it steers and paces the car now
     static bool MayBack();
+    static bool GoesRound(const APalmVehicle& V);                               // it is at it: nobody else steers meanwhile
+    static void RoundOver(const APalmVehicle& V);                               // it has been put elsewhere, or its call is over: that way round is no more
     static void HoldTraffic(UWorld& World, float Seconds);                      // for a look at it: the cars of the traffic near him stand still
+    /** Slow, and before a light that is not green for it: it will stand there for a while. */
+    static bool AtRed(const APalmVehicle& W);
+    /** Who stands right before W in the same row, as at a light. Null: nobody. */
+    static const APalmVehicle* BeforeIt(const APalmVehicle& W, const APalmVehicle& Not);
+    /** It goes past people who wait at a light and over the crossing after them: slowly there, for so long, and not back into the row beside it. */
+    static void TakeCare(const APalmVehicle& V, double Seconds);
 
     static void AfterCall(UWorld& World, const class APlayerController& PC, const class APawn& Pawn, int32 Level, double Now);
     static void Leave(APalmVehicle& V);
@@ -56,5 +64,6 @@ private:
     static bool TryPut(UWorld& World, class APlayerController& PC, class APawn& Pawn, int32 Level, bool bSwat = false);
     static bool Seen(UWorld& World, const FView& View, const APalmVehicle& V, const FVector& Centre, float Yaw, const struct FCollisionQueryParams& Query, int32* OutInPicture = nullptr);
     static void MakeBar(APalmVehicle& V, FBar& Bar);
+    static float Careful(APalmVehicle& V, float Want);
     static void Sirens();
 };

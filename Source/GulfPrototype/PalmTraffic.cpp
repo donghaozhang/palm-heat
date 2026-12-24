@@ -1,4 +1,5 @@
 #include "PalmTraffic.h"
+#include "PalmDrivers.h"
 #include "PalmVehicle.h"
 #include "PalmPed.h"
 #include "GulfCharacter.h"
@@ -525,6 +526,7 @@ bool FPalmTrafficCar::PutOnLane(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTraff
         }
         Me.Phase = 0; Me.BlockedFor = 0.f; Me.Aside = 0.f; Me.RoundLeft = 0.f;
         Me.PlacedLane = L.id; Me.PlacedAlong = Along;
+        V.bDeserted = false;
         OutLane = L.id; OutPlace = Place; OutPlayerM = ph::Distance(Spot, Him);
         return true;
     }
@@ -571,6 +573,7 @@ bool FPalmTrafficCar::PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalm
         }
         Me.Phase = 0; Me.BlockedFor = 0.f; Me.Aside = 0.f; Me.RoundLeft = 0.f;
         Me.PlacedLane = L.id; Me.PlacedAlong = Along;
+        V.bDeserted = false;
         OutLane = L.id; OutPlace = Place; OutPlayerM = ph::Distance(Spot, Him);
         return true;
     }
@@ -904,6 +907,7 @@ bool APalmVehicle::Startle(const FVector& Danger)
     const FVector To = Danger - GetActorLocation();
     const double Away = To.Size2D(), Now = GetWorld()->GetTimeSeconds();
     if (Away > 6500.) return false;
+    if (UPalmDrivers* const Drivers = UPalmDrivers::Of(GetWorld())) Drivers->Frighten(*this, Danger);
     const bool bCalm = Now > HurryUntil && Now > HaltUntil;
     // Nobody drives straight at it: he stands until it has been quiet for a while. Whoever has it beside him or behind makes off.
     if (FVector::DotProduct(To.GetSafeNormal2D(), GetActorForwardVector()) > .8)
@@ -973,7 +977,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         O.driverIsPlayer = O.hasDriver;
         O.isPolice = X.bPatrolUnit;
 
-        O.aiControlled = !O.hasDriver && !X.TrafficPort->bStands && (!X.Route.IsEmpty() || (X.bPatrolUnit && X.bResponding));
+        O.aiControlled = !O.hasDriver && !X.TrafficPort->bStands && !X.bDeserted && (!X.Route.IsEmpty() || (X.bPatrolUnit && X.bResponding));
         return O;
     };
 
@@ -1174,6 +1178,14 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 
     const pt::OtherCar Mine = ReadCar(V);
     if (T.Cars.IsValidIndex(Me.CarIndex)) { T.Cars[Me.CarIndex].Car = Mine; }
+    if (V.bDeserted)        // it stands where its driver left it, until it is needed in another street
+    {
+        V.Throttle = V.Speed > 15.f ? -.6f : V.Speed < -15.f ? .6f : 0.f;
+        V.Steering = 0.f;
+        Me.Why = TEXT("Deserted"); Me.At = V.GetActorLocation(); Me.Kmh = V.Speed * .036f; Me.Phase = 0; Me.BlockedFor = 0.f;
+        T.FrameCycles += FPlatformTime::Cycles64() - Began;
+        return true;
+    }
     bool bHornNow = false;
 
     if (!bLane)
@@ -1478,7 +1490,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         Me.LeadM = bPersonWide ? PersonAhead * .01f : bBlocked ? float(Obstacle.Distance) * .01f : 999.f;
 
         const FPalmTrafficCar* Theirs = Car && Car->TrafficPort.IsValid() ? Car->TrafficPort.Get() : nullptr;
-        const bool bWaitsToo = Theirs && Theirs->bTaken && T.WorldTime - Theirs->LastWorldTime < 2.;
+        const bool bWaitsToo = Theirs && Theirs->bTaken && !Car->bDeserted && T.WorldTime - Theirs->LastWorldTime < 2.;
 
         const bool bOncoming = Car && FVector::DotProduct(Car->GetActorForwardVector(), Nose) < -.3;
 

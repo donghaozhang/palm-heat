@@ -54,7 +54,7 @@ void UPalmDirector::Leave(APlayerController& PC)
 
 bool UPalmDirector::Try(EKind Kind, const FString& Who)
 {
-    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     const APawn* const Pawn = PC ? PC->GetPawn() : nullptr;
     if (!Pawn || Kind == EKind::Count || CVarShots.GetValueOnGameThread() == 0) return false;
     const AActor* Best = nullptr;
@@ -77,12 +77,11 @@ bool UPalmDirector::Try(EKind Kind, const FString& Who)
     }
     else Best = Pawn;
     if (!Best) return false;
+    Home(*PC, TEXT("asked"), 0.);           // the picture that runs would stand still while it thinks about this one
     Only = Best;
     OnlyKind = Kind;
     bOnlyDue = true;
     Failed = 0;
-    Plan = FPlan();
-    Until = Clock;
     return true;
 }
 
@@ -227,7 +226,14 @@ void UPalmDirector::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     UWorld* const World = GetWorld();
     APlayerController* const PC = World->GetFirstPlayerController();
-    if (!PC || World->IsPaused()) return;
+    if (!PC) return;
+    const APalmController* const Palm = Cast<APalmController>(PC);
+    if (World->IsPaused() || (Palm && Palm->GetScreen() != EPalmScreen::Playing))
+    {
+        if (!bFilms) return;
+        Only = nullptr;
+        return Home(*PC, TEXT("menu"), 3.);
+    }
     const float Step = float(FMath::Min(FApp::GetDeltaTime(), .1));
     Clock += Step;
 
@@ -240,7 +246,7 @@ void UPalmDirector::Tick(float DeltaTime)
     {
         Only = nullptr;
         if (bFilms) Home(*PC, TEXT("nobody"), 3.);
-        else { Until = FMath::Max(Until, Clock + 2.); if (Plan.bBegun) Plan = FPlan(); }
+        else Home(*PC, TEXT("nobody"), FMath::Max(Until - Clock, 2.));      // nothing of the last plan is left, nor the reason for it
         Him.Who = nullptr;                                  // where he is next time is no leap
         return;
     }
@@ -249,8 +255,8 @@ void UPalmDirector::Tick(float DeltaTime)
         Only = nullptr;
         return Home(*PC, TEXT("taken"), 3.);
     }
-    const bool bOther = Him.Who.IsValid() && Him.Who != Who;
-    const APalmController* const Palm = Cast<APalmController>(PC);
+    const bool bOther = Him.Who != Who;                     // or he whom it filmed is gone
+    if (bOnlyDue && !Only.IsValid()) Home(*PC, TEXT("gone"), 2.);   // the one of Try went away before the cut
     const AGulfCharacter* const Hero = Palm ? Palm->GetHero() : nullptr;
     const bool bThere = Watch(*Who, bCar, World->GetDeltaSeconds());
     Him.bChased = !Only.IsValid() && Hero && Hero->GetWantedLevel() >= 2;

@@ -229,7 +229,7 @@ bool FPalmAutoDay::Seaside(const AGulfCharacter& Hero, const FPalmAutoNet& Net)
         const double Straight = FVector::Dist2D(P, Spot.At) * 1.3;
         const float Far = Net.Far(Spot.Node);
         const double Over = Far >= 0.f ? Far + Spot.Off * 1.3 : UE_BIG_NUMBER;
-        const bool bThis = Straight < 5000. && Straight < Over;
+        const bool bThis = Straight < 5000. && Straight < Over && !Net.Walled(P, Spot.At + FVector(0., 0., 92.));
         if (const double Long = bThis ? Straight : Over; Long < Least) { Least = Long; Best = &Spot; bStraight = bThis; }
     }
     if (!Best) return false;

@@ -23,6 +23,7 @@ struct FPalmLookMods
     float Flash = 0.f;          // 0 to 1: lightning, over the sky and what the moon lights
     bool bGolden = false;       // the hours of the golden evening: the rain thickens the higher fog, too, and brings its start near
     bool bHours = false;        // the finer hours: light goes from one preset to the next by stops, as an eye counts it, and under clouds the air is cold instead of pink
+    bool bVeil = false;         // the painted sky is there: it stands in for the picture on the dome while that one is changed for another
     bool bOneByOne = false;     // every lamp comes on at its own moment of the dusk instead of all slowly together
 };
 
@@ -34,8 +35,8 @@ struct FPalmSkyPaint
     FLinearColor High = FLinearColor::Black;    // the upper sky
     FLinearColor Low = FLinearColor::Black;     // the last few degrees over the horizon, brightest on the sun's side
     FLinearColor Halo = FLinearColor::Black, Disc = FLinearColor::Black;
-    FLinearColor Stars = FLinearColor::Black, Moon = FLinearColor::Black, Clouds = FLinearColor::Black;
-    bool Any() const { const FLinearColor All = Sun + Belt + High + Low + Halo + Disc + Stars + Moon + Clouds; return FMath::Max3(All.R, All.G, All.B) > .002f; }
+    FLinearColor Stars = FLinearColor::Black, Moon = FLinearColor::Black, Clouds = FLinearColor::Black, Veil = FLinearColor::Black;
+    bool Any() const { const FLinearColor All = Sun + Belt + High + Low + Halo + Disc + Stars + Moon + Clouds + Veil; return FMath::Max3(All.R, All.G, All.B) > .002f; }
     float SunYaw = 0.f, SunUp = 0.f;            // where the sun is seen, in degrees; its light may come from a little higher
     float MoonYaw = 0.f;                        // the moon stays where it is while the sun gets ready to rise somewhere else
 };

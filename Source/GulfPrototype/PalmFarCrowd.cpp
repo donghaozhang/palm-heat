@@ -3,10 +3,12 @@
 #include "PalmLife.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMapBeachWk.h"
+#include "PalmRoster.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -218,6 +220,10 @@ bool UPalmFarCrowd::Place(FWalker& Him, const FEye& Eye, bool bAnywhere, bool bB
         const double Away = To.Size(), Far = Away * Eye.Zoom, Cos = FVector::DotProduct(To, Eye.Ahead) / FMath::Max(Away, 1.);
         const bool bInPicture = Cos > FMath::Cos(FMath::Min(Eye.Cone, 3.));
         if (Away < 3000. || Far < FarSwaps + 700. || Far > FarLimit - 1500. || (!bAnywhere && bInPicture && Far < FarDots) || (!bInPicture && Cos < .2 && FMath::FRand() < .7f)) continue;
+        const FVector Spot = Ground(Him);
+        const bool bOccupied = UPalmRoster::People(GetWorld()).ContainsByPredicate([&Spot](const TWeakObjectPtr<ACharacter>& Each) { const ACharacter* const Real = Each.Get(); return Real && FVector::DistSquared2D(Real->GetActorLocation(), Spot) < FMath::Square(160.); })
+            || Walkers.ContainsByPredicate([this, &Him, &Spot](const FWalker& Each) { return &Each != &Him && Each.bOn && FVector::DistSquared2D(Ground(Each), Spot) < FMath::Square(110.); });
+        if (bOccupied) continue;
         Him.Pace = FMath::FRandRange(98.f, 158.f);
         Him.Yaw = float((Him.Along * Him.Dir).Rotation().Yaw);
         Him.bStands = FMath::FRand() < (bSand ? .85f : .22f);

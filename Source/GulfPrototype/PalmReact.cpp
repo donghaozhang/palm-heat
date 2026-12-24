@@ -2,6 +2,7 @@
 #include "GulfCharacter.h"
 #include "PalmAction.h"
 #include "PalmCityState.h"
+#include "PalmFear.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
@@ -65,8 +66,9 @@ void UPalmReact::Happened(const FVector& Where, const TCHAR* What)
     Sight = Where;
     SightAt = Now;
     bCalled = false;
+    const bool bEachByHimself = UPalmFear::IsOn() && FCString::Strcmp(What, TEXT("alarm")) == 0;        // the heads do not all turn in one frame: UPalmFear says when
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
-        if (APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && !Ped->IsHidden() && Ped->IsAvailable() && FVector::DistSquared2D(Ped->GetActorLocation(), Where) < FMath::Square(7000.))
+        if (APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && (!bEachByHimself || Ped->IsOfficer()) && !Ped->IsHidden() && Ped->IsAvailable() && FVector::DistSquared2D(Ped->GetActorLocation(), Where) < FMath::Square(7000.))
             LookAt(*Ped, nullptr, Where, Now + FMath::FRandRange(2.f, 4.5f));
 
     // The drivers. After a crash those beside it only complain.
@@ -146,7 +148,8 @@ void UPalmReact::Tick(float DeltaSeconds)
             Honks.RemoveAtSwap(I);
         }
 
-    // The heads.
+    // The heads. Who runs from something looks back over his shoulder.
+    const UPalmFear* const Fear = UPalmFear::IsOn() ? UPalmFear::Of(GetWorld()) : nullptr;
     const FVector Eyes = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : Pawn->GetActorLocation();
     for (auto It = Moods.CreateIterator(); It; ++It)
     {
@@ -157,11 +160,12 @@ void UPalmReact::Tick(float DeltaSeconds)
         UPalmMotionAnimInstance* const Its = Body(*Ped);
         if (!Its || Ped->IsHidden() || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(4500.)) continue;
         float Yaw = 0.f, Pitch = 0.f;
-        if (bOn && Ped->IsAvailable() && Now < Mood.Until && Ped->FleeLeft <= 0.f)
+        bool bRuns = false;
+        if (bOn && Ped->IsAvailable() && Now < Mood.Until && (Fear && Ped->bScared ? Fear->Looks(*Ped, bRuns) : Ped->FleeLeft <= 0.f))
         {
             const FVector Head = Ped->GetActorLocation() + FVector(0., 0., 66.), To = (Mood.At.IsValid() ? Mood.At->GetActorLocation() + FVector(0., 0., 62.) : Mood.There) - Head;
             const float Aside = float(FMath::FindDeltaAngleDegrees(Ped->GetActorRotation().Yaw, To.Rotation().Yaw));
-            if (FMath::Abs(Aside) < 112.f) { Yaw = FMath::Clamp(Aside, -68.f, 68.f); Pitch = float(FMath::Clamp(To.Rotation().Pitch, -28., 24.)); }
+            if (FMath::Abs(Aside) < 112.f || bRuns) { Yaw = FMath::Clamp(Aside, -68.f, 68.f); Pitch = float(FMath::Clamp(To.Rotation().Pitch, -28., 24.)); }
         }
         Mood.Yaw = FMath::FInterpTo(Mood.Yaw, Yaw, DeltaSeconds, 5.5f);
         Mood.Pitch = FMath::FInterpTo(Mood.Pitch, Pitch, DeltaSeconds, 5.5f);
@@ -198,6 +202,7 @@ void UPalmReact::Think(AGulfCharacter& Hero, bool bOnFoot, double Now, float Ste
     FVector Eye = P;
     FRotator View = Hero.GetControlRotation();
     if (const APlayerController* const PC = Cast<APlayerController>(Hero.GetController()); PC && bAims) PC->GetPlayerViewPoint(Eye, View);
+    UPalmFear* const Fear = UPalmFear::IsOn() ? UPalmFear::Of(GetWorld()) : nullptr;
 
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
     {
@@ -219,7 +224,7 @@ void UPalmReact::Think(AGulfCharacter& Hero, bool bOnFoot, double Now, float Ste
             for (const TWeakObjectPtr<ACharacter>& Beside : UPalmRoster::People(GetWorld()))
                 if (APalmPed* const Next = Cast<APalmPed>(Beside.Get()); Next && !Next->IsHidden() && !Next->IsOfficer() && FVector::DistSquared2D(Next->GetActorLocation(), Ped->GetActorLocation()) < FMath::Square(520.))
                 {
-                    Next->Alarm(P);
+                    if (!Fear || !Fear->Aimed(*Next, P)) Next->Alarm(P);        // some put their hands up first
                     if (++Gone < 3) Next->Scream(.15f * Gone);
                 }
             UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT a gun points at %d: %d run"), Ped->GetRosterIndex(), Gone);
@@ -454,7 +459,8 @@ void UPalmReact::Meet(const FVector& Near, double Now)
 // It has been quiet for a while: those who live here come nearer, each straight on from where he is, and not on to the road.
 void UPalmReact::Call(double Now)
 {
-    if (bCalled || Now < SightAt + 8.) return;
+    UPalmFear* const Fear = UPalmFear::IsOn() ? UPalmFear::Of(GetWorld()) : nullptr;
+    if (bCalled || Now < SightAt + (Fear ? 15. : 8.)) return;       // where they have been afraid it takes longer
     bCalled = true;
     if (Now > SightAt + 60.) return;
     Onlookers.Reset();
@@ -475,6 +481,7 @@ void UPalmReact::Call(double Now)
         FHitResult Hit;
         const FCollisionQueryParams Query(NAME_None, false, Ped);
         if (GetWorld()->SweepSingleByObjectType(Hit, P, Spot, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(32.f, 45.f), Query)) continue;
+        if (Fear && !Fear->Release(*Ped)) continue;
         Ped->FleeLeft = 0.f;
         Ped->Phase = 0.f;
         Ped->Goal = Spot;

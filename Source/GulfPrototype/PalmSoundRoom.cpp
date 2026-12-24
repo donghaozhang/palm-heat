@@ -193,9 +193,14 @@ bool UPalmSoundRoom::Heard(const FPalmHeard& What)
     const double Delay = Away > SeenFirst && CVarRoom.GetValueOnGameThread() != 0 ? FMath::Min(1., Away / Speed) : 0.;
     if (const float Near = float(FMath::Clamp(1. - Away / 16000., 0., 1.)); bBlast && Near > .05f && CVarBoom.GetValueOnGameThread() != 0)
     {
-        PushAt = Now + Delay;
-        PushLoud = .5f * FMath::Min(1.f, What.Volume) * Near * FMath::Sqrt(Near);
-        PushFar = float(FMath::Clamp((Away - 1500.) / 9000., 0., 1.));
+        // There is one voice for it: a fainter one does not take it from a louder one that is about to be heard or has only just begun.
+        const float Loud = .5f * FMath::Min(1.f, What.Volume) * Near * FMath::Sqrt(Near);
+        if (Loud >= PushLoud || (PushAt < 0. && Now + Delay > PushUntil - 3.4))
+        {
+            PushAt = Now + Delay;
+            PushLoud = Loud;
+            PushFar = float(FMath::Clamp((Away - 1500.) / 9000., 0., 1.));
+        }
     }
     if (CVarRoom.GetValueOnGameThread() == 0) return false;
     if (bBlast || What.Reach == UPalmSound::Shot) Echo(What, Delay);

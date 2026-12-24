@@ -1,0 +1,59 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmWetGlow.generated.h"
+
+class APalmVehicle;
+class ULocalLightComponent;
+class UMaterialInstanceDynamic;
+class UStaticMeshComponent;
+
+// The long streaks of light a wet road draws under every lamp. The traced reflections leave most of them out: the cards that make a car's lamps burn
+// are not in the traced scene, and the street's lamps are tiny. So a soft streak lies on the ground where a mirror would show the lamp, stretched
+// towards the camera. Forty of them, made at the start: up to sixteen for the nearest cars, twenty-four for the nearest lamps of the street.
+UCLASS()
+class GULFPROTOTYPE_API UPalmWetGlow : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+    void Prepare(UWorld& World);
+    void Step(UWorld& World, float Wet, float Dark, float DeltaTime);
+    void Hide();
+    FString Status() const;
+
+private:
+    struct FStreak
+    {
+        TWeakObjectPtr<APalmVehicle> Car;               // either a car's lamp
+        int32 Which = 0;
+        TWeakObjectPtr<ULocalLightComponent> Lamp;      // or one of the street
+        FVector At = FVector::ZeroVector;
+        float GroundZ = 0.f, FloorZ = 0.f;              // under the lamp, and where the streak lies
+        FLinearColor Tint = FLinearColor::Black;
+        float Strength = 0.f, Share = 0.f, GlowShown = -1.f;
+        bool bUsed = false, bWanted = false, bVisible = false;
+        FVector PlaceShown = FVector::ZeroVector;
+        FVector2D SizeShown = FVector2D::ZeroVector;
+        double YawShown = 0.;
+    };
+    static constexpr int32 ForCars = 16, ForLamps = 24;
+
+    void TakeCars(UWorld& World, const FVector& Camera);
+    void TakeLamps(UWorld& World, const FVector& Camera);
+    void CheckOne(UWorld& World, const FVector& Camera, const AActor* His);
+    static FVector Mirror(const FStreak& S, const FVector& Camera, double& Away);
+
+    UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Cards;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;
+    TArray<FStreak> Streaks;
+    struct FNear { double Away = 0.; TWeakObjectPtr<ULocalLightComponent> Lamp; };
+    TArray<FNear> Found;            // of the round through the street's lamps that goes on
+    TSet<TWeakObjectPtr<ULocalLightComponent>> Useless;     // no street under them: lit rooms, the tops of towers
+    int32 LampAt = 0, CheckAt = 0;
+    float Time = 0.f;
+    bool bPrepared = false, bShown = false, bSaid = false;
+};

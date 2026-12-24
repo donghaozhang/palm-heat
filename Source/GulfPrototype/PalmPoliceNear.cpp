@@ -65,7 +65,8 @@ FAutoConsoleVariableRef CVarPalmPoliceNear(TEXT("palm.PoliceNear"), GPalmPoliceN
     TEXT("POLICE-NEAR: 1 = after a shot one patrol car is put on a lane 70 to 90 m from him where his camera does not look, its bar flashes while it answers, and it follows a car he drives at up to 95 km/h, 12 to 25 m behind; 0 = as before."));
 
 float GPalmPoliceNearLamp = 1.f, GPalmPoliceNearLight = 1.f, GPalmPoliceNearBar = 1.f, GPalmPoliceNearHead = 1.f;
-int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1, GPalmPoliceRow = 1;
+int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1, GPalmPoliceRow = 1, GPalmPoliceHush = 1;
+FAutoConsoleVariableRef CVarPalmPoliceHush(TEXT("palm.Police.Hush"), GPalmPoliceHush, TEXT("0: the siren of a police car wails on when it stands before him (as before). 1: it falls silent there while he is on foot, and the bar goes on flashing"));
 FAutoConsoleVariableRef CVarPalmPoliceRow(TEXT("palm.Police.Row"), GPalmPoliceRow, TEXT("0: a police car on a call waits behind those who stand at a red light until they drive on (as before)"));
 float GPalmPoliceNightShare = .6f;
 FAutoConsoleVariableRef CVarPalmPoliceDim(TEXT("palm.Police.Dim"), GPalmPoliceDim, TEXT("0: the bar and the lamps of a police car on a call are as bright at night as in the evening (as before)"));
@@ -366,6 +367,7 @@ struct FPalmPoliceNear::FBar
     TWeakObjectPtr<UAudioComponent> Wail;
     float GlowOwn = 1.f;
     bool bMade = false, bLit = false, bWails = false;
+    double StoodSince = -1.;                        // before him, the siren out
     int32 Phase = -2;
     FString What;
 };
@@ -2049,7 +2051,15 @@ void FPalmPoliceNear::Sirens()
     for (auto& [Car, Bar] : GPalmPoliceNearBars)
     {
         APalmVehicle* V = Car.Get();
-        const bool bWails = V && Bar.bLit && !V->IsHidden();
+        // It has come to where he is: one hears what the officers shout.
+        const UWorld* const World = V ? V->GetWorld() : nullptr;
+        const APlayerController* const His = World ? World->GetFirstPlayerController() : nullptr;
+        const APawn* const Him = His ? His->GetPawn() : nullptr;
+        const double Now = World ? World->GetTimeSeconds() : 0.;
+        const bool bStands = GPalmPoliceHush != 0 && V && Bar.bLit && FMath::Abs(V->Speed) < 40.f && Him && !Him->IsA<APalmVehicle>() && FVector::DistSquared2D(Him->GetActorLocation(), V->GetActorLocation()) < FMath::Square(5000.);
+        if (!bStands || Now < Bar.StoodSince) Bar.StoodSince = -1.;
+        else if (Bar.StoodSince < 0.) Bar.StoodSince = Now;
+        const bool bWails = V && Bar.bLit && !V->IsHidden() && !(bStands && Now - Bar.StoodSince > 2.5);
         if (!V || bWails == Bar.bWails) continue;
         Bar.bWails = bWails;
         if (!Bar.Wail.IsValid()) Bar.Wail = UPalmSound::Loop(V->Hull, TEXT("police_siren_loop"));

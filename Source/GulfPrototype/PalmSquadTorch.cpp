@@ -1,5 +1,5 @@
-// In the dark each of them has a lamp at his gun: one sees from afar where they search, and it blinds whoever they have found. No real light, that is what the
-// night has too many of already: a glare at the barrel, a faint beam, and a bright patch where it falls.
+// In the dark each of them has a lamp, at his gun while it is up and at his shoulder while it hangs: one sees from afar where they search, and it shows what is before them.
+// Four at the most, without shadows and without a beam in the air. Each reaches only as far as the first wall on its way, or it would shine through it.
 #include "PalmSquad.h"
 #include "PalmCityState.h"
 #include "PalmPed.h"
@@ -7,6 +7,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -16,28 +18,31 @@
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarSquadTorch(TEXT("palm.Squad.Torch"), 0, TEXT("0: the police have no lamps at their guns in the dark (as before). 1: they have"));
-TAutoConsoleVariable<float> CVarSquadTorchGlow(TEXT("palm.Squad.Torch.Glow"), 1.f, TEXT("Times how bright the lamps at the guns of the police are"));
-TAutoConsoleVariable<float> CVarSquadTorchBeam(TEXT("palm.Squad.Torch.Beam"), 0.f, TEXT("Times how bright the beam in the air is. It is a soft blot drawn long and looks like a wisp of fog beside the gun, so there is none"));
+TAutoConsoleVariable<int32> CVarSquadTorch(TEXT("palm.Squad.Torch"), 1, TEXT("0: the police have no lamps in the dark (as before). 1: they have, four of them at the most"));
+TAutoConsoleVariable<float> CVarSquadTorchGlow(TEXT("palm.Squad.Torch.Glow"), 1.f, TEXT("Times how bright the lamps of the police are"));
 
-constexpr int32 MostTorches = 4, Glare = 0, Beam = 1, Patch = 2, Parts = 3;
-constexpr double SeenFrom = 7000., BeamLong = 420., Throws = 1800.;
+constexpr int32 MostTorches = 4;
+constexpr double SeenFrom = 7000., Throws = 1700.;
+constexpr float TorchCandela = 260.f, TorchInner = 6.f, TorchOuter = 18.f;
 
 struct FTorch
 {
     TWeakObjectPtr<APalmPed> Man;
-    FVector Way = FVector::ZeroVector, Falls = FVector::ZeroVector, Normal = FVector::UpVector;
+    FVector Way = FVector::ZeroVector;
+    double Free = Throws, Reach = Throws;       // to the first thing in its way, and how far it shines for that
     float Share = 0.f;
-    bool bFalls = false;
+    bool bLooked = false, bGoes = false;
 };
 
 struct FTorches
 {
     TWeakObjectPtr<UWorld> World;
     TWeakObjectPtr<AActor> Holder;
-    TWeakObjectPtr<UStaticMeshComponent> Cards[MostTorches * Parts];
-    TWeakObjectPtr<UMaterialInstanceDynamic> Glows[MostTorches * Parts];
+    TWeakObjectPtr<USpotLightComponent> Lights[MostTorches];
+    TWeakObjectPtr<UStaticMeshComponent> Cards[MostTorches];
+    TWeakObjectPtr<UMaterialInstanceDynamic> Glows[MostTorches];
     FTorch Each[MostTorches];
+    double SwapAt = 0.;
     int32 Turn = 0;
     bool bShown = false, bNone = false;
 } Torch;
@@ -52,17 +57,38 @@ bool Prepare(UWorld& World)
     FActorSpawnParameters Params;
     Params.ObjectFlags |= RF_Transient;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    AActor* const Holder = Plane && Glow ? World.SpawnActor<AActor>(Params) : nullptr;
+    AActor* const Holder = World.SpawnActor<AActor>(Params);
     if (!Holder) { Torch.bNone = true; return false; }
     USceneComponent* const Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
     Root->SetMobility(EComponentMobility::Movable);
     Holder->SetRootComponent(Root);
     Root->RegisterComponent();
-    for (int32 I = 0; I < MostTorches * Parts; ++I)
+    for (int32 I = 0; I < MostTorches; ++I)
     {
+        USpotLightComponent* const Light = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
+        Light->SetMobility(EComponentMobility::Movable);
+        Light->SetIntensityUnits(ELightUnits::Candelas);
+        Light->SetUseInverseSquaredFalloff(true);
+        Light->SetIntensity(TorchCandela);
+        Light->SetLightColor(FLinearColor(.86f, .93f, 1.f));
+        Light->SetInnerConeAngle(TorchInner);
+        Light->SetOuterConeAngle(TorchOuter);
+        Light->SetAttenuationRadius(float(Throws));
+        Light->SetCastShadows(false);
+        Light->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
+        Light->SetVolumetricScatteringIntensity(0.f);
+        Light->SetIndirectLightingIntensity(0.f);
+        Light->SetAffectTranslucentLighting(false);
+        Light->SetSpecularScale(.4f);
+        Light->SetVisibility(false);
+        Light->SetupAttachment(Root);
+        Light->RegisterComponent();
+        Torch.Lights[I] = Light;
+        if (!Plane || !Glow) continue;
+        // The glass of the lamp, for whoever looks into it.
         UStaticMeshComponent* const Card = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
         UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Glow, Card);
-        Own->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.86f, .94f, 1.f) * (I % Parts == Glare ? 1.f : 8.f));        // much tint and little glow, or its heart is a white spot
+        Own->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.86f, .94f, 1.f));
         Card->SetMobility(EComponentMobility::Movable);
         Card->SetStaticMesh(Plane);
         Card->SetMaterial(0, Own);
@@ -84,115 +110,138 @@ bool Prepare(UWorld& World)
     return true;
 }
 
-void Show(int32 I, float Glow, const FTransform& Where)
+void Darken(int32 I)
 {
-    UStaticMeshComponent* const Card = Torch.Cards[I].Get();
-    UMaterialInstanceDynamic* const Own = Torch.Glows[I].Get();
-    if (!Card || !Own) return;
-    Card->SetVisibility(Glow > .001f);
-    if (Glow <= .001f) return;
-    Own->SetScalarParameterValue(TEXT("Glow"), Glow);
-    Card->SetWorldTransform(Where);
+    if (USpotLightComponent* const Light = Torch.Lights[I].Get()) Light->SetVisibility(false);
+    if (UStaticMeshComponent* const Card = Torch.Cards[I].Get()) Card->SetVisibility(false);
+    Torch.Each[I] = FTorch();
 }
+}
+
+bool UPalmSquad::TorchOn() { return IsOn() && CVarSquadTorch.GetValueOnGameThread() != 0; }
+
+// Where his lamp is and which way it shines. False: it is out.
+bool UPalmSquad::Shines(const APalmPed& P, FVector& At, FVector& Way) const
+{
+    if (!P.IsAvailable() || P.IsHidden()) return false;
+    const FMan* const M = Men.FindByPredicate([&P](const FMan& Each) { return Each.Ped.Get() == &P; });
+    const FRest* const R = M ? nullptr : Rests.FindByPredicate([&P](const FRest& Each) { return Each.Ped.Get() == &P; });
+    if ((!M && !R) || (R && R->bGoes)) return false;
+    const bool bKneels = M && M->bKneels;
+    // Down behind something, or running for his life, nobody keeps it lit.
+    if (M && (M->bShy || M->Duty == EPalmDuty::Duck || M->Duty == EPalmDuty::Flee || (P.IsCrouched() && !bKneels))) return false;
+    const double Now = GetWorld()->GetTimeSeconds(), Hand = P.GetRosterIndex();
+    const FVector Here = P.GetActorLocation();
+    double Yaw = P.GetActorRotation().Yaw, Pitch = -9.;
+    if (M && !M->bLow && !bKneels && FPalmPoliceFire::Muzzle(P, At))
+    {
+        const double Feet = Here.Z - P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const bool bSearches = M->Duty == EPalmDuty::Search;
+        const FVector To = bSearches ? FVector(M->LooksAt.X, M->LooksAt.Y, FMath::Min(M->LooksAt.Z, Feet + 60.)) : Him + FVector(0., 0., 10.);
+        Pitch = -FMath::RadiansToDegrees(FMath::Atan2(At.Z - To.Z, FMath::Max(FVector::Dist2D(At, To), 200.)));
+    }
+    else
+    {
+        const FVector Ahead = P.GetActorForwardVector().GetSafeNormal2D(), Left(Ahead.Y, -Ahead.X, 0.);
+        At = Here + Ahead * (bKneels ? 38. : 21.) + Left * 13. + FVector(0., 0., bKneels ? 8. : 40.);
+        if (const UPalmMotionAnimInstance* const Its = Cast<UPalmMotionAnimInstance>(P.GetMesh()->GetAnimInstance())) { Yaw += .75 * Its->HeadYaw; Pitch += .6 * Its->HeadPitch; }
+        if (bKneels) Pitch = -7.;
+    }
+    Way = FRotator(Pitch + .9 * FMath::Sin(Now * 2.3 + Hand), Yaw + 1.2 * FMath::Sin(Now * 1.7 + Hand * 2.), 0.).Vector();
+    return true;
 }
 
 void UPalmSquad::Torches(float DeltaSeconds)
 {
     UWorld* const World = GetWorld();
     const bool bOurs = World && Torch.World.Get() == World;
-    const float Dark = Men.IsEmpty() || CVarSquadTorch.GetValueOnGameThread() == 0 ? 0.f : FMath::Clamp((PalmCity::Dark(World) - .3f) / .4f, 0.f, 1.f);
+    const float Dark = (Men.IsEmpty() && Rests.IsEmpty()) || !TorchOn() ? 0.f : FMath::Clamp((PalmCity::Dark(World) - .3f) / .4f, 0.f, 1.f);
     const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
     if (Dark <= 0.f || !PC || !PC->PlayerCameraManager || !Prepare(*World))
     {
         if (!bOurs || !Torch.bShown) return;
-        for (const TWeakObjectPtr<UStaticMeshComponent>& Card : Torch.Cards) if (Card.IsValid()) Card->SetVisibility(false);
-        for (FTorch& T : Torch.Each) T = FTorch();
+        for (int32 I = 0; I < MostTorches; ++I) Darken(I);
         Torch.bShown = false;
         return;
     }
     const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
-    // Down behind something, or running for his life, nobody keeps it lit.
-    const auto Lit = [&Camera](const FMan& M, FVector& At)
-    {
-        const APalmPed* const P = M.Ped.Get();
-        return P && P->IsAvailable() && !P->IsHidden() && !P->IsCrouched() && !M.bShy && M.Duty != EPalmDuty::Duck && M.Duty != EPalmDuty::Flee
-            && FVector::DistSquared(P->GetActorLocation(), Camera) < FMath::Square(SeenFrom) && FPalmPoliceFire::Muzzle(*P, At);
-    };
+    const double Now = World->GetTimeSeconds();
+    FVector At, Way;
 
-    FVector At;
-    for (FTorch& Free : Torch.Each)
+    // The nearest four that are lit; whoever has one keeps it unless another one is much nearer.
+    TArray<APalmPed*, TInlineAllocator<12>> Wait;
+    for (const FMan& M : Men) if (APalmPed* const P = M.Ped.Get()) Wait.Add(P);
+    for (const FRest& R : Rests) if (APalmPed* const P = R.Ped.Get()) Wait.AddUnique(P);
+    for (const FTorch& T : Torch.Each) Wait.RemoveSwap(T.Man.Get());
+    const auto Away = [&Camera](const APalmPed& P) { return FVector::DistSquared(P.GetActorLocation(), Camera); };
+    Wait.RemoveAllSwap([&](const APalmPed* P) { return Away(*P) > FMath::Square(SeenFrom) || !Shines(*P, At, Way); });
+    Wait.Sort([&](const APalmPed& A, const APalmPed& B) { return Away(A) < Away(B); });
+    for (int32 I = 0; I < MostTorches && !Wait.IsEmpty(); ++I)
     {
-        if (Free.Man.IsValid()) continue;
-        const FMan* Best = nullptr;
-        double Least = MAX_dbl;
-        for (const FMan& M : Men)
-        {
-            bool bHas = false;
-            for (const FTorch& T : Torch.Each) bHas |= T.Man == M.Ped;
-            if (bHas || !Lit(M, At)) continue;
-            if (const double Away = FVector::DistSquared(At, Camera); Away < Least) { Least = Away; Best = &M; }
-        }
-        if (!Best) break;
-        Free = FTorch();
-        Free.Man = Best->Ped;
-        if (!Torch.bShown) UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD torches men=%d dark=%.2f t=%.2f"), Men.Num(), Dark, World->GetTimeSeconds());
+        FTorch& T = Torch.Each[I];
+        if (T.Man.IsValid()) continue;
+        T = FTorch();
+        T.Man = Wait[0];
+        Wait.RemoveAt(0);
+        if (!Torch.bShown) UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD torches men=%d dark=%.2f t=%.2f"), Men.Num(), Dark, Now);
         Torch.bShown = true;
+    }
+    if (!Wait.IsEmpty() && (Now > Torch.SwapAt || Now < Torch.SwapAt - 2.))
+    {
+        Torch.SwapAt = Now + .5;
+        FTorch* Last = nullptr;
+        for (FTorch& T : Torch.Each) if (T.Man.IsValid() && !T.bGoes && (!Last || Away(*T.Man) > Away(*Last->Man))) Last = &T;
+        if (Last && Away(*Last->Man) > 1.7 * Away(*Wait[0])) Last->bGoes = true;
     }
 
     Torch.Turn = (Torch.Turn + 1) % MostTorches;
     const float Gain = Dark * FMath::Max(CVarSquadTorchGlow.GetValueOnGameThread(), 0.f);
-    const double Now = World->GetTimeSeconds();
     for (int32 I = 0; I < MostTorches; ++I)
     {
         FTorch& T = Torch.Each[I];
         const APalmPed* const P = T.Man.Get();
-        const FMan* const M = P ? Find(*P) : nullptr;
-        const bool bLit = M && Lit(*M, At);
-        T.Share = bLit ? FMath::FInterpConstantTo(T.Share, 1.f, DeltaSeconds, 6.f) : 0.f;       // a lamp goes out at once
+        USpotLightComponent* const Light = Torch.Lights[I].Get();
+        const bool bLit = P && Light && !T.bGoes && Shines(*P, At, Way);
+        T.Share = FMath::FInterpConstantTo(T.Share, bLit ? 1.f : 0.f, DeltaSeconds, bLit ? 5.f : 9.f);
         if (!bLit)
         {
-            for (int32 K = 0; K < Parts; ++K) Show(I * Parts + K, 0.f, FTransform::Identity);
-            T = FTorch();
+            if (T.Share <= 0.f || !P || !Light) { if (Light && Light->IsVisible()) Darken(I); else T = FTorch(); }
+            else Light->SetIntensity(TorchCandela * Gain * T.Share);
             continue;
         }
-        // Where he turns, and down to the ground there while he searches or runs; else on the player.
-        const double Feet = P->GetActorLocation().Z - P->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-        const bool bSearches = M->Duty == EPalmDuty::Search, bRuns = M->Duty == EPalmDuty::Run || M->Duty == EPalmDuty::None;
-        const double Far = bSearches || bRuns ? 750. : FMath::Max(FVector::Dist2D(At, Him), 200.), Down = At.Z - (bSearches || bRuns ? Feet : Him.Z + 10.);
-        const double Hand = double(P->GetRosterIndex());
-        const FRotator Points(-FMath::RadiansToDegrees(FMath::Atan2(Down, Far)) + 1.1 * FMath::Sin(Now * 2.3 + Hand), P->GetActorRotation().Yaw + 1.4 * FMath::Sin(Now * 1.7 + Hand * 2.), 0.);
-        T.Way = T.Way.IsNearlyZero() ? Points.Vector() : FMath::VInterpTo(T.Way, Points.Vector(), DeltaSeconds, 11.f).GetSafeNormal();
-        if (I == Torch.Turn)
+        T.Way = T.Way.IsNearlyZero() ? Way : FMath::VInterpTo(T.Way, Way, DeltaSeconds, 11.f).GetSafeNormal();
+        if (I == Torch.Turn || !T.bLooked)
         {
+            T.bLooked = true;
+            FCollisionObjectQueryParams Things(ECC_WorldStatic);
+            Things.AddObjectTypesToQuery(ECC_Vehicle);
             FHitResult Hit;
-            const FVector To = At + T.Way * Throws;
-            T.bFalls = World->LineTraceSingleByObjectType(Hit, At, To, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmSquadTorch), false, P)) && !Hit.bStartPenetrating;
-            if (T.bFalls) { T.Falls = Hit.ImpactPoint; T.Normal = Hit.ImpactNormal; }
+            const bool bHit = World->LineTraceSingleByObjectType(Hit, At, At + T.Way * Throws, Things, FCollisionQueryParams(SCENE_QUERY_STAT(PalmSquadTorch), false, P)) && !Hit.bStartPenetrating;
+            T.Free = bHit ? FMath::Max(double(Hit.Distance), 60.) : Throws;
         }
+        // As bright on the wall as if it went on, and nothing behind it.
+        const double Want = FMath::Min(T.Free * 1.12 + 170., Throws);
+        T.Reach = Want < T.Reach ? Want : FMath::FInterpTo(T.Reach, Want, double(DeltaSeconds), 9.);
+        const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(T.Free / T.Reach, 1.), 4.));
+        const double Off = FVector::Dist(Camera, At);
+        const float On = T.Share * Gain * float(1. - FMath::SmoothStep(.8, 1., Off / SeenFrom));
+        Light->SetAttenuationRadius(float(T.Reach));
+        Light->SetIntensity(TorchCandela * On * float(FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.6)));
+        Light->SetWorldLocationAndRotation(At + T.Way * 6., T.Way.Rotation());
+        if (!Light->IsVisible()) Light->SetVisibility(true);
 
-        const FVector ToCamera = Camera - At, Eye = ToCamera.GetSafeNormal();
-        const double Away = ToCamera.Size(), Facing = Eye | T.Way;
-        const float On = T.Share * Gain * float(1. - FMath::SmoothStep(.75, 1., Away / SeenFrom));
-        const float Blinds = FMath::Pow(float(FMath::Clamp(Facing, 0., 1.)), 6.f);
+        UStaticMeshComponent* const Card = Torch.Cards[I].Get();
+        UMaterialInstanceDynamic* const Own = Torch.Glows[I].Get();
+        if (!Card || !Own) continue;
+        const FVector Eye = (Camera - At).GetSafeNormal();
+        const double Facing = Eye | T.Way;
+        const float Blinds = FMath::Pow(float(FMath::Clamp(Facing, 0., 1.)), 6.f), Glass = On * FMath::Lerp(.2f, 1.f, Blinds) * float(FMath::Clamp((Facing + .2) * 4., 0., 1.));
+        const bool bGlass = Glass > .004f;
+        if (Card->IsVisible() != bGlass) Card->SetVisibility(bGlass);
+        if (!bGlass) continue;
         // Smaller than a head even from the front, or he has a white ball for a face. The bloom of the picture makes it wide enough.
-        const double Size = FMath::Lerp(8., 20., double(Blinds)) * FMath::Clamp(Away / 1800., 1., 2.2);
-        Show(I * Parts + Glare, On * FMath::Lerp(.25f, 1.1f, Blinds) * float(FMath::Clamp((Facing + .5) * 4., 0., 1.)), FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + T.Way * 5., FVector(Size / 100.)));
-
-        // The beam turns round itself to the camera; from its end one sees none, only the glare.
-        const double Long = FMath::Min(BeamLong, T.bFalls ? FVector::Dist(At, T.Falls) : BeamLong);
-        const FVector Middle = At + T.Way * Long * .5, Out = (Camera - Middle).GetSafeNormal(), Across = Out - T.Way * (Out | T.Way);
-        const float Beams = CVarSquadTorchBeam.GetValueOnGameThread();
-        Show(I * Parts + Beam, Beams <= 0.f || Across.Size() < .15 || Long < 60. ? 0.f : On * Beams * .016f * float(FMath::Min(1., Across.Size() * 1.4)),
-            FTransform(FRotationMatrix::MakeFromXZ(T.Way, Across.GetSafeNormal()).ToQuat(), Middle, FVector(Long / 100., .42, 1.)));
-
-        // The patch: a round one, drawn out where the beam comes in flat. Between two looks it goes on along its plane.
-        const double Into = -(T.Way | T.Normal);
-        double Reaches = Into > .06 ? ((At - T.Falls) | T.Normal) / Into : 0.;
-        const bool bPatch = T.bFalls && Reaches > 40. && Reaches < Throws * 1.1;
-        if (!bPatch) { Show(I * Parts + Patch, 0.f, FTransform::Identity); continue; }
-        const double Wide = 60. + Reaches * .26, Drawn = FMath::Min(Wide / FMath::Max(Into, .25), 700.);
-        const FVector Lies = (T.Way + T.Normal * Into).GetSafeNormal();
-        const FQuat Flat = (Lies.IsNearlyZero() ? FRotationMatrix::MakeFromZ(T.Normal) : FRotationMatrix::MakeFromZX(T.Normal, Lies)).ToQuat();
-        Show(I * Parts + Patch, On * .02f * float(FMath::Clamp(900. / Reaches, .35, 1.3)), FTransform(Flat, At + T.Way * Reaches + T.Normal * 2.5, FVector(Drawn / 100., Wide / 100., 1.)));
+        const double Size = FMath::Lerp(6., 15., double(Blinds)) * FMath::Clamp(Off / 1800., 1., 2.2);
+        Own->SetScalarParameterValue(TEXT("Glow"), Glass);
+        Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + T.Way * 8., FVector(Size / 100.)));
     }
 }

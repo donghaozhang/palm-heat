@@ -123,7 +123,11 @@ void UPalmSquad::Leave(APalmPed& Man)
 {
     const int32 Index = Men.IndexOfByPredicate([&Man](const FMan& M) { return M.Ped.Get() == &Man; });
     if (Index == INDEX_NONE) return;
-    if (const AGulfCharacter* const Hero = bWasLost && RestOn() ? Player.Get() : nullptr; Hero && Hero->GetWantedLevel() <= 0 && !Hero->IsDead()) BeginRest(GetWorld()->GetTimeSeconds());
+    if (const AGulfCharacter* const Hero = bWasLost && RestOn() ? Player.Get() : nullptr; Hero && !Hero->IsDead())
+    {
+        if (Hero->GetWantedLevel() <= 0) BeginRest(GetWorld()->GetTimeSeconds());
+        else if (Hero->GetWantedLevel() < 4 && Man.GetRole() == EPalmRole::Swat) FPalmPoliceFire::PutAway(Man, .6f);      // those with the heavy guns go home first
+    }
     bManFell |= !Man.IsAvailable();
     Forget(Index);
 }

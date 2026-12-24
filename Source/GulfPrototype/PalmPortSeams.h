@@ -37,6 +37,8 @@ struct FPalmTrafficPort
     static bool Way(const APalmVehicle& V, double Long, TArray<FVector2D>& Out);
     /** What its driver signals: -1 he turns left, 1 right, 2 it stands where it should not, or backs up; 0 nothing. OutAway: cm to the corner, 0 when he is in it. */
     static int32 Turns(const APalmVehicle& V, double& OutAway);
+    /** It pulls in at the kerb so far ahead and stands there until CurbUntil, which this sets. False: a crossing, a car or something else is in the way. */
+    static bool Curb(APalmVehicle& V, double Ahead);
 };
 struct FPalmFightPort
 {

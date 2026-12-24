@@ -18,6 +18,7 @@ public:
     virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmBirds, STATGROUP_Tickables); }
 
     /** For a look at them: a flock of that kind is in front of him at once. */
@@ -63,6 +64,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;        // gull: body, left wing, right wing; the same of the pigeon
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
+    FPalmBlack Black;
     FPalmSwarm Swarms[6];
     TArray<FFlock> Flocks;
     FRandomStream Dice{4127};

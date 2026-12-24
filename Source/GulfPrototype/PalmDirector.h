@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PalmCityState.h"
+#include "PalmCut.h"
 #include "PalmShots.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmDirector.generated.h"
@@ -10,9 +11,18 @@ class ACameraActor;
 class UDirectionalLightComponent;
 class APlayerController;
 
+/** What he is about while he plays by himself, so that the film can follow it. */
+struct FPalmBeat
+{
+    const AActor* With = nullptr;                               // whom he has to do with, or the car he gets into or out of
+    bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
+    int32 Act = 0;                                              // another number than before: he has just begun something, and nobody notices a cut in the middle of that
+};
+
 // Whoever films: it chooses the next picture while the last one still runs, cuts when there is a reason to, and gives the player his own view back now and then,
 // where the way is easiest to follow. It films him while he plays by himself, what is asked for by name or by a way of its own, the great moments (a blast, a crash,
 // a house that comes down, his own fall), his car while the player drives, if he asks for it, and the player who has let go of everything for a while. palm.Shots 0 gives all that back to the four pictures of FPalmAutoCam.
+// With palm.Shots.Edit it cuts a film out of it by the rules of PalmCut, one picture after the other, and his own view comes only before the first.
 UCLASS()
 class GULFPROTOTYPE_API UPalmDirector : public UTickableWorldSubsystem
 {
@@ -27,6 +37,8 @@ public:
     /** Every frame: this one is to be filmed; bMay: nothing goes on for which the game wants the view; bMoments: a great moment may have it all the same.
         False: palm.Shots is 0, somebody else has to do it. */
     static bool Follow(APlayerController& PC, const AActor& Him, bool bDrives, bool bMay, bool bMoments = true);
+    /** Every frame, before Follow. */
+    static void Tell(const UWorld* World, const FPalmBeat& Beat);
     /** The player's own view, now. */
     static void Leave(APlayerController& PC);
     /** One picture of somebody by itself, whether he plays by himself or not. Who: hero, car or ped, the nearest of them. */
@@ -69,6 +81,17 @@ private:
     double SunAt = -100.;                               // when it was looked at last
     bool bShade = false;                                // it is day and he has no sun on him
 
+    // ---- palm.Shots.Edit
+    FPalmBeat Beat;
+    TWeakObjectPtr<const AActor> With, Met;             // of the beat; of the scene
+    uint64 ToldFrame = 0;
+    double ActedAt = -100., NewFor = 0., KeptAt = -100., ReactedAt = -100., SlowAt = -100.;
+    PalmCut::EScene Scene = PalmCut::EScene::Count;     // the one the picture that runs belongs to
+    PalmCut::FTally Tally;
+    FVector ShownAt = FVector::ZeroVector;              // where the camera was a frame ago
+    float Tense = 0.f, LastMix = 0.f;
+    int32 Retaken = 0;                                  // so many frames in a row somebody else has taken the view
+
     /** False: he has been put somewhere else. */
     bool Watch(const AActor& Who, bool bCar, float WorldStep);
     void Ask(const TCHAR* Reason, double Lead);
@@ -85,4 +108,17 @@ private:
     bool CutTo(APlayerController& PC);
     void Home(APlayerController& PC, const TCHAR* Reason, double Seconds);
     void Show(const FVector& At, const FRotator& Way, float Fov, bool bCut);
+
+    /** What the beat and the town say about him now. */
+    void Knows(bool bBySelf, int32 Stars, float Step);
+    /** One frame of the film. */
+    void Edit(APlayerController& PC, float Step);
+    void AskNext(const APlayerController& PC, const TCHAR* Reason, double Lead, PalmCut::EScene Now);
+    /** What the picture that runs will be like, seen from him, in so many seconds: the next one has to go with that. */
+    void Outgoing(const APlayerController& PC, double Lead);
+    /** Something else goes on than when this picture began: what, or nothing. */
+    const TCHAR* Changes(PalmCut::EScene Now, float Step);
+    /** Something has happened near him. */
+    void Reacts(const FPalmEvent& What, const FVector& At);
+    void Counts(const FVector& At);
 };

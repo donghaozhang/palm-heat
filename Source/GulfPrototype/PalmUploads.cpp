@@ -1,6 +1,7 @@
 #include "PalmUploads.h"
 
 #include "Containers/Ticker.h"
+#include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformTime.h"
@@ -10,6 +11,10 @@
 #include "RHIResources.h"
 #include "RenderingThread.h"
 
+#if PLATFORM_MAC
+#include <objc/message.h>
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogPalmUploads, Log, All);
 
 namespace
@@ -18,14 +23,14 @@ TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Uploads.Room"), -1, TEXT("How ma
 TAutoConsoleVariable<float> CVarSlow(TEXT("palm.Uploads.Slow"), 12.f, TEXT("From how many microseconds on finding a piece of graphics memory counts as slow."));
 
 constexpr uint32 Half = 256u << 20;         // two of these fill one of the blocks the engine asks the system for, to the last byte
-constexpr int32 Apart = 4;                  // frames from one step to the next: the graphics chip has done with it by then
-constexpr int32 Sure = 2;                   // slow this many times in a row
+constexpr int32 Apart = 4;                  // frames from one look to the next
+constexpr int32 Sure = 5;                   // slow this many times in a row
+constexpr int32 Settle = 10;                // looks that do not count yet: what is let go comes back only when the graphics chip has done with it
 
 using FList = FRHICommandListImmediate;
 
 // All of this is the rendering thread's.
-FBufferRHIRef Taken[3], Part;
-TArray<TFunction<void(FList&)>> Steps;      // one every few frames, the first one first
+FBufferRHIRef Upper;                        // the upper half of the newest block, as long as it is kept for later
 int32 Rounds = 0, Slow = 0;
 
 FBufferRHIRef Cut(FList& RHICmdList, uint32 Size)
@@ -47,50 +52,54 @@ double Find(FList& RHICmdList, uint32 Size)
     return Best * 1.e6;
 }
 
-/** Half a block at the front is a lot: half of that is kept for later. */
-void KeepPart(FList& RHICmdList)
+/** Bytes the graphics chip has given to this game: jumps by a whole block when the engine asks for one. */
+uint64 InUse()
 {
-    Part = Cut(RHICmdList, Half / 2);
+#if PLATFORM_MAC
+    return reinterpret_cast<uint64 (*)(void*, SEL)>(objc_msgSend)(GDynamicRHI->RHIGetNativeDevice(), sel_registerName("currentAllocatedSize"));
+#else
+    return 0;
+#endif
 }
 
-void Round()
+/** Has the engine ask for a new block and fills it with two halves. The lower one goes back at once, the upper one is kept. What comes back
+ *  goes to the front of the list if nothing behind it in its block is free, so the lower half has to be the first of the two. */
+bool Round(FList& RHICmdList)
 {
-    ++Rounds;
-    Steps = {
-        // Together, so that two of the three come to lie side by side and fill a new block: the first may find a place in an old one.
-        [](FList& RHICmdList) { for (FBufferRHIRef& One : Taken) One = Cut(RHICmdList, Half); },
-        // The outer two go back. The one that is the neighbour of the middle one has nothing free behind it in its block, and goes to the
-        // front of the list; the other one goes where it came from. The middle one holds the block until its own turn comes.
-        [](FList&) { Taken[0].SafeRelease(); },
-        [](FList&) { Taken[2].SafeRelease(); },
-        KeepPart };
+    TArray<FBufferRHIRef> Old;              // found room in a block that was there: these go back to where they came from
+    for (int32 Try = 0; Try < 16; ++Try)
+    {
+        const uint64 Was = InUse();
+        FBufferRHIRef Lower = Cut(RHICmdList, Half);
+        if (InUse() >= Was + Half)
+        {
+            Upper = Cut(RHICmdList, Half);
+            return true;
+        }
+        Old.Add(MoveTemp(Lower));
+    }
+    return false;
 }
 
 void Turn(FList& RHICmdList, float SlowAt, int32 Most)
 {
-    if (Steps.Num())
-    {
-        const TFunction<void(FList&)> Step = MoveTemp(Steps[0]);
-        Steps.RemoveAt(0);
-        Step(RHICmdList);
-        return;
-    }
-
-    if (!Part.IsValid() && !Taken[1].IsValid() && Rounds >= Most) return;
-    const double Small = Find(RHICmdList, 64u << 10), Large = Find(RHICmdList, 1u << 20);
-    Slow = FMath::Max(Small, Large) > SlowAt ? Slow + 1 : 0;
+    if (!Upper.IsValid() && Rounds >= Most) return;
+    // Only large pieces walk past the crumbs. The time for a small one is mostly the wait for another thread.
+    const double Took = Find(RHICmdList, 1u << 20);
+    Slow = Took > SlowAt ? Slow + 1 : 0;
     if (Rounds > 0 && Slow < Sure) return;
 
-    Slow = 0;
-    UE_LOG(LogPalmUploads, Display, TEXT("PALM_UPLOADS find_us=%.1f,%.1f next=%s blocks=%d of %d"), Small, Large,
-        Part.IsValid() ? TEXT("part") : Taken[1].IsValid() ? TEXT("half") : TEXT("block"), Rounds, Most);
-    if (Part.IsValid()) Part.SafeRelease();
-    else if (Taken[1].IsValid())
+    Slow = -Settle;
+    const bool bHalf = Upper.IsValid();
+    bool bNew = false;
+    if (bHalf) Upper.SafeRelease();
+    else
     {
-        Taken[1].SafeRelease();
-        Steps = { KeepPart };
+        ++Rounds;
+        bNew = Round(RHICmdList);
     }
-    else Round();
+    UE_LOG(LogPalmUploads, Display, TEXT("PALM_UPLOADS find_us=%.1f next=%s blocks=%d of %d in_use_mb=%llu"), Took,
+        bHalf ? TEXT("half") : bNew ? TEXT("block") : TEXT("none"), Rounds, Most, InUse() >> 20);
 }
 
 /** A block for every eight gigabytes above sixteen: the game itself and the system take those. */
@@ -115,7 +124,7 @@ void PalmUploads::MakeRoom()
 {
 #if PLATFORM_MAC
     static bool bOn = false;
-    if (bOn || !FApp::CanEverRender() || Blocks() == 0) return;
+    if (bOn || !FApp::CanEverRender() || RHIGetInterfaceType() != ERHIInterfaceType::Metal || Blocks() == 0) return;
     bOn = true;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Frame = 0](float) mutable
     {
@@ -125,12 +134,7 @@ void PalmUploads::MakeRoom()
     }));
     FCoreDelegates::OnPreExit.AddLambda([]
     {
-        ENQUEUE_RENDER_COMMAND(PalmUploadsDrop)([](FList&)
-        {
-            Steps.Empty();
-            Part.SafeRelease();
-            for (FBufferRHIRef& One : Taken) One.SafeRelease();
-        });
+        ENQUEUE_RENDER_COMMAND(PalmUploadsDrop)([](FList&) { Upper.SafeRelease(); });
     });
 #endif
 }

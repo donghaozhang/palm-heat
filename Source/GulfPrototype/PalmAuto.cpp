@@ -100,7 +100,7 @@ void UPalmAuto::Set(bool bTo, const TCHAR* Why)
     UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO %s: %s"), bOn ? TEXT("on") : TEXT("off"), Why);
     Asks.Reset();
     Thought = TEXT("");
-    if (bOn) Go(EDoing::Strolls, TEXT("begins"), CVarDay.GetValueOnGameThread() != 0 ? 12. : 24.);
+    if (bOn) Go(EDoing::Strolls, TEXT("begins"), CVarDay.GetValueOnGameThread() == 0 ? 24. : CVarLively.GetValueOnGameThread() != 0 ? 6. : 12.);
 }
 
 void UPalmAuto::Touched(const FKey& Which)

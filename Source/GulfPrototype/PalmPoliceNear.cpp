@@ -65,7 +65,10 @@ FAutoConsoleVariableRef CVarPalmPoliceNear(TEXT("palm.PoliceNear"), GPalmPoliceN
     TEXT("POLICE-NEAR: 1 = after a shot one patrol car is put on a lane 70 to 90 m from him where his camera does not look, its bar flashes while it answers, and it follows a car he drives at up to 95 km/h, 12 to 25 m behind; 0 = as before."));
 
 float GPalmPoliceNearLamp = 1.f, GPalmPoliceNearLight = 1.f, GPalmPoliceNearBar = 1.f, GPalmPoliceNearHead = 1.f;
-int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1;
+int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1;
+float GPalmPoliceNightShare = .6f;
+FAutoConsoleVariableRef CVarPalmPoliceDim(TEXT("palm.Police.Dim"), GPalmPoliceDim, TEXT("0: the bar and the lamps of a police car on a call are as bright at night as in the evening (as before)"));
+FAutoConsoleVariableRef CVarPalmPoliceNightShare(TEXT("palm.Police.Dim.Night"), GPalmPoliceNightShare, TEXT("What is left at night of the glow a police car's bar and lamps have in the evening, 0 to 1. The light they throw on the street stays"));
 FAutoConsoleVariableRef CVarPalmPoliceLens(TEXT("palm.Police.Lens"), GPalmPoliceLens, TEXT("0: a police car's lamps get back what they showed when its bar was made, which may be the glow of the bar itself (as before)"));
 FAutoConsoleVariableRef CVarPalmPoliceNearLamp(TEXT("palm.PoliceNear.LampGain"), GPalmPoliceNearLamp, TEXT("POLICE-NEAR: times the ini's glow of the two cards at the bar."));
 FAutoConsoleVariableRef CVarPalmPoliceNearLight(TEXT("palm.PoliceNear.LightGain"), GPalmPoliceNearLight, TEXT("POLICE-NEAR: times the ini's candelas of the bar's two point lights."));
@@ -2079,7 +2082,25 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     const int32 Day = FMath::Clamp(PC ? PC->GetLightPhase() : 1, 0, 2);
 
     float HourLamp = GSet.Lamp[Day], HourLight = GSet.Light[Day], HourBar = GSet.Bar[Day], HourHead = GSet.Head[Day];
-    if (ClipPolice::GLive) { HourLamp = GSet.Lamp[2] * ClipPolice::GGlow; HourLight = GSet.Light[2] * ClipPolice::GLight; HourBar = GSet.Bar[2]; HourHead = GSet.Head[2] * ClipPolice::GHead; }
+    // Where the sky has hours of its own, those count and not the key for the time of day.
+    const bool bHours = GPalmPoliceDim != 0 && PalmCity::Now(World).bWeather;
+    const float Dark = bHours ? FMath::Clamp(float(PalmCity::Dark(World)), 0.f, 1.f) : 0.f;
+    if (ClipPolice::GLive)
+    {
+        // Shares of the night's numbers, chosen for the beach in the evening. Later the lamps of the signals and of the other cars burn lower too; the light on the street is what the night is for.
+        const float Low = FMath::Lerp(1.f, FMath::Clamp(GPalmPoliceNightShare, 0.f, 1.f), Dark);
+        HourLamp = GSet.Lamp[2] * ClipPolice::GGlow * Low; HourLight = GSet.Light[2] * ClipPolice::GLight; HourBar = GSet.Bar[2] * Low; HourHead = GSet.Head[2] * ClipPolice::GHead * Low;
+    }
+    else if (bHours)
+    {
+        // From dusk to night they fall to a seventh, or to a fortieth: by ratio, or half way there it would all still be as at dusk.
+        const auto Between = [Day, Dark](const float (&Of)[3])
+        {
+            const float From = FMath::Max(Of[FMath::Min(Day, 1)], .001f);
+            return From * FMath::Pow(FMath::Max(Of[2], .001f) / From, Dark);
+        };
+        HourLamp = Between(GSet.Lamp); HourLight = Between(GSet.Light); HourBar = Between(GSet.Bar); HourHead = Between(GSet.Head);
+    }
 
     const bool bNight = GPalmPoliceLens != 0 && PalmCity::Dark(World) >= .5;
     if (bLit && !Bar->bLit)
@@ -2120,7 +2141,7 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
         }
     }
     if (bLit != Bar->bLit)
-        UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR bar unit=%s lit=%d day_phase=%d bar_on %.1f lamps_on %.1f glow %.0f candelas %.0f frame %llu t=%.3f"), *V.GetName(), bLit ? 1 : 0, Day,
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR bar unit=%s lit=%d day_phase=%d dark=%.2f bar_on %.1f lamps_on %.1f glow %.0f candelas %.0f frame %llu t=%.3f"), *V.GetName(), bLit ? 1 : 0, Day, float(PalmCity::Dark(World)),
             HourBar * GPalmPoliceNearBar, HourHead * GPalmPoliceNearHead, Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp, HourLight * GPalmPoliceNearLight, (unsigned long long)GFrameCounter, Now);
     Bar->bLit = bLit; Bar->Phase = Phase;
 }

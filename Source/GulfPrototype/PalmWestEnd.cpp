@@ -10,6 +10,7 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -97,7 +98,8 @@ FPalmTiny ShopDoor()
 
 void UPalmWestEnd::Deinitialize()
 {
-    Holder = nullptr;        // it goes with the world
+    Holder = nullptr;        // it goes with the world, and so do they
+    Pieces.Reset();
     Clear();
     Super::Deinitialize();
 }
@@ -106,6 +108,8 @@ void UPalmWestEnd::Clear()
 {
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
+    for (AStaticMeshActor* Piece : Pieces) if (IsValid(Piece)) Piece->Destroy();
+    Pieces.Reset();
     Kept.Reset();
     Shapes.Reset();
     Spots.Reset();
@@ -261,12 +265,40 @@ void UPalmWestEnd::Place()
     Stage = EStage::Paints;
 }
 
-// One part a frame.
+// Many of a shape in one part are a wall to a car. One that stands by itself gives way, for the keeper of the map's small things knows its mesh.
+void UPalmWestEnd::Stand(EKind Kind, const FTransform& At)
+{
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    Spawn.ObjectFlags |= RF_Transient;
+    AStaticMeshActor* const Piece = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), At, Spawn);
+    if (!Piece) return;
+    Pieces.Add(Piece);
+    UStaticMeshComponent* const Part = Piece->GetStaticMeshComponent();
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetReceivesDecals(false);
+    Part->SetVisibleInRayTracing(false);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    Part->SetCollisionProfileName(TEXT("BlockAll"));
+    Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+    Part->SetCullDistance(7000.f);
+    Part->SetStaticMesh(Shapes[Kind]);
+}
+
+// One part a frame, or a few pieces.
 void UPalmWestEnd::PutUp()
 {
     while (Next < Ready.Num() && Ready[Next].Num() == 0) ++Next;
     if (Next >= Ready.Num()) { Ready.Empty(); Next = 0; Stage = EStage::Signs; return; }
     const EKind Kind = EKind(Next % Kinds);
+    if (Kind == Bin || Kind == Bench)
+    {
+        for (int32 Left = 4; Left > 0 && Ready[Next].Num(); --Left) Stand(Kind, Ready[Next].Pop());
+        PalmCity::Did(TEXT("street piece"), 4);
+        return;
+    }
     TArray<FTransform>& At = Ready[Next++];
     UInstancedStaticMeshComponent* Part = nullptr;
     const bool bPalm = Kind == PalmA || Kind == PalmB;
@@ -288,7 +320,7 @@ void UPalmWestEnd::PutUp()
         Part->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;     // the wind in the leaves does not draw the shadow anew
     }
     if (!Part) return;
-    if (Kind == Lamp || Kind == Trunk || (Kind >= Bin && Kind <= BoxC))
+    if (Kind == Lamp || Kind == Trunk || (Kind >= Plug && Kind <= BoxC))
     {
         // The boxes have no body of their own.
         const bool bBody = Kind < BoxA || Kind == Trunk;

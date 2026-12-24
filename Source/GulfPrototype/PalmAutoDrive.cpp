@@ -628,8 +628,11 @@ bool FPalmAutoDrive::IsToldOff(const APalmVehicle& Car) const
         for (const TWeakObjectPtr<ACharacter>& Man : UPalmRoster::People(Car.GetWorld()))
         {
             const APalmPed* const Ped = Cast<APalmPed>(Man.Get());
-            if (Ped && !Ped->IsHidden() && Ped->IsAvailable() && Ped->IsAsked() && !Ped->IsOfficer() && Ped->GetVelocity().SizeSquared2D() < 260. * 260.
-                && FVector::DistSquared(Ped->GetActorLocation(), Other->GetActorLocation()) < FMath::Square(Near)) return true;
+            if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->IsOfficer() || Ped->GetVelocity().SizeSquared2D() >= 260. * 260.
+                || FVector::DistSquared(Ped->GetActorLocation(), Other->GetActorLocation()) >= FMath::Square(Near)) continue;
+            if (Ped->IsAsked() || (Ped != Loud && FVector::DistSquared(Ped->GetActorLocation(), Other->GetActorLocation()) < FMath::Square(Near - 90.) && !(Loud.IsValid() && Clock < LoudAt + 1.2))) Loud = Ped;
+            if (Ped == Loud) LoudAt = Clock;
+            if (Ped->IsAsked()) return true;
         }
     }
     return false;

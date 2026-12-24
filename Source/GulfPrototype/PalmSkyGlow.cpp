@@ -397,9 +397,13 @@ void UPalmSkyGlow::Step(UWorld& World)
         Shells[9]->SetRelativeRotation(FRotator(0., Want.SunYaw, 0.));
         Shells[2]->SetRelativeRotation(FRotator(Want.SunUp, Want.SunYaw, 0.));
         Shells[3]->SetRelativeRotation(FRotator(Want.SunUp, Want.SunYaw, 0.));
-        // The night's light comes from the same side. The moon hangs lower than that light does, to be in the picture.
-        Shells[6]->SetRelativeRotation(FRotator(MoonUp, Want.SunYaw, 0.));
-        Shells[7]->SetRelativeRotation(FRotator(MoonUp, Want.SunYaw, 0.));
+    }
+    // On the side the night's light comes from. The moon hangs lower than that light does, to be in the picture.
+    if (FMath::Abs(Want.MoonYaw - MoonShown) > .02f)
+    {
+        MoonShown = Want.MoonYaw;
+        Shells[6]->SetRelativeRotation(FRotator(MoonUp, Want.MoonYaw, 0.));
+        Shells[7]->SetRelativeRotation(FRotator(MoonUp, Want.MoonYaw, 0.));
     }
     // The clouds drift, eight degrees this way and that in an hour.
     if (const float Drift = Want.SunYaw + 8.f * float(FMath::Sin(World.GetTimeSeconds() * .002)); FMath::Abs(Drift - DriftShown) > .01f)

@@ -30,6 +30,8 @@ private:
         TWeakObjectPtr<APalmVehicle> Car;
         TArray<TWeakObjectPtr<UMaterialInstanceDynamic>, TInlineAllocator<2>> Lamps;
         float Front = 230.f, Rear = -230.f, Middle = 0.f, Side = 55.f, HeadUp = 60.f, TailUp = 70.f;        // where the lamps are, in the space of the model
+        FVector Tail = FVector(-230., 55., 70.), TurnAhead = FVector(230., 64., 54.), TurnBehind = FVector(-230., 70., 67.);     // those on its right, y from Middle on
+        bool bLens = false;                 // these are its lenses themselves (PalmLampPlaces.h)
         float Stop = 0.f, Back = 0.f;       // as the material has them now
         double BrakeUntil = -1., TurnUntil = -1., BlinkFrom = 0.;
         int8 Turn = 0;                      // -1 left, 1 right, 2 both
@@ -51,6 +53,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Red;
     float AmberShown = -1.f, RedShown = -1.f, GlowOwn = 1.f;
     int32 AmbersOut = 0, RedsOut = 0;
+    bool bLenses = false;                   // as palm.LampPlaces was when the cards got their colours
     // The glow round his own brake lamps: he looks at them from a few metres away, where the one of the others is a white ball.
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Owns;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> OwnRed;
@@ -70,6 +73,7 @@ private:
     void Choose(const FVector& Eye, const APalmVehicle* His, double Now);
     void Meet(FCar& Entry, APalmVehicle& V);
     void Light(FCar& Entry, float Stop, float Back);
+    void Dye(bool bInLenses);
     void Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, const FVector& Place, bool bAhead, const FVector& Eye, float Size);
     void Lay(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, double From, double Middle, double Rise, double Long, double Wide);
     void Off();

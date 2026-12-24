@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
+#include "PalmPose.h"
+#include "PalmProp.h"
 
 class AActor;
 class UWorld;
@@ -16,6 +18,10 @@ struct FPalmAutoWish
     bool bRun = false, bSlow = false;       // as fast as he can, or at a walk; without either he jogs
     bool bLow = false;                      // crouched
     bool bGreets = false;                   // he has a moment for whoever comes along
+    bool bAim = false, bFire = false;       // the gun at his eye, and the trigger held
+    float Quick = 1.6f;                     // how fast he looks there
+    EPalmPose Pose = EPalmPose::None;       // what he does with his hands meanwhile, and what is in them
+    EPalmProp Prop = EPalmProp::None;
 };
 
 // Where the police are now: the officers on foot, and their cars.

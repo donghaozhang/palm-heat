@@ -150,13 +150,18 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
 
     const float Wx = X + 85.f * Noise(X / 230.f, Y / 230.f, 5) + 26.f * Noise(X / 70.f, Y / 70.f, 6), Wy = Y + 85.f * Noise(X / 230.f, Y / 230.f, 7) + 26.f * Noise(X / 70.f, Y / 70.f, 8);
     const float Big = Layers(X / 1100.f, Y / 1100.f, 11, 2), Mid = Layers(Wx / 330.f, Wy / 330.f, 23, 3), Fine = Layers(X / 60.f, Y / 60.f, 37, 2);
-    float Track = 0.f;
+    float Track = 0.f, Rut = 0.f;
     for (const FRun& L : Site.Lanes)
     {
         const float Dx = X - L.From.X, Dy = Y - L.From.Y, Wide = Dy * L.Along.X - Dx * L.Along.Y, Long = Dx * L.Along.X + Dy * L.Along.Y;
         if (FMath::Abs(Wide) > 220.f || Long < -250.f || Long > L.Length + 250.f) continue;
         const float Off = FMath::Abs(Wide + 14.f * Noise(Long / 900.f, L.From.X * .01f, 91)) - 76.f;
-        Track = FMath::Max(Track, FMath::Exp(-FMath::Square(Off / 34.f)) * Between(-250.f, 350.f, Long) * Between(-250.f, 350.f, L.Length - Long));
+        const float Here = FMath::Exp(-FMath::Square(Off / 34.f)) * Between(-250.f, 350.f, Long) * Between(-250.f, 350.f, L.Length - Long);
+        Track = FMath::Max(Track, Here);
+        // Here and there the wheels have pressed the track in, and a long narrow pool stands there. Each side has its own.
+        if (Here < .02f) continue;
+        const float Pressed = Layers(Long / 700.f, L.From.X * .013f + L.From.Y * .007f + (Wide > 0.f ? 3.7f : 0.f), 71, 2) - .26f * FMath::Square(Off / 34.f) + .34f * Mid + .10f * Fine;
+        Rut = FMath::Max(Rut, .46f * Between(.30f, .55f, Pressed) * FMath::Min(Here * 8.f, 1.f));
     }
     if (Track > .01f) Track *= Between(-.45f, .35f, Layers(X / 640.f, Y / 640.f, 83, 2));
 
@@ -168,7 +173,7 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
         const float Swell = Layers(X / 980.f, Y / 980.f, 67, 2), Reach = FMath::Max(16.f + 150.f * Between(-.35f, .55f, Swell) + 40.f * Mid + 13.f * Fine, 10.f);
         Drain = (.04f + .44f * Between(-.28f, .25f, Swell)) * Between(0.f, 1.f, FMath::Max(1.f - Kerb / Reach, 0.f) * 1.35f);
     }
-    return FMath::Clamp(FMath::Max(Film, .02f) + FMath::Max(Low, Drain), 0.f, .5f) * Ends;
+    return FMath::Clamp(FMath::Max(Film, .02f) + FMath::Max3(Low, Drain, Rut), 0.f, .5f) * Ends;
 }
 
 // The same for the walk beside it: a thinner film and fewer pools.

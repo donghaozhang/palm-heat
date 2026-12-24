@@ -1,0 +1,391 @@
+#include "PalmNightWindows.h"
+
+#include "PalmCityState.h"
+#include "PalmMap.h"
+#include "PalmMapBeachOursSigns.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarWindows(TEXT("palm.NightWindows"), 1, TEXT("1 = after sunset some rooms are dark, some dim, some bright, with coloured curtains and televisions, and lamps go on and off. 0 = every window shines alike, as the map has it."));
+TAutoConsoleVariable<int32> CVarNeon(TEXT("palm.NightNeon"), 1, TEXT("1 = the neon of the houses lights up floor by floor, takes turns or breathes, and a sign flickers at times. 0 = all of it shines steadily."));
+TAutoConsoleVariable<float> CVarCurtain(TEXT("palm.NightWindows.Curtain"), 2.2f, TEXT("How bright a lit curtain is."));
+
+struct FPartRow { int32 Role; const TCHAR* Path; };
+// Role 22: the paint of a curtain with a light behind it. The table ends with a row that is not one, for there may be none.
+const FPartRow Parts[] = {
+#define PALM_DRESS_PART(Role, Path) {Role, TEXT(Path)},
+#include "PalmMapBeach_Dress.inl"
+    {-1, nullptr}};
+
+const FName ColourName(TEXT("Color")), BrightName(TEXT("Brightness")), RandomName(TEXT("RandomScale")), TilingName(TEXT("Tiling")), GlowName(TEXT("EmissiveColour")), TintName(TEXT("TintColorAndOpacity"));
+constexpr int32 HomeGroups = 32, ShopGroups = 12, FewGroups = 4, Phases = 4, TubeKinds = Phases + 1;       // the last kind of tube is worn out
+constexpr double Storey = 350.;
+enum EWay : int32 { Climbs, Turns, Breathes, Steady, Ways };
+
+const FLinearColor CurtainColours[] = {{1.f, .58f, .22f}, {1.f, .74f, .40f}, {1.f, .30f, .34f}, {.35f, .85f, .72f}, {.72f, .42f, 1.f}, {.36f, .56f, 1.f}, {.42f, .66f, 1.f}};
+constexpr int32 FirstTelevision = 5;
+
+float Hash(const FVector& At, int32 Salt)
+{
+    const uint32 H = HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt32(At.X / 20.)), GetTypeHash(FMath::RoundToInt32(At.Y / 20.))), GetTypeHash(FMath::RoundToInt32(At.Z / 20.) + Salt * 7919));
+    return ((H * 2654435761u) >> 8) / float(1 << 24);
+}
+
+// How much of its light a room gives, for a roll from 0 to 1.
+float Room(bool bShop, float Roll)
+{
+    if (bShop) return Roll < .22f ? .05f : Roll < .42f ? .5f : 1.45f;
+    return Roll < .34f ? .03f : Roll < .56f ? .3f : Roll < .86f ? 1.f : 2.f;
+}
+
+bool Named(const UMaterialInterface* Paint, const TCHAR* Word)
+{
+    for (int32 Deep = 0; Paint && Deep < 6; ++Deep)
+    {
+        if (Paint->GetName().Contains(Word)) return true;
+        const UMaterialInstance* const Copy = Cast<UMaterialInstance>(Paint);
+        Paint = Copy ? Copy->Parent.Get() : nullptr;
+    }
+    return false;
+}
+}
+
+void UPalmNightWindows::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    bOn = PalmMap::Of(&World).bLanes;
+    if (!bOn) return;
+    Sources.AddDefaulted();
+    Added = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UPalmNightWindows::LevelAdded);
+    for (ULevel* Level : World.GetLevels()) if (Level) Searches.Add({Level, 0});
+}
+
+void UPalmNightWindows::Deinitialize()
+{
+    if (Added.IsValid()) FWorldDelegates::LevelAddedToWorld.Remove(Added);
+    Added.Reset();
+    Places.Reset();
+    Searches.Reset();
+    Signs.Reset();
+    Super::Deinitialize();
+}
+
+void UPalmNightWindows::LevelAdded(ULevel* Level, UWorld* World)
+{
+    if (Level && World == GetWorld()) Searches.Add({Level, 0});
+}
+
+int32 UPalmNightWindows::SourceOf(UMaterialInterface* Paint)
+{
+    if (!Paint) return 0;
+    if (const int32* Is = Known.Find(Paint)) return *Is;
+    FSource From;
+    float Is = 0.f, Tiling = 0.f;
+    if (Paint->GetScalarParameterValue(BrightName, From.Base) && From.Base > 0.f)
+    {
+        if (Paint->GetScalarParameterValue(RandomName, Is) && Paint->GetScalarParameterValue(TilingName, Tiling)) From.Kind = Named(Paint, TEXT("Shop")) ? EKind::Shops : EKind::Homes;
+        else if (Paint->GetVectorParameterValue(ColourName, From.Colour) && Named(Paint, TEXT("Neon"))) From.Kind = EKind::Neon;
+    }
+    if (From.Kind == EKind::None) { Known.Add(Paint, 0); return 0; }
+
+    From.First = Made.Num();
+    From.Many = From.Kind == EKind::Neon ? TubeKinds : From.Base > 3.f ? FewGroups : From.Kind == EKind::Shops ? ShopGroups : HomeGroups;
+    const int32 Index = Sources.Num();
+    // By turns, so that the four ways are all to be seen however many paints there are.
+    int32 Tubes = 0;
+    for (const FSource& Each : Sources) Tubes += Each.Kind == EKind::Neon ? 1 : 0;
+    From.Way = Tubes % Ways;
+    // A copy cannot be made from a copy: it is made from what that one was made from, and gets its numbers.
+    UMaterialInstanceDynamic* const First = Cast<UMaterialInstanceDynamic>(Paint);
+    UMaterialInterface* const Parent = First ? First->Parent.Get() : Paint;
+    if (!Parent || Parent->IsA<UMaterialInstanceDynamic>()) { Known.Add(Paint, 0); return 0; }
+    for (int32 I = 0; I < From.Many; ++I)
+    {
+        UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Parent, this);
+        if (First) Copy->CopyParameterOverrides(First);
+        Made.Add(Copy);
+        FGroup& Group = Groups.AddDefaulted_GetRef();
+        if (From.Kind == EKind::Neon) continue;
+        Group.Level = Room(From.Kind == EKind::Shops, FMath::Frac((I * 7 % From.Many + .5f) / From.Many));      // every kind of room from the start
+        Group.Next = Dice.FRandRange(8.f, 150.f);
+    }
+    for (int32 I = From.First; I < Made.Num(); ++I) Known.Add(Made[I], 0);
+    Kept.AddUnique(Paint);
+    From.Worn = Kept.IndexOfByKey(Paint);
+    Known.Add(Paint, Index);
+    Sources.Add(From);
+    return Index;
+}
+
+int32 UPalmNightWindows::Pick(const FSource& From, const UStaticMeshComponent& Part) const
+{
+    const FVector At = Part.Bounds.Origin;
+    if (From.Kind == EKind::Neon)
+    {
+        if (Hash(At, 3) < .05f) return From.First + Phases;
+        if (From.Way == Climbs) return From.First + (FMath::FloorToInt32(At.Z / Storey) % Phases + Phases) % Phases;
+        return From.First + int32(Hash(At, 4) * Phases) % Phases;
+    }
+    if (From.Kind == EKind::Homes && Curtains.Num() && Hash(At, 1) < .36f)
+    {
+        // The curtain's paint decides by the place of the window whether there is light behind it. Only where there is does it get a colour.
+        float Scale = 0.f;
+        Made[Curtains[0]]->GetScalarParameterValue(RandomName, Scale);
+        if (Scale > 1.f)
+        {
+            const double X = FMath::Frac(At.X / Scale), Y = FMath::Frac(At.Y / Scale), Z = FMath::Frac(At.Z / Scale);
+            if (X + FMath::Sin(2. * UE_DOUBLE_PI * X) + Y + FMath::Sin(2. * UE_DOUBLE_PI * Z) < .42) return Curtains[int32(Hash(At, 2) * Curtains.Num()) % Curtains.Num()];
+        }
+    }
+    return From.First + int32(Hash(At, 5) * From.Many) % From.Many;
+}
+
+void UPalmNightWindows::Take(UStaticMeshComponent& Part)
+{
+    const int32 Slots = Part.GetNumMaterials();
+    for (int32 Slot = 0; Slot < Slots; ++Slot)
+    {
+        UMaterialInterface* const Paint = Part.GetMaterial(Slot);
+        const int32 Source = SourceOf(Paint);
+        if (Source == 0) continue;
+        FPlace& Place = Places.AddDefaulted_GetRef();
+        Place.Part = &Part;
+        Place.Slot = Slot;
+        Place.bNeon = Sources[Source].Kind == EKind::Neon;
+        if (Part.OverrideMaterials.IsValidIndex(Slot) && Part.OverrideMaterials[Slot]) Place.Was = Kept.AddUnique(Part.OverrideMaterials[Slot]);
+        Place.Now = Pick(Sources[Source], Part);
+        if (Place.bNeon ? bNeonOn : bWindows) Part.SetMaterial(Slot, Made[Place.Now]);
+    }
+}
+
+void UPalmNightWindows::Look(int32 Actors)
+{
+    const double From = FPlatformTime::Seconds();
+    if (!bCurtainAsked)
+    {
+        bCurtainAsked = true;
+        for (const FPartRow& Row : Parts)
+        {
+            UMaterialInterface* const Curtain = Row.Role == 22 ? LoadObject<UMaterialInterface>(nullptr, Row.Path) : nullptr;
+            FLinearColor Glow;
+            if (!Curtain || !Curtain->GetVectorParameterValue(GlowName, Glow)) continue;
+            Known.Add(Curtain, 0);
+            for (const FLinearColor& Colour : CurtainColours)
+            {
+                UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Curtain, this);
+                Copy->SetVectorParameterValue(GlowName, Colour);
+                Known.Add(Copy, 0);
+                Curtains.Add(Made.Add(Copy));
+                Groups.AddDefaulted();
+            }
+        }
+    }
+    TInlineComponentArray<UStaticMeshComponent*> Found;
+    while (Actors > 0 && Searches.Num())
+    {
+        ULevel* const Level = Searches[0].Level.Get();
+        if (!Level || Searches[0].Next >= Level->Actors.Num()) { Searches.RemoveAt(0); continue; }
+        AActor* const Actor = Level->Actors[Searches[0].Next++];
+        --Actors;
+        ++Looked;
+        // What the program itself put up has its own keeper.
+        if (!IsValid(Actor) || !Actor->HasAnyFlags(RF_WasLoaded)) continue;
+        Found.Reset();
+        Actor->GetComponents(Found);
+        for (UStaticMeshComponent* Part : Found) if (Part && Part->GetStaticMesh()) Take(*Part);
+    }
+    Seconds += FPlatformTime::Seconds() - From;
+    if (Searches.Num() == 0) bSay = true;
+}
+
+void UPalmNightWindows::Lay(bool bNeon, bool bOurs)
+{
+    Places.RemoveAll([](const FPlace& Place) { return !Place.Part.IsValid(); });
+    for (const FPlace& Place : Places)
+        if (Place.bNeon == bNeon) Place.Part->SetMaterial(Place.Slot, bOurs ? Made[Place.Now].Get() : Kept.IsValidIndex(Place.Was) ? Kept[Place.Was].Get() : nullptr);
+    PalmCity::Did(TEXT("window paints"), Places.Num());
+}
+
+// A few groups a turn: whose lamp is switched, and what a television throws at its curtain.
+void UPalmNightWindows::Homes(double Now, float Show)
+{
+    for (const FSource& From : Sources)
+    {
+        if (From.Kind != EKind::Homes && From.Kind != EKind::Shops) continue;
+        for (int32 I = From.First; I < From.First + From.Many; ++I)
+        {
+            FGroup& Group = Groups[I];
+            if (Now >= Group.Next)
+            {
+                Group.Next = Now + (From.Kind == EKind::Shops ? Dice.FRandRange(150.f, 400.f) : Dice.FRandRange(60.f, 180.f));
+                if (Now > 5.) Group.Level = Room(From.Kind == EKind::Shops, Dice.FRand());
+            }
+            const float Want = From.Base * FMath::Lerp(1.f, Group.Level, Show);
+            if (FMath::Abs(Want - Group.Shown) < .002f) continue;
+            Group.Shown = Want;
+            Made[I]->SetScalarParameterValue(BrightName, Want);
+        }
+    }
+    const float Bright = CVarCurtain.GetValueOnGameThread() * Show;
+    for (int32 I = 0; I < Curtains.Num(); ++I)
+    {
+        FGroup& Group = Groups[Curtains[I]];
+        float Want = Bright;
+        if (I >= FirstTelevision)
+        {
+            // The picture cuts every second or so, and flickers a little in between.
+            if (Now >= Group.Next) { Group.Next = Now + Dice.FRandRange(.25f, 2.2f); Group.Level = Dice.FRandRange(.25f, 1.5f); }
+            Want *= Group.Level * (.88f + .12f * FMath::Sin(float(FMath::Fmod(Now * 11. + I * 2., 2. * UE_DOUBLE_PI))));
+        }
+        if (FMath::Abs(Want - Group.Shown) < .01f) continue;
+        Group.Shown = Want;
+        Made[Curtains[I]]->SetScalarParameterValue(BrightName, Want);
+    }
+}
+
+void UPalmNightWindows::Tubes(double Now, float Show)
+{
+    const bool bCheck = Now >= CheckAt;
+    if (bCheck) CheckAt = Now + 2.;
+    for (int32 S = 1; S < Sources.Num(); ++S)
+    {
+        FSource& From = Sources[S];
+        if (From.Kind != EKind::Neon) continue;
+        if (bCheck && Kept[From.Worn])
+        {
+            // The houses can be painted anew while he plays: the tubes follow the paint they came from.
+            FLinearColor Colour = From.Colour;
+            Kept[From.Worn]->GetVectorParameterValue(ColourName, Colour);
+            Kept[From.Worn]->GetScalarParameterValue(BrightName, From.Base);
+            if (!Colour.Equals(From.Colour, .001f))
+            {
+                From.Colour = Colour;
+                for (int32 I = From.First; I < From.First + From.Many; ++I) Made[I]->SetVectorParameterValue(ColourName, Colour);
+            }
+        }
+        const double Clock = Now + S * 1.7;
+        for (int32 K = 0; K < From.Many; ++K)
+        {
+            float Part = 1.f;
+            if (K == Phases)
+            {
+                // Worn out: mostly on, at times it stutters, and now and then it is off for a while.
+                const double Beat = FMath::Fmod(Clock, 9.);
+                Part = Beat < 5.5 ? 1.f : Beat < 6.6 ? (FMath::Fmod(Clock * 13., 1.) < .5 ? .15f : 1.1f) : Beat < 8. ? .08f : FMath::Fmod(Clock * 9., 1.) < .4 ? .2f : 1.f;
+            }
+            else if (From.Way == Climbs)
+            {
+                // One storey after the other lights up, all shine for a while, and they go out the same way.
+                const double Beat = FMath::Fmod(Clock, 7.) - K * .28;
+                Part = Beat < 0. ? .12f : Beat < 5. ? 1.25f : .12f;
+            }
+            else if (From.Way == Turns) Part = ((FMath::FloorToInt32(Clock / .8) + K) & 1) ? 1.3f : .3f;
+            else if (From.Way == Breathes) Part = .8f + .45f * float(FMath::Sin(Clock * 1.5 + K * 1.2));
+            FGroup& Group = Groups[From.First + K];
+            const float Want = From.Base * FMath::Lerp(1.f, Part, Show);
+            if (FMath::Abs(Want - Group.Shown) < .015f * From.Base) continue;
+            Group.Shown = Want;
+            Made[From.First + K]->SetScalarParameterValue(BrightName, Want);
+        }
+    }
+}
+
+// The signs were put up by the program: their pictures belong to the keeper of the signs.
+void UPalmNightWindows::FindSigns()
+{
+    const ULevel* const Level = GetWorld()->PersistentLevel;
+    if (!Level) return;
+    TInlineComponentArray<UStaticMeshComponent*> Found;
+    for (int32 Left = 1500; Left > 0 && SignActor < Level->Actors.Num(); --Left)
+    {
+        const AActor* const Actor = Level->Actors[SignActor++];
+        if (!IsValid(Actor) || Actor->HasAnyFlags(RF_WasLoaded) || Actor->GetClass() != AActor::StaticClass()) continue;
+        Found.Reset();
+        Actor->GetComponents(Found);
+        for (const UStaticMeshComponent* Part : Found)
+        {
+            UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+            if (!Paint || !Cast<UPalmMapBeachOursSigns>(Paint->GetOuter())) continue;
+            FSign& Sign = Signs.AddDefaulted_GetRef();
+            Sign.Paint = Paint;
+            Sign.Seed = Signs.Num();
+            Sign.From = GetWorld()->GetTimeSeconds() + 3. + (Sign.Seed * 37 % 29);
+        }
+    }
+    if (SignActor < Level->Actors.Num()) return;
+    SignsAt = 1.e12;
+    UE_LOG(LogTemp, Display, TEXT("PALM_NIGHTWINDOWS signs=%d"), Signs.Num());
+}
+
+// A sign stutters for half a second every half a minute or so. Its brightness belongs to whoever put it up, so it gets back what it had.
+void UPalmNightWindows::Buzz(double Now, float Show)
+{
+    for (FSign& Sign : Signs)
+    {
+        if (Now < Sign.From) continue;
+        UMaterialInstanceDynamic* const Paint = Sign.Paint.Get();
+        if (!Paint) continue;
+        if (Sign.Wrote < 0.f && (Show <= .3f || !Paint->GetVectorParameterValue(TintName, Sign.Own))) { Sign.From = Now + 10.; continue; }
+        if (Sign.Wrote >= 0.f)
+        {
+            FLinearColor Is;
+            // Somebody else wrote to it meanwhile, so what it had is no longer right.
+            if (Paint->GetVectorParameterValue(TintName, Is) && FMath::Abs(Is.R - Sign.Wrote) > .01f) { Sign.Wrote = -1.f; Sign.From = Now + 20.; continue; }
+        }
+        const double Beat = Now - Sign.From;
+        const bool bOver = Beat > .75;
+        const float Part = bOver ? 1.f : FMath::Fmod(Beat * 7.3, 1.) < .45 ? .18f : 1.f;
+        const FLinearColor Want(Sign.Own.R * Part, Sign.Own.G * Part, Sign.Own.B * Part, Sign.Own.A);
+        if (Want.R != Sign.Wrote) Paint->SetVectorParameterValue(TintName, Want);
+        Sign.Wrote = Want.R;
+        if (bOver) { Sign.Wrote = -1.f; Sign.From = Now + 18. + (Sign.Seed * 13 % 31); }
+    }
+}
+
+void UPalmNightWindows::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    if (!bOn || !World) return;
+    const bool bBlack = UPalmMapStage::Cover(World) > 0.f;
+    if (const bool bWant = CVarWindows.GetValueOnGameThread() != 0; bWant != bWindows) { bWindows = bWant; Lay(false, bWant); }
+    if (const bool bWant = CVarNeon.GetValueOnGameThread() != 0; bWant != bNeonOn)
+    {
+        bNeonOn = bWant;
+        Lay(true, bWant);
+        if (!bWant)
+            for (FSign& Sign : Signs)
+                if (UMaterialInstanceDynamic* const Paint = Sign.Paint.Get(); Paint && Sign.Wrote >= 0.f) { Paint->SetVectorParameterValue(TintName, Sign.Own); Sign.Wrote = -1.f; }
+    }
+    // Behind the black picture all of it at once, as the houses' paint is laid; afterwards a little a frame.
+    if (Searches.Num() && (bWindows || bNeonOn)) Look(bBlack ? MAX_int32 : 300);
+    if (bBlack || World->IsPaused()) return;
+    if (bSay)
+    {
+        bSay = false;
+        int32 Count[4] = {}, Coloured = 0;
+        for (const FPlace& Place : Places)
+        {
+            Coloured += Curtains.Contains(Place.Now) ? 1 : 0;
+            ++Count[Place.bNeon ? 1 : 0];
+        }
+        for (const FSource& From : Sources) Count[From.Kind == EKind::Neon ? 3 : 2] += From.Kind == EKind::None ? 0 : 1;
+        UE_LOG(LogTemp, Display, TEXT("PALM_NIGHTWINDOWS windows=%d curtains=%d tubes=%d window_paints=%d neon_paints=%d made=%d actors=%d ms=%.1f"),
+            Count[0], Coloured, Count[1], Count[2], Count[3], Made.Num(), Looked, Seconds * 1000.);
+    }
+    const double Now = World->GetTimeSeconds();
+    if (SignsAt < 0.) SignsAt = Now + 4.;
+    if (bNeonOn && Now >= SignsAt) FindSigns();
+    if (Now < ThinkAt) return;
+    ThinkAt = Now + 1. / 15.;
+    // By full daylight everything is as the map has it, in the evening half of it, at night all.
+    const float Show = UPalmMapStage::DayRaised(World) ? 0.f : FMath::Lerp(.45f, 1.f, PalmCity::Dark(World));
+    if (bWindows) Homes(Now, Show);
+    if (bNeonOn) { Tubes(Now, Show); Buzz(Now, Show); }
+}

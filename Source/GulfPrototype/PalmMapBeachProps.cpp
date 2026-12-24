@@ -1,5 +1,6 @@
 #include "PalmMapBeachProps.h"
 #include "PalmBlast.h"
+#include "PalmHedge.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMap.h"
 #include "PalmVehicle.h"
@@ -26,7 +27,27 @@ const FPalmBeachPropRow GFuRows[] = {
 
 #include "PalmMapBeach_Props.inl"
 #undef PALM_BEACH_PROP
+
+    // What the measured table has not: the boxes with plants that stand free before the terraces. They are known by what they are, see FuIsBox; what grows in them rides on them.
+    {NAME_None, FName(TEXT("Pack_PlantBox")), 0, 85.f, 2, false, false, 0},
 };
+constexpr int32 FuOwnRows = 1;
+
+TAutoConsoleVariable<int32> CVarFuBoxes(TEXT("palm.Map.PackProps.Boxes"), 1,
+    TEXT("1 = the wooden boxes with plants before the terraces give way to a car like the pots do; 0 = as before, they are walls."));
+
+bool FuCounts(int32 Row)
+{
+    return Row < int32(UE_ARRAY_COUNT(GFuRows)) - FuOwnRows || CVarFuBoxes.GetValueOnGameThread() != 0;
+}
+
+// Not one that is a length of wall or a part of the street.
+bool FuIsBox(const UStaticMesh& Mesh)
+{
+    if (!Mesh.GetName().Contains(TEXT("Planter"))) return false;
+    const FVector Size = 2. * Mesh.GetBounds().BoxExtent;
+    return Size.GetMax() < 140. && Size.Z > 35. && Mesh.GetBounds().Origin.Z > Size.Z * .3;
+}
 
 TAutoConsoleVariable<int32> CVarFuProps(TEXT("palm.Map.PackProps"), -1,
 
@@ -372,7 +393,7 @@ void FPalmBeachProps::StandingNear(UWorld* World, const FVector& Where, double R
     {
         UStaticMeshComponent* Part = Piece.Part.Get();
         const FPalmBeachPropRow& Row = GFuRows[Piece.Row];
-        if (!FuStands(Part) || Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision) continue;
+        if (!FuCounts(Piece.Row) || !FuStands(Part) || Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision) continue;
         const FVector Foot = Part->GetComponentLocation();
 
         if (FVector::DistSquared2D(Foot, Where) < FMath::Square(ReachCm + 400.)) NoShield.Add(Part);
@@ -464,7 +485,7 @@ void UPalmBeachPropsKeeper::LookEarly()
 const FPalmBeachPropRow* UPalmBeachPropsKeeper::RowOf(const UStaticMesh* Mesh) const
 {
     const int32* Index = Mesh ? ByMesh.Find(Mesh->GetFName()) : nullptr;
-    return Index ? &GFuRows[*Index] : nullptr;
+    return Index && FuCounts(*Index) ? &GFuRows[*Index] : nullptr;
 }
 
 void UPalmBeachPropsKeeper::Begin()
@@ -474,7 +495,7 @@ void UPalmBeachPropsKeeper::Begin()
     int32 First = 0, Second = 0, Riding = 0;
     for (int32 I = 0; I < UE_ARRAY_COUNT(GFuRows); ++I)
     {
-        ByMesh.Add(GFuRows[I].Mesh, I);
+        if (I < int32(UE_ARRAY_COUNT(GFuRows)) - FuOwnRows) ByMesh.Add(GFuRows[I].Mesh, I);
         if (GFuRows[I].bRides) ++Riding;
         else if (GFuRows[I].Level <= 1) ++First;
         else ++Second;
@@ -513,7 +534,14 @@ void UPalmBeachPropsKeeper::FindPieces()
         ++Actors;
         if (It->ActorHasTag(FuLooseTag)) continue;
         UStaticMeshComponent* Part = It->GetStaticMeshComponent();
-        const int32* Index = Part && Part->GetStaticMesh() ? ByMesh.Find(Part->GetStaticMesh()->GetFName()) : nullptr;
+        const UStaticMesh* const Mesh = Part ? Part->GetStaticMesh() : nullptr;
+        if (!Mesh) continue;
+        const int32* Index = ByMesh.Find(Mesh->GetFName());
+        if (!Index && !Asked.Contains(Mesh->GetFName()))
+        {
+            Asked.Add(Mesh->GetFName());
+            if (FuIsBox(*Mesh)) Index = &ByMesh.Add(Mesh->GetFName(), int32(UE_ARRAY_COUNT(GFuRows)) - FuOwnRows);
+        }
         if (!Index) continue;
         Pieces.Add({Part, *Index});
 
@@ -697,6 +725,7 @@ int32 UPalmBeachPropsKeeper::GiveWay(const FHitResult& Hit, const FVector& Veloc
         if (Owner && OutOfPlace.Contains(const_cast<AStaticMeshActor*>(Cast<AStaticMeshActor>(Owner))))
         {
             LastGiveKg = FuKgOf(Part);
+            LastGiveShare = 0.f;
             LastGiveFrame = GFrameCounter;
             LastGiveBy = Vehicle;
         }
@@ -705,7 +734,16 @@ int32 UPalmBeachPropsKeeper::GiveWay(const FHitResult& Hit, const FVector& Veloc
     Begin();
     if (OutOfPlace.Num() > 0) Sweep();
     const FPalmBeachPropRow* Row = RowOf(Part->GetStaticMesh());
-    if (!Row) return -1;
+    if (!Row)
+    {
+        float Share = 0.f;
+        if (!Vehicle || !UPalmHedge::Through(Hit, Velocity, ClosingSpeedCm, *Vehicle, Share)) return -1;
+        LastGiveKg = 30.f;          // it is soft: the car shows little of it
+        LastGiveShare = Share;
+        LastGiveFrame = GFrameCounter;
+        LastGiveBy = Vehicle;
+        return 1;
+    }
     const bool bTrace = CVarFuTrace.GetValueOnGameThread() != 0;
     const FName Met = Row->Label;
 
@@ -828,6 +866,7 @@ int32 UPalmBeachPropsKeeper::GiveWay(const FHitResult& Hit, const FVector& Veloc
     ++Given;
 
     LastGiveKg = KgAll;
+    LastGiveShare = 0.f;
     LastGiveFrame = GFrameCounter;
     LastGiveBy = Vehicle;
     UE_LOG(LogTemp, Display, TEXT("PALM_FU give n=%d label=%s met=%s kg=%.1f class=%d closing_kmh=%.1f car_kmh=%.1f need_kmh=%.1f launch_kmh=%.1f stood=%s riders=%d on_top=%d by=%s driver=%d out_of_place=%d"),
@@ -900,9 +939,9 @@ bool FPalmBeachProps::GiveWayInside(const FHitResult& Hit, const FVector& Veloci
     const int32 Gave = Self->GiveWay(Hit, Velocity, Pace, Vehicle);
     Self->bInside = false;
     if (Gave != 1) return false;
-    const float Kg = Self->LastGiveKg;
-    Self->LastGiveKg = 0.f;
-    Lost = -Velocity.GetSafeNormal2D() * FuTaken(Kg, CarKg, Pace);
+    const float Kg = Self->LastGiveKg, Share = Self->LastGiveShare;
+    Self->LastGiveKg = Self->LastGiveShare = 0.f;
+    Lost = -Velocity.GetSafeNormal2D() * (Share > 0.f ? Pace * Share : FuTaken(Kg, CarKg, Pace));
     ++Self->InsideGiven;
     return true;
 }
@@ -918,10 +957,10 @@ FVector FPalmBeachProps::PaceByWeight(const AActor* Vehicle, const FVector& N, f
 {
     UPalmBeachPropsKeeper* Self = Vehicle ? FuKeeper(Vehicle->GetWorld()) : nullptr;
     if (!Self || Self->LastGiveFrame != GFrameCounter || Self->LastGiveBy.Get() != Vehicle || Self->LastGiveKg <= 0.f) return FVector::ZeroVector;
-    const float Kg = Self->LastGiveKg;
-    Self->LastGiveKg = 0.f;
+    const float Kg = Self->LastGiveKg, Share = Self->LastGiveShare;
+    Self->LastGiveKg = Self->LastGiveShare = 0.f;
     if (CVarFuPace.GetValueOnGameThread() == 0) return FVector::ZeroVector;
-    const FVector ByWeight = N * FuTaken(Kg, CarKg, ClosingSpeedCm);
+    const FVector ByWeight = N * (Share > 0.f ? ClosingSpeedCm * Share : FuTaken(Kg, CarKg, ClosingSpeedCm));
     ++Self->PacedByWeight;
     if (CVarFuTrace.GetValueOnGameThread() != 0)
         UE_LOG(LogTemp, Display, TEXT("PALM_FU pace n=%d kg=%.1f car_kg=%.0f closing_kmh=%.1f flat_kmh=%.2f by_weight_kmh=%.2f"), Self->PacedByWeight, Kg, CarKg,

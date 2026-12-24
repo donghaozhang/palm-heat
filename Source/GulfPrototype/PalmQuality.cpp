@@ -1,0 +1,331 @@
+#include "PalmQuality.h"
+
+#include "PalmCityState.h"
+#include "PalmController.h"
+#include "PalmFps.h"
+#include "PalmMap.h"
+
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "DynamicResolutionState.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "LegacyScreenPercentageDriver.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "RHIGlobals.h"
+#include "RenderingThread.h"
+#include "SceneView.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The quality of the picture: -1 = as chosen in the settings, 0 = only what the project's files say, as before, 1 = saver, 2 = balanced, 3 = sharp."));
+TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
+TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
+
+// What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing.
+// Not in here: r.MinScreenRadiusForLights, r.Lumen.Reflections.MaxRoughnessToTrace, r.Tonemapper.Sharpen and r.LensFlareQuality. The look of the hour sets those.
+struct FLine { const TCHAR* Name; const TCHAR* Saver; const TCHAR* Sharp; };
+constexpr FLine Lines[] = {
+    {TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), TEXT("2"), TEXT("8")},
+    {TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), TEXT("2"), TEXT("4")},
+    {TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("1"), nullptr},
+    {TEXT("r.Shadow.Virtual.Clipmap.MinCameraViewportWidth"), nullptr, TEXT("1280")},
+    {TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"), TEXT("0"), nullptr},     // the street in the shop windows
+    {TEXT("r.RayTracing.Culling.Radius"), TEXT("15000"), nullptr},
+    {TEXT("r.RayTracing.Culling.Angle"), TEXT("2"), nullptr},
+    {TEXT("r.Nanite.MaxPixelsPerEdge"), TEXT("2"), nullptr},
+    {TEXT("grass.DensityScale"), TEXT("0.6"), nullptr},                                 // sows the grass anew
+    {TEXT("palm.Map.Wind.Palms"), TEXT("40"), nullptr},                                 // metres; hands every palm in again
+};
+
+struct FKept { IConsoleVariable* Variable; FString Was; };
+struct FRange { float Low = .5f, High = .5f, Start = .5f; };
+
+int32 Chosen = PalmQuality::Off, InForce = PalmQuality::Off;
+bool bByProfile = true;             // nobody asked for a quality by hand, so a profile for stills keeps its own
+bool bLinesHeld = false, bDriving = false, bBroken = false;
+TArray<FKept> Kept;
+
+FRange Range;
+FIntPoint RangeFor = FIntPoint::ZeroValue;
+float Now01 = 0.f;                  // the share now; 0: begin where the range says
+uint64 DrivenSince = 0;             // GFrameCounter
+bool bLookedOnce = false;
+
+uint64 ChangedCount = 0;            // PalmFps::Counted() when the share last changed
+double ChangedAt = 0., FellAt = -100., RoseAt = -100.;
+float Patience = 4.f;               // seconds from a fall to the next try upwards
+
+bool IsAtConsole(const IConsoleVariable& Variable)
+{
+    return (Variable.GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole;
+}
+
+/** Hands the renderer our share. The engine's own judge takes the whole time of a frame to go with the pixels, but here most of it does not, and it would
+ *  fall much too far. Only the drawing into a part of the picture is the engine's: another share needs no new memory while the largest one stays. */
+class FShareState : public IDynamicResolutionState
+{
+public:
+    float Share = .5f, Most = 1.f;
+
+    void ResetHistory() override {}
+    bool IsSupported() const override { return GRHISupportsDynamicResolution; }
+    void SetupMainViewFamily(FSceneViewFamily& Family) override
+    {
+        if (bOn && Family.EngineShowFlags.ScreenPercentage)
+            Family.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(Family, FMath::Min(Share, Most), Most));     // the family deletes it
+    }
+    void SetTemporalUpscaler(const UE::Renderer::Private::ITemporalUpscaler*) override {}      // the rendering thread calls this
+
+protected:
+    DynamicRenderScaling::TMap<float> GetResolutionFractionsApproximation() const override { return Only(FMath::Min(Share, Most)); }
+    DynamicRenderScaling::TMap<float> GetResolutionFractionsUpperBound() const override { return Only(Most); }
+    void SetEnabled(bool bEnable) override { bOn = bEnable; }
+    bool IsEnabled() const override { return bOn; }
+    void ProcessEvent(EDynamicResolutionStateEvent) override {}
+
+private:
+    bool bOn = false;
+
+    static DynamicRenderScaling::TMap<float> Only(float Primary)
+    {
+        DynamicRenderScaling::TMap<float> All;
+        All.SetAll(1.f);
+        All[GDynamicPrimaryResolutionFraction] = Primary;
+        return All;
+    }
+};
+TSharedPtr<FShareState> State;
+
+IConsoleVariable* Mode()
+{
+    static IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
+    return Variable;
+}
+
+int32 Wanted()
+{
+    const int32 Asked = CVarQuality.GetValueOnGameThread();
+    if (Asked >= 0) return FMath::Min<int32>(Asked, PalmQuality::Sharp);
+    if (Chosen == PalmQuality::Off || !bByProfile) return Chosen;
+    static const bool bUsual = []
+    {
+        const FString Profile = UDeviceProfileManager::Get().GetActiveDeviceProfileName();
+        return Profile == TEXT("Mac") || Profile == TEXT("MacEditor");
+    }();
+    return bUsual ? Chosen : int32(PalmQuality::Off);
+}
+
+/** Percent alone would ask too much of a large screen, and lines alone too little of it. */
+FRange RangeOf(int32 Tier, int32 Height)
+{
+    const float One = 1.f / FMath::Max(Height, 1);
+    FRange R;
+    if (Tier == PalmQuality::Saver) R = {FMath::Min(.40f, 432.f * One), FMath::Max(.50f, 540.f * One), .45f};
+    else if (Tier == PalmQuality::Sharp) R = {FMath::Min(.60f, 648.f * One), 1.f, .67f};
+    else R = {FMath::Min(.45f, 486.f * One), FMath::Max(.60f, 648.f * One), .50f};
+    R.Low = FMath::Max(R.Low, .30f);            // the upscaler wants a quarter at least
+    R.High = FMath::Clamp(R.High, R.Low, 1.f);
+    R.Start = FMath::Clamp(R.Start, R.Low, R.High);
+    return R;
+}
+
+void Apply()
+{
+    const int32 Want = Wanted();
+    if (Want == InForce) return;
+    for (const FKept& Each : Kept) if (!IsAtConsole(*Each.Variable)) Each.Variable->Set(*Each.Was, ECVF_SetByCode);
+    Kept.Reset();
+    int32 Skipped = 0;
+    if (Want == PalmQuality::Saver || Want == PalmQuality::Sharp)
+        for (const FLine& Line : Lines)
+        {
+            const TCHAR* const Value = Want == PalmQuality::Saver ? Line.Saver : Line.Sharp;
+            if (!Value) continue;
+            IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(Line.Name);
+            if (!Variable || IsAtConsole(*Variable))
+            {
+                ++Skipped;
+                UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY skips %s: %s"), Line.Name, Variable ? TEXT("set at the console") : TEXT("not there"));
+                continue;
+            }
+            Kept.Add({Variable, Variable->GetString()});
+            Variable->Set(Value, ECVF_SetByCode);
+        }
+    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY tier=%d was=%d set=%d skipped=%d"), Want, InForce, Kept.Num(), Skipped);
+    InForce = Want;
+    RangeFor = FIntPoint::ZeroValue;
+    Now01 = 0.f;
+    Patience = 4.f;
+    PalmCity::Did(TEXT("quality"));
+}
+
+void StartDriving()
+{
+    if (!State)
+    {
+        // The rendering thread asks the engine for the present one, so it has to be done with it before that is let go.
+        State = MakeShared<FShareState>();
+        FlushRenderingCommands();
+        GEngine->ChangeDynamicResolutionStateAtNextFrame(State);
+    }
+    Mode()->Set(2, ECVF_SetByCode);
+    bDriving = true;
+    bLookedOnce = false;
+    DrivenSince = GFrameCounter;
+    PalmCity::Did(TEXT("share on"));
+}
+
+void StopDriving(const TCHAR* Why)
+{
+    if (Mode()) Mode()->Set(0, ECVF_SetByCode);
+    bDriving = false;
+    PalmCity::Did(TEXT("share off"));
+    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY share=fixed why=%s"), Why);
+}
+
+void Change(float To, const PalmFps::FSpan& Span, const TCHAR* Why)
+{
+    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY share=%.2f was=%.2f gpu=%.1f ms=%.1f late=%.0f%% why=%s patience=%.0f"), To, Now01, Span.Gpu, Span.Ms, 100.f * Span.Late, Why, Patience);
+    Now01 = To;
+    ChangedCount = PalmFps::Counted();
+    ChangedAt = FPlatformTime::Seconds();
+}
+
+/** The time of the graphics chip is a fixed part and one that goes with the pixels: about 20 ms for all of 1920x1080 on an M4 Pro. */
+void Steer(const FIntPoint& Size)
+{
+    const uint64 Counted = PalmFps::Counted();
+    if (Counted < ChangedCount) ChangedCount = Counted;         // the meter was off for a while
+    const uint64 Fresh = Counted - ChangedCount;
+    if (Fresh < 24 || Fresh % 6) return;
+
+    const PalmFps::FSpan Span = PalmFps::Last(int32(FMath::Min<uint64>(Fresh - 4, 60)));      // the first ones after a change were begun before it
+    const double Now = FPlatformTime::Seconds();
+    const float Budget = PalmFps::Budget(), Target = .86f * Budget, Slope = 20.f * float(Size.X) * float(Size.Y) / (1920.f * 1080.f);
+    const float Square = Now01 * Now01;
+    // A frame that is late while the chip has time to spare waits for the processor: fewer pixels would not help it.
+    // The time of the chip alone says little: where the rate has a limit it slows itself down until the frame is nearly full.
+    if (Span.Late > .2f && Span.Gpu > .8f * Budget)
+    {
+        if (Now01 <= Range.Low + .005f) return;
+        const float Want = FMath::Sqrt(FMath::Max(Square + (Target - Span.Gpu) / Slope, 0.f));
+        const float To = FMath::Max(Range.Low, FMath::FloorToFloat(100.f * FMath::Clamp(Want, Now01 - .05f, Now01 - .01f) + .01f) * .01f);
+        if (Now - RoseAt < 6.) Patience = FMath::Min(Patience * 2.f, 60.f);     // the last step up was one too many
+        FellAt = Now;
+        Change(To, Span, TEXT("late"));
+        return;
+    }
+    if (Span.Late > .02f || Now01 >= Range.High - .005f || Now - ChangedAt < 1.5 || Now - FellAt < Patience) return;
+    if (Now - FellAt > 90.) Patience = 4.f;
+    const bool bRoom = Span.Gpu < Target - .7f;
+    if (!bRoom && Now - ChangedAt < 10.) return;                // may be only the slowed chip: try one step now and then
+    const float Want = bRoom ? FMath::Sqrt(Square + (Target - Span.Gpu) / Slope) : Now01 + .01f;
+    const float To = FMath::Min(Range.High, FMath::RoundToFloat(100.f * FMath::Clamp(Want, Now01 + .01f, Now01 + .02f)) * .01f);
+    RoseAt = Now;
+    Change(To, Span, bRoom ? TEXT("room") : TEXT("try"));
+}
+}
+
+void PalmQuality::Begin(int32 KeptTier, bool bPlayer)
+{
+    int32 Given = -1;
+    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmQuality="), Given)) bByProfile = false;
+    else Given = bPlayer ? (KeptTier > 0 ? KeptTier : int32(Balanced)) : int32(Off);
+    Chosen = FMath::Clamp<int32>(Given, Off, Sharp);
+    Apply();
+}
+
+void PalmQuality::Tick(const APalmController& Controller)
+{
+    if (!Controller.IsLocalController()) return;
+    Apply();
+    PalmCity::Write(&Controller).Tier = InForce;
+    if (!Drives())
+    {
+        if (bDriving) StopDriving(InForce == Off ? TEXT("off") : TEXT("held"));
+        return;
+    }
+    FIntPoint Size = FIntPoint::ZeroValue;
+    Controller.GetViewportSize(Size.X, Size.Y);
+    if (Size.X <= 0 || Size.Y <= 0) return;
+    if (Size != RangeFor)
+    {
+        RangeFor = Size;
+        Range = RangeOf(InForce, Size.Y);
+        Now01 = Now01 > 0.f ? FMath::Clamp(Now01, Range.Low, Range.High) : Range.Start;
+        ChangedCount = PalmFps::Counted();
+        ChangedAt = FPlatformTime::Seconds();
+        UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY range=%.2f..%.2f share=%.2f window=%dx%d tier=%d"), Range.Low, Range.High, Now01, Size.X, Size.Y, InForce);
+    }
+    if (!bDriving) StartDriving();
+
+    const float Forced = CVarQualityShare.GetValueOnGameThread();
+    const UWorld* const World = Controller.GetWorld();
+    if (Forced > 0.f) Now01 = FMath::Clamp(Forced, .25f, 1.f);
+    else
+    {
+        Now01 = FMath::Clamp(Now01, Range.Low, Range.High);         // a test may have left it outside
+        if (World && !World->IsPaused() && UPalmMapStage::Cover(World) <= 0.f) Steer(Size);
+    }
+    State->Share = Now01;
+    State->Most = FMath::Max(Range.High, Now01);        // another one of these needs new memory, so it stays while the quality and the window do
+
+    if (!bLookedOnce && GFrameCounter > DrivenSince + 120)
+    {
+        bLookedOnce = true;
+        FDynamicResolutionStateInfos Infos;
+        GEngine->GetDynamicResolutionCurrentStateInfos(Infos);
+        if (Infos.Status == EDynamicResolutionStatus::Unsupported || Infos.Status == EDynamicResolutionStatus::Disabled)
+        {
+            bBroken = true;
+            StopDriving(TEXT("the engine does not do it"));
+        }
+        else UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY share=%.2f drawn=%.2f most=%.2f by itself"), Now01,
+            Infos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction], Infos.ResolutionFractionUpperBounds[GDynamicPrimaryResolutionFraction]);
+    }
+}
+
+void PalmQuality::Choose(int32 Tier)
+{
+    Chosen = FMath::Clamp<int32>(Tier, Off, Sharp);
+    bByProfile = false;
+    if (CVarQuality.GetValueOnGameThread() >= 0) CVarQuality->Set(-1, ECVF_SetByConsole);       // the page has the last word
+    Apply();
+}
+
+int32 PalmQuality::Tier()
+{
+    return InForce;
+}
+
+int32 PalmQuality::RateOf(int32 Tier)
+{
+    return Tier == Balanced ? 60 : 30;
+}
+
+void PalmQuality::HoldLines(bool bHold)
+{
+    bLinesHeld = bHold;
+}
+
+bool PalmQuality::CanDrive()
+{
+    return InForce != Off && !bBroken && Mode() && GEngine && GRHISupportsDynamicResolution;
+}
+
+bool PalmQuality::Drives()
+{
+    if (!CanDrive()) return false;
+    if (CVarQualityShare.GetValueOnGameThread() > 0.f) return true;
+    // With a fixed step, for films, the frame times say nothing.
+    return !bLinesHeld && CVarQualityAuto.GetValueOnGameThread() != 0 && !FApp::UseFixedTimeStep();
+}
+
+float PalmQuality::Share()
+{
+    return Now01 > 0.f ? Now01 : RangeOf(InForce, FMath::Max(RangeFor.Y, 1080)).Start;
+}

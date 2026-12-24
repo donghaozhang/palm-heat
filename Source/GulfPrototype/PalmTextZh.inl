@@ -73,6 +73,18 @@
     {TEXT("Enjoy your walk."), TEXT("慢慢逛。")},
     {TEXT("Let's walk together."), TEXT("一起走走吧。")},
     {TEXT("Nice day for a walk."), TEXT("这天气，适合散步。")},
+    // Somebody wants a lift
+    {TEXT("Somebody ahead wants a lift: stop beside them"), TEXT("前面有人招手想搭车，停到 TA 跟前")},
+    {TEXT("Passenger"), TEXT("乘客")},
+    {TEXT("Careful!"), TEXT("慢点开！")},
+    {TEXT("Police? Let me out!"), TEXT("有警察？快放我下去！")},
+    {TEXT("They are gone. Go on!"), TEXT("甩掉了！接着走吧。")},
+    {TEXT("But this isn't the place!"), TEXT("可是还没到地方呀！")},
+    {TEXT("I can't get to your door!"), TEXT("我够不着车门！")},
+    {TEXT("To {0}  ·  {1}  ·  ${2}"), TEXT("送到 {0}  ·  {1}  ·  ${2}")},
+    {TEXT("On time!  +${0}"), TEXT("准时送到！  +${0}")},
+    {TEXT("On time!  +${0}  ·  {1} in a row"), TEXT("准时送到！  +${0}  ·  连续 {1} 单")},
+    {TEXT("Late, but here.  +${0}"), TEXT("来晚了，不过到了。  +${0}")},
     // In the car
     {TEXT("V  ·  View     C  ·  Look back"), TEXT("V  ·  切换视角     C  ·  向后看")},
     {TEXT("V  ·  View"), TEXT("V  ·  切换视角")},

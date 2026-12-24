@@ -59,6 +59,8 @@ float Curve(TConstArrayView<FKnee> Knees, float At)
 float Wave(double Time, double Seconds, double From = 0.) { return float(FMath::Sin(UE_DOUBLE_TWO_PI * (Time / Seconds + From))); }
 }
 
+float UPalmCitySound::Lift() { return CVarLively.GetValueOnGameThread() != 0 ? 1.5f : 1.f; }
+
 void UPalmCitySound::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);

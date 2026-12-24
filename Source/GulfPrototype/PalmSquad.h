@@ -56,6 +56,8 @@ public:
     const AActor* CoverOf(const APalmPed& Man) const;
     /** He has fallen, or somebody else tells him what to do now. */
     void Leave(APalmPed& Man);
+    /** He has just got out of the patrol car: he stands at its door for a while, the gun up, before he looks for a better place. */
+    void Arrives(APalmPed& Man, double Seconds);
     /** He has been hit and still stands. */
     void Hurt(APalmPed& Man);
 

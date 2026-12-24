@@ -52,6 +52,15 @@ const TCHAR* PathOf(int32 Role)
     return nullptr;
 }
 
+// Counted while the game runs: where the tables are empty, a look at their first rows is a constant, and the compiler finds code that is never reached.
+bool HasTable()
+{
+    int32 Streets = 0, Pieces = 0;
+    for (const FLaneRow& Row : Lanes) Streets += Row.Lane >= 0 ? 1 : 0;
+    for (const FPartRow& Row : Parts) Pieces += Row.Path ? 1 : 0;
+    return Streets > 0 && Pieces > 0;
+}
+
 struct FShopName { const TCHAR* Words; FLinearColor Ink, Paper; };
 const FShopName Names[] = {
     {TEXT("LUCKY SUDS LAUNDRY"), {.10f, .85f, 1.f}, {.010f, .025f, .06f}},
@@ -616,7 +625,7 @@ bool UPalmWestEnd::Raise()
     {
     case EStage::Waits:
     {
-        if (Lanes[0].Lane < 0 || !Parts[0].Path)
+        if (!HasTable())
         {
             UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND no table"));
             Stage = EStage::Nothing;

@@ -37,8 +37,10 @@ private:
     friend struct FPalmFightPort; friend struct FPalmCrowdPort;
     friend struct FPalmFightState; friend struct FPalmCrowdState;
     friend struct FPalmPoliceFire;
+    friend struct FPalmPoliceDoor;
     friend class UPalmFare;
     friend class UPalmReact;
+    friend class UPalmDrivers;
     TSharedPtr<FPalmFightState> FightPort;
     TSharedPtr<FPalmCrowdState> CrowdPort;
     TSharedPtr<struct FPalmPoliceFireState> Fire;
@@ -53,6 +55,10 @@ private:
     double QuietUntil = 0.;
     int32 Index = INDEX_NONE, Leg = 0;
     bool bChasing = false, bFollowing = false;
+    bool bAtCar = false;                    // he has a place at the car the player sits in: FPalmPoliceDoor says so
+    int32 CarPlace = INDEX_NONE;            // which one
+    float RoundCar = 0.f;                   // seconds he has been looking for a way to the door
+    float StopsAt = 115.f;                  // that near to Goal he comes to a stop when he is after somebody
     FVector Faces = FVector::ZeroVector;    // what he turns to while he stands, for so long: UPalmReact says it
     float FacesFor = 0.f;
     bool bAsked = false;            // for a lift: UPalmFare tells him where to go

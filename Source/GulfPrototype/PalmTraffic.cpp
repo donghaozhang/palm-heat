@@ -861,10 +861,11 @@ void FPalmTrafficCar::Gather(UWorld& World, FPalmTrafficState& T)
     if (T.Clock < T.NextGather) return;
     T.NextGather = T.Clock + .5;
     T.NearHim = 0;
-    if (GPalmTrafficNight <= 0 || PalmBeachTraffic::RoundCount() == 0 || !T.Player.exists || T.Asleep.Num() > 0 || PalmCity::Dark(&World) < .5f) return;
+    if (PalmBeachTraffic::RoundCount() == 0 || !T.Player.exists) return;
     constexpr float Within = 160.f, Off = 230.f;
+    // Counted also when nothing is done about it: the log line is to tell the one from the other.
     for (const FPalmTrafficState::FCar& Car : T.Cars) T.NearHim += Car.Port->Round != INDEX_NONE && ph::Distance(Car.Car.position, T.Player.position) < Within;
-    if (T.NearHim >= GPalmTrafficNight) return;
+    if (GPalmTrafficNight <= 0 || T.NearHim >= GPalmTrafficNight || T.Asleep.Num() > 0 || PalmCity::Dark(&World) < .5f) return;
     const TArray<TWeakObjectPtr<APalmVehicle>>& Cars = UPalmRoster::Cars(&World);
     for (int32 K = 0, First = T.GatherFrom, Looks = 0; K < Cars.Num() && Looks < 3; ++K)
     {
@@ -1043,10 +1044,10 @@ int32 FPalmTrafficPort::Turns(const APalmVehicle& V, double& OutAway)
     if (V.Kind != EPalmVehicleKind::Car || V.Driver || !V.TrafficPort.IsValid()) return 0;
     const FPalmTrafficCar& Me = *V.TrafficPort;
     if (V.bDeserted || !Me.StruckRoute.IsEmpty()) return 2;
-    if (Me.LastWorldTime < V.CurbUntil) return FMath::Abs(V.Speed) < 15.f ? 2 : 1;      // to the kerb, or at it
-    if (Me.LastWorldTime < Me.LeavesKerb) return -1;
     const int32 Corners = V.Route.Num();
     if (!V.IsInTraffic() || Corners < 3 || !V.Route.IsValidIndex(V.NextStop)) return 0;
+    if (V.CurbUntil > 0. && Me.LastWorldTime < V.CurbUntil) return FMath::Abs(V.Speed) < 15.f ? 2 : 1;      // to the kerb, or at it
+    if (Me.LeavesKerb > 0. && Me.LastWorldTime < Me.LeavesKerb) return -1;
     if (Me.Phase != 0) return Me.Phase == 1 ? 2 : -1;      // back a little, then past it on the left
     const auto Side = [&V, Corners](int32 To) { return FVector2D(V.Route[To % Corners] - V.Route[(To + Corners - 1) % Corners]).GetSafeNormal(); };
     const auto Bend = [&Side](int32 Corner) { const double Turn = FVector2D::CrossProduct(Side(Corner), Side(Corner + 1)); return Turn > .35 ? 1 : Turn < -.35 ? -1 : 0; };

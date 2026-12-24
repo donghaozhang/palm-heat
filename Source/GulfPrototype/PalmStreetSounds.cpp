@@ -236,7 +236,7 @@ void UPalmStreetSounds::Alarms(double Time)
         const APalmVehicle* const Car = Each.Car.Get();
         // Somebody got in, or it is gone: it falls silent.
         // In the film of a fight two of them ten metres away were as loud as the guns and hid the police: now they are about as loud as a siren, and less once they were noticed.
-        const float Loud = FMath::Lerp(1.f, .6f, FMath::SmoothStep(2.f, 4.f, float(Time - Each.From))) * FMath::Max(.3f, PalmSettings::Ambience());
+        const float Loud = FMath::Lerp(1.f, .7f, FMath::SmoothStep(2.f, 4.f, float(Time - Each.From))) * FMath::Max(.3f, PalmSettings::Ambience());
         const bool bOver = Time >= Each.Until || !Car || Car->IsHidden() || Car->GetDriverCharacter() != nullptr;
         if (!bOver && Time >= Each.From && !Each.bBegun)
         {
@@ -244,7 +244,7 @@ void UPalmStreetSounds::Alarms(double Time)
             // It sits on the car: when that is pushed away or driven off, so is the noise.
             if (UAudioComponent* const Voice = UPalmSound::Loop(Car->GetRootComponent(), TEXT("car_alarm")))
             {
-                Voice->SetVolumeMultiplier(.18f * Loud);
+                Voice->SetVolumeMultiplier(.21f * Loud);
                 Voice->SetPitchMultiplier(&Each == &Ringing[0] ? 1.f : .93f);           // two of them never ring as one
                 Voice->Play();
                 Each.Voice = Voice;
@@ -259,8 +259,8 @@ void UPalmStreetSounds::Alarms(double Time)
         }
         UPalmTone* const Tone = Each.Tone.Get();
         if (Tone && Car && Tone->GetAttachParent()) Tone->GetAttachParent()->SetWorldLocation(Car->GetActorLocation() + FVector(0., 0., 80.));
-        if (Tone) Tone->Set(Each.bBegun && !bOver && !Each.Voice.IsValid() ? .08f * Loud : 0.f, &Each == &Ringing[0] ? 0.f : 1.f);
-        if (UAudioComponent* const Voice = Each.Voice.Get(); Voice && !bOver) Voice->SetVolumeMultiplier(.18f * Loud);
+        if (Tone) Tone->Set(Each.bBegun && !bOver && !Each.Voice.IsValid() ? .11f * Loud : 0.f, &Each == &Ringing[0] ? 0.f : 1.f);
+        if (UAudioComponent* const Voice = Each.Voice.Get(); Voice && !bOver) Voice->SetVolumeMultiplier(.21f * Loud);
         else if (Voice)
         {
             Voice->Stop();

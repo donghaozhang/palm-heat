@@ -20,5 +20,6 @@ struct FPalmPoliceCrew
     /** Man gets out of it, on the left (-1) or the right (1). He must not be in sight where he is now. False: no such door, no room, or somebody has just got out there. */
     static bool GetOut(APalmVehicle& Car, APalmPed& Man, float Side);
     static int32 Busy();                                    // so many are getting out at the moment
+    static bool Brought(const APalmPed& Man);               // he has got out of it, and it still stands there
     static void Tick(UWorld& World, double Now);
 };

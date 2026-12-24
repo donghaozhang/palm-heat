@@ -29,11 +29,15 @@ public:
     UFUNCTION(BlueprintPure) EPalmRole GetRole() const { return Role; }
     bool IsOfficer() const { return Role == EPalmRole::Officer || Role == EPalmRole::Swat; }
     bool IsAvailable() const { return Stamina > 0.f; }
+    /** Free to wave for a lift: on his feet, in sight, with nothing else on his mind. */
+    bool MayAsk() const { return IsAvailable() && !bAsked && !bFollowing && FleeLeft <= 0.f && ReplyState == EReplyState::None && !IsHidden() && (Role == EPalmRole::Resident || Role == EPalmRole::Beachgoer); }
+    bool IsAsked() const { return bAsked; }
     FString ContextLabel() const;
 private:
     friend struct FPalmFightPort; friend struct FPalmCrowdPort;
     friend struct FPalmFightState; friend struct FPalmCrowdState;
     friend struct FPalmPoliceFire;
+    friend class UPalmFare;
     TSharedPtr<FPalmFightState> FightPort;
     TSharedPtr<FPalmCrowdState> CrowdPort;
     TSharedPtr<struct FPalmPoliceFireState> Fire;
@@ -48,6 +52,7 @@ private:
     double QuietUntil = 0.;
     int32 Index = INDEX_NONE, Leg = 0;
     bool bChasing = false, bFollowing = false;
+    bool bAsked = false;            // for a lift: UPalmFare tells him where to go
     void Decide(float Step);
     void NextStop();
     void TurnToSpeaker(float DeltaSeconds);

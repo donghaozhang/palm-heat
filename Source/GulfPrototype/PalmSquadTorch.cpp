@@ -30,7 +30,7 @@ struct FTorch
     TWeakObjectPtr<APalmPed> Man;
     FVector Way = FVector::ZeroVector;
     double Free = Throws, Reach = Throws;       // to the first thing in its way, and how far it shines for that
-    float Share = 0.f;
+    float Share = 0.f, Glass = -1.f;            // Glass: how bright its own was set last
     bool bLooked = false, bGoes = false;
 };
 
@@ -241,7 +241,7 @@ void UPalmSquad::Torches(float DeltaSeconds)
         if (!bGlass) continue;
         // Smaller than a head even from the front, or he has a white ball for a face. The bloom of the picture makes it wide enough.
         const double Size = FMath::Lerp(6., 15., double(Blinds)) * FMath::Clamp(Off / 1800., 1., 2.2);
-        Own->SetScalarParameterValue(TEXT("Glow"), Glass);
+        if (FMath::Abs(Glass - T.Glass) > .02f + .06f * Glass) { T.Glass = Glass; Own->SetScalarParameterValue(TEXT("Glow"), Glass); }      // not every frame
         Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + T.Way * 8., FVector(Size / 100.)));
     }
 }

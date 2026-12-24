@@ -1,4 +1,5 @@
 #include "PalmMapBeachLook.h"
+#include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmHotelLobby.h"
 
@@ -259,6 +260,7 @@ struct FKeptDecal
 };
 
 #include "PalmReferenceDay.inl"
+#include "PalmWeatherLook.inl"
 
 struct FLook
 {
@@ -279,6 +281,9 @@ struct FLook
     TArray<FString> DecalNames;
     float DecalOpacity = -1.f, DecalRoughness = -1.f;
     TUniquePtr<FReferenceDay> Reference;
+    TUniquePtr<FLookLive> Live;         // what the weather's clock has changed on the look that is on; gone with it
+    bool bByName = false;               // somebody asked for a preset by name: the clock keeps its hands off
+    float WetWalk = -1.f, WetDecal = -1.f;
     bool bAllowReference = false;
 };
 FLook GLook;
@@ -598,6 +603,8 @@ void Apply(FLook& L, const TCHAR* Why)
 void PutBack(FLook& L, const TCHAR* Why, bool bSay)
 {
     int32 Count = 0, Gone = 0;
+    L.Live.Reset();
+    L.WetWalk = L.WetDecal = -1.f;
     if (L.Reference)
     {
         L.Reference->Restore();
@@ -731,6 +738,7 @@ FAutoConsoleCommandWithWorldAndArgs CmdLookPreset(TEXT("palm.Map.Look.Preset"),
         }
         if (L.bApplied) PutBack(L, TEXT("another preset"), false);
         L.Preset = Found->Name;
+        L.bByName = true;
         Follow(L, TEXT("console: palm.Map.Look.Preset"));
     }));
 
@@ -833,4 +841,140 @@ bool FPalmBeachLook::IsReferenceDay(const UWorld* World)
 bool FPalmBeachLook::IsReferenceNight(const UWorld* World)
 {
     return GLook.Reference && GLook.Reference->Daylight <= .5f && World && GLook.World.Get() == World;
+}
+
+bool FPalmBeachLook::Follows(const UWorld* World)
+{
+    const FLook& L = GLook;
+    return World && L.World.Get() == World && L.bApplied && L.Reference && !L.bByName && L.Preset.Equals(HeadText(TEXT("Clock"), TEXT("")), ESearchCase::IgnoreCase);
+}
+
+bool FPalmBeachLook::Blend(UWorld& World, const TCHAR* From, const TCHAR* To, float Share, const FPalmLookMods& Mods, float DeltaSeconds)
+{
+    if (!Follows(&World)) return false;
+    FLook& L = GLook;
+    if (!L.Live) L.Live = MakeUnique<FLookLive>();
+    if (!L.Live->Step(World, *L.Reference, L.Volumes, From, To, Share, Mods, DeltaSeconds)) return false;
+    const int32 Dark = L.Reference->Daylight <= .5f ? 1 : 0;
+    if (Dark != L.Live->Dark)
+    {
+        // How small a lamp is left out: by day more of them than at night. The numbers are those of the two presets.
+        const bool bFirst = L.Live->Dark < 0;
+        L.Live->Dark = Dark;
+        const FLookPreset* Preset = GLookSections.Find(Dark ? HeadText(TEXT("Dark"), TEXT("")) : L.Preset);
+        const FString* Line = Preset ? LookText(*Preset, TEXT("ConsoleLamps")) : nullptr;
+        FString Name, Value;
+        if ((Dark || !bFirst) && Line && Line->Split(TEXT(" "), &Name, &Value)) SetConsole(L, Name.TrimStartAndEnd(), Value.TrimStartAndEnd());
+    }
+    return true;
+}
+
+bool FPalmBeachLook::Settle(UWorld& World)
+{
+    FLook& L = GLook;
+    const FLookPreset* Clock = GLookSections.Find(HeadText(TEXT("Clock"), TEXT("")));
+    if (L.World.Get() != &World || !L.bNight || !L.Level.IsValid() || !L.bWanted || !L.bAllowReference || !Clock) return false;
+    if (L.bApplied) PutBack(L, TEXT("the weather begins with the evening"), false);
+    L.Preset = Clock->Name;
+    L.BeforeDark.Reset();
+    L.bByName = false;
+    Apply(L, TEXT("the weather begins with the evening"));
+    return L.bApplied;
+}
+
+float FPalmBeachLook::Daylight(const UWorld* World)
+{
+    return World && GLook.World.Get() == World && GLook.Reference ? GLook.Reference->Daylight : 1.f;
+}
+
+void FPalmBeachLook::Console(UWorld& World, const TCHAR* Name, const FString& Value)
+{
+    if (GLook.World.Get() == &World && GLook.bApplied) SetConsole(GLook, Name, Value);
+}
+
+FString FPalmBeachLook::BlendStatus(const UWorld* World)
+{
+    const FLook& L = GLook;
+    if (!World || L.World.Get() != World || !L.Live || !L.Reference) return TEXT("look=untouched");
+    const FLookLive& V = *L.Live;
+    float Pitch = 0.f, Sun = 0.f;
+    if (L.Reference->LiveSuns.Num())
+        if (const UDirectionalLightComponent* Light = L.Reference->LiveSuns[0].Get()) { Pitch = float(Light->GetComponentRotation().Pitch); Sun = Light->Intensity; }
+    return FString::Printf(TEXT("look=%s>%s share=%.2f daylight=%.2f sun_pitch=%.1f sun=%.2f sky_picture=%d turns=%d swaps=%d lamp_rounds=%d lamps=%d lamp_share=%.2f"),
+        *V.From, *V.To, V.Share, V.Daylight, Pitch, Sun, V.DomeShown, V.Turns, V.Swaps, V.Rounds, L.Reference->LampOrder.Num(), V.LampRound);
+}
+
+bool FPalmBeachLook::SetNumber(UWorld& World, const FString& Preset, const FString& Key, const FString& Value)
+{
+    FLookPreset* Found = GLook.World.Get() == &World ? GLookSections.Find(Preset) : nullptr;
+    if (!Found) return false;
+    Found->Lines.Emplace(Key, Value);
+    if (GLook.Live)
+    {
+        GLook.Live->Read.Reset();
+        GLook.Live->Share = -1.f;
+    }
+    return true;
+}
+
+int32 FPalmBeachLook::LampCount(const UWorld* World)
+{
+    return World && GLook.World.Get() == World && GLook.Reference ? GLook.Reference->LampOrder.Num() : 0;
+}
+
+bool FPalmBeachLook::LampAt(const UWorld* World, int32 Index, FLampSeen& Out)
+{
+    if (Index < 0 || Index >= LampCount(World)) return false;
+    Out.Light = GLook.Reference->LampOrder[Index];
+    const FReferenceDay::FLamp* Lamp = GLook.Reference->Lamps.Find(Out.Light);
+    Out.Own = Lamp ? Lamp->Own : 0.f;
+    return Lamp && Out.Light.IsValid();
+}
+
+void FPalmBeachLook::Wet(UWorld& World, float Share, bool bGround)
+{
+    FLook& L = GLook;
+    if (L.World.Get() != &World || !L.bApplied || !L.Reference) return;
+    if (const float Goal = Share > .01f ? Share : 0.f; FMath::Abs(L.WetDecal - Goal) > .02f || (Goal == 0.f && L.WetDecal > 0.f))
+    {
+        L.WetDecal = Goal;
+        if (L.DecalOpacity >= 0.f)
+            for (const FKeptDecal& Kept : L.Decals)
+                if (UMaterialInstanceDynamic* Ours = Kept.Ours.Get()) Ours->SetScalarParameterValue(TEXT("Opacity"), FMath::Lerp(L.DecalOpacity, 1.f, Goal));
+    }
+    const float Walk = bGround && Share > .01f ? Share : 0.f;
+    if (FMath::Abs(L.WetWalk - Walk) <= .02f && !(Walk == 0.f && L.WetWalk > 0.f)) return;
+    if (L.WetWalk < 0.f && Walk == 0.f) return;
+    L.WetWalk = Walk;
+    // The few materials all roads and walks of the map share, made when the look was laid on.
+    const FDetailGround& G = L.Reference->Ground;
+    for (const auto& Pair : G.Ground)
+    {
+        UMaterialInstanceDynamic* Ours = Pair.Value.Get();
+        const UMaterialInterface* Parent = Pair.Key.Get();
+        if (!Ours || !Parent) continue;
+        const FString Name = Parent->GetName();
+        if (Name == TEXT("MI_Ocean")) continue;
+        const bool bRoad = Name.Contains(TEXT("RoadAsphalt"));
+        if (!bRoad || Name.Contains(TEXT("MI_RoadAsphalt_Light_WT")))
+        {
+            const float K = (bRoad ? G.RoadAlbedo : G.WalkAlbedo) * FMath::Lerp(1.f, .62f, Walk);
+            Ours->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(K, K, K, 1.f));
+        }
+        if (bRoad) Ours->SetScalarParameterValue(TEXT("Vertex Roughness Multiply"), G.RoadRoughness * FMath::Lerp(1.f, .3f, Walk));
+        else
+        {
+            Ours->SetScalarParameterValue(TEXT("Normal Intensity"), G.WalkNormal * FMath::Lerp(1.f, .5f, Walk));
+            Ours->SetScalarParameterValue(TEXT("Detail Normal Intensity"), G.WalkNormal * FMath::Lerp(1.f, .5f, Walk));
+        }
+    }
+}
+
+void FPalmBeachLook::Puddles(const UWorld* World, const FVector& Near, float Within, TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& Out)
+{
+    Out.Reset();
+    if (!World || GLook.World.Get() != World || !GLook.Reference) return;
+    for (const FKeptDecal& Kept : GLook.Decals)
+        if (const UDecalComponent* Decal = Kept.Decal.Get(); Decal && Kept.Ours.IsValid() && FVector::DistSquared(Decal->GetComponentLocation(), Near) < double(Within) * Within)
+            Out.Add(Kept.Ours);
 }

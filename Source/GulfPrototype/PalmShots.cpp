@@ -43,15 +43,16 @@ float Wide(double Away, bool bCar)
     return float(FMath::RadiansToDegrees(2. * FMath::Atan((bCar ? 780. : 330.) / FMath::Max(100., Away))));
 }
 
-// The gutter beside the road: no plants grow there and nobody has put a table there, and a parked car has a body that the rays find.
+// The gutter: the road as the traffic knows it ends some way before the kerb. No plants grow there and nobody has put a table there, and a parked car has a
+// body that the rays find.
 bool Gutter(const FVector& From, const FVector& Aside, double Nearest, double Farthest, FVector& Out)
 {
     if (!PalmBeachTraffic::Active()) return false;
-    for (double Off = Nearest; Off <= Farthest; Off += 60.)
+    for (double Off = Nearest; Off <= Farthest; Off += 40.)
     {
         const FVector P = From + Aside * Off;
         double Outside = 0.;
-        if (PalmBeachTraffic::OnCarriageway(P.X, P.Y, &Outside) || Outside < 20. || Outside > 120.) continue;
+        if (PalmBeachTraffic::OnCarriageway(P.X, P.Y, &Outside) || Outside < 15. || Outside > 60.) continue;
         Out = P;
         return true;
     }
@@ -99,7 +100,7 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
 
     if (bMoves && !Is(TEXT("turn")))        // while he turns nobody knows where he will be
     {
-        if (Wanted(EKind::Kerb)) for (const double Side : {Hand, -Hand})
+        if (Wanted(EKind::Kerb)) for (const double Side : {Hand, -Hand, Hand, -Hand})       // each time at another distance: a car may stand at the first
             Stand(EKind::Kerb, bCar ? FMath::Clamp(Speed * FMath::FRandRange(2., 3.), 1500., 4500.) : FMath::FRandRange(650., 1300.),
                 bCar ? FMath::FRandRange(700., 1300.) : FMath::FRandRange(180., 420.), Side, FMath::FRandRange(45., 160.), 17.f, 58.f, .004f, .5f, 9.f);
         if (Wanted(EKind::Tele))

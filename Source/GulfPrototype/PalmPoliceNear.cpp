@@ -899,7 +899,28 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
 bool FPalmPoliceNear::Wreck(const APalmVehicle& W) { return Law::On() && W.IsHidden() && W.ModelId == TEXT("SwatTruck"); }
 bool FPalmPoliceNear::CarAlone() { return Law::On() && Law::GCar.IsValid() && Law::GCar->bPatrolUnit; }
 
+bool FPalmPoliceNear::LawOn() { return Law::On(); }
+APalmVehicle* FPalmPoliceNear::Unit(bool bTruck) { return !bTruck ? Law::GCar.Get() : GPalmPoliceSwat != 0 ? GPalmPoliceSwatUnit.Get() : nullptr; }
+bool FPalmPoliceNear::Knows(const APawn& Him, FVector& Where)
+{
+    Where = WhereHeIs(Him);
+    return !LostHim(Him.GetWorld());
+}
+bool FPalmPoliceNear::SeenAt(UWorld& World, const APlayerController& PC, const APalmVehicle& V, const FVector& Centre, float Yaw)
+{
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceSeen), false, &V);
+    if (const APawn* const Pawn = PC.GetPawn()) Query.AddIgnoredActor(Pawn);
+    if (const APalmController* const Palm = Cast<APalmController>(&PC)) if (const AGulfCharacter* const Hero = Palm->GetHero()) Query.AddIgnoredActor(Hero);
+    return Seen(World, FView::Of(PC), V, Centre, Yaw, Query);
+}
+
 void FPalmPoliceNear::Leave(APalmVehicle& V)
+{
+    DriveOff(V);
+    Law::GLeft[V.ModelId == TEXT("SwatTruck") ? 0 : 1] = &V;
+}
+
+void FPalmPoliceNear::DriveOff(APalmVehicle& V)
 {
     V.bPatrolUnit = V.bResponding = false; V.Throttle = V.Steering = 0.f; V.RoadWaypoint = FVector::ZeroVector;
     FPalmPoliceCrew::Go(V);
@@ -922,7 +943,6 @@ void FPalmPoliceNear::Leave(APalmVehicle& V)
         }
     if (V.Route.Num() < 3) V.Route.Reset();
     V.SetActorTickEnabled(true);
-    Law::GLeft[V.ModelId == TEXT("SwatTruck") ? 0 : 1] = &V;
     UE_LOG(LogTemp, Display, TEXT("PALM_LAW leaves unit=%s id=%s lane=%d corners=%d at (%.0f,%.0f) t=%.3f"), *V.GetName(), *V.ModelId, I, V.Route.Num(), Here.X, Here.Y, V.GetWorld()->GetTimeSeconds());
 }
 

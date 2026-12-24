@@ -22,6 +22,9 @@ namespace
 int32 GCrashFx = 1;
 FAutoConsoleVariableRef CVarCrashFx(TEXT("palm.CrashFx"), GCrashFx,
     TEXT("1 = crashes throw sparks, glass, flakes of paint and pieces that stay on the road, and broken cars steam, leak and burn; 0 = none of it."), ECVF_Default);
+int32 GCarDents = 1;
+FAutoConsoleVariableRef CVarCarDents(TEXT("palm.CarDents"), GCarDents,
+    TEXT("1 = dents are of sheet metal: a post cuts a notch, a wall pushes the nose in, the bonnet buckles behind it, light blows show; 0 = as before, smooth dishes with ripples."), ECVF_Default);
 
 // The furniture of the streets by its roles, as PalmWestEnd has it: 5 is a hydrant.
 struct FPipeRow { int32 Role; const TCHAR* Path; };
@@ -135,6 +138,8 @@ UStaticMesh* TornPiece(UObject* Outer, UMaterialInterface* Skin, int32 Seed, dou
 }
 
 int32 UPalmCrashFx::Lifted = 0;
+
+bool UPalmCrashFx::Folds() { return GCarDents != 0; }
 
 UPalmCrashFx* UPalmCrashFx::In(const UObject* Context)
 {
@@ -328,6 +333,44 @@ void UPalmCrashFx::Sparks(const FVector& At, const FVector& Way, float Pace, flo
     }
 }
 
+float UPalmCrashFx::Reach(const FVector& At, const FVector& Normal, const AActor* Car) const
+{
+    if (Near(At) <= .02f) return 0.f;
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Normal).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCrashFx), false, Car);
+    float Out = 28.f;
+    for (const double Off : { 60., -60., 150., -150. })
+    {
+        FHitResult Behind;
+        const FVector Start = At + Side * Off + Normal * 45.;
+        if (GetWorld()->LineTraceSingleByChannel(Behind, Start, Start - Normal * 110., ECC_Visibility, Query)) Out = FMath::Max(Out, float(FMath::Abs(Off)) + 35.f);
+    }
+    return Out;
+}
+
+void UPalmCrashFx::Face(APalmVehicle& Car, int32 Zone, float Narrow, float Shot, float Share)
+{
+    if (Zone < 0 || Zone > 3) return;
+    FVector2f& Known = Mark(Car).Faces[Zone];
+    Known = FMath::Lerp(Known, FVector2f(FMath::Clamp(Narrow, 0.f, 1.f), FMath::Clamp(Shot, 0.f, 1.f)), FMath::Clamp(Share, 0.f, 1.f));
+    if (Shot <= 0.f && Folds()) UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX dent car=%s zone=%d narrow=%.2f shot=%.2f new=%.2f"), *Car.GetName(), Zone, Known.X, Known.Y, Share);
+}
+
+void UPalmCrashFx::Faces(const APalmVehicle& Car, FVector2f (&Out)[4]) const
+{
+    if (const FMarked* Known = MarkedList.FindByPredicate([&Car](const FMarked& Each) { return Each.Car.Get() == &Car; }))
+        for (int32 I = 0; I < 4; ++I) Out[I] = Known->Faces[I];
+}
+
+void UPalmCrashFx::Press(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, const FVector& Way, float Deep)
+{
+    FHurt* H = Folds() && Deep > 1.f && Near(Car.GetActorLocation()) > .02f && !UPalmCarWreck::Reshaped(Car) ? Of(&Car, Model, Size) : nullptr;
+    if (!H) return;
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX lean car=%s cm=%.0f"), *Car.GetName(), Deep);
+    H->PressWay = Way; H->PressAt = Car.GetActorLocation();
+    H->Deep = FMath::Min(Deep, 75.f);
+}
+
 void UPalmCrashFx::Blow(const FPalmBlow& Hit)
 {
     const float Close = Near(Hit.At);
@@ -338,16 +381,9 @@ void UPalmCrashFx::Blow(const FPalmBlow& Hit)
     GroundRound(Hit.At + Hit.Normal * 30., From.Ground);
     const float Floor = From.Ground.Num() ? float(From.Ground[0].Z) : float(Hit.At.Z - 60.);
 
-    // How far does it reach to both sides? Pieces fly past a post and come back from a wall.
+    // Pieces fly past a post and come back from a wall.
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Hit.Normal).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCrashFx), false, Hit.Car);
-    for (const double Off : { 60., -60., 150., -150. })
-    {
-        FHitResult Behind;
-        const FVector Start = Hit.At + Side * Off + Hit.Normal * 45.;
-        if (GetWorld()->LineTraceSingleByChannel(Behind, Start, Start - Hit.Normal * 110., ECC_Visibility, Query)) From.Wall = FMath::Max(From.Wall, float(FMath::Abs(Off)) + 35.f);
-    }
-    From.Wall = FMath::Max(From.Wall, 28.f);
+    From.Wall = FMath::Max(Hit.Wall, 28.f);
 
     const auto Some = [this, Close](float Value) { return FMath::FloorToInt32(Value * Close + Rng.FRand()); };
     const bool bEnd = Hit.Zone < 2, bNose = Hit.Zone == 0;
@@ -450,8 +486,10 @@ UPalmCrashFx::FHurt* UPalmCrashFx::Of(AActor* Car, USceneComponent* Model, const
     {
         if (HurtList.Num() >= 14)
         {
+            // One that leans on what it has hit would be seen to jump back.
+            const auto Worth = [](const FHurt& Each) { return Each.Age - (Each.Pressed > 1.f ? 1.e4f : 0.f); };
             int32 Oldest = 0;
-            for (int32 I = 1; I < HurtList.Num(); ++I) if (HurtList[I].Age > HurtList[Oldest].Age) Oldest = I;
+            for (int32 I = 1; I < HurtList.Num(); ++I) if (Worth(HurtList[I]) > Worth(HurtList[Oldest])) Oldest = I;
             Drop(Oldest);
         }
         H = &HurtList.AddDefaulted_GetRef();
@@ -470,6 +508,16 @@ UPalmCrashFx::FMarked& UPalmCrashFx::Mark(APalmVehicle& Car)
     return M;
 }
 
+void UPalmCrashFx::FMarked::Clean() const
+{
+    for (const FCoat& Coat : Coats)
+        if (UMaterialInstanceDynamic* Skin = Coat.Skin.Get())
+        {
+            Skin->SetVectorParameterValue(TEXT("Car Paint Color"), Coat.Paint);
+            for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], Coat.Dull[K]);
+        }
+}
+
 void UPalmCrashFx::Watch()
 {
     const double Now = GetWorld()->GetTimeSeconds();
@@ -484,12 +532,7 @@ void UPalmCrashFx::Watch()
         const FVector Was = M.At;
         M.At = Car->GetActorLocation();
         if (FVector::DistSquared2D(M.At, Was) < FMath::Square(Far) || !UPalmCarWreck::Mend(*Car)) continue;
-        for (const FCoat& Coat : M.Coats)
-            if (UMaterialInstanceDynamic* Skin = Coat.Skin.Get())
-            {
-                Skin->SetVectorParameterValue(TEXT("Car Paint Color"), Coat.Paint);
-                for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], Coat.Dull[K]);
-            }
+        M.Clean();
         if (const int32 K = HurtList.IndexOfByPredicate([Car](const FHurt& Each) { return Each.Car.Get() == Car; }); K != INDEX_NONE) Drop(K);
         UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX mended car=%s jump_m=%.0f coats=%d"), *Car->GetName(), FVector::Dist2D(M.At, Was) / 100., M.Coats.Num());
         MarkedList.RemoveAtSwap(I);
@@ -949,17 +992,24 @@ void UPalmCrashFx::PutBack(const AActor& Car)
     if (USceneComponent* Model = H->Model.Get()) Model->SetRelativeTransform(H->Base);
 }
 
-/** The blast throws the body up from its wheels, tips it away from itself and lets it fall into its springs. */
+/** The blast throws the body up from its wheels, tips it away from itself and lets it fall into its springs. A crash moves it on into its own dent. */
 void UPalmCrashFx::Hop(FHurt& H, USceneComponent& Model, float Dt)
 {
-    if (H.Hop > .05f || FMath::Abs(H.HopV) > 1.f || FMath::Abs(H.Tip) > .05f || FMath::Abs(H.TipV) > .5f)
+    if (H.Deep > 0.f)
+    {
+        // Once the car gets away from there, the body finds back to its hull on the first two metres.
+        const float Want = H.Deep * (1.f - FMath::SmoothStep(10.f, 90.f + 2.4f * H.Deep, float(FVector::Dist2D(H.Was, H.PressAt))));
+        H.Pressed = FMath::FInterpTo(H.Pressed, Want, Dt, Want > H.Pressed ? 26.f : 9.f);
+        if (Want <= .1f && H.Pressed < .2f) H.Deep = H.Pressed = 0.f;
+    }
+    if (H.Hop > .05f || FMath::Abs(H.HopV) > 1.f || FMath::Abs(H.Tip) > .05f || FMath::Abs(H.TipV) > .5f || H.Pressed > .1f)
     {
         if (!H.bLaid) { H.Base = Model.GetRelativeTransform(); H.bLaid = true; ++Lifted; }
         H.HopV -= 980.f * Dt; H.Hop += H.HopV * Dt;
         if (H.Hop < 0.f) { H.Hop = 0.f; H.HopV = H.HopV < -60.f ? -.26f * H.HopV : 0.f; }
         const int32 Steps = FMath::Clamp(FMath::CeilToInt32(Dt / .017f), 1, 8);
         for (int32 I = 0; I < Steps; ++I) { H.TipV += (-120.f * H.Tip - 7.f * H.TipV) * Dt / Steps; H.Tip += H.TipV * Dt / Steps; }
-        Model.SetRelativeTransform(FTransform(H.Base.GetRotation() * FQuat(H.TipAbout, FMath::DegreesToRadians(H.Tip)), H.Base.GetLocation() + FVector(0., 0., H.Hop), H.Base.GetScale3D()));
+        Model.SetRelativeTransform(FTransform(H.Base.GetRotation() * FQuat(H.TipAbout, FMath::DegreesToRadians(H.Tip)), H.Base.GetLocation() + H.Base.GetRotation().RotateVector(H.PressWay) * double(H.Pressed) + FVector(0., 0., H.Hop), H.Base.GetScale3D()));
     }
     else if (H.bLaid)
     {
@@ -1002,7 +1052,7 @@ void UPalmCrashFx::Cars(float Dt)
         H.Was = Here;
 
         Hop(H, *Model, Dt);
-        if (H.Age > 150.f && H.Burn <= 0.f) { Drop(I); continue; }
+        if (H.Age > 150.f && H.Burn <= 0.f && H.Pressed <= .1f) { Drop(I); continue; }
         if (Car->IsHidden()) continue;
         H.Burn = FMath::Max(0.f, H.Burn - Dt);
         const double Away = Cam ? FVector::Dist(Here, Cam->GetCameraLocation()) : 1.e6;
@@ -1076,10 +1126,17 @@ void UPalmCrashFx::Tick(float Dt)
         if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0 && Jets.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
         while (HurtList.Num()) Drop(HurtList.Num() - 1);
         while (Jets.Num()) StandUp(Jets.Num() - 1);
+        for (const FMarked& M : MarkedList) M.Clean();
         SlideList.Reset(); Fires.Reset(); MarkedList.Reset();
         for (FPool& Pool : Pools) { for (FChip& C : Pool.Chips) C.State = 0; Pool.bStale = true; }
         for (const auto& Puddle : Puddles) if (Puddle.IsValid()) Puddle->DestroyComponent();
         Puddles.Reset();
+    }
+    if (FoldsWere != int32(Folds()))
+    {
+        if (FoldsWere >= 0) for (const FMarked& M : MarkedList) if (APalmVehicle* Car = M.Car.Get()) UPalmCarWreck::Redraw(*Car);
+        FoldsWere = Folds();
+        if (!Folds()) for (FHurt& H : HurtList) H.PressAt = FVector(1.e9);      // it eases back from where it leans
     }
     Watch();
     Slides(Dt);

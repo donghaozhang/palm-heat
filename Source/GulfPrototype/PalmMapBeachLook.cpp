@@ -898,6 +898,16 @@ float FPalmBeachLook::Daylight(const UWorld* World)
     return World && GLook.World.Get() == World && GLook.Reference ? GLook.Reference->Daylight : 1.f;
 }
 
+float FPalmBeachLook::EyeHome(const UWorld* World)
+{
+    return World && GLook.World.Get() == World && GLook.Live ? GLook.Live->Home : FLookNumbers::UsualHome(Daylight(World));
+}
+
+float FPalmBeachLook::InLobby(const UWorld* World)
+{
+    return World && GLook.World.Get() == World && GLook.Reference ? GLook.Reference->LobbySeen : 0.f;
+}
+
 bool FPalmBeachLook::Knows(const TCHAR* Preset)
 {
     if (!GLookRead) ReadLook();

@@ -157,7 +157,8 @@ void UPalmFarLights::Put(UStaticMesh* Mesh, int32 Glow, int32 Step, const TArray
     const int32 Far = FMath::RoundToInt32(Steps[Step].Far * 100.f);
     Many->SetMaterial(0, Skin(Glow, Step));
     Many->SetCullDistances(Far - 100, Far);
-    Many->InstanceMinDrawDistance = FMath::RoundToInt32(Steps[Step].Near * 100.f);
+    // Every step begins a little before the last one ends, for the pieces of a sleeve are measured one by one. It covers what it takes over from.
+    Many->InstanceMinDrawDistance = FMath::RoundToInt32(Steps[Step].Near * 100.f) - (Step > 0 ? 150 : 0);
     // The pieces of a sleeve would each sway round their own foot. They begin where the palms stand still.
     Many->SetEvaluateWorldPositionOffset(Step < Ribbons);
     Many->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt32(Wind));

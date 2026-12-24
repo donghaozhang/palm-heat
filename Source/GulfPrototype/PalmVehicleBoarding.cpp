@@ -888,22 +888,27 @@ void APalmVehicle::SeatRider(ACharacter* Character)
     Rider->RefreshBoneTransforms();
 }
 
-bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, ACharacter& Who)
+bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, ACharacter& Who, bool bAtWheel)
 {
     Gone();
     USkeletalMeshComponent* Source = Appearance(&Who);
     const FSeat* Anchors = FindSeat(Model);
-    if (!Source || !Source->GetSkeletalMeshAsset() || !Anchors || Anchors->Pelvis.Y > -10.) return false;       // a seat in the middle has none beside it
+    if (!Source || !Source->GetSkeletalMeshAsset() || !Anchors || (!bAtWheel && Anchors->Pelvis.Y > -10.)) return false;       // a seat in the middle has none beside it
     OnActor = Source->GetComponentTransform().GetRelativeTransform(Who.GetActorTransform());
 
-    // Where he sits: the driver's place on the other side, with the hands on the knees.
+    // Where he sits: the driver's place, or the one on the other side with the hands on the knees.
     const auto Other = [](const FVector& P) { return FVector(P.X, -P.Y, P.Z); };
-    UPoseableMeshComponent* Sitting = SitDown(Car, Root, *Source, Other(Anchors->Pelvis), Anchors->TrunkLean, TEXT("SeatedGuest"));
-    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), Other(Anchors->RightFoot), FVector(1, -.32, .14));
-    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), Other(Anchors->LeftFoot), FVector(1, .32, .14));
+    UPoseableMeshComponent* Sitting = SitDown(Car, Root, *Source, bAtWheel ? Anchors->Pelvis : Other(Anchors->Pelvis), Anchors->TrunkLean, bAtWheel ? TEXT("SeatedStranger") : TEXT("SeatedGuest"));
+    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), FVector(1, -.32, .14));
+    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), FVector(1, .32, .14));
+    if (bAtWheel)       // there are several of them, behind dark glass
+    {
+        Sitting->SetCastShadow(false);
+        Sitting->SetVisibleInRayTracing(false);
+    }
     const auto At = [Sitting](FName Bone) { return Sitting->GetRelativeTransform().TransformPosition(Sitting->GetBoneTransformByName(Bone, EBoneSpaces::ComponentSpace).GetLocation()); };
-    PlaceLimb(Sitting, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), FMath::Lerp(At(TEXT("thigh_l")), At(TEXT("calf_l")), .55) + FVector(0, 0, 11), FVector(-.4, -1, -.25));
-    PlaceLimb(Sitting, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), FMath::Lerp(At(TEXT("thigh_r")), At(TEXT("calf_r")), .55) + FVector(0, 0, 11), FVector(-.4, 1, -.25));
+    PlaceLimb(Sitting, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), bAtWheel ? Anchors->LeftHand : FMath::Lerp(At(TEXT("thigh_l")), At(TEXT("calf_l")), .55) + FVector(0, 0, 11), FVector(-.4, -1, -.25));
+    PlaceLimb(Sitting, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), bAtWheel ? Anchors->RightHand : FMath::Lerp(At(TEXT("thigh_r")), At(TEXT("calf_r")), .55) + FVector(0, 0, 11), FVector(-.4, 1, -.25));
     Sitting->RefreshBoneTransforms();
     Body = Sitting;
     Seat = Sitting->GetRelativeTransform();
@@ -935,12 +940,25 @@ void FPalmGuest::Pose(float In)
 {
     UPoseableMeshComponent* Sitting = Body.Get();
     if (!Sitting || Sitting->BoneSpaceTransforms.Num() != Stood.Num() || Sat.Num() != Stood.Num()) return;
-    // Over the sill, then down into the seat. The leg by the seat goes first, the one by the street last.
-    FTransform Sill = Mix(Door, Seat, .49f);
-    Sill.AddToTranslation(FVector(-4., 8., -11.));
-    Sitting->SetRelativeTransform(In < .5f ? Mix(Door, Sill, Ramp(In, 0.f, .5f)) : Mix(Sill, Seat, Ramp(In, .5f, 1.f)));
+    if (In < 1.f && !Sitting->CastShadow)       // out from behind the glass
+    {
+        Sitting->SetCastShadow(true);
+        Sitting->SetVisibleInRayTracing(true);
+    }
+    // Over the sill, then down into the seat by that door, and across to the other one if that is where he sits. The leg by the seat goes first, the one by the
+    // street last.
+    const bool bLeftDoor = Door.GetLocation().Y < 0.;
+    const double Across = Door.GetLocation().Y * Seat.GetLocation().Y < 0. ? -2. * Seat.GetLocation().Y : 0.;
+    FTransform By = Seat;
+    By.AddToTranslation(FVector(0., Across, 0.));
+    FTransform Sill = Mix(Door, By, .49f);
+    Sill.AddToTranslation(FVector(-4., bLeftDoor ? -8. : 8., -11.));
+    FTransform Root = In < .5f ? Mix(Door, Sill, Ramp(In, 0.f, .5f)) : Mix(Sill, By, Ramp(In, .5f, 1.f));
+    Root.AddToTranslation(FVector(0., -Across * Ramp(In, .7f, 1.f), 0.));
+    Sitting->SetRelativeTransform(Root);
     const float Weights[] = {Ramp(In, .05f, .96f), Ramp(In, .01f, .62f), Ramp(In, .35f, .95f), Ramp(In, .18f, .83f), Ramp(In, .27f, .99f)};
-    for (int32 Bone = 0; Bone < Stood.Num(); ++Bone) Sitting->BoneSpaceTransforms[Bone].Blend(Stood[Bone], Sat[Bone], Weights[Limbs[Bone]]);
+    const int32 Which[] = {0, bLeftDoor ? 2 : 1, bLeftDoor ? 1 : 2, bLeftDoor ? 4 : 3, bLeftDoor ? 3 : 4};
+    for (int32 Bone = 0; Bone < Stood.Num(); ++Bone) Sitting->BoneSpaceTransforms[Bone].Blend(Stood[Bone], Sat[Bone], Weights[Which[Limbs[Bone]]]);
     Sitting->MarkRefreshTransformDirty();
     Sitting->RefreshBoneTransforms();
     const float Duck = FMath::Sin(FMath::Clamp(In, 0.f, 1.f) * PI);
@@ -988,6 +1006,14 @@ bool APalmVehicle::SelectDoor(ACharacter* Character, float Preferred, FVector& O
         return true;
     }
     return false;
+}
+
+FVector APalmVehicle::DriversDoor() const
+{
+    const FSeat* const Seat = FindSeat(ModelId);
+    const float Side = Seat && Seat->Pelvis.Y > 0 ? 1.f : -1.f;
+    const float DoorX = !Seat ? 0.f : Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X) - 12.f;
+    return ModelRoot->GetComponentTransform().TransformPosition(FVector(DoorX, Side * Dimensions.Y * .5f, 0.));
 }
 
 bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
@@ -1101,7 +1127,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     Character->SetActorHiddenInGame(true);
     if (bPatrolUnit)
         if (auto* Hero = Cast<AGulfCharacter>(Character)) Hero->ReportCrime(25.f);
-    bPatrolUnit = bResponding = false;
+    bPatrolUnit = bResponding = bDeserted = false;
     Route.Reset();
     Speed = VerticalSpeed = Throttle = Steering = 0.f;
     bBrake = bDescend = false;

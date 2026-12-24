@@ -30,8 +30,10 @@ public:
     bool IsOfficer() const { return Role == EPalmRole::Officer || Role == EPalmRole::Swat; }
     bool IsAvailable() const { return Stamina > 0.f; }
     /** Free to wave for a lift: on his feet, in sight, with nothing else on his mind. */
-    bool MayAsk() const { return IsAvailable() && !bAsked && !bFollowing && FleeLeft <= 0.f && ReplyState == EReplyState::None && !IsHidden() && (Role == EPalmRole::Resident || Role == EPalmRole::Beachgoer); }
+    bool MayAsk() const { return IsAvailable() && !bAsked && !bFollowing && FleeLeft <= 0.f && ReplyState == EReplyState::None && !IsHidden() && (Role == EPalmRole::Resident || Role == EPalmRole::Beachgoer) && !bTaken; }
     bool IsAsked() const { return bAsked; }
+    /** He has something to do in the life of the street, a seat or company: ask him for nothing else. */
+    bool IsTaken() const { return bTaken; }
     FString ContextLabel() const;
 private:
     friend struct FPalmFightPort; friend struct FPalmCrowdPort;
@@ -41,6 +43,8 @@ private:
     friend class UPalmFare;
     friend class UPalmReact;
     friend class UPalmDrivers;
+    friend class UPalmLife;
+    friend class UPalmSquad; friend struct FPalmSquadTalk; friend struct FPalmPoliceCrew;
     TSharedPtr<FPalmFightState> FightPort;
     TSharedPtr<FPalmCrowdState> CrowdPort;
     TSharedPtr<struct FPalmPoliceFireState> Fire;
@@ -62,6 +66,10 @@ private:
     FVector Faces = FVector::ZeroVector;    // what he turns to while he stands, for so long: UPalmReact says it
     float FacesFor = 0.f;
     bool bAsked = false;            // for a lift: UPalmFare tells him where to go
+    bool bTaken = false;            // UPalmLife tells him what to do, so long as nothing frightens him
+    bool bSits = false;             // on a chair: he does not turn to who speaks to him
+    float Swerve = 0.f;             // degrees he keeps beside the straight way to Goal, to let somebody by
+    float Pace = 1.f;               // of his walk, times the usual one
     void Decide(float Step);
     void NextStop();
     void TurnToSpeaker(float DeltaSeconds);

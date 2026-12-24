@@ -33,6 +33,9 @@ namespace PalmBeachWalk
     // The free straight way along the pavement that begins or ends nearest to a place, none of those in Not. False: none within sixty metres.
     bool WayNear(const FVector& At, const TArray<int32>& Not, int32& OutId, FVector& OutNear, FVector& OutEnd);
 
+    // Whether the player sees somebody who stands there: the middle of his body, or his head, or a shoulder. Nine rays when it is before the camera.
+    bool InSight(const UWorld* World, const FVector& Body);
+
     void RosterEnded(UWorld* World, int32 Total);
 
     void PlacePickups(UWorld* World);

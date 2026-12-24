@@ -25,6 +25,16 @@ public:
 
     /** With somebody after him he takes the emptier streets, goes over the kerb and pushes his way out when he is hemmed in. False: he drives as ever. */
     bool bBold = true;
+    /** Nobody after him: he stops at a red light, and waits in the row before it without sounding the horn. */
+    bool bLights = true;
+    /** Nobody after him, but his foot is down: fast, straight on where he can, past whoever is slower. People and crossings he minds as ever. */
+    bool bRaces = false;
+    /** A street to do that in: a long way straight on, hardly a car on it, and the light at the end not red by the time he is there. */
+    bool MayRace(const APalmVehicle& Car) const;
+    /** He waits for a light, or in a row before one. */
+    bool WaitsForLight() const { return bLight; }
+    /** Enough of this car. */
+    void Quit() { Fails = 5; }
 
     bool IsThere(const APalmVehicle& Car) const;
     /** The car does not get on, whatever he tried. */
@@ -82,6 +92,7 @@ private:
     double ShovesUntil = -1.;               // he pushes his way out until then
     float ShoveSide = 1.f, ShoveWas = 0.f;  // to the right, or to the left; the last time
     int32 Shoves = 0;
+    bool bLight = false, bAtRed = false;    // a light before him is red or was until a moment ago; he stops for it
     FAhead Seen;                            // for the log
     double Wants = 0.;
 
@@ -93,6 +104,8 @@ private:
     bool Find(int32 From, double Along, bool bAnySide);
     void Replan();
     void Measure(bool bHaste);
+    /** How far he may go on before the light at the end of his street, cm; a very large number: as far as he likes. */
+    double ToRed(const APalmVehicle& Car, double Speed);
     void FindStop();
     FVector2D Side(int32 I) const;
     FAhead Ahead(const APalmVehicle& Car, double Beside, double Within, double Speed, bool bMoves) const;

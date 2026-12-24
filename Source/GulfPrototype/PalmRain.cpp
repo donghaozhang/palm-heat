@@ -24,6 +24,7 @@ namespace
 TAutoConsoleVariable<float> CVarRainGlow(TEXT("palm.Weather.RainGlow"), 1.f, TEXT("How bright the streaks and the drops of the rain are; 0 = none of them, the ground is wet all the same."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarRainPuddles(TEXT("palm.Weather.Puddles"), 20, TEXT("How many puddles more than the map's own lie round the player when it rains, 0 to 20."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarRainRings(TEXT("palm.Weather.Rings"), 1, TEXT("1 = drops make rings in the puddles within 35 m."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarRainFine(TEXT("palm.Weather.FineDrops"), 1, TEXT("1 = more and thinner streaks, and a drop on the ground is a small crown. 0 = as before: thick streaks and round spots."), ECVF_Default);
 
 constexpr double TileWide = 1600., TileHigh = 900., FarScale = 2.2, FallSpeed = 950.;
 constexpr double Lean = .14;            // the wind: how far a drop drifts for every centimetre it falls
@@ -168,6 +169,61 @@ UStaticMeshComponent* UPalmRain::Place(UStaticMesh* Mesh, const FLinearColor& Ti
     return Piece;
 }
 
+// The near streaks, the far ones and the drops on the ground, thick or fine; made when they are asked for, and kept.
+void UPalmRain::Shape(bool bThin)
+{
+    if (Shapes[bThin].Num() > 0) return;
+    FRandomStream Rng(4711);
+    struct FStreak { FVector At; double Yaw, Half; };
+    const auto Fall = [&](int32 Count, float Shortest, float Longest, double Wide)
+    {
+        TArray<FStreak> One;
+        for (int32 I = 0; I < Count; ++I)
+            One.Add({FVector(Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileHigh))), double(Rng.FRandRange(0.f, UE_PI)), double(Rng.FRandRange(Shortest, Longest))});
+        return Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
+        {
+            for (int32 X = -1; X <= 1; ++X)
+                for (int32 Y = -1; Y <= 1; ++Y)
+                    for (int32 Z = 0; Z < 3; ++Z)
+                        for (const FStreak& S : One)
+                            Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * Wide, FVector(-Lean, 0., 1.) * S.Half);
+        });
+    };
+    if (!bThin)
+    {
+        UStaticMesh* const Streaks = Fall(560, 22.f, 36.f, .9);
+        Shapes[bThin] = {Streaks, Streaks};
+        Shapes[bThin].Add(Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
+        {
+            for (int32 I = 0; I < 260; ++I)
+            {
+                const double Yaw = Rng.FRandRange(0.f, UE_PI), Size = Rng.FRandRange(2.f, 3.6f);
+                const FVector At(Rng.FRandRange(-.5f, .5f) * SplashWide, Rng.FRandRange(-.5f, .5f) * SplashWide, Size * .5);
+                Strip(At, FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.) * Size, FVector(0., 0., Size));
+            }
+        }));
+        return;
+    }
+    // The far ones are drawn more than twice as large, and some of them fall right before the camera, too: thinner still.
+    UStaticMesh* const Near = Fall(760, 20.f, 38.f, .42);
+    Shapes[bThin] = {Near, Fall(900, 20.f, 36.f, .30)};
+    Shapes[bThin].Add(Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
+    {
+        for (int32 I = 0; I < 380; ++I)
+        {
+            const double Yaw = Rng.FRandRange(0.f, UE_PI), Size = Rng.FRandRange(1.8f, 3.6f);
+            const FVector At(Rng.FRandRange(-.5f, .5f) * SplashWide, Rng.FRandRange(-.5f, .5f) * SplashWide, .5), Way(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.);
+            Strip(At, Way * Size * 1.25, FVector(0., 0., .5));
+            Strip(At + FVector(0., 0., Size * .28), Way * Size * .42, FVector(0., 0., Size * .42));
+            for (int32 K = 0; K < 3; ++K)       // and what jumps out of it, each its own way
+            {
+                const double Aside = Rng.FRandRange(-1.1f, 1.1f), Up = Rng.FRandRange(.55f, 1.5f) * (1.25 - .5 * FMath::Abs(Aside));
+                Strip(At + Way * (Aside * Size) + FVector(0., 0., Up * Size), Way * Rng.FRandRange(.22f, .36f), (FVector(0., 0., 1.) + Way * Aside * .7) * Rng.FRandRange(.4f, .95f));
+            }
+        }
+    }));
+}
+
 void UPalmRain::Prepare(UWorld& World)
 {
     if (bPrepared) return;
@@ -187,33 +243,13 @@ void UPalmRain::Prepare(UWorld& World)
     Holder->SetRootComponent(Root);
     Root->RegisterComponent();
 
-    FRandomStream Rng(4711);
-    struct FStreak { FVector At; double Yaw, Half; };
-    TArray<FStreak> One;
-    for (int32 I = 0; I < 560; ++I)
-        One.Add({FVector(Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileHigh))), double(Rng.FRandRange(0.f, UE_PI)), double(Rng.FRandRange(22.f, 36.f))});
-    UStaticMesh* Streaks = Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
-    {
-        for (int32 X = -1; X <= 1; ++X)
-            for (int32 Y = -1; Y <= 1; ++Y)
-                for (int32 Z = 0; Z < 3; ++Z)
-                    for (const FStreak& S : One)
-                        Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * .9, FVector(-Lean, 0., 1.) * S.Half);
-    });
     // The material has a warm white heart of its own; much tint and little glow drown it.
     const FLinearColor Water(4.7f, 5.6f, 6.8f);
-    Place(Streaks, Water);
-    Place(Streaks, Water)->SetWorldScale3D(FVector(FarScale));
-    UStaticMesh* Splashes = Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
-    {
-        for (int32 I = 0; I < 260; ++I)
-        {
-            const double Yaw = Rng.FRandRange(0.f, UE_PI), Size = Rng.FRandRange(2.f, 3.6f);
-            const FVector At(Rng.FRandRange(-.5f, .5f) * SplashWide, Rng.FRandRange(-.5f, .5f) * SplashWide, Size * .5);
-            Strip(At, FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.) * Size, FVector(0., 0., Size));
-        }
-    });
-    Place(Splashes, Water);
+    bFine = CVarRainFine.GetValueOnGameThread() != 0;
+    Shape(bFine);
+    Place(Shapes[bFine][0], Water);
+    Place(Shapes[bFine][1], Water)->SetWorldScale3D(FVector(FarScale));
+    Place(Shapes[bFine][2], Water);
 
     UMaterialInterface* const Looks[2] = {
         LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02")),
@@ -483,6 +519,12 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     Roofed = bCut ? RoofGoal : FMath::FInterpConstantTo(Roofed, RoofGoal, DeltaTime, 3.3f);
     Inside = bCut ? InsideGoal : FMath::FInterpConstantTo(Inside, InsideGoal, DeltaTime, 1.6f);
 
+    if (const bool bNow = CVarRainFine.GetValueOnGameThread() != 0; bNow != bFine)
+    {
+        bFine = bNow;
+        Shape(bFine);
+        for (int32 I = 0; I < 3; ++I) Pieces[I]->SetStaticMesh(Shapes[bFine][I]);
+    }
     const float Light = Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, .22f, (Dark - .6f) / .4f);
     const float Glow = FMath::Max(CVarRainGlow.GetValueOnGameThread(), 0.f) * Light / 6.f * Rain;
     Fallen += FallSpeed * DeltaTime;
@@ -491,7 +533,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     for (int32 I = 0; I < 2; ++I)
     {
         const double Scale = I ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
-        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed));
+        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed)) * (bFine ? (I ? 1.7f : 1.5f) : 1.f);     // thinner, so brighter
         Pieces[I]->SetVisibility(Shown > .0002f);
         if (Shown <= .0002f) continue;
         Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown);
@@ -500,7 +542,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };
         Pieces[I]->SetWorldLocation(FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
     }
-    MoveSplashes(World, Camera, Ahead, His, Glow * .8f * (1.f - Inside), DeltaTime);
+    MoveSplashes(World, Camera, Ahead, His, Glow * (bFine ? 1.15f : .8f) * (1.f - Inside), DeltaTime);
     MovePuddles(World, Camera, Wet, DeltaTime);
     MoveRings(World, Camera, Rain, DeltaTime);
 }

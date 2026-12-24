@@ -194,7 +194,9 @@ void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float
     Heard.Sound = Its.Sounds[Its.Last];
     Heard.Name = Name;
     Heard.At = At;
-    Heard.Volume = Volume;
+    // In films of the street a rocket twenty metres away was no louder than a pistol at half of that. A house that comes down is the same recording, slowed down, and loud enough.
+    static const FName Big(TEXT("explosion_big"));
+    Heard.Volume = Name == Big && Pitch > .6f ? 1.4f * Volume : Volume;
     Heard.Pitch = Pitch;
     Heard.Reach = Reach == ReachNum ? Its.Reach : Reach;
     if (Self->Before && CVarFlat.GetValueOnGameThread() == 0 && Self->Before(Heard)) return;

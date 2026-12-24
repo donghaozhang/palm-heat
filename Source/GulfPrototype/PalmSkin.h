@@ -86,6 +86,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Shade;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Eyes;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Slope;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> Shirt;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SkinBase;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> EyeBase;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> ClothBase;

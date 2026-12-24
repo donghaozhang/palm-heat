@@ -8,7 +8,6 @@ public class GulfPrototype : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/*.png", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Art/PalmDetail/*.png", StagedFileType.NonUFS);
-        RuntimeDependencies.Add("$(ProjectDir)/docs/palm-heat.png", StagedFileType.NonUFS);
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
         PrivateDependencyModuleNames.AddRange(new[] { "SlateCore", "AnimGraphRuntime", "AnimationCore", "ImageCore" });
 
@@ -18,6 +17,9 @@ public class GulfPrototype : ModuleRules
         // 5.9 moved the Cascade particle classes out of Engine into the Cascade plugin.
         PrivateDependencyModuleNames.Add("CascadeRuntime");
 #endif
+
+        // The picture over the start: its own module, loaded before this one.
+        PrivateDependencyModuleNames.AddRange(new[] { "PalmCover", "Slate" });
 
         bUseUnity = false;
 

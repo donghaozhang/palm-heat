@@ -69,6 +69,10 @@ public:
 
     /** As it was built: no dents, whole windows and wheels, shut doors. false for the one he drives and for those that have their own bent skin. */
     static bool Mend(APalmVehicle& Car);
+    /** Its sheet metal has been bent for real, and the dents of the materials do not show on it. */
+    static bool Reshaped(const APalmVehicle& Car);
+    /** Tells the skin of a damaged car once more what its dents are. */
+    static void Redraw(APalmVehicle& Car);
 
     static void Before(APalmVehicle& Car);
     static void After(APalmVehicle& Car, float Dt);

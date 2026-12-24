@@ -1,6 +1,8 @@
 #include "PalmOursWardrobe.h"
 #include "PalmMap.h"
 #include "PalmPed.h"
+#include "PalmSkin.h"
+#include "PalmWeave.h"
 #include "PalmController.h"
 #include "GulfCharacter.h"
 
@@ -253,6 +255,7 @@ void UPalmOursWardrobe::OnWorldBeginPlay(UWorld& InWorld)
     FParse::Value(FCommandLine::Get(), TEXT("-PalmOursPeople="), Switch);
     if (!PalmMap::Of(&InWorld).bOursPeople || !Switch) return;
     bOn = true;
+    bWoven = PalmWeave::IsOn();
     White = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
     ReadBook(TEXT("start"));
 
@@ -450,6 +453,7 @@ bool UPalmOursWardrobe::Bring(FWalker& W, bool bMayWait, bool bAgain)
         Undress(W);
         if (!Want.IsEmpty()) Dress(W);
         W.Dressed = Want;
+        UPalmSkin::Fit(Outfit);
     }
     return true;
 }
@@ -469,6 +473,7 @@ int32 UPalmOursWardrobe::BringAll(bool bMayWait, bool bAgain)
 
 void UPalmOursWardrobe::Undress(FWalker& W)
 {
+    UPalmSkin::Strip(W.Outfit.Get());       // it hangs over the clothes
     if (USkeletalMeshComponent* Outfit = W.Outfit.Get())
         for (const FPiece& Piece : W.Pieces)
             if (UMaterialInstanceDynamic* Ours = Piece.Ours.Get())
@@ -538,10 +543,14 @@ void UPalmOursWardrobe::Dress(FWalker& W)
         UMaterialInterface* Was = Outfit->OverrideMaterials.IsValidIndex(Each.Slot) ? Outfit->OverrideMaterials[Each.Slot].Get() : nullptr;
         UMaterialInstanceDynamic* Ours = UMaterialInstanceDynamic::Create(Each.Material, Outfit);
         if (!Ours) continue;
-        if (White && !GBook.TintOnly.Contains(Each.Role)) Ours->SetTextureParameterValue(ColorMapName, White);
         FLinearColor Colour = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
-        if (const float* Times = GBook.Gain.Find(Each.Role)) { Colour.R *= *Times; Colour.G *= *Times; Colour.B *= *Times; }
-        Ours->SetVectorParameterValue(TintName, Colour);
+        const bool bTintOnly = GBook.TintOnly.Contains(Each.Role);
+        if (bTintOnly || !PalmWeave::Dye(*Ours, Colour))
+        {
+            if (White && !bTintOnly) Ours->SetTextureParameterValue(ColorMapName, White);
+            if (const float* Times = GBook.Gain.Find(Each.Role)) { Colour.R *= *Times; Colour.G *= *Times; Colour.B *= *Times; }
+            Ours->SetVectorParameterValue(TintName, Colour);
+        }
         Outfit->SetMaterial(Each.Slot, Ours);
         FPiece& Piece = W.Pieces.AddDefaulted_GetRef();
         Piece.Slot = Each.Slot;
@@ -688,6 +697,14 @@ void UPalmOursWardrobe::Tick(float DeltaTime)
                 if (PC->WasInputKeyJustPressed(GBook.KeyWardrobe)) { StepWardrobe(TEXT("key")); bWorked = true; }
                 if (PC->WasInputKeyJustPressed(GBook.KeyCast)) { SetCast(!bCast, TEXT("key"), true); bWorked = true; }
             }
+
+    if (bWoven != PalmWeave::IsOn())
+    {
+        bWoven = !bWoven;
+        BringAll(false, true);
+        bWorked = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_OURSW everybody was dyed anew: %s"), *PalmWeave::Tally());
+    }
 
     if (bCast && (Fresh.Num() || Ticks % 15 == 0))
     {

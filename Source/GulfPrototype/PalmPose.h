@@ -7,11 +7,14 @@ struct FPoseContext;
 // Poses the game has no clips for: to sit, to drink a coffee, to read the paper, to take a picture, to play the guitar. They are worked out from where the hands,
 // the feet and the hip belong, and laid over whatever clip runs, so that somebody who walks can carry a cup and somebody who sits can still wave.
 // UPalmLife says who does what; palm.Life.Pose 0 leaves everybody to the clips alone.
-enum class EPalmPose : uint8 { None, Sit, SitTable, SitRead, Coffee, Read, Photo, Crossed, Hips, Clap, Guitar, Sway, Tray, Umbrella, Cower, Push, Pockets, OneHip, Count };
+enum class EPalmPose : uint8 { None, Sit, SitTable, SitRead, Coffee, Read, Photo, Crossed, Hips, Clap, Guitar, Sway, Tray, Umbrella, Cower, Push, Pockets, OneHip,
+    Flinch, Shield, Shock, Phone, HandsUp, Kneel, Hide, Cringe, Count };       // what fear does with them: UPalmFear says when
 
 namespace PalmPose
 {
-    inline bool Sits(EPalmPose Kind) { return Kind == EPalmPose::Sit || Kind == EPalmPose::SitTable || Kind == EPalmPose::SitRead; }
+    inline bool Sits(EPalmPose Kind) { return Kind == EPalmPose::Sit || Kind == EPalmPose::SitTable || Kind == EPalmPose::SitRead || Kind == EPalmPose::Cringe; }
+    /** Fear on two feet: from one of these to the next the body goes straight over, without standing up in between. */
+    inline bool Frights(EPalmPose Kind) { return Kind == EPalmPose::Cower || (Kind >= EPalmPose::Flinch && Kind <= EPalmPose::Hide); }
     const TCHAR* Name(EPalmPose Kind);
 
     /** palm.Life.Grip: the right hand closes round what it holds, and the cups and the guitar are modelled. Any thread. */
@@ -30,6 +33,7 @@ struct FPalmPoseAsk
     float SeatZ = 45.f;             // the seat, above the floor under him, in his own measure
     float TableZ = 0.f;             // the table before him; 0: none
     float Seed = 0.f;               // 0 to 1, so that no two do the same at the same moment
+    float Rush = 1.f;               // so many times faster than usual he takes it up
 };
 
 // A member of the player of the clips. Take is called on the game thread before the pose is worked out, Evaluate on a worker.
@@ -43,7 +47,9 @@ private:
     FPalmPoseAsk Now;
     float Weight = 0.f, Arms = 1.f, Holder = 1.f, Age = 0.f, Lean = 0.f, Nod = 0.f, Tells = 0.f;       // Holder: how much of the right arm is ours, which holds on to an umbrella, a cup or a tray while the left one is the clip's. Tells: he sits and talks with his hands
     int32 Bones[Parts] = {}, Fingers[4][3] = {};
-    PalmPose::FHandShape RightHand;
+    EPalmPose Before = EPalmPose::None;     // the fright he comes from, and how far he is on the way to the next
+    float Change = 1.f;
+    PalmPose::FHandShape RightHand, LeftHand;
     uint16 Serial = 0;
-    bool bLooked = false, bWhole = false, bFingers = false;
+    bool bLooked = false, bWhole = false, bFingers = false, bPalms = false;
 };

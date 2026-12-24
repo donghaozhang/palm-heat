@@ -706,7 +706,9 @@ bool FPalmAutoDrive::MayRace(const APalmVehicle& Car) const
         {
             const FVector2D D = FVector2D(Other->GetActorLocation()) - S.A;
             const double On = FVector2D::DotProduct(D, S.On) - Me;
-            if (On > 0. && On < 9000. && FMath::Abs(FVector2D::CrossProduct(S.On, D)) < 200.) ++Cars;
+            if (On <= 0. || On >= 9000. || FMath::Abs(FVector2D::CrossProduct(S.On, D)) >= 200.) continue;
+            if (bRoom && On < 3500.) return false;          // right behind somebody no road is empty
+            ++Cars;
         }
     return Cars <= 2;
 }

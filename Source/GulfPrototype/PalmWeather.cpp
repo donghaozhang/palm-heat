@@ -175,11 +175,11 @@ void UPalmWeather::Tick(float DeltaTime)
             UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER jump from=%.2f to=%.2f worst_ms=%.1f %s"), RushFrom, RushTo, RushMs, *FPalmBeachLook::BlendStatus(World));
         }
     }
-    else if (!bPaused)
+    else
     {
-        Tail = FMath::Max(0.f, Tail - Dt);
-        if (UPalmMapStage::Cover(World) <= 0.f) Held += Dt;
-        if (bClockRuns)
+        Tail = FMath::Max(0.f, Tail - Dt);      // the lamps are not all through when the hours stand, and the pause must not leave them so
+        if (UPalmMapStage::Cover(World) <= 0.f && !bPaused) Held += Dt;
+        if (bClockRuns && !bPaused)
         {
             const int32 I = KeyAt(At);
             At += (Keys[I + 1].Hour - Keys[I].Hour) / Keys[I].Seconds * FMath::Clamp(CVarWeatherSpeed.GetValueOnGameThread(), 0.f, 100.f) * Dt;

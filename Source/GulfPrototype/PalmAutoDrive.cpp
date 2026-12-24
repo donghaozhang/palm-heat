@@ -703,7 +703,7 @@ float FPalmAutoDrive::Crawl() const
     return Sum / Lately.Num();
 }
 
-bool FPalmAutoDrive::IsInCrossing(const APalmVehicle& Car) const { return Way.IsValidIndex(Here) && ToCrossing(Car) < BoxOf(Car).X; }
+bool FPalmAutoDrive::IsInTheWay(const APalmVehicle& Car) const { return Way.IsValidIndex(Here) && (ToCrossing(Car) < BoxOf(Car).X || Really < -120.); }
 
 bool FPalmAutoDrive::GoRound(const APalmVehicle& Car)
 {

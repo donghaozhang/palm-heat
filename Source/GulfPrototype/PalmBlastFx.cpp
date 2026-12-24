@@ -366,12 +366,13 @@ void UPalmBlastFx::MeasureDay()
     const UPalmBlastFxSettings* Settings = GetDefault<UPalmBlastFxSettings>();
     FireNow = TestFire >= 0.f ? TestFire : Gain3(Settings->FireGainDay, Settings->FireGainSunset, Settings->FireGainNight, Day);
     SmokeNow = TestSmoke >= 0.f ? TestSmoke : Gain3(Settings->SmokeGlowDay, Settings->SmokeGlowSunset, Settings->SmokeGlowNight, Day);
+    const float SmokeShare = Gain3(1.f, FMath::Max(Settings->SmokeDusk, .01f), FMath::Max(Settings->SmokeDark, .01f), Day);
     if (Gains)
     {
         UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("FireGain"), FireNow);
         UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeGlow"), SmokeNow);
-        UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeLo"), Settings->SmokeLo);
-        UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeHi"), Settings->SmokeHi);
+        UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeLo"), Settings->SmokeLo * SmokeShare);
+        UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeHi"), Settings->SmokeHi * SmokeShare);
         UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeG"), Settings->SmokeGreen);
         UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("SmokeB"), Settings->SmokeBlue);
     }
@@ -1379,7 +1380,8 @@ void APalmBlastFxActor::Tick(float Dt)
         else Share = L.Fall > 0.f ? 1.f - (Age - L.Rise - L.Hold) / L.Fall : 0.f;
         if (Share <= 0.f && (!L.bRide || EndedAt >= 0.f)) { Light->DestroyComponent(); Lit.RemoveAtSwap(I); continue; }
 
-        Light->SetIntensity(L.Peak * FMath::Square(FMath::Clamp(Share, 0.f, 1.f)));
+        const float Flicker = L.Hold > .3f ? .84f + .32f * FMath::PerlinNoise1D(Age * 9.f + I * 7.3f) : 1.f;      // what burns for a while is never still
+        Light->SetIntensity(L.Peak * Flicker * FMath::Square(FMath::Clamp(Share, 0.f, 1.f)));
     }
     if (Glinting.Num())
     {

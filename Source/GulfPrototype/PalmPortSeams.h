@@ -33,6 +33,8 @@ struct FPalmDriveCamPort
 struct FPalmTrafficPort
 {
     static bool Drive(APalmVehicle& V, float Dt);
+    /** The way it goes from here, a point every metre and a half: along its round, and round the corners as Drive takes them. False: not one of the traffic. */
+    static bool Way(const APalmVehicle& V, double Long, TArray<FVector2D>& Out);
 };
 struct FPalmFightPort
 {

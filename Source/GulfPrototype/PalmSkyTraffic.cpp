@@ -20,6 +20,9 @@ namespace
 TAutoConsoleVariable<int32> CVarSky(TEXT("palm.SkyTraffic"), 1, TEXT("1 = a plane with a banner, an airship, search lights at night and an airliner high up. 0 = an empty sky."));
 TAutoConsoleVariable<float> CVarBeams(TEXT("palm.SkyTraffic.Beams"), .09f, TEXT("How bright the search lights are at night. 0 = none."));
 
+TAutoConsoleVariable<float> CVarSkyFar(TEXT("palm.SkyTraffic.Far"), 2400.f,
+    TEXT("From how many metres away the plane comes and how far it goes. It grows out of nothing there, and the airliner's lamps and the search lights come and go softly, too. 0 = as before: the plane was suddenly there at 480 metres."));
+
 // Lines of one picture: the banners first, then the two sides of the airship.
 struct FWords { const TCHAR* Text; FLinearColor Ink, Paper; };
 const FWords Lines[] = {
@@ -35,6 +38,11 @@ constexpr double PlaneSpeed = 2700., PlaneHigh = 6200., PlaneRun = 48000.;
 constexpr double ShipLong = 3300., ShipWide = 800.;                         // half its length, and its radius
 constexpr double ShipSpeed = 900., ShipHigh = 11500.;
 constexpr double JetSpeed = 9000., JetHigh = 60000., JetRun = 190000.;
+
+bool Soft() { return CVarSkyFar.GetValueOnGameThread() > 0.f; }
+/** How far away the plane comes and goes, and how long the way of the airliner is, in centimetres. */
+double PlaneFar() { return Soft() ? FMath::Clamp(double(CVarSkyFar.GetValueOnGameThread()), 480., 6000.) * 100. : PlaneRun; }
+double JetLong() { return Soft() ? JetRun * 2.2 : JetRun; }
 
 void Rod(FPalmTiny& Shape, const FVector& A, const FVector& B, double Half, int32 Slot)
 {
@@ -310,6 +318,7 @@ void UPalmSkyTraffic::SendPlane(double Now, const FVector& Eye, double Cross, do
     const double Out = Dice.FRandRange(9000.f, 13000.f);
     PlaneFrom = FVector(Eye.X + Out, Cross - PlaneWay * PlaneSpeed * After, PalmBeachTraffic::RoadZ() + PlaneHigh + Dice.FRandRange(-600.f, 900.f));
     PlaneStart = Now;
+    PlaneGone = 0.;
     PlaneNext = 1.e12;
     Banner = (Banner + 1) % Banners;
     for (int32 I = 0; I < Cloth.Num(); ++I) if (Cloth[I]) Cloth[I]->SetVisibility(I / Joints == Banner);
@@ -324,19 +333,26 @@ void UPalmSkyTraffic::Plane(double Now, float Dt, const FVector& Eye)
     if (PlaneStart < 0.)
     {
         if (Now < PlaneNext) return;
-        if (PalmCity::Dark(GetWorld()) < .6f) SendPlane(Now, Eye, Eye.Y, PlaneRun / PlaneSpeed); else PlaneNext = Now + 20.;
+        if (PalmCity::Dark(GetWorld()) < .6f) SendPlane(Now, Eye, Eye.Y, PlaneFar() / PlaneSpeed); else PlaneNext = Now + 20.;
         return;
     }
-    const double Gone = (Now - PlaneStart) * PlaneSpeed;
-    const FVector At = PlaneFrom + FVector(0., PlaneWay * Gone, 90. * FMath::Sin(Now * .45));
-    if ((At.Y - Eye.Y) * PlaneWay > PlaneRun + ClothLong || Gone > PlaneRun * 5.)
+    // Far away it flies up to four times as fast, or it would be a minute and a half on its way: where it comes towards him nobody can tell.
+    const bool bSoft = Soft();
+    const double Run = PlaneFar(), Off = FMath::Abs(PlaneFrom.Y + PlaneWay * PlaneGone - Eye.Y);
+    PlaneGone = bSoft ? PlaneGone + Dt * PlaneSpeed * FMath::Clamp(Off / 60000., 1., 4.) : (Now - PlaneStart) * PlaneSpeed;
+    const FVector At = PlaneFrom + FVector(0., PlaneWay * PlaneGone, 90. * FMath::Sin(Now * .45));
+    if ((At.Y - Eye.Y) * PlaneWay > Run + ClothLong || PlaneGone > Run * 5.)
     {
         PlaneStart = -1.;
-        PlaneNext = Now + Dice.FRandRange(45.f, 90.f);
+        PlaneNext = Now + (bSoft ? Dice.FRandRange(20.f, 50.f) : Dice.FRandRange(45.f, 90.f));
         for (USceneComponent* Part : PlaneRoot->GetAttachChildren()) if (Part) Part->SetVisibility(false);
         return;
     }
     PlaneRoot->SetWorldLocationAndRotation(At, FRotator(1.5 * FMath::Sin(Now * .45 + 1.2), PlaneWay * 90., 2.5 * FMath::Sin(Now * .7)));
+    // The first and the last fifth of its way it is smaller than it should be, down to nothing.
+    const double Grown = bSoft && Run > PlaneRun ? FMath::Clamp((Run + ClothLong - Off) / (Run * .2), .01, 1.) : 1.;
+    if (FMath::Abs(PlaneRoot->GetRelativeScale3D().X - Grown) > .004) PlaneRoot->SetRelativeScale3D(FVector(Grown));
+    if (Grown < 1. && Dt > 0.f) return;         // nobody sees the cloth wave there; it is laid out once, when the plane is sent
     if (Screw) Screw->SetRelativeRotation(FRotator(0., 0., FMath::Fmod(Now * 2900., 360.)));
     // The cloth: every piece hangs on the end of the one before, and the wave runs back along it and grows.
     FVector Hook(-430. - Tow, 0., 0.);
@@ -392,10 +408,11 @@ void UPalmSkyTraffic::Jet(double Now, const FVector& Eye)
         JetStart = Now;
         const FVector Side = FRotator(0., Dice.FRandRange(-35.f, 35.f), 0.).Vector() * (Dice.FRand() < .5f ? 1. : -1.);
         JetWay = Side;
-        JetFrom = FVector(Eye.X, Eye.Y + Dice.FRandRange(-70000.f, 70000.f), JetHigh) - Side * JetRun * .5;
+        JetFrom = FVector(Eye.X, Eye.Y + Dice.FRandRange(-70000.f, 70000.f), JetHigh) - Side * JetLong() * .5;
     }
-    const double Gone = (Now - JetStart) * JetSpeed;
-    const bool bOver = Gone > JetRun;
+    const double Gone = (Now - JetStart) * JetSpeed, Left = JetLong() - Gone;
+    const bool bOver = Left < 0.;
+    const double Grown = Soft() ? FMath::Clamp(FMath::Min(Gone, Left) / 60000., .01, 1.) : 1.;
     const bool bNight = PalmCity::Dark(GetWorld()) > .35f;
     const FVector At = JetFrom + JetWay * Gone;
     Show(JetSteady, !bOver && bNight);
@@ -403,8 +420,8 @@ void UPalmSkyTraffic::Jet(double Now, const FVector& Eye)
     Show(JetBlinks, bFlash);
     if (bOver) { JetStart = -1.; JetNext = Now + Dice.FRandRange(25.f, 70.f); return; }
     if (!bNight) return;
-    Face(JetSteady, At, Eye, 26.);
-    if (bFlash) Face(JetBlinks, At - JetWay * 2500., Eye, 40.);
+    Face(JetSteady, At, Eye, 26. * Grown);
+    if (bFlash) Face(JetBlinks, At - JetWay * 2500., Eye, 40. * Grown);
 }
 
 void UPalmSkyTraffic::Beams(double Now, const FVector& Eye)
@@ -425,7 +442,9 @@ void UPalmSkyTraffic::Beams(double Now, const FVector& Eye)
         const FVector Way = FVector(.55 * FMath::Sin(T) + .12 * FMath::Sin(T * 2.7), .62 * FMath::Cos(T * .83), 1.).GetSafeNormal();
         // The card's own up runs along the beam, and it turns about it towards the eye. The glow is brightest in the card's middle, so that is at the lamp.
         const FQuat Turn = FRotationMatrix::MakeFromZX(Way, Eye - Beam.Foot).ToQuat();
-        Part->SetWorldTransform(FTransform(Turn, Beam.Foot, FVector(1., 12., 700.)));
+        // Whoever comes near its foot, or goes far away, sees it get thinner: it used to be gone all at once.
+        const double Wide = Soft() ? FMath::SmoothStep(5000., 13000., FMath::Sqrt(Far)) * (1. - FMath::SmoothStep(85000., 110000., FMath::Sqrt(Far))) : 1.;
+        Part->SetWorldTransform(FTransform(Turn, Beam.Foot, FVector(1., 12. * FMath::Max(Wide, .01), 700.)));
     }
 }
 

@@ -48,6 +48,7 @@ public:
 
 private:
     enum class EPiece : uint8 { Head, Torso, Left, Right, Belt, Num };
+    struct FDrawn;
     void Draw();
     bool Paint();
     UStaticMesh* Shape(int32 Row, EPiece Piece, bool bSwat);
@@ -59,8 +60,8 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Pictures;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Hidden;
-    TFuture<TArray<FColor>> Drawing;
-    bool bDrawn = false, bPainted = false, bFailed = false;
+    TFuture<TSharedPtr<FDrawn>> Drawing;
+    bool bDrawn = false, bPainted = false, bFailed = false, bWasOn = false, bWasWoven = false, bLooked = false;
     int32 Triangles = 0;
     double MakeMs = 0., Worst = 0.;
 };

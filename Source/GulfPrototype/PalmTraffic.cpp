@@ -951,6 +951,25 @@ bool FPalmTrafficPort::Way(const APalmVehicle& V, double Long, TArray<FVector2D>
     return true;
 }
 
+int32 FPalmTrafficPort::Turns(const APalmVehicle& V, double& OutAway)
+{
+    OutAway = 0.;
+    if (V.Kind != EPalmVehicleKind::Car || V.Driver || !V.TrafficPort.IsValid()) return 0;
+    const FPalmTrafficCar& Me = *V.TrafficPort;
+    if (V.bDeserted || !Me.StruckRoute.IsEmpty()) return 2;
+    const int32 Corners = V.Route.Num();
+    if (!V.IsInTraffic() || Corners < 3 || !V.Route.IsValidIndex(V.NextStop)) return 0;
+    if (Me.Phase != 0) return Me.Phase == 1 ? 2 : -1;      // back a little, then past it on the left
+    const auto Side = [&V, Corners](int32 To) { return FVector2D(V.Route[To % Corners] - V.Route[(To + Corners - 1) % Corners]).GetSafeNormal(); };
+    const auto Bend = [&Side](int32 Corner) { const double Turn = FVector2D::CrossProduct(Side(Corner), Side(Corner + 1)); return Turn > .35 ? 1 : Turn < -.35 ? -1 : 0; };
+    const FVector2D At(V.GetActorLocation());
+    // He heads for the next corner as soon as he turns in at this one: until the car is straight again he is still at this one.
+    const int32 Last = (V.NextStop + Corners - 1) % Corners;
+    if (FVector2D::DistSquared(At, FVector2D(V.Route[Last])) < 2200. * 2200. && FVector2D::DotProduct(FVector2D(V.GetActorForwardVector()).GetSafeNormal(), Side(V.NextStop)) < .96) return Bend(Last);
+    OutAway = FVector2D::Distance(At, FVector2D(V.Route[V.NextStop]));
+    return Bend(V.NextStop);
+}
+
 bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 {
     if (GPalmTraffic == 0) return false;

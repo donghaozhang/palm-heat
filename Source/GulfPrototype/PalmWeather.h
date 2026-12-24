@@ -38,6 +38,7 @@ private:
     void Prepare(UWorld& World);
     void LetGo(UWorld& World, const TCHAR* Why);
     void Show(UWorld& World, float DeltaTime, bool bAtOnce);
+    int32 GoldenWay();              // which evening: 0 the look of the start, 1 the golden one, 2 the deeper; 0 when the ini has none of it
     void Tell(UWorld& World);
     void Brew(UWorld& World, float DeltaTime, bool bClockRuns);
     void Soak(UWorld& World, float Share);
@@ -55,7 +56,8 @@ private:
     double At = 0.;                 // hours, from 17.6 of one day to 17.6 of the next, which is 41.6
     double RushFrom = 0., RushTo = 0., LastSeconds = 0.;
     float RushLeft = 0.f, RushMs = 0.f, Tail = 0.f, Held = 0.f, Unshown = 0.f;
-    int32 Ticks = 0, Phase = -1;
+    int32 Ticks = 0, Phase = -1, WayShown = 0, Golden = -1;
+    float Flash = 0.f, FlashShown = 0.f;
 
     float Cloud = 0.f, Rain = 0.f, Wet = 0.f;
 };

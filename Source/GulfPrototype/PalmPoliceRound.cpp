@@ -33,6 +33,14 @@ struct FWayRound
     int32 Again = 0;
 };
 
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithWorldAndArgs CmdPoliceRoundTry(TEXT("palm.Police.Round.Try"), TEXT("palm.Police.Round.Try S: the cars of the traffic within 120 m of him stand still for S seconds, so that the police have to go round them"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        if (World) FPalmPoliceNear::HoldTraffic(*World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 40.f);
+    }));
+#endif
+
 FWish Wishes[2];
 FWayRound Rounds[2];
 
@@ -83,6 +91,20 @@ bool Counts(const APalmVehicle& V, const APalmVehicle& W)
 }
 
 bool FPalmPoliceNear::MayBack() { return CVarPoliceRound.GetValueOnGameThread() != 0; }
+
+void FPalmPoliceNear::HoldTraffic(UWorld& World, float Seconds)
+{
+    const APlayerController* const PC = World.GetFirstPlayerController();
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    int32 Many = 0;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(&World))
+        if (APalmVehicle* const W = Each.Get(); Him && W && W->IsInTraffic() && !W->bPatrolUnit && FVector::DistSquared2D(W->GetActorLocation(), Him->GetActorLocation()) < FMath::Square(12000.))
+        {
+            W->HaltUntil = World.GetTimeSeconds() + Seconds;
+            ++Many;
+        }
+    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROUND try cars=%d for=%.0f t=%.2f"), Many, Seconds, World.GetTimeSeconds());
+}
 
 void FPalmPoliceNear::Wish(const APalmVehicle& V, float Pace)
 {

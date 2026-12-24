@@ -25,6 +25,8 @@ TAutoConsoleVariable<float> CVarWeatherSunStep(TEXT("palm.Weather.SunStep"), .1f
     TEXT("By how many degrees the sun turns at least; palm.Weather.SunWait says how often. Every turn has all its shadows drawn anew; larger steps are cheaper and jump more."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherSunWait(TEXT("palm.Weather.SunWait"), 8.f,
     TEXT("Seconds the sun stands still at least while its shadows are in sight, because every turn is a long frame; it catches up with a cut or under a roof. 1 = once a second, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWeatherSunPans(TEXT("palm.Weather.SunPans"), 1,
+    TEXT("1 = the sun also turns, four seconds after the last time at the earliest, while the camera turns fast and nobody sees a shadow move; 0 = it does not look at that."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherSpare(TEXT("palm.Weather.Spare"), 1,
     TEXT("1 = while more than a fifth of the frames come late, half of the rain's streaks and puddles and of the lights on the wet road are left out; 0 = never."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherLamps(TEXT("palm.Weather.PrepareLamps"), 1,
@@ -37,7 +39,7 @@ TAutoConsoleVariable<int32> CVarWeatherWetWay(TEXT("palm.Weather.WetWay"), 3,
     TEXT("What makes things wet: 1 = the renderer's own multipliers for the roughness and colour of everything (not in Shipping builds), 2 = the roads and walks alone, which get smooth pictures of their own, 3 = the multipliers and darker walks, 0 = the puddles alone."), ECVF_Default);
 
 TAutoConsoleVariable<int32> CVarWeatherGolden(TEXT("palm.Weather.Golden"), 1,
-    TEXT("1 = from the first picture on a low golden sun from the side, thin warm fog and more contrast, a red sunset, an afterglow and a blue hour; 2 = the sun lower still; 0 = the look of the start as it was, and the plainer hours after it."), ECVF_Default);
+    TEXT("1 = from the first picture on a low golden sun from the side, thin warm fog and more contrast, a red sunset, an afterglow and a blue hour; 2 = the sun lower still; 3 = as 1 with the browner sky it had at first; 0 = the look of the start as it was, and the plainer hours after it."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherOneByOne(TEXT("palm.Weather.OneByOne"), 1,
     TEXT("1 = in the dusk every street lamp and sign comes on at a moment of its own; 0 = all of them get brighter together."), ECVF_Default);
 
@@ -54,7 +56,7 @@ constexpr FHourKey Keys[] = {
     {TEXT("Noon"), 32.5, 240.f},
     {TEXT("Noon"), 39.5, 170.f},
     {TEXT("RefDay"), 41.6, 0.f}};
-// The same hours in the clock's own looks. The first and the last are GoldenDeep for palm.Weather.Golden 2.
+// The same hours in the clock's own looks. The first and the last are GoldenDeep for palm.Weather.Golden 2 and GoldenPlain for 3.
 constexpr FHourKey GoldenKeys[] = {
     {TEXT("Golden"), 17.6, 240.f},
     {TEXT("SunsetGold"), 18.9, 100.f},
@@ -97,7 +99,7 @@ TConstArrayView<FHourKey> KeysOf(int32 Way) { return Way > 0 ? TConstArrayView<F
 
 const TCHAR* PresetOf(TConstArrayView<FHourKey> Hours, int32 I, int32 Way)
 {
-    return Way == 2 && (I == 0 || I == Hours.Num() - 1) ? TEXT("GoldenDeep") : Hours[I].Preset;
+    return Way >= 2 && (I == 0 || I == Hours.Num() - 1) ? (Way == 2 ? TEXT("GoldenDeep") : TEXT("GoldenPlain")) : Hours[I].Preset;
 }
 
 int32 KeyAt(TConstArrayView<FHourKey> Hours, double Hour)
@@ -139,16 +141,16 @@ void UPalmWeather::Deinitialize()
 
 int32 UPalmWeather::GoldenWay()
 {
-    const int32 Way = FMath::Clamp(CVarWeatherGolden.GetValueOnGameThread(), 0, 2);
+    const int32 Way = FMath::Clamp(CVarWeatherGolden.GetValueOnGameThread(), 0, 3);
     if (Way == 0) return 0;
     if (Golden < 0)
     {
         Golden = 1;
         for (const FHourKey& Each : GoldenKeys)
             if (!FPalmBeachLook::Knows(Each.Preset)) Golden = 0;
-        if (Golden > 0 && FPalmBeachLook::Knows(TEXT("GoldenDeep"))) Golden = 2;
     }
-    return FMath::Min(Way, Golden);
+    if (Golden == 0) return 0;
+    return Way == 1 || FPalmBeachLook::Knows(Way == 2 ? TEXT("GoldenDeep") : TEXT("GoldenPlain")) ? Way : 1;
 }
 
 void UPalmWeather::Prepare(UWorld& World)
@@ -348,8 +350,8 @@ void UPalmWeather::Soak(UWorld& World, float Share)
     SoakShown = Share;
     const int32 Way = CVarWeatherWetWay.GetValueOnGameThread();
     const float All = (Way & 1) ? Share : 0.f;
-    Multiply(0, FMath::Lerp(1.f, .55f, All));
-    Multiply(1, FMath::Lerp(1.f, .88f, All));
+    Multiply(0, FMath::Lerp(1.f, .45f, All));
+    Multiply(1, FMath::Lerp(1.f, .78f, All));       // a wet street is darker, and its lights are longer
     FPalmBeachLook::Wet(World, Share, (Way & 2) != 0);
     FPalmBeachLook::Smooth(World, Way == 2 ? Share : 0.f);      // with the multipliers on top the road would be a mirror
     // What is smoother has more reflections traced for it. Leave the rougher half of them out while it is wet.
@@ -377,6 +379,7 @@ void UPalmWeather::Show(UWorld& World, float DeltaTime, bool bAtOnce)
     Mods.bRoof = PalmCity::Now(&World).bRoof;
     Mods.SunStep = FMath::Clamp(CVarWeatherSunStep.GetValueOnGameThread(), .02f, 10.f) * (PalmCity::Now(&World).Late > .2f ? 2.f : 1.f);
     Mods.SunWait = FMath::Clamp(CVarWeatherSunWait.GetValueOnGameThread(), .1f, 60.f);
+    Mods.bPanHides = CVarWeatherSunPans.GetValueOnGameThread() != 0;
     Mods.Flash = FlashShown = Flash;
     Mods.bOneByOne = CVarWeatherOneByOne.GetValueOnGameThread() != 0;
     const int32 Way = WayShown = GoldenWay();
@@ -451,7 +454,8 @@ bool UPalmWeather::Go(UWorld& World, const FString& Name)
         {
             UPalmWeather* const Self = Of(World, true);
             if (!Self) return false;
-            if (!Name.Equals(Phases[PhaseAt(Self->At)].Name, ESearchCase::IgnoreCase) || Self->RushLeft > 0.f) Self->Hurry(Each.Middle);
+            // Its first hours are not yet what the name promises: a dawn that has only begun is still a night.
+            if (!Name.Equals(Phases[PhaseAt(Self->At)].Name, ESearchCase::IgnoreCase) || Self->RushLeft > 0.f || Each.Middle - OneDay(Self->At) > .3) Self->Hurry(Each.Middle);
             UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER go to=%s from_hour=%.2f"), Each.Name, Self->At);
             return true;
         }

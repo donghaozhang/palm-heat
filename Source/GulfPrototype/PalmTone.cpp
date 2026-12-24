@@ -175,11 +175,13 @@ struct FAlarm
 {
     float T = 0.f, One = 0.f, Two = 0.f, Gate = 0.f;
     FLow Horn;
-    float Next(float Rate)
+    float Next(float Rate, float Shade)
     {
-        T = FMath::Frac(T + 1.f / (.84f * Rate));
-        One = FMath::Frac(One + 415.f / Rate);
-        Two = FMath::Frac(Two + 523.f / Rate);
+        // Another make of car has another horn: lower, and in more of a hurry.
+        const float Note = 1.f - .21f * Shade;
+        T = FMath::Frac(T + 1.f / (FMath::Lerp(.84f, .61f, Shade) * Rate));
+        One = FMath::Frac(One + 415.f * Note / Rate);
+        Two = FMath::Frac(Two + 523.f * Note / Rate);
         Gate += ((T < .5f ? 1.f : 0.f) - Gate) * FMath::Min(1.f, 250.f / Rate);
         return 1.6f * Gate * Horn.Step(One + Two - 1.f, FLow::Share(2600.f, Rate));
     }
@@ -220,7 +222,7 @@ public:
             if (Kind == EPalmTone::Ring) Is = Ring.Next(Rate);
             else if (Kind == EPalmTone::Music) { if (Reel) Is = Player.Next(*Reel, FPalmReel::Rate / Rate, Cut, Floor); }
             else if (Kind == EPalmTone::Thunder) Is = Thunder.Next(Rate, Dice);
-            else if (Kind == EPalmTone::Alarm) Is = Alarm.Next(Rate);
+            else if (Kind == EPalmTone::Alarm) Is = Alarm.Next(Rate, FMath::Clamp(ShadeTo, 0.f, 1.f));
             else if (Kind == EPalmTone::Boom) Is = Boom.Next(Rate, Dice);
             else for (FCricket& Bug : Bugs) Is += .3f * Bug.Next(Rate, Dice);
             for (int32 C = 0; C < Channels; ++C) Out[I * Channels + C] = Is;

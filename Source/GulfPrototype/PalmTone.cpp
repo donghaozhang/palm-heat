@@ -150,6 +150,27 @@ struct FThunder
     }
 };
 
+struct FBoom
+{
+    float T = 100.f, Phase = 0.f, Far = 0.f;
+    FLow Deep[2], Body;
+    void Strike(float InFar) { T = 0.f; Phase = 0.f; Far = InFar; }
+    float Next(float Rate, FDice& Dice)
+    {
+        if (T > 4.5f) return 0.f;
+        T += 1.f / Rate;
+        // A push that falls from a low note to one that is hardly a note, and the rubble of it rolling away.
+        Phase = FMath::Frac(Phase + (36.f + 60.f * FMath::Exp(-T / .06f)) / Rate);
+        const float Push = FMath::Sin(UE_TWO_PI * Phase) * FMath::Min(1.f, T / .004f) * FMath::Exp(-T / .26f);
+        const float White = Dice.Noise();
+        const float Low = Deep[1].Step(Deep[0].Step(White, FLow::Share(110.f, Rate)), FLow::Share(160.f, Rate));
+        const float Middle = Body.Step(White, FLow::Share(FMath::Lerp(420.f, 150.f, Far), Rate));
+        const float Rolls = FMath::Min(1.f, T / .02f) * FMath::Exp(-T / FMath::Lerp(.6f, 1.2f, Far));
+        const float Is = 1.2f * (1.f - .5f * Far) * Push + Rolls * (5.f * Low + .8f * Middle);
+        return Is / FMath::Sqrt(1.f + Is * Is) * FMath::Min(1.f, (4.5f - T) * 2.f);
+    }
+};
+
 struct FAlarm
 {
     float T = 0.f, One = 0.f, Two = 0.f, Gate = 0.f;
@@ -187,7 +208,11 @@ public:
         const float Way = FMath::Min(1.f, float(Frames) / (.05f * Rate)), Step = (To - Level) * Way / Frames;
         Shade += (ShadeTo - Shade) * FMath::Min(1.f, float(Frames) / (.25f * Rate));
         const float Cut = FLow::Share(9000.f * FMath::Pow(300.f / 9000.f, FMath::Clamp(Shade, 0.f, 1.f)), Rate), Floor = FLow::Share(FMath::Lerp(140.f, 30.f, FMath::Clamp(Shade, 0.f, 1.f)), Rate);
-        if (const int32 Asked = Dials->Strikes.load(std::memory_order_relaxed); Kind == EPalmTone::Thunder && Asked != Struck) { Struck = Asked; Thunder.Strike(FMath::Clamp(ShadeTo, 0.f, 1.f)); }
+        if (const int32 Asked = Dials->Strikes.load(std::memory_order_relaxed); (Kind == EPalmTone::Thunder || Kind == EPalmTone::Boom) && Asked != Struck)
+        {
+            Struck = Asked;
+            if (Kind == EPalmTone::Boom) Boom.Strike(FMath::Clamp(ShadeTo, 0.f, 1.f)); else Thunder.Strike(FMath::Clamp(ShadeTo, 0.f, 1.f));
+        }
         if (Kind == EPalmTone::Rain) Rain.Fill(Out, Frames, Channels, Rate, FMath::Clamp(To * 2.f, 0.f, 1.f), FMath::Clamp(Shade, 0.f, 1.f), Dice);
         else for (int32 I = 0; I < Frames; ++I)
         {
@@ -196,6 +221,7 @@ public:
             else if (Kind == EPalmTone::Music) { if (Reel) Is = Player.Next(*Reel, FPalmReel::Rate / Rate, Cut, Floor); }
             else if (Kind == EPalmTone::Thunder) Is = Thunder.Next(Rate, Dice);
             else if (Kind == EPalmTone::Alarm) Is = Alarm.Next(Rate);
+            else if (Kind == EPalmTone::Boom) Is = Boom.Next(Rate, Dice);
             else for (FCricket& Bug : Bugs) Is += .3f * Bug.Next(Rate, Dice);
             for (int32 C = 0; C < Channels; ++C) Out[I * Channels + C] = Is;
         }
@@ -219,6 +245,7 @@ private:
     FDice Dice;
     FPlayer Player;
     FThunder Thunder;
+    FBoom Boom;
     FAlarm Alarm;
     FRing Ring;
     FCricket Bugs[3];

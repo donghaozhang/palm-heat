@@ -37,6 +37,14 @@ constexpr double Rings = 9.;                // seconds an alarm lasts, at most
 
 UPalmStreetSounds* Mine(const UWorld* World) { return World ? World->GetSubsystem<UPalmStreetSounds>() : nullptr; }
 
+// The siren of a car that is really there.
+bool RealSiren(UPalmSound& Sound)
+{
+    TArray<UAudioComponent*, TInlineAllocator<8>> All;
+    Sound.Sirens(All);
+    return All.ContainsByPredicate([](const UAudioComponent* Each) { return Each->IsPlaying(); });
+}
+
 FAutoConsoleCommandWithWorldAndArgs GStrike(TEXT("palm.City.Strike"), TEXT("A thunder now; the word after it: from how many metres away (800)"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
     {
@@ -285,10 +293,7 @@ bool UPalmStreetSounds::FarSiren()
     if (CVarFarSiren.GetValueOnGameThread() == 0 || Time < AfarUntil) return false;
     UPalmSound* const Sound = UPalmSound::Of(this);
     USoundBase* const Its = UPalmSound::Find(this, TEXT("police_siren_loop"));
-    if (!Sound || !Its) return false;
-    TArray<UAudioComponent*, TInlineAllocator<8>> Near;
-    Sound->Sirens(Near);
-    if (Near.ContainsByPredicate([](const UAudioComponent* Each) { return Each->IsPlaying(); })) return false;
+    if (!Sound || !Its || RealSiren(*Sound)) return false;
     if (!Afar.IsValid()) Afar = Hang(Its, .15f);
     AfarFrom = Time;
     AfarUntil = AfarLast = Time + FMath::FRandRange(11., 17.);
@@ -303,7 +308,8 @@ void UPalmStreetSounds::Wail(double Time)
     if (!Voice || AfarUntil <= 0.) return;
     const float Part = float((Time - AfarFrom) / FMath::Max(1., AfarUntil - AfarFrom));
     // A shot here is more important than whatever happens there.
-    if (Part >= 1.f || PalmCity::QuietFor(this) < 1.) { AfarUntil = 0.; Voice->FadeOut(.4f, 0.f); return; }
+    UPalmSound* const Sound = UPalmSound::Of(this);
+    if (Part >= 1.f || PalmCity::QuietFor(this) < 1. || CVarFarSiren.GetValueOnGameThread() == 0 || (Sound && RealSiren(*Sound))) { AfarUntil = 0.; Voice->FadeOut(.4f, 0.f); return; }
     const float Swell = FMath::Sin(UE_PI * FMath::Clamp(Part, 0.f, 1.f));
     Voice->SetWorldLocation(Ear + 3000. * FVector::ForwardVector.RotateAngleAxis(AfarTurn + AfarBy * Part, FVector::UpVector));
     Voice->SetVolumeMultiplier(FMath::Max(.001f, .15f * Swell * Swell * PalmSettings::Ambience()));
@@ -353,8 +359,11 @@ void UPalmStreetSounds::Overhead(double Time)
             if (Want > 0.f && !One.Voice.IsValid())
             {
                 // The whine of a small turbine, slowed down, is what comes nearest to a propeller among the recordings.
-                if (USoundBase* const Its = UPalmSound::Find(this, TEXT("heli_turbine_loop"))) One.Voice = Hang(Its, .15f);
-                UE_LOG(LogTemp, Display, TEXT("PALM_SKYSOUND kind=%s away=%.0f from=%s t=%.1f"), bPlane ? TEXT("plane") : TEXT("jet"), Away / 100., One.Voice.IsValid() ? TEXT("recording") : TEXT("nowhere"), Time);
+                if (USoundBase* const Its = UPalmSound::Find(this, TEXT("heli_turbine_loop")))
+                {
+                    One.Voice = Hang(Its, .15f);
+                    UE_LOG(LogTemp, Display, TEXT("PALM_SKYSOUND kind=%s away=%.0f from=recording t=%.1f"), bPlane ? TEXT("plane") : TEXT("jet"), Away / 100., Time);
+                }
             }
             if (UAudioComponent* const Its = One.Voice.Get()) Its->SetWorldLocation(Ear + 3000. * Way.GetSafeNormal());
         }

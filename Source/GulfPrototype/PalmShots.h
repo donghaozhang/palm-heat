@@ -38,6 +38,7 @@ struct FSubject
     FVector Half = FVector(35., 35., 92.);
     double Drop = 92.;                      // how far below him the ground is
     bool bChased = false;
+    FVector Sun = FVector::ZeroVector;      // towards it; zero: there is none, or he is in the shade
 
     FVector Heart() const { return At + FVector(0., 0., bCar ? 35. : 42.); }
     bool Moves() const { return Going.SizeSquared2D() > FMath::Square(bCar ? 260. : 60.); }

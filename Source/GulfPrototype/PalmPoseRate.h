@@ -4,6 +4,7 @@
 // wears, and with a hundred people that was the dearest thing in the picture.
 //   in the picture     every frame within fifteen metres, 30 times a second up to thirty, then 20, 15, 8 and 4. A long lens brings everybody nearer.
 //   out of it          five times a second, for the mirrors and the shadows, and more often close by. Back at once when he comes into the picture or is about to.
+//   behind a wall      ten times a second, from nine metres on
 //   busy               who runs, chases, talks or is hurt goes before; a limp body is left alone altogether.
 // Those who are due share the frames evenly. What he wears follows the hidden body under it and does not ask for itself every frame any more.
 //   palm.Pose 0            as it was: by the distance to the player only

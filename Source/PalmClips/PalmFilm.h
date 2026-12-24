@@ -39,6 +39,12 @@ public:
     /** Nothing is taken meanwhile, and the last seconds before it stay in memory; they go when it is over. */
     virtual void Rest(bool bOn) = 0;
 
+    /** The game begins a frame, and this is the time in it (FApp::GetCurrentTime). What is seen of the frame belongs to this moment, however long it takes to
+     *  draw; so it goes with the sound, and what moves in it moves evenly. */
+    virtual void Frame(double At) = 0;
+    /** The sound that is made next belongs to this moment and what follows. Only for sound that is made without a loudspeaker; on the thread that makes it. */
+    static void SoundFrom(double At);
+
     /** Asked until it says false: the files finished since the last time. */
     virtual bool Finished(FPalmFilmDone& Out) = 0;
 

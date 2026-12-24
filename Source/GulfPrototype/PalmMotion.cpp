@@ -1298,6 +1298,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     double LauncherAge = -1.;
     float HeadYaw = 0.f, HeadPitch = 0.f;
     FPalmRun2SeamEase Seam2;
+    FPalmPoseLayer Pose;
 
     bool bRootLock = false;
     bool bRise = false;
@@ -1480,6 +1481,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (bRun2Player) Run2.Meet(Output, Dt);
         Lean2B.Evaluate(Output);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
+        Pose.Evaluate(Output);
         if (FMath::Abs(HeadYaw) + FMath::Abs(HeadPitch) > .5f) TurnHead(Output);
     }
 
@@ -1576,6 +1578,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         const AGulfCharacter* Hero = Cast<AGulfCharacter>(Owner);
         Player.HeadYaw = Motion->HeadYaw;
         Player.HeadPitch = Motion->HeadPitch;
+        Player.Pose.Take(Motion->Pose, Dt);
         Player.LauncherAge = Hero && Hero->GetEquippedSlot() == 6 && Hero->GetLauncherFireTime() >= 0.
             ? Hero->GetWorld()->GetTimeSeconds() - Hero->GetLauncherFireTime() : -1.;
         auto& Support = Player.Support;

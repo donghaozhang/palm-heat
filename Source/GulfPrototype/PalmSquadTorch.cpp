@@ -16,8 +16,9 @@
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarSquadTorch(TEXT("palm.Squad.Torch"), 1, TEXT("0: the police have no lamps at their guns in the dark (as before)"));
+TAutoConsoleVariable<int32> CVarSquadTorch(TEXT("palm.Squad.Torch"), 0, TEXT("0: the police have no lamps at their guns in the dark (as before). 1: they have"));
 TAutoConsoleVariable<float> CVarSquadTorchGlow(TEXT("palm.Squad.Torch.Glow"), 1.f, TEXT("Times how bright the lamps at the guns of the police are"));
+TAutoConsoleVariable<float> CVarSquadTorchBeam(TEXT("palm.Squad.Torch.Beam"), 0.f, TEXT("Times how bright the beam in the air is. It is a soft blot drawn long and looks like a wisp of fog beside the gun, so there is none"));
 
 constexpr int32 MostTorches = 4, Glare = 0, Beam = 1, Patch = 2, Parts = 3;
 constexpr double SeenFrom = 7000., BeamLong = 420., Throws = 1800.;
@@ -174,13 +175,14 @@ void UPalmSquad::Torches(float DeltaSeconds)
         const float On = T.Share * Gain * float(1. - FMath::SmoothStep(.75, 1., Away / SeenFrom));
         const float Blinds = FMath::Pow(float(FMath::Clamp(Facing, 0., 1.)), 6.f);
         // Smaller than a head even from the front, or he has a white ball for a face. The bloom of the picture makes it wide enough.
-        const double Size = FMath::Lerp(9., 24., double(Blinds)) * FMath::Clamp(Away / 1800., 1., 2.2);
+        const double Size = FMath::Lerp(8., 20., double(Blinds)) * FMath::Clamp(Away / 1800., 1., 2.2);
         Show(I * Parts + Glare, On * FMath::Lerp(.25f, 1.1f, Blinds) * float(FMath::Clamp((Facing + .5) * 4., 0., 1.)), FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + T.Way * 5., FVector(Size / 100.)));
 
         // The beam turns round itself to the camera; from its end one sees none, only the glare.
         const double Long = FMath::Min(BeamLong, T.bFalls ? FVector::Dist(At, T.Falls) : BeamLong);
         const FVector Middle = At + T.Way * Long * .5, Out = (Camera - Middle).GetSafeNormal(), Across = Out - T.Way * (Out | T.Way);
-        Show(I * Parts + Beam, Across.Size() < .15 || Long < 60. ? 0.f : On * .016f * float(FMath::Min(1., Across.Size() * 1.4)),
+        const float Beams = CVarSquadTorchBeam.GetValueOnGameThread();
+        Show(I * Parts + Beam, Beams <= 0.f || Across.Size() < .15 || Long < 60. ? 0.f : On * Beams * .016f * float(FMath::Min(1., Across.Size() * 1.4)),
             FTransform(FRotationMatrix::MakeFromXZ(T.Way, Across.GetSafeNormal()).ToQuat(), Middle, FVector(Long / 100., .42, 1.)));
 
         // The patch: a round one, drawn out where the beam comes in flat. Between two looks it goes on along its plane.
@@ -191,6 +193,6 @@ void UPalmSquad::Torches(float DeltaSeconds)
         const double Wide = 60. + Reaches * .26, Drawn = FMath::Min(Wide / FMath::Max(Into, .25), 700.);
         const FVector Lies = (T.Way + T.Normal * Into).GetSafeNormal();
         const FQuat Flat = (Lies.IsNearlyZero() ? FRotationMatrix::MakeFromZ(T.Normal) : FRotationMatrix::MakeFromZX(T.Normal, Lies)).ToQuat();
-        Show(I * Parts + Patch, On * .034f * float(FMath::Clamp(900. / Reaches, .35, 1.3)), FTransform(Flat, At + T.Way * Reaches + T.Normal * 2.5, FVector(Drawn / 100., Wide / 100., 1.)));
+        Show(I * Parts + Patch, On * .02f * float(FMath::Clamp(900. / Reaches, .35, 1.3)), FTransform(Flat, At + T.Way * Reaches + T.Normal * 2.5, FVector(Drawn / 100., Wide / 100., 1.)));
     }
 }

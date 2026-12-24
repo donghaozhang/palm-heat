@@ -449,7 +449,7 @@ bool UPalmDirector::CutTo(APlayerController& PC)
     bOnlyDue = false;
     PalmCity::Write(GetWorld()).bFilmed = true;
     ++Outside;
-    Failed = 0;
+    Failed = Before.Misses = 0;
     const EKind Kind = Plan.Chosen.Kind;
     Before.Earlier = Before.Last;
     Before.Last = Kind;
@@ -606,7 +606,8 @@ void UPalmDirector::Tick(float DeltaTime)
     if (CanUse() && CutTo(*PC)) return;
     if (Plan.Found() && Urgent == 0.) { Urgent = Clock; Ask(Why, .1); return; }     // it was a good place a moment ago: once more
     ++Failed;
-    UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s in_a_row=%d"), Plan.Tries.Num(), Plan.Found() ? TEXT("late") : TEXT("blocked"), Failed);
+    UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s in_a_row=%d by=%s"), Plan.Tries.Num(), Plan.Found() ? TEXT("late") : TEXT("blocked"), Failed, Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
+    Before.Misses = Failed;
     if (Only.IsValid() && Failed < 5) { Urgent = 0.; Ask(Why, .1); return; }        // it was asked for: other places for the same picture
     Only = nullptr;
     Home(*PC, TEXT("none"), 2.5);

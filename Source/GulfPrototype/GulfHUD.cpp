@@ -6,6 +6,7 @@
 #include "PalmMotion.h"
 #include "PalmGroundFinish.h"
 #include "PalmMap.h"
+#include "PalmClips.h"
 #include "PalmSettings.h"
 #include "PalmText.h"
 
@@ -206,7 +207,8 @@ void AGulfHUD::DrawHUD()
             static const FKeyRow Rest[]={{TEXT("DRIVING"),nullptr},{TEXT("W / S"),TEXT("Gas / brake, reverse")},{TEXT("A / D"),TEXT("Steer")},
                 {TEXT("SPACE"),TEXT("Handbrake")},{TEXT("V / C"),TEXT("View / look back")},{TEXT("H / G"),TEXT("Horn / grenade out of the window")},
                 {TEXT("F"),TEXT("Get out")},{TEXT("ALWAYS"),nullptr},{TEXT("M / L"),TEXT("Map / time of day")},
-                {TEXT("[  /  ]"),TEXT("Previous / next character")},{TEXT("ESC / F1"),TEXT("Pause / hide HUD")}};
+                {TEXT("[  /  ]"),TEXT("Previous / next character")},{TEXT("ESC / F1"),TEXT("Pause / hide HUD")},
+                {TEXT("F9"),TEXT("Keep a film of this moment")}};
             auto Column=[&](TArrayView<const FKeyRow> Lines,float Left){
                 for(int32 I=0;I<Lines.Num();++I){
                     const float Row=Y+(116+I*32)*S;
@@ -268,6 +270,11 @@ void AGulfHUD::DrawHUD()
         return;
     }
     if(!PC->ShowsOverlay() || PalmClipWheelOnly()){ WeaponWheel(W,H,WheelScale); return; }
+    if(const bool bKeeps=PalmClips::IsKeeping(); bKeeps || PalmClips::SinceLast()<2.5){          // under the stars
+        const float Middle=W-81*S;
+        DrawRect(Coral,Middle-50*S,69*S,9*S,9*S);
+        Label(bKeeps?TEXT("Keeping it"):TEXT("Film kept"),Middle+4*S,62*S,.95f*S,Cream,true);
+    }
     if (Detailed)
     {
         Detail->Draw(*this, *Canvas, *PC);

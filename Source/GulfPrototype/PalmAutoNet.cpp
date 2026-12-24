@@ -28,7 +28,9 @@ const FStand FreeStands[] = {
 constexpr double Apart = 1200.;             // between two nodes of one way
 constexpr double Jumps = 2000.;             // so far from one way to the next
 constexpr float NookRoad = 2500.f;          // so far from the middle of a lane nobody in a car looks for him
-constexpr int32 LinksAFrame = 100, SpotsAFrame = 40, PopsAFrame = 400;
+constexpr float Barred = 20000.f;           // what a short cut costs that runs into a wall: he rather goes 200 m round it
+constexpr int32 LinksAFrame = 50, SpotsAFrame = 4, PopsAFrame = 400;
+const FVector Belt(0., 0., 92.);            // from the ground, where the nodes are
 }
 
 FPalmAutoLaw::FPalmAutoLaw(const UWorld* World)
@@ -102,13 +104,39 @@ void FPalmAutoNet::Link(int32 I)
     }
     for (const FBest& B : Best)
     {
+        if (Links[I].ContainsByPredicate([&B](const FLink& L) { return L.To == B.Node; })) continue;
         const float Long = float(FMath::Sqrt(B.Far));
-        Tie(I, B.Node, Long, Long * 1.5f + 200.f);
+        const bool bWall = Walled(Node.At + Belt, Nodes[B.Node].At + Belt);
+        Walls += bWall;
+        Tie(I, B.Node, Long, Long * 1.5f + (bWall ? Barred : 200.f));
     }
 }
 
-bool FPalmAutoNet::Build()
+bool FPalmAutoNet::Walled(const FVector& A, const FVector& B) const
 {
+    const UWorld* const Its = World.Get();
+    if (!Its) return false;
+    const FVector Way = (B - A).GetSafeNormal2D(), Aside(-Way.Y * 50., Way.X * 50., 0.);
+    FCollisionQueryParams Query(NAME_None, false);
+    for (const double Side : {0., 1., -1.})         // a lamp or a tree stands in one of the three, a wall in all of them
+    {
+        bool bWall = false;
+        for (int32 Looks = 0; Looks < 6 && !bWall; ++Looks)
+        {
+            FHitResult Hit;
+            if (!Its->LineTraceSingleByChannel(Hit, A + Aside * Side, B + Aside * Side, ECC_Pawn, Query)) break;
+            const AActor* const It = Hit.GetActor();
+            if (It && It->IsA<APawn>()) Query.AddIgnoredActor(It);
+            else bWall = true;
+        }
+        if (!bWall) return false;
+    }
+    return true;
+}
+
+bool FPalmAutoNet::Build(const UWorld* Its)
+{
+    World = Its;
     switch (Stage)
     {
     case EStage::Empty:
@@ -127,8 +155,12 @@ bool FPalmAutoNet::Build()
         {
             FSpot& Spot = Places[Slice];
             double Least = 6000. * 6000.;
-            for (int32 J = 0; J < Nodes.Num(); ++J)
-                if (const double Away = FVector::DistSquared2D(Nodes[J].At, Spot.At); Away < Least) { Least = Away; Spot.Node = J; }
+            for (const bool bAny : {false, true})           // the nearest from which he gets to it, and without one just the nearest
+            {
+                if (Spot.Node != INDEX_NONE) break;
+                for (int32 J = 0; J < Nodes.Num(); ++J)
+                    if (const double Away = FVector::DistSquared2D(Nodes[J].At, Spot.At); Away < Least && (bAny || !Walled(Nodes[J].At + Belt, Spot.At + Belt))) { Least = Away; Spot.Node = J; }
+            }
             Spot.Off = float(FMath::Sqrt(Least));
         }
         if (Slice < Places.Num()) break;
@@ -141,7 +173,7 @@ bool FPalmAutoNet::Build()
         if (!Spreads()) break;
         for (int32 I = 0; I < Nodes.Num(); ++I) Nodes[I].Nook = Far(I);
         Stage = EStage::Stands;
-        UE_LOG(LogPalmAutoNet, Display, TEXT("PALM_AUTO net stands: nodes=%d ways=%d shore=%d"), Nodes.Num(), int32(UE_ARRAY_COUNT(FreeWays)), Places.Num());
+        UE_LOG(LogPalmAutoNet, Display, TEXT("PALM_AUTO net stands: nodes=%d ways=%d shore=%d walled=%d"), Nodes.Num(), int32(UE_ARRAY_COUNT(FreeWays)), Places.Num(), Walls);
         break;
     default: break;
     }
@@ -176,11 +208,20 @@ void FPalmAutoNet::Spread(const FVector& From, float Reach, double Clock, TConst
     Now = Clock;
     for (auto It = Closed.CreateIterator(); It; ++It) if (It.Value() < Clock) It.RemoveCurrent();
     const auto IsHere = [this, &From](int32 I) { return FMath::Abs(Nodes[I].At.Z - From.Z) < 400. && !Closed.Contains(Pair(I, I)); };
-    double Least = UE_BIG_NUMBER;
-    for (int32 I = 0; I < Nodes.Num(); ++I) if (IsHere(I)) Least = FMath::Min(Least, FVector::Dist2D(From, Nodes[I].At));
+    // He begins with a node he gets to from where he stands, and with one behind a wall only if there is no other.
+    double Least = 4000., Behind = UE_BIG_NUMBER;
+    for (int32 I = 0; I < Nodes.Num(); ++I)
+    {
+        if (!IsHere(I)) continue;
+        const double Away = FVector::Dist2D(From, Nodes[I].At);
+        Behind = FMath::Min(Behind, Away);
+        if (Away < Least && !Walled(From, Nodes[I].At + Belt)) Least = Away;
+    }
+    const bool bBehind = Least >= 4000.;
+    if (bBehind) Least = Behind;
     if (Least > 4000.) return;          // nobody gets anywhere from here
     for (int32 I = 0; I < Nodes.Num(); ++I)
-        if (const double Away = FVector::Dist2D(From, Nodes[I].At); Away < Least + 500. && IsHere(I)) Put(I, float(Away) * 1.5f, float(Away), INDEX_NONE);
+        if (const double Away = FVector::Dist2D(From, Nodes[I].At); Away < Least + 500. && IsHere(I) && (bBehind || !Walled(From, Nodes[I].At + Belt))) Put(I, float(Away) * 1.5f, float(Away), INDEX_NONE);
 }
 
 bool FPalmAutoNet::Spreads()

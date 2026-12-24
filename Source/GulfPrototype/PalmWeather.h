@@ -21,7 +21,7 @@ public:
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaTime) override;
     virtual bool IsTickable() const override { return bBegun; }
-    virtual bool IsTickableWhenPaused() const override { return bBegun && RushLeft > 0.f; }
+    virtual bool IsTickableWhenPaused() const override { return bBegun && RushLeft + Tail > 0.f; }
     virtual TStatId GetStatId() const override;
 
     /** The L key: the night, the dawn, the day, the evening. False when the weather has no say, and the key does what it did without it. */

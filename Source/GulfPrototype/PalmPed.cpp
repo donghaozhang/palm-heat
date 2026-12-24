@@ -292,6 +292,7 @@ void APalmPed::Decide(float Step)
         PalmPoliceLook::Held(*this,P,LastPosition,Goal,Current,Hero,Contact);
     }
     else if (bChasing) { bChasing=false; Contact=0.f; if (UPalmSquad* const Squad=UPalmSquad::Of(GetWorld())) Squad->Leave(*this); FPalmPoliceFire::Away(*this); FPalmPoliceDoor::Away(*this); NextStop(); }
+    else if (UPalmSquad* const Beat=IsOfficer() && FleeLeft<=0.f && ReplyState==EReplyState::None && Level<=0?UPalmSquad::Of(GetWorld()):nullptr; Beat && Beat->Curious(*this)) {}      // what was that?
     else if (FleeLeft>0)
     {
         ReplyState = EReplyState::None;

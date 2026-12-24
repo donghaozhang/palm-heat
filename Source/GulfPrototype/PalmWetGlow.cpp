@@ -12,19 +12,117 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 
 namespace
 {
 TAutoConsoleVariable<float> CVarWetGlow(TEXT("palm.Weather.WetGlow"), 1.f,
     TEXT("The streaks of light that lamps draw on a wet road in the dark: how strong; 0 = none."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWetGlowLong(TEXT("palm.Weather.WetGlow.Long"), 1,
+    TEXT("1 = the streaks begin and end where wet ground still throws the lamp at the eye: narrow, long, broken, and the lamps in sight come first. 0 = soft ovals, as before."), ECVF_Default);
 
-constexpr double Reach = 6000.;         // from the camera
+constexpr double Reach = 6000., LongReach = 9000.;      // from the camera
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
+constexpr double Soaked = .19, Damp = .34;              // how much of a slope the wet ground still has, twice over
+
+// A place on the way from the lamp (0) to the eye (1) throws the light at the eye if the ground there is tilted by half of Lamp/(T*Away) - Eye/((1-T)*Away).
+// This is where that comes to Tilt; with a minus the other end of the streak. All in the same units, Tilt times Away.
+double StreakEnd(double Lamp, double Eye, double Tilt)
+{
+    const double B = Tilt + Lamp + Eye;
+    return (B - FMath::Sqrt(FMath::Max(B * B - 4. * Tilt * Lamp, 0.))) / (2. * Tilt);
+}
+
+float Hills(float X, uint32 Seed)
+{
+    const auto Peak = [Seed](int32 I) { uint32 H = uint32(I) * 374761393u + Seed * 668265263u; H = (H ^ (H >> 13)) * 1274126177u; return float((H ^ (H >> 16)) & 0xffffu) / 32767.5f - 1.f; };
+    const int32 At = FMath::FloorToInt32(X);
+    return FMath::Lerp(Peak(At), Peak(At + 1), FMath::SmoothStep(0.f, 1.f, X - At));
+}
 }
 
 bool UPalmWetGlow::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
     return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+// One streak, a metre long and a metre wide at the mirror image, the lamp at its -X. The material makes a round spot of the texture coordinates;
+// here every corner takes the brightness it needs from that, so the streak can fray and break without a picture of its own.
+UStaticMesh* UPalmWetGlow::Streak(UMaterialInterface* Material, double Lamp, uint32 Seed)
+{
+    constexpr int32 Rows = 110, Across = 7;
+    static constexpr float Sides[Across] = {-1.f, -.62f, -.28f, 0.f, .28f, .62f, 1.f}, Fades[Across] = {0.f, .20f, .66f, 1.f, .66f, .20f, 0.f};
+    constexpr double Eye = 150., Away = 2800.;
+    const double From = StreakEnd(Lamp, Eye, Soaked * Away), To = StreakEnd(Lamp, Eye, -Soaked * Away), Image = Lamp / (Lamp + Eye);
+    FMeshDescription Description;
+    FStaticMeshAttributes At(Description);
+    At.Register();
+    At.GetVertexInstanceUVs().SetNumChannels(1);
+    auto Places = At.GetVertexPositions();
+    auto Normals = At.GetVertexInstanceNormals();
+    auto Tangents = At.GetVertexInstanceTangents();
+    auto Signs = At.GetVertexInstanceBinormalSigns();
+    auto Colours = At.GetVertexInstanceColors();
+    auto Uvs = At.GetVertexInstanceUVs();
+    const FPolygonGroupID Group = Description.CreatePolygonGroup();
+    At.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Streak");
+    TArray<FVertexInstanceID> Corners;
+    for (int32 Row = 0; Row < Rows; ++Row)
+    {
+        const float U = float(Row) / (Rows - 1);
+        const double T = FMath::Lerp(From, To, double(U));
+        const double Tilt = (Lamp / (T * Away) - Eye / ((1. - T) * Away)) / Soaked;
+        const float Lit = FMath::Max((FMath::Exp(-2.6f * float(Tilt * Tilt)) - .075f) / .925f, 0.f) * FMath::Clamp(.92f + .38f * Hills(U * 7.f, Seed), .3f, 1.3f);
+        const float Wide = float((Lamp * (1. - T) + Eye * T) / (Lamp * (1. - Image) + Eye * Image)), Aside = .10f * Hills(U * 17.f, Seed + 3);
+        for (int32 K = 0; K < Across; ++K)
+        {
+            // Every line along it frays and breaks for itself; were they to do it together, it would look turned on a lathe.
+            const float Broken = FMath::Clamp(.76f + .55f * Hills(U * 34.f, Seed + 20 + K) + .28f * Hills(U * 15.f, Seed + 30 + K / 3), .06f, 1.35f);
+            const FVertexID Vertex = Description.CreateVertex();
+            Places[Vertex] = FVector3f(100.f * (U - .5f), 50.f * (Wide * Sides[K] * (1.f + .20f * Hills(U * 30.f, Seed + 10 + K)) + Aside), 0.f);
+            const FVertexInstanceID V = Description.CreateVertexInstance(Vertex);
+            Normals[V] = FVector3f(0.f, 0.f, 1.f);
+            Tangents[V] = FVector3f(1.f, 0.f, 0.f);
+            Signs[V] = 1.f;
+            Colours[V] = FVector4f(1.f, 1.f, 1.f, 1.f);
+            Uvs.Set(V, 0, FVector2f(1.f - .5f * FMath::Pow(FMath::Clamp(Lit * Fades[K] * Broken, 0.f, 1.f), 1.f / 2.2f), .5f));
+            Corners.Add(V);
+        }
+    }
+    for (int32 Row = 0; Row + 1 < Rows; ++Row)
+        for (int32 K = 0; K + 1 < Across; ++K)
+        {
+            const FVertexInstanceID A = Corners[Row * Across + K], B = Corners[Row * Across + K + 1], C = Corners[(Row + 1) * Across + K + 1], D = Corners[(Row + 1) * Across + K];
+            const FVertexInstanceID One[3] = {A, B, C}, Two[3] = {A, C, D};
+            Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(One, 3));
+            Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Two, 3));
+        }
+    UStaticMesh* const Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Material, TEXT("Streak"))).UVChannelData = FMeshUVChannelInfo(100.f);
+    UStaticMesh::FBuildMeshDescriptionsParams Build;
+    Build.bMarkPackageDirty = false;
+    Build.bCommitMeshDescription = false;
+    Build.bFastBuild = true;
+    Build.bBuildSimpleCollision = false;
+    UStaticMesh::FBuildMeshDescriptionsLODParams Level;
+    Level.bUseFullPrecisionUVs = true;
+    Build.PerLODOverrides.Add(Level);
+    Mesh->BuildFromMeshDescriptions({&Description}, Build);
+    return Mesh;
+}
+
+// Two shapes for lamps on posts and two for those of cars, so that neighbours are not alike; or the old oval.
+void UPalmWetGlow::Dress(bool bNow)
+{
+    bLong = bNow;
+    for (int32 I = 0; I < Cards.Num(); ++I)
+    {
+        UStaticMesh* const Shape = bLong && Shapes.Num() == 5 ? Shapes[(I < ForCars ? 1 : 3) + (I & 1)] : Shapes[0];
+        Cards[I]->SetStaticMesh(Shape);
+        Streaks[I].SizeShown = FVector2D::ZeroVector;
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_WETGLOW long=%d cards=%d"), bLong ? 1 : 0, Cards.Num());
 }
 
 void UPalmWetGlow::Prepare(UWorld& World)
@@ -63,6 +161,8 @@ void UPalmWetGlow::Prepare(UWorld& World)
         Glows.Add(Glow);
     }
     Streaks.SetNum(ForCars + ForLamps);
+    Shapes = {Plane, Streak(Material, 65., 11), Streak(Material, 65., 47), Streak(Material, 750., 83), Streak(Material, 750., 131)};
+    Dress(CVarWetGlowLong.GetValueOnGameThread() != 0);
 }
 
 void UPalmWetGlow::Hide()
@@ -115,15 +215,17 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera)
         }
 }
 
-void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera)
+void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead)
 {
     const int32 Count = FPalmBeachLook::LampCount(&World);
     for (int32 K = 0; K < 64 && LampAt < Count; ++K, ++LampAt)
     {
         FPalmBeachLook::FLampSeen Lamp;
         if (!FPalmBeachLook::LampAt(&World, LampAt, Lamp) || !Lamp.Light->IsVisible() || Lamp.Light->Intensity <= .4f * Lamp.Own) continue;       // in the dusk they come on one by one
-        const double Away = FVector::DistSquared(Lamp.Light->GetComponentLocation(), Camera);
-        if (Away < FMath::Square(Reach) && !Useless.Contains(Lamp.Light)) Found.Add({Away, Lamp.Light});
+        const FVector To = Lamp.Light->GetComponentLocation() - Camera;
+        const double Away = To.SizeSquared();
+        // The lamps behind him count for twice as far, but the nearest keep their streaks: he may turn round.
+        if (Away < FMath::Square(bLong ? LongReach : Reach) && !Useless.Contains(Lamp.Light)) Found.Add({bLong && (To | Ahead) < -200. ? Away * 4. : Away, Lamp.Light});
     }
     if (LampAt < Count) return;
     LampAt = 0;
@@ -199,8 +301,9 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
     bShown = true;
     Time += DeltaTime;
     const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+    if (const bool bNow = CVarWetGlowLong.GetValueOnGameThread() != 0; bNow != bLong) Dress(bNow);
     TakeCars(World, Camera);
-    TakeLamps(World, Camera);
+    TakeLamps(World, Camera, PC->PlayerCameraManager->GetCameraRotation().Vector());
     CheckOne(World, Camera, PC->GetPawn());
 
     int32 CarsNow = 0, LampsNow = 0;
@@ -212,9 +315,11 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         S.Share = FMath::FInterpConstantTo(S.Share, S.bWanted && S.bVisible ? 1.f : 0.f, DeltaTime, 3.3f);
         if (S.Share <= 0.f && !S.bWanted) { S.bUsed = false; Cards[I]->SetVisibility(false); continue; }
         double Away = 0.;
-        const FVector Place = Mirror(S, Camera, Away);
-        const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / Reach));
-        const float Glow = Power * S.Strength * S.Share * Near * Far * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
+        FVector Place = Mirror(S, Camera, Away);
+        const double Lamp = FMath::Max(S.At.Z - S.GroundZ, 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
+        const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / (bLong ? LongReach : Reach)));
+        const float Flat = bLong ? FMath::Clamp(1.15f - .55f * float(Steep), .25f, 1.f) : 1.f;      // seen from above, water throws back little
+        const float Glow = Power * S.Strength * S.Share * Near * Far * Flat * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
         Cards[I]->SetVisibility(Glow > .002f);
         if (Glow <= .002f) continue;
         (bCar ? CarsNow : LampsNow)++;
@@ -223,7 +328,15 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         if (S.GlowShown < 0.f) Glows[I]->SetVectorParameterValue(TEXT("Tint"), S.Tint * 8.f);
         if (const float Shown = Glow * Shimmer / 8.f; FMath::Abs(Shown - S.GlowShown) > .02f * FMath::Max(S.GlowShown, 0.f)) { S.GlowShown = Shown; Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown); }
         const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Camera.Y - S.At.Y, Camera.X - S.At.X));
-        const FVector2D Size(FMath::Min(FMath::Clamp(Away * .4, 150., 1000.), Away), FMath::Clamp(Away * .03, 45., bCar ? 90. : 130.));
+        FVector2D Size(FMath::Min(FMath::Clamp(Away * .4, 150., 1000.), Away), FMath::Clamp(Away * .03, 45., bCar ? 90. : 130.));
+        if (bLong)
+        {
+            const double Slope = FMath::Lerp(Damp, Soaked, double(Wet)), Tilt = FMath::Max(Slope * Away * FMath::Min(1. + Steep * Steep, 3.), 1.);
+            const double From = StreakEnd(Lamp, Eye, Tilt), To = StreakEnd(Lamp, Eye, -Tilt);
+            Place = FVector(FMath::Lerp(S.At.X, Camera.X, (From + To) * .5), FMath::Lerp(S.At.Y, Camera.Y, (From + To) * .5), S.FloorZ + Lift);
+            Size.Y = Slope * 1.1 * Lamp * Eye / (Lamp + Eye) + (bCar ? 14. : 10.);
+            Size.X = FMath::Max((To - From) * Away, Size.Y);
+        }
         if (FVector::DistSquared(Place, S.PlaceShown) < 2. && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, S.YawShown)) < .2 && FMath::Abs(Size.X - S.SizeShown.X) < 4.) continue;
         S.PlaceShown = Place;
         S.YawShown = Yaw;

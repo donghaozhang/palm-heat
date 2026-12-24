@@ -54,7 +54,12 @@ float UPalmAuto::Since() const { return bOn ? float(Clock - OnAt) : -1.f; }
 void UPalmAuto::Set(bool bTo, const TCHAR* Why)
 {
     if (bTo == bOn) return;
-    if (!bTo) { LetGo(); if (PC) Pictures.Back(*PC); }
+    if (!bTo)
+    {
+        LetGo();
+        if (bLow && Hero && Hero->bIsCrouched) { Key(EKeys::C, true); Key(EKeys::C, false); }       // the player finds him on his feet
+        if (PC) Pictures.Back(*PC);
+    }
     bOn = bTo;
     bStickRests = !bTo;         // what was pushed in this frame adds up, so once more in the next
     OnAt = Clock;
@@ -550,19 +555,7 @@ bool UPalmAuto::ChooseCar(double Within)
     Car = nullptr;
     // With the police after him not one they stand round, nor one that looks into the jam he has just come out of.
     const bool bBold = CVarBold.GetValueOnGameThread() != 0;
-    TArray<FVector, TInlineAllocator<16>> Theirs, Officers;
-    if (bBold && Hero->GetWantedLevel() > 0)
-    {
-        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
-            if (const APalmVehicle* const Ride = Each.Get(); Ride && !Ride->IsHidden() && IsPolice(*Ride)) Theirs.Add(Ride->GetActorLocation());
-        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
-            if (const APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && Ped->IsOfficer() && Ped->IsAvailable() && !Ped->IsHidden()) Officers.Add(Ped->GetActorLocation());
-    }
-    const auto IsBy = [](const TArray<FVector, TInlineAllocator<16>>& Them, const FVector& At, double Within)
-    {
-        for (const FVector& One : Them) if (FVector::DistSquared2D(One, At) < Within * Within) return true;
-        return false;
-    };
+    const FPalmAutoLaw Law(bBold && Hero->GetWantedLevel() > 0 ? GetWorld() : nullptr);
     Jams.RemoveAll([this](const FJam& Jam) { return Clock > Jam.When + 90.; });
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
     {
@@ -579,8 +572,8 @@ bool UPalmAuto::ChooseCar(double Within)
             if (bBold && FVector::DotProduct(Ride->GetActorForwardVector(), Jam.At - At) > 0.) Cost += 1500.;
             break;
         }
-        if (IsBy(Theirs, At, 2500.)) Cost += 6000.;
-        if (IsBy(Officers, At, 1500.)) Cost += 3000.;
+        if (FPalmAutoLaw::Nearest(Law.Cars, At) < 2500.) Cost += 6000.;
+        if (FPalmAutoLaw::Nearest(Law.Officers, At) < 1500.) Cost += 3000.;
         if (Cost >= Least) continue;
         Least = Cost;
         Car = Ride;
@@ -826,7 +819,7 @@ void UPalmAuto::RunAndHide(float Dt)
     const FPalmAutoWish Wish = Flee.Step(*Hero, Net, Clock);
     if (Flee.GetMoves() > Moves) Thinks(TEXT("They saw me  ·  move"));
     else if (Flee.At() != Was && Flee.At() == FPalmAutoFlee::EStage::Hides) Thinks(TEXT("Stay low"));
-    else if (Flee.At() == FPalmAutoFlee::EStage::Done) Thinks(TEXT("Clear"));
+    else if (Flee.At() == FPalmAutoFlee::EStage::Done && !Flee.IsTaken()) Thinks(TEXT("Clear"));
     if (Flee.At() == FPalmAutoFlee::EStage::Done) return Go(EDoing::Strolls, TEXT("nobody is after him"), 20.);
     if (Flee.At() == FPalmAutoFlee::EStage::Lost)
     {

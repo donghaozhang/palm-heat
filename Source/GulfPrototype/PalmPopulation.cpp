@@ -196,6 +196,17 @@ APalmPed* APalmPopulation::Closest(const FVector& Position,float Radius) const
     }
     return Best;
 }
+APalmPed* APalmPopulation::Invite(int32 Preset,EPalmRole Role,const FVector& Place,const FVector& Way)
+{
+    const FGulfPreset* Look=GetDefault<AGulfCharacter>()->GetConfiguredPreset(Preset);
+    if (!Hero.IsValid() || !Look || !Look->Asset.IsValid()) return nullptr;
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    auto* Ped=GetWorld()->SpawnActor<APalmPed>(Place,Way.Rotation(),Params);
+    if (Ped && Ped->InitializePed(Preset,Role,Way,Hero.Get())) { People.Add(Ped); return Ped; }
+    if (Ped) Ped->Destroy();
+    return nullptr;
+}
 void APalmPopulation::BroadcastAlarm(const FVector& Point)
 {
     if (UPalmReact* const React=UPalmReact::Of(GetWorld())) React->Happened(Point,TEXT("alarm"));

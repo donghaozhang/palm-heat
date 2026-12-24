@@ -2,6 +2,7 @@
 #include "PalmMapBeachLook.h"
 #include "PalmController.h"
 #include "PalmMap.h"
+#include "PalmRoster.h"
 #include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -332,9 +333,21 @@ int32 UPalmCarLamps::MarkPeople(UWorld& World)
 {
     if (!ActorSpawned.IsValid()) ActorSpawned = World.AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &UPalmCarLamps::OnActorSpawned));
     int32 Marked = 0;
-    for (TActorIterator<ACharacter> It(&World); It; ++It)
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(&World))
+        if (ACharacter* Who = Each.Get()) Marked += MarkPerson(*Who);
+    PeopleMarked += Marked;
+    return Marked;
+}
+
+// Whoever is made is marked as he comes. This is for what they are given later, a hat or a weapon.
+int32 UPalmCarLamps::MarkSome(UWorld& World)
+{
+    int32 Marked = 0;
+    const TArray<TWeakObjectPtr<ACharacter>>& People = UPalmRoster::People(&World);
+    for (int32 Left = FMath::DivideAndRoundUp(People.Num(), 10); Left > 0; --Left)
     {
-        if (ACharacter* Who = *It) Marked += MarkPerson(*Who);
+        MarkNext = (MarkNext + 1) % People.Num();
+        if (ACharacter* Who = People[MarkNext].Get()) Marked += MarkPerson(*Who);
     }
     PeopleMarked += Marked;
     return Marked;
@@ -373,6 +386,8 @@ void UPalmCarLamps::Make(APalmVehicle& V, FCar& Car)
             float Own = 0.f;
             if (!Original || !Original->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Lights"))), Own)) continue;
             UMaterialInstanceDynamic* Copy = Cast<UMaterialInstanceDynamic>(Original);
+            // On a patrol car with its lights on it holds what they have just written, not what the car had.
+            if (Copy && Copy->Parent) Copy->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Lights"))), Own);
             if (!Copy)
             {
                 if (UMaterialInstanceDynamic** Found = Reuse.Find(Original)) Copy = *Found;
@@ -485,9 +500,9 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const double Now = World->GetTimeSeconds();
     if (Ticks % 30 == 2 || Cars.Num() == 0)
     {
-        for (TActorIterator<APalmVehicle> It(World); It; ++It)
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
         {
-            APalmVehicle* V = *It;
+            APalmVehicle* V = Each.Get();
             if (!V || V->GetVehicleKind() != EPalmVehicleKind::Car) continue;
             const TWeakObjectPtr<APalmVehicle> Key(V);
             if (Known.Contains(Key)) continue;
@@ -584,7 +599,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
                 Units, LampNum(TEXT("DipLift"), 285.f), LampNum(TEXT("DipPitch"), 14.f), LampNum(TEXT("DipOuter"), 12.f), LampNum(TEXT("DipInner"), 4.f), LampNum(TEXT("DipReach"), 6000.f));
             ModeShown = Mode;
         }
-        else if (Mode == 3 && Ticks % FMath::Clamp(int32(LampNum(TEXT("DipPeopleTicks"), 6.f)), 1, 600) == 0) MarkPeople(*World);
+        else if (Mode == 3 && Ticks % FMath::Clamp(int32(LampNum(TEXT("DipPeopleTicks"), 6.f)), 1, 600) == 0) MarkSome(*World);
         if (APalmVehicle* Mine = Cast<APalmVehicle>(PC->GetPawn())) LastHis = Mine;
         const int32 MaxDip = Mode != 0 ? FMath::Clamp(int32(LampNum(TEXT("DipCars"), 64.f)), 0, 64) : 0;
         const bool bHisOnly = LampNum(TEXT("DipHisOnly"), 0.f) > .5f;

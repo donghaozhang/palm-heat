@@ -67,6 +67,8 @@ private:
     float Bend = 0.f, BendTo = 0.f, Lean = 1.f;
     int32 Pushes = 0;
     double LeanUntil = 0., LookAt = 0., GreetAt = 0., MovedAt = 0., StepAsideUntil = 0., OutAt = -10.;
+    FVector NearTo = FVector::ZeroVector;           // what he walks to, how near to it he has come, and when
+    double Nearest = 0., NearAt = 0.;
     float Swings = 0.f;                             // how fast his view turns, degrees a second
     double LookedAt = 0.;
     double GlanceAt = 0., GlanceEnds = 0.;

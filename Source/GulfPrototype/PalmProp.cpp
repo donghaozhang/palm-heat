@@ -48,6 +48,9 @@ const FPart AllParts[] = {
     {EPalmProp::Case,     Cube,     Newsprint, {5.f, 14.f, 8.8f},   {0.f, 24.f, 0.f},   {7.f, 15.f, .4f}},
     {EPalmProp::Case,     Cube,     Newsprint, {-4.f, -9.f, 8.8f},  {0.f, -37.f, 0.f},  {7.f, 15.f, .4f}},
     {EPalmProp::Case,     Cylinder, Silver,    {8.f, -24.f, 8.9f},  {0.f, 0.f, 0.f},    {4.f, 4.f, .6f}},
+    {EPalmProp::Phone,    Cube,     Black,     {0.f, 0.f, 0.f},     {0.f, 0.f, 0.f},    {5.4f, 2.6f, 16.f}},
+    {EPalmProp::Phone,    Cube,     Grey,      {0.f, -1.4f, -3.f},  {0.f, 0.f, 0.f},    {4.f, .4f, 6.f}},
+    {EPalmProp::Phone,    Cylinder, Black,     {-1.8f, .3f, 11.f},  {0.f, 0.f, 0.f},    {1.1f, 1.1f, 7.f}},      // the aerial
 };
 
 // ---- The models. The same space as above.
@@ -318,6 +321,9 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
     }
     case EPalmProp::Case:
         Goal.SetLocation(Body.GetActorLocation() + FRotator(0., Yaw, 0.).RotateVector(FVector(92., 0., -93.)));
+        break;
+    case EPalmProp::Phone:       // between the palm and the ear, the lower end before his mouth
+        Goal = FTransform(FRotator(18., Yaw, 0.), Palm(HandR, ForeR) + FRotator(0., Yaw, 0.).RotateVector(FVector(1.5, -2.6, -1.)));
         break;
     case EPalmProp::Cup:
     case EPalmProp::IceCream:

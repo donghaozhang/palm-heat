@@ -165,6 +165,15 @@ void UPalmFare::Go(EStage To)
         Taxi ? *Taxi->GetDisplayName() : TEXT("-"), Ped && Taxi ? FVector::Dist2D(Ped->GetActorLocation(), Taxi->GetActorLocation()) : 0., Row);
 }
 
+bool UPalmFare::Pavement(const FVector& From, FVector& OutWay, FVector& OutPlace)
+{
+    FVector Way, Place3;
+    if (FromRoad(From, &Way, &Place3) > 1500.) return false;
+    OutWay = Way;
+    OutPlace = Place3;
+    return true;
+}
+
 // Where one stands to get in or out on the right: the place the car itself finds free there, else so far beside it.
 FVector UPalmFare::DoorPlace(double Out) const
 {

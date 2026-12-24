@@ -18,6 +18,12 @@ namespace PalmBeachTraffic
 
     GULFPROTOTYPE_API FVector JunctionCentre(int32 J);
     GULFPROTOTYPE_API bool IsBend(int32 J);
+    // Traffic lights hang there. When they show what: PalmLightPlan.h.
+    GULFPROTOTYPE_API bool HasLights(int32 J);
+    // Centimetres from the middle of a crossing to the line where the cars stop.
+    GULFPROTOTYPE_API double Reach(int32 J);
+    // Some rounds go straight on at crossings: then the drivers need the manners that go with it. As it was when the session began.
+    GULFPROTOTYPE_API bool GoesThrough();
 
     GULFPROTOTYPE_API int32 LaneCount();
     GULFPROTOTYPE_API const ph::traffic::GraphLane& Lane(int32 Id);

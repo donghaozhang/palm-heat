@@ -673,6 +673,7 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
 void UPalmSquad::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    Torches(DeltaSeconds);
     bool bFell = bManFell;
     bManFell = false;
     if (Men.IsEmpty()) { if (bGreeted || bSearched) { Places.Reset(); Grenades.Reset(); bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } ListenIdly(GetWorld()->GetTimeSeconds()); return; }

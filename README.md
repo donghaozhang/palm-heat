@@ -30,7 +30,7 @@ curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Ma
 
 The source in this repository is newer than the 1.0.1 downloads. What follows is not in them: you have to [build it yourself](docs/build.md), and the city map is bought and not included. Nearly everything has a console switch, `palm.…`, that puts the old behaviour back.
 
-- **Time and weather.** A day passes in about 25 minutes, from a low golden sun through sunset and night to the morning, with showers and wet roads. **L** goes on to the next light in four seconds, without a black screen.
+- **Time and weather.** A day passes in about 26 minutes, from a low golden sun through sunset and night to the morning, with showers and wet roads. **L** goes on to the next light in four seconds, without a black screen.
 - **He plays by himself.** Press **F8** and the hero walks, drives, gives lifts, gets into trouble and hides from the police, while a director picks the camera angles. He begins with things on foot, and where the traffic hardly moves he goes round it, takes a side street, or gets out and walks. Any key for walking, driving or shooting gives him back to you.
 - **Film camera.** Press **K** at the wheel: the camera cuts between angles and you keep driving. Leave the controls alone for about 50 seconds and it films him and his street until you touch something.
 - **Films.** **F9** saves the last seconds as a video. Crashes, blasts and chases are saved by themselves. Mac only.

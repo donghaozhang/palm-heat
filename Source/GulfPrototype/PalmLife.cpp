@@ -112,14 +112,15 @@ void UPalmLife::LookForSeats(double Seconds)
 {
     if (Levels.IsEmpty()) return;
     // What a mesh is good for, by its name; each name is read once.
-    constexpr int32 DoorKind = 100;
+    constexpr int32 DoorKind = 100, PaneKind = 101;
     static TMap<FName, int32> Kinds = [] { TMap<FName, int32> Out; for (int32 I = 0; I < Chairs.Num(); ++I) Out.Add(Chairs[I].Mesh, I); return Out; }();
     const auto KindOf = [](FName Name)
     {
         if (const int32* const Known = Kinds.Find(Name)) return *Known;
         const FString Text = Name.ToString();
         const bool bDoor = DoorNames.ContainsByPredicate([&Text](const FDoorName& Each) { return Text.Contains(Each.Part) && !Text.Contains(Each.Not) && !Text.Contains(Each.Nor); });
-        return Kinds.Add(Name, bDoor ? DoorKind : INDEX_NONE);
+        const bool bPane = !bDoor && DoorNames.ContainsByPredicate([&Text](const FDoorName& Each) { return Text.Contains(Each.Part) && Text.Contains(Each.Not) && !Text.Contains(Each.Nor); });
+        return Kinds.Add(Name, bDoor ? DoorKind : bPane ? PaneKind : INDEX_NONE);
     };
     const double Until = FPlatformTime::Seconds() + Seconds;
     TInlineComponentArray<UStaticMeshComponent*> Parts;
@@ -149,6 +150,7 @@ void UPalmLife::LookForSeats(double Seconds)
                 Knows.Add(Part, &bAgain);
                 if (bAgain) continue;
                 if (Kind == DoorKind) { AddDoor(*Part); continue; }
+                if (Kind == PaneKind) { Panes.Add(Part); continue; }
                 if (const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(Part))
                 {
                     FTransform One;
@@ -956,6 +958,7 @@ void UPalmLife::Tick(float DeltaSeconds)
         if (bCut || !Invite(At, Ahead, bCovered, Now)) Fill(At, Ahead, bCovered, Now);
     }
     Keep(Now);
+    Swing(Now, DeltaSeconds);
     Talk(Now);
     Show(Now, bPoses);
     Roll(Now, DeltaSeconds);
@@ -1000,6 +1003,7 @@ void UPalmLife::Film(const FString& What)
     const bool bBench = What == TEXT("bench"), bTable = What == TEXT("cafe");
     TArray<const APalmPed*, TInlineAllocator<8>> Who;
     bFilmGoes = false;
+    FilmFrom.Reset();
     if (FilmStreet(What, Who, Now)) {}
     else if (bTable || bBench)
     {
@@ -1107,6 +1111,7 @@ void UPalmLife::Film(const FString& What)
         if (World->OverlapAnyTestByObjectType(Spot, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(30.f), Query)) Score -= 4.;
         if (Score > Best) { Best = Score; From = Spot; }
     }
+    if (FilmFrom.IsSet()) From = FilmFrom.GetValue();
     ACameraActor* const Made = World->SpawnActor<ACameraActor>(From, (Middle - From).Rotation());
     if (!Made) return;
     Made->GetCameraComponent()->SetFieldOfView(bSit ? 46.f : 42.f);
@@ -1137,7 +1142,7 @@ void UPalmLife::Roll(double Now, float DeltaSeconds)
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmLifeReport(TEXT("palm.Life.Report"), TEXT("One line: chairs, who sits, who holds something, and what it has cost a frame since the last report."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (UPalmLife* const Life = UPalmLife::Of(World)) Life->Report(); }));
-static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|duck: a camera before the nearest who do that. Without a word, or off: his own camera again."),
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|duck|enter: a camera before the nearest who do that. Without a word, or off: his own camera again."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmLife* const Life = UPalmLife::Of(World);

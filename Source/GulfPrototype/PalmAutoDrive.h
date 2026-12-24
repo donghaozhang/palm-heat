@@ -33,6 +33,8 @@ public:
     double LooksEvery = .2;
     /** Nobody after him: he hears out the driver whose car he has run into, is slower with the horn in a row of cars, and turns round only if the other half is free. */
     bool bManners = true;
+    /** Nobody after him: the faster the car before him goes, the more room he leaves it. False: he drives close up behind it, as before. */
+    bool bRoom = true;
     /** Somebody who got out of the car before him shouts at him, and he waits. */
     bool Hears() const { return bHears; }
     /** A street to do that in: a long way straight on, hardly a car on it, and the light at the end not red by the time he is there. */

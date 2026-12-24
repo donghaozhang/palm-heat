@@ -190,6 +190,15 @@ struct FPalmHunt
         New.Into = C.At + (Into.IsNearlyZero() ? (C.At - Lost).GetSafeNormal2D() : Into.GetSafeNormal()) * 260. + FVector(0., 0., 80.);
         New.Worth = (Shut >= 3 ? 1.f : bBetween ? .55f : Shut == 2 ? .8f : Shut == 1 ? .3f : .12f) * (bHidden ? 1.f : FMath::GetMappedRangeValueClamped(FVector2f(800.f, 2600.f), FVector2f(.15f, .7f), float(FVector::Dist2D(Lost, C.At))));
     }
+    int32 Until(int32 I, int32 D, int32 Most) const
+    {
+        int32 K = 0;
+        for (; K < Most && IsOpen(I, D); ++K) I = Beside(I, D);
+        return K;
+    }
+    /** An alley or a yard, seven metres between the walls at the most: he would rather go there than along the street. */
+    bool IsNarrow(int32 I) const { return Until(I, 0, 4) + Until(I, 2, 4) < 4 || Until(I, 1, 4) + Until(I, 3, 4) < 4; }
+
     void Grow(UWorld& World, int32 Budget, double Milliseconds)
     {
         if (bGrown) return;
@@ -212,27 +221,38 @@ struct FPalmHunt
         Spent += FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - From);
         if (Front < Wave.Num()) return;
         bGrown = true;
+        int32 Narrow = 0;                       // only now one knows how far it is to the walls
+        for (FHide& H : Hides)
+            if (const int32 I = CellAt(H.At); !H.Car.IsValid() && !H.bHeard && I != INDEX_NONE && Cells[I].bIn && Cells[I].Far < Reaches - 4. * Cell && IsNarrow(I)) { ++Narrow; H.Worth = FMath::Max(H.Worth, .7f); }
         const double Now = World.GetTimeSeconds();
-        UE_LOG(LogTemp, Display, TEXT("PALM_HUNT ground squares=%d hides=%d hidden=%d rays=%d ms=%.2f after=%.1f t=%.2f"), Wave.Num(), Hides.Num(), Hidden, Rays, Spent, Now - Began, Now);
+        UE_LOG(LogTemp, Display, TEXT("PALM_HUNT ground squares=%d hides=%d hidden=%d narrow=%d rays=%d ms=%.2f after=%.1f t=%.2f"), Wave.Num(), Hides.Num(), Hidden, Narrow, Rays, Spent, Now - Began, Now);
     }
 
-    /** Whether one can walk straight from the middle of the one square to the middle of the other. */
-    bool Clear(int32 A, int32 B) const
+    /** Whether one can walk straight from there, in the square A, to the middle of the square B, with both shoulders. */
+    bool Clear(const FVector& Start, int32 A, int32 B) const
     {
-        const FVector From = Cells[A].At, To = Cells[B].At;
-        const int32 Steps = FMath::CeilToInt32(FVector::Dist2D(From, To) / 45.);
-        int32 On = A;
-        for (int32 K = 1; K <= Steps; ++K)
+        const FVector To = Cells[B].At, Own = Middle(A), Way = (To - Start).GetSafeNormal2D();
+        const int32 Steps = FMath::CeilToInt32(FVector::Dist2D(Start, To) / 45.);
+        for (const double Off : {0., 42., -42.})
         {
-            const int32 N = CellAt(FMath::Lerp(From, To, double(K) / Steps));
-            if (N == On) continue;
-            if (N == INDEX_NONE || !Cells[N].bIn || (Cells[N].bAside && N != B)) return false;
-            bool bFree = false;
-            for (int32 D = 0; D < 4 && !bFree; ++D) bFree = (IsOpen(On, D) && Beside(On, D) == N) || Slant(On, D) == N;
-            if (!bFree) return false;
-            On = N;
+            const FVector Shift(-Way.Y * Off, Way.X * Off, 0.);
+            FVector From = Start + Shift;
+            From.X = FMath::Clamp(From.X, Own.X - .48 * Cell, Own.X + .48 * Cell);
+            From.Y = FMath::Clamp(From.Y, Own.Y - .48 * Cell, Own.Y + .48 * Cell);
+            int32 On = A;
+            for (int32 K = 1; K <= Steps; ++K)
+            {
+                const int32 N = CellAt(FMath::Lerp(From, To + Shift, double(K) / Steps));
+                if (N == On) continue;
+                if (N == INDEX_NONE || !Cells[N].bIn || (Cells[N].bAside && N != B)) return false;
+                bool bFree = false;
+                for (int32 D = 0; D < 4 && !bFree; ++D) bFree = (IsOpen(On, D) && Beside(On, D) == N) || Slant(On, D) == N;
+                if (!bFree) return false;
+                On = N;
+            }
+            if (On != B) return false;
         }
-        return On == B;
+        return true;
     }
     bool Route(const FVector& From, const FVector& To, TArray<FVector>& Out) const
     {
@@ -273,12 +293,14 @@ struct FPalmHunt
         Algo::Reverse(Path);
         // Straight on wherever the ground between two of them is open.
         int32 On = A;
+        FVector Here = From;
         for (int32 K = 0; K < Path.Num();)
         {
             int32 Most = K;
-            for (int32 J = FMath::Min(K + 12, Path.Num() - 1); J > K; --J) if (Clear(On, Path[J])) { Most = J; break; }
+            for (int32 J = FMath::Min(K + 12, Path.Num() - 1); J > K; --J) if (Clear(Here, On, Path[J])) { Most = J; break; }
             On = Path[Most];
-            Out.Add(Cells[On].At);
+            Here = Cells[On].At;
+            Out.Add(Here);
             K = Most + 1;
         }
         if (Out.IsEmpty()) Out.Add(To); else Out.Last() = To;
@@ -419,7 +441,8 @@ int32 UPalmSquad::PickHide(const FMan& M, float Calm) const
         const FPalmHunt::FHide& H = Map->Hides[I];
         if (H.bDone) continue;
         const FVector Out = H.At - Map->Lost;
-        double Value = H.Worth * (1. + .45 * (Out.GetSafeNormal2D() | Map->Went)) / (1. + FVector::Dist2D(Here, H.At) / 1500.);
+        double Value = H.Worth * (1. + .45 * (Out.GetSafeNormal2D() | Map->Went)) / (1. + FVector::Dist2D(Here, H.At) / 900.);
+        if (Out.SizeSquared2D() > FMath::Square(1200. + 3600. * Calm)) Value *= .45;        // first what is near
         if (Calm > HuntQuiet) Value *= Out.SizeSquared2D() > FMath::Square(1500.) ? 1.5 : .6;       // farther and farther out
         if (H.Car.IsValid() && FVector::DistSquared2D(Here, H.At) > FMath::Square(2000.)) Value *= .5;
         // Where another two of them go nobody else has to, nor on the same side.
@@ -558,7 +581,7 @@ void UPalmSquad::Asking(FMan& M, AGulfCharacter& Hero, double Now)
             New.At = Truly + HuntTurned(FVector::ForwardVector, FMath::FRandRange(0., 360.)) * FMath::FRandRange(150., 500.);
             New.At.Z = Truly.Z - 92.;
             New.Into = Truly;
-            New.Worth = 3.f;
+            New.Worth = 6.f;
         }
         UE_LOG(LogTemp, Display, TEXT("PALM_HUNT asks man=%d whom=%d saw=%d dist=%.0f t=%.2f"), P.GetRosterIndex(), Q->GetRosterIndex(), bSaw ? 1 : 0, FVector::Dist2D(Truly, There), Now);
     }
@@ -630,7 +653,7 @@ void UPalmSquad::Follows(FMan& M, FMan& Lead, AGulfCharacter& Hero, float Calm, 
         // Not in his very footsteps, if there is room.
         const FVector Way = (There - Where).GetSafeNormal2D(), Beside = Where + FVector(-Way.Y, Way.X, 0.) * (P.GetRosterIndex() % 2 ? 100. : -100.);
         const double Feet = HuntFeet(P).Z;
-        if (const int32 A = Map->CellAt(Where), B = Map->CellAt(Beside); Map->IsIn(A, Feet) && Map->IsIn(B, Feet) && Map->Clear(A, B)) Where = Beside;
+        if (const int32 A = Map->CellAt(Where), B = Map->CellAt(Beside); Map->IsIn(A, Feet) && Map->IsIn(B, Feet) && Map->Clear(Where, A, B)) Where = Beside;
         FindRoute(M, FVector(Where.X, Where.Y, Feet), Now);
     }
     M.bJogs = Gap > (M.bJogs ? 520. : 780.);

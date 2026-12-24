@@ -3,6 +3,7 @@
 #include "PalmAction.h"
 #include "PalmCityState.h"
 #include "PalmMapBeachEdges.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "CollisionQueryParams.h"
@@ -105,7 +106,8 @@ const TCHAR* FPalmAutoDay::Line(EPalmErrand What)
 EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& Net, double Clock, bool bTrouble, double& OutScore) const
 {
     const bool bNight = PalmCity::IsNight(&Hero);
-    const float Hour = PalmCity::Now(&Hero).Hour;
+    const auto City = PalmCity::Now(&Hero);
+    const float Hour = City.Hour, Rain = bClock ? City.Rain : 0.f;
     const bool bEvening = !bNight && Hour > 16.5f && Hour < 20.5f;
     const FVector P = Hero.GetActorLocation();
     EPalmErrand Best = EPalmErrand::Cruise;
@@ -118,7 +120,10 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
         switch (It)
         {
         case EPalmErrand::Beach: Away = ToShore(Hero, Net); Base = 30. + (bNight ? 0. : 15.); break;
-        case EPalmErrand::Sunset: if (bNight) continue; Away = ToShore(Hero, Net); Base = 20. + (bEvening ? 40. : 0.); break;
+        case EPalmErrand::Sunset:
+            // It is down at about a quarter past seven, and he has some way to go first. Behind the rain there is none.
+            if (bNight || (bClock && City.bWeather && (Hour < 17.1f || Hour > 19.1f)) || Rain > .3f) continue;
+            Away = ToShore(Hero, Net); Base = 20. + (bEvening ? 40. : 0.); break;
         case EPalmErrand::Cone:
         {
             if (Hero.GetHealth() >= 95.f || Hero.GetCash() < 5) continue;       // nobody sells him one while he is not hurt
@@ -145,7 +150,7 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
             Base = 15. + (Hero.GetCash() < 60 ? 25. : 0.);
             break;
         }
-        case EPalmErrand::Fares: Base = 25. + (Hero.GetCash() < 80 ? 30. : 0.); break;
+        case EPalmErrand::Fares: Base = (bLively ? 20. : 25.) + (Hero.GetCash() < 80 ? bLively ? 21. : 30. : 0.); break;
         case EPalmErrand::Music:
         {
             const APalmPed* const Ped = bStreet ? Player(Hero) : nullptr;
@@ -155,7 +160,7 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
             break;
         }
         case EPalmErrand::Cruise: Base = 20.; break;
-        case EPalmErrand::Race: if (!bRaces) continue; Base = 18. + (Calm > 0 ? 10. : 0.); break;
+        case EPalmErrand::Race: if (!bRaces) continue; Base = 18. + (Calm > 0 ? 10. : 0.) - (bLively && bNight ? 12. : 0.) - (Rain > .3f ? 15. : 0.); break;     // the streets are full at night
         case EPalmErrand::Trouble: if (Hero.GetRockets() <= 0) continue; [[fallthrough]];
         case EPalmErrand::Rob:
             if (!bTrouble || Calm < 2 || Hero.GetHealth() < 70.f) continue;     // two quiet things at least between them
@@ -165,7 +170,11 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
         }
         if (Away > 35000.) continue;
         if (IsInCar(It) && IsInCar(Before)) Base -= 30.;
-        const double Score = Base + FMath::Min((Clock - Last[I]) / 60., 6.) * 8. - Away * .0012 + FMath::FRandRange(0., 15.);
+        else if (bLively && IsInCar(It)) Base += IsInCar(Earlier) ? -12. : Before != EPalmErrand::Num && Earlier != EPalmErrand::Num ? 8. : 0.;      // two things on foot between two drives, and then a drive
+        const auto IsShore = [](EPalmErrand Which) { return Which == EPalmErrand::Beach || Which == EPalmErrand::Sunset; };
+        if (bLively && IsShore(It)) Base -= IsShore(Before) ? 40. : IsShore(Earlier) ? 15. : 0.;       // the same water, the same sand
+        if (Rain > .3f) Base += IsInCar(It) ? 8. : It == EPalmErrand::Beach || It == EPalmErrand::Cone ? -30. : It < EPalmErrand::Fares ? -10. : 0.;
+        const double Score = Base + FMath::Min((Clock - Last[I]) / 60., 6.) * 8. - Away * (bLively && It != EPalmErrand::Sunset ? .002 : .0012) + FMath::FRandRange(0., 15.);
         if (Score > OutScore) { OutScore = Score; Best = It; }
     }
     return Best;
@@ -174,6 +183,7 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
 void FPalmAutoDay::Did(EPalmErrand Which, double Clock)
 {
     Last[int32(Which)] = Clock;
+    Earlier = Before;
     Before = Which;
     Calm = Which == EPalmErrand::Rob || Which == EPalmErrand::Trouble ? 0 : Calm + 1;
 }
@@ -188,6 +198,8 @@ void FPalmAutoDay::Begin(EPalmErrand Which, const AGulfCharacter& Hero, double C
     Now = Tries = 0;
     bReady = bAsked = bTapped = false;
     BeganAt = ActAt = Clock;
+    PauseAt = Clock + FMath::FRandRange(14., 22.);
+    PauseEnds = 0.;
     Start = Hero.GetActorLocation();
     Whom = What == EPalmErrand::Cone ? Seller(Hero) : What == EPalmErrand::Friend ? Companion(Hero) : What == EPalmErrand::Music ? Player(Hero) : nullptr;
     if (const APalmPickup* const Pickup = What == EPalmErrand::Coins ? Lying(Hero) : nullptr) Mark = Pickup->GetActorLocation();
@@ -244,9 +256,9 @@ bool FPalmAutoDay::Plan(const AGulfCharacter& Hero, const FPalmAutoNet& Net)
     case EPalmErrand::Beach:
     {
         if (!Seaside(Hero, Net)) return false;
-        // Along the water twice, from one free place of the table to the next that is as near to the sea.
+        // Along the water, twice if he has the time, from one free place of the table to the next that is as near to the sea.
         FVector From = Mark, Was = Mark;
-        for (int32 Leg = 0; Leg < 2; ++Leg)
+        for (int32 Leg = 0; Leg < (bLively ? 1 : 2); ++Leg)
         {
             const FPalmAutoNet::FSpot* Best = nullptr;
             double Least = UE_BIG_NUMBER;
@@ -351,6 +363,22 @@ void FPalmAutoDay::Stuck(const AGulfCharacter& Hero, FPalmAutoNet& Net, double C
     else if (Act.Do == EAct::Follows || ++Tries > 2) Give(Clock, TEXT("no way through"));
 }
 
+// On a long way, off the road: a picture of what is there beside him, or his hands on his hips and a look round. Not with somebody at his side.
+bool FPalmAutoDay::Pause(const AGulfCharacter& Hero, double Left, double Clock)
+{
+    if (Clock < PauseEnds) return true;
+    if (!bLively || !bStreet || What == EPalmErrand::Friend || Clock < PauseAt) return false;
+    const FVector P = Hero.GetActorLocation();
+    if (Left < 2200. || PalmBeachTraffic::OnCarriageway(P.X, P.Y)) { PauseAt = Clock + .5; return false; }
+    ++Pauses;
+    PauseYaw = Hero.GetActorRotation().Yaw + (FMath::RandBool() ? 1. : -1.) * FMath::FRandRange(45., 80.);
+    PauseEnds = Clock + (Pauses % 2 ? 6. : 4.2);
+    PauseAt = PauseEnds + FMath::FRandRange(22., 34.);
+    ActAt += PauseEnds - Clock;             // the way does not run out meanwhile
+    UE_LOG(LogPalmAutoDay, Display, TEXT("PALM_AUTO stops on the way: %s errand=%s left_m=%.0f t=%.1f"), Pauses % 2 ? TEXT("a picture") : TEXT("a look round"), Name(What), Left * .01, Clock);
+    return true;
+}
+
 FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock)
 {
     FPalmAutoWish Wish;
@@ -402,10 +430,20 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
             bReady = true;
             ActAt = Clock;
         }
+        if (!Act.bSlow && Pause(Hero, Way.Left(Net, P), Clock))
+        {
+            Wish.bLook = true;
+            Wish.Look = FRotator(Pauses % 2 ? 6. : -2., PauseYaw + (Pauses % 2 ? 0. : 25. * FMath::Sin((PauseEnds - Clock) * 1.5)), 0.);
+            if (!Turned(PauseYaw)) break;
+            Wish.Pose = Pauses % 2 ? EPalmPose::Photo : EPalmPose::Hips;
+            if (Pauses % 2) Wish.Prop = EPalmProp::Camera;
+            break;
+        }
         Wish.bGo = Way.Next(Hero, Net, Clock, Wish.To);
         if (!Wish.bGo) { Turn(Clock); break; }
         Wish.bSlow = Act.bSlow || (Now + 1 < Acts.Num() && Acts[Now + 1].Do != EAct::Direct && Way.Left(Net, P) < 1200.);      // he does not run up to people
-        Wish.bGreets = What != EPalmErrand::Friend && What != EPalmErrand::Cone && What != EPalmErrand::Music;
+        Wish.bRun = bLively && !Act.bSlow && What != EPalmErrand::Friend && Way.Left(Net, P) > 5000.;         // the far part of a long way
+        Wish.bGreets = !Wish.bRun && What != EPalmErrand::Friend && What != EPalmErrand::Cone && What != EPalmErrand::Music;
         if (Clock - ActAt > Limit) Late();
         break;
     case EAct::Direct:

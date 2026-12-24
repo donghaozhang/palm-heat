@@ -50,7 +50,7 @@ private:
     TArray<FSpan> Spans;
     TArray<FLight> Lit;
     TArray<int32, TInlineAllocator<4>> Best;
-    float Shown[Glows] = {};
+    float Shown[Glows] = {}, FarNow = 0.f;
     EStage Stage = EStage::Waits;
     double Began = -1., ShineAt = 0., ChooseAt = 0., Seconds = 0.;
     int32 Next = 0, Refused = 0;

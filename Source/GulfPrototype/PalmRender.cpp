@@ -1,10 +1,12 @@
 // What holds up the thread that prepares the picture. No header: nothing else needs to know.
 //
+// Two switches to try things with. Both are off, that is, as the engine does it: measured side by side in the same game, neither made a picture faster.
+//
 // 1. Whether something that is not Nanite is hidden behind a house is asked of the graphics chip, and the answer is read a frame later. By default the
-//    engine reads the answers of the frame just before, so the rendering thread stands still until the chip has got that far, and only then prepares the
-//    next picture. For that long the chip has nothing to do. Read one frame later still, the answers are there already.
-//    The price: something that comes out from behind a corner may be drawn one frame later. After a cut the old answers are not used at all.
-// 2. A development build checks every step of every picture for mistakes of the person who wrote the step. This game writes no steps of its own.
+//    engine reads the answers of the frame just before and may wait for them. Read one frame later still, that wait is gone, but the thread then waits
+//    just as long somewhere else. The price: something that comes out from behind a corner may be drawn one frame later. After a cut the old answers
+//    are not used at all.
+// 2. A development build checks every step of every picture for mistakes of the person who wrote the step.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -15,10 +17,10 @@ namespace
 void Apply();
 void Changed(IConsoleVariable*) { Apply(); }
 
-TAutoConsoleVariable<int32> CVarAnswers(TEXT("palm.Render.Answers"), 2,
+TAutoConsoleVariable<int32> CVarAnswers(TEXT("palm.Render.Answers"), 0,
     TEXT("How many frames after the question the rendering thread reads what is hidden behind something: 2 = without waiting for the graphics chip, 3 = one more, 0 = as the engine does it."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
-TAutoConsoleVariable<int32> CVarChecks(TEXT("palm.Render.Checks"), 0,
+TAutoConsoleVariable<int32> CVarChecks(TEXT("palm.Render.Checks"), 1,
     TEXT("0 = a development build leaves out the engine's checks of every step of the picture, 1 = as the engine does it."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 

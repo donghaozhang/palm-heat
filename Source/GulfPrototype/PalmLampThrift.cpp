@@ -24,6 +24,13 @@ TAutoConsoleVariable<int32> CVarThriftTogether(TEXT("palm.Map.LampThrift.Togethe
 constexpr float Nearest = 5000.f, Farthest = 20000.f, FadeShare = .3f;
 const TCHAR* const ScaleName = TEXT("r.LightMaxDrawDistanceScale");
 const TCHAR* const TogetherName = TEXT("r.UseClusteredDeferredShading_ToBeRemoved");
+
+// Keeps the rank of whoever wrote it last. One that nobody wrote yet has no rank to keep, the engine complains about that: it gets the lowest there is.
+template <typename T>
+void Write(IConsoleVariable& Var, T Value)
+{
+    Var.SetWithCurrentPriority(Value, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
+}
 }
 
 bool UPalmLampThrift::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -46,7 +53,8 @@ void UPalmLampThrift::Take(UWorld& World, ULocalLightComponent& Light)
     Lamp.OwnFade = Light.MaxDistanceFadeRange;
     Lamp.OwnContact = Light.ContactShadowLength;
     Lamp.bOwnGlass = Light.bAffectTranslucentLighting;
-    Self->bOn = CVarThrift.GetValueOnGameThread() != 0;
+    // With lamps here already, a switch that was turned since is for Tick to follow, for all of them at once.
+    if (Self->Lamps.IsEmpty()) Self->bOn = CVarThrift.GetValueOnGameThread() != 0;
     if (Self->bOn) Self->Set(Lamp, true);
     Self->Lamps.Add(MoveTemp(Lamp));
     Self->Quiet = 0.f;
@@ -79,7 +87,7 @@ void UPalmLampThrift::Scale(float Share)
     // The quality of the picture writes it, too: then that is what the share is taken of.
     if (Shown < 0.f || !FMath::IsNearlyEqual(Var->GetFloat(), Own * Shown, .001f)) Own = Var->GetFloat();
     Shown = Share;
-    if (!FMath::IsNearlyEqual(Var->GetFloat(), Own * Share, .001f)) Var->SetWithCurrentPriority(Own * Share);
+    if (!FMath::IsNearlyEqual(Var->GetFloat(), Own * Share, .001f)) Write(*Var, Own * Share);
 }
 
 void UPalmLampThrift::Together(bool bWanted)
@@ -88,7 +96,7 @@ void UPalmLampThrift::Together(bool bWanted)
     if (!Var) return;
     if (OwnTogether < 0) OwnTogether = Var->GetInt();
     const int32 Want = bWanted ? 1 : OwnTogether;
-    if (Var->GetInt() != Want) Var->SetWithCurrentPriority(Want);
+    if (Var->GetInt() != Want) Write(*Var, Want);
 }
 
 void UPalmLampThrift::Tick(float DeltaTime)
@@ -109,9 +117,23 @@ void UPalmLampThrift::Tick(float DeltaTime)
     {
         Wait = .2f;
         const float Dark = PalmCity::Dark(World);
-        const float Share = bOn ? FMath::Lerp(FMath::Clamp(CVarThriftDay.GetValueOnGameThread(), .05f, 1.f), 1.f, FMath::SmoothStep(0.f, .9f, Dark)) : 1.f;
-        if (bOn || Shown >= 0.f) Scale(FMath::Abs(Share - Shown) > .01f ? Share : Shown);
-        if (bOn || OwnTogether >= 0) Together(bOn && CVarThriftTogether.GetValueOnGameThread() != 0);
+        if (bOn)
+        {
+            const float Share = FMath::Lerp(FMath::Clamp(CVarThriftDay.GetValueOnGameThread(), .05f, 1.f), 1.f, FMath::SmoothStep(0.f, .9f, Dark));
+            Scale(FMath::Abs(Share - Shown) > .01f ? Share : Shown);
+        }
+        else if (Shown >= 0.f)
+        {
+            // Given back once, to the digit, and then left alone.
+            Scale(1.f);
+            Shown = -1.f;
+        }
+        if (bOn && CVarThriftTogether.GetValueOnGameThread() != 0) Together(true);
+        else if (OwnTogether >= 0)
+        {
+            Together(false);
+            OwnTogether = -1;
+        }
     }
     if (!bSaid && (Quiet += DeltaTime) > 2.f)
     {
@@ -125,7 +147,7 @@ void UPalmLampThrift::Deinitialize()
 {
     // What was written to the renderer does not outlive the world.
     if (Shown >= 0.f) Scale(1.f);
-    Together(false);
+    if (OwnTogether >= 0) Together(false);
     Lamps.Empty();
     Super::Deinitialize();
 }
@@ -134,6 +156,10 @@ FString UPalmLampThrift::Status() const
 {
     const APlayerController* const PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     const FVector Camera = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+    // What the renderer has now, not what was asked of it.
+    const IConsoleVariable* const ScaleVar = IConsoleManager::Get().FindConsoleVariable(ScaleName);
+    const IConsoleVariable* const TogetherVar = IConsoleManager::Get().FindConsoleVariable(TogetherName);
+    const float ScaleNow = ScaleVar ? ScaleVar->GetFloat() : 1.f;
     int32 Alive = 0, Lit = 0, Thrifty = 0, Drawn = 0, Contact = 0, Glass = 0, Reach[4] = {};
     for (const FLamp& Lamp : Lamps)
     {
@@ -147,10 +173,10 @@ FString UPalmLampThrift::Status() const
         if (!Light->GetVisibleFlag() || Light->Intensity <= 0.f) continue;
         ++Lit;
         const double Away = FVector::Dist(Light->GetComponentLocation(), Camera);
-        Drawn += Light->MaxDrawDistance <= 0.f || Away < Light->MaxDrawDistance * (Shown < 0.f ? 1.f : Shown) * Own ? 1 : 0;
+        Drawn += Light->MaxDrawDistance <= 0.f || Away < Light->MaxDrawDistance * ScaleNow ? 1 : 0;
     }
     return FString::Printf(TEXT("PALM_LAMPTHRIFT on=%d lamps=%d thrifty=%d lit=%d in_reach=%d scale=%.2f own_scale=%.2f together=%d reach_5m=%d reach_10m=%d reach_20m=%d reach_more=%d had_contact=%d had_glass=%d"),
-        bOn ? 1 : 0, Alive, Thrifty, Lit, Drawn, Shown, Own, bOn && CVarThriftTogether.GetValueOnGameThread() != 0 ? 1 : 0, Reach[0], Reach[1], Reach[2], Reach[3], Contact, Glass);
+        bOn ? 1 : 0, Alive, Thrifty, Lit, Drawn, ScaleNow, Shown < 0.f ? ScaleNow : Own, TogetherVar ? TogetherVar->GetInt() : -1, Reach[0], Reach[1], Reach[2], Reach[3], Contact, Glass);
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmLampThriftSay(TEXT("palm.Map.LampThrift.Status"), TEXT("palm.Map.LampThrift.Status: one line on the lamps the map brought."),

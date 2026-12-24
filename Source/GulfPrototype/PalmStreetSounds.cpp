@@ -12,6 +12,7 @@
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmSettings.h"
+#include "PalmSkyTraffic.h"
 #include "PalmSound.h"
 #include "PalmTone.h"
 #include "PalmVehicle.h"
@@ -27,6 +28,7 @@ TAutoConsoleVariable<int32> CVarEvents(TEXT("palm.City.Events"), 1, TEXT("Now an
 TAutoConsoleVariable<int32> CVarStorm(TEXT("palm.City.Storm"), 1, TEXT("Thunder after lightning, later and duller the farther it is away; 0 none, as before"));
 TAutoConsoleVariable<int32> CVarAlarms(TEXT("palm.City.Alarms"), 1, TEXT("A blast sets off the alarms of parked cars, and dogs bark after shots; 0 none, as before"));
 
+TAutoConsoleVariable<int32> CVarSkySound(TEXT("palm.City.SkySound"), 1, TEXT("The small plane over the beach and the airliners at night are heard; 0 silent, as before"));
 TAutoConsoleVariable<int32> CVarFarSiren(TEXT("palm.City.FarSiren"), 1, TEXT("Now and then, mostly at night, a siren many streets away; 0 none, as before"));
 
 constexpr double Speed = 34300.;            // of sound, in centimetres a second
@@ -256,6 +258,21 @@ void UPalmStreetSounds::Alarms(double Time)
     }
 }
 
+// A voice that is heard from the direction it is put in, as loud as it is told. Not by UPalmSound::Loop: that one would take a siren for a car that is here.
+UAudioComponent* UPalmStreetSounds::Hang(USoundBase* Sound, float Priority)
+{
+    UAudioComponent* const New = NewObject<UAudioComponent>(Booth, NAME_None, RF_Transient);
+    New->bAutoActivate = false;
+    New->SetupAttachment(Booth->GetRootComponent());
+    New->SetSound(Sound);
+    New->AttenuationSettings = Sky;
+    New->bAllowSpatialization = true;
+    New->bOverridePriority = true;
+    New->Priority = Priority;
+    New->RegisterComponent();
+    return New;
+}
+
 // A police car on its way to somebody else: it comes up behind the houses, moves along them and is gone. Never while a real one can be heard.
 bool UPalmStreetSounds::FarSiren()
 {
@@ -267,20 +284,7 @@ bool UPalmStreetSounds::FarSiren()
     TArray<UAudioComponent*, TInlineAllocator<8>> Near;
     Sound->Sirens(Near);
     if (Near.ContainsByPredicate([](const UAudioComponent* Each) { return Each->IsPlaying(); })) return false;
-    if (!Afar.IsValid())
-    {
-        // Not by Loop: that one would be taken for a car that is here.
-        UAudioComponent* const New = NewObject<UAudioComponent>(Booth, NAME_None, RF_Transient);
-        New->bAutoActivate = false;
-        New->SetupAttachment(Booth->GetRootComponent());
-        New->SetSound(Its);
-        New->AttenuationSettings = Sky;
-        New->bAllowSpatialization = true;
-        New->bOverridePriority = true;
-        New->Priority = .15f;
-        New->RegisterComponent();
-        Afar = New;
-    }
+    if (!Afar.IsValid()) Afar = Hang(Its, .15f);
     AfarFrom = Time;
     AfarUntil = Time + FMath::FRandRange(11., 17.);
     AfarTurn = FMath::FRandRange(0.f, 360.f);
@@ -302,6 +306,65 @@ void UPalmStreetSounds::Wail(double Time)
     Voice->SetLowPassFilterEnabled(true);
     Voice->SetLowPassFilterFrequency(FMath::Lerp(700.f, 1500.f, Swell));
     if (!Voice->IsPlaying() && Part < .5f) Voice->Play(FMath::FRandRange(0.f, 2.f));
+}
+
+// The plane with the banner and the lamps of an airliner belong to another part of the program, which keeps them to itself; what can be seen of them is enough.
+void UPalmStreetSounds::Overhead(double Time)
+{
+    const bool bWant = CVarSkySound.GetValueOnGameThread() != 0;
+    if (Time - FliesAt > 2.)
+    {
+        FliesAt = Time;
+        const UPalmSkyTraffic* const All = bWant ? GetWorld()->GetSubsystem<UPalmSkyTraffic>() : nullptr;
+        static const FName Parts[] = {TEXT("PlaneRoot"), TEXT("JetSteady")};
+        for (int32 I = 0; I < 2; ++I)
+        {
+            const FObjectPropertyBase* const Kept = All ? FindFProperty<FObjectPropertyBase>(All->GetClass(), Parts[I]) : nullptr;
+            Flies[I].Seen = Kept ? Cast<USceneComponent>(Kept->GetObjectPropertyValue_InContainer(All)) : nullptr;
+        }
+    }
+    for (int32 I = 0; I < 2; ++I)
+    {
+        FFlies& One = Flies[I];
+        const bool bPlane = I == 0;
+        const USceneComponent* const Seen = One.Seen.Get();
+        // Of the plane the parts are hidden and not the frame they hang on.
+        const USceneComponent* const Part = !Seen ? nullptr : !bPlane ? Seen : Seen->GetAttachChildren().IsEmpty() ? nullptr : Seen->GetAttachChildren()[0].Get();
+        float Want = 0.f, Tone = 1.f, Far = 1.f;
+        if (Part && Part->IsVisible())
+        {
+            const FVector At = Seen->GetComponentLocation(), Way = At - Ear;
+            const double Away = Way.Size(), Dt = Time - One.WasAt;
+            const FVector Moves = One.WasAt > 0. && Dt > 0. && Dt < .5 ? (At - One.Was) / Dt : FVector::ZeroVector;
+            One.Was = At;
+            One.WasAt = Time;
+            // What stands still or jumps is only being built or sent off.
+            if (Moves.SizeSquared() > FMath::Square(500.) && Moves.SizeSquared() < FMath::Square(20000.))
+            {
+                Far = float(FMath::Clamp(bPlane ? (Away - 12000.) / 36000. : (Away - 60000.) / 60000., 0., 1.));
+                Want = (bPlane ? .55f : .34f) * FMath::Square(1.f - Far);
+                Tone = float(Speed / (Speed + FMath::Clamp(FVector::DotProduct(Moves, Way.GetSafeNormal()), -.4 * Speed, .4 * Speed)));
+            }
+            if (Want > 0.f && !One.Voice.IsValid())
+            {
+                // The whine of a small turbine, slowed down, is what comes nearest to a propeller among the recordings.
+                if (USoundBase* const Its = UPalmSound::Find(this, TEXT("heli_turbine_loop"))) One.Voice = Hang(Its, .15f);
+                UE_LOG(LogTemp, Display, TEXT("PALM_SKYSOUND kind=%s away=%.0f from=%s t=%.1f"), bPlane ? TEXT("plane") : TEXT("jet"), Away / 100., One.Voice.IsValid() ? TEXT("recording") : TEXT("nowhere"), Time);
+            }
+            if (UAudioComponent* const Its = One.Voice.Get()) Its->SetWorldLocation(Ear + 3000. * Way.GetSafeNormal());
+        }
+        else One.WasAt = -1.;
+        UAudioComponent* const Its = One.Voice.Get();
+        if (!Its) continue;
+        One.Loud = FMath::FInterpTo(One.Loud, Want, .05f, 1.5f);
+        const float Loud = One.Loud * PalmSettings::Ambience();
+        if (Loud < .003f) { if (Its->IsPlaying()) Its->Stop(); continue; }
+        Its->SetVolumeMultiplier(Loud);
+        Its->SetPitchMultiplier((bPlane ? .7f : .6f) * Tone);
+        Its->SetLowPassFilterEnabled(true);
+        Its->SetLowPassFilterFrequency(bPlane ? FMath::Lerp(1500.f, 450.f, Far) : FMath::Lerp(480.f, 260.f, Far));
+        if (!Its->IsPlaying() && Time - One.AskedAt > 1.) { One.AskedAt = Time; Its->Play(FMath::FRandRange(0.f, 2.f)); }
+    }
 }
 
 void UPalmStreetSounds::Bark(const FVector& Where, double Chance)
@@ -448,6 +511,7 @@ void UPalmStreetSounds::Tick(float Dt)
     Thunder(Time);
     Alarms(Time);
     Wail(Time);
+    Overhead(Time);
     for (int32 I = Later.Num() - 1; I >= 0; --I)
         if (Later[I].Due <= Time)
         {

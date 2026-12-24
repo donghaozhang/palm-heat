@@ -34,7 +34,7 @@ const TCHAR* const Often[] = {
     TEXT("footstep_asphalt"), TEXT("footstep_grass"), TEXT("footstep_wood"), TEXT("footstep_metal"), TEXT("footstep_water"), TEXT("punch_swing"),
     TEXT("amb_ocean_waves"), TEXT("amb_beach_crowd"), TEXT("amb_seagulls"), TEXT("amb_palm_wind"), TEXT("amb_city_traffic"), TEXT("amb_park"),
     TEXT("amb_marina"), TEXT("amb_pier_fair"), TEXT("amb_alley_hum"),
-    TEXT("explosion_big"), TEXT("body_fall"), TEXT("punch_hit"), TEXT("pain_m"), TEXT("pain_f"), TEXT("greet_m"), TEXT("greet_f"),
+    TEXT("explosion_big"), TEXT("body_fall"), TEXT("punch_hit"), TEXT("pain_m"), TEXT("pain_f"), TEXT("greet_m"), TEXT("greet_f"), TEXT("insult_m"), TEXT("insult_f"),
     TEXT("hero_taunt"), TEXT("cop_shout"), TEXT("pickup"), TEXT("cash"), TEXT("chute_open"), TEXT("splash_big"),
     TEXT("footstep_concrete"), TEXT("footstep_sand"), TEXT("car_horn_short"), TEXT("car_door_open"), TEXT("car_door_close"), TEXT("car_start"),
     TEXT("car_engine_idle"), TEXT("car_engine_low"), TEXT("car_engine_mid"), TEXT("car_engine_high"), TEXT("car_engine_muscle_low"),

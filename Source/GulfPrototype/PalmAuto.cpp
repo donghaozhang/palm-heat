@@ -810,6 +810,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     const bool bHaste = Hero->GetWantedLevel() > 0;
     if (bHaste && !bHides) Thinks(TEXT("Shake them off"));
     const UPalmFare* const Fare = UPalmFare::Of(GetWorld());
+    if (!Day.bPatient) Drive.Forget();
     if (Doing == EDoing::Leaves && bPullsIn) Drive.PullIn();
     bool bStand = Doing == EDoing::Leaves && (!bPullsIn || Drive.IsIn() || Clock > Began + (Drive.Jam > 0 && Ride.GetSpeedKmh() > 3.f ? 12. : 6.)), bPerson = false, bRides = false, bLate = false;      // out of a row to the kerb takes longer
     FVector Where = FVector::ZeroVector;

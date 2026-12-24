@@ -23,7 +23,9 @@ struct FShot
     float FovFrom = 50.f, FovTo = 50.f;     // where bFits: the narrowest and the widest, and he fills his part of the picture
     float Seconds = 5.f, Blur = 0.f, Hand = 0.f;
     float Ahead = 0.f;                      // looks where he goes, so far before him, and not at him
+    float Rest = 0.f;                       // so many seconds it stands at its beginning, before it goes
     bool bWorld = false, bFits = false;
+    bool bWatches = false;                  // a way of its own, but it looks at him
 };
 
 /** What is known of him in this frame. */
@@ -74,11 +76,13 @@ public:
     const TCHAR* Tick(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov);
     const FShot& Shot() const { return Its; }
     double Age() const { return Clock; }
-    double Left() const { return Its.Seconds - Clock; }
+    double Left() const { return Its.Seconds + Its.Rest - Clock; }
+    /** How far away it has to be sharp: he, or what a way of its own looks at. */
+    float Sharp() const { return float(Away); }
 
 private:
     FShot Its;
-    double Clock = 0., Yaw = 0., High = 0., Unseen = 0., Tight = 0., Reach = 1.;
+    double Clock = 0., Yaw = 0., High = 0., Unseen = 0., Tight = 0., Reach = 1., Away = 1000.;
     FVector Lead = FVector::ZeroVector;
     FRotator Aim = FRotator::ZeroRotator;
     float Fov = 50.f;

@@ -6,6 +6,7 @@
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
+#include "PalmSquad.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
@@ -937,7 +938,7 @@ void FPalmPoliceNear::AfterCall(UWorld& World, const APlayerController& PC, cons
     if (AGulfCharacter* Hero = Level >= 2 && Cast<APalmController>(&PC) ? Cast<APalmController>(&PC)->GetHero() : nullptr)
         for (const APalmVehicle* U : {GPalmPoliceSwatUnit.Get(), Law::GCar.Get()})
         {
-            if (!U || !U->bResponding || U->IsHidden() || FVector::DistSquared(U->GetActorLocation(), Him) > 6200. * 6200.) continue;
+            if (!U || !U->bResponding || U->IsHidden() || FVector::DistSquared(U->GetActorLocation(), Him) > 6200. * 6200. || !Looks(*U, *Hero, Him)) continue;
             FCollisionQueryParams Sight = Query;
             Sight.AddIgnoredActor(Hero);
             for (TActorIterator<APalmVehicle> It(&World); It; ++It) Sight.AddIgnoredActor(*It);
@@ -1440,6 +1441,11 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
             *V.GetName(), Gap, float(His->Road.Velocity.Size2D()), V.Speed, Want, Old, bOnTrack ? TEXT("track") : bLastLeg ? TEXT("last") : TEXT("corner"), Turn, bPivot ? 1 : 0, (unsigned long long)GFrameCounter, Now);
     }
     return ClipPathClear(V, bSwat || bGoesFirst   ? Want : BehindTruck(Want), !bSwat);
+}
+
+bool FPalmPoliceNear::Looks(const APalmVehicle& V, const AGulfCharacter& Hero, const FVector& Target)
+{
+    return !Hero.IsSearching() || !UPalmSquad::SearchOn() || UPalmSquad::InView(V.GetActorLocation(), V.GetActorForwardVector(), Hero, Target, 70.);
 }
 
 bool FPalmPoliceNear::Swat(const APalmVehicle& V)

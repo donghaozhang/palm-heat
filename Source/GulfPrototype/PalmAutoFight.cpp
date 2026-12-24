@@ -204,6 +204,12 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
             break;
         }
         if (Cover.Behind.IsValid() && (SeenFor > .9 || (Foes.Num() && !PalmSquadCover::Holds(Cover, Foes[0].At) && Clock > Since + .6))) { MoveOn(Hero, Clock, TEXT("they have come round")); break; }
+        if (!Cover.Behind.IsValid() && Foes.Num() && Clock > CoverAt)       // out in the open: is there a car by now, or at least another place to come up?
+        {
+            CoverAt = Clock + 5.;
+            if (!Take(Hero, Clock)) End(Hero, EStage::Lost, Clock, TEXT("no cover"));
+            break;
+        }
         if (Clock < Since + Rest) break;
         if (Clock < NextShot) break;            // looks again in a moment
         NextShot = Clock + .25;

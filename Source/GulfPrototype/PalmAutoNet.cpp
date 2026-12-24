@@ -33,6 +33,7 @@ constexpr int32 LinksAFrame = 100, SpotsAFrame = 40, PopsAFrame = 400;
 
 FPalmAutoLaw::FPalmAutoLaw(const UWorld* World)
 {
+    if (!World) return;
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
         if (const APalmVehicle* const Ride = Each.Get(); Ride && !Ride->IsHidden() && Ride->GetDisplayName().Contains(TEXT("Police"))) Cars.Add(Ride->GetActorLocation());
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))

@@ -254,7 +254,14 @@ struct FPalmHunt
         }
         return true;
     }
-    bool Route(const FVector& From, const FVector& To, TArray<FVector>& Out) const
+    /** Nor anything between them that is smaller than the squares: a bin, a post, the end of some steps. From floor to floor. */
+    static bool IsFree(const UWorld& World, const FVector& From, const FVector& To)
+    {
+        const FVector Up(0., 0., 97.);
+        FHitResult Hit;
+        return !World.SweepSingleByObjectType(Hit, From + Up, To + Up, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(30.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmHuntStraight), false));
+    }
+    bool Route(const UWorld& World, const FVector& From, const FVector& To, TArray<FVector>& Out) const
     {
         const int32 A = Near(From), B = Near(To);
         Out.Reset();
@@ -296,8 +303,8 @@ struct FPalmHunt
         FVector Here = From;
         for (int32 K = 0; K < Path.Num();)
         {
-            int32 Most = K;
-            for (int32 J = FMath::Min(K + 12, Path.Num() - 1); J > K; --J) if (Clear(Here, On, Path[J])) { Most = J; break; }
+            int32 Most = K, Tries = 4;
+            for (int32 J = FMath::Min(K + 12, Path.Num() - 1); J > K && Tries > 0; --J) if (Clear(Here, On, Path[J]) && Tries-- > 0 && IsFree(World, Here, Cells[Path[J]].At)) { Most = J; break; }
             On = Path[Most];
             Here = Cells[On].At;
             Out.Add(Here);
@@ -375,7 +382,7 @@ void UPalmSquad::WayHome(const APalmPed& P, TArray<FVector>& Out) const
     double Least = MAX_dbl;
     for (const int32 I : Map->Wave)
         if (const double Away = FVector::DistSquared2D(Map->Cells[I].At, P.Home); Away < Least) { Least = Away; Best = I; }
-    if (Best != INDEX_NONE) Map->Route(HuntFeet(P), Map->Cells[Best].At, Out);
+    if (Best != INDEX_NONE) Map->Route(*GetWorld(), HuntFeet(P), Map->Cells[Best].At, Out);
 }
 
 // 0 when they have just lost him, 1 when they give up.
@@ -420,7 +427,7 @@ void UPalmSquad::Pairs(double Now)
         double Least = FMath::Square(3000.);
         for (int32 I = 0; I < Men.Num(); ++I)
             for (int32 J = I + 1; J < Men.Num(); ++J)
-                if (Men[I].Duty == EPalmDuty::Search && Men[J].Duty == EPalmDuty::Search && !Men[I].Mate.IsValid() && !Men[J].Mate.IsValid())
+                if (Men[I].Duty == EPalmDuty::Search && Men[J].Duty == EPalmDuty::Search && !Men[I].Mate.IsValid() && !Men[J].Mate.IsValid() && Men[I].Ped.IsValid() && Men[J].Ped.IsValid())
                     if (const double Away = FVector::DistSquared2D(Men[I].Ped->GetActorLocation(), Men[J].Ped->GetActorLocation()); Away < Least) { Least = Away; A = &Men[I]; B = &Men[J]; }
         if (!A) return;
         A->bLeads = FVector::DistSquared2D(A->Ped->GetActorLocation(), Map->Lost) <= FVector::DistSquared2D(B->Ped->GetActorLocation(), Map->Lost);
@@ -462,7 +469,7 @@ void UPalmSquad::FindRoute(FMan& M, const FVector& To, double Now)
 {
     M.Leg = 0;
     M.RouteAt = Now;
-    if (!Map->Route(HuntFeet(*M.Ped), To, M.Route)) M.Route.Add(To);       // the ground is not known so far yet: straight on
+    if (!Map->Route(*GetWorld(), HuntFeet(*M.Ped), To, M.Route)) M.Route.Add(To);       // the ground is not known so far yet: straight on
 }
 
 // On along his way. What is left of it, or less than nothing: something is in it that the look at the ground did not find.
@@ -651,10 +658,12 @@ void UPalmSquad::Follows(FMan& M, FMan& Lead, AGulfCharacter& Hero, float Calm, 
             if (Long > Keeps - 40.) break;
         }
         // Not in his very footsteps, if there is room.
-        const FVector Way = (There - Where).GetSafeNormal2D(), Beside = Where + FVector(-Way.Y, Way.X, 0.) * (P.GetRosterIndex() % 2 ? 100. : -100.);
         const double Feet = HuntFeet(P).Z;
-        if (const int32 A = Map->CellAt(Where), B = Map->CellAt(Beside); Map->IsIn(A, Feet) && Map->IsIn(B, Feet) && Map->Clear(Where, A, B)) Where = Beside;
-        FindRoute(M, FVector(Where.X, Where.Y, Feet), Now);
+        const FVector Way = (There - Where).GetSafeNormal2D();
+        Where.Z = Feet;
+        const FVector Beside = Where + FVector(-Way.Y, Way.X, 0.) * (P.GetRosterIndex() % 2 ? 100. : -100.);
+        if (const int32 A = Map->CellAt(Where), B = Map->CellAt(Beside); Map->IsIn(A, Feet) && Map->IsIn(B, Feet) && Map->Clear(Where, A, B) && FPalmHunt::IsFree(*GetWorld(), Where, Beside)) Where = Beside;
+        FindRoute(M, Where, Now);
     }
     M.bJogs = Gap > (M.bJogs ? 520. : 780.);
     const float Pace = M.bJogs ? .92f * RunsAt(P) : FMath::Max(130.f, Lead.Ped->GetCharacterMovement()->MaxWalkSpeed * (Gap > 470. ? 1.3f : 1.f));
@@ -726,7 +735,7 @@ void UPalmSquad::Hunt(FMan& M, AGulfCharacter& Hero, double Now)
         // The nearest one goes right up to it, the others stop where they see it.
         int32 Rank = 0;
         const double Left = FVector::Dist2D(Here, Map->Lost);
-        for (const FMan& Other : Men) Rank += &Other != &M && Other.Duty == EPalmDuty::Search && Other.bLeads && FVector::Dist2D(Other.Ped->GetActorLocation(), Map->Lost) < Left;
+        for (const FMan& Other : Men) Rank += &Other != &M && Other.Ped.IsValid() && Other.Duty == EPalmDuty::Search && Other.bLeads && FVector::Dist2D(Other.Ped->GetActorLocation(), Map->Lost) < Left;
         if (Left < 380. + 320. * Rank || Gone > 9.) return Begin(M, EPalmHunt::Look, 1. + .4 * Rank, Now);
         if (Now > M.RouteAt + 1.5) FindRoute(M, Map->Lost, Now);
         const bool bRuns = Left > 700. + 320. * Rank;

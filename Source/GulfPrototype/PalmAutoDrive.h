@@ -37,6 +37,8 @@ public:
     bool bRoom = true;
     /** Somebody who got out of the car before him shouts at him, and he waits. */
     bool Hears() const { return bHears; }
+    /** Whoever that is, from the moment he is out of his car. */
+    const AActor* Shouts() const { return Clock < LoudAt + 1.2 ? Loud.Get() : nullptr; }
     /** A street to do that in: a long way straight on, hardly a car on it, and the light at the end not red by the time he is there. */
     bool MayRace(const APalmVehicle& Car) const;
     /** Enough of this car. */
@@ -166,6 +168,8 @@ private:
     double LookBeside(const APalmVehicle& Car, double Past, double Lasts, bool bSure);
     /** A car without its driver close by, and somebody beside it who is busy with him. */
     bool IsToldOff(const APalmVehicle& Car) const;
+    mutable TWeakObjectPtr<const AActor> Loud;                  // the driver of the car he has run into, on his feet; when he was seen last
+    mutable double LoudAt = -100.;
     void Pass(const APalmVehicle& Car, const FAhead& First, double Speed, float DeltaSeconds, bool bHaste);
     /** Whoever stands close behind him is asked for room first. */
     void Back(const APalmVehicle& Car, double Seconds, float Steer, double Long = UE_BIG_NUMBER);

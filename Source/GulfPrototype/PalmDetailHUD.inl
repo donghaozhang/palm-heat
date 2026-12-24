@@ -3,6 +3,7 @@
 #include "Tasks/Task.h"
 #include "PalmAction.h"
 #include "PalmCrowd.h"
+#include "PalmFare.h"
 #include "PalmPed.h"
 #include "PalmText.h"
 #include "PalmWeaponWheel.h"
@@ -216,6 +217,29 @@ struct FDetailHUD
         else if (Own.IsValid()) Notice(TEXT("The purple car is yours: walk up and press F"), 1716, 36, Shown);
     }
 
+    /** Somebody wants a lift, or sits beside him: a mark over them or over the place, and at the top where to, the time and the money. */
+    void DrawFare()
+    {
+        const UPalmFare* const Lift = UPalmFare::Of(Hud->GetWorld());
+        FVector At;
+        bool bPerson = false;
+        if (!Lift || Clear <= 0.f || !Lift->Mark(At, bPerson)) return;
+        const FVector On = Hud->Project(At + FVector(0., 0., bPerson ? 125. : 260.));        // Z is 0 behind him
+        if (On.Z > 0. && PC->PlayerCameraManager)
+        {
+            const FVector2D P((On.X - Origin.X) / Scale, (On.Y - Origin.Y) / Scale - 14. * FMath::Abs(FMath::Sin(FMath::Fmod(Now, 60.) * 3.2)));
+            Tri(P + FVector2D(-32, -46), P + FVector2D(32, -46), P + FVector2D(0, 6), 0x0b0d16, .6f * Clear);
+            Tri(P + FVector2D(-24, -41), P + FVector2D(24, -41), P + FVector2D(0, -3), 0xffc640, Clear);
+            Text(FString::Printf(TEXT("%d m"), FMath::RoundToInt32(FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), At) * .01)), P.X, P.Y - 92, 30, 0xffffff, Clear, 1);
+        }
+        FString Place;
+        float Left = 0.f;
+        int32 Pay = 0;
+        if (!Lift->Riding(Place, Left, Pay)) return;
+        const int32 Whole = FMath::CeilToInt(FMath::Max(0.f, Left));
+        Notice(FString::Format(*PalmText::T(TEXT("To {0}  ·  {1}  ·  ${2}")), {PalmText::T(Place), FString::Printf(TEXT("%d:%02d"), Whole / 60, Whole % 60), Pay}), 112, 44, Clear);
+    }
+
 #include "MapDetail.inl"
 #include "PlayerDetail.inl"
 #include "DashDetail.inl"
@@ -304,7 +328,7 @@ struct FDetailHUD
         DrawPlayer();
         DrawMap();
         if (!Hero->IsWeaponWheelOpen()) DrawDash();
-        if (!PalmClipLook()) DrawHint();
+        if (!PalmClipLook()) { DrawFare(); DrawHint(); }
         DrawCrosshair();
     }
 };

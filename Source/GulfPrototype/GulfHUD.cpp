@@ -206,7 +206,7 @@ void AGulfHUD::DrawHUD()
                 {TEXT("1 – 6 / Q"),TEXT("Weapons 1 to 6 / put away")},{TEXT("R / G"),TEXT("Reload / grenade")},
                 {TEXT("T / Y"),TEXT("Greet / taunt")},{TEXT("V"),TEXT("View")}};
             static const FKeyRow Rest[]={{TEXT("DRIVING"),nullptr},{TEXT("W / S"),TEXT("Gas / brake, reverse")},{TEXT("A / D"),TEXT("Steer")},
-                {TEXT("SPACE"),TEXT("Handbrake")},{TEXT("V / C"),TEXT("View / look back")},{TEXT("H / G"),TEXT("Horn / grenade out of the window")},
+                {TEXT("SPACE"),TEXT("Handbrake")},{TEXT("V / C"),TEXT("View / look back")},{TEXT("K"),TEXT("Film view while driving")},{TEXT("H / G"),TEXT("Horn / grenade out of the window")},
                 {TEXT("F"),TEXT("Get out")},{TEXT("ALWAYS"),nullptr},{TEXT("M / L"),TEXT("Map / time of day")},
                 {TEXT("[  /  ]"),TEXT("Previous / next character")},{TEXT("ESC / F1"),TEXT("Pause / hide HUD")},
                 {TEXT("F8 / F9"),TEXT("Let him play by himself / keep a film")}};

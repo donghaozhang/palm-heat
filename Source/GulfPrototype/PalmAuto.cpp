@@ -812,7 +812,8 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     Drive.LooksEvery = FMath::Clamp(double(CVarLooks.GetValueOnGameThread()), 0., 1.);
     Drive.bManners = CVarManners.GetValueOnGameThread() != 0;
     Drive.bRoom = CVarRoom.GetValueOnGameThread() != 0;
-    Race(Ride, Doing == EDoing::Drives && !bHaste && !bRides && !bPerson && !bStand);
+    // Whoever begins to wave further on does not put an end to it: he brakes for them in time.
+    Race(Ride, Doing == EDoing::Drives && !bHaste && !bRides && (!bPerson || (bRacing && Drive.bRoom)) && !bStand);
     const FVector2D Push = Drive.Step(Ride, Dt, bHaste, bStand, bHorn);
     Stick(Push.X, Push.Y);
     if (bHorn) Tap(EKeys::H);

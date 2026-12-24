@@ -179,7 +179,7 @@ bool UPalmSoundRoom::Heard(const FPalmHeard& What)
             Deaf = Hit;
             DeafHold = .5f;
             DeafFor = 4.5f * Hit;
-            SendIn = 0.f;
+            if (Dull <= 0.f) DullIn = .15f;             // the bang itself is still heard with good ears
             UE_LOG(LogTemp, Display, TEXT("PALM_EARS deaf=%.2f away=%.1f cabin=%.2f t=%.2f"), Deaf, Close / 100., Cabin, Now);
         }
     }
@@ -312,11 +312,14 @@ void UPalmSoundRoom::Muffle(float Dt)
     if (CVarEars.GetValueOnGameThread() == 0) Deaf = 0.f;
     else if (DeafHold > 0.f) DeafHold -= Dt;
     else if (Deaf > 0.f) Deaf = FMath::Max(0.f, Deaf - Dt / FMath::Max(.5f, DeafFor));
+    // Most of the time it is nearly gone, and the end is quick.
+    const float DullTo = FMath::Sqrt(Deaf);
+    if (DullIn > 0.f && Deaf > 0.f) DullIn -= Dt;
+    else Dull = FMath::Min(DullTo, Dull + Dt / .25f);
     if (Ring) Ring->Set(Deaf > 0.f ? .05f * Deaf * FMath::Sqrt(Deaf) : 0.f);
 
     if ((SendIn -= Dt) > 0.f) return;
     SendIn = .05f;
-    const float Dull = FMath::Sqrt(Deaf);           // most of the time it is nearly gone, and the end is quick
     const float To[4] = {
         Between(Between(Between(Open, 6500.f, Cabin), 1500.f, InCar), 450.f, Dull),
         FMath::Lerp(FMath::Lerp(FMath::Lerp(1.f, .85f, Cabin), .6f, InCar), .4f, Dull),
@@ -369,7 +372,7 @@ void UPalmSoundRoom::Sirens(float Dt)
             continue;
         }
         const FVector At = Voice->GetComponentLocation();
-        if (!One.bHeard) { One.bHeard = true; One.Was = At; One.Moves = FVector::ZeroVector; One.Lowest = One.Highest = 1.f; One.Clear = One.bBehind ? 0.f : 1.f; }
+        if (!One.bHeard) { One.bHeard = true; One.Was = At; One.Moves = FVector::ZeroVector; One.Lowest = One.Highest = 1.f; One.Clear = One.bBehind ? 0.f : 1.f; One.bTuned = false; }
         const FVector Moved = (At - One.Was) / Dt;
         One.Was = At;
         // More than eighty metres a second: it was put somewhere else.

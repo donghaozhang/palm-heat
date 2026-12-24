@@ -29,7 +29,7 @@ TAutoConsoleVariable<int32> CVarWeatherRain(TEXT("palm.Weather.Rain"), -1,
     TEXT("1 = it begins to rain now and goes on, 0 = no rain, -1 = a shower every six to ten minutes while the clock runs."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherWet(TEXT("palm.Weather.Wet"), -1.f, TEXT("0 to 1 = the ground is so wet, for pictures; below 0 = the rain decides."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherWetWay(TEXT("palm.Weather.WetWay"), 3,
-    TEXT("What makes things wet: 1 = the renderer's own multipliers for the roughness and colour of everything (not in Shipping builds), 2 = the materials of the roads and walks, 3 = both, 0 = the puddles alone."), ECVF_Default);
+    TEXT("What makes things wet: 1 = the renderer's own multipliers for the roughness and colour of everything (not in Shipping builds), 2 = the roads and walks alone, which get smooth pictures of their own, 3 = the multipliers and darker walks, 0 = the puddles alone."), ECVF_Default);
 
 // The presets of DefaultPalmBeachLook.ini by the hour, and the real seconds from each to the next.
 struct FHourKey { const TCHAR* Preset; double Hour; float Seconds; };
@@ -258,6 +258,7 @@ void UPalmWeather::Soak(UWorld& World, float Share)
     Multiply(0, FMath::Lerp(1.f, .55f, All));
     Multiply(1, FMath::Lerp(1.f, .88f, All));
     FPalmBeachLook::Wet(World, Share, (Way & 2) != 0);
+    FPalmBeachLook::Smooth(World, Way == 2 ? Share : 0.f);      // with the multipliers on top the road would be a mirror
     // What is smoother has more reflections traced for it. Leave the rougher half of them out while it is wet.
     static const TCHAR* const Trace = TEXT("r.Lumen.Reflections.MaxRoughnessToTrace");
     if (!FPalmBeachLook::Follows(&World)) { TraceShown = -1.f; return; }        // another look has its own
@@ -267,7 +268,7 @@ void UPalmWeather::Soak(UWorld& World, float Share)
         if (!Var) return;
         TraceShown = TraceWas = Var->GetFloat();
     }
-    const float Goal = Share <= 0.f ? TraceWas : FMath::Lerp(TraceWas, FMath::Min(TraceWas, .35f), All);
+    const float Goal = Share <= 0.f ? TraceWas : FMath::Lerp(TraceWas, FMath::Min(TraceWas, .35f), (Way & 3) ? Share : 0.f);
     if (FMath::Abs(Goal - TraceShown) < .05f && !(Share <= 0.f && Goal != TraceShown)) return;
     TraceShown = Goal;
     FPalmBeachLook::Console(World, Trace, FString::SanitizeFloat(Goal));

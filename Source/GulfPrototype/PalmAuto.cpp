@@ -4,6 +4,7 @@
 #include "PalmAction.h"
 #include "PalmClips.h"
 #include "PalmController.h"
+#include "PalmDirector.h"
 #include "PalmFare.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
@@ -47,6 +48,8 @@ TAutoConsoleVariable<int32> CVarCorner(TEXT("palm.Auto.Corner"), 1, TEXT("1 = in
 TAutoConsoleVariable<int32> CVarHours(TEXT("palm.Auto.Hours"), 1, TEXT("1 = he goes to see the sunset only while the sun goes down, and in the rain he rather drives. 0 = he does not look at the clock or the sky, as before."));
 TAutoConsoleVariable<int32> CVarLively(TEXT("palm.Auto.Lively"), 1, TEXT("1 = shorter drives, something on foot between them, rather what is near, and a stop for a picture on a long way. 0 = as before."));
 TAutoConsoleVariable<int32> CVarPatience(TEXT("palm.Auto.Patience"), 1, TEXT("1 = in a row that hardly moves he goes round it, turns off into a side street or leaves the car and walks, lets a passenger out when it takes too long, and begins with things on foot. 0 = he waits and drives, as before."));
+
+TAutoConsoleVariable<int32> CVarEase(TEXT("palm.Auto.Ease"), 1, TEXT("1 = he gets under way and slows down as people do, walks on while he thinks about the way, goes up to whom he greets, and does not turn to and fro before a picture. 0 = full speed or none, as before."));
 
 UPalmAuto* Autos(const UWorld* World) { return UPalmAuto::Of(World); }
 
@@ -252,7 +255,11 @@ void UPalmAuto::Tick(float DeltaSeconds)
     if (!Hero) return;
 
     APalmVehicle* const Ride = Cast<APalmVehicle>(PC->GetPawn());
-    const bool bMay = Cover <= 0.f && !Hero->IsDead() && Clock > Began + 2. && (Ride ? Doing == EDoing::Drives : Doing == EDoing::Strolls || (Doing == EDoing::Lives && !Day.KeepsView()) || (Doing == EDoing::Flees && Flee.At() != FPalmAutoFlee::EStage::Hides) || (Doing == EDoing::Fights && Fight.MayFilm()));       // in his corner the stars tell the story
+    // A film goes on from one thing to the next. Only where he aims he needs his own eyes, and at first there is a line on the screen that says who plays.
+    const bool bFilm = PalmCut::IsOn() ? Clock > OnAt + 2. && Doing != EDoing::Trouble && Doing != EDoing::Robs && (Doing != EDoing::Fights || Fight.MayFilm())
+        : Clock > Began + 2. && (Ride ? Doing == EDoing::Drives : Doing == EDoing::Strolls || (Doing == EDoing::Lives && !Day.KeepsView()) || (Doing == EDoing::Flees && Flee.At() != FPalmAutoFlee::EStage::Hides) || (Doing == EDoing::Fights && Fight.MayFilm()));       // in his corner the stars tell the story
+    const bool bMay = Cover <= 0.f && !Hero->IsDead() && bFilm;
+    Tells(Ride);
     Pictures.Tick(*PC, Ride ? static_cast<const AActor&>(*Ride) : *Hero, Ride != nullptr, bMay, DeltaSeconds);
     if (Hero->IsDead())
     {
@@ -271,6 +278,8 @@ void UPalmAuto::Tick(float DeltaSeconds)
     Day.bLively = CVarLively.GetValueOnGameThread() != 0;
     Day.bClock = CVarHours.GetValueOnGameThread() != 0;
     Day.bPatient = CVarPatience.GetValueOnGameThread() != 0 && HasDay();
+    Day.bEase = CVarEase.GetValueOnGameThread() != 0;
+    Rests = UE_BIG_NUMBER;
     Flee.bStill = CVarStill.GetValueOnGameThread() != 0;
     Flee.bCorner = CVarCorner.GetValueOnGameThread() != 0;
     if (Ride)
@@ -351,6 +360,43 @@ void UPalmAuto::Tick(float DeltaSeconds)
     if (Pose == EPalmPose::None && Clock < SnackUntil && (Doing == EDoing::Strolls || Doing == EDoing::Lives || Doing == EDoing::ToCar)) { Pose = EPalmPose::Coffee; Prop = EPalmProp::IceCream; }
     if (CVarStreet.GetValueOnGameThread() == 0) Pose = EPalmPose::None;
     Hands.Tick(*Hero, *this, Things, Pose, Prop, Clock < FMath::Max(WithUntil, WavesUntil), Clock);
+}
+
+// Whom he talks to, which car he gets into or out of, and that he has just begun something.
+void UPalmAuto::Tells(const APalmVehicle* Ride)
+{
+    FPalmBeat Beat;
+    const FVector P = Hero->GetActorLocation();
+    if (Ride)
+    {
+        const bool bSlow = Ride->GetSpeedKmh() < 8.f;
+        if (!bSlow || Hero->GetWantedLevel() == 0) Officer = nullptr;
+        else if (Clock > OfficerAt)
+        {
+            OfficerAt = Clock + .3;
+            Officer = nullptr;
+            for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+                if (const APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && Ped->IsOfficer() && Ped->IsAvailable() && !Ped->IsHidden() && FVector::DistSquared2D(Ped->GetActorLocation(), Ride->GetActorLocation()) < 380. * 380.) { Officer = Ped; break; }
+        }
+        Beat.bBoards = Doing == EDoing::Leaves && bSlow;
+        Beat.With = Beat.bBoards ? static_cast<const AActor*>(Ride) : !bSlow ? nullptr : Officer.IsValid() ? Officer.Get() : Drive.Shouts();
+        Beat.bTalks = Beat.With && !Beat.bBoards;
+    }
+    else if (Car.IsValid() && (Doing == EDoing::Boards || (Doing == EDoing::ToCar && FVector::DistSquared2D(P, Car->GetActorLocation()) < 800. * 800.) || (Clock < OutAt + 1.8 && FVector::DistSquared2D(P, Car->GetActorLocation()) < 600. * 600.)))
+    {
+        Beat.With = Car.Get();
+        Beat.bBoards = true;
+    }
+    else if (Clock < WithUntil && With.IsValid()) { Beat.With = With.Get(); Beat.bTalks = true; }
+    else if (Doing == EDoing::Lives)
+    {
+        Beat.With = Day.Talks(P);
+        Beat.bTalks = Beat.With != nullptr;
+        Beat.bLooks = Day.Looks();
+        Beat.Act = 100 + Day.Count() * 32;
+    }
+    Beat.Act += int32(Pose);
+    UPalmDirector::Tell(GetWorld(), Beat);
 }
 
 // Some key he has no use for himself. Pages he closes again after a while, and he stands up again.
@@ -522,8 +568,25 @@ bool UPalmAuto::Walk(const FVector& Goal, double Within, float Dt, bool bLook)
         Look(FRotator(-9. + Aside.Y, Goes + Aside.X, 0.), Dt, 1.7);
     }
     const double Turn = FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(PC->GetControlRotation().Yaw, Goes));
-    Stick(FMath::Sin(Turn), FMath::Cos(Turn));
+    const double Pace = Paces();
+    WentYaw = Goes;
+    Stick(FMath::Sin(Turn) * Pace, FMath::Cos(Turn) * Pace);
     return false;
+}
+
+bool UPalmAuto::Eases() const
+{
+    return CVarEase.GetValueOnGameThread() != 0 && Hero->GetWantedLevel() == 0 && (Doing == EDoing::Strolls || Doing == EDoing::Lives || Doing == EDoing::ToCar) && Clock >= WayOutUntil && Clock >= StepAsideUntil;
+}
+
+double UPalmAuto::Paces()
+{
+    if (!Eases()) { WalkedAt = Clock; WalksSince = Clock - 1.; return 1.; }
+    if (Clock > WalkedAt + .4) WalksSince = Clock;
+    WalkedAt = Clock;
+    const double Least = Down.Contains(EKeys::LeftAlt) ? .7 : .45;         // who walks is slow already
+    const double Begins = FMath::Lerp(Least, 1., FMath::Clamp((Clock - WalksSince) / .55, 0., 1.)), Ends = FMath::Lerp(Least, 1., FMath::Clamp((Rests - 40.) / 240., 0., 1.));
+    return FMath::Min(Begins, Ends);
 }
 
 void UPalmAuto::Wedge(const FVector& At)
@@ -587,7 +650,12 @@ void UPalmAuto::Greet()
 bool UPalmAuto::Chats(float Dt)
 {
     if (Clock >= WithUntil || !With.IsValid()) return false;
-    Stick(0., 0.);
+    // Nobody calls out to somebody four metres off and stands there: a few steps nearer, if they do not lead into the road.
+    const FVector At = With->GetActorLocation(), P = Hero->GetActorLocation(), Way = (At - P).GetSafeNormal2D(), Ahead = P + Way * 150.;
+    const bool bNearer = Eases() && FVector::Dist2D(At, P) > 230. && Clock < WithUntil - .7 && !PalmBeachTraffic::OnCarriageway(Ahead.X, Ahead.Y) && IsFree(P, Way, 150.);
+    if (bNearer) Key(EKeys::LeftAlt, true);
+    Rests = FVector::Dist2D(At, P) - 210.;
+    if (!bNearer || Walk(At, 210., Dt, false)) Stick(0., 0.);
     Look(FRotator(-7., (With->GetActorLocation() - Hero->GetActorLocation()).Rotation().Yaw, 0.), Dt, 2.6);
     MovedAt = Clock;
     return true;
@@ -683,9 +751,19 @@ void UPalmAuto::Live(float Dt)
     if (Day.At() == FPalmAutoDay::EStage::Done && Day.Which() == EPalmErrand::Cone) SnackUntil = Clock + 35.;
     if (Day.At() == FPalmAutoDay::EStage::Done) return Go(EDoing::Strolls, TEXT("that is done"), Day.bLively ? FMath::FRandRange(2.5, 5.) : FMath::FRandRange(5., 10.));
     if (Day.At() == FPalmAutoDay::EStage::Failed) return Go(EDoing::Strolls, TEXT("something else, then"), 4.);
+    const FVector P = Hero->GetActorLocation();
+    // While he thinks about the way he goes on: nobody stops in the middle of the pavement for that.
+    const bool bPonders = Day.Ponders() && !Wish.bGo;
+    if (!bPonders || Clock > LivedAt + .3) PondersFrom = Clock;
+    LivedAt = Clock;
+    if (bPonders && Eases() && Clock < WalkedAt + .4 && Clock < PondersFrom + 1.5)
+    {
+        const FVector Way = FRotator(0., WentYaw, 0.).Vector(), Ahead = P + Way * 320.;
+        if (IsFree(P, Way, 320.) && !PalmBeachTraffic::OnCarriageway(Ahead.X, Ahead.Y)) { Walk(Ahead, 40., Dt, false); return; }
+    }
+    Rests = Day.Rest(P, Net);
     Obey(Wish, Dt);
     if (Pushes >= 3) { Pushes = 0; Day.Stuck(*Hero, Net, Clock); }
-    const FVector P = Hero->GetActorLocation();
     if (Wish.bGreets && !PalmBeachTraffic::OnCarriageway(P.X, P.Y)) Greet();
 }
 
@@ -794,6 +872,7 @@ void UPalmAuto::WalkToCar(float Dt)
     const FVector Beside = Frame.TransformPosition(FVector(-20., (From.Y < 0. ? -1. : 1.) * (Half.Y + 95.), 0.));
     Key(EKeys::LeftAlt, false);
     Key(EKeys::LeftShift, Hero->GetWantedLevel() > 0 && FVector::Dist2D(P, Beside) > 700.);
+    Rests = FVector::Dist2D(P, Beside) - 190.;
     if (!Walk(Beside, 190., Dt)) return;
     if (Clock < OutAt + 2.) return;         // he has only just got out of one: the door is not shut yet
     LetGo();
@@ -1131,7 +1210,15 @@ void UPalmAuto::Obey(const FPalmAutoWish& Wish, float Dt)
     Key(EKeys::LeftAlt, Wish.bGo && Wish.bSlow);
     Crouch(Wish.bLow);
     if (Wish.bGo) Walk(Wish.To, 60., Dt);
-    else { Stick(0., 0.); MovedAt = Clock; Pushes = 0; }
+    else
+    {
+        // His last step is a short one.
+        const double Left = Eases() ? 1. - (Clock - WalkedAt) / .35 : 0., Turn = FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(PC->GetControlRotation().Yaw, WentYaw));
+        if (Left > 0. && Wish.Pose == EPalmPose::None) Stick(FMath::Sin(Turn) * Left * .45, FMath::Cos(Turn) * Left * .45);
+        else Stick(0., 0.);
+        MovedAt = Clock;
+        Pushes = 0;
+    }
     if (Wish.bLook) Look(Wish.Look, Dt, Wish.Quick);
     if (Wish.Tap.IsValid()) Tap(Wish.Tap);
     if (Wish.Tap == EKeys::T) WavesUntil = Clock + 2.4;

@@ -7,6 +7,8 @@
 class APalmVehicle;
 class ULocalLightComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UStaticMesh;
 class UStaticMeshComponent;
 
 // The long streaks of light a wet road draws under every lamp. The traced reflections leave most of them out: the cards that make a car's lamps burn
@@ -42,13 +44,16 @@ private:
     };
     static constexpr int32 ForCars = 16, ForLamps = 24;
 
+    UStaticMesh* Streak(UMaterialInterface* Material, double Lamp, uint32 Seed);
+    void Dress(bool bNow);
     void TakeCars(UWorld& World, const FVector& Camera);
-    void TakeLamps(UWorld& World, const FVector& Camera);
+    void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead);
     void CheckOne(UWorld& World, const FVector& Camera, const AActor* His);
     static FVector Mirror(const FStreak& S, const FVector& Camera, double& Away);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Cards;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;        // the oval, two streaks of cars, two of posts
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;
     TArray<FStreak> Streaks;
     struct FNear { double Away = 0.; TWeakObjectPtr<ULocalLightComponent> Lamp; };
@@ -56,5 +61,5 @@ private:
     TSet<TWeakObjectPtr<ULocalLightComponent>> Useless;     // no street under them: lit rooms, the tops of towers
     int32 LampAt = 0, CheckAt = 0;
     float Time = 0.f;
-    bool bPrepared = false, bShown = false, bSaid = false, bSpare = false;
+    bool bPrepared = false, bShown = false, bSaid = false, bSpare = false, bLong = false;
 };

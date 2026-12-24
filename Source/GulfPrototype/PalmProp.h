@@ -39,6 +39,6 @@ private:
     EPalmProp Prop = EPalmProp::None;
     FVector Grip = FVector::ZeroVector, GripUp = FVector::UpVector;     // in the space of the right hand: the middle of what it holds, and the way to the thumb
     int32 InUse = 0;
-    bool bShown = false, bModel = false, bGrip = false;
+    bool bShown = false, bModel = false, bGrip = false, bFitted = false;       // bFitted: palm.Life.Grip when it was given to him
     void FindGrip(const ACharacter& Body);
 };

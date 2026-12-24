@@ -297,6 +297,7 @@ bool UPalmDirector::Suits(const FShot& Shot, const FVector& Sees, const AActor* 
     const UWorld& World = *GetWorld();
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmMoment), false, But);
     const FCollisionShape Ball = FCollisionShape::MakeSphere(30.f);
+    if (PalmCut::IsOn() && (Greens.In(Shot.From, 30.) || Greens.In(Shot.To, 30.))) return false;
     if (World.OverlapBlockingTestByChannel(Shot.From, FQuat::Identity, ECC_Visibility, Ball, Query) || World.OverlapBlockingTestByChannel(Shot.To, FQuat::Identity, ECC_Visibility, Ball, Query)) return false;
     FHitResult Hit;
     return !World.LineTraceSingleByChannel(Hit, Shot.From, Sees, ECC_Visibility, Query) || Cast<ACharacter>(Hit.GetActor()) || Hit.Distance > FVector::Dist(Shot.From, Sees) - 600.;
@@ -307,6 +308,7 @@ bool UPalmDirector::Stage(APlayerController& PC)
     const APawn* const Pawn = PC.GetPawn();
     if (!Pawn) { bDue = false; return false; }
     if (Him.Who != Pawn) Watch(*Pawn, Pawn->IsA<APalmVehicle>(), 0.f);      // while he made trouble nobody has looked at him
+    Greens.Around(Him.At);
     const FPace Pace = PaceOf(Moment.Kind);
     const bool bBlast = Moment.Kind == EPalmEvent::Blast;
     for (int32 Look = 0; Look < 2; ++Look)
@@ -580,6 +582,7 @@ void UPalmDirector::Tick(float DeltaTime)
     }
 
     const bool bEdit = PalmCut::IsOn();
+    if (bEdit) Greens.Look(*World);
     if (bBySelf || bRides || bIdle)
     {
         (bFilms ? Tally.Film : Tally.Own) += Step;
@@ -659,6 +662,8 @@ void UPalmDirector::Tick(float DeltaTime)
     const bool bThere = Watch(*Who, bCar, World->GetDeltaSeconds());
     Him.bChased = !Only.IsValid() && Hero && Hero->GetWantedLevel() >= (bEdit ? 1 : 2);
     Lanterns();
+    Greens.Around(Him.At);
+    Him.Greens = bEdit ? &Greens : nullptr;
     if (bEdit) Knows(bBySelf, Hero ? Hero->GetWantedLevel() : 0, Step);
     if (bSame) Rig.Hands(Him);
     const bool bOwnWay = bFilms && Rig.Shot().Kind == EKind::Path && !Rig.Shot().bWatches;      // where he is does not matter to it

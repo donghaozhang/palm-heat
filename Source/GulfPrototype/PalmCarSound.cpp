@@ -7,6 +7,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCityState.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
@@ -14,6 +15,8 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarCarSound(TEXT("palm.Car.Sound"), 1, TEXT("0 silences engines, tyres and wind, to compare the frame time"));
+
+TAutoConsoleVariable<int32> CVarWetTyres(TEXT("palm.Car.WetTyres"), 1, TEXT("On a wet road tyres hiss, louder and brighter than on a dry one; 0 always dry, as before"));
 
 constexpr double EarShot = 4500.;           // centimetres; nothing is left of a car farther away
 constexpr double SoundSpeed = 34300.;
@@ -157,7 +160,7 @@ void UPalmCarSound::TuneOwn(float Dt)
     const float Kmh = V->GetSpeedKmh();
     Squeal = FMath::FInterpConstantTo(Squeal, Slide(*V), Dt, 8.f);
     Set(Own(TEXT("tire_skid_loop")), Running * .35f * Squeal, .9f + .25f * Squeal);
-    Set(Own(TEXT("tire_roll_loop")), Running * .5f * FMath::Clamp(Kmh / 90.f, 0.f, 1.f), .8f + Kmh * .004f);
+    Set(Own(TEXT("tire_roll_loop")), Running * .5f * FMath::Clamp(Kmh / 90.f, 0.f, 1.f) * (1.f + .5f * Wet), (.8f + Kmh * .004f) * (1.f + .22f * Wet));
     const float Wind = FMath::Clamp((Kmh - 55.f) / 65.f, 0.f, 1.f);
     Set(Own(TEXT("wind_speed_loop")), Running * .5f * Wind * FMath::Sqrt(Wind), .85f + .3f * Wind);
 
@@ -223,7 +226,7 @@ void UPalmCarSound::TunePassing(const FVector& Ear, const FVector& EarMoves, flo
         // The tone drops as a car goes by.
         const float Tone = float(SoundSpeed / (SoundSpeed + FVector::DotProduct(V->Road.Velocity - EarMoves, (At - Ear).GetSafeNormal())));
         Set(P.Engine.Get(), P.Gain * PassingLevel * T.Gain * FMath::Lerp(.6f, 1.f, FMath::Min(1.f, FMath::Abs(V->Road.Power))), FMath::Clamp(Hz / T.Hz, .6f, 1.7f) * Tone);
-        Set(P.Tyres.Get(), P.Gain * .65f * FMath::Clamp(Kmh / 60.f, 0.f, 1.f), (.85f + Kmh * .004f) * Tone);
+        Set(P.Tyres.Get(), P.Gain * .65f * FMath::Clamp(Kmh / 60.f, 0.f, 1.f) * (1.f + .8f * Wet), (.85f + Kmh * .004f) * Tone * (1.f + .3f * Wet));
     }
 }
 
@@ -232,6 +235,7 @@ void UPalmCarSound::Tick(float Dt)
     Super::Tick(Dt);
     const APlayerController* PC = GetWorld()->GetFirstPlayerController();
     if (!Booth || !PC || !PC->PlayerCameraManager) return;
+    Wet = CVarWetTyres.GetValueOnGameThread() != 0 ? FMath::Clamp(PalmCity::Now(this).Wet, 0.f, 1.f) : 0.f;
     TuneOwn(Dt);
     const APawn* Me = PC->GetPawn();
     TunePassing(PC->PlayerCameraManager->GetCameraLocation(), Car.IsValid() ? Car->Road.Velocity : Me ? Me->GetVelocity() : FVector::ZeroVector, Dt);

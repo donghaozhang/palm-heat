@@ -4,10 +4,10 @@
 #include "InputCoreTypes.h"
 #include "PalmAutoCam.h"
 #include "PalmAutoDrive.h"
+#include "PalmAutoFlee.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmAuto.generated.h"
 
-class AGulfCharacter;
 class APalmController;
 class APalmVehicle;
 
@@ -32,11 +32,11 @@ public:
     void Touched(const FKey& Key);
     /** Seconds since he began, for the line on the screen; below zero while a player plays. */
     float Since() const;
-    /** stroll, car, drive, leave, trouble, away or rob. */
+    /** stroll, car, drive, leave, trouble, away, rob or flee. */
     void Do(const FString& What);
 
 private:
-    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Lies };
+    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Flees, Lies };
     EDoing Doing = EDoing::Strolls;
     bool bOn = false, bSending = false;
     bool bStickRests = false;                       // the player has just taken over: the stick goes back to the middle
@@ -80,6 +80,14 @@ private:
     bool bDriving = false;
     bool bPullsIn = false;          // leaves the car at the side of the road, not where it is
 
+    // away from the police on foot
+    FPalmAutoNet Net;
+    FPalmAutoFlee Flee;
+    bool bHides = false;            // he leaves the car to run and hide, and brakes hard for it
+    bool bLow = false;              // he has crouched himself, and gets up again
+    bool bAsksFlee = false;         // asked for before the net stood
+    double ChoosesAt = 0., NoFleeUntil = 0., LowAt = 0., ChasedFrom = 0.;
+
     // trouble
     TWeakObjectPtr<AActor> Target;
     FVector TargetAt = FVector::ZeroVector;
@@ -115,6 +123,16 @@ private:
     void AtWheel(APalmVehicle& Ride, float Dt);
     void MakeTrouble(float Dt);
     void GetAway(float Dt);
+    bool MayFlee() const;
+    /** With the police after him and on foot: a car close by that none of them stands at, or a corner to hide in. False: neither. */
+    bool Chooses();
+    void BeginFlee(const TCHAR* Why);
+    void RunAndHide(float Dt);
+    /** At the wheel, with the police after him: is this the place to leave the car and run? */
+    bool IsPlaceToRun(const APalmVehicle& Ride) const;
+    void Obey(const FPalmAutoWish& Wish, float Dt);
+    /** On his feet again, or crouched. */
+    void Crouch(bool bTo);
     /** The next car on the lane beside a place. */
     APalmVehicle* ComesBy(const FVector& Kerb) const;
     void Rob(float Dt);

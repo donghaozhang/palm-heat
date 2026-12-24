@@ -333,6 +333,9 @@ void UPalmMapBeachPalms::Look(ULevel* Level)
             {
                 Leaves.Add(Part);
                 StopWind(*Part, WindFar);
+                const FString Name = Kind ? FString() : Mesh->GetName();
+                for (int32 K = 0; K < KindCount && !Name.IsEmpty(); ++K)
+                    if (Name.StartsWith(GKinds[K].Mesh)) { Strings.Add({Part, K}); break; }
             }
             if (!Kind || Seen.Contains(FObjectKey(Part))) continue;
             Seen.Add(FObjectKey(Part));
@@ -492,6 +495,28 @@ void UPalmMapBeachPalms::Tick(float DeltaTime)
     }
     const int32 Show = CVarPalmMapPalmsShow.GetValueOnGameThread();
     if (Show > 0 && GetWorld()) Draw(*GetWorld(), Show);
+}
+
+FVector UPalmMapBeachPalms::Bark(int32 Kind, double High, double Turn, double Out)
+{
+    if (Kind < 0 || Kind >= KindCount) return FVector(0., 0., High);
+    int32 First = 0;
+    for (int32 K = 0; K < Kind; ++K) First += GKinds[K].Rings;
+    const int32 Last = FMath::Min(First + GKinds[Kind].Rings, RingCount) - 1;
+    if (Last <= First) return FVector(0., 0., High);
+    int32 R = First;
+    while (R + 1 < Last && GRings[R + 1].H < High) ++R;
+    const FRingRow &A = GRings[R], &B = GRings[R + 1];
+    const double Up = FMath::Clamp((High - A.H) / FMath::Max(.01, double(B.H - A.H)), 0., 1.), Side = FMath::Frac(Turn) * Sides, Angle = UE_DOUBLE_TWO_PI * Turn;
+    const int32 S = FMath::Min(int32(Side), Sides - 1), Next = (S + 1) % Sides;
+    const auto Reach = [&](const FRingRow& Row) { return FMath::Lerp(double(Row.Side[S]), double(Row.Side[Next]), Side - S); };
+    const double Far = FMath::Lerp(Reach(A), Reach(B), Up) + Out;
+    return FVector(FMath::Lerp(double(A.X), double(B.X), Up) + FMath::Cos(Angle) * Far, FMath::Lerp(double(A.Y), double(B.Y), Up) + FMath::Sin(Angle) * Far, High);
+}
+
+int32 UPalmMapBeachPalms::Number(int32 Kind)
+{
+    return Kind >= 0 && Kind < KindCount ? FCString::Atoi(*FString(GKinds[Kind].Mesh).Right(2)) : 0;
 }
 
 bool UPalmMapBeachPalms::WallForCar(AActor& Car, FHitResult& Hit, const FVector& Fall)

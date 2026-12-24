@@ -85,7 +85,8 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
     const float Slide = Sliding(U, V, Beta);
     // With the tail out he turns the front wheels to where the car goes, unless it is he who throws it round with the hand brake.
     const float Catch = Slide * (1.f - Handbrake) * FMath::Clamp(Beta, -.5f, .5f) * .6f;
-    const float TargetAngle = FMath::DegreesToRadians(Steering * Lock) + Catch;
+    const float Wants = FMath::DegreesToRadians(Steering * Lock), Full = FMath::DegreesToRadians(SteeringLock);
+    const float TargetAngle = Slide > 0.f ? FMath::Clamp(Wants + Catch, -Full, Full) : Wants;           // he may do the same, and the wheels go no further than they can
     SteerAngle = FMath::FInterpConstantTo(SteerAngle, TargetAngle, Dt, FMath::DegreesToRadians(95.f));
     Handbrake = FMath::FInterpConstantTo(Handbrake, ParkBrake ? 1.f : 0.f, Dt, 7.f);
 
@@ -144,7 +145,8 @@ void FPalmRoadDynamics::StepPalmetto(float Dt, const FVector& Forward, const FVe
     float Beta = 0.f;
     const float Slide = Sliding(U, V, Beta);
     const float Catch = Slide * (1.f - Handbrake) * FMath::Clamp(Beta, -.5f, .5f) * .6f;
-    const float TargetAngle = FMath::DegreesToRadians(Steering * Lock) + Catch;
+    const float Wants = FMath::DegreesToRadians(Steering * Lock), Full = FMath::DegreesToRadians(SteeringLock);
+    const float TargetAngle = Slide > 0.f ? FMath::Clamp(Wants + Catch, -Full, Full) : Wants;
     const float ReturnSpeed = FMath::Lerp(95.f,138.f, FMath::Clamp(Speed / 1300.f, 0.f, 1.f));
     const bool bUnwinding = FMath::Abs(TargetAngle) < FMath::Abs(SteerAngle) || TargetAngle * SteerAngle < 0.f;
     SteerAngle = FMath::FInterpConstantTo(SteerAngle, TargetAngle, Dt, FMath::DegreesToRadians(bUnwinding ? ReturnSpeed : 95.f));

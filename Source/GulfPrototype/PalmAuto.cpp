@@ -35,7 +35,7 @@ TAutoConsoleVariable<int32> CVarDay(TEXT("palm.Auto.Day"), 1, TEXT("1 = he has a
 TAutoConsoleVariable<int32> CVarFight(TEXT("palm.Auto.Fight"), 1, TEXT("1 = when no corner hides him, and now and then because he feels like it, he fights the police from behind parked cars. 0 = he only runs, as before."));
 TAutoConsoleVariable<int32> CVarRace(TEXT("palm.Auto.Race"), 1, TEXT("1 = on an empty road he puts his foot down for half a minute now and then. 0 = he drives as ever."));
 TAutoConsoleVariable<int32> CVarLights(TEXT("palm.Auto.Lights"), 1, TEXT("1 = he stops at red lights unless the police are after him. 0 = he does not see them, as before."));
-TAutoConsoleVariable<int32> CVarRescue(TEXT("palm.Auto.Rescue"), 1, TEXT("1 = where he does not get on, he goes back the way he came, then to the nearest path, and then does something else. 0 = he only jumps, as before."));
+TAutoConsoleVariable<int32> CVarRescue(TEXT("palm.Auto.Rescue"), 1, TEXT("1 = his ways go round the walls, and where he does not get on, he goes back the way he came, then to the nearest path, and then does something else. 0 = he only jumps, as before."));
 TAutoConsoleVariable<int32> CVarStreet(TEXT("palm.Auto.Street"), 1, TEXT("1 = he listens to the musicians and claps, takes pictures and eats the ice cream he buys. 0 = without, as before."));
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Auto.Say"), 1, TEXT("1 = a line on the screen says what he has in mind while he plays by himself. 0 = none."));
 TAutoConsoleVariable<float> CVarLooks(TEXT("palm.Auto.Looks"), .2f, TEXT("Seconds between two looks for a way round what stands before his car; at once if that, his car or the lane is another. 0 = he looks in every frame, as before."));
@@ -225,7 +225,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     }
     PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
     if (!PC) return;
-    if (!Net.Stands() && (CVarFlee.GetValueOnGameThread() != 0 || CVarDay.GetValueOnGameThread() != 0) && Net.Build() && !Net.Stands() && (bAsksFlee || !Asks.IsEmpty()))
+    if (!Net.Stands() && (CVarFlee.GetValueOnGameThread() != 0 || CVarDay.GetValueOnGameThread() != 0) && Net.Build(CVarRescue.GetValueOnGameThread() != 0 ? GetWorld() : nullptr) && !Net.Stands() && (bAsksFlee || !Asks.IsEmpty()))
     {
         UE_LOG(LogPalmAuto, Warning, TEXT("PALM_AUTO cannot do that: the table of the free ways is only the sample"));
         bAsksFlee = false;

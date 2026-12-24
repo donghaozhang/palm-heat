@@ -390,7 +390,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     for (FShot& Shot : Plan.Tries)
     {
         if (Shot.Mix > 0.f || Shot.Kind == EKind::Door) continue;           // they have it already
-        const FVector Eye = EyeOf(Shot, Then, ThenYaw, 0.);
+        const FVector Eye = EyeOf(Shot, Then, ThenYaw, 0.), Mid = EyeOf(Shot, Then, ThenYaw, .5);
         Shot.Size = SizeOf(Shot, Him);
         if (Shot.Kind != EKind::Trail) Shot.Seconds = Length(Shot.Size, Him.Tense) * FMath::FRandRange(.88f, 1.12f);
         const int32 Off = FMath::Abs(Shot.Size - Wants);
@@ -406,6 +406,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (bNight) Score -= Shot.Kind == EKind::Drone ? 4.f : Shot.Size > 3 ? 1.5f : Shot.Kind == EKind::Tele ? 1.f : 0.f;      // a black street, and he a dot in it
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.f) * float(FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Him.Sun.GetSafeNormal2D()));
         if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += 2.f;       // they are behind him, and there they are to be seen
+        if (Mid.Z < Him.At.Z - Him.Drop + 260. && Shot.Kind != EKind::Mount && Shot.Kind != EKind::Trail && InLane(Mid)) Score -= bCar && !Shot.bWorld ? .8f : 2.5f;        // where the others drive somebody comes through the picture, or through the camera
         if (bTurns && Shot.Kind == EKind::Crane) Score += 2.f;
         if (Scene == EScene::Boards) Score -= 3.f;
         Shot.Prior = Score;

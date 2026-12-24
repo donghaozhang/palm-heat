@@ -1230,7 +1230,6 @@ void APalmVehicle::Animate(float Dt)
 {
     if (Kind == EPalmVehicleKind::Helicopter && FPalmHeliPort::Animate(*this, Dt)) return;
     const bool bSprung = FPalmRide::On(*this);
-    if (!bSprung) FPalmRide::Off(*this);
     WheelAngle=FMath::UnwindDegrees(WheelAngle+FMath::RadiansToDegrees(Speed*Dt/WheelRadius));
     RotorAngle=FMath::UnwindDegrees(RotorAngle+Dt*990.f);
     for(int32 I=0;I<Parts.Num() && !bSprung;++I)
@@ -1248,6 +1247,7 @@ void APalmVehicle::Animate(float Dt)
         Kind==EPalmVehicleKind::Helicopter?-Forward*8.f:0.f;
     const FRotator BodyAttitude(Pitch, 0, Roll);
     UPalmCarWreck::Before(*this);
+    if (!bSprung) FPalmRide::Off(*this);        // after the wreck has put back what it took the body for
     if (bSprung) FPalmRide::Body(*this, Dt);
     else ModelRoot->SetRelativeRotation(Road.bPalmettoPrototype ? BodyAttitude :
         FMath::RInterpTo(ModelRoot->GetRelativeRotation(), BodyAttitude, Dt, 5.f));

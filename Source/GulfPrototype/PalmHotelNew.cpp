@@ -939,7 +939,7 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
             if (!From) continue;
             New.Layer = Layer; New.Card = From->Card; New.Cost = From->Cost; New.bCut = true;
             Refresh(New);
-            New.Batch = From->Batch == GroundBatch ? GroundBatch : CubeOf(New.C);
+            New.Batch = From->Batch == GroundBatch || From->bCut ? From->Batch : CubeOf(New.C);      // cut again, it stays where it is: another cube may be made later than its own
             const int32 Index = Pieces.Add(MoveTemp(New));
             Batches[Pieces[Index].Batch].Pieces.Add(Index);
             Batches[Pieces[Index].Batch].bDirty = true;
@@ -1868,7 +1868,8 @@ void UPalmHotelNew::MakeBodies(const TArray<FLoose>& New, TArray<int32>* Made)
         UStaticMeshComponent* Part = NewPart(Finish(Casts[K], Box.GetSize().GetMax() >= SmallestTraced), true);
         if (Made) Made->Add(Part ? Bodies.Num() : -1);
         if (!Part) continue;
-        const double Late = L.Since > 0. ? Now - L.Since : 0.;
+        // Who had to wait for a few slow frames sets out from the hole all the same: only so far on their way does nothing stand in it.
+        const double Late = L.Since > 0. ? FMath::Min(Now - L.Since, L.Pass) : 0.;
         FTransform At = FTransform(FQuat::Identity, L.Rest) * L.At;
         FVector V = L.V;
         if (Late > 0.)
@@ -2330,7 +2331,8 @@ void UPalmHotelNew::TendCrumbs(float Dt)
         if (!Small[I].bMeets && Small[I].Left <= 0.) Due.Add(I);
     }
     // To look is dear, with all that stands and lies about. So each looks along its way for the next quarter of a second at once, not all of them for
-    // the same time, and only so many in one frame. Who has to wait flies on and misses nothing: the next look begins where the last one ended.
+    // the same time, and only so many in one frame. With a crowd in front of it each looks up to twice as far, and who still has to wait stays where it is.
+    const double Further = FMath::Clamp(double(Due.Num()) / MostLooks, 1., 2.);
     if (Due.Num() > MostLooks)
     {
         Due.Sort([this](int32 A, int32 B) { return Small[A].Left < Small[B].Left; });
@@ -2339,7 +2341,7 @@ void UPalmHotelNew::TendCrumbs(float Dt)
     ParallelFor(Due.Num(), [&](int32 K)
     {
         FCrumb& C = Small[Due[K]];
-        const double Ahead = .2 + .1 * FMath::Frac(.618 * Due[K]), Half = 4. * FMath::Min3(C.S.X, C.S.Y, C.S.Z);
+        const double Ahead = (.2 + .1 * FMath::Frac(.618 * Due[K])) * Further, Half = 4. * FMath::Min3(C.S.X, C.S.Y, C.S.Z);
         const FVector End = C.X + (C.V + G * (.5 * Ahead)) * Ahead, Way = (End - C.From).GetSafeNormal();
         FHitResult Hit;
         C.Left = Ahead;
@@ -2359,7 +2361,9 @@ void UPalmHotelNew::TendCrumbs(float Dt)
     ParallelFor(Flying.Num(), [&](int32 K)
     {
         FCrumb& C = Small[Flying[K]];
+        const bool bLooked = C.bMeets || C.Left > 0.;
         C.Left -= Dt;
+        if (!bLooked) return;               // or it would fall through the street
         if (C.bMeets && C.Left <= 0.)
         {
             C.bMeets = false;

@@ -127,11 +127,16 @@ AGulfCharacter* APalmController::GetHero() const
     if (auto* Car=Cast<APalmVehicle>(GetPawn())) return Cast<AGulfCharacter>(Car->GetDriverCharacter());
     return nullptr;
 }
-// An officer right behind the car takes the whole picture: this view does without anybody who stands before the lens. In first person he may.
+// An officer right behind the car takes the whole picture: this view does without anybody who stands before the lens. In first person he may,
 void APalmController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
 {
     const AGulfCharacter* const Hero = GetHero();
     if (!Hero || FVector::DistSquared(ViewLocation, Hero->GetActorLocation()) < FMath::Square(190.)) return;
+    if (const APalmVehicle* const Car = Cast<APalmVehicle>(GetPawn()); Car && GetViewTarget() == Car)       // nor in the views from its bonnet and its tail
+    {
+        const FVector At = Car->GetActorTransform().InverseTransformPosition(ViewLocation), Half = Car->GetHullExtentOld();
+        if (FMath::Abs(At.X) < Half.X + 90. && FMath::Abs(At.Y) < Half.Y) return;
+    }
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
     {
         const ACharacter* const Person = Each.Get();

@@ -230,7 +230,9 @@ void FPalmHeld::FindGrip(const ACharacter& Body)
 
 void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want, int32 Which)
 {
-    if (Want == Prop || !Shop.IsOpen()) return;
+    const bool bGrips = PalmPose::Grips();
+    if ((Want == Prop && bGrips == bFitted) || !Shop.IsOpen()) return;       // the switch counts for what he holds already, too
+    bFitted = bGrips;
     Follow(Body, false);
     Prop = Want;
     InUse = 0;

@@ -333,22 +333,24 @@ flowchart TD
 
 ## 想关掉哪一样
 
-新东西大多各有一个开关，默认开着，在控制台里写 0 就没有，多半马上生效；标了“开局时读”的，要在开局之前写。下面按看得见、听得见的东西排，只挑常用的，括号里是写 0 以后变成什么。调大小、调亮度的没列：在源码里搜 `TEXT("palm.`，全都能找到，每个后面跟着一句英文说明。
+新东西大多各有一个开关，默认开着。在控制台里写开关名和 0，比如 `palm.Birds 0`，就没有这一样，多半马上生效；标了“开局时读”的，要在开局之前写。下面按看得见、听得见的东西排，只挑常用的，括号里是写 0 以后变成什么。调大小、调亮度的没列：在源码里搜 `TEXT("palm.`，全都能找到，每个后面跟着一句英文说明。
 
 | 哪方面 | 写 0，就没有这一样 |
 | --- | --- |
-| 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来（只挪 125 米以外的）<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的 |
-| 路人的反应 | `palm.React` 躲车、抱怨、围观、转头，全部<br>`palm.React.Stare` 转头看警车和飞车 |
+| 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的（弹唱的人回到原来的地方）<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来（只挪 125 米以外的）<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的 |
+| 路人的反应 | `palm.React` 躲车、抱怨、围观、转头，全部（你的车还是会躲，用原来的简单躲法）<br>`palm.React.Stare` 转头看警车和飞车 |
 | 车流 | `palm.Traffic.Lights` 红灯停<br>`palm.Traffic.Temper` 各有各的脾气<br>`palm.Traffic.Siren` 给鸣笛的警车让路<br>`palm.Drivers` 近处车里的司机<br>`palm.Drivers.Quarrel` 撞了车，司机下来说几句<br>`palm.Cabs` 出租车上下客<br>`palm.Fare` 招手搭你车的人<br>`palm.CarSignals` 刹车灯、转向灯<br>`palm.CarSignals.Halo` 刹车灯周围的光晕<br>`palm.CarSignals.Road` 车灯照在路上的光<br>`palm.CarSignals.CabSign` 出租车亮着的顶灯<br>`palm.CarPaint` 各种车漆和旧车（开局时读） |
 | 警察 | `palm.PoliceShoot` 开枪<br>`palm.Squad` 互相配合，全部<br>`palm.Squad.Cover` 躲在车后<br>`palm.Squad.Talk` 警员喊的话写在屏幕上（只剩声音）<br>`palm.Squad.Search` 跟丢后分头找<br>`palm.PoliceDoor` 走到车门边叫你下车<br>`palm.PoliceCrew` 斜着停车、开门下来<br>`palm.Police.Hush` 到了跟前收警笛<br>`palm.Police.Dim` 警灯夜里暗下来，红是红、蓝是蓝（中间发白，和傍晚一样亮） |
 | 城市的样子 | `palm.NightWindows` 夜里窗户有亮有暗<br>`palm.NightNeon` 霓虹会动<br>`palm.Strings` 后街的灯串和彩旗<br>`palm.CafeLights` 伞下的灯和蜡烛<br>`palm.WestEnd` 后街的树、路灯和小店<br>`palm.SkyTraffic` 天上的飞机和飞艇<br>`palm.SkyTraffic.Beams` 探照灯<br>`palm.Horizon` 海上的船<br>`palm.Birds` 海鸥和鸽子<br>`palm.StreetAir` 纸屑、落叶和井盖热气<br>`palm.Signals` 红绿灯亮起来 |
 | 时间和天气 | `palm.Weather` 时间和天气，全部<br>`palm.Weather.Clock` 时间自己走<br>`palm.Weather.Rain` 阵雨<br>`palm.Weather.Thunder` 闪电<br>`palm.Weather.Golden` 新的金色傍晚和蓝调时刻（回到原来的傍晚）<br>`palm.Weather.OneByOne` 天黑时路灯和招牌一盏一盏亮（改成一起亮）<br>`palm.Weather.WetGlow` 湿路上的灯影 |
-| 声音 | `palm.City.Sound` 新的城市底声（回到原来的两条循环）<br>`palm.City.Recorded` 海浪、海鸥、街道、人声的长录音（换成短循环）<br>`palm.Sound.Recorded` 喇叭、碎玻璃、尖叫的录音（换成合成的）<br>`palm.City.Music` 店门口和车里的音乐<br>`palm.City.Events` 喇叭、狗叫、笑声<br>`palm.City.Storm` 雷声<br>`palm.City.Alarms` 爆炸惊响的汽车警报<br>`palm.City.FarSiren` 远处的警笛<br>`palm.City.SkySound` 飞机声<br>`palm.Sound.Room` 枪声和爆炸的回声<br>`palm.Sound.Ears` 耳鸣<br>`palm.Sound.Cabin` 车里听外面变闷<br>`palm.Sound.Siren` 警笛音高变化<br>`palm.Sound.Boom` 爆炸的低频<br>`palm.Sound.Slow` 慢动作时声音发闷<br>`palm.Sound.Limit` 压住总音量 |
+| 声音 | `palm.City.Sound` 新的城市底声（回到原来的两条循环）<br>`palm.City.Recorded` 海浪、海鸥、街道、人声的长录音（换成短循环）<br>`palm.Sound.Recorded` 喇叭、碎玻璃、尖叫的录音（换成合成的）<br>`palm.City.Music` 店门口和车里的音乐<br>`palm.City.Events` 喇叭、狗叫、笑声<br>`palm.City.Storm` 雷声<br>`palm.City.Alarms` 爆炸惊响的汽车警报，爆炸和枪声惹来的狗叫<br>`palm.City.FarSiren` 远处的警笛<br>`palm.City.SkySound` 飞机声<br>`palm.Sound.Room` 枪声和爆炸的回声<br>`palm.Sound.Ears` 耳鸣<br>`palm.Sound.Cabin` 车里听外面变闷<br>`palm.Sound.Siren` 警笛音高变化<br>`palm.Sound.Boom` 爆炸的低频<br>`palm.Sound.Slow` 慢动作时声音发闷<br>`palm.Sound.Limit` 压住总音量 |
 | 镜头 | `palm.Shots` 新的导演（回到原来的四种机位）<br>`palm.Shots.Idle` 放着不动时，镜头自己拍<br>`palm.Shots.Moments` 爆炸、撞车、塌楼时切过去<br>`palm.Lens` 电影镜头的效果，全部<br>`palm.Lens.Bars` 上下黑边<br>`palm.Lens.Focus` 背景虚化<br>`palm.Lens.Grade` 调色<br>`palm.Lens.Hand` 手持的晃动<br>`palm.Lens.Rumble` 爆炸后的余震<br>`palm.Lens.Slow` 慢动作 |
 | 主角自己玩 | `palm.Auto.Say` 屏幕上那行小字<br>`palm.Auto.Day` 一天的安排（只剩散步和开车）<br>`palm.Auto.Trouble` 惹事<br>`palm.Auto.Fight` 和警察对打<br>`palm.Auto.Flee` 钻巷子躲起来<br>`palm.Auto.Race` 空路上踩到底<br>`palm.Auto.Lights` 等红灯<br>`palm.Auto.Glance` 走路、等灯时四处看看（写 2 是只在开车时看） |
 | 画质和帧率 | `palm.Quality` 画质三档<br>`palm.Quality.Auto` 清晰度自己升降<br>`palm.Map.LampThrift` 省灯<br>`palm.Pose` 看不清的人少换几次姿势<br>`palm.Life.Detail` 38 米外的人不投影子、用粗模型<br>`palm.Weather.Spare` 帧率跟不上时，少画一半雨丝和灯影<br>`palm.Tidy` 挑时候清内存<br>`palm.FaceLight` 背光时给人脸补的光 |
 
 有三个反过来，默认关着，写 1 才有：`palm.Squad.Torch` 夜里警员枪上的手电，`palm.Squad.Harmless` 警察打你不掉血，`palm.Fps.Show` 右上角显示帧数。
+
+写了 0 想改回来，最省事是重开游戏，全都回到默认。不想重开，大多写 1 就行，只有这几个原来的数不是 1：`palm.FarCrowd` 40，`palm.FarCrowd.Seats` 36，`palm.Life.Night` 16，`palm.Drivers` 5，`palm.Drivers.Quarrel` 2，`palm.CarSignals.Halo` 5，`palm.CarSignals.CabSign` 2.5，`palm.SkyTraffic.Beams` 0.09，`palm.FaceLight` 0.5；`palm.Quality`、`palm.Weather.Clock`、`palm.Weather.Rain` 都是 -1。
 
 ## 想改什么，去哪里改
 

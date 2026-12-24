@@ -29,6 +29,7 @@ constexpr int32 MostCars = 20, MostAmbers = 16, MostReds = 24, MostPools = 10, M
 constexpr double PoolNearby = 8000.;                        // cm from the camera
 constexpr float PoolGlow = .065f, BlushGlow = .05f;         // of the whole glow of the material, which is as bright as a lamp
 constexpr float Deep = 8.f;                                 // much tint and little glow: the material's own heart is white
+constexpr float OwnDeep = 4.f, OwnGlow = .3f, OwnSize = .75f;      // his own brake lamps from close by, against those of the others
 constexpr double Nearby = 9000., HaloNearby = 7000.;       // cm from the camera
 constexpr double Signals = 3000.;                           // cm before the corner the indicator goes on
 
@@ -49,6 +50,7 @@ void UPalmCarSignals::Deinitialize()
     Near.Reset();
     Ambers.Reset();
     Reds.Reset();
+    Owns.Reset();
     Pools.Reset();
     Blushes.Reset();
     Box = nullptr;
@@ -60,10 +62,11 @@ bool UPalmCarSignals::OpenBox()
     if (IsValid(Box)) return true;
     Ambers.Reset();
     Reds.Reset();
+    Owns.Reset();
     Pools.Reset();
     Blushes.Reset();
-    AmbersOut = RedsOut = PoolsOut = BlushesOut = 0;
-    AmberShown = RedShown = PoolShown = BlushShown = -1.f;
+    AmbersOut = RedsOut = OwnsOut = PoolsOut = BlushesOut = 0;
+    AmberShown = RedShown = OwnShown = PoolShown = BlushShown = -1.f;
     UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* const Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
     if (!Plane || !Glow) return false;
@@ -81,6 +84,8 @@ bool UPalmCarSignals::OpenBox()
     Amber->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .30f, .015f));
     Red = UMaterialInstanceDynamic::Create(Glow, this);
     Red->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .02f, .01f));
+    OwnRed = UMaterialInstanceDynamic::Create(Glow, this);
+    OwnRed->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .02f, .01f) * OwnDeep);
     Pool = UMaterialInstanceDynamic::Create(Glow, this);
     Pool->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .84f, .58f) * Deep);
     Blush = UMaterialInstanceDynamic::Create(Glow, this);
@@ -105,6 +110,7 @@ bool UPalmCarSignals::OpenBox()
     };
     for (int32 I = 0; I < MostAmbers; ++I) Made(Amber, Ambers);
     for (int32 I = 0; I < MostReds; ++I) Made(Red, Reds);
+    for (int32 I = 0; I < 2; ++I) Made(OwnRed, Owns);
     for (int32 I = 0; I < MostPools; ++I) Made(Pool, Pools);
     for (int32 I = 0; I < MostBlushes; ++I) Made(Blush, Blushes);
     return true;
@@ -292,9 +298,10 @@ void UPalmCarSignals::Off()
     Near.Reset();
     for (UStaticMeshComponent* const Card : Ambers) if (Card) Card->SetVisibility(false);
     for (UStaticMeshComponent* const Card : Reds) if (Card) Card->SetVisibility(false);
+    for (UStaticMeshComponent* const Card : Owns) if (Card) Card->SetVisibility(false);
     for (UStaticMeshComponent* const Card : Pools) if (Card) Card->SetVisibility(false);
     for (UStaticMeshComponent* const Card : Blushes) if (Card) Card->SetVisibility(false);
-    AmbersOut = RedsOut = PoolsOut = BlushesOut = 0;
+    AmbersOut = RedsOut = OwnsOut = PoolsOut = BlushesOut = 0;
 }
 
 void UPalmCarSignals::Tick(float DeltaSeconds)
@@ -302,7 +309,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (CVarSignals.GetValueOnGameThread() == 0)
     {
-        if (Near.Num() > 0 || AmbersOut > 0 || RedsOut > 0 || PoolsOut > 0 || BlushesOut > 0) Off();
+        if (Near.Num() > 0 || AmbersOut > 0 || RedsOut > 0 || OwnsOut > 0 || PoolsOut > 0 || BlushesOut > 0) Off();
         return;
     }
     UWorld* const World = GetWorld();
@@ -335,10 +342,12 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     const float Halo = CVarSignalsHalo.GetValueOnGameThread() * Eve * FMath::Lerp(1.f, .6f, Sun);
     Shine(Amber, AmberShown, CVarSignalsBlink.GetValueOnGameThread() * Eve);
     Shine(Red, RedShown, Halo);
+    const float Far = His ? FMath::SmoothStep(600.f, 2000.f, float(FVector::Dist(His->GetActorLocation(), Eye))) : 1.f;
+    Shine(OwnRed, OwnShown, Halo * FMath::Lerp(OwnGlow, 1.f, Far) / OwnDeep);
     Shine(Pool, PoolShown, Road * PoolGlow / Deep);
     Shine(Blush, BlushShown, Road * BlushGlow / Deep);
 
-    int32 AmbersIn = 0, RedsIn = 0, PoolsIn = 0, BlushesIn = 0;
+    int32 AmbersIn = 0, RedsIn = 0, OwnsIn = 0, PoolsIn = 0, BlushesIn = 0;
     for (FCar& Entry : Near)
     {
         const APalmVehicle* const V = Entry.Car.Get();
@@ -373,7 +382,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         if (Entry.bBrakes && Halo > 0.f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})
                 if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
-                    Put(Reds, RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye, 34.f);
+                    Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye,
+                        V == His ? 34.f * FMath::Lerp(OwnSize, 1.f, Far) : 34.f);
         if (bBlinks)
             for (const int32 Side : {-1, 1})
             {
@@ -390,6 +400,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     };
     Turn(Ambers, AmbersOut, AmbersIn);
     Turn(Reds, RedsOut, RedsIn);
+    Turn(Owns, OwnsOut, OwnsIn);
     Turn(Pools, PoolsOut, PoolsIn);
     Turn(Blushes, BlushesOut, BlushesIn);
 }
@@ -398,5 +409,5 @@ void UPalmCarSignals::Tell() const
 {
     int32 Brakes = 0, Backs = 0, Turns = 0, Hazards = 0;
     for (const FCar& Each : Near) { Brakes += Each.bBrakes; Backs += Each.bBacks; Turns += Each.Turn == 1 || Each.Turn == -1; Hazards += Each.Turn == 2; }
-    UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS on=%d cars=%d brakes=%d backs=%d turns=%d hazards=%d ambers=%d reds=%d pools=%d blushes=%d"), CVarSignals.GetValueOnGameThread(), Near.Num(), Brakes, Backs, Turns, Hazards, AmbersOut, RedsOut, PoolsOut, BlushesOut);
+    UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS on=%d cars=%d brakes=%d backs=%d turns=%d hazards=%d ambers=%d reds=%d pools=%d blushes=%d"), CVarSignals.GetValueOnGameThread(), Near.Num(), Brakes, Backs, Turns, Hazards, AmbersOut, RedsOut + OwnsOut, PoolsOut, BlushesOut);
 }

@@ -359,7 +359,8 @@ void UPalmSkyGlow::Paint(int32 Which, const FLinearColor& Colour)
     const float Off = FMath::Max3(FMath::Abs(Colour.R - Was.R), FMath::Abs(Colour.G - Was.G), FMath::Abs(Colour.B - Was.B));
     const bool bSeen = Most > .002f;
     if (Shells[Which]->GetVisibleFlag() != bSeen) Shells[Which]->SetVisibility(bSeen);
-    if (Off <= .004f * Most || !bSeen) return;
+    if (!bSeen) { Shown[Which] = FLinearColor(0.f, 0.f, 0.f, 0.f); return; }     // so that the status does not name a sun that is gone
+    if (Off <= .004f * Most) return;
     Shown[Which] = Colour;
     // The material adds a white heart of its own by Glow alone. Little glow and much tint leave the colour what it is.
     const float Little = .04f * Most;

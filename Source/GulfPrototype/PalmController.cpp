@@ -6,6 +6,7 @@
 #include "PalmMapBeachMM.h"
 
 #include "PalmMotion.h"
+#include "PalmAuto.h"
 #include "PalmClips.h"
 #include "PalmSettings.h"
 #include "PalmSound.h"
@@ -81,6 +82,7 @@ void APalmController::SetupInputComponent()
     Bind(EKeys::F5, &APalmController::NextLight);
     Bind(EKeys::F1, &APalmController::ToggleOverlay);
     Bind(EKeys::F9, &APalmController::KeepFilm);
+    Bind(EKeys::F8, &APalmController::ToggleAuto);
     Bind(EKeys::Home, &APalmController::CenterView);
     Bind(EKeys::K, &APalmController::NextMotionPlan);
     Bind(EKeys::H, &APalmController::ToggleMotionLeads);
@@ -145,7 +147,7 @@ void APalmController::SetScreen(EPalmScreen Next)
 
 int32 APalmController::MenuRows(EPalmScreen Page)
 {
-    return Page==EPalmScreen::Pause ? 4 : Page==EPalmScreen::Settings ? PalmSettings::Rows : 0;
+    return Page==EPalmScreen::Pause ? 5 : Page==EPalmScreen::Settings ? PalmSettings::Rows : 0;
 }
 /** What the mouse points at: a row, or MenuRows() for the last line of the page, or nothing (-1). Side is which way a click turns a setting. */
 int32 APalmController::RowUnderMouse(int32& Side) const
@@ -177,6 +179,7 @@ void APalmController::StartPlay()
     if(Screen==EPalmScreen::Pause) {
         const EPalmScreen Pages[]={EPalmScreen::Playing,EPalmScreen::Controls,EPalmScreen::Settings};
         if (MenuRow<UE_ARRAY_COUNT(Pages)) { SetScreen(Pages[MenuRow]); return; }
+        if (MenuRow==UE_ARRAY_COUNT(Pages)) return ToggleAuto();
         const double Since=FPlatformTime::Seconds()-QuitAskedAt;
         if (!AsksToQuit()) QuitAskedAt=FPlatformTime::Seconds();
         else if (Since>.3) {        // a double click is one wish, not two
@@ -187,6 +190,18 @@ void APalmController::StartPlay()
     else if(Screen!=EPalmScreen::Playing) SetScreen(EPalmScreen::Playing);
 }
 void APalmController::KeepFilm() { PalmClips::Keep(); }
+void APalmController::ToggleAuto()
+{
+    UPalmAuto* const Auto=UPalmAuto::Of(GetWorld());
+    if (!Auto) return;
+    Auto->Set(!Auto->IsOn(), TEXT("the player wants it"));
+    if (Screen!=EPalmScreen::Playing) SetScreen(EPalmScreen::Playing);
+}
+void APalmController::NoteKey(const FKey& Key)
+{
+    UPalmAuto* const Auto=Screen==EPalmScreen::Playing ? UPalmAuto::Of(GetWorld()) : nullptr;
+    if (Auto) Auto->Touched(Key);
+}
 void APalmController::TogglePause()
 {
     const bool OpenMenu=Screen==EPalmScreen::Playing || Screen==EPalmScreen::Controls || Screen==EPalmScreen::Settings;

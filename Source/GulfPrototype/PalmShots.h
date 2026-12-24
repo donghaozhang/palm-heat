@@ -9,7 +9,7 @@ class UWorld;
 // moves no camera itself; UPalmDirector does.
 namespace PalmShots
 {
-enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, Drone, Path, Count };
+enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, Drone, Mount, Path, Count };
 const TCHAR* Name(EKind Kind);
 /** Count, if there is none of that name. */
 EKind Named(const FString& Word);
@@ -19,7 +19,7 @@ struct FShot
     EKind Kind = EKind::Kerb;
     // From him, as he is turned; in the world where it stands or goes a way of its own. Round him: how far, at which angle, how high.
     FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
-    FVector LookFrom = FVector::ZeroVector, LookTo = FVector::ZeroVector;   // a way of its own only
+    FVector LookFrom = FVector::ZeroVector, LookTo = FVector::ZeroVector;   // a way of its own; screwed to the car: from him, as he is turned
     float FovFrom = 50.f, FovTo = 50.f;     // where bFits: the narrowest and the widest, and he fills his part of the picture
     float Seconds = 5.f, Blur = 0.f, Hand = 0.f;
     float Ahead = 0.f;                      // looks where he goes, so far before him, and not at him
@@ -41,6 +41,8 @@ struct FSubject
     FVector Sun = FVector::ZeroVector;      // towards it; zero: there is none, or he is in the shade
 
     FVector Heart() const { return At + FVector(0., 0., bCar ? 35. : 42.); }
+    /** Where he will be in so many seconds, round the corner if he is turning, and how he will be turned. */
+    FVector Soon(double In, double* OutYaw = nullptr) const;
     bool Moves() const { return Going.SizeSquared2D() > FMath::Square(bCar ? 260. : 60.); }
 };
 
@@ -63,6 +65,8 @@ struct FPlan
     FString By;                             // what was in the way first, for the log
     bool bBegun = false, bReady = false;
     bool Found() const { return Best > -50.f; }
+    /** A cut to it is better than none. */
+    bool Worth() const;
 };
 
 /** The pictures that suit him now, in no order. Why: what has just changed (turn, stop, go), or nothing. */

@@ -104,6 +104,7 @@ flowchart TD
 | `PalmText`、`PalmTextZh.inl` | 界面的两种语言。代码里只写英文，对应的中文加在 `PalmTextZh.inl`；两边的空格数要一致，带数字的句子用 `{0}`。默认中文，`-PalmLang=en` 看英文 |
 | `PalmDetailHUD.inl`、`PlayerDetail.inl`、`MapDetail.inl`、`DashDetail.inl` | 玩的时候屏幕上的界面：血条、小地图、仪表盘。只在 `bScenario` 为真时画的字幕和横幅是录像用的，发布版不画 |
 | `GulfHUD` | 标题、暂停、设置、大地图页、黑幕、死亡字样。里面那套旧的小界面，发布版不画 |
+| `PalmCover`（单独一个模块，在 `Source/PalmCover`） | 读城市那段时间的封面：先盖在引擎启动的画面上，再盖在黑幕上，城市站好了跟着黑幕一起淡掉。图是 `docs/palm-heat.png`，更早那一两秒的小窗口用 `Content/Splash/Splash.jpg`。它要比游戏模块先装好，所以分开放 |
 | `PalmPortHud` | 屏幕上弹一句提示。自己的功能也能用：`FPalmPortHud::Flash(文字, 秒数)` |
 | `PalmWeaponWheel` | 武器轮盘和慢动作 |
 | `PalmWeaponFit`、`PalmWeaponCarry` | 枪握在手里的位置；不瞄准时把枪放低 |
@@ -244,6 +245,7 @@ flowchart TD
 - `-PalmClipBlock=1`：给酒店清地。不带它，塔楼和大堂都不会造出来
 - `-PalmHotelNew=`、`-PalmHotelNewCollapse=`、`-PalmHotelLobby=`：能炸塌的塔楼、第几炮塌、Lido 大堂
 - `-PalmHotelRecorded`：录片时的旧样子，Lido 不怕手雷和火箭，墙挡不住走路的人和镜头，塔楼的碎块托不住人
+- `-PalmCover=0`：读城市时不要封面，照旧是黑幕。自动试玩默认就不出封面，要拍它就写 `-PalmCover=1`
 - `-PalmClipPolice=1`：警察。不带它，海滩城怎么开枪都不涨星
 - `-PalmCarWreck=`、`-PalmCarGrenade=`：撞穿大堂时车身变形、车上扔手雷
 - `-PalmLookPreset=RefDay`：晴天。还可以写 `BlueDay`（更蓝的天）、`CloudDay`（多云）、`Night`（黑夜）。ini 里写了会被改回傍晚

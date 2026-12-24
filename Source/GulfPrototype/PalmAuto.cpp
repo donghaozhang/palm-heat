@@ -42,6 +42,7 @@ TAutoConsoleVariable<int32> CVarManners(TEXT("palm.Auto.Manners"), 1, TEXT("1 = 
 TAutoConsoleVariable<int32> CVarGlance(TEXT("palm.Auto.Glance"), 1, TEXT("1 = as he walks along, and at the wheel at a light or on a quiet stretch, he looks about him now and then, as a player does. 0 = always straight on, as before."));
 TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Auto.Room"), 1, TEXT("1 = the faster the car before him goes, the more room he leaves it, and right behind one he does not begin to race. 0 = he drives close up behind it, as before."));
 TAutoConsoleVariable<int32> CVarStill(TEXT("palm.Auto.Still"), 1, TEXT("1 = in his corner he keeps still while a policeman goes by who cannot see him. 0 = he runs on as soon as one is six metres off, as before."));
+TAutoConsoleVariable<int32> CVarCorner(TEXT("palm.Auto.Corner"), 1, TEXT("1 = in the corner where he hides he turns round to the way he came and holds the pistol. 0 = he crouches as he got there, with empty hands, as before."));
 TAutoConsoleVariable<int32> CVarHours(TEXT("palm.Auto.Hours"), 1, TEXT("1 = he goes to see the sunset only while the sun goes down, and in the rain he rather drives. 0 = he does not look at the clock or the sky, as before."));
 TAutoConsoleVariable<int32> CVarLively(TEXT("palm.Auto.Lively"), 1, TEXT("1 = shorter drives, something on foot between them, rather what is near, and a stop for a picture on a long way. 0 = as before."));
 
@@ -263,6 +264,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     Day.bLively = CVarLively.GetValueOnGameThread() != 0;
     Day.bClock = CVarHours.GetValueOnGameThread() != 0;
     Flee.bStill = CVarStill.GetValueOnGameThread() != 0;
+    Flee.bCorner = CVarCorner.GetValueOnGameThread() != 0;
     if (Ride)
     {
         Hands.Drop(Hero);
@@ -1089,6 +1091,7 @@ void UPalmAuto::RunAndHide(float Dt)
     else if (Flee.At() != Was && Flee.At() == FPalmAutoFlee::EStage::Hides) Thinks(TEXT("Stay low"));
     else if (Flee.At() == FPalmAutoFlee::EStage::Done && !Flee.IsTaken()) Thinks(TEXT("Clear"));
     else if (Flee.IsPassed()) Thinks(TEXT("Not a sound"));
+    if (Flee.bCorner && (Flee.At() == FPalmAutoFlee::EStage::Done || Flee.At() == FPalmAutoFlee::EStage::Lost) && Hero->GetEquippedSlot() > 0) Tap(EKeys::Q);
     if (Flee.At() == FPalmAutoFlee::EStage::Done) return Go(EDoing::Strolls, TEXT("nobody is after him"), HasDay() && Day.bLively ? 7. : 20.);
     if (Flee.At() == FPalmAutoFlee::EStage::Lost)
     {

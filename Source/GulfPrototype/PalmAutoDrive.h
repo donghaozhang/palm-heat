@@ -29,6 +29,12 @@ public:
     bool bLights = true;
     /** Nobody after him, but his foot is down: fast, straight on where he can, past whoever is slower. People and crossings he minds as ever. */
     bool bRaces = false;
+    /** Seconds between two looks for a way round what stands before him; at once if that, his car or the lane is another. 0: he looks in every frame. */
+    double LooksEvery = .2;
+    /** Nobody after him: he hears out the driver whose car he has run into, is slower with the horn in a row of cars, and turns round only if the other half is free. */
+    bool bManners = true;
+    /** Somebody who got out of the car before him shouts at him, and he waits. */
+    bool Hears() const { return bHears; }
     /** A street to do that in: a long way straight on, hardly a car on it, and the light at the end not red by the time he is there. */
     bool MayRace(const APalmVehicle& Car) const;
     /** Enough of this car. */
@@ -92,6 +98,16 @@ private:
     int32 Shoves = 0;
     bool bLight = false, bAtRed = false;    // a light before him is red or was until a moment ago; he stops for it
     FAhead Seen;                            // for the log
+    struct FLooked                          // what he found when he last looked for a way round
+    {
+        TWeakObjectPtr<const AActor> Car, Who;
+        FVector2D From = FVector2D::ZeroVector, Its = FVector2D::ZeroVector;     // where both of them stood
+        double At = -100., Past = 0., Free = 0.;
+        int32 Lane = INDEX_NONE;
+        bool bHurried = false;
+    } Looked;
+    bool bHears = false;
+    double HearAt = 0., HeardFrom = -100., HeardAt = -100.;      // the next look for them; since when; the last time they were there
     double Wants = 0.;
 
     void Lay(int32 Lane, double From);
@@ -123,6 +139,10 @@ private:
     double PastRow(const APalmVehicle& Car, double Past) const;
     /** To the side of what stands there, for so long a way, where there is road and nobody on it. Nowhere: 0. */
     double Beside(const APalmVehicle& Car, double Past, double Lasts) const;
+    /** The same, but what he found a moment ago holds as long as nothing has changed. bSure: he has to know it now. */
+    double LookBeside(const APalmVehicle& Car, double Past, double Lasts, bool bSure);
+    /** A car without its driver close by, and somebody beside it who is busy with him. */
+    bool IsToldOff(const APalmVehicle& Car) const;
     void Pass(const APalmVehicle& Car, const FAhead& First, double Speed, float DeltaSeconds, bool bHaste);
     /** Whoever stands close behind him is asked for room first. */
     void Back(const APalmVehicle& Car, double Seconds, float Steer, double Long = UE_BIG_NUMBER);

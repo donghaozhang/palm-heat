@@ -7,6 +7,7 @@
 #include "PalmDirector.generated.h"
 
 class ACameraActor;
+class UDirectionalLightComponent;
 class APlayerController;
 
 // Whoever films: it chooses the next picture while the last one still runs, cuts when there is a reason to, and gives the player his own view back now and then,
@@ -61,10 +62,15 @@ private:
     double LastMoment = -100., Quick = 0.;              // when; how fast he was a moment ago, cm a second
     uint32 Seen = 0;
     TWeakObjectPtr<ACameraActor> Camera;
+    TWeakObjectPtr<UDirectionalLightComponent> Sun;
+    double SunAt = -100.;                               // when it was looked at last
+    bool bShade = false;                                // it is day and he has no sun on him
 
     /** False: he has been put somewhere else. */
     bool Watch(const AActor& Who, bool bCar, float WorldStep);
     void Ask(const TCHAR* Reason, double Lead);
+    /** Where the sun is, and whether it reaches him in so many seconds. */
+    void Light(double In);
     const AActor* Named(const FString& Who) const;
     void Listen(const APlayerController& PC, bool bBySelf);
     /** One place after the other, a few a frame. True: the picture is there. */

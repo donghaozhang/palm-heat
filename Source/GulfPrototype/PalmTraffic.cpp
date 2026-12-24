@@ -177,6 +177,7 @@ struct FPalmTrafficCar
     int32 HornsThisStand = 0;
 
     float WantsRoomUntil = 0.f;
+    bool bForHim = false;           // so that the player's car before it can back
     bool bKeepsRoom = false, bStraightBack = false;
     int32 RoomKept = 0, RoomMade = 0, Tries = 0;
     FVector TryAt = FVector::ZeroVector;
@@ -914,6 +915,30 @@ bool APalmVehicle::Startle(const FVector& Danger)
     return bCalm;
 }
 
+bool FPalmTrafficPort::Way(const APalmVehicle& V, double Long, TArray<FVector2D>& Out)
+{
+    Out.Reset();
+    const int32 Corners = V.Route.Num();
+    if (!V.IsInTraffic() || Corners < 2 || !V.Route.IsValidIndex(V.NextStop)) return false;
+    constexpr double Step = 150.;
+    const double Entry = FMath::Clamp((V.Road.FrontAxle + V.Road.RearAxle) * 1.28f * GPalmTrafficEntry, 265.f, 1000.f);
+    FVector2D At(V.GetActorLocation()), Nose = FVector2D(V.GetActorForwardVector()).GetSafeNormal(), From, Dir;
+    int32 Stop = V.NextStop;
+    double Length = 0.;
+    const auto Side = [&] { From = FVector2D(V.Route[(Stop + Corners - 1) % Corners]); Dir = FVector2D(V.Route[Stop]) - From; Length = Dir.Size(); Dir /= FMath::Max(1., Length); };
+    Side();
+    for (double Gone = 0.; Gone <= Long; Gone += Step)
+    {
+        Out.Add(At);
+        if (FVector2D::DistSquared(FVector2D(V.Route[Stop]), At) < Entry * Entry || FVector2D::DotProduct(At - From, Dir) > Length - 40.) { Stop = (Stop + 1) % Corners; Side(); }
+        const FVector2D To = From + Dir * FMath::Clamp(FVector2D::DotProduct(At - From, Dir) + 700., 0., Length) - At;
+        const double Turn = FMath::Clamp(FMath::Atan2(FVector2D::CrossProduct(Nose, To), FVector2D::DotProduct(Nose, To)), -Step / 430., Step / 430.);
+        Nose = Nose.GetRotated(FMath::RadiansToDegrees(Turn));
+        At += Nose * Step;
+    }
+    return true;
+}
+
 bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 {
     if (GPalmTraffic == 0) return false;
@@ -1494,7 +1519,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 if (World->SweepSingleByChannel(Thing0, Tail0, Tail0 - Nose * 220.f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(60.f), Rear0))
                 {
                     bFree = false; Me.bRegain = false; Me.NextTry = Now + 3.f;
-                    Me.WantsRoomUntil = Now + 8.f;
+                    Me.WantsRoomUntil = Now + 8.f; Me.bForHim = false;
                 }
             }
             if ((bFree || Me.bRegain) && GPalmTrafficTurns >= 3)
@@ -1521,7 +1546,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             FCollisionQueryParams Rear(SCENE_QUERY_STAT(PalmTrafficRear), false, &V);
             FHitResult Thing;
             const FVector Tail = At - Nose * (V.Hull->GetUnscaledBoxExtent().X + 12.f);
-            const bool bBehind = World->SweepSingleByChannel(Thing, Tail, Tail - Nose * 220.f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(60.f), Rear);
+            const bool bBehind = World->SweepSingleByChannel(Thing, Tail, Tail - Nose * (Me.bStraightBack && GPalmTrafficTurns < 3 ? 120.f : 220.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(60.f), Rear);
             if (bBehind || Now > Me.PhaseUntil)
             {
                 Me.BlockedFor = 0.f;
@@ -1555,15 +1580,18 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             const float Pace = Me.Phase == 2 ? .7f : (ToCorner.SizeSquared2D() < FMath::Square(TurnEntry + 500.f) ? .5f : 1.f);
 
             bool bKeepRoom = false;
-            if (GPalmTrafficTurns >= 3 && Me.Phase == 0)
+            if (GPalmTrafficTurns >= 2 && Me.Phase == 0)
             {
+                const bool bAll = GPalmTrafficTurns >= 3;       // else only for the player, when he stands and wants to go backwards
                 const double HalfMine = V.Dimensions.X * .5;
                 for (const FPalmTrafficState::FCar& Other : T.Cars)
                 {
                     const FPalmTrafficCar* Head = Other.Port.Get();
-                    if (!Head || Other.Car.id == Me.Id || !Head->bTaken || T.WorldTime - Head->LastWorldTime > 2.) continue;
-                    const bool bAsks = Head->WantsRoomUntil > Head->Now;
-                    if (Head->HornWait <= 0.f && Head->Phase == 0 && !bAsks) continue;
+                    const APalmVehicle* const His = Other.Vehicle.Get();
+                    const bool bPlayers = His && His->Driver;
+                    if (!Head || Other.Car.id == Me.Id || (!bPlayers && (!Head->bTaken || T.WorldTime - Head->LastWorldTime > 2.))) continue;
+                    const bool bAsks = bPlayers ? His->Throttle < -.1f && His->Speed < 15.f : Head->WantsRoomUntil > Head->Now && (bAll || Head->bForHim);
+                    if (!bAsks && (bPlayers || !bAll || (Head->HornWait <= 0.f && Head->Phase == 0))) continue;
                     const FVector ToHead = PH::ToUE(Other.Car.position) - At;
                     const double Gap = FVector::DotProduct(ToHead, Nose) - HalfMine - double(Other.Car.length) * 50.;
                     if (Gap < -100. || Gap > 650. || FMath::Abs(FVector::DotProduct(ToHead, Right)) > 160.) continue;
@@ -1574,7 +1602,11 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                         FCollisionQueryParams Rear1(SCENE_QUERY_STAT(PalmTrafficRear1), false, &V);
                         FHitResult Thing1;
                         const FVector Tail1 = At - Nose * (V.Hull->GetUnscaledBoxExtent().X + 12.f);
-                        if (World->SweepSingleByChannel(Thing1, Tail1, Tail1 - Nose * 220.f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(60.f), Rear1)) Me.WantsRoomUntil = Now + 8.f;
+                        if (World->SweepSingleByChannel(Thing1, Tail1, Tail1 - Nose * (bPlayers || Head->bForHim ? 120.f : 220.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(60.f), Rear1))
+                        {
+                            Me.WantsRoomUntil = Now + 8.f; Me.bForHim = bPlayers || Head->bForHim;
+                            if (Me.bForHim) Me.NextTry = Now + 2.f;
+                        }
                         else
                         {
                             Me.Phase = 1; Me.PhaseUntil = Now + 2.f; Me.bRegain = true; Me.bStraightBack = true; ++Me.RoomMade;

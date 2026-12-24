@@ -96,7 +96,7 @@ bool PalmWeave::IsOn()
     return CVarPalmCloth.GetValueOnGameThread() != 0;
 }
 
-bool PalmWeave::Dye(UMaterialInstanceDynamic& Ours, const FLinearColor& Wanted)
+bool PalmWeave::Dye(UMaterialInstanceDynamic& Ours, const FLinearColor& Wanted, bool bEven)
 {
     if (!IsOn()) return false;
     const UMaterialInterface* Named = &Ours;
@@ -109,7 +109,7 @@ bool PalmWeave::Dye(UMaterialInstanceDynamic& Ours, const FLinearColor& Wanted)
     const FPalmWeave* const Found = Algo::FindBy(PalmWeaves, Name, &FPalmWeave::Name);
     const float Less = FMath::Min(1.f, PalmWeaveLightest / FMath::Max(Wanted.GetMax(), .01f));
     const FLinearColor Aim(Wanted.R * Less, Wanted.G * Less, Wanted.B * Less, 1.f);
-    if (Found)
+    if (Found && !bEven)
     {
         const FLinearColor Dye(Aim.R * 10000.f / Found->R, Aim.G * 10000.f / Found->G, Aim.B * 10000.f / Found->B, 1.f);
         if (Dye.GetMax() <= PalmWeaveMost)

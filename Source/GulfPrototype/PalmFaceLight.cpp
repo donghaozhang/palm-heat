@@ -1,10 +1,13 @@
 #include "PalmFaceLight.h"
+#include "GulfCharacter.h"
 #include "PalmCityState.h"
+#include "PalmController.h"
 #include "PalmMapBeachWk.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmTiny.h"
 
+#include "Camera/CameraActor.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -14,12 +17,36 @@ namespace
 {
 TAutoConsoleVariable<float> CVarFaceLight(TEXT("palm.FaceLight"), .5f, TEXT("How strong the weak light is that goes with the camera and shines on people within fifteen metres only, so that their faces are not black against the sun. 0 = none."));
 TAutoConsoleVariable<float> CVarFaceNight(TEXT("palm.FaceLight.Night"), .5f, TEXT("How much of it is left at night, 0 to 1. 0: it is out then, which saves drawing one lamp."));
+TAutoConsoleVariable<int32> CVarFaceNear(TEXT("palm.FaceLight.Near"), 1, TEXT("1 = this light has a size and leaves a spark in the eyes and a little shine on the skin, is a quarter stronger at night, and the player gets it too while a film camera shows him. 0 = as before: a point without shine, for the others only."));
 
 constexpr float FaceReach = 1700.f;
+constexpr float FaceShine[2] = { .1f, .32f }, FaceSize[2] = { 0.f, 16.f }, FaceNight[2] = { 1.f, 1.25f };      // before and now
+}
+
+/** He is lit by the film light as the others are. When he plays and sees his own back it would only make him flat, so it is for the cuts of a film camera. */
+void UPalmFaceLight::MindHero(bool bMinds)
+{
+    if (bHero == bMinds) return;
+    const APalmController* const PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
+    const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
+    if (bMinds && !Hero) return;
+    bHero = bMinds;
+    for (const TWeakObjectPtr<UPrimitiveComponent>& Each : HeroMarked)
+        if (UPrimitiveComponent* const Part = Each.Get()) Part->SetLightingChannels(Part->LightingChannels.bChannel0, Part->LightingChannels.bChannel1, false);
+    HeroMarked.Reset();
+    if (!bMinds) return;
+    TInlineComponentArray<UPrimitiveComponent*> Parts(Hero);
+    for (UPrimitiveComponent* const Part : Parts)
+    {
+        if (!Part->IsRegistered() || !Part->IsVisible() || Part->LightingChannels.bChannel2) continue;
+        Part->SetLightingChannels(Part->LightingChannels.bChannel0, Part->LightingChannels.bChannel1, true);
+        HeroMarked.Add(Part);
+    }
 }
 
 void UPalmFaceLight::Off()
 {
+    MindHero(false);
     // The third channel of the lights is the people's; whoever else uses it marks them himself.
     for (const TWeakObjectPtr<UPrimitiveComponent>& Each : Marked)
         if (UPrimitiveComponent* const Part = Each.Get()) Part->SetLightingChannels(Part->LightingChannels.bChannel0, Part->LightingChannels.bChannel1, false);
@@ -58,7 +85,9 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
         Light->InverseExposureBlend = 1.f;              // measured in the picture, not in the world
         Light->Intensity = 0.f;
         Light->LightColor = FColor(255, 238, 222);
-        Light->SpecularScale = .1f;
+        bNear = CVarFaceNear.GetValueOnGameThread() != 0;
+        Light->SpecularScale = FaceShine[bNear];
+        Light->SourceRadius = FaceSize[bNear];
         Light->IndirectLightingIntensity = 0.f;
         Light->VolumetricScatteringIntensity = 0.f;
         Light->CastShadows = false;
@@ -69,9 +98,20 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
         Light->LightingChannels.bChannel2 = true;
         Light->SetupAttachment(Holder->GetRootComponent());
         Light->RegisterComponent();
-        UE_LOG(LogTemp, Display, TEXT("PALM_FACELIGHT on strength=%.2f"), Want);
+        UE_LOG(LogTemp, Display, TEXT("PALM_FACELIGHT on strength=%.2f near=%d"), Want, bNear ? 1 : 0);
     }
     if (!Light) return;
+    if (const bool bWant = CVarFaceNear.GetValueOnGameThread() != 0; bWant != bNear)
+    {
+        bNear = bWant;
+        Light->SetSpecularScale(FaceShine[bNear]);
+        Light->SetSourceRadius(FaceSize[bNear]);
+        UE_LOG(LogTemp, Display, TEXT("PALM_FACELIGHT switch near=%d"), bNear ? 1 : 0);
+    }
+    // At the very cut, not a quarter of a second after it.
+    const AActor* const Seen = PC->GetViewTarget();
+    const AGulfCharacter* const Hero = bNear && Seen && Seen->IsA<ACameraActor>() && Cast<APalmController>(PC) ? Cast<APalmController>(PC)->GetHero() : nullptr;
+    MindHero(Hero && !Hero->IsHidden() && FVector::DistSquared(Hero->GetActorLocation(), Eye) < FMath::Square(FaceReach));
 
     const double Now = World->GetTimeSeconds();
     if (Now >= NextLook)
@@ -99,7 +139,10 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     // Most when the sun is low or down; in broad daylight the sky does it.
     const FPalmCityState& City = PalmCity::Now(World);
     const bool bDay = City.bWeather && City.Hour > 8.f && City.Hour < 16.f;
-    Shines = FMath::FInterpTo(Shines, bAnybody ? Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, FMath::Clamp(CVarFaceNight.GetValueOnGameThread(), 0.f, 1.f), FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World))) : 0.f, DeltaSeconds, 2.5f);
+    const float Night = FMath::Clamp(CVarFaceNight.GetValueOnGameThread() * FaceNight[bNear], 0.f, 1.f);
+    const float Aim = bAnybody || bHero ? Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World))) : 0.f;
+    // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
+    Shines = bHero && Shines < .01f ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
     const bool bOn = Shines > .01f;
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;

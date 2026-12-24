@@ -65,7 +65,7 @@ private:
     FRandomStream Dice{17};
     EStage Stage = EStage::Waits;
     FVector PlaneFrom = FVector::ZeroVector, Middle = FVector::ZeroVector, JetFrom = FVector::ZeroVector, JetWay = FVector::ForwardVector;
-    double Began = -1., PlaneStart = -1., PlaneNext = 0., PlaneWay = 1., ShipTurn = 0., JetStart = -1., JetNext = 0.;
+    double Began = -1., PlaneStart = -1., PlaneNext = 0., PlaneWay = 1., PlaneGone = 0., ShipTurn = 0., JetStart = -1., JetNext = 0.;
     float WordsShown = -1.f, ClothShown = -1.f, BeamShown = -1.f;
     int32 Step = 0, Banner = 0;
     bool bMiddle = false;

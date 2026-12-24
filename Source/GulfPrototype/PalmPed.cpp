@@ -216,6 +216,7 @@ void APalmPed::Decide(float Step)
     else if (Dist > 4200.f) PoseInterval = 1.f / 30.f;
     GetMesh()->SetComponentTickInterval(PoseInterval);
     FPalmCrowdPort::Detail(*this, Dist);
+    if (bAsked) { LastPosition=P; return; }
     const int32 Level=Hero->GetWantedLevel();
     const bool Respond=IsOfficer() && Level>0 && (Role!=EPalmRole::Swat || Level>=4) && !Hero->IsDead();
     if (Respond && Dist<11000.f)

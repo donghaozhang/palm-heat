@@ -23,7 +23,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The quality of the picture: -1 = as chosen in the settings, 0 = only what the project's files say, as before, 1 = saver, 2 = balanced, 3 = sharp."));
 TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
-TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 3, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although fewer pixels are drawn already, 0 to 3. 0 = none, only the pixels."));
+TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 0, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although fewer pixels are drawn already, 0 to 3. 0 = none, only the pixels; so it stays until a measurement shows that the steps save anything."));
 TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
 
 // What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing.

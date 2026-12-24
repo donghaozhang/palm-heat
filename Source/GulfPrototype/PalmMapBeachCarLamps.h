@@ -47,6 +47,7 @@ public:
 
 private:
     float Told = -1.f, LensShare = 1.f;
+    float DipPart = 1.f;            // of the dipped beams' strength; kept while they go out, or their last moment would be at full strength
     float Share() const;            // of their night strength
     int32 ModeNow() const;
     struct FCar

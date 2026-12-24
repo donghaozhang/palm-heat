@@ -43,6 +43,15 @@ constexpr float Sides[MostSides][MostSides] = {
 
 FVector Turned(const FVector& Way, double Degrees) { return Way.RotateAngleAxis(Degrees, FVector::UpVector); }
 double SideOf(const FVector& From, const FVector& Way, const FVector& P) { return FMath::FindDeltaAngleDegrees(Way.Rotation().Yaw, (P - From).Rotation().Yaw); }
+// How fast he runs, and how fast he goes with the gun up, his eyes on the player and not on the way: always slower than he runs, whatever pace is chosen for everybody.
+float RunOf(const APalmPed& P) { return (P.GetRole() == EPalmRole::Swat ? 500.f : 450.f) * UPalmMotionLibrary::ActivePlan().SprintSpeed / 690.f; }
+float StalkOf(const APalmPed& P, const FVector& Where, const FVector& Him)
+{
+    const FVector Here = P.GetActorLocation();
+    const double Turn = (Where - Here).GetSafeNormal2D() | (Him - Here).GetSafeNormal2D();
+    return RunOf(P) * (Turn > .5 ? .8f : Turn < -.5 ? .5f : .65f);
+}
+float StepOf(const APalmPed& P) { return FMath::Min(230.f, .8f * RunOf(P)); }      // a few careful steps
 double FeetOf(const APalmPed& P) { return P.GetActorLocation().Z - P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); }
 
 #if !UE_BUILD_SHIPPING
@@ -105,7 +114,9 @@ void UPalmSquad::Forget(int32 Index)
 void UPalmSquad::Leave(APalmPed& Man)
 {
     const int32 Index = Men.IndexOfByPredicate([&Man](const FMan& M) { return M.Ped.Get() == &Man; });
-    if (Index != INDEX_NONE) Forget(Index);
+    if (Index == INDEX_NONE) return;
+    bManFell |= !Man.IsAvailable();
+    Forget(Index);
 }
 
 void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
@@ -292,13 +303,8 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
     APalmPed& P = *M.Ped;
     const FVector Here = P.GetActorLocation();
     const double Away = FVector::Dist2D(Here, Him);
-    const bool bSwat = P.GetRole() == EPalmRole::Swat, bSawNow = Now - M.SawAt < 1.;
-    const float Runs = (bSwat ? 500.f : 450.f) * UPalmMotionLibrary::ActivePlan().SprintSpeed / 690.f;
-    const auto Aside = [&](const FVector& Where)        // how fast he goes with the gun up: he looks at the player, not where he goes
-    {
-        const double Turn = (Where - Here).GetSafeNormal2D() | (Him - Here).GetSafeNormal2D();
-        return (Turn > .5 ? 330.f : Turn < -.5 ? 210.f : 270.f) + (bSwat ? 40.f : 0.f);
-    };
+    const bool bSawNow = Now - M.SawAt < 1.;
+    const float Runs = RunOf(P);
 
     // Whoever took him before, or searched, thinks anew.
     if (M.Duty == EPalmDuty::Arrest || M.Duty == EPalmDuty::Search || M.Duty == EPalmDuty::Look) { M.Cover = FPalmCover(); Set(M, EPalmDuty::None, Now); }
@@ -331,7 +337,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         if (Away < Far && (bSawNow || Now - SeenAt < 1.) && Now > JoinedAt + .5) Ask(M, Now);          // once it is known how many they are
         if (M.Duty == EPalmDuty::None) Set(M, EPalmDuty::Run, Now);
         if (bSawNow && Away < Nearest) { Halt(M); Tell(M, Hero, FPalmPoliceOrder::Aim); }
-        else if (bSawNow && Away < Far) { Go(M, Him, 115.f, Aside(Him), Now); Tell(M, Hero, FPalmPoliceOrder::Walk); }
+        else if (bSawNow && Away < Far) { Go(M, Him, 115.f, StalkOf(P, Him, Him), Now); Tell(M, Hero, FPalmPoliceOrder::Walk); }
         else { Go(M, Him, 115.f, Runs, Now); Tell(M, Hero, FPalmPoliceOrder::Run); }
         return;
 
@@ -347,7 +353,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         if (Blocked()) break;
         if (FVector::DistSquared2D(Him, M.HimAt) > FMath::Square(800.) && Now - M.Since > 1.) { M.AskAt = 0.; Ask(M, Now); }
         const bool bRuns = (!bSawNow && Now - SeenAt > 1.5) || Away > Far || FVector::DistSquared2D(Here, To) > FMath::Square(1600.);      // he gets away from them
-        Go(M, To, 34.f, bRuns ? Runs : Aside(To), Now);
+        Go(M, To, 34.f, bRuns ? Runs : StalkOf(P, To, Him), Now);
         Tell(M, Hero, bRuns ? FPalmPoliceOrder::Run : FPalmPoliceOrder::Walk);
         return;
     }
@@ -376,7 +382,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         if (!M.bThere && Left >= 50.)
         {
             if (Blocked()) return;
-            Go(M, M.Cover.Duck, 34.f, Aside(M.Cover.Duck), Now);        // back behind it, the gun still on him
+            Go(M, M.Cover.Duck, 34.f, StalkOf(P, M.Cover.Duck, Him), Now);        // back behind it, the gun still on him
             Tell(M, Hero, FPalmPoliceOrder::Walk);
             return;
         }
@@ -396,7 +402,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         if (!M.bThere && FVector::Dist2D(Here, M.Spot) >= 45.)
         {
             if (Blocked()) return;
-            Go(M, M.Spot, 34.f, 230.f, Now);
+            Go(M, M.Spot, 34.f, StepOf(P), Now);
             Tell(M, Hero, FPalmPoliceOrder::Walk);
             return;
         }
@@ -426,7 +432,7 @@ void UPalmSquad::Step(FMan& M, AGulfCharacter& Hero, double Now)
     APalmPed& P = *M.Ped;
     if (P.ThinkTimer > .4f || P.bAtCar) return;         // he jumps out of the way of a car (UPalmReact), or stands at one
     const FVector Here = P.GetActorLocation(), Out = Turned(Axis, M.Bearing);
-    const float Runs = (P.GetRole() == EPalmRole::Swat ? 500.f : 450.f) * UPalmMotionLibrary::ActivePlan().SprintSpeed / 690.f;
+    const float Runs = RunOf(P);
     const bool bTakes = Taker.Get() == &P;
 
     if (Hero.IsSearching() && !M.bSees)
@@ -441,7 +447,7 @@ void UPalmSquad::Step(FMan& M, AGulfCharacter& Hero, double Now)
         if (FVector::DistSquared2D(Here, M.WentFrom) > FMath::Square(25.)) { M.WentFrom = Here; M.WentAt = Now; }
         if (M.bThere && Left > 700.) M.bThere = false;
         if (M.bThere) { Halt(M); Tell(M, Hero, FPalmPoliceOrder::Aim); }
-        else { Go(M, M.Spot, 60.f, Left < 1400. ? 230.f : Runs, Now); Tell(M, Hero, Left < 1400. ? FPalmPoliceOrder::Walk : FPalmPoliceOrder::Run); }
+        else { Go(M, M.Spot, 60.f, Left < 1400. ? StepOf(P) : Runs, Now); Tell(M, Hero, Left < 1400. ? FPalmPoliceOrder::Walk : FPalmPoliceOrder::Run); }
         return;
     }
     if (bGuns && !(bGivesUp && bTakes)) return Fight(M, Hero, Now);
@@ -453,7 +459,7 @@ void UPalmSquad::Step(FMan& M, AGulfCharacter& Hero, double Now)
     {
         Set(M, EPalmDuty::Arrest, Now);
         if (!bGuns) return;                             // with one star as it always was: APalmPed runs to him
-        Go(M, Him, 115.f, 230.f, Now);
+        Go(M, Him, 115.f, StepOf(P), Now);
         Tell(M, Hero, FPalmPoliceOrder::Walk);
         return;
     }
@@ -637,12 +643,13 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
 void UPalmSquad::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    bool bFell = bManFell;
+    bManFell = false;
     if (Men.IsEmpty()) { if (bGreeted) { bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } return; }
     const uint64 Began = FPlatformTime::Cycles64();
     AGulfCharacter* const Hero = Player.Get();
     const double Now = GetWorld()->GetTimeSeconds();
     const bool bOver = CVarSquad.GetValueOnGameThread() == 0 || !Hero || Hero->IsDead() || Hero->GetWantedLevel() <= 0;
-    bool bFell = false;
     for (int32 I = Men.Num() - 1; I >= 0; --I)
     {
         const APalmPed* const P = Men[I].Ped.Get();

@@ -868,11 +868,12 @@ bool FPalmBeachLook::Blend(UWorld& World, const TCHAR* From, const TCHAR* To, fl
     const int32 Dark = L.Reference->Daylight <= .5f ? 1 : 0;
     if (Dark != L.Live->Dark)
     {
-        // How small a lamp is left out: by day more of them than at night. The numbers are those of the two presets.
+        // How small a lamp is left out: by day more of them than at night. The numbers are those of the two presets; the clock's night has one of its own.
         const bool bFirst = L.Live->Dark < 0;
         L.Live->Dark = Dark;
         const FLookPreset* Preset = GLookSections.Find(Dark ? HeadText(TEXT("Dark"), TEXT("")) : L.Preset);
-        const FString* Line = Preset ? LookText(*Preset, TEXT("ConsoleLamps")) : nullptr;
+        const FString* Line = Preset ? LookText(*Preset, TEXT("ClockConsoleLamps")) : nullptr;
+        if (Preset && !Line) Line = LookText(*Preset, TEXT("ConsoleLamps"));
         FString Name, Value;
         if ((Dark || !bFirst) && Line && Line->Split(TEXT(" "), &Name, &Value)) SetConsole(L, Name.TrimStartAndEnd(), Value.TrimStartAndEnd());
     }
@@ -935,17 +936,17 @@ FString FPalmBeachLook::BlendStatus(const UWorld* World)
         *V.From, *V.To, V.Share, V.Daylight, Pitch, Sun, V.DomeShown, V.Turns, V.Swaps, V.Rounds, L.Reference->LampOrder.Num(), V.LampRound);
 }
 
+int32 FPalmBeachLook::SunTurns(const UWorld* World)
+{
+    return World && GLook.World.Get() == World && GLook.Live ? GLook.Live->Turns : 0;
+}
+
 bool FPalmBeachLook::SetNumber(UWorld& World, const FString& Preset, const FString& Key, const FString& Value)
 {
     FLookPreset* Found = GLook.World.Get() == &World ? GLookSections.Find(Preset) : nullptr;
     if (!Found) return false;
     Found->Lines.Emplace(Key, Value);
-    if (GLook.Live)
-    {
-        GLook.Live->Read.Reset();
-        GLook.Live->Share = -1.f;
-        GLook.Live->FogShown = FVector2f(-1.f, -1.f);
-    }
+    if (GLook.Live) GLook.Live->Forget();
     return true;
 }
 

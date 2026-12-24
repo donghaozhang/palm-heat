@@ -71,7 +71,7 @@ FAutoConsoleVariableRef CVarPalmPoliceHush(TEXT("palm.Police.Hush"), GPalmPolice
 FAutoConsoleVariableRef CVarPalmPoliceRow(TEXT("palm.Police.Row"), GPalmPoliceRow, TEXT("0: a police car on a call waits behind those who stand at a red light until they drive on (as before)"));
 float GPalmPoliceNightShare = .45f;
 FAutoConsoleVariableRef CVarPalmPoliceDim(TEXT("palm.Police.Dim"), GPalmPoliceDim, TEXT("0: the bar and the lamps of a police car on a call are as bright at night as in the evening, and the glow at the bar has a white heart (as before)"));
-FAutoConsoleVariableRef CVarPalmPoliceNightShare(TEXT("palm.Police.Dim.Night"), GPalmPoliceNightShare, TEXT("What is left at night of the glow a police car's bar and lamps have in the evening, 0 to 1. The light they throw on the street stays"));
+FAutoConsoleVariableRef CVarPalmPoliceNightShare(TEXT("palm.Police.Dim.Night"), GPalmPoliceNightShare, TEXT("What is left at night of how bright a police car's bar and head lamps shine in the evening, 0 to 1. The two glows before the bar go by palm.PoliceNear.LampGain, and the light on the street stays"));
 FAutoConsoleVariableRef CVarPalmPoliceLens(TEXT("palm.Police.Lens"), GPalmPoliceLens, TEXT("0: a police car's lamps get back what they showed when its bar was made, which may be the glow of the bar itself (as before)"));
 FAutoConsoleVariableRef CVarPalmPoliceNearLamp(TEXT("palm.PoliceNear.LampGain"), GPalmPoliceNearLamp, TEXT("POLICE-NEAR: times the ini's glow of the two cards at the bar."));
 FAutoConsoleVariableRef CVarPalmPoliceNearLight(TEXT("palm.PoliceNear.LightGain"), GPalmPoliceNearLight, TEXT("POLICE-NEAR: times the ini's candelas of the bar's two point lights."));

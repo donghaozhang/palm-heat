@@ -271,7 +271,7 @@ void UPalmRain::MoveSplashes(UWorld& World, const FVector& Camera, const FVector
         const FVector From = Camera + FVector(Ahead.X, Ahead.Y, 0.).GetSafeNormal() * 600.;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainGround), false, His);
         FHitResult Hit;
-        bSplashGround = World.LineTraceSingleByChannel(Hit, From, From - FVector(0., 0., 1200.), ECC_Visibility, Query) && Hit.ImpactNormal.Z > .95
+        bSplashGround = World.LineTraceSingleByChannel(Hit, From, From - FVector(0., 0., 1200.), ECC_Visibility, Query) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .95
             && !World.LineTraceTestByChannel(Hit.ImpactPoint + FVector(0., 0., 30.), Hit.ImpactPoint + FVector(0., 0., 3000.), ECC_Visibility, Query);
         if (bSplashGround) SplashAt = Hit.ImpactPoint;
     }
@@ -321,6 +321,7 @@ void UPalmRain::MovePuddles(UWorld& World, const FVector& Camera, float Wet, flo
     const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainPuddle), false);
     if (!World.LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 1500.), Fixed, Query) || Hit.ImpactNormal.Z < .985 || Hit.bStartPenetrating) return;
+    if (!bSplashGround || FMath::Abs(Hit.ImpactPoint.Z - SplashAt.Z) > 60.) return;       // the roof of a parked car is flat, too
     if (World.LineTraceTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 20.), Hit.ImpactPoint + FVector(0., 0., 2500.), Fixed, Query)) return;
     UDecalComponent* Decal = Decals[Free];
     const double Size = Rng.FRandRange(110.f, 210.f);

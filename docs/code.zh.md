@@ -176,6 +176,8 @@ flowchart TD
 | `PalmMapBeachTraffic` | 海滩城的车道和圈子。把车放上路的是 `PalmTraffic.cpp` 的 `PutOnLaneBeach` |
 | `PalmPopulation` | 按 60 个外形的名单一个个造人 |
 | `PalmMapBeachWk` | 海滩城的站位和造人顺序，默认造 30 个。`Follow` 让路人跟着主角换街区，`MakeWay` 让路人躲主角的车，开关是 `palm.Walk.Follow`（`-PalmWalkFollow=`）和 `palm.Walk.MakeWay`；`palm.Walk.Stroll` 是一个住户来回走的那一段最长多少厘米，默认 9000 |
+| `PalmFare` | 开车接客赚钱：你开着小汽车、又没被通缉时，前面路边隔一阵有人招手。停到跟前，人就坐进副驾，说要去哪儿；到了停下来，下车给钱。早到多给，迟到少给，接连准时一单比一单多，每撞一下扣一点；惹来警察，乘客吓得一停车就要下去，一分不给；甩掉警察就接着走。不想要就 `palm.Fare 0`（`-PalmFare=0`）；想马上看，开着车敲 `palm.Fare.Now` |
+| `PalmGuest` | 副驾上坐着的那个人，只有 `PalmFare` 用。照司机的座位左右对调，算法和司机上车是同一套，所以写在 `PalmVehicleBoarding.cpp` 里 |
 | `PalmCrowd` | 开局给玩家让路。里面还有“远的收走、近的叫醒”，路线是照 Miami 写的，在海滩城上打开也会被 `PalmMapBeachWk` 关掉 |
 | `PalmOursWardrobe` | 给海滩城的行人换人、换衣服颜色 |
 
@@ -272,6 +274,7 @@ flowchart TD
 | 普通警车追人的速度 | `DefaultPalmPoliceNear.ini` 的 `Top` | 不会超过那辆车自己的极速 |
 | 车流数量 | 启动参数 `-PalmTrafficCount=` | 超过 40 辆，再写 `-PalmTrafficCap=`，最多 80 |
 | 海滩城的行人数量 | 启动参数 `-PalmWalkCount=`，0 到 60，不写是 30 | `DefaultPalmPeople.ini` 的 `Count` 在海滩城不起作用 |
+| 多久有人招手、给多少钱 | `PalmFare.cpp`：隔多久在 `Free` 里，路费和时限在 `Choose` 里，奖和罚在 `Pays` 里 | 去处从车道表里随便挑，离你 250 到 700 米 |
 | 海滩城里会下车抓人的警员 | 启动参数 `-PalmWalkPolice=`，不写是 4，另有 2 个特警 | 写 0 就回到原来的样子：只有警车追，没人下车。会不会开枪是另一样，在游戏的“设置”里，也可以用 `palm.PoliceShoot` |
 | 开局位置 | `DefaultPalmBeachOursStart.ini` 的 `[now]` | 停在旁边的车写在 `PalmMapBeach_OursStart.inl`，不跟着挪 |
 | 主角外形 | 启动参数 `-PalmOursHero=`，填外形编号 | 带 `-PalmDevKeys` 启动时，按减号键在 `DefaultPalmOursHero.ini` 列的几个里轮换 |

@@ -146,8 +146,16 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera)
         const FVector At = Light->GetComponentLocation();
         FHitResult Hit;
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmWetGlowGround), false);
-        const bool bGround = World.LineTraceSingleByObjectType(Hit, At - FVector(0., 0., 60.), At - FVector(0., 0., 1300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
-        if (!bGround || Hit.ImpactNormal.Z < .9 || At.Z - Hit.ImpactPoint.Z < 150.) { Useless.Add(Each.Lamp); continue; }
+        // Straight down there may be its own lantern, its post or an awning: then a little nearer to the camera.
+        const FVector Aside = FVector(Camera.X - At.X, Camera.Y - At.Y, 0.).GetSafeNormal() * 160.;
+        bool bGround = false;
+        for (int32 Try = 0; Try < 2 && !bGround; ++Try)
+        {
+            const FVector From = At + Aside * Try;
+            bGround = World.LineTraceSingleByObjectType(Hit, From - FVector(0., 0., 60.), From - FVector(0., 0., 1300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)
+                && !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= .9 && At.Z - Hit.ImpactPoint.Z >= 150.;
+        }
+        if (!bGround) { Useless.Add(Each.Lamp); continue; }
         *Place = FStreak();
         Place->bUsed = Place->bWanted = true;
         Place->Lamp = Each.Lamp;
@@ -155,7 +163,7 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera)
         Place->GroundZ = Place->FloorZ = float(Hit.ImpactPoint.Z);
         FLinearColor Colour = FLinearColor(Light->LightColor) * (Light->bUseTemperature ? FLinearColor::MakeFromColorTemperature(Light->Temperature) : FLinearColor::White);
         Place->Tint = Colour / FMath::Max(Colour.GetMax(), .01f);
-        Place->Strength = .55f;
+        Place->Strength = .8f;
     }
     Found.Reset();
 }

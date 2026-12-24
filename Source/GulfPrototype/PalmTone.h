@@ -6,17 +6,24 @@
 #include "PalmTone.generated.h"
 
 class USoundAttenuation;
+struct FPalmReel;
 
 // Sounds for which there is no recording; the program makes them itself.
 //   Ring       the ringing in the ears after a blast close by
 //   Crickets   three of them, by night, in the bushes
 //   Rain       wide and in both ears; Shade 0 is rain in the open, 1 is rain that drums on a roof over your head
-enum class EPalmTone : uint8 { Ring, Crickets, Rain };
+//   Music      a piece of PalmTunes, round and round; Shade 0 is before the loudspeaker, 1 is from behind a wall or out of a closed car
+//   Thunder    silent until Strike; Shade 0 is right overhead, 1 is far away
+//   Alarm      of a parked car: the horn, on and off
+enum class EPalmTone : uint8 { Ring, Crickets, Rain, Music, Thunder, Alarm };
 
 // What the game tells the voice, which is mixed by another thread. Both hold it, so neither has to wait for the other.
 struct FPalmToneDials
 {
     std::atomic<float> Level{0.f}, Shade{0.f};
+    std::atomic<float> From{0.f};                       // where the piece goes on, in seconds, when the voice begins
+    std::atomic<int32> Strikes{0};                      // one more: one more thunder
+    TSharedPtr<const FPalmReel, ESPMode::ThreadSafe> Reel;      // set before the voice begins and never after
 };
 
 UCLASS()
@@ -31,6 +38,10 @@ public:
 
     /** As often as you like. A second after the last level above 0 the voice is given back, there are only so many. */
     void Set(float Level, float Shade = 0.f);
+
+    /** The piece this one plays from now on. False: he still plays another; turn it down first and ask again. */
+    bool Load(const TSharedPtr<const FPalmReel, ESPMode::ThreadSafe>& Reel);
+    void Strike();
 
 protected:
     virtual bool Init(int32& SampleRate) override;

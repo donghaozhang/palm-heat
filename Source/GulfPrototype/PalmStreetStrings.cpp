@@ -42,11 +42,17 @@ void Rod(FPalmTiny& Shape, const FVector& A, const FVector& B, double Half, int3
 
 void Drop(FPalmTiny& Shape, const FVector& At, double R, int32 Slot)
 {
-    const FVector Round[4] = {FVector(R, 0., 0.), FVector(0., R, 0.), FVector(-R, 0., 0.), FVector(0., -R, 0.)};
-    for (int32 I = 0; I < 4; ++I)
+    // Six sides and a belt in the middle: with four and none it was a diamond when seen from near by.
+    constexpr int32 Sides = 6;
+    FVector Round[Sides];
+    for (int32 I = 0; I < Sides; ++I) Round[I] = FVector(FMath::Cos(UE_DOUBLE_TWO_PI * I / Sides), FMath::Sin(UE_DOUBLE_TWO_PI * I / Sides), 0.) * R * .92;
+    const FVector Up = At + FVector(0., 0., R * .42), Low = At - FVector(0., 0., R * .48);
+    for (int32 I = 0; I < Sides; ++I)
     {
-        Shape.Tri(At + Round[I], At + Round[(I + 1) & 3], At + FVector(0., 0., R), Slot);
-        Shape.Tri(At + Round[(I + 1) & 3], At + Round[I], At - FVector(0., 0., R * 1.5), Slot);
+        const FVector &A = Round[I], &B = Round[(I + 1) % Sides];
+        Shape.Tri(Up + A, Up + B, At + FVector(0., 0., R), Slot);
+        Shape.Quad(Up + A, Up + B, Low + B, Low + A, Slot);
+        Shape.Tri(Low + B, Low + A, At - FVector(0., 0., R * 1.15), Slot);
     }
 }
 

@@ -25,6 +25,9 @@
 namespace
 {
 
+TAutoConsoleVariable<int32> CVarClothes(TEXT("palm.Life.Clothes"), 1,
+    TEXT("1 = the people of the street wear the mixed set of the ini (Street=) and more figures are among them (CastMenMore=, CastWomenMore=). 0 = its first set and the shorter list, as before. Read when the map begins and by palm.Map.Ours.Wardrobe.Reload; the start switch -PalmOursWardrobe= has the last word on the set."));
+
 struct FOurRule
 {
     FString Role;
@@ -41,7 +44,8 @@ struct FOurBook
     bool bRead = false;
     FString Path, Wardrobe = TEXT("0"), SuitWord = TEXT("Pants_Classic"), SuitFrom = TEXT("jacket"), SuitTo = TEXT("trousers");
     int32 CastOn = 0, BadColours = 0;
-    TArray<FString> Order, Men, Women, PickOrder, Over;
+    FString Street;                         // the set of palm.Life.Clothes
+    TArray<FString> Order, Men, Women, MenMore, WomenMore, PickOrder, Over;
     TArray<FOurSet> Sets;
     TArray<FOurRule> Rules;
     TMap<FString, FString> Fallback, Alone;
@@ -146,6 +150,9 @@ void LoadBook(FOurBook& B)
             else if (Low == TEXT("sets")) B.Order = Words(Value);
             else if (Low == TEXT("castmen")) B.Men = Words(Value);
             else if (Low == TEXT("castwomen")) B.Women = Words(Value);
+            else if (Low == TEXT("castmenmore")) B.MenMore = Words(Value);
+            else if (Low == TEXT("castwomenmore")) B.WomenMore = Words(Value);
+            else if (Low == TEXT("street")) B.Street = Value;
             else if (Low == TEXT("pickorder")) B.PickOrder = Words(Value, true);
             else if (Low == TEXT("over")) B.Over = Words(Value, true);
             else if (Low == TEXT("tintonly")) { for (const FString& Role : Words(Value, true)) B.TintOnly.Add(Role); }
@@ -209,6 +216,7 @@ FString RuTitle(const FString& Name)
     if (Name.Equals(TEXT("S60"), ESearchCase::IgnoreCase)) return TEXT("60s");
     if (Name.Equals(TEXT("Pastel"), ESearchCase::IgnoreCase)) return TEXT("Pastel");
     if (Name.Equals(TEXT("Cuba"), ESearchCase::IgnoreCase)) return TEXT("Cuba");
+    if (Name.Equals(TEXT("Street"), ESearchCase::IgnoreCase)) return TEXT("Street");
     const FOurSet* S = FindSet(GBook, Name);
     return S ? S->Title : Name;
 }
@@ -280,6 +288,12 @@ void UPalmOursWardrobe::Deinitialize()
 void UPalmOursWardrobe::ReadBook(const TCHAR* Why)
 {
     LoadBook(GBook);
+    if (CVarClothes.GetValueOnGameThread())
+    {
+        GBook.Men.Append(GBook.MenMore);
+        GBook.Women.Append(GBook.WomenMore);
+        if (FindSet(GBook, GBook.Street)) GBook.Wardrobe = GBook.Street;
+    }
     CastMen.Reset();
     CastWomen.Reset();
     CastMissed = 0;

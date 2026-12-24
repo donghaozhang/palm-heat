@@ -531,7 +531,7 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
 
         bool bCandidate = bSwat ? (V.ModelId == TEXT("SwatTruck") && !V.bPatrolUnit) : (V.bPatrolUnit && &V != GPalmPoliceSwatUnit.Get());
 
-        if (bClip && !bSwat) bCandidate = V.ModelId == TEXT("PoliceCruiser") && &V != GPalmPoliceSwatUnit.Get();
+        if (bClip && !bSwat) bCandidate = V.ModelId == TEXT("PoliceCruiser") && &V != GPalmPoliceSwatUnit.Get() && !ChaseSpare(V);
 
         if (!bCandidate || V.Kind != EPalmVehicleKind::Car) continue;
         ++Units;
@@ -786,6 +786,8 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
         }
     }
 
+    ChaseStep(*World);
+
     APalmController* PC = Cast<APalmController>(World->GetFirstPlayerController());
     const AGulfCharacter* Hero = PC ? PC->GetHero() : nullptr;
     APawn* Pawn = PC ? PC->GetPawn() : nullptr;
@@ -804,6 +806,8 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
 
     const bool bLaw = Law::On();
     const bool bTryNow = !bLaw || (Level >= 2 && (Now - OpenedAt < 2. || GFrameCounter % 15 == 0));
+    // While he drives the chase brings its own patrol cars, and the truck later on. If too few of them are here when he gets out, these come then.
+    const bool bTryCar = bTryNow && !ChaseBrings(*Pawn), bTryTruck = bTryNow && !ChaseHoldsTruck(*Pawn, Level);
 
     Law::GOtherLane = bLaw && Now - OpenedAt > (Cast<APalmVehicle>(Pawn) ? 1.5 : 8.);
 
@@ -816,7 +820,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
     const auto Stuck = [&](const APalmVehicle* U, FStood& S)
     {
         const FVector At = U ? U->GetActorLocation() : FVector::ZeroVector;
-        if (!bLaw || Level < 2 || !U || !U->bPatrolUnit || U->IsHidden() || !Cast<APalmVehicle>(Pawn) || !bOnStreet || Now < S.From || FVector::Dist2D(At, S.At) > 300. || FVector::Dist2D(At, Pawn->GetActorLocation()) < 4500.) { S.At = At; S.From = Now; }
+        if (!bLaw || Level < 2 || !U || !U->bPatrolUnit || U->IsHidden() || ChaseHas(*U) || !Cast<APalmVehicle>(Pawn) || !bOnStreet || Now < S.From || FVector::Dist2D(At, S.At) > 300. || FVector::Dist2D(At, Pawn->GetActorLocation()) < 4500.) { S.At = At; S.From = Now; }
         if (Now - S.From < 4. || Hero->IsSearching()) return false;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLawAgain), false);
         Query.AddIgnoredActor(Pawn); Query.AddIgnoredActor(Hero); Query.AddIgnoredActor(U);
@@ -824,7 +828,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
     };
     if (Level <= 0) bAgain = false;
     if (Stuck(Law::GCar.Get(), Stood[1])) { bOpen = bAgain = true; bDone = false; OpenedAt = Stood[1].From = Now; }
-    if (bOpen && !bDone && bTryNow && GPalmPoliceSwat != 0 && GPalmPoliceSwatFrom != 0)
+    if (bOpen && !bDone && bTryCar && GPalmPoliceSwat != 0 && GPalmPoliceSwatFrom != 0)
     {
 
         if (GPalmPoliceSwatUnit.IsValid() || Now - OpenedAt >= 10. || (bAgain && !Law::GTruckDue))
@@ -838,7 +842,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
         }
     }
     else
-    if (bOpen && !bDone && bTryNow)
+    if (bOpen && !bDone && bTryCar)
     {
         const bool bHad = TryPut(*World, *PC, *Pawn, Level);
         if (bHad || Now - OpenedAt >= double(GSet.TrySeconds)) { bDone = true; bOpen = false; }
@@ -851,7 +855,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
         if (SwatKnown.Get() != World) { SwatKnown = World; bSwatOpen = bSwatDone = false; GPalmPoliceSwatUnit = nullptr; Law::GCar = Law::GLeft[0] = Law::GLeft[1] = nullptr; }
         if (Level <= 0) bSwatOpen = bSwatDone = false;
         else if (GPalmPoliceSwat != 0 && Level >= 2 && Last < 2 && !bSwatDone && !bSwatOpen && !GPalmPoliceSwatUnit.IsValid()) { bSwatOpen = true; SwatOpenedAt = Now; }
-        if (bSwatOpen && bTryNow && GPalmPoliceSwat != 0)
+        if (bSwatOpen && bTryTruck && GPalmPoliceSwat != 0)
         {
             const bool bSide = GPalmPoliceSwatFrom != 0;
             GPalmPoliceSwatOtherSideOnly = !bSide && Now - SwatOpenedAt < 6.;
@@ -1054,6 +1058,9 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     TArray<APalmVehicle*, TInlineAllocator<2>> By;
     for (APalmVehicle* U : {GPalmPoliceSwatUnit.Get(), Law::GCar.Get()})
         if (U && U->bResponding && !U->IsHidden() && FMath::Abs(U->Speed) < 60.f && FVector::Dist2D(U->GetActorLocation(), Him) < 6000.) By.Add(U);
+    TArray<APalmVehicle*> Others;
+    ChaseOut(Others);
+    for (APalmVehicle* const U : Others) if (U->bResponding && FMath::Abs(U->Speed) < 60.f && FVector::Dist2D(U->GetActorLocation(), Him) < 6000.) By.Add(U);
     if (Level < 2 || By.Num() == 0) { StoodSince = -1.; return; }
     if (LostHim(&World)) return;                // nobody comes to a place they do not know
     if (StoodSince < 0.) StoodSince = Now;
@@ -1202,6 +1209,7 @@ void FPalmPoliceNear::ClipFleet(UWorld* World, TFunctionRef<APalmVehicle*(const 
     if (!World || !ClipPolice::On(World)) return;
     APalmVehicle* Truck = Make(TEXT("SwatTruck"), -5138.5f, -5466.f, -17.6f, 0.f);
     APalmVehicle* Car = Make(TEXT("PoliceCruiser"), -6513.5f, -5472.f, -17.6f, 0.f);
+    ChaseFleet(*World);
     UE_LOG(LogTemp, Display, TEXT("PALM_CLIPPOLICE fleet truck=%d at (-5139,-5466) cruiser=%d at (-6514,-5472): parked, no patrol unit until his level rises"), Truck ? 1 : 0, Car ? 1 : 0);
 }
 
@@ -1209,6 +1217,12 @@ bool FPalmPoliceNear::ClipNext(APalmVehicle& V, FVector& Next)
 {
     UWorld* World = V.GetWorld();
     if (!ClipPolice::On(World)) return false;
+    if (ChaseHas(V))
+    {
+        // Straight on, as far as the car itself is concerned: Pursuit steers it.
+        Next = V.GetActorLocation() + V.GetActorForwardVector().GetSafeNormal2D() * 2000.;
+        return true;
+    }
     const APlayerController* PC = World->GetFirstPlayerController();
     const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     const FVector Here = V.GetActorLocation();
@@ -1534,6 +1548,7 @@ void FPalmPoliceNear::Follow(APalmVehicle& V)
 
 float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn, float Old, float Dt)
 {
+    if (ChaseHas(V)) return ChaseDrive(V);
     const UWorld* World = V.GetWorld();
     const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
     const APalmVehicle* His = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
@@ -1662,6 +1677,7 @@ bool FPalmPoliceNear::Swat(const APalmVehicle& V)
 
 void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
 {
+    if (ChaseHas(V)) return;
     UWorld* World = V.GetWorld();
     const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
     const APalmVehicle* His = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
@@ -1880,6 +1896,7 @@ bool SomebodyThere(const APalmVehicle& V, double Way, const FVector& Mine)
 
 float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn, float Want)
 {
+    if (ChaseHas(V)) return Want;
     UWorld* World = V.GetWorld();
     const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
     const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
@@ -2108,7 +2125,7 @@ void FPalmPoliceNear::Sirens()
         const bool bStands = GPalmPoliceHush != 0 && V && Bar.bLit && FMath::Abs(V->Speed) < 40.f && Him && !Him->IsA<APalmVehicle>() && FVector::DistSquared2D(Him->GetActorLocation(), V->GetActorLocation()) < FMath::Square(5000.);
         if (!bStands || Now < Bar.StoodSince) Bar.StoodSince = -1.;
         else if (Bar.StoodSince < 0.) Bar.StoodSince = Now;
-        const bool bWails = V && Bar.bLit && !V->IsHidden() && !(bStands && Now - Bar.StoodSince > 2.5);
+        const bool bWails = V && Bar.bLit && !V->IsHidden() && !(bStands && Now - Bar.StoodSince > 2.5) && ChaseShows(*V, true);
         if (!V || bWails == Bar.bWails) continue;
         Bar.bWails = bWails;
         if (!Bar.Wail.IsValid()) Bar.Wail = UPalmSound::Loop(V->Hull, TEXT("police_siren_loop"));
@@ -2184,6 +2201,7 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     const float Deep = GPalmPoliceDim != 0 ? 12.f : 1.f;
     for (int32 K = 0; K < 2 && Bar->Deep != Deep; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), BarTints[K] * Deep);
     Bar->Deep = Deep;
+    const bool bThrows = ChaseShows(V, false);       // of many cars only the nearest ones throw light on the street
     for (int32 K = 0; K < 2; ++K)
     {
         const bool bOn = Phase == K;
@@ -2203,8 +2221,8 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
         }
         if (UPointLightComponent* Light = Bar->Light[K].Get())
         {
-            Light->SetVisibility(bOn);
-            if (bOn) Light->SetIntensity(HourLight * GPalmPoliceNearLight);
+            Light->SetVisibility(bOn && bThrows);
+            if (bOn && bThrows) Light->SetIntensity(HourLight * GPalmPoliceNearLight);
         }
     }
     if (bLit != Bar->bLit)

@@ -3,6 +3,7 @@
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmShopFronts.h"
 #include "PalmTiny.h"
 #include "PHConv.h"
 #include "Camera/PlayerCameraManager.h"
@@ -166,6 +167,7 @@ void UPalmWestEnd::Clear()
     Spots.Reset();
     Ready.Reset();
     SignsAt.Reset();
+    SitesAt.Reset();
     TubesAt.Reset();
     Bulbs[0] = Bulbs[1] = INDEX_NONE;
     TubeAt = 0.;
@@ -174,7 +176,7 @@ void UPalmWestEnd::Clear()
     Best.Reset();
     ChooseAt = 0.;
     Paper = FPalmPaper();
-    bPaper = bLetters = false;
+    bPaper = bLetters = bGrounded = false;
     SkinAt = INDEX_NONE;
     Coming.Reset();
     Stage = EStage::Waits;
@@ -303,41 +305,85 @@ void UPalmWestEnd::Place()
     if (Next < Spots.Num()) return;
 
     // The shops. The walls of these houses stop nothing, so their places are measured, and only the ground in front is asked for.
-    int32 Row = 0;
-    for (const FShopRow& Shop : ShopRows)
+    for (FPalmShopSite& Shop : SitesAt)
     {
-        if (Shop.Over < -1.5f) continue;
-        const FQuat Turn = FRotator(0., Shop.Yaw, 0.).Quaternion();
-        FVector Wall(Shop.X, Shop.Y, PalmBeachTraffic::RoadZ() + 18.);
+        const FQuat Turn = Shop.At.GetRotation();
+        FVector Wall = Shop.At.GetLocation();
         FHitResult Hit;
         const FVector Front = Wall + Turn.GetForwardVector() * 110.;
         if (GetWorld()->LineTraceSingleByObjectType(Hit, Front + FVector(0., 0., 200.), Front - FVector(0., 0., 100.), FCollisionObjectQueryParams(ECC_WorldStatic), Query) && Hit.ImpactNormal.Z > .95) Wall.Z = Hit.ImpactPoint.Z;
+        Shop.At.SetLocation(Wall);
         const auto Put = [&](EKind Kind, const FVector& Local) { if (Shapes[Kind]) { Ready[Cell(Wall) * Kinds + Kind].Add(FTransform(Turn, Wall + Turn.RotateVector(Local))); ++Placed[Kind]; } };
-        // One in seven is shut, and two of the others have little light. They are strewn, but the same in every game.
-        const int32 Lot = bVaried ? (Row * 11 + Row / 7) % 7 : 6;
+        const int32 Row = Shop.Row, Lot = Shop.Lot;
         const bool bShut = Lot == 0, bDim = Lot == 1 || Lot == 4;
-        for (const double Y : {300., 100., -100.}) Put(bShut || bDim ? Dim : Window, FVector(21.5, Y, 0.));
-        Put(Awning, FVector(20., 0., 310.));
-        if (bShut) Put(Shutter, FVector(29., 0., 0.));
-        else Put(Door, FVector(24., Row % 2 ? 200. : -200., 0.));
+        if (!bFronts)
+        {
+            for (const double Y : {300., 100., -100.}) Put(bShut || bDim ? Dim : Window, FVector(21.5, Y, 0.));
+            Put(Awning, FVector(20., 0., 310.));
+            if (bShut) Put(Shutter, FVector(29., 0., 0.));
+            else Put(Door, FVector(24., Row % 2 ? 200. : -200., 0.));
+        }
         if (Shop.Over >= 0.f)
         {
             Put(Board, FVector(Shop.Over + 6., 0., 445.));
             if (!bShut) for (const double Y : {301., 100., -101.}) Put(EKind(StripA + Row * 2 % 3), FVector(Shop.Over, Y, 499.));
-            SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(FVector(Shop.Over + 12.6, 0., 445.))), (Row * 5 + Row / 16) % int32(UE_ARRAY_COUNT(Names))});
+            SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(FVector(Shop.Over + 12.6, 0., 445.))), Shop.Trade});
             if (bVaried && (Lot == 2 || Lot == 5 || Lot == 6))
             {
-                const FVector Side(Shop.Over, Row % 2 ? 352. : -352., 530.);
+                // Higher up the ledge of the house runs through it and cuts its first letters off.
+                const FVector Side(Shop.Over, Row % 2 ? 352. : -352., bFronts ? 368. : 530.);
                 Put(Blade, Side);
                 SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(Side)), SignsAt.Last().Words, true});
             }
         }
         ++Shops;
-        ++Row;
     }
+    bGrounded = true;
     Spots.Empty();
     Next = 0;
     Stage = EStage::Paints;
+}
+
+void UPalmWestEnd::Survey()
+{
+    int32 Row = 0;
+    for (const FShopRow& Shop : ShopRows)
+    {
+        if (Shop.Over < -1.5f) continue;
+        FPalmShopSite& Site = SitesAt.AddDefaulted_GetRef();
+        Site.At = FTransform(FRotator(0., Shop.Yaw, 0.).Quaternion(), FVector(Shop.X, Shop.Y, PalmBeachTraffic::RoadZ() + 18.));
+        Site.Row = Row;
+        // One in seven is shut, and two of the others have little light. They are strewn, but the same in every game.
+        Site.Lot = bVaried ? (Row * 11 + Row / 7) % 7 : 6;
+        Site.Trade = (Row * 5 + Row / 16) % int32(UE_ARRAY_COUNT(Names));
+        Site.Over = Shop.Over;
+        ++Row;
+    }
+    ++Risen;
+    // The quarters are the blocks in the order the table names them, one side of each street, as UPalmStreetStrings counts what it hangs up.
+    struct FBlock { FVector A, B; };
+    TArray<FBlock> Blocks;
+    for (const FLaneRow& Lane : Lanes)
+    {
+        if (Lane.Lane < 0 || Lane.Lane >= PalmBeachTraffic::LaneCount()) continue;
+        const ph::traffic::GraphLane& Is = PalmBeachTraffic::Lane(Lane.Lane);
+        const FVector A = PH::ToUE(Is.a), B = PH::ToUE(Is.b);
+        if (FVector::Dist2D(A, B) >= 2000. && (B.X - A.X) + (B.Y - A.Y) > 0.) Blocks.Add({A, B});
+    }
+    for (FPalmShopSite& Site : SitesAt)
+    {
+        const FVector At = Site.At.GetLocation(), Right = -Site.At.GetUnitAxis(EAxis::Y), Out = Site.At.GetUnitAxis(EAxis::X);
+        double Least = TNumericLimits<double>::Max();
+        for (int32 I = 0; I < Blocks.Num(); ++I)
+            if (const double Off = FMath::PointDistToSegmentSquared(FVector(At.X, At.Y, 0.), FVector(Blocks[I].A.X, Blocks[I].A.Y, 0.), FVector(Blocks[I].B.X, Blocks[I].B.Y, 0.)); Off < Least) { Least = Off; Site.Quarter = I % 6; }
+        for (const FPalmShopSite& Other : SitesAt)
+        {
+            const FVector To = Other.At.GetLocation() - At;
+            const double Along = To | Right, Off = To | Out;
+            // On the same wall, or it is another house, and nobody has measured what is between them.
+            if (&Other != &Site && Along > 600. && Along < 1450. && FMath::Abs(Off) < 4.) Site.Gap = float(Along - 612.);
+        }
+    }
 }
 
 // Many of a shape in one part are a wall to a car. One that stands by itself gives way, for the keeper of the map's small things knows its mesh.
@@ -634,7 +680,10 @@ bool UPalmWestEnd::Raise()
         Holder = PalmTinyHolder(*GetWorld());
         if (!Holder) { Stage = EStage::Nothing; break; }
         bVaried = CVarWestEndShops.GetValueOnGameThread() != 0;
+        UPalmShopFronts* const Fronts = GetWorld()->GetSubsystem<UPalmShopFronts>();
+        bFronts = Fronts && Fronts->IsWanted();
         Plan();
+        Survey();
         TArray<FSoftObjectPath> Paths;
         for (const FPartRow& Row : Parts) if (Row.Path && Row.Role <= 21) Paths.Emplace(FString(Row.Path));      // the others are for other things
         Coming = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
@@ -685,7 +734,8 @@ void UPalmWestEnd::Tick(float DeltaSeconds)
     if (Stage == EStage::Stands)
     {
         if (Black.bNow || World->IsPaused()) return;
-        if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0)) { Clear(); return; }
+        UPalmShopFronts* const Fronts = World->GetSubsystem<UPalmShopFronts>();
+        if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0) || bFronts != (Fronts && Fronts->IsWanted())) { Clear(); return; }
         Lights(DeltaSeconds);
         if (bVaried) Tubes(World->GetTimeSeconds());
         return;

@@ -384,7 +384,7 @@ UStaticMesh* UPalmCarWreck::Make(const FPart& Part, uint8 Which)
     Index.Reserve(Part.T.Num() * 3);
     for (int32 S = 0; S < Mats.Num(); ++S)
     {
-        Mesh->GetStaticMaterials().Add(FStaticMaterial(Mats[S].MaterialInterface, FName(*FString::Printf(TEXT("S%d"), S))));
+        Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Mats[S].MaterialInterface, FName(*FString::Printf(TEXT("S%d"), S)))).UVChannelData = Mats[S].UVChannelData;      // the packaged game does not measure it
         if (Corners[S].Num() == 0) continue;
 #if WITH_EDITOR
         Mesh->GetSectionInfoMap().Set(0, Lod.Sections.Num(), FMeshSectionInfo(S));    // InitResources puts these over what is set below

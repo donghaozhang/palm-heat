@@ -6,6 +6,7 @@
 #include "PalmImpactFeedback.h"
 #include "PalmPed.h"
 #include "PalmPoliceNear.h"
+#include "PalmRide.h"
 #include "PalmSound.h"
 #include "PalmVehicleCabin.h"
 #include "PalmWorldDamage.h"
@@ -588,7 +589,7 @@ bool APalmVehicle::TryEnter(ACharacter* C)
 // While it still rolls it brakes to a stop first. A new touch on the throttle calls that off, and so do 5 s.
 void APalmVehicle::ExitPressed()
 {
-    const bool bRolls = IsRoadVehicle() && GetSpeedKmh() > BoardingMaxSpeedKmh;
+    const bool bRolls = IsRoadVehicle() && (GetSpeedKmh() > BoardingMaxSpeedKmh || !FPalmRide::Hushed(*this));
     WantsOutUntil = bRolls ? GetWorld()->GetTimeSeconds() + 5. : -1.;
     if (!bRolls) TryExit();
 }
@@ -691,7 +692,7 @@ void APalmVehicle::PlayCue(const TCHAR* Name,float Volume)
 }
 void APalmVehicle::SetEngine(bool Active)
 {
-    if(IsRoadVehicle()) { UPalmCarSound::Run(*this,Active); return; }
+    if(IsRoadVehicle()) { if (Active) FPalmRide::Started(*this); UPalmCarSound::Run(*this,Active); return; }
     if(!Active){Engine->Stop();return;}
     const TCHAR* Sound=Kind==EPalmVehicleKind::Helicopter?TEXT("heli_rotor_loop"):ModelId==TEXT("JetSki")?TEXT("jetski_engine_loop"):TEXT("boat_engine_loop");
     Engine->SetSound(UPalmSound::Find(this,Sound)); Engine->SetVolumeMultiplier(.26f); Engine->Play();
@@ -855,6 +856,7 @@ void APalmVehicle::DriveRoad(float Dt)
     float Heights[2] = {}, SideHeights[2] = {};
     int32 AxleHits[2] = {}, SideHits[2] = {}, AxleWheels[2] = {};
     float TargetZ = 0.f, TrackWidth = 0.f, NormalGrade = 0.f, NormalCamber = 0.f;
+    const bool bKnown = FPalmRide::KnowsGround(*this);
     for (FRoadWheel& Wheel : RoadWheels)
     {
         const int32 Axle = Wheel.Rest.X > 0. ? 0 : 1;
@@ -863,7 +865,9 @@ void APalmVehicle::DriveRoad(float Dt)
 
         const float Radius = FMath::Clamp(float(Wheel.Rest.Z), WheelRadius * .65f, WheelRadius * 1.4f);
         FHitResult Floor;
-        const bool bHit = GetWorld()->LineTraceSingleByObjectType(Floor, Hub + FVector(0, 0, 32.f),
+        bool bHit = bKnown;
+        if (bKnown) { Floor.ImpactPoint = FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z); Floor.ImpactNormal = Wheel.SupportNormal; }
+        else bHit = GetWorld()->LineTraceSingleByObjectType(Floor, Hub + FVector(0, 0, 32.f),
             Hub - FVector(0, 0, Radius + 42.f), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
         float Offset = -15.f;
         Wheel.SupportNormal = FVector::ZeroVector;
@@ -902,6 +906,7 @@ void APalmVehicle::DriveRoad(float Dt)
     const float DamagePull = ToePull * .115f * FMath::Clamp(float(Road.Velocity.Size2D()) / 400.f, 0.f, 1.f);
     const float Along = FVector::DotProduct(Road.Velocity, Forward);
     const float Pedal = WantsOutUntil < 0. ? Throttle : FMath::Abs(Along) > 60.f ? -FMath::Sign(Along) : 0.f;
+    Road.bHeld = FPalmRide::Catches(*this);
 
     if (FPalmBeachCar::Street(GetWorld()))
     {
@@ -1108,6 +1113,7 @@ void APalmVehicle::DriveRoad(float Dt)
             Driver != nullptr, Road.Velocity, PkHeld);
 
     Speed = FVector::DotProduct(Road.Velocity, GetActorForwardVector());
+    FPalmRide::Step(*this, Dt);
 }
 
 void APalmVehicle::Knock(ACharacter& Person, const FHitResult& Hit, const FVector& Normal, float Closing)
@@ -1223,9 +1229,11 @@ void APalmVehicle::Drive(float Dt)
 void APalmVehicle::Animate(float Dt)
 {
     if (Kind == EPalmVehicleKind::Helicopter && FPalmHeliPort::Animate(*this, Dt)) return;
+    const bool bSprung = FPalmRide::On(*this);
+    if (!bSprung) FPalmRide::Off(*this);
     WheelAngle=FMath::UnwindDegrees(WheelAngle+FMath::RadiansToDegrees(Speed*Dt/WheelRadius));
     RotorAngle=FMath::UnwindDegrees(RotorAngle+Dt*990.f);
-    for(int32 I=0;I<Parts.Num();++I)
+    for(int32 I=0;I<Parts.Num() && !bSprung;++I)
     {
         const FString Name=PartNames[I].ToString();
         FRotator Rotation(-WheelAngle,Name.StartsWith(TEXT("Wheel_F"))?FMath::RadiansToDegrees(Road.SteerAngle):0.f,0);
@@ -1240,9 +1248,11 @@ void APalmVehicle::Animate(float Dt)
         Kind==EPalmVehicleKind::Helicopter?-Forward*8.f:0.f;
     const FRotator BodyAttitude(Pitch, 0, Roll);
     UPalmCarWreck::Before(*this);
-    ModelRoot->SetRelativeRotation(Road.bPalmettoPrototype ? BodyAttitude :
+    if (bSprung) FPalmRide::Body(*this, Dt);
+    else ModelRoot->SetRelativeRotation(Road.bPalmettoPrototype ? BodyAttitude :
         FMath::RInterpTo(ModelRoot->GetRelativeRotation(), BodyAttitude, Dt, 5.f));
     UPalmCarWreck::After(*this, Dt);
+    if (bSprung) FPalmRide::Wheels(*this);
     FTransform Frame = ModelRoot->GetComponentTransform();
     if (Kind == EPalmVehicleKind::Bike)
     {
@@ -1252,6 +1262,7 @@ void APalmVehicle::Animate(float Dt)
     }
     for (const FRoadWheel& Wheel : RoadWheels)
     {
+        if (bSprung) break;
         const FVector Hub = GetActorTransform().TransformPosition(Wheel.Rest - FVector(0,0,GroundOffset));
         FVector WorldHub = Hub + GetActorUpVector() * Wheel.SuspensionOffset;
         if (Wheel.SupportNormal.Z > .58f)
@@ -1285,6 +1296,13 @@ void APalmVehicle::Tick(float Dt)
 {
     Super::Tick(Dt);
     FPalmDriveCamPort::Tick(*this, Dt);
+    if (IsBoarding() && FPalmRide::Calm(*this, Dt))
+    {
+        UPalmCarWreck::Before(*this);
+        FPalmRide::Body(*this, Dt);
+        UPalmCarWreck::After(*this, Dt);
+        FPalmRide::Wheels(*this);
+    }
     if (AdvanceBoarding(Dt)) return;
     Clock+=Dt;
 
@@ -1296,12 +1314,12 @@ void APalmVehicle::Tick(float Dt)
     if (FPalmPoliceNear::On()) FPalmPoliceNear::Lights(*this);
     if (WantsOutUntil >= 0.)
     {
-        const bool bStands = GetSpeedKmh() <= BoardingMaxSpeedKmh;
+        const bool bStands = GetSpeedKmh() <= BoardingMaxSpeedKmh && FPalmRide::Hushed(*this);
         if (bStands || !Driver || (Throttle > .1f && ThrottleWas <= .1f) || GetWorld()->GetTimeSeconds() > WantsOutUntil) WantsOutUntil = -1.;
         if (bStands) TryExit();
     }
     ThrottleWas = Throttle;
     if (IsRoadVehicle() && !Driver && Route.IsEmpty() && !bResponding && !bPatrolUnit &&
-        Road.Velocity.IsNearlyZero() && FMath::Abs(VerticalSpeed) < .1f && Road.HasSettled())
+        Road.Velocity.IsNearlyZero() && FMath::Abs(VerticalSpeed) < .1f && Road.HasSettled() && FPalmRide::Settled(*this))
         SetActorTickEnabled(false);
 }

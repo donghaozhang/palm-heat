@@ -1,6 +1,7 @@
 #include "PalmRain.h"
 #include "PalmCityState.h"
 #include "PalmMapBeachLook.h"
+#include "PalmRoadSpray.h"
 #include "PalmStreetWater.h"
 
 #include "Async/Async.h"
@@ -171,6 +172,7 @@ void UPalmRain::Prepare(UWorld& World)
 {
     if (bPrepared) return;
     bPrepared = true;
+    if (UPalmRoadSpray* const Spray = World.GetSubsystem<UPalmRoadSpray>()) Spray->Prepare(World);
     GlowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
     FActorSpawnParameters Params;
     Params.ObjectFlags |= RF_Transient;
@@ -258,6 +260,12 @@ void UPalmRain::Hide()
 {
     if (!bShown) return;
     bShown = false;
+    if (UWorld* const World = GetWorld())
+    {
+        // The weather may be switched off in the middle of a shower: then the streets are dry at once, too.
+        if (UPalmStreetWater* const Water = World->GetSubsystem<UPalmStreetWater>()) Water->Step(*World, CameraWas, FVector::ForwardVector, 0.f, 0.f, false, 0.f);
+        if (UPalmRoadSpray* const Spray = World->GetSubsystem<UPalmRoadSpray>()) Spray->Hide();
+    }
     for (UStaticMeshComponent* Piece : Pieces) if (Piece) Piece->SetVisibility(false);
     for (UDecalComponent* Decal : Decals) if (Decal) Decal->SetVisibility(false);
     for (FPuddle& Puddle : Puddles) { Puddle.Cell.X = MAX_int32; Puddle.Share = 0.f; }
@@ -445,6 +453,8 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>();
     if (Water) Water->Step(World, Camera, Ahead, Rain, Wet, bSpare, DeltaTime);
     if (Rain <= 0.f && Wet <= 0.f) { Hide(); return; }
+    UPalmRoadSpray* const Spray = World.GetSubsystem<UPalmRoadSpray>();
+    if (Spray) Spray->Step(World, Camera, Wet, Dark, bSpare, DeltaTime);
     if (const bool bNow = Water && Water->IsOn(); bNow != bStreets)
     {
         bStreets = bNow;        // the other rings
@@ -500,6 +510,7 @@ FString UPalmRain::Status() const
     int32 Lying = 0;
     for (const FPuddle& Puddle : Puddles) Lying += Puddle.Cell.X != MAX_int32 ? 1 : 0;
     const UPalmStreetWater* const Water = GetWorld() ? GetWorld()->GetSubsystem<UPalmStreetWater>() : nullptr;
-    return FString::Printf(TEXT("shown=%d far=%.2f roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d %s"), bShown ? 1 : 0, FarShare, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num(),
-        Water ? *Water->Status() : TEXT("streets=0"));
+    const UPalmRoadSpray* const Spray = GetWorld() ? GetWorld()->GetSubsystem<UPalmRoadSpray>() : nullptr;
+    return FString::Printf(TEXT("shown=%d far=%.2f roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d %s %s"), bShown ? 1 : 0, FarShare, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num(),
+        Water ? *Water->Status() : TEXT("streets=0"), Spray ? *Spray->Status() : TEXT("mists=0"));
 }

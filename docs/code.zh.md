@@ -419,6 +419,8 @@ flowchart TD
 - 别用 `DuplicateObject` 复制模型。引擎会把复制出来的导航碰撞当成没打包好的数据，直接报错退出。1.0.1 在车上用手雷炸毁特警车就会这样，现在改成让一个看不见的球带着轮子飞。真要一份新模型，照 `UPalmCarWreck::Make` 那样从头造。
 - 代码要读模型的顶点，就给那个模型勾上 `Allow CPU Access`，不然打包后读不到。`PalmWeaponWheel` 会先查这一项，`PalmCarGrenade` 没查。
 
+还有一样不会崩，只是看着不一样：雨天整条街变湿变暗，靠的是引擎的 `r.Roughness.Max` 和 `r.DiffuseColor.Max`，这两个在正式版（Shipping）里不起作用，只剩步道变暗、水坑和灯影。要发正式版，先试试 `palm.Weather.WetWay 2`，它给路面和步道换上自己的湿贴图。
+
 ## 容易踩的坑
 
 - 发布版看到的晴天，是拿傍晚那张灯光关卡改出来的。所以 `DefaultPalmBlastFx.ini` 里 `Day` 那一列用不上：火光和光片主要看 `Night`；`+Lights` 那几行，`Sunset` 和 `Night` 都管用，要一起改。

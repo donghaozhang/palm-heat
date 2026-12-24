@@ -140,6 +140,8 @@ public:
     // Nothing lights the smoke after dark but the street: the share of the two numbers above that is left at sunset and at night.
     UPROPERTY(Config) float SmokeDusk = 1.f;
     UPROPERTY(Config) float SmokeDark = 1.f;
+    // On a map that gives the blasts one share of day for all its hours: the same share while the sun is up there. 0 = as above.
+    UPROPERTY(Config) float SmokeMapDay = 0.f;
 
     UPROPERTY(Config) float SmokeGreen = .86f;
     UPROPERTY(Config) float SmokeBlue = .70f;
@@ -313,6 +315,7 @@ private:
     TWeakObjectPtr<AActor> TestCamera;
     float Day = 1.f;
     float DayApplied = -1.f;
+    bool bMapSunApplied = false;
     int32 Missing = 0;
     bool bBegun = false;
     bool bLoaded = false;

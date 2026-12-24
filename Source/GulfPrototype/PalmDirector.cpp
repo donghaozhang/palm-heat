@@ -4,6 +4,7 @@
 #include "PalmController.h"
 #include "PalmLens.h"
 #include "PalmMap.h"
+#include "PalmMapBeachLook.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "PalmWeaponWheel.h"
@@ -12,6 +13,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/LocalLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -579,6 +581,7 @@ void UPalmDirector::Tick(float DeltaTime)
     if (bBySelf || bRides || bIdle)
     {
         (bFilms ? Tally.Film : Tally.Own) += Step;
+        if (bFilms && Lit < .15f) Tally.Black += Step;
         if (Tally.Film + Tally.Own > 30.) Tally.Say(TEXT("30s"));
     }
 
@@ -651,6 +654,7 @@ void UPalmDirector::Tick(float DeltaTime)
     const bool bSame = bEdit && bFilms && bOther && bBySelf && !Only.IsValid() && Him.Who.IsValid() && (Him.Who == Hero ? bCar : Who == Hero);
     const bool bThere = Watch(*Who, bCar, World->GetDeltaSeconds());
     Him.bChased = !Only.IsValid() && Hero && Hero->GetWantedLevel() >= (bEdit ? 1 : 2);
+    Lanterns();
     if (bEdit) Knows(bBySelf, Hero ? Hero->GetWantedLevel() : 0, Step);
     if (bSame) Rig.Hands(Him);
     const bool bOwnWay = bFilms && Rig.Shot().Kind == EKind::Path && !Rig.Shot().bWatches;      // where he is does not matter to it
@@ -726,6 +730,36 @@ void UPalmDirector::Tell(const UWorld* World, const FPalmBeat& Beat)
     Self->Beat = Beat;
     Self->With = Beat.With;
     Self->ToldFrame = GFrameCounter;
+}
+
+void UPalmDirector::Lanterns()
+{
+    const UWorld* const World = GetWorld();
+    const int32 Count = PalmCity::Dark(this) > .2f ? FPalmBeachLook::LampCount(World) : 0;
+    if (Count == 0)
+    {
+        Burning.Reset();
+        Counted.Reset();
+        LampAt = 0;
+        bCounted = false;
+        Him.Lamps = nullptr;
+        return;
+    }
+    for (int32 K = 0; K < 48 && LampAt < Count; ++K, ++LampAt)
+    {
+        FPalmBeachLook::FLampSeen Its;
+        if (!FPalmBeachLook::LampAt(World, LampAt, Its) || !Its.Light->IsVisible() || Its.Light->Intensity <= .4f * Its.Own) continue;       // in the dusk they come on one by one
+        const FVector P = Its.Light->GetComponentLocation();
+        if (FVector::DistSquared2D(P, Him.At) < FMath::Square(14000.)) Counted.Add(P);
+    }
+    if (LampAt >= Count)
+    {
+        Swap(Burning, Counted);
+        Counted.Reset();
+        LampAt = 0;
+        bCounted = true;
+    }
+    Him.Lamps = bCounted ? &Burning : nullptr;
 }
 
 void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
@@ -836,11 +870,12 @@ void UPalmDirector::Counts(const FVector& At)
     const double Flow = PalmCut::FlowOf(Him, At, Heart), Near = FMath::Clamp(FVector::DotProduct(From, Before.From), -1., 1.);
     const bool bCrossed = FMath::Min(FMath::Abs(Before.Flow), FMath::Abs(Flow)) > .25 && Before.Flow * Flow < 0.;
     const bool bAlike = Size == Before.Size && Size == Before.SizeBefore, bJump = bSameOne && Near > .866 && Before.Size != INDEX_NONE && FMath::Abs(Size - Before.Size) < 2;
+    Lit = PalmCut::Lights(Plan.Chosen, Him, Him.At, Him.Yaw);
     Tally.Cut(bCrossed, bAlike, bJump, Why);
     if (bFilms) { Tally.Hidden += Rig.Hidden(); Tally.Crowded += Rig.Crowded(); }
-    UE_LOG(LogPalmDirector, Display, TEXT("PALM_CUT cut kind=%s size=%d was=%d scene=%s tense=%.2f s=%.1f why=%s after=%.1f hidden=%.1f near=%.1f turn=%.0f flow=%.2f was_flow=%.2f crossed=%d alike=%d jump=%d wants=%d tried=%d edit=%d"),
+    UE_LOG(LogPalmDirector, Display, TEXT("PALM_CUT cut kind=%s size=%d was=%d scene=%s tense=%.2f s=%.1f why=%s after=%.1f hidden=%.1f near=%.1f turn=%.0f flow=%.2f was_flow=%.2f crossed=%d alike=%d jump=%d wants=%d lit=%.2f tried=%d edit=%d"),
         PalmShots::Name(Plan.Chosen.Kind), Size, Before.Size, PalmCut::Name(Scene), Tense, Plan.Chosen.Seconds, Why ? Why : TEXT("-"), bFilms ? Rig.Age() : 0., bFilms ? Rig.Hidden() : 0., bFilms ? Rig.Crowded() : 0.,
-        FMath::RadiansToDegrees(FMath::Acos(Near)), Flow, Before.Flow, bCrossed ? 1 : 0, bAlike ? 1 : 0, bJump ? 1 : 0, Plan.Wants, Plan.At, PalmCut::IsOn() ? 1 : 0);
+        FMath::RadiansToDegrees(FMath::Acos(Near)), Flow, Before.Flow, bCrossed ? 1 : 0, bAlike ? 1 : 0, bJump ? 1 : 0, Plan.Wants, Lit, Plan.At, PalmCut::IsOn() ? 1 : 0);
     if (Plan.Chosen.Kind == EKind::Both || Plan.Chosen.Kind == EKind::Over || Plan.Chosen.Kind == EKind::Alone) Before.Hand = Flow >= 0. ? 1. : -1.;
     Before.SizeBefore = Before.Size;
     Before.Size = Size;

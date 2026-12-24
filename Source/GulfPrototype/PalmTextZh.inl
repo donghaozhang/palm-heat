@@ -150,6 +150,8 @@
     {TEXT("No way out  ·  fight"), TEXT("跑不掉了  ·  打")},
     {TEXT("Somebody plays over there"), TEXT("那边有人弹琴")},
     {TEXT("Something fast today"), TEXT("今天开辆快的")},
+    {TEXT("My fault  ·  let them talk"), TEXT("怪我  ·  让人家说两句")},
+    {TEXT("Not a sound"), TEXT("有人走近了  ·  别动")},
     {TEXT("Stop right there!"), TEXT("站住！")},
     {TEXT("Police! Don't move!"), TEXT("警察！别动！")},
     {TEXT("Drop the gun!"), TEXT("放下枪！")},

@@ -54,9 +54,17 @@ struct FLookNumbers
         return Out;
     }
 
-    static FLookNumbers Read(const FLookPreset& Preset)
+    static FLookNumbers Read(const FLookPreset& Preset, const FReferenceDay::FFogOwn& Own)
     {
         FLookNumbers Out;
+        // What a preset does not say. The level's own numbers of its fog are read from it in the game and stand in no file.
+        float Default[SceneCount] = {};
+        Default[Daylight] = 1.f;
+        Default[FogHigh] = Own.High;
+        Default[FogHighFalloff] = Own.HighFalloff;
+        Default[FogNear] = Own.Near;
+        Default[FogSunExponent] = Own.SunExponent;
+        Default[FogSunStart] = Own.SunStart;
         for (const FVolNum& Each : GVolNums)
         {
             float Value = 0.f;
@@ -65,7 +73,7 @@ struct FLookNumbers
         }
         for (const FVolColour& Each : GVolColours) Out.Colours.Add(Part(Preset, Each.Key));
         for (const FVolVector& Each : GVolVectors) Out.Vectors.Add(Part(Preset, Each.Key));
-        for (int32 I = 0; I < SceneCount; ++I) Out.Scene[I] = Number(Preset, SceneKey(I), I == Daylight ? 1.f : 0.f);
+        for (int32 I = 0; I < SceneCount; ++I) Out.Scene[I] = Number(Preset, SceneKey(I), Default[I]);
         Out.Sun = Colour(Preset, TEXT("SunColor"), Out.Sun);
         Out.Sky = Colour(Preset, TEXT("SkyColor"), Out.Sky);
         Out.Fog = Colour(Preset, TEXT("FogColor"), Out.Fog);
@@ -154,11 +162,11 @@ struct FLookLive
         return Handle && Handle->HasLoadCompleted() ? Cast<UTextureCube>(Handle->GetLoadedAsset()) : nullptr;
     }
 
-    const FLookNumbers* Numbers(const TCHAR* Preset)
+    const FLookNumbers* Numbers(const TCHAR* Preset, const FReferenceDay& Day)
     {
         if (const FLookNumbers* Had = Read.Find(Preset)) return Had;
         const FLookPreset* Found = GLookSections.Find(Preset);
-        return Found && LookText(*Found, TEXT("SunPitch")) ? &Read.Add(Preset, FLookNumbers::Read(*Found)) : nullptr;
+        return Found && LookText(*Found, TEXT("SunPitch")) ? &Read.Add(Preset, FLookNumbers::Read(*Found, Day.FogOwn)) : nullptr;
     }
 
     // How bright the pictures of the dome are beside each other, by eye: BlueDay and CloudDay need so much more of theirs for the same sky.
@@ -253,7 +261,7 @@ struct FLookLive
         if (Shown == FogShown || (!Mods.bNow && Clock - FogAt < (Mods.bRush ? .05 : .2))) return;
         FogShown = Shown;
         FogAt = Clock;
-        const float Light = N.Fog.GetLuminance() * .8f;
+        const float Light = N.Fog.GetLuminance() * .8f, Thick = Mods.bGolden ? Mods.Cloud : 0.f;       // the plainer hours leave the higher fog and the start alone
         const FLinearColor Fog = FMath::Lerp(N.Fog, FLinearColor(.86f * Light, .97f * Light, 1.12f * Light), .6f * Mods.Cloud);
         for (const TWeakObjectPtr<UExponentialHeightFogComponent>& Weak : Day.LiveFogs)
             if (UExponentialHeightFogComponent* Haze = Weak.Get())
@@ -262,9 +270,9 @@ struct FLookLive
                 Haze->DirectionalInscatteringLuminance = N.FogSun * (1.f - Mods.Cloud);
                 Haze->FogDensity = N.Scene[E::FogDensity] * (1.f + 1.6f * Mods.Cloud);
                 Haze->FogMaxOpacity = FMath::Min(1.f, N.Scene[E::FogMaxOpacity] * (1.f + .5f * Mods.Cloud));
-                Haze->SecondFogData.FogDensity = N.Scene[E::FogHigh] * (1.f + .8f * Mods.Cloud);
+                Haze->SecondFogData.FogDensity = N.Scene[E::FogHigh] * (1.f + .8f * Thick);
                 Haze->SecondFogData.FogHeightFalloff = N.Scene[E::FogHighFalloff];
-                Haze->StartDistance = N.Scene[E::FogNear] * (1.f - Mods.Cloud);
+                Haze->StartDistance = N.Scene[E::FogNear] * (1.f - Thick);
                 Haze->DirectionalInscatteringExponent = N.Scene[E::FogSunExponent];
                 Haze->DirectionalInscatteringStartDistance = N.Scene[E::FogSunStart];
                 // The renderer ends it at the start and the distance together. Its first centimetres would end before the nearest slice begins: none of either then.
@@ -279,9 +287,11 @@ struct FLookLive
     void MoveDome(UWorld& World, FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, float T, const FPalmLookMods& Mods)
     {
         using E = FLookNumbers;
-        if (DomeShown < 0) DomeShown = A.DomeMap;
+        // A look that was laid on anew has its own picture on the dome, whatever the hour is: the first time the right one is there at once.
+        const bool bNow = Mods.bNow || DomeShown < 0;
+        if (DomeShown < 0) DomeShown = Day.DomePicture > 0 ? Day.DomePicture : A.DomeMap;
         const bool bTwo = A.DomeMap != B.DomeMap;
-        bool bUnseen = Mods.bNow;
+        bool bUnseen = bNow;
         if (const APlayerController* PC = World.GetFirstPlayerController(); PC && PC->PlayerCameraManager)
         {
             const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
@@ -293,11 +303,11 @@ struct FLookLive
         DomeAt = T;
         if (bTwo && bBack) Picture(A.DomeMap, false);
         if (bTwo && bSwapped && bBack && T < .5f) bSwapped = false;
-        if (bTwo && !bSwapped && T > (Mods.bNow || Mods.bRush ? .5f : .25f) && (bUnseen || T > (Mods.bRush ? .5f : .85f)) && Picture(B.DomeMap, Mods.bNow)) bSwapped = true;
+        if (bTwo && !bSwapped && T > (bNow || Mods.bRush ? .5f : .25f) && (bUnseen || T > (Mods.bRush ? .5f : .85f)) && Picture(B.DomeMap, bNow)) bSwapped = true;
         if (bTwo && T > .02f) Picture(B.DomeMap, false);
         const FLookNumbers& Owner = bTwo && !bSwapped ? A : B;
         int32 Want = Owner.DomeMap;
-        UTextureCube* Map = Want != DomeShown ? Picture(Want, Mods.bNow) : nullptr;
+        UTextureCube* Map = Want != DomeShown ? Picture(Want, bNow) : nullptr;
         if (Want != DomeShown && !Map) Want = DomeShown;        // not here yet
         const float Light = FMath::Exp(FMath::Lerp(FMath::Loge(FMath::Max(A.Scene[E::DomeIntensity] * PictureLight(A.DomeMap), .001f)),
             FMath::Loge(FMath::Max(B.Scene[E::DomeIntensity] * PictureLight(B.DomeMap), .001f)), T));
@@ -382,7 +392,7 @@ struct FLookLive
 
     bool Step(UWorld& World, FReferenceDay& Day, TArray<FKeptVolume>& Volumes, const TCHAR* InFrom, const TCHAR* InTo, float InShare, const FPalmLookMods& Mods, float DeltaSeconds)
     {
-        if (!Numbers(InFrom) || !Numbers(InTo)) return false;
+        if (!Numbers(InFrom, Day) || !Numbers(InTo, Day)) return false;
         const FLookNumbers& A = *Read.Find(InFrom);
         const FLookNumbers& B = *Read.Find(InTo);
         Clock += DeltaSeconds;

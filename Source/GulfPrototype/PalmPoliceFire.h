@@ -46,6 +46,10 @@ struct FPalmPoliceFire
     static bool Tick(APalmPed& Officer, float Dt);
     /** Nobody to shoot at any more, or he lies on the ground: the gun is gone from his hand. */
     static void Away(APalmPed& Officer);
+    /** It is over: he lets the gun hang and, so many seconds from now, puts it into its holster. What is too big for one is gone once nobody looks. */
+    static void PutAway(APalmPed& Officer, float After);
+    /** For so long he looks there with his head, whichever way his body stands. */
+    static void Glance(APalmPed& Officer, const FVector& At, float Seconds);
 
 private:
     static bool Hold(APalmPed& Officer, struct FPalmPoliceFireState& State, AGulfCharacter& Hero, float Dt);     // as the squad has told him

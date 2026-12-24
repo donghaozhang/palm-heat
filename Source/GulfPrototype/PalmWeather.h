@@ -38,7 +38,7 @@ private:
     void Prepare(UWorld& World);
     void LetGo(UWorld& World, const TCHAR* Why);
     void Show(UWorld& World, float DeltaTime, bool bAtOnce);
-    int32 GoldenWay();              // which evening: 0 the look of the start, 1 the golden one, 2 the deeper, 3 the golden one with its first sky; 0 when the ini has none of it
+    int32 GoldenWay();              // which evening: 0 the look of the start, 1 the golden one, 2 the deeper, 3 the golden one with its first sky, and 4 more with the finer hours; 0 when the ini has none of it
     void Tell(UWorld& World);
     void Brew(UWorld& World, float DeltaTime, bool bClockRuns);
     void Soak(UWorld& World, float Share);
@@ -60,6 +60,7 @@ private:
     double RushFrom = 0., RushTo = 0., LastSeconds = 0.;
     float RushLeft = 0.f, RushMs = 0.f, Tail = 0.f, Held = 0.f, Unshown = 0.f;
     int32 Ticks = 0, Phase = -1, WayShown = 0, Golden = -1;
+    bool bFine = false;             // the ini has the presets of the finer hours
     float Flash = 0.f, FlashShown = 0.f;
 
     void Thrift(UWorld& World, float DeltaTime);        // half of the rain while the frames come late

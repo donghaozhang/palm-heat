@@ -178,7 +178,7 @@ const TCHAR* PalmSettings::Name(int32 Row)
 const TCHAR* PalmSettings::Hint(int32 Row)
 {
     static const TCHAR* const Hints[] = {
-        TEXT("Saver for a cool Mac, or a sure 60. Sharp is for 30 frames."),
+        TEXT("Saver and Sharp are for 30. Set to 60, Saver is the surest."),
         TEXT("Lines of the picture. More are sharper and slower."),
         TEXT("An even 30 looks smoother than an uneven 40."),
         TEXT("Crashes, blasts and chases are filmed. F9 films this moment."),
@@ -235,13 +235,18 @@ void PalmSettings::Step(int32 Row, int32 Direction, APalmController& Controller)
         break;
     case Sharpness:
         // From left to right: by itself, then the numbers.
-        if (!Lines && PalmQuality::CanDrive())
+        if (!Lines && PalmQuality::Drives())
         {
             if (Direction < 0) break;
             Lines = LineSteps[0];
         }
-        else if (Direction < 0 && LinesNow(Controller) <= LineSteps[0] && PalmQuality::CanDrive()) Lines = 0;
-        else Lines = Next(LineSteps, LinesNow(Controller), Direction);
+        else
+        {
+            // In a tall window the lowest numbers would be less than the quarter that ApplyLines holds on to, so the row ends earlier there.
+            const int32 Shown = LinesNow(Controller), Other = Next(LineSteps, Shown, Direction);
+            const bool bLowest = Shown <= LineSteps[0] || 4 * Other < WindowLines(Controller);
+            Lines = Direction < 0 && bLowest && PalmQuality::MayFollow() ? 0 : Other;
+        }
         Lines = FMath::Min(Lines, WindowLines(Controller));
         ApplyLines(Controller);
         Keep(VideoPart, TEXT("Lines"), Lines);

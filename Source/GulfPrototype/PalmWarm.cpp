@@ -1,7 +1,11 @@
 // What stops the picture once, because the graphics card meets it for the first time, happens here while the picture is still black. On this system a compute
 // pipeline is only made when something is first run with it, whatever the engine prepared before: the first film picture with a background out of focus cost two
-// frames of up to 0.18 s. So the lens is put before the black picture in the ways the film camera uses it, two frames each. PalmPreload does the same for things.
+// frames of up to 0.18 s, and another way to light the streets 0.44 s, where the second time cost nothing. So the lens is put before the black picture in the ways
+// the film camera uses it, two frames each, and a few small lamps burn there, which a map that begins by day has not. PalmPreload does the same for things.
 // And what the map brings in later while he plays: only so many textures may go up to the card in one frame. Under the black it all comes at once, as it always did.
+#include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -14,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmWarm, Log, All);
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarWarm(TEXT("palm.Warm"), 1, TEXT("1 = under the black of the start the lens of the film camera is tried once, so that its first picture does not stop the game. 0 = not. Read at the start of a map."));
+TAutoConsoleVariable<int32> CVarWarm(TEXT("palm.Warm"), 1, TEXT("1 = under the black of the start the lens of the film camera and a few lamps are tried once, so that their first picture does not stop the game. 0 = not. Read at the start of a map."));
 TAutoConsoleVariable<int32> CVarStream(TEXT("palm.Warm.Stream"), 4, TEXT("So many textures may go up to the graphics card in one frame while he plays. 0 = as many as the engine likes."));
 
 // In focus at so many cm, the f-stop, and how wide the sensor is in mm, which makes a wide view as soft as a long lens is.
@@ -27,6 +31,7 @@ struct FWarm
 {
     TWeakObjectPtr<UWorld> World;
     TWeakObjectPtr<APostProcessVolume> Glass;
+    TWeakObjectPtr<AActor> Lamps;
     int32 Frames = 0, Look = -1;
     double Last = 0., Worst = 0., Spent = 0.;
     bool bDone = false;
@@ -39,10 +44,39 @@ FRation Ration;
 void Finish(const TCHAR* Why)
 {
     if (APostProcessVolume* const Glass = Warm.Glass.Get()) Glass->Destroy();
+    int32 Lamps = 0;
+    if (AActor* const Show = Warm.Lamps.Get()) { Lamps = Show->GetComponents().Num() - 1; Show->Destroy(); }
     Warm.Glass.Reset();
+    Warm.Lamps.Reset();
     Warm.bDone = true;
-    UE_LOG(LogPalmWarm, Display, TEXT("PALM_WARM lens value=%d looks=%d of %d frame=%d ms=%.0f worst_ms=%.0f why=%s"),
-        CVarWarm.GetValueOnGameThread(), Warm.Look + 1, int32(UE_ARRAY_COUNT(Looks)), Warm.Frames, 1000. * Warm.Spent, 1000. * Warm.Worst, Why);
+    UE_LOG(LogPalmWarm, Display, TEXT("PALM_WARM lens value=%d looks=%d of %d lamps=%d frame=%d ms=%.0f worst_ms=%.0f why=%s"),
+        CVarWarm.GetValueOnGameThread(), Warm.Look + 1, int32(UE_ARRAY_COUNT(Looks)), Lamps, Warm.Frames, 1000. * Warm.Spent, 1000. * Warm.Worst, Why);
+}
+
+// With a shadow and without, round about the camera and before it: the engine draws a lamp from inside in another way than from outside.
+void Light(UWorld& World, const APlayerCameraManager& Eye)
+{
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    AActor* const Show = World.SpawnActor<AActor>(Params);
+    if (!Show) return;
+    USceneComponent* const Root = NewObject<USceneComponent>(Show);
+    Show->SetRootComponent(Root);
+    Root->RegisterComponent();
+    Show->SetActorLocationAndRotation(Eye.GetCameraLocation(), Eye.GetCameraRotation());
+    for (int32 K = 0; K < 8; ++K)
+    {
+        UPointLightComponent* const Lamp = NewObject<UPointLightComponent>(Show, K & 1 ? USpotLightComponent::StaticClass() : UPointLightComponent::StaticClass());
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetupAttachment(Root);
+        Lamp->SetRelativeLocation(FVector(K & 4 ? 900. : 60., 0., 0.));
+        Lamp->SetIntensityUnits(ELightUnits::Candelas);
+        Lamp->SetIntensity(1.f);
+        Lamp->SetAttenuationRadius(400.f);
+        Lamp->SetCastShadows((K & 2) != 0);
+        Lamp->RegisterComponent();
+    }
+    Warm.Lamps = Show;
 }
 
 void Lens(UWorld& World, float Cover)
@@ -53,7 +87,8 @@ void Lens(UWorld& World, float Cover)
     Warm.Last = Now;
     if (++Warm.Frames > 3000) return Finish(TEXT("no black"));      // this map begins with an open picture
     if (Cover < 1.f) { if (Warm.Look >= 0) Finish(TEXT("the black went")); return; }
-    if (Warm.Frames < First || !World.GetFirstPlayerController()) return;
+    const APlayerController* const PC = World.GetFirstPlayerController();
+    if (Warm.Frames < First || !PC || !PC->PlayerCameraManager) return;
     if (Warm.Look >= 0) { Warm.Spent += Step; Warm.Worst = FMath::Max(Warm.Worst, Step); }
     const int32 Want = (Warm.Frames - First) / Each;
     if (Want >= UE_ARRAY_COUNT(Looks)) return Finish(TEXT("done"));
@@ -72,6 +107,7 @@ void Lens(UWorld& World, float Cover)
         Glass->Priority = 1000.f;
         if (World.RemovePostProcessVolume(Glass)) World.AddPostProcessVolume(Glass);        // they are sorted when they are added
         Warm.Glass = Glass;
+        Light(World, *PC->PlayerCameraManager);
     }
     FPostProcessSettings& S = Glass->Settings;
     S.bOverride_DepthOfFieldEnabled = S.bOverride_DepthOfFieldFocalDistance = S.bOverride_DepthOfFieldFstop = S.bOverride_DepthOfFieldSensorWidth = true;

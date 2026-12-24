@@ -12,7 +12,7 @@
 
 namespace
 {
-TAutoConsoleVariable<float> CVarFaceLight(TEXT("palm.FaceLight"), .35f, TEXT("How strong the weak light is that goes with the camera and shines on people within fifteen metres only, so that their faces are not black against the sun. 0 = none."));
+TAutoConsoleVariable<float> CVarFaceLight(TEXT("palm.FaceLight"), .5f, TEXT("How strong the weak light is that goes with the camera and shines on people within fifteen metres only, so that their faces are not black against the sun. 0 = none."));
 TAutoConsoleVariable<float> CVarFaceNight(TEXT("palm.FaceLight.Night"), .5f, TEXT("How much of it is left at night, 0 to 1. 0: it is out then, which saves drawing one lamp."));
 
 constexpr float FaceReach = 1700.f;

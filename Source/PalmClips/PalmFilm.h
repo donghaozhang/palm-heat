@@ -12,6 +12,8 @@ struct FPalmFilmLook
     int32 Rate = 30;                // pictures a second, never more than the game draws
     float Megabits = 10.f;          // a second
     float Keep = 12.f;              // seconds in memory
+
+    bool operator==(const FPalmFilmLook&) const = default;
 };
 
 struct FPalmFilmDone

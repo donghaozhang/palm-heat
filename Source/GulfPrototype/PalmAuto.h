@@ -1,0 +1,98 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "InputCoreTypes.h"
+#include "PalmAutoDrive.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmAuto.generated.h"
+
+class AGulfCharacter;
+class APalmController;
+class APalmVehicle;
+
+// He plays by himself: strolls and greets people, takes a car, drives round the streets, gives lifts, makes trouble and gets away from it. He has only what a
+// player has, the keys, the left stick and the view, so what goes wrong with him goes wrong for a player, and a film of him shows it. Any key of a player
+// takes over. palm.Auto 1, F8 or -PalmAuto=1 begins it; palm.Auto.Do says what comes next.
+UCLASS()
+class GULFPROTOTYPE_API UPalmAuto : public UTickableWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void OnWorldBeginPlay(UWorld& World) override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return bOn; }      // the title page is a pause
+    virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmAuto, STATGROUP_Tickables); }
+    static UPalmAuto* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmAuto>() : nullptr; }
+
+    bool IsOn() const { return bOn; }
+    void Set(bool bTo, const TCHAR* Why);
+    /** A key went down. If it was not one of his own, the player plays from here on. */
+    void Touched(const FKey& Key);
+    /** Seconds since he began, for the line on the screen; below zero while a player plays. */
+    float Since() const;
+    /** stroll, car, drive, leave, trouble or away. */
+    void Do(const FString& What);
+
+private:
+    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Lies };
+    EDoing Doing = EDoing::Strolls;
+    bool bOn = false, bSending = false;
+    double Clock = 0., Began = 0., OnAt = 0.;       // his own clock: it goes on in the pause of the title page
+    double Lasts = 0.;                              // how long this one goes on
+    int32 Outings = 0;
+
+    UPROPERTY() TObjectPtr<APalmController> PC;
+    UPROPERTY() TObjectPtr<AGulfCharacter> Hero;
+
+    TSet<FKey> Down;
+    struct FTap { FKey Key; double Until; };
+    TArray<FTap> Taps;
+    double PressedAt = -10.;
+
+    // on foot
+    FVector Near = FVector::ZeroVector, End = FVector::ZeroVector;
+    TArray<int32> Walked;
+    bool bOnWay = false, bHasWay = false;
+    float Bend = 0.f, BendTo = 0.f, Lean = 1.f;
+    int32 Pushes = 0;
+    double LeanUntil = 0., LookAt = 0., GreetAt = 0., MovedAt = 0., StepAsideUntil = 0.;
+    FVector MovedFrom = FVector::ZeroVector;
+    TWeakObjectPtr<const AActor> With;              // he stands and talks with this one
+    double WithUntil = 0., LookAt2 = 0.;
+    TWeakObjectPtr<APalmVehicle> Car;
+    TArray<TWeakObjectPtr<APalmVehicle>> Bad;       // he did not get into these, or they did not get away
+
+    // at the wheel
+    FPalmAutoDrive Drive;
+    double SaidAt = 0.;
+    bool bDriving = false;
+
+    // trouble
+    TWeakObjectPtr<AActor> Target;
+    FVector TargetAt = FVector::ZeroVector;
+    int32 Act = 0;
+    double ActAt = 0.;
+
+    void Go(EDoing To, const TCHAR* Why, double Seconds = 0.);
+    void Fails(const TCHAR* What);          // a player would have been stuck here: there is a film of it
+    void Key(const FKey& Which, bool bDown);
+    void Tap(const FKey& Which);
+    void Stick(double Right, double Forward);
+    void LetGo();
+
+    bool Walk(const FVector& To, double Within, float Dt, bool bLook = true);
+    bool IsFree(const FVector& From, const FVector& Way, double Long) const;
+    void Look(const FRotator& To, float Dt, double Quick);
+    void Stroll(float Dt);
+    void Greet();
+    bool ChooseCar(double Within);
+    /** An empty car to shoot at from there, in sight and neither too near nor too far. */
+    APalmVehicle* FindTarget(const FVector& From, const AActor* NotThis) const;
+    bool WantsTrouble() const;
+    bool CanGo(const APalmVehicle& Ride) const;
+    void WalkToCar(float Dt);
+    void AtWheel(APalmVehicle& Ride, float Dt);
+    void MakeTrouble(float Dt);
+    void GetAway(float Dt);
+};

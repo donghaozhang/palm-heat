@@ -93,4 +93,10 @@ private:
     void Give(const TCHAR* Why);
     void Draw(bool bAway);
     void Move(FMinimalViewInfo& View);
+    /** A page, a pause or the curtain is before the picture. */
+    bool IsAway(const APlayerController* PC) const;
+    /** The modifier works only while there is something to do. */
+    void Works(const APlayerController* PC);
+    /** The first frame of a picture has all that the second has. */
+    void AtOnce();
 };

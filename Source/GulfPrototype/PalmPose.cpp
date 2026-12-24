@@ -25,12 +25,12 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("coffee"),    0.f,   0.f, {},                          {26.f, 12.f, -14.f, 0.f}},
     {TEXT("read"),      0.f, -16.f, {33.f, 19.f, -5.f, 8.f},     {33.f, 19.f, -5.f, 8.f}},
     {TEXT("photo"),     0.f,   0.f, {24.f, 7.f, -12.f, 0.f},     {24.f, 7.f, -12.f, 0.f}},
-    {TEXT("crossed"),   3.f,   0.f, {19.f, -11.f, -11.f, 35.f},  {23.f, -10.f, -15.f, 35.f}},
+    {TEXT("crossed"),   3.f,   0.f, {15.f, -13.f, -16.f, 35.f},  {20.f, -5.f, -20.f, 35.f}},
     {TEXT("hips"),      2.f,   0.f, {-2.f, 21.f, 8.f, 30.f},     {-2.f, 21.f, 8.f, 30.f}},     // from the hip
     {TEXT("clap"),      0.f,   0.f, {30.f, 4.f, 0.f, 0.f},       {30.f, 4.f, 0.f, 0.f}},
-    {TEXT("guitar"),    0.f,  -7.f, {22.f, 42.f, 0.f, -35.f},    {21.f, 9.f, -24.f, 20.f}},
+    {TEXT("guitar"),    0.f,  -7.f, {14.f, 42.f, 0.f, -35.f},    {21.f, 9.f, -24.f, 20.f}},
     {TEXT("sway"),      0.f,   0.f, {20.f, 20.f, -14.f, 0.f},    {20.f, 20.f, -14.f, 0.f}},
-    {TEXT("tray"),      0.f,   0.f, {},                          {14.f, 25.f, 6.f, -60.f}},
+    {TEXT("tray"),      0.f,   0.f, {},                          {10.f, 35.f, 5.f, -60.f}},
     {TEXT("umbrella"),  0.f,   0.f, {},                          {22.f, 9.f, -6.f, 0.f}},
     {TEXT("cower"),   -34.f, -14.f, {8.f, 12.f, 6.f, 0.f},       {8.f, 12.f, 6.f, 0.f}},       // from the head
 };
@@ -178,7 +178,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     if (bSits)
     {
         const double Tuck = Now.Kind == EPalmPose::SitTable ? -8. : 0.;       // under the chair rather than into the leg of the table
-        const bool bCross = Now.Kind != EPalmPose::SitTable && Now.Seed < .36f;
+        const bool bCross = Now.TableZ < 1.f && Now.Seed < .36f;       // with a table there is no room for the knee
         MoveHip(FVector(0., -6., Now.SeatZ + 9.));
         W.Reach(LegL, FVector(12., 40. + Tuck + 6. * Now.Seed, 9.), FVector(.25, 1., .3));
         W.Face(FootL, Soles[0]);
@@ -226,7 +226,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
 
     // The arms.
     const FVector Chest = W.Place(Spine5), Skull = W.Place(Head);
-    const FVector ElbowL(1., -.4, -.6), ElbowR(-1., -.4, -.6);
+    FVector ElbowL(1., -.4, -.6), ElbowR(-1., -.4, -.6);       // to that side the elbows go
     const auto Of = [](const FVector& From, const FWrist& H, bool bRight) { return From + FVector(bRight ? -H.Out : H.Out, H.Front, H.Up); };
     FVector Left = Of(Chest, Its.Left, false), Right = Of(Chest, Its.Right, true);
     double TurnL = Its.Left.Turn, TurnR = Its.Right.Turn;
@@ -235,16 +235,23 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     {
     case EPalmPose::Sit:
         Left = FMath::Lerp(W.Place(LegL), W.Place(ShinL), .55) + FVector(1., 0., 11.);
-        Right = Now.Seed < .36f ? FMath::Lerp(W.Place(LegR), W.Place(ShinR), .6) + FVector(2., 2., 11.) : FMath::Lerp(W.Place(LegR), W.Place(ShinR), .55) + FVector(-1., 0., 11.);
+        Right = Now.TableZ < 1.f && Now.Seed < .36f ? FMath::Lerp(W.Place(LegR), W.Place(ShinR), .6) + FVector(2., 2., 11.) : FMath::Lerp(W.Place(LegR), W.Place(ShinR), .55) + FVector(-1., 0., 11.);
         TurnL = TurnR = 72.;
         break;
     case EPalmPose::SitTable:
         if (Now.TableZ > 1.f) { Left.Z = Now.TableZ + 4.; Right.Z = Now.TableZ + 6.; }
-        Right = FMath::Lerp(Right, Skull + FVector(-8., 17., -3.), Sip);
+        else       // the table is too far off: the other hand lies on the leg
+        {
+            Left = FMath::Lerp(W.Place(LegL), W.Place(ShinL), .55) + FVector(1., 0., 11.);
+            TurnL = 72.;
+        }
+        Right = FMath::Lerp(Right, Skull + FVector(-7., 16., -8.), Sip);
+        ElbowR = FVector(-.55, -.1, -1.);
         break;
     case EPalmPose::Coffee:
         bLeft = false;
-        Right = FMath::Lerp(Right, Skull + FVector(-8., 17., -3.), Sip);
+        Right = FMath::Lerp(Right, Skull + FVector(-7., 16., -8.), Sip);
+        ElbowR = FVector(-.55, -.3, -1.);
         break;
     case EPalmPose::SitRead:
     case EPalmPose::Read:
@@ -261,11 +268,15 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         const double Aims = Lift(FMath::Fmod(T, 6.4), .4, .5, 2.7);
         Left = FMath::Lerp(Left, Skull + FVector(7., 18., 0.), Aims);
         Right = FMath::Lerp(Right, Skull + FVector(-7., 18., 0.), Aims);
+        ElbowL = FVector(.6, -.2, -1.);
+        ElbowR = FVector(-.6, -.2, -1.);
         break;
     }
     case EPalmPose::Hips:
         Left = Of(W.Place(Pelvis), Its.Left, false);
         Right = Of(W.Place(Pelvis), Its.Right, true);
+        ElbowL = FVector(1., -.7, .1);
+        ElbowR = FVector(-1., -.7, .1);
         break;
     case EPalmPose::Clap:
     {
@@ -285,6 +296,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     case EPalmPose::Tray:
     case EPalmPose::Umbrella:
         bLeft = false;
+        ElbowR = FVector(-.6, -.2, -1.);
         break;
     case EPalmPose::Cower:
         Left = Of(Skull, Its.Left, false);
@@ -292,9 +304,8 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         break;
     default: break;
     }
-    const FVector Bows = Now.Kind == EPalmPose::Hips ? FVector(1., -.7, .1) : ElbowL;
-    if (bLeft) W.Hand(false, Left, Bows, TurnL);
-    if (bRight) W.Hand(true, Right, FVector(-Bows.X, Now.Kind == EPalmPose::Hips ? Bows.Y : ElbowR.Y, Now.Kind == EPalmPose::Hips ? Bows.Z : ElbowR.Z), TurnR);
+    if (bLeft) W.Hand(false, Left, ElbowL, TurnL);
+    if (bRight) W.Hand(true, Right, ElbowR, TurnR);
 
     const float Whole = FMath::SmoothStep(0.f, 1.f, Weight), ForArms = Whole * FMath::SmoothStep(0.f, 1.f, Arms);
     for (int32 I = 0; I < Parts; ++I)

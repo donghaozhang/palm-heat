@@ -8,8 +8,18 @@ struct FReferenceDay
         float Glow;
     };
 
+    struct FLamp { float Own = 0.f, Now = 0.f; };       // the map's strength, and what was written last: a lamp that holds another number is somebody else's
+
     FDetailGround Ground;
-    TMap<TWeakObjectPtr<ULocalLightComponent>, float> Lamps;
+    TMap<TWeakObjectPtr<ULocalLightComponent>, FLamp> Lamps;
+    TArray<TWeakObjectPtr<ULocalLightComponent>> LampOrder;     // the same lamps, to go through them a few at a time
+
+    // What the clock of the weather moves. Found once, when the look is laid on.
+    TArray<TWeakObjectPtr<UDirectionalLightComponent>> LiveSuns;
+    TArray<TWeakObjectPtr<USkyLightComponent>> LiveSkies;
+    TArray<TWeakObjectPtr<UExponentialHeightFogComponent>> LiveFogs;
+    TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> LiveDomes;
+    bool bMoved = false;                                        // the clock has moved this look: a lamp counts even when its strength is its own now
     TArray<TFunction<void()>> Undo;
     TArray<FLobbyGrade> Grades;
     float PuddleNormal = .15f;
@@ -87,6 +97,7 @@ struct FReferenceDay
         Sun.LightColor = Color(Preset, TEXT("SunColor"), Sun.LightColor.ReinterpretAsLinear()).ToFColor(false);
         Sun.bAtmosphereSunLight = false;
         Sun.MarkRenderStateDirty();
+        LiveSuns.Add(&Sun);
     }
 
     void ApplySky(USkyLightComponent& Sky, const FLookPreset& Preset, UTextureCube* Texture)
@@ -113,6 +124,7 @@ struct FReferenceDay
         Sky.LightColor = Color(Preset, TEXT("SkyColor"), Sky.GetLightColor()).ToFColor(true);
         Sky.MarkRenderStateDirty();
         Sky.RecaptureSky();
+        LiveSkies.Add(&Sky);
     }
 
     void ApplyFog(UExponentialHeightFogComponent& Fog, const FLookPreset& Preset)
@@ -139,6 +151,7 @@ struct FReferenceDay
         LookNum(Preset, TEXT("VolumetricFogStart"), Fog.VolumetricFogStartDistance);
         LookNum(Preset, TEXT("VolumetricFogFade"), Fog.VolumetricFogNearFadeInDistance);
         Fog.MarkRenderStateDirty();
+        LiveFogs.Add(&Fog);
     }
 
     int32 ApplyDome(UStaticMeshComponent& Mesh, const FLookPreset& Preset, UTextureCube* Texture)
@@ -163,6 +176,7 @@ struct FReferenceDay
                 if (Weak.IsValid() && Weak->GetMaterial(Slot) == Ours.Get()) Weak->SetMaterial(Slot, Was.Get());
             });
             Mesh.SetMaterial(Slot, Material);
+            LiveDomes.Add(Material);
             ++Count;
         }
         return Count;
@@ -181,7 +195,9 @@ struct FReferenceDay
                 if (At.X > 1500 && At.X < 4300 && At.Y > 10800 && At.Y < 14300) continue;
                 const float Before = Light->Intensity;
                 Light->SetIntensity(Before * LocalLamps);
-                if (Light->Intensity != Before) Lamps.Add(Light, Before);
+                if (Light->Intensity == Before && !(bMoved && Before > 0.f)) continue;
+                Lamps.Add(Light, {Before, Light->Intensity});
+                LampOrder.Add(Light);
             }
         }
     }
@@ -250,8 +266,8 @@ struct FReferenceDay
     {
         Ground.Restore();
         for (const auto& Lamp : Lamps)
-            if (Lamp.Key.IsValid() && Lamp.Key->Intensity == Lamp.Value * LocalLamps)
-                Lamp.Key->SetIntensity(Lamp.Value);
+            if (Lamp.Key.IsValid() && Lamp.Key->Intensity == Lamp.Value.Now)
+                Lamp.Key->SetIntensity(Lamp.Value.Own);
         for (int32 I = Undo.Num() - 1; I >= 0; --I) Undo[I]();
     }
 };

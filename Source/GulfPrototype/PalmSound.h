@@ -8,7 +8,9 @@ class UAudioComponent;
 class USceneComponent;
 class USoundAttenuation;
 class USoundBase;
+class USoundClass;
 class USoundConcurrency;
+struct FPalmHeard;
 struct FStreamableHandle;
 
 // The sounds of /Game/PalmHeat/Audio that happen somewhere in the world. They come from their own side and grow fainter with the
@@ -30,15 +32,25 @@ public:
     // It fades with the distance as the others do, but nobody counts these: whoever makes them keeps their number small.
     static UAudioComponent* Loop(USceneComponent* On, FName Name);
 
+    static UPalmSound* Of(const UObject* World);
+    // Somebody who listens to all that Play is asked for, before it is heard. True: he plays it himself, later, with Emit.
+    TFunction<bool(const FPalmHeard&)> Before;
+    // Without the listener. Fall and Few: another way to fade with the distance, and another limit, than those of its reach.
+    void Emit(const FPalmHeard& What, USoundAttenuation* Fall = nullptr, USoundConcurrency* Few = nullptr);
+    // Every recording belongs to what is outside; what you hear of your own car from its seat is inside. So the world can be muffled as a whole.
+    static USoundClass* Outside();
+    static USoundClass* Inside();
+    // The sirens that were made with Loop and are still there, sounding or not.
+    void Sirens(TArray<UAudioComponent*, TInlineAllocator<8>>& Out);
+
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void OnWorldBeginPlay(UWorld& World) override;
     virtual void Deinitialize() override;
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    struct FTakes { TArray<USoundBase*, TInlineAllocator<5>> Sounds; EReach Reach = Near; int32 Last = -1; };
+    struct FTakes { TArray<USoundBase*, TInlineAllocator<5>> Sounds; EReach Reach = Near; int32 Last = -1; bool bGun = false; };
 
-    static UPalmSound* Of(const UObject* World);
     static EReach ReachOf(const FString& Name);
     static TArray<FSoftObjectPath> Recordings(const FString& Name);
     FTakes& Takes(FName Name);
@@ -47,5 +59,16 @@ private:
     UPROPERTY() TArray<TObjectPtr<USoundBase>> Kept;                    // what Known points to
     UPROPERTY() TArray<TObjectPtr<USoundAttenuation>> Falloff;          // one per reach
     UPROPERTY() TArray<TObjectPtr<USoundConcurrency>> Limit;
+    TArray<TWeakObjectPtr<UAudioComponent>> Wailing;
     TSharedPtr<FStreamableHandle> Loading;
+};
+
+// One sound that is about to be heard.
+struct FPalmHeard
+{
+    USoundBase* Sound = nullptr;            // the recording that was chosen
+    FName Name;
+    FVector At = FVector::ZeroVector;
+    float Volume = 1.f, Pitch = 1.f;
+    UPalmSound::EReach Reach = UPalmSound::Near;
 };

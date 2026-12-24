@@ -1,5 +1,6 @@
 #include "PalmHotelNew.h"
 #include "PalmPackPaintTest.h"
+#include "PalmAction.h"
 #include "PalmBlastFx.h"
 #include "PalmCityState.h"
 #include "Algo/Reverse.h"
@@ -283,7 +284,11 @@ static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewBlast(TEXT("palm.HotelNew.
             Params.ObjectFlags |= RF_Transient;
             Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
             const FVector At(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]));
-            if (auto* Fx = World->SpawnActor<APalmBlastFxActor>(At, FRotator::ZeroRotator, Params)) Fx->Begin(FName(*A[4]), { FName(*A[4]) }, 14.f, nullptr, FVector(-.7, .7, 0.), 60.f);
+            if (auto* Fx = World->SpawnActor<APalmBlastFxActor>(At, FRotator::ZeroRotator, Params))
+            {
+                Fx->Begin(FName(*A[4]), { FName(*A[4]) }, 14.f, nullptr, FVector(-.7, .7, 0.), 60.f);
+                PalmAction::Sound(Fx, TEXT("explosion_big"), .8f);
+            }
         }
     }));
 static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewStatus(TEXT("palm.HotelNew.Status"), TEXT("palm.HotelNew.Status: how much of the two hotels stands, moves and lies, in the log"),

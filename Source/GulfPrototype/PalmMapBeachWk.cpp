@@ -777,6 +777,26 @@ void PalmBeachWalk::Made(int32 I, EPalmRole Role, APalmPed* Ped)
     }
 }
 
+bool PalmBeachWalk::WayNear(const FVector& At, const TArray<int32>& Not, int32& OutId, FVector& OutNear, FVector& OutEnd)
+{
+    double Least = 6000. * 6000.;
+    for (const FWalkStrip& S : Strips)
+    {
+        const FVector A(S.X0, S.Y0, S.Z0), B(S.X1, S.Y1, S.Z1);
+        if (Not.Contains(S.Id) || FVector::DistSquared2D(A, B) < 1200. * 1200.) continue;
+        for (const bool bTurned : {false, true})
+        {
+            const double Away = FVector::DistSquared2D(At, bTurned ? B : A);
+            if (Away >= Least || FMath::Abs(At.Z - A.Z) > 400.) continue;
+            Least = Away;
+            OutId = S.Id;
+            OutNear = bTurned ? B : A;
+            OutEnd = bTurned ? A : B;
+        }
+    }
+    return Least < 6000. * 6000.;
+}
+
 float PalmBeachWalk::Extent(const FVector& Home, float Own)
 {
     if (!GActive) return Own;

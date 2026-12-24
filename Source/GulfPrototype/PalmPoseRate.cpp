@@ -39,6 +39,7 @@ struct FMan
     bool bSits = false, bStirs = false, bBusy = false;
     bool bNear = false;                 // in the picture, or about to be
     bool bShown = false;                // in the picture itself
+    bool bBehind = false;               // though something stands before him: nothing of him has been drawn for a while
     bool bHeld = false;                 // his clothes wait for him
     bool bCoarse = false;               // and are of a simpler cut
 };
@@ -74,7 +75,7 @@ struct FStreet
     FTally Now, Last;                               // the second that runs, and the one before
     double LateMost = 0.;                           // milliseconds since the last pose of one who came into the picture, the worst since the last line
     int32 Cuts = 0;
-    int32 Seen = 0, Whole = 0;
+    int32 Seen = 0, Behind = 0, Whole = 0;
     double SayAt = 0.;
 };
 FStreet Street;
@@ -175,6 +176,7 @@ int32 EveryFor(const FMan& Man, bool bStill, float Far, float True, float Near)
         const float Away = FMath::Max(CVarPoseAway.GetValueOnGameThread(), 1.f);
         return FramesFor(True < Near ? FMath::Max(30.f, Away) : True < Near * 1.7f ? 2.f * Away : True < 60.f ? Away : .5f * Away);       // a low sun lays the shadows of those behind us into the picture
     }
+    if (Man.bBehind && Far > Near * .6f) return FramesFor(Far < Near * 6.7f ? 10.f : 4.f);
     if (Far < Near) return 1;
     if (Man.bBusy) return Far < Near * 1.7f ? 1 : FramesFor(Far < Near * 6.7f ? 30.f : 15.f);
     if (bStill) return FramesFor(Far < Near * 2.f ? 20.f : Far < Near * 3.7f ? 10.f : Far < Near * 6.7f ? 5.f : 3.f);
@@ -185,8 +187,8 @@ void Say()
 {
     const FTally& T = Street.Last;
     const float Frames = FMath::Max(T.Frames, 1);
-    UE_LOG(LogTemp, Display, TEXT("PALM_POSE on=%d people=%d posed_per_frame=%.1f every_frame=%d in_picture=%d outside=%d woken=%d late_ms=%.0f cuts=%d frame_ms=%.1f cost_ms=%.3f"),
-        CVarPose.GetValueOnGameThread(), Street.Men.Num(), T.Posed / Frames, Street.Whole, Street.Seen, Street.Men.Num() - Street.Seen, T.Woken, Street.LateMost, Street.Cuts,
+    UE_LOG(LogTemp, Display, TEXT("PALM_POSE on=%d people=%d posed_per_frame=%.1f every_frame=%d in_picture=%d behind=%d outside=%d woken=%d late_ms=%.0f cuts=%d frame_ms=%.1f cost_ms=%.3f"),
+        CVarPose.GetValueOnGameThread(), Street.Men.Num(), T.Posed / Frames, Street.Whole, Street.Seen, Street.Behind, Street.Men.Num() - Street.Seen, T.Woken, Street.LateMost, Street.Cuts,
         T.Seconds * 1000. / Frames, T.Cpu * 1000. / Frames);
     Street.LateMost = 0.;
     Street.Cuts = 0;
@@ -228,7 +230,7 @@ void Pass(UWorld* World, ELevelTick Kind, float)
     const FVector Soon = Street.Drift * 6.;
     FEye Ahead = Eye;
     Ahead.At += Soon;
-    Street.Seen = Street.Whole = 0;
+    Street.Seen = Street.Behind = Street.Whole = 0;
     int32 Posed = 0;
 
     for (int32 I = Street.Men.Num() - 1; I >= 0; --I)
@@ -253,13 +255,16 @@ void Pass(UWorld* World, ELevelTick Kind, float)
         Street.Seen += bShown ? 1 : 0;
         if (bShown && !Man.bShown && Man.Every > 1) Street.LateMost = FMath::Max(Street.LateMost, (Real - Man.PosedAt - World->DeltaRealTimeSeconds) * 1000.);
         Man.bShown = bShown;
+        const bool bWasBehind = Man.bBehind;
+        Man.bBehind = Man.bNear && Man.Worn.IsValid() && Clock - Man.Worn->GetLastRenderTimeOnScreen() > .4;
+        Street.Behind += bShown && Man.bBehind ? 1 : 0;
 
         const bool bStill = !Man.bBusy && !Man.bStirs && (Man.bSits || Ped->GetVelocity().SizeSquared() < 25.);
         const int32 Every = EveryFor(Man, bStill, True * float(Zoom), True, Near);
         const USkeletalMesh* const Clothes = Man.Worn.IsValid() ? Man.Worn->GetSkeletalMeshAsset() : nullptr;
         Hold(Man, !(Man.bNear && Every == 1 && Clothes && Clothes->HasActiveClothingAssets()));         // cloth that swings needs its own tick
 
-        const bool bWake = Man.Every == 0 || (Man.bNear && (!bWasNear || bCut));
+        const bool bWake = Man.Every == 0 || (Man.bNear && (!bWasNear || bCut || (bWasBehind && !Man.bBehind)));
         if (Every == 1)
         {
             if (Man.Every != 1 || Mesh->GetComponentTickInterval() > 0.f) Mesh->SetComponentTickIntervalAndCooldown(0.f);

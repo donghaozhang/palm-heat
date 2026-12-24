@@ -1,11 +1,13 @@
 #include "PalmSoundRoom.h"
 
 #include "AudioDevice.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "AudioThread.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmSound.h"
 #include "PalmTone.h"
@@ -16,6 +18,7 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundConcurrency.h"
 #include "Sound/SoundMix.h"
+#include "SubmixEffects/AudioMixerSubmixEffectDynamicsProcessor.h"
 
 CSV_DEFINE_CATEGORY(PalmRoom, true);
 
@@ -25,6 +28,9 @@ TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Sound.Room"), 1, TEXT("Shots and
 TAutoConsoleVariable<int32> CVarEars(TEXT("palm.Sound.Ears"), 1, TEXT("After a blast close by it rings in the ears and the world is dull for some seconds; 0 as before"));
 TAutoConsoleVariable<int32> CVarCabin(TEXT("palm.Sound.Cabin"), 1, TEXT("In a closed car the street is quieter and duller; 0 as before"));
 TAutoConsoleVariable<int32> CVarSiren(TEXT("palm.Sound.Siren"), 1, TEXT("Sirens change their note as they come and go, and are dull behind houses; 0 as before"));
+TAutoConsoleVariable<int32> CVarSlow(TEXT("palm.Sound.Slow"), 1, TEXT("While the time runs slowly the world sounds dull and far; 0 as before"));
+TAutoConsoleVariable<int32> CVarBoom(TEXT("palm.Sound.Boom"), 1, TEXT("A low push under the recording of a blast; 0 the recording alone, as before"));
+TAutoConsoleVariable<int32> CVarLimit(TEXT("palm.Sound.Limit"), 1, TEXT("Many loud sounds at once are held below the loudest the device can play; 0 as before, they are cut off there"));
 
 constexpr double Speed = 34300.;            // of sound, in centimetres a second
 constexpr double Far = 6000.;               // walls farther away give no echo
@@ -145,12 +151,13 @@ void UPalmSoundRoom::Deinitialize()
         if (UPalmSound* const Sound = World->GetSubsystem<UPalmSound>()) Sound->Before = nullptr;
         if (FAudioDevice* const Device = World->GetAudioDeviceRaw())
         {
+            if (bLid && Lid) UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(World, Lid);
             Turn({Open, 1.f, Open, 1.f});
             Device->PopSoundMixModifier(Mix());
             Device->DeactivateReverbEffect(TEXT("PalmRoom"));
         }
     }
-    bOn = false;
+    bOn = bLid = false;
     Late.Reset();
     Wails.Reset();
     Super::Deinitialize();
@@ -183,8 +190,14 @@ bool UPalmSoundRoom::Heard(const FPalmHeard& What)
             UE_LOG(LogTemp, Display, TEXT("PALM_EARS deaf=%.2f away=%.1f cabin=%.2f t=%.2f"), Deaf, Close / 100., Cabin, Now);
         }
     }
+    const double Delay = Away > SeenFirst && CVarRoom.GetValueOnGameThread() != 0 ? FMath::Min(1., Away / Speed) : 0.;
+    if (const float Near = float(FMath::Clamp(1. - Away / 16000., 0., 1.)); bBlast && Near > .05f && CVarBoom.GetValueOnGameThread() != 0)
+    {
+        PushAt = Now + Delay;
+        PushLoud = .5f * FMath::Min(1.f, What.Volume) * Near * FMath::Sqrt(Near);
+        PushFar = float(FMath::Clamp((Away - 1500.) / 9000., 0., 1.));
+    }
     if (CVarRoom.GetValueOnGameThread() == 0) return false;
-    const double Delay = Away > SeenFirst ? FMath::Min(1., Away / Speed) : 0.;
     if (bBlast || What.Reach == UPalmSound::Shot) Echo(What, Delay);
     if (Delay <= 0.) return false;
     FLate New;
@@ -316,20 +329,72 @@ void UPalmSoundRoom::Muffle(float Dt)
     const float DullTo = FMath::Sqrt(Deaf);
     if (DullIn > 0.f && Deaf > 0.f) DullIn -= Dt;
     else Dull = FMath::Min(DullTo, Dull + Dt / .25f);
+    // The step is one of the slowed time; this one goes by the clock on the wall.
+    const float Pace = CVarSlow.GetValueOnGameThread() != 0 ? GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation() : 1.f;
+    Slowly = FMath::FInterpConstantTo(Slowly, FMath::Clamp((.8f - Pace) / .35f, 0.f, 1.f), Dt / FMath::Max(.05f, Pace), 1.f / .3f);
     if (Ring) Ring->Set(Deaf > 0.f ? .05f * Deaf * FMath::Sqrt(Deaf) : 0.f);
 
     if ((SendIn -= Dt) > 0.f) return;
-    SendIn = .05f;
+    SendIn = .05f * FMath::Clamp(Pace, .05f, 1.f);
     const float To[4] = {
-        Between(Between(Between(Open, 6500.f, Cabin), 1500.f, InCar), 450.f, Dull),
-        FMath::Lerp(FMath::Lerp(FMath::Lerp(1.f, .85f, Cabin), .6f, InCar), .4f, Dull),
-        Between(Open, 700.f, Dull),
+        Between(Between(Between(Between(Open, 6500.f, Cabin), 1500.f, InCar), 1400.f, .85f * Slowly), 450.f, Dull),
+        FMath::Lerp(FMath::Lerp(FMath::Lerp(1.f, .85f, Cabin), .6f, InCar), .4f, Dull) * (1.f - .2f * Slowly),
+        Between(Between(Open, 1800.f, .85f * Slowly), 700.f, Dull),
         FMath::Lerp(1.f, .5f, Dull) };
     bool bNew = false;
     for (int32 I = 0; I < 4; ++I) bNew |= FMath::Abs(To[I] - Sent[I]) > .02f * Sent[I] || (To[I] != Sent[I] && To[I] == (I % 2 ? 1.f : Open));
     if (!bNew) return;
     FMemory::Memcpy(Sent, To, sizeof(Sent));
     Turn(Sent);
+}
+
+// The engine adds up all voices and cuts off what is too much, which crackles. This looks five thousandths of a second ahead and turns down in time.
+void UPalmSoundRoom::Limit()
+{
+    const bool bWant = CVarLimit.GetValueOnGameThread() != 0;
+    if (bWant == bLid) return;
+    bLid = bWant;
+    if (!bWant) { if (Lid) UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(GetWorld(), Lid); }
+    else
+    {
+        if (!Lid)
+        {
+            USubmixEffectDynamicsProcessorPreset* const New = NewObject<USubmixEffectDynamicsProcessorPreset>(this);
+            FSubmixEffectDynamicsProcessorSettings How;
+            How.DynamicsProcessorType = ESubmixEffectDynamicsProcessorType::Limiter;
+            How.PeakMode = ESubmixEffectDynamicsPeakMode::Peak;
+            How.LinkMode = ESubmixEffectDynamicsChannelLinkMode::Peak;          // both ears together, or a shot at the left would move the sea to the right
+            How.ThresholdDb = -3.f;
+            How.KneeBandwidthDb = 5.f;
+            How.LookAheadMsec = 5.f;
+            How.AttackTimeMsec = 1.5f;
+            How.ReleaseTimeMsec = 160.f;
+            How.bAnalogMode = false;
+            New->SetSettings(How);
+            Lid = New;
+        }
+        UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(GetWorld(), Lid);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIMIT %d"), bLid ? 1 : 0);
+}
+
+void UPalmSoundRoom::Boom(double Now)
+{
+    if (PushAt >= 0. && Now >= PushAt)
+    {
+        PushAt = -1.;
+        if (!Push && Booth) Push = UPalmTone::Make(Booth->GetRootComponent(), EPalmTone::Boom, nullptr, nullptr);
+        if (!Push) return;
+        PushUntil = Now + 4.4;
+        Push->Set(PushLoud, PushFar);
+        Push->Strike();
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOOM loud=%.2f far=%.2f t=%.2f"), PushLoud, PushFar, Now);
+    }
+    if (Push && PushUntil > 0.)
+    {
+        Push->Set(Now < PushUntil ? PushLoud : 0.f, PushFar);
+        if (Now > PushUntil + 1.5) PushUntil = -1.;
+    }
 }
 
 void UPalmSoundRoom::Sirens(float Dt)
@@ -425,9 +490,11 @@ void UPalmSoundRoom::Tick(float Dt)
             if (Sound) Sound->Emit(What, One.bEcho ? EchoFall.Get() : nullptr, One.bEcho ? EchoFew.Get() : nullptr);
         }
     }
+    Boom(Now);
     if (bCut) { for (float& Each : Wall) Each = float(Far); Ray = 0; }          // the walls of the place before
     if (CVarRoom.GetValueOnGameThread() != 0) Probe();
     else { bRoof = false; Closed = 0.f; }
+    Limit();
     Reverb(Dt);
     Muffle(Dt);
     Sirens(Dt);

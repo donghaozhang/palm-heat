@@ -1,5 +1,6 @@
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
+#include "PalmLampPlaces.h"
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmRoster.h"
@@ -418,6 +419,13 @@ void UPalmCarLamps::Make(APalmVehicle& V, FCar& Car)
         const FVector Places[4] = {
             FVector(Car.Front + 3., CentreY - Car.Side, Car.Height), FVector(Car.Front + 3., CentreY + Car.Side, Car.Height),
             FVector(Car.Rear - 3., CentreY - Car.Side, TailHeight), FVector(Car.Rear - 3., CentreY + Car.Side, TailHeight)};
+        const FPalmLampPlaces* const Lens = FPalmLampPlaces::Of(V.GetBodyKey());
+        Car.bMeasured = Lens != nullptr;
+        for (int32 K = 0; K < 4; ++K)
+        {
+            Car.AtBox[K] = Places[K];
+            if (Lens) Car.AtLens[K] = FVector(0., CentreY, 0.) + (K < 2 ? Lens->Head : Lens->Tail) * FVector(1., K % 2 ? 1. : -1., 1.);
+        }
         const FLinearColor Tints[2] = {LampColour(TEXT("HeadTint"), FLinearColor(1.f, .84f, .58f)), LampColour(TEXT("TailTint"), FLinearColor(1.f, .03f, .015f))};
         for (int32 K = 0; K < 4; ++K)
         {
@@ -548,6 +556,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const float HeadSize = LampNum(TEXT("HeadCardSize"), 46.f), TailSize = LampNum(TEXT("TailCardSize"), 34.f);
     const float GrowFrom = FMath::Max(LampNum(TEXT("CardGrowFrom"), 2500.f), 1.f), GrowMax = FMath::Max(LampNum(TEXT("CardGrowMax"), 3.f), 1.f);
     const float CardFar = LampNum(TEXT("CardFar"), 40000.f);
+    const bool bLenses = FPalmLampPlaces::On();
     int32 Beams = 0;
     for (FCar& Car : Cars)
     {
@@ -564,12 +573,17 @@ void UPalmCarLamps::Tick(float DeltaTime)
         }
         if (!Car.bLit) continue;
         const FVector Ahead = Car.Vehicle->GetActorForwardVector();
+        if (Car.bInLens != (bLenses && Car.bMeasured))
+        {
+            Car.bInLens = !Car.bInLens;
+            for (int32 K = 0; K < 4; ++K) if (UStaticMeshComponent* const Card = Car.Card[K].Get()) Card->SetRelativeLocation(Car.bInLens ? Car.AtLens[K] : Car.AtBox[K]);
+        }
         for (int32 K = 0; K < 4; ++K)
         {
             UStaticMeshComponent* Card = Car.Card[K].Get();
             if (!Card) continue;
             const float Value = K < 2 ? HeadCard : TailCard;
-            const FVector At = Card->GetComponentLocation();
+            const FVector At = Car.bInLens && Card->GetAttachParent() ? Card->GetAttachParent()->GetComponentTransform().TransformPosition(Car.AtLens[K]) : Card->GetComponentLocation();
             const FVector To = Cam - At;
             const float Away = float(To.Size());
             const float Facing = Away > 1.f ? float(FVector::DotProduct(To / double(Away), K < 2 ? Ahead : -Ahead)) : 0.f;
@@ -577,8 +591,13 @@ void UPalmCarLamps::Tick(float DeltaTime)
             Card->SetVisibility(bShow);
             if (!bShow) continue;
             const float Size = (K < 2 ? HeadSize : TailSize) * FMath::Clamp(Away / GrowFrom, 1.f, GrowMax);
-            Card->SetWorldScale3D(FVector(Size / 100.f));
-            Card->SetWorldRotation(FRotationMatrix::MakeFromZ(To).Rotator());
+            if (Car.bInLens)        // a little out of the glass towards the eye: from anywhere it is seen over its lens, and the glass does not cut it
+                Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At + To * (FMath::Min(7., Away * .1) / Away), FVector(Size / 100.f)));
+            else
+            {
+                Card->SetWorldScale3D(FVector(Size / 100.f));
+                Card->SetWorldRotation(FRotationMatrix::MakeFromZ(To).Rotator());
+            }
             if (UMaterialInstanceDynamic* Glow = Car.Glow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), GlowOwn * Value * FMath::Clamp(Facing * 4.f, 0.f, 1.f));
         }
     }

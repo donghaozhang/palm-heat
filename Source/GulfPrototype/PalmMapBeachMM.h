@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class AGulfHUD;
+class APalmVehicle;
 class UCanvas;
 
 namespace PalmMapBeachMM
@@ -12,7 +13,8 @@ namespace PalmMapBeachMM
 
     void DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, float S);
 
-    void DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, float S);
+    /** The whole city, with what one looks for on it and a legend. Own: the car he drove last. */
+    void DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, float S, const APalmVehicle* Own);
 
     GULFPROTOTYPE_API FString District(const FVector& World);
 

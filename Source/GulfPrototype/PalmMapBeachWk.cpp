@@ -1,6 +1,7 @@
 #include "PalmMapBeachWk.h"
 
 #include "PalmAction.h"
+#include "PalmCityState.h"
 #include "PalmCrowd.h"
 #include "PalmMap.h"
 #include "PalmVehicle.h"
@@ -86,6 +87,10 @@ TAutoConsoleVariable<int32> CVarWalkFollow(TEXT("palm.Walk.Follow"), 1,
     TEXT("The Beach City map: 1 = the people go with the player: whoever he has left far behind walks on near him, always put there out of his sight; 0 = everybody stays where the start put him. ")
     TEXT("Start switch -PalmWalkFollow=."));
 
+TAutoConsoleVariable<int32> CVarWalkClose(TEXT("palm.Walk.Close"), 1,
+    TEXT("The Beach City map: 1 = the people keep closer to the player: who is 125 m behind comes along already, may be put down 25 m from him where he does not see it, ")
+    TEXT("or in his sight when it is so far off that he is a few dots high; after dark those of the beach walk the pavements. 0 = 150 m, 35 m, never in his sight, and the beach at all hours."));
+
 TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
     TEXT("The Beach City map: 1 = people run to the side before the player's car reaches them, some of them too late; 0 = they walk on as if it were not there."));
 
@@ -98,6 +103,7 @@ double GNextMove = 0., GLastMove = 0.;
 int32 GMoveFrom = 0, GMoved = 0;
 constexpr double kSight = 20000.;               // a little more than the distance at which a walker is no longer drawn
 constexpr double kLeftBehind = 15000., kRound = 12000., kNearest = 3500.;
+constexpr double kLeftClose = 12500., kNearClose = 2500., kDots = 10500.;       // with palm.Walk.Close
 
 struct FAssign
 {
@@ -539,6 +545,13 @@ void Follow(UWorld* World)
     const APalmVehicle* Car = Cast<APalmVehicle>(Him);
     const FVector Speed = Car ? Car->GetActorForwardVector() * Car->GetSignedSpeed() : Him->GetVelocity();
     const FVector Round = At + (Speed * 8.).GetClampedToMaxSize2D(kSight);
+    const bool bClose = CVarWalkClose.GetValueOnGameThread() != 0, bNight = bClose && PalmCity::IsNight(World);
+    const APlayerCameraManager* const Lens = PC->PlayerCameraManager;
+    const FVector Eye = Lens ? Lens->GetCameraLocation() : At;
+    const bool bDots = bClose && Lens && Lens->GetFOVAngle() > 50.f && !PalmCity::Now(World).bFilmed;        // not through a sight, and not in a film
+    const auto Shows = [PC, &Eye, bDots](const FVector& Body) { return !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
+    const double Left = bClose ? kLeftClose : kLeftBehind, Nearest = bClose ? kNearClose : kNearest;
+    const int32 Sand = KindFor(EPalmRole::Beachgoer);
     FKnown* Who = nullptr;
     for (int32 N = 0; N < GKnown.Num() && !Who; ++N)
     {
@@ -546,7 +559,7 @@ void Follow(UWorld* World)
         FKnown& K = GKnown[GMoveFrom];
         if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || K.Ped->IsTaken() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
         const FVector P = K.Ped->GetActorLocation();
-        if (FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(kLeftBehind) && !Sees(PC, P)) Who = &K;
+        if (((bNight && K.Kind == Sand) || FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(Left)) && !Shows(P)) Who = &K;
     }
     if (!Who) return;
 
@@ -555,7 +568,7 @@ void Follow(UWorld* World)
     for (const FBeat& B : Beats())
     {
         const double Far = FVector::DistSquared2D(B.P, Round);
-        if (Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(kNearest) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role))) Offers.Add({Far, &B});
+        if (Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(Nearest) && !(bNight && B.Kind == Sand) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role))) Offers.Add({Far, &B});
     }
     Offers.Sort([](const FOffer& A, const FOffer& B) { return A.Far < B.Far; });
 
@@ -572,7 +585,7 @@ void Follow(UWorld* World)
         const FBeat& B = *Offer.Beat;
         if (!IsFree(B)) continue;
         const FVector Place = PalmAction::Floor(World, B.P, 94.f, Ped);
-        if (Sees(PC, Place)) { if (++InSight < 12) continue; else break; }
+        if (Shows(Place)) { if (++InSight < (bClose ? 40 : 12)) continue; else break; }
         if (FMath::Abs(Place.Z - 94. - B.P.Z) > 60.
             || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) continue;
         Who->Home = Who->Last = Who->Prev = Place;
@@ -795,6 +808,46 @@ bool PalmBeachWalk::WayNear(const FVector& At, const TArray<int32>& Not, int32& 
         }
     }
     return Least < 6000. * 6000.;
+}
+
+bool PalmBeachWalk::StripNear(const FVector& At, double Most, FVector& OutPoint, FVector& OutWay)
+{
+    double Least = Most * Most;
+    bool bFound = false;
+    for (const FWalkStrip& S : Strips)
+    {
+        const FVector A(S.X0, S.Y0, 0.), B(S.X1, S.Y1, 0.), Near = FMath::ClosestPointOnSegment(FVector(At.X, At.Y, 0.), A, B);
+        const double Away = FVector::DistSquared2D(At, Near);
+        if (Away >= Least || FMath::Abs(At.Z - S.Z0) > 400.) continue;
+        Least = Away;
+        bFound = true;
+        OutPoint = FVector(Near.X, Near.Y, S.Z0);
+        OutWay = (B - A).GetSafeNormal2D();
+    }
+    return bFound;
+}
+
+bool PalmBeachWalk::StripPoint(const FVector& Round, double Least, double Most, uint32 Dice, FVector& OutPoint, FVector& OutWay)
+{
+    int32 Seen = 0;
+    for (const FWalkStrip& S : Strips)
+    {
+        const FVector A(S.X0, S.Y0, S.Z0), B(S.X1, S.Y1, S.Z1);
+        if (FMath::PointDistToSegmentSquared(FVector(Round.X, Round.Y, S.Z0), A, B) > Most * Most) continue;
+        const double Long = FVector::Dist2D(A, B);
+        const FVector Way = (B - A).GetSafeNormal2D();
+        for (double U = 300.; U < Long - 300.; U += 500.)
+        {
+            const FVector P = A + Way * U;
+            const double Away = FVector::DistSquared2D(P, Round);
+            if (Away < Least * Least || Away > Most * Most || FMath::Abs(P.Z - Round.Z) > 600.) continue;
+            ++Seen;
+            if (HashCombineFast(Dice, GetTypeHash(Seen)) % uint32(Seen) != 0) continue;       // each with the same chance
+            OutPoint = P;
+            OutWay = Way;
+        }
+    }
+    return Seen > 0;
 }
 
 bool PalmBeachWalk::InSight(const UWorld* World, const FVector& Body)

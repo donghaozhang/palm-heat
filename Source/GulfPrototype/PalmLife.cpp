@@ -517,10 +517,10 @@ void UPalmLife::Put(APalmPed& Ped, int32 Which, double Now)
 // Somebody for a chair, twice a second; while the picture is still black, all of them.
 void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now)
 {
-    int32 Left = bCovered ? 4 : 1, Looked = 0;
+    int32 Left = bCovered ? 4 : bCut ? 3 : 1, Looked = 0;
     const double Least = bCovered ? 450. : 1200.;
     // The groups in the street want guests, too, as long as there is a place for one. In the rain the roofed chairs come first.
-    const bool bGroupsFirst = !bCovered && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)
+    const bool bGroupsFirst = !bCovered && !bCut && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)
     {
         for (int32 I = Each.Kind == EScene::Music ? 1 : 0; I < Each.Places.Num(); ++I) if (!Each.Places[I].Ped.IsValid()) return true;
         return false;
@@ -539,7 +539,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
         if (Guest && (Guest->Stage != EStage::Sits || Behind < Forgotten)) continue;
         ++Looked;
         const bool bSeen = !bCovered && !Hidden(P);
-        if (bSeen && Guest) continue;
+        if (bSeen && (Guest || bCut)) continue;
         const int32 Had = Left;
         TArray<int32, TInlineAllocator<16>> Not;
         for (int32 Try = 0; Try < (bCovered ? 12 : 3); ++Try)
@@ -552,7 +552,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
             if (!Check(Seat) || (bRains && !Seat.bRoof)) continue;
             if (!bSeen)
             {
-                if (!bCovered && !Hidden(Seat.At + FVector(0., 0., HalfBody))) continue;
+                if (!bCovered && !bCut && !Hidden(Seat.At + FVector(0., 0., HalfBody))) continue;
                 Put(*Ped, Which, Now);
                 --Left;
                 break;
@@ -883,15 +883,19 @@ void UPalmLife::Tick(float DeltaSeconds)
     const APawn* const Him = PC ? PC->GetPawn() : nullptr;
     if (!Him) return;
     const double Now = World->GetTimeSeconds();
-    Eyes = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : Him->GetActorLocation();
+    Eyes = Him->GetActorLocation();
+    FRotator Looking = PC->GetControlRotation();
+    float Fov = 80.f;
+    const bool bLens = PalmBeachWalk::View(*PC, Eyes, Looking, Fov);
     static const IConsoleVariable* const Night = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Night"));
     if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(3000.) && Night && Night->GetInt() > 0)
     {
-        CutUntil = Now + .2;
+        CutFrames = 2;       // with a camera that films the first of them is before its picture, else it is one frame late
         PalmCity::Did(TEXT("street after a cut"));
     }
     EyesWas = Eyes;
-    const bool bFree = bCovered || Now < CutUntil;       // they may be put anywhere
+    bCut = CutFrames > 0;
+    if (bCut) --CutFrames;
     const bool bPoses = CVarPose.GetValueOnGameThread() != 0;
     if (!bShopTried)       // without the shapes their hands stay empty, and that is all
     {
@@ -905,23 +909,24 @@ void UPalmLife::Tick(float DeltaSeconds)
         for (FMan& Man : Men) Measure(Man);
     }
     const bool bSeats = bPoses && CVarSeats.GetValueOnGameThread() != 0;
-    const FVector At = Him->GetActorLocation(), Speed = Him->GetVelocity();
+    const FVector At = Him->GetActorLocation(), Speed = PalmBeachWalk::Going(*Him);
     FVector Ahead = At + (Speed.SizeSquared2D() > FMath::Square(600.) ? (Speed * 6.).GetClampedToMaxSize2D(14000.) : PC->GetControlRotation().Vector().GetSafeNormal2D() * 1500.);
     const double Beside = FVector::DistSquared2D(Eyes, At);
-    if (PC->PlayerCameraManager && Night && Night->GetInt() > 0 && Beside > FMath::Square(1500.) && Beside < FMath::Square(12000.))        // a camera beside him: they are wanted before it
+    if (bLens && Night && Night->GetInt() > 0 && Beside > FMath::Square(1500.) && Beside < FMath::Square(12000.))        // a camera beside him: they are wanted before it
     {
-        Ahead = Eyes + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 2500.;
+        Ahead = Eyes + Looking.Vector().GetSafeNormal2D() * 2500.;
         Ahead.Z = At.Z;
     }
+    Soon = Ahead;
     Weigh(Now);
     const int32 Want = bSeats ? Wanted() : 0;
     Thin(Want);
-    if (Now >= NextThought || bFree)
+    if (Now >= NextThought || bCovered || bCut)
     {
         NextThought = Now + .0625;
         if (bCovered || Quarter == 3) MeetAll();
         Alone(Now);
-        if (bPoses) Street(At, Ahead, bFree, Now);
+        if (bPoses) Street(At, Ahead, bCovered, Now);
         else StreetOver();
     }
     if (!bSeats)
@@ -940,10 +945,10 @@ void UPalmLife::Tick(float DeltaSeconds)
         }
         Guests.RemoveAllSwap([](const FGuest& Each) { return !Each.Ped.IsValid(); });
     }
-    else if ((Now >= NextSeat || bFree) && Levels.IsEmpty() && Seats.Num() && Men.Num())
+    else if ((Now >= NextSeat || bCovered || bCut) && Levels.IsEmpty() && Seats.Num() && Men.Num())
     {
         NextSeat = Now + .5;
-        if (!Invite(At, Ahead, bCovered, Now)) Fill(At, Ahead, bFree, Now);
+        if (bCut || !Invite(At, Ahead, bCovered, Now)) Fill(At, Ahead, bCovered, Now);
     }
     Keep(Now);
     Talk(Now);

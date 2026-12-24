@@ -144,7 +144,7 @@ void UPalmAuto::Do(const FString& What)
     for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
         if (What == Names[I])
         {
-            if ((I == 1 || I == 3) && Hero && Day.bPatient) Day.Begin(EPalmErrand::Cruise, *Hero, Clock);       // a drive is what was asked for
+            if ((I == 1 || I == 3) && CVarPatience.GetValueOnGameThread() != 0) Day.Drives();       // a drive is what was asked for
             return Go(EDoing(I), TEXT("asked"), 60.);
         }
     UE_LOG(LogPalmAuto, Warning, TEXT("PALM_AUTO does not know %s"), *What);
@@ -605,7 +605,11 @@ void UPalmAuto::Stroll(float Dt)
         }
         else if (Walked.Reset(); SomeWay(P, End)) { Near = P; LastWay = (End - P).GetSafeNormal2D(); }
         else if (Day.WantsWalk() && NextErrand(TEXT("no way to stroll"))) return;
-        else return Go(EDoing::ToCar, TEXT("no way to stroll"));
+        else
+        {
+            if (Day.bPatient) Day.Drives();
+            return Go(EDoing::ToCar, TEXT("no way to stroll"));
+        }
         bHasWay = true;
         bOnWay = false;
     }
@@ -810,7 +814,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     bool bStand = Doing == EDoing::Leaves && (!bPullsIn || Drive.IsIn() || Clock > Began + (Drive.Jam > 0 && Ride.GetSpeedKmh() > 3.f ? 12. : 6.)), bPerson = false, bRides = false, bLate = false;      // out of a row to the kerb takes longer
     FVector Where = FVector::ZeroVector;
     // He sits in it, but not for a drive: he began there, or has just shaken somebody off. Then he looks for a place to leave it, and for nobody who waves.
-    const bool bOnlyOut = Day.bPatient && !bHaste && !FPalmAutoDay::IsInCar(Day.Which()) && !(Fare && Fare->Holds());
+    const bool bOnlyOut = Day.bPatient && !bHaste && !FPalmAutoDay::IsInCar(Day.Which()) && Day.Which() != EPalmErrand::Rob && !(Fare && Fare->Holds());
     if (Fare && Doing == EDoing::Drives && !bHaste && !(CVarRace.GetValueOnGameThread() != 0 && HasDay() && Day.Which() == EPalmErrand::Race && !Fare->Holds()))
     {
         FString Name;
@@ -822,7 +826,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         if (bPasses) bPerson = false;
         if (bMark && !bPasses) Drive.To(Where);
         else Drive.Anywhere();
-        bLate = Day.bPatient && bRides && bMark && Left < (FVector::Dist2D(Ride.GetActorLocation(), Where) < 15000. ? -25.f : -1.f);        // nearly there he still brings them there
+        bLate = Day.bPatient && bRides && bMark && Left < (Drive.Crawl() > 15.f || FVector::Dist2D(Ride.GetActorLocation(), Where) < 15000. ? -25.f : -1.f);        // while he gets on, or nearly there, he still tries to bring them there
     }
     else Drive.Anywhere();
 
@@ -866,7 +870,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         {
             if (Drive.Jam == 0 && Drive.GoRound(Ride)) Does = TEXT("goes-round");
             else if (Drive.Jam < 2 && Drive.TurnOff(Ride)) { Does = TEXT("turns-off"); Drive.Jam = 1; }
-            else if (bRides) { Does = TEXT("sits-it-out"); Drive.Jam = -1; }
+            else if (bRides || Drive.IsInCrossing(Ride)) { Does = TEXT("sits-it-out"); Drive.Jam = -1; }
             else { Does = TEXT("walks"); bOut = true; }
         }
         if (Does)

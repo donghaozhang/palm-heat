@@ -975,6 +975,6 @@ void FPalmBeachLook::Puddles(const UWorld* World, const FVector& Near, float Wit
     Out.Reset();
     if (!World || GLook.World.Get() != World || !GLook.Reference) return;
     for (const FKeptDecal& Kept : GLook.Decals)
-        if (const UDecalComponent* Decal = Kept.Decal.Get(); Decal && Kept.Ours.IsValid() && FVector::DistSquared(Decal->GetComponentLocation(), Near) < double(Within) * Within)
+        if (const UDecalComponent* Decal = Kept.Decal.Get(); Decal && Kept.Ours.IsValid() && Kept.Ours->Parent && Kept.Ours->Parent->GetName().Contains(TEXT("Puddle")) && FVector::DistSquared(Decal->GetComponentLocation(), Near) < double(Within) * Within)
             Out.Add(Kept.Ours);
 }

@@ -1498,7 +1498,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 
         if (bStruckBook && Me.Phase == 0 && Car && Car->Driver && FMath::Abs(Car->Throttle) > .2f) Me.NextTry = FMath::Max(Me.NextTry, Now + .25f);
 
-        if (Me.Phase != 1 && Me.BlockedFor > 6.f && bBlocked && !bPerson && bMayRound && (!Car || FMath::Abs(Car->Speed) < 60.f) && Now >= Me.NextTry)
+        const bool bLetsBack = Car && Car->Driver && Car->Throttle < -.04f && Car->Speed < 15.f;         // the player before him wants to back: no way round him now
+        if (Me.Phase != 1 && Me.BlockedFor > 6.f && bBlocked && !bPerson && bMayRound && !bLetsBack && (!Car || FMath::Abs(Car->Speed) < 60.f) && Now >= Me.NextTry)
         {
             Me.NextTry = Now + 1.f;
             bool bFree = true;
@@ -1590,7 +1591,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     const APalmVehicle* const His = Other.Vehicle.Get();
                     const bool bPlayers = His && His->Driver;
                     if (!Head || Other.Car.id == Me.Id || (!bPlayers && (!Head->bTaken || T.WorldTime - Head->LastWorldTime > 2.))) continue;
-                    const bool bAsks = bPlayers ? His->Throttle < -.1f && His->Speed < 15.f : Head->WantsRoomUntil > Head->Now && (bAll || Head->bForHim);
+                    const bool bAsks = bPlayers ? His->Throttle < -.04f && His->Speed < 15.f : Head->WantsRoomUntil > Head->Now && (bAll || Head->bForHim);
                     if (!bAsks && (bPlayers || !bAll || (Head->HornWait <= 0.f && Head->Phase == 0))) continue;
                     const FVector ToHead = PH::ToUE(Other.Car.position) - At;
                     const double Gap = FVector::DotProduct(ToHead, Nose) - HalfMine - double(Other.Car.length) * 50.;

@@ -126,7 +126,12 @@ TStatId UPalmSkin::GetStatId() const
 void UPalmSkin::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
-    if (!CVarPalmSkin.GetValueOnGameThread()) return;
+    if (CVarPalmSkin.GetValueOnGameThread()) Ask();
+}
+
+/** Has the pictures painted, beside the game. */
+void UPalmSkin::Ask()
+{
     bAsked = true;
     Reading = Async(EAsyncExecution::ThreadPool, []
     {
@@ -458,7 +463,7 @@ void UPalmSkin::Tick(float DeltaSeconds)
     if (!bReady)
     {
         if (!bWant && !bAsked) return;
-        if (!bAsked) { OnWorldBeginPlay(*World); return; }         // switched on while he plays
+        if (!bAsked) { Ask(); return; }         // switched on while he plays
         if (Reading.IsValid())
         {
             if (!Reading.IsReady()) return;

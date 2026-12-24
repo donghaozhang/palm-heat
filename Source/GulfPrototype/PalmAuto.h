@@ -118,6 +118,7 @@ private:
     double SnackUntil = 0., WavesUntil = 0.;
     const TCHAR* Thought = TEXT("");
     double ThoughtAt = -100.;
+    bool bHeard = false;            // the driver he has run into shouts at him
 
     // trouble
     TWeakObjectPtr<AActor> Target;
@@ -146,6 +147,8 @@ private:
     /** He stands with whoever he has greeted. */
     bool Chats(float Dt);
     bool HasDay() const;
+    /** So long he drives before he gets out again, s. */
+    double DriveLasts() const;
     /** The next errand. False: he has no day to plan, and goes on as before. */
     bool NextErrand(const TCHAR* Why);
     void SetOut(EPalmErrand What, const TCHAR* Why);

@@ -12,7 +12,7 @@ class APlayerController;
 
 // Whoever films: it chooses the next picture while the last one still runs, cuts when there is a reason to, and gives the player his own view back now and then,
 // where the way is easiest to follow. It films him while he plays by himself, what is asked for by name or by a way of its own, the great moments (a blast, a crash,
-// a house that comes down, his own fall), and his car while the player drives, if he asks for it. palm.Shots 0 gives all that back to the four pictures of FPalmAutoCam.
+// a house that comes down, his own fall), his car while the player drives, if he asks for it, and the player who has let go of everything for a while. palm.Shots 0 gives all that back to the four pictures of FPalmAutoCam.
 UCLASS()
 class GULFPROTOTYPE_API UPalmDirector : public UTickableWorldSubsystem
 {
@@ -54,6 +54,9 @@ private:
     int32 Outside = 0, Failed = 0;
     bool bFilms = false, bHud = true;
     bool bRides = false;                                // the player drives and has asked for the film camera
+    bool bIdle = false;                                 // the player has let go for a while and nothing happens
+    double Untouched = 0.;                              // for so many seconds
+    float WasWell = 0.f;                                // his health a frame ago: whoever is hurt wants his own eyes back
     float OnlySeconds = 0.f;
 
     struct FMoment { EPalmEvent Kind = EPalmEvent::Shot; FVector Where = FVector::ZeroVector; uint64 Frame = 0; int32 Try = 0; double Hand = 1.; };
@@ -69,6 +72,8 @@ private:
     /** False: he has been put somewhere else. */
     bool Watch(const AActor& Who, bool bCar, float WorldStep);
     void Ask(const TCHAR* Reason, double Lead);
+    /** He has let go of everything, stands, and nobody is after him. */
+    bool Idles(const APlayerController& PC, bool bBySelf, float Step);
     /** Where the sun is, and whether it reaches him in so many seconds. */
     void Light(double In);
     const AActor* Named(const FString& Who) const;

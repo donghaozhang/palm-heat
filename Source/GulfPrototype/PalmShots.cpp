@@ -60,7 +60,8 @@ FVector Place(const FShot& Shot, const FVector& Base, double Yaw, double Part)
 FVector Speed(const APalmVehicle& Car) { return Car.GetActorForwardVector() * Car.GetSignedSpeed(); }
 
 // Is there room, and does it see him, in so many seconds? What drives now will not be there by then, but those who drive with him still will be round him.
-bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVector& Eye, const FVector& Heart, float Ball, const FVector& Going, double In, int32& Rays, FString& By)
+// bPeople: who stands in between has his back in the picture for as long as it lasts, and who only walks by has not.
+bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVector& Eye, const FVector& Heart, float Ball, const FVector& Going, double In, int32& Rays, FString& By, bool bPeople)
 {
     const auto Blames = [&By](const AActor* It) { if (By.IsEmpty()) By = GetNameSafe(It); return false; };
     Rays -= 2;
@@ -84,7 +85,15 @@ bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVecto
     for (int32 Look = 0; Look < 4 && !bFree; ++Look)
     {
         if (Look) --Rays;
-        if (!World.LineTraceSingleByChannel(Hit, Eye, Heart, ECC_Visibility, Beyond) || Cast<ACharacter>(Hit.GetActor())) { bFree = true; break; }
+        const bool bHit = World.LineTraceSingleByChannel(Hit, Eye, Heart, ECC_Visibility, Beyond);
+        const ACharacter* const Person = bHit ? Cast<ACharacter>(Hit.GetActor()) : nullptr;
+        if (!bHit || (Person && !bPeople)) { bFree = true; break; }
+        if (Person)
+        {
+            if (Person->GetVelocity().SizeSquared2D() < 2500.) return Blames(Person);
+            Beyond.AddIgnoredActor(Person);
+            continue;
+        }
         const APalmVehicle* const Car = bFlow ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
         if (!Car || Speed(*Car).SizeSquared2D() < 1.e4) return Blames(Hit.GetActor());
         Beyond.AddIgnoredActor(Car);
@@ -298,7 +307,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             double Faces = Yaw;
             const FVector Base = bStays ? Him.At : Him.Soon(Plan.Lead + Until * Part, &Faces), Eye = Place(Shot, Base, Faces, Part);
             const FVector Sees = Shot.Mix > .75f || (Shot.Mix > .25f && Plan.Sample % 2) ? Him.Mate : Base + Up;     // of two of them both, one after the other
-            if (Clear(World, Query, Eye, Sees, Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By))
+            if (Clear(World, Query, Eye, Sees, Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By, Plan.bCuts))
             {
                 if (!Plan.bCuts || !Him.Greens || (!Him.Greens->In(Eye, 35.) && Him.Greens->Hide(Eye, Sees) < 1.f)) continue;
                 if (Plan.By.IsEmpty()) Plan.By = TEXT("leaves");
@@ -316,12 +325,13 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         {
             Score += Shot.Prior;
             // Right before the lens there should be nothing: to the left, to the right and below.
-            const FVector Goal = Shot.Mix > 0.f ? FMath::Lerp(Base, Him.Mate, double(Shot.Mix)) : Base, Looks = (Goal - Eye).GetSafeNormal();
+            const bool bPast = Shot.Ahead > 0.f;                            // it looks past him into the street, and a wall there would be all there is
+            const FVector Goal = Shot.Mix > 0.f ? FMath::Lerp(Base, Him.Mate, double(Shot.Mix)) : Base, Looks = bPast ? FRotator(0., Yaw, 0.).Vector() : (Goal - Eye).GetSafeNormal();
             for (const double Aside : {-20., 20., 0.})
             {
                 --Rays;
                 const FVector To = Aside != 0. ? Looks.RotateAngleAxis(Aside, FVector::UpVector) : (Looks - FVector(0., 0., .2)).GetSafeNormal();
-                const FVector Out = Eye + To * FMath::Min(180., FVector::Dist(Eye, Goal) * .6);
+                const FVector Out = Eye + To * (bPast ? 380. : FMath::Min(180., FVector::Dist(Eye, Goal) * .6));
                 if ((World.LineTraceSingleByChannel(Hit, Eye, Out, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) || (Him.Greens && Him.Greens->Touch(Eye, Out))) Score -= 1.8f;
             }
             if (CVarSay.GetValueOnGameThread() != 0) UE_LOG(LogPalmShots, Display, TEXT("PALM_SHOT tried %s score=%.1f blocked=%d m=%.1f prior=%.1f size=%d"), Name(Shot.Kind), Score, Plan.Blocked, FVector::Dist(Eye, Base) * .01, Shot.Prior, Shot.Size);
@@ -435,6 +445,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         if (bCutting && Its.Kind == EKind::Trail && Him.Greens) Free = FMath::Min(Free, FMath::Max(.3, Him.Greens->Free(Heart, At) - 35. / FMath::Max(1., Long)));      // out of the hedge he walks along
         if (Its.Kind == EKind::Mount && Free < .8) { Free = 1.; Over = TEXT("wall"); }          // nearer to him would be inside his own car
         Reach = Free < Reach ? Free : FMath::Min(Free, Reach + 300. * Step / FMath::Max(1., Long));
+        if (bCutting && bFirst && Reach < .62 && Its.Kind != EKind::Trail) Over = TEXT("wall");    // no cut to a chin with a wall behind the lens
         Tight = Reach < .45 ? Tight + Step : 0.;
         Unseen = bPassing ? Unseen + Step : 0.;
         At = Heart + (At - Heart) * Reach;
@@ -445,9 +456,10 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     {
         if (Its.Kind != EKind::Path && Frame % 3 == 1)
         {
-            const bool bSolid = World.LineTraceSingleByChannel(Hit, At, Goal, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
+            const bool bHit = World.LineTraceSingleByChannel(Hit, At, Goal, ECC_Visibility, Query), bPerson = bHit && Cast<ACharacter>(Hit.GetActor());
+            const bool bSolid = bHit && (!bPerson || bCutting);         // who walks by is soon gone, who stands there is not
             const bool bBlocked = bSolid || (bCutting && Him.Greens && Him.Greens->Hide(At, Goal) >= 1.f);
-            bPassing = bSolid && Cast<APalmVehicle>(Hit.GetActor());
+            bPassing = bSolid && (bPerson || Cast<APalmVehicle>(Hit.GetActor()));
             Unseen = bBlocked ? Unseen + 3. * Step : 0.;
         }
         if (Unseen > (!bPassing ? .35 : Him.bCar && Him.Going.Size2D() < 1100. && CVarFlow.GetValueOnGameThread() != 0 ? 1.4 : .8)) Over = TEXT("hidden");
@@ -471,7 +483,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         const int32 Point = Frame % 8;
         const double Broad = FMath::Tan(FMath::DegreesToRadians(Fov * .5));
         const FVector To = FRotator(Aim.Pitch, Aim.Yaw, 0.).RotateVector(FVector(1., Across[Point] * Broad, Upwards[Point] * Broad / 2.39)).GetSafeNormal();
-        const FVector Out = At + To * FMath::Min(170., Away * .6);
+        const FVector Out = At + To * (Its.Ahead > 0.f ? 260. : FMath::Min(170., Away * .6));
         const bool bClose = (World.LineTraceSingleByChannel(Hit, At, Out, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) || (Him.Greens && Him.Greens->Touch(At, Out));
         Close = bClose ? Close | (1u << Point) : Close & ~(1u << Point);
         const bool bCrowded = FMath::CountBits(uint64(Close)) >= 4;

@@ -400,7 +400,7 @@ void UPalmBlastFx::MeasureDay()
         if (!Copy || !Copy->Parent) continue;
         float Own = 1.f;
         Copy->Parent->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Emissive")), Own);
-        Copy->SetScalarParameterValue(TEXT("Emissive"), Own * FireNow);
+        Copy->SetScalarParameterValue(TEXT("Emissive"), Own * FireNow * Settings->SparkGain);
     }
     for (const FPalmBlastFxGlow& Glow : Settings->Glows)
     {

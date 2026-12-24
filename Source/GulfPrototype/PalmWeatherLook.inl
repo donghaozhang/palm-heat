@@ -17,7 +17,7 @@ struct FLookNumbers
     float Scene[SceneCount] = {};
     FLinearColor Sun = FLinearColor::White, Sky = FLinearColor::White, Fog = FLinearColor::Black, FogSun = FLinearColor::Black;
     FLinearColor PaintSun = FLinearColor::Black, PaintBelt = FLinearColor::Black, PaintHigh = FLinearColor::Black, PaintHalo = FLinearColor::Black, PaintDisc = FLinearColor::Black;
-    FLinearColor PaintStars = FLinearColor::Black, PaintMoon = FLinearColor::Black;
+    FLinearColor PaintStars = FLinearColor::Black, PaintMoon = FLinearColor::Black, PaintClouds = FLinearColor::Black;
     int32 DomeMap = 0;
 
     static const TCHAR* SceneKey(int32 I)
@@ -77,6 +77,7 @@ struct FLookNumbers
         Out.PaintDisc = Colour(Preset, TEXT("SunDisc"), Out.PaintDisc);
         Out.PaintStars = Colour(Preset, TEXT("Stars"), Out.PaintStars);
         Out.PaintMoon = Colour(Preset, TEXT("Moon"), Out.PaintMoon);
+        Out.PaintClouds = Colour(Preset, TEXT("Clouds"), Out.PaintClouds);
         Out.DomeMap = int32(Number(Preset, TEXT("DomeHDRI"), 0.f));
         return Out;
     }
@@ -113,6 +114,7 @@ struct FLookNumbers
         Out.PaintDisc = FMath::Lerp(A.PaintDisc, B.PaintDisc, T);
         Out.PaintStars = FMath::Lerp(A.PaintStars, B.PaintStars, T);
         Out.PaintMoon = FMath::Lerp(A.PaintMoon, B.PaintMoon, T);
+        Out.PaintClouds = FMath::Lerp(A.PaintClouds, B.PaintClouds, T);
         return Out;
     }
 };
@@ -329,6 +331,7 @@ struct FLookLive
         Paint.Disc = DomeShown == 10 ? N.PaintDisc * (FMath::Max(0.f, 1.f - 1.5f * Mods.Cloud) * FMath::Clamp((N.Scene[E::SunUp] + 1.6f) / 1.2f, 0.f, 1.f)) : FLinearColor::Black;
         Paint.Stars = N.PaintStars * FMath::Max(0.f, 1.f - 1.4f * Mods.Cloud);
         Paint.Moon = N.PaintMoon * FMath::Max(0.f, 1.f - 1.2f * Mods.Cloud);
+        Paint.Clouds = N.PaintClouds * Clear;
         Paint.SunYaw = N.Scene[E::SunYaw] + 180.f;
         Paint.SunUp = N.Scene[E::SunUp];
     }

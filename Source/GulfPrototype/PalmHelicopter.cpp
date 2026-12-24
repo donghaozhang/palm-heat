@@ -2,7 +2,9 @@
 #include "PalmHeliFlight.h"
 #include "PalmSound.h"
 #include "GulfCharacter.h"
+#include "PalmCityState.h"
 #include "PalmController.h"
+#include "PalmPopulation.h"
 #include "PalmPortHud.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
@@ -823,6 +825,8 @@ void Explode(FHeliView& H, FPalmHeliState& S)
     }
     else UE_LOG(LogTemp, Warning, TEXT("PALM_HELI explosion=missing: the effects pack's explosion is not in the build"));
     PlayAt(H, TEXT("explosion_big"), Centre, 1.f);
+    PalmCity::Happened(&H.V, EPalmEvent::Blast, Centre, 1.f, &H.V);
+    if (APalmPopulation* const People = APalmPopulation::Find(H.V.GetWorld())) People->BroadcastAlarm(Centre);
     Soot(H, S);
     ACharacter* Pilot = H.Driver;
     bool bOut = false;

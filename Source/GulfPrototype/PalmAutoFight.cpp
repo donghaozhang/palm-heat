@@ -327,6 +327,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
         Wish.Quick = 7.f;
         const double Off = FMath::Max(.7, FMath::RadiansToDegrees(FMath::Atan(26. / FMath::Max(100., FVector::Dist(Eye, At)))));
         const bool bOnIt = Hero.IsAiming() && FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Yaw, To.Yaw)) < Off && FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Pitch, To.Pitch)) < Off * 1.6;
+        if (Hero.bIsCrouched) NextShot = Clock + .25;           // down there the gun points at the ground: he gets up first, and brings it up
         if (Gun == 3 || Gun == 4)
         {
             if (Clock < NextShot) Wish.bFire = Burst > 0;

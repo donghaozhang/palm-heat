@@ -1,4 +1,5 @@
 #include "PalmAutoCam.h"
+#include "PalmDirector.h"
 #include "GulfCharacter.h"
 #include "PalmVehicle.h"
 #include "Camera/CameraActor.h"
@@ -136,6 +137,12 @@ bool FPalmAutoCam::Goes(const AActor& Him, bool bDrives, float DeltaSeconds)
 
 void FPalmAutoCam::Back(APlayerController& PC)
 {
+    UPalmDirector::Leave(PC);
+    Home(PC);
+}
+
+void FPalmAutoCam::Home(APlayerController& PC)
+{
     if (Shot == EShot::Own) return;
     Shot = EShot::Own;
     if (AHUD* const Hud = PC.GetHUD()) Hud->bShowHUD = bHud;
@@ -147,6 +154,7 @@ void FPalmAutoCam::Back(APlayerController& PC)
 void FPalmAutoCam::Tick(APlayerController& PC, const AActor& Him, bool bDrives, bool bMay, float DeltaSeconds)
 {
     Clock += DeltaSeconds;
+    if (UPalmDirector::Follow(PC, Him, bDrives, bMay && CVarCamera.GetValueOnGameThread() != 0)) return Home(PC);
     if (!bMay || CVarCamera.GetValueOnGameThread() == 0 || (Shot != EShot::Own && PC.GetViewTarget() != Camera.Get()))
     {
         Back(PC);

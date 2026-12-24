@@ -93,6 +93,8 @@ TAutoConsoleVariable<int32> CVarWalkClose(TEXT("palm.Walk.Close"), 1,
     TEXT("The Beach City map: 1 = the people keep closer to the player: who is 125 m behind comes along already, may be put down 25 m from him where he does not see it, ")
     TEXT("or in his sight when it is so far off that he is a few dots high; after dark those of the beach walk the pavements. 0 = 150 m, 35 m, never in his sight, and the beach at all hours."));
 
+TAutoConsoleVariable<int32> CVarWalkGather(TEXT("palm.Walk.Gather"), 1,
+    TEXT("With palm.Walk.Close: 1 = who is out of sight and more than 75 m away (45 m when the picture jumps) is brought to the pavements where one looks; the figures of palm.FarCrowd fill the streets beyond. 0 = from 125 m on only."));
 TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
     TEXT("The Beach City map: 1 = people run to the side before the player's car reaches them, some of them too late; 0 = they walk on as if it were not there."));
 
@@ -564,7 +566,9 @@ void Follow(UWorld* World)
         GMoved = 0;
     }
 
+    const bool bGather = bClose && CVarWalkGather.GetValueOnGameThread() != 0;
     FVector Round = At + (PalmBeachWalk::Going(*Him) * 8.).GetClampedToMaxSize2D(kSight);
+    if (bGather && FVector::DistSquared2D(Round, At) < FMath::Square(2500.)) Round = At + PC->GetControlRotation().Vector().GetSafeNormal2D() * 2500.;
     if (bLens && bClose && FVector::DistSquared2D(Eye, At) > FMath::Square(1500.) && FVector::DistSquared2D(Eye, At) < FMath::Square(kRound))
     {
         const FVector Looks = Eye + Looking.Vector().GetSafeNormal2D() * 3000.;       // a camera beside him: they are wanted before it
@@ -572,7 +576,7 @@ void Follow(UWorld* World)
     }
     const bool bDots = bClose && bLens && Fov > 50.f && !PalmCity::Now(World).bFilmed;        // not through a sight, and not in a film
     const auto Shows = [PC, &Eye, bDots](const FVector& Body) { return !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
-    const double Left = bClose ? kLeftClose : kLeftBehind, Nearest = bClose ? kNearClose : kNearest;
+    const double Left = bGather ? (bCut ? 4500. : 7500.) : bClose ? kLeftClose : kLeftBehind, Nearest = bClose ? kNearClose : kNearest;
     const int32 Sand = KindFor(EPalmRole::Beachgoer);
     const auto BringOne = [&]
     {

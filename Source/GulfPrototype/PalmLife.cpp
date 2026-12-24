@@ -889,16 +889,16 @@ void UPalmLife::Tick(float DeltaSeconds)
 
 void UPalmLife::Report()
 {
-    int32 Sitting = 0, Near = 0, Holding = 0, Poses = 0, Benches = 0, Bad = 0;
+    int32 Sitting = 0, Near = 0, Holding = 0, Poses = 0, Benches = 0, Bad = 0, Own = 0;
     for (const FGuest& Each : Guests)
     {
         if (Each.Stage == EStage::Sits) ++Sitting;
         if (Each.Ped.IsValid() && FVector::DistSquared(Each.Ped->GetActorLocation(), Eyes) < FMath::Square(4000.)) ++Near;
     }
-    for (const FMan& Each : Men) { Holding += Each.Held.IsShown(); Poses += Each.Shown != EPalmPose::None; }
+    for (const FMan& Each : Men) { Holding += Each.Held.IsShown(); Poses += Each.Shown != EPalmPose::None; Own += Each.Scale != 1.f; }
     for (const FSeat& Each : Seats) { Benches += Each.bBench; Bad += Each.Known == 2; }
-    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE report seats=%d (benches %d, no use %d) people=%d guests=%d sitting=%d within_40m=%d invited=%d poses=%d hold_something=%d no_room=%d ms=%.3f most_ms=%.3f frames=%d"),
-        Seats.Num(), Benches, Bad, Men.Num(), Guests.Num(), Sitting, Near, Invited, Poses, Holding, NoRoom, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., FPlatformTime::ToMilliseconds64(MostCycles), Frames);
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE report seats=%d (benches %d, no use %d) people=%d guests=%d sitting=%d within_40m=%d invited=%d poses=%d hold_something=%d own_height=%d no_room=%d ms=%.3f most_ms=%.3f frames=%d"),
+        Seats.Num(), Benches, Bad, Men.Num(), Guests.Num(), Sitting, Near, Invited, Poses, Holding, Own, NoRoom, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., FPlatformTime::ToMilliseconds64(MostCycles), Frames);
     Cycles = MostCycles = 0;
     Frames = 0;
 }

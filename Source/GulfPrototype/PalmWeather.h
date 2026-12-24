@@ -9,6 +9,7 @@ struct FPalmLookMods;
 // The hours of the day. The evening of the start goes on to the sunset, the dusk, the night, the dawn and the day, and round again in 25 minutes,
 // without a black picture: PalmMapBeachLook mixes two presets of its ini, this says which two and how much of each. L goes to the next of them in
 // four seconds. What it knows (the hour, how dark it is, the rain) stands in PalmCityState for everybody else.
+// Showers come every six to ten minutes, make everything wet, and it dries slowly (PalmRain shows the drops).
 // palm.Weather 0 gives the look of the start back, and L its old way through the black. In a playtest the clock stands until palm.Weather.Clock 1.
 UCLASS()
 class GULFPROTOTYPE_API UPalmWeather : public UTickableWorldSubsystem
@@ -38,6 +39,17 @@ private:
     void LetGo(UWorld& World, const TCHAR* Why);
     void Show(UWorld& World, float DeltaTime, bool bAtOnce);
     void Tell(UWorld& World);
+    void Brew(UWorld& World, float DeltaTime, bool bClockRuns);
+    void Soak(UWorld& World, float Share);
+
+    enum class ESky : uint8 { Dry, Gathering, Raining, Easing };
+    ESky Sky = ESky::Dry;
+    float SkyLeft = 0.f, NextShower = 0.f;
+    float SoakShown = 0.f, TraceShown = -1.f, TraceWas = 0.f;
+    int32 RainAsked = -1;
+    struct FMultiplier { const TCHAR* Name; float Was; float Shown; };
+    FMultiplier Multipliers[2] = {{TEXT("r.Roughness.Max"), -1.f, -1.f}, {TEXT("r.DiffuseColor.Max"), -1.f, -1.f}};
+    void Multiply(int32 Which, float Share);        // of what the renderer had before; 1 gives it back
 
     bool bBegun = false, bPrepared = false, bActive = false, bMoved = false, bPlaytest = false;
     double At = 0.;                 // hours, from 17.6 of one day to 17.6 of the next, which is 41.6

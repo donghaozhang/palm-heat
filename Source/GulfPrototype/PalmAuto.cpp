@@ -82,7 +82,7 @@ void UPalmAuto::Go(EDoing To, const TCHAR* Why, double Seconds)
 {
     static const TCHAR* const Names[] = {TEXT("strolls"), TEXT("to-car"), TEXT("boards"), TEXT("drives"), TEXT("leaves"), TEXT("trouble"), TEXT("away"), TEXT("lies")};
     Doing = To;
-    if (To == EDoing::Strolls || To == EDoing::Trouble) bHasWay = bOnWay = false;       // where he strolled before may be a mile away
+    if (To == EDoing::Strolls || To == EDoing::Trouble) { bHasWay = bOnWay = false; LastWay = FVector::ZeroVector; }       // where he strolled before may be a mile away
     Began = Clock;
     Lasts = Seconds;
     Act = 0;
@@ -204,6 +204,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
         if (Clock > Began + (Hero->IsBoardWalking() || (Car.IsValid() && Car->IsBoarding()) ? 14. : 3.2))
         {
             if (Car.IsValid()) Bad.AddUnique(Car);
+            Jams.Add({Hero->GetActorLocation(), Clock});
             Fails(TEXT("no-way-in"));
             Go(EDoing::ToCar, TEXT("did not get in"));
         }
@@ -265,17 +266,17 @@ bool UPalmAuto::IsFree(const FVector& From, const FVector& Way, double Long) con
 
 bool UPalmAuto::SomeWay(const FVector& From, FVector& OutEnd) const
 {
-    double Most = 0.;
+    double Most = -1.e9;
     for (int32 I = 0; I < 12; ++I)
     {
         const FVector Way = FRotator(0., 30. * I + FMath::FRandRange(-12., 12.), 0.).Vector(), To = From + Way * 900.;
         if (!IsFree(From, Way, 760.)) continue;
         double Out = 0.;
         PalmBeachTraffic::OnCarriageway(To.X, To.Y, &Out);
-        const double Good = 1. + FMath::Min(Out, 400.) + FMath::FRandRange(0., 120.);
+        const double Good = FMath::Min(Out, 400.) + FMath::FRandRange(0., 120.) + 150. * FVector::DotProduct(Way, LastWay);        // on, rather than back
         if (Good > Most) { Most = Good; OutEnd = To; }
     }
-    return Most > 0.;
+    return Most > -1.e8;
 }
 
 // A step on the way to a place, round what stands before him. True: he is there.
@@ -366,12 +367,12 @@ void UPalmAuto::Stroll(float Dt)
             Near = FMath::ClosestPointOnSegment(P, Near, End);
             if (FVector::Dist2D(P, End) < 900.) Swap(Near, End);
         }
-        else if (Walked.Reset(); SomeWay(P, End)) Near = P;
+        else if (Walked.Reset(); SomeWay(P, End)) { Near = P; LastWay = (End - P).GetSafeNormal2D(); }
         else return Go(EDoing::ToCar, TEXT("no way to stroll"));
         bHasWay = true;
         bOnWay = false;
     }
-    Key(EKeys::LeftAlt, bOnWay);       // along the way he walks, to it he jogs
+    Key(EKeys::LeftAlt, bOnWay && !PalmBeachTraffic::OnCarriageway(P.X, P.Y));       // along the way he walks, to it and on the road he jogs
     if (Walk(bOnWay ? End : Near, 130., Dt))
     {
         if (bOnWay) bHasWay = false;
@@ -395,19 +396,53 @@ bool UPalmAuto::CanGo(const APalmVehicle& Ride) const
     return true;
 }
 
+int32 UPalmAuto::Before(const APalmVehicle& Ride) const
+{
+    const FTransform Frame(FRotator(0., Ride.GetActorRotation().Yaw, 0.), Ride.GetActorLocation());
+    int32 Count = 0;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Other = Each.Get();
+        if (!Other || Other == &Ride || Other->IsHidden() || Other->GetSpeedKmh() > 4.f) continue;
+        const FVector At = Frame.InverseTransformPosition(Other->GetActorLocation());
+        if (At.X > 0. && At.X < 1800. && FMath::Abs(At.Y) < 260.) ++Count;
+    }
+    return Count;
+}
+
+bool UPalmAuto::IsPassed(const APalmVehicle& Ride) const
+{
+    const FTransform Frame(FRotator(0., Ride.GetActorRotation().Yaw, 0.), Ride.GetActorLocation());
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Other = Each.Get();
+        if (!Other || Other == &Ride || Other->IsHidden() || FMath::Abs(Other->GetSignedSpeed()) < 150.f) continue;
+        const FVector At = Frame.InverseTransformPosition(Other->GetActorLocation());
+        const double Then = At.X + Frame.InverseTransformVectorNoScale(Other->GetActorForwardVector()).X * Other->GetSignedSpeed() * 2.5;
+        if (At.Y < 0. && At.Y > -700. && FMath::Min(At.X, Then) < 500. && FMath::Max(At.X, Then) > -500.) return true;
+    }
+    return false;
+}
+
+// The nearest one; but rather one a little further off than one in a jam, or where he has just been stuck.
 bool UPalmAuto::ChooseCar(double Within)
 {
     const FVector P = Hero->GetActorLocation();
-    double Least = Within;
+    double Least = UE_BIG_NUMBER;
     Car = nullptr;
+    Jams.RemoveAll([this](const FJam& Jam) { return Clock > Jam.When + 90.; });
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
     {
         APalmVehicle* const Ride = Each.Get();
         if (!Ride || Ride->IsHidden() || Ride->GetDriverCharacter() || Ride->GetVehicleKind() != EPalmVehicleKind::Car || Ride->GetSpeedKmh() > 1.f || IsPolice(*Ride)) continue;
         if (Bad.Contains(Each) || Ride->GetHullExtentOld().X > 330. || Ride->GetBodyDamage() > .6f) continue;
-        const double Away = FVector::Dist(P, Ride->GetActorLocation());
-        if (Away >= Least || !CanGo(*Ride)) continue;
-        Least = Away;
+        const FVector At = Ride->GetActorLocation();
+        const double Away = FVector::Dist(P, At);
+        if (Away >= Within || Away >= Least || !CanGo(*Ride)) continue;
+        double Cost = Away + 1500. * Before(*Ride);
+        for (const FJam& Jam : Jams) if (FVector::DistSquared2D(At, Jam.At) < 4500. * 4500.) { Cost += 4000.; break; }
+        if (Cost >= Least) continue;
+        Least = Cost;
         Car = Ride;
     }
     return Car.IsValid();
@@ -471,7 +506,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     }
     if (Doing == EDoing::Drives)
     {
-        if (Drive.GivesUp()) { Bad.AddUnique(&Ride); Fails(TEXT("at-the-wheel")); Go(EDoing::Leaves, TEXT("the car does not get on")); }
+        if (Drive.GivesUp()) { Bad.AddUnique(&Ride); Jams.Add({Ride.GetActorLocation(), Clock}); Fails(TEXT("at-the-wheel")); Go(EDoing::Leaves, TEXT("the car does not get on")); }
         else if (Clock > Began + Lasts && !bRides && !bPerson && !bStand && !bHaste && Drive.IsOnStraight())
         {
             // If it is time for trouble, where there is something to shoot at; not for ever, though.
@@ -480,7 +515,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         }
         return;
     }
-    if (bStand && Ride.GetSpeedKmh() < 3.f && Clock > PressedAt + 3.5) { PressedAt = Clock; Tap(EKeys::F); }
+    if (bStand && Ride.GetSpeedKmh() < 3.f && Clock > PressedAt + 3.5 && (bHaste || Clock > Began + 16. || !IsPassed(Ride))) { PressedAt = Clock; Tap(EKeys::F); }
 }
 
 // ---- trouble

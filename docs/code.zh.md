@@ -96,6 +96,7 @@ flowchart TD
 | `PalmLampThrift` | 省灯：地图自带的灯各有一个最远距离，快到头时淡出，再远就不画；白天这个距离减半。不投影子的灯并成一趟画。灯一盏没删，也没调暗。`palm.Map.LampThrift 0` 回到原样，`palm.Map.LampThrift.Together 0` 只是不并；日志看 `PALM_LAMPTHRIFT` |
 | `PalmPoseRate` | 街上的人几帧换一次姿势：看他在不在镜头里、离镜头多远、忙不忙。衣服不再自己每帧重算，十二米外的人换粗一级的模型（`palm.Pose.Coarse 0` 不换）。`palm.Pose 0` 回到只按距离，`palm.Pose.Report` 写一行 `PALM_POSE` |
 | `PalmRender` | 两个给人试的渲染开关，默认都照引擎原样：`palm.Render.Answers 2` 东西有没有被房子挡住，晚一帧再看答案；`palm.Render.Checks 0` 开发版不做逐步检查。来回量过，都没省到时间 |
+| `PalmWorkers` | 一帧里分着干活的线程开几条。引擎在 Mac 上不管有几个核，打包的游戏只开四条；这里改成快核的个数减二，M4 Pro 是八条。同一条路线量过：主线程每帧最多省 1.2 毫秒，大爆炸那几秒省 4 毫秒；别的时候慢在显卡，帧数没变。启动时加 `-PalmWorkers=4` 回到原样，玩的时候 `palm.Workers 数字` 换着比；日志看 `PALM_WORKERS` |
 | `PalmWarm` | 趁开场的黑幕还没拉开，把电影镜头的虚化和几盏小灯先画一遍，免得玩到一半第一次用时停一下；好处不大，没量出明显差别。`palm.Warm 0` 不做（开局时读）。玩的时候还有什么要现从硬盘读，日志写 `PALM_WARM late`。`palm.Warm.Stream` 限制一帧上传几张贴图，默认不限，量过没差别 |
 | `PalmTidy` | 挑时候清内存：黑场、暂停、站着不动时先清，打斗、被追、开得快的时候往后拖，最多拖四分钟。上次清扫不满 12 毫秒就不管。`palm.Tidy 0` 回到原样 |
 | `PalmFaceLight` | 背光时给近处的人脸补一盏弱光：跟着镜头走，只照十五米内的人；夜里只留一半（`palm.FaceLight.Night`）。`palm.FaceLight 0` 全程不亮 |

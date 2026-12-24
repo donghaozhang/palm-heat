@@ -9,6 +9,7 @@
 #include "PalmRoster.h"
 #include "PalmAuto.h"
 #include "PalmClips.h"
+#include "PalmDirector.h"
 #include "PalmSettings.h"
 #include "PalmSound.h"
 #include "PalmGroundFinish.h"
@@ -60,7 +61,7 @@ bool PalmTesterKey(const FInputKeyEventArgs& Params, const APawn* Pawn)
 {
     static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("PalmDevKeys"));
     // The walk, the houses, the clothes, the cameras. A key that is held down repeats itself and must not get past either.
-    static const TSet<FKey> Keys = {EKeys::K, EKeys::B, EKeys::O, EKeys::U, EKeys::J, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero,
+    static const TSet<FKey> Keys = {EKeys::B, EKeys::O, EKeys::U, EKeys::J, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero,
         EKeys::Hyphen, EKeys::Equals};
     if (bTesting || Params.Event == IE_Released) return false;
     return Keys.Contains(Params.Key) || (Params.Key == EKeys::H && !Cast<APalmVehicle>(Pawn));      // in a car H is the horn
@@ -246,6 +247,7 @@ void APalmController::ToggleOverlay() { if(Screen==EPalmScreen::Playing) bOverla
 void APalmController::NextMotionPlan()
 {
     if (Screen!=EPalmScreen::Playing) return;
+    if (UPalmDirector::Switch(*this) || !FParse::Param(FCommandLine::Get(),TEXT("PalmDevKeys"))) return;
     const FString Label=UPalmMotionLibrary::CyclePlan();
     AGulfCharacter* Hero=GetHero();
     if (Hero && !Label.IsEmpty()) Hero->Feedback(Label,4.f);

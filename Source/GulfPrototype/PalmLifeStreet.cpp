@@ -844,6 +844,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
         NextPass = Now + .25;
         Pass(Now);
     }
+    if (!bWalks) for (const FMan& Man : Men) if (Man.Ped.IsValid() && Man.Ped->Swerve != 0.f) Man.Ped->Swerve = 0.f;       // Pass is not there to end it
     Cheap(CVarCheap.GetValueOnGameThread() != 0);
     if (!Levels.IsEmpty() || Men.Num() < 8 || (!bCovered && Now < NextScene) || PalmCity::QuietFor(this) < 12.) return;
     NextScene = Now + .5;

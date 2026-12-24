@@ -108,7 +108,16 @@ void UPalmLife::AddSeat(UStaticMeshComponent& Part, const FTransform& Where, int
 void UPalmLife::LookForSeats(double Seconds)
 {
     if (Levels.IsEmpty()) return;
-    static const TArray<FName> Names = [] { TArray<FName> Out; for (const FChair& Each : Chairs) Out.Add(Each.Mesh); return Out; }();
+    // What a mesh is good for, by its name; each name is read once.
+    constexpr int32 DoorKind = 100;
+    static TMap<FName, int32> Kinds = [] { TMap<FName, int32> Out; for (int32 I = 0; I < UE_ARRAY_COUNT(Chairs); ++I) Out.Add(Chairs[I].Mesh, I); return Out; }();
+    const auto KindOf = [](FName Name)
+    {
+        if (const int32* const Known = Kinds.Find(Name)) return *Known;
+        const FString Text = Name.ToString();
+        const bool bDoor = Text.Contains(TEXT("ExampleDoor")) && !Text.Contains(TEXT("Glass")) && !Text.Contains(TEXT("Interior"));       // of the ground floor
+        return Kinds.Add(Name, bDoor ? DoorKind : INDEX_NONE);
+    };
     const double Until = FPlatformTime::Seconds() + Seconds;
     TInlineComponentArray<UStaticMeshComponent*> Parts;
     while (!Levels.IsEmpty())
@@ -131,11 +140,12 @@ void UPalmLife::LookForSeats(double Seconds)
             for (UStaticMeshComponent* const Part : Parts)
             {
                 const UStaticMesh* const Mesh = Part ? Part->GetStaticMesh() : nullptr;
-                const int32 Kind = Mesh ? Names.IndexOfByKey(Mesh->GetFName()) : INDEX_NONE;
+                const int32 Kind = Mesh ? KindOf(Mesh->GetFName()) : INDEX_NONE;
                 if (Kind == INDEX_NONE) continue;
                 bool bAgain = false;
                 Knows.Add(Part, &bAgain);
                 if (bAgain) continue;
+                if (Kind == DoorKind) { AddDoor(*Part); continue; }
                 if (const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(Part))
                 {
                     FTransform One;
@@ -149,7 +159,7 @@ void UPalmLife::LookForSeats(double Seconds)
     if (!bSeatsSaid && Seats.Num())
     {
         bSeatsSaid = true;
-        UE_LOG(LogTemp, Display, TEXT("PALM_LIFE seats=%d t=%.1f"), Seats.Num(), GetWorld()->GetTimeSeconds());
+        UE_LOG(LogTemp, Display, TEXT("PALM_LIFE seats=%d doors=%d t=%.1f"), Seats.Num(), Doors.Num(), GetWorld()->GetTimeSeconds());
     }
 }
 
@@ -185,6 +195,7 @@ bool UPalmLife::Check(FSeat& Seat) const
     Seat.At = Place;
     Seat.Height = float(Height);
     Seat.TableZ = Table;
+    Seat.bRoof = Roofed(Place);
     Seat.Known = 1;
     return true;
 }
@@ -206,7 +217,7 @@ int32 UPalmLife::BestSeat(const FVector& At, const FVector& Ahead, double Least,
     for (int32 I = 0; I < Seats.Num(); ++I)
     {
         const FSeat& Seat = Seats[I];
-        if (Seat.bTaken || Seat.Known == 2 || (Bench != INDEX_NONE && Seat.bBench != (Bench != 0))) continue;
+        if (Seat.bTaken || Seat.Known == 2 || (bRains && Seat.Known == 1 && !Seat.bRoof) || (Bench != INDEX_NONE && Seat.bBench != (Bench != 0))) continue;
         const double Far = FVector::Dist2D(Seat.At, Ahead);
         double Score = Far + (I * 7919 % 977) * .8;
         if (Far > Most || Score - 2600. >= BestScore || FVector::DistSquared2D(Seat.At, At) < FMath::Square(Least) || FMath::Abs(Seat.At.Z - At.Z) > 900. || Not.Contains(I) || !Stands(Seat)) continue;
@@ -256,7 +267,7 @@ UPalmLife::FMan& UPalmLife::Meet(APalmPed& Ped, bool bGuest)
     if (Ped.GetRole() == EPalmRole::Waiter && !bGuest) Man.bServes = Waiters++ % 5 == 2;
     if (Ped.GetRole() == EPalmRole::Resident || Ped.GetRole() == EPalmRole::Beachgoer)
         if (Man.Hash % 4 == 1) Man.Carries = (Man.Hash >> 4) % 5 < 3 ? EPalmProp::Cup : EPalmProp::IceCream;
-    if (bHeights) Measure(Man);
+    if (bHeights || bRains) Measure(Man);
     return Man;
 }
 
@@ -269,7 +280,8 @@ void UPalmLife::Measure(FMan& Man)
     const float U = (Man.Hash >> 12) % 101 / 100.f;
     Man.Scale = !bHeights ? 1.f : Ped->GetRosterIndex() < 40 ? FMath::Lerp(.95f, 1.04f, U) : FMath::Lerp(.92f, 1.f, U);
     Ped->GetMesh()->SetRelativeScale3D(FVector(Man.Scale));
-    Ped->Pace = bHeights ? FMath::Lerp(.82f, 1.14f, (Man.Hash >> 20) % 101 / 100.f) : 1.f;
+    Ped->Pace = Man.bJogs ? 1.7f : bHeights ? FMath::Lerp(.82f, 1.14f, (Man.Hash >> 20) % 101 / 100.f) : 1.f;
+    if (bRains && Man.Hash % 10 >= 4) Ped->Pace *= 1.28f;       // the others have an umbrella
 }
 
 void UPalmLife::Mend()
@@ -304,11 +316,14 @@ void UPalmLife::MeetAll()
 void UPalmLife::Alone(double Now)
 {
     Quarter = (Quarter + 1) % 4;
+    static const IConsoleVariable* const Minds = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Mind"));
+    const bool bMinds = Minds && Minds->GetInt() != 0;
+    const UPalmReact* const React = UPalmReact::Of(GetWorld());
     for (int32 I = Quarter; I < Men.Num(); I += 4)
     {
         FMan& Man = Men[I];
         APalmPed* const Ped = Man.Ped.Get();
-        if (!Ped || Ped->IsOfficer() || GuestOf(Ped)) continue;
+        if (!Ped || Ped->IsOfficer() || GuestOf(Ped) || Man.Job != EJob::None) continue;
         const bool bCalm = Ped->IsAvailable() && !Ped->IsHidden() && Ped->FleeLeft <= 0.f && !Ped->bAsked && !Ped->bChasing && !Ped->IsTaken();
         if (!bCalm || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(7000.)) { Man.Pose = EPalmPose::None; Man.Leg = Ped->Leg; continue; }
         const bool bStill = Ped->GetVelocity().SizeSquared2D() < 100.;
@@ -321,7 +336,14 @@ void UPalmLife::Alone(double Now)
             continue;
         }
         if (Man.bServes) { Man.Pose = EPalmPose::Tray; continue; }
-        const EPalmPose Else = Man.Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+        const EPalmPose Else = bRains ? (Man.Hash % 10 < 4 ? EPalmPose::Umbrella : EPalmPose::None) : Man.bJogs ? EPalmPose::None : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+        if (bMinds && bStill && React && React->IsOnlooker(*Ped))
+        {
+            const uint32 Does = (Man.Hash >> 6) % 10;
+            Man.Pose = Does < 4 ? EPalmPose::Photo : Does < 7 ? EPalmPose::Crossed : Does < 8 ? EPalmPose::Hips : EPalmPose::None;
+            Man.Leg = Ped->Leg;
+            continue;
+        }
         if (Ped->bFollowing || Ped->ReplyState != APalmPed::EReplyState::None) { Man.Pose = Else; continue; }
 
         const bool bStopped = Ped->Phase > 0.f && bStill, bNew = Man.Leg != Ped->Leg;
@@ -338,9 +360,9 @@ void UPalmLife::Alone(double Now)
         Man.Leg = Ped->Leg;
         const uint32 Dice = HashCombineFast(Man.Hash, GetTypeHash(Ped->Leg));
         Man.Pose = Else;
-        if (Man.Carries != EPalmProp::None || Dice % 100 > 58) continue;
+        if (bRains || Man.Carries != EPalmProp::None || Dice % 100 > (Man.bJogs ? 30u : 58u)) continue;
         static constexpr EPalmPose Ways[] = {EPalmPose::Read, EPalmPose::Photo, EPalmPose::Crossed, EPalmPose::Photo, EPalmPose::Hips, EPalmPose::Read, EPalmPose::Crossed};
-        Man.Pose = Ways[(Dice >> 8) % UE_ARRAY_COUNT(Ways)];
+        Man.Pose = Man.bJogs ? EPalmPose::Hips : Ways[(Dice >> 8) % UE_ARRAY_COUNT(Ways)];       // who jogs is out of breath
         Ped->Phase = 8.f + (Dice >> 16) % 11;
         if (Man.Pose != EPalmPose::Photo) continue;
         Ped->Faces = Ped->GetActorLocation() + FVector(5000., 1500. - 3000. * Man.Seed, 0.);       // the sea
@@ -357,6 +379,7 @@ void UPalmLife::Hold(APalmPed& Ped)
     Ped.FacesFor = 0.f;
     UCharacterMovementComponent* const Move = Ped.GetCharacterMovement();
     Move->StopMovementImmediately();
+    Move->StopActiveMovement();
     Move->DisableMovement();
     Move->SetComponentTickEnabled(false);
     if (Ped.Outfit) Ped.Outfit->SetBoundsScale(1.35f);
@@ -426,10 +449,17 @@ void UPalmLife::Drop(const APalmPed& Ped)
     Guests.RemoveAtSwap(int32(Old - Guests.GetData()));
 }
 
-// More guests were invited than the switches want now: with 0 all go at once, else one a frame, rather one whom nobody sees. Who rides in a cab goes after that.
+// More guests were invited than the switches and the hour want now: with 0 all go at once, else one now and then whom nobody sees. Who rides in a cab goes after that.
 void UPalmLife::Thin(int32 Want)
 {
+    const bool bUnseen = Want > 0;
     if (Want <= 0) Looks.Reset();
+    if (Invited <= Want) return;
+    if (bUnseen)
+    {
+        if (GetWorld()->GetTimeSeconds() < NextThin) return;
+        NextThin = GetWorld()->GetTimeSeconds() + .5;
+    }
     while (Invited > Want)
     {
         int32 Which = INDEX_NONE;
@@ -437,14 +467,16 @@ void UPalmLife::Thin(int32 Want)
         {
             const APalmPed* const Ped = Men[I].Ped.Get();
             if (!Men[I].bGuest || (Ped && Ped->bAsked)) continue;
-            Which = I;
-            if (Want <= 0 || !Ped || !PalmBeachWalk::InSight(GetWorld(), Ped->GetActorLocation())) break;
+            const bool bGood = Want <= 0 || !Ped || Hidden(Ped->GetActorLocation());
+            if (bGood || !bUnseen) Which = I;
+            if (bGood) break;
         }
         if (Which == INDEX_NONE) return;
         Men[Which].Held.Destroy();
         if (APalmPed* const Ped = Men[Which].Ped.Get())
         {
             Drop(*Ped);
+            Quit(*Ped, false);
             Ped->Destroy();
         }
         Men.RemoveAtSwap(Which);
@@ -492,14 +524,15 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
         Turn = (Turn + 1) % Men.Num();
         FMan& Man = Men[Turn];
         APalmPed* const Ped = Man.Ped.Get();
-        if (!Ped || Man.bServes || (!Man.bGuest && Ped->GetRole() != EPalmRole::Waiter) || Now < Man.NotBefore || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bAsked || Ped->bFollowing ||
+        if (!Ped || Man.bServes || Man.Job != EJob::None || (!Man.bGuest && Ped->GetRole() != EPalmRole::Waiter) || Now < Man.NotBefore || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bAsked || Ped->bFollowing ||
             Ped->FleeLeft > 0.f || Ped->ReplyState != APalmPed::EReplyState::None) continue;
         const FVector P = Ped->GetActorLocation();
         const FGuest* const Guest = GuestOf(Ped);
+        if (Man.bGuest && !Guest && Scenes.Num() && Standing(true) * 100 < Invited * 45 && !bCovered) continue;       // the groups in the street want him
         const double Behind = FMath::Min(FVector::Dist2D(P, At), FVector::Dist2D(P, Ahead));
         if (Guest && (Guest->Stage != EStage::Sits || Behind < Forgotten)) continue;
         ++Looked;
-        const bool bSeen = !bCovered && PalmBeachWalk::InSight(GetWorld(), P);
+        const bool bSeen = !bCovered && !Hidden(P);
         if (bSeen && Guest) continue;
         const int32 Had = Left;
         TArray<int32, TInlineAllocator<16>> Not;
@@ -510,10 +543,10 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
             if (Which == INDEX_NONE) break;
             Not.Add(Which);
             FSeat& Seat = Seats[Which];
-            if (!Check(Seat)) continue;
+            if (!Check(Seat) || (bRains && !Seat.bRoof)) continue;
             if (!bSeen)
             {
-                if (!bCovered && PalmBeachWalk::InSight(GetWorld(), Seat.At + FVector(0., 0., HalfBody))) continue;
+                if (!bCovered && !Hidden(Seat.At + FVector(0., 0., HalfBody))) continue;
                 Put(*Ped, Which, Now);
                 --Left;
                 break;
@@ -555,7 +588,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
 // Guests on top of the people of the street, rather women: the street has too few. One at a time, and only when his looks are in memory.
 bool UPalmLife::Invite(const FVector& At, const FVector& Ahead, bool bCovered, double Now)
 {
-    if (Invited >= FMath::Clamp(CVarExtra.GetValueOnGameThread(), 0, 16) || Now < NextGuest) return false;
+    if (Invited >= Wanted() || Now < NextGuest) return false;
     if (!People.IsValid()) People = APalmPopulation::Find(GetWorld());
     if (!People.IsValid() || People->GetPedCount() < 4) return false;
     NextGuest = Now + (bCovered ? 0. : .5);
@@ -566,7 +599,7 @@ bool UPalmLife::Invite(const FVector& At, const FVector& Ahead, bool bCovered, d
     int32 Preset = INDEX_NONE, Wish = INDEX_NONE;
     for (int32 K = 0; K < 20 && Preset == INDEX_NONE; ++K)
     {
-        const int32 Each = Invited % 4 == 3 ? (Invited * 7 + K * 3 + 5) % 40 : 40 + (Invited * 7 + K * 3 + 2) % 20;
+        const int32 Each = Invited % 4 == 3 || (Invited > 5 && Invited % 2 == 1) ? (Invited * 7 + K * 3 + 5) % 40 : 40 + (Invited * 7 + K * 3 + 2) % 20;
         const FGulfPreset* const Look = Roster->GetConfiguredPreset(Each);
         if (!Look || Look->Asset.IsNull()) continue;
         if (Look->Asset.IsValid()) Preset = Each;
@@ -577,6 +610,19 @@ bool UPalmLife::Invite(const FVector& At, const FVector& Ahead, bool bCovered, d
         if (Wish != INDEX_NONE && (!Looks.IsValid() || Looks->HasLoadCompleted())) Looks = UAssetManager::GetStreamableManager().RequestAsyncLoad(Roster->GetConfiguredPreset(Wish)->Asset.ToSoftObjectPath());
         return false;
     }
+    // One of the groups that stand somewhere, if there is a place left; else a chair.
+    if (Standing(true) < (Invited + 1) * 6 / 10)
+        if (FPlace* const Place = OpenPlace(bCovered); Place && (bCovered || Hidden(Place->At + FVector(0., 0., HalfBody))))
+            if (APalmPed* const Ped = People->Invite(Preset, EPalmRole::Resident, Place->At + FVector(0., 0., HalfBody + 2.), Way(Place->Yaw)))
+            {
+                ++Invited;
+                Looks.Reset();
+                PalmCity::Did(TEXT("street guest"));
+                FMan& Man = Meet(*Ped, true);
+                Man.Carries = Man.Hash % 3 == 0 ? EPalmProp::Cup : EPalmProp::None;
+                Enter(Man, *Place, true, Now);
+                return true;
+            }
     TArray<int32, TInlineAllocator<16>> Not;
     for (int32 Try = 0; Try < (bCovered ? 12 : 3); ++Try)
     {
@@ -584,7 +630,7 @@ bool UPalmLife::Invite(const FVector& At, const FVector& Ahead, bool bCovered, d
         if (Which == INDEX_NONE) return false;
         Not.Add(Which);
         FSeat& Seat = Seats[Which];
-        if (!Check(Seat) || (!bCovered && PalmBeachWalk::InSight(GetWorld(), Seat.At + FVector(0., 0., HalfBody)))) continue;
+        if (!Check(Seat) || (bRains && !Seat.bRoof) || (!bCovered && !Hidden(Seat.At + FVector(0., 0., HalfBody)))) continue;
         APalmPed* const Ped = People->Invite(Preset, EPalmRole::Resident, Seat.At + FVector(0., 0., HalfBody), Way(Seat.Yaw));
         if (!Ped) return false;
         ++Invited;
@@ -663,12 +709,13 @@ void UPalmLife::Keep(double Now)
         case EStage::Sits:
         {
             if (!bUpset && Ped->ReplyState == APalmPed::EReplyState::None) Ped->Phase = 1.e6f;
-            const bool bGone = !Stands(*Seat);
+            const bool bGone = !Stands(*Seat), bWet = bRains && !Seat->bRoof;
             bool bLeaves = false;
+            if (bWet) Guest.Until = FMath::Min(Guest.Until, Now + 2. + (Man ? Man->Seed : .5f) * 9.);
             if (Now > Guest.Until && !bUpset)
             {
                 // It is time, but only for who has his own way and is near enough for somebody to see it.
-                bLeaves = Man && !Man->bGuest && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(6000.) && Ped->ReplyState == APalmPed::EReplyState::None;
+                bLeaves = Man && (bWet || (!Man->bGuest && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(6000.))) && Ped->ReplyState == APalmPed::EReplyState::None;
                 if (!bLeaves) Guest.Until = Now + 20.;
             }
             if ((!bUpset && !bGone && !bLeaves) || MayRise <= 0) break;
@@ -695,7 +742,7 @@ void UPalmLife::Keep(double Now)
             Guest.YawFrom = float(Ped->GetActorRotation().Yaw);
             const FVector Out = bUpset ? Ped->Goal - Guest.From : Spot - Guest.From;
             Guest.YawTo = Guest.YawFrom + (Out.IsNearlyZero(5.) ? 0.f : float(FMath::FindDeltaAngleDegrees(double(Guest.YawFrom), Out.Rotation().Yaw))) * (bUpset ? .7f : .4f);
-            UE_LOG(LogTemp, Display, TEXT("PALM_LIFE gets up %d why=%s t=%.1f"), Ped->GetRosterIndex(), Ped->FleeLeft > 0.f ? TEXT("fright") : bGone ? TEXT("the chair is gone") : bUpset ? TEXT("called") : TEXT("time"), Now);
+            UE_LOG(LogTemp, Display, TEXT("PALM_LIFE gets up %d why=%s t=%.1f"), Ped->GetRosterIndex(), Ped->FleeLeft > 0.f ? TEXT("fright") : bGone ? TEXT("the chair is gone") : bUpset ? TEXT("called") : bWet ? TEXT("rain") : TEXT("time"), Now);
             break;
         }
 
@@ -778,6 +825,7 @@ void UPalmLife::Show(double Now, bool bPoses)
 // Switched off: everybody as he was.
 void UPalmLife::Leave()
 {
+    StreetOver();
     for (int32 I = Guests.Num() - 1; I >= 0; --I)
     {
         FGuest& Guest = Guests[I];
@@ -843,12 +891,18 @@ void UPalmLife::Tick(float DeltaSeconds)
         for (FMan& Man : Men) Measure(Man);
     }
     const bool bSeats = bPoses && CVarSeats.GetValueOnGameThread() != 0;
-    Thin(bSeats ? FMath::Clamp(CVarExtra.GetValueOnGameThread(), 0, 16) : 0);
+    const FVector At = Him->GetActorLocation(), Speed = Him->GetVelocity();
+    const FVector Ahead = At + (Speed.SizeSquared2D() > FMath::Square(600.) ? (Speed * 6.).GetClampedToMaxSize2D(14000.) : PC->GetControlRotation().Vector().GetSafeNormal2D() * 1500.);
+    Weigh(Now);
+    const int32 Want = bSeats ? Wanted() : 0;
+    Thin(Want);
     if (Now >= NextThought || bCovered)
     {
         NextThought = Now + .0625;
         if (bCovered || Quarter == 3) MeetAll();
         Alone(Now);
+        if (bPoses) Street(At, Ahead, bCovered, Now);
+        else StreetOver();
     }
     if (!bSeats)
     {
@@ -869,8 +923,6 @@ void UPalmLife::Tick(float DeltaSeconds)
     else if ((Now >= NextSeat || bCovered) && Levels.IsEmpty() && Seats.Num() && Men.Num())
     {
         NextSeat = Now + .5;
-        const FVector At = Him->GetActorLocation(), Speed = Him->GetVelocity();
-        const FVector Ahead = At + (Speed.SizeSquared2D() > FMath::Square(600.) ? (Speed * 6.).GetClampedToMaxSize2D(14000.) : PC->GetControlRotation().Vector().GetSafeNormal2D() * 1500.);
         if (!Invite(At, Ahead, bCovered, Now)) Fill(At, Ahead, bCovered, Now);
     }
     Keep(Now);
@@ -901,6 +953,7 @@ void UPalmLife::Report()
         Seats.Num(), Benches, Bad, Men.Num(), Guests.Num(), Sitting, Near, Invited, Poses, Holding, Own, NoRoom, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., FPlatformTime::ToMilliseconds64(MostCycles), Frames);
     Cycles = MostCycles = 0;
     Frames = 0;
+    ReportStreet();
 }
 
 void UPalmLife::Film(const FString& What)
@@ -916,7 +969,9 @@ void UPalmLife::Film(const FString& What)
     const FVector Here = PC->GetPawn()->GetActorLocation();
     const bool bBench = What == TEXT("bench"), bTable = What == TEXT("cafe");
     TArray<const APalmPed*, TInlineAllocator<8>> Who;
-    if (bTable || bBench)
+    bFilmGoes = false;
+    if (FilmStreet(What, Who, Now)) {}
+    else if (bTable || bBench)
     {
         const auto Table = [this, &Here, bBench]
         {
@@ -1003,7 +1058,7 @@ void UPalmLife::Film(const FString& What)
     for (const APalmPed* const Each : Who) Middle += Each->GetActorLocation() / Who.Num();
     const bool bSit = Who[0]->bSits;
     Middle.Z += bSit ? 8. : 38.;
-    const double Far = bSit ? 400. + 40. * Who.Num() : 340.;
+    const double Far = bSit ? 400. + 40. * Who.Num() : 340. + 45. * (Who.Num() - 1);
     FVector From = Middle + FVector(Far, 0., 20.);
     double Best = -1.e6;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLifeFilm), false);
@@ -1015,8 +1070,8 @@ void UPalmLife::Film(const FString& What)
         for (const APalmPed* const Each : Who)
         {
             const FVector Face = Each->GetActorLocation() + FVector(0., 0., bSit ? 32. : 66.);
-            const double Shows = FVector::DotProduct(Each->GetActorForwardVector(), Side);
-            Score += (Shows > .93 ? .75 : Shows) / Who.Num();       // a little from the side rather than straight on
+            const double Shows = FVector::DotProduct(Each->GetActorForwardVector(), Side) + (bFilmGoes && I % 2 ? .04 : 0.);
+            Score += (Shows > .93 ? .75 : Shows) * (Each == Who[0] && What == TEXT("busker") ? 4. : 1.) / Who.Num();       // a little from the side rather than straight on
             if (World->LineTraceTestByChannel(Spot, Face, ECC_Visibility, Query)) Score -= 3. / Who.Num();
         }
         if (World->OverlapAnyTestByObjectType(Spot, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(30.f), Query)) Score -= 4.;
@@ -1040,13 +1095,19 @@ void UPalmLife::Roll(double Now, float DeltaSeconds)
     if (!Made) return;
     if (const APalmPed* const Ped = Subject.Get()) FilmAt = FMath::VInterpTo(FilmAt, Ped->GetActorLocation() + FVector(0., 0., Ped->bSits ? 8. : 38.), DeltaSeconds, 5.f);
     const FVector P = Made->GetActorLocation(), To = FilmAt - P;
+    if (const APalmPed* const Ped = bFilmGoes ? Subject.Get() : nullptr)       // it goes along with him
+    {
+        const FVector Goes = P + Ped->GetVelocity().GetSafeNormal2D() * (FMath::Min(Ped->GetVelocity().Size2D(), 270.) * DeltaSeconds);
+        Made->SetActorLocationAndRotation(Goes, (FilmAt - Goes).Rotation());
+        return;
+    }
     const double Pushes = 9. * FMath::SmoothStep(0., 1.5, Now - FilmBegan);
     Made->SetActorLocationAndRotation(To.Size() > 240. ? P + To.GetSafeNormal2D() * (Pushes * DeltaSeconds) : P, To.Rotation());
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmLifeReport(TEXT("palm.Life.Report"), TEXT("One line: chairs, who sits, who holds something, and what it has cost a frame since the last report."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (UPalmLife* const Life = UPalmLife::Of(World)) Life->Report(); }));
-static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray: a camera before the nearest who do that. Without a word, or off: his own camera again."),
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|duck: a camera before the nearest who do that. Without a word, or off: his own camera again."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmLife* const Life = UPalmLife::Of(World);

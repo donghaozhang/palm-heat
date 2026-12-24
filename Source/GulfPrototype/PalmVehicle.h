@@ -113,6 +113,9 @@ private:
     friend struct FPalmBeachCar;
     TSharedPtr<struct FPalmBeachCarState> BeachCar;
 
+    friend struct FPalmRide;
+    TSharedPtr<struct FPalmRideState> Ride;
+
     friend struct FPalmBoardNewB;
 
     UPROPERTY() TObjectPtr<UBoxComponent> Hull;

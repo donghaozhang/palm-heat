@@ -397,9 +397,15 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     FVector At = Place(Its, Base, Yaw, Part);
     FCollisionQueryParams Query = Without(Who);
     FHitResult Hit;
-    const bool bTwo = bCutting && Its.Mix > 0.f && !Him.Mate.IsZero();
-    if (const AActor* const With = bTwo ? Him.With.Get() : nullptr) Query.AddIgnoredActor(With);
-    const FVector Goal = bTwo ? FMath::Lerp(Heart, Him.Mate, double(Its.Mix)) : Heart;
+    if (bFirst) Fellow = Him.With;
+    if (const AActor* const With = bCutting && Its.Mix > 0.f ? Fellow.Get() : nullptr)
+    {
+        if (Him.With == Fellow && !Him.Mate.IsZero()) FellowOff = Him.Mate - With->GetActorLocation();
+        FellowAt = With->GetActorLocation() + FellowOff;
+        Query.AddIgnoredActor(With);
+    }
+    const bool bTwo = bCutting && Its.Mix > 0.f && !FellowAt.IsZero();
+    const FVector Goal = bTwo ? FMath::Lerp(Heart, FellowAt, double(Its.Mix)) : Heart;
 
     if (!Its.bWorld)
     {
@@ -480,8 +486,8 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     else if (bTwo)
     {
         // Room before a face, on the side of the other one.
-        const FVector Other = (Its.Mix > .5f ? Heart - Him.Mate : Him.Mate - Heart).GetSafeNormal2D();
-        To = Goal + Other * FMath::Abs(Its.Mix - .5) * .36 * Away * FMath::Tan(FMath::DegreesToRadians(Fov * .5)) + FVector(0., 0., FMath::Lerp(Its.LookFrom.Z, Its.LookTo.Z, Along(Its, Part)));
+        const FVector Room = (Its.Mix > .5f ? Heart - FellowAt : FellowAt - Heart).GetSafeNormal2D();
+        To = Goal + Room * FMath::Abs(Its.Mix - .5) * .36 * Away * FMath::Tan(FMath::DegreesToRadians(Fov * .5)) + FVector(0., 0., FMath::Lerp(Its.LookFrom.Z, Its.LookTo.Z, Along(Its, Part)));
     }
     else if (!Its.LookFrom.IsZero()) To = Base + Turned(Yaw, FMath::Lerp(Its.LookFrom, Its.LookTo, Along(Its, Part)));
     else if (Its.Ahead > 0.f) To = Heart + Turned(Yaw, FVector(Its.Ahead, 0., 0.));

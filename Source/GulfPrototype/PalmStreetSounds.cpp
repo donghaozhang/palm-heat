@@ -7,6 +7,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCitySound.h"
 #include "PalmCityState.h"
 #include "PalmMapBeachMM.h"
 #include "PalmPed.h"
@@ -110,7 +111,7 @@ void UPalmStreetSounds::Soon(const TCHAR* Name, const FVector& At, float Volume,
     New.Due = GetWorld()->GetTimeSeconds() + In;
     New.Name = Name;
     New.At = At;
-    New.Volume = Volume * PalmSettings::Ambience();
+    New.Volume = FMath::Min(1.f, Volume * UPalmCitySound::Lift()) * PalmSettings::Ambience();
     New.Pitch = Pitch;
     New.Reach = Reach;
 }
@@ -147,7 +148,8 @@ void UPalmStreetSounds::Thunder(double Time)
         if (Rolls[I].Due > Time) continue;
         const FRoll One = Rolls[I];
         Rolls.RemoveAtSwap(I);
-        const float Loud = FMath::Lerp(.95f, .42f, One.Far) * One.Power * FMath::Max(.35f, PalmSettings::Ambience());
+        // The recordings of a near one are eight decibels louder than the one made here: both end up a little under a rifle.
+        const float Loud = FMath::Lerp(Has(One.Far < .55f ? TEXT("thunder_near") : TEXT("thunder_far")) ? .7f : .95f, .45f, One.Far) * One.Power * FMath::Max(.35f, PalmSettings::Ambience());
         const TCHAR* const Name = One.Far < .55f ? TEXT("thunder_near") : TEXT("thunder_far");
         if (Has(Name))
         {
@@ -451,7 +453,7 @@ bool UPalmStreetSounds::Event(const FString& What)
         Boat.Sound = UPalmSound::Take(this, TEXT("sea_speedboat"));
         Boat.Name = TEXT("sea_speedboat");
         Boat.At = Ear + FVector(3000., FMath::FRandRange(-2500., 2500.), 0.);
-        Boat.Volume = (bSea ? .22f : bSand ? .15f : .05f) * PalmSettings::Ambience();
+        Boat.Volume = (bSea ? .22f : bSand ? .15f : .05f) * UPalmCitySound::Lift() * PalmSettings::Ambience();
         Boat.Pitch = FMath::FRandRange(.9f, 1.02f);
         Boat.Reach = UPalmSound::Street;
         if (UPalmSound* const Sound = UPalmSound::Of(this)) Sound->Emit(Boat, Sky, Few);

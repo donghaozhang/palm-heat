@@ -1,8 +1,11 @@
 // How many threads share the work of a frame. No header: nothing else needs to know.
 //
-// On a Mac the engine starts a packaged game with four of them, however many cores the machine has (MaxGameThreads in GenericPlatformMisc.cpp). On an
-// M4 Pro those four were busy for more than four fifths of the time, and the thread that prepares the picture stood waiting for them: for what can be
-// seen, for what throws a shadow, for the lists of what is drawn. The editor starts one for nearly every core, so there nobody notices.
+// On a Mac the engine starts a packaged game with four of them, however many cores the machine has (MaxGameThreads in GenericPlatformMisc.cpp). The
+// editor starts one for nearly every core. Here it is the number of fast cores without two: eight on an M4 Pro.
+//
+// Measured there, the same round with four and with eight: the game thread needs up to 1.2 ms less a frame, and 4 ms less in the five seconds of a big
+// explosion. The picture comes no sooner where everybody waits for the graphics card, and that is nearly everywhere: the average stays what it was.
+// Ten and thirteen were no better than eight.
 //
 // They are started again, more of them, as soon as the engine has started its own: there is no work for them yet, so nothing can be waiting for them.
 // -PalmWorkers=4 leaves it as the engine does it. palm.Workers tries another number while the game runs, to compare them in one place.

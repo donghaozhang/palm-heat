@@ -544,7 +544,7 @@ const TArray<FBeat>& Beats()
 }
 
 // ---- The streets the table does not know. Along the pavement of each lane without a way of the table a box of the size of a walker's way is tried every two metres, and what is
-// free over fifteen metres and more becomes a way like those of the table. Twice, for the new lamps and shops of those streets are put up in the meantime.
+// free over fifteen metres and more becomes a way like those of the table. Twice everywhere, and then once a minute where he is, for the lamps and shops of those streets are put up while he plays.
 
 constexpr double kMoreStep = 200., kMoreHalf = 75., kMoreShort = 1500.;
 constexpr double kMoreOut[] = {955., 865., 1040., 780.};       // from the middle of the lane, the usual place first
@@ -571,7 +571,7 @@ bool HasWays(const FVector& At)
     return false;
 }
 
-void Measure(UWorld* World, double Now)
+void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
 {
     if (CVarWalkWest.GetValueOnGameThread() == 0 || !PalmBeachTraffic::Active())
     {
@@ -581,11 +581,12 @@ void Measure(UWorld* World, double Now)
         GMeasure = FMeasure();
         return;
     }
-    if (GMeasure.Round >= 2 || Now < GMeasure.Next) return;
+    if (Now < GMeasure.Next) return;
+    const bool bAgain = GMeasure.Round >= 2;
     const int32 Lanes = PalmBeachTraffic::LaneCount();
     if (GMore.IsEmpty()) GMore.SetNumZeroed(Lanes * kMoreEach);
     const float Floor = PalmBeachTraffic::RoadZ() + 15.f;
-    for (int32 Left = 3; Left > 0; --Left)
+    for (int32 Left = bAgain ? 1 : 3; Left > 0; --Left)
     {
         if (GMeasure.Lane >= Lanes)
         {
@@ -599,11 +600,11 @@ void Measure(UWorld* World, double Now)
                 Long += FVector2D::Distance(FVector2D(S.X0, S.Y0), FVector2D(S.X1, S.Y1));
                 GMoreBeats.Append(Cut(S, 4500.));
             }
-            UE_LOG(LogTemp, Display, TEXT("PALM_WALK west round=%d streets_without_ways=%d ways=%d metres=%.0f t=%.1f"), GMeasure.Round + 1, GMeasure.Streets, Ways, Long / 100., Now);
-            const int32 Done = GMeasure.Round + 1;
+            if (!bAgain) UE_LOG(LogTemp, Display, TEXT("PALM_WALK west round=%d streets_without_ways=%d ways=%d metres=%.0f t=%.1f"), GMeasure.Round + 1, GMeasure.Streets, Ways, Long / 100., Now);
+            const int32 Done = FMath::Min(2, GMeasure.Round + 1);
             GMeasure = FMeasure();
             GMeasure.Round = Done;
-            GMeasure.Next = Now + 45.;
+            GMeasure.Next = Now + (bAgain ? 60. : 45.);
             return;
         }
         const ph::traffic::GraphLane& Lane = PalmBeachTraffic::Lane(GMeasure.Lane);
@@ -615,6 +616,7 @@ void Measure(UWorld* World, double Now)
         if (GMeasure.Out == 0 && GMeasure.Step == 0)
         {
             const FVector Side = A + Right * kMoreOut[0];
+            if (bAgain && (!Hero || FVector::DistSquared2D(Hero->GetActorLocation(), (A + B) * .5) > FMath::Square(Whole * .5 + 15000.))) { NextLane(); continue; }
             if (Whole < 3000. || HasWays(Side + Way * Whole * .25) || HasWays(Side + Way * Whole * .5) || HasWays(Side + Way * Whole * .75)) { NextLane(); continue; }
             ++GMeasure.Streets;
         }
@@ -1332,7 +1334,7 @@ void PalmBeachWalk::Tick(UWorld* World, const TArray<TObjectPtr<APalmPed>>& Peop
     KeepRingOff();
     static const IConsoleVariable* const React = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.React"));      // with it they get out of the way of every car, not only his
     if (CVarWalkMakeWay.GetValueOnGameThread() != 0 && !(React && React->GetInt() != 0)) MakeWay(World);
-    if (GRosterEnded && UPalmMapStage::Cover(World) < 1.f) Measure(World, World->GetTimeSeconds());
+    if (GRosterEnded && UPalmMapStage::Cover(World) < 1.f) MeasureWays(World, Hero, World->GetTimeSeconds());
     if (CVarWalkFollow.GetValueOnGameThread() != 0) Follow(World);
     const float Every = CVarWalkCensus.GetValueOnGameThread();
     if (Every <= 0.f) return;

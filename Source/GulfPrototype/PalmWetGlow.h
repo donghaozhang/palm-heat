@@ -22,6 +22,7 @@ public:
     void Prepare(UWorld& World);
     void Step(UWorld& World, float Wet, float Dark, float DeltaTime);
     void Hide();
+    void Spare(bool bOn) { bSpare = bOn; }              // the frames come late: half of the streaks
     FString Status() const;
 
 private:
@@ -55,5 +56,5 @@ private:
     TSet<TWeakObjectPtr<ULocalLightComponent>> Useless;     // no street under them: lit rooms, the tops of towers
     int32 LampAt = 0, CheckAt = 0;
     float Time = 0.f;
-    bool bPrepared = false, bShown = false, bSaid = false;
+    bool bPrepared = false, bShown = false, bSaid = false, bSpare = false;
 };

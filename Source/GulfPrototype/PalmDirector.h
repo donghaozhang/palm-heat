@@ -89,7 +89,10 @@ private:
     PalmCut::EScene Scene = PalmCut::EScene::Count;     // the one the picture that runs belongs to
     PalmCut::FTally Tally;
     FVector ShownAt = FVector::ZeroVector;              // where the camera was a frame ago
-    float Tense = 0.f, LastMix = 0.f;
+    float Tense = 0.f, LastMix = 0.f, Lit = 1.f;        // lit: how much burns in the picture that runs, after dark
+    TArray<FVector> Burning, Counted;                   // the lamps within sight of him; those of the round that goes on
+    int32 LampAt = 0;
+    bool bCounted = false;                              // one round is done
     int32 Retaken = 0;                                  // so many frames in a row somebody else has taken the view
 
     /** False: he has been put somewhere else. */
@@ -109,6 +112,8 @@ private:
     void Home(APlayerController& PC, const TCHAR* Reason, double Seconds);
     void Show(const FVector& At, const FRotator& Way, float Fov, bool bCut);
 
+    /** After dark: which lamps burn within sight of him. Some of all of them a frame, and round again. */
+    void Lanterns();
     /** What the beat and the town say about him now. */
     void Knows(bool bBySelf, int32 Stars, float Step);
     /** One frame of the film. */

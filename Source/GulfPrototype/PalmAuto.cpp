@@ -785,6 +785,8 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         RaceFrom = Clock + (HasDay() && Day.Which() == EPalmErrand::Race ? 4. : FMath::FRandRange(15., 30.));
         StoodAt = Ride.GetActorLocation();
         StoodSince = Clock;
+        OutsideEnds = 0.;
+        OutsideAt = Clock + 6.;         // first of all he drives off
         if (!Drive.Begin(Ride)) { Bad.AddUnique(&Ride); return Go(EDoing::Leaves, TEXT("no road here")); }
         PalmClips::Mark(TEXT("drive"), 8.f);
     }

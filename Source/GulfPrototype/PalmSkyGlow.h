@@ -28,9 +28,10 @@ public:
     void Strike(UWorld& World);
     void Hide();
     FString Status() const;
+    static bool Paints(const UWorld* World);        // the shells are made and not switched off
 
 private:
-    static constexpr int32 ShellCount = 10;
+    static constexpr int32 ShellCount = 11;
     UStaticMeshComponent* Place(UStaticMesh* Mesh, int32 Priority);
     void HideShells();
     void Paint(int32 Which, const FLinearColor& Colour);
@@ -38,7 +39,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<AActor> BoltHolder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;
-    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Shells;       // round the sun, belt, halo, disc, upper sky, stars, moon, its halo, clouds, low sky
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Shells;       // round the sun, belt, halo, disc, upper sky, stars, moon, its halo, clouds, low sky, veil
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Bolts;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;    // of the shells, then of the bolts
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GlowMaterial;

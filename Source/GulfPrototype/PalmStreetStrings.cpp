@@ -20,6 +20,11 @@ namespace
 TAutoConsoleVariable<int32> CVarStrings(TEXT("palm.Strings"), 1, TEXT("1 = bulbs, lanterns, pennants or neon arches hang over the streets behind the hotels, another kind in every block. 0 = none."));
 TAutoConsoleVariable<int32> CVarStringLights(TEXT("palm.Strings.Lights"), 2, TEXT("How many of the nearest spans throw their colour on the street at night, 0 to 4. The others only shine."));
 TAutoConsoleVariable<float> CVarStringBright(TEXT("palm.Strings.Bright"), 1.f, TEXT("The brightness of the bulbs, lanterns and arches, times this."));
+TAutoConsoleVariable<float> CVarStringFar(TEXT("palm.Strings.Far"), 700.f,
+    TEXT("From how many metres away they are seen. Longer than the longest of these streets, so that none springs up ahead of whoever drives down it. It was 240."));
+
+/** In centimetres. */
+float FarOf() { return FMath::Clamp(CVarStringFar.GetValueOnGameThread(), 50.f, 3000.f) * 100.f; }
 
 struct FLaneRow { int32 Lane, Style; };
 const FLaneRow Lanes[] = {
@@ -276,7 +281,8 @@ void UPalmStreetStrings::Hang()
     UInstancedStaticMeshComponent* const Part = PalmTinyMany(Holder, Meshes[Theme], false, false);
     if (!Part) return;
     if (Theme == Neon) { Part->SetMaterial(1, Glow[TubeA + Phase]); Part->SetMaterial(2, Glow[TubeB + Phase]); }
-    Part->SetCullDistances(22000, 24000);
+    FarNow = FarOf();
+    Part->SetCullDistances(FMath::RoundToInt32(FarNow) - 2000, FMath::RoundToInt32(FarNow));
     Part->AddInstances(At, false, true);
     Part->RegisterComponent();
     PalmCity::Did(TEXT("street string"), At.Num());
@@ -417,12 +423,20 @@ void UPalmStreetStrings::Tick(float DeltaSeconds)
     if (Stage == EStage::Stands)
     {
         if (Black.bNow || World->IsPaused()) return;
+        if (const float Far = FarOf(); Far != FarNow)
+        {
+            FarNow = Far;
+            Holder->ForEachComponent<UInstancedStaticMeshComponent>(false, [Far](UInstancedStaticMeshComponent* Part)
+            {
+                Part->SetCullDistances(FMath::RoundToInt32(Far) - 2000, FMath::RoundToInt32(Far));
+            });
+        }
         const APlayerController* const PC = World->GetFirstPlayerController();
         if (Now >= ShineAt && PC && PC->PlayerCameraManager)
         {
             // By the sea nobody sees them.
             const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
-            const bool bNear = Spans.ContainsByPredicate([&](const FSpan& Span) { return FVector::DistSquared2D(Span.At.GetLocation(), Eye) < FMath::Square(26000.); });
+            const bool bNear = Spans.ContainsByPredicate([&](const FSpan& Span) { return FVector::DistSquared2D(Span.At.GetLocation(), Eye) < FMath::Square(FarNow + 2000.); });
             ShineAt = Now + (bNear ? 1. / 20. : 1.);
             if (bNear) Shine(Now);
         }

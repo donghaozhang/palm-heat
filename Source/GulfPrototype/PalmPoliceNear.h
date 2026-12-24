@@ -40,6 +40,7 @@ struct FPalmPoliceNear
     static void HeldBy(const APalmVehicle& V, const APalmVehicle* By);          // and what does
     static bool Round(APalmVehicle& V, float& Want);                            // last of all. True: it steers and paces the car now
     static bool MayBack();
+    static void HoldTraffic(UWorld& World, float Seconds);                      // for a look at it: the cars of the traffic near him stand still
 
     static void AfterCall(UWorld& World, const class APlayerController& PC, const class APawn& Pawn, int32 Level, double Now);
     static void Leave(APalmVehicle& V);

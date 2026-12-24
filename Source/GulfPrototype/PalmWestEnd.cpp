@@ -9,8 +9,10 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -163,7 +165,9 @@ void UPalmWestEnd::Clear()
     Best.Reset();
     ChooseAt = 0.;
     Paper = FPalmPaper();
-    bPaper = false;
+    bPaper = bLetters = false;
+    SkinAt = INDEX_NONE;
+    Coming.Reset();
     Stage = EStage::Waits;
     Began = -1.;
     Next = Refused = Shops = 0;
@@ -435,83 +439,70 @@ void UPalmWestEnd::PutUp()
 }
 
 // All signs of a cell are one mesh with one picture.
-void UPalmWestEnd::Signs()
+bool UPalmWestEnd::Signs()
 {
-    if (SignsAt.Num() == 0) { Stage = EStage::Stands; return; }
-    if (!bPaper)
+    if (SkinAt == INDEX_NONE && SignsAt.Num() && bLetters)
     {
-        TArray<FPalmPaperLine> Lines;
-        for (const FShopName& Each : Names) Lines.Add({Each.Words, Each.Ink, Each.Paper});
-        bPaper = true;
-        PalmCity::Did(TEXT("shop signs"));
-        if (!Paper.Draw(*GetWorld(), Lines, FIntPoint(1024, 128))) Stage = EStage::Stands;
-        return;
-    }
-    if (Next == 0)
-    {
-        if (!Paper.IsReady()) return;
+        if (!Paper.IsReady()) return false;
         UTexture2D* const Picture = Paper.Finish();
         UMaterialInterface* const Skin = FPalmPaper::Skin(this, Picture, 3.f);
-        if (!Skin) { Stage = EStage::Stands; return; }
         Kept.Add(Picture);
-        Kept.Add(Skin);
-        Next = Kept.Num();
-        return;
+        if (Skin) SkinAt = Kept.Add(Skin);
+        else bLetters = false;
+        return true;
     }
-    UMaterialInterface* const Skin = Cast<UMaterialInterface>(Kept[Next - 1]);
-    for (int32 C = 0; C < Cells; ++C)
+    if (SkinAt == INDEX_NONE || Next >= Cells) { Next = 0; Stage = EStage::Stands; return true; }
+    UMaterialInterface* const Skin = Cast<UMaterialInterface>(Kept[SkinAt]);
+    const int32 C = Next++;
+    FPalmTiny Shape;
+    FVector Middle = FVector::ZeroVector;
+    int32 Many = 0;
+    for (const FSign& Sign : SignsAt) if (Cell(Sign.At.GetLocation()) == C) { Middle += Sign.At.GetLocation(); ++Many; }
+    if (Many == 0) return true;
+    Middle /= Many;
+    for (const FSign& Sign : SignsAt)
     {
-        FPalmTiny Shape;
-        FVector Middle = FVector::ZeroVector;
-        int32 Many = 0;
-        for (const FSign& Sign : SignsAt) if (Cell(Sign.At.GetLocation()) == C) { Middle += Sign.At.GetLocation(); ++Many; }
-        if (Many == 0) continue;
-        Middle /= Many;
-        for (const FSign& Sign : SignsAt)
+        if (Cell(Sign.At.GetLocation()) != C) continue;
+        if (Sign.bBlade)
         {
-            if (Cell(Sign.At.GetLocation()) != C) continue;
-            if (Sign.bBlade)
+            // The words run down the tall sign, and are read from both ends of the street.
+            const auto B = [&](double X, double Y, double Z) { return Sign.At.TransformPosition(FVector(X, Y, Z)) - Middle; };
+            for (const double Side : {-1., 1.})
             {
-                // The words run down the tall sign, and are read from both ends of the street.
-                const auto B = [&](double X, double Y, double Z) { return Sign.At.TransformPosition(FVector(X, Y, Z)) - Middle; };
-                for (const double Side : {-1., 1.})
-                {
-                    // Seen from its own +Y side the way out from the wall is on the right. Turned by a quarter, the words begin at the top and their feet are on the left.
-                    const double Head = Side > 0. ? 108. : 44., Foot = Side > 0. ? 44. : 108.;
-                    Shape.Quad(B(Head, Side * 10.2, 312.), B(Head, Side * 10.2, 22.), B(Foot, Side * 10.2, 22.), B(Foot, Side * 10.2, 312.), 0);
-                    for (int32 T = Shape.Tris.Num() - 2; T < Shape.Tris.Num(); ++T)
-                        for (FVector2f& Uv : Shape.Tris[T].Uv) Uv.Y = (Uv.Y + Sign.Words) / float(UE_ARRAY_COUNT(Names));
-                }
-                continue;
+                // Seen from its own +Y side the way out from the wall is on the right. Turned by a quarter, the words begin at the top and their feet are on the left.
+                const double Head = Side > 0. ? 108. : 44., Foot = Side > 0. ? 44. : 108.;
+                Shape.Quad(B(Head, Side * 10.2, 312.), B(Head, Side * 10.2, 22.), B(Foot, Side * 10.2, 22.), B(Foot, Side * 10.2, 312.), 0);
+                for (int32 T = Shape.Tris.Num() - 2; T < Shape.Tris.Num(); ++T)
+                    for (FVector2f& Uv : Shape.Tris[T].Uv) Uv.Y = (Uv.Y + Sign.Words) / float(UE_ARRAY_COUNT(Names));
             }
-            // Who looks at it from the street has the wall's +Y on the left.
-            const auto P = [&](double Y, double Z) { return Sign.At.TransformPosition(FVector(0., Y, Z)) - Middle; };
-            Shape.Quad(P(320., 40.), P(-320., 40.), P(-320., -40.), P(320., -40.), 0);
-            for (int32 T = Shape.Tris.Num() - 2; T < Shape.Tris.Num(); ++T)
-                for (FVector2f& Uv : Shape.Tris[T].Uv) Uv.Y = (Uv.Y + Sign.Words) / float(UE_ARRAY_COUNT(Names));
+            continue;
         }
-        UStaticMesh* const Mesh = Shape.Make(this, {Skin});
-        if (!Mesh) continue;
-        Kept.Add(Mesh);
-        UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
-        Holder->AddInstanceComponent(Part);
-        Part->SetMobility(EComponentMobility::Movable);
-        Part->SetStaticMesh(Mesh);
-        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Part->SetGenerateOverlapEvents(false);
-        Part->SetCanEverAffectNavigation(false);
-        Part->SetCastShadow(false);
-        Part->SetReceivesDecals(false);
-        Part->SetVisibleInRayTracing(false);
-        Part->bAffectDistanceFieldLighting = false;
-        Part->bAffectDynamicIndirectLighting = false;
-        Part->SetupAttachment(Holder->GetRootComponent());
-        Part->SetRelativeLocation(Middle);
-        Part->SetCullDistance(26000.f);
-        Part->RegisterComponent();
+        // Who looks at it from the street has the wall's +Y on the left.
+        const auto P = [&](double Y, double Z) { return Sign.At.TransformPosition(FVector(0., Y, Z)) - Middle; };
+        Shape.Quad(P(320., 40.), P(-320., 40.), P(-320., -40.), P(320., -40.), 0);
+        for (int32 T = Shape.Tris.Num() - 2; T < Shape.Tris.Num(); ++T)
+            for (FVector2f& Uv : Shape.Tris[T].Uv) Uv.Y = (Uv.Y + Sign.Words) / float(UE_ARRAY_COUNT(Names));
     }
-    Next = 0;
-    Stage = EStage::Stands;
+    UStaticMesh* const Mesh = Shape.Make(this, {Skin});
+    if (!Mesh) return true;
+    Kept.Add(Mesh);
+    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+    Holder->AddInstanceComponent(Part);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetStaticMesh(Mesh);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetCastShadow(false);
+    Part->SetReceivesDecals(false);
+    Part->SetVisibleInRayTracing(false);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    Part->SetupAttachment(Holder->GetRootComponent());
+    Part->SetRelativeLocation(Middle);
+    Part->SetCullDistance(26000.f);
+    Part->RegisterComponent();
+    return true;
 }
 
 void UPalmWestEnd::Lights(float DeltaSeconds)
@@ -519,7 +510,9 @@ void UPalmWestEnd::Lights(float DeltaSeconds)
     const UWorld* const World = GetWorld();
     const APlayerController* const PC = World->GetFirstPlayerController();
     if (!PC || !PC->PlayerCameraManager || Heads.Num() == 0) return;
-    const int32 Many = FMath::Clamp(CVarWestEndLights.GetValueOnGameThread(), 0, 6);
+    // Where the frames come late half of them do, until it is well again.
+    bFew = PalmCity::Now(World).Late > (bFew ? .08f : .2f);
+    const int32 Asked = FMath::Clamp(CVarWestEndLights.GetValueOnGameThread(), 0, 6), Many = bFew ? (Asked + 1) / 2 : Asked;
     const double Now = World->GetTimeSeconds();
     bool bBusy = false;
     for (const FLight& Each : Lit) bBusy |= Each.Level > 0.f && Each.Level < 1.f;
@@ -617,6 +610,58 @@ void UPalmWestEnd::Tubes(double Now)
             Lamp->SetVectorParameterValue(TEXT("Glow"), FLinearColor(9.f, 5.2f, 1.6f) * (Show <= 0.f ? .15f : bOdd == (I == 1) ? 1.f : .12f));
 }
 
+bool UPalmWestEnd::Raise()
+{
+    switch (Stage)
+    {
+    case EStage::Waits:
+    {
+        if (Lanes[0].Lane < 0 || !Parts[0].Path)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND no table"));
+            Stage = EStage::Nothing;
+            break;
+        }
+        Holder = PalmTinyHolder(*GetWorld());
+        if (!Holder) { Stage = EStage::Nothing; break; }
+        bVaried = CVarWestEndShops.GetValueOnGameThread() != 0;
+        Plan();
+        TArray<FSoftObjectPath> Paths;
+        for (const FPartRow& Row : Parts) if (Row.Path && Row.Role <= 21) Paths.Emplace(FString(Row.Path));      // the others are for other things
+        Coming = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
+        Stage = EStage::Loads;
+        break;
+    }
+    case EStage::Loads:
+        // The graphics card is waited for once, for the words on the signs: as early as can be.
+        if (!bPaper)
+        {
+            TArray<FPalmPaperLine> Lines;
+            for (const FShopName& Each : Names) Lines.Add({Each.Words, Each.Ink, Each.Paper});
+            bPaper = true;
+            PalmCity::Did(TEXT("shop signs"));
+            bLetters = Paper.Draw(*GetWorld(), Lines, FIntPoint(1024, 128));
+            break;
+        }
+        if (Coming.IsValid() && !Coming->HasLoadCompleted() && !Coming->WasCanceled()) return true;
+        if (Load()) Stage = EStage::Places;
+        break;
+    case EStage::Places:
+        if (!Black.bGround) return true;
+        Place();
+        break;
+    case EStage::Paints:
+        PutUp();
+        break;
+    case EStage::Signs:
+        if (!Signs()) return true;
+        break;
+    default:
+        break;
+    }
+    return Stage == EStage::Stands || Stage == EStage::Nothing;
+}
+
 void UPalmWestEnd::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -626,50 +671,26 @@ void UPalmWestEnd::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits && Stage != EStage::Nothing) Clear();
         return;
     }
-    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || UPalmMapStage::Cover(World) > 0.f) return;
+    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     if (Stage == EStage::Stands)
     {
+        if (Black.bNow || World->IsPaused()) return;
         if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0)) { Clear(); return; }
         Lights(DeltaSeconds);
         if (bVaried) Tubes(World->GetTimeSeconds());
         return;
     }
-    const double From = FPlatformTime::Seconds();
-    switch (Stage)
+    if (Stage == EStage::Waits && !Black.bNow)
     {
-    case EStage::Waits:
         if (Began < 0.) Began = World->GetTimeSeconds();
         if (World->GetTimeSeconds() < Began + 2.) return;
-        if (Lanes[0].Lane < 0 || !Parts[0].Path)
-        {
-            UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND no table"));
-            Stage = EStage::Nothing;
-            return;
-        }
-        Holder = PalmTinyHolder(*World);
-        if (!Holder) { Stage = EStage::Nothing; return; }
-        bVaried = CVarWestEndShops.GetValueOnGameThread() != 0;
-        Plan();
-        Stage = EStage::Loads;
-        break;
-    case EStage::Loads:
-        if (Load()) Stage = EStage::Places;
-        break;
-    case EStage::Places:
-        Place();
-        break;
-    case EStage::Paints:
-        PutUp();
-        break;
-    case EStage::Signs:
-        Signs();
-        break;
-    default:
-        break;
     }
+    const double From = FPlatformTime::Seconds();
+    Black.Build([this]() { return Raise(); });
     Seconds += FPlatformTime::Seconds() - From;
     if (Stage != EStage::Stands) return;
+    Coming.Reset();         // what stands holds its mesh itself
     FString Missing;
     for (int32 K = 0; K < Shapes.Num(); ++K) if (!Shapes[K]) Missing += FString::Printf(TEXT(" %d"), K);
     UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND done lamps=%d palms=%d bits=%d shops=%d signs=%d refused=%d missing=%s ms=%.0f shut=%d blades=%d"),

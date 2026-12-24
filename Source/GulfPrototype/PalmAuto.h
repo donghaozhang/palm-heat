@@ -70,6 +70,8 @@ private:
     float Swings = 0.f;                             // how fast his view turns, degrees a second
     double LookedAt = 0.;
     double GlanceAt = 0., GlanceEnds = 0.;
+    double OutsideAt = 0., OutsideEnds = 0.;
+    float OutsideTurn = 0.f, OutsideLong = 1.f;     // so far to the side, and for so long he turns, s
     FVector2D GlanceTo = FVector2D::ZeroVector;
     FVector MovedFrom = FVector::ZeroVector;
     // Where he does not get on: a jump and a step aside, then back the way he came, then to the nearest path, then something else.
@@ -169,6 +171,8 @@ private:
     bool IsPassed(const APalmVehicle& Ride) const;
     void WalkToCar(float Dt);
     void AtWheel(APalmVehicle& Ride, float Dt);
+    /** At the wheel, too: at a red light or on a quiet stretch the picture swings out to the side for a moment, and comes back by itself. */
+    void LooksOut(APalmVehicle& Ride, float Dt, bool bMay);
     void MakeTrouble(float Dt);
     void GetAway(float Dt);
     bool WantsFight() const;

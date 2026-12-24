@@ -6,7 +6,7 @@
 class AGulfCharacter;
 class APalmPed;
 
-enum class EPalmErrand : uint8 { Beach, Sunset, Cone, Friend, Sights, Coins, Fares, Cruise, Rob, Trouble, Num };
+enum class EPalmErrand : uint8 { Beach, Sunset, Cone, Friend, Sights, Coins, Music, Fares, Cruise, Race, Rob, Trouble, Num };
 
 // What he does with his day while he plays by himself: one errand after the other, whatever he has not done for a while and is not far off. Those on foot
 // this does step by step, saying where to and what to look at; the others belong to UPalmAuto, which has the car and the guns.
@@ -14,6 +14,9 @@ class FPalmAutoDay
 {
 public:
     enum class EStage : uint8 { Thinks, Acts, Done, Failed };
+
+    bool bStreet = true;            // he listens to the musicians and takes pictures, too
+    bool bRaces = true;             // and now and then he wants to see what a car can do
 
     /** What he feels like now. bTrouble: he may break the peace. */
     EPalmErrand Next(const AGulfCharacter& Hero, const FPalmAutoNet& Net, double Clock, bool bTrouble, double& OutScore) const;
@@ -27,10 +30,10 @@ public:
     EStage At() const { return Stage; }
     EPalmErrand Which() const { return What; }
     /** He stands and looks at something: the picture stays behind him. */
-    bool KeepsView() const { return Stage == EStage::Acts && Acts.IsValidIndex(Now) && Acts[Now].Do == EAct::Stands; }
+    bool KeepsView() const { return Stage == EStage::Acts && Acts.IsValidIndex(Now) && Acts[Now].Do == EAct::Stands && Acts[Now].Pose == EPalmPose::None; }
 
     static bool IsOnFoot(EPalmErrand What) { return What < EPalmErrand::Fares; }
-    static bool IsInCar(EPalmErrand What) { return What == EPalmErrand::Fares || What == EPalmErrand::Cruise; }
+    static bool IsInCar(EPalmErrand What) { return What == EPalmErrand::Fares || What == EPalmErrand::Cruise || What == EPalmErrand::Race; }
     static const TCHAR* Name(EPalmErrand What);
     static bool Named(const FString& Text, EPalmErrand& Out);
     /** What he thinks when he sets out. */
@@ -38,8 +41,8 @@ public:
 
 private:
     // Follows: over the net to a node. Direct: straight to a place. Shore: on towards the sea until his feet are wet. Meets, Buys: at Whom. Together: some way
-    // on, at a walk. Towers: he finds the tallest thing about and then looks at it.
-    enum class EAct : uint8 { Follows, Direct, Shore, Stands, Meets, Buys, Together, Bye, Towers };
+    // on, at a walk. Towers: he finds the tallest thing about and then looks at it. Listens: to Whom, who plays.
+    enum class EAct : uint8 { Follows, Direct, Shore, Stands, Meets, Buys, Together, Bye, Towers, Listens };
     struct FAct
     {
         EAct Do = EAct::Stands;
@@ -48,6 +51,7 @@ private:
         FRotator From = FRotator::ZeroRotator, To = FRotator::ZeroRotator;      // where he looks, and where at the end
         float Seconds = 0.f;
         bool bSlow = false, bSoft = false;                                      // soft: without this one the errand is still done
+        EPalmPose Pose = EPalmPose::None;                                       // while he stands
     };
 
     EPalmErrand What = EPalmErrand::Beach, Before = EPalmErrand::Num;
@@ -56,7 +60,7 @@ private:
     int32 Now = 0, Tries = 0, Calm = 0;
     bool bReady = false, bAsked = false, bTapped = false;
     double BeganAt = 0., ActAt = 0., Limit = 0.;
-    double Last[int32(EPalmErrand::Num)] = {-1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4};
+    double Last[int32(EPalmErrand::Num)] = {-1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4};
     FPalmAutoWay Way;
     TWeakObjectPtr<const APalmPed> Whom;
     FVector Mark = FVector::ZeroVector, Start = FVector::ZeroVector;

@@ -8,9 +8,12 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmCut, Log, All);
 
-namespace PalmCutRoom
+namespace PalmCut
 {
 using namespace PalmShots;
+
+namespace Room              // inside, and not beside: where many files are compiled as one, others have an Aside of their own
+{
 
 TAutoConsoleVariable<int32> CVarEdit(TEXT("palm.Shots.Edit"), 1, TEXT("1 = the film is cut in scenes: from the whole place to his face and back, always from the same side of his way, short while they are after him and long while he walks, over the shoulder when two talk, away before something comes between, and his own view does not come in the middle of it. 0 = every picture is chosen by itself."));
 
@@ -163,11 +166,7 @@ void Door(FBook& Book)
     }
 }
 }
-
-namespace PalmCut
-{
-using namespace PalmShots;
-using namespace PalmCutRoom;
+using namespace Room;
 
 bool IsOn() { return CVarEdit.GetValueOnGameThread() != 0; }
 

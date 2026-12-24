@@ -443,6 +443,7 @@ void UPalmDirector::Ask(const TCHAR* Reason, double Lead)
 bool UPalmDirector::CanUse() const
 {
     if (!Plan.bReady || !Plan.Found() || Clock > Plan.Made + Plan.Lead + 1.) return false;
+    if (Plan.bCuts && Plan.Chosen.Mix > 0.f && Him.Mate.IsZero()) return false;             // the other one of the two has gone
     if (Plan.bCuts && (Him.bTalks || Him.bBoards)) return true;             // it does not matter where he goes
     // It stands before him still, and he goes that way still.
     const FVector To = Plan.Chosen.From - Him.At;
@@ -462,7 +463,7 @@ void UPalmDirector::Show(const FVector& At, const FRotator& Way, float Fov, bool
         const bool bHeSteers = bRides && !Only.IsValid() && !bMoment;
         Look.FocusCm = Rig.Sharp();
         Look.Blur = Rig.Shot().Blur;
-        Look.Hand = Rig.Shot().Hand * (bHeSteers ? .5f : 1.f);
+        Look.Hand = Rig.Shot().Hand * (bHeSteers ? .5f : 1.f) * (PalmCut::IsOn() && !Only.IsValid() ? 1.f + .6f * Tense : 1.f);        // whoever holds it has to run, too
         const FShot& Runs = Rig.Shot();
         const bool bHim = Runs.Kind != EKind::Path || Runs.bWatches;
         if (bHim && !bCut && Clock > SunAt + .5) Light(0.);
@@ -793,11 +794,11 @@ void UPalmDirector::AskNext(const APlayerController& PC, const TCHAR* Reason, do
 const TCHAR* UPalmDirector::Changes(PalmCut::EScene Now, float Step)
 {
     using PalmCut::EScene;
-    NewFor = Now != Scene ? NewFor + Step : 0.;
+    NewFor = Now != Scene || (Now == EScene::Talks && Him.With != Met) ? NewFor + Step : 0.;
     if (Clock < KeptAt + 1.6) return nullptr;           // there was nothing better a moment ago
     const double Age = Rig.Age(), Least = FMath::Lerp(2.4, 1.1, double(Tense));
     const bool bClose = Now == EScene::Talks || Now == EScene::Boards;
-    if (NewFor > .12 && Age > (bClose ? 1.1 : Least) && !(Scene == EScene::Boards && Now == EScene::Drives && MovesFor < 1.4 && NewFor < 5.))        // who has just sat down is seen to drive off
+    if (NewFor > (Now == EScene::Walks ? .35 : .12) && Age > (bClose ? 1.1 : Least) && !(Scene == EScene::Boards && Now == EScene::Drives && MovesFor < 1.4 && NewFor < 5.))        // who has just sat down is seen to drive off
         switch (Now)
         {
         case EScene::Walks: return TEXT("go");

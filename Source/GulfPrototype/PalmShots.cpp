@@ -212,9 +212,15 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
         Add(EKind::Crane, FVector(-420., 330. * Hand, 230.), FVector(-900., 520. * Hand, 620.), 58.f, 50.f, 0.f, .1f, 6.f);
     if (Wanted(EKind::Shoulder) && !bCar)
         Add(EKind::Shoulder, FVector(-95., 48. * Hand, 62.), FVector(-110., 44. * Hand, 60.), 40.f, 38.f, .004f, .7f, 4.f).Ahead = 900.f;
-    if (Wanted(EKind::Push) && (!bMoves || !bCar))
-        bCar ? Add(EKind::Push, FVector(900., 500. * Hand, 60.), FVector(560., 300. * Hand, 60.), 36.f, 30.f, .007f, .2f, 5.f)
-             : Add(EKind::Push, FVector(520., 140. * Hand, 40.), FVector(230., 60. * Hand, 55.), 36.f, 30.f, .008f, .2f, 5.f);
+    if (Wanted(EKind::Push) && bCar && !bMoves)
+        Add(EKind::Push, FVector(900., 500. * Hand, 60.), FVector(560., 300. * Hand, 60.), 36.f, 30.f, .007f, .2f, 5.f);
+    if (Wanted(EKind::Push) && !bCar)
+    {
+        // Up to his face: between the bars, so near, there is no room for his chest and his head.
+        FShot& Near = Add(EKind::Push, FVector(520., 140. * Hand, 40.), FVector(230., 60. * Hand, 55.), 36.f, 30.f, .008f, .2f, 5.f);
+        Near.LookFrom = FVector(0., 0., 45.);
+        Near.LookTo = FVector(0., 0., 66.);
+    }
     if (Wanted(EKind::Orbit) && Speed < (bCar ? 700. : 400.))
     {
         const double Begins = (bMoves ? 110. : 20.) * Hand;

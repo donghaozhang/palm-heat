@@ -199,6 +199,7 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
                 if (FMath::Abs(One.Goes) < 100. && FMath::Abs(One.Aside - Row.Aside) < 160. && One.At > Row.At && One.At - One.Long < Far + 700. && One.At + One.Long > Far + 1.) { Far = One.At + One.Long; ++Many; bMore = true; }
         }
         const double Past = Far + 2. * Me.Half.X + 150., Clear = Many > 1 ? FMath::Max(4000., Past + 2000.) : 4000.;      // so far nobody may come
+        const bool bSoon = By->IsInTraffic() && Now - R.StoodSince < 2.2;       // behind a row at a light: over the pavement only if the middle of the road stays shut
         struct FGap { double Aside, Cost; };
         TArray<FGap, TInlineAllocator<32>> Gaps;
         for (const FOther& One : Others)
@@ -207,7 +208,7 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
             for (const double Sign : { -1., 1. })
             {
                 const double S = One.Aside + Sign * (Me.Half.Y + One.Wide + 55.);
-                if (FMath::Abs(S) > 1000.) continue;
+                if (FMath::Abs(S) > 1000. || (bSoon && S > 0.)) continue;
                 bool bFree = true;
                 for (const FOther& W : Others)
                 {

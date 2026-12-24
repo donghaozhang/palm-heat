@@ -37,6 +37,8 @@ private:
     float HealthAt = 100.f, Phase = 0.f;
     int32 Moves = 0, Rounds = 0, Shots = 0, Burst = 0, Fallen = 0, Gun = 0;
     bool bAnyhowToo = false, bDraws = false, bReloads = false;
+    bool bLobs = false, bLobbed = false;                    // a grenade this time; one is enough for one fight
+    double LobbedAt = -1.;
     FVector Was = FVector::ZeroVector;
 
     void Turn(EStage To, double Clock) { Stage = To; Since = Clock; }
@@ -45,6 +47,8 @@ private:
     bool Take(const AGulfCharacter& Hero, double Clock);
     void MoveOn(const AGulfCharacter& Hero, double Clock, const TCHAR* Why);
     void End(const AGulfCharacter& Hero, EStage How, double Clock, const TCHAR* Why);
+    /** Far enough off, and nobody near who has nothing to do with it. */
+    static bool MayLob(const AGulfCharacter& Hero, const FVector& At);
     static bool Sees(const AGulfCharacter& Hero, const FVector& From, const FFoe& Foe);
     /** The nearest one he could hit from there. */
     const FFoe* Pick(const AGulfCharacter& Hero, const FVector& From) const;

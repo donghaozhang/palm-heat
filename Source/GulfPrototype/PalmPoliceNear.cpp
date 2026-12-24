@@ -65,7 +65,8 @@ FAutoConsoleVariableRef CVarPalmPoliceNear(TEXT("palm.PoliceNear"), GPalmPoliceN
     TEXT("POLICE-NEAR: 1 = after a shot one patrol car is put on a lane 70 to 90 m from him where his camera does not look, its bar flashes while it answers, and it follows a car he drives at up to 95 km/h, 12 to 25 m behind; 0 = as before."));
 
 float GPalmPoliceNearLamp = 1.f, GPalmPoliceNearLight = 1.f, GPalmPoliceNearBar = 1.f, GPalmPoliceNearHead = 1.f;
-int32 GPalmPoliceNearBarTest = 0;
+int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1;
+FAutoConsoleVariableRef CVarPalmPoliceLens(TEXT("palm.Police.Lens"), GPalmPoliceLens, TEXT("0: a police car's lamps get back what they showed when its bar was made, which may be the glow of the bar itself (as before)"));
 FAutoConsoleVariableRef CVarPalmPoliceNearLamp(TEXT("palm.PoliceNear.LampGain"), GPalmPoliceNearLamp, TEXT("POLICE-NEAR: times the ini's glow of the two cards at the bar."));
 FAutoConsoleVariableRef CVarPalmPoliceNearLight(TEXT("palm.PoliceNear.LightGain"), GPalmPoliceNearLight, TEXT("POLICE-NEAR: times the ini's candelas of the bar's two point lights."));
 FAutoConsoleVariableRef CVarPalmPoliceNearBar(TEXT("palm.PoliceNear.BarGain"), GPalmPoliceNearBar, TEXT("POLICE-NEAR: times the ini's value of the bar material's own scalar On."));
@@ -354,7 +355,7 @@ struct FPalmPoliceNear::FView
 struct FPalmPoliceNear::FBar
 {
     TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Siren, Head;
-    TArray<float> SirenWas, HeadWas;
+    TArray<float> SirenWas, HeadWas, HeadThen;      // Then: what the lamps showed when the bar came on, if that was at night
     TWeakObjectPtr<UStaticMeshComponent> Card[2];
     TWeakObjectPtr<UMaterialInstanceDynamic> Glow[2];
     TWeakObjectPtr<UPointLightComponent> Light[2];
@@ -1947,6 +1948,8 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
             float Own = 0.f;
             if (!Original || !Original->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(Param)), Own)) continue;
             UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Original);
+            // A copy that is there already shows what somebody has set in it since. What it was to begin with is in the material it was made from.
+            if (MID && MID->Parent && GPalmPoliceLens != 0) MID->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(Param)), Own);
             if (!MID)
             {
                 if (UMaterialInstanceDynamic** Found = Reuse.Find(Original)) MID = *Found;
@@ -2078,8 +2081,20 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     float HourLamp = GSet.Lamp[Day], HourLight = GSet.Light[Day], HourBar = GSet.Bar[Day], HourHead = GSet.Head[Day];
     if (ClipPolice::GLive) { HourLamp = GSet.Lamp[2] * ClipPolice::GGlow; HourLight = GSet.Light[2] * ClipPolice::GLight; HourBar = GSet.Bar[2]; HourHead = GSet.Head[2] * ClipPolice::GHead; }
 
+    const bool bNight = GPalmPoliceLens != 0 && PalmCity::Dark(World) >= .5;
+    if (bLit && !Bar->bLit)
+    {
+        // At night the car's own lamps burn (PalmMapBeachCarLamps.cpp), and nobody lights them again when the bar goes off.
+        Bar->HeadThen.Reset();
+        for (int32 I = 0; bNight && I < Bar->Head.Num(); ++I)
+        {
+            float Shows = Bar->HeadWas[I];
+            if (const UMaterialInstanceDynamic* const M = Bar->Head[I].Get()) M->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Lights"))), Shows);
+            Bar->HeadThen.Add(Shows);
+        }
+    }
     for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar : Bar->SirenWas[I]); }
-    for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : Bar->HeadWas[I]); }
+    for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : bNight && Bar->HeadThen.IsValidIndex(I) ? Bar->HeadThen[I] : Bar->HeadWas[I]); }
     const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V.GetActorLocation() + FVector(0., 0., 1000.);
     for (int32 K = 0; K < 2; ++K)
     {

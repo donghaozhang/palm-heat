@@ -29,9 +29,12 @@ FCollisionQueryParams Without(const AActor* Him)
 FVector Turned(double Yaw, const FVector& Local) { return FRotator(0., Yaw, 0.).RotateVector(Local); }
 double Ease(double T) { const double X = FMath::Clamp(T, 0., 1.); return X * X * (3. - 2. * X); }
 
+// A way of its own is already under way when the picture begins, and still is when it ends.
+double Along(const FShot& Shot, double Part) { return Shot.Kind == EKind::Path ? .55 * FMath::Clamp(Part, 0., 1.) + .45 * Ease(Part) : Ease(Part); }
+
 FVector Place(const FShot& Shot, const FVector& Base, double Yaw, double Part)
 {
-    const FVector P = FMath::Lerp(Shot.From, Shot.To, Ease(Part));
+    const FVector P = FMath::Lerp(Shot.From, Shot.To, Along(Shot, Part));
     if (Shot.bWorld) return P;
     if (Shot.Kind == EKind::Orbit) return Base + Turned(Yaw + P.Y, FVector(P.X, 0., 0.)) + FVector(0., 0., P.Z);
     return Base + Turned(Yaw, P);
@@ -218,7 +221,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     const bool bFirst = Frame++ == 0;
     const TCHAR* Over = nullptr;            // the picture goes on all the same, until there is another
     if (!bFirst) Clock += Step;
-    const double Part = Clock / FMath::Max(.1f, Its.Seconds);
+    const double Part = (Clock - Its.Rest) / FMath::Max(.1f, Its.Seconds);
 
     // The bumps of the road and the jerks of the wheel do not reach the camera.
     const auto Follow = [Step](double Seconds) { return 1. - FMath::Exp(-Step / Seconds); };
@@ -267,18 +270,22 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             const double Past = FVector::DotProduct(Him.At - At, Him.Going.GetSafeNormal2D());
             if (Past > (Its.Kind == EKind::Tele ? 200. : Him.bCar ? 2200. : 600.)) Over = TEXT("passed");
         }
-        if (FVector::DistSquared(Him.At, At) > FMath::Square(11000.)) Over = TEXT("far");
+        if (Its.Kind != EKind::Path && FVector::DistSquared(Him.At, At) > FMath::Square(11000.)) Over = TEXT("far");
     }
-    if (Clock >= Its.Seconds && !Over) Over = TEXT("time");
+    if (Clock >= Its.Seconds + Its.Rest && !Over) Over = TEXT("time");
 
     // The lens.
-    const double Away = FMath::Max(50., FVector::Dist(At, Heart));
-    const float Fits = Its.bFits ? FMath::Clamp(Wide(Away, Him.bCar), Its.FovFrom, Its.FovTo) : float(FMath::Lerp(double(Its.FovFrom), double(Its.FovTo), Ease(Part)));
+    Away = FMath::Max(50., FVector::Dist(At, Heart));
+    const float Fits = Its.bFits ? FMath::Clamp(Wide(Away, Him.bCar), Its.FovFrom, Its.FovTo) : float(FMath::Lerp(double(Its.FovFrom), double(Its.FovTo), Along(Its, Part)));
     Fov = bFirst || !Its.bFits ? Fits : float(Fov + (Fits - Fov) * Follow(Its.Kind == EKind::Tele ? 1.4 : .45));
 
     // Not at the middle of him: there is more room before him than behind. For one who comes straight at the camera it makes no difference.
     FVector To;
-    if (Its.Kind == EKind::Path) To = FMath::Lerp(Its.LookFrom, Its.LookTo, Ease(Part));
+    if (Its.Kind == EKind::Path && !Its.bWatches)
+    {
+        To = FMath::Lerp(Its.LookFrom, Its.LookTo, Along(Its, Part));
+        Away = FMath::Max(50., FVector::Dist(At, To));
+    }
     else if (Its.Ahead > 0.f) To = Heart + Turned(Yaw, FVector(Its.Ahead, 0., 0.));
     else
     {

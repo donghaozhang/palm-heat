@@ -352,7 +352,7 @@ flowchart TD
 | 主角外形 | 启动参数 `-PalmOursHero=`，填外形编号 | 带 `-PalmDevKeys` 启动时，按减号键在 `DefaultPalmOursHero.ini` 列的几个里轮换 |
 | 晴天、黑夜的画面 | `DefaultPalmBeachLook.ini` 的 `[RefDay]`、`[BlueDay]`、`[CloudDay]`、`[Night]` | `Base=` 是从上面哪一套接着写；`SeaEdgeSpecular`、`SeaEdgeRoughness` 管海面远处的反光；`Daylight=0` 表示这是夜里 |
 | 一天多长、几点换成哪种光 | `PalmWeather.cpp` 的 `GoldenKeys`：每行一套预设、几点、到下一行用几秒 | 一圈现实里 25 分钟，进城一分钟后开始走。`palm.Weather.Clock 0` 停在这个钟点，`palm.Weather.Speed 4` 走快四倍，`palm.Weather.Go night` 直接换到夜里，`palm.Weather.Rain 1` 马上下雨 |
-| 开局那种金色傍晚 | `DefaultPalmBeachLook.ini` 的 `[Golden]`；后面依次是 `[SunsetGold]`、`[Afterglow]`、`[BlueHour]`、`[NightCity]`、`[FirstRose]`、`[DawnGold]`、`[NoonClear]` | 时钟开着时用这八套，`[RefDay]`、`[Night]` 那些只在 `palm.Weather.Golden 0` 或 `palm.Weather 0` 时用。不重开也能试：`palm.Weather.Look Golden SkyIntensity 1.5` |
+| 开局那种金色傍晚 | `DefaultPalmBeachLook.ini` 的 `[Golden]`；后面依次是 `[SunsetGold]`、`[Afterglow]`、`[BlueHour]`、`[NightCity]`、`[FirstRose]`、`[DawnGold]`、`[NoonClear]` | `palm.Weather` 开着时画面走这八套。它们用 `Base=` 接着老的几套写（`[Golden]` 接 `[RefDay]`，`[NightCity]` 接 `[Night]`，`[NoonClear]` 接 `[Noon]`），自己没写的数照旧从老的那套来，所以改 `[RefDay]` 会连带改到大半天；只想改一段，就把那一行写进那一段。不重开也能试：`palm.Weather.Look Golden SkyIntensity 1.5` |
 | 招牌上的字 | `DefaultPalmBeachOursSigns.ini` 的 `Words` | Lido 门头在 `PalmHotelLobby.cpp` 的 `Letters`，只会拼 L、I、D、O、H、T、E。大地图上的酒店名在 `PalmMapBeach_MiniMap.inl` |
 | 房子颜色 | `DefaultPalmBeachOursPaint.ini` 的 `[A]` | 另外三套，带 `-PalmDevKeys` 启动时按 7 换。没有认楼表时，打包的程序刷不上颜色，要用 `UnrealEditor … -game` 看 |
 | 爆炸的大小和亮度 | `DefaultPalmBlastFx.ini` | 晴天里 `PalmBlastFx.cpp` 还会再乘一遍，搜 `bBrightBurst`。烟的亮度在 `PalmMapBeachFlash.cpp` 里定死成 0.2 |

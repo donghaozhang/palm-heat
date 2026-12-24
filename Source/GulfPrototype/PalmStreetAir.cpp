@@ -373,11 +373,17 @@ void UPalmStreetAir::Tick(float DeltaSeconds)
         if (Holder || bFailed) Clear();
         return;
     }
-    if (bFailed || !PalmMap::Of(World).bLanes || UPalmMapStage::Cover(World) > 0.f) return;
+    if (bFailed || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     const double Now = World->GetTimeSeconds();
-    if (Began < 0.) Began = Now;
-    if (Now < Began + 7.) return;
-    if (!bReady) { bReady = Build(); return; }
+    if (!bReady)
+    {
+        if (!Black.bGround) return;         // the covers lie on it
+        if (!Black.bNow && Began < 0.) Began = Now;
+        if (!Black.bNow && Now < Began + 7.) return;
+        bReady = Black.Build([this]() { return Build() || bFailed; }) && !bFailed;
+        return;
+    }
+    if (Black.bNow || World->IsPaused()) return;
     if (!IsValid(Holder)) { Clear(); return; }
     FVector Eye, Ahead;
     if (!EyeOf(World, Eye, Ahead)) return;

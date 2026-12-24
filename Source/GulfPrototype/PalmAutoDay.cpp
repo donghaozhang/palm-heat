@@ -370,6 +370,14 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
     const double Spent = Clock - ActAt;
     const auto Late = [&] { if (Act.bSoft) Turn(Clock); else Give(Clock, TEXT("it takes too long")); };
     const auto Face = [&](const FVector& At) { Wish.bLook = true; Wish.Look = FRotator(-7., (At - P).Rotation().Yaw, 0.); };
+    // The view alone does not turn him: he makes a step that way. True: he stands as he should.
+    const auto Turned = [&](double Yaw)
+    {
+        if (FMath::Abs(FMath::FindDeltaAngleDegrees(Hero.GetActorRotation().Yaw, Yaw)) < 28.) return true;
+        Wish.bGo = Wish.bSlow = true;
+        Wish.To = P + FRotator(0., Yaw, 0.).Vector() * 220.;
+        return false;
+    };
     switch (Act.Do)
     {
     case EAct::Together:
@@ -419,9 +427,12 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
     {
         const double U = FMath::SmoothStep(0., 1., Spent / FMath::Max(1.f, Act.Seconds));
         Wish.bLook = true;
-        Wish.Pose = Act.Pose;
-        if (Act.Pose == EPalmPose::Photo) Wish.Prop = EPalmProp::Camera;
         Wish.Look = FRotator(FMath::Lerp(Act.From.Pitch, Act.To.Pitch, U), Act.From.Yaw + FMath::FindDeltaAngleDegrees(Act.From.Yaw, Act.To.Yaw) * U, 0.);
+        if (Act.Pose != EPalmPose::None && Turned(Wish.Look.Yaw))
+        {
+            Wish.Pose = Act.Pose;
+            if (Act.Pose == EPalmPose::Photo) Wish.Prop = EPalmProp::Camera;
+        }
         if (Spent > Act.Seconds + 1.) Turn(Clock);
         break;
     }
@@ -461,8 +472,9 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
         const APalmPed* const Ped = Whom.Get();
         if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || FVector::Dist2D(P, Ped->GetActorLocation()) > 1100.) { Give(Clock, TEXT("nobody plays")); break; }
         Face(Ped->GetActorLocation());
+        const bool bFaces = Turned(Wish.Look.Yaw);
         if (!bTapped && Spent > 1.6) { Wish.Tap = EKeys::T; bTapped = true; }
-        if (Spent > 5.) Wish.Pose = Spent > 11. ? EPalmPose::Clap : EPalmPose::Crossed;
+        if (bFaces && Spent > 5.) Wish.Pose = Spent > 11. ? EPalmPose::Clap : EPalmPose::Crossed;
         if (Spent > 15.) Turn(Clock);
         break;
     }

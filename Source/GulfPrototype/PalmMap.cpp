@@ -649,6 +649,7 @@ void UPalmMapStage::Tick(float DeltaTime)
         {
             UE_LOG(LogTemp, Warning, TEXT("PALM_MAP the map had not arrived after %.0f s (%.0f s of frames): the picture is freed as it is"), Now - FirstTick, Waited);
             Free(TEXT("timeout"));
+            PalmUploads::MakeRoom();
         }
     }
 

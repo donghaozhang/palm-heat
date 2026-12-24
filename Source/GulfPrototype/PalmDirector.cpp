@@ -258,6 +258,7 @@ void UPalmDirector::Listen(const APlayerController& PC, bool bBySelf)
         if (E.Kind == EPalmEvent::Blast ? Away < 700. || Away > 6000. : E.Kind == EPalmEvent::Crash ? Quick < 1530. || !OnWheels(Pawn) : bHouse ? Away > 10000. : E.Kind != EPalmEvent::Down) return;
         if (!bBySelf && May < 2)
         {
+            if (bRides) return;             // his hands are on the wheel, though the film camera has the picture
             const FPace Pace = PaceOf(E.Kind);
             if (UPalmLens* const Lens = UPalmLens::Of(GetWorld()); Lens && Lens->Slow(Pace.Rate, Pace.Slow * .7f, Pace.Name)) LastMoment = Clock;       // only with palm.Lens.Slow 2
             return;
@@ -546,6 +547,12 @@ void UPalmDirector::Tick(float DeltaTime)
     {
         Only = nullptr;
         return Home(*PC, TEXT("taken"), 3.);
+    }
+    if (const AActor* const View = PC->GetViewTarget(); !bFilms && !Only.IsValid() && View && !View->IsA<APawn>())
+    {
+        Home(*PC, TEXT("taken"), FMath::Max(Until - Clock, 2.));       // a script has put up a camera of its own: no cut away from that
+        Him.Who = nullptr;
+        return;
     }
     const bool bOther = Him.Who != Who;                     // or he whom it filmed is gone
     if (bOnlyDue && !Only.IsValid()) Home(*PC, TEXT("gone"), 2.);   // the one of Try went away before the cut

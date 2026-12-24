@@ -10,14 +10,14 @@ class UPalmDriveCamSettings : public UObject
 {
     GENERATED_BODY()
 public:
-
     UPROPERTY(Config) int32 DriveCamDefault = 0;
-
     UPROPERTY(Config) int32 Views = 1;
-
     UPROPERTY(Config) int32 Lens = 0;
-
     UPROPERTY(Config) int32 Steady = 0;
+
+    // The boom on springs (palm.DriveCam.Ride) and how much of its swaying is let through (palm.DriveCam.Feel).
+    UPROPERTY(Config) int32 Ride = 0;
+    UPROPERTY(Config) float Feel = 1.f;
 
     UPROPERTY(Config) float BlendIn = 0.7f;
     UPROPERTY(Config) float BlendBack = 0.45f;

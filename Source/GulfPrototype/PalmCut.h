@@ -1,0 +1,45 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmShots.h"
+
+class UWorld;
+
+// The cutting room. PalmShots knows how to film somebody and whether there is room for it; this knows which picture belongs after the last one. It cuts in
+// scenes: the place first, then him, then his face or a part of the car, and the place again. Never three of the same size one after the other, never a jump of
+// a few degrees, and never from the side from which he would all at once go the other way. The more goes on, the shorter they are. Two who talk are filmed over
+// each other's shoulders, always from the same side of them. palm.Shots.Edit 0: every picture is chosen by itself, as it was before.
+namespace PalmCut
+{
+bool IsOn();
+
+enum class EScene : uint8 { Walks, Stands, Drives, Chased, Boards, Talks, Count };
+const TCHAR* Name(EScene Scene);
+EScene SceneOf(const PalmShots::FSubject& Him, double StillFor);
+
+/** 0 his face or a part of the car, 1 from the waist up, 2 from the knees up, 3 all of him, 4 the place with him in it, 5 a whole street. */
+int32 SizeOf(const PalmShots::FSubject& Him, const FVector& Eye, const FVector& Heart, double Fov);
+int32 SizeOf(const PalmShots::FShot& Shot, const PalmShots::FSubject& Him);
+/** How he goes through a picture from there, as in FBefore::Flow. */
+double FlowOf(const PalmShots::FSubject& Him, const FVector& Eye, const FVector& Heart);
+/** 0 a quiet walk, 1 all of them are after him. */
+float Tension(const UWorld& World, const PalmShots::FSubject& Him, int32 Stars);
+/** So many seconds for a picture of that size. */
+float Length(int32 Size, float Tense);
+
+/** As PalmShots::Offer, by the rules above; the likeliest first. */
+void Offer(PalmShots::FPlan& Plan, const PalmShots::FSubject& Him, const PalmShots::FBefore& Before, PalmCut::EScene Scene, const TCHAR* Why, double Lead, PalmShots::EKind Only);
+/** The one there is always room for: some way behind him, as he goes. It comes nearer where there is a wall. */
+PalmShots::FShot Trail(const PalmShots::FSubject& Him);
+
+/** What the film was like, for the log: the numbers by which one cut of it can be compared with another. */
+struct FTally
+{
+    int32 Shots = 0, Crossed = 0, Alike = 0, Jumps = 0, Reasons = 0;    // he went the other way all at once; three of one size; nearly the same place; cut for something that happened
+    double Film = 0., Own = 0., Hidden = 0., Crowded = 0.;              // seconds: of film, of his own view between, with something before him, with something right before the lens
+
+    void Cut(bool bCrossed, bool bAlike, bool bJump, const TCHAR* Why);
+    /** Once in a while, and when it is over. */
+    void Say(const TCHAR* When);
+};
+}

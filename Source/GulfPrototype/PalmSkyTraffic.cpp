@@ -167,14 +167,14 @@ void UPalmSkyTraffic::Clear()
     Screw = JetSteady = JetBlinks = nullptr;
     Cloth.Reset();
     ShipLamps.Reset();
-    Words = nullptr;
+    Words = ClothPaint = nullptr;
     Card = nullptr;
     BeamPaint = nullptr;
     Lights.Reset();
     Paper = FPalmPaper();
     Stage = EStage::Waits;
     Began = PlaneStart = JetStart = -1.;
-    WordsShown = BeamShown = -1.f;
+    WordsShown = ClothShown = BeamShown = -1.f;
     Step = 0;
     bMiddle = false;
 }
@@ -245,7 +245,7 @@ bool UPalmSkyTraffic::Build()
     if (Now <= Banners * Joints)
     {
         const int32 Line = (Now - 1) / Joints, Joint = (Now - 1) % Joints;
-        Cloth.Add(Words ? Hang(PlaneRoot, Keep(ClothShape(Line, Joint, Joints).Make(this, {Words.Get()}))) : nullptr);
+        Cloth.Add(ClothPaint ? Hang(PlaneRoot, Keep(ClothShape(Line, Joint, Joints).Make(this, {ClothPaint.Get()}))) : nullptr);
         return false;
     }
     switch (Now - Banners * Joints)
@@ -449,6 +449,7 @@ bool UPalmSkyTraffic::Raise()
         {
             Kept.Add(Picture);
             Words = FPalmPaper::Skin(this, Picture, 1.f);
+            ClothPaint = FPalmPaper::Skin(this, Picture, 1.f);
         }
         Stage = EStage::Builds;
         break;
@@ -491,13 +492,18 @@ void UPalmSkyTraffic::Tick(float DeltaSeconds)
     if (Black.bNow || World->IsPaused()) return;
     FVector Eye, Way;
     if (!EyeOf(World, Eye, Way)) return;
-    // The words are cloth by day and lit from within at night.
-    const float Glow = UPalmMapStage::DayRaised(World) ? 1.2f : FMath::Lerp(.8f, 3.2f, PalmCity::Dark(World));
-    if (UMaterialInstanceDynamic* const Skin = Cast<UMaterialInstanceDynamic>(Words); Skin && FMath::Abs(Glow - WordsShown) > .02f)
+    // The words of the airship are lit from within at night. The banner is cloth: that paint knows no light, so it is told how much of it there is.
+    const bool bDay = UPalmMapStage::DayRaised(World);
+    const float Dark = PalmCity::Dark(World);
+    const auto Tint = [](UMaterialInterface* On, float Glow, float& Was)
     {
-        WordsShown = Glow;
+        UMaterialInstanceDynamic* const Skin = Cast<UMaterialInstanceDynamic>(On);
+        if (!Skin || FMath::Abs(Glow - Was) < .01f) return;
+        Was = Glow;
         Skin->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(Glow, Glow, Glow, 1.f));
-    }
+    };
+    Tint(Words, bDay ? 1.2f : FMath::Lerp(.8f, 3.2f, Dark), WordsShown);
+    Tint(ClothPaint, bDay ? 1.2f : FMath::GetMappedRangeValueClamped(FVector2f(.25f, .85f), FVector2f(.8f, .07f), Dark), ClothShown);
     Plane(Now, DeltaSeconds, Eye);
     Ship(Now, DeltaSeconds, Eye);
     Jet(Now, Eye);

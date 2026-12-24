@@ -5,7 +5,9 @@
 #include "PalmAutoCam.h"
 #include "PalmAutoDay.h"
 #include "PalmAutoDrive.h"
+#include "PalmAutoFight.h"
 #include "PalmAutoFlee.h"
+#include "PalmAutoHands.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmAuto.generated.h"
 
@@ -32,14 +34,14 @@ public:
     void Touched(const FKey& Key);
     /** Seconds since he began, for the line on the screen; below zero while a player plays. */
     float Since() const;
-    /** stroll, car, drive, leave, trouble, away, rob, flee, live, or an errand by its name: beach, sunset, cone, friend, sights, coins, fares, cruise. */
+    /** stroll, car, drive, leave, trouble, away, rob, flee, fight, live, or an errand by its name: beach, sunset, cone, friend, sights, coins, music, fares, cruise, race. */
     void Do(const FString& What);
     /** What he has in mind, for a few seconds after he has thought of it, and for how long already. Null: nothing new. */
     const TCHAR* GetThought(float& OutAge) const;
     static constexpr float ThoughtLasts = 3.5f;
 
 private:
-    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Flees, Lives, Lies };
+    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Flees, Lives, Fights, Lies };
     EDoing Doing = EDoing::Strolls;
     bool bOn = false, bSending = false;
     bool bStickRests = false;                       // the player has just taken over: the stick goes back to the middle
@@ -68,6 +70,11 @@ private:
     float Swings = 0.f;                             // how fast his view turns, degrees a second
     double LookedAt = 0.;
     FVector MovedFrom = FVector::ZeroVector;
+    // Where he does not get on: a jump and a step aside, then back the way he came, then to the nearest path, then something else.
+    TArray<FVector> Track;                          // where he has walked, a step and a half apart
+    FVector WedgedAt = FVector::ZeroVector, WayOut = FVector::ZeroVector;
+    double WedgedWhen = -100., WayOutUntil = 0.;
+    int32 Wedged = 0;
     TWeakObjectPtr<const AActor> With;              // he stands and talks with this one
     double WithUntil = 0., LookAt2 = 0.;
     TWeakObjectPtr<APalmVehicle> Car;
@@ -81,6 +88,11 @@ private:
     FPalmAutoDrive Drive;
     double SaidAt = 0.;
     bool bDriving = false;
+    FVector StoodAt = FVector::ZeroVector;          // the car has not come away from there since
+    double StoodSince = 0.;
+    bool bRacing = false;
+    double RaceFrom = 0., RaceUntil = 0.;
+    float RaceDamage = 0.f;
     bool bPullsIn = false;          // leaves the car at the side of the road, not where it is
 
     // away from the police on foot
@@ -89,11 +101,21 @@ private:
     bool bHides = false;            // he leaves the car to run and hide, and brakes hard for it
     bool bLow = false;              // he has crouched himself, and gets up again
     bool bAsksFlee = false;         // asked for before the net stood
+    FPalmAutoFight Fight;
+    bool bAsksFight = false;
+    bool bCornered = false;         // no corner was any good
+    bool bBrave = false, bChased = false;           // whether he feels like a fight this time
+    double NoFightUntil = 0.;
     double ChoosesAt = 0., NoFleeUntil = 0., LowAt = 0., ChasedFrom = 0.;
 
     // his day
     FPalmAutoDay Day;
     FString Asks;                   // an errand asked for by name, until he is on foot and the net stands
+    FPalmAutoHands Hands;
+    UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Things;        // the shapes and paints of what he holds
+    EPalmPose Pose = EPalmPose::None;
+    EPalmProp Prop = EPalmProp::None;
+    double SnackUntil = 0., WavesUntil = 0.;
     const TCHAR* Thought = TEXT("");
     double ThoughtAt = -100.;
 
@@ -113,6 +135,8 @@ private:
     void Fidget(bool bDrives);
 
     bool Walk(const FVector& To, double Within, float Dt, bool bLook = true);
+    /** He has pushed and stayed where he is. */
+    void Wedge(const FVector& At);
     bool IsFree(const FVector& From, const FVector& Way, double Long) const;
     /** Where there is no pavement: a little way over free ground, off the road if there is one. */
     bool SomeWay(const FVector& From, FVector& OutEnd) const;
@@ -140,6 +164,11 @@ private:
     void AtWheel(APalmVehicle& Ride, float Dt);
     void MakeTrouble(float Dt);
     void GetAway(float Dt);
+    bool WantsFight() const;
+    bool BeginFight(const TCHAR* Why, bool bAnyhow);
+    void Battle(float Dt);
+    /** Now and then, with nobody after him and nobody in the car, he puts his foot down. */
+    void Race(const APalmVehicle& Ride, bool bMay);
     bool MayFlee() const;
     /** With the police after him and on foot: a car close by that none of them stands at, or a corner to hide in. False: neither. */
     bool Chooses();

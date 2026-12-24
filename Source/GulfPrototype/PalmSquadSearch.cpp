@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 
 namespace
@@ -24,7 +25,23 @@ constexpr float Doubt = .55f;           // seconds until he is sure that it is h
 constexpr int32 MostPlaces = 12;
 
 FVector Turned(const FVector& Way, double Degrees) { return Way.RotateAngleAxis(Degrees, FVector::UpVector); }
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithWorldAndArgs CmdSquadLose(TEXT("palm.Squad.Lose"), TEXT("palm.Squad.Lose S: for S seconds none of the police notices him, to have a look at how they search"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        if (UPalmSquad* const Squad = World ? World->GetSubsystem<UPalmSquad>() : nullptr) Squad->Lose(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 12.f);
+    }));
+#endif
 }
+
+void UPalmSquad::Lose(float Seconds)
+{
+    BlindUntil = GetWorld()->GetTimeSeconds() + Seconds;
+    UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD blind for=%.1f men=%d t=%.2f"), Seconds, Men.Num(), GetWorld()->GetTimeSeconds());
+}
+
+bool UPalmSquad::IsBlind() const { return BlindUntil > 0. && GetWorld()->GetTimeSeconds() < BlindUntil; }
 
 bool UPalmSquad::SearchOn() { return IsOn() && CVarSquadSearch.GetValueOnGameThread() != 0; }
 
@@ -40,6 +57,7 @@ bool UPalmSquad::InView(const FVector& From, const FVector& Ahead, const AGulfCh
 
 bool UPalmSquad::MayNotice(const APalmPed& Man, const AGulfCharacter& Hero, const FVector& Target) const
 {
+    if (IsBlind()) return false;
     return !SearchOn() || !Hero.IsSearching() || InView(Man.GetActorLocation(), Man.GetActorForwardVector(), Hero, Target, 60.);
 }
 
@@ -239,4 +257,74 @@ void UPalmSquad::Search(FMan& M, AGulfCharacter& Hero, double Now)
     const FVector Way = (P.Goal - Here).GetSafeNormal2D();
     M.LooksAt = Here + Turned(Way.IsNearlyZero() ? P.GetActorForwardVector() : Way, 24. * FMath::Sin(Now * 1.6 + P.GetRosterIndex())) * 600.;
     Tell(M, Hero, bRuns ? FPalmPoliceOrder::Run : FPalmPoliceOrder::Walk);
+}
+
+// Nobody is wanted. A crash, a blast or somebody who falls: the two nearest officers go to have a look.
+void UPalmSquad::ListenIdly(double Now)
+{
+    if (Now < LookedAt && LookedAt < Now + 2.) return;
+    LookedAt = Now + .5;
+    for (int32 I = Lookers.Num() - 1; I >= 0; --I) if (!Lookers[I].Ped.IsValid() || !Lookers[I].Ped->IsAvailable() || Now - Lookers[I].Since > 40.) Lookers.RemoveAt(I);
+    FVector Where = FVector::ZeroVector;
+    bool bNews = false;
+    PalmCity::Since(GetWorld(), Heard, [&](const FPalmEvent& E)
+    {
+        if (E.Kind != EPalmEvent::Crash && E.Kind != EPalmEvent::Blast && E.Kind != EPalmEvent::Down && E.Kind != EPalmEvent::Collapse) return;
+        Where = E.Where;
+        bNews = true;
+    });
+    if (!bNews || !SearchOn()) return;
+    for (int32 Pass = 0; Pass < 2 && Lookers.Num() < 2; ++Pass)
+    {
+        APalmPed* Best = nullptr;
+        double Least = FMath::Square(6000.);
+        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+        {
+            APalmPed* const P = Cast<APalmPed>(Each.Get());
+            if (!P || P->GetRole() != EPalmRole::Officer || !P->IsAvailable() || P->IsHidden() || P->bAsked || P->bTaken || Lookers.ContainsByPredicate([P](const FLook& L) { return L.Ped.Get() == P; })) continue;
+            const double Away = FVector::DistSquared2D(P->GetActorLocation(), Where);
+            if (Away < Least && FMath::Abs(P->GetActorLocation().Z - Where.Z) < 900.) { Least = Away; Best = P; }
+        }
+        if (!Best) return;
+        FLook& L = Lookers.AddDefaulted_GetRef();
+        L.Ped = Best;
+        L.Where = Where;
+        const FVector Out = (Best->GetActorLocation() - Where).GetSafeNormal2D();
+        L.Spot = Where + Turned(Out.IsNearlyZero() ? FVector::ForwardVector : Out, Lookers.Num() > 1 ? 40. : 0.) * 700.;
+        L.Since = Now;
+        UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD curious man=%d where=(%.0f,%.0f) dist=%.0f t=%.2f"), Best->GetRosterIndex(), Where.X, Where.Y, FMath::Sqrt(Least), Now);
+    }
+}
+
+bool UPalmSquad::Curious(APalmPed& Man)
+{
+    const int32 I = Lookers.IndexOfByPredicate([&Man](const FLook& L) { return L.Ped.Get() == &Man; });
+    if (I == INDEX_NONE) return false;
+    FLook& L = Lookers[I];
+    const double Now = GetWorld()->GetTimeSeconds();
+    const FVector Here = Man.GetActorLocation();
+    const bool bStuck = Now - L.Since > 1.5 && FVector::DistSquared2D(Here, Man.LastPosition) < FMath::Square(15.);
+    if (L.There < 0. && (bStuck || Now - L.Since > 25. || FVector::DistSquared2D(Here, L.Spot) < FMath::Square(120.) || FVector::DistSquared2D(Here, L.Where) < FMath::Square(600.)))
+    {
+        L.There = Now;
+        if (AGulfCharacter* const Hero = Man.Player.Get()) Talk.Say(Man, *Hero, EPalmLine::WhatWasThat);
+    }
+    if (L.There < 0.)
+    {
+        Man.Phase = 0.f;
+        Man.Goal = L.Spot;
+        Man.GetCharacterMovement()->MaxWalkSpeed = FMath::Min(320.f, .75f * RunsAt(Man));
+        return true;
+    }
+    if (Now - L.There > 6.)
+    {
+        Lookers.RemoveAt(I);
+        Man.NextStop();                     // back to his beat
+        return true;
+    }
+    Man.Phase = 1.f;
+    Man.Goal = Here;
+    Man.Faces = L.Where;
+    Man.FacesFor = .8f;
+    return true;
 }

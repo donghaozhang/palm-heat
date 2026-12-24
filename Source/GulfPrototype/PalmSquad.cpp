@@ -142,7 +142,7 @@ void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
 {
     if (M.Duty == Duty) return;
     APalmPed& P = *M.Ped;
-    if (M.Duty == EPalmDuty::Duck || M.bShy) P.UnCrouch();
+    if (M.Duty == EPalmDuty::Duck || M.Duty == EPalmDuty::Flee || M.bShy) P.UnCrouch();
     M.bShy = false;
     M.Duty = Duty;
     M.Since = Now;
@@ -676,6 +676,7 @@ void UPalmSquad::Tick(float DeltaSeconds)
     bool bFell = bManFell;
     bManFell = false;
     if (Men.IsEmpty()) { if (bGreeted || bSearched) { Places.Reset(); Grenades.Reset(); bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } ListenIdly(GetWorld()->GetTimeSeconds()); return; }
+    Lookers.Reset();                                    // they have something better to do now
     const uint64 Began = FPlatformTime::Cycles64();
     AGulfCharacter* const Hero = Player.Get();
     const double Now = GetWorld()->GetTimeSeconds();

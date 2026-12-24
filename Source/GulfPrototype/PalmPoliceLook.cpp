@@ -2,6 +2,7 @@
 #include "PalmKit.h"
 #include "PalmMap.h"
 #include "PalmPed.h"
+#include "PalmSkin.h"
 #include "PalmWeave.h"
 #include "GulfCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -47,6 +48,8 @@ struct FLookTally
 };
 FLookTally GTally;
 TSet<int32> GUsedBodies;
+struct FDressed { TWeakObjectPtr<USkeletalMeshComponent> Outfit; EPalmRole Role; int32 Preset; int32 Shown; };
+TArray<FDressed> GDressed;          // whoever is in uniform here, to be dressed again when somebody turns a switch
 TMap<FString, double> GHeldSaid;
 
 FLinearColor Hex(const FConfigFile& Ini, const TCHAR* Key, const TCHAR* Default)
@@ -226,11 +229,27 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
         }
     }
     UPalmKit::Equip(Outfit, bSwat, Hats);
+    if (!GDressed.ContainsByPredicate([Outfit](const FDressed& Each) { return Each.Outfit == Outfit; })) GDressed.Add({ Outfit, Role, Preset, Shown });
     const double Ms = (FPlatformTime::Seconds() - Began) * 1000.;
     GTally.LoadMs += Ms;
     const USkeletalMesh* Mesh = Outfit->GetSkeletalMeshAsset();
     UE_LOG(LogTemp, Display, TEXT("PALM_POLICELOOK dress role=%s preset=%d body=%d mesh=%s slots=%d recoloured=%d hidden=%d white=%d ms=%.1f pieces:%s"),
         bSwat ? TEXT("swat") : TEXT("officer"), Preset, Shown, Mesh ? *Mesh->GetName() : TEXT("none"), Outfit->GetNumMaterials(), Changed, Hid, White ? 1 : 0, Ms, *Said);
+}
+
+int32 PalmPoliceLook::Anew()
+{
+    GDressed.RemoveAllSwap([](const FDressed& Each) { return !Each.Outfit.IsValid(); });
+    const TArray<FDressed> Now = GDressed;
+    for (const FDressed& Each : Now)
+    {
+        USkeletalMeshComponent* const Outfit = Each.Outfit.Get();
+        UPalmSkin::Strip(Outfit);
+        Outfit->EmptyOverrideMaterials();
+        Dress(Outfit, Each.Role, Each.Preset, Each.Shown);
+        UPalmSkin::Fit(Outfit);
+    }
+    return Now.Num();
 }
 
 void PalmPoliceLook::RosterDone()
@@ -245,6 +264,7 @@ void PalmPoliceLook::Reset()
 {
     GTally = FLookTally();
     GUsedBodies.Reset();
+    GDressed.Reset();
     GHeldSaid.Reset();
 }
 

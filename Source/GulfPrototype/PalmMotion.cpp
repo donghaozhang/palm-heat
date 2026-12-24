@@ -1296,6 +1296,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FPalmMirror Mirror;
     bool bRun2Player = false;
     double LauncherAge = -1.;
+    float HeadYaw = 0.f, HeadPitch = 0.f;
     FPalmRun2SeamEase Seam2;
 
     bool bRootLock = false;
@@ -1479,9 +1480,32 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (bRun2Player) Run2.Meet(Output, Dt);
         Lean2B.Evaluate(Output);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
+        if (FMath::Abs(HeadYaw) + FMath::Abs(HeadPitch) > .5f) TurnHead(Output);
     }
 
 private:
+    // A third of it with the neck, the rest with the head. Both turn about the same axis, so one does not have to know of the other.
+    void TurnHead(FPoseContext& Output) const
+    {
+        static const FName Bones[] = {TEXT("neck_01"), TEXT("head")};
+        static const double Shares[] = {.36, .64};
+        const FBoneContainer& Required = Output.Pose.GetBoneContainer();
+        const FQuat Aside(FVector::ZAxisVector, FMath::DegreesToRadians(double(HeadYaw)));
+        const FQuat Whole = FQuat(Aside.RotateVector(FVector::XAxisVector), FMath::DegreesToRadians(double(HeadPitch))) * Aside;
+        FCSPose<FCompactPose> Space;
+        Space.InitPose(Output.Pose);
+        for (int32 I = 0; I < 2; ++I)
+        {
+            const int32 Index = Required.GetPoseBoneIndexForBoneName(Bones[I]);
+            const FCompactPoseBoneIndex Bone = Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Required.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+            const FCompactPoseBoneIndex Parent = Bone.IsValid() ? Required.GetParentBoneIndex(Bone) : Bone;
+            if (!Parent.IsValid()) return;
+            const FQuat Base = Space.GetComponentSpaceTransform(Parent).GetRotation();
+            FTransform& Local = Output.Pose[Bone];
+            Local.SetRotation((Base.Inverse() * FQuat::Slerp(FQuat::Identity, Whole, Shares[I]) * Base * Local.GetRotation()).GetNormalized());
+        }
+    }
+
     void KickLauncher(FPoseContext& Output) const
     {
         const double T = LauncherAge;
@@ -1550,6 +1574,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         const auto* Move = Owner ? Owner->GetCharacterMovement() : nullptr;
         Player.bRun2Player = Owner && Owner->IsPlayerControlled();
         const AGulfCharacter* Hero = Cast<AGulfCharacter>(Owner);
+        Player.HeadYaw = Motion->HeadYaw;
+        Player.HeadPitch = Motion->HeadPitch;
         Player.LauncherAge = Hero && Hero->GetEquippedSlot() == 6 && Hero->GetLauncherFireTime() >= 0.
             ? Hero->GetWorld()->GetTimeSeconds() - Hero->GetLauncherFireTime() : -1.;
         auto& Support = Player.Support;

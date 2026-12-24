@@ -7,8 +7,10 @@
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmReact.h"
+#include "PalmTiny.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -17,6 +19,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 // The second half of UPalmLife: those who do not sit. Groups before the doors and on the pavement, the musician and who listens to him, couples, people who jog,
 // who let each other by, who mind the rain and who duck after a bang. All of them come out of the people of the street and the guests; a place is only taken
@@ -29,6 +32,7 @@ TAutoConsoleVariable<int32> CVarDoors(TEXT("palm.Life.Doors"), 1, TEXT("1 = smal
 TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = one of the musicians plays where the player is, and people stop to listen. 0 = they stand at their old places."));
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
 TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 1, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang."));
+TAutoConsoleVariable<float> CVarLantern(TEXT("palm.Life.Lantern"), 1.f, TEXT("After dark a small lantern stands before the musician who plays: how bright, 1 is the usual. One light without a shadow for the whole city. 0 = none."));
 TAutoConsoleVariable<int32> CVarMind(TEXT("palm.Life.Mind"), 1, TEXT("1 = in the rain people leave the open tables, hurry or have an umbrella; after a bang some duck first; who comes to look takes pictures. 0 = none of that."));
 TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = people more than 38 m away throw no shadow and are drawn from their coarse models. 0 = all alike."));
 
@@ -255,7 +259,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
             const FVector Side = Aside(Door.Out) * (Dice & 1 ? 1. : -1.);
             bool bGood = false;
             FVector Middle = Door.At;
-            for (const double Out : {190., 270.})
+            for (const double Out : {265., 330., 205.})
                 for (const double Beside : {240., -240., 340., -340., 450., -450.})
                 {
                     if (bGood) continue;
@@ -511,6 +515,75 @@ void UPalmLife::Direct(double Now)
             break;
         }
     }
+}
+
+// A small lantern on the pavement before the musician, so that one sees his hands and the faces round him.
+void UPalmLife::LightSong()
+{
+    const FScene* const Song = Scenes.FindByPredicate([](const FScene& Each) { return Each.Kind == EScene::Music && Each.Places.Num() && Each.Places[0].Ped.IsValid(); });
+    const float Dark = FMath::SmoothStep(.3f, .75f, PalmCity::Dark(this)) * FMath::Clamp(CVarLantern.GetValueOnGameThread(), 0.f, 4.f);
+    const bool bOn = Song && Dark > .02f && FVector::DistSquared(Song->Places[0].At, Eyes) < FMath::Square(9000.);
+    if (!bOn)
+    {
+        if (IsValid(Lantern) && !Lantern->IsHidden()) Lantern->SetActorHiddenInGame(true);
+        return;
+    }
+    if (!bLanternTried)
+    {
+        bLanternTried = true;
+        Lantern = PalmTinyHolder(*GetWorld());
+        if (!Lantern) return;
+        FPalmTiny Shape;
+        Shape.Box(FVector(0., 0., 2.), FVector(6.5, 6.5, 2.), 0);
+        Shape.Box(FVector(0., 0., 11.), FVector(4.8, 4.8, 7.), 1);
+        Shape.Box(FVector(0., 0., 19.), FVector(6., 6., 1.2), 0);
+        for (const double X : {-5.4, 5.4}) for (const double Y : {-5.4, 5.4}) Shape.Box(FVector(X, Y, 11.), FVector(.5, .5, 7.5), 0);
+        Shape.Box(FVector(0., 0., 24.), FVector(.6, 4., .5), 0);
+        for (const double Y : {-3.6, 3.6}) Shape.Box(FVector(0., Y, 22.), FVector(.5, .5, 2.4), 0);
+        UMaterialInstanceDynamic* const Metal = PalmTinyPaint(Lantern, FLinearColor(.02f, .022f, .025f), .45f);
+        UMaterialInstanceDynamic* const Flame = PalmTinyLight(Lantern, FLinearColor(1.f, .56f, .2f) * 5.f);
+        if (Metal && Flame)
+        {
+            UMaterialInterface* const Slots[] = {Metal, Flame};
+            if (UStaticMesh* const Mesh = Shape.Make(Lantern, Slots))
+            {
+                UStaticMeshComponent* const Body = NewObject<UStaticMeshComponent>(Lantern, NAME_None, RF_Transient);
+                Body->SetMobility(EComponentMobility::Movable);
+                Body->SetStaticMesh(Mesh);
+                Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Body->SetCanEverAffectNavigation(false);
+                Body->SetCastShadow(false);
+                Body->SetVisibleInRayTracing(false);
+                Body->SetupAttachment(Lantern->GetRootComponent());
+                Body->RegisterComponent();
+                LanternKept = {Metal, Flame, Mesh};
+            }
+        }
+        LanternLight = NewObject<UPointLightComponent>(Lantern, NAME_None, RF_Transient);
+        LanternLight->SetMobility(EComponentMobility::Movable);
+        LanternLight->bUseInverseSquaredFalloff = false;
+        LanternLight->LightFalloffExponent = 3.f;
+        LanternLight->AttenuationRadius = 540.f;
+        LanternLight->InverseExposureBlend = 1.f;       // as bright in the picture wherever he plays
+        LanternLight->Intensity = 0.f;
+        LanternLight->LightColor = FColor(255, 178, 104);
+        LanternLight->SpecularScale = .4f;
+        LanternLight->IndirectLightingIntensity = 0.f;
+        LanternLight->VolumetricScatteringIntensity = 0.f;
+        LanternLight->CastShadows = false;
+        LanternLight->SetupAttachment(Lantern->GetRootComponent());
+        LanternLight->SetRelativeLocation(FVector(0., 0., 62.));        // above the thing itself, or everybody would be lit from below
+        LanternLight->RegisterComponent();
+    }
+    if (!Lantern || !LanternLight) return;
+    const FPlace& His = Song->Places[0];
+    const FVector At = His.At + Toward(His.Yaw - 48.) * 105.;
+    if (Lantern->IsHidden()) Lantern->SetActorHiddenInGame(false);
+    if (!Lantern->GetActorLocation().Equals(At, 1.)) Lantern->SetActorLocationAndRotation(At, FRotator(0., His.Yaw + 20., 0.));
+    // It is a flame, but a calm one.
+    const double T = GetWorld()->GetTimeSeconds();
+    const float Bright = 2.4f * Dark * float(1. + .035 * FMath::Sin(T * 7.3) * FMath::Sin(T * 3.1));
+    if (!FMath::IsNearlyEqual(LanternLight->Intensity, Bright, .02f)) LanternLight->SetIntensity(Bright);
 }
 
 bool UPalmLife::Busker(FVector& At, bool& bPlays) const
@@ -845,6 +918,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
         if (Pairs.Num() == Had) Pairs.Pop();
     }
     Direct(Now);
+    LightSong();
     Stroll(Now);
     Visit(At, Ahead, Now);
     if (bWalks && Now >= NextPass)
@@ -880,6 +954,7 @@ void UPalmLife::StreetOver()
     bRains = false;
     DoorsOver();
     while (Scenes.Num()) End(Scenes.Num() - 1);
+    LightSong();
     for (int32 I = 0; I < Men.Num(); ++I)
     {
         FMan& Man = Men[I];

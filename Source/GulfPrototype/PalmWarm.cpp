@@ -21,7 +21,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmWarm, Log, All);
 namespace
 {
 TAutoConsoleVariable<int32> CVarWarm(TEXT("palm.Warm"), 1, TEXT("1 = under the black of the start the lens of the film camera and a few lamps are tried once, so that their first picture does not stop the game. 0 = not. Read at the start of a map."));
-TAutoConsoleVariable<int32> CVarStream(TEXT("palm.Warm.Stream"), 4, TEXT("So many textures may go up to the graphics card in one frame while he plays. 0 = as many as the engine likes."));
+TAutoConsoleVariable<int32> CVarStream(TEXT("palm.Warm.Stream"), 0, TEXT("So many textures may go up to the graphics card in one frame while he plays. 0 = as many as the engine likes."));
 
 // In focus at so many cm, the f-stop, and how wide the sensor is in mm, which makes a wide view as soft as a long lens is.
 // Below 1.2 the blades are open and the engine takes other shaders than above.

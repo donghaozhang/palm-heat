@@ -544,7 +544,7 @@ void Follow(UWorld* World)
     {
         GMoveFrom = (GMoveFrom + 1) % GKnown.Num();
         FKnown& K = GKnown[GMoveFrom];
-        if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
+        if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || K.Ped->IsTaken() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
         const FVector P = K.Ped->GetActorLocation();
         if (FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(kLeftBehind) && !Sees(PC, P)) Who = &K;
     }
@@ -795,6 +795,12 @@ bool PalmBeachWalk::WayNear(const FVector& At, const TArray<int32>& Not, int32& 
         }
     }
     return Least < 6000. * 6000.;
+}
+
+bool PalmBeachWalk::InSight(const UWorld* World, const FVector& Body)
+{
+    const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+    return PC && Sees(PC, Body);
 }
 
 float PalmBeachWalk::Extent(const FVector& Home, float Own)

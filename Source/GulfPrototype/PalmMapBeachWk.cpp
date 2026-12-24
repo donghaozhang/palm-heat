@@ -146,6 +146,7 @@ struct FKnown
     FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector, Last = FVector::ZeroVector, Prev = FVector::ZeroVector;
     float Extent = 0.f, Travel = 0.f;
     double NextLook = 0.;
+    double Came = -1.e6;            // when he took the place of a far figure
     bool bOffSand = false;          // his place is the beach, but the night has brought him to the pavement
 };
 TArray<FKnown> GKnown;
@@ -729,6 +730,7 @@ void Follow(UWorld* World)
             GMoveFrom = (GMoveFrom + 1) % GKnown.Num();
             FKnown& K = GKnown[GMoveFrom];
             bBack = N >= GKnown.Num();  // only when nobody is left behind
+            if (Now < K.Came + 25.) continue;       // he has only just been put there, in the picture
             if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || K.Ped->IsTaken() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
             const FVector P = K.Ped->GetActorLocation();
             const bool bDue = bBack ? K.bOffSand : (bNight && K.Kind == Sand) || FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(Left);
@@ -1186,7 +1188,8 @@ APalmPed* PalmBeachWalk::StandIn(UWorld* World, const FVector& Ground, const FVe
             if (const USkeletalMeshComponent* const Worn = Cast<USkeletalMeshComponent>(Part); Worn && Worn->GetSkeletalMeshAsset() && Worn->GetSkeletalMeshAsset()->GetPathName().Contains(TEXT("/Female/"))) return true;
         return false;
     };
-    // The farthest first, and of those a woman for a woman; eight are looked for, and the place itself only when somebody can come.
+    // The farthest first, and of those a woman for a woman; eight are looked for, and the place itself only when somebody can come. Who is a few dots high himself is not missed.
+    const bool bDots = Fov > 50.f && !PalmCity::Now(World).bFilmed;
     struct FMay { FKnown* Man; double Far; bool bSame; };
     TArray<FMay, TInlineAllocator<48>> May;
     for (FKnown& K : GKnown)
@@ -1201,7 +1204,7 @@ APalmPed* PalmBeachWalk::StandIn(UWorld* World, const FVector& Ground, const FVe
     May.Sort([](const FMay& One, const FMay& Other) { return One.bSame != Other.bSame ? One.bSame : One.Far > Other.Far; });
     FKnown* Who = nullptr;
     for (int32 I = 0; I < FMath::Min(8, May.Num()) && !Who; ++I)
-        if (!Sees(PC, May[I].Man->Ped->GetActorLocation())) Who = May[I].Man;
+        if ((bDots && May[I].Far > kDots) || !Sees(PC, May[I].Man->Ped->GetActorLocation())) Who = May[I].Man;
     if (!Who) return nullptr;
     APalmPed* const Ped = Who->Ped.Get();
     const FVector Place = PalmAction::Floor(World, Ground, 94.f, Ped), Middle = PalmAction::Floor(World, Home, 94.f, Ped);
@@ -1211,6 +1214,7 @@ APalmPed* PalmBeachWalk::StandIn(UWorld* World, const FVector& Ground, const FVe
     Who->Along = Way;
     Who->Extent = float(Extent);
     Who->Kind = bSand ? Sand : kStrollKind;
+    Who->Came = World->GetTimeSeconds();
     if (bSand) Who->bOffSand = false;
     Ped->Resettle(Middle, Way);
     Ped->SetActorLocation(Place, false, nullptr, ETeleportType::TeleportPhysics);

@@ -878,6 +878,14 @@ void UPalmLife::Tick(float DeltaSeconds)
     if (!Him) return;
     const double Now = World->GetTimeSeconds();
     Eyes = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : Him->GetActorLocation();
+    static const IConsoleVariable* const Night = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Night"));
+    if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(3000.) && Night && Night->GetInt() > 0)
+    {
+        CutUntil = Now + .2;
+        PalmCity::Did(TEXT("street after a cut"));
+    }
+    EyesWas = Eyes;
+    const bool bFree = bCovered || Now < CutUntil;       // they may be put anywhere
     const bool bPoses = CVarPose.GetValueOnGameThread() != 0;
     if (!bShopTried)       // without the shapes their hands stay empty, and that is all
     {
@@ -896,12 +904,12 @@ void UPalmLife::Tick(float DeltaSeconds)
     Weigh(Now);
     const int32 Want = bSeats ? Wanted() : 0;
     Thin(Want);
-    if (Now >= NextThought || bCovered)
+    if (Now >= NextThought || bFree)
     {
         NextThought = Now + .0625;
         if (bCovered || Quarter == 3) MeetAll();
         Alone(Now);
-        if (bPoses) Street(At, Ahead, bCovered, Now);
+        if (bPoses) Street(At, Ahead, bFree, Now);
         else StreetOver();
     }
     if (!bSeats)
@@ -920,10 +928,10 @@ void UPalmLife::Tick(float DeltaSeconds)
         }
         Guests.RemoveAllSwap([](const FGuest& Each) { return !Each.Ped.IsValid(); });
     }
-    else if ((Now >= NextSeat || bCovered) && Levels.IsEmpty() && Seats.Num() && Men.Num())
+    else if ((Now >= NextSeat || bFree) && Levels.IsEmpty() && Seats.Num() && Men.Num())
     {
         NextSeat = Now + .5;
-        if (!Invite(At, Ahead, bCovered, Now)) Fill(At, Ahead, bCovered, Now);
+        if (!Invite(At, Ahead, bCovered, Now)) Fill(At, Ahead, bFree, Now);
     }
     Keep(Now);
     Talk(Now);

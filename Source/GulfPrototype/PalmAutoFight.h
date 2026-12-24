@@ -33,7 +33,7 @@ private:
     TArray<FFoe, TInlineAllocator<8>> Foes;                 // the nearest first
     TArray<FSpoilt, TInlineAllocator<8>> Spoilt;            // cars that did not hide him
     TWeakObjectPtr<const APalmPed> Target;
-    double BeganAt = 0., Since = 0., LooksAt = 0., NextShot = 0., Rest = 0., SeenFor = 0., Limit = 0., AimedAt = 0., NobodyFrom = -1.;
+    double BeganAt = 0., Since = 0., LooksAt = 0., NextShot = 0., Rest = 0., SeenFor = 0., Limit = 0., AimedAt = 0., NobodyFrom = -1., CoverAt = 0.;
     float HealthAt = 100.f, Phase = 0.f;
     int32 Moves = 0, Rounds = 0, Shots = 0, Burst = 0, Fallen = 0, Gun = 0;
     bool bAnyhowToo = false, bDraws = false, bReloads = false;

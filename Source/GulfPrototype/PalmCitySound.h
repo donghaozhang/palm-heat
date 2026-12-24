@@ -24,6 +24,9 @@ class GULFPROTOTYPE_API UPalmCitySound : public UTickableWorldSubsystem
 {
     GENERATED_BODY()
 public:
+    /** What is heard over the streets, music, horns, dogs, has to rise with them: by palm.City.Lively. */
+    static float Lift();
+
     virtual void OnWorldBeginPlay(UWorld& World) override;
     virtual void Deinitialize() override;
     virtual void Tick(float Dt) override;

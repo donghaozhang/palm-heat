@@ -5,6 +5,7 @@
 #include "Algo/Reverse.h"
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 
 #include "PalmMapBeach_Lanes.inl"
 
@@ -12,6 +13,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmAutoNet, Log, All);
 
 namespace
 {
+TAutoConsoleVariable<int32> CVarNetWalls(TEXT("palm.Auto.Net.Walls"), 1,
+    TEXT("1 = a path is looked at between its own nodes as well: where a building went up over it he goes round, a gap too narrow for his shoulders counts as a longer way,\n")
+    TEXT("and he never sets out for a node behind a wall; 0 = only the short cuts between two paths are looked at. Read when the net is built and whenever he sets out."));
+
 struct FFreeWay { float X0, Y0, Z0, X1, Y1, Z1; };
 const FFreeWay FreeWays[] = {
 #define PALM_WALK_STRIP(Id, Tier, X0, Y0, Z0, X1, Y1, Z1, Half, Clear, Dip) {X0, Y0, Z0, X1, Y1, Z1},
@@ -29,6 +34,7 @@ constexpr double Apart = 1200.;             // between two nodes of one way
 constexpr double Jumps = 2000.;             // so far from one way to the next
 constexpr float NookRoad = 2500.f;          // so far from the middle of a lane nobody in a car looks for him
 constexpr float Barred = 20000.f;           // what a short cut costs that runs into a wall: he rather goes 200 m round it
+constexpr float Squeeze = 1200.f;           // and one where a ray gets through but he has to turn his way past a post or the end of a wall
 constexpr int32 LinksAFrame = 50, SpotsAFrame = 4, PopsAFrame = 400;
 const FVector Belt(0., 0., 92.);            // from the ground, where the nodes are
 }
@@ -56,6 +62,12 @@ void FPalmAutoNet::Tie(int32 A, int32 B, float Long, float Costs)
     if (Links[A].ContainsByPredicate([B](const FLink& L) { return L.To == B; })) return;
     Links[A].Add({B, Long, Costs});
     Links[B].Add({A, Long, Costs});
+}
+
+void FPalmAutoNet::Dearer(int32 A, int32 B, float More)
+{
+    for (FLink& L : Links[A]) if (L.To == B) L.Cost += More;
+    for (FLink& L : Links[B]) if (L.To == A) L.Cost += More;
 }
 
 void FPalmAutoNet::Place()
@@ -91,6 +103,14 @@ void FPalmAutoNet::Link(int32 I)
         Least = FMath::Min(Least, FVector2D::DistSquared(P, FMath::ClosestPointOnSegment2D(P, FVector2D(L.az, L.ax) * 100., FVector2D(L.bz, L.bx) * 100.)));
     Node.Road = float(FMath::Sqrt(Least));
 
+    // The table was measured before the hotels: some of its paths run through what stands there now.
+    if (bLooks && Nodes.IsValidIndex(I + 1) && Nodes[I + 1].Strip == Node.Strip)
+    {
+        const FVector A = Node.At + Belt, B = Nodes[I + 1].At + Belt;
+        if (Walled(A, B)) { ++Built; Dearer(I, I + 1, Barred); }
+        else if (Tight(A, B)) { ++Tights; Dearer(I, I + 1, Squeeze); }
+    }
+
     struct FBest { int32 Strip, Node; double Far; };
     TArray<FBest, TInlineAllocator<16>> Best;
     for (int32 J = 0; J < Nodes.Num(); ++J)
@@ -106,9 +126,10 @@ void FPalmAutoNet::Link(int32 I)
     {
         if (Links[I].ContainsByPredicate([&B](const FLink& L) { return L.To == B.Node; })) continue;
         const float Long = float(FMath::Sqrt(B.Far));
-        const bool bWall = Walled(Node.At + Belt, Nodes[B.Node].At + Belt);
+        const bool bWall = Walled(Node.At + Belt, Nodes[B.Node].At + Belt), bTight = bLooks && !bWall && Tight(Node.At + Belt, Nodes[B.Node].At + Belt);
         Walls += bWall;
-        Tie(I, B.Node, Long, Long * 1.5f + (bWall ? Barred : 200.f));
+        Tights += bTight;
+        Tie(I, B.Node, Long, Long * 1.5f + (bWall ? Barred : bTight ? Squeeze : 200.f));
     }
 }
 
@@ -134,6 +155,29 @@ bool FPalmAutoNet::Walled(const FVector& A, const FVector& B) const
     return true;
 }
 
+// The same as wide as he is, for what the rays pass: beside the end of a wall one of them is free, and he runs against it all the same.
+bool FPalmAutoNet::Tight(const FVector& A, const FVector& B) const
+{
+    const UWorld* const Its = World.Get();
+    if (!Its) return false;
+    const FVector Way = (B - A).GetSafeNormal2D(), Aside(-Way.Y * 50., Way.X * 50., 0.);
+    FCollisionQueryParams Query(NAME_None, false);
+    for (const double Side : {0., 1., -1.})
+    {
+        bool bWall = false;
+        for (int32 Looks = 0; Looks < 6 && !bWall; ++Looks)
+        {
+            FHitResult Hit;
+            if (!Its->SweepSingleByChannel(Hit, A + Aside * Side, B + Aside * Side, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(34.f), Query)) break;
+            const AActor* const It = Hit.GetActor();
+            if (It && It->IsA<APawn>()) Query.AddIgnoredActor(It);
+            else bWall = true;
+        }
+        if (!bWall) return false;
+    }
+    return true;
+}
+
 bool FPalmAutoNet::Build(const UWorld* Its)
 {
     World = Its;
@@ -145,9 +189,10 @@ bool FPalmAutoNet::Build(const UWorld* Its)
         if (Nodes.Num() < 20) return true;
         Stage = EStage::Links;
         Slice = 0;
+        bLooks = CVarNetWalls.GetValueOnGameThread() != 0;
         break;
     case EStage::Links:
-        for (const int32 Last = FMath::Min(Nodes.Num(), Slice + LinksAFrame); Slice < Last; ++Slice) Link(Slice);
+        for (const int32 Last = FMath::Min(Nodes.Num(), Slice + (bLooks ? LinksAFrame / 2 : LinksAFrame)); Slice < Last; ++Slice) Link(Slice);
         if (Slice >= Nodes.Num()) { Stage = EStage::Spots; Slice = 0; }
         break;
     case EStage::Spots:
@@ -173,7 +218,8 @@ bool FPalmAutoNet::Build(const UWorld* Its)
         if (!Spreads()) break;
         for (int32 I = 0; I < Nodes.Num(); ++I) Nodes[I].Nook = Far(I);
         Stage = EStage::Stands;
-        UE_LOG(LogPalmAutoNet, Display, TEXT("PALM_AUTO net stands: nodes=%d ways=%d shore=%d walled=%d"), Nodes.Num(), int32(UE_ARRAY_COUNT(FreeWays)), Places.Num(), Walls);
+        UE_LOG(LogPalmAutoNet, Display, TEXT("PALM_AUTO net stands: nodes=%d ways=%d shore=%d walled=%d built_over=%d tight=%d"), Nodes.Num(), int32(UE_ARRAY_COUNT(FreeWays)), Places.Num(), Walls,
+            Built, Tights);
         break;
     default: break;
     }
@@ -269,8 +315,10 @@ void FPalmAutoWay::Set(TArray<int32>&& Way, const FPalmAutoNet& Net, const FVect
     LooksAt = 0.;
     // He may have gone on since the way was looked for: not back to its beginning.
     double Least = UE_BIG_NUMBER;
+    // The first of them he gets to from here. A nearer one later on may stand on the other side of the very wall the way leads round.
+    const bool bLooks = CVarNetWalls.GetValueOnGameThread() != 0;
     for (int32 I = 0, Last = FMath::Min(Nodes.Num(), 6); I < Last; ++I)
-        if (const double Away = FVector::DistSquared2D(Net.All()[Nodes[I]].At, At); Away < Least) { Least = Away; Leg = I; }
+        if (const double Away = FVector::DistSquared2D(Net.All()[Nodes[I]].At, At); Away < Least && (I == 0 || !bLooks || !Net.Walled(At, Net.All()[Nodes[I]].At + Belt))) { Least = Away; Leg = I; }
 }
 
 bool FPalmAutoWay::Next(const AActor& Him, const FPalmAutoNet& Net, double Clock, FVector& OutTo)

@@ -76,11 +76,12 @@ void UPalmFarLights::Clear()
     Glows.Reset();
     Groups.Reset();
     Parts.Reset();
+    Watched.Reset();
     Stage = EStage::Waits;
     Began = Dark = -1.;
     Looked = FVector(1.e9);
-    Seconds = 0.;
-    Next = Palms = Pieces = Triangles = 0;
+    Seconds = WatchAt = 0.;
+    Next = Palms = Pieces = Triangles = WatchNext = 0;
     bTold = false;
 }
 
@@ -94,12 +95,13 @@ void UPalmFarLights::Plan()
         if (!Part || !Part->GetStaticMesh() || !Part->IsVisible() || !Part->GetOwner() || Part->GetOwner()->IsHidden()) continue;
         // The wire has a brightness of nothing; the bulbs are what shines.
         UMaterialInterface* Source = nullptr;
+        int32 Bulb = 0;
         FGlow Glow;
         for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
         {
             UMaterialInterface* const Of = Part->GetMaterial(Slot);
             float Value = 0.f;
-            if (Of && Of->GetScalarParameterValue(Brightness, Value) && Value > Glow.Bright) { Source = Of; Glow.Bright = Value; }
+            if (Of && Of->GetScalarParameterValue(Brightness, Value) && Value > Glow.Bright) { Source = Of; Bulb = Slot; Glow.Bright = Value; }
         }
         if (!Source || !Source->GetVectorParameterValue(Tint, Glow.Colour)) continue;
         int32 Colour = Glows.IndexOfByPredicate([&](const FGlow& G) { return FMath::IsNearlyEqual(G.Bright, Glow.Bright, .01f) && G.Colour.Equals(Glow.Colour, .01f); });
@@ -110,8 +112,26 @@ void UPalmFarLights::Plan()
         Group->Low = FMath::Max(4., FMath::Min(Group->Low, Box.Min.Z));
         Group->High = FMath::Max(Group->High, Box.Max.Z);
         Group->At.Add(Part->GetComponentTransform());
+        Watched.Add({Each.Part, Bulb, Colour});
         ++Palms;
     }
+}
+
+// The paint of the houses takes the strings on their palms, too, some of them a moment after they were looked at here, and all anew when he chooses other colours.
+bool UPalmFarLights::Painted(int32 Many)
+{
+    for (int32 Left = FMath::Min(Many, Watched.Num()); Left > 0; --Left)
+    {
+        const FWatch& Each = Watched[WatchNext++ % Watched.Num()];
+        const UStaticMeshComponent* const Part = Each.Part.Get();
+        if (!Part) continue;
+        const UMaterialInterface* const Of = Part->GetMaterial(Each.Slot);
+        FLinearColor Colour = Glows[Each.Glow].Colour;
+        float Value = Glows[Each.Glow].Bright;
+        if (Of) { Of->GetVectorParameterValue(Tint, Colour); Of->GetScalarParameterValue(Brightness, Value); }
+        if (!Colour.Equals(Glows[Each.Glow].Colour, .02f) || !FMath::IsNearlyEqual(Value, Glows[Each.Glow].Bright, .02f)) return true;
+    }
+    return false;
 }
 
 UMaterialInstanceDynamic* UPalmFarLights::Skin(int32 Glow, int32 Step)
@@ -120,8 +140,12 @@ UMaterialInstanceDynamic* UPalmFarLights::Skin(int32 Glow, int32 Step)
     TObjectPtr<UMaterialInstanceDynamic>& Made = Skins[Glow * StepCount + Step];
     if (!Made && Sources[Glow])
     {
-        Made = UMaterialInstanceDynamic::Create(Sources[Glow], this);
-        if (Made) Made->SetScalarParameterValue(Brightness, float(Glows[Glow].Bright * ShareOf(Steps[Step])) * Bright);
+        // A painted string wears an instance made in the game, and of such a one no other can be made: only of what it was made of.
+        const UMaterialInstanceDynamic* const Copy = Cast<UMaterialInstanceDynamic>(Sources[Glow].Get());
+        Made = UMaterialInstanceDynamic::Create(Copy ? Copy->Parent.Get() : Sources[Glow].Get(), this);
+        if (!Made) return nullptr;
+        Made->SetVectorParameterValue(Tint, Glows[Glow].Colour);
+        Made->SetScalarParameterValue(Brightness, float(Glows[Glow].Bright * ShareOf(Steps[Step])) * Bright);
     }
     return Made;
 }
@@ -224,7 +248,7 @@ void UPalmFarLights::Show(const FVector& Eye)
     }
 
     // Each palm is left out by the renderer where a step is not meant for it. What is left out here is a whole part, when none of its palms is anywhere near its step.
-    const float Now = PalmCity::Dark(GetWorld());
+    const float Now = UPalmMapStage::DayRaised(GetWorld()) ? 0.f : PalmCity::Dark(GetWorld());
     if (Now == Dark && FVector::DistSquared(Eye, Looked) < FMath::Square(300.)) return;
     Dark = Now;
     Looked = Eye;
@@ -263,6 +287,11 @@ void UPalmFarLights::Tick(float DeltaSeconds)
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     if (Stage == EStage::Stands)
     {
+        if (const double Now = FPlatformTime::Seconds(); Now >= WatchAt)
+        {
+            WatchAt = Now + .2;
+            if (Painted(Black.bNow ? Watched.Num() : 4)) { Clear(); Began = 0.; return; }
+        }
         const APlayerController* const PC = World->GetFirstPlayerController();
         if (PC && PC->PlayerCameraManager) Show(PC->PlayerCameraManager->GetCameraLocation());
         return;

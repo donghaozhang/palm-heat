@@ -16,6 +16,7 @@ struct FPalmLookMods
     float SunStep = .1f;        // degrees the sun turns at once; every turn has all its shadows drawn anew
     float SunWait = 8.f;        // seconds between two turns while the sun's shadows are in sight; sooner under a roof and with a cut
     bool bRush = false;         // the hours fly by: change more at once
+    bool bGentle = false;       // they fly by for a film: no light gets more than three times brighter or darker from one picture to the next
     bool bNow = false;          // be there with this frame
     bool bRoof = false;         // the camera is under a roof
     bool bPanHides = true;      // a fast turn of the camera hides a turn of the sun

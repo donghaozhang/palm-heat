@@ -30,6 +30,8 @@ constexpr double GunReaches = 1900., BangReaches = 2300.;
 constexpr float Opens = .28f, OnFeet = 1.15f, Shuts = 1.75f;     // seconds after the hand is on the door
 constexpr int32 MostLeft = 3;                           // cars that stand about after a bang: with more of them the street is shut
 
+constexpr double Bends = 2.4;                           // seconds they look at the dent, bent down to it
+
 bool IsMan(const APalmPed& Ped) { return Ped.GetRosterIndex() < 40; }
 
 const USkinnedAsset* LooksOf(const APalmPed& Ped)
@@ -361,7 +363,17 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
                     Ped->Motion.Gesture(TEXT("Talk"));
                     PalmAction::Sound(Ped, IsMan(*Ped) ? TEXT("insult_m") : TEXT("insult_f"), .7f);
                 }
-                else Ped->Alarm(D.From);
+                else
+                {
+                    Ped->Alarm(D.From);
+                    // Along the street and over to the pavement, unless it comes from there: or they are left standing between the cars.
+                    if (const FVector Aside = Pavement - D.Stands; bStreet && Ped->FleeLeft > 0.f && FVector::DotProduct(Aside, D.From - D.Stands) < Aside.SizeSquared2D() * .5)
+                    {
+                        Way = Way.GetSafeNormal2D();
+                        const double Runs = Ped->FleeLeft * Ped->GetCharacterMovement()->MaxWalkSpeed;
+                        Ped->Goal = Pavement + Way * (FVector::DotProduct(D.Stands - D.From, Way) < 0. ? -1. : 1.) * FMath::Min(Runs, 3500.);
+                    }
+                }
             }
             else if (Ped) Ped->bAsked = false;
         }
@@ -531,9 +543,10 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
                 TurnTo(Frame.TransformPosition(D.Dent * .6));
                 return true;
             }
-            D.NextWord = Now + (bHeLeaves ? .2 : bGoes ? 2.1 : 1.3);
-            if (bGoes && !bHeLeaves) Ped->Motion.Gesture(TEXT("Pickup"));
+            D.NextWord = Now + (bHeLeaves ? .2 : bGoes ? Bends : 1.3);
         }
+        // Only once they stand: a step ends a gesture.
+        if (bGoes && D.Words == 0 && D.NextWord - Now > Bends - .7 && Ped->GetVelocity().SizeSquared2D() < FMath::Square(5.)) Ped->Motion.Gesture(TEXT("Pickup"));
         if (Now < D.NextWord && D.Words == 0) TurnTo(Frame.TransformPosition(D.Dent * .6));
         else if (D.WalksUntil <= 0.) TurnTo(Him->GetActorLocation());
         if (Now < D.NextWord) return true;

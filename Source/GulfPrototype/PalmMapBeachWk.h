@@ -30,6 +30,9 @@ namespace PalmBeachWalk
 
     float Extent(const FVector& Home, float Own);
 
+    // The free straight way along the pavement that begins or ends nearest to a place, none of those in Not. False: none within sixty metres.
+    bool WayNear(const FVector& At, const TArray<int32>& Not, int32& OutId, FVector& OutNear, FVector& OutEnd);
+
     void RosterEnded(UWorld* World, int32 Total);
 
     void PlacePickups(UWorld* World);

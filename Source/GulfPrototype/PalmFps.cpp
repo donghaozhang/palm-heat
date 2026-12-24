@@ -251,18 +251,23 @@ PalmFps::FSpan PalmFps::Last(int32 Frames)
     FSpan Span;
     Span.Frames = int32(FMath::Min<uint64>(uint64(FMath::Clamp(Frames, 0, Kept)), M.Count));
     if (Span.Frames <= 0) return Span;
-    TArray<float, TInlineAllocator<Kept>> Gpu;
+    TArray<float, TInlineAllocator<Kept>> Gpu, Took;
     for (int32 I = 1; I <= Span.Frames; ++I)
     {
         const FRow& Row = M.Rows[(M.Count - I) % Kept];
         Span.Ms += Row.Ms;
         Span.Late += Row.bLate ? 1.f : 0.f;
         Gpu.Add(Row.Gpu);
+        Took.Add(Row.Ms);
     }
     Span.Ms /= Span.Frames;
     Span.Late /= Span.Frames;
     Gpu.Sort();
     Span.Gpu = Gpu[Gpu.Num() / 2];
+    Took.Sort();
+    const int32 Usual = Took.Num() - Took.Num() / 10;
+    for (int32 I = 0; I < Usual; ++I) Span.Steady += Took[I];
+    Span.Steady /= Usual;
     return Span;
 }
 

@@ -8,6 +8,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmPoliceDoor.h"
 #include "PalmPoliceFire.h"
 #include "PalmPopulation.h"
+#include "PalmPoseRate.h"
 #include "PalmSquad.h"
 
 #include "PalmMapBeachWk.h"
@@ -236,12 +237,7 @@ void APalmPed::Decide(float Step)
     const FVector P=GetActorLocation(), Target=Current->GetActorLocation();
     const float Dist=FVector::Dist2D(P,Target);
 
-    float PoseInterval = 0.f;
-    if (Dist > 17000.f) PoseInterval = .22f;
-    else if (Dist > 9000.f) PoseInterval = 1.f / 15.f;
-    else if (Dist > 4200.f) PoseInterval = 1.f / 30.f;
-    if (bSits) PoseInterval = FMath::Max(PoseInterval, Dist > 6000.f ? .2f : Dist > 2500.f ? 1.f / 15.f : 0.f);        // who sits hardly moves
-    GetMesh()->SetComponentTickInterval(PoseInterval);
+    PalmPoseRate::Note(*this, Outfit, Dist, bSits, Motion.IsGesturing(), bChasing || bFollowing || FleeLeft > 0.f || ReplyState != EReplyState::None);
     FPalmCrowdPort::Detail(*this, Dist);
     if (bAsked) { LastPosition=P; return; }
     if (bTaken && FleeLeft <= 0.f && ReplyState == EReplyState::None && !bFollowing && !bChasing) { LastPosition=P; return; }

@@ -9,9 +9,11 @@ class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UPrimitiveComponent;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+struct FHitResult;
 
 /** One blow a car has taken, as its damage model has seen it. */
 struct FPalmBlow
@@ -51,6 +53,9 @@ public:
     void Blasted(AActor* Car, USceneComponent* Model, const FVector& Size, const FVector& From, float Share, const FLinearColor& Paint, bool bEmpty);
     /** Soot on the paint of a piece of the car, 0 to 1. */
     void Char(APalmVehicle& Car, UStaticMeshComponent& Piece, float Burnt);
+    /** A car has run into this. true: it was a hydrant, it has sheared off its pipe, flies and leaves the way free, and the water shoots up. */
+    bool Shear(const FHitResult& Hit, const FVector& Velocity, float Closing);
+    static bool IsHydrant(const UPrimitiveComponent* Part);
     /** Before a car moves its body by itself: takes the hop of a blast out of it again, or the hop would be added to itself. */
     static void PutBack(const AActor& Car);
     /** Pieces of something that is not a car, thrown from there. */
@@ -107,6 +112,19 @@ private:
     // What was damaged, and how its paint looked before it burnt. A car that the traffic puts somewhere else is another car, and gets it back.
     struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; };
     struct FMarked { TWeakObjectPtr<APalmVehicle> Car; FVector At = FVector::ZeroVector; TArray<FCoat> Coats; };
+    struct FJet
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Stood, Loose;      // the one of the street, out of sight for now, and the one that flies and lies there
+        int32 Item = INDEX_NONE;
+        FTransform Home = FTransform::Identity;
+        uint8 Collision = 0, Bounced = 0;
+        bool bLies = false;
+        FVector X = FVector::ZeroVector, V = FVector::ZeroVector, Axis = FVector::RightVector, Middle = FVector::ZeroVector, Half = FVector::OneVector, Pipe = FVector::ZeroVector;
+        FQuat Q = FQuat::Identity, Rests = FQuat::Identity;
+        float Spin = 0.f, Floor = 0.f, Age = 0.f, Due = 0.f, Wide = 0.f, Drawn = 0.f;
+        int32 Cloud = 0;
+        TWeakObjectPtr<UDecalComponent> Puddle;
+    };
     using FGround = TArray<FVector, TInlineAllocator<6>>;
     struct FThrow { FVector At, Normal, Motion; float Closing = 0.f, Wall = 0.f; FGround Ground; };
 
@@ -126,12 +144,17 @@ private:
     void Drop(int32 Index);
     FMarked& Mark(APalmVehicle& Car);
     void Watch();
+    void Water(float Dt);
+    void Fly(FJet& J, float Dt);
+    void StandUp(int32 Index);
+    UDecalComponent* Pool(const FVector& From, float Depth, float Thick, const FLinearColor* Tint);
 
     FPool Pools[PoolCount];
     TArray<FSpark> Fires;
     TArray<FSlide> SlideList;
     TArray<FHurt> HurtList;
     TArray<FMarked> MarkedList;
+    TArray<FJet> Jets;
     TWeakObjectPtr<UInstancedStaticMeshComponent> Hot, Cool;
     int32 HotShown = 0, CoolShown = 0;
     UPROPERTY() TArray<TObjectPtr<UObject>> Kept;

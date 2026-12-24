@@ -30,7 +30,6 @@ TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = on
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
 TAutoConsoleVariable<int32> CVarMind(TEXT("palm.Life.Mind"), 1, TEXT("1 = in the rain people leave the open tables, hurry or have an umbrella; after a bang some duck first; who comes to look takes pictures. 0 = none of that."));
 TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = people more than 38 m away throw no shadow and are drawn from their coarse models. 0 = all alike."));
-TAutoConsoleVariable<float> CVarMiddle(TEXT("palm.Life.Detail.Middle"), 14.f, TEXT("With palm.Life.Detail: from so many metres on people are drawn from their second finest model. 0 = the finest up to 38 m, as before."));
 
 constexpr double Waist = 94.;           // of somebody who stands, above the floor
 constexpr double Leaves = 11500.;       // a group so far away breaks up once nobody sees it
@@ -796,7 +795,6 @@ void UPalmLife::Mind(double Now)
 // What is far away need not be fine. A quarter of them at a time; whoever changes is given to the renderer anew, so there is a margin.
 void UPalmLife::Cheap(bool bOn)
 {
-    const double Middle = FMath::Max(0., double(CVarMiddle.GetValueOnGameThread())) * 100.;
     for (int32 I = bOn ? Quarter : 0; I < Men.Num(); I += bOn ? 4 : 1)
     {
         FMan& Man = Men[I];
@@ -805,17 +803,14 @@ void UPalmLife::Cheap(bool bOn)
         if (!Seen) continue;
         const double Far = FVector::Distance(Ped->GetActorLocation(), Eyes) * Zoom;
         const bool bFar = bOn && Far > (Man.bFar ? 3300. : 3800.);
-        const uint8 Coarse = !bOn ? 0 : bFar ? 2 : Middle > 0. && Far > (Man.Coarse ? Middle - 200. : Middle) ? 1 : 0;
-        if (Coarse != Man.Coarse)
-        {
-            Man.Coarse = Coarse;
-            const USkeletalMesh* const Mesh = Seen->GetSkeletalMeshAsset();
-            if (Coarse && Mesh) Seen->OverrideMinLOD(FMath::Min(int32(Coarse), Mesh->GetLODNum() - 1));
-            else Seen->bOverrideMinLod = false;
-        }
         if (bFar == Man.bFar) continue;
         Man.bFar = bFar;
-        if (bFar) Man.bRays = Seen->bVisibleInRayTracing;
+        if (bFar)
+        {
+            Man.bRays = Seen->bVisibleInRayTracing;
+            if (const USkeletalMesh* const Mesh = Seen->GetSkeletalMeshAsset()) Seen->OverrideMinLOD(FMath::Min(2, Mesh->GetLODNum() - 1));
+        }
+        else Seen->bOverrideMinLod = false;
         Seen->SetCastShadow(!bFar);
         Seen->SetVisibleInRayTracing(!bFar && Man.bRays);
     }

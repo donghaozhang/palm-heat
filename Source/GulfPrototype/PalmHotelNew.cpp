@@ -271,7 +271,12 @@ static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewBlast(TEXT("palm.HotelNew.
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
     {
         UPalmHotelNew* Stage = UPalmHotelNew::Of(World);
-        if (Stage && A.Num() >= 3) Stage->BlastAt(FVector(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2])), A.Num() > 3 ? FCString::Atof(*A[3]) : 620.f);
+        if (Stage && A.Num() >= 3)
+        {
+            const FVector Where(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]));
+            UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_ASKED %s"), *Stage->BlastAt(Where, A.Num() > 3 ? FCString::Atof(*A[3]) : 620.f));
+            PalmCity::Happened(World, EPalmEvent::Blast, Where);        // so that the street hears of it, as it does of a rocket
+        }
         if (Stage && World && A.Num() >= 5)
         {
             FActorSpawnParameters Params;

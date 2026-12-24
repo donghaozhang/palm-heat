@@ -39,6 +39,12 @@ const FPart AllParts[] = {
     {EPalmProp::Guitar,   Cube,     Wood,      {3.f, -82.f, 0.f},   {0.f, 0.f, 0.f},    {2.f, 15.f, 8.f}},
     {EPalmProp::Umbrella, Cylinder, Black,     {0.f, 0.f, 28.f},    {0.f, 0.f, 0.f},    {1.8f, 1.8f, 82.f}},
     {EPalmProp::Umbrella, Cone,     Cloth,     {0.f, 0.f, 72.f},    {0.f, 0.f, 0.f},    {114.f, 114.f, 25.f}},
+    {EPalmProp::Case,     Cube,     Black,     {0.f, 0.f, 4.f},     {0.f, 0.f, 0.f},    {40.f, 106.f, 8.f}},
+    {EPalmProp::Case,     Cube,     Red,       {0.f, 0.f, 8.2f},    {0.f, 0.f, 0.f},    {34.f, 100.f, .6f}},
+    {EPalmProp::Case,     Cube,     Black,     {-26.f, 0.f, 22.f},  {-28.f, 0.f, 0.f},  {5.f, 106.f, 40.f}},
+    {EPalmProp::Case,     Cube,     Newsprint, {5.f, 14.f, 8.8f},   {0.f, 24.f, 0.f},   {7.f, 15.f, .4f}},
+    {EPalmProp::Case,     Cube,     Newsprint, {-4.f, -9.f, 8.8f},  {0.f, -37.f, 0.f},  {7.f, 15.f, .4f}},
+    {EPalmProp::Case,     Cylinder, Silver,    {8.f, -24.f, 8.9f},  {0.f, 0.f, 0.f},    {4.f, 4.f, .6f}},
 };
 }
 
@@ -131,6 +137,9 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
         Goal = FTransform(FRotator(0., Yaw, 28.), Mesh->GetSocketLocation(Waist) + Way.RotateVector(FVector(15., 5., -8.)));
         break;
     }
+    case EPalmProp::Case:
+        Goal.SetLocation(Body.GetActorLocation() + FRotator(0., Yaw, 0.).RotateVector(FVector(92., 0., -93.)));
+        break;
     default:
         Goal.SetLocation(Palm(HandR, ForeR) + FVector(0., 0., Prop == EPalmProp::Tray ? 4. : 1.));
         break;

@@ -6,6 +6,7 @@
 #include "PalmController.h"
 #include "PalmFare.h"
 #include "PalmMap.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmMapBeachWk.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
@@ -24,6 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmAuto, Log, All);
 namespace
 {
 TAutoConsoleVariable<int32> CVarTrouble(TEXT("palm.Auto.Trouble"), 1, TEXT("1 = now and then he makes trouble while he plays by himself. 0 = he keeps the peace."));
+TAutoConsoleVariable<int32> CVarFidget(TEXT("palm.Auto.Fidget"), 0, TEXT("1 = for a long test: every few seconds he presses some other key of the game too. What that breaks it breaks for a player as well."));
 
 UPalmAuto* Autos(const UWorld* World) { return UPalmAuto::Of(World); }
 
@@ -47,8 +49,9 @@ float UPalmAuto::Since() const { return bOn ? float(Clock - OnAt) : -1.f; }
 void UPalmAuto::Set(bool bTo, const TCHAR* Why)
 {
     if (bTo == bOn) return;
-    if (!bTo) LetGo();
+    if (!bTo) { LetGo(); if (PC) Pictures.Back(*PC); }
     bOn = bTo;
+    bStickRests = !bTo;         // what was pushed in this frame adds up, so once more in the next
     OnAt = Clock;
     bDriving = bHasWay = false;
     Bad.Reset();
@@ -79,12 +82,14 @@ void UPalmAuto::Go(EDoing To, const TCHAR* Why, double Seconds)
 {
     static const TCHAR* const Names[] = {TEXT("strolls"), TEXT("to-car"), TEXT("boards"), TEXT("drives"), TEXT("leaves"), TEXT("trouble"), TEXT("away"), TEXT("lies")};
     Doing = To;
+    if (To == EDoing::Strolls || To == EDoing::Trouble) bHasWay = bOnWay = false;       // where he strolled before may be a mile away
     Began = Clock;
     Lasts = Seconds;
     Act = 0;
     ActAt = Clock;
     MovedAt = Clock;
     Bend = BendTo = 0.f;
+    bPullsIn = false;
     if (To != EDoing::Drives && To != EDoing::Leaves && To != EDoing::Away) LetGo();
     const FVector At = Hero ? Hero->GetActorLocation() : FVector::ZeroVector;
     UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO %s: %s at=(%.0f,%.0f) health=%.0f stars=%d car=%s t=%.1f"), Names[int32(To)], Why, At.X, At.Y,
@@ -140,9 +145,14 @@ void UPalmAuto::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     Clock += FMath::Min(DeltaSeconds > 0.f ? double(DeltaSeconds) : FApp::GetDeltaTime(), .2);
-    if (!bOn) return;
+    if (!bOn)
+    {
+        if (bStickRests) { bStickRests = false; Stick(0., 0.); }
+        return;
+    }
     PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
-    if (!PC || UPalmMapStage::Cover(GetWorld()) > 0.f) return;
+    if (!PC) return;
+    if (UPalmMapStage::Cover(GetWorld()) > 0.f) return Pictures.Back(*PC);      // the curtain is part of his own view
     for (int32 I = Taps.Num() - 1; I >= 0; --I)
         if (Clock >= Taps[I].Until) { const FKey Which = Taps[I].Key; Taps.RemoveAt(I); Key(Which, false); }
     if (PC->GetScreen() == EPalmScreen::Title)
@@ -151,15 +161,24 @@ void UPalmAuto::Tick(float DeltaSeconds)
         return;
     }
     Hero = PC->GetHero();
-    if (!Hero || PC->GetScreen() != EPalmScreen::Playing || GetWorld()->IsPaused()) return;
+    if (PC->GetScreen() != EPalmScreen::Playing || GetWorld()->IsPaused())
+    {
+        Pictures.Back(*PC);         // the menu is drawn over his own view
+        if (Again.IsValid()) Fidget(false);
+        return;
+    }
+    if (!Hero) return;
 
     APalmVehicle* const Ride = Cast<APalmVehicle>(PC->GetPawn());
+    const bool bMay = !Hero->IsDead() && Clock > Began + 2. && Doing == (Ride ? EDoing::Drives : EDoing::Strolls);
+    Pictures.Tick(*PC, Ride ? static_cast<const AActor&>(*Ride) : *Hero, Ride != nullptr, bMay, DeltaSeconds);
     if (Hero->IsDead())
     {
         if (Doing != EDoing::Lies) Go(EDoing::Lies, TEXT("down"));
         return;
     }
     if (Doing == EDoing::Lies) Go(EDoing::Strolls, TEXT("on his feet again"), 12.);
+    if (Doing != EDoing::Boards) Fidget(Ride != nullptr);
 
     if (Ride)
     {
@@ -169,6 +188,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     if (Doing == EDoing::Drives || Doing == EDoing::Leaves)
     {
         bDriving = false;
+        OutAt = Clock;
         const bool bTrouble = WantsTrouble();
         ++Outings;
         Go(bTrouble ? EDoing::Trouble : EDoing::Strolls, TEXT("out of the car"), bTrouble ? 45. : FMath::FRandRange(20., 35.));
@@ -180,7 +200,8 @@ void UPalmAuto::Tick(float DeltaSeconds)
     case EDoing::Strolls: Stroll(DeltaSeconds); break;
     case EDoing::ToCar: WalkToCar(DeltaSeconds); break;
     case EDoing::Boards:
-        if (Clock > Began + 14.)
+        // The door is blocked for as long as he waits for it, or he does not get in at all.
+        if (Clock > Began + (Hero->IsBoardWalking() || (Car.IsValid() && Car->IsBoarding()) ? 14. : 3.2))
         {
             if (Car.IsValid()) Bad.AddUnique(Car);
             Fails(TEXT("no-way-in"));
@@ -193,13 +214,40 @@ void UPalmAuto::Tick(float DeltaSeconds)
     }
 }
 
+// Some key he has no use for himself. Pages he closes again after a while, and he stands up again.
+void UPalmAuto::Fidget(bool bDrives)
+{
+    if (CVarFidget.GetValueOnGameThread() == 0 || Clock < FidgetAt) return;
+    if (Again.IsValid())
+    {
+        Tap(Again);
+        Again = FKey();
+        FidgetAt = Clock + FMath::FRandRange(3., 9.);
+        return;
+    }
+    static const TArray<FKey> OnFoot = {EKeys::SpaceBar, EKeys::C, EKeys::V, EKeys::LeftBracket, EKeys::RightBracket, EKeys::T, EKeys::Y, EKeys::Z, EKeys::G, EKeys::Q, EKeys::R, EKeys::Tab,
+        EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::MouseScrollUp, EKeys::LeftMouseButton, EKeys::RightMouseButton, EKeys::M, EKeys::Escape, EKeys::F1, EKeys::L, EKeys::F9};
+    static const TArray<FKey> InCar = {EKeys::SpaceBar, EKeys::H, EKeys::V, EKeys::Home, EKeys::G, EKeys::M, EKeys::Escape, EKeys::F1, EKeys::L, EKeys::F9, EKeys::F};
+    static const TSet<FKey> Undone = {EKeys::C, EKeys::M, EKeys::Escape, EKeys::F1};
+    const TArray<FKey>& Keys = bDrives ? InCar : OnFoot;
+    const FKey Which = Keys[FMath::RandHelper(Keys.Num())];
+    if (Undone.Contains(Which)) Again = Which;
+    FidgetAt = Clock + (Again.IsValid() ? FMath::FRandRange(1.5, 3.) : FMath::FRandRange(3., 9.));
+    UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO fidgets %s"), *Which.ToString());
+    Tap(Which);
+}
+
 // ---- on foot
 
+// Like a hand on the mouse: it gets going, is never too quick to follow, and slows down before it is there.
 void UPalmAuto::Look(const FRotator& To, float Dt, double Quick)
 {
     FRotator View = PC->GetControlRotation();
     const double Turn = FMath::FindDeltaAngleDegrees(View.Yaw, To.Yaw), Nod = FMath::FindDeltaAngleDegrees(View.Pitch, To.Pitch);
-    View.Yaw += Turn * (1. - FMath::Exp(-Quick * Dt));
+    if (Clock > LookedAt + .15) Swings = 0.f;
+    LookedAt = Clock;
+    Swings = FMath::FInterpConstantTo(Swings, float(FMath::Clamp(Turn * Quick, -170., 170.)), Dt, 520.f);
+    View.Yaw += FMath::Clamp(double(Swings) * Dt, -FMath::Abs(Turn), FMath::Abs(Turn));
     View.Pitch += Nod * (1. - FMath::Exp(-Quick * Dt));
     PC->SetControlRotation(View);
 }
@@ -213,6 +261,21 @@ bool UPalmAuto::IsFree(const FVector& From, const FVector& Way, double Long) con
     if (GetWorld()->SweepSingleByChannel(Hit, From + Lift, From + Way * Long + Lift, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(36.f, 64.f), Query)) return false;
     const FVector Ahead = From + Way * FMath::Min(Long, 170.);
     return GetWorld()->LineTraceSingleByObjectType(Hit, Ahead + FVector(0., 0., 40.), Ahead - FVector(0., 0., 190.), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+}
+
+bool UPalmAuto::SomeWay(const FVector& From, FVector& OutEnd) const
+{
+    double Most = 0.;
+    for (int32 I = 0; I < 12; ++I)
+    {
+        const FVector Way = FRotator(0., 30. * I + FMath::FRandRange(-12., 12.), 0.).Vector(), To = From + Way * 900.;
+        if (!IsFree(From, Way, 760.)) continue;
+        double Out = 0.;
+        PalmBeachTraffic::OnCarriageway(To.X, To.Y, &Out);
+        const double Good = 1. + FMath::Min(Out, 400.) + FMath::FRandRange(0., 120.);
+        if (Good > Most) { Most = Good; OutEnd = To; }
+    }
+    return Most > 0.;
 }
 
 // A step on the way to a place, round what stands before him. True: he is there.
@@ -295,14 +358,18 @@ void UPalmAuto::Stroll(float Dt)
     if (!bHasWay)
     {
         int32 Which = INDEX_NONE;
-        bHasWay = PalmBeachWalk::WayNear(P, Walked, Which, Near, End);
-        if (!bHasWay) { Walked.Reset(); return Go(EDoing::ToCar, TEXT("no way to stroll")); }
-        Walked.Add(Which);
-        if (Walked.Num() > 4) Walked.RemoveAt(0);
-        // Not back to its beginning when he stands beside it already.
+        if (PalmBeachWalk::WayNear(P, Walked, Which, Near, End))
+        {
+            Walked.Add(Which);
+            if (Walked.Num() > 4) Walked.RemoveAt(0);
+            // Not back to its beginning when he stands beside it already.
+            Near = FMath::ClosestPointOnSegment(P, Near, End);
+            if (FVector::Dist2D(P, End) < 900.) Swap(Near, End);
+        }
+        else if (Walked.Reset(); SomeWay(P, End)) Near = P;
+        else return Go(EDoing::ToCar, TEXT("no way to stroll"));
+        bHasWay = true;
         bOnWay = false;
-        Near = FMath::ClosestPointOnSegment(P, Near, End);
-        if (FVector::Dist2D(P, End) < 900.) Swap(Near, End);
     }
     Key(EKeys::LeftAlt, bOnWay);       // along the way he walks, to it he jogs
     if (Walk(bOnWay ? End : Near, 130., Dt))
@@ -357,6 +424,7 @@ void UPalmAuto::WalkToCar(float Dt)
     Key(EKeys::LeftAlt, false);
     Key(EKeys::LeftShift, Hero->GetWantedLevel() > 0 && FVector::Dist2D(P, Beside) > 700.);
     if (!Walk(Beside, 190., Dt)) return;
+    if (Clock < OutAt + 2.) return;         // he has only just got out of one: the door is not shut yet
     LetGo();
     Tap(EKeys::F);
     Go(EDoing::Boards, TEXT("F"));
@@ -375,7 +443,8 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     }
     const bool bHaste = Hero->GetWantedLevel() > 0;
     const UPalmFare* const Fare = UPalmFare::Of(GetWorld());
-    bool bStand = Doing == EDoing::Leaves, bPerson = false, bRides = false;
+    if (Doing == EDoing::Leaves && bPullsIn) Drive.PullIn();
+    bool bStand = Doing == EDoing::Leaves && (!bPullsIn || Drive.IsIn() || Clock > Began + 6.), bPerson = false, bRides = false;
     FVector Where = FVector::ZeroVector;
     if (Fare && Doing == EDoing::Drives && !bHaste)
     {
@@ -407,11 +476,11 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         {
             // If it is time for trouble, where there is something to shoot at; not for ever, though.
             const bool bHere = !WantsTrouble() || Clock > Began + Lasts + 90. || FindTarget(Ride.GetActorLocation() + Ride.GetActorForwardVector() * 700., &Ride);
-            if (bHere) Go(EDoing::Leaves, TEXT("drove enough"));
+            if (bHere) { Go(EDoing::Leaves, TEXT("drove enough")); bPullsIn = true; }
         }
         return;
     }
-    if (Ride.GetSpeedKmh() < 3.f && Clock > PressedAt + 3.5) { PressedAt = Clock; Tap(EKeys::F); }
+    if (bStand && Ride.GetSpeedKmh() < 3.f && Clock > PressedAt + 3.5) { PressedAt = Clock; Tap(EKeys::F); }
 }
 
 // ---- trouble
@@ -454,6 +523,7 @@ void UPalmAuto::MakeTrouble(float Dt)
         return Stroll(Dt);
     }
     case 1:         // the rocket launcher, up to the eye
+        Look(FRotator(-6., (TargetAt - P).Rotation().Yaw, 0.), Dt, 2.6);
         if (Clock > ActAt + .9) Key(EKeys::RightMouseButton, true);
         if (Clock > ActAt + 1.8) Turn(2);
         break;
@@ -465,7 +535,8 @@ void UPalmAuto::MakeTrouble(float Dt)
         PC->GetPlayerViewPoint(Eye, Now);
         const FRotator To = (TargetAt + FVector(0., 0., 20.) - Eye).Rotation();
         Look(To, Dt, 4.5);
-        if (Act == 2 && Clock > ActAt + 1.6) { Tap(EKeys::LeftMouseButton); Turn(3); }
+        const bool bOnIt = FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Yaw, To.Yaw)) < 1.2 && FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Pitch, To.Pitch)) < 1.2;
+        if (Act == 2 && Clock > ActAt + (bOnIt ? 1.2 : 3.5)) { Tap(EKeys::LeftMouseButton); Turn(3); }
         if (Act == 3 && Clock > ActAt + 2.2) { Key(EKeys::RightMouseButton, false); Turn(4); }
         break;
     }

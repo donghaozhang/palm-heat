@@ -38,14 +38,17 @@ void UPalmSquad::Hurt(APalmPed& Man)
 // Ten times a second: what has just happened, and where the grenades are by now.
 void UPalmSquad::Listen(AGulfCharacter& Hero, double Now)
 {
-    bool bShot = false;
+    bool bShot = false, bLoud = false;
+    FVector Loud = FVector::ZeroVector;
     PalmCity::Since(GetWorld(), Heard, [&](const FPalmEvent& E)
     {
+        if (const APalmPed* const Whose = Cast<APalmPed>(E.Who.Get()); E.Kind != EPalmEvent::Thrown && E.Kind != EPalmEvent::Lightning && !(Whose && Whose->IsOfficer())) { bLoud = true; Loud = E.Where; }
         if (E.Kind == EPalmEvent::Shot && E.Who.Get() == &Hero) bShot = true;
         else if (E.Kind == EPalmEvent::Thrown && E.Who.IsValid() && Grenades.Num() < 4) Grenades.Add({ E.Who, E.Who->GetActorLocation(), Now, 0 });
         else if (E.Kind == EPalmEvent::Blast)
             for (FMan& M : Men) if (FVector::DistSquared2D(M.Ped->GetActorLocation(), E.Where) < FMath::Square(1100.)) { M.ShyNext = 0.; Shy(M, FMath::FRandRange(.8, 1.4), Now); }
     });
+    if (bLoud && HuntOn() && Hero.IsSearching()) Noise(Loud, Now);
     if (!FearOn()) { Grenades.Reset(); return; }
 
     if (bShot && bGuns)

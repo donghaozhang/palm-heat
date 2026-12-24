@@ -71,6 +71,7 @@ private:
     uint64 LookFrame = 0;
     float Focus = 0.f, Bars = 0.f, Gain = 1.f;
     bool bSnap = false;
+    bool bSharp = false;                // the frames come late: a picture with a little blur only goes without
     FQuake Quakes[4];
     int32 NextQuake = 0;
     uint32 Seen = 0;

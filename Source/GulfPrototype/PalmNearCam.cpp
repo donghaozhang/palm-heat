@@ -208,6 +208,14 @@ namespace
         return Way;
     }
 
+    /** Among the seats, or under the bonnet. */
+    bool InCar(const FPalmCarBoxes& Cars, const FVector& Point, double Pad)
+    {
+        for (const FPalmCarBox& Car : Cars)
+            if ((Car.Drawn.IsValid ? Car.Drawn : Car.Root).ExpandBy(Pad).IsInside(Car.ToWorld.InverseTransformPosition(Point))) return true;
+        return false;
+    }
+
     float FreeWay(UWorld& World, const FVector& From, const FVector& To, float Probe, ECollisionChannel Channel, const AActor* Hero, int32 Small, bool bComplex, int32& Skipped,
         const FPalmCarBoxes& Cars, float CarPad, bool& bCar)
     {
@@ -756,6 +764,13 @@ void UPalmNearCam::Tick(float DeltaTime)
                             if (Off > Cap) Before = ShownRel + Go * (Cap / Off);
                         }
                         Rel = Before;
+                    }
+                    // He turned faster than the lens comes in: rather a cut than a flight through the seats of the car beside him.
+                    if (bIn && FMath::Abs(YawRate) > 90.f && InCar(Cars, Root + Turn.TransformVector(Rel), S.CarPad))
+                    {
+                        Rel = TargetRel;
+                        ShownAlpha = Alpha * OriginWay;
+                        GoSpeed = 0.f;
                     }
                     ShownRel = Rel;
                     Shift = Rel - TargetRel;

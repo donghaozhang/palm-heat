@@ -293,11 +293,16 @@ void UPalmHorizon::Tick(float DeltaSeconds)
         if (Holder || bFailed) Clear();
         return;
     }
-    if (bFailed || !PalmMap::Of(World).bLanes || UPalmMapStage::Cover(World) > 0.f) return;
+    if (bFailed || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     const double Now = World->GetTimeSeconds();
-    if (Began < 0.) Began = Now;
-    if (Now < Began + 9.) return;
-    if (!bReady) { bReady = Build(); return; }
+    if (!bReady)
+    {
+        if (!Black.bNow && Began < 0.) Began = Now;
+        if (!Black.bNow && Now < Began + 9.) return;
+        bReady = Black.Build([this]() { return Build() || bFailed; }) && !bFailed;
+        return;
+    }
+    if (Black.bNow || World->IsPaused()) return;
     if (!IsValid(Holder)) { Clear(); return; }
     // So far away fifteen times a second is as good as every frame.
     if (Now < MoveAt) return;

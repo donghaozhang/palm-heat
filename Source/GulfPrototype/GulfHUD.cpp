@@ -275,6 +275,9 @@ void AGulfHUD::DrawHUD()
     if(const UPalmAuto* const Auto=UPalmAuto::Of(GetWorld())){
         const float Age=Auto->Since();       // a few seconds only: afterwards it would be in every film
         if(Age>=0.f && Age<7.f)Label(TEXT("He plays by himself  ·  any key takes over"),W*.5f,H*.13f,1.25f*S,FLinearColor(Cream.R,Cream.G,Cream.B,FMath::Clamp(7.f-Age,0.f,1.f)),true);
+        float Old=0.f;
+        if(const TCHAR* const Thought=Auto->GetThought(Old))       // and then what he has in mind
+            Label(Thought,W*.5f,H*.13f,1.1f*S,FLinearColor(Cream.R,Cream.G,Cream.B,FMath::Clamp(FMath::Min(Old/.3f,(UPalmAuto::ThoughtLasts-Old)/.6f),0.f,1.f)),true);
     }
     if(const bool bKeeps=PalmClips::IsKeeping(); bKeeps || PalmClips::SinceLast()<2.5){          // under the stars
         const float Middle=W-81*S;

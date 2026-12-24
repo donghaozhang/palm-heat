@@ -39,10 +39,10 @@ enum EWay : int32 { Climbs, Turns, Breathes, Steady, Ways };
 // Warm rooms, two with cold tubes, three coloured curtains, and the televisions: blue, blue, greenish.
 const FLinearColor CurtainColours[] = {{1.f, .54f, .18f}, {1.f, .74f, .40f}, {.80f, .92f, 1.f}, {.62f, .84f, 1.f}, {1.f, .30f, .34f}, {.35f, .85f, .72f}, {.72f, .42f, 1.f}, {.36f, .56f, 1.f}, {.42f, .66f, 1.f}, {.40f, 1.f, .72f}};
 constexpr int32 FirstTelevision = 7;
-// How often each is taken: most rooms are warm.
 // The curtain's paint decides by the place of the window whether there is light behind it: with other sizes of its pattern it decides anew.
 const double CurtainSizes[] = {1., 1.37, 1.83};
 constexpr int32 CurtainTints = UE_ARRAY_COUNT(CurtainColours);
+// How often each is taken, of fifteen: the two warm ones three times each, the first cold one twice, the others once.
 const int32 CurtainDraw[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9};
 
 float Hash(const FVector& At, int32 Salt)

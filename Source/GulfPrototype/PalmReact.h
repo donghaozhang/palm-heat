@@ -1,0 +1,58 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmReact.generated.h"
+
+class AGulfCharacter;
+class APalmPed;
+class APalmVehicle;
+
+// What people do about what goes on round them. They look at him when he comes by, and some wave; they mind being pushed; they run from a gun that points at
+// them; two who meet stop for a chat; and when it is quiet again after a bang, some come to look. Drivers stop short of a bang or make off, and sound the horn.
+// palm.React 0 leaves them as they were.
+UCLASS()
+class GULFPROTOTYPE_API UPalmReact : public UTickableWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void Tick(float DeltaSeconds) override;
+    virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmReact, STATGROUP_Tickables); }
+    static UPalmReact* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmReact>() : nullptr; }
+
+    /** A bang, a crash, somebody down: heads turn, and later some people come to see. */
+    void Happened(const FVector& Where, const TCHAR* What);
+
+private:
+    struct FMood
+    {
+        TWeakObjectPtr<const AActor> At;        // what he looks at
+        FVector There = FVector::ZeroVector;    // or the place
+        double Until = 0., Next = 0.;
+        float Yaw = 0.f, Pitch = 0.f, Aimed = 0.f;
+        double MindsAt = 0., WavesAt = 0., ChatsAt = 0.;
+        FName Sign;                             // with his hands, once he stands
+        double SignAt = 0.;
+    };
+    struct FChat { TWeakObjectPtr<APalmPed> One, Other; double Until = 0., Next = 0.; bool bOther = false; };
+    struct FOnlooker { TWeakObjectPtr<APalmPed> Ped; FVector Spot; double Until = 0.; int32 Tries = 0; bool bThere = false; };
+
+    struct FHonk { TWeakObjectPtr<APalmVehicle> Car; double At = 0.; };
+
+    TMap<TWeakObjectPtr<APalmPed>, FMood> Moods;
+    TArray<FChat> Chats;
+    TArray<FOnlooker> Onlookers;
+    TArray<FHonk> Honks;
+    FVector Sight = FVector::ZeroVector;
+    double SightAt = -1000., WavedAt = -1000., HornsAt = 0., Thought = 0.;
+    bool bCalled = true;
+    float HeroYaw = 0.f, HeroPitch = 0.f;
+
+    void Think(AGulfCharacter& Hero, bool bOnFoot, double Now, float Step);
+    void Meet(const FVector& Near, double Now);
+    void Call(double Now);
+    void Watch(double Now);
+    void Stop(APalmPed& Ped, float Seconds, const FVector& Facing, double Now, FName Sign = NAME_None);
+    void LookAt(APalmPed& Ped, const AActor* At, const FVector& There, double Until);
+};

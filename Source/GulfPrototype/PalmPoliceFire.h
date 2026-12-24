@@ -37,6 +37,7 @@ struct FPalmPoliceFire
     static bool HaveGuns(const AGulfCharacter& Hero);   // from two stars on, unless palm.PoliceShoot is 0
     static int32 Rounds(const APalmPed& Officer);       // left in the magazine
     static bool IsReloading(const APalmPed& Officer);
+    static bool Muzzle(const APalmPed& Officer, FVector& At);       // where the end of the barrel is. False: no gun in his hand
     static void Reload(APalmPed& Officer);              // a new magazine, by hand; or a full one at once
     static void Refill(APalmPed& Officer);
     /** He sits in a car that stands: from two stars on the gun is in the officer's hand, and raised at the car or not. He does not fire. */

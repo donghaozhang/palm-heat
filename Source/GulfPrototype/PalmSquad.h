@@ -97,6 +97,9 @@ private:
         bool bSees = false, bThere = false, bMayFire = false;
         bool bRough = false;                    // stands where he happened to be, so that somebody holds the player
         bool bAsks = false;                     // for a place: each frame looks at one for one of them
+        FVector StoodAt = FVector::ZeroVector;  // he has stood about here in the open, and since when
+        double StoodSince = 0., StepsAt = 0.;
+        float StepsTo = 0.f;                    // 1 or -1: the side he tries next
         int32 Asked = 0;                        // that many it has looked at
         TArray<FPalmCover> Covers;
 
@@ -148,6 +151,7 @@ private:
     void Step(FMan& M, AGulfCharacter& Hero, double Now);
     void Fight(FMan& M, AGulfCharacter& Hero, double Now);
     void Look(FMan& M, AGulfCharacter& Hero, double Now);
+    bool Steps(FMan& M, AGulfCharacter& Hero, double Now);
     bool MayMove(const FMan& M, const AGulfCharacter& Hero, double Now) const;
     bool IsHeld(const FMan* Except, double Now) const;
     void Set(FMan& M, EPalmDuty Duty, double Now);

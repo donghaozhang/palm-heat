@@ -15,6 +15,7 @@ class USoundAttenuation;
 //   palm.City.Sound 0     those two loops, as before
 //   palm.City.Level       how loud all of it is, 1 is as made
 //   palm.City.Rain        0 to 1 to try the rain, -1: as the weather says
+//   palm.City.Recorded    0: the short loops the game always had instead of the long recordings of PalmNightSound
 //   palm.City.Say 1       a line PALM_CITY every second instead of every twenty
 // Recordings amb_rain, amb_rain_roof and amb_crickets are taken when they are there; without them the program makes these sounds.
 UCLASS()
@@ -29,7 +30,7 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    enum EBed { SurfA, SurfB, Traffic, Hum, Alley, Park, Crowd, Gulls, PalmA, PalmB, RainOpen, RainRoof, Bugs, BedNum };
+    enum EBed { SurfA, SurfB, Traffic, Hum, Alley, Park, Crowd, Gulls, PalmA, PalmB, RainOpen, RainRoof, Bugs, Walkers, BedNum };
     struct FBed
     {
         TWeakObjectPtr<UAudioComponent> Voice;
@@ -40,12 +41,14 @@ private:
         float Given = 0.f, GivenCut = 20000.f;          // what the voice was told last
         double TunedAt = 0., AskedAt = -10.;
         int32 Tree = INDEX_NONE;
-        bool bMade = false;
+        float Long = 6.f;                               // it begins somewhere in these seconds
+        bool bMade = false, bRecorded = false;          // the second: with the long recording
     };
 
     void Run(bool bRun);
     void Make(EBed Which);
     void Tune(EBed Which, double Time);
+    void Forget(EBed Which);
     void Survey();
     double ShoreAt(double Y) const;
     void Water(double Time);
@@ -66,5 +69,5 @@ private:
     float Dark = 0.f, Rain = 0.f, Calm = 1.f, Low = 1.f, Master = 0.f, Total = 0.f, Busy = 0.f;
     double Cost = 0.;
     int32 Frames = 0, Slot = 0, Around = 0, Driving = 0, SoundBefore = 1;
-    bool bDevice = false, bRuns = false;
+    bool bDevice = false, bRuns = false, bLong = false;
 };

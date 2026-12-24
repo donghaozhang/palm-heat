@@ -36,6 +36,9 @@ constexpr int32 FuOwnRows = 1;
 TAutoConsoleVariable<int32> CVarFuBoxes(TEXT("palm.Map.PackProps.Boxes"), 1,
     TEXT("1 = the wooden boxes with plants before the terraces give way to a car like the pots do; 0 = as before, they are walls."));
 
+TAutoConsoleVariable<int32> CVarFuFold(TEXT("palm.Map.PackProps.Fold"), 1,
+    TEXT("1 = a folded parasol stops only what meets its pole; 0 = as before, it has the wide roof of an open one, which nobody sees and everything runs into."));
+
 bool FuCounts(int32 Row)
 {
     return Row < int32(UE_ARRAY_COUNT(GFuRows)) - FuOwnRows || CVarFuBoxes.GetValueOnGameThread() != 0;
@@ -552,8 +555,46 @@ void UPalmBeachPropsKeeper::FindPieces()
         }
     }
     PiecesActors = Actors;
+    Fold();
     LookMs = (FPlatformTime::Seconds() - Began) * 1000.;
     UE_LOG(LogTemp, Display, TEXT("PALM_FU pieces=%d of static_mesh_actors=%d levels=%d look_ms=%.2f canopies_that_let_bodies_through=%d"), Pieces.Num(), Actors, PiecesLevels, LookMs, Canopies);
+}
+
+// The folded parasols came with the body of the open ones: three metres of roof above a pole, which held up the camera, a jump and whatever is thrown. A part of a body that is far wider
+// than all that is drawn stops nothing. Asked whenever the pieces are looked for, and when it is switched.
+void UPalmBeachPropsKeeper::Fold()
+{
+    static bool bTold = false;
+    if (!bTold)
+    {
+        bTold = true;
+        CVarFuFold.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+        {
+            for (TObjectIterator<UPalmBeachPropsKeeper> It; It; ++It) if (It->Pieces.Num()) It->Fold();
+        }));
+    }
+    const ECollisionEnabled::Type To = CVarFuFold.GetValueOnGameThread() != 0 ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics;
+    TArray<const UBodySetup*, TInlineAllocator<4>> Turned;
+    int32 Parts = 0;
+    for (const FPiece& Piece : Pieces)
+    {
+        UStaticMeshComponent* Part = Piece.Part.Get();
+        const UStaticMesh* Mesh = Part ? Part->GetStaticMesh() : nullptr;
+        UBodySetup* Setup = Mesh ? Mesh->GetBodySetup() : nullptr;
+        if (!Setup) continue;
+        const FVector Seen = Mesh->GetBoundingBox().GetSize();
+        for (FKConvexElem& Each : Setup->AggGeom.ConvexElems)
+        {
+            const FVector Its = Each.CalcAABB(FTransform::Identity, FVector::OneVector).GetSize();
+            if (Its.X < 2.5 * Seen.X || Its.Y < 2.5 * Seen.Y || Each.GetCollisionEnabled() == To) continue;
+            Each.SetCollisionEnabled(To);
+            Turned.AddUnique(Setup);
+        }
+        if (!Turned.Contains(Setup)) continue;
+        Part->RecreatePhysicsState();
+        ++Parts;
+    }
+    if (Parts > 0) UE_LOG(LogTemp, Display, TEXT("PALM_FU folded=%d shapes=%d parts=%d"), To == ECollisionEnabled::NoCollision ? 1 : 0, Turned.Num(), Parts);
 }
 
 UStaticMeshComponent* UPalmBeachPropsKeeper::CarrierOf(const UStaticMeshComponent* Part) const

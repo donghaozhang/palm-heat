@@ -610,6 +610,7 @@ void UPalmDirector::Tick(float DeltaTime)
     // ---- a cut is due
     if (!Plan.bBegun) { Ask(Why, .1); return; }
     if (!Plan.bReady) return;
+    if (!Only.IsValid() && CanUse() && !Plan.Worth()) return Home(*PC, TEXT("poor"), bFilms ? 3. : 2.);        // his own view is better than that
     if (CanUse() && CutTo(*PC)) return;
     if (Plan.Found() && Urgent == 0.) { Urgent = Clock; Ask(Why, .1); return; }     // it was a good place a moment ago: once more
     ++Failed;
@@ -621,7 +622,7 @@ void UPalmDirector::Tick(float DeltaTime)
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmShotsTry(TEXT("palm.Shots.Try"),
-    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
+    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
     {
         UPalmDirector* const Self = UPalmDirector::Of(World);

@@ -51,6 +51,17 @@ struct FPalmPoliceNear
     /** It goes past people who wait at a light and over the crossing after them: slowly there, for so long, and not back into the row beside it. */
     static void TakeCare(const APalmVehicle& V, double Seconds);
 
+    // Several cars that chase him together while he drives (PalmPoliceChase.cpp). palm.Police.Chase 0: only the truck and one patrol car, in a row.
+    static void ChaseStep(UWorld& World);                                       // each frame, whether he lives or not
+    static void ChaseFleet(UWorld& World);                                      // the cars for it, while the city is made
+    static bool ChaseHas(const APalmVehicle& V);                                // it is driven as part of a chase now, and in no other way
+    static bool ChaseSpare(const APalmVehicle& V);                              // one of those that are only there for a chase: nobody else sends for it
+    static float ChaseDrive(APalmVehicle& V);                                   // steers it. The pace it wants, backwards less than nothing
+    static bool ChaseBrings(const class APawn& Pawn);                           // he drives, or two of them are with him: then the patrol cars come by that way and not by TryPut
+    static bool ChaseHoldsTruck(const class APawn& Pawn, int32 Level);          // and the truck is not sent for yet
+    static bool ChaseShows(const APalmVehicle& V, bool bSiren);                 // near enough to throw light on the street, or to be heard among the others
+    static void ChaseOut(TArray<APalmVehicle*>& Out);                           // those of its own that are on the street
+
     static void AfterCall(UWorld& World, const class APlayerController& PC, const class APawn& Pawn, int32 Level, double Now);
     static void Leave(APalmVehicle& V);
     static bool Wreck(const APalmVehicle& W);
@@ -59,8 +70,14 @@ struct FPalmPoliceNear
 
     struct FView;
     struct FBar;
+    struct FChase;
 
 private:
+    static bool LawOn();
+    static APalmVehicle* Unit(bool bTruck);                                     // the patrol car or the truck that has been sent for him
+    static bool Knows(const class APawn& Him, FVector& Where);                  // where he is, or false and where he was seen last
+    static bool SeenAt(UWorld& World, const class APlayerController& PC, const APalmVehicle& V, const FVector& Centre, float Yaw);
+    static void DriveOff(APalmVehicle& V);                                      // its call is over: round the block as one of the traffic
     static void WorldTick(UWorld* World, ELevelTick Type, float DeltaSeconds);
     static bool TryPut(UWorld& World, class APlayerController& PC, class APawn& Pawn, int32 Level, bool bSwat = false);
     static bool Seen(UWorld& World, const FView& View, const APalmVehicle& V, const FVector& Centre, float Yaw, const struct FCollisionQueryParams& Query, int32* OutInPicture = nullptr);

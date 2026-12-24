@@ -5,6 +5,7 @@
 #include "PalmPed.h"
 #include "PalmPopulation.h"
 #include "PalmSound.h"
+#include "PalmSquad.h"
 #include "PalmWeaponFit.h"
 
 #include "Animation/AnimSequence.h"
@@ -245,7 +246,12 @@ bool FPalmPoliceFire::Hold(APalmPed& P, FPalmPoliceFireState& S, AGulfCharacter&
 
 bool FPalmPoliceFire::Order(APalmPed& P, AGulfCharacter& Hero, const FPalmPoliceOrder& What, bool bSees)
 {
-    if (!HaveGuns(Hero)) { Away(P); return false; }
+    if (!HaveGuns(Hero))
+    {
+        if (UPalmSquad::RestOn()) PutAway(P, FMath::FRandRange(.5f, 1.8f));      // the stars go down while they search: no need for it any more
+        Away(P);
+        return false;
+    }
     if (!P.Fire) P.Fire = MakeShared<FPalmPoliceFireState>();
     FPalmPoliceFireState& S = *P.Fire;
     const double Now = P.GetWorld()->GetTimeSeconds();

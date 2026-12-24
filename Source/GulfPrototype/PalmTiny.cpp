@@ -37,19 +37,19 @@ void FPalmTiny::Box(const FVector& Centre, const FVector& Half, int32 Slot)
     Quad(At(0, 1, 0), At(0, 0, 0), At(1, 0, 0), At(1, 1, 0), Slot);
 }
 
-void FPalmTiny::Loft(TConstArrayView<FVector4f> Rings, int32 Sides, int32 Slot)
+void FPalmTiny::Loft(TConstArrayView<FRing> Rings, int32 Sides, int32 Slot)
 {
     if (Rings.Num() < 2 || Sides < 3) return;
     const auto At = [&](int32 R, int32 S)
     {
-        const FVector4f& Ring = Rings[R];
+        const FRing& Ring = Rings[R];
         const double Angle = 2. * UE_DOUBLE_PI * (S % Sides) / Sides;
-        return FVector(Ring.X, FMath::Sin(Angle) * Ring.Z, Ring.Y + FMath::Cos(Angle) * Ring.W);
+        return FVector(Ring.X, FMath::Sin(Angle) * Ring.Wide, Ring.Z + FMath::Cos(Angle) * Ring.High);
     };
     for (int32 R = 0; R + 1 < Rings.Num(); ++R)
         for (int32 S = 0; S < Sides; ++S) Quad(At(R + 1, S), At(R + 1, S + 1), At(R, S + 1), At(R, S), Slot);
     const int32 Last = Rings.Num() - 1;
-    const FVector Back(Rings[0].X, 0., Rings[0].Y), Front(Rings[Last].X, 0., Rings[Last].Y);
+    const FVector Back(Rings[0].X, 0., Rings[0].Z), Front(Rings[Last].X, 0., Rings[Last].Z);
     for (int32 S = 0; S < Sides; ++S)
     {
         Tri(Back, At(0, S), At(0, S + 1), Slot);

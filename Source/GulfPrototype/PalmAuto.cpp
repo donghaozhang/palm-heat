@@ -31,7 +31,7 @@ UPalmAuto* Autos(const UWorld* World) { return UPalmAuto::Of(World); }
 
 FAutoConsoleCommandWithWorldAndArgs CmdAuto(TEXT("palm.Auto"), TEXT("palm.Auto 1|0: he plays by himself, or the player plays"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World) { if (UPalmAuto* Self = Autos(World)) Self->Set(A.Num() ? FCString::Atoi(*A[0]) != 0 : !Self->IsOn(), TEXT("asked")); }));
-FAutoConsoleCommandWithWorldAndArgs CmdAutoDo(TEXT("palm.Auto.Do"), TEXT("palm.Auto.Do stroll|car|drive|leave|trouble|away: what he does next while he plays by himself"),
+FAutoConsoleCommandWithWorldAndArgs CmdAutoDo(TEXT("palm.Auto.Do"), TEXT("palm.Auto.Do stroll|car|drive|leave|trouble|away|rob: what he does next while he plays by himself"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World) { if (UPalmAuto* Self = Autos(World)) if (A.Num()) Self->Do(A[0]); }));
 
 bool IsPolice(const APalmVehicle& Ride) { return Ride.GetDisplayName().Contains(TEXT("Police")); }
@@ -72,7 +72,7 @@ void UPalmAuto::Touched(const FKey& Which)
 void UPalmAuto::Do(const FString& What)
 {
     if (!bOn) Set(true, TEXT("asked"));
-    static const TCHAR* const Names[] = {TEXT("stroll"), TEXT("car"), TEXT("boards"), TEXT("drive"), TEXT("leave"), TEXT("trouble"), TEXT("away")};
+    static const TCHAR* const Names[] = {TEXT("stroll"), TEXT("car"), TEXT("boards"), TEXT("drive"), TEXT("leave"), TEXT("trouble"), TEXT("away"), TEXT("rob")};
     for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
         if (What == Names[I]) return Go(EDoing(I), TEXT("asked"), 60.);
     UE_LOG(LogPalmAuto, Warning, TEXT("PALM_AUTO does not know %s"), *What);
@@ -80,7 +80,7 @@ void UPalmAuto::Do(const FString& What)
 
 void UPalmAuto::Go(EDoing To, const TCHAR* Why, double Seconds)
 {
-    static const TCHAR* const Names[] = {TEXT("strolls"), TEXT("to-car"), TEXT("boards"), TEXT("drives"), TEXT("leaves"), TEXT("trouble"), TEXT("away"), TEXT("lies")};
+    static const TCHAR* const Names[] = {TEXT("strolls"), TEXT("to-car"), TEXT("boards"), TEXT("drives"), TEXT("leaves"), TEXT("trouble"), TEXT("away"), TEXT("robs"), TEXT("lies")};
     Doing = To;
     if (To == EDoing::Strolls || To == EDoing::Trouble) { bHasWay = bOnWay = false; LastWay = FVector::ZeroVector; }       // where he strolled before may be a mile away
     Began = Clock;
@@ -193,11 +193,12 @@ void UPalmAuto::Tick(float DeltaSeconds)
     {
         bDriving = false;
         OutAt = Clock;
+        if (Hero->GetWantedLevel() > 0 && Car.IsValid()) Bad.AddUnique(Car);        // they stand all round it
         const bool bTrouble = WantsTrouble();
         ++Outings;
         Go(bTrouble ? EDoing::Trouble : EDoing::Strolls, TEXT("out of the car"), bTrouble ? 45. : FMath::FRandRange(20., 35.));
     }
-    if (Hero->GetWantedLevel() > 0 && (Doing == EDoing::Strolls || Doing == EDoing::ToCar)) Go(EDoing::Away, TEXT("somebody is after him"));
+    if (Hero->GetWantedLevel() > 0 && (Doing == EDoing::Strolls || Doing == EDoing::ToCar || Doing == EDoing::Robs)) Go(EDoing::Away, TEXT("somebody is after him"));
 
     switch (Doing)
     {
@@ -216,6 +217,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
         break;
     case EDoing::Trouble: MakeTrouble(DeltaSeconds); break;
     case EDoing::Away: GetAway(DeltaSeconds); break;
+    case EDoing::Robs: Rob(DeltaSeconds); break;
     default: break;
     }
 }
@@ -353,7 +355,11 @@ void UPalmAuto::Greet()
 void UPalmAuto::Stroll(float Dt)
 {
     const FVector P = Hero->GetActorLocation();
-    if (Clock > Began + Lasts) return Go(EDoing::ToCar, TEXT("strolled enough"));
+    if (Clock > Began + Lasts)
+    {
+        const bool bRobs = CVarTrouble.GetValueOnGameThread() != 0 && Outings % 3 == 1 && Hero->GetWantedLevel() == 0;
+        return Go(bRobs ? EDoing::Robs : EDoing::ToCar, TEXT("strolled enough"), 40.);
+    }
     if (Clock < WithUntil && With.IsValid())        // a word with somebody: he stands and looks at him
     {
         Stick(0., 0.);
@@ -535,7 +541,7 @@ APalmVehicle* UPalmAuto::FindTarget(const FVector& From, const AActor* NotThis) 
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
     {
         APalmVehicle* const Ride = Each.Get();
-        if (!Ride || Ride == NotThis || Ride->IsHidden() || Ride->GetDriverCharacter() || Ride->GetVehicleKind() == EPalmVehicleKind::Boat || Ride->GetSpeedKmh() > 1.f) continue;
+        if (!Ride || Ride == NotThis || Ride->IsHidden() || Ride->GetDriverCharacter() || Ride->IsInTraffic() || Ride->GetVehicleKind() == EPalmVehicleKind::Boat || Ride->GetSpeedKmh() > 1.f) continue;
         const FVector To = Ride->GetActorLocation() - From;
         if (To.Size2D() < 1300. || To.Size2D() > 3200. || FMath::Abs(To.Z) > 500.) continue;
         FHitResult Hit;
@@ -595,8 +601,11 @@ void UPalmAuto::MakeTrouble(float Dt)
 void UPalmAuto::GetAway(float Dt)
 {
     if (Hero->GetWantedLevel() == 0) return Go(EDoing::Strolls, TEXT("nobody is after him"), 20.);
-    if (!Car.IsValid() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 2.f || Bad.Contains(Car) || !CanGo(*Car)) ChooseCar(9000.);
-    if (Car.IsValid()) { WalkToCar(Dt); return; }
+    if (Clock > OutAt + 2.)         // first of all away from the door he has just come out of
+    {
+        if (!Car.IsValid() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 2.f || Bad.Contains(Car) || !CanGo(*Car)) ChooseCar(9000.);
+        if (Car.IsValid()) { WalkToCar(Dt); return; }
+    }
     const FVector P = Hero->GetActorLocation();
     FVector Off = FVector::ZeroVector;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
@@ -605,4 +614,77 @@ void UPalmAuto::GetAway(float Dt)
     if (Off.IsNearlyZero()) Off = Hero->GetActorForwardVector();
     Key(EKeys::LeftShift, true);
     Walk(P + Off.GetSafeNormal2D() * 900., 100., Dt);
+}
+
+// ---- somebody else's car
+
+APalmVehicle* UPalmAuto::ComesBy(const FVector& Kerb) const
+{
+    const FVector Right(-LaneWay.Y, LaneWay.X, 0.);
+    APalmVehicle* Best = nullptr;
+    double Least = 4200.;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        APalmVehicle* const Ride = Each.Get();
+        if (!Ride || !Ride->IsInTraffic() || IsPolice(*Ride) || Ride->GetHullExtentOld().X > 330. || FVector::DotProduct(Ride->GetActorForwardVector(), LaneWay) < .9) continue;
+        const FVector To = Kerb - Ride->GetActorLocation();
+        const double Along = FVector::DotProduct(To, LaneWay);
+        if (Along < 1100. || Along >= Least || FMath::Abs(FVector::DotProduct(To, Right)) > 900.) continue;
+        Least = Along;
+        Best = Ride;
+    }
+    return Best;
+}
+
+// He stands at the kerb and holds a gun at the next car. Whoever drives it leaves it to him (UPalmDrivers).
+void UPalmAuto::Rob(float Dt)
+{
+    const FVector P = Hero->GetActorLocation();
+    const auto Turn = [this](int32 To) { Act = To; ActAt = Clock; };
+    const auto PutAway = [this]
+    {
+        Key(EKeys::RightMouseButton, false);
+        if (Hero->GetEquippedSlot() > 0) Tap(EKeys::Q);
+    };
+    APalmVehicle* const Ride = Cast<APalmVehicle>(Target.Get());
+    if (Act < 4 && Clock > Began + Lasts) { PutAway(); return Go(EDoing::ToCar, TEXT("no car came by")); }
+    switch (Act)
+    {
+    case 0:
+        if (!UPalmFare::Pavement(P, LaneWay, TargetAt)) return Go(EDoing::ToCar, TEXT("no street here"));
+        Target = nullptr;
+        return Turn(1);
+    case 1:         // to the kerb
+        if (Walk(TargetAt, 140., Dt)) Turn(2);
+        break;
+    case 2:         // up the street, until one comes
+        Look(FRotator(-6., (-LaneWay).Rotation().Yaw, 0.), Dt, 2.2);
+        Target = ComesBy(TargetAt);
+        if (Target.IsValid()) { if (Hero->GetEquippedSlot() != 1) Tap(EKeys::One); Turn(3); }
+        break;
+    case 3:         // at it
+    {
+        if (!Ride || Ride->IsHidden() || Clock > ActAt + 14. || FVector::DotProduct(TargetAt - Ride->GetActorLocation(), LaneWay) < -500.)
+        {
+            Key(EKeys::RightMouseButton, false);        // it went by
+            return Turn(2);
+        }
+        FVector Eye;
+        FRotator Now;
+        PC->GetPlayerViewPoint(Eye, Now);
+        Look((Ride->GetActorLocation() + FVector(0., 0., 30.) - Eye).Rotation(), Dt, 5.);
+        if (Clock > ActAt + .6) Key(EKeys::RightMouseButton, true);
+        if (Ride->IsDeserted()) Turn(4);
+        break;
+    }
+    case 4:         // until they are out of it
+        if (Clock < ActAt + 1.7) break;
+        PutAway();
+        Target = nullptr;
+        if (!Ride || Ride->GetDriverCharacter()) return Go(EDoing::ToCar, TEXT("it is gone"));
+        Car = Ride;
+        Go(EDoing::ToCar, TEXT("they have left it to him"));
+        break;
+    default: break;
+    }
 }

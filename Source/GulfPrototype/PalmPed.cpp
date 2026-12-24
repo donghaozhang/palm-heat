@@ -8,6 +8,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmPoliceDoor.h"
 #include "PalmPoliceFire.h"
 #include "PalmPopulation.h"
+#include "PalmSquad.h"
 
 #include "PalmMapBeachWk.h"
 
@@ -41,6 +42,9 @@ APalmPed::APalmPed()
     Move->GroundFriction=2.7f;
     Move->BrakingDecelerationWalking=470.f;
     AGulfCharacter::ConfigureGroundContact(Move);
+    Move->GetNavAgentPropertiesRef().bCanCrouch=true;       // the police get down behind a car; nobody else ever asks for it
+    Move->SetCrouchedHalfHeight(59.f);
+    Move->MaxWalkSpeedCrouched=150.f;
     AutoPossessAI=EAutoPossessAI::Disabled;
 }
 
@@ -202,6 +206,7 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
     if (!IsAvailable())
     {
         Recovery=25.f; Contact=0; bFollowing=false; bChasing=false;
+        if (UPalmSquad* const Squad=IsOfficer()?UPalmSquad::Of(GetWorld()):nullptr) Squad->Leave(*this);
         FPalmCrowdPort::Detail(*this,0.f);      // or the crowd takes him for a walker who got stuck and puts him away
         FVector Thrown,Chest;
         FPalmMelee::Blow(*this,Damage,Event,Causer,Thrown,Chest);
@@ -243,7 +248,8 @@ void APalmPed::Decide(float Step)
         if (!bChasing && PalmWantedNow::On())
             UE_LOG(LogTemp,Display,TEXT("PALM_WANTEDNOW chase officer=%d role=%s dist %.0f level %d frame %llu t=%.3f"),Index,
                 Role==EPalmRole::Swat?TEXT("swat"):TEXT("officer"),Dist,Level,(unsigned long long)GFrameCounter,GetWorld()->GetTimeSeconds());
-        if ((!bChasing && Dist<4500.f) || Dist<2000.f)
+        UPalmSquad* const Squad=UPalmSquad::Of(GetWorld());
+        if (((!bChasing && Dist<4500.f) || Dist<2000.f) && !(Squad && Current==Hero && FPalmSquadTalk::On()))       // the squad has words for him
             if (auto* Pop=APalmPopulation::Find(GetWorld()); Pop && Pop->MayShout()) PalmAction::Sound(this,Role==EPalmRole::Swat?TEXT("swat_shout"):TEXT("cop_shout"),Role==EPalmRole::Swat?.4f:.6f);
         bChasing=true; Phase=0.f; Goal=Hero->IsSearching()?Hero->GetLastKnownPosition():Target;
 
@@ -254,6 +260,7 @@ void APalmPed::Decide(float Step)
         {
             FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmWitness),false,this);
             Params.AddIgnoredActor(Current); Params.AddIgnoredActor(Hero);
+            if (const AActor* const Cover=Squad?Squad->CoverOf(*this):nullptr) Params.AddIgnoredActor(Cover);
             FHitResult Obstruction;
             if (!GetWorld()->LineTraceSingleByChannel(Obstruction,P+FVector(0,0,46),Target+FVector(0,0,40),ECC_Visibility,Params))
             {
@@ -273,11 +280,13 @@ void APalmPed::Decide(float Step)
             }
         }
         const bool bHasPlace=FPalmPoliceDoor::Decide(*this,*Hero,PC->GetPawn(),Step,bSees,Goal);      // he sits in a car that stands
-        Goal=PalmLaw::Way(*this,Goal);
-        if (!bHasPlace && FPalmPoliceFire::Decide(*this,*Hero,Current==Hero,Dist,bSees)) Phase=.5f;      // he stands and shoots
+        if (Squad && bHasPlace) Squad->Leave(*this);
+        const bool bTold=!bHasPlace && Squad && Squad->Decide(*this,*Hero,PC->GetPawn(),Dist,bSees);       // where he stands and how
+        if (!bTold) Goal=PalmLaw::Way(*this,Goal);
+        if (!bHasPlace && !bTold && FPalmPoliceFire::Decide(*this,*Hero,Current==Hero,Dist,bSees)) Phase=.5f;      // he stands and shoots
         PalmPoliceLook::Held(*this,P,LastPosition,Goal,Current,Hero,Contact);
     }
-    else if (bChasing) { bChasing=false; Contact=0.f; FPalmPoliceFire::Away(*this); FPalmPoliceDoor::Away(*this); NextStop(); }
+    else if (bChasing) { bChasing=false; Contact=0.f; if (UPalmSquad* const Squad=UPalmSquad::Of(GetWorld())) Squad->Leave(*this); FPalmPoliceFire::Away(*this); FPalmPoliceDoor::Away(*this); NextStop(); }
     else if (FleeLeft>0)
     {
         ReplyState = EReplyState::None;

@@ -853,7 +853,8 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     if (Held > (bMinds && First && (First->IsInTraffic() || First->IsDeserted()) ? 6.f : 2.5f) && !bGives && Clock > HornAt) { bOutHorn = true; HornAt = Clock + 6.; }
     Hemmed = bBlocked ? Hemmed + DeltaSeconds : FMath::Abs(V) > 200. ? 0.f : Hemmed;
     if (Hemmed > 60.f) Fails = 5;
-    const float Patience = bHaste ? .6f : bRow && Before < 5000. ? 14.f : 4.f;
+    // Whoever sits in a car he has just run into needs up to seven seconds to stand beside it (UPalmDrivers).
+    const float Patience = bHaste ? .6f : bRow && Before < 5000. ? 14.f : bMinds && First && First->IsDeserted() && Seen.Room < 400. ? 7.f : 4.f;
     if (Seen.Who.IsValid() && Held > Patience && FMath::Abs(Seen.Goes) < 60. && Clock > BackUntil && Clock > ShovesUntil && !bAsks && !bLooks)
     {
         const double Past = PastRow(Car, Seen.Room + Seen.Long + Long * 2. + 500.);

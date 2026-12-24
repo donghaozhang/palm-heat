@@ -39,6 +39,12 @@ public:
     /** For who makes the sounds: where the nearest street musician with people round him stands, and whether he plays just now. False: there is none. */
     bool Busker(FVector& At, bool& bPlays) const;
 
+    /** For the simple figures far off (UPalmFarCrowd): some free chair between Least and Most cm from Eye, rather one beside somebody; the floor under it, where he looks who sits there and how high the seat is.
+        It is lent until GiveBack, or until IsLent says no: one of the real guests has taken it, or it rains on it. INDEX_NONE: none was found with this Dice. */
+    int32 LendSeat(const FVector& Eye, double Least, double Most, uint32 Dice, FVector& OutAt, float& OutYaw, float& OutHeight);
+    bool IsLent(int32 Seat) const;
+    void GiveBack(int32 Seat);
+
 private:
     enum class EStage : uint8 { Comes, Sinks, Sits, Rises };
     enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks, Calls };       // beside those who sit: PalmLifeStreet.cpp, PalmLifeDoors.cpp
@@ -49,7 +55,7 @@ private:
         float Yaw = 0.f;                        // where he looks who sits there
         float Height = 0.f, TableZ = 0.f;       // above that floor
         uint8 Known = 0;                        // 0 not looked at, 1 good, 2 no use
-        bool bBench = false, bTaken = false, bRoof = false;
+        bool bBench = false, bTaken = false, bRoof = false, bLent = false;
     };
     struct FDoor
     {
@@ -121,6 +127,7 @@ private:
         bool bServes = false, bGuest = false, bAtOnce = false;
         EJob Job = EJob::None;
         bool bJogs = false, bFar = false, bRays = true, bMoved = false;
+        uint8 Coarse = 0;                       // the finest model he may be drawn from: 1 from 14 m on, 2 when he is far
         double Until = 0., SwerveUntil = 0., NotDuck = 0.;
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
@@ -159,6 +166,7 @@ private:
     void LookForSeats(double Seconds);
     void AddSeat(UStaticMeshComponent& Part, const FTransform& Where, int32 Kind);
     bool Check(FSeat& Seat) const;
+    bool MayAppear(const FSeat& Seat) const;
     bool Stands(const FSeat& Seat) const;
     int32 Mates(int32 Seat) const;
     int32 BestSeat(const FVector& At, const FVector& Ahead, double Least, double Most, const TArray<int32, TInlineAllocator<16>>& Not, int32 Bench = INDEX_NONE) const;     // Least from At, Most from Ahead. Bench: 1 only benches, 0 only chairs

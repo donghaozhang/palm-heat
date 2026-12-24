@@ -1,0 +1,901 @@
+#include "PalmCrashFx.h"
+
+#include "PalmBlastFx.h"
+#include "PalmCarWreck.h"
+#include "PalmCityState.h"
+#include "PalmPuffs.h"
+#include "PalmVehicle.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Math/RotationMatrix.h"
+#include "StaticMeshResources.h"
+
+namespace
+{
+int32 GCrashFx = 1;
+FAutoConsoleVariableRef CVarCrashFx(TEXT("palm.CrashFx"), GCrashFx,
+    TEXT("1 = crashes throw sparks, glass, flakes of paint and pieces that stay on the road, and broken cars steam, leak and burn; 0 = none of it."), ECVF_Default);
+
+constexpr float ChipSight = 6500.f;         // cm from the camera within which pieces are thrown at all
+constexpr int32 SparkRoom = 180;
+// The dials of the car paint that make it dull, and what they stand at when it is burnt.
+const TCHAR* const DullDials[] = { TEXT("Car Paint Metallic"), TEXT("Clear Coat Top Roughness"), TEXT("Bottom Roughness_01"), TEXT("Bottom Roughness_02"), TEXT("Final Flake Brightness") };
+constexpr float DullBurnt[] = { .04f, .8f, .85f, .9f, 0.f };
+
+FTransform ChipHidden(const FVector& At) { return FTransform(FQuat::Identity, At, FVector(.001)); }
+
+/** A torn piece of a panel with ragged edges, bowed as the bumper was that it comes from. The buffers are filled by hand: the packaged game cannot
+    build a mesh from a description. Every triangle is there both ways round, so nothing depends on which way is the front. */
+UStaticMesh* TornPiece(UObject* Outer, UMaterialInterface* Skin, int32 Seed, double Long, double Wide, double Bow, double Thick)
+{
+    constexpr int32 Nx = 9, Ny = 4;
+    FRandomStream R(Seed);
+    double X[Nx], Low[Nx], High[Nx];
+    for (int32 I = 0; I < Nx; ++I)
+    {
+        const double U = 2. * I / (Nx - 1) - 1.;
+        X[I] = .5 * Long * (U + (I > 0 && I < Nx - 1 ? R.FRandRange(-.07f, .07f) : 0.f));
+        const double Taper = FMath::Max(.16, FMath::Sqrt(FMath::Max(0., 1. - U * U * U * U)));
+        Low[I] = -.5 * Wide * Taper * R.FRandRange(.5f, 1.f);
+        High[I] = .5 * Wide * Taper * R.FRandRange(.5f, 1.f);
+    }
+    TArray<FVector3f> P, N;
+    TArray<FVector2f> Uv;
+    TArray<uint32> Index;
+    const auto Face = [&Index](uint32 A, uint32 B, uint32 C) { Index.Append({ A, B, C, A, C, B }); };
+    const auto Skin2 = [&](double Side)
+    {
+        const uint32 First = P.Num();
+        for (int32 I = 0; I < Nx; ++I)
+            for (int32 J = 0; J < Ny; ++J)
+            {
+                const double Px = X[I], Py = FMath::Lerp(Low[I], High[I], double(J) / (Ny - 1));
+                const double Z = Bow * (.55 - 4. * Px * Px / (Long * Long)) - 1.8 * Bow * Py * Py / (Wide * Wide);
+                const FVector Up = FVector(8. * Bow * Px / (Long * Long), 3.6 * Bow * Py / (Wide * Wide), 1.).GetSafeNormal();
+                P.Add(FVector3f(FVector(Px, Py, Z) + Up * (.5 * Thick * Side)));
+                N.Add(FVector3f(Up * Side));
+                Uv.Add(FVector2f(float(Px / Long + .5), float(Py / Wide + .5)));
+            }
+        for (int32 I = 0; I + 1 < Nx; ++I)
+            for (int32 J = 0; J + 1 < Ny; ++J)
+            {
+                const uint32 A = First + I * Ny + J;
+                Face(A, A + 1, A + Ny); Face(A + 1, A + Ny + 1, A + Ny);
+            }
+        return First;
+    };
+    const uint32 Top = Skin2(1.), Bottom = Skin2(-1.);
+    TArray<uint32> Rim;
+    for (int32 I = 0; I < Nx; ++I) Rim.Add(I * Ny);
+    for (int32 J = 1; J < Ny; ++J) Rim.Add((Nx - 1) * Ny + J);
+    for (int32 I = Nx - 2; I >= 0; --I) Rim.Add(I * Ny + Ny - 1);
+    for (int32 J = Ny - 2; J > 0; --J) Rim.Add(J);
+    for (int32 K = 0; K < Rim.Num(); ++K)
+    {
+        const uint32 A = Rim[K], B = Rim[(K + 1) % Rim.Num()];
+        const FVector3f Corners[4] = { P[Top + A], P[Top + B], P[Bottom + B], P[Bottom + A] };
+        FVector3f Out = FVector3f::CrossProduct(Corners[1] - Corners[0], Corners[3] - Corners[0]).GetSafeNormal();
+        if (FVector3f::DotProduct(Out, FVector3f(Corners[0].X, Corners[0].Y, 0.f)) < 0.f) Out = -Out;
+        const uint32 First = P.Num();
+        for (const FVector3f& Corner : Corners) { P.Add(Corner); N.Add(Out); Uv.Add(FVector2f::ZeroVector); }
+        Face(First, First + 1, First + 2); Face(First, First + 2, First + 3);
+    }
+
+    UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
+    Mesh->NeverStream = Mesh->bDoFastBuild = true;
+    Mesh->bSupportRayTracing = false;
+    Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+    FStaticMeshRenderData& Data = *Mesh->GetRenderData();
+    Data.AllocateLODResources(1);
+    FStaticMeshLODResources& Lod = Data.LODResources[0];
+    Lod.VertexBuffers.PositionVertexBuffer.Init(P.Num());
+    Lod.VertexBuffers.StaticMeshVertexBuffer.Init(P.Num(), 1);
+    Lod.VertexBuffers.ColorVertexBuffer.Init(P.Num());
+    Lod.bHasColorVertexData = true;
+    FBox Box(ForceInit);
+    for (int32 I = 0; I < P.Num(); ++I)
+    {
+        Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(I) = P[I];
+        const FVector3f Tx = FVector3f::CrossProduct(FMath::Abs(N[I].Y) < .9f ? FVector3f::RightVector : FVector3f::ForwardVector, N[I]).GetSafeNormal();
+        Lod.VertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(I, Tx, FVector3f::CrossProduct(N[I], Tx), N[I]);
+        Lod.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(I, 0, Uv[I]);
+        Lod.VertexBuffers.ColorVertexBuffer.VertexColor(I) = FColor::White;
+        Box += FVector(P[I]);
+    }
+    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Skin, TEXT("Torn"))).UVChannelData = FMeshUVChannelInfo(1.f);
+#if WITH_EDITOR
+    Mesh->GetSectionInfoMap().Set(0, 0, FMeshSectionInfo(0));
+#endif
+    FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
+    Section.MaterialIndex = 0;
+    Section.FirstIndex = 0; Section.NumTriangles = Index.Num() / 3;
+    Section.MinVertexIndex = 0; Section.MaxVertexIndex = P.Num() - 1;
+    Section.bEnableCollision = false; Section.bCastShadow = true;
+    Lod.IndexBuffer.SetIndices(Index, EIndexBufferStride::AutoDetect);
+    Data.Bounds = FBoxSphereBounds(Box);
+    Data.ScreenSize[0].Default = 1.f;
+    Mesh->InitResources();
+    Mesh->CalculateExtendedBounds();
+    return Mesh;
+}
+}
+
+int32 UPalmCrashFx::Lifted = 0;
+
+UPalmCrashFx* UPalmCrashFx::In(const UObject* Context)
+{
+    const UWorld* World = Context ? Context->GetWorld() : nullptr;
+    UPalmCrashFx* Self = World && GCrashFx ? World->GetSubsystem<UPalmCrashFx>() : nullptr;
+    return Self && Self->bReady ? Self : nullptr;
+}
+
+void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    if (World.GetNetMode() == NM_DedicatedServer) return;
+    const double T0 = FPlatformTime::Seconds();
+    UStaticMesh* Chip = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/PalmHeat/Destruction/SM_ImpactChip.SM_ImpactChip"));
+    UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    UMaterialInterface* Hard = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Destruction/M_ImpactChip.M_ImpactChip"));
+    UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/M_LB_Spark.M_LB_Spark"));
+    Wet = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"));
+    if (!Chip || !Cube || !Hard || !Glow)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX ready=0 chip=%d cube=%d hard=%d glow=%d"), Chip ? 1 : 0, Cube ? 1 : 0, Hard ? 1 : 0, Glow ? 1 : 0);
+        return;
+    }
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    AActor* Holder = World.SpawnActor<AActor>(Params);
+    if (!Holder) return;
+    auto* Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
+    Holder->SetRootComponent(Root);
+    Root->RegisterComponent();
+    const auto Cards = [&](UStaticMesh* Mesh, UMaterialInterface* Skin, int32 Room)
+    {
+        auto* Part = NewObject<UInstancedStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Part);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetupAttachment(Root);
+        Part->SetStaticMesh(Mesh);
+        Part->SetMaterial(0, Skin);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetGenerateOverlapEvents(false);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(false);
+        Part->SetVisibleInRayTracing(false);
+        Part->SetAffectDistanceFieldLighting(false);
+        TArray<FTransform> All;
+        All.Init(ChipHidden(FVector::ZeroVector), Room);
+        Part->AddInstances(All, false, true);
+        Part->SetVisibility(false);
+        Part->RegisterComponent();
+        return Part;
+    };
+
+    UStaticMesh* Shard = TornPiece(this, Hard, 71, 30., 11., 4.6, .9);
+    UStaticMesh* Flake = TornPiece(this, Hard, 29, 11., 7.5, 1.1, .22);
+    Kept.Add(Shard); Kept.Add(Flake);
+    struct FKind { UStaticMesh* Mesh; FLinearColor Tint; float Rough, Metal; int32 Room; float HalfThick, Bounce, Grip; };
+    const FKind Kinds[PoolCount] = {
+        { Chip,  FLinearColor(.50f, .66f, .64f), .07f, .45f, 170, .55f, .38f, .62f },        // the windows crumble into little cubes
+        { Shard, FLinearColor(.028f, .029f, .031f), .52f, 0.f, 46, 2.6f, .30f, .52f },
+        { Chip,  FLinearColor(.50f, .49f, .47f), .27f, 1.f, 44, .55f, .40f, .60f },
+        { Chip,  FLinearColor(.42f, .010f, .008f), .12f, .1f, 44, .55f, .36f, .58f },
+        { Chip,  FLinearColor(.60f, .20f, .012f), .12f, .1f, 26, .55f, .36f, .58f },
+        { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f },
+        { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f } };
+    for (int32 I = 0; I < PoolCount; ++I)
+    {
+        const FKind& K = Kinds[I];
+        FPool& Pool = Pools[I];
+        UMaterialInstanceDynamic* Skin = UMaterialInstanceDynamic::Create(Hard, this);
+        Skin->SetVectorParameterValue(TEXT("Tint"), K.Tint);
+        Skin->SetScalarParameterValue(TEXT("Roughness"), K.Rough);
+        Skin->SetScalarParameterValue(TEXT("Metallic"), K.Metal);
+        Pool.Skin = Skin;
+        Pool.Tint = K.Tint;
+        Pool.HalfThick = K.HalfThick; Pool.Bounce = K.Bounce; Pool.Grip = K.Grip;
+        Pool.Chips.SetNum(K.Room);
+        Pool.Places.Init(ChipHidden(FVector::ZeroVector), K.Room);
+        Pool.Part = Cards(K.Mesh, Skin, K.Room);
+    }
+    // The pieces of a bumper are big enough to be missed a shadow.
+    if (Pools[Plastic].Part.IsValid()) Pools[Plastic].Part->SetCastShadow(true);
+    for (const bool bHot : { true, false })
+    {
+        UMaterialInstanceDynamic* Skin = UMaterialInstanceDynamic::Create(Glow, this);
+        Kept.Add(Skin);
+        (bHot ? Hot : Cool) = Cards(Cube, Skin, SparkRoom);
+    }
+    bReady = true;
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX ready=1 on=%d puddle=%d ms=%.1f"), GCrashFx, Wet ? 1 : 0, (FPlatformTime::Seconds() - T0) * 1000.);
+}
+
+void UPalmCrashFx::Deinitialize()
+{
+    for (const FHurt& H : HurtList) if (H.bLaid) --Lifted;
+    HurtList.Reset();
+    Super::Deinitialize();
+}
+
+float UPalmCrashFx::Near(const FVector& At) const
+{
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    if (!Cam) return 0.f;
+    const float Share = 1.f - FMath::Clamp((float(FVector::Dist(At, Cam->GetCameraLocation())) - .45f * ChipSight) / (.55f * ChipSight), 0.f, 1.f);
+    return Share * (PalmCity::Now(this).Late > .2f ? .55f : 1.f);
+}
+
+void UPalmCrashFx::GroundRound(const FVector& At, FGround& Out) const
+{
+    static const FVector2D Round[] = { { 0., 0. }, { 170., 0. }, { -170., 0. }, { 0., 170. }, { 0., -170. } };
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCrashFx), false);
+    for (const FVector2D& Off : Round)
+    {
+        const FVector From = At + FVector(Off.X, Off.Y, 70.);
+        FHitResult Hit;
+        const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 420.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)
+            && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .5;
+        if (bHit) Out.Add(Hit.ImpactPoint);
+        else if (Out.Num()) Out.Add(FVector(From.X, From.Y, Out[0].Z));
+        else Out.Add(FVector(From.X, From.Y, At.Z - 60.));
+    }
+}
+
+UPalmCrashFx::FPool* UPalmCrashFx::PaintPool(const FLinearColor& Tint)
+{
+    FPool* Best = nullptr;
+    for (int32 I = Paint0; I <= Paint3; ++I)
+    {
+        FPool& Pool = Pools[I];
+        if (Pool.Used > 0. && FMath::Abs(Pool.Tint.R - Tint.R) + FMath::Abs(Pool.Tint.G - Tint.G) + FMath::Abs(Pool.Tint.B - Tint.B) < .035f) return &Pool;
+        if (!Best || Pool.Used < Best->Used) Best = &Pool;
+    }
+    if (Best && Best->Skin.IsValid())
+    {
+        Best->Tint = Tint;
+        Best->Skin->SetVectorParameterValue(TEXT("Tint"), Tint);
+        for (FChip& C : Best->Chips) C.State = 0;       // what lay there was of another colour
+        for (FTransform& P : Best->Places) P.SetScale3D(FVector(.001));
+        Best->Flying = 0;
+        Best->bStale = true;
+    }
+    return Best;
+}
+
+void UPalmCrashFx::Throw(FPool& Pool, const FThrow& From, int32 Count, float SizeLow, float SizeHigh, float Spread, float Lift, const FVector& Shape)
+{
+    if (!Pool.Part.IsValid() || Count <= 0) return;
+    const double Now = GetWorld()->GetTimeSeconds();
+    Pool.Used = Now + 1.;
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, From.Normal).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+    const float Hard = FMath::Clamp(From.Closing / 1700.f, .16f, 1.3f);
+    const FVector Along = FVector::VectorPlaneProject(From.Motion, From.Normal), Into = From.Motion - Along;
+    for (int32 I = 0; I < FMath::Min(Count, Pool.Chips.Num()); ++I)
+    {
+        FChip& C = Pool.Chips[Pool.Next];
+        Pool.Next = (Pool.Next + 1) % Pool.Chips.Num();
+        const float Fan = Rng.FRandRange(-1.f, 1.f);
+        C = FChip();
+        C.State = 1;
+        C.Born = Now;
+        C.X = From.At + Side * (Fan * 26.) + From.Normal * Rng.FRandRange(5.f, 22.f) + FVector(0., 0., Rng.FRandRange(-14.f, 20.f));
+        C.V = Side * (Fan * Spread * (.35 + Hard)) + From.Normal * (Rng.FRandRange(.05f, .5f) * Spread * (.3 + .6 * Hard))
+            + FVector(0., 0., Lift * Rng.FRandRange(.15f, 1.f) * (.45 + .6 * Hard)) + Along * Rng.FRandRange(.3f, .8f);
+        // Whatever leaves the car beside a post goes on the way the car went.
+        if (FMath::Abs(Fan) > .3f) C.V += Into * Rng.FRandRange(.08f, .5f);
+        C.Face = From.At; C.Out = From.Normal; C.Wall = From.Wall;
+        C.Axis = Rng.VRand();
+        C.Q = FQuat(FVector(Rng.VRand()), Rng.FRandRange(-UE_PI, UE_PI));
+        C.Spin = Rng.FRandRange(5.f, 24.f) * (Rng.FRand() < .5f ? -1.f : 1.f);
+        C.Scale = Shape * Rng.FRandRange(SizeLow, SizeHigh) * FVector(Rng.FRandRange(.75f, 1.25f), Rng.FRandRange(.75f, 1.25f), 1.);
+        C.Drag = Pool.Grip < .5f ? 1.3f : .25f;         // flakes of paint sail, the rest falls
+        const FVector Lands = C.X + C.V * .55;
+        double Best = UE_BIG_NUMBER;
+        for (const FVector& G : From.Ground)
+            if (const double D = FVector::DistSquared2D(G, Lands); D < Best) { Best = D; C.Floor = float(G.Z); }
+    }
+    Pool.Flying = 0;
+    for (const FChip& C : Pool.Chips) Pool.Flying += C.State == 1;
+}
+
+void UPalmCrashFx::Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor)
+{
+    for (int32 I = 0; I < Count && Fires.Num() < SparkRoom + 60; ++I)
+    {
+        FSpark S;
+        S.X = At + FVector(Rng.VRand()) * 9.;
+        S.V = Way * (Pace * Rng.FRandRange(.25f, 1.f)) + FVector(Rng.VRand()) * (Spread * FMath::Sqrt(Rng.FRand())) + FVector(0., 0., Rng.FRandRange(20.f, 190.f));
+        S.Full = S.Life = Rng.FRandRange(.2f, .85f);
+        S.Floor = Floor;
+        S.bBounced = false;
+        Fires.Add(S);
+    }
+}
+
+void UPalmCrashFx::Blow(const FPalmBlow& Hit)
+{
+    const float Close = Near(Hit.At);
+    if (Close <= .02f) return;
+    const float Hard = FMath::Clamp((Hit.Closing - 230.f) / 1650.f, 0.f, 1.f);
+    FThrow From;
+    From.At = Hit.At; From.Normal = Hit.Normal; From.Motion = Hit.Motion; From.Closing = Hit.Closing;
+    GroundRound(Hit.At + Hit.Normal * 30., From.Ground);
+    const float Floor = From.Ground.Num() ? float(From.Ground[0].Z) : float(Hit.At.Z - 60.);
+
+    // How far does it reach to both sides? Pieces fly past a post and come back from a wall.
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Hit.Normal).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCrashFx), false, Hit.Car);
+    for (const double Off : { 60., -60., 150., -150. })
+    {
+        FHitResult Behind;
+        const FVector Start = Hit.At + Side * Off + Hit.Normal * 45.;
+        if (GetWorld()->LineTraceSingleByChannel(Behind, Start, Start - Hit.Normal * 110., ECC_Visibility, Query)) From.Wall = FMath::Max(From.Wall, float(FMath::Abs(Off)) + 35.f);
+    }
+    From.Wall = FMath::Max(From.Wall, 28.f);
+
+    const auto Some = [this, Close](float Value) { return FMath::FloorToInt32(Value * Close + Rng.FRand()); };
+    const bool bEnd = Hit.Zone < 2, bNose = Hit.Zone == 0;
+    int32 Crumbs = 0, Lamps = 0, Torn = 0, Flakes = 0, Bits = 0, Fire = 0;
+    // The lamps go first, then the bumper, then the windows.
+    if (bEnd && Hit.Closing > 330.f && Hit.Fresh > .012f)
+    {
+        Lamps = Some(5.f + 15.f * Hard);
+        Throw(Pools[bNose ? Amber : Red], From, bNose ? Lamps / 2 : Lamps, .35f, 1.05f, 330.f, 260.f, FVector(1., 1., .5));
+        if (bNose) Throw(Pools[Glass], From, Lamps, .3f, .75f, 340.f, 270.f, FVector(1., 1., .8));
+    }
+    if (bEnd && Hit.Closing > 400.f)
+    {
+        Torn = Some(2.f + 12.f * Hard);
+        Throw(Pools[Plastic], From, Torn, .28f, .55f + .6f * Hard, 330.f, 270.f, FVector(1., 1., 1.));
+    }
+    if (Hit.Fresh > .008f && (Hit.Closing > 190.f || Hit.Slide > 420.f))
+    {
+        Flakes = Some(5.f + 22.f * Hard);
+        if (FPool* Paint = PaintPool(Hit.Paint)) Throw(*Paint, From, Flakes, .14f, .42f + .55f * Hard, 280.f, 250.f, FVector(1., 1., 1.));
+    }
+    if (Hit.Closing > 420.f)
+    {
+        Bits = Some(2.f + 9.f * Hard);
+        Throw(Pools[Steel], From, Bits, .3f, 1.f, 420.f, 300.f, FVector(1.2, .6, .6));
+    }
+    if (Hit.Glass > .05f)
+    {
+        FThrow Pane = From;
+        Pane.At = Hit.At + Hit.Normal * (bEnd ? 95. : 10.) + FVector(0., 0., bEnd ? 42. : 38.);
+        Crumbs = Some(24.f + 80.f * FMath::Min(1.f, Hit.Glass * 1.4f));
+        Throw(Pools[Glass], Pane, Crumbs, .26f, .72f, 300.f, 240.f, FVector(.8, 1.2, 1.1));
+    }
+    if (Hit.Closing > 260.f || Hit.Slide > 420.f)
+    {
+        Fire = Some(8.f + 62.f * Hard + 20.f * FMath::Clamp((Hit.Slide - 420.f) / 1400.f, 0.f, 1.f));
+        const FVector Along = FVector::VectorPlaneProject(Hit.Motion, Hit.Normal);
+        Sparks(Hit.At, (Hit.Normal * .35 + Along.GetSafeNormal() * .8 + FVector(0., 0., .3)).GetSafeNormal(), 160.f + .5f * float(Along.Size()), 240.f + 330.f * Hard, Fire, Floor);
+    }
+    int32 Dust = 0;
+    if (UPalmPuffs* Puffs = UPalmPuffs::In(this); Puffs && Hit.Closing > 330.f)
+    {
+        const int32 Cloud = Puffs->NewCloud();
+        Dust = Some(4.f + 11.f * Hard);
+        for (int32 I = 0; I < Dust; ++I)
+        {
+            const float Fan = Rng.FRandRange(-1.f, 1.f);
+            FPalmPuff P;
+            P.Cloud = Cloud;
+            P.At = Hit.At + Side * (Fan * 45.) + Hit.Normal * Rng.FRandRange(0.f, 26.f) + FVector(0., 0., Rng.FRandRange(-45.f, 12.f));
+            P.V = Side * (Fan * (170. + 330. * Hard)) + Hit.Normal * Rng.FRandRange(20.f, 130.f) + FVector(0., 0., Rng.FRandRange(10.f, 90.f + 110.f * Hard));
+            P.Width = Rng.FRandRange(26.f, 50.f) * (.8f + .7f * Hard);
+            P.Grow = Rng.FRandRange(60.f, 120.f) * (.7f + .7f * Hard);
+            P.Aspect = Rng.FRandRange(.6f, .95f);
+            P.Life = Rng.FRandRange(.8f, 1.5f) * (1.f + .8f * Hard);
+            P.Opacity = Rng.FRandRange(.18f, .34f) * (.7f + .7f * Hard);
+            P.Dark = Rng.FRandRange(.12f, .5f); P.DarkTo = P.Dark * .7f;
+            P.Shade = .3f;
+            P.Rise = Rng.FRandRange(6.f, 34.f); P.Drag = 3.4f;
+            P.Floor = Floor;
+            Puffs->Add(P);
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX blow kmh=%.0f slide_kmh=%.0f zone=%d dent=%.3f glass=%.2f wall=%.0f lamps=%d torn=%d paint=%d steel=%d crumbs=%d sparks=%d dust=%d share=%.2f"),
+        Hit.Closing * .036f, Hit.Slide * .036f, Hit.Zone, Hit.Fresh, Hit.Glass, From.Wall, Lamps, Torn, Flakes, Bits, Crumbs, Fire, Dust, Close);
+}
+
+void UPalmCrashFx::Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint)
+{
+    if (!Model || Along.SizeSquared() < FMath::Square(240.) || Near(At) <= .02f) return;
+    FSlide* S = SlideList.FindByPredicate([Model](const FSlide& Each) { return Each.Model.Get() == Model; });
+    if (!S)
+    {
+        if (SlideList.Num() >= 6) return;
+        S = &SlideList.AddDefaulted_GetRef();
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX scrape kmh=%.0f"), Along.Size() * .036);
+    }
+    S->Model = Model;
+    S->Local = Model->GetComponentTransform().InverseTransformPosition(At);
+    S->Normal = Normal; S->Along = Along; S->Paint = Paint;
+    S->Until = GetWorld()->GetTimeSeconds() + .16;
+}
+
+void UPalmCrashFx::Bits(const FVector& At, const FVector& Way, float Pace, const FLinearColor& Tint, int32 Count, float Size)
+{
+    const float Close = Near(At);
+    FPool* Pool = Close > .02f ? PaintPool(Tint) : nullptr;
+    if (!Pool) return;
+    FThrow From;
+    From.At = At; From.Normal = Way.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector); From.Motion = Way * Pace; From.Closing = Pace;
+    GroundRound(At, From.Ground);
+    Throw(*Pool, From, FMath::CeilToInt32(Count * Close), .3f * Size, Size, 260.f, 330.f, FVector(1., 1., 1.));
+}
+
+UPalmCrashFx::FHurt* UPalmCrashFx::Of(AActor* Car, USceneComponent* Model, const FVector& Size)
+{
+    if (!Car || !Model) return nullptr;
+    FHurt* H = HurtList.FindByPredicate([Car](const FHurt& Each) { return Each.Car.Get() == Car; });
+    if (!H)
+    {
+        if (HurtList.Num() >= 14)
+        {
+            int32 Oldest = 0;
+            for (int32 I = 1; I < HurtList.Num(); ++I) if (HurtList[I].Age > HurtList[Oldest].Age) Oldest = I;
+            Drop(Oldest);
+        }
+        H = &HurtList.AddDefaulted_GetRef();
+        H->Was = Car->GetActorLocation();
+    }
+    H->Car = Car; H->Model = Model; H->Size = Size;
+    return H;
+}
+
+UPalmCrashFx::FMarked& UPalmCrashFx::Mark(APalmVehicle& Car)
+{
+    if (FMarked* Known = MarkedList.FindByPredicate([&Car](const FMarked& Each) { return Each.Car.Get() == &Car; })) return *Known;
+    if (MarkedList.Num() >= 80) MarkedList.RemoveAt(0);
+    FMarked& M = MarkedList.AddDefaulted_GetRef();
+    M.Car = &Car; M.At = Car.GetActorLocation();
+    return M;
+}
+
+void UPalmCrashFx::Watch()
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now - Watched < 1.) return;
+    const double Far = 8000. * (Now - Watched);         // further than any of them can drive in that time
+    Watched = Now;
+    for (int32 I = MarkedList.Num() - 1; I >= 0; --I)
+    {
+        FMarked& M = MarkedList[I];
+        APalmVehicle* Car = M.Car.Get();
+        if (!Car) { MarkedList.RemoveAtSwap(I); continue; }
+        const FVector Was = M.At;
+        M.At = Car->GetActorLocation();
+        if (FVector::DistSquared2D(M.At, Was) < FMath::Square(Far) || !UPalmCarWreck::Mend(*Car)) continue;
+        for (const FCoat& Coat : M.Coats)
+            if (UMaterialInstanceDynamic* Skin = Coat.Skin.Get())
+            {
+                Skin->SetVectorParameterValue(TEXT("Car Paint Color"), Coat.Paint);
+                for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], Coat.Dull[K]);
+            }
+        if (const int32 K = HurtList.IndexOfByPredicate([Car](const FHurt& Each) { return Each.Car.Get() == Car; }); K != INDEX_NONE) Drop(K);
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX mended car=%s jump_m=%.0f coats=%d"), *Car->GetName(), FVector::Dist2D(M.At, Was) / 100., M.Coats.Num());
+        MarkedList.RemoveAtSwap(I);
+    }
+}
+
+void UPalmCrashFx::Char(APalmVehicle& Car, UStaticMeshComponent& Piece, float Burnt)
+{
+    FMarked& M = Mark(Car);
+    for (int32 Slot = 0; Slot < Piece.GetNumMaterials(); ++Slot)
+    {
+        auto* Skin = Cast<UMaterialInstanceDynamic>(Piece.GetMaterial(Slot));
+        FLinearColor Paint;
+        if (!Skin || !Skin->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Paint)) continue;
+        FCoat* Coat = M.Coats.FindByPredicate([Skin](const FCoat& Each) { return Each.Skin.Get() == Skin; });
+        if (!Coat)
+        {
+            Coat = &M.Coats.AddDefaulted_GetRef();
+            Coat->Skin = Skin; Coat->Paint = Paint;
+            for (int32 K = 0; K < 5; ++K) Skin->GetScalarParameterValue(FHashedMaterialParameterInfo(DullDials[K]), Coat->Dull[K]);
+        }
+        Skin->SetVectorParameterValue(TEXT("Car Paint Color"), FMath::Lerp(Paint, FLinearColor(.017f, .015f, .014f, Paint.A), Burnt));
+        for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], FMath::Lerp(Coat->Dull[K], DullBurnt[K], Burnt));
+    }
+}
+
+void UPalmCrashFx::Hurt(APalmVehicle& Hurts, USceneComponent* Model, const FVector& Size, float Nose, float Engine, bool bEngineBehind)
+{
+    Mark(Hurts);
+    if (FMath::Max(Nose, Engine) < .24f) return;
+    AActor* const Car = &Hurts;
+    FHurt* H = Of(Car, Model, Size);
+    if (!H) return;
+    if (Nose > H->Nose + .01f || Engine > H->Engine + .01f)
+    {
+        H->Age = 0.f;
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX hurt car=%s nose=%.2f engine=%.2f steam=%d smoke=%d"), *Car->GetName(), Nose, Engine, Nose > .27f ? 1 : 0, Engine > .62f ? 1 : 0);
+    }
+    H->Nose = Nose; H->Engine = Engine; H->bEngineBehind = bEngineBehind;
+}
+
+void UPalmCrashFx::Blasted(AActor* Car, USceneComponent* Model, const FVector& Size, const FVector& From, float Share, const FLinearColor& Paint, bool bEmpty)
+{
+    FHurt* H = Of(Car, Model, Size);
+    if (!H) return;
+    const FVector Middle = Model->GetComponentTransform().TransformPosition(FVector(0., 0., .5 * Size.Z));
+    const FVector Away = (Middle - From).GetSafeNormal2D();
+    H->HopV = FMath::Max(H->HopV, 110.f + 190.f * Share);
+    const FVector Local = Model->GetComponentTransform().InverseTransformVectorNoScale(Away).GetSafeNormal2D();
+    H->TipAbout = FVector::CrossProduct(FVector::UpVector, Local.IsNearlyZero() ? FVector::RightVector : Local);
+    H->TipV = FMath::Max(H->TipV, 38.f + 70.f * Share);
+    if (Share > .55f && bEmpty) H->Burn = FMath::Max(H->Burn, 20.f + 10.f * Share);
+    H->Age = 0.f;
+
+    FThrow Hit;
+    Hit.At = Middle - Away * (.42 * Size.Y); Hit.Normal = -Away; Hit.Motion = Away * 300.; Hit.Closing = 700.f + 1100.f * Share; Hit.Wall = float(.5 * Size.Y);
+    GroundRound(Middle, Hit.Ground);
+    const float Close = Near(Middle);
+    const auto Some = [Close](float Value) { return FMath::RoundToInt32(Value * Close); };
+    Throw(Pools[Glass], Hit, Some(60.f + 100.f * Share), .28f, .8f, 420.f, 430.f, FVector(.8, 1.2, 1.1));
+    Throw(Pools[Plastic], Hit, Some(4.f + 12.f * Share), .3f, 1.1f, 470.f, 560.f, FVector(1., 1., 1.));
+    Throw(Pools[Steel], Hit, Some(5.f + 14.f * Share), .4f, 1.3f, 560.f, 620.f, FVector(1.2, .6, .6));
+    if (FPool* Pool = PaintPool(Paint)) Throw(*Pool, Hit, Some(10.f + 24.f * Share), .25f, 1.2f, 430.f, 520.f, FVector(1., 1., 1.));
+    const float Floor = Hit.Ground.Num() ? float(Hit.Ground[0].Z) : float(Middle.Z - 70.);
+    Sparks(Hit.At, (-Away * .4 + FVector(0., 0., .9)).GetSafeNormal(), 380.f, 520.f, Some(50.f + 70.f * Share), Floor);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX blasted car=%s share=%.2f burn=%.0f hop=%.0f near=%.2f"), *Car->GetName(), Share, H->Burn, H->HopV, Close);
+}
+
+void UPalmCrashFx::MoveChips(float Dt)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    const bool bSweep = Now - Swept > 1.;
+    if (bSweep) Swept = Now;
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+    for (FPool& Pool : Pools)
+    {
+        UInstancedStaticMeshComponent* Part = Pool.Part.Get();
+        if (!Part || (Pool.Flying == 0 && !Pool.bStale && !bSweep)) continue;
+        bool bDraw = Pool.Flying > 0 || Pool.bStale;
+        Pool.Flying = 0;
+        int32 There = 0;
+        for (int32 I = 0; I < Pool.Chips.Num(); ++I)
+        {
+            FChip& C = Pool.Chips[I];
+            if (C.State == 0) continue;
+            ++There;
+            if (C.State == 2)
+            {
+                // What lies there stays for a good while, and goes when he is far from it.
+                if (!bSweep || Now - C.Born < 60. || FVector::DistSquared(C.X, Eye) < FMath::Square(Now - C.Born > 240. ? 2500. : 5500.)) continue;
+                C.State = 0; --There;
+                Pool.Places[I].SetScale3D(FVector(.001));
+                bDraw = true;
+                continue;
+            }
+            C.V.Z -= 980. * Dt;
+            C.V *= double(FMath::Exp(-C.Drag * Dt));
+            C.X += C.V * Dt;
+            if (C.Wall > 0.f)
+            {
+                const FVector From = C.X - C.Face;
+                const double Depth = FVector::DotProduct(From, C.Out);
+                if (Depth < 0. && Depth > -70. && FVector::VectorPlaneProject(From, C.Out).Size2D() < C.Wall)
+                {
+                    C.X -= C.Out * Depth;
+                    if (const double In = FVector::DotProduct(C.V, C.Out); In < 0.) C.V -= C.Out * (In * 1.3);
+                }
+            }
+            C.Q = (FQuat(C.Axis, C.Spin * Dt) * C.Q).GetNormalized();
+            const double Lies = C.Floor + Pool.HalfThick * C.Scale.Z;
+            if (C.X.Z < Lies + .6 && C.V.Z < 0.)
+            {
+                C.X.Z = Lies + .6;
+                const float Give = Pool.Bounce * Rng.FRandRange(.6f, 1.2f);
+                C.V = FVector(C.V.X * Pool.Grip, C.V.Y * Pool.Grip, -C.V.Z * Give);
+                C.Axis = (C.Axis + FVector(Rng.VRand()) * .8).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+                C.Spin *= .55f;
+                ++C.Bounced;
+                if (C.V.Z < 42. || C.Bounced > 4)
+                {
+                    // It falls over onto its flat side and stays.
+                    C.State = 2;
+                    const FVector Thin = C.Q.RotateVector(Pool.Thin);
+                    const FVector To = (FVector(0., 0., Thin.Z < 0. ? -1. : 1.) + FVector(Rng.VRand()) * .06).GetSafeNormal();
+                    C.Q = (FQuat::FindBetweenNormals(Thin, To) * C.Q).GetNormalized();
+                    C.X.Z = Lies;
+                }
+            }
+            else if (C.X.Z < C.Floor - 400.) { C.State = 0; --There; }
+            Pool.Flying += C.State == 1;
+            Pool.Places[I] = C.State == 0 ? ChipHidden(C.X) : FTransform(C.Q, C.X, C.Scale);
+        }
+        Pool.bStale = false;
+        if (!bDraw) continue;
+        // Cards that show nothing wait beside one that does, so that the bounds of the whole stay small.
+        FVector Beside = Eye;
+        for (int32 I = 0; I < Pool.Chips.Num(); ++I) if (Pool.Chips[I].State != 0) { Beside = Pool.Chips[I].X; break; }
+        for (int32 I = 0; I < Pool.Chips.Num(); ++I) if (Pool.Chips[I].State == 0) Pool.Places[I] = ChipHidden(Beside);
+        Part->BatchUpdateInstancesTransforms(0, Pool.Places, true, false, true);       // the places go to the renderer by themselves, and the bounds with them
+        if ((There > 0) != Part->GetVisibleFlag()) Part->SetVisibility(There > 0);
+    }
+}
+
+void UPalmCrashFx::MoveSparks(float Dt)
+{
+    UInstancedStaticMeshComponent *HotPart = Hot.Get(), *CoolPart = Cool.Get();
+    if (!HotPart || !CoolPart || (Fires.Num() == 0 && HotShown + CoolShown == 0)) return;
+    if (Fires.Num())
+    {
+        // The city by the beach is lit in small numbers, the other maps as bright as the world is.
+        const UPalmBlastFx* Blast = GetWorld()->GetSubsystem<UPalmBlastFx>();
+        const float Glow = UPalmBlastFx::Candelas(260.f, 1.f, Blast ? Blast->DayShare() : .05f);
+        if (!FMath::IsNearlyEqual(Glow, GlowOf, .05f * Glow))
+        {
+            GlowOf = Glow;
+            if (auto* Skin = Cast<UMaterialInstanceDynamic>(HotPart->GetMaterial(0))) Skin->SetVectorParameterValue(TEXT("Glow"), FLinearColor(64.f, 34.f, 11.f) * Glow);
+            if (auto* Skin = Cast<UMaterialInstanceDynamic>(CoolPart->GetMaterial(0))) Skin->SetVectorParameterValue(TEXT("Glow"), FLinearColor(24.f, 7.2f, 1.1f) * Glow);
+        }
+    }
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+    const double Pixel = 2. * FMath::Tan(FMath::DegreesToRadians(.5 * (Cam ? Cam->GetFOVAngle() : 80.))) / 1920.;
+    TArray<FTransform> Shows[2];
+    for (int32 I = Fires.Num() - 1; I >= 0; --I)
+    {
+        FSpark& S = Fires[I];
+        S.Life -= Dt;
+        if (S.Life <= 0.f) { Fires.RemoveAtSwap(I, EAllowShrinking::No); continue; }
+        S.V.Z -= 980. * Dt;
+        S.V *= double(FMath::Exp(-.9f * Dt));
+        S.X += S.V * Dt;
+        if (S.X.Z < S.Floor + .4 && S.V.Z < 0.)
+        {
+            if (S.bBounced) { S.Life = FMath::Min(S.Life, .06f); S.V.Z = 0.; }
+            else S.V = FVector(S.V.X * .6, S.V.Y * .6, -S.V.Z * .42);
+            S.X.Z = S.Floor + .4;
+            S.bBounced = true;
+        }
+        const double Away = FVector::Dist(S.X, Eye), Long = FMath::Clamp(S.V.Size() * .017, 1.4, 16.);
+        const double Thin = FMath::Max(.3, Away * Pixel * 1.15) * (.55 + .45 * FMath::Min(1.f, S.Life * 4.f));
+        TArray<FTransform>& Show = Shows[S.Life > .5f * S.Full ? 0 : 1];
+        if (Show.Num() < SparkRoom) Show.Emplace(S.V.IsNearlyZero() ? FQuat::Identity : S.V.ToOrientationQuat(), S.X, FVector(Long, Thin, Thin) / 100.);
+    }
+    for (int32 K = 0; K < 2; ++K)
+    {
+        UInstancedStaticMeshComponent* Part = K == 0 ? HotPart : CoolPart;
+        int32& Shown = K == 0 ? HotShown : CoolShown;
+        TArray<FTransform>& Show = Shows[K];
+        const int32 Live = Show.Num(), Touched = FMath::Max(Live, Shown);
+        if (Touched == 0) continue;
+        while (Show.Num() < Touched) Show.Add(ChipHidden(Live ? Show[0].GetLocation() : Eye));
+        Part->BatchUpdateInstancesTransforms(0, Show, true, false, true);
+        if ((Live > 0) != (Shown > 0)) Part->SetVisibility(Live > 0);
+        Shown = Live;
+    }
+}
+
+void UPalmCrashFx::Slides(float Dt)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    for (int32 I = SlideList.Num() - 1; I >= 0; --I)
+    {
+        FSlide& S = SlideList[I];
+        const USceneComponent* Model = S.Model.Get();
+        if (!Model || Now > S.Until) { SlideList.RemoveAtSwap(I); continue; }
+        const FVector At = Model->GetComponentTransform().TransformPosition(S.Local);
+        const float Close = Near(At), Pace = float(S.Along.Size());
+        if (Close <= .02f) continue;
+        S.Due += Dt * FMath::Clamp(Pace * .13f, 40.f, 190.f) * Close;
+        const int32 Many = FMath::FloorToInt32(S.Due);
+        S.Due -= Many;
+        const float Floor = float(Model->GetComponentLocation().Z);
+        Sparks(At, (S.Along / FMath::Max(1.f, Pace) * .55 + S.Normal * .5 + FVector(0., 0., .25)).GetSafeNormal(), .55f * Pace, 170.f + .12f * Pace, Many, Floor);
+        S.Flakes += Dt * FMath::Clamp(Pace * .02f, 5.f, 26.f) * Close;
+        if (S.Flakes >= 1.f)
+        {
+            FThrow From;
+            From.At = At; From.Normal = S.Normal; From.Motion = S.Along * .8; From.Closing = 260.f; From.Wall = 200.f;
+            From.Ground.Add(FVector(At.X, At.Y, Floor));
+            if (FPool* Paint = PaintPool(S.Paint)) Throw(*Paint, From, FMath::FloorToInt32(S.Flakes), .12f, .4f, 150.f, 190.f, FVector(1., 1., 1.));
+            S.Flakes = FMath::Frac(S.Flakes);
+        }
+    }
+}
+
+void UPalmCrashFx::Leak(FHurt& H, float Dt)
+{
+    const USceneComponent* Model = H.Model.Get();
+    const float Strength = FMath::Clamp((H.Nose - .3f) / .5f, 0.f, 1.f);
+    if (!Wet || Strength <= 0.f) return;
+    H.StillFor = H.V.SizeSquared2D() < FMath::Square(45.) ? H.StillFor + Dt : 0.f;
+    const FVector Under = Model->GetComponentTransform().TransformPosition(FVector(.36 * H.Size.X, .06 * H.Size.Y, 30.));
+    if (H.Puddle.IsValid() && FVector::DistSquared2D(Under, H.PuddleAt) > FMath::Square(130.)) { H.Puddle.Reset(); H.Wide = H.Drawn = 0.f; }
+    if (!H.Puddle.IsValid())
+    {
+        if (H.StillFor < .7f || H.Age > 60.f) return;
+        FHitResult Hit;
+        if (!GetWorld()->LineTraceSingleByObjectType(Hit, Under, Under - FVector(0., 0., 120.), FCollisionObjectQueryParams(ECC_WorldStatic)) || Hit.ImpactNormal.Z < .8) return;
+        Puddles.RemoveAll([](const auto& Each) { return !Each.IsValid(); });
+        if (Puddles.Num() >= 10) { Puddles[0]->DestroyComponent(); Puddles.RemoveAt(0); }
+        UMaterialInstanceDynamic* Skin = UMaterialInstanceDynamic::Create(Wet, this);
+        Skin->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.020f, .026f, .018f));
+        const FQuat Into = FQuat(Hit.ImpactNormal, Rng.FRandRange(0.f, 2.f * UE_PI)) * FRotationMatrix::MakeFromX(-Hit.ImpactNormal).ToQuat();
+        auto* Decal = UGameplayStatics::SpawnDecalAtLocation(this, Skin, FVector(12., 100., 100.), Hit.ImpactPoint, Into.Rotator());
+        if (!Decal) return;
+        Decal->SetRelativeScale3D(FVector(1., .1, .1));
+        Decal->SetSortOrder(2);
+        Decal->SetFadeScreenSize(.004f);
+        Puddles.Add(Decal);
+        H.Puddle = Decal; H.PuddleAt = Under; H.Wide = 10.f; H.Drawn = 0.f;
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX leak car=%s strength=%.2f"), *GetNameSafe(H.Car.Get()), Strength);
+    }
+    // It spreads fast at first and never quite stops.
+    H.Wide += (46.f + 62.f * Strength - H.Wide) * (1.f - FMath::Exp(-.16f * Dt));
+    if (H.Wide > H.Drawn + 1.5f) { H.Drawn = H.Wide; H.Puddle->SetRelativeScale3D(FVector(1., H.Wide / 100., H.Wide / 100. * .82)); }
+}
+
+void UPalmCrashFx::Drop(int32 Index)
+{
+    FHurt& H = HurtList[Index];
+    if (H.bLaid)
+    {
+        --Lifted;
+        if (USceneComponent* Model = H.Model.Get()) Model->SetRelativeTransform(H.Base);
+    }
+    HurtList.RemoveAt(Index);
+}
+
+void UPalmCrashFx::PutBack(const AActor& Car)
+{
+    if (Lifted <= 0) return;
+    UPalmCrashFx* Self = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmCrashFx>() : nullptr;
+    FHurt* H = Self ? Self->HurtList.FindByPredicate([&Car](const FHurt& Each) { return Each.Car.Get() == &Car; }) : nullptr;
+    if (!H || !H->bLaid) return;
+    --Lifted;
+    H->bLaid = false;
+    if (USceneComponent* Model = H->Model.Get()) Model->SetRelativeTransform(H->Base);
+}
+
+/** The blast throws the body up from its wheels, tips it away from itself and lets it fall into its springs. */
+void UPalmCrashFx::Hop(FHurt& H, USceneComponent& Model, float Dt)
+{
+    if (H.Hop > .05f || FMath::Abs(H.HopV) > 1.f || FMath::Abs(H.Tip) > .05f || FMath::Abs(H.TipV) > .5f)
+    {
+        if (!H.bLaid) { H.Base = Model.GetRelativeTransform(); H.bLaid = true; ++Lifted; }
+        H.HopV -= 980.f * Dt; H.Hop += H.HopV * Dt;
+        if (H.Hop < 0.f) { H.Hop = 0.f; H.HopV = H.HopV < -60.f ? -.26f * H.HopV : 0.f; }
+        const int32 Steps = FMath::Clamp(FMath::CeilToInt32(Dt / .017f), 1, 8);
+        for (int32 I = 0; I < Steps; ++I) { H.TipV += (-120.f * H.Tip - 7.f * H.TipV) * Dt / Steps; H.Tip += H.TipV * Dt / Steps; }
+        Model.SetRelativeTransform(FTransform(H.Base.GetRotation() * FQuat(H.TipAbout, FMath::DegreesToRadians(H.Tip)), H.Base.GetLocation() + FVector(0., 0., H.Hop), H.Base.GetScale3D()));
+    }
+    else if (H.bLaid)
+    {
+        --Lifted;
+        Model.SetRelativeTransform(H.Base);
+        H.bLaid = false; H.Hop = H.HopV = H.Tip = H.TipV = 0.f;
+    }
+}
+
+void UPalmCrashFx::Fire(const FVector& At, FName Rows, float Seconds)
+{
+    if (!UPalmBlastFx::Enabled(this)) return;
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    if (auto* Fx = GetWorld()->SpawnActor<APalmBlastFxActor>(At, FRotator::ZeroRotator, Params))
+    {
+        Fx->CameraAway = Cam ? float(FVector::Dist(Cam->GetCameraLocation(), At)) : -1.f;
+        Fx->Begin(Rows, { Rows }, Seconds, nullptr, FVector::ForwardVector, 60.f);
+    }
+}
+
+void UPalmCrashFx::Cars(float Dt)
+{
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    UPalmPuffs* Puffs = UPalmPuffs::In(this);
+    const float Late = PalmCity::Now(this).Late;
+    for (int32 I = HurtList.Num() - 1; I >= 0; --I)
+    {
+        FHurt& H = HurtList[I];
+        AActor* Car = H.Car.Get();
+        USceneComponent* Model = H.Model.Get();
+        if (!Car || !Model) { Drop(I); continue; }
+        H.Age += Dt;
+        const FVector Here = Car->GetActorLocation();
+        FVector Pace = Dt > 0.f ? (Here - H.Was) / Dt : FVector::ZeroVector;
+        if (Pace.SizeSquared() > FMath::Square(8000.)) Pace = FVector::ZeroVector;        // put somewhere else
+        H.V = FMath::Lerp(H.V, Pace, FMath::Min(1.f, 12.f * Dt));
+        H.Was = Here;
+
+        Hop(H, *Model, Dt);
+        if (H.Age > 150.f && H.Burn <= 0.f) { Drop(I); continue; }
+        if (Car->IsHidden()) continue;
+        H.Burn = FMath::Max(0.f, H.Burn - Dt);
+        const double Away = Cam ? FVector::Dist(Here, Cam->GetCameraLocation()) : 1.e6;
+        if (Away > 9000.) continue;
+        Leak(H, Dt);
+        if (!Puffs) continue;
+
+        const FTransform Frame = Model->GetComponentTransform();
+        const float Thrift = (Away > 3500. ? .5f : 1.f) * (Late > .2f ? .6f : 1.f), Floor = float(Frame.GetLocation().Z);
+        if (H.Steam == 0) { H.Steam = Puffs->NewCloud(); H.Smoke = Puffs->NewCloud(); }
+
+        // The radiator: it hisses out at once, and after half a minute there is little left.
+        const float Steam = FMath::Clamp((H.Nose - .24f) / .42f, 0.f, 1.f) * (.16f + .84f * FMath::Exp(-FMath::Max(0.f, H.Age - 9.f) / 20.f)) * (H.Burn > 0.f ? .25f : 1.f);
+        if (H.Nose > .27f && H.Age > .12f && H.Age < 95.f)
+        {
+            H.SteamDue += Dt * (4.f + 11.f * Steam) * Thrift;
+            for (; H.SteamDue >= 1.f; H.SteamDue -= 1.f)
+            {
+                FPalmPuff P;
+                P.Cloud = H.Steam;
+                P.At = Frame.TransformPosition(FVector(H.Size.X * Rng.FRandRange(.35f, .455f), H.Size.Y * Rng.FRandRange(-.3f, .3f), H.Size.Z * Rng.FRandRange(.44f, .6f)));
+                P.V = H.V * .55 + Frame.TransformVectorNoScale(FVector(Rng.FRandRange(-10.f, 70.f), Rng.FRandRange(-60.f, 60.f), Rng.FRandRange(60.f, 190.f) * (.5f + .6f * Steam)));
+                P.Width = Rng.FRandRange(12.f, 26.f); P.Grow = Rng.FRandRange(46.f, 88.f) * (.6f + .5f * Steam);
+                P.Life = Rng.FRandRange(1.1f, 2.3f) * (.75f + .5f * Steam);
+                P.Opacity = Rng.FRandRange(.2f, .36f) * (.45f + .75f * Steam);
+                P.Dark = -.55f; P.DarkTo = -.35f; P.Shade = .38f;
+                P.Rise = Rng.FRandRange(60.f, 125.f); P.Drag = 1.9f;
+                P.Floor = Floor;
+                Puffs->Add(P);
+            }
+        }
+        // The engine: thin blue-grey at first, black when it is done for.
+        const float Smoke = FMath::Clamp((H.Engine - .56f) / .34f, 0.f, 1.f) * (.3f + .7f * FMath::Exp(-FMath::Max(0.f, H.Age - 25.f) / 35.f));
+        const float Flame = FMath::Clamp(H.Burn / 5.f, 0.f, 1.f);
+        if ((Smoke > .02f && H.Age > .5f) || Flame > 0.f)
+        {
+            H.SmokeDue += Dt * FMath::Max(3.f + 5.f * Smoke, 10.f * Flame) * Thrift;
+            const double Behind = H.bEngineBehind ? -.33 : .3;
+            for (; H.SmokeDue >= 1.f; H.SmokeDue -= 1.f)
+            {
+                const bool bBlack = Rng.FRand() < Flame;
+                FPalmPuff P;
+                P.Cloud = H.Smoke;
+                P.At = Frame.TransformPosition(FVector(H.Size.X * (bBlack ? Rng.FRandRange(-.28f, .36f) : float(Behind) + Rng.FRandRange(-.06f, .06f)), H.Size.Y * Rng.FRandRange(-.3f, .3f), H.Size.Z * (bBlack ? Rng.FRandRange(.65f, 1.f) : .62f)));
+                P.V = H.V * .5 + FVector(Rng.FRandRange(-40.f, 40.f), Rng.FRandRange(-40.f, 40.f), bBlack ? Rng.FRandRange(170.f, 330.f) : Rng.FRandRange(60.f, 140.f));
+                P.Width = bBlack ? Rng.FRandRange(48.f, 88.f) : Rng.FRandRange(20.f, 38.f);
+                P.Grow = bBlack ? Rng.FRandRange(80.f, 140.f) : Rng.FRandRange(60.f, 100.f);
+                P.Life = bBlack ? Rng.FRandRange(2.8f, 5.2f) : Rng.FRandRange(1.8f, 3.4f);
+                P.Opacity = bBlack ? Rng.FRandRange(.6f, .9f) * Flame : Rng.FRandRange(.2f, .42f) * (.4f + .6f * Smoke);
+                P.Dark = bBlack ? 1.f : FMath::Lerp(.4f, .85f, Smoke); P.DarkTo = P.Dark * .62f; P.Shade = .34f;
+                P.Rise = bBlack ? Rng.FRandRange(170.f, 280.f) : Rng.FRandRange(80.f, 140.f); P.Drag = 1.5f;
+                P.Floor = Floor;
+                Puffs->Add(P);
+            }
+        }
+        if (Flame > 0.f && (H.FireDue -= Dt) <= 0.f)
+        {
+            // The rows stand where they are lit, so a car that still rolls gets new ones after a moment.
+            const float Turn = H.V.SizeSquared2D() > FMath::Square(60.) ? .7f : 6.f;
+            H.FireDue = Turn;
+            Fire(Frame.TransformPosition(FVector(.12 * H.Size.X, 0., .5 * H.Size.Z)), Turn < 1.f ? TEXT("CarFireShort") : TEXT("CarFire"), Turn + 3.f);
+        }
+    }
+}
+
+void UPalmCrashFx::Tick(float Dt)
+{
+    if (!bReady || Dt <= 0.f) return;
+    if (!GCrashFx)
+    {
+        if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
+        while (HurtList.Num()) Drop(HurtList.Num() - 1);
+        SlideList.Reset(); Fires.Reset(); MarkedList.Reset();
+        for (FPool& Pool : Pools) { for (FChip& C : Pool.Chips) C.State = 0; Pool.bStale = true; }
+        for (const auto& Puddle : Puddles) if (Puddle.IsValid()) Puddle->DestroyComponent();
+        Puddles.Reset();
+    }
+    Watch();
+    Slides(Dt);
+    Cars(Dt);
+    MoveChips(Dt);
+    MoveSparks(Dt);
+}

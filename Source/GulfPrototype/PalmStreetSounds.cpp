@@ -27,6 +27,8 @@ TAutoConsoleVariable<int32> CVarEvents(TEXT("palm.City.Events"), 1, TEXT("Now an
 TAutoConsoleVariable<int32> CVarStorm(TEXT("palm.City.Storm"), 1, TEXT("Thunder after lightning, later and duller the farther it is away; 0 none, as before"));
 TAutoConsoleVariable<int32> CVarAlarms(TEXT("palm.City.Alarms"), 1, TEXT("A blast sets off the alarms of parked cars, and dogs bark after shots; 0 none, as before"));
 
+TAutoConsoleVariable<int32> CVarFarSiren(TEXT("palm.City.FarSiren"), 1, TEXT("Now and then, mostly at night, a siren many streets away; 0 none, as before"));
+
 constexpr double Speed = 34300.;            // of sound, in centimetres a second
 constexpr double Rings = 9.;                // seconds an alarm lasts
 
@@ -42,7 +44,7 @@ FAutoConsoleCommandWithWorldAndArgs GStrike(TEXT("palm.City.Strike"), TEXT("A th
         All->Strike(PC->PlayerCameraManager->GetCameraLocation() + 100. * Metres * PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D(), 1.f);
     }));
 
-FAutoConsoleCommandWithWorldAndArgs GEvent(TEXT("palm.City.Event"), TEXT("One sound of the street now: horn, dog, laugh, bell, bus, boat, game, alarm"),
+FAutoConsoleCommandWithWorldAndArgs GEvent(TEXT("palm.City.Event"), TEXT("One sound of the street now: horn, dog, laugh, bell, bus, boat, game, alarm, siren"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmStreetSounds* const All = Mine(World);
@@ -254,6 +256,54 @@ void UPalmStreetSounds::Alarms(double Time)
     }
 }
 
+// A police car on its way to somebody else: it comes up behind the houses, moves along them and is gone. Never while a real one can be heard.
+bool UPalmStreetSounds::FarSiren()
+{
+    const double Time = GetWorld()->GetTimeSeconds();
+    if (CVarFarSiren.GetValueOnGameThread() == 0 || Time < AfarUntil) return false;
+    UPalmSound* const Sound = UPalmSound::Of(this);
+    USoundBase* const Its = UPalmSound::Find(this, TEXT("police_siren_loop"));
+    if (!Sound || !Its) return false;
+    TArray<UAudioComponent*, TInlineAllocator<8>> Near;
+    Sound->Sirens(Near);
+    if (Near.ContainsByPredicate([](const UAudioComponent* Each) { return Each->IsPlaying(); })) return false;
+    if (!Afar.IsValid())
+    {
+        // Not by Loop: that one would be taken for a car that is here.
+        UAudioComponent* const New = NewObject<UAudioComponent>(Booth, NAME_None, RF_Transient);
+        New->bAutoActivate = false;
+        New->SetupAttachment(Booth->GetRootComponent());
+        New->SetSound(Its);
+        New->AttenuationSettings = Sky;
+        New->bAllowSpatialization = true;
+        New->bOverridePriority = true;
+        New->Priority = .15f;
+        New->RegisterComponent();
+        Afar = New;
+    }
+    AfarFrom = Time;
+    AfarUntil = Time + FMath::FRandRange(11., 17.);
+    AfarTurn = FMath::FRandRange(0.f, 360.f);
+    AfarBy = (FMath::RandBool() ? 1.f : -1.f) * FMath::FRandRange(35.f, 80.f);
+    return true;
+}
+
+void UPalmStreetSounds::Wail(double Time)
+{
+    UAudioComponent* const Voice = Afar.Get();
+    if (!Voice || AfarUntil <= 0.) return;
+    const float Part = float((Time - AfarFrom) / FMath::Max(1., AfarUntil - AfarFrom));
+    // A shot here is more important than whatever happens there.
+    if (Part >= 1.f || PalmCity::QuietFor(this) < 1.) { AfarUntil = 0.; Voice->FadeOut(.4f, 0.f); return; }
+    const float Swell = FMath::Sin(UE_PI * FMath::Clamp(Part, 0.f, 1.f));
+    Voice->SetWorldLocation(Ear + 3000. * FVector::ForwardVector.RotateAngleAxis(AfarTurn + AfarBy * Part, FVector::UpVector));
+    Voice->SetVolumeMultiplier(FMath::Max(.001f, .06f * Swell * Swell * PalmSettings::Ambience()));
+    Voice->SetPitchMultiplier(FMath::Lerp(1.02f, .95f, FMath::SmoothStep(.35f, .65f, Part)));
+    Voice->SetLowPassFilterEnabled(true);
+    Voice->SetLowPassFilterFrequency(FMath::Lerp(700.f, 1500.f, Swell));
+    if (!Voice->IsPlaying() && Part < .5f) Voice->Play(FMath::FRandRange(0.f, 2.f));
+}
+
 void UPalmStreetSounds::Bark(const FVector& Where, double Chance)
 {
     const double Time = GetWorld()->GetTimeSeconds();
@@ -351,6 +401,7 @@ bool UPalmStreetSounds::Event(const FString& What)
         for (int32 I = 0; I < Hits; ++I, In += FMath::FRandRange(.8, 1.5)) Soon(TEXT("volleyball_hit"), At + FVector(0., I % 2 ? 500. : -500., 0.), 1.f, FMath::FRandRange(.94f, 1.06f), In);
         Soon(TEXT("crowd_cheer"), At, .4f, 1.f, In + .3, UPalmSound::Street);
     }
+    else if (What == TEXT("siren")) { if (!FarSiren()) return false; }
     else if (What == TEXT("alarm")) { WokeAt = -100.; Wake(Ear, 6000., 1); return Ringing[0].Until > Time || Ringing[1].Until > Time; }
     else return false;
     UE_LOG(LogTemp, Display, TEXT("PALM_EVENT name=%s away=%.0f zone=\"%s\" t=%.1f"), *What, FVector::Dist(At, Ear) / 100., *Zone, Time);
@@ -365,8 +416,8 @@ void UPalmStreetSounds::Chance(double Time)
     const FPalmCityState& State = PalmCity::Now(this);
     if (CVarEvents.GetValueOnGameThread() == 0 || State.bSlow || PalmCity::QuietFor(this) < 20. || Ear.Z > 6000.) return;
     const bool bNight = PalmCity::IsNight(this), bWet = State.Rain > .4f;
-    static const TCHAR* const Names[] = {TEXT("horn"), TEXT("bus"), TEXT("dog"), TEXT("laugh"), TEXT("bell"), TEXT("boat"), TEXT("game")};
-    const float Weights[] = {3.f, bNight ? 1.f : 1.6f, bNight ? 1.6f : .5f, bWet ? 0.f : bNight ? 3.f : 1.2f, bWet || bNight ? 0.f : 1.4f, bWet || bNight ? 0.f : 2.f, bWet || bNight ? 0.f : 2.5f};
+    static const TCHAR* const Names[] = {TEXT("horn"), TEXT("bus"), TEXT("dog"), TEXT("laugh"), TEXT("bell"), TEXT("boat"), TEXT("game"), TEXT("siren")};
+    const float Weights[] = {3.f, bNight ? 1.f : 1.6f, bNight ? 1.6f : .5f, bWet ? 0.f : bNight ? 3.f : 1.2f, bWet || bNight ? 0.f : 1.4f, bWet || bNight ? 0.f : 2.f, bWet || bNight ? 0.f : 2.5f, bNight ? 1.8f : .5f};
     static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Weights));
     for (int32 Try = 0; Try < 3; ++Try)
     {
@@ -396,6 +447,7 @@ void UPalmStreetSounds::Tick(float Dt)
     Listen();
     Thunder(Time);
     Alarms(Time);
+    Wail(Time);
     for (int32 I = Later.Num() - 1; I >= 0; --I)
         if (Later[I].Due <= Time)
         {

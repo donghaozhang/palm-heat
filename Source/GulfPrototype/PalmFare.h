@@ -49,6 +49,7 @@ private:
     float Pace = 0.f, Given = 1.f, Price = 0.f;     // the car's pace a tenth of a second ago; the seconds he was given; dollars for the way alone
     int32 Bumps = 0, Row = 0, Paid = 0, Tries = 0, Asides = 0;
     bool bHailed = false, bAfraid = false, bTold = false;
+    FVector Waits = FVector::ZeroVector;    // where somebody who waves is to stand
     bool bAside = false;            // the first of Path is a step round something
     bool bOther = false;            // no room at the right door: they got out somewhere else
 

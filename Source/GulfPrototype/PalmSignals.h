@@ -43,6 +43,7 @@ private:
     void Show(bool bAll);
 
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Paint;       // by Axis * Lights + light
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Own;        // what the poles wore before: nobody else may hold it while they wear ours
     TArray<FPole> Poles;
     TArray<FSearch> Searches;
     TMap<TWeakObjectPtr<const UStaticMesh>, bool> Known;

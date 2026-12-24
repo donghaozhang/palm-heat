@@ -21,6 +21,8 @@ struct FPalmPoliceNear
     static void Lights(APalmVehicle& V);
 
     static bool Swat(const APalmVehicle& V);
+    /** Whether the two in this car could notice him: while everybody searches for him only what is before them. */
+    static bool Looks(const APalmVehicle& V, const class AGulfCharacter& Hero, const FVector& Target);
     static void SwatNext(APalmVehicle& V, FVector& Next);
     static float SwatPace(APalmVehicle& V, const FVector& Next, float Turn, float Want);
 

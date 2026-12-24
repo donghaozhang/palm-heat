@@ -1,0 +1,32 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmModel.h"
+
+// The small shops behind the hotels as shapes: what lies in the window of each trade, the front of the house by the quarter it stands in, and what is put out on the
+// pavement. Six metres wide, the door at one end. Everything stays within Reach of the wall, so that there is room to walk.
+namespace PalmShopShapes
+{
+constexpr double Half = 300., Glass = 78., Deep = 86., Ceiling = 286., Reach = 150.;
+
+// Which quarter: by what hangs over the street there, see UPalmStreetStrings.
+enum EQuarter : int32 { Lanterns, Marquees, Gardens, Harbour, Surf, Nights, Quarters };
+
+struct FShop
+{
+    int32 Trade = 0, Quarter = 0, Seed = 0;
+    bool bDoorLeft = true, bShut = false;
+};
+
+/** How high above the pavement the goods stand. */
+double Deck(int32 Trade);
+/** For what shines by itself: solid, cut-out and lamps. */
+void Goods(FPalmModel& Into, const FShop& Shop);
+/** For the light of the street: solid and cut-out; what is a lamp by night is in the third. */
+void Front(FPalmModel& Into, const FShop& Shop);
+void Outside(FPalmModel& Into, const FShop& Shop);
+/** On the bare wall between two shops, Wide from one to the other. */
+void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed);
+/** The turning stripes of a barber's pole, standing on the origin. */
+void Pole(FPalmModel& Into);
+}

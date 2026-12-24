@@ -361,12 +361,14 @@ void UPalmBlastFx::MeasureDay()
     Day = FMath::Clamp(FMath::Loge(Lux / 2.5f) / FMath::Loge(42000.f / 2.5f), 0.f, 1.f);
 
     if (MapDay >= 0.f) Day = FMath::Clamp(MapDay, 0.f, 1.f);
-    if (FMath::IsNearlyEqual(Day, DayApplied, .002f)) return;
+    const bool bMapSun = MapDay >= 0.f && FPalmBeachLook::IsReferenceDay(World);
+    if (FMath::IsNearlyEqual(Day, DayApplied, .002f) && bMapSun == bMapSunApplied) return;
     DayApplied = Day;
+    bMapSunApplied = bMapSun;
     const UPalmBlastFxSettings* Settings = GetDefault<UPalmBlastFxSettings>();
     FireNow = TestFire >= 0.f ? TestFire : Gain3(Settings->FireGainDay, Settings->FireGainSunset, Settings->FireGainNight, Day);
     SmokeNow = TestSmoke >= 0.f ? TestSmoke : Gain3(Settings->SmokeGlowDay, Settings->SmokeGlowSunset, Settings->SmokeGlowNight, Day);
-    const float SmokeShare = Gain3(1.f, FMath::Max(Settings->SmokeDusk, .01f), FMath::Max(Settings->SmokeDark, .01f), Day);
+    const float SmokeShare = bMapSun && Settings->SmokeMapDay > 0.f ? Settings->SmokeMapDay : Gain3(1.f, FMath::Max(Settings->SmokeDusk, .01f), FMath::Max(Settings->SmokeDark, .01f), Day);
     if (Gains)
     {
         UKismetMaterialLibrary::SetScalarParameterValue(World, Gains, TEXT("FireGain"), FireNow);

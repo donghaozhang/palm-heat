@@ -393,11 +393,12 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
             Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
 
         const bool bBlinks = Entry.Turn != 0 && bHasPower && FMath::Frac((Now - Entry.BlinkFrom) * 1.5) < .55;
-        if (Entry.bBrakes && Halo > 0.f && Off2 < HaloNearby * HaloNearby)
+        // Close by one sees the lamps of the others shine themselves; a glow there would be a white ball on their paint. It grows with the distance.
+        const float Grown = V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2)));
+        if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})
                 if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
-                    Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye,
-                        V == His ? 34.f * FMath::Lerp(OwnSize, 1.f, Far) : 34.f);
+                    Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye, 34.f * Grown);
         if (bBlinks)
             for (const int32 Side : {-1, 1})
             {

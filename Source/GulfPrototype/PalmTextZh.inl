@@ -292,6 +292,7 @@
     {TEXT("60s"), TEXT("六十年代")},
     {TEXT("Pastel"), TEXT("粉彩")},
     {TEXT("Cuba"), TEXT("古巴")},
+    {TEXT("Street"), TEXT("街头")},
     {TEXT("Cast"), TEXT("路人")},
     {TEXT("period"), TEXT("只用年代装的")},
     {TEXT("everyone"), TEXT("全部")},

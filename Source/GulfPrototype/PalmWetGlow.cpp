@@ -121,7 +121,7 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera)
     for (int32 K = 0; K < 64 && LampAt < Count; ++K, ++LampAt)
     {
         FPalmBeachLook::FLampSeen Lamp;
-        if (!FPalmBeachLook::LampAt(&World, LampAt, Lamp) || !Lamp.Light->IsVisible() || Lamp.Light->Intensity <= 0.f) continue;
+        if (!FPalmBeachLook::LampAt(&World, LampAt, Lamp) || !Lamp.Light->IsVisible() || Lamp.Light->Intensity <= .4f * Lamp.Own) continue;       // in the dusk they come on one by one
         const double Away = FVector::DistSquared(Lamp.Light->GetComponentLocation(), Camera);
         if (Away < FMath::Square(Reach) && !Useless.Contains(Lamp.Light)) Found.Add({Away, Lamp.Light});
     }

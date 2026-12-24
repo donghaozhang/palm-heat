@@ -20,6 +20,7 @@ public:
     virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmStreetAir, STATGROUP_Tickables); }
 
     /** Strews all the paper on the ground before the camera and lets a gust go, for a look at it. */
@@ -52,6 +53,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Cloud;
     UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Covers;
     TArray<FScrap> Scraps;              // by kind
+    FPalmBlack Black;
     FPalmSwarm Swarms[Kinds];
     TArray<FVector> Vents;
     FPlume Plume[Plumes];

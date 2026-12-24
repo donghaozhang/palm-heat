@@ -577,8 +577,8 @@ double UPalmAuto::DriveLasts() const
 {
     const EPalmErrand What = HasDay() ? Day.Which() : EPalmErrand::Num;
     if (!HasDay() || !Day.bLively) return What == EPalmErrand::Cruise || What == EPalmErrand::Race ? FMath::FRandRange(60., 110.) : FMath::FRandRange(110., 170.);
-    // Two minutes of nothing but streets are too long to look at. With a passenger he drives on until they are there.
-    return What == EPalmErrand::Cruise ? FMath::FRandRange(28., 42.) : What == EPalmErrand::Race ? FMath::FRandRange(46., 60.) : FMath::FRandRange(45., 65.);
+    // Two minutes of nothing but streets are too long to look at. With somebody who waves, or a passenger, he drives on until they are there.
+    return What == EPalmErrand::Cruise ? FMath::FRandRange(28., 42.) : What == EPalmErrand::Race ? FMath::FRandRange(46., 60.) : FMath::FRandRange(34., 48.);
 }
 
 bool UPalmAuto::NextErrand(const TCHAR* Why)

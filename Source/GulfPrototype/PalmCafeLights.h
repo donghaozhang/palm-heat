@@ -10,14 +10,13 @@ class ULevel;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
-class UPointLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
 // The terraces along the road by the sea in the evening: a ring of small bulbs under the edge of every open umbrella, and a candle on every table.
 // They are copies of two shapes made here. Where a car or a blast moves the umbrella or the table, its light goes out. Which meshes of the map are meant stands
-// in the table PalmMapBeach_Dress.inl; without rows nothing is done. A few of the nearest umbrellas really light who sits below them.
-// palm.CafeLights 0 takes them away.
+// in the table PalmMapBeach_Dress.inl; without rows nothing is done. Below the nearest umbrellas a soft
+// patch of light lies on the ground: a card that shines, for real lamps are too dear at night. palm.CafeLights 0 takes them away.
 UCLASS()
 class GULFPROTOTYPE_API UPalmCafeLights : public UTickableWorldSubsystem
 {
@@ -33,7 +32,7 @@ public:
 private:
     struct FSearch { TWeakObjectPtr<ULevel> Level; int32 Next = 0; };
     struct FSpot { TWeakObjectPtr<UStaticMeshComponent> On; FTransform At, Hung; TWeakObjectPtr<UInstancedStaticMeshComponent> Part; int32 Index = INDEX_NONE; bool bTable = false, bGone = false; };       // At: of the umbrella or the table; Hung: of its light
-    struct FLight { TWeakObjectPtr<UPointLightComponent> Part; int32 Spot = INDEX_NONE; float Level = 0.f; };
+    struct FPool { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Spot = INDEX_NONE; float Level = 0.f, Glow = -1.f; };
     static bool Stands(const FSpot& Spot);
     static int32 TintOf(const FSpot& Spot);
     static constexpr int32 Tints = 3;
@@ -44,7 +43,7 @@ private:
     bool PutUp();                   // one part a call; true when all are up
     void Watch();                   // some of them: are they still where they were
     void Shine();
-    void Lights(float DeltaSeconds, double Now);
+    void Light(float DeltaSeconds, double Now);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Ring;
@@ -52,11 +51,12 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Bulbs;        // two by tint
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Flame;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> PoolGlows;    // one for each patch
     FPalmBlack Black;
     TArray<FSearch> Searches;
     TArray<FSpot> Spots;
-    TArray<FLight> Lit;
-    TArray<int32, TInlineAllocator<4>> Best;
+    TArray<FPool> Pools;
+    TArray<int32, TInlineAllocator<12>> Best;
     FDelegateHandle Added;
     float Shown = -1.f, FlameShown = -1.f;
     double Began = -1., ShineAt = 0., ChooseAt = 0.;

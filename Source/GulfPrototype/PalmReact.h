@@ -25,6 +25,9 @@ public:
     /** A bang, a crash, somebody down: heads turn, and later some people come to see. */
     void Happened(const FVector& Where, const TCHAR* What);
 
+    /** He looks at that for so long, as far as a neck turns. At may be null: then it is the place. */
+    void Notice(APalmPed& Ped, const AActor* At, const FVector& There, float Seconds);
+
 private:
     struct FMood
     {

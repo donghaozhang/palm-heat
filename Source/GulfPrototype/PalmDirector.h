@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmCityState.h"
 #include "PalmShots.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmDirector.generated.h"
@@ -9,7 +10,8 @@ class ACameraActor;
 class APlayerController;
 
 // Whoever films: it chooses the next picture while the last one still runs, cuts when there is a reason to, and gives the player his own view back now and then,
-// where the way is easiest to follow. Now it films him while he plays by himself; palm.Shots 0 gives that back to the four pictures of FPalmAutoCam.
+// where the way is easiest to follow. It films him while he plays by himself, what is asked for by name or by a way of its own, the great moments (a blast, a crash,
+// a house that comes down, his own fall), and his car while the player drives, if he asks for it. palm.Shots 0 gives all that back to the four pictures of FPalmAutoCam.
 UCLASS()
 class GULFPROTOTYPE_API UPalmDirector : public UTickableWorldSubsystem
 {
@@ -21,19 +23,24 @@ public:
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmDirector, STATGROUP_Tickables); }
     static UPalmDirector* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmDirector>() : nullptr; }
 
-    /** Every frame: this one is to be filmed; bMay: nothing goes on for which the game wants the view. False: palm.Shots is 0, somebody else has to do it. */
-    static bool Follow(APlayerController& PC, const AActor& Him, bool bDrives, bool bMay);
+    /** Every frame: this one is to be filmed; bMay: nothing goes on for which the game wants the view; bMoments: a great moment may have it all the same.
+        False: palm.Shots is 0, somebody else has to do it. */
+    static bool Follow(APlayerController& PC, const AActor& Him, bool bDrives, bool bMay, bool bMoments = true);
     /** The player's own view, now. */
     static void Leave(APlayerController& PC);
     /** One picture of somebody by itself, whether he plays by himself or not. Who: hero, car or ped, the nearest of them. */
-    bool Try(PalmShots::EKind Kind, const FString& Who);
+    bool Try(PalmShots::EKind Kind, const FString& Who, float Seconds = 0.f);
+    /** The camera goes a way of its own through the world, at once. Who: the one it looks at, if the shot looks at somebody. */
+    bool Go(const PalmShots::FShot& Shot, const FString& Who);
+    /** The player drives and is filmed, or no longer. False: he does not sit at the wheel. */
+    static bool Switch(APlayerController& PC);
 
     bool Films() const { return bFilms; }
 
 private:
     TWeakObjectPtr<const AActor> Asked, Only;           // only: the one of Try
     PalmShots::EKind OnlyKind = PalmShots::EKind::Count;
-    bool bAskedCar = false, bOnlyDue = false;
+    bool bAskedCar = false, bAskedMoments = false, bOnlyDue = false;
     uint64 AskedFrame = 0;
 
     PalmShots::FSubject Him;
@@ -45,11 +52,24 @@ private:
     const TCHAR* Why = nullptr;
     int32 Outside = 0, Failed = 0;
     bool bFilms = false, bHud = true;
+    bool bRides = false;                                // the player drives and has asked for the film camera
+    float OnlySeconds = 0.f;
+
+    struct FMoment { EPalmEvent Kind = EPalmEvent::Shot; FVector Where = FVector::ZeroVector; uint64 Frame = 0; int32 Try = 0; double Hand = 1.; };
+    FMoment Moment;
+    bool bDue = false, bMoment = false;                 // one has happened and wants a place for the camera; one is shown
+    double LastMoment = -100., Quick = 0.;              // when; how fast he was a moment ago, cm a second
+    uint32 Seen = 0;
     TWeakObjectPtr<ACameraActor> Camera;
 
     /** False: he has been put somewhere else. */
     bool Watch(const AActor& Who, bool bCar, float WorldStep);
     void Ask(const TCHAR* Reason, double Lead);
+    const AActor* Named(const FString& Who) const;
+    void Listen(const APlayerController& PC, bool bBySelf);
+    /** One place after the other, a few a frame. True: the picture is there. */
+    bool Stage(APlayerController& PC);
+    bool Suits(const PalmShots::FShot& Shot, const FVector& Sees, const AActor* But) const;
     bool CanUse() const;
     bool CutTo(APlayerController& PC);
     void Home(APlayerController& PC, const TCHAR* Reason, double Seconds);

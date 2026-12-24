@@ -99,7 +99,8 @@ int32 GCount = 60, GPolice = 0, GPlan = 1, GCensusNo = 0, GNotMade = 0;
 double GNextCensus = -1.;
 constexpr double kKeepApart = 150.;
 
-double GNextMove = 0., GLastMove = 0.;
+double GNextMove = 0., GLastMove = 0., GCutUntil = 0.;
+FVector GEyeWas = FVector::ZeroVector;
 int32 GMoveFrom = 0, GMoved = 0;
 constexpr double kSight = 20000.;               // a little more than the distance at which a walker is no longer drawn
 constexpr double kLeftBehind = 15000., kRound = 12000., kNearest = 3500.;
@@ -526,12 +527,21 @@ const TArray<FBeat>& Beats()
 
 // He takes the people along: twice a second one of those he has left behind is put on the free way nearest to him, or when he drives to where he will be in
 // some seconds, and walks on there. Neither the old place nor the new one may be in his sight.
+// Where the picture jumps to somewhere else nobody has seen who was there: for a moment they may be put down in plain sight, one a frame.
 void Follow(UWorld* World)
 {
     const double Now = World->GetTimeSeconds();
     const APlayerController* PC = World->GetFirstPlayerController();
     const APawn* Him = PC ? PC->GetPawn() : nullptr;
-    if (!Him || !GRosterEnded || Now < GNextMove) return;
+    if (!Him || !GRosterEnded) return;
+    if (PC->PlayerCameraManager)
+    {
+        const FVector Eyes = PC->PlayerCameraManager->GetCameraLocation();
+        if (CVarWalkClose.GetValueOnGameThread() != 0 && FVector::DistSquared(Eyes, GEyeWas) > FMath::Square(3000.)) GCutUntil = Now + .25;
+        GEyeWas = Eyes;
+    }
+    const bool bCut = Now < GCutUntil;
+    if (!bCut && Now < GNextMove) return;
     GNextMove = Now + .5;
     const FVector At = Him->GetActorLocation();
     if (GMoved > 0 && Now > GLastMove + 5.)
@@ -549,7 +559,7 @@ void Follow(UWorld* World)
     const APlayerCameraManager* const Lens = PC->PlayerCameraManager;
     const FVector Eye = Lens ? Lens->GetCameraLocation() : At;
     const bool bDots = bClose && Lens && Lens->GetFOVAngle() > 50.f && !PalmCity::Now(World).bFilmed;        // not through a sight, and not in a film
-    const auto Shows = [PC, &Eye, bDots](const FVector& Body) { return !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
+    const auto Shows = [PC, &Eye, bDots, bCut](const FVector& Body) { return !bCut && !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
     const double Left = bClose ? kLeftClose : kLeftBehind, Nearest = bClose ? kNearClose : kNearest;
     const int32 Sand = KindFor(EPalmRole::Beachgoer);
     FKnown* Who = nullptr;
@@ -650,7 +660,8 @@ void PalmBeachWalk::Begin(UWorld* World)
     GKnown.Reset();
     GRosterEnded = GReadySaid = GRingSaid = false;
     GCensusNo = 0; GNotMade = 0; GNextCensus = -1.;
-    GNextMove = 0.; GMoveFrom = GMoved = 0;
+    GNextMove = GCutUntil = 0.; GMoveFrom = GMoved = 0;
+    GEyeWas = FVector::ZeroVector;
     if (!GActive) return;
     int32 Count = 0, Police = 0, Plan = 0;
     float Every = 0.f;

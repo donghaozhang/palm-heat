@@ -15,7 +15,8 @@ struct FPalmReel;
 //   Music      a piece of PalmTunes, round and round; Shade 0 is before the loudspeaker, 1 is from behind a wall or out of a closed car
 //   Thunder    silent until Strike; Shade 0 is right overhead, 1 is far away
 //   Alarm      of a parked car: the horn, on and off
-enum class EPalmTone : uint8 { Ring, Crickets, Rain, Music, Thunder, Alarm };
+//   Boom       silent until Strike: what a blast does to the chest, under the recording of it; Shade 0 is close by, 1 is some streets away
+enum class EPalmTone : uint8 { Ring, Crickets, Rain, Music, Thunder, Alarm, Boom };
 
 // What the game tells the voice, which is mixed by another thread. Both hold it, so neither has to wait for the other.
 struct FPalmToneDials

@@ -884,6 +884,68 @@ bool PalmBeachWalk::StripPoint(const FVector& Round, double Least, double Most, 
     return Seen > 0;
 }
 
+int32 PalmBeachWalk::StripCount() { return GActive ? int32(UE_ARRAY_COUNT(Strips)) : 0; }
+
+bool PalmBeachWalk::Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf)
+{
+    if (Which < 0 || Which >= int32(UE_ARRAY_COUNT(Strips))) return false;
+    const FWalkStrip& S = Strips[Which];
+    OutFrom = FVector(S.X0, S.Y0, S.Z0);
+    OutTo = FVector(S.X1, S.Y1, S.Z1);
+    OutHalf = S.Half;
+    return true;
+}
+
+bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector& Way)
+{
+    const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
+    if (!GActive || !GRosterEnded || !PC || CVarWalkFollow.GetValueOnGameThread() == 0) return false;
+    FVector Eye;
+    FRotator Looking;
+    float Fov = 80.f;
+    if (!View(*PC, Eye, Looking, Fov)) return false;
+    // He walks to and fro round this place: as far as the strip goes on both sides.
+    double Free = 0.;
+    for (const FWalkStrip& S : Strips)
+    {
+        const FVector2D A(S.X0, S.Y0), B(S.X1, S.Y1), P(Ground);
+        if (FMath::Abs(S.Z0 - Ground.Z) < 200. && FVector2D::Distance(FMath::ClosestPointOnSegment2D(P, A, B), P) < 130.) Free = FMath::Max(Free, FMath::Min3(2000., FVector2D::Distance(A, P) - 40., FVector2D::Distance(B, P) - 40.));
+    }
+    if (Free < 450.) return false;
+    // Rather who is farthest away; two of them are looked at.
+    FKnown* Who = nullptr;
+    double Least = 1.e12;
+    for (int32 Try = 0; Try < 2 && !Who; ++Try)
+    {
+        FKnown* Best = nullptr;
+        double Most = FMath::Square(3500.);
+        for (FKnown& K : GKnown)
+        {
+            const APalmPed* const Ped = K.Ped.Get();
+            if (!Ped || K.Role != EPalmRole::Resident || !Ped->MayAsk()) continue;
+            const double Far = FVector::DistSquared2D(Ped->GetActorLocation(), Eye);
+            if (Far <= Most || Far >= Least || FVector::DistSquared2D(Ped->GetActorLocation(), Ground) < FMath::Square(4000.)) continue;
+            Most = Far;
+            Best = &K;
+        }
+        if (!Best) return false;
+        Least = Most;
+        if (!Sees(PC, Best->Ped->GetActorLocation())) Who = Best;
+    }
+    if (!Who) return false;
+    APalmPed* const Ped = Who->Ped.Get();
+    const FVector Place = PalmAction::Floor(World, Ground, 94.f, Ped);
+    if (FMath::Abs(Place.Z - 94. - Ground.Z) > 60. || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) return false;
+    Who->Home = Who->Last = Who->Prev = Place;
+    Who->Along = Way;
+    Who->Extent = float(Free);
+    Who->Kind = kStrollKind;
+    Ped->Resettle(Place, Way);
+    ++GMoved;
+    GLastMove = World->GetTimeSeconds();
+    return true;
+}
+
 FVector PalmBeachWalk::Going(const APawn& Him)
 {
     const APalmVehicle* const Car = Cast<APalmVehicle>(&Him);

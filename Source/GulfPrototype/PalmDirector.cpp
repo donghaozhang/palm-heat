@@ -66,8 +66,9 @@ bool UPalmDirector::Try(EKind Kind, const FString& Who)
     };
     if (Who == TEXT("car"))
     {
-        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
-            if (const APalmVehicle* const Car = Each.Get(); Car && Car != Pawn && Car->IsInTraffic() && Car->GetSpeedKmh() > 12.f) Nearer(Car);
+        for (const float Quick : {24.f, 8.f})       // one that is well under way, if there is one
+            if (!Best) for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+                if (const APalmVehicle* const Car = Each.Get(); Car && Car != Pawn && Car->IsInTraffic() && Car->GetSpeedKmh() > Quick) Nearer(Car);
     }
     else if (Who == TEXT("ped"))
     {
@@ -79,6 +80,7 @@ bool UPalmDirector::Try(EKind Kind, const FString& Who)
     Only = Best;
     OnlyKind = Kind;
     bOnlyDue = true;
+    Failed = 0;
     Plan = FPlan();
     Until = Clock;
     return true;
@@ -239,6 +241,7 @@ void UPalmDirector::Tick(float DeltaTime)
         Only = nullptr;
         if (bFilms) Home(*PC, TEXT("nobody"), 3.);
         else { Until = FMath::Max(Until, Clock + 2.); if (Plan.bBegun) Plan = FPlan(); }
+        Him.Who = nullptr;                                  // where he is next time is no leap
         return;
     }
     if (bFilms && PC->GetViewTarget() != Camera.Get())      // the game has taken the picture, or a script has
@@ -275,8 +278,8 @@ void UPalmDirector::Tick(float DeltaTime)
         {
             const bool bStands = Rig.Shot().bWorld;
             if (bCar && bStands && FMath::Abs(Him.Turning) > 25. && Him.Going.Size2D() > 400.) Over = TEXT("turn");
-            else if (StillFor > 1.5 && StillFor < 1.5 + 2. * Step && Kind != EKind::Push && Kind != EKind::Orbit && Kind != EKind::Crane) Over = TEXT("stop");
-            else if (WasStill > 1.5 && MovesFor > .25 && MovesFor < .25 + 2. * Step && Kind != EKind::Low) Over = TEXT("go");
+            else if (StillFor > 1.5 && StillFor < 3. && Kind != EKind::Push && Kind != EKind::Orbit && Kind != EKind::Crane) Over = TEXT("stop");
+            else if (WasStill > 1.5 && MovesFor > .25 && MovesFor < 1.5 && Kind != EKind::Low) Over = TEXT("go");
         }
         if (Over && !Why)
         {
@@ -304,7 +307,8 @@ void UPalmDirector::Tick(float DeltaTime)
     if (Plan.Found() && Urgent == 0.) { Urgent = Clock; Ask(Why, .1); return; }     // it was a good place a moment ago: once more
     ++Failed;
     UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s in_a_row=%d"), Plan.Tries.Num(), Plan.Found() ? TEXT("late") : TEXT("blocked"), Failed);
-    if (Only.IsValid()) Only = nullptr;
+    if (Only.IsValid() && Failed < 5) { Urgent = 0.; Ask(Why, .1); return; }        // it was asked for: other places for the same picture
+    Only = nullptr;
     Home(*PC, TEXT("none"), 2.5);
 }
 

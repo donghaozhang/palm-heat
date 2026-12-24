@@ -146,6 +146,14 @@ struct FLookLive
     bool bLampsOneByOne = false;
     FPalmSkyPaint Paint;
 
+    // A number of a preset has changed: all of them are read anew and shown again.
+    void Forget()
+    {
+        Read.Reset();
+        Share = -1.f;
+        FogShown = FVector2f(-1.f, -1.f);
+    }
+
     static FSoftObjectPath PicturePath(int32 Map)
     {
         const FString Asset = FString::Printf(TEXT("T_HDRI_%02d"), Map);

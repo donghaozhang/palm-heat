@@ -144,6 +144,14 @@ USoundBase* UPalmSound::Find(const UObject* World, FName Name)
     return First;
 }
 
+USoundBase* UPalmSound::Take(const UObject* World, FName Name)
+{
+    UPalmSound* Self = Name.IsNone() ? nullptr : Of(World);
+    if (!Self) return nullptr;
+    const FTakes& Its = Self->Takes(Name);
+    return Its.Sounds.IsEmpty() ? nullptr : Its.Sounds[FMath::RandHelper(Its.Sounds.Num())];
+}
+
 UAudioComponent* UPalmSound::Loop(USceneComponent* On, FName Name)
 {
     USoundBase* Sound = On && On->GetOwner() ? Find(On, Name) : nullptr;

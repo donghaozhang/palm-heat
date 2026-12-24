@@ -338,6 +338,8 @@ void UPalmSkyGlow::Prepare(UWorld& World)
         const float Near = FMath::Pow(.5f + .5f * FMath::Cos(FMath::DegreesToRadians(Yaw)), 1.6f);
         return FMath::Exp(-FMath::Square(FMath::Max(Up, 0.f) / 5.5f)) * (.45f + .55f * Near) * FMath::SmoothStep(-4.f, -1.f, Up);
     }));
+    // The veil: with the upper sky's it is as bright all over as a picture of the sky is without its clouds. Seen for some seconds only, while the dome changes its picture.
+    Meshes.Add(Shell(this, GlowMaterial, -4.f, 90.f, [](float, float Up) { return FMath::Exp(-FMath::Max(Up, 0.f) / 30.f) * FMath::SmoothStep(-4.f, -1.f, Up); }));
     for (int32 I = 0; I < ShellCount; ++I)
     {
         Shells.Add(Place(Meshes[I], -5));
@@ -421,6 +423,13 @@ void UPalmSkyGlow::Step(UWorld& World)
     Paint(7, Want.Moon * (.05f * Strong));
     Paint(8, Want.Clouds * Strong);
     Paint(9, Want.Low * Strong);
+    Paint(10, Want.Veil * Strong);
+}
+
+bool UPalmSkyGlow::Paints(const UWorld* World)
+{
+    const UPalmSkyGlow* const Self = World ? World->GetSubsystem<UPalmSkyGlow>() : nullptr;
+    return Self && Self->Shells.Num() >= ShellCount && FMath::IsNearlyEqual(CVarSkyGlow.GetValueOnGameThread(), 1.f, .25f);
 }
 
 float UPalmSkyGlow::Storm(UWorld& World, float Rain, float Dark, float DeltaTime)
@@ -487,6 +496,6 @@ void UPalmSkyGlow::HideShells()
 
 FString UPalmSkyGlow::Status() const
 {
-    return FString::Printf(TEXT("glow=%d low=%.2f sun=%.2f belt=%.2f halo=%.2f disc=%.2f high=%.2f stars=%.2f moon=%.2f clouds=%.2f up=%.1f strikes=%d"), bShown ? 1 : 0, Shown[9].GetLuminance(), Shown[0].GetLuminance(), Shown[1].GetLuminance(),
-        Shown[2].GetLuminance(), Shown[3].GetLuminance(), Shown[4].GetLuminance(), Shown[5].GetLuminance(), Shown[6].GetLuminance(), Shown[8].GetLuminance(), UpShown, Strikes);
+    return FString::Printf(TEXT("glow=%d low=%.2f sun=%.2f belt=%.2f halo=%.2f disc=%.2f high=%.2f stars=%.2f moon=%.2f clouds=%.2f veil=%.2f up=%.1f strikes=%d"), bShown ? 1 : 0, Shown[9].GetLuminance(), Shown[0].GetLuminance(), Shown[1].GetLuminance(),
+        Shown[2].GetLuminance(), Shown[3].GetLuminance(), Shown[4].GetLuminance(), Shown[5].GetLuminance(), Shown[6].GetLuminance(), Shown[8].GetLuminance(), Shown[10].GetLuminance(), UpShown, Strikes);
 }

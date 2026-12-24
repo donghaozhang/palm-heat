@@ -41,13 +41,16 @@ constexpr double Reached = 11000.;      // so far from the player people sit
 constexpr double Forgotten = 13000.;    // from here on his chair may go to a place nearer to the player
 constexpr double PropsFrom = 4500.;     // what they hold is seen from here on
 
-// Seats of the map's own furniture, measured on the meshes: the height, where the face goes and the places, in the space of the mesh.
-struct FChair { const TCHAR* Mesh; float Height; FVector2f Face; FVector2f Places[3]; int32 Count; };
-constexpr int32 BenchKind = 2;
-const FChair Chairs[] = {
-    {TEXT("SM_ExampleChair"), 45.f, {1.f, 0.f}, {{0.f, 0.f}}, 1},
-    {TEXT("SM_ExampleStool"), 45.f, {1.f, 0.f}, {{0.f, 0.f}}, 1},
-    {TEXT("SM_ExampleBench"), 45.f, {1.f, 0.f}, {{0.f, 0.f}, {0.f, 0.f}, {0.f, 0.f}}, 3},
+// Seats of the map's own furniture, and what its doors are called: from the table, measured on the meshes. The height, where the face goes and the places are in the space of the mesh.
+struct FChair { const TCHAR* Mesh; bool bBench; float Height; FVector2f Face; int32 Count; FVector2f Places[3]; };
+const TArray<FChair> Chairs = {
+#define PALM_SEAT(Mesh, Bench, Height, FaceX, FaceY, Count, X0, Y0, X1, Y1, X2, Y2) {TEXT(Mesh), Bench != 0, Height, {FaceX, FaceY}, Count, {{X0, Y0}, {X1, Y1}, {X2, Y2}}},
+#include "PalmMapBeach_Seats.inl"
+};
+struct FDoorName { const TCHAR* Part; const TCHAR* Not; const TCHAR* Nor; };
+const TArray<FDoorName> DoorNames = {
+#define PALM_SEAT_DOOR(Part, Not, Nor) {TEXT(Part), TEXT(Not), TEXT(Nor)},
+#include "PalmMapBeach_Seats.inl"
 };
 
 FVector Way(double Yaw) { return FRotator(0., Yaw, 0.).Vector(); }
@@ -101,7 +104,7 @@ void UPalmLife::AddSeat(UStaticMeshComponent& Part, const FTransform& Where, int
         Seat.Of = &Part;
         Seat.At = Where.TransformPosition(FVector(Chair.Places[I].X, Chair.Places[I].Y, Chair.Height));
         Seat.Yaw = float(Where.TransformVectorNoScale(FVector(Chair.Face.X, Chair.Face.Y, 0.)).Rotation().Yaw);
-        Seat.bBench = Kind == BenchKind;
+        Seat.bBench = Chair.bBench;
     }
 }
 
@@ -110,12 +113,12 @@ void UPalmLife::LookForSeats(double Seconds)
     if (Levels.IsEmpty()) return;
     // What a mesh is good for, by its name; each name is read once.
     constexpr int32 DoorKind = 100;
-    static TMap<FName, int32> Kinds = [] { TMap<FName, int32> Out; for (int32 I = 0; I < UE_ARRAY_COUNT(Chairs); ++I) Out.Add(Chairs[I].Mesh, I); return Out; }();
+    static TMap<FName, int32> Kinds = [] { TMap<FName, int32> Out; for (int32 I = 0; I < Chairs.Num(); ++I) Out.Add(Chairs[I].Mesh, I); return Out; }();
     const auto KindOf = [](FName Name)
     {
         if (const int32* const Known = Kinds.Find(Name)) return *Known;
         const FString Text = Name.ToString();
-        const bool bDoor = Text.Contains(TEXT("ExampleDoor")) && !Text.Contains(TEXT("Glass")) && !Text.Contains(TEXT("Interior"));       // of the ground floor
+        const bool bDoor = DoorNames.ContainsByPredicate([&Text](const FDoorName& Each) { return Text.Contains(Each.Part) && !Text.Contains(Each.Not) && !Text.Contains(Each.Nor); });
         return Kinds.Add(Name, bDoor ? DoorKind : INDEX_NONE);
     };
     const double Until = FPlatformTime::Seconds() + Seconds;

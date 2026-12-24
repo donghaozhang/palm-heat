@@ -329,7 +329,8 @@ void UPalmWeather::Show(UWorld& World, float DeltaTime, bool bAtOnce)
 {
     FPalmLookMods Mods;
     Mods.Cloud = Cloud;
-    Mods.bRush = RushLeft > 0.f || Tail > 0.f;
+    // Hours that run for a film, too, must not turn the sun once a second only: its shadows would jump.
+    Mods.bRush = RushLeft > 0.f || Tail > 0.f || (CVarWeatherSpeed.GetValueOnGameThread() >= 5.f && CVarWeatherClock.GetValueOnGameThread() > 0);
     Mods.bNow = bAtOnce;
     Mods.bRoof = PalmCity::Now(&World).bRoof;
     Mods.SunStep = FMath::Clamp(CVarWeatherSunStep.GetValueOnGameThread(), .02f, 10.f) * (PalmCity::Now(&World).Late > .2f ? 2.f : 1.f);

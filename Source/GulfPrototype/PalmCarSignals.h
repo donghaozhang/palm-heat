@@ -51,6 +51,11 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Red;
     float AmberShown = -1.f, RedShown = -1.f, GlowOwn = 1.f;
     int32 AmbersOut = 0, RedsOut = 0;
+    // The glow round his own brake lamps: he looks at them from a few metres away, where the one of the others is a white ball.
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Owns;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> OwnRed;
+    float OwnShown = -1.f;
+    int32 OwnsOut = 0;
     // What its head lamps and its brake lamps throw on the road in the dark.
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pools;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Blushes;

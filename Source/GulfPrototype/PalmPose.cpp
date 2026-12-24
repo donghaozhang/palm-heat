@@ -8,6 +8,8 @@
 
 namespace
 {
+TAutoConsoleVariable<int32> CVarGrip(TEXT("palm.Life.Grip"), 1, TEXT("1 = the hand closes round a cup, an ice cream or the handle of an umbrella, and the cups and the guitar are modelled. 0 = the plain shapes before an open hand, as before."));
+
 enum EPart : int32 { Pelvis, Spine1, Spine3, Spine5, Neck, Head, ArmL, ForeL, HandL, ArmR, ForeR, HandR, LegL, ShinL, FootL, LegR, ShinR, FootR, PartCount };
 
 const TCHAR* const PartNames[PartCount] = {TEXT("pelvis"), TEXT("spine_01"), TEXT("spine_03"), TEXT("spine_05"), TEXT("neck_01"), TEXT("head"), TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"),
@@ -63,6 +65,14 @@ struct FWork
         Local.SetRotation((Base.Inverse() * By * Base * Local.GetRotation()).GetNormalized());
     }
     void Face(int32 Part, const FQuat& InTheMesh) { Pose[At(Part)].SetRotation((Above(Part).Inverse() * InTheMesh).GetNormalized()); }
+    // One joint of a finger: from its rest it bends by so much towards the palm.
+    void Bend(FCompactPoseBoneIndex Bone, const FQuat& Hand, const PalmPose::FHandShape& Its, double Degrees)
+    {
+        const FCompactPoseBoneIndex Up = Required.GetParentBoneIndex(Bone);
+        const FQuat Base = Up.IsValid() ? InMesh(Up).GetRotation() : FQuat::Identity;
+        const FQuat By(Hand.RotateVector(-Its.Thumb), FMath::DegreesToRadians(Degrees));
+        Pose[Bone].SetRotation((Base.Inverse() * By * Base * Required.GetRefPoseTransform(Bone).GetRotation()).GetNormalized());
+    }
     void Tilt(int32 Part, double Degrees) { Turn(Part, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Degrees))); }
 
     // Two bones and a goal for the end of them; the joint between goes to the side of Pole. Upper, the one after it, and the one after that.
@@ -103,6 +113,16 @@ double Lift(double T, double Start, double Rise, double Stays)
 }
 
 const TCHAR* PalmPose::Name(EPalmPose Kind) { return How[int32(Kind)].Name; }
+
+bool PalmPose::Grips() { return CVarGrip.GetValueOnAnyThread() != 0; }
+
+bool PalmPose::Shape(const FVector& Index, const FVector& Middle, const FVector& Pinky, FHandShape& Out)
+{
+    Out.Root = Middle;
+    Out.Fingers = Middle.GetSafeNormal();
+    Out.Thumb = FVector::VectorPlaneProject(Index - Pinky, Out.Fingers).GetSafeNormal();
+    return Middle.Size() > 3. && !Out.Thumb.IsNearlyZero();
+}
 
 void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
 {
@@ -158,6 +178,24 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
             Bones[I] = Index == INDEX_NONE ? INDEX_NONE : Required.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index)).GetInt();
             bWhole &= Bones[I] != INDEX_NONE;
         }
+        // The fingers of the right hand; the coarse models of far people have none.
+        static const FName Joints[4][3] = {{TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r")}, {TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r")},
+            {TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r")}, {TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")}};
+        bFingers = bWhole;
+        FVector Roots[4];
+        for (int32 F = 0; F < 4; ++F)
+            for (int32 J = 0; J < 3; ++J)
+            {
+                const int32 Index = Required.GetPoseBoneIndexForBoneName(Joints[F][J]);
+                const FCompactPoseBoneIndex Bone = Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Required.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+                Fingers[F][J] = Bone.IsValid() ? Bone.GetInt() : INDEX_NONE;
+                bFingers &= Bone.IsValid();
+                if (J > 0 || !Bone.IsValid() || !bWhole) continue;
+                FTransform InHand = FTransform::Identity;
+                for (FCompactPoseBoneIndex Up = Bone; Up.IsValid() && Up.GetInt() != Bones[HandR]; Up = Required.GetParentBoneIndex(Up)) InHand *= Required.GetRefPoseTransform(Up);
+                Roots[F] = InHand.GetLocation();
+            }
+        bFingers = bFingers && PalmPose::Shape(Roots[0], Roots[1], Roots[3], RightHand);
     }
     if (!bWhole) return;
 
@@ -246,12 +284,12 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
             Left = FMath::Lerp(W.Place(LegL), W.Place(ShinL), .55) + FVector(1., 0., 11.);
             TurnL = 72.;
         }
-        Right = FMath::Lerp(Right, Skull + FVector(-7., 16., -8.), Sip);
+        Right = FMath::Lerp(Right, Skull + FVector(-7., PalmPose::Grips() ? 13.5 : 16., -8.), Sip);
         ElbowR = FVector(-.55, -.1, -1.);
         break;
     case EPalmPose::Coffee:
         bLeft = false;
-        Right = FMath::Lerp(Right, Skull + FVector(-7., 16., -8.), Sip);
+        Right = FMath::Lerp(Right, Skull + FVector(-7., PalmPose::Grips() ? 13.5 : 16., -8.), Sip);
         ElbowR = FVector(-.55, -.3, -1.);
         break;
     case EPalmPose::SitRead:
@@ -309,6 +347,21 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     if (bLeft) W.Hand(false, Left, ElbowL, TurnL);
     if (bRight) W.Hand(true, Right, ElbowR, TurnR);
 
+    // Round what he holds: the thumb is up, the palm looks inwards; when he drinks the thumb comes to his face.
+    FTransform Joints[4][3];
+    const bool bHolds = bFingers && (bDrinks || Now.Kind == EPalmPose::Umbrella) && PalmPose::Grips();
+    if (bHolds)
+    {
+        for (int32 F = 0; F < 4; ++F) for (int32 J = 0; J < 3; ++J) Joints[F][J] = Output.Pose[FCompactPoseBoneIndex(Fingers[F][J])];
+        const FVector Fore = (W.Place(HandR) - W.Place(ForeR)).GetSafeNormal();
+        const FVector Goes = (Fore + FVector(.12, .25, 0.)).GetSafeNormal(), Thumb = FMath::Lerp(FVector(0., 0., 1.), FVector(0., -1., .35), Sip);
+        const FQuat Will = FRotationMatrix::MakeFromXZ(Goes, Thumb).ToQuat() * FRotationMatrix::MakeFromXZ(RightHand.Fingers, RightHand.Thumb).ToQuat().Inverse();
+        W.Face(HandR, Will);
+        static constexpr double Cup[3] = {34., 46., 30.}, Handle[3] = {58., 78., 45.};
+        for (int32 F = 0; F < 4; ++F)
+            for (int32 J = 0; J < 3; ++J) W.Bend(FCompactPoseBoneIndex(Fingers[F][J]), Will, RightHand, (bDrinks ? Cup : Handle)[J] + 3. * F);
+    }
+
     const float Whole = FMath::SmoothStep(0.f, 1.f, Weight), ForArms = Whole * FMath::SmoothStep(0.f, 1.f, Arms);
     for (int32 I = 0; I < Parts; ++I)
     {
@@ -318,6 +371,14 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         const FTransform Will = Local;
         Local.Blend(Was[I], Will, Alpha);
     }
+    if (bHolds && ForArms < .999f)
+        for (int32 F = 0; F < 4; ++F)
+            for (int32 J = 0; J < 3; ++J)
+            {
+                FTransform& Local = Output.Pose[FCompactPoseBoneIndex(Fingers[F][J])];
+                const FTransform Will = Local;
+                Local.Blend(Joints[F][J], Will, ForArms);
+            }
 }
 
 // To find the right places for the hands while the game runs; what is right goes into the table above.

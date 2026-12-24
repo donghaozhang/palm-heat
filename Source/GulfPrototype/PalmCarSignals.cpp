@@ -149,7 +149,11 @@ void UPalmCarSignals::Meet(FCar& Entry, APalmVehicle& V)
             if (!Own) Own = Extra->CreateDynamicMaterialInstance(0);
             Entry.Sign = Own;
             float Has = 0.f;
-            if (Own && Own->GetScalarParameterValue(FHashedMaterialParameterInfo(NameLights), Has)) Entry.SignShown = Has;
+            if (Own && Own->GetScalarParameterValue(FHashedMaterialParameterInfo(NameLights), Has))
+            {
+                Entry.SignShown = Entry.SignOwn = Has;
+                if (Own->Parent) Own->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(NameLights), Entry.SignOwn);        // it may be lit from the last time
+            }
             else Entry.Sign = nullptr;
         }
     const FString Key = V.GetBodyKey();
@@ -246,7 +250,13 @@ void UPalmCarSignals::Choose(const FVector& Eye, const APalmVehicle* His, double
         }
         else if (Now > Entry.TurnUntil) Entry.Turn = 0;
     }
-    for (FCar& Gone : Was) Light(Gone, 0.f, 0.f);
+    for (FCar& Gone : Was)
+    {
+        Light(Gone, 0.f, 0.f);
+        // Far off its sign burns on; where somebody has left it for good nobody would put it out.
+        const APalmVehicle* const V = Gone.Car.Get();
+        if (UMaterialInstanceDynamic* const Sign = Gone.Sign.Get(); Sign && V && !V->IsInTraffic() && !V->Driver) Sign->SetScalarParameterValue(NameLights, Gone.SignOwn);
+    }
 }
 
 void UPalmCarSignals::Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, const FVector& Place, bool bAhead, const FVector& Eye, float Size)
@@ -277,7 +287,7 @@ void UPalmCarSignals::Off()
     for (FCar& Each : Near)
     {
         Light(Each, 0.f, 0.f);
-        if (UMaterialInstanceDynamic* const Sign = Each.Sign.Get()) Sign->SetScalarParameterValue(NameLights, 0.f);
+        if (UMaterialInstanceDynamic* const Sign = Each.Sign.Get()) Sign->SetScalarParameterValue(NameLights, Each.SignOwn);
     }
     Near.Reset();
     for (UStaticMeshComponent* const Card : Ambers) if (Card) Card->SetVisibility(false);
@@ -344,7 +354,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         Light(Entry, Entry.bBrakes ? Stop : 0.f, Entry.bBacks ? Stop * .7f : 0.f);
 
         const bool bLit = bHasPower && (bTraffic || bOwn || (V->bPatrolUnit && V->bResponding));
-        const float Sign = bLit ? CabSign : 0.f;
+        const float Sign = bLit ? FMath::Max(CabSign, Entry.SignOwn) : Entry.SignOwn;
         if (UMaterialInstanceDynamic* const Its = Entry.Sign.Get(); Its && !FMath::IsNearlyEqual(Entry.SignShown, Sign, .03f))
         {
             Entry.SignShown = Sign;

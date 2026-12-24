@@ -131,7 +131,8 @@ struct FReferenceDay
     {
         Undo.Add([Weak = MakeWeakObjectPtr(&Fog), Color = Fog.FogInscatteringLuminance,
                   SunColor = Fog.DirectionalInscatteringLuminance, Density = Fog.FogDensity, Opacity = Fog.FogMaxOpacity,
-                  Distance = Fog.VolumetricFogDistance, Start = Fog.VolumetricFogStartDistance, Fade = Fog.VolumetricFogNearFadeInDistance]()
+                  Distance = Fog.VolumetricFogDistance, Start = Fog.VolumetricFogStartDistance, Fade = Fog.VolumetricFogNearFadeInDistance,
+                  High = Fog.SecondFogData, Near = Fog.StartDistance, Wide = Fog.DirectionalInscatteringExponent, From = Fog.DirectionalInscatteringStartDistance]()
         {
             if (!Weak.IsValid()) return;
             Weak->FogInscatteringLuminance = Color;
@@ -141,6 +142,10 @@ struct FReferenceDay
             Weak->VolumetricFogDistance = Distance;
             Weak->VolumetricFogStartDistance = Start;
             Weak->VolumetricFogNearFadeInDistance = Fade;
+            Weak->SecondFogData = High;                 // these four only the clock changes
+            Weak->StartDistance = Near;
+            Weak->DirectionalInscatteringExponent = Wide;
+            Weak->DirectionalInscatteringStartDistance = From;
             Weak->MarkRenderStateDirty();
         });
         Fog.FogInscatteringLuminance = Color(Preset, TEXT("FogColor"), Fog.FogInscatteringLuminance);

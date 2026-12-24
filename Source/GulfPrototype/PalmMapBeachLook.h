@@ -14,6 +14,7 @@ struct FPalmLookMods
 {
     float Cloud = 0.f;          // 0 to 1: the sun goes, the sky greys, the fog thickens
     float SunStep = .1f;        // degrees the sun turns at once; every turn has all its shadows drawn anew
+    float SunWait = 8.f;        // seconds between two turns while the sun's shadows are in sight; sooner under a roof and with a cut
     bool bRush = false;         // the hours fly by: change more at once
     bool bNow = false;          // be there with this frame
     bool bRoof = false;         // the camera is under a roof
@@ -59,6 +60,7 @@ struct GULFPROTOTYPE_API FPalmBeachLook
     static UStaticMeshComponent* SkyDome(const UWorld* World);
     static void Console(UWorld& World, const TCHAR* Name, const FString& Value);        // until the look is taken off
     static FString BlendStatus(const UWorld* World);
+    static int32 SunTurns(const UWorld* World);     // how often the clock has turned the sun since the look was laid on
     static bool SetNumber(UWorld& World, const FString& Preset, const FString& Key, const FString& Value);
 
     struct FLampSeen { TWeakObjectPtr<ULocalLightComponent> Light; float Own = 0.f; };

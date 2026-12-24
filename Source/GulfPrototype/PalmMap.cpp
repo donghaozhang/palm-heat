@@ -1,9 +1,11 @@
 #include "PalmMap.h"
 
+#include "PalmCityState.h"
 #include "PalmController.h"
 
 #include "PalmMapBeachLook.h"
 #include "PalmUploads.h"
+#include "PalmWeather.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -837,6 +839,7 @@ bool UPalmMapStage::ToggleNight(const UObject* WorldContext)
     }
     if (Stage->bNight)
     {
+        if (UPalmWeather::Next(*World)) return true;
         if (FPalmBeachLook::GoDark(*World)) return true;
         Stage->NightKeyAt = FPlatformTime::Seconds();
         Stage->NightSwitch(*World, false);
@@ -921,6 +924,13 @@ bool UPalmMapStage::SetNight(const UObject* WorldContext, bool bNightWanted)
         Stage->bNightAtStart = bNightWanted;
         UE_LOG(LogTemp, Display, TEXT("PALM_MAP night console: want=%d kept for the start (the picture is still held: the switch is made under it)"), bNightWanted ? 1 : 0);
         return true;
+    }
+    // With the weather on, the map's lighting level stays the light, and its hours give the day and the evening.
+    if (Stage->bNight && Stage->NightStep == 0 && !Stage->bHolding)
+    {
+        const FPalmCityState& Sky = PalmCity::Now(World);
+        const bool bDayNow = Sky.bWeather && Sky.HourName && FCString::Strcmp(Sky.HourName, TEXT("Day")) == 0;
+        if (Sky.bWeather && (bDayNow != bNightWanted || UPalmWeather::Go(*World, bNightWanted ? TEXT("golden") : TEXT("day")))) return true;
     }
     if (Stage->bNight == bNightWanted && Stage->NightStep == 0)
     {

@@ -11,7 +11,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
@@ -39,47 +39,54 @@ FAutoConsoleVariableRef CRoom(TEXT("palm.Clips.Room"), GRoom, TEXT("Megabytes th
 constexpr double Longest = 40.;         // seconds in one file, however much keeps happening
 const TCHAR* const Asked = TEXT("kept");
 
+/** The game's own time. It stands still within a frame, and goes evenly where a film is made slower than it is shown (-UseFixedTimeStep). */
+double Clock() { return FApp::GetCurrentTime(); }
+
 struct FClips
 {
     TUniquePtr<FPalmFilm> Film;
     FTSTicker::FDelegateHandle OnTick;
-    FDelegateHandle OnExit;
+    FDelegateHandle OnFrame, OnExit;
     bool bPlays = false;                // somebody plays: things that happen are filmed
     bool bByName = false;               // a script's own film is running, or was asked for
     FString Name;                       // and has not begun yet
     FString Kept;                       // the file the player asked for, until it is whole
     double Began = 0., Until = 0., Ended = -1.e6, Written = -1.e6;
     double PausedAt = 0.;
-    double Mixed = 0.;
+    double FrameAt = 0.;
 
     bool Tick();
-    void Mix();
+    void Frame();
     static void Sweep(const FString& Where, int32 Room);
 };
 TUniquePtr<FClips> GState;
 
 /**
+ * Each frame, as soon as it has its time and before anything happens in it.
+ *
  * With -NonRealtimeAudio, for a test that nobody is to hear, the engine mixes a thirtieth of a second of sound in every frame, however long the frame was: the
- * sound of a film would run away from its pictures. Here a frame mixes as much as has gone by.
+ * sound of a film would run away from its pictures. Here the sound of the frame before is made, as long as that was, beginning with what began in it.
  */
-void FClips::Mix()
+void FClips::Frame()
 {
+    const double Before = FrameAt, Now = Clock();
+    FrameAt = Now;
+    if (Film) Film->Frame(Now);
     static const bool bSilent = FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio"));
     const FAudioDeviceHandle Device = bSilent && GEngine ? GEngine->GetMainAudioDevice() : FAudioDeviceHandle();
     if (!Device.IsValid() || !Device->IsNonRealtime()) return;
-    const double Now = FPlatformTime::Seconds(), Long = Mixed > 0. ? FMath::Min(Now - Mixed, 1.) : 0.;
-    if (Mixed <= 0.)
-        if (IConsoleVariable* const Every = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"))) Every->Set(0, ECVF_SetByCode);
-    Mixed = Now;
-    FAudioThread::RunCommandOnAudioThread([Device, Long]
+    if (static bool bOnce = false; !bOnce)
+        if (IConsoleVariable* const Every = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"))) { Every->Set(0, ECVF_SetByCode); bOnce = true; }
+    if (Before <= 0. || Now <= Before) return;
+    FAudioThread::RunCommandOnAudioThread([Device, Before, Long = FMath::Min(Now - Before, 1.)]
     {
+        FPalmFilm::SoundFrom(Before);
         static_cast<Audio::FMixerPlatformNonRealtime*>(static_cast<Audio::FMixerDevice*>(Device.GetAudioDevice())->GetAudioMixerPlatform())->RenderAudio(Long);
     });
 }
 
 bool FClips::Tick()
 {
-    Mix();
     UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport : nullptr;
     const TSharedPtr<SWindow> Window = Viewport && !GIsEditor ? Viewport->GetWindow() : nullptr;
     const bool bWant = Window && !IsEngineExitRequested() && ((GClips && bPlays) || bByName);
@@ -95,19 +102,19 @@ bool FClips::Tick()
         Look.High = FMath::Clamp(GHigh, 240, 2160); Look.Rate = FMath::Clamp(GRate, 10, 60); Look.Megabits = FMath::Clamp(GMegabits, 1.f, 60.f); Look.Keep = GBefore + 2.f;
         Film = FPalmFilm::Make(Window.ToSharedRef(), Look);
         if (!Film) { GClips = 0; bByName = false; UE_LOG(LogPalmClips, Display, TEXT("PALM_CLIPS there is no way to film here")); return true; }
-        Ended = FPlatformTime::Seconds();
+        Ended = Clock();
     }
     if (!Film) return true;
     if (!bWant && Film->IsOpen()) Film->Close();
 
-    const double Now = FPlatformTime::Seconds();
-    if (!Name.IsEmpty()) { Film->Open(Name, 0.f); Name.Reset(); Began = Now; }
-    if (Film->IsOpen() && !bByName && Now >= Until) { Film->Close(); Ended = Now; }
     // Nobody wants to see the pages of the menu: a film ends there, and the next one begins no earlier than the play goes on. What was before the pause
     // can still be asked for in it.
+    const double Now = Clock();
     const UWorld* const World = Viewport ? Viewport->GetWorld() : nullptr;
     const bool bPaused = World && World->IsPaused() && !bByName;
     Film->Rest(bPaused);
+    if (!Name.IsEmpty()) { Film->Open(Name, 0.f); Name.Reset(); Began = Now; }
+    if (Film->IsOpen() && !bByName && Now >= Until) { Film->Close(); Ended = Now; }
     if (bPaused)
     {
         if (Film->IsOpen()) Film->Close();
@@ -171,12 +178,13 @@ public:
         if (IsRunningCommandlet() || IsRunningDedicatedServer()) return;
         GState = MakeUnique<FClips>();
         GState->OnTick = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) { return !GState || GState->Tick(); }));
+        GState->OnFrame = FCoreDelegates::OnSamplingInput.AddLambda([] { if (GState) GState->Frame(); });
         // While there is still a graphics processor to give things back to. The film that is open is finished first.
-        GState->OnExit = FCoreDelegates::OnPreExit.AddLambda([] { if (GState) { FTSTicker::RemoveTicker(GState->OnTick); GState->Film.Reset(); } });
+        GState->OnExit = FCoreDelegates::OnPreExit.AddLambda([] { if (GState) { FTSTicker::RemoveTicker(GState->OnTick); FCoreDelegates::OnSamplingInput.Remove(GState->OnFrame); GState->Film.Reset(); } });
     }
     virtual void ShutdownModule() override
     {
-        if (GState) { FCoreDelegates::OnPreExit.Remove(GState->OnExit); FTSTicker::RemoveTicker(GState->OnTick); }
+        if (GState) { FCoreDelegates::OnPreExit.Remove(GState->OnExit); FCoreDelegates::OnSamplingInput.Remove(GState->OnFrame); FTSTicker::RemoveTicker(GState->OnTick); }
         GState.Reset();
     }
 };
@@ -200,10 +208,11 @@ void Mark(const TCHAR* What, float After)
 {
     if (!GState || !GState->Film || GState->bByName) return;
     FClips& Me = *GState;
-    const double Now = FPlatformTime::Seconds();
+    const double Now = Clock();
     if (Me.Film->IsOpen()) { Me.Until = FMath::Min(FMath::Max(Me.Until, Now + After), Me.Began + Longest); return; }
     const FString Path = Folder() / FString::Printf(TEXT("%s_%s.mp4"), *FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")), What);
     if (FCString::Strcmp(What, Asked) == 0) Me.Kept = Path;
+    else { Me.Film->Rest(false); Me.PausedAt = 0.; }        // something happens, so the play goes on: what was before a pause is no part of it
     Me.Film->Open(Path, float(FMath::Clamp(Now - Me.Ended, 0., double(GBefore) + (Me.PausedAt > 0. ? Now - Me.PausedAt : 0.))));        // the last film has shown what was before that
     Me.Began = Now; Me.Until = Now + After;
 }
@@ -213,7 +222,7 @@ void Keep()
     // Not part of whatever is being filmed: a file of its own, under a name that stays.
     if (!GState || !GState->Film || GState->bByName) return;
     if (GState->Film->IsOpen()) { GState->Film->Close(); GState->Ended = -1.e6; }
-    GState->Ended = FMath::Min(GState->Ended, (GState->PausedAt > 0. ? GState->PausedAt : FPlatformTime::Seconds()) - GBefore);
+    GState->Ended = FMath::Min(GState->Ended, (GState->PausedAt > 0. ? GState->PausedAt : Clock()) - GBefore);
     Mark(Asked, 1.f);
 }
 
@@ -229,7 +238,7 @@ void Stop()
 {
     if (!GState || !GState->bByName) return;
     if (GState->Film && GState->Film->IsOpen()) GState->Film->Close();
-    GState->Name.Reset(); GState->Ended = FPlatformTime::Seconds();
+    GState->Name.Reset(); GState->Ended = Clock();
     GState->bByName = false;
 }
 
@@ -238,7 +247,7 @@ void Finish() { if (GState) GState->Film.Reset(); }
 bool IsOn() { return GClips != 0 && GState != nullptr; }
 void Set(bool bOn) { GClips = bOn ? 1 : 0; }
 bool IsKeeping() { return GState && !GState->Kept.IsEmpty(); }
-double SinceLast() { return GState ? FPlatformTime::Seconds() - GState->Written : 1.e6; }
+double SinceLast() { return GState ? Clock() - GState->Written : 1.e6; }
 
 FString Folder()
 {

@@ -12,8 +12,17 @@ namespace
 {
 constexpr double Farthest = 4500.;          // nobody further off is worth a bullet
 constexpr double Longest = 38.;             // seconds: by then there are more of them than he has bullets
-const FVector Shoulder(0., 0., 58.);        // the eye behind him, more or less, above the middle of him
 const FVector Chest(0., 0., 22.);
+
+// Where his bullets come from when he stands there and aims: the line of the picture beside his right shoulder (AGulfCharacter::PlaceCamera).
+FVector EyeAt(const FVector& Stand, const FVector& At)
+{
+    const FVector Ahead = (At - Stand).GetSafeNormal2D();
+    return Stand + FVector(-Ahead.Y, Ahead.X, 0.) * 42. + FVector(0., 0., 38.);
+}
+
+// The middle of him as he stands, even while he crouches.
+FVector Upright(const AGulfCharacter& Hero) { return Hero.GetActorLocation() + FVector(0., 0., Hero.bIsCrouched ? 33. : 0.); }
 
 // Room for him there. The ground is that of the street he stands on.
 bool HasRoom(const AGulfCharacter& Hero, const FVector& Place)
@@ -42,7 +51,7 @@ bool FPalmAutoFight::Sees(const AGulfCharacter& Hero, const FVector& From, const
 
 const FPalmAutoFight::FFoe* FPalmAutoFight::Pick(const AGulfCharacter& Hero, const FVector& From) const
 {
-    for (int32 I = 0; I < FMath::Min(4, Foes.Num()); ++I) if (Sees(Hero, From, Foes[I])) return &Foes[I];
+    for (int32 I = 0; I < FMath::Min(4, Foes.Num()); ++I) if (Sees(Hero, EyeAt(From, Foes[I].At + Chest), Foes[I])) return &Foes[I];
     return nullptr;
 }
 
@@ -64,7 +73,7 @@ void FPalmAutoFight::Look(const AGulfCharacter& Hero)
 bool FPalmAutoFight::Take(const AGulfCharacter& Hero, double Clock)
 {
     if (Foes.IsEmpty()) return false;
-    const FVector P = Hero.GetActorLocation(), Him = Foes[0].At;
+    const FVector P = Upright(Hero), Him = Foes[0].At;
     Spoilt.RemoveAll([Clock](const FSpoilt& Each) { return Clock > Each.Until; });
     TArray<FPalmCover> Found;
     PalmSquadCover::Find(*Hero.GetWorld(), Him, P, P, 1600., Found);
@@ -78,7 +87,7 @@ bool FPalmAutoFight::Take(const AGulfCharacter& Hero, double Clock)
         const FVector Ahead = (Him - One.Duck).GetSafeNormal2D(), Right(-Ahead.Y, Ahead.X, 0.);
         double Cost = One.Score + (FVector::DotProduct(One.Peek - One.Duck, Right) < 0. ? 350. : 0.);
         for (int32 I = 0; I < FMath::Min(4, Foes.Num()); ++I) if (Sees(Hero, One.Duck, Foes[I])) Cost += 500.;
-        if (!Pick(Hero, One.Peek + Shoulder)) Cost += 700.;
+        if (!Pick(Hero, One.Peek)) Cost += 700.;
         if (Cost < Least) { Least = Cost; Best = &One; }
     }
     if (Best) Cover = *Best;
@@ -209,7 +218,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
         const int32 Full = Gun == 1 ? 12 : Gun == 3 ? 24 : Gun == 4 ? 30 : 5;
         if (!bReloads && Clock > Since + .3 && Hero.GetAmmo() * 3 <= Full && Hero.GetReserveAmmo() > 0) { bReloads = true; Wish.Tap = EKeys::R; break; }
         if (Hero.IsReloading() || bFilmed) break;
-        const bool bClose = Foes.Num() && Foes[0].Away < 520. && Sees(Hero, P + Shoulder, Foes[0]);
+        const bool bClose = Foes.Num() && Foes[0].Away < 520. && Sees(Hero, EyeAt(Upright(Hero), Foes[0].At), Foes[0]);
         if (bClose)         // he is on him already: up, and at him
         {
             Target = Foes[0].Ped;
@@ -230,7 +239,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
         if (Clock < Since + Rest) break;
         if (Clock < NextShot) break;            // looks again in a moment
         NextShot = Clock + .25;
-        if (const FFoe* const Foe = Pick(Hero, Cover.Peek + Shoulder))
+        if (const FFoe* const Foe = Pick(Hero, Cover.Peek))
         {
             Target = Foe->Ped;
             HealthAt = Hero.GetHealth();
@@ -266,7 +275,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
         if (!Ped || Clock > AimedAt)            // somebody else, if this one has gone out of sight
         {
             AimedAt = Clock + .3;
-            const FFoe* const Foe = Pick(Hero, P + Shoulder);
+            const FFoe* const Foe = Pick(Hero, Upright(Hero));
             if (!Foe) { if (Clock > Since + .7) { ++Rounds; Turn(EStage::Back, Clock); } Watch(5.f); break; }
             Target = Foe->Ped;
             if (bLobs && !MayLob(Hero, Foe->At)) bLobs = false;         // another one than he had in mind, or somebody has come near him since

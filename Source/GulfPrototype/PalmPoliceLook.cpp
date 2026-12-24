@@ -1,5 +1,6 @@
 #include "PalmPoliceLook.h"
 #include "PalmPed.h"
+#include "PalmWeave.h"
 #include "GulfCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -197,8 +198,11 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
         }
         if (UMaterialInstanceDynamic* Dyn = Outfit->CreateDynamicMaterialInstance(Slot, Was))
         {
-            if (White) Dyn->SetTextureParameterValue(ColorMapName, White);
-            Dyn->SetVectorParameterValue(TintName, Colour);
+            if (!PalmWeave::Dye(*Dyn, Colour))
+            {
+                if (White) Dyn->SetTextureParameterValue(ColorMapName, White);
+                Dyn->SetVectorParameterValue(TintName, Colour);
+            }
             ++Changed; ++GTally.Recoloured;
             Said += FString::Printf(TEXT(" %d:%s"), Slot, Word);
         }

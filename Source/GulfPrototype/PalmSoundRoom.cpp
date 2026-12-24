@@ -173,7 +173,7 @@ bool UPalmSoundRoom::Heard(const FPalmHeard& What)
         // His own ears count while the camera is with him, those of the camera when it stands somewhere else.
         const APawn* const Me = PC->GetPawn();
         const double Close = Me && PC->GetViewTarget() == Me ? FMath::Min(Away, FVector::Dist(Me->GetActorLocation(), What.At)) : Away;
-        const float Hit = float(FMath::Clamp(1. - (Close - 400.) / 1100., 0., 1.)) * (1.f - .5f * Cabin);
+        const float Hit = float(FMath::Clamp(1. - (Close - 400.) / 1600., 0., 1.)) * (1.f - .5f * Cabin);
         if (Hit > .05f && Hit > Deaf)
         {
             Deaf = Hit;

@@ -23,6 +23,15 @@ bool HasRoom(const AGulfCharacter& Hero, const FVector& Place)
 }
 }
 
+bool FPalmAutoFight::MayLob(const AGulfCharacter& Hero, const FVector& At)
+{
+    const double Away = FVector::Dist2D(Hero.GetActorLocation(), At);
+    if (Hero.GetGrenades() <= 0 || Away < 1250. || Away > 2000. || FMath::Abs(At.Z - Hero.GetActorLocation().Z) > 120.) return false;
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(Hero.GetWorld()))
+        if (const APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && !Ped->IsOfficer() && !Ped->IsHidden() && Ped->IsAvailable() && FVector::DistSquared2D(Ped->GetActorLocation(), At) < 900. * 900.) return false;
+    return true;
+}
+
 bool FPalmAutoFight::Sees(const AGulfCharacter& Hero, const FVector& From, const FFoe& Foe)
 {
     FCollisionQueryParams Query(NAME_None, false, &Hero);
@@ -218,6 +227,8 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
             Target = Foe->Ped;
             HealthAt = Hero.GetHealth();
             Burst = 0;
+            LobbedAt = -1.;
+            bLobs = !bLobbed && Rounds > 0 && MayLob(Hero, Foe->At);
             Turn(EStage::Out, Clock);
         }
         else if (Foes.Num() && Clock > Since + 6.) MoveOn(Hero, Clock, TEXT("they keep away"));
@@ -250,6 +261,37 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
             const FFoe* const Foe = Pick(Hero, P + Shoulder);
             if (!Foe) { if (Clock > Since + .7) { ++Rounds; Turn(EStage::Back, Clock); } Watch(5.f); break; }
             Target = Foe->Ped;
+            break;
+        }
+        if (LobbedAt > 0.)          // and down before it goes off
+        {
+            Watch(4.f);
+            if (Clock > LobbedAt + .4) { LobbedAt = -1.; ++Rounds; Turn(EStage::Back, Clock); }
+            break;
+        }
+        if (bLobs)
+        {
+            // It leaves his hand at 1250 cm/s and gets 340 upwards besides (APalmArcadeProjectile): how high for so far, a little short, since it rolls on.
+            const FVector To = Ped->GetActorLocation() - P;
+            const double Range = To.Size2D() - 200.;
+            double Up = 0.;
+            for (; Up < 24.; Up += 1.)
+            {
+                const double Rises = 1250. * FMath::Sin(FMath::DegreesToRadians(Up)) + 340.;
+                if (1250. * FMath::Cos(FMath::DegreesToRadians(Up)) * (Rises + FMath::Sqrt(Rises * Rises + 2. * 980. * 130.)) / 980. >= Range) break;
+            }
+            Wish.bLook = true;
+            Wish.Quick = 6.f;
+            Wish.Look = FRotator(Up, To.Rotation().Yaw, 0.);
+            const FRotator Has = Hero.GetControlRotation();
+            if (Hero.IsAiming() && FMath::Abs(FMath::FindDeltaAngleDegrees(Has.Yaw, Wish.Look.Yaw)) < 1.5 && FMath::Abs(FMath::FindDeltaAngleDegrees(Has.Pitch, Wish.Look.Pitch)) < 1.5)
+            {
+                Wish.Tap = EKeys::G;
+                bLobs = false;
+                bLobbed = true;
+                LobbedAt = Clock;
+                UE_LOG(LogPalmAutoFight, Display, TEXT("PALM_AUTO lobs: far_m=%.1f pitch=%.0f t=%.1f"), To.Size2D() * .01, Up, Clock);
+            }
             break;
         }
         FVector Eye;

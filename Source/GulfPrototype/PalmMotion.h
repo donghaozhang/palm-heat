@@ -162,7 +162,7 @@ public:
     bool bStand = false;
     bool bLeadStep = false;
     FVector LeadStep = FVector::ZeroVector;
-
+    float HeadYaw = 0.f, HeadPitch = 0.f;       // where the head looks: degrees to the right of where the body faces, and up
     bool bFeetLoop = false;
     bool bFootReset = false;
     bool bFootRelease = false;

@@ -338,7 +338,7 @@ flowchart TD
 | 哪方面 | 写 0，就没有这一样 |
 | --- | --- |
 | 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的（弹唱的人回到原来的地方）<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来（只挪 125 米以外的）<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的 |
-| 路人的反应 | `palm.React` 躲车、抱怨、围观、转头，全部（你的车还是会躲，用原来的简单躲法）<br>`palm.React.Stare` 转头看警车和飞车 |
+| 路人的反应 | `palm.React` 躲车、抱怨、围观、转头，全部（路人还是会躲你的车，用原来的简单躲法）<br>`palm.React.Stare` 转头看警车和飞车 |
 | 车流 | `palm.Traffic.Lights` 红灯停<br>`palm.Traffic.Temper` 各有各的脾气<br>`palm.Traffic.Siren` 给鸣笛的警车让路<br>`palm.Drivers` 近处车里的司机<br>`palm.Drivers.Quarrel` 撞了车，司机下来说几句<br>`palm.Cabs` 出租车上下客<br>`palm.Fare` 招手搭你车的人<br>`palm.CarSignals` 刹车灯、转向灯<br>`palm.CarSignals.Halo` 刹车灯周围的光晕<br>`palm.CarSignals.Road` 车灯照在路上的光<br>`palm.CarSignals.CabSign` 出租车亮着的顶灯<br>`palm.CarPaint` 各种车漆和旧车（开局时读） |
 | 警察 | `palm.PoliceShoot` 开枪<br>`palm.Squad` 互相配合，全部<br>`palm.Squad.Cover` 躲在车后<br>`palm.Squad.Talk` 警员喊的话写在屏幕上（只剩声音）<br>`palm.Squad.Search` 跟丢后分头找<br>`palm.PoliceDoor` 走到车门边叫你下车<br>`palm.PoliceCrew` 斜着停车、开门下来<br>`palm.Police.Hush` 到了跟前收警笛<br>`palm.Police.Dim` 警灯夜里暗下来，红是红、蓝是蓝（中间发白，和傍晚一样亮） |
 | 城市的样子 | `palm.NightWindows` 夜里窗户有亮有暗<br>`palm.NightNeon` 霓虹会动<br>`palm.Strings` 后街的灯串和彩旗<br>`palm.CafeLights` 伞下的灯和蜡烛<br>`palm.WestEnd` 后街的树、路灯和小店<br>`palm.SkyTraffic` 天上的飞机和飞艇<br>`palm.SkyTraffic.Beams` 探照灯<br>`palm.Horizon` 海上的船<br>`palm.Birds` 海鸥和鸽子<br>`palm.StreetAir` 纸屑、落叶和井盖热气<br>`palm.Signals` 红绿灯亮起来 |

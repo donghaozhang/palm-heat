@@ -85,7 +85,7 @@ private:
     FVector Eyes = FVector::ZeroVector;
     double NextThought = 0., NextSeat = 0., NextWord = 0., NextGuest = 0., FilmBegan = 0.;
     int32 ActorAt = 0, Quarter = 0, Turn = 0, Invited = 0, Waiters = 0, NoRoom = 0;
-    bool bAwake = false, bSeatsSaid = false;
+    bool bAwake = false, bSeatsSaid = false, bShopTried = false;
     uint64 Cycles = 0, MostCycles = 0;
     int32 Frames = 0;
 

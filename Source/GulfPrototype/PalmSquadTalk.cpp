@@ -55,8 +55,8 @@ bool FPalmSquadTalk::Say(APalmPed& Who, AGulfCharacter& Hero, EPalmLine Line)
     const double Now = Who.GetWorld()->GetTimeSeconds();
     if (Now < LastAt + (Its.bUrgent ? Urgent : Between) || (Said > 0. && Now < Said + Again)) return false;
     // In a car he listens to the one at his door, and the words of that one stay until he has read them.
-    const bool bHunt = UPalmSquad::HuntOn();
-    if ((!Hero.IsPlayerControlled() && Line != EPalmLine::Away && !(bHunt && Hero.IsSearching())) || Who.bAtCar) return false;
+    const bool bHunt = UPalmSquad::HuntOn(), bOver = Line == EPalmLine::StandDown || Line == EPalmLine::Copy;       // that it is over he has to hear there too
+    if ((!Hero.IsPlayerControlled() && Line != EPalmLine::Away && !bOver && !(bHunt && Hero.IsSearching())) || Who.bAtCar) return false;
     const double Far = (Line == EPalmLine::Away ? 4. : 1.) * Heard * Heard;
     const APlayerController* const PC = bHunt ? Who.GetWorld()->GetFirstPlayerController() : nullptr;
     const bool bFilmed = PC && PC->PlayerCameraManager && FVector::DistSquared(Who.GetActorLocation(), PC->PlayerCameraManager->GetCameraLocation()) < Far;

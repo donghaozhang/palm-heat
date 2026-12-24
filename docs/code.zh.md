@@ -191,7 +191,7 @@ flowchart TD
 | `PalmSquadSearch` | 跟丢以后各去哪里找、看得见多宽、要看多久才认出他；没人被追时听见动静去看。`palm.Squad.Search 0` 就全围在丢失的地方 |
 | `PalmSquadFear` | 躲手雷、子弹擦过缩头、被枪顶近了后退。`palm.Squad.Fear 0` 就什么都不怕 |
 | `PalmPoliceCrew` | 巡逻车斜着停下，两名警员开门下车。`palm.PoliceCrew 0` 就直着停，人从车后出来 |
-| `PalmPoliceRound` | 警车前面的车不动时，找空当、倒车、绕过去。`palm.Police.Round 0` 就在后面等 |
+| `PalmPoliceRound` | 警车前面的车不动时，找空当、倒车、绕过去；红灯前的一整排一起绕。`palm.Police.Round 0` 就在后面等；只想让它等红灯，用 `palm.Police.Row 0` |
 
 警车不是新造的，是把停在远处的那两辆趁你看不见挪过来，沿着你开过的路线跟。只有特警车被炸毁以后，等星清了、你又走远了看不见，才会在原处补一辆。
 

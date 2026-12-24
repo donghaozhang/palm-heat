@@ -613,7 +613,7 @@ bool UPalmSquad::Decide(APalmPed& Man, AGulfCharacter& Hero, APawn* Current, flo
         bGreeted = Talk.Say(Man, Hero, Hero.GetEquippedSlot() > 0 || Hero.IsGrenadeInHand() ? EPalmLine::DropIt : EPalmLine::Stop);
     if (!Taker.IsValid() && !bGuns) Taker = &Man;
     Step(*M, Hero, Now);
-    return bGuns || Taker.Get() != &Man || Hero.IsSearching() || M->Duty == EPalmDuty::Search;
+    return bGuns || Taker.Get() != &Man || Hero.IsSearching() || (HuntOn() && M->Duty == EPalmDuty::Search);
 }
 
 // Who comes from which side. The one who already stands farthest to the left gets the place farthest to the left, so nobody crosses another one's way.

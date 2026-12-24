@@ -238,8 +238,10 @@ struct FLookLive
                 Haze->DirectionalInscatteringLuminance = N.FogSun * (1.f - Mods.Cloud);
                 Haze->FogDensity = N.Scene[E::FogDensity] * (1.f + 1.6f * Mods.Cloud);
                 Haze->FogMaxOpacity = FMath::Min(1.f, N.Scene[E::FogMaxOpacity] * (1.f + .5f * Mods.Cloud));
-                Haze->VolumetricFogDistance = N.Scene[E::FogFar];
-                Haze->VolumetricFogStartDistance = N.Scene[E::FogStart];
+                // The renderer ends it at the start and the distance together. Its first centimetres would end before the nearest slice begins: none of either then.
+                const bool bDeep = N.Scene[E::FogFar] >= 60.f;
+                Haze->VolumetricFogDistance = bDeep ? N.Scene[E::FogFar] : 0.f;
+                Haze->VolumetricFogStartDistance = bDeep ? N.Scene[E::FogStart] : 0.f;
                 Haze->MarkRenderStateDirty();
             }
     }

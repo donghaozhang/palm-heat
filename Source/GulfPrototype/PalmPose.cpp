@@ -33,6 +33,7 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("tray"),      0.f,   0.f, {},                          {10.f, 35.f, 5.f, -60.f}},
     {TEXT("umbrella"),  0.f,   0.f, {},                          {22.f, 9.f, -6.f, 0.f}},
     {TEXT("cower"),   -34.f, -14.f, {8.f, 12.f, 6.f, 0.f},       {8.f, 12.f, 6.f, 0.f}},       // from the head
+    {TEXT("push"),     -4.f,   0.f, {},                          {47.f, 9.f, -9.f, -40.f}},      // a door
 };
 
 struct FWork
@@ -295,6 +296,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         break;
     case EPalmPose::Tray:
     case EPalmPose::Umbrella:
+    case EPalmPose::Push:
         bLeft = false;
         ElbowR = FVector(-.6, -.2, -1.);
         break;

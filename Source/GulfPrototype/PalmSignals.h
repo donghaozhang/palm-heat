@@ -24,7 +24,7 @@ public:
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmSignals, STATGROUP_Tickables); }
 
 private:
-    enum : int32 { Red, Amber, Green, Walk, Lights };
+    enum ELamp : int32 { Red, Amber, Green, Walk, Lights };
     struct FPole
     {
         TWeakObjectPtr<UStaticMeshComponent> Part;
@@ -37,7 +37,7 @@ private:
     void LevelAdded(ULevel* Level, UWorld* World);
     void Look();                        // through a part of the actors
     void Take(UStaticMeshComponent& Part);
-    bool Make(UMaterialInterface* Lamp);
+    bool Make(UMaterialInterface* Lamp);       // false: that lamp does not shine
     void Wear(FPole& Pole);
     void GiveBack();
     void Show(bool bAll);
@@ -51,5 +51,5 @@ private:
     int32 Shown[2] = {-1, -1};          // by axis: the light, and how the people's is
     float Bright = -1.f;
     int32 Looked = 0;
-    bool bOn = false, bWorn = false, bSay = false, bNoLamp = false;
+    bool bOn = false, bWorn = false, bSay = false;
 };

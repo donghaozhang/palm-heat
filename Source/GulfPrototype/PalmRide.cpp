@@ -361,7 +361,8 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     const auto& R = V.Road;
     const float Fast = float(R.Velocity.Size2D()), U = float(FVector::DotProduct(R.Velocity, V.GetActorForwardVector()));
     // As the tyres squeal (PalmCarSound), so they smoke: the rear ones under the hand brake and when the tail comes round, the front ones in a hard stop.
-    S.bLocked = R.LongAcceleration * FMath::Sign(U) < -700.f && Fast > (S.bLocked ? 300.f : 900.f);
+    // The traffic stops hard at many a light, so of its cars only the one that stands on the brake for its life.
+    S.bLocked = R.LongAcceleration * FMath::Sign(U) < (V.Driver ? -700.f : -880.f) && Fast > (S.bLocked ? 300.f : 900.f);
     const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
     float Rear = Fast < 250.f ? 0.f : FMath::Max(FMath::Clamp((Aside - 220.f) / 450.f, 0.f, 1.f), R.Handbrake > .5f ? .8f : 0.f);
     if (S.bSports && V.Throttle > .85f && U > 20.f && U < 420.f && R.LongAcceleration > 420.f) Rear = FMath::Max(Rear, .5f);        // more power than grip

@@ -190,7 +190,7 @@ void UPalmCabs::Board(APalmVehicle& Car, double Time)
         const FVector Spot = Car.CurbAt + Right * FMath::Clamp(FVector::DotProduct(P - Car.CurbAt, Right), Car.Dimensions.Y * .5 + 130., Car.Dimensions.Y * .5 + 320.);
         if (T < 1.8f || UPalmDrivers::Lead(Ped, Spot, 175.f, 110.))
         {
-            const bool bWave = Time >= WaveAt && FVector::DotProduct(To, Ahead) > 500.;
+            const bool bWave = Time >= WaveAt && FVector::DotProduct(To, Ahead) > 500. && Ped.GetVelocity().SizeSquared2D() < 64.;      // the last step would end the gesture
             if (bWave) WaveAt = Time + 3.4;
             UPalmDrivers::FaceTo(Ped, Car.GetActorLocation(), bWave);
         }

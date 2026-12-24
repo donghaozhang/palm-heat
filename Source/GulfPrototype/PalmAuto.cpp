@@ -874,10 +874,11 @@ void UPalmAuto::LooksOut(APalmVehicle& Ride, float Dt, bool bMay)
         OutsideAt = FMath::Max(OutsideAt, Clock + 4.);
         return;
     }
-    if (Clock < OutsideEnds)        // there in a second, then a little further, and as soon as he lets go of it the camera goes back behind the car
+    if (Clock < OutsideEnds)        // there in a second or two, slowly at first and at last, then a little further, and as soon as he lets go of it the camera goes back behind the car
     {
         const double Left = OutsideEnds - Clock;
-        FPalmDriveCamPort::Look(Ride, (Left > 1.4 ? OutsideTurn / OutsideLong : FMath::Sign(OutsideTurn) * 3.f) * Dt / 1.45f, Left > 1.4 ? 5.f * Dt : 0.f);
+        const float Swing = Left > 1.4 ? HALF_PI * FMath::Sin(PI * FMath::Clamp(float(Left - 1.4) / OutsideLong, 0.f, 1.f)) : 0.f;
+        FPalmDriveCamPort::Look(Ride, (OutsideTurn / OutsideLong * Swing + FMath::Sign(OutsideTurn) * 3.f) * Dt / 1.45f, 5.f * Swing * Dt);
         return;
     }
     if (Clock < OutsideAt) return;
@@ -893,7 +894,7 @@ void UPalmAuto::LooksOut(APalmVehicle& Ride, float Dt, bool bMay)
         FHitResult Hit;
         if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Way * 1800., ECC_Visibility, Query) || GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye - Way * 900., ECC_Visibility, Query)) continue;
         OutsideTurn = Turn;
-        OutsideLong = FMath::Abs(Turn) / 42.f;
+        OutsideLong = FMath::Abs(Turn) / 32.f;
         OutsideEnds = Clock + OutsideLong + 1.4;
         OutsideAt = OutsideEnds + FMath::FRandRange(9., 17.);
         return;

@@ -15,6 +15,7 @@
 #include "HAL/PlatformTime.h"
 #include "IMetalDynamicRHI.h"
 #include "ISubmixBufferListener.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -44,6 +45,8 @@ namespace
 
 constexpr int32 Ticks = 90000;          // a second, in the times of the files
 constexpr int32 SheetCount = 6;         // two are drawn on, two are with the encoder, two to spare
+
+std::atomic<double> SoundMoment{0.};    // where the next sound belongs, if somebody has said it
 
 /** One picture on its way from the graphics processor to the encoder. Both work on the same memory, so nothing is ever copied back. */
 struct FSheet
@@ -217,7 +220,7 @@ class FFilm final : public FPalmFilm
 {
 public:
     FFilm(const TSharedRef<SWindow>& InWindow, const FPalmFilmLook& InLook)
-        : Window(&InWindow.Get()), Look(InLook), Step(1. / FMath::Clamp(InLook.Rate, 5, 120)), Zero(FPlatformTime::Seconds() - 1.), File(Zero)
+        : Window(&InWindow.Get()), Look(InLook), Step(1. / FMath::Clamp(InLook.Rate, 5, 120)), Zero(FApp::GetCurrentTime() - 1.), File(Zero)
     {
         Renderer = &FModuleManager::GetModuleChecked<IRendererModule>(TEXT("Renderer"));       // modules are only looked up on this thread
         Line = dispatch_queue_create("palmheat.film", DISPATCH_QUEUE_SERIAL);
@@ -262,7 +265,7 @@ public:
         bOpen = true;
         ++Pending;
         const FString Into = Path;              // a block would only keep the reference
-        const double From = FPlatformTime::Seconds() - Before;
+        const double From = FApp::GetCurrentTime() - Before;
         dispatch_async(Line, ^{ Wanted = Into; WantedFrom = From; Serve(); });
     }
 
@@ -292,6 +295,10 @@ public:
         if (bRests.exchange(bOn) == bOn || bOn) return;
         dispatch_async(Line, ^{ Forget(); });               // what comes now does not join on to what was before
     }
+    virtual void Frame(double At) override
+    {
+        ENQUEUE_RENDER_COMMAND(PalmFilmFrame)([this, At](FRHICommandListImmediate&) { FrameAt = At; });
+    }
     virtual bool Finished(FPalmFilmDone& Out) override
     {
         if (!Done.Dequeue(Out)) return false;
@@ -320,12 +327,19 @@ public:
             if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &How, 0, nullptr, 0, nullptr, nullptr, &SoundKind) != noErr) { SoundKind = nullptr; return; }
         }
         // One block follows the other to the sample; the file knows of no gaps. Where the sound engine left some out there is silence,
-        // or all that follows would come too early. Without a loudspeaker it makes the blocks of a whole frame at once.
+        // or all that follows would come too early; where it is ahead of the pictures some is left out. For a loudspeaker a block is made just before
+        // it is heard; without one the blocks of a whole frame come at once, and only the first of them is told where it belongs.
         static const bool bAtOnce = FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio"));
-        const int64 Due = FMath::RoundToInt64((FPlatformTime::Seconds() - Zero) * Rate) - Frames;
-        if (!SoundAt) SoundAt = Due;
-        else if (Due - SoundAt > (bAtOnce ? Rate : Rate / 8)) Put(nullptr, int32(FMath::Min<int64>(Due - SoundAt, int64(Rate) * 10)), Channels, Rate);
-        Put(Samples, Frames, Channels, Rate);
+        const double Told = SoundMoment.exchange(0.);
+        if (!bAtOnce || Told > 0.)
+        {
+            const int64 Due = bAtOnce ? FMath::RoundToInt64((Told - Zero) * Rate) : FMath::RoundToInt64((FPlatformTime::Seconds() - Zero) * Rate) - Frames;
+            const int32 Near = bAtOnce ? Rate / 20 : Rate / 8;
+            if (!SoundAt) SoundAt = Due;
+            else if (Due - SoundAt > Near) Put(nullptr, int32(FMath::Min<int64>(Due - SoundAt, int64(Rate) * 10)), Channels, Rate);
+            else if (SoundAt - Due > Near) return;
+        }
+        if (SoundAt) Put(Samples, Frames, Channels, Rate);
     }
 
 private:
@@ -361,8 +375,9 @@ private:
     {
         if (&Shown != Window || Stage == EStage::Broken) return;
         Send();
-        const double Now = FPlatformTime::Seconds();
-        if (Now < Next - .25 * Step) return;
+        const double Now = FrameAt;
+        FrameAt = 0.;
+        if (Now < FMath::Max(Next - .25 * Step, .001)) return;         // one picture for a frame, at most
         FRHITexture* Picture = Provider.GetBackBufferResource();
         if (!Picture) return;
         const FIntPoint Size = Picture->GetSizeXY();
@@ -433,7 +448,9 @@ private:
             First->State = FSheet::Coding;
             dispatch_async(Line, ^{ @autoreleasepool {
                 const CMTime When = CMTimeMake(FMath::RoundToInt64((First->When - Zero) * Ticks), Ticks);
-                NSDictionary* const How = IsCut(First->Pixels) ? @{ (id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES } : nil;
+                const bool bWhole = IsCut(First->Pixels) || bAnew;
+                bAnew = false;
+                NSDictionary* const How = bWhole ? @{ (id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES } : nil;
                 if (VTCompressionSessionEncodeFrame(Session, First->Pixels, When, kCMTimeInvalid, (CFDictionaryRef)How, First, nullptr) != noErr) First->State = FSheet::Blank;
             } });
         }
@@ -543,11 +560,21 @@ private:
         }
         LastPicture = Piece.When;
 
-        // Out go the oldest, as far as a key picture: nothing before the first of those could be shown.
+        // Out go the oldest, as far as a key picture: nothing before the first of those could be shown. Its sound came here before it and stays.
         int32 First = 0;
         for (int32 At = 0; At < Kept.Num() && Kept[At].When <= Piece.When - Look.Keep; ++At) if (Kept[At].bKey) First = At;
-        for (int32 At = 0; At < First; ++At) { Bytes -= CMSampleBufferGetTotalSampleSize(Kept[At].Sample); CFRelease(Kept[At].Sample); }
-        if (First) Kept.RemoveAt(0, First, EAllowShrinking::No);
+        if (First)
+        {
+            const double Edge = Kept[First].When;
+            int32 Stay = 0;
+            for (int32 At = 0; At < Kept.Num(); ++At)
+            {
+                if (At >= First || (Kept[At].bSound && Kept[At].When >= Edge)) { Kept[Stay++] = Kept[At]; continue; }
+                Bytes -= CMSampleBufferGetTotalSampleSize(Kept[At].Sample);
+                CFRelease(Kept[At].Sample);
+            }
+            Kept.SetNum(Stay, EAllowShrinking::No);
+        }
         HeldBytes = double(Bytes);
         HeldSeconds = float(Piece.When - Kept[0].When);
     }
@@ -556,6 +583,7 @@ private:
     {
         for (const FPiece& Each : Kept) CFRelease(Each.Sample);
         Kept.Reset();
+        bAnew = true;
         Bytes = 0;
         HeldBytes = 0.;
         HeldSeconds = 0.f;
@@ -567,10 +595,11 @@ private:
         int32 First = INDEX_NONE;
         for (int32 At = 0; At < Kept.Num(); ++At) if (Kept[At].bKey && (First == INDEX_NONE || Kept[At].When <= WantedFrom)) First = At;
         if (First == INDEX_NONE) return;
-        TArray<FPiece> Pieces(Kept.GetData() + First, Kept.Num() - First);
+        TArray<FPiece> Pieces;                  // the sound of a picture comes to this line before it: the encoder takes its time
+        for (int32 At = 0; At < Kept.Num(); ++At) if (At >= First || (Kept[At].bSound && Kept[At].When >= Kept[First].When)) Pieces.Add(Kept[At]);
         for (const FPiece& Each : Pieces) CFRetain(Each.Sample);
         const FString Path = Wanted;
-        const bool bWithSound = HeardLast.load() > FPlatformTime::Seconds() - 1. || Pieces.ContainsByPredicate([](const FPiece& Each) { return Each.bSound; });
+        const bool bWithSound = HeardLast.load() > LastPicture - 1. || Pieces.ContainsByPredicate([](const FPiece& Each) { return Each.bSound; });
         Wanted.Reset();
         bWriting = true;
         dispatch_async(Files, ^{ @autoreleasepool { File.Start(Path, Pieces, bWithSound); } });
@@ -599,7 +628,7 @@ private:
     std::atomic<EStage> Stage{EStage::New};
     std::atomic<uint32> Seen{0}, Shape{0};
     int32 Wide = 0, High = 0;
-    double Next = 0.;
+    double Next = 0., FrameAt = 0.;         // the graphics side's own
     TArray<TUniquePtr<FSheet>> Sheets;
     VTCompressionSessionRef Session = nullptr;
     std::atomic<int32> Taken{0}, Missed{0};
@@ -617,6 +646,7 @@ private:
     FString Wanted;
     double WantedFrom = 0.;
     bool bWriting = false;
+    bool bAnew = false;                     // the next picture has none before it to lean on
     static constexpr int32 DotsWide = 48, DotsHigh = 27;
     uint8 Dots[DotsWide * DotsHigh] = {};   // how light the last picture was, here and there
     std::atomic<double> HeldBytes{0.};
@@ -634,6 +664,8 @@ void FEar::OnNewSubmixBuffer(const USoundSubmix* Submix, float* Samples, int32 C
 
 }
 
+void FPalmFilm::SoundFrom(double At) { SoundMoment = At; }
+
 TUniquePtr<FPalmFilm> FPalmFilm::Make(const TSharedRef<SWindow>& Window, const FPalmFilmLook& Look)
 {
     if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer() || !GDynamicRHI || !IsRHIMetal()) return nullptr;
@@ -642,6 +674,7 @@ TUniquePtr<FPalmFilm> FPalmFilm::Make(const TSharedRef<SWindow>& Window, const F
 
 #else
 
+void FPalmFilm::SoundFrom(double At) {}
 TUniquePtr<FPalmFilm> FPalmFilm::Make(const TSharedRef<SWindow>& Window, const FPalmFilmLook& Look) { return nullptr; }
 
 #endif

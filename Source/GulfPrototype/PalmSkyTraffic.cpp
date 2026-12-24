@@ -315,6 +315,7 @@ void UPalmSkyTraffic::SendPlane(double Now, const FVector& Eye, double Cross, do
     for (int32 I = 0; I < Cloth.Num(); ++I) if (Cloth[I]) Cloth[I]->SetVisibility(I / Joints == Banner);
     if (PlaneRoot) for (USceneComponent* Part : PlaneRoot->GetAttachChildren()) if (Part && !Cloth.Contains(Part)) Part->SetVisibility(true);
     UE_LOG(LogTemp, Display, TEXT("PALM_SKY pass kind=plane banner=%d from=(%.0f,%.0f) way=%.0f"), Banner, PlaneFrom.X, PlaneFrom.Y, PlaneWay);
+    Plane(Now, 0.f, Eye);           // to its place at once, or it would be seen for a frame where the last one ended
 }
 
 void UPalmSkyTraffic::Plane(double Now, float Dt, const FVector& Eye)
@@ -322,7 +323,8 @@ void UPalmSkyTraffic::Plane(double Now, float Dt, const FVector& Eye)
     if (!PlaneRoot) return;
     if (PlaneStart < 0.)
     {
-        if (Now >= PlaneNext) { if (PalmCity::Dark(GetWorld()) < .6f) SendPlane(Now, Eye, Eye.Y, PlaneRun / PlaneSpeed); else PlaneNext = Now + 20.; }
+        if (Now < PlaneNext) return;
+        if (PalmCity::Dark(GetWorld()) < .6f) SendPlane(Now, Eye, Eye.Y, PlaneRun / PlaneSpeed); else PlaneNext = Now + 20.;
         return;
     }
     const double Gone = (Now - PlaneStart) * PlaneSpeed;

@@ -414,7 +414,7 @@ void UPalmLife::Direct(double Now)
     {
         const FVector Middle = Scenes[S].At;
         const bool bMusic = Scenes[S].Kind == EScene::Music;
-        int32 There = 0;
+        int32 There = 0, Cups = 0;
         for (int32 I = 0; I < Scenes[S].Places.Num(); ++I)
         {
             FPlace& Place = Scenes[S].Places[I];
@@ -453,7 +453,8 @@ void UPalmLife::Direct(double Now)
             if (FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(2500.) && Ped->GetMesh()->GetComponentTickInterval() < .05f) Ped->GetMesh()->SetComponentTickInterval(.05f);       // he hardly moves
 
             const uint32 Way = (Man->Hash >> 5) % 100;
-            const EPalmPose Else = Man->Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+            EPalmPose Else = Man->Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+            if (bMusic && Else != EPalmPose::None && ++Cups > 1) Else = EPalmPose::None;        // who listens has other things to do with his hands; one with a cup is enough
             if (bRains && !Place.bRoof) Man->Pose = EPalmPose::Umbrella;
             else if (bMusic && I == 0) Man->Pose = Scenes[S].bPlays ? EPalmPose::Guitar : EPalmPose::None;
             else if (bMusic && !Scenes[S].bPlays && Now < Scenes[S].Turns - 9. + .3 * (I % 3)) Man->Pose = EPalmPose::Clap;

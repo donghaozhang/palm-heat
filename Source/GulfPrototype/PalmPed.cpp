@@ -195,6 +195,7 @@ void APalmPed::TurnToSpeaker(float DeltaSeconds)
 
 float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* Source,AActor* Causer)
 {
+    if (IsCrouched() && Damage>=Stamina-35.f) { UnCrouch(); GetCharacterMovement()->UnCrouch(false); }      // about to fall: the limp body remembers how his figure stands in him
     { float Ported=0.f; if (FPalmFightPort::TakeDamage(*this,Damage,Event,Source,Causer,Ported)) return Ported; }
     if (Damage<=0 || !IsAvailable()) return 0.f;
     const float Applied=Super::TakeDamage(Damage,Event,Source,Causer);

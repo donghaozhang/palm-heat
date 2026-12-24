@@ -1,5 +1,7 @@
 #include "PalmAutoFlee.h"
 #include "GulfCharacter.h"
+#include "PalmPed.h"
+#include "PalmRoster.h"
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
 
@@ -14,7 +16,9 @@ constexpr int32 RaysAFrame = 6;
 void FPalmAutoFlee::Begin(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock)
 {
     const TArray<FSpoilt> Known = MoveTemp(Spoilt);
+    const bool bWasStill = bStill;
     *this = FPalmAutoFlee();
+    bStill = bWasStill;
     for (const FSpoilt& Each : Known) if (Each.Until > Clock) Spoilt.Add(Each);
     BeganAt = Clock;
     bWanted = Hero.GetWantedLevel() > 0;
@@ -123,6 +127,27 @@ bool FPalmAutoFlee::IsMet(const AGulfCharacter& Hero, const FVector& To) const
     return false;
 }
 
+// Since each of them looks for him in a place of his own (UPalmSquad), one or the other nearly always comes that close; and who gets up then is seen at once.
+bool FPalmAutoFlee::IsSpied(const AGulfCharacter& Hero)
+{
+    const FVector P = Hero.GetActorLocation();
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(Hero.GetWorld()))
+    {
+        const APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+        if (!Ped || !Ped->IsOfficer() || !Ped->IsAvailable() || Ped->IsHidden()) continue;
+        const FVector At = Ped->GetActorLocation(), To = P - At;
+        const double Away = To.Size2D();
+        if (Away > 600. || FMath::Abs(To.Z) > 300.) continue;
+        if (Away < 120.) return true;
+        if (Away > 270. && FVector::DotProduct(To.GetSafeNormal2D(), Ped->GetActorForwardVector().GetSafeNormal2D()) < .25) continue;
+        FCollisionQueryParams Query(NAME_None, false, &Hero);
+        Query.AddIgnoredActor(Ped);
+        FHitResult Hit;
+        if (!Hero.GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0., 0., 60.), P + FVector(0., 0., 20.), ECC_Visibility, Query)) return true;
+    }
+    return false;
+}
+
 void FPalmAutoFlee::Stuck(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock)
 {
     if (Stage != EStage::Runs && Stage != EStage::Thinks) return;
@@ -215,7 +240,11 @@ FPalmAutoWish FPalmAutoFlee::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net,
         {
             LooksAt = Clock + .3;
             const bool bFound = !Hero.IsSearching() && Clock > Since + 4.5;
-            if (bFound || FPalmAutoLaw::Nearest(FPalmAutoLaw(Hero.GetWorld()).Officers, P) < 600.)
+            const bool bNear = FPalmAutoLaw::Nearest(FPalmAutoLaw(Hero.GetWorld()).Officers, P) < 600.;
+            const bool bSpied = bNear && (!bStill || IsSpied(Hero));
+            if (bNear && !bSpied && !bPassed) UE_LOG(LogPalmAutoFlee, Display, TEXT("PALM_AUTO keeps still: one goes by after=%.0f searching=%d t=%.1f"), Clock - Since, Hero.IsSearching() ? 1 : 0, Clock);
+            bPassed = bNear && !bSpied && !bFound;
+            if (bFound || bSpied)
             {
                 ++Moves;
                 UE_LOG(LogPalmAutoFlee, Display, TEXT("PALM_AUTO seen moves=%d after=%.0f t=%.1f"), Moves, Clock - Since, Clock);

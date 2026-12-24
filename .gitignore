@@ -21,6 +21,7 @@ StagedBuilds/
 /Plugins/
 /Content/*
 !/Content/PalmDetail/
+!/Content/Splash/
 /Content/PalmDetail/*
 !/Content/PalmDetail/M_RoninWear.uasset
 !/Content/PalmDetail/T_RoninSamples.uasset

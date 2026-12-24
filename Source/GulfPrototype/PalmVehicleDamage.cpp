@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialShared.h"
@@ -16,6 +17,22 @@ FVector ContactVelocity(const FPalmRoadDynamics& Road, const FVector& Offset)
     return Road.Velocity + FVector(-Offset.Y, Offset.X, 0) * Road.YawRate;
 }
 constexpr int32 Front = 0, Rear = 1, Left = 2, Right = 3;
+
+int32 GCarSkin = 1;
+FAutoConsoleVariableRef CVarCarSkin(TEXT("palm.CarSkin"), GCarSkin,
+    TEXT("1 = a car hit for the first time keeps its old skin until the one with the dents can be drawn; 0 = as before, the whole body is gone for a frame."), ECVF_Default);
+
+/** SetMaterial has the engine draw nothing at all until the pipelines of the new material are ready, and that is a frame at least. */
+void Wear(UStaticMeshComponent& Piece, int32 Slot, UMaterialInstanceDynamic* Skin)
+{
+    if (!GCarSkin)
+    {
+        Piece.SetMaterial(Slot, Skin);
+        return;
+    }
+    if (Piece.OverrideMaterials.Num() <= Slot) Piece.OverrideMaterials.SetNumZeroed(Slot + 1);
+    Piece.OverrideMaterials[Slot] = Skin;
+}
 }
 
 float APalmVehicle::GetBodyDamage() const
@@ -153,6 +170,7 @@ void APalmVehicle::UpdateDamageMaterials()
 
     TArray<UStaticMeshComponent*, TInlineAllocator<8>> Pieces = {Body.Get(),LeftDoor.Get(),RightDoor.Get()};
     for (UStaticMeshComponent* Extra : Extras) Pieces.Add(Extra);
+    int32 Waiting = 0;
     for (UStaticMeshComponent* Piece : Pieces)
     {
         if (!Piece) continue;
@@ -179,7 +197,7 @@ void APalmVehicle::UpdateDamageMaterials()
                         MID = UMaterialInstanceDynamic::Create(Original, Piece);
                         Reuse.Add(Original, MID);
                     }
-                    Piece->SetMaterial(Slot, MID);
+                    Wear(*Piece, Slot, MID);
                 }
                 bGlass = IsTranslucentBlendMode(MID->GetBlendMode());
             }
@@ -195,7 +213,7 @@ void APalmVehicle::UpdateDamageMaterials()
                     MID->CopyMaterialUniformParameters(Original);
                     Reuse.Add(Original, MID);
                 }
-                Piece->SetMaterial(Slot, MID);
+                Wear(*Piece, Slot, MID);
             }
             else
             {
@@ -228,11 +246,21 @@ void APalmVehicle::UpdateDamageMaterials()
                 MID->SetVectorParameterValue(Pushes[I],FLinearColor(LocalOffset.X,LocalOffset.Y,LocalOffset.Z,Level));
             }
         }
-        if (bInstall)
+        if (bInstall && GCarSkin)
+        {
+            // The piece is drawn as it was until the engine has the pipelines, and then the engine itself makes it anew.
+            Piece->bEvaluateWorldPositionOffset = true;
+            Piece->bEvaluateWorldPositionOffsetInRayTracing = true;
+            Piece->PrecachePSOs();
+            if (Piece->IsPSOPrecaching()) ++Waiting;
+            else Piece->MarkRenderStateDirty();
+        }
+        else if (bInstall)
         {
             Piece->SetEvaluateWorldPositionOffset(true);
             Piece->SetEvaluateWorldPositionOffsetInRayTracing(true);
         }
     }
+    if (bInstall) UE_LOG(LogTemp, Display, TEXT("PALM_CAR_SKIN model=%s on=%d pieces=%d waiting=%d"), *ModelId, GCarSkin, Pieces.Num(), Waiting);
     bDamageMaterialsReady = true;
 }

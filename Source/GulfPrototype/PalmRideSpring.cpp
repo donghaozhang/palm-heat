@@ -92,6 +92,10 @@ void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     AimNod = ToNod + PushAlong * (PushAlong > 0.f ? Tune.Squat : Tune.Dive);
     AimLean = ToLean - PushAcross * Tune.Lean;
 
+    // A blow is over within a step, too short for a spring to answer: what is more than the tyres could ever do throws the body round at once.
+    NodRate += FMath::Clamp((Along - PushAlong * G) * Dt * .018f * Tune.Dive, -75.f, 75.f);
+    LeanRate -= FMath::Clamp((Across - PushAcross * G) * Dt * .016f * Tune.Lean, -90.f, 90.f);
+
     // A corner that has used up its spring is held by the rubber, and one that has stretched it is held by the damper: either turns the body about the others.
     float StopRise = 0.f, StopNod = 0.f, StopLean = 0.f;
     const float NodSlope = FMath::DegreesToRadians(NodRate), LeanSlope = FMath::DegreesToRadians(LeanRate);

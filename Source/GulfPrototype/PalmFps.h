@@ -13,6 +13,7 @@ namespace PalmFps
     {
         int32 Frames = 0;           // how many there were, which may be fewer than asked for
         float Ms = 0.f;             // mean
+        float Steady = 0.f;         // mean without the slowest tenth, so that a single hitch does not count
         float Gpu = 0.f;            // median of the graphics chip, in milliseconds
         float Late = 0.f;           // 0 to 1: how many came later than the limit allows
     };

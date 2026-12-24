@@ -238,7 +238,7 @@ void AGulfHUD::DrawHUD()
     }
     if(PC->GetScreen()==EPalmScreen::Map){
 
-        if(PalmMapBeachMM::On(this)){ PalmMapBeachMM::DrawBig(*this,Canvas,W,H,S); return; }
+        if(PalmMapBeachMM::On(this)){ PalmMapBeachMM::DrawBig(*this,Canvas,W,H,S,Detail?Detail->Own.Get():nullptr); return; }
 
         DrawRect(Dark,0,0,W,H);
         const float Y=H*.12f, D=H*.74f;

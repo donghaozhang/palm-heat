@@ -1,0 +1,145 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmCrashFx.generated.h"
+
+class APalmVehicle;
+class UDecalComponent;
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class USceneComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+/** One blow a car has taken, as its damage model has seen it. */
+struct FPalmBlow
+{
+    FVector At = FVector::ZeroVector;
+    FVector Normal = FVector::ForwardVector;        // away from what was struck
+    FVector Motion = FVector::ZeroVector;           // how the car came along, cm/s
+    float Closing = 0.f, Slide = 0.f;               // cm/s across the face, and along it
+    int32 Zone = 0;                                 // 0 nose, 1 tail, 2 left, 3 right
+    float Fresh = 0.f;                              // by how much the dent has grown
+    float Glass = 0.f;                              // by how much the glass there has given way
+    float Height = 60.f;                            // of the blow over the road
+    FLinearColor Paint = FLinearColor(.2f, .2f, .2f);
+    const AActor* Car = nullptr;
+    const AActor* Struck = nullptr;
+};
+
+/**
+ * What a crash throws about and leaves behind: sparks, crumbs of glass, flakes of the car's own paint, pieces of bumper and lamp that bounce and stay
+ * on the road, the steam of a broken radiator and the puddle under it, and the fire of a car that a blast has caught.
+ * palm.CrashFx 0: none of it, as before.
+ */
+UCLASS()
+class UPalmCrashFx : public UTickableWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    /** nullptr when it is switched off. */
+    static UPalmCrashFx* In(const UObject* World);
+
+    void Blow(const FPalmBlow& Hit);
+    /** A flank slides along something: sparks for as long as it goes on. Called again with every step of it. */
+    void Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint);
+    /** What is broken in this car by now, 0 to 1. Its nose steams, its engine smokes. */
+    void Hurt(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, float Nose, float Engine, bool bEngineBehind);
+    /** A blast has caught the car: pieces fly, and with enough of it a car that nobody sits in burns. */
+    void Blasted(AActor* Car, USceneComponent* Model, const FVector& Size, const FVector& From, float Share, const FLinearColor& Paint, bool bEmpty);
+    /** Soot on the paint of a piece of the car, 0 to 1. */
+    void Char(APalmVehicle& Car, UStaticMeshComponent& Piece, float Burnt);
+    /** Before a car moves its body by itself: takes the hop of a blast out of it again, or the hop would be added to itself. */
+    static void PutBack(const AActor& Car);
+    /** Pieces of something that is not a car, thrown from there. */
+    void Bits(const FVector& At, const FVector& Way, float Pace, const FLinearColor& Tint, int32 Count, float Size);
+
+    virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+    virtual void Deinitialize() override;
+    virtual void Tick(float DeltaTime) override;
+    virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmCrashFx, STATGROUP_Tickables); }
+    virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+
+private:
+    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Paint0, Paint1, Paint2, Paint3, PoolCount };
+    struct FChip
+    {
+        FVector X = FVector::ZeroVector, V = FVector::ZeroVector, Axis = FVector::UpVector, Scale = FVector::OneVector;
+        FQuat Q = FQuat::Identity;
+        FVector Face = FVector::ZeroVector, Out = FVector::ForwardVector;       // what was struck: a point of it, and away from it
+        float Spin = 0.f, Floor = 0.f, Drag = .3f, Wall = 0.f;                  // Wall: how far to each side it reaches
+        double Born = -1.e6;
+        uint8 State = 0;                            // 0 free, 1 flying, 2 lying
+        uint8 Bounced = 0;
+    };
+    struct FPool
+    {
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Part;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Skin;
+        TArray<FChip> Chips;
+        TArray<FTransform> Places;
+        FLinearColor Tint = FLinearColor::Black;
+        int32 Next = 0, Flying = 0;
+        bool bStale = false;                        // something was taken away: draw it once more
+        double Used = -1.e6;
+        FVector Thin = FVector::UpVector;           // the axis on which such a piece lies flat
+        float HalfThick = .6f;                      // of the mesh, along that axis
+        float Bounce = .3f, Grip = .5f;
+    };
+    struct FSpark { FVector X, V; float Life, Full, Floor; bool bBounced; };
+    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; };
+    struct FHurt
+    {
+        TWeakObjectPtr<AActor> Car;
+        TWeakObjectPtr<USceneComponent> Model;
+        FVector Size = FVector(450., 180., 140.), Was = FVector::ZeroVector, V = FVector::ZeroVector;
+        float Nose = 0.f, Engine = 0.f, Age = 0.f, SteamDue = 0.f, SmokeDue = 0.f, Burn = 0.f, FireDue = 0.f, Hop = 0.f, HopV = 0.f, Tip = 0.f, TipV = 0.f;
+        FVector TipAbout = FVector::ForwardVector;
+        bool bEngineBehind = false, bLaid = false;
+        FTransform Base = FTransform::Identity, Laid = FTransform::Identity;
+        int32 Steam = 0, Smoke = 0;
+        TWeakObjectPtr<UDecalComponent> Puddle;
+        FVector PuddleAt = FVector::ZeroVector;
+        float Wide = 0.f, Drawn = 0.f, StillFor = 0.f;
+    };
+    // What was damaged, and how its paint looked before it burnt. A car that the traffic puts somewhere else is another car, and gets it back.
+    struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; };
+    struct FMarked { TWeakObjectPtr<APalmVehicle> Car; FVector At = FVector::ZeroVector; TArray<FCoat> Coats; };
+    using FGround = TArray<FVector, TInlineAllocator<6>>;
+    struct FThrow { FVector At, Normal, Motion; float Closing = 0.f, Wall = 0.f; FGround Ground; };
+
+    FPool* PaintPool(const FLinearColor& Tint);
+    void Throw(FPool& Pool, const FThrow& From, int32 Count, float SizeLow, float SizeHigh, float Spread, float Lift, const FVector& Shape);
+    void Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor);
+    void MoveChips(float Dt);
+    void MoveSparks(float Dt);
+    void Slides(float Dt);
+    void Cars(float Dt);
+    void Leak(FHurt& H, float Dt);
+    float Near(const FVector& At) const;
+    void GroundRound(const FVector& At, FGround& Out) const;
+    FHurt* Of(AActor* Car, USceneComponent* Model, const FVector& Size);
+    void Hop(FHurt& H, USceneComponent& Model, float Dt);
+    void Fire(const FVector& At, FName Rows, float Seconds);
+    void Drop(int32 Index);
+    FMarked& Mark(APalmVehicle& Car);
+    void Watch();
+
+    FPool Pools[PoolCount];
+    TArray<FSpark> Fires;
+    TArray<FSlide> SlideList;
+    TArray<FHurt> HurtList;
+    TArray<FMarked> MarkedList;
+    TWeakObjectPtr<UInstancedStaticMeshComponent> Hot, Cool;
+    int32 HotShown = 0, CoolShown = 0;
+    UPROPERTY() TArray<TObjectPtr<UObject>> Kept;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Wet;
+    TArray<TWeakObjectPtr<UDecalComponent>> Puddles;
+    FRandomStream Rng = FRandomStream(9907);
+    static int32 Lifted;                            // cars that a blast holds up at the moment
+    double Swept = 0., Watched = 0.;
+    float GlowOf = -1.f;
+    bool bReady = false;
+};

@@ -369,6 +369,33 @@ void UPalmStreetStrings::Lights(float DeltaSeconds, double Now)
     }
 }
 
+bool UPalmStreetStrings::Raise()
+{
+    switch (Stage)
+    {
+    case EStage::Waits:
+        for (float& Each : Shown) Each = -1.f;
+        Plan();
+        Holder = Spans.Num() ? PalmTinyHolder(*GetWorld()) : nullptr;
+        Stage = Holder ? EStage::Shapes : EStage::Nothing;
+        if (!Holder) UE_LOG(LogTemp, Display, TEXT("PALM_STRINGS no table"));
+        break;
+    case EStage::Shapes:
+        if (Shape()) Stage = EStage::Places;
+        break;
+    case EStage::Places:
+        if (!Black.bGround) return true;
+        Place();
+        break;
+    case EStage::Hangs:
+        Hang();
+        break;
+    default:
+        break;
+    }
+    return Stage == EStage::Stands || Stage == EStage::Nothing;
+}
+
 void UPalmStreetStrings::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -378,11 +405,12 @@ void UPalmStreetStrings::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits && Stage != EStage::Nothing) Clear();
         return;
     }
-    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || UPalmMapStage::Cover(World) > 0.f) return;
+    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     const double Now = World->GetTimeSeconds();
     if (Stage == EStage::Stands)
     {
+        if (Black.bNow || World->IsPaused()) return;
         const APlayerController* const PC = World->GetFirstPlayerController();
         if (Now >= ShineAt && PC && PC->PlayerCameraManager)
         {
@@ -395,30 +423,13 @@ void UPalmStreetStrings::Tick(float DeltaSeconds)
         Lights(DeltaSeconds, Now);
         return;
     }
-    const double From = FPlatformTime::Seconds();
-    switch (Stage)
+    if (Stage == EStage::Waits && !Black.bNow)
     {
-    case EStage::Waits:
         if (Began < 0.) Began = Now;
         if (Now < Began + 3.) return;
-        for (float& Each : Shown) Each = -1.f;
-        Plan();
-        Holder = Spans.Num() ? PalmTinyHolder(*World) : nullptr;
-        if (!Holder) { Stage = EStage::Nothing; UE_LOG(LogTemp, Display, TEXT("PALM_STRINGS no table")); return; }
-        Stage = EStage::Shapes;
-        break;
-    case EStage::Shapes:
-        if (Shape()) Stage = EStage::Places;
-        break;
-    case EStage::Places:
-        Place();
-        break;
-    case EStage::Hangs:
-        Hang();
-        break;
-    default:
-        break;
     }
+    const double From = FPlatformTime::Seconds();
+    Black.Build([this]() { return Raise(); });
     Seconds += FPlatformTime::Seconds() - From;
     if (Stage != EStage::Stands) return;
     int32 Of[Themes] = {}, Missing = 0;

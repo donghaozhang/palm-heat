@@ -28,8 +28,8 @@ struct FPalmSkyPaint
     FLinearColor Belt = FLinearColor::Black;    // all the way round, a little above the horizon
     FLinearColor High = FLinearColor::Black;    // the upper sky
     FLinearColor Halo = FLinearColor::Black, Disc = FLinearColor::Black;
-    FLinearColor Stars = FLinearColor::Black, Moon = FLinearColor::Black;
-    bool Any() const { const FLinearColor All = Sun + Belt + High + Halo + Disc + Stars + Moon; return FMath::Max3(All.R, All.G, All.B) > .002f; }
+    FLinearColor Stars = FLinearColor::Black, Moon = FLinearColor::Black, Clouds = FLinearColor::Black;
+    bool Any() const { const FLinearColor All = Sun + Belt + High + Halo + Disc + Stars + Moon + Clouds; return FMath::Max3(All.R, All.G, All.B) > .002f; }
     float SunYaw = 0.f, SunUp = 0.f;            // where the sun is seen, in degrees; its light may come from a little higher
 };
 

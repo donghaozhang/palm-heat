@@ -10,7 +10,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
-static_assert(int32(EPalmErrand::Num) == 10, "The names, the lines and the times below go by the order of the errands.");
+static_assert(int32(EPalmErrand::Num) == 12, "The names, the lines and the times below go by the order of the errands.");
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmAutoDay, Log, All);
 
@@ -33,6 +33,8 @@ const APalmPed* NearestOne(const AGulfCharacter& Hero, double Within, TFunctionR
 }
 
 const APalmPed* Seller(const AGulfCharacter& Hero) { return NearestOne(Hero, 15000., [](const APalmPed& Ped) { return Ped.GetRole() == EPalmRole::Vendor; }); }
+
+const APalmPed* Player(const AGulfCharacter& Hero) { return NearestOne(Hero, 20000., [](const APalmPed& Ped) { return Ped.GetRole() == EPalmRole::Musician; }); }
 
 // Every fifth resident comes along when he is asked (APalmPed::Speak).
 const APalmPed* Companion(const AGulfCharacter& Hero)
@@ -81,7 +83,7 @@ float Wet(const AGulfCharacter& Hero)
 
 const TCHAR* FPalmAutoDay::Name(EPalmErrand What)
 {
-    static const TCHAR* const Names[] = {TEXT("beach"), TEXT("sunset"), TEXT("cone"), TEXT("friend"), TEXT("sights"), TEXT("coins"), TEXT("fares"), TEXT("cruise"), TEXT("robbing"), TEXT("mischief"), TEXT("nothing")};
+    static const TCHAR* const Names[] = {TEXT("beach"), TEXT("sunset"), TEXT("cone"), TEXT("friend"), TEXT("sights"), TEXT("coins"), TEXT("music"), TEXT("fares"), TEXT("cruise"), TEXT("race"), TEXT("robbing"), TEXT("mischief"), TEXT("nothing")};
     return Names[int32(What)];
 }
 
@@ -94,7 +96,7 @@ bool FPalmAutoDay::Named(const FString& Text, EPalmErrand& Out)
 const TCHAR* FPalmAutoDay::Line(EPalmErrand What)
 {
     static const TCHAR* const Lines[] = {TEXT("A walk on the beach"), TEXT("Down to the water for the sunset"), TEXT("Ice cream first"), TEXT("Nobody likes to walk alone"), TEXT("What a town"),
-        TEXT("There is some money lying about"), TEXT("Low on cash  ·  time to give some lifts"), TEXT("A drive round town"), TEXT("That car will do"), TEXT("It is too quiet here"), TEXT("")};
+        TEXT("There is some money lying about"), TEXT("Somebody plays over there"), TEXT("Low on cash  ·  time to give some lifts"), TEXT("A drive round town"), TEXT("Something fast today"), TEXT("That car will do"), TEXT("It is too quiet here"), TEXT("")};
     return Lines[int32(What)];
 }
 
@@ -144,7 +146,16 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
             break;
         }
         case EPalmErrand::Fares: Base = 25. + (Hero.GetCash() < 80 ? 30. : 0.); break;
+        case EPalmErrand::Music:
+        {
+            const APalmPed* const Ped = bStreet ? Player(Hero) : nullptr;
+            if (!Ped) continue;
+            Away = FVector::Dist2D(P, Ped->GetActorLocation());
+            Base = 26. + (bNight ? 8. : 0.);
+            break;
+        }
         case EPalmErrand::Cruise: Base = 20.; break;
+        case EPalmErrand::Race: if (!bRaces) continue; Base = 18. + (Calm > 0 ? 10. : 0.); break;
         case EPalmErrand::Trouble: if (Hero.GetRockets() <= 0) continue; [[fallthrough]];
         case EPalmErrand::Rob:
             if (!bTrouble || Calm < 2 || Hero.GetHealth() < 70.f) continue;     // two quiet things at least between them
@@ -178,9 +189,9 @@ void FPalmAutoDay::Begin(EPalmErrand Which, const AGulfCharacter& Hero, double C
     bReady = bAsked = bTapped = false;
     BeganAt = ActAt = Clock;
     Start = Hero.GetActorLocation();
-    Whom = What == EPalmErrand::Cone ? Seller(Hero) : What == EPalmErrand::Friend ? Companion(Hero) : nullptr;
+    Whom = What == EPalmErrand::Cone ? Seller(Hero) : What == EPalmErrand::Friend ? Companion(Hero) : What == EPalmErrand::Music ? Player(Hero) : nullptr;
     if (const APalmPickup* const Pickup = What == EPalmErrand::Coins ? Lying(Hero) : nullptr) Mark = Pickup->GetActorLocation();
-    else if (What == EPalmErrand::Coins || ((What == EPalmErrand::Cone || What == EPalmErrand::Friend) && !Whom.IsValid())) Give(Clock, TEXT("there is none"));
+    else if (What == EPalmErrand::Coins || ((What == EPalmErrand::Cone || What == EPalmErrand::Friend || What == EPalmErrand::Music) && !Whom.IsValid())) Give(Clock, TEXT("there is none"));
 }
 
 // Over the net as near as it goes, if that is not where he stands already.
@@ -261,7 +272,12 @@ bool FPalmAutoDay::Plan(const AGulfCharacter& Hero, const FPalmAutoNet& Net)
     {
         if (!Seaside(Hero, Net)) return false;
         const FRotator Sun = Sunwards(Hero.GetWorld());
-        Stands(Sun + FRotator(-4., -8., 0.), Sun + FRotator(6., 2., 0.), FMath::FRandRange(9.f, 14.f));
+        Stands(Sun + FRotator(-4., -8., 0.), Sun + FRotator(6., 2., 0.), bStreet ? FMath::FRandRange(6.f, 9.f) : FMath::FRandRange(9.f, 14.f));
+        if (bStreet)            // one picture to keep
+        {
+            Stands(Sun, Sun, 6.4f);
+            Acts.Last().Pose = EPalmPose::Photo;
+        }
         return true;
     }
     case EPalmErrand::Cone:
@@ -269,6 +285,17 @@ bool FPalmAutoDay::Plan(const AGulfCharacter& Hero, const FPalmAutoNet& Net)
         GoTo(Hero, Net, Whom->GetActorLocation());
         Acts.Add({EAct::Buys});
         return true;
+    case EPalmErrand::Music:
+    {
+        if (!Whom.IsValid()) return false;
+        GoTo(Hero, Net, Whom->GetActorLocation());
+        // Before him, where he looks, and not so near that he has to stop.
+        FAct Near{EAct::Direct, INDEX_NONE, Whom->GetActorLocation() + Whom->GetActorForwardVector().GetSafeNormal2D() * 330.};
+        Near.bSlow = Near.bSoft = true;
+        Acts.Add(Near);
+        Acts.Add({EAct::Listens});
+        return true;
+    }
     case EPalmErrand::Friend:
         if (!Whom.IsValid()) return false;
         GoTo(Hero, Net, Whom->GetActorLocation());
@@ -370,7 +397,7 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
         Wish.bGo = Way.Next(Hero, Net, Clock, Wish.To);
         if (!Wish.bGo) { Turn(Clock); break; }
         Wish.bSlow = Act.bSlow || (Now + 1 < Acts.Num() && Acts[Now + 1].Do != EAct::Direct && Way.Left(Net, P) < 1200.);      // he does not run up to people
-        Wish.bGreets = What != EPalmErrand::Friend && What != EPalmErrand::Cone;
+        Wish.bGreets = What != EPalmErrand::Friend && What != EPalmErrand::Cone && What != EPalmErrand::Music;
         if (Clock - ActAt > Limit) Late();
         break;
     case EAct::Direct:
@@ -392,6 +419,8 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
     {
         const double U = FMath::SmoothStep(0., 1., Spent / FMath::Max(1.f, Act.Seconds));
         Wish.bLook = true;
+        Wish.Pose = Act.Pose;
+        if (Act.Pose == EPalmPose::Photo) Wish.Prop = EPalmProp::Camera;
         Wish.Look = FRotator(FMath::Lerp(Act.From.Pitch, Act.To.Pitch, U), Act.From.Yaw + FMath::FindDeltaAngleDegrees(Act.From.Yaw, Act.To.Yaw) * U, 0.);
         if (Spent > Act.Seconds + 1.) Turn(Clock);
         break;
@@ -416,7 +445,25 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
         Street.From = FRotator(8., Up.Yaw + 40., 0.);
         Street.To = FRotator(-4., Up.Yaw + 100., 0.);
         Street.Seconds = 3.5f;
-        Acts.Add(Street);           // Act is no longer good after this
+        if (bStreet)
+        {
+            FAct Picture{EAct::Stands};
+            Picture.From = Picture.To = FRotator(FMath::Min(Up.Pitch, 20.), Up.Yaw, 0.);
+            Picture.Seconds = 6.4f;
+            Picture.Pose = EPalmPose::Photo;
+            Acts.Add(Picture);      // Act is no longer good after this
+        }
+        Acts.Add(Street);           // nor after this
+        break;
+    }
+    case EAct::Listens:
+    {
+        const APalmPed* const Ped = Whom.Get();
+        if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || FVector::Dist2D(P, Ped->GetActorLocation()) > 1100.) { Give(Clock, TEXT("nobody plays")); break; }
+        Face(Ped->GetActorLocation());
+        if (!bTapped && Spent > 1.6) { Wish.Tap = EKeys::T; bTapped = true; }
+        if (Spent > 5.) Wish.Pose = Spent > 11. ? EPalmPose::Clap : EPalmPose::Crossed;
+        if (Spent > 15.) Turn(Clock);
         break;
     }
     case EAct::Meets:

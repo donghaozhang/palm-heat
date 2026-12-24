@@ -27,6 +27,8 @@ TAutoConsoleVariable<int32> CVarBars(TEXT("palm.Lens.Bars"), 1, TEXT("1 = the fi
 TAutoConsoleVariable<int32> CVarSlow(TEXT("palm.Lens.Slow"), 1, TEXT("0 = time never slows down for the picture. 1 = only in the film pictures. 2 = in the player's own view, too."));
 TAutoConsoleVariable<int32> CVarRumble(TEXT("palm.Lens.Rumble"), 1, TEXT("1 = after a blast or when a house comes down the picture shakes for a while, less the further off it is. 0 = it does not."));
 
+TAutoConsoleVariable<int32> CVarAtOnce(TEXT("palm.Lens.AtOnce"), 1, TEXT("1 = the first frame after a cut has the bars, the light and the focus of its picture already, and the first of his own view has none of them. 0 = they come and go one frame later."));
+
 TAutoConsoleVariable<float> CVarGrade(TEXT("palm.Lens.Grade"), 1.f, TEXT("How much more colour and contrast the film pictures have than the player's own view: warm light, cool shade, darker corners. 0 = the same as his."));
 
 constexpr float Sensor = 24.576f;       // the engine's own, in millimetres
@@ -218,12 +220,45 @@ void UPalmLens::Wish(const FPalmLensLook& To)
     }
     Look = To;
     LookFrame = GFrameCounter;
+    if (bNew) AtOnce();
 }
 
 void UPalmLens::Cut()
 {
     LookFrame = 0;
     bSnap = true;
+    AtOnce();
+}
+
+bool UPalmLens::IsAway(const APlayerController* PC) const
+{
+    const APalmController* const Palm = Cast<APalmController>(PC);
+    return CVarLens.GetValueOnGameThread() == 0 || !PC || GetWorld()->IsPaused() || (Palm && Palm->GetScreen() != EPalmScreen::Playing) || UPalmMapStage::Cover(GetWorld()) > 0.f;
+}
+
+void UPalmLens::Works(const APlayerController* PC)
+{
+    const bool bOn = CVarLens.GetValueOnGameThread() != 0;
+    bool bWork = bOn && (HasLook() || Clock < IrisAt + IrisLasts);
+    for (const FQuake& Each : Quakes) bWork |= bOn && Clock < Each.At + Each.Lasts * 5. + .3;
+    APlayerCameraManager* const Manager = PC ? PC->PlayerCameraManager.Get() : nullptr;
+    if (!Manager) return;
+    if (bWork && !Modifier.IsValid()) Modifier = Cast<UPalmLensModifier>(Manager->AddNewCameraModifier(UPalmLensModifier::StaticClass()));
+    if (UPalmLensModifier* const Its = Modifier.Get(); Its && Its->IsDisabled() == bWork)
+    {
+        if (bWork) Its->EnableModifier(); else Its->DisableModifier(true);
+    }
+}
+
+// Whoever cuts does it after this has had its turn in the frame, and before the engine asks for the camera. Without this the first frame of every picture was
+// as high and as pale as his own view.
+void UPalmLens::AtOnce()
+{
+    if (CVarAtOnce.GetValueOnGameThread() == 0) return;
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    TGuardValue<float> Still(Step, 0.f);            // a fade has had its step in this frame
+    Works(PC);
+    Draw(IsAway(PC));
 }
 
 void UPalmLens::Rumble(const FVector& Where, float Power, float Lasts)
@@ -302,11 +337,9 @@ void UPalmLens::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     UWorld* const World = GetWorld();
     APlayerController* const PC = World->GetFirstPlayerController();
-    const APalmController* const Palm = Cast<APalmController>(PC);
-    const bool bOn = CVarLens.GetValueOnGameThread() != 0, bPaused = World->IsPaused();
     Step = float(FMath::Min(FApp::GetDeltaTime(), .1));
-    if (!bPaused) Clock += Step;
-    const bool bAway = !bOn || !PC || bPaused || (Palm && Palm->GetScreen() != EPalmScreen::Playing) || UPalmMapStage::Cover(World) > 0.f;     // a page or the curtain is before the picture
+    if (!World->IsPaused()) Clock += Step;
+    const bool bAway = IsAway(PC);
 
     PalmCity::Since(World, Seen, [this](const FPalmEvent& E)
     {
@@ -323,17 +356,7 @@ void UPalmLens::Tick(float DeltaTime)
     else Focus = HasLook() ? Look.FocusCm : 0.f;
     Gain += ((HasLook() ? FMath::Clamp(Look.Gain, .5f, 2.f) : 1.f) - Gain) * (1.f - FMath::Exp(-1.6f * Step));     // as an eye gets used to it
 
-    // The modifier works only while there is something to do.
-    bool bWork = bOn && (HasLook() || Clock < IrisAt + IrisLasts);
-    for (const FQuake& Each : Quakes) bWork |= bOn && Clock < Each.At + Each.Lasts * 5. + .3;
-    if (APlayerCameraManager* const Manager = PC ? PC->PlayerCameraManager.Get() : nullptr)
-    {
-        if (bWork && !Modifier.IsValid()) Modifier = Cast<UPalmLensModifier>(Manager->AddNewCameraModifier(UPalmLensModifier::StaticClass()));
-        if (UPalmLensModifier* const Its = Modifier.Get(); Its && Its->IsDisabled() == bWork)
-        {
-            if (bWork) Its->EnableModifier(); else Its->DisableModifier(true);
-        }
-    }
+    Works(PC);
     Draw(bAway);
 }
 

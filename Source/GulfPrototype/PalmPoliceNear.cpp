@@ -65,7 +65,8 @@ FAutoConsoleVariableRef CVarPalmPoliceNear(TEXT("palm.PoliceNear"), GPalmPoliceN
     TEXT("POLICE-NEAR: 1 = after a shot one patrol car is put on a lane 70 to 90 m from him where his camera does not look, its bar flashes while it answers, and it follows a car he drives at up to 95 km/h, 12 to 25 m behind; 0 = as before."));
 
 float GPalmPoliceNearLamp = 1.f, GPalmPoliceNearLight = 1.f, GPalmPoliceNearBar = 1.f, GPalmPoliceNearHead = 1.f;
-int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1;
+int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1, GPalmPoliceRow = 1;
+FAutoConsoleVariableRef CVarPalmPoliceRow(TEXT("palm.Police.Row"), GPalmPoliceRow, TEXT("0: a police car on a call waits behind those who stand at a red light until they drive on (as before)"));
 float GPalmPoliceNightShare = .6f;
 FAutoConsoleVariableRef CVarPalmPoliceDim(TEXT("palm.Police.Dim"), GPalmPoliceDim, TEXT("0: the bar and the lamps of a police car on a call are as bright at night as in the evening (as before)"));
 FAutoConsoleVariableRef CVarPalmPoliceNightShare(TEXT("palm.Police.Dim.Night"), GPalmPoliceNightShare, TEXT("What is left at night of the glow a police car's bar and lamps have in the evening, 0 to 1. The light they throw on the street stays"));
@@ -1220,6 +1221,8 @@ bool FPalmPoliceNear::LaneAlong(const FVector& Here, const FVector& Heading, FVe
     return true;
 }
 
+bool FPalmPoliceNear::Rows() { return MayBack() && GPalmPoliceRow != 0; }
+
 bool FPalmPoliceNear::AtRed(const APalmVehicle& W)
 {
     if (!ClipPolice::GLive || !PalmBeachTraffic::Active() || FMath::Abs(W.Speed) > 500.f) return false;
@@ -1364,8 +1367,8 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
     }
 
     // Past a slow car while it rolls. One that has come to a stand behind it is Round's (PalmPoliceRound.cpp), and as long as that is at it nothing here steers.
-    const bool bRows = MayBack();
-    if (bCars && !Swat(V) && !(bRows && GoesRound(V)))
+    const bool bRows = Rows();
+    if (bCars && !Swat(V) && !(bRows && (GoesRound(V) || FPalmPoliceCrew::Stays(V))))
     {
         static TWeakObjectPtr<const APalmVehicle> Passing;
         static TWeakObjectPtr<const APalmVehicle> PassingBy;

@@ -18,6 +18,9 @@ namespace PalmPoliceLook
 
     void Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32 Preset, int32 Body);
 
+    /** Dresses everybody again who is in uniform here, for a switch was turned. How many. */
+    int32 Anew();
+
     void RosterDone();
 
     void Reset();

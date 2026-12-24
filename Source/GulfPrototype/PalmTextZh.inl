@@ -148,6 +148,8 @@
     {TEXT("They saw me  ·  move"), TEXT("被看见了  ·  换地方")},
     {TEXT("Clear"), TEXT("没事了")},
     {TEXT("No way out  ·  fight"), TEXT("跑不掉了  ·  打")},
+    {TEXT("Somebody plays over there"), TEXT("那边有人弹琴")},
+    {TEXT("Something fast today"), TEXT("今天开辆快的")},
     {TEXT("Stop right there!"), TEXT("站住！")},
     {TEXT("Police! Don't move!"), TEXT("警察！别动！")},
     {TEXT("Drop the gun!"), TEXT("放下枪！")},

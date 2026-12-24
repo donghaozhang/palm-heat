@@ -246,6 +246,9 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
         UPlayerInput::AddEngineDefinedAxisMapping(FInputAxisKeyMapping("GulfForward", EKeys::S,-1));
         UPlayerInput::AddEngineDefinedAxisMapping(FInputAxisKeyMapping("GulfRight", EKeys::D, 1));
         UPlayerInput::AddEngineDefinedAxisMapping(FInputAxisKeyMapping("GulfRight", EKeys::A,-1));
+        // The left stick of a gamepad: he walks and drives with it by degrees.
+        UPlayerInput::AddEngineDefinedAxisMapping(FInputAxisKeyMapping("GulfForward", EKeys::Gamepad_LeftY, 1));
+        UPlayerInput::AddEngineDefinedAxisMapping(FInputAxisKeyMapping("GulfRight", EKeys::Gamepad_LeftX, 1));
         bAxes = true;
     }
     // Letting go counts while the game is paused too: the engine does not send the missed release afterwards.

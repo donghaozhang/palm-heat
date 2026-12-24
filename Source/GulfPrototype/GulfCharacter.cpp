@@ -6,6 +6,7 @@
 #include "PalmWantedNow.h"
 #include "PalmAction.h"
 #include "PalmClips.h"
+#include "PalmFootGround.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMap.h"
 
@@ -1262,6 +1263,7 @@ void AGulfCharacter::EndFire() { bFiring=false; }
 void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 {
     Super::CalcCamera(DeltaTime, View);
+    FPalmStepView::Apply(*this, DeltaTime, View.Location);
     if (LauncherFireTime < 0. || GetEquippedSlot() != 6) return;
     const double T = GetWorld()->GetTimeSeconds() - LauncherFireTime;
     const double Kick = FMath::SmoothStep(0., .085, T) * (1. - FMath::SmoothStep(.10, .34, T));

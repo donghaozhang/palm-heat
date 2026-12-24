@@ -31,7 +31,7 @@ TAutoConsoleVariable<float> CVarPalmSkinLight(TEXT("palm.Skin.Light"), 1.f,
 TAutoConsoleVariable<float> CVarPalmSkinWet(TEXT("palm.Skin.Wet"), -1.f,
     TEXT("Below 0: people get wet in the rain and dry again. 0 to 1: that wet, always."));
 
-constexpr int32 PalmHairKinds = PalmPaint::HairKinds, PalmEyeKinds = PalmPaint::EyeKinds;
+constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
 // The hair of the roster is made of strips, and each maker laid his strips out on the picture in his own way. Who has which at which place of his figure:
 // F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men. Braids are not among them and keep what they have.
@@ -114,7 +114,7 @@ const TCHAR* const PalmNotCloth[] = { TEXT("glasses"), TEXT("headphones"), TEXT(
 
 struct UPalmSkin::FRead
 {
-    PalmPicture::FSizes Cover[PalmHairKinds], Shade[PalmHairKinds], Slope, Eyes[PalmEyeKinds], Shirt;
+    PalmPicture::FSizes Cover[PalmSkinHairs], Shade[PalmSkinHairs], Slope, Eyes[PalmSkinEyes], Shirt;
     double Ms = 0.;
 };
 
@@ -137,7 +137,7 @@ void UPalmSkin::Ask()
     {
         const double From = FPlatformTime::Seconds();
         TSharedPtr<FRead> Into = MakeShared<FRead>();
-        ParallelFor(PalmHairKinds, [&Into](int32 K)
+        ParallelFor(PalmSkinHairs, [&Into](int32 K)
         {
             constexpr int32 W = PalmPaint::HairSize, H = W;
             const bool bLean = K == PalmPaint::HairFull;        // one picture of leaning hairs is enough for all
@@ -163,7 +163,7 @@ void UPalmSkin::Ask()
             if (bLean) PalmPicture::Shrink(MoveTemp(Lean), W, H / 2, PalmPicture::EUse::Data, Into->Slope);
         });
         TArray<FColor> Dots;
-        for (int32 K = 0; K < PalmEyeKinds; ++K)
+        for (int32 K = 0; K < PalmSkinEyes; ++K)
         {
             PalmPaint::Eye(PalmPaint::EEye(K), Dots);
             PalmPicture::Shrink(MoveTemp(Dots), PalmPaint::EyeSize, PalmPaint::EyeSize, PalmPicture::EUse::Colour, Into->Eyes[K]);
@@ -196,22 +196,22 @@ bool UPalmSkin::Hang()
         SkinBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PH/Chars/Mat/M_PH_Skin.M_PH_Skin"));
         EyeBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PH/Chars/Mat/M_PH_Eye.M_PH_Eye"));
         ClothBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Hero/M_HeroB_Cloth.M_HeroB_Cloth"));
-        Cover.SetNum(PalmHairKinds);
-        Shade.SetNum(PalmHairKinds);
-        Eyes.SetNum(PalmEyeKinds);
+        Cover.SetNum(PalmSkinHairs);
+        Shade.SetNum(PalmSkinHairs);
+        Eyes.SetNum(PalmSkinEyes);
     }
     const int32 K = Hung++;
-    if (K < PalmHairKinds) Cover[K] = PalmPicture::Make(Got->Cover[K]);
-    else if (K < PalmHairKinds * 2) Shade[K - PalmHairKinds] = PalmPicture::Make(Got->Shade[K - PalmHairKinds]);
-    else if (K == PalmHairKinds * 2) Slope = PalmPicture::Make(Got->Slope);
-    else if (K <= PalmHairKinds * 2 + PalmEyeKinds) Eyes[K - PalmHairKinds * 2 - 1] = PalmPicture::Make(Got->Eyes[K - PalmHairKinds * 2 - 1]);
-    else if (K == PalmHairKinds * 2 + PalmEyeKinds + 1) Shirt = PalmPicture::Make(Got->Shirt);
+    if (K < PalmSkinHairs) Cover[K] = PalmPicture::Make(Got->Cover[K]);
+    else if (K < PalmSkinHairs * 2) Shade[K - PalmSkinHairs] = PalmPicture::Make(Got->Shade[K - PalmSkinHairs]);
+    else if (K == PalmSkinHairs * 2) Slope = PalmPicture::Make(Got->Slope);
+    else if (K <= PalmSkinHairs * 2 + PalmSkinEyes) Eyes[K - PalmSkinHairs * 2 - 1] = PalmPicture::Make(Got->Eyes[K - PalmSkinHairs * 2 - 1]);
+    else if (K == PalmSkinHairs * 2 + PalmSkinEyes + 1) Shirt = PalmPicture::Make(Got->Shirt);
     else
     {
         int32 Pictures = Slope ? 1 : 0;
         for (const TArray<TObjectPtr<UTexture2D>>* const Some : { &Cover, &Shade, &Eyes }) for (const TObjectPtr<UTexture2D>& Each : *Some) Pictures += Each ? 1 : 0;
         UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready pictures=%d of %d shirt=%d drawn_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
-            Pictures, PalmHairKinds * 2 + PalmEyeKinds + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
+            Pictures, PalmSkinHairs * 2 + PalmSkinEyes + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
         Got.Reset();
         return true;
     }

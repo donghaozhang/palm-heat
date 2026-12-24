@@ -309,6 +309,7 @@ private:
                 PC.SetViewTarget(Camera);
                 Fixed = Camera;
             }
+            if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();        // else the first picture of the new place is smeared
         }
         else if (Step.What == TEXT("go"))
         {

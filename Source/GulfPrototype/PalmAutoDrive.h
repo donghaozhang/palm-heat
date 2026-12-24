@@ -31,8 +31,6 @@ public:
     bool bRaces = false;
     /** A street to do that in: a long way straight on, hardly a car on it, and the light at the end not red by the time he is there. */
     bool MayRace(const APalmVehicle& Car) const;
-    /** He waits for a light, or in a row before one. */
-    bool WaitsForLight() const { return bLight; }
     /** Enough of this car. */
     void Quit() { Fails = 5; }
 

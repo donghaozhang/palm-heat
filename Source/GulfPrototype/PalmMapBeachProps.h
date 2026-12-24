@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Engine/TimerHandle.h"
+#include "Templates/Function.h"
 #include "PalmMapBeachProps.generated.h"
 
 class AActor;
@@ -27,6 +28,9 @@ struct FPalmBeachPropRow
     int32 Start = 0;
 
 };
+
+/** A piece of the street has come loose and is a body now, whoever or whatever did it. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FPalmBeachLoose, AStaticMeshActor*);
 
 struct FPalmBeachPropStanding
 {
@@ -95,6 +99,7 @@ private:
     TWeakObjectPtr<const AActor> LastGiveBy;
     int32 LyingKnocked = 0, LyingPassed = 0, PacedByWeight = 0, InsideGiven = 0;
     bool bInside = false;
+    FPalmBeachLoose OnLoose;
 };
 
 struct FPalmBeachProps
@@ -109,6 +114,15 @@ struct FPalmBeachProps
     static void StandingNear(UWorld* World, const FVector& Where, double ReachCm, TArray<FPalmBeachPropStanding>& Out, TArray<UPrimitiveComponent*>& NoShield);
 
     static AStaticMeshActor* Loosen(UWorld* World, const FPalmBeachPropStanding& Piece);
+
+    /** What somebody on foot can move of it: the piece he ran into, or the one it lies on. No parasol, nothing that is screwed down, nothing heavier than that, nothing that is loose
+        already. Null: he does not. Row: what it is, in any case. */
+    static UStaticMeshComponent* Movable(const UWorld* World, UStaticMeshComponent* Met, float MostKg, const FPalmBeachPropRow*& Row);
+    /** It becomes a body, and what stands on it becomes others. The piece itself is the first of them; none of them moves yet. */
+    static bool LoosenAll(UWorld* World, UStaticMeshComponent* Part, TArray<AStaticMeshActor*>& Bodies);
+    /** Every piece of the table that is in the world, unless there are as many as were known already. How many there are. */
+    static int32 Each(UWorld* World, int32 Known, TFunctionRef<void(UStaticMeshComponent&, const FPalmBeachPropRow&)> Do);
+    static FPalmBeachLoose* Loosened(const UWorld* World);
 
     static bool Owns(const AStaticMeshActor* Body);
     static bool HomeOf(const AStaticMeshActor* Body, FTransform& Home, FBoxSphereBounds& Local);

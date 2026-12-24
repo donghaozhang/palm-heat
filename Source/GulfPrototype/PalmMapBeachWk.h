@@ -45,8 +45,14 @@ namespace PalmBeachWalk
     int32 StripCount();
     bool Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf, bool& bOutSand);
 
+    // Every free strip that comes nearer to a place than so many cm: its ends and its nearest point on the ground, half of its width, and how far away it is.
+    struct FStretch { int32 Id = 0; FVector From = FVector::ZeroVector, To = FVector::ZeroVector, Near = FVector::ZeroVector; double Half = 0., Away = 0.; };
+    void Stretches(const FVector& At, double Most, TArray<FStretch, TInlineAllocator<16>>& Out);
+
     // One of the people who walk far off, where the player does not look, goes on from this place on the ground instead, a woman for a woman if there is one. False: nobody can, or the place is not free.
     bool TakeOver(UWorld* World, const FVector& Ground, const FVector& Way, bool bWoman);
+    // The same, but asked before the figure is near: everybody who is out of sight is looked at, a woman comes for a woman and the clothes should be of that colour. bAny: somebody rather than nobody.
+    bool StandIn(UWorld* World, const FVector& Ground, const FVector& Way, bool bWoman, const FLinearColor& Cloth, bool bAny);
 
     // How fast he goes, and where to. A car is moved without a movement component, so only the car itself knows.
     FVector Going(const APawn& Him);

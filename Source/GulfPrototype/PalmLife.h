@@ -160,6 +160,8 @@ private:
     FVector FilmAt = FVector::ZeroVector;
     FDelegateHandle LevelAdded;
     FVector Eyes = FVector::ZeroVector;
+    FVector Gaze = FVector::ForwardVector;      // where the picture looks, and the cosine to its left and right edge
+    double GazeEdge = 0.;
     double NextThought = 0., NextSeat = 0., NextWord = 0., NextGuest = 0., FilmBegan = 0.;
     int32 ActorAt = 0, Quarter = 0, Turn = 0, Invited = 0, Waiters = 0, NoRoom = 0;
     bool bAwake = false, bSeatsSaid = false, bShopTried = false, bHeights = false;
@@ -170,6 +172,7 @@ private:
     void AddSeat(UStaticMeshComponent& Part, const FTransform& Where, int32 Kind);
     bool Check(FSeat& Seat) const;
     bool MayAppear(const FSeat& Seat) const;
+    bool InPicture(const FVector& At) const { return FVector::DotProduct((At - Eyes).GetSafeNormal2D(), Gaze) > GazeEdge && FVector::DistSquared2D(At, Eyes) > FMath::Square(350.); }      // walls do not count, nor who would fill it
     bool Stands(const FSeat& Seat) const;
     int32 Mates(int32 Seat) const;
     int32 BestSeat(const FVector& At, const FVector& Ahead, double Least, double Most, const TArray<int32, TInlineAllocator<16>>& Not, int32 Bench = INDEX_NONE) const;     // Least from At, Most from Ahead. Bench: 1 only benches, 0 only chairs

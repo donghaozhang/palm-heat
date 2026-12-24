@@ -173,8 +173,9 @@ void UPalmSquad::Torches(float DeltaSeconds)
         const double Away = ToCamera.Size(), Facing = Eye | T.Way;
         const float On = T.Share * Gain * float(1. - FMath::SmoothStep(.75, 1., Away / SeenFrom));
         const float Blinds = FMath::Pow(float(FMath::Clamp(Facing, 0., 1.)), 6.f);
-        const double Size = FMath::Lerp(14., 60., double(Blinds)) * FMath::Clamp(Away / 1500., 1., 2.5);
-        Show(I * Parts + Glare, On * FMath::Lerp(.35f, 3.f, Blinds) * (Facing > -.35 ? 1.f : 0.f), FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + T.Way * 5., FVector(Size / 100.)));
+        // Smaller than a head even from the front, or he has a white ball for a face. The bloom of the picture makes it wide enough.
+        const double Size = FMath::Lerp(9., 24., double(Blinds)) * FMath::Clamp(Away / 1800., 1., 2.2);
+        Show(I * Parts + Glare, On * FMath::Lerp(.25f, 1.1f, Blinds) * float(FMath::Clamp((Facing + .5) * 4., 0., 1.)), FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + T.Way * 5., FVector(Size / 100.)));
 
         // The beam turns round itself to the camera; from its end one sees none, only the glare.
         const double Long = FMath::Min(BeamLong, T.bFalls ? FVector::Dist(At, T.Falls) : BeamLong);

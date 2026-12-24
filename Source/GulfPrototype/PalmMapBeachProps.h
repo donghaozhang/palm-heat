@@ -77,6 +77,7 @@ private:
     void Begin();
     void FindPieces();
     void LookEarly();
+    void Fold();
     UStaticMeshComponent* CarrierOf(const UStaticMeshComponent* Part) const;
     void OnTop(const UStaticMeshComponent* Carrier, TArray<UStaticMeshComponent*>& Riders, TArray<UStaticMeshComponent*>& Standing, int32 Depth) const;
     AStaticMeshActor* Loosen(UStaticMeshComponent* Part, const FPalmBeachPropRow& Row, bool bTakeWhatStandsOnIt, TArray<AStaticMeshActor*>* Others);

@@ -155,7 +155,7 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROUND ends unit=%s id=%s why=%s at=(%.0f,%.0f) after=%.1f again=%d t=%.2f"), *V.GetName(), *V.ModelId, Why, Here.X, Here.Y, Now - R.Since, R.Again, Now);
         // It may stand beside others still, who drive off by now, or be over the line of a light.
-        if (R.Stage == FWayRound::Passes && !Swat(V)) TakeCare(V, 4.);
+        if (R.Stage == FWayRound::Passes && Rows() && !Swat(V)) TakeCare(V, 4.);
         R.Stage = FWayRound::Waits;
         R.StoodSince = -1.;
         R.RestUntil = Now + Rest;
@@ -168,7 +168,7 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
         if (!By || Mine->Pace < 150.f || Want > 60.f || FMath::Abs(V.Speed) > 60.f || By->Road.Velocity.Size2D() > 60. || Now < R.StoodSince) { R.StoodSince = -1.; return false; }
         if (R.StoodSince < 0.) R.StoodSince = Now;
         // Whoever waits at a light does so for a while; anybody else in the traffic may drive on in a moment.
-        if (Now - R.StoodSince < (By->IsInTraffic() ? AtRed(*By) ? .5 : 2.2 : 1.2) || (Now < R.RestUntil && R.RestUntil < Now + 20.)) return false;
+        if (Now - R.StoodSince < (By->IsInTraffic() ? Rows() && AtRed(*By) ? .5 : 2.2 : 1.2) || (Now < R.RestUntil && R.RestUntil < Now + 20.)) return false;
 
         // The street's own direction, not that of the car, which may stand askew by now.
         R.Way = Fwd;
@@ -192,13 +192,13 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
         const double Near = Row.At - Row.Long;
         double Far = Row.At + Row.Long;
         int32 Many = 1;
-        for (bool bMore = true; bMore && Many < 9;)
+        for (bool bMore = Rows(); bMore && Many < 9;)
         {
             bMore = false;
             for (const FOther& One : Others)
                 if (FMath::Abs(One.Goes) < 100. && FMath::Abs(One.Aside - Row.Aside) < 160. && One.At > Row.At && One.At - One.Long < Far + 700. && One.At + One.Long > Far + 1.) { Far = One.At + One.Long; ++Many; bMore = true; }
         }
-        const double Past = Far + 2. * Me.Half.X + 150., Clear = FMath::Max(4000., Past + 2000.);      // so far nobody may come
+        const double Past = Far + 2. * Me.Half.X + 150., Clear = Many > 1 ? FMath::Max(4000., Past + 2000.) : 4000.;      // so far nobody may come
         struct FGap { double Aside, Cost; };
         TArray<FGap, TInlineAllocator<32>> Gaps;
         for (const FOther& One : Others)

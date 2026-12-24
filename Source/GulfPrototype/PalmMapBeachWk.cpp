@@ -147,6 +147,7 @@ struct FKnown
     float Extent = 0.f, Travel = 0.f;
     double NextLook = 0.;
     double Came = -1.e6;            // when he took the place of a far figure
+    int8 Woman = -1;                // 1 or 0, once somebody has asked and the clothes were there
     bool bOffSand = false;          // his place is the beach, but the night has brought him to the pavement
 };
 TArray<FKnown> GKnown;
@@ -1184,11 +1185,18 @@ APalmPed* PalmBeachWalk::StandIn(UWorld* World, const FVector& Ground, const FVe
     if (Extent <= 0.) for (const FMark& M : Marks) bSand |= M.Kind == Sand && FVector::DistSquared2D(FVector(M.X, M.Y, 0.), Ground) < FMath::Square(400.);
     if (bSand) Extent = ExtentFor(EPalmRole::Beachgoer, 0);
     if (Extent <= 0.) return nullptr;
-    const auto Woman = [](const APalmPed& Ped)
+    const auto Woman = [](FKnown& K, const APalmPed& Ped)
     {
+        if (K.Woman >= 0) return K.Woman != 0;
+        bool bWears = false, bHers = false;
         for (const USceneComponent* const Part : Ped.GetMesh()->GetAttachChildren())
-            if (const USkeletalMeshComponent* const Worn = Cast<USkeletalMeshComponent>(Part); Worn && Worn->GetSkeletalMeshAsset() && Worn->GetSkeletalMeshAsset()->GetPathName().Contains(TEXT("/Female/"))) return true;
-        return false;
+            if (const USkeletalMeshComponent* const Worn = Cast<USkeletalMeshComponent>(Part); Worn && Worn->GetSkeletalMeshAsset())
+            {
+                bWears = true;
+                bHers |= Worn->GetSkeletalMeshAsset()->GetPathName().Contains(TEXT("/Female/"));
+            }
+        if (bWears) K.Woman = bHers ? 1 : 0;
+        return bHers;
     };
     // The farthest first, and of those a woman for a woman; eight are looked for, and the place itself only when somebody can come. Who is a few dots high himself is not missed.
     const bool bDots = Fov > 50.f && !PalmCity::Now(World).bFilmed;
@@ -1200,7 +1208,7 @@ APalmPed* PalmBeachWalk::StandIn(UWorld* World, const FVector& Ground, const FVe
         if (!Ped || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Beachgoer) || !Ped->MayAsk()) continue;
         const double Far = FVector::Dist2D(Ped->GetActorLocation(), Eye);
         if (Far < Away || FVector::DistSquared2D(Ped->GetActorLocation(), Ground) < FMath::Square(1500.)) continue;
-        const bool bSame = Woman(*Ped) == bWoman;
+        const bool bSame = Woman(K, *Ped) == bWoman;
         if (bSame || bAny) May.Add({&K, Far, bSame});
     }
     May.Sort([](const FMay& One, const FMay& Other) { return One.bSame != Other.bSame ? One.bSame : One.Far > Other.Far; });

@@ -142,6 +142,10 @@ private:
     };
 
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;     // the shapes and paints of the shop
+    UPROPERTY(Transient) TObjectPtr<AActor> Lantern;           // at the feet of the musician after dark: one for the whole city
+    UPROPERTY(Transient) TArray<TObjectPtr<UObject>> LanternKept;
+    UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> LanternLight;
+    bool bLanternTried = false;
     FPalmPropShop Shop;
     TArray<TWeakObjectPtr<ULevel>> Levels;                      // not looked through yet
     TSet<TObjectKey<UStaticMeshComponent>> Knows;               // a level that goes and comes again brings the same chairs
@@ -211,6 +215,7 @@ private:
     void Mind(double Now);
     void Cheap(bool bOn);
     void Street(const FVector& At, const FVector& Ahead, bool bCovered, double Now);
+    void LightSong();
     void StreetOver();
     void ReportStreet() const;
     bool FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now);

@@ -36,6 +36,7 @@ enum class EPalmDuty : uint8
 //   palm.Squad.Talk 0    no words, and they shoot at somebody who has put his gun away
 //   palm.Squad.Search 0  whoever has lost him stands round the place where he was, and sees him on every side (PalmSquadSearch.cpp)
 //   palm.Squad.Fear 0    neither grenades nor bullets impress them (PalmSquadFear.cpp)
+//   palm.Squad.Torch 0   no lamps at their guns in the dark (PalmSquadTorch.cpp)
 UCLASS()
 class GULFPROTOTYPE_API UPalmSquad : public UTickableWorldSubsystem
 {
@@ -169,4 +170,6 @@ private:
     void Listen(AGulfCharacter& Hero, double Now);
     void Shy(FMan& M, double Seconds, double Now);
     bool Fears(FMan& M, AGulfCharacter& Hero, double Now);
+
+    void Torches(float DeltaSeconds);
 };

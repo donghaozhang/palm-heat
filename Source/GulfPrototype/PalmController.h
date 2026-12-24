@@ -27,7 +27,9 @@ public:
     {
         // The second half of a double click must not reach what the first half opened: another row of a menu, or the trigger.
         const bool bLateClick = Params.Key==EKeys::LeftMouseButton && Params.Event!=IE_Released && FPlatformTime::Seconds()-ScreenAt<.3;
-        return !bLateClick && !PalmTesterKey(Params, GetPawn()) && Super::InputKey(Params);
+        if (bLateClick || PalmTesterKey(Params, GetPawn())) return false;
+        if (Params.Event==IE_Pressed) NoteKey(Params.Key);
+        return Super::InputKey(Params);
     }
     EPalmScreen GetScreen() const { return Screen; }
     AGulfCharacter* GetHero() const;
@@ -81,6 +83,8 @@ private:
     void ToggleBoardWalk();
     void CenterView();
     void KeepFilm();
+    void ToggleAuto();
+    void NoteKey(const FKey& Key);
     void TogglePause();
     void ToggleMap();
     void NextLight();

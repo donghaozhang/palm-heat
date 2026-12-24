@@ -133,7 +133,7 @@ bool UPalmBirds::Build()
         Flock.bGull = F < FlocksOfEach;
         Flock.bLands = !Flock.bGull || F == FlocksOfEach - 1;
         Flock.Turn = F % 2 ? -1.f : 1.f;
-        Flock.LookAt = Began + .3 * F;
+        Flock.LookAt = GetWorld()->GetTimeSeconds() + .3 * F;
         Flock.Birds.SetNum(Flock.bGull ? Gulls : Pigeons);
         for (FBird& Bird : Flock.Birds) Bird.Size = Dice.FRandRange(.9f, 1.12f);
     }
@@ -522,11 +522,17 @@ void UPalmBirds::Tick(float DeltaSeconds)
         if (Holder || bFailed) Clear();
         return;
     }
-    if (bFailed || !PalmMap::Of(World).bLanes || UPalmMapStage::Cover(World) > 0.f) return;
+    if (bFailed || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     const double Now = World->GetTimeSeconds();
-    if (Began < 0.) Began = Now;
-    if (Now < Began + 1.) return;
-    if (!bReady) { bReady = Build(); return; }
+    if (!bReady)
+    {
+        if (!Black.bNow && Began < 0.) Began = Now;
+        if (!Black.bNow && Now < Began + 1.) return;
+        bReady = Black.Build([this]() { return Build() || bFailed; }) && !bFailed;
+        return;
+    }
+    if (Black.bNow) for (int32 F = 0; F < Flocks.Num(); ++F) if (!Flocks[F].bHome) Flocks[F].LookAt = Now + .3 * F;       // one after the other, from when he can see them
+    if (Black.bNow || World->IsPaused()) return;
     if (!IsValid(Holder)) { Clear(); return; }
     FEye View;
     if (!Eye(View)) return;

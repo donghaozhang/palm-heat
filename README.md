@@ -38,7 +38,7 @@ The source in this repository is newer than the 1.0.1 downloads. What follows is
 - **Police.** Officers come from several sides, take cover, call to each other and search when they lose you.
 - **The city at night.** Lit and dark windows, moving neon, strings of lights, search lights, boats, and music at the doors.
 - **Blasts.** A white-hot fireball, black smoke with sparks in it, and flames that burn on for a while.
-- **Picture quality.** Three levels in the settings: Saver, Balanced and Sharp. The sharpness follows the frame times. Balanced, the default, allows up to 60 fps.
+- **Picture quality.** Three levels in the settings: Saver, Balanced and Sharp. The sharpness follows the frame times. A Mac begins with Balanced, which allows up to 60 fps; other computers draw the full picture until you choose a level.
 
 ## Controls
 

@@ -113,6 +113,8 @@ public:
     UPROPERTY(Config) float FireGainDay = 12.f;
     UPROPERTY(Config) float FireGainSunset = 1.f;
     UPROPERTY(Config) float FireGainNight = .08f;
+    /** Of what the pack gives its sparks. In full they are a hundred times as bright as the flame, and the bloom makes white balls of them. */
+    UPROPERTY(Config) float SparkGain = .012f;
     UPROPERTY(Config) float SmokeGlowDay = 40.f;
     UPROPERTY(Config) float SmokeGlowSunset = 0.f;
     UPROPERTY(Config) float SmokeGlowNight = 0.f;

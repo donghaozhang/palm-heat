@@ -60,9 +60,14 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#if __has_include("Misc/RunResult.h")
+#include "Misc/RunResult.h"         // since 5.9
+#endif
 #include "RenderTimer.h"
 #include "RHIStats.h"
 #include "UnrealClient.h"
+
+#include <cstdlib>
 
 #if !UE_BUILD_SHIPPING
 
@@ -70,6 +75,21 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmPlaytest, Log, All);
 
 namespace
 {
+
+// Out at once, with a status that says whether all of it went well. The engine's own way out forgets the status on the Mac, and writes the result file only
+// after everything has been put away.
+void Leave(bool bWell)
+{
+#if __has_include("Misc/RunResult.h")
+    UE::RunResult::Write(bWell ? 0 : 1, bWell ? TEXT("ok") : TEXT("mistakes"));
+#endif
+    GLog->Flush();
+#if PLATFORM_MAC
+    _Exit(bWell ? 0 : 1);
+#else
+    FPlatformMisc::RequestExitWithStatus(true, bWell ? 0 : 1);
+#endif
+}
 
 struct FPlayStep
 {
@@ -482,13 +502,13 @@ private:
     {
         Save();
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST %s, step %d of %d, %.1f s"), How, Next, Steps.Num(), FPlatformTime::Seconds() - Began);
-        float Rest = -1.f;
-        if (!FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestQuit="), Rest)) { FPlatformMisc::RequestExitWithStatus(false, bWell ? 0 : 1); return false; }
+        float Rest = .1f;
+        const bool bQuick = FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestQuit="), Rest);
+        if (bWell && !bQuick) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }     // after a mistake always the quick way: the slow one says 0 on a Mac
         FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([bWell](float)
         {
             PalmClips::Finish();
-            GLog->Flush();
-            FPlatformMisc::RequestExitWithStatus(true, bWell ? 0 : 1);
+            Leave(bWell);
             return false;
         }), FMath::Max(.1f, Rest));
         return false;
@@ -500,7 +520,7 @@ FDelayedAutoRegisterHelper GPalmPlaytestStart(EDelayedRegisterRunPhase::EndOfEng
     FString Name;
     if (!IsRunningGame() || !FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytest="), Name)) return;
     const TSharedRef<FPalmPlaytest> Test = MakeShared<FPalmPlaytest>();
-    if (!Test->Load(Name)) { FPlatformMisc::RequestExitWithStatus(false, 1); return; }
+    if (!Test->Load(Name)) return Leave(false);
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Test](float) { return Test->Tick(); }));
 });
 

@@ -90,6 +90,9 @@ struct FPalmSwatCrumb { FVector At; float Pace; };
 TArray<FPalmSwatCrumb> GPalmSwatTrail;
 TWeakObjectPtr<const APalmVehicle> GPalmSwatTrailOf;
 int32 GPalmSwatTrailAt[2] = {0, 0};
+int32 GPalmSwatTrailSeen = 0;           // so many of them somebody has seen him make
+/** So many of them the police know. The rest is kept all the same, so that there is no gap in it once he is seen again. */
+int32 SwatTrailEnd(const UWorld* World) { return LostHim(World) ? FMath::Min(GPalmSwatTrailSeen, GPalmSwatTrail.Num()) : GPalmSwatTrail.Num(); }
 float GPalmSwatTruckPath = 0.f, GPalmSwatTruckBend = -1.f;
 uint64 GPalmSwatTruckTrailFrame = 0;
 
@@ -242,10 +245,18 @@ FVector SwatOnCarriageway(FVector P)
 
 bool SwatOnTrail(const FVector& Here, const APalmVehicle& His, int32& At, float Look, FVector& OutNext, float& OutPath, float& OutBendPace, float Pace)
 {
-    const int32 N = GPalmSwatTrail.Num();
+    const int32 All = GPalmSwatTrail.Num(), N = SwatTrailEnd(His.GetWorld());
     if (GPalmSwatTrailOf.Get() != &His || N < 3) return false;
-    At = FMath::Clamp(At, 0, N - 1);
-    while (At + 1 < N && FVector::DistSquared2D(GPalmSwatTrail[At + 1].At, Here) <= FVector::DistSquared2D(GPalmSwatTrail[At].At, Here)) ++At;
+    At = FMath::Clamp(At, 0, All - 1);
+    while (At + 1 < All && FVector::DistSquared2D(GPalmSwatTrail[At + 1].At, Here) <= FVector::DistSquared2D(GPalmSwatTrail[At].At, Here)) ++At;
+    if (At >= N)
+    {
+        // Already past the place where he was last seen, for it takes three seconds until they know that they have lost him: straight on, and stop.
+        OutNext = GPalmSwatTrail[FMath::Min(At + 9, All - 1)].At;
+        OutPath = 0.f;
+        OutBendPace = -1.f;
+        return true;
+    }
     float Path = float(FVector::Dist2D(GPalmSwatTrail[At].At, Here));
     OutNext = GPalmSwatTrail[At].At;
     bool bHave = Path >= Look;
@@ -406,16 +417,23 @@ void FPalmPoliceNear::SwatTrailStep(const APawn* Pawn)
     const APalmVehicle* His = Cast<APalmVehicle>(Pawn);
     if (GPalmPoliceSwat == 0 || (!GPalmPoliceSwatUnit.IsValid() && !CarAlone()  ) || !His || !His->Driver || !His->IsRoadVehicle() || His == GPalmPoliceSwatUnit.Get())
     {
-        if (GPalmSwatTrail.Num() != 0 || GPalmSwatTrailOf.IsValid()) { GPalmSwatTrail.Reset(); GPalmSwatTrailOf = nullptr; GPalmSwatTrailAt[0] = GPalmSwatTrailAt[1] = 0; }
+        if (GPalmSwatTrail.Num() != 0 || GPalmSwatTrailOf.IsValid()) { GPalmSwatTrail.Reset(); GPalmSwatTrailOf = nullptr; GPalmSwatTrailAt[0] = GPalmSwatTrailAt[1] = GPalmSwatTrailSeen = 0; }
         return;
     }
-    if (LostHim(His->GetWorld())) return;       // nobody sees where he goes now
-    if (GPalmSwatTrailOf.Get() != His) { GPalmSwatTrail.Reset(); GPalmSwatTrailOf = His; GPalmSwatTrailAt[0] = GPalmSwatTrailAt[1] = 0; }
+    if (GPalmSwatTrailOf.Get() != His) { GPalmSwatTrail.Reset(); GPalmSwatTrailOf = His; GPalmSwatTrailAt[0] = GPalmSwatTrailAt[1] = GPalmSwatTrailSeen = 0; }
     const FVector At = His->GetActorLocation();
     if (GPalmSwatTrail.Num() == 0 || FVector::DistSquared2D(GPalmSwatTrail.Last().At, At) >= FMath::Square(100.))
     {
-        if (GPalmSwatTrail.Num() >= 6000) { GPalmSwatTrail.RemoveAt(0, 1000); GPalmSwatTrailAt[0] = FMath::Max(0, GPalmSwatTrailAt[0] - 1000); GPalmSwatTrailAt[1] = FMath::Max(0, GPalmSwatTrailAt[1] - 1000); }
+        if (GPalmSwatTrail.Num() >= 6000) { GPalmSwatTrail.RemoveAt(0, 1000); GPalmSwatTrailAt[0] = FMath::Max(0, GPalmSwatTrailAt[0] - 1000); GPalmSwatTrailAt[1] = FMath::Max(0, GPalmSwatTrailAt[1] - 1000); GPalmSwatTrailSeen = FMath::Max(0, GPalmSwatTrailSeen - 1000); }
         GPalmSwatTrail.Add({At, float(His->Road.Velocity.Size2D())});
+    }
+    // Each time one of them sees him the place is written down anew: up to here they know his way.
+    static FVector Known = FVector::ZeroVector;
+    const APalmController* const PC = Cast<APalmController>(His->GetWorld()->GetFirstPlayerController());
+    if (const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr; Hero && Hero->GetLastKnownPosition() != Known)
+    {
+        Known = Hero->GetLastKnownPosition();
+        GPalmSwatTrailSeen = GPalmSwatTrail.Num();
     }
 }
 
@@ -1418,7 +1436,7 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
         const float ToHim = float(FVector::Dist2D(WhereHeIs(*HisPawn), Here));
         const auto OnHisTrack = [&](const FVector& At, float Wide)
         {
-            const int32 From = FMath::Clamp(GPalmSwatTrailAt[0], 0, GPalmSwatTrail.Num() - 1), To = FMath::Min(GPalmSwatTrail.Num() - 1, From + 26);
+            const int32 From = FMath::Clamp(GPalmSwatTrailAt[0], 0, GPalmSwatTrail.Num() - 1), To = FMath::Min(SwatTrailEnd(World) - 1, From + 26);
             for (int32 I = From; I <= To; ++I) { if (FVector::DistSquared2D(GPalmSwatTrail[I].At, At) < FMath::Square(double(Wide) + 60.)) return true; }
             return false;
         };

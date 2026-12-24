@@ -77,6 +77,7 @@ private:
     FSoftObjectPath HeroFigure() const;
 
     UPROPERTY(Transient) TObjectPtr<UTexture> White;
+    bool bWoven = true;         // as palm.Cloth was when everybody was dyed last
     TArray<FWalker> Walkers;
     TArray<TWeakObjectPtr<APalmPed>> Fresh;
     TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> Loads;

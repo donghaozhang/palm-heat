@@ -20,11 +20,18 @@ TAutoConsoleVariable<float> CVarSignalsStop(TEXT("palm.CarSignals.Stop"), 3.f, T
 TAutoConsoleVariable<float> CVarSignalsHalo(TEXT("palm.CarSignals.Halo"), 5.f, TEXT("How bright the glow round the brake lamps is in the evening; at night two thirds of it. 0: the lamps alone."));
 TAutoConsoleVariable<float> CVarSignalsBlink(TEXT("palm.CarSignals.Blink"), 8.f, TEXT("How bright the indicators are in the evening; at night two thirds of it."));
 
-constexpr int32 MostCars = 20, MostAmbers = 16, MostReds = 24;
+TAutoConsoleVariable<float> CVarSignalsRoad(TEXT("palm.CarSignals.Road"), 1.f,
+    TEXT("How bright the light is that the lamps of the cars near the camera and of his own throw on the road after dark: white before them, red behind when they brake. 0: none, as before."));
+TAutoConsoleVariable<float> CVarSignalsCabs(TEXT("palm.CarSignals.CabSign"), 2.5f, TEXT("How bright the sign on the roof of a cab is after dark. 0: dark, as before."));
+
+constexpr int32 MostCars = 20, MostAmbers = 16, MostReds = 24, MostPools = 10, MostBlushes = 6;
+constexpr double PoolNearby = 8000.;                        // cm from the camera
+constexpr float PoolGlow = .065f, BlushGlow = .05f;         // of the whole glow of the material, which is as bright as a lamp
+constexpr float Deep = 8.f;                                 // much tint and little glow: the material's own heart is white
 constexpr double Nearby = 9000., HaloNearby = 7000.;       // cm from the camera
 constexpr double Signals = 3000.;                           // cm before the corner the indicator goes on
 
-const FName NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse"));
+const FName NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLights(TEXT("Lights"));
 
 FAutoConsoleCommandWithWorldAndArgs CmdSignals(TEXT("palm.CarSignals.Status"), TEXT("One line in the log: how many cars show brake lamps and indicators now."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (const UPalmCarSignals* S = World ? World->GetSubsystem<UPalmCarSignals>() : nullptr) S->Tell(); }));
@@ -41,6 +48,8 @@ void UPalmCarSignals::Deinitialize()
     Near.Reset();
     Ambers.Reset();
     Reds.Reset();
+    Pools.Reset();
+    Blushes.Reset();
     Box = nullptr;
     Super::Deinitialize();
 }
@@ -50,8 +59,10 @@ bool UPalmCarSignals::OpenBox()
     if (IsValid(Box)) return true;
     Ambers.Reset();
     Reds.Reset();
-    AmbersOut = RedsOut = 0;
-    AmberShown = RedShown = -1.f;
+    Pools.Reset();
+    Blushes.Reset();
+    AmbersOut = RedsOut = PoolsOut = BlushesOut = 0;
+    AmberShown = RedShown = PoolShown = BlushShown = -1.f;
     UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* const Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
     if (!Plane || !Glow) return false;
@@ -69,13 +80,17 @@ bool UPalmCarSignals::OpenBox()
     Amber->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .30f, .015f));
     Red = UMaterialInstanceDynamic::Create(Glow, this);
     Red->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .02f, .01f));
-    for (int32 I = 0; I < MostAmbers + MostReds; ++I)
+    Pool = UMaterialInstanceDynamic::Create(Glow, this);
+    Pool->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .84f, .58f) * Deep);
+    Blush = UMaterialInstanceDynamic::Create(Glow, this);
+    Blush->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .035f, .02f) * Deep);
+    const auto Made = [this, Root, Plane](UMaterialInterface* Worn, TArray<TObjectPtr<UStaticMeshComponent>>& Into)
     {
         UStaticMeshComponent* const Card = NewObject<UStaticMeshComponent>(Box);
         Card->SetMobility(EComponentMobility::Movable);
         Card->SetupAttachment(Root);
         Card->SetStaticMesh(Plane);
-        Card->SetMaterial(0, I < MostAmbers ? Amber : Red);
+        Card->SetMaterial(0, Worn);
         Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Card->SetGenerateOverlapEvents(false);
         Card->SetCastShadow(false);
@@ -85,8 +100,12 @@ bool UPalmCarSignals::OpenBox()
         Card->SetVisibleInRayTracing(false);
         Card->SetVisibility(false);
         Card->RegisterComponent();
-        (I < MostAmbers ? Ambers : Reds).Add(Card);
-    }
+        Into.Add(Card);
+    };
+    for (int32 I = 0; I < MostAmbers; ++I) Made(Amber, Ambers);
+    for (int32 I = 0; I < MostReds; ++I) Made(Red, Reds);
+    for (int32 I = 0; I < MostPools; ++I) Made(Pool, Pools);
+    for (int32 I = 0; I < MostBlushes; ++I) Made(Blush, Blushes);
     return true;
 }
 
@@ -121,6 +140,17 @@ void UPalmCarSignals::Meet(FCar& Entry, APalmVehicle& V)
         }
         Entry.Lamps.AddUnique(Own);
     }
+    if (V.ModelId == TEXT("PalmCab"))
+        for (UStaticMeshComponent* const Extra : V.Extras)
+        {
+            if (!Extra || Extra->GetFName() != FName(TEXT("TaxiSign"))) continue;
+            UMaterialInstanceDynamic* Own = Cast<UMaterialInstanceDynamic>(Extra->GetMaterial(0));
+            if (!Own) Own = Extra->CreateDynamicMaterialInstance(0);
+            Entry.Sign = Own;
+            float Has = 0.f;
+            if (Own && Own->GetScalarParameterValue(FHashedMaterialParameterInfo(NameLights), Has)) Entry.SignShown = Has;
+            else Entry.Sign = nullptr;
+        }
     const FString Key = V.GetBodyKey();
     if (!Said.Contains(Key))
     {
@@ -161,6 +191,9 @@ void UPalmCarSignals::Choose(const FVector& Eye, const APalmVehicle* His, double
     Found.Sort([](const FFound& A, const FFound& B) { return A.Far < B.Far; });
     if (Found.Num() > MostCars) Found.SetNum(MostCars, EAllowShrinking::No);
 
+    const bool bCut = FVector::DistSquared(Eye, EyeWas) > FMath::Square(1500.);      // another camera: the light lies there already
+    EyeWas = Eye;
+    const bool bRoad = CVarSignalsRoad.GetValueOnGameThread() > 0.f && PalmCity::Dark(GetWorld()) > .15f;
     TArray<FCar> Was = MoveTemp(Near);
     Near.Reset(MostCars);
     for (const FFound& Each : Found)
@@ -172,7 +205,25 @@ void UPalmCarSignals::Choose(const FVector& Eye, const APalmVehicle* His, double
             Entry = MoveTemp(Was[Old]);
             Was.RemoveAtSwap(Old, EAllowShrinking::No);
         }
-        else Meet(Entry, *Each.Car);
+        else
+        {
+            Meet(Entry, *Each.Car);
+            Entry.Beam = bCut ? 1.f : 0.f;
+        }
+
+        // The road before it is not always as high as the road under it.
+        Entry.RiseTo = 0.f;
+        if (bRoad && Each.Far < PoolNearby * PoolNearby && Near.Num() <= MostPools)
+        {
+            const APalmVehicle& V = *Each.Car;
+            const double Floor = V.GetActorLocation().Z - V.GroundOffset;
+            FVector Ahead = V.GetActorLocation() + V.GetActorForwardVector().GetSafeNormal2D() * double(Entry.Front + 600.f);
+            Ahead.Z = Floor;
+            FHitResult Hit;
+            if (GetWorld()->LineTraceSingleByObjectType(Hit, Ahead + FVector(0., 0., 140.), Ahead - FVector(0., 0., 160.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmCarSignalsRoad), false, &V))
+                && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .9) Entry.RiseTo = float(Hit.ImpactPoint.Z - Floor);
+            if (Old == INDEX_NONE) Entry.Rise = Entry.RiseTo;
+        }
 
         double Away = 0.;
         const int32 Turn = Each.Car->GetPowerFactor() > .02f ? FPalmTrafficPort::Turns(*Each.Car, Away) : 0;
@@ -198,13 +249,31 @@ void UPalmCarSignals::Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32
     Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At, FVector(Scale)));
 }
 
+// Flat on the road, from From (in the space of the model) on for Long; at its middle it is Rise higher than the ground under the car.
+void UPalmCarSignals::Lay(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, double From, double Middle, double Rise, double Long, double Wide)
+{
+    if (Used >= Cards.Num() || !V.ModelRoot) return;
+    const FVector Ahead = V.GetActorForwardVector().GetSafeNormal2D();
+    FVector At = V.ModelRoot->GetComponentTransform().TransformPosition(FVector(From, Middle, 0.));
+    At += Ahead * (Long * .5);
+    At.Z = V.GetActorLocation().Z - V.GroundOffset + Rise + 5.;
+    const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(Rise, FMath::Abs(From) + FMath::Abs(Long) * .5)) * (Long < 0. ? -1. : 1.);
+    Cards[Used++]->SetWorldTransform(FTransform(FRotator(Pitch, Ahead.Rotation().Yaw, 0.), At, FVector(FMath::Abs(Long) / 100., Wide / 100., 1.)));
+}
+
 void UPalmCarSignals::Off()
 {
-    for (FCar& Each : Near) Light(Each, 0.f, 0.f);
+    for (FCar& Each : Near)
+    {
+        Light(Each, 0.f, 0.f);
+        if (UMaterialInstanceDynamic* const Sign = Each.Sign.Get()) Sign->SetScalarParameterValue(NameLights, 0.f);
+    }
     Near.Reset();
     for (UStaticMeshComponent* const Card : Ambers) if (Card) Card->SetVisibility(false);
     for (UStaticMeshComponent* const Card : Reds) if (Card) Card->SetVisibility(false);
-    AmbersOut = RedsOut = 0;
+    for (UStaticMeshComponent* const Card : Pools) if (Card) Card->SetVisibility(false);
+    for (UStaticMeshComponent* const Card : Blushes) if (Card) Card->SetVisibility(false);
+    AmbersOut = RedsOut = PoolsOut = BlushesOut = 0;
 }
 
 void UPalmCarSignals::Tick(float DeltaSeconds)
@@ -212,7 +281,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (CVarSignals.GetValueOnGameThread() == 0)
     {
-        if (Near.Num() > 0 || AmbersOut > 0 || RedsOut > 0) Off();
+        if (Near.Num() > 0 || AmbersOut > 0 || RedsOut > 0 || PoolsOut > 0 || BlushesOut > 0) Off();
         return;
     }
     UWorld* const World = GetWorld();
@@ -228,19 +297,27 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         Choose(Eye, His, Now);
     }
 
-    const float Eve = FMath::Lerp(1.f, .66f, PalmCity::Dark(World));
+    const FPalmCityState& City = PalmCity::Now(World);
+    // Under the sun a lamp is no more than red glass that is lit; in the evening it shines.
+    const float Sun = City.bWeather ? FMath::SmoothStep(7.f, 8.5f, City.Hour) * (1.f - FMath::SmoothStep(15.5f, 17.f, City.Hour)) : 0.f;
+    const float Dark = PalmCity::Dark(World), Eve = FMath::Lerp(1.f, .66f, Dark) * FMath::Lerp(1.f, .6f, Sun);
+    bSpare = City.Late > (bSpare ? .1f : .2f);
+    const float Road = FMath::Max(0.f, CVarSignalsRoad.GetValueOnGameThread()) * FMath::SmoothStep(.15f, .7f, Dark);
+    const float CabSign = FMath::Max(0.f, CVarSignalsCabs.GetValueOnGameThread()) * FMath::SmoothStep(.1f, .5f, Dark);
     const float Stop = CVarSignalsStop.GetValueOnGameThread() * Eve;
     const auto Shine = [this](UMaterialInstanceDynamic* Glow, float& Shown, float Value)
     {
-        if (!Glow || FMath::IsNearlyEqual(Shown, Value, .02f)) return;
+        if (!Glow || FMath::Abs(Shown - Value) <= .02f * FMath::Min(1.f, FMath::Abs(Shown))) return;
         Shown = Value;
         Glow->SetScalarParameterValue(TEXT("Glow"), GlowOwn * Value);
     };
-    const float Halo = CVarSignalsHalo.GetValueOnGameThread() * Eve;
+    const float Halo = CVarSignalsHalo.GetValueOnGameThread() * Eve * FMath::Lerp(1.f, .6f, Sun);
     Shine(Amber, AmberShown, CVarSignalsBlink.GetValueOnGameThread() * Eve);
     Shine(Red, RedShown, Halo);
+    Shine(Pool, PoolShown, Road * PoolGlow / Deep);
+    Shine(Blush, BlushShown, Road * BlushGlow / Deep);
 
-    int32 AmbersIn = 0, RedsIn = 0;
+    int32 AmbersIn = 0, RedsIn = 0, PoolsIn = 0, BlushesIn = 0;
     for (FCar& Entry : Near)
     {
         const APalmVehicle* const V = Entry.Car.Get();
@@ -249,11 +326,28 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const bool bTraffic = V->IsInTraffic(), bOwn = V->Driver != nullptr;
         // Somebody's foot: on the pedal while it rolls, and on it still while it stands.
         const bool bBacks = V->Speed < -15.f || (bOwn && V->Throttle < -.08f && V->Speed < 15.f);
-        const bool bSlows = V->Speed > 15.f ? V->Throttle < (bOwn ? -.08f : -.12f) : V->Speed < -15.f ? V->Throttle > .12f : !bBacks && V->Throttle < .05f;
+        const bool bSlows = V->Speed > 15.f ? V->Throttle < (bOwn ? -.08f : -.25f) : V->Speed < -15.f ? V->Throttle > .12f : !bBacks && V->Throttle < .05f;
         if ((bTraffic || bOwn || (V->bPatrolUnit && V->bResponding)) && (bSlows || (bOwn && V->bBrake))) Entry.BrakeUntil = Now + .2;
         Entry.bBrakes = bHasPower && Now < Entry.BrakeUntil;
         Entry.bBacks = bHasPower && bBacks && (bTraffic || bOwn);
         Light(Entry, Entry.bBrakes ? Stop : 0.f, Entry.bBacks ? Stop * .7f : 0.f);
+
+        const bool bLit = bHasPower && (bTraffic || bOwn || (V->bPatrolUnit && V->bResponding));
+        const float Sign = bLit ? CabSign : 0.f;
+        if (UMaterialInstanceDynamic* const Its = Entry.Sign.Get(); Its && !FMath::IsNearlyEqual(Entry.SignShown, Sign, .03f))
+        {
+            Entry.SignShown = Sign;
+            Its->SetScalarParameterValue(NameLights, Sign);
+        }
+        Entry.Rise = FMath::FInterpTo(Entry.Rise, Entry.RiseTo, DeltaSeconds, 6.f);
+        const double Off2 = FVector::DistSquared(V->GetActorLocation(), Eye);
+        const bool bThrows = Road > .02f && Off2 < PoolNearby * PoolNearby && FMath::Abs(Entry.Rise) < 130.f && V->GetActorUpVector().Z > .9;
+        Entry.Beam = FMath::FInterpConstantTo(Entry.Beam, bLit && bThrows ? 1.f : 0.f, DeltaSeconds, 2.5f);
+        if (bThrows && Entry.Beam > .02f && PoolsIn < (bSpare ? MostPools / 2 : MostPools))
+        {
+            Lay(Pools, PoolsIn, *V, Entry.Front - 90., Entry.Middle, Entry.Rise, 1200. * Entry.Beam, 500. * FMath::Sqrt(Entry.Beam));
+            if (Entry.bBrakes && Off2 < 5000. * 5000.) Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
+        }
 
         if (Entry.bBrakes && Halo > 0.f && FVector::DistSquared(V->GetActorLocation(), Eye) < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f}) Put(Reds, RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye, 34.f);
@@ -273,11 +367,13 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     };
     Turn(Ambers, AmbersOut, AmbersIn);
     Turn(Reds, RedsOut, RedsIn);
+    Turn(Pools, PoolsOut, PoolsIn);
+    Turn(Blushes, BlushesOut, BlushesIn);
 }
 
 void UPalmCarSignals::Tell() const
 {
     int32 Brakes = 0, Backs = 0, Turns = 0, Hazards = 0;
     for (const FCar& Each : Near) { Brakes += Each.bBrakes; Backs += Each.bBacks; Turns += Each.Turn == 1 || Each.Turn == -1; Hazards += Each.Turn == 2; }
-    UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS on=%d cars=%d brakes=%d backs=%d turns=%d hazards=%d ambers=%d reds=%d"), CVarSignals.GetValueOnGameThread(), Near.Num(), Brakes, Backs, Turns, Hazards, AmbersOut, RedsOut);
+    UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS on=%d cars=%d brakes=%d backs=%d turns=%d hazards=%d ambers=%d reds=%d pools=%d blushes=%d"), CVarSignals.GetValueOnGameThread(), Near.Num(), Brakes, Backs, Turns, Hazards, AmbersOut, RedsOut, PoolsOut, BlushesOut);
 }

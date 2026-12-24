@@ -1,5 +1,6 @@
 #include "PalmAction.h"
 #include "PalmBlastFx.h"
+#include "PalmClips.h"
 #include "PalmPackBlast.h"
 #include "GulfCharacter.h"
 #include "PalmImpactFeedback.h"
@@ -51,6 +52,7 @@ void PalmAction::Effect(const UObject* World, FName Rows, const FVector& At, con
 
 void PalmAction::BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*> Spared, AActor* Causer, AController* By)
 {
+    PalmClips::Mark(TEXT("blast"));
     const float Near = 260.f, Far = 620.f;
     auto* Hero = Cast<AGulfCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
     if (Hero) Spared.AddUnique(Hero);

@@ -1,0 +1,61 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmStreetWater.generated.h"
+
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UTexture2D;
+namespace PalmWaterPaint { struct FPicture; }
+
+// The water that lies on the streets in the rain. Every street round the camera gets a picture of how deep it can stand at each place: a film that is thin where the
+// wheels run and uneven everywhere else, pools in the hollows, and along the kerbs a strip that swells and narrows. One number says how much water there is. It comes up
+// out of the deepest places, spreads the longer it rains, and goes back the same way: the tracks are dry first, the gutters last. Another thread paints the pictures,
+// one after the other, the nearest first; the frame only hangs them up.
+// The pools next to the camera are painted once more, finer, and in those the drops make rings.
+UCLASS()
+class GULFPROTOTYPE_API UPalmStreetWater : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+    void Step(UWorld& World, const FVector& Camera, const FVector& Ahead, float Rain, float Wet, bool bSpare, float DeltaTime);
+    void Ripple(UTexture2D* Slopes, float Strength);        // the rings of the drops, another picture twelve times a second; none: still water
+    bool IsOn() const { return bOn; }
+    float CoverAt(const FVector& At) const;                 // 0 dry, about a half a film, 1 a pool
+    static bool OnStreet(const FVector& At);                // on a carriageway or on the walk beside it
+    FString Status() const;
+
+private:
+    struct FStrip { int32 Owner = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bWanted = false; };
+    struct FPatch { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bLeaves = false; };
+
+    bool Begin(UWorld& World);
+    void Dry(const TCHAR* Why);
+    bool Lay(int32 Slot, int32 Order);
+    void Place(int32 Slot, const PalmWaterPaint::FPicture& Picture);
+    void Choose(const FVector& Camera);
+    bool Collect();
+    void MovePatches(const FVector& Camera, const FVector& Ahead, bool bSpare, float DeltaTime);
+    void Pour(int32 Slot, float Show, float& Set, float& Rough);
+    void Start(int32 Slot, const TSharedRef<PalmWaterPaint::FPicture, ESPMode::ThreadSafe>& Picture);
+
+    UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;            // the strips first, then the fine patches
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Looks;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Maps;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> Sleek;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> Level;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> Slope;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Base;
+
+    TArray<FStrip> Strips;
+    TArray<FPatch> Patches;
+    TSharedPtr<PalmWaterPaint::FPicture, ESPMode::ThreadSafe> Painting;
+    int32 PaintSlot = INDEX_NONE, NextCell = 0, Hung = 0, Fined = 0;
+    float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
+    bool bOn = false, bMissing = false, bFull = false;
+};

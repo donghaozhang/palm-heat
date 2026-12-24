@@ -147,6 +147,7 @@ void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
     M.bShy = false;
     M.Duty = Duty;
     M.Since = Now;
+    M.OpenSince = 0.;
     M.bThere = false;
     M.Exposed = 0.f;
     M.WentAt = Now;
@@ -361,7 +362,9 @@ bool UPalmSquad::Steps(FMan& M, AGulfCharacter& Hero, double Now)
     UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD steps man=%d stood=%.1f aside=%.0f nearer=%.0f t=%.2f"), P.GetRosterIndex(), Now - M.StoodSince, Aside, Nearer, Now);
     M.StoodSince = 0.;
     M.StepsAt = Now + 4.;
+    const double Open = M.Since;
     Set(M, EPalmDuty::Move, Now);
+    M.OpenSince = Open;                                 // so few steps do not count as another place
     return true;
 }
 
@@ -414,7 +417,15 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         if (FVector::Dist2D(Here, To) < 50.)
         {
             if (M.Cover.Behind.IsValid()) { M.Until = Now + FMath::FRandRange(.8, 1.8); Set(M, EPalmDuty::Duck, Now); }
-            else { M.Until = Now + Patience; Set(M, EPalmDuty::Hold, Now); M.bThere = true; P.ThinkTimer = FMath::Min(P.ThinkTimer, .05f); }
+            else
+            {
+                const double Open = M.OpenSince;
+                M.Until = Now + Patience;
+                Set(M, EPalmDuty::Hold, Now);
+                if (Open > 0.) M.Since = Open;
+                M.bThere = true;
+                P.ThinkTimer = FMath::Min(P.ThinkTimer, .05f);
+            }
             break;
         }
         if (Blocked()) break;

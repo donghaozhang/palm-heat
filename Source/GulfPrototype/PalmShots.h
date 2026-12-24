@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class AActor;
+class FPalmGreens;
 class UWorld;
 struct FCollisionQueryParams;
 
@@ -53,6 +54,7 @@ struct FSubject
     bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
     float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him
     const TArray<FVector>* Lamps = nullptr; // after dark: those that burn within sight of him, wherever that list is kept. Nothing: it is day, or nobody knows
+    const FPalmGreens* Greens = nullptr;    // the leaves round him, which no ray finds
 
     FVector Heart() const { return At + FVector(0., 0., bCar ? 35. : 42.); }
     /** Where he will be in so many seconds, round the corner if he is turning, and how he will be turned. */

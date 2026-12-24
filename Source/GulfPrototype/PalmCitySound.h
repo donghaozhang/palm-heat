@@ -14,6 +14,7 @@ class USoundAttenuation;
 // the camera is. After a shot the living fall silent for a while. On the beach map it takes the place of the two loops of the controller.
 //   palm.City.Sound 0     those two loops, as before
 //   palm.City.Level       how loud all of it is, 1 is as made
+//   palm.City.Lively 0    streets, people and leaves as faint as they were first, some five decibels less
 //   palm.City.Rain        0 to 1 to try the rain, -1: as the weather says
 //   palm.City.Recorded    0: the short loops the game always had instead of the long recordings of PalmNightSound
 //   palm.City.Say 1       a line PALM_CITY every second instead of every twenty
@@ -38,6 +39,7 @@ private:
         TWeakObjectPtr<USceneComponent> At;
         float Now = 0.f, Want = 0.f, Slow = 1.5f;       // how loud, and in how many seconds it gets there
         float Cut = 20000.f, Shade = 0.f;
+        float Gain = 1.f;                               // over the numbers above, by palm.City.Lively
         float Given = 0.f, GivenCut = 20000.f;          // what the voice was told last
         double TunedAt = 0., AskedAt = -10.;
         int32 Tree = INDEX_NONE;

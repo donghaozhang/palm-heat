@@ -1,7 +1,9 @@
 #include "PalmTiny.h"
 
+#include "PalmMap.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Engine/LevelStreaming.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -10,6 +12,26 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
+
+bool FPalmBlack::Look(const UWorld* World)
+{
+    const float Cover = UPalmMapStage::Cover(World);
+    bNow = Cover >= 1.f;
+    if (!bNow) bGround = true;
+    if (!World || bGround) return Cover <= 0.f || bNow;
+    // The same question the picture waits for, answered a little earlier: no level is on its way, and none has been added for a while.
+    int32 Count = 0, Coming = 0;
+    for (const ULevelStreaming* const Each : World->GetStreamingLevels())
+    {
+        if (!Each) continue;
+        ++Count;
+        Coming += Each->ShouldBeVisible() && !Each->IsLevelVisible() ? 1 : 0;
+    }
+    Calm = Coming == 0 && Count == Levels ? Calm + 1 : 0;
+    Levels = Count;
+    bGround = Calm >= 20;
+    return true;
+}
 
 void FPalmTiny::Tri(const FVector& A, const FVector& B, const FVector& C, int32 Slot)
 {

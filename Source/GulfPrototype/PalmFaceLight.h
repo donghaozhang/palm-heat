@@ -8,7 +8,7 @@ class UPointLightComponent;
 class UPrimitiveComponent;
 
 // Against a low sun or a bright shop window faces are black. One weak light without a shadow goes with the camera, a little above it and to one side, and shines on
-// nothing but the people within fifteen metres. At night it is out: palm.FaceLight.Night. palm.FaceLight 0 puts it out for good.
+// nothing but the people within fifteen metres. At night half of it is left: palm.FaceLight.Night. palm.FaceLight 0 puts it out for good.
 UCLASS()
 class GULFPROTOTYPE_API UPalmFaceLight : public UTickableWorldSubsystem
 {

@@ -9,7 +9,7 @@ class APalmPed;
 class APalmVehicle;
 
 // What people do about what goes on round them. They look at him when he comes by, and some wave; they mind being pushed; they run from a gun that points at
-// them, and get out of the way of a car; two who meet stop for a chat; and when it is quiet again after a bang, some come to look. Drivers stop short of a bang
+// them, and get out of the way of a car; two who meet stop for a chat; and when it is quiet again after a bang, some come to look. They look after a siren, a helicopter and a car that races by. Drivers stop short of a bang
 // or make off, and sound the horn.
 // palm.React 0 leaves them as they were.
 UCLASS()
@@ -38,7 +38,7 @@ private:
         FVector There = FVector::ZeroVector;    // or the place
         double Until = 0., Next = 0.;
         float Yaw = 0.f, Pitch = 0.f, Aimed = 0.f;
-        double MindsAt = 0., WavesAt = 0., ChatsAt = 0., DodgesAt = 0.;
+        double MindsAt = 0., WavesAt = 0., ChatsAt = 0., DodgesAt = 0., StaresAt = 0.;
         FName Sign;                             // with his hands, once he stands
         double SignAt = 0.;
     };
@@ -54,7 +54,7 @@ private:
     TArray<FHonk> Honks;
     TArray<FWord> Words;
     FVector Sight = FVector::ZeroVector;
-    double SightAt = -1000., WavedAt = -1000., HornsAt = 0., Thought = 0., Watched = 0., WordAt = 0.;
+    double SightAt = -1000., StaredAt = -1000., WavedAt = -1000., HornsAt = 0., Thought = 0., Watched = 0., WordAt = 0.;
     bool bCalled = true;
     uint32 SeenShots = 0;
     double ShotsAt = 0.;                    // from then on the shots of the police frighten people again
@@ -65,6 +65,7 @@ private:
     void Meet(const FVector& Near, double Now);
     void Call(double Now);
     void Watch(double Now);
+    void Stare(const AGulfCharacter& Hero, double Now);
     void Stop(APalmPed& Ped, float Seconds, const FVector& Facing, double Now, FName Sign = NAME_None);
     void LookAt(APalmPed& Ped, const AActor* At, const FVector& There, double Until);
 };

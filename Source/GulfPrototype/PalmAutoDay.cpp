@@ -173,6 +173,7 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
         else if (bLively && IsInCar(It)) Base += IsInCar(Earlier) ? -12. : Before != EPalmErrand::Num && Earlier != EPalmErrand::Num ? 8. : 0.;      // two things on foot between two drives, and then a drive
         const auto IsShore = [](EPalmErrand Which) { return Which == EPalmErrand::Beach || Which == EPalmErrand::Sunset; };
         if (bLively && IsShore(It)) Base -= IsShore(Before) ? 40. : IsShore(Earlier) ? 15. : 0.;       // the same water, the same sand
+        if (WantsWalk() && IsOnFoot(It) && Away < 25000.) Base += 100.;
         if (Rain > .3f) Base += IsInCar(It) ? 8. : It == EPalmErrand::Beach || It == EPalmErrand::Cone ? -30. : It < EPalmErrand::Fares ? -10. : 0.;
         const double Score = Base + FMath::Min((Clock - Last[I]) / 60., 6.) * 8. - Away * (bLively && It != EPalmErrand::Sunset ? .002 : .0012) + FMath::FRandRange(0., 15.);
         if (Score > OutScore) { OutScore = Score; Best = It; }
@@ -335,6 +336,7 @@ bool FPalmAutoDay::Plan(const AGulfCharacter& Hero, const FPalmAutoNet& Net)
 void FPalmAutoDay::Give(double Clock, const TCHAR* Why)
 {
     Stage = EStage::Failed;
+    ++Missed;
     UE_LOG(LogPalmAutoDay, Display, TEXT("PALM_AUTO errand %s gave up after=%.0f: %s, act=%d of=%d t=%.1f"), Name(What), Clock - BeganAt, Why, Now, Acts.Num(), Clock);
 }
 
@@ -346,6 +348,7 @@ void FPalmAutoDay::Turn(double Clock)
     bReady = bAsked = bTapped = false;
     if (Acts.IsValidIndex(Now)) return;
     Stage = EStage::Done;
+    ++Walked;
     UE_LOG(LogPalmAutoDay, Display, TEXT("PALM_AUTO errand %s done after=%.0f t=%.1f"), Name(What), Clock - BeganAt, Clock);
 }
 

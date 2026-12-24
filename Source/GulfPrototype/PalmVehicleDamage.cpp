@@ -1,5 +1,6 @@
 #include "PalmVehicle.h"
 #include "PalmClips.h"
+#include "PalmCrashFx.h"
 #include "PalmImpactFeedback.h"
 #include "PalmReact.h"
 #include "Components/StaticMeshComponent.h"
@@ -23,7 +24,7 @@ FAutoConsoleVariableRef CVarCarSkin(TEXT("palm.CarSkin"), GCarSkin,
     TEXT("1 = a car hit for the first time keeps its old skin until the one with the dents can be drawn; 0 = as before, the whole body is gone for a frame."), ECVF_Default);
 
 /** SetMaterial has the engine draw nothing at all until the pipelines of the new material are ready, and that is a frame at least. */
-void Wear(UStaticMeshComponent& Piece, int32 Slot, UMaterialInstanceDynamic* Skin)
+void PutOnSkin(UStaticMeshComponent& Piece, int32 Slot, UMaterialInstanceDynamic* Skin)
 {
     if (!GCarSkin)
     {
@@ -32,6 +33,14 @@ void Wear(UStaticMeshComponent& Piece, int32 Slot, UMaterialInstanceDynamic* Ski
     }
     if (Piece.OverrideMaterials.Num() <= Slot) Piece.OverrideMaterials.SetNumZeroed(Slot + 1);
     Piece.OverrideMaterials[Slot] = Skin;
+}
+
+FLinearColor PaintOf(const UStaticMeshComponent* Body)
+{
+    FLinearColor Paint(.22f, .22f, .22f);
+    for (int32 Slot = 0; Body && Slot < Body->GetNumMaterials(); ++Slot)
+        if (const UMaterialInterface* Skin = Body->GetMaterial(Slot); Skin && Skin->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Paint)) break;
+    return Paint;
 }
 }
 
@@ -75,10 +84,48 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
 
     const float Share = Other ? Other->Road.MassKg / (Other->Road.MassKg + Road.MassKg) : ObstacleRetention;
     bool bBrokenHere = false, bBrokenThere = false;
-    bool bAccepted = DeformAt(Hit.ImpactPoint, N, Closing * Share, Tangential * ObstacleRetention,
-                              Hit.GetActor(), bBrokenHere);
-    if (Other) bAccepted |= Other->DeformAt(Hit.ImpactPoint, -N, Closing * (1.f-Share), Tangential,
-                                           this, bBrokenThere);
+    UPalmCrashFx* const Fx = Kind == EPalmVehicleKind::Car ? UPalmCrashFx::In(this) : nullptr;
+    const auto Worn = [](const APalmVehicle* Car)
+    {
+        FVector2f Sum(0.f, 0.f);
+        if (Car) for (const FDamageZone& Zone : Car->DamageZones) Sum += FVector2f(Zone.Crush, Zone.Glazing);
+        return Sum;
+    };
+    const FVector2f WornHere = Worn(this), WornThere = Worn(Other);
+    const bool bHere = DeformAt(Hit.ImpactPoint, N, Closing * Share, Tangential * ObstacleRetention,
+                                Hit.GetActor(), bBrokenHere);
+    const bool bThere = Other && Other->DeformAt(Hit.ImpactPoint, -N, Closing * (1.f-Share), Tangential,
+                                                 this, bBrokenThere);
+    const bool bAccepted = bHere || bThere;
+    if (Fx)
+    {
+        // What the eye gets of it. Each car loses its own pieces, with the pace it had itself.
+        const auto Show = [&](APalmVehicle& Car, const FVector& Out, float Into, float Along, const FVector2f& Was, const AActor* Against)
+        {
+            if (Car.Kind != EPalmVehicleKind::Car || !Car.ModelRoot) return;
+            const FTransform& Model = Car.ModelRoot->GetComponentTransform();
+            const FVector Way = Model.InverseTransformVectorNoScale(Out).GetSafeNormal2D();
+            const FVector2f Is = Worn(&Car);
+            FPalmBlow Blow;
+            Blow.At = Hit.ImpactPoint;
+            Blow.At.Z = FMath::Clamp(Blow.At.Z, Model.GetLocation().Z + 38., Model.GetLocation().Z + .54 * Car.Dimensions.Z);
+            Blow.Normal = Out;
+            Blow.Motion = ContactVelocity(Car.Road, Hit.ImpactPoint - Car.GetActorLocation());
+            Blow.Closing = Into; Blow.Slide = Along;
+            Blow.Zone = FMath::Abs(Way.X) > FMath::Abs(Way.Y) ? (Way.X < 0. ? Front : Rear) : (Way.Y > 0. ? Left : Right);
+            Blow.Fresh = Is.X - Was.X; Blow.Glass = Is.Y - Was.Y;
+            Blow.Paint = PaintOf(Car.Body);
+            Blow.Car = &Car; Blow.Struck = Against;
+            Fx->Blow(Blow);
+            const bool bMidEngine = Car.ModelId == TEXT("Scythe") || Car.ModelId == TEXT("VantaGT");
+            Fx->Hurt(Car, Car.ModelRoot, Car.Dimensions, Car.DamageZones[Front].Crush, Car.DamageZones[bMidEngine ? Rear : Front].Crush, bMidEngine);
+        };
+        if (bHere) Show(*this, N, Closing * Share, Tangential * ObstacleRetention, WornHere, Hit.GetActor());
+        if (bThere) Show(*Other, -N, Closing * (1.f-Share), Tangential, WornThere, this);
+        // One dent in a third of a second is enough for the damage, but sparks fly for as long as the flank grinds along.
+        if (Tangential > 240.f && Tangential > .8f * Closing && ModelRoot && ObstacleRetention > .5f)
+            Fx->Scrape(ModelRoot, Hit.ImpactPoint, N, FVector::VectorPlaneProject(ContactVelocity(Road, Hit.ImpactPoint - GetActorLocation()), N), PaintOf(Body));
+    }
     // His own crash, from thirty kilometres an hour on, is worth a film.
     if (bAccepted && Closing > 830.f && (IsPlayerControlled() || (Other && Other->IsPlayerControlled())))
     {
@@ -157,7 +204,42 @@ float APalmVehicle::TakeDamage(float Amount, const FDamageEvent& Event, AControl
     Event.GetBestHitInfo(this,Causer,Hit,Impulse);
     const FVector Inward = Hit.ImpactNormal.IsNearlyZero() ? Impulse.GetSafeNormal() : -Hit.ImpactNormal;
     bool Glass = false;
-    DeformAt(Hit.ImpactPoint, Inward, FMath::Clamp(FMath::Sqrt(Applied)*95.f, 220.f, 1800.f), 0.f, Causer, Glass, true);
+    float Force = FMath::Clamp(FMath::Sqrt(Applied)*95.f, 220.f, 1800.f);
+    // A blast beside a car used to leave it a scratch. How much of it the car has got: nothing from six metres on, all of it within three.
+    UPalmCrashFx* const Fx = Event.IsOfType(FRadialDamageEvent::ClassID) && ModelRoot ? UPalmCrashFx::In(this) : nullptr;
+    const float Caught = Fx ? FMath::Clamp((Applied - 24.f) / 120.f, 0.f, 1.f) : 0.f;
+    if (Caught > 0.f) Force = FMath::Max(Force, FMath::Lerp(520.f, 1680.f, Caught));
+    DeformAt(Hit.ImpactPoint, Inward, Force, 0.f, Causer, Glass, true);
+    if (Caught <= 0.f) return Applied;
+
+    // The windows go on all sides, and the paint chars.
+    for (int32 I = 0; I < 4; ++I)
+    {
+        FDamageZone& Zone = DamageZones[I];
+        if (Zone.Crush < .06f)
+        {
+            Zone.Point = I < 2 ? FVector(Dimensions.X*(I == Front ? .2 : -.27), 0., Dimensions.Z*.72)
+                               : FVector(Dimensions.X*-.04, Dimensions.Y*(I == Left ? -.42 : .42), Dimensions.Z*.72);
+            Zone.Inward = I < 2 ? FVector(I == Front ? -1. : 1., 0., 0.) : FVector(0., I == Left ? 1. : -1., 0.);
+            Zone.Crush = FMath::Max(Zone.Crush, .05f * Caught);
+        }
+        Zone.Glazing = FMath::Max(Zone.Glazing, .5f + .5f * Caught);
+    }
+    UpdateDamageMaterials();
+    const FLinearColor Paint = PaintOf(Body);
+    TArray<UStaticMeshComponent*, TInlineAllocator<8>> Pieces = {Body.Get(),LeftDoor.Get(),RightDoor.Get()};
+    for (UStaticMeshComponent* Extra : Extras) Pieces.Add(Extra);
+    for (UStaticMeshComponent* Piece : Pieces) if (Piece) Fx->Char(*this, *Piece, .3f + .62f * Caught);
+    const bool bEmpty = !Driver && !IsBoarding() && !IsInTraffic() && !bPatrolUnit;
+    if (bEmpty && Caught > .5f)
+    {
+        const bool bFromLeft = ModelRoot->GetComponentTransform().InverseTransformPosition(Hit.ImpactPoint).Y < 0.;
+        SetDoorOpening(-1.f, bFromLeft ? .1f : .16f + .3f * Caught);
+        SetDoorOpening(1.f, bFromLeft ? .16f + .3f * Caught : .1f);
+    }
+    Fx->Blasted(this, ModelRoot, Dimensions, static_cast<const FRadialDamageEvent&>(Event).Origin, Caught, Paint, bEmpty);
+    const bool bMidEngine = ModelId == TEXT("Scythe") || ModelId == TEXT("VantaGT");
+    Fx->Hurt(*this, ModelRoot, Dimensions, DamageZones[Front].Crush, FMath::Max(DamageZones[bMidEngine ? Rear : Front].Crush, .55f + .35f * Caught), bMidEngine);
     return Applied;
 }
 
@@ -197,7 +279,7 @@ void APalmVehicle::UpdateDamageMaterials()
                         MID = UMaterialInstanceDynamic::Create(Original, Piece);
                         Reuse.Add(Original, MID);
                     }
-                    Wear(*Piece, Slot, MID);
+                    PutOnSkin(*Piece, Slot, MID);
                 }
                 bGlass = IsTranslucentBlendMode(MID->GetBlendMode());
             }
@@ -213,7 +295,7 @@ void APalmVehicle::UpdateDamageMaterials()
                     MID->CopyMaterialUniformParameters(Original);
                     Reuse.Add(Original, MID);
                 }
-                Wear(*Piece, Slot, MID);
+                PutOnSkin(*Piece, Slot, MID);
             }
             else
             {

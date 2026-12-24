@@ -197,24 +197,9 @@ void Tick(TWeakObjectPtr<UWorld> In)
         FPlatformTime::ToMilliseconds64(Skids.Took) / FMath::Max(1, Skids.Frames));
     Skids.Laid = Skids.Blown = Skids.Frames = 0; Skids.Metres = 0.; Skids.Took = 0;
 }
-}
 
-void FPalmSkid::Ready(UWorld* World)
+void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt)
 {
-    if (PalmSkid::GOn != 0 && World) PalmSkid::Make(World);
-}
-
-void FPalmSkid::Sweep()
-{
-    for (auto& Marks : PalmSkid::Skids.Marks)
-        for (const TWeakObjectPtr<UDecalComponent>& Each : Marks)
-            if (UDecalComponent* const Strip = Each.Get()) Strip->SetVisibility(false);
-    PalmSkid::Skids.Lines.Reset();
-}
-
-void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt)
-{
-    using namespace PalmSkid;
     UWorld* const World = Car.GetWorld();
     if (GOn == 0 || Slip < .08f || Dt <= 0.f || !World || !Make(World)) return;
     const uint64 Began = FPlatformTime::Cycles64();
@@ -248,5 +233,24 @@ void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, con
     Skids.Took += FPlatformTime::Cycles64() - Began;
     if (Skids.bRuns || !Skids.Cloud.IsValid()) return;
     Skids.bRuns = true;
-    World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateStatic(&PalmSkid::Tick, TWeakObjectPtr<UWorld>(World)));
+    World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateStatic(&Tick, TWeakObjectPtr<UWorld>(World)));
+}
+}
+
+void FPalmSkid::Ready(UWorld* World)
+{
+    if (PalmSkid::GOn != 0 && World) PalmSkid::Make(World);
+}
+
+void FPalmSkid::Sweep()
+{
+    for (auto& Marks : PalmSkid::Skids.Marks)
+        for (const TWeakObjectPtr<UDecalComponent>& Each : Marks)
+            if (UDecalComponent* const Strip = Each.Get()) Strip->SetVisibility(false);
+    PalmSkid::Skids.Lines.Reset();
+}
+
+void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt)
+{
+    PalmSkid::Slide(Car, Corner, Ground, Normal, Speed, Slip, Dt);
 }

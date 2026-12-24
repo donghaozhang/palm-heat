@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
+#include "PalmAutoCam.h"
 #include "PalmAutoDrive.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmAuto.generated.h"
@@ -38,6 +39,7 @@ private:
     enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Lies };
     EDoing Doing = EDoing::Strolls;
     bool bOn = false, bSending = false;
+    bool bStickRests = false;                       // the player has just taken over: the stick goes back to the middle
     double Clock = 0., Began = 0., OnAt = 0.;       // his own clock: it goes on in the pause of the title page
     double Lasts = 0.;                              // how long this one goes on
     int32 Outings = 0;
@@ -49,6 +51,8 @@ private:
     struct FTap { FKey Key; double Until; };
     TArray<FTap> Taps;
     double PressedAt = -10.;
+    FKey Again;                                     // pressed once more, it closes what he opened
+    double FidgetAt = 0.;
 
     // on foot
     FVector Near = FVector::ZeroVector, End = FVector::ZeroVector;
@@ -56,17 +60,22 @@ private:
     bool bOnWay = false, bHasWay = false;
     float Bend = 0.f, BendTo = 0.f, Lean = 1.f;
     int32 Pushes = 0;
-    double LeanUntil = 0., LookAt = 0., GreetAt = 0., MovedAt = 0., StepAsideUntil = 0.;
+    double LeanUntil = 0., LookAt = 0., GreetAt = 0., MovedAt = 0., StepAsideUntil = 0., OutAt = -10.;
+    float Swings = 0.f;                             // how fast his view turns, degrees a second
+    double LookedAt = 0.;
     FVector MovedFrom = FVector::ZeroVector;
     TWeakObjectPtr<const AActor> With;              // he stands and talks with this one
     double WithUntil = 0., LookAt2 = 0.;
     TWeakObjectPtr<APalmVehicle> Car;
     TArray<TWeakObjectPtr<APalmVehicle>> Bad;       // he did not get into these, or they did not get away
 
+    FPalmAutoCam Pictures;
+
     // at the wheel
     FPalmAutoDrive Drive;
     double SaidAt = 0.;
     bool bDriving = false;
+    bool bPullsIn = false;          // leaves the car at the side of the road, not where it is
 
     // trouble
     TWeakObjectPtr<AActor> Target;
@@ -80,9 +89,12 @@ private:
     void Tap(const FKey& Which);
     void Stick(double Right, double Forward);
     void LetGo();
+    void Fidget(bool bDrives);
 
     bool Walk(const FVector& To, double Within, float Dt, bool bLook = true);
     bool IsFree(const FVector& From, const FVector& Way, double Long) const;
+    /** Where there is no pavement: a little way over free ground, off the road if there is one. */
+    bool SomeWay(const FVector& From, FVector& OutEnd) const;
     void Look(const FRotator& To, float Dt, double Quick);
     void Stroll(float Dt);
     void Greet();

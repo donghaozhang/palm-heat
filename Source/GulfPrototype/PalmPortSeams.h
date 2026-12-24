@@ -35,6 +35,8 @@ struct FPalmTrafficPort
     static bool Drive(APalmVehicle& V, float Dt);
     /** The way it goes from here, a point every metre and a half: along its round, and round the corners as Drive takes them. False: not one of the traffic. */
     static bool Way(const APalmVehicle& V, double Long, TArray<FVector2D>& Out);
+    /** What its driver signals: -1 he turns left, 1 right, 2 it stands where it should not, or backs up; 0 nothing. OutAway: cm to the corner, 0 when he is in it. */
+    static int32 Turns(const APalmVehicle& V, double& OutAway);
 };
 struct FPalmFightPort
 {

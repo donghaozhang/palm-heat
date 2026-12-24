@@ -11,6 +11,7 @@
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "PalmVehicleCamera.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -832,6 +833,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     // they go round three times in it, and a row that moves at all has come so far by then.
     if (bStand || FVector::DistSquared2D(StoodAt, Ride.GetActorLocation()) > 1000. * 1000.) { StoodAt = Ride.GetActorLocation(); StoodSince = Clock; }
     else if (CVarRescue.GetValueOnGameThread() != 0 && Doing == EDoing::Drives && Clock > StoodSince + (bHaste ? 25. : 90.)) Drive.Quit();
+    LooksOut(Ride, Dt, Doing == EDoing::Drives && !bHaste && !bRacing && !Drive.Hears());
     if (Doing == EDoing::Drives)
     {
         if (Drive.GivesUp()) { Bad.AddUnique(&Ride); Jams.Add({Ride.GetActorLocation(), Clock}); Fails(TEXT("at-the-wheel")); Go(EDoing::Leaves, TEXT("the car does not get on")); }
@@ -855,6 +857,42 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     }
     else if (CVarRescue.GetValueOnGameThread() != 0 && Clock > Began + 40.) { bDriving = false; return Go(EDoing::Drives, TEXT("he does not get out here either"), 60.); }
     if (bStand && Ride.GetSpeedKmh() < 3.f && Clock > PressedAt + 3.5 && (bHaste || Clock > Began + 16. || !IsPassed(Ride))) { PressedAt = Clock; Tap(EKeys::F); }
+}
+
+void UPalmAuto::LooksOut(APalmVehicle& Ride, float Dt, bool bMay)
+{
+    if (CVarGlance.GetValueOnGameThread() == 0) return;
+    const float Kmh = Ride.GetSpeedKmh();
+    if (!bMay || PC->GetViewTarget() != &Ride || Kmh > 62.f || (Kmh > 3.f && !Drive.IsOnStraight()))
+    {
+        OutsideEnds = 0.;
+        OutsideAt = FMath::Max(OutsideAt, Clock + 4.);
+        return;
+    }
+    if (Clock < OutsideEnds)        // there in a second, then a little further, and as soon as he lets go of it the camera goes back behind the car
+    {
+        const double Left = OutsideEnds - Clock;
+        FPalmDriveCamPort::Look(Ride, (Left > 1.4 ? OutsideTurn / OutsideLong : FMath::Sign(OutsideTurn) * 3.f) * Dt / 1.45f, Left > 1.4 ? 5.f * Dt : 0.f);
+        return;
+    }
+    if (Clock < OutsideAt) return;
+    OutsideAt = Clock + 3.;
+    const FVector Eye = Ride.GetActorLocation() + FVector(0., 0., 170.), Nose = Ride.GetActorForwardVector().GetSafeNormal2D();
+    FCollisionQueryParams Query(NAME_None, false, &Ride);
+    Query.AddIgnoredActor(Hero);
+    const float First = FMath::RandBool() ? 1.f : -1.f;
+    for (const float Hand : {First, -First})
+    {
+        const float Turn = Hand * FMath::FRandRange(36.f, 58.f);
+        const FVector Way = Nose.RotateAngleAxis(Turn, FVector::UpVector);
+        FHitResult Hit;
+        if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Way * 1800., ECC_Visibility, Query) || GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye - Way * 900., ECC_Visibility, Query)) continue;
+        OutsideTurn = Turn;
+        OutsideLong = FMath::Abs(Turn) / 42.f;
+        OutsideEnds = Clock + OutsideLong + 1.4;
+        OutsideAt = OutsideEnds + FMath::FRandRange(9., 17.);
+        return;
+    }
 }
 
 void UPalmAuto::Race(const APalmVehicle& Ride, bool bMay)

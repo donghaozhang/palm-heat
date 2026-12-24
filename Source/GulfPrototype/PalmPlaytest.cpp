@@ -22,6 +22,7 @@
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
+//   film drive                   a film of the window from here on; "film" alone ends it and writes <folder>/drive.mp4. Silent with -nosound
 //   early                        as the first step: the script does not wait for the curtain, to see the opening itself
 //   say text                     a line for the log
 //   repeat 3 ... end             the steps between them, three times
@@ -49,6 +50,7 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "PalmAction.h"
+#include "PalmClips.h"
 #include "PalmPed.h"
 #include "PalmPopulation.h"
 #include "PalmVehicle.h"
@@ -138,6 +140,7 @@ public:
         while (Now >= Until && !Waiting())
         {
             if (!Measuring.IsEmpty()) Tell();
+            if (Next >= Steps.Num() && !Filming.IsEmpty()) { Film(FString(), Now); continue; }     // a film nobody stopped: whole, then the end
             if (Next >= Steps.Num()) return Finish(bGood, bGood ? TEXT("done") : TEXT("done, with mistakes"));
             Do(Steps[Next++], *World, *PC, Now);
         }
@@ -161,7 +164,7 @@ private:
     FTransform FirstPlace;
     struct FStick { FKey Key; float Far; double Until; };
     TArray<FStick> Sticks;
-    FString Recording;
+    FString Recording, Filming;
 
     FString Measuring;
     TArray<double> Frames;
@@ -171,7 +174,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("record"), TEXT("early") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("record"), TEXT("film"), TEXT("early") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -319,6 +322,7 @@ private:
         }
         else if (Step.What == TEXT("axis")) Sticks.Add({ FKey(*Step.Args[0]), float(Step.Number(1)), Now + Step.Number(2) });
         else if (Step.What == TEXT("record")) Record(Step.Rest, World, Now);
+        else if (Step.What == TEXT("film")) Film(Step.Rest, Now);
         else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);
     }
 
@@ -364,6 +368,23 @@ private:
             Recording = FPaths::MakeValidFileName(Name, TEXT('-'));
             UAudioMixerBlueprintLibrary::StartRecordingOutput(&World, 60.f);
         }
+    }
+
+    /** The next one may begin while the last is still on its way to the disk. */
+    void Film(const FString& Name, double Now)
+    {
+        if (!Filming.IsEmpty())
+        {
+            Picture = Folder / Filming + TEXT(".mp4");                  // waited for like a picture; it has its name once it is whole
+            PictureUntil = Now + 180.;
+            PalmClips::Stop();
+            Filming.Reset();
+        }
+        if (Name.IsEmpty()) return;
+        Filming = FPaths::MakeValidFileName(Name, TEXT('-'));
+        const FString File = Folder / Filming + TEXT(".mp4");
+        IFileManager::Get().Delete(*File, false, true, true);
+        if (!PalmClips::Start(File)) Filming.Reset();
     }
 
     void MoveMouse(APlayerController& PC, double Frame)

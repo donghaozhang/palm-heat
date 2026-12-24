@@ -5,6 +5,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
+#include "PalmPopulation.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "Components/BoxComponent.h"
@@ -96,6 +97,24 @@ void UPalmReact::Tick(float DeltaSeconds)
     if (!Hero) return;
     const bool bOn = CVarReact.GetValueOnGameThread() != 0;
     const double Now = GetWorld()->GetTimeSeconds();
+    // His own shots are told to everybody where he fires them. Those of the police are only heard; for people it is the same, once a second.
+    if (bOn && Now >= ShotsAt)
+    {
+        FVector From = FVector::ZeroVector;
+        bool bFired = false;
+        PalmCity::Since(this, SeenShots, [&From, &bFired](const FPalmEvent& Event)
+        {
+            const APalmPed* const Who = Event.Kind == EPalmEvent::Shot ? Cast<APalmPed>(Event.Who.Get()) : nullptr;
+            if (!Who || !Who->IsOfficer()) return;
+            From = Event.Where;
+            bFired = true;
+        });
+        if (APalmPopulation* const People = bFired ? APalmPopulation::Find(GetWorld()) : nullptr)
+        {
+            ShotsAt = Now + 1.;
+            People->BroadcastAlarm(From);
+        }
+    }
     if (bOn && Now >= Thought + Beat)
     {
         const float Step = float(FMath::Min(1., Now - Thought));
@@ -298,9 +317,10 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
                 Ped->Phase = Ped->FacesFor = 0.f;
                 const bool bRuns = Ped->FleeLeft > .7f;         // from something else, and he goes on with it
                 Ped->FleeLeft = FMath::Max(Ped->FleeLeft, .7f);
-                Ped->ThinkTimer = .74f;
+                Ped->ThinkTimer = Ped->bChasing ? 1.14f : .74f;      // UPalmSquad has him back from .4 on
                 Ped->LastPosition = P;
                 Ped->Goal = bRuns ? P + (Goal(Side) - P).GetSafeNormal2D() * FMath::Min(Ped->FleeLeft * 500., 3500.) : Goal(Side);
+                if (Ped->IsCrouched()) Ped->UnCrouch();         // an officer behind his cover: crouched he would only creep
                 UCharacterMovementComponent* const Legs = Ped->GetCharacterMovement();
                 Legs->MaxWalkSpeed = 500.f;
                 if (Legs->IsMovingOnGround()) Legs->Velocity = (Ped->Goal - P).GetSafeNormal2D() * 330.;

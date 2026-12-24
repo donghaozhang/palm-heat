@@ -214,6 +214,7 @@ void UPalmSquad::Stand(FMan& M, double Seconds, double Now)
     M.HimAt = Him;
     M.Until = Now + Seconds;
     Set(M, EPalmDuty::Hold, Now);
+    M.Since = Now;
     M.bRough = M.bThere = true;
 }
 
@@ -327,7 +328,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
     case EPalmDuty::None:
     case EPalmDuty::Run:
         if (Away < Far && bSawNow && !IsHeld(&M, Now)) { Stand(M, 1.6, Now); break; }      // the first one who sees him holds him, wherever he stands
-        if (Away < Far && (bSawNow || Now - SeenAt < 1.)) Ask(M, Now);
+        if (Away < Far && (bSawNow || Now - SeenAt < 1.) && Now > JoinedAt + .5) Ask(M, Now);          // once it is known how many they are
         if (M.Duty == EPalmDuty::None) Set(M, EPalmDuty::Run, Now);
         if (bSawNow && Away < Nearest) { Halt(M); Tell(M, Hero, FPalmPoliceOrder::Aim); }
         else if (bSawNow && Away < Far) { Go(M, Him, 115.f, Aside(Him), Now); Tell(M, Hero, FPalmPoliceOrder::Walk); }
@@ -358,7 +359,12 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         M.bThere = true;
         const bool bOff = M.bRough || FMath::Abs(FMath::FindDeltaAngleDegrees(M.Bearing, SideOf(Him, Axis, Here))) > 55.;
         const bool bPoor = bOff || Away < 500. || Away > Far || !bSawNow || FVector::DistSquared2D(Him, M.HimAt) > FMath::Square(600.);
-        if (Now > M.Until && bPoor && MayMove(M, Hero, Now)) Ask(M, Now);
+        const bool bLong = !bPoor && Now - M.Since > 8. + P.GetRosterIndex() % 4;       // nobody stands in the open for ever
+        if (Now > M.Until && (bPoor || bLong) && !M.bAsks && MayMove(M, Hero, Now))
+        {
+            if (bLong) { M.Refused = M.Spot; M.RefusedUntil = Now + 6.; }
+            Ask(M, Now);
+        }
         if (FPalmPoliceFire::Rounds(P) <= 0 && !FPalmPoliceFire::IsReloading(P)) { FPalmPoliceFire::Reload(P); Talk.Say(P, Hero, EPalmLine::CoverMe); }
         Halt(M);
         Tell(M, Hero, FPalmPoliceOrder::Aim);
@@ -477,6 +483,7 @@ bool UPalmSquad::Decide(APalmPed& Man, AGulfCharacter& Hero, APawn* Current, flo
     {
         M = &Men.AddDefaulted_GetRef();
         M->Ped = &Man;
+        JoinedAt = Now;
     }
     M->bSees = bSees;
     if (bSees) { M->SawAt = SeenAt = Now; Him = Current->GetActorLocation(); }
@@ -525,7 +532,10 @@ void UPalmSquad::Plan(const AGulfCharacter& Hero, double Now)
     FString Said;
     for (int32 I = 0; I < Close.Num(); ++I)
     {
-        Men[Close[I]].Bearing = Sides[Row][FMath::Min(I, Row)];
+        FMan& M = Men[Close[I]];
+        const float Old = M.Bearing;
+        M.Bearing = Sides[Row][FMath::Min(I, Row)];
+        if (M.Duty == EPalmDuty::Move && FMath::Abs(M.Bearing - Old) > 30.f) { M.AskAt = 0.; Ask(M, Now); }      // on his way to a side that is another one's now
         Said += FString::Printf(TEXT("%s%.0f"), I ? TEXT("/") : TEXT(""), Men[Close[I]].Bearing);
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD plan men=%d level=%d him=(%.0f,%.0f) axis=%.0f bearings=%s t=%.2f"), Close.Num(), Hero.GetWantedLevel(), Him.X, Him.Y, Axis.Rotation().Yaw, *Said, Now);

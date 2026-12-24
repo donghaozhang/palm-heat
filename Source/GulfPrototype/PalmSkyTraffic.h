@@ -55,7 +55,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> JetBlinks;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Cloth;            // by banner and joint
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ShipLamps;
-    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Words;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Words;              // of the airship
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> ClothPaint;         // of the banners
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Card;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BeamPaint;
     FPalmBlack Black;
@@ -65,7 +66,7 @@ private:
     EStage Stage = EStage::Waits;
     FVector PlaneFrom = FVector::ZeroVector, Middle = FVector::ZeroVector, JetFrom = FVector::ZeroVector, JetWay = FVector::ForwardVector;
     double Began = -1., PlaneStart = -1., PlaneNext = 0., PlaneWay = 1., ShipTurn = 0., JetStart = -1., JetNext = 0.;
-    float WordsShown = -1.f, BeamShown = -1.f;
+    float WordsShown = -1.f, ClothShown = -1.f, BeamShown = -1.f;
     int32 Step = 0, Banner = 0;
     bool bMiddle = false;
 };

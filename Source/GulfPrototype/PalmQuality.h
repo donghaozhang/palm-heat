@@ -1,0 +1,34 @@
+#pragma once
+
+// Three qualities of the picture, and how much of it is drawn so that the frames come in time.
+//   Saver       30 frames a second, 40 to 50 percent of the picture, and what costs most is drawn more simply
+//   Balanced    60 frames a second, 45 to 60 percent, everything else as the project's files say. This is what a new player gets.
+//   Sharp       30 frames a second, 60 to 100 percent, finer shadows
+// To change what a quality does: the table of console variables at the top of PalmQuality.cpp, and RangeOf and RateOf below it.
+//   palm.Quality -1             as chosen in the settings; 0 = as if this file were not there; 1 to 3 = that quality
+//   palm.Quality.Auto 0         a fixed share of the picture (r.ScreenPercentage), as before
+//   palm.Quality.Share 0.45     this share, for tests; it also works in films
+// A scripted run (-PalmPlaytest=) and the profiles for stills stay as they are unless -PalmQuality=1..3 is given. Game thread only.
+#include "CoreMinimal.h"
+
+class APalmController;
+
+namespace PalmQuality
+{
+    enum ETier : int32 { Off, Saver, Balanced, Sharp };
+
+    /** KeptTier: what the player chose last time, 0 for never. bPlayer: somebody sits there and it is not a script. */
+    void Begin(int32 KeptTier, bool bPlayer);
+    /** Every frame, in the pause too. */
+    void Tick(const APalmController& Controller);
+
+    void Choose(int32 Tier);
+    int32 Tier();                       // in force now
+    int32 RateOf(int32 Tier);           // frames a second it is made for
+
+    /** Somebody chose a number of lines: then the share is r.ScreenPercentage and not ours. */
+    void HoldLines(bool bHold);
+    bool CanDrive();                    // it could choose the share by itself
+    bool Drives();                      // it does, now
+    float Share();                      // 0 to 1, while it does
+}

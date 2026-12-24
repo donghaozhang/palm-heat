@@ -21,7 +21,7 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarBirds(TEXT("palm.Birds"), 1, TEXT("1 = gulls circle on the beach side and pigeons sit on the pavement, and fly up from whoever runs at them and from a bang. 0 = no birds. -PalmBirds=0 does the same from the start."));
-TAutoConsoleVariable<int32> CVarRoost(TEXT("palm.Birds.Roost"), 1, TEXT("1 = the gulls in the air leave for the sea in the rain, and half of them at night. 0 = they circle at any hour."));
+TAutoConsoleVariable<int32> CVarRoost(TEXT("palm.Birds.Roost"), 1, TEXT("1 = the two flocks of gulls that circle leave for the sea in the rain, and one of them at night. 0 = they circle at any hour."));
 
 constexpr int32 Gulls = 14, Pigeons = 9, FlocksOfEach = 3;
 constexpr double PigeonsSeen = 5500.;           // farther from the camera they are not drawn
@@ -345,7 +345,7 @@ void UPalmBirds::Keep(FFlock& Flock, const FEye& Eye, double Now)
     const bool bLost = !Flock.bHome || (Now > FMath::Max(Flock.KeepUntil, Flock.HomeAt + 6.) && (Flock.bGull ? Far > 16000. || (bBehind && Far > 6000.) : Far > 6000. || (bBehind && Far > 3500.)));
     const bool bInAir = Flock.bLands && Flock.bHome && Flock.Birds.ContainsByPredicate([](const FBird& B) { return B.Is == EBird::Round; });
     // In the rain, and one flock of the two at night, those in the air go out over the water: their circle drifts away, and they follow it.
-    if (Flock.bGull && !Flock.bLands && CVarRoost.GetValueOnGameThread() != 0)
+    if (Flock.bGull && !Flock.bLands && Now > Flock.KeepUntil && CVarRoost.GetValueOnGameThread() != 0)
     {
         const FPalmCityState& City = PalmCity::Now(GetWorld());
         if (City.Rain > .3f || (Flock.Turn > 0.f && PalmCity::Dark(GetWorld()) > .85f))

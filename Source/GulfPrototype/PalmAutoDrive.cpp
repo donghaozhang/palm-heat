@@ -263,6 +263,8 @@ bool FPalmAutoDrive::TurnRound(const APalmVehicle& Car, bool bOnlyLooks)
     if (Best == INDEX_NONE || bOnlyLooks) return Best != INDEX_NONE;
     Start(P, FVector2D(Car.GetActorForwardVector()).GetSafeNormal(), Best, On, On + 650.);
     FedUpUntil = -1.;
+    Lately.Reset();             // another row, or none: it counts from here
+    SlowFor = 0.f;
     ++Turned;
     return true;
 }
@@ -701,6 +703,8 @@ float FPalmAutoDrive::Crawl() const
     return Sum / Lately.Num();
 }
 
+bool FPalmAutoDrive::IsInCrossing(const APalmVehicle& Car) const { return Way.IsValidIndex(Here) && ToCrossing(Car) < BoxOf(Car).X; }
+
 bool FPalmAutoDrive::GoRound(const APalmVehicle& Car)
 {
     if (!Way.IsValidIndex(Here) || !Cast<APalmVehicle>(Seen.Who.Get())) return false;
@@ -885,6 +889,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     double Red = UE_BIG_NUMBER;                         // to the line where he stops for the light
     if (bLights && !bHaste) Red = ToRed(Car, V);
     else bLight = bAtRed = false;
+    if (bLight) LitAt = Clock;
     if (Red < 1.e6) Want = FMath::Min(Want, FMath::Sqrt(2. * Slow * Red));
     if (bStand || bLooks) Want = 0.;
     Wants = Want;
@@ -923,7 +928,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
             Crept = CreptFor = 0.f;
             const float Kmh = Crawl();
             SlowFor = Kmh < 6.f ? SlowFor + 1.f : 0.f;
-            if (Kmh > 15.f && Lately.Num() >= 15) Jam = 0;          // he gets on again
+            if (Kmh > 10.f && Lately.Num() >= 15) Jam = 0;          // he gets on again
         }
     }
     const bool bFedUp = !bHaste && Clock < FedUpUntil;

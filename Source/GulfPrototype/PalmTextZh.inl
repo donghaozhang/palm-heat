@@ -67,6 +67,8 @@
     {TEXT("Beachgoer"), TEXT("沙滩游客")},
     {TEXT("Passerby"), TEXT("路人")},
     {TEXT("Cool it!"), TEXT("冷静点！")},
+    {TEXT("Step out of the car!"), TEXT("下车！")},
+    {TEXT("Get off the bike!"), TEXT("从车上下来！")},
     {TEXT("Ice cream for $5.   F — buy"), TEXT("冰淇淋 $5 一个，按 F 买。")},
     {TEXT("Strong current by the pier today."), TEXT("今天码头那边水流急，小心点。")},
     {TEXT("Stay for the next verse."), TEXT("别走啊，听完下一段。")},

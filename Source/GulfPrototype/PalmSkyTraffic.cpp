@@ -18,7 +18,7 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarSky(TEXT("palm.SkyTraffic"), 1, TEXT("1 = a plane with a banner, an airship, search lights at night and an airliner high up. 0 = an empty sky."));
-TAutoConsoleVariable<float> CVarBeams(TEXT("palm.SkyTraffic.Beams"), .16f, TEXT("How bright the search lights are at night. 0 = none."));
+TAutoConsoleVariable<float> CVarBeams(TEXT("palm.SkyTraffic.Beams"), .09f, TEXT("How bright the search lights are at night. 0 = none."));
 
 // Lines of one picture: the banners first, then the two sides of the airship.
 struct FWords { const TCHAR* Text; FLinearColor Ink, Paper; };
@@ -279,7 +279,7 @@ bool UPalmSkyTraffic::Build()
     }
     default: break;
     }
-    // Two lamps behind the houses of every other crossing of the road by the sea.
+    // Two lamps behind the houses of every other crossing of the road by the sea, a block apart: from one roof they look like a pair of ears.
     if (Card && BeamPaint)
     {
         double Sea = -1.e9;
@@ -296,7 +296,7 @@ bool UPalmSkyTraffic::Build()
                 if (!Part) continue;
                 Part->SetMaterial(0, BeamPaint);
                 Part->TranslucencySortPriority = -10;
-                Lights.Add({Part, FVector(At.X - 7000., At.Y + 2600. + I * 900., PalmBeachTraffic::RoadZ() + 1500.), J * 2.3 + I * 1.9});
+                Lights.Add({Part, FVector(At.X - 7000., At.Y + 2600. + I * 7600., PalmBeachTraffic::RoadZ() + 1500.), J * 2.3 + I * 1.9});
             }
         }
     }
@@ -421,11 +421,11 @@ void UPalmSkyTraffic::Beams(double Now, const FVector& Eye)
         const bool bShow = Want > .002f && Far < FMath::Square(110000.) && Far > FMath::Square(5000.);
         Show(Part, bShow);
         if (!bShow) continue;
-        const double T = Now * .23 + Beam.Shift;
+        const double T = Now * .13 + Beam.Shift;
         const FVector Way = FVector(.55 * FMath::Sin(T) + .12 * FMath::Sin(T * 2.7), .62 * FMath::Cos(T * .83), 1.).GetSafeNormal();
         // The card's own up runs along the beam, and it turns about it towards the eye. The glow is brightest in the card's middle, so that is at the lamp.
         const FQuat Turn = FRotationMatrix::MakeFromZX(Way, Eye - Beam.Foot).ToQuat();
-        Part->SetWorldTransform(FTransform(Turn, Beam.Foot, FVector(1., 15., 760.)));
+        Part->SetWorldTransform(FTransform(Turn, Beam.Foot, FVector(1., 12., 700.)));
     }
 }
 

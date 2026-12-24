@@ -1,5 +1,6 @@
 #include "PalmAction.h"
 #include "PalmBlastFx.h"
+#include "PalmCityState.h"
 #include "PalmClips.h"
 #include "PalmPackBlast.h"
 #include "GulfCharacter.h"
@@ -53,6 +54,7 @@ void PalmAction::Effect(const UObject* World, FName Rows, const FVector& At, con
 void PalmAction::BlastDamage(UWorld* World, const FVector& Where, TArray<AActor*> Spared, AActor* Causer, AController* By)
 {
     PalmClips::Mark(TEXT("blast"));
+    PalmCity::Happened(World, EPalmEvent::Blast, Where, 1.f, Causer);
     const float Near = 260.f, Far = 620.f;
     auto* Hero = Cast<AGulfCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
     if (Hero) Spared.AddUnique(Hero);
@@ -121,6 +123,7 @@ void APalmArcadeProjectile::Launch(AGulfCharacter* Hero, const FVector& Location
         P->Visual->SetRelativeScale3D(FVector((bLob ? 15.f : 44.f) / Size));
     }
 
+    if (bLob) PalmCity::Happened(Hero, EPalmEvent::Thrown, Location, 1.f, P);
     UPalmBlastFx::Launched(P, Hero, Location, Direction, bLob);
 }
 

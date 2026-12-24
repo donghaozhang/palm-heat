@@ -112,6 +112,7 @@ struct FLookLive
     float LampRound = -1.f;                     // the share of their own strength this round gives the lamps; below 0 no round has begun
     int32 DomeShown = -1;
     bool bSwapped = false;                      // on this leg the dome shows the picture of its far end
+    float DomeAt = 0.f;                         // how far on this leg the dome was; the hours may be sent back
     TMap<int32, TSharedPtr<FStreamableHandle>> Pictures;        // of the dome, kept once they are here
     FVector CameraWas = FVector::ZeroVector;
     int32 Turns = 0, Swaps = 0, Rounds = 0, Dark = -1;
@@ -259,6 +260,11 @@ struct FLookLive
             bUnseen |= FVector::DistSquared(Camera, CameraWas) > FMath::Square(1500.) || PC->PlayerCameraManager->GetCameraRotation().GetNormalized().Pitch < -28. || Mods.bRoof;
             CameraWas = Camera;
         }
+        // Sent back over the middle it takes the near end's picture again. Only on the way back: L may start its rush on a leg that has changed early, unseen.
+        const bool bBack = T < DomeAt;
+        DomeAt = T;
+        if (bTwo && bBack) Picture(A.DomeMap, false);
+        if (bTwo && bSwapped && bBack && T < .5f) bSwapped = false;
         if (bTwo && !bSwapped && T > (Mods.bNow || Mods.bRush ? .5f : .25f) && (bUnseen || T > (Mods.bRush ? .5f : .85f)) && Picture(B.DomeMap, Mods.bNow)) bSwapped = true;
         if (bTwo && T > .02f) Picture(B.DomeMap, false);
         const FLookNumbers& Owner = bTwo && !bSwapped ? A : B;
@@ -321,6 +327,7 @@ struct FLookLive
             From = InFrom;
             To = InTo;
             bSwapped = false;
+            DomeAt = 0.f;
             Share = -1.f;
         }
         const float T = FMath::Clamp(InShare, 0.f, 1.f);

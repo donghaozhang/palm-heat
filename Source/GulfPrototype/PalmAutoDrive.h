@@ -17,7 +17,7 @@ public:
     void To(const FVector& Where);
     void Anywhere();
     /** To the side of the road, slowly, as far as there is room. */
-    void PullIn() { bIn |= !Passing.IsValid(); }
+    void PullIn() { bIn |= !Passing.IsValid(); FedUpUntil = -1.; }
     bool IsIn() const { return bIn && AsideTo > 0. && Really > AsideTo - 40.; }
 
     /** The stick for this frame: right, forward. bHaste: somebody is after him. bStand: somebody gets in or out, or he does. */
@@ -41,6 +41,18 @@ public:
     bool MayRace(const APalmVehicle& Car) const;
     /** Enough of this car. */
     void Quit() { Fails = 5; }
+
+    /** His pace over the last quarter of a minute, km/h; very large until he has driven that long. Where he is the first at a red light it does not count. */
+    float Crawl() const;
+    /** Below six for all that time. A row that stood at a red light and is about to go gets a few seconds more, once. */
+    bool IsJammed() const { return SlowFor > (bLight && Jam == 0 ? 8.f : 0.f); }
+    /** For a while he does not wait in the row as the others do: past it, or into the other half of the street. False: there is neither. */
+    bool GoRound(const APalmVehicle& Car);
+    /** At the next crossing into the emptier side street, and from there on to his place. False: there is none, or the place comes before it. */
+    bool TurnOff(const APalmVehicle& Car);
+    /** He has just tried something against the jam: ten seconds until the next look at his pace. */
+    void Tried() { ++Jam; SlowFor = 0.f; Lately.RemoveAt(0, FMath::Min(Lately.Num(), 10)); }
+    int32 Jam = 0;                          // so many things he has tried since he last got on
 
     bool IsThere(const APalmVehicle& Car) const;
     /** The car does not get on, whatever he tried. */
@@ -111,6 +123,10 @@ private:
     bool bHears = false;
     double HearAt = 0., HeardFrom = -100., HeardAt = -100.;      // the next look for them; since when; the last time they were there
     double Wants = 0.;
+    TArray<float, TInlineAllocator<16>> Lately;         // his pace in each of the last fifteen seconds, km/h
+    float Crept = 0.f, CreptFor = 0.f, SlowFor = 0.f;   // the second that runs: so far, cm, and so long; how long it has been a crawl
+    double FedUpUntil = -1.;                            // until then he does not wait in the row
+    int32 Shun = INDEX_NONE;                            // the lane of the jam: not that one again
 
     void Lay(int32 Lane, double From);
     void Start(const FVector2D& P, const FVector2D& Nose, int32 Lane, double On, double From);

@@ -38,6 +38,7 @@ private:
     void MovePuddles(UWorld& World, const FVector& Camera, float Wet, float DeltaTime);
     void MoveRings(UWorld& World, const FVector& Camera, float Rain, float DeltaTime);
     void DropRings();
+    void PaintPictures();
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;
@@ -47,7 +48,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Rings;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GlowMaterial;
 
-    struct FPuddle { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Share = 0.f; TWeakObjectPtr<UMaterialInstanceDynamic> Look; };
+    struct FPuddle { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Share = 0.f; bool bStreet = false; TWeakObjectPtr<UMaterialInstanceDynamic> Look; };
     TArray<FPuddle> Puddles;
     struct FRinged { TWeakObjectPtr<UMaterialInstanceDynamic> Look; TWeakObjectPtr<UTexture> Was; float NormalWas = 0.f; };
     TArray<FRinged> Ringed;
@@ -61,5 +62,6 @@ private:
     bool Covered[5] = {};
     int32 LookAt = 0, CellAt = 0, RingAt = 0;
     bool bPrepared = false, bRoof = false, bSplashGround = false, bShown = false, bSpare = false;
+    bool bStreets = false;                      // the streets have their own water: no puddles strewn on them, and smaller rings
     float FarShare = 1.f;
 };

@@ -18,6 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmSound, Log, All);
 
 namespace
 {
+TAutoConsoleVariable<int32> CVarRecorded(TEXT("palm.Sound.Recorded"), 1, TEXT("Horns, breaking glass and screams from real recordings where there are any; 0 the made ones, as before"));
 TAutoConsoleVariable<int32> CVarFlat(TEXT("palm.Sound.Flat"), 0, TEXT("1 plays the sounds of the world equally loud everywhere, as before"));
 
 // Full: as loud as at the source up to here, in centimetres. The camera follows five to seven metres behind, so your own sounds lie inside.
@@ -46,7 +47,7 @@ const TCHAR* const Often[] = {
     TEXT("jetski_engine_loop"), TEXT("heli_start"), TEXT("heli_rotor_loop"), TEXT("heli_alarm"), TEXT("police_siren_loop"), TEXT("car_scrape"),
     TEXT("amb_surf"), TEXT("amb_surf_b"), TEXT("amb_gulls"), TEXT("amb_street"), TEXT("amb_street_far"), TEXT("amb_terrace"), TEXT("amb_cafe"),
     TEXT("thunder_near"), TEXT("thunder_far"), TEXT("street_horn"), TEXT("street_dog"), TEXT("street_bell"), TEXT("street_bus"), TEXT("street_laugh"),
-    TEXT("sea_speedboat"), TEXT("car_alarm") };
+    TEXT("sea_speedboat"), TEXT("car_alarm"), TEXT("car_horn_short_real"), TEXT("glass_break_real"), TEXT("ped_scream_f_real") };
 }
 
 UPalmSound* UPalmSound::Of(const UObject* World)
@@ -92,6 +93,12 @@ TArray<FSoftObjectPath> UPalmSound::Recordings(const FString& Name)
 
 UPalmSound::FTakes& UPalmSound::Takes(FName Name)
 {
+    // These three had been made by a program and one could hear it.
+    static const FName Better[][2] = { { TEXT("car_horn_short"), TEXT("car_horn_short_real") }, { TEXT("glass_break"), TEXT("glass_break_real") }, { TEXT("ped_scream_f"), TEXT("ped_scream_f_real") } };
+    if (CVarRecorded.GetValueOnGameThread() != 0)
+        for (const FName (&Each)[2] : Better)
+            if (Name == Each[0])
+                if (FTakes& Real = Takes(Each[1]); !Real.Sounds.IsEmpty()) return Real;
     if (FTakes* Found = Known.Find(Name)) return *Found;
     FTakes& New = Known.Add(Name);
     const FString Id = Name.ToString();

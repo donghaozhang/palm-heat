@@ -857,7 +857,7 @@ void UPalmHotelLobby::Tick(float Dt)
         MakeBars();
         UE_LOG(LogTemp, Display, TEXT("PALM_LOBBY weighed t=%.2f torn=%d cuts=%d %s ms=%.0f"), Now, Torn, Cuts, *Facts(), (FPlatformTime::Seconds() - T0) * 1000.);
     }
-    else if (bAwake) RebuildDirty();
+    else if (bAwake && NextStep != 1) RebuildDirty();       // 1: a hit has cut the walls and is about to tear them, which makes them all again
     Super::Tick(Dt);
     Harden();
 }

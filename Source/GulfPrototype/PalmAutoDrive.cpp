@@ -849,8 +849,8 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     Held = bBlocked && !bPatient ? Held + DeltaSeconds : FMath::Max(0.f, Held - 2.f * DeltaSeconds);
     const APalmVehicle* const First = Cast<APalmVehicle>(Seen.Who.Get());
     const bool bRow = First && First->IsInTraffic() && !Seen.bAcross;
-    // Somebody who lets people out at the kerb, or the end of a long row, drives on in a moment.
-    if (Held > (bMinds && bRow ? 6.f : 2.5f) && !bGives && Clock > HornAt) { bOutHorn = true; HornAt = Clock + 6.; }
+    // Somebody who lets people out at the kerb, or the end of a long row, drives on in a moment; and in a car whose driver has just got out nobody hears it.
+    if (Held > (bMinds && First && (First->IsInTraffic() || First->IsDeserted()) ? 6.f : 2.5f) && !bGives && Clock > HornAt) { bOutHorn = true; HornAt = Clock + 6.; }
     Hemmed = bBlocked ? Hemmed + DeltaSeconds : FMath::Abs(V) > 200. ? 0.f : Hemmed;
     if (Hemmed > 60.f) Fails = 5;
     const float Patience = bHaste ? .6f : bRow && Before < 5000. ? 14.f : 4.f;

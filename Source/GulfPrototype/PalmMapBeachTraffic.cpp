@@ -37,6 +37,11 @@ FAutoConsoleVariableRef CVarPalmBeachFollow(TEXT("palm.Traffic.Beach.Follow"), G
     TEXT("On the Beach City map: 1 = the cars go with the player (default): they drive round all blocks, most of them round his, and those far behind him move on to where he is, ")
     TEXT("always out of his sight. 0 = every car stays on the loop palm.Traffic.Beach.Loops gave it. Read when a session starts. Start switch -PalmBeachFollow=."));
 
+float GPalmTrafficThrough = 3.f;
+FAutoConsoleVariableRef CVarPalmTrafficThrough(TEXT("palm.Traffic.Through"), GPalmTrafficThrough,
+    TEXT("On the Beach City map: how many cars drive round two or three blocks at once, and so straight on over the crossings between them, for one that drives round a single block (default 3). ")
+    TEXT("0 = every car turns at every corner, as before. Read when a session starts. Start switch -PalmTrafficThrough=."));
+
 int32 GPalmBeachHiddenYes = 0, GPalmBeachHiddenNo = 0, GPalmBeachRoadNotUnder = 0;
 
 struct FPalmBeachWatched
@@ -78,12 +83,12 @@ void PalmBeachTouches(double Clock)
     for (auto ItA = GPalmBeachWatch.CreateConstIterator(); ItA; ++ItA)
     {
         const FPalmBeachWatched& A = ItA.Value();
-        if (A.Frame + 1 < GFrameCounter || A.Frames < 10) continue;
+        if (A.Frame + 2 < GFrameCounter || A.Frames < 10) continue;       // those far off are looked at every other frame
         auto ItB = ItA;
         for (++ItB; ItB; ++ItB)
         {
             const FPalmBeachWatched& B = ItB.Value();
-            if (B.Frame + 1 < GFrameCounter || B.Frames < 10) continue;
+            if (B.Frame + 2 < GFrameCounter || B.Frames < 10) continue;
             if (FVector2D::DistSquared(A.At, B.At) > FMath::Square(A.Half.X + B.Half.X + A.Half.Y + B.Half.Y + 20.)) continue;
             if (!PalmBeachBoxesTouch(A, B, 3.)) continue;
             const uint64 Key = (uint64(FMath::Min(ItA.Key(), ItB.Key())) << 32) | uint64(FMath::Max(ItA.Key(), ItB.Key()));
@@ -137,23 +142,30 @@ FVector PalmBeachMeet(const PalmMapBeach::FLane& One, const PalmMapBeach::FLane&
     return FVector((FMath::IsNearlyZero(Angle) ? B : A + Along * (FVector2D::CrossProduct(B - A, Across) / Angle)) * 100., 0.);
 }
 
-// The table's loops round one block, and for the core ones, which are those along the strip, the same block the other way round on the opposite lanes:
+// The table's loops round one block and, so that some cars drive straight on, those round two or three neighbours; and for the core ones, which are those along the strip, the same block the other way round on the opposite lanes:
 // so there is oncoming traffic everywhere he can drive along the sea. All corners of a loop are right turns, or all left ones. Left turns on the other
 // blocks as well would let four cars wait for each other in a ring at one junction.
+float GPalmBeachThroughNow = 0.f;      // palm.Traffic.Through, as it was when the session began
+
 const TArray<FPalmBeachRound>& PalmBeachRounds()
 {
-    static const TArray<FPalmBeachRound> All = []
+    static TArray<FPalmBeachRound> All;
+    static float MadeFor = -1.f;
+    if (MadeFor == GPalmBeachThroughNow) return All;
+    MadeFor = GPalmBeachThroughNow;
+    All = []
     {
         TArray<FPalmBeachRound> Out;
         for (const PalmMapBeach::FCircuit& C : PalmMapBeach::Circuits)
         {
-            if (C.laneCount != C.cornerCount || (!C.core && !C.heavy)) continue;
+            const bool bThrough = GPalmBeachThroughNow > 0.f && !C.core && !C.heavy && C.cornerCount == 4 && C.laneCount > C.cornerCount;
+            if (!bThrough && (C.laneCount != C.cornerCount || (!C.core && !C.heavy))) continue;
             FPalmBeachRound& Right = Out.AddDefaulted_GetRef();
             Right.Name = ANSI_TO_TCHAR(C.name);
-            Right.Weight = C.core ? 1.f : .75f;
+            Right.Weight = C.core ? 1.f : bThrough ? GPalmBeachThroughNow : .75f;
             for (int32 K = 0; K < C.cornerCount; ++K)
                 Right.Corners.Emplace(PalmMapBeach::CircuitCorners[C.cornerFirst + K][0], PalmMapBeach::CircuitCorners[C.cornerFirst + K][1], 0.);
-            if (!C.core) continue;
+            if (!C.core && !bThrough) continue;
 
             TArray<const PalmMapBeach::FLane*, TInlineAllocator<8>> Back;
             for (int32 K = C.laneCount - 1; K >= 0; --K)
@@ -162,8 +174,14 @@ const TArray<FPalmBeachRound>& PalmBeachRounds()
                 if (Opposite >= 0) Back.Add(&PalmMapBeach::Lanes[Opposite]);
             }
             if (Back.Num() != C.laneCount) continue;
-            FPalmBeachRound Left{ Out.Last().Name + TEXT("x"), {}, .8f, true };
-            for (int32 K = 0; K < Back.Num(); ++K) Left.Corners.Add(PalmBeachMeet(*Back[K], *Back[(K + 1) % Back.Num()]));
+            FPalmBeachRound Left{ Out.Last().Name + TEXT("x"), {}, bThrough ? GPalmBeachThroughNow * .8f : .8f, true };
+            for (int32 K = 0; K < Back.Num(); ++K)
+            {
+                const PalmMapBeach::FLane& One = *Back[K]; const PalmMapBeach::FLane& Two = *Back[(K + 1) % Back.Num()];
+                const FVector2D In = FVector2D(One.bz - One.az, One.bx - One.ax).GetSafeNormal(), Away = FVector2D(Two.bz - Two.az, Two.bx - Two.ax).GetSafeNormal();
+                if (bThrough && FVector2D::DotProduct(In, Away) > .9) continue;       // straight on: no corner
+                Left.Corners.Add(PalmBeachMeet(One, Two));
+            }
             Out.Add(MoveTemp(Left));
         }
         return Out;
@@ -199,6 +217,8 @@ void PalmBeachTraffic::Begin(UWorld& World)
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachBothWays="), Number)) GPalmBeachBothWays = Number;
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachHeavy="), Share)) GPalmBeachHeavy = Share;
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachFollow="), Number)) GPalmBeachFollow = Number;
+    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmTrafficThrough="), Share)) GPalmTrafficThrough = Share;
+    GPalmBeachThroughNow = FMath::Clamp(GPalmTrafficThrough, 0.f, 10.f);
     GPalmBeachOnly.Reset();
     FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachLoop="), GPalmBeachOnly);
     int32 Heavy = 0;
@@ -230,6 +250,21 @@ FVector PalmBeachTraffic::JunctionCentre(int32 J)
 bool PalmBeachTraffic::IsBend(int32 J)
 {
     return J < 0 || J >= PalmMapBeach::JunctionCount || PalmMapBeach::Junctions[J].arms <= 2;
+}
+
+bool PalmBeachTraffic::HasLights(int32 J)
+{
+    return J >= 0 && J < PalmMapBeach::JunctionCount && PalmMapBeach::Junctions[J].signal && PalmMapBeach::Junctions[J].arms > 2;
+}
+
+double PalmBeachTraffic::Reach(int32 J)
+{
+    return J >= 0 && J < PalmMapBeach::JunctionCount ? double(PalmMapBeach::Junctions[J].reach) * 100. : 0.;
+}
+
+bool PalmBeachTraffic::GoesThrough()
+{
+    return GPalmBeachActive && GPalmBeachThroughNow > 0.f;
 }
 
 int32 PalmBeachTraffic::LaneCount()

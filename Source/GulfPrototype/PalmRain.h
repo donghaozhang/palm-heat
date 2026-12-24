@@ -1,0 +1,63 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmRain.generated.h"
+
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UTexture2D;
+
+// What one sees of the rain: the streaks, the drops on the ground, more puddles, and the rings in them. PalmWeather says how hard it rains.
+// Two pieces of rain, 48 and 106 metres wide, stand round the camera and are only moved: the pattern repeats, so a step by one length shows nothing.
+// Nothing is made while playing; the meshes, the twenty puddles and the twelve pictures of the rings are made at the start and kept.
+UCLASS()
+class GULFPROTOTYPE_API UPalmRain : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+    virtual void Deinitialize() override;
+
+    void Prepare(UWorld& World);
+    void Step(UWorld& World, float Rain, float Wet, float Dark, float DeltaTime);
+    void Hide();
+    float InsideShare() const { return Inside; }        // 1 in a house, 0 under the sky; smooth
+    bool UnderRoof() const { return bRoof; }
+    FString Status() const;
+
+private:
+    UStaticMesh* Make(TFunctionRef<void(TFunctionRef<void(const FVector&, const FVector&, const FVector&)>)> Fill);
+    UStaticMeshComponent* Place(UStaticMesh* Mesh, const FLinearColor& Tint);
+    void LookUp(UWorld& World, const FVector& Camera, const AActor* His, bool bAll);
+    void MoveSplashes(UWorld& World, const FVector& Camera, const FVector& Ahead, const AActor* His, float Glow, float DeltaTime);
+    void MovePuddles(UWorld& World, const FVector& Camera, float Wet, float DeltaTime);
+    void MoveRings(UWorld& World, const FVector& Camera, float Rain, float DeltaTime);
+    void DropRings();
+
+    UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pieces;       // near, far, splashes
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;
+    UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Rings;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GlowMaterial;
+
+    struct FPuddle { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Share = 0.f; TWeakObjectPtr<UMaterialInstanceDynamic> Look; };
+    TArray<FPuddle> Puddles;
+    struct FRinged { TWeakObjectPtr<UMaterialInstanceDynamic> Look; TWeakObjectPtr<UTexture> Was; float NormalWas = 0.f; };
+    TArray<FRinged> Ringed;
+    TSharedPtr<TArray<TArray<FColor>>, ESPMode::ThreadSafe> Painted;    // by another thread, which says so in PaintDone
+    TSharedPtr<TAtomic<bool>, ESPMode::ThreadSafe> PaintDone;
+
+    double Fallen = 0.;
+    FVector CameraWas = FVector::ZeroVector, SplashAt = FVector::ZeroVector;
+    float NextLook = 0.f, NextSplash = 0.f, NextGround = 0.f, NextRing = 0.f, NextRinged = 0.f;
+    float Inside = 0.f, Roofed = 0.f, SplashShare = 0.f;
+    bool Covered[5] = {};
+    int32 LookAt = 0, CellAt = 0, RingAt = 0;
+    bool bPrepared = false, bRoof = false, bSplashGround = false, bShown = false;
+};

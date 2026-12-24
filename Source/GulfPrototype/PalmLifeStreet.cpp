@@ -210,7 +210,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
     if (Scenes.Num() >= MostScenes) return false;
     const double Least = bForce ? 450. : 1200.;
     const uint32 Dice = HashCombineFast(GetTypeHash(++SceneNo), GetTypeHash(int64(Now * 10.)));
-    const auto IsAlone = [this](const FVector& P) { return !Scenes.ContainsByPredicate([&P](const FScene& Each) { return FVector::DistSquared2D(Each.At, P) < FMath::Square(1100.); }); };
+    const auto IsAlone = [this, bForce](const FVector& P) { return (bForce || FVector::DistSquared2D(P, Eyes) > FMath::Square(700.)) && !Scenes.ContainsByPredicate([&P](const FScene& Each) { return FVector::DistSquared2D(Each.At, P) < FMath::Square(1100.); }); };
     FScene New;
     New.Kind = Kind;
     New.Since = Now;
@@ -233,7 +233,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
     if (Kind == EScene::Door)
     {
         TArray<int32, TInlineAllocator<12>> Not;
-        for (int32 Try = 0; Try < (bForce ? 8 : 3); ++Try)
+        for (int32 Try = 0; Try < (bForce ? 8 : bCut ? 2 : 3); ++Try)
         {
             int32 Best = INDEX_NONE;
             double Score = 9000.;
@@ -275,7 +275,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
                 break;
             }
             New.At = Middle;
-            if (!bForce && !Hidden(Middle + FVector(0., 0., Waist))) continue;
+            if (!bForce && !bCut && !Hidden(Middle + FVector(0., 0., Waist))) continue;
             Scenes.Add(MoveTemp(New));
             return true;
         }
@@ -295,11 +295,11 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
         }
         if (!Plays) return false;
     }
-    for (int32 Try = 0; Try < (bForce ? 12 : 3); ++Try)
+    for (int32 Try = 0; Try < (bForce ? 12 : bCut ? 2 : 3); ++Try)
     {
         FVector P, Way;
         if (!PalmBeachWalk::StripPoint(Ahead, bForce ? 500. : 0., Kind == EScene::Music ? 5500. : 7000., HashCombineFast(Dice, GetTypeHash(Try)), P, Way)) return false;
-        if (FVector::DistSquared2D(P, At) < FMath::Square(Least) || !IsAlone(P) || (!bForce && !Hidden(P + FVector(0., 0., Waist)))) continue;
+        if (FVector::DistSquared2D(P, At) < FMath::Square(Least) || !IsAlone(P) || (!bForce && !bCut && !Hidden(P + FVector(0., 0., Waist)))) continue;
         double Right = 1.e9, Left = 1.e9;
         const FVector Side = Aside(Way);
         PalmBeachTraffic::OnCarriageway(P.X + Side.X * 160., P.Y + Side.Y * 160., &Right);
@@ -378,10 +378,10 @@ bool UPalmLife::Join(bool bForce, double Now)
     ++SceneNo;
     FPlace* const Place = OpenPlace(bForce);
     if (!Place) return false;
-    const bool bSeen = !bForce && !Hidden(Place->At + FVector(0., 0., Waist)), bDark = PalmCity::IsNight(this);
+    const bool bSeen = !bForce && !bCut && !Hidden(Place->At + FVector(0., 0., Waist)), bDark = PalmCity::IsNight(this);
     const bool bGuests = Standing(true) < Invited * 6 / 10 + 1, bLocals = Standing(false) < (bDark ? 5 : 4);
     int32 Looked = 0;
-    for (int32 N = 0; N < Men.Num() && Looked < 4; ++N)
+    for (int32 N = 0; N < Men.Num() && Looked < (bCut ? 8 : 4); ++N)
     {
         FMan& Man = Men[(Turn + N) % Men.Num()];
         if ((Man.bGuest ? !bGuests : !bLocals) || Man.bJogs || !IsIdle(Man, Now)) continue;
@@ -389,7 +389,7 @@ bool UPalmLife::Join(bool bForce, double Now)
         const FVector P = Ped.GetActorLocation();
         if (!bSeen)
         {
-            if (!bForce && !Hidden(P)) { ++Looked; continue; }
+            if (!bForce && !Hidden(P)) { ++Looked; continue; }       // after a cut, too: who is in the new picture stays where he is
         }
         else
         {
@@ -470,7 +470,7 @@ void UPalmLife::Direct(double Now)
 
         FScene& Scene = Scenes[S];
         const double Away = FVector::DistSquared2D(Middle, Eyes);
-        if ((There == 0 && (Now > Scene.Since + 40. || Quiet < 10.)) || (bMusic && (bRains || !Scene.Places[0].Ped.IsValid())) || (Away > FMath::Square(Leaves) && Hidden(Middle + FVector(0., 0., Waist))))
+        if ((There == 0 && (Now > Scene.Since + 40. || Quiet < 10.)) || (bMusic && (bRains || !Scene.Places[0].Ped.IsValid())) || (Away > FMath::Square(Leaves) && FVector::DistSquared2D(Middle, Soon) > FMath::Square(Leaves) && Hidden(Middle + FVector(0., 0., Waist))))
         {
             End(S);
             continue;
@@ -846,15 +846,15 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
     }
     if (!bWalks) for (const FMan& Man : Men) if (Man.Ped.IsValid() && Man.Ped->Swerve != 0.f) Man.Ped->Swerve = 0.f;       // Pass is not there to end it
     Cheap(CVarCheap.GetValueOnGameThread() != 0);
-    if (!Levels.IsEmpty() || Men.Num() < 8 || (!bCovered && Now < NextScene) || PalmCity::QuietFor(this) < 12.) return;
+    if (!Levels.IsEmpty() || Men.Num() < 8 || (!bCovered && !bCut && Now < NextScene) || PalmCity::QuietFor(this) < 12.) return;
     NextScene = Now + .5;
 
     const bool bDark = PalmCity::IsNight(this), bEvening = bDark || IsEvening(this);
     const auto Have = [this](EScene Kind) { int32 Out = 0; for (const FScene& Each : Scenes) Out += Each.Kind == Kind; return Out; };
-    for (int32 Round = 0; Round < (bCovered ? 2 : 1); ++Round)
+    for (int32 Round = 0; Round < (bCovered ? 2 : bCut ? 4 : 1); ++Round)
     {
         bool bDid = false;
-        if (!bRains && SceneNo % 3 != 1)
+        if (!bRains && (bCut ? Round == 0 : SceneNo % 3 != 1))       // after a cut one group a frame, and who stands there
         {
             const int32 WantDoors = !bDoors ? 0 : bDark ? 2 : bEvening ? 1 : 0;
             if (bMusic && Have(EScene::Music) < 1) bDid = Make(EScene::Music, At, Ahead, bCovered, Now);
@@ -862,7 +862,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
             if (!bDid && bDoors && Have(EScene::Talk) < 1 + (bDark && Have(EScene::Door) == 0)) bDid = Make(EScene::Talk, At, Ahead, bCovered, Now);
         }
         if (!bDid) bDid = Join(bCovered, Now);
-        if (!bDid && bWalks && Pairs.Num() < (bDark ? MostPairs : bEvening ? 4 : 3)) Company(At, bCovered, Now);
+        if (!bDid && bWalks && !bCut && Pairs.Num() < (bDark ? MostPairs : bEvening ? 4 : 3)) Company(At, bCovered, Now);
     }
 }
 

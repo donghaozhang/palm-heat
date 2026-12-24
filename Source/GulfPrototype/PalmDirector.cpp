@@ -11,8 +11,11 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "ContentStreaming.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/HUD.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -27,6 +30,7 @@ TAutoConsoleVariable<int32> CVarShots(TEXT("palm.Shots"), 1, TEXT("1 = while he 
 
 TAutoConsoleVariable<int32> CVarMoments(TEXT("palm.Shots.Moments"), 1, TEXT("A blast, a crash at speed, a house that comes down and his own fall get a picture of their own, and slow time: 1 = while he plays by himself, 2 = while the player plays, too, 0 = never."));
 TAutoConsoleVariable<int32> CVarKey(TEXT("palm.Shots.Key"), 1, TEXT("1 = who drives can ask for the film camera and drive on (palm.Shots.Drive, or its key). 0 = he cannot."));
+TAutoConsoleVariable<int32> CVarSun(TEXT("palm.Shots.Sun"), 1, TEXT("1 = by day the film camera would rather see the side of him that has the sun, and there is a little more light where he is in the shade. 0 = it does not mind."));
 
 constexpr double Early = 1.2;           // so long before a cut it begins to think about the next picture
 constexpr int32 Rays = 6, UrgentRays = 14;
@@ -349,6 +353,28 @@ bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
     return true;
 }
 
+void UPalmDirector::Light(double In)
+{
+    SunAt = Clock;
+    bShade = false;
+    Him.Sun = FVector::ZeroVector;
+    const AActor* const Who = Him.Who.Get();
+    if (!Who || CVarSun.GetValueOnGameThread() == 0 || PalmCity::Dark(this) > .5f) return;
+    UWorld* const World = GetWorld();
+    if (!Sun.IsValid())
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            if (UDirectionalLightComponent* const Its = Cast<UDirectionalLightComponent>(It->GetLightComponent()); Its && Its->IsUsedAsAtmosphereSunLight() && Its->GetAtmosphereSunLightIndex() == 0) { Sun = Its; break; }
+    if (!Sun.IsValid()) return;
+    const FVector To = -Sun->GetForwardVector();
+    if (To.Z < .02) return;                             // it is down
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmSun), false, Who);
+    if (const APalmVehicle* const Ride = Cast<APalmVehicle>(Who)) Query.AddIgnoredActor(Ride->GetDriverCharacter());
+    FHitResult Hit;
+    const FVector At = Him.Heart() + Him.Going * In + FVector(0., 0., 60.);
+    bShade = World->LineTraceSingleByChannel(Hit, At, At + To * 30000., ECC_Visibility, Query) && !Cast<APalmVehicle>(Hit.GetActor()) && !Cast<ACharacter>(Hit.GetActor());
+    if (!bShade) Him.Sun = To;
+}
+
 // Begins to look for the next picture, for so many seconds from now.
 void UPalmDirector::Ask(const TCHAR* Reason, double Lead)
 {
@@ -358,6 +384,7 @@ void UPalmDirector::Ask(const TCHAR* Reason, double Lead)
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmDirector), false, Who);
         if (GetWorld()->LineTraceSingleByObjectType(Floor, Him.At, Him.At - FVector(0., 0., 300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) Him.Drop = Him.At.Z - Floor.ImpactPoint.Z;
     }
+    Light(FMath::Clamp(Lead, 0., Early));
     Offer(Plan, Him, Before, Reason, FMath::Clamp(Lead, 0., Early), Only.IsValid() ? OnlyKind : EKind::Count);
     if (Only.IsValid() && OnlySeconds > 0.f) for (FShot& Each : Plan.Tries) Each.Seconds = OnlySeconds;
     if (bRides && !Only.IsValid()) for (FShot& Each : Plan.Tries) if (Each.bWorld) Each.Seconds = FMath::Min(Each.Seconds, 3.f);      // who steers wants to see where he goes
@@ -385,6 +412,10 @@ void UPalmDirector::Show(const FVector& At, const FRotator& Way, float Fov, bool
         Look.FocusCm = Rig.Sharp();
         Look.Blur = Rig.Shot().Blur;
         Look.Hand = Rig.Shot().Hand * (bHeSteers ? .5f : 1.f);
+        const FShot& Runs = Rig.Shot();
+        const bool bHim = Runs.Kind != EKind::Path || Runs.bWatches;
+        if (bHim && !bCut && Clock > SunAt + .5) Light(0.);
+        Look.Gain = bHim && bShade ? 1.2f : 1.f;
         Look.Bars = bHeSteers ? 0.f : 1.f;
         Look.bCut = bCut;
         Lens->Wish(Look);

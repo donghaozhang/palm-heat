@@ -56,6 +56,11 @@ struct FPalmPoliceFireState
     bool bTold = false, bSees = false;
     int32 Rounds = 0;
     double ReloadEnds = 0.;
+    double StowAt = 0.;                             // then the gun goes into its holster; 0: nobody has said so
+    bool bHip = false;                              // his hand is there
+    FVector LooksAt = FVector::ZeroVector;
+    double LooksUntil = 0.;
+    float HeadYaw = 0.f, HeadPitch = 0.f;
     TWeakObjectPtr<UAnimSequence> Goes[8], Loads;   // the walk and the jog with a raised gun: ahead, right, left, back. PalmPreload and UPalmSquad keep them
 };
 
@@ -142,6 +147,52 @@ UAnimSequence* Moves(const APalmPed& P, FPalmPoliceFireState& S, bool bJog, int3
     }
     return Clip.Get();
 }
+
+UPalmMotionAnimInstance* BodyOf(const APalmPed& P) { return Cast<UPalmMotionAnimInstance>(P.GetMesh()->GetAnimInstance()); }
+
+void Hide(FPalmPoliceFireState& S)
+{
+    if (UStaticMeshComponent* Gun = S.Gun.Get()) Gun->SetVisibility(false);
+    S.bOut = S.bStands = S.bTold = false;
+    S.ReloadEnds = 0.;
+}
+
+void Hip(APalmPed& P, FPalmPoliceFireState& S, bool bHand)
+{
+    if (S.bHip == bHand) return;
+    S.bHip = bHand;
+    if (UPalmMotionAnimInstance* const Its = BodyOf(P)) Its->Pose.Kind = bHand ? EPalmPose::OneHip : EPalmPose::None;
+}
+
+// His hand goes to his hip and comes back empty.
+void Stow(APalmPed& P, FPalmPoliceFireState& S)
+{
+    if (S.StowAt <= 0.) return;
+    const double Now = P.GetWorld()->GetTimeSeconds();
+    const bool bHolster = P.GetRole() != EPalmRole::Swat, bUp = P.IsAvailable();
+    if (S.bOut && (!bUp || (bHolster ? Now >= S.StowAt : !P.WasRecentlyRendered(1.f)))) Hide(S);
+    Hip(P, S, bHolster && bUp && Now > S.StowAt - .42 && Now < S.StowAt + .12);
+    if (!S.bOut && !S.bHip) S.StowAt = 0.;
+}
+
+// The head goes there first, and back when nobody says so any more.
+void TurnHead(APalmPed& P, FPalmPoliceFireState& S, float Dt)
+{
+    const bool bLooks = P.IsAvailable() && P.GetWorld()->GetTimeSeconds() < S.LooksUntil;
+    if (!bLooks && S.HeadYaw == 0.f && S.HeadPitch == 0.f) return;
+    float Yaw = 0.f, Pitch = 0.f;
+    if (bLooks)
+    {
+        const FRotator Way = (S.LooksAt - P.GetActorLocation() - FVector(0., 0., P.IsCrouched() ? 30. : 62.)).Rotation();
+        Yaw = float(FMath::FindDeltaAngleDegrees(P.GetActorRotation().Yaw, Way.Yaw));
+        Yaw = FMath::Abs(Yaw) > 130.f ? 0.f : FMath::Clamp(Yaw, -68.f, 68.f);      // nobody has eyes in the back of his head
+        Pitch = float(FMath::Clamp(Way.Pitch, -38., 25.));
+    }
+    S.HeadYaw = FMath::FInterpTo(S.HeadYaw, Yaw, Dt, 6.f);
+    S.HeadPitch = FMath::FInterpTo(S.HeadPitch, Pitch, Dt, 6.f);
+    if (!bLooks && FMath::Abs(S.HeadYaw) + FMath::Abs(S.HeadPitch) < 1.f) S.HeadYaw = S.HeadPitch = 0.f;
+    if (UPalmMotionAnimInstance* const Its = BodyOf(P)) { Its->HeadYaw = S.HeadYaw; Its->HeadPitch = S.HeadPitch; }
+}
 }
 
 // A frame of an officer whom the squad has told what to do. True: this is his pose.
@@ -200,6 +251,8 @@ bool FPalmPoliceFire::Order(APalmPed& P, AGulfCharacter& Hero, const FPalmPolice
     const double Now = P.GetWorld()->GetTimeSeconds();
     S.Hero = &Hero;
     S.bSees = bSees;
+    S.StowAt = 0.;
+    Hip(P, S, false);
     if (bSees) S.SawAt = Now;
     if (!S.bOut)
     {
@@ -258,6 +311,8 @@ bool FPalmPoliceFire::Decide(APalmPed& P, AGulfCharacter& Hero, bool bOnFoot, fl
     FPalmPoliceFireState& S = *P.Fire;
     S.Hero = &Hero;
     S.SawAt = Now;
+    S.StowAt = 0.;
+    Hip(P, S, false);
     S.bHolds = false;
     const bool bFirst = !S.bOut;
     if (bFirst)
@@ -288,6 +343,8 @@ void FPalmPoliceFire::Cover(APalmPed& P, AGulfCharacter& Hero, bool bRaised)
     FPalmPoliceFireState& S = *P.Fire;
     S.bTold = false;
     if (!S.bOut && !Draw(P, S)) return;
+    S.StowAt = 0.;
+    Hip(P, S, false);
     S.Hero = &Hero;
     S.SawAt = P.GetWorld()->GetTimeSeconds();
     S.TurnAt = 0.;                                  // once he is on foot they think anew
@@ -300,9 +357,11 @@ bool FPalmPoliceFire::Tick(APalmPed& P, float Dt)
 {
     FPalmPoliceFireState* S = P.Fire.Get();
     if (!S) return false;
+    TurnHead(P, *S, Dt);
+    Stow(P, *S);
     // Said anew in every frame: a blow that makes him stagger keeps this value and puts it back when he may have to turn with his feet again.
     P.GetCharacterMovement()->bOrientRotationToMovement = !(S->bOut && S->bTold && S->Told.Pose != FPalmPoliceOrder::Run);
-    if (!S->bOut) return false;
+    if (!S->bOut || S->StowAt > 0.) return false;
     AGulfCharacter* Hero = S->Hero.Get();
     if (!Hero || Hero->IsDead() || !P.IsAvailable() || !S->Gun.IsValid() || !S->Pose.IsValid()) { Away(P); return false; }
     if (S->ReloadEnds > 0. && P.GetWorld()->GetTimeSeconds() >= S->ReloadEnds) Refill(P);
@@ -328,7 +387,22 @@ bool FPalmPoliceFire::Tick(APalmPed& P, float Dt)
 void FPalmPoliceFire::Away(APalmPed& P)
 {
     if (!P.Fire || !P.Fire->bOut) return;
-    if (UStaticMeshComponent* Gun = P.Fire->Gun.Get()) Gun->SetVisibility(false);
-    P.Fire->bOut = P.Fire->bStands = P.Fire->bTold = false;
-    P.Fire->ReloadEnds = 0.;
+    if (P.Fire->StowAt > 0. && P.IsAvailable()) return;         // he sees to it himself
+    Hide(*P.Fire);
+}
+
+void FPalmPoliceFire::PutAway(APalmPed& P, float After)
+{
+    if (!P.Fire || !P.Fire->bOut || P.Fire->StowAt > 0.) return;
+    FPalmPoliceFireState& S = *P.Fire;
+    S.StowAt = P.GetWorld()->GetTimeSeconds() + FMath::Max(After, .45f);
+    S.bTold = S.bStands = S.bHolds = false;
+    S.ReloadEnds = 0.;
+}
+
+void FPalmPoliceFire::Glance(APalmPed& P, const FVector& At, float Seconds)
+{
+    if (!P.Fire) P.Fire = MakeShared<FPalmPoliceFireState>();
+    P.Fire->LooksAt = At;
+    P.Fire->LooksUntil = P.GetWorld()->GetTimeSeconds() + Seconds;
 }

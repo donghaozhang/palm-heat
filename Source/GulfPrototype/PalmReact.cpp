@@ -108,6 +108,7 @@ void UPalmReact::Tick(float DeltaSeconds)
         APalmPed* const Ped = It.Key().Get();
         if (!Ped) { It.RemoveCurrent(); continue; }
         FMood& Mood = It.Value();
+        if (!Mood.Sign.IsNone() && Now > Mood.SignAt + 1.5) Mood.Sign = NAME_None;        // too late for it
         UPalmMotionAnimInstance* const Its = Body(*Ped);
         if (!Its || Ped->IsHidden() || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(4500.)) continue;
         float Yaw = 0.f, Pitch = 0.f;
@@ -216,7 +217,7 @@ void UPalmReact::Think(AGulfCharacter& Hero, bool bOnFoot, double Now, float Ste
         }
     }
     Meet(P, Now);
-    Call(Now);
+    if (FVector::DistSquared2D(P, Sight) < FMath::Square(10000.)) Call(Now);
     Watch(Now);
 }
 
@@ -230,7 +231,17 @@ void UPalmReact::Meet(const FVector& Near, double Now)
         APalmPed* const Other = Chat.Other.Get();
         const bool bGoesOn = One && Other && One->IsAvailable() && Other->IsAvailable() && One->FleeLeft <= 0.f && Other->FleeLeft <= 0.f && One->ReplyState == APalmPed::EReplyState::None &&
             Other->ReplyState == APalmPed::EReplyState::None && !One->bAsked && !Other->bAsked && One->Phase > 0.f && Other->Phase > 0.f;
-        if (!bGoesOn || Now > Chat.Until) { Chats.RemoveAtSwap(I); continue; }
+        if (!bGoesOn || Now > Chat.Until)
+        {
+            for (APalmPed* const Left : {One, Other})          // whoever is left does not talk to the air
+                if (Left && Left->IsAvailable() && !Left->bAsked && Left->ReplyState == APalmPed::EReplyState::None && Left->FacesFor > 0.f)
+                {
+                    Left->FacesFor = 0.f;
+                    Left->Phase = FMath::Min(Left->Phase, .8f);
+                }
+            Chats.RemoveAtSwap(I);
+            continue;
+        }
         if (Now < Chat.Next) continue;
         Chat.bOther = !Chat.bOther;
         Chat.Next = Now + FMath::FRandRange(2.4f, 4.2f);
@@ -267,6 +278,7 @@ void UPalmReact::Call(double Now)
     if (bCalled || Now < SightAt + 8.) return;
     bCalled = true;
     if (Now > SightAt + 60.) return;
+    Onlookers.Reset();
     int32 Came = 0;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
     {
@@ -301,7 +313,9 @@ void UPalmReact::Watch(double Now)
     {
         FOnlooker& Each = Onlookers[I];
         APalmPed* const Ped = Each.Ped.Get();
-        if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->FleeLeft > 0.f || Ped->bAsked || Ped->ReplyState != APalmPed::EReplyState::None) { Onlookers.RemoveAtSwap(I); continue; }
+        const bool bMoved = Ped && FVector::DistSquared2D(Ped->GetActorLocation(), Each.Spot) > FMath::Square(7000.);      // to another street, while nobody saw it
+        if (bMoved) Moods.FindOrAdd(Ped).Until = 0.;
+        if (!Ped || bMoved || Ped->IsHidden() || !Ped->IsAvailable() || Ped->FleeLeft > 0.f || Ped->bAsked || Ped->ReplyState != APalmPed::EReplyState::None) { Onlookers.RemoveAtSwap(I); continue; }
         if (Now > Each.Until)
         {
             Ped->NextStop();

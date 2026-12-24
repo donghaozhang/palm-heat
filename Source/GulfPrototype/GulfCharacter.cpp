@@ -1310,6 +1310,8 @@ void AGulfCharacter::FireOnce()
     else
     {
         const FArcadeSlot& Gun=Arsenal[Slot];
+        // From where he stands on, not from the lens: who is between the two is not in the picture either (APalmController::UpdateHiddenComponents).
+        if (!bFirstPerson) Start+=Dir*FMath::Max(0.,FVector::DotProduct(GetActorLocation()-Start,Dir));
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmArcadeShot),false,this);
         auto* Feels=GetWorld()->GetSubsystem<UPalmImpactFeedback>();
         // All pellets that strike the same thing are one blow: one cry, one dent, one crime.

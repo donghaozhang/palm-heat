@@ -93,7 +93,7 @@ flowchart TD
 | `PalmCityState` | 各块代码互相通气的地方：几点、天黑没黑、雨多大、镜头在不在外面、刚才哪里响了一声。谁写谁读写在头文件开头；`palm.City.State` 把现在的值写进日志 |
 | `PalmFps` | 帧率尺子：最近的帧多长、显卡多忙、迟到了几成。长帧写一行日志，带上刚做过的事（`PalmCity::Did`）；每 20 秒一行小结。`palm.Fps.Show 1` 在右上角显示 |
 | `PalmQuality` | 画质三档和自动清晰度。想改某一档：改 `PalmQuality.cpp` 顶上的开关表、`RangeOf`（清晰度范围）、`RateOf`（帧数）。`palm.Quality 0` 回到原样 |
-| `PalmLampThrift` | 省灯：地图自带的灯各有最远距离，到头前淡出，白天减半；不投影的灯并成一趟画。灯一盏不少，亮度不变。`palm.Map.LampThrift 0` 回到原样，`palm.Map.LampThrift.Together 0` 只是不并；日志看 `PALM_LAMPTHRIFT` |
+| `PalmLampThrift` | 省灯：地图自带的灯各有一个最远距离，快到头时淡出，再远就不画；白天这个距离减半。不投影子的灯并成一趟画。灯一盏没删，也没调暗。`palm.Map.LampThrift 0` 回到原样，`palm.Map.LampThrift.Together 0` 只是不并；日志看 `PALM_LAMPTHRIFT` |
 | `PalmPoseRate` | 街上的人几帧换一次姿势：看他在不在镜头里、离镜头多远、忙不忙。衣服不再自己每帧重算，十二米外的人换粗一级的模型（`palm.Pose.Coarse 0` 不换）。`palm.Pose 0` 回到只按距离，`palm.Pose.Report` 写一行 `PALM_POSE` |
 | `PalmRender` | 两个给人试的渲染开关，默认都照引擎原样：`palm.Render.Answers 2` 东西有没有被房子挡住，晚一帧再看答案；`palm.Render.Checks 0` 开发版不做逐步检查。来回量过，都没省到时间 |
 | `PalmWarm` | 趁开场的黑幕还没拉开，把电影镜头的虚化和几盏小灯先画一遍，免得玩到一半第一次用时停一下；好处不大，没量出明显差别。`palm.Warm 0` 不做（开局时读）。玩的时候还有什么要现从硬盘读，日志写 `PALM_WARM late`。`palm.Warm.Stream` 限制一帧上传几张贴图，默认不限，量过没差别 |
@@ -207,7 +207,7 @@ flowchart TD
 
 | 文件 | 管什么 |
 | --- | --- |
-| `PalmTraffic` | 车流司机：沿圈子绕、让路口、避让、堵了就倒车绕开。文件里有两套司机，发布版跑的是 `Drive` 里 `if (!bLane)` 那一支。`FPalmTrafficCar::Follow` 让车流跟着主角换街区，`FPalmTrafficPort::Way` 说出一辆车接下来几十米要走的线；你被堵住往后倒时，后面的车会退出一段来。`palm.Traffic.Beach.Follow 0` 或者启动参数 `-PalmBeachFollow=0` 关掉。1、2、5、6 号路口红灯停，左转让直行，有的车直着过路口，远处的车隔一帧想一次：`palm.Traffic.Lights`、`palm.Traffic.Through`（开局时读）、`palm.Traffic.Rest` 都设 0 就和原来一样。把远处的车挪到你 160 米以内来，天黑后凑够 34 辆，白天和傍晚 24 辆，车的总数不变（`palm.Traffic.Night 0`、`palm.Traffic.Day 0` 关掉）；给顶头的警车倒车让路（`palm.Traffic.LawRoom 0` 关掉），鸣着笛的警车从前后过来就靠右慢下来（`palm.Traffic.Siren 0` 关掉）；前面的车只挡住一条边，等四秒就慢慢蹭过去（`palm.Traffic.Edge 0` 关掉）；出租车靠边 |
+| `PalmTraffic` | 车流司机：沿圈子绕、让路口、避让、堵了就倒车绕开。文件里有两套司机，发布版跑的是 `Drive` 里 `if (!bLane)` 那一支。`FPalmTrafficCar::Follow` 让车流跟着主角换街区，`FPalmTrafficPort::Way` 说出一辆车接下来几十米要走的线；你被堵住往后倒时，后面的车会退出一段来。`palm.Traffic.Beach.Follow 0` 或者启动参数 `-PalmBeachFollow=0` 关掉。1、2、5、6 号路口红灯停，左转让直行，有的车直着过路口，远处的车隔一帧想一次：`palm.Traffic.Lights`、`palm.Traffic.Through`（开局时读）、`palm.Traffic.Rest` 都设 0 就和原来一样。把远处的车挪到你 160 米以内来，天黑后凑够 34 辆，白天和傍晚 24 辆，车的总数不变（`palm.Traffic.Night 0`、`palm.Traffic.Day 0` 关掉）；给顶头的警车倒车让路（`palm.Traffic.LawRoom 0` 关掉），鸣着笛的警车从前后过来就靠右慢下来（`palm.Traffic.Siren 0` 关掉）；前面的车只挡住一条边，等四秒就慢慢蹭过去（`palm.Traffic.Edge 0` 关掉）。出租车靠边停车的那几步也在这里，由 `PalmCabs` 来叫 |
 | `PalmMapBeachTraffic` | 海滩城的车道和圈子。把车放上路的是 `PalmTraffic.cpp` 的 `PutOnLaneBeach` |
 | `PalmCarPaint` | 车流里每辆车的颜色、新旧、换过的门、行李和防撞杠，还有各种车造多少，开局造车时做一次。`palm.CarPaint 0`（开局时读）回到出厂颜色 |
 | `PalmCarSignals` | 镜头附近的车和主角的车的刹车灯、倒车灯、转向灯、双闪。天黑后车灯照亮前面的路，刹车时车尾的地面发红（`palm.CarSignals.Road 0` 没有），出租车的顶灯亮着（`palm.CarSignals.CabSign 0` 不亮）。`palm.CarSignals 0` 关掉，`palm.CarSignals.Status` 把现在的状态写一行日志 |
@@ -225,7 +225,7 @@ flowchart TD
 | `PalmFare` | 开车载客赚钱：你开着小汽车、又没被通缉时，前面路边隔一阵有人招手（只挑和你同一条街、在你这一侧的，那人会先走到路边）。停到跟前，人就坐进副驾，说要去哪儿；到了停下来，下车给钱。早到多给，迟到少给，接连准时一单比一单多，每撞一下扣一点；惹来警察，乘客吓得一停车就要下去，一分不给；甩掉警察就接着走。不想要就 `palm.Fare 0`（`-PalmFare=0`）；想马上看，开着车敲 `palm.Fare.Now` |
 | `PalmGuest` | 坐在车里的别人：载客时副驾上的乘客（`PalmFare`）和车流里的司机（`PalmDrivers`）。照主角上车的座位来摆，副驾就左右对调，上下车的算法和主角是同一套，所以写在 `PalmVehicleBoarding.cpp` 里 |
 | `PalmReact` | 路人对身边的事有反应：转头看主角，有的会招手；被撞了会抱怨；被枪指着会跑；有车冲过来就往旁边躲，躲开你的车以后回头骂一句（有的人发觉得晚，躲不及）；两个人碰上会站着聊一会儿；出过事，安静下来以后有人围过来看。路上的司机听到枪声、爆炸，正对着的停下来，等安静几秒再走，别的加速开走（`APalmVehicle::Startle`，在 `PalmTraffic.cpp`）；撞了车，旁边的车会按喇叭。鸣笛的警车、直升机、开得飞快的主角经过，近处的人转头看（`palm.React.Stare 0` 不看）。主角的头跟着镜头转。`palm.React 0` 全关掉 |
-| `PalmDrivers` | 车流里离镜头最近的几辆车（默认 5 辆）方向盘后面坐着人，远处的车看不清，就不放。你拿枪指着一辆车，司机会停下、开门、弃车逃跑；身边有枪响又开不走的也会；你上了别人的车，司机从另一侧下来，空着手抢的有时还会骂你一句。司机的样子借自远处看不见的路人，下车后就由那个路人接着跑。被丢下的车停在原地，别的车会绕过去，等你走远了才重新开走。`palm.Drivers.Try take\|other\|gun` 把主角摆到最近一辆车旁边，方便看效果。被主角撞了的司机下车，弯腰看凹痕，走到你车窗边说几句再开走，见到枪就跑：`palm.Drivers.Quarrel 1` 不弯腰也不走过来，0 不下车 |
+| `PalmDrivers` | 车流里离镜头最近的几辆车（默认 5 辆）方向盘后面坐着人，远处的车看不清，就不放。你拿枪指着一辆车，司机会停下、开门、弃车逃跑；身边有枪响又开不走的也会；你上了别人的车，司机从另一侧下来，空着手抢的有时还会骂你一句。司机的样子借自远处看不见的路人，下车后就由那个路人接着跑。被丢下的车停在原地，别的车会绕过去，等你走远了才重新开走。`palm.Drivers.Try take\|other\|gun` 把主角摆到最近一辆车旁边，方便看效果；开着车写 `palm.Drivers.Try crash`，就把你的车摆到一辆停住的车后面，踩油门撞上去，看司机下来。被主角撞了的司机下车，弯腰看凹痕，走到你车窗边说几句再开走，见到枪就跑：`palm.Drivers.Quarrel 1` 不弯腰也不走过来，0 不下车 |
 | `PalmCrowd` | 开局给玩家让路。里面还有“远的收走、近的叫醒”，路线是照 Miami 写的，在海滩城上打开也会被 `PalmMapBeachWk` 关掉 |
 | `PalmOursWardrobe` | 给海滩城的行人换人、换衣服颜色。`palm.Life.Clothes 0`（开局时读）回到搭配少的那一套 |
 

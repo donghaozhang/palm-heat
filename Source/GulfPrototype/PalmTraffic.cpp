@@ -1512,6 +1512,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     break;
                 }
         }
+        if (Me.bHeld && Car && Car->Driver) Me.BlockedFor = 0.f;        // the player before him waits for the light, too: how long he is in the way counts from the green on
         const auto Stands = [Clock = T.WorldTime](const FPalmTrafficCar* Whose) { return Whose && Whose->bHeld && Clock - Whose->LastWorldTime < .5; };      // at a red light: he is in nobody's way
         bool bGiveWay = false, bNoRoom = false, bGapWait = false;
         for (int32 J = 0; GPalmTrafficTurns != 0 && J < ph::map::JunctionCount && !bGiveWay; ++J)
@@ -1569,9 +1570,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     const FVector2D To = FVector2D(PH::ToUE(Other.Car.position)) - FVector2D(Centre);
                     const double On = FVector2D::DotProduct(To, Me.WayIn), Beside2 = FVector2D::CrossProduct(Me.WayIn, To);
                     if (On < -500. || On > 6500. || Beside2 > 0. || Beside2 < -700. || FVector2D::DotProduct(FVector2D(PH::DirToUE(Other.Car.forward)), Me.WayIn) > -.7) continue;
-                    if (Them && Them->bTaken && Them->WayJunction == J && FVector2D::DotProduct(Them->WayIn, Them->WayOut) < .7) continue;      // it turns, too: see above
+                    const bool bDrives = Them && Them->bTaken && T.WorldTime - Them->LastWorldTime < 2.;       // one of the traffic: of the others nothing below is kept up to date
+                    if (bDrives && Them->WayJunction == J && FVector2D::DotProduct(Them->WayIn, Them->WayOut) < .7) continue;      // it turns, too: see above
                     const double Fast = double(Other.Car.speedMs) * 100.;
-                    if (Fast < 100. && (On > 2300. || (Them && Them->Still > 3.f))) continue;       // it stands
+                    if (Fast < 100. && (On > 2300. || !bDrives || Them->Still > 3.f)) continue;       // it stands
                     if (On < FMath::Max(Fast, 350.) * Seconds + 300.) { bGiveWay = bGapWait = true; Me.Lead = Other.Car.id; break; }
                 }
             }
@@ -1609,7 +1611,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 
         {
             const bool bSeated = Car && Car->Driver != nullptr;
-            const bool bNobodys = Car && !bWaitsToo && !Car->bPatrolUnit && FMath::Abs(Car->Speed) < 60.f;
+            const bool bNobodys = Car && !bSeated && !bWaitsToo && !Car->bPatrolUnit && FMath::Abs(Car->Speed) < 60.f;
             const bool bInTheWay = bBlocked && FMath::Abs(V.Speed) < 60.f && (bHeroAhead || (bSeated && !Me.bHeld) || bNobodys);       // the player waits for the light like everybody
             Me.HornWait = bInTheWay ? Me.HornWait + Dt : 0.f;
             if (!bInTheWay) Me.HornsThisStand = 0;

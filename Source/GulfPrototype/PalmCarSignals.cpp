@@ -349,15 +349,18 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
             if (Entry.bBrakes && Off2 < 5000. * 5000.) Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
         }
 
-        if (Entry.bBrakes && Halo > 0.f && FVector::DistSquared(V->GetActorLocation(), Eye) < HaloNearby * HaloNearby)
-            for (const float Side : {-1.f, 1.f}) Put(Reds, RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye, 34.f);
-        if (Entry.Turn != 0 && bHasPower && FMath::Frac((Now - Entry.BlinkFrom) * 1.5) < .55)
+        const bool bBlinks = Entry.Turn != 0 && bHasPower && FMath::Frac((Now - Entry.BlinkFrom) * 1.5) < .55;
+        if (Entry.bBrakes && Halo > 0.f && Off2 < HaloNearby * HaloNearby)
+            for (const float Side : {-1.f, 1.f})
+                if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
+                    Put(Reds, RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye, 34.f);
+        if (bBlinks)
             for (const int32 Side : {-1, 1})
             {
                 if (Entry.Turn != 2 && Entry.Turn != Side) continue;
                 const double Y = Entry.Middle + Side * (Entry.Side + 9.f);
                 Put(Ambers, AmbersIn, *V, FVector(Entry.Front, Y, Entry.HeadUp - 6.), true, Eye, 26.f);
-                Put(Ambers, AmbersIn, *V, FVector(Entry.Rear, Y, Entry.TailUp - 4.), false, Eye, 26.f);
+                Put(Ambers, AmbersIn, *V, FVector(Entry.Rear, Y + Side * 6., Entry.TailUp - 3.), false, Eye, 32.f);
             }
     }
     const auto Turn = [](TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Out, int32 In)

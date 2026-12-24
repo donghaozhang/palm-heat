@@ -6,6 +6,7 @@
 #include "PalmPed.h"
 #include "PalmText.h"
 #include "PalmVehicle.h"
+#include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -54,7 +55,8 @@ bool BoxOf(const FHitResult& Hit, FTransform& OutFrame, FVector2D& OutHalf)
     if (const APalmVehicle* Other = Cast<APalmVehicle>(Hit.GetActor()))
     {
         OutFrame = FTransform(FRotator(0., Other->GetActorRotation().Yaw, 0.), Other->GetActorLocation());
-        OutHalf = FVector2D(Other->GetHullExtentOld());
+        const UBoxComponent* const Hull = Cast<UBoxComponent>(Other->GetRootComponent());      // what people really run into
+        OutHalf = FVector2D(Hull ? Hull->GetScaledBoxExtent() : Other->GetHullExtentOld());
         return true;
     }
     const UPrimitiveComponent* Thing = Hit.GetComponent();
@@ -103,13 +105,20 @@ void WayRound(TArray<FVector, TInlineAllocator<4>>& Path, const FTransform& Fram
         {
             const FVector2D A(Its.InverseTransformPosition(From)), B(Its.InverseTransformPosition(To)), Near = Half + 20., Out = Half + 60.;
             const FVector2D Corners[] = {{Out.X, Out.Y}, {Out.X, -Out.Y}, {-Out.X, -Out.Y}, {-Out.X, Out.Y}};       // one after the other round it
+            double Full[4];         // where another car stands already, rather the other way round
+            for (int32 C = 0; C < 4; ++C)
+            {
+                FVector Spot = Its.TransformPosition(FVector(Corners[C], 0.));
+                Spot.Z = From.Z + Lift.Z;
+                Full[C] = Ped.GetWorld()->OverlapBlockingTestByChannel(Spot, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(32.f, 62.f), Query) ? 5000. : 0.;
+            }
             double Least = UE_BIG_NUMBER;
             int32 First = -1, Last = -1;
             for (int32 C = 0; C < 4; ++C)
                 for (const int32 Step : {0, 1, 3})
                 {
                     const int32 D = (C + Step) % 4;
-                    const double Long = FVector2D::Distance(A, Corners[C]) + FVector2D::Distance(Corners[C], Corners[D]) + FVector2D::Distance(Corners[D], B);
+                    const double Long = FVector2D::Distance(A, Corners[C]) + FVector2D::Distance(Corners[C], Corners[D]) + FVector2D::Distance(Corners[D], B) + Full[C] + Full[D];
                     if (Long >= Least || Crosses(A, Corners[C], Near) || Crosses(Corners[D], B, Near)) continue;
                     Least = Long;
                     First = C;
@@ -171,11 +180,21 @@ FVector UPalmFare::DoorPlace(double Out) const
 FVector UPalmFare::StandsAt(APalmPed& Ped) const
 {
     const FVector Right = DoorPlace(90.);
-    if (Car->DoorIsClear(&Ped, Right)) return Right;
+    const double Ground = Car->GetActorLocation().Z - Car->GroundOffset;
+    if (FMath::Abs(Right.Z - 94. - Ground) < 80. && Car->DoorIsClear(&Ped, Right)) return Right;       // not on top of a hedge
     FVector Left = FVector::ZeroVector, Pavement = Right;
     float Side = 0.f;
     if (Car->SelectDoor(&Ped, -1.f, Left, Side)) return Left;
-    return FromRoad(Right, nullptr, &Pavement) < 1500. ? PalmAction::Floor(GetWorld(), Pavement, 94.f, &Ped) : Right;
+    if (FromRoad(Right, nullptr, &Pavement) < 1500.) return PalmAction::Floor(GetWorld(), Pavement, 94.f, &Ped);
+    // In a narrow yard: behind the car or before it.
+    const FTransform Frame(FRotator(0., Car->GetActorRotation().Yaw, 0.), Car->GetActorLocation());
+    const double Far = Car->Dimensions.X * .5 + 60.;
+    for (const double X : {-Far, Far})
+    {
+        const FVector Behind = PalmAction::Floor(GetWorld(), Frame.TransformPosition(FVector(X, 0., 0.)), 94.f, &Ped);
+        if (Car->DoorIsClear(&Ped, Behind)) return Behind;
+    }
+    return Right;
 }
 
 // Out of the car, onto the pavement of that street, and along it from then on.
@@ -483,9 +502,12 @@ void UPalmFare::Leave(APalmPed& Ped)
     APalmVehicle& Taxi = *Car;
     if (DoorAt < 0.)
     {
+        Kerb = StandsAt(Ped);
+        const bool bHis = Taxi.IsBoarding() ? FVector::Dist2D(Kerb, Taxi.ExitCapsule) < 90.
+            : !Taxi.GetDriverCharacter() && FVector::Dist2D(Hero->GetActorLocation(), Taxi.ExitCapsule) < 90.;
+        if (bHis && Now < Since + 5.) return;       // he gets out there himself just now, or stands there still
         DoorAt = Now;
         Path.Reset();
-        Kerb = StandsAt(Ped);
         bOther = !Kerb.Equals(DoorPlace(90.), 1.);
         if (bOther) Guest.Gone();           // no room beside that door: they are seen again where there is some
         else
@@ -511,7 +533,7 @@ void UPalmFare::Leave(APalmPed& Ped)
             WayRound(Path, FTransform::Identity, Ped, nullptr);
         }
     }
-    if (T < Shuts) return;
+    if (T < Shuts && !bOther) return;       // on the other side there is no door to wait for
     if (Path.Num() > 1 && T < 14.)          // from the side of the traffic: first round the car, to the pavement
     {
         Ped.Goal = Path[0];

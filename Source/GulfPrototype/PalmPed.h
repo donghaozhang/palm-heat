@@ -30,7 +30,7 @@ public:
     bool IsOfficer() const { return Role == EPalmRole::Officer || Role == EPalmRole::Swat; }
     bool IsAvailable() const { return Stamina > 0.f; }
     /** Free to wave for a lift: on his feet, in sight, with nothing else on his mind. */
-    bool MayAsk() const { return IsAvailable() && !bAsked && !bFollowing && FleeLeft <= 0.f && ReplyState == EReplyState::None && !IsHidden() && (Role == EPalmRole::Resident || Role == EPalmRole::Beachgoer) && !bTaken; }
+    bool MayAsk() const { return IsAvailable() && !bAsked && !bFollowing && FleeLeft <= 0.f && ReplyState == EReplyState::None && !IsHidden() && (Role == EPalmRole::Resident || Role == EPalmRole::Beachgoer) && !bTaken && !bScared; }
     bool IsAsked() const { return bAsked; }
     /** He has something to do in the life of the street, a seat or company: ask him for nothing else. */
     bool IsTaken() const { return bTaken; }

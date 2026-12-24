@@ -71,6 +71,7 @@ private:
     struct FRead;
     enum class EKind : uint8 { None, Skin, Eye, Hair, Cloth };
 
+    void Ask();
     void Look();
     void Undo(FPalmSkinBody& Body);
     void Do(FPalmSkinBody& Body);

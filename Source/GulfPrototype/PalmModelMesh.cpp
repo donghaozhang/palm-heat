@@ -4,6 +4,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
 
 FPalmCast FPalmCast::Of(const FPalmModel& Model)
@@ -73,7 +74,7 @@ FPalmCast FPalmCast::Of(const FPalmModel& Model)
     return Is;
 }
 
-UStaticMesh* FPalmCast::Mesh(UObject* Outer, TConstArrayView<UMaterialInterface*> Skins) const
+UStaticMesh* FPalmCast::Mesh(UObject* Outer, TConstArrayView<UMaterialInterface*> Skins, TConstArrayView<FBox> Solids) const
 {
     if (!Shape.IsValid() || !Outer) return nullptr;
     UStaticMesh* const Made = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
@@ -86,5 +87,18 @@ UStaticMesh* FPalmCast::Mesh(UObject* Outer, TConstArrayView<UMaterialInterface*
     UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
     Lod.bUseFullPrecisionUVs = true;
     Build.PerLODOverrides.Add(Lod);
-    return Made->BuildFromMeshDescriptions({Shape.Get()}, Build) ? Made : nullptr;
+    if (!Made->BuildFromMeshDescriptions({Shape.Get()}, Build)) return nullptr;
+    if (UBodySetup* const Body = Solids.Num() ? Made->GetBodySetup() : nullptr)
+    {
+        // Boxes only: there is nothing to cook, which the packaged game could not do.
+        Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+        Body->bNeverNeedsCookedCollisionData = true;
+        for (const FBox& Each : Solids)
+        {
+            const FVector Size = Each.GetSize();
+            FKBoxElem& Box = Body->AggGeom.BoxElems.Emplace_GetRef(float(Size.X), float(Size.Y), float(Size.Z));
+            Box.Center = Each.GetCenter();
+        }
+    }
+    return Made;
 }

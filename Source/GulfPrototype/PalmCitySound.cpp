@@ -369,8 +369,8 @@ void UPalmCitySound::Weigh(double Time)
     {
         const bool bWater = I == SurfA || I == SurfB, bAsIs = I == RainOpen || I == RainRoof || I == Bugs;
         Beds[I].Gain = !bLively || bAsIs ? 1.f : bWater ? FMath::Lerp(1.15f, 2.f, float(FMath::Clamp((Away - 100.) / 200., 0., 1.))) : I == Traffic ? FMath::Lerp(1.6f, 2.f, Dark) : 1.65f;
-        // The long recordings are four to six decibels louder than the loops they take the place of, and all this was weighed with those.
-        if (Beds[I].bRecorded) Beds[I].Gain *= I == Traffic || I == Hum ? .58f : .65f;
+        // The long recordings are four to six decibels louder than the loops they take the place of, and all this was weighed with those. Not the sea: its recordings are as loud as its loops.
+        if (Beds[I].bRecorded && !bWater) Beds[I].Gain *= I == Traffic || I == Hum ? .58f : .65f;
         Sum += FMath::Square(Beds[I].Now * Beds[I].Gain);
     }
     Total = FMath::Sqrt(Sum);

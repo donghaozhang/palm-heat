@@ -1,5 +1,6 @@
 #include "PalmShots.h"
 #include "PalmCityState.h"
+#include "PalmGreens.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmVehicle.h"
 #include "CollisionQueryParams.h"
@@ -297,7 +298,11 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             double Faces = Yaw;
             const FVector Base = bStays ? Him.At : Him.Soon(Plan.Lead + Until * Part, &Faces), Eye = Place(Shot, Base, Faces, Part);
             const FVector Sees = Shot.Mix > .75f || (Shot.Mix > .25f && Plan.Sample % 2) ? Him.Mate : Base + Up;     // of two of them both, one after the other
-            if (Clear(World, Query, Eye, Sees, Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By)) continue;
+            if (Clear(World, Query, Eye, Sees, Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By))
+            {
+                if (!Plan.bCuts || !Him.Greens || (!Him.Greens->In(Eye, 35.) && Him.Greens->Hide(Eye, Sees) < 1.f)) continue;
+                if (Plan.By.IsEmpty()) Plan.By = TEXT("leaves");
+            }
             if (++Plan.Blocked > 1 || Plan.Sample == 2) Next();         // it must at least begin well
             continue;
         }
@@ -316,7 +321,8 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             {
                 --Rays;
                 const FVector To = Aside != 0. ? Looks.RotateAngleAxis(Aside, FVector::UpVector) : (Looks - FVector(0., 0., .2)).GetSafeNormal();
-                if (World.LineTraceSingleByChannel(Hit, Eye, Eye + To * FMath::Min(180., FVector::Dist(Eye, Goal) * .6), ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) Score -= 1.8f;
+                const FVector Out = Eye + To * FMath::Min(180., FVector::Dist(Eye, Goal) * .6);
+                if ((World.LineTraceSingleByChannel(Hit, Eye, Out, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) || (Him.Greens && Him.Greens->Touch(Eye, Out))) Score -= 1.8f;
             }
             if (CVarSay.GetValueOnGameThread() != 0) UE_LOG(LogPalmShots, Display, TEXT("PALM_SHOT tried %s score=%.1f blocked=%d m=%.1f prior=%.1f size=%d"), Name(Shot.Kind), Score, Plan.Blocked, FVector::Dist(Eye, Base) * .01, Shot.Prior, Shot.Size);
             if (Score > Plan.Best) { Plan.Spare = Plan.Chosen; Plan.SpareIs = Plan.Best; Plan.Best = Score; Plan.Chosen = Shot; }
@@ -373,6 +379,7 @@ bool PalmShots::FRig::Sees(const FSubject& Him, const UWorld& World, const FColl
     const FVector Next = Him.Soon(In, &Then), Base(Next.X, Next.Y, High + Next.Z - Him.At.Z);
     const FVector Eye = Place(Its, Base, Yaw + FMath::FindDeltaAngleDegrees(Him.Yaw, Then), (Clock + In - Its.Rest) / FMath::Max(.1f, Its.Seconds));
     FHitResult Hit;
+    if (Him.Greens && (Him.Greens->In(Eye, 10.) || Him.Greens->Hide(Eye, Base + Up) >= 1.f)) return false;
     if (!World.LineTraceSingleByChannel(Hit, Eye, Base + Up, ECC_Visibility, Query) || Cast<ACharacter>(Hit.GetActor())) return true;
     const APalmVehicle* const Car = Cast<APalmVehicle>(Hit.GetActor());
     return Car && Speed(*Car).SizeSquared2D() > 1.e4;
@@ -425,6 +432,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             bPassing |= bCarBetween;
             Beyond.AddIgnoredActor(Between);
         }
+        if (bCutting && Its.Kind == EKind::Trail && Him.Greens) Free = FMath::Min(Free, FMath::Max(.3, Him.Greens->Free(Heart, At) - 35. / FMath::Max(1., Long)));      // out of the hedge he walks along
         if (Its.Kind == EKind::Mount && Free < .8) { Free = 1.; Over = TEXT("wall"); }          // nearer to him would be inside his own car
         Reach = Free < Reach ? Free : FMath::Min(Free, Reach + 300. * Step / FMath::Max(1., Long));
         Tight = Reach < .45 ? Tight + Step : 0.;
@@ -437,8 +445,9 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     {
         if (Its.Kind != EKind::Path && Frame % 3 == 1)
         {
-            const bool bBlocked = World.LineTraceSingleByChannel(Hit, At, Goal, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
-            bPassing = bBlocked && Cast<APalmVehicle>(Hit.GetActor());
+            const bool bSolid = World.LineTraceSingleByChannel(Hit, At, Goal, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
+            const bool bBlocked = bSolid || (bCutting && Him.Greens && Him.Greens->Hide(At, Goal) >= 1.f);
+            bPassing = bSolid && Cast<APalmVehicle>(Hit.GetActor());
             Unseen = bBlocked ? Unseen + 3. * Step : 0.;
         }
         if (Unseen > (!bPassing ? .35 : Him.bCar && Him.Going.Size2D() < 1100. && CVarFlow.GetValueOnGameThread() != 0 ? 1.4 : .8)) Over = TEXT("hidden");
@@ -462,7 +471,8 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         const int32 Point = Frame % 8;
         const double Broad = FMath::Tan(FMath::DegreesToRadians(Fov * .5));
         const FVector To = FRotator(Aim.Pitch, Aim.Yaw, 0.).RotateVector(FVector(1., Across[Point] * Broad, Upwards[Point] * Broad / 2.39)).GetSafeNormal();
-        const bool bClose = World.LineTraceSingleByChannel(Hit, At, At + To * FMath::Min(170., Away * .6), ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
+        const FVector Out = At + To * FMath::Min(170., Away * .6);
+        const bool bClose = (World.LineTraceSingleByChannel(Hit, At, Out, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) || (Him.Greens && Him.Greens->Touch(At, Out));
         Close = bClose ? Close | (1u << Point) : Close & ~(1u << Point);
         const bool bCrowded = FMath::CountBits(uint64(Close)) >= 4;
         if (bCrowded) Before += Step;

@@ -1650,7 +1650,14 @@ UStaticMesh* UPalmHotelNew::Finish(FPalmHNCast& In, bool bTraced)
 #endif
     Mesh->SetRenderData(MoveTemp(In.Data));
     if (bTraced) Mesh->GetRenderData()->InitializeRayTracingRepresentationFromRenderingLODs();
+#if WITH_EDITOR
+    // Here the engine works out by itself when to change to the plain form, .75 of the picture's height, and forgets ours. No component has it yet.
+    const float PlainAt = Mesh->GetRenderData()->LODResources.Num() > 1 ? Mesh->GetRenderData()->ScreenSize[1].Default : 0.f;
+#endif
     Mesh->InitResources();
+#if WITH_EDITOR
+    if (PlainAt > 0.f) Mesh->GetRenderData()->ScreenSize[1].Default = PlainAt;
+#endif
     Mesh->CalculateExtendedBounds();
     Mesh->CreateBodySetup();
     UBodySetup* Body = Mesh->GetBodySetup();
@@ -1699,6 +1706,10 @@ void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
     Bits.SetNum(Jobs.Num());
     const float PlainAt = CVarHotelNewFar.GetValueOnGameThread();
     if (PlainAt > 0.f) Plain.SetNum(Jobs.Num());
+    // Only what is torn has bumps to leave out. The plain form of a whole batch would be the same once more, and Fill would throw it away.
+    TArray<bool> Bumpy;
+    for (int32 B : Which)
+        Bumpy.Add(PlainAt > 0.f && Batches[B].Pieces.ContainsByPredicate([this](int32 I) { return Pieces[I].bCut && Amp(Pieces[I].Layer) > 0.; }));
     ParallelFor(Jobs.Num(), [&](int32 J)
     {
         const TArray<int32>& Of = Batches[Which[Jobs[J].K]].Pieces;
@@ -1706,7 +1717,7 @@ void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
         {
             const FPiece& P = Pieces[Of[I]];
             Emit(Bits[J], P, FVector::ZeroVector, 0.f, true);
-            if (PlainAt > 0.f) { Plain[J].bPlain = true; Emit(Plain[J], P, FVector::ZeroVector, 0.f, true); }
+            if (Bumpy[Jobs[J].K]) { Plain[J].bPlain = true; Emit(Plain[J], P, FVector::ZeroVector, 0.f, true); }
             if (!P.Solid) P.Solid = Shape(P, FVector::ZeroVector, 0.);
         }
     }, EParallelForFlags::Unbalanced);
@@ -1715,7 +1726,7 @@ void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
     ParallelFor(Which.Num(), [&](int32 K)
     {
         const int32 Many = From[K + 1] - From[K];
-        Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], Many), PlainAt > 0.f ? MakeArrayView(Plain.GetData() + From[K], Many) : TArrayView<FPalmHNMesh>(), PlainAt);
+        Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], Many), Bumpy[K] ? MakeArrayView(Plain.GetData() + From[K], Many) : TArrayView<FPalmHNMesh>(), PlainAt);
         for (int32 I : Batches[Which[K]].Pieces) Casts[K].Collide(*Pieces[I].Solid);
     }, EParallelForFlags::Unbalanced);
     const double Cooked = FPlatformTime::Seconds();

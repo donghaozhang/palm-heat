@@ -105,7 +105,7 @@ void UPalmAuto::Fails(const TCHAR* What)
 
 void UPalmAuto::Key(const FKey& Which, bool bDown)
 {
-    if (!PC || Down.Contains(Which) == bDown) return;
+    if (!PC || (Down.Contains(Which) == bDown && (!bDown || PC->IsInputKeyDown(Which)))) return;        // a window that loses the focus lets go of every key
     if (bDown) Down.Add(Which); else Down.Remove(Which);
     TGuardValue<bool> Mine(bSending, true);
     PC->InputKey(FInputKeyEventArgs::CreateSimulated(Which, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
@@ -144,7 +144,8 @@ void UPalmAuto::LetGo()
 void UPalmAuto::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    Clock += FMath::Min(DeltaSeconds > 0.f ? double(DeltaSeconds) : FApp::GetDeltaTime(), .2);
+    const double Step = FMath::Min(DeltaSeconds > 0.f ? double(DeltaSeconds) : FApp::GetDeltaTime(), .2);
+    Clock += Step;
     if (!bOn)
     {
         if (bStickRests) { bStickRests = false; Stick(0., 0.); }
@@ -152,7 +153,10 @@ void UPalmAuto::Tick(float DeltaSeconds)
     }
     PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
     if (!PC) return;
-    if (UPalmMapStage::Cover(GetWorld()) > 0.f) return Pictures.Back(*PC);      // the curtain is part of his own view
+    if (GetWorld()->IsPaused()) { Began += Step; ActAt += Step; MovedAt += Step; OutAt += Step; }       // what he is at does not run out meanwhile
+    const float Cover = UPalmMapStage::Cover(GetWorld());
+    if (Cover > 0.f) Pictures.Back(*PC);        // the curtain is part of his own view
+    if (Cover >= 1.f) return;                   // while it lifts the world goes on already, and so does he
     for (int32 I = Taps.Num() - 1; I >= 0; --I)
         if (Clock >= Taps[I].Until) { const FKey Which = Taps[I].Key; Taps.RemoveAt(I); Key(Which, false); }
     if (PC->GetScreen() == EPalmScreen::Title)
@@ -170,7 +174,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     if (!Hero) return;
 
     APalmVehicle* const Ride = Cast<APalmVehicle>(PC->GetPawn());
-    const bool bMay = !Hero->IsDead() && Clock > Began + 2. && Doing == (Ride ? EDoing::Drives : EDoing::Strolls);
+    const bool bMay = Cover <= 0.f && !Hero->IsDead() && Clock > Began + 2. && Doing == (Ride ? EDoing::Drives : EDoing::Strolls);
     Pictures.Tick(*PC, Ride ? static_cast<const AActor&>(*Ride) : *Hero, Ride != nullptr, bMay, DeltaSeconds);
     if (Hero->IsDead())
     {
@@ -201,7 +205,8 @@ void UPalmAuto::Tick(float DeltaSeconds)
     case EDoing::ToCar: WalkToCar(DeltaSeconds); break;
     case EDoing::Boards:
         // The door is blocked for as long as he waits for it, or he does not get in at all.
-        if (Clock > Began + (Hero->IsBoardWalking() || (Car.IsValid() && Car->IsBoarding()) ? 14. : 3.2))
+        if (Car.IsValid() && FVector::DistSquared2D(Hero->GetActorLocation(), Car->GetActorLocation()) > FMath::Square(2500.)) Go(EDoing::Strolls, TEXT("taken away from the car"), 6.);     // arrested, for one
+        else if (Clock > Began + (Hero->IsBoardWalking() || Hero->IsHidden() || (Car.IsValid() && Car->IsBoarding()) ? 14. : 3.2))         // hidden: he sits down, maybe in the car beside it
         {
             if (Car.IsValid()) Bad.AddUnique(Car);
             Jams.Add({Hero->GetActorLocation(), Clock});
@@ -378,7 +383,7 @@ void UPalmAuto::Stroll(float Dt)
         if (bOnWay) bHasWay = false;
         bOnWay = !bOnWay;
     }
-    Greet();
+    if (!PalmBeachTraffic::OnCarriageway(P.X, P.Y)) Greet();
 }
 
 // Room to drive off: nothing close before its nose.
@@ -450,8 +455,9 @@ bool UPalmAuto::ChooseCar(double Within)
 
 void UPalmAuto::WalkToCar(float Dt)
 {
-    if (!Car.IsValid() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 2.f || Bad.Contains(Car))
-        if (!ChooseCar(16000.)) { Bad.Reset(); return Go(EDoing::Strolls, TEXT("no car to take"), 15.); }
+    constexpr double Farthest = 16000.;         // a car he had in mind may be a mile away by now: he was arrested, or got up again at the clinic
+    if (!Car.IsValid() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 2.f || Bad.Contains(Car) || FVector::DistSquared2D(Hero->GetActorLocation(), Car->GetActorLocation()) > FMath::Square(Farthest))
+        if (!ChooseCar(Farthest)) { Bad.Reset(); return Go(EDoing::Strolls, TEXT("no car to take"), 15.); }
     if (Clock > Began + 70.) { Bad.AddUnique(Car); Fails(TEXT("far-car")); return Go(EDoing::Strolls, TEXT("did not get to the car"), 8.); }
     const FTransform Frame(FRotator(0., Car->GetActorRotation().Yaw, 0.), Car->GetActorLocation());
     const FVector P = Hero->GetActorLocation(), Half = Car->GetHullExtentOld(), From = Frame.InverseTransformPosition(P);
@@ -520,7 +526,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
 
 // ---- trouble
 
-bool UPalmAuto::WantsTrouble() const { return CVarTrouble.GetValueOnGameThread() != 0 && Outings % 2 == 0 && Hero && Hero->GetWantedLevel() == 0; }
+bool UPalmAuto::WantsTrouble() const { return CVarTrouble.GetValueOnGameThread() != 0 && Outings % 2 == 0 && Hero && Hero->GetWantedLevel() == 0 && Hero->GetRockets() > 0; }
 
 APalmVehicle* UPalmAuto::FindTarget(const FVector& From, const AActor* NotThis) const
 {
@@ -547,7 +553,9 @@ void UPalmAuto::MakeTrouble(float Dt)
 {
     const FVector P = Hero->GetActorLocation();
     const auto Turn = [this](int32 To) { Act = To; ActAt = Clock; };
-    if (Clock > Began + Lasts) return Go(EDoing::Strolls, TEXT("thought better of it"), 20.);
+    const auto PutAway = [this] { if (Hero->GetEquippedSlot() == 6) Tap(EKeys::Q); };       // the key takes it out again, too, if it is away already
+    if (Clock > Began + Lasts) { PutAway(); return Go(EDoing::Strolls, TEXT("thought better of it"), 20.); }
+    if (Act == 0 && Hero->GetRockets() <= 0) return Go(EDoing::Strolls, TEXT("no rockets left"), 20.);
     switch (Act)
     {
     case 0:         // what at
@@ -570,13 +578,14 @@ void UPalmAuto::MakeTrouble(float Dt)
         PC->GetPlayerViewPoint(Eye, Now);
         const FRotator To = (TargetAt + FVector(0., 0., 20.) - Eye).Rotation();
         Look(To, Dt, 4.5);
+        if (Act == 2) Key(EKeys::RightMouseButton, true);
         const bool bOnIt = FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Yaw, To.Yaw)) < 1.2 && FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Pitch, To.Pitch)) < 1.2;
         if (Act == 2 && Clock > ActAt + (bOnIt ? 1.2 : 3.5)) { Tap(EKeys::LeftMouseButton); Turn(3); }
         if (Act == 3 && Clock > ActAt + 2.2) { Key(EKeys::RightMouseButton, false); Turn(4); }
         break;
     }
     case 4:         // looks at it a moment
-        if (Clock > ActAt + 1.5) { Tap(EKeys::Q); Target = nullptr; Go(EDoing::Away, TEXT("done")); }
+        if (Clock > ActAt + 1.5) { PutAway(); Target = nullptr; Go(EDoing::Away, TEXT("done")); }
         break;
     default: break;
     }

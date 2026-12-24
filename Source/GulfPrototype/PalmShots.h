@@ -4,12 +4,15 @@
 
 class AActor;
 class UWorld;
+struct FCollisionQueryParams;
 
 // The ways to film somebody: where a camera may stand, how it goes along, and which of them suits the place and the moment. It thinks a few rays a frame and
 // moves no camera itself; UPalmDirector does.
 namespace PalmShots
 {
-enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, Drone, Mount, Wide, Path, Count };
+// From Side on they are only in the pictures that PalmCut chooses: beside him, behind him, and for two of them the both, one over the other's shoulder, one alone,
+// and the door of the car he gets into.
+enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, Drone, Mount, Wide, Side, Trail, Both, Over, Alone, Door, Path, Count };
 const TCHAR* Name(EKind Kind);
 /** Count, if there is none of that name. */
 EKind Named(const FString& Word);
@@ -26,6 +29,11 @@ struct FShot
     float Rest = 0.f;                       // so many seconds it stands at its beginning, before it goes
     bool bWorld = false, bFits = false;
     bool bWatches = false;                  // a way of its own, but it looks at him
+    // For PalmCut only.
+    float Fill = 1.f;                       // where bFits: so much of the place round him; less is nearer
+    float Mix = 0.f;                        // so far it looks from him towards the other one of the two
+    float Prior = 0.f;                      // how well it would follow the last picture, before anybody has looked whether there is room for it
+    int32 Size = INDEX_NONE;                // PalmCut::SizeOf
 };
 
 /** What is known of him in this frame. */
@@ -39,11 +47,18 @@ struct FSubject
     double Drop = 92.;                      // how far below him the ground is
     bool bChased = false;
     FVector Sun = FVector::ZeroVector;      // towards it; zero: there is none, or he is in the shade
+    // For PalmCut only.
+    TWeakObjectPtr<const AActor> With;      // whom he has to do with just now, or the car he gets into
+    FVector Mate = FVector::ZeroVector;     // the heart of that one
+    bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
+    float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him
 
     FVector Heart() const { return At + FVector(0., 0., bCar ? 35. : 42.); }
     /** Where he will be in so many seconds, round the corner if he is turning, and how he will be turned. */
     FVector Soon(double In, double* OutYaw = nullptr) const;
     bool Moves() const { return Going.SizeSquared2D() > FMath::Square(bCar ? 260. : 60.); }
+    /** Where he goes; where he looks, while he stands. */
+    FVector Faces() const { return Moves() ? Going.GetSafeNormal2D() : FRotator(0., Yaw, 0.).Vector(); }
 };
 
 /** What the last pictures were, so that the next is another. */
@@ -53,6 +68,14 @@ struct FBefore
     FVector Way = FVector::ZeroVector;      // from him to the last camera, flat
     double Side = 0.;                       // which side of his way it was on; 0 where it does not matter
     int32 Misses = 0;                       // so many times in a row there was no place at all
+    // For PalmCut only.
+    FVector From = FVector::ZeroVector;     // as Way, with its height
+    double Flow = 0.;                       // how he goes through that picture: 1 to the right, -1 to the left, 0 towards the camera or away from it
+    double Hand = 0.;                       // the side of the two on which the cameras stay; 0: not yet
+    int32 Size = INDEX_NONE, SizeBefore = INDEX_NONE;       // of the last picture, and of the one before it
+    int32 Place = 0;                        // so many pictures this scene has had
+    double Whole = 100.;                    // seconds since the whole place was to be seen
+    bool bReacts = false;                   // something has happened: his face is next
 };
 
 struct FPlan
@@ -64,6 +87,11 @@ struct FPlan
     double Lead = 0., Made = 0.;            // so many seconds until it is wanted; when it was begun
     FString By;                             // what was in the way first, for the log
     bool bBegun = false, bReady = false;
+    bool bCuts = false;                     // chosen by PalmCut: the likeliest first, and Prior counts instead of the old points
+    bool bHurry = false;                    // the picture that runs is over: the first good one will do
+    FShot Spare;                            // the second best, if the best is gone by the time it is wanted
+    float SpareIs = -100.f;
+    int32 Wants = INDEX_NONE;               // the size that is next in this scene
     bool Found() const { return Best > -50.f; }
     /** A cut to it is better than none. */
     bool Worth() const;
@@ -73,27 +101,45 @@ struct FPlan
 void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, const TCHAR* Why, double Lead, EKind Only = EKind::Count);
 /** Tries them out with at most so many rays. True: it has done. */
 bool Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, int32 Rays);
+/** The gutter beside the lanes, from there aside: no plants grow there and nobody has put a table there. False: there is none. */
+bool Kerbside(const FVector& From, const FVector& Aside, double Nearest, double Farthest, FVector& Out);
 
 /** Carries one picture from its beginning to its end. */
 class FRig
 {
 public:
     void Begin(const FShot& Shot, const FSubject& Him);
+    /** After Begin: it looks ahead, too, and says "ahead" before something comes between, and "near" when something stands right before the lens. */
+    void Cuts() { bCutting = true; }
+    /** The camera stays where it is and he goes on as somebody else: he has got into his car, or out of it. */
+    void Hands(const FSubject& Him);
+    /** So many more seconds from now: at least, or exactly. */
+    void Holds(double Seconds) { More = FMath::Max(More, Clock + Seconds - Its.Seconds - Its.Rest); }
+    void Ends(double Seconds) { More = Clock + Seconds - Its.Seconds - Its.Rest; }
     /** Real seconds. Nothing, or why the picture is over; it can go on for a moment all the same, unless he is gone. */
     const TCHAR* Tick(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov);
     const FShot& Shot() const { return Its; }
     double Age() const { return Clock; }
-    double Left() const { return Its.Seconds + Its.Rest - Clock; }
+    double Left() const { return Its.Seconds + Its.Rest + More - Clock; }
     /** How far away it has to be sharp: he, or what a way of its own looks at. */
     float Sharp() const { return float(Away); }
+    /** Seconds, all in all, in which something was between, and in which something right before the lens had much of the picture. */
+    double Hidden() const { return Behind; }
+    double Crowded() const { return Before; }
 
 private:
     FShot Its;
     double Clock = 0., Yaw = 0., High = 0., Unseen = 0., Tight = 0., Reach = 1., Away = 1000.;
-    FVector Lead = FVector::ZeroVector;
+    FVector Lead = FVector::ZeroVector, Stood = FVector::ZeroVector;
     FRotator Aim = FRotator::ZeroRotator;
     float Fov = 50.f;
     int32 Frame = 0;
     bool bPassing = false;                  // somebody drives by between them
+    bool bCutting = false;
+    double Behind = 0., Before = 0., Crowd = 0., Gliding = 0., More = 0.;
+    int32 Blocked = 0;                      // so many looks ahead in a row found something between
+    uint32 Close = 0;                       // the points of the picture with something right before the lens
+
+    bool Sees(const FSubject& Him, const UWorld& World, const FCollisionQueryParams& Query, const FVector& Up, double In) const;
 };
 }

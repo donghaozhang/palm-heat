@@ -16,6 +16,7 @@ struct FPalmLensLook
     float Hand = 0.f;               // 0 on a tripod, 1 on a shoulder
     float Bars = 0.f;               // 0 none, 1 as wide as in the cinema, 2.39 : 1
     float Vignette = -1.f;          // below zero: as the look of the city has it
+    float Gain = 1.f;               // more light, where what is filmed is in the shade
     bool bCut = false;              // the first frame of a new picture: nothing glides over from the last one
 };
 
@@ -68,7 +69,7 @@ private:
     float Step = 0.f;
     FPalmLensLook Look;
     uint64 LookFrame = 0;
-    float Focus = 0.f, Bars = 0.f;
+    float Focus = 0.f, Bars = 0.f, Gain = 1.f;
     bool bSnap = false;
     FQuake Quakes[4];
     int32 NextQuake = 0;

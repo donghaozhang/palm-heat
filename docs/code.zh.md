@@ -329,7 +329,7 @@ flowchart TD
 - `-PalmCover=0`：读城市时不要封面，照旧是黑幕。自动试玩默认就不出封面，要拍它就写 `-PalmCover=1`
 - `-PalmClipPolice=1`：警察。不带它，海滩城怎么开枪都不涨星
 - `-PalmCarWreck=`、`-PalmCarGrenade=`：撞穿大堂时车身变形、车上扔手雷
-- `-PalmLookPreset=RefDay`：晴天。还可以写 `BlueDay`（更蓝的天）、`CloudDay`（多云）、`Night`（黑夜）。ini 里写了会被改回傍晚
+- `-PalmLookPreset=RefDay`：晴天，开局由时钟接手，从金色傍晚往下走。还可以写 `BlueDay`（更蓝的天）、`CloudDay`（多云）、`Night`（黑夜），这几套时钟不碰，光就停在那里。ini 里写了会被改回傍晚
 
 ## 想关掉哪一样
 

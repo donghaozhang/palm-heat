@@ -6,6 +6,7 @@
 class ULevel;
 class ULocalLightComponent;
 class UMaterialInstanceDynamic;
+class UStaticMeshComponent;
 class UWorld;
 
 // What the weather adds to a look between two presets.
@@ -16,6 +17,18 @@ struct FPalmLookMods
     bool bRush = false;         // the hours fly by: change more at once
     bool bNow = false;          // be there with this frame
     bool bRoof = false;         // the camera is under a roof
+    float Flash = 0.f;          // 0 to 1: lightning, over the sky and what the moon lights
+    bool bOneByOne = false;     // every lamp comes on at its own moment of the dusk instead of all slowly together
+};
+
+// The colours the clock's look wants painted over the picture of the sky (PalmSkyGlow does it). All black: none.
+struct FPalmSkyPaint
+{
+    FLinearColor Sun = FLinearColor::Black;     // along the horizon round the sun
+    FLinearColor Belt = FLinearColor::Black;    // all the way round, a little above the horizon
+    FLinearColor High = FLinearColor::Black;    // the upper sky
+    FLinearColor Halo = FLinearColor::Black, Disc = FLinearColor::Black;
+    float SunYaw = 0.f, SunUp = 0.f;            // where the sun is seen, in degrees; its light may come from a little higher
 };
 
 struct GULFPROTOTYPE_API FPalmBeachLook
@@ -38,6 +51,9 @@ struct GULFPROTOTYPE_API FPalmBeachLook
     static bool Blend(UWorld& World, const TCHAR* From, const TCHAR* To, float Share, const FPalmLookMods& Mods, float DeltaSeconds);
     static bool Settle(UWorld& World);              // lays the Clock look on anew, as it was before any clock ran; false when its level is not the light now
     static float Daylight(const UWorld* World);
+    static bool Knows(const TCHAR* Preset);         // the ini has it, with a sun of its own
+    static bool SkyPaint(const UWorld* World, FPalmSkyPaint& Out);      // false while the clock has not touched the look
+    static UStaticMeshComponent* SkyDome(const UWorld* World);
     static void Console(UWorld& World, const TCHAR* Name, const FString& Value);        // until the look is taken off
     static FString BlendStatus(const UWorld* World);
     static bool SetNumber(UWorld& World, const FString& Preset, const FString& Key, const FString& Value);

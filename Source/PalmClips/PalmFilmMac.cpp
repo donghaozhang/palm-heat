@@ -78,7 +78,7 @@ public:
         Writer = [[AVAssetWriter alloc] initWithURL:[NSURL fileURLWithPath:Part.GetNSString()] fileType:AVFileTypeMPEG4 error:&Error];
         if (Writer && Picture)
         {
-            Writer.shouldOptimizeForNetworkUse = YES;       // can be watched while it is still being sent
+            Writer.shouldOptimizeForNetworkUse = NO;        // it would copy the whole file once more at the end: a minute on a slow disk
             Inputs[0] = [[AVAssetWriterInput alloc] initWithMediaType:AVMediaTypeVideo outputSettings:nil sourceFormatHint:CMSampleBufferGetFormatDescription(Picture->Sample)];
             Inputs[0].expectsMediaDataInRealTime = YES;
             Inputs[0].mediaTimeScale = Ticks;

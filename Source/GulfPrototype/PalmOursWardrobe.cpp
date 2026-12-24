@@ -45,6 +45,7 @@ struct FOurBook
     FString Path, Wardrobe = TEXT("0"), SuitWord = TEXT("Pants_Classic"), SuitFrom = TEXT("jacket"), SuitTo = TEXT("trousers");
     int32 CastOn = 0, BadColours = 0;
     FString Street;                         // the set of palm.Life.Clothes
+    FString Plain;                          // the first set of the ini, which it takes the place of
     TArray<FString> Order, Men, Women, MenMore, WomenMore, PickOrder, Over;
     TArray<FOurSet> Sets;
     TArray<FOurRule> Rules;
@@ -258,7 +259,12 @@ void UPalmOursWardrobe::OnWorldBeginPlay(UWorld& InWorld)
     FString First = GBook.Wardrobe;
     const TCHAR* From = GBook.bRead ? TEXT("ini") : TEXT("no ini");
     FString Asked;
-    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmOursWardrobe="), Asked, false) && !Asked.IsEmpty()) { First = Asked; From = TEXT("start switch"); }
+    if (FParse::Value(FCommandLine::Get(), TEXT("-PalmOursWardrobe="), Asked, false) && !Asked.IsEmpty() &&
+        (GBook.Wardrobe == GBook.Plain || !Asked.Equals(GBook.Plain, ESearchCase::IgnoreCase)))        // the release asks for the ini's first set at every start: that is no wish of the player's
+    {
+        First = Asked;
+        From = TEXT("start switch");
+    }
     const FOurSet* Found = FindSet(GBook, First);
     Set = Found ? Found->Name : FString(TEXT("0"));
     int32 CastFirst = GBook.CastOn;
@@ -288,6 +294,7 @@ void UPalmOursWardrobe::Deinitialize()
 void UPalmOursWardrobe::ReadBook(const TCHAR* Why)
 {
     LoadBook(GBook);
+    GBook.Plain = GBook.Wardrobe;
     if (CVarClothes.GetValueOnGameThread())
     {
         GBook.Men.Append(GBook.MenMore);

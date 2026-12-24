@@ -175,7 +175,8 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
     if (Stars == 0 && Clock > BeganAt + 6.) { End(Hero, EStage::Done, Clock, TEXT("nobody is after him")); return Wish; }
     if (NobodyFrom > 0. && Clock > NobodyFrom + (Rounds > 0 ? 3. : 9.)) { End(Hero, EStage::Done, Clock, TEXT("nobody left here")); return Wish; }
     if (Hero.GetHealth() < 40.f) { End(Hero, EStage::Lost, Clock, TEXT("hurt")); return Wish; }
-    if (Stars >= 5 || (Stars == 4 && Hero.GetHealth() < 60.f)) { End(Hero, EStage::Lost, Clock, TEXT("too many of them")); return Wish; }
+    // The first burst at an officer already brings the fifth star: while he is well he holds out for a few more.
+    if ((Stars >= 5 && (Rounds >= 4 || Hero.GetHealth() < 70.f)) || (Stars == 4 && Hero.GetHealth() < 60.f)) { End(Hero, EStage::Lost, Clock, TEXT("too many of them")); return Wish; }
     if (Clock > BeganAt + Longest && (Stage == EStage::Low || Stage == EStage::Goes)) { End(Hero, EStage::Lost, Clock, TEXT("long enough")); return Wish; }
 
     const FVector Threat = Target.IsValid() ? Target->GetActorLocation() : Foes.Num() ? Foes[0].At : P + Hero.GetActorForwardVector() * 1000.;

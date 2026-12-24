@@ -49,7 +49,7 @@ flowchart TD
 
 | 只在成品里 | 管什么 | 从仓库直接编会怎样 |
 | --- | --- | --- |
-| 十张实测表，`PalmMapBeach_*.inl` | 车道、停着的车、开局旁边的车、行人站位、能撞飞的物件、棕榈树、围栏和海、小地图、招牌名、年代不对要藏起来的东西 | 仓库里的是样表，每张只有几行假数据：车流只有一个假圈可绕，东西撞不飞，小地图是假的 |
+| 十二张实测表，`PalmMapBeach_*.inl` | 车道、停着的车、开局旁边的车、行人站位、能撞飞的物件、棕榈树、围栏和海、小地图、招牌名、年代不对要藏起来的东西、空街上摆什么、椅子和门 | 仓库里的是样表，每张只有几行假数据：车流只有一个假圈可绕，东西撞不飞，小地图是假的 |
 | 认楼表 `PalmDetail/UI/city-tags.tsv` 本身 | 一行一个物件：在哪个关卡、哪个文件夹、叫什么 | 见上面那张表 |
 
 样表在 [Samples](../Source/GulfPrototype/Samples/)，文件头写明了真表是从买来的地图量的。自己量过的表，用同样的文件名放进 `Source/GulfPrototype/Measured/`，编译时先用那里的；git 不管这个文件夹，不会误传上来。没有真表就重新编译，换进成品里，会比原来的成品少很多东西。
@@ -89,7 +89,10 @@ flowchart TD
 | 文件 | 管什么 |
 | --- | --- |
 | `GulfGameMode` | 指定主角、控制器、界面三个类；开局放主角、车队、行人 |
-| `PalmMap` | 认地图、地图开关表、黑幕、换灯光（L 键）。L 键的顺序是傍晚的晴天、黑夜、地图自己的白天，再回到傍晚的晴天；黑夜用哪一套，写在 `DefaultPalmBeachLook.ini` 开头的 `Dark=`，删掉这一行就直接去白天 |
+| `PalmMap` | 认地图、地图开关表、黑幕、换灯光（L 键）。L 键先问 `PalmWeather`：傍晚、夜、清晨、白天，四秒换到，没有黑屏。`palm.Weather 0` 时照老样子：L 键的顺序是傍晚的晴天、黑夜、地图自己的白天，再回到傍晚的晴天；黑夜用哪一套，写在 `DefaultPalmBeachLook.ini` 开头的 `Dark=`，删掉这一行就直接去白天 |
+| `PalmCityState` | 各块代码互相通气的地方：几点、天黑没黑、雨多大、镜头在不在外面、刚才哪里响了一声。谁写谁读写在头文件开头；`palm.City.State` 把现在的值写进日志 |
+| `PalmFps` | 帧率尺子：最近的帧多长、显卡多忙、迟到了几成。长帧写一行日志，带上刚做过的事（`PalmCity::Did`）；每 20 秒一行小结。`palm.Fps.Show 1` 在右上角显示 |
+| `PalmQuality` | 画质三档和自动清晰度。想改某一档：改 `PalmQuality.cpp` 顶上的开关表、`RangeOf`（清晰度范围）、`RateOf`（帧数）。`palm.Quality 0` 回到原样 |
 | `PalmMapBeachOursStart` | 几套开局位置 |
 | `PalmUploads` | 只在 Mac 上做：城市站好后，先在显存里留出几整块空位。引擎在 Metal 上找空位是从头一格一格找的；玩久了，尤其炸过楼，空位碎成许多小块，画面一动不动每帧也要多等二十多毫秒。最前面有一整块空的，就一下子找到。留几块按内存定，`palm.Uploads.Room` 可以改，0 是不留；`palm.Uploads.Probe` 把现在找一次要多久写进日志 |
 | `PalmPortSeams.h` | 车和行人留给直升机、开车镜头、车流、打架、人群的接口，每帧都走 |
@@ -101,13 +104,27 @@ flowchart TD
 | --- | --- |
 | `GulfCharacter` | 主角本体：按键、移动、镜头、开枪、扔手雷、通缉、受伤、复活 |
 | `PalmController` | 标题、暂停、设置、地图页，全局按键，两层环境声，按脚下材质挑的脚步声 |
-| `PalmSettings` | 设置页的九行：每行写什么字、按一下变什么、存在哪。存进 `GameUserSettings.ini` 里 `[PalmHeat.` 开头的几段；没动过的一行什么也不存，照工程里的配置来 |
+| `PalmSoundRoom` | 枪声和爆炸的回声、混响，耳鸣，车里听外面变闷，警笛音高变化 |
+| `PalmCitySound` | 城市底声和雨声，跟着镜头走，在海滩城替掉 `PalmController` 的两条环境循环 |
+| `PalmTunes` | 代码写的六段原创音乐（咖啡馆、拉丁、电子、酒店钢琴、夜店、吉他），首尾相接 |
+| `PalmStreetMusic` | 店门口、弹吉他的人、路过的车放的音乐，和门里客人的说话声；按招牌找门。`palm.City.Music 0` 关 |
+| `PalmStreetSounds` | 雷声，零星的喇叭、狗叫、笑声、快艇、沙滩排球，爆炸惊响的汽车警报和狗。`palm.City.Events 0`、`palm.City.Storm 0` 关 |
+| `PalmTone` | 代码合成的声音（耳鸣、虫鸣、雨、雷、汽车警报），也放 `PalmTunes` 的音乐 |
+| `PalmSettings` | 设置页的十行：每行写什么字、按一下变什么、存在哪。存进 `GameUserSettings.ini` 里 `[PalmHeat.` 开头的几段；没动过的一行什么也不存，照工程里的配置来 |
 | `PalmText`、`PalmTextZh.inl` | 界面的两种语言。代码里只写英文，对应的中文加在 `PalmTextZh.inl`；两边的空格数要一致，带数字的句子用 `{0}`。默认中文，`-PalmLang=en` 看英文 |
 | `PalmDetailHUD.inl`、`PlayerDetail.inl`、`MapDetail.inl`、`DashDetail.inl` | 玩的时候屏幕上的界面：血条、小地图、仪表盘。只在 `bScenario` 为真时画的字幕和横幅是录像用的，发布版不画 |
 | `GulfHUD` | 标题、暂停、设置、大地图页、黑幕、死亡字样。里面那套旧的小界面，发布版不画 |
 | `PalmCover`（单独一个模块，在 `Source/PalmCover`） | 读城市那段时间的封面：先盖在引擎启动的画面上，再盖在黑幕上，城市站好了跟着黑幕一起淡掉。图是 `docs/palm-heat.png`，更早那一两秒的小窗口用 `Content/Splash/Splash.jpg`。它要比游戏模块先装好，所以分开放 |
 | `PalmClips`（单独一个模块，在 `Source/PalmClips`） | 自动录像。显存里一直留着最近十来秒，撞车、爆炸、加星、被抓、接客到站时，把前后几秒写成一个 mp4；F9 是现在就存，暂停以后再按，存的是停住之前那几秒。别的代码想录，叫一声 `PalmClips::Mark(名字, 之后几秒)`。存在工程的 `Saved/Clips`，打包版存在程序旁边的 `Palm Heat Clips`；超过 3000 MB 从最旧的删起，F9 存的不删。画面不读回内存，由显卡直接画进编码器的图里（`PalmFilmMac.cpp`），读回内存的话 Metal 要停下来等显卡。画面和声音都记在那一帧的游戏时间上，画得慢也对得上。后台试跑想要声音，把 `-nosound` 换成 `-NonRealtimeAudio`：喇叭不响，声音照样进录像；再加 `-UseFixedTimeStep -FPS=60` 和 `palm.Clips.Rate 60`，每一帧都算六十分之一秒，画多久都行，画质开到最高录出来也不卡。只有 Mac 上有 |
 | `PalmAuto`、`PalmAutoDrive`、`PalmAutoCam` | 主角自己玩：散步、打招呼、上车、按车道开（前面的车慢，对面那半边又空着，就超过去；顶住东西就倒，前后都堵死就掉头；左转先开进路口再拐，不抄近路；下车前先靠边，看没有车过来再下）、接客、惹事、逃跑，偶尔站到路边拿枪拦下一辆车，等司机跑了开走。它只会按键、推摇杆、转视角，和人玩走的是同一条路，所以它卡住的地方人也会卡住；卡住时日志里有 `PALM_AUTO stuck`，还会存一段录像。F8 或 `palm.Auto 1` 开始，按任意操作键就换人来玩。镜头隔一阵切到路边、车头前、后轮旁、半空，再回到身后（`PalmAutoCam`，`palm.Auto.Camera 0` 就一直在身后）；`palm.Auto.Do drive` 这样的命令指定下一步 |
+| `PalmAutoNet` | 主角自己玩时用的步行路网，由步道表分帧搭成；找路、绕开走不通的地方都问它。只有样表时搭不成，躲藏和日程自动不做 |
+| `PalmAutoFlee` | 被警察追时在哪躲：给死角打分、分帧用射线验、跑过去蹲下，被发现就换。`palm.Auto.Flee 0` 关 |
+| `PalmAutoDay` | 他的一天：挑下一件事，走路的几件怎么一步步做。打分在 `Next`，步骤在 `Plan`。`palm.Auto.Day 0` 关 |
+| `PalmAutoFight` | 主角自己玩时和警察对打：挑掩体、闪出来瞄准、点射、换弹、换地方。`palm.Auto.Fight 0` 关 |
+| `PalmAutoHands` | 主角自己玩时手上的动作和东西：拍照、鼓掌、吃冰淇淋。`palm.Auto.Street 0` 关 |
+| `PalmDirector` | 主角自己玩时的导演：提前想好下一个镜头，有理由才切，不穿墙，隔一阵把主角自己的镜头还回去。爆炸、撞车、塌楼、倒下时切慢镜头（`palm.Shots.Moments`）；`palm.Shots.Path` 让镜头走自定路线；`palm.Shots.Drive` 自己开车时看电影镜头。`palm.Shots 0` 换回 `PalmAutoCam` 原来的四种机位；`palm.Shots.Try 机位 [hero\|car\|police\|ped] [秒]` 点名拍一个 |
+| `PalmShots` | 九种拍法和自定路线：机位站哪、怎么走、现在合不合适。每帧只打几条射线，自己不动镜头。机位的数字都在 `Offer` 里；`palm.Shots.Say 1` 把每个候选的分数写进日志 |
+| `PalmLens` | 外景镜头的“镜片”：景深、手持、黑边、调色、字幕、慢动作、黑场，还有爆炸和塌楼后的余震。谁有机位谁每帧说一次要什么样，两帧没人说就关掉。`palm.Lens 0` 全关 |
 | `PalmPortHud` | 屏幕上弹一句提示。自己的功能也能用：`FPalmPortHud::Flash(文字, 秒数)` |
 | `PalmWeaponWheel` | 武器轮盘和慢动作 |
 | `PalmWeaponFit`、`PalmWeaponCarry` | 枪握在手里的位置；不瞄准时把枪放低 |
@@ -168,6 +185,13 @@ flowchart TD
 | `PalmPed` | 行人和步行警员。抓人只在这里，警车只跟不抓 |
 | `PalmPoliceFire` | 两颗星起，步行的警员看得见你就站住举枪开火，两次之间跑近一点。你在车里他们不开枪 |
 | `PalmPoliceDoor` | 被追的时候你坐在停着的车里：一个警员走到你那侧的车门边叫你下车，其余的围在车的四周，两颗星起举枪对着车。车一直不动，一秒多以后你就被叫下车；下了车还能跑，站着不动才被抓。踩油门开走就没事 |
+| `PalmSquad` | 你在步行、被警察追的时候，替所有警员一起想的“队长”：谁从哪边来、谁压着你、谁可以动、谁可以开枪、跟丢了各站哪里。`palm.Squad 0` 就回到各跑各的 |
+| `PalmSquadCover` | 停着的车哪一头能藏人、从哪边出来打，只算不查墙。`palm.Squad.Cover 0` 就不躲也不换弹 |
+| `PalmSquadTalk` | 警员喊什么、隔多久才许再喊。`palm.Squad.Talk 0` 就只有声音没有字，收了枪也照样挨打 |
+| `PalmSquadSearch` | 跟丢以后各去哪里找、看得见多宽、要看多久才认出他；没人被追时听见动静去看。`palm.Squad.Search 0` 就全围在丢失的地方 |
+| `PalmSquadFear` | 躲手雷、子弹擦过缩头、被枪顶近了后退。`palm.Squad.Fear 0` 就什么都不怕 |
+| `PalmPoliceCrew` | 巡逻车斜着停下，两名警员开门下车。`palm.PoliceCrew 0` 就直着停，人从车后出来 |
+| `PalmPoliceRound` | 警车前面的车不动时，找空当、倒车、绕过去。`palm.Police.Round 0` 就在后面等 |
 
 警车不是新造的，是把停在远处的那两辆趁你看不见挪过来，沿着你开过的路线跟。只有特警车被炸毁以后，等星清了、你又走远了看不见，才会在原处补一辆。
 
@@ -175,14 +199,23 @@ flowchart TD
 
 | 文件 | 管什么 |
 | --- | --- |
-| `PalmTraffic` | 车流司机：沿圈子绕、让路口、避让、堵了就倒车绕开。文件里有两套司机，发布版跑的是 `Drive` 里 `if (!bLane)` 那一支。`FPalmTrafficCar::Follow` 让车流跟着主角换街区，`FPalmTrafficPort::Way` 说出一辆车接下来几十米要走的线；你被堵住往后倒时，后面的车会退出一段来。`palm.Traffic.Beach.Follow 0` 或者启动参数 `-PalmBeachFollow=0` 关掉 |
+| `PalmTraffic` | 车流司机：沿圈子绕、让路口、避让、堵了就倒车绕开。文件里有两套司机，发布版跑的是 `Drive` 里 `if (!bLane)` 那一支。`FPalmTrafficCar::Follow` 让车流跟着主角换街区，`FPalmTrafficPort::Way` 说出一辆车接下来几十米要走的线；你被堵住往后倒时，后面的车会退出一段来。`palm.Traffic.Beach.Follow 0` 或者启动参数 `-PalmBeachFollow=0` 关掉。1、2、5、6 号路口红灯停，左转让直行，有的车直着过路口，远处的车隔一帧想一次：`palm.Traffic.Lights`、`palm.Traffic.Through`（开局时读）、`palm.Traffic.Rest` 都设 0 就和原来一样。天黑后把远处的车挪近（`palm.Traffic.Night 0` 关掉）；给顶头的警车倒车让路（`palm.Traffic.LawRoom 0` 关掉）；出租车靠边 |
 | `PalmMapBeachTraffic` | 海滩城的车道和圈子。把车放上路的是 `PalmTraffic.cpp` 的 `PutOnLaneBeach` |
+| `PalmCarPaint` | 车流里每辆车的颜色、新旧、换过的门、行李和防撞杠，还有各种车造多少，开局造车时做一次。`palm.CarPaint 0`（开局时读）回到出厂颜色 |
+| `PalmCarSignals` | 镜头附近的车和主角的车的刹车灯、倒车灯、转向灯、双闪。`palm.CarSignals 0` 关掉，`palm.CarSignals.Status` 把现在的状态写一行日志 |
+| `PalmTemper` | 车流里五种司机的脾气：车速、跟车距离、起步快慢、多久按喇叭。`palm.Traffic.Temper 0` 人人一样 |
+| `PalmCabs` | 镜头前的出租车靠边停下，乘客从右门下车走掉，车再开走；中途出事，乘客跑开或留在车里。`palm.Cabs 0` 关掉，`palm.Cabs.Now` 马上来一次 |
+| `PalmLightPlan.h` | 红绿灯的节拍，车、灯、行人都问它。全城一份，一圈 25 秒 |
 | `PalmPopulation` | 按 60 个外形的名单一个个造人 |
 | `PalmMapBeachWk` | 海滩城的站位和造人顺序，默认造 30 个。`Follow` 让路人跟着主角换街区，`MakeWay` 让路人躲主角的车（`palm.React` 开着时由 `PalmReact` 来躲，这个不跑），开关是 `palm.Walk.Follow`（`-PalmWalkFollow=`）和 `palm.Walk.MakeWay`；`palm.Walk.Stroll` 是一个住户来回走的那一段最长多少厘米，默认 9000 |
+| `PalmLife` | 街头生活：谁去坐哪把椅子、谁端托盘、谁停下来看报拍照，还有起身和请客人。`palm.Life 0` 关掉；`palm.Life.Report` 把现状写一行日志，`palm.Life.Film cafe` 之类的命令自动找人拍 |
+| `PalmLifeStreet` | 街头生活的后半：门口和路边的人群、卖艺、结伴、慢跑、让路，下雨和枪响时怎么办，远处的人从简。开关在文件开头 |
+| `PalmPose` | 没有现成动作的姿势（坐、喝、看报、拍照、弹吉他……）：按手、脚、骨盆该在哪里现算，盖在动画上面。每个姿势在表里占一行，`palm.Life.Pose.Tune` 可以现场挪手 |
+| `PalmProp` | 手上拿的东西，用引擎自带的方块圆柱拼，每件一张零件表 |
 | `PalmFare` | 开车接客赚钱：你开着小汽车、又没被通缉时，前面路边隔一阵有人招手（只挑和你同一条街、在你这一侧的，那人会先走到路边）。停到跟前，人就坐进副驾，说要去哪儿；到了停下来，下车给钱。早到多给，迟到少给，接连准时一单比一单多，每撞一下扣一点；惹来警察，乘客吓得一停车就要下去，一分不给；甩掉警察就接着走。不想要就 `palm.Fare 0`（`-PalmFare=0`）；想马上看，开着车敲 `palm.Fare.Now` |
 | `PalmGuest` | 坐在车里的别人：接客时副驾上的乘客（`PalmFare`）和车流里的司机（`PalmDrivers`）。照主角上车的座位来摆，副驾就左右对调，上下车的算法和主角是同一套，所以写在 `PalmVehicleBoarding.cpp` 里 |
 | `PalmReact` | 路人对身边的事有反应：转头看主角，有的会招手；被撞了会抱怨；被枪指着会跑；有车冲过来就往旁边躲，躲开你的车以后回头骂一句（有的人发觉得晚，躲不及）；两个人碰上会站着聊一会儿；出过事，安静下来以后有人围过来看。路上的司机听到枪声、爆炸，正对着的停下来，等安静几秒再走，别的加速开走（`APalmVehicle::Startle`，在 `PalmTraffic.cpp`）；撞了车，旁边的车会按喇叭。主角的头跟着镜头转。`palm.React 0` 全关掉 |
-| `PalmDrivers` | 车流里离镜头最近的几辆车（默认 5 辆）方向盘后面坐着人，远处的车看不清，就不放。你拿枪指着一辆车，司机会停下、开门、弃车逃跑；身边有枪响又开不走的也会；你上了别人的车，司机从另一侧下来，空着手抢的有时还会骂你一句。司机的样子借自远处看不见的路人，下车后就由那个路人接着跑。被丢下的车停在原地，别的车会绕过去，等你走远了才重新开走。`palm.Drivers.Try take\|other\|gun` 把主角摆到最近一辆车旁边，方便看效果 |
+| `PalmDrivers` | 车流里离镜头最近的几辆车（默认 5 辆）方向盘后面坐着人，远处的车看不清，就不放。你拿枪指着一辆车，司机会停下、开门、弃车逃跑；身边有枪响又开不走的也会；你上了别人的车，司机从另一侧下来，空着手抢的有时还会骂你一句。司机的样子借自远处看不见的路人，下车后就由那个路人接着跑。被丢下的车停在原地，别的车会绕过去，等你走远了才重新开走。`palm.Drivers.Try take\|other\|gun` 把主角摆到最近一辆车旁边，方便看效果。被主角撞了的司机下车看凹痕、骂几句再开走，见到枪就跑：`palm.Drivers.Quarrel 0` 关掉 |
 | `PalmCrowd` | 开局给玩家让路。里面还有“远的收走、近的叫醒”，路线是照 Miami 写的，在海滩城上打开也会被 `PalmMapBeachWk` 关掉 |
 | `PalmOursWardrobe` | 给海滩城的行人换人、换衣服颜色 |
 
@@ -200,12 +233,21 @@ flowchart TD
 | `PalmMapBeachCarLamps`、`PalmMapBeachInt` | 车灯、路灯。发布版的晴天里，灯罩和尾灯不发光，只有头灯亮，也不往路上投光束；傍晚和黑夜的预设用 `ConsoleBeam` 打开光束 |
 | `PalmMapBeachMM` | 按 M 打开的大地图，街名、区名。角上的小地图在 `MapDetail.inl`，这里的 `DrawMini` 发布版不画 |
 | `PalmMapBeachLot` | 给能炸的酒店清地、铺台基，塔楼放在哪也在这里定 |
+| `PalmBirds` | 海鸥和鸽子。人跑近、车冲上人行道、枪响就飞。`palm.Birds 0` 没有鸟；`palm.Birds.Try pigeons` 马上在主角前面放一群 |
+| `PalmSignals` | 红绿灯和行人灯发光。哪盏亮问 `PalmLightPlan.h`，和车看的是同一份。`palm.Signals 0` 换回地图原来的样子 |
+| `PalmWestEnd` | 给海边后面的空街摆上树、路灯和小店。摆哪些街、哪面墙写在 `PalmMapBeach_Dress.inl`。`palm.WestEnd 0` 全部拿掉 |
+| `PalmTiny` | 程序现场捏的小模型（几十个三角形、几种素色），和“同一个模型很多份、每帧挪”的小工具。鸟、报箱、店门用它 |
+| `PalmPaper` | 把几行字画成一张图，给店招用 |
 
 ### 海滩城的外观
 
 | 文件 | 管什么 |
 | --- | --- |
 | `PalmMapBeachLook`、`PalmReferenceDay.inl`、`PalmReferenceSurfaces.inl` | 光照、天空、路面。开局那辆跑车的车漆颜色也写死在 `PalmReferenceSurfaces.inl` 里 |
+| `PalmWeather` | 时钟和天气。几点该用哪两套预设、各占多少，什么时候下雨、地多湿；L 键先问它。`palm.Weather 0` 全关 |
+| `PalmWeatherLook.inl` | 在两套预设之间改数字，不重新装一遍。只被 `PalmMapBeachLook.cpp` 包含 |
+| `PalmRain` | 看得见的雨：雨丝、溅点、水坑、涟漪 |
+| `PalmWetGlow` | 湿路上的灯影 |
 | `PalmMapBeachFlash` | 跟着光照改爆炸的亮度。发布版的晴天里只管烟，`DefaultPalmBeachFlash.ini` 用不上 |
 | `PalmMapBeachOursNames`、`PalmMapBeachOursSigns` | 藏掉原来的酒店名，写上自己的招牌 |
 | `PalmMapBeachOursPaint`、`PalmMapBeachOursShapes` | 房子的颜色和外形 |

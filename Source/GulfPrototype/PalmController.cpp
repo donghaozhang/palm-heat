@@ -105,6 +105,8 @@ void APalmController::BeginPlay()
 {
     Super::BeginPlay();
     if (!IsLocalController()) return;
+    // What the engine has to say about its settings is for who works on the game, not for who plays it.
+    if (FString Script; !GIsEditor && !FParse::Value(FCommandLine::Get(), TEXT("-PalmPlaytest="), Script)) GAreScreenMessagesEnabled = false;
     for(TObjectPtr<UAudioComponent>* Channel : {&Ambience,&AmbienceBefore,&Air,&AirBefore})
     {
         *Channel=NewObject<UAudioComponent>(this);

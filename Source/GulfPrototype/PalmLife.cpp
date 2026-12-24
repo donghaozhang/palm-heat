@@ -900,7 +900,13 @@ void UPalmLife::Tick(float DeltaSeconds)
     }
     const bool bSeats = bPoses && CVarSeats.GetValueOnGameThread() != 0;
     const FVector At = Him->GetActorLocation(), Speed = Him->GetVelocity();
-    const FVector Ahead = At + (Speed.SizeSquared2D() > FMath::Square(600.) ? (Speed * 6.).GetClampedToMaxSize2D(14000.) : PC->GetControlRotation().Vector().GetSafeNormal2D() * 1500.);
+    FVector Ahead = At + (Speed.SizeSquared2D() > FMath::Square(600.) ? (Speed * 6.).GetClampedToMaxSize2D(14000.) : PC->GetControlRotation().Vector().GetSafeNormal2D() * 1500.);
+    const double Beside = FVector::DistSquared2D(Eyes, At);
+    if (PC->PlayerCameraManager && Night && Night->GetInt() > 0 && Beside > FMath::Square(1500.) && Beside < FMath::Square(12000.))        // a camera beside him: they are wanted before it
+    {
+        Ahead = Eyes + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 2500.;
+        Ahead.Z = At.Z;
+    }
     Weigh(Now);
     const int32 Want = bSeats ? Wanted() : 0;
     Thin(Want);

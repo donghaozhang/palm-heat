@@ -6,6 +6,7 @@
 #include "PalmMapBeachMM.h"
 
 #include "PalmMotion.h"
+#include "PalmRoster.h"
 #include "PalmAuto.h"
 #include "PalmClips.h"
 #include "PalmSettings.h"
@@ -123,6 +124,20 @@ AGulfCharacter* APalmController::GetHero() const
     if (auto* Hero=Cast<AGulfCharacter>(GetPawn())) return Hero;
     if (auto* Car=Cast<APalmVehicle>(GetPawn())) return Cast<AGulfCharacter>(Car->GetDriverCharacter());
     return nullptr;
+}
+// An officer right behind the car takes the whole picture: this view does without anybody who stands before the lens. In first person he may.
+void APalmController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
+{
+    const AGulfCharacter* const Hero = GetHero();
+    if (!Hero || FVector::DistSquared(ViewLocation, Hero->GetActorLocation()) < FMath::Square(190.)) return;
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+    {
+        const ACharacter* const Person = Each.Get();
+        if (!Person || Person == Hero || Person->IsHidden()) continue;
+        const FVector Away = ViewLocation - Person->GetActorLocation();
+        if (Away.SizeSquared2D() > FMath::Square(130.) || FMath::Abs(Away.Z) > Person->GetSimpleCollisionHalfHeight() + 25.) continue;
+        Person->ForEachComponent<UPrimitiveComponent>(true, [&HiddenComponents](const UPrimitiveComponent* Part) { if (Part->IsRegistered()) HiddenComponents.Add(Part->GetPrimitiveSceneId()); });
+    }
 }
 void APalmController::SetScreen(EPalmScreen Next)
 {

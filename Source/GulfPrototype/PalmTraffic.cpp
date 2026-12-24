@@ -111,6 +111,9 @@ FAutoConsoleVariableRef CVarPalmTrafficNight(TEXT("palm.Traffic.Night"), GPalmTr
 int32 GPalmTrafficDay = 24;
 FAutoConsoleVariableRef CVarPalmTrafficDay(TEXT("palm.Traffic.Day"), GPalmTrafficDay,
     TEXT("What palm.Traffic.Night is after dark, by day and in the evening. And if hardly a car is to be seen in the picture, some more are sent into it. 0 = as they come."));
+int32 GPalmTrafficSiren = 1;
+FAutoConsoleVariableRef CVarPalmTrafficSiren(TEXT("palm.Traffic.Siren"), GPalmTrafficSiren,
+    TEXT("1 = with a police car on a call behind them or coming at them the drivers keep to the right edge of their lane, and slow down for one that wants to pass. 0 = they take no notice, as before."));
 int32 GPalmTrafficEdge = 1;
 FAutoConsoleVariableRef CVarPalmTrafficEdge(TEXT("palm.Traffic.Edge"), GPalmTrafficEdge,
     TEXT("1 = who stands behind a car that is only a hand's breadth in his way creeps past it after four seconds. 0 = he stands there until it drives on, as before."));
@@ -211,6 +214,8 @@ struct FPalmTrafficCar
     int32 MoodFor = INDEX_NONE;     // palm.Traffic.Temper when that was asked
     float NagWait = 0.f;            // seconds the one before him has slept
     float SleepsUntil = 0.f;        // the light is green, and he has not noticed yet
+    float SirenUntil = 0.f, SirenAside = 0.f;       // so long he keeps to the right for a police car, and by so many cm
+    bool bSirenBehind = false;
     float LawFor = 0.f;             // seconds he has had one before him
     int32 LawBacks = 0;
     double LeavesKerb = -1.;        // so long he signals to the left: he pulls out again
@@ -303,7 +308,7 @@ struct FPalmTrafficState
     double NextMove = 0., LastMove = 0.;
     int32 Moved = 0, MoveFrom = 0, NotNow = INDEX_NONE;
     double NextGather = 0.;
-    int32 Gathered = 0, GatherFrom = 0, NearHim = 0, InPicture = 0;
+    int32 Gathered = 0, GatherFrom = 0, NearHim = 0, InPicture = 0, Yielded = 0;
 
     FPalmTrafficCar* Find(ph::EntityId Id) const
     {
@@ -1794,6 +1799,24 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             }
         }
         else Me.LawWait = Me.LawFor = 0.f;
+        if (GPalmTrafficSiren != 0 && PalmBeachTraffic::Active() && T.Law.Num() > 0 && Me.Phase == 0 && Me.WayJunction == INDEX_NONE && FVector::DotProduct(Nose, Dir) > .95)
+            for (const APalmVehicle* W : T.Law)
+            {
+                if (W == &V || W->bCrewOut || FMath::Abs(W->Speed) < 350.f) continue;
+                const FVector To = W->GetActorLocation() - At;
+                const double On = FVector::DotProduct(To, Dir), Same = FVector::DotProduct(W->GetActorForwardVector(), Dir);
+                const bool bBehind = Same > .7 && On < -350. && On > -4500., bComes = Same < -.7 && On > 0. && On < 5500.;
+                if ((!bBehind && !bComes) || FMath::Abs(To.Z) > 300. || FMath::Abs(FVector::DotProduct(To, Left)) > 750.) continue;
+                if (Now > Me.SirenUntil)
+                {
+                    ++T.Yielded;
+                    if (T.Yielded % 20 == 1) UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_LAW aside car=%s number=%u t=%.1f from=%s far_m=%.0f so_far=%d"), *Me.Name, Me.Id, Now, bBehind ? TEXT("behind") : TEXT("ahead"), FMath::Abs(On) * .01, T.Yielded);
+                }
+                Me.SirenUntil = Now + 1.5f;
+                Me.bSirenBehind = bBehind;
+                Me.SirenAside = float(FMath::Clamp(PalmBeachTraffic::KerbRoom(At, Dir) - V.Dimensions.Y * .5 - 45., 0., 90.));       // no farther: beyond the line stand parked cars
+                break;
+            }
 
         const bool bLetsBack = Car && Car->Driver && Car->Throttle < -.04f && Car->Speed < 15.f;         // the player before him wants to back: no way round him now
         if (Me.Phase != 1 && Me.BlockedFor > 6.f && bBlocked && !bPerson && bMayRound && !bLetsBack && !bLaw && (!Me.bHeld || bLocked) && (!Car || FMath::Abs(Car->Speed) < 60.f) && Now >= Me.NextTry)
@@ -1875,7 +1898,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             const bool bCurb = Me.Phase == 0 && T.WorldTime < V.CurbUntil;
             const double ToCurb = bCurb ? FVector::DotProduct(V.CurbAt - At, Dir) : 0.;
             if (bCurb) Me.LeavesKerb = T.WorldTime + 2.2;
-            Me.AsideTarget = Me.Phase == 2 ? 310.f : bCurb && ToCurb < 2300. ? -V.CurbAside : bCreep ? CreepAside : 0.f;
+            Me.AsideTarget = Me.Phase == 2 ? 310.f : bCurb && ToCurb < 2300. ? -V.CurbAside : bCreep ? CreepAside : Now < Me.SirenUntil ? -Me.SirenAside : 0.f;
             Me.Aside = FMath::FInterpConstantTo(Me.Aside, Me.AsideTarget, Dt, 160.f);
 
             FVector ToCorner = V.Route[V.NextStop] - At; ToCorner.Z = 0;
@@ -1968,6 +1991,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (Now < Me.EdgeUntil) Follow = FMath::Max(Follow, 170.f);
             if (bCurb) Follow = ToCurb < 25. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 260. * ToCurb)));
             if (Me.bHeld) Follow = LightRoom < 30. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 420. * LightRoom)));
+            if (Now < Me.SirenUntil && Me.bSirenBehind) Follow = FMath::Min(Follow, V.TrafficSpeed * .7f);
             const float FreeSpeed = FMath::Min(Follow, V.TrafficSpeed * (T.WorldTime < V.HurryUntil ? 1.9f : Mood.Pace) * Pace * FMath::Lerp(1.f, .28f, FMath::Clamp(FMath::Abs(Turn) / 85.f, 0.f, 1.f)));
             const float TargetSpeed = bBlocked || bGiveWay || bKeepRoom || bLaw || Now < Me.SleepsUntil || T.WorldTime < V.HaltUntil || UPalmHotelLobby::Holds(V) ? 0.f : bCreep ? FMath::Min(FreeSpeed, 140.f) : FreeSpeed;
 

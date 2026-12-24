@@ -33,6 +33,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarMusic(TEXT("palm.City.Music"), 1, TEXT("Music out of the doors of bars, shops and hotels, from the man with the guitar and from a car that goes by; 0 none, as before"));
 TAutoConsoleVariable<float> CVarMusicLevel(TEXT("palm.City.MusicLevel"), 1.f, TEXT("How loud the music of the city is; 1 as made"));
+TAutoConsoleVariable<int32> CVarMusicLead(TEXT("palm.City.MusicLead"), 1, TEXT("Of several pieces that are near, one is heard and the others step back; 0 all as loud as they are near, as before"));
+TAutoConsoleVariable<int32> CVarMusicLong(TEXT("palm.City.MusicLong"), 1, TEXT("Read once, when the first piece is written: 1 pieces of a minute with a quiet part and two melodies, 0 half as long, as before"));
 TAutoConsoleVariable<int32> CVarMusicSay(TEXT("palm.City.MusicSay"), 0, TEXT("1 writes the line PALM_MUSIC every second instead of every twenty"));
 
 constexpr double Carries = 4400.;           // a door is not heard farther than this
@@ -61,13 +63,13 @@ const TSharedPtr<FShelf, ESPMode::ThreadSafe>& Shelf()
     if (!Made)
     {
         Made = MakeShared<FShelf, ESPMode::ThreadSafe>();
-        UE::Tasks::Launch(UE_SOURCE_LOCATION, [To = Made]
+        UE::Tasks::Launch(UE_SOURCE_LOCATION, [To = Made, bLong = CVarMusicLong.GetValueOnGameThread() != 0]
         {
             for (int32 I = 0; I < int32(EPalmTune::Num); ++I)
             {
                 const double From = FPlatformTime::Seconds();
                 const TSharedRef<FPalmReel, ESPMode::ThreadSafe> Reel = MakeShared<FPalmReel, ESPMode::ThreadSafe>();
-                PalmTunes::Write(EPalmTune(I), *Reel);
+                PalmTunes::Write(EPalmTune(I), *Reel, bLong);
                 To->Reels[I] = Reel;
                 To->bReady[I].store(true, std::memory_order_release);
                 UE_LOG(LogTemp, Display, TEXT("PALM_MUSIC written name=%s seconds=%.1f kb=%d ms=%.0f"), PalmTunes::Name(EPalmTune(I)), Reel->Seconds(), Reel->Pcm.Num() / 512, 1000. * (FPlatformTime::Seconds() - From));
@@ -355,12 +357,22 @@ void UPalmStreetMusic::Guests(float Dt)
     }
 }
 
+// Two pieces at once, each in its own key and its own time, are only noise. The one that is clearly the loudest leads and the others make room for it.
+void UPalmStreetMusic::Choose(float Dt)
+{
+    int32 Best = INDEX_NONE;
+    for (int32 I = 0; I < PlaceNum; ++I) if (Places[I].Want > 0.f && (Best == INDEX_NONE || Places[I].Want > Places[Best].Want)) Best = I;
+    if (Leads == INDEX_NONE || Places[Leads].Want <= .004f || (Best != INDEX_NONE && Places[Best].Want > 1.35f * Places[Leads].Want)) Leads = Best;
+    const float Room = CVarMusicLead.GetValueOnGameThread() != 0 && Leads != INDEX_NONE ? FMath::Clamp(Places[Leads].Want / .04f, 0.f, 1.f) : 0.f;
+    for (int32 I = 0; I < PlaceNum; ++I) Places[I].Yields = FMath::FInterpConstantTo(Places[I].Yields, I == Leads ? 0.f : Room, Dt, .8f);
+}
+
 void UPalmStreetMusic::Voice(FPlace& Place, float Dt)
 {
     UPalmTone* const Tone = Place.Tone.Get();
     if (!Tone) return;
     Place.Behind = FMath::FInterpConstantTo(Place.Behind, Place.bBehind ? 1.f : 0.f, Dt, 1.6f);
-    float Want = Place.Want;
+    float Want = Place.Want * (1.f - .78f * Place.Yields);
     if (Want > 0.f)
     {
         const TSharedPtr<FShelf, ESPMode::ThreadSafe>& All = Shelf();
@@ -420,6 +432,7 @@ void UPalmStreetMusic::Tick(float Dt)
         default: Car(); break;
         }
         Slot = (Slot + 1) % 3;
+        Choose(Step);
         for (FPlace& Place : Places) Voice(Place, Step);
         Guests(Step);
     }

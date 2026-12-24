@@ -220,6 +220,19 @@ void DrawMap()
                 Fill(Q - FVector2D(0,Half), Q + FVector2D(Half,0), Q + FVector2D(0,Half), Q - FVector2D(Half,0), bRim ? 0x10131b : RGB, bRim ? .9f : 1.f);
             }
         }
+        // Who waves for a lift, or where somebody wants to go.
+        FVector Asked;
+        bool bPerson = false, bOnMap = false;
+        const UPalmFare* const Lift = UPalmFare::Of(Pawn->GetWorld());
+        if (Lift && Lift->Mark(Asked, bPerson))
+        {
+            const FVector2D Q = Held(Asked, bOnMap);
+            for (const bool bRim : {true, false})
+            {
+                const double Half = bRim ? 27. : 20.;
+                Fill(Q - FVector2D(0,Half), Q + FVector2D(Half,0), Q + FVector2D(0,Half), Q - FVector2D(Half,0), bRim ? 0x10131b : 0xffc640, bRim ? .9f : 1.f);
+            }
+        }
     }
     if (!Car && Parked)
     {

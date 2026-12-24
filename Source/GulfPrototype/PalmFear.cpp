@@ -128,6 +128,7 @@ bool UPalmFear::IsAside(FSoul& Soul, double Now)
     Soul.Aside = 0.;
     Legs->MaxWalkSpeed = Soul.Speed;
     Soul.bRouted = false;
+    if (Soul.bLight) Soul.Ped->FleeLeft = 0.f;
     return false;
 }
 

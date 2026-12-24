@@ -351,7 +351,8 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
             const bool bInPicture = FVector::DotProduct(To, View.Ahead) > Away * Cone;
             if (bInPicture) ++Seen;
             else if (!Him.bWith && !(I % 4 == 0 && Walkers.IsValidIndex(I + 1) && Walkers[I + 1].bWith)) Behind = I;
-            if (Far < FarSwaps)
+            if (Count == 0) Him.bOn = false;        // switched off while the chairs are still in use: at once, in the picture too
+            else if (Far < FarSwaps)
             {
                 if (!bInPicture || bCut) Him.bOn = false;
                 else if (Now >= NextSwap)
@@ -426,7 +427,7 @@ void UPalmFarCrowd::Sit(const FEye& Eye, int32 Want, bool bCut, double Now, floa
         {
             const double Far = FVector::Dist(Him.At, Eye.At) * Eye.Zoom;
             const bool bSeen = InPicture(Him.At);
-            if (!Life->IsLent(Him.Seat) || Far < 2300. || (!bSeen && (Far < 4000. || Far > 19000.)) || (I >= Want && (!bSeen || Far > FarDots)))
+            if (!Life->IsLent(Him.Seat) || Far < 2300. || (!bSeen && (Far < 4000. || Far > 19000.)) || (I >= Want && (Want == 0 || !bSeen || Far > FarDots)))
             {
                 Life->GiveBack(Him.Seat);
                 Him.Seat = INDEX_NONE;

@@ -3,6 +3,7 @@
 #include "GulfCharacter.h"
 #include "PalmAction.h"
 #include "PalmCityState.h"
+#include "PalmController.h"
 #include "PalmPed.h"
 #include "PalmPoliceFire.h"
 #include "PalmRoster.h"
@@ -273,6 +274,9 @@ void UPalmSquad::ListenIdly(double Now)
         Where = E.Where;
         bNews = true;
     });
+    // Whoever is after the player, or soon will be, does not go to look at old noises; nor afterwards.
+    const APalmController* const PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
+    if (const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr; Hero && Hero->GetWantedLevel() > 0) { Lookers.Reset(); return; }
     if (!bNews || !SearchOn()) return;
     for (int32 Pass = 0; Pass < 2 && Lookers.Num() < 2; ++Pass)
     {

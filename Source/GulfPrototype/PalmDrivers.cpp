@@ -181,6 +181,13 @@ int32 UPalmDrivers::LeftBehind() const
     return Cars;
 }
 
+float UPalmDrivers::LeftBy(const APalmVehicle& Car) const
+{
+    for (const FDriver& D : Drivers)
+        if (D.Car.Get() == &Car && !D.bQuarrels && (D.Stage == EStage::GetsOut || D.Stage == EStage::Gone)) return D.Side;
+    return 0.f;
+}
+
 void UPalmDrivers::Frighten(const APalmVehicle& Car, const FVector& Danger)
 {
     const double Now = GetWorld()->GetTimeSeconds();
@@ -282,6 +289,7 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
         }
         if (bTaken)
         {
+            if (D.bQuarrels) D.bQuarrels = Car->bDeserted = false;
             const APawn* const Him = GetWorld()->GetFirstPlayerController()->GetPawn();
             if (!D.bStays && GetOut(D, -Car->DoorSide, Him ? Him->GetActorLocation() : Car->GetActorLocation(), TEXT("he takes the car"))) return true;
             D.bStays = true;
@@ -291,15 +299,17 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
         const bool bGun = D.Aimed > 0.f;
         if (D.bQuarrels)
         {
-            // Once it stands. If something worse comes, or it rolls on, there is no more talk of it.
+            // Once it stands. If something worse comes, or it rolls on, there is no more talk of it. Until then their foot stays on the brake: to halt would not
+            // keep them from backing and going round him, which they are free to do two seconds after the blow.
+            Car->bDeserted = true;
             if (Car->GetSpeedKmh() > 2.f) D.StoodAt = Now;
-            if (bGun || Now < D.AfraidUntil || Now > D.CrashAt + 7.) D.bQuarrels = false;
+            if (bGun || Now < D.AfraidUntil || Now > D.CrashAt + 7.) D.bQuarrels = Car->bDeserted = false;
             else
             {
                 Car->HaltUntil = FMath::Max(Car->HaltUntil, Now + 1.);
                 if (Now < D.StoodAt + .7) return true;
                 const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
-                if (!GetOut(D, -1.f, PC && PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : Car->GetActorLocation(), TEXT("a crash"))) D.bQuarrels = false;
+                if (!GetOut(D, -1.f, PC && PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : Car->GetActorLocation(), TEXT("a crash"))) D.bQuarrels = Car->bDeserted = false;
                 return true;
             }
         }

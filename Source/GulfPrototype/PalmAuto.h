@@ -3,13 +3,13 @@
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 #include "PalmAutoCam.h"
+#include "PalmAutoDay.h"
 #include "PalmAutoDrive.h"
 #include "PalmAutoFlee.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmAuto.generated.h"
 
 class APalmController;
-class APalmVehicle;
 
 // He plays by himself: strolls and greets people, takes a car, sometimes somebody else's, drives round the streets, gives lifts, makes trouble and gets away from it. He has only what a
 // player has, the keys, the left stick and the view, so what goes wrong with him goes wrong for a player, and a film of him shows it. Any key of a player
@@ -32,11 +32,14 @@ public:
     void Touched(const FKey& Key);
     /** Seconds since he began, for the line on the screen; below zero while a player plays. */
     float Since() const;
-    /** stroll, car, drive, leave, trouble, away, rob or flee. */
+    /** stroll, car, drive, leave, trouble, away, rob, flee, live, or an errand by its name: beach, sunset, cone, friend, sights, coins, fares, cruise. */
     void Do(const FString& What);
+    /** What he has in mind, for a few seconds after he has thought of it, and for how long already. Null: nothing new. */
+    const TCHAR* GetThought(float& OutAge) const;
+    static constexpr float ThoughtLasts = 3.5f;
 
 private:
-    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Flees, Lies };
+    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Flees, Lives, Lies };
     EDoing Doing = EDoing::Strolls;
     bool bOn = false, bSending = false;
     bool bStickRests = false;                       // the player has just taken over: the stick goes back to the middle
@@ -88,6 +91,12 @@ private:
     bool bAsksFlee = false;         // asked for before the net stood
     double ChoosesAt = 0., NoFleeUntil = 0., LowAt = 0., ChasedFrom = 0.;
 
+    // his day
+    FPalmAutoDay Day;
+    FString Asks;                   // an errand asked for by name, until he is on foot and the net stands
+    const TCHAR* Thought = TEXT("");
+    double ThoughtAt = -100.;
+
     // trouble
     TWeakObjectPtr<AActor> Target;
     FVector TargetAt = FVector::ZeroVector;
@@ -110,6 +119,14 @@ private:
     void Look(const FRotator& To, float Dt, double Quick);
     void Stroll(float Dt);
     void Greet();
+    /** He stands with whoever he has greeted. */
+    bool Chats(float Dt);
+    bool HasDay() const;
+    /** The next errand. False: he has no day to plan, and goes on as before. */
+    bool NextErrand(const TCHAR* Why);
+    void SetOut(EPalmErrand What, const TCHAR* Why);
+    void Live(float Dt);
+    void Thinks(const TCHAR* Line);
     bool ChooseCar(double Within);
     /** An empty car to shoot at from there, in sight and neither too near nor too far. */
     APalmVehicle* FindTarget(const FVector& From, const AActor* NotThis) const;

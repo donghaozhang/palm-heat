@@ -386,6 +386,7 @@ private:
         const FString File = Folder / Filming + TEXT(".mp4");
         IFileManager::Get().Delete(*File, false, true, true);
         if (!PalmClips::Start(File)) Filming.Reset();
+        else UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST films %s"), *Filming);
     }
 
     void MoveMouse(APlayerController& PC, double Frame)

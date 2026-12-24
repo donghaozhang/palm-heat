@@ -64,7 +64,20 @@ FPalmTiny MotorBoat()
     for (const double Side : {-1., 1.}) S.Box(FVector(-340., Side * 115., 340.), FVector(9., 9., 45.), 1);
     S.Box(FVector(-240., 0., 470.), FVector(9., 9., 90.), 1);
     // What it leaves behind on the water.
-    S.Quad(FVector(-690., -150., 8.), FVector(-690., 150., 8.), FVector(-2600., 420., 4.), FVector(-2600., -420., 4.), 3);
+    // The water behind it: a churned strip that closes, and two lines that spread. All three break up towards the end.
+    constexpr int32 Pieces = 11;
+    for (int32 I = 0; I < Pieces; ++I)
+    {
+        const double From = double(I) / Pieces, To = From + (1. - .5 * From) / Pieces, Odd = .7 + .6 * FMath::Frac(FMath::Sin(I * 12.9898) * 437.5 + 437.5);
+        const double X = -690. - 3000. * From, Next = -690. - 3000. * To, Z = 8. - 4. * From;
+        const double Churn = FMath::Lerp(105., 35., From) * Odd, Line = FMath::Lerp(40., 62., From) * (1.7 - Odd);
+        S.Quad(FVector(X, -Churn, Z), FVector(X, Churn, Z), FVector(Next, Churn * .85, Z), FVector(Next, -Churn * .85, Z), 3);
+        for (const double Side : {-1., 1.})
+        {
+            const double A = Side * (130. + 640. * From), B = Side * (130. + 640. * To), W = Side * Line;
+            S.Quad(FVector(X, A, Z), FVector(X, A + W, Z), FVector(Next, B + W, Z), FVector(Next, B, Z), 3);
+        }
+    }
     return S;
 }
 

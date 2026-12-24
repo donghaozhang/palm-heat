@@ -903,9 +903,14 @@ bool APalmVehicle::Startle(const FVector& Danger)
     const FVector To = Danger - GetActorLocation();
     const double Away = To.Size2D(), Now = GetWorld()->GetTimeSeconds();
     if (Away > 6500.) return false;
-    const bool bCalm = Now > HurryUntil, bAhead = Away < 5000. && FVector::DotProduct(To.GetSafeNormal2D(), GetActorForwardVector()) > .8;
-    if (bCalm && bAhead) HaltUntil = Now + FMath::FRandRange(3., 6.);
-    HurryUntil = FMath::Max(HurryUntil, Now + FMath::FRandRange(9., 16.));
+    const bool bCalm = Now > HurryUntil && Now > HaltUntil;
+    // Nobody drives straight at it: he stands until it has been quiet for a while. Whoever has it beside him or behind makes off.
+    if (FVector::DotProduct(To.GetSafeNormal2D(), GetActorForwardVector()) > .8)
+    {
+        HaltUntil = FMath::Max(HaltUntil, Now + FMath::FRandRange(4., 8.));
+        HurryUntil = -1.;
+    }
+    else if (Now > HaltUntil) HurryUntil = FMath::Max(HurryUntil, Now + FMath::FRandRange(9., 16.));
     return bCalm;
 }
 
@@ -1326,12 +1331,13 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         {
 
             const double HalfWidth = V.Dimensions.Y * .5, Front = GPalmTrafficTurns >= 2 ? V.Dimensions.X * .5 : double(V.Hull->GetUnscaledBoxExtent().X);
+            const double Sees = T.WorldTime < V.HurryUntil ? FMath::Max(352., 250. + FMath::Square(double(V.Speed)) / 1100.) : 352.;     // in a hurry he needs longer to stop
             for (const FPalmTrafficState::FPerson& P : T.People)
             {
                 if (P.bLying) continue;
                 const FVector To = PH::ToUE(P.Bounds.center) - At;
                 const double Ahead = FVector::DotProduct(To, Nose) - Front, Aside2 = FMath::Abs(FVector::DotProduct(To, Right));
-                if (Ahead < -60. || Ahead > 352. || Aside2 > HalfWidth + double(P.Bounds.extents.x) * 100. + 12. || FMath::Abs(To.Z) > 250.) continue;
+                if (Ahead < -60. || Ahead > Sees || Aside2 > HalfWidth + double(P.Bounds.extents.x) * 100. + 12. || FMath::Abs(To.Z) > 250.) continue;
                 bBlocked = true; bPersonWide = true; bHeroAhead = P.bHero; PersonAhead = float(FMath::Max(0., Ahead));
                 break;
             }

@@ -40,7 +40,7 @@ private:
     struct FGroup { float Level = 1.f, Shown = -1.f; double Next = 0.; };       // by Made
     struct FPlace { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Slot = 0, Was = INDEX_NONE, Now = INDEX_NONE; bool bNeon = false; };     // Was in Kept, Now in Made
     struct FSearch { TWeakObjectPtr<ULevel> Level; int32 Next = 0; };
-    struct FSign { TWeakObjectPtr<UMaterialInstanceDynamic> Paint; FLinearColor Own = FLinearColor::White; float Wrote = -1.f; double From = 0.; int32 Seed = 0; };
+    struct FSign { TWeakObjectPtr<UStaticMeshComponent> Part; TWeakObjectPtr<UMaterialInstanceDynamic> Paint; FLinearColor Own = FLinearColor::White; float Wrote = -1.f; double From = 0.; int32 Seed = 0; };
 
     void LevelAdded(ULevel* Level, UWorld* World);
     void Look(int32 Actors);
@@ -48,10 +48,13 @@ private:
     int32 SourceOf(UMaterialInterface* Paint);
     int32 Pick(const FSource& From, const UStaticMeshComponent& Part) const;
     void Lay(bool bNeon, bool bOurs);
+    void Follow(FSource& From);         // the map's paint may have got another colour
+    void Rest(bool bNeon);              // our paints of that sort look like those they were made from
     void Homes(double Now, float Show);
     void Tubes(double Now, float Show);
     void FindSigns();
     void Buzz(double Now, float Show);
+    void Steady();                      // the signs have their own brightness
 
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Kept;           // the map's own, and what lay on a place before
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Made;
@@ -66,5 +69,5 @@ private:
     FRandomStream Dice{41};
     double ThinkAt = 0., SignsAt = -1., CheckAt = 0., Seconds = 0.;
     int32 SignActor = 0, Looked = 0;
-    bool bOn = false, bSay = false, bWindows = true, bNeonOn = true, bCurtainAsked = false;
+    bool bOn = false, bSay = false, bWindows = true, bNeonOn = true, bCurtainAsked = false, bSignsSaid = false;
 };

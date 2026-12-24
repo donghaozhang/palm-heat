@@ -1,4 +1,6 @@
 #include "PalmSound.h"
+#include "PalmCityState.h"
+#include "AudioDevice.h"
 #include "Components/AudioComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
@@ -8,6 +10,7 @@
 #include "Misc/PackageName.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundConcurrency.h"
 #include "Sound/SoundWave.h"
 
@@ -84,9 +87,41 @@ UPalmSound::FTakes& UPalmSound::Takes(FName Name)
     FTakes& New = Known.Add(Name);
     const FString Id = Name.ToString();
     New.Reach = ReachOf(Id);
+    New.bGun = Id.Contains(TEXT("_shot"));
     for (const FSoftObjectPath& Path : Recordings(Id))
-        if (USoundBase* Sound = Cast<USoundBase>(Path.TryLoad())) { New.Sounds.Add(Sound); Kept.Add(Sound); }
+        if (USoundBase* Sound = Cast<USoundBase>(Path.TryLoad()))
+        {
+            Sound->SoundClassObject = Outside();
+            New.Sounds.Add(Sound);
+            Kept.Add(Sound);
+        }
     return New;
+}
+
+// One of each for as long as the program runs. They belong to no world: a recording that stays in memory would hold on to the world before.
+static USoundClass* MakeClass(const TCHAR* Name)
+{
+    USoundClass* Made = NewObject<USoundClass>(GetTransientPackage(), Name, RF_Transient);
+    Made->AddToRoot();
+    return Made;
+}
+
+USoundClass* UPalmSound::Outside()
+{
+    static USoundClass* const Made = MakeClass(TEXT("PalmOutside"));
+    return Made;
+}
+
+USoundClass* UPalmSound::Inside()
+{
+    static USoundClass* const Made = MakeClass(TEXT("PalmInside"));
+    return Made;
+}
+
+void UPalmSound::Sirens(TArray<UAudioComponent*, TInlineAllocator<8>>& Out)
+{
+    Wailing.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Each) { return !Each.IsValid(); });
+    for (const TWeakObjectPtr<UAudioComponent>& Each : Wailing) Out.Add(Each.Get());
 }
 
 USoundBase* UPalmSound::Find(const UObject* World, FName Name)
@@ -111,6 +146,7 @@ UAudioComponent* UPalmSound::Loop(USceneComponent* On, FName Name)
     Voice->SetSound(Sound);
     if (CVarFlat.GetValueOnGameThread() == 0) Voice->AttenuationSettings = Self->Falloff[Self->Takes(Name).Reach];
     Voice->RegisterComponent();
+    if (Name.ToString().StartsWith(TEXT("police_siren"))) Self->Wailing.Add(Voice);
     return Voice;
 }
 
@@ -124,13 +160,28 @@ void UPalmSound::Play(const UObject* World, FName Name, const FVector& At, float
     UPalmSound* Self = Name.IsNone() ? nullptr : Of(World);
     if (!Self) return;
     FTakes& Its = Self->Takes(Name);
+    // Every shot of the hero and of the police comes by here, and only here. It is told also where there is nothing to hear it with.
+    if (Its.bGun) PalmCity::Happened(World, EPalmEvent::Shot, At, 1.f, const_cast<AActor*>(Cast<AActor>(World)));
     const int32 Num = Its.Sounds.Num();
     if (!Num) return;
     Its.Last = Num == 1 ? 0 : Its.Last < 0 ? FMath::RandHelper(Num) : (Its.Last + 1 + FMath::RandHelper(Num - 1)) % Num;
+    FPalmHeard Heard;
+    Heard.Sound = Its.Sounds[Its.Last];
+    Heard.Name = Name;
+    Heard.At = At;
+    Heard.Volume = Volume;
+    Heard.Pitch = Pitch;
+    Heard.Reach = Reach == ReachNum ? Its.Reach : Reach;
+    if (Self->Before && CVarFlat.GetValueOnGameThread() == 0 && Self->Before(Heard)) return;
+    Self->Emit(Heard);
+}
+
+void UPalmSound::Emit(const FPalmHeard& What, USoundAttenuation* Fall, USoundConcurrency* Few)
+{
+    if (!What.Sound || What.Reach >= ReachNum) return;
     const bool bFlat = CVarFlat.GetValueOnGameThread() != 0;
-    if (Reach == ReachNum) Reach = Its.Reach;
-    UGameplayStatics::PlaySoundAtLocation(World, Its.Sounds[Its.Last], At, Volume, Pitch, 0.f, bFlat ? nullptr : Self->Falloff[Reach].Get(),
-        bFlat ? nullptr : Self->Limit[Reach].Get());
+    UGameplayStatics::PlaySoundAtLocation(this, What.Sound, What.At, What.Volume, What.Pitch, 0.f, bFlat ? nullptr : Fall ? Fall : Falloff[What.Reach].Get(),
+        bFlat ? nullptr : Few ? Few : Limit[What.Reach].Get());
 }
 
 void UPalmSound::Initialize(FSubsystemCollectionBase& Collection)
@@ -162,6 +213,8 @@ void UPalmSound::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
     if (World.GetNetMode() == NM_DedicatedServer) return;
+    if (FAudioDeviceHandle Device = World.GetAudioDevice())
+        for (USoundClass* Class : { Outside(), Inside() }) Device->RegisterSoundClass(Class);
     TArray<FSoftObjectPath> Paths;
     for (const TCHAR* Name : Often) Paths.Append(Recordings(Name));
     Loading = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this, Began = FPlatformTime::Seconds()]
@@ -177,6 +230,7 @@ void UPalmSound::Deinitialize()
 {
     if (Loading) Loading->CancelHandle();
     Loading.Reset();
+    Before = nullptr;
     Known.Reset();
     Super::Deinitialize();
 }

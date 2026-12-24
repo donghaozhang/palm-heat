@@ -790,10 +790,11 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     const FAhead Now = Ahead(Car, Aside, FMath::Max(Within, Clear), V, false), Then = Ahead(Car, Aside, FMath::Min(Within, 3000.), V, true);
     // Before a car that stands across his way he leaves room to swing out. Officers who stand before the bumper to get at him are pushed aside, gently.
     const auto Keeps = [this, bHaste](const FAhead& A) { return bHaste ? (!bHurries || A.bPerson || !A.bStands ? 90. : 420.) : A.bPerson ? 320. : A.bAcross ? 500. : 260.; };
-    // Behind one that drives he stays most of a second back. When it brakes there is room, and from behind him one sees more than its boot.
+    // Behind one that drives he stays most of a second back. When it brakes there is room, and from behind him one sees more than its boot. Not while he goes
+    // past somebody: held back by whoever drives before that one, he would stay beside it in the other half of the road.
     const auto Allows = [&](const FAhead& A)
     {
-        const double Goes = FMath::Max(0., A.Goes), Gap = bRoom && !bHaste && !bRaces && !A.bPerson && !A.bAcross ? FMath::Min(.8 * Goes, 900.) : 0.;
+        const double Goes = FMath::Max(0., A.Goes), Gap = bRoom && !bHaste && !bRaces && !Passing.IsValid() && !A.bPerson && !A.bAcross ? FMath::Min(.8 * Goes, 900.) : 0.;
         const double Over = A.Room - Keeps(A) - Gap;
         const double To2 = Gap > 0. && Over < 0. ? FMath::Max(Goes * .7, Goes + Over * .4) : FMath::Sqrt(FMath::Square(Goes) + 2. * Slow * FMath::Max(0., Over));
         return bHaste && A.bOfficer ? FMath::Max(300., To2) : To2;

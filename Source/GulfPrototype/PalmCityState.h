@@ -20,7 +20,7 @@ struct FPalmEvent
     FVector Where = FVector::ZeroVector;
     double At = 0.;                 // by the clock of the world, which stands in the pause
     float Power = 1.f;              // 1: as such a thing usually is
-    TWeakObjectPtr<AActor> Who;     // who fired or fell, or the grenade that flies
+    TWeakObjectPtr<AActor> Who;     // who fired, or the grenade that flies; often nobody
 };
 
 struct FPalmCityState
@@ -28,6 +28,7 @@ struct FPalmCityState
     // The sky.
     bool bWeather = false;          // somebody writes these; ask PalmCity::Dark and IsNight, which also know what to say without
     float Hour = 18.5f;             // 0 to 24
+    const TCHAR* HourName = nullptr;        // as the settings page calls it, a literal: Sunset, Dusk, Night
     float Darkness = 0.f;           // 0 daylight, 1 night, smooth between them
     float Rain = 0.f;               // 0 to 1, how hard it rains now
     float Wet = 0.f;                // 0 to 1, how wet the ground is; it dries slowly

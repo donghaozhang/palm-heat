@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PalmPaper.h"
+#include "PalmTiny.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmSkyTraffic.generated.h"
 
@@ -22,6 +23,7 @@ public:
     virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmSkyTraffic, STATGROUP_Tickables); }
 
     /** Brings one of them before the camera a few seconds from now. What: plane, ship or jet. */
@@ -33,6 +35,7 @@ private:
     struct FBeam { TWeakObjectPtr<UStaticMeshComponent> Part; FVector Foot = FVector::ZeroVector; double Shift = 0.; };
 
     void Clear();
+    bool Raise();               // the next step; true when it is done or has to wait
     bool Build();               // one thing a call; true when all is there
     UStaticMeshComponent* Hang(USceneComponent* On, UStaticMesh* Mesh, const FVector& At = FVector::ZeroVector);
     UMaterialInstanceDynamic* Halo(const FLinearColor& Tint, float Glow);
@@ -55,6 +58,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Words;
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Card;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BeamPaint;
+    FPalmBlack Black;
     TArray<FBeam> Lights;
     FPalmPaper Paper;
     FRandomStream Dice{17};

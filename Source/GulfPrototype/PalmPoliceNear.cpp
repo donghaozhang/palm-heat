@@ -69,8 +69,8 @@ int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1, GPalm
 FAutoConsoleVariableRef CVarPalmPoliceMind(TEXT("palm.PoliceSwat.Mind"), GPalmPoliceMind, TEXT("0: the truck turns round to and fro without a look at who stands there (as before). 1: it stops before them and goes the other way"));
 FAutoConsoleVariableRef CVarPalmPoliceHush(TEXT("palm.Police.Hush"), GPalmPoliceHush, TEXT("0: the siren of a police car wails on when it stands before him (as before). 1: it falls silent there while he is on foot, and the bar goes on flashing"));
 FAutoConsoleVariableRef CVarPalmPoliceRow(TEXT("palm.Police.Row"), GPalmPoliceRow, TEXT("0: a police car on a call waits behind those who stand at a red light until they drive on (as before)"));
-float GPalmPoliceNightShare = .6f;
-FAutoConsoleVariableRef CVarPalmPoliceDim(TEXT("palm.Police.Dim"), GPalmPoliceDim, TEXT("0: the bar and the lamps of a police car on a call are as bright at night as in the evening (as before)"));
+float GPalmPoliceNightShare = .45f;
+FAutoConsoleVariableRef CVarPalmPoliceDim(TEXT("palm.Police.Dim"), GPalmPoliceDim, TEXT("0: the bar and the lamps of a police car on a call are as bright at night as in the evening, and the glow at the bar has a white heart (as before)"));
 FAutoConsoleVariableRef CVarPalmPoliceNightShare(TEXT("palm.Police.Dim.Night"), GPalmPoliceNightShare, TEXT("What is left at night of the glow a police car's bar and lamps have in the evening, 0 to 1. The light they throw on the street stays"));
 FAutoConsoleVariableRef CVarPalmPoliceLens(TEXT("palm.Police.Lens"), GPalmPoliceLens, TEXT("0: a police car's lamps get back what they showed when its bar was made, which may be the glow of the bar itself (as before)"));
 FAutoConsoleVariableRef CVarPalmPoliceNearLamp(TEXT("palm.PoliceNear.LampGain"), GPalmPoliceNearLamp, TEXT("POLICE-NEAR: times the ini's glow of the two cards at the bar."));
@@ -366,7 +366,7 @@ struct FPalmPoliceNear::FBar
     TWeakObjectPtr<UMaterialInstanceDynamic> Glow[2];
     TWeakObjectPtr<UPointLightComponent> Light[2];
     TWeakObjectPtr<UAudioComponent> Wail;
-    float GlowOwn = 1.f;
+    float GlowOwn = 1.f, Deep = 1.f;
     bool bMade = false, bLit = false, bWails = false;
     double StoodSince = -1.;                        // before him, the siren out
     int32 Phase = -2;
@@ -1969,6 +1969,8 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
     return Want;
 }
 
+static const FLinearColor BarTints[2] = {FLinearColor(1.f, .04f, .02f), FLinearColor(.05f, .22f, 1.f)};
+
 void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
 {
     Bar.bMade = true;
@@ -2025,7 +2027,6 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
     UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* GlowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
     if (GlowMaterial) GlowMaterial->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Glow"))), Bar.GlowOwn);
-    static const FLinearColor Tints[2] = {FLinearColor(1.f, .04f, .02f), FLinearColor(.05f, .22f, 1.f)};
     for (int32 K = 0; K < 2; ++K)
     {
         if (Plane && GlowMaterial)
@@ -2045,7 +2046,7 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
             Card->bAffectDynamicIndirectLighting = false;
             Card->SetVisibleInRayTracing(false);
             UMaterialInstanceDynamic* Copy = UMaterialInstanceDynamic::Create(GlowMaterial, Card);
-            Copy->SetVectorParameterValue(TEXT("Tint"), Tints[K]);
+            Copy->SetVectorParameterValue(TEXT("Tint"), BarTints[K]);
             for (int32 I = 0; I < FMath::Max(1, Card->GetNumMaterials()); ++I) Card->SetMaterial(I, Copy);
             Card->SetVisibility(false);
             Card->RegisterComponent();
@@ -2059,7 +2060,7 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
         Light->SetUseInverseSquaredFalloff(true);
         Light->SetAttenuationRadius(GSet.LightRadius);
         Light->SetSourceRadius(12.f);
-        Light->SetLightColor(Tints[K]);
+        Light->SetLightColor(BarTints[K]);
         Light->SetCastShadows(false);
         Light->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
         Light->SetVolumetricScatteringIntensity(0.f);
@@ -2158,6 +2159,10 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar : Bar->SirenWas[I]); }
     for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : bNight && Bar->HeadThen.IsValidIndex(I) ? Bar->HeadThen[I] : Bar->HeadWas[I]); }
     const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V.GetActorLocation() + FVector(0., 0., 1000.);
+    // The material has a white heart of its own that goes by Glow alone: much tint and little glow, or red and blue are both a white ball.
+    const float Deep = GPalmPoliceDim != 0 ? 12.f : 1.f;
+    for (int32 K = 0; K < 2 && Bar->Deep != Deep; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), BarTints[K] * Deep);
+    Bar->Deep = Deep;
     for (int32 K = 0; K < 2; ++K)
     {
         const bool bOn = Phase == K;
@@ -2172,7 +2177,7 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
                 const float Size = GSet.LampSize * FMath::Clamp(Away / FMath::Max(GSet.LampFar, 1.f), 1.f, FMath::Max(GSet.LampGrow, 1.f));
                 Card->SetWorldScale3D(FVector(Size / 100.f));
                 Card->SetWorldRotation(FRotationMatrix::MakeFromZ(Cam - At).Rotator());
-                if (UMaterialInstanceDynamic* Glow = Bar->Glow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp);
+                if (UMaterialInstanceDynamic* Glow = Bar->Glow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / Deep);
             }
         }
         if (UPointLightComponent* Light = Bar->Light[K].Get())

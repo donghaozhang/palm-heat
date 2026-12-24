@@ -38,6 +38,7 @@ TAutoConsoleVariable<int32> CVarStreet(TEXT("palm.Auto.Street"), 1, TEXT("1 = he
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Auto.Say"), 1, TEXT("1 = a line on the screen says what he has in mind while he plays by himself. 0 = none."));
 TAutoConsoleVariable<float> CVarLooks(TEXT("palm.Auto.Looks"), .2f, TEXT("Seconds between two looks for a way round what stands before his car; at once if that, his car or the lane is another. 0 = he looks in every frame, as before."));
 TAutoConsoleVariable<int32> CVarManners(TEXT("palm.Auto.Manners"), 1, TEXT("1 = he hears out the driver he has run into, is slower with the horn in a row of cars, turns round only where the other half is free, and takes a parked car rather than one out of the traffic. 0 = as before."));
+TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Auto.Room"), 1, TEXT("1 = the faster the car before him goes, the more room he leaves it. 0 = he drives close up behind it, as before."));
 TAutoConsoleVariable<int32> CVarStill(TEXT("palm.Auto.Still"), 1, TEXT("1 = in his corner he keeps still while a policeman goes by who cannot see him. 0 = he runs on as soon as one is six metres off, as before."));
 TAutoConsoleVariable<int32> CVarHours(TEXT("palm.Auto.Hours"), 1, TEXT("1 = he goes to see the sunset only while the sun goes down, and in the rain he rather drives. 0 = he does not look at the clock or the sky, as before."));
 TAutoConsoleVariable<int32> CVarLively(TEXT("palm.Auto.Lively"), 1, TEXT("1 = shorter drives, something on foot between them, rather what is near, and a stop for a picture on a long way. 0 = as before."));
@@ -774,6 +775,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     Drive.bLights = CVarLights.GetValueOnGameThread() != 0 && AreLit();
     Drive.LooksEvery = FMath::Clamp(double(CVarLooks.GetValueOnGameThread()), 0., 1.);
     Drive.bManners = CVarManners.GetValueOnGameThread() != 0;
+    Drive.bRoom = CVarRoom.GetValueOnGameThread() != 0;
     Race(Ride, Doing == EDoing::Drives && !bHaste && !bRides && !bPerson && !bStand);
     const FVector2D Push = Drive.Step(Ride, Dt, bHaste, bStand, bHorn);
     Stick(Push.X, Push.Y);

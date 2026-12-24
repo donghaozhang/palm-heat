@@ -541,6 +541,7 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
 
             if (!Law::On() || &V != Law::GLeft[bSwat ? 0 : 1].Get() || FVector::DistSquared2D(At, Him) > 6000. * 6000.) continue;
             V.Route.Reset(); V.NextStop = 0;
+            FPalmPoliceCrew::Go(V);
             if (bSwat) Join(&V); else { V.bPatrolUnit = true; Law::GCar = &V; }
             V.PoliceUpdate = 0.f; V.DrivePolice(0.f);
             UE_LOG(LogTemp, Display, TEXT("PALM_LAW back on the call unit=%s id=%s at (%.0f,%.0f) dist %.0f t=%.3f"), *V.GetName(), *V.ModelId, At.X, At.Y, FVector::Dist2D(At, Him), Now);
@@ -714,6 +715,7 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
         Unit->Road.Velocity = Spot.Fwd * double(Roll);
         Unit->Speed = Roll; Unit->VerticalSpeed = 0.f; Unit->Throttle = Unit->Steering = 0.f;
         Unit->RoadWaypoint = FVector::ZeroVector;
+        FPalmPoliceCrew::Go(*Unit);                 // where it stood the last time is over
         if (Law::On()) { Unit->Route.Reset(); Unit->NextStop = 0; }
         Unit->SetActorTickEnabled(true);
         UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR put unit=%s id=%s from (%.0f,%.0f) to (%.0f,%.0f) yaw %.0f dist %.0f road %.0f was %.0f seen=0 in_picture_points=%d pass=%d spots=%d tried=%d seen_spots=%d blocked=%d level %d him (%.0f,%.0f) in_car=%d cam (%.0f,%.0f,%.0f) cam_yaw %.0f fov %.0f frame %llu t=%.3f"),
@@ -887,6 +889,7 @@ bool FPalmPoliceNear::CarAlone() { return Law::On() && Law::GCar.IsValid() && La
 void FPalmPoliceNear::Leave(APalmVehicle& V)
 {
     V.bPatrolUnit = V.bResponding = false; V.Throttle = V.Steering = 0.f; V.RoadWaypoint = FVector::ZeroVector;
+    FPalmPoliceCrew::Go(V);
     V.Route.Reset(); V.NextStop = 0; V.TrafficSpeed = 680.f;
     const FVector Here = V.GetActorLocation(), Fwd = V.GetActorForwardVector();
     const FVector2D Heading(Fwd.X, Fwd.Y);
@@ -1024,14 +1027,14 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     // Two officers for two stars, four for more; from four stars on the SWAT men as well.
     int32 Room = (Level >= 3 ? 4 : 2) - FPalmPoliceCrew::Busy();        // and those who are just getting out
     for (TActorIterator<APalmPed> It(&World); It; ++It)
-        if (It->GetRole() == EPalmRole::Officer && It->IsAvailable() && FVector::Dist2D(It->GetActorLocation(), Him) < 4500.) --Room;
+        if (It->GetRole() == EPalmRole::Officer && It->IsAvailable() && (FVector::Dist2D(It->GetActorLocation(), Him) < 4500. || FPalmPoliceCrew::Brought(**It))) --Room;
     for (TActorIterator<APalmPed> It(&World); It; ++It)
     {
         APalmPed* Man = *It;
         const bool bSwat = Man->GetRole() == EPalmRole::Swat;
         if (!Man->IsOfficer() || !Man->IsAvailable() || Man->IsHidden() || Man->IsAsked() || (bSwat ? Level < 4 : Room <= 0)) continue;
         const FVector From = Man->GetActorLocation();
-        if (FVector::Dist2D(From, Him) < 4500. || SeesMan(From, Man)) continue;
+        if (FVector::Dist2D(From, Him) < 4500. || FPalmPoliceCrew::Brought(*Man) || SeesMan(From, Man)) continue;
         if (!bSwat)
         {
             // Out of the patrol car, before everybody's eyes; who is next follows a moment later.

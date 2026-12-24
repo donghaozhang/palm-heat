@@ -21,6 +21,8 @@ TAutoConsoleVariable<float> CVarSpray(TEXT("palm.Weather.Spray"), 1.f,
 constexpr double Reach = 6500.;
 constexpr float HalfLong = 230.f, HalfWide = 90.f, Axle = 140.f, Track = 74.f;      // of the car the mist is made for; for the others it is stretched
 constexpr float SheetLife = .42f;
+constexpr float Slowest = 260.f, Full = 1100.f;             // cm/s: the traffic of the town goes six metres a second, and that must be seen already
+constexpr double Flies = 260.;                              // so high over the road a car has left it
 
 // Soft spots of light in one mesh. The material makes a round spot of the texture coordinates, bright in the middle of the picture: a corner says with them how bright it is.
 struct FSpots
@@ -209,7 +211,7 @@ void UPalmRoadSpray::Take(UWorld& World, const FVector& Camera, bool bSpare)
         if ((Kind != EPalmVehicleKind::Car && Kind != EPalmVehicleKind::Bike) || It->IsHidden()) continue;
         const FVector At = It->GetActorLocation();
         const double Away = FVector::DistSquared(At, Camera);
-        if (Away > FMath::Square(PalmSprayShape::Reach) || FMath::Max(It->GetSpeedKmh() / .036f, FMath::Abs(It->GetSignedSpeed())) < 350.f || !PalmBeachTraffic::OnCarriageway(At.X, At.Y)) continue;
+        if (Away > FMath::Square(PalmSprayShape::Reach) || FMath::Max(It->GetSpeedKmh() / .036f, FMath::Abs(It->GetSignedSpeed())) < PalmSprayShape::Slowest || At.Z > PalmBeachTraffic::RoadZ() + PalmSprayShape::Flies || !PalmBeachTraffic::OnCarriageway(At.X, At.Y)) continue;
         Near.Add({Away, *It});
     }
     Near.Sort([](const FNear& A, const FNear& B) { return A.Away < B.Away; });
@@ -277,11 +279,11 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         const FVector At = Car->GetActorLocation(), Forward = Car->GetActorForwardVector();
         const float Speed = FMath::Max(Car->GetSpeedKmh() / .036f, FMath::Abs(Car->GetSignedSpeed())), Yaw = float(Car->GetActorRotation().Yaw);
         const bool bBack = Car->GetSignedSpeed() < -100.f;
-        const float Goal = Mist.bWanted && !bBack ? FMath::Clamp((Speed - 300.f) / 1300.f, 0.f, 1.f) : 0.f;
+        const float Goal = Mist.bWanted && !bBack && At.Z < Ground + PalmSprayShape::Flies ? FMath::GetMappedRangeValueClamped(FVector2f(PalmSprayShape::Slowest, PalmSprayShape::Full), FVector2f(.12f, 1.f), Speed) : 0.f;
         Mist.Share = FMath::FInterpConstantTo(Mist.Share, Goal, DeltaTime, Goal > Mist.Share ? 1.6f : 2.5f);
         const FVector2D Way = FVector2D(Forward).GetSafeNormal(), Right(-Way.Y, Way.X);
         Mist.NextLook -= DeltaTime;
-        if (Mist.NextLook <= 0.f && Water && Speed > 450.f)
+        if (Mist.NextLook <= 0.f && Water && Speed > 350.f && Goal > 0.f)
         {
             Mist.NextLook = .09f;       // under the front wheels: how deep, and has one just run into a pool?
             float Sum = 0.f;
@@ -290,7 +292,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
                 const FVector2D Wheel = FVector2D(At) + Way * (Mist.Half.X * .61) + Right * (Mist.Half.Y * (Side ? .82 : -.82));
                 const float Cover = Water->CoverAt(FVector(Wheel.X, Wheel.Y, Ground));
                 const bool bIn = Cover > .93f;
-                if (bIn && !Mist.bIn[Side] && !bBack) Splash(Mist, FVector(Wheel.X, Wheel.Y, Ground), Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed, FMath::Clamp((Speed - 350.f) / 900.f, .25f, 1.f));
+                if (bIn && !Mist.bIn[Side] && !bBack) Splash(Mist, FVector(Wheel.X, Wheel.Y, Ground), Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed, FMath::Clamp((Speed - 200.f) / 900.f, .25f, 1.f));
                 Mist.bIn[Side] = bIn;
                 Sum += Cover * .5f;
             }

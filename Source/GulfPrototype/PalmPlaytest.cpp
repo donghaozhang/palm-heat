@@ -3,6 +3,7 @@
 //
 //   UnrealEditor <project> -game -AgentMode -nosound -PalmPlaytest=tour [-PalmPlaytestOut=<folder>] [-PalmPlaytestMax=<seconds>]
 //
+// -PalmPlaytestQuit=3 stops the program three seconds after the last step instead of taking the city down piece by piece, which can last minutes.
 // -PalmPlaytest= takes a file, or the name of one in Tools/Playtest. It starts when the black curtain of the opening is gone.
 // One step per line, # starts a comment:
 //   wait 2.5                     seconds of real time
@@ -480,7 +481,15 @@ private:
     {
         Save();
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST %s, step %d of %d, %.1f s"), How, Next, Steps.Num(), FPlatformTime::Seconds() - Began);
-        FPlatformMisc::RequestExitWithStatus(false, bWell ? 0 : 1);
+        float Rest = -1.f;
+        if (!FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestQuit="), Rest)) { FPlatformMisc::RequestExitWithStatus(false, bWell ? 0 : 1); return false; }
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([bWell](float)
+        {
+            PalmClips::Finish();
+            GLog->Flush();
+            FPlatformMisc::RequestExitWithStatus(true, bWell ? 0 : 1);
+            return false;
+        }), FMath::Max(.1f, Rest));
         return false;
     }
 };

@@ -160,7 +160,7 @@ EPalmErrand FPalmAutoDay::Next(const AGulfCharacter& Hero, const FPalmAutoNet& N
             break;
         }
         case EPalmErrand::Cruise: Base = 20.; break;
-        case EPalmErrand::Race: if (!bRaces) continue; Base = 18. + (Calm > 0 ? 10. : 0.) - (bLively && bNight ? 12. : 0.) - (Rain > .3f ? 15. : 0.); break;     // the streets are full at night
+        case EPalmErrand::Race: if (!bRaces) continue; Base = 18. + (Calm > (bLively ? 1 : 0) ? 10. : 0.) - (bLively && bNight ? 12. : 0.) - (Rain > .3f ? 15. : 0.); break;     // the streets are full at night
         case EPalmErrand::Trouble: if (Hero.GetRockets() <= 0) continue; [[fallthrough]];
         case EPalmErrand::Rob:
             if (!bTrouble || Calm < 2 || Hero.GetHealth() < 70.f) continue;     // two quiet things at least between them

@@ -563,7 +563,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     }
     if (bAsks && !Behind(Car, FMath::Clamp(BackLong - 60., 60., 200.))) { bAsks = false; BackUntil = Clock + BackFor; BackFrom = P; }
     // Before he turns round he lets by who comes along the other half.
-    const bool bNow = bTurns && !bAsks && Clock >= BackUntil, bLooks = bNow && Clock < BackUntil + (bHaste ? 2. : 6.) && !IsLeftFree(Car, -480., 0., 4.);
+    const bool bNow = bTurns && !bAsks && Clock >= BackUntil, bLooks = bNow && Clock < BackUntil + (bHaste ? 2. : 6.) && FVector2D::DotProduct(P - Way[Here], Side(Here)) > -100. && !IsLeftFree(Car, -480., 0., 4.);
     if (bNow && !bLooks) { bTurns = false; TurnRound(Car); }
 
     // The nearest point of the line: further on, or behind the last one while he backs and just after.
@@ -586,6 +586,16 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     }
     Measure(bHaste);
     FindStop();
+
+    // What he was to go round has driven on by itself, and nothing else stands there: then he stays in his lane.
+    if (bRound && !bIn)
+        if (const FAhead Old = Ahead(Car, 0., FMath::Max(0., AsideEnds - Far[Here]), V, false); (!Old.Who.IsValid() || Old.Goes > 150.) && PastRow(Car, 0.) <= 0. && IsLeftFree(Car, 0., -600., 0.))
+        {
+            AsideTo = 0.;
+            Fails = 0;
+            bRound = bAsks = false;
+            BackUntil = FMath::Min(BackUntil, Clock);
+        }
 
     // How fast.
     const double Slow = bHaste ? Hard : Calm;
@@ -651,10 +661,10 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     const APalmVehicle* const First = Cast<APalmVehicle>(Seen.Who.Get());
     const bool bRow = First && First->IsInTraffic() && !Seen.bAcross;
     const float Patience = bHaste ? .6f : bRow && Before < 5000. ? 14.f : 4.f;
-    if (Held > Patience && FMath::Abs(Seen.Goes) < 60. && Clock > BackUntil && !bAsks && !bLooks)
+    if (Seen.Who.IsValid() && Held > Patience && FMath::Abs(Seen.Goes) < 60. && Clock > BackUntil && !bAsks && !bLooks)
     {
         const double Past = PastRow(Car, Seen.Room + Seen.Long + Long * 2. + 500.);
-        const bool bQueue = !bHaste && bRow && Before > 0. && Before < 5000. && Past > Before;         // it reaches to the crossing: there is no getting back in
+        const bool bQueue = !bHaste && bRow && Before > 0. && Past > Before;         // it reaches to the crossing: there is no getting back in
         const double Free = bQueue ? 0. : Beside(Car, Past, 5. + Past / 200.);
         const double Needs = FMath::Abs(Free) < 200. ? 340. : FMath::Abs(Free) < 300. ? 480. : 700.;   // to swing out before its corner
         if (bQueue && Hemmed < 30.f) Held -= 3.f;

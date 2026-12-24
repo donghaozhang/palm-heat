@@ -164,13 +164,14 @@ bool UPalmStreetAir::Build()
     return true;
 }
 
-bool UPalmStreetAir::Ground(const FVector& At, double& Z) const
+UPalmStreetAir::EBelow UPalmStreetAir::Below(const FVector& At, double Down, double& Z) const
 {
     FHitResult Hit;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmStreetAir), false);
-    if (!GetWorld()->LineTraceSingleByObjectType(Hit, At + FVector(0., 0., 90.), At - FVector(0., 0., 260.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return false;
+    if (!GetWorld()->LineTraceSingleByObjectType(Hit, At + FVector(0., 0., 90.), At - FVector(0., 0., Down), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return EBelow::Nothing;
+    if (Hit.bStartPenetrating || Hit.ImpactNormal.Z <= .9) return EBelow::Wall;
     Z = Hit.ImpactPoint.Z;
-    return !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .9;
+    return EBelow::Ground;
 }
 
 // A new place for one: along the kerb of a road near by. It does not appear before his eyes.
@@ -360,7 +361,7 @@ void UPalmStreetAir::Steam(float Dt, double Now, const FVector& Eye)
         if (Each.Level <= 0.f && !bNear) Each.Vent = INDEX_NONE;
     }
     if (bAny != bSteams) { bSteams = bAny; Cloud->SetVisibility(bAny); }
-    if (bAny) Cloud->BatchUpdateInstancesTransforms(0, CloudAt, true, true, false);
+    if (bAny) Cloud->BatchUpdateInstancesTransforms(0, CloudAt, true, false, false);         // the places and the numbers of each puff go to the renderer by themselves
 }
 
 void UPalmStreetAir::Tick(float DeltaSeconds)
@@ -394,8 +395,10 @@ void UPalmStreetAir::Tick(float DeltaSeconds)
         FScrap& Scrap = Scraps[FloorNext];
         if (!Scrap.bHome || !Scrap.bMoves) continue;
         double Z = 0.;
-        if (Ground(Scrap.At, Z)) Scrap.Floor = Z;
-        else { Scrap.V = FVector(-Scrap.V.X * .3, -Scrap.V.Y * .3, Scrap.V.Z); Scrap.Slid = 1.e6; }         // a wall, or nothing at all
+        // One that a blast threw up is metres above the street, which is still there.
+        const EBelow Is = Below(Scrap.At, Scrap.bAir ? FMath::Max(260., Scrap.At.Z - Scrap.Floor + 150.) : 260., Z);
+        if (Is == EBelow::Ground) Scrap.Floor = Z;
+        else if (Is == EBelow::Wall || !Scrap.bAir) { Scrap.V = FVector(-Scrap.V.X * .3, -Scrap.V.Y * .3, Scrap.V.Z); Scrap.Slid = 1.e6; }         // a wall, or nothing at all
         break;
     }
 

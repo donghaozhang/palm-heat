@@ -19,6 +19,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmLoco2A.h"
+#include "PalmCrouchPose.h"
 #include "PalmFootGround.h"
 
 namespace
@@ -1274,6 +1275,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FGroundSupport Support;
     FFootHolds Holds;
     FPalmLoco2BLean Lean2B;
+    FPalmCrouchPose Crouch;
     FPalmFootGround Ground;
 
     FGroundSupport Plain;
@@ -1335,6 +1337,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         Seam2.Evaluate(Output, GetSequence(), TimeSinceEvaluation, Holds.bLead);
         if (bRootLock && Output.Pose.GetNumBones() > 0)
             Output.Pose[FCompactPoseBoneIndex(0)] = Output.Pose.GetRefPose(FCompactPoseBoneIndex(0));
+        Crouch.Evaluate(Output);
         const float Dt = TimeSinceEvaluation;
         TimeSinceEvaluation = 0.f;
 
@@ -1610,6 +1613,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
 
         if (Mesh) Holds.MeshToWorld = Mesh->GetComponentTransform();
         Player.Run2.TakeInputs(Mesh, Owner, Motion->Run2Frame == Motion->DriverFrame ? Motion->Run2Gait : 0);
+        Player.Crouch.TakeInputs(Owner, Dt);
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
         if (Holds.bGround && Holds.Wave)
         {
@@ -2609,6 +2613,7 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
         Gait = bSprint ? EGroundGait::Sprint : bJog ? EGroundGait::Jog : EGroundGait::Walk;
     }
 
+    const bool bLowClips = Character.bIsCrouched && !FPalmCrouchPose::On();        // else he plays what he would on his feet, and the pose lets him down
     bool bLoop = true, bGait = false;
     float Rate = 1.f, BlendSeconds = .22f, StartPhase = 0.f;
     float Explicit = -1.f;
@@ -2654,24 +2659,24 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
     }
     else if (!bMoving)
     {
-        Sequence = Clips.FindRef(Character.bIsCrouched ? CrouchIdle : Idle);
+        Sequence = Clips.FindRef(bLowClips ? CrouchIdle : Idle);
         BlendSeconds = .28f;
         StartPhase = (PresetIndex * 37 % 100) * .01f;
 
-        if (!Leads.IsEmpty() && !Character.bIsCrouched)
+        if (!Leads.IsEmpty() && !bLowClips)
         {
             StartPhase = 0.f;
             bKeepMirror = bTravelEligible;
         }
         bStandNow = !Character.bIsCrouched && bTravelEligible;
-        if (!Character.bIsCrouched && PresetIndex % 3 != 0)
+        if (!bLowClips && PresetIndex % 3 != 0)
             if (auto* Variant = Clips.FindRef(PresetIndex % 3 == 1 ? Idle2 : Idle3).Get()) Sequence = Variant;
     }
     else
     {
-        const FPalmGait& Cycle = Character.bIsCrouched ? CrouchWalk : Gait == EGroundGait::Walk ? Walk : Jog;
+        const FPalmGait& Cycle = bLowClips ? CrouchWalk : Gait == EGroundGait::Walk ? Walk : Jog;
         FName State = Cycle.Keys[Direction];
-        if (!Character.bIsCrouched && Gait == EGroundGait::Sprint)
+        if (!bLowClips && Gait == EGroundGait::Sprint)
         {
 
             if (Direction == 0 && Clips.Contains(Sprint)) State = Sprint;
@@ -2680,12 +2685,12 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
         if (!Clips.Contains(State)) State = Cycle.Keys[0];
         Sequence = Clips.FindRef(State);
         const float CapturedSpeed = Speeds.FindRef(State);
-        const float DefaultSpeed = State == Sprint ? 690.f : Character.bIsCrouched ? 145.f : Speed < 225.f ? 150.f : 380.f;
+        const float DefaultSpeed = State == Sprint ? 690.f : bLowClips ? 145.f : Speed < 225.f ? 150.f : 380.f;
 
         Rate = CapturedSpeed > 0.f ? FMath::Clamp(Speed / CapturedSpeed, .05f, 3.1f)
                                    : FMath::Clamp(Speed / DefaultSpeed, .55f, 1.85f);
         bGait = true;
-        bFeetLoopNow = !Character.bIsCrouched;
+        bFeetLoopNow = !bLowClips;
 
         LoopDivisor = CapturedSpeed > 0.f ? CapturedSpeed : DefaultSpeed;
         LoopLeast = CapturedSpeed > 0.f ? .05f : .55f;

@@ -2,6 +2,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmVehicle.h"
 #include "CollisionQueryParams.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
@@ -13,6 +14,8 @@ namespace
 using namespace PalmShots;
 
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Shots.Say"), 0, TEXT("1 = writes to the log how good each place for the film camera was. 0 = only the one it takes."));
+
+TAutoConsoleVariable<int32> CVarFlow(TEXT("palm.Shots.Flow"), 1, TEXT("1 = a place for the film camera is judged by where the other cars will be by then, and there are more places for one who drives slowly. 0 = by where they are now."));
 
 const TCHAR* const Names[] = {TEXT("kerb"), TEXT("tele"), TEXT("low"), TEXT("nose"), TEXT("crane"), TEXT("shoulder"), TEXT("push"), TEXT("orbit"), TEXT("drone"), TEXT("path")};
 static_assert(UE_ARRAY_COUNT(Names) == int32(EKind::Count));
@@ -38,6 +41,45 @@ FVector Place(const FShot& Shot, const FVector& Base, double Yaw, double Part)
     if (Shot.bWorld) return P;
     if (Shot.Kind == EKind::Orbit) return Base + Turned(Yaw + P.Y, FVector(P.X, 0., 0.)) + FVector(0., 0., P.Z);
     return Base + Turned(Yaw, P);
+}
+
+FVector Speed(const APalmVehicle& Car) { return Car.GetActorForwardVector() * Car.GetSignedSpeed(); }
+
+// Is there room, and does it see him, in so many seconds? What drives now will not be there by then, but those who drive with him still will be round him.
+bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVector& Eye, const FVector& Heart, float Ball, const FVector& Going, double In, int32& Rays)
+{
+    Rays -= 2;
+    const bool bFlow = CVarFlow.GetValueOnGameThread() != 0;
+    const FCollisionShape Its = FCollisionShape::MakeSphere(Ball);
+    if (World.OverlapBlockingTestByChannel(Eye, FQuat::Identity, ECC_Visibility, Its, Query))
+    {
+        if (!bFlow) return false;
+        --Rays;
+        TArray<FOverlapResult> Found;
+        World.OverlapMultiByChannel(Found, Eye, FQuat::Identity, ECC_Visibility, Its, Query);
+        for (const FOverlapResult& Each : Found)
+        {
+            const APalmVehicle* const Car = Each.bBlockingHit ? Cast<APalmVehicle>(Each.GetActor()) : nullptr;
+            if (Each.bBlockingHit && (!Car || Speed(*Car).SizeSquared2D() < 1.e4)) return false;
+        }
+    }
+    FHitResult Hit;
+    FCollisionQueryParams Beyond = Query;
+    bool bFree = false;
+    for (int32 Look = 0; Look < 4 && !bFree; ++Look)
+    {
+        if (Look) --Rays;
+        if (!World.LineTraceSingleByChannel(Hit, Eye, Heart, ECC_Visibility, Beyond) || Cast<ACharacter>(Hit.GetActor())) { bFree = true; break; }
+        const APalmVehicle* const Car = bFlow ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
+        if (!Car || Speed(*Car).SizeSquared2D() < 1.e4) return false;
+        Beyond.AddIgnoredActor(Car);
+    }
+    if (!bFree || !bFlow || Going.SizeSquared2D() < 1.e4) return bFree;
+    --Rays;
+    const FVector Back = Going * In;        // the same picture as it would be now, for those who go along with him
+    if (!World.LineTraceSingleByChannel(Hit, Eye - Back, Heart - Back, ECC_Visibility, Query)) return true;
+    const APalmVehicle* const Beside = Cast<APalmVehicle>(Hit.GetActor());
+    return !Beside || FVector::DistSquared2D(Speed(*Beside), Going) > FMath::Square(FMath::Max(250., Going.Size2D() * .4));
 }
 
 // So wide that he fills his part of the picture.
@@ -92,6 +134,7 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
         return Shot;
     };
     // Two that stand at the side of the road, one on each side, and one far down it.
+    const bool bSlow = bCar && bMoves && Speed < 1100. && CVarFlow.GetValueOnGameThread() != 0;       // in a queue: from nearer, so that he comes out from behind the one before him
     const auto Stand = [&](EKind Kind, double Ahead, double Aside, double Side, double Tall, float Narrowest, float Widest, float Blur, float InHand, float Seconds)
     {
         FVector P = Then + Way * Ahead;
@@ -106,6 +149,8 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
         if (Wanted(EKind::Kerb)) for (const double Side : {Hand, -Hand, Hand, -Hand})       // each time at another distance: a car may stand at the first
             Stand(EKind::Kerb, bCar ? FMath::Clamp(Speed * FMath::FRandRange(2., 3.), 1500., 4500.) : FMath::FRandRange(650., 1300.),
                 bCar ? FMath::FRandRange(700., 1300.) : FMath::FRandRange(180., 420.), Side, FMath::FRandRange(45., 160.), 17.f, 58.f, .004f, .5f, 9.f);
+        if (bSlow && Wanted(EKind::Kerb)) for (const double Side : {Hand, -Hand})           // over the roofs of the others
+            Stand(EKind::Kerb, FMath::FRandRange(900., 1500.), FMath::FRandRange(600., 1000.), Side, FMath::FRandRange(210., 300.), 22.f, 58.f, .004f, .5f, 6.5f);
         if (Wanted(EKind::Tele))
             Stand(EKind::Tele, bCar ? FMath::FRandRange(5500., 8500.) : FMath::FRandRange(2200., 3500.), bCar ? 700. : 250., Hand, FMath::FRandRange(140., 240.), 9.f, 20.f, .008f, .35f, 5.f);
     }
@@ -118,6 +163,8 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
     if (Wanted(EKind::Crane))
         bCar ? Add(EKind::Crane, FVector(-700., 200. * Hand, 120.), FVector(-1500., 420. * Hand, 1100.), 58.f, 50.f, 0.f, .1f, 6.5f)
              : Add(EKind::Crane, FVector(-350., 120. * Hand, 60.), FVector(-900., 300. * Hand, 800.), 58.f, 50.f, 0.f, .1f, 6.5f);
+    if (Wanted(EKind::Crane) && bSlow)
+        Add(EKind::Crane, FVector(-420., 330. * Hand, 230.), FVector(-900., 520. * Hand, 620.), 58.f, 50.f, 0.f, .1f, 6.f);
     if (Wanted(EKind::Shoulder) && !bCar)
         Add(EKind::Shoulder, FVector(-95., 48. * Hand, 62.), FVector(-110., 44. * Hand, 60.), 40.f, 38.f, .004f, .7f, 4.f).Ahead = 900.f;
     if (Wanted(EKind::Push) && (!bMoves || !bCar))
@@ -174,14 +221,11 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         {
             const double Part = double(Plan.Sample - 1) / (Samples - 1);
             ++Plan.Sample;
-            Rays -= 2;
             // How long until he is past a camera that stands; one that goes along is with him all the time.
             const FVector Way = Him.Going.GetSafeNormal2D();
             const double Speed = Him.Going.Size2D(), Until = Shot.bWorld && Speed > 1. ? FMath::Clamp(FVector::DotProduct(Shot.From - Then, Way) / Speed, 0., double(Shot.Seconds)) : double(Shot.Seconds);
             const FVector Base = Then + Him.Going * Until * Part, Eye = Place(Shot, Base, Him.Yaw, Part);
-            const bool bRoom = !World.OverlapBlockingTestByChannel(Eye, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Shot.bWorld ? 40.f : 25.f), Query);
-            const bool bSees = bRoom && (!World.LineTraceSingleByChannel(Hit, Eye, Base + Up, ECC_Visibility, Query) || Cast<ACharacter>(Hit.GetActor()));
-            if (bSees) continue;
+            if (Clear(World, Query, Eye, Base + Up, Shot.bWorld ? 40.f : 25.f, Him.Going, Plan.Lead + Until * Part, Rays)) continue;
             if (++Plan.Blocked > 1 || Plan.Sample == 2) Next();         // it must at least begin well
             continue;
         }
@@ -196,6 +240,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         if (Shot.Kind == Before.Last || Shot.Kind == Before.Earlier) Score -= 3.f;
         const double Side = FVector::CrossProduct(Way, From).Z;
         if (Before.Side * Side < -.05 && (Shot.bWorld || Shot.Kind == EKind::Low)) Score -= 2.f;                       // he would go the other way at once
+        if (!Him.Sun.IsZero()) Score += 2.2f * float(FVector::DotProduct(From, Him.Sun.GetSafeNormal2D()));              // the side of him that has the light
         if (Him.bChased && Shot.Kind == EKind::Nose) Score += 3.f;                                                      // they are behind him
         if (CVarSay.GetValueOnGameThread() != 0) UE_LOG(LogPalmShots, Display, TEXT("PALM_SHOT tried %s score=%.1f blocked=%d m=%.1f"), Name(Shot.Kind), Score, Plan.Blocked, FVector::Dist(Eye, Base) * .01);
         if (Score > Plan.Best) { Plan.Best = Score; Plan.Chosen = Shot; }
@@ -264,7 +309,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             bPassing = bBlocked && Cast<APalmVehicle>(Hit.GetActor());
             Unseen = bBlocked ? Unseen + 3. * Step : 0.;
         }
-        if (Unseen > (bPassing ? .8 : .35)) Over = TEXT("hidden");
+        if (Unseen > (!bPassing ? .35 : Him.bCar && Him.Going.Size2D() < 1100. && CVarFlow.GetValueOnGameThread() != 0 ? 1.4 : .8)) Over = TEXT("hidden");
         if (Its.Kind != EKind::Path && Him.Moves())
         {
             const double Past = FVector::DotProduct(Him.At - At, Him.Going.GetSafeNormal2D());

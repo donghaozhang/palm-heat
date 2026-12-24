@@ -257,6 +257,14 @@ void UPalmAuto::Tick(float DeltaSeconds)
         Hands.Drop(Hero);
         if (bAsksFight && Doing == EDoing::Drives) Go(EDoing::Leaves, TEXT("to fight"));
         if (bAsksFlee && Net.Stands()) { bAsksFlee = false; Go(EDoing::Leaves, TEXT("into the alley")); bHides = true; Thinks(TEXT("Out  ·  into the alley")); }
+        if (EPalmErrand Errand; Doing == EDoing::Drives && bDriving && HasDay() && CVarRace.GetValueOnGameThread() != 0 && FPalmAutoDay::Named(Asks, Errand) && Errand == EPalmErrand::Race)
+        {
+            Asks.Reset();           // this car will do
+            Day.Did(Errand, Clock);
+            Day.Begin(Errand, *Hero, Clock);
+            RaceFrom = Began = Clock;
+            Lasts = 90.;
+        }
         if (!Asks.IsEmpty() && Net.Stands() && Hero->GetWantedLevel() == 0 && Doing == EDoing::Drives) Go(EDoing::Leaves, TEXT("something else to do"));
         if (Doing != EDoing::Drives && Doing != EDoing::Leaves)
         {

@@ -79,6 +79,7 @@ FPalmTiny PigeonWing(double Side)
 
 void UPalmBirds::Deinitialize()
 {
+    Holder = nullptr;        // it goes with the world
     Clear();
     Super::Deinitialize();
 }

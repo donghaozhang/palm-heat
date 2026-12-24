@@ -152,7 +152,8 @@ void UPalmCitySound::Tune(EBed Which, double Time)
     if (Loud < (Bed.Given > 0.f ? .0012f : .002f)) { if (Bed.Given > 0.f) { Bed.Given = 0.f; Bed.AskedAt = -10.; Voice->Stop(); } return; }
     if (FMath::Abs(Loud - Bed.Given) > .03f * Loud) { Bed.Given = Loud; Voice->SetVolumeMultiplier(Loud); }
     // The engine may have given the voice to something louder: ask again, but not in every frame.
-    if (!Voice->IsPlaying() && Time - Bed.AskedAt > .7) { Bed.AskedAt = Time; Voice->Play(FMath::FRandRange(0.f, 6.f)); }
+    // It begins without a filter each time, whatever it was told before.
+    if (!Voice->IsPlaying() && Time - Bed.AskedAt > .7) { Bed.AskedAt = Time; Bed.GivenCut = 20000.f; Voice->Play(FMath::FRandRange(0.f, 6.f)); }
     if (FMath::Abs(Bed.Cut - Bed.GivenCut) > .04f * Bed.GivenCut)
     {
         Bed.GivenCut = Bed.Cut;

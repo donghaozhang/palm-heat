@@ -41,9 +41,9 @@ namespace PalmBeachWalk
     // Some point of a free strip that far from a place, another one for every Dice.
     bool StripPoint(const FVector& Round, double Least, double Most, uint32 Dice, FVector& OutPoint, FVector& OutWay);
 
-    // The free strips one by one: both ends on the ground, and how far one can keep from the middle.
+    // The free strips one by one: both ends on the ground, and how far one can keep from the middle. After those of the pavements come short ways on the sand.
     int32 StripCount();
-    bool Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf);
+    bool Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf, bool& bOutSand);
 
     // One of the people who walk far off, where the player does not look, goes on from this place on the ground instead. False: nobody can, or the place is not free.
     bool TakeOver(UWorld* World, const FVector& Ground, const FVector& Way);

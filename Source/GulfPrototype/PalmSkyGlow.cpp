@@ -232,10 +232,10 @@ UStaticMesh* Bolt(UObject* Outer, UMaterialInterface* Material, FRandomStream& R
 float FlashAt(float Age)
 {
     if (Age < 0.f || Age > .75f) return 0.f;
-    if (Age < .1f) return 1.f;          // the light on the walls needs two or three pictures to come up
-    if (Age < .15f) return .35f;
-    if (Age < .27f) return .9f;
-    return .9f * FMath::Square(1.f - (Age - .27f) / .48f);
+    if (Age < .06f) return 1.f;
+    if (Age < .11f) return .15f;
+    if (Age < .22f) return .85f;
+    return .85f * FMath::Square(1.f - (Age - .22f) / .53f);
 }
 }
 

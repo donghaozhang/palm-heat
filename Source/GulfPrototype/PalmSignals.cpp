@@ -177,9 +177,9 @@ void UPalmSignals::Tick(float DeltaSeconds)
         for (FPole& Pole : Poles) Wear(Pole);
         bWorn = true;
     }
-    if (UPalmMapStage::Cover(World) > 0.f) return;
-    if (Searches.Num()) Look();
-    if (bSay)
+    const bool bMay = Black.Look(World);
+    if (bMay && Searches.Num()) Black.Build([this]() { Look(); return Searches.IsEmpty(); });
+    if (bSay && !Black.bNow)
     {
         bSay = false;
         TSet<int32> Crossings;

@@ -168,8 +168,16 @@ void UPalmFear::Heard(const FVector& Where)
     const UWorld* const World = GetWorld();
     const double Now = World->GetTimeSeconds();
     const FPalmCityState& City = PalmCity::Now(World);
-    const FPalmEvent& Newest = City.Events[City.Last % FPalmCityState::Kept];
-    const bool bBlast = City.Last > 0 && (Newest.Kind == EPalmEvent::Blast || Newest.Kind == EPalmEvent::Collapse) && Now - Newest.At < .5 && FVector::DistSquared2D(Newest.Where, Where) < FMath::Square(600.);
+    // What it was stands among the last events, but seldom in the newest: a blast throws people down before anybody is told of it, and that of a car is written down only afterwards. No shot: a blast.
+    bool bShot = false, bBlast = false;
+    for (uint32 Back = 0; Back < FMath::Min(City.Last, 10u); ++Back)
+    {
+        const FPalmEvent& Each = City.Events[(City.Last - Back) % FPalmCityState::Kept];
+        if (Now - Each.At > 2. || FVector::DistSquared2D(Each.Where, Where) > FMath::Square(600.)) continue;
+        bShot |= Each.Kind == EPalmEvent::Shot;
+        bBlast |= Each.Kind == EPalmEvent::Blast || Each.Kind == EPalmEvent::Collapse;
+    }
+    bBlast |= !bShot;
     const float Loud = bBlast ? 1.5f : 1.f;
     const APlayerController* const PC = World->GetFirstPlayerController();
     const APawn* const Him = PC ? PC->GetPawn() : nullptr;

@@ -182,7 +182,7 @@ void UPalmRain::Prepare(UWorld& World)
             for (int32 Y = -1; Y <= 1; ++Y)
                 for (int32 Z = 0; Z < 3; ++Z)
                     for (const FStreak& S : One)
-                        Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * .65, FVector(-Lean, 0., 1.) * S.Half);
+                        Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * .9, FVector(-Lean, 0., 1.) * S.Half);
     });
     // The material has a warm white heart of its own; much tint and little glow drown it.
     const FLinearColor Water(4.7f, 5.6f, 6.8f);
@@ -427,7 +427,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     Roofed = bCut ? RoofGoal : FMath::FInterpConstantTo(Roofed, RoofGoal, DeltaTime, 3.3f);
     Inside = bCut ? InsideGoal : FMath::FInterpConstantTo(Inside, InsideGoal, DeltaTime, 1.6f);
 
-    const float Light = Dark < .6f ? FMath::Lerp(.16f, .07f, Dark / .6f) : FMath::Lerp(.07f, .04f, (Dark - .6f) / .4f);
+    const float Light = Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, .22f, (Dark - .6f) / .4f);
     const float Glow = FMath::Max(CVarRainGlow.GetValueOnGameThread(), 0.f) * Light / 6.f * Rain;
     Fallen += FallSpeed * DeltaTime;
     if (Fallen > 1.e7) Fallen = 0.;

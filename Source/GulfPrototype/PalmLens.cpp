@@ -21,7 +21,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmLens, Log, All);
 namespace
 {
 TAutoConsoleVariable<int32> CVarLens(TEXT("palm.Lens"), 1, TEXT("1 = the film camera has a lens: focus, a hand, bars, slow time, and the ground shakes after a blast. 0 = none of it."));
-TAutoConsoleVariable<int32> CVarFocus(TEXT("palm.Lens.Focus"), 1, TEXT("1 = in the film pictures the background is out of focus. 0 = everything is sharp."));
+TAutoConsoleVariable<int32> CVarFocus(TEXT("palm.Lens.Focus"), 1, TEXT("1 = in the film pictures the background is out of focus; where the frames come late only that of the long lenses. 2 = of all of them, however late. 0 = everything is sharp."));
 TAutoConsoleVariable<int32> CVarHand(TEXT("palm.Lens.Hand"), 1, TEXT("1 = the film camera is held by hand. 0 = it stands still."));
 TAutoConsoleVariable<int32> CVarBars(TEXT("palm.Lens.Bars"), 1, TEXT("1 = the film pictures are as wide as in the cinema, with black above and below. 0 = they fill the screen."));
 TAutoConsoleVariable<int32> CVarSlow(TEXT("palm.Lens.Slow"), 1, TEXT("0 = time never slows down for the picture. 1 = only in the film pictures. 2 = in the player's own view, too."));
@@ -117,7 +117,7 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
     PostProcessBlendWeight = 0.f;
     if (!Lens) return;
     FPostProcessSettings& S = PostProcessSettings;
-    if (Lens->HasLook() && Lens->Focus > 60.f && Lens->Look.Blur >= .0015f && CVarFocus.GetValueOnGameThread() != 0)
+    if (Lens->HasLook() && Lens->Focus > 60.f && Lens->Look.Blur >= .0015f && !Lens->bSharp && CVarFocus.GetValueOnGameThread() != 0)
     {
         // The f-stop that makes a far point as wide as asked, from this lens at this distance.
         const float Mm = Sensor * .5f / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 4.f, 150.f)) * .5f), Away = FMath::Max(Lens->Focus * 10.f, Mm * 1.5f);
@@ -212,8 +212,9 @@ void UPalmLens::Wish(const FPalmLensLook& To)
         Focus = To.FocusCm;
         Gain = To.Gain;
         bSnap = true;
+        bSharp = To.Blur < .0045f && CVarFocus.GetValueOnGameThread() == 1 && PalmCity::Now(this).Late > .35f;      // settled at the cut, so nothing changes while one looks
         const float Mm = To.FocusCm * .01f;
-        if (To.FocusCm > 0.f && To.Blur > 0.f) UE_LOG(LogPalmLens, Display, TEXT("PALM_LENS focus on m=%.1f blur=%.4f hand=%.2f"), Mm, To.Blur, To.Hand);
+        if (To.FocusCm > 0.f && To.Blur > 0.f && !bSharp) UE_LOG(LogPalmLens, Display, TEXT("PALM_LENS focus on m=%.1f blur=%.4f hand=%.2f"), Mm, To.Blur, To.Hand);
     }
     Look = To;
     LookFrame = GFrameCounter;

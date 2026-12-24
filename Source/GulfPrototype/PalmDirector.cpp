@@ -390,9 +390,14 @@ void UPalmDirector::Light(double In)
     const AActor* const Who = Him.Who.Get();
     if (!Who || CVarSun.GetValueOnGameThread() == 0 || PalmCity::Dark(this) > .5f) return;
     UWorld* const World = GetWorld();
-    if (!Sun.IsValid())
+    const auto Shines = [](const UDirectionalLightComponent* Its) { return Its && Its->IsVisible() && Its->Intensity > .05f && Its->GetOwner() && !Its->GetOwner()->IsHidden(); };
+    if (!Shines(Sun.Get()))
+    {
+        // The strongest that shines: the light of the map marks none of them as the sun of the sky.
+        Sun = nullptr;
         for (TActorIterator<ADirectionalLight> It(World); It; ++It)
-            if (UDirectionalLightComponent* const Its = Cast<UDirectionalLightComponent>(It->GetLightComponent()); Its && Its->IsUsedAsAtmosphereSunLight() && Its->GetAtmosphereSunLightIndex() == 0) { Sun = Its; break; }
+            if (UDirectionalLightComponent* const Its = Cast<UDirectionalLightComponent>(It->GetLightComponent()); Shines(Its) && (!Sun.IsValid() || Its->Intensity > Sun->Intensity)) Sun = Its;
+    }
     if (!Sun.IsValid()) return;
     const FVector To = -Sun->GetForwardVector();
     if (To.Z < .02) return;                             // it is down

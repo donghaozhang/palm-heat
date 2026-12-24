@@ -598,6 +598,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     bHurries = bHaste && bBold;
     HisWorld = Car.GetWorld();
     Clock += DeltaSeconds;
+    if (bStand) ShovesUntil = Clock;        // somebody gets out: no pushing now
     const FVector2D P(Car.GetActorLocation()), Nose = FVector2D(Car.GetActorForwardVector()).GetSafeNormal();
     const double V = Car.GetSignedSpeed();
     const auto Lost = [this, DeltaSeconds] { LostFor += DeltaSeconds; if (LostFor > 3.f) Fails = 5; return FVector2D::ZeroVector; };

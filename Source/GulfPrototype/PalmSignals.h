@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmTiny.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmSignals.generated.h"
 
@@ -21,6 +22,7 @@ public:
     virtual void OnWorldBeginPlay(UWorld& World) override;
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmSignals, STATGROUP_Tickables); }
 
 private:
@@ -44,6 +46,7 @@ private:
 
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Paint;       // by Axis * Lights + light
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Own;        // what the poles wore before: nobody else may hold it while they wear ours
+    FPalmBlack Black;
     TArray<FPole> Poles;
     TArray<FSearch> Searches;
     TMap<TWeakObjectPtr<const UStaticMesh>, bool> Known;

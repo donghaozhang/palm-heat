@@ -62,6 +62,12 @@ public:
 
     static bool IsBoardWalkEnabled();
 
+    /** Somebody nobody sees drives it along its round. */
+    bool IsInTraffic() const { return Kind == EPalmVehicleKind::Car && !Route.IsEmpty() && !Driver && !IsHidden(); }
+
+    /** Shots or a blast over there. Whoever drives it in the traffic stops short of it, or wants to be gone. True: he was calm until now. */
+    bool Startle(const FVector& Danger);
+
     UFUNCTION(BlueprintPure, Category="Palm Heat|Damage") float GetBodyDamage() const;
     UFUNCTION(BlueprintPure, Category="Palm Heat|Damage") float GetGlassDamage() const;
     UFUNCTION(BlueprintPure, Category="Palm Heat|Damage") float GetWheelDamage() const;
@@ -170,6 +176,8 @@ private:
     float WheelAngle = 0.f;
     float RotorAngle = 0.f;
     float TrafficSpeed = 550.f;
+    double HaltUntil = -1.;         // in the traffic: he has seen something ahead and stands
+    double HurryUntil = -1.;        // and wants to get away
     float ExitUnlockTime = 0.f;
     float Clock = 0.f;
     float ViewYaw = 0.f;

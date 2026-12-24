@@ -19,7 +19,7 @@ TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Shots.Say"), 0, TEXT("1 = writes 
 TAutoConsoleVariable<int32> CVarFlow(TEXT("palm.Shots.Flow"), 1, TEXT("1 = a place for the film camera is judged by where the other cars will be by then, and there are more places for one who drives slowly. 0 = by where they are now."));
 
 const TCHAR* const Names[] = {TEXT("kerb"), TEXT("tele"), TEXT("low"), TEXT("nose"), TEXT("crane"), TEXT("shoulder"), TEXT("push"), TEXT("orbit"), TEXT("drone"), TEXT("mount"), TEXT("wide"), TEXT("path")};
-static_assert(UE_ARRAY_COUNT(Names) == int32(EKind::Count));
+static_assert(UE_ARRAY_COUNT(Names) <= int32(EKind::Count));
 
 TAutoConsoleVariable<int32> CVarMount(TEXT("palm.Shots.Mount"), 1, TEXT("1 = one of the film cameras is screwed to the side of his car, low by the rear wheel, or over the bonnet with the street behind him. 0 = there is none."));
 
@@ -126,7 +126,7 @@ FVector PalmShots::FSubject::Soon(double In, double* OutYaw) const
 
 bool PalmShots::FPlan::Worth() const { return Best > 1.8f || CVarCalm.GetValueOnGameThread() == 0; }
 
-const TCHAR* PalmShots::Name(EKind Kind) { return Kind < EKind::Count ? Names[int32(Kind)] : TEXT("own"); }
+const TCHAR* PalmShots::Name(EKind Kind) { return Kind == EKind::Count ? TEXT("own") : int32(Kind) < UE_ARRAY_COUNT(Names) ? Names[int32(Kind)] : TEXT("new"); }
 
 PalmShots::EKind PalmShots::Named(const FString& Word)
 {

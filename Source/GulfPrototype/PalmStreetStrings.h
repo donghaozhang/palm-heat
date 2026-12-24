@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmTiny.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmStreetStrings.generated.h"
 
@@ -22,6 +23,7 @@ public:
     virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmStreetStrings, STATGROUP_Tickables); }
 
 private:
@@ -33,6 +35,7 @@ private:
 
     void Clear();
     void Plan();
+    bool Raise();               // the next step; true when it is done or has to wait
     bool Shape();               // one mesh a call; true when all are made
     void Place();
     void Hang();
@@ -43,6 +46,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glow;         // by EGlow
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;                    // by ETheme
+    FPalmBlack Black;
     TArray<FSpan> Spans;
     TArray<FLight> Lit;
     TArray<int32, TInlineAllocator<4>> Best;

@@ -1,5 +1,6 @@
 #include "PalmMapBeachInt.h"
 
+#include "PalmLampThrift.h"
 #include "PalmMap.h"
 
 #include "Components/LocalLightComponent.h"
@@ -127,6 +128,7 @@ void UPalmMapBeachLamps::Look(ULevel* Level)
                 Light->SetVisibility(false, false);
                 Lamp.bOff = true;
             }
+            if (UWorld* const World = GetWorld()) UPalmLampThrift::Take(*World, *Light);
         }
     }
     ++Levels;

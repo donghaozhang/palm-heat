@@ -133,6 +133,7 @@ struct FPalmHNMesh
 {
     struct FCorner { FVector3f P, N, T; FVector2f Tex; FColor Tint; };
     TArray<FCorner> Of[SCount];
+    bool bPlain = false;                        // no small bumps, for the form that is seen from afar
 
     void Tri(uint8 Slot, const FVector (&P)[3], const FVector (&Rest)[3], const FVector& N, const FVector& TexN, const float (&Soot)[3], float Dust)
     {
@@ -162,15 +163,37 @@ struct FPalmHNCast
     TArray<FKBoxElem> Boxes;
     TArray<FKConvexElem> Hulls;
     static constexpr int32 LikeLast = 8;        // so many corners back a triangle looks for its own
+    static constexpr int32 WorthIt = 3 * 300;   // corners the plain form has to spare, or there is only the full one
 
-    void Fill(TConstArrayView<FPalmHNMesh> From)
+    static int32 CornersOf(TConstArrayView<FPalmHNMesh> From)
     {
         int32 Count = 0;
         for (const FPalmHNMesh& M : From) for (const TArray<FPalmHNMesh::FCorner>& L : M.Of) Count += L.Num();
+        return Count;
+    }
+
+    /** Plain: the same without the small bumps, drawn where the whole is less than PlainAt of the height of the picture. */
+    void Fill(TConstArrayView<FPalmHNMesh> From, TConstArrayView<FPalmHNMesh> Plain = {}, float PlainAt = 0.f)
+    {
+        const int32 Count = CornersOf(From), Few = PlainAt > 0.f ? CornersOf(Plain) : 0;
         if (Count == 0) return;
+        const bool bPlain = Few > 0 && Few * 2 < Count && Count - Few > WorthIt;
         Data = MakeUnique<FStaticMeshRenderData>();
-        Data->AllocateLODResources(1);
-        FStaticMeshLODResources& Lod = Data->LODResources[0];
+        Data->AllocateLODResources(bPlain ? 2 : 1);
+        const FBox3f Box = FillLod(Data->LODResources[0], From, Count);
+        const FPositionVertexBuffer& Where = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+        const FVector3f Mid = Box.GetCenter();
+        float Far = 0.f;
+        for (uint32 V = 0; V < Where.GetNumVertices(); ++V) Far = FMath::Max(Far, (Where.VertexPosition(V) - Mid).SizeSquared());
+        Data->Bounds = FBoxSphereBounds(FVector(Mid), FVector(Box.GetExtent()), FMath::Sqrt(double(Far)));
+        Data->ScreenSize[0].Default = 1.f;
+        if (!bPlain) return;
+        FillLod(Data->LODResources[1], Plain, Few);
+        Data->ScreenSize[1].Default = PlainAt;
+    }
+
+    FBox3f FillLod(FStaticMeshLODResources& Lod, TConstArrayView<FPalmHNMesh> From, int32 Count)
+    {
         FPositionVertexBuffer& Where = Lod.VertexBuffers.PositionVertexBuffer;
         FStaticMeshVertexBuffer& Skin = Lod.VertexBuffers.StaticMeshVertexBuffer;
         FColorVertexBuffer& Tint = Lod.VertexBuffers.ColorVertexBuffer;
@@ -191,7 +214,7 @@ struct FPalmHNCast
                 }
             if (Index.Num() == First) continue;
             FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
-            Section.MaterialIndex = Used.Add(uint8(S));
+            Section.MaterialIndex = Used.AddUnique(uint8(S));
             Section.FirstIndex = uint32(First);
             Section.MinVertexIndex = uint32(FirstOwn);
             Section.MaxVertexIndex = uint32(Own.Num() - 1);
@@ -217,11 +240,7 @@ struct FPalmHNCast
         Lod.DepthOnlyIndexBuffer.SetIndices(Index, Bits);       // with it all the sections cast their shadow in one draw
         Lod.DepthOnlyNumTriangles = Count / 3;
         Lod.bHasDepthOnlyIndices = Lod.bHasColorVertexData = true;
-        const FVector3f Mid = Box.GetCenter();
-        float Far = 0.f;
-        for (uint32 V = 0; V < At; ++V) Far = FMath::Max(Far, (Where.VertexPosition(V) - Mid).SizeSquared());
-        Data->Bounds = FBoxSphereBounds(FVector(Mid), FVector(Box.GetExtent()), FMath::Sqrt(double(Far)));
-        Data->ScreenSize[0].Default = 1.f;
+        return Box;
     }
 
     void Collide(const PalmHN::FSolid& Solid)
@@ -268,6 +287,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewStatus(TEXT("palm.HotelNew
         if (World) World->ForEachSubsystem<UPalmHotelNew>([](const UPalmHotelNew* House) { UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_STATUS %s %s"), *House->GetClass()->GetName(), *House->Facts()); });
     }));
 FString UPalmHotelNew::Status(UObject* WorldContext) { const UPalmHotelNew* S = Of(WorldContext); return S ? S->Facts() : FString(TEXT("none")); }
+static TAutoConsoleVariable<float> CVarHotelNewFar(TEXT("palm.HotelNew.Far"), .12f, TEXT("Torn walls and heaps that fill less than this part of the picture's height are drawn without their small bumps. 0 = always in full, as before. Counts for what is made from then on."));
 static TAutoConsoleVariable<int32> CVarHotelNewMaxBodies(TEXT("palm.HotelNew.MaxBodies"), 600, TEXT("How many lying blocks a house keeps before the small ones that nobody sees are taken away"));
 double UPalmHotelNew::Clock() const { return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.; }
 FString UPalmHotelNew::Facts() const
@@ -277,13 +297,13 @@ FString UPalmHotelNew::Facts() const
     for (const FPiece& P : Pieces) if (P.State == EState::Stands) ++Standing;
     int32 Fly = 0;
     for (const FCrumb& C : Small) if (C.bLive) ++Fly;
-    int64 Triangles = 0, Corners = 0;
+    int64 Triangles = 0, Corners = 0, Plain = 0;
     if (Holder) Holder->ForEachComponent<UStaticMeshComponent>(false, [&](const UStaticMeshComponent* Part)
     {
         const UStaticMesh* Mesh = Part->IsVisible() && !Part->IsA<UInstancedStaticMeshComponent>() ? Part->GetStaticMesh().Get() : nullptr;
-        if (Mesh) { Triangles += Mesh->GetNumTriangles(0); Corners += Mesh->GetNumVertices(0); }
+        if (Mesh) { Triangles += Mesh->GetNumTriangles(0); Corners += Mesh->GetNumVertices(0); Plain += Mesh->GetNumTriangles(Mesh->GetNumLODs() - 1); }
     });
-    return FString::Printf(TEXT("built=%d hits=%d standing=%d moving=%d resting=%d piled=%d made=%d splits=%d waiting_falls=%d crumbs=%d flying=%d puffs=%d triangles=%lld corners=%lld"), bBuilt ? 1 : 0, Hits.Num(), Standing, Live, Rest, Piled, MadeBodies, Splits, Falls.Num(), Small.Num(), Fly, PuffsMade, Triangles, Corners);
+    return FString::Printf(TEXT("built=%d hits=%d standing=%d moving=%d resting=%d piled=%d made=%d splits=%d waiting_falls=%d crumbs=%d flying=%d puffs=%d triangles=%lld corners=%lld plain=%lld"), bBuilt ? 1 : 0, Hits.Num(), Standing, Live, Rest, Piled, MadeBodies, Splits, Falls.Num(), Small.Num(), Fly, PuffsMade, Triangles, Corners, Plain);
 }
 void UPalmHotelNew::Deinitialize() { Clear(); Super::Deinitialize(); }
 
@@ -1507,7 +1527,7 @@ float UPalmHotelNew::SootAt(const FVector& P, int32 Of) const
 void UPalmHotelNew::Emit(FPalmHNMesh& Out, const FPiece& Piece, const FVector& Origin, float Dust, bool bPose, int32 OfHits) const
 {
     const FTransform Pose = bPose && (!Piece.Shift.IsNearlyZero() || !Piece.Turn.IsNearlyZero()) ? FTransform(FQuat::Identity, -Piece.C) * FTransform(Piece.Turn, Piece.C + Piece.Shift) : FTransform::Identity;
-    const bool bRough = Piece.bCut && Amp(Piece.Layer) > 0.;
+    const bool bRough = !Out.bPlain && Piece.bCut && Amp(Piece.Layer) > 0.;
     TArray<FVector> Rest, At;
     TArray<float> Soot;
     for (const FPart& Part : Piece.Parts)
@@ -1620,7 +1640,8 @@ UStaticMesh* UPalmHotelNew::Finish(FPalmHNCast& In, bool bTraced)
     // The skin repeats every metre. The packaged game wants to be told, for it streams the pictures by that; the editor measures it by itself.
     for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S]))).UVChannelData = FMeshUVChannelInfo(100.f);
 #if WITH_EDITOR
-    for (int32 S = 0; S < In.Used.Num(); ++S) Mesh->GetSectionInfoMap().Set(0, S, FMeshSectionInfo(S));
+    for (int32 L = 0; L < In.Data->LODResources.Num(); ++L)
+        for (int32 S = 0; S < In.Data->LODResources[L].Sections.Num(); ++S) Mesh->GetSectionInfoMap().Set(L, S, FMeshSectionInfo(In.Data->LODResources[L].Sections[S].MaterialIndex));
 #endif
     Mesh->SetRenderData(MoveTemp(In.Data));
     if (bTraced) Mesh->GetRenderData()->InitializeRayTracingRepresentationFromRenderingLODs();
@@ -1669,8 +1690,10 @@ void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
     }
     From.Add(Jobs.Num());
     const double Start = FPlatformTime::Seconds();
-    TArray<FPalmHNMesh> Bits;
+    TArray<FPalmHNMesh> Bits, Plain;
     Bits.SetNum(Jobs.Num());
+    const float PlainAt = CVarHotelNewFar.GetValueOnGameThread();
+    if (PlainAt > 0.f) Plain.SetNum(Jobs.Num());
     ParallelFor(Jobs.Num(), [&](int32 J)
     {
         const TArray<int32>& Of = Batches[Which[Jobs[J].K]].Pieces;
@@ -1678,6 +1701,7 @@ void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
         {
             const FPiece& P = Pieces[Of[I]];
             Emit(Bits[J], P, FVector::ZeroVector, 0.f, true);
+            if (PlainAt > 0.f) { Plain[J].bPlain = true; Emit(Plain[J], P, FVector::ZeroVector, 0.f, true); }
             if (!P.Solid) P.Solid = Shape(P, FVector::ZeroVector, 0.);
         }
     }, EParallelForFlags::Unbalanced);
@@ -1685,7 +1709,8 @@ void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
     Casts.SetNum(Which.Num());
     ParallelFor(Which.Num(), [&](int32 K)
     {
-        Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], From[K + 1] - From[K]));
+        const int32 Many = From[K + 1] - From[K];
+        Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], Many), PlainAt > 0.f ? MakeArrayView(Plain.GetData() + From[K], Many) : TArrayView<FPalmHNMesh>(), PlainAt);
         for (int32 I : Batches[Which[K]].Pieces) Casts[K].Collide(*Pieces[I].Solid);
     }, EParallelForFlags::Unbalanced);
     const double Cooked = FPlatformTime::Seconds();
@@ -2131,19 +2156,32 @@ void UPalmHotelNew::Pile(double Now)
     FHeap& H = Heaps[Which];
     H.bStale = false;
     H.Bodies.RemoveAll([this](int32 I) { return !Bodies[I].Part.IsValid(); });
-    TArray<FPalmHNMesh> Bits;
+    TArray<FPalmHNMesh> Bits, Plain;
     Bits.SetNum(H.Bodies.Num());
+    const float PlainAt = CVarHotelNewFar.GetValueOnGameThread();
+    if (PlainAt > 0.f) Plain.SetNum(H.Bodies.Num());
     ParallelFor(H.Bodies.Num(), [&](int32 K)
     {
         const FBody& B = Bodies[H.Bodies[K]];
         const FTransform3f At(B.Part->GetComponentTransform().GetRelativeTransform(ToWorld));
         FRandomStream Own(B.Seed);
-        for (int32 I : B.Pieces) Emit(Bits[K], Pieces[I], B.Rest, .22f + .3f * Own.FRand(), false, B.Hits);
-        for (TArray<FPalmHNMesh::FCorner>& L : Bits[K].Of)
-            for (FPalmHNMesh::FCorner& C : L) { C.P = At.TransformPosition(C.P); C.N = At.TransformVectorNoScale(C.N); C.T = At.TransformVectorNoScale(C.T); }
+        const auto Lay = [&At](FPalmHNMesh& Mesh)
+        {
+            for (TArray<FPalmHNMesh::FCorner>& L : Mesh.Of)
+                for (FPalmHNMesh::FCorner& C : L) { C.P = At.TransformPosition(C.P); C.N = At.TransformVectorNoScale(C.N); C.T = At.TransformVectorNoScale(C.T); }
+        };
+        if (PlainAt > 0.f) Plain[K].bPlain = true;
+        for (int32 I : B.Pieces)
+        {
+            const float Dust = .22f + .3f * Own.FRand();
+            Emit(Bits[K], Pieces[I], B.Rest, Dust, false, B.Hits);
+            if (PlainAt > 0.f) Emit(Plain[K], Pieces[I], B.Rest, Dust, false, B.Hits);
+        }
+        Lay(Bits[K]);
+        if (PlainAt > 0.f) Lay(Plain[K]);
     }, EParallelForFlags::Unbalanced);
     FPalmHNCast Cast;
-    Cast.Fill(Bits);
+    Cast.Fill(Bits, Plain, PlainAt);
     if (UStaticMeshComponent* Old = H.Part.Get()) Discard(Old);
     UStaticMeshComponent* Part = NewPart(Finish(Cast, true), false);
     H.Part = Part;

@@ -47,7 +47,8 @@ const TCHAR* const Often[] = {
     TEXT("jetski_engine_loop"), TEXT("heli_start"), TEXT("heli_rotor_loop"), TEXT("heli_alarm"), TEXT("police_siren_loop"), TEXT("car_scrape"),
     TEXT("amb_surf"), TEXT("amb_surf_b"), TEXT("amb_gulls"), TEXT("amb_street"), TEXT("amb_street_far"), TEXT("amb_terrace"), TEXT("amb_cafe"),
     TEXT("thunder_near"), TEXT("thunder_far"), TEXT("street_horn"), TEXT("street_dog"), TEXT("street_bell"), TEXT("street_bus"), TEXT("street_laugh"),
-    TEXT("sea_speedboat"), TEXT("car_alarm"), TEXT("car_horn_short_real"), TEXT("glass_break_real"), TEXT("ped_scream_f_real") };
+    TEXT("sea_speedboat"), TEXT("car_alarm"), TEXT("car_horn_short_real"), TEXT("glass_break_real"), TEXT("ped_scream_f_real"),
+    TEXT("volleyball_hit"), TEXT("crowd_cheer") };
 }
 
 UPalmSound* UPalmSound::Of(const UObject* World)
@@ -69,7 +70,7 @@ UPalmSound::EReach UPalmSound::ReachOf(const FString& Name)
         TEXT("crowd_"), TEXT("body_fall"), TEXT("splash_"), TEXT("chute_"), TEXT("ricochet"), TEXT("impact_"), TEXT("glass_"), TEXT("street_laugh"), TEXT("street_bell") })) return Voice;
     if (Name.Contains(TEXT("_engine")) || Is({ TEXT("tire_") })) return Passing;
     if (Is({ TEXT("car_"), TEXT("heli_"), TEXT("bus_"), TEXT("boat_"), TEXT("bike_"), TEXT("truck_"), TEXT("jetski_"), TEXT("scooter_"),
-        TEXT("metal_crunch"), TEXT("air_brake"), TEXT("street_") })) return Street;
+        TEXT("metal_crunch"), TEXT("air_brake"), TEXT("street_"), TEXT("volleyball_") })) return Street;
     return Near;
 }
 

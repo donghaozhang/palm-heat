@@ -103,7 +103,7 @@ struct FRig
         Put(A);
     }
 
-    static float RushOf(const FCar& C) { return FMath::Pow(FMath::Clamp(C.Speed / FMath::Max(8.f, C.Top), 0.f, 1.1f), 1.2f); }
+    static float RushOf(const FCar& C) { return FMath::Clamp(C.Speed / FMath::Max(8.f, C.Top), 0.f, 1.1f); }
 
     void Move(const FShape& A, const FCar& C, float Dt, float Feel = 1.f)
     {
@@ -146,7 +146,7 @@ private:
     {
         const float R = FMath::Clamp(Rush.X, 0.f, 1.1f);
         Dist = FMath::Lerp(A.DistRest, A.DistFast, R) + Along.X + A.BackRoom * Back.X;
-        High = FMath::Lerp(A.HighRest, A.HighFast, Smooth(.05f, .8f, R)) + A.BackHigh * Back.X;
+        High = FMath::Lerp(A.HighRest, A.HighFast, Smooth(.05f, .65f, R)) + A.BackHigh * Back.X;
         Fov = FMath::Lerp(A.FovRest, A.FovFast, R) + Punch.X;
         Horizon = FMath::Lerp(A.HorizonRest, A.HorizonFast, R) - .08f * Back.X;
     }

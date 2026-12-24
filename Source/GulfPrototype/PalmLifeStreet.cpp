@@ -233,7 +233,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
     if (Kind == EScene::Door)
     {
         TArray<int32, TInlineAllocator<12>> Not;
-        for (int32 Try = 0; Try < (bForce ? 12 : 3); ++Try)
+        for (int32 Try = 0; Try < (bForce ? 8 : 3); ++Try)
         {
             int32 Best = INDEX_NONE;
             double Score = 9000.;
@@ -295,7 +295,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
         }
         if (!Plays) return false;
     }
-    for (int32 Try = 0; Try < (bForce ? 24 : 3); ++Try)
+    for (int32 Try = 0; Try < (bForce ? 12 : 3); ++Try)
     {
         FVector P, Way;
         if (!PalmBeachWalk::StripPoint(Ahead, bForce ? 500. : 0., Kind == EScene::Music ? 5500. : 7000., HashCombineFast(Dice, GetTypeHash(Try)), P, Way)) return false;
@@ -850,7 +850,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
 
     const bool bDark = PalmCity::IsNight(this), bEvening = bDark || IsEvening(this);
     const auto Have = [this](EScene Kind) { int32 Out = 0; for (const FScene& Each : Scenes) Out += Each.Kind == Kind; return Out; };
-    for (int32 Round = 0; Round < (bCovered ? 4 : 1); ++Round)
+    for (int32 Round = 0; Round < (bCovered ? 2 : 1); ++Round)
     {
         bool bDid = false;
         if (!bRains && SceneNo % 3 != 1)

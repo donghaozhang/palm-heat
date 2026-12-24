@@ -5,6 +5,7 @@
 #include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -211,9 +212,19 @@ void UPalmCarSignals::Choose(const FVector& Eye, const APalmVehicle* His, double
             Entry.Beam = bCut ? 1.f : 0.f;
         }
 
+        if (bRoad)
+        {
+            Entry.bOwnBeam = false;
+            Each.Car->ForEachComponent<USpotLightComponent>(false, [&Entry, &Each](const USpotLightComponent* Its)
+            {
+                Entry.bOwnBeam |= Its->IsVisible() && Its->Intensity > 0.f && FVector::DotProduct(Its->GetForwardVector(), Each.Car->GetActorForwardVector()) > .8;
+            });
+            if (Old == INDEX_NONE && Entry.bOwnBeam) Entry.Beam = 0.f;
+        }
+
         // The road before it is not always as high as the road under it.
         Entry.RiseTo = 0.f;
-        if (bRoad && Each.Far < PoolNearby * PoolNearby && Near.Num() <= MostPools)
+        if (bRoad && Each.Far < PoolNearby * PoolNearby && !Entry.bOwnBeam && Near.Num() <= MostPools + 4)
         {
             const APalmVehicle& V = *Each.Car;
             const double Floor = V.GetActorLocation().Z - V.GroundOffset;
@@ -342,12 +353,11 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         Entry.Rise = FMath::FInterpTo(Entry.Rise, Entry.RiseTo, DeltaSeconds, 6.f);
         const double Off2 = FVector::DistSquared(V->GetActorLocation(), Eye);
         const bool bThrows = Road > .02f && Off2 < PoolNearby * PoolNearby && FMath::Abs(Entry.Rise) < 130.f && V->GetActorUpVector().Z > .9;
-        Entry.Beam = FMath::FInterpConstantTo(Entry.Beam, bLit && bThrows ? 1.f : 0.f, DeltaSeconds, 2.5f);
+        Entry.Beam = FMath::FInterpConstantTo(Entry.Beam, bLit && bThrows && !Entry.bOwnBeam ? 1.f : 0.f, DeltaSeconds, 2.5f);
         if (bThrows && Entry.Beam > .02f && PoolsIn < (bSpare ? MostPools / 2 : MostPools))
-        {
             Lay(Pools, PoolsIn, *V, Entry.Front - 90., Entry.Middle, Entry.Rise, 1200. * Entry.Beam, 500. * FMath::Sqrt(Entry.Beam));
-            if (Entry.bBrakes && Off2 < 5000. * 5000.) Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
-        }
+        if (bThrows && bLit && Entry.bBrakes && Off2 < 5000. * 5000.)
+            Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
 
         const bool bBlinks = Entry.Turn != 0 && bHasPower && FMath::Frac((Now - Entry.BlinkFrom) * 1.5) < .55;
         if (Entry.bBrakes && Halo > 0.f && Off2 < HaloNearby * HaloNearby)

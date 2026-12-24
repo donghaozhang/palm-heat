@@ -11,7 +11,7 @@ class AGulfCharacter;
 class APalmController;
 class APalmVehicle;
 
-// He plays by himself: strolls and greets people, takes a car, drives round the streets, gives lifts, makes trouble and gets away from it. He has only what a
+// He plays by himself: strolls and greets people, takes a car, sometimes somebody else's, drives round the streets, gives lifts, makes trouble and gets away from it. He has only what a
 // player has, the keys, the left stick and the view, so what goes wrong with him goes wrong for a player, and a film of him shows it. Any key of a player
 // takes over. palm.Auto 1, F8 or -PalmAuto=1 begins it; palm.Auto.Do says what comes next.
 UCLASS()
@@ -32,11 +32,11 @@ public:
     void Touched(const FKey& Key);
     /** Seconds since he began, for the line on the screen; below zero while a player plays. */
     float Since() const;
-    /** stroll, car, drive, leave, trouble or away. */
+    /** stroll, car, drive, leave, trouble, away or rob. */
     void Do(const FString& What);
 
 private:
-    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Lies };
+    enum class EDoing : uint8 { Strolls, ToCar, Boards, Drives, Leaves, Trouble, Away, Robs, Lies };
     EDoing Doing = EDoing::Strolls;
     bool bOn = false, bSending = false;
     bool bStickRests = false;                       // the player has just taken over: the stick goes back to the middle
@@ -83,6 +83,7 @@ private:
     // trouble
     TWeakObjectPtr<AActor> Target;
     FVector TargetAt = FVector::ZeroVector;
+    FVector LaneWay = FVector::ForwardVector;       // the lane at whose kerb he waits for a car
     int32 Act = 0;
     double ActAt = 0.;
 
@@ -114,4 +115,7 @@ private:
     void AtWheel(APalmVehicle& Ride, float Dt);
     void MakeTrouble(float Dt);
     void GetAway(float Dt);
+    /** The next car on the lane beside a place. */
+    APalmVehicle* ComesBy(const FVector& Kerb) const;
+    void Rob(float Dt);
 };

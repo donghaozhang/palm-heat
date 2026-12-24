@@ -88,7 +88,7 @@ private:
     struct FJam { FVector At; double When; };
     TArray<FJam> Jams;                              // where that was
     double WalkedAt = -10., WalksSince = 0., WentYaw = 0.;                          // his last step, his first one, and where to
-    double PondersFrom = 0., LivedAt = -10.;        // since when he thinks about the way; the last time he was on an errand
+    double PondersFrom = 0., LivedAt = -10., WentOn = 0.;       // since when he thinks about the way; the last time he was on an errand; so long he has walked on meanwhile
     double Rests = UE_BIG_NUMBER;                   // so far to the place where he will stop, cm
     TWeakObjectPtr<const AActor> Officer;           // stands at the door of his car
     double OfficerAt = 0.;

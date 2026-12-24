@@ -62,6 +62,8 @@ private:
         float BeamGain = 0.f, BeamShown = -1.f;
         float Front = 230.f, Rear = -230.f, Side = 62.f, Height = 62.f;
         bool bMade = false, bLit = false, bWantBeam = false;
+        FVector AtBox[4], AtLens[4];        // where the four cards hang, in the space of the model: on the box round the body, or in its lenses (PalmLampPlaces.h)
+        bool bMeasured = false, bInLens = false;
 
         TWeakObjectPtr<USpotLightComponent> Dip;
         float DipGain = 0.f, DipShown = -1.f, DipUnits = 0.f;

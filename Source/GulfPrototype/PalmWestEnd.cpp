@@ -97,6 +97,7 @@ FPalmTiny ShopDoor()
 
 void UPalmWestEnd::Deinitialize()
 {
+    Holder = nullptr;        // it goes with the world
     Clear();
     Super::Deinitialize();
 }

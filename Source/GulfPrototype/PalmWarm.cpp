@@ -1,0 +1,121 @@
+// What stops the picture once, because the graphics card meets it for the first time, happens here while the picture is still black. On this system a compute
+// pipeline is only made when something is first run with it, whatever the engine prepared before: the first film picture with a background out of focus cost two
+// frames of up to 0.18 s. So the lens is put before the black picture in the ways the film camera uses it, two frames each. PalmPreload does the same for things.
+// And what the map brings in later while he plays: only so many textures may go up to the card in one frame. Under the black it all comes at once, as it always did.
+#include "Engine/PostProcessVolume.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "PalmMap.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPalmWarm, Log, All);
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarWarm(TEXT("palm.Warm"), 1, TEXT("1 = under the black of the start the lens of the film camera is tried once, so that its first picture does not stop the game. 0 = not. Read at the start of a map."));
+TAutoConsoleVariable<int32> CVarStream(TEXT("palm.Warm.Stream"), 4, TEXT("So many textures may go up to the graphics card in one frame while he plays. 0 = as many as the engine likes."));
+
+// In focus at so many cm, the f-stop, and how wide the sensor is in mm, which makes a wide view as soft as a long lens is.
+// Below 1.2 the blades are open and the engine takes other shaders than above.
+struct FLook { float Focus, Stop, Sensor; };
+constexpr FLook Looks[] = { { 1300.f, .7f, 24.576f }, { 840.f, .9f, 36.f }, { 250.f, .7f, 60.f }, { 3000.f, 2.2f, 200.f }, { 500.f, 4.f, 200.f } };
+constexpr int32 First = 12, Each = 2;       // the first frames of a map have no picture worth the name
+
+struct FWarm
+{
+    TWeakObjectPtr<UWorld> World;
+    TWeakObjectPtr<APostProcessVolume> Glass;
+    int32 Frames = 0, Look = -1;
+    double Last = 0., Worst = 0., Spent = 0.;
+    bool bDone = false;
+};
+FWarm Warm;
+
+struct FRation { bool bOn = false; int32 Most = 0, WasOn = 0, WasMost = 0; };
+FRation Ration;
+
+void Finish(const TCHAR* Why)
+{
+    if (APostProcessVolume* const Glass = Warm.Glass.Get()) Glass->Destroy();
+    Warm.Glass.Reset();
+    Warm.bDone = true;
+    UE_LOG(LogPalmWarm, Display, TEXT("PALM_WARM lens value=%d looks=%d of %d frame=%d ms=%.0f worst_ms=%.0f why=%s"),
+        CVarWarm.GetValueOnGameThread(), Warm.Look + 1, int32(UE_ARRAY_COUNT(Looks)), Warm.Frames, 1000. * Warm.Spent, 1000. * Warm.Worst, Why);
+}
+
+void Lens(UWorld& World, float Cover)
+{
+    if (Warm.bDone) return;
+    if (CVarWarm.GetValueOnGameThread() == 0) return Finish(TEXT("off"));
+    const double Now = FPlatformTime::Seconds(), Step = Warm.Last > 0. ? Now - Warm.Last : 0.;
+    Warm.Last = Now;
+    if (++Warm.Frames > 3000) return Finish(TEXT("no black"));      // this map begins with an open picture
+    if (Cover < 1.f) { if (Warm.Look >= 0) Finish(TEXT("the black went")); return; }
+    if (Warm.Frames < First || !World.GetFirstPlayerController()) return;
+    if (Warm.Look >= 0) { Warm.Spent += Step; Warm.Worst = FMath::Max(Warm.Worst, Step); }
+    const int32 Want = (Warm.Frames - First) / Each;
+    if (Want >= UE_ARRAY_COUNT(Looks)) return Finish(TEXT("done"));
+    if (Want == Warm.Look) return;
+    Warm.Look = Want;
+    APostProcessVolume* Glass = Warm.Glass.Get();
+    if (!Glass)
+    {
+        FActorSpawnParameters Params;
+        Params.OverrideLevel = World.PersistentLevel;
+        Params.ObjectFlags |= RF_Transient;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        Glass = World.SpawnActor<APostProcessVolume>(Params);
+        if (!Glass) return Finish(TEXT("no volume"));
+        Glass->bUnbound = true;
+        Glass->Priority = 1000.f;
+        if (World.RemovePostProcessVolume(Glass)) World.AddPostProcessVolume(Glass);        // they are sorted when they are added
+        Warm.Glass = Glass;
+    }
+    FPostProcessSettings& S = Glass->Settings;
+    S.bOverride_DepthOfFieldEnabled = S.bOverride_DepthOfFieldFocalDistance = S.bOverride_DepthOfFieldFstop = S.bOverride_DepthOfFieldSensorWidth = true;
+    S.DepthOfFieldEnabled = true;
+    S.DepthOfFieldFocalDistance = Looks[Want].Focus;
+    S.DepthOfFieldFstop = Looks[Want].Stop;
+    S.DepthOfFieldSensorWidth = Looks[Want].Sensor;
+}
+
+// Weaker than what somebody types into the console: that stays as it is.
+void Textures(int32 Most)
+{
+    IConsoleManager& Console = IConsoleManager::Get();
+    static IConsoleVariable* const Slow = Console.FindConsoleVariable(TEXT("r.Streaming.AmortizeCPUToGPUCopy"));
+    static IConsoleVariable* const Num = Console.FindConsoleVariable(TEXT("r.Streaming.MaxNumTexturesToStreamPerFrame"));
+    if (!Slow || !Num || (Ration.bOn ? Ration.Most : 0) == Most) return;
+    if (!Ration.bOn) { Ration.WasOn = Slow->GetInt(); Ration.WasMost = Num->GetInt(); }
+    Ration.bOn = Most > 0;
+    Ration.Most = Most;
+    Slow->Set(Most > 0 ? 1 : Ration.WasOn, ECVF_SetByGameSetting);
+    Num->Set(Most > 0 ? Most : Ration.WasMost, ECVF_SetByGameSetting);
+    UE_LOG(LogPalmWarm, Display, TEXT("PALM_WARM stream value=%d amortize=%d most=%d"), Most, Slow->GetInt(), Num->GetInt());
+}
+
+FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::ObjectSystemReady, []
+{
+    FWorldDelegates::OnWorldInitializedActors.AddLambda([](const FActorsInitializedParams& In)
+    {
+        if (!In.World || !In.World->IsGameWorld() || In.World->GetNetMode() == NM_DedicatedServer) return;
+        Warm = FWarm();
+        Warm.World = In.World;
+    });
+    FWorldDelegates::OnWorldTickStart.AddLambda([](UWorld* World, ELevelTick, float)
+    {
+        if (!World || World != Warm.World.Get()) return;
+        const float Cover = UPalmMapStage::Cover(World);
+        Lens(*World, Cover);
+        Textures(Cover > 0.f ? 0 : FMath::Clamp(CVarStream.GetValueOnGameThread(), 0, 1000));
+    });
+    FWorldDelegates::OnWorldCleanup.AddLambda([](UWorld* World, bool, bool)
+    {
+        if (!World || World != Warm.World.Get()) return;
+        Textures(0);
+        Warm = FWarm();
+    });
+});
+}

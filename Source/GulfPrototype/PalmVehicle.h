@@ -62,8 +62,14 @@ public:
 
     static bool IsBoardWalkEnabled();
 
-    /** Somebody nobody sees drives it along its round. */
-    bool IsInTraffic() const { return Kind == EPalmVehicleKind::Car && !Route.IsEmpty() && !Driver && !IsHidden(); }
+    /** Somebody drives it along its round; who that is one sees only from near by (UPalmDrivers). */
+    bool IsInTraffic() const { return Kind == EPalmVehicleKind::Car && !Route.IsEmpty() && !Driver && !bDeserted && !IsHidden(); }
+
+    /** Whoever drove it in the traffic has run off, and it stands where they left it. */
+    bool IsDeserted() const { return bDeserted; }
+
+    /** The middle of the door beside whoever drives, on the outside. */
+    FVector DriversDoor() const;
 
     /** Shots or a blast over there. Whoever drives it in the traffic stops short of it, or wants to be gone. True: he was calm until now. */
     bool Startle(const FVector& Danger);
@@ -91,6 +97,7 @@ private:
     friend struct FPalmHullFit;
     friend struct FPalmPoliceNear;
     friend class UPalmFare;
+    friend class UPalmDrivers;
     FVector HullExtentOld = FVector(210,85,55);
     bool bHullFitted = false;
     friend struct FPalmHeliState; friend struct FPalmDriveCamState; friend struct FPalmTrafficCar;
@@ -178,6 +185,7 @@ private:
     float TrafficSpeed = 550.f;
     double HaltUntil = -1.;         // in the traffic: he has seen something ahead and stands
     double HurryUntil = -1.;        // and wants to get away
+    bool bDeserted = false;         // or has run off and left it standing there
     float ExitUnlockTime = 0.f;
     float Clock = 0.f;
     float ViewYaw = 0.f;

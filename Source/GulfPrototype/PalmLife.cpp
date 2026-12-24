@@ -405,7 +405,7 @@ void UPalmLife::Alone(double Now)
         if (!bStopped) { Man.Pose = Else; if (Ped->Phase <= 0.f) Man.Leg = Ped->Leg; continue; }
         // Nobody stands about in the rain without an umbrella: he turns round and goes on.
         if (bMinds && bRains && Else != EPalmPose::Umbrella) Ped->Phase = FMath::Min(Ped->Phase, .3f + .5f * Man.Seed);
-        const bool bOwn = Man.Pose == EPalmPose::Read || Man.Pose == EPalmPose::Photo || Man.Pose == EPalmPose::Crossed || Man.Pose == EPalmPose::Hips;
+        const bool bOwn = Man.Pose == EPalmPose::Read || Man.Pose == EPalmPose::Photo || Man.Pose == EPalmPose::Crossed || Man.Pose == EPalmPose::Hips || Man.Pose == EPalmPose::Pockets || Man.Pose == EPalmPose::OneHip;
         if (bOwn)
         {
             if (Ped->Phase < .6f || (Ped->FacesFor > 0.f && Man.Pose != EPalmPose::Photo)) Man.Pose = Else;      // he goes on, or somebody talks to him
@@ -418,7 +418,7 @@ void UPalmLife::Alone(double Now)
         const uint32 Dice = HashCombineFast(Man.Hash, GetTypeHash(Ped->Leg));
         Man.Pose = Else;
         if (bRains || Man.Carries != EPalmProp::None || Dice % 100 > (Man.bJogs ? 30u : 58u)) continue;
-        static constexpr EPalmPose Ways[] = {EPalmPose::Read, EPalmPose::Photo, EPalmPose::Crossed, EPalmPose::Photo, EPalmPose::Hips, EPalmPose::Read, EPalmPose::Crossed};
+        static constexpr EPalmPose Ways[] = {EPalmPose::Read, EPalmPose::Photo, EPalmPose::Pockets, EPalmPose::Photo, EPalmPose::Hips, EPalmPose::Read, EPalmPose::Crossed, EPalmPose::OneHip};
         Man.Pose = Man.bJogs ? EPalmPose::Hips : Ways[(Dice >> 8) % UE_ARRAY_COUNT(Ways)];       // who jogs is out of breath
         Ped->Phase = 8.f + (Dice >> 16) % 11;
         if (Man.Pose != EPalmPose::Photo) continue;

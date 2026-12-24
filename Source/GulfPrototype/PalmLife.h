@@ -149,8 +149,10 @@ private:
     float Room = 1.f;                       // how many of the night's guests the frames allow
     bool bRains = false, bLate = false;
     bool bFilmGoes = false;
-    double CutUntil = 0.;                   // the picture has just jumped to somewhere else: nobody has seen who was there
-    FVector EyesWas = FVector::ZeroVector;
+    double CutUntil = 0.;
+    int32 CutFrames = 0;
+    bool bCut = false;                      // the picture has just jumped to somewhere else: nobody has seen who was there
+    FVector EyesWas = FVector::ZeroVector, Soon = FVector::ZeroVector;     // Soon: where he will be in some seconds, or where the camera beside him looks
     bool Hidden(const FVector& Body) const;
     int32 Wanted() const;
     void Weigh(double Now);

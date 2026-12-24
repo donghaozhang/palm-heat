@@ -890,6 +890,13 @@ void UPalmLife::Show(double Now, bool bPoses)
 void UPalmLife::Leave()
 {
     StreetOver();
+    for (FEntry& Entry : Entries)       // from now on nobody draws the doors shut
+        for (FWing& Wing : Entry.Wings)
+        {
+            if (Wing.Open > 0.f) for (UStaticMeshComponent* const Part : {Wing.Wood.Get(), Wing.Pane.Get()}) if (Part) Part->SetWorldRotation(Wing.Shut);
+            Wing.Open = 0.f;
+            Wing.Until = 0.;
+        }
     for (int32 I = Guests.Num() - 1; I >= 0; --I)
     {
         FGuest& Guest = Guests[I];

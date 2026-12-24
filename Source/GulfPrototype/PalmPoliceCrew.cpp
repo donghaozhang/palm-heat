@@ -29,6 +29,7 @@ struct FHalt
     EStage Stage = Comes;
     FVector Way = FVector::ForwardVector, From = FVector::ZeroVector;
     double Since = 0., FarSince = -1.;
+    bool bStays = false;
 };
 FHalt Halt;                                         // there is one patrol car
 
@@ -66,6 +67,8 @@ void FPalmPoliceCrew::Go(APalmVehicle& Car)
     if (Halt.Car.Get() == &Car) Halt = FHalt();
 }
 
+bool FPalmPoliceCrew::Stays(const APalmVehicle& Car) { return Halt.bStays && Halt.Car.Get() == &Car; }
+
 float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
 {
     if (!On() || Car.ModelId != TEXT("PoliceCruiser")) { Go(Car); return Want; }
@@ -75,6 +78,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
     const double Gap = FVector::Dist2D(Here, Him);
     if (Now < Halt.Since) Halt = FHalt();
     Halt.Car = &Car;
+    Halt.bStays = false;
 
     if (Halt.Stage == FHalt::Comes)
     {
@@ -85,6 +89,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
         if (!bNow || FMath::Abs(Car.Speed) < 60.f)
         {
             if (Gap >= Begins - 300.) return Want;
+            Halt.bStays = true;
             FPalmPoliceNear::Wish(Car, 0.f);        // it means to stand here: nothing holds it up
             return 0.f;
         }
@@ -129,6 +134,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
     if (Gap < Releases) Halt.FarSince = -1.;
     else if (Halt.FarSince < 0.) Halt.FarSince = Now;
     if (Halt.FarSince >= 0. && Now - Halt.FarSince > 1.5) { Halt = FHalt(); return Want; }
+    Halt.bStays = true;
     Car.Steering = 0.f;
     FPalmPoliceNear::Wish(Car, 0.f);
     return 0.f;

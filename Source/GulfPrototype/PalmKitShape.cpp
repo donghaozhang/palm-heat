@@ -1,8 +1,9 @@
 #include "PalmKitShape.h"
 
+namespace PalmKitShape
+{
 namespace
 {
-using namespace PalmKitShape;
 constexpr float KitPi = 3.14159265f, KitTurn = 6.2831853f;
 
 // Where the clothes of each figure are, in millimetres, measured from outside. Head: half its width and length above the brows with the hair, and how far forward its middle is.
@@ -224,6 +225,7 @@ void KitWord(FShape& Into, EPaint Paint, const int16* Rows, bool bBack, const FK
     }, [&](float U, float V) { return KitAt(Rect, U, V); });
 }
 }
+}
 
 int32 PalmKitShape::RowOf(const FString& Figure)
 {
@@ -396,6 +398,8 @@ void PalmKitShape::Belt(int32 Row, FShape& Into)
     for (float Loop : { 68.f, 112.f, 145.f, 205.f, 255.f, 290.f, 325.f }) KitBox(Into, Place(Loop), FVector3f(0.f, .08f, 0.f), FVector3f(.9f, .28f, 2.75f), .2f, Leather, KitLeather);
 }
 
+namespace PalmKitShape
+{
 namespace
 {
 // Block letters with cut corners, drawn with one broad pen. Width; then the way of the pen, a gap where it is lifted.
@@ -463,6 +467,7 @@ bool KitStar(float X, float Y, float Size)
     float A = FMath::Atan2(X, -Y) / KitTurn * 5.f;
     A = FMath::Abs(A - FMath::RoundToFloat(A)) * 2.f;           // 0 at a point, 1 between two
     return R < Size * (.40f + .60f * FMath::Pow(1.f - A, 1.35f));
+}
 }
 }
 

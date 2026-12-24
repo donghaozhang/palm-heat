@@ -18,8 +18,9 @@ TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Shots.Say"), 0, TEXT("1 = writes 
 
 TAutoConsoleVariable<int32> CVarFlow(TEXT("palm.Shots.Flow"), 1, TEXT("1 = a place for the film camera is judged by where the other cars will be by then, and there are more places for one who drives slowly. 0 = by where they are now."));
 
-const TCHAR* const Names[] = {TEXT("kerb"), TEXT("tele"), TEXT("low"), TEXT("nose"), TEXT("crane"), TEXT("shoulder"), TEXT("push"), TEXT("orbit"), TEXT("drone"), TEXT("mount"), TEXT("wide"), TEXT("path")};
-static_assert(UE_ARRAY_COUNT(Names) <= int32(EKind::Count));
+const TCHAR* const Names[] = {TEXT("kerb"), TEXT("tele"), TEXT("low"), TEXT("nose"), TEXT("crane"), TEXT("shoulder"), TEXT("push"), TEXT("orbit"), TEXT("drone"), TEXT("mount"), TEXT("wide"),
+    TEXT("side"), TEXT("trail"), TEXT("both"), TEXT("over"), TEXT("alone"), TEXT("door"), TEXT("path")};
+static_assert(UE_ARRAY_COUNT(Names) == int32(EKind::Count));
 
 TAutoConsoleVariable<int32> CVarMount(TEXT("palm.Shots.Mount"), 1, TEXT("1 = one of the film cameras is screwed to the side of his car, low by the rear wheel, or over the bonnet with the street behind him. 0 = there is none."));
 
@@ -28,6 +29,7 @@ TAutoConsoleVariable<int32> CVarWide(TEXT("palm.Shots.Wide"), 1, TEXT("1 = now a
 TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cut to a poor picture that would be over in a second; in a bend a place is judged by where he will be round it; and what comes for a moment before a camera far off does not pull it to him. 0 = any picture will do."));
 
 constexpr int32 Samples = 5;            // along the way of the camera; each is looked at for the view of him and for room
+constexpr float CutsMost = 8.6f;        // what a place can have on top of its promise: the five, the street behind him and the luck
 
 FCollisionQueryParams Without(const AActor* Him)
 {
@@ -40,7 +42,11 @@ FVector Turned(double Yaw, const FVector& Local) { return FRotator(0., Yaw, 0.).
 double Ease(double T) { const double X = FMath::Clamp(T, 0., 1.); return X * X * (3. - 2. * X); }
 
 // A way of its own is already under way when the picture begins, and still is when it ends.
-double Along(const FShot& Shot, double Part) { return Shot.Kind == EKind::Path ? .55 * FMath::Clamp(Part, 0., 1.) + .45 * Ease(Part) : Ease(Part); }
+double Along(const FShot& Shot, double Part)
+{
+    if (Shot.Size != INDEX_NONE) return .55 * FMath::Clamp(Part, 0., 1.6) + .45 * Ease(Part);       // nor does it stand still when it lasts a little longer than it should
+    return Shot.Kind == EKind::Path ? .55 * FMath::Clamp(Part, 0., 1.) + .45 * Ease(Part) : Ease(Part);
+}
 
 FVector Place(const FShot& Shot, const FVector& Base, double Yaw, double Part)
 {
@@ -113,6 +119,8 @@ bool Gutter(const FVector& From, const FVector& Aside, double Nearest, double Fa
 }
 }
 
+bool PalmShots::Kerbside(const FVector& From, const FVector& Aside, double Nearest, double Farthest, FVector& Out) { return Gutter(From, Aside, Nearest, Farthest, Out); }
+
 FVector PalmShots::FSubject::Soon(double In, double* OutYaw) const
 {
     const double Pace = bCar && CVarCalm.GetValueOnGameThread() != 0 ? Turning : 0., Whole = FMath::Clamp(Pace * In, -80., 80.);      // no corner has more
@@ -126,7 +134,7 @@ FVector PalmShots::FSubject::Soon(double In, double* OutYaw) const
 
 bool PalmShots::FPlan::Worth() const { return Best > 1.8f || CVarCalm.GetValueOnGameThread() == 0; }
 
-const TCHAR* PalmShots::Name(EKind Kind) { return Kind == EKind::Count ? TEXT("own") : int32(Kind) < UE_ARRAY_COUNT(Names) ? Names[int32(Kind)] : TEXT("new"); }
+const TCHAR* PalmShots::Name(EKind Kind) { return Kind < EKind::Count ? Names[int32(Kind)] : TEXT("own"); }
 
 PalmShots::EKind PalmShots::Named(const FString& Word)
 {
@@ -252,15 +260,18 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
     const AActor* const Who = Him.Who.Get();
     if (!Who) return Plan.bReady = true;
     const UWorld& World = *Who->GetWorld();
-    const FCollisionQueryParams Query = Without(Who);
+    FCollisionQueryParams Query = Without(Who);
+    const bool bStays = Plan.bCuts && (Him.bTalks || Him.bBoards);          // where he goes now says nothing about where he will be
+    if (const AActor* const With = Plan.bCuts ? Him.With.Get() : nullptr) Query.AddIgnoredActor(With);
     const auto Next = [&Plan] { ++Plan.At; Plan.Sample = Plan.Blocked = 0; Plan.Score = 0.f; };
     while (!Plan.bReady && Rays > 0)
     {
         if (Plan.At >= Plan.Tries.Num()) { Plan.bReady = true; break; }
         FShot& Shot = Plan.Tries[Plan.At];
+        if (Plan.bCuts && Plan.Sample == 0 && Plan.Best > Shot.Prior + (Plan.bHurry ? 4.5f : CutsMost)) { Plan.bReady = true; break; }       // they go by their promise: none that is left can be better
         FHitResult Hit;
         double Yaw = Him.Yaw;
-        const FVector Then = Him.Soon(Plan.Lead, &Yaw), Up = Him.Heart() - Him.At;
+        const FVector Then = bStays ? Him.At : Him.Soon(Plan.Lead, &Yaw), Up = Him.Heart() - Him.At;
         if (Plan.Sample == 0)
         {
             ++Plan.Sample;
@@ -269,7 +280,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             --Rays;
             const FVector P = Shot.From;
             const double Floor = Him.At.Z - Him.Drop;
-            if (!World.LineTraceSingleByObjectType(Hit, FVector(P.X, P.Y, Floor + 400.), FVector(P.X, P.Y, Floor - 400.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)
+            if (!World.LineTraceSingleByObjectType(Hit, FVector(P.X, P.Y, bStays ? P.Z : Floor + 400.), FVector(P.X, P.Y, Floor - 400.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)
                 || FMath::Abs(Hit.ImpactPoint.Z - Floor) > 200.) { Next(); continue; }
             Shot.From.Z = Shot.To.Z = P.Z - Floor + Hit.ImpactPoint.Z;
             continue;
@@ -280,10 +291,13 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             ++Plan.Sample;
             // How long until he is past a camera that stands; one that goes along is with him all the time.
             const FVector Way = Him.Going.GetSafeNormal2D();
-            const double Speed = Him.Going.Size2D(), Until = Shot.bWorld && Speed > 1. ? FMath::Clamp(FVector::DotProduct(Shot.From - Then, Way) / Speed, 0., double(Shot.Seconds)) : double(Shot.Seconds);
+            const double Speed = bStays ? 0. : Him.Going.Size2D();
+            double Until = Shot.bWorld && Speed > 1. ? FMath::Clamp(FVector::DotProduct(Shot.From - Then, Way) / Speed, 0., double(Shot.Seconds)) : double(Shot.Seconds);
+            if (Plan.bCuts) Until = FMath::Min(Until, 4.);                  // beyond that he goes another way, or not at all
             double Faces = Yaw;
-            const FVector Base = Him.Soon(Plan.Lead + Until * Part, &Faces), Eye = Place(Shot, Base, Faces, Part);
-            if (Clear(World, Query, Eye, Base + Up, Shot.bWorld ? 40.f : 25.f, Him.Going, Plan.Lead + Until * Part, Rays, Plan.By)) continue;
+            const FVector Base = bStays ? Him.At : Him.Soon(Plan.Lead + Until * Part, &Faces), Eye = Place(Shot, Base, Faces, Part);
+            const FVector Sees = Shot.Mix > .75f || (Shot.Mix > .25f && Plan.Sample % 2) ? Him.Mate : Base + Up;     // of two of them both, one after the other
+            if (Clear(World, Query, Eye, Sees, Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By)) continue;
             if (++Plan.Blocked > 1 || Plan.Sample == 2) Next();         // it must at least begin well
             continue;
         }
@@ -293,6 +307,23 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         Behind.Z = FMath::Max(Behind.Z, .02);
         float Score = Plan.Score + 5.f - Plan.Blocked + FMath::FRandRange(0.f, 1.6f);
         if (World.LineTraceSingleByChannel(Hit, Base, Base + Behind * 6000., ECC_Visibility, Query)) Score += 2.f;     // a street behind him, and not only sky
+        if (Plan.bCuts)
+        {
+            Score += Shot.Prior;
+            // Right before the lens there should be nothing: to the left, to the right and below.
+            const FVector Goal = Shot.Mix > 0.f ? FMath::Lerp(Base, Him.Mate, double(Shot.Mix)) : Base, Looks = (Goal - Eye).GetSafeNormal();
+            for (const double Aside : {-20., 20., 0.})
+            {
+                --Rays;
+                const FVector To = Aside != 0. ? Looks.RotateAngleAxis(Aside, FVector::UpVector) : (Looks - FVector(0., 0., .2)).GetSafeNormal();
+                if (World.LineTraceSingleByChannel(Hit, Eye, Eye + To * FMath::Min(180., FVector::Dist(Eye, Goal) * .6), ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) Score -= 1.8f;
+            }
+            if (CVarSay.GetValueOnGameThread() != 0) UE_LOG(LogPalmShots, Display, TEXT("PALM_SHOT tried %s score=%.1f blocked=%d m=%.1f prior=%.1f size=%d"), Name(Shot.Kind), Score, Plan.Blocked, FVector::Dist(Eye, Base) * .01, Shot.Prior, Shot.Size);
+            if (Score > Plan.Best) { Plan.Spare = Plan.Chosen; Plan.SpareIs = Plan.Best; Plan.Best = Score; Plan.Chosen = Shot; }
+            else if (Score > Plan.SpareIs) { Plan.Spare = Shot; Plan.SpareIs = Score; }
+            Next();
+            continue;
+        }
         const FVector Way = Him.Going.GetSafeNormal2D(), From = (Eye - Base).GetSafeNormal2D();
         if (!Before.Way.IsZero() && FVector::DotProduct(From, Before.Way) > .866) Score -= 4.f;                         // nearly the same place looks like a mistake
         if (Shot.Kind == Before.Last || Shot.Kind == Before.Earlier) Score -= 3.f;
@@ -318,6 +349,35 @@ void PalmShots::FRig::Begin(const FShot& Shot, const FSubject& Him)
     High = Him.At.Z;
 }
 
+void PalmShots::FRig::Hands(const FSubject& Him)
+{
+    Yaw = Him.Yaw;
+    High = Him.At.Z;
+    Lead = FVector::ZeroVector;
+    Gliding = 1.;
+    Unseen = Tight = 0.;
+    Blocked = 0;
+    if (Its.bWorld) return;
+    // It went along with him; from here on it stands and looks after him.
+    Its.bWorld = true;
+    Its.From = Its.To = Stood;
+    Its.LookFrom = Its.LookTo = FVector::ZeroVector;
+    Its.Ahead = 0.f;
+    Its.FovFrom = Its.FovTo = Fov;
+}
+
+// Before it happens: in half a second something will be between them, and still a moment later, so it is no mast that goes by. Who drives away until then does not count.
+bool PalmShots::FRig::Sees(const FSubject& Him, const UWorld& World, const FCollisionQueryParams& Query, const FVector& Up, double In) const
+{
+    double Then = Yaw;
+    const FVector Next = Him.Soon(In, &Then), Base(Next.X, Next.Y, High + Next.Z - Him.At.Z);
+    const FVector Eye = Place(Its, Base, Yaw + FMath::FindDeltaAngleDegrees(Him.Yaw, Then), (Clock + In - Its.Rest) / FMath::Max(.1f, Its.Seconds));
+    FHitResult Hit;
+    if (!World.LineTraceSingleByChannel(Hit, Eye, Base + Up, ECC_Visibility, Query) || Cast<ACharacter>(Hit.GetActor())) return true;
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Hit.GetActor());
+    return Car && Speed(*Car).SizeSquared2D() > 1.e4;
+}
+
 const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov)
 {
     const AActor* const Who = Him.Who.Get();
@@ -335,8 +395,11 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     if (FMath::Abs(Him.At.Z - High) > 200.) High = Him.At.Z;
     const FVector Base(Him.At.X, Him.At.Y, High), Heart = Base + (Him.Heart() - Him.At);
     FVector At = Place(Its, Base, Yaw, Part);
-    const FCollisionQueryParams Query = Without(Who);
+    FCollisionQueryParams Query = Without(Who);
     FHitResult Hit;
+    const bool bTwo = bCutting && Its.Mix > 0.f && !Him.Mate.IsZero();
+    if (const AActor* const With = bTwo ? Him.With.Get() : nullptr) Query.AddIgnoredActor(With);
+    const FVector Goal = bTwo ? FMath::Lerp(Heart, Him.Mate, double(Its.Mix)) : Heart;
 
     if (!Its.bWorld)
     {
@@ -361,14 +424,14 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         Tight = Reach < .45 ? Tight + Step : 0.;
         Unseen = bPassing ? Unseen + Step : 0.;
         At = Heart + (At - Heart) * Reach;
-        if (Tight > .4) Over = TEXT("wall");
-        if (Unseen > (Long > 1200. && CVarCalm.GetValueOnGameThread() != 0 ? 1. : .6)) Over = TEXT("hidden");
+        if (Tight > .4 && Its.Kind != EKind::Trail) Over = TEXT("wall");                        // the one behind him is there for the places where nothing else has room
+        if (Unseen > (Long > 1200. && CVarCalm.GetValueOnGameThread() != 0 ? 1. : .6) && Its.Kind != EKind::Trail) Over = TEXT("hidden");
     }
     else
     {
         if (Its.Kind != EKind::Path && Frame % 3 == 1)
         {
-            const bool bBlocked = World.LineTraceSingleByChannel(Hit, At, Heart, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
+            const bool bBlocked = World.LineTraceSingleByChannel(Hit, At, Goal, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
             bPassing = bBlocked && Cast<APalmVehicle>(Hit.GetActor());
             Unseen = bBlocked ? Unseen + 3. * Step : 0.;
         }
@@ -378,13 +441,33 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             const double Past = FVector::DotProduct(Him.At - At, Him.Going.GetSafeNormal2D());
             if (Past > (Its.Kind == EKind::Tele ? 200. : Him.bCar ? 2200. : 600.)) Over = TEXT("passed");
         }
-        if (Its.Kind != EKind::Path && FVector::DistSquared(Him.At, At) > FMath::Square(11000.)) Over = TEXT("far");
+        if (Its.Kind != EKind::Path && FVector::DistSquared(Him.At, At) > FMath::Square(bCutting && !Its.bFits ? 3000. : 11000.)) Over = TEXT("far");
     }
-    if (Clock >= Its.Seconds + Its.Rest && !Over) Over = TEXT("time");
+    if (Unseen > 0. || bPassing) Behind += Step;
+    if (bCutting && !bFirst && Its.Kind != EKind::Path)
+    {
+        if (Frame % 4 == 2 && Him.Moves() && !bTwo && Its.Kind != EKind::Mount && Its.Kind != EKind::Trail)
+        {
+            Blocked = Sees(Him, World, Query, Heart - Base, .45) || Sees(Him, World, Query, Heart - Base, .7) ? 0 : Blocked + 1;
+            if (Blocked > 1 && !Over) Over = TEXT("ahead");
+        }
+        // One point of the picture a frame: is there something right before the lens?
+        static constexpr double Across[] = {-.6, .6, 0., -.6, .6, 0., -.25, .25}, Upwards[] = {.55, .55, .6, -.55, -.55, -.6, 0., 0.};
+        const int32 Point = Frame % 8;
+        const double Broad = FMath::Tan(FMath::DegreesToRadians(Fov * .5));
+        const FVector To = FRotator(Aim.Pitch, Aim.Yaw, 0.).RotateVector(FVector(1., Across[Point] * Broad, Upwards[Point] * Broad / 2.39)).GetSafeNormal();
+        const bool bClose = World.LineTraceSingleByChannel(Hit, At, At + To * FMath::Min(170., Away * .6), ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor());
+        Close = bClose ? Close | (1u << Point) : Close & ~(1u << Point);
+        const bool bCrowded = FMath::CountBits(uint64(Close)) >= 4;
+        if (bCrowded) Before += Step;
+        Crowd = bCrowded ? Crowd + Step : 0.;
+        if (Crowd > .25 && !Over && Its.Kind != EKind::Trail) Over = TEXT("near");
+    }
+    if (Clock >= Its.Seconds + Its.Rest + More && !Over) Over = TEXT("time");
 
     // The lens.
-    Away = FMath::Max(50., FVector::Dist(At, Heart));
-    const float Fits = Its.bFits ? FMath::Clamp(Wide(Away, Him.bCar), Its.FovFrom, Its.FovTo) : float(FMath::Lerp(double(Its.FovFrom), double(Its.FovTo), Along(Its, Part)));
+    Away = FMath::Max(50., FVector::Dist(At, Goal));
+    const float Fits = Its.bFits ? FMath::Clamp(Wide(Away / Its.Fill, Him.bCar), Its.FovFrom, Its.FovTo) : float(FMath::Lerp(double(Its.FovFrom), double(Its.FovTo), Along(Its, Part)));
     Fov = bFirst || !Its.bFits ? Fits : float(Fov + (Fits - Fov) * Follow(Its.Kind == EKind::Tele ? 1.4 : .45));
 
     // Not at the middle of him: there is more room before him than behind. For one who comes straight at the camera it makes no difference.
@@ -393,6 +476,12 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
     {
         To = FMath::Lerp(Its.LookFrom, Its.LookTo, Along(Its, Part));
         Away = FMath::Max(50., FVector::Dist(At, To));
+    }
+    else if (bTwo)
+    {
+        // Room before a face, on the side of the other one.
+        const FVector Other = (Its.Mix > .5f ? Heart - Him.Mate : Him.Mate - Heart).GetSafeNormal2D();
+        To = Goal + Other * FMath::Abs(Its.Mix - .5) * .36 * Away * FMath::Tan(FMath::DegreesToRadians(Fov * .5)) + FVector(0., 0., FMath::Lerp(Its.LookFrom.Z, Its.LookTo.Z, Along(Its, Part)));
     }
     else if (!Its.LookFrom.IsZero()) To = Base + Turned(Yaw, FMath::Lerp(Its.LookFrom, Its.LookTo, Along(Its, Part)));
     else if (Its.Ahead > 0.f) To = Heart + Turned(Yaw, FVector(Its.Ahead, 0., 0.));
@@ -403,8 +492,9 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         To = Heart + Lead;
     }
     const FRotator Want = (To - At).Rotation();
-    Aim = bFirst ? Want : Aim + (Want - Aim).GetNormalized() * (Its.bWorld ? Follow(.05) : 1.);
-    OutAt = At;
+    Aim = bFirst ? Want : Aim + (Want - Aim).GetNormalized() * (Its.bWorld ? Follow(.05 + .45 * Gliding) : 1.);
+    Gliding = FMath::Max(0., Gliding - Step / 1.3);
+    OutAt = Stood = At;
     OutWay = FRotator(Aim.Pitch, FRotator::NormalizeAxis(Aim.Yaw), 0.);
     OutFov = Fov;
     return Over;

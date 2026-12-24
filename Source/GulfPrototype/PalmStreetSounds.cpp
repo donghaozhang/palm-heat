@@ -291,7 +291,7 @@ bool UPalmStreetSounds::FarSiren()
     if (Near.ContainsByPredicate([](const UAudioComponent* Each) { return Each->IsPlaying(); })) return false;
     if (!Afar.IsValid()) Afar = Hang(Its, .15f);
     AfarFrom = Time;
-    AfarUntil = Time + FMath::FRandRange(11., 17.);
+    AfarUntil = AfarLast = Time + FMath::FRandRange(11., 17.);
     AfarTurn = FMath::FRandRange(0.f, 360.f);
     AfarBy = (FMath::RandBool() ? 1.f : -1.f) * FMath::FRandRange(35.f, 80.f);
     return true;
@@ -306,7 +306,7 @@ void UPalmStreetSounds::Wail(double Time)
     if (Part >= 1.f || PalmCity::QuietFor(this) < 1.) { AfarUntil = 0.; Voice->FadeOut(.4f, 0.f); return; }
     const float Swell = FMath::Sin(UE_PI * FMath::Clamp(Part, 0.f, 1.f));
     Voice->SetWorldLocation(Ear + 3000. * FVector::ForwardVector.RotateAngleAxis(AfarTurn + AfarBy * Part, FVector::UpVector));
-    Voice->SetVolumeMultiplier(FMath::Max(.001f, .06f * Swell * Swell * PalmSettings::Ambience()));
+    Voice->SetVolumeMultiplier(FMath::Max(.001f, .15f * Swell * Swell * PalmSettings::Ambience()));
     Voice->SetPitchMultiplier(FMath::Lerp(1.02f, .95f, FMath::SmoothStep(.35f, .65f, Part)));
     Voice->SetLowPassFilterEnabled(true);
     Voice->SetLowPassFilterFrequency(FMath::Lerp(700.f, 1500.f, Swell));
@@ -485,7 +485,7 @@ void UPalmStreetSounds::Chance(double Time)
     if (CVarEvents.GetValueOnGameThread() == 0 || State.bSlow || PalmCity::QuietFor(this) < 20. || Ear.Z > 6000.) return;
     const bool bNight = PalmCity::IsNight(this), bWet = State.Rain > .4f;
     static const TCHAR* const Names[] = {TEXT("horn"), TEXT("bus"), TEXT("dog"), TEXT("laugh"), TEXT("bell"), TEXT("boat"), TEXT("game"), TEXT("siren")};
-    const float Weights[] = {3.f, bNight ? 1.f : 1.6f, bNight ? 1.6f : .5f, bWet ? 0.f : bNight ? 3.f : 1.2f, bWet || bNight ? 0.f : 1.4f, bWet || bNight ? 0.f : 2.f, bWet || bNight ? 0.f : 2.5f, bNight ? 1.8f : .5f};
+    const float Weights[] = {3.f, bNight ? 1.f : 1.6f, bNight ? 1.6f : .5f, bWet ? 0.f : bNight ? 3.f : 1.2f, bWet || bNight ? 0.f : 1.4f, bWet || bNight ? 0.f : 2.f, bWet || bNight ? 0.f : 2.5f, Time < AfarLast + 80. ? 0.f : bNight ? 1.8f : .5f};
     static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Weights));
     for (int32 Try = 0; Try < 3; ++Try)
     {

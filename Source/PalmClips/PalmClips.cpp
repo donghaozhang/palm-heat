@@ -30,9 +30,9 @@ namespace
 int32 GClips = 1, GHigh = 1080, GRate = 30, GRoom = 3000;
 float GMegabits = 10.f, GBefore = 9.f;
 FAutoConsoleVariableRef CClips(TEXT("palm.Clips"), GClips, TEXT("Films of what happens: 1 keeps the last seconds in memory and writes a small file when something does. 0: off."));
-FAutoConsoleVariableRef CHigh(TEXT("palm.Clips.High"), GHigh, TEXT("Lines of the pictures in the films, at most what the window has. Takes effect with the next palm.Clips 1."));
-FAutoConsoleVariableRef CRate(TEXT("palm.Clips.Rate"), GRate, TEXT("Pictures a second in the films. Takes effect with the next palm.Clips 1."));
-FAutoConsoleVariableRef CMegabits(TEXT("palm.Clips.Megabits"), GMegabits, TEXT("Megabits a second in the films. Takes effect with the next palm.Clips 1."));
+FAutoConsoleVariableRef CHigh(TEXT("palm.Clips.High"), GHigh, TEXT("Lines of the pictures in the films, at most what the window has. A change empties the memory of the last seconds."));
+FAutoConsoleVariableRef CRate(TEXT("palm.Clips.Rate"), GRate, TEXT("Pictures a second in the films. A change empties the memory of the last seconds."));
+FAutoConsoleVariableRef CMegabits(TEXT("palm.Clips.Megabits"), GMegabits, TEXT("Megabits a second in the films. A change empties the memory of the last seconds."));
 FAutoConsoleVariableRef CBefore(TEXT("palm.Clips.Before"), GBefore, TEXT("Seconds a film begins before what it is about."));
 FAutoConsoleVariableRef CRoom(TEXT("palm.Clips.Room"), GRoom, TEXT("Megabytes the films may take on the disk; then the oldest go. What the player asked for stays."));
 
@@ -45,6 +45,7 @@ double Clock() { return FApp::GetCurrentTime(); }
 struct FClips
 {
     TUniquePtr<FPalmFilm> Film;
+    FPalmFilmLook Made;                 // as it was asked for
     FTSTicker::FDelegateHandle OnTick;
     FDelegateHandle OnFrame, OnExit;
     bool bPlays = false;                // somebody plays: things that happen are filmed
@@ -90,7 +91,9 @@ bool FClips::Tick()
     UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport : nullptr;
     const TSharedPtr<SWindow> Window = Viewport && !GIsEditor ? Viewport->GetWindow() : nullptr;
     const bool bWant = Window && !IsEngineExitRequested() && ((GClips && bPlays) || bByName);
-    if (Film && !Film->IsBusy() && (!bWant || !Film->Fits()))
+    FPalmFilmLook Look;
+    Look.High = FMath::Clamp(GHigh, 240, 2160); Look.Rate = FMath::Clamp(GRate, 10, 60); Look.Megabits = FMath::Clamp(GMegabits, 1.f, 60.f); Look.Keep = GBefore + 2.f;
+    if (Film && !Film->IsBusy() && (!bWant || !Film->Fits() || !(Look == Made)))
     {
         UE_LOG(LogPalmClips, Display, TEXT("PALM_CLIPS off %s"), *Film->Describe());
         Film.Reset();
@@ -98,8 +101,7 @@ bool FClips::Tick()
     }
     if (!Film && bWant)
     {
-        FPalmFilmLook Look;
-        Look.High = FMath::Clamp(GHigh, 240, 2160); Look.Rate = FMath::Clamp(GRate, 10, 60); Look.Megabits = FMath::Clamp(GMegabits, 1.f, 60.f); Look.Keep = GBefore + 2.f;
+        Made = Look;
         Film = FPalmFilm::Make(Window.ToSharedRef(), Look);
         if (!Film) { GClips = 0; bByName = false; UE_LOG(LogPalmClips, Display, TEXT("PALM_CLIPS there is no way to film here")); return true; }
         Ended = Clock();

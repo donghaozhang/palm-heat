@@ -17,6 +17,7 @@
 #include "Engine/Level.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -29,6 +30,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #if WITH_EDITOR
 #include "TextureCompiler.h"
@@ -284,6 +286,11 @@ struct FLook
     TUniquePtr<FLookLive> Live;         // what the weather's clock has changed on the look that is on; gone with it
     bool bByName = false;               // somebody asked for a preset by name: the clock keeps its hands off
     float WetWalk = -1.f, WetDecal = -1.f;
+    // The film of water on the roads and walks: one plain picture for every step of it, and the pictures it stands in for.
+    struct FDryMap { TWeakObjectPtr<UMaterialInstanceDynamic> Of; FName Key; TWeakObjectPtr<UTexture> Was; };
+    TArray<FDryMap> DryMaps;
+    TArray<TStrongObjectPtr<UTexture2D>> Films;
+    int32 Film = 0;
     bool bAllowReference = false;
 };
 FLook GLook;
@@ -605,6 +612,9 @@ void PutBack(FLook& L, const TCHAR* Why, bool bSay)
     int32 Count = 0, Gone = 0;
     L.Live.Reset();
     L.WetWalk = L.WetDecal = -1.f;
+    L.DryMaps.Reset();
+    L.Films.Reset();
+    L.Film = 0;
     if (L.Reference)
     {
         L.Reference->Restore();
@@ -968,6 +978,48 @@ void FPalmBeachLook::Wet(UWorld& World, float Share, bool bGround)
             Ours->SetScalarParameterValue(TEXT("Detail Normal Intensity"), G.WalkNormal * FMath::Lerp(1.f, .5f, Walk));
         }
     }
+}
+
+// The materials of the ground have no number for how rough all of it is, but they read it from a picture (red rough, green metal, blue shade).
+// Eight plain ones, each smoother than the last, so that it does not jump from dry to wet.
+void FPalmBeachLook::Smooth(UWorld& World, float Share)
+{
+    constexpr int32 Steps = 8, Side = 4;
+    FLook& L = GLook;
+    if (L.World.Get() != &World || !L.bApplied || !L.Reference) return;
+    const int32 Film = FMath::RoundToInt32(FMath::Clamp(Share, 0.f, 1.f) * Steps);
+    if (Film == L.Film) return;
+    if (L.Films.Num() == 0)
+        for (int32 I = 0; I < Steps; ++I)
+        {
+            UTexture2D* Plain = UTexture2D::CreateTransient(Side, Side, PF_B8G8R8A8);
+            if (!Plain || !Plain->GetPlatformData() || Plain->GetPlatformData()->Mips.Num() == 0) { L.Films.Reset(); return; }
+            Plain->SRGB = false;
+            Plain->NeverStream = true;
+            const FColor Rough(uint8(255.f * FMath::Lerp(.6f, .12f, float(I) / (Steps - 1))), 0, 255, 255);
+            FTexture2DMipMap& Mip = Plain->GetPlatformData()->Mips[0];
+            if (FColor* Data = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE)))
+                for (int32 K = 0; K < Side * Side; ++K) Data[K] = Rough;
+            Mip.BulkData.Unlock();
+            Plain->UpdateResource();
+            L.Films.Emplace(Plain);
+        }
+    if (L.DryMaps.Num() == 0)
+        for (const auto& Pair : L.Reference->Ground.Ground)
+        {
+            UMaterialInstanceDynamic* Ours = Pair.Value.Get();
+            if (!Ours || !Pair.Key.IsValid() || Pair.Key->GetName() == TEXT("MI_Ocean")) continue;
+            for (const TCHAR* Key : {TEXT("RMAM"), TEXT("RMAM2"), TEXT("RMAM3")})
+            {
+                UTexture* Was = nullptr;
+                if (Ours->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(Key)), Was) && Was) L.DryMaps.Add({Ours, FName(Key), Was});
+            }
+        }
+    L.Film = Film;
+    for (const FLook::FDryMap& Each : L.DryMaps)
+        if (UMaterialInstanceDynamic* Ours = Each.Of.Get())
+            if (UTexture* Map = Film > 0 ? L.Films[Film - 1].Get() : Each.Was.Get()) Ours->SetTextureParameterValue(Each.Key, Map);
+    PalmCity::Did(TEXT("wet roads"), L.DryMaps.Num());
 }
 
 void FPalmBeachLook::Puddles(const UWorld* World, const FVector& Near, float Within, TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& Out)

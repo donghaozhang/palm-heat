@@ -803,6 +803,7 @@ void UPalmLife::Film(const FString& What)
     if (Camera.IsValid()) { if (PC->GetViewTarget() == Camera.Get()) PC->SetViewTarget(PC->GetPawn()); Camera->Destroy(); }
     Camera.Reset();
     Subject.Reset();
+    if (What == TEXT("off")) return;
     const double Now = World->GetTimeSeconds();
     const FVector Here = PC->GetPawn()->GetActorLocation();
     const bool bBench = What == TEXT("bench"), bTable = What == TEXT("cafe");

@@ -133,10 +133,13 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
     if (Grade > 0.f)
     {
         S.bOverride_ColorSaturationMidtones = S.bOverride_ColorContrastMidtones = S.bOverride_ColorContrastShadows = true;
-        S.bOverride_ColorGammaHighlights = S.bOverride_ColorGammaShadows = S.bOverride_VignetteIntensity = true;
-        S.ColorSaturationMidtones = FVector4(1., 1., 1., 1. + .1 * Grade);
-        S.ColorContrastMidtones = FVector4(1., 1., 1., 1. + .07 * Grade);
-        S.ColorContrastShadows = FVector4(1., 1., 1., 1. + .05 * Grade);
+        S.bOverride_ColorGammaHighlights = S.bOverride_ColorGammaShadows = S.bOverride_VignetteIntensity = S.bOverride_ColorOffsetShadows = true;
+        // By day the haze lies over the blacks, and they are put back where they belong; at night there is nothing to take away.
+        const double Day = 1. - FMath::Clamp(double(PalmCity::Dark(Lens)), 0., 1.);
+        S.ColorSaturationMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.1, .18, Day) * Grade);
+        S.ColorContrastMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.07, .2, Day) * Grade);
+        S.ColorContrastShadows = FVector4(1., 1., 1., 1. + FMath::Lerp(.05, .28, Day) * Grade);
+        S.ColorOffsetShadows = FVector4(0., 0., 0., -.016 * Day * FMath::Min(Grade, 1.5f));
         S.ColorGammaHighlights = FVector4(1. + .035 * Grade, 1., 1. - .045 * Grade, 1.);
         S.ColorGammaShadows = FVector4(1. - .03 * Grade, 1., 1. + .035 * Grade, 1.);
         S.VignetteIntensity = FMath::Lerp(.29f, .4f, FMath::Min(1.f, Grade));
@@ -148,9 +151,10 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
         S.VignetteIntensity = Lens->Look.Vignette;
         PostProcessBlendWeight = 1.f;
     }
-    if (Lens->Clock < Lens->IrisAt + Lens->IrisLasts && !FPalmWeaponWheel::Holds())        // the wheel has the light while it is open
+    const bool bIris = Lens->Clock < Lens->IrisAt + Lens->IrisLasts;
+    if ((bIris || (Lens->HasLook() && FMath::Abs(Lens->Gain - 1.f) > .004f)) && !FPalmWeaponWheel::Holds())        // the wheel has the light while it is open
     {
-        const float Gain = FMath::Lerp(Lens->IrisFrom, 1.f, Smooth((Lens->Clock - Lens->IrisAt) / Lens->IrisLasts));
+        const float Gain = (Lens->HasLook() ? Lens->Gain : 1.f) * (bIris ? FMath::Lerp(Lens->IrisFrom, 1.f, Smooth((Lens->Clock - Lens->IrisAt) / Lens->IrisLasts)) : 1.f);
         S.bOverride_ColorGain = true;
         S.ColorGain = FVector4(Gain, Gain, Gain, 1.);
         PostProcessBlendWeight = 1.f;
@@ -200,6 +204,7 @@ void UPalmLens::Wish(const FPalmLensLook& To)
     if (bNew)
     {
         Focus = To.FocusCm;
+        Gain = To.Gain;
         bSnap = true;
         const float Mm = To.FocusCm * .01f;
         if (To.FocusCm > 0.f && To.Blur > 0.f) UE_LOG(LogPalmLens, Display, TEXT("PALM_LENS focus on m=%.1f blur=%.4f hand=%.2f"), Mm, To.Blur, To.Hand);
@@ -309,6 +314,7 @@ void UPalmLens::Tick(float DeltaTime)
         Focus = FMath::Clamp(Glide, Focus / Most, Focus * Most);
     }
     else Focus = HasLook() ? Look.FocusCm : 0.f;
+    Gain += ((HasLook() ? FMath::Clamp(Look.Gain, .5f, 2.f) : 1.f) - Gain) * (1.f - FMath::Exp(-1.6f * Step));     // as an eye gets used to it
 
     // The modifier works only while there is something to do.
     bool bWork = bOn && (HasLook() || Clock < IrisAt + IrisLasts);

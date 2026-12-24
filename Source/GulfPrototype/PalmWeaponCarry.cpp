@@ -1,5 +1,6 @@
 #include "PalmWeaponCarry.h"
 #include "GulfCharacter.h"
+#include "PalmCrouchPose.h"
 #include "PalmWeaponFit.h"
 #include "TwoBoneIK.h"
 #include "AnimationRuntime.h"
@@ -195,7 +196,8 @@ namespace
         if (Ini.GetFloat(Section, TEXT("AirRise"), Number)) GCarryAirRise = FMath::Clamp(Number, 0.f, 5000.f);
         if (Ini.GetFloat(Section, TEXT("AirFall"), Number)) GCarryAirFall = FMath::Clamp(Number, 0.f, 5000.f);
         static const TCHAR* const Names[] = {TEXT("one"), TEXT("short"), TEXT("two"), TEXT("launcher"),
-            TEXT("sprint-one"), TEXT("sprint-short"), TEXT("sprint-two"), TEXT("sprint-launcher")};
+            TEXT("sprint-one"), TEXT("sprint-short"), TEXT("sprint-two"), TEXT("sprint-launcher"),
+            TEXT("crouch-one"), TEXT("crouch-short"), TEXT("crouch-two"), TEXT("crouch-launcher")};
         for (const TCHAR* Name : Names)
         {
             FString Text;
@@ -512,6 +514,7 @@ bool FPalmWeaponCarry::Tick(AGulfCharacter& Hero, float Dt, bool bSprinting, boo
         Id = bGrenade ? FString(TEXT("grenade")) : FString(GCarryIds[FMath::Clamp(Slot - 1, 0, 5)]);
         const FString Class(CarryClass(Id));
         Row = bSprint && GCarryRows.Contains(FString(TEXT("sprint-")) + Class) ? FString(TEXT("sprint-")) + Class : Class;
+        if (Hero.bIsCrouched && !bGrenade && FPalmCrouchPose::On() && GCarryRows.Contains(FString(TEXT("crouch-")) + Class)) Row = FString(TEXT("crouch-")) + Class;
     }
     const FCarryPose* Wanted = GCarryRows.Find(Row);
     const FCarryHand* Hand = GCarryHands.Find(Id);
@@ -524,7 +527,7 @@ bool FPalmWeaponCarry::Tick(AGulfCharacter& Hero, float Dt, bool bSprinting, boo
     const bool bAir = GCarryAirOff != 0 && bOffGround && (GCarry.bAir || Rise > double(GCarryAirRise) || -Rise > double(GCarryAirFall));
     if (GCarry.bAir && !bAir) GCarry.LandUntil = Now + double(GCarryLandHold);
     GCarry.bAir = bAir;
-    const bool bCrouch = GCarryCrouchOff != 0 && Hero.bIsCrouched;
+    const bool bCrouch = GCarryCrouchOff != 0 && Hero.bIsCrouched && !FPalmCrouchPose::On();        // bent over as the crouching clips are, no low hold fits
     const bool bLand = !bAir && Now < GCarry.LandUntil;
     const int32 Off = bCrouch ? 1 : bAir ? 2 : bLand ? 3 : 0;
     const bool bLow = bCarry && Off == 0;

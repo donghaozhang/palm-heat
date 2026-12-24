@@ -30,16 +30,16 @@ struct FMan
 {
     TWeakObjectPtr<APalmPed> Ped;
     TWeakObjectPtr<USkeletalMeshComponent> Worn;
-    EVisibilityBasedAnimTickOption WornWas = EVisibilityBasedAnimTickOption::AlwaysTickPose;
     double NotedAt = 0.;                // by the clock of the world
     double PosedAt = 0.;                // by the real one
+    double ShownAt = 0.;                // when he came into the picture, by the clock of the world
     float Dist = 0.f;                   // to the player
     int32 Every = 0;                    // frames from pose to pose; 0: not in our hands
     uint32 Slot = 0;                    // his turn among those who are due as often as he
     bool bSits = false, bStirs = false, bBusy = false;
     bool bNear = false;                 // in the picture, or about to be
     bool bShown = false;                // in the picture itself
-    bool bBehind = false;               // though something stands before him: nothing of him has been drawn for a while
+    bool bBehind = false;               // though something stands before him: nothing of him has been drawn for a while. Whoever the traced reflections show, to 38 metres or so, always counts as drawn
     bool bHeld = false;                 // his clothes wait for him
     bool bCoarse = false;               // and are of a simpler cut
 };
@@ -99,17 +99,11 @@ void Hold(FMan& Man, bool bHold)
     if (!Worn || !Ped) { Man.bHeld = false; return; }
     if (bHold)
     {
-        if (!Man.bHeld)
-        {
-            Man.WornWas = Worn->VisibilityBasedAnimTickOption;
-            Worn->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;       // or new bones are not sent on while he is out of the picture
-            Man.bHeld = true;
-        }
+        Man.bHeld = true;
         if (Worn->IsComponentTickEnabled()) Worn->SetComponentTickEnabled(false);
     }
     else if (Man.bHeld)
     {
-        Worn->VisibilityBasedAnimTickOption = Man.WornWas;
         Worn->SetComponentTickEnabled(Ped->GetMesh()->IsComponentTickEnabled());        // not if the crowd has put him away
         Man.bHeld = false;
     }
@@ -255,15 +249,18 @@ void Pass(UWorld* World, ELevelTick Kind, float)
         Man.bNear = bShown || Eye.Sees(At, Margin) || (!Soon.IsNearlyZero(5.) && Ahead.Sees(At, Margin));
         Street.Seen += bShown ? 1 : 0;
         if (bShown && !Man.bShown && Man.Every > 1) Street.LateMost = FMath::Max(Street.LateMost, (Real - Man.PosedAt - World->DeltaRealTimeSeconds) * 1000.);
+        if (bShown && !Man.bShown) Man.ShownAt = Clock;         // who has just come in was not drawn before, and yet nothing hides him
         Man.bShown = bShown;
         const bool bWasBehind = Man.bBehind;
-        Man.bBehind = Man.bNear && Man.Worn.IsValid() && Clock - Man.Worn->GetLastRenderTimeOnScreen() > .4;
+        Man.bBehind = bShown && Man.Worn.IsValid() && Clock - FMath::Max(Man.ShownAt, double(Man.Worn->GetLastRenderTimeOnScreen())) > .4;
         Street.Behind += bShown && Man.bBehind ? 1 : 0;
 
         const bool bStill = !Man.bBusy && !Man.bStirs && (Man.bSits || Ped->GetVelocity().SizeSquared() < 25.);
         const int32 Every = EveryFor(Man, bStill, True * float(Zoom), True, Near);
         const USkeletalMesh* const Clothes = Man.Worn.IsValid() ? Man.Worn->GetSkeletalMeshAsset() : nullptr;
         Hold(Man, !(Man.bNear && Every == 1 && Clothes && Clothes->HasActiveClothingAssets()));         // cloth that swings needs its own tick
+        if (Man.bHeld)      // his clothes would find this out in their own tick: without it new bones are not sent on. Nobody needs them of one who has no picture, no reflection and no shadow
+            Man.Worn->bRecentlyRendered = !Ped->IsHidden() && (Man.bNear || Man.Worn->bVisibleInRayTracing || Clock - Man.Worn->GetLastRenderTime() < 1.);
 
         const bool bWake = Man.Every == 0 || (Man.bNear && (!bWasNear || bCut || (bWasBehind && !Man.bBehind)));
         if (Every == 1)

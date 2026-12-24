@@ -45,7 +45,17 @@ public:
     bool IsLent(int32 Seat) const;
     void GiveBack(int32 Seat);
 
+    /** For UPalmFear. He runs into the nearest house whose door is not towards the danger, and stays there until it is quiet. False: there is none, or no free way to it. */
+    bool Shelter(APalmPed& Ped, const FVector& Danger);
+    bool IsSheltered(const APalmPed& Ped) const;        // in a house, or on the run into one
+    /** The chair he ran away from, so long as nobody else has it; and to sit down there again, from close by. */
+    bool HasLeftSeat(const APalmPed& Ped, FVector& OutAt) const;
+    bool SitAgain(APalmPed& Ped);
+    /** Who walks with him; OutLeads: he goes ahead of the other. */
+    APalmPed* MateOf(const APalmPed& Ped, bool& bOutLeads) const;
+
 private:
+    friend class UPalmFear;
     enum class EStage : uint8 { Comes, Sinks, Sits, Rises };
     enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks, Calls };       // beside those who sit: PalmLifeStreet.cpp, PalmLifeDoors.cpp
     struct FSeat
@@ -76,6 +86,9 @@ private:
         FWing Wings[2];
         FVector At = FVector::ZeroVector, Out = FVector::ForwardVector;
         double Deep = 0.;                       // so far in one can stand
+        TArray<FVector, TInlineAllocator<6>> Spots;     // and the places in the room to which one can go on from there, those the street does not see first
+        int32 Unseen = 0;                       // so many of them are of that kind
+        bool bLooked = false;                   // for them
         uint8 Known = 0;                        // as of a chair
         bool bMoves = false;
         TArray<TWeakObjectPtr<UPrimitiveComponent>, TInlineAllocator<4>> Frame;     // it reaches into the way for the physics, though not for the eye: the player finds that door shut
@@ -87,6 +100,9 @@ private:
         uint8 Step = 0;                         // to the door, through it, on into the room, in the room
         bool bOut = false, bLoose = false;      // bLoose: the door is no obstacle for him just now
         double Until = 0.;
+        bool bFlees = false;                    // from a bang
+        int32 Spot = INDEX_NONE;                // of the room, and when he goes to another
+        double NextSpot = 0.;
     };
     enum class EScene : uint8 { Door, Talk, Music };
     struct FPlace
@@ -128,6 +144,7 @@ private:
         EJob Job = EJob::None;
         bool bJogs = false, bFar = false, bRays = true, bMoved = false;
         double Until = 0., SwerveUntil = 0., NotDuck = 0.;
+        int32 Left = INDEX_NONE;                // the chair from which he ran away
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
     struct FGuest
@@ -232,6 +249,10 @@ private:
     int32 DoorsSeen = 0, CallNo = 0, WentIn = 0, CameOut = 0;
     void FindEntries();
     bool Check(FEntry& Entry) const;
+    void LookInside(FEntry& Entry) const;
+    bool ThroughGlass(const FVector& From, const FVector& To, FCollisionQueryParams& Query) const;
+    bool Unseen(const FVector& Body) const;
+    bool InRoom(FCall& Call, const FEntry& Entry, FMan& Man, double Now);
     int32 EntryNear(const FVector& At, double Least, double Most, uint32 Dice, const TArray<int32, TInlineAllocator<8>>& Not) const;
     void Hold(FEntry& Entry, const FVector& Lane, const FVector& Goes, double Seconds);
     void HandsOn(const ACharacter& Who, double Now);

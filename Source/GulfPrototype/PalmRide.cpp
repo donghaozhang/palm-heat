@@ -1,6 +1,7 @@
 #include "PalmRide.h"
 
 #include "PalmRideSpring.h"
+#include "PalmSkid.h"
 #include "PalmVehicle.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
@@ -15,7 +16,8 @@ namespace PalmRide
 {
 int32 GOn = 1, GSlide = 1, GBumps = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
-    TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."), ECVF_Default);
+    TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
+    FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
 FAutoConsoleVariableRef CVarSlide(TEXT("palm.Ride.Slide"), GSlide,
     TEXT("1 = with the hand brake on the tail of the player's car comes round and is caught; 0 = the car spins on the spot. Counts only while palm.Ride is 1."), ECVF_Default);
 FAutoConsoleVariableRef CVarBumps(TEXT("palm.Ride.Bumps"), GBumps,
@@ -130,6 +132,7 @@ struct FPalmRideState
     bool bLaid = false;                     // it stands on its springs
     bool bFlat = false;
     bool bDraw = true, bDrawnStill = false;
+    bool bSports = false, bLocked = false;
     PalmRide::FTold Told;
 };
 
@@ -156,6 +159,7 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
     const bool bPolice = V.bPatrolUnit || V.ModelId.StartsWith(TEXT("Police"));
     const EBuild Build = V.Road.TopSpeed >= 3400.f && !bPolice ? EBuild::Sports : V.Road.MassKg > 4500.f ? EBuild::Heavy : bPolice ? EBuild::Police : EBuild::Plain;
     S.Tune = FPalmRideTune::Of(Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
+    S.bSports = Build == EBuild::Sports;
     S.Level = PalmRide::LevelOf(V, V.Driver != nullptr);
     S.Blind = uint8(V.GetUniqueID() & 3);
 
@@ -349,6 +353,28 @@ void FPalmRide::Wheels(APalmVehicle& V)
         const FVector Misalignment(0, -Side * Wheel.Damage * 5.f, -Wheel.Damage * 4.f);
         V.Parts[Wheel.Part]->SetRelativeLocationAndRotation(Frame.InverseTransformPosition(Hub + FVector(0, 0, Hangs)) + Misalignment, Against * Spin);
     }
+    if (S->Level == 0) Rub(V, *S, Dt);
+}
+
+void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
+{
+    const auto& R = V.Road;
+    const float Fast = float(R.Velocity.Size2D()), U = float(FVector::DotProduct(R.Velocity, V.GetActorForwardVector()));
+    // As the tyres squeal (PalmCarSound), so they smoke: the rear ones under the hand brake and when the tail comes round, the front ones in a hard stop.
+    S.bLocked = R.LongAcceleration * FMath::Sign(U) < -700.f && Fast > (S.bLocked ? 300.f : 900.f);
+    const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
+    float Rear = Fast < 250.f ? 0.f : FMath::Max(FMath::Clamp((Aside - 220.f) / 450.f, 0.f, 1.f), R.Handbrake > .5f ? .8f : 0.f);
+    if (S.bSports && V.Throttle > .85f && U > 20.f && U < 420.f && R.LongAcceleration > 420.f) Rear = FMath::Max(Rear, .5f);        // more power than grip
+    const float Front = S.bLocked ? .45f : 0.f;
+    if (Rear <= 0.f && Front <= 0.f) return;
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const auto& Wheel = V.RoadWheels[I];
+        const float Slip = Wheel.Rest.X > 0. ? Front : Rear;
+        if (Slip <= 0.f || Wheel.SupportNormal.Z < .8f) continue;
+        const FVector Hub = V.GetActorTransform().TransformPosition(Wheel.Rest - FVector(0, 0, V.GroundOffset));
+        FPalmSkid::Wheel(V, I, FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z), Wheel.SupportNormal, R.Velocity, Slip, Dt);
+    }
 }
 
 void FPalmRide::Off(APalmVehicle& V)
@@ -390,7 +416,9 @@ bool FPalmRide::Settled(const APalmVehicle& V)
 
 void FPalmRide::Started(APalmVehicle& V)
 {
-    if (On(V)) Of(V).Shake = 1.f;
+    if (!On(V)) return;
+    Of(V).Shake = 1.f;
+    FPalmSkid::Ready(V.GetWorld());
 }
 
 void FPalmRide::Tell(const APalmVehicle& V, FPalmRideState& S, float Dt, float Along, float Across)

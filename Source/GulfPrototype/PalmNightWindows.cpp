@@ -132,7 +132,7 @@ int32 UPalmNightWindows::Pick(const FSource& From, const UStaticMeshComponent& P
         if (From.Way == Climbs) return From.First + (FMath::FloorToInt32(At.Z / Storey) % Phases + Phases) % Phases;
         return From.First + int32(Hash(At, 4) * Phases) % Phases;
     }
-    if (From.Kind == EKind::Homes && Curtains.Num() && Hash(At, 1) < .36f)
+    if (From.Kind == EKind::Homes && Curtains.Num() && Hash(At, 1) < .45f)
     {
         // The curtain's paint decides by the place of the window whether there is light behind it. Only where there is does it get a colour.
         float Scale = 0.f;

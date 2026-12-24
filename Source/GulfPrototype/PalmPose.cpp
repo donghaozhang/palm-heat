@@ -32,7 +32,7 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("crossed"),   3.f,   0.f, {15.f, -13.f, -16.f, 35.f},  {20.f, -5.f, -20.f, 35.f}},
     {TEXT("hips"),      2.f,   0.f, {-2.f, 21.f, 8.f, 30.f},     {-2.f, 21.f, 8.f, 30.f}},     // from the hip
     {TEXT("clap"),      0.f,   0.f, {30.f, 4.f, 0.f, 0.f},       {30.f, 4.f, 0.f, 0.f}},
-    {TEXT("guitar"),    0.f,  -7.f, {14.f, 42.f, 0.f, -35.f},    {21.f, 9.f, -24.f, 20.f}},
+    {TEXT("guitar"),    0.f,  -7.f, {14.f, 42.f, -8.5f, -35.f},  {24.5f, 9.f, -24.f, 20.f}},
     {TEXT("sway"),      0.f,   0.f, {20.f, 20.f, -14.f, 0.f},    {20.f, 20.f, -14.f, 0.f}},
     {TEXT("tray"),      0.f,   0.f, {},                          {10.f, 35.f, 5.f, -60.f}},
     {TEXT("umbrella"),  0.f,   0.f, {},                          {22.f, 9.f, -6.f, 0.f}},
@@ -345,7 +345,8 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     }
     case EPalmPose::Guitar:
         Right.Z += 5. * FMath::Sin(T * 2. * UE_DOUBLE_PI * 2.4);
-        Left.X += 5. * FMath::SmoothStep(.35, .65, FMath::Frac(T * .3) < .5 ? FMath::Frac(T * .3) * 2. : 2. - FMath::Frac(T * .3) * 2.);
+        Left += FVector(5., 0., 2.6) * FMath::SmoothStep(.35, .65, FMath::Frac(T * .3) < .5 ? FMath::Frac(T * .3) * 2. : 2. - FMath::Frac(T * .3) * 2.);       // up the neck, which rises
+        ElbowR = FVector(-1., -.15, -.45);      // over the edge of the guitar, not through it
         break;
     case EPalmPose::Sway:
         Left.Z += 4. * FMath::Sin(T * UE_DOUBLE_PI * 1.7);

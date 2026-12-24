@@ -134,7 +134,9 @@ struct FLookLive
     float Share = -1.f, Cloud = -1.f;
     float Daylight = 1.f;
     double Clock = 0., SunAt = -100., FogAt = -100., LampsAt = -100.;
-    FVector2f FogShown = FVector2f(-1.f, -1.f);
+    static constexpr int32 FogCount = 15;
+    float FogShown[FogCount] = {};              // the numbers the fog was given last
+    bool bFogShown = false;
     int32 LampNext = MAX_int32;             // behind the last: a round begins with the first goal
     float LampRound = -1.f;                     // the share of their own strength this round gives the lamps; below 0 no round has begun
     int32 DomeShown = -1;
@@ -151,7 +153,7 @@ struct FLookLive
     {
         Read.Reset();
         Share = -1.f;
-        FogShown = FVector2f(-1.f, -1.f);
+        bFogShown = false;
     }
 
     static FSoftObjectPath PicturePath(int32 Map)
@@ -218,7 +220,7 @@ struct FLookLive
         Day.LobbyWeight = -1.f;         // Update writes it anew this frame
     }
 
-    void MoveSun(FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, const FLookNumbers& N, float T, const FPalmLookMods& Mods)
+    void MoveSun(FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, const FLookNumbers& N, float T, const FPalmLookMods& Mods, bool bCut)
     {
         using E = FLookNumbers;
         const float Calm = N.Scene[E::SunIntensity] * (1.f - .88f * Mods.Cloud);
@@ -226,6 +228,7 @@ struct FLookLive
         const float Bolt = Mods.Flash > 0.f && Calm >= .02f ? Mods.Flash : 0.f, Goal = Calm + 5.f * Bolt;
         const auto Far = [](float Is, float Want) { return FMath::Abs(Is - Want) > .005f * FMath::Max(FMath::Abs(Want), .02f) || (Want == 0.f && Is != 0.f); };
         const float Ia = A.Scene[E::SunIntensity], Ib = B.Scene[E::SunIntensity];
+        const double Wait = Mods.bRush ? .1 : FMath::Min(double(Mods.SunWait), bCut ? 1. : Mods.bRoof ? 4. : 60.);
         bool bAim = true;
         FRotator Aim(N.Scene[E::SunPitch], N.Scene[E::SunYaw], 0.);
         if (Ia < .02f && Ib < .02f) bAim = false;
@@ -241,11 +244,12 @@ struct FLookLive
             if (Far(Sun->IndirectLightingIntensity, N.Scene[E::SunBounce])) Sun->SetIndirectLightingIntensity(N.Scene[E::SunBounce]);
             if (Far(Sun->VolumetricScatteringIntensity, N.Scene[E::SunHaze])) Sun->SetVolumetricScatteringIntensity(N.Scene[E::SunHaze]);
             if (!bAim) continue;
-            // Every turn of the sun has all its shadows drawn anew, so it goes in steps too small to be seen, and not every frame.
+            // Every turn of the sun has all its shadows drawn anew, which is one long frame. Once a second that was a stutter, so the turns are saved up:
+            // for a cut, where nobody notices it, for a roof over the camera, or for the end of SunWait. Looking down is no such moment, shadows lie there.
             const FRotator Is = Sun->GetComponentRotation();
             const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Is.Vector(), Aim.Vector()), -1., 1.)));
             const bool bUnseen = Mods.bNow || Calm < .02f;
-            if (bUnseen ? Off < .02 : Off < Mods.SunStep || Clock - SunAt < (Mods.bRush ? .1 : 1.)) continue;
+            if (bUnseen ? Off < .02 : Off < Mods.SunStep || Clock - SunAt < Wait) continue;
             Sun->SetWorldRotation(FRotator(Aim.Pitch, Aim.Yaw, Is.Roll));
             SunAt = Clock;
             ++Turns;
@@ -264,48 +268,50 @@ struct FLookLive
                 Sky->SetIntensity(Goal);
                 Sky->SetLightColor(Colour);
             }
-        // The fog has no such setters: every change makes its proxy anew. Five times a second is smooth enough for a thing this slow.
-        const FVector2f Shown(Share + float((GetTypeHash(From) * 31u + GetTypeHash(To)) & 0xfffu), Mods.Cloud);
-        if (Shown == FogShown || (!Mods.bNow && Clock - FogAt < (Mods.bRush ? .05 : .2))) return;
-        FogShown = Shown;
-        FogAt = Clock;
-        const float Light = N.Fog.GetLuminance() * .8f, Thick = Mods.bGolden ? Mods.Cloud : 0.f;       // the plainer hours leave the higher fog and the start alone
+        const float Light = N.Fog.GetLuminance() * .8f, Clear = 1.f - Mods.Cloud, Thick = Mods.bGolden ? Mods.Cloud : 0.f;       // the plainer hours leave the higher fog and the start alone
         const FLinearColor Fog = FMath::Lerp(N.Fog, FLinearColor(.86f * Light, .97f * Light, 1.12f * Light), .6f * Mods.Cloud);
+        const FLinearColor Glow = N.FogSun * Clear;
+        // The renderer ends the volume at the start and the distance together. Its first centimetres would end before the nearest slice begins: none of either then.
+        const bool bDeep = N.Scene[E::FogFar] >= 60.f;
+        const float Want[] = {Fog.R, Fog.G, Fog.B, Glow.R, Glow.G, Glow.B, N.Scene[E::FogDensity] * (1.f + 1.6f * Mods.Cloud), FMath::Min(1.f, N.Scene[E::FogMaxOpacity] * (1.f + .5f * Mods.Cloud)),
+            N.Scene[E::FogHigh] * (1.f + .8f * Thick), N.Scene[E::FogHighFalloff], N.Scene[E::FogNear] * (1.f - Thick), N.Scene[E::FogSunExponent], N.Scene[E::FogSunStart],
+            bDeep ? N.Scene[E::FogFar] : 0.f, bDeep ? N.Scene[E::FogStart] : 0.f};
+        static_assert(UE_ARRAY_COUNT(Want) == FogCount);
+        // The fog has no such setters: every change makes its proxy anew. So only when a number is another one, as it is for hours on end at night, and
+        // five times a second at most, which is smooth enough for a thing this slow.
+        bool bOther = !bFogShown;
+        for (int32 I = 0; I < FogCount; ++I) bOther |= FMath::Abs(Want[I] - FogShown[I]) > .004f * FMath::Max(FMath::Abs(Want[I]), FMath::Abs(FogShown[I]));
+        if (!bOther || (!Mods.bNow && Clock - FogAt < (Mods.bRush ? .05 : .2))) return;
+        for (int32 I = 0; I < FogCount; ++I) FogShown[I] = Want[I];
+        bFogShown = true;
+        FogAt = Clock;
         for (const TWeakObjectPtr<UExponentialHeightFogComponent>& Weak : Day.LiveFogs)
             if (UExponentialHeightFogComponent* Haze = Weak.Get())
             {
                 Haze->FogInscatteringLuminance = Fog;
-                Haze->DirectionalInscatteringLuminance = N.FogSun * (1.f - Mods.Cloud);
-                Haze->FogDensity = N.Scene[E::FogDensity] * (1.f + 1.6f * Mods.Cloud);
-                Haze->FogMaxOpacity = FMath::Min(1.f, N.Scene[E::FogMaxOpacity] * (1.f + .5f * Mods.Cloud));
-                Haze->SecondFogData.FogDensity = N.Scene[E::FogHigh] * (1.f + .8f * Thick);
-                Haze->SecondFogData.FogHeightFalloff = N.Scene[E::FogHighFalloff];
-                Haze->StartDistance = N.Scene[E::FogNear] * (1.f - Thick);
-                Haze->DirectionalInscatteringExponent = N.Scene[E::FogSunExponent];
-                Haze->DirectionalInscatteringStartDistance = N.Scene[E::FogSunStart];
-                // The renderer ends it at the start and the distance together. Its first centimetres would end before the nearest slice begins: none of either then.
-                const bool bDeep = N.Scene[E::FogFar] >= 60.f;
-                Haze->VolumetricFogDistance = bDeep ? N.Scene[E::FogFar] : 0.f;
-                Haze->VolumetricFogStartDistance = bDeep ? N.Scene[E::FogStart] : 0.f;
+                Haze->DirectionalInscatteringLuminance = Glow;
+                Haze->FogDensity = Want[6];
+                Haze->FogMaxOpacity = Want[7];
+                Haze->SecondFogData.FogDensity = Want[8];
+                Haze->SecondFogData.FogHeightFalloff = Want[9];
+                Haze->StartDistance = Want[10];
+                Haze->DirectionalInscatteringExponent = Want[11];
+                Haze->DirectionalInscatteringStartDistance = Want[12];
+                Haze->VolumetricFogDistance = Want[13];
+                Haze->VolumetricFogStartDistance = Want[14];
                 Haze->MarkRenderStateDirty();
             }
     }
 
     // The dome's material mixes no two pictures, so between them there is one hard change. It waits for a moment in which nobody sees the sky.
-    void MoveDome(UWorld& World, FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, float T, const FPalmLookMods& Mods)
+    void MoveDome(FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, float T, const FPalmLookMods& Mods, bool bHidden)
     {
         using E = FLookNumbers;
         // A look that was laid on anew has its own picture on the dome, whatever the hour is: the first time the right one is there at once.
         const bool bNow = Mods.bNow || DomeShown < 0;
         if (DomeShown < 0) DomeShown = Day.DomePicture > 0 ? Day.DomePicture : A.DomeMap;
         const bool bTwo = A.DomeMap != B.DomeMap;
-        bool bUnseen = bNow;
-        if (const APlayerController* PC = World.GetFirstPlayerController(); PC && PC->PlayerCameraManager)
-        {
-            const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
-            bUnseen |= FVector::DistSquared(Camera, CameraWas) > FMath::Square(1500.) || PC->PlayerCameraManager->GetCameraRotation().GetNormalized().Pitch < -28. || Mods.bRoof;
-            CameraWas = Camera;
-        }
+        const bool bUnseen = bNow || bHidden;
         // Sent back over the middle it takes the near end's picture again. Only on the way back: L may start its rush on a leg that has changed early, unseen.
         const bool bBack = T < DomeAt;
         DomeAt = T;
@@ -420,9 +426,17 @@ struct FLookLive
         const FLookNumbers N = FLookNumbers::Mix(A, B, T);
         Daylight = Day.Daylight = N.Scene[FLookNumbers::Daylight];
         if (!bSame) MoveVolumes(Day, Volumes, N, .12f * Mods.Cloud);
-        MoveSun(Day, A, B, N, T, Mods);
+        bool bCut = false, bDown = false;
+        if (const APlayerController* PC = World.GetFirstPlayerController(); PC && PC->PlayerCameraManager)
+        {
+            const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+            bCut = FVector::DistSquared(Camera, CameraWas) > FMath::Square(1500.);
+            bDown = PC->PlayerCameraManager->GetCameraRotation().GetNormalized().Pitch < -28.;
+            CameraWas = Camera;
+        }
+        MoveSun(Day, A, B, N, T, Mods, bCut);
         MoveSky(Day, N, Mods);
-        MoveDome(World, Day, A, B, T, Mods);
+        MoveDome(Day, A, B, T, Mods, bCut || bDown || Mods.bRoof);
         MovePaint(N, Mods);
         MoveLamps(Day, N.Scene[FLookNumbers::LocalLamps], Mods);
         return true;

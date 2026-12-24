@@ -20,8 +20,9 @@ struct FPalmTiny
     /** Its picture runs from A (0,0) over B (1,0) and C (1,1) to D (0,1). */
     void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, int32 Slot);
     void Box(const FVector& Centre, const FVector& Half, int32 Slot);
-    /** A body along X: rings of x, z, half width and half height. Both ends are closed. */
-    void Loft(TConstArrayView<FVector4f> Rings, int32 Sides, int32 Slot);
+    struct FRing { float X, Z, Wide, High; };       // Wide and High from the middle
+    /** A body along X from ring to ring. Both ends are closed. */
+    void Loft(TConstArrayView<FRing> Rings, int32 Sides, int32 Slot);
 
     /** Null when there is nothing in it. Both sides: every triangle is seen from behind, too, for the plain paint is not. */
     UStaticMesh* Make(UObject* Outer, TConstArrayView<UMaterialInterface*> Slots, bool bBothSides = true) const;

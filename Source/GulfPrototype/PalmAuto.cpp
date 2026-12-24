@@ -10,6 +10,7 @@
 #include "PalmMapBeachWk.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
+#include "PalmText.h"
 #include "PalmVehicle.h"
 #include "PalmVehicleCamera.h"
 #include "Engine/World.h"
@@ -45,6 +46,7 @@ TAutoConsoleVariable<int32> CVarStill(TEXT("palm.Auto.Still"), 1, TEXT("1 = in h
 TAutoConsoleVariable<int32> CVarCorner(TEXT("palm.Auto.Corner"), 1, TEXT("1 = in the corner where he hides he turns round to the way he came and holds the pistol. 0 = he crouches as he got there, with empty hands, as before."));
 TAutoConsoleVariable<int32> CVarHours(TEXT("palm.Auto.Hours"), 1, TEXT("1 = he goes to see the sunset only while the sun goes down, and in the rain he rather drives. 0 = he does not look at the clock or the sky, as before."));
 TAutoConsoleVariable<int32> CVarLively(TEXT("palm.Auto.Lively"), 1, TEXT("1 = shorter drives, something on foot between them, rather what is near, and a stop for a picture on a long way. 0 = as before."));
+TAutoConsoleVariable<int32> CVarPatience(TEXT("palm.Auto.Patience"), 1, TEXT("1 = in a row that hardly moves he goes round it, turns off into a side street or leaves the car and walks, lets a passenger out when it takes too long, and begins with things on foot. 0 = he waits and drives, as before."));
 
 UPalmAuto* Autos(const UWorld* World) { return UPalmAuto::Of(World); }
 
@@ -104,6 +106,7 @@ void UPalmAuto::Set(bool bTo, const TCHAR* Why)
     UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO %s: %s"), bOn ? TEXT("on") : TEXT("off"), Why);
     Asks.Reset();
     Thought = TEXT("");
+    if (bOn && CVarPatience.GetValueOnGameThread() != 0) Day.Afresh();
     if (bOn) Go(EDoing::Strolls, TEXT("begins"), CVarDay.GetValueOnGameThread() == 0 ? 24. : CVarLively.GetValueOnGameThread() != 0 ? 6. : 12.);
 }
 
@@ -139,7 +142,11 @@ void UPalmAuto::Do(const FString& What)
     }
     static const TCHAR* const Names[] = {TEXT("stroll"), TEXT("car"), TEXT("boards"), TEXT("drive"), TEXT("leave"), TEXT("trouble"), TEXT("away"), TEXT("rob")};
     for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
-        if (What == Names[I]) return Go(EDoing(I), TEXT("asked"), 60.);
+        if (What == Names[I])
+        {
+            if ((I == 1 || I == 3) && Hero && Day.bPatient) Day.Begin(EPalmErrand::Cruise, *Hero, Clock);       // a drive is what was asked for
+            return Go(EDoing(I), TEXT("asked"), 60.);
+        }
     UE_LOG(LogPalmAuto, Warning, TEXT("PALM_AUTO does not know %s"), *What);
 }
 
@@ -263,6 +270,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     Day.bRaces = CVarRace.GetValueOnGameThread() != 0;
     Day.bLively = CVarLively.GetValueOnGameThread() != 0;
     Day.bClock = CVarHours.GetValueOnGameThread() != 0;
+    Day.bPatient = CVarPatience.GetValueOnGameThread() != 0 && HasDay();
     Flee.bStill = CVarStill.GetValueOnGameThread() != 0;
     Flee.bCorner = CVarCorner.GetValueOnGameThread() != 0;
     if (Ride)
@@ -295,6 +303,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
         if (Hero->GetWantedLevel() > 0 && Car.IsValid()) Bad.AddUnique(Car);        // they stand all round it
         const bool bTrouble = WantsTrouble();
         ++Outings;
+        if (Day.bPatient) Day.Afresh();
         if (bRuns) BeginFlee(TEXT("out of the car"));
         else Go(bTrouble ? EDoing::Trouble : EDoing::Strolls, TEXT("out of the car"), bTrouble ? 45. : HasDay() ? Day.bLively ? FMath::FRandRange(3., 6.) : FMath::FRandRange(6., 12.) : FMath::FRandRange(20., 35.));
     }
@@ -595,6 +604,7 @@ void UPalmAuto::Stroll(float Dt)
             if (FVector::Dist2D(P, End) < 900.) Swap(Near, End);
         }
         else if (Walked.Reset(); SomeWay(P, End)) { Near = P; LastWay = (End - P).GetSafeNormal2D(); }
+        else if (Day.WantsWalk() && NextErrand(TEXT("no way to stroll"))) return;
         else return Go(EDoing::ToCar, TEXT("no way to stroll"));
         bHasWay = true;
         bOnWay = false;
@@ -626,6 +636,7 @@ bool UPalmAuto::NextErrand(const TCHAR* Why)
     double Score = 0.;
     const EPalmErrand What = Day.Next(*Hero, Net, Clock, CVarTrouble.GetValueOnGameThread() != 0, Score);
     UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO errand %s: why=%s score=%.0f cash=%d health=%.0f t=%.1f"), FPalmAutoDay::Name(What), Why, Score, Hero->GetCash(), Hero->GetHealth(), Clock);
+    if (Day.bPatient) UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO picks %s: %s walked=%d missed=%d t=%.1f"), FPalmAutoDay::Name(What), Day.WantsWalk() ? TEXT("on foot first") : TEXT("anything"), Day.Walked, Day.Missed, Clock);
     SetOut(What, Why);
     return true;
 }
@@ -796,8 +807,10 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     if (bHaste && !bHides) Thinks(TEXT("Shake them off"));
     const UPalmFare* const Fare = UPalmFare::Of(GetWorld());
     if (Doing == EDoing::Leaves && bPullsIn) Drive.PullIn();
-    bool bStand = Doing == EDoing::Leaves && (!bPullsIn || Drive.IsIn() || Clock > Began + 6.), bPerson = false, bRides = false;
+    bool bStand = Doing == EDoing::Leaves && (!bPullsIn || Drive.IsIn() || Clock > Began + (Drive.Jam > 0 && Ride.GetSpeedKmh() > 3.f ? 12. : 6.)), bPerson = false, bRides = false, bLate = false;      // out of a row to the kerb takes longer
     FVector Where = FVector::ZeroVector;
+    // He sits in it, but not for a drive: he began there, or has just shaken somebody off. Then he looks for a place to leave it, and for nobody who waves.
+    const bool bOnlyOut = Day.bPatient && !bHaste && !FPalmAutoDay::IsInCar(Day.Which()) && !(Fare && Fare->Holds());
     if (Fare && Doing == EDoing::Drives && !bHaste && !(CVarRace.GetValueOnGameThread() != 0 && HasDay() && Day.Which() == EPalmErrand::Race && !Fare->Holds()))
     {
         FString Name;
@@ -805,8 +818,11 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         int32 Pay = 0;
         bRides = Fare->Riding(Name, Left, Pay);
         bStand = Fare->Holds();
-        if (Fare->Mark(Where, bPerson)) Drive.To(Where);
+        const bool bMark = Fare->Mark(Where, bPerson), bPasses = bOnlyOut && bPerson;
+        if (bPasses) bPerson = false;
+        if (bMark && !bPasses) Drive.To(Where);
         else Drive.Anywhere();
+        bLate = Day.bPatient && bRides && bMark && Left < (FVector::Dist2D(Ride.GetActorLocation(), Where) < 15000. ? -25.f : -1.f);        // nearly there he still brings them there
     }
     else Drive.Anywhere();
 
@@ -817,7 +833,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     Drive.bManners = CVarManners.GetValueOnGameThread() != 0;
     Drive.bRoom = CVarRoom.GetValueOnGameThread() != 0;
     // Whoever begins to wave further on does not put an end to it: he brakes for them in time.
-    Race(Ride, Doing == EDoing::Drives && !bHaste && !bRides && (!bPerson || (bRacing && Drive.bRoom)) && !bStand);
+    Race(Ride, Doing == EDoing::Drives && !bHaste && !bRides && (!bPerson || (bRacing && Drive.bRoom)) && !bStand && !bOnlyOut);
     const FVector2D Push = Drive.Step(Ride, Dt, bHaste, bStand, bHorn);
     Stick(Push.X, Push.Y);
     if (bHorn) Tap(EKeys::H);
@@ -839,6 +855,37 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     if (bStand || FVector::DistSquared2D(StoodAt, Ride.GetActorLocation()) > 1000. * 1000.) { StoodAt = Ride.GetActorLocation(); StoodSince = Clock; }
     else if (CVarRescue.GetValueOnGameThread() != 0 && Doing == EDoing::Drives && Clock > StoodSince + (bHaste ? 25. : 90.)) Drive.Quit();
     LooksOut(Ride, Dt, Doing == EDoing::Drives && !bHaste && !bRacing && !Drive.Hears());
+    // In a jam: round it, or off at the next crossing, or out and on foot. With a passenger he tries the first two over again until it has taken too long.
+    if (Day.bPatient && Doing == EDoing::Drives && !bHaste && !bStand && !bRacing && !Drive.Hears() && !Drive.GivesUp())
+    {
+        const float Kmh = Drive.Crawl();
+        const TCHAR* Does = nullptr;
+        bool bOut = false;
+        if (bLate && (Drive.IsJammed() || Drive.IsOnStraight())) { Does = TEXT("lets-them-out"); bOut = true; }
+        else if (Drive.IsJammed())
+        {
+            if (Drive.Jam == 0 && Drive.GoRound(Ride)) Does = TEXT("goes-round");
+            else if (Drive.Jam < 2 && Drive.TurnOff(Ride)) { Does = TEXT("turns-off"); Drive.Jam = 1; }
+            else if (bRides) { Does = TEXT("sits-it-out"); Drive.Jam = -1; }
+            else { Does = TEXT("walks"); bOut = true; }
+        }
+        if (Does)
+        {
+            const FVector At = Ride.GetActorLocation();
+            UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO jam %s: kmh=%.1f fare=%s at=(%.0f,%.0f) %s t=%.1f"), Does, FMath::Min(Kmh, 999.f), bRides ? TEXT("rides") : bPerson ? TEXT("waves") : TEXT("-"), At.X, At.Y, *Drive.Say(), Clock);
+            Drive.Tried();
+        }
+        if (bOut)
+        {
+            Bad.AddUnique(&Ride);
+            Jams.Add({Ride.GetActorLocation(), Clock});
+            if (bLate) Thinks(PalmText::Chinese() ? TEXT("来不及了  ·  就在这儿下吧") : TEXT("Too late for that  ·  out here, then"));
+            else Thinks(PalmText::Chinese() ? TEXT("堵死了  ·  下去走走") : TEXT("Nothing moves here  ·  on foot, then"));
+            Go(EDoing::Leaves, bLate ? TEXT("too late with a passenger") : TEXT("a jam"));
+            bPullsIn = true;
+            return;
+        }
+    }
     if (Doing == EDoing::Drives)
     {
         if (Drive.GivesUp()) { Bad.AddUnique(&Ride); Jams.Add({Ride.GetActorLocation(), Clock}); Fails(TEXT("at-the-wheel")); Go(EDoing::Leaves, TEXT("the car does not get on")); }
@@ -847,7 +894,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
             ChoosesAt = Clock + 1.;
             if (IsPlaceToRun(Ride)) { Go(EDoing::Leaves, TEXT("into the alley")); bHides = true; Thinks(TEXT("Out  ·  into the alley")); }
         }
-        else if (Clock > Began + Lasts && !bRides && !bPerson && !bStand && !bHaste && !bRacing && !Drive.Hears() && Drive.IsOnStraight())
+        else if (Clock > Began + (bOnlyOut ? FMath::Min(Lasts, 12.) : Lasts) && !bRides && !bPerson && !bStand && !bHaste && !bRacing && !Drive.Hears() && Drive.IsOnStraight())
         {
             // If it is time for trouble, where there is something to shoot at; not for ever, though.
             const bool bHere = !WantsTrouble() || Clock > Began + Lasts + 90. || FindTarget(Ride.GetActorLocation() + Ride.GetActorForwardVector() * 700., &Ride);

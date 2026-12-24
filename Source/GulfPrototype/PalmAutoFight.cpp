@@ -215,6 +215,8 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
             Target = Foes[0].Ped;
             HealthAt = Hero.GetHealth();
             Burst = 0;
+            bLobs = false;          // much too near for the grenade he had in mind
+            LobbedAt = -1.;
             Turn(EStage::Shoots, Clock);
             break;
         }
@@ -267,6 +269,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
             const FFoe* const Foe = Pick(Hero, P + Shoulder);
             if (!Foe) { if (Clock > Since + .7) { ++Rounds; Turn(EStage::Back, Clock); } Watch(5.f); break; }
             Target = Foe->Ped;
+            if (bLobs && !MayLob(Hero, Foe->At)) bLobs = false;         // another one than he had in mind, or somebody has come near him since
             break;
         }
         if (LobbedAt > 0.)          // and down before it goes off

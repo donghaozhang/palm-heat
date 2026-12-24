@@ -16,7 +16,9 @@ struct FStreamableHandle;
 
 // What people do with their evening: they sit at the tables of the cafes and on the benches, talk, drink and read; two waiters carry trays; the musicians play;
 // who stops on his way reads the paper, takes a picture or folds his arms; some walk with a cup or an ice cream. A bang, and they are up and away.
-// It finds the chairs of the map by itself. Nobody appears or disappears before the player's eyes: who is seen walks to his chair.
+// After dark the street fills: more guests, groups before the doors, couples on the pavement. A musician plays and people stop to listen. In the morning light some
+// jog. When it rains they get up from under the open sky and some have an umbrella; after a bang some duck where they are.
+// It finds the chairs and the doors of the map by itself. Nobody appears or disappears before the player's eyes: who is seen walks to his chair.
 // palm.Life 0 leaves the street as it was without it.
 UCLASS()
 class GULFPROTOTYPE_API UPalmLife : public UTickableWorldSubsystem
@@ -31,11 +33,14 @@ public:
     static UPalmLife* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmLife>() : nullptr; }
 
     void Report();
-    /** For films: a camera before the nearest who do that (cafe, bench, read, guitar, coffee, stand, tray); makes some sit down when nobody does. Else it goes away. */
+    /** For films: a camera before the nearest who do that (cafe, bench, read, guitar, coffee, stand, tray, door, talk, busker, pair, jog, duck); makes some do it when nobody does. Else it goes away. */
     void Film(const FString& What);
+    /** For who makes the sounds: where the nearest street musician with people round him stands, and whether he plays just now. False: there is none. */
+    bool Busker(FVector& At, bool& bPlays) const;
 
 private:
     enum class EStage : uint8 { Comes, Sinks, Sits, Rises };
+    enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks };       // beside those who sit: PalmLifeStreet.cpp
     struct FSeat
     {
         TWeakObjectPtr<UStaticMeshComponent> Of;
@@ -43,7 +48,38 @@ private:
         float Yaw = 0.f;                        // where he looks who sits there
         float Height = 0.f, TableZ = 0.f;       // above that floor
         uint8 Known = 0;                        // 0 not looked at, 1 good, 2 no use
-        bool bBench = false, bTaken = false;
+        bool bBench = false, bTaken = false, bRoof = false;
+    };
+    struct FDoor
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Of;
+        FVector At = FVector::ZeroVector, Out = FVector::ForwardVector;      // the threshold, and the way to the street
+        uint8 Known = 0;                        // as of a chair
+    };
+    enum class EScene : uint8 { Door, Talk, Music };
+    struct FPlace
+    {
+        FVector At = FVector::ZeroVector;       // on the floor
+        float Yaw = 0.f;
+        bool bRoof = false, bTalks = true;
+        TWeakObjectPtr<APalmPed> Ped;
+    };
+    struct FScene
+    {
+        EScene Kind = EScene::Talk;
+        FVector At = FVector::ZeroVector;
+        TArray<FPlace, TInlineAllocator<7>> Places;     // with music the first is the musician's
+        double Since = 0., NextWord = 0., Turns = 0.;       // when the song or the rest after it ends
+        bool bPlays = false, bCheered = false;
+        FPalmHeld Box;
+    };
+    struct FPair
+    {
+        TWeakObjectPtr<APalmPed> Leads, With;
+        FVector Way = FVector::ForwardVector;
+        float Side = 1.f;                       // 0: behind him, where it is narrow
+        double NextLook = 0., NextWord = 0.;
+        bool bStood = false, bWord = false;
     };
     struct FMan
     {
@@ -57,6 +93,10 @@ private:
         float Seed = 0.f, Scale = 1.f;
         int32 Leg = -1;
         bool bServes = false, bGuest = false, bAtOnce = false;
+        EJob Job = EJob::None;
+        bool bJogs = false, bFar = false, bRays = true, bMoved = false;
+        double Until = 0., SwerveUntil = 0., NotDuck = 0.;
+        FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
     struct FGuest
     {
@@ -98,11 +138,53 @@ private:
     int32 BestSeat(const FVector& At, const FVector& Ahead, double Least, double Most, const TArray<int32, TInlineAllocator<16>>& Not, int32 Bench = INDEX_NONE) const;     // Least from At, Most from Ahead. Bench: 1 only benches, 0 only chairs
     bool FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out) const;
 
+    // PalmLifeStreet.cpp: who stands, strolls and ducks.
+    TArray<FDoor> Doors;
+    TArray<FScene> Scenes;
+    TArray<FPair> Pairs;
+    double Blind = 1.e9;                    // from so far off nobody is seen to come or go
+    double NextScene = 0., NextPass = 0., NextRoom = 0., NextThin = 0., NextJog = 0., Zoom = 1.;
+    uint32 SeenEvents = 0;
+    int32 SceneNo = 0, Joined = 0, Ducked = 0;
+    float Room = 1.f;                       // how many of the night's guests the frames allow
+    bool bRains = false, bLate = false;
+    bool bFilmGoes = false;
+    bool Hidden(const FVector& Body) const;
+    int32 Wanted() const;
+    void Weigh(double Now);
+    void AddDoor(UStaticMeshComponent& Part);
+    bool Check(FDoor& Door) const;
+    bool Standable(const FVector& At, double Floor, FVector& Out, bool bPeopleToo = true) const;
+    bool Roofed(const FVector& Floor) const;
+    bool IsIdle(const FMan& Man, double Now) const;
+    int32 Standing(bool bGuests) const;
+    void Plant(APalmPed& Ped, float Yaw);
+    void Enter(FMan& Man, FPlace& Place, bool bAtOnce, double Now);
+    void Quit(APalmPed& Ped, bool bMoves);
+    bool Make(EScene Kind, const FVector& At, const FVector& Ahead, bool bForce, double Now);
+    void End(int32 Which);
+    FPlace* OpenPlace(bool bForce);
+    bool Join(bool bForce, double Now);
+    void Direct(double Now);
+    FMan* Walker(const FVector& At, bool bForce, double Now, FVector& OutBeside);
+    bool Pair(FMan& Leads, APalmPed& With, const FVector& Beside, double Now);
+    bool Company(const FVector& At, bool bForce, double Now);
+    void Stroll(double Now);
+    void Pass(double Now);
+    bool Duck(FMan& Man, double Now);
+    void Mind(double Now);
+    void Cheap(bool bOn);
+    void Street(const FVector& At, const FVector& Ahead, bool bCovered, double Now);
+    void StreetOver();
+    void ReportStreet() const;
+    bool FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now);
+
     FMan* ManOf(const APalmPed* Ped);
     FGuest* GuestOf(const APalmPed* Ped);
     FMan& Meet(APalmPed& Ped, bool bGuest);
     void MeetAll();
     void Measure(FMan& Man);
+    void Repace(FMan& Man);
     void Mend();
     void Alone(double Now);
     void Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now);

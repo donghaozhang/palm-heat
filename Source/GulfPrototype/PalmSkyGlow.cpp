@@ -19,6 +19,7 @@ TAutoConsoleVariable<float> CVarSkyGlow(TEXT("palm.Weather.SkyGlow"), 1.f,
 TAutoConsoleVariable<int32> CVarThunder(TEXT("palm.Weather.Thunder"), 1, TEXT("1 = lightning every 9 to 22 seconds when it rains after sunset; 0 = none."), ECVF_Default);
 
 constexpr double Unit = 1000., Far = 700.;      // the shells are made ten metres wide and shown seven kilometres wide
+constexpr double MoonUp = 24.;
 constexpr int32 BoltCount = 5;
 
 // The material's light falls off from the middle of its picture, light = share ^ 2.2 with share = 1 at the middle and 0 at the rim. So the place in the
@@ -110,7 +111,7 @@ UStaticMesh* Shell(UObject* Outer, UMaterialInterface* Material, float From, flo
 }
 
 // A round plate of so many degrees round +X.
-UStaticMesh* Plate(UObject* Outer, UMaterialInterface* Material, float Wide, TFunctionRef<float(float)> Light)
+UStaticMesh* Plate(UObject* Outer, UMaterialInterface* Material, float Wide, TFunctionRef<float(float, float)> Light)
 {
     constexpr int32 Round = 48, Rings = 14;
     FSheets Sheets;
@@ -119,8 +120,28 @@ UStaticMesh* Plate(UObject* Outer, UMaterialInterface* Material, float Wide, TFu
         const float Share = float(K) / Rings, Angle = UE_TWO_PI * I / Round;
         const double Out = FMath::Tan(FMath::DegreesToRadians(double(Wide * Share)));
         Place = FVector(1., Out * FMath::Cos(Angle), Out * FMath::Sin(Angle)).GetSafeNormal() * Unit;
-        U = InPicture(Light(Share));
+        U = InPicture(Light(Share, Angle));
     });
+    return Sheets.Finish(Outer, Material);
+}
+
+// Six hundred stars over the whole sky, few of them bright, and none low where the haze of the city is.
+UStaticMesh* Stars(UObject* Outer, UMaterialInterface* Material)
+{
+    FSheets Sheets;
+    FRandomStream Rng(61);
+    for (int32 Star = 0; Star < 600; ++Star)
+    {
+        const float Up = FMath::RadiansToDegrees(FMath::Asin(Rng.FRandRange(.1f, 1.f))), Yaw = Rng.FRandRange(-180.f, 180.f), Rare = FMath::Pow(Rng.FRand(), 3.f);
+        const float Light = (.18f + .82f * Rare) * FMath::SmoothStep(5.f, 24.f, Up);
+        const FVector Middle = Toward(Yaw, Up), Side = FVector::CrossProduct(FVector::UpVector, Middle).GetSafeNormal(), Top = FVector::CrossProduct(Middle, Side).GetSafeNormal();
+        const double Half = Unit * (.0013 + .0011 * Rare);
+        Sheets.Add(2, 2, [&](int32 I, int32 K, FVector& Place, float& U)
+        {
+            Place = Middle + (Side * (I - 1) + Top * (K - 1)) * (Half * (I != 1 && K != 1 ? .7 : 1.));
+            U = I == 1 && K == 1 ? InPicture(Light) : 1.f;
+        });
+    }
     return Sheets.Finish(Outer, Material);
 }
 
@@ -256,13 +277,21 @@ void UPalmSkyGlow::Prepare(UWorld& World)
     {
         return Rim(Up) * (Up < 5.f ? FMath::Lerp(.7f, 1.f, FMath::SmoothStep(0.f, 5.f, Up)) : FMath::Exp(-FMath::Square((Up - 5.f) / 12.f)));
     }));
-    Meshes.Add(Plate(this, GlowMaterial, 20.f, [](float Share)
+    Meshes.Add(Plate(this, GlowMaterial, 20.f, [](float Share, float)
     {
         const float Out = Share * 20.f;
         return (.55f * FMath::Exp(-FMath::Square(Out / 4.5f)) + .45f * FMath::Exp(-Out / 6.f)) * (1.f - FMath::SmoothStep(.6f, 1.f, Share));
     }));
-    Meshes.Add(Plate(this, GlowMaterial, 1.4f, [](float Share) { return 1.f - FMath::SmoothStep(.82f, 1.f, Share); }));
+    Meshes.Add(Plate(this, GlowMaterial, 1.4f, [](float Share, float) { return 1.f - FMath::SmoothStep(.82f, 1.f, Share); }));
     Meshes.Add(Shell(this, GlowMaterial, 0.f, 90.f, [](float, float Up) { return FMath::SmoothStep(0.f, 38.f, Up); }));
+    Meshes.Add(Stars(this, GlowMaterial));
+    Meshes.Add(Plate(this, GlowMaterial, 1.35f, [](float Share, float Angle)
+    {
+        const float X = Share * FMath::Cos(Angle), Y = Share * FMath::Sin(Angle);
+        const auto Sea = [X, Y](float Sx, float Sy, float Wide) { return FMath::Exp(-(FMath::Square(X - Sx) + FMath::Square(Y - Sy)) / (Wide * Wide)); };
+        return (1.f - .45f * FMath::Min(1.f, Sea(-.3f, .35f, .3f) + Sea(.2f, .45f, .22f) + Sea(-.45f, -.1f, .28f) + .7f * Sea(.4f, .05f, .2f))) * (1.f - FMath::SmoothStep(.86f, 1.f, Share));
+    }));
+    Meshes.Add(Meshes[2]);
     for (int32 I = 0; I < ShellCount; ++I)
     {
         Shells.Add(Place(Meshes[I], -5));
@@ -298,7 +327,7 @@ void UPalmSkyGlow::Step(UWorld& World)
     FPalmSkyPaint Want;
     const float Strong = FMath::Clamp(CVarSkyGlow.GetValueOnGameThread(), 0.f, 10.f);
     const APlayerController* const PC = World.GetFirstPlayerController();
-    if (Strong <= 0.f || !PC || !PC->PlayerCameraManager || !FPalmBeachLook::SkyPaint(&World, Want)) { HideShells(); return; }
+    if (Strong <= 0.f || !PC || !PC->PlayerCameraManager || !FPalmBeachLook::SkyPaint(&World, Want) || !Want.Any()) { HideShells(); return; }
     if (!bShown)
     {
         bShown = true;
@@ -320,12 +349,18 @@ void UPalmSkyGlow::Step(UWorld& World)
         Shells[0]->SetRelativeRotation(FRotator(0., Want.SunYaw, 0.));
         Shells[2]->SetRelativeRotation(FRotator(Want.SunUp, Want.SunYaw, 0.));
         Shells[3]->SetRelativeRotation(FRotator(Want.SunUp, Want.SunYaw, 0.));
+        // The night's light comes from the same side. The moon hangs lower than that light does, to be in the picture.
+        Shells[6]->SetRelativeRotation(FRotator(MoonUp, Want.SunYaw, 0.));
+        Shells[7]->SetRelativeRotation(FRotator(MoonUp, Want.SunYaw, 0.));
     }
     Paint(0, Want.Sun * Strong);
     Paint(1, Want.Belt * Strong);
     Paint(2, Want.Halo * Strong);
     Paint(3, Want.Disc * Strong);
     Paint(4, Want.High * Strong);
+    Paint(5, Want.Stars * Strong);
+    Paint(6, Want.Moon * Strong);
+    Paint(7, Want.Moon * (.05f * Strong));
 }
 
 float UPalmSkyGlow::Storm(UWorld& World, float Rain, float Dark, float DeltaTime)
@@ -392,6 +427,6 @@ void UPalmSkyGlow::HideShells()
 
 FString UPalmSkyGlow::Status() const
 {
-    return FString::Printf(TEXT("glow=%d sun=%.2f belt=%.2f halo=%.2f disc=%.2f high=%.2f up=%.1f strikes=%d"), bShown ? 1 : 0, Shown[0].GetLuminance(), Shown[1].GetLuminance(),
-        Shown[2].GetLuminance(), Shown[3].GetLuminance(), Shown[4].GetLuminance(), UpShown, Strikes);
+    return FString::Printf(TEXT("glow=%d sun=%.2f belt=%.2f halo=%.2f disc=%.2f high=%.2f stars=%.2f moon=%.2f up=%.1f strikes=%d"), bShown ? 1 : 0, Shown[0].GetLuminance(), Shown[1].GetLuminance(),
+        Shown[2].GetLuminance(), Shown[3].GetLuminance(), Shown[4].GetLuminance(), Shown[5].GetLuminance(), Shown[6].GetLuminance(), UpShown, Strikes);
 }

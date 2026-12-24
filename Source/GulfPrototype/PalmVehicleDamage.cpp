@@ -82,9 +82,10 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
     const float Closing = FMath::Max(0.f, float(-FVector::DotProduct(Relative, N)));
     const float Tangential = FVector::VectorPlaneProject(Relative, N).Size2D();
 
+    UPalmCrashFx* const Fx = Kind == EPalmVehicleKind::Car ? UPalmCrashFx::In(this) : nullptr;
+    if (Fx && !Other && ObstacleRetention < .5f && UPalmCrashFx::IsHydrant(Hit.GetComponent())) ObstacleRetention = .5f;       // cast iron: it gives way, but not for nothing
     const float Share = Other ? Other->Road.MassKg / (Other->Road.MassKg + Road.MassKg) : ObstacleRetention;
     bool bBrokenHere = false, bBrokenThere = false;
-    UPalmCrashFx* const Fx = Kind == EPalmVehicleKind::Car ? UPalmCrashFx::In(this) : nullptr;
     const auto Worn = [](const APalmVehicle* Car)
     {
         FVector2f Sum(0.f, 0.f);
@@ -123,7 +124,7 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
         if (bHere) Show(*this, N, Closing * Share, Tangential * ObstacleRetention, WornHere, Hit.GetActor());
         if (bThere) Show(*Other, -N, Closing * (1.f-Share), Tangential, WornThere, this);
         // One dent in a third of a second is enough for the damage, but sparks fly for as long as the flank grinds along.
-        if (Tangential > 240.f && Tangential > .8f * Closing && ModelRoot && ObstacleRetention > .5f)
+        if (Tangential > 240.f && Tangential > .8f * Closing && ModelRoot && ObstacleRetention > .6f)
             Fx->Scrape(ModelRoot, Hit.ImpactPoint, N, FVector::VectorPlaneProject(ContactVelocity(Road, Hit.ImpactPoint - GetActorLocation()), N), PaintOf(Body));
     }
     // His own crash, from thirty kilometres an hour on, is worth a film.

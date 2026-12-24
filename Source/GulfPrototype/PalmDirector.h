@@ -17,6 +17,7 @@ class GULFPROTOTYPE_API UPalmDirector : public UTickableWorldSubsystem
 public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void Tick(float DeltaTime) override;
+    virtual bool IsTickableWhenPaused() const override { return bFilms; }   // the menu is drawn over the player's own view, so that has to come back
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmDirector, STATGROUP_Tickables); }
     static UPalmDirector* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmDirector>() : nullptr; }
 

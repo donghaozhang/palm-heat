@@ -26,6 +26,19 @@ On an M4 Pro, version 1.0.1 crashed soon after the character started walking. [p
 curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Mac/play.command && chmod +x play.command
 ```
 
+## New in this source
+
+The source in this repository is newer than the 1.0.1 downloads. What follows is not in them: you have to [build it yourself](docs/build.md), and the city map is bought and not included. Nearly everything has a console switch, `palm.…`, that puts the old behaviour back.
+
+- **Time and weather.** A day passes in 25 minutes, from a low golden sun through sunset and night to the morning, with showers and wet roads. **L** goes on to the next light in four seconds, without a black screen.
+- **He plays by himself.** Press **F8** and the hero walks, drives, gives lifts, gets into trouble and hides from the police, while a director picks the camera angles. Any key for walking, driving or shooting gives him back to you.
+- **Film camera.** Press **K** at the wheel: the camera cuts between angles and you keep driving.
+- **Films.** **F9** saves the last seconds as a video. Crashes, blasts and chases are saved by themselves. Mac only.
+- **Street life.** People sit in the cafes, play the guitar and get out of the way of cars. Drivers stop at red lights, get out to look at a dent and run from a gun. Cabs let passengers out.
+- **Police.** Officers come from several sides, take cover, call to each other and search when they lose you.
+- **The city at night.** Lit and dark windows, moving neon, strings of lights, search lights, boats, and music at the doors.
+- **Picture quality.** Three levels in the settings: Saver, Balanced and Sharp. The sharpness follows the frame times. Balanced allows up to 60 fps.
+
 ## Controls
 
 | Input | Action |
@@ -42,6 +55,8 @@ curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Ma
 | G | Throw a grenade on foot or from a car |
 | V / H | Change the view / sound the horn |
 | L | Change the time of day |
+| K | Film camera while driving (newer than 1.0.1) |
+| F8 / F9 | Let him play by himself / save a film (newer than 1.0.1) |
 | [ / ] | Previous / next character |
 | M / F1 | Toggle the map / HUD |
 

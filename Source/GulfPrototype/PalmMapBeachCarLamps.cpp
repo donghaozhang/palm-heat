@@ -569,7 +569,8 @@ void UPalmCarLamps::Tick(float DeltaTime)
     }
 
     const int32 Mode = ModeNow();
-    const float DipShare = Told > 0.f ? Part : 1.f;
+    if (Mode != 0) DipPart = Told > 0.f ? Part : 1.f;
+    const float DipShare = DipPart;
     if (Mode != 0 || ModeShown != 0 || DipNow != 0)
     {
         const TCHAR* UnitsKey = Mode == 3 ? TEXT("DipUnits3") : Mode == 2 ? TEXT("DipUnits2") : TEXT("DipUnits1");

@@ -261,6 +261,14 @@ bool APalmVehicle::Configure(const FString& Id)
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Component->SetStaticMesh(PartMesh);
         Component->SetRelativeLocationAndRotation(Part.Offset,FRotator(0,180,0));
+        // The tyres of the bikes and the scooter are plain white: the picture that was to darken them is not in the
+        // game. They wear the rubber of the cars instead.
+        for (int32 Slot=0; Kind==EPalmVehicleKind::Bike && Slot<Component->GetNumMaterials(); ++Slot)
+        {
+            const UMaterialInterface* Worn=Component->GetMaterial(Slot);
+            if (!Worn || !Worn->GetName().StartsWith(TEXT("MI_A3_Tyre"))) continue;
+            if (auto* Rubber=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmVehicles/Materials/MI_A1_Tyre"))) Component->SetMaterial(Slot,Rubber);
+        }
         Component->RegisterComponent();
         Parts.Add(Component);
         PartNames.Add(Part.Name);

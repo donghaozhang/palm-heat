@@ -167,6 +167,8 @@ struct FLookLive
     int32 DomeShown = -1;
     bool bSwapped = false;                      // on this leg the dome shows the picture of its far end
     float DomeAt = 0.f;                         // how far on this leg the dome was; the hours may be sent back
+    float DomeClear = 1.f;                      // how much of the picture is there; what is missing the painted sky gives
+    FLinearColor VeilRim = FLinearColor::Black, VeilHigh = FLinearColor::Black;
     TMap<int32, TSharedPtr<FStreamableHandle>> Pictures;        // of the dome, kept once they are here
     FVector CameraWas = FVector::ZeroVector, AheadWas = FVector::ForwardVector;
     int32 Turns = 0, Swaps = 0, Rounds = 0, Dark = -1;
@@ -206,6 +208,14 @@ struct FLookLive
 
     // How bright the pictures of the dome are beside each other, by eye: BlueDay and CloudDay need so much more of theirs for the same sky.
     static float PictureLight(int32 Map) { return Map == 9 ? .42f : Map == 8 ? .6f : 1.f; }
+
+    // The plain sky that is as bright as a picture of the dome at the intensity 1, clouds and sun left out: along the horizon and high up.
+    static bool Plain(int32 Map, FLinearColor& Rim, FLinearColor& High)
+    {
+        if (Map == 10) { Rim = FLinearColor(1.2f, 1.f, 1.25f); High = FLinearColor(.55f, .68f, 1.2f); return true; }
+        if (Map == 9) { Rim = FLinearColor(.21f, .33f, .52f); High = FLinearColor(.01f, .03f, .1f); return true; }
+        return false;
+    }
 
     void MoveVolumes(FReferenceDay& Day, TArray<FKeptVolume>& Volumes, const FLookNumbers& N, float Grey)
     {
@@ -374,16 +384,65 @@ struct FLookLive
         }
     }
 
+    // The same with the painted sky's help, so that it may be looked at all the while: the picture goes out and a plain sky of its colours stands in for it,
+    // which turns into the colours of the other picture, and out of that the other one comes up.
+    bool VeilDome(FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, float T, const FPalmLookMods& Mods, float DeltaSeconds)
+    {
+        using E = FLookNumbers;
+        FLinearColor RimA, RimB, HighA, HighB;
+        if (!Mods.bVeil || !Plain(A.DomeMap, RimA, HighA) || !Plain(B.DomeMap, RimB, HighB))
+        {
+            DomeClear = 1.f;
+            VeilRim = VeilHigh = FLinearColor::Black;
+            return false;
+        }
+        const bool bNow = Mods.bNow || DomeShown < 0, bTwo = A.DomeMap != B.DomeMap;
+        if (DomeShown < 0) DomeShown = Day.DomePicture > 0 ? Day.DomePicture : A.DomeMap;
+        if (bTwo && T > .02f) Picture(B.DomeMap, false);
+        const FLookNumbers& Owner = bTwo && T < .5f ? A : B;
+        UTextureCube* Map = Owner.DomeMap != DomeShown ? Picture(Owner.DomeMap, bNow) : nullptr;
+        const bool bRight = Owner.DomeMap == DomeShown || (bNow && Map);
+        const float Goal = !bRight ? 0.f : bTwo ? FMath::SmoothStep(.012f, .11f, FMath::Abs(T - .5f)) : 1.f;
+        DomeClear = bNow ? Goal : FMath::FInterpConstantTo(DomeClear, Goal, DeltaSeconds, Mods.bRush ? 10.f : 1.5f);
+        if (Map && !bNow && DomeClear > .04f) Map = nullptr;        // it is still seen
+        const int32 Was = DomeShown;
+        if (Map) DomeShown = Owner.DomeMap;
+        // As bright as each other, so that neither gets brighter on the way to a change.
+        const auto Even = [](int32 Which) { return Which == 9 ? .19f : 1.f; };
+        const float Light = FMath::Exp(FMath::Lerp(FMath::Loge(FMath::Max(A.Scene[E::DomeIntensity] * Even(A.DomeMap), .001f)), FMath::Loge(FMath::Max(B.Scene[E::DomeIntensity] * Even(B.DomeMap), .001f)), T));
+        const float Dim = (1.f - .5f * Mods.Cloud) * (1.f + 1.5f * Mods.Flash);
+        const FLookNumbers& Mine = DomeShown == A.DomeMap ? A : B;
+        const float Angle = bTwo ? Mine.Scene[E::DomeAngle] + Mine.Scene[E::SunYaw] - FMath::Lerp(A.Scene[E::SunYaw], B.Scene[E::SunYaw], T) : FMath::Lerp(A.Scene[E::DomeAngle], B.Scene[E::DomeAngle], T);
+        for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : Day.LiveDomes)
+            if (UMaterialInstanceDynamic* Dome = Weak.Get())
+            {
+                Dome->SetScalarParameterValue(TEXT("Intensity"), (Light / Even(DomeShown) * Dim + .5f * Mods.Flash) * DomeClear);
+                Dome->SetScalarParameterValue(TEXT("HDRI_Angle"), Angle);
+                if (Map) Dome->SetTextureParameterValue(TEXT("HDRI_Map"), Map);
+            }
+        const float Gone = (1.f - DomeClear) * Dim * Light;
+        VeilRim = FMath::Lerp(RimA * (1.f / Even(A.DomeMap)), RimB * (1.f / Even(B.DomeMap)), T) * Gone;
+        VeilHigh = FMath::Lerp(HighA * (1.f / Even(A.DomeMap)), HighB * (1.f / Even(B.DomeMap)), T) * Gone;
+        if (Map)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER sky picture=%d was=%d share=%.2f unseen=%d veil=1 clear=%.2f"), DomeShown, Was, T, bNow ? 1 : 0, DomeClear);
+            ++Swaps;
+            PalmCity::Did(TEXT("sky picture"));
+        }
+        return true;
+    }
+
     void MovePaint(const FLookNumbers& N, const FPalmLookMods& Mods)
     {
         using E = FLookNumbers;
         const float Clear = 1.f - .85f * Mods.Cloud;
         Paint.Sun = N.PaintSun * Clear;
         Paint.Belt = N.PaintBelt * Clear + FLinearColor(.35f, .4f, .6f) * Mods.Flash;
-        Paint.High = N.PaintHigh * Clear + FLinearColor(.12f, .14f, .22f) * Mods.Flash;
+        Paint.High = N.PaintHigh * Clear + FLinearColor(.12f, .14f, .22f) * Mods.Flash + VeilHigh;
+        Paint.Veil = VeilRim;
         Paint.Halo = N.PaintHalo * (Clear * Clear);
         // The other pictures have a sun of their own, at another place. And it is out before all of it is under the sea, which may let light through.
-        Paint.Disc = DomeShown == 10 ? N.PaintDisc * (FMath::Max(0.f, 1.f - 1.5f * Mods.Cloud) * FMath::Clamp((N.Scene[E::SunUp] + 1.6f) / 1.2f, 0.f, 1.f)) : FLinearColor::Black;
+        Paint.Disc = DomeShown == 10 ? N.PaintDisc * (DomeClear * FMath::Max(0.f, 1.f - 1.5f * Mods.Cloud) * FMath::Clamp((N.Scene[E::SunUp] + 1.6f) / 1.2f, 0.f, 1.f)) : FLinearColor::Black;
         Paint.Stars = N.PaintStars * FMath::Max(0.f, 1.f - 1.4f * Mods.Cloud);
         Paint.Moon = N.PaintMoon * FMath::Max(0.f, 1.f - 1.2f * Mods.Cloud);
         Paint.Clouds = N.PaintClouds * Clear;
@@ -474,7 +533,7 @@ struct FLookLive
         }
         MoveSun(Day, A, B, N, T, Mods, bCut, bPan);
         MoveSky(Day, N, Mods);
-        MoveDome(Day, A, B, T, Mods, bCut || bDown || Mods.bRoof);
+        if (!VeilDome(Day, A, B, T, Mods, DeltaSeconds)) MoveDome(Day, A, B, T, Mods, bCut || bDown || Mods.bRoof);
         MovePaint(N, Mods);
         MoveLamps(Day, N.Scene[FLookNumbers::LocalLamps], Mods);
         return true;

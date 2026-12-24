@@ -128,7 +128,7 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
     case EPalmProp::Guitar:
     {
         const FRotator Way(0., Yaw, 0.);
-        Goal = FTransform(FRotator(0., Yaw, 28.), Mesh->GetSocketLocation(Waist) + Way.RotateVector(FVector(17., 5., -8.)));
+        Goal = FTransform(FRotator(0., Yaw, 28.), Mesh->GetSocketLocation(Waist) + Way.RotateVector(FVector(15., 5., -8.)));
         break;
     }
     default:

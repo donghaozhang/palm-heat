@@ -38,6 +38,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarPoliceLost(TEXT("palm.Police.Lost"), 1, TEXT("0: police cars that have lost him still know where he is (as before). 1: they go to where they last saw him"));
 
+TAutoConsoleVariable<int32> CVarPoliceFresh(TEXT("palm.Police.Fresh"), 1, TEXT("0: police cars follow the whole of his track from where it began, however old (as before). 1: they take it up where it passes them last, and come from behind him"));
+
 // Whom nobody has seen for three seconds. The cars know no more of him than the place where he was then.
 const AGulfCharacter* LostHim(const UWorld* World)
 {
@@ -249,6 +251,20 @@ bool SwatOnTrail(const FVector& Here, const APalmVehicle& His, int32& At, float 
     if (GPalmSwatTrailOf.Get() != &His || N < 3) return false;
     At = FMath::Clamp(At, 0, All - 1);
     while (At + 1 < All && FVector::DistSquared2D(GPalmSwatTrail[At + 1].At, Here) <= FVector::DistSquared2D(GPalmSwatTrail[At].At, Here)) ++At;
+    const bool bFresh = CVarPoliceFresh.GetValueOnGameThread() != 0;
+    if (bFresh && (GFrameCounter + (&At == &GPalmSwatTrailAt[0] ? 0 : 7)) % 15 == 0)
+    {
+        // He has been round here since: from the newest place of his track that is as near as any other, not all the loops before it once more.
+        int32 Newest = At;
+        double Least = FMath::Square(1000.);
+        for (int32 I = At + 15; I < N; ++I)
+            if (const double Away = FVector::DistSquared2D(GPalmSwatTrail[I].At, Here); Away < Least || (Away < FMath::Square(500.))) { Least = FMath::Min(Least, Away); Newest = I; }
+        if (Newest != At)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_POLICETRACK newer at=%d of=%d was=%d here=(%.0f,%.0f) t=%.2f"), Newest, All, At, Here.X, Here.Y, His.GetWorld()->GetTimeSeconds());
+            At = Newest;
+        }
+    }
     if (At >= N)
     {
         // Already past the place where he was last seen, for it takes three seconds until they know that they have lost him: straight on, and stop.
@@ -282,7 +298,8 @@ bool SwatOnTrail(const FVector& Here, const APalmVehicle& His, int32& At, float 
             if (FVector::DotProduct(D, D0) < (ClipPolice::GLive ? .77 : .94)) bBend = true;
             Slowest = FMath::Min(Slowest, GPalmSwatTrail[I].Pace);
         }
-        if (bBend) OutBendPace = Slowest;
+        // Not yet when the bend is still far off: it would creep all the way there.
+        if (bBend && (!bFresh || FVector::DistSquared2D(GPalmSwatTrail[At].At, Here) < FMath::Square(2000.))) OutBendPace = Slowest;
     }
     return true;
 }
@@ -578,6 +595,13 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
         int32 Own = ClipPolice::NearestLane(Him, 3000., 600., nullptr, HimAlong, HimSide);
 
         if (Own < 0 && Law::On()) Own = ClipPolice::NearestLane(Him, 11000., 2600., nullptr, HimAlong, HimSide);
+        // He drives on the wrong side of the road: behind him, not towards him.
+        if (const APalmVehicle* const HisCar = CVarPoliceFresh.GetValueOnGameThread() != 0 ? Cast<APalmVehicle>(&Pawn) : nullptr; HisCar && HisCar->Road.Velocity.Size2D() > 500.)
+        {
+            const FVector2D Goes = FVector2D(HisCar->Road.Velocity).GetSafeNormal();
+            double Along = 0., Side = 0.;
+            if (const int32 With = ClipPolice::NearestLane(Him, 3000., 600., &Goes, Along, Side); With >= 0) Own = With;
+        }
         for (const int32 Street : {Own, Own >= 0 && Law::GOtherLane ? PalmMapBeach::Lanes[Own].uturn : -1})
         {
             if (Street < 0) continue;
@@ -1155,8 +1179,20 @@ bool FPalmPoliceNear::ClipNext(APalmVehicle& V, FVector& Next)
     return true;
 }
 
+bool FPalmPoliceNear::LaneAlong(const FVector& Here, const FVector& Heading, FVector& Way)
+{
+    if (!ClipPolice::GLive) return false;
+    const FVector2D Goes(Heading.X, Heading.Y);
+    double Along = 0., Side = 0.;
+    const int32 I = ClipPolice::NearestLane(Here, 900., 600., &Goes, Along, Side);
+    if (I < 0 || FVector2D::DotProduct(ClipPolice::Lane(I).Dir, Goes) < .7) return false;
+    Way = FVector(ClipPolice::Lane(I).Dir, 0.);
+    return true;
+}
+
 float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
 {
+    if (bCars && !Swat(V)) Wish(V, Want);
     UWorld* World = V.GetWorld();
     if (!ClipPolice::GLive || !World || Want <= 0.f) return Want;
     const APlayerController* PC = World->GetFirstPlayerController();
@@ -1270,6 +1306,7 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
             }
         }
     }
+    if (bCars) if (const APalmVehicle* const Stops = Cast<APalmVehicle>(What)) HeldBy(V, Stops);
     if (What)
     {
         static double NextLine = 0.;
@@ -1677,6 +1714,7 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
         Want = FMath::Min(Want, Ceiling);
     }
 
+    if (Move == 0) Wish(V, Want);
     const APalmVehicle* Before = nullptr;
     float BeforeRoom = 0.f;
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
@@ -1695,6 +1733,7 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
         const float Limit = FMath::Max(0.f, float(FVector::DotProduct(W.Road.Velocity, Fwd)) + (Room - 500.f) * .9f);
         if (Limit < Want) { Want = Limit; Before = &W; BeforeRoom = Room; }
     }
+    if (Before) HeldBy(V, Before);
     if (Move == 0 && bDrives && Gap > 900.f && UPalmHotelLobby::Around(Here)) Want = FMath::Max(Want, Angle > 30.f ? 1050.f : 1550.f);
 
     if (Move == 0 && Law::On() && bDrives && Gap > 900.f && V.Speed > 480.f && FVector::DotProduct(There - Here, Fwd) < 0. && FVector::DotProduct(Goes, Fwd) < -300.) Want = 0.f;

@@ -21,6 +21,8 @@ TAutoConsoleVariable<int32> CVarWeather(TEXT("palm.Weather"), 1,
 TAutoConsoleVariable<int32> CVarWeatherClock(TEXT("palm.Weather.Clock"), -1,
     TEXT("Whether the hours go by of themselves: 1 yes, 0 no (L and palm.Weather.Go still work), -1 yes, a minute after the start, but not in a playtest."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherSpeed(TEXT("palm.Weather.Speed"), 1.f, TEXT("How fast the hours go by: 1 = a day in 25 minutes."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWeatherHasty(TEXT("palm.Weather.HastyLight"), 1,
+    TEXT("1 = while palm.Weather.Clock is 1 and palm.Weather.Speed 5 or more, for a film of the hours, the light that has bounced is worked out eight times as fast, so that it does not stay behind and then jump; 0 = never."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherSunStep(TEXT("palm.Weather.SunStep"), .1f,
     TEXT("By how many degrees the sun turns at least; palm.Weather.SunWait says how often. Every turn has all its shadows drawn anew; larger steps are cheaper and jump more."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherSunWait(TEXT("palm.Weather.SunWait"), 8.f,
@@ -132,9 +134,8 @@ void UPalmWeather::OnWorldBeginPlay(UWorld& InWorld)
 
 void UPalmWeather::Deinitialize()
 {
-    // These two belong to the program and not to the world.
-    Multiply(0, 1.f);
-    Multiply(1, 1.f);
+    // These belong to the program and not to the world.
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Multipliers); ++I) Multiply(I, 1.f);
     bBegun = false;
     Super::Deinitialize();
 }
@@ -168,9 +169,18 @@ void UPalmWeather::Prepare(UWorld& World)
         UPalmMapStage::Cover(&World) > 0.f ? 1 : 0, (FPlatformTime::Seconds() - From) * 1000., (Lamps - From) * 1000.);
 }
 
+void UPalmWeather::Hasten(bool bFast)
+{
+    Multiply(2, bFast ? .125f : 1.f);
+    Multiply(3, bFast ? .125f : 1.f);
+    Multiply(4, bFast ? 8.f : 1.f);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER hasty_light=%d"), bFast ? 1 : 0);
+}
+
 void UPalmWeather::LetGo(UWorld& World, const TCHAR* Why)
 {
     Soak(World, 0.f);
+    if (HastyLeft > 0.f) { HastyLeft = 0.f; Hasten(false); }
     if (UPalmRain* Drops = World.GetSubsystem<UPalmRain>()) Drops->Hide();
     if (UPalmWetGlow* Streaks = World.GetSubsystem<UPalmWetGlow>()) Streaks->Hide();
     if (UPalmSkyGlow* Glow = World.GetSubsystem<UPalmSkyGlow>()) Glow->Hide();
@@ -217,6 +227,9 @@ void UPalmWeather::Tick(float DeltaTime)
     const float Dt = bPaused ? FMath::Min(float(FApp::GetDeltaTime()), .1f) : DeltaTime;
     const int32 Clock = CVarWeatherClock.GetValueOnGameThread();
     const bool bClockRuns = Clock > 0 || (Clock < 0 && !bPlaytest && Held > QuietStart);
+    const bool bFilm = Clock > 0 && CVarWeatherSpeed.GetValueOnGameThread() >= 5.f && CVarWeatherHasty.GetValueOnGameThread() != 0, bWasHasty = HastyLeft > 0.f;
+    HastyLeft = bFilm ? 4.f : FMath::Max(0.f, HastyLeft - Dt);
+    if (bWasHasty != (HastyLeft > 0.f)) Hasten(!bWasHasty);
     if (RushLeft > 0.f)
     {
         RushMs = FMath::Max(RushMs, FrameMs);
@@ -334,7 +347,7 @@ void UPalmWeather::Brew(UWorld& World, float DeltaTime, bool bClockRuns)
 void UPalmWeather::Multiply(int32 Which, float Share)
 {
     FMultiplier& M = Multipliers[Which];
-    const bool bOwn = Share > .995f;
+    const bool bOwn = FMath::Abs(Share - 1.f) < .005f;
     if (bOwn && M.Shown < 0.f) return;              // never touched
     IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(M.Name);
     if (!Var) return;
@@ -375,6 +388,7 @@ void UPalmWeather::Show(UWorld& World, float DeltaTime, bool bAtOnce)
     Mods.Cloud = Cloud;
     // Hours that run for a film, too, must not turn the sun once a second only: its shadows would jump.
     Mods.bRush = RushLeft > 0.f || Tail > 0.f || (CVarWeatherSpeed.GetValueOnGameThread() >= 5.f && CVarWeatherClock.GetValueOnGameThread() > 0);
+    Mods.bGentle = HastyLeft > 0.f;
     Mods.bNow = bAtOnce;
     Mods.bRoof = PalmCity::Now(&World).bRoof;
     Mods.SunStep = FMath::Clamp(CVarWeatherSunStep.GetValueOnGameThread(), .02f, 10.f) * (PalmCity::Now(&World).Late > .2f ? 2.f : 1.f);

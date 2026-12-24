@@ -22,7 +22,7 @@ TAutoConsoleVariable<float> CVarWetGlow(TEXT("palm.Weather.WetGlow"), 1.f,
 TAutoConsoleVariable<int32> CVarWetGlowLong(TEXT("palm.Weather.WetGlow.Long"), 1,
     TEXT("1 = the streaks begin and end where wet ground still throws the lamp at the eye: narrow, long, broken, and the lamps in sight come first. 0 = soft ovals, as before."), ECVF_Default);
 
-constexpr double Reach = 6000., LongReach = 9000.;      // from the camera
+constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
 constexpr double Soaked = .19, Damp = .34;              // how much of a slope the wet ground still has, twice over
 
@@ -317,7 +317,7 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         double Away = 0.;
         FVector Place = Mirror(S, Camera, Away);
         const double Lamp = FMath::Max(S.At.Z - S.GroundZ, 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
-        const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / (bLong ? LongReach : Reach)));
+        const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / (bLong && !bCar ? LongReach : Reach)));
         const float Flat = bLong ? FMath::Clamp(1.15f - .55f * float(Steep), .25f, 1.f) : 1.f;      // seen from above, water throws back little
         const float Glow = Power * S.Strength * S.Share * Near * Far * Flat * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
         Cards[I]->SetVisibility(Glow > .002f);

@@ -145,6 +145,7 @@ protected:
     int32 AddPrism(ELayer Layer, const TArray<FVector2D>& Poly, double Z0, double Z1, uint8 Side, uint8 Top, uint8 Bottom, int32 Batch, int32 Join = -1, int32 SlotOfSide = -1, uint8 SlotThere = 0);
     int32 AddBox(ELayer Layer, const FVector& Min, const FVector& Max, uint8 Side, uint8 Top, uint8 Bottom, int32 Batch, int32 Join = -1);
     int32 BatchOf(const FString& Name);
+    int32 CubeOf(const FVector& P);
     void Refresh(PalmHN::FPiece& Piece) const;
 
     void Fracture(const TArray<int32>& Which, ELayer Layer, TFunctionRef<double(const FVector&)> SizeAt, int32 MostSites, TArray<int32>& Made);
@@ -156,6 +157,8 @@ protected:
     void DropTheUnheld(double Now, const FVector& Hit);
     void MakeCracks(const PalmHN::FHit& Hit);
     void MakeBars();
+    FVector InwardFrom(const FVector& Hit) const;
+    void Tear();
     void FollowUp(bool bAll);
     bool Loaded(const UStaticMeshComponent* Part) const;
     void Tidy(double Now);
@@ -207,6 +210,7 @@ protected:
     TArray<PalmHN::FPiece> Pieces;
     TArray<PalmHN::FBatch> Batches;
     TMap<FString, int32> BatchNames;
+    TMap<FIntVector, int32> Cubes;      // the batches of what has been cut
     TArray<PalmHN::FBody> Bodies;
     TArray<PalmHN::FHeap> Heaps;
     TArray<TArray<int32>> ToPile;       // who shall lie in one heap, the fullest places last
@@ -224,10 +228,11 @@ protected:
     FRandomStream Rng;
     bool bBuilt = false;
     double Limit = 1., CrumbsWakeUntil = 0.;
-    int32 OldCrumb = 0;                 // where to look for one that may fly again
+    struct FOld { int32 At = 0; uint64 NoneIn = 0; };
+    TArray<FOld> OldCrumbs;             // of each kind: where to look for one that may fly again, and the frame in which there was none
     int32 Moving = 0;                   // blocks in motion, in the last frame
     int32 LookAt = 0, Splits = 0, MadeBodies = 0, PuffsMade = 0;
     int32 NextStep = 0;                 // what the last hit still has to do, see FollowUp; 0: nothing
-    uint64 LastStep = 0;
+    uint64 LastStep = 0, TornFrame = 0;
     double StirUntil = 0., TidyAt = 0.;
 };

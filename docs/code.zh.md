@@ -333,11 +333,11 @@ flowchart TD
 
 ## 想关掉哪一样
 
-新东西大多各有一个开关，默认开着，写 0 就没有。下面按看得见、听得见的东西排，只挑常用的，括号里是写 0 以后变成什么。调大小、调亮度的没列：在源码里搜 `TEXT("palm.`，全都能找到，每个后面跟着一句英文说明。
+新东西大多各有一个开关，默认开着，在控制台里写 0 就没有，多半马上生效；标了“开局时读”的，要在开局之前写。下面按看得见、听得见的东西排，只挑常用的，括号里是写 0 以后变成什么。调大小、调亮度的没列：在源码里搜 `TEXT("palm.`，全都能找到，每个后面跟着一句英文说明。
 
 | 哪方面 | 写 0，就没有这一样 |
 | --- | --- |
-| 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的 |
+| 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来（只挪 125 米以外的）<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的 |
 | 路人的反应 | `palm.React` 躲车、抱怨、围观、转头，全部<br>`palm.React.Stare` 转头看警车和飞车 |
 | 车流 | `palm.Traffic.Lights` 红灯停<br>`palm.Traffic.Temper` 各有各的脾气<br>`palm.Traffic.Siren` 给鸣笛的警车让路<br>`palm.Drivers` 近处车里的司机<br>`palm.Drivers.Quarrel` 撞了车，司机下来说几句<br>`palm.Cabs` 出租车上下客<br>`palm.Fare` 招手搭你车的人<br>`palm.CarSignals` 刹车灯、转向灯<br>`palm.CarSignals.Halo` 刹车灯周围的光晕<br>`palm.CarSignals.Road` 车灯照在路上的光<br>`palm.CarSignals.CabSign` 出租车亮着的顶灯<br>`palm.CarPaint` 各种车漆和旧车（开局时读） |
 | 警察 | `palm.PoliceShoot` 开枪<br>`palm.Squad` 互相配合，全部<br>`palm.Squad.Cover` 躲在车后<br>`palm.Squad.Talk` 警员喊的话写在屏幕上（只剩声音）<br>`palm.Squad.Search` 跟丢后分头找<br>`palm.PoliceDoor` 走到车门边叫你下车<br>`palm.PoliceCrew` 斜着停车、开门下来<br>`palm.Police.Hush` 到了跟前收警笛<br>`palm.Police.Dim` 警灯夜里暗下来，红是红、蓝是蓝（中间发白，和傍晚一样亮） |

@@ -26,6 +26,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarTrouble(TEXT("palm.Auto.Trouble"), 1, TEXT("1 = now and then he makes trouble while he plays by himself. 0 = he keeps the peace."));
 TAutoConsoleVariable<int32> CVarFidget(TEXT("palm.Auto.Fidget"), 0, TEXT("1 = for a long test: every few seconds he presses some other key of the game too. What that breaks it breaks for a player as well."));
+TAutoConsoleVariable<int32> CVarBold(TEXT("palm.Auto.Bold"), 1, TEXT("1 = with the police after him he takes the emptier streets, goes over the kerb and pushes his way out. 0 = he waits behind what stands there, as before."));
 
 UPalmAuto* Autos(const UWorld* World) { return UPalmAuto::Of(World); }
 
@@ -441,6 +442,21 @@ bool UPalmAuto::ChooseCar(double Within)
     const FVector P = Hero->GetActorLocation();
     double Least = UE_BIG_NUMBER;
     Car = nullptr;
+    // With the police after him not one they stand round, nor one that looks into the jam he has just come out of.
+    const bool bBold = CVarBold.GetValueOnGameThread() != 0;
+    TArray<FVector, TInlineAllocator<16>> Theirs, Officers;
+    if (bBold && Hero->GetWantedLevel() > 0)
+    {
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+            if (const APalmVehicle* const Ride = Each.Get(); Ride && !Ride->IsHidden() && IsPolice(*Ride)) Theirs.Add(Ride->GetActorLocation());
+        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+            if (const APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && Ped->IsOfficer() && Ped->IsAvailable() && !Ped->IsHidden()) Officers.Add(Ped->GetActorLocation());
+    }
+    const auto IsBy = [](const TArray<FVector, TInlineAllocator<16>>& Them, const FVector& At, double Within)
+    {
+        for (const FVector& One : Them) if (FVector::DistSquared2D(One, At) < Within * Within) return true;
+        return false;
+    };
     Jams.RemoveAll([this](const FJam& Jam) { return Clock > Jam.When + 90.; });
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
     {
@@ -451,7 +467,14 @@ bool UPalmAuto::ChooseCar(double Within)
         const double Away = FVector::Dist(P, At);
         if (Away >= Within || Away >= Least || !CanGo(*Ride)) continue;
         double Cost = Away + 1500. * Before(*Ride);
-        for (const FJam& Jam : Jams) if (FVector::DistSquared2D(At, Jam.At) < 4500. * 4500.) { Cost += 4000.; break; }
+        for (const FJam& Jam : Jams) if (FVector::DistSquared2D(At, Jam.At) < 4500. * 4500.)
+        {
+            Cost += bBold ? 9000. : 4000.;
+            if (bBold && FVector::DotProduct(Ride->GetActorForwardVector(), Jam.At - At) > 0.) Cost += 1500.;
+            break;
+        }
+        if (IsBy(Theirs, At, 2500.)) Cost += 6000.;
+        if (IsBy(Officers, At, 1500.)) Cost += 3000.;
         if (Cost >= Least) continue;
         Least = Cost;
         Car = Ride;
@@ -506,6 +529,7 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
     else Drive.Anywhere();
 
     bool bHorn = false;
+    Drive.bBold = CVarBold.GetValueOnGameThread() != 0;
     const FVector2D Push = Drive.Step(Ride, Dt, bHaste, bStand, bHorn);
     Stick(Push.X, Push.Y);
     if (bHorn) Tap(EKeys::H);
@@ -583,7 +607,7 @@ void UPalmAuto::MakeTrouble(float Dt)
         FRotator Now;
         PC->GetPlayerViewPoint(Eye, Now);
         const FRotator To = (TargetAt + FVector(0., 0., 20.) - Eye).Rotation();
-        Look(To, Dt, 4.5);
+        if (PC->GetViewTarget() == Hero) Look(To, Dt, 4.5);     // through another camera he would turn after his own turning
         if (Act == 2) Key(EKeys::RightMouseButton, true);
         const bool bOnIt = FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Yaw, To.Yaw)) < 1.2 && FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Pitch, To.Pitch)) < 1.2;
         if (Act == 2 && Clock > ActAt + (bOnIt ? 1.2 : 3.5)) { Tap(EKeys::LeftMouseButton); Turn(3); }

@@ -897,6 +897,18 @@ void FPalmTrafficCar::Struck(UWorld& World, FPalmTrafficState& T)
     }
 }
 
+bool APalmVehicle::Startle(const FVector& Danger)
+{
+    if (Kind != EPalmVehicleKind::Car || Route.IsEmpty() || Driver || bPatrolUnit || IsHidden()) return false;
+    const FVector To = Danger - GetActorLocation();
+    const double Away = To.Size2D(), Now = GetWorld()->GetTimeSeconds();
+    if (Away > 6500.) return false;
+    const bool bCalm = Now > HurryUntil, bAhead = Away < 5000. && FVector::DotProduct(To.GetSafeNormal2D(), GetActorForwardVector()) > .8;
+    if (bCalm && bAhead) HaltUntil = Now + FMath::FRandRange(3., 6.);
+    HurryUntil = FMath::Max(HurryUntil, Now + FMath::FRandRange(9., 16.));
+    return bCalm;
+}
+
 bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 {
     if (GPalmTraffic == 0) return false;
@@ -1602,8 +1614,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     Follow = FMath::Min(Follow, float(FMath::Sqrt(680. * 680. + 2. * Slow * FMath::Max(0., Away - 1700.))));
                 }
             }
-            const float FreeSpeed = FMath::Min(Follow, V.TrafficSpeed * Pace * FMath::Lerp(1.f, .28f, FMath::Clamp(FMath::Abs(Turn) / 85.f, 0.f, 1.f)));
-            const float TargetSpeed = bBlocked || bGiveWay || bKeepRoom || UPalmHotelLobby::Holds(V) ? 0.f : bCreep ? FMath::Min(FreeSpeed, 140.f) : FreeSpeed;
+            const float FreeSpeed = FMath::Min(Follow, V.TrafficSpeed * (T.WorldTime < V.HurryUntil ? 1.9f : 1.f) * Pace * FMath::Lerp(1.f, .28f, FMath::Clamp(FMath::Abs(Turn) / 85.f, 0.f, 1.f)));
+            const float TargetSpeed = bBlocked || bGiveWay || bKeepRoom || T.WorldTime < V.HaltUntil || UPalmHotelLobby::Holds(V) ? 0.f : bCreep ? FMath::Min(FreeSpeed, 140.f) : FreeSpeed;
 
             V.Throttle = FMath::Clamp((TargetSpeed - V.Speed) / 180.f, -1.f, 1.f);
             if (TargetSpeed <= 0.f && V.Speed < 8.f) V.Throttle = 0.f;

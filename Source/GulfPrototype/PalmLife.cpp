@@ -244,6 +244,8 @@ bool UPalmLife::FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out) c
         {
             const FVector To = Seat.At + Way(Seat.Yaw + Aside) * Away;
             if (PalmBeachTraffic::OnCarriageway(To.X, To.Y)) continue;
+            // Nobody is there yet, but somebody from the next table is just getting up, or coming, to there.
+            if (Guests.ContainsByPredicate([&For, &To](const FGuest& Each) { return (Each.Stage == EStage::Rises || Each.Stage == EStage::Comes) && Each.Ped.Get() != &For && FVector::DistSquared2D(Each.To, To) < FMath::Square(70.); })) continue;
             FHitResult Hit;
             if (!GetWorld()->LineTraceSingleByObjectType(Hit, To + FVector(0., 0., 70.), To - FVector(0., 0., 60.), Things, Solid) || Hit.bStartPenetrating || FMath::Abs(Hit.ImpactPoint.Z - Seat.At.Z) > 36.) continue;
             const FVector Middle(To.X, To.Y, Hit.ImpactPoint.Z + HalfBody + 2.);

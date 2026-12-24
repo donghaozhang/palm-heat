@@ -7,7 +7,8 @@ struct FLookNumbers
     enum EScene
     {
         SunPitch, SunYaw, SunIntensity, SunBounce, SunHaze, SkyIntensity, DomeIntensity, DomeAngle, FogDensity, FogMaxOpacity, FogFar, FogStart,
-        FogHigh, FogHighFalloff, FogNear, FogSunExponent, FogSunStart, SunUp, LocalLamps, Daylight, LobbyContrast, LobbyBias, LobbyGlow, SceneCount
+        FogHigh, FogHighFalloff, FogNear, FogSunExponent, FogSunStart, SunUp, LocalLamps, Daylight, LobbyContrast, LobbyBias, LobbyGlow,
+        SunSoft, GlowYaw, MoonYaw, EyeHome, SceneCount
     };
     struct FPart { FVector4 V = FVector4(0., 0., 0., 0.); bool bHas = false, bW = false; };
 
@@ -26,7 +27,8 @@ struct FLookNumbers
             TEXT("SunPitch"), TEXT("SunYaw"), TEXT("SunIntensity"), TEXT("SunBounce"), TEXT("SunHaze"), TEXT("SkyIntensity"), TEXT("DomeIntensity"), TEXT("DomeAngle"),
             TEXT("FogDensity"), TEXT("FogMaxOpacity"), TEXT("VolumetricFogDistance"), TEXT("VolumetricFogStart"),
             TEXT("FogHigh"), TEXT("FogHighFalloff"), TEXT("FogNear"), TEXT("FogSunExponent"), TEXT("FogSunStart"), TEXT("SunUp"),
-            TEXT("LocalLamps"), TEXT("Daylight"), TEXT("LobbyContrast"), TEXT("LobbyBias"), TEXT("LobbyGlow")};
+            TEXT("LocalLamps"), TEXT("Daylight"), TEXT("LobbyContrast"), TEXT("LobbyBias"), TEXT("LobbyGlow"),
+            TEXT("SunSourceAngle"), TEXT("GlowYaw"), TEXT("MoonYaw"), TEXT("EyeHome")};
         static_assert(UE_ARRAY_COUNT(Keys) == SceneCount);
         return Keys[I];
     }
@@ -54,6 +56,9 @@ struct FLookNumbers
         return Out;
     }
 
+    // How bright a street is on the average at an hour whose preset has no EyeHome. Measured on the pictures of the golden evening, the night and the noon.
+    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.1f, .35f), Day); }
+
     static FLookNumbers Read(const FLookPreset& Preset, const FReferenceDay::FFogOwn& Own)
     {
         FLookNumbers Out;
@@ -65,6 +70,9 @@ struct FLookNumbers
         Default[FogNear] = Own.Near;
         Default[FogSunExponent] = Own.SunExponent;
         Default[FogSunStart] = Own.SunStart;
+        Default[SunSoft] = 1.f;
+        constexpr float Unsaid = -1.e6f;
+        Default[GlowYaw] = Default[MoonYaw] = Default[EyeHome] = Unsaid;
         for (const FVolNum& Each : GVolNums)
         {
             float Value = 0.f;
@@ -74,6 +82,8 @@ struct FLookNumbers
         for (const FVolColour& Each : GVolColours) Out.Colours.Add(Part(Preset, Each.Key));
         for (const FVolVector& Each : GVolVectors) Out.Vectors.Add(Part(Preset, Each.Key));
         for (int32 I = 0; I < SceneCount; ++I) Out.Scene[I] = Number(Preset, SceneKey(I), Default[I]);
+        for (const EScene Yaw : {GlowYaw, MoonYaw}) if (Out.Scene[Yaw] == Unsaid) Out.Scene[Yaw] = Out.Scene[SunYaw];
+        if (Out.Scene[EyeHome] == Unsaid) Out.Scene[EyeHome] = UsualHome(Out.Scene[Daylight]);
         Out.Sun = Colour(Preset, TEXT("SunColor"), Out.Sun);
         Out.Sky = Colour(Preset, TEXT("SkyColor"), Out.Sky);
         Out.Fog = Colour(Preset, TEXT("FogColor"), Out.Fog);
@@ -101,7 +111,18 @@ struct FLookNumbers
         return Out;
     }
 
-    static FLookNumbers Mix(const FLookNumbers& A, const FLookNumbers& B, float T)
+    // Half way between 8 and 1/8 is 1 for an eye and 4 for a sum: added up, a light that goes out stays bright for most of the way and then falls off a
+    // cliff. The floor lets it reach 0.
+    static float Stops(float A, float B, float T, float Floor = .02f)
+    {
+        return A == B || A < 0.f || B < 0.f ? FMath::Lerp(A, B, T) : FMath::Exp(FMath::Lerp(FMath::Loge(A + Floor), FMath::Loge(B + Floor), T)) - Floor;
+    }
+    static FLinearColor Stops(const FLinearColor& A, const FLinearColor& B, float T)
+    {
+        return FLinearColor(Stops(A.R, B.R, T), Stops(A.G, B.G, T), Stops(A.B, B.B, T), FMath::Lerp(A.A, B.A, T));
+    }
+
+    static FLookNumbers Mix(const FLookNumbers& A, const FLookNumbers& B, float T, bool bStops)
     {
         FLookNumbers Out = A;
         for (int32 I = 0; I < A.Nums.Num(); ++I)
@@ -112,19 +133,21 @@ struct FLookNumbers
         for (int32 I = 0; I < A.Colours.Num(); ++I) Out.Colours[I] = Mix(A.Colours[I], B.Colours[I], T);
         for (int32 I = 0; I < A.Vectors.Num(); ++I) Out.Vectors[I] = Mix(A.Vectors[I], B.Vectors[I], T);
         for (int32 I = 0; I < SceneCount; ++I) Out.Scene[I] = FMath::Lerp(A.Scene[I], B.Scene[I], T);
+        if (bStops) for (const EScene I : {SunIntensity, SkyIntensity}) Out.Scene[I] = Stops(A.Scene[I], B.Scene[I], T);
+        const auto Light = [bStops, T](const FLinearColor& From, const FLinearColor& To) { return bStops ? Stops(From, To, T) : FMath::Lerp(From, To, T); };
         Out.Sun = FMath::Lerp(A.Sun, B.Sun, T);
         Out.Sky = FMath::Lerp(A.Sky, B.Sky, T);
-        Out.Fog = FMath::Lerp(A.Fog, B.Fog, T);
-        Out.FogSun = FMath::Lerp(A.FogSun, B.FogSun, T);
-        Out.PaintSun = FMath::Lerp(A.PaintSun, B.PaintSun, T);
-        Out.PaintBelt = FMath::Lerp(A.PaintBelt, B.PaintBelt, T);
-        Out.PaintHigh = FMath::Lerp(A.PaintHigh, B.PaintHigh, T);
-        Out.PaintHalo = FMath::Lerp(A.PaintHalo, B.PaintHalo, T);
-        Out.PaintDisc = FMath::Lerp(A.PaintDisc, B.PaintDisc, T);
-        Out.PaintStars = FMath::Lerp(A.PaintStars, B.PaintStars, T);
-        Out.PaintMoon = FMath::Lerp(A.PaintMoon, B.PaintMoon, T);
-        Out.PaintClouds = FMath::Lerp(A.PaintClouds, B.PaintClouds, T);
-        Out.PaintLow = FMath::Lerp(A.PaintLow, B.PaintLow, T);
+        Out.Fog = Light(A.Fog, B.Fog);
+        Out.FogSun = Light(A.FogSun, B.FogSun);
+        Out.PaintSun = Light(A.PaintSun, B.PaintSun);
+        Out.PaintBelt = Light(A.PaintBelt, B.PaintBelt);
+        Out.PaintHigh = Light(A.PaintHigh, B.PaintHigh);
+        Out.PaintHalo = Light(A.PaintHalo, B.PaintHalo);
+        Out.PaintDisc = Light(A.PaintDisc, B.PaintDisc);
+        Out.PaintStars = Light(A.PaintStars, B.PaintStars);
+        Out.PaintMoon = Light(A.PaintMoon, B.PaintMoon);
+        Out.PaintClouds = Light(A.PaintClouds, B.PaintClouds);
+        Out.PaintLow = Light(A.PaintLow, B.PaintLow);
         return Out;
     }
 };
@@ -134,7 +157,7 @@ struct FLookLive
     TMap<FString, FLookNumbers> Read;           // each preset once: it is text in the ini
     FString From, To;
     float Share = -1.f, Cloud = -1.f;
-    float Daylight = 1.f;
+    float Daylight = 1.f, Home = 0.f;           // Home: EyeHome of the hour, for the exposure
     double Clock = 0., SunAt = -100., FogAt = -100., LampsAt = -100.;
     static constexpr int32 FogCount = 15;
     float FogShown[FogCount] = {};              // the numbers the fog was given last
@@ -247,6 +270,8 @@ struct FLookLive
             if (const FColor Colour = (Bolt > 0.f ? FLinearColor(.8f, .88f, 1.f) : N.Sun).ToFColor(false); Colour != Sun->LightColor) Sun->SetLightFColor(Colour);
             if (Far(Sun->IndirectLightingIntensity, N.Scene[E::SunBounce])) Sun->SetIndirectLightingIntensity(N.Scene[E::SunBounce]);
             if (Far(Sun->VolumetricScatteringIntensity, N.Scene[E::SunHaze])) Sun->SetVolumetricScatteringIntensity(N.Scene[E::SunHaze]);
+            // How soft the edges of its shadows are: one number for the renderer, no shadow is drawn anew for it.
+            if (FMath::Abs(Sun->LightSourceAngle - N.Scene[E::SunSoft]) > .03f) Sun->SetLightSourceAngle(N.Scene[E::SunSoft]);
             if (!bAim) continue;
             // Every turn of the sun has all its shadows drawn anew, which is one long frame. Once a second that was a stutter, so the turns are saved up:
             // for a cut, where nobody notices it, for a fast turn of the camera, for a roof over it, or for the end of SunWait. Looking down is no such moment, shadows lie there.
@@ -264,8 +289,9 @@ struct FLookLive
     void MoveSky(FReferenceDay& Day, const FLookNumbers& N, const FPalmLookMods& Mods)
     {
         using E = FLookNumbers;
-        const float Goal = N.Scene[E::SkyIntensity] * (1.f - .3f * Mods.Cloud) + .8f * Mods.Flash;
-        const FLinearColor Colour = FMath::Lerp(N.Sky, FLinearColor(.82f, .9f, 1.f), .5f * Mods.Cloud);
+        // A sky full of clouds gives nearly as much light as a clear one, and no colour of the evening's.
+        const float Goal = N.Scene[E::SkyIntensity] * (1.f - (Mods.bHours ? .12f : .3f) * Mods.Cloud) + .8f * Mods.Flash;
+        const FLinearColor Colour = FMath::Lerp(N.Sky, FLinearColor(.82f, .9f, 1.f), (Mods.bHours ? .85f : .5f) * Mods.Cloud);
         for (const TWeakObjectPtr<USkyLightComponent>& Weak : Day.LiveSkies)
             if (USkyLightComponent* Sky = Weak.Get())
             {
@@ -273,7 +299,7 @@ struct FLookLive
                 Sky->SetLightColor(Colour);
             }
         const float Light = N.Fog.GetLuminance() * .8f, Clear = 1.f - Mods.Cloud, Thick = Mods.bGolden ? Mods.Cloud : 0.f;       // the plainer hours leave the higher fog and the start alone
-        const FLinearColor Fog = FMath::Lerp(N.Fog, FLinearColor(.86f * Light, .97f * Light, 1.12f * Light), .6f * Mods.Cloud);
+        const FLinearColor Fog = FMath::Lerp(N.Fog, FLinearColor(.86f * Light, .97f * Light, 1.12f * Light), (Mods.bHours ? .9f : .6f) * Mods.Cloud);
         const FLinearColor Glow = N.FogSun * Clear;
         // The renderer ends the volume at the start and the distance together. Its first centimetres would end before the nearest slice begins: none of either then.
         const bool bDeep = N.Scene[E::FogFar] >= 60.f;
@@ -330,7 +356,8 @@ struct FLookLive
         const float Light = FMath::Exp(FMath::Lerp(FMath::Loge(FMath::Max(A.Scene[E::DomeIntensity] * PictureLight(A.DomeMap), .001f)),
             FMath::Loge(FMath::Max(B.Scene[E::DomeIntensity] * PictureLight(B.DomeMap), .001f)), T));
         const float Intensity = Light / PictureLight(Want) * (1.f - .5f * Mods.Cloud) * (1.f + 1.5f * Mods.Flash) + .5f * Mods.Flash;
-        const float Angle = bTwo ? Owner.Scene[E::DomeAngle] : FMath::Lerp(A.Scene[E::DomeAngle], B.Scene[E::DomeAngle], T);
+        // One picture for the whole leg, but the sun in it goes on round the sky with the one that gives the light.
+        const float Angle = bTwo ? Owner.Scene[E::DomeAngle] + Owner.Scene[E::SunYaw] - FMath::Lerp(A.Scene[E::SunYaw], B.Scene[E::SunYaw], T) : FMath::Lerp(A.Scene[E::DomeAngle], B.Scene[E::DomeAngle], T);
         for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : Day.LiveDomes)
             if (UMaterialInstanceDynamic* Dome = Weak.Get())
             {
@@ -361,7 +388,8 @@ struct FLookLive
         Paint.Moon = N.PaintMoon * FMath::Max(0.f, 1.f - 1.2f * Mods.Cloud);
         Paint.Clouds = N.PaintClouds * Clear;
         Paint.Low = N.PaintLow * Clear;
-        Paint.SunYaw = N.Scene[E::SunYaw] + 180.f;
+        Paint.SunYaw = N.Scene[E::GlowYaw] + 180.f;
+        Paint.MoonYaw = N.Scene[E::MoonYaw] + 180.f;
         Paint.SunUp = N.Scene[E::SunUp];
     }
 
@@ -428,8 +456,9 @@ struct FLookLive
         Share = T;
         Cloud = Mods.Cloud;
         Day.bMoved = true;
-        const FLookNumbers N = FLookNumbers::Mix(A, B, T);
+        const FLookNumbers N = FLookNumbers::Mix(A, B, T, Mods.bHours);
         Daylight = Day.Daylight = N.Scene[FLookNumbers::Daylight];
+        Home = N.Scene[FLookNumbers::EyeHome];
         if (!bSame) MoveVolumes(Day, Volumes, N, .12f * Mods.Cloud);
         bool bCut = false, bDown = false, bPan = false;
         if (const APlayerController* PC = World.GetFirstPlayerController(); PC && PC->PlayerCameraManager)

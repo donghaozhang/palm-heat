@@ -3,6 +3,7 @@
 #include "PalmCrowd.h"
 #include "PalmPed.h"
 #include "PalmPoliceLook.h"
+#include "PalmReact.h"
 #include "PalmSound.h"
 #include "GulfCharacter.h"
 #include "PHPedMap.h"
@@ -197,6 +198,7 @@ APalmPed* APalmPopulation::Closest(const FVector& Position,float Radius) const
 }
 void APalmPopulation::BroadcastAlarm(const FVector& Point)
 {
+    if (UPalmReact* const React=UPalmReact::Of(GetWorld())) React->Happened(Point,TEXT("alarm"));
     TArray<APalmPed*,TInlineAllocator<48>> Frightened;
     for (APalmPed* Ped:People) if (IsValid(Ped) && !FPalmCrowd::IsAway(Ped))
     {

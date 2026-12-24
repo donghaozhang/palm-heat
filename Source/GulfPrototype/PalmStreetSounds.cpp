@@ -124,7 +124,7 @@ void UPalmStreetSounds::Strike(const FVector& Where, float Power)
     New.Due = GetWorld()->GetTimeSeconds() + Wait;
     New.Way = (Where - Ear).GetSafeNormal2D();
     if (New.Way.IsNearlyZero()) New.Way = FVector::ForwardVector;
-    New.Far = float(FMath::Clamp((Away - 30000.) / 220000., 0., 1.));
+    New.Far = float(FMath::Clamp((Away - 120000.) / 240000., 0., 1.));         // the sky strikes two to three and a half kilometres away
     New.Power = FMath::Clamp(Power, .2f, 1.5f);
     if (Rolls.Num() < 6) Rolls.Add(New);
     UE_LOG(LogTemp, Display, TEXT("PALM_THUNDER away=%.0f wait=%.2f far=%.2f"), Away / 100., Wait, New.Far);
@@ -138,7 +138,7 @@ void UPalmStreetSounds::Thunder(double Time)
         const FRoll One = Rolls[I];
         Rolls.RemoveAtSwap(I);
         const float Loud = FMath::Lerp(.95f, .42f, One.Far) * One.Power * FMath::Max(.35f, PalmSettings::Ambience());
-        const TCHAR* const Name = One.Far < .3f ? TEXT("thunder_near") : TEXT("thunder_far");
+        const TCHAR* const Name = One.Far < .55f ? TEXT("thunder_near") : TEXT("thunder_far");
         if (Has(Name))
         {
             // Play knows how far the names carry, and the sky carries farther: this goes by the ear, on the side of the flash.

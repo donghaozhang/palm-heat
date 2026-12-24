@@ -31,6 +31,7 @@ struct FReferenceDay
     float LobbyBias = -.2f;
     float LobbyGlow = 2.9f;
     float LobbyWeight = 0.f;
+    float LobbySeen = 0.f;      // the same for everybody else: the clock sets the one above to -1 to have it written anew
     float Daylight = 1.f;       // 0 = a night with its own moon and sky: lamps and explosions are what they are in the dark
 
     explicit FReferenceDay(const FLookPreset& Preset)
@@ -260,6 +261,7 @@ struct FReferenceDay
         const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
         const double Inside = FMath::Min(1100. - FMath::Abs(Camera.X - 2850.), 750. - FMath::Abs(Camera.Y - 11950.));
         const float Weight = Camera.Z > 50. && Camera.Z < 560. ? FMath::SmoothStep(-120., 200., Inside) : 0.f;
+        LobbySeen = Weight;
         if (Weight == LobbyWeight) return;
         LobbyWeight = Weight;
         for (const FLobbyGrade& Grade : Grades)

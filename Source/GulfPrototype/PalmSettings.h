@@ -8,7 +8,7 @@ class APalmController;
 
 namespace PalmSettings
 {
-    constexpr int32 Rows = 9;
+    constexpr int32 Rows = 10;
 
     /** The left half of a row, the right half as it is now, and what the row does. In English; the words are changed where they are drawn. */
     const TCHAR* Name(int32 Row);

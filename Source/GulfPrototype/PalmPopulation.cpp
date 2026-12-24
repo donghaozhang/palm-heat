@@ -1,6 +1,7 @@
 #include "PalmPopulation.h"
 #include "PalmAction.h"
 #include "PalmCrowd.h"
+#include "PalmFear.h"
 #include "PalmPed.h"
 #include "PalmPoliceLook.h"
 #include "PalmReact.h"
@@ -210,12 +211,14 @@ APalmPed* APalmPopulation::Invite(int32 Preset,EPalmRole Role,const FVector& Pla
 void APalmPopulation::BroadcastAlarm(const FVector& Point)
 {
     if (UPalmReact* const React=UPalmReact::Of(GetWorld())) React->Happened(Point,TEXT("alarm"));
+    UPalmFear* const Fear=UPalmFear::IsOn()?UPalmFear::Of(GetWorld()):nullptr;
+    if (Fear) Fear->Heard(Point);       // it tells them one after the other
     TArray<APalmPed*,TInlineAllocator<48>> Frightened;
     for (APalmPed* Ped:People) if (IsValid(Ped) && !FPalmCrowd::IsAway(Ped))
     {
         const double Away=FVector::DistSquared2D(Ped->GetActorLocation(),Point);
         if (Away>=FMath::Square(3800.)) continue;
-        Ped->Alarm(Point);
+        if (!Fear) Ped->Alarm(Point);
         if (Away<FMath::Square(2600.) && Ped->IsAvailable() && !Ped->IsOfficer()) Frightened.Add(Ped);
     }
 

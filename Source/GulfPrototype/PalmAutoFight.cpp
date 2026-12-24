@@ -159,6 +159,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
     }
     else for (FFoe& Foe : Foes) if (Foe.Ped.IsValid()) Foe.At = Foe.Ped->GetActorLocation();
 
+    const bool bFilmed = PC.GetViewTarget() != &Hero;       // the bullets go where the picture looks: through another camera he does not shoot
     const int32 Stars = Hero.GetWantedLevel();
     if (Stars == 0 && Clock > BeganAt + 6.) { End(Hero, EStage::Done, Clock, TEXT("nobody is after him")); return Wish; }
     if (NobodyFrom > 0. && Clock > NobodyFrom + (Rounds > 0 ? 3. : 9.)) { End(Hero, EStage::Done, Clock, TEXT("nobody left here")); return Wish; }
@@ -202,7 +203,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
         }
         const int32 Full = Gun == 1 ? 12 : Gun == 3 ? 24 : Gun == 4 ? 30 : 5;
         if (!bReloads && Clock > Since + .3 && Hero.GetAmmo() * 3 <= Full && Hero.GetReserveAmmo() > 0) { bReloads = true; Wish.Tap = EKeys::R; break; }
-        if (Hero.IsReloading()) break;
+        if (Hero.IsReloading() || bFilmed) break;
         const bool bClose = Foes.Num() && Foes[0].Away < 520. && Sees(Hero, P + Shoulder, Foes[0]);
         if (bClose)         // he is on him already: up, and at him
         {
@@ -249,7 +250,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
         Wish.bAim = true;
         const bool bHurt = Hero.GetHealth() < HealthAt - 1.f && Clock > Since + .5;
         const APalmPed* const Ped = Target.Get();
-        if (bHurt || bEmpty || Hero.IsReloading() || Hero.GetAmmo() <= 0 || Clock > Since + FMath::Max(1.6, Rest))
+        if (bHurt || bFilmed || bEmpty || Hero.IsReloading() || Hero.GetAmmo() <= 0 || Clock > Since + FMath::Max(1.6, Rest))
         {
             ++Rounds;
             Turn(EStage::Back, Clock);

@@ -25,7 +25,7 @@ struct FPalmBlow
     int32 Zone = 0;                                 // 0 nose, 1 tail, 2 left, 3 right
     float Fresh = 0.f;                              // by how much the dent has grown
     float Glass = 0.f;                              // by how much the glass there has given way
-    float Height = 60.f;                            // of the blow over the road
+    float Wall = 0.f;                               // how far to each side it reaches what was struck: see Reach
     FLinearColor Paint = FLinearColor(.2f, .2f, .2f);
     const AActor* Car = nullptr;
     const AActor* Struck = nullptr;
@@ -34,7 +34,7 @@ struct FPalmBlow
 /**
  * What a crash throws about and leaves behind: sparks, crumbs of glass, flakes of the car's own paint, pieces of bumper and lamp that bounce and stay
  * on the road, the steam of a broken radiator and the puddle under it, and the fire of a car that a blast has caught.
- * palm.CrashFx 0: none of it, as before.
+ * palm.CrashFx 0: none of it, as before. palm.CarDents 0: the dents are smooth dishes, as before, and not folds.
  */
 UCLASS()
 class UPalmCrashFx : public UTickableWorldSubsystem
@@ -43,8 +43,18 @@ class UPalmCrashFx : public UTickableWorldSubsystem
 public:
     /** nullptr when it is switched off. */
     static UPalmCrashFx* In(const UObject* World);
+    /** palm.CarDents */
+    static bool Folds();
 
     void Blow(const FPalmBlow& Hit);
+    /** How far to each side something reaches that was run into there, cm: 28 a post, 95 and more a wall. 0 when the camera is too far away to ask. */
+    float Reach(const FVector& At, const FVector& Normal, const AActor* Car) const;
+    /** What has made the dent on this side of the car, 0 nose, 1 tail, 2 left, 3 right. Narrow: 0 a wall, 1 a post. Shot: 1 bullets. Share: how much of the dent is new. */
+    void Face(APalmVehicle& Car, int32 Zone, float Narrow, float Shot, float Share);
+    /** The same for all four sides, as X narrow and Y shot. */
+    void Faces(const APalmVehicle& Car, FVector2f (&Out)[4]) const;
+    /** The hull that carries a car stops where its bumper was, so the body goes on by as much as the metal has given way. Way: where to, in the space of the model. */
+    void Press(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, const FVector& Way, float Deep);
     /** A flank slides along something: sparks for as long as it goes on. Called again with every step of it. */
     void Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint);
     /** What is broken in this car by now, 0 to 1. Its nose steams, its engine smokes. */
@@ -103,6 +113,8 @@ private:
         float Nose = 0.f, Engine = 0.f, Age = 0.f, SteamDue = 0.f, SmokeDue = 0.f, Burn = 0.f, FireDue = 0.f, Hop = 0.f, HopV = 0.f, Tip = 0.f, TipV = 0.f;
         FVector TipAbout = FVector::ForwardVector;
         bool bEngineBehind = false, bLaid = false;
+        FVector PressWay = FVector::ZeroVector, PressAt = FVector::ZeroVector;
+        float Deep = 0.f, Pressed = 0.f;
         FTransform Base = FTransform::Identity, Laid = FTransform::Identity;
         int32 Steam = 0, Smoke = 0;
         TWeakObjectPtr<UDecalComponent> Puddle;
@@ -111,7 +123,14 @@ private:
     };
     // What was damaged, and how its paint looked before it burnt. A car that the traffic puts somewhere else is another car, and gets it back.
     struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; };
-    struct FMarked { TWeakObjectPtr<APalmVehicle> Car; FVector At = FVector::ZeroVector; TArray<FCoat> Coats; };
+    struct FMarked
+    {
+        TWeakObjectPtr<APalmVehicle> Car;
+        FVector At = FVector::ZeroVector;
+        TArray<FCoat> Coats;
+        FVector2f Faces[4] = { { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f } };
+        void Clean() const;
+    };
     struct FJet
     {
         TWeakObjectPtr<UStaticMeshComponent> Stood, Loose;      // the one of the street, out of sight for now, and the one that flies and lies there
@@ -163,6 +182,7 @@ private:
     FRandomStream Rng = FRandomStream(9907);
     static int32 Lifted;                            // cars that a blast holds up at the moment
     double Swept = 0., Watched = 0.;
+    int32 FoldsWere = -1;
     float GlowOf = -1.f;
     bool bReady = false;
 };

@@ -84,7 +84,9 @@ void UPalmSignals::Take(UStaticMeshComponent& Part)
     for (int32 L = 0; L < Lights; ++L)
     {
         Pole.Slot[L] = Part.GetMaterialIndex(Names[L]);
-        if (Pole.Slot[L] >= 0 && Part.OverrideMaterials.IsValidIndex(Pole.Slot[L])) Pole.Was[L] = Part.OverrideMaterials[Pole.Slot[L]].Get();
+        if (Pole.Slot[L] < 0 || !Part.OverrideMaterials.IsValidIndex(Pole.Slot[L])) continue;
+        Pole.Was[L] = Part.OverrideMaterials[Pole.Slot[L]].Get();
+        if (Pole.Was[L].IsValid()) Own.AddUnique(Pole.Was[L].Get());
     }
     // The lamps look down the pole's own -X, at cars that drive towards its +X.
     FTransform At = Part.GetComponentTransform();

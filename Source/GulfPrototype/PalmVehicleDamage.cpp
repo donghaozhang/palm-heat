@@ -1,4 +1,5 @@
 #include "PalmVehicle.h"
+#include "PalmClips.h"
 #include "PalmImpactFeedback.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
@@ -60,6 +61,8 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
                               Hit.GetActor(), bBrokenHere);
     if (Other) bAccepted |= Other->DeformAt(Hit.ImpactPoint, -N, Closing * (1.f-Share), Tangential,
                                            this, bBrokenThere);
+    // His own crash, from thirty kilometres an hour on, is worth a film.
+    if (bAccepted && Closing > 830.f && (IsPlayerControlled() || (Other && Other->IsPlayerControlled()))) PalmClips::Mark(TEXT("crash"));
     if (bAccepted)
         if (auto* Feedback = GetWorld()->GetSubsystem<UPalmImpactFeedback>())
             Feedback->CarImpact(Hit.ImpactPoint, N, Closing * ObstacleRetention, Tangential * ObstacleRetention,

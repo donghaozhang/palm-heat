@@ -51,7 +51,7 @@ const FChair Chairs[] = {
 };
 
 FVector Way(double Yaw) { return FRotator(0., Yaw, 0.).Vector(); }
-FVector Before(const FVector& At, double Yaw) { return At + Way(Yaw) * 55.; }      // the middle of the table, more or less
+FVector Before(const FVector& At, double Yaw) { return At + Way(Yaw) * 66.; }      // the middle of the table, more or less
 double Ease(double U) { return FMath::SmoothStep(0., 1., U); }
 
 EPalmProp PropOf(EPalmPose Pose, EPalmProp Carries)
@@ -194,7 +194,7 @@ int32 UPalmLife::Mates(int32 Which) const
     const FVector Table = Before(Seats[Which].At, Seats[Which].Yaw);
     int32 Out = 0;
     for (const FGuest& Each : Guests)
-        if (Seats.IsValidIndex(Each.Seat) && Each.Seat != Which && Each.Stage != EStage::Rises && FVector::DistSquared2D(Before(Seats[Each.Seat].At, Seats[Each.Seat].Yaw), Table) < FMath::Square(95.)) ++Out;
+        if (Seats.IsValidIndex(Each.Seat) && Each.Seat != Which && Each.Stage != EStage::Rises && FVector::DistSquared2D(Before(Seats[Each.Seat].At, Seats[Each.Seat].Yaw), Table) < FMath::Square(98.)) ++Out;
     return Out;
 }
 
@@ -373,7 +373,7 @@ void UPalmLife::Sit(FGuest& Guest, double Now)
     const FSeat& Seat = Seats[Guest.Seat];
     const FMan* const Man = ManOf(Guest.Ped.Get());
     const uint32 Dice = HashCombineFast(Man ? Man->Hash : 0, GetTypeHash(Guest.Seat)) % 100;
-    Guest.Pose = Seat.TableZ > 55.f && Seat.TableZ < 90.f ? (Dice < 58 ? EPalmPose::SitTable : Dice < 74 ? EPalmPose::SitRead : EPalmPose::Sit) : Dice < 45 ? EPalmPose::SitRead : EPalmPose::Sit;
+    Guest.Pose = Seat.TableZ > 55.f && Seat.TableZ < 90.f ? (Dice < 58 ? EPalmPose::SitTable : Dice < 74 ? EPalmPose::SitRead : EPalmPose::Sit) : Dice < 35 && !Seat.bBench ? EPalmPose::SitTable : Dice < 62 ? EPalmPose::SitRead : EPalmPose::Sit;
     Guest.Until = Now + 90. + Dice * 2.;
 }
 
@@ -636,7 +636,7 @@ void UPalmLife::Talk(double Now)
         for (const FGuest& Other : Guests)
         {
             APalmPed* const Mate = Other.Ped.Get();
-            if (!Mate || Mate == Ped || Other.Stage != EStage::Sits || Mate->Motion.IsGesturing() || FVector::DistSquared2D(Before(Seats[Other.Seat].At, Seats[Other.Seat].Yaw), Table) > FMath::Square(95.)) continue;
+            if (!Mate || Mate == Ped || Other.Stage != EStage::Sits || Mate->Motion.IsGesturing() || FVector::DistSquared2D(Before(Seats[Other.Seat].At, Seats[Other.Seat].Yaw), Table) > FMath::Square(98.)) continue;
             Ped->Motion.Gesture(TEXT("Talk"));
             if (UPalmReact* const React = UPalmReact::Of(GetWorld()))
             {
@@ -851,7 +851,7 @@ void UPalmLife::Film(const FString& What)
         {
             const FVector Middle = Before(Seats[Guests[Best].Seat].At, Seats[Guests[Best].Seat].Yaw);
             for (const FGuest& Each : Guests)
-                if (Each.Ped.IsValid() && Each.Stage == EStage::Sits && FVector::DistSquared2D(Before(Seats[Each.Seat].At, Seats[Each.Seat].Yaw), Middle) < FMath::Square(95.)) Who.Add(Each.Ped.Get());
+                if (Each.Ped.IsValid() && Each.Stage == EStage::Sits && FVector::DistSquared2D(Before(Seats[Each.Seat].At, Seats[Each.Seat].Yaw), Middle) < FMath::Square(98.)) Who.Add(Each.Ped.Get());
         }
     }
     else

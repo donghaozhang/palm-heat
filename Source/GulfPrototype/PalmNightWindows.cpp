@@ -2,9 +2,11 @@
 
 #include "PalmCityState.h"
 #include "PalmMap.h"
+#include "PalmMapBeachOursShapes.h"
 #include "PalmMapBeachOursSigns.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmTiny.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -19,6 +21,7 @@ TAutoConsoleVariable<int32> CVarWindows(TEXT("palm.NightWindows"), 1, TEXT("1 = 
 TAutoConsoleVariable<int32> CVarNeon(TEXT("palm.NightNeon"), 1, TEXT("1 = the neon of the houses lights up floor by floor, takes turns or breathes, and a sign flickers at times. 0 = all of it shines steadily."));
 TAutoConsoleVariable<float> CVarCurtain(TEXT("palm.NightWindows.Curtain"), 2.2f, TEXT("How bright a lit curtain is."));
 TAutoConsoleVariable<float> CVarBright(TEXT("palm.NightWindows.Bright"), .6f, TEXT("How much of their light the rooms of the houses keep at night, so that the room behind the glass is seen and not a pale pane. 1 = all of it."));
+TAutoConsoleVariable<int32> CVarRound(TEXT("palm.NightWindows.Round"), 1, TEXT("1 = at night there is a lit or a dark room behind the round panes in the fronts by the sea. 0 = they are plain shining discs."));
 TAutoConsoleVariable<float> CVarVivid(TEXT("palm.NightNeon.Vivid"), 1.7f, TEXT("How deep the colour of the neon is at night: what shines so bright turns white otherwise. 1 = the colour the map has."));
 TAutoConsoleVariable<float> CVarNeonBright(TEXT("palm.NightNeon.Bright"), 1.35f, TEXT("The brightness of the neon at night, times this."));
 
@@ -44,6 +47,10 @@ const double CurtainSizes[] = {1., 1.37, 1.83};
 constexpr int32 CurtainTints = UE_ARRAY_COUNT(CurtainColours);
 // How often each is taken, of fifteen: the two warm ones three times each, the first cold one twice, the others once.
 const int32 CurtainDraw[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9};
+
+// Behind the round panes: most rooms lit, no two neighbours alike. By CVarBright, as the other rooms.
+const float RoundLevels[] = {1.3f, .85f, 1.6f, .3f, 1.1f, .05f, 1.4f, .55f};
+constexpr int32 RoundKinds = UE_ARRAY_COUNT(RoundLevels);
 
 float Hash(const FVector& At, int32 Salt)
 {
@@ -115,6 +122,7 @@ void UPalmNightWindows::Deinitialize()
     Places.Reset();
     Searches.Reset();
     Signs.Reset();
+    Panes.Reset();
     Halos.Reset();
     HaloHolder = nullptr;       // it goes with the world
     Super::Deinitialize();
@@ -498,6 +506,67 @@ void UPalmNightWindows::FindSigns()
     bSignsSaid = true;
 }
 
+void UPalmNightWindows::FindPanes()
+{
+    const ULevel* const Level = GetWorld()->PersistentLevel;
+    if (!Level || FPlatformTime::Seconds() < PanesAt) return;
+    TInlineComponentArray<UStaticMeshComponent*> Found;
+    for (int32 Left = 1500; Left > 0 && PaneActor < Level->Actors.Num(); --Left)
+    {
+        const AActor* const Actor = Level->Actors[PaneActor++];
+        if (!IsValid(Actor) || Actor->HasAnyFlags(RF_WasLoaded) || Actor->GetClass() != AActor::StaticClass()) continue;
+        Found.Reset();
+        Actor->GetComponents(Found);
+        for (UStaticMeshComponent* Part : Found)
+        {
+            // A thin disc that stands upright, one by itself. The round lamps are thicker, and the dark panes are laid many in one.
+            if (!Part || !Part->GetStaticMesh() || Part->IsA<UInstancedStaticMeshComponent>() || Part->GetStaticMesh()->GetFName() != TEXT("Cylinder")) continue;
+            const FVector Size = Part->GetComponentScale().GetAbs();
+            if (Size.X < .9 || Size.X > 3. || !FMath::IsNearlyEqual(Size.X, Size.Y, .01) || Size.Z > .06 || FMath::Abs(Part->GetUpVector().Z) > .1) continue;
+            UMaterialInterface* const Paint = Part->GetMaterial(0);
+            if (!Paint || !Cast<UPalmMapBeachOursShapes>(Paint->GetOuter())) continue;
+            // They come row by row, so a pane and the ones beside it, above it and below it differ.
+            Panes.Add({Part, Paint, Panes.Num() * 3 % RoundKinds});
+        }
+    }
+    if (PaneActor < Level->Actors.Num()) return;
+    PaneActor = 0;
+    PanesAt = FPlatformTime::Seconds() + 10.;
+    if (Panes.Num()) UE_LOG(LogTemp, Display, TEXT("PALM_NIGHTWINDOWS round=%d"), Panes.Num());
+}
+
+void UPalmNightWindows::RoundRooms()
+{
+    // The houses can be put up anew, and then their panes are others.
+    if (PaneActor == 0 && Panes.ContainsByPredicate([](const FPane& Pane) { return !Pane.Part.IsValid(); })) { Panes.Reset(); PanesAt = 0.; }
+    if (Panes.Num() == 0 || PaneActor != 0) { FindPanes(); return; }
+    if (RoundPaints.Num() == 0)
+    {
+        const FSource* const Home = Sources.FindByPredicate([](const FSource& Each) { return Each.Kind == EKind::Homes && Each.Base < 3.f; });
+        UMaterialInstanceDynamic* const Like = Home ? Made[Home->First].Get() : nullptr;
+        if (!Like || !Like->Parent) return;
+        for (int32 I = 0; I < RoundKinds; ++I)
+        {
+            UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Like->Parent, this);
+            Copy->CopyParameterOverrides(Like);
+            Copy->SetScalarParameterValue(BrightName, Home->Base * RoundLevels[I] * FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f));
+            Known.Add(Copy, 0);
+            RoundPaints.Add(Copy);
+        }
+    }
+    // By day the houses' keeper lays a paint without light on them, and after dark the shining one again: ours follows.
+    const bool bRooms = bWindows && CVarRound.GetValueOnGameThread() != 0 && !UPalmMapStage::DayRaised(GetWorld());
+    for (FPane& Pane : Panes)
+    {
+        UStaticMeshComponent* const Part = Pane.Part.Get();
+        if (!Part) continue;
+        UMaterialInterface* const Ours = RoundPaints[Pane.Room];
+        UMaterialInterface* const Is = Part->GetMaterial(0);
+        if (bRooms && Is != Ours) { Pane.Was = Is; Part->SetMaterial(0, Ours); }
+        else if (!bRooms && Is == Ours && Pane.Was.IsValid()) Part->SetMaterial(0, Pane.Was.Get());
+    }
+}
+
 void UPalmNightWindows::Steady()
 {
     for (FSign& Sign : Signs)
@@ -556,6 +625,7 @@ void UPalmNightWindows::Tick(float DeltaSeconds)
     }
     // Behind the black picture all of it at once, as the houses' paint is laid; afterwards a little a frame.
     if (Searches.Num() && (bWindows || bNeonOn)) Look(bBlack ? MAX_int32 : 300);
+    if (Searches.Num() == 0 && Sources.Num() > 1) RoundRooms();
     if (bBlack || World->IsPaused()) return;
     if (bSay)
     {

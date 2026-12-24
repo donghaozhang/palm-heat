@@ -826,7 +826,8 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         if (bPasses) bPerson = false;
         if (bMark && !bPasses) Drive.To(Where);
         else Drive.Anywhere();
-        bLate = Day.bPatient && bRides && bMark && Left < (Drive.Crawl() > 15.f || FVector::Dist2D(Ride.GetActorLocation(), Where) < 15000. ? -25.f : -1.f);        // while he gets on, or nearly there, he still tries to bring them there
+        const float Mean = Drive.Crawl(), Pace = Mean < 900.f ? Mean : Ride.GetSpeedKmh();        // just after he has tried something there is no mean yet
+        bLate = Day.bPatient && bRides && bMark && Left < (Pace > 15.f || FVector::Dist2D(Ride.GetActorLocation(), Where) < 15000. ? -25.f : -1.f);        // while he gets on, or nearly there, he still tries to bring them there
     }
     else Drive.Anywhere();
 

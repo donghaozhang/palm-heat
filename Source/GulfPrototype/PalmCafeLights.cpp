@@ -249,21 +249,22 @@ void UPalmCafeLights::Tick(float DeltaSeconds)
         if (Holder) Clear();
         return;
     }
-    const bool bBlack = UPalmMapStage::Cover(World) > 0.f;
-    if (Searches.Num()) { Look(bBlack ? MAX_int32 : 300); bUp = false; Next = 0; return; }
-    if (bBlack || World->IsPaused() || Spots.Num() == 0) return;
+    const bool bMay = Black.Look(World);
+    if (Searches.Num()) { Look(Black.bNow ? MAX_int32 : 300); bUp = false; Next = 0; return; }
+    if (!bMay || !Black.bGround || Spots.Num() == 0) return;
     const double Now = World->GetTimeSeconds();
-    if (Began < 0.) Began = Now;
-    if (Now < Began + 1.5) return;
     if (Holder && !IsValid(Holder)) { Clear(); return; }
     if (!bUp)
     {
-        bUp = PutUp();
+        if (!Black.bNow && Began < 0.) Began = Now;
+        if (!Black.bNow && Now < Began + 1.5) return;
+        bUp = Black.Build([this]() { return PutUp(); });
         if (!bUp) return;
         int32 Rings = 0, Candles = 0;
         for (const FSpot& Spot : Spots) if (Spot.Index != INDEX_NONE) ++(Spot.bTable ? Candles : Rings);
         UE_LOG(LogTemp, Display, TEXT("PALM_CAFELIGHTS umbrellas=%d candles=%d of=%d"), Rings, Candles, Spots.Num());
     }
+    if (Black.bNow || World->IsPaused()) return;
     Watch();
     if (Now < ShineAt) return;
     ShineAt = Now + .08;

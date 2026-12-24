@@ -92,7 +92,15 @@ void UPalmSquad::Listen(AGulfCharacter& Hero, double Now)
 bool UPalmSquad::Fears(FMan& M, AGulfCharacter& Hero, double Now)
 {
     APalmPed& P = *M.Ped;
-    if (!FearOn()) { M.ShyUntil = M.FleesAt = 0.; M.bBacks = false; if (M.Duty == EPalmDuty::Flee) Stand(M, .2, Now); return false; }
+    if (!FearOn())
+    {
+        M.ShyUntil = M.FleesAt = 0.;
+        M.bBacks = false;
+        if (M.bShy && M.Duty != EPalmDuty::Duck) P.UnCrouch();
+        M.bShy = false;
+        if (M.Duty == EPalmDuty::Flee) Stand(M, .2, Now);       // and up, if he was down already
+        return false;
+    }
     const FVector Here = P.GetActorLocation();
 
     if (M.FleesAt > 0. && Now >= M.FleesAt && M.Duty != EPalmDuty::Flee)

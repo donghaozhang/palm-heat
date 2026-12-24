@@ -26,13 +26,14 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarCity(TEXT("palm.City.Sound"), 1, TEXT("The sound of the city around the camera: surf, traffic, people, gulls, palms, crickets, rain; 0 the two loops as before"));
 TAutoConsoleVariable<float> CVarLevel(TEXT("palm.City.Level"), 1.f, TEXT("How loud the sound of the city is; 1 as made"));
+TAutoConsoleVariable<int32> CVarLively(TEXT("palm.City.Lively"), 1, TEXT("Streets, people, leaves and the far surf loud enough to be noticed between two shots; 0 fainter, as before"));
 TAutoConsoleVariable<float> CVarRain(TEXT("palm.City.Rain"), -1.f, TEXT("0 to 1: this much rain is heard, to try it; -1 as much as falls"));
 TAutoConsoleVariable<int32> CVarRecorded(TEXT("palm.City.Recorded"), 1, TEXT("Long recordings of surf, gulls, streets and people where there are any; 0 the short loops as before"));
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.City.Say"), 0, TEXT("1 writes the line PALM_CITY every second instead of every twenty"));
 
 constexpr double Reach = 52000., RowGap = 2000., SearchTo = 64000.;     // of the search for the water: along the coast, and from the middle of the map out to sea
 constexpr double SeaLevel = -500.;
-constexpr float Loudest = .42f;                                         // all together, however much there is to hear
+constexpr float Loudest = .42f, LoudestLively = .56f;                                         // all together, however much there is to hear
 
 struct FTree { double X, Y, Z; float Scale; };
 const FTree Trees[] = {
@@ -161,7 +162,7 @@ void UPalmCitySound::Tune(EBed Which, double Time)
     Bed.Now += (Bed.Want - Bed.Now) * (1.f - FMath::Exp(-Step / FMath::Max(.05f, Bed.Slow)));
     if (Bed.Want <= 0.f && Bed.Now < .0008f) Bed.Now = 0.f;
     if (!Bed.bMade) { if (Bed.Now <= 0.f) return; Make(Which); }
-    const float Loud = Bed.Now * Master;
+    const float Loud = Bed.Now * Bed.Gain * Master;
     if (UPalmTone* const Tone = Bed.Tone.Get()) { Tone->Set(Loud, Bed.Shade); return; }
     UAudioComponent* const Voice = Bed.Voice.Get();
     if (!Voice) return;
@@ -360,9 +361,17 @@ void UPalmCitySound::Weigh(double Time)
     Beds[RainRoof].Slow = .5f;
 
     float Sum = 0.f;
-    for (const FBed& Bed : Beds) Sum += FMath::Square(Bed.Now);
+    // Recorded in a film of the evening street all this was twenty-five decibels under a pistol, and a player heard an empty town. The water nearby and the rain were right.
+    const bool bLively = CVarLively.GetValueOnGameThread() != 0;
+    for (int32 I = 0; I < BedNum; ++I)
+    {
+        const bool bWater = I == SurfA || I == SurfB, bAsIs = I == RainOpen || I == RainRoof || I == Bugs;
+        Beds[I].Gain = !bLively || bAsIs ? 1.f : bWater ? FMath::Lerp(1.15f, 2.f, float(FMath::Clamp((Away - 100.) / 200., 0., 1.))) : I == Traffic ? FMath::Lerp(1.6f, 2.f, Dark) : 1.65f;
+        Sum += FMath::Square(Beds[I].Now * Beds[I].Gain);
+    }
     Total = FMath::Sqrt(Sum);
-    float To = Total > Loudest ? Loudest / Total : 1.f;
+    const float Most = bLively ? LoudestLively : Loudest;
+    float To = Total > Most ? Most / Total : 1.f;
     To *= FMath::Lerp(1.f, .7f, Room ? Room->InCabin() : 0.f) * (Quiet < 2. ? .6f : 1.f);
     To *= PalmSettings::Ambience() * FMath::Clamp(CVarLevel.GetValueOnGameThread(), 0.f, 4.f);
     Master += (To - Master) * .35f;                     // ten times a second
@@ -377,7 +386,7 @@ void UPalmCitySound::Say(double Time)
     UE_LOG(LogTemp, Display, TEXT("PALM_CITY ear=(%.0f,%.0f,%.0f) zone=\"%s\" water_m=%.0f surf=%.3f traffic=%.3f(cars %d) crowd=%.3f(people %d) gulls=%.3f palms=%.3f bugs=%.3f rain=%.3f(%.2f roof %.1f) alley=%.2f park=%.2f night=%.2f calm=%.2f total=%.3f master=%.2f voices=%d ms=%.4f"),
         Ear.X, Ear.Y, Ear.Z, *Zone, FMath::Min(Away, 9999.), FMath::Max(Beds[SurfA].Now, Beds[SurfB].Now), Beds[Traffic].Now, Driving, FMath::Max(Beds[Crowd].Now, Beds[Walkers].Now), Around, Beds[Gulls].Now,
         FMath::Max(Beds[PalmA].Now, Beds[PalmB].Now), Beds[Bugs].Now, FMath::Max(Beds[RainOpen].Now, Beds[RainRoof].Now), Rain, Beds[RainOpen].Shade, Beds[Alley].Now, Beds[Park].Now, Dark, Calm,
-        FMath::Min(Total, Loudest), Master, Voices, Frames ? 1000. * Cost / Frames : 0.);
+        FMath::Min(Total, CVarLively.GetValueOnGameThread() != 0 ? LoudestLively : Loudest), Master, Voices, Frames ? 1000. * Cost / Frames : 0.);
     Cost = 0.;
     Frames = 0;
 }

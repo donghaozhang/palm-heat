@@ -37,6 +37,8 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("umbrella"),  0.f,   0.f, {},                          {22.f, 9.f, -6.f, 0.f}},
     {TEXT("cower"),   -34.f, -14.f, {8.f, 12.f, 6.f, 0.f},       {8.f, 12.f, 6.f, 0.f}},       // from the head
     {TEXT("push"),     -4.f,   0.f, {},                          {47.f, 9.f, -9.f, -40.f}},      // a door
+    {TEXT("pockets"),   2.f,  -3.f, {6.f, 18.f, 1.f, 0.f},      {6.f, 18.f, 1.f, 0.f}},      // from the hip
+    {TEXT("onehip"),    1.5f,  0.f, {},                          {-2.f, 21.f, 8.f, 30.f}},    // from the hip
 };
 
 struct FWork
@@ -318,6 +320,17 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         Left = Of(W.Place(Pelvis), Its.Left, false);
         Right = Of(W.Place(Pelvis), Its.Right, true);
         ElbowL = FVector(1., -.7, .1);
+        ElbowR = FVector(-1., -.7, .1);
+        break;
+    case EPalmPose::Pockets:
+        Left = Of(W.Place(Pelvis), Its.Left, false);
+        Right = Of(W.Place(Pelvis), Its.Right, true);
+        ElbowL = FVector(.8, -1., 0.);
+        ElbowR = FVector(-.8, -1., 0.);
+        break;
+    case EPalmPose::OneHip:
+        bLeft = false;
+        Right = Of(W.Place(Pelvis), Its.Right, true);
         ElbowR = FVector(-1., -.7, .1);
         break;
     case EPalmPose::Clap:

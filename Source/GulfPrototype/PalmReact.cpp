@@ -6,6 +6,7 @@
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -16,7 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmReact, Log, All);
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarReact(TEXT("palm.React"), 1, TEXT("1 = people look at him, mind being pushed, run from a gun that points at them, chat with each other and come to look after a bang. 0 = they do not."));
+TAutoConsoleVariable<int32> CVarReact(TEXT("palm.React"), 1, TEXT("1 = people look at him, mind being pushed, run from a gun that points at them, jump out of the way of a car, chat with each other and come to look after a bang. 0 = they do not."));
 
 constexpr float Beat = .25f;            // they think four times a second
 constexpr int32 MostOnlookers = 6;
@@ -92,6 +93,12 @@ void UPalmReact::Tick(float DeltaSeconds)
         const float Step = float(FMath::Min(1., Now - Thought));
         Thought = Now;
         Think(*Hero, OnFoot != nullptr, Now, Step);
+    }
+    static const IConsoleVariable* const MakesWay = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Walk.MakeWay"));
+    if (bOn && Now >= Watched + .07 && (!MakesWay || MakesWay->GetInt() != 0))
+    {
+        Watched = Now;
+        Dodge(*Hero, Pawn->GetActorLocation(), Now);
     }
 
     for (int32 I = Honks.Num() - 1; I >= 0; --I)
@@ -219,6 +226,95 @@ void UPalmReact::Think(AGulfCharacter& Hero, bool bOnFoot, double Now, float Ste
     Meet(P, Now);
     if (FVector::DistSquared2D(P, Sight) < FMath::Square(10000.)) Call(Now);
     Watch(Now);
+}
+
+// A car comes at them: a few quick steps to the side it is not on, and a word after it. One in five notices it late. The drivers in the traffic see to it
+// themselves that nobody is hurt, so long as they are calm.
+void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
+{
+    struct FComing { const APalmVehicle* Car; FVector2D Place, Way, Half; double Goes, Z; };
+    TArray<FComing, TInlineAllocator<16>> Coming;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        if (!Car || Car->GetVehicleKind() == EPalmVehicleKind::Boat || Car->GetVehicleKind() == EPalmVehicleKind::Helicopter) continue;
+        const FVector P = Car->GetActorLocation();
+        const double Goes = Car->GetSignedSpeed();
+        if (FMath::Abs(Goes) < (Car->IsInTraffic() ? 1000. : 250.) || FVector::DistSquared2D(P, Near) > FMath::Square(9000.)) continue;
+        const UBoxComponent* const Box = Cast<UBoxComponent>(Car->GetRootComponent());
+        const FVector Half = Box ? Box->GetScaledBoxExtent() : Car->GetHullExtentOld();
+        Coming.Add({Car, FVector2D(P), FVector2D(Car->GetActorForwardVector() * FMath::Sign(Goes)).GetSafeNormal(), FVector2D(Half), FMath::Abs(Goes), P.Z});
+    }
+    int32 Went = 0;
+    if (!Coming.IsEmpty())
+        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+        {
+            APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+            if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->bAsked) continue;
+            FMood& Mood = Moods.FindOrAdd(Ped);
+            if (Now < Mood.DodgesAt) continue;
+            const FVector P = Ped->GetActorLocation();
+            const int32 Who = Ped->GetRosterIndex();
+            const double Sees = Who % 5 == 3 ? .5 : .95 + .08 * (Who % 4);         // seconds before it is there
+            for (const FComing& Car : Coming)
+            {
+                const FVector2D To = FVector2D(P) - Car.Place, Right(-Car.Way.Y, Car.Way.X);
+                const double On = FVector2D::DotProduct(To, Car.Way) - Car.Half.X, Off = FVector2D::DotProduct(To, Right), Wide = Car.Half.Y + 75.;
+                if (On < -80. || On > Car.Goes * Sees || FMath::Abs(Off) > Wide || FMath::Abs(P.Z - Car.Z) > 220.) continue;
+
+                // The side he is nearer to; from the middle, off the road.
+                double Side = Off < 0. ? -1. : 1.;
+                if (FMath::Abs(Off) < 35.)
+                {
+                    double Left = 0., Other = 0.;
+                    PalmBeachTraffic::OnCarriageway(P.X - Right.X * 260., P.Y - Right.Y * 260., &Left);
+                    PalmBeachTraffic::OnCarriageway(P.X + Right.X * 260., P.Y + Right.Y * 260., &Other);
+                    if (Left != Other) Side = Other > Left ? 1. : -1.;
+                }
+                const auto Goal = [&](double Which) { return P + FVector(Right, 0.) * (Which * (Wide + 70.) - Off) + FVector(Car.Way, 0.) * 40.; };
+                const auto IsWall = [&](const FVector& End)
+                {
+                    FHitResult Hit;
+                    const FCollisionQueryParams Query(NAME_None, false, Ped);
+                    return GetWorld()->SweepSingleByObjectType(Hit, P, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(30.f, 45.f), Query);
+                };
+                if (IsWall(Goal(Side)))
+                {
+                    if (IsWall(Goal(-Side))) break;
+                    Side = -Side;
+                }
+                Mood.DodgesAt = Now + 2.2;
+                Mood.Sign = NAME_None;
+                Ped->ReplyState = APalmPed::EReplyState::None;
+                Ped->bFollowing = false;
+                Ped->Phase = Ped->FacesFor = 0.f;
+                Ped->FleeLeft = FMath::Max(Ped->FleeLeft, 1.25f);
+                Ped->ThinkTimer = .74f;
+                Ped->LastPosition = P;
+                Ped->Goal = Goal(Side);
+                UCharacterMovementComponent* const Legs = Ped->GetCharacterMovement();
+                Legs->MaxWalkSpeed = 500.f;
+                if (Legs->IsMovingOnGround()) Legs->Velocity = (Ped->Goal - P).GetSafeNormal2D() * 330.;
+                ++Went;
+                if (Car.Goes > 1100. && Went < 3) Ped->Scream(.05f + .2f * Went);
+                if (Car.Car->GetDriverCharacter() == &Hero && Now > WordAt) { WordAt = Now + 5.; Words.Add({Ped, Car.Car, Now + 1.7}); }
+                break;
+            }
+        }
+    if (Went) UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT %d out of the way of a car"), Went);
+
+    for (int32 I = Words.Num() - 1; I >= 0; --I)
+        if (Now >= Words[I].At)
+        {
+            APalmPed* const Ped = Words[I].Ped.Get();
+            const APalmVehicle* const Car = Words[I].Car.Get();
+            Words.RemoveAtSwap(I);
+            if (!Ped || !Car || Ped->IsHidden() || !Ped->IsAvailable() || Ped->bAsked || Ped->bChasing || Ped->FleeLeft > .5f || FVector::DistSquared2D(Ped->GetActorLocation(), Car->GetActorLocation()) > FMath::Square(5000.)) continue;
+            Ped->FleeLeft = 0.f;
+            Stop(*Ped, 2.8f, Car->GetActorLocation(), Now, TEXT("Talk"));
+            LookAt(*Ped, Car, Car->GetActorLocation(), Now + 3.5);
+            PalmAction::Sound(Ped, Ped->IsOfficer() ? TEXT("cop_shout") : Ped->GetRosterIndex() < 40 ? TEXT("insult_m") : TEXT("insult_f"), .7f);
+        }
 }
 
 // Two who walk past each other stop for a word.

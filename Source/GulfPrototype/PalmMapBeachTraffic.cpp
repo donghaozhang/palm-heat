@@ -262,6 +262,19 @@ double PalmBeachTraffic::Reach(int32 J)
     return J >= 0 && J < PalmMapBeach::JunctionCount ? double(PalmMapBeach::Junctions[J].reach) * 100. : 0.;
 }
 
+double PalmBeachTraffic::KerbRoom(const FVector& At, const FVector& Way)
+{
+    for (const PalmMapBeach::FLane& L : PalmMapBeach::Lanes)
+    {
+        const FVector2D A(double(L.az) * 100., double(L.ax) * 100.), Along(FVector2D(double(L.bz) * 100., double(L.bx) * 100.) - A), To(FVector2D(At) - A);
+        const double Long = Along.Size();
+        if (Long < 100. || FVector2D::DotProduct(Along, FVector2D(Way)) < .95 * Long) continue;
+        const double On = FVector2D::DotProduct(To, Along) / Long;
+        if (On > 0. && On < Long && FMath::Abs(FVector2D::CrossProduct(Along, To)) / Long < 150.) return double(L.kerbRoom) * 100.;
+    }
+    return 0.;
+}
+
 bool PalmBeachTraffic::GoesThrough()
 {
     return GPalmBeachActive && GPalmBeachThroughNow > 0.f;

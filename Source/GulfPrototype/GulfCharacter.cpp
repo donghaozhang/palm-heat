@@ -6,6 +6,7 @@
 #include "PalmWantedNow.h"
 #include "PalmAction.h"
 #include "PalmClips.h"
+#include "PalmCrouchPose.h"
 #include "PalmFootGround.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMap.h"
@@ -1189,7 +1190,7 @@ void AGulfCharacter::UpdateEquipmentPose(float Dt)
 {
     const bool bCarryLow = FPalmWeaponCarry::Tick(*this, Dt, bSprinting, bBailout);
 
-    if (bHolstered || IsDead() || bBailout || bSwimming || bIsCrouched || !GetCharacterMovement()->IsMovingOnGround())
+    if (bHolstered || IsDead() || bBailout || bSwimming || (bIsCrouched && !FPalmCrouchPose::On()) || !GetCharacterMovement()->IsMovingOnGround())
     {
         if (bBailout || bSwimming || IsDead()) Motion.Suspend(GetMesh());
         else Motion.Update(*this, Dt);

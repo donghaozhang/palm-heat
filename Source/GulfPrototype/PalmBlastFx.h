@@ -137,6 +137,9 @@ public:
 
     UPROPERTY(Config) float SmokeLo = .055f;
     UPROPERTY(Config) float SmokeHi = .20f;
+    // Nothing lights the smoke after dark but the street: the share of the two numbers above that is left at sunset and at night.
+    UPROPERTY(Config) float SmokeDusk = 1.f;
+    UPROPERTY(Config) float SmokeDark = 1.f;
 
     UPROPERTY(Config) float SmokeGreen = .86f;
     UPROPERTY(Config) float SmokeBlue = .70f;

@@ -865,12 +865,12 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         const float Kmh = Drive.Crawl();
         const TCHAR* Does = nullptr;
         bool bOut = false;
-        if (bLate && (Drive.IsJammed() || Drive.IsOnStraight())) { Does = TEXT("lets-them-out"); bOut = true; }
+        if (bLate && !Drive.IsInTheWay(Ride) && (Drive.IsJammed() || Drive.IsOnStraight())) { Does = TEXT("lets-them-out"); bOut = true; }
         else if (Drive.IsJammed())
         {
             if (Drive.Jam == 0 && Drive.GoRound(Ride)) Does = TEXT("goes-round");
             else if (Drive.Jam < 2 && Drive.TurnOff(Ride)) { Does = TEXT("turns-off"); Drive.Jam = 1; }
-            else if (bRides || Drive.IsInCrossing(Ride)) { Does = TEXT("sits-it-out"); Drive.Jam = -1; }
+            else if (bRides || Drive.IsInTheWay(Ride)) { Does = TEXT("sits-it-out"); Drive.Jam = -1; }
             else { Does = TEXT("walks"); bOut = true; }
         }
         if (Does)

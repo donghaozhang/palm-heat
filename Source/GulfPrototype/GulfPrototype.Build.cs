@@ -18,8 +18,8 @@ public class GulfPrototype : ModuleRules
         PrivateDependencyModuleNames.Add("CascadeRuntime");
 #endif
 
-        // The picture over the start: its own module, loaded before this one.
-        PrivateDependencyModuleNames.AddRange(new[] { "PalmCover", "Slate" });
+        // The picture over the start: its own module, loaded before this one. The films of what happens: another.
+        PrivateDependencyModuleNames.AddRange(new[] { "PalmCover", "PalmClips", "Slate" });
 
         bUseUnity = false;
 

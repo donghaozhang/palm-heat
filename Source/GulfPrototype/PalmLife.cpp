@@ -797,7 +797,7 @@ void UPalmLife::Show(double Now, bool bPoses)
         if (!Ped) continue;
         const FGuest* const Guest = Ped->bTaken ? GuestOf(Ped) : nullptr;
         EPalmPose Pose = Guest ? (Guest->Stage == EStage::Sinks || Guest->Stage == EStage::Sits ? Guest->Pose : EPalmPose::None) : Man.Pose;
-        if (!bPoses || !Ped->IsAvailable() || (!Guest && Ped->FleeLeft > 0.f)) Pose = EPalmPose::None;
+        if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
         if (Pose == EPalmPose::None && Man.Shown == EPalmPose::None) continue;
         UPalmMotionAnimInstance* const Its = Cast<UPalmMotionAnimInstance>(Ped->GetMesh()->GetAnimInstance());
         if (Pose != Man.Shown) { Man.Shown = Pose; Man.ShownAt = Now; }

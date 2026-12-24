@@ -17,7 +17,8 @@ struct FStreamableHandle;
 // What people do with their evening: they sit at the tables of the cafes and on the benches, talk, drink and read; two waiters carry trays; the musicians play;
 // who stops on his way reads the paper, takes a picture or folds his arms; some walk with a cup or an ice cream. A bang, and they are up and away.
 // After dark the street fills: more guests, groups before the doors, couples on the pavement. A musician plays and people stop to listen. In the morning light some
-// jog. When it rains they get up from under the open sky and some have an umbrella; after a bang some duck where they are.
+// jog. When it rains they get up from under the open sky and some have an umbrella; after a bang some duck where they are. Some go into the houses and others come
+// out, and the wings of those doors swing: for them, and for the player.
 // It finds the chairs and the doors of the map by itself. Nobody appears or disappears before the player's eyes: who is seen walks to his chair.
 // palm.Life 0 leaves the street as it was without it.
 UCLASS()
@@ -33,14 +34,14 @@ public:
     static UPalmLife* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmLife>() : nullptr; }
 
     void Report();
-    /** For films: a camera before the nearest who do that (cafe, bench, read, guitar, coffee, stand, tray, door, talk, busker, pair, jog, duck); makes some do it when nobody does. Else it goes away. */
+    /** For films: a camera before the nearest who do that (cafe, bench, read, guitar, coffee, stand, tray, door, talk, busker, pair, jog, duck, enter); makes some do it when nobody does. Else it goes away. */
     void Film(const FString& What);
     /** For who makes the sounds: where the nearest street musician with people round him stands, and whether he plays just now. False: there is none. */
     bool Busker(FVector& At, bool& bPlays) const;
 
 private:
     enum class EStage : uint8 { Comes, Sinks, Sits, Rises };
-    enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks };       // beside those who sit: PalmLifeStreet.cpp
+    enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks, Calls };       // beside those who sit: PalmLifeStreet.cpp, PalmLifeDoors.cpp
     struct FSeat
     {
         TWeakObjectPtr<UStaticMeshComponent> Of;
@@ -55,6 +56,31 @@ private:
         TWeakObjectPtr<UStaticMeshComponent> Of;
         FVector At = FVector::ZeroVector, Out = FVector::ForwardVector;      // the threshold, and the way to the street
         uint8 Known = 0;                        // as of a chair
+    };
+    struct FWing
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Wood, Pane;
+        FRotator Shut = FRotator::ZeroRotator;
+        FVector Reach = FVector::ForwardVector;     // from the hinge along the shut wing
+        float Open = 0.f, Side = 1.f;               // 0 to 1, and which way it turns
+        double Until = 0.;                          // somebody holds it open
+    };
+    struct FEntry                               // a door with two wings and a room behind it
+    {
+        FWing Wings[2];
+        FVector At = FVector::ZeroVector, Out = FVector::ForwardVector;
+        double Deep = 0.;                       // so far in one can stand
+        uint8 Known = 0;                        // as of a chair
+        bool bMoves = false;
+        TArray<TWeakObjectPtr<UPrimitiveComponent>, TInlineAllocator<4>> Frame;     // it reaches into the way for the physics, though not for the eye: the player finds that door shut
+    };
+    struct FCall
+    {
+        TWeakObjectPtr<APalmPed> Ped;
+        int32 Entry = INDEX_NONE;
+        uint8 Step = 0;                         // to the door, through it, on into the room, in the room
+        bool bOut = false, bLoose = false;      // bLoose: the door is no obstacle for him just now
+        double Until = 0.;
     };
     enum class EScene : uint8 { Door, Talk, Music };
     struct FPlace
@@ -181,6 +207,26 @@ private:
     void StreetOver();
     void ReportStreet() const;
     bool FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now);
+
+    // PalmLifeDoors.cpp: who goes in and comes out, and the wings of the doors.
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Panes;         // the glass of the doors, until each has found its wing
+    TArray<FEntry> Entries;
+    TArray<FCall> Calls;
+    TOptional<FVector> FilmFrom;
+    double NextCall = 0., NextHand = 0.;
+    int32 DoorsSeen = 0, CallNo = 0, WentIn = 0, CameOut = 0;
+    void FindEntries();
+    bool Check(FEntry& Entry) const;
+    int32 EntryNear(const FVector& At, double Least, double Most, uint32 Dice, const TArray<int32, TInlineAllocator<8>>& Not) const;
+    void Hold(FEntry& Entry, const FVector& Lane, const FVector& Goes, double Seconds);
+    void HandsOn(const ACharacter& Who, double Now);
+    void Swing(double Now, float DeltaSeconds);
+    void Loosen(FCall& Call, bool bLoose);
+    FCall& Send(FMan& Man, int32 Entry, bool bOut, bool bAtOnce, double Now);
+    bool NewCall(const FVector& At, const FVector& Ahead, double Now);
+    void Visit(const FVector& At, const FVector& Ahead, double Now);
+    void DoorsOver();
+    bool FilmDoor(const FVector& Here, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now);
 
     FMan* ManOf(const APalmPed* Ped);
     FGuest* GuestOf(const APalmPed* Ped);

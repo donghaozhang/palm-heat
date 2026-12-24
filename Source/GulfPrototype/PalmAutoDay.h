@@ -20,6 +20,7 @@ public:
     bool bLively = true;            // rather what is near than what is far, not one drive after the other, and a stop on a long way
     bool bClock = true;             // the sunset while the sun goes down, and in the rain rather in a car than on the beach
     bool bPatient = false;          // at first and after every drive two things on foot, before he looks for a car again
+    bool bEase = false;             // once he has turned to something he does not turn again for a few degrees
     int32 Walked = 0, Missed = 0;   // since then: what he has done on foot, and what came to nothing
     bool WantsWalk() const { return bPatient && Walked < 2 && Missed < 3; }
     /** He begins, or has just got out of a car. */
@@ -42,6 +43,15 @@ public:
     EPalmErrand Which() const { return What; }
     /** He stands and looks at something: the picture stays behind him. */
     bool KeepsView() const { return Stage == EStage::Acts && Acts.IsValidIndex(Now) && Acts[Now].Do == EAct::Stands && Acts[Now].Pose == EPalmPose::None; }
+
+    /** For the film: whom he has to do with just now, or nobody; he stands and looks at something; and a number that is another as soon as he begins something new. */
+    const AActor* Talks(const FVector& From) const;
+    bool Looks() const { return Stage == EStage::Acts && Acts.IsValidIndex(Now) && Acts[Now].Do == EAct::Stands; }
+    int32 Count() const { return Now * 8 + Pauses; }
+    /** He has not found his way yet. */
+    bool Ponders() const { return Stage == EStage::Thinks || (Stage == EStage::Acts && Acts.IsValidIndex(Now) && !bReady && (Acts[Now].Do == EAct::Follows || Acts[Now].Do == EAct::Together)); }
+    /** How far to the place where he will stop, cm; very large if he does not. */
+    double Rest(const FVector& From, const FPalmAutoNet& Net) const;
 
     static bool IsOnFoot(EPalmErrand What) { return What < EPalmErrand::Fares; }
     static bool IsInCar(EPalmErrand What) { return What == EPalmErrand::Fares || What == EPalmErrand::Cruise || What == EPalmErrand::Race; }
@@ -69,7 +79,7 @@ private:
     EStage Stage = EStage::Done;
     TArray<FAct, TInlineAllocator<8>> Acts;
     int32 Now = 0, Tries = 0, Calm = 0;
-    bool bReady = false, bAsked = false, bTapped = false;
+    bool bReady = false, bAsked = false, bTapped = false, bStaysTurned = false;
     double BeganAt = 0., ActAt = 0., Limit = 0.;
     double PauseAt = 0., PauseEnds = 0., PauseYaw = 0.;     // on a long way he stops for a moment
     int32 Pauses = 0;

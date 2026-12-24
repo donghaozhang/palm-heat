@@ -27,6 +27,7 @@ namespace
 TAutoConsoleVariable<int32> CVarCity(TEXT("palm.City.Sound"), 1, TEXT("The sound of the city around the camera: surf, traffic, people, gulls, palms, crickets, rain; 0 the two loops as before"));
 TAutoConsoleVariable<float> CVarLevel(TEXT("palm.City.Level"), 1.f, TEXT("How loud the sound of the city is; 1 as made"));
 TAutoConsoleVariable<float> CVarRain(TEXT("palm.City.Rain"), -1.f, TEXT("0 to 1: this much rain is heard, to try it; -1 as much as falls"));
+TAutoConsoleVariable<int32> CVarRecorded(TEXT("palm.City.Recorded"), 1, TEXT("Long recordings of surf, gulls, streets and people where there are any; 0 the short loops as before"));
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.City.Say"), 0, TEXT("1 writes the line PALM_CITY every second instead of every twenty"));
 
 constexpr double Reach = 52000., RowGap = 2000., SearchTo = 64000.;     // of the search for the water: along the coast, and from the middle of the map out to sea
@@ -101,14 +102,26 @@ void UPalmCitySound::Run(bool bRun)
     UE_LOG(LogTemp, Display, TEXT("PALM_CITY %s trees=%d"), bRun ? TEXT("on") : TEXT("off"), TreeNum);
 }
 
+void UPalmCitySound::Forget(EBed Which)
+{
+    FBed& Bed = Beds[Which];
+    if (UAudioComponent* const Voice = Bed.Voice.Get()) { Voice->Stop(); Voice->DestroyComponent(); }
+    Bed.Voice.Reset();
+    Bed.Given = 0.f;
+    Bed.GivenCut = 20000.f;
+    Bed.AskedAt = -10.;
+    Bed.bMade = false;
+}
+
 void UPalmCitySound::Make(EBed Which)
 {
-    struct FRow { const TCHAR* Name; float Pitch; bool bPlaced; };
+    struct FRow { const TCHAR* Name; float Pitch; bool bPlaced; const TCHAR* Long = nullptr; };
     static constexpr FRow Rows[BedNum] = {
-        {TEXT("amb_ocean_waves"), 1.f, true}, {TEXT("amb_ocean_waves"), .83f, true}, {TEXT("amb_city_traffic"), 1.f, false}, {TEXT("amb_city_traffic"), .6f, false},
-        {TEXT("amb_alley_hum"), 1.f, false}, {TEXT("amb_park"), 1.f, false}, {TEXT("amb_beach_crowd"), 1.f, true}, {TEXT("amb_seagulls"), 1.f, true},
+        {TEXT("amb_ocean_waves"), 1.f, true, TEXT("amb_surf")}, {TEXT("amb_ocean_waves"), .83f, true, TEXT("amb_surf_b")},
+        {TEXT("amb_city_traffic"), 1.f, false, TEXT("amb_street")}, {TEXT("amb_city_traffic"), .6f, false, TEXT("amb_street_far")},
+        {TEXT("amb_alley_hum"), 1.f, false}, {TEXT("amb_park"), 1.f, false}, {TEXT("amb_beach_crowd"), 1.f, true}, {TEXT("amb_seagulls"), 1.f, true, TEXT("amb_gulls")},
         {TEXT("amb_palm_wind"), 1.f, true}, {TEXT("amb_palm_wind"), .88f, true}, {TEXT("amb_rain"), 1.f, false}, {TEXT("amb_rain_roof"), 1.f, false},
-        {TEXT("amb_crickets"), 1.f, true}};
+        {TEXT("amb_crickets"), 1.f, true}, {TEXT("amb_beach_crowd"), 1.f, true, TEXT("amb_terrace")}};
     FBed& Bed = Beds[Which];
     const FRow& Row = Rows[Which];
     Bed.bMade = true;
@@ -121,19 +134,23 @@ void UPalmCitySound::Make(EBed Which)
     }
     // The rain on the roof is heard inside; everything else is dulled by the windows.
     const bool bRain = Which == RainOpen || Which == RainRoof;
-    if (UAudioComponent* const Voice = UPalmSound::Loop(On, Row.Name))
+    UAudioComponent* Voice = Row.Long && CVarRecorded.GetValueOnGameThread() != 0 ? UPalmSound::Loop(On, Row.Long) : nullptr;
+    Bed.bRecorded = Voice != nullptr;
+    Bed.Long = Bed.bRecorded ? 30.f : 6.f;
+    if (!Voice) Voice = UPalmSound::Loop(On, Row.Name);
+    if (Voice)
     {
         Voice->AttenuationSettings = Row.bPlaced ? Placed.Get() : nullptr;
         Voice->bAllowSpatialization = Row.bPlaced;
         Voice->bOverridePriority = true;
         Voice->Priority = .2f;                          // a shot goes before the surf
         if (bRain) Voice->SoundClassOverride = UPalmSound::Inside();
-        Voice->SetPitchMultiplier(Row.Pitch);
+        Voice->SetPitchMultiplier(Bed.bRecorded ? 1.f : Row.Pitch);
         Bed.Voice = Voice;
     }
     else if (Which == RainOpen) Bed.Tone = UPalmTone::Make(On, EPalmTone::Rain, nullptr, UPalmSound::Inside());
     else if (Which == Bugs) Bed.Tone = UPalmTone::Make(On, EPalmTone::Crickets, Placed, UPalmSound::Outside());
-    UE_LOG(LogTemp, Display, TEXT("PALM_CITY voice name=%s from=%s"), Row.Name, Bed.Voice.IsValid() ? TEXT("recording") : Bed.Tone.IsValid() ? TEXT("made") : TEXT("nowhere"));
+    UE_LOG(LogTemp, Display, TEXT("PALM_CITY voice name=%s from=%s"), Bed.bRecorded ? Row.Long : Row.Name, Bed.Voice.IsValid() ? TEXT("recording") : Bed.Tone.IsValid() ? TEXT("made") : TEXT("nowhere"));
 }
 
 void UPalmCitySound::Tune(EBed Which, double Time)
@@ -153,7 +170,7 @@ void UPalmCitySound::Tune(EBed Which, double Time)
     if (FMath::Abs(Loud - Bed.Given) > .03f * Loud) { Bed.Given = Loud; Voice->SetVolumeMultiplier(Loud); }
     // The engine may have given the voice to something louder: ask again, but not in every frame.
     // It begins without a filter each time, whatever it was told before.
-    if (!Voice->IsPlaying() && Time - Bed.AskedAt > .7) { Bed.AskedAt = Time; Bed.GivenCut = 20000.f; Voice->Play(FMath::FRandRange(0.f, 6.f)); }
+    if (!Voice->IsPlaying() && Time - Bed.AskedAt > .7) { Bed.AskedAt = Time; Bed.GivenCut = 20000.f; Voice->Play(FMath::FRandRange(0.f, Bed.Long)); }
     if (FMath::Abs(Bed.Cut - Bed.GivenCut) > .04f * Bed.GivenCut)
     {
         Bed.GivenCut = Bed.Cut;
@@ -221,7 +238,7 @@ void UPalmCitySound::Cars()
     Beds[Traffic].Want = Loud;
     Beds[Traffic].Cut = bSea ? 1500.f : bSand && Away < 1.e5 ? FMath::Lerp(1800.f, 9000.f, Near) : Zone == TEXT("BACK ALLEY") ? 2500.f : 20000.f;
     Beds[Hum].Want = FMath::Lerp(.05f, .08f, Dark) * FMath::Max(.4f, Low);
-    Beds[Hum].Cut = 500.f;
+    Beds[Hum].Cut = Beds[Hum].bRecorded ? 1100.f : 500.f;
     Beds[Alley].Want = Zone == TEXT("BACK ALLEY") ? .28f * Low : 0.f;
     Beds[Park].Want = Zone.Contains(TEXT("PARK")) ? .24f * Low * FMath::Lerp(1.f, .3f, Dark) : 0.f;
 }
@@ -244,10 +261,17 @@ void UPalmCitySound::People()
         if (Around) Folk = Sum / Around;
     }
     FBed& Bed = Beds[Crowd];
-    Bed.Want = .20f * FMath::Clamp((Around - 2) / 13.f, 0.f, 1.f) * FMath::Lerp(1.f, .35f, Dark) * Calm * (1.f - .8f * Rain) * Low;
-    Bed.Slow = Calm <= 0.f ? .3f : 1.5f;
+    FBed& Street = Beds[Walkers];
+    const float Many = .20f * FMath::Clamp((Around - 2) / 13.f, 0.f, 1.f) * Calm * (1.f - .8f * Rain) * Low;
+    // Children in the water belong to the beach; in the streets people talk and laugh, most of all in the evening.
+    const bool bStreet = bLong && !(Zone == TEXT("SOUTH BEACH") || Zone == TEXT("ATLANTIC OCEAN") || Zone.Contains(TEXT("PARK")));
+    Bed.Want = bStreet ? 0.f : Many * FMath::Lerp(1.f, .35f, Dark);
+    Street.Want = bStreet ? Many * FMath::Lerp(.8f, 1.f, Dark) : 0.f;
+    Bed.Slow = Street.Slow = Calm <= 0.f ? .3f : 1.5f;
     // Many around you are on every side; put to one side they would jump as you turn between them.
-    if (Bed.At.IsValid() && Around) Bed.At->SetWorldLocation(FMath::VInterpTo(Bed.At->GetComponentLocation(), Folk, .1f, 2.f));
+    if (Around)
+        for (const FBed* const Each : {&Bed, &Street})
+            if (Each->At.IsValid()) Each->At->SetWorldLocation(FMath::VInterpTo(Each->At->GetComponentLocation(), Folk, .1f, 2.f));
 }
 
 void UPalmCitySound::Birds(double Time)
@@ -351,7 +375,7 @@ void UPalmCitySound::Say(double Time)
     int32 Voices = 0;
     for (const FBed& Bed : Beds) Voices += (Bed.Voice.IsValid() && Bed.Voice->IsPlaying()) || (Bed.Tone.IsValid() && Bed.Tone->IsPlaying()) ? 1 : 0;
     UE_LOG(LogTemp, Display, TEXT("PALM_CITY ear=(%.0f,%.0f,%.0f) zone=\"%s\" water_m=%.0f surf=%.3f traffic=%.3f(cars %d) crowd=%.3f(people %d) gulls=%.3f palms=%.3f bugs=%.3f rain=%.3f(%.2f roof %.1f) alley=%.2f park=%.2f night=%.2f calm=%.2f total=%.3f master=%.2f voices=%d ms=%.4f"),
-        Ear.X, Ear.Y, Ear.Z, *Zone, FMath::Min(Away, 9999.), FMath::Max(Beds[SurfA].Now, Beds[SurfB].Now), Beds[Traffic].Now, Driving, Beds[Crowd].Now, Around, Beds[Gulls].Now,
+        Ear.X, Ear.Y, Ear.Z, *Zone, FMath::Min(Away, 9999.), FMath::Max(Beds[SurfA].Now, Beds[SurfB].Now), Beds[Traffic].Now, Driving, FMath::Max(Beds[Crowd].Now, Beds[Walkers].Now), Around, Beds[Gulls].Now,
         FMath::Max(Beds[PalmA].Now, Beds[PalmB].Now), Beds[Bugs].Now, FMath::Max(Beds[RainOpen].Now, Beds[RainRoof].Now), Rain, Beds[RainOpen].Shade, Beds[Alley].Now, Beds[Park].Now, Dark, Calm,
         FMath::Min(Total, Loudest), Master, Voices, Frames ? 1000. * Cost / Frames : 0.);
     Cost = 0.;
@@ -370,6 +394,11 @@ void UPalmCitySound::Tick(float Dt)
     const double Began = FPlatformTime::Seconds(), Time = GetWorld()->GetTimeSeconds();
     Ear = PC->PlayerCameraManager->GetCameraLocation();
     if (Shore.Num() * RowGap <= 2. * Reach) Survey();
+    if (const bool bAsked = CVarRecorded.GetValueOnGameThread() != 0; bAsked != bLong)
+    {
+        bLong = bAsked;
+        for (const EBed Which : {SurfA, SurfB, Traffic, Hum, Gulls, Walkers}) Forget(Which);
+    }
     switch (Slot)
     {
     case 0: Water(Time); break;

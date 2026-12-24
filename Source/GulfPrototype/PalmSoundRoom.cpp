@@ -186,7 +186,7 @@ bool UPalmSoundRoom::Heard(const FPalmHeard& What)
             Deaf = Hit;
             DeafHold = .5f;
             DeafFor = 4.5f * Hit;
-            if (Dull <= 0.f) DullIn = .15f;             // the bang itself is still heard with good ears
+            if (Dull <= 0.f) DullIn = .45f;             // the bang itself is still heard with good ears: after less, one close by was fainter than one across the street
             UE_LOG(LogTemp, Display, TEXT("PALM_EARS deaf=%.2f away=%.1f cabin=%.2f t=%.2f"), Deaf, Close / 100., Cabin, Now);
         }
     }

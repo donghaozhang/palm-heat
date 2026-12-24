@@ -22,8 +22,8 @@ namespace
 TAutoConsoleVariable<int32> CVarDrivers(TEXT("palm.Drivers"), 5,
     TEXT("How many of the cars nearest to the camera have somebody at the wheel, who runs from a gun and when he takes the car. 0: all seats are empty"));
 
-TAutoConsoleVariable<int32> CVarQuarrel(TEXT("palm.Drivers.Quarrel"), 1,
-    TEXT("1: when he drives into a car of the traffic its driver gets out, looks at the dent, has a word with him and drives on. 0: they stay in the car, as before."));
+TAutoConsoleVariable<int32> CVarQuarrel(TEXT("palm.Drivers.Quarrel"), 2,
+    TEXT("1: when he drives into a car of the traffic its driver gets out, looks at the dent, has a word with him and drives on. 2: and bends down to the dent, comes to his window, and some have more to say than others. 0: they stay in the car, as before."));
 
 constexpr double Nearby = 3200., Leaves = 4200.;        // cm from the camera: from here on there is somebody in the seat, and from there on nobody any more
 constexpr double GunReaches = 1900., BangReaches = 2300.;
@@ -377,6 +377,7 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
             D.Since = Now;
             D.NextWord = 0.;
             D.Words = 0;
+            D.WalksUntil = 0.;
             return true;
         }
         D.Stage = EStage::Gone;
@@ -479,10 +480,10 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
         Ped->Alarm(From);
         return Leave(TEXT("he has a gun"));
     }
-    const auto Word = [&](float Loud)
+    const auto Word = [&](float Loud, bool bLast = false)
     {
         ++D.Words;
-        Ped->Motion.Gesture(TEXT("Talk"));
+        Ped->Motion.Gesture(bLast ? TEXT("Wave") : TEXT("Talk"));
         PalmAction::Sound(Ped, IsMan(*Ped) ? TEXT("insult_m") : TEXT("insult_f"), Loud);
     };
     const FVector P = Ped->GetActorLocation();
@@ -509,22 +510,46 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
         Ped->Faces = Car.GetActorLocation();
         return Leave(TEXT("he takes the car"));
     }
+    const auto Between = [&P](const FVector& To, const FTransform& Of, const FVector& Size)      // a car stands in the way there
+    {
+        const FVector A = Of.InverseTransformPosition(FVector(P.X, P.Y, Of.GetLocation().Z)), B = Of.InverseTransformPosition(FVector(To.X, To.Y, Of.GetLocation().Z));
+        const FVector Half(Size.X * .5 + 20., Size.Y * .5 + 20., 100.);
+        return FMath::LineBoxIntersection(FBox(-Half, Half), A, B, B - A);
+    };
+    const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
+    const FVector Beside = Frame.TransformPosition(FVector(D.Dent.X, D.Side * (Car.Dimensions.Y * .5 + 85.), 0.));
     if (D.Stage == EStage::Argues)
     {
-        const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
-        const FVector Beside = Frame.TransformPosition(FVector(D.Dent.X, D.Side * (Car.Dimensions.Y * .5 + 85.), 0.));
         const bool bHeLeaves = FVector::DistSquared2D(Him->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(2300.);
+        const bool bGoes = CVarQuarrel.GetValueOnGameThread() >= 2;
+        const int32 Most = bHeLeaves ? 1 : bGoes ? 2 + int32(GetTypeHash(Car.GetFName()) % 3) : 3;
         if (D.NextWord <= 0.)           // to the dent first, and a look at it
         {
             if (D.Words == 0 && T < 3.5f && !bHeLeaves && FMath::Abs(D.Dent.X) > 90. && !Walk(Beside, 190.f, 85.)) return true;
-            D.NextWord = Now + (bHeLeaves ? .2 : 1.3);
+            D.NextWord = Now + (bHeLeaves ? .2 : bGoes ? 2.1 : 1.3);
+            if (bGoes && !bHeLeaves) Ped->Motion.Gesture(TEXT("Pickup"));
         }
         if (Now < D.NextWord && D.Words == 0) TurnTo(Frame.TransformPosition(D.Dent * .6));
-        else TurnTo(Him->GetActorLocation());
+        else if (D.WalksUntil <= 0.) TurnTo(Him->GetActorLocation());
         if (Now < D.NextWord) return true;
-        if (D.Words < (bHeLeaves ? 1 : 3))
+        // The first word from beside the dent, the others at his window, if he stands still and nothing is between.
+        if (bGoes && !bHeLeaves && D.Words == 1 && D.WalksUntil >= 0.)
         {
-            Word(D.Words == 0 ? .75f : .6f);
+            const APalmVehicle* const His = Cast<APalmVehicle>(Him);
+            const FTransform Its(FRotator(0., Him->GetActorRotation().Yaw, 0.), Him->GetActorLocation());
+            const FVector Window = His ? Its.TransformPosition(FVector(20., -(His->Dimensions.Y * .5 + 85.), 0.)) : P;
+            const bool bMay = His && His->Kind == EPalmVehicleKind::Car && FMath::Abs(His->GetSpeedKmh()) < 4.f && FVector::DistSquared2D(P, Window) < 1000. * 1000.
+                && (D.WalksUntil > 0. || (!Between(Window, Its, His->Dimensions) && !Between(Window, Frame, Car.Dimensions)));
+            if (D.WalksUntil <= 0.) D.WalksUntil = Now + 5.;
+            if (bMay && Now < D.WalksUntil && !Walk(Window, 190.f, 75.)) return true;
+            D.WalksUntil = -1.;
+            D.NextWord = Now + .35;
+            return true;
+        }
+        if (D.Words < Most)
+        {
+            const bool bLast = bGoes && D.Words + 1 == Most;
+            Word(D.Words == 0 ? .75f : .6f, bLast);
             D.NextWord = Now + (bHeLeaves ? 1.4 : 2.5);
             return true;
         }
@@ -534,7 +559,9 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
     }
     // Returns
     const double Off = FVector::Dist2D(P, D.Stands);
-    if (!Walk(D.Stands, 210.f, 70.) && T < 6.f) return true;
+    const bool bRound = D.WalksUntil < 0. && Off > 230. && Between(D.Stands, Frame, Car.Dimensions);      // from his window: round the corner of their own car
+    if (!Walk(bRound ? Beside : D.Stands, 210.f, bRound ? 30. : 70.) && T < (D.WalksUntil < 0. ? 9.f : 6.f)) return true;
+    if (bRound && T < 9.f) return true;
     if (Off > 230.) return Leave(TEXT("no way back to the door"));
     Ped->Goal = P;
     Ped->Phase = 1.f;

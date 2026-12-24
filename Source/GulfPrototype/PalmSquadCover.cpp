@@ -60,12 +60,15 @@ void PalmSquadCover::Find(const UWorld& World, const FVector& Him, const FVector
         if (FVector::DistSquared2D(At, Near) > FMath::Square(Reach + 300.) || FMath::Abs(At.Z - From.Z) > 180.) continue;
         const FBody Body(*Car);
         const FVector2D His = Body.In(Him);
-        const bool bInLine = FMath::Abs(His.Y) < Body.Half.Y * 1.3;         // he looks at its nose or its tail
-        const double Off = bInLine ? (His.X > 0. ? -1. : 1.) : (His.Y > 0. ? -1. : 1.);
-        for (double End : {-1., 1.})
+        // The two sides away from him, each with its two ends. Which of them hide a man and let him step out depends on how the car stands to him.
+        const double Side = His.Y > 0. ? -1. : 1., Tail = His.X > 0. ? -1. : 1.;
+        const double End = Body.Half.X + 48., Flank = Body.Half.Y + 48.;
+        const struct { FVector2D Duck, Peek; } Ways[] = {
+            {{Body.Half.X - 45., Side * Flank}, {End + 10., Side * Flank}}, {{Body.Half.X - 150., Side * Flank}, {End + 10., Side * Flank}},
+            {{45. - Body.Half.X, Side * Flank}, {-End - 10., Side * Flank}}, {{150. - Body.Half.X, Side * Flank}, {-End - 10., Side * Flank}},
+            {{Tail * End, Body.Half.Y - 30.}, {Tail * End, Flank + 10.}}, {{Tail * End, 30. - Body.Half.Y}, {Tail * End, -Flank - 10.}} };
+        for (const auto& [Duck, Peek] : Ways)
         {
-            const FVector2D Duck = bInLine ? FVector2D(Off * (Body.Half.X + 48.), End * FMath::Max(0., Body.Half.Y - 30.)) : FVector2D(End * (Body.Half.X - 45.), Off * (Body.Half.Y + 48.));
-            const FVector2D Peek = bInLine ? FVector2D(Off * (Body.Half.X + 48.), End * (Body.Half.Y + 58.)) : FVector2D(End * (Body.Half.X + 58.), Off * (Body.Half.Y + 48.));
             if (!Body.Between(Duck, His, -8.) || Body.Between(Peek, His, 6.)) continue;
             FPalmCover One;
             One.Duck = Body.Out(Duck.X, Duck.Y);

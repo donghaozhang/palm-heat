@@ -18,7 +18,7 @@ public:
     void Anywhere();
     /** To the side of the road, slowly, as far as there is room. */
     void PullIn() { bIn |= !Passing.IsValid(); }
-    bool IsIn() const { return bIn && AsideTo > 0. && Aside > AsideTo - 15.; }
+    bool IsIn() const { return bIn && AsideTo > 0. && Really > AsideTo - 40.; }
 
     /** The stick for this frame: right, forward. bHaste: somebody is after him. bStand: somebody gets in or out, or he does. */
     FVector2D Step(const APalmVehicle& Car, float DeltaSeconds, bool bHaste, bool bStand, bool& bOutHorn);
@@ -56,6 +56,7 @@ private:
     double StopFar = -1.;
 
     double Aside = 0., AsideTo = 0., AsideEnds = 0.;    // to the right of the line; until that far along it
+    double Really = 0.;                                 // and where the car is
     TWeakObjectPtr<const APalmVehicle> Passing;         // the slow one he goes past on the left
     double PassAt = 0., PassEnds = 0.;
     bool bFalls = false;                                // not past it after all: back in behind it
@@ -78,7 +79,7 @@ private:
 
     void Lay(int32 Lane, double From);
     void Start(const FVector2D& P, const FVector2D& Nose, int32 Lane, double On, double From);
-    bool TurnRound(const APalmVehicle& Car);
+    bool TurnRound(const APalmVehicle& Car, bool bOnlyLooks = false);
     int32 Next(int32 Lane);
     void Find(int32 From, double Along);
     bool Find(int32 From, double Along, bool bAnySide);

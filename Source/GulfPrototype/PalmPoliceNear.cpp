@@ -4,6 +4,7 @@
 #include "GulfCharacter.h"
 #include "PalmController.h"
 #include "PalmPed.h"
+#include "PalmPoliceCrew.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
 #include "PalmSquad.h"
@@ -747,6 +748,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
     static double OpenedAt = 0.;
     if (Known.Get() != World) { Known = World; Last = 0; bDone = bOpen = false; GPalmPoliceNearBars.Reset(); }
     Sirens();
+    FPalmPoliceCrew::Tick(*World, World->GetTimeSeconds());
 
     ClipPolice::GLive = ClipPolice::On(World);
     if (ClipPolice::GLive)
@@ -1020,16 +1022,30 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     if (StoodSince < 0.) StoodSince = Now;
     if (Now - StoodSince < 1.) return;
     // Two officers for two stars, four for more; from four stars on the SWAT men as well.
-    int32 Room = Level >= 3 ? 4 : 2;
+    int32 Room = (Level >= 3 ? 4 : 2) - FPalmPoliceCrew::Busy();        // and those who are just getting out
     for (TActorIterator<APalmPed> It(&World); It; ++It)
         if (It->GetRole() == EPalmRole::Officer && It->IsAvailable() && FVector::Dist2D(It->GetActorLocation(), Him) < 4500.) --Room;
     for (TActorIterator<APalmPed> It(&World); It; ++It)
     {
         APalmPed* Man = *It;
         const bool bSwat = Man->GetRole() == EPalmRole::Swat;
-        if (!Man->IsOfficer() || !Man->IsAvailable() || Man->IsHidden() || (bSwat ? Level < 4 : Room <= 0)) continue;
+        if (!Man->IsOfficer() || !Man->IsAvailable() || Man->IsHidden() || Man->IsAsked() || (bSwat ? Level < 4 : Room <= 0)) continue;
         const FVector From = Man->GetActorLocation();
         if (FVector::Dist2D(From, Him) < 4500. || SeesMan(From, Man)) continue;
+        if (!bSwat && !HisCar)
+        {
+            // Out of the patrol car, before everybody's eyes; who is next follows a moment later.
+            bool bOut = false;
+            for (APalmVehicle* U : By) bOut = bOut || FPalmPoliceCrew::GetOut(*U, *Man, -1.f) || FPalmPoliceCrew::GetOut(*U, *Man, 1.f);
+            if (bOut)
+            {
+                if (!Moved.ContainsByPredicate([Man](const FMan& X) { return X.Man.Get() == Man; })) Moved.Add({Man, From, Man->GetActorRotation()});
+                return;
+            }
+            // The truck is there first, as a rule: the officers are still on their way, in the patrol car.
+            const APalmVehicle* const Car = Law::GCar.Get();
+            if (FPalmPoliceCrew::On() && Car && Car->bResponding && !Car->IsHidden() && FMath::Abs(Car->Speed) >= 60.f && Now - StoodSince < 9. && FVector::DistSquared2D(Car->GetActorLocation(), Him) < FMath::Square(10000.)) continue;
+        }
         const UCapsuleComponent* Body = Man->GetCapsuleComponent();
         const float Radius = Body->GetScaledCapsuleRadius(), Half = Body->GetScaledCapsuleHalfHeight();
         const auto Put = [&](FVector P, const TCHAR* Where)
@@ -1347,7 +1363,12 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
         const float Mine = float(FVector::Dist2D(V.GetActorLocation(), HimAt)), Its = float(FVector::Dist2D(TruckBefore->GetActorLocation(), HimAt));
         return FMath::Min(Wanted, FMath::Max(0.f, FMath::Abs(TruckBefore->Speed) + (Mine - Its - 1100.f) * .9f));
     };
-    if (!His || His == &V || !His->Driver || !His->IsRoadVehicle()) return ClipPathClear(V, BehindTruck(Old), !Swat(V));
+    if (!His || His == &V || !His->Driver || !His->IsRoadVehicle())
+    {
+        const float Want = ClipPathClear(V, BehindTruck(Old), !Swat(V));
+        return Swat(V) || !HisPawn ? Want : FPalmPoliceCrew::Stand(V, WhereHeIs(*HisPawn), Want);
+    }
+    if (!Swat(V)) FPalmPoliceCrew::Go(V);
     const FVector Here = V.GetActorLocation(), There = WhereHeIs(*His), Goes = LostHim(World) ? FVector::ZeroVector : His->Road.Velocity;
     const bool bLost = LostHim(World) != nullptr;
 

@@ -1,6 +1,7 @@
 #include "PalmReact.h"
 #include "GulfCharacter.h"
 #include "PalmAction.h"
+#include "PalmCityState.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
@@ -48,6 +49,8 @@ void UPalmReact::Stop(APalmPed& Ped, float Seconds, const FVector& Facing, doubl
 
 void UPalmReact::Happened(const FVector& Where, const TCHAR* What)
 {
+    if (FCString::Strcmp(What, TEXT("crash")) == 0) PalmCity::Happened(this, EPalmEvent::Crash, Where);
+    else if (FCString::Strcmp(What, TEXT("somebody down")) == 0) PalmCity::Happened(this, EPalmEvent::Down, Where);
     if (!CVarReact.GetValueOnGameThread()) return;
     const double Now = GetWorld()->GetTimeSeconds();
     if (Now > SightAt + 2.) UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT %s at=(%.0f,%.0f)"), What, Where.X, Where.Y);

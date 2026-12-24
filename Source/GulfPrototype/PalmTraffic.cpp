@@ -108,6 +108,12 @@ FAutoConsoleVariableRef CVarPalmTrafficLawRoom(TEXT("palm.Traffic.LawRoom"), GPa
 int32 GPalmTrafficNight = 34;
 FAutoConsoleVariableRef CVarPalmTrafficNight(TEXT("palm.Traffic.Night"), GPalmTrafficNight,
     TEXT("After dark on the Beach City map: so many of the traffic's cars are to be within 160 m of the player. Those far off and out of his sight go on nearer to him, out of his sight, too; there are no more cars than before. 0 = as they come."));
+int32 GPalmTrafficDay = 24;
+FAutoConsoleVariableRef CVarPalmTrafficDay(TEXT("palm.Traffic.Day"), GPalmTrafficDay,
+    TEXT("What palm.Traffic.Night is after dark, by day and in the evening. And if hardly a car is to be seen in the picture, some more are sent into it. 0 = as they come."));
+int32 GPalmTrafficEdge = 1;
+FAutoConsoleVariableRef CVarPalmTrafficEdge(TEXT("palm.Traffic.Edge"), GPalmTrafficEdge,
+    TEXT("1 = who stands behind a car that is only a hand's breadth in his way creeps past it after four seconds. 0 = he stands there until it drives on, as before."));
 int32 GPalmTrafficTemper = 1;
 FAutoConsoleVariableRef CVarPalmTrafficTemper(TEXT("palm.Traffic.Temper"), GPalmTrafficTemper,
     TEXT("1 = the drivers differ: some are slow off the mark and keep their distance, some are in a hurry and quick with the horn. 0 = all alike."));
@@ -196,6 +202,7 @@ struct FPalmTrafficCar
     float NoseWait = 0.f;
     bool bWaiting = false;
     bool bHeld = false;             // by a red light
+    float EdgeWait = 0.f, EdgeUntil = 0.f;      // seconds he has kept his distance to something that is not before his nose; so long he creeps past it
     float LeftWait = 0.f;           // seconds he has waited at a crossing for a gap to turn left
     int32 LightAhead = INDEX_NONE, OverRed = 0;
     float LineAhead = 0.f;          // cm from his nose to the line there
@@ -239,7 +246,7 @@ struct FPalmTrafficCar
     static void Fill(UWorld& World, FPalmTrafficState& T);
     static void Show(APalmVehicle& V);
 
-    static bool PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTrafficState& T, UWorld& World, float AwayM, int32& OutLane, FVector& OutPlace, float& OutPlayerM, float WithinM = 0.f);
+    static bool PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTrafficState& T, UWorld& World, float AwayM, int32& OutLane, FVector& OutPlace, float& OutPlayerM, float WithinM = 0.f, const FVector* Toward = nullptr);
     static void BeachPump(UWorld& World, FPalmTrafficState& T);
 
     int32 Round = INDEX_NONE;       // which way round a block it drives, if it is one of the cars that go with the player
@@ -296,7 +303,7 @@ struct FPalmTrafficState
     double NextMove = 0., LastMove = 0.;
     int32 Moved = 0, MoveFrom = 0, NotNow = INDEX_NONE;
     double NextGather = 0.;
-    int32 Gathered = 0, GatherFrom = 0, NearHim = 0;
+    int32 Gathered = 0, GatherFrom = 0, NearHim = 0, InPicture = 0;
 
     FPalmTrafficCar* Find(ph::EntityId Id) const
     {
@@ -573,7 +580,7 @@ bool FPalmTrafficCar::PutOnLane(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTraff
     return false;
 }
 
-bool FPalmTrafficCar::PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTrafficState& T, UWorld& World, float AwayM, int32& OutLane, FVector& OutPlace, float& OutPlayerM, float WithinM)
+bool FPalmTrafficCar::PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalmTrafficState& T, UWorld& World, float AwayM, int32& OutLane, FVector& OutPlace, float& OutPlayerM, float WithinM, const FVector* Toward)
 {
     const bool bHeavy = V.Dimensions.X > 650.;
     const ph::Vec3 Him = T.Player.exists ? T.Player.position : PalmBeachTraffic::PlayerStart();
@@ -595,6 +602,7 @@ bool FPalmTrafficCar::PutOnLaneBeach(APalmVehicle& V, FPalmTrafficCar& Me, FPalm
         const ph::Vec3 Spot = L.a + L.dir * Along;
         if (ph::Distance(Spot, Him) < AwayM || (WithinM > 0.f && ph::Distance(Spot, Him) > WithinM)) continue;
         FVector Place = PH::ToUE(Spot);
+        if (Toward && FVector::DotProduct(PH::DirToUE(L.dir), (*Toward - Place).GetSafeNormal2D()) < .6) continue;       // it is to come into the picture
         if (PalmTrafficSeen(World, Place, 400.)) continue;
         const float ClearM = bHeavy ? 22.f : 16.f;
         bool bClear = true;
@@ -863,9 +871,24 @@ void FPalmTrafficCar::Gather(UWorld& World, FPalmTrafficState& T)
     T.NearHim = 0;
     if (PalmBeachTraffic::RoundCount() == 0 || !T.Player.exists) return;
     constexpr float Within = 160.f, Off = 230.f;
+    const APlayerController* const PC = World.GetFirstPlayerController();
+    const FVector Look = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() : FVector::ZeroVector;
     // Counted also when nothing is done about it: the log line is to tell the one from the other.
-    for (const FPalmTrafficState::FCar& Car : T.Cars) T.NearHim += Car.Port->Round != INDEX_NONE && ph::Distance(Car.Car.position, T.Player.position) < Within;
-    if (GPalmTrafficNight <= 0 || T.NearHim >= GPalmTrafficNight || T.Asleep.Num() > 0 || PalmCity::Dark(&World) < .5f) return;
+    int32 InPicture = 0;
+    for (const FPalmTrafficState::FCar& Car : T.Cars)
+    {
+        if (Car.Port->Round == INDEX_NONE) continue;
+        T.NearHim += ph::Distance(Car.Car.position, T.Player.position) < Within;
+        const FVector To = PH::ToUE(Car.Car.position) - T.Eye;
+        InPicture += To.SizeSquared2D() < 11000. * 11000. && FVector::DotProduct(To.GetSafeNormal2D(), Look) > .75;
+    }
+    T.InPicture = InPicture;
+    int32 Want = PalmCity::Dark(&World) < .5f ? GPalmTrafficDay : GPalmTrafficNight;
+    if (Want <= 0 || T.Asleep.Num() > 0) return;
+    const bool bEmpty = GPalmTrafficDay > 0 && InPicture < 5 && !Look.IsNearlyZero();
+    if (bEmpty) Want += 8;
+    if (T.NearHim >= Want) return;
+    const FVector Toward = T.Eye + Look * 5000.;
     const TArray<TWeakObjectPtr<APalmVehicle>>& Cars = UPalmRoster::Cars(&World);
     for (int32 K = 0, First = T.GatherFrom, Looks = 0; K < Cars.Num() && Looks < 3; ++K)
     {
@@ -879,7 +902,7 @@ void FPalmTrafficCar::Gather(UWorld& World, FPalmTrafficState& T)
         T.GatherFrom = Index + 1;
         if (PalmTrafficSeen(World, From, 400.)) continue;
         int32 Lane = INDEX_NONE; FVector Place = From; float PlayerM = 0.f;
-        if (!PutOnLaneBeach(*V, Me, T, World, 70.f, Lane, Place, PlayerM, Within)) continue;
+        if (!PutOnLaneBeach(*V, Me, T, World, 70.f, Lane, Place, PlayerM, Within, bEmpty ? &Toward : nullptr)) continue;
         Me.StartAt = Place; Me.bFar = false; Me.Still = 0.f; Me.SleepsUntil = 0.f; Me.bHeld = false;
         ++T.Gathered;
         return;
@@ -1937,6 +1960,12 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     Follow = FMath::Min(Follow, float(FMath::Sqrt(680. * 680. + 2. * Slow * FMath::Max(0., Away - 1700.))));
                 }
             }
+            // The strip before his own body is free, and still he stands: the other one is beside his way rather than in it. He creeps on, and stops for whatever comes
+            // before his nose.
+            const bool bEdge = GPalmTrafficEdge != 0 && bGap && Me.Phase == 0 && !bBlocked && !Me.bHeld && !bGiveWay && !bKeepRoom && !bCurb && Follow < 60.f && FMath::Abs(V.Speed) < 60.f;
+            Me.EdgeWait = bEdge ? Me.EdgeWait + Dt : 0.f;
+            if (Me.EdgeWait > 4.f) { Me.EdgeWait = 0.f; Me.EdgeUntil = Now + 5.f; }
+            if (Now < Me.EdgeUntil) Follow = FMath::Max(Follow, 170.f);
             if (bCurb) Follow = ToCurb < 25. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 260. * ToCurb)));
             if (Me.bHeld) Follow = LightRoom < 30. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 420. * LightRoom)));
             const float FreeSpeed = FMath::Min(Follow, V.TrafficSpeed * (T.WorldTime < V.HurryUntil ? 1.9f : Mood.Pace) * Pace * FMath::Lerp(1.f, .28f, FMath::Clamp(FMath::Abs(Turn) / 85.f, 0.f, 1.f)));
@@ -2224,10 +2253,10 @@ void UPalmTrafficSubsystem::Tick(float DeltaSeconds)
         Car->WorstLeft = Car->WorstRight = 0.f;
     }
     const double ToMs = FPlatformTime::GetSecondsPerCycle64() * 1000.;
-    UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC t=%.0f value=%d cars=%d at_its_stop=%d moving=%d mean_kmh=%.1f m_driven=%.0f least_laps=%d lapped_in_10_min=%d longest_stand_s=%.1f stander=%s why=%s honks=%d rounds=%d backs=%d lanes_found=%d resumed=%d replaced=%d left_of_line_m=%.2f right_of_line_m=%.2f step_ms_per_frame=%.3f worst_frame_ms=%.3f frames=%d roam=%d wanted=%d made=%d woken=%d asleep=%d turns=%d waits=%d no_room=%d room_kept=%d room_made=%d look=%d looks=%d wide_looks=%d walkers_passed=%d backed_off=%d held=%d over_red=%d rested=%d near_him=%d gathered=%d law_backs=%d"),
+    UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC t=%.0f value=%d cars=%d at_its_stop=%d moving=%d mean_kmh=%.1f m_driven=%.0f least_laps=%d lapped_in_10_min=%d longest_stand_s=%.1f stander=%s why=%s honks=%d rounds=%d backs=%d lanes_found=%d resumed=%d replaced=%d left_of_line_m=%.2f right_of_line_m=%.2f step_ms_per_frame=%.3f worst_frame_ms=%.3f frames=%d roam=%d wanted=%d made=%d woken=%d asleep=%d turns=%d waits=%d no_room=%d room_kept=%d room_made=%d look=%d looks=%d wide_looks=%d walkers_passed=%d backed_off=%d held=%d over_red=%d rested=%d near_him=%d gathered=%d law_backs=%d in_picture=%d"),
         T.Clock, GPalmTraffic, Cars, Standing, Moving, Cars ? Kmh / Cars : 0.f, Metres, Cars ? MinLaps : 0, Lapped, Longest, Stander ? *Stander->Name : TEXT("-"),
         Stander ? Stander->Why : TEXT("-"), Honks, Rounds, Backs, LanesFound, Resumed, T.Replaced, WorstLeft, WorstRight,
-        T.CostFrames ? double(T.CostSum) * ToMs / T.CostFrames : 0., double(T.CostMax) * ToMs, T.CostFrames, GPalmTrafficRoam, T.Wanted, T.Made, T.Woken, T.Asleep.Num(), GPalmTrafficTurns, Waits, NoRoom, RoomKept, RoomMade, GPalmTrafficLook, Looks, WideLooks, Passes, BackOffs, Held, OverRed, T.Rested, T.NearHim, T.Gathered, LawBacks);
+        T.CostFrames ? double(T.CostSum) * ToMs / T.CostFrames : 0., double(T.CostMax) * ToMs, T.CostFrames, GPalmTrafficRoam, T.Wanted, T.Made, T.Woken, T.Asleep.Num(), GPalmTrafficTurns, Waits, NoRoom, RoomKept, RoomMade, GPalmTrafficLook, Looks, WideLooks, Passes, BackOffs, Held, OverRed, T.Rested, T.NearHim, T.Gathered, LawBacks, T.InPicture);
     T.Rested = 0;
     T.CostSum = T.CostMax = 0; T.CostFrames = 0;
 }

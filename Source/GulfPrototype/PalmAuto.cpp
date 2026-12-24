@@ -236,7 +236,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     if (!Hero) return;
 
     APalmVehicle* const Ride = Cast<APalmVehicle>(PC->GetPawn());
-    const bool bMay = Cover <= 0.f && !Hero->IsDead() && Clock > Began + 2. && (Ride ? Doing == EDoing::Drives : Doing == EDoing::Strolls || (Doing == EDoing::Lives && !Day.KeepsView()) || (Doing == EDoing::Flees && Flee.At() != FPalmAutoFlee::EStage::Hides));       // in his corner the stars tell the story
+    const bool bMay = Cover <= 0.f && !Hero->IsDead() && Clock > Began + 2. && (Ride ? Doing == EDoing::Drives : Doing == EDoing::Strolls || (Doing == EDoing::Lives && !Day.KeepsView()) || (Doing == EDoing::Flees && Flee.At() != FPalmAutoFlee::EStage::Hides) || (Doing == EDoing::Fights && Fight.MayFilm()));       // in his corner the stars tell the story
     Pictures.Tick(*PC, Ride ? static_cast<const AActor&>(*Ride) : *Hero, Ride != nullptr, bMay, DeltaSeconds);
     if (Hero->IsDead())
     {

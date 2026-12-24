@@ -29,6 +29,7 @@ namespace PalmQuality
     /** Somebody chose a number of lines: then the share is r.ScreenPercentage and not ours. */
     void HoldLines(bool bHold);
     bool CanDrive();                    // it could choose the share by itself
+    bool MayFollow();                   // and nothing but a number of lines would keep it from doing so
     bool Drives();                      // it does, now
     float Share();                      // 0 to 1, while it does
 }

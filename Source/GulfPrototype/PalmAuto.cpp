@@ -179,7 +179,12 @@ void UPalmAuto::Tick(float DeltaSeconds)
     }
     PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
     if (!PC) return;
-    if (!Net.Stands() && (CVarFlee.GetValueOnGameThread() != 0 || CVarDay.GetValueOnGameThread() != 0)) Net.Build();
+    if (!Net.Stands() && (CVarFlee.GetValueOnGameThread() != 0 || CVarDay.GetValueOnGameThread() != 0) && Net.Build() && !Net.Stands() && (bAsksFlee || !Asks.IsEmpty()))
+    {
+        UE_LOG(LogPalmAuto, Warning, TEXT("PALM_AUTO cannot do that: the table of the free ways is only the sample"));
+        bAsksFlee = false;
+        Asks.Reset();
+    }
     if (GetWorld()->IsPaused()) { Began += Step; ActAt += Step; MovedAt += Step; OutAt += Step; Flee.Shift(Step); Day.Shift(Step); }       // what he is at does not run out meanwhile
     const float Cover = UPalmMapStage::Cover(GetWorld());
     if (Cover > 0.f) Pictures.Back(*PC);        // the curtain is part of his own view
@@ -216,7 +221,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     if (Ride)
     {
         if (bAsksFlee && Net.Stands()) { bAsksFlee = false; Go(EDoing::Leaves, TEXT("into the alley")); bHides = true; Thinks(TEXT("Out  ·  into the alley")); }
-        if (!Asks.IsEmpty() && Doing == EDoing::Drives) Go(EDoing::Leaves, TEXT("something else to do"));
+        if (!Asks.IsEmpty() && Net.Stands() && Hero->GetWantedLevel() == 0 && Doing == EDoing::Drives) Go(EDoing::Leaves, TEXT("something else to do"));
         if (Doing != EDoing::Drives && Doing != EDoing::Leaves)
         {
             Car = Ride;
@@ -476,7 +481,7 @@ void UPalmAuto::SetOut(EPalmErrand What, const TCHAR* Why)
     else if (What == EPalmErrand::Rob) Go(EDoing::Robs, Why, 40.);
     else if (What == EPalmErrand::Trouble) Go(EDoing::Trouble, Why, 45.);
     else Go(EDoing::ToCar, Why);
-    Thinks(FPalmAutoDay::Line(What));
+    Thinks(FPalmAutoDay::Line(What == EPalmErrand::Fares && Hero->GetCash() >= 80 ? EPalmErrand::Cruise : What));       // he gives lifts with money in his pocket, too
 }
 
 void UPalmAuto::Live(float Dt)

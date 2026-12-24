@@ -539,12 +539,36 @@ double FPalmAutoDrive::PastRow(const APalmVehicle& Car, double Past) const
 double FPalmAutoDrive::Beside(const APalmVehicle& Car, double Past, double Lasts) const
 {
     static const double Sides[] = {-170., -250., -330., -410., 170., 250., 330., 410., -490.};
+    // Over the kerb stand palms, lamps and walls, and Ahead knows only cars and people.
+    const auto IsBarred = [this, &Car, Past](double To2)
+    {
+        const FVector Nose = Car.GetActorForwardVector(), P = Car.GetActorLocation();
+        const double Rise = FMath::Clamp(Nose.Z / FMath::Max(.1, Nose.Size2D()), -.2, .2), End = FMath::Min(Past, 4500.);
+        const auto At = [&](int32 I) { const FVector2D On = Way[I] + Side(I) * To2; return FVector(On.X, On.Y, P.Z + 30. + Rise * (Far[I] - Far[Here])); };
+        int32 From = Here;
+        while (From + 1 < Way.Num() && Far[From] - Far[Here] < BoxOf(Car).X) ++From;
+        for (int32 I = From + 1; I < Way.Num() && Far[From] - Far[Here] < End; ++I)
+        {
+            if (Far[I] - Far[From] < 900. && Far[I] - Far[Here] < End && I + 1 < Way.Num()) continue;
+            FCollisionQueryParams Query(NAME_None, false, &Car);
+            for (int32 Look = 0; Look < 4; ++Look)
+            {
+                FHitResult Hit;
+                if (!Car.GetWorld()->SweepSingleByChannel(Hit, At(From), At(I), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(55.f), Query)) break;
+                if (!Cast<APalmVehicle>(Hit.GetActor()) && !Cast<ACharacter>(Hit.GetActor())) return true;
+                Query.AddIgnoredActor(Hit.GetActor());
+            }
+            From = I;
+        }
+        return false;
+    };
     for (int32 K = 0; K < (bHurries ? 9 : 6); ++K)
     {
         const double To2 = Sides[K];
         if (!IsRoad(Car, To2, Past, bHurries ? 260. : 25.)) continue;
         if (Ahead(Car, To2, Past, 500., false).Who.IsValid() || Ahead(Car, To2, Past + (bHurries ? 500. : 1500.), 500., true).Who.IsValid()) continue;
         if (To2 < -200. && !IsLeftFree(Car, To2, Past, Lasts)) continue;
+        if (bHurries && !IsRoad(Car, To2, Past, 25.) && IsBarred(To2)) continue;
         return To2;
     }
     return 0.;
@@ -598,7 +622,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     bHurries = bHaste && bBold;
     HisWorld = Car.GetWorld();
     Clock += DeltaSeconds;
-    if (bStand) ShovesUntil = Clock;        // somebody gets out: no pushing now
+    if (bStand && (bHurries || Clock < ShovesUntil)) ShovesUntil = Clock;       // somebody gets out: no pushing now
     const FVector2D P(Car.GetActorLocation()), Nose = FVector2D(Car.GetActorForwardVector()).GetSafeNormal();
     const double V = Car.GetSignedSpeed();
     const auto Lost = [this, DeltaSeconds] { LostFor += DeltaSeconds; if (LostFor > 3.f) Fails = 5; return FVector2D::ZeroVector; };
@@ -727,7 +751,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
         else if (Held > (bHaste ? 1.2f : FMath::Max(9.f, Patience + 2.f)) || bQueue)          // no way round: the other way, then
         {
             Back(Car, bHaste ? 2.4 : 1.8, 1.f);
-            bTurns = bHaste || bQueue || Fails > 1;
+            bTurns = Clock >= ShovesUntil && (bHaste || bQueue || Fails > 1);       // if he has just begun to push, he does not turn round in the middle of it
             if (!bHaste && !(bTurns && TurnRound(Car, true))) BackSteer = 0.f;       // nothing to turn into here: straight back
         }
     }

@@ -28,7 +28,7 @@ using namespace PalmShots;
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarShots(TEXT("palm.Shots"), 1, TEXT("1 = while he plays by himself a director chooses the pictures: ten ways to film him, each tried out before the cut. 0 = the four simple ones."));
+TAutoConsoleVariable<int32> CVarShots(TEXT("palm.Shots"), 1, TEXT("1 = while he plays by himself a director chooses the pictures: eleven ways to film him, each tried out before the cut. 0 = the four simple ones."));
 
 TAutoConsoleVariable<int32> CVarMoments(TEXT("palm.Shots.Moments"), 1, TEXT("A blast, a crash at speed, a house that comes down and his own fall get a picture of their own, and slow time: 1 = while he plays by himself, 2 = while the player plays, too, 0 = never."));
 TAutoConsoleVariable<int32> CVarKey(TEXT("palm.Shots.Key"), 1, TEXT("1 = who drives can ask for the film camera and drive on (palm.Shots.Drive, or its key). 0 = he cannot."));
@@ -263,7 +263,7 @@ void UPalmDirector::Listen(const APlayerController& PC, bool bBySelf)
         if (E.Kind == EPalmEvent::Blast ? Away < 700. || Away > 6000. : E.Kind == EPalmEvent::Crash ? Quick < 1530. || !OnWheels(Pawn) : bHouse ? Away > 10000. : E.Kind != EPalmEvent::Down) return;
         if (!bBySelf && May < 2)
         {
-            if (bRides) return;             // his hands are on the wheel, though the film camera has the picture
+            if (bRides || (bIdle && bFilms)) return;            // his hands are on the wheel, though the film camera has the picture; or he gets his own view back in this very frame
             const FPace Pace = PaceOf(E.Kind);
             if (UPalmLens* const Lens = UPalmLens::Of(GetWorld()); Lens && Lens->Slow(Pace.Rate, Pace.Slow * .7f, Pace.Name)) LastMoment = Clock;       // only with palm.Lens.Slow 2
             return;

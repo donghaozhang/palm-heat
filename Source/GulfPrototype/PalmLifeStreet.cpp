@@ -868,6 +868,8 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
 
 void UPalmLife::StreetOver()
 {
+    const bool bWet = bRains;
+    bRains = false;
     while (Scenes.Num()) End(Scenes.Num() - 1);
     for (int32 I = 0; I < Men.Num(); ++I)
     {
@@ -876,13 +878,17 @@ void UPalmLife::StreetOver()
         if (!Ped) continue;
         if (Man.Job != EJob::None) Quit(*Ped, Ped->IsAvailable());
         Ped->Swerve = 0.f;
+        if (bWet || Man.bJogs)       // nobody hurries or jogs any more
+        {
+            Man.bJogs = false;
+            Repace(Man);
+        }
         if (!Man.bMoved) continue;
         Man.bMoved = false;
         if (Ped->IsAvailable()) Ped->Resettle(Man.Home, Man.Along);
     }
     Pairs.Reset();
     Cheap(false);
-    bRains = false;
 }
 
 void UPalmLife::ReportStreet() const

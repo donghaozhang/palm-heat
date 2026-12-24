@@ -615,6 +615,36 @@ void UPalmDrivers::SendHome(APalmPed& Ped, const FVector& At, const FVector& Hom
     Away.Add({&Ped, At, Home, Along, GetWorld()->GetTimeSeconds()});
 }
 
+bool UPalmDrivers::Lead(APalmPed& Ped, const FVector& To, float Pace, double Near)
+{
+    const bool bThere = FVector::DistSquared2D(Ped.GetActorLocation(), To) < Near * Near;
+    Ped.Goal = To;
+    Ped.Phase = bThere ? 1.f : 0.f;
+    Ped.GetCharacterMovement()->MaxWalkSpeed = Pace;
+    return bThere;
+}
+
+void UPalmDrivers::FaceTo(APalmPed& Ped, const FVector& What, bool bWave)
+{
+    const FVector P = Ped.GetActorLocation(), Way = (What - P).GetSafeNormal2D();
+    Ped.Goal = P;
+    Ped.Phase = 1.f;
+    if (!Way.IsNearlyZero()) Ped.SetActorRotation(FRotator(0., FMath::FixedTurn(Ped.GetActorRotation().Yaw, Way.Rotation().Yaw, 260. * Ped.GetWorld()->GetDeltaSeconds()), 0.));
+    if (bWave) Ped.Motion.Gesture(TEXT("Wave"));
+}
+
+bool UPalmDrivers::IsCalm(const APalmPed& Ped)
+{
+    return Ped.IsAvailable() && Ped.FleeLeft <= 0.f && Ped.Recovery <= 0.f;
+}
+
+void UPalmDrivers::Seated(APalmPed& Ped)
+{
+    const FVector Place = Ped.Home, Along = Ped.Along;
+    PutAway(Ped);
+    SendHome(Ped, Place, Place, Along);
+}
+
 void UPalmDrivers::Home(double Now)
 {
     for (int32 I = Away.Num() - 1; I >= 0; --I)

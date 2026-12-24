@@ -192,7 +192,7 @@ FVector UPalmFare::StandsAt(APalmPed& Ped) const
     for (const double X : {-Far, Far})
     {
         const FVector Behind = PalmAction::Floor(GetWorld(), Frame.TransformPosition(FVector(X, 0., 0.)), 94.f, &Ped);
-        if (Car->DoorIsClear(&Ped, Behind)) return Behind;
+        if (FMath::Abs(Behind.Z - 94. - Ground) < 80. && Car->DoorIsClear(&Ped, Behind)) return Behind;
     }
     return Right;
 }
@@ -522,6 +522,8 @@ void UPalmFare::Leave(APalmPed& Ped)
     if (T < Sits && Guest.IsThere() && Taxi.GetSpeedKmh() <= Leaving)       // or he drives on already, and they stay behind
     {
         Guest.Pose(float(1. - (T - Opens) / (Sits - Opens)));
+        const FVector Here = DoorPlace(90.);        // it may still roll: they get out where its door is now
+        if (FMath::Abs(Here.Z - Kerb.Z) < 40. && Taxi.DoorIsClear(&Ped, Here)) Kerb = Here;
         return;
     }
     if (Ped.IsHidden())

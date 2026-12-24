@@ -78,8 +78,6 @@ void UPalmSignals::Look()
 void UPalmSignals::Take(UStaticMeshComponent& Part)
 {
     if (Poles.ContainsByPredicate([&](const FPole& P) { return P.Part == &Part; })) return;
-    if (Paint.Num() == 0 && !bNoLamp && !Make(Part.GetMaterial(Part.GetMaterialIndex(TEXT("Lamp"))))) bNoLamp = true;
-    if (Paint.Num() == 0) return;
     FPole& Pole = Poles.AddDefaulted_GetRef();
     Pole.Part = &Part;
     const TCHAR* const Names[Lights] = {TEXT("Red"), TEXT("Amber"), TEXT("Green"), TEXT("Signal")};
@@ -93,19 +91,17 @@ void UPalmSignals::Take(UStaticMeshComponent& Part)
     if (const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(&Part)) Many->GetInstanceTransform(0, At, true);
     const FVector Way = At.GetUnitAxis(EAxis::X);
     Pole.Axis = FMath::Abs(Way.Y) > FMath::Abs(Way.X) ? 1 : 0;
-    Wear(Pole);
+    // Not every pole's street lamp is on. The first that is lends its paint, and all that were found before get theirs then.
+    if (Paint.Num()) Wear(Pole);
+    else if (Make(Part.GetMaterial(Part.GetMaterialIndex(TEXT("Lamp"))))) for (FPole& Each : Poles) Wear(Each);
 }
 
-// The pole's own street lamp shines; a paint made from it can be any light.
+// A street lamp that shines has a colour and a brightness, and a paint made from it can be any light.
 bool UPalmSignals::Make(UMaterialInterface* Lamp)
 {
     FLinearColor Colour;
     float Is = 0.f;
-    if (!Lamp || !Lamp->GetVectorParameterValue(ColourName, Colour) || !Lamp->GetScalarParameterValue(BrightName, Is))
-    {
-        UE_LOG(LogTemp, Warning, TEXT("PALM_SIGNALS none: the lamp of the pole has no colour and brightness to set"));
-        return false;
-    }
+    if (!Lamp || !Lamp->GetVectorParameterValue(ColourName, Colour) || !Lamp->GetScalarParameterValue(BrightName, Is)) return false;
     const FLinearColor Colours[Lights] = {{1.f, .03f, .02f}, {1.f, .42f, .02f}, {.03f, .75f, .22f}, {1.f, .30f, .04f}};
     for (int32 Axis = 0; Axis < 2; ++Axis)
         for (int32 L = 0; L < Lights; ++L)
@@ -122,7 +118,7 @@ bool UPalmSignals::Make(UMaterialInterface* Lamp)
 void UPalmSignals::Wear(FPole& Pole)
 {
     UStaticMeshComponent* const Part = Pole.Part.Get();
-    if (!Part) return;
+    if (!Part || Paint.Num() == 0) return;
     for (int32 L = 0; L < Lights; ++L) if (Pole.Slot[L] >= 0) Part->SetMaterial(Pole.Slot[L], Paint[Pole.Axis * Lights + L]);
 }
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "PalmCityState.h"
 #include "PalmCut.h"
+#include "PalmGreens.h"
 #include "PalmShots.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmDirector.generated.h"
@@ -93,6 +94,7 @@ private:
     TArray<FVector> Burning, Counted;                   // the lamps within sight of him; those of the round that goes on
     int32 LampAt = 0;
     bool bCounted = false;                              // one round is done
+    FPalmGreens Greens;                                 // hedges, bushes and the crowns of trees
     int32 Retaken = 0;                                  // so many frames in a row somebody else has taken the view
     TWeakObjectPtr<AActor> Theirs;                      // what the game wanted to be looked at when it took it last, and who he was then: whoever takes over gets that
     TWeakObjectPtr<const APawn> TheirsWith;

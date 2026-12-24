@@ -68,6 +68,9 @@ public:
     /** Whoever drove it in the traffic has run off, and it stands where they left it. */
     bool IsDeserted() const { return bDeserted; }
 
+    /** A police car on its way to a call, with its siren on. */
+    bool IsResponding() const { return bPatrolUnit && bResponding; }
+
     /** The middle of the door beside whoever drives, on the outside. */
     FVector DriversDoor() const;
 
@@ -98,6 +101,8 @@ private:
     friend struct FPalmPoliceNear;
     friend class UPalmFare;
     friend class UPalmDrivers;
+    friend class UPalmCarSignals; friend struct FPalmCarPaint; friend class UPalmCabs;
+    friend struct FPalmPoliceCrew;
     FVector HullExtentOld = FVector(210,85,55);
     bool bHullFitted = false;
     friend struct FPalmHeliState; friend struct FPalmDriveCamState; friend struct FPalmTrafficCar;
@@ -186,6 +191,10 @@ private:
     double HaltUntil = -1.;         // in the traffic: he has seen something ahead and stands
     double HurryUntil = -1.;        // and wants to get away
     bool bDeserted = false;         // or has run off and left it standing there
+    FVector CurbAt = FVector::ZeroVector;       // a cab that lets somebody out: there,
+    float CurbAside = 0.f;          // so many cm to the right of its lane,
+    double CurbUntil = -1.;         // if it gets there by then
+    bool bCrewOut = false;          // its officers are getting out of it, or stand beside it
     float ExitUnlockTime = 0.f;
     float Clock = 0.f;
     float ViewYaw = 0.f;

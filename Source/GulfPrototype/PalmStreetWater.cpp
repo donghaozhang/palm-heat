@@ -1,0 +1,663 @@
+#include "PalmStreetWater.h"
+#include "PalmCityState.h"
+#include "PalmMapBeachTraffic.h"
+#include "PalmMapBeach_Lanes.inl"
+
+#include "Components/DecalComponent.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Tasks/Task.h"
+#include "TextureResource.h"
+
+namespace PalmWaterPaint
+{
+constexpr float Gutter = 43.f;          // the kerb stones begin with a flat strip, a little above the road, and the water lies on that, too
+constexpr float WalkWide = 440.f;       // the walk behind them
+constexpr float WalkHigh = 19.f, HalfHigh = 5.f;   // so flat a box wets what lies on the ground and nothing that stands on it
+constexpr float Pool = .24f;            // from here on it stands
+constexpr int32 MaxStrips = 30, MaxPatches = 16, FineSide = 128;
+constexpr float PatchCell = 200.f, PatchHalf = 135.f, RoadReach = 42000.f, WalkReach = 9000.f;
+
+struct FPiece { int32 Index = 0; FVector2f Middle = FVector2f::ZeroVector, Along = FVector2f(1.f, 0.f); float HalfLong = 0.f, HalfWide = 0.f; };
+struct FRun { FVector2f From = FVector2f::ZeroVector, Along = FVector2f(1.f, 0.f); float Length = 0.f; };
+struct FSite { TArray<FPiece, TInlineAllocator<8>> Rects; TArray<FRun, TInlineAllocator<12>> Lanes; };
+
+struct FPicture
+{
+    FSite Site;
+    FVector2f Middle = FVector2f::ZeroVector, Along = FVector2f(1.f, 0.f);
+    float HalfLong = 0.f, HalfWide = 0.f;
+    int32 Owner = INDEX_NONE;           // rectangle * 3, one more for the walk on its right and two for the left; none for a patch
+    bool bWalk = false, bFine = false;
+    FIntPoint Size = FIntPoint(4, 4);
+    TArray<TArray<uint8>> Mips;
+    float Pools = 0.f, Took = 0.f;
+    TAtomic<bool> bDone{false};
+};
+
+FPiece PieceAt(int32 Index)
+{
+    const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Index];
+    const float Turn = FMath::DegreesToRadians(R.yawDeg);
+    return {Index, FVector2f(R.X, R.Y), FVector2f(FMath::Cos(Turn), FMath::Sin(Turn)), R.halfLength, R.halfWidth + Gutter};
+}
+
+// What of the city touches a strip this long and this wide.
+FSite Round(const FVector2f& Middle, const FVector2f& Along, float HalfLong, float HalfWide)
+{
+    FSite Site;
+    const int32 Steps = FMath::CeilToInt32(HalfLong / 250.f);
+    const auto Touches = [&](const FVector2f& Centre, const FVector2f& Way, float Long, float Wide)
+    {
+        for (int32 I = -Steps; I <= Steps; ++I)
+        {
+            const FVector2f D = Middle + Along * (HalfLong * I / FMath::Max(Steps, 1)) - Centre;
+            if (FMath::Abs(D.X * Way.X + D.Y * Way.Y) < Long && FMath::Abs(D.Y * Way.X - D.X * Way.Y) < Wide) return true;
+        }
+        return false;
+    };
+    for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+    {
+        const FPiece R = PieceAt(I);
+        const float Room = HalfWide + WalkWide + 200.f;
+        if (Touches(R.Middle, R.Along, R.HalfLong + Room, R.HalfWide + Room)) Site.Rects.Add(R);
+    }
+    for (const PalmMapBeach::FLane& L : PalmMapBeach::Lanes)
+    {
+        const FVector2f From(L.az * 100.f, L.ax * 100.f), To(L.bz * 100.f, L.bx * 100.f);
+        const float Length = FVector2f::Distance(From, To);
+        if (Length < 100.f) continue;
+        const FVector2f Way = (To - From) / Length;
+        if (Touches((From + To) * .5f, Way, Length * .5f + HalfWide + 300.f, HalfWide + 300.f)) Site.Lanes.Add({From, Way, Length});
+    }
+    return Site;
+}
+
+// Smooth hills between about -1 and 1.
+float Noise(float X, float Y, uint32 Seed)
+{
+    static constexpr float Ways[16][2] = {{1.f, 0.f}, {.9239f, .3827f}, {.7071f, .7071f}, {.3827f, .9239f}, {0.f, 1.f}, {-.3827f, .9239f}, {-.7071f, .7071f}, {-.9239f, .3827f},
+        {-1.f, 0.f}, {-.9239f, -.3827f}, {-.7071f, -.7071f}, {-.3827f, -.9239f}, {0.f, -1.f}, {.3827f, -.9239f}, {.7071f, -.7071f}, {.9239f, -.3827f}};
+    const int32 Ix = FMath::FloorToInt32(X), Iy = FMath::FloorToInt32(Y);
+    const float Fx = X - Ix, Fy = Y - Iy;
+    const auto Corner = [Seed](int32 Cx, int32 Cy, float Dx, float Dy)
+    {
+        uint32 H = uint32(Cx) * 374761393u + uint32(Cy) * 668265263u + Seed * 1274126177u;
+        H = (H ^ (H >> 13)) * 1274126177u;
+        const float* const Way = Ways[(H >> 16) & 15];
+        return Way[0] * Dx + Way[1] * Dy;
+    };
+    const float U = Fx * Fx * Fx * (Fx * (Fx * 6.f - 15.f) + 10.f), V = Fy * Fy * Fy * (Fy * (Fy * 6.f - 15.f) + 10.f);
+    return 1.5f * FMath::Lerp(FMath::Lerp(Corner(Ix, Iy, Fx, Fy), Corner(Ix + 1, Iy, Fx - 1.f, Fy), U), FMath::Lerp(Corner(Ix, Iy + 1, Fx, Fy - 1.f), Corner(Ix + 1, Iy + 1, Fx - 1.f, Fy - 1.f), U), V);
+}
+
+float Layers(float X, float Y, uint32 Seed, int32 Count)
+{
+    float Sum = 0.f, All = 0.f, Part = 1.f;
+    for (int32 I = 0; I < Count; ++I)
+    {
+        Sum += Part * Noise(X, Y, Seed + I);
+        All += Part;
+        Part *= .5f;
+        const float Turned = X * 1.62f + Y * 1.21f + 5.3f;      // the next one turned and twice as fine, so that no grid shows
+        Y = Y * 1.62f - X * 1.21f + 9.1f;
+        X = Turned;
+    }
+    return Sum / All;
+}
+
+float Between(float From, float To, float X) { return FMath::SmoothStep(From, To, X); }
+
+// How far it is from here to the next street across this one; nothing or less: on one. The next piece of the same street only counts if one stands on it.
+float Clear(const FSite& Site, float X, float Y, const FPiece* Mine)
+{
+    float Room = 1.e6f;
+    for (const FPiece& R : Site.Rects)
+    {
+        if (&R == Mine) continue;
+        const float Dx = X - R.Middle.X, Dy = Y - R.Middle.Y;
+        const float Away = FMath::Max(FMath::Abs(Dx * R.Along.X + Dy * R.Along.Y) - R.HalfLong, FMath::Abs(Dy * R.Along.X - Dx * R.Along.Y) - R.HalfWide);
+        if (Away <= 0.f || !Mine || FMath::Abs(R.Along.X * Mine->Along.X + R.Along.Y * Mine->Along.Y) < .7f) Room = FMath::Min(Room, Away);
+    }
+    return Room;
+}
+
+// How deep the water can stand here on a carriageway, 0 to a half. Where two streets cross, both ask the same, and only the first of them paints the place.
+float Road(const FSite& Site, float X, float Y, int32 Owner)
+{
+    float Kerb = 1.e6f, Crown = 0.f, Ends = 1.f;
+    int32 First = MAX_int32;
+    for (const FPiece& R : Site.Rects)
+    {
+        const float Dx = X - R.Middle.X, Dy = Y - R.Middle.Y, Long = Dx * R.Along.X + Dy * R.Along.Y, Wide = Dy * R.Along.X - Dx * R.Along.Y;
+        const float End = R.HalfLong - FMath::Abs(Long), Side = R.HalfWide - FMath::Abs(Wide);
+        if (End <= 0.f || Side <= 0.f) continue;
+        First = FMath::Min(First, R.Index);
+        Crown = FMath::Max(Crown, (1.f - FMath::Abs(Wide) / R.HalfWide) * FMath::Min(End / 400.f, 1.f));
+        if (End < 300.f && Clear(Site, X, Y, &R) > 0.f)
+        {
+            const float On = Long < 0.f ? -End - 60.f : End + 60.f;     // the last street of the map fades out; one that goes on in the next piece does not
+            if (Clear(Site, X + R.Along.X * On, Y + R.Along.Y * On, &R) > 0.f) Ends = Between(0.f, 300.f, End);
+        }
+        if (Side >= FMath::Min(Kerb, 260.f)) continue;
+        const float Out = Wide < 0.f ? -Side - 30.f : Side + 30.f;
+        const float Open = Between(20.f, 260.f, Clear(Site, X - R.Along.Y * Out, Y + R.Along.X * Out, &R));     // there is no kerb across the mouth of a side street, and none to speak of at its corners
+        if (Open > .01f) Kerb = FMath::Min(Kerb, Side / Open);
+    }
+    if (First == MAX_int32 || (Owner != INDEX_NONE && First * 3 != Owner)) return 0.f;
+
+    const float Wx = X + 85.f * Noise(X / 230.f, Y / 230.f, 5) + 26.f * Noise(X / 70.f, Y / 70.f, 6), Wy = Y + 85.f * Noise(X / 230.f, Y / 230.f, 7) + 26.f * Noise(X / 70.f, Y / 70.f, 8);
+    const float Big = Layers(X / 1100.f, Y / 1100.f, 11, 2), Mid = Layers(Wx / 330.f, Wy / 330.f, 23, 3), Fine = Layers(X / 60.f, Y / 60.f, 37, 2);
+    float Track = 0.f;
+    for (const FRun& L : Site.Lanes)
+    {
+        const float Dx = X - L.From.X, Dy = Y - L.From.Y, Wide = Dy * L.Along.X - Dx * L.Along.Y, Long = Dx * L.Along.X + Dy * L.Along.Y;
+        if (FMath::Abs(Wide) > 220.f || Long < -250.f || Long > L.Length + 250.f) continue;
+        const float Off = FMath::Abs(Wide + 14.f * Noise(Long / 900.f, L.From.X * .01f, 91)) - 76.f;
+        Track = FMath::Max(Track, FMath::Exp(-FMath::Square(Off / 34.f)) * Between(-250.f, 350.f, Long) * Between(-250.f, 350.f, L.Length - Long));
+    }
+    if (Track > .01f) Track *= Between(-.45f, .35f, Layers(X / 640.f, Y / 640.f, 83, 2));
+
+    const float Film = (.112f + .055f * Big + .060f * Mid + .022f * Fine) * (1.f - .30f * Crown * FMath::Sqrt(Crown)) * (1.f - .55f * Track);
+    const float Low = .46f * Between(.23f, .56f, Layers(Wx / 470.f, Wy / 470.f, 53, 3) + .05f * Fine - .13f * Crown - .10f * Track);
+    float Drain = 0.f;
+    if (Kerb < 260.f)
+    {
+        const float Swell = Layers(X / 980.f, Y / 980.f, 67, 2), Reach = FMath::Max(16.f + 150.f * Between(-.35f, .55f, Swell) + 40.f * Mid + 13.f * Fine, 10.f);
+        Drain = (.04f + .44f * Between(-.28f, .25f, Swell)) * Between(0.f, 1.f, FMath::Max(1.f - Kerb / Reach, 0.f) * 1.35f);
+    }
+    return FMath::Clamp(FMath::Max(Film, .02f) + FMath::Max(Low, Drain), 0.f, .5f) * Ends;
+}
+
+// The same for the walk beside it: a thinner film and fewer pools.
+float Walk(const FSite& Site, float X, float Y, int32 Owner)
+{
+    int32 First = MAX_int32;
+    float Room = 0.f;
+    for (const FPiece& R : Site.Rects)
+    {
+        const float Dx = X - R.Middle.X, Dy = Y - R.Middle.Y, Wide = Dy * R.Along.X - Dx * R.Along.Y;
+        const float Past = FMath::Abs(Wide) - R.HalfWide, End = R.HalfLong - FMath::Abs(Dx * R.Along.X + Dy * R.Along.Y);
+        if (Past < 0.f && End > 0.f) return 0.f;        // the mouth of a side street
+        if (Past < 0.f || Past > WalkWide || End < 0.f) continue;
+        First = FMath::Min(First, R.Index * 3 + (Wide < 0.f ? 1 : 2));
+        Room = FMath::Max(Room, WalkWide - Past);       // thin at the far side, but not where the walk goes on round a corner
+    }
+    if (First == MAX_int32 || (Owner != INDEX_NONE && First != Owner)) return 0.f;
+    const float Wx = X + 60.f * Noise(X / 190.f, Y / 190.f, 15) + 20.f * Noise(X / 60.f, Y / 60.f, 16), Wy = Y + 60.f * Noise(X / 190.f, Y / 190.f, 17) + 20.f * Noise(X / 60.f, Y / 60.f, 18);
+    const float Fine = Layers(X / 50.f, Y / 50.f, 39, 2);
+    const float Film = .075f + .035f * Noise(X / 900.f, Y / 900.f, 13) + .050f * Layers(Wx / 270.f, Wy / 270.f, 27, 3) + .020f * Fine;
+    const float Low = .42f * Between(.31f, .64f, Layers(Wx / 390.f, Wy / 390.f, 59, 3) + .05f * Fine);
+    return FMath::Clamp(FMath::Max(Film, .015f) + Low, 0.f, .5f) * Between(0.f, 70.f, Room);
+}
+
+// Four by four places in sixteen bytes, the way the graphics chip reads them: eight steps between the deepest and the shallowest, and one dark grey for all.
+void Pack(const TArray<uint8>& From, FIntPoint Size, TArray<uint8>& To)
+{
+    static constexpr uint8 Grey[8] = {0x08, 0x42, 0x08, 0x42, 0, 0, 0, 0};
+    To.SetNumUninitialized(Size.X * Size.Y);
+    uint8* Block = To.GetData();
+    for (int32 Y = 0; Y < Size.Y; Y += 4)
+        for (int32 X = 0; X < Size.X; X += 4, Block += 16)
+        {
+            int32 V[16], Most = 0, Least = 255;
+            for (int32 K = 0; K < 16; ++K)
+            {
+                V[K] = From[(Y + (K >> 2)) * Size.X + X + (K & 3)];
+                Most = FMath::Max(Most, V[K]);
+                Least = FMath::Min(Least, V[K]);
+            }
+            uint64 Bits = 0;
+            if (Most > Least)
+                for (int32 K = 0; K < 16; ++K)
+                {
+                    const int32 Down = ((Most - V[K]) * 14 + Most - Least) / (2 * (Most - Least));
+                    Bits |= uint64(Down == 0 ? 0 : Down == 7 ? 1 : Down + 1) << (3 * K);
+                }
+            Block[0] = uint8(Most);
+            Block[1] = uint8(Least);
+            for (int32 K = 0; K < 6; ++K) Block[2 + K] = uint8(Bits >> (8 * K));
+            FMemory::Memcpy(Block + 8, Grey, 8);
+        }
+}
+
+void Paint(FPicture& Out)
+{
+    const double Began = FPlatformTime::Seconds();
+    FIntPoint Size = Out.Size;
+    TArray<uint8> Now;
+    Now.SetNumUninitialized(Size.X * Size.Y);
+    int32 Full = 0;
+    for (int32 V = 0; V < Size.Y; ++V)
+    {
+        const float Wide = ((V + .5f) / Size.Y * 2.f - 1.f) * Out.HalfWide;
+        for (int32 U = 0; U < Size.X; ++U)
+        {
+            const float Long = ((U + .5f) / Size.X * 2.f - 1.f) * Out.HalfLong;
+            const float X = Out.Middle.X + Out.Along.X * Long - Out.Along.Y * Wide, Y = Out.Middle.Y + Out.Along.Y * Long + Out.Along.X * Wide;
+            float Deep = Out.bWalk ? Walk(Out.Site, X, Y, Out.Owner) : Road(Out.Site, X, Y, Out.Owner);
+            Full += Deep > Pool;
+            if (Out.bFine)
+            {
+                // Only what stands, with a shore among the grains of the ground, and gone towards the border of the patch.
+                Deep += .030f * Noise(X / 11.f, Y / 11.f, 101) + .022f * Noise(X / 5.f, Y / 5.f, 102);
+                Deep = FMath::Clamp((Deep - .17f) * 1.7f, 0.f, .5f) * Between(0.f, 38.f, FMath::Min(Out.HalfWide - FMath::Abs(Wide), Out.HalfLong - FMath::Abs(Long)));
+            }
+            Now[V * Size.X + U] = uint8(Deep * 255.f + .5f);
+        }
+    }
+    Out.Pools = float(Full) / Now.Num();
+    for (;;)
+    {
+        TArray<uint8>& To = Out.Mips.AddDefaulted_GetRef();
+        if (Out.bFine)
+        {
+            To.SetNumUninitialized(Now.Num() * 4);
+            for (int32 I = 0; I < Now.Num(); ++I) reinterpret_cast<FColor*>(To.GetData())[I] = FColor(66, 66, 66, Now[I]);
+        }
+        else Pack(Now, Size, To);
+        if (FMath::Min(Size.X, Size.Y) <= (Out.bFine ? 16 : 4)) break;
+        const FIntPoint Half = Size / 2;
+        TArray<uint8> Small;
+        Small.SetNumUninitialized(Half.X * Half.Y);
+        for (int32 V = 0; V < Half.Y; ++V)
+            for (int32 U = 0; U < Half.X; ++U)
+            {
+                const uint8* const At = &Now[V * 2 * Size.X + U * 2];
+                Small[V * Half.X + U] = uint8((int32(At[0]) + At[1] + At[Size.X] + At[Size.X + 1] + 2) / 4);
+            }
+        Now = MoveTemp(Small);
+        Size = Half;
+    }
+    Out.Took = float(FPlatformTime::Seconds() - Began);
+}
+
+UTexture2D* Hang(const TArray<TArray<uint8>>& Mips, FIntPoint Size, EPixelFormat Format, bool bColour)
+{
+    UTexture2D* const Map = Mips.Num() ? UTexture2D::CreateTransient(Size.X, Size.Y, Format) : nullptr;
+    if (!Map || !Map->GetPlatformData() || Map->GetPlatformData()->Mips.Num() < 1) return nullptr;
+    Map->SRGB = bColour;
+    Map->NeverStream = true;
+    Map->LODGroup = TEXTUREGROUP_World;     // for its filter: one looks along the street at a flat angle
+    Map->AddressX = Map->AddressY = TA_Clamp;
+    for (int32 M = 0; M < Mips.Num(); ++M)
+    {
+        if (M > 0) Map->GetPlatformData()->Mips.Add(new FTexture2DMipMap(Size.X >> M, Size.Y >> M, 1));
+        FTexture2DMipMap& Mip = Map->GetPlatformData()->Mips[M];
+        void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+        if (M > 0) Data = Mip.BulkData.Realloc(Mips[M].Num());
+        FMemory::Memcpy(Data, Mips[M].GetData(), Mips[M].Num());
+        Mip.BulkData.Unlock();
+    }
+    Map->UpdateResource();
+    return Map;
+}
+
+UTexture2D* Plain(FColor Colour)
+{
+    TArray<TArray<uint8>> One;
+    One.AddDefaulted_GetRef().SetNumUninitialized(4 * 4 * 4);
+    for (int32 I = 0; I < 16; ++I) reinterpret_cast<FColor*>(One[0].GetData())[I] = Colour;
+    return Hang(One, FIntPoint(4, 4), PF_B8G8R8A8, false);
+}
+}
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarStreetWater(TEXT("palm.Weather.StreetWater"), 1,
+    TEXT("1 = in the rain the streets carry water of their own: a film, pools in the hollows and along the kerbs; they grow while it rains and dry from the wheel tracks on. 0 = as before."), ECVF_Default);
+TAutoConsoleVariable<float> CVarStreetWaterMuch(TEXT("palm.Weather.StreetWater.Much"), 1.f, TEXT("How much of it there is; 1 = as built, 0.6 = small pools, 1.5 = large ones."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
+}
+
+bool UPalmStreetWater::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+    return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+bool UPalmStreetWater::Begin(UWorld& World)
+{
+    if (IsValid(Holder)) return true;
+    Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"));
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    Holder = Base && GPixelFormats[PF_DXT5].Supported ? World.SpawnActor<AActor>(Params) : nullptr;
+    Sleek = PalmWaterPaint::Plain(FColor(255, 0, 255));         // how rough, how much of a metal, how shaded
+    Level = PalmWaterPaint::Plain(FColor(128, 128, 255));
+    if (!Holder || !Sleek || !Level)
+    {
+        bMissing = true;
+        Holder = nullptr;
+        UE_LOG(LogTemp, Warning, TEXT("PALM_STREETWATER nothing to paint with: the streets get wet as before"));
+        return false;
+    }
+    USceneComponent* const Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
+    Holder->SetRootComponent(Root);
+    Root->RegisterComponent();
+    Decals.Reset();
+    Looks.Reset();
+    Maps.Reset();
+    Decals.SetNum(PalmWaterPaint::MaxStrips + PalmWaterPaint::MaxPatches);
+    Looks.SetNum(Decals.Num());
+    Maps.SetNum(Decals.Num());
+    Strips.Reset();
+    Strips.SetNum(PalmWaterPaint::MaxStrips);
+    Patches.Reset();
+    Patches.SetNum(PalmWaterPaint::MaxPatches);
+    Painting.Reset();
+    PaintSlot = INDEX_NONE;
+    Hung = Fined = 0;
+    NextChoice = 0.f;
+    UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER begins pieces=%d lanes=%d"), PalmMapBeach::RoadRectCount, PalmMapBeach::LaneCount);
+    return true;
+}
+
+// Everything goes, the pictures too: the next rain paints them anew, before one can see it is wet.
+void UPalmStreetWater::Dry(const TCHAR* Why)
+{
+    if (!bOn) return;
+    bOn = bFull = false;
+    if (IsValid(Holder)) Holder->Destroy();
+    Holder = nullptr;
+    Decals.Reset();
+    Looks.Reset();
+    Maps.Reset();
+    Strips.Reset();
+    Patches.Reset();
+    Painting.Reset();
+    Slope = nullptr;
+    Standing = Rings = 0.f;
+    Amount = -1.f;
+    UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER %s hung=%d fine=%d"), Why, Hung, Fined);
+}
+
+bool UPalmStreetWater::Lay(int32 Slot, int32 Order)
+{
+    if (Decals[Slot]) return true;
+    UDecalComponent* const Decal = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+    Decal->SetMobility(EComponentMobility::Movable);
+    Decal->SetupAttachment(Holder->GetRootComponent());
+    Decal->SetUsingAbsoluteLocation(true);
+    Decal->SetUsingAbsoluteRotation(true);
+    Decal->DecalSize = FVector(10., 100., 100.);
+    Decal->SetFadeScreenSize(0.f);
+    Decal->SetSortOrder(Order);
+    Decal->SetDecalMaterial(Base);
+    Decal->SetVisibility(false);
+    Decal->RegisterComponent();
+    UMaterialInstanceDynamic* const Look = Decal->CreateDynamicMaterialInstance();
+    if (!Look) { Decal->DestroyComponent(); return false; }
+    Look->SetScalarParameterValue(TEXT("Opacity"), -1.f);
+    Look->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
+    Look->SetTextureParameterValue(TEXT("RMA"), Sleek);
+    Look->SetTextureParameterValue(TEXT("Normal"), Level);
+    Look->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.85f, .92f, 1.f));      // on the picture's dark grey: wet stone, a little cold
+    Decals[Slot] = Decal;
+    Looks[Slot] = Look;
+    return true;
+}
+
+// A decal looks along its X; its picture runs from left to right along its Z and from top to bottom along its Y.
+void UPalmStreetWater::Place(int32 Slot, const PalmWaterPaint::FPicture& Picture)
+{
+    UDecalComponent* const Decal = Decals[Slot];
+    const double Z = double(PalmMapBeach::RoadSurfaceZCm) + (Picture.bWalk ? PalmWaterPaint::WalkHigh - .5 : .5);
+    Decal->SetWorldLocationAndRotation(FVector(Picture.Middle.X, Picture.Middle.Y, Z), FRotator(-90., FMath::RadiansToDegrees(FMath::Atan2(Picture.Along.Y, Picture.Along.X)), 0.));
+    Decal->SetRelativeScale3D(FVector(PalmWaterPaint::HalfHigh / 10., Picture.HalfWide / 100., Picture.HalfLong / 100.));
+    Decal->SetVisibility(true);
+}
+
+void UPalmStreetWater::Start(int32 Slot, const TSharedRef<PalmWaterPaint::FPicture, ESPMode::ThreadSafe>& Picture)
+{
+    Painting = Picture;
+    PaintSlot = Slot;
+    UE::Tasks::Launch(UE_SOURCE_LOCATION, [Picture] { PalmWaterPaint::Paint(*Picture); Picture->bDone = true; }, UE::Tasks::ETaskPriority::BackgroundLow);
+}
+
+// The nearest pieces of street first. One keeps its picture while there is room, so that a cut back finds it.
+void UPalmStreetWater::Choose(const FVector& Camera)
+{
+    using namespace PalmWaterPaint;
+    struct FWish { float Away; int32 Owner; };
+    TArray<FWish, TInlineAllocator<128>> Wishes;
+    for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+    {
+        const FPiece R = PieceAt(I);
+        const float Dx = float(Camera.X) - R.Middle.X, Dy = float(Camera.Y) - R.Middle.Y;
+        const float Away = FMath::Sqrt(FMath::Square(FMath::Max(FMath::Abs(Dx * R.Along.X + Dy * R.Along.Y) - R.HalfLong, 0.f)) + FMath::Square(FMath::Max(FMath::Abs(Dy * R.Along.X - Dx * R.Along.Y) - R.HalfWide, 0.f)));
+        if (Away < RoadReach) Wishes.Add({Away, I * 3});
+        if (Away < WalkReach) for (int32 Side = 1; Side <= 2; ++Side) Wishes.Add({Away + 1500.f, I * 3 + Side});
+    }
+    Wishes.Sort([](const FWish& A, const FWish& B) { return A.Away < B.Away; });
+    if (Wishes.Num() > Strips.Num()) Wishes.SetNum(Strips.Num());
+    for (FStrip& Strip : Strips)
+    {
+        const FWish* const Mine = Wishes.FindByPredicate([&Strip](const FWish& Wish) { return Wish.Owner == Strip.Owner; });
+        Strip.bWanted = Mine != nullptr;
+        if (Mine) Strip.Away = Mine->Away;
+    }
+    if (Painting) return;
+    for (const FWish& Wish : Wishes)
+    {
+        if (Strips.ContainsByPredicate([&Wish](const FStrip& Strip) { return Strip.Owner == Wish.Owner; })) continue;
+        int32 Slot = Strips.IndexOfByPredicate([](const FStrip& Strip) { return Strip.Owner == INDEX_NONE; });
+        if (Slot == INDEX_NONE) Slot = Strips.IndexOfByPredicate([](const FStrip& Strip) { return !Strip.bWanted; });
+        if (Slot == INDEX_NONE || !Lay(Slot, 4)) return;
+        Decals[Slot]->SetVisibility(false);
+        Strips[Slot] = FStrip();
+        Strips[Slot].Owner = Wish.Owner;
+        Strips[Slot].Away = Wish.Away;
+        Strips[Slot].bWanted = true;
+        const FPiece R = PieceAt(Wish.Owner / 3);
+        const int32 Side = Wish.Owner % 3;
+        const TSharedRef<FPicture, ESPMode::ThreadSafe> Picture = MakeShared<FPicture, ESPMode::ThreadSafe>();
+        Picture->Owner = Wish.Owner;
+        Picture->bWalk = Side > 0;
+        Picture->Along = R.Along;
+        Picture->Middle = R.Middle + FVector2f(-R.Along.Y, R.Along.X) * (Side == 0 ? 0.f : (R.HalfWide + WalkWide * .5f) * (Side == 1 ? -1.f : 1.f));
+        Picture->HalfLong = R.HalfLong;
+        Picture->HalfWide = Side == 0 ? R.HalfWide : WalkWide * .5f;
+        Picture->Size = FIntPoint(FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(uint32(R.HalfLong * 2.f / 6.5f))), 256, 4096), Side == 0 ? 256 : 64);
+        Picture->Site = Round(Picture->Middle, Picture->Along, Picture->HalfLong, Picture->HalfWide);
+        Start(Slot, Picture);
+        return;
+    }
+}
+
+bool UPalmStreetWater::Collect()
+{
+    if (!Painting || !Painting->bDone) return false;
+    const TSharedPtr<PalmWaterPaint::FPicture, ESPMode::ThreadSafe> Picture = Painting;
+    const int32 Slot = PaintSlot;
+    Painting.Reset();
+    PaintSlot = INDEX_NONE;
+    if (!Decals.IsValidIndex(Slot) || !Decals[Slot] || !Looks[Slot]) return true;
+    if (!Picture->bFine)
+    {
+        Maps[Slot] = PalmWaterPaint::Hang(Picture->Mips, Picture->Size, PF_DXT5, true);
+        if (!Maps[Slot]) return true;
+        Looks[Slot]->SetTextureParameterValue(TEXT("Base Color"), Maps[Slot]);
+        Place(Slot, *Picture);
+        Strips[Slot].bPainted = true;
+        ++Hung;
+        PalmCity::Did(TEXT("street water"));
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER hung=%d piece=%d%s size=%dx%d pools=%.1f%% took=%.2f away=%.0fm"), Hung, Picture->Owner / 3, Picture->bWalk ? TEXT(" walk") : TEXT(""),
+            Picture->Size.X, Picture->Size.Y, 100.f * Picture->Pools, Picture->Took, Strips[Slot].Away / 100.f);
+        return true;
+    }
+    const int32 Index = Slot - Strips.Num();
+    if (!Patches.IsValidIndex(Index)) return true;
+    if (!Maps[Slot])
+    {
+        Maps[Slot] = PalmWaterPaint::Hang(Picture->Mips, Picture->Size, PF_B8G8R8A8, true);
+        if (!Maps[Slot]) return true;
+        Looks[Slot]->SetTextureParameterValue(TEXT("Base Color"), Maps[Slot]);
+    }
+    else for (int32 M = 0; M < Picture->Mips.Num(); ++M)
+    {
+        // The same texture again with another picture; both copies go when the renderer has read them.
+        const int32 Side = Picture->Size.X >> M, Bytes = Picture->Mips[M].Num();
+        uint8* const Copy = static_cast<uint8*>(FMemory::Malloc(Bytes));
+        FMemory::Memcpy(Copy, Picture->Mips[M].GetData(), Bytes);
+        Maps[Slot]->UpdateTextureRegions(M, 1, new FUpdateTextureRegion2D(0, 0, 0, 0, Side, Side), Side * 4, 4, Copy,
+            [](uint8* Data, const FUpdateTextureRegion2D* Regions) { FMemory::Free(Data); delete Regions; });
+    }
+    Place(Slot, *Picture);
+    Looks[Slot]->SetTextureParameterValue(TEXT("Normal"), Slope ? Slope.Get() : Level.Get());
+    Looks[Slot]->SetScalarParameterValue(TEXT("Normal Intensity"), Rings);
+    Patches[Index].bPainted = true;
+    ++Fined;
+    return true;
+}
+
+// The material's opacity is a * (1 + Opacity - a), a being the depth in the picture: minus one is nothing at all, and the deepest places fill first.
+void UPalmStreetWater::Pour(int32 Slot, float Show, float& Set, float& Rough)
+{
+    const float Goal = FMath::Lerp(-1.f, Amount, FMath::SmoothStep(0.f, 1.f, Show)), Gloss = FMath::Lerp(.075f, .03f, Calm);
+    UMaterialInstanceDynamic* const Look = Looks[Slot];
+    if (FMath::Abs(Goal - Set) > .03f) { Set = Goal; Look->SetScalarParameterValue(TEXT("Opacity"), Goal); }
+    if (FMath::Abs(Gloss - Rough) > .004f) { Rough = Gloss; Look->SetScalarParameterValue(TEXT("Roughness"), Gloss); }
+}
+
+// The pools near the camera, two metres by two at a time: a few places a frame are asked how deep they are.
+void UPalmStreetWater::MovePatches(const FVector& Camera, const FVector& Ahead, bool bSpare, float DeltaTime)
+{
+    using namespace PalmWaterPaint;
+    const int32 Most = Camera.Z > 1500. ? 0 : FMath::Clamp(CVarStreetWaterFine.GetValueOnGameThread(), 0, Patches.Num()) / (bSpare ? 2 : 1);
+    const FVector2f Eye{FVector2D(Camera)};
+    const auto Middle = [](const FIntPoint& Cell) { return FVector2f((Cell.X + .5f) * PatchCell, (Cell.Y + .5f) * PatchCell); };
+    int32 Free = INDEX_NONE, Last = INDEX_NONE;
+    float Farthest = 0.f;
+    for (int32 I = 0; I < Patches.Num(); ++I)
+    {
+        FPatch& Patch = Patches[I];
+        if (Patch.Cell.X == MAX_int32) { if (I < Most && Free == INDEX_NONE) Free = I; continue; }
+        if (!Patch.bPainted) continue;
+        const float Away = FVector2f::Distance(Middle(Patch.Cell), Eye);
+        if (I >= Most || Away > 2300.f || Amount < .3f) Patch.bLeaves = true;
+        if (!Patch.bLeaves && Away > Farthest) { Farthest = Away; Last = I; }
+        Patch.Show = Away > 4000.f ? 0.f : FMath::FInterpConstantTo(Patch.Show, Patch.bLeaves ? 0.f : 1.f, DeltaTime, 2.5f);
+        if (Patch.bLeaves && Patch.Show <= 0.f)
+        {
+            Decals[Strips.Num() + I]->SetVisibility(false);
+            Patch = FPatch();
+            continue;
+        }
+        Pour(Strips.Num() + I, Patch.Show, Patch.Set, Patch.Rough);
+    }
+    if (Painting || Most == 0 || Amount < .8f) return;
+    constexpr int32 Wide = 17;
+    const FVector2f Way = FVector2f(FVector2D(Ahead)).GetSafeNormal() * 600.f;
+    const FIntPoint Centre(FMath::FloorToInt32((Eye.X + Way.X) / PatchCell), FMath::FloorToInt32((Eye.Y + Way.Y) / PatchCell));
+    for (int32 Try = 0; Try < 4; ++Try)
+    {
+        NextCell = (NextCell + 1) % (Wide * Wide);
+        const FIntPoint Cell = Centre + FIntPoint(NextCell % Wide - Wide / 2, NextCell / Wide - Wide / 2);
+        const FVector2f At = Middle(Cell);
+        const float Away = FVector2f::Distance(At, Eye);
+        if (Away > 1800.f || (Free == INDEX_NONE && Away > Farthest - 400.f)) continue;
+        if (Patches.ContainsByPredicate([&Cell](const FPatch& Patch) { return Patch.Cell == Cell; })) continue;
+        const FSite Site = Round(At, FVector2f(1.f, 0.f), PatchHalf, PatchHalf);
+        if (Site.Rects.Num() == 0) continue;
+        const bool bWalk = Clear(Site, At.X, At.Y, nullptr) > 0.f;
+        int32 Deep = 0;
+        for (const FVector2f& Off : {FVector2f(0.f, 0.f), FVector2f(55.f, 55.f), FVector2f(-55.f, 55.f), FVector2f(55.f, -55.f), FVector2f(-55.f, -55.f)})
+            Deep += (bWalk ? Walk(Site, At.X + Off.X, At.Y + Off.Y, INDEX_NONE) : Road(Site, At.X + Off.X, At.Y + Off.Y, INDEX_NONE)) > Pool;
+        if (Deep < 2) continue;
+        if (Free == INDEX_NONE) { if (Last != INDEX_NONE) Patches[Last].bLeaves = true; return; }
+        if (!Lay(Strips.Num() + Free, 5)) return;
+        Patches[Free] = FPatch();
+        Patches[Free].Cell = Cell;
+        const TSharedRef<FPicture, ESPMode::ThreadSafe> Picture = MakeShared<FPicture, ESPMode::ThreadSafe>();
+        Picture->bFine = true;
+        Picture->bWalk = bWalk;
+        Picture->Middle = At;
+        const uint32 Turn = (GetTypeHash(Cell.X) * 31u + GetTypeHash(Cell.Y)) & 3u;      // all have the same rings: turned, one does not see it
+        Picture->Along = Turn == 0u ? FVector2f(1.f, 0.f) : Turn == 1u ? FVector2f(0.f, 1.f) : Turn == 2u ? FVector2f(-1.f, 0.f) : FVector2f(0.f, -1.f);
+        Picture->HalfLong = Picture->HalfWide = PatchHalf;
+        Picture->Size = FIntPoint(FineSide, FineSide);
+        Picture->Site = Site;
+        Start(Strips.Num() + Free, Picture);
+        return;
+    }
+}
+
+void UPalmStreetWater::Ripple(UTexture2D* Slopes, float Strength)
+{
+    if (!bOn) return;
+    const bool bStronger = FMath::Abs(Strength - Rings) > .02f;
+    if (Slopes == Slope && !bStronger) return;
+    Slope = Slopes;
+    if (bStronger) Rings = Strength;
+    for (int32 I = 0; I < Patches.Num(); ++I)
+    {
+        UMaterialInstanceDynamic* const Look = Patches[I].bPainted ? Looks[Strips.Num() + I].Get() : nullptr;
+        if (!Look) continue;
+        Look->SetTextureParameterValue(TEXT("Normal"), Slope ? Slope.Get() : Level.Get());
+        if (bStronger) Look->SetScalarParameterValue(TEXT("Normal Intensity"), Rings);
+    }
+}
+
+void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector& Ahead, float Rain, float Wet, bool bSpare, float DeltaTime)
+{
+    const bool bWanted = CVarStreetWater.GetValueOnGameThread() != 0 && !bMissing && PalmBeachTraffic::Active();
+    if (!bWanted) { Dry(TEXT("off")); return; }
+    if (Rain <= 0.f && Wet <= 0.f) { Dry(TEXT("dry")); return; }
+    if (!Begin(World)) return;
+    bOn = true;
+
+    // The film comes with the wet. What stands comes with the time it rains, and leaves more slowly.
+    Standing = FMath::Clamp(Standing + (Rain > 0.f ? Rain / 45.f : -1.f / 70.f) * DeltaTime, 0.f, FMath::Min(Wet / .3f, 1.f));
+    Calm = FMath::FInterpConstantTo(Calm, 1.f - FMath::Clamp(Rain, 0.f, 1.f), DeltaTime, .4f);
+    Amount = Wet < .12f ? FMath::Lerp(-1.f, .1f, Wet / .12f) : .1f + 2.3f * (Wet - .12f) / .88f + 2.1f * Standing * FMath::Min(Wet * 1.5f, 1.f);
+    Amount = (Amount + 1.f) * FMath::Clamp(CVarStreetWaterMuch.GetValueOnGameThread(), 0.f, 2.f) - 1.f;
+    if (Standing >= 1.f && !bFull) { bFull = true; UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER full %s"), *Status()); }
+    else if (Standing < .5f) bFull = false;
+
+    NextChoice -= DeltaTime;
+    if (Collect() || NextChoice <= 0.f)
+    {
+        NextChoice = .4f;
+        Choose(Camera);
+    }
+    for (int32 I = 0; I < Strips.Num(); ++I)
+    {
+        FStrip& Strip = Strips[I];
+        if (!Strip.bPainted) continue;
+        Strip.Show = FMath::Min(Strip.Show + DeltaTime / 1.2f, 1.f);
+        Pour(I, Strip.Show, Strip.Set, Strip.Rough);
+    }
+    MovePatches(Camera, Ahead, bSpare, DeltaTime);
+}
+
+float UPalmStreetWater::CoverAt(const FVector& At) const
+{
+    if (!bOn || Amount <= -1.f) return 0.f;
+    const float X = float(At.X), Y = float(At.Y);
+    const PalmWaterPaint::FSite Site = PalmWaterPaint::Round(FVector2f(X, Y), FVector2f(1.f, 0.f), 10.f, 10.f);
+    float Deep = PalmWaterPaint::Road(Site, X, Y, INDEX_NONE);
+    if (Deep <= 0.f) Deep = PalmWaterPaint::Walk(Site, X, Y, INDEX_NONE);
+    return FMath::Clamp(Deep * (1.f + Amount - Deep), 0.f, 1.f);
+}
+
+bool UPalmStreetWater::OnStreet(const FVector& At)
+{
+    for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+    {
+        const PalmWaterPaint::FPiece R = PalmWaterPaint::PieceAt(I);
+        const float Dx = float(At.X) - R.Middle.X, Dy = float(At.Y) - R.Middle.Y;
+        if (FMath::Abs(Dx * R.Along.X + Dy * R.Along.Y) < R.HalfLong && FMath::Abs(Dy * R.Along.X - Dx * R.Along.Y) < R.HalfWide + PalmWaterPaint::WalkWide) return true;
+    }
+    return false;
+}
+
+FString UPalmStreetWater::Status() const
+{
+    int32 Painted = 0, Near = 0;
+    for (const FStrip& Strip : Strips) Painted += Strip.bPainted ? 1 : 0;
+    for (const FPatch& Patch : Patches) Near += Patch.bPainted ? 1 : 0;
+    return FString::Printf(TEXT("streets=%d standing=%.2f amount=%.2f pieces=%d fine=%d"), bOn ? 1 : 0, Standing, Amount, Painted, Near);
+}

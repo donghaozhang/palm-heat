@@ -18,6 +18,9 @@ struct FFall
 float Hertz(int32 Key) { return 440.f * FMath::Pow(2.f, (Key - 69) / 12.f); }        // 60 is the middle C
 float Share(float Hz) { return 1.f - FMath::Exp(-UE_TWO_PI * Hz / Rate); }
 
+// Of a long piece the bars from the middle on: the drums are silent for a while, or everybody would hear where it begins again.
+bool Rests(int32 Bar, int32 Bars, int32 Long = 4) { return Bars > 16 && Bar >= 16 && Bar < 16 + Long; }
+
 struct FChord { int32 Root; int32 Keys[4]; };                                        // the bass note, and four above it, low to high
 
 struct FBand
@@ -198,27 +201,29 @@ struct FBand
 };
 
 // A guitar, a bass, a shaker and a rim, then a vibraphone over them.
-void Cafe(FPalmReel& Out)
+void Cafe(FPalmReel& Out, int32 Bars)
 {
     constexpr FChord Chords[] = {{38, {53, 57, 60, 64}}, {43, {53, 57, 59, 64}}, {36, {52, 55, 59, 62}}, {45, {55, 59, 61, 65}},
         {38, {53, 57, 60, 64}}, {43, {53, 57, 59, 64}}, {36, {52, 55, 59, 62}}, {36, {52, 57, 59, 62}}};
-    FBand B(104.f, 64, 11);
+    FBand B(104.f, 4 * Bars, 11);
     constexpr float Hits[] = {0.f, 1.5f, 3.f, 4.5f, 6.f, 7.f};                             // two bars
-    for (int32 Bar = 0; Bar < 16; Bar += 2)
+    for (int32 Bar = 0; Bar < Bars; Bar += 2)
         for (const float Hit : Hits)
         {
             const FChord& C = Chords[(Bar + int32(Hit / 4.f)) % 8];
             for (int32 I = 0; I < 4; ++I) B.Pluck(4.f * Bar + Hit + .012f * I, C.Keys[I], .85f, 1.6f, .7f);
         }
     B.Sing(Chords, 1.f, 8, 8, .8f, [&B](float When, int32 Key, float Long) { B.Keys(When, Key, .15f, Long + .6f, .5f); });
+    if (Bars > 16) B.Sing(Chords, 1.f, 24, 8, .8f, [&B](float When, int32 Key, float Long) { B.Keys(When, Key, .15f, Long + .6f, .5f); });
     B.Echo(.75f, .28f, 2500.f);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[Bar % 8];
         B.Bass(4.f * Bar, C.Root, .30f, 1.4f);
         B.Bass(4.f * Bar + 1.5f, C.Root + 7, .20f, .45f);
         B.Bass(4.f * Bar + 2.f, C.Root + 7, .28f, 1.4f);
         B.Bass(4.f * Bar + 3.5f, C.Root, .20f, .45f);
+        if (Rests(Bar, Bars)) continue;
         for (int32 I = 0; I < 16; ++I) B.Hiss(4.f * Bar + .25f * I, 5000.f, 9500.f, .02f, .018f, I % 4 == 2 ? .30f : .15f);
         for (const float Hit : {0.f, 1.5f, 3.f}) if (Bar % 2 == 0) B.Skin(4.f * Bar + Hit, 1650.f, 0.f, .012f, .16f);
         for (const float Hit : {1.f, 2.5f}) if (Bar % 2) B.Skin(4.f * Bar + Hit, 1650.f, 0.f, .012f, .16f);
@@ -227,11 +232,11 @@ void Cafe(FPalmReel& Out)
 }
 
 // Two drums, the two sticks, a bass that comes before the beat, and a piano that never stands still.
-void Latin(FPalmReel& Out)
+void Latin(FPalmReel& Out, int32 Bars)
 {
     constexpr FChord Chords[] = {{36, {55, 60, 63, 67}}, {41, {57, 60, 65, 69}}, {43, {59, 62, 65, 67}}, {36, {55, 60, 63, 67}}};
-    FBand B(98.f, 64, 23);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    FBand B(98.f, 4 * Bars, 23);
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[Bar % 4];
         const FChord& Next = Chords[(Bar + 1) % 4];
@@ -253,20 +258,22 @@ void Latin(FPalmReel& Out)
             const bool bOpen = I == 3 || I == 7 || I == 6;
             B.Skin(T + .5f * I, bOpen ? (I == 6 ? 196.f : 245.f) : 330.f, .5f, bOpen ? .11f : .025f, bOpen ? .30f : .12f);
         }
+        if (Rests(Bar, Bars)) continue;
         for (const float Hit : {0.f, .75f, 1.5f}) if (Bar % 2) B.Skin(T + 2.f * Hit, 2450.f, 0.f, .022f, .15f);
         for (const float Hit : {.5f, 1.f}) if (Bar % 2 == 0) B.Skin(T + 2.f * Hit, 2450.f, 0.f, .022f, .15f);
         for (int32 I = 0; I < 8; ++I) B.Hiss(T + .5f * I, 4200.f, 9000.f, I % 2 ? .01f : .05f, .03f, I % 2 ? .16f : .24f);
     }
     B.Sing(Chords, 1.f, 8, 8, .7f, [&B](float When, int32 Key, float Long) { B.Saws(When, Key, .16f, .8f * Long, 2600.f, 1500.f, .02f, 2); });
+    if (Bars > 16) B.Sing(Chords, 1.f, 24, 8, .7f, [&B](float When, int32 Key, float Long) { B.Saws(When, Key, .16f, .8f * Long, 2600.f, 1500.f, .02f, 2); });
     B.Finish(Out, .24f);
 }
 
 // Machines: a wide chord, a bass in eighths, a snare in a room that is shut, small notes running up and down.
-void Neon(FPalmReel& Out)
+void Neon(FPalmReel& Out, int32 Bars)
 {
     constexpr FChord Chords[] = {{41, {53, 56, 60, 63}}, {37, {53, 56, 61, 63}}, {44, {51, 56, 60, 63}}, {39, {51, 55, 58, 65}}};
-    FBand B(108.f, 64, 37);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    FBand B(108.f, 4 * Bars, 37);
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
         for (int32 I = 0; I < 16; ++I)
         {
             constexpr int32 Run[] = {0, 1, 2, 3, 2, 1, 2, 3};
@@ -274,13 +281,15 @@ void Neon(FPalmReel& Out)
             B.Saws(4.f * Bar + .25f * I, Chords[(Bar / 2) % 4].Keys[Step] + 12, .085f, .16f, 1500.f + 900.f * FMath::Sin(UE_TWO_PI * (Bar * 16 + I) / 128.f), 600.f, .002f, 1);
         }
     B.Sing(Chords, 2.f, 8, 8, .7f, [&B](float When, int32 Key, float Long) { B.Saws(When, Key, .17f, .9f * Long, 2400.f, 1300.f, .015f, 2); });
+    if (Bars > 16) B.Sing(Chords, 2.f, 24, 8, .7f, [&B](float When, int32 Key, float Long) { B.Saws(When, Key, .17f, .9f * Long, 2400.f, 1300.f, .015f, 2); });
     B.Echo(.75f, .42f, 3000.f);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[(Bar / 2) % 4];
         const float T = 4.f * Bar;
         if (Bar % 2 == 0) for (const int32 Key : C.Keys) B.Saws(T, Key, .13f, 7.8f, 700.f, 1600.f, .35f);
         for (int32 I = 0; I < 8; ++I) B.Saws(T + .5f * I, C.Root + (I % 4 == 3 ? 12 : 0), .42f, .4f, 900.f, 260.f, .003f, 2);
+        if (Rests(Bar, Bars, 6)) continue;
         B.Skin(T, 52.f, 2.2f, .11f, .62f);
         B.Skin(T + 2.f, 52.f, 2.2f, .11f, .62f);
         if (Bar % 4 == 3) B.Skin(T + 3.5f, 52.f, 2.2f, .11f, .5f);
@@ -291,11 +300,11 @@ void Neon(FPalmReel& Out)
 }
 
 // An electric piano by itself, late, in a room with a carpet.
-void Lobby(FPalmReel& Out)
+void Lobby(FPalmReel& Out, int32 Bars)
 {
     constexpr FChord Chords[] = {{39, {55, 58, 62, 65}}, {36, {55, 58, 62, 63}}, {44, {55, 60, 63, 67}}, {46, {56, 60, 63, 65}}};
-    FBand B(74.f, 32, 5);
-    for (int32 Bar = 0; Bar < 8; ++Bar)
+    FBand B(74.f, 4 * Bars, 5);
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[Bar % 4];
         const float T = 4.f * Bar;
@@ -303,8 +312,9 @@ void Lobby(FPalmReel& Out)
         for (int32 I = 1; I < 4; ++I) B.Keys(T + 2.5f + .02f * I, C.Keys[I], .10f, 1.3f, .6f);
     }
     B.Sing(Chords, 1.f, 0, 8, .6f, [&B](float When, int32 Key, float Long) { B.Keys(When, Key, .13f, Long + .5f, .9f); });
+    if (Bars > 8) B.Sing(Chords, 1.f, 8, 8, .6f, [&B](float When, int32 Key, float Long) { B.Keys(When, Key, .13f, Long + .5f, .9f); });
     B.Echo(1.f, .30f, 1800.f);
-    for (int32 Bar = 0; Bar < 8; ++Bar)
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[Bar % 4];
         const float T = 4.f * Bar;
@@ -317,18 +327,18 @@ void Lobby(FPalmReel& Out)
 }
 
 // Four to the bar.
-void Club(FPalmReel& Out)
+void Club(FPalmReel& Out, int32 Bars)
 {
     constexpr FChord Chords[] = {{33, {57, 60, 64, 67}}, {33, {57, 60, 64, 67}}, {41, {57, 60, 65, 67}}, {38, {57, 60, 62, 65}}};
-    FBand B(122.f, 64, 71);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    FBand B(122.f, 4 * Bars, 71);
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[(Bar / 2) % 4];
         for (const float Hit : {.5f, 1.75f, 2.5f, 3.75f})
             for (const int32 Key : C.Keys) B.Saws(4.f * Bar + Hit, Key, .24f, .2f, 1300.f + 160.f * (Bar % 8), 500.f, .002f, 2);
     }
     B.Echo(.75f, .45f, 2600.f);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[(Bar / 2) % 4];
         const float T = 4.f * Bar;
@@ -336,7 +346,7 @@ void Club(FPalmReel& Out)
         for (int32 I = 0; I < 8; ++I) if (Line[I] >= 0) B.Bass(T + .5f * I, C.Root + Line[I], .46f, .36f, .5f);
         for (int32 I = 0; I < 4; ++I)
         {
-            B.Skin(T + I, 50.f, 2.6f, .12f, .85f);
+            if (!Rests(Bar, Bars, 7)) B.Skin(T + I, 50.f, 2.6f, .12f, .85f);
             B.Hiss(T + I + .5f, 6000.f, 10500.f, .001f, .05f, .30f);
             if (I % 2) { B.Hiss(T + I, 1100.f, 5000.f, .001f, .06f, .36f); B.Hiss(T + I + .03f, 1100.f, 5000.f, .001f, .05f, .24f); }     // hands
         }
@@ -346,12 +356,12 @@ void Club(FPalmReel& Out)
 }
 
 // One man, six strings: a bass note with the thumb, the others with the fingers, and now and then a line on the high ones.
-void Guitar(FPalmReel& Out)
+void Guitar(FPalmReel& Out, int32 Bars)
 {
     constexpr FChord Chords[] = {{45, {57, 60, 64, 69}}, {43, {55, 59, 62, 67}}, {41, {57, 60, 65, 69}}, {40, {56, 59, 64, 68}},
         {45, {57, 60, 64, 69}}, {50, {57, 62, 65, 69}}, {40, {56, 59, 62, 68}}, {45, {57, 60, 64, 69}}};
-    FBand B(88.f, 64, 101);
-    for (int32 Bar = 0; Bar < 16; ++Bar)
+    FBand B(88.f, 4 * Bars, 101);
+    for (int32 Bar = 0; Bar < Bars; ++Bar)
     {
         const FChord& C = Chords[Bar % 8];
         const float T = 4.f * Bar;
@@ -370,6 +380,7 @@ void Guitar(FPalmReel& Out)
                 for (int32 I = 0; I < 4; ++I) B.Pluck(T + Hit + .014f * I, C.Keys[Hit == 2.75f ? 3 - I : I], .32f, 1.4f, .3f);
     }
     B.Sing(Chords, 1.f, 8, 8, .75f, [&B](float When, int32 Key, float Long) { B.Pluck(When, FMath::Min(Key, 88), .55f, 1.6f + Long, .2f); });
+    if (Bars > 16) B.Sing(Chords, 1.f, 24, 8, .75f, [&B](float When, int32 Key, float Long) { B.Pluck(When, FMath::Min(Key, 88), .55f, 1.6f + Long, .2f); });
     B.Finish(Out, .22f);
 }
 }
@@ -381,15 +392,16 @@ const TCHAR* PalmTunes::Name(EPalmTune Tune)
     return Names[FMath::Clamp(int32(Tune), 0, int32(EPalmTune::Num) - 1)];
 }
 
-void PalmTunes::Write(EPalmTune Tune, FPalmReel& Out)
+void PalmTunes::Write(EPalmTune Tune, FPalmReel& Out, bool bLong)
 {
+    const int32 Bars = (Tune == EPalmTune::Lobby ? 8 : 16) * (bLong ? 2 : 1);
     switch (Tune)
     {
-    case EPalmTune::Latin: Latin(Out); break;
-    case EPalmTune::Neon: Neon(Out); break;
-    case EPalmTune::Lobby: Lobby(Out); break;
-    case EPalmTune::Club: Club(Out); break;
-    case EPalmTune::Guitar: Guitar(Out); break;
-    default: Cafe(Out); break;
+    case EPalmTune::Latin: Latin(Out, Bars); break;
+    case EPalmTune::Neon: Neon(Out, Bars); break;
+    case EPalmTune::Lobby: Lobby(Out, Bars); break;
+    case EPalmTune::Club: Club(Out, Bars); break;
+    case EPalmTune::Guitar: Guitar(Out, Bars); break;
+    default: Cafe(Out, Bars); break;
     }
 }

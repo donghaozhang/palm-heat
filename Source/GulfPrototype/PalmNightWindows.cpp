@@ -16,7 +16,7 @@ namespace
 TAutoConsoleVariable<int32> CVarWindows(TEXT("palm.NightWindows"), 1, TEXT("1 = after sunset some rooms are dark, some dim, some bright, with coloured curtains and televisions, and lamps go on and off. 0 = every window shines alike, as the map has it."));
 TAutoConsoleVariable<int32> CVarNeon(TEXT("palm.NightNeon"), 1, TEXT("1 = the neon of the houses lights up floor by floor, takes turns or breathes, and a sign flickers at times. 0 = all of it shines steadily."));
 TAutoConsoleVariable<float> CVarCurtain(TEXT("palm.NightWindows.Curtain"), 2.2f, TEXT("How bright a lit curtain is."));
-TAutoConsoleVariable<float> CVarBright(TEXT("palm.NightWindows.Bright"), .5f, TEXT("How much of their light the brightest window paints keep at night, so that the room behind the glass is seen and not a white pane. 1 = all of it."));
+TAutoConsoleVariable<float> CVarBright(TEXT("palm.NightWindows.Bright"), .6f, TEXT("How much of their light the rooms of the houses keep at night, so that the room behind the glass is seen and not a pale pane. 1 = all of it."));
 TAutoConsoleVariable<float> CVarVivid(TEXT("palm.NightNeon.Vivid"), 1.7f, TEXT("How deep the colour of the neon is at night: what shines so bright turns white otherwise. 1 = the colour the map has."));
 TAutoConsoleVariable<float> CVarNeonBright(TEXT("palm.NightNeon.Bright"), 1.35f, TEXT("The brightness of the neon at night, times this."));
 
@@ -36,6 +36,9 @@ enum EWay : int32 { Climbs, Turns, Breathes, Steady, Ways };
 const FLinearColor CurtainColours[] = {{1.f, .54f, .18f}, {1.f, .74f, .40f}, {.80f, .92f, 1.f}, {.62f, .84f, 1.f}, {1.f, .30f, .34f}, {.35f, .85f, .72f}, {.72f, .42f, 1.f}, {.36f, .56f, 1.f}, {.42f, .66f, 1.f}, {.40f, 1.f, .72f}};
 constexpr int32 FirstTelevision = 7;
 // How often each is taken: most rooms are warm.
+// The curtain's paint decides by the place of the window whether there is light behind it: with other sizes of its pattern it decides anew.
+const double CurtainSizes[] = {1., 1.37, 1.83};
+constexpr int32 CurtainTints = UE_ARRAY_COUNT(CurtainColours);
 const int32 CurtainDraw[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9};
 
 float Hash(const FVector& At, int32 Salt)
@@ -57,7 +60,7 @@ FLinearColor Deep(const FLinearColor& Colour, float Power)
 float Room(bool bShop, float Roll)
 {
     if (bShop) return Roll < .22f ? .05f : Roll < .42f ? .5f : 1.45f;
-    return Roll < .34f ? .03f : Roll < .56f ? .3f : Roll < .86f ? 1.f : 2.f;
+    return Roll < .34f ? .03f : Roll < .56f ? .22f : Roll < .86f ? .7f + (Roll - .56f) * 1.8f : 2.f;
 }
 
 bool Named(const UMaterialInterface* Paint, const TCHAR* Word)
@@ -153,13 +156,14 @@ int32 UPalmNightWindows::Pick(const FSource& From, const UStaticMeshComponent& P
     const float Share = From.Kind == EKind::Homes ? .45f : From.Kind == EKind::Shops && At.Z > PalmBeachTraffic::RoadZ() + 480. ? .4f : 0.f;
     if (Curtains.Num() && Hash(At, 1) < Share)
     {
-        // The curtain's paint decides by the place of the window whether there is light behind it. Only where there is does it get a colour.
-        float Scale = 0.f;
-        Made[Curtains[0]]->GetScalarParameterValue(RandomName, Scale);
-        if (Scale > 1.f)
+        // Only where there is light behind it does it hang.
+        for (int32 First = 0; First + CurtainTints <= Curtains.Num(); First += CurtainTints)
         {
+            float Scale = 0.f;
+            Made[Curtains[First]]->GetScalarParameterValue(RandomName, Scale);
+            if (Scale <= 1.f) continue;
             const double X = FMath::Frac(At.X / Scale), Y = FMath::Frac(At.Y / Scale), Z = FMath::Frac(At.Z / Scale);
-            if (X + FMath::Sin(2. * UE_DOUBLE_PI * X) + Y + FMath::Sin(2. * UE_DOUBLE_PI * Z) < .42) return Curtains[CurtainDraw[int32(Hash(At, 2) * UE_ARRAY_COUNT(CurtainDraw)) % UE_ARRAY_COUNT(CurtainDraw)] % Curtains.Num()];
+            if (X + FMath::Sin(2. * UE_DOUBLE_PI * X) + Y + FMath::Sin(2. * UE_DOUBLE_PI * Z) < .42) return Curtains[First + CurtainDraw[int32(Hash(At, 2) * UE_ARRAY_COUNT(CurtainDraw)) % UE_ARRAY_COUNT(CurtainDraw)]];
         }
     }
     return From.First + int32(Hash(At, 5) * From.Many) % From.Many;
@@ -195,9 +199,13 @@ void UPalmNightWindows::Look(int32 Actors)
             FLinearColor Glow;
             if (!Curtain || !Curtain->GetVectorParameterValue(GlowName, Glow)) continue;
             Known.Add(Curtain, 0);
-            for (const FLinearColor& Colour : CurtainColours)
+            float Pattern = 0.f;
+            Curtain->GetScalarParameterValue(RandomName, Pattern);
+            for (int32 I = 0; I < CurtainTints * int32(UE_ARRAY_COUNT(CurtainSizes)); ++I)
             {
+                const FLinearColor& Colour = CurtainColours[I % CurtainTints];
                 UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Curtain, this);
+                if (Pattern > 1.f) Copy->SetScalarParameterValue(RandomName, float(Pattern * CurtainSizes[I / CurtainTints]));
                 Copy->SetVectorParameterValue(GlowName, Colour);
                 Known.Add(Copy, 0);
                 Curtains.Add(Made.Add(Copy));
@@ -270,7 +278,7 @@ void UPalmNightWindows::Homes(double Now, float Show)
     for (const FSource& From : Sources)
     {
         if (From.Kind != EKind::Homes && From.Kind != EKind::Shops) continue;
-        const float Full = From.Base > 3.f ? FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f) : 1.f;
+        const float Full = From.Kind == EKind::Homes || From.Base > 3.f ? FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f) : 1.f;
         for (int32 I = From.First; I < From.First + From.Many; ++I)
         {
             FGroup& Group = Groups[I];
@@ -290,7 +298,7 @@ void UPalmNightWindows::Homes(double Now, float Show)
     {
         FGroup& Group = Groups[Curtains[I]];
         float Want = Bright;
-        if (I >= FirstTelevision)
+        if (I % CurtainTints >= FirstTelevision)
         {
             // The picture cuts every second or so, and flickers a little in between.
             if (Now >= Group.Next) { Group.Next = Now + Dice.FRandRange(.25f, 2.2f); Group.Level = Dice.FRandRange(.25f, 1.5f); }

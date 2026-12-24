@@ -55,7 +55,7 @@ private:
     bool bAhead = false;                            // only places in the picture will do
     double NextNear = 0., NextSwap = 0., NextTurn = 0., NextWord = 0., BuildSeconds = 0.;
     uint32 SeenEvents = 0;
-    int32 Swapped = 0, Vanished = 0, SatDown = 0, SeatNo = 0;
+    int32 Swapped = 0, Vanished = 0, Turned = 0, SatDown = 0, SeatNo = 0;
     float Share = 1.f;                              // what the frames allow
     bool bReady = false, bFailed = false;
     uint64 Cycles = 0;

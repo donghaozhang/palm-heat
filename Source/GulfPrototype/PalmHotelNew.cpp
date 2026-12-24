@@ -160,6 +160,7 @@ struct FPalmHNCast
     TArray<uint8> Used;
     TArray<FKBoxElem> Boxes;
     TArray<FKConvexElem> Hulls;
+    static constexpr int32 LikeLast = 8;        // so many corners back a triangle looks for its own
 
     void Fill(TConstArrayView<FPalmHNMesh> From)
     {
@@ -172,35 +173,44 @@ struct FPalmHNCast
         FPositionVertexBuffer& Where = Lod.VertexBuffers.PositionVertexBuffer;
         FStaticMeshVertexBuffer& Skin = Lod.VertexBuffers.StaticMeshVertexBuffer;
         FColorVertexBuffer& Tint = Lod.VertexBuffers.ColorVertexBuffer;
-        Skin.SetUseFullPrecisionUVs(true);
-        Where.Init(uint32(Count)); Skin.Init(uint32(Count), 1u); Tint.Init(uint32(Count));
+        // A face comes as a fan of triangles. A corner that is the same, to the bit, as one of the last few is that one.
+        TArray<const FPalmHNMesh::FCorner*> Own;
         TArray<uint32> Index;
-        Index.SetNumUninitialized(Count);
-        FBox3f Box(ForceInit);
-        uint32 At = 0;
+        Own.Reserve(Count); Index.Reserve(Count);
         for (int32 S = 0; S < SCount; ++S)
         {
-            const uint32 First = At;
+            const int32 First = Index.Num(), FirstOwn = Own.Num();
             for (const FPalmHNMesh& M : From)
                 for (const FPalmHNMesh::FCorner& C : M.Of[S])
                 {
-                    Where.VertexPosition(At) = C.P;
-                    Skin.SetVertexTangents(At, C.T, -FVector3f::CrossProduct(C.N, C.T).GetSafeNormal(), C.N);
-                    Skin.SetVertexUV(At, 0, C.Tex);
-                    Tint.VertexColor(At) = C.Tint;
-                    Box += C.P;
-                    Index[At] = At;
-                    ++At;
+                    int32 Same = Own.Num() - 1;
+                    const int32 Last = FMath::Max(FirstOwn, Own.Num() - LikeLast);
+                    while (Same >= Last && (Own[Same]->P.X != C.P.X || FMemory::Memcmp(Own[Same], &C, sizeof(C)) != 0)) --Same;
+                    Index.Add(uint32(Same >= Last ? Same : Own.Add(&C)));
                 }
-            if (At == First) continue;
+            if (Index.Num() == First) continue;
             FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
             Section.MaterialIndex = Used.Add(uint8(S));
-            Section.FirstIndex = Section.MinVertexIndex = First;
-            Section.MaxVertexIndex = At - 1;
-            Section.NumTriangles = (At - First) / 3;
+            Section.FirstIndex = uint32(First);
+            Section.MinVertexIndex = uint32(FirstOwn);
+            Section.MaxVertexIndex = uint32(Own.Num() - 1);
+            Section.NumTriangles = uint32(Index.Num() - First) / 3;
             Section.bEnableCollision = Section.bCastShadow = true;
         }
-        const EIndexBufferStride::Type Bits = At > 65536 ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
+        const uint32 At = uint32(Own.Num());
+        Skin.SetUseFullPrecisionUVs(true);
+        Where.Init(At); Skin.Init(At, 1u); Tint.Init(At);
+        FBox3f Box(ForceInit);
+        for (uint32 V = 0; V < At; ++V)
+        {
+            const FPalmHNMesh::FCorner& C = *Own[V];
+            Where.VertexPosition(V) = C.P;
+            Skin.SetVertexTangents(V, C.T, -FVector3f::CrossProduct(C.N, C.T).GetSafeNormal(), C.N);
+            Skin.SetVertexUV(V, 0, C.Tex);
+            Tint.VertexColor(V) = C.Tint;
+            Box += C.P;
+        }
+        const EIndexBufferStride::Type Bits = At > 65535 ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
         Lod.IndexBuffer.TrySetAllowCPUAccess(false);
         Lod.IndexBuffer.SetIndices(Index, Bits);
         Lod.DepthOnlyIndexBuffer.SetIndices(Index, Bits);       // with it all the sections cast their shadow in one draw
@@ -266,7 +276,13 @@ FString UPalmHotelNew::Facts() const
     for (const FPiece& P : Pieces) if (P.State == EState::Stands) ++Standing;
     int32 Fly = 0;
     for (const FCrumb& C : Small) if (C.bLive) ++Fly;
-    return FString::Printf(TEXT("built=%d hits=%d standing=%d moving=%d resting=%d piled=%d made=%d splits=%d waiting_falls=%d crumbs=%d flying=%d puffs=%d"), bBuilt ? 1 : 0, Hits.Num(), Standing, Live, Rest, Piled, MadeBodies, Splits, Falls.Num(), Small.Num(), Fly, PuffsMade);
+    int64 Triangles = 0, Corners = 0;
+    if (Holder) Holder->ForEachComponent<UStaticMeshComponent>(false, [&](const UStaticMeshComponent* Part)
+    {
+        const UStaticMesh* Mesh = Part->IsVisible() && !Part->IsA<UInstancedStaticMeshComponent>() ? Part->GetStaticMesh().Get() : nullptr;
+        if (Mesh) { Triangles += Mesh->GetNumTriangles(0); Corners += Mesh->GetNumVertices(0); }
+    });
+    return FString::Printf(TEXT("built=%d hits=%d standing=%d moving=%d resting=%d piled=%d made=%d splits=%d waiting_falls=%d crumbs=%d flying=%d puffs=%d triangles=%lld corners=%lld"), bBuilt ? 1 : 0, Hits.Num(), Standing, Live, Rest, Piled, MadeBodies, Splits, Falls.Num(), Small.Num(), Fly, PuffsMade, Triangles, Corners);
 }
 void UPalmHotelNew::Deinitialize() { Clear(); Super::Deinitialize(); }
 

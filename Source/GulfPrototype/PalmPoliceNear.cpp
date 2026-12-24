@@ -1043,7 +1043,8 @@ FVector PalmLaw::Way(const APalmPed& Man, const FVector& Goal)
         const APalmVehicle& W = **It;
         const UBoxComponent* Hull = Cast<UBoxComponent>(W.GetRootComponent());
         const FVector To = P - W.GetActorLocation();
-        if (&W == Pawn || !Hull || W.GetVehicleKind() != EPalmVehicleKind::Car || W.IsHidden() || W.GetSpeedKmh() > 3.6f || To.SizeSquared2D() > 1500. * 1500. || FMath::Abs(To.Z) > 250.) continue;
+        const bool bRound = W.GetVehicleKind() == EPalmVehicleKind::Car || (&W == Pawn && W.GetVehicleKind() == EPalmVehicleKind::Bike);       // the one he sits on, too
+        if (!Hull || !bRound || W.IsHidden() || W.GetSpeedKmh() > 3.6f || To.SizeSquared2D() > 1500. * 1500. || FMath::Abs(To.Z) > 250.) continue;
         const FVector F = W.GetActorForwardVector().GetSafeNormal2D(), Side(-F.Y, F.X, 0.), Its = Hull->GetUnscaledBoxExtent(), There = Goal - W.GetActorLocation();
         const FVector2D A1(FVector::DotProduct(To, F), FVector::DotProduct(To, Side)), B1(FVector::DotProduct(There, F), FVector::DotProduct(There, Side)), Box1(Its.X, Its.Y);
         const double At = Enters(A1, B1, Box1 + FVector2D(R - 6., R - 6.));

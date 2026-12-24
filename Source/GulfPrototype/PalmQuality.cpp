@@ -23,20 +23,22 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The quality of the picture: -1 = as chosen in the settings, 0 = only what the project's files say, as before, 1 = saver, 2 = balanced, 3 = sharp."));
 TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
+TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 3, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although fewer pixels are drawn already, 0 to 3. 0 = none, only the pixels."));
 TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
 
 // What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing.
 // Not in here: r.MinScreenRadiusForLights, r.Lumen.Reflections.MaxRoughnessToTrace, r.Tonemapper.Sharpen and r.LensFlareQuality. The look of the hour sets those.
-struct FLine { const TCHAR* Name; const TCHAR* Saver; const TCHAR* Sharp; };
+// Relief: in balanced, the step at which its value of the saver is taken while the frames are late, what is seen least first. 0: never.
+struct FLine { const TCHAR* Name; const TCHAR* Saver; const TCHAR* Sharp; int32 Relief = 0; };
 constexpr FLine Lines[] = {
-    {TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), TEXT("2"), TEXT("8")},
+    {TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), TEXT("2"), TEXT("8"), 2},
     {TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), TEXT("2"), TEXT("4")},
-    {TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("1"), nullptr},
+    {TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("1"), nullptr, 2},
     {TEXT("r.Shadow.Virtual.Clipmap.MinCameraViewportWidth"), nullptr, TEXT("1280")},
-    {TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"), TEXT("0"), nullptr},     // the street in the shop windows
-    {TEXT("r.RayTracing.Culling.Radius"), TEXT("15000"), nullptr},
-    {TEXT("r.RayTracing.Culling.Angle"), TEXT("2"), nullptr},
-    {TEXT("r.Nanite.MaxPixelsPerEdge"), TEXT("2"), nullptr},
+    {TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"), TEXT("0"), nullptr, 3},     // the street in the shop windows
+    {TEXT("r.RayTracing.Culling.Radius"), TEXT("15000"), nullptr, 1},
+    {TEXT("r.RayTracing.Culling.Angle"), TEXT("2"), nullptr, 1},
+    {TEXT("r.Nanite.MaxPixelsPerEdge"), TEXT("2"), nullptr, 1},
     {TEXT("grass.DensityScale"), TEXT("0.6"), nullptr},                                 // sows the grass anew
     {TEXT("palm.Map.Wind.Palms"), TEXT("40"), nullptr},                                 // metres; hands every palm in again
 };
@@ -48,6 +50,11 @@ int32 Chosen = PalmQuality::Off, InForce = PalmQuality::Off;
 bool bByProfile = true;             // nobody asked for a quality by hand, so a profile for stills keeps its own
 bool bLinesHeld = false, bDriving = false, bBroken = false;
 TArray<FKept> Kept;
+constexpr int32 MostRelief = 3;
+TArray<FKept> KeptBy[MostRelief];   // what each step of the relief has changed
+int32 Relief = 0;                   // steps taken
+double RelievedAt = -100., GivenBackAt = -100.;
+float ReliefHold = 30.f;            // seconds a step stays at least
 
 FRange Range;
 FIntPoint RangeFor = FIntPoint::ZeroValue;
@@ -133,12 +140,46 @@ FRange RangeOf(int32 Tier, int32 Height)
     return R;
 }
 
+void PutBack(TArray<FKept>& From)
+{
+    for (const FKept& Each : From) if (!IsAtConsole(*Each.Variable)) Each.Variable->Set(*Each.Was, ECVF_SetByCode);
+    From.Reset();
+}
+
+/** Takes the next step of the relief or gives the last one back. */
+void Relieve(bool bMore, const PalmFps::FSpan* Span, const TCHAR* Why)
+{
+    if (bMore ? Relief >= MostRelief : Relief <= 0) return;
+    const int32 Was = Relief;
+    if (bMore)
+    {
+        ++Relief;
+        for (const FLine& Line : Lines)
+        {
+            IConsoleVariable* const Variable = Line.Relief == Relief && Line.Saver ? IConsoleManager::Get().FindConsoleVariable(Line.Name) : nullptr;
+            if (!Variable || IsAtConsole(*Variable)) continue;
+            KeptBy[Relief - 1].Add({Variable, Variable->GetString()});
+            Variable->Set(Line.Saver, ECVF_SetByCode);
+        }
+    }
+    else
+    {
+        PutBack(KeptBy[--Relief]);
+        GivenBackAt = FPlatformTime::Seconds();
+    }
+    RelievedAt = ChangedAt = FPlatformTime::Seconds();
+    ChangedCount = PalmFps::Counted();
+    PalmCity::Did(TEXT("relief"));
+    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY relief=%d was=%d share=%.2f gpu=%.1f steady=%.1f late=%.0f%% why=%s hold=%.0f"), Relief, Was, Now01, Span ? Span->Gpu : 0.f, Span ? Span->Steady : 0.f, Span ? 100.f * Span->Late : 0.f, Why, ReliefHold);
+}
+
 void Apply()
 {
     const int32 Want = Wanted();
     if (Want == InForce) return;
-    for (const FKept& Each : Kept) if (!IsAtConsole(*Each.Variable)) Each.Variable->Set(*Each.Was, ECVF_SetByCode);
-    Kept.Reset();
+    while (Relief > 0) Relieve(false, nullptr, TEXT("quality"));
+    ReliefHold = 30.f;
+    PutBack(Kept);
     int32 Skipped = 0;
     if (Want == PalmQuality::Saver || Want == PalmQuality::Sharp)
         for (const FLine& Line : Lines)
@@ -183,6 +224,7 @@ void StopDriving(const TCHAR* Why)
 {
     if (Mode()) Mode()->Set(0, ECVF_SetByCode);
     bDriving = false;
+    while (Relief > 0) Relieve(false, nullptr, Why);
     PalmCity::Did(TEXT("share off"));
     UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY share=fixed why=%s"), Why);
 }
@@ -213,12 +255,25 @@ void Steer(const FIntPoint& Size)
     const bool bLate = Span.Late > .2f;
     if ((bLate || Span.Steady > 1.03f * Budget) && Span.Gpu > .8f * Budget)
     {
+        // What is hardly seen goes before the picture gets softer than it begins, the rest only where it cannot get any softer.
+        const int32 May = InForce == PalmQuality::Balanced ? FMath::Min(CVarQualityRelief.GetValueOnGameThread(), MostRelief) : 0;
+        if (Relief < May && Now01 <= (Relief == 0 ? Range.Start : Range.Low) + .005f)
+        {
+            if (Now - GivenBackAt < 10.) ReliefHold = FMath::Min(ReliefHold * 2.f, 240.f);       // it was given back too early
+            Relieve(true, &Span, bLate ? TEXT("late") : TEXT("slow"));
+            return;
+        }
         if (Now01 <= Range.Low + .005f) return;
         const float Want = FMath::Sqrt(FMath::Max(Square + (Target - Span.Gpu) / Slope, 0.f));
         const float To = FMath::Max(Range.Low, FMath::FloorToFloat(100.f * FMath::Clamp(Want, Now01 - .05f, Now01 - .01f) + .01f) * .01f);
         if (Now - RoseAt < 6.) Patience = FMath::Min(Patience * 2.f, 60.f);     // the last step up was one too many
         FellAt = Now;
         Change(To, Span, bLate ? TEXT("late") : TEXT("slow"));
+        return;
+    }
+    if (Relief > 0 && Span.Late <= .02f && Span.Steady <= 1.015f * Budget && Now01 >= Range.Start + .03f && Now - RelievedAt > ReliefHold && Now - FellAt > ReliefHold)
+    {
+        Relieve(false, &Span, TEXT("room"));
         return;
     }
     if (Span.Late > .02f || Span.Steady > 1.015f * Budget || Now01 >= Range.High - .005f || Now - ChangedAt < 1.5 || Now - FellAt < Patience) return;
@@ -264,6 +319,7 @@ void PalmQuality::Tick(const APalmController& Controller)
         UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY range=%.2f..%.2f share=%.2f window=%dx%d tier=%d"), Range.Low, Range.High, Now01, Size.X, Size.Y, InForce);
     }
     if (!bDriving) StartDriving();
+    while (Relief > FMath::Max(CVarQualityRelief.GetValueOnGameThread(), 0)) Relieve(false, nullptr, TEXT("asked"));
 
     const float Forced = CVarQualityShare.GetValueOnGameThread();
     const UWorld* const World = Controller.GetWorld();

@@ -18,6 +18,7 @@
 #include "PalmPopulation.h"
 #include "PalmController.h"
 #include "PalmMelee.h"
+#include "PalmReact.h"
 #include "PalmVehicle.h"
 #include "PalmWeaponFit.h"
 #include "PalmWeaponWheel.h"
@@ -1420,6 +1421,7 @@ float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AControl
         DeathEnds=GetWorld()->GetTimeSeconds()+4.2;
         Feedback(TEXT("Blacked out"),4.2f);
         PalmClips::Mark(TEXT("down"),4.f);
+        if (UPalmReact* const React=UPalmReact::Of(GetWorld())) React->Happened(GetActorLocation(),TEXT("somebody down"));
     }
     else
     {

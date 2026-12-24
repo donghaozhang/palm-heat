@@ -411,13 +411,13 @@ void UPalmWestEnd::PutUp()
     if (Kind == Window || Kind == Dim)
     {
         UMaterialInterface* Room = PathOf(21) ? LoadObject<UMaterialInterface>(nullptr, PathOf(21)) : nullptr;
-        if (Kind == Dim && Room)
+        if (Room)
         {
-            // The lamp over the till is all that is left on.
+            // With all its light the room behind the pane is one white patch. In the dim ones the lamp over the till is all that is left on.
             UMaterialInstanceDynamic* const Low = UMaterialInstanceDynamic::Create(Room, this);
             float Is = 6.f;
             Room->GetScalarParameterValue(TEXT("Brightness"), Is);
-            Low->SetScalarParameterValue(TEXT("Brightness"), Is * .22f);
+            Low->SetScalarParameterValue(TEXT("Brightness"), Is * (Kind == Dim ? .1f : .36f));
             Kept.Add(Low);
             Room = Low;
         }

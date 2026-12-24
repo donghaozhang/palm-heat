@@ -476,7 +476,7 @@ void MakeWay(const UWorld* World)
         const double Ahead = FVector::DotProduct(To, Way) - Half.X, Beside = FVector::DotProduct(To, Across);
         // Everybody has his own moment of looking up: 0.25 to 1.05 s before the car is there.
         const float Looks = .25f + .2f * (Ped->GetRosterIndex() % 5);
-        if (Ahead < 0. || Ahead > 120. + Pace * Looks || FMath::Abs(Beside) > Half.Y + 80. || FMath::Abs(To.Z) > 250.) continue;
+        if (Ahead < 0. || Ahead > 120. + Pace * Looks || FMath::Abs(Beside) > Half.Y + (Ped->IsAsked() ? 10. : 80.) || FMath::Abs(To.Z) > 250.) continue;
         const FVector Side = Across * (Beside < 0. ? -1. : 1.);
         Ped->Alarm(Ped->GetActorLocation() - Side * 100.);
         Ped->GetCharacterMovement()->Velocity += Side * 200.;
@@ -544,7 +544,7 @@ void Follow(UWorld* World)
     {
         GMoveFrom = (GMoveFrom + 1) % GKnown.Num();
         FKnown& K = GKnown[GMoveFrom];
-        if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
+        if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
         const FVector P = K.Ped->GetActorLocation();
         if (FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(kLeftBehind) && !Sees(PC, P)) Who = &K;
     }

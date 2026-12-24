@@ -33,7 +33,7 @@ namespace
 TAutoConsoleVariable<int32> CVarLife(TEXT("palm.Life"), 1, TEXT("1 = people sit in the cafes and on the benches, read, drink, play the guitar, take pictures. 0 = they walk to and fro and stand, as before; those who were invited go."));
 TAutoConsoleVariable<int32> CVarPose(TEXT("palm.Life.Pose"), 1, TEXT("0 = no pose but those of the clips and nothing in anybody's hands; then nobody sits either."));
 TAutoConsoleVariable<int32> CVarSeats(TEXT("palm.Life.Seats"), 1, TEXT("0 = nobody sits down, and there are no guests on top of the people of the street."));
-TAutoConsoleVariable<int32> CVarOffStage(TEXT("palm.Life.Seats.Follow"), 1, TEXT("1 = guests whom nobody sees, 45 m and more away, move to the free tables where one looks. 0 = only from 130 m on, as before."));
+TAutoConsoleVariable<int32> CVarOffStage(TEXT("palm.Life.Seats.Follow"), 1, TEXT("1 = guests whom nobody sees, 45 m and more away, move to the free tables where one looks, and with a new picture into it. 0 = only from 130 m on, as before."));
 TAutoConsoleVariable<int32> CVarExtra(TEXT("palm.Life.Extra"), 4, TEXT("How many guests of the cafes are made on top of the people of the street. 0 = none."));
 TAutoConsoleVariable<int32> CVarHeights(TEXT("palm.Life.Heights"), 1, TEXT("1 = people are of different heights and walk at different paces. 0 = all alike, at once; who lies on the ground, once he is up."));
 
@@ -221,12 +221,13 @@ int32 UPalmLife::BestSeat(const FVector& At, const FVector& Ahead, double Least,
 {
     int32 Best = INDEX_NONE;
     double BestScore = 1.e12;
+    const bool bPicture = bCut && Bench == INDEX_NONE && CVarOffStage.GetValueOnGameThread() != 0;       // a new picture: the tables in it first
     for (int32 I = 0; I < Seats.Num(); ++I)
     {
         const FSeat& Seat = Seats[I];
         if (Seat.bTaken || Seat.Known == 2 || (bRains && Seat.Known == 1 && !Seat.bRoof) || (Bench != INDEX_NONE && Seat.bBench != (Bench != 0))) continue;
         const double Far = FVector::Dist2D(Seat.At, Ahead);
-        double Score = Far + (I * 7919 % 977) * .8;
+        double Score = Far + (I * 7919 % 977) * .8 + (bPicture && !InPicture(Seat.At) ? 6000. : 0.);
         if (Far > Most || Score - 5100. >= BestScore || FVector::DistSquared2D(Seat.At, At) < FMath::Square(Least) || FMath::Abs(Seat.At.Z - At.Z) > 900. || Not.Contains(I) || !Stands(Seat)) continue;
         const int32 Beside = Mates(I);
         if (Beside >= 3) continue;
@@ -594,7 +595,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
         if (Man.bGuest && !Guest && bGroupsFirst) continue;
         const double Behind = FMath::Min(FVector::Dist2D(P, At), FVector::Dist2D(P, Ahead));
         const bool bNearer = Guest && Behind < Forgotten;
-        if (Guest && (Guest->Stage != EStage::Sits || (bNearer && (CVarOffStage.GetValueOnGameThread() == 0 || FVector::Dist2D(P, Ahead) < OffStage || FVector::Dist2D(P, Eyes) < OffStage * .6)))) continue;
+        if (Guest && (Guest->Stage != EStage::Sits || (bNearer && (CVarOffStage.GetValueOnGameThread() == 0 || (!(bCut && !InPicture(P)) && (FVector::Dist2D(P, Ahead) < OffStage || FVector::Dist2D(P, Eyes) < OffStage * .6)))))) continue;
         ++Looked;
         const bool bSeen = !bCovered && !Hidden(P);
         if (bSeen && (Guest || bCut)) continue;
@@ -953,7 +954,11 @@ void UPalmLife::Tick(float DeltaSeconds)
     float Fov = 80.f;
     const bool bLens = PalmBeachWalk::View(*PC, Eyes, Looking, Fov);
     static const IConsoleVariable* const Night = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Night"));
-    if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(3000.) && Night && Night->GetInt() > 0)
+    Gaze = Looking.Vector().GetSafeNormal2D();
+    GazeEdge = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 150.) * .5));
+    // The next camera of a film may stand 20 m from the last; a fast car goes some metres in a long frame.
+    const double Jump = CVarOffStage.GetValueOnGameThread() != 0 ? 2000. + PalmBeachWalk::Going(*Him).Size() * DeltaSeconds : 3000.;
+    if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(Jump) && Night && Night->GetInt() > 0)
     {
         CutFrames = 2;       // with a camera that films the first of them is before its picture, else it is one frame late
         PalmCity::Did(TEXT("street after a cut"));

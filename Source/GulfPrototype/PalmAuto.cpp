@@ -471,6 +471,7 @@ bool UPalmAuto::Walk(const FVector& Goal, double Within, float Dt, bool bLook)
 
     if (Clock >= LookAt)
     {
+        const bool bAnew = Clock > LookAt + .5;                 // he stood, or did something else, until now
         LookAt = Clock + .1;
         if (Clock > LeanUntil) Lean = FMath::RandBool() ? 1.f : -1.f;
         const double Long = FMath::Min(Far, 280.);
@@ -501,6 +502,16 @@ bool UPalmAuto::Walk(const FVector& Goal, double Within, float Dt, bool bLook)
                 if (++Pushes == 4) Fails(TEXT("on-foot"));
                 Tap(EKeys::SpaceBar);
             }
+        }
+        // To and fro before a wall he moves enough, and gets nowhere: there it counts that he comes nearer. Otherwise he looks for another way at once.
+        const double Rest = FVector::Dist2D(Goal, P);
+        if (bAnew || Clock < WayOutUntil || Rest < Nearest - 60. || FVector::DistSquared2D(Goal, NearTo) > 150. * 150.) { NearTo = Goal; Nearest = Rest; NearAt = Clock; }
+        else if (bRescue && Clock > NearAt + 3.2)
+        {
+            NearAt = WedgedWhen = Clock;
+            WedgedAt = P;
+            Wedged = 3;
+            Wedge(P);
         }
     }
     Bend = FMath::FInterpTo(Bend, Clock < StepAsideUntil ? 95.f * Lean : BendTo, Dt, 7.f);

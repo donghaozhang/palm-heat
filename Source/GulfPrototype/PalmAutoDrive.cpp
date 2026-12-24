@@ -829,7 +829,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
             AsideEnds = UE_BIG_NUMBER;
             break;
         }
-    if (!bStand && !bIn) Pass(Car, Now, V, DeltaSeconds, bHaste);
+    if (!bStand && !bIn && (Passing.IsValid() || !bLight)) Pass(Car, Now, V, DeltaSeconds, bHaste);
     if (AsideTo != 0. && Far[Here] > AsideEnds && (Far[Here] > AsideEnds + 2000. || IsLeftFree(Car, 0., -600., 0.))) { AsideTo = 0.; Fails = 0; }
     Aside = FMath::FInterpConstantTo(Aside, AsideTo, double(DeltaSeconds), bRound && FMath::Abs(V) < 280. ? 500. : FMath::Clamp(FMath::Abs(V) * .6, 60., 320.));
 

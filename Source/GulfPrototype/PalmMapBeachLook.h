@@ -18,6 +18,7 @@ struct FPalmLookMods
     bool bNow = false;          // be there with this frame
     bool bRoof = false;         // the camera is under a roof
     float Flash = 0.f;          // 0 to 1: lightning, over the sky and what the moon lights
+    bool bGolden = false;       // the hours of the golden evening: the rain thickens the higher fog, too, and brings its start near
     bool bOneByOne = false;     // every lamp comes on at its own moment of the dusk instead of all slowly together
 };
 

@@ -18,6 +18,7 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarPoliceCrew(TEXT("palm.PoliceCrew"), 1, TEXT("0: the patrol car stops straight in its lane and the officers come from behind it (as before)"));
+TAutoConsoleVariable<int32> CVarPoliceCrewBehind(TEXT("palm.PoliceCrew.Behind"), 1, TEXT("0: a patrol car held up behind the standing truck more than 29 m from him stops straight in its lane (as before). 1: it swings there too, up to 38 m"));
 
 constexpr double Begins = 1900., Askew = 38., Releases = 4500.;
 constexpr float Opens = .28f, OnFeet = 1.15f;      // seconds after the hand is on the door
@@ -46,6 +47,19 @@ struct FOut
 TArray<FOut> Outs;
 
 double Side2D(const FVector& Way, const FVector& To) { return To.Y * Way.X - To.X * Way.Y; }
+
+// The truck stands close before it, in its lane.
+bool TruckBefore(const APalmVehicle& Car, const FVector& Here, const FVector& Fwd)
+{
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
+    {
+        const APalmVehicle* const W = Each.Get();
+        if (!W || W == &Car || W->IsHidden() || !FPalmPoliceNear::Swat(*W) || FMath::Abs(W->GetSpeedKmh()) > 5.f) continue;
+        const FVector To = W->GetActorLocation() - Here;
+        if ((To | Fwd) > 0. && (To | Fwd) < 2000. && FMath::Abs(Side2D(Fwd, To)) < 300. && FMath::Abs(To.Z) < 300.) return true;
+    }
+    return false;
+}
 }
 
 bool FPalmPoliceCrew::On() { return CVarPoliceCrew.GetValueOnGameThread() != 0; }
@@ -82,10 +96,11 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
 
     if (Halt.Stage == FHalt::Comes)
     {
-        if (Gap > 3200. || ((Him - Here) | Fwd) < 500.) return Want;
+        const bool bBehind = Gap >= 2900. && Gap < 3800. && Want < 300.f && CVarPoliceCrewBehind.GetValueOnGameThread() != 0 && TruckBefore(Car, Here, Fwd);
+        if ((Gap > 3200. && !bBehind) || ((Him - Here) | Fwd) < 500.) return Want;
         if (Gap > Begins) Want = FMath::Min(Want, float(FMath::Sqrt(1200. * (Gap - 1500.))));
         // Near enough; or not far off and the truck before it has come to a stand.
-        const bool bNow = Gap < Begins || (Gap < 2900. && Want < 300.f);
+        const bool bNow = Gap < Begins || (Gap < 2900. && Want < 300.f) || bBehind;
         if (!bNow || FMath::Abs(Car.Speed) < 60.f)
         {
             if (Gap >= Begins - 300.) return Want;

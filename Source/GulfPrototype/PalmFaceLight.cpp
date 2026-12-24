@@ -111,7 +111,7 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     // At the very cut, not a quarter of a second after it.
     const AActor* const Seen = PC->GetViewTarget();
     const AGulfCharacter* const Hero = bNear && Seen && Seen->IsA<ACameraActor>() && Cast<APalmController>(PC) ? Cast<APalmController>(PC)->GetHero() : nullptr;
-    MindHero(Hero && !Hero->IsHidden() && FVector::DistSquared(Hero->GetActorLocation(), Eye) < FMath::Square(FaceReach));
+    MindHero(Hero && !Hero->IsHidden() && FVector::DistSquared(Hero->GetActorLocation(), Eye) < FMath::Square(bHero ? FaceReach + 400. : FaceReach));
 
     const double Now = World->GetTimeSeconds();
     if (Now >= NextLook)

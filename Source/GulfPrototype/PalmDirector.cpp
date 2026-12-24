@@ -622,7 +622,7 @@ void UPalmDirector::Tick(float DeltaTime)
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmShotsTry(TEXT("palm.Shots.Try"),
-    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
+    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount|wide [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
     {
         UPalmDirector* const Self = UPalmDirector::Of(World);

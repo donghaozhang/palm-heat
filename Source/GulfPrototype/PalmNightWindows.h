@@ -33,7 +33,8 @@ private:
         EKind Kind = EKind::None;
         int32 First = 0, Many = 0;      // in Made
         float Base = 1.f;               // its brightness
-        FLinearColor Colour = FLinearColor::White;
+        FLinearColor Colour = FLinearColor::White;          // of neon: as the map has it, and as our paints have it now
+        FLinearColor Shown = FLinearColor::White;
         int32 Way = 0;                  // of neon: how it goes on and off
         int32 Worn = 0;
     };

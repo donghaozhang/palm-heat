@@ -86,7 +86,7 @@ private:
 
     FVector Him = FVector::ZeroVector;          // where they think he is
     FVector Axis = FVector::ForwardVector, AxisAt = FVector::ZeroVector;    // from him to the middle of them, and where he was then
-    double PlannedAt = -100., ThinkAt = 0., StepAt = 0., TurnsAt = 0., SeenAt = -100., HoldFireUntil = 0., NagAt = 0., ToldAt = 0., CostAt = 0.;
+    double PlannedAt = -100., ThinkAt = 0., StepAt = 0., TurnsAt = 0., SeenAt = -100., HoldFireUntil = 0., NagAt = 0., ToldAt = 0., CostAt = 0., JoinedAt = -100.;
     int32 PlannedFor = 0, Next = 0, Sweeps = 0, LevelWas = 0;
     float Quiet = 0.f;                          // seconds he has been standing there without a gun
     float Worst = 0.f, Spent = 0.f;

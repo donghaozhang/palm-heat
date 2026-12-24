@@ -5,7 +5,6 @@
 #include "PalmTiny.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -18,8 +17,8 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarCafe(TEXT("palm.CafeLights"), 1, TEXT("1 = bulbs under the open umbrellas and candles on the tables of the terraces. 0 = none."));
-TAutoConsoleVariable<int32> CVarCafeLights(TEXT("palm.CafeLights.Lights"), 3, TEXT("How many of the nearest umbrellas light the table and the guests below them, 0 to 4. The bulbs of the others only shine."));
-TAutoConsoleVariable<float> CVarCafePower(TEXT("palm.CafeLights.Power"), 10.f, TEXT("How strong each of those lights is, in candelas."));
+TAutoConsoleVariable<int32> CVarCafePools(TEXT("palm.CafeLights.Pools"), 8, TEXT("Below how many of the nearest umbrellas a soft patch of light lies on the ground at night, 0 to 12. They are cards, not lamps."));
+TAutoConsoleVariable<float> CVarCafePool(TEXT("palm.CafeLights.Pool"), .14f, TEXT("How bright those patches are."));
 
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 30: an open umbrella with eight corners, 163 cm from its pole to a corner and 245 high there. Role 31: a table.
@@ -117,7 +116,8 @@ void UPalmCafeLights::Clear()
     Flame = nullptr;
     for (FSpot& Spot : Spots) { Spot.Part = nullptr; Spot.Index = INDEX_NONE; Spot.bGone = false; }
     Shown = FlameShown = -1.f;
-    Lit.Reset();
+    Pools.Reset();
+    PoolGlows.Reset();
     Best.Reset();
     ChooseAt = 0.;
     Next = 0;
@@ -254,8 +254,8 @@ void UPalmCafeLights::Shine()
     }
 }
 
-// The nearest umbrellas before the camera, not two side by side: one lamp under each, dim and without a shadow.
-void UPalmCafeLights::Lights(float DeltaSeconds, double Now)
+// The nearest umbrellas before the camera: what their bulbs throw on the ground, as a card that lies there.
+void UPalmCafeLights::Light(float DeltaSeconds, double Now)
 {
     const UWorld* const World = GetWorld();
     const APlayerController* const PC = World->GetFirstPlayerController();
@@ -265,9 +265,9 @@ void UPalmCafeLights::Lights(float DeltaSeconds, double Now)
     {
         ChooseAt = Now + .3;
         Best.Reset();
-        // Where the frames come late one has to do, until it is well again.
+        // Where the frames come late a few have to do, until it is well again.
         bFew = PalmCity::Now(World).Late > (bFew ? .08f : .2f);
-        const int32 Asked = FMath::Clamp(CVarCafeLights.GetValueOnGameThread(), 0, 4), Many = Dark <= 0.f ? 0 : bFew ? FMath::Min(Asked, 1) : Asked;
+        const int32 Asked = FMath::Clamp(CVarCafePools.GetValueOnGameThread(), 0, 12), Many = Dark <= 0.f ? 0 : bFew ? (Asked + 1) / 2 : Asked;
         const FVector Near = PC->PlayerCameraManager->GetCameraLocation() + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 900.;
         for (int32 Turn = 0; Turn < Many; ++Turn)
         {
@@ -279,56 +279,65 @@ void UPalmCafeLights::Lights(float DeltaSeconds, double Now)
                 if (Spot.bTable || Spot.bGone || Spot.Index == INDEX_NONE) continue;
                 const FVector At = Spot.At.GetLocation();
                 double D = FVector::DistSquared(At, Near);
-                if (D >= Off || Best.ContainsByPredicate([&](int32 Has) { return FVector::DistSquared(Spots[Has].At.GetLocation(), At) < FMath::Square(430.); })) continue;
+                if (D >= Off || Best.Contains(I)) continue;
                 // One that is lit stays so until another is a good deal nearer.
-                if (!Lit.ContainsByPredicate([I](const FLight& L) { return L.Spot == I; })) D *= 1.35;
+                if (!Pools.ContainsByPredicate([I](const FPool& L) { return L.Spot == I; })) D *= 1.35;
                 if (D < Off) { Off = D; First = I; }
             }
             if (First == INDEX_NONE) break;
             Best.Add(First);
         }
     }
-    if (Lit.Num() < Best.Num())
+    if (Pools.Num() < Best.Num())
     {
-        UPointLightComponent* const Part = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
-        Holder->AddInstanceComponent(Part);
-        Part->SetMobility(EComponentMobility::Movable);
-        Part->SetupAttachment(Holder->GetRootComponent());
-        Part->SetIntensityUnits(ELightUnits::Candelas);
-        Part->SetIntensity(0.f);
-        Part->SetAttenuationRadius(520.f);
-        Part->SetSourceRadius(35.f);
-        Part->SetSpecularScale(.4f);
-        Part->SetCastShadows(false);
-        Part->bAffectGlobalIllumination = false;
-        Part->MaxDrawDistance = 5500.f;
-        Part->MaxDistanceFadeRange = 1500.f;
-        Part->SetVisibility(false);
-        Part->RegisterComponent();
-        Lit.Add({Part});
+        UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+        UMaterialInterface* const Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
+        UStaticMeshComponent* const Part = Plane && Base ? NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient) : nullptr;
+        if (Part)
+        {
+            Holder->AddInstanceComponent(Part);
+            Part->SetMobility(EComponentMobility::Movable);
+            Part->SetStaticMesh(Plane);
+            Part->SetMaterial(0, PoolGlows.Add_GetRef(UMaterialInstanceDynamic::Create(Base, this)));
+            Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Part->SetGenerateOverlapEvents(false);
+            Part->SetCanEverAffectNavigation(false);
+            Part->SetCastShadow(false);
+            Part->SetVisibleInRayTracing(false);
+            Part->bAffectDistanceFieldLighting = false;
+            Part->bAffectDynamicIndirectLighting = false;
+            Part->SetupAttachment(Holder->GetRootComponent());
+            Part->SetVisibility(false);
+            Part->RegisterComponent();
+            Pools.Add({Part});
+        }
     }
-    const FLinearColor Colours[Tints] = {{1.f, .64f, .34f}, {1.f, .50f, .52f}, {1.f, .58f, .26f}};
-    for (FLight& Each : Lit)
+    // Much tint and little glow: the heart of that paint is white by itself.
+    const FLinearColor Colours[Tints] = {{1.f, .56f, .22f}, {1.f, .40f, .42f}, {1.f, .50f, .16f}};
+    for (int32 I = 0; I < Pools.Num(); ++I)
     {
-        UPointLightComponent* const Part = Each.Part.Get();
-        if (!Part) continue;
+        FPool& Each = Pools[I];
+        UStaticMeshComponent* const Part = Each.Part.Get();
+        UMaterialInstanceDynamic* const Glow = PoolGlows.IsValidIndex(I) ? PoolGlows[I].Get() : nullptr;
+        if (!Part || !Glow) continue;
         const bool bStays = Each.Spot != INDEX_NONE && Best.Contains(Each.Spot);
         if (!bStays && Each.Level <= 0.f)
         {
             Each.Spot = INDEX_NONE;
             for (const int32 Want : Best)
-                if (!Lit.ContainsByPredicate([Want](const FLight& L) { return L.Spot == Want; })) { Each.Spot = Want; break; }
+                if (!Pools.ContainsByPredicate([Want](const FPool& L) { return L.Spot == Want; })) { Each.Spot = Want; break; }
             if (Each.Spot == INDEX_NONE) continue;
-            Part->SetWorldLocation(Spots[Each.Spot].At.TransformPosition(FVector(28., 0., 186.)));
-            Part->SetLightColor(Colours[TintOf(Spots[Each.Spot])]);
+            Part->SetWorldTransform(FTransform(FQuat::Identity, Spots[Each.Spot].At.GetLocation() + FVector(0., 0., 4.), FVector(5., 5., 1.)));
+            Glow->SetVectorParameterValue(TEXT("Tint"), Colours[TintOf(Spots[Each.Spot])] * 8.f);
             Part->SetVisibility(true);
             Each.Level = .01f;
+            Each.Glow = -1.f;
         }
-        // A knocked-over one goes dark at once, the others slowly.
+        // Below a knocked-over one it is dark at once, the others fade.
         const bool bGone = Spots.IsValidIndex(Each.Spot) && Spots[Each.Spot].bGone;
         Each.Level = bGone ? 0.f : FMath::Clamp(Each.Level + (bStays ? 1.f : -1.f) * DeltaSeconds / .8f, 0.f, 1.f);
-        const float Want = CVarCafePower.GetValueOnGameThread() * Each.Level * Dark;
-        if (FMath::Abs(Part->Intensity - Want) > .02f || Each.Level <= 0.f) Part->SetIntensity(Want);
+        const float Want = FMath::Max(CVarCafePool.GetValueOnGameThread(), 0.f) * Each.Level * Dark / 8.f;
+        if (FMath::Abs(Want - Each.Glow) > .0002f) { Each.Glow = Want; Glow->SetScalarParameterValue(TEXT("Glow"), Want); }
         if (Each.Level > 0.f) continue;
         Part->SetVisibility(false);
         Each.Spot = INDEX_NONE;
@@ -362,7 +371,7 @@ void UPalmCafeLights::Tick(float DeltaSeconds)
     }
     if (Black.bNow || World->IsPaused()) return;
     Watch();
-    if (IsValid(Holder)) Lights(DeltaSeconds, Now);
+    if (IsValid(Holder)) Light(DeltaSeconds, Now);
     if (Now < ShineAt) return;
     ShineAt = Now + .08;
     Shine();

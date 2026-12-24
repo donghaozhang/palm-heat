@@ -27,8 +27,6 @@ struct FPalmBlow
     float Glass = 0.f;                              // by how much the glass there has given way
     float Wall = 0.f;                               // how far to each side it reaches what was struck: see Reach
     FLinearColor Paint = FLinearColor(.2f, .2f, .2f);
-    const AActor* Car = nullptr;
-    const AActor* Struck = nullptr;
 };
 
 /**

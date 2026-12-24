@@ -1,5 +1,9 @@
 #include "PalmClips.h"
 
+#include "AudioDevice.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerPlatformNonRealtime.h"
+#include "AudioThread.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -46,14 +50,36 @@ struct FClips
     FString Kept;                       // the file the player asked for, until it is whole
     double Began = 0., Until = 0., Ended = -1.e6, Written = -1.e6;
     double PausedAt = 0.;
+    double Mixed = 0.;
 
     bool Tick();
+    void Mix();
     static void Sweep(const FString& Where, int32 Room);
 };
 TUniquePtr<FClips> GState;
 
+/**
+ * With -NonRealtimeAudio, for a test that nobody is to hear, the engine mixes a thirtieth of a second of sound in every frame, however long the frame was: the
+ * sound of a film would run away from its pictures. Here a frame mixes as much as has gone by.
+ */
+void FClips::Mix()
+{
+    static const bool bSilent = FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio"));
+    const FAudioDeviceHandle Device = bSilent && GEngine ? GEngine->GetMainAudioDevice() : FAudioDeviceHandle();
+    if (!Device.IsValid() || !Device->IsNonRealtime()) return;
+    const double Now = FPlatformTime::Seconds(), Long = Mixed > 0. ? FMath::Min(Now - Mixed, 1.) : 0.;
+    if (Mixed <= 0.)
+        if (IConsoleVariable* const Every = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"))) Every->Set(0, ECVF_SetByCode);
+    Mixed = Now;
+    FAudioThread::RunCommandOnAudioThread([Device, Long]
+    {
+        static_cast<Audio::FMixerPlatformNonRealtime*>(static_cast<Audio::FMixerDevice*>(Device.GetAudioDevice())->GetAudioMixerPlatform())->RenderAudio(Long);
+    });
+}
+
 bool FClips::Tick()
 {
+    Mix();
     UGameViewportClient* Viewport = GEngine ? GEngine->GameViewport : nullptr;
     const TSharedPtr<SWindow> Window = Viewport && !GIsEditor ? Viewport->GetWindow() : nullptr;
     const bool bWant = Window && !IsEngineExitRequested() && ((GClips && bPlays) || bByName);
@@ -93,7 +119,7 @@ bool FClips::Tick()
     {
         if (FPaths::IsSamePath(Done.Path, Kept)) Kept.Reset();
         UE_LOG(LogPalmClips, Display, TEXT("PALM_CLIPS %s seconds=%.1f pictures=%d sound=%d mb=%.1f %s"), Done.bWell ? TEXT("wrote") : TEXT("lost"), Done.Seconds, Done.Pictures, Done.bSound ? 1 : 0, Done.Megabytes, *FPaths::GetCleanFilename(Done.Path));
-        if (Done.bWell && FPaths::IsSamePath(FPaths::GetPath(Done.Path), PalmClips::Folder())) 
+        if (Done.bWell && FPaths::IsSamePath(FPaths::GetPath(Done.Path), PalmClips::Folder()))
         {
             Written = Now;
             UE::Tasks::Launch(UE_SOURCE_LOCATION, [Where = PalmClips::Folder(), Room = GRoom] { Sweep(Where, Room); }, UE::Tasks::ETaskPriority::BackgroundLow);

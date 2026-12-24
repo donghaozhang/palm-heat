@@ -66,6 +66,8 @@ public:
     void Shut(int32 A, int32 B, double Until) { Closed.Add(Pair(A, B), Until); }
     /** A wall, a pane or a fence between the two, both as high as his belt, and no way past it within a step. People and cars do not count: they go. */
     bool Walled(const FVector& A, const FVector& B) const;
+    /** Nothing as wide as he is gets through there in a straight line: he does, with a turn. */
+    bool Tight(const FVector& A, const FVector& B) const;
     /** Is there a nook to run to from about here? */
     bool IsPlace(const FVector& At) const;
 
@@ -88,7 +90,8 @@ private:
     TMap<uint64, double> Closed;
     TWeakObjectPtr<const UWorld> World;
     EStage Stage = EStage::Empty;
-    int32 Slice = 0, Walls = 0;
+    int32 Slice = 0, Walls = 0, Built = 0, Tights = 0;      // short cuts into a wall; pieces of a path something was built over; narrow places
+    bool bLooks = false;
     float Reaches = 0.f;
     double Now = 0.;
 
@@ -96,6 +99,7 @@ private:
     void Place();
     void Link(int32 I);
     void Tie(int32 A, int32 B, float Long, float Costs);
+    void Dearer(int32 A, int32 B, float More);
     void Clear();
     void Put(int32 Node, float Costs, float Long, int32 From);
 };

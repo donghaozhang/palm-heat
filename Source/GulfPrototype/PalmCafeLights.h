@@ -29,7 +29,8 @@ public:
 
 private:
     struct FSearch { TWeakObjectPtr<ULevel> Level; int32 Next = 0; };
-    struct FSpot { TWeakObjectPtr<UStaticMeshComponent> On; FTransform At; TWeakObjectPtr<UInstancedStaticMeshComponent> Part; int32 Index = INDEX_NONE; bool bTable = false, bGone = false; };
+    struct FSpot { TWeakObjectPtr<UStaticMeshComponent> On; FTransform At, Hung; TWeakObjectPtr<UInstancedStaticMeshComponent> Part; int32 Index = INDEX_NONE; bool bTable = false, bGone = false; };       // At: of the umbrella or the table; Hung: of its light
+    static bool Stands(const FSpot& Spot);
     static constexpr int32 Tints = 3;
 
     void LevelAdded(ULevel* Level, UWorld* World);

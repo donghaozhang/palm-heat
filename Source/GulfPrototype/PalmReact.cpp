@@ -250,16 +250,16 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
         for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
         {
             APalmPed* const Ped = Cast<APalmPed>(Each.Get());
-            if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->bAsked) continue;
+            if (!Ped || Ped->IsHidden() || !Ped->IsAvailable()) continue;
             FMood& Mood = Moods.FindOrAdd(Ped);
             if (Now < Mood.DodgesAt) continue;
             const FVector P = Ped->GetActorLocation();
             const int32 Who = Ped->GetRosterIndex();
-            const double Sees = Who % 5 == 3 ? .5 : .95 + .08 * (Who % 4);         // seconds before it is there
+            const double Sees = Who % 5 == 3 ? .35 : .95 + .08 * (Who % 4);        // seconds before it is there
             for (const FComing& Car : Coming)
             {
                 const FVector2D To = FVector2D(P) - Car.Place, Right(-Car.Way.Y, Car.Way.X);
-                const double On = FVector2D::DotProduct(To, Car.Way) - Car.Half.X, Off = FVector2D::DotProduct(To, Right), Wide = Car.Half.Y + 75.;
+                const double On = FVector2D::DotProduct(To, Car.Way) - Car.Half.X, Off = FVector2D::DotProduct(To, Right), Wide = Car.Half.Y + (Ped->bAsked ? 10. : 75.);       // who waves for a lift lets the car come close
                 if (On < -80. || On > Car.Goes * Sees || FMath::Abs(Off) > Wide || FMath::Abs(P.Z - Car.Z) > 220.) continue;
 
                 // The side he is nearer to; from the middle, off the road.
@@ -280,7 +280,7 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
                 };
                 if (IsWall(Goal(Side)))
                 {
-                    if (IsWall(Goal(-Side))) break;
+                    if (FMath::Abs(Off) > Car.Half.Y + 36. || IsWall(Goal(-Side))) continue;       // it misses him where he is, or there is no room at all
                     Side = -Side;
                 }
                 Mood.DodgesAt = Now + 2.2;
@@ -288,15 +288,16 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
                 Ped->ReplyState = APalmPed::EReplyState::None;
                 Ped->bFollowing = false;
                 Ped->Phase = Ped->FacesFor = 0.f;
-                Ped->FleeLeft = FMath::Max(Ped->FleeLeft, 1.25f);
+                const bool bRuns = Ped->FleeLeft > .7f;         // from something else, and he goes on with it
+                Ped->FleeLeft = FMath::Max(Ped->FleeLeft, .7f);
                 Ped->ThinkTimer = .74f;
                 Ped->LastPosition = P;
-                Ped->Goal = Goal(Side);
+                Ped->Goal = bRuns ? P + (Goal(Side) - P).GetSafeNormal2D() * FMath::Min(Ped->FleeLeft * 500., 3500.) : Goal(Side);
                 UCharacterMovementComponent* const Legs = Ped->GetCharacterMovement();
                 Legs->MaxWalkSpeed = 500.f;
                 if (Legs->IsMovingOnGround()) Legs->Velocity = (Ped->Goal - P).GetSafeNormal2D() * 330.;
                 ++Went;
-                if (Car.Goes > 1100. && Went < 3) Ped->Scream(.05f + .2f * Went);
+                if (Car.Goes > 1100. && Went < 3 && !Ped->IsOfficer()) Ped->Scream(.05f + .2f * Went);
                 if (Car.Car->GetDriverCharacter() == &Hero && Now > WordAt) { WordAt = Now + 5.; Words.Add({Ped, Car.Car, Now + 1.7}); }
                 break;
             }

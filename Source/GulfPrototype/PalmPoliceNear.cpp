@@ -33,7 +33,10 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
+#include "PalmCityState.h"
+#include "PalmLightPlan.h"
 #include "PalmMap.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmMapBeach_Lanes.inl"
 
 namespace
@@ -542,6 +545,7 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
             if (!Law::On() || &V != Law::GLeft[bSwat ? 0 : 1].Get() || FVector::DistSquared2D(At, Him) > 6000. * 6000.) continue;
             V.Route.Reset(); V.NextStop = 0;
             FPalmPoliceCrew::Go(V);
+            RoundOver(V);
             if (bSwat) Join(&V); else { V.bPatrolUnit = true; Law::GCar = &V; }
             V.PoliceUpdate = 0.f; V.DrivePolice(0.f);
             UE_LOG(LogTemp, Display, TEXT("PALM_LAW back on the call unit=%s id=%s at (%.0f,%.0f) dist %.0f t=%.3f"), *V.GetName(), *V.ModelId, At.X, At.Y, FVector::Dist2D(At, Him), Now);
@@ -716,6 +720,7 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
         Unit->Speed = Roll; Unit->VerticalSpeed = 0.f; Unit->Throttle = Unit->Steering = 0.f;
         Unit->RoadWaypoint = FVector::ZeroVector;
         FPalmPoliceCrew::Go(*Unit);                 // where it stood the last time is over
+        RoundOver(*Unit);
         if (Law::On()) { Unit->Route.Reset(); Unit->NextStop = 0; }
         Unit->SetActorTickEnabled(true);
         UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR put unit=%s id=%s from (%.0f,%.0f) to (%.0f,%.0f) yaw %.0f dist %.0f road %.0f was %.0f seen=0 in_picture_points=%d pass=%d spots=%d tried=%d seen_spots=%d blocked=%d level %d him (%.0f,%.0f) in_car=%d cam (%.0f,%.0f,%.0f) cam_yaw %.0f fov %.0f frame %llu t=%.3f"),
@@ -890,6 +895,7 @@ void FPalmPoliceNear::Leave(APalmVehicle& V)
 {
     V.bPatrolUnit = V.bResponding = false; V.Throttle = V.Steering = 0.f; V.RoadWaypoint = FVector::ZeroVector;
     FPalmPoliceCrew::Go(V);
+    RoundOver(V);
     V.Route.Reset(); V.NextStop = 0; V.TrafficSpeed = 680.f;
     const FVector Here = V.GetActorLocation(), Fwd = V.GetActorForwardVector();
     const FVector2D Heading(Fwd.X, Fwd.Y);
@@ -1210,6 +1216,90 @@ bool FPalmPoliceNear::LaneAlong(const FVector& Here, const FVector& Heading, FVe
     return true;
 }
 
+bool FPalmPoliceNear::AtRed(const APalmVehicle& W)
+{
+    if (!ClipPolice::GLive || !PalmBeachTraffic::Active() || FMath::Abs(W.Speed) > 500.f) return false;
+    const FVector Here = W.GetActorLocation(), Fwd = W.GetActorForwardVector().GetSafeNormal2D(), Right(-Fwd.Y, Fwd.X, 0.);
+    double Nearest = 7000.;
+    bool bLights = false;
+    for (int32 J = 0; J < PalmMapBeach::JunctionCount; ++J)
+    {
+        if (PalmBeachTraffic::IsBend(J)) continue;
+        const FVector To = PalmBeachTraffic::JunctionCentre(J) - Here;
+        const double On = To | Fwd;
+        if (On < PalmBeachTraffic::Reach(J) * .7 || On > Nearest || FMath::Abs(To | Right) > 700.) continue;
+        Nearest = On;
+        bLights = PalmBeachTraffic::HasLights(J);
+    }
+    return bLights && PalmLights::LightAt(PalmLights::FPlan(), PalmCity::Clock(W.GetWorld()), 0., FVector2D(Fwd)) != PalmLights::ELight::Green;
+}
+
+const APalmVehicle* FPalmPoliceNear::BeforeIt(const APalmVehicle& W, const APalmVehicle& Not)
+{
+    const APlayerController* const PC = W.GetWorld()->GetFirstPlayerController();
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    const FVector Here = W.GetActorLocation(), Way = W.GetActorForwardVector().GetSafeNormal2D(), Beside(-Way.Y, Way.X, 0.);
+    const APalmVehicle* Best = nullptr;
+    double Least = W.Hull->GetUnscaledBoxExtent().X + 700.;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(W.GetWorld()))
+    {
+        const APalmVehicle* const X = Each.Get();
+        if (!X || X == &W || X == &Not || X == Him || X->Kind != EPalmVehicleKind::Car || X->IsHidden() || FMath::Abs(X->Speed) > 150.f) continue;
+        const FVector To = X->GetActorLocation() - Here;
+        const double On = To | Way, Gap = On - X->Hull->GetUnscaledBoxExtent().X;
+        if (On < 100. || Gap > Least || FMath::Abs(To | Beside) > 160. || FMath::Abs(To.Z) > 250.) continue;
+        Least = Gap;
+        Best = X;
+    }
+    return Best;
+}
+
+namespace
+{
+TWeakObjectPtr<const APalmVehicle> GPalmPoliceCareOf;
+double GPalmPoliceCareUntil = 0.;
+}
+
+void FPalmPoliceNear::TakeCare(const APalmVehicle& V, double Seconds)
+{
+    GPalmPoliceCareOf = &V;
+    GPalmPoliceCareUntil = V.GetWorld()->GetTimeSeconds() + Seconds;
+}
+
+float FPalmPoliceNear::Careful(APalmVehicle& V, float Want)
+{
+    const UWorld* const World = V.GetWorld();
+    const double Left = World && GPalmPoliceCareOf.Get() == &V ? GPalmPoliceCareUntil - World->GetTimeSeconds() : 0.;
+    if (Left <= 0. || Left > 10.) return Want;
+    const FVector Here = V.GetActorLocation(), Fwd = V.GetActorForwardVector().GetSafeNormal2D(), Right(-Fwd.Y, Fwd.X, 0.), Mine = V.Hull->GetUnscaledBoxExtent();
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    // Those who have green come across there.
+    for (int32 J = 0; J < PalmMapBeach::JunctionCount && PalmBeachTraffic::Active(); ++J)
+    {
+        if (!PalmBeachTraffic::HasLights(J)) continue;
+        const FVector To = PalmBeachTraffic::JunctionCentre(J) - Here;
+        const double On = To | Fwd, Reach = PalmBeachTraffic::Reach(J);
+        if (On > -Reach * .8 && On < Reach + 1200. && FMath::Abs(To | Right) < 1200.) Want = FMath::Min(Want, 750.f);
+    }
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
+    {
+        const APalmVehicle* const W = Each.Get();
+        if (!W || W == &V || W == Him || W->Kind != EPalmVehicleKind::Car || W->IsHidden()) continue;
+        const FVector To = W->GetActorLocation() - Here, Its = W->Hull->GetUnscaledBoxExtent();
+        const double Ahead = To | Fwd, Side = To | Right, Wide = Mine.Y + Its.Y;
+        if (FMath::Abs(Ahead) > Mine.X + Its.X + 900. || FMath::Abs(Side) > Wide + 130. || FMath::Abs(To.Z) > 250.) continue;
+        Want = FMath::Min(Want, 1300.f);
+        if (FMath::Abs(Ahead) > Mine.X + Its.X + 40. || FMath::Abs(Side) < Wide * .5 || FMath::Abs(Side) > Wide + 70. || Side * V.Steering <= 0.) continue;
+        // Beside it: straight on until it is past, whatever lies ahead.
+        FVector Way = Fwd;
+        LaneAlong(Here, Fwd, Way);
+        const float Straight = FMath::Clamp(FMath::FindDeltaAngleDegrees(V.GetActorRotation().Yaw, Way.Rotation().Yaw) / 42.f, -1.f, 1.f);
+        V.Steering = Straight * Side > 0. ? 0.f : Straight;
+    }
+    return Want;
+}
+
 float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
 {
     if (bCars && !Swat(V)) Wish(V, Want);
@@ -1269,42 +1359,68 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
         if (Limit < Out) { Out = Limit; What = &W; SlowCar = FMath::Abs(Side) <= Wide && !bOwnTruck ? &W : nullptr; }
     }
 
-    if (bCars && !Swat(V))
+    // Past a slow car while it rolls. One that has come to a stand behind it is Round's (PalmPoliceRound.cpp), and as long as that is at it nothing here steers.
+    const bool bRows = MayBack();
+    if (bCars && !Swat(V) && !(bRows && GoesRound(V)))
     {
         static TWeakObjectPtr<const APalmVehicle> Passing;
         static TWeakObjectPtr<const APalmVehicle> PassingBy;
-        if (PassingBy.Get() != &V) { PassingBy = &V; Passing = nullptr; }
+        static TWeakObjectPtr<const APalmVehicle> Stood;            // the one before it that stands, and since when
+        static double StoodSince = 0., StuckSince = -1., NotUntil = 0.;
+        const double Clock = World->GetTimeSeconds();
+        if (PassingBy.Get() != &V) { PassingBy = &V; Passing = nullptr; Stood = nullptr; StuckSince = -1.; NotUntil = 0.; }
         const APalmVehicle* Round = Passing.Get();
         if (Round)
         {
             const float Ahead = float(FVector::DotProduct(Round->GetActorLocation() - Here, Fwd));
-            if ((Round->IsHidden() && !Wreck(*Round)) || Ahead < -float(Mine.X + Round->Hull->GetUnscaledBoxExtent().X + 200.) || Ahead > 4500.f) { Passing = nullptr; Round = nullptr; }
+            if ((Round->IsHidden() && !Wreck(*Round)) || Ahead < -float(Mine.X + Round->Hull->GetUnscaledBoxExtent().X + 200.) || Ahead > 4500.f)
+            {
+                Round = bRows && Ahead < 0.f && Ahead > -1500.f ? BeforeIt(*Round, V) : nullptr;       // a row is passed in one go
+                Passing = Round;
+            }
         }
         if (!Round && SlowCar && Out < Want - 150.f)
         {
-
             const float Room = float(FVector::DotProduct(SlowCar->GetActorLocation() - Here, Fwd)) - float(Mine.X + SlowCar->Hull->GetUnscaledBoxExtent().X);
             const float ItsPace = float(FVector::DotProduct(SlowCar->Road.Velocity, Fwd));
             const FVector2D Heading(Fwd.X, Fwd.Y);
             double Along = 0., Side = 0.;
             const int32 I = ClipPolice::NearestLane(Here, 700., 0., &Heading, Along, Side);
-            if (I >= 0 && (ClipPolice::Lane(I).Len - Along > 6000. || Wreck(*SlowCar)) && (Room >= Pace * 1.5f + 600.f || Pace <= ItsPace + 300.f)) Round = SlowCar;
+            // Who waits at the light, or has not moved for a second, is passed on the last stretch before the crossing as well: there he would keep it waiting.
+            if (Stood.Get() != SlowCar || FMath::Abs(SlowCar->Speed) > 60.f) { Stood = SlowCar; StoodSince = Clock; }
+            const bool bStands = bRows && !Wreck(*SlowCar) && (Clock - StoodSince >= 1. || AtRed(*SlowCar));
+            // Past those who stand it steers as below, and with that it gets clear of the last one from 3 m at a stand, 5 m at 10 m/s and 7.4 m at 15 m/s. With less than this Round goes back first.
+            const bool bRoom = bStands ? Room >= Pace * .5f + 420.f : Room >= Pace * 1.5f + 600.f || Pace <= ItsPace + 300.f;
+            if (I >= 0 && (ClipPolice::Lane(I).Len - Along > 6000. || Wreck(*SlowCar) || bStands) && bRoom && Clock >= NotUntil) Round = SlowCar;
         }
         if (Round)
         {
-
             FVector Way = Fwd, Beside = Right;
+            double ToEnd = 1.e9;
             if (Law::On())
             {
                 const FVector2D Heading(Fwd.X, Fwd.Y);
                 double LaneAlong = 0., LaneSide = 0.;
                 const int32 I = ClipPolice::NearestLane(Here, 700., 2600., &Heading, LaneAlong, LaneSide);
-                if (I >= 0) { const FVector2D D = ClipPolice::Lane(I).Dir; Way = FVector(D.X, D.Y, 0.); Beside = FVector(-D.Y, D.X, 0.); }
+                if (I >= 0) { const FVector2D D = ClipPolice::Lane(I).Dir; Way = FVector(D.X, D.Y, 0.); Beside = FVector(-D.Y, D.X, 0.); ToEnd = ClipPolice::Lane(I).Len - LaneAlong; }
             }
             const FVector To = Round->GetActorLocation() - Here;
             const FVector Its = Round->Hull->GetUnscaledBoxExtent();
             const float Ahead = float(FVector::DotProduct(To, Way)), Side = float(FVector::DotProduct(To, Beside));
-            const float Line = Side - (float(Mine.Y + Its.Y) + 75.f);
+            float Line = Side - (float(Mine.Y + Its.Y) + 75.f);
+            // All who stand in that row, and where it ends.
+            const bool bStill = bRows && !Wreck(*Round) && (FMath::Abs(Round->Speed) < 100.f || AtRed(*Round));
+            TArray<const APalmVehicle*, TInlineAllocator<8>> Row;
+            float End = Ahead + float(Its.X);
+            Row.Add(Round);
+            if (bStill)
+                for (const APalmVehicle* W = BeforeIt(*Round, V); W && Row.Num() < 8 && !Row.Contains(W); W = BeforeIt(*W, V))
+                {
+                    Row.Add(W);
+                    const FVector ToW = W->GetActorLocation() - Here, Box = W->Hull->GetUnscaledBoxExtent();
+                    End = FMath::Max(End, float(FVector::DotProduct(ToW, Way) + Box.X));
+                    Line = FMath::Min(Line, float(FVector::DotProduct(ToW, Beside) - Mine.Y - Box.Y) - 75.f);
+                }
             bool bComes = false;
             for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
             {
@@ -1313,19 +1429,55 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
                 if (&W == &V || &W == Round || &W == Pawn || W.Kind != EPalmVehicleKind::Car || W.IsHidden()) continue;
                 const FVector ToW = W.GetActorLocation() - Here;
                 const float AheadW = float(FVector::DotProduct(ToW, Way)), OffW = float(FVector::DotProduct(ToW, Beside)) - Line;
-                bComes = AheadW > -700.f && AheadW < Ahead + 3500.f && FMath::Abs(OffW) < float(Mine.Y + W.Hull->GetUnscaledBoxExtent().Y) + 25.f
-                    && float(FVector::DotProduct(W.Road.Velocity, Way)) < FMath::Max(300.f, Pace - 200.f);
+                const float GoesW = float(FVector::DotProduct(W.Road.Velocity, Way));
+                // Beside a row nobody may stand on its way, nor come from as far as it is still beside it then. Who waits on the other side of the crossing is not in its way.
+                const float Reaches = !bStill ? Ahead + 3500.f : GoesW < -100.f ? End + 3000.f : End + float(2. * Mine.X + W.Hull->GetUnscaledBoxExtent().X) + 150.f;
+                bComes = AheadW > -700.f && AheadW < Reaches && FMath::Abs(OffW) < float(Mine.Y + W.Hull->GetUnscaledBoxExtent().Y) + 25.f
+                    && GoesW < FMath::Max(300.f, Pace - 200.f);
             }
-            if (!bComes || Passing.Get() == Round)
+            if (bRows && bComes && !bStill && Passing.Get() == Round && !Wreck(*Round) && Ahead > 0.f && float(FVector::DotProduct(Round->Road.Velocity, Way)) > Pace - 100.f)
             {
+                // The light has changed: the row drives off, and somebody comes the other way. Back in behind it.
+                Passing = nullptr;
+                NotUntil = Clock + 1.5;
+                TakeCare(V, 2.);
+            }
+            else if (!bComes || Passing.Get() == Round)
+            {
+                if (bStill && Passing.Get() != Round && !Row.Contains(Passing.Get()))
+                    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROW passes unit=%s at=(%.0f,%.0f) first=%s row=%d room=%.0f own=%.0f red=%d t=%.2f"), *V.GetName(), Here.X, Here.Y, *Round->GetName(), Row.Num(),
+                        Ahead - float(Mine.X + Its.X), Pace, AtRed(*Round) ? 1 : 0, Clock);
                 Passing = Round;
-                const FVector Target = Here + Way * double(Wreck(*Round) ? FMath::Max(Ahead - float(Its.X), 400.f) : FMath::Max(Ahead + 700.f, 900.f)) + Beside * double(Line);
-                V.Steering = FMath::Clamp(FMath::FindDeltaAngleDegrees(V.GetActorRotation().Yaw, (Target - Here).Rotation().Yaw) / 42.f, -1.f, 1.f);
+                if (bStill)
+                {
+                    // Over there before its nose is at the last car of the row, and along the row then.
+                    const float Room = Ahead - float(Mine.X + Its.X);
+                    const float Look = Room > 0.f ? FMath::Clamp(Room * .5f + float(Mine.X) * .8f, 260.f, 700.f + Pace * .6f) : 650.f + Pace * .4f;
+                    const float Off = FMath::FindDeltaAngleDegrees(V.GetActorRotation().Yaw, (Way * double(Look) + Beside * double(Line)).Rotation().Yaw);
+                    V.Steering = FMath::Clamp(Off / (Pace < 600.f ? 22.f : 42.f), -1.f, 1.f);
+                    TakeCare(V, ToEnd < 6000. ? 4. : 1.);
+                }
+                else
+                {
+                    const FVector Target = Here + Way * double(Wreck(*Round) ? FMath::Max(Ahead - float(Its.X), 400.f) : FMath::Max(Ahead + 700.f, 900.f)) + Beside * double(Line);
+                    V.Steering = FMath::Clamp(FMath::FindDeltaAngleDegrees(V.GetActorRotation().Yaw, (Target - Here).Rotation().Yaw) / 42.f, -1.f, 1.f);
+                }
                 if (bComes) Out = FMath::Min(Out, FMath::Max(Pace - 300.f, 300.f));
-                else if (SlowCar == Round) Out = FMath::Min(OutMen, FMath::Max(Out, FMath::Min(Want, 300.f)));
+                else if (SlowCar && Row.Contains(SlowCar)) Out = FMath::Min(OutMen, FMath::Max(Out, FMath::Min(Want, 300.f)));
+                // It wants to and does not get on: then this is no way, and Round has to look for one.
+                if (!bRows || Out < 250.f || FMath::Abs(V.Speed) > 40.f) StuckSince = -1.;
+                else if (StuckSince < 0. || Clock < StuckSince) StuckSince = Clock;
+                else if (Clock - StuckSince > 1.2)
+                {
+                    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROW stuck unit=%s at=(%.0f,%.0f) by=%s t=%.2f"), *V.GetName(), Here.X, Here.Y, *Round->GetName(), Clock);
+                    Passing = nullptr;
+                    StuckSince = -1.;
+                    NotUntil = Clock + 4.;
+                }
             }
         }
     }
+    if (bCars && bRows && !Swat(V)) Out = Careful(V, Out);
     if (bCars) if (const APalmVehicle* const Stops = Cast<APalmVehicle>(What)) HeldBy(V, Stops);
     if (What)
     {

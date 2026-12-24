@@ -189,6 +189,7 @@ void UPalmCarLamps::Shown(const UWorld& World, const FVector& From, int32 MaxCar
             FPalmLampSpot Spot;
             Spot.At = Lamp->GetComponentLocation();
             Spot.bHead = Card < 2;
+            Spot.Which = Card;
             if (FVector::DotProduct(From - Spot.At, Spot.bHead ? Ahead : -Ahead) <= 0.) continue;
             Spot.GroundZ = float(Spot.At.Z - Lamp->GetRelativeLocation().Z);
             Spot.Car = Car.Vehicle;

@@ -218,6 +218,8 @@ void UPalmFare::Take(APalmPed& Ped)
     bHailed = false;
     GestureAt = 0.;
     Tries = 0;
+    const FVector P = Ped.GetActorLocation();
+    if (FromRoad(P, nullptr, &Waits) > 1500. || FVector::Dist2D(Waits, P) > 900.) Waits = P;
     Go(EStage::Waves);
 }
 
@@ -234,7 +236,9 @@ void UPalmFare::Look(const APalmVehicle& Ride)
         const double Ahead = FVector::DotProduct(To, Way), Beside = FVector::DotProduct(To, Right);
         if (Ahead < FMath::Max(3500., 3. * FMath::Abs(Ride.GetSignedSpeed())) || Ahead > 11000. || Beside < 150. || Beside > 1800. || FMath::Abs(To.Z) > 300.) continue;
         const double Cost = FMath::Abs(Ahead - 6000.) + 3. * Beside;
-        if (Cost < Least && FromRoad(P) < 1100.) { Least = Cost; Best = *It; }
+        // In a bend "ahead on the right" can be another street, or the other side of this one.
+        FVector Lane;
+        if (Cost < Least && FromRoad(P, &Lane) < 1100. && FVector::DotProduct(Lane, Way) > .9) { Least = Cost; Best = *It; }
     }
     if (!Best) return;
     Take(*Best);
@@ -271,13 +275,15 @@ void UPalmFare::Wave(APalmPed& Ped, float Dt)
     const APalmVehicle& Taxi = *Car;
     const FVector To = Taxi.GetActorLocation() - Ped.GetActorLocation();
     const double Far = To.Size2D(), Ahead = -FVector::DotProduct(To, Taxi.GetActorForwardVector());
+    // To the edge of the pavement first, unless the car is nearly there.
+    const bool bSteps = Now < Since + 7. && Far > 1400. && FVector::Dist2D(Waits, Ped.GetActorLocation()) > 110.;
     if (Ped.FleeLeft <= 0.f)
     {
-        Ped.Goal = Ped.GetActorLocation();
-        Ped.Phase = 1.f;
+        Ped.Goal = bSteps ? Waits : Ped.GetActorLocation();
+        Ped.Phase = bSteps ? 0.f : 1.f;
     }
-    Ped.SetActorRotation(FRotator(0., FMath::FixedTurn(Ped.GetActorRotation().Yaw, To.Rotation().Yaw, 230. * Dt), 0.));
-    if (Now >= GestureAt)
+    if (!bSteps) Ped.SetActorRotation(FRotator(0., FMath::FixedTurn(Ped.GetActorRotation().Yaw, To.Rotation().Yaw, 230. * Dt), 0.));
+    if (Now >= GestureAt && !bSteps)
     {
         GestureAt = Now + 2.6;
         Ped.Motion.Gesture(TEXT("Wave"));

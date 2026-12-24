@@ -154,8 +154,9 @@ void FPalmAutoCam::Home(APlayerController& PC)
 void FPalmAutoCam::Tick(APlayerController& PC, const AActor& Him, bool bDrives, bool bMay, float DeltaSeconds)
 {
     Clock += DeltaSeconds;
-    if (UPalmDirector::Follow(PC, Him, bDrives, bMay && CVarCamera.GetValueOnGameThread() != 0)) return Home(PC);
-    if (!bMay || CVarCamera.GetValueOnGameThread() == 0 || (Shot != EShot::Own && PC.GetViewTarget() != Camera.Get()))
+    const bool bPictures = CVarCamera.GetValueOnGameThread() != 0;
+    if (UPalmDirector::Follow(PC, Him, bDrives, bMay && bPictures, bPictures)) return Home(PC);
+    if (!bMay || !bPictures || (Shot != EShot::Own && PC.GetViewTarget() != Camera.Get()))
     {
         Back(PC);
         Until = FMath::Max(Until, Clock + 3.);

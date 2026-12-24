@@ -11,8 +11,10 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "PalmMap.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmWarm, Log, All);
 
@@ -33,6 +35,7 @@ struct FWarm
     TWeakObjectPtr<APostProcessVolume> Glass;
     TWeakObjectPtr<AActor> Lamps;
     int32 Frames = 0, Look = -1;
+    int32 Late = 0;             // packages that were read while he played and everything waited for them
     double Last = 0., Worst = 0., Spent = 0.;
     bool bDone = false;
 };
@@ -147,6 +150,16 @@ FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::ObjectSystemReady,
         Lens(*World, Cover);
         Textures(Cover > 0.f ? 0 : FMath::Clamp(CVarStream.GetValueOnGameThread(), 0, 1000));
     });
+#if !UE_BUILD_SHIPPING
+    // What still has to go into PalmPreload.
+    FCoreDelegates::OnSyncLoadPackage.AddLambda([](const FString& Name)
+    {
+        const UWorld* const World = Warm.World.Get();
+        if (!World || !Warm.bDone || Warm.Late >= 60 || UPalmMapStage::Cover(World) > 0.f || FindPackage(nullptr, *Name)) return;
+        ++Warm.Late;
+        UE_LOG(LogPalmWarm, Display, TEXT("PALM_WARM late package=%s t=%.1f"), *Name, World->GetTimeSeconds());
+    });
+#endif
     FWorldDelegates::OnWorldCleanup.AddLambda([](UWorld* World, bool, bool)
     {
         if (!World || World != Warm.World.Get()) return;

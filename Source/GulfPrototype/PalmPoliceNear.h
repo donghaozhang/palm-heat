@@ -43,6 +43,7 @@ struct FPalmPoliceNear
     static bool GoesRound(const APalmVehicle& V);                               // it is at it: nobody else steers meanwhile
     static void RoundOver(const APalmVehicle& V);                               // it has been put elsewhere, or its call is over: that way round is no more
     static void HoldTraffic(UWorld& World, float Seconds);                      // for a look at it: the cars of the traffic near him stand still
+    static bool Rows();                                                         // it does not wait behind those who stand at a light
     /** Slow, and before a light that is not green for it: it will stand there for a while. */
     static bool AtRed(const APalmVehicle& W);
     /** Who stands right before W in the same row, as at a light. Null: nobody. */

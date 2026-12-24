@@ -4,6 +4,7 @@
 namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmAction.h"
 #include "GulfCharacter.h"
+#include "PalmFear.h"
 #include "PalmMelee.h"
 #include "PalmPoliceDoor.h"
 #include "PalmPoliceFire.h"
@@ -109,7 +110,7 @@ void APalmPed::Resettle(const FVector& Place,const FVector& Way)
     SetActorLocationAndRotation(Place,Way.Rotation(),false,nullptr,ETeleportType::TeleportPhysics);
     GetCharacterMovement()->StopMovementImmediately();
     Home=LastPosition=Place; Along=Way;
-    Leg=0; FleeLeft=Contact=0.f; bFollowing=false;
+    Leg=0; FleeLeft=Contact=0.f; bFollowing=bScared=false;
     GetMesh()->SetComponentTickIntervalAndCooldown(0.f);        // he may come from afar, where a few poses a second do
     NextStop();
     Phase=0.f;
@@ -118,6 +119,7 @@ void APalmPed::Resettle(const FVector& Place,const FVector& Way)
 void APalmPed::Alarm(const FVector& Location)
 {
     if (!IsAvailable() || IsOfficer()) return;
+    if (UPalmFear* const Fear=UPalmFear::IsOn()?UPalmFear::Of(GetWorld()):nullptr; Fear && Fear->Chase(*this,Location)) return;
     ReplyState = EReplyState::None;
     FVector Away=(GetActorLocation()-Location).GetSafeNormal2D();
     if (Away.IsNearlyZero()) Away=Along;
@@ -152,6 +154,11 @@ void APalmPed::Speak(AGulfCharacter* Hero,bool bFriendly)
         PalmAction::Sound(Hero,TEXT("hero_taunt"),.6f);
         if (IsOfficer()) Hero->ReportCrime(8.f); else Alarm(Hero->GetActorLocation());
         Hero->Feedback(ContextLabel()+TEXT(": Cool it!")); return;
+    }
+    if (bScared)        // he has other things on his mind
+    {
+        Hero->Feedback(ContextLabel()+(Hero->GetEquippedSlot()>0?TEXT(": Please, don't hurt me!"):TEXT(": Did you hear that? Get out of here!")),3.f);
+        return;
     }
     Phase=4.5f; Goal=GetActorLocation();
 
@@ -249,7 +256,7 @@ void APalmPed::Decide(float Step)
 
     PalmPoseRate::Note(*this, Outfit, Dist, bSits, Motion.IsGesturing(), bChasing || bFollowing || FleeLeft > 0.f || ReplyState != EReplyState::None);
     FPalmCrowdPort::Detail(*this, Dist);
-    if (bAsked) { LastPosition=P; return; }
+    if (bAsked || (bScared && !bChasing)) { LastPosition=P; return; }
     if (bTaken && FleeLeft <= 0.f && ReplyState == EReplyState::None && !bFollowing && !bChasing) { LastPosition=P; return; }
     const int32 Level=Hero->GetWantedLevel();
     const bool Respond=IsOfficer() && Level>0 && (Role!=EPalmRole::Swat || Level>=4) && !Hero->IsDead();

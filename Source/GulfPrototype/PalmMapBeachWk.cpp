@@ -884,11 +884,23 @@ bool PalmBeachWalk::StripPoint(const FVector& Round, double Least, double Most, 
     return Seen > 0;
 }
 
-int32 PalmBeachWalk::StripCount() { return GActive ? int32(UE_ARRAY_COUNT(Strips)) : 0; }
+int32 PalmBeachWalk::StripCount() { return GActive ? int32(UE_ARRAY_COUNT(Strips) + UE_ARRAY_COUNT(Marks)) : 0; }
 
-bool PalmBeachWalk::Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf)
+bool PalmBeachWalk::Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf, bool& bOutSand)
 {
-    if (Which < 0 || Which >= int32(UE_ARRAY_COUNT(Strips))) return false;
+    const int32 OnSand = Which - int32(UE_ARRAY_COUNT(Strips));
+    bOutSand = OnSand >= 0;
+    if (Which < 0 || OnSand >= int32(UE_ARRAY_COUNT(Marks))) return false;
+    if (bOutSand)
+    {
+        const FMark& M = Marks[OnSand];
+        if (M.Kind != KindFor(EPalmRole::Beachgoer)) return false;
+        const FVector Way = FRotator(0.f, M.Yaw, 0.f).Vector();
+        OutFrom = FVector(M.X, M.Y, M.Z) - Way * 220.;
+        OutTo = FVector(M.X, M.Y, M.Z) + Way * 280.;
+        OutHalf = 60.f;
+        return true;
+    }
     const FWalkStrip& S = Strips[Which];
     OutFrom = FVector(S.X0, S.Y0, S.Z0);
     OutTo = FVector(S.X1, S.Y1, S.Z1);
@@ -911,7 +923,11 @@ bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector
         const FVector2D A(S.X0, S.Y0), B(S.X1, S.Y1), P(Ground);
         if (FMath::Abs(S.Z0 - Ground.Z) < 200. && FVector2D::Distance(FMath::ClosestPointOnSegment2D(P, A, B), P) < 130.) Free = FMath::Max(Free, FMath::Min3(2000., FVector2D::Distance(A, P) - 40., FVector2D::Distance(B, P) - 40.));
     }
-    if (Free < 450.) return false;
+    bool bSand = false;
+    for (const FMark& M : Marks) bSand |= M.Kind == KindFor(EPalmRole::Beachgoer) && FVector::DistSquared2D(FVector(M.X, M.Y, 0.), Ground) < FMath::Square(400.);
+    const EPalmRole Role = bSand ? EPalmRole::Beachgoer : EPalmRole::Resident;
+    if (bSand) Free = ExtentFor(Role, 0);
+    else if (Free < 450.) return false;
     // Rather who is farthest away; two of them are looked at.
     FKnown* Who = nullptr;
     double Least = 1.e12;
@@ -922,7 +938,7 @@ bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector
         for (FKnown& K : GKnown)
         {
             const APalmPed* const Ped = K.Ped.Get();
-            if (!Ped || K.Role != EPalmRole::Resident || !Ped->MayAsk()) continue;
+            if (!Ped || K.Role != Role || !Ped->MayAsk()) continue;
             const double Far = FVector::DistSquared2D(Ped->GetActorLocation(), Eye);
             if (Far <= Most || Far >= Least || FVector::DistSquared2D(Ped->GetActorLocation(), Ground) < FMath::Square(4000.)) continue;
             Most = Far;
@@ -939,7 +955,8 @@ bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector
     Who->Home = Who->Last = Who->Prev = Place;
     Who->Along = Way;
     Who->Extent = float(Free);
-    Who->Kind = kStrollKind;
+    Who->Kind = bSand ? KindFor(Role) : kStrollKind;
+    if (bSand) Who->bOffSand = false;
     Ped->Resettle(Place, Way);
     ++GMoved;
     GLastMove = World->GetTimeSeconds();

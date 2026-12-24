@@ -9,6 +9,7 @@ public class PalmClips : ModuleRules
         PublicIncludePaths.Add(ModuleDirectory);        // the header lies beside the source
         PublicDependencyModuleNames.Add("Core");
         PrivateDependencyModuleNames.AddRange(new[] { "CoreUObject", "Engine", "RenderCore", "RHI", "Slate", "SlateCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "AudioMixer", "AudioMixerCore", "NonRealtimeAudioRenderer", "SignalProcessing" });     // sound without a loudspeaker
 
         if (target.Platform == UnrealTargetPlatform.Mac)
         {

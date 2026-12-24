@@ -144,7 +144,57 @@ void UPalmCarLamps::OnWorldBeginPlay(UWorld& InWorld)
 
 bool UPalmCarLamps::IsTickableWhenPaused() const
 {
-    return bOn && (bPauseWork || LampBeamMode() != ModeShown || (ModeShown != 0 && Serial != GLampSerial));
+    return bOn && (bPauseWork || ModeNow() != ModeShown || (ModeShown != 0 && Serial != GLampSerial));
+}
+
+float UPalmCarLamps::Share() const
+{
+    return Told < 0.f ? (bReferenceDay ? 0.f : 1.f) : Told;
+}
+
+int32 UPalmCarLamps::ModeNow() const
+{
+    return Told > 0.f && LampBeamMode() == 0 ? 3 : LampBeamMode();
+}
+
+void UPalmCarLamps::SetDark(UWorld& World, float Dark)
+{
+    if (UPalmCarLamps* Self = World.GetSubsystem<UPalmCarLamps>()) Self->Told = Dark < 0.f ? -1.f : Dark < .02f ? 0.f : FMath::Min(Dark, 1.f);
+}
+
+void UPalmCarLamps::Prepare(UWorld& World)
+{
+    UPalmCarLamps* Self = World.GetSubsystem<UPalmCarLamps>();
+    if (Self && Self->bOn && !Self->bWorldDone) Self->MarkWorld(World);
+}
+
+void UPalmCarLamps::Shown(const UWorld& World, const FVector& From, int32 MaxCars, TArray<FPalmLampSpot>& Out)
+{
+    Out.Reset();
+    const UPalmCarLamps* Self = World.GetSubsystem<UPalmCarLamps>();
+    if (!Self || !Self->bOn || Self->Share() <= 0.f) return;
+    TArray<TPair<double, int32>, TInlineAllocator<64>> Order;
+    for (int32 I = 0; I < Self->Cars.Num(); ++I)
+        if (const FCar& Car = Self->Cars[I]; Car.bLit && Car.Vehicle.IsValid())
+            if (const double Away = FVector::DistSquared(From, Car.Vehicle->GetActorLocation()); Away < FMath::Square(6000.)) Order.Emplace(Away, I);
+    Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+    for (int32 K = 0; K < FMath::Min(Order.Num(), MaxCars); ++K)
+    {
+        const FCar& Car = Self->Cars[Order[K].Value];
+        const FVector Ahead = Car.Vehicle->GetActorForwardVector();
+        for (int32 Card = 0; Card < 4; ++Card)
+        {
+            const UStaticMeshComponent* Lamp = Car.Card[Card].Get();
+            if (!Lamp) continue;
+            FPalmLampSpot Spot;
+            Spot.At = Lamp->GetComponentLocation();
+            Spot.bHead = Card < 2;
+            if (FVector::DotProduct(From - Spot.At, Spot.bHead ? Ahead : -Ahead) <= 0.) continue;
+            Spot.GroundZ = float(Spot.At.Z - Lamp->GetRelativeLocation().Z);
+            Spot.Car = Car.Vehicle;
+            Out.Add(Spot);
+        }
+    }
 }
 
 void UPalmCarLamps::Deinitialize()
@@ -384,10 +434,10 @@ void UPalmCarLamps::Make(APalmVehicle& V, FCar& Car)
 
 void UPalmCarLamps::Light(FCar& Car, bool bLit)
 {
-    const float Lens = bReferenceDay ? 0.f : LampNum(TEXT("LensGlow"), 24.f);
+    const float Part = Share(), Lens = Part <= 0.f ? 0.f : LampNum(TEXT("LensGlow"), 24.f);
     for (int32 I = 0; I < Car.Lenses.Num(); ++I)
     {
-        if (UMaterialInstanceDynamic* Copy = Car.Lenses[I].Get()) Copy->SetScalarParameterValue(TEXT("Lights"), bLit && Lens > 0.f ? Lens : Car.LensesWas[I]);
+        if (UMaterialInstanceDynamic* Copy = Car.Lenses[I].Get()) Copy->SetScalarParameterValue(TEXT("Lights"), bLit && Lens > 0.f ? FMath::Lerp(Car.LensesWas[I], Lens, Part) : Car.LensesWas[I]);
     }
     if (!bLit)
     {
@@ -449,9 +499,12 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const APawn* His = PC->GetPawn();
     const float Hold = LampNum(TEXT("HoldSeconds"), 20.f);
     const int32 MaxBeams = FMath::Clamp(int32(LampNum(TEXT("Beams"), 6.f)), 0, 64);
-    const bool bDay = FPalmBeachLook::IsReferenceDay(World);
-    const bool bAgain = Serial != GLampSerial || bDay != bReferenceDay;
+    const bool bDay = Told < 0.f && FPalmBeachLook::IsReferenceDay(World);
+    const float LensWas = LensShare;
     bReferenceDay = bDay;
+    const float Part = Share();
+    if (FMath::Abs(Part - LensShare) > .05f || (Part != LensShare && (Part == 0.f || Part == 1.f))) LensShare = Part;
+    const bool bAgain = Serial != GLampSerial || LensShare != LensWas;
     Serial = GLampSerial;
     TArray<TPair<double, int32>, TInlineAllocator<64>> Order;
     int32 Lit = 0;
@@ -475,7 +528,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
 
     const float Candelas = LampNum(TEXT("BeamCandelas"), 60000.f);
     const float HeadCard = LampNum(TEXT("HeadCard"), 60.f);
-    const float TailCard = bReferenceDay ? 0.f : LampNum(TEXT("TailCard"), 25.f);
+    const float TailCard = Part <= 0.f ? 0.f : LampNum(TEXT("TailCard"), 25.f) * Part;
     const float HeadSize = LampNum(TEXT("HeadCardSize"), 46.f), TailSize = LampNum(TEXT("TailCardSize"), 34.f);
     const float GrowFrom = FMath::Max(LampNum(TEXT("CardGrowFrom"), 2500.f), 1.f), GrowMax = FMath::Max(LampNum(TEXT("CardGrowMax"), 3.f), 1.f);
     const float CardFar = LampNum(TEXT("CardFar"), 40000.f);
@@ -514,7 +567,8 @@ void UPalmCarLamps::Tick(float DeltaTime)
         }
     }
 
-    const int32 Mode = LampBeamMode();
+    const int32 Mode = ModeNow();
+    const float DipShare = Told > 0.f ? Part : 1.f;
     if (Mode != 0 || ModeShown != 0 || DipNow != 0)
     {
         const TCHAR* UnitsKey = Mode == 3 ? TEXT("DipUnits3") : Mode == 2 ? TEXT("DipUnits2") : TEXT("DipUnits1");
@@ -566,12 +620,12 @@ void UPalmCarLamps::Tick(float DeltaTime)
             if (!Dip) continue;
             if (Mode != 0 && (Car.DipMode != Mode || bAgain) && (Target > 0.f || Car.DipGain > .004f)) DipNumbers(Car, Mode);
             Car.DipGain = FMath::FInterpConstantTo(Car.DipGain, Target, Step, 2.5f);
-            if (!FMath::IsNearlyEqual(Car.DipGain, Car.DipShown, .004f))
+            if (const float Gain = Car.DipGain * DipShare; !FMath::IsNearlyEqual(Gain, Car.DipShown, .004f))
             {
-                Car.DipShown = Car.DipGain;
-                const bool bShow = Car.DipGain > .004f && Car.DipUnits > 0.f;
+                Car.DipShown = Gain;
+                const bool bShow = Gain > .004f && Car.DipUnits > 0.f;
                 Dip->SetVisibility(bShow);
-                if (bShow) Dip->SetIntensity(Car.DipUnits * Car.DipGain);
+                if (bShow) Dip->SetIntensity(Car.DipUnits * Gain);
             }
             if (Car.DipGain > .004f) ++Dips;
             bMoving |= !FMath::IsNearlyEqual(Car.DipGain, Target, .004f);

@@ -24,6 +24,7 @@ enum class EPalmDuty : uint8
     Peek,           // beside it, to shoot
     Search,         // round the place where he was last seen
     Look,           // after a car that has got away
+    Flee,           // from a grenade
     Num
 };
 
@@ -33,6 +34,8 @@ enum class EPalmDuty : uint8
 //   palm.Squad 0         each runs straight at him, as before
 //   palm.Squad.Cover 0   no hiding and no reloading
 //   palm.Squad.Talk 0    no words, and they shoot at somebody who has put his gun away
+//   palm.Squad.Search 0  whoever has lost him stands round the place where he was, and sees him on every side (PalmSquadSearch.cpp)
+//   palm.Squad.Fear 0    neither grenades nor bullets impress them (PalmSquadFear.cpp)
 UCLASS()
 class GULFPROTOTYPE_API UPalmSquad : public UTickableWorldSubsystem
 {
@@ -53,6 +56,17 @@ public:
     const AActor* CoverOf(const APalmPed& Man) const;
     /** He has fallen, or somebody else tells him what to do now. */
     void Leave(APalmPed& Man);
+    /** He has been hit and still stands. */
+    void Hurt(APalmPed& Man);
+
+    /** While they search they see only what is before them. Whether he could be noticed by this one at all, asked before anybody looks for a wall in between; */
+    bool MayNotice(const APalmPed& Man, const AGulfCharacter& Hero, const FVector& Target) const;
+    /** and, once nothing is in between, whether this one is sure by now. */
+    bool Notices(APalmPed& Man, const AGulfCharacter& Hero, const FVector& Target, float Step);
+    /** The same for a car: so many degrees to each side. */
+    static bool InView(const FVector& From, const FVector& Ahead, const AGulfCharacter& Hero, const FVector& Target, double Wide);
+    static bool SearchOn();                     // palm.Squad.Search
+    static bool FearOn();                       // palm.Squad.Fear
 
     /** For a look at it: so many of the police stand before him, sixteen to twenty-four metres off, and he has so many stars. */
     void Try(int32 Number, int32 Stars, bool bSwat);
@@ -77,7 +91,21 @@ private:
         bool bAsks = false;                     // for a place: each frame looks at one for one of them
         int32 Asked = 0;                        // that many it has looked at
         TArray<FPalmCover> Covers;
+
+        // He searches.
+        int32 Place = INDEX_NONE;               // of Places
+        bool bVia = false;                      // first to where the player was: the straight way is walled up
+        FVector LooksAt = FVector::ZeroVector, Glimpse = FVector::ZeroVector;
+        double GlimpseUntil = 0., NoticedAt = -100.;
+        float Noticed = 0.f;                    // seconds he has seen somebody there
+
+        // He is afraid.
+        FVector FleesFrom = FVector::ZeroVector;
+        double FleesAt = 0., ShyUntil = 0., ShyNext = 0.;
+        bool bShy = false, bBacks = false;
     };
+    struct FPlace { FVector At = FVector::ZeroVector; bool bChecked = false, bDone = false, bCar = false; };        // where he might be
+    struct FGrenade { TWeakObjectPtr<AActor> Who; FVector From; double Since; uint32 Told; };
     TArray<FMan> Men;
     TWeakObjectPtr<AGulfCharacter> Player;
     TWeakObjectPtr<APalmPed> Taker;             // goes to arrest him
@@ -92,6 +120,12 @@ private:
     float Worst = 0.f, Spent = 0.f;
     int32 Frames = 0;
     bool bGivesUp = false, bSearched = false, bGuns = false, bGreeted = false;
+    TArray<FPlace> Places;
+    FVector GoesTo = FVector::ZeroVector;       // which way he went when they last saw him
+    double SearchedAt = 0.;
+    int32 Rings = 0;                            // so often they have begun a wider round
+    TArray<FGrenade> Grenades;
+    uint32 Heard = 0;                           // of the events of the city
     bool bManFell = false;                      // since the last frame: he has left them before they look round for him
 
     FMan* Find(const APalmPed& Man);
@@ -112,4 +146,15 @@ private:
     void Tell(FMan& M, AGulfCharacter& Hero, int32 Pose);
     void Call(EPalmLine Line, AGulfCharacter& Hero, const APalmPed* Not = nullptr);
     void Draw(const AGulfCharacter& Hero) const;
+    static bool IsOn();                    // palm.Squad
+    static float RunsAt(const APalmPed& Man);   // how fast he runs
+
+    void BeginSearch(const AGulfCharacter& Hero, double Now);
+    void CheckPlaces();
+    int32 PickPlace(const FMan& M) const;
+    void Search(FMan& M, AGulfCharacter& Hero, double Now);
+
+    void Listen(AGulfCharacter& Hero, double Now);
+    void Shy(FMan& M, double Seconds, double Now);
+    bool Fears(FMan& M, AGulfCharacter& Hero, double Now);
 };

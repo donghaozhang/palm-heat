@@ -46,6 +46,10 @@ public:
     void Blob(const FVector& Middle, const FVector& Half, int32 Sides, int32 Rings, EPalmInk Ink, float Light = 1.f, float Shine = .15f, int32 Slot = Solid);
     void Pipe(const FVector& From, const FVector& To, double R, EPalmInk Ink, float Light = 1.f, int32 Sides = 5, int32 Slot = Solid);
 
+    /** What stops a body, in the measure of the mesh: boxes along the wall, each as deep and as high as what stands there. From: the first face to look at. What hangs
+        higher than a head and what lies flat on the wall or the ground is left out. */
+    TArray<FBox> Solids(int32 From = 0) const;
+
 private:
     FVector3f Put(const FVector& At) const;
     float Lit(const FVector& Normal, float Light, float Shine, double Up) const;
@@ -60,6 +64,7 @@ struct FPalmCast
     int32 Tris = 0;
 
     static FPalmCast Of(const FPalmModel& Model);
-    /** On the game thread. Skins by slot. Whoever asks for it keeps it in a UPROPERTY; null when there is nothing in it. */
-    UStaticMesh* Mesh(UObject* Outer, TConstArrayView<UMaterialInterface*> Skins) const;
+    /** On the game thread. Skins by slot; Solids: what bodies bump into, if the part that shows it wants that. Whoever asks for it keeps it in a UPROPERTY; null when
+        there is nothing in it. */
+    UStaticMesh* Mesh(UObject* Outer, TConstArrayView<UMaterialInterface*> Skins, TConstArrayView<FBox> Solids = {}) const;
 };

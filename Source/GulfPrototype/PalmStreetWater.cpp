@@ -374,7 +374,7 @@ void UPalmStreetWater::Dry(const TCHAR* Why)
     Patches.Reset();
     Painting.Reset();
     Slope = nullptr;
-    Standing = Rings = 0.f;
+    Rings = 0.f;
     Amount = -1.f;
     UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER %s hung=%d fine=%d"), Why, Hung, Fined);
 }
@@ -608,14 +608,14 @@ void UPalmStreetWater::Ripple(UTexture2D* Slopes, float Strength)
 
 void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector& Ahead, float Rain, float Wet, bool bSpare, float DeltaTime)
 {
+    // The film comes with the wet. What stands comes with the time it rains, and leaves more slowly; it goes on while the switch is off, so that both ways show the same rain.
+    Standing = FMath::Clamp(Standing + (Rain > 0.f ? Rain / 45.f : -1.f / 70.f) * DeltaTime, 0.f, FMath::Clamp(Wet / .3f, 0.f, 1.f));
     const bool bWanted = CVarStreetWater.GetValueOnGameThread() != 0 && !bMissing && PalmBeachTraffic::Active();
     if (!bWanted) { Dry(TEXT("off")); return; }
     if (Rain <= 0.f && Wet <= 0.f) { Dry(TEXT("dry")); return; }
     if (!Begin(World)) return;
     bOn = true;
 
-    // The film comes with the wet. What stands comes with the time it rains, and leaves more slowly.
-    Standing = FMath::Clamp(Standing + (Rain > 0.f ? Rain / 45.f : -1.f / 70.f) * DeltaTime, 0.f, FMath::Min(Wet / .3f, 1.f));
     Calm = FMath::FInterpConstantTo(Calm, 1.f - FMath::Clamp(Rain, 0.f, 1.f), DeltaTime, .4f);
     Amount = Wet < .12f ? FMath::Lerp(-1.f, .1f, Wet / .12f) : .1f + 2.3f * (Wet - .12f) / .88f + 2.1f * Standing * FMath::Min(Wet * 1.5f, 1.f);
     Amount = (Amount + 1.f) * FMath::Clamp(CVarStreetWaterMuch.GetValueOnGameThread(), 0.f, 2.f) - 1.f;

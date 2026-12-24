@@ -96,6 +96,11 @@ bool UPalmStreetSounds::Has(const TCHAR* Name) const { return UPalmSound::Take(t
 
 void UPalmStreetSounds::Soon(const TCHAR* Name, const FVector& At, float Volume, float Pitch, double In)
 {
+    Soon(Name, At, Volume, Pitch, In, UPalmSound::ReachNum);
+}
+
+void UPalmStreetSounds::Soon(const TCHAR* Name, const FVector& At, float Volume, float Pitch, double In, UPalmSound::EReach Reach)
+{
     if (Later.Num() >= 16) return;
     FSoon& New = Later.AddDefaulted_GetRef();
     New.Due = GetWorld()->GetTimeSeconds() + In;
@@ -103,6 +108,7 @@ void UPalmStreetSounds::Soon(const TCHAR* Name, const FVector& At, float Volume,
     New.At = At;
     New.Volume = Volume * PalmSettings::Ambience();
     New.Pitch = Pitch;
+    New.Reach = Reach;
 }
 
 // A place behind the camera or beside it, where nobody looks for what made the sound.
@@ -172,6 +178,11 @@ void UPalmStreetSounds::Thunder(double Time)
 // The nearest cars that stand there with nobody in them.
 void UPalmStreetSounds::Wake(const FVector& Where, double Within, int32 Most)
 {
+    Wake(Where, Within, Most, false);
+}
+
+void UPalmStreetSounds::Wake(const FVector& Where, double Within, int32 Most, bool bStruck)
+{
     const double Time = GetWorld()->GetTimeSeconds();
     if (Time - WokeAt < 4. || FVector::DistSquared(Where, Ear) > FMath::Square(16000.)) return;
     for (FAlarm& Each : Ringing)
@@ -183,10 +194,12 @@ void UPalmStreetSounds::Wake(const FVector& Where, double Within, int32 Most)
         for (const TWeakObjectPtr<APalmVehicle>& One : UPalmRoster::Cars(GetWorld()))
         {
             APalmVehicle* const Car = One.Get();
-            if (!Car || Car->IsHidden() || Car->GetVehicleKind() != EPalmVehicleKind::Car || Car->IsInTraffic() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 1.f) continue;
+            if (!Car || Car->IsHidden() || Car->GetVehicleKind() != EPalmVehicleKind::Car || Car->IsInTraffic() || Car->GetDriverCharacter()) continue;
+            // One that was struck is already being pushed away when this hears of it.
+            if (!bStruck && Car->GetSpeedKmh() > 1.f) continue;
             const double Is = FVector::DistSquared(Car->GetActorLocation(), Where);
             // The police have no such alarm. Right beside the bang nothing is left that could ring.
-            if (Is < FMath::Square(450.) || Is >= Near || Ringing[0].Car == Car || Ringing[1].Car == Car || Car->GetDisplayName().Contains(TEXT("Polic")) || Car->GetDisplayName().Contains(TEXT("SWAT"))) continue;
+            if ((!bStruck && Is < FMath::Square(450.)) || Is >= Near || Ringing[0].Car == Car || Ringing[1].Car == Car || Car->GetDisplayName().Contains(TEXT("Polic")) || Car->GetDisplayName().Contains(TEXT("SWAT"))) continue;
             Near = Is;
             Best = Car;
         }
@@ -246,7 +259,7 @@ void UPalmStreetSounds::Bark(const FVector& Where, double Chance)
     const double Time = GetWorld()->GetTimeSeconds();
     if (Time - BarkedAt < 14. || FMath::FRand() > Chance || FVector::DistSquared(Where, Ear) > FMath::Square(18000.) || !Has(TEXT("street_dog"))) return;
     FVector At;
-    if (!There(4500., 7500., At)) return;
+    if (!There(2500., 4500., At)) return;
     BarkedAt = Time;
     const float Pitch = FMath::FRandRange(.88f, 1.1f);
     const double First = FMath::FRandRange(.8, 1.8);
@@ -264,7 +277,7 @@ void UPalmStreetSounds::Listen()
         else if (!bAlarms) return;
         else if (E.Kind == EPalmEvent::Blast) { Wake(E.Where, 3200., 2); Bark(E.Where, .8); }
         else if (E.Kind == EPalmEvent::Collapse) Wake(E.Where, 5000., 2);
-        else if (E.Kind == EPalmEvent::Crash) Wake(E.Where, 700., 1);
+        else if (E.Kind == EPalmEvent::Crash) Wake(E.Where, 700., 1, true);
         else if (E.Kind == EPalmEvent::Shot) Bark(E.Where, .12);
     });
 }
@@ -279,24 +292,24 @@ bool UPalmStreetSounds::Event(const FString& What)
     if (What == TEXT("horn"))
     {
         const TCHAR* const Name = Has(TEXT("street_horn")) ? TEXT("street_horn") : TEXT("car_horn_short");
-        if (bSea || !Has(Name) || !There(4500., 8500., At)) return false;
+        if (bSea || !Has(Name) || !There(2500., 4500., At)) return false;
         const float Pitch = FMath::FRandRange(.93f, 1.06f);
         Soon(Name, At, .42f, Pitch, 0.);
         if (FMath::FRand() < .35f) Soon(Name, At + FVector(300., 900., 0.), .34f, Pitch * 1.07f, FMath::FRandRange(1.2, 2.4));       // another one answers
     }
     else if (What == TEXT("dog"))
     {
-        if (bSea || !Has(TEXT("street_dog")) || !There(5000., 8000., At)) return false;
+        if (bSea || !Has(TEXT("street_dog")) || !There(2500., 4500., At)) return false;
         Soon(TEXT("street_dog"), At, .34f, FMath::FRandRange(.88f, 1.1f), 0.);
     }
     else if (What == TEXT("bell"))
     {
-        if (bSea || !Has(TEXT("street_bell")) || !There(1800., 3200., At)) return false;
+        if (bSea || !Has(TEXT("street_bell")) || !There(1000., 1800., At)) return false;
         Soon(TEXT("street_bell"), At, .30f, FMath::FRandRange(.95f, 1.08f), 0.);
     }
     else if (What == TEXT("bus"))
     {
-        if (bSea || bSand || !Has(TEXT("street_bus")) || !There(5000., 7500., At)) return false;
+        if (bSea || bSand || !Has(TEXT("street_bus")) || !There(2500., 4000., At)) return false;
         Soon(TEXT("street_bus"), At, .5f, FMath::FRandRange(.92f, 1.02f), 0.);
     }
     else if (What == TEXT("laugh"))
@@ -315,7 +328,7 @@ bool UPalmStreetSounds::Event(const FString& What)
         }
         if (!Who || Num < 3) return false;
         At = Who->GetActorLocation() + FVector(0., 0., 60.);
-        Soon(TEXT("street_laugh"), At, .40f, FMath::FRandRange(.94f, 1.05f), 0.);
+        Soon(TEXT("street_laugh"), At, .40f, FMath::FRandRange(.94f, 1.05f), 0., UPalmSound::Street);
     }
     else if (What == TEXT("boat"))
     {
@@ -332,11 +345,11 @@ bool UPalmStreetSounds::Event(const FString& What)
     }
     else if (What == TEXT("game"))
     {
-        if (!bSand || !Has(TEXT("volleyball_hit")) || !There(3500., 5500., At)) return false;
+        if (!bSand || !Has(TEXT("volleyball_hit")) || !There(2500., 4000., At)) return false;
         double In = 0.;
         const int32 Hits = 3 + FMath::RandHelper(4);
         for (int32 I = 0; I < Hits; ++I, In += FMath::FRandRange(.8, 1.5)) Soon(TEXT("volleyball_hit"), At + FVector(0., I % 2 ? 500. : -500., 0.), 1.f, FMath::FRandRange(.94f, 1.06f), In);
-        Soon(TEXT("crowd_cheer"), At, .4f, 1.f, In + .3);
+        Soon(TEXT("crowd_cheer"), At, .4f, 1.f, In + .3, UPalmSound::Street);
     }
     else if (What == TEXT("alarm")) { WokeAt = -100.; Wake(Ear, 6000., 1); return Ringing[0].Until > Time || Ringing[1].Until > Time; }
     else return false;
@@ -388,7 +401,7 @@ void UPalmStreetSounds::Tick(float Dt)
         {
             const FSoon One = Later[I];
             Later.RemoveAtSwap(I);
-            UPalmSound::Play(this, One.Name, One.At, One.Volume, One.Pitch);
+            UPalmSound::Play(this, One.Name, One.At, One.Volume, One.Pitch, One.Reach);
         }
     if (PalmMapBeachMM::On(this)) Chance(Time);
 }

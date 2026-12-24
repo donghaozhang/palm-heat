@@ -7,6 +7,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCitySound.h"
 #include "PalmCityState.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
@@ -146,8 +147,8 @@ void UPalmCarSound::TuneOwn(float Dt)
 
     const FEngine& E = EngineOf(*V, V->ModelId, V->Road.MassKg);
     const float Hz = FMath::Lerp(E.Idle, E.Red, Gears.Turn(*V, E.bGears, Dt));
-    // Louder with the foot down, and off the gas for the moment of a gear change.
-    const float Level = Running * OwnLevel * (Gears.Since < .16f ? .6f : FMath::Lerp(.65f, 1.f, FMath::Min(1.f, FMath::Abs(V->Road.Power))));
+    // Louder with the foot down, and off the gas for the moment of a gear change. As much louder as the streets are now, or one drives and hears only them.
+    const float Level = Running * OwnLevel * UPalmCitySound::Lift() * (Gears.Since < .16f ? .6f : FMath::Lerp(.65f, 1.f, FMath::Min(1.f, FMath::Abs(V->Road.Power))));
     for (int32 I = 0; I < E.Takes.Num(); ++I)
     {
         const FTake& T = E.Takes[I];

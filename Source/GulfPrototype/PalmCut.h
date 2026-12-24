@@ -26,6 +26,8 @@ double FlowOf(const PalmShots::FSubject& Him, const FVector& Eye, const FVector&
 float Tension(const UWorld& World, const PalmShots::FSubject& Him, int32 Stars);
 /** So many seconds for a picture of that size. */
 float Length(int32 Size, float Tense);
+/** After dark: how much burns in a picture with him there, 0 nothing, 1 enough of it; and 1 by day. */
+float Lights(const PalmShots::FShot& Shot, const PalmShots::FSubject& Him, const FVector& Then, double Yaw, double* OutDown = nullptr);
 
 /** As PalmShots::Offer, by the rules above; the likeliest first. */
 void Offer(PalmShots::FPlan& Plan, const PalmShots::FSubject& Him, const PalmShots::FBefore& Before, PalmCut::EScene Scene, const TCHAR* Why, double Lead, PalmShots::EKind Only);
@@ -37,6 +39,7 @@ struct FTally
 {
     int32 Shots = 0, Crossed = 0, Alike = 0, Jumps = 0, Reasons = 0;    // he went the other way all at once; three of one size; nearly the same place; cut for something that happened
     double Film = 0., Own = 0., Hidden = 0., Crowded = 0.;              // seconds: of film, of his own view between, with something before him, with something right before the lens
+    double Black = 0.;                                                  // of film after dark in which hardly a lamp burns
 
     void Cut(bool bCrossed, bool bAlike, bool bJump, const TCHAR* Why);
     /** Once in a while, and when it is over. */

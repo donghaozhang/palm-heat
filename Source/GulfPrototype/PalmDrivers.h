@@ -71,6 +71,7 @@ private:
         FVector Dent = FVector::ZeroVector;     // where it is, in the car's own frame
         FVector WasAt = FVector::ZeroVector, WasHome = FVector::ZeroVector, WasAlong = FVector::ForwardVector;      // the one who stands in for them, before
         double CrashAt = 0., StoodAt = 0., NextWord = 0.;
+        double WalksUntil = 0.;                 // to his window; below zero: they are there, or stay where they are
         int32 Words = 0;
         float Health = 0.f;
     };

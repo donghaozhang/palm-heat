@@ -426,6 +426,7 @@ void UPalmWeather::Show(UWorld& World, float DeltaTime, bool bAtOnce)
     Mods.bHours = (Way & Finer) != 0;
     // The sun of the finer hours goes a longer way. A little rarer, it turns as often in a day as before.
     if (Mods.bHours) Mods.SunWait *= 1.25f;
+    Mods.bVeil = Mods.bHours && UPalmSkyGlow::Paints(&World);
     if (bAtOnce) UPalmEye::Blink(&World);
     const TConstArrayView<FHourKey> Hours = KeysOf(Way);
     const double Hour = OneDay(At);

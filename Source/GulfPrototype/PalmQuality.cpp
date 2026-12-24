@@ -23,22 +23,23 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The quality of the picture: -1 = as chosen in the settings, 0 = only what the project's files say, as before, 1 = saver, 2 = balanced, 3 = sharp."));
 TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
-TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 0, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although fewer pixels are drawn already, 0 to 3. 0 = none, only the pixels; so it stays until a measurement shows that the steps save anything."));
+TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 1, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although fewer pixels are drawn already, 0 to 3. 0 = none, only the pixels. The first step, the people a form coarser, is measured: .9 ms. The others are not sure enough yet to be on."));
 TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
 
 // What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing.
 // Not in here: r.MinScreenRadiusForLights, r.Lumen.Reflections.MaxRoughnessToTrace, r.Tonemapper.Sharpen and r.LensFlareQuality. The look of the hour sets those.
-// Relief: in balanced, the step at which its value of the saver is taken while the frames are late, what is seen least first. 0: never.
+// Relief: in balanced, the step at which its value of the saver is taken while the frames are late, what is measured best first. 0: never.
 struct FLine { const TCHAR* Name; const TCHAR* Saver; const TCHAR* Sharp; int32 Relief = 0; };
 constexpr FLine Lines[] = {
-    {TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), TEXT("2"), TEXT("8"), 2},
+    {TEXT("r.SkeletalMeshLODBias"), TEXT("1"), nullptr, 1},                              // everybody one form coarser, the hero too
+    {TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), TEXT("2"), TEXT("8")},
     {TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), TEXT("2"), TEXT("4")},
-    {TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("1"), nullptr, 2},
+    {TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("1"), nullptr},
     {TEXT("r.Shadow.Virtual.Clipmap.MinCameraViewportWidth"), nullptr, TEXT("1280")},
-    {TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"), TEXT("0"), nullptr, 3},     // the street in the shop windows
-    {TEXT("r.RayTracing.Culling.Radius"), TEXT("15000"), nullptr, 1},
-    {TEXT("r.RayTracing.Culling.Angle"), TEXT("2"), nullptr, 1},
-    {TEXT("r.Nanite.MaxPixelsPerEdge"), TEXT("2"), nullptr, 1},
+    {TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"), TEXT("0"), nullptr, 2},     // the street in the shop windows
+    {TEXT("r.RayTracing.Culling.Radius"), TEXT("15000"), nullptr, 3},
+    {TEXT("r.RayTracing.Culling.Angle"), TEXT("2"), nullptr, 3},
+    {TEXT("r.Nanite.MaxPixelsPerEdge"), TEXT("2"), nullptr, 3},
     {TEXT("grass.DensityScale"), TEXT("0.6"), nullptr},                                 // sows the grass anew
     {TEXT("palm.Map.Wind.Palms"), TEXT("40"), nullptr},                                 // metres; hands every palm in again
 };

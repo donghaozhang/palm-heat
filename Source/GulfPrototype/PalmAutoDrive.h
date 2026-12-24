@@ -38,6 +38,8 @@ private:
         double Long = 0.;
         TWeakObjectPtr<const AActor> Who;
         bool bPerson = false, bStands = false;
+        bool bOfficer = false;              // on foot, and after him
+        bool bAcross = false;               // it does not look the way he goes: no row to wait in
     };
 
     TArray<FVector2D> Way;                  // the line he follows, a point about every metre and a half
@@ -63,7 +65,10 @@ private:
     int32 Passed = 0;
     bool bRound = false;                                // swings out round something that stands there: slowly, until he is beside the line
     double Clock = 0., BackUntil = -1., HornAt = 0., FailedAt = -100.;
-    float Held = 0.f, Stuck = 0.f, LostFor = 0.f, Falls = 0.f, Hemmed = 0.f;
+    double LooksAt = 0., GivesTill = -1., GoesUntil = -1.;     // he lets others over the crossing until then; he has waited enough and drives
+    bool bAsks = false;                                 // backs if whoever stands close behind him makes room
+    double BackFor = 0.;
+    float Held = 0.f, Stuck = 0.f, LostFor = 0.f, Falls = 0.f, Hemmed = 0.f, GivesFor = 0.f;
     float BackSteer = 0.f;
     FVector2D BackFrom = FVector2D::ZeroVector;
     double BackLong = 0.;
@@ -89,7 +94,14 @@ private:
     /** The wheels stay on the road, so far to the side and for so long a way. */
     bool IsRoad(const APalmVehicle& Car, double Beside, double Long) const;
     /** From here to where the lane ends before the crossing; negative in the bend that leads into it. */
-    double ToCrossing() const;
+    double ToCrossing(const APalmVehicle& Car) const;
+    /** Somebody has the crossing before him, and drives across his line before he is through. */
+    bool GivesWay(const APalmVehicle& Car, double Speed) const;
+    /** So far along the line until there is room on his side again: behind the last of a row that stands there. */
+    double PastRow(const APalmVehicle& Car, double Past) const;
+    /** To the side of what stands there, for so long a way, where there is road and nobody on it. Nowhere: 0. */
+    double Beside(const APalmVehicle& Car, double Past, double Lasts) const;
     void Pass(const APalmVehicle& Car, const FAhead& First, double Speed, float DeltaSeconds, bool bHaste);
+    /** Whoever stands close behind him is asked for room first. */
     void Back(const APalmVehicle& Car, double Seconds, float Steer, double Long = UE_BIG_NUMBER);
 };

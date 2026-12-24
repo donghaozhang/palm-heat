@@ -102,7 +102,20 @@ int32 FPalmAutoDrive::Next(int32 Lane)
     {
         const int32 To2 = L.next[I];
         if (!IsLane(To2) || PalmMapBeach::Lanes[To2].exit) continue;        // out of town the road is closed
-        const float Cost = Been.FindRef(To2) + FMath::FRand() * .7f;
+        float Cost = Been.FindRef(To2) + FMath::FRand() * .7f;
+        if (bHurries)           // a long street, and not one full of cars
+        {
+            const FStreet S = StreetOf(To2);
+            int32 Cars = 0;
+            for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(HisWorld))
+                if (const APalmVehicle* const Other = Each.Get(); Other && !Other->IsHidden())
+                {
+                    const FVector2D D = FVector2D(Other->GetActorLocation()) - S.A;
+                    const double On = FVector2D::DotProduct(D, S.On);
+                    if (On > -600. && On < FMath::Min(S.Long, 9000.) && FMath::Abs(FVector2D::CrossProduct(S.On, D)) < 200.) ++Cars;
+                }
+            Cost = Been.FindRef(To2) * .35f + FMath::FRand() * .4f + float(Cars) * .45f - float(FMath::Min(S.Long, 20000.)) / 20000.f;
+        }
         if (Cost < Least) { Least = Cost; Best = To2; }
     }
     if (Best == INDEX_NONE) Best = IsLane(L.uturn) ? L.uturn : L.nextCount > 0 ? L.next[0] : INDEX_NONE;
@@ -354,9 +367,24 @@ bool FPalmAutoDrive::Behind(const APalmVehicle& Car, double Within) const
     return Car.GetWorld()->SweepSingleByChannel(Hit, Tail, Tail - Nose * Within, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(40.f), Query);
 }
 
+bool FPalmAutoDrive::IsWall(const APalmVehicle& Car, double Hand) const
+{
+    const FVector Nose = Car.GetActorForwardVector().GetSafeNormal2D(), Right(-Nose.Y, Nose.X, 0.);
+    const FVector From = Car.GetActorLocation() + Nose * (BoxOf(Car).X - 40.) + FVector(0., 0., 20.), To = From + (Nose * .8 + Right * (.6 * Hand)) * 520.;
+    FCollisionQueryParams Query(NAME_None, false, &Car);
+    for (int32 Look = 0; Look < 4; ++Look)
+    {
+        FHitResult Hit;
+        if (!Car.GetWorld()->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(55.f), Query)) return false;
+        if (!Cast<APalmVehicle>(Hit.GetActor()) && !Cast<ACharacter>(Hit.GetActor())) return true;
+        Query.AddIgnoredActor(Hit.GetActor());      // that one gives way
+    }
+    return false;
+}
+
 void FPalmAutoDrive::Back(const APalmVehicle& Car, double Seconds, float Steer, double Long)
 {
-    if (Clock > FailedAt + 25. || FVector2D::DistSquared(FVector2D(Car.GetActorLocation()), BackFrom) > FMath::Square(3000.)) Fails = 0;       // that was another jam
+    if (Clock > FailedAt + 25. || FVector2D::DistSquared(FVector2D(Car.GetActorLocation()), BackFrom) > FMath::Square(bHurries ? 1200. : 3000.)) Fails = 0;       // that was another jam
     FailedAt = Clock;
     ++Fails;
     Held = Stuck = 0.f;
@@ -365,6 +393,20 @@ void FPalmAutoDrive::Back(const APalmVehicle& Car, double Seconds, float Steer, 
     BackFrom = FVector2D(Car.GetActorLocation());
     BackLong = Long;
     bAsks = Behind(Car, FMath::Clamp(Long - 60., 60., 200.));
+    if (bAsks && bHurries)          // whoever is behind him does not make room for him: out past the corner of what stands before him, pushing it
+    {
+        bAsks = bTurns = false;
+        ShovesUntil = Clock + 2.2;
+        const auto Good = [this, &Car](double Hand)
+        {
+            if (IsWall(Car, Hand)) return -1.e6;
+            return FMath::Min(Ahead(Car, 330. * Hand, 1200., 500., false).Room, 1200.) - (IsRoad(Car, 330. * Hand, 900., 260.) ? 0. : 1000.) - (Fails > 1 && ShoveWas == float(Hand) ? 1500. : 0.);
+        };
+        ShoveSide = Good(-1.) >= Good(1.) ? -1.f : 1.f;
+        ShoveWas = ShoveSide;
+        ++Shoves;
+        return;
+    }
     if (!bAsks) BackUntil = Clock + Seconds;
 }
 
@@ -413,14 +455,14 @@ bool FPalmAutoDrive::IsStraight(double Long) const
     return false;
 }
 
-bool FPalmAutoDrive::IsRoad(const APalmVehicle& Car, double Beside, double Long) const
+bool FPalmAutoDrive::IsRoad(const APalmVehicle& Car, double Beside, double Long, double Over) const
 {
     const double Wheels = Beside + FMath::Sign(Beside) * BoxOf(Car).Y;
     for (int32 I = Here; I < Way.Num() && Far[I] - Far[Here] < Long; I += 2)
     {
         const FVector2D At = Way[I] + Side(I) * Wheels;
         double Out = 0.;
-        if (!PalmBeachTraffic::OnCarriageway(At.X, At.Y, &Out) && Out > 25.) return false;
+        if (!PalmBeachTraffic::OnCarriageway(At.X, At.Y, &Out) && Out > Over) return false;
     }
     return true;
 }
@@ -496,10 +538,12 @@ double FPalmAutoDrive::PastRow(const APalmVehicle& Car, double Past) const
 
 double FPalmAutoDrive::Beside(const APalmVehicle& Car, double Past, double Lasts) const
 {
-    for (const double To2 : {-170., -250., -330., -410., 170., 250.})
+    static const double Sides[] = {-170., -250., -330., -410., 170., 250., 330., 410., -490.};
+    for (int32 K = 0; K < (bHurries ? 9 : 6); ++K)
     {
-        if (!IsRoad(Car, To2, Past)) continue;
-        if (Ahead(Car, To2, Past, 500., false).Who.IsValid() || Ahead(Car, To2, Past + 1500., 500., true).Who.IsValid()) continue;
+        const double To2 = Sides[K];
+        if (!IsRoad(Car, To2, Past, bHurries ? 260. : 25.)) continue;
+        if (Ahead(Car, To2, Past, 500., false).Who.IsValid() || Ahead(Car, To2, Past + (bHurries ? 500. : 1500.), 500., true).Who.IsValid()) continue;
         if (To2 < -200. && !IsLeftFree(Car, To2, Past, Lasts)) continue;
         return To2;
     }
@@ -551,6 +595,8 @@ void FPalmAutoDrive::Pass(const APalmVehicle& Car, const FAhead& First, double S
 FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool bHaste, bool bStand, bool& bOutHorn)
 {
     bOutHorn = false;
+    bHurries = bHaste && bBold;
+    HisWorld = Car.GetWorld();
     Clock += DeltaSeconds;
     const FVector2D P(Car.GetActorLocation()), Nose = FVector2D(Car.GetActorForwardVector()).GetSafeNormal();
     const double V = Car.GetSignedSpeed();
@@ -614,7 +660,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     }
     const FAhead Now = Ahead(Car, Aside, FMath::Max(Within, Clear), V, false), Then = Ahead(Car, Aside, FMath::Min(Within, 3000.), V, true);
     // Before a car that stands across his way he leaves room to swing out. Officers who stand before the bumper to get at him are pushed aside, gently.
-    const auto Keeps = [bHaste](const FAhead& A) { return bHaste ? 90. : A.bPerson ? 320. : A.bAcross ? 500. : 260.; };
+    const auto Keeps = [this, bHaste](const FAhead& A) { return bHaste ? (!bHurries || A.bPerson || !A.bStands ? 90. : 420.) : A.bPerson ? 320. : A.bAcross ? 500. : 260.; };
     const auto Allows = [&](const FAhead& A)
     {
         const double To2 = FMath::Sqrt(FMath::Square(FMath::Max(0., A.Goes)) + 2. * Slow * FMath::Max(0., A.Room - Keeps(A)));
@@ -661,7 +707,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     const APalmVehicle* const First = Cast<APalmVehicle>(Seen.Who.Get());
     const bool bRow = First && First->IsInTraffic() && !Seen.bAcross;
     const float Patience = bHaste ? .6f : bRow && Before < 5000. ? 14.f : 4.f;
-    if (Seen.Who.IsValid() && Held > Patience && FMath::Abs(Seen.Goes) < 60. && Clock > BackUntil && !bAsks && !bLooks)
+    if (Seen.Who.IsValid() && Held > Patience && FMath::Abs(Seen.Goes) < 60. && Clock > BackUntil && Clock > ShovesUntil && !bAsks && !bLooks)
     {
         const double Past = PastRow(Car, Seen.Room + Seen.Long + Long * 2. + 500.);
         const bool bQueue = !bHaste && bRow && Before > 0. && Past > Before;         // it reaches to the crossing: there is no getting back in
@@ -706,7 +752,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     Aside = FMath::FInterpConstantTo(Aside, AsideTo, double(DeltaSeconds), bRound && FMath::Abs(V) < 280. ? 500. : FMath::Clamp(FMath::Abs(V) * .6, 60., 320.));
 
     // Pushes and does not get on: something he cannot see.
-    const bool bPushes = !bStand && !bAsks && Want >= 60. && FMath::Abs(V) < FMath::Min(130., Want * .5) && Clock > BackUntil;
+    const bool bPushes = !bStand && !bAsks && Want >= 60. && FMath::Abs(V) < FMath::Min(130., Want * .5) && Clock > BackUntil && Clock > ShovesUntil;
     Stuck = bPushes ? Stuck + DeltaSeconds : FMath::Max(0.f, Stuck - 2.f * DeltaSeconds);
 
     // Where to: a point on the line some way ahead, seen from the rear axle.
@@ -719,6 +765,8 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     const float Steer = float(FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Turn * Base)) / Lock, -1., 1.));
 
     if (Stuck > 1.8f) Back(Car, 1.5, Steer > 0.f ? -.6f : .6f);
+    if (Clock < ShovesUntil && (V > 700. || (V > 200. && Off * ShoveSide > 380.))) { ShovesUntil = Clock; if (FVector2D::Distance(P, BackFrom) > 400.) Fails = FMath::Max(0, Fails - 1); }
+    if (Clock < ShovesUntil) return FVector2D(ShoveSide * (Clock < ShovesUntil - .7 ? 1. : -.3), 1.);
     if (Clock < BackUntil)
     {
         if (const double Got = FVector2D::Distance(P, BackFrom); Got > BackLong || Behind(Car, 50. + V * V / 1000.))
@@ -750,7 +798,7 @@ bool FPalmAutoDrive::IsOnStraight() const
 FString FPalmAutoDrive::Say() const
 {
     const AActor* const Who = Seen.Who.Get();
-    return FString::Printf(TEXT("lane=%d want_kmh=%.0f room_m=%.1f who=%s aside_m=%.1f held=%.1f fails=%d turned=%d passed=%d%s stop_m=%.0f%s"), Of.IsValidIndex(Here) ? Of[Here] : -1, Wants * .036,
+    return FString::Printf(TEXT("lane=%d want_kmh=%.0f room_m=%.1f who=%s aside_m=%.1f held=%.1f fails=%d turned=%d passed=%d%s stop_m=%.0f%s shoves=%d"), Of.IsValidIndex(Here) ? Of[Here] : -1, Wants * .036,
         Who ? Seen.Room * .01 : -1., Who ? *Who->GetName() : TEXT("-"), Aside * .01, Held, Fails, Turned, Passed, bFalls ? TEXT("-") : Passing.IsValid() ? TEXT("+") : TEXT(""), StopFar >= 0. ? (StopFar - Far[Here]) * .01 : -1.,
-        bAsks ? TEXT(" asks") : Clock < GivesTill ? TEXT(" gives") : TEXT(""));
+        bAsks ? TEXT(" asks") : Clock < GivesTill ? TEXT(" gives") : TEXT(""), Shoves);
 }

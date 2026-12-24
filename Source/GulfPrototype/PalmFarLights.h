@@ -10,6 +10,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
+class UStaticMeshComponent;
 
 // The strings of small lights round the palms, as they look from further away. A bulb is four centimetres across: from some thirty metres on that is less than a
 // dot of the picture, the renderer leaves out turn after turn, and a street of lit palms was dark fifty metres ahead. So from there on a palm wears a ribbon of
@@ -32,6 +33,7 @@ private:
     struct FGlow { FLinearColor Colour; float Bright = 0.f; };                                                  // as the string has it
     struct FGroup { int32 Kind = 0, Glow = 0; double Low = 0., High = 0.; TArray<FTransform> At; };             // the palms of one kind and colour
     struct FPart { TWeakObjectPtr<UInstancedStaticMeshComponent> Part; int32 Step = 0; float From = 0.f; TArray<FVector> Where; };
+    struct FWatch { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Slot = 0, Glow = 0; };                     // a string, and which of its paints shines
 
     void Clear();
     void Plan();
@@ -39,6 +41,7 @@ private:
     void Put(UStaticMesh* Mesh, int32 Glow, int32 Step, const TArray<FTransform>& At, TArray<FVector>&& Where);
     UMaterialInstanceDynamic* Skin(int32 Glow, int32 Step);
     void Show(const FVector& Eye);
+    bool Painted(int32 Many);   // true when one of the next strings has been given another colour since
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Sources;            // by colour, the material of the string
@@ -49,10 +52,11 @@ private:
     TArray<FGlow> Glows;
     TArray<FGroup> Groups;
     TArray<FPart> Parts;
+    TArray<FWatch> Watched;
     EStage Stage = EStage::Waits;
     FVector Looked = FVector(1.e9);
-    double Began = -1., Seconds = 0.;
+    double Began = -1., Seconds = 0., WatchAt = 0.;
     float Bright = 1.f, Wind = 0.f, Dark = -1.f;
-    int32 Next = 0, Palms = 0, Pieces = 0, Triangles = 0;
+    int32 Next = 0, Palms = 0, Pieces = 0, Triangles = 0, WatchNext = 0;
     bool bTold = false;
 };

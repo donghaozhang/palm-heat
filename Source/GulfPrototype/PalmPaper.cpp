@@ -17,10 +17,13 @@
 #include "Rendering/SlateRenderer.h"
 #include "TextureResource.h"
 
-bool FPalmPaper::Draw(UWorld& World, TConstArrayView<FPalmPaperLine> Lines, FIntPoint LineSize)
+namespace
 {
-    if (!FApp::CanEverRender() || !FSlateApplicationBase::IsInitialized() || !GEngine || Lines.Num() == 0) return false;
-    const FIntPoint Size(LineSize.X, LineSize.Y * Lines.Num());
+// The game's own canvas draws them, and the picture is read back.
+bool WhiteOnBlack(UWorld& World, TConstArrayView<const TCHAR*> Words, FIntPoint LineSize, TArray<FColor>& Raw)
+{
+    if (!FApp::CanEverRender() || !FSlateApplicationBase::IsInitialized() || !GEngine || Words.Num() == 0) return false;
+    const FIntPoint Size(LineSize.X, LineSize.Y * Words.Num());
     UTextureRenderTarget2D* const Board = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
     Board->RenderTargetFormat = RTF_RGBA8;
     Board->ClearColor = FLinearColor::Black;
@@ -36,28 +39,47 @@ bool FPalmPaper::Draw(UWorld& World, TConstArrayView<FPalmPaperLine> Lines, FInt
     if (Canvas)
     {
         const TSharedRef<FSlateFontMeasure> Measure = FSlateApplicationBase::Get().GetRenderer()->GetFontMeasureService();
-        for (int32 I = 0; I < Lines.Num(); ++I)
+        for (int32 I = 0; I < Words.Num(); ++I)
         {
             // Capitals are .711 of the letter size high and begin .216 below its top.
+            const FString Text(Words[I]);
             float Em = LineSize.Y * .56f / .711f;
-            const double Wide = Measure->Measure(Lines[I].Text, FSlateFontInfo(Font, Em * .75f)).X;
+            const double Wide = Measure->Measure(Text, FSlateFontInfo(Font, Em * .75f)).X;
             if (Wide > LineSize.X * .9) Em *= float(LineSize.X * .9 / Wide);
             const FSlateFontInfo Info(Font, Em * .75f);
-            const FVector2D At((LineSize.X - Measure->Measure(Lines[I].Text, Info).X) * .5, LineSize.Y * (I + .5) - Em * (.711 * .5 + .216));
-            FCanvasTextItem Item(At, FText::FromString(Lines[I].Text), Info, FLinearColor::White);
+            const FVector2D At((LineSize.X - Measure->Measure(Text, Info).X) * .5, LineSize.Y * (I + .5) - Em * (.711 * .5 + .216));
+            FCanvasTextItem Item(At, FText::FromString(Text), Info, FLinearColor::White);
             Item.Font = GEngine->GetMediumFont();
             Canvas->DrawItem(Item);
         }
     }
     UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(&World, Context);
 
-    TArray<FColor> Raw;
     FTextureRenderTargetResource* const Resource = Board->GameThread_GetRenderTargetResource();
     FReadSurfaceDataFlags Flags(RCM_UNorm);
     Flags.SetLinearToGamma(false);
     const bool bRead = Resource && Resource->ReadPixels(Raw, Flags, FIntRect(0, 0, Size.X, Size.Y)) && Raw.Num() == Size.X * Size.Y;
     Board->ReleaseResource();
-    if (!bRead) return false;
+    return bRead;
+}
+}
+
+bool FPalmPaper::Letters(UWorld& World, TConstArrayView<const TCHAR*> Words, FIntPoint LineSize, TArray<uint8>& Out)
+{
+    TArray<FColor> Raw;
+    if (!WhiteOnBlack(World, Words, LineSize, Raw)) return false;
+    Out.SetNumUninitialized(Raw.Num());
+    for (int32 I = 0; I < Raw.Num(); ++I) Out[I] = Raw[I].R;
+    return true;
+}
+
+bool FPalmPaper::Draw(UWorld& World, TConstArrayView<FPalmPaperLine> Lines, FIntPoint LineSize)
+{
+    TArray<const TCHAR*> Words;
+    for (const FPalmPaperLine& Line : Lines) Words.Add(*Line.Text);
+    TArray<FColor> Raw;
+    if (!WhiteOnBlack(World, Words, LineSize, Raw)) return false;
+    const FIntPoint Size(LineSize.X, LineSize.Y * Lines.Num());
 
     Picture = MakeShared<FPicture, ESPMode::ThreadSafe>();
     Picture->Size = Size;
@@ -111,17 +133,23 @@ bool FPalmPaper::Draw(UWorld& World, TConstArrayView<FPalmPaperLine> Lines, FInt
 UTexture2D* FPalmPaper::Finish()
 {
     if (!Picture || !IsReady()) return nullptr;
-    const FIntPoint Size = Picture->Size;
-    UTexture2D* const Texture = UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8);
+    UTexture2D* const Made = Texture(Picture->Size, Picture->Mips);
+    if (Made) Picture.Reset();
+    return Made;
+}
+
+UTexture2D* FPalmPaper::Texture(FIntPoint Size, TConstArrayView<TArray<FColor>> Mips)
+{
+    UTexture2D* const Texture = Mips.Num() ? UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8) : nullptr;
     if (!Texture || !Texture->GetPlatformData() || Texture->GetPlatformData()->Mips.Num() < 1) return nullptr;
     Texture->SRGB = true;
     Texture->NeverStream = true;
     Texture->Filter = TextureFilter::TF_Trilinear;
     Texture->AddressX = TextureAddress::TA_Clamp;
     Texture->AddressY = TextureAddress::TA_Clamp;
-    for (int32 M = 0; M < Picture->Mips.Num(); ++M)
+    for (int32 M = 0; M < Mips.Num(); ++M)
     {
-        const TArray<FColor>& From = Picture->Mips[M];
+        const TArray<FColor>& From = Mips[M];
         if (M > 0) Texture->GetPlatformData()->Mips.Add(new FTexture2DMipMap(FMath::Max(1, Size.X >> M), FMath::Max(1, Size.Y >> M), 1));
         FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[M];
         void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
@@ -130,7 +158,6 @@ UTexture2D* FPalmPaper::Finish()
         Mip.BulkData.Unlock();
     }
     Texture->UpdateResource();
-    Picture.Reset();
     return Texture;
 }
 

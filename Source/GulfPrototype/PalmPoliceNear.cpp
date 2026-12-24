@@ -2131,8 +2131,8 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     {
         // Shares of the night's numbers, chosen for the beach in the evening. Later the lamps of the signals and of the other cars burn lower too; the light on the street is what the night is for.
         const float Low = FMath::Lerp(1.f, FMath::Clamp(GPalmPoliceNightShare, 0.f, 1.f), Dark);
-        // The two cards at the bar fall much further: a tail lamp glows with 4 and looks right, and they had 81 in the evening, a ball as wide as the car.
-        HourLamp = GSet.Lamp[2] * ClipPolice::GGlow * FMath::Pow(.15f, FMath::Min(Dark / .6f, 1.f)); HourLight = GSet.Light[2] * ClipPolice::GLight; HourBar = GSet.Bar[2] * Low; HourHead = GSet.Head[2] * ClipPolice::GHead * Low;
+        // The two cards at the bar burn much lower, by day and at dusk lower still: in front of a bright sky more of it is only a wider white ball, and a tail lamp glows with 4 and looks right.
+        HourLamp = GSet.Lamp[2] * ClipPolice::GGlow * (GPalmPoliceDim != 0 ? FMath::Lerp(.1f, .15f, FMath::Min(Dark / .6f, 1.f)) : 1.f); HourLight = GSet.Light[2] * ClipPolice::GLight; HourBar = GSet.Bar[2] * Low; HourHead = GSet.Head[2] * ClipPolice::GHead * Low;
     }
     else if (bHours)
     {
@@ -2175,7 +2175,7 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
 
                 const FVector At = Card->GetComponentLocation();
                 const float Away = float(FVector::Dist(Cam, At));
-                const float Size = GSet.LampSize * FMath::Lerp(1.f, .72f, FMath::Min(Dark / .6f, 1.f)) * FMath::Clamp(Away / FMath::Max(GSet.LampFar, 1.f), 1.f, FMath::Max(GSet.LampGrow, 1.f));
+                const float Size = GSet.LampSize * (GPalmPoliceDim != 0 ? .72f : 1.f) * FMath::Clamp(Away / FMath::Max(GSet.LampFar, 1.f), 1.f, FMath::Max(GSet.LampGrow, 1.f));
                 Card->SetWorldScale3D(FVector(Size / 100.f));
                 Card->SetWorldRotation(FRotationMatrix::MakeFromZ(Cam - At).Rotator());
                 if (UMaterialInstanceDynamic* Glow = Bar->Glow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / Deep);

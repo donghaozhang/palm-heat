@@ -52,20 +52,23 @@ bool UPalmSquad::InView(const FVector& From, const FVector& Ahead, const AGulfCh
     const FVector To = (Target - From).GetSafeNormal2D();
     const double Away = FVector::Dist2D(From, Target);
     const bool bOnFoot = Hero.IsPlayerControlled(), bLow = bOnFoot && Hero.IsCrouched();
+    // Whoever asks looks about twice in a second and does not remember what he saw: so it is chance how long it takes.
+    if (UPalmSquad* const Squad = SightOn() ? Of(Hero.GetWorld()) : nullptr) return FMath::FRand() < 1.3f * Squad->Catches(From, Ahead, Hero, Target, Wide, false);
     if (Away < Hearing * (bLow ? .45 : bOnFoot && Hero.GetVelocity().SizeSquared2D() < FMath::Square(200.) ? .7 : 1.)) return true;
     return Away < Seeing * (bLow ? .5 : 1.) * (bOnFoot && PalmCity::IsNight(&Hero) ? .75 : 1.) && (To | Ahead.GetSafeNormal2D()) > FMath::Cos(FMath::DegreesToRadians(Wide));
 }
 
-bool UPalmSquad::MayNotice(const APalmPed& Man, const AGulfCharacter& Hero, const FVector& Target) const
+bool UPalmSquad::MayNotice(APalmPed& Man, AGulfCharacter& Hero, const FVector& Target)
 {
     if (IsBlind()) return false;
+    if (SightOn()) return Gaze(Man, Hero, Target);
     return !SearchOn() || !Hero.IsSearching() || InView(Man.GetActorLocation(), Man.GetActorForwardVector(), Hero, Target, 60.);
 }
 
 // He has just seen somebody. True: it is him.
 bool UPalmSquad::Notices(APalmPed& Man, const AGulfCharacter& Hero, const FVector& Target, float Step)
 {
-    if (!SearchOn() || !Hero.IsSearching() || !Hero.IsPlayerControlled()) return true;
+    if (!SearchOn() || !Hero.IsSearching() || !Hero.IsPlayerControlled() || SightOn()) return true;
     FMan* const M = Find(Man);
     if (!M) return true;
     const double Now = GetWorld()->GetTimeSeconds();
@@ -285,7 +288,7 @@ void UPalmSquad::ListenIdly(double Now)
         for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
         {
             APalmPed* const P = Cast<APalmPed>(Each.Get());
-            if (!P || P->GetRole() != EPalmRole::Officer || !P->IsAvailable() || P->IsHidden() || P->bAsked || P->bTaken || Lookers.ContainsByPredicate([P](const FLook& L) { return L.Ped.Get() == P; })) continue;
+            if (!P || P->GetRole() != EPalmRole::Officer || !P->IsAvailable() || P->IsHidden() || P->bAsked || P->bTaken || Rests.ContainsByPredicate([P](const FRest& R) { return R.Ped.Get() == P; }) || Lookers.ContainsByPredicate([P](const FLook& L) { return L.Ped.Get() == P; })) continue;
             const double Away = FVector::DistSquared2D(P->GetActorLocation(), Where);
             if (Away < Least && FMath::Abs(P->GetActorLocation().Z - Where.Z) < 900.) { Least = Away; Best = P; }
         }
@@ -302,6 +305,7 @@ void UPalmSquad::ListenIdly(double Now)
 
 bool UPalmSquad::Curious(APalmPed& Man)
 {
+    if (Resting(Man, GetWorld()->GetTimeSeconds())) return true;
     const int32 I = Lookers.IndexOfByPredicate([&Man](const FLook& L) { return L.Ped.Get() == &Man; });
     if (I == INDEX_NONE) return false;
     FLook& L = Lookers[I];

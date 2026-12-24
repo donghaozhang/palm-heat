@@ -18,9 +18,12 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarFar(TEXT("palm.FarCrowd"), 40, TEXT("How many simple figures stroll on the pavements farther than sixty metres away, at night; fewer by day and in the rain. Near by they are replaced by the real people. 0 = none."));
 TAutoConsoleVariable<float> CVarFarAhead(TEXT("palm.FarCrowd.Ahead"), .65f, TEXT("What part of the far walkers should be where the camera looks: those behind it are put down again far ahead, where nobody sees them come. 0 = they are all round, as before."));
+TAutoConsoleVariable<int32> CVarFarMeet(TEXT("palm.FarCrowd.Meet"), 1, TEXT("1 = who comes nearer is replaced sooner, from 72 metres on, a woman only by a woman until sixty, by anybody of the real people who is out of sight; ")
+    TEXT("while nobody is free he turns round and keeps his distance. 0 = from sixty metres on, and at forty-six he is gone in any case, as before."));
 TAutoConsoleVariable<int32> CVarFarSeats(TEXT("palm.FarCrowd.Seats"), 36, TEXT("How many simple figures sit at the tables farther than about forty metres away in the evening; fewer by day, at dawn and in the rain. The real guests take their chairs over. 0 = none."));
 
 constexpr double FarSwaps = 6000., FarEnds = 4600., FarDots = 13000., FarFaint = 16500., FarLimit = 26000.;     // where one of the real people takes his place; where he goes in any case; from where on one may come into sight, and rather does; and the end of it
+constexpr double FarMeets = 7200., FarLast = 3400.;     // the first two of these with palm.FarCrowd.Meet
 constexpr double FarHip = 91.;
 
 struct FFarRing { double Z, X, Y, Wide, Deep; };      // the middle, and half of it to the side and to the front
@@ -202,6 +205,7 @@ FVector UPalmFarCrowd::Ground(const FWalker& Him)
 // A new way for him: out of the picture, or so far off that he is a few dots.
 bool UPalmFarCrowd::Place(FWalker& Him, const FEye& Eye, bool bAnywhere, bool bBeach, double Now)
 {
+    const double Swaps = CVarFarMeet.GetValueOnGameThread() != 0 ? FarMeets : FarSwaps;
     const int32 Times = bAhead ? 10 : 6, Picky = bAhead ? Times : bAnywhere && CVarFarAhead.GetValueOnGameThread() > 0.f ? 4 : 0;
     for (int32 Try = 0; Try < Times; ++Try)
     {
@@ -221,7 +225,7 @@ bool UPalmFarCrowd::Place(FWalker& Him, const FEye& Eye, bool bAnywhere, bool bB
         const FVector To = Ground(Him) + FVector(0., 0., 90.) - Eye.At;
         const double Away = To.Size(), Far = Away * Eye.Zoom, Cos = FVector::DotProduct(To, Eye.Ahead) / FMath::Max(Away, 1.);
         const bool bInPicture = Cos > FMath::Cos(FMath::Min(Eye.Cone, 3.));
-        if (Away < 3000. || Far < FarSwaps + 700. || Far > FarLimit - 1500. || (!bAnywhere && bInPicture && Far < (bAhead ? FarFaint : FarDots)) || (!bInPicture && Cos < .2 && FMath::FRand() < .7f)) continue;
+        if (Away < 3000. || Far < Swaps + 700. || Far > FarLimit - 1500. || (!bAnywhere && bInPicture && Far < (bAhead ? FarFaint : FarDots)) || (!bInPicture && Cos < .2 && FMath::FRand() < .7f)) continue;
         if (Try < Picky && !bInPicture) continue;
         const FVector Spot = Ground(Him);
         const bool bOccupied = UPalmRoster::People(GetWorld()).ContainsByPredicate([&Spot](const TWeakObjectPtr<ACharacter>& Each) { const ACharacter* const Real = Each.Get(); return Real && FVector::DistSquared2D(Real->GetActorLocation(), Spot) < FMath::Square(160.); })
@@ -300,6 +304,8 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
     const float Hours = City.bWeather && City.Hour > 2.f && City.Hour < 7.f ? .3f : FMath::Lerp(City.bWeather && City.Hour < 16.f ? .6f : .85f, 1.f, PalmCity::Dark(World));
     const int32 Want = FMath::RoundToInt(Count * Hours * Share * FMath::Lerp(1.f, .35f, FMath::Clamp(City.Rain, 0.f, 1.f)));
     const double Cone = FMath::Cos(FMath::Min(View.Cone, 3.));
+    const bool bMeet = CVarFarMeet.GetValueOnGameThread() != 0;
+    const double Swaps = bMeet ? FarMeets : FarSwaps;
     int32 Seen = 0, Behind = INDEX_NONE;
     int32 Tries = bCut ? Most : 2, Taken[Looks] = {}, LegTaken[LegKinds] = {};
     for (int32 I = 0; I < Walkers.Num(); ++I)
@@ -352,22 +358,36 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
             if (bInPicture) ++Seen;
             else if (!Him.bWith && !(I % 4 == 0 && Walkers.IsValidIndex(I + 1) && Walkers[I + 1].bWith)) Behind = I;
             if (Count == 0) Him.bOn = false;        // switched off while the chairs are still in use: at once, in the picture too
-            else if (Far < FarSwaps)
+            else if (Far < Swaps)
             {
                 if (!bInPicture || bCut) Him.bOn = false;
                 else if (Now >= NextSwap)
                 {
                     NextSwap = Now + .1;
-                    if (PalmBeachWalk::TakeOver(World, P, Him.Along * Him.Dir, FarLooks[I % Looks].bWoman)) { ++Swapped; Him.bOn = false; }
+                    const FVector Way = Him.Along * Him.Dir;
+                    const bool bWoman = FarLooks[I % Looks].bWoman;
+                    if (bMeet ? PalmBeachWalk::StandIn(World, P, Way, bWoman, 3500., Far < FarSwaps) != nullptr : PalmBeachWalk::TakeOver(World, P, Way, bWoman)) { ++Swapped; Him.bOn = false; }
+                    else if (bMeet)
+                    {
+                        NextSwap = Now + .25;
+                        if (Far < FarSwaps && !Him.bWith && FVector::DotProduct(Way, To) < 0. && (Him.Dir > 0.f ? Him.U : Him.Long - Him.U) > 600.)
+                        {
+                            Him.Dir = -Him.Dir;
+                            Him.Pace = 170.f;
+                            Him.bStands = false;
+                            Him.Next = Now + 20.;
+                            ++Turned;
+                        }
+                    }
                 }
-                if (Him.bOn && Far < FarEnds) { ++Vanished; Him.bOn = false; }
+                if (Him.bOn && Far < (bMeet ? FarLast : FarEnds)) { ++Vanished; Him.bOn = false; }
             }
             else if (Far > FarLimit || (!bInPicture && Far > FarLimit * .7) || (I >= Want && (!bInPicture || Far > FarDots))) Him.bOn = false;
         }
         if (!Him.bOn && I < Want && Tries > 0)
         {
             --Tries;
-            if (Mate && Mate->bOn && !Mate->bStands && I % 8 == 1 && FVector::Dist(Ground(*Mate), View.At) * View.Zoom > (bCut ? FarSwaps : FarDots))
+            if (Mate && Mate->bOn && !Mate->bStands && I % 8 == 1 && FVector::Dist(Ground(*Mate), View.At) * View.Zoom > (bCut ? Swaps : FarDots))
             {
                 const FWalker Kept = Him;
                 Him = *Mate;
@@ -474,7 +494,7 @@ void UPalmFarCrowd::Report()
         const FVector To = Ground(Each) - View.At;
         Seen += bEye && Each.bOn && FVector::DotProduct(To, View.Ahead) > To.Size() * FMath::Cos(FMath::Min(View.Cone, 3.));
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_FAR on=%d sit=%d (sat down so far %d) before_the_camera=%d replaced_by_people=%d vanished_near_by=%d strips=%d share=%.2f ms=%.3f"), On, Sit, SatDown, Seen, Swapped, Vanished, Near.Num(), Share, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0.);
+    UE_LOG(LogTemp, Display, TEXT("PALM_FAR on=%d sit=%d (sat down so far %d) before_the_camera=%d replaced_by_people=%d vanished_near_by=%d strips=%d share=%.2f ms=%.3f turned_round=%d"), On, Sit, SatDown, Seen, Swapped, Vanished, Near.Num(), Share, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., Turned);
     Cycles = 0;
     Frames = 0;
 }

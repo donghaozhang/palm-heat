@@ -288,7 +288,7 @@ void UPalmRain::MoveSplashes(UWorld& World, const FVector& Camera, const FVector
 
 void UPalmRain::MovePuddles(UWorld& World, const FVector& Camera, float Wet, float DeltaTime)
 {
-    const int32 Most = FMath::Clamp(CVarRainPuddles.GetValueOnGameThread(), 0, Puddles.Num());
+    const int32 Most = FMath::Clamp(CVarRainPuddles.GetValueOnGameThread(), 0, Puddles.Num()) / (bSpare ? 2 : 1);
     const FIntPoint Middle(FMath::FloorToInt32(Camera.X / CellWide), FMath::FloorToInt32(Camera.Y / CellWide));
     int32 Free = INDEX_NONE;
     for (int32 I = 0; I < Puddles.Num(); ++I)
@@ -431,10 +431,11 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     const float Glow = FMath::Max(CVarRainGlow.GetValueOnGameThread(), 0.f) * Light / 6.f * Rain;
     Fallen += FallSpeed * DeltaTime;
     if (Fallen > 1.e7) Fallen = 0.;
+    FarShare = FMath::FInterpConstantTo(FarShare, bSpare ? 0.f : 1.f, DeltaTime, .5f);
     for (int32 I = 0; I < 2; ++I)
     {
         const double Scale = I ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
-        const float Shown = Glow * (I ? .5f * (1.f - Inside) : 1.f - Roofed);
+        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : 1.f - Roofed);
         Pieces[I]->SetVisibility(Shown > .0002f);
         if (Shown <= .0002f) continue;
         Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown);
@@ -452,5 +453,5 @@ FString UPalmRain::Status() const
 {
     int32 Lying = 0;
     for (const FPuddle& Puddle : Puddles) Lying += Puddle.Cell.X != MAX_int32 ? 1 : 0;
-    return FString::Printf(TEXT("shown=%d roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d"), bShown ? 1 : 0, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num());
+    return FString::Printf(TEXT("shown=%d far=%.2f roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d"), bShown ? 1 : 0, FarShare, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num());
 }

@@ -4,8 +4,10 @@
 #include "PalmMap.h"
 #include "PalmMapBeachOursSigns.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmTiny.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
@@ -19,6 +21,8 @@ TAutoConsoleVariable<float> CVarCurtain(TEXT("palm.NightWindows.Curtain"), 2.2f,
 TAutoConsoleVariable<float> CVarBright(TEXT("palm.NightWindows.Bright"), .6f, TEXT("How much of their light the rooms of the houses keep at night, so that the room behind the glass is seen and not a pale pane. 1 = all of it."));
 TAutoConsoleVariable<float> CVarVivid(TEXT("palm.NightNeon.Vivid"), 1.7f, TEXT("How deep the colour of the neon is at night: what shines so bright turns white otherwise. 1 = the colour the map has."));
 TAutoConsoleVariable<float> CVarNeonBright(TEXT("palm.NightNeon.Bright"), 1.35f, TEXT("The brightness of the neon at night, times this."));
+
+TAutoConsoleVariable<float> CVarHalo(TEXT("palm.NightNeon.Halo"), .16f, TEXT("How bright the wall behind a neon tube is at night, in the colour of the tube. Cards that shine, not lamps. 0 = none."));
 
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 22: the paint of a curtain with a light behind it. The table ends with a row that is not one, for there may be none.
@@ -54,6 +58,25 @@ FLinearColor Deep(const FLinearColor& Colour, float Power)
     if (Most <= 0.f || Power == 1.f) return Colour;
     const auto Part = [&](float Is) { return Most * FMath::Pow(FMath::Max(Is, 0.f) / Most, Power); };
     return FLinearColor(Part(Colour.R), Part(Colour.G), Part(Colour.B), Colour.A);
+}
+
+// A card along a tube, flat on the wall it hangs on. False for one that is bent: there are few.
+bool Halo(const UStaticMeshComponent& Tube, const FVector& Middle, FPalmTiny& Into)
+{
+    if (!Tube.GetStaticMesh()) return false;
+    const FBoxSphereBounds Own = Tube.GetStaticMesh()->GetBounds();
+    const FTransform& Is = Tube.GetComponentTransform();
+    const FVector Half = Own.BoxExtent * Is.GetScale3D().GetAbs();
+    const int32 Long = Half.X >= Half.Y && Half.X >= Half.Z ? 0 : Half.Y >= Half.Z ? 1 : 2;
+    if (Half[Long] < 25. || FMath::Max(Half[(Long + 1) % 3], Half[(Long + 2) % 3]) > Half[Long] * .35) return false;
+    const auto Axis = [&Is](int32 I) { return Is.GetUnitAxis(I == 0 ? EAxis::X : I == 1 ? EAxis::Y : EAxis::Z); };
+    const FVector Along = Axis(Long);
+    // The walls stand upright. Beside an upright tube the wall lies across the way the piece looks, which is its X.
+    FVector Across = FMath::Abs(Along.Z) < .7 ? FVector::UpVector - Along * Along.Z : Axis(Long == 0 ? 1 : 0) ^ Along;
+    if (!Across.Normalize()) return false;
+    const FVector At = Is.TransformPosition(Own.Origin) - Middle, A = Along * (Half[Long] + 40.), B = Across * 55.;
+    Into.Quad(At - A + B, At + A + B, At + A - B, At - A - B, 0);
+    return true;
 }
 
 // How much of its light a room gives, for a roll from 0 to 1.
@@ -92,6 +115,8 @@ void UPalmNightWindows::Deinitialize()
     Places.Reset();
     Searches.Reset();
     Signs.Reset();
+    Halos.Reset();
+    HaloHolder = nullptr;       // it goes with the world
     Super::Deinitialize();
 }
 
@@ -347,6 +372,102 @@ void UPalmNightWindows::Tubes(double Now, float Show)
     }
 }
 
+void UPalmNightWindows::PlanHalos()
+{
+    bHalosPlanned = true;
+    HaloHolder = PalmTinyHolder(*GetWorld());
+    UMaterialInterface* const Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
+    if (!HaloHolder || !Base) return;
+    TMap<int32, int32> Of;
+    for (const FPlace& Place : Places)
+    {
+        const UStaticMeshComponent* const Part = Place.Part.Get();
+        if (!Place.bNeon || !Part || !Part->IsVisible()) continue;
+        const int32 Source = Sources.IndexOfByPredicate([&](const FSource& Each) { return Each.Kind == EKind::Neon && Place.Now >= Each.First && Place.Now < Each.First + Each.Many; });
+        if (Source == INDEX_NONE) continue;
+        int32& Index = Of.FindOrAdd(Place.Now, INDEX_NONE);
+        if (Index == INDEX_NONE)
+        {
+            Index = Halos.AddDefaulted();
+            Halos[Index].Source = Source;
+            Halos[Index].Group = Place.Now;
+            HaloPaints.Add(UMaterialInstanceDynamic::Create(Base, this));
+            HaloMeshes.Add(nullptr);
+        }
+        Halos[Index].Tubes.Add({Place.Part, Part->GetComponentLocation()});
+    }
+}
+
+void UPalmNightWindows::ShapeHalo(int32 Index)
+{
+    FHalo& Each = Halos[Index];
+    Each.Tubes.RemoveAll([](const FTube& Tube) { return !Tube.Part.IsValid() || !Tube.Part->IsVisible() || !Tube.Part->GetComponentLocation().Equals(Tube.At, 5.); });
+    UStaticMeshComponent* Card = Each.Card.Get();
+    FPalmTiny Shape;
+    FVector Middle = FVector::ZeroVector;
+    for (const FTube& Tube : Each.Tubes) Middle += Tube.At / Each.Tubes.Num();
+    int32 Many = 0;
+    for (const FTube& Tube : Each.Tubes) Many += Halo(*Tube.Part, Middle, Shape) ? 1 : 0;
+    HaloMeshes[Index] = Many ? Shape.Make(this, {HaloPaints[Index]}) : nullptr;
+    PalmCity::Did(TEXT("neon halo"));
+    if (!HaloMeshes[Index]) { if (Card) Card->DestroyComponent(); Each.Card = nullptr; return; }
+    if (!Card)
+    {
+        Card = NewObject<UStaticMeshComponent>(HaloHolder, NAME_None, RF_Transient);
+        HaloHolder->AddInstanceComponent(Card);
+        Card->SetMobility(EComponentMobility::Movable);
+        Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Card->SetGenerateOverlapEvents(false);
+        Card->SetCanEverAffectNavigation(false);
+        Card->SetCastShadow(false);
+        Card->SetReceivesDecals(false);
+        Card->SetVisibleInRayTracing(false);
+        Card->bAffectDistanceFieldLighting = false;
+        Card->bAffectDynamicIndirectLighting = false;
+        Card->SetupAttachment(HaloHolder->GetRootComponent());
+        Card->SetVisibility(false);
+        Card->SetStaticMesh(HaloMeshes[Index]);
+        Card->SetRelativeLocation(Middle);
+        Card->RegisterComponent();
+        Each.Card = Card;
+        Each.Shown = -1.f;
+        return;
+    }
+    Card->SetStaticMesh(HaloMeshes[Index]);
+    Card->SetRelativeLocation(Middle);
+}
+
+void UPalmNightWindows::ShineHalos(float Dark)
+{
+    const float Most = bNeonOn ? FMath::Max(CVarHalo.GetValueOnGameThread(), 0.f) * FMath::GetMappedRangeValueClamped(FVector2f(.2f, .8f), FVector2f(0.f, 1.f), Dark) : 0.f;
+    if (Most <= 0.f && !bHalosShown) return;
+    bHalosShown = Most > 0.f;
+    const float Boost = FMath::Lerp(1.f, FMath::Clamp(CVarNeonBright.GetValueOnGameThread(), .1f, 5.f), Dark);
+    for (int32 I = 0; I < Halos.Num(); ++I)
+    {
+        FHalo& Each = Halos[I];
+        UStaticMeshComponent* const Card = Each.Card.Get();
+        UMaterialInstanceDynamic* const Paint = HaloPaints[I];
+        if (!Card || !Paint) continue;
+        const FSource& From = Sources[Each.Source];
+        const float Want = Most * FMath::Clamp(Groups[Each.Group].Shown / FMath::Max(From.Base * Boost, .01f), 0.f, 1.5f);
+        const bool bShow = Want > .004f;
+        if (Card->GetVisibleFlag() != bShow) Card->SetVisibility(bShow);
+        if (!bShow) continue;
+        // Much tint and little glow: the heart of that paint is white by itself.
+        const float Strongest = FMath::Max3(From.Shown.R, From.Shown.G, From.Shown.B);
+        if (const FLinearColor Tint = From.Shown * (8.f / FMath::Max(Strongest, .01f)); !Tint.Equals(Each.Tint, .03f)) { Each.Tint = Tint; Paint->SetVectorParameterValue(TEXT("Tint"), Tint); }
+        if (FMath::Abs(Want - Each.Shown) < .004f) continue;
+        Each.Shown = Want;
+        Paint->SetScalarParameterValue(TEXT("Glow"), Want / 8.f);
+    }
+    // One a turn: where a tube was blown off its wall, its card goes, too.
+    if (Halos.Num() == 0) return;
+    HaloWatch = (HaloWatch + 1) % Halos.Num();
+    if (Halos[HaloWatch].Card.IsValid() && Halos[HaloWatch].Tubes.ContainsByPredicate([](const FTube& Tube) { return !Tube.Part.IsValid() || !Tube.Part->IsVisible() || !Tube.Part->GetComponentLocation().Equals(Tube.At, 5.); }))
+        ShapeHalo(HaloWatch);
+}
+
 // The signs were put up by the program: their pictures belong to the keeper of the signs.
 void UPalmNightWindows::FindSigns()
 {
@@ -452,6 +573,22 @@ void UPalmNightWindows::Tick(float DeltaSeconds)
     const double Now = World->GetTimeSeconds();
     if (SignsAt < 0.) SignsAt = Now + 4.;
     if (bNeonOn && Now >= SignsAt) FindSigns();
+    // One shape a frame, and only once it gets dark.
+    const float Dark = UPalmMapStage::DayRaised(World) ? 0.f : PalmCity::Dark(World);
+    if (bNeonOn && Dark > .05f && Searches.Num() == 0 && CVarHalo.GetValueOnGameThread() > 0.f)
+    {
+        if (!bHalosPlanned) PlanHalos();
+        else if (HaloNext < Halos.Num() && IsValid(HaloHolder))
+        {
+            ShapeHalo(HaloNext++);
+            if (HaloNext == Halos.Num())
+            {
+                int32 Tubes = 0, Cards = 0;
+                for (const FHalo& Each : Halos) { Tubes += Each.Tubes.Num(); Cards += Each.Card.IsValid() ? 1 : 0; }
+                UE_LOG(LogTemp, Display, TEXT("PALM_NIGHTWINDOWS halos=%d tubes=%d"), Cards, Tubes);
+            }
+        }
+    }
     if (Now < ThinkAt) return;
     ThinkAt = Now + 1. / 15.;
     // By full daylight everything is as the map has it, in the evening half of it, at night all.
@@ -459,4 +596,5 @@ void UPalmNightWindows::Tick(float DeltaSeconds)
     if (bWindows) Homes(Now, Show);
     if (bNeonOn) { Tubes(Now, Show); Buzz(Now, Show); }
     else if (Now >= CheckAt) { CheckAt = Now + 2.; Rest(true); }
+    if (IsValid(HaloHolder)) ShineHalos(Dark);
 }

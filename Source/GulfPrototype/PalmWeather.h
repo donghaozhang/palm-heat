@@ -59,5 +59,14 @@ private:
     int32 Ticks = 0, Phase = -1, WayShown = 0, Golden = -1;
     float Flash = 0.f, FlashShown = 0.f;
 
+    void Thrift(UWorld& World, float DeltaTime);        // half of the rain while the frames come late
+    bool bSpare = false;
+    float LateFor = 0.f, CalmFor = 0.f, SpareFor = 8.f;
+
+    // What a turn of the sun costs: the longest of the four frames after it, beside what a frame takes otherwise.
+    void Clocked(float FrameMs);
+    int32 TurnsSeen = 0, TurnWatch = 0, TurnsTimed = 0;
+    float TurnMost = 0.f, TurnSum = 0.f, TurnWorst = 0.f, UsualMs = 0.f;
+
     float Cloud = 0.f, Rain = 0.f, Wet = 0.f;
 };

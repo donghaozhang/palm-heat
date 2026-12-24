@@ -345,11 +345,33 @@ void FPalmAutoDay::Turn(double Clock)
     ++Now;
     ActAt = Clock;
     Tries = 0;
-    bReady = bAsked = bTapped = false;
+    bReady = bAsked = bTapped = bStaysTurned = false;
     if (Acts.IsValidIndex(Now)) return;
     Stage = EStage::Done;
     ++Walked;
     UE_LOG(LogPalmAutoDay, Display, TEXT("PALM_AUTO errand %s done after=%.0f t=%.1f"), Name(What), Clock - BeganAt, Clock);
+}
+
+const AActor* FPalmAutoDay::Talks(const FVector& From) const
+{
+    const APalmPed* const Ped = Whom.Get();
+    if (Stage != EStage::Acts || !Acts.IsValidIndex(Now) || !Ped || Ped->IsHidden()) return nullptr;
+    const EAct Do = Acts[Now].Do;
+    const double Away = FVector::Dist2D(From, Ped->GetActorLocation());
+    if (Do == EAct::Listens) return Away < 900. ? Ped : nullptr;
+    return (Do == EAct::Meets || Do == EAct::Buys || (Do == EAct::Bye && (bTapped || !Ped->MayAsk()))) && Away < 380. ? Ped : nullptr;
+}
+
+double FPalmAutoDay::Rest(const FVector& From, const FPalmAutoNet& Net) const
+{
+    if (Stage != EStage::Acts || !Acts.IsValidIndex(Now)) return UE_BIG_NUMBER;
+    const FAct& Act = Acts[Now];
+    const EAct Next = Acts.IsValidIndex(Now + 1) ? Acts[Now + 1].Do : EAct::Stands;
+    const bool bOn = Next == EAct::Follows || Next == EAct::Direct || Next == EAct::Shore || Next == EAct::Together || Next == EAct::Meets || Next == EAct::Buys;
+    if (Act.Do == EAct::Follows) return bReady && !bOn ? Way.Left(Net, From) : UE_BIG_NUMBER;
+    if (Act.Do == EAct::Direct) return bOn ? UE_BIG_NUMBER : FVector::Dist2D(From, Act.At) - 160.;
+    if ((Act.Do == EAct::Meets || Act.Do == EAct::Buys) && Whom.IsValid()) return FVector::Dist2D(From, Whom->GetActorLocation()) - (Act.Do == EAct::Meets ? 230. : 180.);
+    return UE_BIG_NUMBER;
 }
 
 void FPalmAutoDay::Stuck(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock)
@@ -404,7 +426,8 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
     // The view alone does not turn him: he makes a step that way. True: he stands as he should.
     const auto Turned = [&](double Yaw)
     {
-        if (FMath::Abs(FMath::FindDeltaAngleDegrees(Hero.GetActorRotation().Yaw, Yaw)) < 28.) return true;
+        if (FMath::Abs(FMath::FindDeltaAngleDegrees(Hero.GetActorRotation().Yaw, Yaw)) < (bEase && bStaysTurned ? 50. : 28.)) return bStaysTurned = true;
+        bStaysTurned = false;
         Wish.bGo = Wish.bSlow = true;
         Wish.To = P + FRotator(0., Yaw, 0.).Vector() * 220.;
         return false;

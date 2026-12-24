@@ -221,6 +221,13 @@ bool FPalmPoliceFire::Order(APalmPed& P, AGulfCharacter& Hero, const FPalmPolice
 
 bool FPalmPoliceFire::HaveGuns(const AGulfCharacter& Hero) { return CVarPoliceShoot.GetValueOnGameThread() != 0 && Hero.GetWantedLevel() >= 2; }
 int32 FPalmPoliceFire::Rounds(const APalmPed& P) { return P.Fire && P.Fire->bOut ? P.Fire->Rounds : ArmOf(P).Rounds; }
+bool FPalmPoliceFire::Muzzle(const APalmPed& P, FVector& At)
+{
+    const UStaticMeshComponent* const Gun = P.Fire && P.Fire->bOut ? P.Fire->Gun.Get() : nullptr;
+    if (!Gun || !Gun->IsVisible()) return false;
+    At = Gun->GetComponentTransform().TransformPosition(P.Fire->Muzzle);
+    return true;
+}
 bool FPalmPoliceFire::IsReloading(const APalmPed& P) { return P.Fire && P.Fire->ReloadEnds > 0.; }
 void FPalmPoliceFire::Refill(APalmPed& P) { if (P.Fire) { P.Fire->Rounds = ArmOf(P).Rounds; P.Fire->ReloadEnds = 0.; } }
 

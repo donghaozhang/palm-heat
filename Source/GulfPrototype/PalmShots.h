@@ -50,6 +50,7 @@ struct FBefore
     EKind Last = EKind::Count, Earlier = EKind::Count;
     FVector Way = FVector::ZeroVector;      // from him to the last camera, flat
     double Side = 0.;                       // which side of his way it was on; 0 where it does not matter
+    int32 Misses = 0;                       // so many times in a row there was no place at all
 };
 
 struct FPlan
@@ -59,6 +60,7 @@ struct FPlan
     float Score = 0.f, Best = -100.f;
     FShot Chosen;
     double Lead = 0., Made = 0.;            // so many seconds until it is wanted; when it was begun
+    FString By;                             // what was in the way first, for the log
     bool bBegun = false, bReady = false;
     bool Found() const { return Best > -50.f; }
 };

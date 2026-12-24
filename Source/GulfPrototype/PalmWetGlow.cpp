@@ -24,7 +24,7 @@ TAutoConsoleVariable<int32> CVarWetGlowLong(TEXT("palm.Weather.WetGlow.Long"), 1
 
 constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
-constexpr double Soaked = .19, Damp = .34;              // how much of a slope the wet ground still has, twice over
+constexpr double Soaked = .19, Moist = .34;             // how much of a slope the wet ground still has, twice over
 
 // A place on the way from the lamp (0) to the eye (1) throws the light at the eye if the ground there is tilted by half of Lamp/(T*Away) - Eye/((1-T)*Away).
 // This is where that comes to Tilt; with a minus the other end of the streak. All in the same units, Tilt times Away.
@@ -331,7 +331,7 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         FVector2D Size(FMath::Min(FMath::Clamp(Away * .4, 150., 1000.), Away), FMath::Clamp(Away * .03, 45., bCar ? 90. : 130.));
         if (bLong)
         {
-            const double Slope = FMath::Lerp(Damp, Soaked, double(Wet)), Tilt = FMath::Max(Slope * Away * FMath::Min(1. + Steep * Steep, 3.), 1.);
+            const double Slope = FMath::Lerp(Moist, Soaked, double(Wet)), Tilt = FMath::Max(Slope * Away * FMath::Min(1. + Steep * Steep, 3.), 1.);
             const double From = StreakEnd(Lamp, Eye, Tilt), To = StreakEnd(Lamp, Eye, -Tilt);
             Place = FVector(FMath::Lerp(S.At.X, Camera.X, (From + To) * .5), FMath::Lerp(S.At.Y, Camera.Y, (From + To) * .5), S.FloorZ + Lift);
             Size.Y = Slope * 1.1 * Lamp * Eye / (Lamp + Eye) + (bCar ? 14. : 10.);

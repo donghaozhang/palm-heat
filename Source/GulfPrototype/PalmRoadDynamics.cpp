@@ -57,6 +57,14 @@ void FPalmRoadDynamics::ResetMotion()
     }
 }
 
+float FPalmRoadDynamics::Sliding(float Along, float Aside, float& OutBeta) const
+{
+    OutBeta = 0.f;
+    if (!bHeld || Along < 150.f) return 0.f;                    // backwards the front wheels are the tail: nothing to catch there
+    OutBeta = FMath::Atan2(Aside, Along);
+    return FMath::SmoothStep(.12f, .6f, FMath::Abs(OutBeta));
+}
+
 void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,
     bool ParkBrake, float FrontContact, float RearContact, float Grade)
 {
@@ -73,7 +81,11 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
     const float RearWeight = 1.f - FrontWeight;
     const float Contact = FrontWeight * FrontContact + RearWeight * RearContact;
     const float Lock = FMath::Lerp(SteeringLock, 8.f, FMath::Clamp(Speed / 2800.f, 0.f, 1.f));
-    const float TargetAngle = FMath::DegreesToRadians(Steering * Lock);
+    float Beta = 0.f;
+    const float Slide = Sliding(U, V, Beta);
+    // With the tail out he turns the front wheels to where the car goes, unless it is he who throws it round with the hand brake.
+    const float Catch = Slide * (1.f - Handbrake) * FMath::Clamp(Beta, -.5f, .5f) * .6f;
+    const float TargetAngle = FMath::DegreesToRadians(Steering * Lock) + Catch;
     SteerAngle = FMath::FInterpConstantTo(SteerAngle, TargetAngle, Dt, FMath::DegreesToRadians(95.f));
     Handbrake = FMath::FInterpConstantTo(Handbrake, ParkBrake ? 1.f : 0.f, Dt, 7.f);
 
@@ -84,7 +96,8 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
     const float Torque = FMath::Clamp(1.f - FMath::Square(Speed / Limit), 0.f, 1.f);
     const float Drive = Power * Torque * MotorAcceleration * (Power < 0.f ? .58f : 1.f) * Contact;
     const float Rolling = 30.f + .000042f * Speed * Speed;
-    const float Brake = (Opposing ? BrakeDeceleration * FMath::Abs(Pedal) : 0.f) + Handbrake * 620.f;
+    const float HandBrake = 620.f - (bHeld ? 190.f * FMath::Max(Slide, FMath::Min(1.f, FMath::Abs(Steering))) : 0.f);      // in a turn it has only the rear wheels to pull with
+    const float Brake = (Opposing ? BrakeDeceleration * FMath::Abs(Pedal) : 0.f) + Handbrake * HandBrake;
 
     const float Resistance = -FMath::Sign(U) * FMath::Min(Speed / Dt, (Rolling + Brake) * Contact);
     const float LongForce = Drive + Resistance - 980.f * Grade * Contact;
@@ -93,16 +106,19 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
     FMath::SinCos(&SinSteer, &CosSteer, SteerAngle);
     const float FrontSlip = (V + YawRate * FrontAxle) * CosSteer - U * SinSteer;
     const float RearSlip = V - YawRate * RearAxle;
-    const float Transfer = FMath::Clamp(LongAcceleration * .000085f, -.11f, .11f);
+    const float Transfer = bHeld ? FMath::Clamp(LongAcceleration * .00015f, -.16f, .16f) : FMath::Clamp(LongAcceleration * .000085f, -.11f, .11f);
     const float FrontGrip = TyreGrip * (FrontWeight - Transfer) * FrontContact;
-    const float RearGrip = TyreGrip * (RearWeight + Transfer) * RearContact * (1.f - .76f * Handbrake);
+    const float Spun = .42f * Slide * FMath::Max(0.f, Power) * (1.f - Handbrake);        // on the gas the tail stays out as long as he wants it to
+    const float RearGrip = TyreGrip * (RearWeight + Transfer) * RearContact * (1.f - (bHeld ? .74f : .76f) * Handbrake) * (1.f - Spun);
     const float FrontForce = FMath::Clamp(-FrontSlip * 11.f * FrontWeight, -FrontGrip, FrontGrip);
     const float RearForce = FMath::Clamp(-RearSlip * 12.f * RearWeight, -RearGrip, RearGrip);
     const float LateralForce = FrontForce * CosSteer + RearForce;
     const FVector Accel = Forward * (LongForce - FrontForce * SinSteer) + Right * LateralForce;
     Velocity += Accel * Dt;
     const float YawInertia = .27f * Wheelbase * Wheelbase;
-    YawRate += ((FrontAxle * FrontForce * CosSteer - RearAxle * RearForce) / YawInertia - .55f * YawRate) * Dt;
+    // A slide that still grows is held more than one that comes back, so the hand brake turns the car round a corner and not round itself.
+    const float Hold = Slide * (YawRate * V < 0.f ? 2.0f : 1.1f) + (bHeld ? .1f * Handbrake : 0.f);
+    YawRate += ((FrontAxle * FrontForce * CosSteer - RearAxle * RearForce) / YawInertia - (.55f + Hold) * YawRate) * Dt;
     YawRate = FMath::Clamp(YawRate, -2.5f, 2.5f);
     if (Velocity.SizeSquared2D() < 5.f * 5.f && FMath::IsNearlyZero(DesiredPower) && FMath::Abs(Grade) < .02f)
     {
@@ -125,7 +141,10 @@ void FPalmRoadDynamics::StepPalmetto(float Dt, const FVector& Forward, const FVe
     const float RearWeight = 1.f - FrontWeight;
     const float Contact = FrontWeight * FrontContact + RearWeight * RearContact;
     const float Lock = FMath::Lerp(SteeringLock, 8.f, FMath::Clamp(Speed / 2800.f, 0.f, 1.f));
-    const float TargetAngle = FMath::DegreesToRadians(Steering * Lock);
+    float Beta = 0.f;
+    const float Slide = Sliding(U, V, Beta);
+    const float Catch = Slide * (1.f - Handbrake) * FMath::Clamp(Beta, -.5f, .5f) * .6f;
+    const float TargetAngle = FMath::DegreesToRadians(Steering * Lock) + Catch;
     const float ReturnSpeed = FMath::Lerp(95.f,138.f, FMath::Clamp(Speed / 1300.f, 0.f, 1.f));
     const bool bUnwinding = FMath::Abs(TargetAngle) < FMath::Abs(SteerAngle) || TargetAngle * SteerAngle < 0.f;
     SteerAngle = FMath::FInterpConstantTo(SteerAngle, TargetAngle, Dt, FMath::DegreesToRadians(bUnwinding ? ReturnSpeed : 95.f));
@@ -183,7 +202,7 @@ void FPalmRoadDynamics::StepPalmetto(float Dt, const FVector& Forward, const FVe
     const float YawInertia = .27f * Wheelbase * Wheelbase;
 
     const float Straightening = 1.f-FMath::Clamp(FMath::Abs(SteerAngle)/FMath::DegreesToRadians(15.f),0.f,1.f);
-    const float YawDamping = .55f + Straightening*FMath::Clamp(Speed/900.f,0.f,1.f)*1.15f;
+    const float YawDamping = .55f + Straightening*FMath::Clamp(Speed/900.f,0.f,1.f)*1.15f + Slide * (YawRate * V < 0.f ? 2.f : 1.1f);
     YawRate += ((FrontAxle * FrontLateral - RearAxle * RearForce.Y) / YawInertia - YawDamping * YawRate) * Dt;
     YawRate = FMath::Clamp(YawRate, -2.5f, 2.5f);
     if (Velocity.SizeSquared2D() < 5.f * 5.f && FMath::IsNearlyZero(DesiredPower) && FMath::Abs(Grade) < .02f)

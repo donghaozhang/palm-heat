@@ -35,7 +35,7 @@ private:
         int8 Turn = 0;                      // -1 left, 1 right, 2 both
         bool bBrakes = false, bBacks = false;
         TWeakObjectPtr<UMaterialInstanceDynamic> Sign;      // on the roof of a cab
-        float SignShown = 0.f;
+        float SignShown = 0.f, SignOwn = 0.f;               // as it has it now, and as it came
         bool bOwnBeam = false;              // a real light burns on it already (PalmMapBeachCarLamps.cpp gives the nearest few one)
         float Beam = 0.f, Rise = 0.f, RiseTo = 0.f;         // how far its light on the road has come on, and how much higher the road is where that lies
     };

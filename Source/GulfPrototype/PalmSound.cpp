@@ -43,7 +43,10 @@ const TCHAR* const Often[] = {
     TEXT("car_engine_idle"), TEXT("car_engine_low"), TEXT("car_engine_mid"), TEXT("car_engine_high"), TEXT("car_engine_muscle_low"),
     TEXT("car_engine_muscle_high"), TEXT("truck_engine_low"), TEXT("tire_roll_loop"), TEXT("tire_skid_loop"), TEXT("wind_speed_loop"),
     TEXT("bike_engine_low"), TEXT("bike_engine_high"), TEXT("scooter_engine"), TEXT("bus_engine_loop"), TEXT("boat_engine_loop"),
-    TEXT("jetski_engine_loop"), TEXT("heli_start"), TEXT("heli_rotor_loop"), TEXT("heli_alarm"), TEXT("police_siren_loop"), TEXT("car_scrape") };
+    TEXT("jetski_engine_loop"), TEXT("heli_start"), TEXT("heli_rotor_loop"), TEXT("heli_alarm"), TEXT("police_siren_loop"), TEXT("car_scrape"),
+    TEXT("amb_surf"), TEXT("amb_surf_b"), TEXT("amb_gulls"), TEXT("amb_street"), TEXT("amb_street_far"), TEXT("amb_terrace"), TEXT("amb_cafe"),
+    TEXT("thunder_near"), TEXT("thunder_far"), TEXT("street_horn"), TEXT("street_dog"), TEXT("street_bell"), TEXT("street_bus"), TEXT("street_laugh"),
+    TEXT("sea_speedboat"), TEXT("car_alarm") };
 }
 
 UPalmSound* UPalmSound::Of(const UObject* World)
@@ -62,23 +65,29 @@ UPalmSound::EReach UPalmSound::ReachOf(const FString& Name)
     if (Is({ TEXT("explosion") })) return Blast;
     if (Name.Contains(TEXT("_shot")) || Is({ TEXT("rocket_launch"), TEXT("shot_tail"), TEXT("police_siren") })) return Shot;
     if (Is({ TEXT("car_door"), TEXT("car_start"), TEXT("pain_"), TEXT("greet_"), TEXT("insult_"), TEXT("ped_"), TEXT("hero_"), TEXT("cop_"), TEXT("swat_"),
-        TEXT("crowd_"), TEXT("body_fall"), TEXT("splash_"), TEXT("chute_"), TEXT("ricochet"), TEXT("impact_"), TEXT("glass_") })) return Voice;
+        TEXT("crowd_"), TEXT("body_fall"), TEXT("splash_"), TEXT("chute_"), TEXT("ricochet"), TEXT("impact_"), TEXT("glass_"), TEXT("street_laugh"), TEXT("street_bell") })) return Voice;
     if (Name.Contains(TEXT("_engine")) || Is({ TEXT("tire_") })) return Passing;
     if (Is({ TEXT("car_"), TEXT("heli_"), TEXT("bus_"), TEXT("boat_"), TEXT("bike_"), TEXT("truck_"), TEXT("jetski_"), TEXT("scooter_"),
-        TEXT("metal_crunch"), TEXT("air_brake") })) return Street;
+        TEXT("metal_crunch"), TEXT("air_brake"), TEXT("street_") })) return Street;
     return Near;
 }
 
 TArray<FSoftObjectPath> UPalmSound::Recordings(const FString& Name)
 {
+    // The second folder holds the city's own recordings. It may be missing: then those names are silent, or somebody makes the sound himself.
     TArray<FSoftObjectPath> Out;
-    for (int32 N = 1;; ++N)
+    for (const TCHAR* const Folder : { TEXT("/Game/PalmHeat/Audio/"), TEXT("/Game/PalmNightSound/") })
     {
-        const FString Id = N == 1 ? Name : FString::Printf(TEXT("%s_%d"), *Name, N);
-        const FString Package = TEXT("/Game/PalmHeat/Audio/") + Id;
-        if (!FPackageName::DoesPackageExist(Package)) return Out;
-        Out.Emplace(Package + TEXT(".") + Id);
+        for (int32 N = 1;; ++N)
+        {
+            const FString Id = N == 1 ? Name : FString::Printf(TEXT("%s_%d"), *Name, N);
+            const FString Package = Folder + Id;
+            if (!FPackageName::DoesPackageExist(Package)) break;
+            Out.Emplace(Package + TEXT(".") + Id);
+        }
+        if (!Out.IsEmpty()) break;
     }
+    return Out;
 }
 
 UPalmSound::FTakes& UPalmSound::Takes(FName Name)

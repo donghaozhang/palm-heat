@@ -107,7 +107,7 @@ flowchart TD
 | `GulfHUD` | 标题、暂停、设置、大地图页、黑幕、死亡字样。里面那套旧的小界面，发布版不画 |
 | `PalmCover`（单独一个模块，在 `Source/PalmCover`） | 读城市那段时间的封面：先盖在引擎启动的画面上，再盖在黑幕上，城市站好了跟着黑幕一起淡掉。图是 `docs/palm-heat.png`，更早那一两秒的小窗口用 `Content/Splash/Splash.jpg`。它要比游戏模块先装好，所以分开放 |
 | `PalmClips`（单独一个模块，在 `Source/PalmClips`） | 自动录像。显存里一直留着最近十来秒，撞车、爆炸、加星、被抓、接客到站时，把前后几秒写成一个 mp4；F9 是现在就存，暂停以后再按，存的是停住之前那几秒。别的代码想录，叫一声 `PalmClips::Mark(名字, 之后几秒)`。存在工程的 `Saved/Clips`，打包版存在程序旁边的 `Palm Heat Clips`；超过 3000 MB 从最旧的删起，F9 存的不删。画面不读回内存，由显卡直接画进编码器的图里（`PalmFilmMac.cpp`），读回内存的话 Metal 要停下来等显卡。画面和声音都记在那一帧的游戏时间上，画得慢也对得上。后台试跑想要声音，把 `-nosound` 换成 `-NonRealtimeAudio`：喇叭不响，声音照样进录像；再加 `-UseFixedTimeStep -FPS=60` 和 `palm.Clips.Rate 60`，每一帧都算六十分之一秒，画多久都行，画质开到最高录出来也不卡。只有 Mac 上有 |
-| `PalmAuto`、`PalmAutoDrive`、`PalmAutoCam` | 主角自己玩：散步、打招呼、上车、按车道开（前面的车慢，对面那半边又空着，就超过去；顶住东西就倒，前后都堵死就掉头；左转先开进路口再拐，不抄近路；下车前先靠边，看没有车过来再下）、接客、惹事、逃跑。它只会按键、推摇杆、转视角，和人玩走的是同一条路，所以它卡住的地方人也会卡住；卡住时日志里有 `PALM_AUTO stuck`，还会存一段录像。F8 或 `palm.Auto 1` 开始，按任意操作键就换人来玩。镜头隔一阵切到路边、车头前、后轮旁、半空，再回到身后（`PalmAutoCam`，`palm.Auto.Camera 0` 就一直在身后）；`palm.Auto.Do drive` 这样的命令指定下一步 |
+| `PalmAuto`、`PalmAutoDrive`、`PalmAutoCam` | 主角自己玩：散步、打招呼、上车、按车道开（前面的车慢，对面那半边又空着，就超过去；顶住东西就倒，前后都堵死就掉头；左转先开进路口再拐，不抄近路；下车前先靠边，看没有车过来再下）、接客、惹事、逃跑，偶尔站到路边拿枪拦下一辆车，等司机跑了开走。它只会按键、推摇杆、转视角，和人玩走的是同一条路，所以它卡住的地方人也会卡住；卡住时日志里有 `PALM_AUTO stuck`，还会存一段录像。F8 或 `palm.Auto 1` 开始，按任意操作键就换人来玩。镜头隔一阵切到路边、车头前、后轮旁、半空，再回到身后（`PalmAutoCam`，`palm.Auto.Camera 0` 就一直在身后）；`palm.Auto.Do drive` 这样的命令指定下一步 |
 | `PalmPortHud` | 屏幕上弹一句提示。自己的功能也能用：`FPalmPortHud::Flash(文字, 秒数)` |
 | `PalmWeaponWheel` | 武器轮盘和慢动作 |
 | `PalmWeaponFit`、`PalmWeaponCarry` | 枪握在手里的位置；不瞄准时把枪放低 |
@@ -167,6 +167,7 @@ flowchart TD
 | `PalmPoliceLook` | 警员的体型和警服 |
 | `PalmPed` | 行人和步行警员。抓人只在这里，警车只跟不抓 |
 | `PalmPoliceFire` | 两颗星起，步行的警员看得见你就站住举枪开火，两次之间跑近一点。你在车里他们不开枪 |
+| `PalmPoliceDoor` | 被追的时候你坐在停着的车里：一个警员走到你那侧的车门边叫你下车，其余的围在车的四周，两颗星起举枪对着车。车一直不动，一秒多以后你就被叫下车；下了车还能跑，站着不动才被抓。踩油门开走就没事 |
 
 警车不是新造的，是把停在远处的那两辆趁你看不见挪过来，沿着你开过的路线跟。只有特警车被炸毁以后，等星清了、你又走远了看不见，才会在原处补一辆。
 
@@ -179,8 +180,9 @@ flowchart TD
 | `PalmPopulation` | 按 60 个外形的名单一个个造人 |
 | `PalmMapBeachWk` | 海滩城的站位和造人顺序，默认造 30 个。`Follow` 让路人跟着主角换街区，`MakeWay` 让路人躲主角的车（`palm.React` 开着时由 `PalmReact` 来躲，这个不跑），开关是 `palm.Walk.Follow`（`-PalmWalkFollow=`）和 `palm.Walk.MakeWay`；`palm.Walk.Stroll` 是一个住户来回走的那一段最长多少厘米，默认 9000 |
 | `PalmFare` | 开车接客赚钱：你开着小汽车、又没被通缉时，前面路边隔一阵有人招手（只挑和你同一条街、在你这一侧的，那人会先走到路边）。停到跟前，人就坐进副驾，说要去哪儿；到了停下来，下车给钱。早到多给，迟到少给，接连准时一单比一单多，每撞一下扣一点；惹来警察，乘客吓得一停车就要下去，一分不给；甩掉警察就接着走。不想要就 `palm.Fare 0`（`-PalmFare=0`）；想马上看，开着车敲 `palm.Fare.Now` |
-| `PalmGuest` | 副驾上坐着的那个人，只有 `PalmFare` 用。照司机的座位左右对调，算法和司机上车是同一套，所以写在 `PalmVehicleBoarding.cpp` 里 |
+| `PalmGuest` | 坐在车里的别人：接客时副驾上的乘客（`PalmFare`）和车流里的司机（`PalmDrivers`）。照主角上车的座位来摆，副驾就左右对调，上下车的算法和主角是同一套，所以写在 `PalmVehicleBoarding.cpp` 里 |
 | `PalmReact` | 路人对身边的事有反应：转头看主角，有的会招手；被撞了会抱怨；被枪指着会跑；有车冲过来就往旁边躲，躲开你的车以后回头骂一句（有的人发觉得晚，躲不及）；两个人碰上会站着聊一会儿；出过事，安静下来以后有人围过来看。路上的司机听到枪声、爆炸，正对着的停下来，等安静几秒再走，别的加速开走（`APalmVehicle::Startle`，在 `PalmTraffic.cpp`）；撞了车，旁边的车会按喇叭。主角的头跟着镜头转。`palm.React 0` 全关掉 |
+| `PalmDrivers` | 车流里离镜头最近的几辆车（默认 5 辆）方向盘后面坐着人，远处的车看不清，就不放。你拿枪指着一辆车，司机会停下、开门、弃车逃跑；身边有枪响又开不走的也会；你上了别人的车，司机从另一侧下来，空着手抢的有时还会骂你一句。司机的样子借自远处看不见的路人，下车后就由那个路人接着跑。被丢下的车停在原地，别的车会绕过去，等你走远了才重新开走。`palm.Drivers.Try take\|other\|gun` 把主角摆到最近一辆车旁边，方便看效果 |
 | `PalmCrowd` | 开局给玩家让路。里面还有“远的收走、近的叫醒”，路线是照 Miami 写的，在海滩城上打开也会被 `PalmMapBeachWk` 关掉 |
 | `PalmOursWardrobe` | 给海滩城的行人换人、换衣服颜色 |
 
@@ -272,6 +274,7 @@ flowchart TD
 | 塔楼放在哪 | `DefaultPalmMapBeachLot.ini` 的 `Origin` 和 `Yaw` | `DefaultPalmHotelBlock.ini` 里同名的会被它盖掉 |
 | 多近、多久会被抓 | `PalmPed.cpp` 里调 `Arrest` 的那几行 | |
 | 警察开枪有多准、多疼 | `PalmPoliceFire.cpp` 开头那几个常量 | 不想让他们开枪，在设置页里改，或者 `palm.PoliceShoot 0`。你六秒没挨打会慢慢回血，回到 50 为止，写在 `GulfCharacter.cpp` 的 `Tick` |
+| 停车以后多久被叫下车、警员站在哪儿 | `PalmPoliceDoor.cpp` 的 `Waits` 和 `PlacesAt` | `palm.PoliceDoor 0` 就回到原来的样子：他们只在车边站着 |
 | 车的极速、加速、刹车 | 摩托、重车、跑车在 `PalmRoadDynamics.cpp` 的 `Configure`，普通车在 `PalmRoadDynamics.h` | 特警车还要和 `-PalmPoliceSwatTop=`、`-PalmPoliceSwatMotor=`、`-PalmPoliceSwatBrake=` 比，取大的 |
 | 加一种新车 | `PalmVehicleData.inl` | 还要在 `PalmVehicleSeats.inl` 里加一行座位，漏了就选不出车门，上不了车 |
 | 普通警车追人的速度 | `DefaultPalmPoliceNear.ini` 的 `Top` | 不会超过那辆车自己的极速 |
@@ -280,6 +283,7 @@ flowchart TD
 | 录像多清楚、留多长、占多大 | `palm.Clips.High`（最高多少线）、`.Rate`（每秒几张）、`.Megabits`、`.Before`（事前几秒）、`.Room`（最多占多少 MB） | 关掉用设置页的“自动录像”，或者启动参数 `-PalmClips=0`。放到别处用 `-PalmClipsOut=` |
 | 主角自己玩时做什么 | `PalmAuto.cpp`：每件事做多久写在各处的 `Go(…, 秒)` 里，挑哪辆车在 `ChooseCar`，惹什么事在 `MakeTrouble` | 开车的快慢、跟车多远、绕不绕，在 `PalmAutoDrive.cpp` 的 `Step`；超车在 `Pass`。不要它惹事，`palm.Auto.Trouble 0` |
 | 多久有人招手、给多少钱 | `PalmFare.cpp`：隔多久在 `Free` 里，路费和时限在 `Choose` 里，奖和罚在 `Pays` 里 | 去处从车道表里随便挑，离你 250 到 700 米 |
+| 车里坐几个司机、多远才有 | `PalmDrivers.cpp`：个数是 `palm.Drivers`（默认 5），距离是 `Nearby` 和 `Leaves`；被枪指多久才下车在 `Aim` 里，听见枪响多半会不会弃车在 `Frighten` 里 | `palm.Drivers 0` 就回到原来的样子：车流里的车都是空的 |
 | 海滩城里会下车抓人的警员 | 启动参数 `-PalmWalkPolice=`，不写是 4，另有 2 个特警 | 写 0 就回到原来的样子：只有警车追，没人下车。会不会开枪是另一样，在游戏的“设置”里，也可以用 `palm.PoliceShoot` |
 | 开局位置 | `DefaultPalmBeachOursStart.ini` 的 `[now]` | 停在旁边的车写在 `PalmMapBeach_OursStart.inl`，不跟着挪 |
 | 主角外形 | 启动参数 `-PalmOursHero=`，填外形编号 | 带 `-PalmDevKeys` 启动时，按减号键在 `DefaultPalmOursHero.ini` 列的几个里轮换 |

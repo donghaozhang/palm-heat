@@ -10,6 +10,7 @@ struct FPalmRideState;
  * a kerb lifts one corner after the other. The wheels stay upright on the ground, roll up a kerb and turn as fast as each of them really rolls. How far and how
  * fast follows from the weight, the height and the build of the car (PalmRideSpring.h).
  * The box of the car, which is what hits things, and where the car is and how fast it goes are not touched by any of it. Boats, bikes and helicopters neither.
+ * Near by the tyres that slide leave rubber and smoke (PalmSkid.h).
  *   palm.Ride 0          the body turns with the car at once and never swings, as before
  *   palm.Ride.Slide 0    the hand brake spins the player's car on the spot, as before
  *   palm.Ride.Bumps 0    streets as flat as a table
@@ -47,5 +48,6 @@ struct FPalmRide
 
 private:
     static FPalmRideState& Of(APalmVehicle& Car);
+    static void Rub(const APalmVehicle& Car, FPalmRideState& State, float Dt);
     static void Tell(const APalmVehicle& Car, FPalmRideState& State, float Dt, float Along, float Across);
 };

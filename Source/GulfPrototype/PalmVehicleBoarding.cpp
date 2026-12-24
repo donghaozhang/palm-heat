@@ -1,6 +1,7 @@
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 #include "PalmVehicleBoardingNewB.h"
+#include "PalmGuest.h"
 #include "GulfCharacter.h"
 #include "PalmHotelLobby.h"
 #include "PalmMotion.h"
@@ -146,8 +147,8 @@ const FSeat* FindSeat(const FString& Model)
 USkeletalMeshComponent* Appearance(ACharacter* Character)
 {
     TInlineComponentArray<USkeletalMeshComponent*> Meshes(Character);
-    for(auto* Mesh : Meshes)
-        if(Mesh->GetFName() == TEXT("Outfit") && Mesh->GetSkeletalMeshAsset()) return Mesh;
+    for(auto* Mesh : Meshes)            // his own, or a passer-by's
+        if((Mesh->GetFName() == TEXT("Outfit") || Mesh->GetFName() == TEXT("ResidentOutfit")) && Mesh->GetSkeletalMeshAsset()) return Mesh;
     return Character->GetMesh();
 }
 float Ramp(float X, float From, float To)
@@ -198,6 +199,33 @@ void PlaceLimb(UPoseableMeshComponent* Rider, FName Upper, FName Lower, FName Ti
         Rider->BoneSpaceTransforms[LowerIndex] = Mix(LowerBefore, Rider->BoneSpaceTransforms[LowerIndex], Weight);
         Rider->MarkRefreshTransformDirty();
     }
+}
+/** The looks of somebody as a body of its own in a car, with the hip on that place and the trunk as far back as the seat leans. */
+UPoseableMeshComponent* SitDown(AActor& Car, USceneComponent& Root, USkeletalMeshComponent& Source, const FVector& Pelvis, float Lean, const TCHAR* Name)
+{
+    auto* Body=NewObject<UPoseableMeshComponent>(&Car, MakeUniqueObjectName(&Car, UPoseableMeshComponent::StaticClass(), Name));
+    Car.AddInstanceComponent(Body);
+    Body->SetupAttachment(&Root);
+    Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->RegisterComponent();
+    Body->SetSkinnedAssetAndUpdate(Source.GetSkeletalMeshAsset());
+    for(int32 Slot=0;Slot<Source.GetNumMaterials();++Slot) Body->SetMaterial(Slot,Source.GetMaterial(Slot));
+    constexpr auto Space=EBoneSpaces::ComponentSpace;
+    const FQuat MeshRotation=FRotator(0,-90,0).Quaternion();
+    auto Bone=[Body](FName Part){return Body->GetBoneTransformByName(Part,EBoneSpaces::ComponentSpace);};
+    const FVector Hip=Bone(TEXT("pelvis")).GetLocation();
+    Body->SetRelativeLocationAndRotation(Pelvis+FVector(0,0,9)-MeshRotation.RotateVector(Hip),MeshRotation);
+    if(Lean!=0.f && Body->GetBoneIndex(TEXT("spine_01"))!=INDEX_NONE && Body->GetBoneIndex(TEXT("head"))!=INDEX_NONE)
+    {
+        const FQuat Back(FVector::XAxisVector,FMath::DegreesToRadians(Lean));
+        FTransform Spine=Bone(TEXT("spine_01"));
+        Spine.SetRotation(Back*Spine.GetRotation());
+        Body->SetBoneTransformByName(TEXT("spine_01"),Spine,Space);
+        FTransform Head=Bone(TEXT("head"));
+        Head.SetRotation(Back.Inverse()*Head.GetRotation());
+        Body->SetBoneTransformByName(TEXT("head"),Head,Space);
+    }
+    return Body;
 }
 struct FLegBones
 {
@@ -829,32 +857,11 @@ void APalmVehicle::SeatRider(ACharacter* Character)
     if(!Source || !Source->GetSkeletalMeshAsset()) return;
     const FSeat* Anchors=FindSeat(ModelId);
     if(!Anchors) return;
-    Rider=NewObject<UPoseableMeshComponent>(this, MakeUniqueObjectName(this, UPoseableMeshComponent::StaticClass(), TEXT("SeatedDriver")));
-    AddInstanceComponent(Rider);
-    Rider->SetupAttachment(ModelRoot);
-    Rider->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Rider->RegisterComponent();
-    Rider->SetSkinnedAssetAndUpdate(Source->GetSkeletalMeshAsset());
-    for(int32 Slot=0;Slot<Source->GetNumMaterials();++Slot) Rider->SetMaterial(Slot,Source->GetMaterial(Slot));
-    constexpr auto Space=EBoneSpaces::ComponentSpace;
-    const FQuat MeshRotation=FRotator(0,-90,0).Quaternion();
-    auto Bone=[this](FName Name){return Rider->GetBoneTransformByName(Name,EBoneSpaces::ComponentSpace);};
-    const FVector Hip=Bone(TEXT("pelvis")).GetLocation();
-    Rider->SetRelativeLocationAndRotation(Anchors->Pelvis+FVector(0,0,9)-MeshRotation.RotateVector(Hip),MeshRotation);
-    if(Anchors->TrunkLean!=0.f && Rider->GetBoneIndex(TEXT("spine_01"))!=INDEX_NONE && Rider->GetBoneIndex(TEXT("head"))!=INDEX_NONE)
-    {
-
-        const FQuat Back(FVector::XAxisVector,FMath::DegreesToRadians(Anchors->TrunkLean));
-        FTransform Spine=Bone(TEXT("spine_01"));
-        Spine.SetRotation(Back*Spine.GetRotation());
-        Rider->SetBoneTransformByName(TEXT("spine_01"),Spine,Space);
-        FTransform Head=Bone(TEXT("head"));
-        Head.SetRotation(Back.Inverse()*Head.GetRotation());
-        Rider->SetBoneTransformByName(TEXT("head"),Head,Space);
-    }
+    Rider=SitDown(*this,*ModelRoot,*Source,Anchors->Pelvis,Anchors->TrunkLean,TEXT("SeatedDriver"));
     if(Kind==EPalmVehicleKind::Bike)
     {
-        FTransform Spine=Bone(TEXT("spine_01"));
+        constexpr auto Space=EBoneSpaces::ComponentSpace;
+        FTransform Spine=Rider->GetBoneTransformByName(TEXT("spine_01"),Space);
         const float Lean=ModelId==TEXT("SportBike")?-24.f:-9.f;
         const FQuat Tilt(FVector::XAxisVector,FMath::DegreesToRadians(Lean));
         Spine.SetRotation(Tilt*Spine.GetRotation());
@@ -879,6 +886,75 @@ void APalmVehicle::SeatRider(ACharacter* Character)
     PlaceLimb(Rider,TEXT("upperarm_l"),TEXT("lowerarm_l"),TEXT("hand_l"),Anchors->LeftHand,FVector(-.4,-1,-.25));
     PlaceLimb(Rider,TEXT("upperarm_r"),TEXT("lowerarm_r"),TEXT("hand_r"),Anchors->RightHand,FVector(-.4,1,-.25));
     Rider->RefreshBoneTransforms();
+}
+
+bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, ACharacter& Who)
+{
+    Gone();
+    USkeletalMeshComponent* Source = Appearance(&Who);
+    const FSeat* Anchors = FindSeat(Model);
+    if (!Source || !Source->GetSkeletalMeshAsset() || !Anchors || Anchors->Pelvis.Y > -10.) return false;       // a seat in the middle has none beside it
+    OnActor = Source->GetComponentTransform().GetRelativeTransform(Who.GetActorTransform());
+
+    // Where he sits: the driver's place on the other side, with the hands on the knees.
+    const auto Other = [](const FVector& P) { return FVector(P.X, -P.Y, P.Z); };
+    UPoseableMeshComponent* Sitting = SitDown(Car, Root, *Source, Other(Anchors->Pelvis), Anchors->TrunkLean, TEXT("SeatedGuest"));
+    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), Other(Anchors->RightFoot), FVector(1, -.32, .14));
+    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), Other(Anchors->LeftFoot), FVector(1, .32, .14));
+    const auto At = [Sitting](FName Bone) { return Sitting->GetRelativeTransform().TransformPosition(Sitting->GetBoneTransformByName(Bone, EBoneSpaces::ComponentSpace).GetLocation()); };
+    PlaceLimb(Sitting, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), FMath::Lerp(At(TEXT("thigh_l")), At(TEXT("calf_l")), .55) + FVector(0, 0, 11), FVector(-.4, -1, -.25));
+    PlaceLimb(Sitting, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), FMath::Lerp(At(TEXT("thigh_r")), At(TEXT("calf_r")), .55) + FVector(0, 0, 11), FVector(-.4, 1, -.25));
+    Sitting->RefreshBoneTransforms();
+    Body = Sitting;
+    Seat = Sitting->GetRelativeTransform();
+    Sat = Sitting->GetBoneSpaceTransforms();
+
+    // How he stands: read bone by bone, since what is seen of him may follow another body.
+    const FReferenceSkeleton& Ref = Source->GetSkeletalMeshAsset()->GetRefSkeleton();
+    const int32 Branches[] = {Ref.FindBoneIndex(TEXT("thigh_l")), Ref.FindBoneIndex(TEXT("thigh_r")), Ref.FindBoneIndex(TEXT("clavicle_l")), Ref.FindBoneIndex(TEXT("clavicle_r"))};
+    TArray<FTransform> InMesh;
+    InMesh.SetNum(Ref.GetNum()); Stood.SetNum(Ref.GetNum()); Limbs.Init(0, Ref.GetNum());
+    for (int32 Bone = 0; Bone < Ref.GetNum(); ++Bone)
+    {
+        InMesh[Bone] = Source->GetSocketTransform(Ref.GetBoneName(Bone), RTS_Component);
+        const int32 Parent = Ref.GetParentIndex(Bone);
+        Stood[Bone] = Parent == INDEX_NONE ? InMesh[Bone] : InMesh[Bone].GetRelativeTransform(InMesh[Parent]);
+        for (int32 Limb = 0; Limb < 4; ++Limb)
+            if (Branches[Limb] != INDEX_NONE && (Bone == Branches[Limb] || Ref.BoneIsChildOf(Bone, Branches[Limb]))) Limbs[Bone] = uint8(Limb + 1);
+    }
+    StandAt(Who.GetActorLocation(), Who.GetActorRotation().Yaw);
+    return true;
+}
+
+void FPalmGuest::StandAt(const FVector& Capsule, double Yaw)
+{
+    if (Body.IsValid()) Door = (OnActor * FTransform(FRotator(0., Yaw, 0.), Capsule)).GetRelativeTransform(Body->GetAttachParent()->GetComponentTransform());
+}
+
+void FPalmGuest::Pose(float In)
+{
+    UPoseableMeshComponent* Sitting = Body.Get();
+    if (!Sitting || Sitting->BoneSpaceTransforms.Num() != Stood.Num() || Sat.Num() != Stood.Num()) return;
+    // Over the sill, then down into the seat. The leg by the seat goes first, the one by the street last.
+    FTransform Sill = Mix(Door, Seat, .49f);
+    Sill.AddToTranslation(FVector(-4., 8., -11.));
+    Sitting->SetRelativeTransform(In < .5f ? Mix(Door, Sill, Ramp(In, 0.f, .5f)) : Mix(Sill, Seat, Ramp(In, .5f, 1.f)));
+    const float Weights[] = {Ramp(In, .05f, .96f), Ramp(In, .01f, .62f), Ramp(In, .35f, .95f), Ramp(In, .18f, .83f), Ramp(In, .27f, .99f)};
+    for (int32 Bone = 0; Bone < Stood.Num(); ++Bone) Sitting->BoneSpaceTransforms[Bone].Blend(Stood[Bone], Sat[Bone], Weights[Limbs[Bone]]);
+    Sitting->MarkRefreshTransformDirty();
+    Sitting->RefreshBoneTransforms();
+    const float Duck = FMath::Sin(FMath::Clamp(In, 0.f, 1.f) * PI);
+    if (Duck < .001f) return;
+    FTransform Spine = Sitting->GetBoneTransformByName(TEXT("spine_01"), EBoneSpaces::ComponentSpace);
+    Spine.SetRotation(FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-Duck * 15.f)) * Spine.GetRotation());
+    Sitting->SetBoneTransformByName(TEXT("spine_01"), Spine, EBoneSpaces::ComponentSpace);
+    Sitting->RefreshBoneTransforms();
+}
+
+void FPalmGuest::Gone()
+{
+    if (UPoseableMeshComponent* Sitting = Body.Get()) Sitting->DestroyComponent();
+    Body = nullptr;
 }
 
 bool APalmVehicle::DoorIsClear(ACharacter* Character, const FVector& Center) const

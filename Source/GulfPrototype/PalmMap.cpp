@@ -3,6 +3,7 @@
 #include "PalmController.h"
 
 #include "PalmMapBeachLook.h"
+#include "PalmUploads.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -639,7 +640,11 @@ void UPalmMapStage::Tick(float DeltaTime)
         if (NightAtStart(*World)) {}
         else
 
-        if (Settled(*World)) Free(TEXT("arrived"));
+        if (Settled(*World))
+        {
+            Free(TEXT("arrived"));
+            PalmUploads::MakeRoom();
+        }
         else if (Waited > MaxHoldSeconds || Now - FirstTick > 4. * MaxHoldSeconds)
         {
             UE_LOG(LogTemp, Warning, TEXT("PALM_MAP the map had not arrived after %.0f s (%.0f s of frames): the picture is freed as it is"), Now - FirstTick, Waited);

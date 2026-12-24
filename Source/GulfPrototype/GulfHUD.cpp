@@ -6,6 +6,7 @@
 #include "PalmMotion.h"
 #include "PalmGroundFinish.h"
 #include "PalmMap.h"
+#include "PalmAuto.h"
 #include "PalmClips.h"
 #include "PalmSettings.h"
 #include "PalmText.h"
@@ -208,7 +209,7 @@ void AGulfHUD::DrawHUD()
                 {TEXT("SPACE"),TEXT("Handbrake")},{TEXT("V / C"),TEXT("View / look back")},{TEXT("H / G"),TEXT("Horn / grenade out of the window")},
                 {TEXT("F"),TEXT("Get out")},{TEXT("ALWAYS"),nullptr},{TEXT("M / L"),TEXT("Map / time of day")},
                 {TEXT("[  /  ]"),TEXT("Previous / next character")},{TEXT("ESC / F1"),TEXT("Pause / hide HUD")},
-                {TEXT("F9"),TEXT("Keep a film of this moment")}};
+                {TEXT("F8 / F9"),TEXT("Let him play by himself / keep a film")}};
             auto Column=[&](TArrayView<const FKeyRow> Lines,float Left){
                 for(int32 I=0;I<Lines.Num();++I){
                     const float Row=Y+(116+I*32)*S;
@@ -219,7 +220,8 @@ void AGulfHUD::DrawHUD()
             Column(OnFoot,X);
             Column(Rest,X+500*S);
         }else{
-            const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings"),PC->AsksToQuit()?TEXT("Press again to quit"):TEXT("Quit game")};
+            const UPalmAuto* const Auto=UPalmAuto::Of(GetWorld());
+            const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings"),Auto && Auto->IsOn()?TEXT("Play yourself"):TEXT("Let him play by himself"),PC->AsksToQuit()?TEXT("Press again to quit"):TEXT("Quit game")};
             const int32 Rows=Page==EPalmScreen::Pause?FMath::Min<int32>(APalmController::MenuRows(Page),UE_ARRAY_COUNT(Main)):APalmController::MenuRows(Page);
             for(int32 I=0;I<Rows;++I){
                 const float Row=APalmController::MenuRowY(Page,I,H,S);
@@ -270,6 +272,10 @@ void AGulfHUD::DrawHUD()
         return;
     }
     if(!PC->ShowsOverlay() || PalmClipWheelOnly()){ WeaponWheel(W,H,WheelScale); return; }
+    if(const UPalmAuto* const Auto=UPalmAuto::Of(GetWorld())){
+        const float Age=Auto->Since();       // a few seconds only: afterwards it would be in every film
+        if(Age>=0.f && Age<7.f)Label(TEXT("He plays by himself  ·  any key takes over"),W*.5f,H*.13f,1.25f*S,FLinearColor(Cream.R,Cream.G,Cream.B,FMath::Clamp(7.f-Age,0.f,1.f)),true);
+    }
     if(const bool bKeeps=PalmClips::IsKeeping(); bKeeps || PalmClips::SinceLast()<2.5){          // under the stars
         const float Middle=W-81*S;
         DrawRect(Coral,Middle-50*S,69*S,9*S,9*S);

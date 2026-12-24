@@ -1,6 +1,10 @@
 #include "PalmMapBeachMM.h"
 
+#include "GulfCharacter.h"
 #include "GulfHUD.h"
+#include "PalmAction.h"
+#include "PalmController.h"
+#include "PalmFare.h"
 #include "PalmMap.h"
 #include "PalmHotelLobby.h"
 #include "PalmVehicle.h"
@@ -297,6 +301,20 @@ void DrawWord(AGulfHUD& Hud, UCanvas* Canvas, const FView& V, const B::FLabel& L
     Canvas->Canvas->PopTransform();
 }
 
+// A mark that can be told from any ground by its dark rim: a square, or one that stands on its corner.
+void DrawMark(UCanvas* Canvas, const FVector2D& At, double Half, double Rim, const FLinearColor& Color, bool bDiamond)
+{
+    TArray<FCanvasUVTri> Tris;
+    for (const double R : {Half + Rim, Half})
+    {
+        const FVector2D Up = bDiamond ? FVector2D(0., -R) : FVector2D(-R, -R), Side(-Up.Y, Up.X);
+        const FLinearColor& Tint = R > Half ? Ink : Color;
+        AddTri(Tris, At + Up, At + Side, At - Up, Tint);
+        AddTri(Tris, At + Up, At - Up, At - Side, Tint);
+    }
+    DrawTris(Canvas, Tris);
+}
+
 const APawn* PawnOf(AGulfHUD& Hud)
 {
     const APlayerController* PC = Hud.GetOwningPlayerController();
@@ -413,7 +431,7 @@ void PalmMapBeachMM::DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, 
     }
 }
 
-void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, float S)
+void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, float S, const APalmVehicle* Own)
 {
     CSV_SCOPED_TIMING_STAT(PalmMM, DrawBig);
     if (!Canvas || !Canvas->Canvas) return;
@@ -424,14 +442,55 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     const FView V = MakeView((W - Size) * .5f, Top, Size, (B::BoundsWest + B::BoundsEast) * .5f, (B::BoundsSouth + B::BoundsNorth) * .5f, 0.f);
     FDrawn Drawn;
     DrawTable(Hud, Canvas, V, B::ShowBig, Drawn);
-    int32 Cars = 0;
-    for (TActorIterator<APalmVehicle> It(Hud.GetWorld()); It; ++It)
+    const UWorld* const World = Hud.GetWorld();
+    const APalmController* const PC = Cast<APalmController>(Hud.GetOwningPlayerController());
+    const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
+    const FLinearColor Pale(Cream.R, Cream.G, Cream.B, .5f), White(.95f, .95f, .93f, 1), Mint(.42f, .86f, .72f, 1), Amber(1.f, .57f, .05f, 1);
+    const FLinearColor Red(.9f, .06f, .09f, 1), Blue(.1f, .32f, .95f, 1);
+    const bool bSirens = Hero && Hero->GetWantedLevel() > 0 && FMath::Fmod(World->GetRealTimeSeconds(), .8) < .4;
+
+    // What can be on it. The legend shows the same marks.
+    const auto Car = [&](const FVector2D& P) { DrawMark(Canvas, P, 2.5 * S, 0., Pale, false); };
+    const auto Patrol = [&](const FVector2D& P) { DrawMark(Canvas, P, 4. * S, 1.5 * S, bSirens ? Red : Blue, false); };
+    const auto OwnCar = [&](const FVector2D& P) { DrawMark(Canvas, P, 9. * S, 2.5 * S, Mint, true); };
+    const auto Lift = [&](const FVector2D& P) { DrawMark(Canvas, P, 9. * S, 2.5 * S, Amber, true); };
+    const auto Clinic = [&](const FVector2D& P)
     {
+        DrawMark(Canvas, P, 8. * S, 2. * S, White, false);
+        Hud.DrawRect(Red, P.X - 5.5f * S, P.Y - 1.8f * S, 11.f * S, 3.6f * S);
+        Hud.DrawRect(Red, P.X - 1.8f * S, P.Y - 5.5f * S, 3.6f * S, 11.f * S);
+    };
+    const auto Station = [&](const FVector2D& P)
+    {
+        DrawMark(Canvas, P, 8. * S, 2. * S, Blue, false);
+        DrawMark(Canvas, P, 4.5 * S, 0., White, true);
+    };
+    const auto Item = [&](const FVector2D& P, FName Kind)
+    {
+        DrawMark(Canvas, P, 5. * S, 1.5 * S, Kind == TEXT("medkit") ? FLinearColor(1.f, .07f, .11f, 1) : Kind == TEXT("vest") ? FLinearColor(1.f, .64f, .05f, 1) :
+            Kind == TEXT("cash") ? FLinearColor(.1f, .69f, .26f, 1) : White, true);
+    };
+    const auto Spot = [&](const FVector& P)
+    {
+        return FVector2D(FMath::Clamp(V.PX(B::MapEast(P)), V.X0 + 6, V.X1 - 6), FMath::Clamp(V.PY(B::MapNorth(P)), V.Y0 + 6, V.Y1 - 6));
+    };
+
+    int32 Cars = 0, Cops = 0, Items = 0;
+    TArray<FVector2D, TInlineAllocator<16>> Patrols;
+    for (TActorIterator<APalmVehicle> It(World); It; ++It)
+    {
+        if (It->IsHidden() || *It == Own) continue;
         const FVector P = It->GetActorLocation();
         const int32 X = V.PX(B::MapEast(P)), Y = V.PY(B::MapNorth(P));
-        if (X > V.X0 + 2 && X < V.X1 - 2 && Y > V.Y0 + 2 && Y < V.Y1 - 2) { Hud.DrawRect(Coral, X - 2, Y - 2, 4, 4); ++Cars; }
+        if (X <= V.X0 + 2 || X >= V.X1 - 2 || Y <= V.Y0 + 2 || Y >= V.Y1 - 2) continue;
+        ++Cars;
+        if (It->GetDisplayName().Contains(TEXT("Police"))) Patrols.Emplace(X, Y);
+        else Car(FVector2D(X, Y));
     }
-    const float LS = FMath::Clamp(Size / 600.f, .65f, 1.1f);
+    for (const FVector2D& P : Patrols) { Patrol(P); ++Cops; }
+    for (TActorIterator<APalmPickup> It(World); It; ++It)
+        if (!It->IsHidden()) { Item(Spot(It->GetActorLocation()), It->GetItem()); ++Items; }
+    const float LS = FMath::Clamp(Size / 600.f, .65f, 1.2f * FMath::Max(1.f, S));
     int32 Names = 0;
     for (const B::FLabel& Word : B::Labels)
     {
@@ -439,13 +498,24 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         DrawWord(Hud, Canvas, V, Word, LS);
         ++Names;
     }
+    const FPalmMapRecord& Places = PalmMap::Of(World);
+    Clinic(Spot(Places.Clinic));
+    Station(Spot(Places.Police));
+    FVector Asked = FVector::ZeroVector;
+    bool bPerson = false;
+    const UPalmFare* const Fares = UPalmFare::Of(World);
+    const bool bLift = Fares && Fares->Mark(Asked, bPerson);
+    if (bLift) Lift(Spot(Asked));
+    const APawn* const Pawn = PawnOf(Hud);
+    const bool bOwn = Own && !Own->IsHidden() && Own != Pawn;
+    if (bOwn) OwnCar(Spot(Own->GetActorLocation()));
     FVector At = FVector::ZeroVector;
     FVector2D Mark = FVector2D::ZeroVector;
-    if (const APawn* Pawn = PawnOf(Hud))
+    if (Pawn)
     {
         At = Pawn->GetActorLocation();
         const FVector Facing = Pawn->GetActorForwardVector();
-        Mark = FVector2D(FMath::Clamp(V.PX(B::MapEast(At)), V.X0 + 6, V.X1 - 6), FMath::Clamp(V.PY(B::MapNorth(At)), V.Y0 + 6, V.Y1 - 6));
+        Mark = Spot(At);
         DrawArrow(Canvas, Mark, FVector2D(B::DirEast(Facing), -B::DirNorth(Facing)), 8.f * S, 2.f * S);
     }
 
@@ -459,12 +529,33 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         Hud.DrawRect(Cream, BX + Bar - 2, BY - 4, 2, 6);
         Hud.Label(TEXT("100 M"), BX + Bar * .5f, BY - 6 - 1.03f * 21.33f * .62f * LS, .62f * LS, Cream, true);
     }
+    {
+        const float LX = V.X0 - 170 * S;
+        float LY = V.Y0 + 20 * S;
+        const auto Row = [&](const TCHAR* Word, TFunctionRef<void(const FVector2D&)> Draw)
+        {
+            Draw(FVector2D(LX, LY));
+            Hud.Label(Word, LX + 22 * S, LY - 14 * S, 1.1f * S, Cream);
+            LY += 34 * S;
+        };
+        Row(TEXT("You"), [&](const FVector2D& P) { DrawArrow(Canvas, P, FVector2D(0., -1.), 8.f * S, 2.f * S); });
+        if (bOwn) Row(TEXT("Your car"), OwnCar);
+        if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"), Lift);
+        Row(TEXT("Clinic"), Clinic);
+        Row(TEXT("Police station"), Station);
+        Row(TEXT("Police car"), Patrol);
+        Row(TEXT("Other cars"), Car);
+        Row(TEXT("First-aid kit"), [&](const FVector2D& P) { Item(P, TEXT("medkit")); });
+        Row(TEXT("Body armor"), [&](const FVector2D& P) { Item(P, TEXT("vest")); });
+        Row(TEXT("Money"), [&](const FVector2D& P) { Item(P, TEXT("cash")); });
+        Row(TEXT("Ammo"), [&](const FVector2D& P) { Item(P, TEXT("ammo")); });
+    }
     Hud.Label(TEXT("M   /   CLOSE MAP"), W * .5f, Top + Size + 12 * S, S, Cream, true);
     if (Saying())
     {
-        UE_LOG(LogTemp, Display, TEXT("PALM_MM big world=(%.0f,%.0f) map=(E %.1f, N %.1f) window=(E %.1f..%.1f, N %.1f..%.1f) px_per_m=%.3f box=(%d,%d,%d,%d) arrow=(%.0f,%.0f) rects=%d tris=%d names=%d cars=%d canvas=(%.0f,%.0f)"),
+        UE_LOG(LogTemp, Display, TEXT("PALM_MM big world=(%.0f,%.0f) map=(E %.1f, N %.1f) window=(E %.1f..%.1f, N %.1f..%.1f) px_per_m=%.3f box=(%d,%d,%d,%d) arrow=(%.0f,%.0f) rects=%d tris=%d names=%d cars=%d police=%d items=%d own=%d lift=%d canvas=(%.0f,%.0f)"),
             At.X, At.Y, B::MapEast(At), B::MapNorth(At), V.West, V.East, V.South, V.North, V.K, V.X0, V.Y0, V.X1, V.Y1, Mark.X, Mark.Y,
-            Drawn.Rects, Drawn.Tris, Names, Cars, W, H);
+            Drawn.Rects, Drawn.Tris, Names, Cars, Cops, Items, bOwn ? 1 : 0, bLift ? 1 : 0, W, H);
         Said();
     }
 }

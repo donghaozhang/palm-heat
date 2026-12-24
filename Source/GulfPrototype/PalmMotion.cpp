@@ -19,6 +19,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmLoco2A.h"
+#include "PalmFootGround.h"
 
 namespace
 {
@@ -1273,6 +1274,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FGroundSupport Support;
     FFootHolds Holds;
     FPalmLoco2BLean Lean2B;
+    FPalmFootGround Ground;
 
     FGroundSupport Plain;
     FVector SearchBy[2] = {FVector::ZeroVector, FVector::ZeroVector};
@@ -1480,6 +1482,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (bRun2Player) PalmRun2Game::Rock(Output);
         if (bRun2Player) Run2.Meet(Output, Dt);
         Lean2B.Evaluate(Output);
+        Ground.Evaluate(Output);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
         Pose.Evaluate(Output);
         if (FMath::Abs(HeadYaw) + FMath::Abs(HeadPitch) > .5f) TurnHead(Output);
@@ -1607,6 +1610,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
 
         if (Mesh) Holds.MeshToWorld = Mesh->GetComponentTransform();
         Player.Run2.TakeInputs(Mesh, Owner, Motion->Run2Frame == Motion->DriverFrame ? Motion->Run2Gait : 0);
+        Player.Ground.TakeInputs(Mesh, Owner, Dt);
         if (Holds.bGround && Holds.Wave)
         {
             Holds.Floor = Move->CurrentFloor.HitResult.ImpactPoint;
@@ -1635,6 +1639,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             Ankles[1] += Player.SearchBy[1];
             Ankles[0] -= Player.Run2.MeetMoved[0];
             Ankles[1] -= Player.Run2.MeetMoved[1];
+            Ankles[0] -= Player.Ground.Moved[0];
+            Ankles[1] -= Player.Ground.Moved[1];
             Player.Lean2B.PreUpdate(Owner, Dt, Motion->bLocomotionCycle && Motion->ExplicitTime < 0.f, Ankles);
             for (int32 I=0; I<2; ++I)
             {

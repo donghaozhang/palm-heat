@@ -19,6 +19,7 @@ class USoundAttenuation;
 // The doors are found by the signs of Config/DefaultPalmBeachOursSigns.ini. The two nearest sound, all others cost nothing.
 //   palm.City.Music 0         none of it, as before
 //   palm.City.MusicLevel      how loud it is, 1 is as made
+//   palm.City.MusicLead 0     two pieces that are near are equally loud and get in each other's way, as before
 //   palm.City.MusicSay 1      a line PALM_MUSIC every second instead of every twenty
 UCLASS()
 class GULFPROTOTYPE_API UPalmStreetMusic : public UTickableWorldSubsystem
@@ -45,7 +46,7 @@ private:
         TWeakObjectPtr<USceneComponent> At;
         int32 Door = INDEX_NONE;
         EPalmTune Tune = EPalmTune::Cafe;
-        float Now = 0.f, Want = 0.f, Shade = 0.f, Behind = 0.f;
+        float Now = 0.f, Want = 0.f, Shade = 0.f, Behind = 0.f, Yields = 0.f;
         bool bBehind = false;
     };
     enum EPlace { DoorA, DoorB, Strings, Passing, PlaceNum };
@@ -57,6 +58,7 @@ private:
     void Doors();
     void Player();
     void Car();
+    void Choose(float Dt);
     void Guests(float Dt);
     void Voice(FPlace& Place, float Dt);
     void Say(double Time);
@@ -77,6 +79,6 @@ private:
     FVector Ear = FVector::ZeroVector;
     double Began = -1., LevelsAt = -10., SaidAt = -1000., ManAt = -10., CarAt = -10., CarNotBefore = 0., Cost = 0.;
     float Dark = 0.f, StepIn = 0.f;
-    int32 Frames = 0, Slot = 0, LookNext = 0, TalkDoor = INDEX_NONE;
+    int32 Frames = 0, Slot = 0, LookNext = 0, TalkDoor = INDEX_NONE, Leads = INDEX_NONE;
     bool bDevice = false, bRuns = false, bRead = false, bTalkMade = false;
 };

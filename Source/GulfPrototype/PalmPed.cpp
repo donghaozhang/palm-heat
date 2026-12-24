@@ -218,7 +218,11 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
         GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Outfit->SetRelativeRotation(FRotator(0,0,-78.f)); Outfit->SetRelativeLocation(FVector(0,0,18.f));
     }
-    else if (Causer) Alarm(Causer->GetActorLocation());
+    else
+    {
+        if (UPalmSquad* const Squad=IsOfficer()?UPalmSquad::Of(GetWorld()):nullptr) Squad->Hurt(*this);
+        if (Causer) Alarm(Causer->GetActorLocation());
+    }
     return Applied;
 }
 
@@ -257,13 +261,13 @@ void APalmPed::Decide(float Step)
         GetCharacterMovement()->MaxWalkSpeed=(Role==EPalmRole::Swat?500.f:450.f)*UPalmMotionLibrary::ActivePlan().SprintSpeed/690.f;
         bool bSees=false;
         if ((Current==Hero)==bAtCar) Contact=0.f;       // the player has just got in or out: what he waited for the one does not count for the other
-        if (Dist<4900.f)
+        if (Dist<4900.f && (!Squad || Squad->MayNotice(*this,*Hero,Target)))
         {
             FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmWitness),false,this);
             Params.AddIgnoredActor(Current); Params.AddIgnoredActor(Hero);
             if (const AActor* const Cover=Squad?Squad->CoverOf(*this):nullptr) Params.AddIgnoredActor(Cover);
             FHitResult Obstruction;
-            if (!GetWorld()->LineTraceSingleByChannel(Obstruction,P+FVector(0,0,46),Target+FVector(0,0,40),ECC_Visibility,Params))
+            if (!GetWorld()->LineTraceSingleByChannel(Obstruction,P+FVector(0,0,46),Target+FVector(0,0,40),ECC_Visibility,Params) && (!Squad || Squad->Notices(*this,*Hero,Target,Step)))
             {
                 bSees=true;
                 Hero->WitnessedByPolice(); Goal=Target;

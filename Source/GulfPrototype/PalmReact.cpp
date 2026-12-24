@@ -99,13 +99,21 @@ void UPalmReact::Tick(float DeltaSeconds)
     if (!Hero) return;
     const bool bOn = CVarReact.GetValueOnGameThread() != 0;
     const double Now = GetWorld()->GetTimeSeconds();
-    // His own shots are told to everybody where he fires them. Those of the police are only heard; for people it is the same, once a second.
+    // His own shots are told to everybody where he fires them. Those of the police are only heard; for people it is the same, once a second. So is a house that comes down,
+    // and a blast of which nobody has told them.
     if (bOn && Now >= ShotsAt)
     {
         FVector From = FVector::ZeroVector;
         bool bFired = false;
-        PalmCity::Since(this, SeenShots, [&From, &bFired](const FPalmEvent& Event)
+        PalmCity::Since(this, SeenShots, [this, &From, &bFired](const FPalmEvent& Event)
         {
+            if (Event.Kind == EPalmEvent::Collapse || Event.Kind == EPalmEvent::Blast)
+            {
+                if (FMath::Abs(Event.At - SightAt) < .5) return;
+                From = Event.Where;
+                bFired = true;
+                return;
+            }
             const APalmPed* const Who = Event.Kind == EPalmEvent::Shot ? Cast<APalmPed>(Event.Who.Get()) : nullptr;
             if (!Who || !Who->IsOfficer()) return;
             From = Event.Where;

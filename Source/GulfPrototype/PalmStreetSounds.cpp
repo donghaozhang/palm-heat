@@ -1,0 +1,394 @@
+#include "PalmStreetSounds.h"
+
+#include "AudioDevice.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "PalmCityState.h"
+#include "PalmMapBeachMM.h"
+#include "PalmPed.h"
+#include "PalmRoster.h"
+#include "PalmSettings.h"
+#include "PalmSound.h"
+#include "PalmTone.h"
+#include "PalmVehicle.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundConcurrency.h"
+
+CSV_DEFINE_CATEGORY(PalmStreetSounds, true);
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarEvents(TEXT("palm.City.Events"), 1, TEXT("Now and then a horn, a dog, a laugh, a boat, a game on the sand; 0 none, as before"));
+TAutoConsoleVariable<int32> CVarStorm(TEXT("palm.City.Storm"), 1, TEXT("Thunder after lightning, later and duller the farther it is away; 0 none, as before"));
+TAutoConsoleVariable<int32> CVarAlarms(TEXT("palm.City.Alarms"), 1, TEXT("A blast sets off the alarms of parked cars, and dogs bark after shots; 0 none, as before"));
+
+constexpr double Speed = 34300.;            // of sound, in centimetres a second
+constexpr double Rings = 9.;                // seconds an alarm lasts
+
+UPalmStreetSounds* Mine(const UWorld* World) { return World ? World->GetSubsystem<UPalmStreetSounds>() : nullptr; }
+
+FAutoConsoleCommandWithWorldAndArgs GStrike(TEXT("palm.City.Strike"), TEXT("A thunder now; the word after it: from how many metres away (800)"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+    {
+        UPalmStreetSounds* const All = Mine(World);
+        const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
+        if (!All || !PC || !PC->PlayerCameraManager) return;
+        const double Metres = Args.IsEmpty() ? 800. : FMath::Clamp(FCString::Atod(*Args[0]), 10., 9000.);
+        All->Strike(PC->PlayerCameraManager->GetCameraLocation() + 100. * Metres * PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D(), 1.f);
+    }));
+
+FAutoConsoleCommandWithWorldAndArgs GEvent(TEXT("palm.City.Event"), TEXT("One sound of the street now: horn, dog, laugh, bell, bus, boat, game, alarm"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+    {
+        UPalmStreetSounds* const All = Mine(World);
+        if (All && !Args.IsEmpty() && !All->Event(Args[0])) UE_LOG(LogTemp, Display, TEXT("PALM_EVENT name=%s not here, or there is no recording"), *Args[0]);
+    }));
+}
+
+void UPalmStreetSounds::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    bDevice = World.GetNetMode() != NM_DedicatedServer && World.GetAudioDeviceRaw() != nullptr;
+    if (!bDevice) return;
+    Sky = NewObject<USoundAttenuation>(this);
+    FSoundAttenuationSettings& Side = Sky->Attenuation;
+    Side.bAttenuate = false;
+    Side.bSpatialize = true;
+    Side.StereoSpread = 3000.f;
+    Side.bEnableReverbSend = false;
+    Horns = NewObject<USoundAttenuation>(this);
+    FSoundAttenuationSettings& Fall = Horns->Attenuation;
+    Fall.bAttenuate = Fall.bSpatialize = true;
+    Fall.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+    Fall.AttenuationShape = EAttenuationShape::Sphere;
+    Fall.AttenuationShapeExtents = FVector(1000.f, 0.f, 0.f);
+    Fall.FalloffDistance = 14000.f;
+    Fall.bAttenuateWithLPF = true;
+    Fall.LPFRadiusMin = 2000.f;
+    Fall.LPFRadiusMax = 10000.f;
+    Fall.LPFFrequencyAtMax = 1600.f;
+    Few = NewObject<USoundConcurrency>(this);
+    Few->Concurrency.MaxCount = 3;
+    Few->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopOldest;
+    Few->Concurrency.VoiceStealReleaseTime = .4f;
+    Booth = World.SpawnActor<AActor>();
+    if (!Booth) { bDevice = false; return; }
+    USceneComponent* const Root = NewObject<USceneComponent>(Booth);
+    Booth->SetRootComponent(Root);
+    Root->RegisterComponent();
+    NextAt = World.GetTimeSeconds() + 20.;
+}
+
+void UPalmStreetSounds::Deinitialize()
+{
+    bDevice = false;
+    Later.Reset();
+    Rolls.Reset();
+    Super::Deinitialize();
+}
+
+bool UPalmStreetSounds::Has(const TCHAR* Name) const { return UPalmSound::Take(this, Name) != nullptr; }
+
+void UPalmStreetSounds::Soon(const TCHAR* Name, const FVector& At, float Volume, float Pitch, double In)
+{
+    if (Later.Num() >= 16) return;
+    FSoon& New = Later.AddDefaulted_GetRef();
+    New.Due = GetWorld()->GetTimeSeconds() + In;
+    New.Name = Name;
+    New.At = At;
+    New.Volume = Volume * PalmSettings::Ambience();
+    New.Pitch = Pitch;
+}
+
+// A place behind the camera or beside it, where nobody looks for what made the sound.
+bool UPalmStreetSounds::There(double Near, double Far, FVector& Out)
+{
+    const double Turn = (FMath::RandBool() ? 1. : -1.) * FMath::FRandRange(75., 180.);
+    Out = Ear + Look.GetSafeNormal2D().RotateAngleAxis(Turn, FVector::UpVector) * FMath::FRandRange(Near, Far);
+    Out.Z = FMath::Min(Ear.Z, 300.);
+    return PalmMapBeachMM::District(Out) != TEXT("ATLANTIC OCEAN");
+}
+
+void UPalmStreetSounds::Strike(const FVector& Where, float Power)
+{
+    if (!bDevice || CVarStorm.GetValueOnGameThread() == 0) return;
+    const double Away = FVector::Dist2D(Where, Ear);
+    FRoll New;
+    // In life one waits three seconds for every kilometre. Here half of it, or nobody remembers the flash.
+    const double Wait = FMath::Clamp(.5 * Away / Speed, .08, 4.);
+    New.Due = GetWorld()->GetTimeSeconds() + Wait;
+    New.Way = (Where - Ear).GetSafeNormal2D();
+    if (New.Way.IsNearlyZero()) New.Way = FVector::ForwardVector;
+    New.Far = float(FMath::Clamp((Away - 30000.) / 220000., 0., 1.));
+    New.Power = FMath::Clamp(Power, .2f, 1.5f);
+    if (Rolls.Num() < 6) Rolls.Add(New);
+    UE_LOG(LogTemp, Display, TEXT("PALM_THUNDER away=%.0f wait=%.2f far=%.2f"), Away / 100., Wait, New.Far);
+}
+
+void UPalmStreetSounds::Thunder(double Time)
+{
+    for (int32 I = Rolls.Num() - 1; I >= 0; --I)
+    {
+        if (Rolls[I].Due > Time) continue;
+        const FRoll One = Rolls[I];
+        Rolls.RemoveAtSwap(I);
+        const float Loud = FMath::Lerp(.95f, .42f, One.Far) * One.Power * FMath::Max(.35f, PalmSettings::Ambience());
+        const TCHAR* const Name = One.Far < .3f ? TEXT("thunder_near") : TEXT("thunder_far");
+        if (Has(Name))
+        {
+            // Play knows how far the names carry, and the sky carries farther: this goes by the ear, on the side of the flash.
+            FPalmHeard What;
+            What.Sound = UPalmSound::Take(this, Name);
+            What.Name = Name;
+            What.At = Ear + 3000. * One.Way + FVector(0., 0., 1500.);
+            What.Volume = Loud;
+            What.Pitch = FMath::FRandRange(.9f, 1.05f);
+            What.Reach = UPalmSound::Blast;
+            if (UPalmSound* const Sound = UPalmSound::Of(this)) Sound->Emit(What, Sky, Few);
+        }
+        else
+        {
+            if (!Made.IsValid()) Made = UPalmTone::Make(Booth->GetRootComponent(), EPalmTone::Thunder, nullptr, UPalmSound::Outside());
+            if (!Made.IsValid()) continue;
+            MadeLoud = .8f * Loud;
+            MadeFar = One.Far;
+            MadeUntil = Time + 13.;
+            Made->Set(MadeLoud, MadeFar);
+            Made->Strike();
+        }
+    }
+    if (UPalmTone* const Tone = Made.Get(); Tone && MadeUntil > 0.)
+    {
+        Tone->Set(Time < MadeUntil ? MadeLoud : 0.f, MadeFar);
+        if (Time > MadeUntil + 2.) MadeUntil = -1.;
+    }
+}
+
+// The nearest cars that stand there with nobody in them.
+void UPalmStreetSounds::Wake(const FVector& Where, double Within, int32 Most)
+{
+    const double Time = GetWorld()->GetTimeSeconds();
+    if (Time - WokeAt < 4. || FVector::DistSquared(Where, Ear) > FMath::Square(16000.)) return;
+    for (FAlarm& Each : Ringing)
+    {
+        if (Most <= 0) break;
+        if (Time < Each.Until + .5) continue;
+        APalmVehicle* Best = nullptr;
+        double Near = FMath::Square(Within);
+        for (const TWeakObjectPtr<APalmVehicle>& One : UPalmRoster::Cars(GetWorld()))
+        {
+            APalmVehicle* const Car = One.Get();
+            if (!Car || Car->IsHidden() || Car->GetVehicleKind() != EPalmVehicleKind::Car || Car->IsInTraffic() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 1.f) continue;
+            const double Is = FVector::DistSquared(Car->GetActorLocation(), Where);
+            // Right beside the bang nothing is left that could ring.
+            if (Is < FMath::Square(450.) || Is >= Near || Ringing[0].Car == Car || Ringing[1].Car == Car) continue;
+            Near = Is;
+            Best = Car;
+        }
+        if (!Best) break;
+        --Most;
+        WokeAt = Time;
+        Each.Car = Best;
+        Each.From = Time + FMath::FRandRange(.35, .9);
+        Each.Until = Each.From + Rings;
+        Each.bBegun = false;
+        UE_LOG(LogTemp, Display, TEXT("PALM_ALARM car=%s from_bang=%.0f away=%.0f from=%s t=%.2f"), *Best->GetName(), FMath::Sqrt(Near) / 100., FVector::Dist(Best->GetActorLocation(), Ear) / 100., Has(TEXT("car_alarm")) ? TEXT("recording") : TEXT("made"), Time);
+    }
+}
+
+void UPalmStreetSounds::Alarms(double Time)
+{
+    for (FAlarm& Each : Ringing)
+    {
+        if (Each.Until <= 0.) continue;
+        const APalmVehicle* const Car = Each.Car.Get();
+        // Somebody got in, or it is gone: it falls silent.
+        const bool bOver = Time >= Each.Until || !Car || Car->IsHidden() || Car->GetDriverCharacter() != nullptr;
+        if (!bOver && Time >= Each.From && !Each.bBegun)
+        {
+            Each.bBegun = true;
+            // It sits on the car: when that is pushed away or driven off, so is the noise.
+            if (UAudioComponent* const Voice = UPalmSound::Loop(Car->GetRootComponent(), TEXT("car_alarm")))
+            {
+                Voice->SetVolumeMultiplier(.5f * FMath::Max(.3f, PalmSettings::Ambience()));
+                Voice->SetPitchMultiplier(&Each == &Ringing[0] ? 1.f : .93f);           // two of them never ring as one
+                Voice->Play();
+                Each.Voice = Voice;
+            }
+            else if (!Each.Tone.IsValid())
+                if (USceneComponent* const At = NewObject<USceneComponent>(Booth))
+                {
+                    At->SetupAttachment(Booth->GetRootComponent());
+                    At->RegisterComponent();
+                    Each.Tone = UPalmTone::Make(At, EPalmTone::Alarm, Horns, UPalmSound::Outside());
+                }
+        }
+        UPalmTone* const Tone = Each.Tone.Get();
+        if (Tone && Car && Tone->GetAttachParent()) Tone->GetAttachParent()->SetWorldLocation(Car->GetActorLocation() + FVector(0., 0., 80.));
+        if (Tone) Tone->Set(Each.bBegun && !bOver && !Each.Voice.IsValid() ? .22f * FMath::Max(.3f, PalmSettings::Ambience()) : 0.f);
+        if (UAudioComponent* const Voice = Each.Voice.Get(); Voice && bOver)
+        {
+            Voice->Stop();
+            Voice->DestroyComponent();
+            Each.Voice.Reset();
+        }
+        if (bOver && (!Tone || !Tone->IsPlaying())) { Each.Car.Reset(); Each.Until = 0.; }
+    }
+}
+
+void UPalmStreetSounds::Bark(const FVector& Where, double Chance)
+{
+    const double Time = GetWorld()->GetTimeSeconds();
+    if (Time - BarkedAt < 14. || FMath::FRand() > Chance || FVector::DistSquared(Where, Ear) > FMath::Square(18000.) || !Has(TEXT("street_dog"))) return;
+    FVector At;
+    if (!There(4500., 7500., At)) return;
+    BarkedAt = Time;
+    const float Pitch = FMath::FRandRange(.88f, 1.1f);
+    const double First = FMath::FRandRange(.8, 1.8);
+    Soon(TEXT("street_dog"), At, .55f, Pitch, First);
+    Soon(TEXT("street_dog"), At, .45f, Pitch, First + FMath::FRandRange(1.6, 2.6));
+    UE_LOG(LogTemp, Display, TEXT("PALM_EVENT name=dog why=bang away=%.0f t=%.1f"), FVector::Dist(At, Ear) / 100., Time);
+}
+
+void UPalmStreetSounds::Listen()
+{
+    PalmCity::Since(this, Heard, [this](const FPalmEvent& E)
+    {
+        const bool bAlarms = CVarAlarms.GetValueOnGameThread() != 0;
+        if (E.Kind == EPalmEvent::Lightning) Strike(E.Where, E.Power);
+        else if (!bAlarms) return;
+        else if (E.Kind == EPalmEvent::Blast) { Wake(E.Where, 3200., 2); Bark(E.Where, .8); }
+        else if (E.Kind == EPalmEvent::Collapse) Wake(E.Where, 5000., 2);
+        else if (E.Kind == EPalmEvent::Crash) Wake(E.Where, 700., 1);
+        else if (E.Kind == EPalmEvent::Shot) Bark(E.Where, .12);
+    });
+}
+
+bool UPalmStreetSounds::Event(const FString& What)
+{
+    if (!bDevice || !PalmMapBeachMM::On(this)) return false;
+    const double Time = GetWorld()->GetTimeSeconds();
+    const FString Zone = PalmMapBeachMM::District(Ear);
+    const bool bSand = Zone == TEXT("SOUTH BEACH"), bSea = Zone == TEXT("ATLANTIC OCEAN");
+    FVector At = Ear;
+    if (What == TEXT("horn"))
+    {
+        const TCHAR* const Name = Has(TEXT("street_horn")) ? TEXT("street_horn") : TEXT("car_horn_short");
+        if (bSea || !Has(Name) || !There(4500., 8500., At)) return false;
+        const float Pitch = FMath::FRandRange(.93f, 1.06f);
+        Soon(Name, At, .42f, Pitch, 0.);
+        if (FMath::FRand() < .35f) Soon(Name, At + FVector(300., 900., 0.), .34f, Pitch * 1.07f, FMath::FRandRange(1.2, 2.4));       // another one answers
+    }
+    else if (What == TEXT("dog"))
+    {
+        if (bSea || !Has(TEXT("street_dog")) || !There(5000., 8000., At)) return false;
+        Soon(TEXT("street_dog"), At, .34f, FMath::FRandRange(.88f, 1.1f), 0.);
+    }
+    else if (What == TEXT("bell"))
+    {
+        if (bSea || !Has(TEXT("street_bell")) || !There(1800., 3200., At)) return false;
+        Soon(TEXT("street_bell"), At, .30f, FMath::FRandRange(.95f, 1.08f), 0.);
+    }
+    else if (What == TEXT("bus"))
+    {
+        if (bSea || bSand || !Has(TEXT("street_bus")) || !There(5000., 7500., At)) return false;
+        Soon(TEXT("street_bus"), At, .5f, FMath::FRandRange(.92f, 1.02f), 0.);
+    }
+    else if (What == TEXT("laugh"))
+    {
+        // Only where people are, and from one of them.
+        if (!Has(TEXT("street_laugh"))) return false;
+        const APalmPed* Who = nullptr;
+        int32 Num = 0;
+        for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+        {
+            const APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+            if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->IsOfficer() || Ped->GetVelocity().SizeSquared2D() > FMath::Square(200.)) continue;
+            const double Is = FVector::DistSquared(Ped->GetActorLocation(), Ear);
+            if (Is < FMath::Square(900.) || Is > FMath::Square(3500.)) continue;
+            if (FMath::RandHelper(++Num) == 0) Who = Ped;
+        }
+        if (!Who || Num < 3) return false;
+        At = Who->GetActorLocation() + FVector(0., 0., 60.);
+        Soon(TEXT("street_laugh"), At, .40f, FMath::FRandRange(.94f, 1.05f), 0.);
+    }
+    else if (What == TEXT("boat"))
+    {
+        // It goes by far out: heard from the side of the sea, as loud as the distance leaves it.
+        if (!Has(TEXT("sea_speedboat")) || !(bSea || bSand || Zone == TEXT("OCEAN DRIVE"))) return false;
+        FPalmHeard Boat;
+        Boat.Sound = UPalmSound::Take(this, TEXT("sea_speedboat"));
+        Boat.Name = TEXT("sea_speedboat");
+        Boat.At = Ear + FVector(3000., FMath::FRandRange(-2500., 2500.), 0.);
+        Boat.Volume = (bSea ? .22f : bSand ? .15f : .05f) * PalmSettings::Ambience();
+        Boat.Pitch = FMath::FRandRange(.9f, 1.02f);
+        Boat.Reach = UPalmSound::Street;
+        if (UPalmSound* const Sound = UPalmSound::Of(this)) Sound->Emit(Boat, Sky, Few);
+    }
+    else if (What == TEXT("game"))
+    {
+        if (!bSand || !Has(TEXT("volleyball_hit")) || !There(3500., 5500., At)) return false;
+        double In = 0.;
+        const int32 Hits = 3 + FMath::RandHelper(4);
+        for (int32 I = 0; I < Hits; ++I, In += FMath::FRandRange(.8, 1.5)) Soon(TEXT("volleyball_hit"), At + FVector(0., I % 2 ? 500. : -500., 0.), 1.f, FMath::FRandRange(.94f, 1.06f), In);
+        Soon(TEXT("crowd_cheer"), At, .4f, 1.f, In + .3);
+    }
+    else if (What == TEXT("alarm")) { WokeAt = -100.; Wake(Ear, 6000., 1); return Ringing[0].Until > Time || Ringing[1].Until > Time; }
+    else return false;
+    UE_LOG(LogTemp, Display, TEXT("PALM_EVENT name=%s away=%.0f zone=\"%s\" t=%.1f"), *What, FVector::Dist(At, Ear) / 100., *Zone, Time);
+    return true;
+}
+
+// Every nine to twenty-five seconds something that can be here and now, and not the same thing twice.
+void UPalmStreetSounds::Chance(double Time)
+{
+    if (Time < NextAt) return;
+    NextAt = Time + FMath::FRandRange(9., 25.);
+    const FPalmCityState& State = PalmCity::Now(this);
+    if (CVarEvents.GetValueOnGameThread() == 0 || State.bSlow || PalmCity::QuietFor(this) < 20. || Ear.Z > 6000.) return;
+    const bool bNight = PalmCity::IsNight(this), bWet = State.Rain > .4f;
+    static const TCHAR* const Names[] = {TEXT("horn"), TEXT("bus"), TEXT("dog"), TEXT("laugh"), TEXT("bell"), TEXT("boat"), TEXT("game")};
+    const float Weights[] = {3.f, bNight ? 1.f : 1.6f, bNight ? 1.6f : .5f, bWet ? 0.f : bNight ? 3.f : 1.2f, bWet || bNight ? 0.f : 1.4f, bWet || bNight ? 0.f : 2.f, bWet || bNight ? 0.f : 2.5f};
+    static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Weights));
+    for (int32 Try = 0; Try < 3; ++Try)
+    {
+        float Sum = 0.f;
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Weights); ++I) if (I != Last) Sum += Weights[I];
+        float At = FMath::FRand() * Sum;
+        int32 Which = INDEX_NONE;
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Weights); ++I) if (I != Last && Weights[I] > 0.f) { Which = I; if ((At -= Weights[I]) <= 0.f) break; }
+        if (Which == INDEX_NONE || !Event(Names[Which])) continue;
+        Last = Which;
+        return;
+    }
+}
+
+void UPalmStreetSounds::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if (!bDevice || !Booth || (StepIn += Dt) < .05f) return;
+    StepIn = 0.f;
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    if (!PC || !PC->PlayerCameraManager) return;
+    CSV_SCOPED_TIMING_STAT(PalmStreetSounds, Tick);
+    const double Time = GetWorld()->GetTimeSeconds();
+    Ear = PC->PlayerCameraManager->GetCameraLocation();
+    Look = PC->PlayerCameraManager->GetCameraRotation().Vector();
+    if (Look.GetSafeNormal2D().IsNearlyZero()) Look = FVector::ForwardVector;
+    Listen();
+    Thunder(Time);
+    Alarms(Time);
+    for (int32 I = Later.Num() - 1; I >= 0; --I)
+        if (Later[I].Due <= Time)
+        {
+            const FSoon One = Later[I];
+            Later.RemoveAtSwap(I);
+            UPalmSound::Play(this, One.Name, One.At, One.Volume, One.Pitch);
+        }
+    if (PalmMapBeachMM::On(this)) Chance(Time);
+}

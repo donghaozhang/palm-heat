@@ -519,6 +519,12 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
 {
     int32 Left = bCovered ? 4 : 1, Looked = 0;
     const double Least = bCovered ? 450. : 1200.;
+    // The groups in the street want guests, too, as long as there is a place for one. In the rain the roofed chairs come first.
+    const bool bGroupsFirst = !bCovered && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)
+    {
+        for (int32 I = Each.Kind == EScene::Music ? 1 : 0; I < Each.Places.Num(); ++I) if (!Each.Places[I].Ped.IsValid()) return true;
+        return false;
+    });
     for (int32 N = 0; N < Men.Num() && Left > 0 && Looked < 3 + Left; ++N)
     {
         Turn = (Turn + 1) % Men.Num();
@@ -528,7 +534,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
             Ped->FleeLeft > 0.f || Ped->ReplyState != APalmPed::EReplyState::None) continue;
         const FVector P = Ped->GetActorLocation();
         const FGuest* const Guest = GuestOf(Ped);
-        if (Man.bGuest && !Guest && Scenes.Num() && Standing(true) * 100 < Invited * 45 && !bCovered) continue;       // the groups in the street want him
+        if (Man.bGuest && !Guest && bGroupsFirst) continue;
         const double Behind = FMath::Min(FVector::Dist2D(P, At), FVector::Dist2D(P, Ahead));
         if (Guest && (Guest->Stage != EStage::Sits || Behind < Forgotten)) continue;
         ++Looked;

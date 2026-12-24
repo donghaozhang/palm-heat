@@ -1615,7 +1615,8 @@ UStaticMesh* UPalmHotelNew::Finish(FPalmHNCast& In, bool bTraced)
     UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
     Mesh->NeverStream = Mesh->bDoFastBuild = true;
     Mesh->bSupportRayTracing = bTraced;
-    for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S])));
+    // The skin repeats every metre. The packaged game wants to be told, for it streams the pictures by that; the editor measures it by itself.
+    for (uint8 S : In.Used) Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Slots.IsValidIndex(S) ? Slots[S].Get() : nullptr, FName(SlotNames[S]))).UVChannelData = FMeshUVChannelInfo(100.f);
 #if WITH_EDITOR
     for (int32 S = 0; S < In.Used.Num(); ++S) Mesh->GetSectionInfoMap().Set(0, S, FMeshSectionInfo(S));
 #endif

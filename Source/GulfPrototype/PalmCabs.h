@@ -9,6 +9,7 @@ class APalmPed;
 class APalmVehicle;
 
 // Now and then a cab of the traffic before the camera pulls in at the kerb, somebody gets out on the right, and it drives on. One at a time.
+// If something comes between, the passenger stays in it as long as one sees the cab, and runs if its driver does or he takes it.
 // palm.Cabs 0: none does.
 UCLASS()
 class GULFPROTOTYPE_API UPalmCabs : public UTickableWorldSubsystem
@@ -25,15 +26,18 @@ public:
     void Now();
 
 private:
-    enum class EStage : uint8 { None, PullsIn, LetsOut, Waits };
+    enum class EStage : uint8 { None, PullsIn, LetsOut, Waits, Rides };
     EStage Stage = EStage::None;
     TWeakObjectPtr<APalmVehicle> Cab;
     TWeakObjectPtr<APalmPed> Who;           // whose looks the passenger has; afterwards the one who walks away
     FPalmGuest Guest;
     FVector Door = FVector::ZeroVector;
-    double Since = 0., Next = 0., AskedUntil = -1., FreeAt = 0.;
-    bool bOut = false;
+    double Since = 0., Next = 0., AskedUntil = -1., FreeAt = 0., LookAt = 0., TakenAt = 0.;
+    bool bOut = false, bFlees = false;      // the passenger stands in the street; and runs
 
     bool Choose(const FVector& Eye, const FVector& View, bool bAsked);
+    bool LetOut(APalmVehicle& Car);
+    void StepOut(const APalmVehicle& Car);
+    void Ride(APalmVehicle& Car, const TCHAR* Why);
     void Finish(const TCHAR* Why);
 };

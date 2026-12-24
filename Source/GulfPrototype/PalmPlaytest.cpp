@@ -11,7 +11,7 @@
 //   tap F                        both, a moment apart
 //   mouse 600 -80 0.5            move the mouse by so much, in so many seconds
 //   settle 600                   until the editor has compiled every shader and texture it waits for, so many seconds at most
-//   shot street                  a picture: <folder>/street.png
+//   shot street                  a picture: <folder>/street.png; "shotui street" also has what lies over the game's own drawing, as the opening picture does
 //   measure driving 5            frame times over so many seconds, for the log and <folder>/results.json
 //   run stat unit                a console command
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
@@ -22,6 +22,7 @@
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
+//   early                        as the first step: the script does not wait for the curtain, to see the opening itself
 //   say text                     a line for the log
 //   repeat 3 ... end             the steps between them, three times
 #include "GulfCharacter.h"
@@ -115,7 +116,7 @@ public:
         if (!PC || !World->HasBegunPlay()) return true;
         if (!bReady)
         {
-            if (UPalmMapStage::Cover(World) > 0.f) return true;
+            if (UPalmMapStage::Cover(World) > 0.f && !(Steps.Num() && Steps[0].What == TEXT("early"))) return true;
             bReady = true;
             LastFrame = Until = Now;
             FirstCar = APalmVehicle::FindNearest(Cast<ACharacter>(PC->GetPawn()), 1500.f);
@@ -169,8 +170,8 @@ private:
 
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
-        static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("record") };
+        static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("record"), TEXT("early") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -244,12 +245,12 @@ private:
             MouseLeft = FMath::Max(.01, Step.Number(2, .3));
             Until = Now + MouseLeft;
         }
-        else if (Step.What == TEXT("shot"))
+        else if (Step.What == TEXT("shot") || Step.What == TEXT("shotui"))
         {
             Picture = Folder / FPaths::MakeValidFileName(Step.Rest, TEXT('-')) + TEXT(".png");
             PictureUntil = Now + 60.;                                   // a busy disk can take that long
             IFileManager::Get().Delete(*Picture, false, true, true);
-            FScreenshotRequest::RequestScreenshot(Picture, false, false);
+            FScreenshotRequest::RequestScreenshot(Picture, Step.What == TEXT("shotui"), false);
         }
         else if (Step.What == TEXT("measure"))
         {

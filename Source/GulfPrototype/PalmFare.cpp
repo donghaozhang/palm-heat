@@ -1,6 +1,7 @@
 #include "PalmFare.h"
 #include "GulfCharacter.h"
 #include "PalmAction.h"
+#include "PalmClips.h"
 #include "PalmMapBeachMM.h"
 #include "PalmPed.h"
 #include "PalmText.h"
@@ -465,6 +466,7 @@ void UPalmFare::Arrive(bool bThere)
         Hero->Earn(Paid);
         PalmAction::Sound(Car.Get(), TEXT("cash"), .7f);
         Hero->Feedback(Said, 4.f);
+        PalmClips::Mark(TEXT("fare"), 6.f);         // the passenger gets out and walks away
     }
     UE_LOG(LogPalmFare, Display, TEXT("PALM_FARE paid=%d late=%d bumps=%d row=%d left=%.1f"), Paid, bLate ? 1 : 0, Bumps, Row, Ends - Now);
 }

@@ -232,11 +232,20 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
 
     if (!Its.bWorld)
     {
-        // Never through a wall: at once nearer to him, and slowly back.
+        // Never through a wall: at once nearer to him, and slowly back. Somebody who walks or drives by between them is no wall, but there may be one behind him.
         const double Long = FVector::Dist(Heart, At);
-        const bool bHit = World.SweepSingleByChannel(Hit, Heart, At, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(22.f), Query) && !Hit.bStartPenetrating && !Cast<ACharacter>(Hit.GetActor());
-        bPassing = bHit && Cast<APalmVehicle>(Hit.GetActor()) && Hit.Distance < Long - 250.;
-        const double Free = bHit && !bPassing ? FMath::Max(.12, double(Hit.Time)) : 1.;
+        FCollisionQueryParams Beyond = Query;
+        double Free = Reach;                // a whole row of people: it stays where it is
+        bPassing = false;
+        for (int32 Look = 0; Look < 4; ++Look)
+        {
+            if (!World.SweepSingleByChannel(Hit, Heart, At, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(22.f), Beyond)) { Free = 1.; break; }
+            const AActor* const Between = Hit.GetActor();
+            const bool bCarBetween = !Hit.bStartPenetrating && Cast<APalmVehicle>(Between) && Hit.Distance < Long - 250.;
+            if (!bCarBetween && !Cast<ACharacter>(Between)) { Free = Hit.bStartPenetrating ? 1. : FMath::Max(.12, double(Hit.Time)); break; }
+            bPassing |= bCarBetween;
+            Beyond.AddIgnoredActor(Between);
+        }
         Reach = Free < Reach ? Free : FMath::Min(Free, Reach + 300. * Step / FMath::Max(1., Long));
         Tight = Reach < .45 ? Tight + Step : 0.;
         Unseen = bPassing ? Unseen + Step : 0.;

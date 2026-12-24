@@ -1,0 +1,455 @@
+#include "PalmRain.h"
+#include "PalmCityState.h"
+#include "PalmMapBeachLook.h"
+
+#include "Async/Async.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/DecalComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
+#include "TextureResource.h"
+
+namespace
+{
+TAutoConsoleVariable<float> CVarRainGlow(TEXT("palm.Weather.RainGlow"), 1.f, TEXT("How bright the streaks and the drops of the rain are; 0 = none of them, the ground is wet all the same."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarRainPuddles(TEXT("palm.Weather.Puddles"), 20, TEXT("How many puddles more than the map's own lie round the player when it rains, 0 to 20."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarRainRings(TEXT("palm.Weather.Rings"), 1, TEXT("1 = drops make rings in the puddles within 35 m."), ECVF_Default);
+
+constexpr double TileWide = 1600., TileHigh = 900., FarScale = 2.2, FallSpeed = 950.;
+constexpr double Lean = .14;            // the wind: how far a drop drifts for every centimetre it falls
+constexpr double SplashWide = 1400., CellWide = 900.;
+constexpr int32 RingSide = 256, RingFrames = 12, MaxPuddles = 20;
+
+// Twelve pictures of the slopes of a wet surface with rings that open and fade; the twelfth goes over into the first.
+TArray<TArray<FColor>> PaintRings()
+{
+    struct FRing { float X, Y, Reach, From; };
+    FRandomStream Rng(1987);
+    TArray<FRing> Drops;
+    for (int32 I = 0; I < 60; ++I) Drops.Add({Rng.FRandRange(0.f, float(RingSide)), Rng.FRandRange(0.f, float(RingSide)), Rng.FRandRange(14.f, 32.f), Rng.FRand()});
+    TArray<TArray<FColor>> Out;
+    TArray<FVector2f> Slope;
+    for (int32 Frame = 0; Frame < RingFrames; ++Frame)
+    {
+        Slope.Init(FVector2f::ZeroVector, RingSide * RingSide);
+        for (const FRing& Drop : Drops)
+        {
+            const float Age = FMath::Frac(float(Frame) / RingFrames + Drop.From), Radius = Age * Drop.Reach, Strength = FMath::Pow(1.f - Age, 1.5f) * FMath::Min(1.f, Age * 12.f);
+            const int32 Box = FMath::CeilToInt32(Radius) + 6;
+            for (int32 Y = -Box; Y <= Box; ++Y)
+                for (int32 X = -Box; X <= Box; ++X)
+                {
+                    const float Away = FMath::Sqrt(float(X * X + Y * Y)), Off = Away - Radius;
+                    if (Away < .5f || FMath::Abs(Off) > 5.f) continue;
+                    const float Wave = FMath::Exp(-Off * Off / 5.f) * FMath::Sin(Off * 1.3f) * Strength / Away;
+                    const int32 At = ((int32(Drop.Y) + Y) & (RingSide - 1)) * RingSide + ((int32(Drop.X) + X) & (RingSide - 1));
+                    Slope[At] += FVector2f(X * Wave, Y * Wave);
+                }
+        }
+        TArray<FColor>& Picture = Out.AddDefaulted_GetRef();
+        Picture.SetNumUninitialized(Slope.Num());
+        for (int32 I = 0; I < Slope.Num(); ++I)
+            Picture[I] = FColor(uint8(127.5f + 120.f * FMath::Clamp(Slope[I].X, -1.f, 1.f)), uint8(127.5f + 120.f * FMath::Clamp(Slope[I].Y, -1.f, 1.f)), 255, 255);
+    }
+    return Out;
+}
+
+double Wrap(double Value, double Length) { return Value - FMath::FloorToDouble(Value / Length) * Length; }
+}
+
+bool UPalmRain::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+    return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UPalmRain::Deinitialize()
+{
+    Ringed.Reset();
+    Puddles.Reset();
+    Super::Deinitialize();
+}
+
+// Strips with a picture of light on them, one mesh for all. Fill calls its argument with a middle, half a width and half a height for each.
+UStaticMesh* UPalmRain::Make(TFunctionRef<void(TFunctionRef<void(const FVector&, const FVector&, const FVector&)>)> Fill)
+{
+    FMeshDescription Description;
+    FStaticMeshAttributes At(Description);
+    At.Register();
+    At.GetVertexInstanceUVs().SetNumChannels(1);
+    auto Places = At.GetVertexPositions();
+    auto Normals = At.GetVertexInstanceNormals();
+    auto Tangents = At.GetVertexInstanceTangents();
+    auto Signs = At.GetVertexInstanceBinormalSigns();
+    auto Colours = At.GetVertexInstanceColors();
+    auto Uvs = At.GetVertexInstanceUVs();
+    const FPolygonGroupID Group = Description.CreatePolygonGroup();
+    At.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Rain");
+    Fill([&](const FVector& Middle, const FVector& Wide, const FVector& High)
+    {
+        const FVector Corners[4] = {Middle - Wide - High, Middle + Wide - High, Middle + Wide + High, Middle - Wide + High};
+        const FVector2f Uv[4] = {{0.f, 1.f}, {1.f, 1.f}, {1.f, 0.f}, {0.f, 0.f}};
+        FVertexInstanceID V[4];
+        const FVector3f Normal(FVector::CrossProduct(Wide, High).GetSafeNormal());
+        for (int32 K = 0; K < 4; ++K)
+        {
+            const FVertexID Vertex = Description.CreateVertex();
+            Places[Vertex] = FVector3f(Corners[K]);
+            V[K] = Description.CreateVertexInstance(Vertex);
+            Normals[V[K]] = Normal;
+            Tangents[V[K]] = FVector3f(Wide.GetSafeNormal());
+            Signs[V[K]] = 1.f;
+            Colours[V[K]] = FVector4f(1.f, 1.f, 1.f, 1.f);
+            Uvs.Set(V[K], 0, Uv[K]);
+        }
+        const FVertexInstanceID One[3] = {V[0], V[1], V[2]}, Two[3] = {V[0], V[2], V[3]};
+        Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(One, 3));
+        Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Two, 3));
+    });
+    UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(GlowMaterial, TEXT("Rain"))).UVChannelData = FMeshUVChannelInfo(100.f);      // the packaged game does not measure it
+    UStaticMesh::FBuildMeshDescriptionsParams Build;
+    Build.bMarkPackageDirty = false;
+    Build.bCommitMeshDescription = false;
+    Build.bFastBuild = true;
+    Build.bBuildSimpleCollision = false;
+    UStaticMesh::FBuildMeshDescriptionsLODParams Level;
+    Level.bUseFullPrecisionUVs = true;
+    Build.PerLODOverrides.Add(Level);
+    Mesh->BuildFromMeshDescriptions({&Description}, Build);
+    Meshes.Add(Mesh);
+    return Mesh;
+}
+
+UStaticMeshComponent* UPalmRain::Place(UStaticMesh* Mesh, const FLinearColor& Tint)
+{
+    UMaterialInstanceDynamic* Glow = UMaterialInstanceDynamic::Create(GlowMaterial, this);
+    Glow->SetVectorParameterValue(TEXT("Tint"), Tint);
+    Glow->SetScalarParameterValue(TEXT("Glow"), 0.f);
+    Glows.Add(Glow);
+    UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+    Piece->SetMobility(EComponentMobility::Movable);
+    Piece->SetStaticMesh(Mesh);
+    Piece->SetMaterial(0, Glow);
+    Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Piece->SetGenerateOverlapEvents(false);
+    Piece->SetCanEverAffectNavigation(false);
+    Piece->SetCastShadow(false);
+    Piece->bAffectDistanceFieldLighting = false;
+    Piece->bAffectDynamicIndirectLighting = false;
+    Piece->SetVisibleInRayTracing(false);
+    Piece->TranslucencySortPriority = 5;        // the sky's dome is translucent, too, and must not be drawn over it
+    Piece->SetVisibility(false);
+    Piece->SetupAttachment(Holder->GetRootComponent());
+    Piece->RegisterComponent();
+    Pieces.Add(Piece);
+    return Piece;
+}
+
+void UPalmRain::Prepare(UWorld& World)
+{
+    if (bPrepared) return;
+    bPrepared = true;
+    GlowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    Holder = World.SpawnActor<AActor>(Params);
+    if (!GlowMaterial || !Holder)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("PALM_RAIN no material or no place for it: the ground gets wet and nothing is seen to fall"));
+        return;
+    }
+    USceneComponent* Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
+    Holder->SetRootComponent(Root);
+    Root->RegisterComponent();
+
+    FRandomStream Rng(4711);
+    struct FStreak { FVector At; double Yaw, Half; };
+    TArray<FStreak> One;
+    for (int32 I = 0; I < 560; ++I)
+        One.Add({FVector(Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileHigh))), double(Rng.FRandRange(0.f, UE_PI)), double(Rng.FRandRange(22.f, 36.f))});
+    UStaticMesh* Streaks = Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
+    {
+        for (int32 X = -1; X <= 1; ++X)
+            for (int32 Y = -1; Y <= 1; ++Y)
+                for (int32 Z = 0; Z < 3; ++Z)
+                    for (const FStreak& S : One)
+                        Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * .65, FVector(-Lean, 0., 1.) * S.Half);
+    });
+    // The material has a warm white heart of its own; much tint and little glow drown it.
+    const FLinearColor Water(4.7f, 5.6f, 6.8f);
+    Place(Streaks, Water);
+    Place(Streaks, Water)->SetWorldScale3D(FVector(FarScale));
+    UStaticMesh* Splashes = Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
+    {
+        for (int32 I = 0; I < 260; ++I)
+        {
+            const double Yaw = Rng.FRandRange(0.f, UE_PI), Size = Rng.FRandRange(2.f, 3.6f);
+            const FVector At(Rng.FRandRange(-.5f, .5f) * SplashWide, Rng.FRandRange(-.5f, .5f) * SplashWide, Size * .5);
+            Strip(At, FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.) * Size, FVector(0., 0., Size));
+        }
+    });
+    Place(Splashes, Water);
+
+    UMaterialInterface* const Looks[2] = {
+        LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02")),
+        LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_AsphaltPuddle01.MI_AsphaltPuddle01"))};
+    if (Looks[0] && Looks[1])
+        for (int32 I = 0; I < MaxPuddles; ++I)
+        {
+            UDecalComponent* Decal = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+            Decal->SetMobility(EComponentMobility::Movable);
+            Decal->SetupAttachment(Root);
+            Decal->SetUsingAbsoluteLocation(true);
+            Decal->SetUsingAbsoluteRotation(true);
+            Decal->DecalSize = FVector(15., 150., 150.);
+            Decal->SetFadeScreenSize(.012f);
+            Decal->SetDecalMaterial(Looks[I % 2]);
+            Decal->SetVisibility(false);
+            Decal->RegisterComponent();
+            FPuddle& Puddle = Puddles.AddDefaulted_GetRef();
+            Puddle.Look = Decal->CreateDynamicMaterialInstance();
+            if (UMaterialInstanceDynamic* Look = Puddle.Look.Get())
+            {
+                Look->SetScalarParameterValue(TEXT("Opacity"), -1.f);
+                Look->SetScalarParameterValue(TEXT("Roughness"), .03f);
+                Look->SetScalarParameterValue(TEXT("Normal Intensity"), .15f);
+            }
+            Decals.Add(Decal);
+        }
+
+    Painted = MakeShared<TArray<TArray<FColor>>, ESPMode::ThreadSafe>();
+    PaintDone = MakeShared<TAtomic<bool>, ESPMode::ThreadSafe>(false);
+    AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Into = Painted, Done = PaintDone]
+    {
+        *Into = PaintRings();
+        *Done = true;
+    });
+}
+
+void UPalmRain::Hide()
+{
+    if (!bShown) return;
+    bShown = false;
+    for (UStaticMeshComponent* Piece : Pieces) if (Piece) Piece->SetVisibility(false);
+    for (UDecalComponent* Decal : Decals) if (Decal) Decal->SetVisibility(false);
+    for (FPuddle& Puddle : Puddles) { Puddle.Cell.X = MAX_int32; Puddle.Share = 0.f; }
+    DropRings();
+    Inside = Roofed = SplashShare = 0.f;
+    bRoof = false;
+    UE_LOG(LogTemp, Display, TEXT("PALM_RAIN gone"));
+}
+
+// Is there a roof? One look up at a time: over the camera, and over four places five metres from it.
+void UPalmRain::LookUp(UWorld& World, const FVector& Camera, const AActor* His, bool bAll)
+{
+    static const FVector Round[5] = {FVector::ZeroVector, FVector(500., 0., 0.), FVector(0., 500., 0.), FVector(-500., 0., 0.), FVector(0., -500., 0.)};
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainRoof), false, His);
+    for (int32 I = 0; I < (bAll ? 5 : 1); ++I)
+    {
+        LookAt = (LookAt + 1) % 5;
+        const FVector From = Camera + Round[LookAt] + FVector(0., 0., 20.);
+        Covered[LookAt] = World.LineTraceTestByChannel(From, From + FVector(0., 0., 3000.), ECC_Visibility, Query);
+    }
+}
+
+void UPalmRain::MoveSplashes(UWorld& World, const FVector& Camera, const FVector& Ahead, const AActor* His, float Glow, float DeltaTime)
+{
+    UStaticMeshComponent* Piece = Pieces[2];
+    NextGround -= DeltaTime;
+    if (NextGround <= 0.f)
+    {
+        NextGround = .25f;
+        const FVector From = Camera + FVector(Ahead.X, Ahead.Y, 0.).GetSafeNormal() * 600.;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainGround), false, His);
+        FHitResult Hit;
+        bSplashGround = World.LineTraceSingleByChannel(Hit, From, From - FVector(0., 0., 1200.), ECC_Visibility, Query) && Hit.ImpactNormal.Z > .95
+            && !World.LineTraceTestByChannel(Hit.ImpactPoint + FVector(0., 0., 30.), Hit.ImpactPoint + FVector(0., 0., 3000.), ECC_Visibility, Query);
+        if (bSplashGround) SplashAt = Hit.ImpactPoint;
+    }
+    SplashShare = FMath::FInterpConstantTo(SplashShare, bSplashGround ? 1.f : 0.f, DeltaTime, 4.f);
+    const float Shown = Glow * SplashShare;
+    Piece->SetVisibility(Shown > .0005f);
+    if (Shown <= .0005f) return;
+    Glows[2]->SetScalarParameterValue(TEXT("Glow"), Shown);
+    NextSplash -= DeltaTime;
+    if (NextSplash > 0.f) return;
+    NextSplash = .06f;      // another way round and a little aside: other drops
+    Piece->SetWorldLocationAndRotation(SplashAt + FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), .5), FRotator(0., FMath::FRandRange(0.f, 360.f), 0.));
+}
+
+void UPalmRain::MovePuddles(UWorld& World, const FVector& Camera, float Wet, float DeltaTime)
+{
+    const int32 Most = FMath::Clamp(CVarRainPuddles.GetValueOnGameThread(), 0, Puddles.Num());
+    const FIntPoint Middle(FMath::FloorToInt32(Camera.X / CellWide), FMath::FloorToInt32(Camera.Y / CellWide));
+    int32 Free = INDEX_NONE;
+    for (int32 I = 0; I < Puddles.Num(); ++I)
+    {
+        FPuddle& Puddle = Puddles[I];
+        const bool bUsed = Puddle.Cell.X != MAX_int32;
+        const bool bStays = bUsed && I < Most && Wet > .02f && FMath::Max(FMath::Abs(Puddle.Cell.X - Middle.X), FMath::Abs(Puddle.Cell.Y - Middle.Y)) <= 4;
+        if (!bUsed) { if (I < Most && Free == INDEX_NONE) Free = I; continue; }
+        const float Goal = bStays ? Wet : 0.f, Was = Puddle.Share;
+        Puddle.Share = FMath::FInterpConstantTo(Puddle.Share, Goal, DeltaTime, .8f);
+        if (Puddle.Share <= 0.f && !bStays)
+        {
+            Puddle.Cell.X = MAX_int32;
+            Decals[I]->SetVisibility(false);
+            continue;
+        }
+        if (Puddle.Share == Was) continue;
+        // The material's opacity is a * (1 + Opacity - a): minus one is nothing at all.
+        if (UMaterialInstanceDynamic* Look = Puddle.Look.Get()) Look->SetScalarParameterValue(TEXT("Opacity"), FMath::Lerp(-1.f, .95f, Puddle.Share));
+    }
+    if (Free == INDEX_NONE || Wet < .15f) return;
+    // One place a frame of the 49 round the camera. Whether there is a puddle, and where, is the place's own, so it is there again when he comes back.
+    CellAt = (CellAt + 1) % 49;
+    const FIntPoint Cell = Middle + FIntPoint(CellAt % 7 - 3, CellAt / 7 - 3);
+    for (const FPuddle& Puddle : Puddles) if (Puddle.Cell == Cell) return;
+    FRandomStream Rng(int32(HashCombineFast(GetTypeHash(Cell.X), GetTypeHash(Cell.Y))));
+    if (Rng.FRand() > .55f) return;
+    const FVector From((Cell.X + double(Rng.FRandRange(.15f, .85f))) * CellWide, (Cell.Y + double(Rng.FRandRange(.15f, .85f))) * CellWide, Camera.Z + 60.);
+    FHitResult Hit;
+    const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainPuddle), false);
+    if (!World.LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 1500.), Fixed, Query) || Hit.ImpactNormal.Z < .985 || Hit.bStartPenetrating) return;
+    if (World.LineTraceTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 20.), Hit.ImpactPoint + FVector(0., 0., 2500.), Fixed, Query)) return;
+    UDecalComponent* Decal = Decals[Free];
+    const double Size = Rng.FRandRange(110.f, 210.f);
+    Decal->SetWorldLocationAndRotation(Hit.ImpactPoint, FRotator(-90., Rng.FRandRange(0.f, 360.f), 0.));
+    Decal->SetRelativeScale3D(FVector(1., Size / 150., Size * double(Rng.FRandRange(.7f, 1.f)) / 150.));
+    Decal->SetVisibility(true);
+    Puddles[Free].Cell = Cell;
+    Puddles[Free].Share = 0.f;
+}
+
+void UPalmRain::DropRings()
+{
+    for (const FRinged& Each : Ringed)
+        if (UMaterialInstanceDynamic* Look = Each.Look.Get())
+        {
+            if (UTexture* Was = Each.Was.Get()) Look->SetTextureParameterValue(TEXT("Normal"), Was);
+            Look->SetScalarParameterValue(TEXT("Normal Intensity"), Each.NormalWas);
+        }
+    Ringed.Reset();
+}
+
+void UPalmRain::MoveRings(UWorld& World, const FVector& Camera, float Rain, float DeltaTime)
+{
+    if (Rings.Num() < RingFrames)
+    {
+        // One picture a frame becomes a texture, once the other thread has painted all twelve.
+        if (!PaintDone || !*PaintDone || !Painted || !Painted->IsValidIndex(Rings.Num())) return;
+        const TArray<FColor>& Picture = (*Painted)[Rings.Num()];
+        UTexture2D* Ring = UTexture2D::CreateTransient(RingSide, RingSide, PF_B8G8R8A8);
+        if (!Ring || !Ring->GetPlatformData() || Ring->GetPlatformData()->Mips.Num() == 0) { Painted.Reset(); return; }
+        Ring->SRGB = false;
+        Ring->Filter = TF_Bilinear;
+        Ring->AddressX = Ring->AddressY = TA_Wrap;
+        Ring->NeverStream = true;
+        FTexture2DMipMap& Mip = Ring->GetPlatformData()->Mips[0];
+        if (void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE)) FMemory::Memcpy(Data, Picture.GetData(), Picture.Num() * sizeof(FColor));
+        Mip.BulkData.Unlock();
+        Ring->UpdateResource();
+        Rings.Add(Ring);
+        if (Rings.Num() == RingFrames) Painted.Reset();
+        return;
+    }
+    if (Rain < .05f || CVarRainRings.GetValueOnGameThread() == 0) { if (Ringed.Num()) DropRings(); return; }
+    NextRinged -= DeltaTime;
+    if (NextRinged <= 0.f)
+    {
+        NextRinged = 1.f;
+        TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Near;
+        FPalmBeachLook::Puddles(&World, Camera, 3500.f, Near);
+        if (Near.Num() > 12) Near.SetNum(12);
+        for (const FPuddle& Puddle : Puddles) if (Puddle.Cell.X != MAX_int32) Near.Add(Puddle.Look);
+        for (int32 I = Ringed.Num() - 1; I >= 0; --I)
+        {
+            if (Near.Contains(Ringed[I].Look)) continue;
+            if (UMaterialInstanceDynamic* Look = Ringed[I].Look.Get())
+            {
+                if (UTexture* Was = Ringed[I].Was.Get()) Look->SetTextureParameterValue(TEXT("Normal"), Was);
+                Look->SetScalarParameterValue(TEXT("Normal Intensity"), Ringed[I].NormalWas);
+            }
+            Ringed.RemoveAtSwap(I);
+        }
+        for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : Near)
+        {
+            UMaterialInstanceDynamic* Look = Weak.Get();
+            if (!Look || Ringed.ContainsByPredicate([Look](const FRinged& Each) { return Each.Look.Get() == Look; })) continue;
+            UTexture* Was = nullptr;
+            if (!Look->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Normal"))), Was)) continue;
+            Ringed.Add({Look, Was, Look->K2_GetScalarParameterValue(TEXT("Normal Intensity"))});
+        }
+        for (const FRinged& Each : Ringed) if (UMaterialInstanceDynamic* Look = Each.Look.Get()) Look->SetScalarParameterValue(TEXT("Normal Intensity"), .75f * Rain);
+    }
+    NextRing -= DeltaTime;
+    if (NextRing > 0.f) return;
+    NextRing = 1.f / 12.f;
+    RingAt = (RingAt + 1) % RingFrames;
+    for (const FRinged& Each : Ringed) if (UMaterialInstanceDynamic* Look = Each.Look.Get()) Look->SetTextureParameterValue(TEXT("Normal"), Rings[RingAt]);
+}
+
+void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float DeltaTime)
+{
+    const APlayerController* PC = World.GetFirstPlayerController();
+    if (!bPrepared || Pieces.Num() < 3 || !PC || !PC->PlayerCameraManager) return;
+    if (Rain <= 0.f && Wet <= 0.f) { Hide(); return; }
+    if (!bShown)
+    {
+        bShown = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_RAIN start tiles=2 puddles=%d rings=%d"), Puddles.Num(), Rings.Num());
+    }
+    const FVector Camera = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
+    const AActor* His = PC->GetPawn();
+    const bool bCut = FVector::DistSquared(Camera, CameraWas) > FMath::Square(1000.);
+    CameraWas = Camera;
+
+    NextLook -= DeltaTime;
+    if (NextLook <= 0.f || bCut)
+    {
+        NextLook = .15f;
+        LookUp(World, Camera, His, bCut);
+    }
+    const int32 Round = int32(Covered[1]) + int32(Covered[2]) + int32(Covered[3]) + int32(Covered[4]);
+    bRoof = Covered[0] && Round > 0;            // a single palm leaf over the camera is no roof
+    const float RoofGoal = bRoof ? 1.f : 0.f, InsideGoal = bRoof && Round == 4 ? 1.f : 0.f;
+    Roofed = bCut ? RoofGoal : FMath::FInterpConstantTo(Roofed, RoofGoal, DeltaTime, 3.3f);
+    Inside = bCut ? InsideGoal : FMath::FInterpConstantTo(Inside, InsideGoal, DeltaTime, 1.6f);
+
+    const float Light = Dark < .6f ? FMath::Lerp(.16f, .07f, Dark / .6f) : FMath::Lerp(.07f, .04f, (Dark - .6f) / .4f);
+    const float Glow = FMath::Max(CVarRainGlow.GetValueOnGameThread(), 0.f) * Light / 6.f * Rain;
+    Fallen += FallSpeed * DeltaTime;
+    if (Fallen > 1.e7) Fallen = 0.;
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const double Scale = I ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
+        const float Shown = Glow * (I ? .5f * (1.f - Inside) : 1.f - Roofed);
+        Pieces[I]->SetVisibility(Shown > .0002f);
+        if (Shown <= .0002f) continue;
+        Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown);
+        // The whole pattern falls and drifts; of its repeats those round the camera are shown.
+        const double Drift = Fallen * Lean;
+        const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };
+        Pieces[I]->SetWorldLocation(FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
+    }
+    MoveSplashes(World, Camera, Ahead, His, Glow * 1.6f * (1.f - Inside), DeltaTime);
+    MovePuddles(World, Camera, Wet, DeltaTime);
+    MoveRings(World, Camera, Rain, DeltaTime);
+}
+
+FString UPalmRain::Status() const
+{
+    int32 Lying = 0;
+    for (const FPuddle& Puddle : Puddles) Lying += Puddle.Cell.X != MAX_int32 ? 1 : 0;
+    return FString::Printf(TEXT("shown=%d roof=%d inside=%.2f splashes=%.2f puddles=%d rings=%d ringed=%d"), bShown ? 1 : 0, bRoof ? 1 : 0, Inside, SplashShare, Lying, Rings.Num(), Ringed.Num());
+}

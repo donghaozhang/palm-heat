@@ -765,9 +765,10 @@ void UPalmAuto::AtWheel(APalmVehicle& Ride, float Dt)
         UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO wheel kmh=%.0f at=(%.0f,%.0f) stick=%.2f,%.2f %s fare=%s stars=%d"), Ride.GetSpeedKmh(), At.X, At.Y, Push.X, Push.Y,
             *Drive.Say(), bRides ? TEXT("rides") : bPerson ? TEXT("waves") : bStand ? TEXT("holds") : TEXT("-"), Hero->GetWantedLevel());
     }
-    // Whatever it is that he does not see himself: a car that has not come ten metres on in all this time does not get on.
-    if (bStand || Drive.WaitsForLight() || FVector::DistSquared2D(StoodAt, Ride.GetActorLocation()) > 1000. * 1000.) { StoodAt = Ride.GetActorLocation(); StoodSince = Clock; }
-    else if (CVarRescue.GetValueOnGameThread() != 0 && Doing == EDoing::Drives && Clock > StoodSince + (bHaste ? 25. : 70.)) Drive.Quit();
+    // Whatever it is that he does not see himself: a car that has not come ten metres on in all this time does not get on. Waiting at lights counts, too:
+    // they go round three times in it, and a row that moves at all has come so far by then.
+    if (bStand || FVector::DistSquared2D(StoodAt, Ride.GetActorLocation()) > 1000. * 1000.) { StoodAt = Ride.GetActorLocation(); StoodSince = Clock; }
+    else if (CVarRescue.GetValueOnGameThread() != 0 && Doing == EDoing::Drives && Clock > StoodSince + (bHaste ? 25. : 90.)) Drive.Quit();
     if (Doing == EDoing::Drives)
     {
         if (Drive.GivesUp()) { Bad.AddUnique(&Ride); Jams.Add({Ride.GetActorLocation(), Clock}); Fails(TEXT("at-the-wheel")); Go(EDoing::Leaves, TEXT("the car does not get on")); }

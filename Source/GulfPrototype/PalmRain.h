@@ -27,6 +27,7 @@ public:
     void Hide();
     float InsideShare() const { return Inside; }        // 1 in a house, 0 under the sky; smooth
     bool UnderRoof() const { return bRoof; }
+    void Spare(bool bOn) { bSpare = bOn; }              // the frames come late: the far streaks fade out and half of the puddles dry
     FString Status() const;
 
 private:
@@ -59,5 +60,6 @@ private:
     float Inside = 0.f, Roofed = 0.f, SplashShare = 0.f;
     bool Covered[5] = {};
     int32 LookAt = 0, CellAt = 0, RingAt = 0;
-    bool bPrepared = false, bRoof = false, bSplashGround = false, bShown = false;
+    bool bPrepared = false, bRoof = false, bSplashGround = false, bShown = false, bSpare = false;
+    float FarShare = 1.f;
 };

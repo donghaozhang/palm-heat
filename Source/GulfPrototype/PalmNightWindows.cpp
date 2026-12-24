@@ -209,7 +209,36 @@ void UPalmNightWindows::Lay(bool bNeon, bool bOurs)
     Places.RemoveAll([](const FPlace& Place) { return !Place.Part.IsValid(); });
     for (const FPlace& Place : Places)
         if (Place.bNeon == bNeon) Place.Part->SetMaterial(Place.Slot, bOurs ? Made[Place.Now].Get() : Kept.IsValidIndex(Place.Was) ? Kept[Place.Was].Get() : nullptr);
+    // Others may have taken one of ours for the paint of the house: the shapes that are added to it copy its numbers again and again.
+    if (!bOurs) Rest(bNeon);
     PalmCity::Did(TEXT("window paints"), Places.Num());
+}
+
+void UPalmNightWindows::Follow(FSource& From)
+{
+    const UMaterialInterface* const Worn = Kept.IsValidIndex(From.Worn) ? Kept[From.Worn].Get() : nullptr;
+    if (!Worn) return;
+    FLinearColor Colour = From.Colour;
+    Worn->GetVectorParameterValue(ColourName, Colour);
+    Worn->GetScalarParameterValue(BrightName, From.Base);
+    if (Colour.Equals(From.Colour, .001f)) return;
+    From.Colour = Colour;
+    for (int32 I = From.First; I < From.First + From.Many; ++I) Made[I]->SetVectorParameterValue(ColourName, Colour);
+}
+
+void UPalmNightWindows::Rest(bool bNeon)
+{
+    for (FSource& From : Sources)
+    {
+        if (From.Kind == EKind::None || (From.Kind == EKind::Neon) != bNeon) continue;
+        if (bNeon) Follow(From);
+        for (int32 I = From.First; I < From.First + From.Many; ++I)
+        {
+            if (Groups[I].Shown == From.Base) continue;
+            Groups[I].Shown = From.Base;
+            Made[I]->SetScalarParameterValue(BrightName, From.Base);
+        }
+    }
 }
 
 // A few groups a turn: whose lamp is switched, and what a television throws at its curtain.
@@ -257,18 +286,7 @@ void UPalmNightWindows::Tubes(double Now, float Show)
     {
         FSource& From = Sources[S];
         if (From.Kind != EKind::Neon) continue;
-        if (bCheck && Kept[From.Worn])
-        {
-            // The houses can be painted anew while he plays: the tubes follow the paint they came from.
-            FLinearColor Colour = From.Colour;
-            Kept[From.Worn]->GetVectorParameterValue(ColourName, Colour);
-            Kept[From.Worn]->GetScalarParameterValue(BrightName, From.Base);
-            if (!Colour.Equals(From.Colour, .001f))
-            {
-                From.Colour = Colour;
-                for (int32 I = From.First; I < From.First + From.Many; ++I) Made[I]->SetVectorParameterValue(ColourName, Colour);
-            }
-        }
+        if (bCheck) Follow(From);           // the houses can be painted anew while he plays
         const double Clock = Now + S * 1.7;
         for (int32 K = 0; K < From.Many; ++K)
         {
@@ -308,24 +326,45 @@ void UPalmNightWindows::FindSigns()
         if (!IsValid(Actor) || Actor->HasAnyFlags(RF_WasLoaded) || Actor->GetClass() != AActor::StaticClass()) continue;
         Found.Reset();
         Actor->GetComponents(Found);
-        for (const UStaticMeshComponent* Part : Found)
+        for (UStaticMeshComponent* Part : Found)
         {
             UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
             if (!Paint || !Cast<UPalmMapBeachOursSigns>(Paint->GetOuter())) continue;
             FSign& Sign = Signs.AddDefaulted_GetRef();
+            Sign.Part = Part;
             Sign.Paint = Paint;
             Sign.Seed = Signs.Num();
             Sign.From = GetWorld()->GetTimeSeconds() + 3. + (Sign.Seed * 37 % 29);
         }
     }
     if (SignActor < Level->Actors.Num()) return;
-    SignsAt = 1.e12;
-    UE_LOG(LogTemp, Display, TEXT("PALM_NIGHTWINDOWS signs=%d"), Signs.Num());
+    SignActor = 0;
+    SignsAt = Signs.Num() ? 1.e12 : GetWorld()->GetTimeSeconds() + 30.;         // none yet, or they are taken down for now
+    if (Signs.Num() || !bSignsSaid) UE_LOG(LogTemp, Display, TEXT("PALM_NIGHTWINDOWS signs=%d"), Signs.Num());
+    bSignsSaid = true;
+}
+
+void UPalmNightWindows::Steady()
+{
+    for (FSign& Sign : Signs)
+    {
+        if (UMaterialInstanceDynamic* const Paint = Sign.Paint.Get(); Paint && Sign.Wrote >= 0.f) Paint->SetVectorParameterValue(TintName, Sign.Own);
+        Sign.Wrote = -1.f;
+    }
 }
 
 // A sign stutters for half a second every half a minute or so. Its brightness belongs to whoever put it up, so it gets back what it had.
 void UPalmNightWindows::Buzz(double Now, float Show)
 {
+    // Where the signs were put up anew, the new ones are looked for.
+    if (Signs.ContainsByPredicate([](const FSign& Sign) { return !Sign.Part.IsValid() || !Sign.Paint.IsValid(); }))
+    {
+        Steady();
+        Signs.Reset();
+        SignActor = 0;
+        SignsAt = Now + 4.;
+        return;
+    }
     for (FSign& Sign : Signs)
     {
         if (Now < Sign.From) continue;
@@ -359,9 +398,7 @@ void UPalmNightWindows::Tick(float DeltaSeconds)
     {
         bNeonOn = bWant;
         Lay(true, bWant);
-        if (!bWant)
-            for (FSign& Sign : Signs)
-                if (UMaterialInstanceDynamic* const Paint = Sign.Paint.Get(); Paint && Sign.Wrote >= 0.f) { Paint->SetVectorParameterValue(TintName, Sign.Own); Sign.Wrote = -1.f; }
+        if (!bWant) Steady();
     }
     // Behind the black picture all of it at once, as the houses' paint is laid; afterwards a little a frame.
     if (Searches.Num() && (bWindows || bNeonOn)) Look(bBlack ? MAX_int32 : 300);
@@ -388,4 +425,5 @@ void UPalmNightWindows::Tick(float DeltaSeconds)
     const float Show = UPalmMapStage::DayRaised(World) ? 0.f : FMath::Lerp(.45f, 1.f, PalmCity::Dark(World));
     if (bWindows) Homes(Now, Show);
     if (bNeonOn) { Tubes(Now, Show); Buzz(Now, Show); }
+    else if (Now >= CheckAt) { CheckAt = Now + 2.; Rest(true); }
 }

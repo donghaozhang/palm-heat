@@ -1,4 +1,6 @@
 #include "PalmPoliceLook.h"
+#include "PalmKit.h"
+#include "PalmMap.h"
 #include "PalmPed.h"
 #include "PalmWeave.h"
 #include "GulfCharacter.h"
@@ -31,8 +33,8 @@ struct FLookSettings
     const TCHAR* From = TEXT("code");
     int32 Bodies = 1;
     FString OfficerVest = TEXT("hide"), Shades = TEXT("hide");
-    TArray<FString> Lists[4];
-    FLinearColor Shirt, Trousers, Shoes, Head, SwatAll, SwatVest;
+    TArray<FString> Lists[6];           // the last two: officers who wear the kit, for it wants a shirt with buttons under it
+    FLinearColor Shirt, KitShirt, Trousers, Shoes, Head, SwatAll, SwatVest;
 };
 FLookSettings GSet;
 
@@ -98,7 +100,10 @@ int32 PalmPoliceLook::Value()
         Names(Ini, TEXT("OfficerFemale"), TEXT("Female_02,Female_07,Female_09,Female_01"), GSet.Lists[1]);
         Names(Ini, TEXT("SwatMale"), TEXT("Male_24,Male_22"), GSet.Lists[2]);
         Names(Ini, TEXT("SwatFemale"), TEXT("Female_08,Female_12"), GSet.Lists[3]);
+        Names(Ini, TEXT("KitMale"), TEXT("Male_23,Male_05,Male_18,Male_17,Male_03"), GSet.Lists[4]);
+        Names(Ini, TEXT("KitFemale"), TEXT("Female_09,Female_01,Female_02,Female_07"), GSet.Lists[5]);
         GSet.Shirt = Hex(Ini, TEXT("Shirt"), TEXT("6FA8E6"));
+        GSet.KitShirt = Hex(Ini, TEXT("KitShirt"), TEXT("86A3C8"));
         GSet.Trousers = Hex(Ini, TEXT("Trousers"), TEXT("1B2A55"));
         GSet.Shoes = Hex(Ini, TEXT("Shoes"), TEXT("0D0D0F"));
         GSet.Head = Hex(Ini, TEXT("Head"), TEXT("17244A"));
@@ -116,8 +121,10 @@ int32 PalmPoliceLook::Body(int32 Preset, EPalmRole Role, const AGulfCharacter* H
     const AGulfCharacter* Roster = GetDefault<AGulfCharacter>();
     const FGulfPreset* Own = Roster->GetConfiguredPreset(Preset);
     if (!Own) return Preset;
-    const int32 Kind = (Role == EPalmRole::Swat ? 2 : 0) + (Own->Asset.ToSoftObjectPath().GetLongPackageName().Contains(TEXT("/Female/")) ? 1 : 0);
+    const int32 Kind = (Role == EPalmRole::Swat ? 2 : UPalmKit::IsOn() ? 4 : 0) + (Own->Asset.ToSoftObjectPath().GetLongPackageName().Contains(TEXT("/Female/")) ? 1 : 0);
 
+    // Only measured figures can wear the kit, so behind the black picture of the start we wait for theirs.
+    const bool bWait = UPalmKit::IsOn() && Hero && UPalmMapStage::Cover(Hero->GetWorld()) > .5f;
     int32 Again = INDEX_NONE;
     for (const FString& Name : GSet.Lists[Kind])
     {
@@ -126,7 +133,9 @@ int32 PalmPoliceLook::Body(int32 Preset, EPalmRole Role, const AGulfCharacter* H
         {
             const FGulfPreset* Look = Roster->GetConfiguredPreset(J);
             if (!Look || Look->Asset.IsNull() || !Look->Asset.GetAssetName().EndsWith(Tail)) continue;
-            if (!Look->Asset.IsValid() || (Hero && J == Hero->GetPresetIndex())) break;
+            if (Hero && J == Hero->GetPresetIndex()) break;
+            if (bWait && !Look->Asset.IsValid()) Look->Asset.LoadSynchronous();
+            if (!Look->Asset.IsValid()) break;
             if (!GUsedBodies.Contains(J))
             {
                 GUsedBodies.Add(J);
@@ -152,19 +161,28 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
     static const FName TintName(TEXT("Tint")), ColorMapName(TEXT("ColorMap"));
     FString Said;
     int32 Changed = 0, Hid = 0;
+    const bool bKit = UPalmKit::IsOn();
+    TArray<int32> Hats;
+    // One paint is short trousers on some and boots on others. Who has other trousers wears it on his feet.
+    static const TCHAR* const OrBoots = TEXT("Shorts_Camo");
+    bool bTrousers = false;
+    for (int32 Slot = 0; Slot < Outfit->GetNumMaterials(); ++Slot)
+        if (const UMaterialInterface* const Other = Outfit->GetMaterial(Slot)) bTrousers = bTrousers || (Piece(Other->GetName()) == EPiece::Trousers && !Other->GetName().Contains(OrBoots));
     for (int32 Slot = 0; Slot < Outfit->GetNumMaterials(); ++Slot)
     {
         UMaterialInterface* Was = Outfit->GetMaterial(Slot);
         if (!Was) continue;
         const FString Name = Was->GetName();
-        const EPiece Kind = Piece(Name);
+        EPiece Kind = Piece(Name);
+        if (bKit && bTrousers && Kind == EPiece::Trousers && Name.Contains(OrBoots)) Kind = EPiece::Shoes;
+        if (Kind == EPiece::Head || Name.StartsWith(TEXT("MI_D5C6A6"))) Hats.Add(Slot);         // the second: a cloth tied into her hair
         if (Kind == EPiece::Keep) continue;
         const TCHAR* Word = TEXT("");
         FLinearColor Colour = FLinearColor::Black;
         bool bHide = false;
         switch (Kind)
         {
-            case EPiece::Shirt: Word = TEXT("shirt"); Colour = bSwat ? GSet.SwatAll : GSet.Shirt; ++GTally.Shirt; break;
+            case EPiece::Shirt: Word = TEXT("shirt"); Colour = bSwat ? GSet.SwatAll : bKit ? GSet.KitShirt : GSet.Shirt; ++GTally.Shirt; break;
             case EPiece::Trousers: Word = TEXT("trousers"); Colour = bSwat ? GSet.SwatAll : GSet.Trousers; ++GTally.Trousers; break;
             case EPiece::Shoes: Word = TEXT("shoes"); Colour = GSet.Shoes; ++GTally.Shoes; break;
             case EPiece::Socks: Word = TEXT("socks"); Colour = GSet.Shoes; ++GTally.Socks; break;
@@ -198,7 +216,7 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
         }
         if (UMaterialInstanceDynamic* Dyn = Outfit->CreateDynamicMaterialInstance(Slot, Was))
         {
-            if (!PalmWeave::Dye(*Dyn, Colour))
+            if (!PalmWeave::Dye(*Dyn, Colour, bKit && Name.Contains(TEXT("Cargo"))))
             {
                 if (White) Dyn->SetTextureParameterValue(ColorMapName, White);
                 Dyn->SetVectorParameterValue(TintName, Colour);
@@ -207,6 +225,7 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
             Said += FString::Printf(TEXT(" %d:%s"), Slot, Word);
         }
     }
+    UPalmKit::Equip(Outfit, bSwat, Hats);
     const double Ms = (FPlatformTime::Seconds() - Began) * 1000.;
     GTally.LoadMs += Ms;
     const USkeletalMesh* Mesh = Outfit->GetSkeletalMeshAsset();

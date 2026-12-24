@@ -62,7 +62,14 @@ void UPalmCabs::Tick(float DeltaSeconds)
         if (Time > Car->CurbUntil) return Finish(TEXT("it did not get there"));
         if (FMath::Abs(Car->GetSpeedKmh()) > .8f || FMath::Abs(FVector::DotProduct(To, Car->GetActorForwardVector())) > 220.) { FreeAt = Time; return; }
         if (Time < FreeAt + .4) return;
-        APalmPed* const Ped = Who.Get();
+        APalmPed* Ped = Who.Get();
+        const UPalmDrivers* const Drivers = UPalmDrivers::Of(GetWorld());
+        if (Drivers && (!Ped || !Ped->MayAsk() || Drivers->IsSeen(*Ped)))       // that one is in the picture by now, or busy: somebody like them
+        {
+            Ped = Drivers->StandIn(Ped);
+            Who = Ped;
+            if (Ped && Guest.Make(*Car, *Car->ModelRoot, Car->ModelId, *Ped, false)) Guest.Pose(1.f);
+        }
         float Side = 0.f;
         if (!Ped || !Ped->MayAsk() || !Guest.IsThere() || !Car->SelectDoor(Ped, 1.f, Door, Side) || Side < 0.f) return Finish(TEXT("no room for the door"));
         UPalmDrivers::Keep(*Ped, true);
@@ -129,10 +136,9 @@ bool UPalmCabs::Choose(const FVector& Eye, const FVector& View, bool bAsked)
         const FVector There = To + Car->GetActorForwardVector() * 2600.;
         const double Off = There.Size();
         if (Off < 600. || Off > (bAsked ? 9000. : 6500.) || FVector::DotProduct(There / Off, View) < .55) continue;
-        APalmPed* const Ped = Drivers->StandIn(nullptr);
-        if (!Ped) return false;
         if (!FPalmTrafficPort::Curb(*Car, 2600.)) continue;
-        if (!Guest.Make(*Car, *Car->ModelRoot, Car->ModelId, *Ped, false))
+        APalmPed* const Ped = Drivers->StandIn(nullptr);
+        if (!Ped || !Guest.Make(*Car, *Car->ModelRoot, Car->ModelId, *Ped, false))
         {
             Car->CurbUntil = -1.;
             continue;

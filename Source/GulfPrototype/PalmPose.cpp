@@ -10,6 +10,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarGrip(TEXT("palm.Life.Grip"), 1, TEXT("1 = the hand closes round a cup, an ice cream or the handle of an umbrella, and the cups and the guitar are modelled. 0 = the plain shapes before an open hand, as before."));
 TAutoConsoleVariable<int32> CVarSitTalk(TEXT("palm.Life.SitTalk"), 1, TEXT("1 = who sits and talks moves the free hand above the table or his lap. 0 = his arms are those of the clip of somebody who stands, as before."), ECVF_RenderThreadSafe);
+TAutoConsoleVariable<int32> CVarHoldOn(TEXT("palm.Life.HoldOn"), 1, TEXT("1 = who talks or waves with an umbrella, a cup or a tray in his right hand keeps that hand up and uses the other one. 0 = both arms are the clip's, and an umbrella sinks to his face, as before."));
 
 enum EPart : int32 { Pelvis, Spine1, Spine3, Spine5, Neck, Head, ArmL, ForeL, HandL, ArmR, ForeR, HandR, LegL, ShinL, FootL, LegR, ShinR, FootR, PartCount };
 
@@ -136,7 +137,7 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
         Ask.bAtOnce = false;
         Now = Ask;
         Weight = Ask.Kind == EPalmPose::None ? 0.f : 1.f;
-        Arms = 1.f;
+        Arms = Holder = 1.f;
         Age = 0.f;
         Lean = Its.Lean;
         Nod = Its.Nod;
@@ -160,6 +161,8 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     const bool bOwn = Ask.bGesture && PalmPose::Sits(Now.Kind) && CVarSitTalk.GetValueOnGameThread() != 0;
     Tells = FMath::FInterpConstantTo(Tells, bOwn && Now.Kind != EPalmPose::SitRead ? 1.f : 0.f, Dt, 1.8f);
     Arms = FMath::FInterpConstantTo(Arms, (Ask.bGesture && !bOwn) || (bStays && !bSame) ? 0.f : 1.f, Dt, 5.f);
+    const bool bHoldsOn = (Now.Kind == EPalmPose::Umbrella || Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Tray) && CVarHoldOn.GetValueOnGameThread() != 0;
+    Holder = bHoldsOn ? FMath::FInterpConstantTo(Holder, 1.f, Dt, 5.f) : Arms;
     if (bStays && !bSame && Arms <= 0.f) { Now = Ask; Age = 0.f; }
     if (Ask.Kind == Now.Kind) { Now.SeatZ = Ask.SeatZ; Now.TableZ = Ask.TableZ; Now.Seed = Ask.Seed; }
     Lean = FMath::FInterpTo(Lean, How[int32(Now.Kind)].Lean, Dt, 3.f);
@@ -254,7 +257,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     if (bSits) Back += .9 * FMath::Sin(T * 1.35);
     const double Round = 8. + 7. * Now.Seed, In = FMath::Fmod(T, Round);
     const bool bDrinks = Now.Kind == EPalmPose::SitTable || Now.Kind == EPalmPose::Coffee;
-    const double Talks = bSits ? FMath::SmoothStep(0., 1., double(Tells)) : 0., Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) * (1. - Talks) : 0.;
+    const double Talks = bSits ? FMath::SmoothStep(0., 1., double(Tells)) : 0., Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) * (1. - Talks) * (Now.Kind == EPalmPose::Coffee ? double(Arms) : 1.) : 0.;
     Up += 9. * Sip + 3. * Talks * FMath::Sin(T * 5.3) * FMath::Sin(T * 1.9);
     if (FMath::Abs(Back) > .05)
     {
@@ -391,22 +394,22 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
             for (int32 J = 0; J < 3; ++J) W.Bend(FCompactPoseBoneIndex(Fingers[F][J]), Will, RightHand, (bDrinks ? Cup : Handle)[J] + 3. * F);
     }
 
-    const float Whole = FMath::SmoothStep(0.f, 1.f, Weight), ForArms = Whole * FMath::SmoothStep(0.f, 1.f, Arms);
+    const float Whole = FMath::SmoothStep(0.f, 1.f, Weight), ForArms = Whole * FMath::SmoothStep(0.f, 1.f, Arms), ForRight = Whole * FMath::SmoothStep(0.f, 1.f, Holder);
     for (int32 I = 0; I < Parts; ++I)
     {
-        const float Alpha = I >= ArmL && I <= HandR ? ForArms : Whole;
+        const float Alpha = I < ArmL || I > HandR ? Whole : I == ArmR || I == ForeR || I == HandR ? ForRight : ForArms;
         if (Alpha >= .999f) continue;
         FTransform& Local = Output.Pose[W.At(I)];
         const FTransform Will = Local;
         Local.Blend(Was[I], Will, Alpha);
     }
-    if (bHolds && ForArms < .999f)
+    if (bHolds && ForRight < .999f)
         for (int32 F = 0; F < 4; ++F)
             for (int32 J = 0; J < 3; ++J)
             {
                 FTransform& Local = Output.Pose[FCompactPoseBoneIndex(Fingers[F][J])];
                 const FTransform Will = Local;
-                Local.Blend(Joints[F][J], Will, ForArms);
+                Local.Blend(Joints[F][J], Will, ForRight);
             }
 }
 

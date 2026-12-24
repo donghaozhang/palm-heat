@@ -35,6 +35,11 @@ void UPalmReact::LookAt(APalmPed& Ped, const AActor* At, const FVector& There, d
     Mood.Until = Until;
 }
 
+void UPalmReact::Notice(APalmPed& Ped, const AActor* At, const FVector& There, float Seconds)
+{
+    if (CVarReact.GetValueOnGameThread()) LookAt(Ped, At, There, GetWorld()->GetTimeSeconds() + Seconds);
+}
+
 // Stands there for so long and faces it.
 void UPalmReact::Stop(APalmPed& Ped, float Seconds, const FVector& Facing, double Now, FName Sign)
 {
@@ -383,7 +388,7 @@ void UPalmReact::Call(double Now)
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
     {
         APalmPed* const Ped = Cast<APalmPed>(Each.Get());
-        if (!Ped || !IsStroller(*Ped) || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bAsked || Ped->bFollowing || Onlookers.Num() >= MostOnlookers) continue;
+        if (!Ped || !IsStroller(*Ped) || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bAsked || Ped->bFollowing || Ped->IsTaken() || Onlookers.Num() >= MostOnlookers) continue;
         const FVector P = Ped->GetActorLocation(), From = P - Sight;
         const double Far = From.Size2D();
         if (Far < 1300. || Far > 6500. || FMath::Abs(From.Z) > 400.) continue;

@@ -92,6 +92,7 @@ private:
     float Worst = 0.f, Spent = 0.f;
     int32 Frames = 0;
     bool bGivesUp = false, bSearched = false, bGuns = false, bGreeted = false;
+    bool bManFell = false;                      // since the last frame: he has left them before they look round for him
 
     FMan* Find(const APalmPed& Man);
     void Forget(int32 Index);

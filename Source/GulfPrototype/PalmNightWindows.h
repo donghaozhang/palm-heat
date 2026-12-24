@@ -45,6 +45,9 @@ private:
     struct FSearch { TWeakObjectPtr<ULevel> Level; int32 Next = 0; };
     struct FSign { TWeakObjectPtr<UStaticMeshComponent> Part; TWeakObjectPtr<UMaterialInstanceDynamic> Paint; FLinearColor Own = FLinearColor::White; float Wrote = -1.f; double From = 0.; int32 Seed = 0; };
 
+    // A round pane in the front of a house, put up by the program as a plain shining disc: at night there is a room of the map behind it.
+    struct FPane { TWeakObjectPtr<UStaticMeshComponent> Part; TWeakObjectPtr<UMaterialInterface> Was; int32 Room = 0; };
+
     // What the tubes of one of our paints throw on the wall behind them: cards that shine, all in one mesh.
     struct FTube { TWeakObjectPtr<UStaticMeshComponent> Part; FVector At = FVector::ZeroVector; };
     struct FHalo { int32 Source = 0, Group = 0; TWeakObjectPtr<UStaticMeshComponent> Card; TArray<FTube> Tubes; FLinearColor Tint = FLinearColor::Black; float Shown = -1.f; };
@@ -63,11 +66,14 @@ private:
     void ShapeHalo(int32 Index);        // its mesh, from the tubes that still hang there
     void ShineHalos(float Dark);
     void FindSigns();
+    void FindPanes();
+    void RoundRooms();                  // the rooms behind those panes, or their own paint again
     void Buzz(double Now, float Show);
     void Steady();                      // the signs have their own brightness
 
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Kept;           // the map's own, and what lay on a place before
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Made;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> RoundPaints;
     UPROPERTY(Transient) TObjectPtr<AActor> HaloHolder;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> HaloPaints;      // as Halos
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> HaloMeshes;                   // as Halos
@@ -79,9 +85,10 @@ private:
     TArray<FPlace> Places;
     TArray<FSearch> Searches;
     TArray<FSign> Signs;
+    TArray<FPane> Panes;
     FDelegateHandle Added;
     FRandomStream Dice{41};
-    double ThinkAt = 0., SignsAt = -1., CheckAt = 0., Seconds = 0.;
-    int32 SignActor = 0, Looked = 0, HaloNext = 0, HaloWatch = 0;
+    double ThinkAt = 0., PanesAt = 0., SignsAt = -1., CheckAt = 0., Seconds = 0.;
+    int32 SignActor = 0, PaneActor = 0, Looked = 0, HaloNext = 0, HaloWatch = 0;
     bool bOn = false, bSay = false, bWindows = true, bNeonOn = true, bCurtainAsked = false, bSignsSaid = false, bHalosPlanned = false, bHalosShown = true;
 };

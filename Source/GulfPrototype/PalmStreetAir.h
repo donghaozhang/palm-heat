@@ -40,7 +40,9 @@ private:
     void Clear();
     bool Build();
     bool Home(FScrap& Scrap, const FVector& Eye, const FVector& Ahead, bool bShown);
-    bool Ground(const FVector& At, double& Z) const;
+    enum class EBelow : uint8 { Nothing, Ground, Wall };
+    EBelow Below(const FVector& At, double Down, double& Z) const;
+    bool Ground(const FVector& At, double& Z) const { return Below(At, 260., Z) == EBelow::Ground; }
     void Stir(double Now, const FVector& Eye);          // cars and blasts
     void Drift(FScrap& Scrap, float Dt, double Now, float Damp);
     void Steam(float Dt, double Now, const FVector& Eye);

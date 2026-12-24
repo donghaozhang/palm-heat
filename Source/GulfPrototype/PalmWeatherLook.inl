@@ -241,7 +241,9 @@ struct FLookLive
             UDirectionalLightComponent* Sun = Weak.Get();
             if (!Sun) continue;
             // Setters that send a few numbers to the renderer. MarkRenderStateDirty and SetSpecularScale would throw every shadow away.
-            if (Far(Sun->Intensity, Goal)) Sun->SetIntensity(Goal);
+            // Four times brighter or darker from one picture to the next is a new scene to Lumen, which then lights all of it anew at once: a jump on every wall.
+            const float Next = Mods.bGentle && !Mods.bNow && Bolt <= 0.f && Sun->Intensity > .01f ? FMath::Clamp(Goal, Sun->Intensity / 3.f, Sun->Intensity * 3.f) : Goal;
+            if (Far(Sun->Intensity, Next)) Sun->SetIntensity(Next);
             if (const FColor Colour = (Bolt > 0.f ? FLinearColor(.8f, .88f, 1.f) : N.Sun).ToFColor(false); Colour != Sun->LightColor) Sun->SetLightFColor(Colour);
             if (Far(Sun->IndirectLightingIntensity, N.Scene[E::SunBounce])) Sun->SetIndirectLightingIntensity(N.Scene[E::SunBounce]);
             if (Far(Sun->VolumetricScatteringIntensity, N.Scene[E::SunHaze])) Sun->SetVolumetricScatteringIntensity(N.Scene[E::SunHaze]);

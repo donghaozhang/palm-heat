@@ -1,5 +1,5 @@
 #pragma once
-
+#include "PalmPose.h"
 #include "Animation/AnimInstance.h"
 #include "CoreMinimal.h"
 #include "PalmWeaponCarry.h"
@@ -163,6 +163,7 @@ public:
     bool bLeadStep = false;
     FVector LeadStep = FVector::ZeroVector;
     float HeadYaw = 0.f, HeadPitch = 0.f;       // where the head looks: degrees to the right of where the body faces, and up
+    FPalmPoseAsk Pose;                          // what he does with himself that there is no clip for: UPalmLife says it
     bool bFeetLoop = false;
     bool bFootReset = false;
     bool bFootRelease = false;
@@ -204,6 +205,7 @@ struct FPalmMotionDriver
     void Configure(USkeletalMeshComponent* Leader, const FSoftObjectPath& Outfit, int32 Preset);
     void Update(ACharacter& Character, float DeltaSeconds);
     void Gesture(FName Key);
+    bool IsGesturing() const { return !Action.IsNone(); }
     void EquipmentPose(USkeletalMeshComponent* Leader, UAnimSequence* Sequence, bool bMoving, float Rate);
     void Suspend(USkeletalMeshComponent* Leader);
 

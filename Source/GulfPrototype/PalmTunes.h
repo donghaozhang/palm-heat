@@ -18,5 +18,6 @@ namespace PalmTunes
 {
     const TCHAR* Name(EPalmTune Tune);
     /** Takes a tenth of a second or so: not on the game thread. */
-    void Write(EPalmTune Tune, FPalmReel& Out);
+    // bLong: twice as long, with a part in the middle where the drums rest, and then another melody. Without it, the short pieces as before.
+    void Write(EPalmTune Tune, FPalmReel& Out, bool bLong = true);
 }

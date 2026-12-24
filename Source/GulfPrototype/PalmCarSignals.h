@@ -34,6 +34,9 @@ private:
         double BrakeUntil = -1., TurnUntil = -1., BlinkFrom = 0.;
         int8 Turn = 0;                      // -1 left, 1 right, 2 both
         bool bBrakes = false, bBacks = false;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Sign;      // on the roof of a cab
+        float SignShown = 0.f;
+        float Beam = 0.f, Rise = 0.f, RiseTo = 0.f;         // how far its light on the road has come on, and how much higher the road is where that lies
     };
     TArray<FCar> Near;                      // the nearest first
     double LookAt = 0.;
@@ -47,11 +50,21 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Red;
     float AmberShown = -1.f, RedShown = -1.f, GlowOwn = 1.f;
     int32 AmbersOut = 0, RedsOut = 0;
+    // What its head lamps and its brake lamps throw on the road in the dark.
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pools;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Blushes;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Pool;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Blush;
+    float PoolShown = -1.f, BlushShown = -1.f;
+    int32 PoolsOut = 0, BlushesOut = 0;
+    FVector EyeWas = FVector::ZeroVector;
+    bool bSpare = false;                    // the frames come late: half of the light on the road
 
     bool OpenBox();
     void Choose(const FVector& Eye, const APalmVehicle* His, double Now);
     void Meet(FCar& Entry, APalmVehicle& V);
     void Light(FCar& Entry, float Stop, float Back);
     void Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, const FVector& Place, bool bAhead, const FVector& Eye, float Size);
+    void Lay(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, double From, double Middle, double Rise, double Long, double Wide);
     void Off();
 };

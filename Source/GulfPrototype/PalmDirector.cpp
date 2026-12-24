@@ -19,6 +19,8 @@
 #include "GameFramework/HUD.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmDirector, Log, All);
 
@@ -31,6 +33,9 @@ TAutoConsoleVariable<int32> CVarShots(TEXT("palm.Shots"), 1, TEXT("1 = while he 
 TAutoConsoleVariable<int32> CVarMoments(TEXT("palm.Shots.Moments"), 1, TEXT("A blast, a crash at speed, a house that comes down and his own fall get a picture of their own, and slow time: 1 = while he plays by himself, 2 = while the player plays, too, 0 = never."));
 TAutoConsoleVariable<int32> CVarKey(TEXT("palm.Shots.Key"), 1, TEXT("1 = who drives can ask for the film camera and drive on (palm.Shots.Drive, or its key). 0 = he cannot."));
 TAutoConsoleVariable<int32> CVarSun(TEXT("palm.Shots.Sun"), 1, TEXT("1 = by day the film camera would rather see the side of him that has the sun, and there is a little more light where he is in the shade. 0 = it does not mind."));
+
+TAutoConsoleVariable<int32> CVarIdle(TEXT("palm.Shots.Idle"), 1, TEXT("1 = when the player touches nothing for a while and all is quiet, the film camera shows him and his street until he does. 2 = in a scripted run, too. 0 = never."));
+TAutoConsoleVariable<float> CVarIdleAfter(TEXT("palm.Shots.IdleAfter"), 50.f, TEXT("So many seconds without a key, a button or the mouse, before the film camera begins (palm.Shots.Idle)."));
 
 constexpr double Early = 1.2;           // so long before a cut it begins to think about the next picture
 constexpr int32 Rays = 6, UrgentRays = 14;
@@ -354,6 +359,29 @@ bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
     return true;
 }
 
+bool UPalmDirector::Idles(const APlayerController& PC, bool bBySelf, float Step)
+{
+    static const bool bScripted = [] { FString Script; return FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytest="), Script); }();
+    if (CVarShots.GetValueOnGameThread() == 0 || CVarIdle.GetValueOnGameThread() < (bScripted ? 2 : 1) || bBySelf || bRides || Only.IsValid()) { Untouched = 0.; return false; }
+    float X = 0.f, Y = 0.f;
+    PC.GetInputMouseDelta(X, Y);
+    bool bTouches = PC.IsInputKeyDown(EKeys::AnyKey) || PC.WasInputKeyJustPressed(EKeys::AnyKey) || FMath::Abs(X) + FMath::Abs(Y) > .01f;
+    for (const EControllerAnalogStick::Type Stick : {EControllerAnalogStick::CAS_LeftStick, EControllerAnalogStick::CAS_RightStick})
+    {
+        PC.GetInputAnalogStickState(Stick, X, Y);
+        bTouches |= FMath::Abs(X) + FMath::Abs(Y) > .3f;
+    }
+    const APalmController* const Palm = Cast<APalmController>(&PC);
+    const AGulfCharacter* const Hero = Palm ? Palm->GetHero() : nullptr;
+    const APawn* const Pawn = PC.GetPawn();
+    const APalmVehicle* const Ride = Cast<APalmVehicle>(Pawn);
+    const bool bStands = Hero && !Hero->IsDead() && !Hero->IsSwimmingNow() && Hero->GetWantedLevel() == 0 && (Ride ? OnWheels(Ride) && FMath::Abs(Ride->GetSignedSpeed()) < 60.f : Pawn == Hero && Hero->GetVelocity().SizeSquared() < 400.);
+    const bool bHurt = Hero && Hero->GetHealth() < WasWell - .01f;
+    WasWell = Hero ? Hero->GetHealth() : 0.f;
+    Untouched = bTouches || bHurt || !bStands || FPalmWeaponWheel::Holds() || PalmCity::QuietFor(this) < 15. ? 0. : Untouched + Step;
+    return Untouched > FMath::Max(3.f, CVarIdleAfter.GetValueOnGameThread());
+}
+
 void UPalmDirector::Light(double In)
 {
     SunAt = Clock;
@@ -388,6 +416,7 @@ void UPalmDirector::Ask(const TCHAR* Reason, double Lead)
     Light(FMath::Clamp(Lead, 0., Early));
     Offer(Plan, Him, Before, Reason, FMath::Clamp(Lead, 0., Early), Only.IsValid() ? OnlyKind : EKind::Count);
     if (Only.IsValid() && OnlySeconds > 0.f) for (FShot& Each : Plan.Tries) Each.Seconds = OnlySeconds;
+    if (bIdle && !Only.IsValid()) for (FShot& Each : Plan.Tries) Each.Seconds *= 1.5f;       // nobody is in a hurry
     if (bRides && !Only.IsValid()) for (FShot& Each : Plan.Tries) if (Each.bWorld) Each.Seconds = FMath::Min(Each.Seconds, 3.f);      // who steers wants to see where he goes
     Plan.Made = Clock;
 }
@@ -515,6 +544,14 @@ void UPalmDirector::Tick(float DeltaTime)
         if (bFilms && !Only.IsValid() && !bMoment) Home(*PC, TEXT("key"), 3.);
     }
 
+    if (const bool bNow = Idles(*PC, bBySelf, Step); bNow != bIdle)
+    {
+        bIdle = bNow;
+        UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT idle %s"), bIdle ? TEXT("on") : TEXT("off"));
+        if (bIdle) Until = Clock + Early;
+        else if (bFilms && !Only.IsValid() && !bMoment) Home(*PC, TEXT("key"), 3.);
+    }
+
     // ---- a great moment
     if (bMoment)
     {
@@ -535,6 +572,7 @@ void UPalmDirector::Tick(float DeltaTime)
     if (Only.IsValid()) { Who = Only.Get(); bCar = Who->IsA<APalmVehicle>(); }
     else if (bBySelf) { Who = Asked.Get(); bCar = bAskedCar; }
     else if (bRides) { Who = Pawn; bCar = true; }
+    else if (bIdle) { Who = Pawn; bCar = Pawn && Pawn->IsA<APalmVehicle>(); }
     if (!Who || !bShots || (Only.IsValid() && UPalmMapStage::Cover(World) > 0.f))
     {
         Only = nullptr;
@@ -567,7 +605,7 @@ void UPalmDirector::Tick(float DeltaTime)
     }
 
     // ---- the picture that runs
-    const int32 Most = bRides && !bBySelf ? MAX_int32 : Him.bChased ? 4 : 3;
+    const int32 Most = (bRides || bIdle) && !bBySelf ? MAX_int32 : Him.bChased ? 4 : 3;
     if (bFilms && !bOnlyDue)
     {
         FVector At = FVector::ZeroVector;

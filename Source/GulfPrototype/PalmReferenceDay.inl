@@ -19,6 +19,9 @@ struct FReferenceDay
     TArray<TWeakObjectPtr<USkyLightComponent>> LiveSkies;
     TArray<TWeakObjectPtr<UExponentialHeightFogComponent>> LiveFogs;
     TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> LiveDomes;
+    struct FFogOwn { float High = 0.f, HighFalloff = .2f, Near = 0.f, SunExponent = 4.f, SunStart = 10000.f; };
+    FFogOwn FogOwn;                                             // what the level's fog had, for the presets that do not say
+    int32 DomePicture = 0;                                      // the number of the picture this look has put on the dome; 0 = none
     bool bMoved = false;                                        // the clock has moved this look: a lamp counts even when its strength is its own now
     TArray<TFunction<void()>> Undo;
     TArray<FLobbyGrade> Grades;
@@ -148,6 +151,8 @@ struct FReferenceDay
             Weak->DirectionalInscatteringStartDistance = From;
             Weak->MarkRenderStateDirty();
         });
+        if (LiveFogs.IsEmpty())
+            FogOwn = {Fog.SecondFogData.FogDensity, Fog.SecondFogData.FogHeightFalloff, Fog.StartDistance, Fog.DirectionalInscatteringExponent, Fog.DirectionalInscatteringStartDistance};
         Fog.FogInscatteringLuminance = Color(Preset, TEXT("FogColor"), Fog.FogInscatteringLuminance);
         Fog.DirectionalInscatteringLuminance = Color(Preset, TEXT("FogSunColor"), Fog.DirectionalInscatteringLuminance);
         LookNum(Preset, TEXT("FogDensity"), Fog.FogDensity);
@@ -233,6 +238,7 @@ struct FReferenceDay
             if (auto* Dome = Cast<AStaticMeshActor>(Actor); Dome && Dome->GetStaticMeshComponent())
                 Domes += ApplyDome(*Dome->GetStaticMeshComponent(), Preset, DomeMap);
         }
+        if (const FString* Number = LookText(Preset, TEXT("DomeHDRI")); Number && DomeMap && Domes > 0) DomePicture = FCString::Atoi(**Number);
         for (ULevel* Loaded : World.GetLevels()) if (Loaded) ApplyLevel(*Loaded);
         if (UPalmHotelLobby::Asked())
             for (APostProcessVolume* Volume : Volumes)

@@ -17,7 +17,7 @@ struct FLookNumbers
     float Scene[SceneCount] = {};
     FLinearColor Sun = FLinearColor::White, Sky = FLinearColor::White, Fog = FLinearColor::Black, FogSun = FLinearColor::Black;
     FLinearColor PaintSun = FLinearColor::Black, PaintBelt = FLinearColor::Black, PaintHigh = FLinearColor::Black, PaintHalo = FLinearColor::Black, PaintDisc = FLinearColor::Black;
-    FLinearColor PaintStars = FLinearColor::Black, PaintMoon = FLinearColor::Black, PaintClouds = FLinearColor::Black;
+    FLinearColor PaintStars = FLinearColor::Black, PaintMoon = FLinearColor::Black, PaintClouds = FLinearColor::Black, PaintLow = FLinearColor::Black;
     int32 DomeMap = 0;
 
     static const TCHAR* SceneKey(int32 I)
@@ -86,6 +86,7 @@ struct FLookNumbers
         Out.PaintStars = Colour(Preset, TEXT("Stars"), Out.PaintStars);
         Out.PaintMoon = Colour(Preset, TEXT("Moon"), Out.PaintMoon);
         Out.PaintClouds = Colour(Preset, TEXT("Clouds"), Out.PaintClouds);
+        Out.PaintLow = Colour(Preset, TEXT("LowSky"), Out.PaintLow);
         Out.DomeMap = int32(Number(Preset, TEXT("DomeHDRI"), 0.f));
         return Out;
     }
@@ -123,6 +124,7 @@ struct FLookNumbers
         Out.PaintStars = FMath::Lerp(A.PaintStars, B.PaintStars, T);
         Out.PaintMoon = FMath::Lerp(A.PaintMoon, B.PaintMoon, T);
         Out.PaintClouds = FMath::Lerp(A.PaintClouds, B.PaintClouds, T);
+        Out.PaintLow = FMath::Lerp(A.PaintLow, B.PaintLow, T);
         return Out;
     }
 };
@@ -143,7 +145,7 @@ struct FLookLive
     bool bSwapped = false;                      // on this leg the dome shows the picture of its far end
     float DomeAt = 0.f;                         // how far on this leg the dome was; the hours may be sent back
     TMap<int32, TSharedPtr<FStreamableHandle>> Pictures;        // of the dome, kept once they are here
-    FVector CameraWas = FVector::ZeroVector;
+    FVector CameraWas = FVector::ZeroVector, AheadWas = FVector::ForwardVector;
     int32 Turns = 0, Swaps = 0, Rounds = 0, Dark = -1;
     bool bLampsOneByOne = false;
     FPalmSkyPaint Paint;
@@ -220,7 +222,7 @@ struct FLookLive
         Day.LobbyWeight = -1.f;         // Update writes it anew this frame
     }
 
-    void MoveSun(FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, const FLookNumbers& N, float T, const FPalmLookMods& Mods, bool bCut)
+    void MoveSun(FReferenceDay& Day, const FLookNumbers& A, const FLookNumbers& B, const FLookNumbers& N, float T, const FPalmLookMods& Mods, bool bCut, bool bPan)
     {
         using E = FLookNumbers;
         const float Calm = N.Scene[E::SunIntensity] * (1.f - .88f * Mods.Cloud);
@@ -228,7 +230,7 @@ struct FLookLive
         const float Bolt = Mods.Flash > 0.f && Calm >= .02f ? Mods.Flash : 0.f, Goal = Calm + 5.f * Bolt;
         const auto Far = [](float Is, float Want) { return FMath::Abs(Is - Want) > .005f * FMath::Max(FMath::Abs(Want), .02f) || (Want == 0.f && Is != 0.f); };
         const float Ia = A.Scene[E::SunIntensity], Ib = B.Scene[E::SunIntensity];
-        const double Wait = Mods.bRush ? .1 : FMath::Min(double(Mods.SunWait), bCut ? 1. : Mods.bRoof ? 4. : 60.);
+        const double Wait = Mods.bRush ? .1 : FMath::Min(double(Mods.SunWait), bCut ? 1. : Mods.bRoof || bPan ? 4. : 60.);
         bool bAim = true;
         FRotator Aim(N.Scene[E::SunPitch], N.Scene[E::SunYaw], 0.);
         if (Ia < .02f && Ib < .02f) bAim = false;
@@ -245,7 +247,7 @@ struct FLookLive
             if (Far(Sun->VolumetricScatteringIntensity, N.Scene[E::SunHaze])) Sun->SetVolumetricScatteringIntensity(N.Scene[E::SunHaze]);
             if (!bAim) continue;
             // Every turn of the sun has all its shadows drawn anew, which is one long frame. Once a second that was a stutter, so the turns are saved up:
-            // for a cut, where nobody notices it, for a roof over the camera, or for the end of SunWait. Looking down is no such moment, shadows lie there.
+            // for a cut, where nobody notices it, for a fast turn of the camera, for a roof over it, or for the end of SunWait. Looking down is no such moment, shadows lie there.
             const FRotator Is = Sun->GetComponentRotation();
             const double Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Is.Vector(), Aim.Vector()), -1., 1.)));
             const bool bUnseen = Mods.bNow || Calm < .02f;
@@ -356,6 +358,7 @@ struct FLookLive
         Paint.Stars = N.PaintStars * FMath::Max(0.f, 1.f - 1.4f * Mods.Cloud);
         Paint.Moon = N.PaintMoon * FMath::Max(0.f, 1.f - 1.2f * Mods.Cloud);
         Paint.Clouds = N.PaintClouds * Clear;
+        Paint.Low = N.PaintLow * Clear;
         Paint.SunYaw = N.Scene[E::SunYaw] + 180.f;
         Paint.SunUp = N.Scene[E::SunUp];
     }
@@ -426,15 +429,19 @@ struct FLookLive
         const FLookNumbers N = FLookNumbers::Mix(A, B, T);
         Daylight = Day.Daylight = N.Scene[FLookNumbers::Daylight];
         if (!bSame) MoveVolumes(Day, Volumes, N, .12f * Mods.Cloud);
-        bool bCut = false, bDown = false;
+        bool bCut = false, bDown = false, bPan = false;
         if (const APlayerController* PC = World.GetFirstPlayerController(); PC && PC->PlayerCameraManager)
         {
             const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
             bCut = FVector::DistSquared(Camera, CameraWas) > FMath::Square(1500.);
             bDown = PC->PlayerCameraManager->GetCameraRotation().GetNormalized().Pitch < -28.;
             CameraWas = Camera;
+            // Everything runs across the picture at more than fifty degrees a second: a shadow that is a hand's breadth further is not seen.
+            const FVector Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
+            bPan = Mods.bPanHides && DeltaSeconds > .001f && FVector::DotProduct(Ahead, AheadWas) < FMath::Cos(FMath::DegreesToRadians(FMath::Min(50. * DeltaSeconds, 60.)));
+            AheadWas = Ahead;
         }
-        MoveSun(Day, A, B, N, T, Mods, bCut);
+        MoveSun(Day, A, B, N, T, Mods, bCut, bPan);
         MoveSky(Day, N, Mods);
         MoveDome(Day, A, B, T, Mods, bCut || bDown || Mods.bRoof);
         MovePaint(N, Mods);

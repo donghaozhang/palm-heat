@@ -648,7 +648,7 @@ void UPalmDirector::Tick(float DeltaTime)
     // ---- a cut is due
     if (!Plan.bBegun) { Ask(Why, .1); return; }
     if (!Plan.bReady) return;
-    if (!Only.IsValid() && CanUse() && !Plan.Worth()) return Home(*PC, TEXT("poor"), bFilms ? 3. : 2.);        // his own view is better than that
+    if (!Only.IsValid() && !bIdle && CanUse() && !Plan.Worth()) return Home(*PC, TEXT("poor"), bFilms ? 3. : 2.);        // his own view is better than that
     if (CanUse() && CutTo(*PC)) return;
     if (Plan.Found() && Urgent == 0.) { Urgent = Clock; Ask(Why, .1); return; }     // it was a good place a moment ago: once more
     ++Failed;

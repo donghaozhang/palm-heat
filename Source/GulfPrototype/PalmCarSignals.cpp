@@ -1,5 +1,6 @@
 #include "PalmCarSignals.h"
 #include "PalmCityState.h"
+#include "PalmLampPlaces.h"
 #include "PalmPortSeams.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
@@ -30,6 +31,7 @@ constexpr double PoolNearby = 8000.;                        // cm from the camer
 constexpr float PoolGlow = .065f, BlushGlow = .05f;         // of the whole glow of the material, which is as bright as a lamp
 constexpr float Deep = 8.f;                                 // much tint and little glow: the material's own heart is white
 constexpr float OwnDeep = 4.f, OwnGlow = .3f, OwnSize = .75f;      // his own brake lamps from close by, against those of the others
+constexpr float Rich = 3.f;                                 // the same for the cards that sit in a lens: red and yellow to the heart, no white ball
 constexpr double Nearby = 9000., HaloNearby = 7000.;       // cm from the camera
 constexpr double Signals = 3000.;                           // cm before the corner the indicator goes on
 
@@ -81,9 +83,8 @@ bool UPalmCarSignals::OpenBox()
     Root->RegisterComponent();
     Glow->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Glow"))), GlowOwn);
     Amber = UMaterialInstanceDynamic::Create(Glow, this);
-    Amber->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .30f, .015f));
     Red = UMaterialInstanceDynamic::Create(Glow, this);
-    Red->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .02f, .01f));
+    Dye(FPalmLampPlaces::On());
     OwnRed = UMaterialInstanceDynamic::Create(Glow, this);
     OwnRed->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .02f, .01f) * OwnDeep);
     Pool = UMaterialInstanceDynamic::Create(Glow, this);
@@ -116,6 +117,14 @@ bool UPalmCarSignals::OpenBox()
     return true;
 }
 
+void UPalmCarSignals::Dye(bool bInLenses)
+{
+    bLenses = bInLenses;
+    AmberShown = RedShown = -1.f;
+    if (Amber) Amber->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .30f, .015f) * (bLenses ? Rich : 1.f));
+    if (Red) Red->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .02f, .01f) * (bLenses ? Rich : 1.f));
+}
+
 // Where its lamps are, and the materials that make them shine. The same places as the glow of the lamps in the evening has.
 void UPalmCarSignals::Meet(FCar& Entry, APalmVehicle& V)
 {
@@ -132,6 +141,11 @@ void UPalmCarSignals::Meet(FCar& Entry, APalmVehicle& V)
         Entry.HeadUp = FMath::Clamp(float(Bounds.Max.Z) * .50f, 42.f, 90.f);
         Entry.TailUp = FMath::Clamp(float(Bounds.Max.Z) * .60f, 42.f, 95.f);
     }
+    const FPalmLampPlaces* const Lens = bLenses ? FPalmLampPlaces::Of(V.GetBodyKey()) : nullptr;
+    Entry.bLens = Lens != nullptr;
+    Entry.Tail = Lens ? Lens->Tail : FVector(Entry.Rear, Entry.Side, Entry.TailUp);
+    Entry.TurnAhead = Lens ? Lens->TurnAhead : FVector(Entry.Front, Entry.Side + 9.f, Entry.HeadUp - 6.);
+    Entry.TurnBehind = Lens ? Lens->TurnBehind : FVector(Entry.Rear, Entry.Side + 15.f, Entry.TailUp - 3.);
     for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot)
     {
         UMaterialInterface* const Worn = Body->GetMaterial(Slot);
@@ -166,7 +180,7 @@ void UPalmCarSignals::Meet(FCar& Entry, APalmVehicle& V)
     if (!Said.Contains(Key))
     {
         Said.Add(Key);
-        UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS_CAR start lamps=%d body=%s front=%.0f rear=%.0f side=%.0f tail_up=%.0f"), Entry.Lamps.Num(), *Key, Entry.Front, Entry.Rear, Entry.Side, Entry.TailUp);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS_CAR start lamps=%d body=%s front=%.0f rear=%.0f side=%.0f tail_up=%.0f lens=%d"), Entry.Lamps.Num(), *Key, Entry.Front, Entry.Rear, Entry.Side, Entry.TailUp, Entry.bLens ? 1 : 0);
     }
 }
 
@@ -268,11 +282,13 @@ void UPalmCarSignals::Choose(const FVector& Eye, const APalmVehicle* His, double
 void UPalmCarSignals::Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, const FVector& Place, bool bAhead, const FVector& Eye, float Size)
 {
     if (Used >= Cards.Num() || !V.ModelRoot) return;
-    const FVector At = V.ModelRoot->GetComponentTransform().TransformPosition(Place), To = Eye - At;
+    FVector At = V.ModelRoot->GetComponentTransform().TransformPosition(Place);
+    const FVector To = Eye - At;
     const double Away = To.Size();
     if (Away < 30. || FVector::DotProduct(To, V.GetActorForwardVector()) * (bAhead ? 1. : -1.) < Away * .05) return;       // one looks at its other end
     UStaticMeshComponent* const Card = Cards[Used++];
     const double Scale = Size * FMath::Clamp(Away / 2200., 1., 2.8) / 100.;         // far off a lamp looks larger than it is
+    if (bLenses) At += To * (FMath::Min(9., Away * .1) / Away);                     // out of the glass towards the eye: seen from anywhere it stays over its lens
     Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At, FVector(Scale)));
 }
 
@@ -332,6 +348,12 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
     const APalmVehicle* const His = Cast<APalmVehicle>(PC->GetPawn());
     const double Now = World->GetTimeSeconds();
+    if (bLenses != FPalmLampPlaces::On())
+    {
+        Off();
+        Dye(!bLenses);
+        LookAt = 0.;
+    }
     if (Now >= LookAt)
     {
         LookAt = Now + .2;
@@ -354,8 +376,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         Glow->SetScalarParameterValue(TEXT("Glow"), GlowOwn * Value);
     };
     const float Halo = CVarSignalsHalo.GetValueOnGameThread() * Eve * FMath::Lerp(1.f, .6f, Sun);
-    Shine(Amber, AmberShown, CVarSignalsBlink.GetValueOnGameThread() * Eve);
-    Shine(Red, RedShown, Halo);
+    Shine(Amber, AmberShown, CVarSignalsBlink.GetValueOnGameThread() * Eve / (bLenses ? Rich : 1.f));
+    Shine(Red, RedShown, Halo / (bLenses ? Rich : 1.f));
     const float Far = His ? FMath::SmoothStep(600.f, 2000.f, float(FVector::Dist(His->GetActorLocation(), Eye))) : 1.f;
     Shine(OwnRed, OwnShown, Halo * FMath::Lerp(OwnGlow, 1.f, Far) / OwnDeep);
     Shine(Pool, PoolShown, Road * PoolGlow / Deep);
@@ -398,14 +420,15 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})
                 if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
-                    Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Rear, Entry.Middle + Side * Entry.Side, Entry.TailUp), false, Eye, 34.f * Grown);
+                    Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Tail.X, Entry.Middle + Side * Entry.Tail.Y, Entry.Tail.Z), false, Eye, (Entry.bLens ? 28.f : 34.f) * Grown);
+        // In its lens it is as large as the lens close by, and a flash that carries from far off.
+        const float Flash = Entry.bLens ? FMath::Lerp(.7f, 1.f, FMath::SmoothStep(500.f, 2000.f, float(FMath::Sqrt(Off2)))) : 1.f;
         if (bBlinks)
             for (const int32 Side : {-1, 1})
             {
                 if (Entry.Turn != 2 && Entry.Turn != Side) continue;
-                const double Y = Entry.Middle + Side * (Entry.Side + 9.f);
-                Put(Ambers, AmbersIn, *V, FVector(Entry.Front, Y, Entry.HeadUp - 6.), true, Eye, 26.f);
-                Put(Ambers, AmbersIn, *V, FVector(Entry.Rear, Y + Side * 6., Entry.TailUp - 3.), false, Eye, 32.f);
+                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnAhead.X, Entry.Middle + Side * Entry.TurnAhead.Y, Entry.TurnAhead.Z), true, Eye, 26.f * Flash);
+                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnBehind.X, Entry.Middle + Side * Entry.TurnBehind.Y, Entry.TurnBehind.Z), false, Eye, 32.f * Flash);
             }
     }
     const auto Turn = [](TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Out, int32 In)

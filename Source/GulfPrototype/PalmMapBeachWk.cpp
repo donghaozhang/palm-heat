@@ -615,9 +615,10 @@ void Follow(UWorld* World)
         for (const FOffer& Offer : Offers)
         {
             const FBeat& B = *Offer.Beat;
+            if (bGather && Offer.Far > FMath::Square(Left - 500.) && FVector::DistSquared2D(Ped->GetActorLocation(), Round) < FMath::Square(kLeftClose)) break;       // no nearer than he is: he would be sent about for ever
             if (!IsFree(B)) continue;
             const FVector Place = PalmAction::Floor(World, B.P, 94.f, Ped);
-            if (!bCut && Shows(Place)) { if (++InSight < (bClose ? 40 : 12)) continue; else break; }
+            if (!bCut && Shows(Place)) { if (++InSight < (bGather ? 16 : bClose ? 40 : 12)) continue; else break; }
             if (FMath::Abs(Place.Z - 94. - B.P.Z) > 60.
                 || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) continue;
             if (B.Kind == Sand) Who->bOffSand = false;
@@ -631,7 +632,12 @@ void Follow(UWorld* World)
         }
         return false;
     };
-    for (int32 N = 0; N < (bCut ? 6 : 1); ++N) if (!BringOne()) break;
+    for (int32 N = 0; N < (bCut ? 6 : 1); ++N)
+        if (!BringOne())
+        {
+            if (bGather && !bCut) GNextMove = Now + 2.;       // there is no place out of sight, so there is no hurry to ask again
+            break;
+        }
 }
 
 void Census(UWorld* World, const TArray<TObjectPtr<APalmPed>>& People, const AGulfCharacter* Hero)

@@ -71,7 +71,8 @@ void FPalmRideBody::Rest(const FPalmRideTune& Tune, const FPalmRideGround& Groun
 
 void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGround& Ground, float Along, float Across, float Hush)
 {
-    using namespace PalmRideSpring;
+    using PalmRideSpring::G;
+    using PalmRideSpring::Swing;
     if (Dt <= 0.f) return;
     if (!Ground.bUnder[0] && !Ground.bUnder[1] && !Ground.bUnder[2] && !Ground.bUnder[3])
     {

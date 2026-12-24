@@ -49,8 +49,9 @@ constexpr int32 CurtainTints = UE_ARRAY_COUNT(CurtainColours);
 const int32 CurtainDraw[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9};
 
 // Behind the round panes: most rooms lit, no two neighbours alike. By CVarBright, as the other rooms.
-const float RoundLevels[] = {1.3f, .85f, 1.6f, .3f, 1.1f, .05f, 1.4f, .55f};
-constexpr int32 RoundKinds = UE_ARRAY_COUNT(RoundLevels);
+// The last is not dealt out: it belongs to the tall window over the door, which is three rooms wide and three storeys high.
+const float RoundLevels[] = {3.f, 2.2f, 3.6f, .9f, 2.7f, .12f, 3.2f, 1.5f, 2.6f};
+constexpr int32 TallRoom = UE_ARRAY_COUNT(RoundLevels) - 1, RoundKinds = TallRoom;
 
 float Hash(const FVector& At, int32 Salt)
 {
@@ -520,13 +521,15 @@ void UPalmNightWindows::FindPanes()
         for (UStaticMeshComponent* Part : Found)
         {
             // A thin disc that stands upright, one by itself. The round lamps are thicker, and the dark panes are laid many in one.
-            if (!Part || !Part->GetStaticMesh() || Part->IsA<UInstancedStaticMeshComponent>() || Part->GetStaticMesh()->GetFName() != TEXT("Cylinder")) continue;
+            if (!Part || !Part->GetStaticMesh() || Part->IsA<UInstancedStaticMeshComponent>()) continue;
             const FVector Size = Part->GetComponentScale().GetAbs();
-            if (Size.X < .9 || Size.X > 3. || !FMath::IsNearlyEqual(Size.X, Size.Y, .01) || Size.Z > .06 || FMath::Abs(Part->GetUpVector().Z) > .1) continue;
+            const bool bRound = Part->GetStaticMesh()->GetFName() == TEXT("Cylinder") && Size.X > .9 && Size.X < 3. && FMath::IsNearlyEqual(Size.X, Size.Y, .01) && Size.Z < .06 && FMath::Abs(Part->GetUpVector().Z) < .1;
+            const bool bTall = Part->GetStaticMesh()->GetFName() == TEXT("Cube") && Size.X > .2 && Size.X < .3 && Size.Y > 3. && Size.Y < 4. && Size.Z > 8. && Size.Z < 10.;
+            if (!bRound && !bTall) continue;
             UMaterialInterface* const Paint = Part->GetMaterial(0);
             if (!Paint || !Cast<UPalmMapBeachOursShapes>(Paint->GetOuter())) continue;
             // They come row by row, so a pane and the ones beside it, above it and below it differ.
-            Panes.Add({Part, Paint, Panes.Num() * 3 % RoundKinds});
+            Panes.Add({Part, Paint, bTall ? TallRoom : Panes.Num() * 3 % RoundKinds});
         }
     }
     if (PaneActor < Level->Actors.Num()) return;
@@ -545,11 +548,12 @@ void UPalmNightWindows::RoundRooms()
         const FSource* const Home = Sources.FindByPredicate([](const FSource& Each) { return Each.Kind == EKind::Homes && Each.Base < 3.f; });
         UMaterialInstanceDynamic* const Like = Home ? Made[Home->First].Get() : nullptr;
         if (!Like || !Like->Parent) return;
-        for (int32 I = 0; I < RoundKinds; ++I)
+        for (int32 I = 0; I <= TallRoom; ++I)
         {
             UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Like->Parent, this);
             Copy->CopyParameterOverrides(Like);
             Copy->SetScalarParameterValue(BrightName, Home->Base * RoundLevels[I] * FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f));
+            if (I == TallRoom) Copy->SetScalarParameterValue(TilingName, 3.f);
             Known.Add(Copy, 0);
             RoundPaints.Add(Copy);
         }

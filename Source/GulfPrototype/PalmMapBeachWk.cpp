@@ -554,7 +554,12 @@ void Follow(UWorld* World)
 
     const APalmVehicle* Car = Cast<APalmVehicle>(Him);
     const FVector Speed = Car ? Car->GetActorForwardVector() * Car->GetSignedSpeed() : Him->GetVelocity();
-    const FVector Round = At + (Speed * 8.).GetClampedToMaxSize2D(kSight);
+    FVector Round = At + (Speed * 8.).GetClampedToMaxSize2D(kSight);
+    if (PC->PlayerCameraManager && CVarWalkClose.GetValueOnGameThread() != 0 && FVector::DistSquared2D(PC->PlayerCameraManager->GetCameraLocation(), At) > FMath::Square(1500.) && FVector::DistSquared2D(PC->PlayerCameraManager->GetCameraLocation(), At) < FMath::Square(kRound))
+    {
+        const FVector Looks = PC->PlayerCameraManager->GetCameraLocation() + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 3000.;       // a camera beside him: they are wanted before it
+        Round = FVector(Looks.X, Looks.Y, At.Z);
+    }
     const bool bClose = CVarWalkClose.GetValueOnGameThread() != 0, bNight = bClose && PalmCity::IsNight(World);
     const APlayerCameraManager* const Lens = PC->PlayerCameraManager;
     const FVector Eye = Lens ? Lens->GetCameraLocation() : At;

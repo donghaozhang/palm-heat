@@ -33,12 +33,14 @@ namespace
 TAutoConsoleVariable<int32> CVarLife(TEXT("palm.Life"), 1, TEXT("1 = people sit in the cafes and on the benches, read, drink, play the guitar, take pictures. 0 = they walk to and fro and stand, as before; those who were invited go."));
 TAutoConsoleVariable<int32> CVarPose(TEXT("palm.Life.Pose"), 1, TEXT("0 = no pose but those of the clips and nothing in anybody's hands; then nobody sits either."));
 TAutoConsoleVariable<int32> CVarSeats(TEXT("palm.Life.Seats"), 1, TEXT("0 = nobody sits down, and there are no guests on top of the people of the street."));
+TAutoConsoleVariable<int32> CVarOffStage(TEXT("palm.Life.Seats.Follow"), 1, TEXT("1 = guests whom nobody sees, 45 m and more away, move to the free tables where one looks. 0 = only from 130 m on, as before."));
 TAutoConsoleVariable<int32> CVarExtra(TEXT("palm.Life.Extra"), 4, TEXT("How many guests of the cafes are made on top of the people of the street. 0 = none."));
 TAutoConsoleVariable<int32> CVarHeights(TEXT("palm.Life.Heights"), 1, TEXT("1 = people are of different heights and walk at different paces. 0 = all alike, at once; who lies on the ground, once he is up."));
 
 constexpr double HalfBody = 92.;        // from the floor to the middle of a pedestrian
 constexpr double Reached = 11000.;      // so far from the player people sit
 constexpr double Forgotten = 13000.;    // from here on his chair may go to a place nearer to the player
+constexpr double OffStage = 4500.;      // from here on, too, if nobody sees him and there is a chair as near as that to where one looks
 constexpr double PropsFrom = 4500.;     // what they hold is seen from here on
 
 // Seats of the map's own furniture, and what its doors are called: from the table, measured on the meshes. The height, where the face goes and the places are in the space of the mesh.
@@ -591,7 +593,8 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
         const FGuest* const Guest = GuestOf(Ped);
         if (Man.bGuest && !Guest && bGroupsFirst) continue;
         const double Behind = FMath::Min(FVector::Dist2D(P, At), FVector::Dist2D(P, Ahead));
-        if (Guest && (Guest->Stage != EStage::Sits || Behind < Forgotten)) continue;
+        const bool bNearer = Guest && Behind < Forgotten;
+        if (Guest && (Guest->Stage != EStage::Sits || (bNearer && (CVarOffStage.GetValueOnGameThread() == 0 || FVector::Dist2D(P, Ahead) < OffStage || FVector::Dist2D(P, Eyes) < OffStage * .6)))) continue;
         ++Looked;
         const bool bSeen = !bCovered && !Hidden(P);
         if (bSeen && (Guest || bCut)) continue;
@@ -600,7 +603,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
         for (int32 Try = 0; Try < (bCovered ? 12 : 3); ++Try)
         {
             // Who is seen goes to the chair on his own feet; so may anybody who has one near him.
-            const int32 Which = bSeen ? BestSeat(P, P, 0., 1100., Not) : BestSeat(At, Ahead, Least, Reached, Not);
+            const int32 Which = bSeen ? BestSeat(P, P, 0., 1100., Not) : BestSeat(At, Ahead, Least, bNearer ? OffStage : Reached, Not);
             if (Which == INDEX_NONE) break;
             Not.Add(Which);
             FSeat& Seat = Seats[Which];

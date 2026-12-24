@@ -39,8 +39,9 @@ public:
     virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
     {
         if (!InView.State || InView.bIsSceneCapture) return;
-        Scale = InView.State->GetLastEyeAdaptationExposure();
-        Luminance = InView.State->GetLastAverageSceneLuminance();
+        // 0 = nothing has come back from the renderer, as after a view was made anew. That is not a black picture: the last number stands.
+        if (const float Read = InView.State->GetLastEyeAdaptationExposure(); Read > 0.f) Scale = Read;
+        if (const float Read = InView.State->GetLastAverageSceneLuminance(); Read > 0.f) Luminance = Read;
         Where = InView.ViewLocation;
         Ahead = InView.ViewRotation.Vector();
     }
@@ -104,7 +105,7 @@ bool UPalmEye::Below(const UWorld& World)
 
 bool UPalmEye::Open(UWorld& World)
 {
-    if (!Lid)
+    if (!IsValid(Lid))
     {
         FActorSpawnParameters Spawn;
         Spawn.OverrideLevel = World.PersistentLevel;
@@ -135,7 +136,7 @@ void UPalmEye::Close(const TCHAR* Why)
 {
     if (!bOpen) return;
     bOpen = false;
-    if (Lid) Lid->bEnabled = false;
+    if (IsValid(Lid)) Lid->bEnabled = false;
     UE_LOG(LogTemp, Display, TEXT("PALM_EYE off why=%s jumps=%d cuts=%d"), Why, Jumps, Cuts);
 }
 
@@ -161,7 +162,11 @@ void UPalmEye::Tick(float DeltaTime)
         if (Why) { Close(Why); return; }
         if (!bOpen && !Open(*World)) return;
     }
-    if (!Lid || !Watch) return;
+    if (!IsValid(Lid) || !Watch)
+    {
+        bOpen = false;
+        return;
+    }
 
     // A camera that is somewhere else at once is a cut. The new picture is measured two or three frames late, so it is not a leap but a very short way.
     if (FVector::DistSquared(Watch->Where, WhereWas) > FMath::Square(600.) || FVector::DotProduct(Watch->Ahead, AheadWas) < .7)

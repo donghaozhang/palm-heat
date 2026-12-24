@@ -1,0 +1,78 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class AActor;
+class APalmVehicle;
+
+// How he drives by himself: along the lanes of the table, no faster than the bends and the cars ahead allow, round what stands in the way, to a place if he
+// has one. It only says how far to push the stick; UPalmAuto pushes it, so the car gets what it gets from a player.
+class FPalmAutoDrive
+{
+public:
+    /** From where the car stands now. False: there is no road near. */
+    bool Begin(const APalmVehicle& Car);
+
+    /** Where to stop. Without it he drives about, and takes the streets he has seen least. */
+    void To(const FVector& Where);
+    void Anywhere();
+
+    /** The stick for this frame: right, forward. bHaste: somebody is after him. bStand: somebody gets in or out, or he does. */
+    FVector2D Step(const APalmVehicle& Car, float DeltaSeconds, bool bHaste, bool bStand, bool& bOutHorn);
+
+    bool IsThere(const APalmVehicle& Car) const;
+    /** The car does not get on, whatever he tried. */
+    bool GivesUp() const { return Fails >= 5; }
+    /** On a straight, away from the crossings: a place to leave the car. */
+    bool IsOnStraight() const;
+    FString Say() const;
+
+private:
+    struct FAhead
+    {
+        double Room = UE_BIG_NUMBER;        // from the bumper to it, cm
+        double Goes = 0.;                   // how fast it goes the same way, cm/s
+        double Long = 0.;
+        TWeakObjectPtr<const AActor> Who;
+        bool bPerson = false;
+    };
+
+    TArray<FVector2D> Way;                  // the line he follows, a point about every metre and a half
+    TArray<double> Far;                     // of each point from the beginning, cm
+    TArray<double> Pace;                    // no faster than this there, cm/s
+    TArray<int32> Of;                       // the lane each belongs to
+    TArray<int32> Plan;                     // the lanes to the place, after the last one of the line
+    TMap<int32, float> Been;
+    FVector2D Heading = FVector2D(1., 0.);  // at the end of the line
+    int32 Here = 0;
+
+    bool bPlace = false;
+    FVector2D Place = FVector2D::ZeroVector;
+    double StopFar = -1.;
+
+    double Aside = 0., AsideTo = 0., AsideEnds = 0.;    // to the right of the line; until that far along it
+    TWeakObjectPtr<const APalmVehicle> Passing;         // the slow one he goes past on the left
+    double PassAt = 0., PassEnds = 0.;
+    float Follows = 0.f;
+    int32 Passed = 0;
+    double Clock = 0., BackUntil = -1., HornAt = 0., FailedAt = -100.;
+    float Held = 0.f, Stuck = 0.f;
+    float BackSteer = 0.f;
+    int32 Fails = 0;
+    FAhead Seen;                            // for the log
+    double Wants = 0.;
+
+    void Lay(int32 Lane, double From);
+    int32 Next(int32 Lane);
+    void Find(int32 From, double Along);
+    bool Find(int32 From, double Along, bool bAnySide);
+    void Replan();
+    void Measure(bool bHaste);
+    void FindStop();
+    FVector2D Side(int32 I) const;
+    FAhead Ahead(const APalmVehicle& Car, double Beside, double Within, double Speed, bool bMoves) const;
+    bool Behind(const APalmVehicle& Car, double Within) const;
+    bool IsStraight(double Long) const;
+    void Pass(const APalmVehicle& Car, const FAhead& First, double Speed, float DeltaSeconds, bool bHaste);
+    void Back(const APalmVehicle& Car, double Seconds, float Steer);
+};

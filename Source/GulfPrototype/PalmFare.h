@@ -30,6 +30,9 @@ public:
     /** Somebody walks to his car, gets in or gets out: it has to stand. */
     bool Holds() const { return Stage == EStage::Comes || Stage == EStage::Leaves; }
 
+    /** The pavement beside the lane that is nearest to a place, and which way that lane goes. False: there is no street here. */
+    static bool Pavement(const FVector& From, FVector& OutWay, FVector& OutPlace);
+
     /** For a look at it: the nearest one stands so far ahead and waves; who rides gets out so far ahead. cm */
     void Ask(float Ahead);
     void Shorten(float Ahead);

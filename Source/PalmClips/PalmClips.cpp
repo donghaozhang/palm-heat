@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "PalmFilm.h"
+#include "Tasks/Task.h"
 #include "Widgets/SWindow.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmClips, Display, All);
@@ -44,10 +45,10 @@ struct FClips
     FString Name;                       // and has not begun yet
     FString Kept;                       // the file the player asked for, until it is whole
     double Began = 0., Until = 0., Ended = -1.e6, Written = -1.e6;
-    FString Folder;
+    double PausedAt = 0.;
 
     bool Tick();
-    void Sweep() const;
+    static void Sweep(const FString& Where, int32 Room);
 };
 TUniquePtr<FClips> GState;
 
@@ -76,17 +77,27 @@ bool FClips::Tick()
     const double Now = FPlatformTime::Seconds();
     if (!Name.IsEmpty()) { Film->Open(Name, 0.f); Name.Reset(); Began = Now; }
     if (Film->IsOpen() && !bByName && Now >= Until) { Film->Close(); Ended = Now; }
-    // Nobody wants to see the pages of the menu: a film ends there, and the next one begins no earlier than the play goes on.
-    if (const UWorld* const World = Viewport ? Viewport->GetWorld() : nullptr; World && World->IsPaused() && !bByName)
+    // Nobody wants to see the pages of the menu: a film ends there, and the next one begins no earlier than the play goes on. What was before the pause
+    // can still be asked for in it.
+    const UWorld* const World = Viewport ? Viewport->GetWorld() : nullptr;
+    const bool bPaused = World && World->IsPaused() && !bByName;
+    Film->Rest(bPaused);
+    if (bPaused)
     {
         if (Film->IsOpen()) Film->Close();
+        if (PausedAt <= 0.) PausedAt = Now;
         Ended = Now;
     }
+    else PausedAt = 0.;
     for (FPalmFilmDone Done; Film->Finished(Done);)
     {
         if (FPaths::IsSamePath(Done.Path, Kept)) Kept.Reset();
         UE_LOG(LogPalmClips, Display, TEXT("PALM_CLIPS %s seconds=%.1f pictures=%d sound=%d mb=%.1f %s"), Done.bWell ? TEXT("wrote") : TEXT("lost"), Done.Seconds, Done.Pictures, Done.bSound ? 1 : 0, Done.Megabytes, *FPaths::GetCleanFilename(Done.Path));
-        if (Done.bWell && FPaths::IsSamePath(FPaths::GetPath(Done.Path), PalmClips::Folder())) { Written = Now; Sweep(); }
+        if (Done.bWell && FPaths::IsSamePath(FPaths::GetPath(Done.Path), PalmClips::Folder())) 
+        {
+            Written = Now;
+            UE::Tasks::Launch(UE_SOURCE_LOCATION, [Where = PalmClips::Folder(), Room = GRoom] { Sweep(Where, Room); }, UE::Tasks::ETaskPriority::BackgroundLow);
+        }
     }
     return true;
 }
@@ -99,19 +110,25 @@ bool IsOurs(const FString& Name)
     return Digits == 14 && Name.Len() > 24 && Name[10] == TEXT('_') && Name[19] == TEXT('_');
 }
 
-/** Only files with a name of ours, the oldest first; the name begins with the time. */
-void FClips::Sweep() const
+/** Only files with a name of ours, the oldest first; the name begins with the time. Not on the game thread: the disk may be a slow one. */
+void FClips::Sweep(const FString& Where, int32 Room)
 {
+    static FCriticalSection One;
+    const FScopeLock Lock(&One);
     TArray<FString> Names;
-    IFileManager::Get().FindFiles(Names, *(PalmClips::Folder() / TEXT("*.mp4")), true, false);
+    IFileManager::Get().FindFiles(Names, *(Where / TEXT("*.part")), true, false);       // what a game that did not get to its end has left
+    for (const FString& Each : Names)
+        if (const FString Path = Where / Each; IsOurs(Each.RightChop(1)) && IFileManager::Get().GetFileAgeSeconds(*Path) > 3600.) IFileManager::Get().Delete(*Path, false, false, true);
+    Names.Reset();
+    IFileManager::Get().FindFiles(Names, *(Where / TEXT("*.mp4")), true, false);
     Names.RemoveAll([](const FString& Each) { return !IsOurs(Each); });
     Names.Sort();
     int64 Sum = 0;
-    for (const FString& Each : Names) Sum += FMath::Max<int64>(0, IFileManager::Get().FileSize(*(PalmClips::Folder() / Each)));
-    for (int32 At = 0; At < Names.Num() - 1 && Sum > int64(GRoom) * 1048576; ++At)
+    for (const FString& Each : Names) Sum += FMath::Max<int64>(0, IFileManager::Get().FileSize(*(Where / Each)));
+    for (int32 At = 0; At < Names.Num() - 1 && Sum > int64(Room) * 1048576; ++At)
     {
         if (Names[At].EndsWith(FString::Printf(TEXT("_%s.mp4"), Asked))) continue;
-        const FString Path = PalmClips::Folder() / Names[At];
+        const FString Path = Where / Names[At];
         Sum -= FMath::Max<int64>(0, IFileManager::Get().FileSize(*Path));
         IFileManager::Get().Delete(*Path, false, false, true);
     }
@@ -161,7 +178,7 @@ void Mark(const TCHAR* What, float After)
     if (Me.Film->IsOpen()) { Me.Until = FMath::Min(FMath::Max(Me.Until, Now + After), Me.Began + Longest); return; }
     const FString Path = Folder() / FString::Printf(TEXT("%s_%s.mp4"), *FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")), What);
     if (FCString::Strcmp(What, Asked) == 0) Me.Kept = Path;
-    Me.Film->Open(Path, float(FMath::Clamp(Now - Me.Ended, 0., double(GBefore))));        // the last film has shown what was before that
+    Me.Film->Open(Path, float(FMath::Clamp(Now - Me.Ended, 0., double(GBefore) + (Me.PausedAt > 0. ? Now - Me.PausedAt : 0.))));        // the last film has shown what was before that
     Me.Began = Now; Me.Until = Now + After;
 }
 
@@ -170,7 +187,7 @@ void Keep()
     // Not part of whatever is being filmed: a file of its own, under a name that stays.
     if (!GState || !GState->Film || GState->bByName) return;
     if (GState->Film->IsOpen()) { GState->Film->Close(); GState->Ended = -1.e6; }
-    GState->Ended = FMath::Min(GState->Ended, FPlatformTime::Seconds() - GBefore);
+    GState->Ended = FMath::Min(GState->Ended, (GState->PausedAt > 0. ? GState->PausedAt : FPlatformTime::Seconds()) - GBefore);
     Mark(Asked, 1.f);
 }
 

@@ -6,6 +6,7 @@
 #include "PalmWestEnd.generated.h"
 
 class AActor;
+class AStaticMeshActor;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class USpotLightComponent;
@@ -35,11 +36,13 @@ private:
     bool Load();                    // one mesh a call; true when all are there
     void Place();                   // some of the spots
     void PutUp();                   // some of the parts
+    void Stand(EKind Kind, const FTransform& At);       // one piece that is an actor of its own
     void Signs();
     void Lights(float DeltaSeconds);
     int32 Cell(const FVector& At) const;
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<AStaticMeshActor>> Pieces;      // bins and benches: a car knocks them over as it does the map's
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                 // paints and shapes made here
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;           // by EKind
     TArray<FSpot> Spots;

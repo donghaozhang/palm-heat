@@ -6,6 +6,8 @@
 #include "PalmMap.h"
 #include "PalmVehicle.h"
 #include "GulfCharacter.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -99,7 +101,8 @@ int32 GCount = 60, GPolice = 0, GPlan = 1, GCensusNo = 0, GNotMade = 0;
 double GNextCensus = -1.;
 constexpr double kKeepApart = 150.;
 
-double GNextMove = 0., GLastMove = 0., GCutUntil = 0.;
+double GNextMove = 0., GLastMove = 0.;
+int32 GCutFrames = 0;
 FVector GEyeWas = FVector::ZeroVector;
 int32 GMoveFrom = 0, GMoved = 0;
 constexpr double kSight = 20000.;               // a little more than the distance at which a walker is no longer drawn
@@ -132,6 +135,7 @@ struct FKnown
     FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector, Last = FVector::ZeroVector, Prev = FVector::ZeroVector;
     float Extent = 0.f, Travel = 0.f;
     double NextLook = 0.;
+    bool bOffSand = false;          // his place is the beach, but the night has brought him to the pavement
 };
 TArray<FKnown> GKnown;
 TSharedPtr<FStreamableHandle> GPrefetch;
@@ -493,11 +497,13 @@ void MakeWay(const UWorld* World)
 
 bool Sees(const APlayerController* PC, const FVector& Body)
 {
-    const APlayerCameraManager* Camera = PC->PlayerCameraManager;
-    if (!Camera) return true;
-    const FVector Eye = Camera->GetCameraLocation(), To = Body - Eye;
-    const double Away = To.Size(), Half = FMath::DegreesToRadians(FMath::Min(Camera->GetFOVAngle() * .5 + 8., 90.));
-    if (Away > kSight || (Away > 400. && FVector::DotProduct(To, Camera->GetCameraRotation().Vector()) < Away * FMath::Cos(Half))) return false;
+    FVector Eye;
+    FRotator Looks;
+    float Fov = 80.f;
+    if (!PalmBeachWalk::View(*PC, Eye, Looks, Fov)) return true;
+    const FVector To = Body - Eye;
+    const double Away = To.Size(), Half = FMath::DegreesToRadians(FMath::Min(Fov * .5 + 8., 90.));
+    if (Away > kSight || (Away > 400. && FVector::DotProduct(To, Looks.Vector()) < Away * FMath::Cos(Half))) return false;
     const FVector Beside = FVector(-To.Y, To.X, 0.).GetSafeNormal() * 35.;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBeachWalkSight), false);
     for (const double Up : {-60., 10., 75.})
@@ -527,23 +533,29 @@ const TArray<FBeat>& Beats()
 
 // He takes the people along: twice a second one of those he has left behind is put on the free way nearest to him, or when he drives to where he will be in
 // some seconds, and walks on there. Neither the old place nor the new one may be in his sight.
-// Where the picture jumps to somewhere else nobody has seen who was there: for a moment they may be put down in plain sight, one a frame.
+// Where the picture jumps to somewhere else nobody has seen who was there: for two frames some of them may be put down in plain sight.
+// Who was brought from the beach to the pavement by the night goes back in the morning, out of sight as well.
 void Follow(UWorld* World)
 {
     const double Now = World->GetTimeSeconds();
     const APlayerController* PC = World->GetFirstPlayerController();
     const APawn* Him = PC ? PC->GetPawn() : nullptr;
     if (!Him || !GRosterEnded) return;
-    if (PC->PlayerCameraManager)
-    {
-        const FVector Eyes = PC->PlayerCameraManager->GetCameraLocation();
-        if (CVarWalkClose.GetValueOnGameThread() != 0 && FVector::DistSquared(Eyes, GEyeWas) > FMath::Square(3000.)) GCutUntil = Now + .25;
-        GEyeWas = Eyes;
-    }
-    const bool bCut = Now < GCutUntil;
-    if (!bCut && Now < GNextMove) return;
-    GNextMove = Now + .5;
     const FVector At = Him->GetActorLocation();
+    const bool bClose = CVarWalkClose.GetValueOnGameThread() != 0, bNight = bClose && PalmCity::IsNight(World);
+    FVector Eye = At;
+    FRotator Looking = FRotator::ZeroRotator;
+    float Fov = 80.f;
+    const bool bLens = PalmBeachWalk::View(*PC, Eye, Looking, Fov);
+    if (bLens)
+    {
+        if (bClose && FVector::DistSquared(Eye, GEyeWas) > FMath::Square(3000.)) GCutFrames = 2;
+        GEyeWas = Eye;
+    }
+    const bool bCut = GCutFrames > 0;
+    if (bCut) --GCutFrames;
+    else if (Now < GNextMove) return;
+    GNextMove = Now + .5;
     if (GMoved > 0 && Now > GLastMove + 5.)
     {
         int32 Near = 0;
@@ -552,64 +564,70 @@ void Follow(UWorld* World)
         GMoved = 0;
     }
 
-    const APalmVehicle* Car = Cast<APalmVehicle>(Him);
-    const FVector Speed = Car ? Car->GetActorForwardVector() * Car->GetSignedSpeed() : Him->GetVelocity();
-    FVector Round = At + (Speed * 8.).GetClampedToMaxSize2D(kSight);
-    if (PC->PlayerCameraManager && CVarWalkClose.GetValueOnGameThread() != 0 && FVector::DistSquared2D(PC->PlayerCameraManager->GetCameraLocation(), At) > FMath::Square(1500.) && FVector::DistSquared2D(PC->PlayerCameraManager->GetCameraLocation(), At) < FMath::Square(kRound))
+    FVector Round = At + (PalmBeachWalk::Going(*Him) * 8.).GetClampedToMaxSize2D(kSight);
+    if (bLens && bClose && FVector::DistSquared2D(Eye, At) > FMath::Square(1500.) && FVector::DistSquared2D(Eye, At) < FMath::Square(kRound))
     {
-        const FVector Looks = PC->PlayerCameraManager->GetCameraLocation() + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 3000.;       // a camera beside him: they are wanted before it
+        const FVector Looks = Eye + Looking.Vector().GetSafeNormal2D() * 3000.;       // a camera beside him: they are wanted before it
         Round = FVector(Looks.X, Looks.Y, At.Z);
     }
-    const bool bClose = CVarWalkClose.GetValueOnGameThread() != 0, bNight = bClose && PalmCity::IsNight(World);
-    const APlayerCameraManager* const Lens = PC->PlayerCameraManager;
-    const FVector Eye = Lens ? Lens->GetCameraLocation() : At;
-    const bool bDots = bClose && Lens && Lens->GetFOVAngle() > 50.f && !PalmCity::Now(World).bFilmed;        // not through a sight, and not in a film
-    const auto Shows = [PC, &Eye, bDots, bCut](const FVector& Body) { return !bCut && !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
+    const bool bDots = bClose && bLens && Fov > 50.f && !PalmCity::Now(World).bFilmed;        // not through a sight, and not in a film
+    const auto Shows = [PC, &Eye, bDots](const FVector& Body) { return !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
     const double Left = bClose ? kLeftClose : kLeftBehind, Nearest = bClose ? kNearClose : kNearest;
     const int32 Sand = KindFor(EPalmRole::Beachgoer);
-    FKnown* Who = nullptr;
-    for (int32 N = 0; N < GKnown.Num() && !Who; ++N)
+    const auto BringOne = [&]
     {
-        GMoveFrom = (GMoveFrom + 1) % GKnown.Num();
-        FKnown& K = GKnown[GMoveFrom];
-        if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || K.Ped->IsTaken() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
-        const FVector P = K.Ped->GetActorLocation();
-        if (((bNight && K.Kind == Sand) || FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(Left)) && !Shows(P)) Who = &K;
-    }
-    if (!Who) return;
+        FKnown* Who = nullptr;
+        bool bBack = false;             // to the beach
+        for (int32 N = 0; N < GKnown.Num() * (bNight || bCut ? 1 : 2) && !Who; ++N)
+        {
+            GMoveFrom = (GMoveFrom + 1) % GKnown.Num();
+            FKnown& K = GKnown[GMoveFrom];
+            bBack = N >= GKnown.Num();  // only when nobody is left behind
+            if (!K.Ped.IsValid() || !K.Ped->IsAvailable() || K.Ped->IsAsked() || K.Ped->IsTaken() || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Waiter && K.Role != EPalmRole::Beachgoer)) continue;
+            const FVector P = K.Ped->GetActorLocation();
+            const bool bDue = bBack ? K.bOffSand : (bNight && K.Kind == Sand) || FMath::Min(FVector::DistSquared2D(P, At), FVector::DistSquared2D(P, Round)) > FMath::Square(Left);
+            if (bDue && !Shows(P)) Who = &K;
+        }
+        if (!Who) return false;
 
-    struct FOffer { double Far; const FBeat* Beat; };
-    TArray<FOffer> Offers;
-    for (const FBeat& B : Beats())
-    {
-        const double Far = FVector::DistSquared2D(B.P, Round);
-        if (Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(Nearest) && !(bNight && B.Kind == Sand) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role))) Offers.Add({Far, &B});
-    }
-    Offers.Sort([](const FOffer& A, const FOffer& B) { return A.Far < B.Far; });
+        struct FOffer { double Far; const FBeat* Beat; };
+        TArray<FOffer> Offers;
+        for (const FBeat& B : Beats())
+        {
+            const double Far = FVector::DistSquared2D(B.P, Round);
+            const bool bHis = bBack ? B.Kind == Sand : !(bNight && B.Kind == Sand) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role));
+            if (bHis && Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(Nearest)) Offers.Add({Far, &B});
+        }
+        Offers.Sort([](const FOffer& A, const FOffer& B) { return A.Far < B.Far; });
 
-    APalmPed* Ped = Who->Ped.Get();
-    const auto IsFree = [Who](const FBeat& B)
-    {
-        for (const FKnown& K : GKnown)
-            if (&K != Who && SegmentsApart2D(B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent, K.Home - K.Along * K.Extent, K.Home + K.Along * K.Extent) < kKeepApart) return false;
-        return true;
+        APalmPed* Ped = Who->Ped.Get();
+        const auto IsFree = [Who](const FBeat& B)
+        {
+            for (const FKnown& K : GKnown)
+                if (&K != Who && SegmentsApart2D(B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent, K.Home - K.Along * K.Extent, K.Home + K.Along * K.Extent) < kKeepApart) return false;
+            return true;
+        };
+        int32 InSight = 0;
+        for (const FOffer& Offer : Offers)
+        {
+            const FBeat& B = *Offer.Beat;
+            if (!IsFree(B)) continue;
+            const FVector Place = PalmAction::Floor(World, B.P, 94.f, Ped);
+            if (!bCut && Shows(Place)) { if (++InSight < (bClose ? 40 : 12)) continue; else break; }
+            if (FMath::Abs(Place.Z - 94. - B.P.Z) > 60.
+                || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) continue;
+            if (B.Kind == Sand) Who->bOffSand = false;
+            else if (bNight && Who->Kind == Sand) Who->bOffSand = true;
+            Who->Home = Who->Last = Who->Prev = Place;
+            Who->Along = FVector::DotProduct(Round - Place, B.Dir) < 0. ? -B.Dir : B.Dir;
+            Who->Extent = B.Extent; Who->Kind = B.Kind;
+            Ped->Resettle(Place, Who->Along);
+            ++GMoved; GLastMove = Now;
+            return true;
+        }
+        return false;
     };
-    int32 InSight = 0;
-    for (const FOffer& Offer : Offers)
-    {
-        const FBeat& B = *Offer.Beat;
-        if (!IsFree(B)) continue;
-        const FVector Place = PalmAction::Floor(World, B.P, 94.f, Ped);
-        if (Shows(Place)) { if (++InSight < (bClose ? 40 : 12)) continue; else break; }
-        if (FMath::Abs(Place.Z - 94. - B.P.Z) > 60.
-            || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) continue;
-        Who->Home = Who->Last = Who->Prev = Place;
-        Who->Along = FVector::DotProduct(Round - Place, B.Dir) < 0. ? -B.Dir : B.Dir;
-        Who->Extent = B.Extent; Who->Kind = B.Kind;
-        Ped->Resettle(Place, Who->Along);
-        ++GMoved; GLastMove = Now;
-        return;
-    }
+    for (int32 N = 0; N < (bCut ? 6 : 1); ++N) if (!BringOne()) break;
 }
 
 void Census(UWorld* World, const TArray<TObjectPtr<APalmPed>>& People, const AGulfCharacter* Hero)
@@ -665,7 +683,7 @@ void PalmBeachWalk::Begin(UWorld* World)
     GKnown.Reset();
     GRosterEnded = GReadySaid = GRingSaid = false;
     GCensusNo = 0; GNotMade = 0; GNextCensus = -1.;
-    GNextMove = GCutUntil = 0.; GMoveFrom = GMoved = 0;
+    GNextMove = 0.; GMoveFrom = GMoved = GCutFrames = 0;
     GEyeWas = FVector::ZeroVector;
     if (!GActive) return;
     int32 Count = 0, Police = 0, Plan = 0;
@@ -864,6 +882,30 @@ bool PalmBeachWalk::StripPoint(const FVector& Round, double Least, double Most, 
         }
     }
     return Seen > 0;
+}
+
+FVector PalmBeachWalk::Going(const APawn& Him)
+{
+    const APalmVehicle* const Car = Cast<APalmVehicle>(&Him);
+    return Car ? Car->GetActorForwardVector() * Car->GetSignedSpeed() : Him.GetVelocity();
+}
+
+bool PalmBeachWalk::View(const APlayerController& PC, FVector& OutAt, FRotator& OutWay, float& OutFov)
+{
+    const APlayerCameraManager* const Lens = PC.PlayerCameraManager;
+    if (!Lens) return false;
+    const ACameraActor* const Films = Lens->BlendTimeToGo <= 0.f ? Cast<ACameraActor>(PC.GetViewTarget()) : nullptr;
+    if (const UCameraComponent* const Camera = Films ? Films->GetCameraComponent() : nullptr)
+    {
+        OutAt = Camera->GetComponentLocation();
+        OutWay = Camera->GetComponentRotation();
+        OutFov = Camera->FieldOfView;
+        return true;
+    }
+    OutAt = Lens->GetCameraLocation();
+    OutWay = Lens->GetCameraRotation();
+    OutFov = Lens->GetFOVAngle();
+    return true;
 }
 
 bool PalmBeachWalk::InSight(const UWorld* World, const FVector& Body)

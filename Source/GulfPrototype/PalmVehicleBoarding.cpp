@@ -905,6 +905,7 @@ bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, 
     {
         Sitting->SetCastShadow(false);
         Sitting->SetVisibleInRayTracing(false);
+        Sitting->SetComponentTickInterval(.2f);         // he does not move, and every tick works out his skin anew
     }
     const auto At = [Sitting](FName Bone) { return Sitting->GetRelativeTransform().TransformPosition(Sitting->GetBoneTransformByName(Bone, EBoneSpaces::ComponentSpace).GetLocation()); };
     PlaceLimb(Sitting, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), bAtWheel ? Anchors->LeftHand : FMath::Lerp(At(TEXT("thigh_l")), At(TEXT("calf_l")), .55) + FVector(0, 0, 11), FVector(-.4, -1, -.25));
@@ -944,6 +945,7 @@ void FPalmGuest::Pose(float In)
     {
         Sitting->SetCastShadow(true);
         Sitting->SetVisibleInRayTracing(true);
+        Sitting->SetComponentTickInterval(0.f);
     }
     // Over the sill, then down into the seat by that door, and across to the other one if that is where he sits. The leg by the seat goes first, the one by the
     // street last.

@@ -10,8 +10,8 @@ class APalmPed;
 class APalmVehicle;
 
 // Somebody at the wheel. The traffic drives by itself, and from afar nobody sees that its seats are empty; the few cars near the camera have a driver. Who has
-// a gun pointed at them, or a bang beside them and no way to drive off, leaves the car and runs, and so does whoever sits in the car he takes.
-// palm.Drivers 0 leaves all seats empty.
+// a gun pointed at them, or a bang beside them and no way to drive off, leaves the car and runs, and so does whoever sits in the car he takes. Whose car he
+// runs into gets out, looks at the dent, tells him what they think of him, gets in again and drives on. palm.Drivers 0 leaves all seats empty.
 UCLASS()
 class GULFPROTOTYPE_API UPalmDrivers : public UTickableWorldSubsystem
 {
@@ -26,12 +26,29 @@ public:
     /** Shots or a blast over there. If the car cannot get away, whoever drives it soon does so on foot. */
     void Frighten(const APalmVehicle& Car, const FVector& Danger);
 
+    /** He has driven into this car. Whoever sits in it may want a word with him. */
+    void Crashed(const APalmVehicle& Car, const APalmVehicle& His, float Kmh);
+
+    /** Somebody in the street who is free, and whom nobody sees just now; Rather, or one who looks the same, if possible. */
+    APalmPed* StandIn(const APalmPed* Rather) const;
+    bool IsSeen(const AActor& What) const;
+    bool IsSeen(const FVector& Place, const AActor* What = nullptr) const;
+
+    /** One who sits in a car, and is therefore nowhere in the street, is put back where they came from as soon as nobody looks there. */
+    void SendHome(APalmPed& Ped, const FVector& At, const FVector& Home, const FVector& Along);
+    /** Out of the street: they are in a car now. */
+    static void PutAway(APalmPed& Ped);
+
+    /** Nobody else needs them meanwhile; and then they stand there, and walk on along the street. */
+    static void Keep(APalmPed& Ped, bool bKeep);
+    static void SetDown(APalmPed& Ped, const FVector& At, double Yaw, const FVector& Along);
+
     /** For a look at it: the nearest driver's car stands still, and he stands at the driver's door ("take"), at the other one ("other") or before it with his eyes
-     *  on the driver ("gun"). */
+     *  on the driver ("gun"). "crash": he, in his car, stands so far behind it that he can run into it. */
     void Try(const FString& What);
 
 private:
-    enum class EStage : uint8 { Sits, GetsOut, Gone };
+    enum class EStage : uint8 { Sits, GetsOut, Argues, Returns, GetsIn, Gone };
     struct FDriver
     {
         TWeakObjectPtr<APalmVehicle> Car;
@@ -45,10 +62,21 @@ private:
         bool bLaw = false;                      // an officer, also when the call is over and the car is one of the traffic: leaves it to nobody
         bool bStays = false;                    // he takes the car and there is no way out for them: gone when he bends down to get in, and not before
         FVector Stands = FVector::ZeroVector, From = FVector::ZeroVector;       // beside the car; what they run from
+
+        // He ran into the car.
+        bool bQuarrels = false, bOut = false;   // they want a word with him; the one who stands in for them is in the street, and is ours
+        FVector Dent = FVector::ZeroVector;     // where it is, in the car's own frame
+        FVector WasAt = FVector::ZeroVector, WasHome = FVector::ZeroVector, WasAlong = FVector::ForwardVector;      // the one who stands in for them, before
+        double CrashAt = 0., StoodAt = 0., NextWord = 0.;
+        int32 Words = 0;
+        float Health = 0.f;
     };
     TArray<FDriver> Drivers;
     double LookAt = 0., AimAt = 0., AskedUntil = 0.;
     FString Asked;
+    double QuarrelAt = 0.;          // not before then: once in a while is enough
+    struct FAway { TWeakObjectPtr<APalmPed> Who; FVector At, Home, Along; double Since; };
+    TArray<FAway> Away;             // who is to go home
     FVector Eye = FVector::ZeroVector, View = FVector::ForwardVector;
 
     void Seat(int32 Most);
@@ -57,6 +85,7 @@ private:
     bool Show(AGulfCharacter& Hero);
     bool GetOut(FDriver& Driver, float Side, const FVector& From, const TCHAR* Why);
     bool Step(FDriver& Driver, double Now);
-    bool IsSeen(const AActor& What) const;
-    APalmPed* StandIn(const FDriver& Driver) const;
+    bool Quarrel(FDriver& Driver, double Now);
+    void Release(FDriver& Driver);
+    void Home(double Now);
 };

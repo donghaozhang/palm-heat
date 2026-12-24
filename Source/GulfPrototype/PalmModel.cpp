@@ -67,6 +67,38 @@ void FPalmModel::Box(const FVector& Middle, const FVector& Half, EPalmInk Ink, f
     Quad(At(-1, -1, 1), At(1, -1, 1), At(1, -1, -1), At(-1, -1, -1), Ink, Light, Slot);
 }
 
+TArray<FBox> FPalmModel::Solids(int32 From) const
+{
+    constexpr double Step = 25.;
+    struct FStrip { float Deep = 0.f, High = 0.f; };
+    TMap<int32, FStrip> Strips;
+    for (int32 I = FMath::Max(From, 0); I < Faces.Num(); ++I)
+    {
+        FBox3f Is(ForceInit);
+        for (const FVector3f& P : Faces[I].P) Is += P;
+        if (Is.Min.Z > 150.f || Is.Max.Z < 12.f || Is.Max.X < 14.f) continue;
+        for (int32 K = FMath::FloorToInt32((Is.Min.Y + 1.) / Step); K <= FMath::FloorToInt32((Is.Max.Y - 1.) / Step); ++K)
+        {
+            FStrip& Strip = Strips.FindOrAdd(K);
+            Strip.Deep = FMath::Max(Strip.Deep, Is.Max.X);
+            Strip.High = FMath::Max(Strip.High, Is.Max.Z);
+        }
+    }
+    TArray<int32> At;
+    Strips.GetKeys(At);
+    At.Sort();
+    TArray<FBox> Boxes;
+    int32 Last = MIN_int32;
+    for (const int32 K : At)
+    {
+        const FStrip& Strip = Strips[K];
+        if (K == Last + 1 && FMath::Abs(Boxes.Last().Max.X - Strip.Deep) < 14. && FMath::Abs(Boxes.Last().Max.Z - Strip.High) < 40.) Boxes.Last() += FVector(Strip.Deep, (K + 1) * Step, Strip.High);
+        else Boxes.Emplace(FVector(0., K * Step, 0.), FVector(Strip.Deep, (K + 1) * Step, Strip.High));
+        Last = K;
+    }
+    return Boxes;
+}
+
 namespace
 {
 void PictureCorners(EPalmPic Kind, int32 Index, float Left, float Right, float Top, float Low, FVector2f& A, FVector2f& B)

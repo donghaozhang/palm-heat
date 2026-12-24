@@ -474,8 +474,8 @@ FPalmAutoWish FPalmAutoDay::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, 
         Face(Ped->GetActorLocation());
         const bool bFaces = Turned(Wish.Look.Yaw);
         if (!bTapped && Spent > 1.6) { Wish.Tap = EKeys::T; bTapped = true; }
-        if (bFaces && Spent > 5.) Wish.Pose = Spent > 11. ? EPalmPose::Clap : EPalmPose::Crossed;
-        if (Spent > 15.) Turn(Clock);
+        if (bFaces && Spent > 5.) Wish.Pose = Spent > 12. ? EPalmPose::Clap : Spent > 7.5 ? EPalmPose::Sway : EPalmPose::Crossed;
+        if (Spent > 16.) Turn(Clock);
         break;
     }
     case EAct::Meets:

@@ -835,8 +835,11 @@ bool APalmVehicle::DrivePolice(float Dt)
     float Desired=FMath::Min(Top,float(Delta.Size2D())*.82f)*FMath::Clamp(1.f-FMath::Abs(Turn)/110.f,.14f,1.f);
     if(!Heli && FPalmPoliceNear::On()) Desired=FPalmPoliceNear::Pursuit(*this,Next,Turn,Desired,Dt);
     if(!Heli && FPalmPoliceNear::Swat(*this)) Desired=FPalmPoliceNear::SwatPace(*this,Next,Turn,Desired);
+    if (!Heli && FPalmPoliceNear::On()) FPalmPoliceNear::Round(*this,Desired);
     if (Heli) Speed=FMath::FInterpConstantTo(Speed,Desired,Dt,780.f);
     else SetTrafficSpeed(Desired);
+    // Backwards, which the traffic never asks for: it would stand still with that wish.
+    if (!Heli && Desired<-50.f && FPalmPoliceNear::MayBack()) Throttle=FMath::Clamp((Desired-Speed)/180.f,-1.f,1.f);
     return true;
 }
 

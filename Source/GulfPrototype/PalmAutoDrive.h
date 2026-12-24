@@ -17,7 +17,7 @@ public:
     void To(const FVector& Where);
     void Anywhere();
     /** To the side of the road, slowly, as far as there is room. */
-    void PullIn() { bIn |= !Passing.IsValid(); FedUpUntil = -1.; }
+    void PullIn() { bIn |= !Passing.IsValid(); FedUpUntil = -1.; if (Jam != 0) bTurns = false; }
     bool IsIn() const { return bIn && AsideTo > 0. && Really > AsideTo - 40.; }
 
     /** The stick for this frame: right, forward. bHaste: somebody is after him. bStand: somebody gets in or out, or he does. */
@@ -44,8 +44,10 @@ public:
 
     /** His pace over the last quarter of a minute, km/h; very large until he has driven that long. Where he is the first at a red light it does not count. */
     float Crawl() const;
-    /** Below six for all that time. A row that stood at a red light and is about to go gets a few seconds more, once. */
-    bool IsJammed() const { return SlowFor > (bLight && Jam == 0 ? 8.f : 0.f); }
+    /** Below six for all that time, and he is not just moving off. Before a light it takes as long as the lights take to go once round (25 s), the first time: amber and red alone are 18. */
+    bool IsJammed() const { return SlowFor > (Jam == 0 && Clock < LitAt + 8. ? 14.f : 0.f) && Lately.Last() < 8.f; }
+    /** Not a place to leave the car: nobody else would get across. */
+    bool IsInCrossing(const APalmVehicle& Car) const;
     /** For a while he does not wait in the row as the others do: past it, or into the other half of the street. False: there is neither. */
     bool GoRound(const APalmVehicle& Car);
     /** At the next crossing into the emptier side street, and from there on to his place. False: there is none, or the place comes before it. */
@@ -126,6 +128,7 @@ private:
     TArray<float, TInlineAllocator<16>> Lately;         // his pace in each of the last fifteen seconds, km/h
     float Crept = 0.f, CreptFor = 0.f, SlowFor = 0.f;   // the second that runs: so far, cm, and so long; how long it has been a crawl
     double FedUpUntil = -1.;                            // until then he does not wait in the row
+    double LitAt = -100.;                               // the last time a light before him was red, or had been until a moment ago
     int32 Shun = INDEX_NONE;                            // the lane of the jam: not that one again
 
     void Lay(int32 Lane, double From);

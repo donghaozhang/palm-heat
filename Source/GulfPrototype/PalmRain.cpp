@@ -435,7 +435,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     for (int32 I = 0; I < 2; ++I)
     {
         const double Scale = I ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
-        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : 1.f - Roofed);
+        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed));
         Pieces[I]->SetVisibility(Shown > .0002f);
         if (Shown <= .0002f) continue;
         Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown);
@@ -444,7 +444,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };
         Pieces[I]->SetWorldLocation(FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
     }
-    MoveSplashes(World, Camera, Ahead, His, Glow * 1.6f * (1.f - Inside), DeltaTime);
+    MoveSplashes(World, Camera, Ahead, His, Glow * .8f * (1.f - Inside), DeltaTime);
     MovePuddles(World, Camera, Wet, DeltaTime);
     MoveRings(World, Camera, Rain, DeltaTime);
 }

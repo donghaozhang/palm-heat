@@ -426,7 +426,7 @@ void UPalmLife::Visit(const FVector& At, const FVector& Ahead, double Now)
     if (Calls.Num() < (bDark ? MostCalls : MostCalls - 1) && !bCut) NewCall(At, Ahead, Now);
 }
 
-// Switched off: those in the rooms stand before the doors, and all the wings are shut.
+// Switched off: those in the rooms stand before the doors. The wings fall shut by themselves, or Leave does it.
 void UPalmLife::DoorsOver()
 {
     while (Calls.Num())

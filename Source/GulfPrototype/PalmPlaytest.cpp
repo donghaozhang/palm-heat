@@ -55,6 +55,7 @@
 #include "PalmPed.h"
 #include "PalmPopulation.h"
 #include "PalmVehicle.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/FileHelper.h"
@@ -121,15 +122,18 @@ public:
         Folder = FPaths::ConvertRelativePathToFull(Folder);
         IFileManager::Get().MakeDirectory(*Folder, true);
         FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestMax="), Longest);
-        Began = FPlatformTime::Seconds();
+        Began = FApp::GetCurrentTime();
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST script %s steps=%d out=%s"), *File, Steps.Num(), *Folder);
         return true;
     }
 
-    /** Once a frame, before the world's own tick. False = the script is over. */
+    /**
+     * Once a frame, before the world's own tick. False = the script is over. Its seconds are the game's: with -UseFixedTimeStep -FPS=60 every frame lasts a
+     * sixtieth of them however long it takes to draw, and a film of it runs evenly on any machine. Only what it measures is by the clock on the wall.
+     */
     bool Tick()
     {
-        const double Now = FPlatformTime::Seconds();
+        const double Now = FApp::GetCurrentTime(), Real = FPlatformTime::Seconds();
         UWorld* World = nullptr;
         for (const FWorldContext& Context : GEngine->GetWorldContexts())
             if (Context.WorldType == EWorldType::Game && Context.World()) { World = Context.World(); break; }
@@ -141,16 +145,16 @@ public:
         {
             if (UPalmMapStage::Cover(World) > 0.f && !(Steps.Num() && Steps[0].What == TEXT("early"))) return true;
             bReady = true;
-            LastFrame = Until = Now;
+            Until = Now;
+            LastFrame = Real;
             FirstCar = APalmVehicle::FindNearest(Cast<ACharacter>(PC->GetPawn()), 1500.f);
             if (FirstCar.IsValid()) FirstPlace = FirstCar->GetActorTransform();
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST ready after %.1f s"), Now - Began);
         }
 
-        const double Frame = Now - LastFrame;
-        LastFrame = Now;
-        if (!Measuring.IsEmpty()) Note(Frame);
-        if (MouseLeft > 0.) MoveMouse(*PC, Frame);
+        if (!Measuring.IsEmpty()) Note(Real - LastFrame);
+        LastFrame = Real;
+        if (MouseLeft > 0.) MoveMouse(*PC, FApp::GetDeltaTime());
         for (int32 I = Sticks.Num() - 1; I >= 0; --I)
         {
             const bool bHeld = Now < Sticks[I].Until;
@@ -424,7 +428,7 @@ private:
     {
         if (SettleUntil > 0.)
         {
-            const double Now = FPlatformTime::Seconds();
+            const double Now = FApp::GetCurrentTime();
             int32 Left = 0;
 #if WITH_EDITOR
             Left = FAssetCompilingManager::Get().GetNumRemainingAssets();
@@ -439,12 +443,12 @@ private:
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST settled after %.1f s, %d left"), Now - SettleBegan, Left);
             Longest += Now - SettleBegan;
             SettleUntil = 0.;
-            LastFrame = Now;
+            LastFrame = FPlatformTime::Seconds();
         }
         if (Picture.IsEmpty()) return false;
         if (IFileManager::Get().FileSize(*Picture) <= 0)
         {
-            if (FPlatformTime::Seconds() < PictureUntil) return true;
+            if (FApp::GetCurrentTime() < PictureUntil) return true;
             bGood = false;
             UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST no picture %s"), *Picture);
         }
@@ -501,7 +505,7 @@ private:
     bool Finish(bool bWell, const TCHAR* How)
     {
         Save();
-        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST %s, step %d of %d, %.1f s"), How, Next, Steps.Num(), FPlatformTime::Seconds() - Began);
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST %s, step %d of %d, %.1f s"), How, Next, Steps.Num(), FApp::GetCurrentTime() - Began);
         float Rest = .1f;
         const bool bQuick = FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestQuit="), Rest);
         if (bWell && !bQuick) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }     // after a mistake always the quick way: the slow one says 0 on a Mac

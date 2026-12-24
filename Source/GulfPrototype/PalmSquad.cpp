@@ -583,7 +583,7 @@ void UPalmSquad::Turns(const AGulfCharacter& Hero, double Now)
     {
         const bool bStands = (M.Duty == EPalmDuty::Hold || M.Duty == EPalmDuty::Peek) && M.bThere;
         const bool bWalks = bAlsoWalks && M.Duty == EPalmDuty::Move && M.Ped->GetRole() == EPalmRole::Swat;
-        return (bStands || bWalks) && Now - M.SawAt < .8 && FPalmPoliceFire::Rounds(*M.Ped) > 0 && !FPalmPoliceFire::IsReloading(*M.Ped);
+        return (bStands || bWalks) && !M.bShy && Now - M.SawAt < .8 && FPalmPoliceFire::Rounds(*M.Ped) > 0 && !FPalmPoliceFire::IsReloading(*M.Ped);
     };
     int32 Room = !bGuns || bGivesUp || Now < HoldFireUntil || Hero.IsSearching() ? 0 : Level >= 4 ? 3 : Level == 3 ? 2 : 1;
     if (Room > 0 && Now >= TurnsAt)

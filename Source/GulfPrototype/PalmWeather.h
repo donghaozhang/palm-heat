@@ -49,8 +49,11 @@ private:
     float SoakShown = 0.f, TraceShown = -1.f, TraceWas = 0.f;
     int32 RainAsked = -1;
     struct FMultiplier { const TCHAR* Name; float Was; float Shown; };
-    FMultiplier Multipliers[2] = {{TEXT("r.Roughness.Max"), -1.f, -1.f}, {TEXT("r.DiffuseColor.Max"), -1.f, -1.f}};
+    FMultiplier Multipliers[5] = {{TEXT("r.Roughness.Max"), -1.f, -1.f}, {TEXT("r.DiffuseColor.Max"), -1.f, -1.f},
+        {TEXT("r.LumenScene.DirectLighting.UpdateFactor"), -1.f, -1.f}, {TEXT("r.LumenScene.Radiosity.UpdateFactor"), -1.f, -1.f}, {TEXT("r.Lumen.IrradianceFieldGather.NumProbesToTraceBudget"), -1.f, -1.f}};
     void Multiply(int32 Which, float Share);        // of what the renderer had before; 1 gives it back
+    void Hasten(bool bFast);                        // the light that has bounced keeps up with hours that fly by for a film
+    float HastyLeft = 0.f;
 
     bool bBegun = false, bPrepared = false, bActive = false, bMoved = false, bPlaytest = false;
     double At = 0.;                 // hours, from 17.6 of one day to 17.6 of the next, which is 41.6

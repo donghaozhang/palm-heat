@@ -4,6 +4,7 @@
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
 #include "PalmRain.h"
+#include "PalmWetGlow.h"
 
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -113,6 +114,7 @@ void UPalmWeather::Prepare(UWorld& World)
     if (CVarWeatherLamps.GetValueOnGameThread() != 0) UPalmCarLamps::Prepare(World);
     const double Lamps = FPlatformTime::Seconds();
     if (UPalmRain* Drops = World.GetSubsystem<UPalmRain>()) Drops->Prepare(World);
+    if (UPalmWetGlow* Streaks = World.GetSubsystem<UPalmWetGlow>()) Streaks->Prepare(World);
     PalmCity::Did(TEXT("weather prepared"));
     UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER start hour=%.2f clock=%d playtest=%d covered=%d ms=%.1f lamps_ms=%.1f"), At, CVarWeatherClock.GetValueOnGameThread(), bPlaytest ? 1 : 0,
         UPalmMapStage::Cover(&World) > 0.f ? 1 : 0, (FPlatformTime::Seconds() - From) * 1000., (Lamps - From) * 1000.);
@@ -122,6 +124,7 @@ void UPalmWeather::LetGo(UWorld& World, const TCHAR* Why)
 {
     Soak(World, 0.f);
     if (UPalmRain* Drops = World.GetSubsystem<UPalmRain>()) Drops->Hide();
+    if (UPalmWetGlow* Streaks = World.GetSubsystem<UPalmWetGlow>()) Streaks->Hide();
     Sky = ESky::Dry;
     RainAsked = -1;
     TraceShown = -1.f;
@@ -228,7 +231,9 @@ void UPalmWeather::Brew(UWorld& World, float DeltaTime, bool bClockRuns)
     UPalmRain* const Drops = World.GetSubsystem<UPalmRain>();
     if (Drops) Drops->Step(World, Rain, Wet, PalmCity::Dark(&World), DeltaTime);
     PalmCity::Write(&World).bRoof = Drops && Drops->UnderRoof();
-    Soak(World, Wet * (Drops ? 1.f - Drops->InsideShare() : 1.f));
+    const float Outside = Drops ? 1.f - Drops->InsideShare() : 1.f;
+    Soak(World, Wet * Outside);
+    if (UPalmWetGlow* Streaks = World.GetSubsystem<UPalmWetGlow>()) Streaks->Step(World, Wet * Outside, PalmCity::Dark(&World), DeltaTime);
 }
 
 void UPalmWeather::Multiply(int32 Which, float Share)
@@ -370,8 +375,9 @@ FString UPalmWeather::Status(const UWorld* World)
     const UPalmWeather* const Self = World ? World->GetSubsystem<UPalmWeather>() : nullptr;
     if (!Self || !Self->bBegun) return TEXT("this map has no weather");
     const UPalmRain* const Drops = World->GetSubsystem<UPalmRain>();
-    return FString::Printf(TEXT("on=%d active=%d hour=%.2f phase=%s rush=%.1f held=%.0f cloud=%.2f rain=%.2f wet=%.2f %s drops: %s"), CVarWeather.GetValueOnGameThread(), Self->bActive ? 1 : 0,
-        FMath::Fmod(Self->At, 24.), Phases[PhaseAt(Self->At)].Name, Self->RushLeft, Self->Held, Self->Cloud, Self->Rain, Self->Wet, *FPalmBeachLook::BlendStatus(World), Drops ? *Drops->Status() : TEXT("none"));
+    const UPalmWetGlow* const Streaks = World->GetSubsystem<UPalmWetGlow>();
+    return FString::Printf(TEXT("on=%d active=%d hour=%.2f phase=%s rush=%.1f held=%.0f cloud=%.2f rain=%.2f wet=%.2f %s drops: %s %s"), CVarWeather.GetValueOnGameThread(), Self->bActive ? 1 : 0,
+        FMath::Fmod(Self->At, 24.), Phases[PhaseAt(Self->At)].Name, Self->RushLeft, Self->Held, Self->Cloud, Self->Rain, Self->Wet, *FPalmBeachLook::BlendStatus(World), Drops ? *Drops->Status() : TEXT("none"), Streaks ? *Streaks->Status() : TEXT(""));
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherGo(TEXT("palm.Weather.Go"),

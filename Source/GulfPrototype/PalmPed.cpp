@@ -65,6 +65,7 @@ bool APalmPed::InitializePed(int32 Preset,EPalmRole NewRole,FVector Direction,AG
 
 FString APalmPed::ContextLabel() const
 {
+    if (bSits && Role==EPalmRole::Waiter) return TEXT("Passerby");       // a guest of the café, whatever he does otherwise
     switch(Role)
     {
         case EPalmRole::Vendor: return TEXT("Ice cream vendor");
@@ -93,7 +94,7 @@ void APalmPed::NextStop()
 
     if (Stationary && PalmBeachWalk::Active() && FVector::DistSquared2D(GetActorLocation(),Home)>FMath::Square(150.f)) Phase=.6f;
 
-    GetCharacterMovement()->MaxWalkSpeed=(Role==EPalmRole::Beachgoer?103.f:135.f+(Index%6)*5.f)*UPalmMotionLibrary::ActivePlan().PedestrianPace;
+    GetCharacterMovement()->MaxWalkSpeed=(Role==EPalmRole::Beachgoer?103.f:135.f+(Index%6)*5.f)*UPalmMotionLibrary::ActivePlan().PedestrianPace*Pace;
 }
 
 // From now on he lives here: he walks that way first, and to and fro from there.
@@ -117,9 +118,9 @@ void APalmPed::Alarm(const FVector& Location)
     const bool bOnHisWay=FleeLeft>0.f && ((Goal-GetActorLocation())|Away)>300.;        // perhaps round a wall: the next shot must not turn him against it again
     if (FleeLeft<=0.f) { LastPosition=GetActorLocation(); ThinkTimer=.37f; }
     bFollowing=false; FleeLeft=6.f+Index%7; Phase=0.f;
-    const float Pace=360.f+(Index%6)*18.f;      // a run, not the jog he had: nobody jogs away from gunfire
-    GetCharacterMovement()->MaxWalkSpeed=Pace;
-    if (!bOnHisWay) Goal=GetActorLocation()+Away*FMath::Min(FleeLeft*Pace,3500.f);
+    const float Runs=360.f+(Index%6)*18.f;      // a run, not the jog he had: nobody jogs away from gunfire
+    GetCharacterMovement()->MaxWalkSpeed=Runs;
+    if (!bOnHisWay) Goal=GetActorLocation()+Away*FMath::Min(FleeLeft*Runs,3500.f);
 }
 
 bool APalmPed::Scream(float Delay)
@@ -161,6 +162,12 @@ void APalmPed::Speak(AGulfCharacter* Hero,bool bFriendly)
 
 void APalmPed::TurnToSpeaker(float DeltaSeconds)
 {
+    if (bSits)      // he answers from his chair
+    {
+        FacesFor = 0.f;
+        if (ReplyState == EReplyState::Stopping) { ReplyState = EReplyState::Talking; Motion.Gesture(TEXT("Talk")); }
+        return;
+    }
     if (!(bChasing && bAtCar) && (bAsked || bChasing || Phase <= 0.f || ReplyState != EReplyState::None)) FacesFor = 0.f;
     if (FacesFor > 0.f)
     {
@@ -223,9 +230,11 @@ void APalmPed::Decide(float Step)
     if (Dist > 17000.f) PoseInterval = .22f;
     else if (Dist > 9000.f) PoseInterval = 1.f / 15.f;
     else if (Dist > 4200.f) PoseInterval = 1.f / 30.f;
+    if (bSits) PoseInterval = FMath::Max(PoseInterval, Dist > 6000.f ? .2f : Dist > 2500.f ? 1.f / 15.f : 0.f);        // who sits hardly moves
     GetMesh()->SetComponentTickInterval(PoseInterval);
     FPalmCrowdPort::Detail(*this, Dist);
     if (bAsked) { LastPosition=P; return; }
+    if (bTaken && FleeLeft <= 0.f && ReplyState == EReplyState::None && !bFollowing && !bChasing) { LastPosition=P; return; }
     const int32 Level=Hero->GetWantedLevel();
     const bool Respond=IsOfficer() && Level>0 && (Role!=EPalmRole::Swat || Level>=4) && !Hero->IsDead();
     if (Respond && Dist<11000.f)
@@ -326,5 +335,5 @@ void APalmPed::Tick(float Dt)
     if (!FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
     if (GetActorLocation().Z<-1700.f) { SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics); NextStop(); }
     if (Phase<=0.f && FVector::DistSquared2D(GetActorLocation(),Goal)>FMath::Square(bChasing?StopsAt:60.f))
-        AddMovementInput((Goal-GetActorLocation()).GetSafeNormal2D(),1.f,true);
+        AddMovementInput((Goal-GetActorLocation()).GetSafeNormal2D().RotateAngleAxis(Swerve,FVector::UpVector),1.f,true);
 }

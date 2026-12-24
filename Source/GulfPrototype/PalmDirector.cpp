@@ -39,6 +39,16 @@ TAutoConsoleVariable<float> CVarIdleAfter(TEXT("palm.Shots.IdleAfter"), 50.f, TE
 
 constexpr double Early = 1.2;           // so long before a cut it begins to think about the next picture
 constexpr int32 Rays = 6, UrgentRays = 14;
+constexpr double EditEarly = 1.6;       // with palm.Shots.Edit, which has more places to look at
+constexpr int32 EditRays = 8, EditUrgent = 22;
+
+bool IsWhy(const TCHAR* Word, const TCHAR* Which) { return Word && FCString::Strcmp(Word, Which) == 0; }
+/** The picture that runs is no good any more. */
+bool Spoilt(const TCHAR* Why)
+{
+    for (const TCHAR* const Each : {TEXT("gone"), TEXT("wall"), TEXT("hidden"), TEXT("ahead"), TEXT("near"), TEXT("passed"), TEXT("far")}) if (IsWhy(Why, Each)) return true;
+    return false;
+}
 
 // ---- the great moments
 
@@ -144,7 +154,7 @@ bool UPalmDirector::Follow(APlayerController& PC, const AActor& InHim, bool bDri
     Self->bAskedCar = bDrives;
     Self->bAskedMoments = bMoments;
     Self->AskedFrame = GFrameCounter;
-    if (!bMay && !Self->Only.IsValid() && !Self->bMoment && Self->bFilms) Self->Home(PC, TEXT("game"), 3.);
+    if (!bMay && !Self->Only.IsValid() && !Self->bMoment && Self->bFilms) Self->Home(PC, TEXT("game"), PalmCut::IsOn() ? 1. : 3.);
     return true;
 }
 
@@ -156,6 +166,7 @@ void UPalmDirector::Leave(APlayerController& PC)
     Self->Only = nullptr;
     Self->bDue = false;
     if (Self->bFilms) Self->Home(PC, TEXT("game"), 3.);
+    Self->Tally.Say(TEXT("end"));
 }
 
 // hero, or the nearest car, police car or walker.
@@ -260,6 +271,7 @@ void UPalmDirector::Listen(const APlayerController& PC, bool bBySelf)
         const bool bGreater = bHouse && Moment.Kind != EPalmEvent::Collapse;           // it does not wait for the blast that brought it down
         if (!bFree || ((bDue || bMoment || Clock < LastMoment + 12.) && !bGreater)) return;
         const double Away = FVector::Dist2D(E.Where, Pawn->GetActorLocation());
+        Reacts(E, Pawn->GetActorLocation());
         if (E.Kind == EPalmEvent::Blast ? Away < 700. || Away > 6000. : E.Kind == EPalmEvent::Crash ? Quick < 1530. || !OnWheels(Pawn) : bHouse ? Away > 10000. : E.Kind != EPalmEvent::Down) return;
         if (!bBySelf && May < 2)
         {
@@ -318,7 +330,9 @@ bool UPalmDirector::Stage(APlayerController& PC)
         bMoment = true;
         LastMoment = Clock;
         UPalmLens* const Lens = UPalmLens::Of(GetWorld());
-        const bool bSlow = Lens && Lens->Slow(Pace.Rate, Pace.Slow, Pace.Name);
+        const bool bOften = PalmCut::IsOn() && Clock < SlowAt + 30. && Moment.Kind != EPalmEvent::Collapse;         // the third one in a minute is a habit
+        const bool bSlow = !bOften && Lens && Lens->Slow(Pace.Rate, Pace.Slow, Pace.Name);
+        if (bSlow) SlowAt = Clock;
         UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT moment what=%s m=%.1f rate=%.2f place=%d"), Pace.Name, FVector::Dist(Shot.From, Moment.Where) * .01, bSlow ? Pace.Rate : 1.f, Moment.Try);
         return true;
     }
@@ -429,6 +443,7 @@ void UPalmDirector::Ask(const TCHAR* Reason, double Lead)
 bool UPalmDirector::CanUse() const
 {
     if (!Plan.bReady || !Plan.Found() || Clock > Plan.Made + Plan.Lead + 1.) return false;
+    if (Plan.bCuts && (Him.bTalks || Him.bBoards)) return true;             // it does not matter where he goes
     // It stands before him still, and he goes that way still.
     const FVector To = Plan.Chosen.From - Him.At;
     return !Plan.Chosen.bWorld || !Him.Moves() || FVector::DotProduct(To, Him.Going.GetSafeNormal2D()) > FMath::Max(300., .8 * Him.Going.Size2D());
@@ -440,6 +455,7 @@ void UPalmDirector::Show(const FVector& At, const FRotator& Way, float Fov, bool
     if (!Its) return;
     Its->SetActorLocationAndRotation(At, Way);
     Its->GetCameraComponent()->SetFieldOfView(Fov);
+    ShownAt = At;
     if (UPalmLens* const Lens = UPalmLens::Of(GetWorld()))
     {
         FPalmLensLook Look;
@@ -461,10 +477,12 @@ bool UPalmDirector::CutTo(APlayerController& PC)
 {
     FRig Fresh;                             // the picture that runs goes on if this one is over before it has begun
     Fresh.Begin(Plan.Chosen, Him);
+    if (PalmCut::IsOn() && !Only.IsValid()) Fresh.Cuts();
     FVector At = FVector::ZeroVector;
     FRotator Way = FRotator::ZeroRotator;
     float Fov = 50.f;
     if (Fresh.Tick(Him, 0.f, At, Way, Fov) != nullptr) return false;
+    if (Asked.IsValid() || bRides || bIdle) Counts(At);
     Rig = Fresh;
     if (!Camera.IsValid())
     {
@@ -510,6 +528,9 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     Outside = 0;
     Before.Last = EKind::Count;             // his own view lies between
     Before.Side = 0.;
+    Before.Size = Before.SizeBefore = INDEX_NONE;
+    Before.bReacts = false;
+    Scene = PalmCut::EScene::Count;
     bOnlyDue = false;
     bMoment = false;
     if (!bFilms) return;
@@ -518,6 +539,8 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     if (AHUD* const Hud = PC.GetHUD()) Hud->bShowHUD = bHud;
     if (UPalmLens* const Lens = UPalmLens::Of(GetWorld())) Lens->Cut();
     UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT cut kind=own why=%s"), Reason);
+    Tally.Hidden += Rig.Hidden();
+    Tally.Crowded += Rig.Crowded();
     if (PC.GetViewTarget() != Camera.Get()) return;         // the game has taken it already
     PC.SetViewTarget(PC.GetPawn());
     if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();
@@ -551,6 +574,13 @@ void UPalmDirector::Tick(float DeltaTime)
         if (bFilms && !Only.IsValid() && !bMoment) Home(*PC, TEXT("key"), 3.);
     }
 
+    const bool bEdit = PalmCut::IsOn();
+    if (bBySelf || bRides || bIdle)
+    {
+        (bFilms ? Tally.Film : Tally.Own) += Step;
+        if (Tally.Film + Tally.Own > 30.) Tally.Say(TEXT("30s"));
+    }
+
     if (const bool bNow = Idles(*PC, bBySelf, Step); bNow != bIdle)
     {
         bIdle = bNow;
@@ -569,7 +599,14 @@ void UPalmDirector::Tick(float DeltaTime)
         FRotator Way = FRotator::ZeroRotator;
         float Fov = 50.f;
         const TCHAR* const Over = Rig.Tick(Him, Step, At, Way, Fov);
-        if (Over || (!bThere && Rig.Shot().bWatches)) return Home(*PC, Over ? Over : TEXT("moved"), 2.);
+        if (Over || (!bThere && Rig.Shot().bWatches))
+        {
+            if (!bEdit || !bThere || !((bBySelf && Asked.IsValid()) || bRides || bIdle)) return Home(*PC, Over ? Over : TEXT("moved"), 2.);
+            bMoment = false;                // and the film goes on: his face, and then what has become of the place
+            Before.bReacts = true;
+            Why = TEXT("after");
+            Plan = FPlan();
+        }
         return Show(At, Way, Fov, false);
     }
     if (bDue && GFrameCounter > Moment.Frame && Stage(*PC)) return;        // not in the frame of the blast itself, which has enough to do
@@ -584,15 +621,22 @@ void UPalmDirector::Tick(float DeltaTime)
     {
         Only = nullptr;
         if (bFilms) Home(*PC, TEXT("nobody"), 3.);
-        else Home(*PC, TEXT("nobody"), FMath::Max(Until - Clock, 2.));      // nothing of the last plan is left, nor the reason for it
+        else Home(*PC, TEXT("nobody"), FMath::Max(Until - Clock, bEdit ? .9 : 2.));      // nothing of the last plan is left, nor the reason for it
         Him.Who = nullptr;                                  // where he is next time is no leap
         return;
     }
     if (bFilms && PC->GetViewTarget() != Camera.Get())      // the game has taken the picture, or a script has
     {
-        Only = nullptr;
-        return Home(*PC, TEXT("taken"), 3.);
+        // Whoever gets in or out is given his own view by the car. The film goes on all the same, and no frame of that is seen.
+        const bool bBack = bEdit && bBySelf && !Only.IsValid() && Camera.IsValid() && Cast<APawn>(PC->GetViewTarget()) && ++Retaken < 5;
+        if (!bBack)
+        {
+            Only = nullptr;
+            return Home(*PC, TEXT("taken"), 3.);
+        }
+        PC->SetViewTarget(Camera.Get());
     }
+    else Retaken = 0;
     if (const AActor* const View = PC->GetViewTarget(); !bFilms && !Only.IsValid() && View && !View->IsA<APawn>())
     {
         Home(*PC, TEXT("taken"), FMath::Max(Until - Clock, 2.));       // a script has put up a camera of its own: no cut away from that
@@ -602,14 +646,19 @@ void UPalmDirector::Tick(float DeltaTime)
     const bool bOther = Him.Who != Who;                     // or he whom it filmed is gone
     if (bOnlyDue && !Only.IsValid()) Home(*PC, TEXT("gone"), 2.);   // the one of Try went away before the cut
     const AGulfCharacter* const Hero = Palm ? Palm->GetHero() : nullptr;
+    // The same man, who has got into his car or out of it.
+    const bool bSame = bEdit && bFilms && bOther && bBySelf && !Only.IsValid() && Him.Who.IsValid() && (Him.Who == Hero ? bCar : Who == Hero);
     const bool bThere = Watch(*Who, bCar, World->GetDeltaSeconds());
-    Him.bChased = !Only.IsValid() && Hero && Hero->GetWantedLevel() >= 2;
+    Him.bChased = !Only.IsValid() && Hero && Hero->GetWantedLevel() >= (bEdit ? 1 : 2);
+    if (bEdit) Knows(bBySelf, Hero ? Hero->GetWantedLevel() : 0, Step);
+    if (bSame) Rig.Hands(Him);
     const bool bOwnWay = bFilms && Rig.Shot().Kind == EKind::Path && !Rig.Shot().bWatches;      // where he is does not matter to it
-    if ((!bThere && !bOwnWay) || (bFilms && bOther && !Only.IsValid()))
+    if ((!bThere && !bOwnWay) || (bFilms && bOther && !bSame && !Only.IsValid()))
     {
         Only = nullptr;
         return Home(*PC, bThere ? TEXT("other") : TEXT("moved"), 2.);
     }
+    if (bEdit) return Edit(*PC, Step);
 
     // ---- the picture that runs
     const int32 Most = (bRides || bIdle) && !bBySelf ? MAX_int32 : Him.bChased ? 4 : 3;
@@ -666,8 +715,221 @@ void UPalmDirector::Tick(float DeltaTime)
     Home(*PC, TEXT("none"), 2.5);
 }
 
+// ---- palm.Shots.Edit: one picture after the other
+
+void UPalmDirector::Tell(const UWorld* World, const FPalmBeat& Beat)
+{
+    UPalmDirector* const Self = Of(World);
+    if (!Self) return;
+    if (Beat.Act != Self->Beat.Act) Self->ActedAt = Self->Clock;
+    Self->Beat = Beat;
+    Self->With = Beat.With;
+    Self->ToldFrame = GFrameCounter;
+}
+
+void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
+{
+    const bool bTold = bBySelf && !Only.IsValid() && GFrameCounter <= ToldFrame + 2;
+    const AActor* const Its = bTold ? With.Get() : nullptr;
+    FVector Mate = FVector::ZeroVector;
+    if (const APalmVehicle* const Car = Cast<APalmVehicle>(Its)) Mate = Car->GetActorLocation() + FVector(0., 0., 35.);
+    else if (Its)
+    {
+        // Who plays an instrument may sit, so it goes by the head.
+        static const FName Head(TEXT("head"));
+        const ACharacter* const Person = Cast<ACharacter>(Its);
+        const USkeletalMeshComponent* const Body = Person ? Person->GetMesh() : nullptr;
+        Mate = Body && Body->DoesSocketExist(Head) ? Body->GetSocketLocation(Head) - FVector(0., 0., 28.) : Its->GetActorLocation() + FVector(0., 0., 42.);
+    }
+    Him.Mate = Its && Him.With == Its && !Him.Mate.IsZero() && FVector::DistSquared(Him.Mate, Mate) < 1.e4 ? FMath::Lerp(Him.Mate, Mate, 1. - FMath::Exp(-Step / .35)) : Mate;
+    Him.With = Its;
+    Him.bBoards = Its && Beat.bBoards;
+    Him.bTalks = Its && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
+    Him.bLooks = bTold && Beat.bLooks;
+    // It rises at once and goes down slowly.
+    const float Now = Only.IsValid() ? 0.f : PalmCut::Tension(*GetWorld(), Him, Stars);
+    Tense = Now > Tense ? Now : float(Now + (Tense - Now) * FMath::Exp(-Step / 5.));
+    Him.Tense = Tense;
+}
+
+void UPalmDirector::Outgoing(const APlayerController& PC, double Lead)
+{
+    const FVector Eye = bFilms ? ShownAt : PC.PlayerCameraManager ? PC.PlayerCameraManager->GetCameraLocation() : Him.At;
+    const FVector Heart = Him.Heart() + (bFilms && Rig.Shot().bWorld ? Him.Soon(Lead) - Him.At : FVector::ZeroVector);        // he goes by one that stands
+    const bool bMate = bFilms && Rig.Shot().Mix > .75f && !Him.Mate.IsZero();
+    Before.From = (Eye - (bMate ? Him.Mate : Heart)).GetSafeNormal();
+    Before.Flow = PalmCut::FlowOf(Him, Eye, Heart);
+}
+
+void UPalmDirector::AskNext(const APlayerController& PC, const TCHAR* Reason, double Lead, PalmCut::EScene Now)
+{
+    if (const AActor* const Who = Him.Who.Get(); Who && Him.bCar)
+    {
+        FHitResult Floor;
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmDirector), false, Who);
+        if (GetWorld()->LineTraceSingleByObjectType(Floor, Him.At, Him.At - FVector(0., 0., 300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) Him.Drop = Him.At.Z - Floor.ImpactPoint.Z;
+    }
+    const double Soon = FMath::Clamp(Lead, 0., EditEarly);
+    Light(Soon);
+    if (Now != Scene || Him.With != Met)
+    {
+        Scene = Now;
+        Met = Him.With;
+        Before.Place = 0;
+        Before.Hand = 0.;
+    }
+    Outgoing(PC, Soon);
+    PalmCut::Offer(Plan, Him, Before, Scene, Reason, Soon, Only.IsValid() ? OnlyKind : EKind::Count);
+    for (FShot& Each : Plan.Tries)
+    {
+        if (Only.IsValid()) { if (OnlySeconds > 0.f) Each.Seconds = OnlySeconds; }
+        else if (bIdle) Each.Seconds *= 1.5f;           // nobody is in a hurry
+        else if (bRides && Each.bWorld) Each.Seconds = FMath::Min(Each.Seconds, 3.f);        // who steers wants to see where he goes
+    }
+    Plan.bHurry = Reason != nullptr;
+    Plan.Made = Clock;
+}
+
+const TCHAR* UPalmDirector::Changes(PalmCut::EScene Now, float Step)
+{
+    using PalmCut::EScene;
+    NewFor = Now != Scene ? NewFor + Step : 0.;
+    if (Clock < KeptAt + 1.6) return nullptr;           // there was nothing better a moment ago
+    const double Age = Rig.Age(), Least = FMath::Lerp(2.4, 1.1, double(Tense));
+    const bool bClose = Now == EScene::Talks || Now == EScene::Boards;
+    if (NewFor > .12 && Age > (bClose ? 1.1 : Least) && !(Scene == EScene::Boards && Now == EScene::Drives && MovesFor < 1.4 && NewFor < 5.))        // who has just sat down is seen to drive off
+        switch (Now)
+        {
+        case EScene::Walks: return TEXT("go");
+        case EScene::Stands: return TEXT("stop");
+        case EScene::Drives: return TEXT("drive");
+        case EScene::Chased: return TEXT("chase");
+        case EScene::Boards: return TEXT("door");
+        case EScene::Talks: return TEXT("talk");
+        default: break;
+        }
+    if (Him.bCar && Rig.Shot().bWorld && FMath::Abs(Him.Turning) > 25. && Him.Going.Size2D() > 400. && Age > Least) return TEXT("turn");
+    if (Clock > ActedAt + .25 && Clock < ActedAt + .7 && Age > Least + .6) return TEXT("act");
+    return nullptr;
+}
+
+// What has just begun is seen to its end; then his face, or the front of his car; and then the whole place.
+void UPalmDirector::Reacts(const FPalmEvent& What, const FVector& At)
+{
+    if (!PalmCut::IsOn() || !bFilms || bMoment || Only.IsValid() || What.Kind == EPalmEvent::Lightning || Clock < ReactedAt + 8.) return;
+    if (FVector::DistSquared2D(What.Where, At) > FMath::Square(What.Kind == EPalmEvent::Shot || What.Kind == EPalmEvent::Thrown ? 3500. : 6000.)) return;
+    ReactedAt = Clock;
+    Rig.Ends(FMath::Max(1.3, 2. - Rig.Age()));
+    Before.bReacts = true;
+    Plan = FPlan();
+    Why = nullptr;
+}
+
+void UPalmDirector::Counts(const FVector& At)
+{
+    const int32 Size = PalmCut::SizeOf(Plan.Chosen, Him);
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    if (PC) Outgoing(*PC, 0.);
+    const bool bMate = Plan.Chosen.Mix > .75f && !Him.Mate.IsZero(), bSameOne = !bFilms || FMath::Abs(Plan.Chosen.Mix - LastMix) < .3f;
+    const FVector Heart = Him.Heart(), From = (At - (bMate ? Him.Mate : Heart)).GetSafeNormal();
+    const double Flow = PalmCut::FlowOf(Him, At, Heart), Near = FMath::Clamp(FVector::DotProduct(From, Before.From), -1., 1.);
+    const bool bCrossed = FMath::Min(FMath::Abs(Before.Flow), FMath::Abs(Flow)) > .25 && Before.Flow * Flow < 0.;
+    const bool bAlike = Size == Before.Size && Size == Before.SizeBefore, bJump = bSameOne && Near > .866 && Before.Size != INDEX_NONE && FMath::Abs(Size - Before.Size) < 2;
+    Tally.Cut(bCrossed, bAlike, bJump, Why);
+    if (bFilms) { Tally.Hidden += Rig.Hidden(); Tally.Crowded += Rig.Crowded(); }
+    UE_LOG(LogPalmDirector, Display, TEXT("PALM_CUT cut kind=%s size=%d was=%d scene=%s tense=%.2f s=%.1f why=%s after=%.1f hidden=%.1f near=%.1f turn=%.0f flow=%.2f was_flow=%.2f crossed=%d alike=%d jump=%d wants=%d tried=%d edit=%d"),
+        PalmShots::Name(Plan.Chosen.Kind), Size, Before.Size, PalmCut::Name(Scene), Tense, Plan.Chosen.Seconds, Why ? Why : TEXT("-"), bFilms ? Rig.Age() : 0., bFilms ? Rig.Hidden() : 0., bFilms ? Rig.Crowded() : 0.,
+        FMath::RadiansToDegrees(FMath::Acos(Near)), Flow, Before.Flow, bCrossed ? 1 : 0, bAlike ? 1 : 0, bJump ? 1 : 0, Plan.Wants, Plan.At, PalmCut::IsOn() ? 1 : 0);
+    if (Plan.Chosen.Kind == EKind::Both || Plan.Chosen.Kind == EKind::Over || Plan.Chosen.Kind == EKind::Alone) Before.Hand = Flow >= 0. ? 1. : -1.;
+    Before.SizeBefore = Before.Size;
+    Before.Size = Size;
+    Before.From = From;
+    Before.Flow = Flow;
+    Before.bReacts = false;
+    ++Before.Place;
+    if (Size >= 4) Before.Whole = 0.;
+    LastMix = Plan.Chosen.Mix;
+}
+
+void UPalmDirector::Edit(APlayerController& PC, float Step)
+{
+    using PalmCut::EScene;
+    const bool bOnly = Only.IsValid();
+    const EScene Now = PalmCut::SceneOf(Him, StillFor);
+    Before.Whole = bFilms && Before.Size >= 4 ? 0. : Before.Whole + Step;
+
+    // ---- the picture that runs
+    if (bFilms && !bOnlyDue)
+    {
+        FVector At = FVector::ZeroVector;
+        FRotator Way = FRotator::ZeroRotator;
+        float Fov = 50.f;
+        const TCHAR* Over = Rig.Tick(Him, Step, At, Way, Fov);
+        Show(At, Way, Fov, false);
+        if (bOnly)
+        {
+            if (Over) { Only = nullptr; Home(PC, Over, 3.); }
+            return;
+        }
+        if (Over && Spoilt(Over) && Rig.Age() < .8 && !IsWhy(Over, TEXT("gone"))) Over = nullptr;       // two cuts in half a second are worse than a mast
+        if (IsWhy(Over, TEXT("time")) && Before.bReacts) Over = TEXT("react");
+        if (!Over) Over = Changes(Now, Step);
+        if (Over && !Why) Why = Over;
+        if (!Why && !Plan.bBegun && Rig.Left() < EditEarly) AskNext(PC, nullptr, Rig.Left(), Now);
+    }
+    // ---- his own view, before the first
+    else if (!Why)
+    {
+        if (Clock < Until - EditEarly && !bOnly) return;
+        if (!Plan.bBegun) AskNext(PC, nullptr, Until - Clock, Now);
+        if (Clock >= Until) Why = bOnly ? TEXT("asked") : TEXT("own");
+    }
+
+    if (Plan.bBegun && !Plan.bReady && Think(Plan, Him, Before, Why ? EditUrgent : EditRays) && Plan.Found())
+        IStreamingManager::Get().AddViewLocation(Plan.Chosen.bWorld ? Plan.Chosen.From : Him.At, 1.f, false, 1.5f);     // so that its textures are there at the cut
+    if (!Why) return;
+
+    // ---- a cut is due
+    if (!Plan.bBegun || (!bOnly && Now != Scene && Clock > Plan.Made + .4)) return AskNext(PC, Why, .05, Now);
+    if (!Plan.bReady) return;
+    const bool bSpoilt = Spoilt(Why);
+    if (bFilms && !bOnly && !bSpoilt && Plan.Best < 3.f && Rig.Shot().Kind != EKind::Path && Rig.Age() < 15.)       // what runs is better than anything there is: it goes on for a while
+    {
+        Rig.Holds(1.6);
+        KeptAt = Clock;
+        Why = nullptr;
+        Plan = FPlan();
+        return;
+    }
+    for (int32 Pick = 0; Pick < 2; ++Pick)
+    {
+        if (Pick)
+        {
+            if (Plan.SpareIs < -50.f) break;
+            Plan.Chosen = Plan.Spare;                   // the one that was kept ready
+            Plan.Best = Plan.SpareIs;
+        }
+        if (Plan.Found() && CanUse() && CutTo(PC)) return;
+    }
+    if (Plan.Found() && Urgent == 0.) { Urgent = Clock; return AskNext(PC, Why, .05, Now); }       // it was a good place a moment ago: once more
+    const int32 Misses = ++Failed;
+    UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s in_a_row=%d by=%s"), Plan.Tries.Num(), Plan.Found() ? TEXT("late") : TEXT("blocked"), Failed, Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
+    Before.Misses = Misses;
+    if (bOnly)
+    {
+        if (Failed < 5) { Urgent = 0.; return AskNext(PC, Why, .05, Now); }        // it was asked for: other places for the same picture
+        Only = nullptr;
+        return Home(PC, TEXT("none"), 2.5);
+    }
+    // There is always room behind him.
+    Plan.Chosen = PalmCut::Trail(Him);
+    Plan.Best = 0.f;
+    if (CutTo(PC)) { Failed = Before.Misses = Misses; return; }
+    Home(PC, TEXT("none"), 1.);
+}
+
 static FAutoConsoleCommandWithWorldAndArgs GPalmShotsTry(TEXT("palm.Shots.Try"),
-    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount|wide [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
+    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount|wide|side|trail [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
     {
         UPalmDirector* const Self = UPalmDirector::Of(World);

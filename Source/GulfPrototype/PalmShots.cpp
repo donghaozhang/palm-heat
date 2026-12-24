@@ -357,11 +357,11 @@ void PalmShots::FRig::Hands(const FSubject& Him)
     Gliding = 1.;
     Unseen = Tight = 0.;
     Blocked = 0;
+    Its.LookFrom = Its.LookTo = FVector::ZeroVector;
     if (Its.bWorld) return;
     // It went along with him; from here on it stands and looks after him.
     Its.bWorld = true;
     Its.From = Its.To = Stood;
-    Its.LookFrom = Its.LookTo = FVector::ZeroVector;
     Its.Ahead = 0.f;
     Its.FovFrom = Its.FovTo = Fov;
 }

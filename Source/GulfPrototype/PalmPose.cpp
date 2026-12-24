@@ -40,6 +40,14 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("push"),     -4.f,   0.f, {},                          {47.f, 9.f, -9.f, -40.f}},      // a door
     {TEXT("pockets"),   2.f,  -3.f, {6.f, 18.f, 1.f, 0.f},      {6.f, 18.f, 1.f, 0.f}},      // from the hip
     {TEXT("onehip"),    1.5f,  0.f, {},                          {-2.f, 21.f, 8.f, 30.f}},    // from the hip
+    {TEXT("flinch"),  -13.f, -15.f, {17.f, 11.f, -3.f, 0.f},     {17.f, 9.f, 1.f, 0.f}},      // from the head, as the next four
+    {TEXT("shield"),  -12.f,  -9.f, {1.f, 12.f, 9.f, 0.f},       {-1.f, 11.f, 10.f, 0.f}},
+    {TEXT("shock"),     3.f,  -3.f, {12.f, 6.f, -13.f, 0.f},     {12.f, 4.f, -12.f, 0.f}},
+    {TEXT("phone"),     0.f,  -4.f, {25.f, 13.f, -15.f, 20.f},   {3.5f, 10.5f, -8.f, 0.f}},   // the left one from the chest
+    {TEXT("handsup"),   4.f,   2.f, {7.f, 27.f, 1.f, 0.f},       {7.f, 27.f, 1.f, 0.f}},
+    {TEXT("kneel"),   -26.f, -12.f, {36.f, 10.f, -30.f, 0.f},    {38.f, 8.f, -32.f, 0.f}},    // from the chest, as the next
+    {TEXT("hide"),    -16.f,   4.f, {32.f, 15.f, -2.f, 0.f},     {30.f, 17.f, -8.f, 0.f}},
+    {TEXT("cringe"),  -42.f, -16.f, {7.f, 11.f, 7.f, 0.f},       {6.f, 12.f, 7.f, 0.f}},      // on a chair; from the head
 };
 
 struct FWork
@@ -109,6 +117,97 @@ struct FWork
     }
 };
 
+// The frightened. Each of them is places for the hip, the feet and the hands, so that one goes over into the next. Always the left one first.
+struct FPlight
+{
+    FVector Hip, Feet[2], Knees[2];
+    FVector Hands[2], Elbows[2], Fingers[2], Thumbs[2];
+    double Turns[2] = {0., 0.};
+    bool bPalms = false;            // Fingers and Thumbs say how the hands are held, else they go on from the forearm
+};
+
+void LegsOf(EPalmPose Kind, const FVector& Hip, const FVector* Feet, double T, FPlight& Out)
+{
+    const double Middle = (Feet[0].Y + Feet[1].Y) * .5;
+    Out.Hip = Hip;
+    for (int32 S = 0; S < 2; ++S)
+    {
+        Out.Feet[S] = Feet[S];
+        Out.Knees[S] = FVector(S ? -.3 : .3, 1., .1);
+    }
+    switch (Kind)
+    {
+    case EPalmPose::Cower:   Out.Hip = FVector(Hip.X, Middle - 14., 36. + .4 * FMath::Sin(T * 31.)); break;
+    case EPalmPose::Hide:    Out.Hip = FVector(Hip.X, Middle - 13., 44. + 2. * FMath::Sin(T * 1.1)); break;
+    case EPalmPose::Flinch:  Out.Hip += FVector(0., -3., -10.); break;
+    case EPalmPose::Shield:  Out.Hip.Z -= 6.; break;
+    case EPalmPose::Shock:   Out.Hip += FVector(0., -3., -2.); break;
+    case EPalmPose::HandsUp: Out.Hip.Z -= 3.; break;
+    case EPalmPose::Kneel:      // on the right knee, the foot behind it on its toes
+        Out.Hip = FVector(Hip.X, Middle - 4., 47.);
+        Out.Feet[0] += FVector(2., 25., 0.);
+        Out.Feet[1] = FVector(Feet[1].X, Middle - 39., 14.);
+        Out.Knees[1] = FVector(0., .5, -1.);
+        break;
+    default: break;
+    }
+}
+
+void HandsOf(EPalmPose Kind, const FVector& Chest, const FVector& Skull, double T, FPlight& Out)
+{
+    const FHow& Its = How[int32(Kind)];
+    const FVector& From = Kind == EPalmPose::Kneel || Kind == EPalmPose::Hide ? Chest : Skull;
+    // Said for the left one; the right one is its mirror.
+    const auto Both = [](FVector* Pair, const FVector& Left) { Pair[0] = Left; Pair[1] = FVector(-Left.X, Left.Y, Left.Z); };
+    Out.Hands[0] = From + FVector(Its.Left.Out, Its.Left.Front, Its.Left.Up);
+    Out.Hands[1] = From + FVector(-Its.Right.Out, Its.Right.Front, Its.Right.Up);
+    Both(Out.Elbows, FVector(1., -.4, -.6));
+    Out.Turns[0] = Its.Left.Turn;
+    Out.Turns[1] = Its.Right.Turn;
+    Out.bPalms = Kind == EPalmPose::Flinch || Kind == EPalmPose::Shock || Kind == EPalmPose::HandsUp || Kind == EPalmPose::Kneel || Kind == EPalmPose::Hide;
+    switch (Kind)
+    {
+    case EPalmPose::Flinch:         // the palms against it
+        Both(Out.Elbows, FVector(.8, .3, -1.));
+        Both(Out.Fingers, FVector(-.3, .25, .9));
+        Both(Out.Thumbs, FVector(-1., 0., 0.));
+        break;
+    case EPalmPose::Shield:
+        Both(Out.Elbows, FVector(1., .5, -.2));
+        break;
+    case EPalmPose::Shock:          // over the mouth
+        Both(Out.Elbows, FVector(.6, -.1, -1.));
+        Both(Out.Fingers, FVector(-.5, -.1, .85));
+        Both(Out.Thumbs, FVector(1., 0., 0.));
+        break;
+    case EPalmPose::HandsUp:
+        Both(Out.Elbows, FVector(1., -.1, -.7));
+        Both(Out.Fingers, FVector(-.08, .1, 1.));
+        Both(Out.Thumbs, FVector(-1., 0., 0.));
+        for (FVector& Hand : Out.Hands) Hand.Z += .5 * FMath::Sin(T * 23.);
+        break;
+    case EPalmPose::Phone:          // the other hand says it with him
+        Out.Hands[0] = Chest + FVector(Its.Left.Out + 5. * FMath::Sin(T * 3.1), Its.Left.Front + 4. * FMath::Sin(T * 4.3 + 1.), Its.Left.Up + 6. * FMath::Sin(T * 5.9) * FMath::Sin(T * 1.3));
+        Out.Turns[0] += 20. * FMath::Sin(T * 2.3);
+        Out.Elbows[1] = FVector(-.75, .35, -1.);
+        break;
+    case EPalmPose::Kneel:          // to who lies there
+    {
+        const double Shakes = 3. * FMath::Sin(T * 7.) * FMath::SmoothStep(.1, .5, FMath::Sin(T * .9));
+        for (FVector& Hand : Out.Hands) Hand += FVector(0., Shakes, .5 * Shakes);
+        Both(Out.Fingers, FVector(-.15, .85, -.5));
+        Both(Out.Thumbs, FVector(-1., 0., 0.));
+        break;
+    }
+    case EPalmPose::Hide:           // flat against what he hides behind
+        Both(Out.Elbows, FVector(.9, -.2, -1.));
+        Both(Out.Fingers, FVector(0., .35, .94));
+        Both(Out.Thumbs, FVector(-1., 0., 0.));
+        break;
+    default: break;
+    }
+}
+
 // Up within Rise seconds from Start, there for Stays, and down again. T within its round.
 double Lift(double T, double Start, double Rise, double Stays)
 {
@@ -137,7 +236,7 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
         Ask.bAtOnce = false;
         Now = Ask;
         Weight = Ask.Kind == EPalmPose::None ? 0.f : 1.f;
-        Arms = Holder = 1.f;
+        Arms = Holder = Change = 1.f;
         Age = 0.f;
         Lean = Its.Lean;
         Nod = Its.Nod;
@@ -145,28 +244,38 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     }
     if (Ask.Kind == EPalmPose::None && Now.Kind == EPalmPose::None) { Weight = 0.f; return; }
 
-    const bool bSame = Ask.Kind == Now.Kind, bStays = bSame || (PalmPose::Sits(Ask.Kind) && PalmPose::Sits(Now.Kind));        // from one way to sit to the other only the arms change
-    if (bStays) Weight = FMath::Min(1.f, Weight + Dt * 2.5f);
+    const float Rush = FMath::Max(Ask.Rush, .1f);
+    const bool bSame = Ask.Kind == Now.Kind, bOver = !bSame && PalmPose::Frights(Ask.Kind) && PalmPose::Frights(Now.Kind);
+    const bool bStays = bSame || bOver || (PalmPose::Sits(Ask.Kind) && PalmPose::Sits(Now.Kind));        // from one way to sit to the other only the arms change
+    if (bStays) Weight = FMath::Min(1.f, Weight + Dt * 2.5f * Rush);
     else
     {
-        Weight = FMath::Max(0.f, Weight - Dt * (Now.Kind == EPalmPose::Coffee ? 4.f : 2.8f));
+        Weight = FMath::Max(0.f, Weight - Dt * (Now.Kind == EPalmPose::Coffee ? 4.f : 2.8f) * Rush);
         if (Weight <= 0.f)
         {
             Now = Ask;
             Age = 0.f;
             Lean = Its.Lean;
             Nod = Its.Nod;
+            Change = 1.f;
         }
+    }
+    Change = FMath::Min(1.f, Change + Dt * 2.6f * Rush);
+    if (bOver && Change >= 1.f)
+    {
+        Before = Now.Kind;
+        Now = Ask;
+        Change = 0.f;
     }
     const bool bOwn = Ask.bGesture && PalmPose::Sits(Now.Kind) && CVarSitTalk.GetValueOnGameThread() != 0;
     Tells = FMath::FInterpConstantTo(Tells, bOwn && Now.Kind != EPalmPose::SitRead ? 1.f : 0.f, Dt, 1.8f);
-    Arms = FMath::FInterpConstantTo(Arms, (Ask.bGesture && !bOwn) || (bStays && !bSame) ? 0.f : 1.f, Dt, 5.f);
+    Arms = FMath::FInterpConstantTo(Arms, (Ask.bGesture && !bOwn) || (bStays && !bSame && !bOver) ? 0.f : 1.f, Dt, 5.f * Rush);
     const bool bHoldsOn = (Now.Kind == EPalmPose::Umbrella || Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Tray) && CVarHoldOn.GetValueOnGameThread() != 0;
     Holder = bHoldsOn ? FMath::FInterpConstantTo(Holder, 1.f, Dt, 5.f) : Arms;
-    if (bStays && !bSame && Arms <= 0.f) { Now = Ask; Age = 0.f; }
+    if (bStays && !bSame && !bOver && Arms <= 0.f) { Now = Ask; Age = 0.f; }
     if (Ask.Kind == Now.Kind) { Now.SeatZ = Ask.SeatZ; Now.TableZ = Ask.TableZ; Now.Seed = Ask.Seed; }
-    Lean = FMath::FInterpTo(Lean, How[int32(Now.Kind)].Lean, Dt, 3.f);
-    Nod = FMath::FInterpTo(Nod, Ask.bGesture ? 0.f : How[int32(Now.Kind)].Nod, Dt, 4.f);
+    Lean = FMath::FInterpTo(Lean, How[int32(Now.Kind)].Lean, Dt, 3.f * Rush);
+    Nod = FMath::FInterpTo(Nod, Ask.bGesture ? 0.f : How[int32(Now.Kind)].Nod, Dt, 4.f * Rush);
     Age += Dt;
 }
 
@@ -204,6 +313,19 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
                 Roots[F] = InHand.GetLocation();
             }
         bFingers = bFingers && PalmPose::Shape(Roots[0], Roots[1], Roots[3], RightHand);
+        // Of the left hand only how it lies: who puts his hands up shows both palms.
+        static const FName Others[3] = {TEXT("index_01_l"), TEXT("middle_01_l"), TEXT("pinky_01_l")};
+        bPalms = bFingers;
+        for (int32 F = 0; F < 3 && bPalms; ++F)
+        {
+            const int32 Index = Required.GetPoseBoneIndexForBoneName(Others[F]);
+            const FCompactPoseBoneIndex Bone = Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Required.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+            bPalms = Bone.IsValid();
+            FTransform InHand = FTransform::Identity;
+            for (FCompactPoseBoneIndex Up = Bone; Up.IsValid() && Up.GetInt() != Bones[HandL]; Up = Required.GetParentBoneIndex(Up)) InHand *= Required.GetRefPoseTransform(Up);
+            Roots[F] = InHand.GetLocation();
+        }
+        bPalms = bPalms && PalmPose::Shape(Roots[0], Roots[1], Roots[2], LeftHand);
     }
     if (!bWhole) return;
 
@@ -213,7 +335,9 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
 
     const FHow& Its = How[int32(Now.Kind)];
     const double T = Age + Now.Seed * 40.;
-    const bool bSits = PalmPose::Sits(Now.Kind);
+    const bool bSits = PalmPose::Sits(Now.Kind), bFright = PalmPose::Frights(Now.Kind);
+    const double Into = bFright && Change < 1.f ? FMath::SmoothStep(0., 1., double(Change)) : 1.;       // from the fright before
+    FPlight Plight, Earlier;
 
     // The hip and the legs.
     const auto MoveHip = [&W](const FVector& To)
@@ -224,8 +348,8 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     const FQuat Soles[2] = {W.InMesh(W.At(FootL)).GetRotation(), W.InMesh(W.At(FootR)).GetRotation()};
     if (bSits)
     {
-        const double Tuck = Now.Kind == EPalmPose::SitTable ? -8. : 0.;       // under the chair rather than into the leg of the table
-        const bool bCross = Now.TableZ < 1.f && Now.Seed < .36f;       // with a table there is no room for the knee
+        const double Tuck = Now.Kind == EPalmPose::SitTable || (Now.Kind == EPalmPose::Cringe && Now.TableZ > 1.f) ? -8. : 0.;       // under the chair rather than into the leg of the table
+        const bool bCross = Now.TableZ < 1.f && Now.Seed < .36f && Now.Kind != EPalmPose::Cringe;       // with a table there is no room for the knee
         MoveHip(FVector(0., -6., Now.SeatZ + 9.));
         W.Reach(LegL, FVector(12., 40. + Tuck + 6. * Now.Seed, 9.), FVector(.25, 1., .3));
         W.Face(FootL, Soles[0]);
@@ -240,12 +364,31 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
             W.Face(FootR, Soles[1]);
         }
     }
-    else if (Now.Kind == EPalmPose::Sway || Now.Kind == EPalmPose::Cower || Now.Kind == EPalmPose::Guitar)
+    else if (bFright)
+    {
+        const FVector Feet[2] = {W.Place(FootL), W.Place(FootR)}, Hip = W.Place(Pelvis);
+        LegsOf(Now.Kind, Hip, Feet, T, Plight);
+        if (Into < 1.)
+        {
+            LegsOf(Before, Hip, Feet, T, Earlier);
+            Plight.Hip = FMath::Lerp(Earlier.Hip, Plight.Hip, Into);
+            for (int32 S = 0; S < 2; ++S)
+            {
+                Plight.Feet[S] = FMath::Lerp(Earlier.Feet[S], Plight.Feet[S], Into);
+                Plight.Knees[S] = FMath::Lerp(Earlier.Knees[S], Plight.Knees[S], Into);
+            }
+        }
+        MoveHip(Plight.Hip);
+        W.Reach(LegL, Plight.Feet[0], Plight.Knees[0]);
+        W.Reach(LegR, Plight.Feet[1], Plight.Knees[1]);
+        W.Face(FootL, Soles[0]);
+        if (Now.Kind != EPalmPose::Kneel) W.Face(FootR, Soles[1]);
+    }
+    else if (Now.Kind == EPalmPose::Sway || Now.Kind == EPalmPose::Guitar)
     {
         const FVector Feet[2] = {W.Place(FootL), W.Place(FootR)}, Hip = W.Place(Pelvis);
         const double Beat = Now.Kind == EPalmPose::Guitar ? 1.2 : 1.7;
-        if (Now.Kind == EPalmPose::Cower) MoveHip(FVector(Hip.X, (Feet[0].Y + Feet[1].Y) * .5 - 14., 36. + .4 * FMath::Sin(T * 31.)));
-        else MoveHip(Hip + FVector((Now.Kind == EPalmPose::Guitar ? 2.2 : 5.) * FMath::Sin(T * UE_DOUBLE_PI * Beat * .5), 0., -3. - FMath::Abs(FMath::Sin(T * UE_DOUBLE_PI * Beat))));
+        MoveHip(Hip + FVector((Now.Kind == EPalmPose::Guitar ? 2.2 : 5.) * FMath::Sin(T * UE_DOUBLE_PI * Beat * .5), 0., -3. - FMath::Abs(FMath::Sin(T * UE_DOUBLE_PI * Beat))));
         W.Reach(LegL, Feet[0], FVector(.3, 1., .1));
         W.Reach(LegR, Feet[1], FVector(-.3, 1., .1));
         W.Face(FootL, Soles[0]);
@@ -264,7 +407,8 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         W.Tilt(Spine1, Back * .6);
         W.Tilt(Spine3, Back * .4);
     }
-    const double HeadTurn = Up - (Now.Kind == EPalmPose::Cower ? 0. : Back * .8);
+    const bool bTucks = Now.Kind == EPalmPose::Cower || Now.Kind == EPalmPose::Cringe || Now.Kind == EPalmPose::Flinch || Now.Kind == EPalmPose::Shield;      // the head goes with the back
+    const double HeadTurn = Up - (bTucks ? 0. : Back * .8);
     if (FMath::Abs(HeadTurn) > .05)
     {
         W.Tilt(Neck, HeadTurn * .4);
@@ -358,11 +502,23 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         bLeft = false;
         ElbowR = FVector(-.6, -.2, -1.);
         break;
-    case EPalmPose::Cower:
-        Left = Of(Skull, Its.Left, false);
-        Right = Of(Skull, Its.Right, true);
+    case EPalmPose::Cringe:
+        Left = Of(Skull, Its.Left, false) + FVector(0., 0., .5 * FMath::Sin(T * 29.));
+        Right = Of(Skull, Its.Right, true) + FVector(0., 0., .5 * FMath::Sin(T * 29. + 1.));
         break;
     default: break;
+    }
+    if (bFright)
+    {
+        HandsOf(Now.Kind, Chest, Skull, T, Plight);
+        if (Into < 1.) HandsOf(Before, Chest, Skull, T, Earlier);
+        const auto Between = [Into](const FVector& A, const FVector& B) { return Into < 1. ? FMath::Lerp(A, B, Into) : B; };
+        Left = Between(Earlier.Hands[0], Plight.Hands[0]);
+        Right = Between(Earlier.Hands[1], Plight.Hands[1]);
+        ElbowL = Between(Earlier.Elbows[0], Plight.Elbows[0]);
+        ElbowR = Between(Earlier.Elbows[1], Plight.Elbows[1]);
+        TurnL = FMath::Lerp(Earlier.Turns[0], Plight.Turns[0], Into);
+        TurnR = FMath::Lerp(Earlier.Turns[1], Plight.Turns[1], Into);
     }
     if (Talks > 0.)
     {
@@ -379,6 +535,15 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     }
     if (bLeft) W.Hand(false, Left, ElbowL, TurnL);
     if (bRight) W.Hand(true, Right, ElbowR, TurnR);
+    if (bFright && bPalms && (Plight.bPalms || (Into < 1. && Earlier.bPalms)))
+        for (int32 S = 0; S < 2; ++S)
+        {
+            const int32 Part = S ? HandR : HandL;
+            const PalmPose::FHandShape& Hand = S ? RightHand : LeftHand;
+            const FQuat Is = W.InMesh(W.At(Part)).GetRotation(), Rest = FRotationMatrix::MakeFromXZ(Hand.Fingers, Hand.Thumb).ToQuat().Inverse();
+            const auto Held = [&](const FPlight& Each) { return Each.bPalms ? FRotationMatrix::MakeFromXZ(Each.Fingers[S], Each.Thumbs[S]).ToQuat() * Rest : Is; };
+            W.Face(Part, Into < 1. ? FQuat::Slerp(Held(Earlier), Held(Plight), Into) : Held(Plight));
+        }
 
     // Round what he holds: the thumb is up, the palm looks inwards; when he drinks the thumb comes to his face.
     FTransform Joints[4][3];

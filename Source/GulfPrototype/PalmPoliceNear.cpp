@@ -1032,7 +1032,7 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
         if (!Man->IsOfficer() || !Man->IsAvailable() || Man->IsHidden() || Man->IsAsked() || (bSwat ? Level < 4 : Room <= 0)) continue;
         const FVector From = Man->GetActorLocation();
         if (FVector::Dist2D(From, Him) < 4500. || SeesMan(From, Man)) continue;
-        if (!bSwat && !HisCar)
+        if (!bSwat)
         {
             // Out of the patrol car, before everybody's eyes; who is next follows a moment later.
             bool bOut = false;
@@ -1466,6 +1466,7 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
 
 bool FPalmPoliceNear::Looks(const APalmVehicle& V, const AGulfCharacter& Hero, const FVector& Target)
 {
+    if (const UPalmSquad* const Squad = UPalmSquad::Of(V.GetWorld()); Squad && Squad->IsBlind()) return false;
     return !Hero.IsSearching() || !UPalmSquad::SearchOn() || UPalmSquad::InView(V.GetActorLocation(), V.GetActorForwardVector(), Hero, Target, 70.);
 }
 

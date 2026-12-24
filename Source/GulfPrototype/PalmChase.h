@@ -120,6 +120,7 @@ struct FPalmChase
         double Side = -1.;              // on his left -1, on his right 1
         double Gap = 0.;                // by the road from its nose to his tail; less than nothing: it is beside him or ahead
         double Due = -1.;               // seconds until it is where it wants to be, as far as it knows
+        bool bThere = false;            // and it is
         double ReadyAt = 0.;            // not before then it can be somewhere else
         bool bFar = false;              // of no use where it is: too far off, or one of too many behind him
         bool bStuck = false;            // it has tried everything
@@ -140,7 +141,8 @@ struct FPalmChase
         double Along = 0.;
         int32 Cross = -1, Out = -1;     // Cut, Block: at which crossing, and the lane it comes out by
         double Meets = 0.;              // where its line comes to his
-        bool bLets = false;             // Cut: it is too late to be before him and lets him pass
+        FVector2D Aims;                 // Hold, Seek: the place its way was laid for
+        bool bLets = false;             // Cut: it is too late to be before him and lets him pass. Block: he is through. Seek: nobody is there, it looks round the blocks
 
         enum EAbout : uint8 { None, Rolls, Slides, Catches, Arcs, Backs };
         EAbout About = None;
@@ -168,8 +170,8 @@ struct FPalmChase
     void Places(const FUnit& U, double Now, TArray<FPlace>& Out) const;
     /** It has been put there. */
     void Put(FUnit& U, const FPlace& Place, double Now);
-    /** Two cars askew across his road, so far ahead of him: where they stand and which way they look. False: no road. */
-    bool Barrier(double Ahead, double Gap, const FVector2D& Half, FVector2D (&At)[2], FVector2D (&Way)[2]) const;
+    /** Two cars across his road, so far ahead of him, with room for him between them: where they stand and which way they look. False: no road. */
+    bool Barrier(double Ahead, const FVector2D& Half, FVector2D (&At)[2], FVector2D (&Way)[2]) const;
     /** This one stands there now, as part of such a thing. */
     void Stand(FUnit& U, double Now);
     /** It is not part of the chase any more. */
@@ -207,6 +209,8 @@ private:
     void Give(FUnit& U, EPart Part, double Now);
     double AsideAgo(double Now, double Ago) const;
     double SideRoom(double Side) const;
+    /** So far he and they stay apart on either side where they shut the road. */
+    double Opens() const { return Him.Half.Y + (Him.Level >= 5 ? 95. : Him.Level >= 4 ? 110. : 125.); }
     /** So many seconds before him it means to come out of a side street. */
     double LeadOf(const FUnit& U) const { return Him.Level < 3 ? 1.5 : Him.Level < 5 ? 1.15 + .3 * (1. - U.Nerve) : .95; }
     bool MayShove(const FUnit& U, double Now) const;
@@ -227,6 +231,7 @@ private:
     bool Anybody(const FVector2D& At, const FVector2D& Way, double Ahead, double Aside, double Soon, int32 But, bool bMenOnly) const;
 
     TArray<int32> Came, Onward;         // the lanes he came by, the last one last; those he will take
+    TArray<double> Looked;              // when one of them last went to look for him in each lane
     struct FWas { double At = -1.e9, Aside = 0.; } Was[32];
     int32 WasAt = 0;
     double HisQuick = 1300., HisGains = 0., HisLast = 0., SeenAt = -1.;      // how fast he is, all in all, and how much faster he gets

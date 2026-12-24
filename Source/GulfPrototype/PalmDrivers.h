@@ -29,6 +29,9 @@ public:
     /** He has driven into this car. Whoever sits in it may want a word with him. */
     void Crashed(const APalmVehicle& Car, const APalmVehicle& His, float Kmh);
 
+    /** Whoever drove this car has run from it, or does so just now: -1 by the left door, 1 by the right one. 0: they sit in it, or only have a word with him. */
+    float LeftBy(const APalmVehicle& Car) const;
+
     /** Somebody in the street who is free, and whom nobody sees just now; Rather, or one who looks the same, if possible. */
     APalmPed* StandIn(const APalmPed* Rather) const;
     bool IsSeen(const AActor& What) const;

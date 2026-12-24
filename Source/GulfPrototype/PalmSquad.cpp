@@ -86,6 +86,7 @@ void UPalmSquad::Deinitialize()
 {
     Loading.Reset();
     Men.Reset();
+    Lookers.Reset();
     Super::Deinitialize();
 }
 
@@ -674,7 +675,7 @@ void UPalmSquad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     bool bFell = bManFell;
     bManFell = false;
-    if (Men.IsEmpty()) { if (bGreeted || bSearched) { Places.Reset(); Grenades.Reset(); bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } return; }
+    if (Men.IsEmpty()) { if (bGreeted || bSearched) { Places.Reset(); Grenades.Reset(); bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } ListenIdly(GetWorld()->GetTimeSeconds()); return; }
     const uint64 Began = FPlatformTime::Cycles64();
     AGulfCharacter* const Hero = Player.Get();
     const double Now = GetWorld()->GetTimeSeconds();

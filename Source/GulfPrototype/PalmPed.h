@@ -44,6 +44,7 @@ private:
     friend class UPalmReact;
     friend class UPalmDrivers;
     friend class UPalmLife;
+    friend class UPalmFear;
     friend class UPalmSquad; friend struct FPalmSquadTalk; friend struct FPalmPoliceCrew;
     TSharedPtr<FPalmFightState> FightPort;
     TSharedPtr<FPalmCrowdState> CrowdPort;
@@ -68,6 +69,8 @@ private:
     bool bAsked = false;            // for a lift: UPalmFare tells him where to go
     bool bTaken = false;            // UPalmLife tells him what to do, so long as nothing frightens him
     bool bSits = false;             // on a chair: he does not turn to who speaks to him
+    bool bScared = false;           // UPalmFear tells him what to do
+    int32 FearSlot = INDEX_NONE;    // his place in its list
     float Swerve = 0.f;             // degrees he keeps beside the straight way to Goal, to let somebody by
     float Pace = 1.f;               // of his walk, times the usual one
     void Decide(float Step);

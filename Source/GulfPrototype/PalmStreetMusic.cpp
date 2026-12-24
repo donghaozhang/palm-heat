@@ -14,6 +14,7 @@
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PalmCitySound.h"
 #include "PalmCityState.h"
 #include "PalmLife.h"
 #include "PalmMapBeachMM.h"
@@ -350,7 +351,7 @@ void UPalmStreetMusic::Guests(float Dt)
         const bool bCafe = At.Tune == EPalmTune::Cafe || At.Tune == EPalmTune::Lobby;
         const float Want = At.Door == INDEX_NONE || At.Door != TalkDoor || bCafe != (I == 0) ? 0.f : At.Want * Calm * (bCafe ? .75f : FMath::Lerp(.35f, .85f, Dark)) * (1.f - .7f * State.Rain);
         TalkNow[I] += (Want - TalkNow[I]) * (1.f - FMath::Exp(-Dt / (Calm <= 0.f ? .25f : 1.2f)));
-        const float Loud = TalkNow[I] * PalmSettings::Ambience() * FMath::Clamp(CVarMusicLevel.GetValueOnGameThread(), 0.f, 4.f);
+        const float Loud = TalkNow[I] * UPalmCitySound::Lift() * PalmSettings::Ambience() * FMath::Clamp(CVarMusicLevel.GetValueOnGameThread(), 0.f, 4.f);
         if (Loud < (TalkGiven[I] > 0.f ? .0012f : .002f)) { if (TalkGiven[I] > 0.f) { TalkGiven[I] = 0.f; TalkAsked[I] = -10.; Its->Stop(); } continue; }
         if (FMath::Abs(Loud - TalkGiven[I]) > .03f * Loud) { TalkGiven[I] = Loud; Its->SetVolumeMultiplier(Loud); }
         if (!Its->IsPlaying() && Time - TalkAsked[I] > .7) { TalkAsked[I] = Time; Its->Play(FMath::FRandRange(0.f, 25.f)); }
@@ -382,7 +383,7 @@ void UPalmStreetMusic::Voice(FPlace& Place, float Dt)
     }
     Place.Now += (Want - Place.Now) * (1.f - FMath::Exp(-Dt / .45f));
     if (Want <= 0.f && Place.Now < .0008f) Place.Now = 0.f;
-    Tone->Set(Place.Now * PalmSettings::Ambience() * FMath::Clamp(CVarMusicLevel.GetValueOnGameThread(), 0.f, 4.f), Place.Shade);
+    Tone->Set(Place.Now * UPalmCitySound::Lift() * PalmSettings::Ambience() * FMath::Clamp(CVarMusicLevel.GetValueOnGameThread(), 0.f, 4.f), Place.Shade);
 }
 
 void UPalmStreetMusic::Say(double Time)

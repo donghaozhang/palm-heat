@@ -8,8 +8,8 @@ class UObject;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-// The things people hold: a cup, an ice cream, a newspaper, a camera, a tray, a guitar, an umbrella. Each is put together from a few of the engine's plain shapes.
-enum class EPalmProp : uint8 { None, Cup, IceCream, Paper, Camera, Tray, Guitar, Umbrella, Count };
+// The things people hold: a cup, an ice cream, a newspaper, a camera, a tray, a guitar, an umbrella; and the open case of the guitar on the ground before a musician. Each is put together from a few of the engine's plain shapes.
+enum class EPalmProp : uint8 { None, Cup, IceCream, Paper, Camera, Tray, Guitar, Umbrella, Case, Count };
 
 // The shapes and the paints, once for all. Whoever has the shop keeps what Open put into Kept alive.
 struct FPalmPropShop

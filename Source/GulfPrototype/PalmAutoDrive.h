@@ -46,8 +46,8 @@ public:
     float Crawl() const;
     /** Below six for all that time, and he is not just moving off. Before a light it takes as long as the lights take to go once round (25 s), the first time: amber and red alone are 18. */
     bool IsJammed() const { return SlowFor > (Jam == 0 && Clock < LitAt + 8. ? 14.f : 0.f) && Lately.Last() < 8.f; }
-    /** Not a place to leave the car: nobody else would get across. */
-    bool IsInCrossing(const APalmVehicle& Car) const;
+    /** In a crossing, or in the other half of the street: no place to leave the car, nobody else would get by. */
+    bool IsInTheWay(const APalmVehicle& Car) const;
     /** For a while he does not wait in the row as the others do: past it, or into the other half of the street. False: there is neither. */
     bool GoRound(const APalmVehicle& Car);
     /** At the next crossing into the emptier side street, and from there on to his place. False: there is none, or the place comes before it. */

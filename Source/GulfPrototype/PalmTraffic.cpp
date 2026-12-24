@@ -1988,7 +1988,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             // The strip before his own body is free, and still he stands: the other one is beside his way rather than in it. He creeps on, and stops for whatever comes
             // before his nose.
             const bool bEdge = GPalmTrafficEdge != 0 && bAtEdge && Me.Phase == 0 && !bBlocked && !Me.bHeld && !bGiveWay && !bKeepRoom && !bCurb && Follow < 60.f && FMath::Abs(V.Speed) < 60.f;
-            if (Follow < 60.f && !bAtEdge && !bBlocked && !Me.bHeld && !bGiveWay && !bKeepRoom && FMath::Abs(V.Speed) < 60.f) Me.Why = TEXT("Line");       // behind others that stand
+            if (Follow < 60.f && !bAtEdge && !bBlocked && (!Me.bHeld || LightRoom >= 300.) && !bGiveWay && !bKeepRoom && FMath::Abs(V.Speed) < 60.f) Me.Why = TEXT("Line");       // behind others that stand
             Me.EdgeWait = bEdge ? Me.EdgeWait + Dt : 0.f;
             if (Me.EdgeWait > 4.f) { Me.EdgeWait = 0.f; Me.EdgeUntil = Now + 5.f; }
             if (Now < Me.EdgeUntil && bAtEdge) Follow = FMath::Max(Follow, 170.f);

@@ -36,6 +36,8 @@ public:
     virtual bool IsOpen() const = 0;
     /** A file is open, or is still on its way to the disk: to let go of the film now would mean to wait for that. */
     virtual bool IsBusy() const = 0;
+    /** Nothing is taken meanwhile, and the last seconds before it stay in memory; they go when it is over. */
+    virtual void Rest(bool bOn) = 0;
 
     /** Asked until it says false: the files finished since the last time. */
     virtual bool Finished(FPalmFilmDone& Out) = 0;

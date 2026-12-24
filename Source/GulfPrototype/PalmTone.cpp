@@ -2,6 +2,7 @@
 #include "AudioDevice.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "PalmTunes.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundGenerator.h"
@@ -110,6 +111,59 @@ struct FRain
     }
 };
 
+// A piece of music through a small loudspeaker, from where the clock of the game says that it is by now.
+struct FPlayer
+{
+    double At = 0.;
+    float One = 0.f, Two = 0.f, Low = 0.f;
+    float Next(const FPalmReel& Reel, float Step, float Cut, float Floor)
+    {
+        const int32 Num = Reel.Pcm.Num(), I = FMath::Min(int32(At), Num - 1), J = I + 1 < Num ? I + 1 : 0;
+        const float Is = FMath::Lerp(float(Reel.Pcm[I]), float(Reel.Pcm[J]), float(At - I)) / 32768.f;
+        At += Step;
+        if (At >= Num) At -= Num;
+        One += (Is - One) * Cut;
+        Two += (One - Two) * Cut;
+        Low += (Two - Low) * Floor;
+        return Two - Low;
+    }
+};
+
+struct FThunder
+{
+    float T = 100.f, Swell = 0.f, SwellTo = 0.f, Left = 0.f, Far = 0.f;
+    FLow Deep[2], Body[2], Crack;
+    void Strike(float InFar) { T = 0.f; Left = 0.f; Swell = 1.f; Far = InFar; }
+    float Next(float Rate, FDice& Dice)
+    {
+        if (T > 14.f) return 0.f;
+        T += 1.f / Rate;
+        if ((Left -= 1.f / Rate) <= 0.f) { Left = Dice.From(.12f, .7f); SwellTo = Dice.From(.25f, 1.f); }
+        Swell += (SwellTo - Swell) * 5.f / Rate;
+        const float White = Dice.Noise();
+        const float Low = Deep[1].Step(Deep[0].Step(White, FLow::Share(90.f, Rate)), FLow::Share(140.f, Rate));
+        const float Middle = Body[1].Step(Body[0].Step(White, FLow::Share(FMath::Lerp(700.f, 260.f, Far), Rate)), FLow::Share(900.f, Rate));
+        const float Rolls = FMath::Min(1.f, T / FMath::Lerp(.03f, .9f, Far)) * FMath::Exp(-T / FMath::Lerp(2.4f, 3.4f, Far)) * Swell;
+        const float Tears = (1.f - Far) * FMath::Exp(-T / .16f) * (.4f + .6f * Dice.One());
+        const float Is = Rolls * (9.f * Low + 1.6f * Middle) + Tears * (White - .6f * Crack.Step(White, FLow::Share(1200.f, Rate)));
+        return Is / FMath::Sqrt(1.f + Is * Is) * FMath::Min(1.f, (14.f - T) * 2.f);
+    }
+};
+
+struct FAlarm
+{
+    float T = 0.f, One = 0.f, Two = 0.f, Gate = 0.f;
+    FLow Horn;
+    float Next(float Rate)
+    {
+        T = FMath::Frac(T + 1.f / (.84f * Rate));
+        One = FMath::Frac(One + 415.f / Rate);
+        Two = FMath::Frac(Two + 523.f / Rate);
+        Gate += ((T < .5f ? 1.f : 0.f) - Gate) * FMath::Min(1.f, 250.f / Rate);
+        return 1.6f * Gate * Horn.Step(One + Two - 1.f, FLow::Share(2600.f, Rate));
+    }
+};
+
 class FPalmToneVoice final : public ISoundGenerator
 {
 public:
@@ -118,6 +172,10 @@ public:
     {
         constexpr float Notes[] = {4100.f, 4620.f, 5180.f};
         for (int32 I = 0; I < 3; ++I) { Bugs[I].Note = Notes[I]; Bugs[I].Left = .15f + .3f * I; }
+        if (Kind == EPalmTone::Music && Dials->Reel && Dials->Reel->Pcm.Num() > 1) Reel = Dials->Reel.Get();
+        if (Reel) Player.At = FMath::Clamp(double(Dials->From.load(std::memory_order_relaxed)) * FPalmReel::Rate, 0., double(Reel->Pcm.Num() - 1));
+        // Asked for just before the voice began: that one is meant, too.
+        Struck = Dials->Strikes.load(std::memory_order_relaxed) - 1;
     }
     virtual int32 GetNumChannels() const override { return Channels; }
     virtual int32 OnGenerateAudio(float* Out, int32 NumSamples) override
@@ -128,11 +186,16 @@ public:
         // The step within one block would be heard as a click: at most a twentieth of a second for the way.
         const float Way = FMath::Min(1.f, float(Frames) / (.05f * Rate)), Step = (To - Level) * Way / Frames;
         Shade += (ShadeTo - Shade) * FMath::Min(1.f, float(Frames) / (.25f * Rate));
+        const float Cut = FLow::Share(9000.f * FMath::Pow(300.f / 9000.f, FMath::Clamp(Shade, 0.f, 1.f)), Rate), Floor = FLow::Share(FMath::Lerp(140.f, 30.f, FMath::Clamp(Shade, 0.f, 1.f)), Rate);
+        if (const int32 Asked = Dials->Strikes.load(std::memory_order_relaxed); Kind == EPalmTone::Thunder && Asked != Struck) { Struck = Asked; Thunder.Strike(FMath::Clamp(ShadeTo, 0.f, 1.f)); }
         if (Kind == EPalmTone::Rain) Rain.Fill(Out, Frames, Channels, Rate, FMath::Clamp(To * 2.f, 0.f, 1.f), FMath::Clamp(Shade, 0.f, 1.f), Dice);
         else for (int32 I = 0; I < Frames; ++I)
         {
             float Is = 0.f;
             if (Kind == EPalmTone::Ring) Is = Ring.Next(Rate);
+            else if (Kind == EPalmTone::Music) { if (Reel) Is = Player.Next(*Reel, FPalmReel::Rate / Rate, Cut, Floor); }
+            else if (Kind == EPalmTone::Thunder) Is = Thunder.Next(Rate, Dice);
+            else if (Kind == EPalmTone::Alarm) Is = Alarm.Next(Rate);
             else for (FCricket& Bug : Bugs) Is += .3f * Bug.Next(Rate, Dice);
             for (int32 C = 0; C < Channels; ++C) Out[I * Channels + C] = Is;
         }
@@ -150,8 +213,13 @@ private:
     const TSharedPtr<FPalmToneDials, ESPMode::ThreadSafe> Dials;
     const float Rate;
     const int32 Channels;
+    const FPalmReel* Reel = nullptr;            // Dials holds it
     float Level = 0.f, Shade = 0.f;
+    int32 Struck = 0;
     FDice Dice;
+    FPlayer Player;
+    FThunder Thunder;
+    FAlarm Alarm;
     FRing Ring;
     FCricket Bugs[3];
     FRain Rain;
@@ -200,7 +268,29 @@ void UPalmTone::Set(float Level, float Shade)
     {
         HeardAt = Now;
         // The engine may have taken the voice for something louder; ask again, but not in every frame.
-        if (!IsPlaying() && (Now - TriedAt > 1.5 || Now < TriedAt)) { TriedAt = Now; Stop(); Start(); }
+        if (!IsPlaying() && (Now - TriedAt > 1.5 || Now < TriedAt))
+        {
+            TriedAt = Now;
+            Stop();
+            if (Dials->Reel) Dials->From.store(float(FMath::Fmod(Now, double(FMath::Max(.1f, Dials->Reel->Seconds())))), std::memory_order_relaxed);
+            Start();
+        }
     }
     else if (IsActive() && Now - HeardAt > 1.) { Stop(); TriedAt = -10.; }
+}
+
+bool UPalmTone::Load(const TSharedPtr<const FPalmReel, ESPMode::ThreadSafe>& Reel)
+{
+    if (Dials && Dials->Reel == Reel) return true;
+    if (IsPlaying() || IsActive()) return false;
+    // The voice before may still hold the old ones for a moment: this one gets its own.
+    Dials = MakeShared<FPalmToneDials, ESPMode::ThreadSafe>();
+    Dials->Reel = Reel;
+    TriedAt = -10.;
+    return true;
+}
+
+void UPalmTone::Strike()
+{
+    if (Dials) Dials->Strikes.fetch_add(1, std::memory_order_relaxed);
 }

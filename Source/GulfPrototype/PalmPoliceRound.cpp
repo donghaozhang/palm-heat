@@ -92,6 +92,18 @@ bool Counts(const APalmVehicle& V, const APalmVehicle& W)
 
 bool FPalmPoliceNear::MayBack() { return CVarPoliceRound.GetValueOnGameThread() != 0; }
 
+bool FPalmPoliceNear::GoesRound(const APalmVehicle& V)
+{
+    const FWayRound* const R = MayBack() ? Its(Rounds, V) : nullptr;
+    return R && R->Stage != FWayRound::Waits;
+}
+
+void FPalmPoliceNear::RoundOver(const APalmVehicle& V)
+{
+    if (FWayRound* const R = Its(Rounds, V)) *R = FWayRound();
+    if (FWish* const Mine = Its(Wishes, V)) *Mine = FWish();
+}
+
 void FPalmPoliceNear::HoldTraffic(UWorld& World, float Seconds)
 {
     const APlayerController* const PC = World.GetFirstPlayerController();
@@ -142,6 +154,8 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
     const auto Ends = [&](const TCHAR* Why, double Rest)
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROUND ends unit=%s id=%s why=%s at=(%.0f,%.0f) after=%.1f again=%d t=%.2f"), *V.GetName(), *V.ModelId, Why, Here.X, Here.Y, Now - R.Since, R.Again, Now);
+        // It may stand beside others still, who drive off by now, or be over the line of a light.
+        if (R.Stage == FWayRound::Passes && !Swat(V)) TakeCare(V, 4.);
         R.Stage = FWayRound::Waits;
         R.StoodSince = -1.;
         R.RestUntil = Now + Rest;
@@ -153,7 +167,8 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
         const APalmVehicle* const By = Mine->By.Get();
         if (!By || Mine->Pace < 150.f || Want > 60.f || FMath::Abs(V.Speed) > 60.f || By->Road.Velocity.Size2D() > 60. || Now < R.StoodSince) { R.StoodSince = -1.; return false; }
         if (R.StoodSince < 0.) R.StoodSince = Now;
-        if (Now - R.StoodSince < (By->IsInTraffic() ? 2.2 : 1.2) || (Now < R.RestUntil && R.RestUntil < Now + 20.)) return false;
+        // Whoever waits at a light does so for a while; anybody else in the traffic may drive on in a moment.
+        if (Now - R.StoodSince < (By->IsInTraffic() ? AtRed(*By) ? .5 : 2.2 : 1.2) || (Now < R.RestUntil && R.RestUntil < Now + 20.)) return false;
 
         // The street's own direction, not that of the car, which may stand askew by now.
         R.Way = Fwd;
@@ -173,7 +188,17 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
             Others.Add(One);
             if (W == By) Row = One;
         }
-        const double Near = Row.At - Row.Long, Far = Row.At + Row.Long, Past = Far + 2. * Me.Half.X + 150.;
+        // Who stands before that one in the same row, as at a light, is passed with it: between them there is no room to come back.
+        const double Near = Row.At - Row.Long;
+        double Far = Row.At + Row.Long;
+        int32 Many = 1;
+        for (bool bMore = true; bMore && Many < 9;)
+        {
+            bMore = false;
+            for (const FOther& One : Others)
+                if (FMath::Abs(One.Goes) < 100. && FMath::Abs(One.Aside - Row.Aside) < 160. && One.At > Row.At && One.At - One.Long < Far + 700. && One.At + One.Long > Far + 1.) { Far = One.At + One.Long; ++Many; bMore = true; }
+        }
+        const double Past = Far + 2. * Me.Half.X + 150., Clear = FMath::Max(4000., Past + 2000.);      // so far nobody may come
         struct FGap { double Aside, Cost; };
         TArray<FGap, TInlineAllocator<32>> Gaps;
         for (const FOther& One : Others)
@@ -189,7 +214,7 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
                     const double From = W.At - W.Long, To = W.At + W.Long;
                     const bool bOnLine = FMath::Abs(W.Aside - S) < Me.Half.Y + W.Wide + 30.;
                     if (W.Goes > 250. && From > Far) continue;              // it drives on before us
-                    if (W.Goes < -150. && To > 0. && From < 4000. && bOnLine) bFree = false;        // it comes
+                    if (W.Goes < -150. && To > 0. && From < Clear && bOnLine) bFree = false;        // it comes
                     if (bOnLine && To > Near - Me.Half.X && From < Past) bFree = false;
                     // What stands between here and that line, before the car we go round.
                     if (To > -Me.Half.X * .5 && From < Near - 20. && W.Aside + W.Wide > FMath::Min(0., S) - Me.Half.Y && W.Aside - W.Wide < FMath::Max(0., S) + Me.Half.Y
@@ -237,12 +262,13 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
         R.Since = R.StageSince = Now;
         R.HeldSince = -1.;
         R.Again = 0;
-        UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROUND begins unit=%s id=%s at=(%.0f,%.0f) round=%s room=%.0f aside=%.0f back=%.0f gaps=%d stood=%.1f t=%.2f"), *V.GetName(), *V.ModelId, Here.X, Here.Y, *By->GetName(),
-            Near - Me.Half.X, R.Line - (Here | R.Beside), R.Back, Gaps.Num(), Now - R.StoodSince, Now);
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICEROUND begins unit=%s id=%s at=(%.0f,%.0f) round=%s row=%d red=%d room=%.0f aside=%.0f back=%.0f gaps=%d stood=%.1f t=%.2f"), *V.GetName(), *V.ModelId, Here.X, Here.Y, *By->GetName(),
+            Many, AtRed(*By) ? 1 : 0, Near - Me.Half.X, R.Line - (Here | R.Beside), R.Back, Gaps.Num(), Now - R.StoodSince, Now);
     }
 
     const APalmVehicle* const Other = R.Round.Get();
     if (!Other || Now < R.Since || FVector::DistSquared2D(Other->GetActorLocation(), R.RoundAt) > FMath::Square(350.)) return Ends(TEXT("it-drove-off"), 0.);
+    if (FVector::DistSquared2D(Here, R.BackFrom) > FMath::Square(R.Far - R.Near + 4000.)) return Ends(TEXT("elsewhere"), 0.);      // somebody has put it there
     if (Now - R.Since > 18.) return Ends(TEXT("too-long"), 4.);
     if (Mine->Pace < 60.f && Now - R.Since > .5) return Ends(TEXT("no-need"), 0.);
 

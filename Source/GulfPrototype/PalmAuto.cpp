@@ -39,8 +39,8 @@ TAutoConsoleVariable<int32> CVarStreet(TEXT("palm.Auto.Street"), 1, TEXT("1 = he
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Auto.Say"), 1, TEXT("1 = a line on the screen says what he has in mind while he plays by himself. 0 = none."));
 TAutoConsoleVariable<float> CVarLooks(TEXT("palm.Auto.Looks"), .2f, TEXT("Seconds between two looks for a way round what stands before his car; at once if that, his car or the lane is another. 0 = he looks in every frame, as before."));
 TAutoConsoleVariable<int32> CVarManners(TEXT("palm.Auto.Manners"), 1, TEXT("1 = he hears out the driver he has run into, is slower with the horn in a row of cars, turns round only where the other half is free, and takes a parked car rather than one out of the traffic. 0 = as before."));
-TAutoConsoleVariable<int32> CVarGlance(TEXT("palm.Auto.Glance"), 1, TEXT("1 = as he walks along he looks about him now and then, as a player does. 0 = always straight on, as before."));
-TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Auto.Room"), 1, TEXT("1 = the faster the car before him goes, the more room he leaves it. 0 = he drives close up behind it, as before."));
+TAutoConsoleVariable<int32> CVarGlance(TEXT("palm.Auto.Glance"), 1, TEXT("1 = as he walks along, and at the wheel at a light or on a quiet stretch, he looks about him now and then, as a player does. 0 = always straight on, as before."));
+TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Auto.Room"), 1, TEXT("1 = the faster the car before him goes, the more room he leaves it, and right behind one he does not begin to race. 0 = he drives close up behind it, as before."));
 TAutoConsoleVariable<int32> CVarStill(TEXT("palm.Auto.Still"), 1, TEXT("1 = in his corner he keeps still while a policeman goes by who cannot see him. 0 = he runs on as soon as one is six metres off, as before."));
 TAutoConsoleVariable<int32> CVarHours(TEXT("palm.Auto.Hours"), 1, TEXT("1 = he goes to see the sunset only while the sun goes down, and in the rain he rather drives. 0 = he does not look at the clock or the sky, as before."));
 TAutoConsoleVariable<int32> CVarLively(TEXT("palm.Auto.Lively"), 1, TEXT("1 = shorter drives, something on foot between them, rather what is near, and a stop for a picture on a long way. 0 = as before."));
@@ -410,14 +410,14 @@ bool UPalmAuto::SomeWay(const FVector& From, FVector& OutEnd) const
 FVector2D UPalmAuto::Glance(double Goes, double Far)
 {
     const FVector P = Hero->GetActorLocation();
-    if (CVarGlance.GetValueOnGameThread() == 0 || Hero->GetWantedLevel() > 0 || Far < 700. || BendTo != 0.f || Clock < StepAsideUntil || PalmBeachTraffic::OnCarriageway(P.X, P.Y))
+    if (CVarGlance.GetValueOnGameThread() == 0 || Hero->GetWantedLevel() > 0 || BendTo != 0.f || Clock < StepAsideUntil || PalmBeachTraffic::OnCarriageway(P.X, P.Y))
     {
         GlanceEnds = 0.;
         GlanceAt = FMath::Max(GlanceAt, Clock + 2.5);
         return FVector2D::ZeroVector;
     }
     if (Clock < GlanceEnds) return GlanceTo;
-    if (Clock < GlanceAt) return FVector2D::ZeroVector;
+    if (Clock < GlanceAt || Far < 700.) return FVector2D::ZeroVector;        // not just before a corner; but what he has begun he does not break off there
     GlanceAt = Clock + 3.;
     const FCollisionQueryParams Query(NAME_None, false, Hero);
     const FVector Eye = P + FVector(0., 0., 60.);

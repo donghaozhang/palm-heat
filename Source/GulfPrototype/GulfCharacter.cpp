@@ -5,6 +5,7 @@
 #include "Misc/Paths.h"
 #include "PalmWantedNow.h"
 #include "PalmAction.h"
+#include "PalmClips.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMap.h"
 
@@ -1373,7 +1374,9 @@ void AGulfCharacter::WantedNowShot(int32 Least)
 
     if (Least<=0 || IsDead() || !IsPlayerControlled()) return;
     Heat=FMath::Max(Heat,Thresholds[FMath::Min(Least,int32(UE_ARRAY_COUNT(Thresholds)))-1]);
+    const int32 Was=WantedLevel;
     for(int32 I=0; I<UE_ARRAY_COUNT(Thresholds); ++I) if(Heat>=Thresholds[I]) WantedLevel=I+1;
+    if (WantedLevel>FMath::Max(Was,1)) PalmClips::Mark(TEXT("chase"),12.f);
     WitnessedByPolice();
 }
 void AGulfCharacter::WantedNowSaid(const TCHAR* Weapon, int32 Was, float Had) const
@@ -1389,7 +1392,9 @@ void AGulfCharacter::ReportCrime(float Amount)
 
     if (IsDead() || Amount<=0) return;
     Heat=FMath::Min(350.f,Heat+Amount);
+    const int32 Was=WantedLevel;
     for(int32 I=0; I<UE_ARRAY_COUNT(Thresholds); ++I) if(Heat>=Thresholds[I]) WantedLevel=I+1;
+    if (WantedLevel>FMath::Max(Was,1)) PalmClips::Mark(TEXT("chase"),12.f);        // from two stars on: they come out of their cars
     WitnessedByPolice();
 }
 float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AController* Source,AActor* Causer)
@@ -1411,6 +1416,7 @@ float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AControl
         }
         DeathEnds=GetWorld()->GetTimeSeconds()+4.2;
         Feedback(TEXT("Blacked out"),4.2f);
+        PalmClips::Mark(TEXT("down"),4.f);
     }
     else
     {
@@ -1440,7 +1446,12 @@ float AGulfCharacter::HurtShown(FVector& From) const
     const double Age=GetWorld()->GetTimeSeconds()-HurtAt;
     return Age>=0. && Age<.8 ? HurtDeep*FMath::Square(1.f-float(Age/.8)) : 0.f;
 }
-void AGulfCharacter::Arrest() { if (!IsDead() && WantedLevel>0 && IsPlayerControlled()) Respawn(true); }
+void AGulfCharacter::Arrest()
+{
+    if (IsDead() || WantedLevel<=0 || !IsPlayerControlled()) return;
+    PalmClips::Mark(TEXT("arrest"),2.f);
+    Respawn(true);
+}
 void AGulfCharacter::Respawn(bool bAtPolice)
 {
     EndBoardWalk(TEXT("respawn"));

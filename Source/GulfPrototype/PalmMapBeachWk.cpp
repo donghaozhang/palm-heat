@@ -3,6 +3,7 @@
 #include "PalmAction.h"
 #include "PalmCityState.h"
 #include "PalmCrowd.h"
+#include "PalmFear.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmVehicle.h"
@@ -737,12 +738,13 @@ void Follow(UWorld* World)
 
         struct FOffer { double Far; const FBeat* Beat; };
         TArray<FOffer> Offers;
+        const FVector* const Bang = UPalmFear::IsOn() && PalmCity::QuietFor(World) < 12. ? &PalmCity::Now(World).BangWhere : nullptr;       // nobody strolls up to where shots fall
         const bool bSandToo = bClose && !bNight && Who->Role == EPalmRole::Resident && CVarWalkBeach.GetValueOnGameThread() != 0;
         const auto Look = [&](const FBeat& B)
         {
             const double Far = FVector::DistSquared2D(B.P, Round);
             const bool bHis = bBack ? B.Kind == Sand : !(bNight && B.Kind == Sand) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role) || (bSandToo && B.Kind == Sand && Far < FMath::Square(5500.)));
-            if (bHis && Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(Nearest)) Offers.Add({Far, &B});
+            if (bHis && Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(Nearest) && !(Bang && FVector::DistSquared2D(B.P, *Bang) < FMath::Square(6500.))) Offers.Add({Far, &B});
         };
         for (const FBeat& B : Beats()) Look(B);
         for (const FBeat& B : GMoreBeats) Look(B);

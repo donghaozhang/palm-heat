@@ -23,6 +23,9 @@ public:
     /** The stick for this frame: right, forward. bHaste: somebody is after him. bStand: somebody gets in or out, or he does. */
     FVector2D Step(const APalmVehicle& Car, float DeltaSeconds, bool bHaste, bool bStand, bool& bOutHorn);
 
+    /** With somebody after him he takes the emptier streets, goes over the kerb and pushes his way out when he is hemmed in. False: he drives as ever. */
+    bool bBold = true;
+
     bool IsThere(const APalmVehicle& Car) const;
     /** The car does not get on, whatever he tried. */
     bool GivesUp() const { return Fails >= 5; }
@@ -74,6 +77,11 @@ private:
     FVector2D BackFrom = FVector2D::ZeroVector;
     double BackLong = 0.;
     int32 Fails = 0, Turned = 0;
+    bool bHurries = false;                  // somebody is after him, and bBold
+    const UWorld* HisWorld = nullptr;       // of the car he drives, for as long as a Step lasts
+    double ShovesUntil = -1.;               // he pushes his way out until then
+    float ShoveSide = 1.f, ShoveWas = 0.f;  // to the right, or to the left; the last time
+    int32 Shoves = 0;
     FAhead Seen;                            // for the log
     double Wants = 0.;
 
@@ -89,11 +97,13 @@ private:
     FVector2D Side(int32 I) const;
     FAhead Ahead(const APalmVehicle& Car, double Beside, double Within, double Speed, bool bMoves) const;
     bool Behind(const APalmVehicle& Car, double Within) const;
+    /** A wall, a post or a fence past the front corner on that side: nothing that gives way. */
+    bool IsWall(const APalmVehicle& Car, double Hand) const;
     bool IsLeftFree(const APalmVehicle& Car, double Beside, double Long, double Lasts) const;
     bool HasRoomBefore(const APalmVehicle& Car, const APalmVehicle& Slow) const;
     bool IsStraight(double Long) const;
     /** The wheels stay on the road, so far to the side and for so long a way. */
-    bool IsRoad(const APalmVehicle& Car, double Beside, double Long) const;
+    bool IsRoad(const APalmVehicle& Car, double Beside, double Long, double Over = 25.) const;
     /** From here to where the lane ends before the crossing; negative in the bend that leads into it. */
     double ToCrossing(const APalmVehicle& Car) const;
     /** Somebody has the crossing before him, and drives across his line before he is through. */

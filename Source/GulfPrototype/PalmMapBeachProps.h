@@ -85,6 +85,7 @@ private:
     int32 GiveWay(const FHitResult& Hit, const FVector& Velocity, float ClosingSpeedCm, AActor* Vehicle);
 
     TMap<FName, int32> ByMesh;
+    TSet<FName> Asked;          // shapes the table does not name, and that were looked at
     TArray<FPiece> Pieces;
     int32 PiecesLevels = -1, PiecesActors = -1;
     TMap<TWeakObjectPtr<AStaticMeshActor>, FOut> OutOfPlace;

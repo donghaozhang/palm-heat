@@ -13,11 +13,23 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
+int32 GPadRumble = 1;
+FAutoConsoleVariableRef CVarPadRumble(TEXT("palm.PadRumble"), GPadRumble, TEXT("1 = the gamepad thuds with a crash and a blast and rattles along a wall; 0 = it lies still, as before."), ECVF_Default);
+
+/** The two heavy motors are the thud, the two light ones the rattle. */
+void ShakePad(APlayerController* PC, float Thud, float ThudFor, float Rattle, float RattleFor)
+{
+    if (!GPadRumble || !PC || !PC->IsLocalController()) return;
+    if (Thud > .02f) PC->PlayDynamicForceFeedback(FMath::Min(Thud, 1.f), ThudFor, true, false, true, false);
+    if (Rattle > .02f) PC->PlayDynamicForceFeedback(FMath::Min(Rattle, 1.f), RattleFor, false, true, false, true);
+}
+
 /** What a material is made of, by the first word of its name that tells. nullptr: none does. */
 const EPalmGround* Tells(const UMaterialInterface* Of)
 {
@@ -269,6 +281,8 @@ void UPalmImpactFeedback::Blast(const FVector& Where, const FHitResult* On)
     {
         const FVector Away = Cam->GetCameraLocation() - Where;
         UPalmCrashCameraModifier::Jolt(*Cam, Away.GetSafeNormal(), FMath::Clamp(1.f - float(Away.Size()) / 2500.f, 0.f, 1.f));
+        const float Shove = FMath::Square(FMath::Clamp(1.f - float(Away.Size()) / 3000.f, 0.f, 1.f));
+        ShakePad(Cam->GetOwningPlayerController(), Shove, .28f + .3f * Shove, .7f * Shove, .7f);
     }
 
     FHitResult Below;
@@ -340,8 +354,10 @@ void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal,
     if (SlideSpeed > 260.f && SlideSpeed > NormalSpeed * 1.3f)
         UPalmSound::Play(this, TEXT("car_scrape"), Where, FMath::Clamp(SlideSpeed / 1450.f, .13f, .53f), Pitch);
     if (bGlassBroke) PropBreak(Where, Normal, FMath::Max(420.f,NormalSpeed), EPalmDebrisSurface::Glass);
-    if (NormalSpeed < 370.f) return;
     auto* PC = Cast<APlayerController>(Driver);
+    const float Blow = FMath::Clamp((NormalSpeed - 120.f) / 1450.f, 0.f, 1.f), Slide = FMath::Clamp((SlideSpeed - 240.f) / 1500.f, 0.f, 1.f);
+    ShakePad(PC, Blow > 0.f ? .25f + .75f * Blow : 0.f, .1f + .26f * Blow, FMath::Max(.75f * Blow, .2f + .4f * Slide) * (Blow + Slide > 0.f ? 1.f : 0.f), .16f + .3f * FMath::Max(Blow, Slide));
+    if (NormalSpeed < 370.f) return;
     auto* Cam = PC && PC->IsLocalController() ? PC->PlayerCameraManager.Get() : nullptr;
     if (Cam) UPalmCrashCameraModifier::Jolt(*Cam, Normal, FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
 }

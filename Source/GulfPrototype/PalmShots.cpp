@@ -46,21 +46,22 @@ FVector Place(const FShot& Shot, const FVector& Base, double Yaw, double Part)
 FVector Speed(const APalmVehicle& Car) { return Car.GetActorForwardVector() * Car.GetSignedSpeed(); }
 
 // Is there room, and does it see him, in so many seconds? What drives now will not be there by then, but those who drive with him still will be round him.
-bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVector& Eye, const FVector& Heart, float Ball, const FVector& Going, double In, int32& Rays)
+bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVector& Eye, const FVector& Heart, float Ball, const FVector& Going, double In, int32& Rays, FString& By)
 {
+    const auto Blames = [&By](const AActor* It) { if (By.IsEmpty()) By = GetNameSafe(It); return false; };
     Rays -= 2;
     const bool bFlow = CVarFlow.GetValueOnGameThread() != 0;
     const FCollisionShape Its = FCollisionShape::MakeSphere(Ball);
     if (World.OverlapBlockingTestByChannel(Eye, FQuat::Identity, ECC_Visibility, Its, Query))
     {
-        if (!bFlow) return false;
+        if (!bFlow) return Blames(nullptr);
         --Rays;
         TArray<FOverlapResult> Found;
         World.OverlapMultiByChannel(Found, Eye, FQuat::Identity, ECC_Visibility, Its, Query);
         for (const FOverlapResult& Each : Found)
         {
             const APalmVehicle* const Car = Each.bBlockingHit ? Cast<APalmVehicle>(Each.GetActor()) : nullptr;
-            if (Each.bBlockingHit && (!Car || Speed(*Car).SizeSquared2D() < 1.e4)) return false;
+            if (Each.bBlockingHit && (!Car || Speed(*Car).SizeSquared2D() < 1.e4)) return Blames(Each.GetActor());
         }
     }
     FHitResult Hit;
@@ -71,7 +72,7 @@ bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVecto
         if (Look) --Rays;
         if (!World.LineTraceSingleByChannel(Hit, Eye, Heart, ECC_Visibility, Beyond) || Cast<ACharacter>(Hit.GetActor())) { bFree = true; break; }
         const APalmVehicle* const Car = bFlow ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
-        if (!Car || Speed(*Car).SizeSquared2D() < 1.e4) return false;
+        if (!Car || Speed(*Car).SizeSquared2D() < 1.e4) return Blames(Hit.GetActor());
         Beyond.AddIgnoredActor(Car);
     }
     if (!bFree || !bFlow || Going.SizeSquared2D() < 1.e4) return bFree;
@@ -79,7 +80,7 @@ bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVecto
     const FVector Back = Going * In;        // the same picture as it would be now, for those who go along with him
     if (!World.LineTraceSingleByChannel(Hit, Eye - Back, Heart - Back, ECC_Visibility, Query)) return true;
     const APalmVehicle* const Beside = Cast<APalmVehicle>(Hit.GetActor());
-    return !Beside || FVector::DistSquared2D(Speed(*Beside), Going) > FMath::Square(FMath::Max(250., Going.Size2D() * .4));
+    return !Beside || FVector::DistSquared2D(Speed(*Beside), Going) > FMath::Square(FMath::Max(250., Going.Size2D() * .4)) || Blames(Beside);
 }
 
 // So wide that he fills his part of the picture.
@@ -176,7 +177,12 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
         bCar ? Add(EKind::Orbit, FVector(820., Begins, 130.), FVector(820., Begins + 70. * Hand, 110.), 46.f, 46.f, .004f, .15f, 5.5f)
              : Add(EKind::Orbit, FVector(330., Begins, 40.), FVector(330., Begins + 80. * Hand, 45.), 46.f, 46.f, .005f, .15f, 5.5f);
     }
-    if (Wanted(EKind::Drone) && !Him.bChased && (Only == EKind::Drone || FMath::FRand() < .4f))
+    // Twice there was no place: from high up, where hardly anything is in the way.
+    const bool bHigh = Before.Misses >= 2 && Only == EKind::Count && CVarFlow.GetValueOnGameThread() != 0;
+    if (bHigh) for (const double Side : {Hand, -Hand})
+        bCar ? Add(EKind::Crane, FVector(-750., 250. * Side, 500.), FVector(-1050., 380. * Side, 820.), 56.f, 50.f, 0.f, .1f, 6.f)
+             : Add(EKind::Crane, FVector(-450., 160. * Side, 420.), FVector(-700., 240. * Side, 650.), 56.f, 50.f, 0.f, .1f, 6.f);
+    if (Wanted(EKind::Drone) && ((!Him.bChased && (Only == EKind::Drone || FMath::FRand() < .4f)) || bHigh))
         bCar ? Add(EKind::Drone, FVector(-3800., 500. * Hand, 2600.), FVector(-900., 200. * Hand, 420.), 60.f, 52.f, 0.f, .05f, 6.5f)
              : Add(EKind::Drone, FVector(-2600., 400. * Hand, 1900.), FVector(-500., 120. * Hand, 260.), 60.f, 52.f, 0.f, .05f, 6.5f);
 
@@ -225,7 +231,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             const FVector Way = Him.Going.GetSafeNormal2D();
             const double Speed = Him.Going.Size2D(), Until = Shot.bWorld && Speed > 1. ? FMath::Clamp(FVector::DotProduct(Shot.From - Then, Way) / Speed, 0., double(Shot.Seconds)) : double(Shot.Seconds);
             const FVector Base = Then + Him.Going * Until * Part, Eye = Place(Shot, Base, Him.Yaw, Part);
-            if (Clear(World, Query, Eye, Base + Up, Shot.bWorld ? 40.f : 25.f, Him.Going, Plan.Lead + Until * Part, Rays)) continue;
+            if (Clear(World, Query, Eye, Base + Up, Shot.bWorld ? 40.f : 25.f, Him.Going, Plan.Lead + Until * Part, Rays, Plan.By)) continue;
             if (++Plan.Blocked > 1 || Plan.Sample == 2) Next();         // it must at least begin well
             continue;
         }

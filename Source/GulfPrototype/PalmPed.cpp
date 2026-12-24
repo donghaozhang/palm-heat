@@ -159,6 +159,12 @@ void APalmPed::Speak(AGulfCharacter* Hero,bool bFriendly)
 
 void APalmPed::TurnToSpeaker(float DeltaSeconds)
 {
+    if (ReplyState == EReplyState::None && FacesFor > 0.f && Phase > 0.f && !bChasing)
+    {
+        FacesFor -= DeltaSeconds;
+        const FVector Way = (Faces - GetActorLocation()).GetSafeNormal2D();
+        if (!Way.IsNearlyZero()) SetActorRotation(FRotator(0.f, FMath::FixedTurn(GetActorRotation().Yaw, Way.Rotation().Yaw, 210.f * DeltaSeconds), 0.f));
+    }
     if (ReplyState == EReplyState::None || !Player.IsValid()) return;
     const FVector Heading = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
     if (!Heading.IsNearlyZero())

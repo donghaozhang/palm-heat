@@ -15,6 +15,8 @@
 #include "HAL/PlatformTime.h"
 #include "IMetalDynamicRHI.h"
 #include "ISubmixBufferListener.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
@@ -184,6 +186,19 @@ private:
 
 class FFilm;
 
+/** Where the pictures get their names on the graphics side. It stays for as long as the game does: the engine lets go of a film's last pictures only when
+ *  the graphics processor is through with them, some time after the film itself is gone, and each of them then reports to the cache it came from. */
+static CVMetalTextureCacheRef PictureCache()
+{
+    static const CVMetalTextureCacheRef Cache = []
+    {
+        CVMetalTextureCacheRef Made = nullptr;
+        const CVReturn Status = CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice(), nullptr, &Made);
+        return Status == kCVReturnSuccess ? Made : nullptr;
+    }();
+    return Cache;
+}
+
 /** Hears what the loudspeakers get. The sound engine may hold on to it a little longer than the film lasts. */
 class FEar final : public ISubmixBufferListener
 {
@@ -231,12 +246,11 @@ public:
         dispatch_sync(Line, ^{});
         if (Session) VTCompressionSessionCompleteFrames(Session, kCMTimeInvalid);
         Close();
-        dispatch_sync(Line, ^{ for (FPiece& Each : Kept) CFRelease(Each.Sample); Kept.Reset(); });
+        dispatch_sync(Line, ^{ Forget(); });
         dispatch_sync(Files, ^{});
         if (Session) { VTCompressionSessionInvalidate(Session); CFRelease(Session); }
         for (TUniquePtr<FSheet>& Sheet : Sheets) { Sheet->Texture.SafeRelease(); Sheet->Fence.SafeRelease(); if (Sheet->Pixels) CVPixelBufferRelease(Sheet->Pixels); }
         FlushRenderingCommands();
-        if (Cache) CFRelease(Cache);
         if (SoundKind) CFRelease(SoundKind);
         dispatch_release(Files);
         dispatch_release(Line);
@@ -257,8 +271,15 @@ public:
         if (!bOpen) return;
         bOpen = false;
         dispatch_async(Line, ^{
+            if (!bWriting)                                  // there was nothing yet to begin it with
+            {
+                FPalmFilmDone None;
+                None.Path = Wanted;
+                Wanted.Reset();
+                Done.Enqueue(MoveTemp(None));
+                return;
+            }
             Wanted.Reset();
-            if (!bWriting) { --Pending; return; }           // there was nothing yet to begin it with
             bWriting = false;
             dispatch_async(Files, ^{ @autoreleasepool { Done.Enqueue(File.Finish()); } });
         });
@@ -266,6 +287,11 @@ public:
 
     virtual bool IsOpen() const override { return bOpen; }
     virtual bool IsBusy() const override { return Pending.load() > 0; }
+    virtual void Rest(bool bOn) override
+    {
+        if (bRests.exchange(bOn) == bOn || bOn) return;
+        dispatch_async(Line, ^{ Forget(); });               // what comes now does not join on to what was before
+    }
     virtual bool Finished(FPalmFilmDone& Out) override
     {
         if (!Done.Dequeue(Out)) return false;
@@ -283,6 +309,7 @@ public:
     void Hear(const float* Samples, int32 Frames, int32 Channels, int32 Rate)
     {
         if (Frames <= 0 || Channels <= 0) return;
+        if (bRests) { SoundAt = 0; return; }
         if (!SoundKind || Rate != SoundRate)
         {
             if (SoundKind) CFRelease(SoundKind);
@@ -292,18 +319,27 @@ public:
             How.mBytesPerPacket = How.mBytesPerFrame = 2 * sizeof(float); How.mFramesPerPacket = 1; How.mChannelsPerFrame = 2; How.mBitsPerChannel = 32;
             if (CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &How, 0, nullptr, 0, nullptr, nullptr, &SoundKind) != noErr) { SoundKind = nullptr; return; }
         }
-        // One block follows the other to the sample. Only when they no longer fit the clock at all do they begin anew.
-        const double Now = FPlatformTime::Seconds() - Zero;
-        const int64 Due = FMath::RoundToInt64(Now * Rate) - Frames;
-        if (!SoundAt || FMath::Abs(Due - SoundAt) > Rate / 8) SoundAt = Due;
+        // One block follows the other to the sample; the file knows of no gaps. Where the sound engine left some out there is silence,
+        // or all that follows would come too early. Without a loudspeaker it makes the blocks of a whole frame at once.
+        static const bool bAtOnce = FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio"));
+        const int64 Due = FMath::RoundToInt64((FPlatformTime::Seconds() - Zero) * Rate) - Frames;
+        if (!SoundAt) SoundAt = Due;
+        else if (Due - SoundAt > (bAtOnce ? Rate : Rate / 8)) Put(nullptr, int32(FMath::Min<int64>(Due - SoundAt, int64(Rate) * 10)), Channels, Rate);
+        Put(Samples, Frames, Channels, Rate);
+    }
 
+private:
+    /** So much more sound; without samples, silence. */
+    void Put(const float* Samples, int32 Frames, int32 Channels, int32 Rate)
+    {
         const size_t Length = size_t(Frames) * 2 * sizeof(float);
         CMBlockBufferRef Block = nullptr;
         if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, nullptr, Length, kCFAllocatorDefault, nullptr, 0, Length, kCMBlockBufferAssureMemoryNowFlag, &Block) != noErr) return;
         char* Raw = nullptr;
         CMBlockBufferGetDataPointer(Block, 0, nullptr, nullptr, &Raw);
         float* To = reinterpret_cast<float*>(Raw);
-        for (int32 At = 0; At < Frames; ++At, Samples += Channels, To += 2)
+        if (!Samples) FMemory::Memzero(To, Length);
+        else for (int32 At = 0; At < Frames; ++At, Samples += Channels, To += 2)
         {
             const float Centre = Channels > 2 ? .7f * Samples[2] : 0.f;
             To[0] = FMath::Clamp(Samples[0] + Centre, -1.f, 1.f);
@@ -319,7 +355,6 @@ public:
         dispatch_async(Line, ^{ Hold({ Sample, When, true, false }); });
     }
 
-private:
     // ---- the render thread
 
     void Show(SWindow& Shown, ISlateViewportProvider& Provider)
@@ -342,7 +377,7 @@ private:
             return;
         }
         if (Stage == EStage::Made) Stage = Wrap() ? EStage::Runs : EStage::Broken;
-        if (Stage != EStage::Runs) return;
+        if (Stage != EStage::Runs || bRests) return;
 
         Next = FMath::Max(Next + Step, Now + .5 * Step);
         const TUniquePtr<FSheet>* Free = Sheets.FindByPredicate([](const TUniquePtr<FSheet>& Each) { return Each->State == FSheet::Blank; });
@@ -396,11 +431,31 @@ private:
             for (const TUniquePtr<FSheet>& Each : Sheets) if (Each->State == FSheet::Drawn && (!First || Each->When < First->When)) First = Each.Get();
             if (!First || !First->Fence->Poll()) return;
             First->State = FSheet::Coding;
-            dispatch_async(Line, ^{
+            dispatch_async(Line, ^{ @autoreleasepool {
                 const CMTime When = CMTimeMake(FMath::RoundToInt64((First->When - Zero) * Ticks), Ticks);
-                if (VTCompressionSessionEncodeFrame(Session, First->Pixels, When, kCMTimeInvalid, nullptr, First, nullptr) != noErr) First->State = FSheet::Blank;
-            });
+                NSDictionary* const How = IsCut(First->Pixels) ? @{ (id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES } : nil;
+                if (VTCompressionSessionEncodeFrame(Session, First->Pixels, When, kCMTimeInvalid, (CFDictionaryRef)How, First, nullptr) != noErr) First->State = FSheet::Blank;
+            } });
         }
+    }
+
+    /** Another picture altogether than the one before: it is kept whole, a film can be cut there. On the line. */
+    bool IsCut(CVPixelBufferRef Pixels)
+    {
+        if (CVPixelBufferLockBaseAddress(Pixels, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return false;
+        const uint8* const Base = static_cast<const uint8*>(CVPixelBufferGetBaseAddress(Pixels));
+        const SIZE_T Row = CVPixelBufferGetBytesPerRow(Pixels);
+        int32 Sum = 0;
+        for (int32 At = 0; Base && At < DotsWide * DotsHigh; ++At)
+        {
+            const int32 X = (2 * (At % DotsWide) + 1) * Wide / (2 * DotsWide), Y = (2 * (At / DotsWide) + 1) * High / (2 * DotsHigh);
+            const uint8* const Dot = Base + Y * Row + X * 4;
+            const int32 Light = (Dot[0] + 5 * Dot[1] + 2 * Dot[2]) / 8;
+            Sum += FMath::Abs(Light - Dots[At]);
+            Dots[At] = uint8(Light);
+        }
+        CVPixelBufferUnlockBaseAddress(Pixels, kCVPixelBufferLock_ReadOnly);
+        return Sum > 22 * DotsWide * DotsHigh;          // a drive through the streets stays below 20, a cut is above 30
     }
 
     /** The encoder's memory, as something the engine can draw on. */
@@ -412,7 +467,7 @@ private:
             for (const TUniquePtr<FSheet>& Sheet : Sheets)
             {
                 CVMetalTextureRef Made = nullptr;
-                if (CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, Cache, Sheet->Pixels, (CFDictionaryRef)Use, MTLPixelFormatBGRA8Unorm, Wide, High, 0, &Made) != kCVReturnSuccess || !Made)
+                if (CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, PictureCache(), Sheet->Pixels, (CFDictionaryRef)Use, MTLPixelFormatBGRA8Unorm, Wide, High, 0, &Made) != kCVReturnSuccess || !Made)
                 {
                     UE_LOG(LogPalmFilm, Warning, TEXT("PALM_FILM no picture to draw on, %dx%d"), Wide, High);
                     return false;
@@ -437,8 +492,7 @@ private:
             CVBufferSetAttachment(Sheet->Pixels, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
             CVBufferSetAttachment(Sheet->Pixels, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
         }
-        id<MTLDevice> Device = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
-        if (CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, Device, nullptr, &Cache) != kCVReturnSuccess) return false;
+        if (!PictureCache()) return false;
 
         const OSStatus Status = VTCompressionSessionCreate(kCFAllocatorDefault, Wide, High, kCMVideoCodecType_H264, nullptr, nullptr, nullptr, &FFilm::Coded, this, &Session);
         if (Status != noErr)
@@ -482,7 +536,12 @@ private:
         Bytes += CMSampleBufferGetTotalSampleSize(Piece.Sample);
         if (bWriting) Give({ Piece });
         else if (!Wanted.IsEmpty() && Piece.bKey) Serve();
-        if (Piece.bSound) return;
+        if (Piece.bSound)
+        {
+            if (Piece.When - LastPicture > Look.Keep) Forget();         // the window is hidden: sound alone makes no film
+            return;
+        }
+        LastPicture = Piece.When;
 
         // Out go the oldest, as far as a key picture: nothing before the first of those could be shown.
         int32 First = 0;
@@ -491,6 +550,15 @@ private:
         if (First) Kept.RemoveAt(0, First, EAllowShrinking::No);
         HeldBytes = double(Bytes);
         HeldSeconds = float(Piece.When - Kept[0].When);
+    }
+
+    void Forget()
+    {
+        for (const FPiece& Each : Kept) CFRelease(Each.Sample);
+        Kept.Reset();
+        Bytes = 0;
+        HeldBytes = 0.;
+        HeldSeconds = 0.f;
     }
 
     /** Begins the file that was asked for, once there is a key picture to begin it with. */
@@ -502,7 +570,7 @@ private:
         TArray<FPiece> Pieces(Kept.GetData() + First, Kept.Num() - First);
         for (const FPiece& Each : Pieces) CFRetain(Each.Sample);
         const FString Path = Wanted;
-        const bool bWithSound = HeardLast.load() > FPlatformTime::Seconds() - 1.;
+        const bool bWithSound = HeardLast.load() > FPlatformTime::Seconds() - 1. || Pieces.ContainsByPredicate([](const FPiece& Each) { return Each.bSound; });
         Wanted.Reset();
         bWriting = true;
         dispatch_async(Files, ^{ @autoreleasepool { File.Start(Path, Pieces, bWithSound); } });
@@ -533,9 +601,9 @@ private:
     int32 Wide = 0, High = 0;
     double Next = 0.;
     TArray<TUniquePtr<FSheet>> Sheets;
-    CVMetalTextureCacheRef Cache = nullptr;
     VTCompressionSessionRef Session = nullptr;
     std::atomic<int32> Taken{0}, Missed{0};
+    std::atomic<bool> bRests{false};
 
     CMAudioFormatDescriptionRef SoundKind = nullptr;
     int32 SoundRate = 0;
@@ -545,9 +613,12 @@ private:
     dispatch_queue_t Line = nullptr, Files = nullptr;
     TArray<FPiece> Kept;                    // from here on only on the line
     int64 Bytes = 0;
+    double LastPicture = 0.;
     FString Wanted;
     double WantedFrom = 0.;
     bool bWriting = false;
+    static constexpr int32 DotsWide = 48, DotsHigh = 27;
+    uint8 Dots[DotsWide * DotsHigh] = {};   // how light the last picture was, here and there
     std::atomic<double> HeldBytes{0.};
     std::atomic<float> HeldSeconds{0.f};
 

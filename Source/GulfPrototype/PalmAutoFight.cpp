@@ -86,7 +86,7 @@ bool FPalmAutoFight::Take(const AGulfCharacter& Hero, double Clock)
         // The camera looks over his right shoulder: out to that side the bullets clear the car.
         const FVector Ahead = (Him - One.Duck).GetSafeNormal2D(), Right(-Ahead.Y, Ahead.X, 0.);
         double Cost = One.Score + (FVector::DotProduct(One.Peek - One.Duck, Right) < 0. ? 350. : 0.);
-        for (int32 I = 0; I < FMath::Min(4, Foes.Num()); ++I) if (Sees(Hero, One.Duck, Foes[I])) Cost += 500.;
+        for (int32 I = 0; I < FMath::Min(4, Foes.Num()); ++I) if (Sees(Hero, One.Duck - FVector(0., 0., 13.), Foes[I])) Cost += 500.;        // as he crouches there
         if (!Pick(Hero, One.Peek)) Cost += 700.;
         if (Cost < Least) { Least = Cost; Best = &One; }
     }

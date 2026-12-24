@@ -28,6 +28,9 @@ public:
     /** He looks at that for so long, as far as a neck turns. At may be null: then it is the place. */
     void Notice(APalmPed& Ped, const AActor* At, const FVector& There, float Seconds);
 
+    /** He has come to look at what happened, and stands there. */
+    bool IsOnlooker(const APalmPed& Ped) const { return Onlookers.ContainsByPredicate([&Ped](const FOnlooker& Each) { return Each.bThere && Each.Ped.Get() == &Ped; }); }
+
 private:
     struct FMood
     {

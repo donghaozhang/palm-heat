@@ -17,15 +17,19 @@ public:
 
     bool bStreet = true;            // he listens to the musicians and takes pictures, too
     bool bRaces = true;             // and now and then he wants to see what a car can do
+    bool bLively = true;            // rather what is near than what is far, not one drive after the other, and a stop on a long way
+    bool bClock = true;             // the sunset while the sun goes down, and in the rain rather in a car than on the beach
 
     /** What he feels like now. bTrouble: he may break the peace. */
     EPalmErrand Next(const AGulfCharacter& Hero, const FPalmAutoNet& Net, double Clock, bool bTrouble, double& OutScore) const;
     void Did(EPalmErrand What, double Clock);
+    /** The police were after him: that was trouble enough for a while. */
+    void Upset() { Calm = 0; }
 
     void Begin(EPalmErrand What, const AGulfCharacter& Hero, double Clock);
     FPalmAutoWish Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock);
     void Stuck(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock);
-    void Shift(double Seconds) { BeganAt += Seconds; ActAt += Seconds; }
+    void Shift(double Seconds) { BeganAt += Seconds; ActAt += Seconds; PauseAt += Seconds; }
 
     EStage At() const { return Stage; }
     EPalmErrand Which() const { return What; }
@@ -54,12 +58,14 @@ private:
         EPalmPose Pose = EPalmPose::None;                                       // while he stands
     };
 
-    EPalmErrand What = EPalmErrand::Beach, Before = EPalmErrand::Num;
+    EPalmErrand What = EPalmErrand::Beach, Before = EPalmErrand::Num, Earlier = EPalmErrand::Num;     // now; the last one; the one before that
     EStage Stage = EStage::Done;
     TArray<FAct, TInlineAllocator<8>> Acts;
     int32 Now = 0, Tries = 0, Calm = 0;
     bool bReady = false, bAsked = false, bTapped = false;
     double BeganAt = 0., ActAt = 0., Limit = 0.;
+    double PauseAt = 0., PauseEnds = 0., PauseYaw = 0.;     // on a long way he stops for a moment
+    int32 Pauses = 0;
     double Last[int32(EPalmErrand::Num)] = {-1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4, -1.e4};
     FPalmAutoWay Way;
     TWeakObjectPtr<const APalmPed> Whom;
@@ -69,5 +75,7 @@ private:
     bool Seaside(const AGulfCharacter& Hero, const FPalmAutoNet& Net);
     void GoTo(const AGulfCharacter& Hero, const FPalmAutoNet& Net, const FVector& Place);
     void Turn(double Clock);
+    /** He stands there for a moment, on his way to something else. */
+    bool Pause(const AGulfCharacter& Hero, double Left, double Clock);
     void Give(double Clock, const TCHAR* Why);
 };

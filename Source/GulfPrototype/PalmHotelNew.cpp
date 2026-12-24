@@ -1,6 +1,7 @@
 #include "PalmHotelNew.h"
 #include "PalmPackPaintTest.h"
 #include "PalmBlastFx.h"
+#include "PalmCityState.h"
 #include "Algo/Reverse.h"
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
@@ -1468,6 +1469,7 @@ void UPalmHotelNew::DropTheUnheld(double Now, const FVector& Hit)
 
     Heard.Fall(this, ToWorld.TransformPosition(Hit), Lost.Num(), bBig && !OpenToCars());
     UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_FALL pieces=%d lumps=%d falls=%d low=%.0f big=%d"), Lost.Num(), Centres.Num(), Falls.Num(), Low, bBig ? 1 : 0);
+    if (bBig) PalmCity::Happened(this, EPalmEvent::Collapse, ToWorld.TransformPosition(Hit));
 }
 
 FVector UPalmHotelNew::Rough(const FVector& P, const FPart& Part, ELayer Layer) const

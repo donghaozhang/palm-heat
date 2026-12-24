@@ -491,7 +491,8 @@ void UPalmCarGrenade::Prepare(APalmVehicle& T)
         for (int32 Slot = 0; Slot < Tris[W].Num(); ++Slot)
         {
             const FName Name(*FString::Printf(TEXT("S%d"), Slot));
-            Mesh->GetStaticMaterials().Add(FStaticMaterial(Src->GetStaticMaterials()[Slot].MaterialInterface, Name));
+            const FStaticMaterial& Own = Src->GetStaticMaterials()[Slot];
+            Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Own.MaterialInterface, Name)).UVChannelData = Own.UVChannelData;      // the packaged game does not measure it
             const TArray<int32>& Tri = Tris[W][Slot];
             if (Tri.Num() == 0) continue;
             const FPolygonGroupID Group = MD.CreatePolygonGroup();

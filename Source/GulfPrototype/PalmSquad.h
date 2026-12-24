@@ -67,11 +67,16 @@ public:
     bool Notices(APalmPed& Man, const AGulfCharacter& Hero, const FVector& Target, float Step);
     /** The same for a car: so many degrees to each side. */
     static bool InView(const FVector& From, const FVector& Ahead, const AGulfCharacter& Hero, const FVector& Target, double Wide);
+    /** One thought of an officer whom nobody has called. True: he has heard something and goes to look. */
+    bool Curious(APalmPed& Man);
     static bool SearchOn();                     // palm.Squad.Search
     static bool FearOn();                       // palm.Squad.Fear
 
     /** For a look at it: so many of the police stand before him, sixteen to twenty-four metres off, and he has so many stars. */
     void Try(int32 Number, int32 Stars, bool bSwat);
+    /** For a look at the search: nobody notices him for so long. */
+    void Lose(float Seconds);
+    bool IsBlind() const;
 
 private:
     struct FMan
@@ -107,6 +112,7 @@ private:
         bool bShy = false, bBacks = false;
     };
     struct FPlace { FVector At = FVector::ZeroVector; bool bChecked = false, bDone = false, bCar = false; };        // where he might be
+    struct FLook { TWeakObjectPtr<APalmPed> Ped; FVector Where, Spot; double Since = 0., There = -1.; };             // goes to see what the noise was
     struct FGrenade { TWeakObjectPtr<AActor> Who; FVector From; double Since; uint32 Told; };
     TArray<FMan> Men;
     TWeakObjectPtr<AGulfCharacter> Player;
@@ -123,10 +129,13 @@ private:
     int32 Frames = 0;
     bool bGivesUp = false, bSearched = false, bGuns = false, bGreeted = false;
     TArray<FPlace> Places;
+    double BlindUntil = -1.;
     FVector GoesTo = FVector::ZeroVector;       // which way he went when they last saw him
     double SearchedAt = 0.;
     int32 Rings = 0;                            // so often they have begun a wider round
     TArray<FGrenade> Grenades;
+    TArray<FLook> Lookers;
+    double LookedAt = 0.;
     uint32 Heard = 0;                           // of the events of the city
     bool bManFell = false;                      // since the last frame: he has left them before they look round for him
 
@@ -156,6 +165,7 @@ private:
     int32 PickPlace(const FMan& M) const;
     void Search(FMan& M, AGulfCharacter& Hero, double Now);
 
+    void ListenIdly(double Now);
     void Listen(AGulfCharacter& Hero, double Now);
     void Shy(FMan& M, double Seconds, double Now);
     bool Fears(FMan& M, AGulfCharacter& Hero, double Now);

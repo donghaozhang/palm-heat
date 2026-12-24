@@ -705,8 +705,8 @@ bool FPalmAutoDrive::GoRound(const APalmVehicle& Car)
 {
     if (!Way.IsValidIndex(Here) || !Cast<APalmVehicle>(Seen.Who.Get())) return false;
     const double Past = PastRow(Car, Seen.Room + Seen.Long + BoxOf(Car).X * 2. + 500.), Before = ToCrossing(Car);
-    // A row that reaches to the crossing leaves no room to get back in: then the other way.
-    if (Before > 0. && Past > Before ? !TurnRound(Car, true) : Beside(Car, Past, 5. + Past / 200.) == 0.) return false;
+    // A row that reaches to the crossing leaves no room to get back in: then the other way, unless his place is just ahead.
+    if (Before > 0. && Past > Before ? StopFar >= 0. || !TurnRound(Car, true) : Beside(Car, Past, 5. + Past / 200.) == 0.) return false;
     Shun = Of[Here];
     FedUpUntil = Clock + 14.;
     return true;

@@ -33,7 +33,7 @@ constexpr double Nearest = 700.;
 constexpr double Near1 = 320.;          // with one star they stand round him while one of them takes him
 constexpr float Patience = 3.5f;        // seconds he keeps a place at the least
 
-const TCHAR* const Duties[] = { TEXT("None"), TEXT("Run"), TEXT("Arrest"), TEXT("Hold"), TEXT("Move"), TEXT("Duck"), TEXT("Peek"), TEXT("Search"), TEXT("Look") };
+const TCHAR* const Duties[] = { TEXT("None"), TEXT("Run"), TEXT("Arrest"), TEXT("Hold"), TEXT("Move"), TEXT("Duck"), TEXT("Peek"), TEXT("Search"), TEXT("Look"), TEXT("Flee") };
 static_assert(UE_ARRAY_COUNT(Duties) == int32(EPalmDuty::Num), "One name for each duty");
 
 // Where they stand, in degrees from the middle of them. The last hundred and ten behind him nobody takes: his way out.
@@ -64,9 +64,12 @@ FAutoConsoleCommandWithWorldAndArgs CmdSquadTry(TEXT("palm.Squad.Try"), TEXT("pa
 #endif
 }
 
+bool UPalmSquad::IsOn() { return CVarSquad.GetValueOnGameThread() != 0; }
+float UPalmSquad::RunsAt(const APalmPed& Man) { return RunOf(Man); }
+
 UPalmSquad* UPalmSquad::Of(const UWorld* World)
 {
-    return World && CVarSquad.GetValueOnGameThread() != 0 ? World->GetSubsystem<UPalmSquad>() : nullptr;
+    return World && IsOn() ? World->GetSubsystem<UPalmSquad>() : nullptr;
 }
 
 void UPalmSquad::OnWorldBeginPlay(UWorld& World)
@@ -101,7 +104,7 @@ void UPalmSquad::Forget(int32 Index)
 {
     if (APalmPed* const Man = Men[Index].Ped.Get())
     {
-        if (Man->IsCrouched() || Men[Index].Duty == EPalmDuty::Duck)
+        if (Man->IsCrouched() || Men[Index].bShy || Men[Index].Duty == EPalmDuty::Duck || Men[Index].Duty == EPalmDuty::Flee)
         {
             Man->UnCrouch();
             Man->GetCharacterMovement()->UnCrouch(false);       // at once: whoever falls does so from his full height
@@ -123,7 +126,8 @@ void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
 {
     if (M.Duty == Duty) return;
     APalmPed& P = *M.Ped;
-    if (M.Duty == EPalmDuty::Duck) P.UnCrouch();
+    if (M.Duty == EPalmDuty::Duck || M.bShy) P.UnCrouch();
+    M.bShy = false;
     M.Duty = Duty;
     M.Since = Now;
     M.bThere = false;
@@ -170,7 +174,8 @@ void UPalmSquad::Tell(FMan& M, AGulfCharacter& Hero, int32 Pose)
     Order.Chance = Pose == FPalmPoliceOrder::Walk ? .5f : 1.f;
     Order.At = Him;
     if (M.Duty == EPalmDuty::Peek) Order.Past = M.Cover.Behind;
-    if (M.Duty == EPalmDuty::Search && M.bThere)       // he looks round, away from the others
+    if (M.Duty == EPalmDuty::Search && SearchOn()) Order.At = M.LooksAt;
+    else if (M.Duty == EPalmDuty::Search && M.bThere)       // he looks round, away from the others
     {
         const FVector Here = M.Ped->GetActorLocation(), Out = (Here - Him).GetSafeNormal2D();
         Order.At = Here + Turned(Out.IsNearlyZero() ? M.Ped->GetActorForwardVector() : Out, 60. * FMath::Sin(GetWorld()->GetTimeSeconds() * 1.3 + M.Bearing)) * 600.;
@@ -435,8 +440,10 @@ void UPalmSquad::Step(FMan& M, AGulfCharacter& Hero, double Now)
     const float Runs = RunOf(P);
     const bool bTakes = Taker.Get() == &P;
 
+    if (Fears(M, Hero, Now)) return;
     if (Hero.IsSearching() && !M.bSees)
     {
+        if (SearchOn()) return Search(M, Hero, Now);
         // Nobody has seen him for three seconds. Each to his own side of the place where he was.
         M.bAsks = false;
         M.Cover = FPalmCover();
@@ -492,7 +499,12 @@ bool UPalmSquad::Decide(APalmPed& Man, AGulfCharacter& Hero, APawn* Current, flo
         JoinedAt = Now;
     }
     M->bSees = bSees;
-    if (bSees) { M->SawAt = SeenAt = Now; Him = Current->GetActorLocation(); }
+    if (bSees)
+    {
+        M->SawAt = SeenAt = Now;
+        Him = Current->GetActorLocation();
+        if (const FVector Goes = Hero.GetVelocity(); bOnFoot && Goes.SizeSquared2D() > FMath::Square(80.)) GoesTo = Goes.GetSafeNormal2D();
+    }
     else if (Men.Num() == 1) Him = Hero.GetLastKnownPosition();
     M->Exposed = M->Duty == EPalmDuty::Duck && M->bThere && Man.IsCrouched() && bSees ? M->Exposed + .37f : 0.f;
     if (!bOnFoot)
@@ -615,6 +627,8 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
     if (bSearching != bSearched)
     {
         bSearched = bSearching;
+        Places.Reset();
+        if (bSearching && SearchOn()) BeginSearch(Hero, Now);
         if (!bSearching) HoldFireUntil = Now + .7;
         Call(bSearching ? EPalmLine::Lost : EPalmLine::There, Hero);
     }
@@ -645,7 +659,7 @@ void UPalmSquad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     bool bFell = bManFell;
     bManFell = false;
-    if (Men.IsEmpty()) { if (bGreeted) { bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } return; }
+    if (Men.IsEmpty()) { if (bGreeted || bSearched) { Places.Reset(); Grenades.Reset(); bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } return; }
     const uint64 Began = FPlatformTime::Cycles64();
     AGulfCharacter* const Hero = Player.Get();
     const double Now = GetWorld()->GetTimeSeconds();
@@ -667,7 +681,8 @@ void UPalmSquad::Tick(float DeltaSeconds)
     {
         bGuns = FPalmPoliceFire::HaveGuns(*Hero);
         if (Now >= ThinkAt) { ThinkAt = Now + Beat; Think(*Hero, Now); }
-        if (Now >= StepAt) { StepAt = Now + .1; for (FMan& M : Men) Step(M, *Hero, Now); }
+        if (Now >= StepAt) { StepAt = Now + .1; Listen(*Hero, Now); for (FMan& M : Men) Step(M, *Hero, Now); }
+        if (Hero->IsSearching() && SearchOn()) CheckPlaces();
         for (int32 I = 0; I < Men.Num(); ++I)
         {
             Next = (Next + 1) % Men.Num();
@@ -678,8 +693,8 @@ void UPalmSquad::Tick(float DeltaSeconds)
         // With no gun to point nobody else turns them to him while they stand.
         if (!bGuns)
             for (const FMan& M : Men)
-                if (M.Duty == EPalmDuty::Hold && M.bThere)
-                    M.Ped->SetActorRotation(FRotator(0., FMath::FixedTurn(M.Ped->GetActorRotation().Yaw, (Him - M.Ped->GetActorLocation()).Rotation().Yaw, 260. * DeltaSeconds), 0.));
+                if (const bool bLooks = M.Duty == EPalmDuty::Search && SearchOn(); (M.Duty == EPalmDuty::Hold || bLooks) && M.bThere)
+                    M.Ped->SetActorRotation(FRotator(0., FMath::FixedTurn(M.Ped->GetActorRotation().Yaw, ((bLooks ? M.LooksAt : Him) - M.Ped->GetActorLocation()).Rotation().Yaw, 260. * DeltaSeconds), 0.));
 #if ENABLE_DRAW_DEBUG
         if (CVarSquadDraw.GetValueOnGameThread() != 0) Draw(*Hero);
 #endif

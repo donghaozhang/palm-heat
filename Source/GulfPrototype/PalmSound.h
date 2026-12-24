@@ -28,6 +28,7 @@ public:
     static void Play(const UObject* World, FName Name, const FVector& At, float Volume = 1.f, float Pitch = 1.f);
     static void Play(const UObject* World, FName Name, const FVector& At, float Volume, float Pitch, EReach Reach);   // carries farther than its name says
     static USoundBase* Find(const UObject* World, FName Name);          // the first recording, as a loop, for a component of your own
+    static USoundBase* Take(const UObject* World, FName Name);          // one of the recordings, for something that is heard once; null: there is none
     // A sound that goes on until it is stopped, sitting on that part of an actor: silent until you tell it to play or to fade in.
     // It fades with the distance as the others do, but nobody counts these: whoever makes them keeps their number small.
     static UAudioComponent* Loop(USceneComponent* On, FName Name);

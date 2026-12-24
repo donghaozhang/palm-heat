@@ -5,6 +5,8 @@
 
 class AGulfCharacter;
 class APalmPed;
+class APawn;
+class APlayerController;
 class UWorld;
 
 namespace PalmBeachWalk
@@ -38,6 +40,12 @@ namespace PalmBeachWalk
 
     // Some point of a free strip that far from a place, another one for every Dice.
     bool StripPoint(const FVector& Round, double Least, double Most, uint32 Dice, FVector& OutPoint, FVector& OutWay);
+
+    // How fast he goes, and where to. A car is moved without a movement component, so only the car itself knows.
+    FVector Going(const APawn& Him);
+
+    // Where the next picture is taken from. A camera that films stands there already; the camera manager follows it only after the world has ticked. False: there is no camera.
+    bool View(const APlayerController& PC, FVector& OutAt, FRotator& OutWay, float& OutFov);
 
     // Whether the player sees somebody who stands there: the middle of his body, or his head, or a shoulder. Nine rays when it is before the camera.
     bool InSight(const UWorld* World, const FVector& Body);

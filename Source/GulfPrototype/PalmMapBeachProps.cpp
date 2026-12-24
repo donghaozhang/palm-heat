@@ -395,6 +395,49 @@ AStaticMeshActor* FPalmBeachProps::Loosen(UWorld* World, const FPalmBeachPropSta
     return Body;
 }
 
+UStaticMeshComponent* FPalmBeachProps::Movable(const UWorld* World, UStaticMeshComponent* Met, float MostKg, const FPalmBeachPropRow*& Row)
+{
+    const UPalmBeachPropsKeeper* Self = FuKeeper(World);
+    Row = Self && FuStands(Met) ? Self->RowOf(Met->GetStaticMesh()) : nullptr;
+    if (!Row || Met->IsA<UInstancedStaticMeshComponent>()) return nullptr;
+    if (Row->bRides)
+    {
+        Met = Self->CarrierOf(Met);
+        Row = Met ? Self->RowOf(Met->GetStaticMesh()) : nullptr;
+    }
+    const bool bMoves = Row && !(Met->GetOwner() && Met->GetOwner()->ActorHasTag(FuLooseTag)) && !Row->bRides && !Row->bCanopy && Row->Start == 0 && Row->Kg <= MostKg && Row->Level <= FuSwitch() && Met->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+    return bMoves ? Met : nullptr;
+}
+
+bool FPalmBeachProps::LoosenAll(UWorld* World, UStaticMeshComponent* Part, TArray<AStaticMeshActor*>& Bodies)
+{
+    UPalmBeachPropsKeeper* Self = FuKeeper(World);
+    const FPalmBeachPropRow* Row = Self && FuStands(Part) ? Self->RowOf(Part->GetStaticMesh()) : nullptr;
+    if (!Row) return false;
+    if (Self->OutOfPlace.Num() > 0) Self->Sweep();
+    AStaticMeshActor* First = Self->Loosen(Part, *Row, true, &Bodies);
+    if (First) Bodies.Insert(First, 0);
+    return First != nullptr;
+}
+
+int32 FPalmBeachProps::Each(UWorld* World, int32 Known, TFunctionRef<void(UStaticMeshComponent&, const FPalmBeachPropRow&)> Do)
+{
+    UPalmBeachPropsKeeper* Self = FuKeeper(World);
+    if (!Self || !Record(World)) return 0;
+    Self->Begin();
+    Self->FindPieces();
+    if (Self->Pieces.Num() != Known)
+        for (const UPalmBeachPropsKeeper::FPiece& Piece : Self->Pieces)
+            if (UStaticMeshComponent* Part = Piece.Part.Get()) Do(*Part, GFuRows[Piece.Row]);
+    return Self->Pieces.Num();
+}
+
+FPalmBeachLoose* FPalmBeachProps::Loosened(const UWorld* World)
+{
+    UPalmBeachPropsKeeper* Self = FuKeeper(World);
+    return Self ? &Self->OnLoose : nullptr;
+}
+
 bool UPalmBeachPropsKeeper::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
     return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
@@ -631,6 +674,7 @@ AStaticMeshActor* UPalmBeachPropsKeeper::Loosen(UStaticMeshComponent* Part, cons
     CnFootHeavy(Body, Row);
 
     OutOfPlace.Add(Debris, MoveTemp(Out));
+    OnLoose.Broadcast(Debris);
     for (UStaticMeshComponent* More : Standing)
         if (const FPalmBeachPropRow* MoreRow = RowOf(More->GetStaticMesh()))
             if (AStaticMeshActor* MoreBody = Loosen(More, *MoreRow, true, Others))

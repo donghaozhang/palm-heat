@@ -20,6 +20,7 @@ public:
     virtual void SetupInputComponent() override;
     virtual void PlayerTick(float DeltaTime) override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
     // Everything that looks at a key gets it through here, so one test is enough to keep the keys that only compare versions of the
     // game from the player. -PalmDevKeys lets them through.
     using Super::InputKey;

@@ -43,6 +43,7 @@ struct FPalmPoliceFireState
     float Raised = 0.f;                             // for so long he has been standing with the gun up
     int32 Left = 0;                                 // of this burst
     bool bOut = false, bStands = false;
+    bool bHolds = false;                            // he aims and does not fire
 };
 
 namespace
@@ -127,6 +128,7 @@ bool FPalmPoliceFire::Decide(APalmPed& P, AGulfCharacter& Hero, bool bOnFoot, fl
     FPalmPoliceFireState& S = *P.Fire;
     S.Hero = &Hero;
     S.SawAt = Now;
+    S.bHolds = false;
     const bool bFirst = !S.bOut;
     if (bFirst)
     {
@@ -149,6 +151,20 @@ bool FPalmPoliceFire::Decide(APalmPed& P, AGulfCharacter& Hero, bool bOnFoot, fl
     return S.bStands;
 }
 
+void FPalmPoliceFire::Cover(APalmPed& P, AGulfCharacter& Hero, bool bRaised)
+{
+    if (CVarPoliceShoot.GetValueOnGameThread() == 0 || Hero.GetWantedLevel() < 2) return Away(P);
+    if (!P.Fire) P.Fire = MakeShared<FPalmPoliceFireState>();
+    FPalmPoliceFireState& S = *P.Fire;
+    if (!S.bOut && !Draw(P, S)) return;
+    S.Hero = &Hero;
+    S.SawAt = P.GetWorld()->GetTimeSeconds();
+    S.TurnAt = 0.;                                  // once he is on foot they think anew
+    S.Next = FMath::Max(S.Next, S.SawAt + 2.);      // and give him the time to stand still or to run
+    S.bOut = S.bHolds = true;
+    S.bStands = bRaised;
+}
+
 bool FPalmPoliceFire::Tick(APalmPed& P, float Dt)
 {
     FPalmPoliceFireState* S = P.Fire.Get();
@@ -162,6 +178,7 @@ bool FPalmPoliceFire::Tick(APalmPed& P, float Dt)
     if (P.GetVelocity().SizeSquared2D() > FMath::Square(60.)) { S->Raised = 0.f; return false; }      // he still slows down
     P.Motion.EquipmentPose(P.GetMesh(), S->Pose.Get(), false, 1.f);
     S->Raised += Dt;
+    if (S->bHolds) return true;
 
     const double Now = P.GetWorld()->GetTimeSeconds();
     if (Now < S->Next || S->Raised < .4f || FMath::Abs(FMath::FindDeltaAngleDegrees(P.GetActorRotation().Yaw, Want)) > 7.) return true;

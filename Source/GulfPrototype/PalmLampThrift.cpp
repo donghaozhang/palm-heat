@@ -12,7 +12,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarThrift(TEXT("palm.Map.LampThrift"), 1,
     TEXT("1 = each lamp the map brought is drawn as far as its light can be seen and fades out before that; 0 = as the map made them. Followed while playing."), ECVF_Default);
-TAutoConsoleVariable<float> CVarThriftFar(TEXT("palm.Map.LampThrift.Far"), 9.f,
+TAutoConsoleVariable<float> CVarThriftFar(TEXT("palm.Map.LampThrift.Far"), 16.f,
     TEXT("How far a lamp is drawn at night, in times the reach of its light."), ECVF_Default);
 TAutoConsoleVariable<float> CVarThriftDay(TEXT("palm.Map.LampThrift.Day"), .5f,
     TEXT("By daylight the distances are this share of the night's; between the two they move with the dark."), ECVF_Default);
@@ -21,7 +21,7 @@ TAutoConsoleVariable<int32> CVarThriftGlass(TEXT("palm.Map.LampThrift.Glass"), 1
 TAutoConsoleVariable<int32> CVarThriftTogether(TEXT("palm.Map.LampThrift.Together"), 1,
     TEXT("1 = all lamps without shadows are drawn in one pass over the picture, the light is the same; 0 = one after the other, as before. Followed while playing."), ECVF_Default);
 
-constexpr float Nearest = 3000.f, Farthest = 13000.f, FadeShare = .3f;
+constexpr float Nearest = 5000.f, Farthest = 20000.f, FadeShare = .3f;
 const TCHAR* const ScaleName = TEXT("r.LightMaxDrawDistanceScale");
 const TCHAR* const TogetherName = TEXT("r.UseClusteredDeferredShading_ToBeRemoved");
 }

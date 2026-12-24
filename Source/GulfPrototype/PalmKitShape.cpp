@@ -214,10 +214,10 @@ float KitDeep(const int16* Rows, float X, float V)
 }
 
 /** A word on the cloth of the back or the front. */
-void KitWord(FShape& Into, const int16* Rows, bool bBack, const FKitRect& Rect, float Wide, float From, float To, float Low, float Lift)
+void KitWord(FShape& Into, EPaint Paint, const int16* Rows, bool bBack, const FKitRect& Rect, float Wide, float From, float To, float Low, float Lift)
 {
     const float Side = bBack ? -1.f : 1.f;
-    KitSheet(Into, 14, 4, Print, FVector3f(0.f, 0.f, From), [&](float U, float V)
+    KitSheet(Into, 14, 4, Paint, FVector3f(0.f, 0.f, From), [&](float U, float V)
     {
         const float X = Side * (U - .5f) * Wide, Z = FMath::Lerp(To, From, V);
         return FVector3f(X, Side * (KitDeep(Rows, X, (Z - Low) / 8.f) + Lift), Z);
@@ -320,11 +320,11 @@ void PalmKitShape::Torso(int32 Row, bool bSwat, FShape& Into)
     const FKitRow& Who = KitRows[Row];
     if (bSwat)
     {
-        KitWord(Into, Who.Back, true, KitSwat, 23.f, 127.2f, 136.2f, 128.f, .55f);
-        KitWord(Into, Who.Front, false, KitPolice, 21.f, 126.2f, 131.6f, 124.f, .55f);
+        KitWord(Into, Print, Who.Back, true, KitSwat, 23.f, 127.2f, 136.2f, 128.f, .55f);
+        KitWord(Into, Print, Who.Front, false, KitPolice, 21.f, 126.2f, 131.6f, 124.f, .55f);
         return;
     }
-    KitWord(Into, Who.Back, true, KitPolice, 26.f, 128.4f, 135.4f, 128.f, .5f);
+    KitWord(Into, Ink, Who.Back, true, KitPolice, 26.f, 128.4f, 135.4f, 128.f, .5f);
     const FVector3f Up(0.f, 0.f, 1.f);
     const auto Out = [](const int16* From) { return (KitVector(From, .01f) + FVector3f(0.f, .7f, 0.f)).GetSafeNormal(); };
     const FVector3f Left = Out(Who.LeftOut), Right = Out(Who.RightOut);

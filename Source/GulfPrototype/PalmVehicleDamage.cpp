@@ -42,6 +42,95 @@ FLinearColor PaintOf(const UStaticMeshComponent* Body)
         if (const UMaterialInterface* Skin = Body->GetMaterial(Slot); Skin && Skin->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Paint)) break;
     return Paint;
 }
+
+/** One of the four dents the materials know: a dish of that radius, pushed by that much, and how badly the paint is scratched or the glass is cracked in it. */
+struct FDish { FVector Centre = FVector::ZeroVector, Push = FVector::ZeroVector; float Radius = 1.f, Level = 0.f; };
+/** What a side of the car has taken. Narrow: 0 from a wall, 1 from a post. Shot: 1 from bullets. */
+struct FStruck { FVector Point = FVector::ZeroVector, Inward = FVector::ForwardVector; float Crush = 0.f, Glazing = 0.f, Narrow = .35f, Shot = 0.f; };
+struct FShape { FVector Size; double Hinge = 80., TailPane = -100.; };
+
+// A knock at thirty kilometres an hour is an eighth of the worst one, and shows. Bullets do not push a door in, however many there are.
+float SeenOf(const FStruck& Z) { return FMath::Lerp(FMath::Pow(Z.Crush, .62f), Z.Crush, Z.Shot); }
+float DepthOf(const FStruck& Z, const FVector& Size, bool bEnd)
+{
+    return SeenOf(Z) * FMath::Clamp(float(Size.X) * .115f, 28.f, 65.f) * (bEnd ? FMath::Lerp(.92f, 1.08f, Z.Narrow) : .74f);
+}
+
+/**
+ * One smooth dish on each side, and the ripples the material puts into it, look like clay. What makes sheet metal of it: a post cuts a notch and a wall pushes the whole nose in,
+ * two dishes half a ripple apart have no ripples left, the bonnet folds up behind the dent, and the windows crack where they are and not where the bumper is.
+ * The materials know four dents and no more, so all this lives off the sides that are whole.
+ */
+void FoldMetal(const FStruck (&Zones)[4], const FShape& Shape, FDish (&Skin)[4], FDish (&Pane)[4])
+{
+    const FVector& Size = Shape.Size;
+    TArray<int32, TInlineAllocator<4>> Hit, Free;
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const FStruck& Z = Zones[I];
+        if (Z.Crush < .008f && Z.Glazing < .02f) { Free.Add(I); continue; }
+        Hit.Add(I);
+        const float Seen = SeenOf(Z), Wide = I < 2 ? FMath::Lerp(.50f + .42f * Seen, .27f + .30f * Seen, Z.Narrow) : FMath::Lerp(.44f + .36f * Seen, .25f + .28f * Seen, Z.Narrow);
+        FDish& D = Skin[I];
+        D.Centre = Z.Point;
+        D.Radius = FMath::Clamp(float(Size.Y) * Wide, 34.f, 205.f);
+        D.Push = Z.Inward * DepthOf(Z, Size, I < 2) + FVector(0., 0., I < 2 ? 3. * Seen : 0.);
+        D.Level = FMath::Lerp(.55f * FMath::Pow(Z.Crush, .3f), Z.Crush, Z.Shot);
+        Pane[I] = D;
+        Pane[I].Level = Z.Glazing;
+    }
+    const auto Bad = [&Zones](int32 I) { return Zones[I].Crush + .3f * Zones[I].Glazing; };
+    Hit.Sort([&Bad](int32 A, int32 B) { return Bad(A) > Bad(B); });
+    if (Hit.Num() == 0 || Free.Num() == 0) return;
+
+    // Half a ripple is 13.7 cm: sin(.115 (x + y)) in the material.
+    const auto Twin = [&Zones](FDish& One, FDish& Other, int32 I)
+    {
+        const double Off = .5 * UE_PI / .115;
+        const FVector Aside = I < 2 ? FVector(0., Off, 0.) : FVector(Off, 0., 0.);
+        const float In = FMath::SmoothStep(0.f, 1.f, 1.f - float(Off) / FMath::Max(One.Radius, 34.f));
+        One.Push *= .5 / FMath::Max(.6f, In);
+        Other = One;
+        One.Centre -= Aside; Other.Centre += Aside;
+    };
+
+    // The panes first: each window gets its star, and a side that is whole lends its place to the push of the lamps and doors.
+    TArray<int32, TInlineAllocator<4>> Room = Free;
+    for (const int32 I : Hit)
+    {
+        if (Room.Num() == 0) break;
+        const FStruck& Z = Zones[I];
+        const int32 At = Room[0];
+        Room.RemoveAt(0);
+        Pane[At] = Skin[I];
+        Pane[At].Level = I < 2 ? .66f * FMath::SmoothStep(.02f, .22f, Z.Crush) * (1.f - Z.Shot) : 0.f;
+        FDish& Star = Pane[I];
+        Star.Push = FVector::ZeroVector;
+        Star.Radius = float(Size.Y) * (.16f + .42f * Z.Glazing);
+        if (Z.Point.Z < .58 * Size.Z)           // otherwise the glass itself was hit, and there it cracks
+            Star.Centre = I == Front ? FVector(.1 * Size.X, .4 * Z.Point.Y, .8 * Size.Z) : I == Rear ? FVector(Shape.TailPane, .4 * Z.Point.Y, .76 * Size.Z)
+                : FVector(FMath::Clamp(Z.Point.X, -.2 * Size.X, .1 * Size.X), Z.Point.Y * .9, .74 * Size.Z);
+    }
+
+    const int32 Worst = Hit[0];
+    const float Seen = SeenOf(Zones[Front]), Nose = .47f * float(Size.X) - float(Shape.Hinge);
+    const float Up = Zones[Front].Shot < .5f ? 17.f * FMath::SmoothStep(.35f, .95f, Seen) : 0.f;
+    const int32 Folds = Up < 1.f ? 0 : Free.Num() > 1 ? Free.Num() - 1 : Zones[Front].Crush > .35f ? 1 : 0;
+    int32 Next = 0;
+    if (Free.Num() > Folds)
+    {
+        if (Hit.Num() == 1 && Room.Num() > 0) Twin(Pane[Free[0]], Pane[Room[0]], Worst);
+        Twin(Skin[Worst], Skin[Free[Next++]], Worst);
+    }
+    for (int32 K = 0; K < Folds && Next < Free.Num(); ++K)
+    {
+        FDish& D = Skin[Free[Next++]];
+        const double Aside = Folds > 1 ? (K == 0 ? -.17 : .17) : 0.;
+        D.Centre = FVector(Shape.Hinge + .47 * Nose, .3 * Zones[Front].Point.Y + Aside * Size.Y, .61 * Size.Z);
+        D.Radius = Folds > 1 ? FMath::Min(.36f * float(Size.Y), .5f * Nose) : FMath::Min(.46f * float(Size.Y), .55f * Nose);
+        D.Push = FVector(-.3 * Up, 0., Folds > 1 ? .8 * Up : Up);
+    }
+}
 }
 
 float APalmVehicle::GetBodyDamage() const
@@ -101,13 +190,14 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
     if (Fx)
     {
         // What the eye gets of it. Each car loses its own pieces, with the pace it had itself.
-        const auto Show = [&](APalmVehicle& Car, const FVector& Out, float Into, float Along, const FVector2f& Was, const AActor* Against)
+        const auto Show = [&](APalmVehicle& Car, const FVector& Out, float Into, float Along, const FVector2f& Was)
         {
             if (Car.Kind != EPalmVehicleKind::Car || !Car.ModelRoot) return;
             const FTransform& Model = Car.ModelRoot->GetComponentTransform();
             const FVector Way = Model.InverseTransformVectorNoScale(Out).GetSafeNormal2D();
             const FVector2f Is = Worn(&Car);
             FPalmBlow Blow;
+            Blow.Wall = Fx->Reach(Hit.ImpactPoint, Out, &Car);
             Blow.At = Hit.ImpactPoint;
             Blow.At.Z = FMath::Clamp(Blow.At.Z, Model.GetLocation().Z + 38., Model.GetLocation().Z + .54 * Car.Dimensions.Z);
             Blow.Normal = Out;
@@ -116,13 +206,39 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
             Blow.Zone = FMath::Abs(Way.X) > FMath::Abs(Way.Y) ? (Way.X < 0. ? Front : Rear) : (Way.Y > 0. ? Left : Right);
             Blow.Fresh = Is.X - Was.X; Blow.Glass = Is.Y - Was.Y;
             Blow.Paint = PaintOf(Car.Body);
-            Blow.Car = &Car; Blow.Struck = Against;
             Fx->Blow(Blow);
+            if (Blow.Fresh > 0.f && Blow.Wall > 0.f)
+            {
+                Fx->Face(Car, Blow.Zone, 1.f - (Blow.Wall - 28.f) / 67.f, 0.f, Blow.Fresh / FMath::Max(.01f, Car.DamageZones[Blow.Zone].Crush));
+                Car.UpdateDamageMaterials();
+            }
             const bool bMidEngine = Car.ModelId == TEXT("Scythe") || Car.ModelId == TEXT("VantaGT");
             Fx->Hurt(Car, Car.ModelRoot, Car.Dimensions, Car.DamageZones[Front].Crush, Car.DamageZones[bMidEngine ? Rear : Front].Crush, bMidEngine);
         };
-        if (bHere) Show(*this, N, Closing * Share, Tangential * ObstacleRetention, WornHere, Hit.GetActor());
-        if (bThere) Show(*Other, -N, Closing * (1.f-Share), Tangential, WornThere, this);
+        if (bHere) Show(*this, N, Closing * Share, Tangential * ObstacleRetention, WornHere);
+        if (bThere) Show(*Other, -N, Closing * (1.f-Share), Tangential, WornThere);
+        // Head-on into something that stays where it is: the body closes up with it.
+        const auto Sunk = [&Fx](const APalmVehicle& Car, const FVector& Out, bool bEnd)
+        {
+            const FVector Way = Car.ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(Out).GetSafeNormal2D();
+            const bool bAtEnd = FMath::Abs(Way.X) > FMath::Abs(Way.Y);
+            if (bAtEnd != bEnd) return 0.f;
+            const int32 I = bAtEnd ? (Way.X < 0. ? Front : Rear) : (Way.Y > 0. ? Left : Right);
+            FVector2f Faces[4] = { { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f } };
+            Fx->Faces(Car, Faces);
+            const FDamageZone& Zone = Car.DamageZones[I];
+            return DepthOf({ Zone.Point, Zone.Inward, Zone.Crush, Zone.Glazing, Faces[I].X, Faces[I].Y }, Car.Dimensions, bEnd);
+        };
+        const auto Lean = [&](APalmVehicle& Car, const FVector& Out, const APalmVehicle* Against)
+        {
+            const float Own = Sunk(Car, Out, true);
+            if (Own > 0.f) Fx->Press(Car, Car.ModelRoot, Car.Dimensions, Car.ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(-Out).GetSafeNormal2D(), Own + (Against ? Sunk(*Against, -Out, false) : 0.f));
+        };
+        if (Tangential < .8f * Closing && ObstacleRetention > .9f && ModelRoot && (!Other || Other->ModelRoot))
+        {
+            if (bHere) Lean(*this, N, Other);
+            if (bThere) Lean(*Other, -N, this);
+        }
         // One dent in a third of a second is enough for the damage, but sparks fly for as long as the flank grinds along.
         if (Tangential > 240.f && Tangential > .8f * Closing && ModelRoot && ObstacleRetention > .6f)
             Fx->Scrape(ModelRoot, Hit.ImpactPoint, N, FVector::VectorPlaneProject(ContactVelocity(Road, Hit.ImpactPoint - GetActorLocation()), N), PaintOf(Body));
@@ -189,6 +305,8 @@ bool APalmVehicle::DeformAt(const FVector& WorldPoint, const FVector& Inward, fl
     }
     Road.MotorAcceleration = BaseMotorAcceleration * GetPowerFactor();
     Road.TyreGrip = BaseTyreGrip * (1.f-.38f*GetWheelDamage());
+    if (bPointDamage)
+        if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Face(*this, Index, 1.f, 1.f, Blend);
     UpdateDamageMaterials();
     UE_LOG(LogTemp, Display, TEXT("PALM_CAR_DAMAGE model=%s zone=%d normal=%.0f body=%.3f glass=%.3f wheel=%.3f power=%.3f materials=%d"),
         *ModelId,Index,Closing,Zone.Crush,Zone.Glazing,GetWheelDamage(),GetPowerFactor(),bDamageMaterialsReady);
@@ -225,6 +343,7 @@ float APalmVehicle::TakeDamage(float Amount, const FDamageEvent& Event, AControl
             Zone.Crush = FMath::Max(Zone.Crush, .05f * Caught);
         }
         Zone.Glazing = FMath::Max(Zone.Glazing, .5f + .5f * Caught);
+        Fx->Face(*this, I, 0.f, 0.f, 1.f);              // it is no bullet, and it presses on the whole side
     }
     UpdateDamageMaterials();
     const FLinearColor Paint = PaintOf(Body);
@@ -250,6 +369,23 @@ void APalmVehicle::UpdateDamageMaterials()
     if (!DamagedBodyMaterial || !DamagedGlassMaterial) return;
     static const FName Centres[] = {TEXT("CrashC0"),TEXT("CrashC1"),TEXT("CrashC2"),TEXT("CrashC3")};
     static const FName Pushes[] = {TEXT("CrashD0"),TEXT("CrashD1"),TEXT("CrashD2"),TEXT("CrashD3")};
+
+    const bool bFolds = PackRow && UPalmCrashFx::Folds();
+    FDish Skin[4], Pane[4];
+    if (bFolds)
+    {
+        FVector2f Faces[4] = { { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f } };
+        if (const UPalmCrashFx* Fx = UPalmCrashFx::In(this)) Fx->Faces(*this, Faces);
+        FStruck Zones[4];
+        for (int32 I = 0; I < 4; ++I)
+        {
+            const FDamageZone& Zone = DamageZones[I];
+            Zones[I] = { Zone.Point, Zone.Inward, Zone.Crush, Zone.Glazing, Faces[I].X, Faces[I].Y };
+        }
+        const FString Shape = GetBodyKey();
+        const double Tail = Shape == TEXT("pack:SUV") || Shape == TEXT("pack:Hatchback") ? -.44 : Shape == TEXT("pack:Pickup") ? -.06 : -.27;
+        FoldMetal(Zones, { Dimensions, LeftDoor ? LeftDoor->GetRelativeLocation().X : .19 * Dimensions.X, Tail * Dimensions.X }, Skin, Pane);
+    }
 
     TArray<UStaticMeshComponent*, TInlineAllocator<8>> Pieces = {Body.Get(),LeftDoor.Get(),RightDoor.Get()};
     for (UStaticMeshComponent* Extra : Extras) Pieces.Add(Extra);
@@ -310,7 +446,7 @@ void APalmVehicle::UpdateDamageMaterials()
             {
                 const FDamageZone& Zone = DamageZones[I];
                 FVector Centre = Zone.Point;
-                const float Level = bGlass ? Zone.Glazing : Zone.Crush;
+                float Level = bGlass ? Zone.Glazing : Zone.Crush;
                 float Radius = FMath::Clamp(float(Dimensions.Y)*(.33f+.62f*FMath::Sqrt(Zone.Crush)),36.f,205.f);
 
                 if (bGlass && !PackRow)
@@ -323,6 +459,11 @@ void APalmVehicle::UpdateDamageMaterials()
                 FVector Offset = Zone.Inward * (Zone.Crush*FMath::Clamp(float(Dimensions.X)*.115f,28.f,65.f));
                 if (I<2) Offset.Z += Zone.Crush*(I==Front ? 7.f : 4.f);
                 if (bGlass && !PackRow) Offset *= .20f;
+                if (bFolds)
+                {
+                    const FDish& Dish = bGlass ? Pane[I] : Skin[I];
+                    Centre = Dish.Centre; Offset = Dish.Push; Radius = Dish.Radius; Level = Dish.Level;
+                }
                 const FVector LocalCentre = Bind.InverseTransformPosition(Centre);
                 const FVector LocalOffset = Bind.InverseTransformVectorNoScale(Offset);
                 MID->SetVectorParameterValue(Centres[I],FLinearColor(LocalCentre.X,LocalCentre.Y,LocalCentre.Z,Radius));

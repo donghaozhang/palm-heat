@@ -9,6 +9,7 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarGrip(TEXT("palm.Life.Grip"), 1, TEXT("1 = the hand closes round a cup, an ice cream or the handle of an umbrella, and the cups and the guitar are modelled. 0 = the plain shapes before an open hand, as before."));
+TAutoConsoleVariable<int32> CVarSitTalk(TEXT("palm.Life.SitTalk"), 1, TEXT("1 = who sits and talks moves the free hand above the table or his lap. 0 = his arms are those of the clip of somebody who stands, as before."), ECVF_RenderThreadSafe);
 
 enum EPart : int32 { Pelvis, Spine1, Spine3, Spine5, Neck, Head, ArmL, ForeL, HandL, ArmR, ForeR, HandR, LegL, ShinL, FootL, LegR, ShinR, FootR, PartCount };
 
@@ -154,7 +155,9 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
             Nod = Its.Nod;
         }
     }
-    Arms = FMath::FInterpConstantTo(Arms, Ask.bGesture || (bStays && !bSame) ? 0.f : 1.f, Dt, 5.f);
+    const bool bOwn = Ask.bGesture && PalmPose::Sits(Now.Kind) && CVarSitTalk.GetValueOnGameThread() != 0;
+    Tells = FMath::FInterpConstantTo(Tells, bOwn && Now.Kind != EPalmPose::SitRead ? 1.f : 0.f, Dt, 1.8f);
+    Arms = FMath::FInterpConstantTo(Arms, (Ask.bGesture && !bOwn) || (bStays && !bSame) ? 0.f : 1.f, Dt, 5.f);
     if (bStays && !bSame && Arms <= 0.f) { Now = Ask; Age = 0.f; }
     if (Ask.Kind == Now.Kind) { Now.SeatZ = Ask.SeatZ; Now.TableZ = Ask.TableZ; Now.Seed = Ask.Seed; }
     Lean = FMath::FInterpTo(Lean, How[int32(Now.Kind)].Lean, Dt, 3.f);
@@ -249,8 +252,8 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     if (bSits) Back += .9 * FMath::Sin(T * 1.35);
     const double Round = 8. + 7. * Now.Seed, In = FMath::Fmod(T, Round);
     const bool bDrinks = Now.Kind == EPalmPose::SitTable || Now.Kind == EPalmPose::Coffee;
-    const double Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) : 0.;
-    Up += 9. * Sip;
+    const double Talks = bSits ? FMath::SmoothStep(0., 1., double(Tells)) : 0., Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) * (1. - Talks) : 0.;
+    Up += 9. * Sip + 3. * Talks * FMath::Sin(T * 5.3) * FMath::Sin(T * 1.9);
     if (FMath::Abs(Back) > .05)
     {
         W.Tilt(Spine1, Back * .6);
@@ -343,6 +346,19 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         Right = Of(Skull, Its.Right, true);
         break;
     default: break;
+    }
+    if (Talks > 0.)
+    {
+        // The free hand says it with him; the other one stays where it is, or joins in a little if it holds nothing.
+        const FVector Beats(5. * FMath::Sin(T * 3.1), 4. * FMath::Sin(T * 4.3 + 1.), 5. * FMath::Sin(T * 5.9) * FMath::Sin(T * 1.3));
+        Left = FMath::Lerp(Left, Chest + FVector(15., 29., -8.) + Beats, Talks);
+        TurnL = FMath::Lerp(TurnL, 25. + 20. * FMath::Sin(T * 2.3), Talks);
+        if (Now.Kind == EPalmPose::Sit)
+        {
+            const double Joins = Talks * (.35 + .35 * FMath::Sin(T * .9));
+            Right = FMath::Lerp(Right, Chest + FVector(-14. + Beats.Y, 27., -11. + Beats.X), Joins);
+            TurnR = FMath::Lerp(TurnR, 25., Joins);
+        }
     }
     if (bLeft) W.Hand(false, Left, ElbowL, TurnL);
     if (bRight) W.Hand(true, Right, ElbowR, TurnR);

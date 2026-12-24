@@ -65,6 +65,7 @@ private:
     float Wall[Ways];
     FVector Ear = FVector::ZeroVector, EarWas = FVector::ZeroVector, EarMoves = FVector::ZeroVector;
     float Closed = 0.f, Cabin = 0.f, InCar = 0.f, Deaf = 0.f, DeafHold = 0.f, DeafFor = 1.f;
+    float Dull = 0.f, DullIn = 0.f;                         // how muffled the world is by it: a moment later than the ringing
     float RoomFor = 0.f, SendIn = 0.f, Sent[4] = {20000.f, 1.f, 20000.f, 1.f};
     int32 Ray = 0, Room = -1, RoomNext = -1, NextLook = 0;
     double GunEchoAt = -10., SaidAt = -10.;

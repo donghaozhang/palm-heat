@@ -80,12 +80,13 @@ private:
     TWeakObjectPtr<APalmPopulation> People;
     TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<APalmPed> Subject;
+    TArray<TWeakObjectPtr<APalmPed>> Down;                      // on the ground when their measure was to change: once they are up
     FVector FilmAt = FVector::ZeroVector;
     FDelegateHandle LevelAdded;
     FVector Eyes = FVector::ZeroVector;
     double NextThought = 0., NextSeat = 0., NextWord = 0., NextGuest = 0., FilmBegan = 0.;
     int32 ActorAt = 0, Quarter = 0, Turn = 0, Invited = 0, Waiters = 0, NoRoom = 0;
-    bool bAwake = false, bSeatsSaid = false, bShopTried = false;
+    bool bAwake = false, bSeatsSaid = false, bShopTried = false, bHeights = false;
     uint64 Cycles = 0, MostCycles = 0;
     int32 Frames = 0;
 
@@ -94,13 +95,15 @@ private:
     bool Check(FSeat& Seat) const;
     bool Stands(const FSeat& Seat) const;
     int32 Mates(int32 Seat) const;
-    int32 BestSeat(const FVector& At, const FVector& Ahead, double Least, const TArray<int32, TInlineAllocator<16>>& Not, int32 Bench = INDEX_NONE) const;     // Bench: 1 only benches, 0 only chairs
+    int32 BestSeat(const FVector& At, const FVector& Ahead, double Least, double Most, const TArray<int32, TInlineAllocator<16>>& Not, int32 Bench = INDEX_NONE) const;     // Least from At, Most from Ahead. Bench: 1 only benches, 0 only chairs
     bool FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out) const;
 
     FMan* ManOf(const APalmPed* Ped);
     FGuest* GuestOf(const APalmPed* Ped);
     FMan& Meet(APalmPed& Ped, bool bGuest);
     void MeetAll();
+    void Measure(FMan& Man);
+    void Mend();
     void Alone(double Now);
     void Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now);
     bool Invite(const FVector& At, const FVector& Ahead, bool bCovered, double Now);
@@ -108,6 +111,9 @@ private:
     void Sit(FGuest& Guest, double Now);
     void Hold(APalmPed& Ped);
     void Free(APalmPed& Ped, bool bMoves);
+    void Settle(APalmPed& Ped) const;
+    void Drop(const APalmPed& Ped);
+    void Thin(int32 Want);
     void Keep(double Now);
     void Talk(double Now);
     void Show(double Now, bool bPoses);

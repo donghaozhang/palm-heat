@@ -156,6 +156,7 @@ void Door(FBook& Book)
         FShot& Shot = Book.Add(EKind::Door, FVector(From.X, From.Y, Floor + Each.Tall), FVector(To.X, To.Y, Floor + Each.Tall), Each.Fov, Each.Fov - 3.f, .003f, .4f, Each.Size);
         Shot.bWorld = true;
         Shot.Mix = Him.bCar ? 0.f : .45f;
+        if (Him.bCar) Shot.LookFrom = Shot.LookTo = FVector(-15., -Half.Y - 10., 25.);         // at the door
         Shot.Seconds = FMath::Lerp(9.f, 4.5f, Him.Tense);
         const FVector Now = (Shot.From - Him.Heart()).GetSafeNormal();
         Shot.Prior = 3.f + Each.Likes + (Each.Size == Book.Plan.Wants ? 1.f : 0.f) - (Book.Before.Last == EKind::Door ? 2.5f : 0.f) - (InLane(Shot.From) ? 1.5f : 0.f) - (FVector::DotProduct(Now, Book.Before.From) > .866 ? 4.f : 0.f);

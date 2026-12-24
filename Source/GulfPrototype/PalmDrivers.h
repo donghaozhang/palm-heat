@@ -46,6 +46,15 @@ public:
     static void Keep(APalmPed& Ped, bool bKeep);
     static void SetDown(APalmPed& Ped, const FVector& At, double Yaw, const FVector& Along);
 
+    /** One who is kept goes there, at this pace; true: he is there, and stands. */
+    static bool Lead(APalmPed& Ped, const FVector& To, float Pace, double Near);
+    /** He stands and turns to it, and waves if he is to. */
+    static void FaceTo(APalmPed& Ped, const FVector& What, bool bWave);
+    /** Nothing has frightened or hurt him. */
+    static bool IsCalm(const APalmPed& Ped);
+    /** He has got into a car as a passenger: out of the street, and back at his place later, when nobody looks there. */
+    void Seated(APalmPed& Ped);
+
     /** For a look at it: the nearest driver's car stands still, and he stands at the driver's door ("take"), at the other one ("other") or before it with his eyes
      *  on the driver ("gun"). "crash": he, in his car, stands so far behind it that he can run into it. */
     void Try(const FString& What);

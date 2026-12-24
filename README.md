@@ -31,13 +31,13 @@ curl -fLO https://raw.githubusercontent.com/donghaozhang/palm-heat/main/Tools/Ma
 The source in this repository is newer than the 1.0.1 downloads. What follows is not in them: you have to [build it yourself](docs/build.md), and the city map is bought and not included. Nearly everything has a console switch, `palm.…`, that puts the old behaviour back.
 
 - **Time and weather.** A day passes in about 25 minutes, from a low golden sun through sunset and night to the morning, with showers and wet roads. **L** goes on to the next light in four seconds, without a black screen.
-- **He plays by himself.** Press **F8** and the hero walks, drives, gives lifts, gets into trouble and hides from the police, while a director picks the camera angles. Any key for walking, driving or shooting gives him back to you.
+- **He plays by himself.** Press **F8** and the hero walks, drives, gives lifts, gets into trouble and hides from the police, while a director picks the camera angles. He begins with things on foot, and where the traffic hardly moves he goes round it, takes a side street, or gets out and walks. Any key for walking, driving or shooting gives him back to you.
 - **Film camera.** Press **K** at the wheel: the camera cuts between angles and you keep driving. Leave the controls alone for about 50 seconds and it films him and his street until you touch something.
 - **Films.** **F9** saves the last seconds as a video. Crashes, blasts and chases are saved by themselves. Mac only.
 - **Street life.** People sit in the cafes, play the guitar and get out of the way of cars. They go in and out of the doors, and there are people far down the street, too. Drivers stop at red lights, get out to look at a dent and run from a gun. Cabs let passengers out and pick up others who wave.
 - **Police.** Officers come from several sides, take cover, call to each other and search when they lose you.
 - **The city at night.** Lit and dark windows, moving neon, strings of lights, search lights, boats, and music at the doors.
-- **Blasts.** A white-hot fireball, black smoke with sparks in it, and flames that burn on for a while.
+- **Blasts.** A white-hot fireball, black smoke with sparks in it, and flames that burn on for a while. People and officers who are hurt by one but not killed are thrown to the ground.
 - **Picture quality.** Three levels in the settings: Saver, Balanced and Sharp. The sharpness follows the frame times. A Mac begins with Balanced, which allows up to 60 fps; other computers draw the full picture until you choose a level.
 
 ## Controls

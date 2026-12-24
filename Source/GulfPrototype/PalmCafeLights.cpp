@@ -3,18 +3,23 @@
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmTiny.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
 TAutoConsoleVariable<int32> CVarCafe(TEXT("palm.CafeLights"), 1, TEXT("1 = bulbs under the open umbrellas and candles on the tables of the terraces. 0 = none."));
+TAutoConsoleVariable<int32> CVarCafeLights(TEXT("palm.CafeLights.Lights"), 3, TEXT("How many of the nearest umbrellas light the table and the guests below them, 0 to 4. The bulbs of the others only shine."));
+TAutoConsoleVariable<float> CVarCafePower(TEXT("palm.CafeLights.Power"), 10.f, TEXT("How strong each of those lights is, in candelas."));
 
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 30: an open umbrella with eight corners, 163 cm from its pole to a corner and 245 high there. Role 31: a table.
@@ -112,6 +117,9 @@ void UPalmCafeLights::Clear()
     Flame = nullptr;
     for (FSpot& Spot : Spots) { Spot.Part = nullptr; Spot.Index = INDEX_NONE; Spot.bGone = false; }
     Shown = FlameShown = -1.f;
+    Lit.Reset();
+    Best.Reset();
+    ChooseAt = 0.;
     Next = 0;
     bUp = false;
 }
@@ -148,6 +156,13 @@ bool UPalmCafeLights::Stands(const FSpot& Spot)
     return On && On->IsVisible() && On->GetComponentTransform().Equals(Spot.At, 4.);
 }
 
+// All umbrellas of a block have bulbs of the same colours.
+int32 UPalmCafeLights::TintOf(const FSpot& Spot)
+{
+    const FVector At = Spot.At.GetLocation();
+    return ((FMath::FloorToInt32(At.X / Block) * 2 + FMath::FloorToInt32(At.Y / Block)) % Tints + Tints) % Tints;
+}
+
 bool UPalmCafeLights::PutUp()
 {
     if (!Holder)
@@ -172,7 +187,7 @@ bool UPalmCafeLights::PutUp()
     if (!Part) return true;
     if (!bTable)
     {
-        const int32 Tint = ((Here.X * 2 + Here.Y) % Tints + Tints) % Tints;
+        const int32 Tint = TintOf(Spots[Next]);
         Part->SetMaterial(1, Bulbs[Tint * 2]);
         Part->SetMaterial(2, Bulbs[Tint * 2 + 1]);
     }
@@ -239,6 +254,87 @@ void UPalmCafeLights::Shine()
     }
 }
 
+// The nearest umbrellas before the camera, not two side by side: one lamp under each, dim and without a shadow.
+void UPalmCafeLights::Lights(float DeltaSeconds, double Now)
+{
+    const UWorld* const World = GetWorld();
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    if (!PC || !PC->PlayerCameraManager) return;
+    const float Dark = UPalmMapStage::DayRaised(World) ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(.15f, .6f), FVector2f(0.f, 1.f), PalmCity::Dark(World));
+    if (Now >= ChooseAt)
+    {
+        ChooseAt = Now + .3;
+        Best.Reset();
+        // Where the frames come late one has to do, until it is well again.
+        bFew = PalmCity::Now(World).Late > (bFew ? .08f : .2f);
+        const int32 Asked = FMath::Clamp(CVarCafeLights.GetValueOnGameThread(), 0, 4), Many = Dark <= 0.f ? 0 : bFew ? FMath::Min(Asked, 1) : Asked;
+        const FVector Near = PC->PlayerCameraManager->GetCameraLocation() + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 900.;
+        for (int32 Turn = 0; Turn < Many; ++Turn)
+        {
+            int32 First = INDEX_NONE;
+            double Off = FMath::Square(4000.);
+            for (int32 I = 0; I < Spots.Num(); ++I)
+            {
+                const FSpot& Spot = Spots[I];
+                if (Spot.bTable || Spot.bGone || Spot.Index == INDEX_NONE) continue;
+                const FVector At = Spot.At.GetLocation();
+                double D = FVector::DistSquared(At, Near);
+                if (D >= Off || Best.ContainsByPredicate([&](int32 Has) { return FVector::DistSquared(Spots[Has].At.GetLocation(), At) < FMath::Square(430.); })) continue;
+                // One that is lit stays so until another is a good deal nearer.
+                if (!Lit.ContainsByPredicate([I](const FLight& L) { return L.Spot == I; })) D *= 1.35;
+                if (D < Off) { Off = D; First = I; }
+            }
+            if (First == INDEX_NONE) break;
+            Best.Add(First);
+        }
+    }
+    if (Lit.Num() < Best.Num())
+    {
+        UPointLightComponent* const Part = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Part);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetupAttachment(Holder->GetRootComponent());
+        Part->SetIntensityUnits(ELightUnits::Candelas);
+        Part->SetIntensity(0.f);
+        Part->SetAttenuationRadius(520.f);
+        Part->SetSourceRadius(35.f);
+        Part->SetSpecularScale(.4f);
+        Part->SetCastShadows(false);
+        Part->bAffectGlobalIllumination = false;
+        Part->MaxDrawDistance = 5500.f;
+        Part->MaxDistanceFadeRange = 1500.f;
+        Part->SetVisibility(false);
+        Part->RegisterComponent();
+        Lit.Add({Part});
+    }
+    const FLinearColor Colours[Tints] = {{1.f, .64f, .34f}, {1.f, .50f, .52f}, {1.f, .58f, .26f}};
+    for (FLight& Each : Lit)
+    {
+        UPointLightComponent* const Part = Each.Part.Get();
+        if (!Part) continue;
+        const bool bStays = Each.Spot != INDEX_NONE && Best.Contains(Each.Spot);
+        if (!bStays && Each.Level <= 0.f)
+        {
+            Each.Spot = INDEX_NONE;
+            for (const int32 Want : Best)
+                if (!Lit.ContainsByPredicate([Want](const FLight& L) { return L.Spot == Want; })) { Each.Spot = Want; break; }
+            if (Each.Spot == INDEX_NONE) continue;
+            Part->SetWorldLocation(Spots[Each.Spot].At.TransformPosition(FVector(28., 0., 186.)));
+            Part->SetLightColor(Colours[TintOf(Spots[Each.Spot])]);
+            Part->SetVisibility(true);
+            Each.Level = .01f;
+        }
+        // A knocked-over one goes dark at once, the others slowly.
+        const bool bGone = Spots.IsValidIndex(Each.Spot) && Spots[Each.Spot].bGone;
+        Each.Level = bGone ? 0.f : FMath::Clamp(Each.Level + (bStays ? 1.f : -1.f) * DeltaSeconds / .8f, 0.f, 1.f);
+        const float Want = CVarCafePower.GetValueOnGameThread() * Each.Level * Dark;
+        if (FMath::Abs(Part->Intensity - Want) > .02f || Each.Level <= 0.f) Part->SetIntensity(Want);
+        if (Each.Level > 0.f) continue;
+        Part->SetVisibility(false);
+        Each.Spot = INDEX_NONE;
+    }
+}
+
 void UPalmCafeLights::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -266,6 +362,7 @@ void UPalmCafeLights::Tick(float DeltaSeconds)
     }
     if (Black.bNow || World->IsPaused()) return;
     Watch();
+    if (IsValid(Holder)) Lights(DeltaSeconds, Now);
     if (Now < ShineAt) return;
     ShineAt = Now + .08;
     Shine();

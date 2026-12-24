@@ -15,6 +15,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -196,7 +197,7 @@ void APalmPed::TurnToSpeaker(float DeltaSeconds)
 
 float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* Source,AActor* Causer)
 {
-    if (IsCrouched() && Damage>=Stamina-35.f) { UnCrouch(); GetCharacterMovement()->UnCrouch(false); }      // about to fall: the limp body remembers how his figure stands in him
+    if (IsCrouched() && (Damage>=Stamina-35.f || Event.IsOfType(FRadialDamageEvent::ClassID))) { UnCrouch(); GetCharacterMovement()->UnCrouch(false); }      // about to fall: the limp body remembers how his figure stands in him
     { float Ported=0.f; if (FPalmFightPort::TakeDamage(*this,Damage,Event,Source,Causer,Ported)) return Ported; }
     if (Damage<=0 || !IsAvailable()) return 0.f;
     const float Applied=Super::TakeDamage(Damage,Event,Source,Causer);
@@ -221,8 +222,17 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
     }
     else
     {
-        if (UPalmSquad* const Squad=IsOfficer()?UPalmSquad::Of(GetWorld()):nullptr) Squad->Hurt(*this);
+        UPalmSquad* const Squad=IsOfficer()?UPalmSquad::Of(GetWorld()):nullptr;
+        if (Squad) Squad->Hurt(*this);
         if (Causer) Alarm(Causer->GetActorLocation());
+        // Whom a blast hurts it takes off his feet as well: nobody stands unharmed in the middle of the fire. He gets up again later.
+        if (Applied>0.f && Event.IsOfType(FRadialDamageEvent::ClassID))
+        {
+            FPalmCrowdPort::Detail(*this,0.f);
+            FVector Thrown,Chest;
+            FPalmMelee::Blow(*this,Damage,Event,Causer,Thrown,Chest);
+            if (FPalmFightPort::Fall(*this,Thrown,Chest,Causer) && Squad) Squad->Leave(*this);
+        }
     }
     return Applied;
 }

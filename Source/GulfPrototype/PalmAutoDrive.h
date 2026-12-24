@@ -55,6 +55,8 @@ public:
     /** He has just tried something against the jam: ten seconds until the next look at his pace. */
     void Tried() { ++Jam; SlowFor = 0.f; Lately.RemoveAt(0, FMath::Min(Lately.Num(), 10)); }
     int32 Jam = 0;                          // so many things he has tried since he last got on
+    /** As if there had been no jam: he waits in the row as ever, and no lane is worse than the others. */
+    void Forget() { Jam = 0; FedUpUntil = -1.; Shun = INDEX_NONE; }
 
     bool IsThere(const APalmVehicle& Car) const;
     /** The car does not get on, whatever he tried. */

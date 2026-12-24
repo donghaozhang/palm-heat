@@ -212,7 +212,7 @@ void UPalmPuffs::Tick(float Dt)
         const float Age = F.Time / F.Life;
         FVector To = (Eye - F.At).GetSafeNormal();
         if (To.IsNearlyZero()) To = FVector::UpVector;
-        const FQuat Facing = FRotationMatrix::MakeFromZY(To, FVector::UpVector).ToQuat() * FQuat(FVector::UpVector, F.Aspect < .65f ? F.Roll * .05f : F.Roll);
+        const FQuat Facing = FRotationMatrix::MakeFromZY(To, FVector::UpVector).ToQuat() * FQuat(FVector::UpVector, F.Aspect < .65f || F.Aspect > 1.3f ? F.Roll * .05f : F.Roll);
         const double Wide = (F.Width + F.Grow * (1.f - FMath::Exp(-1.6f * F.Time)) / .8f) / 100.;
         Places[I] = FTransform(Facing, F.At, FVector(Wide, Wide * F.Aspect, 1.));
 

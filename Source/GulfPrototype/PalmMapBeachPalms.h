@@ -42,6 +42,14 @@ public:
 
     static bool WallForCar(AActor& Car, FHitResult& Hit, const FVector& Fall);
 
+    /** A string of small lights that is wound round a listed palm. It has the palm's own place. */
+    struct FWound { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Kind = 0; };
+    const TArray<FWound>& Wound() const { return Strings; }
+    /** A place on the bark of a listed kind, in the palm's own space: how high, how far round in turns, and how much further out. */
+    static FVector Bark(int32 Kind, double High, double Turn, double Out);
+    static int32 Number(int32 Kind);                    // what the kind's name ends with
+    float WindStops() const { return WindFar.X; }       // how far from the camera the palms stand still, in centimetres; 0 = nowhere
+
 private:
     struct FPalm
     {
@@ -70,6 +78,7 @@ private:
     TArray<TArray<TArray<FVector>>> PackRings;
     TArray<bool> PackRingsTried;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Leaves;
+    TArray<FWound> Strings;
     FVector2f WindFar = FVector2f::ZeroVector;      // up to where the wind moves the palms, and what is lower; 0 = however far
     FDelegateHandle AddedHandle;
     bool bBegun = false, bSummaryDue = false, bOursNow = true;

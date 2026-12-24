@@ -6,6 +6,7 @@
 #include "PalmMapBeachMM.h"
 
 #include "PalmMotion.h"
+#include "PalmClips.h"
 #include "PalmSettings.h"
 #include "PalmSound.h"
 #include "PalmGroundFinish.h"
@@ -79,6 +80,7 @@ void APalmController::SetupInputComponent()
     Bind(EKeys::L, &APalmController::NextLight);
     Bind(EKeys::F5, &APalmController::NextLight);
     Bind(EKeys::F1, &APalmController::ToggleOverlay);
+    Bind(EKeys::F9, &APalmController::KeepFilm);
     Bind(EKeys::Home, &APalmController::CenterView);
     Bind(EKeys::K, &APalmController::NextMotionPlan);
     Bind(EKeys::H, &APalmController::ToggleMotionLeads);
@@ -128,6 +130,7 @@ void APalmController::SetScreen(EPalmScreen Next)
     if (Next!=EPalmScreen::Playing) if (AGulfCharacter* Hero=GetHero()) Hero->CloseWeaponWheel(TEXT("screen"));
     Screen=Next;
     ScreenAt=FPlatformTime::Seconds();
+    if (Next==EPalmScreen::Playing) PalmClips::Begin();
     MenuRow=0;
     bOnBack=false;
     QuitAskedAt=-100.;
@@ -183,6 +186,7 @@ void APalmController::StartPlay()
     } else if(Screen==EPalmScreen::Controls || Screen==EPalmScreen::Settings) SetScreen(EPalmScreen::Pause);
     else if(Screen!=EPalmScreen::Playing) SetScreen(EPalmScreen::Playing);
 }
+void APalmController::KeepFilm() { PalmClips::Keep(); }
 void APalmController::TogglePause()
 {
     const bool OpenMenu=Screen==EPalmScreen::Playing || Screen==EPalmScreen::Controls || Screen==EPalmScreen::Settings;

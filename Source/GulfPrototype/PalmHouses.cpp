@@ -25,6 +25,14 @@ bool IsHouse(const UStaticMeshComponent& Part)
         && B.Origin.Z - B.BoxExtent.Z < 150. && B.Origin.Z - B.BoxExtent.Z > -800. && Part.IsVisible() && !Part.bHiddenInGame && Part.GetOwner() && !Part.GetOwner()->IsHidden()
         && Part.GetStaticMesh() && Part.GetStaticMesh()->GetBodySetup() && Part.GetStaticMesh()->GetBodySetup()->AggGeom.GetElementCount() == 0;
 }
+
+// One that is still on its way is counted among them already.
+int32 LevelsSeen(const UWorld& World)
+{
+    int32 Many = 0;
+    for (const ULevel* const Each : World.GetLevels()) Many += Each && Each->bIsVisible ? 1 : 0;
+    return Many;
+}
 }
 
 void UPalmHouses::Tick(float DeltaSeconds)
@@ -47,13 +55,13 @@ void UPalmHouses::Tick(float DeltaSeconds)
         const double Now = FPlatformTime::Seconds();
         if (Now < LooksAt) return;
         LooksAt = Now + 2.;
-        if (World->GetNumLevels() == Levels) return;
+        if (LevelsSeen(*World) == Levels) return;
         bDone = false;
         Level = Actor = Looked = 0;
         Ms = 0.;
     }
-    if (!Black.Look(World)) return;
-    if (Level == 0 && Actor == 0) Levels = World->GetNumLevels();
+    if (!Black.Look(World) || !Black.bGround) return;
+    if (Level == 0 && Actor == 0) Levels = LevelsSeen(*World);
     const double From = FPlatformTime::Seconds();
     bDone = Black.Build([this] { return Step(); });
     Ms += (FPlatformTime::Seconds() - From) * 1000.;

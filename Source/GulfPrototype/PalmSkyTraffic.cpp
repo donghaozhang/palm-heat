@@ -429,6 +429,42 @@ void UPalmSkyTraffic::Beams(double Now, const FVector& Eye)
     }
 }
 
+bool UPalmSkyTraffic::Raise()
+{
+    switch (Stage)
+    {
+    case EStage::Waits:
+    {
+        Holder = PalmTinyHolder(*GetWorld());
+        if (!Holder) { Stage = EStage::Nothing; break; }
+        TArray<FPalmPaperLine> Text;
+        for (const FWords& Each : Lines) Text.Add({Each.Text, Each.Ink, Each.Paper});
+        PalmCity::Did(TEXT("sky words"));
+        Stage = Paper.Draw(*GetWorld(), Text, FIntPoint(1024, 128)) ? EStage::Writes : EStage::Builds;
+        break;
+    }
+    case EStage::Writes:
+        if (!Paper.IsReady()) return true;
+        if (UTexture2D* const Picture = Paper.Finish())
+        {
+            Kept.Add(Picture);
+            Words = FPalmPaper::Skin(this, Picture, 1.f);
+        }
+        Stage = EStage::Builds;
+        break;
+    case EStage::Builds:
+        if (!Build()) break;
+        Stage = EStage::Flies;
+        PlaneNext = GetWorld()->GetTimeSeconds() + 6.;
+        JetNext = PlaneNext + 6.;
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKY ready words=%d cloth=%d lamps=%d beams=%d"), Words ? 1 : 0, Cloth.Num(), ShipLamps.Num(), Lights.Num());
+        break;
+    default:
+        break;
+    }
+    return Stage == EStage::Flies || Stage == EStage::Nothing;
+}
+
 void UPalmSkyTraffic::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -438,41 +474,21 @@ void UPalmSkyTraffic::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits && Stage != EStage::Nothing) Clear();
         return;
     }
-    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || UPalmMapStage::Cover(World) > 0.f) return;
+    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     const double Now = World->GetTimeSeconds();
-    switch (Stage)
+    if (Stage != EStage::Flies)
     {
-    case EStage::Waits:
-    {
-        if (Began < 0.) Began = Now;
-        if (Now < Began + 5.) return;       // after the streets, which draw words, too
-        Holder = PalmTinyHolder(*World);
-        if (!Holder) { Stage = EStage::Nothing; return; }
-        TArray<FPalmPaperLine> Text;
-        for (const FWords& Each : Lines) Text.Add({Each.Text, Each.Ink, Each.Paper});
-        PalmCity::Did(TEXT("sky words"));
-        Stage = Paper.Draw(*World, Text, FIntPoint(1024, 128)) ? EStage::Writes : EStage::Builds;
-        return;
-    }
-    case EStage::Writes:
-        if (!Paper.IsReady()) return;
-        if (UTexture2D* const Picture = Paper.Finish())
+        if (Stage == EStage::Waits && !Black.bNow)
         {
-            Kept.Add(Picture);
-            Words = FPalmPaper::Skin(this, Picture, 1.f);
+            if (Began < 0.) Began = Now;
+            if (Now < Began + 5.) return;       // after the streets, which draw words, too
         }
-        Stage = EStage::Builds;
+        Black.Build([this]() { return Raise(); });
         return;
-    case EStage::Builds:
-        if (!Build()) return;
-        Stage = EStage::Flies;
-        PlaneNext = Now + 6.;
-        JetNext = Now + 12.;
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKY ready words=%d cloth=%d lamps=%d beams=%d"), Words ? 1 : 0, Cloth.Num(), ShipLamps.Num(), Lights.Num());
-        return;
-    default: break;
     }
+    if (Black.bNow) { if (PlaneStart < 0.) PlaneNext = Now + 6.; if (JetStart < 0.) JetNext = Now + 12.; }        // counted from when he can see them
+    if (Black.bNow || World->IsPaused()) return;
     FVector Eye, Way;
     if (!EyeOf(World, Eye, Way)) return;
     // The words are cloth by day and lit from within at night.

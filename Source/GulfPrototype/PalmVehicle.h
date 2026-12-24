@@ -84,6 +84,7 @@ private:
     friend struct FPalmHeliPort; friend struct FPalmDriveCamPort; friend struct FPalmTrafficPort;
     friend struct FPalmHullFit;
     friend struct FPalmPoliceNear;
+    friend class UPalmFare;
     FVector HullExtentOld = FVector(210,85,55);
     bool bHullFitted = false;
     friend struct FPalmHeliState; friend struct FPalmDriveCamState; friend struct FPalmTrafficCar;

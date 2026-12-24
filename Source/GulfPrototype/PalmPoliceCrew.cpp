@@ -56,6 +56,11 @@ int32 FPalmPoliceCrew::Busy()
     return Many;
 }
 
+bool FPalmPoliceCrew::Brought(const APalmPed& Man)
+{
+    return Outs.ContainsByPredicate([&Man](const FOut& O) { return O.bOut && O.Man.Get() == &Man; });
+}
+
 void FPalmPoliceCrew::Go(APalmVehicle& Car)
 {
     if (Halt.Car.Get() == &Car) Halt = FHalt();
@@ -77,7 +82,12 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
         if (Gap > Begins) Want = FMath::Min(Want, float(FMath::Sqrt(1200. * (Gap - 1500.))));
         // Near enough; or not far off and the truck before it has come to a stand.
         const bool bNow = Gap < Begins || (Gap < 2900. && Want < 300.f);
-        if (!bNow || FMath::Abs(Car.Speed) < 60.f) return Gap < Begins - 300. ? 0.f : Want;
+        if (!bNow || FMath::Abs(Car.Speed) < 60.f)
+        {
+            if (Gap >= Begins - 300.) return Want;
+            FPalmPoliceNear::Wish(Car, 0.f);        // it means to stand here: nothing holds it up
+            return 0.f;
+        }
         Halt.Way = Fwd;
         FPalmPoliceNear::LaneAlong(Here, Fwd, Halt.Way);
         Halt.From = Here;
@@ -127,6 +137,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
 bool FPalmPoliceCrew::GetOut(APalmVehicle& Car, APalmPed& Man, float Side)
 {
     if (!On() || Car.ModelId != TEXT("PoliceCruiser") || Car.Driver || Car.IsBoarding() || Car.Walker.IsValid() || Car.GetSpeedKmh() > 2.f || !(Side < 0.f ? Car.LeftDoor : Car.RightDoor)) return false;
+    for (const FOut& O : Outs) if (O.Man.Get() == &Man) return false;       // he has got out already
     for (const FOut& O : Outs) if (O.Car.Get() == &Car && (O.Side == Side || Man.GetWorld()->GetTimeSeconds() - O.Since < .3)) return false;      // that seat is empty by now; and one body at a time
     FVector Place;
     float Which = 0.f;
@@ -171,8 +182,8 @@ void FPalmPoliceCrew::Tick(UWorld& World, double Now)
         {
             if (Car)
             {
-                if (!bTaken && !bLost) { Car->SetDoorOpening(O.Side, 0.f); Car->PlayCue(TEXT("car_door_close"), .5f); }
-                else if (!bTaken) Car->SetDoorOpening(O.Side, 0.f);
+                if (!bTaken || Car->DoorSide != O.Side) Car->SetDoorOpening(O.Side, 0.f);       // the player sees to the door he gets in by, and to no other
+                if (!bTaken && !bLost) Car->PlayCue(TEXT("car_door_close"), .5f);
                 Car->bCrewOut = false;
                 for (int32 J = 0; J < Outs.Num(); ++J) Car->bCrewOut |= J != I && Outs[J].Car.Get() == Car;
             }

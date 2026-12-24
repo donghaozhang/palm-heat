@@ -1,5 +1,6 @@
 #include "PalmSettings.h"
 
+#include "PalmClips.h"
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmMapBeachLook.h"
@@ -16,7 +17,7 @@
 
 namespace
 {
-enum ERow { Sharpness, FrameRate, Volume, PlaceSounds, Mouse, Police, TimeOfDay, Language, RowCount };
+enum ERow { Sharpness, FrameRate, Films, Volume, PlaceSounds, Mouse, Police, TimeOfDay, Language, RowCount };
 static_assert(RowCount == PalmSettings::Rows);
 
 const TCHAR* const VideoPart = TEXT("PalmHeat.Video");
@@ -126,9 +127,9 @@ IConsoleVariable* Shoots()
 
 void Report(const TCHAR* Why, const APalmController& Controller)
 {
-    UE_LOG(LogTemp, Display, TEXT("PALM_SETTINGS %s lines=%d of=%d share=%.1f rate=%d volume=%d ambience=%d mouse=%d police=%d kept=%d"), Why,
+    UE_LOG(LogTemp, Display, TEXT("PALM_SETTINGS %s lines=%d of=%d share=%.1f rate=%d volume=%d ambience=%d mouse=%d police=%d films=%d kept=%d"), Why,
         LinesNow(Controller), WindowLines(Controller), Share() ? Share()->GetFloat() : 0.f, RateNow(), VolumePercent, AmbiencePercent, MousePercent,
-        Shoots() ? Shoots()->GetInt() : -1, Keeps() ? 1 : 0);
+        Shoots() ? Shoots()->GetInt() : -1, PalmClips::IsOn() ? 1 : 0, Keeps() ? 1 : 0);
 }
 }
 
@@ -139,7 +140,7 @@ float PalmSettings::Ambience()
 
 const TCHAR* PalmSettings::Name(int32 Row)
 {
-    static const TCHAR* const Names[] = {TEXT("Sharpness"), TEXT("Frame rate"), TEXT("Volume"), TEXT("Ambience"), TEXT("Mouse speed"),
+    static const TCHAR* const Names[] = {TEXT("Sharpness"), TEXT("Frame rate"), TEXT("Films"), TEXT("Volume"), TEXT("Ambience"), TEXT("Mouse speed"),
         TEXT("Police"), TEXT("Time of day"), TEXT("Language")};
     static_assert(UE_ARRAY_COUNT(Names) == Rows);
     return Names[FMath::Clamp(Row, 0, Rows - 1)];
@@ -150,6 +151,7 @@ const TCHAR* PalmSettings::Hint(int32 Row)
     static const TCHAR* const Hints[] = {
         TEXT("Lines of the picture. More are sharper and slower."),
         TEXT("An even 30 looks smoother than an uneven 40."),
+        TEXT("Crashes, blasts and chases are filmed. F9 films this moment."),
         TEXT("Everything there is to hear."),
         TEXT("Traffic, sea and wind."),
         TEXT("How fast the view turns with the mouse."),
@@ -167,6 +169,7 @@ FString PalmSettings::Value(int32 Row, const APalmController& Controller)
     {
     case Sharpness: return FString::Printf(TEXT("%dp"), LinesNow(Controller));
     case FrameRate: return RateNow() >= NoLimit ? FString(TEXT("Unlimited")) : FString::FromInt(RateNow());
+    case Films: return PalmClips::IsOn() ? TEXT("On") : TEXT("Off");
     case Volume: return Percent(VolumePercent);
     case PlaceSounds: return Percent(AmbiencePercent);
     case Mouse: return Percent(MousePercent);
@@ -196,6 +199,10 @@ void PalmSettings::Step(int32 Row, int32 Direction, APalmController& Controller)
         Keep(VideoPart, TEXT("FrameRate"), Rate);
         break;
     }
+    case Films:
+        PalmClips::Set(!PalmClips::IsOn());
+        Keep(VideoPart, TEXT("Films"), PalmClips::IsOn() ? 1 : 0);
+        break;
     case Volume:
         VolumePercent = FMath::Clamp(VolumePercent + Direction * 10, 0, 100);
         ApplyVolume(Controller);
@@ -227,10 +234,11 @@ void PalmSettings::Step(int32 Row, int32 Direction, APalmController& Controller)
 void PalmSettings::Begin(APalmController& Controller)
 {
     if (Controller.PlayerInput) MouseBase = Controller.PlayerInput->GetMouseSensitivityX();
-    int32 Rate = 0, Police01 = 0;
+    int32 Rate = 0, Police01 = 0, Films01 = 0, Given = 0;
     LinesFor = 0;
     Read(VideoPart, TEXT("Lines"), LineSteps[0], LineSteps[UE_ARRAY_COUNT(LineSteps) - 1], Lines);
     if (Read(VideoPart, TEXT("FrameRate"), RateSteps[0], NoLimit, Rate)) ApplyRate(Rate);
+    if (Read(VideoPart, TEXT("Films"), 0, 1, Films01) && !FParse::Value(FCommandLine::Get(), TEXT("-PalmClips="), Given)) PalmClips::Set(Films01 != 0);
     Read(AudioPart, TEXT("Volume"), 0, 100, VolumePercent);
     Read(AudioPart, TEXT("AmbiencePercent"), 0, 100, AmbiencePercent);
     Read(InputPart, TEXT("MouseSpeed"), 20, 300, MousePercent);

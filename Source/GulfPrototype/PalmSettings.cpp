@@ -1,5 +1,6 @@
 #include "PalmSettings.h"
 
+#include "PalmCityState.h"
 #include "PalmClips.h"
 #include "PalmController.h"
 #include "PalmMap.h"
@@ -213,6 +214,7 @@ FString PalmSettings::Value(int32 Row, const APalmController& Controller)
     case Mouse: return Percent(MousePercent);
     case Police: return Shoots() && Shoots()->GetInt() != 0 ? TEXT("Open fire") : TEXT("Only chase");
     case TimeOfDay:
+        if (const FPalmCityState& Sky = PalmCity::Now(&Controller); Sky.bWeather && Sky.HourName) return Sky.HourName;
         if (FPalmBeachLook::IsReferenceNight(Controller.GetWorld())) return TEXT("Night");
         if (PalmMap::Of(Controller.GetWorld()).NightLevel) return UPalmMapStage::NightAsked(&Controller) ? TEXT("Sunset") : TEXT("Day");
         return Controller.GetLightPhase() == 0 ? TEXT("Day") : Controller.GetLightPhase() == 1 ? TEXT("Sunset") : TEXT("Night");

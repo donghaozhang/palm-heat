@@ -3,6 +3,7 @@
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmPed.h"
+#include "PalmSkin.h"
 #include "PalmVehicle.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -454,6 +455,7 @@ bool UPalmOursHero::TrySet(APalmController& PC, AGulfCharacter& Hero)
 
         Emptied = Figure->GetNumOverrideMaterials();
         if (Emptied) Figure->EmptyOverrideMaterials();
+        UPalmSkin::Fit(Figure);         // before the one in the car copies him
         if (bSeated) Rider = GOurs.bRider ? RefreshRider(*Car, *Figure) : FString(TEXT("left(ini Rider=0)"));
         ++GOursChanges;
     }

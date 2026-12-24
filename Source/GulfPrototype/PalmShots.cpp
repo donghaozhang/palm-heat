@@ -1,4 +1,5 @@
 #include "PalmShots.h"
+#include "PalmCityState.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmVehicle.h"
 #include "CollisionQueryParams.h"
@@ -22,7 +23,7 @@ static_assert(UE_ARRAY_COUNT(Names) == int32(EKind::Count));
 
 TAutoConsoleVariable<int32> CVarMount(TEXT("palm.Shots.Mount"), 1, TEXT("1 = one of the film cameras is screwed to the side of his car, low by the rear wheel, or over the bonnet with the street behind him. 0 = there is none."));
 
-TAutoConsoleVariable<int32> CVarWide(TEXT("palm.Shots.Wide"), 1, TEXT("1 = now and then a wide picture of the whole street with the sky over it, and him small in it. 0 = there is none."));
+TAutoConsoleVariable<int32> CVarWide(TEXT("palm.Shots.Wide"), 1, TEXT("1 = now and then a wide picture of the whole street with the sky over it, and him small in it; the crane looks on into the street, and at night nobody looks straight down. 0 = none of that."));
 
 TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cut to a poor picture that would be over in a second; in a bend a place is judged by where he will be round it; and what comes for a moment before a camera far off does not pull it to him. 0 = any picture will do."));
 
@@ -189,14 +190,22 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
         FShot& Back = Add(EKind::Mount, FVector(H.X + 130., -(H.Y + 62.) * Hand, Low + 82.), FVector(H.X + 95., -(H.Y + 78.) * Hand, Low + 88.), 56.f, 52.f, 0.f, .4f, 4.f);
         Back.LookFrom = Back.LookTo = FVector(-H.X - 700., 0., Low + 62.);
     }
-    if (Wanted(EKind::Wide) && CVarWide.GetValueOnGameThread() != 0 && !Him.bChased) for (const double End : {1., -1.})
+    const bool bSky = CVarWide.GetValueOnGameThread() != 0;
+    if (Wanted(EKind::Wide) && bSky && !Him.bChased) for (const double End : {1., -1.})
     {
         // From before him and from behind him: he is in the lower third, the street runs away over him, and the sky has the rest.
         const double Big = bCar ? 1. : .5;
         Add(EKind::Wide, FVector(2700. * End, 380. * Hand, 720.) * Big, FVector(2050. * End, 260. * Hand, 560.) * Big, 72.f, 66.f, 0.f, .12f, 6.f).LookFrom = FVector(-2600. * End, 0., 230.) * Big;
         Plan.Tries.Last().LookTo = Plan.Tries.Last().LookFrom;
     }
-    if (Wanted(EKind::Crane))
+    if (Wanted(EKind::Crane) && bCar && bSky)
+    {
+        // Up and back, and he drives into the street that opens before him: not down on the asphalt.
+        FShot& Up = Add(EKind::Crane, FVector(-700., 200. * Hand, 120.), FVector(-2100., 420. * Hand, 800.), 58.f, 58.f, 0.f, .1f, 6.5f);
+        Up.LookFrom = FVector(300., 0., 60.);
+        Up.LookTo = FVector(900., 0., 200.);
+    }
+    else if (Wanted(EKind::Crane))
         bCar ? Add(EKind::Crane, FVector(-700., 200. * Hand, 120.), FVector(-1500., 420. * Hand, 1100.), 58.f, 50.f, 0.f, .1f, 6.5f)
              : Add(EKind::Crane, FVector(-350., 120. * Hand, 60.), FVector(-900., 300. * Hand, 800.), 58.f, 50.f, 0.f, .1f, 6.5f);
     if (Wanted(EKind::Crane) && bSlow)
@@ -284,6 +293,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         const double Side = FVector::CrossProduct(Way, From).Z;
         if (Before.Side * Side < -.05 && (Shot.bWorld || Shot.Kind == EKind::Low)) Score -= 2.f;                       // he would go the other way at once
         if (Shot.Kind == EKind::Wide && Before.Last == EKind::Count && Shot.From.X < 0.) Score -= 3.f;                  // his own view was from behind, too
+        if (Shot.Kind == EKind::Drone && CVarWide.GetValueOnGameThread() != 0) Score -= 4.f * PalmCity::Dark(Who);       // at night there is only a black street below
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.2f) * float(FVector::DotProduct(From, Him.Sun.GetSafeNormal2D()));   // the side of him that has the light; the whole street looks best with the sun behind it
         if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.))) Score += 3.f;        // they are behind him
         if (CVarSay.GetValueOnGameThread() != 0) UE_LOG(LogPalmShots, Display, TEXT("PALM_SHOT tried %s score=%.1f blocked=%d m=%.1f"), Name(Shot.Kind), Score, Plan.Blocked, FVector::Dist(Eye, Base) * .01);

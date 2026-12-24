@@ -1,10 +1,12 @@
 #include "PalmQuality.h"
 
+#include "GulfCharacter.h"
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmFps.h"
 #include "PalmMap.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "DynamicResolutionState.h"
 #include "Engine/Engine.h"
@@ -15,23 +17,25 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "RHIGlobals.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
+#include "SkeletalRenderPublic.h"
 
 namespace
 {
 TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The quality of the picture: -1 = as chosen in the settings, 0 = only what the project's files say, as before, 1 = saver, 2 = balanced, 3 = sharp."));
 TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
-TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 1, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although fewer pixels are drawn already, 0 to 3. 0 = none, only the pixels. The first step, the people a form coarser, is measured: .9 ms. The others are not sure enough yet to be on."));
+TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 0, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although as few pixels as it allows are drawn already, 0 to 3. 0 = none, only the pixels. 1 = everybody but the hero a form coarser, measured: .9 ms, but not yet looked at from near by. The other steps did not measure as a gain."));
 TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
 
-// What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing.
+// What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing by itself, only by the relief.
 // Not in here: r.MinScreenRadiusForLights, r.Lumen.Reflections.MaxRoughnessToTrace, r.Tonemapper.Sharpen and r.LensFlareQuality. The look of the hour sets those.
 // Relief: in balanced, the step at which its value of the saver is taken while the frames are late, what is measured best first. 0: never.
 struct FLine { const TCHAR* Name; const TCHAR* Saver; const TCHAR* Sharp; int32 Relief = 0; };
 constexpr FLine Lines[] = {
-    {TEXT("r.SkeletalMeshLODBias"), TEXT("1"), nullptr, 1},                              // everybody one form coarser, the hero too
+    {TEXT("r.SkeletalMeshLODBias"), TEXT("1"), nullptr, 1},                              // everybody one form coarser, but see SpareHero
     {TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), TEXT("2"), TEXT("8")},
     {TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), TEXT("2"), TEXT("4")},
     {TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), TEXT("1"), nullptr},
@@ -56,6 +60,7 @@ TArray<FKept> KeptBy[MostRelief];   // what each step of the relief has changed
 int32 Relief = 0;                   // steps taken
 double RelievedAt = -100., GivenBackAt = -100.;
 float ReliefHold = 30.f;            // seconds a step stays at least
+TWeakObjectPtr<USkeletalMeshComponent> Spared;      // what the hero wears, while the others are a form coarser because of us
 
 FRange Range;
 FIntPoint RangeFor = FIntPoint::ZeroValue;
@@ -174,6 +179,33 @@ void Relieve(bool bMore, const PalmFps::FSpan* Span, const TCHAR* Why)
     UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY relief=%d was=%d share=%.2f gpu=%.1f steady=%.1f late=%.0f%% why=%s hold=%.0f"), Relief, Was, Now01, Span ? Span->Gpu : 0.f, Span ? Span->Steady : 0.f, Span ? 100.f * Span->Late : 0.f, Why, ReliefHold);
 }
 
+/** The hero is right in front of the camera all the time: he keeps the form that his size in the picture asks for. */
+void SpareHero(const APalmController& Controller)
+{
+    static const IConsoleVariable* const Bias = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias"));
+    const auto IsIn = [](const TArray<FKept>& Changed) { return Changed.ContainsByPredicate([](const FKept& Each) { return Each.Variable == Bias; }); };
+    const AGulfCharacter* const Hero = IsIn(Kept) || IsIn(KeptBy[0]) ? Controller.GetHero() : nullptr;
+    USkeletalMeshComponent* Worn = Spared.Get();
+    if (Worn && Worn->GetOwner() != Hero)
+    {
+        static_cast<ILODSyncInterface*>(Worn)->SetForceRenderedLOD(INDEX_NONE);
+        Spared.Reset();
+        Worn = nullptr;
+        UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY hero=as the others"));
+    }
+    if (!Hero) return;
+    if (!Worn)
+    {
+        TInlineComponentArray<USkeletalMeshComponent*> Parts(Hero);
+        for (USkeletalMeshComponent* Part : Parts) if (Part && Part->GetFName() == TEXT("Outfit")) Worn = Part;
+        if (!Worn) return;
+        Spared = Worn;
+        UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY hero=spared"));
+    }
+    // Only what is drawn, and nothing is built anew for it. The engine adds the bias to this number for everybody else.
+    if (Worn->MeshObject) static_cast<ILODSyncInterface*>(Worn)->SetForceRenderedLOD(Worn->MeshObject->MinDesiredLODLevel);
+}
+
 void Apply()
 {
     const int32 Want = Wanted();
@@ -256,9 +288,9 @@ void Steer(const FIntPoint& Size)
     const bool bLate = Span.Late > .2f;
     if ((bLate || Span.Steady > 1.03f * Budget) && Span.Gpu > .8f * Budget)
     {
-        // What is hardly seen goes before the picture gets softer than it begins, the rest only where it cannot get any softer.
+        // Only where the picture cannot get any softer. It begins at a share above that, so nothing is given up at the start of a game.
         const int32 May = InForce == PalmQuality::Balanced ? FMath::Min(CVarQualityRelief.GetValueOnGameThread(), MostRelief) : 0;
-        if (Relief < May && Now01 <= (Relief == 0 ? Range.Start : Range.Low) + .005f)
+        if (Relief < May && Now01 <= Range.Low + .005f)
         {
             if (Now - GivenBackAt < 10.) ReliefHold = FMath::Min(ReliefHold * 2.f, 240.f);       // it was given back too early
             Relieve(true, &Span, bLate ? TEXT("late") : TEXT("slow"));
@@ -300,6 +332,7 @@ void PalmQuality::Begin(int32 KeptTier, bool bPlayer)
 void PalmQuality::Tick(const APalmController& Controller)
 {
     if (!Controller.IsLocalController()) return;
+    ON_SCOPE_EXIT { SpareHero(Controller); };       // after whatever happens to the others in this frame
     Apply();
     PalmCity::Write(&Controller).Tier = InForce;
     if (!Drives())

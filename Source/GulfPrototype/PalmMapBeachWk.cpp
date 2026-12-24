@@ -874,7 +874,8 @@ void PalmBeachWalk::Tick(UWorld* World, const TArray<TObjectPtr<APalmPed>>& Peop
 {
     if (!GActive || !World) return;
     KeepRingOff();
-    if (CVarWalkMakeWay.GetValueOnGameThread() != 0) MakeWay(World);
+    static const IConsoleVariable* const React = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.React"));      // with it they get out of the way of every car, not only his
+    if (CVarWalkMakeWay.GetValueOnGameThread() != 0 && !(React && React->GetInt() != 0)) MakeWay(World);
     if (CVarWalkFollow.GetValueOnGameThread() != 0) Follow(World);
     const float Every = CVarWalkCensus.GetValueOnGameThread();
     if (Every <= 0.f) return;

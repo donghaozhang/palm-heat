@@ -1,4 +1,5 @@
 #include "PalmCarWreck.h"
+#include "PalmCrashFx.h"
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 #include "Async/ParallelFor.h"
@@ -598,8 +599,19 @@ double UPalmCarWreck::OverBonnet(const APalmVehicle& Car, double Z)
     const UPalmCarWreck* S = In(&Car);
     return S && S->Is(Car) && S->Stage > 0 ? FMath::Max(Z, S->BonnetTop + 13.) : Z;
 }
+bool UPalmCarWreck::Mend(APalmVehicle& Car)
+{
+    const UPalmCarWreck* S = In(&Car);
+    if (Car.Driver || Car.IsBoarding() || (S && (S->Is(Car) || S->Shelf.ContainsByPredicate([&Car](const FRest& R) { return R.One.His.Get() == &Car; })))) return false;
+    for (APalmVehicle::FDamageZone& Zone : Car.DamageZones) Zone = APalmVehicle::FDamageZone();
+    for (APalmVehicle::FRoadWheel& Wheel : Car.RoadWheels) Wheel.Damage = 0.f;
+    for (const float Side : { -1.f, 1.f }) Car.SetDoorOpening(Side, 0.f);
+    if (Car.bDamageMaterialsReady) Car.UpdateDamageMaterials();
+    return true;
+}
 void UPalmCarWreck::Before(APalmVehicle& Car)
 {
+    UPalmCrashFx::PutBack(Car);
     UPalmCarWreck* S = In(&Car);
     if (S && Car.Driver && !S->Is(Car) && !S->TakeUp(Car)) S->Prepare(Car);
     if (S && S->bLaid && S->Is(Car)) Car.ModelRoot->SetRelativeLocationAndRotation(S->BasePlace, S->BaseTurn);

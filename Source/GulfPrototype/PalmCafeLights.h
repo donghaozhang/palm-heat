@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmTiny.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmCafeLights.generated.h"
 
@@ -46,6 +47,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Bulbs;        // two by tint
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Flame;
+    FPalmBlack Black;
     TArray<FSearch> Searches;
     TArray<FSpot> Spots;
     FDelegateHandle Added;

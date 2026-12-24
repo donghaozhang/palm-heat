@@ -122,6 +122,21 @@ void UPalmSquad::Leave(APalmPed& Man)
     Forget(Index);
 }
 
+void UPalmSquad::Arrives(APalmPed& Man, double Seconds)
+{
+    AGulfCharacter* const Hero = Man.Player.Get();
+    if (!Hero || !Hero->IsPlayerControlled() || Hero->IsDead() || !FPalmPoliceFire::HaveGuns(*Hero) || Find(Man)) return;
+    const double Now = GetWorld()->GetTimeSeconds();
+    Player = Hero;
+    bGuns = true;
+    if (Men.IsEmpty()) Him = Hero->GetLastKnownPosition();
+    Man.bChasing = true;
+    FMan& M = Men.AddDefaulted_GetRef();
+    M.Ped = &Man;
+    JoinedAt = Now;
+    Stand(M, Seconds, Now);
+}
+
 void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
 {
     if (M.Duty == Duty) return;

@@ -7,7 +7,7 @@ class ACameraActor;
 class APlayerController;
 
 // Now and then, while he plays by himself, a picture from the side of the road, from before the car or from above, and not always from behind him: a film of
-// it looks like a film. palm.Auto.Camera 0 stays behind him.
+// it looks like a film. palm.Auto.Camera 0 stays behind him. With palm.Shots, which is on, UPalmDirector does it, and the four pictures here rest.
 class FPalmAutoCam
 {
 public:
@@ -28,6 +28,7 @@ private:
     bool bHud = true;
 
     bool Begin(EShot Which, APlayerController& PC, const AActor& Him, bool bDrives);
+    void Home(APlayerController& PC);
     /** False: this picture is over. */
     bool Goes(const AActor& Him, bool bDrives, float DeltaSeconds);
 };

@@ -6,6 +6,7 @@
 #include "GulfCharacter.h"
 #include "PalmAction.h"
 #include "PalmBlast.h"
+#include "PalmCrashFx.h"
 #include "PalmImpactFeedback.h"
 #include "PalmPropFracture.h"
 #include "PalmVehicle.h"
@@ -462,6 +463,7 @@ void UPalmWorldDebris::Track(AStaticMeshActor* Actor)
 
 bool FPalmWorldDamage::TryBreak(const FHitResult& Hit, const FVector& Velocity, float ClosingSpeedCm, AActor* Vehicle)
 {
+    if (UPalmCrashFx* const Fx = UPalmCrashFx::In(Vehicle); Fx && Fx->Shear(Hit, Velocity, ClosingSpeedCm)) return true;
 
     if (Vehicle && FPalmBeachProps::On(Vehicle->GetWorld()))
     {

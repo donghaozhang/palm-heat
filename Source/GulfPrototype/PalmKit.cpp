@@ -2,7 +2,9 @@
 #include "PalmKitShape.h"
 #include "PalmMap.h"
 #include "PalmPicture.h"
+#include "PalmPoliceLook.h"
 #include "PalmSkin.h"
+#include "PalmWeave.h"
 
 #include "Async/Async.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -84,6 +86,12 @@ FString PalmKitFigure(const FString& Mesh)
 }
 }
 
+// The picture with all its smaller sizes, made beside the game.
+struct UPalmKit::FDrawn
+{
+    PalmPicture::FSizes Colour, Cover, Flat;
+};
+
 TStatId UPalmKit::GetStatId() const
 {
     RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmKit, STATGROUP_Tickables);
@@ -104,7 +112,20 @@ void UPalmKit::Draw()
 {
     if (bDrawn) return;
     bDrawn = true;
-    Drawing = Async(EAsyncExecution::ThreadPool, [] { TArray<FColor> Dots; PalmKitShape::Picture(Dots); return Dots; });
+    Drawing = Async(EAsyncExecution::ThreadPool, []
+    {
+        TSharedPtr<FDrawn> Into = MakeShared<FDrawn>();
+        constexpr int32 N = PalmKitShape::PictureSize;
+        TArray<FColor> Dots, Mask, Even;
+        PalmKitShape::Picture(Dots);
+        Mask.SetNumUninitialized(Dots.Num());
+        for (int32 I = 0; I < Dots.Num(); ++I) { Mask[I] = FColor(Dots[I].A, Dots[I].A, Dots[I].A, 255); Dots[I].A = 255; }
+        PalmPicture::Shrink(MoveTemp(Dots), N, N, PalmPicture::EUse::Colour, Into->Colour);
+        PalmPicture::Shrink(MoveTemp(Mask), N, N, PalmPicture::EUse::Cover, Into->Cover);
+        Even.Init(FColor(128, 128, 255, 255), 16);
+        PalmPicture::Shrink(MoveTemp(Even), 4, 4, PalmPicture::EUse::Data, Into->Flat);
+        return Into;
+    });
 }
 
 void UPalmKit::Deinitialize()
@@ -116,25 +137,15 @@ void UPalmKit::Deinitialize()
     Super::Deinitialize();
 }
 
-/** The four paints, once the picture is drawn. */
+/** The paints, once the picture is drawn. */
 bool UPalmKit::Paint()
 {
     if (bPainted) return !bFailed;
     if (!Drawing.IsValid() || !Drawing.IsReady()) return false;
     bPainted = true;
-    TArray<FColor> Dots = Drawing.Get();
+    const TSharedPtr<FDrawn> Drawn = Drawing.Get();
     Drawing.Reset();
-    constexpr int32 N = PalmKitShape::PictureSize;
-    PalmPicture::FSizes Colour, Cover, Flat;
-    TArray<FColor> Mask;
-    Mask.SetNumUninitialized(Dots.Num());
-    for (int32 I = 0; I < Dots.Num(); ++I) { Mask[I] = FColor(Dots[I].A, Dots[I].A, Dots[I].A, 255); Dots[I].A = 255; }
-    PalmPicture::Shrink(MoveTemp(Dots), N, N, PalmPicture::EUse::Colour, Colour);
-    PalmPicture::Shrink(MoveTemp(Mask), N, N, PalmPicture::EUse::Cover, Cover);
-    TArray<FColor> Even;
-    Even.Init(FColor(128, 128, 255, 255), 16);
-    PalmPicture::Shrink(MoveTemp(Even), 4, 4, PalmPicture::EUse::Data, Flat);
-    Pictures = { PalmPicture::Make(Colour, false), PalmPicture::Make(Cover, false), PalmPicture::Make(Flat) };
+    Pictures = { PalmPicture::Make(Drawn->Colour, false), PalmPicture::Make(Drawn->Cover, false), PalmPicture::Make(Drawn->Flat) };
     UMaterialInterface* const Solid = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Solid.M_Preset_Solid"));
     UMaterialInterface* const Masked = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Masked.M_Preset_Masked"));
     Hidden = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Hidden.M_Preset_Hidden"));
@@ -144,14 +155,15 @@ bool UPalmKit::Paint()
         UE_LOG(LogTemp, Warning, TEXT("PALM_POLICELOOK kit: no paint for it (solid=%d masked=%d): the police stay in their clothes"), Solid ? 1 : 0, Masked ? 1 : 0);
         return false;
     }
-    static const float Rough[PalmKitShape::Paints] = { .84f, .40f, .30f, .72f };
+    static const float Rough[PalmKitShape::Paints] = { .84f, .40f, .30f, .72f, .80f };
     for (int32 P = 0; P < PalmKitShape::Paints; ++P)
     {
-        UMaterialInstanceDynamic* const Each = UMaterialInstanceDynamic::Create(P == PalmKitShape::Print ? Masked : Solid, this);
+        const bool bPrint = P == PalmKitShape::Print || P == PalmKitShape::Ink;
+        UMaterialInstanceDynamic* const Each = UMaterialInstanceDynamic::Create(bPrint ? Masked : Solid, this);
         Each->SetTextureParameterValue(TEXT("ColorMap"), Pictures[0]);
         Each->SetTextureParameterValue(TEXT("NormalMap"), Pictures[2]);
-        if (P == PalmKitShape::Print) Each->SetTextureParameterValue(TEXT("OpacityMap"), Pictures[1]);
-        Each->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
+        if (bPrint) Each->SetTextureParameterValue(TEXT("OpacityMap"), Pictures[1]);
+        Each->SetVectorParameterValue(TEXT("Tint"), P == PalmKitShape::Ink ? FLinearColor(.016f, .022f, .060f) : FLinearColor::White);
         Each->SetScalarParameterValue(TEXT("Roughness"), Rough[P]);
         Each->SetScalarParameterValue(TEXT("Metallic"), P == PalmKitShape::Metal ? .95f : 0.f);
         Paints.Add(Each);
@@ -187,7 +199,11 @@ void UPalmKit::Make(FPalmKitWearer& Who)
     AActor* const Owner = Outfit ? Outfit->GetOwner() : nullptr;
     if (!Mesh || !Mover || !Owner) return;
     Who.Row = PalmKitShape::RowOf(PalmKitFigure(Mesh->GetName()));
-    if (Who.Row == INDEX_NONE) return;
+    if (Who.Row == INDEX_NONE)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICELOOK kit who=%s figure=%s swat=%d parts=0 nobody measured this one"), *Owner->GetName(), *PalmKitFigure(Mesh->GetName()), Who.bSwat ? 1 : 0);
+        return;
+    }
     const double From = FPlatformTime::Seconds();
     static const FName Bones[int32(EPiece::Num)][3] =
     {
@@ -287,6 +303,17 @@ void UPalmKit::Tick(float DeltaSeconds)
     if (bOn && !bDrawn) Draw();
     if (bOn && !Paint()) return;
     Wearers.RemoveAllSwap([](const FPalmKitWearer& Each) { return !Each.Outfit.IsValid(); });
+    // Another shirt goes with the kit, and cloth may have its weave or not. Whoever switches one of them while they stand here sees it at once.
+    const bool bWoven = PalmWeave::IsOn();
+    if (bLooked && (bOn != bWasOn || bWoven != bWasWoven))
+    {
+        for (FPalmKitWearer& Each : Wearers) Show(Each, false);
+        const int32 Count = PalmPoliceLook::Anew();
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICELOOK kit switch on=%d woven=%d dressed_anew=%d"), bOn ? 1 : 0, bWoven ? 1 : 0, Count);
+    }
+    bLooked = true;
+    bWasOn = bOn;
+    bWasWoven = bWoven;
     // Behind the black everybody at once, else one a frame.
     const bool bBlack = UPalmMapStage::Cover(GetWorld()) > .5f;
     for (FPalmKitWearer& Each : Wearers)

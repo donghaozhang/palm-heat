@@ -38,6 +38,7 @@ TAutoConsoleVariable<int32> CVarStreet(TEXT("palm.Auto.Street"), 1, TEXT("1 = he
 TAutoConsoleVariable<int32> CVarSay(TEXT("palm.Auto.Say"), 1, TEXT("1 = a line on the screen says what he has in mind while he plays by himself. 0 = none."));
 TAutoConsoleVariable<float> CVarLooks(TEXT("palm.Auto.Looks"), .2f, TEXT("Seconds between two looks for a way round what stands before his car; at once if that, his car or the lane is another. 0 = he looks in every frame, as before."));
 TAutoConsoleVariable<int32> CVarManners(TEXT("palm.Auto.Manners"), 1, TEXT("1 = he hears out the driver he has run into, is slower with the horn in a row of cars, turns round only where the other half is free, and takes a parked car rather than one out of the traffic. 0 = as before."));
+TAutoConsoleVariable<int32> CVarGlance(TEXT("palm.Auto.Glance"), 1, TEXT("1 = as he walks along he looks about him now and then, as a player does. 0 = always straight on, as before."));
 TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Auto.Room"), 1, TEXT("1 = the faster the car before him goes, the more room he leaves it. 0 = he drives close up behind it, as before."));
 TAutoConsoleVariable<int32> CVarStill(TEXT("palm.Auto.Still"), 1, TEXT("1 = in his corner he keeps still while a policeman goes by who cannot see him. 0 = he runs on as soon as one is six metres off, as before."));
 TAutoConsoleVariable<int32> CVarHours(TEXT("palm.Auto.Hours"), 1, TEXT("1 = he goes to see the sunset only while the sun goes down, and in the rain he rather drives. 0 = he does not look at the clock or the sky, as before."));
@@ -404,6 +405,36 @@ bool UPalmAuto::SomeWay(const FVector& From, FVector& OutEnd) const
     return Most > -1.e8;
 }
 
+// Only on the pavement, with nobody after him and nothing in his way, and to a side where neither the house nor the wall behind him fills the picture.
+FVector2D UPalmAuto::Glance(double Goes, double Far)
+{
+    const FVector P = Hero->GetActorLocation();
+    if (CVarGlance.GetValueOnGameThread() == 0 || Hero->GetWantedLevel() > 0 || Far < 700. || BendTo != 0.f || Clock < StepAsideUntil || PalmBeachTraffic::OnCarriageway(P.X, P.Y))
+    {
+        GlanceEnds = 0.;
+        GlanceAt = FMath::Max(GlanceAt, Clock + 2.5);
+        return FVector2D::ZeroVector;
+    }
+    if (Clock < GlanceEnds) return GlanceTo;
+    if (Clock < GlanceAt) return FVector2D::ZeroVector;
+    GlanceAt = Clock + 3.;
+    const FCollisionQueryParams Query(NAME_None, false, Hero);
+    const FVector Eye = P + FVector(0., 0., 60.);
+    const double First = FMath::RandBool() ? 1. : -1.;
+    for (const double Hand : {First, -First})
+    {
+        const double Turn = Hand * FMath::FRandRange(30., 52.);
+        const FVector Way = FRotator(0., Goes + Turn, 0.).Vector();
+        FHitResult Hit;
+        if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Way * 1100., ECC_Visibility, Query) || GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye - Way * 360., ECC_Visibility, Query)) continue;
+        GlanceTo = FVector2D(Turn, FMath::FRandRange(4., 14.));
+        GlanceEnds = Clock + FMath::FRandRange(1.8, 3.);
+        GlanceAt = GlanceEnds + FMath::FRandRange(6., 12.);
+        return GlanceTo;
+    }
+    return FVector2D::ZeroVector;
+}
+
 // A step on the way to a place, round what stands before him. True: he is there.
 bool UPalmAuto::Walk(const FVector& Goal, double Within, float Dt, bool bLook)
 {
@@ -462,7 +493,11 @@ bool UPalmAuto::Walk(const FVector& Goal, double Within, float Dt, bool bLook)
     }
     Bend = FMath::FInterpTo(Bend, Clock < StepAsideUntil ? 95.f * Lean : BendTo, Dt, 7.f);
     const double Goes = Way.Rotation().Yaw + Bend;
-    if (bLook) Look(FRotator(-9., Goes, 0.), Dt, 1.7);
+    if (bLook)
+    {
+        const FVector2D Aside = Glance(Goes, Far);
+        Look(FRotator(-9. + Aside.Y, Goes + Aside.X, 0.), Dt, 1.7);
+    }
     const double Turn = FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(PC->GetControlRotation().Yaw, Goes));
     Stick(FMath::Sin(Turn), FMath::Cos(Turn));
     return false;

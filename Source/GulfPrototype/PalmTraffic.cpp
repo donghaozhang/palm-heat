@@ -1953,6 +1953,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 return Paces == 1 && Hud == 0;
             }();
             float Follow = 1.e6f;
+            bool bAtEdge = false;       // who sets it is before the edge of his car at most, and not before his nose
             if (bGap && Me.Phase == 0)
             {
                 const double Slow = FMath::Max(300., double(V.Road.BrakeDeceleration) * .55);
@@ -1972,6 +1973,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     float Pace2 = float(FMath::Sqrt(Goes * Goes + 2. * Slow * FMath::Max(0., Before - Mine2.X - Deep - double(Mood.Gap))));
                     // Up to one that stands across his way he creeps, until he has it before his nose: only then does he begin to look for a way round it.
                     if (bManners && Same < .8) Pace2 = FMath::Max(Pace2, 150.f);
+                    if (Pace2 < Follow) bAtEdge = FMath::Abs(FVector::DotProduct(To, Right)) > Mine2.Y + Wide - 12.;
                     Follow = FMath::Min(Follow, Pace2);
                 }
                 for (int32 J = 0; J < ph::map::JunctionCount; ++J)
@@ -1985,10 +1987,11 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             }
             // The strip before his own body is free, and still he stands: the other one is beside his way rather than in it. He creeps on, and stops for whatever comes
             // before his nose.
-            const bool bEdge = GPalmTrafficEdge != 0 && bGap && Me.Phase == 0 && !bBlocked && !Me.bHeld && !bGiveWay && !bKeepRoom && !bCurb && Follow < 60.f && FMath::Abs(V.Speed) < 60.f;
+            const bool bEdge = GPalmTrafficEdge != 0 && bAtEdge && Me.Phase == 0 && !bBlocked && !Me.bHeld && !bGiveWay && !bKeepRoom && !bCurb && Follow < 60.f && FMath::Abs(V.Speed) < 60.f;
+            if (Follow < 60.f && !bAtEdge && !bBlocked && !Me.bHeld && !bGiveWay && !bKeepRoom && FMath::Abs(V.Speed) < 60.f) Me.Why = TEXT("Line");       // behind others that stand
             Me.EdgeWait = bEdge ? Me.EdgeWait + Dt : 0.f;
             if (Me.EdgeWait > 4.f) { Me.EdgeWait = 0.f; Me.EdgeUntil = Now + 5.f; }
-            if (Now < Me.EdgeUntil) Follow = FMath::Max(Follow, 170.f);
+            if (Now < Me.EdgeUntil && bAtEdge) Follow = FMath::Max(Follow, 170.f);
             if (bCurb) Follow = ToCurb < 25. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 260. * ToCurb)));
             if (Me.bHeld) Follow = LightRoom < 30. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 420. * LightRoom)));
             if (Now < Me.SirenUntil && Me.bSirenBehind) Follow = FMath::Min(Follow, V.TrafficSpeed * .7f);

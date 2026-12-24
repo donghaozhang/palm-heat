@@ -338,6 +338,11 @@ void UPalmLife::Alone(double Now)
         if (Role == EPalmRole::Musician) { Man.Pose = bStill ? EPalmPose::Guitar : EPalmPose::None; continue; }
         if (Role == EPalmRole::Vendor || Role == EPalmRole::Lifeguard)
         {
+            if (bMinds && bRains && bStill)
+            {
+                if (Man.Pose != EPalmPose::Umbrella && !Roofed(Ped->GetActorLocation() - FVector(0., 0., 94.))) Man.Pose = EPalmPose::Umbrella;
+                if (Man.Pose == EPalmPose::Umbrella) continue;
+            }
             const int32 Way3 = int32(Now / 14. + Man.Seed * 9.) % 3;
             Man.Pose = !bStill || Way3 == 0 ? EPalmPose::None : Way3 == 1 ? EPalmPose::Crossed : EPalmPose::Hips;
             continue;
@@ -355,6 +360,8 @@ void UPalmLife::Alone(double Now)
 
         const bool bStopped = Ped->Phase > 0.f && bStill, bNew = Man.Leg != Ped->Leg;
         if (!bStopped) { Man.Pose = Else; if (Ped->Phase <= 0.f) Man.Leg = Ped->Leg; continue; }
+        // Nobody stands about in the rain without an umbrella: he turns round and goes on.
+        if (bMinds && bRains && Else != EPalmPose::Umbrella) Ped->Phase = FMath::Min(Ped->Phase, .3f + .5f * Man.Seed);
         const bool bOwn = Man.Pose == EPalmPose::Read || Man.Pose == EPalmPose::Photo || Man.Pose == EPalmPose::Crossed || Man.Pose == EPalmPose::Hips;
         if (bOwn)
         {

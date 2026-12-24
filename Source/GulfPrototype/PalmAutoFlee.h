@@ -14,6 +14,8 @@ public:
 
     /** In his corner he stays where he is while one of them goes by who cannot see him. */
     bool bStill = true;
+    /** There he turns round to the way he came, and holds the pistol. False: he crouches as he got there, with empty hands. */
+    bool bCorner = true;
 
     void Begin(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock);
     FPalmAutoWish Step(const AGulfCharacter& Hero, FPalmAutoNet& Net, double Clock);
@@ -40,7 +42,7 @@ private:
     TArray<FSpoilt> Spoilt;                                 // they know these corners
     FPalmAutoWay Way;
     int32 Goal = INDEX_NONE, Which = 0, Ray = 0, Moves = 0, Thoughts = 0;
-    bool bSpread = false, bWanted = false, bTaken = false, bPassed = false;
+    bool bSpread = false, bWanted = false, bTaken = false, bPassed = false, bDrew = false;
     double BeganAt = 0., Since = 0., LooksAt = 0., PeeksAt = 0., ClearAt = 0., Limit = 0.;
     float Back = 0.f, Peek = 0.f;                           // the way he came from, and where he looks just now
     FVector Was = FVector::ZeroVector;

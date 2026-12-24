@@ -435,7 +435,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         const FVector Eye = EyeOf(Shot, Then, ThenYaw, 0.), Mid = EyeOf(Shot, Then, ThenYaw, .5);
         Shot.Size = SizeOf(Shot, Him);
         if (Shot.Kind != EKind::Trail) Shot.Seconds = Length(Shot.Size, Him.Tense) * FMath::FRandRange(.88f, 1.12f);
-        const int32 Off = FMath::Abs(Shot.Size - Wants);
+        const int32 Off = Shot.Kind == EKind::Drone && Wants == 4 ? 0 : FMath::Abs(Shot.Size - Wants);      // from up there it is the place, too
         float Score = Off == 0 ? 3.f : Off == 1 ? .8f : -1.3f * (Off - 1);
         if (Before.Size != INDEX_NONE && Shot.Size == Before.Size) Score -= Shot.Size == Before.SizeBefore ? 7.f : 1.5f;       // three alike and nobody looks any more
         if (!Before.From.IsZero() && FVector::DotProduct((Eye - Heart).GetSafeNormal(), Before.From) > .866) Score -= FMath::Abs(Shot.Size - Before.Size) < 2 ? 5.f : 1.f;       // thirty degrees at least, or it looks like a mistake; straight nearer to him is another thing
@@ -453,7 +453,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Score -= Dark * (1.f - Lit) * (4.f + 12.f * float(FMath::Max(0., Down - .18)));
         }
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.f) * float(FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Him.Sun.GetSafeNormal2D()));
-        if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += 2.f;       // they are behind him, and there they are to be seen
+        if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += bCar ? 2.f : 1.f;       // they are behind him, and there they are to be seen
         if (Mid.Z < Him.At.Z - Him.Drop + 260. && Shot.Kind != EKind::Mount && Shot.Kind != EKind::Trail && InLane(Mid)) Score -= bCar && !Shot.bWorld ? .8f : 2.5f;        // where the others drive somebody comes through the picture, or through the camera
         if (bTurns && Shot.Kind == EKind::Crane) Score += 2.f;
         if (Scene == EScene::Boards) Score -= 3.f;

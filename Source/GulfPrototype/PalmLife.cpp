@@ -734,7 +734,12 @@ void UPalmLife::Tick(float DeltaSeconds)
     if (!Him) return;
     const double Now = World->GetTimeSeconds();
     Eyes = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : Him->GetActorLocation();
-    const bool bPoses = CVarPose.GetValueOnGameThread() != 0 && Shop.Open(*this, Kept);
+    const bool bPoses = CVarPose.GetValueOnGameThread() != 0;
+    if (!bShopTried)       // without the shapes their hands stay empty, and that is all
+    {
+        bShopTried = true;
+        if (!Shop.Open(*this, Kept)) UE_LOG(LogTemp, Warning, TEXT("PALM_LIFE the engine's plain shapes are not there: nobody holds anything"));
+    }
 
     if (Now >= NextThought || bCovered)
     {

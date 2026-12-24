@@ -96,6 +96,7 @@ public:
     void WantedNowShot(int32 Least);
     void WantedNowSaid(const TCHAR* Weapon, int32 Was, float Had) const;
     void AddPickup(FName Item);
+    void Earn(int32 Dollars) { Cash += Dollars; }
     void Feedback(const FString& Text, float Duration = 2.5f);
 protected:
     virtual void BeginPlay() override;

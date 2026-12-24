@@ -323,7 +323,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
     case EDoing::Boards:
         // The door is blocked for as long as he waits for it, or he does not get in at all.
         if (Car.IsValid() && FVector::DistSquared2D(Hero->GetActorLocation(), Car->GetActorLocation()) > FMath::Square(2500.)) Go(EDoing::Strolls, TEXT("taken away from the car"), 6.);     // arrested, for one
-        else if (Clock > Began + (Hero->IsBoardWalking() || Hero->IsHidden() || (Car.IsValid() && Car->IsBoarding()) ? 14. : 3.2))         // hidden: he sits down, maybe in the car beside it
+        else if (Clock > Began + (Hero->IsBoardWalking() || Hero->IsHidden() || (Car.IsValid() && Car->IsBoarding()) ? 14. : Hero->GetWantedLevel() > 0 ? 2.1 : 3.2))         // hidden: he sits down, maybe in the car beside it. With the police after him he does not stand there for long
         {
             if (Car.IsValid()) Bad.AddUnique(Car);
             Jams.Add({Hero->GetActorLocation(), Clock});

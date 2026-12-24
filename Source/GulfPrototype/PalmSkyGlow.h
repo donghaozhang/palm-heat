@@ -46,7 +46,7 @@ private:
     TWeakObjectPtr<UStaticMeshComponent> Dome;      // of the map: drawn before everything else that lets light through, while the shells are shown
     int32 DomeWas = 0;
     FLinearColor Shown[ShellCount] = {};
-    float YawShown = -1.e6f, DriftShown = -1.e6f, UpShown = -1.e6f;
+    float YawShown = -1.e6f, DriftShown = -1.e6f, UpShown = -1.e6f, MoonShown = -1.e6f;
     bool bPrepared = false, bShown = false;
 
     float FlashAge = -1.f, NextStrike = 6.f, Flash = 0.f;       // FlashAge below 0: none now

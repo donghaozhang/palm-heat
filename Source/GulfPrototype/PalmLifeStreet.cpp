@@ -1,6 +1,7 @@
 #include "PalmLife.h"
 #include "PalmAction.h"
 #include "PalmCityState.h"
+#include "PalmFear.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMapBeachWk.h"
@@ -492,7 +493,7 @@ void UPalmLife::Direct(double Now)
             Scene.Turns = Now + (Scene.bPlays ? 42. + FMath::FRandRange(0.f, 16.f) : 14.);       // nine seconds of quiet after five of applause
             if (!Scene.bPlays && There > 2 && Away < FMath::Square(4500.)) PalmAction::Sound(Scene.Places[0].Ped.Get(), TEXT("crowd_cheer"), .16f);
         }
-        if (bMusic || Now < Scene.NextWord || Away > FMath::Square(4500.)) continue;
+        if (bMusic || Now < Scene.NextWord || Away > FMath::Square(4500.) || (Quiet < 8. && UPalmFear::IsOn())) continue;
 
         // A word, and the others look at him.
         Scene.NextWord = Now + FMath::FRandRange(2.2f, 4.4f);
@@ -760,7 +761,7 @@ void UPalmLife::Pass(double Now)
     {
         APalmPed* const Ped = Man.Ped.Get();
         if (!Ped) continue;
-        if (Ped->Swerve != 0.f && Now > Man.SwerveUntil && Man.Job != EJob::Strolls) Ped->Swerve = 0.f;
+        if (Ped->Swerve != 0.f && Now > Man.SwerveUntil && Man.Job != EJob::Strolls && !Ped->bScared) Ped->Swerve = 0.f;
         const FVector P = Ped->GetActorLocation();
         if (Man.Job == EJob::Strolls || Ped->IsOfficer() || !Ped->IsAvailable() || Ped->FleeLeft > 0.f || Ped->Phase > 0.f || Ped->GetVelocity().SizeSquared2D() < 2500. || FVector::DistSquared(P, Eyes) > FMath::Square(4500.)) continue;
         Go.Add({&Man, P, Ped->GetVelocity().GetSafeNormal2D()});
@@ -829,7 +830,7 @@ void UPalmLife::Mind(double Now)
     const FVector Him = PC && PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : Eyes;
     bool bBang = false;
     PalmCity::Since(this, SeenEvents, [&](const FPalmEvent& Event) { bBang |= Event.Kind == EPalmEvent::Shot || Event.Kind == EPalmEvent::Blast || Event.Kind == EPalmEvent::Collapse; });
-    if (bBang && bMinds)
+    if (bBang && bMinds && !UPalmFear::IsOn())       // there it is part of what each of them does about it
     {
         int32 Low = 0;
         for (const FMan& Man : Men) Low += Man.Job == EJob::Ducks;
@@ -926,7 +927,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
         NextPass = Now + .25;
         Pass(Now);
     }
-    if (!bWalks) for (const FMan& Man : Men) if (Man.Ped.IsValid() && Man.Ped->Swerve != 0.f) Man.Ped->Swerve = 0.f;       // Pass is not there to end it
+    if (!bWalks) for (const FMan& Man : Men) if (Man.Ped.IsValid() && Man.Ped->Swerve != 0.f && !Man.Ped->bScared) Man.Ped->Swerve = 0.f;       // Pass is not there to end it
     Cheap(CVarCheap.GetValueOnGameThread() != 0);
     if (!Levels.IsEmpty() || Men.Num() < 8 || (!bCovered && !bCut && Now < NextScene) || PalmCity::QuietFor(this) < 12.) return;
     NextScene = Now + .5;

@@ -110,7 +110,7 @@ void UPalmCafeLights::Clear()
     Paints.Reset();
     Bulbs.Reset();
     Flame = nullptr;
-    for (FSpot& Spot : Spots) { Spot.Part = nullptr; Spot.Index = INDEX_NONE; }
+    for (FSpot& Spot : Spots) { Spot.Part = nullptr; Spot.Index = INDEX_NONE; Spot.bGone = false; }
     Shown = FlameShown = -1.f;
     Next = 0;
     bUp = false;
@@ -141,6 +141,13 @@ void UPalmCafeLights::Look(int32 Actors)
     }
 }
 
+// Where the map has it, and to be seen.
+bool UPalmCafeLights::Stands(const FSpot& Spot)
+{
+    const UStaticMeshComponent* const On = Spot.On.Get();
+    return On && On->IsVisible() && On->GetComponentTransform().Equals(Spot.At, 4.);
+}
+
 bool UPalmCafeLights::PutUp()
 {
     if (!Holder)
@@ -156,7 +163,7 @@ bool UPalmCafeLights::PutUp()
     if (!Candle) { Candle = CandleShape().Make(this, {Paints[1], Flame}); return !Candle; }
 
     // All that stand in the block of the first that has no light yet.
-    while (Next < Spots.Num() && (Spots[Next].Index != INDEX_NONE || Spots[Next].bGone || !Spots[Next].On.IsValid())) ++Next;
+    while (Next < Spots.Num() && (Spots[Next].Index != INDEX_NONE || !Spots[Next].On.IsValid() || !Spots[Next].On->GetStaticMesh())) ++Next;
     if (Next >= Spots.Num()) return true;
     const auto BlockOf = [](const FSpot& Spot) { return FIntPoint(FMath::FloorToInt32(Spot.At.GetLocation().X / Block), FMath::FloorToInt32(Spot.At.GetLocation().Y / Block)); };
     const FIntPoint Here = BlockOf(Spots[Next]);
@@ -174,7 +181,7 @@ bool UPalmCafeLights::PutUp()
     for (int32 I = Next; I < Spots.Num(); ++I)
     {
         FSpot& Spot = Spots[I];
-        if (Spot.Index != INDEX_NONE || Spot.bGone || Spot.bTable != bTable || BlockOf(Spot) != Here) continue;
+        if (Spot.Index != INDEX_NONE || Spot.bTable != bTable || BlockOf(Spot) != Here) continue;
         FTransform Place = Spot.At;
         const UStaticMeshComponent* const On = Spot.On.Get();
         if (!On || !On->GetStaticMesh()) continue;
@@ -186,6 +193,10 @@ bool UPalmCafeLights::PutUp()
             Place.SetScale3D(FVector::OneVector);
         }
         Spot.Part = Part;
+        Spot.Hung = Place;
+        // One that lies somewhere now gets its light, too, but too small to be seen: it may be put back.
+        Spot.bGone = !Stands(Spot);
+        if (Spot.bGone) Place.SetScale3D(FVector(.001));
         Spot.Index = At.Add(Place);
     }
     Part->AddInstances(At, false, true);
@@ -200,14 +211,12 @@ void UPalmCafeLights::Watch()
     {
         WatchNext = (WatchNext + 1) % Spots.Num();
         FSpot& Spot = Spots[WatchNext];
-        if (Spot.bGone || Spot.Index == INDEX_NONE) continue;
-        const UStaticMeshComponent* const On = Spot.On.Get();
-        if (On && On->IsVisible() && On->GetComponentTransform().Equals(Spot.At, 4.)) continue;
-        // Knocked over, blown up or taken away.
-        Spot.bGone = true;
-        FTransform Nothing = Spot.At;
-        Nothing.SetScale3D(FVector(.001));
-        if (UInstancedStaticMeshComponent* const Part = Spot.Part.Get()) Part->UpdateInstanceTransform(Spot.Index, Nothing, true, true, true);
+        if (Spot.Index == INDEX_NONE || Stands(Spot) != Spot.bGone) continue;
+        // Knocked over, blown up or taken away; or the keeper of the small things has put it back.
+        Spot.bGone = !Spot.bGone;
+        FTransform Place = Spot.Hung;
+        if (Spot.bGone) Place.SetScale3D(FVector(.001));
+        if (UInstancedStaticMeshComponent* const Part = Spot.Part.Get()) Part->UpdateInstanceTransform(Spot.Index, Place, true, true, true);
     }
 }
 

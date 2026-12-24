@@ -65,7 +65,8 @@ FAutoConsoleVariableRef CVarPalmPoliceNear(TEXT("palm.PoliceNear"), GPalmPoliceN
     TEXT("POLICE-NEAR: 1 = after a shot one patrol car is put on a lane 70 to 90 m from him where his camera does not look, its bar flashes while it answers, and it follows a car he drives at up to 95 km/h, 12 to 25 m behind; 0 = as before."));
 
 float GPalmPoliceNearLamp = 1.f, GPalmPoliceNearLight = 1.f, GPalmPoliceNearBar = 1.f, GPalmPoliceNearHead = 1.f;
-int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1, GPalmPoliceRow = 1, GPalmPoliceHush = 1;
+int32 GPalmPoliceNearBarTest = 0, GPalmPoliceLens = 1, GPalmPoliceDim = 1, GPalmPoliceRow = 1, GPalmPoliceHush = 1, GPalmPoliceMind = 1;
+FAutoConsoleVariableRef CVarPalmPoliceMind(TEXT("palm.PoliceSwat.Mind"), GPalmPoliceMind, TEXT("0: the truck turns round to and fro without a look at who stands there (as before). 1: it stops before them and goes the other way"));
 FAutoConsoleVariableRef CVarPalmPoliceHush(TEXT("palm.Police.Hush"), GPalmPoliceHush, TEXT("0: the siren of a police car wails on when it stands before him (as before). 1: it falls silent there while he is on foot, and the bar goes on flashing"));
 FAutoConsoleVariableRef CVarPalmPoliceRow(TEXT("palm.Police.Row"), GPalmPoliceRow, TEXT("0: a police car on a call waits behind those who stand at a red light until they drive on (as before)"));
 float GPalmPoliceNightShare = .6f;
@@ -1831,6 +1832,32 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
     }
 }
 
+namespace
+{
+// Somebody stands close before it (Way 1) or close behind it (Way -1).
+bool SomebodyThere(const APalmVehicle& V, double Way, const FVector& Mine)
+{
+    const FVector Here = V.GetActorLocation(), Fwd = V.GetActorForwardVector().GetSafeNormal2D() * Way, Right(-Fwd.Y, Fwd.X, 0.);
+    const auto In = [&](const FVector& At, const FVector& Ahead, double Long, double Wide)
+    {
+        const FVector To = At - Here;
+        const double Along = To | Fwd, Turned = FMath::Abs(Ahead | Fwd), Aslant = FMath::Sqrt(FMath::Max(0., 1. - Turned * Turned));
+        const double Room = Along - Mine.X - (Long * Turned + Wide * Aslant);
+        return Along > 0. && Room > -60. && Room < 170. && FMath::Abs(To | Right) < Mine.Y + 25. + Long * Aslant + Wide * Turned && FMath::Abs(To.Z) < 250.;
+    };
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(V.GetWorld()))
+        if (const ACharacter* const Man = Each.Get(); Man && !Man->IsHidden() && In(Man->GetActorLocation(), Fwd, 40., 40.)) return true;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(V.GetWorld()))
+        if (const APalmVehicle* const W = Each.Get(); W && W != &V && !W->IsHidden() && (W->GetVehicleKind() == EPalmVehicleKind::Car || W->GetVehicleKind() == EPalmVehicleKind::Bike))
+        {
+            const UBoxComponent* const Box = Cast<UBoxComponent>(W->GetRootComponent());
+            const FVector Half = Box ? Box->GetUnscaledBoxExtent() : W->GetHullExtentOld();
+            if (In(W->GetActorLocation(), W->GetActorForwardVector().GetSafeNormal2D(), Half.X, Half.Y)) return true;
+        }
+    return false;
+}
+}
+
 float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn, float Want)
 {
     UWorld* World = V.GetWorld();
@@ -1893,6 +1920,7 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
             if (Now >= MoveEnd || (Now > MoveBegan + .8 && FMath::Abs(V.Speed) < 35.f)) { Move = 3 - Move; ++Moves; MoveBegan = Now; MoveEnd = Now + 2.; }
             V.Steering = Move == 1 ? MoveDir : -MoveDir;
             Want = Move == 1 ? 380.f : -330.f;
+            if (GPalmPoliceMind != 0 && MayBack() && SomebodyThere(V, Move == 1 ? 1. : -1., V.Hull->GetUnscaledBoxExtent())) Want = 0.f;      // once it stands it goes the other way
         }
     }
 

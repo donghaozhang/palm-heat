@@ -28,7 +28,7 @@ FAutoConsoleVariableRef CVarPalmRun2C(TEXT("palm.Run2C"), GPalmRun2C,
 int32 GPalmRun2CSet = 1;
 FAutoConsoleVariableRef CVarPalmRun2CSet(TEXT("palm.Run2C.Set"), GPalmRun2CSet,
     TEXT("Which character our own run has while palm.Run2C is on: 0 the base, 1 K1 collected and ")
-    TEXT("athletic, 2 K2 heavier and wider, 3 K3 the reading of GTA V. Start value: Config/DefaultPalmRun2C.ini (Set=), start switch -PalmRun2CSet=."));
+    TEXT("athletic, 2 K2 heavier and wider, 3 K3 a third reading. Start value: Config/DefaultPalmRun2C.ini (Set=), start switch -PalmRun2CSet=."));
 
 const float GRun2CSpeedJog = 215.3f, GRun2CSpeedSprint = 366.7f;
 

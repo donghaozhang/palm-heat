@@ -78,6 +78,7 @@ public:
     UFUNCTION(BlueprintPure) int32 GetEquippedSlot() const { return bHolstered ? 0 : Slot + 1; }
     UFUNCTION(BlueprintPure) int32 GetAmmo() const { return Clips[Slot]; }
     UFUNCTION(BlueprintPure) int32 GetReserveAmmo() const { return Reserves[Slot]; }
+    int32 GetRockets() const { return Clips[5] + Reserves[5]; }
     UFUNCTION(BlueprintPure) FString GetInteractionHint() const;
     const TCHAR* GetPrompt() const;
     UFUNCTION(BlueprintCallable) void ReportCrime(float Amount);

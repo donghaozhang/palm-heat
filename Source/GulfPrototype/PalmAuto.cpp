@@ -754,12 +754,17 @@ void UPalmAuto::Live(float Dt)
     const FVector P = Hero->GetActorLocation();
     // While he thinks about the way he goes on: nobody stops in the middle of the pavement for that.
     const bool bPonders = Day.Ponders() && !Wish.bGo;
-    if (!bPonders || Clock > LivedAt + .3) PondersFrom = Clock;
+    if (!bPonders || Clock > LivedAt + .3)
+    {
+        if (LivedAt - PondersFrom > .25) UE_LOG(LogPalmAuto, Display, TEXT("PALM_AUTO ponders s=%.2f walks_on=%.2f ease=%d t=%.1f"), LivedAt - PondersFrom, WentOn, CVarEase.GetValueOnGameThread(), Clock);
+        PondersFrom = Clock;
+        WentOn = 0.;
+    }
     LivedAt = Clock;
     if (bPonders && Eases() && Clock < WalkedAt + .4 && Clock < PondersFrom + 1.5)
     {
         const FVector Way = FRotator(0., WentYaw, 0.).Vector(), Ahead = P + Way * 320.;
-        if (IsFree(P, Way, 320.) && !PalmBeachTraffic::OnCarriageway(Ahead.X, Ahead.Y)) { Walk(Ahead, 40., Dt, false); return; }
+        if (IsFree(P, Way, 320.) && !PalmBeachTraffic::OnCarriageway(Ahead.X, Ahead.Y)) { WentOn += Dt; Walk(Ahead, 40., Dt, false); return; }
     }
     Rests = Day.Rest(P, Net);
     Obey(Wish, Dt);

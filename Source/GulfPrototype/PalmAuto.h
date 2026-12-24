@@ -87,6 +87,11 @@ private:
     TArray<TWeakObjectPtr<APalmVehicle>> Bad;       // he did not get into these, or they did not get away
     struct FJam { FVector At; double When; };
     TArray<FJam> Jams;                              // where that was
+    double WalkedAt = -10., WalksSince = 0., WentYaw = 0.;                          // his last step, his first one, and where to
+    double PondersFrom = 0., LivedAt = -10.;        // since when he thinks about the way; the last time he was on an errand
+    double Rests = UE_BIG_NUMBER;                   // so far to the place where he will stop, cm
+    TWeakObjectPtr<const AActor> Officer;           // stands at the door of his car
+    double OfficerAt = 0.;
 
     FPalmAutoCam Pictures;
 
@@ -138,6 +143,12 @@ private:
     void Key(const FKey& Which, bool bDown);
     void Tap(const FKey& Which);
     void Stick(double Right, double Forward);
+    /** Nobody is after him and nothing is in a hurry: he begins to walk and he stops as people do. */
+    bool Eases() const;
+    /** So much of his pace in this frame, from his first step to his last. */
+    double Paces();
+    /** The film hears from him what he is about. */
+    void Tells(const APalmVehicle* Ride);
     void LetGo();
     void Fidget(bool bDrives);
 

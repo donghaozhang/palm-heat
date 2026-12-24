@@ -67,6 +67,9 @@ float Uneven(const FVector& At)
     return .5f * FMath::Sin(X * .0045f + Y * .0036f) + .42f * FMath::Sin(Y * .0095f - X * .0078f + 1.3f) + .24f * FMath::Sin(X * .0165f - Y * .019f + 4.1f);
 }
 
+/** On a slope a car feels its own weight pull along the road. */
+float Slope(float Degrees) { return 980.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Degrees, -35.f, 35.f))); }
+
 /** What all of it takes of a frame. Said every half minute. */
 struct FCost
 {
@@ -122,6 +125,7 @@ struct FPalmRideState
     float Hangs[4] = {};                    // how far each wheel is drawn from where it sits in the car
     FVector At = FVector::ZeroVector, Speed = FVector::ZeroVector;      // after the last step
     float Hush = 0.f, Shake = 0.f, Idle = 0.f, Stood = 0.f;
+    double Asked = -1.;                     // when he wanted to get out of it
     uint8 Level = 2, Blind = 0;
     bool bLaid = false;                     // it stands on its springs
     bool bFlat = false;
@@ -257,16 +261,16 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     {
         // What it is given to feel is every change of its speed, a blow as well, and on a slope its own weight.
         const FVector Gain = (Speed - S.Speed) / Dt;
-        Along = float(FVector::DotProduct(Gain, Forward)) + 980.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(S.Body.GroundNod, -35.f, 35.f)));
-        Across = float(FVector::DotProduct(Gain, Right)) - 980.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(S.Body.GroundLean, -35.f, 35.f)));
+        Along = float(FVector::DotProduct(Gain, Forward)) + PalmRide::Slope(S.Body.GroundNod);
+        Across = float(FVector::DotProduct(Gain, Right)) - PalmRide::Slope(S.Body.GroundLean);
         S.Body.Step(Dt, S.Tune, S.Ground, Along, Across, S.Hush);
     }
     if (S.Shake > 0.f) { S.Body.NodRate -= 5.f * S.Shake; S.Body.LeanRate += 6.f * S.Shake; S.Shake = 0.f; S.bDrawnStill = false; }
 
     // The box may hang on an edge or lie in a ditch where the wheels find nothing: the body stays with it.
-    const auto Within = [](float& Now, float& Rate, float Box)
+    const auto Within = [](float& Now, float& Rate, float Middle)
     {
-        const float To = FMath::Clamp(Now, Box - PalmRide::Turns, Box + PalmRide::Turns);
+        const float To = FMath::Clamp(Now, Middle - PalmRide::Turns, Middle + PalmRide::Turns);
         if (To != Now) { Now = To; Rate = 0.f; }
     };
     Within(S.Body.Nod, S.Body.NodRate, float(Box.Pitch));
@@ -277,7 +281,7 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     S.Stood = Speed.SizeSquared() < 1. ? S.Stood + Dt : 0.f;
     if (S.Stood > 8.f && !S.Body.IsStill()) S.Body.Rest(S.Tune, S.Ground);          // jammed somewhere: enough of it
     S.At = P; S.Speed = Speed;
-    if (V.WantsOutUntil < 0.) S.Hush = 0.f;
+    if (V.WantsOutUntil < 0.) { S.Hush = 0.f; S.Asked = -1.; }
     if (V.Driver) Tell(V, S, Dt, Along, Across);
 }
 
@@ -361,7 +365,7 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
     if (!S || !S->bLaid || !On(V) || S->Body.IsStill()) return false;
     const float Total = FMath::Min(Dt, .1f);
     const int32 Steps = FMath::Max(1, FMath::CeilToInt(Total * 60.f - .1f));
-    for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, 0.f, 0.f, 1.f);
+    for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), 1.f);
     return true;
 }
 
@@ -370,6 +374,9 @@ bool FPalmRide::Hushed(APalmVehicle& V)
     FPalmRideState* S = V.Ride.Get();
     if (!S || !S->bLaid || !On(V)) return true;
     S->Hush = 1.f;
+    const double Now = V.GetWorld()->GetTimeSeconds();
+    if (S->Asked < 0.) S->Asked = Now;
+    if (Now - S->Asked > .9) return true;           // wedged somewhere or shoved about: that keeps nobody in
     const FPalmRideBody& B = S->Body;
     return FMath::Abs(B.Nod - B.AimNod) < .3f && FMath::Abs(B.Lean - B.AimLean) < .3f && FMath::Abs(B.Z - B.GroundZ) < .6f &&
         FMath::Abs(B.NodRate) < 3.f && FMath::Abs(B.LeanRate) < 3.f && FMath::Abs(B.Rise) < 6.f;

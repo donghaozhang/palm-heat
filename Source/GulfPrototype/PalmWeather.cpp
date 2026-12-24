@@ -22,7 +22,11 @@ TAutoConsoleVariable<int32> CVarWeatherClock(TEXT("palm.Weather.Clock"), -1,
     TEXT("Whether the hours go by of themselves: 1 yes, 0 no (L and palm.Weather.Go still work), -1 yes, a minute after the start, but not in a playtest."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherSpeed(TEXT("palm.Weather.Speed"), 1.f, TEXT("How fast the hours go by: 1 = a day in 25 minutes."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWeatherSunStep(TEXT("palm.Weather.SunStep"), .1f,
-    TEXT("By how many degrees the sun turns at once, once a second at most. Every turn has all its shadows drawn anew; larger steps are cheaper and jump more."), ECVF_Default);
+    TEXT("By how many degrees the sun turns at least; palm.Weather.SunWait says how often. Every turn has all its shadows drawn anew; larger steps are cheaper and jump more."), ECVF_Default);
+TAutoConsoleVariable<float> CVarWeatherSunWait(TEXT("palm.Weather.SunWait"), 8.f,
+    TEXT("Seconds the sun stands still at least while its shadows are in sight, because every turn is a long frame; it catches up with a cut or under a roof. 1 = once a second, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWeatherSpare(TEXT("palm.Weather.Spare"), 1,
+    TEXT("1 = while more than a fifth of the frames come late, half of the rain's streaks and puddles and of the lights on the wet road are left out; 0 = never."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherLamps(TEXT("palm.Weather.PrepareLamps"), 1,
     TEXT("1 = what the cars' beams need of the map's pieces is done under the black of the start; 0 = when the first lamps come up, which jolts. Read at the start."), ECVF_Default);
 
@@ -183,6 +187,7 @@ void UPalmWeather::LetGo(UWorld& World, const TCHAR* Why)
     FPalmCityState& City = PalmCity::Write(&World);
     City.bWeather = City.bRoof = false;
     City.HourName = nullptr;
+    City.Hour = float(DayFrom);
     City.Rain = City.Wet = City.Cloud = City.Darkness = 0.f;
     UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER off why=%s laid_anew=%d"), Why, bAnew ? 1 : 0);
 }
@@ -194,6 +199,7 @@ void UPalmWeather::Tick(float DeltaTime)
     const double Seconds = FPlatformTime::Seconds();
     const float FrameMs = LastSeconds > 0. ? float((Seconds - LastSeconds) * 1000.) : 0.f;
     LastSeconds = Seconds;
+    Clocked(FrameMs);
 
     const bool bOn = CVarWeather.GetValueOnGameThread() != 0;
     if (!bOn || !FPalmBeachLook::Follows(World))
@@ -242,9 +248,44 @@ void UPalmWeather::Tick(float DeltaTime)
         Unshown += Dt;
         const bool bOther = Way != WayShown, bFlash = Flash > 0.f || FlashShown > 0.f;       // the other evening is there at once, the first time under the start's black
         if (bOther || bFlash || RushLeft > 0.f || Tail > 0.f || ++Ticks % 3 == 0) Show(*World, Unshown, bOther);
+        if (const int32 Turns = FPalmBeachLook::SunTurns(World); Turns != TurnsSeen)
+        {
+            TurnsSeen = Turns;
+            if (!bOther && RushLeft <= 0.f && Tail <= 0.f) { TurnWatch = 4; TurnMost = 0.f; }
+        }
     }
     if (UPalmSkyGlow* Glow = World->GetSubsystem<UPalmSkyGlow>()) Glow->Step(*World);
     Tell(*World);
+}
+
+void UPalmWeather::Clocked(float FrameMs)
+{
+    if (TurnWatch <= 0) { UsualMs = UsualMs <= 0.f ? FrameMs : FMath::Lerp(UsualMs, FrameMs, .02f); return; }
+    TurnMost = FMath::Max(TurnMost, FrameMs);
+    if (--TurnWatch > 0) return;
+    ++TurnsTimed;
+    TurnSum += TurnMost;
+    TurnWorst = FMath::Max(TurnWorst, TurnMost);
+}
+
+// Late frames for a second: half of the rain goes. It comes back after some seconds without any, and every time it had to go again it waits twice as long.
+void UPalmWeather::Thrift(UWorld& World, float DeltaTime)
+{
+    const float Late = PalmCity::Now(&World).Late;
+    const bool bMay = CVarWeatherSpare.GetValueOnGameThread() != 0;
+    LateFor = Late > .2f ? LateFor + DeltaTime : 0.f;
+    CalmFor = Late < .08f ? CalmFor + DeltaTime : 0.f;
+    const bool bWas = bSpare;
+    if (!bSpare && bMay && LateFor > 1.f && (Rain > 0.f || Wet > 0.f)) bSpare = true;
+    else if (bSpare && (!bMay || CalmFor > SpareFor))
+    {
+        bSpare = false;
+        SpareFor = FMath::Min(SpareFor * 2.f, 120.f);
+    }
+    if (bSpare == bWas) return;
+    if (UPalmRain* Drops = World.GetSubsystem<UPalmRain>()) Drops->Spare(bSpare);
+    if (UPalmWetGlow* Streaks = World.GetSubsystem<UPalmWetGlow>()) Streaks->Spare(bSpare);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER spare=%d late=%.2f rain=%.2f wet=%.2f"), bSpare ? 1 : 0, Late, Rain, Wet);
 }
 
 // The clouds, the shower and the ground that dries.
@@ -277,6 +318,7 @@ void UPalmWeather::Brew(UWorld& World, float DeltaTime, bool bClockRuns)
     Wet = FMath::Clamp(Wet + DeltaTime * (Rain > .1f ? Rain / 20.f : -1.f / 100.f), 0.f, 1.f);
     if (const float Set = CVarWeatherWet.GetValueOnGameThread(); Set >= 0.f) Wet = FMath::Min(Set, 1.f);
 
+    Thrift(World, DeltaTime);
     UPalmRain* const Drops = World.GetSubsystem<UPalmRain>();
     if (Drops) Drops->Step(World, Rain, Wet, PalmCity::Dark(&World), DeltaTime);
     UPalmSkyGlow* const Glow = World.GetSubsystem<UPalmSkyGlow>();
@@ -334,6 +376,7 @@ void UPalmWeather::Show(UWorld& World, float DeltaTime, bool bAtOnce)
     Mods.bNow = bAtOnce;
     Mods.bRoof = PalmCity::Now(&World).bRoof;
     Mods.SunStep = FMath::Clamp(CVarWeatherSunStep.GetValueOnGameThread(), .02f, 10.f) * (PalmCity::Now(&World).Late > .2f ? 2.f : 1.f);
+    Mods.SunWait = FMath::Clamp(CVarWeatherSunWait.GetValueOnGameThread(), .1f, 60.f);
     Mods.Flash = FlashShown = Flash;
     Mods.bOneByOne = CVarWeatherOneByOne.GetValueOnGameThread() != 0;
     const int32 Way = WayShown = GoldenWay();
@@ -424,6 +467,9 @@ bool UPalmWeather::SetHour(UWorld& World, float Hour)
     Self->At = To;
     Self->RushLeft = 0.f;
     Self->Show(World, 0.f, true);
+    Self->TurnsSeen = FPalmBeachLook::SunTurns(&World);     // the count of what the turns cost begins anew
+    Self->TurnWatch = Self->TurnsTimed = 0;
+    Self->TurnSum = Self->TurnWorst = Self->UsualMs = 0.f;
     PalmCity::Did(TEXT("hour set"));
     UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER set %s"), *Status(&World));
     return true;
@@ -436,8 +482,9 @@ FString UPalmWeather::Status(const UWorld* World)
     const UPalmRain* const Drops = World->GetSubsystem<UPalmRain>();
     const UPalmWetGlow* const Streaks = World->GetSubsystem<UPalmWetGlow>();
     const UPalmSkyGlow* const Glow = World->GetSubsystem<UPalmSkyGlow>();
-    return FString::Printf(TEXT("golden=%d sky: %s on=%d active=%d hour=%.2f phase=%s rush=%.1f held=%.0f cloud=%.2f rain=%.2f wet=%.2f %s drops: %s %s"), Self->WayShown, Glow ? *Glow->Status() : TEXT("none"), CVarWeather.GetValueOnGameThread(), Self->bActive ? 1 : 0,
-        FMath::Fmod(Self->At, 24.), Phases[PhaseAt(Self->At)].Name, Self->RushLeft, Self->Held, Self->Cloud, Self->Rain, Self->Wet, *FPalmBeachLook::BlendStatus(World), Drops ? *Drops->Status() : TEXT("none"), Streaks ? *Streaks->Status() : TEXT(""));
+    return FString::Printf(TEXT("golden=%d sky: %s on=%d active=%d hour=%.2f phase=%s rush=%.1f held=%.0f cloud=%.2f rain=%.2f wet=%.2f sun_turns=%d turn_ms=%.1f turn_worst_ms=%.1f usual_ms=%.1f spare=%d %s drops: %s %s"), Self->WayShown, Glow ? *Glow->Status() : TEXT("none"), CVarWeather.GetValueOnGameThread(), Self->bActive ? 1 : 0,
+        FMath::Fmod(Self->At, 24.), Phases[PhaseAt(Self->At)].Name, Self->RushLeft, Self->Held, Self->Cloud, Self->Rain, Self->Wet, Self->TurnsTimed, Self->TurnSum / FMath::Max(Self->TurnsTimed, 1), Self->TurnWorst, Self->UsualMs, Self->bSpare ? 1 : 0,
+        *FPalmBeachLook::BlendStatus(World), Drops ? *Drops->Status() : TEXT("none"), Streaks ? *Streaks->Status() : TEXT(""));
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherGo(TEXT("palm.Weather.Go"),

@@ -27,7 +27,7 @@ public:
 
 private:
     enum class EStage : uint8 { Waits, Loads, Places, Paints, Signs, Stands, Nothing };
-    enum EKind : uint8 { Lamp, PalmA, PalmB, Bin, Bench, Plug, BoxA, BoxB, BoxC, Window, Awning, StripA, StripB, StripC, Door, Board, Trunk, Kinds };
+    enum EKind : uint8 { Lamp, PalmA, PalmB, Bin, Bench, Plug, BoxA, BoxB, BoxC, Window, Awning, StripA, StripB, StripC, Door, Board, Shutter, Blade, Dim, Trunk, Kinds };      // Dim: a window with little light in it
     struct FSpot { EKind Kind = Lamp; FTransform At; };
     struct FLight { TWeakObjectPtr<USpotLightComponent> Part; int32 Lamp = INDEX_NONE; float Level = 0.f; };
 
@@ -39,6 +39,7 @@ private:
     void Stand(EKind Kind, const FTransform& At);       // one piece that is an actor of its own
     void Signs();
     void Lights(float DeltaSeconds);
+    void Tubes(double Now);         // the neon over the shops and the bulbs round the blade signs
     int32 Cell(const FVector& At) const;
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -47,8 +48,13 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;           // by EKind
     TArray<FSpot> Spots;
     TArray<TArray<FTransform>> Ready;       // by cell and kind
-    struct FSign { FTransform At; int32 Words = 0; };
+    struct FSign { FTransform At; int32 Words = 0; bool bBlade = false; };
+    struct FTube { int32 Paint = 0, Kind = 0, Cell = 0; float Shown = -1.f; };        // Paint in Kept
     TArray<FSign> SignsAt;
+    TArray<FTube> TubesAt;
+    int32 Bulbs[2] = {INDEX_NONE, INDEX_NONE};      // in Kept
+    double TubeAt = 0.;
+    bool bVaried = true;
     TArray<FVector> Heads;                  // of the lamps
     TArray<FLight> Lit;
     TArray<int32, TInlineAllocator<6>> Best;    // the lamps that are to throw light

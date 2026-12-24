@@ -1,6 +1,7 @@
 #include "PalmBlastFx.h"
 #include "PalmMap.h"
 #include "PalmMapBeachLook.h"
+#include "PalmPuffs.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -895,6 +896,22 @@ float FireProfile(bool bRocket, float Frame)
                       - .28f * FxRise(Frame, 12, 20)
                       - .10f * FxRise(Frame, 20, 30));
 }
+
+/** What burns on a car is no flash: by day it keeps its light for as long as it burns. */
+float FireProfile(FName Effect, float Frame)
+{
+    return Effect == TEXT("CarFire") || Effect == TEXT("CarFireShort") ? .27f : FireProfile(Effect == NameRocketBurst, Frame);
+}
+
+/** The rows of a blast that are nothing but smoke, and how big a cloud with a lit and a dark side takes their place (palm.Puffs). */
+bool SmokeAlone(const FPalmBlastFxPiece& Piece)
+{
+    return Piece.System.Contains(TEXT("/Smoke/")) || Piece.Only == TEXT("shockwave_smoke") || Piece.Only == TEXT("smoke_after_a");
+}
+float SmokeSize(FName Effect)
+{
+    return Effect == NameRocketBurst ? 320.f : Effect == NameGrenadeBurst ? 210.f : Effect == TEXT("TruckBurst") ? 420.f : 0.f;
+}
 }
 
 UMaterialInterface* APalmBlastFxActor::FlameMaterial(UMaterialInterface* Source)
@@ -908,7 +925,7 @@ UMaterialInterface* APalmBlastFxActor::FlameMaterial(UMaterialInterface* Source)
     auto* Copy = UMaterialInstanceDynamic::Create(Base->Parent, this);
     if (!Copy) return Source;
     Copy->CopyInterpParameters(Base);
-    Copy->SetScalarParameterValue(NamePhFire, Gain * FireProfile(Effect == NameRocketBurst, Age * 30.f));
+    Copy->SetScalarParameterValue(NamePhFire, Gain * FireProfile(Effect, Age * 30.f));
     Flames.Add(Base, FFire{Copy, Gain});
     return Copy;
 }
@@ -942,7 +959,7 @@ void APalmBlastFxActor::ShapeBurst(const FPalmBlastFxPiece& Piece, UParticleSyst
 
 void APalmBlastFxActor::FadeBurst()
 {
-    const float Fade = FireProfile(Effect == NameRocketBurst, Age * 30.f);
+    const float Fade = FireProfile(Effect, Age * 30.f);
     for (const auto& Entry : Flames)
         if (auto* Copy = Entry.Value.Material.Get())
             Copy->SetScalarParameterValue(NamePhFire, Entry.Value.Gain * Fade);
@@ -1091,10 +1108,12 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
     if (Kind == KindBurst && bNearCamera) Kind = KindNear;
     Level = Stage ? Stage->PlaceLevel(GetActorLocation()) : 4;
     Chance.Initialize(7919 * (Stage ? Stage->Flights : 0) + 13);
+    UPalmPuffs* const Puffs = SmokeSize(InEffect) > 0.f ? UPalmPuffs::In(this) : nullptr;
+    if (Puffs) Puffs->Blast(GetActorLocation(), SmokeSize(InEffect));
     for (int32 I = 0; I < Settings->Pieces.Num(); ++I)
     {
         const FPalmBlastFxPiece& Piece = Settings->Pieces[I];
-        if (!Effects.Contains(Piece.Effect)) continue;
+        if (!Effects.Contains(Piece.Effect) || (Puffs && SmokeAlone(Piece))) continue;
         if (Piece.Effect == NameTrail && Piece.Every > 0.f) { TrailPieces.Add(I); TrailDue.Add(Piece.Every * .5f); continue; }
         if (Piece.Delay > 0.f) { Pending.Add({I, Piece.Effect}); continue; }
         Start(Piece, GetActorTransform(), true);

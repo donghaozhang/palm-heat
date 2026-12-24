@@ -30,6 +30,14 @@ struct FPalmPoliceNear
     static void ClipFleet(UWorld* World, TFunctionRef<APalmVehicle*(const TCHAR* Id, float X, float Y, float Base, float Heading)> Make);
     static bool ClipNext(APalmVehicle& V, FVector& Next);
     static float ClipPathClear(APalmVehicle& V, float Want, bool bCars);
+    /** The way the lane goes that is nearest to this place, if it goes about as Heading does. False: no lane. */
+    static bool LaneAlong(const FVector& Here, const FVector& Heading, FVector& Way);
+
+    // Round a car that does not move (PalmPoliceRound.cpp); palm.Police.Round 0: it waits behind it.
+    static void Wish(const APalmVehicle& V, float Pace);                        // each frame: how fast it would go if nothing stood there
+    static void HeldBy(const APalmVehicle& V, const APalmVehicle* By);          // and what does
+    static bool Round(APalmVehicle& V, float& Want);                            // last of all. True: it steers and paces the car now
+    static bool MayBack();
 
     static void AfterCall(UWorld& World, const class APlayerController& PC, const class APawn& Pawn, int32 Level, double Now);
     static void Leave(APalmVehicle& V);

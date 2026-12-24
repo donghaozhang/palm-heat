@@ -30,6 +30,21 @@ FVector EyeOf(const FShot& Shot, const FVector& Base, double Yaw, double Part)
     return Base + FRotator(0., Yaw, 0.).RotateVector(P);
 }
 
+// What it looks at when it is so far through.
+FVector GoalOf(const FShot& Shot, const FSubject& Him, const FVector& Base, double Yaw, double Part)
+{
+    const FVector Heart = Base + Him.Heart() - Him.At, P = FMath::Lerp(Shot.LookFrom, Shot.LookTo, Part);
+    if (Shot.Mix > 0.f) return FMath::Lerp(Heart, Him.Mate, double(Shot.Mix));
+    if (Shot.Ahead > 0.f) return Heart + FRotator(0., Yaw, 0.).Vector() * Shot.Ahead;
+    return P.IsZero() ? Heart : Base + FRotator(0., Yaw, 0.).RotateVector(P);
+}
+
+double FovOf(const FShot& Shot, const FSubject& Him, double Away)
+{
+    const double Fits = FMath::RadiansToDegrees(2. * FMath::Atan((Him.bCar ? 780. : 330.) * Shot.Fill / FMath::Max(100., Away)));
+    return Shot.bFits ? FMath::Clamp(Fits, double(Shot.FovFrom), double(Shot.FovTo)) : (Shot.FovFrom + Shot.FovTo) * .5;
+}
+
 // What is to be in the picture round him, as a share of what the old ones showed: for the sizes 0 to 5.
 constexpr float FillWalks[] = {.3f, .45f, .64f, 1.f, 2.f, 3.4f}, FillDrives[] = {.36f, .46f, .64f, 1.f, 1.9f, 3.f};
 
@@ -204,8 +219,7 @@ int32 SizeOf(const FShot& Shot, const FSubject& Him)
 {
     if (Shot.Size != INDEX_NONE) return Shot.Size;
     const FVector Eye = EyeOf(Shot, Him.At, Him.Yaw, .5), Heart = Him.Heart();
-    const double Fits = FMath::RadiansToDegrees(2. * FMath::Atan((Him.bCar ? 780. : 330.) * Shot.Fill / FMath::Max(100., FVector::Dist(Eye, Heart))));
-    return SizeOf(Him, Eye, Heart, Shot.bFits ? FMath::Clamp(Fits, double(Shot.FovFrom), double(Shot.FovTo)) : (Shot.FovFrom + Shot.FovTo) * .5);
+    return SizeOf(Him, Eye, Heart, FovOf(Shot, Him, FVector::Dist(Eye, Heart)));
 }
 
 double FlowOf(const FSubject& Him, const FVector& Eye, const FVector& Heart)
@@ -223,6 +237,31 @@ float Tension(const UWorld& World, const FSubject& Him, int32 Stars)
     if (Quiet < 10. && FVector::DistSquared2D(PalmCity::Now(&World).BangWhere, Him.At) < FMath::Square(7000.)) Out = FMath::Max(Out, .85f * float(1. - Quiet / 10.));
     Out += Him.bCar ? .4f * float(FMath::Clamp((Speed - 1300.) / 2400., 0., 1.)) : Speed > 560. ? .15f : 0.f;
     return FMath::Clamp(Out, 0.f, 1.f);
+}
+
+// The head of a lamp or the ground at its foot, and the near ones count more. He is to be seen himself where one is over him, and a car brings its own.
+float Lights(const FShot& Shot, const FSubject& Him, const FVector& Then, double Yaw, double* OutDown)
+{
+    const FVector Eye = EyeOf(Shot, Then, Yaw, .8), Goal = GoalOf(Shot, Him, Then, Yaw, .8), Looks = (Goal - Eye).GetSafeNormal();
+    if (OutDown) *OutDown = -Looks.Z;
+    if (!Him.Lamps) return 1.f;
+    const FVector Right = Aside(Looks.GetSafeNormal2D()), Over = FVector::CrossProduct(Looks, Right);
+    const double Across = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovOf(Shot, Him, FVector::Dist(Eye, Goal)), 5., 120.)) * .5), Floor = Him.At.Z - Him.Drop;
+    double Seen = 0., Nearest = 1.e12;
+    for (const FVector& Lamp : *Him.Lamps)
+    {
+        Nearest = FMath::Min(Nearest, FVector::DistSquared2D(Lamp, Then));
+        for (const double Z : {Lamp.Z, Floor})
+        {
+            const FVector To = FVector(Lamp.X, Lamp.Y, Z) - Eye;
+            const double Far = To | Looks;
+            if (Far < 150. || FMath::Abs(To | Right) > Far * Across || FMath::Abs(To | Over) > Far * Across / 2.39) continue;
+            Seen += 1. / (1. + FMath::Square(Far / 5000.));
+            break;
+        }
+    }
+    const double On = Him.bCar ? .5 : 1. - FMath::Clamp((FMath::Sqrt(Nearest) - 600.) / 1400., 0., 1.);
+    return float(FMath::Min(1., Seen * .5 + On * .5));
 }
 
 float Length(int32 Size, float Tense)
@@ -265,7 +304,11 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     Plan = FPlan();
     Plan.bBegun = Plan.bCuts = true;
     Plan.Lead = Lead;
-    const int32 Wants = Plan.Wants = Wanted(Scene, Before);
+    const float Dark = Him.Lamps ? FMath::SmoothStep(.25f, .65f, PalmCity::Dark(Him.Who.Get())) : 0.f;
+    int32 Wants = Wanted(Scene, Before);
+    // On foot where no lamp burns there is only he: nearer to him.
+    if (Dark > .5f && !Him.bCar && Wants > 2 && !Him.Lamps->ContainsByPredicate([&Him](const FVector& Lamp) { return FVector::DistSquared2D(Lamp, Him.At) < FMath::Square(3500.); })) Wants -= 2;
+    Plan.Wants = Wants;
     FBook Book{Plan, Him, Before};
     const bool bNamed = Only != EKind::Count;
     if (Scene == EScene::Talks && !bNamed) Two(Book);
@@ -279,7 +322,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     // On his right he goes to the right in the picture, and there the cameras stay for as long as he does not turn round or come straight at one of them.
     const double Hand = FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
     const auto May = [&](EKind Kind) { return bNamed ? Kind == Only : Scene != EScene::Talks; };
-    const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight ? 3 : 4); };
+    const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight && !Him.Lamps ? 3 : 4); };
 
     if (bMoves && !bTurns && Scene != EScene::Boards)
     {
@@ -402,7 +445,13 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         else if (Shot.Kind == Before.Earlier) Score -= 1.5f;
         if (Shot.Kind == EKind::Trail) Score -= Him.bLooks ? -2.f : Him.Tense > .6f ? 2.f : 3.5f;      // his own view is much like it; but when he looks at something it shows him and that
         if (Him.bLooks && (Shot.Kind == EKind::Wide && Shot.From.X < 0.)) Score += 1.5f;
-        if (bNight) Score -= Shot.Kind == EKind::Drone ? 4.f : Shot.Size > 3 ? 1.5f : Shot.Kind == EKind::Tele ? 1.f : 0.f;      // a black street, and he a dot in it
+        if (bNight) Score -= Shot.Kind == EKind::Drone ? 4.f : Him.Lamps ? 0.f : Shot.Size > 3 ? 1.5f : Shot.Kind == EKind::Tele ? 1.f : 0.f;      // a black street, and he a dot in it
+        if (Dark > 0.f)                     // after dark a picture lives by what burns in it, and black grass from above is none
+        {
+            double Down = 0.;
+            const float Lit = Lights(Shot, Him, Then, ThenYaw, &Down);
+            Score -= Dark * (1.f - Lit) * (4.f + 12.f * float(FMath::Max(0., Down - .18)));
+        }
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.f) * float(FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Him.Sun.GetSafeNormal2D()));
         if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += 2.f;       // they are behind him, and there they are to be seen
         if (Mid.Z < Him.At.Z - Him.Drop + 260. && Shot.Kind != EKind::Mount && Shot.Kind != EKind::Trail && InLane(Mid)) Score -= bCar && !Shot.bWorld ? .8f : 2.5f;        // where the others drive somebody comes through the picture, or through the camera
@@ -427,8 +476,8 @@ void FTally::Cut(bool bCrossed, bool bAlike, bool bJump, const TCHAR* Why)
 
 void FTally::Say(const TCHAR* When)
 {
-    if (Shots > 0) UE_LOG(LogPalmCut, Display, TEXT("PALM_CUT tally edit=%d when=%s film_s=%.1f own_s=%.1f shots=%d mean_s=%.1f crossed=%d alike=%d jumps=%d hidden_s=%.1f near_s=%.1f reasons=%d"), IsOn() ? 1 : 0, When, Film, Own, Shots,
-        Film / FMath::Max(1, Shots), Crossed, Alike, Jumps, Hidden, Crowded, Reasons);
+    if (Shots > 0) UE_LOG(LogPalmCut, Display, TEXT("PALM_CUT tally edit=%d when=%s film_s=%.1f own_s=%.1f shots=%d mean_s=%.1f crossed=%d alike=%d jumps=%d hidden_s=%.1f near_s=%.1f black_s=%.1f reasons=%d"), IsOn() ? 1 : 0, When, Film, Own, Shots,
+        Film / FMath::Max(1, Shots), Crossed, Alike, Jumps, Hidden, Crowded, Black, Reasons);
     *this = FTally();
 }
 }

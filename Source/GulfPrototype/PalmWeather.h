@@ -38,7 +38,7 @@ private:
     void Prepare(UWorld& World);
     void LetGo(UWorld& World, const TCHAR* Why);
     void Show(UWorld& World, float DeltaTime, bool bAtOnce);
-    int32 GoldenWay();              // which evening: 0 the look of the start, 1 the golden one, 2 the deeper; 0 when the ini has none of it
+    int32 GoldenWay();              // which evening: 0 the look of the start, 1 the golden one, 2 the deeper, 3 the golden one with its first sky; 0 when the ini has none of it
     void Tell(UWorld& World);
     void Brew(UWorld& World, float DeltaTime, bool bClockRuns);
     void Soak(UWorld& World, float Share);

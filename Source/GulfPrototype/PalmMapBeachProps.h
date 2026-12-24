@@ -94,7 +94,7 @@ private:
     int32 Given = 0, Stayed = 0, Back = 0, Blasted = 0, RidersTaken = 0, OnTopTaken = 0, Canopies = 0;
     double LookMs = 0.;
 
-    float LastGiveKg = 0.f;
+    float LastGiveKg = 0.f, LastGiveShare = 0.f;        // the share: what gave way does not go by its weight
     uint64 LastGiveFrame = 0;
     TWeakObjectPtr<const AActor> LastGiveBy;
     int32 LyingKnocked = 0, LyingPassed = 0, PacedByWeight = 0, InsideGiven = 0;

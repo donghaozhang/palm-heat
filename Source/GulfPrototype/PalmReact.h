@@ -56,6 +56,8 @@ private:
     FVector Sight = FVector::ZeroVector;
     double SightAt = -1000., WavedAt = -1000., HornsAt = 0., Thought = 0., Watched = 0., WordAt = 0.;
     bool bCalled = true;
+    uint32 SeenShots = 0;
+    double ShotsAt = 0.;                    // from then on the shots of the police frighten people again
     float HeroYaw = 0.f, HeroPitch = 0.f;
 
     void Think(AGulfCharacter& Hero, bool bOnFoot, double Now, float Step);

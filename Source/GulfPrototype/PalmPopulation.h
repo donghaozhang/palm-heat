@@ -40,7 +40,7 @@ public:
     static APalmPopulation* Find(UWorld* World);
     UFUNCTION(BlueprintPure) int32 GetPedCount() const { return People.Num(); }
     APalmPed* Closest(const FVector& Location, float Radius) const;
-    /** One more, who stands there: UPalmLife wants guests for the cafés. His looks must be in memory already, or he is not made. */
+    /** One more, who stands there: UPalmLife wants guests for the cafes. His looks must be in memory already, or he is not made. */
     APalmPed* Invite(int32 Preset, EPalmRole Role, const FVector& Place, const FVector& Way);
     void BroadcastAlarm(const FVector& Location);
     bool MayShout();                            // one officer at a time, and then a while nobody

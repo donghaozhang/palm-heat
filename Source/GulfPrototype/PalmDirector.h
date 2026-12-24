@@ -94,6 +94,8 @@ private:
     int32 LampAt = 0;
     bool bCounted = false;                              // one round is done
     int32 Retaken = 0;                                  // so many frames in a row somebody else has taken the view
+    TWeakObjectPtr<AActor> Theirs;                      // what the game wanted to be looked at when it took it last, and who he was then: whoever takes over gets that
+    TWeakObjectPtr<const APawn> TheirsWith;
 
     /** False: he has been put somewhere else. */
     bool Watch(const AActor& Who, bool bCar, float WorldStep);

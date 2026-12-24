@@ -19,7 +19,8 @@ class USoundConcurrency;
 //   palm.City.Storm 0       lightning without thunder, as before
 //   palm.City.Alarms 0      a blast leaves the parked cars and the dogs cold, as before
 //   palm.City.Strike 800    a thunder now, from lightning so many metres away
-//   palm.City.Event horn    that one now: horn, dog, laugh, bell, bus, boat, game, alarm
+//   palm.City.FarSiren 0    no police car on its way to somebody else, many streets away, as before
+//   palm.City.Event horn    that one now: horn, dog, laugh, bell, bus, boat, game, alarm, siren
 UCLASS()
 class GULFPROTOTYPE_API UPalmStreetSounds : public UTickableWorldSubsystem
 {
@@ -43,6 +44,8 @@ private:
     void Listen();
     void Thunder(double Time);
     void Alarms(double Time);
+    bool FarSiren();
+    void Wail(double Time);
     void Wake(const FVector& Where, double Within, int32 Most);
     void Wake(const FVector& Where, double Within, int32 Most, bool bStruck);           // struck: by another car, not by a bang
     void Bark(const FVector& Where, double Chance);
@@ -57,11 +60,13 @@ private:
     UPROPERTY() TObjectPtr<USoundAttenuation> Horns;        // of the alarms that are made here
     UPROPERTY() TObjectPtr<USoundConcurrency> Few;
     TWeakObjectPtr<UPalmTone> Made;                         // the thunder without a recording
+    TWeakObjectPtr<UAudioComponent> Afar;                   // the siren many streets away
     TArray<FSoon> Later;
     TArray<FRoll> Rolls;
     FAlarm Ringing[2];
     FVector Ear = FVector::ZeroVector, Look = FVector::ForwardVector;
-    double NextAt = 0., BarkedAt = -100., WokeAt = -100., MadeUntil = -1.;
+    double NextAt = 0., BarkedAt = -100., WokeAt = -100., MadeUntil = -1., AfarFrom = 0., AfarUntil = 0.;
+    float AfarTurn = 0.f, AfarBy = 0.f;
     float StepIn = 0.f, MadeLoud = 0.f, MadeFar = 0.f;
     uint32 Heard = 0;
     int32 Last = -1;

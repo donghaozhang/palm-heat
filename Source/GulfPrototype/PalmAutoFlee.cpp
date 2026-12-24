@@ -137,9 +137,18 @@ FPalmAutoWish FPalmAutoFlee::Step(const AGulfCharacter& Hero, FPalmAutoNet& Net,
     const FVector P = Hero.GetActorLocation();
     const bool bAfterHim = Hero.GetWantedLevel() > 0;
     bWanted |= bAfterHim;
-    if (FVector::DistSquared2D(P, Was) > 3000. * 3000.) Stage = bAfterHim ? EStage::Lost : EStage::Done;      // arrested, for one
+    if (FVector::DistSquared2D(P, Was) > 3000. * 3000.)      // arrested, for one
+    {
+        bTaken = true;
+        Stage = bAfterHim ? EStage::Lost : EStage::Done;
+        UE_LOG(LogPalmAutoFlee, Display, TEXT("PALM_AUTO taken after=%.0f moves=%d t=%.1f"), Clock - BeganAt, Moves, Clock);
+    }
     Was = P;
-    if (bWanted && !bAfterHim && (Stage == EStage::Thinks || Stage == EStage::Runs)) Stage = EStage::Done;
+    if (bWanted && !bAfterHim && (Stage == EStage::Thinks || Stage == EStage::Runs))
+    {
+        Stage = EStage::Done;
+        UE_LOG(LogPalmAutoFlee, Display, TEXT("PALM_AUTO lost them after=%.0f moves=%d wanted=1 on the run t=%.1f"), Clock - BeganAt, Moves, Clock);
+    }
 
     if (Stage == EStage::Thinks)
     {

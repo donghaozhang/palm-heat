@@ -20,6 +20,7 @@ class USoundConcurrency;
 //   palm.City.Alarms 0      a blast leaves the parked cars and the dogs cold, as before
 //   palm.City.Strike 800    a thunder now, from lightning so many metres away
 //   palm.City.FarSiren 0    no police car on its way to somebody else, many streets away, as before
+//   palm.City.SkySound 0    the small plane with the banner and the airliners fly without a sound, as before
 //   palm.City.Event horn    that one now: horn, dog, laugh, bell, bus, boat, game, alarm, siren
 UCLASS()
 class GULFPROTOTYPE_API UPalmStreetSounds : public UTickableWorldSubsystem
@@ -45,7 +46,9 @@ private:
     void Thunder(double Time);
     void Alarms(double Time);
     bool FarSiren();
+    UAudioComponent* Hang(USoundBase* Sound, float Priority);
     void Wail(double Time);
+    void Overhead(double Time);
     void Wake(const FVector& Where, double Within, int32 Most);
     void Wake(const FVector& Where, double Within, int32 Most, bool bStruck);           // struck: by another car, not by a bang
     void Bark(const FVector& Where, double Chance);
@@ -59,6 +62,10 @@ private:
     UPROPERTY() TObjectPtr<USoundAttenuation> Sky;          // from its side, as loud as it is told
     UPROPERTY() TObjectPtr<USoundAttenuation> Horns;        // of the alarms that are made here
     UPROPERTY() TObjectPtr<USoundConcurrency> Few;
+    // What flies over the town: the part that is seen, and the voice that is heard from there.
+    struct FFlies { TWeakObjectPtr<USceneComponent> Seen; TWeakObjectPtr<UAudioComponent> Voice; FVector Was = FVector::ZeroVector; double WasAt = -1., AskedAt = -10.; float Loud = 0.f; };
+    FFlies Flies[2];
+    double FliesAt = -10.;
     TWeakObjectPtr<UPalmTone> Made;                         // the thunder without a recording
     TWeakObjectPtr<UAudioComponent> Afar;                   // the siren many streets away
     TArray<FSoon> Later;

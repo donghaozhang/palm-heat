@@ -15,6 +15,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PalmCityState.h"
+#include "PalmLife.h"
 #include "PalmMapBeachMM.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
@@ -260,6 +261,10 @@ void UPalmStreetMusic::Player()
     FPlace& Mine = Places[Strings];
     const APalmPed* const Ped = Cast<APalmPed>(Man.Get());
     if (!Ped || !Ped->IsAvailable() || Ped->GetVelocity().SizeSquared2D() > 900.) { Mine.Want = 0.f; return; }
+    // Between two songs he rests and is clapped for.
+    FVector Stage;
+    bool bPlays = true;
+    if (const UPalmLife* const Life = UPalmLife::Of(GetWorld()); Life && Life->Busker(Stage, bPlays) && !bPlays && FVector::DistSquared2D(Stage, Ped->GetActorLocation()) < FMath::Square(300.)) { Mine.Want = 0.f; return; }
     const FVector At = Ped->GetActorLocation() + FVector(0., 0., 20.);
     if (USceneComponent* const Where = Mine.At.Get()) Where->SetWorldLocation(At);
     const float Far = float(FMath::Clamp((FVector::Dist(At, Ear) - 400.) / 3200., 0., 1.));

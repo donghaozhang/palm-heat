@@ -77,6 +77,8 @@ private:
     void MarkWorld(UWorld& World);
     bool MarkOne(UPrimitiveComponent& Piece);
     int32 MarkPeople(UWorld& World);
+    int32 MarkSome(UWorld& World);          // a tenth of them, the next one every time
+    int32 MarkNext = 0;
     void OnLevelAdded(ULevel* Level, UWorld* World);
 
     int32 MarkPerson(ACharacter& Who);

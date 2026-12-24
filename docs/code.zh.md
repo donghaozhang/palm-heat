@@ -118,7 +118,7 @@ flowchart TD
 | `PalmStreetSounds` | 雷声，零星的喇叭、狗叫、笑声、快艇、沙滩排球，爆炸惊响的汽车警报和狗，远处街区的警笛，天上的小飞机和客机。各有开关，见[想关掉哪一样](#想关掉哪一样) |
 | `PalmTone` | 代码合成的声音（耳鸣、虫鸣、雨、雷、汽车警报、爆炸的低频），也放 `PalmTunes` 的音乐 |
 | `PalmSettings` | 设置页的十行：每行写什么字、按一下变什么、存在哪。存进 `GameUserSettings.ini` 里 `[PalmHeat.` 开头的几段；没动过的一行什么也不存，照工程里的配置来 |
-| `PalmText`、`PalmTextZh.inl` | 界面的两种语言。代码里只写英文，对应的中文加在 `PalmTextZh.inl`（堵车时主角心里想的那两句例外，中文就写在 `PalmAuto.cpp` 里）；两边的空格数要一致，带数字的句子用 `{0}`。默认中文，`-PalmLang=en` 看英文 |
+| `PalmText`、`PalmTextZh.inl` | 界面的两种语言。代码里只写英文，对应的中文加在 `PalmTextZh.inl`（有几句例外：堵车时主角心里想的那两句写在 `PalmAuto.cpp` 里，封面上的“正在载入城市”写在 `PalmCover.cpp` 里）；两边的空格数要一致，带数字的句子用 `{0}`。默认中文，`-PalmLang=en` 看英文 |
 | `PalmDetailHUD.inl`、`PlayerDetail.inl`、`MapDetail.inl`、`DashDetail.inl` | 玩的时候屏幕上的界面：血条、小地图、仪表盘。只在 `bScenario` 为真时画的字幕和横幅是录像用的，发布版不画 |
 | `GulfHUD` | 标题、暂停、设置、大地图页、黑幕、死亡字样。里面那套旧的小界面，发布版不画 |
 | `PalmCover`（单独一个模块，在 `Source/PalmCover`） | 读城市那段时间的封面：先盖在引擎启动的画面上，再盖在黑幕上，城市站好了跟着黑幕一起淡掉。图是 `docs/palm-heat.png`，更早那一两秒的小窗口用 `Content/Splash/Splash.jpg`。它要比游戏模块先装好，所以分开放 |
@@ -353,7 +353,7 @@ flowchart TD
 | 时间和天气 | `palm.Weather` 时间和天气，全部<br>`palm.Weather.Clock` 时间自己走<br>`palm.Weather.Rain` 阵雨<br>`palm.Weather.Thunder` 闪电<br>`palm.Weather.Golden` 新的金色傍晚和蓝调时刻（回到原来的傍晚）<br>`palm.Weather.OneByOne` 天黑时路灯和招牌一盏一盏亮（改成一起亮）<br>`palm.Weather.WetGlow` 湿路上的灯影 |
 | 声音 | `palm.City.Sound` 新的城市底声（回到原来的两条循环）<br>`palm.City.Recorded` 海浪、海鸥、街道、人声的长录音（换成短循环）<br>`palm.Sound.Recorded` 喇叭、碎玻璃、尖叫的录音（换成合成的）<br>`palm.City.Music` 店门口和车里的音乐<br>`palm.City.Events` 喇叭、狗叫、笑声<br>`palm.City.Storm` 雷声<br>`palm.City.Alarms` 爆炸惊响的汽车警报，爆炸和枪声惹来的狗叫<br>`palm.City.FarSiren` 远处的警笛<br>`palm.City.SkySound` 飞机声<br>`palm.Sound.Room` 枪声和爆炸的回声<br>`palm.Sound.Ears` 耳鸣<br>`palm.Sound.Cabin` 车里听外面变闷<br>`palm.Sound.Siren` 警笛音高变化<br>`palm.Sound.Boom` 爆炸的低频<br>`palm.Sound.Slow` 慢动作时声音发闷<br>`palm.Sound.Limit` 压住总音量 |
 | 镜头 | `palm.Shots` 新的导演（回到原来的四种机位）<br>`palm.Shots.Idle` 放着不动时，镜头自己拍<br>`palm.Shots.Moments` 爆炸、撞车、塌楼时切过去<br>`palm.Lens` 电影镜头的效果，全部<br>`palm.Lens.Bars` 上下黑边<br>`palm.Lens.Focus` 背景虚化<br>`palm.Lens.Grade` 调色<br>`palm.Lens.Hand` 手持的晃动<br>`palm.Lens.Rumble` 爆炸后的余震<br>`palm.Lens.Slow` 慢动作 |
-| 主角自己玩 | `palm.Auto.Say` 屏幕上那行小字<br>`palm.Auto.Day` 一天的安排（只剩散步和开车）<br>`palm.Auto.Patience` 先做两件走着去的事再开车；堵久了绕开、拐弯或者下车走路，太晚了放客人下车（不先走路，堵着照旧等）<br>`palm.Auto.Rescue` 走不过去时退回来、换条路（只会跳）<br>`palm.Auto.Trouble` 惹事<br>`palm.Auto.Fight` 和警察对打<br>`palm.Auto.Flee` 钻巷子躲起来<br>`palm.Auto.Race` 空路上踩到底<br>`palm.Auto.Lights` 等红灯<br>`palm.Auto.Glance` 走路、等灯时四处看看（写 2 是只在开车时看） |
+| 主角自己玩 | `palm.Auto.Say` 屏幕上那行小字<br>`palm.Auto.Day` 一天的安排（只剩散步和开车，堵着也照旧等）<br>`palm.Auto.Patience` 先做两件走着去的事再开车；堵久了绕开、拐弯或者下车走路，太晚了放客人下车（不先走路，堵着照旧等）<br>`palm.Auto.Rescue` 走不过去时退回来、换条路（只会跳）<br>`palm.Auto.Trouble` 惹事<br>`palm.Auto.Fight` 和警察对打<br>`palm.Auto.Flee` 钻巷子躲起来<br>`palm.Auto.Race` 空路上踩到底<br>`palm.Auto.Lights` 等红灯<br>`palm.Auto.Glance` 走路、等灯时四处看看（写 2 是只在开车时看） |
 | 画质和帧率 | `palm.Quality` 画质三档<br>`palm.Quality.Auto` 清晰度自己升降<br>`palm.Map.LampThrift` 省灯<br>`palm.Pose` 看不清的人少换几次姿势<br>`palm.Life.Detail` 38 米外的人不投影子、用粗模型<br>`palm.Weather.Spare` 帧率跟不上时，少画一半雨丝和灯影<br>`palm.Tidy` 挑时候清内存<br>`palm.FaceLight` 背光时给人脸补的光 |
 
 有三个反过来，默认关着，写 1 才有：`palm.Squad.Torch` 夜里警员枪上的手电，`palm.Squad.Harmless` 警察打你不掉血，`palm.Fps.Show` 右上角显示帧数。

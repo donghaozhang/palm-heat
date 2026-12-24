@@ -21,6 +21,8 @@ public:
     EStage At() const { return Stage; }
     /** They have seen him in his corner, so many times. */
     int32 GetMoves() const { return Moves; }
+    /** They have him: he stands somewhere else all at once. */
+    bool IsTaken() const { return bTaken; }
 
 private:
     struct FNook { int32 Node = INDEX_NONE; double Score = 0.; int32 Shut = 0; bool bSeen = false; };
@@ -33,7 +35,7 @@ private:
     TArray<FSpoilt> Spoilt;                                 // they know these corners
     FPalmAutoWay Way;
     int32 Goal = INDEX_NONE, Which = 0, Ray = 0, Moves = 0, Thoughts = 0;
-    bool bSpread = false, bWanted = false;
+    bool bSpread = false, bWanted = false, bTaken = false;
     double BeganAt = 0., Since = 0., LooksAt = 0., PeeksAt = 0., ClearAt = 0., Limit = 0.;
     float Back = 0.f, Peek = 0.f;                           // the way he came from, and where he looks just now
     FVector Was = FVector::ZeroVector;

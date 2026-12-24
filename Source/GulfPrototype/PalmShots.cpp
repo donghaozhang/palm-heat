@@ -340,6 +340,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             bPassing |= bCarBetween;
             Beyond.AddIgnoredActor(Between);
         }
+        if (Its.Kind == EKind::Mount && Free < .8) { Free = 1.; Over = TEXT("wall"); }          // nearer to him would be inside his own car
         Reach = Free < Reach ? Free : FMath::Min(Free, Reach + 300. * Step / FMath::Max(1., Long));
         Tight = Reach < .45 ? Tight + Step : 0.;
         Unseen = bPassing ? Unseen + Step : 0.;

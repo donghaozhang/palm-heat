@@ -1,0 +1,362 @@
+#include "PalmDrivers.h"
+#include "GulfCharacter.h"
+#include "PalmAction.h"
+#include "PalmClips.h"
+#include "PalmController.h"
+#include "PalmFare.h"
+#include "PalmPed.h"
+#include "PalmRoster.h"
+#include "PalmVehicle.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPalmDrivers, Log, All);
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarDrivers(TEXT("palm.Drivers"), 5,
+    TEXT("How many of the cars nearest to the camera have somebody at the wheel, who runs from a gun and when he takes the car. 0: all seats are empty"));
+
+constexpr double Nearby = 3200., Leaves = 4200.;        // cm from the camera: from here on there is somebody in the seat, and from there on nobody any more
+constexpr double GunReaches = 1900., BangReaches = 2300.;
+constexpr float Opens = .28f, OnFeet = 1.15f, Shuts = 1.75f;     // seconds after the hand is on the door
+constexpr int32 MostLeft = 3;                           // cars that stand about after a bang: with more of them the street is shut
+
+bool IsMan(const APalmPed& Ped) { return Ped.GetRosterIndex() < 40; }
+
+const USkinnedAsset* LooksOf(const APalmPed& Ped)
+{
+    TInlineComponentArray<USkeletalMeshComponent*> Meshes(&Ped);
+    for (const USkeletalMeshComponent* Mesh : Meshes)
+        if (Mesh->GetFName() == TEXT("ResidentOutfit")) return Mesh->GetSkeletalMeshAsset();
+    return nullptr;
+}
+
+FAutoConsoleCommandWithWorldAndArgs CmdDriversTry(TEXT("palm.Drivers.Try"), TEXT("palm.Drivers.Try take|other|gun: the nearest driver's car stands still, and he stands at the driver's door, at the other one or before it"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World) { if (UPalmDrivers* D = UPalmDrivers::Of(World)) D->Try(A.Num() ? A[0] : FString()); }));
+}
+
+void UPalmDrivers::Deinitialize()
+{
+    Drivers.Reset();
+    Super::Deinitialize();
+}
+
+void UPalmDrivers::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    const APalmController* const PC = Cast<APalmController>(GetWorld()->GetFirstPlayerController());
+    AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
+    if (!Hero || !PC->PlayerCameraManager) return;
+    const double Now = GetWorld()->GetTimeSeconds();
+    const FVector Was = Eye;
+    Eye = PC->PlayerCameraManager->GetCameraLocation();
+    const bool bCut = FVector::DistSquared(Eye, Was) > FMath::Square(1000.);        // another camera: nobody sees them come
+    View = PC->PlayerCameraManager->GetCameraRotation().Vector();
+
+    for (int32 I = Drivers.Num() - 1; I >= 0; --I)
+        if (!Step(Drivers[I], Now))
+        {
+            Drivers[I].Body.Gone();
+            Drivers.RemoveAt(I);
+        }
+    if (Now >= AimAt)
+    {
+        AimAt = Now + .1;
+        Aim(*Hero, .1f, Now);
+    }
+    if (Now >= LookAt || bCut)
+    {
+        LookAt = Now + .15;
+        for (int32 I = bCut ? 3 : 1; I > 0; --I) Seat(CVarDrivers.GetValueOnGameThread());
+    }
+    if (!Asked.IsEmpty() && (Now > AskedUntil || Show(*Hero))) Asked.Reset();
+}
+
+// The nearest cars get a driver, one car at a time: a new body costs half a millisecond.
+void UPalmDrivers::Seat(int32 Most)
+{
+    struct FNear { APalmVehicle* Car; double Far; };
+    TArray<FNear, TInlineAllocator<24>> Near;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        APalmVehicle* const Car = Each.Get();
+        if (!Car || Car->Kind != EPalmVehicleKind::Car || Car->Driver || Car->IsBoarding() || Car->IsHidden()) continue;
+        const bool bHas = Drivers.ContainsByPredicate([Car](const FDriver& D) { return D.Car.Get() == Car && D.Stage == EStage::Sits; });      // a blow takes it out of the traffic for a while
+        if (!bHas && !(Car->bPatrolUnit ? Car->bResponding && Car->GetSpeedKmh() > 10.f : Car->IsInTraffic())) continue;
+        const double Far = FVector::Dist(Car->GetActorLocation(), Eye) * (Car->ModelId == TEXT("Cabana") ? .5 : 1.);     // no roof: one sees from afar whether somebody sits in it
+        if (Far < Leaves) Near.Add({Car, Far});
+    }
+    Near.Sort([](const FNear& A, const FNear& B) { return A.Far < B.Far; });
+
+    int32 Sitting = 0;
+    for (int32 I = Drivers.Num() - 1; I >= 0; --I)
+    {
+        FDriver& D = Drivers[I];
+        if (D.Stage != EStage::Sits || D.bStays) continue;
+        const int32 Row = Near.IndexOfByPredicate([&D](const FNear& Each) { return Each.Car == D.Car.Get(); });
+        if (Row != INDEX_NONE && Row < Most + 2 && Most > 0) { ++Sitting; continue; }
+        D.Body.Gone();
+        Drivers.RemoveAt(I);
+    }
+    if (Sitting >= Most) return;
+    for (const FNear& Each : Near)
+    {
+        if (Each.Far > Nearby) return;
+        if (Drivers.ContainsByPredicate([&Each](const FDriver& D) { return D.Car.Get() == Each.Car; })) continue;
+        // Anybody's looks who is not to be seen beside it. The same car has the same driver, as long as they are about.
+        APalmPed* Best = nullptr;
+        uint32 Least = MAX_uint32;
+        const EPalmRole Role = Each.Car->ModelId == TEXT("SwatTruck") ? EPalmRole::Swat : Each.Car->bPatrolUnit || Each.Car->ModelId == TEXT("PoliceCruiser") ? EPalmRole::Officer : EPalmRole::Resident;
+        for (const TWeakObjectPtr<ACharacter>& One : UPalmRoster::People(GetWorld()))
+        {
+            APalmPed* const Ped = Cast<APalmPed>(One.Get());
+            if (!Ped || Ped->GetRole() != Role || FVector::DistSquared(Ped->GetActorLocation(), Eye) < FMath::Square(2500.)
+                || Drivers.ContainsByPredicate([Ped](const FDriver& D) { return D.Who.Get() == Ped; })) continue;
+            const uint32 Order = HashCombineFast(GetTypeHash(Each.Car->GetFName()), GetTypeHash(Ped->GetRosterIndex()));
+            if (Order < Least) { Least = Order; Best = Ped; }
+        }
+        if (!Best) continue;
+        FDriver D;
+        if (!D.Body.Make(*Each.Car, *Each.Car->ModelRoot, Each.Car->ModelId, *Best, true)) continue;       // no seat in this one
+        D.Car = Each.Car;
+        D.Who = Best;
+        D.bLaw = Role != EPalmRole::Resident;
+        UE_LOG(LogPalmDrivers, Verbose, TEXT("PALM_DRIVERS %s has who=%d at the wheel, %.0f cm away"), *Each.Car->GetDisplayName(), Best->GetRosterIndex(), Each.Far);
+        Drivers.Add(MoveTemp(D));
+        return;
+    }
+}
+
+// A gun that points at the car for a moment: they stop, and get out as soon as it stands.
+void UPalmDrivers::Aim(AGulfCharacter& Hero, float Passed, double Now)
+{
+    const APlayerController* const PC = Cast<APlayerController>(Hero.GetController());
+    const bool bAims = PC && !Hero.IsDead() && Hero.GetEquippedSlot() > 0 && Hero.IsAiming();
+    FVector From;
+    FRotator Way;
+    if (bAims) PC->GetPlayerViewPoint(From, Way);
+    const FDriver* Before = nullptr;        // the nearest one of a row: the others behind it are not meant
+    double Least = MAX_dbl;
+    for (const FDriver& D : Drivers)
+    {
+        const APalmVehicle* const Car = D.Car.Get();
+        if (!bAims || D.Stage != EStage::Sits || !Car || D.bLaw || FVector::DistSquared2D(Car->GetActorLocation(), Hero.GetActorLocation()) > FMath::Square(GunReaches)) continue;
+        const FTransform Frame(Car->GetActorRotation(), Car->GetActorLocation());
+        const FVector A = Frame.InverseTransformPosition(From), B = Frame.InverseTransformPosition(From + Way.Vector() * (GunReaches + 700.)), Half = Car->Dimensions * .5;
+        const double Far = FVector::DistSquared(Car->GetActorLocation(), From);
+        if (Far >= Least || !FMath::LineBoxIntersection(FBox(-Half, Half + FVector(0., 0., 15.)), A, B, B - A)
+            || GetWorld()->LineTraceTestByObjectType(From, Car->GetActorLocation() + FVector(0., 0., 40.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmDriversAim), false, &Hero))) continue;
+        Least = Far;
+        Before = &D;
+    }
+    for (FDriver& D : Drivers)
+    {
+        APalmVehicle* const Car = D.Car.Get();
+        if (D.Stage != EStage::Sits || !Car || D.bLaw) continue;
+        D.Aimed = &D == Before ? D.Aimed + Passed : FMath::Min(D.Aimed + Passed, 0.f);         // below zero: they are driving off, gun or no gun
+        if (D.Aimed < .35f) continue;
+        if (D.AfraidUntil < Now) UE_LOG(LogPalmDrivers, Display, TEXT("PALM_DRIVERS a gun at %s, %.0f km/h"), *Car->GetDisplayName(), Car->GetSpeedKmh());
+        D.AfraidUntil = Now + 4.;
+        D.From = Hero.GetActorLocation();
+        Car->HaltUntil = FMath::Max(Car->HaltUntil, Now + 4.);
+    }
+}
+
+int32 UPalmDrivers::LeftBehind() const
+{
+    int32 Cars = 0;
+    for (const FDriver& D : Drivers) Cars += D.Stage != EStage::Sits;
+    return Cars;
+}
+
+void UPalmDrivers::Frighten(const APalmVehicle& Car, const FVector& Danger)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (LeftBehind() >= MostLeft || FVector::DistSquared2D(Car.GetActorLocation(), Danger) > FMath::Square(BangReaches)) return;
+    for (FDriver& D : Drivers)
+        if (D.Car.Get() == &Car && D.Stage == EStage::Sits && !D.bLaw && Now > D.MindsAt)
+        {
+            D.MindsAt = Now + 5.;       // not at every shot of a burst
+            if (FMath::FRand() > .6f) continue;
+            D.AfraidUntil = Now + FMath::FRandRange(3.f, 5.f);
+            D.TriesUntil = Now + FMath::FRandRange(.6f, 2.2f);
+            D.From = Danger;
+        }
+}
+
+bool UPalmDrivers::IsSeen(const AActor& What) const
+{
+    const FVector To = What.GetActorLocation() - Eye;
+    if (To.SizeSquared() > FMath::Square(12000.) || FVector::DotProduct(To.GetSafeNormal(), View) < .35) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmDriversSeen), false, &What);
+    return !GetWorld()->LineTraceTestByObjectType(Eye, What.GetActorLocation() + FVector(0., 0., 60.), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+}
+
+// Who stands beside the car once the driver is out: one of the passers-by nobody sees just now, if possible the one with these looks.
+APalmPed* UPalmDrivers::StandIn(const FDriver& Driver) const
+{
+    const APalmPed* const Same = Driver.Who.Get();
+    const USkinnedAsset* const Looks = Same ? LooksOf(*Same) : nullptr;
+    APalmPed* Best = nullptr;
+    double Most = -1.;
+    for (const TWeakObjectPtr<ACharacter>& One : UPalmRoster::People(GetWorld()))
+    {
+        APalmPed* const Ped = Cast<APalmPed>(One.Get());
+        if (!Ped || Ped->GetRole() != EPalmRole::Resident || !Ped->MayAsk()) continue;
+        const double Far = FVector::Dist(Ped->GetActorLocation(), Eye);
+        if (Far < 1500. || (IsSeen(*Ped) && !(Ped == Same && Far > 5000.))) continue;       // rather one less far off than another face in the seat
+        const double Good = FMath::Min(Far, 50000.) + (Ped == Same ? 200000. : Looks && LooksOf(*Ped) == Looks ? 100000. : 0.);
+        if (Good > Most) { Most = Good; Best = Ped; }
+    }
+    return Best;
+}
+
+bool UPalmDrivers::GetOut(FDriver& D, float Side, const FVector& From, const TCHAR* Why)
+{
+    APalmVehicle& Car = *D.Car;
+    if (D.bLaw) return false;
+    APalmPed* const Ped = StandIn(D);
+    FVector Place = FVector::ZeroVector;
+    float Which = 0.f;
+    const bool bTaken = Car.Driver || Car.IsBoarding();
+    if (!Ped || !Car.SelectDoor(Ped, Side, Place, Which) || (bTaken && Which != Side)) return false;       // the other door is in his hand
+    if (!D.Body.Make(Car, *Car.ModelRoot, Car.ModelId, *Ped, true)) return false;
+    D.Body.StandAt(Place, Car.GetActorRotation().Yaw + Which * 80.);
+    D.Body.Pose(1.f);
+    D.Who = Ped;
+    D.Side = Which;
+    D.Stands = Place;
+    D.From = From;
+    D.Stage = EStage::GetsOut;
+    D.Since = GetWorld()->GetTimeSeconds();
+    Ped->bAsked = true;                 // nobody else needs them meanwhile
+    Car.PlayCue(TEXT("car_door_open"), .65f);
+    const AGulfCharacter* const Hero = Ped->Player.Get();
+    D.bAngry = bTaken && Hero && Hero->GetEquippedSlot() == 0 && Hero->GetWantedLevel() == 0 && FMath::FRand() < .6f;
+    if (!D.bAngry) PalmAction::Sound(&Car, IsMan(*Ped) ? TEXT("ped_scream_m") : TEXT("ped_scream_f"), .45f);
+    PalmClips::Mark(TEXT("driver"), 5.f);
+    UE_LOG(LogPalmDrivers, Display, TEXT("PALM_DRIVERS out of %s: %s who=%d door=%s t=%.2f"), *Car.GetDisplayName(), Why, Ped->GetRosterIndex(), Which < 0.f ? TEXT("left") : TEXT("right"), D.Since);
+    return true;
+}
+
+// False: there is nothing left to do about this car.
+bool UPalmDrivers::Step(FDriver& D, double Now)
+{
+    APalmVehicle* const Car = D.Car.Get();
+    APalmPed* const Ped = D.Who.Get();
+    if (!Car || Car->IsHidden())        // a wreck by now, or somewhere else
+    {
+        if (Ped && D.Stage == EStage::GetsOut) Ped->bAsked = false;
+        if (Car) Car->bDeserted = false;
+        return false;
+    }
+    const bool bTaken = Car->Driver || Car->IsBoarding();
+    if (D.Stage == EStage::Sits)
+    {
+        if (Car->bPatrolUnit)       // once it has come to a stand they are out of it: FPalmPoliceNear puts them behind it
+        {
+            if (Car->GetSpeedKmh() > 3.f) D.Since = Now;
+            return Now - D.Since < 1.2;
+        }
+        if (bTaken)
+        {
+            const APawn* const Him = GetWorld()->GetFirstPlayerController()->GetPawn();
+            if (!D.bStays && GetOut(D, -Car->DoorSide, Him ? Him->GetActorLocation() : Car->GetActorLocation(), TEXT("he takes the car"))) return true;
+            D.bStays = true;
+            return Car->IsBoarding() && Car->GetBoardingProgress() < Car->ApproachFraction;
+        }
+        if (D.bStays) return false;
+        const bool bGun = D.Aimed > 0.f;
+        if (Now < D.AfraidUntil && (bGun || Now > D.TriesUntil) && Car->GetSpeedKmh() < 3.f)
+        {
+            if (!bGun && LeftBehind() >= MostLeft) { D.AfraidUntil = -1.; return true; }        // enough of them stand about already
+            // At their own door, unless it is on that side: they run from it, and not into their own car.
+            const FVector To = FTransform(Car->GetActorRotation(), Car->GetActorLocation()).InverseTransformPosition(D.From);
+            const bool bThere = To.Y < 0. && FMath::Abs(To.X) < FMath::Max(400., -To.Y);
+            if (!GetOut(D, bThere ? 1.f : -1.f, D.From, bGun ? TEXT("a gun") : TEXT("a bang")))
+            {
+                D.AfraidUntil = -1.;    // no room for the door, or nobody to be them: away by car, then, whatever he points at them
+                D.Aimed = -8.f;
+                Car->HaltUntil = -1.;
+                Car->HurryUntil = Now + 12.;
+            }
+        }
+        return true;
+    }
+    if (D.Stage == EStage::GetsOut)
+    {
+        const float T = float(Now - D.Since);
+        const bool bHisDoor = bTaken && Car->DoorSide == D.Side;        // his hand is on it now
+        Car->bDeserted = !bTaken;
+        if (!bHisDoor) Car->SetDoorOpening(D.Side, T < Opens ? T / Opens : T < OnFeet ? 1.f : FMath::Max(0.f, 1.f - (T - OnFeet) / (Shuts - OnFeet)));
+        if (T >= Opens && D.Body.IsThere()) D.Body.Pose(1.f - (T - Opens) / (OnFeet - Opens));
+        if (T >= OnFeet && D.Body.IsThere())
+        {
+            D.Body.Gone();
+            if (Ped && Ped->IsAvailable())
+            {
+                FVector Way = (D.Stands - D.From).GetSafeNormal2D(), Pavement = D.Stands;
+                const bool bStreet = UPalmFare::Pavement(D.Stands, Way, Pavement);
+                Ped->bAsked = false;
+                Ped->Resettle(D.Stands, Way);
+                Ped->ConsumeMovementInputVector();          // the last step of the walk they were on would end the gesture
+                Ped->SetActorRotation(FRotator(0., Car->GetActorRotation().Yaw + D.Side * 80., 0.));       // as they came out
+                if (bStreet) Ped->Home = Ped->Goal = Pavement;
+                if (D.bAngry)
+                {
+                    Ped->Phase = Ped->FacesFor = 2.6f;
+                    Ped->Faces = Car->GetActorLocation();
+                    Ped->Motion.Gesture(TEXT("Talk"));
+                    PalmAction::Sound(Ped, IsMan(*Ped) ? TEXT("insult_m") : TEXT("insult_f"), .7f);
+                }
+                else Ped->Alarm(D.From);
+            }
+            else if (Ped) Ped->bAsked = false;
+        }
+        if (T < Shuts) return true;
+        if (!bHisDoor)
+        {
+            Car->SetDoorOpening(D.Side, 0.f);
+            Car->PlayCue(TEXT("car_door_close"), .55f);
+        }
+        D.Stage = EStage::Gone;
+        return !bTaken;
+    }
+    // Left behind: it stands there until he takes it or nobody looks, and then it is one of the traffic again.
+    if (bTaken || !Car->bDeserted) return false;
+    if (FVector::DistSquared(Car->GetActorLocation(), Eye) < FMath::Square(Leaves * 1.5) || IsSeen(*Car)) return true;
+    Car->bDeserted = false;
+    return false;
+}
+
+void UPalmDrivers::Try(const FString& What)
+{
+    Asked = What;
+    AskedUntil = GetWorld()->GetTimeSeconds() + 20.;
+}
+
+bool UPalmDrivers::Show(AGulfCharacter& Hero)
+{
+    APlayerController* const PC = Cast<APlayerController>(Hero.GetController());
+    if (!PC) return false;
+    const FDriver* Best = nullptr;
+    for (const FDriver& D : Drivers)
+        if (D.Stage == EStage::Sits && D.Car.IsValid() && !D.bLaw && (!Best || D.Car->GetSquaredDistanceTo(&Hero) < Best->Car->GetSquaredDistanceTo(&Hero))) Best = &D;
+    if (!Best) return false;            // some car will come by
+    APalmVehicle& Car = *Best->Car;
+    Car.HaltUntil = GetWorld()->GetTimeSeconds() + 40.;
+    Car.Road.ResetMotion();
+    Car.Speed = Car.Throttle = 0.f;
+    const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
+    const double Beside = Car.Dimensions.Y * .5 + 170.;
+    const FVector At = PalmAction::Floor(GetWorld(), Frame.TransformPosition(Asked == TEXT("gun") ? FVector(620., 330., 0.) : FVector(-60., Asked == TEXT("other") ? Beside : -Beside, 0.)), 94.f, &Hero);
+    const FRotator Facing = (Car.GetActorLocation() + FVector(0., 0., 40.) - (At + FVector(0., 0., 60.))).Rotation();
+    Hero.SetActorLocationAndRotation(At, FRotator(0., Facing.Yaw, 0.), false, nullptr, ETeleportType::TeleportPhysics);
+    PC->SetControlRotation(Facing);
+    UE_LOG(LogPalmDrivers, Display, TEXT("PALM_DRIVERS try %s: %s at %s, he at %s"), *Asked, *Car.GetDisplayName(), *Car.GetActorLocation().ToCompactString(), *At.ToCompactString());
+    return true;
+}

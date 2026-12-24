@@ -20,6 +20,7 @@ struct FPalmRoadDynamics
     float Power = 0.f, Handbrake = 0.f;
     float FrontDriveShare = .17f, LoadTransferRatio = .18f;
     float FrontCornering = 0.f, RearCornering = 0.f;
+    bool bHeld = false;                 // somebody at the wheel who catches a slide, see PalmRide.h; the drivers of the streets are not asked
 
     struct FCrash
     {
@@ -48,6 +49,9 @@ struct FPalmRoadDynamics
 
     void Configure(const FString& ModelId, bool Bike, const FVector& Dimensions);
     void ResetMotion();
+
+    /** How far the tail is out: 0 while the car goes where it points, 1 when it goes well across. Beta: that angle in radians, to the right. */
+    float Sliding(float Along, float Aside, float& OutBeta) const;
     void Step(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,
         bool ParkBrake, float FrontContact, float RearContact, float Grade);
     void StepPalmetto(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,

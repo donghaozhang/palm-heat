@@ -4,7 +4,9 @@
 #include "PalmCityState.h"
 #include "PalmCrowd.h"
 #include "PalmMap.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmVehicle.h"
+#include "PHConv.h"
 #include "GulfCharacter.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -97,6 +99,12 @@ TAutoConsoleVariable<int32> CVarWalkGather(TEXT("palm.Walk.Gather"), 1,
     TEXT("With palm.Walk.Close: 1 = who is out of sight and more than 75 m away (45 m when the picture jumps) is brought to the pavements where one looks; the figures of palm.FarCrowd fill the streets beyond. 0 = from 125 m on only."));
 TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
     TEXT("The Beach City map: 1 = people run to the side before the player's car reaches them, some of them too late; 0 = they walk on as if it were not there."));
+
+TAutoConsoleVariable<int32> CVarWalkWest(TEXT("palm.Walk.West"), 1,
+    TEXT("The Beach City map: 1 = the streets behind the hotels, for which the table has no ways, have walkers too, and figures far off: their pavements are measured once the map stands, a step or two a frame. ")
+    TEXT("0 = nobody goes there."));
+TAutoConsoleVariable<int32> CVarWalkBeach(TEXT("palm.Walk.Beach"), 1,
+    TEXT("The Beach City map: 1 = by day the people who are brought along go on to the sand as well when he is there. 0 = only the few whose place is the beach."));
 
 bool GActive = false, GRosterEnded = false, GReadySaid = false, GRingSaid = false;
 int32 GCount = 60, GPolice = 0, GPlan = 1, GCensusNo = 0, GNotMade = 0;
@@ -533,6 +541,139 @@ const TArray<FBeat>& Beats()
     return All;
 }
 
+// ---- The streets the table does not know. Along the pavement of each lane without a way of the table a box of the size of a walker's way is tried every two metres, and what is
+// free over fifteen metres and more becomes a way like those of the table. Twice, for the new lamps and shops of those streets are put up in the meantime.
+
+constexpr double kMoreStep = 200., kMoreHalf = 75., kMoreShort = 1500.;
+constexpr double kMoreOut[] = {955., 865., 1040., 780.};       // from the middle of the lane, the usual place first
+constexpr int32 kMoreEach = 4;                  // so many ways for one lane, and so many places in the list, used or not: who has a number keeps it
+TArray<FWalkStrip> GMore;
+TArray<FBeat> GMoreBeats;
+struct FMeasure
+{
+    int32 Lane = 0, Out = 0, Step = 0, Round = 0, Streets = 0;
+    double Next = 0.;
+    TArray<float> Floors[UE_ARRAY_COUNT(kMoreOut)];     // of every step; below -1e5: it is not free
+};
+FMeasure GMeasure;
+
+template <typename FDo> void EachStrip(FDo&& Do)
+{
+    for (const FWalkStrip& S : Strips) Do(S);
+    for (const FWalkStrip& S : GMore) if (S.Half > 0.f) Do(S);
+}
+
+bool HasWays(const FVector& At)
+{
+    for (const FWalkStrip& S : Strips) if (FMath::PointDistToSegmentSquared(FVector(At.X, At.Y, 0.), FVector(S.X0, S.Y0, 0.), FVector(S.X1, S.Y1, 0.)) < 1500. * 1500.) return true;
+    return false;
+}
+
+void Measure(UWorld* World, double Now)
+{
+    if (CVarWalkWest.GetValueOnGameThread() == 0 || !PalmBeachTraffic::Active())
+    {
+        if (GMore.IsEmpty()) return;
+        GMore.Reset();
+        GMoreBeats.Reset();
+        GMeasure = FMeasure();
+        return;
+    }
+    if (GMeasure.Round >= 2 || Now < GMeasure.Next) return;
+    const int32 Lanes = PalmBeachTraffic::LaneCount();
+    if (GMore.IsEmpty()) GMore.SetNumZeroed(Lanes * kMoreEach);
+    const float Floor = PalmBeachTraffic::RoadZ() + 15.f;
+    for (int32 Left = 3; Left > 0; --Left)
+    {
+        if (GMeasure.Lane >= Lanes)
+        {
+            GMoreBeats.Reset();
+            double Long = 0.;
+            int32 Ways = 0;
+            for (const FWalkStrip& S : GMore)
+            {
+                if (S.Half <= 0.f) continue;
+                ++Ways;
+                Long += FVector2D::Distance(FVector2D(S.X0, S.Y0), FVector2D(S.X1, S.Y1));
+                GMoreBeats.Append(Cut(S, 4500.));
+            }
+            UE_LOG(LogTemp, Display, TEXT("PALM_WALK west round=%d streets_without_ways=%d ways=%d metres=%.0f t=%.1f"), GMeasure.Round + 1, GMeasure.Streets, Ways, Long / 100., Now);
+            const int32 Done = GMeasure.Round + 1;
+            GMeasure = FMeasure();
+            GMeasure.Round = Done;
+            GMeasure.Next = Now + 45.;
+            return;
+        }
+        const ph::traffic::GraphLane& Lane = PalmBeachTraffic::Lane(GMeasure.Lane);
+        const FVector A = PH::ToUE(Lane.a), B = PH::ToUE(Lane.b);
+        const double Whole = FVector::Dist2D(A, B);
+        const FVector Way = (B - A).GetSafeNormal2D(), Right(-Way.Y, Way.X, 0.);
+        const int32 Steps = FMath::FloorToInt32(Whole / kMoreStep);
+        const auto NextLane = [] { ++GMeasure.Lane; GMeasure.Out = GMeasure.Step = 0; for (TArray<float>& Each : GMeasure.Floors) Each.Reset(); };
+        if (GMeasure.Out == 0 && GMeasure.Step == 0)
+        {
+            const FVector Side = A + Right * kMoreOut[0];
+            if (Whole < 3000. || HasWays(Side + Way * Whole * .25) || HasWays(Side + Way * Whole * .5) || HasWays(Side + Way * Whole * .75)) { NextLane(); continue; }
+            ++GMeasure.Streets;
+        }
+        if (GMeasure.Step < Steps)
+        {
+            const FVector At = A + Way * ((GMeasure.Step + .5) * kMoreStep) + Right * kMoreOut[GMeasure.Out];
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBeachWalkWest), false);
+            const FCollisionObjectQueryParams Things(ECC_WorldStatic);
+            FHitResult Hit;
+            float Found = -1.e6f;
+            if (!PalmBeachTraffic::OnCarriageway(At.X, At.Y) && World->LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, Floor + 185.), FVector(At.X, At.Y, Floor - 40.), Things, Query)
+                && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .96 && FMath::Abs(Hit.ImpactPoint.Z - Floor) < 17. && NameOf(Hit.GetComponent()) != TEXT("Landscape")
+                && !World->OverlapAnyTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 101.), Way.Rotation().Quaternion(), Things, FCollisionShape::MakeBox(FVector(kMoreStep * .5, kMoreHalf, 77.)), Query))
+                Found = float(Hit.ImpactPoint.Z);
+            GMeasure.Floors[GMeasure.Out].Add(Found);
+            ++GMeasure.Step;
+            continue;
+        }
+        GMeasure.Step = 0;
+        if (++GMeasure.Out < int32(UE_ARRAY_COUNT(kMoreOut))) continue;
+
+        // The free stretches of the line that has the most of them, the longest first.
+        struct FRun { int32 First, Count; };
+        TArray<FRun, TInlineAllocator<32>> Best;
+        int32 Most = 0, Line = 0;
+        for (int32 Out = 0; Out < int32(UE_ARRAY_COUNT(kMoreOut)); ++Out)
+        {
+            TArray<FRun, TInlineAllocator<32>> Runs;
+            int32 First = INDEX_NONE, Sum = 0;
+            const TArray<float>& Floors = GMeasure.Floors[Out];
+            for (int32 I = 0; I <= Floors.Num(); ++I)
+            {
+                const bool bFree = Floors.IsValidIndex(I) && Floors[I] > -1.e5f;
+                if (bFree && First == INDEX_NONE) First = I;
+                if (bFree || First == INDEX_NONE) continue;
+                if ((I - First) * kMoreStep >= kMoreShort) { Runs.Add({First, I - First}); Sum += I - First; }
+                First = INDEX_NONE;
+            }
+            if (Sum <= Most) continue;
+            Most = Sum;
+            Line = Out;
+            Best = Runs;
+        }
+        Best.Sort([](const FRun& One, const FRun& Other) { return One.Count > Other.Count; });
+        for (int32 K = 0; K < kMoreEach; ++K)
+        {
+            FWalkStrip& S = GMore[GMeasure.Lane * kMoreEach + K];
+            S = FWalkStrip{};
+            if (!Best.IsValidIndex(K)) continue;
+            const FVector From = A + Right * kMoreOut[Line] + Way * (Best[K].First * kMoreStep), To = From + Way * (Best[K].Count * kMoreStep);
+            const TArray<float>& Floors = GMeasure.Floors[Line];
+            S.Id = 100000 + GMeasure.Lane * kMoreEach + K;
+            S.Tier = 2;
+            S.X0 = float(From.X); S.Y0 = float(From.Y); S.Z0 = Floors[Best[K].First];
+            S.X1 = float(To.X); S.Y1 = float(To.Y); S.Z1 = Floors[Best[K].First + Best[K].Count - 1];
+            S.Half = float(kMoreHalf);
+        }
+        NextLane();
+    }
+}
+
 // He takes the people along: twice a second one of those he has left behind is put on the free way nearest to him, or when he drives to where he will be in
 // some seconds, and walks on there. Neither the old place nor the new one may be in his sight.
 // Where the picture jumps to somewhere else nobody has seen who was there: for two frames some of them may be put down in plain sight.
@@ -596,12 +737,15 @@ void Follow(UWorld* World)
 
         struct FOffer { double Far; const FBeat* Beat; };
         TArray<FOffer> Offers;
-        for (const FBeat& B : Beats())
+        const bool bSandToo = bClose && !bNight && Who->Role == EPalmRole::Resident && CVarWalkBeach.GetValueOnGameThread() != 0;
+        const auto Look = [&](const FBeat& B)
         {
             const double Far = FVector::DistSquared2D(B.P, Round);
-            const bool bHis = bBack ? B.Kind == Sand : !(bNight && B.Kind == Sand) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role));
+            const bool bHis = bBack ? B.Kind == Sand : !(bNight && B.Kind == Sand) && (B.Kind == kStrollKind || B.Kind == KindFor(Who->Role) || (bSandToo && B.Kind == Sand && Far < FMath::Square(5500.)));
             if (bHis && Far < FMath::Square(kRound) && FVector::DistSquared2D(B.P, At) > FMath::Square(Nearest)) Offers.Add({Far, &B});
-        }
+        };
+        for (const FBeat& B : Beats()) Look(B);
+        for (const FBeat& B : GMoreBeats) Look(B);
         Offers.Sort([](const FOffer& A, const FOffer& B) { return A.Far < B.Far; });
 
         APalmPed* Ped = Who->Ped.Get();
@@ -695,6 +839,9 @@ void PalmBeachWalk::Begin(UWorld* World)
     GCensusNo = 0; GNotMade = 0; GNextCensus = -1.;
     GNextMove = 0.; GMoveFrom = GMoved = GCutFrames = 0;
     GEyeWas = FVector::ZeroVector;
+    GMore.Reset();
+    GMoreBeats.Reset();
+    GMeasure = FMeasure();
     if (!GActive) return;
     int32 Count = 0, Police = 0, Plan = 0;
     float Every = 0.f;
@@ -837,10 +984,10 @@ void PalmBeachWalk::Made(int32 I, EPalmRole Role, APalmPed* Ped)
 bool PalmBeachWalk::WayNear(const FVector& At, const TArray<int32>& Not, int32& OutId, FVector& OutNear, FVector& OutEnd)
 {
     double Least = 6000. * 6000.;
-    for (const FWalkStrip& S : Strips)
+    EachStrip([&](const FWalkStrip& S)
     {
         const FVector A(S.X0, S.Y0, S.Z0), B(S.X1, S.Y1, S.Z1);
-        if (Not.Contains(S.Id) || FVector::DistSquared2D(A, B) < 1200. * 1200.) continue;
+        if (Not.Contains(S.Id) || FVector::DistSquared2D(A, B) < 1200. * 1200.) return;
         for (const bool bTurned : {false, true})
         {
             const double Away = FVector::DistSquared2D(At, bTurned ? B : A);
@@ -850,7 +997,7 @@ bool PalmBeachWalk::WayNear(const FVector& At, const TArray<int32>& Not, int32& 
             OutNear = bTurned ? B : A;
             OutEnd = bTurned ? A : B;
         }
-    }
+    });
     return Least < 6000. * 6000.;
 }
 
@@ -858,26 +1005,40 @@ bool PalmBeachWalk::StripNear(const FVector& At, double Most, FVector& OutPoint,
 {
     double Least = Most * Most;
     bool bFound = false;
-    for (const FWalkStrip& S : Strips)
+    EachStrip([&](const FWalkStrip& S)
     {
         const FVector A(S.X0, S.Y0, 0.), B(S.X1, S.Y1, 0.), Near = FMath::ClosestPointOnSegment(FVector(At.X, At.Y, 0.), A, B);
         const double Away = FVector::DistSquared2D(At, Near);
-        if (Away >= Least || FMath::Abs(At.Z - S.Z0) > 400.) continue;
+        if (Away >= Least || FMath::Abs(At.Z - S.Z0) > 400.) return;
         Least = Away;
         bFound = true;
         OutPoint = FVector(Near.X, Near.Y, S.Z0);
         OutWay = (B - A).GetSafeNormal2D();
-    }
+    });
     return bFound;
+}
+
+void PalmBeachWalk::Stretches(const FVector& At, double Most, TArray<FStretch, TInlineAllocator<16>>& Out)
+{
+    if (!GActive) return;
+    EachStrip([&](const FWalkStrip& S)
+    {
+        const FVector A(S.X0, S.Y0, S.Z0), B(S.X1, S.Y1, S.Z1);
+        const FVector2D Line(B - A);
+        const double Long = Line.SizeSquared(), U = Long > 1. ? FMath::Clamp(FVector2D::DotProduct(FVector2D(At - A), Line) / Long, 0., 1.) : 0.;
+        const FVector Near = FMath::Lerp(A, B, U);
+        const double Away = FVector::Dist2D(Near, At);
+        if (Away < Most && FMath::Abs(Near.Z - At.Z) < 400.) Out.Add({S.Id, A, B, Near, S.Half, Away});
+    });
 }
 
 bool PalmBeachWalk::StripPoint(const FVector& Round, double Least, double Most, uint32 Dice, FVector& OutPoint, FVector& OutWay)
 {
     int32 Seen = 0;
-    for (const FWalkStrip& S : Strips)
+    EachStrip([&](const FWalkStrip& S)
     {
         const FVector A(S.X0, S.Y0, S.Z0), B(S.X1, S.Y1, S.Z1);
-        if (FMath::PointDistToSegmentSquared(FVector(Round.X, Round.Y, S.Z0), A, B) > Most * Most) continue;
+        if (FMath::PointDistToSegmentSquared(FVector(Round.X, Round.Y, S.Z0), A, B) > Most * Most) return;
         const double Long = FVector::Dist2D(A, B);
         const FVector Way = (B - A).GetSafeNormal2D();
         for (double U = 300.; U < Long - 300.; U += 500.)
@@ -890,15 +1051,25 @@ bool PalmBeachWalk::StripPoint(const FVector& Round, double Least, double Most, 
             OutPoint = P;
             OutWay = Way;
         }
-    }
+    });
     return Seen > 0;
 }
 
-int32 PalmBeachWalk::StripCount() { return GActive ? int32(UE_ARRAY_COUNT(Strips) + UE_ARRAY_COUNT(Marks)) : 0; }
+int32 PalmBeachWalk::StripCount() { return GActive ? int32(UE_ARRAY_COUNT(Strips) + UE_ARRAY_COUNT(Marks)) + GMore.Num() : 0; }
 
 bool PalmBeachWalk::Strip(int32 Which, FVector& OutFrom, FVector& OutTo, float& OutHalf, bool& bOutSand)
 {
     const int32 OnSand = Which - int32(UE_ARRAY_COUNT(Strips));
+    if (const int32 More = OnSand - int32(UE_ARRAY_COUNT(Marks)); More >= 0)       // measured, and after all those of the table
+    {
+        bOutSand = false;
+        if (!GMore.IsValidIndex(More) || GMore[More].Half <= 0.f) return false;
+        const FWalkStrip& S = GMore[More];
+        OutFrom = FVector(S.X0, S.Y0, S.Z0);
+        OutTo = FVector(S.X1, S.Y1, S.Z1);
+        OutHalf = S.Half;
+        return true;
+    }
     bOutSand = OnSand >= 0;
     if (Which < 0 || OnSand >= int32(UE_ARRAY_COUNT(Marks))) return false;
     if (bOutSand)
@@ -980,6 +1151,70 @@ bool PalmBeachWalk::TakeOver(UWorld* World, const FVector& Ground, const FVector
     ++GMoved;
     GLastMove = World->GetTimeSeconds();
     return true;
+}
+
+APalmPed* PalmBeachWalk::StandIn(UWorld* World, const FVector& Ground, const FVector& Way, bool bWoman, double Away, bool bAny)
+{
+    const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
+    if (!GActive || !GRosterEnded || !PC || CVarWalkFollow.GetValueOnGameThread() == 0) return nullptr;
+    FVector Eye;
+    FRotator Looking;
+    float Fov = 80.f;
+    if (!View(*PC, Eye, Looking, Fov)) return nullptr;
+    // The strip he is on. To and fro goes the new one round a place on it that leaves him room on both sides, also when he comes near the end of it.
+    double Extent = 0.;
+    FVector Home = Ground;
+    EachStrip([&](const FWalkStrip& S)
+    {
+        const FVector A(S.X0, S.Y0, S.Z0), B(S.X1, S.Y1, S.Z1), Line = (B - A).GetSafeNormal2D();
+        const double Long = FVector::Dist2D(A, B), U = FVector::DotProduct(Ground - A, Line), Side = FVector::DotProduct(Ground - A, FVector(-Line.Y, Line.X, 0.));
+        const double Room = FMath::Min(2000., Long * .5 - 40.);
+        if (FMath::Abs(S.Z0 - Ground.Z) > 200. || FMath::Abs(Side) > 130. || U < 0. || U > Long || Room < 450. || Room <= Extent) return;
+        Extent = Room;
+        Home = FMath::Lerp(A, B, FMath::Clamp(U, Room + 40., Long - Room - 40.) / Long) + FVector(-Line.Y, Line.X, 0.) * Side;
+    });
+    const int32 Sand = KindFor(EPalmRole::Beachgoer);
+    bool bSand = false;
+    if (Extent <= 0.) for (const FMark& M : Marks) bSand |= M.Kind == Sand && FVector::DistSquared2D(FVector(M.X, M.Y, 0.), Ground) < FMath::Square(400.);
+    if (bSand) Extent = ExtentFor(EPalmRole::Beachgoer, 0);
+    if (Extent <= 0.) return nullptr;
+    const auto Woman = [](const APalmPed& Ped)
+    {
+        for (const USceneComponent* const Part : Ped.GetMesh()->GetAttachChildren())
+            if (const USkeletalMeshComponent* const Worn = Cast<USkeletalMeshComponent>(Part); Worn && Worn->GetSkeletalMeshAsset() && Worn->GetSkeletalMeshAsset()->GetPathName().Contains(TEXT("/Female/"))) return true;
+        return false;
+    };
+    // The farthest first, and of those a woman for a woman; eight are looked for, and the place itself only when somebody can come.
+    struct FMay { FKnown* Man; double Far; bool bSame; };
+    TArray<FMay, TInlineAllocator<48>> May;
+    for (FKnown& K : GKnown)
+    {
+        const APalmPed* const Ped = K.Ped.Get();
+        if (!Ped || (K.Role != EPalmRole::Resident && K.Role != EPalmRole::Beachgoer) || !Ped->MayAsk()) continue;
+        const double Far = FVector::Dist2D(Ped->GetActorLocation(), Eye);
+        if (Far < Away || FVector::DistSquared2D(Ped->GetActorLocation(), Ground) < FMath::Square(1500.)) continue;
+        const bool bSame = Woman(*Ped) == bWoman;
+        if (bSame || bAny) May.Add({&K, Far, bSame});
+    }
+    May.Sort([](const FMay& One, const FMay& Other) { return One.bSame != Other.bSame ? One.bSame : One.Far > Other.Far; });
+    FKnown* Who = nullptr;
+    for (int32 I = 0; I < FMath::Min(8, May.Num()) && !Who; ++I)
+        if (!Sees(PC, May[I].Man->Ped->GetActorLocation())) Who = May[I].Man;
+    if (!Who) return nullptr;
+    APalmPed* const Ped = Who->Ped.Get();
+    const FVector Place = PalmAction::Floor(World, Ground, 94.f, Ped), Middle = PalmAction::Floor(World, Home, 94.f, Ped);
+    if (FMath::Abs(Place.Z - 94. - Ground.Z) > 60. || FMath::Abs(Middle.Z - Place.Z) > 150. || World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkPlace), false, Ped))) return nullptr;
+    Who->Home = Middle;
+    Who->Last = Who->Prev = Place;
+    Who->Along = Way;
+    Who->Extent = float(Extent);
+    Who->Kind = bSand ? Sand : kStrollKind;
+    if (bSand) Who->bOffSand = false;
+    Ped->Resettle(Middle, Way);
+    Ped->SetActorLocation(Place, false, nullptr, ETeleportType::TeleportPhysics);
+    ++GMoved;
+    GLastMove = World->GetTimeSeconds();
+    return Ped;
 }
 
 FVector PalmBeachWalk::Going(const APawn& Him)
@@ -1091,6 +1326,7 @@ void PalmBeachWalk::Tick(UWorld* World, const TArray<TObjectPtr<APalmPed>>& Peop
     KeepRingOff();
     static const IConsoleVariable* const React = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.React"));      // with it they get out of the way of every car, not only his
     if (CVarWalkMakeWay.GetValueOnGameThread() != 0 && !(React && React->GetInt() != 0)) MakeWay(World);
+    if (GRosterEnded && UPalmMapStage::Cover(World) < 1.f) Measure(World, World->GetTimeSeconds());
     if (CVarWalkFollow.GetValueOnGameThread() != 0) Follow(World);
     const float Every = CVarWalkCensus.GetValueOnGameThread();
     if (Every <= 0.f) return;

@@ -292,8 +292,10 @@ public:
     virtual bool IsBusy() const override { return Pending.load() > 0; }
     virtual void Rest(bool bOn) override
     {
-        if (bRests.exchange(bOn) == bOn || bOn) return;
-        dispatch_async(Line, ^{ Forget(); });               // what comes now does not join on to what was before
+        if (bRests == bOn) return;                          // only the game thread changes it
+        if (!bOn) PlaysFrom = FApp::GetCurrentTime();       // the frame before still has the menu in it, and may not be drawn yet
+        bRests = bOn;
+        if (!bOn) dispatch_async(Line, ^{ Forget(); });     // what comes now does not join on to what was before
     }
     virtual void Frame(double At) override
     {
@@ -392,7 +394,7 @@ private:
             return;
         }
         if (Stage == EStage::Made) Stage = Wrap() ? EStage::Runs : EStage::Broken;
-        if (Stage != EStage::Runs || bRests) return;
+        if (Stage != EStage::Runs || bRests || Now < PlaysFrom) return;
 
         Next = FMath::Max(Next + Step, Now + .5 * Step);
         const TUniquePtr<FSheet>* Free = Sheets.FindByPredicate([](const TUniquePtr<FSheet>& Each) { return Each->State == FSheet::Blank; });
@@ -633,6 +635,7 @@ private:
     VTCompressionSessionRef Session = nullptr;
     std::atomic<int32> Taken{0}, Missed{0};
     std::atomic<bool> bRests{false};
+    std::atomic<double> PlaysFrom{0.};      // what was drawn before it is not taken
 
     CMAudioFormatDescriptionRef SoundKind = nullptr;
     int32 SoundRate = 0;

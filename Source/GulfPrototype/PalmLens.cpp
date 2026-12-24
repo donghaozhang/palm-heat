@@ -137,11 +137,13 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
         S.bOverride_ColorOffset = S.bOverride_ColorOffsetMidtones = S.bOverride_ColorOffsetHighlights = true;
         // By day the haze lies over the blacks, and they are put back where they belong; at night there is nothing to take away.
         const double Day = 1. - FMath::Clamp(double(PalmCity::Dark(Lens)), 0., 1.);
-        S.ColorSaturationMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.1, .18, Day) * Grade);
-        S.ColorContrastMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.07, .2, Day) * Grade);
-        S.ColorContrastShadows = FVector4(1., 1., 1., 1. + FMath::Lerp(.05, .28, Day) * Grade);
+        // The evenings of the weather have half the haze and deep blacks already: there a little is enough, or whoever stands in the shade is a black shape.
+        const bool bClear = PalmCity::Now(Lens).bWeather;
+        S.ColorSaturationMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.1, bClear ? .12 : .18, Day) * Grade);
+        S.ColorContrastMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.07, bClear ? .1 : .2, Day) * Grade);
+        S.ColorContrastShadows = FVector4(1., 1., 1., 1. + FMath::Lerp(bClear ? .02 : .05, bClear ? .05 : .28, Day) * Grade);
         // The city has an offset of its own in the shadows. The engine adds the one for everything to it, so that one goes down, and the rest is lifted back by as much.
-        const double Down = .016 * Day * FMath::Min(Grade, 1.5f);
+        const double Down = (bClear ? .003 : .016) * Day * FMath::Min(Grade, 1.5f);
         S.ColorOffset = FVector4(0., 0., 0., -Down);
         S.ColorOffsetMidtones = S.ColorOffsetHighlights = FVector4(0., 0., 0., Down);
         S.ColorGammaHighlights = FVector4(1. + .035 * Grade, 1., 1. - .045 * Grade, 1.);

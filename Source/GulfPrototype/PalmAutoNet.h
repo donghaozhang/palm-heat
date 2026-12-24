@@ -49,8 +49,9 @@ public:
     struct FFear { FVector2D At; float Within = 0.f, Cost = 0.f; };
     static constexpr uint8 Shore = 4;
 
-    /** Once a frame until it is true: the net stands. */
-    bool Build();
+    /** Once a frame until it is true: the net stands. The table knows the ways and not what stands between two of them: with a world the net looks, and keeps
+        a short cut that runs into a wall for when there is no other. */
+    bool Build(const UWorld* Its = nullptr);
     bool Stands() const { return Stage == EStage::Stands && Nodes.Num() >= 20; }
 
     /** Begins to look how far everything is from there, up to Reach; whoever is feared makes the ways near him long. */
@@ -63,6 +64,8 @@ public:
 
     /** Something stands there: not that way until then. The same node twice: he does not get to it from where he stands. */
     void Shut(int32 A, int32 B, double Until) { Closed.Add(Pair(A, B), Until); }
+    /** A wall, a pane or a fence between the two, both as high as his belt, and no way past it within a step. People and cars do not count: they go. */
+    bool Walled(const FVector& A, const FVector& B) const;
     /** Is there a nook to run to from about here? */
     bool IsPlace(const FVector& At) const;
 
@@ -83,8 +86,9 @@ private:
     TArray<FNext> Heap;
     TArray<FFear, TInlineAllocator<16>> Feared;
     TMap<uint64, double> Closed;
+    TWeakObjectPtr<const UWorld> World;
     EStage Stage = EStage::Empty;
-    int32 Slice = 0;
+    int32 Slice = 0, Walls = 0;
     float Reaches = 0.f;
     double Now = 0.;
 

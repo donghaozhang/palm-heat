@@ -108,7 +108,11 @@ UAudioComponent* UPalmCarSound::Own(FName Name)
     if (const TObjectPtr<UAudioComponent>* Found = Voices.Find(Name)) return *Found;
     UAudioComponent* Voice = Booth ? UPalmSound::Loop(Booth->GetRootComponent(), Name) : nullptr;
     // Around you and not at the car: the camera changes its distance to it with the view you have chosen.
-    if (Voice) Voice->bAllowSpatialization = false;
+    if (Voice)
+    {
+        Voice->bAllowSpatialization = false;
+        Voice->SoundClassOverride = UPalmSound::Inside();       // stays as it is when the world outside the car is muffled
+    }
     return Voices.Add(Name, Voice);
 }
 

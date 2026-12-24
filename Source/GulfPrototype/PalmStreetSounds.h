@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmSound.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmStreetSounds.generated.h"
 
@@ -35,7 +36,7 @@ public:
 
 private:
     // Something that is heard a little later.
-    struct FSoon { double Due = 0.; FName Name; FVector At = FVector::ZeroVector; float Volume = 1.f, Pitch = 1.f; };
+    struct FSoon { double Due = 0.; FName Name; FVector At = FVector::ZeroVector; float Volume = 1.f, Pitch = 1.f; UPalmSound::EReach Reach = UPalmSound::ReachNum; };
     struct FRoll { double Due = 0.; FVector Way = FVector::ForwardVector; float Far = 0.f, Power = 1.f; };
     struct FAlarm { TWeakObjectPtr<APalmVehicle> Car; TWeakObjectPtr<UAudioComponent> Voice; TWeakObjectPtr<UPalmTone> Tone; double From = 0., Until = 0.; bool bBegun = false; };
 
@@ -43,10 +44,12 @@ private:
     void Thunder(double Time);
     void Alarms(double Time);
     void Wake(const FVector& Where, double Within, int32 Most);
+    void Wake(const FVector& Where, double Within, int32 Most, bool bStruck);           // struck: by another car, not by a bang
     void Bark(const FVector& Where, double Chance);
     void Chance(double Time);
     bool There(double Near, double Far, FVector& Out);
     void Soon(const TCHAR* Name, const FVector& At, float Volume, float Pitch, double In);
+    void Soon(const TCHAR* Name, const FVector& At, float Volume, float Pitch, double In, UPalmSound::EReach Reach);   // carries farther than its name says
     bool Has(const TCHAR* Name) const;
 
     UPROPERTY() TObjectPtr<AActor> Booth;

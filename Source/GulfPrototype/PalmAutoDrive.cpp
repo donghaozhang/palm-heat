@@ -590,6 +590,48 @@ double FPalmAutoDrive::Beside(const APalmVehicle& Car, double Past, double Lasts
     return 0.;
 }
 
+// All the looks along the line, and the sweeps over the kerb, are too much for every frame in which he stands before something.
+double FPalmAutoDrive::LookBeside(const APalmVehicle& Car, double Past, double Lasts, bool bSure)
+{
+    const AActor* const Who = Seen.Who.Get();
+    const FVector2D P(Car.GetActorLocation()), Its = Who ? FVector2D(Who->GetActorLocation()) : P;
+    const double Since = Clock - Looked.At;
+    const bool bMine = Looked.Car.Get() == &Car && Looked.Lane == Of[Here] && Looked.bHurried == bHurries;
+    const bool bSame = Looked.Who.Get() == Who && FVector2D::DistSquared(Looked.From, P) < 100. * 100. && FVector2D::DistSquared(Looked.Its, Its) < 60. * 60. && FMath::Abs(Looked.Past - Past) < 150.;
+    // Two of them who take turns at being the nearest do not bring back a look in every frame.
+    if (bSure || !bMine || Since < 0. || Since >= LooksEvery || (!bSame && Since >= FMath::Min(.05, LooksEvery)))
+    {
+        Looked.Car = &Car;
+        Looked.Who = Who;
+        Looked.From = P;
+        Looked.Its = Its;
+        Looked.At = Clock;
+        Looked.Past = Past;
+        Looked.Lane = Of[Here];
+        Looked.bHurried = bHurries;
+        Looked.Free = Beside(Car, Past, Lasts);
+    }
+    return Looked.Free;
+}
+
+bool FPalmAutoDrive::IsToldOff(const APalmVehicle& Car) const
+{
+    const FVector P = Car.GetActorLocation();
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
+    {
+        const APalmVehicle* const Other = Each.Get();
+        if (!Other || Other == &Car || Other->IsHidden() || !Other->IsDeserted() || FVector::DistSquared(Other->GetActorLocation(), P) > 1400. * 1400.) continue;
+        const double Near = BoxOf(*Other).X + 250.;
+        for (const TWeakObjectPtr<ACharacter>& Man : UPalmRoster::People(Car.GetWorld()))
+        {
+            const APalmPed* const Ped = Cast<APalmPed>(Man.Get());
+            if (Ped && !Ped->IsHidden() && Ped->IsAvailable() && Ped->IsAsked() && !Ped->IsOfficer() && Ped->GetVelocity().SizeSquared2D() < 260. * 260.
+                && FVector::DistSquared(Ped->GetActorLocation(), Other->GetActorLocation()) < FMath::Square(Near)) return true;
+        }
+    }
+    return false;
+}
+
 // A slow one ahead: past it on the left, if the other half of the road stays free for as long as that takes. If it does not, back in behind it.
 void FPalmAutoDrive::Pass(const APalmVehicle& Car, const FAhead& First, double Speed, float DeltaSeconds, bool bHaste)
 {
@@ -687,8 +729,14 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     }
     if (bAsks && !Behind(Car, FMath::Clamp(BackLong - 60., 60., 200.))) { bAsks = false; BackUntil = Clock + BackFor; BackFrom = P; }
     // Before he turns round he lets by who comes along the other half.
-    const bool bNow = bTurns && !bAsks && Clock >= BackUntil, bLooks = bNow && Clock < BackUntil + (bHaste ? 2. : 6.) && FVector2D::DotProduct(P - Way[Here], Side(Here)) > -100. && !IsLeftFree(Car, -480., 0., 4.);
-    if (bNow && !bLooks) { bTurns = false; TurnRound(Car); }
+    const bool bMinds = bManners && !bHaste, bNow = bTurns && !bAsks && Clock >= BackUntil, bWaits = bNow && Clock < BackUntil + (bHaste ? 2. : bMinds ? 9. : 6.);
+    const bool bTaken = (bWaits || (bNow && bMinds)) && FVector2D::DotProduct(P - Way[Here], Side(Here)) > -100. && !IsLeftFree(Car, -480., 0., 4.), bLooks = bWaits && bTaken;
+    if (bNow && !bLooks)
+    {
+        bTurns = false;
+        if (bTaken) { Held = 0.f; Hemmed = FMath::Min(Hemmed, 12.f); }      // they keep coming, as in a long row at night: he stays where he is, and tries it again later
+        else TurnRound(Car);
+    }
 
     // The nearest point of the line: further on, or behind the last one while he backs and just after.
     int32 Near = FMath::Max(0, Clock < BackUntil + 1. ? Here - 14 : Here);
@@ -787,19 +835,31 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
     // for longer than the lights take to go once round (25 s) does not wait for them.
     const APalmVehicle* const InRow = bLight ? Cast<APalmVehicle>(Seen.Who.Get()) : nullptr;
     const bool bFirst = bAtRed && Red <= Seen.Room + (Seen.bPerson ? 300. : 0.);
-    const bool bPatient = Hemmed < 35.f && (bFirst || (InRow && InRow->IsInTraffic() && !Seen.bAcross));
+    // Whoever got out of the car he has run into says what there is to say: about twenty seconds, then he goes on as ever.
+    if (!bMinds) bHears = false;
+    else if (Clock >= HearAt)
+    {
+        HearAt = Clock + .3;
+        const bool bThere = bBlocked && IsToldOff(Car);
+        if (bThere && Clock > HeardAt + 4.) HeardFrom = Clock;
+        if (bThere) HeardAt = Clock;
+        bHears = bThere && Clock < HeardFrom + 24.;
+    }
+    const bool bPatient = Hemmed < 35.f && (bFirst || bHears || (InRow && InRow->IsInTraffic() && !Seen.bAcross));
     Held = bBlocked && !bPatient ? Held + DeltaSeconds : FMath::Max(0.f, Held - 2.f * DeltaSeconds);
-    if (Held > 2.5f && !bGives && Clock > HornAt) { bOutHorn = true; HornAt = Clock + 6.; }
-    Hemmed = bBlocked ? Hemmed + DeltaSeconds : FMath::Abs(V) > 200. ? 0.f : Hemmed;
-    if (Hemmed > 60.f) Fails = 5;
     const APalmVehicle* const First = Cast<APalmVehicle>(Seen.Who.Get());
     const bool bRow = First && First->IsInTraffic() && !Seen.bAcross;
+    // Somebody who lets people out at the kerb, or the end of a long row, drives on in a moment.
+    if (Held > (bMinds && bRow ? 6.f : 2.5f) && !bGives && Clock > HornAt) { bOutHorn = true; HornAt = Clock + 6.; }
+    Hemmed = bBlocked ? Hemmed + DeltaSeconds : FMath::Abs(V) > 200. ? 0.f : Hemmed;
+    if (Hemmed > 60.f) Fails = 5;
     const float Patience = bHaste ? .6f : bRow && Before < 5000. ? 14.f : 4.f;
     if (Seen.Who.IsValid() && Held > Patience && FMath::Abs(Seen.Goes) < 60. && Clock > BackUntil && Clock > ShovesUntil && !bAsks && !bLooks)
     {
         const double Past = PastRow(Car, Seen.Room + Seen.Long + Long * 2. + 500.);
         const bool bQueue = !bHaste && bRow && Before > 0. && Past > Before;         // it reaches to the crossing: there is no getting back in
-        const double Free = bQueue ? 0. : Beside(Car, Past, 5. + Past / 200.);
+        const bool bEnough = Held > (bHaste ? 1.2f : FMath::Max(9.f, Patience + 2.f));
+        const double Free = bQueue ? 0. : LookBeside(Car, Past, 5. + Past / 200., bEnough);
         const double Needs = FMath::Abs(Free) < 200. ? 340. : FMath::Abs(Free) < 300. ? 480. : 700.;   // to swing out before its corner
         if (bQueue && Hemmed < 30.f) Held -= 3.f;
         else if (!bHaste && Seen.Room > 1000. && !IsStraight(Seen.Room)) { GoesUntil = Clock + 8.; Held = 0.f; }      // round the bend first, and close to it
@@ -811,7 +871,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
             if (Seen.Room < Needs) Back(Car, 4., Free < 0. ? .4f : -.4f, Needs - Seen.Room);
             Held = 0.f;
         }
-        else if (Held > (bHaste ? 1.2f : FMath::Max(9.f, Patience + 2.f)) || bQueue)          // no way round: the other way, then
+        else if (bEnough || bQueue)          // no way round: the other way, then
         {
             Back(Car, bHaste ? 2.4 : 1.8, 1.f);
             bTurns = Clock >= ShovesUntil && (bHaste || bQueue || Fails > 1);       // if he has just begun to push, he does not turn round in the middle of it
@@ -888,5 +948,5 @@ FString FPalmAutoDrive::Say() const
     const AActor* const Who = Seen.Who.Get();
     return FString::Printf(TEXT("lane=%d want_kmh=%.0f room_m=%.1f who=%s aside_m=%.1f held=%.1f fails=%d turned=%d passed=%d%s stop_m=%.0f%s shoves=%d hemmed=%.0f"), Of.IsValidIndex(Here) ? Of[Here] : -1, Wants * .036,
         Who ? Seen.Room * .01 : -1., Who ? *Who->GetName() : TEXT("-"), Aside * .01, Held, Fails, Turned, Passed, bFalls ? TEXT("-") : Passing.IsValid() ? TEXT("+") : TEXT(""), StopFar >= 0. ? (StopFar - Far[Here]) * .01 : -1.,
-        bAsks ? TEXT(" asks") : bAtRed ? TEXT(" red") : bRaces ? TEXT(" races") : Clock < GivesTill ? TEXT(" gives") : TEXT(""), Shoves, Hemmed);
+        bAsks ? TEXT(" asks") : bHears ? TEXT(" hears") : bAtRed ? TEXT(" red") : bRaces ? TEXT(" races") : Clock < GivesTill ? TEXT(" gives") : TEXT(""), Shoves, Hemmed);
 }

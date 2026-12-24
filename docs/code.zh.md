@@ -350,7 +350,7 @@ flowchart TD
 
 有三个反过来，默认关着，写 1 才有：`palm.Squad.Torch` 夜里警员枪上的手电，`palm.Squad.Harmless` 警察打你不掉血，`palm.Fps.Show` 右上角显示帧数。
 
-写了 0 想改回来，最省事是重开游戏，全都回到默认。不想重开，大多写 1 就行，只有这几个原来的数不是 1：`palm.FarCrowd` 40，`palm.FarCrowd.Seats` 36，`palm.Life.Night` 16，`palm.Drivers` 5，`palm.Drivers.Quarrel` 2，`palm.CarSignals.Halo` 5，`palm.CarSignals.CabSign` 2.5，`palm.SkyTraffic.Beams` 0.09，`palm.FaceLight` 0.5；`palm.Quality`、`palm.Weather.Clock`、`palm.Weather.Rain` 都是 -1。
+写了 0 想改回来，最省事是重开游戏，全都回到默认。不想重开，大多写 1 就行；上面这张表里，只有这几个原来的数不是 1，要写回原来的数：`palm.FarCrowd` 40，`palm.FarCrowd.Seats` 36，`palm.Life.Night` 16，`palm.Drivers` 5，`palm.Drivers.Quarrel` 2，`palm.CarSignals.Halo` 5，`palm.CarSignals.CabSign` 2.5，`palm.SkyTraffic.Beams` 0.09，`palm.FaceLight` 0.5；`palm.Quality`、`palm.Weather.Clock`、`palm.Weather.Rain` 都是 -1。
 
 ## 想改什么，去哪里改
 

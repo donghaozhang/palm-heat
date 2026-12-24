@@ -574,7 +574,7 @@ void UPalmLife::Put(APalmPed& Ped, int32 Which, double Now)
 // Somebody for a chair, twice a second; while the picture is still black, all of them.
 void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now)
 {
-    int32 Left = bCovered ? 4 : bCut ? 3 : 1, Looked = 0;
+    int32 Left = bCovered ? 4 : bCut ? (CVarOffStage.GetValueOnGameThread() != 0 ? 5 : 3) : 1, Looked = 0;
     const double Least = bCovered ? 450. : 1200.;
     // The groups in the street want guests, too, as long as there is a place for one. In the rain the roofed chairs come first.
     const bool bGroupsFirst = !bCovered && !bCut && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)

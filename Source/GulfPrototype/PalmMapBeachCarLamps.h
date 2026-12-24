@@ -106,5 +106,6 @@ struct FPalmLampSpot
     FVector At = FVector::ZeroVector;
     float GroundZ = 0.f;
     bool bHead = false;             // white in front, red behind
+    int32 Which = 0;                // of the car's four, to know it again
     TWeakObjectPtr<APalmVehicle> Car;
 };

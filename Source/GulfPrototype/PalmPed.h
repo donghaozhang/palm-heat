@@ -38,6 +38,7 @@ private:
     friend struct FPalmFightState; friend struct FPalmCrowdState;
     friend struct FPalmPoliceFire;
     friend class UPalmFare;
+    friend class UPalmReact;
     TSharedPtr<FPalmFightState> FightPort;
     TSharedPtr<FPalmCrowdState> CrowdPort;
     TSharedPtr<struct FPalmPoliceFireState> Fire;
@@ -52,6 +53,8 @@ private:
     double QuietUntil = 0.;
     int32 Index = INDEX_NONE, Leg = 0;
     bool bChasing = false, bFollowing = false;
+    FVector Faces = FVector::ZeroVector;    // what he turns to while he stands, for so long: UPalmReact says it
+    float FacesFor = 0.f;
     bool bAsked = false;            // for a lift: UPalmFare tells him where to go
     void Decide(float Step);
     void NextStop();

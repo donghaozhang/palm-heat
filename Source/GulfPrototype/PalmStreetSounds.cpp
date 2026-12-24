@@ -185,8 +185,8 @@ void UPalmStreetSounds::Wake(const FVector& Where, double Within, int32 Most)
             APalmVehicle* const Car = One.Get();
             if (!Car || Car->IsHidden() || Car->GetVehicleKind() != EPalmVehicleKind::Car || Car->IsInTraffic() || Car->GetDriverCharacter() || Car->GetSpeedKmh() > 1.f) continue;
             const double Is = FVector::DistSquared(Car->GetActorLocation(), Where);
-            // Right beside the bang nothing is left that could ring.
-            if (Is < FMath::Square(450.) || Is >= Near || Ringing[0].Car == Car || Ringing[1].Car == Car) continue;
+            // The police have no such alarm. Right beside the bang nothing is left that could ring.
+            if (Is < FMath::Square(450.) || Is >= Near || Ringing[0].Car == Car || Ringing[1].Car == Car || Car->GetDisplayName().Contains(TEXT("Polic")) || Car->GetDisplayName().Contains(TEXT("SWAT"))) continue;
             Near = Is;
             Best = Car;
         }

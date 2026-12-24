@@ -6,7 +6,7 @@
 // stands when it was made, arms held off, looking along Y with its left hand to X, in centimetres.
 namespace PalmKitShape
 {
-    enum EPaint { Cloth, Leather, Metal, Print, Paints };
+    enum EPaint { Cloth, Leather, Metal, Print, Ink, Paints };        // Ink: what is printed white in the picture, but dark, for a light shirt
 
     struct FPoint { FVector3f P, N; FVector2f Uv; };
     struct FShape

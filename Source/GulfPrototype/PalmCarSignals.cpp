@@ -296,6 +296,19 @@ void UPalmCarSignals::Off()
         if (UMaterialInstanceDynamic* const Sign = Each.Sign.Get()) Sign->SetScalarParameterValue(NameLights, Each.SignOwn);
     }
     Near.Reset();
+    // The signs of the cabs far off still burn, and once this is off nobody would put them out.
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const V = Each.Get();
+        if (!V || V->ModelId != TEXT("PalmCab")) continue;
+        for (UStaticMeshComponent* const Extra : V->Extras)
+        {
+            if (!Extra || Extra->GetFName() != FName(TEXT("TaxiSign"))) continue;
+            UMaterialInstanceDynamic* const Sign = Cast<UMaterialInstanceDynamic>(Extra->GetMaterial(0));
+            float Own = 0.f;
+            if (Sign && Sign->Parent && Sign->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(NameLights), Own)) Sign->SetScalarParameterValue(NameLights, Own);
+        }
+    }
     for (UStaticMeshComponent* const Card : Ambers) if (Card) Card->SetVisibility(false);
     for (UStaticMeshComponent* const Card : Reds) if (Card) Card->SetVisibility(false);
     for (UStaticMeshComponent* const Card : Owns) if (Card) Card->SetVisibility(false);
@@ -309,7 +322,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (CVarSignals.GetValueOnGameThread() == 0)
     {
-        if (Near.Num() > 0 || AmbersOut > 0 || RedsOut > 0 || OwnsOut > 0 || PoolsOut > 0 || BlushesOut > 0) Off();
+        if (LookAt >= 0.) Off();
+        LookAt = -1.;           // off already; switched on again it looks at once
         return;
     }
     UWorld* const World = GetWorld();

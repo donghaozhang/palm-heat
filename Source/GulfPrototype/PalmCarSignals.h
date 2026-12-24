@@ -36,6 +36,7 @@ private:
         bool bBrakes = false, bBacks = false;
         TWeakObjectPtr<UMaterialInstanceDynamic> Sign;      // on the roof of a cab
         float SignShown = 0.f;
+        bool bOwnBeam = false;              // a real light burns on it already (PalmMapBeachCarLamps.cpp gives the nearest few one)
         float Beam = 0.f, Rise = 0.f, RiseTo = 0.f;         // how far its light on the road has come on, and how much higher the road is where that lies
     };
     TArray<FCar> Near;                      // the nearest first

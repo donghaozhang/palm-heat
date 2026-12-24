@@ -259,6 +259,7 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
     {
         if (Car->bPatrolUnit)       // once it has come to a stand they are out of it: FPalmPoliceNear puts them behind it
         {
+            if (Car->bCrewOut) return false;        // one sees them get out: nobody else sits there
             if (Car->GetSpeedKmh() > 3.f) D.Since = Now;
             return Now - D.Since < 1.2;
         }

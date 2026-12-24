@@ -1,6 +1,9 @@
 #include "PalmProp.h"
+#include "PalmPose.h"
+#include "PalmTiny.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -46,6 +49,120 @@ const FPart AllParts[] = {
     {EPalmProp::Case,     Cube,     Newsprint, {-4.f, -9.f, 8.8f},  {0.f, -37.f, 0.f},  {7.f, 15.f, .4f}},
     {EPalmProp::Case,     Cylinder, Silver,    {8.f, -24.f, 8.9f},  {0.f, 0.f, 0.f},    {4.f, 4.f, .6f}},
 };
+
+// ---- The models. The same space as above.
+
+enum EModel : int32 { Mug, ToGo, TallGlass, GuitarModel, ModelCount };
+
+struct FTurned { double Z, R; };
+
+// Turned about the upright axis, as on a potter's wheel.
+void OnWheel(FPalmTiny& Out, TConstArrayView<FTurned> Line, int32 Sides, int32 Slot)
+{
+    const auto At = [&](int32 I, int32 S) { const double Angle = 2. * UE_DOUBLE_PI * (S % Sides) / Sides; return FVector(FMath::Cos(Angle) * Line[I].R, FMath::Sin(Angle) * Line[I].R, Line[I].Z); };
+    for (int32 I = 0; I + 1 < Line.Num(); ++I)
+        for (int32 S = 0; S < Sides; ++S)
+        {
+            if (Line[I].R <= 0.) Out.Tri(At(I, S), At(I + 1, S + 1), At(I + 1, S), Slot);
+            else if (Line[I + 1].R <= 0.) Out.Tri(At(I, S), At(I, S + 1), At(I + 1, S), Slot);
+            else Out.Quad(At(I, S), At(I, S + 1), At(I + 1, S + 1), At(I + 1, S), Slot);
+        }
+}
+
+// A bar from A to B with a square section.
+void PropBar(FPalmTiny& Out, const FVector& A, const FVector& B, double Half, int32 Slot)
+{
+    const FVector Way = (B - A).GetSafeNormal(), One = FVector::CrossProduct(Way, FMath::Abs(Way.Z) > .8 ? FVector::XAxisVector : FVector::ZAxisVector).GetSafeNormal() * Half, Two = FVector::CrossProduct(Way, One);
+    const FVector Round[4] = {One + Two, One - Two, -One - Two, Two - One};
+    for (int32 I = 0; I < 4; ++I) Out.Quad(A + Round[I], A + Round[(I + 1) % 4], B + Round[(I + 1) % 4], B + Round[I], Slot);
+    Out.Quad(A + Round[0], A + Round[1], A + Round[2], A + Round[3], Slot);
+    Out.Quad(B + Round[3], B + Round[2], B + Round[1], B + Round[0], Slot);
+}
+
+FPalmTiny MugShape()       // the glaze, the coffee
+{
+    FPalmTiny Out;
+    OnWheel(Out, TArray<FTurned>{{-4., 0.}, {-4., 2.6}, {-3.5, 3.}, {4., 3.1}, {4., 2.75}, {2.7, 2.7}}, 22, 0);
+    OnWheel(Out, TArray<FTurned>{{2.7, 2.7}, {2.7, 0.}}, 22, 1);
+    FVector Last = FVector::ZeroVector;
+    for (int32 I = 0; I <= 7; ++I)
+    {
+        const double Angle = FMath::DegreesToRadians(-85. + 170. * I / 7.);
+        const FVector P(2.9 + 2.1 * FMath::Cos(Angle), 0., .1 + 2.4 * FMath::Sin(Angle));
+        if (I) PropBar(Out, Last, P, .38, 0);
+        Last = P;
+    }
+    return Out;
+}
+
+FPalmTiny ToGoShape()      // the cup, the lid, the sleeve
+{
+    FPalmTiny Out;
+    OnWheel(Out, TArray<FTurned>{{-5., 0.}, {-5., 2.35}, {4.6, 3.1}}, 22, 0);
+    OnWheel(Out, TArray<FTurned>{{4.5, 3.1}, {4.5, 3.32}, {5.1, 3.32}, {5.3, 2.8}, {5.8, 2.7}, {5.8, 0.}}, 22, 1);
+    OnWheel(Out, TArray<FTurned>{{-2.4, 2.5}, {-2.4, 2.68}, {2.2, 3.04}, {2.2, 2.85}}, 22, 2);
+    return Out;
+}
+
+FPalmTiny GlassShape()     // the juice, the glass above and below it, the straw
+{
+    FPalmTiny Out;
+    OnWheel(Out, TArray<FTurned>{{-4.6, 2.35}, {3.8, 2.8}, {3.8, 0.}}, 22, 0);
+    OnWheel(Out, TArray<FTurned>{{-5.4, 0.}, {-5.4, 2.45}, {-4.6, 2.5}, {-4.6, 2.35}}, 22, 1);
+    OnWheel(Out, TArray<FTurned>{{3.8, 2.8}, {5.2, 2.95}, {5.2, 2.8}, {3.8, 2.65}}, 22, 1);
+    PropBar(Out, FVector(-.6, .3, 3.), FVector(2.9, -.8, 9.6), .28, 2);
+    return Out;
+}
+
+FPalmTiny GuitarShape()    // the top, the sides and the neck, the fingerboard, the hole, the metal, the nut
+{
+    FPalmTiny Out;
+    struct FWaist { double Y, W; };
+    static constexpr FWaist Line[] = {{31., 0.}, {30.3, 6.}, {28.5, 10.8}, {25., 15.2}, {20., 18.2}, {13., 19.5}, {7., 18.6}, {2., 15.6}, {-2., 13.2}, {-6., 12.3}, {-10., 12.9}, {-15., 14.3}, {-20., 14.1}, {-24., 11.6}, {-26.6, 7.}, {-27.4, 3.2}, {-27.5, 0.}};
+    constexpr double Front = 4.5, Rim = 4.1, Behind = -4.6;
+    for (int32 I = 0; I + 1 < int32(UE_ARRAY_COUNT(Line)); ++I)
+    {
+        const FWaist &A = Line[I], &B = Line[I + 1];
+        Out.Quad(FVector(Front, A.Y, -A.W), FVector(Front, A.Y, A.W), FVector(Front, B.Y, B.W), FVector(Front, B.Y, -B.W), 0);
+        Out.Quad(FVector(Behind, A.Y, -A.W), FVector(Behind, A.Y, A.W), FVector(Behind, B.Y, B.W), FVector(Behind, B.Y, -B.W), 1);
+        for (const double Side : {-1., 1.})
+        {
+            Out.Quad(FVector(Front, A.Y, A.W * Side), FVector(Front, B.Y, B.W * Side), FVector(Rim, B.Y, B.W * Side), FVector(Rim, A.Y, A.W * Side), 5);     // the pale edge
+            Out.Quad(FVector(Rim, A.Y, A.W * Side), FVector(Rim, B.Y, B.W * Side), FVector(Behind, B.Y, B.W * Side), FVector(Behind, A.Y, A.W * Side), 1);
+        }
+    }
+    const auto Disc = [&Out](double X, double Y, double R, int32 Slot)
+    {
+        for (int32 S = 0; S < 20; ++S)
+        {
+            const double A = UE_DOUBLE_PI * S / 10., B = UE_DOUBLE_PI * (S + 1) / 10.;
+            Out.Tri(FVector(X, Y, 0.), FVector(X, Y + R * FMath::Cos(A), R * FMath::Sin(A)), FVector(X, Y + R * FMath::Cos(B), R * FMath::Sin(B)), Slot);
+        }
+    };
+    constexpr double Nut = -76., Saddle = 17.;
+    Disc(Front + .06, -4.5, 5.6, 2);
+    Disc(Front + .12, -4.5, 4.7, 3);
+    Out.Box(FVector(Front + .5, Saddle, 0.), FVector(.5, 1.5, 7.5), 2);
+    Out.Box(FVector(Front + 1.1, Saddle, 0.), FVector(.25, .25, 3.4), 5);
+    Out.Box(FVector(Front + .5, (Nut - 10.) * .5, 0.), FVector(.5, (-10. - Nut) * .5, 2.7), 2);
+    Out.Box(FVector(3., (Nut - 25.) * .5, 0.), FVector(1.1, (-25. - Nut) * .5, 2.3), 1);
+    Out.Box(FVector(Front + .8, Nut, 0.), FVector(.5, .3, 2.6), 5);
+    Out.Quad(FVector(4.6, Nut, -2.8), FVector(4.6, Nut, 2.8), FVector(2., Nut - 18., 3.9), FVector(2., Nut - 18., -3.9), 2);      // the head leans back
+    Out.Quad(FVector(3., Nut, -2.8), FVector(3., Nut, 2.8), FVector(.4, Nut - 18., 3.9), FVector(.4, Nut - 18., -3.9), 1);
+    for (const double Side : {-1., 1.}) Out.Quad(FVector(4.6, Nut, 2.8 * Side), FVector(2., Nut - 18., 3.9 * Side), FVector(.4, Nut - 18., 3.9 * Side), FVector(3., Nut, 2.8 * Side), 1);
+    Out.Quad(FVector(2., Nut - 18., -3.9), FVector(2., Nut - 18., 3.9), FVector(.4, Nut - 18., 3.9), FVector(.4, Nut - 18., -3.9), 1);
+    for (int32 Fret = 1; Fret <= 14; ++Fret) Out.Box(FVector(Front + 1.03, Nut + (Saddle - Nut) * (1. - FMath::Pow(2., -Fret / 12.)), 0.), FVector(.06, .1, 2.6), 4);
+    for (int32 I = 0; I < 6; ++I)
+    {
+        const double Z = (I - 2.5) * .82, Thick = .05 + .012 * I;
+        PropBar(Out, FVector(Front + 1.35, Nut, Z), FVector(Front + 1.45, Saddle, Z), Thick, 4);
+        const double Peg = Nut - 4. - 5. * (I % 3), Side = I < 3 ? -1. : 1., Up = 4.6 - 2.6 * (Nut - Peg) / 18.;
+        PropBar(Out, FVector(Front + 1.35, Nut, Z), FVector(Up + .4, Peg, Side * 1.7), Thick, 4);
+        PropBar(Out, FVector(Up - .8, Peg, Side * 3.), FVector(Up - .8, Peg, Side * 5.4), .3, 4);
+        Out.Box(FVector(Up - .8, Peg, Side * 6.), FVector(.45, .9, .6), 5);
+    }
+    return Out;
+}
 }
 
 bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
@@ -64,7 +181,51 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     }
     for (UStaticMesh* const Mesh : Found) Kept.Add(Mesh);
     Shapes = MoveTemp(Found);
+
+    // The models. Without the paint for them the plain shapes do.
+    struct FGlaze { uint32 Hex; float Rough; };
+    static constexpr FGlaze Tints[] = {{0xE9E2D3, .35f}, {0xB4573A, .35f}, {0x2F6E73, .35f}, {0xE8E4DA, .8f}, {0x2A2320, .3f}, {0xB98A55, .9f}, {0xE08A2A, .2f}, {0xC9D6D6, .1f}, {0xC94B5B, .5f},
+        {0xD39A52, .3f}, {0x6B3418, .3f}, {0x2B1C14, .5f}, {0x0B0908, .9f}, {0xB9B6AC, .25f}, {0xE4DCC6, .5f}};
+    for (const FGlaze& Each : Tints)
+    {
+        UMaterialInstanceDynamic* const Paint = PalmTinyPaint(&Owner, FLinearColor::FromSRGBColor(FColor(uint8(Each.Hex >> 16), uint8(Each.Hex >> 8), uint8(Each.Hex))), Each.Rough);
+        if (!Paint) { Glazes.Reset(); return true; }
+        Glazes.Add(Paint);
+        Kept.Add(Paint);
+    }
+    UMaterialInterface* const OfMug[] = {Glazes[0], Glazes[4]}, *const OfToGo[] = {Glazes[3], Glazes[4], Glazes[5]}, *const OfGlass[] = {Glazes[6], Glazes[7], Glazes[8]};
+    UMaterialInterface* const OfGuitar[] = {Glazes[9], Glazes[10], Glazes[11], Glazes[12], Glazes[13], Glazes[14]};
+    Models = {MugShape().Make(&Owner, OfMug), ToGoShape().Make(&Owner, OfToGo), GlassShape().Make(&Owner, OfGlass), GuitarShape().Make(&Owner, OfGuitar)};
+    if (Models.Contains(nullptr)) Models.Reset();
+    for (UStaticMesh* const Mesh : Models) Kept.Add(Mesh);
     return true;
+}
+
+// Where in his hand a thing belongs: from the rest pose of his body, once.
+void FPalmHeld::FindGrip(const ACharacter& Body)
+{
+    bGrip = false;
+    const USkeletalMesh* const Mesh = Body.GetMesh()->GetSkeletalMeshAsset();
+    if (!Mesh || !PalmPose::Grips()) return;
+    const FReferenceSkeleton& Bones = Mesh->GetRefSkeleton();
+    const int32 Hand = Bones.FindBoneIndex(TEXT("hand_r"));
+    FVector Roots[3];
+    static const FName Names[3] = {TEXT("index_01_r"), TEXT("middle_01_r"), TEXT("pinky_01_r")};
+    for (int32 I = 0; I < 3; ++I)
+    {
+        FTransform In = FTransform::Identity;
+        int32 Bone = Bones.FindBoneIndex(Names[I]);
+        if (Bone == INDEX_NONE || Hand == INDEX_NONE) return;
+        for (; Bone != INDEX_NONE && Bone != Hand; Bone = Bones.GetParentIndex(Bone)) In *= Bones.GetRefBonePose()[Bone];
+        Roots[I] = In.GetLocation();
+    }
+    PalmPose::FHandShape Its;
+    if (!PalmPose::Shape(Roots[0], Roots[1], Roots[2], Its)) return;
+    // The palm lies some way before the bones, and then comes half of the thing itself.
+    const double Thick = Prop == EPalmProp::Umbrella ? .9 : Prop == EPalmProp::IceCream ? 1.9 : 2.9;
+    Grip = Its.Root * (Prop == EPalmProp::Umbrella ? .84 : .95) + Its.Palm() * (1.4 + Thick);
+    GripUp = Its.Thumb;
+    bGrip = true;
 }
 
 void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want, int32 Which)
@@ -73,11 +234,15 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
     Follow(Body, false);
     Prop = Want;
     InUse = 0;
+    bModel = false;
     if (Want == EPalmProp::None) return;
+    FindGrip(Body);
+    static constexpr int32 Cups[] = {Mug, ToGo, Mug, TallGlass, ToGo};
+    bModel = Shop.Models.Num() == ModelCount && PalmPose::Grips() && (Want == EPalmProp::Cup || Want == EPalmProp::Guitar);
     static constexpr EPaint Flavours[] = {Pink, Mint, Vanilla, Dark}, Cloths[] = {Red, Blue, Yellow, Green, Black};
     for (const FPart& Its : AllParts)
     {
-        if (Its.Of != Want) continue;
+        if (Its.Of != Want || (bModel && InUse > 0)) continue;       // a model is one piece
         UStaticMeshComponent* Part = Parts.IsValidIndex(InUse) ? Parts[InUse].Get() : nullptr;
         if (!Part)
         {
@@ -99,10 +264,22 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
             if (Parts.IsValidIndex(InUse)) Parts[InUse] = Part; else Parts.Add(Part);
         }
         const int32 Paint = Its.Paint == Flavour ? Flavours[Which % UE_ARRAY_COUNT(Flavours)] : Its.Paint == Cloth ? Cloths[Which % UE_ARRAY_COUNT(Cloths)] : Its.Paint;
-        Part->SetStaticMesh(Shop.Shapes[Its.Shape]);
-        Part->SetMaterial(0, Shop.Paints[Paint]);
         Part->SetCastShadow(Want == EPalmProp::Guitar || Want == EPalmProp::Umbrella);
-        Part->SetWorldScale3D(FVector(Its.Size) * .01);
+        if (bModel)
+        {
+            const int32 Model = Want == EPalmProp::Guitar ? int32(GuitarModel) : Cups[Which % UE_ARRAY_COUNT(Cups)];
+            Part->EmptyOverrideMaterials();
+            Part->SetStaticMesh(Shop.Models[Model]);
+            if (Model == Mug) Part->SetMaterial(0, Shop.Glazes[(Which / 5) % 3]);
+            Part->SetWorldScale3D(FVector::OneVector);
+        }
+        else
+        {
+            Part->EmptyOverrideMaterials();
+            Part->SetStaticMesh(Shop.Shapes[Its.Shape]);
+            Part->SetMaterial(0, Shop.Paints[Paint]);
+            Part->SetWorldScale3D(FVector(Its.Size) * .01);
+        }
         ++InUse;
     }
     At = FTransform(FVector(0., 0., -1.e6));
@@ -140,6 +317,18 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
     case EPalmProp::Case:
         Goal.SetLocation(Body.GetActorLocation() + FRotator(0., Yaw, 0.).RotateVector(FVector(92., 0., -93.)));
         break;
+    case EPalmProp::Cup:
+    case EPalmProp::IceCream:
+    case EPalmProp::Umbrella:
+        if (bGrip)
+        {
+            // In the closed hand, upright; when he drinks it leans with the hand.
+            const FTransform Hand = Mesh->GetSocketTransform(HandR);
+            const FVector Leans = FVector(0., 0., Prop == EPalmProp::Umbrella ? 1.6 : .75) + Hand.TransformVectorNoScale(GripUp) * .6;
+            Goal = FTransform(FRotationMatrix::MakeFromZX(Leans, FRotator(0., Yaw, 0.).Vector()).ToQuat(), Hand.TransformPosition(Grip));
+            break;
+        }
+        [[fallthrough]];
     default:
         Goal.SetLocation(Palm(HandR, ForeR) + FVector(0., 0., Prop == EPalmProp::Tray ? 4. : 1.));
         break;
@@ -151,7 +340,10 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
     {
         if (Its.Of != Prop) continue;
         if (UStaticMeshComponent* const Part = Parts.IsValidIndex(I) ? Parts[I].Get() : nullptr)
+        {
+            if (bModel) { Part->SetWorldLocationAndRotationNoPhysics(Goal.GetLocation(), Goal.GetRotation().Rotator()); break; }
             Part->SetWorldLocationAndRotationNoPhysics(Goal.TransformPositionNoScale(FVector(Its.At)), (Goal.GetRotation() * FQuat(FRotator(Its.Turn))).Rotator());
+        }
         ++I;
     }
 }

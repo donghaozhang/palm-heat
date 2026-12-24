@@ -462,7 +462,9 @@ void UPalmWestEnd::Lights(float DeltaSeconds)
         Each.Level = FMath::Clamp(Each.Level + (bStays ? 1.f : -1.f) * DeltaSeconds / .3f, 0.f, 1.f);
         if (Each.Level == Was) continue;
         Part->SetIntensity(250.f * Each.Level);
-        if (Each.Level <= 0.f) Part->SetVisibility(false);
+        if (Each.Level > 0.f) continue;
+        Part->SetVisibility(false);
+        Each.Lamp = INDEX_NONE;         // should it be chosen again, it is lit anew
     }
 }
 

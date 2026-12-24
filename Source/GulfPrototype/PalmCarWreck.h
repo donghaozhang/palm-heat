@@ -67,6 +67,9 @@ public:
     void Shake(float Amount) { Trauma = FMath::Min(1.f, Trauma + Amount); }
     void Rumble(float Amount) { Rough = FMath::Max(Rough, Amount); }
 
+    /** As it was built: no dents, whole windows and wheels, shut doors. false for the one he drives and for those that have their own bent skin. */
+    static bool Mend(APalmVehicle& Car);
+
     static void Before(APalmVehicle& Car);
     static void After(APalmVehicle& Car, float Dt);
     static void Lens(const APalmVehicle& Car, float Dt, FMinimalViewInfo& Out);

@@ -72,7 +72,7 @@ private:
     TArray<FRoll> Rolls;
     FAlarm Ringing[2];
     FVector Ear = FVector::ZeroVector, Look = FVector::ForwardVector;
-    double NextAt = 0., BarkedAt = -100., WokeAt = -100., MadeUntil = -1., AfarFrom = 0., AfarUntil = 0.;
+    double NextAt = 0., BarkedAt = -100., WokeAt = -100., MadeUntil = -1., AfarFrom = 0., AfarUntil = 0., AfarLast = -100.;
     float AfarTurn = 0.f, AfarBy = 0.f;
     float StepIn = 0.f, MadeLoud = 0.f, MadeFar = 0.f;
     uint32 Heard = 0;

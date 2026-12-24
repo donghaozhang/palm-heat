@@ -27,6 +27,8 @@ TAutoConsoleVariable<int32> CVarBars(TEXT("palm.Lens.Bars"), 1, TEXT("1 = the fi
 TAutoConsoleVariable<int32> CVarSlow(TEXT("palm.Lens.Slow"), 1, TEXT("0 = time never slows down for the picture. 1 = only in the film pictures. 2 = in the player's own view, too."));
 TAutoConsoleVariable<int32> CVarRumble(TEXT("palm.Lens.Rumble"), 1, TEXT("1 = after a blast or when a house comes down the picture shakes for a while, less the further off it is. 0 = it does not."));
 
+TAutoConsoleVariable<float> CVarGrade(TEXT("palm.Lens.Grade"), 1.f, TEXT("How much more colour and contrast the film pictures have than the player's own view: warm light, cool shade, darker corners. 0 = the same as his."));
+
 constexpr float Sensor = 24.576f;       // the engine's own, in millimetres
 constexpr double Far = 9000.;           // no shaking from further away
 constexpr float SlowIn = .12f;
@@ -124,6 +126,20 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
         S.DepthOfFieldFocalDistance = Lens->Focus;
         S.DepthOfFieldFstop = FMath::Clamp(Mm * Mm / ((Away - Mm) * Lens->Look.Blur * Sensor), .7f, 22.f);
         S.DepthOfFieldSensorWidth = Sensor;
+        PostProcessBlendWeight = 1.f;
+    }
+    // The look of the city sets the overall numbers and the gains of these; what it leaves alone comes on top of it.
+    const float Grade = Lens->HasLook() ? FMath::Clamp(CVarGrade.GetValueOnGameThread(), 0.f, 3.f) : 0.f;
+    if (Grade > 0.f)
+    {
+        S.bOverride_ColorSaturationMidtones = S.bOverride_ColorContrastMidtones = S.bOverride_ColorContrastShadows = true;
+        S.bOverride_ColorGammaHighlights = S.bOverride_ColorGammaShadows = S.bOverride_VignetteIntensity = true;
+        S.ColorSaturationMidtones = FVector4(1., 1., 1., 1. + .1 * Grade);
+        S.ColorContrastMidtones = FVector4(1., 1., 1., 1. + .07 * Grade);
+        S.ColorContrastShadows = FVector4(1., 1., 1., 1. + .05 * Grade);
+        S.ColorGammaHighlights = FVector4(1. + .035 * Grade, 1., 1. - .045 * Grade, 1.);
+        S.ColorGammaShadows = FVector4(1. - .03 * Grade, 1., 1. + .035 * Grade, 1.);
+        S.VignetteIntensity = FMath::Lerp(.29f, .4f, FMath::Min(1.f, Grade));
         PostProcessBlendWeight = 1.f;
     }
     if (Lens->HasLook() && Lens->Look.Vignette >= 0.f)

@@ -1,4 +1,6 @@
 #include "PalmTraffic.h"
+#include "PalmCarPaint.h"
+#include "PalmCityState.h"
 #include "PalmDrivers.h"
 #include "PalmVehicle.h"
 #include "PalmPed.h"
@@ -625,11 +627,14 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
 {
     int32 Driving = 0, Heavy = 0;
     TMap<FString, int32> Worn;
+    FPalmCarPaint Paint;
+    const bool bLate = World.GetTimeSeconds() > 10.f;
     for (TActorIterator<APalmVehicle> It(&World); It; ++It)
     {
         if (It->Kind != EPalmVehicleKind::Car || It->Route.IsEmpty()) continue;
         ++Driving; ++Worn.FindOrAdd(It->ModelId);
         if (It->Dimensions.X > 650.) ++Heavy;
+        if (!bLate) Paint.Dress(**It);
     }
 
     int32 TrafficCap = 40;
@@ -637,7 +642,6 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
     T.Wanted = FMath::Clamp(GPalmTrafficCount, 0, TrafficCap);
 
     const int32 More = T.Wanted - Driving;
-    const bool bLate = World.GetTimeSeconds() > 10.f;
     if (More <= 0 || bLate)
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC fill wanted=%d fleet_drives=%d made=0 why=%s"), T.Wanted, Driving, More <= 0 ? TEXT("nobody-asked-for") : TEXT("switched-on-in-mid-play"));
@@ -667,7 +671,8 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
         {
             // The own body of this one is an open car: everybody would see that nobody drives it.
             if (FCString::Strcmp(Ids[K], TEXT("Cabana")) == 0 && !PalmVehicleCabin::FindPackRow(Ids[K])) continue;
-            if (Worn.FindRef(Ids[K]) < Worn.FindRef(Ids[Best])) Best = K;
+            // The one that lacks most of its share. With equal shares: the one there are fewest of.
+            if (float(2 * Worn.FindRef(Ids[K]) + 1) / FPalmCarPaint::Share(Ids[K]) < float(2 * Worn.FindRef(Ids[Best]) + 1) / FPalmCarPaint::Share(Ids[Best])) Best = K;
         }
 
         static const int32 SouthOrder[] = { 4, 12, 15, 6, 4, 13, 12, 15 };
@@ -696,6 +701,7 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
         }
 
         if (!V) { ++Failed; continue; }
+        Paint.Dress(*V);
         if (bHeavyCar) ++HeavyMade; else ++CivilMade;
         ++Worn.FindOrAdd(Ids[Best]);
         ++T.Made;
@@ -704,6 +710,8 @@ void FPalmTrafficCar::Fill(UWorld& World, FPalmTrafficState& T)
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC fill wanted=%d fleet_drives=%d made=%d trucks_made=%d failed=%d heavy_share=%.2f models=%s"),
         T.Wanted, Driving, T.Made, HeavyMade, Failed, GPalmTrafficHeavyShare, *Models);
+    Paint.Tell();
+    PalmCity::Did(TEXT("cars made"), T.Made);
     { int32 South = 0; if (FParse::Value(FCommandLine::Get(), TEXT("-PalmTrafficSouth="), South) && South == 1) UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC south=1: the added cars drive the blocks 4, 12, 15, 6, 4, 13, 12, 15 of the list in turn"));
     }
     { int32 Paces = 0; if (FParse::Value(FCommandLine::Get(), TEXT("-PalmTrafficPaces="), Paces) && Paces == 1) UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC paces=1: the added cars drive, in the order made, 26 38 31 44 23 35 41 28 33 45 24 39 29 42 36 22 km/h (a truck 17, the fleet's eight 24)"));

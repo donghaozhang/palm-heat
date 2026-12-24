@@ -10,6 +10,7 @@ class USceneComponent;
 
 // What cars and motorbikes sound like. The one you drive: recordings of its engine at several speeds, tuned to one note and faded into each
 // other, with the gears of an automatic, the tyres and the wind. Of the others the six nearest to the camera whose engine runs.
+//   palm.Car.WetTyres 0 tyres sound the same on a wet road as on a dry one, as before
 //   palm.Car.Sound 0    none of it (to compare the frame time)
 UCLASS()
 class GULFPROTOTYPE_API UPalmCarSound : public UTickableWorldSubsystem
@@ -54,5 +55,5 @@ private:
     double SquealAt = 0.;
     bool bOn = false, bLocked = false;
     FPassing Others[6];
-    float NextChoice = 0.f;
+    float NextChoice = 0.f, Wet = 0.f;                                      // how wet the road is, for the tyres
 };

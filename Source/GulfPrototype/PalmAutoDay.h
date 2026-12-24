@@ -19,6 +19,11 @@ public:
     bool bRaces = true;             // and now and then he wants to see what a car can do
     bool bLively = true;            // rather what is near than what is far, not one drive after the other, and a stop on a long way
     bool bClock = true;             // the sunset while the sun goes down, and in the rain rather in a car than on the beach
+    bool bPatient = false;          // at first and after every drive two things on foot, before he looks for a car again
+    int32 Walked = 0, Missed = 0;   // since then: what he has done on foot, and what came to nothing
+    bool WantsWalk() const { return bPatient && Walked < 2 && Missed < 3; }
+    /** He begins, or has just got out of a car. */
+    void Afresh() { What = EPalmErrand::Beach; Stage = EStage::Done; Walked = Missed = 0; }
 
     /** What he feels like now. bTrouble: he may break the peace. */
     EPalmErrand Next(const AGulfCharacter& Hero, const FPalmAutoNet& Net, double Clock, bool bTrouble, double& OutScore) const;

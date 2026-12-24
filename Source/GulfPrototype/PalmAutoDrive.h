@@ -16,6 +16,9 @@ public:
     /** Where to stop. Without it he drives about, and takes the streets he has seen least. */
     void To(const FVector& Where);
     void Anywhere();
+    /** To the side of the road, slowly, as far as there is room. */
+    void PullIn() { bIn |= !Passing.IsValid(); }
+    bool IsIn() const { return bIn && AsideTo > 0. && Aside > AsideTo - 15.; }
 
     /** The stick for this frame: right, forward. bHaste: somebody is after him. bStand: somebody gets in or out, or he does. */
     FVector2D Step(const APalmVehicle& Car, float DeltaSeconds, bool bHaste, bool bStand, bool& bOutHorn);
@@ -34,7 +37,7 @@ private:
         double Goes = 0.;                   // how fast it goes the same way, cm/s
         double Long = 0.;
         TWeakObjectPtr<const AActor> Who;
-        bool bPerson = false;
+        bool bPerson = false, bStands = false;
     };
 
     TArray<FVector2D> Way;                  // the line he follows, a point about every metre and a half
@@ -53,16 +56,24 @@ private:
     double Aside = 0., AsideTo = 0., AsideEnds = 0.;    // to the right of the line; until that far along it
     TWeakObjectPtr<const APalmVehicle> Passing;         // the slow one he goes past on the left
     double PassAt = 0., PassEnds = 0.;
+    bool bFalls = false;                                // not past it after all: back in behind it
+    bool bTurns = false;                                // backs to turn round
+    bool bIn = false;                                   // to the side of the road
     float Follows = 0.f;
     int32 Passed = 0;
+    bool bRound = false;                                // swings out round something that stands there: slowly, until he is beside the line
     double Clock = 0., BackUntil = -1., HornAt = 0., FailedAt = -100.;
-    float Held = 0.f, Stuck = 0.f;
+    float Held = 0.f, Stuck = 0.f, LostFor = 0.f, Falls = 0.f, Hemmed = 0.f;
     float BackSteer = 0.f;
-    int32 Fails = 0;
+    FVector2D BackFrom = FVector2D::ZeroVector;
+    double BackLong = 0.;
+    int32 Fails = 0, Turned = 0;
     FAhead Seen;                            // for the log
     double Wants = 0.;
 
     void Lay(int32 Lane, double From);
+    void Start(const FVector2D& P, const FVector2D& Nose, int32 Lane, double On, double From);
+    bool TurnRound(const APalmVehicle& Car);
     int32 Next(int32 Lane);
     void Find(int32 From, double Along);
     bool Find(int32 From, double Along, bool bAnySide);
@@ -72,7 +83,13 @@ private:
     FVector2D Side(int32 I) const;
     FAhead Ahead(const APalmVehicle& Car, double Beside, double Within, double Speed, bool bMoves) const;
     bool Behind(const APalmVehicle& Car, double Within) const;
+    bool IsLeftFree(const APalmVehicle& Car, double Beside, double Long, double Lasts) const;
+    bool HasRoomBefore(const APalmVehicle& Car, const APalmVehicle& Slow) const;
     bool IsStraight(double Long) const;
+    /** The wheels stay on the road, so far to the side and for so long a way. */
+    bool IsRoad(const APalmVehicle& Car, double Beside, double Long) const;
+    /** From here to where the lane ends before the crossing; negative in the bend that leads into it. */
+    double ToCrossing() const;
     void Pass(const APalmVehicle& Car, const FAhead& First, double Speed, float DeltaSeconds, bool bHaste);
-    void Back(const APalmVehicle& Car, double Seconds, float Steer);
+    void Back(const APalmVehicle& Car, double Seconds, float Steer, double Long = UE_BIG_NUMBER);
 };

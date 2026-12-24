@@ -128,18 +128,22 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
         S.DepthOfFieldSensorWidth = Sensor;
         PostProcessBlendWeight = 1.f;
     }
-    // The look of the city sets the overall numbers and the gains of these; what it leaves alone comes on top of it.
+    // What is set here takes the place of the same number in the look of the city, so only numbers which that leaves alone are used: the engine puts them on top of its own.
     const float Grade = Lens->HasLook() ? FMath::Clamp(CVarGrade.GetValueOnGameThread(), 0.f, 3.f) : 0.f;
     if (Grade > 0.f)
     {
         S.bOverride_ColorSaturationMidtones = S.bOverride_ColorContrastMidtones = S.bOverride_ColorContrastShadows = true;
-        S.bOverride_ColorGammaHighlights = S.bOverride_ColorGammaShadows = S.bOverride_VignetteIntensity = S.bOverride_ColorOffsetShadows = true;
+        S.bOverride_ColorGammaHighlights = S.bOverride_ColorGammaShadows = S.bOverride_VignetteIntensity = true;
+        S.bOverride_ColorOffset = S.bOverride_ColorOffsetMidtones = S.bOverride_ColorOffsetHighlights = true;
         // By day the haze lies over the blacks, and they are put back where they belong; at night there is nothing to take away.
         const double Day = 1. - FMath::Clamp(double(PalmCity::Dark(Lens)), 0., 1.);
         S.ColorSaturationMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.1, .18, Day) * Grade);
         S.ColorContrastMidtones = FVector4(1., 1., 1., 1. + FMath::Lerp(.07, .2, Day) * Grade);
         S.ColorContrastShadows = FVector4(1., 1., 1., 1. + FMath::Lerp(.05, .28, Day) * Grade);
-        S.ColorOffsetShadows = FVector4(0., 0., 0., -.016 * Day * FMath::Min(Grade, 1.5f));
+        // The city has an offset of its own in the shadows. The engine adds the one for everything to it, so that one goes down, and the rest is lifted back by as much.
+        const double Down = .016 * Day * FMath::Min(Grade, 1.5f);
+        S.ColorOffset = FVector4(0., 0., 0., -Down);
+        S.ColorOffsetMidtones = S.ColorOffsetHighlights = FVector4(0., 0., 0., Down);
         S.ColorGammaHighlights = FVector4(1. + .035 * Grade, 1., 1. - .045 * Grade, 1.);
         S.ColorGammaShadows = FVector4(1. - .03 * Grade, 1., 1. + .035 * Grade, 1.);
         S.VignetteIntensity = FMath::Lerp(.29f, .4f, FMath::Min(1.f, Grade));

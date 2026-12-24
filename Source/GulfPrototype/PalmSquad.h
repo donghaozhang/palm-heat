@@ -34,6 +34,7 @@ enum class EPalmDuty : uint8
 //   palm.Squad 0         each runs straight at him, as before
 //   palm.Squad.Cover 0   no hiding and no reloading
 //   palm.Squad.Talk 0    no words, and they shoot at somebody who has put his gun away
+//   palm.Squad.Steps 0   whoever finds no better place stands in the open like a post
 //   palm.Squad.Search 0  whoever has lost him stands round the place where he was, and sees him on every side (PalmSquadSearch.cpp)
 //   palm.Squad.Fear 0    neither grenades nor bullets impress them (PalmSquadFear.cpp)
 //   palm.Squad.Torch 0   no lamps at their guns in the dark (PalmSquadTorch.cpp)
@@ -100,6 +101,7 @@ private:
         FVector StoodAt = FVector::ZeroVector;  // he has stood about here in the open, and since when
         double StoodSince = 0., StepsAt = 0.;
         float StepsTo = 0.f;                    // 1 or -1: the side he tries next
+        double OpenSince = 0.;                  // on such steps: Since of the duty before, or he would never look for a better place again
         int32 Asked = 0;                        // that many it has looked at
         TArray<FPalmCover> Covers;
 

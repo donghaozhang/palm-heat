@@ -364,7 +364,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             case EKind::Cloth:
             {
                 if (!(Parts & 8) || !ClothBase) break;
-                UTexture* const Colour = PalmPictureOf(Is, TEXT("ColorMap"));
+                UTexture* Colour = PalmPictureOf(Is, TEXT("ColorMap"));
                 UTexture* const Normal = PalmPictureOf(Is, TEXT("NormalMap"));
                 UTexture* const Surface = PalmPictureOf(Is, TEXT("SurfaceMap"));
                 if (!Colour || !Normal || !Surface) break;

@@ -2,6 +2,7 @@
 #include "GulfCharacter.h"
 #include "PalmWantedNow.h"
 #include "PalmController.h"
+#include "PalmCover.h"
 #include "PalmMotion.h"
 #include "PalmGroundFinish.h"
 #include "PalmMap.h"
@@ -16,6 +17,8 @@
 #include "PalmVehicle.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
 #include "CanvasItem.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
@@ -26,6 +29,7 @@
 #include "ImageUtils.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Widgets/SWidget.h"
 #include "PalmCarGrenade.h"
 #include "PalmCarWreck.h"
 #include "PalmHotelNew.h"
@@ -125,6 +129,30 @@ void AGulfHUD::Map(FVector2D Origin,FVector2D Size,bool bLarge)
         DrawRect(Cream,P.X-2.5f,P.Y-2.5f,5,5);DrawLine(P.X,P.Y,P.X+F.Y*L,P.Y-F.X*L,Coral,3);
     }
 }
+void AGulfHUD::BeginPlay()
+{
+    Super::BeginPlay();
+    // Up before the engine takes its own away at the end of its start. The later curtains, for the change of light, stay black.
+    UGameViewportClient* Window = GetWorld()->GetGameViewport();
+    if (!Window || UPalmMapStage::Cover(this) <= 0.f || !PalmCover::Wanted()) return;
+    Front = PalmCover::Make();
+    Window->AddViewportWidgetContent(Front.ToSharedRef(), 100);
+}
+
+void AGulfHUD::DropFront()
+{
+    if (!Front) return;
+    if (UGameViewportClient* Window = GetWorld() ? GetWorld()->GetGameViewport() : nullptr) Window->RemoveViewportWidgetContent(Front.ToSharedRef());
+    Front.Reset();
+    PalmCover::Done();
+}
+
+void AGulfHUD::EndPlay(const EEndPlayReason::Type Reason)
+{
+    DropFront();
+    Super::EndPlay(Reason);
+}
+
 void AGulfHUD::DrawHUD()
 {
     Super::DrawHUD();
@@ -142,6 +170,8 @@ void AGulfHUD::DrawHUD()
 
     const float MapCover=UPalmMapStage::Cover(this);
     if(MapCover>0.f) DrawRect(FLinearColor(0,0,0,MapCover),0,0,W,H);
+    if(Front) Front->SetRenderOpacity(MapCover);
+    if(MapCover<=0.f) DropFront();
     const EPalmScreen Page=PC->GetScreen();
     if(Page==EPalmScreen::Title){
         DrawRect(FLinearColor(.01f,.025f,.034f,.54f),0,0,W,H);
@@ -220,7 +250,7 @@ void AGulfHUD::DrawHUD()
 
     if(MapCover>0.f){
         FString Word; int32 Step=0;
-        if(UPalmMapBeachEdges::CoverWord(this,Word,Step)){
+        if(!Front && UPalmMapBeachEdges::CoverWord(this,Word,Step)){       // the picture has its own words
 
             const float WordA=FMath::Clamp((MapCover-.5f)*2.f,0.f,1.f);
             Label(Word,W*.5f,H*.455f,1.55f*S,FLinearColor(Cream.R,Cream.G,Cream.B,WordA),true);

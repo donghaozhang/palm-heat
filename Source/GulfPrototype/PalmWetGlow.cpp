@@ -89,7 +89,7 @@ FVector UPalmWetGlow::Mirror(const FStreak& S, const FVector& Camera, double& Aw
 void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera)
 {
     TArray<FPalmLampSpot> Spots;
-    UPalmCarLamps::Shown(World, Camera, ForCars / 2, Spots);
+    UPalmCarLamps::Shown(World, Camera, ForCars / (bSpare ? 4 : 2), Spots);
     for (int32 I = 0; I < ForCars; ++I) Streaks[I].bWanted = false;
     for (int32 Pass = 0; Pass < 2; ++Pass)
         for (FPalmLampSpot& Spot : Spots)
@@ -128,7 +128,7 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera)
     if (LampAt < Count) return;
     LampAt = 0;
     Found.Sort([](const FNear& A, const FNear& B) { return A.Away < B.Away; });
-    if (Found.Num() > ForLamps) Found.SetNum(ForLamps);
+    if (const int32 Most = ForLamps / (bSpare ? 2 : 1); Found.Num() > Most) Found.SetNum(Most);
     for (int32 I = ForCars; I < Streaks.Num(); ++I)
     {
         FStreak& S = Streaks[I];

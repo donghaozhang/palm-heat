@@ -454,11 +454,13 @@ void UPalmDirector::Show(const FVector& At, const FRotator& Way, float Fov, bool
 
 bool UPalmDirector::CutTo(APlayerController& PC)
 {
-    Rig.Begin(Plan.Chosen, Him);
+    FRig Fresh;                             // the picture that runs goes on if this one is over before it has begun
+    Fresh.Begin(Plan.Chosen, Him);
     FVector At = FVector::ZeroVector;
     FRotator Way = FRotator::ZeroRotator;
     float Fov = 50.f;
-    if (Rig.Tick(Him, 0.f, At, Way, Fov) != nullptr) return false;
+    if (Fresh.Tick(Him, 0.f, At, Way, Fov) != nullptr) return false;
+    Rig = Fresh;
     if (!Camera.IsValid())
     {
         FActorSpawnParameters How;

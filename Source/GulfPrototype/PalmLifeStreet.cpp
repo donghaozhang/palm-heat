@@ -24,10 +24,11 @@
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarNight(TEXT("palm.Life.Night"), 12, TEXT("How many more guests there are after dark, on top of palm.Life.Extra; half as many in the evening, and fewer while the frames come late. 0 = the same at all hours."));
+TAutoConsoleVariable<int32> CVarNight(TEXT("palm.Life.Night"), 16, TEXT("How many more guests there are after dark, on top of palm.Life.Extra; half as many in the evening, and fewer while the frames come late. 0 = the same at all hours."));
 TAutoConsoleVariable<int32> CVarDoors(TEXT("palm.Life.Doors"), 1, TEXT("1 = small groups stand and talk before the doors of the hotels and on the pavement. 0 = none."));
 TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = one of the musicians plays where the player is, and people stop to listen. 0 = they stand at their old places."));
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
+TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 1, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang."));
 TAutoConsoleVariable<int32> CVarMind(TEXT("palm.Life.Mind"), 1, TEXT("1 = in the rain people leave the open tables, hurry or have an umbrella; after a bang some duck first; who comes to look takes pictures. 0 = none of that."));
 TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = people more than 38 m away throw no shadow and are drawn from their coarse models. 0 = all alike."));
 
@@ -460,6 +461,11 @@ void UPalmLife::Direct(double Now)
             else if (bMusic && !Scenes[S].bPlays && Now < Scenes[S].Turns - 9. + .3 * (I % 3)) Man->Pose = EPalmPose::Clap;
             else if (bMusic) Man->Pose = !Scenes[S].bPlays || Else != EPalmPose::None ? Else : Way < 36 ? EPalmPose::Sway : Way < 56 ? EPalmPose::Crossed : Way < 70 ? EPalmPose::Clap : Way < 84 ? EPalmPose::Photo : EPalmPose::Hips;
             else if (!Place.bTalks) Man->Pose = int32(Now / 17. + Man->Seed * 5.) % 3 == 0 ? EPalmPose::Hips : EPalmPose::Crossed;
+            else if (Else == EPalmPose::None && CVarStances.GetValueOnGameThread() != 0)
+            {
+                static constexpr EPalmPose Stances[] = {EPalmPose::Pockets, EPalmPose::Crossed, EPalmPose::OneHip, EPalmPose::None, EPalmPose::Pockets, EPalmPose::Hips, EPalmPose::OneHip, EPalmPose::Crossed};
+                Man->Pose = Stances[(uint32(Now / 19. + Man->Seed * 9.) * 3 + I * 2 + Man->Hash % 3) % UE_ARRAY_COUNT(Stances)];
+            }
             else Man->Pose = Else != EPalmPose::None ? Else : int32(Now / 21. + Man->Seed * 9.) % 4 == 0 ? EPalmPose::Crossed : Way % 5 == 0 ? EPalmPose::Hips : EPalmPose::None;
             if (bMusic && I == 0)
             {

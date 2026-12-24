@@ -928,7 +928,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
 
     // Put somewhere else: a new picture, not a flight across the town.
     const FVector Vel = F.RoadVelocity;
-    if (S.bInit && S.bHasLastOrigin && FVector::DistSquared2D(F.Origin, S.LastOrigin) > FMath::Square(800.0 + 300.0 * Vel.Size() * Dt)) { S.bInit = false; S.bCut = true; }
+    if (S.bInit && S.bHasLastOrigin && FVector::DistSquared2D(F.Origin, S.LastOrigin) > FMath::Square(800.0 + 300.0 * Vel.Size() * Dt)) { S.bInit = S.bHasLastVel = false; S.Accel = FVector::ZeroVector; S.bCut = true; }
     S.LastOrigin = F.Origin; S.bHasLastOrigin = true;
 
     FVector Fwd(F.Fwd.X, F.Fwd.Y, 0.0);
@@ -1050,7 +1050,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     {
         const APawn* Him = Cast<APawn>(F.Driver);
         const APlayerController* PC = Him && Him->GetController() ? Cast<APlayerController>(Him->GetController()) : F.Actor ? Cast<APlayerController>(F.Actor->GetController()) : nullptr;
-        if (PC && PC->PlayerCameraManager)
+        if (Him && PC && PC->PlayerCameraManager)
         {
             const FMinimalViewInfo& Was = PC->PlayerCameraManager->GetCameraCacheView();
             const FVector Lens = Was.Location * 0.01, Way = Was.Rotation.Vector();
@@ -1132,7 +1132,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         const int32 I = R.Next; R.Next = (R.Next + 1) % FRide::Looks;
         const float T = FRide::Soon[I];
         FVector Way = FRotator(0.f, C.YawRate * T * 0.5f, 0.f).RotateVector(FVector(Vel.X, Vel.Y, 0.0)) * static_cast<double>(T);
-        if (const double Far = Way.Size(); Far > 0.5)
+        if (const double Far = Way.Size(); Far > 0.5 && F.World)
         {
             FHitResult Hit;             // not through what it is about to hit
             FCollisionQueryParams Params(FName(TEXT("PalmDriveRideWay")), false, F.Actor);

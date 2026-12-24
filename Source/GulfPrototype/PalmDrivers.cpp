@@ -526,6 +526,11 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
         if (D.NextWord <= 0.)           // to the dent first, and a look at it
         {
             if (D.Words == 0 && T < 3.5f && !bHeLeaves && FMath::Abs(D.Dent.X) > 90. && !Walk(Beside, 190.f, 85.)) return true;
+            if (bGoes && !bHeLeaves && T < 4.5f && Ped->GetVelocity().SizeSquared2D() > 64.)       // the last step would end the gesture
+            {
+                TurnTo(Frame.TransformPosition(D.Dent * .6));
+                return true;
+            }
             D.NextWord = Now + (bHeLeaves ? .2 : bGoes ? 2.1 : 1.3);
             if (bGoes && !bHeLeaves) Ped->Motion.Gesture(TEXT("Pickup"));
         }

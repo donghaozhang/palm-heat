@@ -897,6 +897,27 @@ float FPalmBeachLook::Daylight(const UWorld* World)
     return World && GLook.World.Get() == World && GLook.Reference ? GLook.Reference->Daylight : 1.f;
 }
 
+bool FPalmBeachLook::Knows(const TCHAR* Preset)
+{
+    if (!GLookRead) ReadLook();
+    return BringsSun(Preset);
+}
+
+bool FPalmBeachLook::SkyPaint(const UWorld* World, FPalmSkyPaint& Out)
+{
+    if (!World || GLook.World.Get() != World || !GLook.Live || !GLook.Reference) return false;
+    Out = GLook.Live->Paint;
+    return true;
+}
+
+UStaticMeshComponent* FPalmBeachLook::SkyDome(const UWorld* World)
+{
+    if (!World || GLook.World.Get() != World || !GLook.Reference) return nullptr;
+    for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : GLook.Reference->LiveDomes)
+        if (const UMaterialInstanceDynamic* Dome = Weak.Get()) return Cast<UStaticMeshComponent>(Dome->GetOuter());
+    return nullptr;
+}
+
 void FPalmBeachLook::Console(UWorld& World, const TCHAR* Name, const FString& Value)
 {
     if (GLook.World.Get() == &World && GLook.bApplied) SetConsole(GLook, Name, Value);
@@ -923,6 +944,7 @@ bool FPalmBeachLook::SetNumber(UWorld& World, const FString& Preset, const FStri
     {
         GLook.Live->Read.Reset();
         GLook.Live->Share = -1.f;
+        GLook.Live->FogShown = FVector2f(-1.f, -1.f);
     }
     return true;
 }

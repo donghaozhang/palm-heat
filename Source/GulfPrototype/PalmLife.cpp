@@ -225,13 +225,54 @@ int32 UPalmLife::BestSeat(const FVector& At, const FVector& Ahead, double Least,
         if (Seat.bTaken || Seat.Known == 2 || (bRains && Seat.Known == 1 && !Seat.bRoof) || (Bench != INDEX_NONE && Seat.bBench != (Bench != 0))) continue;
         const double Far = FVector::Dist2D(Seat.At, Ahead);
         double Score = Far + (I * 7919 % 977) * .8;
-        if (Far > Most || Score - 2600. >= BestScore || FVector::DistSquared2D(Seat.At, At) < FMath::Square(Least) || FMath::Abs(Seat.At.Z - At.Z) > 900. || Not.Contains(I) || !Stands(Seat)) continue;
+        if (Far > Most || Score - 5100. >= BestScore || FVector::DistSquared2D(Seat.At, At) < FMath::Square(Least) || FMath::Abs(Seat.At.Z - At.Z) > 900. || Not.Contains(I) || !Stands(Seat)) continue;
         const int32 Beside = Mates(I);
         if (Beside >= 3) continue;
-        Score -= Beside == 1 ? 2600. : Beside == 2 ? 900. : 0.;
+        Score -= (Beside == 1 ? 2600. : Beside == 2 ? 900. : 0.) + (Seat.bLent ? 2500. : 0.);
         if (Score < BestScore) { BestScore = Score; Best = I; }
     }
     return Best;
+}
+
+int32 UPalmLife::LendSeat(const FVector& Eye, double Least, double Most, uint32 Dice, FVector& OutAt, float& OutYaw, float& OutHeight)
+{
+    if (Seats.IsEmpty() || !Levels.IsEmpty() || CVarLife.GetValueOnGameThread() == 0 || CVarSeats.GetValueOnGameThread() == 0) return INDEX_NONE;
+    int32 Best = INDEX_NONE;
+    double BestScore = -1.;
+    for (int32 Try = 0; Try < 10; ++Try)
+    {
+        const int32 I = int32(HashCombineFast(Dice, GetTypeHash(Try * 7919)) % uint32(Seats.Num()));
+        const FSeat& Seat = Seats[I];
+        const double Far = FVector::DistSquared(Seat.At, Eye);
+        if (Seat.bTaken || Seat.bLent || Seat.Known == 2 || (bRains && Seat.Known == 1 && !Seat.bRoof) || Far < Least * Least || Far > Most * Most || !Stands(Seat)) continue;
+        // Nobody likes to sit alone.
+        const FVector Table = Before(Seat.At, Seat.Yaw);
+        int32 Beside = 0;
+        for (const FSeat& Each : Seats) if ((Each.bLent || Each.bTaken) && FVector::DistSquared2D(Before(Each.At, Each.Yaw), Table) < FMath::Square(98.)) ++Beside;
+        if (Beside >= 4) continue;
+        const double Score = Beside == 0 ? 1. : 3. - Beside * .5;
+        if (Score > BestScore) { BestScore = Score; Best = I; }
+    }
+    if (Best == INDEX_NONE || !Check(Seats[Best]) || (bRains && !Seats[Best].bRoof)) return INDEX_NONE;
+    FSeat& Seat = Seats[Best];
+    Seat.bLent = true;
+    OutAt = Seat.At;
+    OutYaw = Seat.Yaw;
+    OutHeight = Seat.Height;
+    return Best;
+}
+
+bool UPalmLife::IsLent(int32 Seat) const
+{
+    return Seats.IsValidIndex(Seat) && Seats[Seat].bLent && !Seats[Seat].bTaken && !(bRains && !Seats[Seat].bRoof) && Stands(Seats[Seat]) && CVarLife.GetValueOnGameThread() != 0 && CVarSeats.GetValueOnGameThread() != 0;
+}
+
+void UPalmLife::GiveBack(int32 Seat) { if (Seats.IsValidIndex(Seat)) Seats[Seat].bLent = false; }
+
+// Whether somebody may be there all at once: nobody sees it, or one of the simple figures sits there already and is far enough off to change places with him.
+bool UPalmLife::MayAppear(const FSeat& Seat) const
+{
+    return (Seat.bLent && FVector::DistSquared(Seat.At, Eyes) > FMath::Square(3300. / Zoom)) || Hidden(Seat.At + FVector(0., 0., HalfBody));
 }
 
 // Where he can stand beside his chair: to the side of it first, then behind.
@@ -566,7 +607,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
             if (!Check(Seat) || (bRains && !Seat.bRoof)) continue;
             if (!bSeen)
             {
-                if (!bCovered && !bCut && !Hidden(Seat.At + FVector(0., 0., HalfBody))) continue;
+                if (!bCovered && !bCut && !MayAppear(Seat)) continue;
                 Put(*Ped, Which, Now);
                 --Left;
                 break;
@@ -650,7 +691,7 @@ bool UPalmLife::Invite(const FVector& At, const FVector& Ahead, bool bCovered, d
         if (Which == INDEX_NONE) return false;
         Not.Add(Which);
         FSeat& Seat = Seats[Which];
-        if (!Check(Seat) || (bRains && !Seat.bRoof) || (!bCovered && !Hidden(Seat.At + FVector(0., 0., HalfBody)))) continue;
+        if (!Check(Seat) || (bRains && !Seat.bRoof) || (!bCovered && !MayAppear(Seat))) continue;
         APalmPed* const Ped = People->Invite(Preset, EPalmRole::Resident, Seat.At + FVector(0., 0., HalfBody), Way(Seat.Yaw));
         if (!Ped) return false;
         ++Invited;

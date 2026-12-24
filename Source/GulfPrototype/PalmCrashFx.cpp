@@ -8,6 +8,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -21,6 +22,13 @@ namespace
 int32 GCrashFx = 1;
 FAutoConsoleVariableRef CVarCrashFx(TEXT("palm.CrashFx"), GCrashFx,
     TEXT("1 = crashes throw sparks, glass, flakes of paint and pieces that stay on the road, and broken cars steam, leak and burn; 0 = none of it."), ECVF_Default);
+
+// The furniture of the streets by its roles, as PalmWestEnd has it: 5 is a hydrant.
+struct FPipeRow { int32 Role; const TCHAR* Path; };
+const FPipeRow PipeRows[] = {
+#define PALM_DRESS_PART(Role, Path) {Role, TEXT(Path)},
+#include "PalmMapBeach_Dress.inl"
+    {-1, nullptr}};
 
 constexpr float ChipSight = 6500.f;         // cm from the camera within which pieces are thrown at all
 constexpr int32 SparkRoom = 180;
@@ -708,6 +716,195 @@ void UPalmCrashFx::Slides(float Dt)
     }
 }
 
+UDecalComponent* UPalmCrashFx::Pool(const FVector& From, float Depth, float Thick, const FLinearColor* Tint)
+{
+    FHitResult Hit;
+    if (!Wet || !GetWorld()->LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., Depth), FCollisionObjectQueryParams(ECC_WorldStatic)) || Hit.ImpactNormal.Z < .8) return nullptr;
+    Puddles.RemoveAll([](const auto& Each) { return !Each.IsValid(); });
+    if (Puddles.Num() >= 10) { Puddles[0]->DestroyComponent(); Puddles.RemoveAt(0); }
+    UMaterialInstanceDynamic* Skin = UMaterialInstanceDynamic::Create(Wet, this);
+    if (Tint) Skin->SetVectorParameterValue(TEXT("Albedo Color"), *Tint);
+    const FQuat Into = FQuat(Hit.ImpactNormal, Rng.FRandRange(0.f, 2.f * UE_PI)) * FRotationMatrix::MakeFromX(-Hit.ImpactNormal).ToQuat();
+    auto* Decal = UGameplayStatics::SpawnDecalAtLocation(this, Skin, FVector(Thick, 100., 100.), Hit.ImpactPoint, Into.Rotator());
+    if (!Decal) return nullptr;
+    Decal->SetRelativeScale3D(FVector(1., .1, .1));
+    Decal->SetSortOrder(2);
+    Decal->SetFadeScreenSize(.004f);
+    Puddles.Add(Decal);
+    return Decal;
+}
+
+bool UPalmCrashFx::IsHydrant(const UPrimitiveComponent* Part)
+{
+    static const FName Known = []
+    {
+        for (const FPipeRow& Row : PipeRows) if (Row.Role == 5 && Row.Path) return FName(Row.Path);
+        return FName();
+    }();
+    const auto* Mesh = Cast<UStaticMeshComponent>(Part);
+    return !Known.IsNone() && Mesh && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetPackage()->GetFName() == Known;
+}
+
+bool UPalmCrashFx::Shear(const FHitResult& Hit, const FVector& Velocity, float Closing)
+{
+    // Four bolts hold it, and a car at walking pace does not break them.
+    if (Closing < 640.f || !IsHydrant(Hit.GetComponent()) || Jets.Num() >= 8 || Near(Hit.ImpactPoint) <= .02f) return false;
+    auto* Part = CastChecked<UStaticMeshComponent>(Hit.GetComponent());
+    auto* Many = Cast<UInstancedStaticMeshComponent>(Part);
+    FTransform Home = Part->GetComponentTransform();
+    if (Many && !Many->GetInstanceTransform(Hit.Item, Home, true)) return false;
+    AActor* Holder = Pools[Glass].Part.IsValid() ? Pools[Glass].Part->GetOwner() : nullptr;
+    if (!Holder) return false;
+
+    FJet& J = Jets.AddDefaulted_GetRef();
+    J.Stood = Part; J.Home = Home; J.Item = Many ? Hit.Item : INDEX_NONE; J.Collision = uint8(Part->GetCollisionEnabled());
+    if (Many) Many->UpdateInstanceTransform(Hit.Item, FTransform(Home.GetRotation(), Home.GetLocation() - FVector(0., 0., 1500.), FVector(.001)), true, true, true);
+    else
+    {
+        Part->SetVisibility(false);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    auto* Loose = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+    Holder->AddInstanceComponent(Loose);
+    Loose->SetMobility(EComponentMobility::Movable);
+    Loose->SetStaticMesh(Part->GetStaticMesh());
+    for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot) Loose->SetMaterial(Slot, Part->GetMaterial(Slot));
+    Loose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Loose->SetCanEverAffectNavigation(false);
+    Loose->SetWorldTransform(Home);
+    Loose->RegisterComponent();
+    J.Loose = Loose;
+
+    const FBoxSphereBounds Box = Part->GetStaticMesh()->GetBounds();
+    J.Middle = Box.Origin * Home.GetScale3D(); J.Half = Box.BoxExtent * Home.GetScale3D().GetAbs();
+    J.Q = Home.GetRotation();
+    J.X = Home.GetLocation() + J.Q.RotateVector(J.Middle);
+    J.Floor = float(J.X.Z - J.Half.Z);
+    J.Pipe = FVector(J.X.X, J.X.Y, J.Floor + 6.);
+    const FVector Way = Velocity.GetSafeNormal2D().IsNearlyZero() ? -Hit.ImpactNormal.GetSafeNormal2D() : Velocity.GetSafeNormal2D();
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Way) * (Rng.FRand() < .5f ? -1. : 1.);
+    J.V = Way * (FMath::Min(Closing, 2400.f) * .82) + Side * Rng.FRandRange(60.f, 220.f) + FVector(0., 0., 240. + .16 * FMath::Min(Closing, 2400.f));
+    J.Axis = (FVector::CrossProduct(FVector::UpVector, Way) + FVector(Rng.VRand()) * .3).GetSafeNormal();
+    J.Spin = FMath::Clamp(Closing * .0075f, 6.f, 14.f);
+    J.Cloud = 0;
+
+    // Chips of concrete where its foot was.
+    FThrow From;
+    From.At = J.Pipe; From.Normal = FVector::UpVector; From.Motion = Way * (.3 * Closing); From.Closing = 700.f;
+    GroundRound(J.Pipe, From.Ground);
+    Throw(Pools[Steel], From, 14, .4f, 1.4f, 260.f, 330.f, FVector(1.1, .8, .8));
+    Sparks(Hit.ImpactPoint, (Way + FVector(0., 0., .5)).GetSafeNormal(), .5f * Closing, 260.f, 40, J.Floor);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX hydrant at=%s kmh=%.0f instanced=%d down=%d"), *J.Pipe.ToCompactString(), Closing * .036f, Many ? 1 : 0, Jets.Num());
+    return true;
+}
+
+void UPalmCrashFx::StandUp(int32 Index)
+{
+    FJet& J = Jets[Index];
+    if (UStaticMeshComponent* Part = J.Stood.Get())
+    {
+        if (auto* Many = Cast<UInstancedStaticMeshComponent>(Part)) Many->UpdateInstanceTransform(J.Item, J.Home, true, true, true);
+        else
+        {
+            Part->SetVisibility(true);
+            Part->SetCollisionEnabled(ECollisionEnabled::Type(J.Collision));
+        }
+    }
+    if (J.Loose.IsValid()) J.Loose->DestroyComponent();
+    if (J.Puddle.IsValid()) J.Puddle->DestroyComponent();
+    Jets.RemoveAt(Index);
+}
+
+void UPalmCrashFx::Fly(FJet& J, float Dt)
+{
+    UStaticMeshComponent* Loose = J.Loose.Get();
+    if (!Loose) return;
+    if (J.bLies)
+    {
+        if (J.Q.Equals(J.Rests, .0005)) return;
+        J.Q = FQuat::Slerp(J.Q, J.Rests, 1. - FMath::Exp(-11. * Dt)).GetNormalized();
+        if (J.Q.AngularDistance(J.Rests) < .01) J.Q = J.Rests;
+    }
+    else
+    {
+        J.V.Z -= 980. * Dt;
+        const FVector Next = J.X + J.V * Dt;
+        FHitResult Wall, Ground;
+        const FCollisionObjectQueryParams World(ECC_WorldStatic);
+        if (GetWorld()->SweepSingleByObjectType(Wall, J.X, Next, FQuat::Identity, World, FCollisionShape::MakeSphere(14.f)) && !Wall.bStartPenetrating && Wall.ImpactNormal.Z < .5)
+        {
+            J.V -= Wall.ImpactNormal * (1.35 * FVector::DotProduct(J.V, Wall.ImpactNormal));
+            J.V *= .7;
+            J.Spin *= -.6f;
+        }
+        else J.X = Next;
+        if (GetWorld()->LineTraceSingleByObjectType(Ground, J.X + FVector(0., 0., 40.), J.X - FVector(0., 0., 500.), World) && Ground.ImpactNormal.Z > .5) J.Floor = float(Ground.ImpactPoint.Z);
+        J.Q = (FQuat(J.Axis, J.Spin * Dt) * J.Q).GetNormalized();
+    }
+    const auto Reach = [&J] { return FMath::Abs(J.Q.GetAxisX().Z) * J.Half.X + FMath::Abs(J.Q.GetAxisY().Z) * J.Half.Y + FMath::Abs(J.Q.GetAxisZ().Z) * J.Half.Z; };
+    const double Lies = J.Floor + Reach() - .6;
+    if (J.bLies) J.X.Z = Lies;
+    else if (J.X.Z < Lies)
+    {
+        J.X.Z = Lies;
+        if (J.V.Z < 0.) J.V.Z *= -.3;
+        J.V.X *= .66; J.V.Y *= .66;
+        J.Spin *= .62f;
+        J.Axis = (J.Axis + FVector(Rng.VRand()) * .5).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+        if (++J.Bounced > 5 || (J.V.Z < 55. && J.V.SizeSquared2D() < FMath::Square(140.)))
+        {
+            // It ends on its side.
+            const FVector Long = J.Q.GetAxisZ();
+            const FVector Flat = Long.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : Long.GetSafeNormal2D();
+            J.Rests = (FQuat::FindBetweenNormals(Long, Flat) * J.Q).GetNormalized();
+            J.bLies = true;
+        }
+    }
+    Loose->SetWorldLocationAndRotation(J.X - J.Q.RotateVector(J.Middle), J.Q);
+}
+
+void UPalmCrashFx::Water(float Dt)
+{
+    if (Jets.Num() == 0) return;
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    UPalmPuffs* Puffs = UPalmPuffs::In(this);
+    const float Late = PalmCity::Now(this).Late;
+    for (int32 I = Jets.Num() - 1; I >= 0; --I)
+    {
+        FJet& J = Jets[I];
+        J.Age += Dt;
+        const double Away = Cam ? FVector::Dist(J.Pipe, Cam->GetCameraLocation()) : 1.e6;
+        if (Away > 11000. && J.Age > 40.f) { StandUp(I); continue; }        // the city sees to it while nobody looks
+        Fly(J, Dt);
+        // Full pressure for three quarters of a minute, then somebody turns it down, and in the end off.
+        const float Force = J.Age < 45.f ? FMath::Min(1.f, J.Age * 5.f) : J.Age < 160.f ? FMath::Max(.16f, 1.f - (J.Age - 45.f) / 22.f) : 0.f;
+        if (Force <= 0.f || Away > 9000.) continue;
+        if (!J.Puddle.IsValid() && J.Age > .5f && J.Wide == 0.f) { J.Puddle = Pool(J.Pipe + FVector(0., 0., 30.), 90.f, 26.f, nullptr); J.Wide = 20.f; }
+        J.Wide += (330.f - J.Wide) * (1.f - FMath::Exp(-.09f * Dt * Force));
+        if (J.Puddle.IsValid() && J.Wide > J.Drawn + 3.f) { J.Drawn = J.Wide; J.Puddle->SetRelativeScale3D(FVector(1., J.Wide / 100., J.Wide / 100. * .88)); }
+        if (!Puffs) continue;
+        if (J.Cloud == 0) J.Cloud = Puffs->NewCloud();
+        J.Due += Dt * (Away > 3500. ? 24.f : 46.f) * (.4f + .6f * Force) * (Late > .2f ? .6f : 1.f);
+        for (; J.Due >= 1.f; J.Due -= 1.f)
+        {
+            const bool bCore = Rng.FRand() < .55f;
+            FPalmPuff P;
+            P.Cloud = J.Cloud;
+            P.At = J.Pipe + FVector(Rng.FRandRange(-5.f, 5.f), Rng.FRandRange(-5.f, 5.f), Rng.FRandRange(0.f, 26.f));
+            P.V = FVector(Rng.FRandRange(-1.f, 1.f), Rng.FRandRange(-1.f, 1.f), 0.) * (bCore ? 46. : 150.) + FVector(0., 0., Rng.FRandRange(bCore ? 1050.f : 760.f, bCore ? 1360.f : 1180.f) * (.34f + .66f * Force));
+            P.Width = bCore ? Rng.FRandRange(17.f, 27.f) : Rng.FRandRange(26.f, 44.f);
+            P.Grow = bCore ? Rng.FRandRange(26.f, 46.f) : Rng.FRandRange(55.f, 95.f);
+            P.Aspect = bCore ? Rng.FRandRange(2.f, 2.9f) : Rng.FRandRange(1.32f, 1.7f);
+            P.Life = Rng.FRandRange(1.15f, 1.9f) * (.55f + .45f * Force);
+            P.Opacity = bCore ? Rng.FRandRange(.5f, .72f) : Rng.FRandRange(.22f, .4f);
+            P.Dark = -.7f; P.DarkTo = -.45f; P.Shade = .32f;
+            P.Rise = -430.f; P.Drag = 1.2f;
+            P.Floor = J.Floor;
+            Puffs->Add(P);
+        }
+    }
+}
+
 void UPalmCrashFx::Leak(FHurt& H, float Dt)
 {
     const USceneComponent* Model = H.Model.Get();
@@ -719,19 +916,9 @@ void UPalmCrashFx::Leak(FHurt& H, float Dt)
     if (!H.Puddle.IsValid())
     {
         if (H.StillFor < .7f || H.Age > 60.f) return;
-        FHitResult Hit;
-        if (!GetWorld()->LineTraceSingleByObjectType(Hit, Under, Under - FVector(0., 0., 120.), FCollisionObjectQueryParams(ECC_WorldStatic)) || Hit.ImpactNormal.Z < .8) return;
-        Puddles.RemoveAll([](const auto& Each) { return !Each.IsValid(); });
-        if (Puddles.Num() >= 10) { Puddles[0]->DestroyComponent(); Puddles.RemoveAt(0); }
-        UMaterialInstanceDynamic* Skin = UMaterialInstanceDynamic::Create(Wet, this);
-        Skin->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.020f, .026f, .018f));
-        const FQuat Into = FQuat(Hit.ImpactNormal, Rng.FRandRange(0.f, 2.f * UE_PI)) * FRotationMatrix::MakeFromX(-Hit.ImpactNormal).ToQuat();
-        auto* Decal = UGameplayStatics::SpawnDecalAtLocation(this, Skin, FVector(12., 100., 100.), Hit.ImpactPoint, Into.Rotator());
+        const FLinearColor Coolant(.020f, .026f, .018f);
+        UDecalComponent* Decal = Pool(Under, 120.f, 12.f, &Coolant);
         if (!Decal) return;
-        Decal->SetRelativeScale3D(FVector(1., .1, .1));
-        Decal->SetSortOrder(2);
-        Decal->SetFadeScreenSize(.004f);
-        Puddles.Add(Decal);
         H.Puddle = Decal; H.PuddleAt = Under; H.Wide = 10.f; H.Drawn = 0.f;
         UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX leak car=%s strength=%.2f"), *GetNameSafe(H.Car.Get()), Strength);
     }
@@ -886,8 +1073,9 @@ void UPalmCrashFx::Tick(float Dt)
     if (!bReady || Dt <= 0.f) return;
     if (!GCrashFx)
     {
-        if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
+        if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0 && Jets.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
         while (HurtList.Num()) Drop(HurtList.Num() - 1);
+        while (Jets.Num()) StandUp(Jets.Num() - 1);
         SlideList.Reset(); Fires.Reset(); MarkedList.Reset();
         for (FPool& Pool : Pools) { for (FChip& C : Pool.Chips) C.State = 0; Pool.bStale = true; }
         for (const auto& Puddle : Puddles) if (Puddle.IsValid()) Puddle->DestroyComponent();
@@ -896,6 +1084,7 @@ void UPalmCrashFx::Tick(float Dt)
     Watch();
     Slides(Dt);
     Cars(Dt);
+    Water(Dt);
     MoveChips(Dt);
     MoveSparks(Dt);
 }

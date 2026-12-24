@@ -22,6 +22,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 namespace
 {
 TAutoConsoleVariable<int32> CVarSquad(TEXT("palm.Squad"), 1, TEXT("0: every officer runs straight at him on his own (as before)"));
+TAutoConsoleVariable<int32> CVarSquadSteps(TEXT("palm.Squad.Steps"), 1, TEXT("0: an officer who finds no better place stands in the open like a post (as before). 1: every few seconds he goes some steps aside, the gun on him, and nearer if he is far off"));
 #if ENABLE_DRAW_DEBUG
 TAutoConsoleVariable<int32> CVarSquadDraw(TEXT("palm.Squad.Draw"), 0, TEXT("1: draws the place of each of the police, what he does and who may shoot"));
 #endif
@@ -319,6 +320,51 @@ void UPalmSquad::Look(FMan& M, AGulfCharacter& Hero, double Now)
     else if (M.Duty != EPalmDuty::Run) { M.Cover = FPalmCover(); Set(M, EPalmDuty::Run, Now); }
 }
 
+// He has stood in the open long enough: some steps round the player, towards the side that is his; whoever is far off comes nearer by it.
+bool UPalmSquad::Steps(FMan& M, AGulfCharacter& Hero, double Now)
+{
+    APalmPed& P = *M.Ped;
+    const FVector Here = P.GetActorLocation();
+    if (M.StoodSince <= 0. || Now < M.StoodSince || FVector::DistSquared2D(Here, M.StoodAt) > FMath::Square(110.)) { M.StoodAt = Here; M.StoodSince = Now; M.StepsTo = 0.f; return false; }
+    if (CVarSquadSteps.GetValueOnGameThread() == 0 || bGivesUp || M.bAsks || Now < M.StepsAt || (Now < M.Until && !M.bRough) || Now - M.StoodSince < 5. + 1.3 * (P.GetRosterIndex() % 4)
+        || FPalmPoliceFire::IsReloading(P) || !MayMove(M, Hero, Now)) return false;
+    M.StepsAt = Now + .5;
+    const double Away = FVector::Dist2D(Here, Him);
+    if (Away < 300. || Away > Far) return false;
+    if (M.StepsTo == 0.f)
+    {
+        const double Lacks = FMath::FindDeltaAngleDegrees(SideOf(Him, Axis, Here), double(M.Bearing));
+        M.StepsTo = FMath::Abs(Lacks) > 20. ? (Lacks > 0. ? 1.f : -1.f) : FMath::RandBool() ? 1.f : -1.f;
+    }
+    else M.StepsTo = -M.StepsTo;                        // that way there was no room
+    const double Aside = FMath::FRandRange(190., 290.), Nearer = Away > 1300. ? 320. : Away < Nearest ? -90. : 0.;
+    FVector Place = Him + Turned((Here - Him).GetSafeNormal2D(), M.StepsTo * FMath::RadiansToDegrees(Aside / Away)) * (Away - Nearer);
+    UWorld* const World = GetWorld();
+    for (const FMan& Other : Men)
+        if (&Other != &M && Other.Ped.IsValid() && (FVector::DistSquared2D(Other.Ped->GetActorLocation(), Place) < FMath::Square(260.) || (Other.Duty == EPalmDuty::Move && FVector::DistSquared2D(Other.Spot, Place) < FMath::Square(260.)))) return false;
+    if (PalmSquadCover::IsCar(*World, Place)) return false;
+    ++Sweeps;
+    const double Feet = FeetOf(P);
+    Place.Z = Feet;
+    const double Ground = PalmAction::Floor(World, Place, 0.f, &P).Z;
+    if (FMath::Abs(Ground - Feet) > 60.) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmSquadSteps), false, &P);
+    Query.AddIgnoredActor(&Hero);
+    const FVector Up(0., 0., 97.);                      // over a kerb
+    FHitResult Hit;
+    if (World->SweepSingleByObjectType(Hit, FVector(Here.X, Here.Y, Feet) + Up, FVector(Place.X, Place.Y, Ground) + Up, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(28.f, 50.f), Query)) return false;
+    if (World->LineTraceSingleByChannel(Hit, FVector(Place.X, Place.Y, Ground + 138.), Him + FVector(0., 0., 40.), ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) return false;
+    M.Cover = FPalmCover();
+    M.Spot = FVector(Place.X, Place.Y, Here.Z);
+    M.HimAt = Him;
+    M.StepsTo = 0.f;
+    UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD steps man=%d stood=%.1f aside=%.0f nearer=%.0f t=%.2f"), P.GetRosterIndex(), Now - M.StoodSince, Aside, Nearer, Now);
+    M.StoodSince = 0.;
+    M.StepsAt = Now + 4.;
+    Set(M, EPalmDuty::Move, Now);
+    return true;
+}
+
 void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
 {
     APalmPed& P = *M.Ped;
@@ -392,6 +438,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
             if (bLong) { M.Refused = M.Spot; M.RefusedUntil = Now + 6.; }
             Ask(M, Now);
         }
+        if (Steps(M, Hero, Now)) return;
         if (FPalmPoliceFire::Rounds(P) <= 0 && !FPalmPoliceFire::IsReloading(P)) { FPalmPoliceFire::Reload(P); Talk.Say(P, Hero, EPalmLine::CoverMe); }
         Halt(M);
         Tell(M, Hero, FPalmPoliceOrder::Aim);

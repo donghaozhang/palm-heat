@@ -10,7 +10,7 @@ class UMaterialInterface;
 class UStaticMesh;
 class USpotLightComponent;
 class UStaticMeshComponent;
-
+struct FPalmLampSpot;
 class ACharacter;
 class ULevel;
 class UPrimitiveComponent;
@@ -38,7 +38,17 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Palm Heat|Map", meta = (WorldContext = "WorldContext"))
     static FString BeamCarriers(const UObject* WorldContext);
 
+    // For the weather. How dark it is for the drivers, 0 to 1: the lamps come up with it. Below 0 nobody says, and the look decides between day and night.
+    static void SetDark(UWorld& World, float Dark);
+    // Gives the map's pieces the channel the dipped beams shine on. Under the black of the start nobody sees what that costs; at dusk it was a jolt.
+    static void Prepare(UWorld& World);
+    // The lamps that burn on the cars nearest to From, two or four of a car, those that face it.
+    static void Shown(const UWorld& World, const FVector& From, int32 MaxCars, TArray<FPalmLampSpot>& Out);
+
 private:
+    float Told = -1.f, LensShare = 1.f;
+    float Share() const;            // of their night strength
+    int32 ModeNow() const;
     struct FCar
     {
         TWeakObjectPtr<APalmVehicle> Vehicle;
@@ -88,4 +98,13 @@ private:
     int32 Ticks = 0, LitNow = 0, BeamsNow = 0, Serial = -1;
     bool bReferenceDay = false;
     float GlowOwn = 1.f;
+};
+
+// One burning lamp of a car, for the light it leaves on a wet road.
+struct FPalmLampSpot
+{
+    FVector At = FVector::ZeroVector;
+    float GroundZ = 0.f;
+    bool bHead = false;             // white in front, red behind
+    TWeakObjectPtr<APalmVehicle> Car;
 };

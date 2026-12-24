@@ -7,7 +7,9 @@
 #include "GulfCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -49,6 +51,7 @@ struct FLookTally
 FLookTally GTally;
 TSet<int32> GUsedBodies;
 struct FDressed { TWeakObjectPtr<USkeletalMeshComponent> Outfit; EPalmRole Role; int32 Preset; int32 Shown; };
+TSharedPtr<FStreamableHandle> GAhead;
 TArray<FDressed> GDressed;          // whoever is in uniform here, to be dressed again when somebody turns a switch
 TMap<FString, double> GHeldSaid;
 
@@ -120,6 +123,17 @@ int32 PalmPoliceLook::Value()
 
 int32 PalmPoliceLook::Body(int32 Preset, EPalmRole Role, const AGulfCharacter* Hero)
 {
+    if (On() && GSet.Bodies && UPalmKit::IsOn() && !GAhead.IsValid())
+    {
+        // The first walker of all: officers come soon after him, and only measured figures can wear the kit. All of them walk here sooner or later, so nothing more is loaded.
+        const AGulfCharacter* const All = GetDefault<AGulfCharacter>();
+        TArray<FSoftObjectPath> Wanted;
+        for (int32 J = 0; J < All->GetPresetCount(); ++J)
+            if (const FGulfPreset* const Look = All->GetConfiguredPreset(J); Look && !Look->Asset.IsNull() && !Look->Asset.IsValid())
+                for (int32 I = 0; I < 6; ++I)
+                    if (const TArray<FString>& List = GSet.Lists[4 + I % 2]; List.IsValidIndex(I / 2) && Look->Asset.GetAssetName().EndsWith(TEXT("_") + List[I / 2])) Wanted.AddUnique(Look->Asset.ToSoftObjectPath());
+        if (Wanted.Num()) GAhead = UAssetManager::GetStreamableManager().RequestAsyncLoad(Wanted);
+    }
     if (!On() || (Role != EPalmRole::Officer && Role != EPalmRole::Swat) || !GSet.Bodies) return Preset;
     const AGulfCharacter* Roster = GetDefault<AGulfCharacter>();
     const FGulfPreset* Own = Roster->GetConfiguredPreset(Preset);
@@ -265,6 +279,7 @@ void PalmPoliceLook::Reset()
     GTally = FLookTally();
     GUsedBodies.Reset();
     GDressed.Reset();
+    GAhead.Reset();
     GHeldSaid.Reset();
 }
 

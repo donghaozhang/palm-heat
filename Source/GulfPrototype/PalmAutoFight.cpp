@@ -174,6 +174,7 @@ FPalmAutoWish FPalmAutoFight::Step(const AGulfCharacter& Hero, const APlayerCont
     if (bDraws)         // the pistol for two of them, the fast one for more
     {
         bDraws = false;
+        Wish.bLow = Stage == EStage::Low;
         if (Gun == 0) Gun = 1;
         if (Hero.GetEquippedSlot() != Gun) Wish.Tap = Gun == 1 ? EKeys::One : Gun == 3 ? EKeys::Three : Gun == 4 ? EKeys::Four : EKeys::Five;
         return Wish;

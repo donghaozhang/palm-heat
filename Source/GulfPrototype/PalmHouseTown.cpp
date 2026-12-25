@@ -4,6 +4,7 @@ namespace
 {
 constexpr double Look = 2600.;      // how far a wall looks for the next house
 constexpr double Onward = 12000.;   // a street goes on behind the place where the traffic turns
+constexpr double Evening = 170.;    // which way the light goes in the last hours: from the sea into the town
 
 FVector Turn(const FVector& V, double Yaw)
 {
@@ -102,6 +103,7 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
         const FPalmHouseShape& Shape = Shapes[Site.Shape];
         FPalmHouseOrder& Order = Made[I];
         Order.Seed = FMath::Abs(FMath::RoundToInt32(Site.At.X * .0071) * 131 + FMath::RoundToInt32(Site.At.Y * .0093) * 17 + Site.Shape) % 99991;
+        Order.Evening = Turn(FVector(1., 0., 0.), Evening - Site.Yaw);
         FRandomStream Rand(Order.Seed * 31 + 7);
         const auto World = [&](const FVector& P) { return Site.At + Turn(P * Site.Size, Site.Yaw); };
         for (int32 W = 0; W < Shape.Walls.Num(); ++W)

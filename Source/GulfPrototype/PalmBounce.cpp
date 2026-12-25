@@ -14,6 +14,7 @@
 //    thread that talks to the graphics chip has to name each of the things that a ray could meet: with fewer of them that thread is done earlier, too.
 
 #include "PalmCityState.h"
+#include "PalmEngineSetting.h"
 
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
@@ -45,31 +46,7 @@ constexpr float Round = 6.f;            // seconds until every card has had its 
 constexpr float Arrival = 30.f;         // and while a map arrives, for its lamps and paints go on one after another
 constexpr float DarkStep = .04f, WetStep = .1f;
 
-/** A setting of the engine, and what it was before this file touched it. */
-struct FEngineSetting
-{
-    const TCHAR* const Name;
-    FString Was, Set;
-
-    /** With nullptr it gets back what was there. Somebody else who wrote it since is left alone, and so is a value typed at the console before. */
-    void Put(const TCHAR* Value)
-    {
-        IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(Name);
-        if (!Variable) return;
-        const FString Has = Variable->GetString();
-        if (!Value)
-        {
-            if (!Set.IsEmpty() && Has == Set) Variable->Set(*Was, ECVF_SetByCode);
-            Set.Reset();
-            return;
-        }
-        if ((Variable->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole) return;
-        if (Set.IsEmpty() || Has != Set) Was = Has;
-        if (Has != Value) Variable->Set(Value, ECVF_SetByCode);
-        Set = Variable->GetString();
-    }
-};
-FEngineSetting Again{TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction")}, Panes{TEXT("r.Lumen.TranslucencyReflections.RadianceCache")},
+FPalmEngineSetting Again{TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction")}, Panes{TEXT("r.Lumen.TranslucencyReflections.RadianceCache")},
     Least{TEXT("r.LumenScene.SurfaceCache.CardMinResolution")}, Angle{TEXT("r.RayTracing.Culling.Angle")};
 
 TWeakObjectPtr<const UWorld> Known;
@@ -163,13 +140,8 @@ bool Look(float)
 
 FAutoConsoleCommand Say(TEXT("palm.Bounce.Status"), TEXT("palm.Bounce.Status: one line on what the light from the walls leaves out now."), FConsoleCommandDelegate::CreateLambda([]
 {
-    const auto Has = [](const FEngineSetting& Setting)
-    {
-        const IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(Setting.Name);
-        return Variable ? Variable->GetString() : FString(TEXT("none"));
-    };
     UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE status thrift=%d in_round=%d rounds=%d last_why=%s refresh=%s glass=%s small=%s angle=%s"), CVarThrift.GetValueOnGameThread(), bInRound ? 1 : 0, Rounds,
-        Why, *Has(Again), *Has(Panes), *Has(Least), *Has(Angle));
+        Why, *Again.Has(), *Panes.Has(), *Least.Has(), *Angle.Has());
 }));
 
 FDelayedAutoRegisterHelper Begin(EDelayedRegisterRunPhase::EndOfEngineInit, []

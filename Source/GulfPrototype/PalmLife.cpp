@@ -45,6 +45,7 @@ constexpr double Reached = 11000.;      // so far from the player people sit
 constexpr double Forgotten = 13000.;    // from here on his chair may go to a place nearer to the player
 constexpr double OffStage = 4500.;      // from here on, too, if nobody sees him and there is a chair as near as that to where one looks
 constexpr double PropsFrom = 4500.;     // what they hold is seen from here on
+constexpr double RoofsFrom = 8400.;     // an umbrella is a good deal larger; in the usual picture
 
 // Seats of the map's own furniture, and what its doors are called: from the table, measured on the meshes. The height, where the face goes and the places are in the space of the mesh.
 struct FChair { const TCHAR* Mesh; bool bBench; float Height; FVector2f Face; int32 Count; FVector2f Places[3]; };
@@ -458,7 +459,7 @@ void UPalmLife::Alone(double Now)
         APalmPed* const Ped = Man.Ped.Get();
         if (!Ped || Ped->IsOfficer() || GuestOf(Ped) || Man.Job != EJob::None) continue;
         const bool bCalm = Ped->IsAvailable() && !Ped->IsHidden() && Ped->FleeLeft <= 0.f && !Ped->bAsked && !Ped->bChasing && !Ped->IsTaken();
-        if (!bCalm || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(7000.))
+        if (!bCalm || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(bRains && FPalmHeld::HasCanopy() ? RoofsFrom / FMath::Min(1., Zoom) - 300. : 7000.))
         {
             if (!UPalmFear::IsOn() || Man.Pose != EPalmPose::Coffee || Ped->bScared || Ped->FleeLeft <= 0.f || Ped->FleeLeft > .71f || !Ped->IsAvailable()) Man.Pose = EPalmPose::None;       // who only steps out of the way of a car keeps his cup up
             Man.Leg = Ped->Leg;
@@ -1070,8 +1071,9 @@ void UPalmLife::Show(double Now, bool bPoses)
         {
             FPalmHeld& Held = Man.Held;
             const FVector P = Ped->GetActorLocation();
-            const bool bNear = FVector::DistSquared(P, Eyes) < FMath::Square(PropsFrom);
             const EPalmProp Prop = PropOf(Pose, Man.Carries), Had = Held.Has();
+            const bool bUmbrella = Prop == EPalmProp::Umbrella || (Prop == EPalmProp::None && Had == EPalmProp::Umbrella);
+            const bool bNear = FVector::DistSquared(P, Eyes) < FMath::Square(bUmbrella && FPalmHeld::HasCanopy() ? RoofsFrom / FMath::Min(1., Zoom) : PropsFrom);
             const bool bRight = Ped->IsAvailable();
             if (bKeeps && Held.IsShown() && !Held.IsDropped() && (!bRight || (Prop != Had && (bAfraid || (Ped->FleeLeft > 0.f && (!Fear || Ped->bScared))) && (!FPalmHeld::CanPutBy(Had) || !bAfraid || Fear->LetsGo(*Ped)))) && Held.Drop(*Ped))
             {

@@ -51,10 +51,10 @@ const FPalmStation TumbleSide[] = {
     {.76f, 0, {-53, 4, 23}, {-74, 10}, {4, 4}, 0, 6, 0, {-86, 48, 4}, {-106, 38, 4}, {1, 1}, {25, 8, 18}, {24, -4, 8}, {-68, 10}, {-80, 0}, {-50, 4}},
     {1.f, 0, {-53, 4, 19}, {-80, 14}, {2, 6}, 0, 8, 0, {-88, 48, 4}, {-108, 40, 4}, {1, 1}, {24, 6, 15}, {26, -8, 8}, {-70, 14}, {-80, 0}, {-50, 4}}};
 const FPalmStation RiseSide[] = {
-    {.32f, 0, {-50, 2, 21}, {-50, 24}, {-4, 14}, 0, -6, 0, {-78, 48, 4}, {-94, 30, 4}, {1, 1}, {14, -8, 11}, {8, -24, 9}, {-40, 30}, {-60, 20}, {-46, 2}},
-    {.64f, 0, {-38, 0, 37}, {-24, 44}, {0, 12}, 0, -16, 0, {-46, 56, 4}, {-74, 44, 4}, {1, 1}, {-4, 24, 11}, {-26, -34, 10}, {-6, 8}, {-10, 70}, {-34, 0}},
-    {.96f, 0, {-29, 2, 55}, {-8, 38}, {0, 14}, 0, -16, 0, {-6, 34, 56}, {-58, 34, 14}, {0, .6f}, {-4, 16, 9}, {-33, -30, 10}, {0, 0}, {0, 52}, {-27, 0}},
-    {1.26f, 0, {-25, -2, 74}, {0, 26}, {0, 14}, 0, -12, 0, {2, 20, 66}, {-52, 14, 66}, {0, 0}, {-4, 11, 8.5f}, {-34, -21, 9}, {0, 0}, {0, 16}, {-24, 0}},
+    {.32f, 0, {-48, 3, 29}, {-50, 26}, {-4, 14}, 0, -6, 0, {-78, 48, 4}, {-94, 30, 4}, {1, 1}, {8, 2, 11}, {-2, -24, 9}, {-40, 30}, {-50, 30}, {-46, 2}},
+    {.64f, 0, {-37, 1, 50}, {-22, 46}, {0, 12}, 0, -16, 0, {-46, 56, 4}, {-74, 44, 4}, {1, 1}, {-5, 26, 11}, {-28, -21, 10}, {-6, 8}, {-10, 70}, {-34, 0}},
+    {.96f, 0, {-29, 2, 58}, {-8, 38}, {0, 14}, 0, -16, 0, {-6, 34, 56}, {-58, 34, 16}, {0, .6f}, {-4, 16, 9}, {-33, -29, 10}, {0, 0}, {0, 52}, {-27, 0}},
+    {1.26f, 0, {-25, -2, 75}, {0, 26}, {0, 14}, 0, -12, 0, {2, 20, 66}, {-52, 14, 66}, {0, 0}, {-4, 11, 8.5f}, {-34, -21, 9}, {0, 0}, {0, 16}, {-24, 0}},
     {1.54f, 0, {-24, -3, 87}, {0, 9}, {0, 8}, 0, -4, 0, {5, 17, 88}, {-53, 4, 87}, {0, 0}, {-4, 11, 8.5f}, {-34, -20, 8.1f}, {0, 0}, {0, 0}, {-24, 0}},
     {1.8f, 0, {-24, -2, 93}, {0, 0}, {0, 0}, 0, 0, 0, {3, 17, 91}, {-50, 0, 91}, {0, 0}, {-4, 11, 8.5f}, {-34, -20, 8.1f}, {0, 0}, {0, 0}, {-24, 0}}};
 
@@ -111,10 +111,12 @@ void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry)
     const auto Down = Way == EPalmLies::Back ? MakeArrayView(TumbleBack) : Way == EPalmLies::Face ? MakeArrayView(TumbleFace) : MakeArrayView(TumbleSide);
     const auto Up = Way == EPalmLies::Back ? MakeArrayView(RiseBack) : Way == EPalmLies::Face ? MakeArrayView(RiseFace) : MakeArrayView(RiseSide);
     // Who has no time to lie does not even come to rest: the back is down, and he goes on from there.
-    const int32 Count = Lies > 0.f ? Down.Num() : Down.Num() - 1;
     const float Rate = Lies > 0.f ? 1.f : 1.2f;
+    int32 Count = Down.Num();
+    while (Lies <= 0.f && Count > 2 && Down[Count - 1].T > .83f) --Count;
     Add(Way, Down.GetData(), Count, 0.f, Rate);
-    Landed = Down[Down.Num() - 3].T / Rate;
+    Landed = 0.f;
+    for (const FPalmStation& S : Down) if (S.Hard != 0.f) Landed = S.T / Rate;
     if (Lies > 0.f)
     {
         FStop Same = Stops.Last();
@@ -197,7 +199,8 @@ float FPalmTumble::Pose(const FPalmLimbs& L, const FTransform& Stage, float At, 
         // Out over the shoe; on his face the knees are under him.
         Foot.Pole = Body.RotateVector(FVector(Sign * .22, 1., 0.));
         Hand.To = Stage.TransformPosition(S.Hand[I]);
-        Hand.Pole = Body.RotateVector(FVector(Sign * .8, -.62, -.12));
+        // The elbow of the arm he lies on goes up along the head: there is no room for it under him.
+        Hand.Pole = Body.RotateVector(FMath::Lerp(FVector(Sign * .8, -.62, -.12), FVector(0., .3, 1.), FMath::SmoothStep(20., 55., Sign * S.Tip.X)));
         Hand.Much = 1.f;
         Hand.SpinMuch = S.Flat[I];
         // The fingers away from him, the palm down.

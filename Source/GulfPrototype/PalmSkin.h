@@ -30,6 +30,7 @@ struct FPalmSkinBody
     TWeakObjectPtr<USkeletalMesh> Figure;       // the one it was done for
     UPROPERTY(Transient) TArray<FPalmSkinPiece> Pieces;
     bool bDone = false;
+    double SharpUntil = 0.;     // so long its pictures were asked for in full
 };
 
 // One paint, shared by everybody who looks the same there.
@@ -46,8 +47,8 @@ struct FPalmSkinPaint
 };
 
 // People as they look from near: skin that shines where skin does and is as light as skin is, eyes that lie in the shadow of their lids, hair made of hairs, cloth
-// whose weave the light finds. And all of it gets wet in the rain. The figures of the roster stay as they are; everybody gets other paints over their own, made of the
-// figure's own pictures and a few of ours. Everything is done once, behind the black picture of the start or when somebody is made; later only the wetness is sent.
+// whose weave the light finds, dark glasses that throw back the sky. And all of it gets wet in the rain. The figures of the roster stay as they are; everybody gets
+// other paints over their own, made of the figure's own pictures and a few of ours. Everything is done once, behind the black picture of the start or when somebody is made; later only the wetness is sent.
 UCLASS()
 class GULFPROTOTYPE_API UPalmSkin : public UTickableWorldSubsystem
 {
@@ -69,10 +70,11 @@ public:
 
 private:
     struct FRead;
-    enum class EKind : uint8 { None, Skin, Eye, Hair, Cloth };
+    enum class EKind : uint8 { None, Skin, Eye, Hair, Cloth, Glass, Num };
 
     void Ask();
     void Look();
+    void Sharpen();
     void Undo(FPalmSkinBody& Body);
     void Do(FPalmSkinBody& Body);
     UMaterialInstanceDynamic* Paint(const FString& Key, UMaterialInterface* Base, bool& bNew);
@@ -101,5 +103,8 @@ private:
     double Spent = 0., Worst = 0.;
     bool bAsked = false, bReady = false, bOn = false, bSaid = false;
     int32 Done = 0;
-    int32 Kinds[5] = {};
+    int32 Kinds[int32(EKind::Num)] = {};
+    FVector LastEye = FVector::ZeroVector;
+    double NextSharp = 0.;     // by the clock of the game, as the loading of pictures goes
+    int32 Sharpened = 0;
 };

@@ -303,7 +303,7 @@ void UPalmTyres::Draw(float Dark)
         const double Size = B.Size * (1. + B.Grows * FMath::Sqrt(B.Age)) * .01;
         const FVector To = (Eye - B.At).GetSafeNormal();
         const bool bHaze = B.Look == FPalmTyreWater::Haze, bFoam = B.Look == FPalmTyreWater::Foam;
-        const float Comes = bFoam ? 1.f - B.Age * B.Age : bHaze ? FMath::Min(1.f, B.Age * 7.f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .35f + B.Age * 9.f) * FMath::Min(1.f, (1.f - B.Age) * 3.2f);
+        const float Comes = bFoam ? 1.f - B.Age * B.Age : bHaze ? 1.2f * FMath::Min(1.f, B.Age * 3.2f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .35f + B.Age * 9.f) * FMath::Min(1.f, (1.f - B.Age) * 3.2f);
         // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
         const float Room = float(FVector::Dist(Eye, B.At)), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(90.f, 400.f, Room), Is = B.Thick * Comes * Clear;
         if (Is < .012f) { At[I] = FTransform(FQuat::Identity, B.At, FVector(.001)); continue; }        // nobody sees it, and it would still cost its place on the screen
@@ -323,7 +323,7 @@ void UPalmTyres::Draw(float Dark)
         At[I] = FTransform(Lies, B.At, Wide);
         Rest = B.At;
         // The lamps of the car light it only as long as it is close by. How much of its light is red goes along in fifteenths, in front of the point of the seed.
-        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) : 0.f, Glows = Shines * (bHaze || bFoam ? .5f : 1.f) + FMath::Abs(Lamp);
+        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) * (bHaze ? .5f : 1.f) : 0.f, Glows = Shines * (bHaze || bFoam ? .5f : 1.f) + FMath::Abs(Lamp);
         const float Seed = B.Seed + (Lamp < 0.f ? FMath::RoundToFloat(-15.f * Lamp / Glows) : 0.f);
         const float Data[4] = { Is, Glows, Seed, 32.f + (bFoam ? 1.5f + 5.4f * B.Age : B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f) - Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);

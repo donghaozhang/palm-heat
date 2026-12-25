@@ -58,6 +58,7 @@ struct FSite
     void Steps(double X, double Y, double Turn);
     void Skip(double X, double Y, double Turn);
     void Booth(double X, double Y);
+    void Stand(double X, double Y);
     void Crate(double X, double Y, double Z, double Turn, double Half);
     void Pickets(double S0, double S1, double D);
     void Bed(double X, double Y, double Turn, int32 Kind);
@@ -704,6 +705,75 @@ void FSite::Booth(double X, double Y)
     Move(Was);
 }
 
+// Somebody sells ice cream; what he sells stands on the roof, as tall as a man.
+void FSite::Stand(double X, double Y)
+{
+    const FVector Was = Origin;
+    Move(FVector(X, Y, Ground));
+    constexpr double W = 135., D = 80., Roof = 219.;
+    const FPalmYardInk White = Of(E::Plastic, Chalk, .5f), Pink = Of(E::Plastic, Rose), Iron = Of(E::Metal, Steel);
+    L.Box(FVector(0., 0., 4.), FVector(W + 8., D + 8., 8.), Of(E::Plaster, Stone, .7f), 1.5);
+    L.Box(FVector(0., 0., 58.), FVector(W, D, 47.), Of(E::Enamel, Rose, .7f), 3.);
+    for (int32 I = 0; I < 7; ++I) L.Box(FVector(-114. + 38. * I, -D - .6, 57.), FVector(8., 1.4, 41.), White, .4);
+    L.Box(FVector(0., -12., 108.), FVector(W + 9., D + 20., 3.), White, 1.2);
+    L.Box(FVector(0., D - 4., 160.), FVector(W, 4., 50.), Pink, 1.);
+    for (const double Sx : {-1., 1.})
+    {
+        L.Box(FVector((W - 4.) * Sx, 26., 160.), FVector(4., D - 28., 50.), Pink, 1.);
+        L.Box(FVector((W - 4.) * Sx, -D + 4., 160.), FVector(4., 4., 50.), White, 1.);
+    }
+    L.Box(FVector(0., 0., Roof - 5.), FVector(W + 9., D + 9., 5.), White, 1.5);
+    F.Box(FVector(0., 0., Roof - 11.), FVector(70., 5., 1.5), Of(E::Lamp, 0xFFE9C4), .4);
+    // The machine, its two taps, and what goes on top.
+    L.Box(FVector(48., 22., 137.), FVector(34., 25., 26.), Iron, 2.);
+    for (const double At : {34., 62.}) { F.Pipe(FVector(At, -4., 134.), FVector(At, -4., 121.), 3., 2., 8, Of(E::Plastic, Soot)); F.Box(FVector(At, -8., 142.), FVector(2., 6., 2.), Of(E::Plastic, Coral), .6); }
+    const uint32 Jars[] = {0xD8435A, 0xF0A23C, 0x6B4028, 0x8CC95F, 0xF5E3B0};
+    for (int32 I = 0; I < 5; ++I)
+    {
+        const FVector2D Jar[] = {{6.5, 0.}, {7., 1.}, {7., 15.}, {5.5, 17.}, {5.5, 19.}, {0., 19.}};
+        F.Lathe(FVector(-104. + 21. * I, -34., 111.), Jar, 12, Of(E::Plastic, Jars[I]));
+    }
+    // The awning in stripes, its hem cut in tongues.
+    constexpr int32 Stripes = 13;
+    for (int32 I = 0; I < Stripes; ++I)
+    {
+        const auto Edge = [](double T, double Down) { return FVector(FMath::Lerp(-W - 9., W + 9., T / Stripes), -D - 9. - 78. * Down, Roof - 5. - 38. * Down - 5. * Down * (1. - Down)); };
+        const FPalmYardInk Its = Of(E::Cloth, I % 2 ? Chalk : Coral);
+        for (int32 K = 0; K < 3; ++K) L.Sheet(Edge(I, K / 3.), Edge(I + 1, K / 3.), Edge(I + 1, (K + 1) / 3.), Edge(I, (K + 1) / 3.), Its);
+        const FVector A = Edge(I, 1.), B = Edge(I + 1, 1.), Low(0., 0., -9.), Tip(0., -1., -15.);
+        L.Sheet(A, B, B + Low, A + Low, Its);
+        L.Sheet(A + Low, B + Low, FMath::Lerp(A, B, .72) + Tip, FMath::Lerp(A, B, .28) + Tip, Its);
+    }
+    for (const double Sx : {-1., 1.}) L.Pipe(FVector(W * Sx, -D - 86., Roof - 43.), FVector(W * Sx, -D - 1., 150.), 1.3, 1.3, 6, Iron, false);
+    L.Box(FVector(0., -D - 4., Roof + 19.), FVector(112., 3., 19.), Of(E::Enamel, Teal), 1.5);
+    L.Box(FVector(0., -D - 7.4, Roof + 19.), FVector(107., .8, 14.5), Of(E::Plastic, Cream), .3);
+    Word("ICE CREAM", FVector(0., -D - 10., Roof + 19.), FVector(-Lot.Hand, 0., 0.), FVector(0., 0., 1.), 16., 18., 1.4, Of(E::Lamp, 0xE5304E));
+    // The cone, a lattice baked into it, three scoops and a cherry.
+    const FVector Foot(0., 14., Roof);
+    const FVector2D Cone[] = {{17., 0.}, {17., 4.}, {7., 5.}, {8., 14.}, {33., 96.}, {37., 98.}, {38., 108.}, {35., 110.}, {0., 110.}};
+    L.Lathe(Foot, Cone, 22, Of(E::Plaster, 0xDDA35C));
+    for (int32 I = 0; I < 16; ++I)
+    {
+        TArray<FVector> Rib;
+        for (int32 K = 0; K <= 7; ++K) { const double T = K / 7., A = UE_DOUBLE_TWO_PI * (I / 2) / 8. + (I % 2 ? 1.5 : -1.5) * T, R = FMath::Lerp(8.2, 33., T); Rib.Add(Foot + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 14. + 82. * T)); }
+        F.Tube(Rib, 1.1, 4, Of(E::Plaster, 0xB97A3A));
+    }
+    L.Ball(Foot + FVector(-19., -4., 127.), FVector(31., 31., 29.), 18, 11, Of(E::Plastic, 0xF48FB1));
+    L.Ball(Foot + FVector(19., 4., 128.), FVector(31., 31., 29.), 18, 11, Of(E::Plastic, 0x9FE0C8));
+    L.Ball(Foot + FVector(0., -2., 164.), FVector(29., 29., 27.), 18, 11, Of(E::Plastic, 0xFFF0C9));
+    L.Ball(Foot + FVector(2., -4., 194.), FVector(7.5, 7.5, 7.5), 12, 8, Of(E::Plastic, 0xCF1F35));
+    const FVector Stem[] = {Foot + FVector(2., -4., 200.), Foot + FVector(4., -4., 208.), Foot + FVector(10., -4., 214.)};
+    L.Tube(Stem, .9, 5, Of(E::Wood, 0x5B7A35));
+    for (const double At : {-70., 5.})
+    {
+        const FVector2D Stool[] = {{17., 0.}, {17., 2.}, {3., 4.}, {2.6, 62.}, {16., 64.}, {18., 67.}, {17., 71.}, {0., 72.}};
+        L.Lathe(FVector(At, -D - 58., 0.), Stool, 16, Of(E::Plastic, Coral, .3f));
+        Solid(FVector(At, -D - 58., 36.), FVector(14., 14., 36.));
+    }
+    Solid(FVector(0., 0., 112.), FVector(W + 8., D + 9., 112.));
+    Move(Was);
+}
+
 void FSite::Crate(double X, double Y, double Z, double Turn, double Half)
 {
     const FVector Was = Origin;
@@ -1148,6 +1218,8 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             Site.Plant((In1 + Out0) * .5 - 210., 150., Ground + 34., 430., true);
             Site.Plant((In1 + Out0) * .5 + 230., 150., Ground + 34., 520., true);
             Site.Booth(S0 + 190., 330.);
+            Site.Stand(S1 - 235., 330.);
+            Site.Bin(S1 - 440., 300., Coral);
             Site.Skip(S0 + 200., Lot.Deep(S0 + 200.) - 130., -15.);
             Site.Crate(S0 + 470., Lot.Deep(S0 + 470.) - 70., Ground, 20., 27.);
             Site.Crate(S0 + 535., Lot.Deep(S0 + 535.) - 76., Ground, -8., 24.);

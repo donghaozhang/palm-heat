@@ -1009,6 +1009,12 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
             const FVector Shoulder = U0.GetLocation();
             FVector PalmAt = Shoulder + B.F * 38. - B.U * 6. - OutDir * 3., PalmN = -B.F;
             if (G.bWalker) PalmAt = Shoulder + B.F * 25. - B.U * 9. - OutDir * 9.;
+            if (G.bWalker && G.WalkerArm > 0.f)
+            {
+                const double Wipe = FMath::SmoothStep(0., .30, double(FMath::Max(T, 0.f)));
+                PalmAt = Shoulder + B.F * FMath::Lerp(35., 14., Wipe) - B.U * FMath::Lerp(5., 15., Wipe) + OutDir * FMath::Lerp(-6., 25., Wipe);
+                PalmN = -(B.F * (1. - Wipe) + OutDir * Wipe).GetSafeNormal();
+            }
             if (G.bMeetPalm[Side])
             {
                 PalmAt = MeshToWorld.InverseTransformPosition(G.MeetPalm[Side]);

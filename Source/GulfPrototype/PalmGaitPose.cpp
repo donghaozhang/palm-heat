@@ -14,9 +14,11 @@ namespace
 {
 // The lean. Degrees, cm/s2, seconds.
 constexpr float LeanMost = 17.f, LeanAt = 260.f, LeanQuiet = 40.f;      // as far as he leans, how soon, and what is no change of pace yet
-constexpr float LeanForward = .4f, LeanAcross = .85f, LeanAcrossFast = .25f;        // the clips of a start lean by themselves, and the sprint has a bank of its own
+constexpr float LeanForward = .55f, LeanAcross = .85f, LeanAcrossFast = .25f;        // the clips of a start lean by themselves, and the sprint has a bank of its own
 constexpr float LeanSlow = .3f, LeanSlowFrom = 15.f, LeanSlowTo = 190.f; // who has nearly come to a stop is nearly upright again: this share of it, and the speeds between
 constexpr float LeanFastFrom = 290.f, LeanFastTo = 420.f;               // cm/s
+constexpr float LeanRuns = 6.f, LeanRunsFrom = 430.f, LeanRunsFull = 640.f;                // degrees forward for as long as he sprints
+constexpr float WhirlFrom = 150.f, WhirlFull = 420.f, WhirlSlow = 140.f, WhirlFast = 330.f, WhirlDown = 8.f, WhirlLeans = .3f;      // deg/s, cm/s: he turns round at a run, goes down for it, and leans further
 constexpr float LeanSpring = 12.f, LeanDamp = .58f;                     // it swings a little past upright when he has come to a stop
 constexpr float LeanBackAll = 19.f, LeanForeAll = 31.f;                 // with what the clip has itself
 constexpr float LeanLegs = .40f, LeanHip = .45f;                        // shares: the whole man over his shoes, and the pelvis. The spine has the rest
@@ -32,7 +34,7 @@ constexpr float FreeGoes = 240.f, FreeAfter = .05f;                     // or th
 constexpr float GoesPerSpeed = .3f;                                     // of both: a clip that has not come down to his pace yet pulls its shoes along
 constexpr float KeepMost = 22.f, TurnMost = 42.f;
 constexpr float KeepFades = .07f, TurnFades = .09f, KeepLift = .3f, KeepLiftMost = 4.f;       // on its way back to the clip it comes off the ground
-constexpr float StepFrom = 5.5f, StepTurn = 13.f, StepAfter = .30f, StepTakes = .30f, StepLift = 4.2f;
+constexpr float StepFrom = 5.5f, StepTurn = 13.f, StepAfter = .12f, StepTakes = .26f, StepLift = 4.2f;
 constexpr float ReachMost = 11.f, ReachShare = .99f;
 
 float GaitEase(float Dt, float Seconds) { return 1.f - FMath::Exp(-Dt / Seconds); }
@@ -56,7 +58,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     Grip = FMath::Clamp(Grip + (bFeet && bPlant ? Dt / .08f : -Dt / .10f), 0.f, 1.f);
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
-        Amount = Grip = Step = Stood = Swing = 0.f;
+        Amount = Grip = Step = Stood = Swing = Whirl = Pace = 0.f;
         Lean = LeanRate = FVector2D::ZeroVector;
         Change = FVector::ZeroVector;
         bHas = bStill = false;
@@ -99,6 +101,11 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     if (bAtThing) Change = FVector::ZeroVector;
     Change += (Jerk - Change) * GaitEase(Dt, .055f);
     Last = Now;
+    const float Yaw = float(Owner->GetActorRotation().Yaw), Rate = bHas && Dt > .001f ? FMath::Abs(FMath::FindDeltaAngleDegrees(YawWas, Yaw)) / Dt : 0.f;
+    YawWas = Yaw;
+    Pace = FMath::Max(Speed, Pace - 700.f * Dt);        // he has nearly stopped when he comes round: what counts is how he came
+    const float Whirls = FMath::SmoothStep(WhirlFrom, WhirlFull, Rate) * FMath::SmoothStep(WhirlSlow, WhirlFast, Pace);
+    Whirl += (Whirls - Whirl) * GaitEase(Dt, Whirls > Whirl ? .05f : .17f);
     bHas = true;
 
     const FVector Fore = Owner->GetActorForwardVector().GetSafeNormal2D();
@@ -111,7 +118,8 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     const float Sets = FMath::Clamp(float(Along) / 500.f, 0.f, 1.f) * (1.f - Fast);
     Swing += ((Along > -300. && !bAtThing ? Jogs * SwingJog + Sets * SwingSets : 0.f) - Swing) * GaitEase(Dt, .16f);
     const float Size = FMath::Max(0.f, float(Pull.Size()) - LeanQuiet);
-    const FVector Way = Pull.GetSafeNormal() * double(LeanMost * (1.f - FMath::Exp(-Size / LeanAt)) * FMath::Clamp(Share, 0.f, 1.f));
+    const float Runs = Along > -300. && !bAtThing ? LeanRuns * FMath::SmoothStep(LeanRunsFrom, LeanRunsFull, Speed) : 0.f;
+    const FVector Way = (Pull.GetSafeNormal() * double(LeanMost * (1.f - FMath::Exp(-Size / LeanAt)) * (1.f + WhirlLeans * Whirl)) + Fore * double(Runs)) * double(FMath::Clamp(Share, 0.f, 1.f));
     const FVector2D Goal(Way.X, Way.Y);
     float Left = FMath::Min(Dt, .1f);
     while (Left > 1.e-4f)
@@ -192,7 +200,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
     const double High = FMath::Max(40., HipWas.GetLocation().Z);
     FTransform HipNow = HipWas;
     HipNow.SetRotation((ByHip * HipWas.GetRotation()).GetNormalized());
-    HipNow.AddToTranslation(Way * (High * FMath::Sin(Turned * LeanLegs)) - FVector(0., 0., Angle / 14. * FMath::Lerp(double(GiveElse), double(GiveBack), FMath::Max(0., -Way.Y))));
+    HipNow.AddToTranslation(Way * (High * FMath::Sin(Turned * LeanLegs)) - FVector(0., 0., Angle / 14. * FMath::Lerp(double(GiveElse), double(GiveBack), FMath::Max(0., -Way.Y)) + double(WhirlDown * Whirl * Amount)));
 
     // ---- the shoes
     FTransform Upper[2], Knee[2], Ankle[2];

@@ -90,10 +90,38 @@ struct FHand
 
     enum ERip { Whole, Below, Above, CornerLow, CornerHigh };
 
+    /** Nobody glues paper behind a pipe or a box: it goes on where the wall is free nearest to that, a little higher over a grille, or not at all. */
+    bool Aside(float& R, float& U, const FVector2f& Half) const
+    {
+        const auto Box = [&Half](float X, float Y) { return FPalmWallBox{X - Half.X, Y - Half.Y, X + Half.X, Y + Half.Y}; };
+        const auto Is0 = [&](float X, float Y) { return !On.Front.ContainsByPredicate([Its = Box(X, Y)](const FPalmWallBox& No) { return Its.Meets(No, 1.5f); }); };
+        if (Is0(R, U)) return true;
+        float Low = U - Half.Y;
+        for (const FPalmWallBox& No : On.Front) if (No.U1 < 62.f && No.U1 + 2.f > Low && No.R0 < R + 300.f && No.R1 > R - 300.f) Low = No.U1 + 2.f;
+        const float High = Low + Half.Y, Was = R;
+        float Best = 300.f, To = U;
+        const auto Try = [&](float X, float Y)
+        {
+            const float Far = FMath::Abs(X - Was) + (Y - U);
+            if (Far >= Best || !Is0(X, Y) || !Free(Box(X, Y)) || (Far > Half.X * .6f && Deep(Box(X, Y)) > 0)) return;
+            Best = Far;
+            R = X;
+            To = Y;
+        };
+        for (const float Y : {U, High})
+        {
+            if (Y - U > 26.f) break;
+            Try(Was, Y);
+            for (const FPalmWallBox& No : On.Front) { Try(No.R0 - Half.X - 2.f, Y); Try(No.R1 + Half.X + 2.f, Y); }
+        }
+        U = To;
+        return Best < 300.f;
+    }
     /** Old: how long it has hung there, from 0 to 1. False when there is no room. */
     bool Bill(EPalmWall Kind, int32 Index, float R, float U, float Scale, float Turn, float Old, ERip Rip, bool bCurl)
     {
         const FVector2f Size = PalmWallArt::Size(Kind, Index) * Scale;
+        if (On.Front.Num() && !Aside(R, U, FVector2f(Size.X * .5f + Size.Y * .5f * FMath::Abs(Turn), Size.Y * .5f + Size.X * .5f * FMath::Abs(Turn)))) { ++Is.Left; return false; }
         const FSheet Of = Sheet(Kind, Index, FVector2f(R, U), Size * .5f, Turn);
         const FPalmWallBox Box = Around(Of);
         if (!Free(Box)) { ++Is.Left; return false; }
@@ -665,6 +693,7 @@ FIntVector FPalmWallPlan::Faults(const FPalmWallStretch& On) const
         for (const FPalmWallBox& Each : *All)
         {
             for (const FPalmWallBox& No : On.Not) if (Each.Meets(No)) { ++Bad.Y; break; }
+            if (All == &Sheets) for (const FPalmWallBox& No : On.Front) if (Each.Meets(No, -3.f)) { ++Bad.Y; break; }
             Bad.Z += Each.R0 < 0.f || Each.R1 > On.Long || Each.U0 < -1.f || Each.U1 > On.High;
         }
     return Bad;

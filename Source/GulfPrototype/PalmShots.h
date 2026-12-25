@@ -61,6 +61,7 @@ struct FSubject
     TWeakObjectPtr<const AActor> With;      // whom he has to do with just now, or the car he gets into
     FVector Mate = FVector::ZeroVector;     // the heart of that one
     bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
+    bool bSetsOff = false;                  // he has just sat down in his car, and has not got away yet
     float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him
     FVector Hunter = FVector::ZeroVector;   // the nearest of those who are after him; zero: none of them is near
     FVector Meets = FVector::ZeroVector;    // where he is about to run into something and cannot help it any more; zero: he is not
@@ -91,6 +92,7 @@ struct FBefore
     int32 Place = 0;                        // so many pictures this scene has had
     double Whole = 100.;                    // seconds since the whole place was to be seen
     bool bReacts = false;                   // something has happened: his face is next
+    int32 Backs = 0;                        // so many of the last ones in a row have shown him from behind
     int32 Cuts = 0, UsedAt[int32(EKind::Count)] = {};       // so many so far, and which of them was the last of each kind
 };
 
@@ -117,6 +119,8 @@ struct FPlan
 bool IsHeavy();
 /** palm.Shots.Leaves: a camera high up keeps out of the crowns along the pavement. */
 bool Leaves();
+/** palm.Shots.Beats: what a chase is told with. */
+bool Beats();
 /** The pictures that suit him now, in no order. Why: what has just changed (turn, stop, go), or nothing. */
 void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, const TCHAR* Why, double Lead, EKind Only = EKind::Count);
 /** Tries them out with at most so many rays. True: it has done. */
@@ -163,6 +167,7 @@ private:
     double Behind = 0., Before = 0., Crowd = 0., Gliding = 0., More = 0.;
     double Sunk = 0.;                       // seconds in which a low wall has hidden his wheels
     double AboutFace = 0.;                  // seconds since he has turned his back on it
+    double Lost = 0.;                       // seconds since he has gone out of the picture
     double Leafy = 0.;                      // seconds in which a crown right before the lens has had much of the picture
     int32 Blocked = 0;                      // so many looks ahead in a row found something between
     uint32 Close = 0;                       // the points of the picture with something right before the lens

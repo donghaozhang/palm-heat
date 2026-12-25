@@ -13,6 +13,7 @@
 #include "PalmPuffs.h"
 #include "PalmSound.h"
 #include "PalmSquad.h"
+#include "PalmText.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
@@ -280,7 +281,8 @@ void HeliAway(FPoliceHeli& H)
 
 void HeliSays(FPoliceHeli& H, AGulfCharacter& Hero, const TCHAR* Words, double Now)
 {
-    if (Now < H.SaidAt + 12.) return;
+    // In Chinese only what the table of words has.
+    if (Now < H.SaidAt + 12. || (PalmText::Chinese() && PalmText::T(Words) == Words)) return;
     H.SaidAt = Now;
     Hero.Feedback(Words, 2.4f);
 }

@@ -198,8 +198,8 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     AimZ = ToZ + Tune.Props * (Tune.HalfBase * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Nods), 9.f))) + Tune.HalfTrack * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Leans), 9.f))));
 
     // What is more than the tyres could ever do is a blow. It stops the car low down at its bumper and the weight above goes on: so it turns over its front wheels, and the tail is thrown up.
-    // What swings slowly goes on for long and gets less of it: a bus that runs into something does not kick up its tail.
-    const float Takes = FMath::Square(FMath::Min(1.f, Tune.NodHz / 1.35f)), BlowAlong = (Along - PushAlong * G) * Dt, BlowAcross = (Across - PushAcross * G) * Dt;
+    // What swings slowly goes on for long and gets less of it: a bus that runs into something does not kick up its tail as a small car does.
+    const float Takes = FMath::Max(.45f, FMath::Square(FMath::Min(1.f, Tune.NodHz / 1.35f))), BlowAlong = (Along - PushAlong * G) * Dt, BlowAcross = (Across - PushAcross * G) * Dt;
     const float Nodded = PalmRideSpring::Knock(NodRate, Takes * BlowAlong * .012f * Tune.Dive, 66.f), Leant = PalmRideSpring::Knock(LeanRate, -Takes * BlowAcross * .007f * Tune.Lean, 40.f);
     Rise += FMath::DegreesToRadians(Nodded * Tune.HalfBase + Leant * Tune.HalfTrack);
     Shock = FMath::Min(1.f, FMath::Max(0.f, Shock - Dt / 2.4f) + (FMath::Abs(BlowAlong) + FMath::Abs(BlowAcross)) / 400.f);

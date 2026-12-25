@@ -30,6 +30,8 @@ struct FPalmHouseWall
     double Skin(double R, double U) const;
     /** The same for a stretch of it: as far back as any of it is. */
     double Skin(double R0, double R1, double U) const;
+    /** How high it goes there. A wing may be lower than High; 0 where there is no wall, as in a court between two wings. */
+    double Top(double R) const;
 };
 
 struct FPalmHouseShape

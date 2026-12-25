@@ -21,7 +21,7 @@ struct FPalmSkid
     /** Once a frame for a wheel that slides. Ground: where it touches the road. Slip: 0 to 1. Smokes: how much of the thick smoke it makes for all that, 0 to 1; the rubber it leaves is the same. */
     static void Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes = 1.f);
 
-    /** Is it sand that this wheel stands on? One ray, so not at every frame. */
+    /** Is it sand that this wheel stands on? All bare land counts as sand here, a lawn too. One ray, so not at every frame. */
     static bool IsSand(const APawn& Car, const FVector& Ground);
 
     /** Once a frame for a wheel that rolls over sand. Much: 0 to 1. */

@@ -68,6 +68,18 @@ void FPalmLimbs::Find(TConstArrayView<FName> Names, TConstArrayView<int32> Paren
     Whole.SetNum(Names.Num());
     for (int32 I = 0; I < Names.Num(); ++I) Whole[I] = Parent[I] >= 0 && Parent[I] < I ? Stands[I] * Whole[Parent[I]] : Stands[I];
     for (int32 I = 0; I < 2; ++I) Front[I] = Whole[At[ThighL + I]].GetRotation().UnrotateVector(FVector::YAxisVector);
+    static const FName Knuckles[2][3] = {{TEXT("middle_01_l"), TEXT("index_01_l"), TEXT("pinky_01_l")}, {TEXT("middle_01_r"), TEXT("index_01_r"), TEXT("pinky_01_r")}};
+    for (int32 I = 0; I < 2; ++I)
+    {
+        int32 K[3];
+        for (int32 J = 0; J < 3; ++J) K[J] = Names.IndexOfByKey(Knuckles[I][J]);
+        const FTransform& Hand = Whole[At[HandL + I]];
+        const bool bAll = K[0] != INDEX_NONE && K[1] != INDEX_NONE && K[2] != INDEX_NONE;
+        const FVector Along = bAll ? (Whole[K[0]].GetLocation() - Hand.GetLocation()).GetSafeNormal() : (Hand.GetLocation() - Whole[At[LowerL + I]].GetLocation()).GetSafeNormal();
+        const FVector Out = bAll ? FVector::CrossProduct(Along, Whole[K[1]].GetLocation() - Whole[K[2]].GetLocation()).GetSafeNormal() * (I ? 1. : -1.) : FVector(I ? .66 : -.66, 0., -.75).GetSafeNormal();
+        Fingers[I] = Hand.GetRotation().UnrotateVector(Along);
+        Palm[I] = Hand.GetRotation().UnrotateVector(Out);
+    }
     Leg = FVector::Dist(Whole[At[ThighL]].GetLocation(), Whole[At[CalfL]].GetLocation()) + FVector::Dist(Whole[At[CalfL]].GetLocation(), Whole[At[FootL]].GetLocation());
 }
 
@@ -129,6 +141,26 @@ void FPalmPoseChange::Apply(const FPalmLimbs& L, TArray<FTransform>& Space) cons
             }
         }
         Space[I] = T;
+    }
+}
+
+void PalmBlendPose(const FPalmLimbs& L, const TArray<FTransform>& From, TArray<FTransform>& To, float Much)
+{
+    const int32 Num = FMath::Min3(From.Num(), To.Num(), L.Parent.Num());
+    if (Much >= 1.f) return;
+    TArray<FTransform, TInlineAllocator<200>> Goes;
+    Goes.Append(To.GetData(), Num);
+    for (int32 I = 0; I < Num; ++I)
+    {
+        const int32 P = L.Parent[I];
+        if (P < 0) continue;
+        const bool bHip = L.Is[I] == FPalmLimbs::Hip;
+        FTransform A = bHip ? From[I] : From[I].GetRelativeTransform(From[P]);
+        const FTransform B = bHip ? Goes[I] : Goes[I].GetRelativeTransform(Goes[P]);
+        A.SetLocation(FMath::Lerp(A.GetLocation(), B.GetLocation(), double(Much)));
+        A.SetRotation(FQuat::Slerp(A.GetRotation(), B.GetRotation(), Much).GetNormalized());
+        A.SetScale3D(B.GetScale3D());
+        To[I] = bHip ? A : A * To[P];
     }
 }
 

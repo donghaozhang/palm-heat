@@ -49,8 +49,10 @@ TAutoConsoleVariable<int32> CVarPalmSkinFine(TEXT("palm.Skin.Fine"), 1,
 TAutoConsoleVariable<int32> CVarPalmSkinHair(TEXT("palm.Skin.Hair"), 1,
     TEXT("With palm.Skin.Fine: 1 = hair is lit as any other thing, but with soft edges, 2 = as hair, 0 = with the figure's own paint. At once."));
 
-TAutoConsoleVariable<int32> CVarPalmSkinBrow(TEXT("palm.Skin.Brow"), 1,
-    TEXT("With palm.Skin.Fine, close to the lens: 1 = brows of single hairs, thinner to the ends, with skin between the two, and not the same on everybody. 0 = as closed as before, right across the nose. At once."));
+TAutoConsoleVariable<int32> CVarPalmSkinClose(TEXT("palm.Skin.Close"), 15,
+    TEXT("With palm.Skin.Fine, close to the lens, added up: 1 = brows of single hairs with skin between the two, not the same on everybody, 2 = eyes with a bowl behind the clear front, a wet rim and red corners, 4 = short hairs where the hair, the shaved sides and the beard end, 8 = red light through the ears, less grease at night. 0 = as before them. At once."));
+TAutoConsoleVariable<int32> CVarPalmSkinLeather(TEXT("palm.Skin.Leather"), 1,
+    TEXT("With palm.Skin.Fine: 1 = town shoes are of leather, and leather and smooth shells crease like cloth. 0 = the shoes are of the stuff of the trousers over them. At once."));
 
 constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
@@ -453,6 +455,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
     Body.Beard = Body.bWoman ? 0.f : Jaws[(Who >> 8) % UE_ARRAY_COUNT(Jaws)];
     Body.Brow = FLinearColor(.020f, .014f, .010f);
     Body.Arch = (Who >> 13) % PalmArches;
+    Body.Crop = FLinearColor(.028f, .021f, .016f, .55f);        // whose head is bare has shaved it, and not today
     Body.Short = PalmPlaceOf(*Mesh, PalmChin) == INDEX_NONE ? 1.f : .3f;
     Body.Lashes = PlainLash ? PalmPlaceOf(*Mesh, PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lashes) : INDEX_NONE;
     Body.Teeth = FineMouth && FineFace ? PalmPlaceOf(*Mesh, PalmTeeth) : INDEX_NONE;
@@ -470,6 +473,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             const int32 Folk = PalmSkinNamed(Name).Folk;
             Eye = Folk < 2 ? int32(Who >> 4) & 1 : Light[(Who >> 4) % UE_ARRAY_COUNT(Light)];
             if (Folk == 3) Body.Brow = FLinearColor(.150f, .140f, .130f);       // the old are grey
+            if (Folk == 3) Body.Crop = FLinearColor(.150f, .140f, .130f, .35f);
             if (Folk == 0) Body.Short = FMath::Min(Body.Short, .35f);           // on dark skin they would be blacker than the beard, and its edge a bright line
             break;
         }
@@ -549,6 +553,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 if (!(Parts & 4) || !Cover[Hair] || !Shade[Hair] || !Slope) break;
                 Key = FString::Printf(TEXT("H|%d|%s|%s"), Hair, *Named->GetPathName(), *Tint.ToFColor(true).ToHex());
                 if (Hair == PalmPaint::HairBeard) Body.Beard = .8f;         // what is under it and round it
+                else Body.Crop = FLinearColor(FMath::Clamp(Tint.R * .42f, .010f, .11f), FMath::Clamp(Tint.G * .40f, .008f, .085f), FMath::Clamp(Tint.B * .38f, .006f, .06f), Body.bWoman ? .60f : Hair == PalmPaint::HairFull || Hair == PalmPaint::HairTail ? .80f : 1.f);
                 const float Thin = .42f / FMath::Max(1.f, 2.8f * FMath::Max3(Tint.R, Tint.G, Tint.B));      // brows are darker than the hair, those of the fair most of all
                 Body.Brow = FLinearColor(FMath::Clamp(Tint.R * Thin, .007f, .16f), FMath::Clamp(Tint.G * Thin, .005f, .15f), FMath::Clamp(Tint.B * Thin, .004f, .14f));
                 const int32 How = bFine ? CVarPalmSkinHair.GetValueOnGameThread() : 0;
@@ -565,6 +570,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Colour.A = 1.f;
                 if (Lit && Hair == PalmPaint::HairBeard)
                 {
+                    if (CVarPalmSkinClose.GetValueOnGameThread() & 4) Ours->SetScalarParameterValue(TEXT("Thin"), .9f);        // to its edge there are fewer and fewer
                     Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);        // it goes with the chin when he speaks
                     Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
                 }
@@ -604,7 +610,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = bFine ? FLinearColor(1.15f, 1.19f, 1.23f) : FLinearColor(1.35f, 1.40f, 1.45f); }
                 // The black wool gave back half a part in a hundred: in the dark it was a hole in the picture, and no light behind him found an edge on it. Real wool gives back three, but beside
                 // his white shirt in the sun that was a pair of grey slacks. In between it is black by day and has a crease and an edge at night.
-                const bool bShoe = PalmShoeAt(*Mesh, Slot), bWool = bFine && !bShoe && Name.Contains(TEXT("pants_classic"));
+                const bool bHides = CVarPalmSkinLeather.GetValueOnGameThread() != 0, bShoe = bHides && PalmShoeAt(*Mesh, Slot), bWool = bFine && !bShoe && Name.Contains(TEXT("pants_classic"));
                 if (bWool) Tint *= 1.6f;
                 if (!Colour || !Normal || !Surface) break;
                 Key = FString::Printf(TEXT("C|%s|%s|%.3f,%.3f,%.3f"), *Named->GetPathName(), *Colour->GetName(), Tint.R, Tint.G, Tint.B);
@@ -612,7 +618,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 while (*Stuff->Word && !Name.Contains(Stuff->Word)) ++Stuff;
                 if (bShoe) { Stuff = &PalmShoeKind; Key += TEXT("|shoe"); }
                 // All but shoes creases near the lens (UPalmClothFolds), and that is in the fine paint: leather and smooth shells hang on it too, only without any down.
-                const bool bWoven = FineCloth && !bShoe && !Name.Contains(TEXT("boots")) && !Name.Contains(TEXT("sneakers")) && !Name.Contains(TEXT("snikers"));
+                const bool bWoven = FineCloth && (bHides ? !bShoe && !Name.Contains(TEXT("boots")) && !Name.Contains(TEXT("sneakers")) && !Name.Contains(TEXT("snikers")) : Stuff->Fuzz > 0.f);
                 Ours = Paint(Key, bWoven ? FineCloth.Get() : ClothBase.Get(), bNew);
                 if (!Ours || !bNew) break;
                 if (bWoven)
@@ -719,11 +725,12 @@ bool UPalmSkin::IsWarm(const FPalmSkinBody& Body)
 UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const FPalmSkinPiece& Piece)
 {
     bool bNew = false;
+    const int32 Close = CVarPalmSkinClose.GetValueOnGameThread();
     if (Piece.Place == 1)
     {
         const int32* const From = ByKey.Find(Piece.Key);
         if (!FineFace || !FineSkin || !From) return nullptr;
-        const FString Key = FString::Printf(TEXT("F|%s|%d|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f));
+        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 12, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch : 0);
         UMaterialInstanceDynamic* const Made = Paint(Key, FineFace, bNew);
         if (!Made || !bNew) return Made;
         for (const TCHAR* const Name : { TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM") }) Made->SetTextureParameterValue(Name, PalmPictureOf(Piece.Ours, Name));
@@ -732,18 +739,45 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard > .7f ? Body.Short : 0.f);        // a full beard does not begin at a line: round it stand short hairs
         Made->SetScalarParameterValue(TEXT("Grease"), Body.bWoman ? .60f : .80f);
         PalmGiveEyes(*Made, Body.bWoman);
+        if (Close & 4)
+        {
+            // Who has no beard has not shaved this morning, some of them. On dark skin one sees less of it.
+            if (Body.Beard <= .7f && Body.Beard > .2f) Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard * (Body.Short < .5f ? .5f : .85f));
+            Made->SetScalarParameterValue(TEXT("Reach"), Body.bWoman ? 0.f : Body.Beard > .7f ? 1.8f : 1.2f);
+            Made->SetVectorParameterValue(TEXT("Crop"), Body.Crop);
+            // Where it begins in front, over how much it comes up, how high at the sides it is full, and the whiskers: all a little different from head to head.
+            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(.1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(.18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
+        }
         const FPalmSkinPaint Like = Paints[*From];
         Keep(Key, Made, Like.Rough, Like.Dry, Like.Soaked, Like.Tint, Like.Dark);
+        if (Close & 8)
+        {
+            Made->SetScalarParameterValue(TEXT("Ear"), 1.f);
+            // By lamplight the grease on a face is all one sees of it, and it was of wax.
+            FPalmSkinPaint& Each = Paints.Last();
+            Each.Glint = TEXT("Grease");
+            Each.High = Body.bWoman ? .60f : .80f;
+            Each.Low = Body.bWoman ? .24f : .34f;
+            Each.Shown = -1;
+            Send(Each);
+        }
         return Made;
     }
     if (Piece.Place == 2)
     {
         if (!FineEye || !Irises.IsValidIndex(Body.Eye) || !Irises[Body.Eye]) return nullptr;
-        const FString Key = FString::Printf(TEXT("B|%d|%d"), Body.Eye, Body.bWoman ? 1 : 0);
+        const FString Key = FString::Printf(TEXT("B|%d|%d|%d"), Body.Eye, Body.bWoman ? 1 : 0, Close & 2);
         UMaterialInstanceDynamic* const Made = Paint(Key, FineEye, bNew);
         if (!Made || !bNew) return Made;
         Made->SetTextureParameterValue(TEXT("EyeMap"), Irises[Body.Eye]);
         PalmGiveEyes(*Made, Body.bWoman);
+        if (Close & 2)
+        {
+            Made->SetScalarParameterValue(TEXT("Real"), 1.f);
+            Made->SetScalarParameterValue(TEXT("Depth"), .21f);         // so far behind the clear front lies the ring
+            Made->SetScalarParameterValue(TEXT("Dome"), .75f);
+            Made->SetScalarParameterValue(TEXT("White"), .17f);
+        }
         Keep(Key, Made, TEXT("Wet"), .05f, .05f, FLinearColor::White, 1.f);
         return Made;
     }
@@ -758,7 +792,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         return Made;
     }
     if (!LashCover || (!FineLash && !PlainLash)) return nullptr;
-    const bool bOwn = BrowCover && FineLash && CVarPalmSkinBrow.GetValueOnGameThread();
+    const bool bOwn = BrowCover && FineLash && (Close & 1);
     const FString Key = FString::Printf(TEXT("L|%d|%s|%d"), Body.bWoman ? 1 : 0, *Body.Brow.ToFColor(true).ToHex(), bOwn ? Body.Arch : -1);
     UMaterialInstanceDynamic* const Made = Paint(Key, FineLash ? FineLash.Get() : PlainLash.Get(), bNew);
     if (!Made || !bNew) return Made;
@@ -1007,18 +1041,19 @@ void UPalmSkin::Tick(float DeltaSeconds)
     }
 
     const double From = FPlatformTime::Seconds();
-    static int32 Parts = 31, Hairs = 1, Brows = 1;
-    const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread() || Hairs != CVarPalmSkinHair.GetValueOnGameThread() || Brows != CVarPalmSkinBrow.GetValueOnGameThread();
+    static int32 Parts = 31, Hairs = 1, Close = 15, Leather = 1;
+    const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread() || Hairs != CVarPalmSkinHair.GetValueOnGameThread() || Close != CVarPalmSkinClose.GetValueOnGameThread() || Leather != CVarPalmSkinLeather.GetValueOnGameThread();
     if (bWant != bOn || bOther)
     {
         Parts = CVarPalmSkinParts.GetValueOnGameThread();
         Hairs = CVarPalmSkinHair.GetValueOnGameThread();
-        Brows = CVarPalmSkinBrow.GetValueOnGameThread();
+        Close = CVarPalmSkinClose.GetValueOnGameThread();
+        Leather = CVarPalmSkinLeather.GetValueOnGameThread();
         for (FPalmSkinBody& Each : Bodies) Undo(Each);
         Paints.Reset();
         ByKey.Reset();
         bOn = bWant;
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN switch %s parts=%d hair=%d brow=%d"), bOn ? TEXT("on") : TEXT("off"), Parts, Hairs, Brows);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN switch %s parts=%d hair=%d close=%d leather=%d"), bOn ? TEXT("on") : TEXT("off"), Parts, Hairs, Close, Leather);
         if (bOther) return;
     }
     if (!bOn) return;

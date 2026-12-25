@@ -146,7 +146,7 @@ void UPalmTwin::Deinitialize()
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmTwinCut(TEXT("palm.Twin.Cut"),
-    TEXT("palm.Twin.Cut low|tail|side|front|pass|kerb|tele|nose|crane|shoulder|push|orbit|drone|mount|wide|trail [seconds] [left|right]: this picture of him on the right half, then the director goes on by itself"),
+    TEXT("palm.Twin.Cut low|tail|side|front|pass|kerb|tele|nose|crane|shoulder|push|orbit|drone|mount|wide|trail|door [seconds] [left|right]: this picture of him on the right half, then the director goes on by itself"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
     {
         using PalmShots::EKind;

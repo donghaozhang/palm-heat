@@ -475,8 +475,14 @@ void UPalmReact::Call(double Now)
         const double Far = From.Size2D();
         if (Far < 1300. || Far > 6500. || FMath::Abs(From.Z) > 400.) continue;
         const FVector Way = From.GetSafeNormal2D();
-        double Stand = 1050. + 80. * Came, Off = 1.e9;
-        while (Stand < Far - 250. && (PalmBeachTraffic::OnCarriageway(Sight.X + Way.X * Stand, Sight.Y + Way.Y * Stand, &Off) || (Fear && Off < 60.))) Stand += 140.;
+        double Stand = 1050. + 80. * Came;
+        const auto OnRoad = [this, &Way](double At, double Least) { double Off = 1.e9; return PalmBeachTraffic::OnCarriageway(Sight.X + Way.X * At, Sight.Y + Way.Y * At, &Off) || Off < Least; };
+        if (Fear)       // as far as the kerb on his side: nobody crosses the road for it
+        {
+            const double Nearest = Stand;
+            for (Stand = Far; Stand - 160. >= Nearest && !OnRoad(Stand - 160., 60.); Stand -= 160.) {}
+        }
+        else while (Stand < Far - 250. && OnRoad(Stand, 0.)) Stand += 140.;
         if (Stand > Far - 200.) continue;
         FVector Spot = Sight + Way * Stand;
         Spot.Z = P.Z;

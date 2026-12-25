@@ -730,7 +730,7 @@ const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const 
     Unseen = Out ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
     if (bFirst) return Out ? TEXT("hidden") : nullptr;
     Shown = Speed < 150. && Past < -500. ? Shown + Dt : 0.f;
-    return Unseen > .3f || Folk > .8f ? TEXT("hidden") : Past > 4400. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
+    return Unseen > .3f || Folk > 1.4f ? TEXT("hidden") : Past > 4400. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
 }
 
 void FCrane::Say(const FShot& Shot, double Clock, const TCHAR* Why) const

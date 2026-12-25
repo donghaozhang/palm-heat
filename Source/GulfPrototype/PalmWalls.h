@@ -26,6 +26,7 @@ class UTexture2D;
 //   palm.Walls 0        bare walls, as before, at once
 //   palm.Walls.Coat 0   bills and graffiti on walls of one colour
 //   palm.Walls.Pavement 0   nothing on the ground before them
+//   palm.Walls.Streets 0   nor on all the other pavements, where no wall of these stands
 //   palm.Walls.Alley 0   the backs of the hotels stay clean
 //   palm.Walls.Vines 0   nothing grows over the garden walls
 //   palm.Walls.Check    counts what lies too deep, on a window, past the end of its wall or in the air: should all be 0
@@ -67,6 +68,9 @@ private:
         bool bBack = false;                         // of a garden wall: the side that looks away from its road, at whatever lies behind it
         bool bShutter = false;                      // in the alley: a roller shutter, a hand's breadth or two behind the wall that holds it
         double Later = 0.;                          // and that is not looked at before
+        bool bOpen = false;                         // no wall at all: a piece of pavement, on the ground at its northern end. To the right is south, and out is east
+        struct FStep { float R, Out, Up; int32 Corner; };
+        TArray<FStep> Due;                          // of that: the places still to be asked for, and how high it should be there. Those with no corner lie where people walk
         float Clear = 0.f;                          // in the alley: where it has no window for certain,
         TArray<FVector2f> Panes;                    // and from where to where a piece goes that holds a window or a door
         int32 Framed = 0;                           // how many of those have been measured
@@ -102,11 +106,13 @@ private:
     int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
+    void FindStreets();                 // the pavements that none of the garden walls looks after, as soon as others know where people walk there
+    bool Tread(FWall& Wall, double Until);      // from there to all sides, as far as it is level and paved with the same; true when all is known
     void Crown(FWall& Wall);            // how the top of a garden wall leans back
     void Frame(FWall& Wall, const FVector2f& Piece);    // the windows and doors in one piece of it
     bool Shutter(FWall& Wall);          // from where to where it goes; false: there is none
     bool Slats(FWall& Wall, double Until);      // its folds, one height after the other; true when all are known
-    bool Below(const FWall& Wall, float R, float Out, float& Up);       // how high the pavement is there, so far out from the wall
+    bool Below(const FWall& Wall, float R, float Out, float& Up, const UMaterialInterface** Of = nullptr);     // how high the pavement is there, so far out from the wall, and what it is made of
     EHit Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met);
     void Upstairs(FWall& Wall);         // the sills over the ground floor: only those with bare wall under them
     void Plan(FWall& Wall);             // off to the background
@@ -139,11 +145,13 @@ private:
     TWeakObjectPtr<UPrimitiveComponent> Garden;
     TWeakObjectPtr<UStaticMeshComponent> Crumb;
     TArray<TWeakObjectPtr<UPrimitiveComponent>> Unseen;     // what stops a ray and no eye
+    TArray<TWeakObjectPtr<const UMaterialInterface>> Paved;     // what people walk on
+    TArray<bool> Trodden;               // the strips they walk along that have been seen to
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;
     float Soaked = -1.f;
-    double RushTill = 0., SoakAt = 0., SeekAt = 0., GardenAt = 0., StandAt = 0., OpenAt = 0., HangAt = 0., TellAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
+    double RushTill = 0., SoakAt = 0., SeekAt = 0., GardenAt = 0., StreetsAt = 0., StandAt = 0., OpenAt = 0., HangAt = 0., TellAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
     bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true, bKept = false, bGrows = false;
     uint32 Raised = 0;
 };

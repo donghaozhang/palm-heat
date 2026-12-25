@@ -255,6 +255,8 @@ const AActor* UPalmRim::InPicture(const UWorld& World, const AActor& Him, const 
             for (int32 I = 0; I < 3; ++I) Next = (From + To * FMath::Max(60., FVector::DotProduct(Next - From, To))).BoundToBox(-Half, Half);      // to and fro between the line of sight and the box
             At = Frame.TransformPosition(Next);
         }
+        // Neither is a view of his face about the car behind him, because his middle is far below the picture: both his lamps went out then, just as the camera had come near.
+        else if (const double Level = Ahead.Size2D(); Level > .1) At.Z += FMath::Clamp(Eye.Z + Ahead.Z / Level * FVector::Dist2D(At, Eye) - At.Z, -85., 85.);
         const FVector Way = At - Eye;
         const double Along = FVector::DotProduct(Way, Ahead), Wide = Way.Size() * Open / .84;      // as far away as it looks: a long lens brings it near
         if (One.IsHidden() || Along < 40. || Wide > Reach) return;

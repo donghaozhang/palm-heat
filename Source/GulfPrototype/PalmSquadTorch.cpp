@@ -83,7 +83,7 @@ bool Prepare(UWorld& World)
         Light->SetVolumetricScatteringIntensity(0.f);
         Light->SetIndirectLightingIntensity(0.f);
         Light->SetAffectTranslucentLighting(false);
-        Light->SetSpecularScale(.08f);
+        Light->SetSpecularScale(.004f);        // with twenty times this a wet pavement had a white balloon on it
         Light->SetVisibility(false);
         Light->SetupAttachment(Root);
         Light->RegisterComponent();

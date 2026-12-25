@@ -54,6 +54,8 @@ public:
     /** The chair he ran away from, so long as nobody else has it; and to sit down there again, from close by. */
     bool HasLeftSeat(const APalmPed& Ped, FVector& OutAt) const;
     bool SitAgain(APalmPed& Ped);
+    /** palm.Life.Resume: a group keeps its place while a scare lasts, and who stood there comes back to it. */
+    static bool Resumes();
     /** Who walks with him; OutLeads: he goes ahead of the other. */
     APalmPed* MateOf(const APalmPed& Ped, bool& bOutLeads) const;
     /** He is on the road between two kerbs, or steps on to it now: the drivers may want to know. */
@@ -126,6 +128,8 @@ private:
         FVector At = FVector::ZeroVector;
         TArray<FPlace, TInlineAllocator<7>> Places;     // with music the first is the musician's
         double Since = 0., NextWord = 0., Turns = 0.;       // when the song or the rest after it ends
+        double KeptUntil = 0., NextCall = 0.;               // they ran away from it, and may come back until then
+        uint32 Id = 0;
         bool bPlays = false, bCheered = false;
         FPalmHeld Box;
     };
@@ -195,6 +199,8 @@ private:
         double NotOver = 0., NotWet = 0.;       // nor over the road; nor does he look for a roof
         EPalmPose Adds = EPalmPose::None;       // his hands while he talks with those he walks with
         int32 Left = INDEX_NONE;                // the chair from which he ran away
+        uint32 LeftScene = 0;                   // or the group, and his place in it
+        int32 LeftPlace = INDEX_NONE;
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
     struct FGuest
@@ -281,6 +287,8 @@ private:
     FPlace* OpenPlace(bool bForce);
     bool Join(bool bForce, double Now);
     void Direct(double Now);
+    const FPlace* LeftPlaceOf(const FMan& Man) const;
+    void CallBack(FScene& Scene, double Now);
     FMan* Walker(const FVector& At, bool bForce, double Now, FVector& OutBeside);
     bool Pair(FMan& Leads, APalmPed& With, const FVector& Beside, double Now);
     bool Company(const FVector& At, bool bForce, double Now);

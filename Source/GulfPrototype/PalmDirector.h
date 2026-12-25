@@ -51,7 +51,8 @@ public:
     /** The player drives and is filmed, or no longer. False: he does not sit at the wheel. */
     static bool Switch(APlayerController& PC);
 
-    bool Films() const { return bFilms; }
+    /** The player's own view is not to be had: with palm.Twin it always is. */
+    bool Films() const { return bFilms && !Twin.IsValid(); }
 
 private:
     TWeakObjectPtr<const AActor> Asked, Only;           // only: the one of Try
@@ -81,6 +82,7 @@ private:
     double LastMoment = -100., Quick = 0.;              // when; how fast he was a moment ago, cm a second
     uint32 Seen = 0;
     TWeakObjectPtr<ACameraActor> Camera;
+    TWeakObjectPtr<APlayerController> Twin;             // palm.Twin: the film has a picture of its own beside the player's, and never takes his
     TWeakObjectPtr<UDirectionalLightComponent> Sun;
     double SunAt = -100.;                               // when it was looked at last
     bool bShade = false;                                // it is day and he has no sun on him
@@ -119,6 +121,8 @@ private:
     bool CanUse() const;
     bool CutTo(APlayerController& PC);
     void Home(APlayerController& PC, const TCHAR* Reason, double Seconds);
+    /** The second picture has come or gone. */
+    void Twins(APlayerController& PC);
     void Show(const FVector& At, const FRotator& Way, float Fov, bool bCut);
 
     /** After dark: which lamps burn within sight of him. Some of all of them a frame, and round again. */

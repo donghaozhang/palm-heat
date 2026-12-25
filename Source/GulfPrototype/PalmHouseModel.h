@@ -89,6 +89,8 @@ struct FPalmHouseCast
 
     /** Squares: for the picture of inks instead of M_PalmHouse. */
     static FPalmHouseCast Of(const FPalmHouseModel& Model, bool bSquares);
+    /** The same in parts of so many triangles at the most, piece by piece as it was made: a large one would stop the picture when it becomes a mesh. */
+    static TArray<FPalmHouseCast> Parts(const FPalmHouseModel& Model, bool bSquares, int32 Most);
     /** On the game thread; null when there is nothing in it. Whoever asks for it keeps it in a UPROPERTY. */
     UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, TConstArrayView<FBox> Solids = {}) const;
 };

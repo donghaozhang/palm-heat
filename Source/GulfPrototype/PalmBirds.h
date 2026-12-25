@@ -59,7 +59,7 @@ private:
     void Watch(double Now);
     int32 Scare(FFlock& Flock, const FVector& Where, double Radius, const TCHAR* By, double Now);
     void Step(const FFlock& Flock, FBird& Bird, float Dt, double Now);
-    void Put(const FFlock& Flock, const FBird& Bird, int32 Index);
+    void Put(const FFlock& Flock, const FBird& Bird, int32 Index, const FVector& From);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;        // gull: body, left wing, right wing; the same of the pigeon
@@ -71,5 +71,5 @@ private:
     double Began = -1., WatchAt = 0., SaidAt = -100., BuildSeconds = 0.;
     uint32 Heard = 0;
     int32 Turn = 0;
-    bool bReady = false, bFailed = false, bAsked = false;
+    bool bReady = false, bFailed = false, bAsked = false, bPlumage = true;
 };

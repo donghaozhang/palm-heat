@@ -87,11 +87,13 @@ struct UPalmCarBody::FReady
 namespace PalmCarSkin
 {
 int32 GCoat = 1, GBody = 1, GShape = 1;
-float GNight = .02f;
+float GNight = .02f, GCoatSky = 1.f;
 FAutoConsoleVariableRef CVarCoat(TEXT("palm.CarCoat"), GCoat,
     TEXT("1 = the paint of the cars has a clear lacquer, dark gaps between the panels, dust and beads of rain; 0 = the paint as it was before."), ECVF_Default);
 FAutoConsoleVariableRef CVarNight(TEXT("palm.CarCoat.Night"), GNight,
     TEXT("How much rougher the lacquer is at night: lit signs are mirrored with few dots, and the smoother it is, the more their edges look like stairs. 0 = as by day."), ECVF_Default);
+FAutoConsoleVariableRef CVarSky(TEXT("palm.CarCoat.Sky"), GCoatSky,
+    TEXT("The line between sky and street along the flanks by day, which the four per cent of a real lacquer lose in the sun: 1 = clear to see, 0 = none, as the engine has it."), ECVF_Default);
 FAutoConsoleVariableRef CVarBody(TEXT("palm.CarBody"), GBody,
     TEXT("1 = the cars next to the camera have housings in their wheel arches, handles that stand out, rubbing strips and tail pipes, and number plates with numbers; 0 = none, as before."), ECVF_Default);
 FAutoConsoleVariableRef CVarShape(TEXT("palm.CarShape"), GShape,
@@ -388,6 +390,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     One.Hurt = Skin.Hurt;
     One.Wet = Wet;
     One.Dull = Dull;
+    One.Sky = Sky;
     const float Luck = float(FMath::Frac(One.Seed * 12.55));
     const FBand* const Band = One.bOwn ? nullptr : Algo::FindByPredicate(Bands, [&Skin, Luck](const FBand& Each) { return Luck < Each.Share && FCString::Strcmp(Each.Model, Skin.Row->Id) == 0; });
     FLinearColor Body(ForceInit);
@@ -441,7 +444,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 const FVector At = Side == 0 ? FVector::ZeroVector : Side == 1 ? Skin.Row->LeftHinge : Skin.Row->RightHinge;
                 Mine->SetVectorParameterValue(TEXT("Piece"), FLinearColor(At.X, At.Y, At.Z, One.Seed));
                 Mine->SetVectorParameterValue(TEXT("Shape"), FLinearColor(Skin.Row->Dimensions.Y * .43, Skin.Row->WheelFR.X, Skin.Row->WheelRR.X, 0.));
-                Mine->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, One.Sun, Wet, 0.f));
+                Mine->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, One.Sun, Wet, Sky));
                 if (Map) { Mine->SetTextureParameterValue(TEXT("Noise"), Noise); Mine->SetTextureParameterValue(TEXT("Seams"), Map); }
             }
             if (!Mine) continue;
@@ -579,10 +582,11 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         One.bTorn = bTorn;
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetScalarParameterValue(TEXT("Seam Dark"), bTorn ? 0.f : 1.f);
     }
-    if (FMath::Abs(Wet - One.Wet) > .045f || (Wet == 0.f && One.Wet != 0.f))
+    if (FMath::Abs(Wet - One.Wet) > .045f || (Wet == 0.f && One.Wet != 0.f) || One.Sky != Sky)
     {
         One.Wet = Wet;
-        const FLinearColor Wear(One.Dust, One.Sun, Wet, 0.f);
+        One.Sky = Sky;
+        const FLinearColor Wear(One.Dust, One.Sun, Wet, Sky);
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetVectorParameterValue(TEXT("Wear"), Wear);
         for (const auto& Small : One.Small) if (Small.IsValid()) Small->SetVectorParameterValue(TEXT("Wear"), Wear);
         for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Wear"), Wear);
@@ -704,6 +708,7 @@ void UPalmCarBody::Tick(float)
     const FPalmCityState& City = PalmCity::Now(World);
     const float Wet = FMath::RoundToFloat(FMath::Clamp(FMath::Max(City.Rain * 1.4f, City.Wet * .8f), 0.f, 1.f) * 16.f) / 16.f;
     Dull = FMath::RoundToFloat(City.Darkness * 8.f) / 8.f * GNight;
+    Sky = (1.f - FMath::RoundToFloat(City.Darkness * 8.f) / 8.f) * GCoatSky;
     // Behind the black picture as many as there is time for, later one a frame.
     if (bCoat)
     {

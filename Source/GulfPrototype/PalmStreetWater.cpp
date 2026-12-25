@@ -1,5 +1,6 @@
 #include "PalmStreetWater.h"
 #include "PalmCityState.h"
+#include "PalmMapBeachLook.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMapBeach_Lanes.inl"
 
@@ -312,7 +313,7 @@ UTexture2D* Plain(FColor Colour)
 namespace
 {
 TAutoConsoleVariable<int32> CVarStreetWater(TEXT("palm.Weather.StreetWater"), 1,
-    TEXT("1 = in the rain the streets carry water of their own: a film, pools in the hollows and along the kerbs; they grow while it rains and dry from the wheel tracks on. 0 = as before."), ECVF_Default);
+    TEXT("1 = in the rain the streets carry water of their own: a film, pools in the hollows and along the kerbs; they grow while it rains and dry from the wheel tracks on. On a dry day most of the map's own puddles are faint. 0 = as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarStreetWaterMuch(TEXT("palm.Weather.StreetWater.Much"), 1.f, TEXT("How much of it there is; 1 = as built, 0.6 = small pools, 1.5 = large ones."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
 }
@@ -609,6 +610,7 @@ void UPalmStreetWater::Ripple(UTexture2D* Slopes, float Strength)
 
 void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector& Ahead, float Rain, float Wet, bool bSpare, float DeltaTime)
 {
+    Damp = Wet;
     // The film comes with the wet. What stands comes with the time it rains, and leaves more slowly; it goes on while the switch is off, so that both ways show the same rain.
     Standing = FMath::Clamp(Standing + (Rain > 0.f ? Rain / 45.f : -1.f / 70.f) * DeltaTime, 0.f, FMath::Clamp(Wet / .3f, 0.f, 1.f));
     const bool bWanted = CVarStreetWater.GetValueOnGameThread() != 0 && !bMissing && PalmBeachTraffic::Active();
@@ -638,6 +640,63 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
         Pour(I, Strip.Show, Strip.Set, Strip.Rough);
     }
     MovePatches(Camera, Ahead, bSpare, DeltaTime);
+}
+
+// The map came with some hundred and sixty puddles: a few painted as water, most as faint patches. The look fills them all, and the low sun, the night and the rain are
+// the better for it, but at noon the streets shone as if a shower had just passed. So while the sun is high and the ground dry each is as strong as it was painted.
+void UPalmStreetWater::Parch(UWorld& World, float DeltaTime)
+{
+    const FPalmCityState& City = PalmCity::Now(&World);
+    if (CVarStreetWater.GetValueOnGameThread() == 0 || !City.bWeather) { Quench(); return; }
+    const float High = FMath::SmoothStep(7.5f, 9.5f, City.Hour) * (1.f - FMath::SmoothStep(16.3f, 17.3f, City.Hour));
+    const float Goal = High * (1.f - FMath::Clamp(FMath::Max(Damp, Standing) * 4.f, 0.f, 1.f));
+    if (Goal <= 0.f && Parched <= 0.f) return;
+    if (Faints.Num() == 0)
+    {
+        NextParch -= DeltaTime;
+        if (NextParch > 0.f) return;
+        NextParch = 5.f;
+        TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> All;
+        FPalmBeachLook::Puddles(&World, FVector::ZeroVector, 1.e7f, All);
+        for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : All)
+        {
+            UMaterialInstanceDynamic* const Look = Weak.Get();
+            float Painted = 1.f;
+            if (!Look || !Look->Parent || !Look->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Opacity"))), Painted)) continue;
+            if (const float Now = Look->K2_GetScalarParameterValue(TEXT("Opacity")); Painted < Now - .1f) Faints.Add({Look, Painted, Now});
+        }
+        if (Faints.Num() == 0) return;
+        Brim = Faints[0].Shown;
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER dry day: %d of %d puddles of the map are faint"), Faints.Num(), All.Num());
+    }
+    Parched = FMath::FInterpConstantTo(Parched, Goal, DeltaTime, .03f + .5f * FMath::Abs(Goal - Parched));
+    Fade();
+}
+
+void UPalmStreetWater::Quench()
+{
+    if (Parched > 0.f) { Parched = 0.f; Fade(); }
+    Faints.Reset();
+    ParchShown = NextParch = 0.f;
+}
+
+// The look tells all of them at once how full the rain has them. The first shows whether it has, and how full that is.
+void UPalmStreetWater::Fade()
+{
+    if (Faints.Num() == 0) return;
+    static const FName Opacity(TEXT("Opacity"));
+    UMaterialInstanceDynamic* const First = Faints[0].Look.Get();
+    const float Now = First ? First->K2_GetScalarParameterValue(Opacity) : Faints[0].Shown;
+    const bool bTold = Now != Faints[0].Shown;
+    if (bTold) Brim = Now;
+    if (!bTold && FMath::Abs(Parched - ParchShown) < .02f && (Parched > 0.f || ParchShown <= 0.f) && (Parched < 1.f || ParchShown >= 1.f)) return;
+    ParchShown = Parched;
+    for (FFaint& Each : Faints)
+    {
+        Each.Shown = FMath::Lerp(Brim, Each.Painted, Parched);
+        if (UMaterialInstanceDynamic* const Look = Each.Look.Get()) Look->SetScalarParameterValue(Opacity, Each.Shown);
+    }
+    if (Parched <= 0.f) Faints.Reset();
 }
 
 float UPalmStreetWater::CoverAt(const FVector& At) const

@@ -1175,6 +1175,7 @@ void FPalmChase::Steer(FUnit& U, const FLine& L) const
     const double Holds = .95 * U.Grip / FMath::Max(Fast * Fast, 250. * 250.);
     const double Curve = FMath::Clamp(2. * (U.Way ^ To) / FMath::Max(To.SizeSquared(), 1.e4), -Holds, Holds);
     const double Lock = FMath::Lerp(U.Lock, 8., FMath::Clamp(Fast / 2800., 0., 1.));
+    U.Bend = Curve;
     U.Wheel = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Curve * (U.Axles + .0076 * Fast))) / Lock, -1., 1.);
 }
 
@@ -1294,7 +1295,7 @@ bool FPalmChase::BacksUp(FUnit& U, double Off) const
 void FPalmChase::Drive(FUnit& U, double Now)
 {
     U.bHand = false;
-    U.Wheel = U.Pace = 0.;
+    U.Wheel = U.Pace = U.Bend = 0.;
     const bool bOwn = U.Part == EPart::Cut || U.Part == EPart::Block || U.Part == EPart::Hold || U.Part == EPart::Seek;
     const FLine& L = U.bOn && !bOwn ? HisLine : U.Line;
     if (!U.bHere || !L.Find(U.At, U.S - 900., U.S + 1300., U.S, U.D)) return;

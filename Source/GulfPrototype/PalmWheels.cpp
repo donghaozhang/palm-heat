@@ -265,6 +265,7 @@ void UPalmWheels::Begin(FCar& Entry, APalmVehicle& V, bool bCut)
         UStaticMeshComponent* const Old = V.Parts.IsValidIndex(Wheel.Part) ? V.Parts[Wheel.Part].Get() : nullptr;
         W.Old = Old;
         W.Skin = Old ? Old->GetMaterial(0) : nullptr;
+        W.Angle = float((V.GetUniqueID() * 37u + uint32(I) * 83u) % 360u);          // no two of them stand alike
         if (Old && Wheel.SupportNormal.Z <= .58f)       // it has been parked since the map began, and nobody has asked for the road under it
         {
             FHitResult Hit;
@@ -324,17 +325,20 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
             Down = Now - Shift;
         }
         const bool bRight = V->RoadWheels[I].Rest.Y > 0., bFront = V->RoadWheels[I].Rest.X > 0.;
-        const FQuat Turned = bRight ? Old->GetComponentQuat() * FQuat(FVector::UpVector, UE_DOUBLE_PI) : Old->GetComponentQuat();
-        New->SetWorldLocationAndRotation(Hub, Turned);
+        const FVector Out = Old->GetComponentQuat().GetAxisY() * (bRight ? -1. : 1.);           // along the axle, away from the car
+        const FQuat Straight = FRotationMatrix::MakeFromYX(Out, Ahead).ToQuat();
+        const float Turns = FMath::Abs(Is.Rate) * Frame / 360.f, Blind = FMath::SmoothStep(.035f, .08f, Turns);         // in one frame; 1: all of it has run together, all the way round
+        W.Angle = FMath::Fmod(W.Angle + Is.Rate * (1.f - Blind) * Dt, 360.f);
+        New->SetWorldLocationAndRotation(Hub, Straight * FRotator(bRight ? -W.Angle : W.Angle, 0.f, 0.f).Quaternion());
 
         W.Heat = FMath::Min(PalmWheels::Hottest, W.Heat * FMath::Exp(-Dt / 5.f) + Is.Brake * Fast * Dt / (bFront ? 80.f : 130.f));
-        float Data[8] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Abs(Is.Rate) * Frame / 360.f, FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet };
+        float Data[8] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Lerp(Turns, .5f, Blind), FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet };
         New->SetCustomPrimitiveDataFloatArray(0, MakeArrayView(Data));
         if (!New->GetVisibleFlag()) { New->ResetSceneVelocity(); New->SetVisibility(true); }
 
         if (Grip->GetVisibleFlag() != bGrips) { Grip->ResetSceneVelocity(); Grip->SetVisibility(bGrips); }
         if (!bGrips) continue;
-        Grip->SetWorldLocationAndRotation(Hub, FRotationMatrix::MakeFromYX(Turned.GetAxisY(), Ahead).ToQuat());       // behind the axle on either side
+        Grip->SetWorldLocationAndRotation(Hub, Straight);          // behind the axle on either side
         Data[3] = 1000.f; Data[4] = 0.f;
         Grip->SetCustomPrimitiveDataFloatArray(0, MakeArrayView(Data));
     }

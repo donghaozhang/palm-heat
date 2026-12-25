@@ -64,6 +64,8 @@ public:
     bool IsCrossing(const APalmPed& Ped) const;
     /** By how many degrees he has to turn aside for something that stands in his way within Ahead cm: 0 for nothing, or for no way round it. */
     float Around(const APalmPed& Ped, const FVector& Goes, double Ahead) const;
+    /** He sits on a chair, or is on his way to one. */
+    bool HasSeat(const APalmPed& Ped) const { return Guests.ContainsByPredicate([&Ped](const FGuest& Each) { return Each.Ped.Get() == &Ped; }); }
     /** For films: two who lean on the wall nearest to a place, one or two before them, and a radio on the ground. */
     void Hang(const FVector& Where);
 

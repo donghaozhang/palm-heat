@@ -376,6 +376,9 @@ void FSite::Basin(double X, double Y)
     }
     L.Band(Out, Far, Deck, Laid(E::Slabs, 0xF7DCCB, .62f));
     L.Skirt(Far, Ground - 6., Deck, Of(E::Plaster, Rose, .8f), true);
+    // Two stripes round the pool, so that its shape is seen from far above.
+    L.Band(Put(Plan.Basin.Rim(64., Round)), Put(Plan.Basin.Rim(112., Round)), Deck + .3, Laid(E::Slabs, Coral, .82f));
+    L.Band(Put(Plan.Basin.Rim(126., Round)), Put(Plan.Basin.Rim(142., Round)), Deck + .3, Laid(E::Slabs, Teal, .85f));
     // The rim is rounded; under it runs the row of tiles down to the water.
     const FPalmYardInk Coping = Of(E::Plaster, Chalk);
     L.Band(Put(Plan.Basin.Rim(3., Round)), Put(Plan.Basin.Rim(29., Round)), Deck + 3., Coping);
@@ -885,15 +888,18 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             Solids.Add({FVector(X, 190., Ground - 20.), FVector(1370., 230., 20.)});
             Solids.Add({FVector(X, 3110., Ground - 20.), FVector(1370., 530., 20.)});
             Site.Basin(X, D);
+            // The parasols stand clear of the water for whoever looks over the wall from above.
             const uint32 Hues[] = {Coral, Teal, Lemon};
+            const double Ats[] = {-1120., 330., 760.};
             for (int32 I = 0; I < 3; ++I)
             {
-                const double At = X - 640. + 620. * I;
+                const double At = X + Ats[I];
                 Site.Lounger(At - 72., D + 830., -4., Hues[I]);
                 Site.Lounger(At + 72., D + 830., 5., Hues[I]);
                 Site.Parasol(At, D + 760., Hues[I]);
                 if (I != 1) Site.Table(At + 2., D + 880.);
             }
+            for (int32 I = 0; I < 3; ++I) Site.Lounger(X - 640. + 210. * I, D + 800. - 14. * (I % 2), Site.Luck.FRandRange(-9.f, 9.f), I % 2 ? Chalk : Coral);
             Site.Lounger(X - 250., D - 700., 172., Teal);
             Site.Lounger(X - 105., D - 690., 184., Coral);
             Site.Parasol(X - 178., D - 640., Coral);
@@ -918,7 +924,7 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             const FVector2D Path[] = {{S0 + 190., -10.}, {S0 + 410., -10.}, {S0 + 410., 470.}, {S0 + 190., 470.}};
             L.Patch(Path, Ground + 1.2, Laid(E::Slabs, 0xF7DCCB, .5f, .2f));
             Site.Plant(S0 + 190., 2900., Ground, 640., true);
-            Site.Plant(X - 260., 3010., Ground, 520., true);
+            Site.Plant(X + 150., 2960., Ground, 520., true);
             Site.Plant(X + 1240., 3000., Ground, 700., true);
             Site.Plant(S1 - 190., 1300., Ground, 480., true);
             Site.Plant(S1 - 230., 2150., Ground, 420., true);

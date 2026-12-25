@@ -33,6 +33,7 @@ TAutoConsoleVariable<int32> CVarNight(TEXT("palm.Life.Night"), 16, TEXT("How man
 TAutoConsoleVariable<int32> CVarByDay(TEXT("palm.Life.Day"), 4, TEXT("How many more guests there are by day, on top of palm.Life.Extra; they give way to those of palm.Life.Night as it gets dark. 0 = as before."));
 TAutoConsoleVariable<int32> CVarDoors(TEXT("palm.Life.Doors"), 1, TEXT("1 = small groups stand and talk before the doors of the hotels and on the pavement. 0 = none."));
 TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = one of the musicians plays where the player is, and people stop to listen. 0 = they stand at their old places."));
+TAutoConsoleVariable<int32> CVarResume(TEXT("palm.Life.Resume"), 1, TEXT("1 = after a scare a group keeps its place for a while: the open case stays where it was, the musician comes back to it and plays on, and those who stood there come back, too. 0 = such a group is gone at once, as before."));
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
 TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 2, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang. 2 = as 1, and of those who listen to a musician no two beside each other stand alike."));
 TAutoConsoleVariable<float> CVarLantern(TEXT("palm.Life.Lantern"), 1.f, TEXT("After dark a small lantern stands before the musician who plays: how bright, 1 is the usual. One light without a shadow for the whole city. 0 = none."));
@@ -174,6 +175,7 @@ void UPalmLife::Enter(FMan& Man, FPlace& Place, bool bAtOnce, double Now)
 {
     APalmPed& Ped = *Man.Ped;
     Place.Ped = &Ped;
+    Man.LeftScene = 0;
     Man.Pose = EPalmPose::None;
     Ped.bTaken = true;
     ++Joined;
@@ -207,6 +209,41 @@ void UPalmLife::Quit(APalmPed& Ped, bool bMoves)
     Free(Ped, bMoves);
 }
 
+bool UPalmLife::Resumes() { return CVarResume.GetValueOnGameThread() != 0; }
+
+// The place from which he ran, if it is still kept for him: there is somebody to listen to, or will be again.
+const UPalmLife::FPlace* UPalmLife::LeftPlaceOf(const FMan& Man) const
+{
+    if (Man.LeftScene == 0 || !Resumes()) return nullptr;
+    const FScene* const Scene = Scenes.FindByPredicate([&Man](const FScene& Each) { return Each.Id == Man.LeftScene; });
+    if (!Scene || !Scene->Places.IsValidIndex(Man.LeftPlace) || Scene->Places[Man.LeftPlace].Ped.IsValid() || (bRains && !Scene->Places[Man.LeftPlace].bRoof)) return nullptr;
+    if (Scene->Kind == EScene::Music && Man.LeftPlace > 0 && !Scene->Places[0].Ped.IsValid() &&
+        !Men.ContainsByPredicate([Scene](const FMan& Each) { return Each.LeftScene == Scene->Id && Each.LeftPlace == 0 && Each.Ped.IsValid() && Each.Ped->IsAvailable(); })) return nullptr;
+    return &Scene->Places[Man.LeftPlace];
+}
+
+// It is quiet again, and one of them is his own man: back to the others, one after the other.
+void UPalmLife::CallBack(FScene& Scene, double Now)
+{
+    if (Now < Scene.NextCall || PalmCity::QuietFor(this) < 11.) return;
+    Scene.NextCall = Now + 1.1;
+    for (FMan& Man : Men)
+    {
+        APalmPed* const Ped = Man.Ped.Get();
+        if (Man.LeftScene != Scene.Id || !Ped || Ped->bScared || Ped->bTaken || Man.Job != EJob::None || Ped->IsHidden() || !Ped->IsAvailable() || Ped->ReplyState != APalmPed::EReplyState::None || IsUpset(*Ped, Ped->FleeLeft, Ped->bFollowing) || !LeftPlaceOf(Man)) continue;
+        FPlace& Place = Scene.Places[Man.LeftPlace];
+        const FVector P = Ped->GetActorLocation(), To = Place.At + FVector(0., 0., Waist);
+        const bool bUnseen = Hidden(P) && Hidden(To);
+        FHitResult Hit;
+        if (!bUnseen && (FVector::DistSquared2D(P, To) > FMath::Square(2600.) || FMath::Abs(P.Z - To.Z) > 45. ||
+            GetWorld()->SweepSingleByObjectType(Hit, P, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(29.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmLifeWay), false, Ped)))) continue;
+        UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d is back at %s, %s t=%.1f"), Ped->GetRosterIndex(), Scene.Kind != EScene::Music ? TEXT("his group") : Man.LeftPlace == 0 ? TEXT("his music") : TEXT("the music"), bUnseen ? TEXT("unseen") : TEXT("on foot"), Now);
+        Enter(Man, Place, bUnseen, Now);
+        Scene.KeptUntil = FMath::Max3(Scene.KeptUntil, Man.Until + 5., Now + 25.);
+        return;
+    }
+}
+
 void UPalmLife::End(int32 Which)
 {
     for (int32 I = 0; I < Scenes[Which].Places.Num(); ++I)
@@ -225,6 +262,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
     FScene New;
     New.Kind = Kind;
     New.Since = Now;
+    New.Id = uint32(SceneNo);
     // Two or three round a point, who look at each other.
     const auto Ring = [this, &New, Dice](const FVector& Middle, double Floor, int32 Count)
     {
@@ -370,6 +408,7 @@ UPalmLife::FPlace* UPalmLife::OpenPlace(bool bForce)
     for (int32 N = 0; N < Scenes.Num(); ++N)
     {
         FScene& Scene = Scenes[(SceneNo + N) % Scenes.Num()];
+        if (Scene.Kind == EScene::Music && !Scene.Places[0].Ped.IsValid()) continue;       // nobody to listen to just now
         for (int32 I = Scene.Kind == EScene::Music ? 1 : 0; I < Scene.Places.Num(); ++I)
         {
             FPlace& Place = Scene.Places[I];
@@ -421,6 +460,7 @@ bool UPalmLife::Join(bool bForce, double Now)
 void UPalmLife::Direct(double Now)
 {
     const double Quiet = PalmCity::QuietFor(this);
+    const bool bResumes = Resumes();
     for (int32 S = Scenes.Num() - 1; S >= 0; --S)
     {
         const FVector Middle = Scenes[S].At;
@@ -435,6 +475,13 @@ void UPalmLife::Direct(double Now)
             const bool bUpset = IsUpset(*Ped, Ped->FleeLeft, Ped->bFollowing || Ped->bChasing);
             if (!Ped->IsAvailable() || bUpset || Ped->IsHidden() || (bRains && !Place.bRoof && !HasUmbrella(*Man)))
             {
+                if (bResumes && bUpset && Ped->bScared && Ped->IsAvailable())       // when it is quiet he comes back
+                {
+                    Man->LeftScene = Scenes[S].Id;
+                    Man->LeftPlace = I;
+                    Man->Left = INDEX_NONE;
+                    Scenes[S].KeptUntil = Now + 85.;
+                }
                 Man->NotBefore = Now + 30.;
                 Quit(*Ped, Ped->IsAvailable());
                 continue;
@@ -442,7 +489,9 @@ void UPalmLife::Direct(double Now)
             if (Ped->ReplyState != APalmPed::EReplyState::None) { ++There; continue; }       // the player talks with him
             if (Man->Job == EJob::Comes)
             {
-                if (FVector::DistSquared2D(Ped->GetActorLocation(), Place.At) < FMath::Square(80.))
+                const FVector Here = Ped->GetActorLocation();
+                const bool bExact = bMusic && I == 0;       // behind his open case, not in it
+                if (FVector::DistSquared2D(Here, Place.At) < FMath::Square(bExact ? 26. : 80.))
                 {
                     Plant(*Ped, Place.Yaw);
                     Man->Job = EJob::Stands;
@@ -453,7 +502,7 @@ void UPalmLife::Direct(double Now)
                     Quit(*Ped, true);
                     continue;
                 }
-                else { Ped->Phase = 0.f; Ped->Goal = Place.At + FVector(0., 0., Waist); }
+                else { Ped->Phase = 0.f; Ped->Goal = Place.At + FVector(0., 0., Waist) + (bExact ? (Place.At - Here).GetSafeNormal2D() * 48. : FVector::ZeroVector); }
                 continue;
             }
             ++There;
@@ -486,17 +535,31 @@ void UPalmLife::Direct(double Now)
             {
                 const bool bNear = FVector::DistSquared(Middle, Eyes) < FMath::Square(4500.);
                 if (bNear) Scenes[S].Box.Give(Shop, *Ped, EPalmProp::Case, 0);
-                if (!bTurned) Scenes[S].Box.Follow(*Ped, bNear);
+                // Back from his fright he stands a hand's breadth beside where he stood: the case does not move for that.
+                const bool bLies = bResumes && bNear && Scenes[S].Box.IsShown() && FVector::DistSquared2D(Scenes[S].Box.Lies(), Ped->GetActorLocation() + Toward(Place.Yaw) * 92.) < FMath::Square(60.);
+                if (!bTurned && !bLies) Scenes[S].Box.Follow(*Ped, bNear);
             }
         }
 
         FScene& Scene = Scenes[S];
         const double Away = FVector::DistSquared2D(Middle, Eyes);
-        if ((There == 0 && (Now > Scene.Since + 40. || Quiet < 10.)) || (bMusic && (bRains || !Scene.Places[0].Ped.IsValid())) || (Away > FMath::Square(Leaves) && FVector::DistSquared2D(Middle, Soon) > FMath::Square(Leaves) && Hidden(Middle + FVector(0., 0., Waist))))
+        const bool bKept = bResumes && Now < Scene.KeptUntil, bAlone = bMusic && !Scene.Places[0].Ped.IsValid();
+        // The open case does not vanish before one's eyes, even if nobody comes back to it.
+        const bool bCase = bResumes && bAlone && !bRains && Scene.Box.IsShown() && Away < FMath::Square(4500.);
+        if (((There == 0 && !bKept && (Now > Scene.Since + 40. || Quiet < 10.)) || (bMusic && (bRains || (bAlone && !bKept)))) ? !bCase || Hidden(Scene.Box.Lies() + FVector(0., 0., 25.)) :
+            Away > FMath::Square(Leaves) && FVector::DistSquared2D(Middle, Soon) > FMath::Square(Leaves) && Hidden(Middle + FVector(0., 0., Waist)))
         {
             End(S);
             continue;
         }
+        if (bKept) CallBack(Scene, Now);
+        if (bMusic && bResumes)
+            if (const FMan* const Plays = bAlone ? nullptr : ManOf(Scene.Places[0].Ped.Get()); !Plays || Plays->Job != EJob::Stands)
+            {
+                Scene.bPlays = false;
+                Scene.Turns = Now + 4.;       // so long he takes to pick up his guitar
+                continue;
+            }
         if (bMusic && Now > Scene.Turns)
         {
             Scene.bPlays = !Scene.bPlays;
@@ -531,7 +594,8 @@ void UPalmLife::Direct(double Now)
 // A small lantern on the pavement before the musician, so that one sees his hands and the faces round him.
 void UPalmLife::LightSong()
 {
-    const FScene* const Song = Scenes.FindByPredicate([](const FScene& Each) { return Each.Kind == EScene::Music && Each.Places.Num() && Each.Places[0].Ped.IsValid(); });
+    const bool bStays = Resumes();        // the lantern as long as the open case
+    const FScene* const Song = Scenes.FindByPredicate([bStays](const FScene& Each) { return Each.Kind == EScene::Music && Each.Places.Num() && (bStays || Each.Places[0].Ped.IsValid()); });
     const float Dark = FMath::SmoothStep(.3f, .75f, PalmCity::Dark(this)) * FMath::Clamp(CVarLantern.GetValueOnGameThread(), 0.f, 4.f);
     const bool bOn = Song && Dark > .02f && FVector::DistSquared(Song->Places[0].At, Eyes) < FMath::Square(9000.);
     if (!bOn)

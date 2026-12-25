@@ -179,6 +179,26 @@ bool UPalmDents::Shaped(const APalmVehicle& Car)
     const FOne* const One = S ? S->Of(Car) : nullptr;
     return One && One->bShaped;
 }
+uint32 UPalmDents::ShapeOf(const APalmVehicle& Car)
+{
+    const UPalmDents* const S = In(&Car);
+    const FOne* const One = S ? S->Of(Car) : nullptr;
+    if (!One || !One->bShaped) return 0;
+    // Bullet holes do not count: under fire there are four of them a second, and nothing that lies on the metal moves.
+    uint32 Is = One->Bend.Drop[0] + One->Bend.Drop[1] > 0.f ? HashCombineFast(GetTypeHash(One->Bend.Drop[0]), GetTypeHash(One->Bend.Drop[1])) | 1u : 0u;
+    for (const FPalmDent& D : One->Bend.Dents) if (D.Kind != FPalmDent::Hole) Is = HashCombineFast(Is, HashCombineFast(GetTypeHash(D.Deep), GetTypeHash(D.Half))) | 1u;
+    return Is;
+}
+TSharedPtr<const FBend> UPalmDents::BendOf(const APalmVehicle& Car)
+{
+    const UPalmDents* const S = In(&Car);
+    const FOne* const One = S ? S->Of(Car) : nullptr;
+    if (!One || !One->bShaped) return nullptr;
+    const TSharedRef<FBend> Copy = MakeShared<FBend>(One->Bend);
+    Copy->Dents.RemoveAll([](const FPalmDent& D) { return D.Kind == FPalmDent::Hole; });
+    return Copy;
+}
+uint8 UPalmDents::PartAt(const FDentFrame& F, const FVector3f& At) { return At.X > .78f * F.Nose && At.Z < F.Belt ? Nose : At.X < .78f * F.Tail && At.Z < .6f * F.Roof ? Stern : Shell; }
 uint8 UPalmDents::Dark(const APalmVehicle& Car)
 {
     const UPalmDents* const S = In(&Car);
@@ -1023,8 +1043,9 @@ void UPalmDents::Rest(FOne& One, const FPalmCarMetal& Metal)
         const auto* With = Went.FindByPredicate([&Middle](const auto& Each) { return FVector::DistSquared(Each.Key, Middle) < 900.; });
         if (!With)
         {
-            const uint8 Part = Middle.X > .78 * F.Nose && Middle.Z < F.Belt ? Nose : Middle.X < .78 * F.Tail && Middle.Z < .6 * F.Roof ? Stern : Shell;
-            const FVector3f P(Middle), At = One.Bend.Of(P, Part);
+            const FVector3f P(Middle);
+            const uint8 Part = PartAt(F, P);
+            const FVector3f At = One.Bend.Of(P, Part);
             const FVector3f Ry = One.Bend.Of(P + FVector3f(0.f, 12.f, 0.f), Part) - One.Bend.Of(P - FVector3f(0.f, 12.f, 0.f), Part), Rz = One.Bend.Of(P + FVector3f(0.f, 0.f, 6.f), Part) - One.Bend.Of(P - FVector3f(0.f, 0.f, 6.f), Part);
             const FQuat Turn = FRotationMatrix::MakeFromYZ(FVector(Ry), FVector(Rz)).ToQuat();
             // It is flat and the metal under it no longer is: it stands off a little, or it would sink into the folds.

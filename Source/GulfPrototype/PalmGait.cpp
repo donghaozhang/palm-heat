@@ -1,0 +1,140 @@
+#include "PalmGait.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GulfCharacter.h"
+#include "HAL/IConsoleManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPalmGait, Log, All);
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarGait(TEXT("palm.Gait"), 1,
+    TEXT("1 = the player's weight goes into the ground: his feet stop at what is in his way, he leans into a start and back out of a stop, and a shoe that bears weight stays where it is. 0 = none of it, as before."));
+TAutoConsoleVariable<int32> CVarBlocked(TEXT("palm.Gait.Blocked"), 1,
+    TEXT("1 = who walks, runs or pushes against a wall, a car or a person stops his feet at once and puts a hand to it. 0 = only who sprints into it, everybody else runs on the spot, as before."));
+
+constexpr float MeasureDown = 1.3f;             // cm over its lowest: so far a ball still bears weight
+constexpr float MeasureFalls = 40.f;            // cm/s up or down: faster, and it does not yet, or no more
+constexpr float MeasureLeast = .07f;            // seconds: shorter is no step
+constexpr float MeasureMarch = 45.f;            // cm/s: a shoe that goes faster than this under a man who does not move walks on the spot
+
+enum EMeasured { Walks, Jogs, Sprints, Stops, Turns, MeasuredNum };
+const TCHAR* const MeasuredNames[MeasuredNum] = {TEXT("walk"), TEXT("jog"), TEXT("sprint"), TEXT("stop"), TEXT("turn")};
+
+struct FMeasuredShoe
+{
+    FVector Last = FVector::ZeroVector, At = FVector::ZeroVector;
+    float Floor = 0.f, Seconds = 0.f, Far = 0.f, Fastest = 0.f, Turned = 0.f, Speed = 0.f;
+    bool bSeen = false, bDown = false, bKeys = true;
+};
+struct FMeasuredSums { int32 Steps = 0; float Sum = 0.f, Most = 0.f; };
+struct FMeasured
+{
+    TWeakObjectPtr<const AGulfCharacter> Hero;
+    FMeasuredShoe Shoes[2];
+    FMeasuredSums Sums[MeasuredNum];
+    FTransform World = FTransform::Identity;
+    FVector Place = FVector::ZeroVector;
+    float Yaw = 0.f, Held = 0.f, March = 0.f, Quiet = 0.f, Since = 0.f;
+    float HeldAll = 0.f, MarchAll = 0.f, StoppedAfter = 0.f, StoppedMost = 0.f;
+    int32 Blocks = 0;
+    bool bHas = false;
+};
+FMeasured GMeasured;
+
+void Say(FMeasured& M)
+{
+    FString Text;
+    int32 Steps = 0;
+    for (int32 I = 0; I < MeasuredNum; ++I)
+    {
+        const FMeasuredSums& S = M.Sums[I];
+        Steps += S.Steps;
+        if (S.Steps > 0) Text += FString::Printf(TEXT(" %s %d steps slide %.1f most %.1f |"), MeasuredNames[I], S.Steps, S.Sum / S.Steps, S.Most);
+    }
+    if (Steps > 0 || M.Blocks > 0)
+        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT%s blocked %d times %.1f s, feet went on for %.2f s in all, %.2f s at most (cm a shoe moves over the ground while it bears weight) on=%d blocked=%d"),
+            *Text, M.Blocks, M.HeldAll, M.MarchAll, M.StoppedMost, CVarGait.GetValueOnGameThread(), CVarBlocked.GetValueOnGameThread());
+    for (FMeasuredSums& S : M.Sums) S = FMeasuredSums();
+    M.HeldAll = M.MarchAll = M.StoppedMost = M.Since = 0.f;
+    M.Blocks = 0;
+}
+}
+
+bool PalmGait::Blocked() { return CVarGait.GetValueOnGameThread() != 0 && CVarBlocked.GetValueOnGameThread() != 0; }
+
+void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
+{
+    static const FName Balls[2] = {TEXT("ball_l"), TEXT("ball_r")};
+    FMeasured& M = GMeasured;
+    const USkeletalMeshComponent* const Mesh = Hero.GetMesh();
+    const UCharacterMovementComponent* const Move = Hero.GetCharacterMovement();
+    if (!Mesh || !Move || Dt < .002f) return;
+    if (M.Hero.Get() != &Hero) { M = FMeasured(); M.Hero = &Hero; }
+
+    // The bones are those of the last picture, so they belong to where he was then.
+    const FTransform Then = M.World;
+    M.World = Mesh->GetComponentTransform();
+    const FVector Here = Hero.GetActorLocation(), Step = Here - M.Place;
+    const float Yaw = float(Hero.GetActorRotation().Yaw), Turned = FMath::FindDeltaAngleDegrees(M.Yaw, Yaw);
+    const bool bHad = M.bHas && Dt < .1f && Step.SizeSquared() < FMath::Square(150.);
+    M.Place = Here; M.Yaw = Yaw; M.bHas = true;
+    if (!bHad || !Move->IsMovingOnGround() || Hero.IsDead() || Hero.bIsCrouched || Hero.IsBoardWalking())
+    {
+        for (FMeasuredShoe& S : M.Shoes) S = FMeasuredShoe();
+        M.Held = M.March = 0.f;
+        return;
+    }
+    const float Speed = float(Step.Size2D()) / Dt;
+    const bool bKeys = !Move->GetCurrentAcceleration().IsNearlyZero();
+    float Fastest = 0.f;
+    for (int32 I = 0; I < 2; ++I)
+    {
+        FMeasuredShoe& S = M.Shoes[I];
+        const FVector At = Then.TransformPosition(Mesh->GetSocketTransform(Balls[I], RTS_Component).GetLocation());
+        const float High = float(At.Z - Then.GetLocation().Z);
+        const FVector Went = S.bSeen ? (At - S.Last) / Dt : FVector::ZeroVector;
+        S.Floor = S.bSeen ? FMath::Min(S.Floor + 6.f * Dt, High) : High;
+        S.Last = At;
+        S.Speed = float(Went.Size2D());
+        const bool bDown = S.bSeen && High < S.Floor + MeasureDown && FMath::Abs(Went.Z) < MeasureFalls;
+        S.bSeen = true;
+        if (bDown && !S.bDown) { S.At = At; S.Seconds = S.Far = S.Fastest = S.Turned = 0.f; S.bKeys = true; }
+        if (bDown)
+        {
+            S.Seconds += Dt;
+            S.Far = FMath::Max(S.Far, float(FVector::Dist2D(At, S.At)));
+            S.Fastest = FMath::Max(S.Fastest, Speed);
+            S.Turned += FMath::Abs(Turned);
+            S.bKeys &= bKeys;
+        }
+        else if (S.bDown && S.Seconds >= MeasureLeast && S.Fastest > 40.f)
+        {
+            FMeasuredSums& Of = M.Sums[S.Turned > 40.f ? Turns : !S.bKeys ? Stops : S.Fastest > 430.f ? Sprints : S.Fastest > 220.f ? Jogs : Walks];
+            ++Of.Steps;
+            Of.Sum += S.Far;
+            Of.Most = FMath::Max(Of.Most, S.Far);
+        }
+        S.bDown = bDown;
+        Fastest = FMath::Max(Fastest, S.Speed);
+    }
+
+    // He asks to go and does not get anywhere: how long do the legs go on?
+    if (bKeys && Speed < 25.f)
+    {
+        const float Before = M.Held;
+        M.Held += Dt;
+        if (Before < .25f && M.Held >= .25f) { ++M.Blocks; M.HeldAll += Before; M.StoppedAfter = 0.f; }
+        if (Fastest > MeasureMarch) { M.March += Dt; M.StoppedAfter = M.Held; }
+        if (M.Held >= .25f) { M.HeldAll += Dt; M.StoppedMost = FMath::Max(M.StoppedMost, M.StoppedAfter); }
+    }
+    else
+    {
+        if (M.Held >= .25f) M.MarchAll += M.March;
+        M.Held = M.March = M.StoppedAfter = 0.f;
+    }
+    M.Quiet = Speed < 8.f && !bKeys ? M.Quiet + Dt : 0.f;
+    M.Since += Dt;
+    if ((M.Quiet > .7f && M.Quiet - Dt <= .7f) || M.Since > 15.f) Say(M);
+}

@@ -61,7 +61,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<USpotLightComponent> Wash;            // over the side of his car, while the picture is about him
     FSide Sides[2], Sheen;
     FMarks His, Cars;
-    TWeakObjectPtr<const APalmVehicle> Car, Washed;     // the one he drives, drove, or stands beside; the one the light over its side hangs at
+    TWeakObjectPtr<const APalmVehicle> Car, Washed, Drove;     // the one he drives, drove, or stands beside; the one the light over its side hangs at; the last one he sat in
     FLinearColor Around[Winds], Sums[Winds];    // what the lamps give from each direction of the compass, and the round that is being counted
     FVector EyeWas = FVector::ZeroVector, Counted = FVector::ZeroVector;
     FRotator LookedWas = FRotator::ZeroRotator;

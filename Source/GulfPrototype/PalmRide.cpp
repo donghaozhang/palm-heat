@@ -755,8 +755,9 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
         const float Sat = Sits(V), Gains = Now - S->SatAt < .5 ? Sat - S->Sat : 0.f, Much = Gains * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .7f);
         if (Gains != 0.f)
         {
-            S->Body.Rise -= (S->bHeft ? 34.f : 30.f) * Much;
-            S->Body.LeanRate += (S->bHeft ? 31.f : 21.f) * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
+            const float Gives = !S->bHeft ? 1.f : S->bSports ? 2.1f : 1.3f;              // the quicker a spring answers, the more it takes to see it give
+            S->Body.Rise -= 30.f * Gives * Much;
+            S->Body.LeanRate += (S->bHeft ? 25.f : 21.f) * Gives * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
             S->Rocks = S->bHeft ? 1.8f : 1.2f;
             if ((Sat > .5f) != (S->Sat > .5f)) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE seat id=%s taken=%d box=%d"), *V.ModelId, Sat > .5f ? 1 : 0, S->bBox ? 1 : 0);
         }
@@ -809,7 +810,7 @@ void FPalmRide::Door(APalmVehicle& V, float Side, float Open)
     float& Was = S->Doors[Side < 0.f ? 0 : 1];
     if (Was > .02f && Open <= .02f && S->Level == 0)            // it goes over to the other side, away from the door
     {
-        S->Body.LeanRate -= FMath::Sign(Side) * 11.f * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .5f);
+        S->Body.LeanRate -= FMath::Sign(Side) * (S->bSports ? 22.f : 14.f) * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .5f);
         S->Rocks = FMath::Max(S->Rocks, 1.2f);
         S->bDrawnStill = false;
         if (V.Driver || V.IsBoarding()) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE door id=%s side=%s"), *V.ModelId, Side < 0.f ? TEXT("left") : TEXT("right"));

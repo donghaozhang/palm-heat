@@ -11,7 +11,8 @@ class APalmVehicle;
 
 // Somebody at the wheel. The traffic drives by itself, and from afar nobody sees that its seats are empty; the few cars near the camera have a driver. Who has
 // a gun pointed at them, or a bang beside them and no way to drive off, leaves the car and runs, and so does whoever sits in the car he takes. Whose car he
-// runs into gets out, looks at the dent, tells him what they think of him, gets in again and drives on. palm.Drivers 0 leaves all seats empty.
+// runs into gets out, looks at the dent, tells him what they think of him, gets in again and drives on. Who has pulled over behind an accident gets out as well
+// and has a look back at it. palm.Drivers 0 leaves all seats empty.
 UCLASS()
 class GULFPROTOTYPE_API UPalmDrivers : public UTickableWorldSubsystem
 {
@@ -28,6 +29,10 @@ public:
 
     /** He has driven into this car. Whoever sits in it may want a word with him. */
     void Crashed(const APalmVehicle& Car, const APalmVehicle& His, float Kmh);
+
+    /** This car stands at the kerb because of what is over there. Whoever sits in it gets out, goes behind it, looks at that for a while and drives on. False: there
+     *  is nobody in it, or they have something else in mind. */
+    bool Gawk(const APalmVehicle& Car, const FVector& What);
 
     /** Whoever drove this car has run from it, or does so just now: -1 by the left door, 1 by the right one. 0: they sit in it, or only have a word with him. */
     float LeftBy(const APalmVehicle& Car) const;
@@ -83,6 +88,10 @@ private:
         double WalksUntil = 0.;                 // to his window; below zero: they are there, or stay where they are
         int32 Words = 0;
         float Health = 0.f;
+        bool bGawks = false;                    // it is not his doing: they have stopped for a look at an accident, and that is a quarrel without a word
+        FVector Sight = FVector::ZeroVector;    // where that is
+
+        void Calm() { bQuarrels = bGawks = false; }
     };
     TArray<FDriver> Drivers;
     double LookAt = 0., AimAt = 0., AskedUntil = 0.;

@@ -420,6 +420,8 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
     return Plan.bReady;
 }
 
+bool PalmShots::IsHeavy() { return CVarWeight.GetValueOnGameThread() != 0; }
+
 void PalmShots::FRig::Begin(const FShot& Shot, const FSubject& Him)
 {
     *this = FRig();

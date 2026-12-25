@@ -126,6 +126,12 @@ void FPalmPoliceNear::Wish(const APalmVehicle& V, float Pace)
     Mine.By = nullptr;
 }
 
+float FPalmPoliceNear::Wished(const APalmVehicle& V)
+{
+    const FWish* const Mine = Its(Wishes, V);
+    return Mine && Mine->Frame + 2 >= GFrameCounter ? Mine->Pace : 0.f;
+}
+
 void FPalmPoliceNear::HeldBy(const APalmVehicle& V, const APalmVehicle* By)
 {
     if (FWish* const Mine = Its(Wishes, V); Mine && Mine->Frame == GFrameCounter) Mine->By = By;

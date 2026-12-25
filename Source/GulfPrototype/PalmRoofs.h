@@ -69,6 +69,7 @@ private:
     bool Raise();                       // one mesh
     void Show(bool bShow);
     void Dye(FHouse& House);            // the colour of its walls, over what they have now
+    void Lend() const;                  // colours for the added houses we left where they are: they copy the paint of ours
     UMaterialInstanceDynamic* Weather(const UMaterialInterface& From);      // plaster with the pictures of that paint; null when it has other ones
     void Bleach();                      // as they were
     void Keep();                        // while they stand

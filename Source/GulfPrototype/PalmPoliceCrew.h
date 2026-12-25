@@ -16,6 +16,7 @@ class UWorld;
 struct FPalmPoliceCrew
 {
     static bool On();
+    static bool CutsOff();                                  // whoever runs is cut off: palm.Police.Cutoff
     /** The last word about its pace while he is on foot; steers it, too, while it swings round. Him: where they think he is. */
     static float Stand(APalmVehicle& Car, const FVector& Him, float Want);
     /** Not on foot any more: it may go. */

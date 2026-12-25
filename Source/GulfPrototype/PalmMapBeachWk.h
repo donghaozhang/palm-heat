@@ -71,6 +71,9 @@ namespace PalmBeachWalk
         bool bKnown = false;
     };
 
+    // For a film: whoever is missing in the picture there is comes into it at once, as after a cut.
+    void FillAgain();
+
     // Whether no house stands between him, or a camera beside him, and a place on the ground, wherever he looks just now. One ray; always true with palm.Walk.Front 0 and on the other maps.
     bool InFront(const UWorld* World, const FVector& Ground);
 

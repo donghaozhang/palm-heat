@@ -226,7 +226,15 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
 {
     TArray<FPalmLampSpot> Spots;
     const int32 Most = ForCars / (bSpare ? 4 : 2);
-    if (Zoom <= 1.05) UPalmCarLamps::Shown(World, Camera, Most, Spots);
+    // The ground under a lamp is the street's. Reckoned from the body, which squats and leans on its springs, it sank under the asphalt, and the streaks with it: they were
+    // gone for a third of a second at a time.
+    const double Street = PalmBeachTraffic::RoadZ();
+    const auto Below = [Street](double LampZ, double Else) { return float(FMath::Abs(LampZ - Street - 80.) < 70. ? Street : Else); };
+    if (Zoom <= 1.05)
+    {
+        UPalmCarLamps::Shown(World, Camera, Most, Spots);
+        for (FPalmLampSpot& Spot : Spots) Spot.GroundZ = Below(Spot.At.Z, Spot.GroundZ);
+    }
     else
     {
         // The queue beside the camera is not in the picture, and the car that comes draws the brighter streak: it is taken before one that drives away.
@@ -236,7 +244,6 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
         for (int32 C = 0; C < Cars.Num(); ++C)
             if (const FVector To = Cars[C].At[0] - Camera; (To | Ahead) > To.Size() * Within) Order.Emplace(To.Size() * ((To | Cars[C].Ahead) < 0. ? 1. : 1.6), C);
         Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
-        const double Street = PalmBeachTraffic::RoadZ();
         for (int32 K = 0; K < FMath::Min(Order.Num(), Most); ++K)
         {
             const FPalmLitCar& Car = Cars[Order[K].Value];
@@ -247,7 +254,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
                 Spot.At = Car.At[Which];
                 Spot.bHead = bHead;
                 Spot.Which = Which;
-                Spot.GroundZ = float(FMath::Abs(Spot.At.Z - Street - 80.) < 70. ? Street : Spot.At.Z - 62.);
+                Spot.GroundZ = Below(Spot.At.Z, Spot.At.Z - 62.);
                 Spot.Car = Car.Car;
             }
         }
@@ -268,7 +275,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
                 Place->Car = Spot.Car;
                 Place->Which = Spot.Which;
                 Place->Tint = Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
-                Place->Strength = Spot.bHead ? 1.f : bReal ? 1.2f : .5f;       // so deep a red is dark for its strength
+                Place->Strength = Spot.bHead ? 1.f : bReal ? .8f : .5f;        // so deep a red is dark for its strength, but no streak may outshine its lamp
             }
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;

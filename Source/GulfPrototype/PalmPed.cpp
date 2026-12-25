@@ -236,14 +236,18 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
         if (Squad) Squad->Hurt(*this);
         if (Causer) Alarm(Causer->GetActorLocation());
         // Whom a blast hurts it takes off his feet as well: nobody stands unharmed in the middle of the fire. He gets up again later.
-        if (Applied>0.f && Event.IsOfType(FRadialDamageEvent::ClassID))
+        const bool bBlast=Applied>0.f && Event.IsOfType(FRadialDamageEvent::ClassID);
+        // At the edge of it he is only pushed over.
+        const bool bPushed=bBlast && !bSits && PalmStagger::Falls() && FVector::DistSquared(GetActorLocation(),static_cast<const FRadialDamageEvent&>(Event).Origin)>FMath::Square(320.f) &&
+            PalmStagger::Hurt(*this,Applied,&Event,Causer);
+        if (bBlast && !bPushed)
         {
             FPalmCrowdPort::Detail(*this,0.f);
             FVector Thrown,Chest;
             FPalmMelee::Blow(*this,Damage,Event,Causer,Thrown,Chest);
             if (FPalmFightPort::Fall(*this,Thrown,Chest,Causer) && Squad) Squad->Leave(*this);
         }
-        else if (!bSits && PalmStagger::Hurt(*this,Applied,&Event,Causer) && !IsAvailable() && Squad) Squad->Leave(*this);      // a car took him along
+        else if (!bBlast && !bSits && PalmStagger::Hurt(*this,Applied,&Event,Causer) && !IsAvailable() && Squad) Squad->Leave(*this);      // a car took him along
     }
     return Applied;
 }

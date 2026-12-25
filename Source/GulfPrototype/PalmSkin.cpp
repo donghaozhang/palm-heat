@@ -1,6 +1,5 @@
 #include "PalmSkin.h"
 #include "PalmCityState.h"
-#include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmMapBeachWk.h"
 #include "PalmPaint.h"
@@ -15,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/Material.h"
@@ -322,7 +322,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
     for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
     {
         UMaterialInterface* const Is = Part->GetMaterial(Slot);
-        const UMaterial* const Kin = Is ? Is->GetMaterial() : nullptr;
+        const UMaterial* const Kin = Is && Is->GetOuter() != this ? Is->GetMaterial() : nullptr;       // never over our own: hair done twice is twice as light, done six times it is white
         if (!Kin) continue;
         // The name of a paint made in the running game says nothing; its parent's does.
         const UMaterialInterface* Named = Is;
@@ -391,8 +391,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Ours->SetTextureParameterValue(TEXT("ColorMap"), Shade[Hair]);
                 Ours->SetTextureParameterValue(TEXT("OpacityMap"), Cover[Hair]);
                 Ours->SetTextureParameterValue(TEXT("NormalMap"), Slope);
-                // The picture gives back a little under half of the light, with dark between the hairs.
-                FLinearColor Colour = Tint * 2.1f;
+                // The picture gives back a little under half of the light, with dark between the hairs. Fair hair is as light as that without any help, and in the sun it would glow.
+                FLinearColor Colour = Tint * FMath::Clamp(1.05f / FMath::Max(.01f, FMath::Max3(Tint.R, Tint.G, Tint.B)), 1.f, 2.1f);
                 Colour.A = 1.f;
                 Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .55f : .45f, .24f, Colour, .55f);
                 break;
@@ -403,13 +403,13 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 UTexture* Colour = PalmPictureOf(Is, TEXT("ColorMap"));
                 UTexture* const Normal = PalmPictureOf(Is, TEXT("NormalMap"));
                 UTexture* const Surface = PalmPictureOf(Is, TEXT("SurfaceMap"));
+                // The player's shirt has a picture and a colour of its own, from ApplyPreset. It gets both here, and not from what hangs there: that is gone as soon as he was
+                // another figure and is himself again. The same picture, but washed and with its smaller ones.
+                if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = FLinearColor(1.35f, 1.40f, 1.45f); }
                 if (!Colour || !Normal || !Surface) break;
                 const FString Key = FString::Printf(TEXT("C|%s|%s|%.3f,%.3f,%.3f"), *Named->GetPathName(), *Colour->GetName(), Tint.R, Tint.G, Tint.B);
                 Ours = Paint(Key, ClothBase, bNew);
                 if (!Ours || !bNew) break;
-                // The same picture, but washed and with its smaller ones.
-                if (const UTexture2D* const Big = Cast<UTexture2D>(Colour); Big && Shirt && Big->GetNumMips() == 1 && Big->GetSizeX() == Shirt->GetSizeX() && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue")))
-                    Colour = Shirt;
                 const FPalmClothKind* Stuff = PalmClothKinds;
                 while (*Stuff->Word && !Name.Contains(Stuff->Word)) ++Stuff;
                 Ours->SetTextureParameterValue(TEXT("BaseColor"), Colour);
@@ -470,11 +470,11 @@ void UPalmSkin::Look()
         {
             const FName Name = Part->GetFName();
             if ((Name != TEXT("ResidentOutfit") && Name != TEXT("Outfit")) || Known.Contains(Part) || !Part->GetSkeletalMeshAsset()) continue;
+            Known.Add(Part);
             Bodies.AddDefaulted_GetRef().Part = Part;
         }
     };
-    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World)) if (const ACharacter* const Somebody = Each.Get()) Meet(Somebody);
-    if (const APalmController* const PC = Cast<APalmController>(World->GetFirstPlayerController())) if (const AGulfCharacter* const Hero = PC->GetHero()) Meet(Hero);
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World)) if (const ACharacter* const Somebody = Each.Get()) Meet(Somebody);       // the player is among them
 }
 
 /** Whoever fills much of the picture gets his pictures in full, the nearest first, one of them in a frame. After a cut it took them seconds to come by themselves. */

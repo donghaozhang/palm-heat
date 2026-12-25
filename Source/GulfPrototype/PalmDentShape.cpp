@@ -270,7 +270,8 @@ float PalmDentShape::FBend::Most(const FVector3f& P, uint8 Slot) const
         }
         if (D.Kind == FPalmDent::Scrape)
         {
-            if (FMath::Abs(P.X - D.At.X) < D.Half + 24.f && (P.Y - D.At.Y) * D.In.Y < 22.f && P.Z > D.Low - 9.f && P.Z < D.High + 9.f) Long = FMath::Min(Long, 4.4f * Fine);
+            if (FMath::Abs(P.X - D.At.X) < D.Half + 24.f && (P.Y - D.At.Y) * D.In.Y < 22.f && P.Z > D.Low - 9.f && P.Z < D.High + 9.f)
+                Long = FMath::Min(Long, Slot == Paint && P.Z > D.Low - 5.f && P.Z < D.High + 5.f && (P.Y - D.At.Y) * D.In.Y < 14.f ? 2.6f : 5.f * Fine);           // the paint as fine as its lines
             continue;
         }
         const FVector3f R = P - D.At;
@@ -303,10 +304,14 @@ FVector3f PalmDentShape::FBend::Worn(const FVector3f& P, const FVector3f& N) con
         if (D.Kind == FPalmDent::Scrape)
         {
             if ((P.Y - D.At.Y) * D.In.Y > 14.f) continue;
-            const float Along = FMath::Abs(P.X - D.At.X) - D.Half, Wander = 2.5f * Noise(P.X / 38.f, 1.7f, Shift);
-            const float Edge = FMath::Min(P.Z + Wander - D.Low, D.High - P.Z - Wander), Here = (1.f - Smooth(-26.f, 8.f, Along)) * Smooth(-2.5f, 3.f, Edge) * Faces * D.Rub;
-            const float High = Smooth(-.45f, .65f, .75f * Noise(P.X / 74.f, P.Z / 5.5f, Shift + 21.f) + .4f * Noise(P.X / 37.f, P.Z / 4.f, Shift + 33.f));
-            Gone = FMath::Max(Gone, Here * (.2f + .72f * High)); Raw = FMath::Max(Raw, Here * (.1f + .58f * Smooth(.7f, 1.f, High)));
+            const float Along = FMath::Abs(P.X - D.At.X) - D.Half, Wander = 2.6f * Noise(P.X / 52.f, 1.7f, Shift);
+            const float Edge = FMath::Min(P.Z + Wander - D.Low, D.High - P.Z - Wander), Here = (1.f - Smooth(-26.f, 8.f, Along)) * Smooth(-3.f, 2.f, Edge) * Faces * D.Rub;
+            // Long lines one above the other: down to the grey where it was pressed on hardest, with threads of bare steel in that, and hairs full of dirt round it. One goes from end to end.
+            // The paint shows the grey only where next to nothing is left of it, so a line is either there or it is not.
+            const float Lines = .72f * Noise(P.X / 120.f, P.Z / 3.4f, Shift + 21.f) + .42f * Noise(P.X / 46.f, P.Z / 2.5f, Shift + 33.f) + .55f * Smooth(-1.5f, 6.f, Edge) - .24f;
+            const float Longest = Smooth(3.2f, 1.f, FMath::Abs(P.Z + 1.7f * Wander - .5f * (D.Low + D.High) - 1.f));
+            const float Bare = FMath::Max(Smooth(-.12f, .34f, Lines), .97f * Longest), Steel = Smooth(.05f, .5f, .8f * Noise(P.X / 90.f, P.Z / 2.6f, Shift + 57.f) + .3f * Lines);
+            Gone = FMath::Max(Gone, Here * (.22f + .78f * Bare)); Raw = FMath::Max(Raw, Here * Bare * (.25f + .75f * Steel));
             continue;
         }
         const FFace F = Meet(D, P);

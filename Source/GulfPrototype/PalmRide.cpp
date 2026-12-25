@@ -54,6 +54,7 @@ FAutoConsoleVariableRef CVarHeft(TEXT("palm.Ride.Heft"), GHeft,
 constexpr float NearBy = 3200.f, FarOff = 11000.f, Closest = 1200.f;
 constexpr float Strays = 16.f, Turns = 12.f;            // the body never gets further from the box of the car than this, in cm and degrees
 constexpr float Tossed = 28.f;                          // nor than this when a kerb throws it up
+constexpr float Droops = 7.f;                           // so much further than its spring goes a wheel hangs down, in cm: then it leaves the road with the car
 const TCHAR* Corner[4] = { TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR") };
 
 struct FEye
@@ -576,7 +577,8 @@ void FPalmRide::Wheels(APalmVehicle& V)
             Stands = FMath::Max(Stands, float(Wheel.SupportPoint.Z) + S->Radius[I] * (1.f / float(N.Z) - 1.f)) - float(((Hub.X - Wheel.SupportPoint.X) * N.X + (Hub.Y - Wheel.SupportPoint.Y) * N.Y) / N.Z);
         float Hangs = FMath::Clamp(Stands + S->Radius[I] - float(Hub.Z), S->Hangs[I] - (S->bHeft ? 420.f : 260.f) * Dt, S->Hangs[I] + 900.f * Dt);
         const float Seat = S->Body.CornerZ(S->Tune, I) + S->Radius[I] - float(Hub.Z);           // never deeper into the arch or further out of it than the springs let it
-        Hangs = S->bHeft ? FMath::Clamp(Hangs, Seat - 2.1f * S->Tune.Travel - 2.f, Seat + 1.1f * S->Tune.Travel + .5f) : FMath::Clamp(Hangs, Seat - 1.7f * S->Tune.Travel - 2.f, Seat + 1.3f * S->Tune.Travel + 1.f);
+        // In a hard stop the rear wheels still reach the road. When the tail flies up further than that they come along with it, and one sees daylight under the tyres.
+        Hangs = S->bHeft ? FMath::Clamp(Hangs, Seat - S->Tune.Travel - PalmRide::Droops, Seat + 1.1f * S->Tune.Travel + .5f) : FMath::Clamp(Hangs, Seat - 1.7f * S->Tune.Travel - 2.f, Seat + 1.3f * S->Tune.Travel + 1.f);
         S->Hangs[I] = Hangs;
 
         // Each rolls as far as its own piece of road, the outer ones further than the inner ones. The hand brake holds the rear ones.
@@ -651,9 +653,9 @@ bool FPalmRide::Stands(const APalmVehicle& V, int32 I, FPalmRideStand& Is)
     Is.Rate = S->Wheel[I].Rate;
     if (S->bHeft && S->Wheel[I].Flies()) { Is.bDown = false; Is.Load = 0.f; }
     if (!Is.bDown) return true;
-    // The springs give about eleven centimetres under the weight of the car itself, and on the way out soft ones go twice as far before nothing is left of it.
+    // The springs give about eleven centimetres under the weight of the car itself. On the way out soft ones go further, until the wheel hangs from the car and nothing is left of it.
     const float Press = S->Ground.Height[I] - S->Body.CornerZ(S->Tune, I);
-    Is.Load = FMath::Clamp(1.f + Press / (S->bHeft && Press < 0.f ? 26.f : 11.f), 0.f, 2.4f);
+    Is.Load = FMath::Clamp(1.f + Press / (S->bHeft && Press < 0.f ? S->Tune.Travel + PalmRide::Droops : 11.f), 0.f, 2.4f);
     const float Off = S->Wheel[I].Leans, R = S->Radius[I];
     if (S->Level > 0 || S->Wheel[I].Lift < Wheel.SupportPoint.Z + .4f || FMath::Abs(Off) >= R) return true;
     const FVector Edge = Forward * Off + FVector(0., 0., S->Wheel[I].Lift + R - FMath::Sqrt(R * R - Off * Off) - Is.Hub.Z);       // from the middle of the wheel

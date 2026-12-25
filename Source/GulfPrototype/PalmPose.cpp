@@ -51,6 +51,7 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("prone"),     5.f,  -5.f, {9.f, 7.f, 13.f, 0.f},       {7.f, 8.f, 14.f, 0.f}},      // flat on his front; from the head
     {TEXT("hide"),    -16.f,   4.f, {32.f, 15.f, -2.f, 0.f},     {30.f, 17.f, -8.f, 0.f}},
     {TEXT("cringe"),  -42.f, -16.f, {7.f, 11.f, 7.f, 0.f},       {6.f, 12.f, 7.f, 0.f}},      // on a chair; from the head
+    {TEXT("carry"),     0.f,   0.f, {},                          {}},                          // from the shoulder down
 };
 
 struct FWork
@@ -297,7 +298,7 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     if (bStays) Weight = FMath::Min(1.f, Weight + Dt * 2.5f * Rush * Falls);
     else
     {
-        Weight = FMath::Max(0.f, Weight - Dt * (Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Chat ? 4.f : 2.8f) * Rush * Falls);
+        Weight = FMath::Max(0.f, Weight - Dt * (Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Chat || Now.Kind == EPalmPose::Carry ? 4.f : 2.8f) * Rush * Falls);
         if (Weight <= 0.f)
         {
             Now = Ask;
@@ -315,9 +316,9 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
         Change = 0.f;
     }
     const bool bOwn = Ask.bGesture && PalmPose::Sits(Now.Kind) && CVarSitTalk.GetValueOnGameThread() != 0;
-    Tells = FMath::FInterpConstantTo(Tells, bOwn && Now.Kind != EPalmPose::SitRead ? 1.f : 0.f, Dt, 1.8f);
+    Tells = FMath::FInterpConstantTo(Tells, (bOwn && Now.Kind != EPalmPose::SitRead) || (Ask.bTells && Ask.Kind == EPalmPose::Carry && Now.Kind == EPalmPose::Carry) ? 1.f : 0.f, Dt, 1.8f);
     Arms = FMath::FInterpConstantTo(Arms, (Ask.bGesture && !bOwn) || (bStays && !bSame && !bOver) ? 0.f : 1.f, Dt, 5.f * Rush);
-    const bool bHoldsOn = (Now.Kind == EPalmPose::Umbrella || Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Tray) && CVarHoldOn.GetValueOnGameThread() != 0;
+    const bool bHoldsOn = (Now.Kind == EPalmPose::Umbrella || Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Tray || Now.Kind == EPalmPose::Carry) && CVarHoldOn.GetValueOnGameThread() != 0;
     Holder = bHoldsOn ? FMath::FInterpConstantTo(Holder, 1.f, Dt, 5.f) : Arms;
     if (bStays && !bSame && !bOver && Arms <= 0.f) { Now = Ask; Age = 0.f; }
     if (Ask.Kind == Now.Kind) { Now.SeatZ = Ask.SeatZ; Now.TableZ = Ask.TableZ; Now.Seed = Ask.Seed; }
@@ -450,7 +451,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     if (bSits) Back += .9 * FMath::Sin(T * 1.35);
     const double Round = 8. + 7. * Now.Seed, In = FMath::Fmod(T, Round);
     const bool bDrinks = Now.Kind == EPalmPose::SitTable || Now.Kind == EPalmPose::Coffee;
-    const double Talks = bSits ? FMath::SmoothStep(0., 1., double(Tells)) : 0., Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) * (1. - Talks) * (Now.Kind == EPalmPose::Coffee ? double(Arms) : 1.) : 0.;
+    const double Talks = bSits || Now.Kind == EPalmPose::Carry ? FMath::SmoothStep(0., 1., double(Tells)) : 0., Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) * (1. - Talks) * (Now.Kind == EPalmPose::Coffee ? double(Arms) : 1.) : 0.;
     Up += 9. * Sip + 3. * Talks * FMath::Sin(T * 5.3) * FMath::Sin(T * 1.9);
     if (FMath::Abs(Back) > .05)
     {
@@ -569,6 +570,19 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         bLeft = false;
         ElbowR = FVector(-.6, -.2, -1.);
         break;
+    case EPalmPose::Carry:      // the weight pulls the arm straight; it still swings with his steps, but less. What he has to say he says with the other hand
+    {
+        const FWrist& Says = How[int32(EPalmPose::Chat)].Left;
+        bLeft = Talks > 0.;
+        Left = FMath::Lerp(W.Place(HandL), Of(Chest, Says, false) + FVector(6. * FMath::Sin(T * 3.3), 6. * FMath::Sin(T * 4.6 + 1.), 9. * FMath::Sin(T * 5.7) * FMath::Sin(T * 1.3)), Talks);
+        ElbowL = FMath::Lerp((W.Place(ForeL) - W.Place(ArmL)).GetSafeNormal(), FVector(.55, -.6, -1.), Talks);
+        TurnL = Says.Turn * Talks;
+        const FVector Shoulder = W.Place(ArmR), Elbow = W.Place(ForeR), Wrist = W.Place(HandR);
+        const double Long = FVector::Distance(Shoulder, Elbow) + FVector::Distance(Elbow, Wrist);
+        Right = Shoulder + FVector(-11.5, 2. + .4 * (Wrist.Y - Shoulder.Y), -.955 * Long);       // clear of his leg
+        ElbowR = FVector(-.45, -1., 0.);
+        break;
+    }
     case EPalmPose::Cringe:
         Left = Of(Skull, Its.Left, false) + FVector(0., 0., .5 * FMath::Sin(T * 29.));
         Right = Of(Skull, Its.Right, true) + FVector(0., 0., .5 * FMath::Sin(T * 29. + 1.));
@@ -600,7 +614,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         TurnL = FMath::Lerp(Earlier.Turns[0], Plight.Turns[0], Into);
         TurnR = FMath::Lerp(Earlier.Turns[1], Plight.Turns[1], Into);
     }
-    if (Talks > 0.)
+    if (Talks > 0. && bSits)
     {
         // The free hand says it with him; the other one stays where it is, or joins in a little if it holds nothing.
         const FVector Beats(5. * FMath::Sin(T * 3.1), 4. * FMath::Sin(T * 4.3 + 1.), 5. * FMath::Sin(T * 5.9) * FMath::Sin(T * 1.3));
@@ -627,7 +641,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
 
     // Round what he holds: the thumb is up, the palm looks inwards; when he drinks the thumb comes to his face.
     FTransform Joints[4][3];
-    const bool bHolds = bFingers && (bDrinks || Now.Kind == EPalmPose::Umbrella) && PalmPose::Grips(), bPoints = bFingers && Now.Kind == EPalmPose::Point;
+    const bool bHangs = Now.Kind == EPalmPose::Carry, bHolds = bFingers && (bDrinks || bHangs || Now.Kind == EPalmPose::Umbrella) && PalmPose::Grips(), bPoints = bFingers && Now.Kind == EPalmPose::Point;
     if (bHolds || bPoints)
         for (int32 F = 0; F < 4; ++F) for (int32 J = 0; J < 3; ++J) Joints[F][J] = Output.Pose[FCompactPoseBoneIndex(Fingers[F][J])];
     if (bPoints)
@@ -639,7 +653,8 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     if (bHolds)
     {
         const FVector Fore = (W.Place(HandR) - W.Place(ForeR)).GetSafeNormal();
-        const FVector Goes = (Fore + FVector(.12, .25, 0.)).GetSafeNormal(), Thumb = FMath::Lerp(FVector(0., 0., 1.), FVector(0., -1., .35), Sip);
+        // With a bag the fingers hang down and the thumb looks to the front.
+        const FVector Goes = (Fore + (bHangs ? FVector(0., 0., -1.) : FVector(.12, .25, 0.))).GetSafeNormal(), Thumb = bHangs ? FVector(.2, 1., 0.) : FMath::Lerp(FVector(0., 0., 1.), FVector(0., -1., .35), Sip);
         const FQuat Will = FRotationMatrix::MakeFromXZ(Goes, Thumb).ToQuat() * FRotationMatrix::MakeFromXZ(RightHand.Fingers, RightHand.Thumb).ToQuat().Inverse();
         W.Face(HandR, Will);
         static constexpr double Cup[3] = {34., 46., 30.}, Handle[3] = {58., 78., 45.};

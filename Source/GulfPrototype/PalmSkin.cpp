@@ -2,6 +2,7 @@
 #include "PalmCityState.h"
 #include "PalmKit.h"
 #include "PalmMap.h"
+#include "PalmMapBeachLook.h"
 #include "PalmMapBeachWk.h"
 #include "PalmPaint.h"
 #include "PalmPicture.h"
@@ -213,6 +214,8 @@ void UPalmSkin::Ask()
     FineLash = Ours(TEXT("M_PalmLash"));
     FineHair = Ours(TEXT("M_PalmHair"));
     SoftHair = Ours(TEXT("M_PalmHairSoft"));
+    float Had = 0.f;
+    bRim = SoftHair && SoftHair->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Rim")), Had);
     FineCloth = Ours(TEXT("M_PalmCloth"));
     FineMouth = Ours(TEXT("M_PalmMouth"));
     PlainLash = bFine ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Masked.M_Preset_Masked")) : nullptr;
@@ -311,8 +314,8 @@ bool UPalmSkin::Hang()
         for (const TArray<TObjectPtr<UTexture2D>>* const Some : { &Cover, &Shade, &Eyes }) for (const TObjectPtr<UTexture2D>& Each : *Some) Pictures += Each ? 1 : 0;
         UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready pictures=%d of %d shirt=%d drawn_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
             Pictures, PalmSkinHairs * 2 + PalmSkinEyes + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d cloth=%d mouth=%d irises=%d lashes=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
-            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d rim=%d cloth=%d mouth=%d irises=%d lashes=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
+            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, bRim ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0);
         Got.Reset();
         return true;
     }
@@ -346,7 +349,7 @@ void UPalmSkin::Send(FPalmSkinPaint& Each) const
     if (!Each.Paint || Each.Shown == Now) return;
     Each.Shown = Now;
     const float Wet = (Now & 31) / 16.f;
-    if (Each.Shine >= 0.f) Each.Paint->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(Each.Shine, Each.Dim, (Now >> 5) / 8.f));
+    if (!Each.Glint.IsNone()) Each.Paint->SetScalarParameterValue(Each.Glint, FMath::Lerp(Each.High, Each.Low, (Now >> 5) / 8.f));
     Each.Paint->SetScalarParameterValue(Each.Rough, FMath::Lerp(Each.Dry, Each.Soaked, Wet));
     const float Left = FMath::Lerp(1.f, Each.Dark, Wet);
     Each.Paint->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Each.Tint.R * Left, Each.Tint.G * Left, Each.Tint.B * Left, Each.Tint.A));
@@ -532,10 +535,14 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .58f : .45f, .24f, Colour, .55f);
                 if (Lit)
                 {
-                    // Seen against a light even brown hair is a mirror, and at night, with a lamp behind everybody, it had white locks at both sides. Then it has half as much shine as in the sun.
+                    // Seen against a light even brown hair is a mirror, and with the sun low or a lamp behind him he had white locks at both sides and a grey beard. That is all shine, twenty times what the
+                    // hair itself gives back. A material that knows the edge of a head from its front (Rim) loses it only there; with any other the whole of it goes duller in the evening.
+                    const bool bBeard = Hair == PalmPaint::HairBeard;
                     FPalmSkinPaint& Each = Paints.Last();
-                    Each.Shine = Hair == PalmPaint::HairBeard ? .28f : .35f;
-                    Each.Dim = Hair == PalmPaint::HairBeard ? .11f : .13f;
+                    if (bBeard) Ours->SetScalarParameterValue(TEXT("Specular"), .28f);
+                    Each.Glint = bRim ? TEXT("Rim") : TEXT("Specular");
+                    Each.High = bRim ? .6f : bBeard ? .28f : .35f;
+                    Each.Low = bRim ? .92f : bBeard ? .03f : .04f;
                     Each.Shown = -1;
                     Send(Each);
                 }
@@ -902,8 +909,8 @@ FString UPalmSkin::Status() const
     int32 There = 0, Ready = 0, Pieces = 0, Cold = 0;
     for (const auto& Each : Warm) Cold += Each.Value.Left.ContainsByPredicate([](const FGraphEventRef& One) { return One && !One->IsComplete(); }) ? 1 : 0;
     for (const FPalmSkinBody& Each : Bodies) if (Each.Part.IsValid()) { ++There; Ready += Each.bDone; Pieces += Each.Pieces.Num(); }
-    return FString::Printf(TEXT("on=%d people=%d done=%d seated=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f figures=%d cold=%d spent_ms=%.1f worst_ms=%.2f"),
-        bOn ? 1 : 0, There, Ready, Sat, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Warm.Num(), Cold, Spent, Worst);
+    return FString::Printf(TEXT("on=%d people=%d done=%d seated=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f evening=%.2f figures=%d cold=%d spent_ms=%.1f worst_ms=%.2f"),
+        bOn ? 1 : 0, There, Ready, Sat, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Evening, Warm.Num(), Cold, Spent, Worst);
 }
 
 void UPalmSkin::Tick(float DeltaSeconds)
@@ -978,9 +985,11 @@ void UPalmSkin::Tick(float DeltaSeconds)
     // It takes a shower a quarter of a minute to get through to the skin, and a minute and a half to dry again.
     const FPalmCityState& City = PalmCity::Now(World);
     const float Fixed = CVarPalmSkinWet.GetValueOnGameThread();
-    const float Hour = PalmCity::Dark(World);
-    const bool bLeap = FMath::Abs(Hour - Night) > .3f;          // a cut to another hour: everybody at once, or somebody's hair would go dull before one's eyes
-    Night = Hour;
+    FPalmSkyPaint Sky;
+    float Late = PalmCity::Dark(World);
+    if (FPalmBeachLook::SkyPaint(World, Sky)) Late = FMath::Max(Late, 1.f - FMath::SmoothStep(14.f, 27.f, Sky.SunUp));
+    const bool bLeap = FMath::Abs(Late - Evening) > .3f;        // a cut to another hour: everybody at once, or somebody's hair would go dull before one's eyes
+    Evening = Late;
     if (Fixed >= 0.f) Soak = FMath::Min(Fixed, 1.f);
     else if (!World->IsPaused()) Soak = FMath::Clamp(Soak + (City.Rain > .05f ? DeltaSeconds * City.Rain / 15.f : -DeltaSeconds / 90.f), 0.f, 1.f);
     for (int32 I = 0, Sent = 0; I < Paints.Num() && (bLeap || (I < 48 && Sent < 6)); ++I)

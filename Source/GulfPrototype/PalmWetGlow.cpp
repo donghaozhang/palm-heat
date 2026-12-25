@@ -6,6 +6,7 @@
 #include "PalmStreetWater.h"
 #include "PalmTiny.h"
 #include "PalmVehicle.h"
+#include "PalmViews.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/LocalLightComponent.h"
@@ -257,7 +258,7 @@ void UPalmWetGlow::TakeSigns(const UWorld& World, const FVector& Camera, const F
         Signs.Add({(bAside ? 4. : 1.) * Away, nullptr, Spot.Id});
     }
     Signs.Sort([](const FNear& A, const FNear& B) { return A.Away < B.Away; });
-    for (int32 I = 0; I < FMath::Min(Signs.Num(), bSpare ? SignMost / 2 : SignMost); ++I) Found.Add({Signs[I].Away * .05, nullptr, Signs[I].Sign});
+    for (int32 I = 0; I < FMath::Min(Signs.Num(), bSpare || EyesNow > 1 ? SignMost / 2 : SignMost); ++I) Found.Add({Signs[I].Away * .05, nullptr, Signs[I].Sign});
 }
 
 // Where a flat mirror would show the lamp: as far along the way to the camera as the lamp's height is of both heights.
@@ -269,13 +270,15 @@ FVector UPalmWetGlow::Mirror(const FStreak& S, const FVector& Camera, double& Aw
     return FVector(S.At.X, S.At.Y, S.FloorZ + Lift) + To * (Lamp / (Lamp + Eye));
 }
 
-void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector& Ahead)
+void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
 {
+    const FVector& Camera = EyeAt[Eye];
+    const FVector& Ahead = EyeAhead[Eye];
     TArray<FPalmLampSpot> Spots;
     // The red and the blue of a police car come first, they are what one looks for on the road.
     TArray<FPalmPoliceFlash> Flashes;
-    if (bReal) FPalmPoliceWash::Flashes(bSpare ? 1 : 3, Flashes);
-    const int32 Most = (ForCars - Flashes.Num()) / (bSpare ? 4 : 2);
+    if (bReal) FPalmPoliceWash::Flashes(bSpare ? 1 : EyesNow > 1 ? 2 : 3, Flashes);
+    const int32 Most = (ForCars / EyesNow - Flashes.Num()) / (bSpare ? 4 : 2);
     // The ground under a lamp is the street's. Reckoned from the body, which squats and leans on its springs, it sank under the asphalt, and the streaks with it: they were
     // gone for a third of a second at a time.
     const double Street = PalmBeachTraffic::RoadZ();
@@ -318,7 +321,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
         Spot.GroundZ = FMath::Abs(Flash.GroundZ - Street) < 25. ? float(Street) : Flash.GroundZ;
         Spot.Car = Flash.Car;
     }
-    for (int32 I = 0; I < ForCars; ++I) Streaks[I].bWanted = false;
+    for (int32 I = 0; I < ForCars; ++I) if (EyeOf(I) == Eye) Streaks[I].bWanted = false;
     for (int32 Pass = 0; Pass < 2; ++Pass)
         for (int32 K = 0; K < Spots.Num(); ++K)
         {
@@ -328,7 +331,8 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
             const FPalmPoliceFlash* const Flash = Nth >= Plain ? &Flashes[Nth - Plain] : nullptr;
             FStreak* Place = nullptr;
             for (int32 I = 0; I < ForCars && !Place; ++I)
-                if (Pass == 0 ? Streaks[I].bUsed && Streaks[I].Car == Spot.Car && Streaks[I].Which == Spot.Which : !Streaks[I].bUsed) Place = &Streaks[I];
+                if (EyeOf(I) != Eye) continue;
+                else if (Pass == 0 ? Streaks[I].bUsed && Streaks[I].Car == Spot.Car && Streaks[I].Which == Spot.Which : !Streaks[I].bUsed) Place = &Streaks[I];
             if (!Place) continue;
             if (Pass == 1)
             {
@@ -356,7 +360,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
     for (int32 K = 0; K < ForCars && Looks > 0; ++K)
     {
         CarAt = (CarAt + 1) % ForCars;
-        if (Streaks[CarAt].bUsed && Streaks[CarAt].bWanted) { CheckCar(World, Camera, Streaks[CarAt]); --Looks; }
+        if (EyeOf(CarAt) == Eye && Streaks[CarAt].bUsed && Streaks[CarAt].bWanted) { CheckCar(World, Camera, Streaks[CarAt]); --Looks; }
     }
 }
 
@@ -372,8 +376,10 @@ void UPalmWetGlow::CheckCar(UWorld& World, const FVector& Camera, FStreak& S)
     else S.Blocked = Cast<APalmVehicle>(Hit.GetActor()) ? 2 : FMath::Min(S.Blocked + 1, 2);
 }
 
-void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead)
+void UPalmWetGlow::TakeLamps(UWorld& World, int32 Eye)
 {
+    const FVector& Camera = EyeAt[Eye];
+    const FVector& Ahead = EyeAhead[Eye];
     const int32 Count = FPalmBeachLook::LampCount(&World);
     for (int32 K = 0; K < 64 && LampAt < Count; ++K, ++LampAt)
     {
@@ -387,12 +393,14 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector
     }
     if (LampAt < Count) return;
     LampAt = 0;
+    if (EyesNow > 1) LampEye = 1 - LampEye;
     TakeSigns(World, Camera, Ahead);
     Found.Sort([](const FNear& A, const FNear& B) { return A.Away < B.Away; });
-    if (const int32 Most = ForLamps / (bSpare ? 2 : 1); Found.Num() > Most) Found.SetNum(Most);
+    if (const int32 Most = ForLamps / EyesNow / (bSpare ? 2 : 1); Found.Num() > Most) Found.SetNum(Most);
     for (int32 I = ForCars; I < Streaks.Num(); ++I)
     {
         FStreak& S = Streaks[I];
+        if (EyeOf(I) != Eye) continue;
         const int32 At = S.bUsed ? Found.IndexOfByPredicate([&S](const FNear& Each) { return Each.Sign == S.Sign && Each.Lamp == S.Lamp; }) : INDEX_NONE;
         S.bWanted = At != INDEX_NONE;
         if (S.bWanted) Found.RemoveAt(At);
@@ -402,7 +410,7 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector
     {
         const ULocalLightComponent* Light = Each.Lamp.Get();
         FStreak* Place = Streaks.GetData() + ForCars;
-        while (Place < Streaks.GetData() + Streaks.Num() && Place->bUsed) ++Place;
+        while (Place < Streaks.GetData() + Streaks.Num() && (Place->bUsed || EyeOf(int32(Place - Streaks.GetData())) != Eye)) ++Place;
         if (Each.Sign != 0)
         {
             const FPalmSignSpot* const Spot = SignSpots.FindByPredicate([&Each](const FPalmSignSpot& One) { return One.Id == Each.Sign; });
@@ -444,12 +452,13 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector
 }
 
 // One streak of a street lamp a frame: can the lamp be seen from here, and how high is the ground where the streak lies?
-void UPalmWetGlow::CheckOne(UWorld& World, const FVector& Camera, const AActor* His)
+void UPalmWetGlow::CheckOne(UWorld& World, const AActor* His)
 {
     for (int32 K = 0; K < ForLamps; ++K)
     {
         CheckAt = (CheckAt + 1) % ForLamps;
         FStreak& S = Streaks[ForCars + CheckAt];
+        const FVector& Camera = EyeAt[EyeOf(ForCars + CheckAt)];
         if (!S.bUsed || !S.bWanted) continue;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmWetGlowSight), false, His);
         FHitResult Hit;
@@ -466,24 +475,36 @@ void UPalmWetGlow::CheckOne(UWorld& World, const FVector& Camera, const AActor* 
     }
 }
 
+void UPalmWetGlow::Look(int32 Eye)
+{
+    Zoom = bLong && CVarWetGlowFar.GetValueOnGameThread() != 0 ? FMath::Clamp(.4663 / FMath::Tan(EyeHalf[Eye]), 1., 2.) : 1.;
+    Within = FMath::Cos(EyeHalf[Eye] + .1);
+}
+
 void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
 {
     // Here, because the weather has just told the look how wet it is: a puddle that is to be faint must not be seen full for a frame.
     if (UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>()) Water->Parch(World, DeltaTime);
     const float Power = FMath::Max(CVarWetGlow.GetValueOnGameThread(), 0.f) * FMath::Clamp((Wet - .05f) / .6f, 0.f, 1.f) * FMath::Clamp((Dark - .15f) / (CVarWetGlowDusk.GetValueOnGameThread() != 0 ? .26f : .5f), 0.f, 1.f);
     const APlayerController* PC = World.GetFirstPlayerController();
-    if (Power <= 0.f || Streaks.Num() == 0 || !PC || !PC->PlayerCameraManager) { Hide(); return; }
+    PalmViews::FPicture Pictures[2];
+    const int32 Eyes = Power > 0.f && Streaks.Num() > 0 ? PalmViews::Of(World, Pictures) : 0;
+    if (Eyes == 0 || !PC) { Hide(); return; }
     bShown = true;
     Time += DeltaTime;
-    const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+    if (Eyes != EyesNow)
+    {
+        EyesNow = Eyes;
+        LampEye = LampAt = 0;
+        Found.Reset();
+        UE_LOG(LogTemp, Display, TEXT("PALM_WETGLOW eyes=%d"), EyesNow);
+    }
+    for (int32 E = 0; E < EyesNow; ++E) { EyeAt[E] = Pictures[E].At; EyeAhead[E] = Pictures[E].Ahead; EyeHalf[E] = Pictures[E].Half; }
     if (const bool bNow = CVarWetGlowLong.GetValueOnGameThread() != 0, bAsk = WantsReal(); bNow != bLong || bAsk != bReal) Dress(bNow, bAsk);
-    const double Half = FMath::DegreesToRadians(FMath::Clamp(double(PC->PlayerCameraManager->GetFOVAngle()), 5., 140.) * .5);
-    Zoom = bLong && CVarWetGlowFar.GetValueOnGameThread() != 0 ? FMath::Clamp(.4663 / FMath::Tan(Half), 1., 2.) : 1.;
-    Within = FMath::Cos(Half + .1);
-    const FVector Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
-    TakeCars(World, Camera, Ahead);
-    TakeLamps(World, Camera, Ahead);
-    CheckOne(World, Camera, PC->GetPawn());
+    for (int32 E = 0; E < EyesNow; ++E) { Look(E); TakeCars(World, E); }
+    Look(LampEye);
+    TakeLamps(World, LampEye);
+    CheckOne(World, PC->GetPawn());
 
     int32 CarsNow = 0, LampsNow = 0, SignsNow = 0;
     for (int32 I = 0; I < Streaks.Num(); ++I)
@@ -491,6 +512,8 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         FStreak& S = Streaks[I];
         if (!S.bUsed) continue;
         const bool bCar = I < ForCars;
+        const FVector& Camera = EyeAt[EyeOf(I)];
+        if (EyesNow > 1) Look(EyeOf(I));
         S.Share = FMath::FInterpConstantTo(S.Share, S.bWanted && S.bVisible ? 1.f : 0.f, DeltaTime, 3.3f);
         if (S.Share <= 0.f && !S.bWanted) { S.bUsed = false; Cards[I]->SetVisibility(false); continue; }
         double Away = 0.;

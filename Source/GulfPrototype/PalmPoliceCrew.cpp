@@ -79,8 +79,6 @@ bool TruckBefore(const APalmVehicle& Car, const FVector& Here, const FVector& Fw
     return false;
 }
 
-bool Cutoff() { return CVarPoliceCutoff.GetValueOnGameThread() != 0 && FPalmBelief::On(); }
-
 // As far as they know he runs along the street, this way: so far ahead of the car, and so far to its right.
 bool RunsAlong(const APalmVehicle& Car, const FPalmBelief& B, const FVector& Way, double& Ahead, double& Aside)
 {
@@ -99,6 +97,7 @@ bool Manned(const APalmVehicle& Car)
 }
 
 bool FPalmPoliceCrew::On() { return CVarPoliceCrew.GetValueOnGameThread() != 0; }
+bool FPalmPoliceCrew::CutsOff() { return CVarPoliceCutoff.GetValueOnGameThread() != 0 && FPalmBelief::On(); }
 
 void FPalmPoliceCrew::Tune(APalmVehicle& Car)
 {
@@ -221,7 +220,7 @@ bool FPalmPoliceCrew::Cuts(const APalmVehicle& Car) { return Halt.bCut && Halt.S
 
 bool FPalmPoliceCrew::AtWheel(const APalmVehicle& Car)
 {
-    if (!On() || !Cutoff() || Halt.Car.Get() != &Car || Halt.bCut) return false;
+    if (!On() || !CutsOff() || Halt.Car.Get() != &Car || Halt.bCut) return false;
     const FPalmBelief& B = FPalmBelief::Of(*Car.GetWorld());
     // He does not run, or is behind it, where it could not follow him.
     if (B.How == FPalmBelief::EHow::Nobody || B.bDrives || B.Stands > 15. || (!B.Lost() && ((B.At - Car.GetActorLocation()) | Halt.Way) < -600.)) return false;
@@ -256,7 +255,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
         }
     };
 
-    if (Cutoff() && (Halt.Stage == FHalt::Comes || Halt.Stage == FHalt::Stands))
+    if (CutsOff() && (Halt.Stage == FHalt::Comes || Halt.Stage == FHalt::Stands))
     {
         const FPalmBelief& B = FPalmBelief::Of(*Car.GetWorld());
         FVector Way = Halt.Way;
@@ -292,7 +291,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
         if (!Halt.bBrakes)
         {
             Halt.bBrakes = Then > PassBefore || (Ahead < -600. && Left < Speed * Speed / (2. * Slows) + 900.) || (bOver && Ahead < 600.);
-            if (!Halt.bBrakes && (bOver || Left < 0. || Now - Halt.Since > 14. || !Cutoff()))
+            if (!Halt.bBrakes && (bOver || Left < 0. || Now - Halt.Since > 14. || !CutsOff()))
             {
                 // He stands, has turned off or is out of sight before it has caught up with him.
                 UE_LOG(LogTemp, Display, TEXT("PALM_CUTOFF gives up unit=%s at=(%.0f,%.0f) behind=%.0f after=%.1f t=%.2f"), *Car.GetName(), Here.X, Here.Y, Ahead, Now - Halt.Since, Now);
@@ -337,7 +336,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
             FPalmPoliceNear::Wish(Car, 0.f);        // it means to stand here: nothing holds it up
             return 0.f;
         }
-        if (Cutoff() && Car.Speed > 900.f) return 0.f;          // it was on its way past him: not at that pace
+        if (CutsOff() && Car.Speed > 900.f) return 0.f;          // it was on its way past him: not at that pace
         FVector Way = Fwd;
         FPalmPoliceNear::LaneAlong(Here, Fwd, Way);
         Swings(Way);

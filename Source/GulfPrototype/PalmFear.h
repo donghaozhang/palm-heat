@@ -12,6 +12,7 @@ class APalmPed;
 // with their hands over the head, or behind something that stands between them and it; some run into a house; some only stand there with a hand before the mouth, or
 // with both hands up. Who sees others run is afraid as well, so it goes on through the crowd like a wave. Far off they stop and look, walk away quickly or telephone.
 // When it is quiet again they get up, look round and catch their breath, see to who lies on the ground, and go back to their chairs.
+// A car that drives up on the pavement is a danger as well, for everybody who is close to it.
 // palm.Fear 0: whoever is near a bang runs at once and straight away from it, as before.
 UCLASS()
 class GULFPROTOTYPE_API UPalmFear : public UTickableWorldSubsystem
@@ -65,9 +66,9 @@ private:
     TArray<FCaught> Caught;
     TArray<TWeakObjectPtr<APalmPed>> Fell;      // hurt or thrown down: once they are up again they want to be gone
     FVector Danger = FVector::ZeroVector;
-    double DangerAt = -1.e6, Began = 0., NextCare = 0., NextCry = 0.;
+    double DangerAt = -1.e6, Began = 0., NextCare = 0., NextCry = 0., NextCars = 0., CarsSaid = -1.e6;
     bool bHunts = false, bIncident = false;     // bHunts: it was the player who fired, and it goes where he goes
-    int32 Rays = 0, Bangs = 0, People = 0, Shared = 0, Sheltered = 0, SatAgain = 0, Incidents = 0, Said = 0;
+    int32 Rays = 0, Bangs = 0, People = 0, Shared = 0, Sheltered = 0, SatAgain = 0, Incidents = 0, Said = 0, CarLines = 0;
     int32 Counts[int32(EDoes::Count)] = {};
     uint64 Cycles = 0, MostCycles = 0;
     int32 Frames = 0;
@@ -84,7 +85,9 @@ private:
     bool IsAside(FSoul& Soul, double Now);
     bool IsAimedAt(const APalmPed& Ped) const;
     bool GoesBack(FSoul& Soul, double Now);
+    void Begin(double Now);
     void Startle(APalmPed& Ped, const FVector& Where, double Far, float Loud, uint8 Hop, double Now);
+    void Cars(double Now);
     void Do(FSoul& Soul, EDoes What, double Seconds, double Now);
     void Mind(FSoul& Soul, double Now);
     void Choose(FSoul& Soul, double Now);

@@ -34,6 +34,9 @@ struct FPalmCarPaint
     };
     static FSkin SkinOf(const APalmVehicle& V);
 
+    /** One more car, to look at: it stands there and faces that way. Null: there is no such model. */
+    static APalmVehicle* Park(UWorld& World, const TCHAR* Model, const FVector& Ground, double Yaw);
+
 private:
     int32 Cars = 0, Old = 0, Doors = 0, Luggage = 0, Bars = 0, Plates = 0;
     uint32 Colours = 0;     // a bit for each that was used

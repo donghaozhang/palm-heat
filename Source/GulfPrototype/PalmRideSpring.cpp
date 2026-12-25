@@ -50,6 +50,26 @@ FPalmRideTune FPalmRideTune::Of(EBuild Build, float MassKg, float Height, float 
     return T;
 }
 
+FPalmRideTune FPalmRideTune::Hefty(EBuild Build, float MassKg, float Height, float TyreRadius, float FrontX, float RearX, float TrackHalf)
+{
+    FPalmRideTune T = Of(Build, MassKg, Height, TyreRadius, FrontX, RearX, TrackHalf);
+    // Two swings a second look like a shiver, one looks like a ton. So the pace says what kind of car it is, and the angle how high it stands.
+    const float Weight = Height * .36f;
+    const bool bHauls = Build == EBuild::Plain && MassKg > 2000.f;
+    const float Hz = Build == EBuild::Sports ? 1.72f : Build == EBuild::Police ? 1.36f : Build == EBuild::Heavy ? .78f : bHauls ? 1.02f : 1.24f * FMath::Pow(1350.f / FMath::Max(700.f, MassKg), .3f);
+    T.BounceHz = Hz * 1.04f; T.NodHz = Hz; T.LeanHz = Hz * (Build == EBuild::Sports ? 1.2f : 1.04f);
+    T.Damping = Build == EBuild::Sports ? .36f : Build == EBuild::Police ? .3f : .25f;
+    T.Rebound = Build == EBuild::Sports ? .2f : .15f;
+    T.Settles = Build == EBuild::Sports ? .75f : Build == EBuild::Heavy ? .4f : .55f;
+    T.Dive = FMath::Clamp(9.f * Weight / T.HalfBase * (bHauls ? 1.22f : Build == EBuild::Heavy ? .95f : 1.03f), 2.6f, 4.7f);
+    T.Squat = T.Dive * (Build == EBuild::Sports ? 1.8f : bHauls ? 1.75f : 1.85f);        // few cars pull half as hard as they brake
+    T.Lean = FMath::Clamp(7.8f * Weight / T.HalfTrack, 2.6f, 7.6f) * (Build == EBuild::Sports ? .62f : Build == EBuild::Police ? .86f : 1.f);
+    T.Props = Build == EBuild::Sports ? .25f : .32f;
+    T.Travel = FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);      // there is that much room in the arches (a pickup has more of it than it needs)
+    T.Kick = Build == EBuild::Sports ? 100.f : Build == EBuild::Heavy ? 80.f : bHauls ? 170.f : 130.f;
+    return T;
+}
+
 float FPalmRideBody::CornerZ(const FPalmRideTune& Tune, int32 Corner) const
 {
     const float X = Corner < 2 ? Tune.HalfBase : -Tune.HalfBase, Y = Corner % 2 ? Tune.HalfTrack : -Tune.HalfTrack;
@@ -129,6 +149,75 @@ void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     if (Deepest > 0.f) { Z += Deepest; Rise = FMath::Max(Rise, RiseTo); }
 }
 
+void FPalmRideBody::Throw(const FPalmRideTune& Tune, int32 Corner, float Up)
+{
+    const float X = Corner < 2 ? Tune.HalfBase : -Tune.HalfBase, Y = Corner % 2 ? Tune.HalfTrack : -Tune.HalfTrack, Hold = .25f * Up;
+    Rise += Hold;
+    NodRate += FMath::RadiansToDegrees(Hold * X / FMath::Square(Tune.HalfBase));
+    LeanRate -= FMath::RadiansToDegrees(Hold * Y / FMath::Square(Tune.HalfTrack));
+}
+
+void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGround& Ground, float Along, float Across, float Hush)
+{
+    using PalmRideSpring::G;
+    using PalmRideSpring::Swing;
+    Slam = 0.f;
+    if (Dt <= 0.f) return;
+    if (!Ground.bUnder[0] && !Ground.bUnder[1] && !Ground.bUnder[2] && !Ground.bUnder[3]) { Rubs = 0; Step(Dt, Tune, Ground, Along, Across, Hush); return; }
+
+    float ToZ, ToNod, ToLean;
+    Plane(Tune, Ground, ToZ, ToNod, ToLean);
+    // A damper does not pass on all of a kerb: beyond a certain speed it opens. That is why the wheels jump and the body only starts to move.
+    const float RiseTo = FMath::Clamp((ToZ - GroundZ) / Dt, -90.f, 90.f), NodTo = FMath::Clamp((ToNod - GroundNod) / Dt, -30.f, 30.f), LeanTo = FMath::Clamp((ToLean - GroundLean) / Dt, -40.f, 40.f);
+    GroundZ = ToZ; GroundNod = ToNod; GroundLean = ToLean;
+
+    const float PushAlong = FMath::Clamp(Along / G, -2.2f, 2.2f), PushAcross = FMath::Clamp(Across / G, -2.2f, 2.2f);
+    const float Nods = PushAlong * (PushAlong > 0.f ? Tune.Squat : Tune.Dive), Leans = -PushAcross * Tune.Lean;
+    AimNod = ToNod + Nods;
+    AimLean = ToLean + Leans;
+    // The spring that carries it all is nearly flat, the one that carries nothing stretches: so there is daylight over the wheels on the light side.
+    const float AimZ = ToZ + Tune.Props * (Tune.HalfBase * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Nods), 9.f))) + Tune.HalfTrack * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Leans), 9.f))));
+
+    NodRate += FMath::Clamp((Along - PushAlong * G) * Dt * .018f * Tune.Dive, -75.f, 75.f);         // a blow, as in Step
+    LeanRate -= FMath::Clamp((Across - PushAcross * G) * Dt * .016f * Tune.Lean, -90.f, 90.f);
+
+    // The rubber at the end of the spring. It pushes and never pulls; a corner that has nothing under it any more just hangs.
+    float StopRise = 0.f, StopNod = 0.f, StopLean = 0.f;
+    const float NodSlope = FMath::DegreesToRadians(NodRate), LeanSlope = FMath::DegreesToRadians(LeanRate);
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const uint8 Bit = uint8(1 << I);
+        const float Over = Ground.bUnder[I] ? Ground.Height[I] - CornerZ(Tune, I) - Tune.Travel * .8f : 0.f;
+        if (Over <= 0.f) { if (Over < -1.5f) Rubs &= ~Bit; continue; }
+        const float X = I < 2 ? Tune.HalfBase : -Tune.HalfBase, Y = I % 2 ? Tune.HalfTrack : -Tune.HalfTrack;
+        const float Goes = Rise + X * NodSlope - Y * LeanSlope;
+        if (!(Rubs & Bit)) { Rubs |= Bit; Slam = FMath::Max(Slam, -Goes); }
+        const float Hold = .25f * FMath::Max(0.f, 300.f * Over - 20.f * Goes);
+        StopRise += Hold;
+        StopNod += FMath::RadiansToDegrees(Hold * X / FMath::Square(Tune.HalfBase));
+        StopLean -= FMath::RadiansToDegrees(Hold * Y / FMath::Square(Tune.HalfTrack));
+    }
+
+    // A big swing goes on, the last bit of it is held by what rubs in the springs: once up, once down, and it stands. Without that it would either stop dead or rock like a boat.
+    const float Hushed = FMath::Clamp(Hush, 0.f, 1.f);
+    const auto Held = [Hushed, &Tune](float Damping, float Off, float Rate, float Hz, float Big)
+    {
+        const float Far = FMath::Sqrt(FMath::Square(Off) + FMath::Square(Rate / (2.f * UE_PI * Hz))) / Big;
+        return FMath::Lerp(FMath::Lerp(Tune.Settles, Damping, FMath::SmoothStep(0.f, 1.f, Far)), 1.f, Hushed);
+    };
+    Swing(Dt, Tune.BounceHz, Held(Tune.Damping, Z - AimZ, Rise, Tune.BounceHz, 4.f), AimZ, RiseTo, StopRise, Z, Rise);
+    // On the brake it goes down once and stays down, and only when the car stands it comes up and rocks.
+    const float Brakes = .22f * FMath::Clamp(-PushAlong / .6f, 0.f, 1.f);
+    Swing(Dt, Tune.NodHz, Held(bStands ? Tune.Rebound : Tune.Damping + Brakes, Nod - AimNod, NodRate, Tune.NodHz, 2.2f), AimNod, NodTo, StopNod, Nod, NodRate);
+    Swing(Dt, Tune.LeanHz, Held(Tune.Damping, Lean - AimLean, LeanRate, Tune.LeanHz, 2.6f), AimLean, LeanTo, StopLean, Lean, LeanRate);
+
+    // And never through the wheels, however hard it comes down.
+    float Deepest = 0.f;
+    for (int32 I = 0; I < 4; ++I)
+        if (Ground.bUnder[I]) Deepest = FMath::Max(Deepest, Ground.Height[I] - CornerZ(Tune, I) - Tune.Travel * 1.1f);
+    if (Deepest > 0.f) { Z += Deepest; Rise = FMath::Max(Rise, RiseTo); }
+}
+
 bool FPalmRideBody::IsStill() const
 {
     return FMath::Abs(Z - GroundZ) < .12f && FMath::Abs(Nod - AimNod) < .05f && FMath::Abs(Lean - AimLean) < .05f &&
@@ -168,4 +257,18 @@ float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float
     if (bMet || Rises < 5.f) return 0.f;
     bMet = true;
     return Rises;
+}
+
+float FPalmRideWheel::Hop(float Dt, float Road, float Top)
+{
+    if (!bHops || Dt <= 0.f) { Rides = Floor = Road; Rush = 0.f; bHops = true; return Rides; }
+    // The spring presses it down with some three times its weight. The kerb hands it a good part of the speed the tread is lifted with.
+    constexpr float Falls = 2600.f, Bounces = .42f;
+    const float Lifts = FMath::Clamp((Road - Floor) / Dt, 0.f, 620.f);
+    Floor = Road;
+    Rush -= Falls * Dt; Rides += Rush * Dt;
+    const float Room = FMath::Max(Road, Top);
+    if (Rides > Room) { Rides = Room; Rush = FMath::Min(Rush, 0.f); }
+    if (Rides <= Road) { Rides = Road; Rush = FMath::Max(Bounces * Lifts, Rush < -120.f ? -.25f * Rush : 0.f); }
+    return Rides;
 }

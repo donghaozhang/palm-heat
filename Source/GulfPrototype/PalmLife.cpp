@@ -38,6 +38,7 @@ TAutoConsoleVariable<int32> CVarOffStage(TEXT("palm.Life.Seats.Follow"), 1, TEXT
 TAutoConsoleVariable<int32> CVarExtra(TEXT("palm.Life.Extra"), 4, TEXT("How many guests of the cafes are made on top of the people of the street. 0 = none."));
 TAutoConsoleVariable<int32> CVarStrolls(TEXT("palm.Life.Strolls"), 1, TEXT("1 = who gets up from a table walks along the pavement, up to 44 m, instead of four steps to and fro. 0 = as before."));
 TAutoConsoleVariable<int32> CVarSteps(TEXT("palm.Life.Steps"), 1, TEXT("1 = who sits down steps before the chair first, and does not go through others; the same when he gets up. 0 = he glides onto it from beside it, as before."));
+TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Life.Room"), 1, TEXT("1 = nobody stops to read, to take a picture or to look about right beside the player, between him and the camera or close before it: he goes on. 0 = anywhere, as before."));
 TAutoConsoleVariable<int32> CVarHeights(TEXT("palm.Life.Heights"), 1, TEXT("1 = people are of different heights and walk at different paces. 0 = all alike, at once; who lies on the ground, once he is up."));
 
 constexpr double HalfBody = 92.;        // from the floor to the middle of a pedestrian
@@ -453,6 +454,15 @@ void UPalmLife::Alone(double Now)
     static const IConsoleVariable* const Minds = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Mind"));
     const bool bMinds = Minds && Minds->GetInt() != 0;
     const UPalmReact* const React = UPalmReact::Of(GetWorld());
+    // Nobody stops to read or to look about right beside the player, between him and the camera, or so close before it that he fills the picture.
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    const FVector His = Him ? Him->GetActorLocation() : Eyes;
+    const auto IsInTheWay = [this, &His, bRoom = CVarRoom.GetValueOnGameThread() != 0](const FVector& P)
+    {
+        return bRoom && FMath::Abs(P.Z - His.Z) < 300. && (FVector::DistSquared2D(P, His) < FMath::Square(260.) || (FVector::DistSquared2D(P, Eyes) < FMath::Square(520.) && FVector::DotProduct((P - Eyes).GetSafeNormal2D(), Gaze) > GazeEdge) ||
+            FMath::PointDistToSegment(FVector(P.X, P.Y, 0.), FVector(Eyes.X, Eyes.Y, 0.), FVector(His.X, His.Y, 0.)) < 130.);
+    };
     for (int32 I = Quarter; I < Men.Num(); I += 4)
     {
         FMan& Man = Men[I];
@@ -511,6 +521,7 @@ void UPalmLife::Alone(double Now)
         const bool bOwn = Man.Pose == EPalmPose::Read || Man.Pose == EPalmPose::Photo || Man.Pose == EPalmPose::Crossed || Man.Pose == EPalmPose::Hips || Man.Pose == EPalmPose::Pockets || Man.Pose == EPalmPose::OneHip;
         if (bOwn)
         {
+            if (Now < LensAt + 1.5 && Ped->Phase > .5f && IsInTheWay(Ped->GetActorLocation())) Ped->Phase = .5f;       // the camera is somewhere else all at once, and he stands before it
             if (Ped->Phase < .6f || (Ped->FacesFor > 0.f && Man.Pose != EPalmPose::Photo)) Man.Pose = Else;      // he goes on, or somebody talks to him
             continue;
         }
@@ -520,6 +531,7 @@ void UPalmLife::Alone(double Now)
         Man.Leg = Ped->Leg;
         const uint32 Dice = HashCombineFast(Man.Hash, GetTypeHash(Ped->Leg));
         Man.Pose = Else;
+        if (IsInTheWay(Ped->GetActorLocation())) { Ped->Phase = FMath::Min(Ped->Phase, .25f); continue; }
         if (bRains || Man.Carries != EPalmProp::None || Dice % 100 > (Man.bJogs ? 30u : 58u)) continue;
         static constexpr EPalmPose Ways[] = {EPalmPose::Read, EPalmPose::Photo, EPalmPose::Pockets, EPalmPose::Photo, EPalmPose::Hips, EPalmPose::Read, EPalmPose::Crossed, EPalmPose::OneHip};
         Man.Pose = Man.bJogs ? EPalmPose::Hips : Ways[(Dice >> 8) % UE_ARRAY_COUNT(Ways)];       // who jogs is out of breath
@@ -1080,7 +1092,7 @@ void UPalmLife::Show(double Now, bool bPoses)
                 if (Had == Man.Carries) { if (Fear && bRight && Had != EPalmProp::None) { Man.Lost = Had; Man.LostAt = Now; } Man.Carries = EPalmProp::None; }
                 if (++Dropped < 60) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d drops what he holds (%d) t=%.1f"), Ped->GetRosterIndex(), int32(Had), Now);
             }
-            if (Prop != EPalmProp::None && bNear) Held.Give(Shop, *Ped, Prop, int32((Man.Hash >> 9) & 1023));
+            if (Prop != EPalmProp::None && bNear) Held.Give(Shop, *Ped, Prop, Prop == EPalmProp::Paper && Ped->bTaken ? 0 : int32((Man.Hash >> 9) & 1023));       // at a table they read the newspaper, in the street mostly a map
             const bool bUses = Prop != EPalmProp::None && Prop == Held.Has() && Now > Man.ShownAt + (bKeeps && FPalmHeld::CanPutBy(Prop) ? .06 : .3) && !(bGesture && WantsBothHands(Prop));
             const bool bBy = bKeeps && !bUses && bRight && Held.IsShown() && !Held.IsDropped() && (FPalmHeld::CanPutBy(Held.Has()) || (Held.Has() == EPalmProp::Umbrella && !Held.IsRolled()));
             Held.Follow(*Ped, (bUses || bBy) && bNear && !Ped->IsHidden(), bBy);
@@ -1222,6 +1234,7 @@ void UPalmLife::Tick(float DeltaSeconds)
         CutFrames = 2;       // with a camera that films the first of them is before its picture, else it is one frame late
         PalmCity::Did(TEXT("street after a cut"));
     }
+    if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(150. + 2. * PalmBeachWalk::Going(*Him).Size() * DeltaSeconds)) LensAt = Now;
     EyesWas = Eyes;
     bCut = CutFrames > 0;
     if (bCut) --CutFrames;
@@ -1231,6 +1244,7 @@ void UPalmLife::Tick(float DeltaSeconds)
         bShopTried = true;
         if (!Shop.Open(*this, Kept)) UE_LOG(LogTemp, Warning, TEXT("PALM_LIFE the engine's plain shapes are not there: nobody holds anything"));
     }
+    else if (!bShopDone) bShopDone = Shop.Finish(*this, Kept);
 
     if (const bool bNow = CVarHeights.GetValueOnGameThread() != 0; bNow != bHeights)
     {

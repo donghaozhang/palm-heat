@@ -237,6 +237,7 @@ void UPalmFrontage::Clear()
     Stage = EStage::Waits;
     LevelNow = Next = Waited = Refused = Held = Decides = Matched = 0;
     NightShown = RainShown = SoilShown = -1.f;
+    WetShown = 0.f;
     ChooseAt = Seconds = 0.;
 }
 
@@ -666,6 +667,14 @@ void UPalmFrontage::Shape()
 
 UMaterialInterface* UPalmFrontage::Skin(int32 Slot) const { return Stage != EStage::Nothing && Skins.Num() > FPalmModel::Slots && Skins.IsValidIndex(Slot) ? Skins[Slot].Get() : nullptr; }
 
+void UPalmFrontage::Soak(UMaterialInstanceDynamic* Skin, float Wet)
+{
+    if (!Skin) return;
+    const float Dry = 1.f - .20f * Wet;
+    Skin->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Dry, Dry, Dry, 1.f));
+    Skin->SetVectorParameterValue(TEXT("MaskMinimum"), FLinearColor(0.f, 0.f, 0.f, .36f * Wet));
+}
+
 UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot)
 {
     UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Base[Slot == FPalmModel::Cut ? 1 : 0], this);
@@ -1052,6 +1061,11 @@ void UPalmFrontage::Tick(float DeltaSeconds)
     if (const float Want = FMath::Clamp(CVarFrontBright.GetValueOnGameThread(), 0.f, 4.f); Want != Bright) { Bright = Want; NightShown = -1.f; }
     if (FMath::Abs(Night - NightShown) > .01f || (Night != NightShown && (Night <= 0.f || Night >= 1.f))) Shine(Night);
     if (bGlass && Panes.Num() && Panes[0] && (FMath::Abs(Rain - RainShown) > .04f || (Rain <= 0.f && RainShown > 0.f))) { RainShown = Rain; Panes[0]->SetScalarParameterValue(TEXT("Wet"), Rain); }
+    if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
+    {
+        WetShown = Wet;
+        for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Skins.IsValidIndex(Slot)) Soak(Skins[Slot], Wet);
+    }
     if (const float Want = FMath::Clamp(CVarFrontSoil.GetValueOnGameThread(), 0.f, 1.f); Soil && Want != SoilShown)
     {
         SoilShown = Want;

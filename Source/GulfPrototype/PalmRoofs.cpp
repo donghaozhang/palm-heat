@@ -4,6 +4,7 @@
 #include "PalmCityState.h"
 #include "PalmHouseModel.h"
 #include "PalmHousePlan.h"
+#include "PalmHouseWear.h"
 #include "PalmMap.h"
 #include "PalmPaper.h"
 #include "PalmWestEnd.h"
@@ -29,6 +30,7 @@ namespace
 TAutoConsoleVariable<int32> CVarRoofs(TEXT("palm.Roofs"), 1,
     TEXT("1 = the houses of the back streets have colours, window frames, balconies, eaves, more storeys, towers at the corners and things on their roofs, no two neighbours alike. 0 = the white boxes of the map."));
 TAutoConsoleVariable<int32> CVarRoofsColour(TEXT("palm.Roofs.Colour"), 1, TEXT("1 = their walls are painted, too. 0 = they stay white behind the new parts."));
+TAutoConsoleVariable<float> CVarRoofsAge(TEXT("palm.Roofs.Age"), 1.25f, TEXT("How much rain, dust and sun have left on their walls. 0 = freshly painted."));
 TAutoConsoleVariable<float> CVarRoofsFar(TEXT("palm.Roofs.Far"), 13000.f, TEXT("How far their frames, rails and plants are drawn, in cm."));
 
 struct FPaneRow { const TCHAR* Mesh; float X, Y, Z, Yaw, Wide, High; int32 Kind; };
@@ -44,6 +46,7 @@ constexpr int32 AddedCount = 0
     ;
 
 const TCHAR* const NewPaint = TEXT("/Game/PalmDetail/M_PalmHouse.M_PalmHouse");
+const TCHAR* const WallPaint = TEXT("/Game/PalmDetail/M_PalmHouseWall.M_PalmHouseWall");
 const TCHAR* const OldPaint = TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid");
 const FName Albedo(TEXT("Albedo Color"));
 // Lime wash in the sun is no brighter than that, however white it looks; and how bright the walls of the map are before they are dyed.
@@ -155,14 +158,14 @@ struct UPalmRoofs::FStock
     TArray<FPalmHouseSite> Sites;
     TArray<FPalmHouseRoad> Roads;
     TArray<FShop> Shops;
-    bool bSquares = false, bGround = false;
+    bool bSquares = false, bGround = false, bPlaster = false;
     int32 Added = 0;                        // from that one on they are added ones: nobody else makes their ground floors
     // Brought back.
     TArray<FPalmHouseShape> Shapes;
     TArray<FPalmHouseOrder> Orders;
     TArray<FMade> Made;                     // by house; each is written by the one job of that house
-    TArray<TArray<FColor>> Grain;
-    int32 Keeps = 0;
+    TArray<TArray<FColor>> Grain, Wear;
+    int32 Keeps = 0, WearRows = 1;
     double Took = 0.;
 
     void Plan()
@@ -192,7 +195,8 @@ struct UPalmRoofs::FStock
                 }
             }
         }
-        if (!bSquares) Grain = ::Grain();
+        if (!bSquares || bPlaster) Grain = ::Grain();
+        if (bPlaster) Wear = PalmHouseWear::Paint(Shapes, WearRows);
         Took = FPlatformTime::Seconds() - From;
     }
     void Make(int32 I)
@@ -226,6 +230,7 @@ void UPalmRoofs::Clear()
     Dyes.Reset();
     DyedFrom.Reset();
     DyeScheme.Reset();
+    GrainIs = WearIs = nullptr;
     Stock.Reset();          // the background keeps its own hold on it
     Plan = UE::Tasks::FTask();
     Jobs.Reset();
@@ -334,6 +339,7 @@ void UPalmRoofs::Read()
 {
     Stock = MakeShared<FStock, ESPMode::ThreadSafe>();
     Stock->bSquares = !bNew;
+    Stock->bPlaster = Plaster != nullptr;
     // The ground floors are UPalmFrontage's where it is there and on.
     const IConsoleVariable* const Front = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Frontage"));
     Stock->bGround = !Front || Front->GetInt() == 0;
@@ -394,6 +400,7 @@ bool UPalmRoofs::Step()
         bFailed |= !Holder;
         if (bFailed) { UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS nothing to do paint=%d kinds=%d"), Base ? 1 : 0, Kinds.Num()); return true; }
         bNew = New != nullptr;
+        Plaster = LoadObject<UMaterialInterface>(nullptr, WallPaint, nullptr, LOAD_NoWarn | LOAD_Quiet);
         Skin = UMaterialInstanceDynamic::Create(Base, this);
         Stage = EStage::Looks;
         return false;
@@ -439,8 +446,8 @@ bool UPalmRoofs::Raise()
         int32 Storeys = 0, Corners = 0, Borrowed = 0;
         for (const FHouse& House : Houses) Borrowed += House.Copy != INDEX_NONE ? 1 : 0;
         for (const FPalmHouseOrder& Each : Stock->Orders) { Storeys += Each.Storeys > 0 ? 1 : 0; Corners += Each.Corner != INDEX_NONE ? 1 : 0; }
-        UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS done houses=%d added=%d shapes=%d raised=%d corners=%d boards=%d keeps=%d ground=%d big_tris=%d fine_tris=%d paint=%s walls=%d dyes=%d plan_ms=%.0f build_ms=%.0f black=%d"),
-            Houses.Num(), Borrowed, Kinds.Num(), Storeys, Corners, Bare.Num(), Stock->Keeps, Stock->bGround ? 1 : 0, Big, Fine, bNew ? TEXT("new") : TEXT("old"), Dyed.Num(), Dyes.Num(), Stock->Took * 1000., Seconds * 1000., Black.bNow ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS done houses=%d added=%d shapes=%d raised=%d corners=%d boards=%d keeps=%d ground=%d big_tris=%d fine_tris=%d paint=%s plaster=%d walls=%d dyes=%d plan_ms=%.0f build_ms=%.0f black=%d"),
+            Houses.Num(), Borrowed, Kinds.Num(), Storeys, Corners, Bare.Num(), Stock->Keeps, Stock->bGround ? 1 : 0, Big, Fine, bNew ? TEXT("new") : TEXT("old"), WearIs ? 1 : 0, Dyed.Num(), Dyes.Num(), Stock->Took * 1000., Seconds * 1000., Black.bNow ? 1 : 0);
         Stock.Reset();
         Jobs.Reset();
         ++Risen;
@@ -509,17 +516,29 @@ UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, f
 
 UMaterialInstanceDynamic* UPalmRoofs::Paint()
 {
+    // Their numbers are heights and shares, not colours.
+    const auto Numbers = [](FIntPoint Size, TArray<TArray<FColor>>& From, TextureAddress Edge)
+    {
+        UTexture2D* const Picture = FPalmPaper::Texture(Size, From, true);
+        From.Empty();
+        if (!Picture) return Picture;
+        Picture->SRGB = false;
+        Picture->AddressX = Picture->AddressY = Edge;
+        Picture->UpdateResource();
+        return Picture;
+    };
+    GrainIs = Numbers(FIntPoint(GrainSide, GrainSide), Stock->Grain, TextureAddress::TA_Wrap);
+    WearRows = Stock->WearRows;
+    WearIs = GrainIs ? Numbers(FIntPoint(PalmHouseWear::Wide, PalmHouseWear::High * WearRows), Stock->Wear, TextureAddress::TA_Clamp) : nullptr;
+    Boxes.Reset();
+    for (const FPalmHouseShape& Each : Stock->Shapes) Boxes.Add(Each.Bounds);
     if (bNew)
     {
-        if (UTexture2D* const Picture = FPalmPaper::Texture(FIntPoint(GrainSide, GrainSide), Stock->Grain, true))
+        if (GrainIs)
         {
-            Picture->SRGB = false;
-            Picture->AddressX = Picture->AddressY = TextureAddress::TA_Wrap;
-            Picture->UpdateResource();
-            Skin->SetTextureParameterValue(TEXT("Grain"), Picture);
+            Skin->SetTextureParameterValue(TEXT("Grain"), GrainIs);
             Skin->SetScalarParameterValue(TEXT("Bump"), 1.f);
         }
-        Stock->Grain.Empty();
         Skin->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Lime, Lime, Lime));
         return Skin;
     }
@@ -554,6 +573,27 @@ void UPalmRoofs::Light()
     // By dusk the first lamps are on.
     if (bNew) { Skin->SetScalarParameterValue(TEXT("Glow"), 3.6f * Dark); Skin->SetScalarParameterValue(TEXT("Wet"), Wet); }
     else { Skin->SetVectorParameterValue(TEXT("Glow"), FLinearColor::White * (1.1f * Dark)); Skin->SetScalarParameterValue(TEXT("Roughness"), FMath::Lerp(.74f, .38f, Wet)); }
+    if (WearIs) for (UMaterialInstanceDynamic* const Each : Dyes) if (Each) Each->SetScalarParameterValue(TEXT("Wet"), Wet);
+}
+
+UMaterialInstanceDynamic* UPalmRoofs::Weather(const UMaterialInterface& From)
+{
+    TArray<UTexture*, TInlineAllocator<3>> Its;
+    const FName Names[] = {TEXT("Base Color"), TEXT("RMAM"), TEXT("Normal")};
+    for (const FName& Name : Names)
+    {
+        UTexture* Picture = nullptr;
+        if (!From.GetTextureParameterValue(FHashedMaterialParameterInfo(Name), Picture) || !Picture) return nullptr;
+        Its.Add(Picture);
+    }
+    UMaterialInstanceDynamic* const New = UMaterialInstanceDynamic::Create(Plaster, this);
+    if (!New) return nullptr;
+    for (int32 I = 0; I < Its.Num(); ++I) New->SetTextureParameterValue(Names[I], Its[I]);
+    New->SetTextureParameterValue(TEXT("Grain"), GrainIs);
+    New->SetTextureParameterValue(TEXT("Wear"), WearIs);
+    New->SetScalarParameterValue(TEXT("Age"), AgeWas);
+    New->SetScalarParameterValue(TEXT("Wet"), FMath::Max(0.f, WetWas));
+    return New;
 }
 
 // Whoever painted a wall before us, or does it later, has its paint kept, and gets it back.
@@ -568,17 +608,28 @@ void UPalmRoofs::Dye(FHouse& House)
         UMaterialInterface* const Base = Made && Made->Parent ? Made->Parent.Get() : Now;
         FLinearColor Old;
         if (Base->GetName().Contains(TEXT("Roof")) || !Base->GetVectorParameterValue(FHashedMaterialParameterInfo(Albedo), Old)) continue;
+        const FLinearColor Wall(PalmHouseInk::Seen(House.Scheme * PalmHouseInk::PerScheme + PalmHouseInk::Wall).QuantizeRound());
+        const FLinearColor Colour(Wall.R * Lime / Bare0.R, Wall.G * Lime / Bare0.G, Wall.B * Lime / Bare0.B, Old.A);
         int32 Its = INDEX_NONE;
-        for (int32 I = 0; I < Dyes.Num(); ++I) if (DyedFrom[I] == Base && DyeScheme[I] == House.Scheme) Its = I;
+        for (int32 I = 0; I < Dyes.Num(); ++I) if (DyedFrom[I] == Base && (DyeScheme[I] == House.Scheme || DyeScheme[I] == INDEX_NONE)) Its = I;
         if (Its == INDEX_NONE)
         {
-            UMaterialInstanceDynamic* const New = UMaterialInstanceDynamic::Create(Base, this);
+            UMaterialInstanceDynamic* const Aged = WearIs ? Weather(*Base) : nullptr;
+            UMaterialInstanceDynamic* const New = Aged ? Aged : UMaterialInstanceDynamic::Create(Base, this);
             if (!New) continue;
-            const FLinearColor Wall(PalmHouseInk::Seen(House.Scheme * PalmHouseInk::PerScheme + PalmHouseInk::Wall).QuantizeRound());
-            New->SetVectorParameterValue(Albedo, FLinearColor(Wall.R * Lime / Bare0.R, Wall.G * Lime / Bare0.G, Wall.B * Lime / Bare0.B, Old.A));
+            if (!Aged) New->SetVectorParameterValue(Albedo, Colour);
             Its = Dyes.Add(New);
             DyedFrom.Add(Base);
-            DyeScheme.Add(House.Scheme);
+            DyeScheme.Add(Aged ? INDEX_NONE : House.Scheme);
+        }
+        if (DyeScheme[Its] == INDEX_NONE && Boxes.IsValidIndex(House.Kind))
+        {
+            // One plaster for all: the house itself brings its colour, how large it is, and where in the picture its shape is. The grain begins elsewhere on each.
+            const FBox& Box = Boxes[House.Kind];
+            const FVector Size = Box.GetSize().ComponentMax(FVector::OneVector);
+            Part->SetCustomPrimitiveDataVector4(0, FVector4(Colour.R, Colour.G, Colour.B, 1.));
+            Part->SetCustomPrimitiveDataVector4(4, FVector4(Box.Min.X, Box.Min.Y, 1. / Size.X, 1. / Size.Y));
+            Part->SetCustomPrimitiveDataVector4(8, FVector4(1. / FMath::Max(1., Box.Max.Z), FMath::Frac(House.Scheme * .377 + House.At.GetLocation().X * .00137), double(House.Kind) / WearRows, 1. / WearRows));
         }
         UMaterialInterface* const Was = Part->OverrideMaterials.IsValidIndex(Slot) ? Part->OverrideMaterials[Slot].Get() : nullptr;
         const int32 Known = Dyed.IndexOfByPredicate([Part, Slot](const FDyed& D) { return D.Part == Part && D.Slot == Slot; });
@@ -647,6 +698,11 @@ void UPalmRoofs::Tick(float DeltaSeconds)
     {
         FarWas = Far;
         for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Fines) if (UStaticMeshComponent* const Part = Each.Get()) Part->SetCullDistance(Far);
+    }
+    if (const float Age = FMath::Clamp(CVarRoofsAge.GetValueOnGameThread(), 0.f, 2.f); Age != AgeWas)
+    {
+        AgeWas = Age;
+        if (WearIs) for (UMaterialInstanceDynamic* const Each : Dyes) if (Each) Each->SetScalarParameterValue(TEXT("Age"), Age);
     }
     if (const bool bTo = CVarRoofsColour.GetValueOnGameThread() != 0; bTo != bColour)
     {

@@ -122,7 +122,7 @@ inline void DrawNoise(FLevels& Levels)
 
 struct FStuff { FLinearColor Ink; float Rough, Metal; };        // Ink.A 0: the colour of the car
 const FStuff Coat = { FLinearColor(0.f, 0.f, 0.f, 0.f), .3f, 0.f }, Liner = { FLinearColor(.021f, .020f, .019f, 1.f), .82f, 0.f }, Rubber = { FLinearColor(.016f, .016f, .017f, 1.f), .52f, 0.f },
-    Satin = { FLinearColor(.011f, .011f, .012f, 1.f), .34f, 0.f }, Bright = { FLinearColor(.80f, .79f, .78f, 1.f), .09f, 1.f }, Soot = { FLinearColor(.008f, .0075f, .007f, 1.f), .9f, 0.f };
+    Satin = { FLinearColor(.011f, .011f, .012f, 1.f), .34f, 0.f }, Bright = { FLinearColor(.80f, .79f, .78f, 1.f), .09f, 1.f }, Soot = { FLinearColor(.008f, .0075f, .007f, 1.f), .9f, 0.f }, Iron = { FLinearColor(.17f, .15f, .13f, 1.f), .58f, 1.f };
 
 struct FPart
 {
@@ -309,11 +309,11 @@ inline void AddStrip(FPart& Part, const FStrip& Strip, double Side, bool bDoor)
     }
 }
 
-/** The end of an exhaust pipe that one can look into. */
-inline void AddPipe(FPart& Part, double Y, double Z, double Front, double Tail, double R)
+/** The end of an exhaust pipe that one can look into. Rise: how far the pipe comes down from the floor before it, for a car that has none of its own there. */
+inline void AddPipe(FPart& Part, double Y, double Z, double Front, double Tail, double R, double Rise = 0.)
 {
     const FVector2D Turned[] = { {Front, R - .1}, {Tail + .5, R}, {Tail + .1, R - .08}, {Tail, R - .22}, {Tail + .12, R - .42} }, Hollow[] = { {Tail + .12, R - .42}, {Tail + 2., R - .5}, {Tail + 9., R - .5}, {Tail + 9., .02} };
-    TArray<FVector> Outer, Inner;
+    TArray<FVector> Outer, Inner, Before;
     for (int32 I = 0; I <= 20; ++I)
     {
         const double Turn = 2. * UE_DOUBLE_PI * I / 20.;
@@ -322,6 +322,15 @@ inline void AddPipe(FPart& Part, double Y, double Z, double Front, double Tail, 
     }
     Part.Sheet(Outer, UE_ARRAY_COUNT(Turned), -1., Bright);
     Part.Sheet(Inner, UE_ARRAY_COUNT(Hollow), -1., Soot);
+    if (Rise <= 0.) return;
+    const double Long = FMath::Max(16., Rise * 1.1), Thin = R - .45;
+    for (int32 I = 0; I <= 10; ++I)
+        for (int32 K = 5; K >= 0; --K)
+        {
+            const double Turn = 2. * UE_DOUBLE_PI * I / 10., T = K / 5., Lean = FMath::Atan2(Rise * 6. * T * (1. - T), Long), Up = Thin * FMath::Sin(Turn);
+            Before.Add(FVector(Front - .6 + Long * T - Up * FMath::Sin(Lean), Y + Thin * FMath::Cos(Turn), Z + Rise * T * T * (3. - 2. * T) + Up * FMath::Cos(Lean)));
+        }
+    Part.Sheet(Before, 6, -1., Iron);
 }
 
 /** Three slanting bars on the front wing: the badge of the fast model. */
@@ -358,11 +367,11 @@ inline void Fill(const FBody& Body, int32 Side, FPart& Part)
         if (Body.Car == Muscle)
         {
             AddBadge(Part, Each);
-            for (const double Out : { 47., 54.5 }) AddPipe(Part, Each * Out, 28.6, -222., -240.6, 3.2);
+            for (const double Out : { 47., 54.4 }) AddPipe(Part, Each * Out, 32.2, -221., -237.4, 3.2, 10.);      // close under the edge of the bumper
         }
-        // A bright end over the pipe that the small ones have; the high ones have none.
-        static const struct { int32 Car; double Y, Z, Front, Tail, R; } Pipes[] = { { Sedan, -28.5, 35.6, -205.5, -215.6, 3.45 }, { Hatchback, -28.5, 28.7, -185.4, -194.7, 3.45 }, { Pickup, -47., 45.4, -214., -274., 3.6 }, { SUV, -47., 45.4, -194., -252., 3.6 } };
-        if (Each < 0.) for (const auto& Pipe : Pipes) if (Pipe.Car == Body.Car) AddPipe(Part, Pipe.Y, Pipe.Z, Pipe.Front, Pipe.Tail, Pipe.R);
+        // A bright end over the pipe that the small ones have; the high ones have none, theirs comes down behind the wheel.
+        static const struct { int32 Car; double Y, Z, Front, Tail, R, Rise; } Pipes[] = { { Sedan, -28.5, 35.6, -205.5, -215.6, 3.45, 0. }, { Hatchback, -28.5, 28.7, -185.4, -194.7, 3.45, 0. }, { Pickup, -47., 45.4, -259., -274., 3.6, 26. }, { SUV, -47., 45.4, -237., -252., 3.6, 26. } };
+        if (Each < 0.) for (const auto& Pipe : Pipes) if (Pipe.Car == Body.Car) AddPipe(Part, Pipe.Y, Pipe.Z, Pipe.Front, Pipe.Tail, Pipe.R, Pipe.Rise);
     }
 }
 }

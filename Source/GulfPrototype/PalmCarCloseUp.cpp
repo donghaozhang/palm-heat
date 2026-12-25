@@ -726,7 +726,18 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         {
             Each.bCracked = !Each.bCracked;
             if (Each.bCracked) PutOn(Each, Look, IsPane);
-            else if (Each.Worn.ContainsByPredicate([](const FPalmWornSlot& W) { return W.Stays > 0.f; })) TakeOff(Each, IsPane);           // repaired
+            int32 Deep = 0;
+            for (int32 K = Each.Worn.Num() - 1; K >= 0; --K)
+            {
+                const FPalmWornSlot& Worn = Each.Worn[K];
+                if (Worn.Stays <= 0.f) continue;
+                ++Deep;
+                if (Each.bCracked) continue;
+                // Repaired, or fallen out: only this one goes back, the others are clear already and would be seen to darken.
+                if (UStaticMeshComponent* const Piece = Worn.Piece.Get(); Piece && Piece->GetMaterial(Worn.Slot) == Worn.Now) { Put(*Piece, Worn.Slot, Worn.Was); Draw(*Piece); }
+                Each.Worn.RemoveAt(K);
+            }
+            UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE body=%s cracked=%d dark_windows=%d"), *V->GetBodyKey(), Each.bCracked ? 1 : 0, Deep);
         }
         if (Each.Wears & IsPane)
         {

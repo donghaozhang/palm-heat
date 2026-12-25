@@ -1,5 +1,7 @@
 #include "PalmStagger.h"
 #include "GulfCharacter.h"
+#include "PalmAction.h"
+#include "PalmMelee.h"
 #include "PalmPed.h"
 #include "PalmVehicle.h"
 #include "Animation/Skeleton.h"
@@ -22,6 +24,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarStagger(TEXT("palm.Stagger"), 1,
     TEXT("1 = who is hit and stays on his feet gives the way the blow goes, throws his arms out and takes a step or two before he stands again; blow after blow he stands worse. 0 = a blow moves nobody, as before."));
+TAutoConsoleVariable<int32> CVarStaggerFalls(TEXT("palm.Stagger.Falls"), 0,
+    TEXT("With palm.Stagger 1: 1 = who is hit too hard, or once too often, goes down the way the blow goes, hands first, and gets up again by himself. 0 = he keeps his feet."));
 TAutoConsoleVariable<float> CVarStaggerMuch(TEXT("palm.Stagger.Much"), 1.f, TEXT("How far a blow bends and moves him, times the usual."));
 
 const TCHAR* StaggerWord(EPalmHurt Kind)
@@ -69,6 +73,16 @@ struct UPalmStaggerWorld::FOne
     int32 Blows = 0;
     FVector From = FVector::ZeroVector, Way = FVector::ZeroVector;
     double LeanMost = 0., LeanOff = 0.;     // the head went this far, so many degrees beside the way of the blow
+
+    // Down and up again.
+    bool bDown = false, bThud = false, bUp = false;
+    FPalmTumble Tumble;
+    EPalmLies Lies = EPalmLies::Back;
+    FTransform Stage;                       // the floor of the fall, in the world: at his feet, along the way he falls
+    TArray<FTransform> Was;                 // how he stood or lay before, in the world
+    float T = 0.f, Joins = .16f, Fades = 0.f, Shown = 0.f, Deep = 0.f;
+    FVector Drift = FVector::ZeroVector;    // still to go along with the blow, cm
+    double DownAt = 0.;
 };
 
 UPalmStaggerWorld* UPalmStaggerWorld::Of(const UObject* Any)
@@ -96,7 +110,20 @@ bool PalmStagger::Holds(const ACharacter& Who)
 {
     const UPalmStaggerWorld* Reels = IsOn() ? UPalmStaggerWorld::Of(&Who) : nullptr;
     const UPalmStaggerWorld::FOne* One = Reels ? Reels->Have(Who) : nullptr;
-    return One && One->Holds > 0.f;
+    return One && (One->Holds > 0.f || One->bDown);
+}
+
+bool PalmStagger::IsDown(const ACharacter& Who)
+{
+    const UPalmStaggerWorld* Reels = IsOn() ? UPalmStaggerWorld::Of(&Who) : nullptr;
+    const UPalmStaggerWorld::FOne* One = Reels ? Reels->Have(Who) : nullptr;
+    return One && One->bDown && !One->bUp;
+}
+
+bool PalmStagger::GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bFaceUp, float Hurry)
+{
+    UPalmStaggerWorld* Reels = IsOn() ? UPalmStaggerWorld::Of(&Who) : nullptr;
+    return Reels && Reels->GetUp(Who, MoveTemp(Lay), bFaceUp, Hurry);
 }
 
 float PalmStagger::Unsteady(const ACharacter& Who)
@@ -150,14 +177,14 @@ void UPalmStaggerWorld::Let(FOne& One)
     }
     One.Hook.Reset();
     ACharacter* Who = One.Who.Get();
-    if (One.bPinned && Who && Who->GetCharacterMovement()->MovementMode == MOVE_None && !Who->GetMesh()->IsSimulatingPhysics()) Who->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-    One.bPinned = false;
+    if ((One.bPinned || One.bDown) && Who && !Who->GetAttachParentActor() && Who->GetCharacterMovement()->MovementMode == MOVE_None && !Who->GetMesh()->IsSimulatingPhysics()) Who->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+    One.bPinned = One.bDown = false;
 }
 
 void UPalmStaggerWorld::Drop(const ACharacter& Who)
 {
     for (int32 I = All.Num() - 1; I >= 0; --I)
-        if (All[I]->Who == &Who) { All[I]->bPinned = false; Let(*All[I]); All.RemoveAtSwap(I); }
+        if (All[I]->Who == &Who) { All[I]->bPinned = All[I]->bDown = false; Let(*All[I]); All.RemoveAtSwap(I); }
 }
 
 void UPalmStaggerWorld::Deinitialize()
@@ -222,24 +249,16 @@ bool UPalmStaggerWorld::Hurt(ACharacter& Who, float Applied, const FDamageEvent*
     return Hit(Who, Middle + FVector(0., 0., N == 2 ? 14. : 66.) - Swings * 12., Swings * FMath::GetMappedRangeValueClamped(FVector2f(6.f, 24.f), FVector2f(110.f, 150.f), Applied), Causer, EPalmHurt::Punch);
 }
 
-bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector& Impulse, AActor* By, EPalmHurt Kind)
+UPalmStaggerWorld::FOne* UPalmStaggerWorld::Take(ACharacter& Who)
 {
     USkeletalMeshComponent* Mesh = Who.GetMesh();
-    UCharacterMovementComponent* Move = Who.GetCharacterMovement();
-    if (!Mesh || !Move || Who.IsHidden() || Who.GetAttachParentActor() || Mesh->IsSimulatingPhysics() || Move->MovementMode == MOVE_None || Impulse.SizeSquared2D() < 1.) return false;
-    AGulfCharacter* Hero = Cast<AGulfCharacter>(&Who);
-    APalmPed* Ped = Cast<APalmPed>(&Who);
-    if (Hero && (Hero->IsDead() || Hero->IsSwimmingNow() || Hero->IsParachuteOpen())) return false;
-    if (Ped && !Ped->IsAvailable()) return false;
-    const TSharedPtr<const FPalmLimbs> Known = LimbsOf(*Mesh);
-    if (!Known || !Known->bGood || Mesh->GetNumBones() != Known->Parent.Num()) return false;
-    const double Now = GetWorld()->GetTimeSeconds();
-
+    const TSharedPtr<const FPalmLimbs> Known = Mesh ? LimbsOf(*Mesh) : nullptr;
+    if (!Known || !Known->bGood || Mesh->GetNumBones() != Known->Parent.Num()) return nullptr;
     FOne* One = Find(Who);
     if (!One)
     {
         const TSharedPtr<FOne> New = MakeShared<FOne>();
-        New->Who = &Who; New->Mesh = Mesh; New->Limbs = Known;
+        New->Who = &Who; New->Mesh = Mesh;
         New->bRates = Mesh->bEnableUpdateRateOptimizations;
         Mesh->bEnableUpdateRateOptimizations = false;
         const TWeakPtr<FOne> Weak = New;
@@ -251,6 +270,23 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
         One = New.Get();
     }
     One->Limbs = Known;
+    return One;
+}
+
+bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector& Impulse, AActor* By, EPalmHurt Kind)
+{
+    USkeletalMeshComponent* Mesh = Who.GetMesh();
+    UCharacterMovementComponent* Move = Who.GetCharacterMovement();
+    if (!Mesh || !Move || Who.IsHidden() || Who.GetAttachParentActor() || Mesh->IsSimulatingPhysics() || Move->MovementMode == MOVE_None || Impulse.SizeSquared2D() < 1.) return false;
+    AGulfCharacter* Hero = Cast<AGulfCharacter>(&Who);
+    APalmPed* Ped = Cast<APalmPed>(&Who);
+    if (Hero && (Hero->IsDead() || Hero->IsSwimmingNow() || Hero->IsParachuteOpen())) return false;
+    if (Ped && !Ped->IsAvailable()) return false;
+    const double Now = GetWorld()->GetTimeSeconds();
+
+    FOne* One = Take(Who);
+    if (!One) return false;
+    const TSharedPtr<const FPalmLimbs> Known = One->Limbs;
     if (Ped) FPalmCrowdPort::Detail(*Ped, 0.f);
     One->Gun = Hero ? (Hero->GetEquippedSlot() > 0 ? 1.f : 0.f) : Ped && Ped->IsOfficer() ? .5f : 0.f;
 
@@ -291,7 +327,139 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     UE_LOG(LogTemp, Display, TEXT("PALM_STAGGER hit who=%s hero=%d kind=%s part=%s from_deg=%.0f side_cm=%.0f high=%.2f speed=%.0f power=%.2f slide=%.0f shaky=%.2f blow=%d frame=%llu t=%.3f"),
         *Who.GetName(), Hero ? 1 : 0, StaggerWord(Kind), StaggerPart(Blow.Part), FRotator::NormalizeAxis(FMath::RadiansToDegrees(FMath::Atan2(Blow.Way.X, -Blow.Way.Y))), Blow.Point.X, High, Speed, Blow.Power,
         Blow.Slide, One->Reel.Shaky, One->Blows, (unsigned long long)GFrameCounter, Now);
+    // Bullets alone never take the player off his feet.
+    if (Hero && Kind == EPalmHurt::Shot) One->Reel.Shaky = FMath::Min(One->Reel.Shaky, .8f);
+    if (Speed >= 260. || One->Reel.Shaky >= .999f) Down(Who, *One, One->Way, float(Speed), Kind);
     return true;
+}
+
+bool UPalmStaggerWorld::Down(ACharacter& Who, FOne& One, const FVector& Way, float Speed, EPalmHurt Kind)
+{
+    const AGulfCharacter* Hero = Cast<AGulfCharacter>(&Who);
+    USkeletalMeshComponent* Mesh = Who.GetMesh();
+    UCharacterMovementComponent* Move = Who.GetCharacterMovement();
+    if (CVarStaggerFalls.GetValueOnGameThread() == 0 || One.bDown || (Hero && Hero->IsFirstPerson()) || Move->IsFalling()) return false;
+    // With a wall at his back he stays up against it.
+    const FVector Middle = Who.GetActorLocation();
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmStaggerFall), false, &Who);
+    FHitResult Wall;
+    if (GetWorld()->LineTraceSingleByObjectType(Wall, Middle, Middle + Way * 135., FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
+
+    const FTransform Component = Mesh->GetComponentTransform();
+    const FVector Local = Component.InverseTransformVectorNoScale(Way).GetSafeNormal2D();
+    const bool bSide = FMath::Abs(Local.X) > FMath::Abs(Local.Y) * 1.15;
+    One.Lies = bSide ? (Local.X > 0. ? EPalmLies::Left : EPalmLies::Right) : Local.Y > 0. ? EPalmLies::Face : EPalmLies::Back;
+    const FVector Falls = bSide ? FVector(FMath::Sign(Local.X), 0., 0.) : FVector(0., FMath::Sign(Local.Y), 0.);
+    const double Beside = FMath::RadiansToDegrees(FMath::Atan2(Falls.X * Local.Y - Falls.Y * Local.X, FVector::DotProduct(Falls, Local)));
+    One.Stage = FTransform(Component.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(Beside)), Component.GetLocation());
+    One.Was = Mesh->GetComponentSpaceTransforms();
+    for (FTransform& Bone : One.Was) Bone = Bone * Component;
+    One.bDown = true; One.bThud = One.bUp = false;
+    One.T = One.Fades = One.Deep = 0.f; One.Shown = 0.f; One.Joins = .16f;
+    One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
+    One.DownAt = GetWorld()->GetTimeSeconds();
+    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.75f : FMath::FRandRange(.92f, 1.1f));
+    One.Reel.Rest();
+    One.Reel.Shaky = .5f;
+    One.Carry = FVector::ZeroVector;
+    One.bPinned = false;
+    Move->StopMovementImmediately();
+    Move->DisableMovement();
+    const FVector Goes = One.Stage.TransformVectorNoScale(Falls);
+    UE_LOG(LogTemp, Display, TEXT("PALM_STAGGER down who=%s hero=%d kind=%s lies=%d push_yaw=%.0f fall_yaw=%.0f beside_deg=%.1f drift_cm=%.0f frame=%llu t=%.3f"), *Who.GetName(), Hero ? 1 : 0, StaggerWord(Kind), int32(One.Lies),
+        Way.Rotation().Yaw, Goes.Rotation().Yaw, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Goes.GetSafeNormal2D() | Way, -1., 1.))), One.Drift.Size(), (unsigned long long)GFrameCounter, One.DownAt);
+    return true;
+}
+
+bool UPalmStaggerWorld::GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bFaceUp, float Hurry)
+{
+    FOne* One = Take(Who);
+    if (!One || Lay.Num() != One->Limbs->Parent.Num()) return false;
+    const FVector Hips = Lay[One->Limbs->At[FPalmLimbs::Hip]].GetLocation(), Along = (Lay[One->Limbs->At[FPalmLimbs::Head]].GetLocation() - Hips).GetSafeNormal2D(1.e-4, Who.GetActorForwardVector());
+    const FTransform Component = Who.GetMesh()->GetComponentTransform();
+    One->Lies = bFaceUp ? EPalmLies::Back : EPalmLies::Face;
+    One->Tumble.Rise(One->Lies, Hurry);
+    // The floor so that his hips are where they lie on it: on his back his head is behind him, on his face before him.
+    const FVector Front = bFaceUp ? -Along : Along;
+    const FQuat Turned = FQuat(FVector::UpVector, FMath::Atan2(-Front.X, Front.Y));
+    const FVector Off = Turned.RotateVector(FVector(0., bFaceUp ? -63. : 57., 0.));
+    One->Stage = FTransform(Turned, FVector(Hips.X - Off.X, Hips.Y - Off.Y, Component.GetLocation().Z));
+    One->Was = MoveTemp(Lay);
+    One->bDown = true; One->bUp = false; One->bThud = true;
+    One->T = One->Fades = One->Deep = 0.f; One->Shown = 0.f; One->Joins = .5f;
+    One->Drift = One->Carry = FVector::ZeroVector;
+    One->DownAt = GetWorld()->GetTimeSeconds();
+    One->bTold = true;
+    One->Reel.Rest();
+    Who.GetCharacterMovement()->StopMovementImmediately();
+    Who.GetCharacterMovement()->DisableMovement();
+    return true;
+}
+
+bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
+{
+    AGulfCharacter* Hero = Cast<AGulfCharacter>(&Who);
+    UCharacterMovementComponent* Move = Who.GetCharacterMovement();
+    One.T += Dt;
+    if (!One.bUp)
+    {
+        if (!One.Drift.IsNearlyZero(.5))
+        {
+            const FVector Goes = One.Drift * (1. - FMath::Exp(-Dt / .16));
+            One.Drift -= Goes;
+            One.Stage.AddToTranslation(Goes);
+        }
+        // The capsule goes where he goes. What stops it stops him.
+        const double Half = Who.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const FVector At = Who.GetActorLocation(), Root = One.Stage.TransformPosition(One.Tumble.Root(One.T)), Step(Root.X - At.X, Root.Y - At.Y, 0.);
+        if (!Step.IsNearlyZero(.02))
+        {
+            FHitResult Stop;
+            Who.AddActorWorldOffset(Step, true, &Stop);
+            if (Stop.bBlockingHit) One.Stage.AddToTranslation(FVector(Who.GetActorLocation().X - Root.X, Who.GetActorLocation().Y - Root.Y, 0.));
+        }
+        // Down from the kerb, or up on it: the floor of the fall comes to the ground under his hips.
+        FHitResult Ground;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmStaggerGround), false, &Who);
+        const FVector Under = Who.GetActorLocation();
+        if (GetWorld()->LineTraceSingleByObjectType(Ground, Under, Under - FVector(0., 0., Half + 90.), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+        {
+            const double Wants = Ground.ImpactPoint.Z, Has = One.Stage.GetLocation().Z, Goes = FMath::Clamp(Wants - Has, -260. * Dt, 160. * Dt);
+            if (FMath::Abs(Wants - Has) > .3)
+            {
+                One.Stage.AddToTranslation(FVector(0., 0., Goes));
+                Who.AddActorWorldOffset(FVector(0., 0., Goes), false, nullptr, ETeleportType::TeleportPhysics);
+            }
+        }
+        // Behind the first moment nobody sees which way the capsule looks: it takes his new way, and he stands up into it.
+        if (One.T > One.Joins + .04f)
+            Who.SetActorRotation(FRotator(0., Who.GetActorRotation().Yaw + FRotator::NormalizeAxis(One.Stage.Rotator().Yaw - Who.GetMesh()->GetComponentRotation().Yaw), 0.), ETeleportType::TeleportPhysics);
+        if (!One.bThud && One.T >= One.Tumble.Landed - .1f)
+        {
+            One.bThud = true;
+            PalmAction::Sound(&Who, TEXT("body_fall"), .7f);
+            if (Hero) UPalmMeleeJolt::Shake(Hero->GetController(), .9f, .22f, 0.f);
+        }
+        if (One.T >= One.Tumble.OnFeet)
+        {
+            One.bUp = true;
+            Move->SetMovementMode(MOVE_Walking);
+            Move->Velocity = FVector::ZeroVector;
+        }
+        return true;
+    }
+    // From here on his legs are his own: he may go any time, and the rest of the way up is only a picture.
+    const bool bGoes = Who.GetVelocity().SizeSquared2D() > FMath::Square(25.f) || Move->IsFalling();
+    if (bGoes || One.T >= One.Tumble.Seconds() - .12f) One.Fades += Dt / (bGoes ? .24f : .22f);
+    One.Stage = FTransform(Who.GetMesh()->GetComponentQuat(), Who.GetMesh()->GetComponentLocation() - Who.GetMesh()->GetComponentQuat().RotateVector(One.Tumble.End()));
+    if (One.Fades < 1.f) return true;
+    One.bDown = false;
+    One.HitAt = GetWorld()->GetTimeSeconds();
+    One.Holds = 0.f;
+    One.Was.Reset();
+    UE_LOG(LogTemp, Display, TEXT("PALM_STAGGER up who=%s hero=%d lies=%d feet_s=%.2f stands_s=%.2f walks_off=%d deep_cm=%.1f at=%.0f,%.0f"), *Who.GetName(), Hero ? 1 : 0, int32(One.Lies), One.Tumble.OnFeet, One.T, bGoes ? 1 : 0, One.Deep,
+        Who.GetActorLocation().X, Who.GetActorLocation().Y);
+    return false;
 }
 
 // On the game thread, when the clips have made the pose and before anything is hung on it or drawn.
@@ -299,9 +467,24 @@ void UPalmStaggerWorld::Posed(FOne& One)
 {
     USkeletalMeshComponent* Mesh = One.Mesh.Get();
     ACharacter* Who = One.Who.Get();
-    if (!Mesh || !Who || !One.Limbs || Mesh->IsSimulatingPhysics() || One.Reel.IsCalm()) return;
+    if (!Mesh || !Who || !One.Limbs || Mesh->IsSimulatingPhysics() || (One.Reel.IsCalm() && !One.bDown)) return;
     TArray<FTransform>& Space = const_cast<TArray<FTransform>&>(Mesh->GetComponentSpaceTransforms());
     if (Space.Num() != One.Limbs->Parent.Num()) return;
+    if (One.bDown)
+    {
+        const FTransform& Component = Mesh->GetComponentTransform();
+        TArray<FTransform> Clip = Space;
+        One.Deep = FMath::Max(One.Deep, One.Tumble.Pose(*One.Limbs, One.Stage.GetRelativeTransform(Component), One.T, Space));
+        if (One.T < One.Joins && One.Was.Num() == Space.Num())
+        {
+            TArray<FTransform> Was = One.Was;
+            const FTransform Back = Component.Inverse();
+            for (FTransform& Bone : Was) Bone = Bone * Back;
+            PalmBlendPose(*One.Limbs, Was, Space, FMath::SmoothStep(0.f, 1.f, One.T / One.Joins));
+        }
+        if (One.Fades > 0.f) PalmBlendPose(*One.Limbs, Clip, Space, 1.f - FMath::SmoothStep(0.f, 1.f, One.Fades));
+        return;
+    }
     const UWorld* World = Who->GetWorld();
     const bool bAgain = One.Posed == GFrameCounter;
     const float Dt = bAgain ? 0.f : FMath::Clamp(World->GetDeltaSeconds(), 0.f, .1f);
@@ -349,6 +532,11 @@ void UPalmStaggerWorld::Tick(float DeltaTime)
         {
             One.bPinned = false;
             if (Who->GetCharacterMovement()->MovementMode == MOVE_None) Who->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+        }
+        if (One.bDown)
+        {
+            Lie(*Who, One, DeltaTime);
+            continue;
         }
         One.Holds = FMath::Max(0.f, One.Holds - DeltaTime);
         // The pose has counted with it already: his shoes stay where they are.

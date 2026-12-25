@@ -122,7 +122,7 @@ inline void DrawNoise(FLevels& Levels)
 
 struct FStuff { FLinearColor Ink; float Rough, Metal; };        // Ink.A 0: the colour of the car
 const FStuff Coat = { FLinearColor(0.f, 0.f, 0.f, 0.f), .3f, 0.f }, Liner = { FLinearColor(.021f, .020f, .019f, 1.f), .82f, 0.f }, Rubber = { FLinearColor(.016f, .016f, .017f, 1.f), .52f, 0.f },
-    Satin = { FLinearColor(.011f, .011f, .012f, 1.f), .34f, 0.f }, Bright = { FLinearColor(.60f, .60f, .62f, 1.f), .11f, 1.f }, Soot = { FLinearColor(.008f, .0075f, .007f, 1.f), .9f, 0.f };
+    Satin = { FLinearColor(.011f, .011f, .012f, 1.f), .34f, 0.f }, Bright = { FLinearColor(.80f, .79f, .78f, 1.f), .09f, 1.f }, Soot = { FLinearColor(.008f, .0075f, .007f, 1.f), .9f, 0.f };
 
 struct FPart
 {

@@ -262,6 +262,8 @@ struct FPalmTrafficCar
     uint32 BehindId = 0;                        // the one he drives behind, how far before him and how fast
     float BehindRoom = 0.f, BehindGoes = 0.f;
     float StartsAt = 0.f;                       // when he sets off: a moment after the one before him
+    bool bFootDown = false;                     // on the brake, for the lamps
+    float FootFor = 0.f, FootSince = 0.f, FootAt = -1.f;        // seconds the pedal has said something else than that, since when it is so, and when this was last asked
     float CornerPace = 450.f, CornerTill = -1.f;    // how fast he takes the corner before him, or the one he is in
     float FullFor = 0.f, NextDetour = 0.f;      // seconds he has stood because the street he wants into is full
     bool bPullsOver = false, bWasOver = false, bFelt = false;
@@ -273,6 +275,16 @@ struct FPalmTrafficCar
     float HardFor = 0.f;
     float HornWait = 0.f, NextHorn = 0.f;
     int32 HornsThisStand = 0;
+
+    // On the brake from the first touch, and off it when he has been so for a moment: the lamps do not flutter while he only keeps his distance.
+    void Foot(float Pedal, float Speed, float Dt)
+    {
+        const bool bOn = Speed > 15.f ? Pedal < (bFootDown ? 0.f : -.07f) : Speed < -15.f ? Pedal > .12f : Pedal < .05f;
+        FootAt = Now;
+        FootFor = bOn != bFootDown ? FootFor + Dt : 0.f;
+        if (bOn == bFootDown || !(bOn ? FootFor > .12f || (Speed > 15.f && Pedal < -.25f) : Now - FootSince > .3f && FootFor > (Pedal > .2f ? .1f : .5f))) return;
+        bFootDown = bOn; FootFor = 0.f; FootSince = Now;
+    }
 
     // He is somewhere else all at once: nothing he had in mind about the others holds any more.
     void Forgets()
@@ -1172,6 +1184,12 @@ bool FPalmTrafficPort::Way(const APalmVehicle& V, double Long, TArray<FVector2D>
         At += Nose * Step;
     }
     return true;
+}
+
+bool FPalmTrafficPort::Brakes(const APalmVehicle& V)
+{
+    if (const FPalmTrafficCar* const Me = V.TrafficPort.Get(); GPalmTrafficForesee != 0 && Me && V.IsInTraffic() && Me->Now - Me->FootAt < .3f) return Me->bFootDown;
+    return V.Speed > 15.f ? V.Throttle < -.25f : V.Speed < -15.f ? V.Throttle > .12f : V.Throttle < .05f;
 }
 
 int32 FPalmTrafficPort::Turns(const APalmVehicle& V, double& OutAway)
@@ -3226,6 +3244,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         const double Moved = FVector::Dist2D(At, Me.At);
         if (!bFresh && Moved < 3000.) Me.Metres += float(Moved) * .01f;
         Me.At = At; Me.Kmh = V.Speed * .036f;
+        Me.Foot(V.Throttle, V.Speed, Dt);
 
         if (PalmBeachTraffic::Active())
         {

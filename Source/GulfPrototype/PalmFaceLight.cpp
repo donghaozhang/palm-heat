@@ -55,7 +55,7 @@ void UPalmFaceLight::HandOver(TArray<TWeakObjectPtr<UPrimitiveComponent>>& To)
 void UPalmFaceLight::Shape(bool bForCar)
 {
     bCar = bForCar;
-    Light->SetSpecularScale(bCar ? .7f : FaceShine[bNear]);
+    Light->SetSpecularScale(bCar ? .3f : FaceShine[bNear]);     // paint is a mirror: more than this and the lamp lies over the town in it
     Light->SetSourceRadius(bCar ? 60.f : FaceSize[bNear]);
     Light->SetSoftSourceRadius(bCar ? 220.f : 0.f);
 }
@@ -125,7 +125,11 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
         bNear = bWant;
         Shape(bWheels);
     }
-    // At the very cut, not a quarter of a second after it.
+    // At the very cut, not a quarter of a second after it: no light may come on while one looks.
+    const bool bCut = FVector::DistSquared(Eye, EyeWas) > FMath::Square(600.) || FMath::Abs(FRotator::NormalizeAxis(Looking.Yaw - LookedWas.Yaw)) > 50.;
+    EyeWas = Eye;
+    LookedWas = Looking;
+    Fresh = bCut ? .15f : FMath::Max(0.f, Fresh - DeltaSeconds);        // the edge light may hear of the cut a frame later
     const AActor* const Seen = PC->GetViewTarget();
     const AGulfCharacter* const Hero = bNear && Seen && Seen->IsA<ACameraActor>() && Cast<APalmController>(PC) ? Cast<APalmController>(PC)->GetHero() : nullptr;
     const bool bFilm = Hero && !Hero->IsHidden() && FVector::DistSquared(Hero->GetActorLocation(), Eye) < FMath::Square(bHero ? FaceReach + 400. : FaceReach);
@@ -133,18 +137,19 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     const bool bShown = bHero || (bFilm && bRim);
 
     const double Now = World->GetTimeSeconds();
-    if (Now >= NextLook)
+    if (Now >= NextLook || bCut)
     {
         NextLook = Now + .25;
         bAnybody = false;
         Marked.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Each) { return !Each.IsValid(); });
-        bool bMade = false;
+        int32 Left = bCut ? 8 : 1;      // one of them at a time, but not where it shows
         for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
         {
             APalmPed* const Ped = Cast<APalmPed>(Each.Get());
             if (!Ped || Ped->IsHidden() || FVector::DistSquared(Ped->GetActorLocation(), Eye) > FMath::Square(FaceReach + 400.)) continue;
             bAnybody = true;
-            if (bMade) continue;        // one of them at a time
+            if (Left <= 0) continue;
+            bool bMade = false;
             TInlineComponentArray<UPrimitiveComponent*> Parts(Ped);
             for (UPrimitiveComponent* const Part : Parts)
             {
@@ -153,17 +158,18 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
                 Marked.Add(Part);
                 bMade = true;
             }
+            Left -= bMade;
         }
     }
     // Most when the sun is low or down; in broad daylight the sky does it.
     const FPalmCityState& City = PalmCity::Now(World);
     const bool bDay = City.bWeather && City.Hour > 8.f && City.Hour < 16.f;
     const float Night = FMath::Clamp(CVarFaceNight.GetValueOnGameThread() * FaceNight[bNear], 0.f, 1.f);
-    // Alone in the dark he had none of it, and neither had his car.
-    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, 2.2f * Rim->Fill()) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
+    // Alone in the dark he had none of it, and neither had his car. A car's side needs twice as much as a face, and already while the sun goes down: before a wall in the sun it is all shade.
+    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, FMath::Min(2.1f, 5.f * Rim->Fill())) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
     const float Aim = Share * (Rim ? Rim->Lift() : 1.f) * Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
     // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
-    Shines = bShown && Shines < .01f ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
+    Shines = Fresh > 0.f || (bShown && Shines < .01f) ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
     const bool bOn = Shines > .01f;
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;

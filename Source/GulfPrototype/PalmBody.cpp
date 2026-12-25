@@ -25,6 +25,7 @@ constexpr float BodyLeg = 85.5f;                    // the centimetres below are
 constexpr float BodySway = 3.4f, BodyRoll = 3.8f;   // the hip goes aside, and its free side down (degrees)
 constexpr float BodySquat = 15.f;                   // before a jump
 constexpr float BodyThigh = 11.8f;                  // no palm comes nearer to the middle of a thigh
+constexpr float BodyHang = 13.6f;                   // and none that hangs is further to the side of it, if the shoulder can help it
 
 FQuat BodyLean(double Degrees) { return FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(Degrees)); }          // forward; in the space of the mesh he looks along +Y. A hand that hangs goes back
 FQuat BodyTilt(double Degrees) { return FQuat(FVector::YAxisVector, -FMath::DegreesToRadians(Degrees)); }          // his left side up
@@ -266,17 +267,22 @@ void FPalmBody::Evaluate(FPoseContext& Output)
         const double Far = Away.Size(), Arm = FVector::Dist(Palm, Joint);
         const float Wants = Far < BodyThigh * K && Far > 1. && Arm > 20. ? float((BodyThigh * K - Far) / Arm) : 0.f;
         Off[I].X += (Wants - Off[I].X) * (Dt > 0.f ? 1.f - FMath::Exp(-Dt / .05f) : 0.f);
+        // The clips hold the arms away from the body like a wrestler's. Only to the side: forward and back they swing.
+        const double Wide = (Palm.X - On.X) * (I ? -1. : 1.);
+        const float Comes = Arm > 20. ? float(FMath::Clamp((Wide - BodyHang * K) / Arm, 0., .08)) * FMath::Min(1.f, Stand + .6f * Go) : 0.f;
+        Off[I].Y += (Comes - Off[I].Y) * (Dt > 0.f ? 1.f - FMath::Exp(-Dt / .25f) : 0.f);
+        FQuat Moves = BodyTilt(FMath::RadiansToDegrees(double(Off[I].Y)) * Whole * (I ? 1. : -1.));
         if (Off[I].X > .002f)
         {
             FVector Aside = Away.GetSafeNormal(1.e-4, FVector(I ? -1. : 1., 0., 0.));
             const FVector Axis = FVector::CrossProduct((Palm - Joint).GetSafeNormal(), Aside).GetSafeNormal();
-            if (!Axis.IsNearlyZero())
-            {
-                const FCompactPoseBoneIndex Shoulder(Bone[UpperL + I]);
-                const FQuat Base = New(ClavL + I).GetRotation();
-                FTransform& Local = Output.Pose[Shoulder];
-                Local.SetRotation((Base.Inverse() * FQuat(Axis, FMath::Min(double(Off[I].X), .22) * Whole) * Base * Local.GetRotation()).GetNormalized());
-            }
+            if (!Axis.IsNearlyZero()) Moves = FQuat(Axis, FMath::Min(double(Off[I].X), .22) * Whole) * Moves;
+        }
+        if (Off[I].X > .002f || Off[I].Y > .002f)
+        {
+            const FQuat Base = New(ClavL + I).GetRotation();
+            FTransform& Local = Output.Pose[FCompactPoseBoneIndex(Bone[UpperL + I])];
+            Local.SetRotation((Base.Inverse() * Moves * Base * Local.GetRotation()).GetNormalized());
         }
         if (!bAll) continue;
         // The fingers, each by itself, a little closed.

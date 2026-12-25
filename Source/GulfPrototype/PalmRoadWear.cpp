@@ -29,7 +29,9 @@ constexpr float Across = 5.f, Under = 1.5f;             // half as high as the b
 constexpr float Grain = .82f;
 // But in the rain it is as wet as the rest. As rough as before it caught the lamps from everywhere, and a dark seam was a pale line on the black road.
 float Rough(float Wet) { return FMath::Lerp(Grain, .45f, Wet); }
-FLinearColor Tone(float Wet) { return FLinearColor::White * FMath::Lerp(1.f, 1.5f, Wet); }     // the dark water of the rain lies on it: old paint would be gone under that
+// The dark water of the rain lies on it, and by day old paint would be gone under that. By night the lamps hang right over the street: as bright as by day the lines were lit
+// tubes on the black road. Now they are what the yellow kerb beside them is.
+FLinearColor Tone(float Wet, float Dark) { return FLinearColor::White * FMath::Lerp(1.f, FMath::Lerp(1.5f, .8f, Dark), Wet); }
 
 float AwayFrom(const PalmMapBeach::FRoadRect& R, const FVector& Eye)
 {
@@ -208,7 +210,7 @@ void UPalmRoadWear::Collect()
         Looks[Slot]->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
         Looks[Slot]->SetTextureParameterValue(TEXT("RMA"), Smooth);
         Looks[Slot]->SetTextureParameterValue(TEXT("Normal"), Level);
-        Looks[Slot]->SetVectorParameterValue(TEXT("Albedo Color"), Tone(WetShown));
+        Looks[Slot]->SetVectorParameterValue(TEXT("Albedo Color"), Tone(WetShown, PalmCity::Dark(this)));
     }
     if (!Looks[Slot]) return;
     Looks[Slot]->SetTextureParameterValue(TEXT("Base Color"), Maps[Slot]);
@@ -237,16 +239,12 @@ void UPalmRoadWear::Tick(float DeltaSeconds)
     {
         NextChoice = .3f;
         Choose(PC->PlayerCameraManager->GetCameraLocation(), PalmCity::Now(World).Late > .2f && !Black.bNow);
+        for (UMaterialInstanceDynamic* const Look : Looks) if (Look) Look->SetVectorParameterValue(TEXT("Albedo Color"), Tone(WetShown, PalmCity::Dark(World)));
     }
     if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .05f || (Wet <= 0.f && WetShown > 0.f))
     {
         WetShown = Wet;
-        for (UMaterialInstanceDynamic* const Look : Looks)
-        {
-            if (!Look) continue;
-            Look->SetVectorParameterValue(TEXT("Albedo Color"), Tone(Wet));
-            Look->SetScalarParameterValue(TEXT("Roughness"), Rough(Wet));
-        }
+        for (UMaterialInstanceDynamic* const Look : Looks) if (Look) Look->SetScalarParameterValue(TEXT("Roughness"), Rough(Wet));
     }
     for (int32 I = 0; I < Pieces.Num(); ++I)
     {

@@ -105,7 +105,7 @@ private:
     TArray<FRoleRow> Roles;
     FString PaintSet;
     FDelegateHandle AddedHandle;
-    bool bBegun = false, bOn = false, bLookAgain = false, bSaidOnce = false, bAnchorsWere = false;
+    bool bBegun = false, bOn = false, bLookAgain = false, bSaidOnce = false, bAnchorsWere = false, bPlantsWere = false;
     int32 Ticks = 0, Calm = 0, Builds = 0, PartLines = 0, Instances = 0, PartsTouch = 0, HousesBuilt = 0, LinesBad = 0;
     double LastKey = 0., LastBuildMs = 0.;
 };

@@ -14,6 +14,7 @@ struct FPalmLimbs
     TArray<uint8> Is;               // what a bone is to us; Count: nothing
     int32 At[Count];
     FVector Front[2];               // where the knee points, in the axes of the thigh
+    FVector Fingers[2], Palm[2];    // where the fingers point and the palm looks, in the axes of the hand
     double Leg = 85.5;              // hip to ankle, stretched
     bool bGood = false;
 
@@ -38,6 +39,9 @@ struct FPalmPoseChange
     FPalmPoseChange();
     void Apply(const FPalmLimbs& Limbs, TArray<FTransform>& Space) const;
 };
+
+/** From one pose to another by the bones' own turns, so that no limb grows short on the way. Much 0: From, 1: To. */
+void PalmBlendPose(const FPalmLimbs& Limbs, const TArray<FTransform>& From, TArray<FTransform>& To, float Much);
 
 /** One blow as the body feels it, in the space of the mesh. */
 struct FPalmBlow

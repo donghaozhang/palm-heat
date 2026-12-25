@@ -13,6 +13,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmPopulation.h"
 #include "PalmPoseRate.h"
 #include "PalmSquad.h"
+#include "PalmStagger.h"
 
 #include "PalmMapBeachWk.h"
 
@@ -242,6 +243,7 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
             FPalmMelee::Blow(*this,Damage,Event,Causer,Thrown,Chest);
             if (FPalmFightPort::Fall(*this,Thrown,Chest,Causer) && Squad) Squad->Leave(*this);
         }
+        else if (!bSits) PalmStagger::Hurt(*this,Applied,&Event,Causer);
     }
     return Applied;
 }
@@ -346,6 +348,13 @@ void APalmPed::Tick(float Dt)
     if (Index==INDEX_NONE) return;
     if (!IsAvailable()) FPalmPoliceFire::Away(*this);
     if (FPalmFightPort::Tick(*this, Dt)) return;
+    if (IsAvailable() && PalmStagger::Holds(*this))      // hit a moment ago: he has enough to do with his feet, and runs when he has them again
+    {
+        ConsumeMovementInputVector();
+        GetCharacterMovement()->Velocity=FVector(0.,0.,GetCharacterMovement()->Velocity.Z);
+        if (!FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
+        return;
+    }
     if (!IsAvailable())
     {
         Recovery-=Dt;

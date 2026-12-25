@@ -37,8 +37,8 @@ constexpr double ShaftX = TileWide / Shafts, ShaftY = 2. * TileWide / Shafts, Cl
 // The streaks near the camera, and the far ones, which are drawn FarScale times as large: how many to a tile, half their length from and to, half their width, how
 // bright, and from how far away on they are whole. A quad narrower than a point is drawn where it happens to cover the middle of one, a dash here and a dash there.
 struct FStreaks { int32 Count; float Short, Long; double Wide; float Bright, Whole; };
-constexpr FStreaks Fine[2] = {{760, 20.f, 38.f, .42, 1.5f, 230.f}, {900, 20.f, 36.f, .30, 1.7f, 330.f}};
-constexpr FStreaks Dense[2] = {{900, 34.f, 62.f, .90, 1.9f, 560.f}, {1500, 28.f, 52.f, .76, 2.5f, 650.f}};
+constexpr FStreaks FineRain[2] = {{760, 20.f, 38.f, .42, 1.5f, 230.f}, {900, 20.f, 36.f, .30, 1.7f, 330.f}};
+constexpr FStreaks DenseRain[2] = {{900, 34.f, 62.f, .90, 1.9f, 560.f}, {1500, 28.f, 52.f, .76, 2.5f, 650.f}};
 constexpr double SplashWide = 1400., CellWide = 900.;
 constexpr int32 RingSide = 256, SmallestRing = 8, RingFrames = 12, MaxPuddles = 20;
 
@@ -231,7 +231,7 @@ void UPalmRain::Shape(int32 Kind)
         return;
     }
     // The far ones are drawn more than twice as large, and some of them fall close to the camera, too: thinner still. With the shafts none is wider than ten points of the picture.
-    const FStreaks (&Of)[2] = Kind == 2 ? Dense : Fine;
+    const FStreaks (&Of)[2] = Kind == 2 ? DenseRain : FineRain;
     UStaticMesh* const Near = Fall(Of[0].Count, Of[0].Short, Of[0].Long, Of[0].Wide, 150.);
     Shapes[Kind] = {Near, Fall(Of[1].Count, Of[1].Short, Of[1].Long, Of[1].Wide, 110.)};
     Shapes[Kind].Add(Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
@@ -314,7 +314,7 @@ void UPalmRain::Prepare(UWorld& World)
         {
             UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Soft, this);
             Copy->SetScalarParameterValue(TEXT("Beam"), 0.f);
-            Copy->SetScalarParameterValue(TEXT("Near"), (Grain == 2 ? Dense : Fine)[I].Whole);
+            Copy->SetScalarParameterValue(TEXT("Near"), (Grain == 2 ? DenseRain : FineRain)[I].Whole);
             Copy->SetScalarParameterValue(TEXT("Glow"), 0.f);
             Copy->SetVectorParameterValue(TEXT("Tint"), Water * 1.2f);      // it has no heart of its own
             Softs.Add(Copy);
@@ -600,7 +600,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         Grain = Now;
         Shape(Grain);
         for (int32 I = 0; I < 3; ++I) Pieces[I]->SetStaticMesh(Shapes[Grain][I]);
-        for (int32 I = 0; I < Softs.Num(); ++I) Softs[I]->SetScalarParameterValue(TEXT("Near"), (Grain == 2 ? Dense : Fine)[I].Whole);
+        for (int32 I = 0; I < Softs.Num(); ++I) Softs[I]->SetScalarParameterValue(TEXT("Near"), (Grain == 2 ? DenseRain : FineRain)[I].Whole);
     }
     const bool bWant = CVarRainSoft.GetValueOnGameThread() != 0;
     if (const bool bNow = bWant && Softs.Num() == 2; bNow != bSoft)
@@ -619,7 +619,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     for (int32 I = 0; I < 2; ++I)
     {
         const double Scale = I ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
-        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed)) * (Grain == 0 ? 1.f : (Grain == 2 ? Dense : Fine)[I].Bright) * (1.f - (I ? .35f : .7f) * Rush);     // thinner, so brighter
+        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed)) * (Grain == 0 ? 1.f : (Grain == 2 ? DenseRain : FineRain)[I].Bright) * (1.f - (I ? .35f : .7f) * Rush);     // thinner, so brighter
         Pieces[I]->SetVisibility(Shown > .0002f);
         if (Shown <= .0002f) continue;
         (bSoft ? Softs[I] : Glows[I])->SetScalarParameterValue(TEXT("Glow"), Shown);

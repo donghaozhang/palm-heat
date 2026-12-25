@@ -32,6 +32,12 @@ struct FPalmRun2GameIn
     float TurnPlant = 0.f;
     float PlantFrom = .35f, PlantIn = 45.f, PlantAhead = 20.f, PlantMost = .32f, PlantReach = 56.f, PlantDrop = 12.f, PlantHurry = 7.f, PlantOuter = 24.f, PlantLean = 8.f, PlantUnder = 600.f;
     float WalkerLean = 0.f, WalkerAside = 0.f;
+
+    float MeetKeep = 0.f;           // palm.Gait.Blocked: one hand stays at the wall while he pushes against it,
+    int32 MeetKeepSide = 1;         // this one,
+    float MeetOther = 1.f;          // the other one comes up as far as this,
+    float MeetAhead = .5f;          // so far the body is there already in the first picture: half of it when he sprints, nothing when he strolls,
+    float MeetStay = 0.f;           // and the shoes stay where they came down until he walks off
 };
 
 namespace PalmRun2Game

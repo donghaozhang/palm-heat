@@ -495,10 +495,12 @@ void FSite::Basin(double X, double Y)
     for (int32 I = 0; I < 5; ++I) L.Block(Bed + Across * (17.5 * (I - 2)), Along, Across, Up, FVector(76., 8.6, 6.5), Of(E::Plastic, I % 2 ? Chalk : 0xF9CF45), 5.);
     L.Block(Bed + Along * 88., Across, Along, Up, FVector(43., 15., 10.), Of(E::Plastic, 0xF9CF45), 7.);
 
-    // What one stands on: strips along the street, each up to the water, and the bottom of the pool.
-    constexpr double Strip = 110.;
-    for (double S = -HalfLong; S < HalfLong - 1.; S += Strip)
+    // What one stands on: strips along the street, narrow ones by the water, each up to its edge, and the bottom of the pool. That lies as far under the water as in the other
+    // pools of the city (PalmMapBeachEdges.cpp): whoever has got in is out again with one jump.
+    constexpr double Water0 = 680., Knee = 60.;
+    for (double S = -HalfLong, Strip = 0.; S < HalfLong - 1.; S += Strip)
     {
+        Strip = FMath::Abs(S + 1.) < Water0 ? 40. : 115.;
         const double M = S + Strip * .5, Qx = FMath::Max(FMath::Abs(M) - HalfLong + Corner, 0.), Wide = HalfWide - Corner + FMath::Sqrt(FMath::Max(0., Corner * Corner - Qx * Qx));
         double Near = 0., Beyond = 0.;
         bool bWet = false;
@@ -507,7 +509,7 @@ void FSite::Basin(double X, double Y)
         if (!bWet) { Slab(-Wide, Wide, Deck); continue; }
         Slab(-Wide, Near, Deck);
         Slab(Beyond, Wide, Deck);
-        Slab(Near, Beyond, Water - 96.);
+        Slab(Near, Beyond, Water - Knee);
     }
 }
 
@@ -1028,23 +1030,27 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
         const auto Wall = [&Lot](double S) { return Lot.Deep(S) + 26.; };
         const double Wide = S1 - S0;
         ++Yards;
-        // The floor of it, to stand on; under the pool there is another one.
-        if (Y != 0)
-            for (int32 I = 0, Many = FMath::Max(1, FMath::CeilToInt32(Wide / 400.)); I < Many; ++I)
+        // The floor of it, to stand on, in strips from the pavement, or from so far in, to the wall, or up to so far in.
+        const auto Floor = [&](double From, double To, double Front = -40., double Back = 0.)
+        {
+            for (int32 I = 0, Many = FMath::Max(1, FMath::CeilToInt32((To - From) / 400.)); I < Many; ++I)
             {
-                const double A = S0 + Wide * I / Many, B = S0 + Wide * (I + 1) / Many, D = Lot.Deep((A + B) * .5) + 40.;
-                Solids.Add({FVector((A + B) * .5, D * .5 - 20., Ground - 20.), FVector((B - A) * .5, D * .5 + 20., 20.)});
+                const double A = From + (To - From) * I / Many, B = From + (To - From) * (I + 1) / Many, D = Back > 0. ? Back : Lot.Deep((A + B) * .5) + 40.;
+                Solids.Add({FVector((A + B) * .5, (Front + D) * .5, Ground - 20.), FVector((B - A) * .5, (D - Front) * .5, 20.)});
             }
+        };
+        if (Y != 0) Floor(S0, S1);
 
         if (Y == 0)
         {
             // The pool of a motel.
             const double X = S0 + 1650., D = 1500.;
             L.Field(S0 - 30., S1, Near, Wall, Ground, Laid(E::Lawn, 0xFFFFFF, 0.f, .8f));
-            Solids.Add({FVector(S0 + 140., 1960., Ground - 20.), FVector(140., 2000., 20.)});
-            Solids.Add({FVector(S1 - 140., 1700., Ground - 20.), FVector(140., 1740., 20.)});
-            Solids.Add({FVector(X, 190., Ground - 20.), FVector(1370., 230., 20.)});
-            Solids.Add({FVector(X, 3110., Ground - 20.), FVector(1370., 530., 20.)});
+            // All of it but the pool, which has a bottom of its own; the deck lies on top.
+            Floor(S0, X - 720.);
+            Floor(X - 720., X + 720., -40., D - 560.);
+            Floor(X - 720., X + 720., D + 660.);
+            Floor(X + 720., S1);
             Site.Basin(X, D);
             // The parasols stand clear of the water for whoever looks over the wall from above.
             const uint32 Hues[] = {Coral, Teal, Lemon};
@@ -1298,5 +1304,7 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             for (int32 I = 0; I < 3; ++I) { const double At = FMath::Lerp(S0 + 260., Stop - 200., I / 2.); Site.Plant(At, Lot.Deep(At) * .5, Ground, 480. + 90. * I, true); }
             for (int32 I = 0; I < 9; ++I) { const double At = FMath::Lerp(S0 + 80., Stop, (I + .5) / 9.); Site.Plant(At, Lot.Deep(At) * Site.Luck.FRandRange(.3f, .75f), Ground, Site.Luck.FRandRange(60.f, 130.f)); }
         }
+        Parts[Y].Solids = MoveTemp(Solids);
+        Solids.Reset();
     }
 }

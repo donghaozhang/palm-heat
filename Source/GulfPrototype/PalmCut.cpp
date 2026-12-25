@@ -398,7 +398,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     const FVector Way = Him.Faces().RotateAngleAxis(FMath::FindDeltaAngleDegrees(Him.Yaw, ThenYaw), FVector::UpVector);
     const double Speed = Him.Going.Size2D(), Low = 35. - Him.Drop;
     // On his right he goes to the right in the picture, and there the cameras stay for as long as he does not turn round or come straight at one of them.
-    const double Hand = FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
+    const double Hand = bNamed && Before.Wish != 0. ? Before.Wish : FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
     const auto May = [&](EKind Kind) { return Allowed(Kind) && (bNamed ? Kind == Only : Scene != EScene::Talks); };
     const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight && !Him.Lamps ? 3 : 4); };
 
@@ -478,27 +478,36 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         FShot& Back = Book.Add(EKind::Mount, FVector(H.X + 130., (H.Y + 62.) * Hand, Low + 82.), FVector(H.X + 95., (H.Y + 78.) * Hand, Low + 88.), 56.f, 52.f, 0.f, .4f, 1);
         Back.LookFrom = Back.LookTo = FVector(-H.X - 700., 0., Low + 62.);
     }
-    if (May(EKind::Wide)) for (const double End : {1., -1.})
+    // Crowns stand along the pavement: on the other side of him, and over the middle of the road, there may be none.
+    const bool bSides = PalmShots::Leaves() && (!bNamed || Before.Wish == 0.);
+    if (May(EKind::Wide)) for (const double End : {1., -1.}) for (const double Side : {Hand, -Hand})
     {
+        if (Side != Hand && !bSides) continue;
         const double Big = bCar ? 1. : .5;
-        FShot& Shot = Book.Add(EKind::Wide, FVector(2700. * End, 520. * Hand, 720.) * Big, FVector(2050. * End, 380. * Hand, 560.) * Big, 70.f, 65.f, 0.f, .12f, 4);
+        FShot& Shot = Book.Add(EKind::Wide, FVector(2700. * End, 520. * Side, 720.) * Big, FVector(2050. * End, 380. * Side, 560.) * Big, 70.f, 65.f, 0.f, .12f, 4);
         Shot.LookFrom = Shot.LookTo = FVector(-2600. * End, 0., 230.) * Big;
+        Shot.Likes = Side == Hand ? 0.f : -.6f;
     }
-    if (May(EKind::Crane))
+    if (May(EKind::Crane)) for (const double Over : {1., -1., .25})
     {
+        if (Over != 1. && !bSides) continue;
+        const double Side = Hand * Over;
+        const float Likes = Over == 1. ? 0.f : Over < 0. ? -.5f : -.8f;
         // With the black bars there is room for his wheels and for the end of the street only while the lens stays under the lamps.
-        FShot& Shot = bCar ? Book.Add(EKind::Crane, FVector(bRig ? -760. : -700., 260. * Hand, bRig ? 105. : 120.), FVector(-1900., (bRig ? 440. : 460.) * Hand, bRig ? 500. : 720.), 57.f, 57.f, 0.f, .1f)
-            : Book.Add(EKind::Crane, FVector(-380., 140. * Hand, 60.), FVector(-880., 300. * Hand, 620.), 56.f, 52.f, 0.f, .1f);
+        FShot& Shot = bCar ? Book.Add(EKind::Crane, FVector(bRig ? -760. : -700., 260. * Side, bRig ? 105. : 120.), FVector(-1900., (bRig ? 440. : 460.) * Side, bRig ? 500. : 720.), 57.f, 57.f, 0.f, .1f)
+            : Book.Add(EKind::Crane, FVector(-380., 140. * Side, 60.), FVector(-880., 300. * Side, 620.), 56.f, 52.f, 0.f, .1f);
         Shot.LookFrom = bCar ? FVector(300., 0., bRig ? 0. : 60.) : FVector(120., 0., 30.);
         Shot.LookTo = bCar ? FVector(900., 0., bRig ? 110. : 200.) : FVector(420., 0., 60.);
+        Shot.Likes = Likes;
         if (bCar && Speed < 1100. && bRig)
         {
             // From behind his bumper up and back, and the street opens before him: what burns over it and beside it is the picture, and not the asphalt round him.
-            FShot& Opens = Book.Add(EKind::Crane, FVector(-560., 215. * Hand, Low + 25.), FVector(-1250., 300. * Hand, 250.), 62.f, 60.f, 0.f, .1f);
+            FShot& Opens = Book.Add(EKind::Crane, FVector(-560., 215. * Side, Low + 25.), FVector(-1250., 300. * Side, 250.), 62.f, 60.f, 0.f, .1f);
             Opens.LookFrom = FVector(420., 0., 62.);
             Opens.LookTo = FVector(1400., 0., 60.);
+            Opens.Likes = Likes;
         }
-        else if (bCar && Speed < 1100.) Book.Add(EKind::Crane, FVector(-420., 330. * Hand, 230.), FVector(-900., 520. * Hand, 620.), 58.f, 50.f, 0.f, .1f);
+        else if (bCar && Speed < 1100.) Book.Add(EKind::Crane, FVector(-420., 330. * Side, 230.), FVector(-900., 520. * Side, 620.), 58.f, 50.f, 0.f, .1f).Likes = Likes;
     }
     if (May(EKind::Shoulder) && !bCar && Scene != EScene::Boards)
         Book.Add(EKind::Shoulder, FVector(-125., 52. * Hand, 60.), FVector(-140., 47. * Hand, 57.), 42.f, 40.f, .004f, .7f, 1).Ahead = 900.f;
@@ -550,6 +559,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (bOfRig) Score += Shot.Likes + FMath::Min(2.1f, .35f * (Before.Cuts - Before.UsedAt[int32(Shot.Kind)]));       // the one that has not been seen for longest
         else if (Shot.Kind == EKind::Trail) Score -= Him.bLooks ? -2.f : Him.Tense > .6f ? 2.f : 3.5f;      // his own view is much like it; but when he looks at something it shows him and that
         else if (bRig && Shot.Kind == EKind::Mount) Score -= 1.5f;         // the one by the wheel shows more of the same
+        if (!bOfRig) Score += Shot.Likes;
         if (Him.bLooks && (Shot.Kind == EKind::Wide && Shot.From.X < 0.)) Score += 1.5f;
         if (bNight) Score -= Shot.Kind == EKind::Drone ? 4.f : Him.Lamps ? 0.f : Shot.Size > 3 ? 1.5f : Shot.Kind == EKind::Tele ? 1.f : 0.f;      // a black street, and he a dot in it
         if (Dark > 0.f)                     // after dark a picture lives by what burns in it, and black grass from above is none

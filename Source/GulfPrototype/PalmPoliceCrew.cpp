@@ -222,6 +222,8 @@ bool FPalmPoliceCrew::Passes(const APalmVehicle& Car, double* Line)
     return true;
 }
 
+const APalmVehicle* FPalmPoliceCrew::Passer() { return Halt.Stage == FHalt::Passes ? Halt.Car.Get() : nullptr; }
+
 bool FPalmPoliceCrew::Slews(const APalmVehicle& Car) { return Halt.bCut && (Halt.Stage == FHalt::Swings || Halt.Stage == FHalt::Stands) && Halt.Car.Get() == &Car; }
 
 bool FPalmPoliceCrew::Cuts(const APalmVehicle& Car) { return Halt.bCut && Halt.Stage == FHalt::Stands && Halt.Car.Get() == &Car; }

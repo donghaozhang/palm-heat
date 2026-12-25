@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmGetUp.h"
 #include "PalmStaggerPose.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmStagger.generated.h"
@@ -15,7 +16,8 @@ struct FDamageEvent;
 
 enum class EPalmHurt : uint8 { Punch, Shot, Car, Blast };
 
-/** What a blow does to somebody who stands: he gives where it lands and the way it goes, throws his arms out, takes a step or two, stands again. palm.Stagger 0: nothing, as before. */
+/** What a blow does to somebody who stands: he gives where it lands and the way it goes, throws his arms out, takes a step or two, stands again. Too hard a one, or one too many, and he falls that way,
+    hands first, and gets up. palm.Stagger 0: nothing of it, as before. palm.Stagger.Falls 0: nobody falls who lives. */
 namespace PalmStagger
 {
     bool IsOn();
@@ -26,6 +28,10 @@ namespace PalmStagger
     bool Hurt(ACharacter& Who, float Applied, const FDamageEvent* Event, AActor* Causer);
     /** He has enough to do with his feet: he walks nowhere now. */
     bool Holds(const ACharacter& Who);
+    /** He lies there or is on his way down or up, alive. */
+    bool IsDown(const ACharacter& Who);
+    /** Out of a limp body he gets up from: the way he lies there, on to his feet. Lay: where each of his bones is, in the world. */
+    bool GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bFaceUp, float Hurry);
     /** So badly he stands: 0 firmly, at 1 he goes down. */
     float Unsteady(const ACharacter& Who);
     /** He falls, or gets into a car: at once. */
@@ -46,6 +52,7 @@ public:
     bool Hit(ACharacter& Who, const FVector& Point, const FVector& Impulse, AActor* By, EPalmHurt Kind);
     bool Hurt(ACharacter& Who, float Applied, const FDamageEvent* Event, AActor* Causer);
     const FOne* Have(const ACharacter& Who) const;
+    bool GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bFaceUp, float Hurry);
     void Drop(const ACharacter& Who);
     /** For palm.Stagger.Try. */
     void Try(const TArray<FString>& Args);
@@ -65,6 +72,10 @@ private:
 
     TSharedPtr<const FPalmLimbs> LimbsOf(const USkeletalMeshComponent& Mesh);
     FOne* Find(const ACharacter& Who) const;
+    FOne* Take(ACharacter& Who);
+    bool Down(ACharacter& Who, FOne& One, const FVector& Way, float Speed, EPalmHurt Kind);
+    /** One frame of a fall. False: he is on his feet again. */
+    bool Lie(ACharacter& Who, FOne& One, float Dt);
     void Let(FOne& One);
     static void Posed(FOne& One);
 };

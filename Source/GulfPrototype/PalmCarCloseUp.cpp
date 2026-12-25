@@ -63,7 +63,7 @@ const FName PicNames[Pics] = {TEXT("Pic"), TEXT("Orm"), TEXT("Nm"), TEXT("Night"
 
 const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
     NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
-    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameDark(TEXT("Transparency Lerp A"));
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameTail(TEXT("TailShare")), NameDark(TEXT("Transparency Lerp A"));
 const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
 
 bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
@@ -243,6 +243,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                     for (int32 I = 0; I < Pics; ++I) Worn->Now->SetTextureParameterValue(PicNames[I], Pictures[Row * Pics + I]);
                     Worn->Now->SetScalarParameterValue(NameBody, float(Row));
                     Worn->Now->SetScalarParameterValue(NameCover, Worn->bCover ? 1.f : 0.f);
+                    Worn->Now->SetScalarParameterValue(NameTail, .27f);
                 }
                 if (Kind == IsPane)
                 {
@@ -613,7 +614,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     const int32 Close = FMath::Min(Cars.Num(), Most);
     const float Shine = FMath::Clamp(CVarCarLampShine.GetValueOnGameThread(), 0.f, 20.f);
     const float Wet = FMath::Max(City.Rain, City.Wet > .3f ? .25f * City.Wet : 0.f);
-    const float Night = Wet > 0.f ? FMath::SmoothStep(.2f, .75f, PalmCity::Dark(GetWorld())) : 0.f;          // after dark the drops gather the lights of the street
+    const float Dark = PalmCity::Dark(World), Night = Wet > 0.f ? FMath::SmoothStep(.2f, .75f, Dark) : 0.f;          // after dark the drops gather the lights of the street
     for (int32 I = 0; I < Close; ++I)
     {
         FPalmCloseCar& Each = Cars[I];
@@ -654,8 +655,8 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
                     if (Worn.What != IsLamp || !Worn.Now) continue;
-                    // Brake lamps at their full strength are one flat red plate from behind the car: a little over half of it, and the two bulbs still stand out in them.
-                    for (int32 K = 0; K < 4; ++K) if (Next[K] != Each.Shows[K] || (bShine && K == 0)) Worn.Now->SetScalarParameterValue(Names[K], K ? Next[K] : Next[K] * FMath::Lerp(.55f, 1.f, Off));
+                    // Brake lamps at their full strength are one flat red plate from behind the car. From near by they have a part of it, less after dark, when the tail lamps burn beside them: so their two bulbs still stand out.
+                    for (int32 K = 0; K < 4; ++K) if (Next[K] != Each.Shows[K] || (bShine && K == 0)) Worn.Now->SetScalarParameterValue(Names[K], K ? Next[K] : Next[K] * FMath::Lerp(Dark > .4f ? .32f : .5f, 1.f, Off));
                     if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
                 }
             for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];

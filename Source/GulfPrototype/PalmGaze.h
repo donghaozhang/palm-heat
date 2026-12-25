@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmFace.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmGaze.generated.h"
 
@@ -16,7 +17,8 @@ class USkinnedMeshComponent;
 // seconds, and mostly when they look far aside. The upper lid goes with the eye up and down.
 // Who says something moves his lips and jaw. Long hair stays behind when the head goes, and swings past it when it stops.
 // The player at the wheel looks into the bend before the car is there, and now and then into a mirror.
-// The figures have no bones for any of it. Eyes, lids and jaw move in their paints (UPalmSkin::Near), by a dozen numbers a body that are written here once a frame; nobody's paint is touched for it.
+// And the rest of the face shows how he feels (FPalmFace).
+// The figures have no bones for any of it. Eyes, lids and jaw move in their paints (UPalmSkin::Near), by two dozen numbers a body that are written here once a frame; nobody's paint is touched for it.
 //   palm.Gaze 0     nobody is near: eyes, lids and heads as before
 UCLASS()
 class GULFPROTOTYPE_API UPalmGaze : public UTickableWorldSubsystem
@@ -71,6 +73,10 @@ private:
         float Gone = 0.f;                                   // 0 alive, 1 the eyes are shut for good
         float Open = 0.f, OpenBy = 0.f, OpenTo = 0.f;       // the jaw, radians
         double NextSound = 0.;
+        FPalmFace Face;
+        float Puff = 0.f;                                   // 0 rested, 1 out of breath
+        double Wrote = 0.;                                  // when the log heard of his face
+        bool bFace = false, bWoman = false;                 // bFace: his paints have been told what he shows
         FVector Root = FVector::ZeroVector, RootBy = FVector::ZeroVector;       // where the hair hangs, and how fast that goes
         FVector Toss = FVector::ZeroVector, TossBy = FVector::ZeroVector;       // how far its ends are from there
         bool bRoot = false;
@@ -95,6 +101,7 @@ private:
     void Think(FEyes& Each, const FVector& Face, float Heading, double Now);
     bool Live(FEyes& Each, double Now, float Dt);
     void Nod(FEyes& Each, double Now, float Dt);
+    void Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now, float Dt);
 
     TArray<FEyes> Near;
     TWeakObjectPtr<USkinnedMeshComponent> Seat;     // whose neck was last at rest as SeatHome says: he may get another figure while he sits there with his head turned
@@ -109,6 +116,9 @@ private:
     int32 Met = 0, Blinks = 0, Said = 0, Mirrors = 0, Looks[int32(EAt::Num)] = {};
     double Spent = 0., Worst = 0.;
     uint64 Frames = 0;
+    float Puff = 0.f;                               // the player's: he may have run before the lens comes near
+    uint64 FaceCycles = 0;
+    int32 FaceSteps = 0, Miens[int32(EPalmMien::Num)] = {};
     bool bSaid = false;
     int32 Waits = 0;
 };

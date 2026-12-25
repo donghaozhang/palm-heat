@@ -19,10 +19,11 @@ TAutoConsoleVariable<int32> CVarPeds(TEXT("palm.Gait.Peds"), 1,
 constexpr float PedLooks = .17f, PedLooksUnseen = .6f;      // seconds between two looks
 constexpr double PedReach = 32., PedSeconds = .42;          // cm, and seconds of his pace, that he looks ahead
 constexpr double PedNear = 120.;                            // cm to where he goes: from there on he just goes there, to a chair, a door, a hand
-constexpr double PedAside = 115.;                           // cm that have to be free beside it
+constexpr double PedAside = 130.;                           // cm that have to be free beside it
 constexpr float PedKeeps = .6f;                             // seconds he keeps to the side he has chosen, at least
 constexpr float PedHalts = .16f, PedHaltsPerson = .3f, PedHaltsClosed = .75f;       // seconds he stands before he goes round, and where he cannot
 constexpr int32 PedMost = 9, PedMostLate = 4;               // looks in one frame, all together
+constexpr float PedPatience = 5.5f;                         // seconds without coming any nearer to where he goes: it is not to be had this way
 constexpr double PedKerb = 25.;                             // cm from the edge of the road
 
 struct FPedCount
@@ -59,6 +60,10 @@ bool FPalmGaitPed::GivesUp()
 FVector FPalmGaitPed::Past(const ACharacter& Ped, const FVector& Way, double Far, float Dt)
 {
     if (CVarPeds.GetValueOnGameThread() == 0 || Way.IsNearlyZero() || Far < PedNear) { Left = Waits = 0.f; return Way; }
+    if (Far < Best - 40. || Far > Was + 60.) { Best = Far; Since = 0.f; }      // nearer, or somewhere else altogether
+    Was = Far;
+    Since = Side != 0.f || Left > 0.f || Since > 0.f ? Since + Dt : 0.f;
+    if (Since > PedPatience) { bGivesUp = true; Since = 0.f; Best = Far; }
     Next -= Dt;
     Left -= Dt;
     Waits -= Dt;
@@ -104,20 +109,22 @@ void FPalmGaitPed::Look(const ACharacter& Ped, const FVector& Way, double Far)
 
     const FVector Right(-Way.Y, Way.X, 0.), Wall = Hit.ImpactNormal.GetSafeNormal2D();
     const bool bComes = Other && FVector::DotProduct(Other->GetVelocity(), Way) < -40.;
+    // Along a wall he meets at an angle he turns just so far that he goes along it.
+    const double Into = Other || Wall.IsNearlyZero() ? 90. : FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(-FVector::DotProduct(Way, Wall), 0., 1.)));
+    const double Easy = Into > 62. ? 0. : FVector::DotProduct(Wall, Right) > 0. ? 1. : -1.;
     // The side he has chosen stays his side. Otherwise to the right of who comes towards him, and else to where there is less of it.
-    const double First = Side != 0.f ? Side : bComes ? 1. : FVector::DotProduct(Hit.ImpactPoint - Ped.GetActorLocation(), Right) > 0. ? -1. : 1.;
+    const double First = Side != 0.f ? Side : bComes ? 1. : Easy != 0. ? Easy : FVector::DotProduct(Hit.ImpactPoint - Ped.GetActorLocation(), Right) > 0. ? -1. : 1.;
     for (const double Which : {First, -First})
-        for (const double Angle : {38., 68., 98.})
+        for (const double Angle : {Which == Easy ? Into + 3. : 38., 38., 68., 98., 128.})
         {
             const FVector To = Way.RotateAngleAxis(Which * Angle, FVector::UpVector);
-            if (!Other && FVector::DotProduct(To, Wall) < -.2) continue;        // still into it
             const FVector There = Ped.GetActorLocation() + To * PedAside;
             double Off = 1.e9;
             if (PalmBeachTraffic::OnCarriageway(There.X, There.Y, &Off) || Off < PedKerb) continue;
             FHitResult Beside;
             if (PedMeets(Ped, To, PedAside, Beside)) continue;
             // The first time he stops for it; after that he only turns further.
-            if (!bBeside && Waits <= 0.f && Side == 0.f && !bComes) Waits = Other ? PedHaltsPerson : PedHalts;
+            if (!bBeside && Waits <= 0.f && Side == 0.f && !bComes && Angle > 30.) Waits = Other ? PedHaltsPerson : PedHalts;
             Turned = float(Which * Angle);
             Side = float(Which);
             Left = PedKeeps + FMath::Max(0.f, Waits);

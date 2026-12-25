@@ -311,9 +311,14 @@ void UPalmTyres::Draw(float Dark)
         FVector Wide(Size, Size, 1.);
         const FVector Across = B.V - To * FVector::DotProduct(B.V, To);
         const double Goes = Across.Size();
-        if (bFoam) { Lies = FRotationMatrix::MakeFromXZ(B.V, FVector::UpVector).ToQuat(); Wide.X *= 2.6; }
+        if (bFoam) { Lies = FRotationMatrix::MakeFromXZ(B.V, FVector::UpVector).ToQuat(); Wide.X *= 4.2; }
         else if (B.Look == FPalmTyreWater::Ring) Lies = FQuat(FVector::UpVector, B.Seed * UE_DOUBLE_TWO_PI);
-        else if (bHaze || Goes < 1.) Lies = FRotationMatrix::MakeFromZX(To, FVector::UpVector.RotateAngleAxis(B.Seed * 360.f, To)).ToQuat();
+        else if (bHaze)         // low banks that lie along the road, not balls
+        {
+            Lies = FRotationMatrix::MakeFromZX(To, FVector::CrossProduct(FVector::UpVector, To) * (B.Seed > .5f ? 1. : -1.)).ToQuat();
+            Wide = FVector(Size * 1.5, Size * .78, 1.);
+        }
+        else if (Goes < 1.) Lies = FRotationMatrix::MakeFromZX(To, FVector::UpVector.RotateAngleAxis(B.Seed * 360.f, To)).ToQuat();
         else
         {
             Lies = FRotationMatrix::MakeFromZX(To, Across).ToQuat();

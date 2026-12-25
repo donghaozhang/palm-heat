@@ -143,6 +143,8 @@ public:
     double Crowded() const { return Before; }
     /** One of the cameras for cars writes to the log how it went. Why: what ended it, or nothing at its beginning. */
     void Say(const TCHAR* Why) const { if (Its.Car != PalmCarRig::EMove::None && Frame > 0) Crane.Say(Its, Clock, Why); }
+    /** It begins while that one still feels a blow: it goes on in this one. */
+    void After(const FRig& Last) { Blow = Last.Blow; Struck = Last.Struck; }
 
 private:
     FShot Its;
@@ -164,7 +166,11 @@ private:
     // for want of room, 0 to 1; and round what stands in the way.
     PalmDriveRig::FSpring Hangs, Sways, Turns, Short;
     PalmDriveRig::FDodge Round;
+    PalmDriveRig::FBlow Blow;               // his car has run into something: the picture stops with it, goes up to it, stays there and comes back
+    int32 Struck = INDEX_NONE;              // the last of its blows that has been felt
 
+    const TCHAR* Carry(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov);
+    void Knock(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov);
     bool Sees(const FSubject& Him, const UWorld& World, const FCollisionQueryParams& Query, const FVector& Up, double In) const;
 };
 }

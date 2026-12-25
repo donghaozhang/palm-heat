@@ -9,6 +9,7 @@
 #include "PalmWallBusy.h"
 #include "PalmWallKeep.h"
 #include "PalmWallPack.h"
+#include "PalmWallVine.h"
 #include "PalmWestEnd.h"
 #include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
@@ -25,6 +26,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "PixelFormat.h"
+#include "StaticMeshAttributes.h"
 #include "TextureResource.h"
 #include "UObject/UObjectIterator.h"
 #if __has_include("PalmFrontage.h")
@@ -44,11 +46,14 @@ TAutoConsoleVariable<int32> CVarWallsGround(TEXT("palm.Walls.Pavement"), 1, TEXT
 TAutoConsoleVariable<int32> CVarWallsAlley(TEXT("palm.Walls.Alley"), 1, TEXT("1 = the backs of the hotels along the alley have bills, graffiti and streaks, too. 0 = as the map has them. Read at the start."));
 TAutoConsoleVariable<int32> CVarWallsShutters(TEXT("palm.Walls.Shutters"), 1, TEXT("1 = the roller shutters along the alley are painted from end to end, in their folds. 0 = grey, as the map has them. Read at the start."));
 TAutoConsoleVariable<int32> CVarWallsBacks(TEXT("palm.Walls.Backs"), 1, TEXT("1 = a garden wall is painted on its other side, too, where the ground behind it reaches up to the street. 0 = only towards the road. Read when the walls are found."));
+TAutoConsoleVariable<int32> CVarWallsVines(TEXT("palm.Walls.Vines"), 1, TEXT("1 = flowers grow over the garden walls and hang down into the street, and stir in the wind. 0 = nothing grows there. Read at the start."));
 TAutoConsoleVariable<int32> CVarWallsKeep(TEXT("palm.Walls.Keep"), 1, TEXT("1 = the pictures are kept in Saved/PalmArt, and the next game reads them instead of painting. 0 = painted every time. Read at the start."));
 
 const TCHAR* const PaintPaths[] = {TEXT("/Game/PalmHeat/Ground/Materials/M_PG_DecalCNR.M_PG_DecalCNR"), TEXT("/Game/PalmHeat/World/Materials/M_Palm_Masked.M_Palm_Masked")};
 const FName GardenName(TEXT("PalmEdgeWalls"));
 const TCHAR* const KeptName = TEXT("Walls");
+const TCHAR* const SproutName = TEXT("Vines");
+const TCHAR* const LeafPath = TEXT("/Game/PalmDetail/M_PalmVine.M_PalmVine");
 
 constexpr float Grid = 40.f;            // how far apart the rays are
 constexpr float Before = 45.f;          // and how far from the wall they begin
@@ -262,6 +267,63 @@ void Cast(FPalmModel& To, const TArray<FPalmWallFace>& From, float Off, int32 Sl
     }
 }
 
+/** Flowers into the measure of a mesh: every corner is lit the way the mound looks there and not the way its triangle does, and tells the wind how free it is. */
+FPalmCast Cast(const TArray<FPalmVine::FCorner>& From, float Off)
+{
+    FPalmCast Is;
+    if (From.Num() < 4) return Is;
+    Is.Shape = MakeShared<FMeshDescription>();
+    FMeshDescription& Shape = *Is.Shape;
+    FStaticMeshAttributes Parts(Shape);
+    Parts.Register();
+    Parts.GetVertexInstanceUVs().SetNumChannels(1);
+    auto Ps = Parts.GetVertexPositions();
+    auto Nor = Parts.GetVertexInstanceNormals(); auto Tan = Parts.GetVertexInstanceTangents(); auto Sign = Parts.GetVertexInstanceBinormalSigns();
+    auto Uvs = Parts.GetVertexInstanceUVs(); auto Colours = Parts.GetVertexInstanceColors();
+    Shape.ReserveNewVertices(From.Num());
+    Shape.ReserveNewVertexInstances(From.Num());
+    Shape.ReserveNewTriangles(From.Num() / 2);
+    const FPolygonGroupID Group = Shape.CreatePolygonGroup();
+    Parts.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("S0");
+    Is.Slots.Add(FPalmModel::Solid);
+    const auto Turned = [](const FVector3f& P) { return FVector3f(P.Z, -P.X, P.Y); };
+    for (int32 I = 0; I + 3 < From.Num(); I += 4)
+    {
+        const FPalmVine::FCorner* const Its = &From[I];
+        const FVector3f E = Turned(Its[1].P - Its[0].P), G = Turned(Its[3].P - Its[0].P);
+        const FVector2f Ue = Its[1].Uv - Its[0].Uv, Ug = Its[3].Uv - Its[0].Uv;
+        const float Det = Ue.X * Ug.Y - Ug.X * Ue.Y;
+        if (FMath::Abs(Det) < 1.e-9f) continue;
+        const FVector3f Way = (E * Ug.Y - G * Ue.Y) / Det, Down = (G * Ue.X - E * Ug.X) / Det;
+        FVertexInstanceID V[4];
+        for (int32 K = 0; K < 4; ++K)
+        {
+            const FVertexID Point = Shape.CreateVertex();
+            Ps[Point] = Turned(Its[K].P) + FVector3f(Off, 0.f, 0.f);
+            V[K] = Shape.CreateVertexInstance(Point);
+            const FVector3f N = Turned(Its[K].N).GetSafeNormal();
+            FVector3f T = (Way - N * FVector3f::DotProduct(Way, N)).GetSafeNormal();
+            if (T.IsNearlyZero()) T = E.GetSafeNormal();
+            Nor[V[K]] = N;
+            Tan[V[K]] = T;
+            Sign[V[K]] = FVector3f::DotProduct(FVector3f::CrossProduct(N, T), Down) < 0.f ? -1.f : 1.f;
+            // The mesh keeps them as a screen would have them, and that is undone here.
+            const auto Part = [](float Of) { return uint8(FMath::Clamp(Of, 0.f, 1.f) * 255.f + .5f); };
+            Colours[V[K]] = FVector4f(FLinearColor(FColor(Part(Its[K].Free), Part(Its[K].Light), Part(Its[K].Own), 255)));
+            Uvs.Set(V[K], 0, Its[K].Uv);
+        }
+        // The other way round, as the mesh wants them.
+        for (const FIntVector& Of : {FIntVector(0, 2, 1), FIntVector(0, 3, 2)})
+        {
+            const FVertexInstanceID Three[3] = {V[Of.X], V[Of.Y], V[Of.Z]};
+            Shape.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Three, 3));
+        }
+        Is.Tris += 2;
+    }
+    if (Is.Tris == 0) Is.Shape.Reset();
+    return Is;
+}
+
 /** From the eye to the nearest place on a wall, seen from above, squared. */
 double Away(const FTransform& At, double Long, const FVector& Eye)
 {
@@ -337,9 +399,48 @@ struct UPalmWalls::FArt
     }
 };
 
+struct UPalmWalls::FSprout
+{
+    TArray<TArray<uint8>> Colours, Ways;        // each with its smaller copies
+    bool bPacked = true, bKept = false;
+    double Took = 0.;
+
+    static constexpr int32 First = CopiesOf(FPalmVine::Side), Second = First - 1;
+
+    void Make(bool bKeep)
+    {
+        const double From = FPlatformTime::Seconds();
+        TArray<TArray<uint8>> All;
+        if (bKeep && PalmWallKeep::Read(SproutName, All) && All.Num() == First + Second)
+        {
+            for (int32 I = 0; I < All.Num(); ++I) (I < First ? Colours : Ways).Add(MoveTemp(All[I]));
+            bKept = true;
+            Took = FPlatformTime::Seconds() - From;
+            return;
+        }
+        constexpr int32 Side = FPalmVine::Side;
+        FPalmPicture Whole, Lean;
+        Whole.Start(Side, Side);
+        Lean.Start(Side / 2, Side / 2, FColor(128, 128, 255, 255));
+        ParallelFor(TEXT("PalmVine"), FPalmVine::Cells, 1, [&](int32 I) { FPalmVine::Paint(Whole, Lean, I); }, EParallelForFlags::Unbalanced | EParallelForFlags::BackgroundPriority);
+        TArray<TArray<FColor>> Copies = Whole.Copies();
+        PalmWallPack::Bleed(Copies, Side, Side);
+        FPalmVine::Keep(Copies);
+        for (int32 M = 0; M < Copies.Num(); ++M) Colours.Add(bPacked ? InStrips(Copies[M], FMath::Max(1, Side >> M), FMath::Max(1, Side >> M), false) : Plain(Copies[M]));
+        Copies = Lean.Copies();
+        for (int32 M = 0; M < Copies.Num(); ++M) Ways.Add(bPacked ? InStrips(Copies[M], FMath::Max(1, Side >> (M + 1)), FMath::Max(1, Side >> (M + 1)), true) : Plain(Copies[M]));
+        Took = FPlatformTime::Seconds() - From;
+        if (!bKeep) return;
+        All = Colours;
+        All.Append(Ways);
+        PalmWallKeep::Write(SproutName, All);
+    }
+};
+
 struct UPalmWalls::FMade
 {
-    FPalmCast Flat, Loose;
+    FPalmCast Flat, Loose, Vines;
+    int32 Mounds = 0;
     TArray<FPalmWallBox> Sheets;
     FIntVector Faults = FIntVector::ZeroValue;
     int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0;
@@ -360,8 +461,12 @@ void UPalmWalls::Clear()
     Paints.Reset();
     Softs.Reset();
     Coming.Reset();
+    Foliage.Reset();
+    Blooms.Reset();
     Art.Reset();            // the background keeps its own hold on it
     Work = UE::Tasks::FTask();
+    Sprout.Reset();
+    Sowing = UE::Tasks::FTask();
     Walls.Reset();
     Planned.Reset();
     Garden.Reset();
@@ -372,7 +477,7 @@ void UPalmWalls::Clear()
     Soaked = -1.f;
     Raised = 0;
     RushTill = SoakAt = SeekAt = GardenAt = StandAt = OpenAt = HangAt = TellAt = OffAt = Took = Slowest = Seconds = 0.;
-    bHidden = bHouses = bGarden = bStand = bBuilt = bKept = false;
+    bHidden = bHouses = bGarden = bStand = bBuilt = bKept = bGrows = false;
 }
 
 bool UPalmWalls::Start()
@@ -390,7 +495,49 @@ bool UPalmWalls::Start()
     Art = MakeShared<FArt, ESPMode::ThreadSafe>();
     Art->bPacked = GPixelFormats[PF_DXT5].Supported && GPixelFormats[PF_BC5].Supported;
     if (Art->bPacked && CVarWallsKeep.GetValueOnGameThread()) Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Art]() { Into->Read(); }, UE::Tasks::ETaskPriority::BackgroundHigh);
+    Sow();
     UE_LOG(LogTemp, Display, TEXT("PALM_WALLS start on_wall=%d shader=%d packed=%d black=%d"), bOnWall ? 1 : 0, bCan ? 1 : 0, Art->bPacked ? 1 : 0, Black.bNow ? 1 : 0);
+    return true;
+}
+
+void UPalmWalls::Sow()
+{
+    if (!CVarWallsVines.GetValueOnGameThread() || !Base[1]) return;
+    if (!Leaf) Leaf = LoadObject<UMaterialInterface>(nullptr, LeafPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+    if (const FMaterialResource* const Its = Leaf ? Leaf->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr; !Its || !Its->GetGameThreadShaderMap()) Leaf = nullptr;
+    Sprout = MakeShared<FSprout, ESPMode::ThreadSafe>();
+    Sprout->bPacked = Art->bPacked;
+    Sowing = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Sprout, bKeep = Art->bPacked && CVarWallsKeep.GetValueOnGameThread() != 0]() { Into->Make(bKeep); }, UE::Tasks::ETaskPriority::BackgroundNormal);
+}
+
+bool UPalmWalls::Sprouts()
+{
+    if (!Sprout) return true;
+    if (!Sowing.IsCompleted()) return false;
+    const bool bPacked = Sprout->bPacked;
+    constexpr int32 Side = FPalmVine::Side;
+    if (Foliage.Num() == 0) { Foliage.Add(Picture(bPacked ? PF_DXT5 : PF_B8G8R8A8, Side, Side, Sprout->Colours, true)); return false; }
+    if (Foliage.Num() == 1) { Foliage.Add(Picture(bPacked ? PF_BC5 : PF_B8G8R8A8, Side / 2, Side / 2, Sprout->Ways, false)); return false; }
+    // Without a paint of their own they are cut out like the bills that stand off: then no wind moves them, and no light comes through.
+    UMaterialInstanceDynamic* const Made = Foliage[0] && Foliage[1] ? UMaterialInstanceDynamic::Create(Leaf ? Leaf.Get() : Base[1].Get(), this) : nullptr;
+    if (Made)
+    {
+        Blooms.Add(Made);
+        bGrows = Leaf != nullptr;
+        Made->SetTextureParameterValue(bGrows ? TEXT("Leaves") : TEXT("Albedo"), Foliage[0]);
+        Made->SetTextureParameterValue(bGrows ? TEXT("Bend") : TEXT("Normals"), Foliage[1]);
+        if (!bGrows)
+        {
+            Made->SetVectorParameterValue(TEXT("UVScale"), FLinearColor(1.f, 1.f, 0.f, 0.f));
+            Made->SetVectorParameterValue(TEXT("UVOffset"), FLinearColor(0.f, 0.f, 0.f, 0.f));
+            Made->SetVectorParameterValue(TEXT("Glow"), FLinearColor::Black);
+            Made->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+            Made->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+            Made->SetScalarParameterValue(TEXT("UseSurfaceMask"), 0.f);
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS vines painted=%d ms=%.0f from_disk=%d own_paint=%d"), Made ? 1 : 0, Sprout->Took * 1000., Sprout->bKept ? 1 : 0, bGrows ? 1 : 0);
+    Sprout.Reset();
     return true;
 }
 
@@ -454,6 +601,7 @@ bool UPalmWalls::Dye()
     case 1: Pictures.Add(Picture(bPacked ? PF_BC5 : PF_B8G8R8A8, Side / 2, Tall / 2, Art->Ways, false)); Art->Ways.Empty(); break;
     case 2: Pictures.Add(Picture(bPacked ? PF_DXT5 : PF_B8G8R8A8, Side / 4, Tall / 4, Art->Smooth, false)); Art->Smooth.Empty(); break;
     default:
+        if (!Sprouts()) return false;
         for (int32 I = 0; I < 2; ++I)
         {
             UMaterialInstanceDynamic* const Made = Base[I] ? UMaterialInstanceDynamic::Create(Base[I], this) : nullptr;
@@ -505,6 +653,13 @@ void UPalmWalls::Soak()
         Paint->SetVectorParameterValue(TEXT("MaskMaximum"), FLinearColor(1.f, 1.f, 1.f, FMath::Lerp(.62f, .96f, Want)));
         Paint->SetScalarParameterValue(TEXT("Roughness"), FMath::Lerp(.78f, .3f, Want));
     }
+    for (UMaterialInstanceDynamic* const Bloom : Blooms)
+    {
+        if (!Bloom) continue;
+        if (bGrows) { Bloom->SetScalarParameterValue(TEXT("Wet"), Want); continue; }
+        Bloom->SetVectorParameterValue(TEXT("Tint"), Tint);
+        Bloom->SetScalarParameterValue(TEXT("Roughness"), FMath::Lerp(.66f, .34f, Want));
+    }
 }
 
 UPalmWalls::FWall& UPalmWalls::Add(UPrimitiveComponent& House, const FVector& Out, const FVector& At)
@@ -517,9 +672,11 @@ UPalmWalls::FWall& UPalmWalls::Add(UPrimitiveComponent& House, const FVector& Ou
 
 void UPalmWalls::Renew(FWall& Wall)
 {
-    for (const TWeakObjectPtr<UStaticMeshComponent>& Part : {Wall.Flat, Wall.Loose}) if (Part.IsValid()) Part->DestroyComponent();
+    for (const TWeakObjectPtr<UStaticMeshComponent>& Part : {Wall.Flat, Wall.Loose, Wall.Vines}) if (Part.IsValid()) Part->DestroyComponent();
     Wall.Parts.RemoveAll([](const TWeakObjectPtr<UPrimitiveComponent>& Part) { return !Stands(Part); });
     if (Wall.Parts.Num()) Wall.House = Wall.Parts[0];
+    Planned.Remove(int32(&Wall - Walls.GetData()));      // it may wait for its flowers
+    Wall.Made.Reset();
     Wall.On = Wall.As;
     Wall.At.SetLocation(Wall.Stood);
     Wall.Of = Wall.House;
@@ -914,6 +1071,7 @@ bool UPalmWalls::Survey(FWall& Wall)
     const float Up = float(Ground - 1. - Was.Z);
     Wall.At.SetLocation(FVector(Was.X, Was.Y, Ground - 1.));
     if (Wall.bGarden) Wall.On.High -= Up;
+    Wall.Top = Wall.On.High;
     for (TArray<FPalmWallBox>* const All : {&Wall.On.Not, &Wall.On.Sills}) for (FPalmWallBox& Box : *All) { Box.U0 -= Up; Box.U1 -= Up; }
     if (Wall.On.High < 90.f) return false;
     // Behind it is a pit until somebody fills that: then it is not twice as high as before.
@@ -1244,8 +1402,18 @@ void UPalmWalls::Plan(FWall& Wall)
     Wall.Is = FWall::Plans;
     // The houses are drawn a little coarser from afar, and the slats of a shutter as one even sheet: even its deepest fold lies before that.
     const float Off = Wall.Plane + (Wall.bGarden ? .45f : Wall.bShutter ? 2.3f : Wall.bAlley ? .7f : 1.4f);
-    Wall.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Wall.Made, On = Wall.On, Off, bApart = !bOnWall]()
+    // Over a wall towards the road there may grow something, wherever that is; and what is glued on makes room for it.
+    const bool bVines = Blooms.Num() > 0 && Wall.bGarden && !Wall.bBack && !Wall.bAlley;
+    const FVector Out = Wall.At.GetUnitAxis(EAxis::X);
+    const int32 Line = FMath::RoundToInt32((At | Out) / 400.) * 7 + FMath::RoundToInt32(Out.Rotation().Yaw / 90.);
+    const float Much = bVines ? FMath::Clamp(CVarWallsMuch.GetValueOnGameThread(), 0.f, 1.3f) : 0.f;
+    Wall.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Wall.Made, On = Wall.On, Off, bApart = !bOnWall, Top = Wall.Top, Plane = Wall.Plane, Line, Much]() mutable
     {
+        const TArray<FPalmVine> Vines = FPalmVine::Of(On, Top, Line, Much);
+        TArray<FPalmVine::FCorner> Corners;
+        for (const FPalmVine& Each : Vines) { Each.Grow(Corners, On, Top); On.Front.Add(Each.Box(Top)); }
+        Into->Vines = Cast(Corners, Plane);
+        Into->Mounds = Vines.Num();
         const FPalmWallPlan Is = FPalmWallPlan::Of(On);
         Into->Faults = Is.Faults(On);
         Into->Bills = Is.Bills + Is.Flyers;
@@ -1267,7 +1435,7 @@ void UPalmWalls::Plan(FWall& Wall)
     }, UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
-UStaticMeshComponent* UPalmWalls::Put(UStaticMesh* Mesh, const FTransform& At, float Far) const
+UStaticMeshComponent* UPalmWalls::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bGrown) const
 {
     if (!Mesh || !IsValid(Holder)) return nullptr;
     UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
@@ -1277,7 +1445,12 @@ UStaticMeshComponent* UPalmWalls::Put(UStaticMesh* Mesh, const FTransform& At, f
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetGenerateOverlapEvents(false);
     Part->SetCanEverAffectNavigation(false);
-    Part->SetCastShadow(false);
+    Part->SetCastShadow(bGrown);
+    if (bGrown)
+    {
+        Part->SetWorldPositionOffsetDisableDistance(6000);
+        Part->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;     // the wind in it does not draw its shadow anew
+    }
     Part->SetReceivesDecals(false);
     Part->SetVisibleInRayTracing(false);
     Part->bAffectDistanceFieldLighting = false;
@@ -1303,12 +1476,12 @@ void UPalmWalls::Taste()
     const FTransform At(FRotator(0., Way.Yaw + 180., 0.), PC->PlayerCameraManager->GetCameraLocation() + Way.Vector() * 120.);
     if (Crumb.IsValid()) { Crumb->SetRelativeTransform(At); return; }
     FPalmModel Model;
-    for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)})
+    for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut), int32(FPalmModel::Lamp)})
     {
         const double R = Slot * 3.;
         Model.Quad(FVector(R, 1., 0.), FVector(R + 1., 1., 0.), FVector(R + 1., 0., 0.), FVector(R, 0., 0.), FVector2f(.05f, .05f), FVector2f(.06f, .06f), Slot);
     }
-    Crumb = Put(FPalmCast::Of(Model).Mesh(Holder, {Paints[0].Get(), Paints[1].Get()}), At, 100000.f);
+    Crumb = Put(FPalmCast::Of(Model).Mesh(Holder, {Paints[0].Get(), Paints[1].Get(), Blooms.Num() ? Blooms[0].Get() : Paints[1].Get()}), At, 100000.f, true);
 }
 
 UMaterialInstanceDynamic* UPalmWalls::Soft(double Time)
@@ -1331,6 +1504,7 @@ void UPalmWalls::Come(double Time)
         const float Part = FMath::Clamp(float(Time - Coming[I].From - .25) / .8f, 0.f, 1.f);
         if (Part <= 0.f) continue;
         Softs[I]->SetScalarParameterValue(TEXT("Strength"), Part * Part * (3.f - 2.f * Part));
+        if (Coming[I].Bloom != INDEX_NONE) Blooms[Coming[I].Bloom]->SetScalarParameterValue(TEXT("Grown"), Part);
         if (Part < 1.f) continue;
         Coming[I].bThere = true;
         for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Coming[I].Later) if (Each.IsValid()) Each->SetVisibility(true);
@@ -1338,14 +1512,18 @@ void UPalmWalls::Come(double Time)
     }
 }
 
+bool UPalmWalls::IsWatched(const FWall& Wall) const
+{
+    // Nobody sees it come behind the black picture, nor far away.
+    const APlayerController* const PC = bOnWall && !Black.bNow ? GetWorld()->GetFirstPlayerController() : nullptr;
+    return PC && PC->PlayerCameraManager && Away(Wall.At, Wall.On.Long, PC->PlayerCameraManager->GetCameraLocation()) < FMath::Square(22000.);
+}
+
 void UPalmWalls::Hang(FWall& Wall)
 {
     const double From = FPlatformTime::Seconds();
     FMade& Made = *Wall.Made;
-    // Nobody sees it come behind the black picture, nor far away.
-    const APlayerController* const PC = bOnWall && !Black.bNow ? GetWorld()->GetFirstPlayerController() : nullptr;
-    const bool bSoft = PC && PC->PlayerCameraManager && Away(Wall.At, Wall.On.Long, PC->PlayerCameraManager->GetCameraLocation()) < FMath::Square(22000.);
-    UMaterialInstanceDynamic* const Paint = !bOnWall ? Paints[1].Get() : bSoft ? Soft(From) : Paints[0].Get();
+    UMaterialInstanceDynamic* const Paint = !bOnWall ? Paints[1].Get() : IsWatched(Wall) ? Soft(From) : Paints[0].Get();
     Wall.Flat = Put(Made.Flat.Mesh(Holder, {Paint}), Wall.At, Wall.bAlley ? 20000.f : Wall.bBack ? 30000.f : Wall.bGarden ? 45000.f : 12000.f);
     if (Paints[1]) Wall.Loose = Put(Made.Loose.Mesh(Holder, {nullptr, Paints[1].Get()}), Wall.At, 3500.f);
     if (Wall.Loose.IsValid() && Paint != Paints[0] && Paint != Paints[1])
@@ -1353,7 +1531,8 @@ void UPalmWalls::Hang(FWall& Wall)
         Wall.Loose->SetVisibility(false);
         Coming.Last().Later.Add(Wall.Loose);
     }
-    Wall.Tris = Made.Flat.Tris + Made.Loose.Tris;
+    Wall.Tris = Made.Flat.Tris + Made.Loose.Tris + Made.Vines.Tris;
+    Wall.Mounds = Made.Mounds;
     Wall.Bills = Made.Bills;
     Wall.Paints = Made.Paints;
     Wall.Rest = Made.Rest;
@@ -1364,11 +1543,36 @@ void UPalmWalls::Hang(FWall& Wall)
     Wall.Litter = Made.Litter;
     Wall.Faults = Made.Faults;
     Wall.Sheets = MoveTemp(Made.Sheets);
-    Wall.Made.Reset();
+    if (Made.Vines.Tris == 0) Wall.Made.Reset();
     Wall.Work = UE::Tasks::FTask();
     Wall.Is = FWall::Hung;
     Slowest = FMath::Max(Slowest, FPlatformTime::Seconds() - From);
     PalmCity::Did(TEXT("wall bills"));
+}
+
+void UPalmWalls::Grow(FWall& Wall)
+{
+    const double From = FPlatformTime::Seconds();
+    const TSharedPtr<FMade, ESPMode::ThreadSafe> Made = Wall.Made;
+    Wall.Made.Reset();
+    if (!Made || Blooms.Num() == 0) return;
+    // What he sees coming comes flower by flower.
+    FSoft* const Group = IsWatched(Wall) && Soft(From) != Paints[0] ? &Coming.Last() : nullptr;
+    if (Group && bGrows && Group->Bloom == INDEX_NONE)
+        if (UMaterialInstanceDynamic* const Bloom = UMaterialInstanceDynamic::Create(Leaf, this))
+        {
+            Bloom->CopyParameterOverrides(Blooms[0]);
+            Bloom->SetScalarParameterValue(TEXT("Grown"), 0.f);
+            Group->Bloom = Blooms.Add(Bloom);
+        }
+    Wall.Vines = Put(Made->Vines.Mesh(Holder, {Blooms[Group && Group->Bloom != INDEX_NONE ? Group->Bloom : 0].Get()}), Wall.At, 45000.f, true);
+    if (Group && Group->Bloom == INDEX_NONE && Wall.Vines.IsValid())
+    {
+        Wall.Vines->SetVisibility(false);
+        Group->Later.Add(Wall.Vines);
+    }
+    Slowest = FMath::Max(Slowest, FPlatformTime::Seconds() - From);
+    PalmCity::Did(TEXT("wall flowers"));
 }
 
 int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
@@ -1390,7 +1594,7 @@ int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
 void UPalmWalls::Report()
 {
     // A street is all the walls in one line.
-    struct FStreet { FName Name; int32 Walls = 0, Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Bare = 0, Shut = 0, Coats = 0, Cracks = 0, Gaps = 0, Dust = 0, Litter = 0; double Metres = 0.; };
+    struct FStreet { FName Name; int32 Walls = 0, Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Bare = 0, Shut = 0, Coats = 0, Cracks = 0, Gaps = 0, Dust = 0, Litter = 0, Mounds = 0; double Metres = 0.; };
     TArray<FStreet> Streets;
     FIntVector Faults = FIntVector::ZeroValue;
     FStreet Sum;
@@ -1413,7 +1617,7 @@ void UPalmWalls::Report()
             if (Wall.Is == FWall::Bare) { ++To->Bare; continue; }
             ++To->Walls; To->Bills += Wall.Bills; To->Paints += Wall.Paints; To->Rest += Wall.Rest; To->Skipped += Wall.Skipped; To->Metres += Wall.On.Long * .01;
             To->Coats += Wall.Coats; To->Cracks += Wall.Cracks; To->Gaps += Wall.On.Gaps.Num();
-            To->Dust += Wall.Dust; To->Litter += Wall.Litter;
+            To->Dust += Wall.Dust; To->Litter += Wall.Litter; To->Mounds += Wall.Mounds;
         }
         Faults += Wall.Faults;
         Tris += Wall.Tris;
@@ -1424,8 +1628,8 @@ void UPalmWalls::Report()
         const FStreet& S = Streets[I];
         if (S.Walls) UE_LOG(LogTemp, Display, TEXT("PALM_WALLS street=%s walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d taken_cells=%d bare=%d"), *S.Name.ToString(), S.Walls, S.Metres, S.Bills, S.Paints, S.Rest, S.Skipped, S.Shut, S.Bare);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d shutters=%d backs=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d screwed_on=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
-        Sum.Walls, Alley, Shutters, Backs, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, FPalmWallBusy::In(GetWorld()).Num(), Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d shutters=%d backs=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d vines=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d screwed_on=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
+        Sum.Walls, Alley, Shutters, Backs, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Sum.Mounds, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, FPalmWallBusy::In(GetWorld()).Num(), Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
 }
 
 void UPalmWalls::Check()
@@ -1561,8 +1765,9 @@ void UPalmWalls::Tick(float DeltaSeconds)
         FWall& Wall = Walls[Planned[I]];
         if (!Wall.Work.IsCompleted() || (!bMay && !bRush)) continue;
         if (!bRush && Time < HangAt) break;
-        Hang(Wall);
-        Planned.RemoveAt(I);
+        if (Wall.Is == FWall::Hung) Grow(Wall);
+        else Hang(Wall);
+        if (!Wall.Made) Planned.RemoveAt(I);
         HangAt = Time + (bLate ? .35 : .18);
         break;
     }

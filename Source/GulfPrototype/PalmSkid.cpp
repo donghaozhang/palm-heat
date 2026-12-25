@@ -298,9 +298,9 @@ void Raise(const FVector& Ground, const FVector& Speed, float Much, float Wet)
     FRandomStream& Dice = Skids.Dice;
     const float Share = .5f + .5f * Much;
     P.At = Ground + FVector(Dice.FRandRange(-16.f, 16.f), Dice.FRandRange(-16.f, 16.f), 10.);
-    P.V = Speed * Dice.FRandRange(.12f, .34f) + FVector(Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(40.f, 150.f)) * Share;
-    P.Age = 0.f; P.Life = Dice.FRandRange(1.8f, 3.4f) * Share; P.Size = 460.f * Dice.FRandRange(.75f, 1.2f) * Share;
-    P.Thick = FMath::Lerp(.16f, .52f, Much) * Dice.FRandRange(.8f, 1.1f) * (1.f - Wet); P.Seed = 1.f + Dice.FRandRange(.002f, .998f);
+    P.V = Speed * Dice.FRandRange(.12f, .34f) + FVector(Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(60.f, 190.f)) * Share;
+    P.Age = 0.f; P.Life = Dice.FRandRange(2.2f, 4.2f) * Share; P.Size = 580.f * Dice.FRandRange(.75f, 1.2f) * Share;
+    P.Thick = FMath::Lerp(.2f, .78f, Much) * Dice.FRandRange(.8f, 1.1f) * (1.f - Wet); P.Seed = 1.f + Dice.FRandRange(.002f, .998f);
     ++Skids.Blown;
 }
 
@@ -409,7 +409,7 @@ void Dust(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& 
     Dress(World->GetTimeSeconds());
     if (!Skids.bThick || City.Wet > .35f) return;
     float& Owes = Skids.Sand.FindOrAdd((uint64(Car.GetUniqueID()) << 2) | uint64(Corner & 3), .7f);
-    Owes += Dt * FMath::Lerp(4.f, 13.f, Much) * (City.Late > .2f ? .5f : 1.f);
+    Owes += Dt * FMath::Lerp(4.f, 12.f, Much) * (City.Late > .2f ? .5f : 1.f);
     for (; Owes >= 1.f; Owes -= 1.f) Raise(Ground, Speed, Much, City.Wet);
     if (Skids.Sand.Num() > 32) Skids.Sand.Reset();
     Skids.Took += FPlatformTime::Cycles64() - Began;

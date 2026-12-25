@@ -1632,7 +1632,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             // The clips of a start and of a turn lean by themselves.
             const bool bLeads = !Motion->LeadRole.IsNone();
             static const FName RoleStop(TEXT("Stop")), RoleStart(TEXT("Start"));
-            const float Share = !bLeads || Motion->LeadRole == RoleStop ? 1.f : Motion->LeadRole == RoleStart ? .5f : .3f;
+            const float Share = (!bLeads || Motion->LeadRole == RoleStop ? 1.f : Motion->LeadRole == RoleStart ? .5f : .3f) * (Motion->bAims ? .35f : 1.f);       // the gun stays on what he aims at
             Player.Gait.TakeInputs(Mesh, Owner, Motion->bLocomotionCycle || Motion->bStand || bLeads, Motion->bStand && !bLeads, Motion->bArmed || (Hero && Hero->GetEquippedSlot() != 0), Share, Dt);
         }
         Player.Ground.TakeInputs(Mesh, Owner, Dt);

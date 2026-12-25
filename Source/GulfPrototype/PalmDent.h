@@ -85,6 +85,7 @@ private:
     struct FOne;
     FOne* Of(const APalmVehicle& Car) const;
     TSharedPtr<FSource> SourceOf(const FPalmCarMetal& Metal, int32 Piece);
+    static void Read(const TSharedPtr<FSource>& S, const struct FStaticMeshLODResources& Lod);
     /** Where a shot meets what is seen of the car, and what that is made of. */
     bool Strike(const FOne* One, const FPalmCarMetal& Metal, const FVector& At, const FVector& Way, FVector3f& Place, FVector3f& Face, uint8& Kind, int32& Pane);
     bool Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, const FPalmDent& D, const FBlow& Blow);

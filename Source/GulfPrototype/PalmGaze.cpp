@@ -21,6 +21,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarPalmGaze(TEXT("palm.Gaze"), 1,
     TEXT("1 = who is near the lens looks at things, blinks, and has lashes and brows. 0 = eyes that stare ahead, as before. At once."));
+TAutoConsoleVariable<float> CVarPalmGazeHair(TEXT("palm.Gaze.Hair"), 1.f, TEXT("How far long hair swings when the head moves. 0 = it is as stiff as a helmet. At once."));
 TAutoConsoleVariable<int32> CVarPalmGazeMouth(TEXT("palm.Gaze.Mouth"), 1, TEXT("1 = who says something near the lens moves his mouth. 0 = he speaks with his lips shut. At once."));
 TAutoConsoleVariable<int32> CVarPalmGazeMost(TEXT("palm.Gaze.Most"), 4, TEXT("How many people at once, the nearest."));
 TAutoConsoleVariable<int32> CVarPalmGazeHead(TEXT("palm.Gaze.Head"), 1, TEXT("1 = the head follows the eyes. 0 = the eyes alone."));
@@ -125,7 +126,7 @@ void UPalmGaze::Leave(FEyes& Each)
         {
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(0., 0., 0., 0.));
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(0., 0., 0., 0.));
-            Part->SetCustomPrimitiveDataFloat(UPalmSkin::Lids + 8, 0.f);
+            Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(0., 0., 0., 0.));
         }
     }
     Each.Has = 0;
@@ -384,8 +385,33 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
         FMath::CriticallyDampedSmoothing(Each.Open, Each.OpenBy, bSays ? Each.OpenTo : 0.f, 0.f, Dt, .038f);
         if (!bSays && Each.Open < .0008f) Each.Open = Each.OpenBy = Each.OpenTo = 0.f;
         Each.Open = FMath::Clamp(Each.Open, 0.f, .09f);
-        Part->SetCustomPrimitiveDataFloat(UPalmSkin::Lids + 8, Each.Open);
     }
+
+    // The hair is a weight on a short string. In the space of the point it hangs on, every change of that point's speed is a push the other way.
+    const FVector Root = Turned.TransformPosition(Each.Middle + FVector(0., -9., -17.));
+    const float Swings = FMath::Clamp(CVarPalmGazeHair.GetValueOnGameThread(), 0.f, 3.f);
+    if (!Each.bRoot || Dt > .15f || Swings == 0.f || FVector::DistSquared(Root, Each.Root) > FMath::Square(70.))        // he was put somewhere else
+    {
+        Each.bRoot = true;
+        Each.Toss = Each.TossBy = Each.RootBy = FVector::ZeroVector;
+    }
+    else if (Dt > .001f)
+    {
+        const FVector By = (Root - Each.Root) / Dt;
+        Each.TossBy -= By - Each.RootBy;
+        Each.RootBy = By;
+        const int32 Steps = FMath::CeilToInt32(Dt / .012f);
+        for (int32 I = 0; I < Steps; ++I)
+        {
+            Each.TossBy += (Each.Toss * -121. - Each.TossBy * 9.) * (Dt / Steps);
+            Each.Toss += Each.TossBy * (Dt / Steps);
+        }
+        Each.Toss = Each.Toss.GetClampedToMaxSize(5.);
+    }
+    Each.Root = Root;
+    const float Blows = float(Now) + float(Who->GetUniqueID() % 97);
+    const FVector Hair = (Each.Toss + FVector(FMath::PerlinNoise1D(Blows * .8f), FMath::PerlinNoise1D(Blows * .7f + 31.f), 0.) * .8) * Swings;
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(Each.Open, Hair.X, Hair.Y, Hair.Z));
 
     const double Long = FMath::Sqrt(Big);
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(Turn.X * Long, Turn.Y * Long, Turn.Z * Long, Turn.W * Long));

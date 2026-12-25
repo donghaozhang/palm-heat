@@ -27,7 +27,7 @@ public:
     FString Status() const;
 
 private:
-    struct FWalker { TWeakObjectPtr<ACharacter> Who; int32 Bones[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE }; };       // ankle and ball of the left foot, then of the right
+    struct FWalker { TWeakObjectPtr<ACharacter> Who; int32 Bones[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE }; float Age = 0.f; };       // ankle and ball of the left foot, then of the right
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ShoeSkin;

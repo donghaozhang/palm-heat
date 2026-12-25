@@ -108,11 +108,6 @@ bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
     if (const UPalmMotionAnimInstance* const Its = PalmGazeBody(*Who)) { Each.Told = Its->HeadYaw; Each.ToldPitch = Its->HeadPitch; Each.HeadYaw = Its->GazeYaw; Each.HeadPitch = Its->GazePitch; }
     Near.Add(Each);
     ++Met;
-    if (!bSaid)
-    {
-        bSaid = true;
-        UE_LOG(LogTemp, Display, TEXT("PALM_GAZE start %s has=%d (1 lids, 2 eyes, 4 lashes that move, 8 brows only, 16 a mouth)"), *Mesh->GetName(), Each.Has);
-    }
     return true;
 }
 
@@ -451,7 +446,12 @@ void UPalmGaze::Tick(float DeltaSeconds)
     {
         NextChoice = Now + .2;
         Choose(Eye, Way, Fov, Now, bCut);
-        for (FEyes& Each : Near) if (USkeletalMeshComponent* const Part = Each.bLeaves ? nullptr : Each.Part.Get()) Each.Has = UPalmSkin::Near(Part, true);     // he may have been dressed anew
+        for (FEyes& Each : Near) if (USkeletalMeshComponent* const Part = Each.bLeaves ? nullptr : Each.Part.Get()) Each.Has = UPalmSkin::Near(Part, true);     // he may have been dressed anew, or his paints are there only now
+        if (!bSaid && Near.Num() && (Near[0].Has || ++Waits > 50))
+        {
+            bSaid = true;
+            UE_LOG(LogTemp, Display, TEXT("PALM_GAZE start %s has=%d waited=%d (1 lids, 2 eyes, 4 lashes that move, 8 brows only, 16 a mouth)"), *GetNameSafe(Near[0].Figure.Get()), Near[0].Has, Waits);
+        }
     }
     for (int32 I = Near.Num() - 1; I >= 0; --I) if (!Live(Near[I], Now, DeltaSeconds)) Near.RemoveAtSwap(I);
 

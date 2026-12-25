@@ -510,6 +510,8 @@ bool FPalmRide::Broad(APalmVehicle& V, int32 I, const FVector& Hub, float Radius
     return bHit;
 }
 
+float FPalmRide::Away(const APalmVehicle& Car) { return PalmRide::AwayOf(Car); }
+
 bool FPalmRide::Stands(const APalmVehicle& V, int32 I, FPalmRideStand& Is)
 {
     if (!V.RoadWheels.IsValidIndex(I) || !V.Parts.IsValidIndex(V.RoadWheels[I].Part) || !V.Parts[V.RoadWheels[I].Part]) return false;
@@ -523,12 +525,13 @@ bool FPalmRide::Stands(const APalmVehicle& V, int32 I, FPalmRideStand& Is)
         Is.Where = FVector(Is.Hub.X, Is.Hub.Y, Wheel.SupportPoint.Z - ((Is.Hub.X - Wheel.SupportPoint.X) * Is.Up.X + (Is.Hub.Y - Wheel.SupportPoint.Y) * Is.Up.Y) / Is.Up.Z);
     }
     Is.Load = Is.bDown ? 1.f : 0.f;
-    const FPalmRideState* const S = I < 4 && On(V) ? V.Ride.Get() : nullptr;
-    if (!S || !S->bLaid) return true;
     const FVector Forward = V.GetActorForwardVector().GetSafeNormal2D();
     const float U = float(FVector::DotProduct(V.Road.Velocity, Forward));
-    Is.Rate = S->Wheel[I].Rate;
+    Is.Rate = FMath::RadiansToDegrees(U / FMath::Max(10.f, float(Wheel.Rest.Z)));
     Is.Brake = FMath::Abs(U) > 30.f ? FMath::Max(0.f, -V.Road.LongAcceleration * FMath::Sign(U) / 980.f) : 0.f;
+    const FPalmRideState* const S = I < 4 && On(V) ? V.Ride.Get() : nullptr;
+    if (!S || !S->bLaid) return true;
+    Is.Rate = S->Wheel[I].Rate;
     if (!Is.bDown) return true;
     // The springs give about eleven centimetres under the weight of the car itself.
     Is.Load = FMath::Clamp(1.f + (S->Ground.Height[I] - S->Body.CornerZ(S->Tune, I)) / 11.f, 0.f, 2.4f);

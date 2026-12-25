@@ -291,7 +291,7 @@ void FSite::Bar(double X, double Y, double Turn)
         F.Lathe(FVector(-138. + 16.2 * I + Luck.FRandRange(-2.f, 2.f), 84., I % 2 ? 120. : 160.), Outline, 8, Of(E::Plastic, Bottles[Luck.RandHelper(7)]));
     }
     // Four coats of straw over each other, and none is cut straight.
-    const uint32 Straw[] = {0xC7A15C, 0xB58E4A, 0xD6B673, 0xA58143};
+    const uint32 Straw[] = {0xB39B74, 0x9F8760, 0xC4AE8A, 0x8C744E};      // grey with age; in the sun a yellow one is plastic
     for (int32 Coat = 0; Coat < 5; ++Coat)
     {
         const double K0 = 1. - Coat * .2, K1 = FMath::Max(0., K0 - .34), Low = 212. + Coat * 24., High = Low + 42.;

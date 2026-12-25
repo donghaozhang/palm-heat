@@ -25,7 +25,7 @@ TAutoConsoleVariable<int32> CVarSquadTorchNear(TEXT("palm.Squad.Torch.Near"), 1,
 
 constexpr int32 MostTorches = 4;
 constexpr double SeenFrom = 7000., Throws = 1700.;
-constexpr float TorchCandela = 260.f, TorchLux = 9.f, TorchInner = 6.f, TorchOuter = 18.f;      // Lux: so bright at the most on whatever it falls on
+constexpr float TorchCandela = 260.f, TorchLux = 5.f, TorchInner = 6.f, TorchOuter = 18.f;      // Lux: so bright at the most on whatever it falls on. With nine a pale wall two steps away was a white disc with a hard rim
 
 struct FTorch
 {

@@ -557,7 +557,12 @@ UPalmWalls::EHit UPalmWalls::Ask(const FWall& Wall, float R, float U, float From
     for (int32 Again = 0; ; ++Again)
     {
         ++Rays;
-        if (!GetWorld()->LineTraceSingleByObjectType(Hit, A, B, FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return EHit::Air;
+        if (!GetWorld()->LineTraceSingleByObjectType(Hit, A, B, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+        {
+            if (!Wall.bBlind) return EHit::Air;
+            Met = {0.f, Wall.House.Get()};
+            return EHit::Wall;
+        }
         UPrimitiveComponent* const Its = Hit.GetComponent();
         // Fences that nobody sees are looked through.
         if (Its && Its != Wall.House.Get() && Again < 3 && Unseen.Num() < 64 && !IsSeen(*Its)) { Unseen.Add(Its); Params.AddIgnoredComponent(Its); continue; }
@@ -622,9 +627,15 @@ bool UPalmWalls::Survey(FWall& Wall)
         for (const FDepth& E : Depths) Same += E.Its == D.Its && FMath::Abs(D.Out - E.Out) < .6f ? 1 : 0;
         if (Same > Most) { Most = Same; Common = &D; }
     }
-    if (Most < 2) return false;
-    Wall.Plane = Common->Out;
-    if (Common->Its != Wall.House.Get())
+    if (Most < 2 && !Wall.bGarden) return false;
+    if (Most < 2)
+    {
+        // Its upper tenth is the cap.
+        Wall.bBlind = true;
+        Wall.On.High *= .92f;
+    }
+    Wall.Plane = Most < 2 ? 0.f : Common->Out;
+    if (Most >= 2 && Common->Its != Wall.House.Get())
     {
         // A ground floor of its own, with broad frames round its windows and a base.
         Wall.Of = Common->Its;
@@ -860,10 +871,11 @@ void UPalmWalls::Report()
     TArray<FStreet> Streets;
     FIntVector Faults = FIntVector::ZeroValue;
     FStreet Sum;
-    int32 Tris = 0, Fresh = 0;
+    int32 Tris = 0, Fresh = 0, Blind = 0;
     for (const FWall& Wall : Walls)
     {
         if (Wall.Is == FWall::Fresh) { ++Fresh; continue; }
+        Blind += Wall.bBlind ? 1 : 0;
         const FVector At = Wall.At.GetLocation(), Out = Wall.At.GetUnitAxis(EAxis::X);
         const bool bX = FMath::Abs(Out.X) > .7;
         const FName Name(*FString::Printf(TEXT("%s_%s%d"), Wall.bGarden ? TEXT("garden") : TEXT("house"), bX ? TEXT("x") : TEXT("y"), FMath::RoundToInt32((bX ? At.X : At.Y) / 1000.)));
@@ -884,8 +896,8 @@ void UPalmWalls::Report()
         const FStreet& S = Streets[I];
         if (S.Walls) UE_LOG(LogTemp, Display, TEXT("PALM_WALLS street=%s walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d taken_cells=%d bare=%d"), *S.Name.ToString(), S.Walls, S.Metres, S.Bills, S.Paints, S.Rest, S.Skipped, S.Shut, S.Bare);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d bare=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
-        Sum.Walls, Sum.Metres, Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
+        Sum.Walls, Sum.Metres, Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
 }
 
 void UPalmWalls::Check()

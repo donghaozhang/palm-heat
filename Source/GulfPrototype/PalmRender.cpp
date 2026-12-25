@@ -16,6 +16,8 @@
 // 4. What moves is smeared with at most 16 samples a point, shifted by a pattern that never changes, so a net of slanting dots lay on every pole, wall
 //    and wheel as soon as the camera moved. The engine can go over the picture a second time, and that averages the dots away. Two times smear further
 //    than one, therefore each is .72 as long: together they are as long as the one was. What stands still is only copied.
+//    The samples must be free to lie between two dots. The engine rounds them to whole dots, and then every upright edge came out in steps, one row to the
+//    left and the next to the right, worst when the camera moves slowly. A shipping build cannot switch that off: there the smear stays the engine's.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -50,7 +52,7 @@ struct FKept
 };
 FKept Frames{TEXT("r.NumBufferedOcclusionQueries")}, Holds{TEXT("r.Occlusion.ResetHoldsBufferedFrames")}, Checks{TEXT("r.RDG.Validation")};
 FKept Behind{TEXT("r.InstanceCulling.OcclusionCull")};
-FKept Twice{TEXT("r.MotionBlurSeparable")}, Long{TEXT("r.MotionBlur.Scale")};
+FKept Twice{TEXT("r.MotionBlurSeparable")}, Long{TEXT("r.MotionBlur.Scale")}, Between{TEXT("r.MotionBlurFiltering")};
 
 /** Sets it, or with nullptr puts back what was there. Says what it is now and what it was: somebody at the console may have had the last word. */
 FString Put(FKept& Setting, const TCHAR* Value)
@@ -81,10 +83,11 @@ void Apply()
     const FString Left = Put(Behind, Hidden ? TEXT("1") : nullptr);
     UE_LOG(LogTemp, Display, TEXT("PALM_RENDER hidden=%d now/was: copies=%s"), Hidden ? 1 : 0, *Left);
 
-    const int32 Blur = CVarBlur.GetValueOnGameThread();
-    const FString Over = Put(Twice, Blur ? TEXT("1") : nullptr);
-    const FString Reach = Put(Long, Blur ? TEXT("0.72") : nullptr);
-    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER blur=%d now/was: twice=%s scale=%s"), Blur ? 1 : 0, *Over, *Reach);
+    const bool bBlur = CVarBlur.GetValueOnGameThread() != 0 && IConsoleManager::Get().FindConsoleVariable(Between.Name) != nullptr;
+    const FString Over = Put(Twice, bBlur ? TEXT("1") : nullptr);
+    const FString Reach = Put(Long, bBlur ? TEXT("0.72") : nullptr);
+    const FString Fine = Put(Between, bBlur ? TEXT("1") : nullptr);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER blur=%d now/was: twice=%s scale=%s between=%s"), bBlur ? 1 : 0, *Over, *Reach, *Fine);
 }
 
 FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit, [] { if (!GIsEditor) Apply(); });

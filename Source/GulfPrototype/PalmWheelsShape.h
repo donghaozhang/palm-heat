@@ -34,8 +34,8 @@ namespace PalmWheelsShape
         TArray<int32> Corners;          // three for each triangle
     };
 
-    /** All that turns. */
-    void Wheel(EStyle Style, bool bFine, FShape& Into);
+    /** All that turns. bLugs: with those of the coarse tread standing out, as long as the eye can follow them. */
+    void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs = true);
     /** What holds the disc and does not turn; it sits towards -X. */
     void Caliper(EStyle Style, FShape& Into);
 

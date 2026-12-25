@@ -30,6 +30,7 @@ struct FPalmCarPaint
         float Hurt = 0.f;                           // 0 whole; another number after every dent
         bool bDented = false;                       // its materials have been told of dents, and move
         EAge Age = EAge::Factory;
+        bool bLoaded = false;                       // it carries something on its back
     };
     static FSkin SkinOf(const APalmVehicle& V);
 

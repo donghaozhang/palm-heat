@@ -25,7 +25,7 @@ enum class EPalmWall : uint8
     Crack,
     Buff,       // a name that was rolled over
     Dust,       // on the pavement, along the foot of the wall, eight metres long; its ends meet
-    Litter,     // and here and there: stains, gum, a palm leaf, drops of paint, leaves, a cup
+    Litter,     // and here and there: a stain, sand from the beach, gum, a palm leaf, drops of paint, leaves, a cup
     Count
 };
 

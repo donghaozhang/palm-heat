@@ -1,4 +1,5 @@
 #include "PalmImpactFeedback.h"
+#include "PalmCrashFx.h"
 #include "PalmMap.h"
 
 #include "PalmAction.h"
@@ -359,7 +360,10 @@ void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal,
     ShakePad(PC, Blow > 0.f ? .25f + .75f * Blow : 0.f, .1f + .26f * Blow, FMath::Max(.75f * Blow, .2f + .4f * Slide) * (Blow + Slide > 0.f ? 1.f : 0.f), .16f + .3f * FMath::Max(Blow, Slide));
     if (NormalSpeed < 370.f) return;
     auto* Cam = PC && PC->IsLocalController() ? PC->PlayerCameraManager.Get() : nullptr;
-    if (Cam) UPalmCrashCameraModifier::Jolt(*Cam, Normal, FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
+    if (!Cam) return;
+    // A camera that stands beside the road does not sit in the car: it feels a little of it from close by, and nothing from eight metres on.
+    const float Feels = Cam->GetViewTarget() == PC->GetPawn() || !UPalmCrashFx::In(this) ? 1.f : .4f * FMath::Clamp(1.f - float(FVector::Dist(Cam->GetCameraLocation(), Where)) / 800.f, 0.f, 1.f);
+    if (Feels > 0.f) UPalmCrashCameraModifier::Jolt(*Cam, Normal, Feels * FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
 }
 
 void UPalmImpactFeedback::PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, const UPrimitiveComponent* Body)

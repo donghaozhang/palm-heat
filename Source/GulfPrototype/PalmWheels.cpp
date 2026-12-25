@@ -339,6 +339,12 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         UStaticMeshComponent* const Grip = Held[Entry.Set * 4 + I];
         FPalmRideStand Is;
         if (!New || !Grip || !Old || Old->GetMaterial(0) != W.Skin.Get() || !FPalmRide::Stands(*V, I, Is)) return false;
+        if (const FPalmRoadDynamics::FTyres& Tyres = V->Road.Tyres; Tyres.bOn)       // locked it stands, though the car goes on; and one that spins is ahead of it
+        {
+            const int32 Axle = V->RoadWheels[I].Rest.X > 0. ? 0 : 1;
+            const float Along = float(FVector::DotProduct(V->Road.Velocity, Ahead)), Slips = FMath::Clamp(FMath::Max(Tyres.Loose[Axle] * 4.f, FMath::Abs(Tyres.Rolls[Axle] - Along) / 150.f - .4f), 0.f, 1.f);
+            if (V->Road.Handbrake < .35f || FMath::Abs(Along) > 60.f) Is.Rate = FMath::Lerp(Is.Rate, FMath::RadiansToDegrees(Tyres.Rolls[Axle] / FMath::Max(20.f, Size.Tall)), Slips);
+        }
         if (!Is.bDown && W.bFloor && FVector::DistSquared(Is.Hub, W.Hub) < 4.) { Is.bDown = true; Is.Load = 1.f; Is.Where = W.Floor; Is.Up = W.Up; }
 
         // It stands on the road, whatever the old one does: that may hang a little over it or stick in it. One that is clearly in the air stays there.

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "PalmShots.h"
 
+class APalmVehicle;
 class UWorld;
 
 // The cutting room. PalmShots knows how to film somebody and whether there is room for it; this knows which picture belongs after the last one. It cuts in
@@ -15,6 +16,8 @@ namespace PalmCut
 bool IsOn();
 /** palm.Shots.Door: the film knows when the player himself gets into a car or out of it. */
 bool AtDoors();
+/** Before the door he gets in or out by, on the ground: the one he uses, or would from where he is. OutFlank: 1 on the right of the car, -1 on its left. */
+FVector DoorFor(const APalmVehicle& Car, const PalmShots::FSubject& Him, double* OutFlank = nullptr);
 /** palm.Shots.Stuck: he has stood in his car for so long that what shows it from behind has nothing left to show. */
 bool Stuck(const PalmShots::FSubject& Him, double StillFor);
 

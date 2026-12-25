@@ -7,6 +7,7 @@
 #include "PalmPed.h"
 #include "PalmPoliceBeam.h"
 #include "PalmPoliceCrew.h"
+#include "PalmPoliceHeli.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
 #include "PalmSquad.h"
@@ -846,6 +847,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
             FPalmBelief::Eyes(*World, Look);
         }
         FPalmPoliceBeam::Tick(*World, Look);            // without any of them the lamps go out
+        FPalmPoliceHeli::Tick(*World, Law::On() && Believes(World));
         Look.Reset();
     }
     ChaseStep(*World);

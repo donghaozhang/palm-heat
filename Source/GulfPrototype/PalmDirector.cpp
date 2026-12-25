@@ -550,6 +550,7 @@ bool UPalmDirector::CutTo(APlayerController& PC)
     Plan = FPlan();
     Why = nullptr;
     Urgent = 0.;
+    FlipsAt = -1.;
     return true;
 }
 
@@ -1006,6 +1007,16 @@ void UPalmDirector::Counts(const FVector& At)
     LastMix = Plan.Chosen.Mix;
 }
 
+bool UPalmDirector::Flips(const APlayerController& PC)
+{
+    if (!Him.bCar || !PalmShots::IsHeavy() || !Plan.Found()) return false;
+    Outgoing(PC, 0.);
+    const double Flow = PalmCut::FlowOf(Plan.Chosen, Him);
+    if (Before.Flow * Flow > 0. || FMath::Min(FMath::Abs(Before.Flow), FMath::Abs(Flow)) < .25) return false;
+    if (FlipsAt < 0.) UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT waits why=bend kind=%s flow=%.2f next=%.2f"), PalmShots::Name(Plan.Chosen.Kind), Before.Flow, Flow);
+    return true;
+}
+
 void UPalmDirector::Edit(APlayerController& PC, float Step)
 {
     using PalmCut::EScene;
@@ -1079,6 +1090,16 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         Plan = FPlan();
         return;
     }
+    // The next picture was chosen a second and a half ago. In a bend that has begun since then he would all at once go the other way: this one goes on until he is out of the bend, or until
+    // there is one that goes with it.
+    if (bFilms && !bOnly && !bSpoilt && !IsWhy(Why, TEXT("react")) && Flips(PC))
+    {
+        if (FlipsAt < 0.) FlipsAt = FlipsAsked = Clock;
+        if (Clock < FlipsAsked + .3) return;
+        FlipsAsked = Clock;
+        if (Clock < FlipsAt + 1.8) return AskNext(PC, Why, .05, Now);
+    }
+    FlipsAt = -1.;
     for (int32 Pick = 0; Pick < 2; ++Pick)
     {
         if (Pick)

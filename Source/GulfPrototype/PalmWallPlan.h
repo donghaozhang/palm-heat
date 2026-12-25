@@ -15,6 +15,7 @@ struct FPalmWallStretch
     TArray<FPalmWallBox> Not;       // windows, doors, shops, boxes and pipes: nothing touches them
     TArray<FPalmWallBox> Sills;     // rain runs down from under these
     TArray<FPalmWallBox> Gaps;      // there is no wall at all: a gate, or the air over a piece that is lower than the others
+    TArray<FPalmWallBox> Front;     // pipes, meters and boxes that stand out from it: paint goes on behind them, paper does not
     bool bEdge = false;             // and from its upper edge
     bool bFoot = true;              // it stands on the ground
     float Step = 0.f;               // so high is the base that stands out from it by a hand's breadth; 0: it has none

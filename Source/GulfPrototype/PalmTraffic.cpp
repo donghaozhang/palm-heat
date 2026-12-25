@@ -1251,11 +1251,12 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
     const double Path = bPasses ? double(P.Side) : 0.;
     double Foot = 1.e9;
     bool bWalker = false;       // somebody walks where he would pull in again
-    const auto Before = [&](double From, double Goes)
+    const auto Before = [&](double From, double Goes, bool bMan = false, bool bLies = false)
     {
         if (From >= Foot) return;
         Foot = From;
         P.Foot = FVector2D(At) + Way * From; P.FootGoes = float(FMath::Max(0., Goes)); P.FootUntil = Now + .45f;
+        P.bFootMan = bMan; P.bFootLies = bLies;
     };
     for (const FPalmTrafficState::FPerson& Each : T.People)
     {
@@ -1276,7 +1277,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             bWalker |= O.Span.To > -Own.X - 60. && O.Span.From < Own.X + 150. && O.Span.Meets(0., Own.Y + 20.);
         }
         if (!bWalks || bRoundHim) { O.bStays = true; Others.Add(O); }       // he whom he drives round just now does not walk out of his mind
-        if (O.Span.To > Own.X && (bWalks || !bRoundHim) && (O.Span.Meets(Path, Own.Y + 25.) || (Shy > 80. && O.Span.Meets(-Shy, Own.Y + 25.)))) Before(O.Span.From, 0.);
+        if (O.Span.To > Own.X && (bWalks || !bRoundHim) && (O.Span.Meets(Path, Own.Y + 25.) || (Shy > 80. && O.Span.Meets(-Shy, Own.Y + 25.)))) Before(O.Span.From, 0., !bWalks, Each.bLying);
     }
     for (const FPalmTrafficState::FOther& Each : T.Foreign)
     {
@@ -2096,10 +2097,15 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             }
             if (Now < P.FootUntil)
             {
+                // No way round him, at a corner or askew in the street: after four seconds he creeps past who lies there, as he always did,
+                // and up to who stands there he rolls until the rules above see him, and those sound the horn.
+                const bool bEnough = P.FootStood > 4.f;
+                P.FootStood = P.bFootMan && P.Step == PalmAhead::EStep::None && !Me.bHeld && (bEnough || bStandsNow) ? P.FootStood + Dt : 0.f;
                 const double Room = FVector2D::DotProduct(P.Foot - FVector2D(At), FVector2D(Dir)) - Front;
-                AheadPace = FMath::Min(AheadPace, float(PalmAhead::StopsIn(Room - 380., Slow, double(P.FootGoes))));
+                AheadPace = FMath::Min(AheadPace, bEnough && P.bFootLies ? 200.f : float(PalmAhead::StopsIn(Room - (bEnough ? 120. : 380.), Slow, double(P.FootGoes))));
                 if (!bBlocked && bStandsNow && !bWaits) Me.Why = TEXT("Person");
             }
+            else P.FootStood = 0.f;
             if (Now < P.ShyUntil) AheadPace = FMath::Min(AheadPace, P.ShyPace);
             if (P.bHorn && Now >= Me.NextHorn) { Me.NextHorn = Now + 5.f; bHornNow = true; }
             P.bHorn = false;

@@ -165,6 +165,7 @@ public:
     float HeadYaw = 0.f, HeadPitch = 0.f;       // where the head looks: degrees to the right of where the body faces, and up
     FPalmPoseAsk Pose;                          // what he does with himself that there is no clip for: UPalmLife says it
     bool bFeetLoop = false;
+    bool bAims = false;                         // he stands with a gun up: palm.TurnSteps
     bool bFootReset = false;
     bool bFootRelease = false;
     int32 Run2Gait = 0; uint64 Run2Frame = 0;
@@ -293,7 +294,7 @@ private:
     bool bLeadStepNow = false;
     FVector LeadStepNow = FVector::ZeroVector;
 
-    bool bFeetLoopNow = false, bFeetMoved = false, bFeetCut = false;
+    bool bFeetLoopNow = false, bFeetMoved = false, bFeetCut = false, bAimsNow = false;
 
     FVector2D SteadyKeys = FVector2D::ZeroVector, CandidateKeys = FVector2D::ZeroVector;
     double SteadyAt = -1000., CandidateSince = -1000.;

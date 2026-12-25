@@ -8,13 +8,16 @@
 //    are not used at all.
 // 2. A development build checks every step of every picture for mistakes of the person who wrote the step.
 //
-// And one that is on:
+// And two that are on:
 //
 // 3. For every material that a Nanite mesh anywhere in the city wears, the graphics chip gets a piece of work in every frame, and an empty piece takes about
 //    4 microseconds. At a crossing 508 of 621 had not one pixel: 2.2 ms of 18.6 for nothing, because the houses are painted one by one and each paint counts.
 //    The engine can leave out those that no camera looks at. It compares boxes with the edges of the picture, so nothing that would be seen is lost.
 //    It only knows who wears what from the moment its main switch is on, and that one cannot be changed later: it has to be on before the first mesh comes in.
 //    What it does with it can be changed at any time. -PalmUnseen=0 on the command line leaves the main switch alone.
+// 4. Palms, hedges, cars and all else that is not Nanite: the engine asks of a whole batch whether a house hides it, but not of the single copies in it.
+//    Now the chip looks at every copy with the depth of the frame before and leaves out those that stood wholly behind something: 1.1 ms at a crossing.
+//    What comes out from behind a corner is drawn one frame later; what comes in from the edge of the picture, or after a cut, at once.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -38,6 +41,10 @@ TAutoConsoleVariable<int32> CVarUnseen(TEXT("palm.Render.Unseen"), 1,
     TEXT("What the graphics chip is given of the materials and shapes of Nanite: 0 = those of the whole city in every frame, as before, 1 = only of what stands inside the picture, a batch of copies counting as one, 2 = looks at every copy of a batch."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 
+TAutoConsoleVariable<int32> CVarHidden(TEXT("palm.Render.Hidden"), 1,
+    TEXT("1 = of palms, hedges and other batches only the copies are drawn that stood not wholly behind something in the frame before, 0 = the whole batch, as before."),
+    FConsoleVariableDelegate::CreateStatic(&Changed));
+
 /** A setting of the engine, and what it was before this file touched it. */
 struct FKept
 {
@@ -47,6 +54,7 @@ struct FKept
 };
 FKept Frames{TEXT("r.NumBufferedOcclusionQueries")}, Holds{TEXT("r.Occlusion.ResetHoldsBufferedFrames")}, Checks{TEXT("r.RDG.Validation")};
 FKept Paints{TEXT("r.Nanite.MaterialVisibility.ShadingBins")}, Shapes{TEXT("r.Nanite.MaterialVisibility.RasterBins")}, Copies{TEXT("r.Nanite.MaterialVisibility.Instances")};
+FKept Behind{TEXT("r.InstanceCulling.OcclusionCull")};
 const TCHAR* const Main = TEXT("r.Nanite.MaterialVisibility");
 
 /** Sets it, or with nullptr puts back what was there. Says what it is now and what it was: somebody at the console may have had the last word. */
@@ -79,6 +87,10 @@ void Apply()
     const FString Painted = Put(Paints, Unseen ? TEXT("1") : TEXT("0")), Shaped = Put(Shapes, Unseen ? TEXT("1") : TEXT("0")), Copied = Put(Copies, Unseen > 1 ? TEXT("1") : TEXT("0"));
     const IConsoleVariable* const On = IConsoleManager::Get().FindConsoleVariable(Main);
     UE_LOG(LogTemp, Display, TEXT("PALM_RENDER unseen=%d main=%d now/was: paints=%s shapes=%s copies=%s"), Unseen, On ? On->GetInt() : -1, *Painted, *Shaped, *Copied);
+
+    const int32 Hidden = CVarHidden.GetValueOnGameThread();
+    const FString Left = Put(Behind, Hidden ? TEXT("1") : nullptr);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER hidden=%d now/was: copies_behind=%s"), Hidden ? 1 : 0, *Left);
 }
 
 FDelayedAutoRegisterHelper Early(EDelayedRegisterRunPhase::ObjectSystemReady, []

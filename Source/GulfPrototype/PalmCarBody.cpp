@@ -7,6 +7,7 @@
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 
+#include "Algo/Find.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -45,6 +46,32 @@ const FKit Kits[] = {
     { TEXT("Packhorse"), PalmCarShapes::Pickup, PalmCarShapes::Bar, .4f },
 };
 constexpr int32 KitCount = UE_ARRAY_COUNT(Kits);
+
+/** A second colour, as they left the dealers. Kind: 1 all below To, 2 three lines along the flanks, 3 over the bonnet and the roof, that far from the middle; Climb: how much the lines rise behind the cab. */
+enum class EInk : uint8 { Bright, Black, Tone };
+struct FBand { const TCHAR* Model; float Kind, From, To, Climb, Share; EInk Ink; };
+const FBand Bands[] = {
+    { TEXT("Cabana"), 2.f, 32.f, 50.f, 0.f, .6f, EInk::Bright },
+    { TEXT("Meteora"), 3.f, 6.f, 24.f, 0.f, .75f, EInk::Tone },
+    { TEXT("ThresherGT"), 3.f, -1.f, 41.f, 0.f, .6f, EInk::Black },
+    { TEXT("VantaGT"), 1.f, -99.f, 34.f, 0.f, .8f, EInk::Black },
+    { TEXT("Vespera"), 1.f, -99.f, 52.f, 0.f, .6f, EInk::Tone },
+    { TEXT("Brisa"), 1.f, -99.f, 56.f, 0.f, .5f, EInk::Tone },
+    { TEXT("Palmetto"), 1.f, -99.f, 56.f, 0.f, .3f, EInk::Tone },
+    { TEXT("Pico"), 2.f, 28.f, 44.f, 0.f, .45f, EInk::Bright },
+    { TEXT("GladesXL"), 1.f, -99.f, 80.f, 0.f, .6f, EInk::Tone },
+    { TEXT("Drover"), 2.f, 88.f, 106.f, .12f, .6f, EInk::Bright },
+};
+
+/** One that can be told from the paint under it. */
+FLinearColor InkOver(const FLinearColor& Paint, EInk Ink, float Luck)
+{
+    if (Ink == EInk::Black) return FLinearColor(.012f, .012f, .013f, 0.f);
+    if (Ink == EInk::Tone) return Paint.GetLuminance() > .3f ? FLinearColor(Paint.R * .4f, Paint.G * .4f, Paint.B * .42f, 0.f) : FLinearColor(.72f, .64f, .48f, 0.f);
+    const FLinearColor Sunset(.80f, .42f, .05f, 0.f), Lagoon(.04f, .40f, .42f, 0.f);        // the lines below the first are deeper: down to red, and down to navy
+    const auto Apart = [&Paint](const FLinearColor& Other) { return FVector3f::Dist(FVector3f(Paint.R, Paint.G, Paint.B), FVector3f(Other.R, Other.G, Other.B)); };
+    return Apart(Sunset) < .4f ? Lagoon : Apart(Lagoon) < .4f || Luck < .5f ? Sunset : Lagoon;
+}
 }
 
 struct UPalmCarBody::FReady
@@ -299,6 +326,9 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     One.bBurnt = HasBurnt(*Skin.Pieces[0]);
     One.Hurt = Skin.Hurt;
     One.Wet = Wet;
+    const float Luck = float(FMath::Frac(One.Seed * 7.31));
+    const FBand* const Band = One.bOwn ? nullptr : Algo::FindByPredicate(Bands, [&Skin, Luck](const FBand& Each) { return Luck < Each.Share && FCString::Strcmp(Each.Model, Skin.Row->Id) == 0; });
+    FLinearColor Body(ForceInit);
     for (int32 Side = 0; Side < 3; ++Side)
     {
         UStaticMeshComponent* const Piece = Skin.Pieces[Side];
@@ -316,7 +346,16 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 Mine = UMaterialInstanceDynamic::Create(Paint ? Paint.Get() : Own ? Own->Parent.Get() : Worn, Piece);
                 if (!Mine) continue;
                 if (!Paint && Own) Mine->CopyParameterOverrides(Own);
-                if (FLinearColor Tint; Worn->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint)) Mine->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);
+                if (FLinearColor Tint; Worn->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint))
+                {
+                    Mine->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);
+                    if (Side == 0) Body = Tint;
+                    if (Band && Tint.Equals(Body, .01f))        // a door from another car has none
+                    {
+                        Mine->SetVectorParameterValue(TEXT("Band"), FLinearColor(Band->Kind, Band->From, Band->To, Band->Climb));
+                        Mine->SetVectorParameterValue(TEXT("Band Color"), InkOver(Tint, Band->Ink, float(FMath::Frac(One.Seed * 3.7))));
+                    }
+                }
                 if (float Metal; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Metallic")), Metal)) Mine->SetScalarParameterValue(TEXT("Car Paint Metallic"), Metal);
                 if (float Shown; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Show Decal")), Shown) && Shown > .5f)
                 {

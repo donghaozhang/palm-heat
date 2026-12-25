@@ -102,6 +102,7 @@ const FPalmBelief& FPalmBelief::Of(const UWorld& World)
     const FVector Told = Hero->GetLastKnownPosition();
     if (B.How == EHow::Nobody || Now < M.SeenAt || !Told.Equals(M.Told, .01) || (Told.Equals(Here, 2.) && !Hero->IsSearching()))
     {
+        if (B.How == EHow::Nobody) M.MovedAt = Now;         // how long he stood there before does not matter to them
         M.Told = Told;
         M.SeenAt = Now;
         M.Free = -1.;

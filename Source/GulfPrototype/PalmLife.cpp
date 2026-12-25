@@ -1392,6 +1392,15 @@ void UPalmLife::Film(const FString& What)
         if (!(bGroup ? StageGroup(World->GetTimeSeconds()) : StageCross(World->GetTimeSeconds()))) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE film %s: nobody"), *What);
         return;
     }
+    if (What == TEXT("crowd"))      // the picture there is, as after a cut: tables, a group, some who walk
+    {
+        LensFrames = 2;
+        LastEyes = Eyes;
+        LastGaze = Gaze;
+        LastEdge = GazeEdge;
+        PalmBeachWalk::FillAgain();
+        return;
+    }
     if (Camera.IsValid()) { if (PC->GetViewTarget() == Camera.Get()) PC->SetViewTarget(PC->GetPawn()); Camera->Destroy(); }
     Camera.Reset();
     Subject.Reset();
@@ -1547,7 +1556,7 @@ static FAutoConsoleCommandWithWorldAndArgs GPalmLifeWall(TEXT("palm.Life.Wall"),
         const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
         if (Life && PC && PC->GetPawn() && Args.Num() > 1) Life->Hang(FVector(FCString::Atod(*Args[0]), FCString::Atod(*Args[1]), PC->GetPawn()->GetActorLocation().Z - 94.));
     }));
-static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|wall|pair|jog|bag|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. Without a word, or off: his own camera again."),
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|wall|pair|jog|bag|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. crowd: whoever is missing in its picture comes into it at once. Without a word, or off: his own camera again."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmLife* const Life = UPalmLife::Of(World);

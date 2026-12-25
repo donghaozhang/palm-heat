@@ -35,7 +35,7 @@ float BodyRise(float From, float To, float X) { return FMath::SmoothStep(From, T
 
 bool FPalmBody::JumpsFromTheKnees() { return CVarPalmBody.GetValueOnGameThread() != 0; }
 
-void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, const FPalmPoseAsk& Pose, bool bAims, float Dt)
+void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, const FPalmPoseAsk& Pose, bool bAims, bool bArmed, float Dt)
 {
     const UCharacterMovementComponent* const Move = Owner ? Owner->GetCharacterMovement() : nullptr;
     const UWorld* const World = Owner ? Owner->GetWorld() : nullptr;
@@ -70,7 +70,7 @@ void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter*
         bFell = false;
     }
     bAimed = bAims || (Hero && Hero->IsAiming());
-    bHolds = Hero ? Hero->GetEquippedSlot() > 0 || Hero->IsGrenadeInHand() : bAims;
+    bHolds = Hero ? Hero->GetEquippedSlot() > 0 || Hero->IsGrenadeInHand() : bArmed;
     const bool bBent = bBends;
     bBends = Hero && Hero->IsAboutToJump();
     if (bBends && !bBent) UE_LOG(LogTemp, Display, TEXT("PALM_BODY knees speed=%.0f"), Speed);

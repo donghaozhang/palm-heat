@@ -12,6 +12,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarCarPaint(TEXT("palm.CarPaint"), 1,
     TEXT("1: every car of the traffic has a colour of its own, new or faded paint, some have luggage or a bar, and there are more plain cars than strong ones. 0: as from the factory. Read when a session starts."));
+TAutoConsoleVariable<int32> CVarSpareDoor(TEXT("palm.CarPaint.Door"), 1,
+    TEXT("1: the door that an old car got from another one stands in primer, grey or red, or is an old white or black one. 0: it has any colour of the street, yellow on lilac, too. Read when a session starts."));
 
 // The paint of the time and the place, as light and not as numbers on a screen: how metallic, how often on an ordinary car, how often on a strong one.
 struct FPaint { FLinearColor Colour; float Metallic; int32 Plain, Strong; };
@@ -36,6 +38,9 @@ const FPaint Paints[] = {
     {{.0075f, .0075f, .009f, 0.f}, .30f, 4, 11},// black
 };
 static_assert(UE_ARRAY_COUNT(Paints) <= 32);
+
+// What a scrapyard has: a loud door on a quiet car looks like a mistake of ours, one in primer like a car with a story.
+const FLinearColor Spares[] = { {.16f, .16f, .155f, 0.f}, {.13f, .042f, .027f, 0.f}, {.55f, .53f, .47f, 0.f}, {.014f, .014f, .015f, 0.f} };
 
 const FName NameNew(TEXT("PaintNew")), NameMiddling(TEXT("PaintMiddling")), NameOld(TEXT("PaintOld")), NameLoaded(TEXT("PaintLoaded"));       // on the car, for whoever paints it over
 const FName NameAhead(TEXT("PlateFront"));       // the piece itself
@@ -81,7 +86,8 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
     const float Age = Dice(Car, .7548776662, .41);          // a fifth new, half of them ordinary, the rest long in the sun
     const bool bNew = Age < .2f, bOld = Age >= .7f;
     const bool bOther = bOld && Dice(Car, .5698402910, .77) < .22f;
-    const int32 DoorPaint = bOther ? (Mine + 1 + int32(Dice(Car, .3247179572, .05) * float(UE_ARRAY_COUNT(Paints) - 1))) % int32(UE_ARRAY_COUNT(Paints)) : Mine;
+    const float DoorThrow = Dice(Car, .3247179572, .05);
+    const int32 DoorPaint = bOther ? (Mine + 1 + int32(DoorThrow * float(UE_ARRAY_COUNT(Paints) - 1))) % int32(UE_ARRAY_COUNT(Paints)) : Mine;
     const bool bLeftDoor = Dice(Car, .2451223338, .3) < .5f;
     V.Tags.AddUnique(bNew ? NameNew : bOld ? NameOld : NameMiddling);
     Colours |= 1u << Mine;
@@ -92,7 +98,9 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
     for (UStaticMeshComponent* const Piece : {V.Body.Get(), V.LeftDoor.Get(), V.RightDoor.Get()})
     {
         if (!Piece) continue;
-        const FPaint& Paint = Paints[bOther && Piece == (bLeftDoor ? V.LeftDoor.Get() : V.RightDoor.Get()) ? DoorPaint : Mine];
+        const bool bStrange = bOther && Piece == (bLeftDoor ? V.LeftDoor.Get() : V.RightDoor.Get());
+        FPaint Paint = Paints[bStrange ? DoorPaint : Mine];
+        if (bStrange && CVarSpareDoor.GetValueOnGameThread() != 0) { Paint.Colour = Spares[int32(DoorThrow * float(UE_ARRAY_COUNT(Spares))) % int32(UE_ARRAY_COUNT(Spares))]; Paint.Metallic = 0.f; }
         UMaterialInterface* From = nullptr;
         UMaterialInstanceDynamic* Coat = nullptr;
         for (int32 Slot = 0; Slot < Piece->GetNumMaterials(); ++Slot)

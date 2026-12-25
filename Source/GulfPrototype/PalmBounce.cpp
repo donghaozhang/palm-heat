@@ -7,8 +7,9 @@
 //    as much for one card as for a hundred: .6 ms in every frame, for .002 million pixels. What changes the colours of this city are the lamps when it gets
 //    dark or light, and the rain. So the round is made while a map arrives, after such a change, and once a minute for what is not known here.
 //    A wall that comes into reach, or gets another material, is photographed at once, as before: that is not a round.
-// 2. Glass. A second store of light, for panes that stand behind another pane. The foremost one has its own reflections and keeps them; where these are
-//    switched off the store stays. Not together with r.TranslucencyLightingVolume.MarkVoxels: the engine stops the game when it finds none.
+// 2. Glass. A second store of light, for panes that stand behind another pane: .7 ms at a crossing, by day as by night, and side by side two pictures do
+//    not tell which has it. The foremost pane has its own reflections and keeps them; where these are switched off the store stays. Not together with
+//    r.TranslucencyLightingVolume.MarkVoxels: the engine stops the game when that looks for the store and finds none, so the store is back at once.
 // 3. Small. Things of less than so many texels get no card.
 // 4. Rays. Things that are seen from the camera under a smaller angle than this are left out of what the rays meet. For every step that sends rays the
 //    thread that talks to the graphics chip has to name each of the things that a ray could meet: with fewer of them that thread is done earlier, too.
@@ -35,7 +36,7 @@ TAutoConsoleVariable<int32> CVarThrift(TEXT("palm.Bounce.Thrift"), 1,
 TAutoConsoleVariable<float> CVarCards(TEXT("palm.Bounce.Cards"), 60.f,
     TEXT("Seconds between two rounds in which the known walls are photographed anew; also after a change of light, rain or map. 0 = all the time, as the engine does it."),
     FConsoleVariableDelegate::CreateStatic(&Turned));
-TAutoConsoleVariable<int32> CVarGlass(TEXT("palm.Bounce.Glass"), 1,
+TAutoConsoleVariable<int32> CVarGlass(TEXT("palm.Bounce.Glass"), 0,
     TEXT("0 = panes behind other panes get no store of light of their own, 1 = they do, as before."), FConsoleVariableDelegate::CreateStatic(&Turned));
 TAutoConsoleVariable<int32> CVarSmall(TEXT("palm.Bounce.Small"), 8,
     TEXT("Walls of fewer texels than this get no photograph; 0 = as before."), FConsoleVariableDelegate::CreateStatic(&Turned));
@@ -68,6 +69,14 @@ bool PanesMay()
 {
     return CVarThrift.GetValueOnGameThread() && !CVarGlass.GetValueOnGameThread() && ValueOf(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Allow"))
         && !ValueOf(TEXT("r.TranslucencyLightingVolume.MarkVoxels"));
+}
+
+void PutPanes(IConsoleVariable*)
+{
+    const bool bMay = PanesMay();
+    if (bMay == bGlassPut) return;
+    bGlassPut = bMay;
+    Panes.Put(bMay ? TEXT("0") : nullptr);
 }
 
 const UWorld* Playing()
@@ -114,11 +123,7 @@ bool Look(float)
         UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE thrift=%d cards_every_s=%.0f glass=%d small=%d rays=%.1f was: refresh=%s glass=%s small=%s angle=%s"), bOn ? 1 : 0, Every,
             CVarGlass.GetValueOnGameThread(), Texels, Degrees, *Again.Was, *Panes.Was, *Least.Was, *Angle.Was);
     }
-    if (const bool bMay = PanesMay(); bMay != bGlassPut)
-    {
-        bGlassPut = bMay;
-        Panes.Put(bMay ? TEXT("0") : nullptr);
-    }
+    PutPanes(nullptr);
     if (!bOn || Every <= 0.f) return true;
 
     const double Now = FPlatformTime::Seconds();
@@ -146,6 +151,9 @@ FAutoConsoleCommand Say(TEXT("palm.Bounce.Status"), TEXT("palm.Bounce.Status: on
 
 FDelayedAutoRegisterHelper Begin(EDelayedRegisterRunPhase::EndOfEngineInit, []
 {
-    if (!GIsEditor && FApp::CanEverRender()) FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&Look), .25f);
+    if (GIsEditor || !FApp::CanEverRender()) return;
+    if (IConsoleVariable* const Marks = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TranslucencyLightingVolume.MarkVoxels")))
+        Marks->OnChangedDelegate().AddStatic(&PutPanes);
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&Look), .25f);
 });
 }

@@ -8,11 +8,14 @@
 //    are not used at all.
 // 2. A development build checks every step of every picture for mistakes of the person who wrote the step.
 //
-// And one that is on:
+// And two that are on:
 //
 // 3. Palms, hedges, cars and all else that is not Nanite: the engine asks of a whole batch whether a house hides it, but not of the single copies in it.
 //    Now the chip looks at every copy with the depth of the frame before and leaves out those that stood wholly behind something: 1.1 ms at a crossing.
 //    What comes out from behind a corner is drawn one frame later; what comes in from the edge of the picture, or after a cut, at once.
+// 4. What moves is smeared with at most 16 samples a point, shifted by a pattern that never changes, so a net of slanting dots lay on every pole, wall
+//    and wheel as soon as the camera moved. The engine can go over the picture a second time, and that averages the dots away. Two times smear further
+//    than one, therefore each is .72 as long: together they are as long as the one was. What stands still is only copied.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -34,6 +37,10 @@ TAutoConsoleVariable<int32> CVarHidden(TEXT("palm.Render.Hidden"), 1,
     TEXT("1 = of palms, hedges and other batches only the copies are drawn that stood not wholly behind something in the frame before, 0 = the whole batch, as before."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 
+TAutoConsoleVariable<int32> CVarBlur(TEXT("palm.Render.Blur"), 1,
+    TEXT("1 = motion is smeared twice over, which takes the net of dots out of it; as long as before. 0 = once, as the engine does it."),
+    FConsoleVariableDelegate::CreateStatic(&Changed));
+
 /** A setting of the engine, and what it was before this file touched it. */
 struct FKept
 {
@@ -43,6 +50,7 @@ struct FKept
 };
 FKept Frames{TEXT("r.NumBufferedOcclusionQueries")}, Holds{TEXT("r.Occlusion.ResetHoldsBufferedFrames")}, Checks{TEXT("r.RDG.Validation")};
 FKept Behind{TEXT("r.InstanceCulling.OcclusionCull")};
+FKept Twice{TEXT("r.MotionBlurSeparable")}, Long{TEXT("r.MotionBlur.Scale")};
 
 /** Sets it, or with nullptr puts back what was there. Says what it is now and what it was: somebody at the console may have had the last word. */
 FString Put(FKept& Setting, const TCHAR* Value)
@@ -72,6 +80,11 @@ void Apply()
     const int32 Hidden = CVarHidden.GetValueOnGameThread();
     const FString Left = Put(Behind, Hidden ? TEXT("1") : nullptr);
     UE_LOG(LogTemp, Display, TEXT("PALM_RENDER hidden=%d now/was: copies=%s"), Hidden ? 1 : 0, *Left);
+
+    const int32 Blur = CVarBlur.GetValueOnGameThread();
+    const FString Over = Put(Twice, Blur ? TEXT("1") : nullptr);
+    const FString Reach = Put(Long, Blur ? TEXT("0.72") : nullptr);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER blur=%d now/was: twice=%s scale=%s"), Blur ? 1 : 0, *Over, *Reach);
 }
 
 FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit, [] { if (!GIsEditor) Apply(); });

@@ -285,7 +285,7 @@ void UPalmShopFronts::Light()
     // Goods shine as if the lamps of the shop were on them, which are painted in; the lamps themselves and the neon are what one sees from afar.
     // Beside the sunny street a window is no lamp. And who shuts his shop leaves a light on, or half the street were black holes.
     const FLinearColor Tints[Lamps] = {{1.f, .84f, .62f}, {.90f, .98f, 1.f}, {.86f, .74f, 1.f}};
-    const float Night = NightOf(GetWorld()), Full = FMath::Lerp(.5f, 1.f, Night) * Glow, Low = FMath::Lerp(.5f, 1.f, Night) * FMath::Min(Glow, 1.f);
+    const float Night = NightOf(GetWorld()), Full = FMath::Lerp(.5f, 1.f, Night) * Glow, Low = FMath::Lerp(.5f, 1.f, Night) * FMath::Min(Glow, 1.f) * (bFine ? FMath::Lerp(1.f, 1.7f, Night) : 1.f);
     for (int32 I = 0; I < Inside.Num(); ++I)
     {
         const int32 Slot = I % FPalmModel::Slots, Of = I / FPalmModel::Slots;

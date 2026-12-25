@@ -3,7 +3,7 @@
 
 namespace PalmCarShapes
 {
-enum EKit : uint32 { Flares = 1, Wing = 2, Whale = 4, Louvres = 8, Chin = 16, Skirts = 32, Scoop = 64, Panes = 128, Vinyl = 256, Lip = 512, Bar = 1024 };
+enum EKit : uint32 { Flares = 1, Wing = 2, Whale = 4, Louvres = 8, Chin = 16, Skirts = 32, Scoop = 64, Panes = 128, Vinyl = 256, Lip = 512, Bar = 1024, Rack = 2048 };
 
 const FStuff Glazed = { FLinearColor(.007f, .008f, .009f, 1.f), .05f, 0.f }, Leather = { FLinearColor(.019f, .018f, .017f, 1.f), .74f, 0.f }, Lens = { FLinearColor(.62f, .60f, .52f, 1.f), .08f, 0.f };
 
@@ -146,19 +146,41 @@ inline void AddScoop(FPart& Part)
     Part.Lid(Back, FVector(1., 0., 0.), Soot);
 }
 
+/** Aside: a direction that the tube never takes. */
+inline void AddTube(FPart& Part, const TArray<FVector>& Way, double R, const FStuff& Stuff, const FVector& Aside)
+{
+    TArray<FVector2D> Round;
+    for (int32 I = 0; I <= 10; ++I) Round.Add(FVector2D(R * FMath::Cos(2. * UE_DOUBLE_PI * I / 10.), R * FMath::Sin(2. * UE_DOUBLE_PI * I / 10.)));
+    Part.Carry(Way.Num(), Round, Stuff, 0, [&Way, &Aside](int32 I, const FVector2D& Q)
+    {
+        const FVector On = (Way[FMath::Min(I + 1, Way.Num() - 1)] - Way[FMath::Max(I - 1, 0)]).GetSafeNormal(), A = FVector::CrossProduct(On, Aside).GetSafeNormal(), B = FVector::CrossProduct(On, A);
+        return Way[I] + A * Q.X + B * Q.Y;
+    });
+}
+
+/** Two rails along the roof and slats across: black on the tall one, bright on the saloon. */
+inline void AddRack(FPart& Part, bool bTall)
+{
+    const double Front = bTall ? 6. : -8., Rear = bTall ? -206. : -90., Half = bTall ? 63. : 49., Foot = bTall ? 193.2 : 149.9, High = bTall ? 202.4 : 158.2, R = bTall ? 1.5 : 1.15;
+    const FStuff& Stuff = bTall ? Satin : Bright;
+    for (const double Side : { -1., 1. })
+    {
+        const double Y = Side * Half;
+        AddTube(Part, { FVector(Front + 9., Y, Foot), FVector(Front + 4.6, Y, High - 3.4), FVector(Front + 2.4, Y, High - .9), FVector(Front - 1., Y, High), FVector(Rear + 1., Y, High), FVector(Rear - 2.4, Y, High - .9), FVector(Rear - 4.6, Y, High - 3.4), FVector(Rear - 9., Y, Foot) }, R, Stuff, FVector(0., 1., 0.));
+        for (int32 I = 1; I < (bTall ? 4 : 2); ++I) { const double X = FMath::Lerp(Front, Rear, I / (bTall ? 4. : 2.)); AddTube(Part, { FVector(X, Y, Foot), FVector(X, Y, High) }, R * .85, Stuff, FVector(1., 0., 0.)); }
+    }
+    const int32 Slats = bTall ? 8 : 4;
+    for (int32 I = 0; I < Slats; ++I)
+    {
+        const double X = FMath::Lerp(Front - 3., Rear + 3., I / double(Slats - 1));
+        Part.Carry(2, { {-2.2, .1}, {-1.9, .6}, {1.9, .6}, {2.2, .1}, {1.9, -.5}, {-1.9, -.5}, {-2.2, .1} }, Stuff, 0, [=](int32 K, const FVector2D& Q) { return FVector(X + Q.X, K ? Half : -Half, High + Q.Y); });
+    }
+}
+
 /** A bar with lamps behind the cab of a pickup. */
 inline void AddBar(FPart& Part)
 {
-    const auto Tube = [&Part](const TArray<FVector>& Way, double R)
-    {
-        TArray<FVector2D> Round;
-        for (int32 I = 0; I <= 10; ++I) Round.Add(FVector2D(R * FMath::Cos(2. * UE_DOUBLE_PI * I / 10.), R * FMath::Sin(2. * UE_DOUBLE_PI * I / 10.)));
-        Part.Carry(Way.Num(), Round, Satin, 0, [&Way](int32 I, const FVector2D& Q)
-        {
-            const FVector On = (Way[FMath::Min(I + 1, Way.Num() - 1)] - Way[FMath::Max(I - 1, 0)]).GetSafeNormal(), A = FVector::CrossProduct(On, FVector(.8, .1, .05)).GetSafeNormal(), B = FVector::CrossProduct(On, A);
-            return Way[I] + A * Q.X + B * Q.Y;
-        });
-    };
+    const auto Tube = [&Part](const TArray<FVector>& Way, double R) { AddTube(Part, Way, R, Satin, FVector(.8, .1, .05)); };
     TArray<FVector> Hoop;
     for (const double Side : { -1., 1. })
     {
@@ -215,11 +237,13 @@ inline void FillKit(const FBody& Body, uint32 Kit, FPart& Part)
     if (Kit & Whale) AddWhale(Part);
     if (Kit & Louvres) AddLouvres(Part);
     if (Kit & Scoop) AddScoop(Part);
-    if (Kit & Vinyl)
+    if ((Kit & Vinyl) && Body.Car == Muscle)
     {
         AddOnRoof(Part, Roofs[0], -46., -106., -60.5, 60.5, .5, Leather);
         AddOnRoof(Part, Roofs[0], -43.6, -46.2, -60.5, 60.5, .8, Bright);
     }
+    if ((Kit & Vinyl) && Body.Car == Sedan) AddOnRoof(Part, Roofs[1], 9., -103., -51., 51., .5, Leather);
+    if (Kit & Rack) AddRack(Part, Body.Car == SUV);
     if (Kit & Lip) AddLip(Part, Body.Car);
     if ((Kit & Lip) && Body.Car == Sedan) AddOnRoof(Part, Roofs[1], 2., -46., -37., 37., .8, Glazed);
     if (Kit & Bar) AddBar(Part);

@@ -537,9 +537,9 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     }
     if (bFlees)
     {
-        // His feet, from a hand above the wet street and before him; and where he will be in two seconds somebody waits for him, low, and he runs up to the lens and past it.
-        FShot& Feet = Book.Add(EKind::Low, FVector(165., 125. * Hand, Low - 15.), FVector(115., 105. * Hand, Low - 10.), 54.f, 50.f, .004f, .7f, 1);
-        Feet.LookFrom = Feet.LookTo = FVector(-10., 0., Low + 12.);
+        // His feet, from as near to the wet street as there is room for a lens, and before him; and where he will be in two seconds somebody waits for him, low, and he runs up to the lens and past it.
+        FShot& Feet = Book.Add(EKind::Low, FVector(165., 125. * Hand, Low - 2.), FVector(115., 105. * Hand, Low), 54.f, 50.f, .004f, .7f, 1);
+        Feet.LookFrom = Feet.LookTo = FVector(-10., 0., Low + 8.);
         Feet.Likes = 2.f;
         for (const double Side : {Hand, -Hand})
         {

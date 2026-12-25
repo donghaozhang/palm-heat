@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "PalmTiny.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmFarLights.generated.h"
@@ -24,6 +25,7 @@ class GULFPROTOTYPE_API UPalmFarLights : public UTickableWorldSubsystem
     GENERATED_BODY()
 public:
     virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
@@ -41,6 +43,7 @@ private:
     bool Build();               // one part a call; true when all of them are there
     void Put(UStaticMesh* Mesh, int32 Glow, int32 Step, float From, const TArray<FTransform>& At, TArray<FVector>&& Where);
     UMaterialInstanceDynamic* Skin(int32 Glow, int32 Step);
+    void AfterCamera(UWorld* World, ELevelTick TickType, float DeltaSeconds);
     void Show(const FVector& Eye);
     void Switch();              // the strings themselves, off by day
     bool Painted(int32 Many);   // true when one of the next strings has been given another colour since, or when some have come or gone
@@ -56,6 +59,7 @@ private:
     TArray<FPart> Parts;
     TArray<FWatch> Watched;
     TArray<int32> Shapes;
+    FDelegateHandle After;
     EStage Stage = EStage::Waits;
     FVector Looked = FVector(1.e9);
     double Began = -1., Seconds = 0., WatchAt = 0.;

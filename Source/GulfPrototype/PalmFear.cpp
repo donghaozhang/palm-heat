@@ -784,7 +784,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
             Low->From = P;          // he looks at him
         }
         Still(false);
-        Ped.Faces = Lies;
+        Ped.Faces = Lies + Nose * 34.;      // to his shoulders
         Ped.FacesFor = .5f;
         break;
     }

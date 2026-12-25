@@ -37,6 +37,7 @@ private:
     float Breath = 0.f, Clock = 0.f;                // the first runs from 0 to 1 with every breath
     float Stand = 0.f, StandBy = 0.f, Go = 0.f, GoBy = 0.f;
     float Side = 0.f, SideBy = 0.f, SideTo = 0.f, SideFor = 0.f;       // which leg carries him: 1 his left one
+    float Own = 0.f;                                // how far the clip itself has taken the hip aside of late, in centimetres
     float Bend = 0.f, BendBy = 0.f, Throw = 0.f, ThrowFor = 0.f;       // before the jump, and the arms on the way up
     float Drop = 0.f, DropBy = 0.f;                 // after it: how deep the knees went, in centimetres
     float Swing = 0.f, Late = 0.f;                  // which foot is in front, and the same a little later

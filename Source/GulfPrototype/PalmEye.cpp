@@ -204,7 +204,7 @@ void UPalmEye::Tick(float DeltaTime)
         Now += FMath::Sign(Way) * Stops;
         Rate = 0.f;
         Rest = Now;
-        Pressed = 0.f;
+        Pressed = PressedFor = 0.f;
     }
     Asked[AskedAt] = Stops;
     AskedAt = (AskedAt + 1) % int32(UE_ARRAY_COUNT(Asked));

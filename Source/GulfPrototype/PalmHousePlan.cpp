@@ -27,7 +27,7 @@ struct FDresser
     double Pick(double A, double B) { return A + (B - A) * Rand.FRand(); }
     int32 Among(int32 Many) { return FMath::Clamp(int32(Rand.FRand() * Many), 0, Many - 1); }
     double RoomAt(int32 Wall) const { return Order.Room.IsValidIndex(Wall) ? Order.Room[Wall] : 0.; }
-    bool Street(int32 Wall) const { return Order.Street.IsValidIndex(Wall) && Order.Street[Wall] < 2400.; }
+    bool Street(int32 Wall) const { return Order.Street.IsValidIndex(Wall) && Order.Street[Wall] < FOrder::Fronts; }
     // How far a place on a wall is from the nearest front of the house, on the ground.
     double Behind(const FVector& At1) const
     {

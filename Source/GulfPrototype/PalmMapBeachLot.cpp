@@ -35,6 +35,39 @@ namespace
 const FName PodiumTag(TEXT("PalmMapBeachLot"));
 const FName BlockActorTag(TEXT("PalmHotelBlock"));
 
+// The blocks that stand on the lot. To ask every actor of the city for its tags was a frame of five milliseconds more, once in sixty. So they are looked for once,
+// and after that only who is made anew is asked. He gets his tag right after he was made: whoever came last is asked when the next one comes, or at the next look.
+struct FBlocks
+{
+    TWeakObjectPtr<UWorld> World;
+    TArray<TWeakObjectPtr<AActor>> Known;
+    TWeakObjectPtr<AActor> Last;
+    FDelegateHandle Hears;
+
+    void Ask()
+    {
+        if (AActor* const Who = Last.Get(); Who && Who->ActorHasTag(BlockActorTag)) Known.AddUnique(Who);
+        Last.Reset();
+    }
+    void Find(UWorld& In, TArray<AActor*>& Out)
+    {
+        if (World.Get() != &In)
+        {
+            if (UWorld* const Old = World.Get()) Old->RemoveOnActorSpawnedHandler(Hears);
+            World = &In;
+            Known.Reset();
+            Last.Reset();
+            Hears = In.AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([this](AActor* Made) { Ask(); Last = Made; }));
+            TArray<AActor*> All;
+            UGameplayStatics::GetAllActorsWithTag(&In, BlockActorTag, All);
+            for (AActor* const Each : All) Known.Add(Each);
+        }
+        Ask();
+        for (int32 I = Known.Num() - 1; I >= 0; --I)
+            if (AActor* const Block = Known[I].Get()) Out.Add(Block); else Known.RemoveAtSwap(I);
+    }
+} Blocks;
+
 TAutoConsoleVariable<float> CVarBeachLotCardGlow(TEXT("palm.BeachLot.CardGlow"), -1.f,
     TEXT("On a map with a lot of its own that is not lit by our rig: the share of their glow the block's lit room cards keep (1 = as on the old island, 0 = none). Below 0 = the lot's ini value CardGlow. Followed while playing."),
     ECVF_Default);
@@ -683,7 +716,7 @@ void UPalmMapBeachLot::TendCards(UWorld& World)
     const UStaticMesh* Plane = FindObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     if (!Plane) return;
     TArray<AActor*> Holders;
-    UGameplayStatics::GetAllActorsWithTag(&World, BlockActorTag, Holders);
+    Blocks.Find(World, Holders);
     int32 Changed = 0;
     for (AActor* Holder : Holders)
     {

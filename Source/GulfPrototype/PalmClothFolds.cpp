@@ -178,9 +178,9 @@ void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
         Paint->SetScalarParameterValue(TEXT("Sharp"), Is->Sharp);
         Paint->SetScalarParameterValue(TEXT("Split"), Is->bLegs ? 200.f : 0.f);
         Paint->SetScalarParameterValue(TEXT("Shod"), Shod);
-        Paint->SetScalarParameterValue(TEXT("Loose"), bStiff ? 0.f : Is->Loose);
+        Paint->SetScalarParameterValue(TEXT("Loose"), !bStiff ? Is->Loose : bKit ? -1.f : 0.f);         // below 0 a belt holds the hem also when he sits
         Paint->SetScalarParameterValue(TEXT("Bulge"), bStiff ? 0.f : .8f);
-        Paint->SetScalarParameterValue(TEXT("Tuck"), bTucked ? 1.f : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Tuck"), !bTucked ? 0.f : bStiff ? -1.f : 1.f);              // below 0 it stays in the trousers, but does not hang over the belt
         Paint->SetScalarParameterValue(TEXT("Twill"), bStuff ? Is->Twill : 0.f);
         Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
         Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);

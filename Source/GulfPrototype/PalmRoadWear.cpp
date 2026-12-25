@@ -27,7 +27,7 @@ constexpr float RoadReach = 24000.f;                    // from the camera to th
 constexpr float Across = 5.f, Under = 1.5f;             // half as high as the box is, and how far below the road its middle lies: what stands on the road stays clean
 // As rough as the asphalt round it. Smoother, as tar and oil are, they threw the low sky at whoever looks along the road, and dark seams were white scribbles.
 constexpr float Grain = .82f;
-FLinearColor Tone(float Wet) { return FLinearColor::White * FMath::Lerp(1.f, .7f, Wet); }      // old paint gets darker in the rain, and there is water on it, too
+FLinearColor Tone(float Wet) { return FLinearColor::White * FMath::Lerp(1.f, 1.5f, Wet); }     // the dark water of the rain lies on it: old paint would be gone under that
 
 float AwayFrom(const PalmMapBeach::FRoadRect& R, const FVector& Eye)
 {

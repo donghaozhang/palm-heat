@@ -1972,6 +1972,8 @@ void FPalmDriveCamState::Stance(const APalmVehicle& V, FPalmCarStance& Out)
     const FPalmRoadDynamics::FCrash& Blow = Road.Crash;
     Out.Blows = Blow.Serial; Out.BlowAt = Blow.Time; Out.BlowKmh = Blow.Kmh; Out.bBlowNose = Blow.Axis == 0 && Blow.Sign > 0.f;
     Out.BlowSide = Blow.Axis == 1 ? Blow.Sign : .6f * FMath::Sign(Blow.Lever);
+    Out.Door = V.IsBoarding() ? V.DoorSide : 0.f;
+    Out.Figure = V.Rider;
 }
 
 FPalmCarStance FPalmCarStance::Of(const APalmVehicle& Car)

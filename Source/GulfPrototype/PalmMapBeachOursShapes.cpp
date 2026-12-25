@@ -44,12 +44,17 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "TextureResource.h"
+#include "UObject/UObjectIterator.h"
 
 namespace
 {
 
 TAutoConsoleVariable<int32> CVarOursShapes(TEXT("palm.Map.Ours.Shapes"), 0,
     TEXT("palm.Map.Ours.Shapes 0|1: on the Beach City map, 1 = the houses named in Config/DefaultPalmBeachOursShapes.ini get their listed pieces of the pack hidden and our own parts (the engine's basic shapes, in the house's paint) added, in memory; 0 = as shipped (the default): every hidden piece is back, every part of ours is gone. The key Equals does the same."));
+
+TAutoConsoleVariable<int32> CVarOursPlants(TEXT("palm.Map.Ours.Plants"), 1,
+    TEXT("1 = a ball marked hedge=1 in DefaultPalmBeachOursShapes.ini is the map's own clipped hedge, and lines marked with=plants count: pots under the shrubs whose boxes are hidden; 0 = smooth green balls, and those shrubs hang in the air."),
+    ECVF_Default);
 
 const TCHAR* const GShHead = TEXT("PalmBeachOursShapes");
 const TCHAR* const GShFile = TEXT("DefaultPalmBeachOursShapes.ini");
@@ -587,6 +592,18 @@ bool ShMake(const FShFields& F, const FString& KindIn, const FVector& At, TArray
     }
     return false;
 }
+
+// The map's hedge that is clipped to a ball: of all its hedges the one that is as deep as it is wide, and not much lower. It is in memory as long as the map shows one.
+UStaticMesh* ShHedgeBall()
+{
+    for (TObjectIterator<UStaticMesh> It; It; ++It)
+    {
+        if (It->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) || !It->GetName().Contains(TEXT("Hedge"))) continue;
+        const FVector Half = It->GetBounds().BoxExtent;
+        if (Half.X > 30. && Half.X < 80. && FMath::Abs(Half.X - Half.Y) < Half.X * .2 && FMath::Abs(Half.X - Half.Z) < Half.X * .3) return *It;
+    }
+    return nullptr;
+}
 }
 
 bool UPalmMapBeachOursShapes::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -674,6 +691,11 @@ void UPalmMapBeachOursShapes::Tick(float DeltaTime)
         bLookAgain = false;
         Clear(TEXT("again"), false);
         Build(TEXT("more of the map has arrived"));
+    }
+    else if (bOn && bPlantsWere != (CVarOursPlants.GetValueOnGameThread() != 0))
+    {
+        Clear(TEXT("plants"), false);
+        Build(TEXT("plants"));
     }
     if (bOn && Ticks % 10 == 0)
     {
@@ -770,6 +792,7 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
     if (!World) return;
     const double Started = FPlatformTime::Seconds();
     ++Builds;
+    bPlantsWere = CVarOursPlants.GetValueOnGameThread() != 0;
     LinesBad = 0;
     HousesBuilt = 0;
     if (!GShFromFile)
@@ -844,6 +867,8 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
     TSet<UMaterialInterface*> NoInstancing;
     TMap<UMaterialInterface*, FLinearColor> Painted;
     int32 HiddenAll = 0, MovedAll = 0;
+    UStaticMesh* const Hedge = bPlantsWere ? ShHedgeBall() : nullptr;
+    TArray<FTransform> Hedges;
 
     TMap<FString, TArray<AActor*>> OtherFolders;
     auto ActorsOfFolder = [&OtherFolders, World, this](const FString& Name) -> const TArray<AActor*>&
@@ -876,6 +901,7 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
         for (const FShLine& Line : Section.Lines)
         {
             const FShFields F = ShFields(Line.Value);
+            if (!bPlantsWere && F.Text(TEXT("with")).Equals(TEXT("plants"), ESearchCase::IgnoreCase)) continue;
 
             if (Line.Key.Equals(TEXT("Hide"), ESearchCase::IgnoreCase))
             {
@@ -1110,6 +1136,21 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
                 ++LinesBad;
                 continue;
             }
+            if (Hedge && F.Num(TEXT("hedge"), 0.) > .5)
+            {
+                // As wide as the ball and a tenth more, for its leaves do not close the outline; it stands where the ball touched the pot. No two show the same side.
+                const FBoxSphereBounds Is = Hedge->GetBounds();
+                for (const FShPrim& Prim : Prims)
+                {
+                    const double Fit = Prim.Size.X * 110. / FMath::Max(2. * FMath::Max(Is.BoxExtent.X, Is.BoxExtent.Y), 1.);
+                    const FQuat Way = FRotator(0., 137.5 * Hedges.Num(), 0.).Quaternion();
+                    const FVector Foot = Way.RotateVector(FVector(Is.Origin.X, Is.Origin.Y, Is.Origin.Z - Is.BoxExtent.Z)) * Fit;
+                    Hedges.Add(FTransform(Way, Prim.Centre * 100. - FVector(0., 0., Prim.Size.Z * 50.) - Foot, FVector(Fit)) * House.Frame);
+                    ++InstancesHere;
+                }
+                ++Parts;
+                continue;
+            }
             auto OwnInstance = [&](const FString& InstanceKey, UMaterialInterface* Under) -> int32
             {
                 if (const int32* Known = OwnByKey.Find(InstanceKey)) return *Known;
@@ -1324,6 +1365,24 @@ void UPalmMapBeachOursShapes::Build(const TCHAR* Why)
 
         }
     }
+
+    // One by one: the map never draws this hedge many at a time, and its material need not know how.
+    for (const FTransform& At : Hedges)
+    {
+        UStaticMeshComponent* One = NewObject<UStaticMeshComponent>(Holder);
+        One->SetMobility(EComponentMobility::Static);
+        One->SetStaticMesh(Hedge);
+        One->SetCanEverAffectNavigation(false);
+        One->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        One->SetGenerateOverlapEvents(false);
+        One->SetRelativeTransform(At);
+        One->AttachToComponent(Holder->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+        One->RegisterComponent();
+        Groups.Add(One);
+        GroupNight.Add(nullptr);
+        GroupDay.Add(INDEX_NONE);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_OURS_PLANTS on=%d hedge=%d balls=%d"), bPlantsWere ? 1 : 0, Hedge ? 1 : 0, Hedges.Num());
     FollowPaint();
     PaintRoles(true);
     DayLook(true);

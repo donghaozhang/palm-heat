@@ -22,6 +22,7 @@
 #include "PalmEngineSetting.h"
 
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -48,8 +49,12 @@ TAutoConsoleVariable<float> CVarRays(TEXT("palm.Bounce.Rays"), 0.f,
     TEXT("Rays do not meet what the camera sees under a smaller angle than this, in degrees; 0 = as before. 2 saves .1 to .7 ms and takes colour out of the puddles."),
     FConsoleVariableDelegate::CreateStatic(&Turned));
 
-constexpr float Round = 6.f;            // seconds until every card has had its turn, at 45 frames a second or more
+constexpr float Round = 6.f;            // seconds until every card has had its turn
 constexpr float Arrival = 30.f;         // and while a map arrives, for its lamps and paints go on one after another
+// The engine takes so many cards a frame, not a second, and those seconds are reckoned for this many frames in each. A film at full quality is made at some 20 a
+// second: after nightfall not half of the cards would have had their turn, and the rest would keep the dark windows of the day for another minute. So a round
+// lasts for as many frames, too, and only where the picture is that slow does it take longer.
+constexpr float Pace = 45.f;
 constexpr float DarkStep = .04f, WetStep = .1f;
 
 FPalmEngineSetting Again{TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction")}, Panes{TEXT("r.Lumen.TranslucencyReflections.RadianceCache")},
@@ -59,6 +64,7 @@ TWeakObjectPtr<const UWorld> Known;
 int32 Rounds = 0;
 float DarkThen = -1.f, WetThen = -1.f;
 double RoundEnds = 0., LastRound = 0.;
+uint64 FramesEnd = 0;
 bool bInRound = true;
 bool bGlassPut = false;
 const TCHAR* Why = TEXT("start");
@@ -125,6 +131,7 @@ bool Look(float)
         if (!bOn || Every <= 0.f) Again.Put(nullptr);
         bInRound = true;            // as the engine has it now: the next lines end it
         RoundEnds = 0.;
+        FramesEnd = 0;
         UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE thrift=%d cards_every_s=%.0f glass=%d small=%d rays=%.1f was: refresh=%s glass=%s small=%s angle=%s"), bOn ? 1 : 0,
             Every, CVarGlass.GetValueOnGameThread(), Texels, Degrees, *Again.Was, *Panes.Was, *Least.Was, *Angle.Was);
     }
@@ -132,13 +139,18 @@ bool Look(float)
     if (!bOn || Every <= 0.f) return true;
 
     const double Now = FPlatformTime::Seconds();
-    if (const float For = HasChanged(*World); For > 0.f) RoundEnds = FMath::Max(RoundEnds, Now + For);
+    const auto Take = [Now](float For)
+    {
+        RoundEnds = FMath::Max(RoundEnds, Now + For);
+        FramesEnd = FMath::Max(FramesEnd, GFrameCounter + uint64(For * Pace));
+    };
+    if (const float For = HasChanged(*World); For > 0.f) Take(For);
     else if (!bInRound && Now - LastRound > Every)
     {
         Why = TEXT("time");
-        RoundEnds = Now + Round;
+        Take(Round);
     }
-    const bool bWant = Now < RoundEnds;
+    const bool bWant = Now < RoundEnds || GFrameCounter < FramesEnd;
     if (bWant) LastRound = Now;
     if (bWant == bInRound) return true;
     bInRound = bWant;

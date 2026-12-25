@@ -257,7 +257,7 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
     if (bAccepted)
         if (auto* Feedback = GetWorld()->GetSubsystem<UPalmImpactFeedback>())
             Feedback->CarImpact(Hit.ImpactPoint, N, Closing * ObstacleRetention, Tangential * ObstacleRetention,
-                                bBrokenHere || bBrokenThere, GetController() ? GetController() : Other ? Other->GetController() : nullptr);
+                                bBrokenHere || bBrokenThere, GetController() ? GetController() : Other ? Other->GetController() : nullptr, &Hit);
 }
 
 bool APalmVehicle::DeformAt(const FVector& WorldPoint, const FVector& Inward, float Closing, float Tangential,

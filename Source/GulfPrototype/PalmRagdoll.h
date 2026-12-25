@@ -17,6 +17,8 @@ struct FPalmRagdoll
 
     bool Rise(ACharacter& Body, FPalmMotionDriver& Motion, float BlendSeconds);
     static void ShowNow(ACharacter& Body);
+    /** How a limp body lies: every bone in the world. True: on his back. */
+    static bool Lies(const ACharacter& Body, TArray<FTransform>& Bones);
     static UPhysicsAsset* Bodies();             // the limbs everybody falls with
     bool IsLimp() const { return bLimp; }
     bool IsAsleep() const { return bAsleep; }

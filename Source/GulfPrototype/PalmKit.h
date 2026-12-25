@@ -8,6 +8,7 @@
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkeletalMeshComponent;
+class USkinnedMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTexture2D;
@@ -25,6 +26,7 @@ struct FPalmKitWearer
     int32 Next = 0;             // the piece to be made next
     double Ms = 0.;
     bool bSwat = false, bMade = false, bOn = false, bSeen = false;
+    bool bCapped = false;       // our cap sits on his hair
 };
 
 // The uniform of the police: cap, badge, name, the arms of the city on the sleeves, the word on the back, a belt with pistol and radio; helmet and vest letters for the
@@ -39,6 +41,8 @@ public:
     static bool IsOn();
     /** This figure is police. Hats: where his own hat is, which has to go under ours. */
     static void Equip(USkeletalMeshComponent* Outfit, bool bSwat, const TArray<int32>& Hats);
+    /** From this height on, in the pose the figure was made in, the hair is under a cap and nobody should see it. 0: he wears none. */
+    static float HairEnds(const USkinnedMeshComponent* Outfit);
 
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void OnWorldBeginPlay(UWorld& World) override;

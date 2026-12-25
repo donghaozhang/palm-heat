@@ -15,6 +15,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarDrops(TEXT("palm.Life.Drops"), 1, TEXT("1 = who takes fright drops what he holds, and it lies there; who has read his newspaper folds it and walks on with it in his hand. 0 = it is gone from his hands at once, as before."));
 TAutoConsoleVariable<int32> CVarStrap(TEXT("palm.Life.Strap"), 1, TEXT("1 = the guitar hangs on a strap over his left shoulder, so he can wave with either hand. 0 = nothing holds it, as before."));
+TAutoConsoleVariable<int32> CVarCanopy(TEXT("palm.Life.Canopy"), 1, TEXT("1 = an umbrella has eight panels of wet cloth over ribs, a crook for the hand and one of ten patterns, and is seen from seventy metres on. 0 = a flat cone on a stick from forty-five metres on, as before."));
 constexpr int32 StrapPieces = 7;
 
 enum EShape : uint8 { Cube, Cylinder, Cone, Sphere, ShapeCount };
@@ -61,7 +62,7 @@ const FPart AllParts[] = {
 
 // ---- The models. The same space as above.
 
-enum EModel : int32 { Mug, ToGo, TallGlass, GuitarModel, ModelCount };
+enum EModel : int32 { Mug, ToGo, TallGlass, GuitarModel, StickModel, CanopyModel, TwoToneModel, ModelCount };
 
 struct FTurned { double Z, R; };
 
@@ -172,6 +173,64 @@ FPalmTiny GuitarShape()    // the top, the sides and the neck, the fingerboard, 
     }
     return Out;
 }
+
+// The two parts of an umbrella have their middles where the plain cylinder and the plain cone have theirs, so that it opens and falls like those.
+constexpr double StickMiddle = 28., CanopyWide = 57., CanopyHigh = 28.;
+
+// A point of the cloth. U: 0 at the top, 1 at the rim. Part: 0 to 8 round it, a rib at every whole number; between them it is drawn tight, and its edge curves in. Under: so far below it.
+FVector OnCanopy(double U, double Part, double Under)
+{
+    constexpr double Bends = 1.08;
+    const double Angle = U * Bends, Across = 2. * FMath::Frac(Part) - 1., Round = UE_DOUBLE_PI * Part / 4., Loose = U * U * U * (1. - Across * Across);
+    const double Tight = FMath::Lerp(1., FMath::Cos(UE_DOUBLE_PI / 8.) / FMath::Cos(UE_DOUBLE_PI / 8. * Across), FMath::Min(1., U * 1.7));
+    const double Wide = CanopyWide * FMath::Sin(Angle) / FMath::Sin(Bends) * Tight * (1. - .055 * Loose) - Under;
+    return FVector(FMath::Cos(Round) * Wide, FMath::Sin(Round) * Wide, CanopyHigh * ((FMath::Cos(Angle) - FMath::Cos(Bends)) / (1. - FMath::Cos(Bends)) - .5) + 1.7 * Loose - Under);
+}
+
+FPalmTiny CanopyShape(bool bTwoTone)       // the cloth, the ribs, the cloth of every second panel
+{
+    FPalmTiny Out;
+    constexpr int32 Rings = 9, Strips = 4;
+    for (int32 Panel = 0; Panel < 8; ++Panel)
+    {
+        const int32 Slot = bTwoTone && Panel % 2 ? 2 : 0;
+        for (int32 R = 0; R < Rings; ++R)
+            for (int32 S = 0; S < Strips; ++S)
+            {
+                // Just short of the next rib: there the point belongs to the next panel already.
+                const double U = double(R) / Rings, V = double(R + 1) / Rings, A = Panel + S * .99999 / Strips, B = Panel + (S + 1) * .99999 / Strips;
+                if (R == 0) Out.Tri(OnCanopy(0., A, 0.), OnCanopy(V, A, 0.), OnCanopy(V, B, 0.), Slot);
+                else Out.Quad(OnCanopy(U, A, 0.), OnCanopy(V, A, 0.), OnCanopy(V, B, 0.), OnCanopy(U, B, 0.), Slot);
+            }
+        for (int32 R = 0; R < 5; ++R) PropBar(Out, OnCanopy(.03 + .97 * R / 5., Panel, .45), OnCanopy(.03 + .97 * (R + 1) / 5., Panel, .45), .2, 1);
+        const double Round = UE_DOUBLE_PI * Panel / 4.;
+        PropBar(Out, FVector(1.1 * FMath::Cos(Round), 1.1 * FMath::Sin(Round), -5.), OnCanopy(.52, Panel, .9), .15, 1);
+    }
+    OnWheel(Out, TArray<FTurned>{{-6.4, .75}, {-6.4, 1.3}, {-4.2, 1.3}, {-4.2, .75}}, 10, 1);
+    OnWheel(Out, TArray<FTurned>{{13.6, 1.5}, {14.6, .9}, {20., .4}, {20.4, 0.}}, 10, 1);
+    return Out;
+}
+
+FPalmTiny StickShape()     // all of one paint
+{
+    FPalmTiny Out;
+    OnWheel(Out, TArray<FTurned>{{7. - StickMiddle, .55}, {85. - StickMiddle, .55}}, 8, 0);
+    OnWheel(Out, TArray<FTurned>{{-13. - StickMiddle, 1.15}, {6. - StickMiddle, 1.25}, {7. - StickMiddle, .55}}, 12, 0);
+    FVector Last(0., 0., -12.6 - StickMiddle);
+    for (int32 I = 1; I <= 9; ++I)
+    {
+        const double Angle = UE_DOUBLE_PI * I / 8.;
+        const FVector P(3.6 - 3.6 * FMath::Cos(FMath::Min(Angle, UE_DOUBLE_PI)), 0., -13. - StickMiddle - 3.6 * FMath::Sin(FMath::Min(Angle, UE_DOUBLE_PI)) + (I == 9 ? 2.4 : 0.));
+        PropBar(Out, Last, P, .98, 0);
+        Last = P;
+    }
+    return Out;
+}
+
+// Which paints of the shop it has; the second one is that of every other panel, or none. Most people have a dark one.
+struct FPattern { int8 Cloth, Other; };
+constexpr FPattern Patterns[] = {{15, -1}, {18, 19}, {16, -1}, {15, -1}, {17, -1}, {20, 19}, {15, -1}, {22, -1}, {16, 19}, {21, -1}};
+constexpr int32 RibPaint = 23, StickPaint = 24;
 }
 
 bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
@@ -194,7 +253,8 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     // The models. Without the paint for them the plain shapes do.
     struct FGlaze { uint32 Hex; float Rough; };
     static constexpr FGlaze Tints[] = {{0xE9E2D3, .35f}, {0xB4573A, .35f}, {0x2F6E73, .35f}, {0xE8E4DA, .8f}, {0x2A2320, .3f}, {0xB98A55, .9f}, {0xE08A2A, .2f}, {0xC9D6D6, .1f}, {0xC94B5B, .5f},
-        {0xD39A52, .3f}, {0x6B3418, .3f}, {0x2B1C14, .5f}, {0x0B0908, .9f}, {0xB9B6AC, .25f}, {0xE4DCC6, .5f}};
+        {0xD39A52, .3f}, {0x6B3418, .3f}, {0x2B1C14, .5f}, {0x0B0908, .9f}, {0xB9B6AC, .25f}, {0xE4DCC6, .5f},
+        {0x1A1B1F, .3f}, {0x1D2E52, .3f}, {0x8F2027, .3f}, {0x1F8E95, .32f}, {0xE4DFD2, .36f}, {0xD6553C, .32f}, {0xC78E27, .32f}, {0x20503A, .3f}, {0x7B7E83, .28f}, {0x24170F, .3f}};      // from the fifteenth on for umbrellas, wet
     for (const FGlaze& Each : Tints)
     {
         UMaterialInstanceDynamic* const Paint = PalmTinyPaint(&Owner, FLinearColor::FromSRGBColor(FColor(uint8(Each.Hex >> 16), uint8(Each.Hex >> 8), uint8(Each.Hex))), Each.Rough);
@@ -204,7 +264,9 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     }
     UMaterialInterface* const OfMug[] = {Glazes[0], Glazes[4]}, *const OfToGo[] = {Glazes[3], Glazes[4], Glazes[5]}, *const OfGlass[] = {Glazes[6], Glazes[7], Glazes[8]};
     UMaterialInterface* const OfGuitar[] = {Glazes[9], Glazes[10], Glazes[11], Glazes[12], Glazes[13], Glazes[14]};
-    Models = {MugShape().Make(&Owner, OfMug), ToGoShape().Make(&Owner, OfToGo), GlassShape().Make(&Owner, OfGlass), GuitarShape().Make(&Owner, OfGuitar)};
+    UMaterialInterface* const OfStick[] = {Glazes[StickPaint]}, *const OfCanopy[] = {Glazes[15], Glazes[RibPaint], Glazes[19]};
+    Models = {MugShape().Make(&Owner, OfMug), ToGoShape().Make(&Owner, OfToGo), GlassShape().Make(&Owner, OfGlass), GuitarShape().Make(&Owner, OfGuitar),
+        StickShape().Make(&Owner, OfStick), CanopyShape(false).Make(&Owner, MakeArrayView(OfCanopy, 2)), CanopyShape(true).Make(&Owner, OfCanopy)};
     if (Models.Contains(nullptr)) Models.Reset();
     for (UStaticMesh* const Mesh : Models) Kept.Add(Mesh);
     return true;
@@ -239,9 +301,10 @@ void FPalmHeld::FindGrip(const ACharacter& Body)
 
 void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want, int32 Which)
 {
-    const bool bGrips = PalmPose::Grips();
-    if ((Want == Prop && bGrips == bFitted) || !Shop.IsOpen()) return;       // the switch counts for what he holds already, too
+    const bool bGrips = PalmPose::Grips(), bCanopies = CVarCanopy.GetValueOnGameThread() != 0 && Shop.Models.Num() == ModelCount;
+    if ((Want == Prop && bGrips == bFitted && (Want != EPalmProp::Umbrella || bCanopies == bCanopy)) || !Shop.IsOpen()) return;       // the switches count for what he holds already, too
     bFitted = bGrips;
+    bCanopy = bCanopies;
     bDropped = false;
     Follow(Body, false);
     Prop = Want;
@@ -282,8 +345,18 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
         if (Its.Of != Want || (bModel && InUse > 0)) continue;       // a model is one piece
         UStaticMeshComponent* const Part = Next();
         const int32 Paint = Its.Paint == Flavour ? Flavours[Which % UE_ARRAY_COUNT(Flavours)] : Its.Paint == Cloth ? Cloths[Which % UE_ARRAY_COUNT(Cloths)] : Its.Paint;
-        Part->SetCastShadow(Want == EPalmProp::Guitar || Want == EPalmProp::Umbrella);
-        if (bModel)
+        const bool bOpens = Want == EPalmProp::Umbrella && bCanopy, bCloth = Its.Shape == Cone;
+        Part->SetCastShadow(Want == EPalmProp::Guitar || (Want == EPalmProp::Umbrella && (bCloth || !bCanopy)));
+        Part->SetCullDistance(bOpens ? 0.f : 5000.f);       // how far off it is shown UPalmLife knows, by the lens
+        if (bOpens)
+        {
+            const FPattern& Wears = Patterns[Which % UE_ARRAY_COUNT(Patterns)];
+            Part->EmptyOverrideMaterials();
+            Part->SetStaticMesh(Shop.Models[!bCloth ? StickModel : Wears.Other < 0 ? CanopyModel : TwoToneModel]);
+            if (bCloth) Part->SetMaterial(0, Shop.Glazes[Wears.Cloth]);
+            Part->SetWorldScale3D(FVector::OneVector);
+        }
+        else if (bModel)
         {
             const int32 Model = Want == EPalmProp::Guitar ? int32(GuitarModel) : Cups[Which % UE_ARRAY_COUNT(Cups)];
             Part->EmptyOverrideMaterials();
@@ -311,6 +384,7 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
 }
 
 bool FPalmHeld::Keeps() { return CVarDrops.GetValueOnGameThread() != 0; }
+bool FPalmHeld::HasCanopy() { return CVarCanopy.GetValueOnGameThread() != 0; }
 
 void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
 {
@@ -446,7 +520,7 @@ void FPalmHeld::Place(const FTransform& Goal)
             if (Prop == EPalmProp::Umbrella && Its.Shape == Cone && (Away > 0.f || bRolled))
             {
                 Off.Z -= 14. * Closed;
-                Part->SetWorldScale3D(FVector(Its.Size) * .01 * FVector(1. - .9 * Closed, 1. - .9 * Closed, 1. + 1.3 * Closed));
+                Part->SetWorldScale3D((bCanopy ? FVector::OneVector : FVector(Its.Size) * .01) * FVector(1. - .9 * Closed, 1. - .9 * Closed, 1. + 1.3 * Closed));
                 bRolled = Away > 0.f;
             }
             Part->SetWorldLocationAndRotationNoPhysics(Goal.TransformPositionNoScale(Off), (Goal.GetRotation() * FQuat(Turn)).Rotator());

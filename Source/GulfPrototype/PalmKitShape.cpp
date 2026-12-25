@@ -394,9 +394,9 @@ void PalmKitShape::Belt(int32 Row, FShape& Into)
     }, [](float, float) { return KitPlain(KitLeather); });
     KitBox(Into, Place(90.f), FVector3f(0.f, .15f, 0.f), FVector3f(2.9f, .4f, 2.8f), .3f, Metal, KitSilver);
     KitBox(Into, Place(90.f), FVector3f(0.f, .4f, 0.f), FVector3f(2.f, .32f, 1.9f), .25f, Metal, KitGun);
-    // The pistol on his right, a little behind the seam, its grip leaning back.
-    const FKitFrame Hip = Place(184.f).Lean(-6.f);
-    KitBox(Into, Hip, FVector3f(0.f, 1.2f, -7.f), FVector3f(3.3f, 1.55f, 8.f), 1.f, Leather, KitLeather);
+    // The pistol on his right, a little behind the seam, its grip leaning back. A woman's hip goes out at every step: below the belt her holster stands off from it, or the trousers would come through.
+    const FKitFrame Hip = Place(184.f).Lean(-6.f), Low(Hip.At, Hip.Out + Hip.Up * (Who.Who[0] == TEXT('F') ? .14f : 0.f), Hip.Up);
+    KitBox(Into, Low, FVector3f(0.f, 1.2f, -7.f), FVector3f(3.3f, 1.55f, 8.f), 1.f, Leather, KitLeather);
     KitBox(Into, Hip, FVector3f(.1f, 1.2f, .6f), FVector3f(3.7f, 1.7f, 1.7f), .8f, Leather, KitLeather);
     KitBox(Into, Hip, FVector3f(-.3f, 1.2f, 2.4f), FVector3f(3.3f, 1.05f, 1.2f), .35f, Leather, KitPolymer);
     KitBox(Into, Hip.Lean(-20.f), FVector3f(-1.2f, 1.2f, 5.2f), FVector3f(1.7f, 1.f, 3.8f), .6f, Leather, KitPolymer);

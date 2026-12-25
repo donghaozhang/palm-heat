@@ -26,6 +26,8 @@ bool Has(const PalmShots::FSubject& Him);
 void Offer(PalmShots::FPlan& Plan, EMove Move, const PalmShots::FSubject& Him, const PalmShots::FBefore& Before, double Hand, double Lead, bool bNamed);
 /** There is room for one that goes along: for its arm from the car, and at the end of it. Base: where he will be, turned like that. */
 bool Fits(const PalmShots::FSubject& Him, const PalmShots::FShot& Shot, const FVector& Base, double Yaw, const FVector& Eye, int32& Rays, FString& By);
+/** For the one at the kerb: how much of him is behind people, posts and the like that are nearer to that lens, on the average while he comes. 0 nothing, 1 all of him. In: when it begins. */
+float Veiled(const PalmShots::FSubject& Him, const PalmShots::FShot& Shot, double In, int32& Rays);
 
 /** Carries one of them. No spring is stepped, each is solved, and what is not solved goes in steps of its own: 30 and 120 frames a second draw the same way. */
 class FCrane
@@ -55,6 +57,8 @@ private:
 
     // the one at the kerb
     double PanAt = 0., TiltAt = 0., PanGoes = 0., TiltGoes = 0., WasYaw = 0., WasPitch = 0., Gone = -1.;
+    float Folk = 0.f;                           // seconds somebody on foot has been before him
+    bool bFolk = false;
 
     // for the log
     float Behind = 0.f, On = 0.f, Aside = 0.f, Swept = 0.f, Pressed = 0.f, Hidden = 0.f;

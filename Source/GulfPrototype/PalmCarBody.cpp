@@ -26,7 +26,7 @@
 
 namespace PalmCarSkin
 {
-/** What each model has on top of the body that it shares with others. Share: how many of them; the rest stay as the body is. */
+/** What each model has on top of the body that it shares with others. Share: how many of them; of two for one model the later goes first, and the rest stay as the body is. */
 struct FKit { const TCHAR* Model; int32 Kind; uint32 What; float Share; };
 const FKit Kits[] = {
     { TEXT("Ronin"), PalmCarShapes::Muscle, PalmCarShapes::Flares | PalmCarShapes::Chin | PalmCarShapes::Skirts, 1.f },
@@ -38,7 +38,11 @@ const FKit Kits[] = {
     { TEXT("Vespera"), PalmCarShapes::Muscle, PalmCarShapes::Vinyl, 1.f },
     { TEXT("Brisa"), PalmCarShapes::Sedan, PalmCarShapes::Lip, 1.f },
     { TEXT("Pico"), PalmCarShapes::Hatchback, PalmCarShapes::Lip | PalmCarShapes::Flares, .5f },
+    { TEXT("Palmetto"), PalmCarShapes::Sedan, PalmCarShapes::Rack, .65f },
+    { TEXT("Palmetto"), PalmCarShapes::Sedan, PalmCarShapes::Vinyl, .35f },
+    { TEXT("GladesXL"), PalmCarShapes::SUV, PalmCarShapes::Rack, .6f },
     { TEXT("Drover"), PalmCarShapes::Pickup, PalmCarShapes::Bar, .7f },
+    { TEXT("Packhorse"), PalmCarShapes::Pickup, PalmCarShapes::Bar, .4f },
 };
 constexpr int32 KitCount = UE_ARRAY_COUNT(Kits);
 }
@@ -58,7 +62,7 @@ FAutoConsoleVariableRef CVarCoat(TEXT("palm.CarCoat"), GCoat,
 FAutoConsoleVariableRef CVarBody(TEXT("palm.CarBody"), GBody,
     TEXT("1 = the cars next to the camera have housings in their wheel arches, handles that stand out, rubbing strips and tail pipes; 0 = none, as before."), ECVF_Default);
 FAutoConsoleVariableRef CVarShape(TEXT("palm.CarShape"), GShape,
-    TEXT("1 = models made of the same body have an outline of their own: a wing, louvres, wide arches, skirts, a scoop, a bar with lamps; 0 = they look alike, as before."), ECVF_Default);
+    TEXT("1 = models made of the same body have an outline of their own: a wing, louvres, wide arches, skirts, a scoop, a rack, a bar with lamps; 0 = they look alike, as before."), ECVF_Default);
 FAutoConsoleCommandWithWorld CmdTell(TEXT("palm.CarBody.Status"), TEXT("One line in the log: how many cars have the new paint and which have the small parts now."),
     FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) { if (const UPalmCarBody* S = World ? World->GetSubsystem<UPalmCarBody>() : nullptr) S->Tell(); }));
 

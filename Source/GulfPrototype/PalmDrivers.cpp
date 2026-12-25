@@ -25,6 +25,9 @@ TAutoConsoleVariable<int32> CVarDrivers(TEXT("palm.Drivers"), 5,
 TAutoConsoleVariable<int32> CVarQuarrel(TEXT("palm.Drivers.Quarrel"), 2,
     TEXT("1: when he drives into a car of the traffic its driver gets out, looks at the dent, has a word with him and drives on. 2: and bends down to the dent, comes to his window, and some have more to say than others. 0: they stay in the car, as before."));
 
+TAutoConsoleVariable<int32> CVarDriversFirst(TEXT("palm.Drivers.First"), 1,
+    TEXT("1: a car among the three nearest to the camera with nobody at the wheel gets the driver of the farthest, if they are all taken, and a car behind the camera counts as farther off. 0: its seat stays empty until one of the others has gone, as before."));
+
 constexpr double Nearby = 3200., Leaves = 4200.;        // cm from the camera: from here on there is somebody in the seat, and from there on nobody any more
 constexpr double GunReaches = 1900., BangReaches = 2300.;
 constexpr float Opens = .28f, OnFeet = 1.15f, Shuts = 1.75f;     // seconds after the hand is on the door
@@ -91,29 +94,38 @@ void UPalmDrivers::Seat(int32 Most)
 {
     struct FNear { APalmVehicle* Car; double Far; };
     TArray<FNear, TInlineAllocator<24>> Near;
+    const bool bFirst = CVarDriversFirst.GetValueOnGameThread() != 0;
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
     {
         APalmVehicle* const Car = Each.Get();
         if (!Car || Car->Kind != EPalmVehicleKind::Car || Car->Driver || Car->IsBoarding() || Car->IsHidden()) continue;
         const bool bHas = Drivers.ContainsByPredicate([Car](const FDriver& D) { return D.Car.Get() == Car && D.Stage == EStage::Sits; });      // a blow takes it out of the traffic for a while
         if (!bHas && !(Car->bPatrolUnit ? Car->bResponding && Car->GetSpeedKmh() > 10.f : Car->IsInTraffic())) continue;
-        const double Far = FVector::Dist(Car->GetActorLocation(), Eye) * (Car->ModelId == TEXT("Cabana") ? .5 : 1.);     // no roof: one sees from afar whether somebody sits in it
+        double Far = FVector::Dist(Car->GetActorLocation(), Eye) * (Car->ModelId == TEXT("Cabana") ? .5 : 1.);     // no roof: one sees from afar whether somebody sits in it
+        if (bFirst && FVector::DotProduct(Car->GetActorLocation() - Eye, View) < 0.) Far *= 1.5;
         if (Far < Leaves) Near.Add({Car, Far});
     }
     Near.Sort([](const FNear& A, const FNear& B) { return A.Far < B.Far; });
 
-    int32 Sitting = 0;
+    int32 Sitting = 0, Last = Most - 1;
+    const APalmVehicle* Spare = nullptr;        // the farthest that has a driver, if by now there are nearer ones enough; no officer, and nobody who has a gun pointed at him
     for (int32 I = Drivers.Num() - 1; I >= 0; --I)
     {
         FDriver& D = Drivers[I];
         if (D.Stage != EStage::Sits || D.bStays || D.bQuarrels) continue;
         const int32 Row = Near.IndexOfByPredicate([&D](const FNear& Each) { return Each.Car == D.Car.Get(); });
-        if (Row != INDEX_NONE && Row < Most + 2 && Most > 0) { ++Sitting; continue; }
+        if (Row != INDEX_NONE && Row < Most + 2 && Most > 0)
+        {
+            ++Sitting;
+            if (Row > Last && !D.bLaw && D.Aimed <= 0.f && D.AfraidUntil < GetWorld()->GetTimeSeconds()) { Last = Row; Spare = Near[Row].Car; }
+            continue;
+        }
         D.Body.Gone();
         Drivers.RemoveAt(I);
     }
-    if (Sitting >= Most) return;
-    for (const FNear& Each : Near)
+    const bool bFull = Sitting >= Most;
+    if (bFull && (!bFirst || !Spare)) return;
+    for (const FNear& Each : MakeArrayView(Near).Left(bFull ? 3 : Near.Num()))
     {
         if (Each.Far > Nearby) return;
         if (Drivers.ContainsByPredicate([&Each](const FDriver& D) { return D.Car.Get() == Each.Car; })) continue;
@@ -132,10 +144,15 @@ void UPalmDrivers::Seat(int32 Most)
         if (!Best) continue;
         FDriver D;
         if (!D.Body.Make(*Each.Car, *Each.Car->ModelRoot, Each.Car->ModelId, *Best, true)) continue;       // no seat in this one
+        if (const int32 From = bFull ? Drivers.IndexOfByPredicate([Spare](const FDriver& Other) { return Other.Car.Get() == Spare; }) : INDEX_NONE; From != INDEX_NONE)
+        {
+            Drivers[From].Body.Gone();
+            Drivers.RemoveAt(From);
+        }
         D.Car = Each.Car;
         D.Who = Best;
         D.bLaw = Role != EPalmRole::Resident;
-        UE_LOG(LogPalmDrivers, Verbose, TEXT("PALM_DRIVERS %s has who=%d at the wheel, %.0f cm away"), *Each.Car->GetDisplayName(), Best->GetRosterIndex(), Each.Far);
+        UE_LOG(LogPalmDrivers, Verbose, TEXT("PALM_DRIVERS %s has who=%d at the wheel, %.0f cm away%s"), *Each.Car->GetDisplayName(), Best->GetRosterIndex(), Each.Far, bFull ? TEXT(", and the farthest has none any more") : TEXT(""));
         Drivers.Add(MoveTemp(D));
         return;
     }

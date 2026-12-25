@@ -1262,6 +1262,7 @@ void UPalmLife::Tick(float DeltaSeconds)
     }
     if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(150. + 2. * PalmBeachWalk::Going(*Him).Size() * DeltaSeconds)) LensAt = Now;
     EyesWas = Eyes;
+    if (FVector::DistSquared(Eyes, StillAt) > FMath::Square(160.) || FVector::DotProduct(Gaze, StillGaze) < .97) { StillAt = Eyes; StillGaze = Gaze; StillSince = Now; }
     bCut = CutFrames > 0;
     if (bCut) --CutFrames;
     const bool bPoses = CVarPose.GetValueOnGameThread() != 0;

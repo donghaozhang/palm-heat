@@ -52,6 +52,8 @@ private:
         float Stop = 0.f, Back = 0.f;       // as the material has them now
         double BrakeUntil = -1., TurnUntil = -1., BlinkFrom = 0.;
         int8 Turn = 0;                      // -1 left, 1 right, 2 both
+        int8 Shone = 0;                     // the same of the lamps that are on or just go out,
+        float Flash = 0.f;                  // and how far on they are, 0 to 1
         int8 Means = 0;                     // he holds the wheel of his own car over to that side,
         double MeansAt = 0.;                // since then
         bool bBrakes = false, bBacks = false;
@@ -70,7 +72,9 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Reds;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Amber;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Red;
-    float AmberShown = -1.f, RedShown = -1.f, GlowOwn = 1.f;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Fine;         // for the indicators in place of Amber: a lens and a faint haze, no ball
+    bool bFine = false;                     // the cards have it on
+    float AmberShown = -1.f, FineShown = -1.f, RedShown = -1.f, GlowOwn = 1.f;
     int32 AmbersOut = 0, RedsOut = 0;
     bool bLenses = false;                   // as palm.LampPlaces was when the cards got their colours
     // The glow round his own brake lamps: he looks at them from a few metres away, where the one of the others is a white ball.

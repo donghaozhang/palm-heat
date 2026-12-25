@@ -199,6 +199,8 @@ struct FPalmRideState
     bool bSports = false, bLocked = false;
     float Burn = 0.f, Burnt = 0.f;          // how hard the rear wheels spin on the spot, 0 to 1, and for how long
     float Hot = 0.f;                        // for so long the tyres still smoke from it
+    float Looks = 0.f;                      // when it looks again whether it drives on sand
+    bool bSand = false;
     PalmRide::FTold Told;
 
     /** While it brakes evenly the body does not move either, but it hangs by the nose: at rest it is only when the car has stood for a moment. */
@@ -601,6 +603,23 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     }
     if (S.Burn > .25f) Rear = FMath::Max(Rear, .75f * S.Burn);
     const float Front = S.bLocked ? .45f : 0.f;
+    const auto Under = [&V](int32 I)
+    {
+        const FVector Hub = V.GetActorTransform().TransformPosition(V.RoadWheels[I].Rest - FVector(0, 0, V.GroundOffset));
+        return FVector(Hub.X, Hub.Y, V.RoadWheels[I].SupportPoint.Z);
+    };
+    // The front wheels plough, the rear ones throw it up.
+    const float Throws = FMath::Max(FMath::GetMappedRangeValueClamped(FVector2f(350.f, 1500.f), FVector2f(0.f, 1.f), Fast), S.Burn);
+    if (Throws <= 0.f) S.bSand = false;
+    else if ((S.Looks -= Dt) <= 0.f)
+    {
+        const bool bWas = S.bSand;
+        S.Looks = .3f;
+        S.bSand = V.RoadWheels[2].SupportNormal.Z > .8f && FPalmSkid::IsSand(V, Under(2));
+        if (S.bSand && !bWas) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE sand id=%s kmh=%.0f at=(%.0f,%.0f)"), *V.ModelId, Fast * .036f, Under(2).X, Under(2).Y);
+    }
+    for (int32 I = 2; I < 4 && S.bSand && Throws > 0.f; ++I)
+        if (V.RoadWheels[I].SupportNormal.Z > .8f) FPalmSkid::Dust(V, I, Under(I), R.Velocity, Throws, Dt);
     if (Rear <= 0.f && Front <= 0.f) return;
     // The smoke goes the way the tyre rubs: along with a car that slides, backwards from a wheel that spins.
     const FVector Speed = S.Burn > .25f ? R.Velocity - V.GetActorForwardVector() * (1400. * S.Burn) : R.Velocity;
@@ -609,8 +628,7 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
         const auto& Wheel = V.RoadWheels[I];
         const float Slip = Wheel.Rest.X > 0. ? Front : Rear;
         if (Slip <= 0.f || Wheel.SupportNormal.Z < .8f) continue;
-        const FVector Hub = V.GetActorTransform().TransformPosition(Wheel.Rest - FVector(0, 0, V.GroundOffset));
-        FPalmSkid::Wheel(V, I, FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z), Wheel.SupportNormal, Speed, Slip, Dt, Wheel.Rest.X > 0. ? .5f : Smokes);
+        FPalmSkid::Wheel(V, I, Under(I), Wheel.SupportNormal, Speed, Slip, Dt, Wheel.Rest.X > 0. ? .5f : Smokes);
     }
 }
 

@@ -573,6 +573,7 @@ struct FSpray
 {
     FBill& P;
     uint32 Seed = 1u;
+    float Hasty = 0.f;      // the can goes to and fro on a slant, and one sees it
 
     /** Along a way, from one colour at the top of the cell into another; the edge is a mist. Mist: how far that reaches, in widths of the line. */
     void Line(TConstArrayView<V> Way, float X, float Y, float Size, float Pen, uint32 Top, uint32 Low, float Mist = .12f, float Alpha = 1.f, bool bSmooth = true, float Lean = 0.f, float Wide = 1.f, bool bClosed = false)
@@ -598,6 +599,7 @@ struct FSpray
         for (const V& Q : At) { Low2 = V(FMath::Min(Low2.X, Q.X), FMath::Min(Low2.Y, Q.Y)); Top2 = V(FMath::Max(Top2.X, Q.X), FMath::Max(Top2.Y, Q.Y)); }
         const FLinearColor Ct = PalmRgb(Top, Alpha), Cl = PalmRgb(Low, Alpha);
         const uint32 Its = Seed;
+        const float Uneven = Hasty;
         B.Put(Low2.X - Half, Low2.Y - Half, Top2.X + Half, Top2.Y + Half, Soft, [&](float Px, float Py)
             {
                 float Near = 1.e12f;
@@ -609,7 +611,16 @@ struct FSpray
                     Near = FMath::Min(Near, Dx * Dx + Dy * Dy);
                 }
                 return FMath::Sqrt(Near) - Half * (.93f + .14f * FPalmBrush::Noise(Px * .035f, Py * .035f, Its));
-            }, [=](float Px, float Py) { return FMath::Lerp(Ct, Cl, FMath::Clamp((Py / H - .1f) / .8f, 0.f, 1.f)); });
+            }, [=](float Px, float Py)
+            {
+                FLinearColor Is = FMath::Lerp(Ct, Cl, FMath::Clamp((Py / H - .1f) / .8f, 0.f, 1.f));
+                if (Uneven > 0.f)
+                {
+                    const float K = 1.f + Uneven * (FPalmBrush::Noise((Py * .8f + Px * .6f) * .052f, (Px * .8f - Py * .6f) * .007f, Its + 5u) + .5f * FPalmBrush::Noise(Px * .3f, Py * .3f, Its + 6u) - .85f);
+                    Is = FLinearColor(Is.R * K, Is.G * K, Is.B * K, Is.A);
+                }
+                return Is;
+            });
     }
     /** Too much paint in one place: it runs. */
     void Run(float X, float Y, float Long, float Pen, uint32 Ink)
@@ -651,7 +662,7 @@ struct FSpray
                 if (!Way.Num()) continue;
                 const float X = X0 + Step * (I + .5f), Yy = Y + (I & 1 ? .025f : -.02f), Big = High * (I & 1 ? .95f : 1.f);
                 if (Lay == 0) Line(Way, X, Yy, Big, Pen * 1.3f, Edge, Edge, .05f, 1.f, true, -.08f, Wide);
-                else if (Lay == 1) Line(Way, X, Yy, Big, Pen, Top, Low, .07f, 1.f, true, -.08f, Wide);
+                else if (Lay == 1) { Hasty = bShine ? .16f : .3f; Line(Way, X, Yy, Big, Pen, Top, Low, .07f, 1.f, true, -.08f, Wide); Hasty = 0.f; }
                 else if (bShine) Line(Way, X - Pen * .2f / P.A, Yy - Pen * .24f, Big * .97f, Pen * .12f, 0xffffff, 0xffffff, .35f, .8f, true, -.08f, Wide);
             }
         }
@@ -1014,9 +1025,11 @@ void PaintGhost(FPalmPicture& On, const FIntRect& Cell, const FPalmLetters& L, i
 void PaintFoot(FPalmPicture& On, const FIntRect& Cell, int32 I)
 {
     const uint32 Seed = 600u + I * 13u;
-    Each(On, Cell, [&](float U, float D)
+    const float Ends = float(Spare) / Cell.Width();
+    Each(On, Cell, [&](float Across, float D)
         {
-            const float Up = 1.f - D, N = Round(U, Up * 2.4f, 9.f, Seed, 90u), Tall = .22f + .75f * Round(U, 3.3f, 5.f, Seed + 1u, 91u);
+            const float U = (Across - Ends) / (1.f - 2.f * Ends);
+            const float Up = 1.f - D, N = Round(U, Up * 2.4f, 9.f, Seed, 205u), Tall = .22f + .75f * Round(U, 3.3f, 5.f, Seed + 1u, 91u);
             float A = FMath::Clamp(1.f - Up / Tall, 0.f, 1.f);
             A = A * A * (.35f + .95f * N) + FMath::Exp(-Up * 16.f) * .55f;
             // Drops from the wheels in the gutter.

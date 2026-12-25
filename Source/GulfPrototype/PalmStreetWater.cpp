@@ -25,7 +25,7 @@ constexpr float PatchCell = 200.f, PatchHalf = 135.f, RoadReach = 42000.f, WalkR
 
 struct FPiece { int32 Index = 0; FVector2f Middle = FVector2f::ZeroVector, Along = FVector2f(1.f, 0.f); float HalfLong = 0.f, HalfWide = 0.f; };
 struct FRun { FVector2f From = FVector2f::ZeroVector, Along = FVector2f(1.f, 0.f); float Length = 0.f; };
-struct FSite { TArray<FPiece, TInlineAllocator<8>> Rects; TArray<FRun, TInlineAllocator<12>> Lanes; };
+struct FSite { TArray<FPiece, TInlineAllocator<8>> Rects; TArray<FRun, TInlineAllocator<12>> Lanes; bool bLines = false; };
 
 struct FPicture
 {
@@ -154,10 +154,11 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
     const float Wx = X + 85.f * Noise(X / 230.f, Y / 230.f, 5) + 26.f * Noise(X / 70.f, Y / 70.f, 6), Wy = Y + 85.f * Noise(X / 230.f, Y / 230.f, 7) + 26.f * Noise(X / 70.f, Y / 70.f, 8);
     const float Big = Layers(X / 1100.f, Y / 1100.f, 11, 2), Mid = Layers(Wx / 330.f, Wy / 330.f, 23, 3), Fine = Layers(X / 60.f, Y / 60.f, 37, 2);
     const float Shore = Layers(X / 30.f, Y / 30.f, 107, 3);     // as ragged as a picture of this size can show: with a smooth shore a pool in a track was a ribbon
-    float Track = 0.f, Rut = 0.f;
+    float Track = 0.f, Rut = 0.f, Sides[2] = {1.e6f, 1.e6f};
     for (const FRun& L : Site.Lanes)
     {
         const float Dx = X - L.From.X, Dy = Y - L.From.Y, Wide = Dy * L.Along.X - Dx * L.Along.Y, Long = Dx * L.Along.X + Dy * L.Along.Y;
+        if (float& Side = Sides[3.f * L.Along.X + L.Along.Y > 0.f ? 1 : 0]; Long > 0.f && Long < L.Length) Side = FMath::Min(Side, FMath::Abs(Wide));
         if (FMath::Abs(Wide) > 220.f || Long < -250.f || Long > L.Length + 250.f) continue;
         const float Off = FMath::Abs(Wide + 14.f * Noise(Long / 900.f, L.From.X * .01f, 91)) - 76.f;
         const float Here = FMath::Exp(-FMath::Square(Off / 34.f)) * Between(-250.f, 350.f, Long) * Between(-250.f, 350.f, L.Length - Long);
@@ -169,7 +170,10 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
     }
     if (Track > .01f) Track *= Between(-.45f, .35f, Layers(X / 640.f, Y / 640.f, 83, 2));
 
-    const float Film = (.112f + .055f * Big + .060f * Mid + .022f * Fine) * (1.f - .30f * Crown * FMath::Sqrt(Crown)) * (1.f - .55f * Track);
+    // The yellow lines are as far from the one lane as from the other. Such paint stands up from the grain and sheds the water: under a film as thick as that of the asphalt
+    // round them they were gone from every street in the rain.
+    const float Thin = Site.bLines && FMath::Max(Sides[0], Sides[1]) < 500.f ? .6f + .4f * Between(22.f, 34.f, .5f * FMath::Abs(Sides[0] - Sides[1])) : 1.f;
+    const float Film = Thin * (.112f + .055f * Big + .060f * Mid + .022f * Fine) * (1.f - .30f * Crown * FMath::Sqrt(Crown)) * (1.f - .55f * Track);
     const float Low = .46f * Between(.23f, .56f, Layers(Wx / 470.f, Wy / 470.f, 53, 3) + .07f * Fine + .12f * Shore - .13f * Crown - .10f * Track);
     float Drain = 0.f;
     if (Kerb < 260.f)
@@ -533,17 +537,21 @@ void UPalmStreetWater::Choose(const FVector& Camera)
     if (Painting) return;
     for (const FWish& Wish : Wishes)
     {
-        if (Strips.ContainsByPredicate([&Wish](const FStrip& Strip) { return Strip.Owner == Wish.Owner; })) continue;
-        int32 Slot = Strips.IndexOfByPredicate([](const FStrip& Strip) { return Strip.Owner == INDEX_NONE; });
-        if (Slot == INDEX_NONE) Slot = Strips.IndexOfByPredicate([](const FStrip& Strip) { return !Strip.bWanted; });
-        if (Slot == INDEX_NONE || !Lay(Slot, 4)) return;
-        Decals[Slot]->SetVisibility(false);
-        Strips[Slot] = FStrip();
-        Strips[Slot].Owner = Wish.Owner;
-        Strips[Slot].Away = Wish.Away;
-        Strips[Slot].bWanted = true;
-        const FPiece R = PieceAt(Wish.Owner / 3);
         const int32 Side = Wish.Owner % 3;
+        int32 Slot = Strips.IndexOfByPredicate([&Wish](const FStrip& Strip) { return Strip.Owner == Wish.Owner; });
+        if (Slot == INDEX_NONE)
+        {
+            Slot = Strips.IndexOfByPredicate([](const FStrip& Strip) { return Strip.Owner == INDEX_NONE; });
+            if (Slot == INDEX_NONE) Slot = Strips.IndexOfByPredicate([](const FStrip& Strip) { return !Strip.bWanted; });
+            if (Slot == INDEX_NONE || !Lay(Slot, 4)) return;
+            Decals[Slot]->SetVisibility(false);
+            Strips[Slot] = FStrip();
+            Strips[Slot].Owner = Wish.Owner;
+            Strips[Slot].Away = Wish.Away;
+            Strips[Slot].bWanted = true;
+        }
+        else if (Side > 0 || !Strips[Slot].bPainted || Strips[Slot].bLines == bDark) continue;      // or else that switch was turned: the old picture hangs till the other one is painted
+        const FPiece R = PieceAt(Wish.Owner / 3);
         const TSharedRef<FPicture, ESPMode::ThreadSafe> Picture = MakeShared<FPicture, ESPMode::ThreadSafe>();
         Picture->Owner = Wish.Owner;
         Picture->bWalk = Side > 0;
@@ -553,6 +561,7 @@ void UPalmStreetWater::Choose(const FVector& Camera)
         Picture->HalfWide = Side == 0 ? R.HalfWide : WalkWide * .5f;
         Picture->Size = FIntPoint(FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(uint32(R.HalfLong * 2.f / 6.5f))), 256, 4096), Side == 0 ? 256 : 64);
         Picture->Site = Round(Picture->Middle, Picture->Along, Picture->HalfLong, Picture->HalfWide);
+        Picture->Site.bLines = bDark && Side == 0;
         Start(Slot, Picture);
         return;
     }
@@ -576,6 +585,7 @@ bool UPalmStreetWater::Collect()
         Tint(Slot);
         Place(Slot, *Picture);
         Strips[Slot].bPainted = true;
+        Strips[Slot].bLines = Picture->Site.bLines;
         ++Hung;
         PalmCity::Did(TEXT("street water"));
         UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER hung=%d piece=%d%s size=%dx%d pools=%.1f%% took=%.2f away=%.0fm"), Hung, Picture->Owner / 3, Picture->bWalk ? TEXT(" walk") : TEXT(""),

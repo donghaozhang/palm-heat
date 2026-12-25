@@ -2,6 +2,7 @@
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
 #include "PalmStreetWater.h"
+#include "PalmTiny.h"
 #include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -22,10 +23,13 @@ TAutoConsoleVariable<float> CVarWetGlow(TEXT("palm.Weather.WetGlow"), 1.f,
     TEXT("The streaks of light that lamps draw on a wet road in the dark: how strong; 0 = none."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWetGlowLong(TEXT("palm.Weather.WetGlow.Long"), 1,
     TEXT("1 = the streaks begin and end where wet ground still throws the lamp at the eye: narrow, long, broken, and the lamps in sight come first. 0 = soft ovals, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWetGlowReal(TEXT("palm.Weather.WetGlow.Real"), 1,
+    TEXT("1 = every point of a streak asks the small slopes of the road whether they show the lamp: it breaks into thin dashes that stay on the road. 0 = the shape is fixed and slides along."), ECVF_Default);
 
 constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
 constexpr double Soaked = .19, Moist = .34;             // how much of a slope the wet ground still has, twice over
+constexpr float SlopeSoaked = .062f, SlopeMoist = .105f;    // the same for the material that asks at every point, once, and as a mean
 
 // A place on the way from the lamp (0) to the eye (1) throws the light at the eye if the ground there is tilted by half of Lamp/(T*Away) - Eye/((1-T)*Away).
 // This is where that comes to Tilt; with a minus the other end of the streak. All in the same units, Tilt times Away.
@@ -114,16 +118,19 @@ UStaticMesh* UPalmWetGlow::Streak(UMaterialInterface* Material, double Lamp, uin
 }
 
 // Two shapes for lamps on posts and two for those of cars, so that neighbours are not alike; or the old oval.
-void UPalmWetGlow::Dress(bool bNow)
+void UPalmWetGlow::Dress(bool bNow, bool bAsk)
 {
     bLong = bNow;
+    bReal = bAsk;
     for (int32 I = 0; I < Cards.Num(); ++I)
     {
-        UStaticMesh* const Shape = bLong && Shapes.Num() == 5 ? Shapes[(I < ForCars ? 1 : 3) + (I & 1)] : Shapes[0];
+        UStaticMesh* const Shape = bReal ? Sheet.Get() : Shapes[bLong && Shapes.Num() == 5 ? (I < ForCars ? 1 : 3) + (I & 1) : 0].Get();
         Cards[I]->SetStaticMesh(Shape);
+        Cards[I]->SetMaterial(0, bReal ? Waters[I] : Glows[I]);
         Streaks[I].SizeShown = FVector2D::ZeroVector;
+        Streaks[I].GlowShown = -1.f;
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WETGLOW long=%d cards=%d"), bLong ? 1 : 0, Cards.Num());
+    UE_LOG(LogTemp, Display, TEXT("PALM_WETGLOW long=%d cards=%d real=%d skin=%s"), bLong ? 1 : 0, Cards.Num(), bReal ? 1 : 0, Waters.Num() ? TEXT("new") : TEXT("old"));
 }
 
 void UPalmWetGlow::Prepare(UWorld& World)
@@ -161,9 +168,34 @@ void UPalmWetGlow::Prepare(UWorld& World)
         Cards.Add(Card);
         Glows.Add(Glow);
     }
+    if (UMaterialInterface* const Water = Cast<UMaterialInterface>(StaticLoadObject(UMaterialInterface::StaticClass(), nullptr, TEXT("/Game/PalmDetail/M_PalmStreak.M_PalmStreak"), nullptr, LOAD_NoWarn | LOAD_Quiet)))
+    {
+        // A metre from the lamp's foot towards the eye, a metre wide.
+        FPalmTiny Flat;
+        Flat.Quad(FVector(0., -50., 0.), FVector(100., -50., 0.), FVector(100., 50., 0.), FVector(0., 50., 0.), 0);
+        Sheet = Flat.Make(this, {Water}, false);
+        for (int32 I = 0; Sheet && I < Cards.Num(); ++I) Waters.Add(UMaterialInstanceDynamic::Create(Water, this));
+    }
     Streaks.SetNum(ForCars + ForLamps);
     Shapes = {Plane, Streak(Material, 65., 11), Streak(Material, 65., 47), Streak(Material, 750., 83), Streak(Material, 750., 131)};
-    Dress(CVarWetGlowLong.GetValueOnGameThread() != 0);
+    Dress(CVarWetGlowLong.GetValueOnGameThread() != 0, WantsReal());
+}
+
+bool UPalmWetGlow::WantsReal() const { return Waters.Num() > 0 && CVarWetGlowLong.GetValueOnGameThread() != 0 && CVarWetGlowReal.GetValueOnGameThread() != 0; }
+
+// From the lamp's foot to where the ground would have to lean three times as much as it mostly does; as wide as that is across, at the higher of lamp and eye.
+void UPalmWetGlow::Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet)
+{
+    const float Slope = FMath::Lerp(SlopeMoist, SlopeSoaked, Wet), High = float(S.At.Z - S.FloorZ - Lift);
+    if (FMath::Abs(High - S.HighShown) > 2.f || S.SizeShown.IsZero()) { S.HighShown = High; Waters[I]->SetScalarParameterValue(TEXT("High"), FMath::Max(High, 1.f)); }
+    const double Lamp = FMath::Max(double(High), 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
+    const FVector Foot(S.At.X, S.At.Y, S.FloorZ + Lift);
+    const FVector2D Size(FMath::Max(StreakEnd(Lamp, Eye, -FMath::Max(6. * Slope * Away * FMath::Min(1. + Steep * Steep, 3.), 1.)) * Away, 60.), FMath::Clamp(6.4 * Slope * FMath::Max(Lamp, Eye) + 24., 60., 800.));
+    if (FVector::DistSquared(Foot, S.PlaceShown) < 1. && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, S.YawShown)) < .1 && FMath::Abs(Size.X - S.SizeShown.X) < 4. && FMath::Abs(Size.Y - S.SizeShown.Y) < 2.) return;
+    S.PlaceShown = Foot;
+    S.YawShown = Yaw;
+    S.SizeShown = Size;
+    Cards[I]->SetWorldTransform(FTransform(FRotator(0., Yaw, 0.), Foot, FVector(Size.X / 100., Size.Y / 100., 1.)));
 }
 
 void UPalmWetGlow::Hide()
@@ -326,7 +358,12 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
     bShown = true;
     Time += DeltaTime;
     const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
-    if (const bool bNow = CVarWetGlowLong.GetValueOnGameThread() != 0; bNow != bLong) Dress(bNow);
+    if (const bool bNow = CVarWetGlowLong.GetValueOnGameThread() != 0, bAsk = WantsReal(); bNow != bLong || bAsk != bReal) { Dress(bNow, bAsk); SlopeShown = -1.f; }
+    if (const float Slope = FMath::Lerp(SlopeMoist, SlopeSoaked, FMath::Clamp(Wet, 0.f, 1.f)); bReal && FMath::Abs(Slope - SlopeShown) > .003f)
+    {
+        SlopeShown = Slope;
+        for (UMaterialInstanceDynamic* const Water : Waters) Water->SetScalarParameterValue(TEXT("Slope"), Slope);
+    }
     TakeCars(World, Camera);
     TakeLamps(World, Camera, PC->PlayerCameraManager->GetCameraRotation().Vector());
     CheckOne(World, Camera, PC->GetPawn());
@@ -343,16 +380,19 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         FVector Place = Mirror(S, Camera, Away);
         const double Lamp = FMath::Max(S.At.Z - S.GroundZ, 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
         const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / (bLong && !bCar ? LongReach : Reach)));
-        const float Flat = bLong ? FMath::Clamp(1.15f - .55f * float(Steep), .25f, 1.f) : 1.f;      // seen from above, water throws back little
+        const float Flat = bLong && !bReal ? FMath::Clamp(1.15f - .55f * float(Steep), .25f, 1.f) : 1.f;      // seen from above, water throws back little
         const float Glow = Power * S.Strength * S.Share * Near * Far * Flat * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
         Cards[I]->SetVisibility(Glow > .002f);
         if (Glow <= .002f) continue;
         (bCar ? CarsNow : LampsNow)++;
         // Much tint and little glow: the material's own heart is white, and a tail lamp's streak has to be red.
+        // The better kind has neither that heart nor any need to shimmer: it breaks anew wherever he goes.
         const float Shimmer = 1.f + .12f * FMath::Sin(Time * 7.f + I * 2.4f) * FMath::Sin(Time * 3.1f + I);
-        if (S.GlowShown < 0.f) Glows[I]->SetVectorParameterValue(TEXT("Tint"), S.Tint * 8.f);
-        if (const float Shown = Glow * Shimmer / 8.f; FMath::Abs(Shown - S.GlowShown) > .02f * FMath::Max(S.GlowShown, 0.f)) { S.GlowShown = Shown; Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown); }
+        UMaterialInstanceDynamic* const Look = bReal ? Waters[I] : Glows[I];
+        if (S.GlowShown < 0.f) Look->SetVectorParameterValue(TEXT("Tint"), bReal ? S.Tint : S.Tint * 8.f);
+        if (const float Shown = bReal ? Glow : Glow * Shimmer / 8.f; FMath::Abs(Shown - S.GlowShown) > .02f * FMath::Max(S.GlowShown, 0.f)) { S.GlowShown = Shown; Look->SetScalarParameterValue(TEXT("Glow"), Shown); }
         const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Camera.Y - S.At.Y, Camera.X - S.At.X));
+        if (bReal) { Lay(I, S, Camera, Away, Yaw, FMath::Clamp(Wet, 0.f, 1.f)); continue; }
         FVector2D Size(FMath::Min(FMath::Clamp(Away * .4, 150., 1000.), Away), FMath::Clamp(Away * .03, 45., bCar ? 90. : 130.));
         if (bLong)
         {

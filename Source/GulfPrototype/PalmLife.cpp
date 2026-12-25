@@ -1317,6 +1317,19 @@ void UPalmLife::Tick(float DeltaSeconds)
         Ahead.Z = At.Z;
     }
     Soon = Ahead;
+    if (Now >= NextRound && !bCovered)
+    {
+        NextRound = Now + 1.;
+        ++Rounds;
+        for (const FMan& Man : Men)
+            if (const APalmPed* const Ped = Man.Ped.Get(); Ped && !Ped->IsHidden())
+            {
+                const double Off = FVector::DistSquared2D(Ped->GetActorLocation(), At);
+                RoundHim[0] += Off < FMath::Square(1500.);
+                RoundHim[1] += Off < FMath::Square(2500.);
+                RoundHim[2] += Off < FMath::Square(4000.);
+            }
+    }
     Weigh(Now);
     const int32 Want = bSeats ? Wanted() : 0;
     Thin(Want);
@@ -1377,6 +1390,9 @@ void UPalmLife::Report()
     for (const FSeat& Each : Seats) { Benches += Each.bBench; Bad += Each.Known == 2; }
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE report seats=%d (benches %d, no use %d) people=%d guests=%d sitting=%d within_40m=%d invited=%d poses=%d hold_something=%d own_height=%d no_room=%d ms=%.3f most_ms=%.3f frames=%d"),
         Seats.Num(), Benches, Bad, Men.Num(), Guests.Num(), Sitting, Near, Invited, Poses, Holding, Own, NoRoom, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., FPlatformTime::ToMilliseconds64(MostCycles), Frames);
+    const double Counted = FMath::Max(Rounds, 1);
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE round the player since the last report, on average: within_15m=%.1f within_25m=%.1f within_40m=%.1f looks=%d"), RoundHim[0] / Counted, RoundHim[1] / Counted, RoundHim[2] / Counted, Rounds);
+    Rounds = RoundHim[0] = RoundHim[1] = RoundHim[2] = 0;
     Cycles = MostCycles = 0;
     Frames = 0;
     ReportStreet();

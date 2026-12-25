@@ -31,6 +31,9 @@ static FAutoConsoleVariableRef CVarPalmBoardOut(TEXT("palm.Board.Out"), GPalmBoa
 static int32 GPalmBoardKerb = 1;
 static FAutoConsoleVariableRef CVarPalmBoardKerb(TEXT("palm.Board.Kerb"), GPalmBoardKerb,
     TEXT("1: a kerb beside the car is no wall. The door there can be used, he steps down from the pavement to it, and when he gets out he ends up on the pavement with both feet. 0: a door with a kerb close by counts as blocked, as before."));
+static int32 GPalmBoardBreak = 1;
+static FAutoConsoleVariableRef CVarPalmBoardBreak(TEXT("palm.Board.Break"), GPalmBoardBreak,
+    TEXT("1: when getting in or out is cut short, the door falls shut in half a second, and if he died he lies by the door where he was last seen. One line PALM_BOARDBREAK. 0: the door is shut in the same frame, and he lies where he stood when it began, as before."));
 static int32 GPalmBoardTouch = 1;
 static FAutoConsoleVariableRef CVarPalmBoardTouch(TEXT("palm.Board.Touch"), GPalmBoardTouch,
     TEXT("1: at either door the palm lies on what it holds, fingers hooked under the flap of the handle, round the window frame, over the grip inside, flat on the skin to push the door shut, and the soles stand on the ground under each foot. One line PALM_DOORHANDS tells how far off both were. ")
@@ -285,6 +288,11 @@ void NbLetsGo(const FNbState& S, const FTransform& LeafT)
     GNbTail.Rig = S.HandRig[0];
     GNbTail.Palm = {LeafT.TransformPosition(S.Palms[3].On), LeafT.TransformVectorNoScale(S.Palms[3].Along), LeafT.TransformVectorNoScale(S.Palms[3].Looks)};
 }
+
+struct FNbFalls { TWeakObjectPtr<APalmVehicle> Car; float Side = -1.f, From = 0.f, T = 0.f, Set = 0.f; };
+FNbFalls GNbFalls;
+
+float NbAjar(const UStaticMeshComponent& Door) { return FMath::Abs(float(FRotator::NormalizeAxis(Door.GetRelativeRotation().Yaw - 180.))) / 66.f; }        // as SetDoorOpening has it
 
 struct FNbTouch { float Miss[4] = {0.f, 0.f, 0.f, 0.f}, Sole[2] = {0.f, 0.f}, Slip = 0.f; };         // of one getting in or out, the worst of it
 FNbTouch GNbTouch;
@@ -562,6 +570,24 @@ void FPalmBoardNewB::WorldTick(UWorld* World, ELevelTick Type, float DeltaSecond
             if (U >= 1.f) GNbTail = FNbTail();
         }
     }
+    if (GNbFalls.Car.IsValid() && World && GNbFalls.Car->GetWorld() == World)
+    {
+        APalmVehicle& Car = *GNbFalls.Car;
+        GNbFalls.T += FMath::Max(0.f, DeltaSeconds);
+        const float U = FMath::Min(GNbFalls.T / .5f, 1.f);
+        const UStaticMeshComponent* const Door = DoorAt(Car, GNbFalls.Side);
+        if (Car.IsBoarding() || !Door || FMath::Abs(NbAjar(*Door) - GNbFalls.Set) > .01f) GNbFalls = FNbFalls();        // somebody else has hold of it
+        else
+        {
+            GNbFalls.Set = GNbFalls.From * (1.f - U * U);
+            Car.SetDoorOpening(GNbFalls.Side, GNbFalls.Set);
+            if (U >= 1.f)
+            {
+                Car.PlayCue(TEXT("car_door_close"));
+                GNbFalls = FNbFalls();
+            }
+        }
+    }
     if ((!GNbCamOn && GPalmBoardNew != 2) || !World || !World->IsGameWorld()) return;
     APlayerController* PC = World->GetFirstPlayerController();
     if (GPalmBoardNew == 2)
@@ -736,6 +762,46 @@ bool FPalmBoardNewB::ShutIn(const APalmVehicle& Car)
 }
 
 bool FPalmBoardNewB::HearsDoor(const APalmVehicle& Car) { return GNb.bPlanned && GNb.bRight && GNb.Car.Get() == &Car; }
+
+bool FPalmBoardNewB::BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPlace, bool& bOutPlaced)
+{
+    bOutPlaced = false;
+    if (GPalmBoardBreak == 0) return false;
+    const UStaticMeshComponent* const Door = DoorAt(Car, Car.DoorSide);
+    const float Open = Door ? NbAjar(*Door) : 0.f;
+    if (bDead && Car.Rider && Car.Driver && Car.Rider->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE)
+    {
+        // Beside the car, level with his hip, and up on the kerb if that is what is under him.
+        const FTransform Model = Car.ModelRoot->GetComponentTransform();
+        const FVector Hip = Model.InverseTransformPosition(Car.Rider->GetBoneLocationByName(TEXT("pelvis"), EBoneSpaces::WorldSpace));
+        const UCapsuleComponent* const Capsule = Car.Driver->GetCapsuleComponent();
+        const double Radius = Capsule->GetScaledCapsuleRadius(), Out = FMath::Max(Hip.Y * Car.DoorSide, Car.Dimensions.Y * .5 + Radius + 6.);
+        for (int32 I = 0; !bOutPlaced && I < 4; ++I)
+        {
+            const FVector Point = Model.TransformPosition(FVector(Hip.X, (Out + 14. * I) * Car.DoorSide, 0.));
+            double High = -1.e9;
+            for (int32 Way = 0; Way < 5; ++Way)
+            {
+                FHitResult Floor;
+                const FVector Off = Way == 0 ? FVector::ZeroVector : FVector(Way < 3 ? Radius : 0., Way < 3 ? 0. : Radius, 0.) * (Way % 2 == 0 ? 1. : -1.);
+                if (Car.Surface(Point + Off, Floor) && Floor.ImpactNormal.Z >= .65f && FMath::Abs(Floor.ImpactPoint.Z - Point.Z) < 40.) High = FMath::Max(High, double(Floor.ImpactPoint.Z));
+            }
+            const FVector At(Point.X, Point.Y, High + Capsule->GetScaledCapsuleHalfHeight() + 3.);
+            if (High < -1.e8 || !Car.DoorIsClear(Car.Driver, At)) continue;
+            OutPlace = FTransform(FRotator(0., Car.Rider->GetComponentRotation().Yaw + 90., 0.), At);
+            bOutPlaced = true;
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARDBREAK id=%s side=%s dead=%d door=%.0f by_the_door=%d t=%.2f"), *Car.ModelId, Car.DoorSide > 0.f ? TEXT("R") : TEXT("L"), bDead ? 1 : 0, Open * 66.f, bOutPlaced ? 1 : 0, Car.BoardingTime);
+    if (GNb.Car.Get() == &Car) GNb = FNbState();
+    if (GNbTail.Car.Get() == &Car) GNbTail = FNbTail();
+    if (Open < .02f) return false;
+    GNbFalls.Car = &Car;
+    GNbFalls.Side = Car.DoorSide;
+    GNbFalls.From = GNbFalls.Set = Open;
+    GNbFalls.T = 0.f;
+    return true;
+}
 
 bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
 {

@@ -2,6 +2,7 @@
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmMap.h"
+#include "PalmMapBeachWk.h"
 #include "PalmPaint.h"
 #include "PalmPicture.h"
 #include "PalmRoster.h"
@@ -18,14 +19,17 @@
 #include "HAL/PlatformTime.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
 #include "Misc/Crc.h"
 
 namespace
 {
 TAutoConsoleVariable<int32> CVarPalmSkin(TEXT("palm.Skin"), 1,
     TEXT("1 = people have our skin, eyes, hair and cloth over the figure's own paints. 0 = as the figures were made. At once."));
-TAutoConsoleVariable<int32> CVarPalmSkinParts(TEXT("palm.Skin.Parts"), 15,
-    TEXT("Which of it, added up: 1 skin, 2 eyes, 4 hair, 8 cloth. For comparing; changed at once."));
+TAutoConsoleVariable<int32> CVarPalmSkinParts(TEXT("palm.Skin.Parts"), 31,
+    TEXT("Which of it, added up: 1 skin, 2 eyes, 4 hair, 8 cloth, 16 dark glasses. For comparing; changed at once."));
+TAutoConsoleVariable<int32> CVarPalmSkinSharp(TEXT("palm.Skin.Sharp"), 1,
+    TEXT("1 = whoever is large in the picture has his pictures loaded in full at once, and not some seconds after the cut. 0 = when their turn comes, as before."));
 TAutoConsoleVariable<float> CVarPalmSkinLight(TEXT("palm.Skin.Light"), 1.f,
     TEXT("How light the skin is: 1 as measured from real skin, 0.55 about as the figures were made. For who gets new paint after the change (palm.Skin 0, then 1)."));
 TAutoConsoleVariable<float> CVarPalmSkinWet(TEXT("palm.Skin.Wet"), -1.f,
@@ -125,6 +129,8 @@ const FPalmClothKind PalmClothKinds[] =
     { TEXT("hoodie"), 1.10f, 1.45f, .22f, .72f, .60f },
     { TEXT(""), 1.02f, 1.45f, .28f, .58f, .58f }                // cotton
 };
+// The two dark glasses of the roster by the number of their names: black and brown.
+constexpr uint32 PalmLensBlack = 0x76AE4DB6u, PalmLensBrown = 0x3173E9D4u;
 // Small hard things keep their own paint.
 const TCHAR* const PalmNotCloth[] = { TEXT("glasses"), TEXT("headphones"), TEXT("watches"), TEXT("bracelet"), TEXT("collar"), TEXT("lens"), TEXT("eye"), TEXT("hidden") };
 }
@@ -187,7 +193,11 @@ void UPalmSkin::Ask()
         }
         // The player's shirt comes from a file, and without its smaller pictures: from a few steps away its threads crawl.
         int32 W = 0, H = 0;
-        if (PalmPicture::Read(TEXT("Shirt_Detail"), Dots, W, H)) PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Shirt);
+        if (PalmPicture::Read(TEXT("Shirt_Detail"), Dots, W, H))
+        {
+            PalmPaint::Wash(Dots, W, H, .12f);          // the clouds in it looked as if he had never washed it
+            PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Shirt);
+        }
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
         return Into;
     });
@@ -330,6 +340,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
         }
         else if (Base == TEXT("M_Preset_Solid")) { if (Name.Contains(TEXT("PrototypeEye"))) Kind = EKind::Eye; }
         else if (Base == TEXT("M_Preset_Masked") && (Hair = PalmHairAt(Figure, Slot)) != INDEX_NONE) Kind = EKind::Hair;
+        const uint32 Id = Kind == EKind::None ? FCrc::StrCrc32(*Name) : 0;
+        if (Id == PalmLensBlack || Id == PalmLensBrown) Kind = EKind::Glass;
 
         UMaterialInstanceDynamic* Ours = nullptr;
         bool bNew = false;
@@ -394,8 +406,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 const FString Key = FString::Printf(TEXT("C|%s|%s|%.3f,%.3f,%.3f"), *Named->GetPathName(), *Colour->GetName(), Tint.R, Tint.G, Tint.B);
                 Ours = Paint(Key, ClothBase, bNew);
                 if (!Ours || !bNew) break;
-                // The same picture, but with its smaller ones.
-                if (const UTexture2D* const Flat = Cast<UTexture2D>(Colour); Flat && Shirt && Flat->GetNumMips() == 1 && Flat->GetSizeX() == Shirt->GetSizeX() && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue")))
+                // The same picture, but washed and with its smaller ones.
+                if (const UTexture2D* const Big = Cast<UTexture2D>(Colour); Big && Shirt && Big->GetNumMips() == 1 && Big->GetSizeX() == Shirt->GetSizeX() && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue")))
                     Colour = Shirt;
                 const FPalmClothKind* Stuff = PalmClothKinds;
                 while (*Stuff->Word && !Name.Contains(Stuff->Word)) ++Stuff;
@@ -405,6 +417,22 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Ours->SetScalarParameterValue(TEXT("NormalStrength"), Stuff->Slope);
                 Ours->SetScalarParameterValue(TEXT("Specular"), Stuff->Shine);
                 Keep(Key, Ours, TEXT("RoughnessScale"), Stuff->Rough, Stuff->SoakedRough, Tint, Stuff->SoakedDark);
+                break;
+            }
+            case EKind::Glass:
+            {
+                // They were coloured film that one sees the eyes through. Dark glasses are dark, and a tenth of the street stands in them. The paint for it is the plain one,
+                // white and even, that the figure's own eyes are made of: everybody has it.
+                if (!(Parts & 16)) break;
+                UMaterialInterface* Plain = nullptr;
+                for (const FSkeletalMaterial& Each : Part->GetSkeletalMeshAsset()->GetMaterials())
+                    if (UMaterialInterface* const One = Each.MaterialInterface; One && One->GetName().Contains(TEXT("PrototypeEye"))) { Plain = One->GetMaterial(); break; }
+                if (!Plain) break;
+                const FString Key = Id == PalmLensBrown ? TEXT("G|brown") : TEXT("G|black");
+                Ours = Paint(Key, Plain, bNew);
+                if (!Ours || !bNew) break;
+                Ours->SetScalarParameterValue(TEXT("Metallic"), 1.f);
+                Keep(Key, Ours, TEXT("Roughness"), .07f, .05f, Id == PalmLensBrown ? FLinearColor(.200f, .135f, .100f) : FLinearColor(.125f, .120f, .115f), 1.f);
                 break;
             }
             default: break;
@@ -447,6 +475,40 @@ void UPalmSkin::Look()
     if (const APalmController* const PC = Cast<APalmController>(World->GetFirstPlayerController())) if (const AGulfCharacter* const Hero = PC->GetHero()) Meet(Hero);
 }
 
+/** Whoever fills much of the picture gets his pictures in full, the nearest first, one of them in a frame. After a cut it took them seconds to come by themselves. */
+void UPalmSkin::Sharpen()
+{
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    FVector Eye;
+    FRotator Way;
+    float Fov = 80.f;
+    if (!PC || !PalmBeachWalk::View(*PC, Eye, Way, Fov)) return;
+    const double Now = FApp::GetCurrentTime();
+    const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(300.);
+    LastEye = Eye;
+    if (!bCut && Now < NextSharp) return;
+    NextSharp = Now + .5;
+    const float Reach = 420.f / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 15.f, 120.f)) * .5f);
+    const FVector Ahead = Way.Vector();
+    FPalmSkinBody* Next = nullptr;
+    float Nearest = Reach;
+    int32 Held = 0;
+    for (FPalmSkinBody& Each : Bodies)
+    {
+        const USkeletalMeshComponent* const Part = Each.bDone ? Each.Part.Get() : nullptr;
+        if (!Part) continue;
+        if (Now < Each.SharpUntil) { ++Held; continue; }
+        const FVector To = Part->Bounds.Origin - Eye;
+        const float Far = To.Size();
+        if (Far < Nearest && FVector::DotProduct(To, Ahead) > Far * .5f - 60.f) { Nearest = Far; Next = &Each; }
+    }
+    if (!Next || Held >= 6) return;
+    Next->Part->PrestreamTextures(8.f, false);
+    Next->SharpUntil = Now + 7.;
+    NextSharp = Now;            // there may be another one beside him
+    ++Sharpened;
+}
+
 void UPalmSkin::Strip(USkeletalMeshComponent* Body)
 {
     UWorld* const World = Body ? Body->GetWorld() : nullptr;
@@ -467,8 +529,8 @@ FString UPalmSkin::Status() const
 {
     int32 There = 0, Ready = 0, Pieces = 0;
     for (const FPalmSkinBody& Each : Bodies) if (Each.Part.IsValid()) { ++There; Ready += Each.bDone; Pieces += Each.Pieces.Num(); }
-    return FString::Printf(TEXT("on=%d people=%d done=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d soaked=%.2f spent_ms=%.1f worst_ms=%.2f"),
-        bOn ? 1 : 0, There, Ready, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Soak, Spent, Worst);
+    return FString::Printf(TEXT("on=%d people=%d done=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f spent_ms=%.1f worst_ms=%.2f"),
+        bOn ? 1 : 0, There, Ready, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Spent, Worst);
 }
 
 void UPalmSkin::Tick(float DeltaSeconds)
@@ -493,7 +555,7 @@ void UPalmSkin::Tick(float DeltaSeconds)
     }
 
     const double From = FPlatformTime::Seconds();
-    static int32 Parts = 15;
+    static int32 Parts = 31;
     const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread();
     if (bWant != bOn || bOther)
     {
@@ -524,6 +586,8 @@ void UPalmSkin::Tick(float DeltaSeconds)
         Do(Each);
         if (!bBlack || FPlatformTime::Seconds() - From > .012) break;
     }
+
+    if (CVarPalmSkinSharp.GetValueOnGameThread()) Sharpen();
 
     // It takes a shower a quarter of a minute to get through to the skin, and a minute and a half to dry again.
     const FPalmCityState& City = PalmCity::Now(World);

@@ -545,6 +545,7 @@ void UPalmStreetStrings::Lights(float DeltaSeconds, double Now)
         Part->SetIntensity(0.f);
         Part->SetAttenuationRadius(1500.f);
         Part->SetSourceRadius(60.f);
+        Part->SetSpecularScale(.12f);           // all of it, and a white ball lay on the wet road under every arch, brighter than the arch
         Part->SetCastShadows(false);
         Part->MaxDrawDistance = 11000.f;
         Part->MaxDistanceFadeRange = 3000.f;

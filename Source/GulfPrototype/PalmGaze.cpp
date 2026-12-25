@@ -461,8 +461,9 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     }
     const float With = Each.Pitch < 0.f ? -Each.Pitch * .55f : -Each.Pitch * .30f;          // the upper lid lies on the ball and goes with it
     const float Bright = 1.f - PalmCity::Dark(this);
-    const float Glare = Bright * (Each.bFace && Each.bWoman ? .45f : 1.f);      // the women's lids lie lower already: with all of it they look sleepy
-    const float Rest = Each.bFace ? FMath::Clamp(With + .05f * Glare + FMath::Min(Face.Lid, 0.f), -.42f, .5f) : FMath::Clamp(With + .05f * Bright - (Each.At == EAt::Bang ? .12f : 0.f), -.11f, .5f);
+    const float Glare = Bright * (Each.bFace ? .35f : 1.f);         // with all of it, day after day in the sun, the whole town looked sleepy
+    const float Own = Each.bWoman ? -.07f : -.17f;                  // and the lids of the men were made half shut: one saw neither white nor light in their eyes
+    const float Rest = Each.bFace ? FMath::Clamp(With + Own + .05f * Glare + FMath::Min(Face.Lid, 0.f), -.42f, .5f) : FMath::Clamp(With + .05f * Bright - (Each.At == EAt::Bang ? .12f : 0.f), -.11f, .5f);
     Shut = FMath::Max(FMath::Lerp(FMath::Lerp(Rest, 1.f, FMath::Max(Face.Lid, 0.f)), 1.f, FMath::Clamp(Shut, 0.f, 1.f)), Each.Gone * .93f);
     const float Low = FMath::Clamp(.16f * Glare + (Each.At == EAt::Talk ? .14f : 0.f) + FMath::Max(0.f, -Each.Pitch) * .1f + Face.Low, 0.f, 1.f);
 

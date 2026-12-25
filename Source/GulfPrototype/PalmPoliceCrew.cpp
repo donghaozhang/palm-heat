@@ -36,6 +36,7 @@ constexpr double PassTop = 2200., PassSlews = 1150.;                            
 constexpr double SlewLong = 720., SlewLasts = 1.4, SlewHand = 45.;             // so far it slides then and so long, and the hand brake is off again when it has turned so many degrees: it comes to rest at seventy
 constexpr double PassLeast = 1000., PassLead = 1.95;                           // it comes to rest so far before him, and so many seconds of his running farther: as many as the two need to get out
 constexpr double SlewWaits = 1.7, SlewFar = 2600.;                            // somebody is on either side: so long it rolls on before him until that one is by, and no farther from him than this
+constexpr double PassWide = -240.;                                            // and no farther to the left of the middle of its lane than this when it goes past the truck: beyond that the others come
 constexpr double SlewWide = 440.;                                             // so far to the right of the middle of its lane its nose comes if it swings to that side: the kerb has to be farther
 constexpr float PassMotor = 900.f, PassBrake = 1300.f, PassGrip = 950.f;      // as the cars have that chase him while he drives
 constexpr float Opens = .28f, OnFeet = 1.15f;      // seconds after the hand is on the door
@@ -86,6 +87,19 @@ bool TruckBefore(const APalmVehicle& Car, const FVector& Here, const FVector& Fw
         if ((To | Fwd) > 0. && (To | Fwd) < 2000. && FMath::Abs(Side2D(Fwd, To)) < 300. && FMath::Abs(To.Z) < 300.) return true;
     }
     return false;
+}
+
+// The truck, if it is beside it or before it on the same side of the road.
+const APalmVehicle* TruckBy(const APalmVehicle& Car, const FVector& Here, const FVector& Way)
+{
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
+    {
+        const APalmVehicle* const W = Each.Get();
+        if (!W || W == &Car || W->IsHidden() || !FPalmPoliceNear::Swat(*W)) continue;
+        const FVector To = W->GetActorLocation() - Here;
+        if ((To | Way) > -750. && (To | Way) < 3000. && FMath::Abs(Side2D(Way, To)) < 700. && FMath::Abs(To.Z) < 300.) return W;
+    }
+    return nullptr;
 }
 
 // As far as they know he runs along the street, this way: so far ahead of the car, and so far to its right.
@@ -351,6 +365,12 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
             // He runs in the road: past him on the side where there is more room; and never over him.
             const double HisLine = Mine + Aside;
             Halt.Line = FMath::Abs(HisLine) >= 330. || Ahead < -300. ? 0. : HisLine > -190. ? HisLine - 330. : HisLine + 330.;
+            // The truck keeps to the kerb for it: past its side, then. In the middle of the lane it came up behind it, and unless nobody came the other way just then it stayed there until he was gone.
+            if (const APalmVehicle* const Truck = TruckBy(Car, Here, Halt.Way))
+            {
+                const double Its = Mine + Side2D(Halt.Way, Truck->GetActorLocation() - Here) - Half.Y - Truck->Hull->GetUnscaledBoxExtent().Y - 75.;
+                if (Its > PassWide) Halt.Line = FMath::Min(Halt.Line, Its);
+            }
             const double Room = Ahead - Half.X - 60.;
             const double Lets = Ahead > -Half.X && FMath::Abs(Aside) < Half.Y + 110. ? FMath::Sqrt(His * His + 2. * Slows * FMath::Max(0., Room - 400.)) : PassTop;
             // How fast it would go, and which car keeps it from that, ClipPathClear has noted already: if that one stands, Round goes past it. A wish noted here once more made it forget that car, and it stood

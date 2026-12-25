@@ -141,7 +141,8 @@ bool UPalmFarThrift::Look(FLeaf& Leaf, const FVector& Eye, bool bWind) const
     return true;
 }
 
-// The step is taken without giving them to the renderer anew: the form is chosen in every frame, and this is only its lower limit.
+// To the coarser form nothing is built anew: which form is drawn is chosen in every frame, and this is only its lower limit. The way back needs it: the renderer
+// goes by the limit it was given when it was given them, and a finer form than that ends the game (LODIndex >= MinLODLevel).
 void UPalmFarThrift::Dress(const FVector& Eye, double Lens, float Metres)
 {
     if (Metres <= 0.f && Coarse == 0) return;       // nobody to give anything back to
@@ -162,6 +163,7 @@ void UPalmFarThrift::Dress(const FVector& Eye, double Lens, float Metres)
             if (bWant == bOurs) return;
             if (bWant) Part->MinLodModel = 1;
             Part->bOverrideMinLod = bWant;
+            if (!bWant) Part->MarkRenderStateDirty();
         });
     }
 }

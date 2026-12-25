@@ -4,6 +4,8 @@
 #include "PalmSquad.h"
 #include "GulfCharacter.h"
 #include "PalmCityState.h"
+#include "PalmMap.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmPed.h"
 #include "PalmPoliceFire.h"
 #include "PalmRoster.h"
@@ -27,6 +29,34 @@ static_assert(UE_ARRAY_COUNT(HuntActs) == int32(EPalmHunt::Num), "One name for e
 
 FVector HuntFeet(const APalmPed& P) { return P.GetActorLocation() - FVector(0., 0., P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight()); }
 FVector HuntTurned(const FVector& Way, double Degrees) { return Way.RotateAngleAxis(Degrees, FVector::UpVector); }
+
+// A wall stands in his way and nobody has looked at the ground there: along it to the nearer one of its two ends, and round that.
+void HuntRound(const APalmPed& P, const FVector& To, TArray<FVector>& Out)
+{
+    const UWorld& World = *P.GetWorld();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmHuntRound), false, &P);
+    const FVector Here = HuntFeet(P), Up(0., 0., 97.), Ahead = (To - Here).GetSafeNormal2D();
+    FHitResult Hit;
+    const auto IsShut = [&](const FVector& From, const FVector& Way, double Long, float Radius)
+    {
+        return World.SweepSingleByObjectType(Hit, From + Up, From + Up + Way * Long, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(Radius, 50.f), Query);
+    };
+    FVector Into = Ahead;
+    if (IsShut(Here, Ahead, 200., 28.f) && !Hit.ImpactNormal.GetSafeNormal2D().IsNearlyZero()) Into = -Hit.ImpactNormal.GetSafeNormal2D();
+    const FVector From = Here - Into * 60., Left(-Into.Y, Into.X, 0.), Ways[] = {(Left | Ahead) < 0. ? -Left : Left, (Left | Ahead) < 0. ? Left : -Left};       // rather on than back
+    double Free[2];
+    for (int32 I = 0; I < 2; ++I) Free[I] = IsShut(From, Ways[I], 6000., 28.f) ? FMath::Max(Hit.Distance - 30., 0.) : 6000.;
+    Out.Reset();
+    for (double Off = 200.; Off < FMath::Max(Free[0], Free[1]); Off += 400.)
+        for (int32 I = 0; I < 2; ++I)
+            if (const FVector At = From + Ways[I] * Off; Off < Free[I] && !IsShut(At, Into, 900., 34.f))
+            {
+                Out.Append({At, At + Into * 600., To});
+                return;
+            }
+    const int32 Most = Free[0] >= Free[1] ? 0 : 1;
+    Out.Append({From + Ways[Most] * Free[Most], To});
+}
 }
 
 // The ground round the place where they lost him, in squares, as far as one can walk from there; and where in it somebody could be.
@@ -55,7 +85,7 @@ struct FPalmHunt
     FVector Last = FVector::ZeroVector, Lost = FVector::ZeroVector, Went = FVector::ForwardVector;     // his own place, the floor under it, and which way he went
     int32 Front = 0, Side = 0, Rays = 0, Hidden = 0;
     double Began = 0., Spent = 0.;
-    bool bGrown = false, bElsewhere = false;
+    bool bGrown = false, bElsewhere = false, bFarther = false;
 
     void Seed(const FVector& Floor)
     {
@@ -67,7 +97,14 @@ struct FPalmHunt
         Wave.Reset();
         Wave.Add(Count / 2);
         Front = Side = 0;
+        bGrown = bFarther = false;
+    }
+    /** One of them stands within the squares and knows no way from there: past the rim as well, then. For the ways only, there are places enough to look at. */
+    void Farther()
+    {
+        Front = Side = 0;
         bGrown = false;
+        bFarther = true;
     }
     static int32 Beside(int32 I, int32 D)
     {
@@ -88,6 +125,12 @@ struct FPalmHunt
         return X >= 0 && X < Wide && Y >= 0 && Y < Wide ? Y * Wide + X : INDEX_NONE;
     }
     bool IsIn(int32 I, double Height) const { return I != INDEX_NONE && Cells[I].bIn && FMath::Abs(Cells[I].At.Z - Height) < 130.; }
+    /** Under a car that has driven off there is nothing to look for. */
+    void Cars()
+    {
+        for (FHide& H : Hides)
+            if (const AActor* const Car = H.Car.Get(); Car && FVector::DistSquared2D(Car->GetActorLocation(), H.Into) > FMath::Square(150.)) { H.Car = nullptr; H.bDone = true; }
+    }
     /** The square he stands in, or the next one beside it. */
     int32 Near(const FVector& Feet) const
     {
@@ -181,6 +224,7 @@ struct FPalmHunt
         for (int32 D = 0; D < 4; ++D) if (!(C.Open & (1 << D))) { ++Shut; Into += Ways[D]; }
         const bool bBetween = Shut == 2 && Into.IsNearlyZero();
         if (Shut < 2 && (I % Wide + 2 * (I / Wide)) % 5 != 0) return;
+        if (Shut < 2 && PalmMap::Of(&World).bLanes && PalmBeachTraffic::OnCarriageway(C.At.X, C.At.Y)) return;        // nobody hides on the road, nor stands there to look round
         ++Rays;
         FHitResult Hit;
         const bool bHidden = World.LineTraceSingleByObjectType(Hit, Lost + FVector(0., 0., 155.), C.At + FVector(0., 0., 95.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmHuntHides), false));
@@ -207,7 +251,7 @@ struct FPalmHunt
         {
             const int32 I = Wave[Front], D = Side, N = Beside(I, D);
             if (N == INDEX_NONE) Cells[I].Open |= 1 << D;        // only the map ends here
-            else if (!(Cells[I].Asked & (1 << D)) && Cells[I].Far < Reaches)
+            else if (!(Cells[I].Asked & (1 << D)) && (bFarther || Cells[I].Far < Reaches))
             {
                 Cells[I].Asked |= 1 << D;
                 Cells[N].Asked |= 1 << Across(D);
@@ -216,15 +260,20 @@ struct FPalmHunt
             if (++Side < 4) continue;
             Side = 0;
             ++Front;
-            Judge(World, I);
+            if (!bFarther) Judge(World, I);
         }
         Spent += FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - From);
         if (Front < Wave.Num()) return;
         bGrown = true;
+        const double Now = World.GetTimeSeconds();
+        if (bFarther)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_HUNT ground farther squares=%d rays=%d ms=%.2f after=%.1f t=%.2f"), Wave.Num(), Rays, Spent, Now - Began, Now);
+            return;
+        }
         int32 Narrow = 0;                       // only now one knows how far it is to the walls
         for (FHide& H : Hides)
             if (const int32 I = CellAt(H.At); !H.Car.IsValid() && !H.bHeard && I != INDEX_NONE && Cells[I].bIn && Cells[I].Far < Reaches - 4. * Cell && IsNarrow(I)) { ++Narrow; H.Worth = FMath::Max(H.Worth, .7f); }
-        const double Now = World.GetTimeSeconds();
         UE_LOG(LogTemp, Display, TEXT("PALM_HUNT ground squares=%d hides=%d hidden=%d narrow=%d rays=%d ms=%.2f after=%.1f t=%.2f"), Wave.Num(), Hides.Num(), Hidden, Narrow, Rays, Spent, Now - Began, Now);
     }
 
@@ -255,11 +304,11 @@ struct FPalmHunt
         return true;
     }
     /** Nor anything between them that is smaller than the squares: a bin, a post, the end of some steps. From floor to floor. */
-    static bool IsFree(const UWorld& World, const FVector& From, const FVector& To)
+    static bool IsFree(const UWorld& World, const FVector& From, const FVector& To, float Radius = 30.f)
     {
         const FVector Up(0., 0., 97.);
         FHitResult Hit;
-        return !World.SweepSingleByObjectType(Hit, From + Up, To + Up, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(30.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmHuntStraight), false));
+        return !World.SweepSingleByObjectType(Hit, From + Up, To + Up, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(Radius, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmHuntStraight), false));
     }
     bool Route(const UWorld& World, const FVector& From, const FVector& To, TArray<FVector>& Out) const
     {
@@ -413,6 +462,7 @@ void UPalmSquad::Pairs(double Now)
 {
     if (Now < PairsAt) return;
     PairsAt = Now + .5;
+    Map->Cars();
     for (FMan& M : Men)
     {
         const FMan* const Its = M.Mate.IsValid() ? Find(*M.Mate) : nullptr;
@@ -469,7 +519,8 @@ void UPalmSquad::FindRoute(FMan& M, const FVector& To, double Now)
 {
     M.Leg = 0;
     M.RouteAt = Now;
-    if (!Map->Route(*GetWorld(), HuntFeet(*M.Ped), To, M.Route)) M.Route.Add(To);       // the ground is not known so far yet: straight on
+    M.bGuess = !Map->Route(*GetWorld(), HuntFeet(*M.Ped), To, M.Route);
+    if (M.bGuess) M.Route.Add(To);              // the ground is not known so far yet: straight on
 }
 
 // On along his way. What is left of it, or less than nothing: something is in it that the look at the ground did not find.
@@ -477,7 +528,11 @@ double UPalmSquad::Along(FMan& M, float Pace, double Now)
 {
     APalmPed& P = *M.Ped;
     const FVector Here = P.GetActorLocation();
-    while (M.Leg + 1 < M.Route.Num() && FVector::DistSquared2D(Here, M.Route[M.Leg]) < FMath::Square(90.)) ++M.Leg;
+    for (; M.Leg + 1 < M.Route.Num(); ++M.Leg)
+    {
+        const double Off = FVector::DistSquared2D(Here, M.Route[M.Leg]);
+        if (Off > FMath::Square(90.) || (Off > FMath::Square(40.) && !FPalmHunt::IsFree(*GetWorld(), HuntFeet(P), M.Route[M.Leg + 1], 34.f))) break;     // who cuts a corner too soon stands against it
+    }
     if (!M.Route.IsValidIndex(M.Leg)) return 0.;
     double Left = FVector::Dist2D(Here, M.Route[M.Leg]);
     for (int32 I = M.Leg + 1; I < M.Route.Num(); ++I) Left += FVector::Dist2D(M.Route[I - 1], M.Route[I]);
@@ -486,6 +541,19 @@ double UPalmSquad::Along(FMan& M, float Pace, double Now)
     if (FVector::DistSquared2D(Here, M.WentFrom) > FMath::Square(20.)) { M.WentFrom = Here; M.WentAt = Now; }
     else if (Now - M.WentAt > 1.2)
     {
+        if (const FVector Feet = HuntFeet(P); Map->Near(Feet) == INDEX_NONE)        // he comes from farther off than they know the ground
+        {
+            if (Map->bGrown && !Map->bFarther && Map->CellAt(Feet) != INDEX_NONE) Map->Farther();
+            const FVector To = M.Route.Last();
+            HuntRound(P, To, M.Route);
+            const double Long = FVector::Dist2D(Here, M.Route[0]) + (M.Route.Num() > 2 ? 600. : 0.);
+            M.Leg = 0;
+            M.WentAt = Now;
+            M.RouteAt = Now + Long / FMath::Max(Pace, 100.f);           // he is round it before anybody looks for his way anew
+            M.bGuess = true;
+            UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d round at=(%.0f,%.0f) by=%.0f t=%.2f"), P.GetRosterIndex(), Here.X, Here.Y, Long, Now);
+            return Left;
+        }
         UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d stuck at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), Here.X, Here.Y, M.Route[M.Leg].X, M.Route[M.Leg].Y, Now);
         M.WentAt = Now;
         return -1.;
@@ -517,7 +585,8 @@ void UPalmSquad::Onward(FMan& M, AGulfCharacter& Hero, float Calm, double Now)
     Begin(M, EPalmHunt::Go, 15., Now);
     FindRoute(M, Map->Hides[M.Hide].At, Now);
     M.Spot = Map->Hides[M.Hide].At;
-    Talk.Say(*M.Ped, Hero, Map->Hides[M.Hide].Car.IsValid() ? EPalmLine::Search : EPalmLine::Corner);
+    const bool bCar = Map->Hides[M.Hide].Car.IsValid();
+    if (bCar || M.Mate.IsValid()) Talk.Say(*M.Ped, Hero, bCar ? EPalmLine::Search : EPalmLine::Corner);     // whoever goes by himself has nobody to cover him
 }
 
 // Somebody who walks by and has not been asked yet.
@@ -758,8 +827,13 @@ void UPalmSquad::Hunt(FMan& M, AGulfCharacter& Hero, double Now)
         const double Off = FVector::Dist2D(Here, H.At);
         const bool bQuiet = Calm > HuntQuiet && !H.bHeard;
         M.bJogs = !bQuiet && Off > (M.bJogs ? 700. : 1000.);
+        if (M.bGuess && Now > M.RouteAt + 1.5) FindRoute(M, H.At, Now);         // by now they may know the ground there
         const double Left = Along(M, bQuiet ? 150.f : M.bJogs ? 345.f : H.bHeard ? 160.f : 190.f, Now);
-        if (Left < 0. || Gone > M.ActFor) { H.bDone = true; return Onward(M, Hero, Calm, Now); }
+        if (Left < 0. || Gone > M.ActFor)
+        {
+            H.bDone |= Map->Near(HuntFeet(P)) != INDEX_NONE;            // whoever is not even near it yet says nothing about the place
+            return Onward(M, Hero, Calm, Now);
+        }
         if (Left < (H.Car.IsValid() || M.Leg + 1 < M.Route.Num() ? 90. : 230.)) return Begin(M, H.Car.IsValid() ? EPalmHunt::Under : EPalmHunt::Check, H.Car.IsValid() ? 2.4 : FMath::FRandRange(1.2, 1.9), Now);
         if (Off < 620.) M.LooksAt = H.Into;
         else

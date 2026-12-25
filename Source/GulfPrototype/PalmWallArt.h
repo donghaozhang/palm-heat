@@ -21,12 +21,15 @@ enum class EPalmWall : uint8
     Blank,      // the back of the paper
     Shade,      // what the edge of a sheet throws on the wall: dark above, nothing below
     Tape,
+    Coat,       // the wall itself as somebody painted it once, eight metres long; its ends meet
+    Crack,
+    Buff,       // a name that was rolled over
     Count
 };
 
 namespace PalmWallArt
 {
-constexpr int32 Side = 4096;
+constexpr int32 Side = 4096, Tall = 8192;       // the picture, across and down
 
 int32 Num(EPalmWall Kind);
 /** Where it is on the picture, without the free strip round it. */

@@ -228,6 +228,8 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                 }
             }
             Put(*Piece, Slot, Worn->Now);
+            // The shadow of a wheel that turns is seen by nobody: that of a car that waits at a light stays as it is, and is not drawn again in every frame. The engine reads this together with the new skin.
+            if (Kind == IsDash) Piece->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
             ++Counts[Kind == IsLamp ? 0 : Kind == IsPane ? 1 : 2];
             bNew = true;
         }
@@ -279,6 +281,7 @@ void UPalmCarCloseUp::TakeOff(FPalmCloseCar& Each, uint8 What)
             Worn.Was = Own;
         }
         Put(*Piece, Worn.Slot, Worn.Was);
+        if (Worn.What == IsDash) Piece->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Auto;
         Changed.AddUnique(Piece);
     }
     for (UStaticMeshComponent* const Piece : Changed) Draw(*Piece);
@@ -388,12 +391,7 @@ void UPalmCarCloseUp::Drive(FPalmCloseCar& Each, const FPalmCarLook& Look, float
     if (bTurns != Each.bTurns)
     {
         Each.bTurns = bTurns;
-        if (!Look.bDented)          // a car with dents has it on for good
-        {
-            // The shadow of a wheel that turns is seen by nobody: that of a car that waits at a light stays as it is, and is not drawn again in every frame.
-            Body->ShadowCacheInvalidationBehavior = bTurns ? EShadowCacheInvalidationBehavior::Rigid : EShadowCacheInvalidationBehavior::Auto;
-            Body->SetEvaluateWorldPositionOffset(bTurns);
-        }
+        if (!Look.bDented) Body->SetEvaluateWorldPositionOffset(bTurns);        // a car with dents has it on for good
     }
     const auto Write = [Dash](FName Name, float& Shown, float Value, float Step)
     {

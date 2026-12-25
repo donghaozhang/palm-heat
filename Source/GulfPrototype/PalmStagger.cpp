@@ -90,7 +90,7 @@ struct UPalmStaggerWorld::FOne
     EPalmLies Lies = EPalmLies::Back;
     FTransform Stage;                       // the floor of the fall, in the world: at his feet, along the way he falls
     TArray<FTransform> Was;                 // how he stood or lay before, in the world
-    float T = 0.f, Joins = .16f, Fades = 0.f, Shown = 0.f, Deep = 0.f;
+    float T = 0.f, Joins = .16f, Fades = 0.f, Deep = 0.f;
     FVector Drift = FVector::ZeroVector;    // still to go along with the blow, cm
     double DownAt = 0.;
 };
@@ -325,7 +325,7 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     // Who runs under the player's own hand is not to be thrown about at every bullet.
     const bool bRuns = Who.GetVelocity().SizeSquared2D() > FMath::Square(60.f);
     Blow.Slide = float(Carries * Blow.Power * (Hero && bRuns ? .35 : 1.) * (Blow.Part == FPalmStaggerBlow::Leg ? .7 : 1.));
-    const float Costs = Kind == EPalmHurt::Punch ? .24f : Kind == EPalmHurt::Shot ? .10f : .45f;
+    const float Costs = Kind == EPalmHurt::Punch ? .28f : Kind == EPalmHurt::Shot ? .10f : .45f;
     One->Reel.Shaky = FMath::Min(1.f, One->Reel.Shaky + Costs * float(FMath::Clamp(Speed / 120., .4, 2.)));
     if (One->bTold)
     {
@@ -387,7 +387,7 @@ bool UPalmStaggerWorld::Down(ACharacter& Who, FOne& One, const FVector& Way, flo
     One.Was = Mesh->GetComponentSpaceTransforms();
     for (FTransform& Bone : One.Was) Bone = Bone * Component;
     One.bDown = true; One.bThud = One.bUp = false;
-    One.T = One.Fades = One.Deep = 0.f; One.Shown = 0.f; One.Joins = .16f;
+    One.T = One.Fades = One.Deep = 0.f; One.Joins = .16f + .0022f * float(FMath::Abs(Beside));      // the further he has to turn
     One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
     One.DownAt = GetWorld()->GetTimeSeconds();
     One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.95f : FMath::FRandRange(.92f, 1.1f));
@@ -418,7 +418,7 @@ bool UPalmStaggerWorld::GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bF
     One->Stage = FTransform(Turned, FVector(Hips.X - Off.X, Hips.Y - Off.Y, Component.GetLocation().Z));
     One->Was = MoveTemp(Lay);
     One->bDown = true; One->bUp = false; One->bThud = true;
-    One->T = One->Fades = One->Deep = 0.f; One->Shown = 0.f; One->Joins = .5f;
+    One->T = One->Fades = One->Deep = 0.f; One->Joins = .5f;
     One->Drift = One->Carry = FVector::ZeroVector;
     One->DownAt = GetWorld()->GetTimeSeconds();
     One->bTold = true;

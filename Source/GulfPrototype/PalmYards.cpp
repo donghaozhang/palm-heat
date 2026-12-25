@@ -66,7 +66,7 @@ struct UPalmYards::FStock
         FPalmYardPlan Plan;
         TArray<FPalmYardCast> Large, Fine;
         FPalmYardCast Pool;
-        TArray<FPalmYardCast::FSolid> Solids;
+        TMap<int32, TArray<FPalmYardCast::FSolid>> Solids;          // by the large piece they go along with
     };
     TArray<FPalmYardLot> Lots;
     TArray<FMade> Made;             // by lot; each is written by one job
@@ -78,12 +78,20 @@ struct UPalmYards::FStock
         FMade& Is = Made[I];
         const double Hand = Lots[I].Hand;
         Is.Plan.Make(Lots[I]);
+        // Whoever feels for the ground anywhere near a body has to try each of its boxes, so every yard has a body of its own.
+        const auto Stop = [&Is, Hand](int32 With, TConstArrayView<FPalmYardPlan::FSolid> Those)
+        {
+            if (!Is.Large.IsValidIndex(With)) return;
+            for (const FPalmYardPlan::FSolid& S : Those) Is.Solids.FindOrAdd(With).Add({FVector(Hand * S.Middle.X, S.Middle.Y, S.Middle.Z), S.Half, Hand * S.Yaw});
+        };
         for (const FPalmYardPlan::FPart& Part : Is.Plan.Parts)
         {
+            const int32 First = Is.Large.Num();
             Is.Large.Append(FPalmYardCast::Pieces(Part.Large, bSquares, AtOnce));
             Is.Fine.Append(FPalmYardCast::Pieces(Part.Fine, bSquares, AtOnce));
+            Stop(First, Part.Solids);
         }
-        for (const FPalmYardPlan::FSolid& S : Is.Plan.Solids) Is.Solids.Add({FVector(Hand * S.Middle.X, S.Middle.Y, S.Middle.Z), S.Half, Hand * S.Yaw});
+        Stop(0, Is.Plan.Solids);
         if (Is.Plan.bPool)
         {
             // Round its own middle, for the paint knows its outline from there.
@@ -419,15 +427,18 @@ bool UPalmYards::Raise()
     PalmCity::Did(TEXT("yard piece"));
     if (Now == 0)
     {
-        // What bodies bump into goes along with the first piece.
         if (Made.Large.Num() == 0) { ++Lot; Next = 0; return false; }
-        Put(Made.Large[0].Mesh(this, Skin, Made.Solids), At, 0.f, true, true);
-        Tris += Made.Large[0].Tris;
         Yards += Made.Plan.Yards;
-        return false;
     }
     int32 I = Now;
-    if (I < Made.Large.Num()) { Put(Made.Large[I].Mesh(this, Skin), At, 0.f, true); Tris += Made.Large[I].Tris; return false; }
+    if (I < Made.Large.Num())
+    {
+        // What bodies bump into goes along with the first piece of a yard.
+        const TArray<FPalmYardCast::FSolid>* const Stops = Made.Solids.Find(I);
+        Put(Made.Large[I].Mesh(this, Skin, Stops ? TConstArrayView<FPalmYardCast::FSolid>(*Stops) : TConstArrayView<FPalmYardCast::FSolid>()), At, 0.f, true, Stops != nullptr);
+        Tris += Made.Large[I].Tris;
+        return false;
+    }
     I -= Made.Large.Num();
     if (I < Made.Fine.Num()) { Put(Made.Fine[I].Mesh(this, Skin), At, FineFar, false); Tris += Made.Fine[I].Tris; return false; }
     I -= Made.Fine.Num();

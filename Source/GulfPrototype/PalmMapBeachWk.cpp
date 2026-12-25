@@ -15,14 +15,17 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/LightComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/AssetManager.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/StreamableManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
@@ -1004,8 +1007,23 @@ void Follow(UWorld* World)
 
 // So many people belong into the picture. While there are fewer, one of those nobody sees is put down just outside its edge, where a way leads into it, or behind a corner within it, and
 // walks on: he is seen to come and never to appear. Before a camera that moves he stands where it will be looking in a moment. Who leads others brings them along, see UPalmLife::Walk.
-struct FWalkCue { double Next = 0., At = -1., Word = 0.; FVector Eye = FVector::ZeroVector; int32 Sent = 0, All = 0; };
+struct FWalkCue { double Next = 0., At = -1., Word = 0.; FVector Eye = FVector::ZeroVector; int32 Sent = 0, All = 0; TWeakObjectPtr<const ULightComponent> Sun; };
 FWalkCue GWalkCue;
+
+// From his feet to where the shadow of his head falls. Zero without a sun.
+FVector ShadowBy(const UWorld* World)
+{
+    if (PalmCity::Dark(World) > .5f || PalmCity::Now(World).Rain > .3f) return FVector::ZeroVector;
+    const auto Shines = [](const ULightComponent* Its) { return Its && Its->IsVisible() && Its->Intensity > .05f && Its->GetOwner() && !Its->GetOwner()->IsHidden(); };
+    if (!Shines(GWalkCue.Sun.Get()))
+    {
+        GWalkCue.Sun = nullptr;
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            if (const ULightComponent* const Its = It->GetLightComponent(); Shines(Its) && (!GWalkCue.Sun.IsValid() || Its->Intensity > GWalkCue.Sun->Intensity)) GWalkCue.Sun = Its;
+    }
+    const FVector Falls = GWalkCue.Sun.IsValid() ? GWalkCue.Sun->GetForwardVector() : FVector::UpVector;
+    return Falls.Z > -.04 ? FVector::ZeroVector : FVector(Falls.X, Falls.Y, 0.) * (176. / -Falls.Z);
+}
 
 bool SendIn(UWorld* World, const APlayerController& PC, const FVector& Him, const FVector& Eye, const FVector& Ahead, const FVector& Goes, double Half, double Zoom, double Now)
 {
@@ -1087,12 +1105,23 @@ bool SendIn(UWorld* World, const APlayerController& PC, const FVector& Him, cons
     const auto Most = [](const FBeat& B) { return FMath::Clamp(int32(B.Extent / 420.f), 1, 4); };
     APalmPed& Ped = *Who->Ped;
     const double Apart = FVector::DistSquared2D(Eye, Him) < FMath::Square(1500.) && !PalmCity::Now(World).bFilmed ? 900. : 650.;
+    const FVector Shade = ShadowBy(World);
+    // His shadow would be there all at once, though he himself is not to be seen yet.
+    const auto IsBetrayed = [&](const FVector& Place)
+    {
+        if (Shade.IsZero()) return false;
+        bool bFalls = false;
+        for (const double T : {.35, .65, 1.})
+            if (const FVector On = Place + Shade * T - FVector(0., 0., 84.); FVector::DistSquared2D(On, Eye) < FMath::Square(4500.) && Turned(Eye, On) > FMath::Cos(Half + .02)) bFalls |= IsOpen(World, Eye, On);
+        const FVector Heart = Place + FVector(0., 0., 50.);
+        return bFalls && IsOpen(World, Heart, Heart + (FVector(0., 0., 176.) - Shade).GetSafeNormal() * 20000.);
+    };
     const auto Put = [&](const FBeat& B, double U, float Way, const FWayIn* Edge)
     {
         const FVector Right(-B.Dir.Y, B.Dir.X, 0.), Off = Right * (FMath::Min(B.Half, 35.f) * (FMath::RandBool() ? 1. : -1.));
         const FVector Middle = PalmAction::Floor(World, B.P + Off, 94.f, &Ped), Place = PalmAction::Floor(World, B.P + B.Dir * U + Off, 94.f, &Ped);
         if (FMath::Abs(Middle.Z - 94. - B.P.Z) > 60. || FMath::Abs(Place.Z - Middle.Z) > 60. || FVector::DistSquared2D(Place, Him) < FMath::Square(Apart)) return false;
-        if (Sees(&PC, Place) || (Edge && !IsOpen(World, Edge->Lens, Edge->Seen + FVector(0., 0., 160.)))) return false;
+        if (Sees(&PC, Place) || (Edge && !IsOpen(World, Edge->Lens, Edge->Seen + FVector(0., 0., 160.))) || IsBetrayed(Place)) return false;
         if (World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkCue), false, &Ped))) return false;
         if (bNight && Who->Kind == Sand) Who->bOffSand = true;
         Who->Home = Middle;

@@ -292,7 +292,7 @@ void UPalmDirector::Listen(const APlayerController& PC, bool bBySelf)
         if (!bFree || ((bDue || bMoment || Clock < LastMoment + 12.) && !bGreater)) return;
         const double Away = FVector::Dist2D(E.Where, Pawn->GetActorLocation());
         Reacts(E, Pawn->GetActorLocation());
-        if (E.Kind == EPalmEvent::Blast ? Away < 700. || Away > 6000. : E.Kind == EPalmEvent::Crash ? Quick < 1530. || !OnWheels(Pawn) : bHouse ? Away > 10000. : E.Kind != EPalmEvent::Down) return;
+        if (E.Kind == EPalmEvent::Blast ? Away < 700. || Away > 6000. : E.Kind == EPalmEvent::Crash ? Quick < (Twin.IsValid() ? 850. : 1530.) || !OnWheels(Pawn) : bHouse ? Away > 10000. : E.Kind != EPalmEvent::Down) return;
         if (!bBySelf && May < 2 && !Twin.IsValid())
         {
             if (bRides || (bIdle && bFilms)) return;            // his hands are on the wheel, though the film camera has the picture; or he gets his own view back in this very frame
@@ -504,6 +504,7 @@ bool UPalmDirector::CutTo(APlayerController& PC)
 {
     FRig Fresh;                             // the picture that runs goes on if this one is over before it has begun
     Fresh.Begin(Plan.Chosen, Him);
+    if (bFilms) Fresh.After(Rig);
     if (PalmCut::IsOn() && !Only.IsValid()) Fresh.Cuts();
     FVector At = FVector::ZeroVector;
     FRotator Way = FRotator::ZeroRotator;

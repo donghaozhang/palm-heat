@@ -7,13 +7,15 @@
 class ULevel;
 class UStaticMeshComponent;
 
-// What stands far away may cost less as long as nobody sees that it does. Each of the three has its own switch, 0 is as before; palm.Far.Thrift 0 puts all back.
+// What stands far away may cost less as long as nobody sees that it does. Each of the four has its own switch, 0 is as before; palm.Far.Thrift 0 puts all back.
 //
 //   People  Whoever is farther away than so many metres wears a form one step coarser. UPalmLife gives those beyond 38 m a coarser one still; it stays.
 //   Shade   Every leaf that sways makes the shadow it throws be drawn anew in every frame: 1.1 ms, by the sun as by the moon. Now only the palms next to the
 //           camera do that. The others sway, and throw the shadow of a palm that stands still: where one can compare the two, they still move together.
 //   Wind    Beyond some distance the palms and hedges stand still (UPalmMapBeachPalms), but the engine went on drawing them the way it draws what moves, with
 //           the place of every leaf now and a frame ago. What stands still as a whole is now told to it as something that stands.
+//   Steps   Palms, hedges and cars go over to their coarser forms at two thirds of the usual distance: .5 ms. Leaves fade from one form to the next; a car
+//           does not, but its second form, now taken 12 m away, still has more triangles there than the picture has points.
 UCLASS()
 class GULFPROTOTYPE_API UPalmFarThrift : public UTickableWorldSubsystem
 {
@@ -48,7 +50,8 @@ private:
     TArray<FLeaf> Leaves;
     TArray<TWeakObjectPtr<ULevel>> Fresh;
     FDelegateHandle Added;
-    FVector3f Asked = FVector3f(-1.f);      // the three switches, as they were a frame ago
+    FVector3f Asked = FVector3f(-1.f);      // people, shade and wind, as they were a frame ago
+    float AskedSteps = -1.f;
     int32 Next = 0, Hurry = 0, Redraw = 0, People = 0, Coarse = 0;
     float Settle = 1.f, NextDress = 0.f, NextWord = 3.f;
     bool bShadows = false;

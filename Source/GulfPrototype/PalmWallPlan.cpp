@@ -432,6 +432,17 @@ struct FHand
     /** How high the ground is there; false where nobody knows. */
     bool Under(float R, float Out, float& Up) const
     {
+        if (const FPalmWallField& Field = On.Field; Field.High.Num())
+        {
+            const float X = (R - Field.R0) / Field.Stride, Y = (Out - Field.Out0) / Field.Stride;
+            const int32 Nth = FMath::FloorToInt32(X), Line = FMath::FloorToInt32(Y);
+            if (Nth < 0 || Line < 0 || Nth + 1 >= Field.Across || Line + 1 >= Field.Deep) return false;
+            const float* const Here = &Field.High[Line * Field.Across + Nth];
+            const float* const Next = Here + Field.Across;
+            if (FMath::Min(FMath::Min(Here[0], Here[1]), FMath::Min(Next[0], Next[1])) <= FPalmWallStretch::Nowhere) return false;
+            Up = FMath::Lerp(FMath::Lerp(Here[0], Here[1], X - Nth), FMath::Lerp(Next[0], Next[1], X - Nth), Y - Line) + Lift;
+            return true;
+        }
         constexpr int32 Rows = FPalmWallStretch::Rows;
         const int32 Many = On.Ground.Num(), Steps = Many - 1;
         if (Steps < 1 || R < -.01f || R > On.Long + .01f) return false;
@@ -488,21 +499,23 @@ struct FHand
             R = End;
         }
     }
-    bool Drop(int32 Which, float R, float Out, float Scale, float Turn)
+    bool Drop(int32 Which, float R, float Out, float Scale, float Turn, float Longer = 1.f)
     {
-        const FVector2f Half = PalmWallArt::Size(EPalmWall::Litter, Which) * Scale * .5f;
+        const FVector2f Its = PalmWallArt::Size(EPalmWall::Litter, Which) * Scale * .5f, Half(Its.X * Longer, Its.Y);
         const FSheet Of = Sheet(EPalmWall::Litter, Which, FVector2f(R, -Out), Half, Turn);
         if (Out < FPalmWallStretch::Reach) for (const FVector2f& Door : On.Doors) if (R + Half.X > Door.X && R - Half.X < Door.Y) return false;
         FVector3f P[4];
         for (int32 K = 0; K < 4; ++K)
         {
             // Seen from above the wall is at the top of the sheet.
-            const FVector3f Its = At(Of, K == 1 || K == 2 ? 1.f : 0.f, K > 1 ? 1.f : 0.f);
+            const FVector3f There = At(Of, K == 1 || K == 2 ? 1.f : 0.f, K > 1 ? 1.f : 0.f);
             float Up = 0.f;
-            if (-Its.Y < .3f || !Under(Its.X, -Its.Y, Up)) return false;
-            P[K] = FVector3f(Its.X, Up, -Its.Y);
+            if ((-There.Y < .3f && On.Field.High.IsEmpty()) || !Under(There.X, -There.Y, Up)) return false;
+            P[K] = FVector3f(There.X, Up, -There.Y);
         }
-        Quad(Is.Flat, P[0], P[1], P[2], P[3], Uv(Of, 0.f, 0.f), Uv(Of, 1.f, 0.f), Uv(Of, 1.f, 1.f), Uv(Of, 0.f, 1.f));
+        // There is one picture of a stain. Every second one shows it the other way round.
+        const float Left = Which == 0 && (FMath::FloorToInt32(R) & 1) ? 1.f : 0.f, Right = 1.f - Left;
+        Quad(Is.Flat, P[0], P[1], P[2], P[3], Uv(Of, Left, 0.f), Uv(Of, Right, 0.f), Uv(Of, Right, 1.f), Uv(Of, Left, 1.f));
         ++Is.Litter;
         return true;
     }
@@ -536,7 +549,7 @@ struct FHand
                 for (float R = Each.R0 + 50.f; R < Each.R1 - 40.f; R += Own.FRandRange(120.f, 260.f))
                     if (Own.FRand() < .7f) Drop(4 + Own.RandHelper(2), R, 40.f, 1.f, 0.f);
         // And what people let fall: spilt drinks and gum anywhere, light things where the wind stops.
-        static const int32 Sorts[] = {6, 2, 0, 7, 3, 2, 6, 1, 7, 2, 6, 0, 3, 1};
+        static const int32 Sorts[] = {6, 2, 0, 7, 3, 2, 6, 0, 7, 2, 6, 0, 3, 0};
         int32 K = Own.RandHelper(UE_ARRAY_COUNT(Sorts));
         for (float R = Own.FRandRange(80.f, 500.f); R < On.Long - 60.f; R += Own.FRandRange(190.f, 760.f) / FMath::Max(.45f, On.Dirt))
         {
@@ -551,7 +564,7 @@ struct FHand
             for (float R = Own.FRandRange(120.f, 900.f); R < On.Long - 90.f; R += Own.FRandRange(500.f, 1500.f))
                 Drop(3, R, Own.FRandRange(71.f, 81.f), Own.FRandRange(1.1f, 1.35f), Own.FRandRange(-.3f, .3f));
         // Farther out they walk: gum trodden flat and what was spilt there stay for years, and the rest until the next wind.
-        static const int32 Trodden[] = {2, 0, 2, 1, 6, 2, 0, 2, 1, 3, 2, 0, 2, 1, 2};
+        static const int32 Trodden[] = {2, 0, 2, 0, 6, 2, 0, 2, 0, 3, 2, 0, 2, 0, 2};
         if (On.Walk.Num())
             for (float Out = FPalmWallStretch::Reach + 50.f; Out < FPalmWallStretch::Reach + FPalmWallStretch::Rows * FPalmWallStretch::Stride - 50.f; Out += 105.f)
                 for (float R = Own.FRandRange(60.f, 400.f); R < On.Long - 60.f; R += Own.FRandRange(130.f, 520.f) / FMath::Max(.5f, On.Dirt))
@@ -559,6 +572,43 @@ struct FHand
                     const int32 Which = Trodden[Own.RandHelper(UE_ARRAY_COUNT(Trodden))];
                     Drop(Which, R, Out + Own.FRandRange(-45.f, 45.f), Which < 2 ? Own.FRandRange(.9f, 1.9f) : Which == 2 ? Own.FRandRange(.9f, 1.5f) : Own.FRandRange(.8f, 1.2f), Own.FRandRange(-3.1f, 3.1f));
                 }
+    }
+
+    /** No wall is near, and people walk there all day: gum and spilt drinks, a few leaves, and next to the beach what the wind carries over from it. */
+    void Strew()
+    {
+        const FPalmWallField& Field = On.Field;
+        const FRandomStream Own(On.Seed ^ 0x3c6ef372);
+        // One place in each square or none; the outermost squares are those of the next piece as well.
+        struct FThing { int32 Which; float R, Out, Scale, Turn; };
+        TArray<FThing> Light;
+        static const int32 Sorts[] = {2, 0, 2, 6, 2, 0, 2, 3, 2, 6, 0, 2, 7};
+        for (int32 Line = 1; Line + 2 < Field.Deep; ++Line)
+            for (int32 Nth = 1; Nth + 2 < Field.Across; ++Nth)
+            {
+                const float R = Field.R0 + (Nth + Own.FRand()) * Field.Stride, Out = Field.Out0 + (Line + Own.FRand()) * Field.Stride;
+                if (Own.FRand() > .6f * On.Dirt) continue;
+                const int32 Which = Sorts[Own.RandHelper(UE_ARRAY_COUNT(Sorts))];
+                // Where the rain has stood for a while the stain is as wide as a car.
+                const float Scale = Which > 0 ? Own.FRandRange(.85f, 1.35f) : Own.FRand() < .22f ? Own.FRandRange(2.2f, 3.4f) : Own.FRandRange(.9f, 1.9f);
+                const FThing Its{Which, R, Out, Scale, Own.FRandRange(-3.1f, 3.1f)};
+                if (Which > 2) Light.Add(Its); else Drop(Its.Which, Its.R, Its.Out, Its.Scale, Its.Turn);
+            }
+        // Over the stains the sand, in tongues that all lie the same way: in from the sea and a little along the street.
+        const float Wind = .22f + .16f * FMath::Sin(On.Along * .0007f);
+        for (int32 Many = FMath::RoundToInt32((Field.Across - 3) * (Field.Deep - 3) * .05f * Field.Sand); Many > 0; --Many)
+        {
+            const float R = Field.R0 + Own.FRandRange(1.f, Field.Across - 2.f) * Field.Stride, Out = Field.Out0 + Own.FRandRange(1.f, Field.Deep - 2.f) * Field.Stride;
+            // One lies across the end of the next.
+            for (int32 K = Own.RandRange(2, 5); K > 0; --K)
+            {
+                const float Turn = UE_HALF_PI + Wind + Own.FRandRange(-.07f, .07f) + (Own.FRand() < .5f ? UE_PI : 0.f), Along = Own.FRandRange(-190.f, 190.f), Aside = Own.FRandRange(-85.f, 85.f);
+                for (float Scale = Own.FRandRange(1.1f, 2.2f); Scale > .7f; Scale *= .75f)
+                    if (Drop(1, R + Along * FMath::Cos(Turn) - Aside * FMath::Sin(Turn), Out - Along * FMath::Sin(Turn) - Aside * FMath::Cos(Turn), Scale, Turn, Own.FRandRange(1.5f, 2.4f))) break;
+            }
+        }
+        // And what is light lies on top.
+        for (const FThing& Each : Light) Drop(Each.Which, Each.R, Each.Out, Each.Scale, Each.Turn);
     }
 
     // ---- what stands together; each gives back how much of the wall it took
@@ -764,9 +814,14 @@ struct FHand
 FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
 {
     FPalmWallPlan Is;
-    if (On.Long < 60.f || On.High < 60.f) return Is;
     FHand H{On, Is, FRandomStream(On.Seed)};
     FRandomStream& Rng = H.Rng;
+    if (On.Field.High.Num())
+    {
+        H.Strew();
+        return Is;
+    }
+    if (On.Long < 60.f || On.High < 60.f) return Is;
     if (On.Slats.Num() > 1)
     {
         if (On.Paint > 0.f) H.Shutter();

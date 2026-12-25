@@ -110,7 +110,7 @@ struct FPalmChase
         double Nerve = .5;              // 0 to 1: who drives it
 
         // What comes out.
-        double Wheel = 0., Pace = 0.;
+        double Wheel = 0., Pace = 0., Bend = 0.;       // Bend: how its way curves from here on, 1/cm, to the right
         bool bHand = false;
 
         // What it is about.

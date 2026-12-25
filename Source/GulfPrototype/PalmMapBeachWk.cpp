@@ -548,7 +548,7 @@ const TArray<FBeat>& Beats()
 // free over fifteen metres and more becomes a way like those of the table. Twice everywhere, and then once a minute where he is, for the lamps and shops of those streets are put up while he plays.
 
 constexpr double kMoreStep = 200., kMoreHalf = 75., kMoreShort = 1500.;
-constexpr double kMoreOut[] = {955., 865., 1040., 780.};       // from the middle of the lane, the usual place first
+constexpr double kMoreOut[] = {865., 780., 955., 910.};        // from the middle of the lane: first where neither the trees nor the fronts of the shops are, for not every house has walls that stop a box
 constexpr int32 kMoreEach = 4;                  // so many ways for one lane, and so many places in the list, used or not: who has a number keeps it
 TArray<FWalkStrip> GMore;
 TArray<FBeat> GMoreBeats;
@@ -599,7 +599,7 @@ void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
                 if (S.Half <= 0.f) continue;
                 ++Ways;
                 Long += FVector2D::Distance(FVector2D(S.X0, S.Y0), FVector2D(S.X1, S.Y1));
-                GMoreBeats.Append(Cut(S, 4500.));
+                GMoreBeats.Append(Cut(S, 3000.));        // there are fewer pavements than by the sea, so more people on each
             }
             if (!bAgain) UE_LOG(LogTemp, Display, TEXT("PALM_WALK west round=%d streets_without_ways=%d ways=%d metres=%.0f t=%.1f"), GMeasure.Round + 1, GMeasure.Streets, Ways, Long / 100., Now);
             const int32 Done = FMath::Min(2, GMeasure.Round + 1);

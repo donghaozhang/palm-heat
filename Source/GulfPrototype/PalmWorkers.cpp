@@ -10,10 +10,10 @@
 // They are started again, more of them, as soon as the engine has started its own: there is no work for them yet, so nothing can be waiting for them.
 // -PalmWorkers=4 -PalmWorkersKeen=0 leaves it as the engine does it. palm.Workers tries another number while the game runs, to compare them in one place.
 //
-// The engine asks for them at 30 on a Mac, a step below what any program gets (31), and the system lowers whoever works hard: at work they stood between 9
-// and 15, the thread of the picture at 27 where it had asked for 47. So anything else that was busy, a browser or a download, came first, and the picture
-// waited. Measured with a small program that hands out the same work sixty times a second, on this machine while others kept it busy: 96 of 1,800 frames
-// took more than 8 ms where 5 are usual, the longest 67. With the workers at 37 none did, the longest 7. palm.Workers.Keen 0 is as before.
+// The engine asks for them at 30 on a Mac, one step below what every ordinary program gets (31). So whatever else was busy, a browser or a download, came
+// first, and the picture waited for its workers. Measured on an M4 Pro with a small program that hands out the same work sixty times a second, while others
+// computed at 31: 5.4 ms a frame when nobody did; with four of them 6.5, the longest 17; with ten of them 13, the longest 41. At 37 it was 5.4 in all three.
+// The threads of the game, of the picture and of the graphics card ask for 45 and more, they are not in it. palm.Workers.Keen 0 is as before.
 // A run in fixed steps is a film being made: nobody waits for its frames, and it leaves the machine to the others.
 
 #include "Async/Fundamental/Scheduler.h"
@@ -26,8 +26,6 @@
 #include "RenderingThread.h"
 
 #if PLATFORM_MAC
-#include <mach/mach.h>
-#include <pthread.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -54,33 +52,6 @@ bool Keen()
     return bMac && !bFilm && KeenWanted != 0;
 }
 
-/** Whoever a frame waits for keeps the priority it was given; or, not held, is lowered while it works, as the system does with every thread. */
-void Hold(bool bHeld)
-{
-#if PLATFORM_MAC
-    thread_act_array_t All = nullptr;
-    mach_msg_type_number_t Count = 0;
-    if (task_threads(mach_task_self(), &All, &Count) != KERN_SUCCESS) return;
-    int32 Workers = 0, Picture = 0;
-    for (mach_msg_type_number_t I = 0; I < Count; ++I)
-    {
-        char Name[64] = {};
-        if (pthread_t Thread = pthread_from_mach_thread_np(All[I]); Thread && pthread_getname_np(Thread, Name, sizeof(Name)) == 0)
-        {
-            const FString Is(ANSI_TO_TCHAR(Name));
-            const bool bWorker = Is.StartsWith(TEXT("Foreground Worker")) || Is.StartsWith(TEXT("Background Worker"));
-            sched_param Now = {};
-            int Policy = 0;
-            if ((bWorker || Is.StartsWith(TEXT("RenderThread")) || Is == TEXT("RHIThread")) && pthread_getschedparam(Thread, &Policy, &Now) == 0
-                && pthread_setschedparam(Thread, bHeld ? SCHED_RR : SCHED_OTHER, &Now) == 0) ++(bWorker ? Workers : Picture);
-        }
-        mach_port_deallocate(mach_task_self(), All[I]);
-    }
-    vm_deallocate(mach_task_self(), vm_address_t(All), Count * sizeof(thread_act_t));
-    UE_LOG(LogTemp, Display, TEXT("PALM_WORKERS keen=%d workers=%d picture=%d (threads that %s the priority they were given)"), bHeld ? 1 : 0, Workers, Picture, bHeld ? TEXT("keep") : TEXT("may lose"));
-#endif
-}
-
 /** On the game thread only. */
 void Start(int32 Wanted, const TCHAR* Why)
 {
@@ -90,16 +61,15 @@ void Start(int32 Wanted, const TCHAR* Why)
     constexpr int32 Front = 2;                  // these take only what a frame waits for, the others take everything. The engine divides them like this too
     bKeen = Keen();
     Scheduler.RestartWorkers(Front, Count - Front, FThread::NonForkable, bKeen ? TPri_AboveNormal : FPlatformAffinity::GetTaskThreadPriority(), FPlatformAffinity::GetTaskBPThreadPriority());
-    UE_LOG(LogTemp, Display, TEXT("PALM_WORKERS now=%d was=%d cores=%d why=%s"), int32(Scheduler.GetNumWorkers()), Was, FPlatformMisc::NumberOfCores(), Why);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WORKERS now=%d was=%d cores=%d keen=%d why=%s"), int32(Scheduler.GetNumWorkers()), Was, FPlatformMisc::NumberOfCores(), bKeen ? 1 : 0, Why);
 }
 
-FAutoConsoleVariableRef CVarKeen(TEXT("palm.Workers.Keen"), KeenWanted, TEXT("1 = on a Mac the threads that share the work of a frame come before those of other programs, and none that the picture waits for is lowered while it works. 0 = as before. At the start: -PalmWorkersKeen=0."),
+FAutoConsoleVariableRef CVarKeen(TEXT("palm.Workers.Keen"), KeenWanted, TEXT("1 = on a Mac the threads that share the work of a frame come before those of ordinary programs. 0 = as before, one step behind them. At the start: -PalmWorkersKeen=0."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
     {
         if (!GIsRunning || bKeen == Keen()) return;
         FlushRenderingCommands();
         Start(int32(LowLevelTasks::FScheduler::Get().GetNumWorkers()), TEXT("keen"));
-        Hold(bKeen);
     }));
 
 FAutoConsoleCommand Try(TEXT("palm.Workers"), TEXT("For tests: how many threads share the work of a frame, 3 to 32. Without a number: as many as the game starts with."),
@@ -107,7 +77,6 @@ FAutoConsoleCommand Try(TEXT("palm.Workers"), TEXT("For tests: how many threads 
     {
         FlushRenderingCommands();       // nothing of the picture is under way while they change
         Start(Args.Num() ? FCString::Atoi(*Args[0]) : Usual(), TEXT("asked"));
-        if (bKeen) Hold(true);
     }));
 
 #if IS_MONOLITHIC && !IS_PROGRAM
@@ -118,6 +87,5 @@ FDelayedAutoRegisterHelper Begin(EDelayedRegisterRunPhase::TaskGraphSystemReady,
     FParse::Value(FCommandLine::Get(), TEXT("-PalmWorkersKeen="), KeenWanted);
     Start(bAsked ? Asked : Usual(), bAsked ? TEXT("command line") : TEXT("start"));
 });
-FDelayedAutoRegisterHelper Settle(EDelayedRegisterRunPhase::EndOfEngineInit, [] { if (bKeen) Hold(true); });      // the threads of the picture are there by now
 #endif
 }

@@ -26,6 +26,7 @@ struct FPalmWornSlot
     int32 Slot = 0;
     bool bCover = false;            // the glass before a lamp, which itself is another slot
     uint8 What = 0;                 // 1 lamp, 2 glass, 4 instruments: the switches, as bits; 8 is what clear glass shows of the cabin
+    float Stays = 0.f;              // a window that is dark on purpose, and does not clear when one comes near
     float Lights = 0.f;             // as both of them have it
     FLinearColor Dents[8];
 };
@@ -41,6 +42,7 @@ struct FPalmCloseCar
     float Far = 1.e9f;              // cm from the camera, through its lens
     uint8 Wears = 0;                // what of it is on the car
     bool bTurns = false;            // its steering wheel does
+    bool bCracked = false;          // some of the glass in its body is
     bool bDriven = false;
     float Shows[4] = {}, Aims[4] = {};                  // stop, reverse, left, right: 0 to 1, as it is and as it is going to be
     double HeardAt = -1.;           // when somebody last said so: a car nobody speaks for has them dark

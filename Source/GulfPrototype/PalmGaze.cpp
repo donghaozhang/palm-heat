@@ -31,6 +31,7 @@ TAutoConsoleVariable<int32> CVarPalmGazeWheel(TEXT("palm.Gaze.Wheel"), 1, TEXT("
 // As if through the player's lens: a long one brings somebody nearer.
 constexpr float PalmGazeIn = 900.f, PalmGazeOut = 1080.f;
 constexpr float PalmGazeHears = 380.f;              // so far away who speaks is looked at
+constexpr float PalmGazeRaces = 700.f;              // who goes past the lens faster than this, or it past him, is gone before one could see him blink
 constexpr float PalmGazeAside = .50f, PalmGazeUp = .30f, PalmGazeDown = .40f;       // as far as an eye turns with ease, radians
 
 UPalmMotionAnimInstance* PalmGazeBody(const ACharacter& Who) { return Who.GetMesh() ? Cast<UPalmMotionAnimInstance>(Who.GetMesh()->GetAnimInstance()) : nullptr; }
@@ -185,6 +186,8 @@ void UPalmGaze::Choose(const FVector& Eye, const FRotator& Way, float Fov, doubl
         const float Far = float(To.Size()), Away = float(FVector::DotProduct(Who->GetActorForwardVector(), To)) > Far * .35f ? 1.45f : 1.f, Like = Far * Zoom * Away;       // who shows his back can wait
         FEyes* const Mine = Near.FindByPredicate([Part](const FEyes& Each) { return Each.Part == Part && !Each.bLeaves; });
         if (Like > (Mine ? PalmGazeOut : PalmGazeIn)) continue;
+        // From a car that is on its way nobody gets a near face: it makes his picture anew on the graphics card, and once more a second later. The player at his own wheel goes with the lens, or comes towards it in a film.
+        if (!Mine && !Cast<APalmVehicle>(Who) && FVector::DistSquared(Who->GetVelocity(), LensBy) > FMath::Square(PalmGazeRaces)) continue;
         const bool bSeen = Far < 120.f || FVector::DotProduct(To, Ahead) > Far * Edge;
         if (Mine) { if (bSeen) Mine->Unseen = 0.; else if (Mine->Unseen == 0.) Mine->Unseen = Now; }
         if (!bSeen && (!Mine || bCut || Now > Mine->Unseen + 1.5)) continue;
@@ -572,6 +575,7 @@ void UPalmGaze::Tick(float DeltaSeconds)
         if (Event.Kind != EPalmEvent::Down && Event.Kind != EPalmEvent::Thrown && Event.At > BangAt + .8) { Bang = Event.Where; BangAt = Event.At; }
     });
     const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.);
+    LensBy = bCut || DeltaSeconds < .001f ? FVector::ZeroVector : FMath::Lerp((Eye - LastEye) / DeltaSeconds, LensBy, FMath::Exp(-DeltaSeconds / .12f));
     LastEye = Eye;
     if (bCut || Now >= NextChoice)
     {

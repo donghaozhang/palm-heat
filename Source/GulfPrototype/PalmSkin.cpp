@@ -580,6 +580,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 if (Lit && Hair == PalmPaint::HairBeard)
                 {
                     Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);        // it goes with the chin when he speaks
+                    Ours->SetScalarParameterValue(TEXT("Muscles"), 1.f);    // and with the cheeks and lips
                     Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
                 }
                 if (Cap > 0.f) Ours->SetScalarParameterValue(TEXT("Cap"), Cap);
@@ -751,6 +752,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard > .7f ? Body.Short : 0.f);        // a full beard does not begin at a line: round it stand short hairs
         Made->SetScalarParameterValue(TEXT("Grease"), Body.bWoman ? .60f : .80f);
         PalmGiveEyes(*Made, Body.bWoman);
+        Made->SetScalarParameterValue(TEXT("Muscles"), 1.f);
         if (Close & 2) Made->SetScalarParameterValue(TEXT("Wet"), 1.f);           // red and wet inside the lips, and no black hole when he pants
         if (Close & 4)
         {
@@ -788,6 +790,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         if (!Made || !bNew) return Made;
         Made->SetTextureParameterValue(TEXT("EyeMap"), Irises[Body.Eye]);
         PalmGiveEyes(*Made, Body.bWoman);
+        Made->SetScalarParameterValue(TEXT("Muscles"), 1.f);
         if (Close & 2)
         {
             Made->SetScalarParameterValue(TEXT("Real"), 1.f);
@@ -805,6 +808,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         UMaterialInstanceDynamic* const Made = Paint(Key, FineMouth, bNew);
         if (!Made || !bNew) return Made;
         PalmGiveEyes(*Made, Body.bWoman);
+        Made->SetScalarParameterValue(TEXT("Muscles"), 1.f);
         if (Close & 2) Made->SetScalarParameterValue(TEXT("Real"), 1.f);          // the upper teeth come out from under the lip, and the tongue is seen
         Keep(Key, Made, TEXT("Roughness"), .24f, .24f, FLinearColor::White, 1.f);
         return Made;
@@ -825,6 +829,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
     {
         Made->SetVectorParameterValue(TEXT("Lash"), PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lash);
         PalmGiveEyes(*Made, Body.bWoman);
+        Made->SetScalarParameterValue(TEXT("Muscles"), 1.f);
     }
     else if (UTexture* const White = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"))) Made->SetTextureParameterValue(TEXT("ColorMap"), White);
     Keep(Key, Made, TEXT("Roughness"), .6f, .35f, Body.Brow, .8f);

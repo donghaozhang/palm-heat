@@ -41,6 +41,7 @@ struct FMade
     FPalmModel Flaps;           // what hangs from the front of the awnings: one layer of cloth, to be seen from both sides, that the wind may lift
     TArray<FPane> Panes;
     TArray<FBox> Bodies;        // in the measure of the mesh
+    TArray<FBox> Screwed;       // the same for what hangs on the wall without a body: whoever glues bills to it wants to know
     TArray<FLamp> Lamps;
     TArray<FHem> Hems;
     int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0;

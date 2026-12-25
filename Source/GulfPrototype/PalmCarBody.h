@@ -64,6 +64,8 @@ private:
         bool bPlate = false;        // it should have them on now
         int32 Dressed = 0;          // how many of the three have been seen to
         int32 Kit = INDEX_NONE;     // what gives this model an outline of its own
+        TSharedPtr<struct FPalmCarBent> Bent;      // its small parts, bent as the metal is that they lie on
+        uint32 Shapes[4] = {};      // which shape of the metal each of them has; 0: as it was built
         bool bKit = false;          // it should have it on now
         bool bShades = false, bKitShades = false;       // so close that one sees the shadow of a handle, of a wing
     };
@@ -75,6 +77,8 @@ private:
     void Strip(FOne& One);
     bool Bolt(FOne& One, int32 Which);
     void Unbolt(FOne& One, int32 Which);
+    /** Handles, strips and arches go with the metal when it is bent. */
+    void Follow(FOne& One, bool bDented);
     bool Screw(FOne& One);
     void Unscrew(FOne& One);
     void Undress(FOne& One, bool bAll);

@@ -44,8 +44,8 @@ public:
     static bool Cuts();
     /** The player's own view, now. */
     static void Leave(APlayerController& PC);
-    /** One picture of somebody by itself, whether he plays by himself or not. Who: hero, car or ped, the nearest of them. */
-    bool Try(PalmShots::EKind Kind, const FString& Who, float Seconds = 0.f);
+    /** One picture of somebody by itself, whether he plays by himself or not. Who: hero, car or ped, the nearest of them. Side: 1 from his right, -1 from his left, 0 either. */
+    bool Try(PalmShots::EKind Kind, const FString& Who, float Seconds = 0.f, double Side = 0.);
     /** The camera goes a way of its own through the world, at once. Who: the one it looks at, if the shot looks at somebody. */
     bool Go(const PalmShots::FShot& Shot, const FString& Who);
     /** The player drives and is filmed, or no longer. False: he does not sit at the wheel. */
@@ -73,6 +73,7 @@ private:
     double Untouched = 0.;                              // for so many seconds
     float WasWell = 0.f;                                // his health a frame ago: whoever is hurt wants his own eyes back
     float OnlySeconds = 0.f;
+    double OnlySide = 0., OnlyEnds = 0.;                // the side that was asked for; when the seconds are over, once it has begun
 
     struct FMoment { EPalmEvent Kind = EPalmEvent::Shot; FVector Where = FVector::ZeroVector; uint64 Frame = 0; int32 Try = 0; double Hand = 1.; };
     FMoment Moment;

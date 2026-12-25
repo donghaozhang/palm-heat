@@ -52,7 +52,7 @@ struct FSort
 };
 constexpr float Opens = .85f;       // a fresh lane: how much of the shine of the water is gone in it
 constexpr int32 Pales = 8;          // so many of the oldest strips are on their way out
-constexpr FSort Sorts[Kinds] = { { 48, 420., 14., 560., 7.f, 0 }, { 56, 450., 14., 560., 7.f, 6 }, { 48, 300., 26., 320., 22.f, 3 } };
+constexpr FSort Sorts[Kinds] = { { 72, 420., 14., 560., 7.f, 0 }, { 56, 450., 14., 560., 7.f, 6 }, { 48, 300., 26., 320., 22.f, 3 } };
 
 struct FPuff
 {
@@ -66,7 +66,8 @@ struct FLine
     FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
     TWeakObjectPtr<UDecalComponent> Strip;
     double Seen = -10., Run = 0.;               // Run: how far it had slid where this strip begins
-    float Owes = 0.f, Slip = 0.f;
+    FVector Up = FVector::UpVector;             // of the road
+    float Owes = 0.f, Slip = 0.f, Fast = 0.f;   // Fast: how fast it went when it slid last, cm/s
     int32 Index = 0;                            // of the strip among its kind
     EStrip Kind = Rubbed;
     bool bRoad = false;
@@ -380,6 +381,20 @@ void Begin(FLine& Line, const FVector& From, float Slip, double Run)
     Pale(Line.Kind);
 }
 
+/** Where the wheel grips again its mark runs out, over a longer way the faster it goes: that is how one begins, laid the other way round. */
+void End(FLine& Line)
+{
+    const FVector Last = Line.To, Way = Last - Line.From;
+    if (Way.SizeSquared() > 900.)
+    {
+        Begin(Line, Last + Way.GetSafeNormal() * FMath::Clamp(Line.Fast * .07, 16., 70.), Line.Slip, 0.);
+        Line.To = Last;
+        Lay(Line, Line.Up);
+        if (UMaterialInstanceDynamic* const Look = LookOf(Line)) Look->SetScalarParameterValue(TEXT("TileV"), .11f - 1.f);          // as much of the picture as the beginning takes in it (Rubber)
+    }
+    Line.Strip = nullptr;
+}
+
 EPalmGround Under(const APawn& Car, const FVector& Ground)
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmSkid), true, &Car);
@@ -529,6 +544,7 @@ void Tick(TWeakObjectPtr<UWorld> In)
     if (Cloud->IsVisible() != bAny) Cloud->SetVisibility(bAny);
     if (bAny) Cloud->BatchUpdateInstancesTransforms(0, Skids.At, true, false, false);
     const double Now = World->GetTimeSeconds();
+    for (auto& [Key, Line] : Skids.Lines) if (Line.Kind == Rubbed && Line.Strip.IsValid() && Now - Line.Seen > .12) End(Line);
     bAny |= Close(Now, PalmCity::Now(World).Rain) || Now - Skids.Slid < .2;        // a tyre that has only begun to slide does not smoke yet
     if (bAny)
     {
@@ -645,13 +661,14 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
             const FVector Way = Was - Line.From;
             if (bNew) Begin(Line, Ground, Slip, 0.);
             else if (Way.SizeSquared() < 3600.) { if (Slip > Line.Slip) Ink(Line, Slip); }
-            else if (IsOver(Line, Went) || FMath::Abs(Slip - Line.Slip) > .3f)
+            else if (IsOver(Line, Went) || FMath::Abs(Slip - Line.Slip) > (Way.SizeSquared() > 14400. ? .16f : .3f))
             {
                 Line.bRoad = IsRoad(Car, Ground);
                 if (Line.bRoad) Begin(Line, Was, Slip, Line.Run + Way.Size());
                 else Line.Strip = nullptr;              // here the asphalt ends, and the mark with it
             }
             Lay(Line, Normal);
+            Line.Up = Normal; Line.Fast = float(Speed.Size());
         }
         Skids.Metres += Went.Size() * .01;
         Dress(Now);

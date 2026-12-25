@@ -13,6 +13,7 @@ class UTexture2D;
 
 // What one sees of the rain: the streaks, the drops on the ground, more puddles, and the rings in them. PalmWeather says how hard it rains.
 // Two pieces of rain, 48 and 106 metres wide, stand round the camera and are only moved: the pattern repeats, so a step by one length shows nothing.
+// The fine ones have shafts in which no drop falls, and one of them is kept round the camera: a streak a hand before the lens is as wide as a rod of glass.
 // Nothing is made while playing; the meshes, the twenty puddles and the twelve pictures of the rings are made at the start and kept.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRain : public UWorldSubsystem
@@ -34,6 +35,7 @@ private:
     UStaticMesh* Make(TFunctionRef<void(TFunctionRef<void(const FVector&, const FVector&, const FVector&)>)> Fill);
     UStaticMeshComponent* Place(UStaticMesh* Mesh, const FLinearColor& Tint);
     void Shape(bool bThin);
+    FVector Stand(int32 Layer, const FVector& Camera, bool bFollow);
     void LookUp(UWorld& World, const FVector& Camera, const AActor* His, bool bAll);
     void MoveSplashes(UWorld& World, const FVector& Camera, const FVector& Ahead, const AActor* His, float Glow, float DeltaTime);
     void MovePuddles(UWorld& World, const FVector& Camera, float Wet, float DeltaTime);
@@ -58,6 +60,7 @@ private:
     TSharedPtr<TAtomic<bool>, ESPMode::ThreadSafe> PaintDone;
 
     double Fallen = 0.;
+    FVector2D Asides[2] = {FVector2D::ZeroVector, FVector2D::ZeroVector};       // how far the fine pattern, near and far, was moved to have a shaft round the camera
     FVector CameraWas = FVector::ZeroVector, SplashAt = FVector::ZeroVector;
     float NextLook = 0.f, NextSplash = 0.f, NextGround = 0.f, NextRing = 0.f, NextRinged = 0.f;
     float Inside = 0.f, Roofed = 0.f, SplashShare = 0.f;

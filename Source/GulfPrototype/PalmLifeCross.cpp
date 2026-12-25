@@ -24,11 +24,13 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarOverRoad(TEXT("palm.Life.Cross"), 1, TEXT("1 = beside a junction with lights some stop at the kerb, look left and right and go over the road when its cars have red; before a car that comes all the same they stop, or run out of its lane. 0 = nobody goes over a road, as before."));
+TAutoConsoleVariable<int32> CVarBothWays(TEXT("palm.Life.Cross.Both"), 1, TEXT("1 = over a road one looks at more of them go, from both kerbs at the same green, each side keeping to its right, and they come to the kerb from beside the picture. 0 = two at once in the whole town, as before."));
 TAutoConsoleVariable<int32> CVarUnderRoof(TEXT("palm.Life.Roofs"), 1, TEXT("1 = in the rain, who has no umbrella runs under a roof near by and stands there until it is over. 0 = he only walks faster, as before."));
 
 constexpr double UpFromFloor = 94.;         // the middle of somebody who stands
 constexpr double OffKerb = 60.;             // so far from the edge he waits
-constexpr int32 MostOver = 2, MostUnder = 14;
+constexpr int32 MostOver = 2, MostBefore = 3, MostUnder = 14;       // MostBefore: so many more over the roads one looks at
+constexpr double KeepsRight = 78.;          // from the middle of the way over: there is room for those who come the other way
 
 FVector CrossRight(const FVector& Way) { return FVector(-Way.Y, Way.X, 0.); }
 FVector HalfHull(const APalmVehicle& Car)
@@ -201,6 +203,13 @@ bool UPalmLife::SendOver(FMan& Man, int32 Which, int32 From, double Now)
     New.Until = Now + 8. + FVector::Dist2D(Ped->GetActorLocation(), Crossings[Which].Before[From]) / 85.;
     New.Waits = 2.6 + 2. * Man.Seed;
     New.Speed = 150.f + 20.f * Man.Seed;
+    if (CVarBothWays.GetValueOnGameThread() != 0)
+    {
+        const FCrossing& Its = Crossings[Which];
+        const FVector Near = Its.Kerb[From], Far = Its.Kerb[1 - From], Aside = CrossRight((Far - Near).GetSafeNormal2D()) * KeepsRight;
+        FVector Floor;
+        if (Standable(Near + Aside, Near.Z - UpFromFloor, Floor, false) && Standable(Far + Aside, Far.Z - UpFromFloor, Floor, false) && IsFreeWay(GetWorld(), Near + Aside, Far + Aside, nullptr) && IsFreeWay(GetWorld(), Its.Before[From], Near + Aside, nullptr)) New.Keeps = KeepsRight;
+    }
     Man.Job = EJob::Crosses;
     Man.NotOver = Now + 110.;
     Ped->bTaken = true;
@@ -229,6 +238,26 @@ void UPalmLife::Bring(FMan& Leads, const FVector& Place, const FVector& Way)
     }
 }
 
+// A place some way behind the kerb that nobody sees, with a free way to it: beside the picture, or round the corner of the house.
+bool UPalmLife::ComeFrom(const FCrossing& Its, int32 From, FVector& Out) const
+{
+    const FVector Before = Its.Before[From], Back = (Its.Kerb[From] - Its.Kerb[1 - From]).GetSafeNormal2D();
+    const uint32 Dice = HashCombineFast(GetTypeHash(CrossNo), GetTypeHash(From));
+    for (int32 I = 0, Looked = 0; I < 15 && Looked < 5; ++I)
+    {
+        static constexpr double Turned[5] = {0., 90., -90., 45., -45.}, Far[3] = {850., 1350., 2000.};
+        const uint32 Which = (Dice + I * 7) % 15;
+        const FVector There = Before + Back.RotateAngleAxis(Turned[Which % 5], FVector::UpVector) * Far[Which / 5];
+        if (FVector::DistSquared2D(There, Eyes) < FMath::Square(600.) || !IsOffRoad(Before, There)) continue;
+        ++Looked;
+        FVector Floor;
+        if (!Hidden(There) || !Standable(There, Before.Z - UpFromFloor, Floor, true) || !IsFreeWay(GetWorld(), Floor + FVector(0., 0., UpFromFloor), Before, nullptr)) continue;
+        Out = Floor + FVector(0., 0., UpFromFloor);
+        return true;
+    }
+    return false;
+}
+
 void UPalmLife::Cross(const FVector& At, double Now)
 {
     for (int32 I = Crossers.Num() - 1; I >= 0; --I)
@@ -243,25 +272,37 @@ void UPalmLife::Cross(const FVector& At, double Now)
     }
     if (Now < NextCross || CVarOverRoad.GetValueOnGameThread() == 0) return;
     NextCross = Now + .6;
-    if (Crossers.Num() >= MostOver || !Levels.IsEmpty() || PalmCity::QuietFor(this) < 20. || PalmCity::Now(this).Late > .25f) return;
+    const bool bBoth = CVarBothWays.GetValueOnGameThread() != 0;
+    int32 Elsewhere = 0;
+    for (const FCross& Each : Crossers) Elsewhere += !bBoth || !Crossings.IsValidIndex(Each.Which) || !InPicture(Crossings[Each.Which].Middle);
+    if (Crossers.Num() >= MostOver + (bBoth ? MostBefore : 0) || !Levels.IsEmpty() || PalmCity::QuietFor(this) < 20. || PalmCity::Now(this).Late > .25f) return;
     FindCrossings();
-    int32 Best = INDEX_NONE;
+    int32 Best = INDEX_NONE, From = FMath::RandHelper(2);
     double Score = 8000.;
+    bool bBefore = false;
     for (int32 I = 0; I < Crossings.Num(); ++I)
     {
-        if (Crossings[I].Known == 2 || Crossers.ContainsByPredicate([I](const FCross& His) { return His.Which == I; })) continue;
-        const double Far = FMath::Min(FVector::Dist2D(Crossings[I].Middle, Eyes), FVector::Dist2D(Crossings[I].Middle, At)) + FMath::FRandRange(0.f, 2600.f) - (InPicture(Crossings[I].Middle) ? 1600. : 0.);
+        if (Crossings[I].Known == 2) continue;
+        const bool bSeen = InPicture(Crossings[I].Middle) && FVector::DistSquared2D(Crossings[I].Middle, Eyes) < FMath::Square(6500.);
+        // Who is over already is in nobody's way.
+        const FCross* His = nullptr;
+        int32 On = 0;
+        for (const FCross& Each : Crossers) if (Each.Which == I && Each.Step < 4) { ++On; His = &Each; }
+        if (On > (bBoth && bSeen && His && His->Keeps > 0.f ? 1 : 0) || (!(bBoth && bSeen) && Elsewhere >= MostOver)) continue;
+        const double Far = FMath::Min(FVector::Dist2D(Crossings[I].Middle, Eyes), FVector::Dist2D(Crossings[I].Middle, At)) + FMath::FRandRange(0.f, 2600.f) - (bSeen ? bBoth ? 3600. : 1600. : 0.);
         if (Far >= Score) continue;
         Score = Far;
         Best = I;
+        bBefore = bBoth && bSeen;
+        if (On) From = 1 - His->From;
     }
     if (Best == INDEX_NONE || !Check(Crossings[Best])) return;
     const FCrossing& Its = Crossings[Best];
-    const int32 From = FMath::RandHelper(2);
     const FVector& There = Its.Before[From];
     const FVector Goes = (Its.Kerb[1 - From] - Its.Kerb[From]).GetSafeNormal2D();
-    const bool bUnseen = Hidden(There);
     ++CrossNo;
+    FVector Place = There;
+    const bool bUnseen = Hidden(There) || (bBefore && ComeFrom(Its, From, Place));
     int32 Looked = 0;
     for (int32 N = 0; N < Men.Num() && Looked < 3; ++N)
     {
@@ -276,10 +317,10 @@ void UPalmLife::Cross(const FVector& At, double Now)
         else
         {
             if (!Hidden(P) || Pairs.ContainsByPredicate([&](const FPair& Each) { return Each.Leads.Get() == Ped && Each.With.IsValid() && !Hidden(Each.With->GetActorLocation()); })) continue;
-            Bring(Man, There, Goes);
+            Bring(Man, Place, Place == There ? Goes : (There - Place).GetSafeNormal2D());
         }
         SendOver(Man, Best, From, Now);
-        NextCross = Now + FMath::FRandRange(3.f, 9.f);
+        NextCross = Now + (bBefore ? FMath::FRandRange(1.f, 4.f) : FMath::FRandRange(3.f, 9.f));
         return;
     }
 }
@@ -293,7 +334,7 @@ bool UPalmLife::Over(FCross& One, double Now)
     if (!Ped->IsAvailable() || Ped->IsHidden() || Ped->IsAsked() || Ped->bFollowing || Ped->FleeLeft > .71f) return false;
     if (Ped->FleeLeft > 0.f) return true;       // out of the way of a car, and then he goes on
     const FCrossing& Its = Crossings[One.Which];
-    const FVector P = Ped->GetActorLocation(), Near = Its.Kerb[One.From], Far = Its.Kerb[1 - One.From], Goes = (Far - Near).GetSafeNormal2D(), Right = CrossRight(Goes);
+    const FVector P = Ped->GetActorLocation(), Goes = (Its.Kerb[1 - One.From] - Its.Kerb[One.From]).GetSafeNormal2D(), Right = CrossRight(Goes), Near = Its.Kerb[One.From] + Right * One.Keeps, Far = Its.Kerb[1 - One.From] + Right * One.Keeps;
     if (FVector::DistSquared2D(P, Eyes) > FMath::Square(14000.) && Hidden(P))        // left behind: he is over, for all that anybody saw
     {
         if (One.Step == 3) Bring(*Man, Its.Before[1 - One.From], Goes);
@@ -621,7 +662,9 @@ bool UPalmLife::StageCross(double Now)
     }
     const FVector Way = Start == Before ? -Out : (Before - Start).GetSafeNormal2D();
     FMan* const Leads = CastOf(4, Start, Way, Now);
+    const bool bTaken = Crossers.ContainsByPredicate([Best, From](const FCross& His) { return His.Which == Best && His.From == From && His.Step < 3; });       // others wait there already
     if (!Leads || !SendOver(*Leads, Best, From, Now)) return false;
+    if (bTaken) Crossers.Last().Keeps *= -1.f;
     Crossers.Last().Waits = 3.4;
     Crossers.Last().GoesAt = Now + FMath::Max(0., (Walks - FVector::Dist2D(Start, Before)) / 125.);
     Crossers.Last().Until = Now + 45.;

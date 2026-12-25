@@ -22,6 +22,8 @@ TAutoConsoleVariable<int32> CVarFarMeet(TEXT("palm.FarCrowd.Meet"), 1, TEXT("1 =
     TEXT("while nobody is free he turns round and keeps his distance. 0 = from sixty metres on, and at forty-six he is gone in any case, as before."));
 TAutoConsoleVariable<int32> CVarFarSeats(TEXT("palm.FarCrowd.Seats"), 36, TEXT("How many simple figures sit at the tables farther than about forty metres away in the evening; fewer by day, at dawn and in the rain. The real guests take their chairs over. 0 = none."));
 
+TAutoConsoleVariable<int32> CVarFarRain(TEXT("palm.FarCrowd.Rain"), 1, TEXT("1 = in the rain most of the far walkers stay out, seven of ten under umbrellas, the others faster. 0 = a third of them, and no umbrellas, as before."));
+
 constexpr double FarSwaps = 6000., FarEnds = 4600., FarDots = 13000., FarFaint = 16500., FarLimit = 26000.;     // where one of the real people takes his place; where he goes in any case; from where on one may come into sight, and rather does; and the end of it
 constexpr double FarMeets = 7200., FarLast = 3400.;     // the first two of these with palm.FarCrowd.Meet
 constexpr double FarHip = 91.;
@@ -86,6 +88,15 @@ FPalmTiny FarBentLeg()
     return Out;
 }
 
+// The umbrella over one who walks in the rain, all of one paint. Its stick stands on the ground beside the middle of him, so that it opens by its width.
+FPalmTiny FarUmbrella()
+{
+    FPalmTiny Out;
+    FarColumn(Out, TArray<FFarRing>{{186., 0., 0., 57., 57.}, {194., 0., 0., 51., 51.}, {203., 0., 0., 36., 36.}, {209., 0., 0., 17., 17.}, {211.5, 0., 0., 2., 2.}}, 8, 0);
+    FarColumn(Out, TArray<FFarRing>{{112., 0., 0., 1.3, 1.3}, {190., 0., 0., 1.3, 1.3}}, 4, 0);
+    return Out;
+}
+
 struct FFarLook { bool bWoman, bDress, bSleeves; FLinearColor Cloth; int32 Skin, Hair, Legs; };
 const FFarLook FarLooks[] = {
     {false, false, false, {.62f, .60f, .54f}, 0, 0, 1},      // cream shirt, dark trousers
@@ -96,6 +107,7 @@ const FFarLook FarLooks[] = {
     {true,  true,  false, {.45f, .48f, .55f}, 0, 0, 2},      // a pale dress
 };
 constexpr int32 FarSeated[] = {0, 2, 3, 4};        // of the looks above those without a skirt
+bool HasRoof(int32 Walker) { return Walker * 7 % 10 < 7; }      // an umbrella of his own
 }
 
 void UPalmFarCrowd::Deinitialize()
@@ -119,6 +131,8 @@ void UPalmFarCrowd::Clear()
     for (FPalmSwarm& Each : Bodies) Each = FPalmSwarm();
     for (FPalmSwarm& Each : Legs) Each = FPalmSwarm();
     for (FPalmSwarm& Each : Laps) Each = FPalmSwarm();
+    for (FPalmSwarm& Each : Roofs) Each = FPalmSwarm();
+    bRoofs = false;
     bReady = bFailed = false;
     BuildSeconds = 0.;
 }
@@ -134,6 +148,7 @@ bool UPalmFarCrowd::Build()
         for (const FLinearColor& Tint : {FLinearColor(.50f, .27f, .17f), FLinearColor(.17f, .08f, .045f), FLinearColor(.02f, .014f, .01f), FLinearColor(.07f, .035f, .015f), FLinearColor(.36f, .22f, .09f),
             FLinearColor(.50f, .44f, .33f), FLinearColor(.03f, .04f, .06f), FLinearColor(.40f, .21f, .13f), FLinearColor(.05f, .035f, .025f)}) Paints.Add(PalmTinyPaint(this, Tint, .8f));
         for (const FFarLook& Look : FarLooks) Paints.Add(PalmTinyPaint(this, Look.Cloth, .85f));
+        for (const FLinearColor& Tint : {FLinearColor(.012f, .013f, .017f), FLinearColor(.015f, .035f, .11f), FLinearColor(.42f, .06f, .035f)}) Paints.Add(PalmTinyPaint(this, Tint, .3f));       // umbrellas, wet
         bFailed = !Holder || Paints.Contains(nullptr);
         if (bFailed) UE_LOG(LogTemp, Warning, TEXT("PALM_FAR none: the paint is not there"));
         return false;
@@ -165,6 +180,14 @@ bool UPalmFarCrowd::Build()
         UMaterialInterface* const Slots[] = {Paints[5 + Kind], Paints[8]};
         Shapes.Add(FarBentLeg().Make(this, Slots));
         bFailed = !Laps[Kind].Start(Holder, Shapes.Last(), MostSit, false, View.At);
+    }
+    else if (Which < Looks + LegKinds + SitKinds + RoofKinds)
+    {
+        const int32 Kind = Which - Looks - LegKinds - SitKinds;
+        UMaterialInterface* const Slots[] = {Paints[9 + Looks + Kind]};
+        Shapes.Add(FarUmbrella().Make(this, Slots));
+        bFailed = !Roofs[Kind].Start(Holder, Shapes.Last(), FMath::DivideAndRoundUp(Most, RoofKinds), false, View.At);
+        if (!bFailed) Roofs[Kind].Show(false);
     }
     else
     {
@@ -302,7 +325,10 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
 
     // Many in the evening and at night, some by day, few before the sun is up.
     const float Hours = City.bWeather && City.Hour > 2.f && City.Hour < 7.f ? .3f : FMath::Lerp(City.bWeather && City.Hour < 16.f ? .6f : .85f, 1.f, PalmCity::Dark(World));
-    const int32 Want = FMath::RoundToInt(Count * Hours * Share * FMath::Lerp(1.f, .35f, FMath::Clamp(City.Rain, 0.f, 1.f)));
+    const bool bRainy = CVarFarRain.GetValueOnGameThread() != 0;
+    const int32 Want = FMath::RoundToInt(Count * Hours * Share * FMath::Lerp(1.f, bRainy ? .85f : .35f, FMath::Clamp(City.Rain, 0.f, 1.f)));
+    if (const bool bWas = bWet; bWas != (bWet = bRainy && City.Rain > (bWas ? .08f : .2f)) && bWet) WetSince = Now;
+    bool bOpen = false;
     const double Cone = FMath::Cos(FMath::Min(View.Cone, 3.));
     const bool bMeet = CVarFarMeet.GetValueOnGameThread() != 0;
     const double Swaps = bMeet ? FarMeets : FarSwaps;
@@ -333,7 +359,7 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
                     if (Him.bSand) Him.Next = Now + (Him.bStands ? FMath::FRandRange(20.f, 60.f) : FMath::FRandRange(2.f, 3.f));       // the ways on the beach are short
                     else Him.Next = Now + (Him.bStands ? FMath::FRandRange(5.f, 14.f) : FMath::FRandRange(12.f, 45.f));
                 }
-                if (!Him.bStands) Him.U += Him.Dir * (bRuns ? 400. : Him.Pace) * Dt;
+                if (!Him.bStands) Him.U += Him.Dir * (bRuns ? 400. : bWet && !HasRoof(I) ? Him.Pace * 1.35 : double(Him.Pace)) * Dt;
                 if (bRuns && (Him.Dir > 0.f ? Him.U > Him.Long - 120. : Him.U < 120.))
                 {
                     // The end of the way, and he does not run back to where the bang was.
@@ -346,7 +372,7 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
                 Him.U = FMath::Clamp(Him.U, 0., Him.Long);
             }
             P = Ground(Him);
-            const float Goes = Him.bStands ? 0.f : bRuns ? 400.f : Him.bWith ? Mate->Pace : Him.Pace;
+            const float Goes = Him.bStands ? 0.f : bRuns ? 400.f : Him.bWith ? Mate->Pace : bWet && !HasRoof(I) ? Him.Pace * 1.35f : Him.Pace;
             Him.Step = FMath::Fmod(Him.Step + Goes * Dt / (bRuns ? 230.f : 142.f) * 2.f * UE_PI, 2.f * UE_PI);
             Him.Swing = FMath::FInterpTo(Him.Swing, Goes <= 0.f ? 0.f : bRuns ? 40.f : 23.f, Dt, 6.f);
             const float Faces = float((Him.Along * Him.Dir).Rotation().Yaw) + (Him.bStands ? (I % 2 ? 80.f : -80.f) : 0.f);        // two who stand look at each other
@@ -403,7 +429,17 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
         // To the shapes.
         const int32 Look = I % Looks, Kind = FarLooks[Look].Legs, Body = Taken[Look]++, First = LegTaken[Kind];
         LegTaken[Kind] += 2;
-        if (!Him.bOn) { Bodies[Look].Park(Body); Legs[Kind].Park(First); Legs[Kind].Park(First + 1); continue; }
+        FPalmSwarm& Roof = Roofs[I % RoofKinds];
+        if (!Him.bOn) { Bodies[Look].Park(Body); Legs[Kind].Park(First); Legs[Kind].Park(First + 1); if (bRoofs) Roof.Park(I / RoofKinds); Him.Roof = bWet && HasRoof(I) ? 1.f : 0.f; continue; }
+        // Each opens it in his own time when it begins; two who go together share one; who runs for his life lets go of it.
+        const bool bHas = HasRoof(I) && !(Him.bWith && HasRoof(I - 1));
+        Him.Roof = FMath::Clamp(Him.Roof + (bWet && bHas && Now >= Him.RunsUntil && Now > WetSince + (I * 7 % 11) * .5 ? Dt : -Dt) * 2.2f, 0.f, 1.f);
+        bOpen |= Him.Roof > .02f;
+        if (bRoofs)
+        {
+            if (Him.Roof <= .02f) Roof.Park(I / RoofKinds);
+            else if (Roof.At.IsValidIndex(I / RoofKinds)) Roof.At[I / RoofKinds] = FTransform(FRotator(-4., Him.Yaw, 0.), P + FRotator(0., Him.Yaw, 0.).RotateVector(FVector(10., 13., 0.)) * Him.Size, FVector(FMath::Max(.12f, Him.Roof), FMath::Max(.12f, Him.Roof), 1.f) * Him.Size);
+        }
         const double Angle = Him.Swing * FMath::Sin(Him.Step), Size = Him.Size;
         P.Z -= FarHip * Size * (1. - FMath::Cos(FMath::DegreesToRadians(Angle)));        // so that the feet stay on the ground
         const FQuat Turn = FRotator(0., Him.Yaw, 0.).Quaternion();
@@ -425,6 +461,12 @@ void UPalmFarCrowd::Tick(float DeltaSeconds)
     for (FPalmSwarm& Each : Bodies) Each.Flush();
     for (FPalmSwarm& Each : Legs) Each.Flush();
     for (FPalmSwarm& Each : Laps) Each.Flush();
+    if (bRoofs) for (FPalmSwarm& Each : Roofs) Each.Flush();
+    if (bOpen != bRoofs)       // from the next frame on, when their places are known
+    {
+        bRoofs = bOpen;
+        for (FPalmSwarm& Each : Roofs) Each.Show(bRoofs);
+    }
     Cycles += FPlatformTime::Cycles64() - Began;
     ++Frames;
     if (Now < NextWord) return;
@@ -485,16 +527,17 @@ void UPalmFarCrowd::Report()
 {
     int32 Sit = 0;
     for (const FSitter& Each : Sitters) Sit += Each.Seat != INDEX_NONE;
-    int32 On = 0, Seen = 0;
+    int32 On = 0, Seen = 0, Open = 0;
     FEye View;
     const bool bEye = Eye(View);
     for (const FWalker& Each : Walkers)
     {
         On += Each.bOn;
+        Open += Each.bOn && Each.Roof > .5f;
         const FVector To = Ground(Each) - View.At;
         Seen += bEye && Each.bOn && FVector::DotProduct(To, View.Ahead) > To.Size() * FMath::Cos(FMath::Min(View.Cone, 3.));
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_FAR on=%d sit=%d (sat down so far %d) before_the_camera=%d replaced_by_people=%d vanished_near_by=%d strips=%d share=%.2f ms=%.3f turned_round=%d"), On, Sit, SatDown, Seen, Swapped, Vanished, Near.Num(), Share, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., Turned);
+    UE_LOG(LogTemp, Display, TEXT("PALM_FAR on=%d sit=%d (sat down so far %d) before_the_camera=%d replaced_by_people=%d vanished_near_by=%d strips=%d share=%.2f ms=%.3f turned_round=%d rain=%d umbrellas=%d"), On, Sit, SatDown, Seen, Swapped, Vanished, Near.Num(), Share, Frames ? FPlatformTime::ToMilliseconds64(Cycles) / Frames : 0., Turned, bWet, Open);
     Cycles = 0;
     Frames = 0;
 }

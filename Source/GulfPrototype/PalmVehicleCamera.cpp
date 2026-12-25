@@ -95,6 +95,10 @@ TAutoConsoleVariable<int32> CVarRide(TEXT("palm.DriveCam.Ride"), 0,
 TAutoConsoleVariable<float> CVarFeel(TEXT("palm.DriveCam.Feel"), 1.f,
     TEXT("With palm.DriveCam.Ride 1: how much the lens gives, nods, leans and trembles. 0 = not at all, for whom it makes sick. Start switch -PalmDriveFeel=."),
     ECVF_Default);
+TAutoConsoleVariable<int32> CVarOverWall(TEXT("palm.DriveCam.OverWall"), 1,
+    TEXT("With palm.DriveCam.Ride 1: 1 = turned to the side of the car the lens also minds what is lower than its boom, a hedge, a garden wall, parked cars: it rises until the ")
+    TEXT("doors and the wheels are to be seen over it, and comes nearer where that is not enough. 0 = only what stops the boom counts, as it was."),
+    ECVF_Default);
 TAutoConsoleVariable<int32> CVarTrace(TEXT("palm.DriveCam.Trace"), 0,
     TEXT("1 = the log line PALM_DRIVECAM every frame instead of once a second (checks)."),
     ECVF_Default);
@@ -336,7 +340,7 @@ struct FRide
     float Near[Looks] = {};
     int32 Next = 0;
     PalmDriveRig::FSpring Short, Rise, Hop;
-    float Clear = 0.f, Still = 0.f, LiftGoal = 0.f, YawWas = 0.f, YawRate = 0.f;
+    float Clear = 0.f, Still = 0.f, LiftGoal = 0.f, YawWas = 0.f, YawRate = 0.f, Stays = 0.f;
     int32 LiftIn = 0;
     bool bTight = true;
 
@@ -352,7 +356,7 @@ struct FEven
 {
     FVector Was = FVector::ZeroVector, Moved = FVector::ZeroVector;
     float Yaw = 0.f, Pitch = 0.f, YawMoved = 0.f, PitchMoved = 0.f;
-    int32 Known = 0, Frames = 0, Jumps = 0, Draws = 0, Passed = 0, Held = 0, Inside = 0, Hidden = 0;
+    int32 Known = 0, Frames = 0, Jumps = 0, Draws = 0, Passed = 0, Held = 0, Inside = 0, Hidden = 0, Raised = 0;
     double Jump = 0., Turn = 0., Cost = 0.;
     float JumpMost = 0.f, TurnMost = 0.f, CostMost = 0.f, Closest = 1000.f;
     double Since = -1.;
@@ -1167,20 +1171,24 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         const float Up = FMath::Sin(FMath::DegreesToRadians(Now.Rise + Lift)), Level = FMath::Max(0.f, FMath::Sin(FMath::DegreesToRadians(Now.Rise)));
         return Lift < 0.1f || Up < 0.05f ? Now.Len : Now.Len * FMath::Min(1.f, (Level + 0.25f) / Up);
     };
-    if (Set->WallLift == 0 || S.bLookingBack || C.Speed > 11.f || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
+    // Beside the car there is a hedge or a garden wall under the boom often enough. There it may stay up however fast he drives, and the wheels are to be seen as well.
+    const float Beside = CVarOverWall.GetValueOnGameThread() != 0 && !R.bIn && R.Out <= 0.f ? PalmDriveRig::Smooth(20.f, 45.f, FMath::Abs(FMath::FindDeltaAngleDegrees(R.Rig.Yaw, Now.Yaw))) : 0.f;
+    const float Part = FMath::Lerp(0.4f, 0.2f, Beside);
+    if (Set->WallLift == 0 || S.bLookingBack || C.Speed > FMath::Lerp(11.f, 24.f, Beside) || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
     else if (--R.LiftIn <= 0)
     {
         R.LiftIn = 4;
         const float Open = Room(F, Now.At, Arm(0.f), Now.Len, Past), All = Now.Len - 0.05f;
         const bool bOver = Open > All;              // the lens is over the wall already, but there may be little of the car to be seen
-        float Best = Seen(F, Now.At, Arm(0.f), Open), Half = 0.f;
+        float Best = Seen(F, Now.At, Arm(0.f), Open, Part), Half = 0.f;
+        const float Was = R.LiftGoal;
         R.LiftGoal = 0.f;
         if (Best < (bOver ? All : FMath::Min(All, Need + (S.WallLift > 1.f ? 0.6f : 0.f))))
         {
             for (float Lift = 7.f; Lift < (bOver ? 22.f : 36.f); Lift += 7.f)
             {
                 const FVector Up = Arm(Lift);
-                const float Full = Room(F, Now.At, Up, Most(Lift), Past), Got = Seen(F, Now.At, Up, Full);
+                const float Full = Room(F, Now.At, Up, Most(Lift), Past), Got = Seen(F, Now.At, Up, Full, Part);
                 if (bOver && Full < Most(Lift) - 0.05f) { break; }
                 if (bOver || Got > Best + 0.05f) { Best = Got; R.LiftGoal = Lift; }
                 if (Got >= (bOver ? Full - 0.05f : Need)) { Half = 0.f; break; }
@@ -1188,10 +1196,15 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
             }
             if (Half > 0.f) { R.LiftGoal = Half; }
         }
+        // What stands in a row, parked cars or the pieces of a hedge: up once, and not up and down again for each of them.
+        if (Beside > 0.f && R.LiftGoal < Was && (R.Stays += 4.f * Dt) < 1.4f) { R.LiftGoal = Was; }
+        else { R.Stays = 0.f; }
     }
-    const float LiftTo = R.LiftGoal * Drives * (1.f - PalmDriveRig::Between(4.f, 11.f, C.Speed));
+    const float LiftTo = R.LiftGoal * Drives * (1.f - PalmDriveRig::Between(FMath::Lerp(4.f, 15.f, Beside), FMath::Lerp(11.f, 24.f, Beside), C.Speed));
     if (bNew) { S.WallLift = LiftTo; S.WallLiftVel = 0.f; }
     else { S.WallLift = SmoothDamp(S.WallLift, LiftTo, S.WallLiftVel, LiftTo > S.WallLift ? 0.24f : 0.7f, Dt); }
+
+    if (Beside > 0.f && S.WallLift > 1.f) { ++S.Even.Raised; }
 
     // Then what will be in its way in a moment, as the car goes on and the boom swings: given way to now, little by little. The straight line has the last word.
     const float Swing = FMath::FindDeltaAngleDegrees(R.YawWas, Now.Yaw) / FMath::Max(Dt, 0.004f);
@@ -1226,7 +1239,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     }
     // Short of a wall it does not go out again over the top of it, only to look at a roof. Standing, that asks for a lift as well.
     const float Tall = Most(S.WallLift), Reach = FMath::Min(Straight, Tall);
-    const float Shown = !S.bLookingBack && (R.Short.X > 0.3f || S.WallLift > 0.5f || C.Speed < 2.f) ? Seen(F, Now.At, Back, Reach) : Reach;
+    const float Shown = !S.bLookingBack && (R.Short.X > 0.3f || S.WallLift > 0.5f || C.Speed < 2.f || Beside > 0.f) ? Seen(F, Now.At, Back, Reach, Part) : Reach;
     R.bTight = Shown < Tall - 0.05f;
     float Give = FMath::Max(Now.Len - Reach, FMath::Min(Now.Len - Shown, R.Short.X));
     // A post that stays before the lens while the car stands: past it, without haste.
@@ -1349,8 +1362,8 @@ void Measure(const FFacts& F, FPalmDriveCamState& S, bool bRide, const FVector& 
         if (F.World->LineTraceSingleByChannel(Hit, LocCm, F.Origin + FVector(0.0, 0.0, F.Height * 95.0), ECC_Camera, Params)) { ++E.Hidden; }
     }
     if (Now - E.Since < 5.0 || E.Frames < 1) { return; }
-    UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVERIDE even ride=%d id=%s frames=%d jump_mm=%.2f most=%.0f turn_deg=%.4f most=%.2f jumps=%d draws=%d held=%d passed=%d inside=%d hidden=%d closest_m=%.2f ms=%.3f most=%.3f"),
-        bRide ? 1 : 0, *F.Id, E.Frames, E.Jump / E.Frames, E.JumpMost, E.Turn / E.Frames, E.TurnMost, E.Jumps, E.Draws, E.Held, E.Passed, bTrace ? E.Inside : -1, bTrace ? E.Hidden : -1,
+    UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVERIDE even ride=%d id=%s frames=%d jump_mm=%.2f most=%.0f turn_deg=%.4f most=%.2f jumps=%d draws=%d held=%d raised=%d passed=%d inside=%d hidden=%d closest_m=%.2f ms=%.3f most=%.3f"),
+        bRide ? 1 : 0, *F.Id, E.Frames, E.Jump / E.Frames, E.JumpMost, E.Turn / E.Frames, E.TurnMost, E.Jumps, E.Draws, E.Held, E.Raised, E.Passed, bTrace ? E.Inside : -1, bTrace ? E.Hidden : -1,
         E.Closest, E.Cost / E.Frames, E.CostMost);
     const FEven Was = E;
     E = FEven(); E.bRide = bRide; E.Since = Now;

@@ -4,6 +4,7 @@
 #include "PalmPed.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
@@ -103,7 +104,8 @@ bool UPalmFarThrift::Look(FLeaf& Leaf, const FVector& Eye, float Shade, bool bWi
     }
     const FBoxSphereBounds& Bounds = Part->Bounds;
     const double Away = FMath::Sqrt(FBox(Bounds.Origin - Bounds.BoxExtent, Bounds.Origin + Bounds.BoxExtent).ComputeSquaredDistanceToPoint(Eye));
-    const bool bNear = Shade > 0.f && Leaf.Own >= Tall && Away < Shade * (Leaf.bNear ? 1.3 : 1.);
+    // The palms of the shore are six groups, each a mile long: the camera is always near one, and then hundreds of shadows would sway.
+    const bool bNear = Shade > 0.f && Leaf.Own >= Tall && Away < Shade * (Leaf.bNear ? 1.3 : 1.) && !Part->IsA<UInstancedStaticMeshComponent>();
     const bool bStill = bWind && !bNear && Leaf.Own > 0 && Away > Leaf.Own * ViewScale() * (Leaf.bStill ? 1.02 : 1.1);
     if (bNear == Leaf.bNear && bStill == Leaf.bStill) return false;
     if (bNear != Leaf.bNear)

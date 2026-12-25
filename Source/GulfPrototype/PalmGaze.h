@@ -101,7 +101,7 @@ private:
     FQuat SeatHome[3] = {FQuat::Identity, FQuat::Identity, FQuat::Identity};
     TArray<FPair> Talks;
     TArray<FSays> Says;
-    FVector LastEye = FVector::ZeroVector;
+    FVector LastEye = FVector::ZeroVector, LensBy = FVector::ZeroVector;       // and how fast the lens goes
     FVector Bang = FVector::ZeroVector;
     double BangAt = -1.e6;
     double NextChoice = 0.;

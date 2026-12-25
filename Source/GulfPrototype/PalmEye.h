@@ -36,6 +36,7 @@ private:
     void Close(const TCHAR* Why);
     bool Below(const UWorld& World);                    // what holds without this volume; false when another one above it has the say
     float Goal(float Ev, float Home, float Share) const;        // the stops a picture this bright is to be moved by
+    float Glide(float Way, float Slow, float DeltaTime);        // moves Now a frame's part of the way; gives the stops it went
     void Say(UWorld& World, float DeltaTime, float Ev, float Home, float Share);
 
     UPROPERTY(Transient) TObjectPtr<APostProcessVolume> Lid;
@@ -43,12 +44,13 @@ private:
     bool bBegun = false, bOpen = false;
     float LevelMin = 0.f, LevelMax = 0.f, LevelBias = 0.f;
     float Now = 0.f;                                    // the stops of this moment, on the way to the goal
+    float Rate = 0.f, Rest = 0.f;                       // its speed in stops a second, and what the eye was used to for the last seconds
     float LookLeft = 0.f, BlinkLeft = 0.f, CutLeft = 0.f;
     FVector WhereWas = FVector::ZeroVector, AheadWas = FVector::ForwardVector;
 
     // For the log.
     double SaidAt = -100.;
-    float SaidNow = 0.f, GainWas = 0.f, MostStep = 0.f;
+    float SaidNow = 0.f, GainWas = 0.f, MostStep = 0.f, Pressed = 0.f, PressedFor = 0.f;
     float Asked[4] = {};                                // the stops of the last four frames: what is read now was drawn two or three of them ago
     int32 AskedAt = 0, Hush = 0, Jumps = 0, Cuts = 0;
 };

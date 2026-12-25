@@ -58,6 +58,8 @@ public:
     void Press(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, const FVector& Way, float Deep);
     /** A flank slides along something: sparks for as long as it goes on. Called again with every step of it. */
     void Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint);
+    /** A window falls out: crumbs from all over it. Out: away from the car; Motion: how the car goes. */
+    void Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion);
     /** What is broken in this car by now, 0 to 1. Its nose steams, its engine smokes. */
     void Hurt(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, float Nose, float Engine, bool bEngineBehind);
     /** A blast has caught the car: pieces fly, and with enough of it a car that nobody sits in burns. */

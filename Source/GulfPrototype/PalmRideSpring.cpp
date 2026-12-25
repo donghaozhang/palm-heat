@@ -155,7 +155,9 @@ void FPalmRideBody::Throw(const FPalmRideTune& Tune, int32 Corner, float Up)
     const float X = Corner < 2 ? Tune.HalfBase : -Tune.HalfBase, Y = Corner % 2 ? Tune.HalfTrack : -Tune.HalfTrack, Hold = .25f * Up;
     Rise += Hold;
     NodRate += FMath::RadiansToDegrees(Hold * X / FMath::Square(Tune.HalfBase));
-    LeanRate -= FMath::RadiansToDegrees(Hold * Y / FMath::Square(Tune.HalfTrack));
+    // With two wheels along a kerb the second one finds the body going over already. It keeps it going and adds nothing, or a pickup would look as if it fell on its side.
+    const float Leans = -.75f * FMath::RadiansToDegrees(Hold * Y / FMath::Square(Tune.HalfTrack)), Most = FMath::Abs(Leans);
+    LeanRate = Leans > 0.f ? FMath::Max(LeanRate, FMath::Min(LeanRate + Leans, Most)) : FMath::Min(LeanRate, FMath::Max(LeanRate + Leans, -Most));
 }
 
 void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGround& Ground, float Along, float Across, float Hush)

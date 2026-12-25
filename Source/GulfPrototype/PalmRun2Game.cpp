@@ -186,6 +186,7 @@ struct FRun2Game2State
 
     float TurnSide = 0.f, Swing = 0.f, ServedAgo = 10.f;
     float WalkerSide = 1.f;
+    float Goes = 0.f;               // 1: nobody has stopped him, he runs on past the person
 
     double TickAt = -1.;
     float WillAgo = 10.f, LastDt = 0.f;
@@ -203,6 +204,7 @@ FRun2Game2State GRun2Game2S;
 
 constexpr float GaitMeetFrom = 100.f;       // cm/s: from here on he meets what is in his way, in a stroll as well
 constexpr float GaitOneHand = 230.f;        // slower than this one hand is enough for a wall, and none goes up for a person
+constexpr float GaitSoon = .20f, GaitGoes = .6f, GaitGoesHold = .15f, GaitGoesEnd = .40f, GaitGoesEases = .65f;        // seconds before they touch; shares; seconds
 constexpr float GaitLowTo = 126.f, GaitLowFrom = 66.f, GaitLowOut = 24.f, GaitLowBall = 5.f;      // cm over the ground, aside, and how thin a rail may be
 constexpr float GaitPushes = .28f;          // seconds with the keys held and no way made: something is there, seen or not
 
@@ -227,6 +229,15 @@ bool Run2Game2Tall(const AGulfCharacter& Hero, const FVector& Dir, const FHitRes
     if (Had < GaitOneHand && Cast<ACharacter>(Seen.GetActor())) return false;
     FHitResult Hit;
     return Run2Game2Sweep(Hero, Dir, float(Seen.Distance) + 14.f, 40.f, Hit);
+}
+
+/** A person he reaches in a moment. Whom he only follows is no reason to raise an arm yet. */
+bool Run2Game2Soon(const FRun2Game2State& M, const FRun2GameValues& V, const FHitResult& Seen, float Had)
+{
+    const ACharacter* Body = Cast<ACharacter>(Seen.GetActor());
+    if (!Body) return true;
+    const float Closes = Had - float(FVector::DotProduct(Body->GetVelocity(), M.Dir));
+    return float(Seen.Distance) <= FMath::Max(V.MeetTouch, Closes * GaitSoon);
 }
 
 void Run2Game2Palms(const AGulfCharacter& Hero, FRun2Game2State& M, const FRun2GameValues& V, float Distance)
@@ -398,13 +409,14 @@ void Run2Game2Tick(AGulfCharacter& Hero, UCharacterMovementComponent& Move, int3
             if (Run2Game2Sweep(Hero, M.Dir, FMath::Max(Went, .5f * Had) * V.MeetLook + V.MeetNear, V.MeetLift, Hit))
             {
                 const FVector N = FVector(Hit.Normal.X, Hit.Normal.Y, 0.).GetSafeNormal();
-                if (!N.IsNearlyZero() && FVector::DotProduct(N, M.Dir) < -V.MeetHead && (!bGait || Had > V.MeetFrom || Run2Game2Tall(Hero, M.Dir, Hit, Had)))
+                if (!N.IsNearlyZero() && FVector::DotProduct(N, M.Dir) < -V.MeetHead && (!bGait || ((Had > V.MeetFrom || Run2Game2Tall(Hero, M.Dir, Hit, Had)) && Run2Game2Soon(M, V, Hit, Had))))
                 {
                     AActor* Thing = Hit.GetActor();
                     const bool bNew = M.SeenAgo > .25f || M.Thing.Get() != Thing;
                     bSees = true;
                     bTouch = Hit.Distance <= V.MeetTouch;
                     M.Normal = N; M.Thing = Thing; M.Kind = Cast<ACharacter>(Thing) ? 2 : 1; M.SeenAgo = 0.f;
+                    if (bNew && bGait && M.Kind == 2) M.WalkerSide = FVector::DotProduct(Thing->GetActorLocation() - Here, Hero.GetActorRightVector()) >= 0. ? 1.f : -1.f;
                     if (bNew || !(M.bPalm[0] || M.bPalm[1])) Run2Game2Palms(Hero, M, V, Hit.Distance);
                     if (bNew)
                         UE_LOG(LogTemp, Display, TEXT("PALM_RUN2GAME2 he sees %s %.0f cm ahead at %.0f cm/s (%s): the hands come up; palms %d %d"), Thing ? *Thing->GetName() : TEXT("a thing"), Hit.Distance, Speed,
@@ -430,6 +442,7 @@ void Run2Game2Tick(AGulfCharacter& Hero, UCharacterMovementComponent& Move, int3
 
             M.bDead = M.Kind == 1 && bSeen && FVector::DotProduct(M.Normal, M.Dir) < -V.MeetDead;
             M.Met = Had;
+            M.Goes = bGait && M.Kind == 2 && Went > GaitGoes * Had ? 1.f : 0.f;
             M.Scale = bSlow ? FMath::GetMappedRangeValueClamped(FVector2f(155.f, 690.f), FVector2f(.2f, 1.f), Had) : 1.f;
             ++M.Serial;
             UE_LOG(LogTemp, Display, TEXT("PALM_RUN2GAME2 he meets %s: %.0f > %.0f cm/s in %.0f ms, the capsule went %.0f cm/s (he had %.0f; %s%s; arms %.2f; palms %d %d; weapon slot %d)"),
@@ -452,9 +465,12 @@ void Run2Game2Tick(AGulfCharacter& Hero, UCharacterMovementComponent& Move, int3
         }
 
         if (!(bPush && M.MeetT >= V.MeetSettle)) M.MeetT += Dt;
+        const bool bGoes = bGait && M.Kind == 2 && !M.bStood && Went > GaitGoes * M.Met;
+        M.Goes = FMath::FInterpConstantTo(M.Goes, bGoes ? 1.f : 0.f, Dt, 8.f);
+        const float Holds = bGoes ? GaitGoesHold : V.MeetHold, Ends = bGoes ? GaitGoesEnd : V.MeetEnd;
         M.PushE = FMath::FInterpConstantTo(M.PushE, bPush ? 1.f : 0.f, Dt, 5.f);
         if (bPush) M.Rel = FMath::Max(M.Rel - Dt / .15f, 0.f);
-        else if (M.MeetT >= V.MeetHold) M.Rel = FMath::Min(M.Rel + Dt / FMath::Max(V.MeetEnd - V.MeetHold, .01f), 1.f);
+        else if (M.MeetT >= Holds) M.Rel = FMath::Min(M.Rel + Dt / FMath::Max(Ends - Holds, .01f), 1.f);
 
         if (Went < V.MeetStand) { M.bStood = true; M.bDead = false; }
         M.Stand = FMath::FInterpConstantTo(M.Stand, (Went < V.MeetStand || M.bDead) && !M.bLeaving ? 1.f : 0.f, Dt, 1.f / V.MeetBodyIn);
@@ -882,6 +898,12 @@ FPalmRun2GameIn PalmRun2Game::In(const ACharacter* Owner)
         }
         Out.MeetKeep = M.Keep; Out.MeetKeepSide = M.KeepSide; Out.MeetStay = M.Stay;
         Out.MeetKeepLow = M.bLow && Slot <= 0 ? 1.f : 0.f;
+        if (Out.bWalker && PalmGait::Blocked())
+        {
+            Out.WalkerArm = 1.f; Out.MeetOther = 0.f; Out.MeetKeepSide = Slot == 1 || M.WalkerSide < 0.f ? 0 : 1;
+            const float Rest = 1.f - GaitGoesEases * M.Goes;        // his trunk hardly gives when nobody stops him
+            Out.MeetChest *= Rest; Out.MeetRock *= Rest; Out.MeetBack *= Rest; Out.MeetDip *= Rest; Out.MeetNod *= Rest;
+        }
         if (const float S = M.Scale; S < 1.f)
         {
             Out.MeetChest *= S; Out.MeetRock *= S; Out.MeetDip *= S; Out.MeetBack *= S; Out.MeetNod *= S; Out.WalkerLean *= S; Out.WalkerAside *= S;

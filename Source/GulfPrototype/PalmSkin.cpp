@@ -173,7 +173,7 @@ const FPalmClothKind PalmClothKinds[] =
     { TEXT("sport"), .80f, 1.35f, .40f, .48f, .68f, 0.f, 0.f },
     { TEXT("jeans"), 1.04f, 1.55f, .28f, .62f, .56f, .16f, .22f },
     { TEXT("cargo"), 1.04f, 1.45f, .28f, .62f, .58f, .18f, .18f },
-    { TEXT("pants_classic"), 1.12f, 1.15f, .18f, .62f, .62f, .30f, .10f },  // black wool: with the shine of any smooth thing it looked like rubber
+    { TEXT("pants_classic"), 1.12f, 1.15f, .18f, .62f, .62f, .45f, .10f },  // black wool: with the shine of any smooth thing it looked like rubber
     { TEXT("classic"), 1.06f, 1.35f, .24f, .56f, .60f, .22f, .16f },
     { TEXT("hoodie"), 1.10f, 1.45f, .22f, .72f, .60f, .42f, .12f },
     { TEXT(""), 1.02f, 1.45f, .28f, .58f, .58f, .26f, .16f }                // cotton
@@ -540,7 +540,11 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 UTexture* const Surface = PalmPictureOf(Is, TEXT("SurfaceMap"));
                 // The player's shirt has a picture and a colour of its own, from ApplyPreset. It gets both here, and not from what hangs there: that is gone as soon as he was
                 // another figure and is himself again. The same picture, but washed and with its smaller ones.
-                if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = FLinearColor(1.35f, 1.40f, 1.45f); }
+                if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = bFine ? FLinearColor(1.15f, 1.19f, 1.23f) : FLinearColor(1.35f, 1.40f, 1.45f); }
+                // The black wool gave back half a part in a hundred: in the dark it was a hole in the picture, and no light behind him found an edge on it. Real wool gives back three, but beside
+                // his white shirt in the sun that was a pair of grey slacks. In between it is black by day and has a crease and an edge at night.
+                const bool bWool = bFine && Name.Contains(TEXT("pants_classic"));
+                if (bWool) Tint *= 1.6f;
                 if (!Colour || !Normal || !Surface) break;
                 Key = FString::Printf(TEXT("C|%s|%s|%.3f,%.3f,%.3f"), *Named->GetPathName(), *Colour->GetName(), Tint.R, Tint.G, Tint.B);
                 const FPalmClothKind* Stuff = PalmClothKinds;
@@ -552,6 +556,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 {
                     Ours->SetScalarParameterValue(TEXT("FuzzAmount"), Stuff->Fuzz);
                     Ours->SetScalarParameterValue(TEXT("Weave"), Stuff->Weave);
+                    if (bWool) Ours->SetVectorParameterValue(TEXT("Fuzz"), FLinearColor(.085f, .085f, .09f));
                 }
                 if (bFine && Colour == Shirt) Ours->SetScalarParameterValue(TEXT("AOStrength"), .55f);       // the shade painted for it is broad as well, and grey on white
                 Ours->SetTextureParameterValue(TEXT("BaseColor"), Colour);

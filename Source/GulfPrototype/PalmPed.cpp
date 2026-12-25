@@ -93,7 +93,7 @@ void APalmPed::NextStop()
     ++Leg;
     const bool Stationary=Role==EPalmRole::Vendor || Role==EPalmRole::Lifeguard || Role==EPalmRole::Musician;
 
-    float Extent=Stationary?0.f:Role==EPalmRole::Waiter?220.f:Role==EPalmRole::Beachgoer?340.f:680.f+(Index%5)*73.f;
+    float Extent=Stationary?0.f:HalfWay>0.f?HalfWay:Role==EPalmRole::Waiter?220.f:Role==EPalmRole::Beachgoer?340.f:680.f+(Index%5)*73.f;
     if (PalmBeachWalk::Active()) Extent=PalmBeachWalk::Extent(Home,Extent);
 
     Goal=Home+Along*Extent*(Leg%2==0?-1.f:1.f);
@@ -110,7 +110,7 @@ void APalmPed::Resettle(const FVector& Place,const FVector& Way)
     SetActorLocationAndRotation(Place,Way.Rotation(),false,nullptr,ETeleportType::TeleportPhysics);
     GetCharacterMovement()->StopMovementImmediately();
     Home=LastPosition=Place; Along=Way;
-    Leg=0; FleeLeft=Contact=0.f; bFollowing=bScared=false;
+    Leg=0; FleeLeft=Contact=HalfWay=0.f; bFollowing=bScared=false;
     GetMesh()->SetComponentTickIntervalAndCooldown(0.f);        // he may come from afar, where a few poses a second do
     NextStop();
     Phase=0.f;

@@ -234,7 +234,7 @@ void UPalmCarBeams::Tick(float DeltaSeconds)
         DropsShown = City.Rain;
         for (int32 I = 0; I < BeamCars * 2; ++I) Skins[I]->SetScalarParameterValue(TEXT("Drops"), City.Rain);
     }
-    // By day a beam is lost in the light of the sky, and a lamp has to outshine it to have a glow at all.
+    // By day a beam is lost in the light of the sky, what was left of it looked like dust on the road; and a lamp has to outshine that light to have a glow at all.
     const float Power = Damp * FMath::Max(CVarBeamsMuch.GetValueOnGameThread(), 0.f), Dark = PalmCity::Dark(World);
     int32 Now = 0;
     for (int32 I = 0; I < Sheets.Num(); ++I)
@@ -244,7 +244,7 @@ void UPalmCarBeams::Tick(float DeltaSeconds)
         Sheet.Share = !Car ? 0.f : bCut ? (Sheet.bWanted ? 1.f : 0.f) : FMath::FInterpConstantTo(Sheet.Share, Sheet.bWanted ? 1.f : 0.f, DeltaSeconds, 3.f);
         Sheet.Reach = bCut ? Sheet.Free : FMath::FInterpTo(Sheet.Reach, Sheet.Free, DeltaSeconds, 12.f);
         if (Sheet.Share <= 0.f) { Parts[I]->SetVisibility(false); if (!Sheet.bWanted) Sheet.Car.Reset(); continue; }
-        if (I < BeamCars * 2) PlaceBeam(I, *Car, Eye, Power * FMath::Lerp(1.2f, 1.f, Dark));
+        if (I < BeamCars * 2) PlaceBeam(I, *Car, Eye, Power * FMath::Lerp(.12f, 1.f, Dark));
         else PlaceGlow(I, *Car, Eye, Power * FMath::Lerp(3.5f, 1.f, Dark), Lens);
         Now += Parts[I]->IsVisible() ? 1 : 0;
     }

@@ -376,5 +376,6 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
         const FQuat Out(FVector(0., I == 0 ? -1. : 1., 0.), FMath::DegreesToRadians(ArmsOut * Arms)), Before(FVector::XAxisVector, FMath::DegreesToRadians(ArmsFore * Arms + Further));
         Set(Body[ArmL + I], Above, Out * Before);
     }
+    PalmGait::Held((Shoes[0].bDown ? 1 : 0) | (Shoes[1].bDown ? 2 : 0));
     PalmGait::Told(float(Angle) * (Way.Y < 0. ? 1.f : 0.f), float(Angle) * (Way.Y < 0. ? 0.f : 1.f), Kept, Reach);
 }

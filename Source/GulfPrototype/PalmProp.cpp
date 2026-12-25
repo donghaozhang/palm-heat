@@ -60,6 +60,7 @@ const FPart AllParts[] = {
     {EPalmProp::Case,     Cube,     Newsprint, {5.f, 14.f, 8.8f},   {0.f, 24.f, 0.f},   {7.f, 15.f, .4f}},
     {EPalmProp::Case,     Cube,     Newsprint, {-4.f, -9.f, 8.8f},  {0.f, -37.f, 0.f},  {7.f, 15.f, .4f}},
     {EPalmProp::Case,     Cylinder, Silver,    {8.f, -24.f, 8.9f},  {0.f, 0.f, 0.f},    {4.f, 4.f, .6f}},
+    {EPalmProp::Bag,      Cube,     Newsprint, {0.f, 0.f, -34.f},   {0.f, 0.f, 0.f},    {26.f, 10.f, 33.f}},
     {EPalmProp::Phone,    Cube,     Black,     {0.f, 0.f, 0.f},     {0.f, 0.f, 0.f},    {5.4f, 2.6f, 16.f}},
     {EPalmProp::Phone,    Cube,     Grey,      {0.f, -1.4f, -3.f},  {0.f, 0.f, 0.f},    {4.f, .4f, 6.f}},
     {EPalmProp::Phone,    Cylinder, Black,     {-1.8f, .3f, 11.f},  {0.f, 0.f, 0.f},    {1.1f, 1.1f, 7.f}},      // the aerial
@@ -67,7 +68,7 @@ const FPart AllParts[] = {
 
 // ---- The models. The same space as above.
 
-enum EModel : int32 { Mug, ToGo, TallGlass, GuitarModel, StickModel, CanopyModel, TwoToneModel, ModelCount };
+enum EModel : int32 { Mug, ToGo, TallGlass, GuitarModel, StickModel, CanopyModel, TwoToneModel, ShopBagModel, BeachBagModel, RadioModel, ModelCount };
 
 struct FTurned { double Z, R; };
 
@@ -116,6 +117,110 @@ FPalmTiny ToGoShape()      // the cup, the lid, the sleeve
     OnWheel(Out, TArray<FTurned>{{-5., 0.}, {-5., 2.35}, {4.6, 3.1}}, 22, 0);
     OnWheel(Out, TArray<FTurned>{{4.5, 3.1}, {4.5, 3.32}, {5.1, 3.32}, {5.3, 2.8}, {5.8, 2.7}, {5.8, 0.}}, 22, 1);
     OnWheel(Out, TArray<FTurned>{{-2.4, 2.5}, {-2.4, 2.68}, {2.2, 3.04}, {2.2, 2.85}}, 22, 2);
+    return Out;
+}
+
+// What hangs from a hand. The middle of the handle is the origin, X the way he walks.
+
+// A round plate on one of the two broad sides, which is Off from the middle.
+void PropPlate(FPalmTiny& Out, double X, double Z, double Radius, double Off, int32 Sides, int32 Slot)
+{
+    const auto At = [&](int32 S) { const double Angle = 2. * UE_DOUBLE_PI * S / Sides; return FVector(X + FMath::Cos(Angle) * Radius, Off, Z + FMath::Sin(Angle) * Radius); };
+    for (int32 S = 0; S < Sides; ++S) Out.Tri(FVector(X, Off, Z), At(S), At(S + 1), Slot);
+}
+
+FPalmTiny ShopBagShape()    // the paper, what is printed on it, the cords and the lower stripe, the tissue paper
+{
+    FPalmTiny Out;
+    constexpr double Top = -17., Foot = -51.;
+    // The narrow sides are folded inwards towards the top.
+    const auto Round = [](double Z, int32 I)
+    {
+        const double U = (Z - Foot) / (Top - Foot), A = 12.6 + .9 * U, B = 4.8 + .7 * U, In = 2.6 * U;
+        const FVector Line[6] = {{A, B, Z}, {A - In, 0., Z}, {A, -B, Z}, {-A, -B, Z}, {-A + In, 0., Z}, {-A, B, Z}};
+        return Line[I % 6];
+    };
+    for (int32 I = 0; I < 6; ++I) Out.Quad(Round(Foot, I), Round(Foot, I + 1), Round(Top, I + 1), Round(Top, I), 0);
+    Out.Quad(Round(Foot, 0), Round(Foot, 2), Round(Foot, 3), Round(Foot, 5), 0);
+    for (const double Side : {-1., 1.})
+    {
+        const auto Skin = [Side](double X, double Z) { return FVector(X, Side * (4.8 + .7 * (Z - Foot) / (Top - Foot) + .14), Z); };
+        // A low sun and its two stripes on the water.
+        for (int32 S = 0; S < 12; ++S)
+        {
+            const auto Sun = [&Skin](int32 K) { const double Angle = UE_DOUBLE_PI * K / 12.; return Skin(FMath::Cos(Angle) * 6.4, -34. + FMath::Sin(Angle) * 6.4); };
+            Out.Tri(Skin(0., -34.), Sun(S), Sun(S + 1), 1);
+        }
+        for (const FVector2D& Bar : {FVector2D(-35.2, 7.4), FVector2D(-37.6, 5.2)}) Out.Quad(Skin(-Bar.Y, Bar.X - 1.3), Skin(Bar.Y, Bar.X - 1.3), Skin(Bar.Y, Bar.X), Skin(-Bar.Y, Bar.X), 1);
+        Out.Quad(Skin(-12.6, -50.8), Skin(12.6, -50.8), Skin(12.7, -45.5), Skin(-12.7, -45.5), 2);
+        for (const double End : {-1., 1.})
+        {
+            PropBar(Out, FVector(End * 6.6, Side * 5.3, Top - 1.5), FVector(End * 5.6, Side * 3., -7.), .3, 2);
+            PropBar(Out, FVector(End * 5.6, Side * 3., -7.), FVector(End * 2.6, Side * .5, 0.), .3, 2);
+        }
+        PropBar(Out, FVector(-2.6, Side * .5, 0.), FVector(2.6, Side * .5, 0.), .3, 2);
+    }
+    static constexpr double Peaks[5][3] = {{-9., -1.5, 5.}, {-4.5, 1.8, 7.5}, {.5, -1.2, 6.}, {5., 1.6, 8.}, {9.5, -.6, 4.5}};
+    for (const double (&Peak)[3] : Peaks) for (const double Lean : {-1., 1.}) Out.Tri(FVector(Peak[0] - 3.6, Lean * 3.8, Top - 2.), FVector(Peak[0] + 3.6, Lean * 3.2, Top - 2.), FVector(Peak[0] + Lean, Peak[1], Top + Peak[2]), 3);
+    return Out;
+}
+
+FPalmTiny BeachBagShape()   // the cloth, its stripes and straps, the towel, the stripes of the towel
+{
+    FPalmTiny Out;
+    struct FBand { double Z, A, B; };
+    static constexpr FBand Bands[] = {{-22., 18.5, 4.2}, {-27., 18.8, 6.4}, {-33., 18.6, 7.3}, {-38., 18.2, 7.6}, {-44., 17.4, 7.4}, {-49., 15.6, 6.2}, {-52., 12.4, 3.8}};
+    constexpr int32 Sides = 18, Count = UE_ARRAY_COUNT(Bands);
+    const auto At = [](int32 I, int32 S)
+    {
+        const double Angle = 2. * UE_DOUBLE_PI * (S % Sides) / Sides, C = FMath::Cos(Angle), N = FMath::Sin(Angle);
+        return FVector(FMath::Sign(C) * FMath::Pow(FMath::Abs(C), .62) * Bands[I].A, FMath::Sign(N) * FMath::Pow(FMath::Abs(N), .8) * Bands[I].B, Bands[I].Z);
+    };
+    for (int32 I = 0; I + 1 < Count; ++I)
+        for (int32 S = 0; S < Sides; ++S) Out.Quad(At(I + 1, S), At(I + 1, S + 1), At(I, S + 1), At(I, S), I == 1 || I == 3 ? 1 : 0);
+    for (int32 S = 0; S < Sides; ++S) Out.Tri(FVector(0., 0., Bands[Count - 1].Z), At(Count - 1, S), At(Count - 1, S + 1), 0);
+    for (const double Side : {-1., 1.})
+    {
+        for (const double End : {-1., 1.})
+        {
+            PropBar(Out, FVector(End * 9.5, Side * 5.4, -26.), FVector(End * 8.2, Side * 3.6, -13.), .75, 1);
+            PropBar(Out, FVector(End * 8.2, Side * 3.6, -13.), FVector(End * 3.4, Side * .8, -.4), .7, 1);
+        }
+        PropBar(Out, FVector(-3.4, Side * .8, -.4), FVector(3.4, Side * .8, -.4), .7, 1);
+    }
+    // The towel, rolled up, looks out of it.
+    constexpr int32 Rolls = 10, Rings = 6;
+    const auto Roll = [](int32 R, int32 S) { const double Angle = 2. * UE_DOUBLE_PI * (S % Rolls) / Rolls; return FVector(-14. + 28. * R / Rings, 3.7 * FMath::Cos(Angle), -21. + 4.4 * FMath::Sin(Angle)); };
+    for (int32 R = 0; R < Rings; ++R) for (int32 S = 0; S < Rolls; ++S) Out.Quad(Roll(R, S), Roll(R + 1, S), Roll(R + 1, S + 1), Roll(R, S + 1), R % 2 ? 3 : 2);
+    for (const int32 R : {0, Rings}) for (int32 S = 0; S < Rolls; ++S) Out.Tri(FVector(-14. + 28. * R / Rings, 0., -21.), Roll(R, S), Roll(R, S + 1), 2);
+    return Out;
+}
+
+FPalmTiny RadioShape()      // the body, the bright metal, the cloth before the loudspeakers, the scale
+{
+    FPalmTiny Out;
+    Out.Box(FVector(0., 0., -18.5), FVector(22., 5.2, 11.5), 0);
+    PropBar(Out, FVector(-15., 0., 0.), FVector(15., 0., 0.), .95, 0);
+    for (const double End : {-1., 1.}) PropBar(Out, FVector(End * 15., 0., .9), FVector(End * 15., 0., -7.5), .8, 1);
+    for (const double Side : {-1., 1.})
+    {
+        const double Skin = Side * 5.2;
+        Out.Box(FVector(0., Skin, -29.2), FVector(21., .25, .5), 1);
+        Out.Box(FVector(0., Skin, -12.9), FVector(21., .25, .35), 1);
+        for (const double End : {-1., 1.})
+        {
+            PropPlate(Out, End * 13.2, -20.8, 7.7, Skin + Side * .25, 20, 1);
+            PropPlate(Out, End * 13.2, -20.8, 6.9, Skin + Side * .4, 20, 2);
+            PropPlate(Out, End * 13.2, -20.8, 2.3, Skin + Side * .55, 12, 1);
+        }
+        // The window of the cassette, the keys under it, the scale and the two knobs.
+        Out.Box(FVector(0., Skin, -18.6), FVector(4.9, .5, 3.2), 1);
+        Out.Box(FVector(0., Skin, -18.6), FVector(4.2, .75, 2.5), 2);
+        for (int32 Key = 0; Key < 5; ++Key) Out.Box(FVector(-4. + 2. * Key, Skin + Side * .3, -24.3), FVector(.75, .7, .9), 1);
+        Out.Box(FVector(-3., Skin, -10.), FVector(12., .35, 1.35), 3);
+        for (const double X : {12.4, 17.}) PropPlate(Out, X, -10., 1.6, Skin + Side * .8, 10, 1);
+    }
+    PropBar(Out, FVector(19., -3.6, -6.6), FVector(-13., -3.6, -6.2), .28, 1);        // the aerial, pushed in and folded down
     return Out;
 }
 
@@ -305,7 +410,8 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     struct FGlaze { uint32 Hex; float Rough; };
     static constexpr FGlaze Tints[] = {{0xE9E2D3, .35f}, {0xB4573A, .35f}, {0x2F6E73, .35f}, {0xE8E4DA, .8f}, {0x2A2320, .3f}, {0xB98A55, .9f}, {0xE08A2A, .2f}, {0xC9D6D6, .1f}, {0xC94B5B, .5f},
         {0xD39A52, .3f}, {0x6B3418, .3f}, {0x2B1C14, .5f}, {0x0B0908, .9f}, {0xB9B6AC, .25f}, {0xE4DCC6, .5f},
-        {0x1A1B1F, .3f}, {0x1D2E52, .3f}, {0x8F2027, .3f}, {0x1F8E95, .32f}, {0xE4DFD2, .36f}, {0xD6553C, .32f}, {0xC78E27, .32f}, {0x20503A, .3f}, {0x7B7E83, .28f}, {0x24170F, .3f}};      // from the fifteenth on for umbrellas, wet
+        {0x1A1B1F, .3f}, {0x1D2E52, .3f}, {0x8F2027, .3f}, {0x1F8E95, .32f}, {0xE4DFD2, .36f}, {0xD6553C, .32f}, {0xC78E27, .32f}, {0x20503A, .3f}, {0x7B7E83, .28f}, {0x24170F, .3f},      // from the fifteenth on for umbrellas, wet
+        {0xA9835A, .85f}, {0xE6E2D8, .55f}, {0xE07A6A, .55f}, {0x2E8F90, .6f}, {0xD3C5A8, .95f}, {0x25355A, .9f}, {0x17181B, .38f}, {0xA7AAAD, .28f}, {0x0D0D0E, .95f}, {0xE9C9BF, .7f}, {0xD9A441, .5f}};      // and from the twenty-fifth on for bags
     for (const FGlaze& Each : Tints)
     {
         UMaterialInstanceDynamic* const Paint = PalmTinyPaint(&Owner, FLinearColor::FromSRGBColor(FColor(uint8(Each.Hex >> 16), uint8(Each.Hex >> 8), uint8(Each.Hex))), Each.Rough);
@@ -316,8 +422,10 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     UMaterialInterface* const OfMug[] = {Glazes[0], Glazes[4]}, *const OfToGo[] = {Glazes[3], Glazes[4], Glazes[5]}, *const OfGlass[] = {Glazes[6], Glazes[7], Glazes[8]};
     UMaterialInterface* const OfGuitar[] = {Glazes[9], Glazes[10], Glazes[11], Glazes[12], Glazes[13], Glazes[14]};
     UMaterialInterface* const OfStick[] = {Glazes[StickPaint]}, *const OfCanopy[] = {Glazes[15], Glazes[RibPaint], Glazes[19]};
+    UMaterialInterface* const OfShopBag[] = {Glazes[26], Glazes[27], Glazes[28], Glazes[34]}, *const OfBeachBag[] = {Glazes[29], Glazes[30], Glazes[27], Glazes[26]}, *const OfRadio[] = {Glazes[31], Glazes[32], Glazes[33], Glazes[35]};
     Models = {MugShape().Make(&Owner, OfMug), ToGoShape().Make(&Owner, OfToGo), GlassShape().Make(&Owner, OfGlass), GuitarShape().Make(&Owner, OfGuitar),
-        StickShape().Make(&Owner, OfStick), CanopyShape(false).Make(&Owner, MakeArrayView(OfCanopy, 2)), CanopyShape(true).Make(&Owner, OfCanopy)};
+        StickShape().Make(&Owner, OfStick), CanopyShape(false).Make(&Owner, MakeArrayView(OfCanopy, 2)), CanopyShape(true).Make(&Owner, OfCanopy),
+        ShopBagShape().Make(&Owner, OfShopBag), BeachBagShape().Make(&Owner, OfBeachBag), RadioShape().Make(&Owner, OfRadio)};
     if (Models.Contains(nullptr)) Models.Reset();
     for (UStaticMesh* const Mesh : Models) Kept.Add(Mesh);
     return true;
@@ -377,8 +485,8 @@ void FPalmHeld::FindGrip(const ACharacter& Body)
     PalmPose::FHandShape Its;
     if (!PalmPose::Shape(Roots[0], Roots[1], Roots[2], Its)) return;
     // The palm lies some way before the bones, and then comes half of the thing itself.
-    const double Thick = Prop == EPalmProp::Umbrella ? .9 : Prop == EPalmProp::IceCream ? 1.9 : 2.9;
-    Grip = Its.Root * (Prop == EPalmProp::Umbrella ? .84 : .95) + Its.Palm() * (1.4 + Thick);
+    const double Thick = Prop == EPalmProp::Umbrella || Prop == EPalmProp::Bag ? .9 : Prop == EPalmProp::IceCream ? 1.9 : 2.9;
+    Grip = Its.Root * (Prop == EPalmProp::Umbrella ? .84 : Prop == EPalmProp::Bag ? 1.12 : .95) + Its.Palm() * (1.4 + Thick);
     GripUp = Its.Thumb;
     bGrip = true;
 }
@@ -398,7 +506,7 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
     if (Want == EPalmProp::None) return;
     FindGrip(Body);
     static constexpr int32 Cups[] = {Mug, ToGo, Mug, TallGlass, ToGo};
-    bModel = Shop.Models.Num() == ModelCount && PalmPose::Grips() && (Want == EPalmProp::Cup || Want == EPalmProp::Guitar);
+    bModel = Shop.Models.Num() == ModelCount && PalmPose::Grips() && (Want == EPalmProp::Cup || Want == EPalmProp::Guitar || Want == EPalmProp::Bag);
     static constexpr EPaint Flavours[] = {Pink, Mint, Vanilla, Dark}, Cloths[] = {Red, Blue, Yellow, Green, Black};
     const auto Next = [&]
     {
@@ -432,7 +540,7 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
         UStaticMeshComponent* const Part = Next();
         const int32 Paint = Its.Paint == Flavour ? Flavours[Which % UE_ARRAY_COUNT(Flavours)] : Its.Paint == Cloth ? Cloths[Which % UE_ARRAY_COUNT(Cloths)] : Its.Paint;
         const bool bOpens = Want == EPalmProp::Umbrella && bCanopy, bCloth = Its.Shape == Cone;
-        Part->SetCastShadow(Want == EPalmProp::Guitar || (Want == EPalmProp::Umbrella && (bCloth || !bCanopy)));
+        Part->SetCastShadow(Want == EPalmProp::Guitar || Want == EPalmProp::Bag || (Want == EPalmProp::Umbrella && (bCloth || !bCanopy)));
         Part->SetCullDistance(bOpens ? 0.f : 5000.f);       // how far off it is shown UPalmLife knows, by the lens
         if (bPages)
         {
@@ -450,9 +558,18 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
         }
         else if (bModel)
         {
-            const int32 Model = Want == EPalmProp::Guitar ? int32(GuitarModel) : Cups[Which % UE_ARRAY_COUNT(Cups)];
+            static constexpr int32 Bags[] = {ShopBagModel, BeachBagModel, ShopBagModel, BeachBagModel, RadioModel, ShopBagModel, BeachBagModel, ShopBagModel};
+            struct FWears { int32 First, Second; };
+            static constexpr FWears Papers[] = {{25, 28}, {26, 27}, {27, 26}, {26, 28}, {28, 26}}, Linens[] = {{29, 30}, {29, 27}, {28, 26}, {26, 30}};
+            const int32 Model = Want == EPalmProp::Guitar ? int32(GuitarModel) : Want == EPalmProp::Bag ? Bags[Which % UE_ARRAY_COUNT(Bags)] : Cups[Which % UE_ARRAY_COUNT(Cups)];
             Part->EmptyOverrideMaterials();
             Part->SetStaticMesh(Shop.Models[Model]);
+            if (Model == ShopBagModel || Model == BeachBagModel)
+            {
+                const FWears& Wears = Model == ShopBagModel ? Papers[(Which / 8) % UE_ARRAY_COUNT(Papers)] : Linens[(Which / 8) % UE_ARRAY_COUNT(Linens)];
+                Part->SetMaterial(0, Shop.Glazes[Wears.First]);
+                Part->SetMaterial(1, Shop.Glazes[Wears.Second]);
+            }
             if (Model == Mug) Part->SetMaterial(0, Shop.Glazes[(Which / 5) % 3]);
             Part->SetWorldScale3D(FVector::OneVector);
         }
@@ -523,6 +640,13 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
     case EPalmProp::Case:
         Goal.SetLocation(Body.GetActorLocation() + FRotator(0., Yaw, 0.).RotateVector(FVector(92., 0., -93.)));
         break;
+    case EPalmProp::Bag:         // it hangs from his fingers and comes a little after the hand
+    {
+        const FVector Held = bGrip ? Mesh->GetSocketTransform(HandR).TransformPosition(Grip) : Palm(HandR, ForeR);
+        const double Before = FVector::DotProduct(Held - Body.GetActorLocation(), FRotator(0., Yaw, 0.).Vector());
+        Goal = FTransform(FRotator(FMath::Clamp(-.45 * Before, -10., 10.), Yaw, 0.), Held);
+        break;
+    }
     case EPalmProp::Phone:       // between the palm and the ear, the lower end before his mouth
         Goal = FTransform(FRotator(18., Yaw, 0.), Palm(HandR, ForeR) + FRotator(0., Yaw, 0.).RotateVector(FVector(1.5, -2.6, -1.)));
         break;
@@ -655,6 +779,7 @@ bool FPalmHeld::Drop(const ACharacter& Body)
         case EPalmProp::IceCream: Rest.Roll = 180.; Over = 10.; break;
         case EPalmProp::Umbrella: Rest.Pitch = 52.; Over = 8.; break;
         case EPalmProp::Camera:   Over = 4.; break;
+        case EPalmProp::Bag:      Rest = FRotator(0., Rest.Yaw, 88.); Over = 6.; break;        // on its broad side
         default: break;
         }
         To.Z += Over;

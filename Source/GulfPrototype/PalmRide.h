@@ -34,6 +34,7 @@ struct FPalmRideStand
  *   palm.Ride.Weight 0   who gets in or out weighs nothing, as before
  *   palm.Ride.Burn 0     a sports car that is held by the hand brake with the foot down just stands there, as before
  *   palm.Ride.Left 0     the front wheels of a car that nobody drives stand straight, as before
+ *   palm.Ride.Heft 0     firm springs that answer at once, and wheels without a weight of their own, as before
  *   palm.Ride.Broad 0    a tyre is as thin as a knife to the road: running along a kerb it falls off it at every other frame, as before
  */
 struct FPalmRide
@@ -85,8 +86,12 @@ struct FPalmRide
     /** The engine shakes the car when it starts. */
     static void Started(APalmVehicle& Car);
 
+    /** A door stands open so far, 0 to 1; Side: below 0 the left one. When it falls shut the car gives a little. */
+    static void Door(APalmVehicle& Car, float Side, float Open);
+
 private:
     static FPalmRideState& Of(APalmVehicle& Car);
+    static void Fit(const APalmVehicle& Car, FPalmRideState& State);
     static float Sits(const APalmVehicle& Car);
     static void Rub(const APalmVehicle& Car, FPalmRideState& State, float Dt);
     static void Tell(const APalmVehicle& Car, FPalmRideState& State, float Dt, float Along, float Across);

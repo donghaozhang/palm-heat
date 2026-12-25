@@ -159,11 +159,11 @@ float Lug(float Turn, float Y)
     return FMath::SmoothStep(0.f, .1f, F) * (1.f - FMath::SmoothStep(.56f, .66f, F));
 }
 
-void Rubbers(EStyle Style, bool bFine, FShape& Into)
+void Rubbers(EStyle Style, bool bFine, bool bStand, FShape& Into)
 {
     const FSize& S = Sizes[Style];
     const FLine Line = Section(S, bFine);
-    const bool bLugs = Style == Rough && bFine;
+    const bool bCoarse = Style == Rough && bFine, bLugs = bCoarse && bStand;
     const int32 Rows = Line.At.Num(), Cols = bLugs ? Lugs * 5 : bFine ? 88 : 44, Edge = Line.Shoulder, Other = Rows - 1 - Edge;
     const auto Place = [&](int32 C, int32 R, FPoint& Is)
     {
@@ -172,10 +172,10 @@ void Rubbers(EStyle Style, bool bFine, FShape& Into)
         const float Turn = bLugs ? (FMath::FloorToFloat(C / 5.f) + Steps[(C + 500) % 5]) / Lugs + 0.f : float(C) / Cols;
         FVector2f P = Line.At[R];
         Is = Dressed(Rubber, Tyre, Line.Gives[R], Rounds);
-        if (bLugs)
+        if (bCoarse)
         {
             const float Out = FMath::SmoothStep(.55f, .9f, FMath::Abs(P.Y) / S.Half) * FMath::SmoothStep(.6f, .9f, (P.X - S.Rim) / (S.Tall - S.Rim));
-            P.X -= 1.5f * Out * (1.f - Lug(Turn, P.Y > 0.f ? 1.f : -1.f));
+            P.X -= 1.5f * Out * (bLugs ? 1.f - Lug(Turn, P.Y > 0.f ? 1.f : -1.f) : .44f);          // or what they come to on the way round
         }
         Is.P = Turned(P.X, Turn * Tau, P.Y);
         Is.Uv.X = Turn * Rounds;
@@ -348,13 +348,13 @@ float Blot(float X, float Y, int32 Again)
 
 const FSize& SizeOf(EStyle Style) { return Sizes[FMath::Clamp(int32(Style), 0, int32(Styles) - 1)]; }
 
-void Wheel(EStyle Style, bool bFine, FShape& Into)
+void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
 {
     const FSize& S = Sizes[Style];
     const FFace& Face = Faces[Style];
     const FPaint& Paint = Paints[Style];
     const int32 Sides = bFine ? 64 : 36;
-    Rubbers(Style, bFine, Into);
+    Rubbers(Style, bFine, bLugs, Into);
     Openings(Style, bFine, Into);
 
     // The rim from the edge of the face over its lip, and back under the tyre; and behind the face the well one looks into.

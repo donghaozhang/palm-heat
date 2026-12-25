@@ -10,6 +10,7 @@
 class ACameraActor;
 class APalmPed;
 class APalmPopulation;
+class APalmVehicle;
 class ULevel;
 class UStaticMeshComponent;
 struct FStreamableHandle;
@@ -19,6 +20,7 @@ struct FStreamableHandle;
 // After dark the street fills: more guests, groups before the doors, couples on the pavement. A musician plays and people stop to listen. In the morning light some
 // jog. When it rains they get up from under the open sky and some have an umbrella; after a bang some duck where they are. Some go into the houses and others come
 // out, and the wings of those doors swing: for them, and for the player.
+// Two to four go together and talk on their way; at the lights some stop at the kerb, look left and right and cross; who has no umbrella runs under a roof.
 // It finds the chairs and the doors of the map by itself. Nobody appears or disappears before the player's eyes: who is seen walks to his chair.
 // palm.Life 0 leaves the street as it was without it.
 UCLASS()
@@ -34,7 +36,8 @@ public:
     static UPalmLife* Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmLife>() : nullptr; }
 
     void Report();
-    /** For films: a camera before the nearest who do that (cafe, bench, read, guitar, coffee, stand, tray, door, talk, busker, pair, jog, duck, enter); makes some do it when nobody does. Else it goes away. */
+    /** For films: a camera before the nearest who do that (cafe, bench, read, guitar, coffee, stand, tray, door, talk, busker, pair, jog, duck, enter); makes some do it when nobody does. Else it goes away.
+        group and cross leave the camera where it is: some come past it, or cross the road before it. */
     void Film(const FString& What);
     /** For who makes the sounds: where the nearest street musician with people round him stands, and whether he plays just now. False: there is none. */
     bool Busker(FVector& At, bool& bPlays) const;
@@ -53,13 +56,15 @@ public:
     bool SitAgain(APalmPed& Ped);
     /** Who walks with him; OutLeads: he goes ahead of the other. */
     APalmPed* MateOf(const APalmPed& Ped, bool& bOutLeads) const;
+    /** He is on the road between two kerbs, or steps on to it now: the drivers may want to know. */
+    bool IsCrossing(const APalmPed& Ped) const;
     /** By how many degrees he has to turn aside for something that stands in his way within Ahead cm: 0 for nothing, or for no way round it. */
     float Around(const APalmPed& Ped, const FVector& Goes, double Ahead) const;
 
 private:
     friend class UPalmFear;
     enum class EStage : uint8 { Comes, Sinks, Sits, Rises };
-    enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks, Calls };       // beside those who sit: PalmLifeStreet.cpp, PalmLifeDoors.cpp
+    enum class EJob : uint8 { None, Comes, Stands, Strolls, Ducks, Calls, Crosses, Shelters };       // beside those who sit: PalmLifeStreet.cpp, PalmLifeDoors.cpp, PalmLifeCross.cpp
     struct FSeat
     {
         TWeakObjectPtr<UStaticMeshComponent> Of;
@@ -131,6 +136,42 @@ private:
         float Side = 1.f;                       // 0: behind him, where it is narrow
         double NextLook = 0., NextWord = 0.;
         bool bStood = false, bWord = false;
+        // In a group of two to four, one of these for each who follows: his place to the right of him and behind him, and where he stands when they stop.
+        float Out = 74.f, Back = 0.f, Seed = 0.f;
+        bool bFile = false, bSpot = false;
+        FVector Spot = FVector::ZeroVector;
+        double NextTurn = 0., Holds = 0., Stops = 0.;       // of his head; he stays where he is until then; when the others stopped
+    };
+    struct FParty                               // those of Pairs who follow the same one
+    {
+        TWeakObjectPtr<APalmPed> Leads, Tells;  // Tells: whose turn it is to talk
+        FVector Way = FVector::ForwardVector, Sight = FVector::ZeroVector;      // Sight: the window they look at
+        double NextWord = 0., NextTurn = 0., NextSight = 0., SightUntil = 0., PointsAt = 0.;
+        bool bStood = false, bWord = false;
+    };
+    struct FCrossing                            // from one kerb to the other, beside a junction with lights
+    {
+        FVector Middle = FVector::ZeroVector, Way = FVector::ForwardVector, Road = FVector::RightVector;       // Way: across. Road: as its cars go
+        FVector Kerb[2], Before[2];             // where they wait, and the place on the pavement from which they come to it
+        int32 Junction = INDEX_NONE;
+        uint8 Known = 0;                        // as of a chair
+    };
+    struct FCross
+    {
+        TWeakObjectPtr<APalmPed> Ped;           // alone, or he leads others
+        int32 Which = INDEX_NONE, From = 0;
+        uint8 Step = 0;                         // to the kerb in two legs, waits, goes over, on along the pavement
+        double Since = 0., Until = 0., NextTurn = 0., GoesAt = 0., Waits = 3., Halted = 0., Moved = 0.;
+        float Side = -1.f, Speed = 150.f;
+        bool bBack = false, bHurries = false;
+    };
+    struct FWet                                 // who stands under a roof until the rain is over
+    {
+        TWeakObjectPtr<APalmPed> Ped;
+        FVector At = FVector::ZeroVector;
+        float Yaw = 0.f;
+        uint8 Step = 0;                         // runs there, stands
+        double Until = 0., NextTurn = 0.;
     };
     struct FMan
     {
@@ -150,6 +191,8 @@ private:
         bool bJogs = false, bFar = false, bRays = true, bMoved = false, bWalked = false;       // bWalked: he has a way of his own along the pavement, instead of the few steps beside a table
         double Until = 0., SwerveUntil = 0., NotDuck = 0.;
         double NotIn = 0.;                      // he has been in a house: into none before that
+        double NotOver = 0., NotWet = 0.;       // nor over the road; nor does he look for a roof
+        EPalmPose Adds = EPalmPose::None;       // his hands while he talks with those he walks with
         int32 Left = INDEX_NONE;                // the chair from which he ran away
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
@@ -248,6 +291,37 @@ private:
     void StreetOver();
     void ReportStreet() const;
     bool FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now);
+
+    // PalmLifeGroups.cpp: two to four who go together.
+    TArray<FParty> Parties;
+    int32 GroupNo = 0;
+    static bool Groups();
+    int32 MostParties() const;
+    bool Gather(const FVector& At, bool bForce, double Now, int32 Count = 0);
+    void Together(double Now);
+    bool Walk(FParty& Party, double Now);
+    const FDoor* WindowBeside(const FVector& At, const FVector& Way);
+    bool StageGroup(double Now);
+    FMan* CastOf(int32 Count, const FVector& Place, const FVector& Way, double Now);
+
+    // PalmLifeCross.cpp: over the road, and out of the rain.
+    TArray<FCrossing> Crossings;
+    TArray<FCross> Crossers;
+    TArray<FWet> Wets;
+    double NextCross = 0., NextWet = 0.;
+    int32 CrossNo = 0, WetNo = 0, Crossed = 0, Hurried = 0, TurnedBack = 0, WentUnder = 0;
+    bool bCrossingsFound = false;
+    void FindCrossings();
+    bool Check(FCrossing& Its) const;
+    bool MayGo(const FCrossing& Its, double Needs) const;
+    double CarBefore(const FCrossing& Its, const FVector& At, const FVector& Goes, double Speed, double& OutAhead, const APalmVehicle** OutCar = nullptr) const;
+    bool SendOver(FMan& Man, int32 Which, int32 From, double Now);
+    void Bring(FMan& Leads, const FVector& Place, const FVector& Way);
+    void Cross(const FVector& At, double Now);
+    bool Over(FCross& One, double Now);
+    bool StageCross(double Now);
+    bool Under(FMan& Man, double Now);
+    void Rain(double Now);
 
     // PalmLifeDoors.cpp: who goes in and comes out, and the wings of the doors.
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Panes;         // the glass of the doors, until each has found its wing

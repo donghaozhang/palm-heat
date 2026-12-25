@@ -61,6 +61,12 @@ public:
     static bool Stars(const APalmVehicle& Car, int32 Piece, FPalmDish (&Out)[4]);
     /** Its sheet metal itself is bent, or will be in a moment: the materials must not push it as well. */
     static bool Shaped(const APalmVehicle& Car);
+    /** Another number, another shape of its metal; 0: as it was built, but for the holes of bullets. */
+    static uint32 ShapeOf(const APalmVehicle& Car);
+    /** How its metal is bent, for what lies on it with a mesh of its own. It is a copy, to be used beside the game. nullptr: as it was built. */
+    static TSharedPtr<const PalmDentShape::FBend> BendOf(const APalmVehicle& Car);
+    /** The part of the metal that something at this place is fixed to. */
+    static uint8 PartAt(const PalmDentShape::FFrame& Frame, const FVector3f& At);
     /** Bits of ELamp: the lamps that are broken. */
     static uint8 Dark(const APalmVehicle& Car);
     /** As it was built. */

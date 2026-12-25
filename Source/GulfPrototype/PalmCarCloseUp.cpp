@@ -60,7 +60,7 @@ const FName PicNames[Pics] = {TEXT("Pic"), TEXT("Orm"), TEXT("Nm"), TEXT("Night"
 
 const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
     NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
-    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover"));
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon"));
 const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
 
 bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
@@ -512,6 +512,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     const int32 Close = FMath::Min(Cars.Num(), Most);
     const float Shine = FMath::Clamp(CVarCarLampShine.GetValueOnGameThread(), 0.f, 20.f);
     const float Wet = FMath::Max(City.Rain, City.Wet > .3f ? .25f * City.Wet : 0.f);
+    const float Night = Wet > 0.f ? FMath::SmoothStep(.2f, .75f, PalmCity::Dark(GetWorld())) : 0.f;          // after dark the drops gather the lights of the street
     for (int32 I = 0; I < Close; ++I)
     {
         FPalmCloseCar& Each = Cars[I];
@@ -561,14 +562,16 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         if (Each.Wears & IsPane)
         {
             const int8 Wipes = Look.bDriven && City.Rain > .05f ? 1 : 0;
-            if (FMath::Abs(Each.Wet - Wet) > .03f || (Wet == 0.f && Each.Wet != 0.f) || Wipes != Each.Wipes)
+            if (FMath::Abs(Each.Wet - Wet) > .03f || (Wet == 0.f && Each.Wet != 0.f) || Wipes != Each.Wipes || FMath::Abs(Each.Night - Night) > .05f)
             {
                 Each.Wet = Wet;
+                Each.Night = Night;
                 Each.Wipes = Wipes;
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
                     if (Worn.What != IsPane || !Worn.Now) continue;
                     Worn.Now->SetScalarParameterValue(NameWet, Wet);
+                    Worn.Now->SetScalarParameterValue(NameNeon, Night);
                     if (Worn.Piece.Get() != Look.Pieces[0]) continue;
                     Worn.Now->SetVectorParameterValue(NameWipe1, Wipes ? Each.Inside->Wipes[0] : FLinearColor(0.f, 0.f, 0.f, 0.f));
                     Worn.Now->SetVectorParameterValue(NameWipe2, Wipes ? Each.Inside->Wipes[1] : FLinearColor(0.f, 0.f, 0.f, 0.f));

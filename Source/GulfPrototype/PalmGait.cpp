@@ -37,6 +37,7 @@ TAutoConsoleVariable<int32> CVarGaitLog(TEXT("palm.Gait.Log"), 0,
 std::atomic<int32> GHeldShoes{0};
 std::atomic<float> GSetsOff{0.f};
 constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f, DustLate = .8f;       // cm/s2, deg/s, cm/s he came with, how wet the ground may be, and how many of the pictures may come late
+constexpr double DustRoofFrom = 210., DustRoofTo = 1500.;        // cm over the ground: from over his head to where a ceiling may be
 
 /** A few pale flakes, low over the ground, the way he was going. */
 bool Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, float Power)
@@ -44,6 +45,8 @@ bool Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, fl
     const auto& City = PalmCity::Now(Hero.GetWorld());
     UPalmPuffs* const Puffs = City.Wet > DustWet || City.Late > DustLate ? nullptr : UPalmPuffs::In(&Hero);
     if (!Puffs) return false;
+    // The floors inside are clean.
+    if (Hero.GetWorld()->LineTraceTestByChannel(At + FVector(0., 0., DustRoofFrom), At + FVector(0., 0., DustRoofTo), ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(PalmGaitDust), false, &Hero))) return false;
     const FVector Side(-Way.Y, Way.X, 0.);
     const int32 Cloud = Puffs->NewCloud();
     for (int32 I = 0; I < 5; ++I)

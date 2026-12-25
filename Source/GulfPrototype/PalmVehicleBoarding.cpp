@@ -979,23 +979,23 @@ void FPalmGuest::Pose(float In)
     Sitting->MarkRefreshTransformDirty();
     Sitting->RefreshBoneTransforms();
     const float Duck = FMath::Sin(FMath::Clamp(In, 0.f, 1.f) * PI);
-    if (Duck < .001f)
+    if (Duck >= .001f)
     {
-        FPalmBoardNewB::Guest(*Sitting, Door, Stood, Seat, Sat, In);
+        FTransform Spine = Sitting->GetBoneTransformByName(TEXT("spine_01"), EBoneSpaces::ComponentSpace);
+        Spine.SetRotation(FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-Duck * 15.f)) * Spine.GetRotation());
+        Sitting->SetBoneTransformByName(TEXT("spine_01"), Spine, EBoneSpaces::ComponentSpace);
         Sitting->RefreshBoneTransforms();
-        return;
     }
-    FTransform Spine = Sitting->GetBoneTransformByName(TEXT("spine_01"), EBoneSpaces::ComponentSpace);
-    Spine.SetRotation(FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-Duck * 15.f)) * Spine.GetRotation());
-    Sitting->SetBoneTransformByName(TEXT("spine_01"), Spine, EBoneSpaces::ComponentSpace);
     FPalmBoardNewB::Guest(*Sitting, Door, Stood, Seat, Sat, In);
-    Sitting->RefreshBoneTransforms();
+    if (Was >= 0.f && (Was - .17f) * (In - .17f) < 0.f) FPalmBoardNewB::GuestFit(*Sitting, Door, Stood, In < Was);
+    Was = In;
 }
 
 void FPalmGuest::Gone()
 {
     if (UPoseableMeshComponent* Sitting = Body.Get()) Sitting->DestroyComponent();
     Body = nullptr;
+    Was = -1.f;
 }
 
 bool APalmVehicle::DoorIsClear(ACharacter* Character, const FVector& Center) const

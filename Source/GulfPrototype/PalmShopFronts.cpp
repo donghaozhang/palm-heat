@@ -1,6 +1,7 @@
 #include "PalmShopFronts.h"
 
 #include "PalmCityState.h"
+#include "PalmFrontage.h"
 #include "PalmMap.h"
 #include "PalmPaper.h"
 #include "PalmWestEnd.h"
@@ -152,6 +153,7 @@ void UPalmShopFronts::Clear()
     Stage = EStage::Waits;
     Next = Turn = Changed = Tris = 0;
     Shown = -1.f;
+    WetShown = 0.f;
     ChooseAt = Seconds = Took = 0.;
 }
 
@@ -604,6 +606,11 @@ void UPalmShopFronts::Tick(float DeltaSeconds)
     if (Black.bNow || World->IsPaused() || !PC || !PC->PlayerCameraManager) return;
     if (const float Want = FMath::Clamp(CVarShopGlow.GetValueOnGameThread(), 0.f, 4.f); Want != Glow) { Glow = Want; Light(); }
     Hours();
+    if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
+    {
+        WetShown = Wet;
+        for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Street.IsValidIndex(Slot)) UPalmFrontage::Soak(Street[Slot], Wet);
+    }
     const FVector Eye = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D();
     Throw(DeltaSeconds, Eye, Ahead);
     Spin = FMath::Fmod(Spin + DeltaSeconds * 95.f, 360.f);

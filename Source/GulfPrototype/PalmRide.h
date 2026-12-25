@@ -33,6 +33,7 @@ struct FPalmRideStand
  *   palm.Ride.Rebound 0  the nose comes to rest after a stop as soon as it does on the road, as before
  *   palm.Ride.Weight 0   who gets in or out weighs nothing, as before
  *   palm.Ride.Burn 0     a sports car that is held by the hand brake with the foot down just stands there, as before
+ *   palm.Ride.Left 0     the front wheels of a car that nobody drives stand straight, as before
  *   palm.Ride.Broad 0    a tyre is as thin as a knife to the road: running along a kerb it falls off it at every other frame, as before
  */
 struct FPalmRide
@@ -44,6 +45,9 @@ struct FPalmRide
 
     /** What the pedal does. Who brakes to a stop and stays on the brake backs up, but only after the car has stood for a third of a second. */
     static float Foot(APalmVehicle& Car, float Pedal, float Along, float Dt);
+
+    /** Before anybody has driven it: it was parked with its front wheels turned by so many degrees, to the right above 0, and they stay so until somebody drives it. */
+    static void Leave(APalmVehicle& Car, float Turned);
 
     /** Far off and on a flat street the ground under the wheels is looked for at every fourth step only. True: what the wheels stood on still counts. */
     static bool KnowsGround(APalmVehicle& Car);

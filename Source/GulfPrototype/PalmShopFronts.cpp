@@ -100,7 +100,8 @@ struct UPalmShopFronts::FStock
     FRoomCopies Rooms[PalmShopArt::Trades];
     TArray<FPalmCast> Fronts, Goods;        // by shop; by trade and door
     TArray<TArray<FBox>> Bodies;            // by shop: what one bumps into
-    FPalmCast Pane, Pole;
+    FPalmCast Pane, Pole, Hems[PalmShopShapes::Quarters];
+    FVector2D Hangs[PalmShopShapes::Quarters];
     double Took = 0.;
 };
 
@@ -120,6 +121,7 @@ bool UPalmShopFronts::IsWanted()
         const TCHAR* Room = nullptr;
         for (const FPaneRow& Row : PaneRows) if (Row.Role == 21) Room = Row.Path;
         Base.Add(Room ? LoadObject<UMaterialInterface>(nullptr, Room) : nullptr);
+        Base.Add(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmAwning.M_PalmAwning"), nullptr, LOAD_NoWarn | LOAD_Quiet));
         bFailed = !Base[0] || !Base[1] || !Base[2];
         if (bFailed) UE_LOG(LogTemp, Display, TEXT("PALM_SHOPFRONTS no paint solid=%d cut=%d room=%d, the old windows stay"), Base[0] ? 1 : 0, Base[1] ? 1 : 0, Base[2] ? 1 : 0);
     }
@@ -143,6 +145,9 @@ void UPalmShopFronts::Clear()
     Rooms.Reset();
     Windows.Reset();
     Shells.Reset();
+    Hems.Reset();
+    Hangs.Reset();
+    Cloth = nullptr;
     Pane = Pole = nullptr;
     Stock.Reset();          // the background keeps its own hold on it
     Work = UE::Tasks::FTask();
@@ -154,6 +159,7 @@ void UPalmShopFronts::Clear()
     Next = Turn = Changed = Tris = 0;
     Shown = -1.f;
     WetShown = 0.f;
+    GustShown = -1.f;
     ChooseAt = Seconds = Took = 0.;
 }
 
@@ -234,6 +240,11 @@ bool UPalmShopFronts::Start()
             PalmShopShapes::Goods(Goods, Is);
             Into->Goods[Kind] = FPalmCast::Of(Goods);
         }
+        for (int32 Q = 0; Q < PalmShopShapes::Quarters && All.Num() && All[0].bFine; ++Q)
+        {
+            FPalmModel Hem;
+            if (PalmShopShapes::Hem(Hem, Q, Into->Hangs[Q].X, Into->Hangs[Q].Y)) Into->Hems[Q] = FPalmCast::Of(Hem);
+        }
         FPalmModel Pole;
         PalmShopShapes::Pole(Pole);
         Into->Pole = FPalmCast::Of(Pole);
@@ -246,9 +257,9 @@ bool UPalmShopFronts::Start()
     return true;
 }
 
-UMaterialInstanceDynamic* UPalmShopFronts::Paint(int32 Slot)
+UMaterialInstanceDynamic* UPalmShopFronts::Paint(int32 Slot, UMaterialInterface* Of)
 {
-    UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Base[Slot == FPalmModel::Solid ? 0 : 1], this);
+    UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Of ? Of : Base[Slot == FPalmModel::Solid ? 0 : 1].Get(), this);
     UTexture* const Picture = Cast<UTexture>(Kept[0]);
     if (!Made || !Picture) return Made;
     Made->SetTextureParameterValue(TEXT("Albedo"), Picture);
@@ -301,6 +312,12 @@ bool UPalmShopFronts::Dye()
         Windows.SetNum(PalmShopArt::Trades * 2);
         Shells.SetNum(Shops.Num());
         Pane = Stock->Pane.Mesh(this, {Base[2].Get()});
+        if (Base[3]) Cloth = Paint(FPalmModel::Solid, Base[3]);
+        for (int32 Q = 0; Q < PalmShopShapes::Quarters; ++Q)
+        {
+            Hems.Add(Stock->Hems[Q].Mesh(this, {Cloth ? Cloth.Get() : Street[0].Get()}));
+            Hangs.Add(Stock->Hangs[Q]);
+        }
         Pole = Stock->Pole.Mesh(this, {nullptr, nullptr, Inside[Cold * 2 * FPalmModel::Slots + FPalmModel::Slots].Get()});
         return false;
     }
@@ -366,6 +383,13 @@ void UPalmShopFronts::Build(FShopAt& Shop)
 {
     const int32 I = int32(&Shop - Shops.GetData());
     Shop.Front = Put(Shells[I], Shop.At, 26000.f, true);
+    // The paint has to know where the cloth is held, and which way the wind may push it.
+    if (const int32 Q = Shop.Is.Quarter % PalmShopShapes::Quarters; Hems.IsValidIndex(Q))
+        if (UStaticMeshComponent* const Hem = Put(Hems[Q], Shop.At, 16000.f, false))
+        {
+            const FVector Out = Shop.At.GetUnitAxis(EAxis::X);
+            Hem->SetCustomPrimitiveDataVector4(0, FVector4(Shop.At.GetLocation().Z + Hangs[Q].X, Hangs[Q].Y, Out.X, Out.Y));
+        }
     if (!Shop.Is.bShut)
     {
         Shop.Goods = Put(Windows[Shop.Is.Trade * 2 + (Shop.Is.bDoorLeft ? 1 : 0)], Shop.At, 11000.f, false);
@@ -575,8 +599,8 @@ bool UPalmShopFronts::Raise()
         }
         int32 Kinds[PalmShopShapes::Quarters] = {}, Shut = 0, Bare = 0;
         for (const FShopAt& Shop : Shops) { ++Kinds[Shop.Is.Quarter % PalmShopShapes::Quarters]; Shut += Shop.Is.bShut ? 1 : 0; Bare += Shop.Gap > 0.f ? 1 : 0; }
-        UE_LOG(LogTemp, Display, TEXT("PALM_SHOPFRONTS done shops=%d shut=%d gaps=%d quarters=%d/%d/%d/%d/%d/%d tris=%d paint_ms=%.0f build_ms=%.0f"), Shops.Num(), Shut, Bare,
-            Kinds[0], Kinds[1], Kinds[2], Kinds[3], Kinds[4], Kinds[5], Tris, Took * 1000., Seconds * 1000.);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SHOPFRONTS done shops=%d shut=%d gaps=%d quarters=%d/%d/%d/%d/%d/%d tris=%d hems=%d paint_ms=%.0f build_ms=%.0f"), Shops.Num(), Shut, Bare,
+            Kinds[0], Kinds[1], Kinds[2], Kinds[3], Kinds[4], Kinds[5], Tris, Cloth ? 1 : 0, Took * 1000., Seconds * 1000.);
         Stage = EStage::Stands;
         break;
     }
@@ -610,6 +634,12 @@ void UPalmShopFronts::Tick(float DeltaSeconds)
     {
         WetShown = Wet;
         for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Street.IsValidIndex(Slot)) UPalmFrontage::Soak(Street[Slot], Wet);
+        UPalmFrontage::Soak(Cloth, Wet);
+    }
+    if (const float Pull = UPalmFrontage::Gust(World); Cloth && FMath::Abs(Pull - GustShown) > .02f)
+    {
+        GustShown = Pull;
+        Cloth->SetScalarParameterValue(TEXT("Gust"), Pull);
     }
     const FVector Eye = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D();
     Throw(DeltaSeconds, Eye, Ahead);

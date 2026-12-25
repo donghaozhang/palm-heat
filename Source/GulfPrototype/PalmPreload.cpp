@@ -3,17 +3,22 @@
 // seen: in the editor's program a pipeline is only made when something is first drawn with it, and that stops the picture for a moment.
 // The sounds have PalmSound for this, the explosions and flashes PalmBlastFx.
 #include "Camera/PlayerCameraManager.h"
+#include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/PackageName.h"
+#include "PalmMap.h"
 #include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmPreload, Log, All);
@@ -30,10 +35,22 @@ const TCHAR* const Swarm[] = { TEXT("M_LB_Spark"), TEXT("M_LB_Dust"), TEXT("MI_L
     TEXT("M_HN_Dust"), TEXT("MI_HN_Debris"), TEXT("MI_HN_Brick"), TEXT("MI_HN_White"), TEXT("M_HN_Glass") };
 const TCHAR* const Over[] = { TEXT("/Game/PalmDetail/M_RoninWear"), TEXT("/Game/PalmHeat/HotelNew/M_LB_CarDust") };
 
+// Our own materials, each on the kind of thing that wears it: what comes near him for the first time in the play - a car, a face, a shop front - would have to
+// read its material from the disk with the picture waiting. A name that is not in the package is left out.
+const TCHAR* const OnParts[] = { TEXT("M_PalmCarPaint"), TEXT("M_PalmCarTrim"), TEXT("M_PalmGlazing"), TEXT("M_PalmDash"), TEXT("M_PalmWheel"),
+    TEXT("M_PalmLampSedan"), TEXT("M_PalmLampMuscle"), TEXT("M_PalmLampPickup"), TEXT("M_PalmLampSUV"), TEXT("M_PalmLampHatchback"),
+    TEXT("M_PalmBeam"), TEXT("M_PalmStreak"), TEXT("M_PalmHouse") };
+const TCHAR* const OnMany[] = { TEXT("M_PalmPane"), TEXT("M_PalmHouse") };
+const TCHAR* const OnBodies[] = { TEXT("M_PalmSkin"), TEXT("M_PalmSkinNear"), TEXT("M_PalmFace"), TEXT("M_PalmEye"), TEXT("M_PalmLash"), TEXT("M_PalmHair"),
+    TEXT("M_PalmHairSoft"), TEXT("M_PalmCloth") };
+const TCHAR* const OnGround[] = { TEXT("M_PalmContact") };
+
 TSharedPtr<FStreamableHandle> Held;
+FTimerHandle Again;
 
 FString Equipment(const FString& Name) { return TEXT("/Game/PalmHeat/Equipment/") + Name; }
 FString House(const FString& Name) { return TEXT("/Game/PalmHeat/HotelNew/") + Name; }
+FString Own(const FString& Name) { return TEXT("/Game/PalmDetail/") + Name; }
 FSoftObjectPath PathOf(const FString& Package) { return FSoftObjectPath(Package + TEXT(".") + FPackageName::GetShortName(Package)); }
 
 TArray<FSoftObjectPath> Wanted()
@@ -51,6 +68,10 @@ TArray<FSoftObjectPath> Wanted()
     for (const TCHAR* Name : Plain) All.Add(House(Name));
     for (const TCHAR* Name : Swarm) All.Add(House(Name));
     for (const TCHAR* Name : Over) All.Add(Name);
+    for (const TCHAR* Name : OnParts) All.Add(Own(Name));
+    for (const TCHAR* Name : OnMany) All.AddUnique(Own(Name));
+    for (const TCHAR* Name : OnBodies) All.Add(Own(Name));
+    for (const TCHAR* Name : OnGround) All.Add(Own(Name));
     // Birds that fly up: a sound PalmSound does not read beforehand, and mostly it is a blast that frightens them.
     for (const TCHAR* Name : { TEXT("cloth_rustle"), TEXT("cloth_rustle_2"), TEXT("cloth_rustle_3") }) All.Add(FString(TEXT("/Game/PalmHeat/Audio/")) + Name);
     TArray<FSoftObjectPath> Out;
@@ -97,6 +118,37 @@ int32 DrawOnce(UWorld& World)
     for (const TCHAR* Name : Plain) if (UMaterialInterface* M = Skin(House(Name))) Put(One, Cube, M, nullptr);
     for (const TCHAR* Name : Swarm) if (UMaterialInterface* M = Skin(House(Name))) Put(UInstancedStaticMeshComponent::StaticClass(), Cube, M, nullptr);
     for (const TCHAR* Name : Over) if (UMaterialInterface* M = Skin(Name)) Put(One, Cube, nullptr, M);
+    for (const TCHAR* Name : OnParts) if (UMaterialInterface* M = Skin(Own(Name))) Put(One, Cube, M, nullptr);
+    for (const TCHAR* Name : OnMany) if (UMaterialInterface* M = Skin(Own(Name))) Put(UInstancedStaticMeshComponent::StaticClass(), Cube, M, nullptr);
+    // Skin and hair go on a body with bones, which takes other pipelines than a stiff thing: his own figure stands in for everybody's.
+    const APawn* const Him = UGameplayStatics::GetPlayerPawn(&World, 0);
+    const USkeletalMeshComponent* const His = Him ? Him->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+    if (USkeletalMesh* const Figure = His ? His->GetSkeletalMeshAsset() : nullptr)
+        for (const TCHAR* Name : OnBodies)
+        {
+            UMaterialInterface* const M = Skin(Own(Name));
+            if (!M) continue;
+            USkeletalMeshComponent* const Part = NewObject<USkeletalMeshComponent>(Show);
+            Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Part->SetCanEverAffectNavigation(false);
+            Part->bDisableClothSimulation = true;
+            Part->SetSkeletalMeshAsset(Figure);
+            for (int32 K = 0; K < Part->GetNumMaterials(); ++K) Part->SetMaterial(K, M);
+            Part->SetForcedLOD(1);          // the finest: that is the one he sees from near
+            Part->SetupAttachment(Root);
+            Part->RegisterComponent();
+            ++Shown;
+        }
+    for (const TCHAR* Name : OnGround)
+        if (UMaterialInterface* const M = Skin(Own(Name)))
+        {
+            UDecalComponent* const Part = NewObject<UDecalComponent>(Show);
+            Part->SetDecalMaterial(M);
+            Part->DecalSize = FVector(100.);
+            Part->SetupAttachment(Root);
+            Part->RegisterComponent();
+            ++Shown;
+        }
     return Shown;
 }
 
@@ -109,9 +161,15 @@ void Begin(UWorld& World)
         const double Ms = 1000. * (FPlatformTime::Seconds() - Began);
         const int32 Shown = DrawOnce(World);
         UE_LOG(LogPalmPreload, Display, TEXT("PALM_PRELOAD wanted=%d shown=%d ms=%.0f t=%.1f"), Num, Shown, Ms, World.GetTimeSeconds());
-        // Once more in the light he plays in, together with the explosions: the camera may have jumped away from the first ones before they were drawn.
-        FTimerHandle Again;
-        World.GetTimerManager().SetTimer(Again, FTimerDelegate::CreateWeakLambda(&World, [&World] { DrawOnce(World); }), FMath::Max(8.f - World.GetTimeSeconds(), 1.f), false);
+        // Once more in the light he plays in: the camera may have jumped away from the first ones before they were drawn. That light is there when the page before
+        // the first picture is about to go, and what these cost is then paid behind the last of it, not a second into the play.
+        World.GetTimerManager().SetTimer(Again, FTimerDelegate::CreateWeakLambda(&World, [&World]
+        {
+            if (World.GetTimeSeconds() < 8.f && UPalmMapStage::Cover(&World) >= 1.f) return;
+            const int32 Num = DrawOnce(World);
+            UE_LOG(LogPalmPreload, Display, TEXT("PALM_PRELOAD again shown=%d cover=%.2f t=%.1f"), Num, UPalmMapStage::Cover(&World), World.GetTimeSeconds());
+            World.GetTimerManager().ClearTimer(Again);      // last: what this function holds goes with it
+        }), .1f, true, FMath::Max(3.f - World.GetTimeSeconds(), 1.f));
     }));
 }
 

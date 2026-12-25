@@ -98,6 +98,8 @@ public:
     void WantedNowSaid(const TCHAR* Weapon, int32 Was, float Had) const;
     void AddPickup(FName Item);
     void Earn(int32 Dollars) { Cash += Dollars; }
+    /** The knees bend: he is off the ground in a moment. */
+    bool IsAboutToJump() const { return JumpIn > 0.f; }
     void Feedback(const FString& Text, float Duration = 2.5f);
 protected:
     virtual void BeginPlay() override;
@@ -146,6 +148,8 @@ private:
     bool FacesShot();
     double HurtAt = -10., MoanAt = -10.;        // the last blow he took, and the last time he was heard about one
     float HurtDeep = 0.f;
+    float JumpIn = 0.f;                         // seconds until he leaves the ground
+    int32 JumpAsks = 0;                         // so many frames he still asks for it: the key may be let go in the very frame
     FVector HurtFrom = FVector::ZeroVector;
     void Wince(float Applied, const AActor* Causer);
     bool bBoardAimHeld = false;

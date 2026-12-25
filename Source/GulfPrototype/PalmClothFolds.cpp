@@ -60,10 +60,10 @@ const FPalmStuff PalmStuffs[] =
     { TEXT("hoodie"),        TEXT(""),       1.15f, 1.0f, 0.f, .80f, 0.f, 0.f, .5f, false },
     { TEXT("sweater"),       TEXT(""),       1.05f, 1.0f, 0.f, 1.f, 0.f, 0.f, .4f, false },
     { TEXT("sport"),         TEXT(""),       1.30f, 1.1f, 0.f, .50f, 0.f, 0.f, .9f, true },
-    { TEXT("tshirt"),        TEXT("tucked"),  .80f, 1.3f, 0.f, 1.f, 0.f, 0.f, 0.f, false },
+    { TEXT("tshirt"),        TEXT("tucked"),  .80f, 1.3f, 0.f, 1.f, 0.f, 0.f, .5f, false },
     { TEXT("tshirt"),        TEXT(""),        .95f, 1.3f, 0.f, 1.f, 0.f, 0.f, 1.f, false },
     { TEXT("jersey"),        TEXT(""),        .95f, 1.2f, 0.f, 1.f, 0.f, 0.f, .8f, false },
-    { TEXT("shirt_classic"), TEXT(""),       1.00f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, false },
+    { TEXT("shirt_classic"), TEXT(""),       1.00f, 1.4f, 0.f, 0.f, 0.f, 0.f, .6f, false },
     { TEXT("shirt"),         TEXT(""),        .95f, 1.4f, 0.f, 0.f, 0.f, 0.f, 1.f, false },
     { TEXT(""),              TEXT(""),        .80f, 1.4f, 0.f, 0.f, 0.f, 0.f, .4f, false },
 };
@@ -187,7 +187,8 @@ void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
         Paint->SetScalarParameterValue(TEXT("Shod"), Shod);
         Paint->SetScalarParameterValue(TEXT("Loose"), !bStiff ? Is->Loose : bKit ? -1.f : 0.f);         // below 0 a belt holds the hem also when he sits
         Paint->SetScalarParameterValue(TEXT("Bulge"), bStiff ? 0.f : .8f);
-        Paint->SetScalarParameterValue(TEXT("Tuck"), !bTucked ? 0.f : bStiff ? -1.f : 1.f);              // below 0 it stays in the trousers, but does not hang over the belt
+        // Below 0 it stays in the trousers, but does not hang over the belt. Next to nothing: the figure's maker has cut it off at the belt, and it only must not swing there.
+        Paint->SetScalarParameterValue(TEXT("Tuck"), bTucked ? (bStiff ? -1.f : 1.f) : Name.Contains(TEXT("tucked")) ? .001f : 0.f);
         Paint->SetScalarParameterValue(TEXT("Twill"), bStuff ? Is->Twill : 0.f);
         Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
         Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);

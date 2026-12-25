@@ -33,32 +33,36 @@ TAutoConsoleVariable<int32> CVarPalmFoldsMost(TEXT("palm.Folds.Most"), 6, TEXT("
 constexpr float PalmFoldsIn = 1150.f, PalmFoldsOut = 1350.f;
 const FName PalmFoldsPaint(TEXT("M_PalmCloth"));
 
-struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; };
+struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; bool bLegs; };
 // By the names of its pictures, the first row that fits. Crease: how much cloth there is to fold; Sharp: 1 soft and round, 2 stiff; Twill, Knit, Grain: how plain its thread or its skin is;
-// Wear: how pale the edges are rubbed; Loose: how far it swings.
+// Wear: how pale the edges are rubbed; Loose: how far it swings; bLegs: it is worn on the legs.
 const FPalmStuff PalmStuffs[] =
 {
-    { TEXT("sneakers"),      TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
-    { TEXT("snikers"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
-    { TEXT("t_boots"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
-    { TEXT("leather"),       TEXT(""),        .80f, 2.1f, 0.f, 0.f, .8f, 1.f, 0.f },
-    { TEXT("jeans"),         TEXT("jacket"),  .75f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f },
-    { TEXT("jeans"),         TEXT("vest"),    .65f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f },
-    { TEXT("jeans"),         TEXT("_f_"),     .85f, 1.9f, 1.f, 0.f, 1.f, 0.f, .3f },        // hers sit close
-    { TEXT("jeans"),         TEXT(""),       1.35f, 1.8f, 1.f, 0.f, 1.f, 0.f, .7f },
-    { TEXT("pants_classic"), TEXT(""),       1.90f, 1.2f, .45f, 0.f, 0.f, 0.f, 1.f },
-    { TEXT("jacket_classic"), TEXT(""),       .75f, 1.1f, .45f, 0.f, 0.f, 0.f, .5f },
-    { TEXT("cargo"),         TEXT(""),       1.60f, 1.6f, .60f, 0.f, .5f, 0.f, .8f },
-    { TEXT("shorts"),        TEXT(""),       1.00f, 1.5f, .50f, 0.f, .3f, 0.f, .6f },
-    { TEXT("hoodie"),        TEXT(""),       1.15f, 1.0f, 0.f, .80f, 0.f, 0.f, .5f },
-    { TEXT("sport"),         TEXT(""),       1.30f, 1.1f, 0.f, .50f, 0.f, 0.f, .9f },
-    { TEXT("tshirt"),        TEXT("tucked"),  .80f, 1.3f, 0.f, 1.f, 0.f, 0.f, 0.f },
-    { TEXT("tshirt"),        TEXT(""),        .95f, 1.3f, 0.f, 1.f, 0.f, 0.f, 1.f },
-    { TEXT("jersey"),        TEXT(""),        .95f, 1.2f, 0.f, 1.f, 0.f, 0.f, .8f },
-    { TEXT("shirt_classic"), TEXT(""),       1.00f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
-    { TEXT("shirt"),         TEXT(""),        .95f, 1.4f, 0.f, 0.f, 0.f, 0.f, 1.f },
-    { TEXT(""),              TEXT(""),        .80f, 1.4f, 0.f, 0.f, 0.f, 0.f, .4f },
+    { TEXT("sneakers"),      TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
+    { TEXT("snikers"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
+    { TEXT("t_boots"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
+    { TEXT("leather"),       TEXT(""),        .80f, 2.1f, 0.f, 0.f, .8f, 1.f, 0.f, false },
+    { TEXT("jeans"),         TEXT("jacket"),  .75f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f, false },
+    { TEXT("jeans"),         TEXT("vest"),    .65f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f, false },
+    { TEXT("jeans"),         TEXT("_f_"),     .85f, 1.9f, 1.f, 0.f, 1.f, 0.f, .3f, true },          // hers sit close
+    { TEXT("jeans"),         TEXT(""),       1.35f, 1.8f, 1.f, 0.f, 1.f, 0.f, .7f, true },
+    { TEXT("pants_classic"), TEXT(""),       1.90f, 1.2f, .45f, 0.f, 0.f, 0.f, 1.f, true },
+    { TEXT("jacket_classic"), TEXT(""),       .75f, 1.1f, .45f, 0.f, 0.f, 0.f, .5f, false },
+    { TEXT("cargo"),         TEXT(""),       1.60f, 1.6f, .60f, 0.f, .5f, 0.f, .8f, true },
+    { TEXT("shorts"),        TEXT(""),       1.00f, 1.5f, .50f, 0.f, .3f, 0.f, .6f, true },
+    { TEXT("hoodie"),        TEXT(""),       1.15f, 1.0f, 0.f, .80f, 0.f, 0.f, .5f, false },
+    { TEXT("sport"),         TEXT(""),       1.30f, 1.1f, 0.f, .50f, 0.f, 0.f, .9f, true },
+    { TEXT("tshirt"),        TEXT("tucked"),  .80f, 1.3f, 0.f, 1.f, 0.f, 0.f, 0.f, false },
+    { TEXT("tshirt"),        TEXT(""),        .95f, 1.3f, 0.f, 1.f, 0.f, 0.f, 1.f, false },
+    { TEXT("jersey"),        TEXT(""),        .95f, 1.2f, 0.f, 1.f, 0.f, 0.f, .8f, false },
+    { TEXT("shirt_classic"), TEXT(""),       1.00f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, false },
+    { TEXT("shirt"),         TEXT(""),        .95f, 1.4f, 0.f, 0.f, 0.f, 0.f, 1.f, false },
+    { TEXT(""),              TEXT(""),        .80f, 1.4f, 0.f, 0.f, 0.f, 0.f, .4f, false },
 };
+// Shoes that hang on the same picture as trousers do, by how many triangles they have, and the height they end at. Nothing folds or swings below it.
+struct FPalmShoes { uint32 Triangles; float Top; };
+const FPalmShoes PalmShoes[] = { { 7484, 10.5f }, { 9374, 14.5f }, { 7332, 9.5f } };
+constexpr uint32 PalmFullShirt = 16000;         // the shirt that goes on down inside the trousers has more triangles than this; the front that shows under a jacket has fewer
 
 FString PalmFoldsPicture(const UMaterialInstanceDynamic& Paint, const TCHAR* Slot)
 {
@@ -151,20 +155,27 @@ void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
         const FPalmStuff* Is = PalmStuffs;
         while (*Is->Word && !(Name.Contains(Is->Word) && (!*Is->Also || Name.Contains(Is->Also)))) ++Is;
         Told.Add(Paint, int32(Is - PalmStuffs));
-        // A shirt whose hem is up at the belt is worn inside the trousers.
         bool bTucked = false;
-        if (Data && !Data->LODRenderData.IsEmpty() && Name.Contains(TEXT("shirt_classic")))
-            for (const FSkelMeshRenderSection& One : Data->LODRenderData[0].RenderSections) bTucked |= One.MaterialIndex == Slot && One.NumTriangles > 16000;
+        float Shod = Name.Contains(TEXT("shorts")) ? 14.5f : 0.f;
+        if (Data && !Data->LODRenderData.IsEmpty())
+            for (const FSkelMeshRenderSection& One : Data->LODRenderData[0].RenderSections)
+            {
+                if (One.MaterialIndex == Slot) bTucked |= One.NumTriangles > PalmFullShirt && Name.Contains(TEXT("shirt_classic"));
+                if (Part.GetMaterial(One.MaterialIndex) == Paint)
+                    for (const FPalmShoes& Shoes : PalmShoes) if (One.NumTriangles == Shoes.Triangles) Shod = FMath::Max(Shod, Shoes.Top);
+            }
         Paint->SetScalarParameterValue(TEXT("Crease"), Is->Crease);
         Paint->SetScalarParameterValue(TEXT("Sharp"), Is->Sharp);
+        Paint->SetScalarParameterValue(TEXT("Split"), Is->bLegs ? 200.f : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Shod"), Shod);
         Paint->SetScalarParameterValue(TEXT("Loose"), Is->Loose);
         Paint->SetScalarParameterValue(TEXT("Tuck"), bTucked ? 1.f : 0.f);
         Paint->SetScalarParameterValue(TEXT("Twill"), bStuff ? Is->Twill : 0.f);
         Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
         Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);
         Paint->SetScalarParameterValue(TEXT("Grain"), bStuff ? Is->Grain : 0.f);
-        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
-            Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
+            Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0, Shod);
     }
 }
 

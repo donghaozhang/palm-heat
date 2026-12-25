@@ -786,7 +786,7 @@ bool FPalmRide::Hushed(APalmVehicle& V)
         return FMath::Abs(Is - Aim) < .6f && FMath::Abs(Aim - Ground) < .3f + .15f * FMath::Abs(Ground) && FMath::Abs(Rate) < 5.f;
     };
     const FPalmRideBody& B = S->Body;
-    return Calms(B.Nod, B.AimNod, B.GroundNod, B.NodRate) && Calms(B.Lean, B.AimLean, B.GroundLean, B.LeanRate) && FMath::Abs(B.Z - B.GroundZ) < .6f && FMath::Abs(B.Rise) < 6.f;
+    return Calms(B.Nod, B.AimNod, B.GroundNod, B.NodRate) && Calms(B.Lean, B.AimLean, B.GroundLean, B.LeanRate) && FMath::Abs(B.Z - B.AimZ) < .6f && FMath::Abs(B.Rise) < 6.f;
 }
 
 bool FPalmRide::Settled(const APalmVehicle& V)

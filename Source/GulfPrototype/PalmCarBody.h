@@ -50,7 +50,7 @@ private:
         TArray<FCoat, TInlineAllocator<4>> Coats;
         int32 Kind = 0;
         float Seed = 0.f, Dust = 0.f, Sun = 0.f, Gloss = .06f, Wet = -1.f, Hurt = 0.f;
-        bool bOwn = false, bCoated = false, bTorn = false, bTinted = false;
+        bool bOwn = false, bCoated = false, bTorn = false, bBurnt = false, bTinted = false;
         // The small parts, while it is near: the body and the two doors.
         TWeakObjectPtr<UStaticMeshComponent> Parts[3];
         TWeakObjectPtr<UMaterialInstanceDynamic> Small[3], Lip;

@@ -29,6 +29,8 @@ public:
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
     virtual void ModifyPostProcess(float DeltaTime, float& PostProcessBlendWeight, FPostProcessSettings& PostProcessSettings) override;
 
+    bool bPlain = false;            // on the player's own view while the film has the other half of the window (palm.Twin): the ground shakes in it, and that is all
+
 private:
     float Fov = 80.f;
 };
@@ -85,18 +87,19 @@ private:
     double SlowAt = 0., SlowFor = 0., SlowBack = 0.;
     bool bSlows = false, bOwes = false; // owes: the wheel was opened meanwhile and will put back the slow speed it found
 
-    TWeakObjectPtr<UPalmLensModifier> Modifier;
+    TWeakObjectPtr<UPalmLensModifier> Modifier, TwinModifier;
     TSharedPtr<SPalmLensVeil> Veil;
 
     bool HasLook() const;
     void Time(bool bGiveBack);
     void Give(const TCHAR* Why);
     void Draw(bool bAway);
-    void Move(FMinimalViewInfo& View);
+    void Move(FMinimalViewInfo& View, bool bPlain);
     /** A page, a pause or the curtain is before the picture. */
     bool IsAway(const APlayerController* PC) const;
     /** The modifier works only while there is something to do. */
     void Works(const APlayerController* PC);
+    void Put(const APlayerController* PC, TWeakObjectPtr<UPalmLensModifier>& Its, bool bPlain, bool bWork);
     /** The first frame of a picture has all that the second has. */
     void AtOnce();
 };

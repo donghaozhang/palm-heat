@@ -412,3 +412,4 @@ void FPalmPoliceFire::Glance(APalmPed& P, const FVector& At, float Seconds)
     P.Fire->LooksAt = At;
     P.Fire->LooksUntil = P.GetWorld()->GetTimeSeconds() + Seconds;
 }
+float FPalmPoliceFire::HeadTurn(const APalmPed& P) { return P.Fire ? P.Fire->HeadYaw : 0.f; }

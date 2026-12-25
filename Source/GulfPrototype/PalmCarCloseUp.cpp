@@ -1,4 +1,6 @@
 #include "PalmCarCloseUp.h"
+#include "PalmCarWreck.h"
+#include "PalmDent.h"
 #include "PalmCarGrenade.h"
 #include "PalmCarSignals.h"
 #include "PalmCityState.h"
@@ -203,6 +205,12 @@ bool UPalmCarCloseUp::Learn(int32 Row, const UStaticMeshComponent& Body)
     return Have == Pics;
 }
 
+namespace
+{
+/** A web of cracks (over 1) means nothing to the old glass: it has rays of its own, and falls out from .69 on. */
+FLinearColor Told(const FLinearColor& Dent, int32 Which) { return FLinearColor(Dent.R, Dent.G, Dent.B, Which > 3 && Dent.A > 1.f ? FMath::Min(.66f, FMath::Frac(Dent.A)) : Dent.A); }
+}
+
 UMaterialInterface* UPalmCarCloseUp::Under(const UStaticMeshComponent* Piece, int32 Slot, UMaterialInterface* Seen) const
 {
     for (const FPalmCloseCar& Each : Cars)
@@ -278,6 +286,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
         Waiting += Piece->IsPSOPrecaching() ? 1 : 0;
     }
     Follow(Each, true);
+    if (APalmVehicle* const Hit = Each.Car.Get(); Hit && UPalmDents::Panes(*Hit)) UPalmCarWreck::Redraw(*Hit);         // the new glass can draw cracks that the old one cannot
     Each.Wet = -1.f;
     Each.Wipes = -1;
     Each.Shine = -1.f;
@@ -318,7 +327,7 @@ void UPalmCarCloseUp::TakeOff(FPalmCloseCar& Each, uint8 What)
         if (!Worn.Was->IsA<UMaterialInstanceDynamic>() && Look.bDented)
         {
             UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Worn.Was, Piece);
-            for (int32 D = 0; D < 8; ++D) Own->SetVectorParameterValue(NameDents[D], Worn.Dents[D]);
+            for (int32 D = 0; D < 8; ++D) Own->SetVectorParameterValue(NameDents[D], Told(Worn.Dents[D], D));
             Worn.Was = Own;
         }
         Put(*Piece, Worn.Slot, Worn.Was);
@@ -354,8 +363,8 @@ void UPalmCarCloseUp::Follow(FPalmCloseCar& Each, bool bAll)
             FLinearColor Old = Worn.Dents[D], New = Worn.Dents[D];
             if (Was) Colour(*Was, NameDents[D], Old);
             Colour(*Worn.Now, NameDents[D], New);
-            if (Old != Worn.Dents[D]) { Worn.Now->SetVectorParameterValue(NameDents[D], Old); Worn.Dents[D] = Old; }
-            else if (New != Worn.Dents[D]) { if (Was) Was->SetVectorParameterValue(NameDents[D], New); Worn.Dents[D] = New; }
+            if (Old != Worn.Dents[D] && Old != Told(Worn.Dents[D], D)) { Worn.Now->SetVectorParameterValue(NameDents[D], Old); Worn.Dents[D] = Old; }
+            else if (New != Worn.Dents[D]) { if (Was) Was->SetVectorParameterValue(NameDents[D], Told(New, D)); Worn.Dents[D] = New; }
         }
     }
 }

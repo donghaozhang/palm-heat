@@ -38,6 +38,7 @@ struct FMade
 {
     FPalmModel Far, Near;       // Near: the small things, which one does not see from across a crossing
     FPalmModel Dirt;            // what rain and rust have left on them: all in one slot, for the picture of PalmFrontStains
+    FPalmModel Flaps;           // what hangs from the front of the awnings: one layer of cloth, to be seen from both sides, that the wind may lift
     TArray<FPane> Panes;
     TArray<FBox> Bodies;        // in the measure of the mesh
     TArray<FLamp> Lamps;

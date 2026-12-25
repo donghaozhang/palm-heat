@@ -3,6 +3,7 @@
 #include "PalmBlastFx.h"
 #include "PalmCarWreck.h"
 #include "PalmCityState.h"
+#include "PalmDent.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMapBeachPalms.h"
 #include "PalmPuffs.h"
@@ -353,7 +354,7 @@ void UPalmCrashFx::Throw(FPool& Pool, const FThrow& From, int32 Count, float Siz
     for (const FChip& C : Pool.Chips) Pool.Flying += C.State == 1;
 }
 
-void UPalmCrashFx::Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion)
+void UPalmCrashFx::Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion, const APalmVehicle& Car)
 {
     const float Close = Spots.Num() ? Near(Spots[0]) : 0.f;
     if (Close <= .02f) return;
@@ -363,7 +364,9 @@ void UPalmCrashFx::Pane(TConstArrayView<FVector> Spots, const FVector& Out, cons
     for (const FVector& Spot : Spots)
     {
         From.At = Spot;
-        Throw(Pools[Crumb], From, FMath::CeilToInt32(14.f * Close), .32f, 1.f, 150.f, 90.f, FVector(.8, 1.2, 1.1));
+        const int32 Count = FMath::CeilToInt32(14.f * Close), First = Pools[Crumb].Next;
+        Throw(Pools[Crumb], From, Count, .32f, 1.f, 150.f, 90.f, FVector(.8, 1.2, 1.1));
+        for (int32 I = 0; I < Count && Pools[Crumb].Part.IsValid(); ++I) Pools[Crumb].Chips[(First + I) % Pools[Crumb].Chips.Num()].On = &Car;
     }
 }
 
@@ -517,6 +520,7 @@ void UPalmCrashFx::Blow(const FPalmBlow& Hit)
 
     const auto Some = [this, Close](float Value) { return FMath::FloorToInt32(Value * Close + Rng.FRand()); };
     int32 Crumbs = 0, Lamps = 0, Torn = 0, Flakes = 0, Bits = 0, Leaves = 0, Fire = 0;
+    const bool bClear = UPalmDents::In(this) != nullptr;            // there is something to see behind the dust now
     // The lamps go first, then the bumper, then the windows.
     if (bEnd && Hit.Closing > 330.f && Hit.Fresh > .012f)
     {
@@ -557,7 +561,7 @@ void UPalmCrashFx::Blow(const FPalmBlow& Hit)
     }
     if (Hit.Closing > 260.f || Hit.Slide > 420.f)
     {
-        Fire = Some(8.f + 62.f * Hard + 20.f * FMath::Clamp((Hit.Slide - 420.f) / 1400.f, 0.f, 1.f));
+        Fire = Some((8.f + 62.f * Hard + 20.f * FMath::Clamp((Hit.Slide - 420.f) / 1400.f, 0.f, 1.f)) * (bClear ? 1.6f : 1.f));
         const FVector Along = FVector::VectorPlaneProject(Hit.Motion, Hit.Normal);
         Sparks(Hit.At, (Hit.Normal * .35 + Along.GetSafeNormal() * .8 + FVector(0., 0., .3)).GetSafeNormal(), 160.f + .5f * float(Along.Size()), 240.f + 330.f * Hard, Fire - Fire / 4 * 2, Floor);
         // Half of them burst out to both sides and over the bonnet, or whoever drives would see none.
@@ -568,7 +572,7 @@ void UPalmCrashFx::Blow(const FPalmBlow& Hit)
     if (UPalmPuffs* Puffs = UPalmPuffs::In(this); Puffs && Hit.Closing > 330.f)
     {
         const int32 Cloud = Puffs->NewCloud();
-        Dust = Some(6.f + 14.f * Hard);
+        Dust = Some((6.f + 14.f * Hard) * (bClear ? .45f : 1.f));
         for (int32 I = 0; I < Dust; ++I)
         {
             const float Fan = Rng.FRandRange(-1.f, 1.f);
@@ -581,9 +585,9 @@ void UPalmCrashFx::Blow(const FPalmBlow& Hit)
             P.Width = Rng.FRandRange(30.f, 56.f) * (.8f + .8f * Hard);
             P.Grow = Rng.FRandRange(70.f, 130.f) * (.7f + .8f * Hard);
             P.Aspect = Rng.FRandRange(.6f, .95f);
-            P.Life = Rng.FRandRange(.8f, 1.5f) * (1.f + .8f * Hard);
-            P.Opacity = Rng.FRandRange(.24f, .42f) * (.7f + .7f * Hard);
-            P.Dark = Rng.FRandRange(.12f, .5f); P.DarkTo = P.Dark * .7f;
+            P.Life = Rng.FRandRange(.8f, 1.5f) * (bClear ? .62f : 1.f + .8f * Hard);
+            P.Opacity = Rng.FRandRange(.24f, .42f) * (bClear ? .8f : .7f + .7f * Hard);
+            P.Dark = Rng.FRandRange(.12f, .5f) + (bClear ? .15f : 0.f); P.DarkTo = P.Dark * .7f;
             P.Shade = .3f;
             P.Rise = Rng.FRandRange(6.f, 34.f); P.Drag = 3.4f;
             P.Floor = Floor;
@@ -769,12 +773,23 @@ void UPalmCrashFx::MoveChips(float Dt)
     if (bSweep) Swept = Now;
     const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
     const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+    // The car that crumbs are over or lie on. They come in a row, so it is looked up once for all of them.
+    struct { const APalmVehicle* Car = nullptr; FTransform Model; FVector V = FVector::ZeroVector; } Ride;
+    const auto Over = [&Ride](const FChip& C)
+    {
+        const APalmVehicle* const Car = C.On.Get();
+        if (!Car || Car == Ride.Car) return Car != nullptr;
+        const USceneComponent* const Model = Car->IsHidden() ? nullptr : UPalmCarWreck::MetalOf(*Car).Model;
+        if (!Model) return false;
+        Ride.Car = Car; Ride.Model = Model->GetComponentTransform(); Ride.V = Car->GetActorForwardVector() * double(Car->GetSignedSpeed());
+        return true;
+    };
     for (FPool& Pool : Pools)
     {
         UInstancedStaticMeshComponent* Part = Pool.Part.Get();
-        if (!Part || (Pool.Flying == 0 && !Pool.bStale && !bSweep)) continue;
+        if (!Part || (Pool.Flying == 0 && Pool.Riding == 0 && !Pool.bStale && !bSweep)) continue;
         bool bDraw = Pool.Flying > 0 || Pool.bStale;
-        Pool.Flying = 0;
+        Pool.Flying = Pool.Riding = 0;
         int32 There = 0;
         for (int32 I = 0; I < Pool.Chips.Num(); ++I)
         {
@@ -789,6 +804,28 @@ void UPalmCrashFx::MoveChips(float Dt)
                 Pool.Places[I].SetScale3D(FVector(.001));
                 bDraw = true;
                 continue;
+            }
+            if (C.State == 3)
+            {
+                const bool bThere = Over(C);
+                const FTransform To = bThere ? C.Lain * Ride.Model : FTransform(C.Q, C.X);
+                const double Step = FVector::DistSquared(To.GetLocation(), C.X);
+                if (!bThere || Step > FMath::Square(400.) || (bSweep && FVector::DistSquared(C.X, Eye) > FMath::Square(7000.)))
+                {
+                    C.State = 0; --There;           // mended, taken elsewhere, or nobody sees it
+                    Pool.Places[I].SetScale3D(FVector(.001));
+                    bDraw = true;
+                    continue;
+                }
+                const FVector Was = C.V;
+                C.V = Ride.V;
+                if (Step > 1.e-3) { C.X = To.GetLocation(); C.Q = To.GetRotation(); Pool.Places[I] = FTransform(C.Q, C.X, C.Scale); bDraw = true; }
+                if ((Ride.V - Was).Size() < C.Hold * FMath::Max(Dt, .004f) && Ride.V.Size() < 1.6 * C.Hold) { ++Pool.Riding; continue; }
+                // The car goes away from under it, or stops and it goes on.
+                C.State = 1; C.Bounced = 0;
+                C.V = (Was.SizeSquared() > Ride.V.SizeSquared() ? Was : Ride.V) * Rng.FRandRange(.7f, .92f) + FVector(Rng.VRand()) * 35. + FVector(0., 0., Rng.FRandRange(30.f, 110.f));
+                C.Spin = Rng.FRandRange(-14.f, 14.f);
+                C.Floor = float(Ride.Model.GetLocation().Z);
             }
             C.V.Z -= 980. * Dt;
             C.V *= double(FMath::Exp(-C.Drag * Dt));
@@ -809,6 +846,38 @@ void UPalmCrashFx::MoveChips(float Dt)
                 }
             }
             C.Q = (FQuat(C.Axis, C.Spin * Dt) * C.Q).GetNormalized();
+            const auto Lay = [this, &Pool, &C]          // it falls over onto its flat side
+            {
+                const FVector Thin = C.Q.RotateVector(Pool.Thin);
+                C.Q = (FQuat::FindBetweenNormals(Thin, (FVector(0., 0., Thin.Z < 0. ? -1. : 1.) + FVector(Rng.VRand()) * .06).GetSafeNormal()) * C.Q).GetNormalized();
+            };
+            if (C.On.IsValid() && Over(C))
+            {
+                const FVector L = Ride.Model.InverseTransformPosition(C.X);
+                float Top = -1.f;
+                if (FMath::Abs(L.X) > 300. || FMath::Abs(L.Y) > 112. || L.Z < 20.) C.On = nullptr;          // past it
+                else if (C.V.Z < 0. && UPalmDents::Top(*Ride.Car, float(L.X), float(L.Y), Top) && L.Z < Top + 1.2 && L.Z > Top - 15.)
+                {
+                    const FVector Rel = C.V - Ride.V;
+                    C.X.Z += Top + 1.2 - L.Z;
+                    C.V = Ride.V + FVector(Rel.X * .55, Rel.Y * .55, -Rel.Z * Pool.Bounce * Rng.FRandRange(.6f, 1.2f));
+                    C.Axis = (C.Axis + FVector(Rng.VRand()) * .8).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+                    C.Spin *= .55f;
+                    if (++C.Bounced > 3 || Rel.Z > -70.)
+                    {
+                        Lay();
+                        C.State = 3;
+                        C.X.Z -= .7;
+                        C.V = Ride.V;
+                        C.Lain = FTransform(C.Q, C.X) * Ride.Model.Inverse();
+                        C.Hold = Rng.FRandRange(260.f, 900.f);
+                        ++Pool.Riding;
+                        Pool.Places[I] = FTransform(C.Q, C.X, C.Scale);
+                        bDraw = true;
+                        continue;
+                    }
+                }
+            }
             const double Lies = C.Floor + Pool.HalfThick * C.Scale.Z;
             if (C.X.Z < Lies + .6 && C.V.Z < 0.)
             {
@@ -820,11 +889,8 @@ void UPalmCrashFx::MoveChips(float Dt)
                 ++C.Bounced;
                 if (C.V.Z < 42. || C.Bounced > 4)
                 {
-                    // It falls over onto its flat side and stays.
                     C.State = 2;
-                    const FVector Thin = C.Q.RotateVector(Pool.Thin);
-                    const FVector To = (FVector(0., 0., Thin.Z < 0. ? -1. : 1.) + FVector(Rng.VRand()) * .06).GetSafeNormal();
-                    C.Q = (FQuat::FindBetweenNormals(Thin, To) * C.Q).GetNormalized();
+                    Lay();
                     C.X.Z = Lies;
                 }
             }

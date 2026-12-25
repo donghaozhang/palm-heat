@@ -10,8 +10,6 @@
 //   palm.Quality.Auto 0         a fixed share of the picture (r.ScreenPercentage), as before
 //   palm.Quality.Share 0.45     this share, for tests; it also works in films
 //   palm.Quality.Relief 0       see above; 0 is what a player gets
-//   palm.Quality.Groups 0       at the start: leave the engine's quality groups (sg.) as GameUserSettings.ini has them. 1: as the device profile has them.
-//                               The engine writes them there at every orderly exit, also after a film at full quality, and later starts take them from there.
 // Where people are shown a form coarser, the hero is not: he is always right in front of the camera.
 // A scripted run (-PalmPlaytest=) and the profiles for stills stay as they are unless -PalmQuality=1..3 is given. Game thread only.
 #include "CoreMinimal.h"

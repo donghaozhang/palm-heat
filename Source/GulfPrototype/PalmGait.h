@@ -26,6 +26,8 @@ namespace PalmGait
     bool Plant();
     /** From the worker: degrees back and forward, cm a shoe is held beside its clip, cm the hip gave. For the log. */
     void Told(float Back, float Fore, float Kept, float Gave);
+    /** And which shoes it held to the ground in this picture: 1 the left one, 2 the right one. */
+    void Held(int32 Shoes);
 
     /** What the shoes really do on the ground, whatever the switches say: a PALM_GAIT line after every walk. Game thread, once a frame, after his pose was asked for. */
     void Measure(const AGulfCharacter& Hero, float Dt);

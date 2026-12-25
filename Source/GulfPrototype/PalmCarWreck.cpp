@@ -611,6 +611,7 @@ bool UPalmCarWreck::Mend(APalmVehicle& Car)
     for (APalmVehicle::FRoadWheel& Wheel : Car.RoadWheels) Wheel.Damage = 0.f;
     for (const float Side : { -1.f, 1.f }) Car.SetDoorOpening(Side, 0.f);
     if (Car.bDamageMaterialsReady) Car.UpdateDamageMaterials();
+    if (Car.BaseMotorAcceleration > 0.f) { Car.Road.MotorAcceleration = Car.BaseMotorAcceleration; Car.Road.TyreGrip = Car.BaseTyreGrip; }      // it pulls and holds the road like a whole one again
     return true;
 }
 void UPalmCarWreck::Redraw(APalmVehicle& Car) { if (Car.bDamageMaterialsReady) Car.UpdateDamageMaterials(); }

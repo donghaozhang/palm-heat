@@ -1,6 +1,7 @@
 #include "PalmRain.h"
 #include "PalmCityState.h"
 #include "PalmMapBeachLook.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmRoadSpray.h"
 #include "PalmStreetWater.h"
 
@@ -412,10 +413,20 @@ void UPalmRain::MoveSplashes(UWorld& World, const FVector& Camera, const FVector
     {
         NextGround = .25f;
         const FVector From = Camera + FVector(Ahead.X, Ahead.Y, 0.).GetSafeNormal() * 600.;
+        // Only what never moves can be the ground. And in the town there is none between a man's knee and the height of a van: what lies there is the roof of a parked car, a
+        // table, the top of a wall. With the first thing met from above, the drops burst in mid-air for seven metres round it, on doors and on people's backs.
+        const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
         FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainGround), false, His);
+        const double Knee = PalmBeachTraffic::Active() ? PalmBeachTraffic::RoadZ() + 50. : 1.e9, Van = Knee + 210.;
         FHitResult Hit;
-        bSplashGround = World.LineTraceSingleByChannel(Hit, From, From - FVector(0., 0., 1200.), ECC_Visibility, Query) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .95
-            && !World.LineTraceTestByChannel(Hit.ImpactPoint + FVector(0., 0., 30.), Hit.ImpactPoint + FVector(0., 0., 3000.), ECC_Visibility, Query);
+        bSplashGround = false;
+        for (int32 Try = 0; Try < 4 && World.LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 1200.), Fixed, Query); ++Try)
+        {
+            if (Hit.ImpactPoint.Z > Knee && Hit.ImpactPoint.Z < Van) { Query.AddIgnoredComponent(Hit.GetComponent()); continue; }
+            bSplashGround = !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .95
+                && !World.LineTraceTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 260.), Hit.ImpactPoint + FVector(0., 0., 3000.), Fixed, FCollisionQueryParams(SCENE_QUERY_STAT(PalmRainGround), false, His));
+            break;
+        }
         if (bSplashGround) SplashAt = Hit.ImpactPoint;
     }
     SplashShare = FMath::FInterpConstantTo(SplashShare, bSplashGround ? 1.f : 0.f, DeltaTime, 4.f);

@@ -35,7 +35,9 @@ private:
     {
         FLinearColor Fog = FLinearColor::Black, Sun = FLinearColor::Black;
         float Low = 0.f, LowFall = 0.f, High = 0.f, HighFall = 0.f, HighUp = 0.f, Most = 0.f, Near = 0.f;      // the first of the fog's two layers is the mist here, the second the air
+        float Ring = 0.f, Begins = 0.f;         // how narrow the light of the sun in it is, and from where on there is any
         bool Is(const FNumbers& Other, float Off) const;
+        void Mend(const FNumbers& Shown, const FNumbers& Look);         // the look leaves some of them alone, so what stands there is still from here
     };
     struct FHaze { TWeakObjectPtr<UExponentialHeightFogComponent> Fog; FNumbers Look, Shown; double At = -1.; };
 

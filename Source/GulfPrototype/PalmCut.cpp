@@ -151,6 +151,8 @@ void Two(FBook& Book)
     const double First = Before.Hand != 0. ? Before.Hand : bSided ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
     // Nobody is drawn who stands nearer to the lens than a metre and a third (APalmController::UpdateHiddenComponents), and without a shoulder it is no such picture.
     const double Back = Him.With.IsValid() ? FMath::Max(0., FVector::DotProduct(Him.With->GetActorLocation() - Him.Mate, Line)) : 0.;
+    static const IConsoleVariable* const Hidden = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Shots.Hidden"));
+    const bool bFaces = !Hidden || Hidden->GetFloat() > 0.f;        // his own back hides the other one as well as a stranger does
     for (const double Side : {First, -First})
     {
         if (bKnown && Side != First) break;
@@ -166,8 +168,8 @@ void Two(FBook& Book)
         }
         // Over his shoulder at the other one, and over that one's at him. Who sits in a car has no shoulder to look over.
         // The closer the two stand, the further out the lens has to be, or his back is all there is.
-        const double Past = FMath::Clamp(31. * (Between + 105.) / FMath::Max(90., Between), 34., 62.);
-        if (!Him.bCar) Put(EKind::Over, He - Line * 105. + Out * Past, He - Line * 98. + Out * (Past - 3.), Head + 6., Head + 4., 34.f, 32.f, .006f, 1.f, 1);
+        const double Past = bFaces ? FMath::Clamp(31. * (Between + 105.) / FMath::Max(90., Between), 34., 62.) : 34., Tall = bFaces ? 6. : 4.;
+        if (!Him.bCar) Put(EKind::Over, He - Line * 105. + Out * Past, He - Line * 98. + Out * (Past - 3.), Head + Tall, Head + Tall - 2., 34.f, 32.f, .006f, 1.f, 1);
         else Put(EKind::Over, He - Line * 60. + Out * 330., He - Line * 40. + Out * 310., Head + 8., Head + 4., 38.f, 35.f, .005f, 1.f, 1);
         Put(EKind::Over, Him.Mate + Line * (Back + 146.) + Out * 52., Him.Mate + Line * (Back + 138.) + Out * 48., HisHead + 6., HisHead + 4., Him.bCar ? 44.f : 34.f, Him.bCar ? 41.f : 32.f, .006f, .01f, 1);
         // Each by himself, a little off the line.

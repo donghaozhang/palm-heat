@@ -11,8 +11,8 @@ class USkeletalMeshComponent;
 // Eyes that are alive. The few people who are near the lens look at something: at who speaks to them, at a bang, at a car that races by, at somebody who walks past, and
 // at nothing much in between. The eyes jump there in a twentieth of a second, and the head comes after them, half a beat late and not all the way. They blink every few
 // seconds, and mostly when they look far aside. The upper lid goes with the eye up and down.
-// Who says something moves his lips and jaw.
-// The figures have no bones for any of it. Eyes, lids and jaw move in their paints (UPalmSkin::Near), by nine numbers a body that are written here once a frame; nobody's paint is touched for it.
+// Who says something moves his lips and jaw. Long hair stays behind when the head goes, and swings past it when it stops.
+// The figures have no bones for any of it. Eyes, lids and jaw move in their paints (UPalmSkin::Near), by a dozen numbers a body that are written here once a frame; nobody's paint is touched for it.
 //   palm.Gaze 0     nobody is near: eyes, lids and heads as before
 UCLASS()
 class GULFPROTOTYPE_API UPalmGaze : public UTickableWorldSubsystem
@@ -64,6 +64,9 @@ private:
         float Gone = 0.f;                                   // 0 alive, 1 the eyes are shut for good
         float Open = 0.f, OpenBy = 0.f, OpenTo = 0.f;       // the jaw, radians
         double NextSound = 0.;
+        FVector Root = FVector::ZeroVector, RootBy = FVector::ZeroVector;       // where the hair hangs, and how fast that goes
+        FVector Toss = FVector::ZeroVector, TossBy = FVector::ZeroVector;       // how far its ends are from there
+        bool bRoot = false;
     };
     struct FPair { TWeakObjectPtr<ACharacter> One, Other; double Until = 0.; };
     struct FSays { TWeakObjectPtr<ACharacter> Who; double Until = 0.; };

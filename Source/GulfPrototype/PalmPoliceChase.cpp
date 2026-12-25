@@ -800,7 +800,7 @@ float FPalmPoliceNear::ChaseDrive(APalmVehicle& V)
     C.Plan.Drive(U, V.GetWorld()->GetTimeSeconds());
     V.Steering = float(U.Wheel);
     V.bBrake = U.bHand;
-    const float Pace = U.Pace > 0. ? ClipPathClear(V, float(U.Pace), false) : float(U.Pace);
+    const float Pace = U.Pace > 0. ? ClipPathClear(V, float(U.Pace), false, float(U.Bend)) : float(U.Pace);
     C.Cycles += FPlatformTime::Cycles64() - Began;
     return Pace;
 }

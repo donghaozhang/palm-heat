@@ -2013,6 +2013,7 @@ bool FPalmTrafficCar::Detour(FPalmTrafficCar& Me, APalmVehicle& V, const FPalmTr
     V.Route = PalmBeachTraffic::RoundCorners(Best);
     V.NextStop = BestStop;
     Me.Round = Best;
+    PalmTrafficFindCircuit(Me, V.Route);        // or he would be put back on a street of the round he left
     ++Me.Detours;
     return true;
 }
@@ -2794,7 +2795,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         if (bAhead && GPalmTrafficOvertake != 0 && Me.Phase == 0) FPalmTrafficCar::Overtakes(Me, V, T, At, Dir, double(Beside) * 100., Length - Along);
 
         // Who has to wait at the line, seen from afar: he rolls up to it, and if it is his turn by then he has not stopped at all.
-        bool bLineWait = false, bLineFull = false, bFootStands = false;
+        bool bLineWait = false, bLineFull = false, bFootStands = false, bDetours = false;
         uint32 LineFor = 0;
         if ((bForesees || bHazards) && Me.Phase == 0 && Me.Crossing.J != INDEX_NONE && Me.Crossing.Room > -60.f && Me.Crossing.Room < 5000.f && T.WorldTime > V.HurryUntil && FVector::DotProduct(Nose, Dir) > .9)
         {
@@ -2822,15 +2823,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (bAtLine && C.Waited > .5f && C.Waited - Dt <= .5f) ++Me.GaveWay;
             // The street he wants into does not move: there are others.
             Me.FullFor = bAtLine && bLineFull ? Me.FullFor + Dt : FMath::Max(0.f, Me.FullFor - Dt);
-            if (bHazards && Me.FullFor > 7.f + float(Me.Id % 5) && Now >= Me.NextDetour)
-            {
-                Me.NextDetour = Now + 4.f;
-                if (FPalmTrafficCar::Detour(Me, V, T))
-                {
-                    UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_DETOUR car=%s number=%u stood_s=%.1f round=%d t=%.1f at=(%.0f,%.0f)"), *Me.Name, Me.Id, Me.FullFor, Me.Round, Now, At.X, At.Y);
-                    Me.FullFor = 0.f; C.Seen = Now; C.Waited = 0.f; Me.NextDetour = Now + 30.f;
-                }
-            }
+            bDetours = bHazards && Me.FullFor > 7.f + float(Me.Id % 5) && Now >= Me.NextDetour;
         }
         else Me.FullFor = 0.f;
         if (bForesees && Me.Phase == 0 && Me.WayJunction != INDEX_NONE && T.WorldTime > V.HurryUntil && FVector2D::DotProduct(Me.WayIn, Me.WayOut) < .7)
@@ -3350,6 +3343,15 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
 
             if (bStruckBook && TargetSpeed <= 0.f && V.Speed < -15.f) V.Throttle = 1.f;
 
+        }
+        if (bDetours)       // last of all: whatever is above goes by the corners of the old round
+        {
+            Me.NextDetour = Now + 4.f;
+            if (FPalmTrafficCar::Detour(Me, V, T))
+            {
+                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_DETOUR car=%s number=%u stood_s=%.1f round=%d t=%.1f at=(%.0f,%.0f)"), *Me.Name, Me.Id, Me.FullFor, Me.Round, Now, At.X, At.Y);
+                Me.FullFor = 0.f; Me.Crossing.Seen = Now; Me.Crossing.Waited = 0.f; Me.NextDetour = Now + 30.f;
+            }
         }
         Me.Lane = V.NextStop; Me.Holding = INDEX_NONE; Me.PersonM = bPerson ? Me.LeadM : 999.f;
         Me.PlacedLane = INDEX_NONE;

@@ -3,10 +3,13 @@
 #include "PalmBlastFx.h"
 #include "PalmCarWreck.h"
 #include "PalmCityState.h"
+#include "PalmImpactFeedback.h"
 #include "PalmMapBeachPalms.h"
 #include "PalmPuffs.h"
+#include "PalmSound.h"
 #include "PalmVehicle.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -880,6 +883,11 @@ void UPalmCrashFx::MoveSparks(float Dt)
     }
 }
 
+void UPalmCrashFx::FSlide::Hush()
+{
+    for (const TWeakObjectPtr<UAudioComponent>& Voice : Voices) if (Voice.IsValid()) Voice->FadeOut(.09f, 0.f);         // and then it is gone: see bAutoDestroy
+}
+
 void UPalmCrashFx::Slides(float Dt)
 {
     const double Now = GetWorld()->GetTimeSeconds();
@@ -887,9 +895,31 @@ void UPalmCrashFx::Slides(float Dt)
     {
         FSlide& S = SlideList[I];
         const USceneComponent* Model = S.Model.Get();
-        if (!Model || Now > S.Until) { SlideList.RemoveAtSwap(I); continue; }
+        if (!Model || Now > S.Until) { S.Hush(); SlideList.RemoveAtSwap(I); continue; }
         const FVector At = Model->GetComponentTransform().TransformPosition(S.Local);
         const float Close = Near(At), Pace = float(S.Along.Size());
+        // Metal on stone, for as long as it goes on and as loud as it is fast. Two voices of one recording, one lower and half of it ahead: so nobody hears where it begins again.
+        for (int32 K = 0; K < 2 && UPalmImpactFeedback::Layered(this); ++K)
+        {
+            const float Loud = FMath::Clamp(Pace / 1500.f, .1f, .75f) * (K == 0 ? 1.f : .7f), High = (K == 0 ? .8f : 1.02f) + .2f * FMath::Clamp(Pace / 1800.f, 0.f, 1.f);
+            UAudioComponent* Voice = S.Voices[K].Get();
+            if (!Voice)
+            {
+                Voice = UPalmSound::Loop(S.Model.Get(), TEXT("car_scrape"));
+                if (!Voice) break;
+                S.Voices[K] = Voice;
+                Voice->bAutoDestroy = true;
+                Voice->SetRelativeLocation(S.Local);
+                Voice->SetPitchMultiplier(High);
+                Voice->SetVolumeMultiplier(Loud);
+                Voice->FadeIn(.03f, 1.f, K == 0 ? 0.f : .6f);
+                if (K == 0) UE_LOG(LogTemp, Display, TEXT("PALM_CRASH scrape begins kmh=%.0f frame=%llu"), Pace * .036f, (unsigned long long)GFrameCounter);
+                continue;
+            }
+            Voice->SetRelativeLocation(S.Local);
+            Voice->SetPitchMultiplier(High);
+            Voice->SetVolumeMultiplier(Loud);
+        }
         if (Close <= .02f) continue;
         S.Due += Dt * FMath::Clamp(Pace * .22f, 60.f, 260.f) * Close;
         const int32 Many = FMath::FloorToInt32(S.Due);
@@ -1290,6 +1320,7 @@ void UPalmCrashFx::Tick(float Dt)
         while (HurtList.Num()) Drop(HurtList.Num() - 1);
         while (Jets.Num()) StandUp(Jets.Num() - 1);
         for (const FMarked& M : MarkedList) M.Clean();
+        for (FSlide& Each : SlideList) Each.Hush();
         SlideList.Reset(); Fires.Reset(); MarkedList.Reset();
         Lit = 0.f;
         for (FPool& Pool : Pools) { for (FChip& C : Pool.Chips) C.State = 0; Pool.bStale = true; }

@@ -529,8 +529,8 @@ FString UPalmRim::Status() const
     const auto Say = [this](int32 I) { return FString::Printf(TEXT("%.2f(%.2f,%.2f,%.2f)"), Sides[I].Shines, Sides[I].Colour.R, Sides[I].Colour.G, Sides[I].Colour.B); };
     float Lamps = 0.f;
     for (const FLinearColor& Each : Around) Lamps += Strongest(Each);
-    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f front=%.2f shade=%.2f wash=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
-        PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Lits, Shades, Sheen.Shines, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()) + int32(Wash && Wash->GetVisibleFlag()));
+    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f front=%.2f shade=%.2f wash=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d block=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
+        PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Lits, Shades, Sheen.Shines, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()) + int32(Wash && Wash->GetVisibleFlag()), Shaped == 3 ? 1 : 0);
 }
 
 static FAutoConsoleCommandWithWorld GPalmRimStatus(TEXT("palm.Rim.Status"), TEXT("The two lights behind him: how strong, what colour, what the lamps around give."),

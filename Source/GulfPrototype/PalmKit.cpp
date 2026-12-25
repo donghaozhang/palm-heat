@@ -329,7 +329,7 @@ float UPalmKit::HairEnds(const USkinnedMeshComponent* Outfit)
 {
     const UWorld* const World = Outfit ? Outfit->GetWorld() : nullptr;
     const UPalmKit* const Us = World ? World->GetSubsystem<UPalmKit>() : nullptr;
-    if (Us) for (const FPalmKitWearer& Each : Us->Wearers) if (Each.bCapped && Each.Outfit.Get() == Outfit) return PalmKitShape::CapEdge(Each.Row) + .6f;       // behind the band, which begins there
+    if (Us) for (const FPalmKitWearer& Each : Us->Wearers) if (Each.bCapped && Each.Outfit.Get() == Outfit) return PalmKitShape::CapEdge(Each.Row) + .1f;       // behind the band, which begins there
     return 0.f;
 }
 

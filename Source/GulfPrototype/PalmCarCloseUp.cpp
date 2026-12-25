@@ -12,6 +12,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -50,17 +51,22 @@ const FPalmCarInside Insides[] = {
     {TEXT("pack:SUV"), TEXT("SUV"), {34.79f, -40.33f, 127.08f, 1.0135f}, {65.3f, -48.49f, 132.44f, 1.1302f}, {{-70.7f, 138.5f, 74.3f, 23.8f}, {3.4f, 138.8f, 71.7f, 22.f}}},
     {TEXT("pack:Hatchback"), TEXT("Hatchback"), {29.58f, -35.64f, 90.2f, 1.f}, {56.75f, -42.92f, 93.78f, 1.f}, {{-58.1f, 94.f, 69.4f, 18.f}, {.2f, 94.2f, 67.1f, 16.4f}}},
 };
-constexpr int32 SkinPane = UE_ARRAY_COUNT(Insides), SkinDash = SkinPane + 1, Skins_Num = SkinPane + 2;
+constexpr int32 SkinLamp = 0, SkinPane = 1, SkinDash = 2, Skins_Num = 3, Pics = 6;
+const TCHAR* const SkinNames[Skins_Num] = {TEXT("M_PalmLamp"), TEXT("M_PalmGlazing"), TEXT("M_PalmDash")};
+
+// The pictures of the lamps, by how the names of those in the car's own material end, and what the new material calls them.
+const TCHAR* const PicEnds[Pics] = {TEXT("_BaseColor"), TEXT("_OcclusionRoughnessMetallic"), TEXT("_Normal"), TEXT("_Emissive"), TEXT("_Emissive_Brake"), TEXT("_Emissive_Reverse")};
+const FName PicNames[Pics] = {TEXT("Pic"), TEXT("Orm"), TEXT("Nm"), TEXT("Night"), TEXT("Stop"), TEXT("Back")};
 
 const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
     NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
-    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs"));
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover"));
 const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
 
 bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
 bool Colour(const UMaterialInterface& Of, FName Name, FLinearColor& Out) { return Of.GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Out); }
 
-// Which of the three it is, by what it can do and not by its name. The rear window of the low coupe is nearly black on purpose, and the red one is a lamp: they stay.
+// Which of the three it is, by what it can do and not by its name. The rear window of the low coupe is nearly black on purpose (.77), and the red one is a lamp: they stay. All the others have .66, and .2 to .27 on his own car.
 uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
 {
     float Value = 0.f;
@@ -70,7 +76,7 @@ uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
     {
         if (Number(Skin, TEXT("Refr"), Value)) return bBody ? IsLamp : 0;       // the glass before a round head lamp
         FLinearColor Tint(.5f, .5f, .5f);
-        return Colour(Skin, TEXT("Color"), Tint) && Tint.GetMax() < .06f && Number(Skin, TEXT("Transparency Lerp A"), Value) && Value < .35f ? IsPane : 0;
+        return Colour(Skin, TEXT("Color"), Tint) && Tint.GetMax() < .06f && Number(Skin, TEXT("Transparency Lerp A"), Value) && Value < .72f ? IsPane : 0;
     }
     if (!bBody) return 0;
     if (Number(Skin, NameStop, Value)) return IsLamp;
@@ -110,11 +116,13 @@ void UPalmCarCloseUp::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);
     Skins.Reset();
+    Pictures.Reset();
+    Pictures.SetNum(UE_ARRAY_COUNT(Insides) * Pics);
+    Learnt.Init(0, UE_ARRAY_COUNT(Insides));
     FString Missing;
     int32 Have = 0;
-    for (int32 I = 0; I < Skins_Num; ++I)
+    for (const FString Name : SkinNames)
     {
-        const FString Name = I == SkinPane ? FString(TEXT("M_PalmGlazing")) : I == SkinDash ? FString(TEXT("M_PalmDash")) : FString(TEXT("M_PalmLamp")) + Insides[I].Lamp;
         const FString Path = TEXT("/Game/PalmDetail/") + Name + TEXT(".") + Name;
         Skins.Add(LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
         if (Skins.Last()) ++Have; else Missing += TEXT(" ") + Name;
@@ -127,8 +135,35 @@ void UPalmCarCloseUp::Deinitialize()
     Cars.Reset();
     Lamps.Reset();
     Skins.Reset();
+    Pictures.Reset();
     Holder = nullptr;
     Super::Deinitialize();
+}
+
+// One material serves the lamps of all bodies, with the pictures the car's own one has: several materials that differ in nothing but a few numbers become a single one when they are cooked,
+// and four bodies had the lamps of the fifth.
+bool UPalmCarCloseUp::Learn(int32 Row, const UStaticMeshComponent& Body)
+{
+    if (Learnt[Row]) return Learnt[Row] > 0;
+    int32 Have = 0;
+    for (int32 Slot = 0; Slot < Body.GetNumMaterials() && Have < Pics; ++Slot)
+    {
+        const UMaterialInterface* const Its = Body.GetMaterial(Slot);
+        float Unused = 0.f;
+        if (!Its || !Number(*Its, NameStop, Unused)) continue;
+        TArray<UTexture*> Used;
+        Its->GetUsedTextures(Used);
+        Have = 0;
+        for (int32 I = 0; I < Pics; ++I)
+            if (UTexture* const* const Found = Used.FindByPredicate([I](const UTexture* T) { return T && T->GetName().EndsWith(PicEnds[I]); }))
+            {
+                Pictures[Row * Pics + I] = *Found;
+                ++Have;
+            }
+    }
+    Learnt[Row] = Have == Pics ? 1 : -1;
+    if (Have != Pics) UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE body=%s pictures=%d of %d: it keeps its old lamps"), Insides[Row].Body, Have, Pics);
+    return Have == Pics;
 }
 
 UMaterialInterface* UPalmCarCloseUp::Under(const UStaticMeshComponent* Piece, int32 Slot, UMaterialInterface* Seen) const
@@ -142,8 +177,10 @@ UMaterialInterface* UPalmCarCloseUp::Under(const UStaticMeshComponent* Piece, in
 void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8 What)
 {
     const double From = FPlatformTime::Seconds();
-    Each.Wears |= What;
     const int32 Row = int32(Each.Inside - Insides);
+    if ((What & IsLamp) && !Learn(Row, *Look.Pieces[0])) What &= ~IsLamp;
+    if (!What) return;
+    Each.Wears |= What;
     int32 Counts[3] = {}, Waiting = 0;
     for (int32 Side = 0; Side < 3; ++Side)
     {
@@ -157,7 +194,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
             FPalmWornSlot* Worn = Each.Worn.FindByPredicate([Piece, Slot](const FPalmWornSlot& W) { return W.Piece.Get() == Piece && W.Slot == Slot; });
             if (Worn && (!(Worn->What & What) || Worn->Now == Seen)) continue;
             const uint8 Kind = Worn && Worn->Was == Seen ? Worn->What : KindOf(*Seen, Side == 0) & What;
-            UMaterialInterface* const Skin = !Kind ? nullptr : Skins[Kind == IsLamp ? Row : Kind == IsPane ? SkinPane : SkinDash].Get();
+            UMaterialInterface* const Skin = !Kind ? nullptr : Skins[Kind == IsLamp ? SkinLamp : Kind == IsPane ? SkinPane : SkinDash].Get();
             if (!Skin) continue;
             if (!Worn || Worn->Was != Seen)
             {
@@ -173,6 +210,12 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                 if (Kind != IsPane && !Seen->IsA<UMaterialInstanceDynamic>()) Worn->Was = UMaterialInstanceDynamic::Create(Seen, Piece);
                 Worn->Lights = 0.f;
                 for (int32 I = 0; I < 8; ++I) Worn->Dents[I] = FLinearColor(0.f, 0.f, 0.f, I < 4 ? 1.f : 0.f);
+                if (Kind == IsLamp)
+                {
+                    for (int32 I = 0; I < Pics; ++I) Worn->Now->SetTextureParameterValue(PicNames[I], Pictures[Row * Pics + I]);
+                    Worn->Now->SetScalarParameterValue(NameBody, float(Row));
+                    Worn->Now->SetScalarParameterValue(NameCover, Worn->bCover ? 1.f : 0.f);
+                }
                 if (Kind == IsPane)
                 {
                     Worn->Now->SetScalarParameterValue(NameDoor, float(Side == 0 ? 0 : Side == 1 ? -1 : 1));
@@ -326,7 +369,13 @@ bool UPalmCarCloseUp::Signal(const APalmVehicle& Car, float Stop, float Back, fl
     Each->Aims[2] = Left;
     Each->Aims[3] = Right;
     Each->HeardAt = GetWorld()->GetTimeSeconds();
-    return Each->Far < Goes;
+    return true;
+}
+
+float UPalmCarCloseUp::Outside(const APalmVehicle& Car, const FVector& Eye) const
+{
+    const FPalmCloseCar* const Each = Cars.FindByPredicate([&Car](const FPalmCloseCar& C) { return C.Car.Get() == &Car; });
+    return Each && (Each->Wears & IsLamp) ? FMath::SmoothStep(900.f, Goes, float(FVector::Dist(Car.GetActorLocation(), Eye)) / Lens) : 1.f;
 }
 
 // The wheel, the hands on it and the needles.
@@ -441,7 +490,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     if (!Want && !Wants && CVarCarCabin.GetValueOnGameThread() <= 0.f && !Holder) return;
     const FPalmCityState& City = PalmCity::Now(World);
     const double Now = World->GetTimeSeconds();
-    const float Zoom = FMath::Clamp(1.f / FMath::Max(.1f, FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 10.f, 160.f) * .5f))), .8f, 2.6f);
+    Lens = FMath::Clamp(1.f / FMath::Max(.1f, FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 10.f, 160.f) * .5f))), .8f, 2.6f);
     if (Want != Wants)
     {
         for (FPalmCloseCar& Each : Cars) TakeOff(Each, Each.Wears & ~Want);
@@ -454,7 +503,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     if (Now >= LookAt || bCut)
     {
         LookAt = Now + .2;
-        Choose(Eye, Zoom, Cast<APalmVehicle>(PC->GetPawn()), City.Late > .2f);
+        Choose(Eye, Lens, Cast<APalmVehicle>(PC->GetPawn()), City.Late > .2f);
     }
 
     const int32 Close = FMath::Min(Cars.Num(), Most);
@@ -468,7 +517,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         const FPalmCarLook Look = UPalmCarSignals::LookOf(*V);
         if (!Look.Pieces[0]) continue;
         // One car at a time, and the two nearest at once where the picture is a new one anyway.
-        uint8 Mine = Skins[int32(Each.Inside - Insides)] ? Wants : Wants & ~IsLamp;
+        uint8 Mine = Skins[SkinLamp] && Learnt[int32(Each.Inside - Insides)] >= 0 ? Wants : Wants & ~IsLamp;
         // Only a few cars have a driver (PalmDrivers.cpp). Clear glass on one of the others would show an empty seat that drives: it stays dark until somebody sits there.
         if (Look.bDriven && !Look.Rider && !Each.Rider.IsValid())
         {
@@ -493,8 +542,8 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                 Next[K] = FMath::FInterpConstantTo(Each.Shows[K], Each.Aims[K], DeltaSeconds, Each.Aims[K] > Each.Shows[K] ? 18.f : 9.f);
                 bChange |= Next[K] != Each.Shows[K];
             }
-            // From a step away one sees the bowl, from ten metres off a lamp is a light and nothing else: as bright there as the flat picture was.
-            const float Away = FMath::Max(80.f, float(FVector::Dist(V->GetActorLocation(), Eye)) - 190.f) * .01f, Bright = Shine * FMath::Min(1.15f * FMath::Pow(Away, .85f), 9.5f);
+            // The material measures its light in the picture, by day and by night alike. From a step away one sees the bulb in its bowl, from ten metres off a lamp is a light and nothing else.
+            const float Bright = Shine * FMath::Lerp(1.f, 1.6f, FMath::SmoothStep(400.f, 1500.f, float(FVector::Dist(V->GetActorLocation(), Eye)) / Lens));
             const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)

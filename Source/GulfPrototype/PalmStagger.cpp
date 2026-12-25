@@ -199,9 +199,9 @@ void UPalmStaggerWorld::Let(FOne& One)
         Mesh->bEnableUpdateRateOptimizations = One.bRates;
     }
     One.Hook.Reset();
-    // We had taken his feet from him until he stands. Who is dead, or has stood up since and goes through the door of a car, is somebody else's.
+    // We had taken his feet from him until he stands. Who is dead, put away with the crowd, or has stood up since and goes through the door of a car, is somebody else's.
     ACharacter* Who = One.Who.Get();
-    if ((One.bPinned || (One.bDown && !One.bUp)) && Who && !StaggerDead(*Who) && !Who->GetAttachParentActor() && Who->GetCharacterMovement()->MovementMode == MOVE_None && !Who->GetMesh()->IsSimulatingPhysics())
+    if ((One.bPinned || (One.bDown && !One.bUp)) && Who && !StaggerDead(*Who) && !Who->GetAttachParentActor() && !(Who->IsHidden() && Who->IsA<APalmPed>()) && Who->GetCharacterMovement()->MovementMode == MOVE_None && !Who->GetMesh()->IsSimulatingPhysics())
         Who->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
     One.bPinned = One.bDown = false;
 }
@@ -578,6 +578,8 @@ void UPalmStaggerWorld::Posed(FOne& One)
     if (One.bDown)
     {
         const FTransform& Component = Mesh->GetComponentTransform();
+        // Taken to a cell or a clinic this very frame: his body does not stay behind.
+        if (!One.bUp && FVector::DistSquared2D(Component.GetLocation(), One.Stage.TransformPosition(One.Tumble.Root(One.T))) > FMath::Square(200.)) return;
         TArray<FTransform> Clip = Space;
         // On his feet the floor goes with him.
         const FTransform Stage = One.bUp ? FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(One.Tumble.Faces)), One.Tumble.Root(One.T)).Inverse() : One.Stage.GetRelativeTransform(Component);

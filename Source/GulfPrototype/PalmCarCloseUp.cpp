@@ -63,7 +63,7 @@ const FName PicNames[Pics] = {TEXT("Pic"), TEXT("Orm"), TEXT("Nm"), TEXT("Night"
 
 const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
     NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
-    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon"));
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameDark(TEXT("Transparency Lerp A"));
 const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
 
 bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
@@ -79,7 +79,7 @@ uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
     {
         if (Number(Skin, TEXT("Refr"), Value)) return bBody ? IsLamp : 0;       // the glass before a round head lamp
         FLinearColor Tint(.5f, .5f, .5f);           // its alpha is one, so GetMax would call no glass dark
-        return Colour(Skin, TEXT("Color"), Tint) && FMath::Max3(Tint.R, Tint.G, Tint.B) < .06f && Number(Skin, TEXT("Transparency Lerp A"), Value) && Value < .72f ? IsPane : 0;
+        return Colour(Skin, TEXT("Color"), Tint) && FMath::Max3(Tint.R, Tint.G, Tint.B) < .06f && Number(Skin, NameDark, Value) && Value < .72f ? IsPane : 0;
     }
     if (!bBody) return 0;
     if (Number(Skin, NameStop, Value)) return IsLamp;
@@ -248,6 +248,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                 {
                     Worn->Now->SetScalarParameterValue(NameDoor, float(Side == 0 ? 0 : Side == 1 ? -1 : 1));
                     Worn->Now->SetScalarParameterValue(NameOwn, FMath::Frac(float(Piece->GetUniqueID()) * .137f));
+                    Number(*Seen, NameDark, Each.Dark);
                 }
                 if (Kind == IsDash)
                 {
@@ -255,6 +256,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                     Worn->Now->SetVectorParameterValue(NameDials, Each.Inside->Dials);
                 }
             }
+            if (Kind == IsPane) Worn->Now->SetScalarParameterValue(NameClear, Each.Smoke = Each.Dark);
             Put(*Piece, Slot, Worn->Now);
             // The shadow of a wheel that turns is seen by nobody: that of a car that waits at a light stays as it is, and is not drawn again in every frame. The engine reads this together with the new skin.
             if (Kind == IsDash) Piece->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
@@ -661,6 +663,13 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         }
         if (Each.Wears & IsPane)
         {
+            // Where a pane is exchanged it is as dark as the one before it, so that nobody sees it happen, and it clears as the car draws near.
+            const float Aim = FMath::Lerp(.08f, FMath::Max(.08f, Each.Dark), FMath::SmoothStep(1050.f, Comes, Each.Far)), Smoke = bCut ? Aim : FMath::FInterpConstantTo(Each.Smoke, Aim, DeltaSeconds, 1.6f);
+            if (Smoke != Each.Smoke)
+            {
+                Each.Smoke = Smoke;
+                for (const FPalmWornSlot& Worn : Each.Worn) if (Worn.What == IsPane && Worn.Now) Worn.Now->SetScalarParameterValue(NameClear, Smoke);
+            }
             const int8 Wipes = Look.bDriven && City.Rain > .05f ? 1 : 0;
             if (FMath::Abs(Each.Wet - Wet) > .03f || (Wet == 0.f && Each.Wet != 0.f) || Wipes != Each.Wipes || FMath::Abs(Each.Night - Night) > .05f)
             {

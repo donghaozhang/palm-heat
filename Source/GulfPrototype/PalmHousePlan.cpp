@@ -57,7 +57,11 @@ struct FDresser
         return Tower.bRound ? X * X + Y * Y < Tower.Half * Tower.Half : FMath::Max(FMath::Abs(X), FMath::Abs(Y)) < Tower.Half;
     }
     bool InTower(int32 Wall, double R0, double R1) const { return InTower(Wall, R0) || InTower(Wall, (R0 + R1) * .5) || InTower(Wall, R1); }
-    bool Kept(int32 Wall, double R0, double R1, double Low) const { return Held(Wall, R0, R1, Low) || InTower(Wall, R0, R1); }
+    bool Kept(int32 Wall, double R0, double R1, double Low) const
+    {
+        for (const FOrder::FKeep& K : Order.Signs) if (K.Wall == Wall && R0 < K.R1 && R1 > K.R0 && Low < K.Up) return true;
+        return Held(Wall, R0, R1, Low) || InTower(Wall, R0, R1);
+    }
     // What is left of a piece of wall at that height.
     TArray<FVector2D> Open(int32 Wall, const FVector2D& Part, double U) const
     {

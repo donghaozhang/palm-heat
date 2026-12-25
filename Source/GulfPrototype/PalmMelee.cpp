@@ -665,6 +665,16 @@ bool FPalmFightPort::TakeDamage(APalmPed& P, float Damage, const FDamageEvent& E
     P.bFollowing = false;
     const bool bFinished = !P.IsAvailable();
     const bool bDown = bFinished || (Set->DownUnder > 0.f && P.Stamina < Set->DownUnder);
+    if (!bFinished && S.Mode == FPalmFightState::EMode::None && (!bDown || PalmStagger::Falls()))
+    {
+        // A left and a right in turn, across the face; the one that puts him down comes straight.
+        const FVector Side = FVector::CrossProduct(FVector::UpVector, GMeleePunch.Direction) * (S.Taken % 2 ? .7 : -.7), Fist = bDown ? GMeleePunch.Direction : (GMeleePunch.Direction + Side).GetSafeNormal();
+        if (PalmStagger::Hit(&P, P.GetActorLocation() + FVector(0., 0., 66.) - Fist * 12., Fist * (bDown ? 270. : 140.), GMeleePunch.Hero, EPalmHurt::Punch))
+        {
+            P.Alarm(GMeleePunch.Hero->GetActorLocation());
+            return true;
+        }
+    }
     if (bDown && Fall(P, GMeleePunch.Direction * Set->KnockSpeed + FVector(0., 0., Set->KnockUp), GMeleePunch.Direction * Set->KnockChest, GMeleePunch.Hero)) return true;
     if (bFinished)
     {

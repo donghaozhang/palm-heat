@@ -8,6 +8,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -863,6 +864,17 @@ bool FPalmBoardNewB::BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPla
     return true;
 }
 
+// Something is there that does not step aside when it is asked to.
+static bool NbWalled(const APalmVehicle& Car, const ACharacter& Who, const FVector& At)
+{
+    const UCapsuleComponent* const Capsule = Who.GetCapsuleComponent();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBoardOutWalled), false, &Car);
+    Query.AddIgnoredActor(&Who);
+    TArray<FOverlapResult> Found;
+    Car.GetWorld()->OverlapMultiByChannel(Found, At, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Query);
+    return Found.ContainsByPredicate([](const FOverlapResult& Each) { return Each.bBlockingHit && !(Each.GetActor() && Each.GetActor()->IsA<ACharacter>()); });
+}
+
 bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
 {
     GNb = FNbState();
@@ -881,10 +893,11 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
         Model.InverseTransformPosition(Car.ExitCapsule).Y, 0.));
     const float Half = Car.Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const FVector Outward = Model.TransformVectorNoScale(FVector(0., Car.DoorSide > 0.f ? 1. : -1., 0.));
-    bool bPlace = false;
+    bool bPlace = false, bAmong = false;
     const int32 Tries = GPalmBoardKerb != 0 ? 11 : 1;       // further out by 6 cm each, and at last where he is without a look at the kerb
-    for (int32 I = 0; !bPlace && I < Tries; ++I)
+    for (int32 Turn = 0; !bPlace && Turn < (GPalmBoardTouch != 0 ? 2 : 1) * Tries; ++Turn)      // the second time round somebody may stand there: he is asked aside meanwhile
     {
+        const int32 I = Turn % Tries;
         FVector Try = Place + Outward * (I < 10 ? 6. * I : 0.);
         FHitResult Floor, Beside;
         if (!Car.Surface(Try, Floor) || Floor.ImpactNormal.Z < .65f || FMath::Abs(Floor.ImpactPoint.Z - Try.Z) > (GPalmBoardKerb != 0 ? 32.f : 20.f)) continue;
@@ -893,9 +906,10 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
             for (const float Foot : {-18.f, 18.f}) bLevel &= Car.Surface(Try + Outward * Foot, Beside) && FMath::Abs(Beside.ImpactPoint.Z - Floor.ImpactPoint.Z) < 4.f;
         if (!bLevel) continue;
         Try.Z = Floor.ImpactPoint.Z + Half + 4.f;
-        if (!Car.DoorIsClear(Car.Driver, Try)) continue;
+        if (Turn < Tries ? !Car.DoorIsClear(Car.Driver, Try) : NbWalled(Car, *Car.Driver, Try)) continue;
         Place = Try;
         bPlace = true;
+        bAmong = Turn >= Tries;
     }
     if (!bPlace) return false;
 
@@ -935,8 +949,8 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     Rider->RefreshBoneTransforms();
     Car.ExitCapsule = Place;
     Car.BoardingDuration = NbOutLast + (GNb.Duration + (GNb.bRight ? 0.f : NbTailSeconds) - NbOutLast) / NbOutPace + (GNb.bRight ? NbSlideOutSeconds : 0.f);
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s body=%s s=%.2f stood=%d place=%.1f,%.1f,%.1f side=%s"), *Car.ModelId, Body->Key, Car.BoardingDuration, bStood ? 1 : 0, Place.X, Place.Y, Place.Z,
-        GNb.bRight ? TEXT("R") : TEXT("L"));
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s body=%s s=%.2f stood=%d place=%.1f,%.1f,%.1f side=%s among=%d"), *Car.ModelId, Body->Key, Car.BoardingDuration, bStood ? 1 : 0, Place.X, Place.Y, Place.Z,
+        GNb.bRight ? TEXT("R") : TEXT("L"), bAmong ? 1 : 0);
     return true;
 }
 

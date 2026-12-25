@@ -29,7 +29,7 @@ struct FWall
 
 /** A sheet with a room behind it. Lit: it shines at night. Who: somebody is in there, each number walks in his own time; 0: nobody.
     Veil: 1 to 6 curtains by colour, 7 and 8 a blind; what is behind the point is how much of the window it hides. */
-struct FPane { double At = 0., Up = 0., Wide = 0., High = 0.; int32 Room = 0; bool bLit = true; float Who = 0.f, Veil = 0.f; };
+struct FPane { double At = 0., Up = 0., Wide = 0., High = 0.; int32 Room = 0; bool bLit = true; float Who = 0.f, Veil = 0.f, Sill = 95.f; };      // Sill: how high above the ground of the room it begins
 struct FLamp { FVector At = FVector::ZeroVector; int32 Glow = 0; bool bDown = false; float Yaw = 0.f; };     // bDown: under a roof, else on the wall. Yaw: of the wall, for whoever asks where that looks
 struct FHem { FVector At = FVector::ZeroVector; double Wide = 0.; };                        // where the rain runs off
 struct FEdge { FVector A = FVector::ZeroVector, B = FVector::ZeroVector; double Ground = 0.; };                                // the same in the world, from end to end

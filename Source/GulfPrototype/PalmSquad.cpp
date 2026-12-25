@@ -1,5 +1,6 @@
 #include "PalmSquad.h"
 #include "GulfCharacter.h"
+#include "PalmBelief.h"
 #include "PalmAction.h"
 #include "PalmPed.h"
 #include "PalmPoliceFire.h"
@@ -167,6 +168,7 @@ void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
     if (Duty != EPalmDuty::Hold) M.bRough = false;
     UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD man=%d duty=%s at=(%.0f,%.0f) to=(%.0f,%.0f) dist=%.0f side=%.0f cover=%s rounds=%d t=%.2f"), P.GetRosterIndex(), Duties[int32(Duty)],
         P.GetActorLocation().X, P.GetActorLocation().Y, M.Spot.X, M.Spot.Y, FVector::Dist2D(P.GetActorLocation(), Him), M.Bearing, *GetNameSafe(M.Cover.Behind.Get()), FPalmPoliceFire::Rounds(P), Now);
+    if (Duty != EPalmDuty::Search && Duty != EPalmDuty::Flee) FPalmBelief::Note(*GetWorld(), Duties[int32(Duty)], P.GetRosterIndex());
 }
 
 void UPalmSquad::Halt(FMan& M)
@@ -689,6 +691,8 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
     const int32 Level = Hero.GetWantedLevel();
     const bool bSearching = Hero.IsSearching();
     Him = !bSearching && Now - SeenAt < 1. ? Hero.GetActorLocation() : Hero.GetLastKnownPosition();
+    // For a moment they reckon on from there; what those in the cars have seen counts for them too.
+    if (FPalmBelief::On()) if (const FPalmBelief& B = FPalmBelief::Of(*GetWorld()); B.How != FPalmBelief::EHow::Nobody) Him = B.At;
     Plan(Hero, Now);
 
     // He has put his gun away and stands still: they stop shooting and one of them comes to take him.

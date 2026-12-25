@@ -9,6 +9,7 @@ namespace
 constexpr double Tile = 400., Room = 30.;           // what the picture shows; how much more than their way people need
 constexpr int32 Together = 3;                       // so many beds are one shape
 constexpr double FloorUp = .45, SquareUp = .85, LineUp = 1.2, CardUp = 2.6;
+constexpr double PostHigh = 285., PostsApart = 1350.;      // of a lamp, up to its globe; and how far it stands at least from the next one
 
 struct FLine { double At = 0., From = 0., To = 0., Half = 0.; };        // a way along one of the axes
 
@@ -92,6 +93,15 @@ void Slabs(const FCourt& Court, FPalmModel& Into)
         }
 }
 
+/** A lamp on a post of cast iron, with a globe of milky glass. */
+void Post(FPalmModel& Into, const FVector& Foot)
+{
+    constexpr float Top = float(PostHigh);
+    Into.Lathe(Foot, {{17.f, 0.f}, {17.f, 5.f}, {12.5f, 8.f}, {10.5f, 24.f}, {6.6f, 30.f}, {5.2f, 58.f}, {3.9f, Top - 24.f}, {6.2f, Top - 20.f}, {3.9f, Top - 14.f}, {8.5f, Top - 3.f}, {9.5f, Top}}, 8, EPalmInk::Forest, .9f);
+    Into.Blob(Foot + FVector(0., PostHigh + 15., 0.), FVector(17., 17., 17.), 10, 6, EPalmInk::Cream, 1.05f, 0.f, FPalmModel::Lamp);
+    Into.Lathe(Foot + FVector(0., PostHigh + 29.5, 0.), {{7.f, 0.f}, {4.f, 3.f}, {1.3f, 5.f}, {.3f, 11.f}}, 6, EPalmInk::Forest, .9f);
+}
+
 /** A line of glazed tiles round a square. */
 void Rim(const FCourt& Court, FPalmModel& Into, const FBox2D& Is, EPalmSkin Skin)
 {
@@ -163,6 +173,8 @@ void Lay(const FCourt& Court, FLaid& Into)
     // The widest gap between two ways is its axis: long beds lie there. Left and right of it, square by square, palms in round ones and shrubs, and enough of it stays empty.
     double Widest = 0., Axis = 0.;
     for (const FSquare& Each : Squares) if (Each.Wide > Widest + 1.) { Widest = Each.Wide; Axis = Each.Is.GetCenter().X; }
+    struct FFree { FVector2D At; int32 Off = 0; };
+    TArray<FFree> Free;
     for (const FSquare& Each : Squares)
     {
         const FVector2D Mid = Each.Is.GetCenter(), Size = Each.Is.Max - Each.Is.Min;
@@ -186,7 +198,11 @@ void Lay(const FCourt& Court, FLaid& Into)
             Bed.Palms = Row % 2 == 1 && (bStreet || Row % 4 == 1) ? 1 : 0;
         }
         else if (Off % 4 == 0) bBed = Row % 2 == 0;
-        if (!bBed) continue;
+        if (!bBed)
+        {
+            if (Each.bSky && Off % 2 == 0) Free.Add({Mid, Off});
+            continue;
+        }
         if (!Each.bSky) Bed.Palms = 0;
         if (Bed.bRound) Bed.Wide = Bed.Deep = FMath::Min(Bed.Wide, Bed.Deep);
         PalmFrontShapes::FMade Made;
@@ -208,6 +224,20 @@ void Lay(const FCourt& Court, FLaid& Into)
         const FVector2D Glow = FVector2D(bTurned ? Bed.Wide : Bed.Deep, bTurned ? Bed.Deep : Bed.Wide) * .5 + FVector2D(130., 130.);
         const double R = Court.Middle.Y - Mid.Y, O = Mid.X - Court.Middle.X;
         Into.Cards.Quad(FVector(R - Glow.Y, CardUp, O - Glow.X), FVector(R + Glow.Y, CardUp, O - Glow.X), FVector(R + Glow.Y, CardUp, O + Glow.X), FVector(R - Glow.Y, CardUp, O + Glow.X), FVector2f(0.f, 0.f), FVector2f(1.f, 1.f), FPalmModel::Solid);
+    }
+
+    // Lamps in squares that stayed empty, along the axis first, and so far apart that between them it gets dark.
+    Free.StableSort([](const FFree& A, const FFree& B) { return A.Off < B.Off; });
+    for (const FFree& Each : Free)
+    {
+        if (Into.Lamps.ContainsByPredicate([&Each](const FVector& Other) { return FVector2D::DistSquared(FVector2D(Other), Each.At) < PostsApart * PostsApart; })) continue;
+        if (Into.Lamps.Num() % (Together * 2) == 0) Into.Parts.AddDefaulted();
+        constexpr double Pool = 310., Thick = 11.;
+        const double R = Court.Middle.Y - Each.At.Y, O = Each.At.X - Court.Middle.X;
+        Post(Into.Parts.Last().Model, FVector(R, 0., O));
+        Into.Parts.Last().Bodies.Emplace(FVector(O - Thick, -R - Thick, 0.), FVector(O + Thick, -R + Thick, PostHigh));
+        Into.Cards.Quad(FVector(R - Pool, CardUp, O - Pool), FVector(R + Pool, CardUp, O - Pool), FVector(R + Pool, CardUp, O + Pool), FVector(R - Pool, CardUp, O + Pool), FVector2f(0.f, 0.f), FVector2f(1.f, 1.f), FPalmModel::Solid);
+        Into.Lamps.Emplace(Each.At, PostHigh + 15.);
     }
 }
 

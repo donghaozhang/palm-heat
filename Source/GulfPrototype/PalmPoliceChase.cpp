@@ -493,10 +493,12 @@ void FPalmPoliceNear::FChase::See(UWorld& World, const APawn* Him)
         return false;
     };
     Plan.Things.Reset();
+    // As long as they look for him elsewhere, his car is one that stands or drives there like any other: they do not run into it, and more than that they do not know.
+    const APawn* const Known = Plan.Him.bLost && Plan.Him.bSpread ? nullptr : Him;
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(&World))
     {
         const APalmVehicle* const W = Each.Get();
-        if (!W || W == Him || !W->IsRoadVehicle()) continue;
+        if (!W || W == Known || !W->IsRoadVehicle()) continue;
         const bool bWreck = W->IsHidden() && Wreck(*W);
         const FVector At = W->GetActorLocation();
         if ((W->IsHidden() && !bWreck) || FMath::Abs(At.Z - Road) > 400. || !Near(FVector2D(At), 9000.)) continue;
@@ -513,7 +515,7 @@ void FPalmPoliceNear::FChase::See(UWorld& World, const APawn* Him)
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(&World))
     {
         const ACharacter* const Man = Each.Get();
-        if (!Man || Man == Him || Man->IsHidden()) continue;
+        if (!Man || Man == Known || Man->IsHidden()) continue;
         const FVector At = Man->GetActorLocation();
         if (FMath::Abs(At.Z - Road) > 300. || !Near(FVector2D(At), 5000.)) continue;
         FPalmChase::FThing& T = Plan.Things.AddDefaulted_GetRef();

@@ -15,7 +15,7 @@ TAutoConsoleVariable<int32> CVarPalmFace(TEXT("palm.Face"), 1, TEXT("1 = who is 
 TAutoConsoleVariable<float> CVarPalmFaceMuch(TEXT("palm.Face.Much"), 1.f, TEXT("How strong the expressions are, 0 to 1.5. At once."));
 
 // Where the muscles are in each of them, and how many seconds the way there takes.
-struct FPalmMienKind { const TCHAR* Name; float At[FPalmFace::Muscles]; float Takes; };
+struct FPalmMienKind { const TCHAR* Name; float At[FPalmExpression::Muscles]; float Takes; };
 const FPalmMienKind PalmMiens[int32(EPalmMien::Num)] =
 {
     //                 inner  outer  knit  squint corner  wide  bared pressed jaw    lids   lower
@@ -31,7 +31,7 @@ const FPalmMienKind PalmMiens[int32(EPalmMien::Num)] =
     { TEXT("gone"),  { .08f,  .04f,  0.f,  0.f,   -.08f, 0.f,  0.f,  0.f,   .040f,  0.f,   0.f  }, .50f }
 };
 // A brow is quicker than a mouth, and the lids are quicker than both.
-constexpr float PalmMienTime[FPalmFace::Muscles] = { .85f, .85f, .85f, 1.f, 1.15f, 1.1f, 1.f, 1.1f, .9f, .7f, .9f };
+constexpr float PalmMienTime[FPalmExpression::Muscles] = { .85f, .85f, .85f, 1.f, 1.15f, 1.1f, 1.f, 1.1f, .9f, .7f, .9f };
 constexpr float PalmPupil = .36f;           // of the iris, as it is painted
 
 #if !UE_BUILD_SHIPPING
@@ -45,17 +45,17 @@ FAutoConsoleCommand CmdPalmFaceTry(TEXT("palm.Face.Try"), TEXT("palm.Face.Try ca
 #endif
 }
 
-bool FPalmFace::IsOn() { return CVarPalmFace.GetValueOnGameThread() != 0; }
-const TCHAR* FPalmFace::Name(EPalmMien Mien) { return Mien < EPalmMien::Num ? PalmMiens[int32(Mien)].Name : TEXT("none"); }
+bool FPalmExpression::IsOn() { return CVarPalmFace.GetValueOnGameThread() != 0; }
+const TCHAR* FPalmExpression::Name(EPalmMien Mien) { return Mien < EPalmMien::Num ? PalmMiens[int32(Mien)].Name : TEXT("none"); }
 
 /** The same bookkeeping as in the chest (FPalmBody): so the mouth is open for as long as the chest heaves. */
-float FPalmFace::Panting(float Puff, float Speed, float Dt)
+float FPalmExpression::Panting(float Puff, float Speed, float Dt)
 {
     return FMath::Clamp(Puff + (Speed > 430.f ? Dt / 7.f : Speed > 250.f ? Dt / 40.f : -Dt / 14.f), 0.f, 1.f);
 }
 
 /** What he has reason to show just now, and how much of it. */
-EPalmMien FPalmFace::Judge(const FCase& Case, double Now, float& OutMuch)
+EPalmMien FPalmExpression::Judge(const FCase& Case, double Now, float& OutMuch)
 {
     OutMuch = 1.f;
     const AGulfCharacter* const Hero = Cast<AGulfCharacter>(Case.Who);
@@ -107,7 +107,7 @@ EPalmMien FPalmFace::Judge(const FCase& Case, double Now, float& OutMuch)
     return bOfficer ? EPalmMien::Stern : EPalmMien::Calm;
 }
 
-void FPalmFace::Step(const FCase& Case, double Now, float Dt)
+void FPalmExpression::Step(const FCase& Case, double Now, float Dt)
 {
     if (!bSeeded)
     {

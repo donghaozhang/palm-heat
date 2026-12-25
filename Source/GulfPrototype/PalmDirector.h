@@ -129,6 +129,9 @@ private:
     void Lanterns();
     /** What the beat and the town say about him now. */
     void Knows(bool bBySelf, int32 Stars, float Step);
+    /** Within six tenths of a second his car runs into something, and neither the brake nor the wheel can help it: Him.Meets is where. */
+    bool Meets();
+    double MeetsAt = -100.;                             // when that was seen last
     /** The car whose door he who plays walks to, gets in by or gets out by: he tells nobody of it. Asked for the door by name, the one he would take. */
     const APalmVehicle* Boards() const;
     bool bThrough = false;                              // he was in that door a frame ago

@@ -564,7 +564,7 @@ void UPalmLife::Visit(const FVector& At, const FVector& Ahead, double Now)
         const bool bAtIt = (Call.Step == 1 && Along > -132. && Along < 105.) || (bRunsIn && Call.Step < 2 && Along > -400. && Along < 105. && FVector::DistSquared2D(P, Entry.At) < FMath::Square(480.));       // who runs has it open when he is there
         if (bAtIt) Hold(Entry, Lane, Goes, bRunsIn ? .25 : .12);
         Man->Pose = Call.Step == 1 && Along > -128. && Along < -30. ? EPalmPose::Push : bRunsIn && Call.Step < 2 ? EPalmPose::Shield : bRunsIn ? EPalmPose::None :
-            bRains && !bInside && Man->Hash % 10 < 4 ? EPalmPose::Umbrella : Man->Carries != EPalmProp::None && Call.Step != 1 ? EPalmPose::Coffee : EPalmPose::None;
+            bRains && !bInside && HasUmbrella(*Man) ? EPalmPose::Umbrella : Man->Carries != EPalmProp::None && Call.Step != 1 ? EPalmPose::Coffee : EPalmPose::None;
 
         if (Call.Step == 0)
         {

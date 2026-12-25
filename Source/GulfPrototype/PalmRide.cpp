@@ -194,7 +194,8 @@ struct FPalmRideState
     FPalmRideTune::EBuild Build = FPalmRideTune::EBuild::Plain;
     bool bHeft = false;                     // what the springs are like by now (palm.Ride.Heft)
     float Thrown = 0.f, Falls = 0.f;        // for so long after a kerb it still has to come down, and how fast it does, cm/s
-    float Doors[2] = {};                    // how far each of them stands open
+    float Doors[2] = {}, DoorsWere[2] = {};                     // how far each of them stands open, now and a frame ago
+    uint64 DoorsAt = 0;                     // the frame in which one was moved last
     FPalmRideBody Body;
     FPalmRideGround Ground;
     FPalmRideWheel Wheel[4];
@@ -334,6 +335,7 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     const PalmRide::FClock Clock;
     FPalmRideState& S = Of(V);
     if (S.bHeft != (PalmRide::GHeft != 0)) Fit(V, S);
+    Shut(V, S);
     const FTransform Car = V.GetActorTransform();
     const FRotator Box = V.GetActorRotation();
     const FVector P = Car.GetLocation(), Speed = V.Road.Velocity, Went = P - S.At;
@@ -748,6 +750,7 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
     FPalmRideState* S = V.Ride.Get();
     if (!S || !S->bLaid) return false;
     S->Speed = FVector::ZeroVector;                 // it is held now, and is not to feel that as a blow when it is let go again
+    Shut(V, *S);
     const float Total = FMath::Min(Dt, .1f);
     if (PalmRide::GWeight != 0)
     {
@@ -805,17 +808,25 @@ void FPalmRide::Started(APalmVehicle& V)
 
 void FPalmRide::Door(APalmVehicle& V, float Side, float Open)
 {
-    FPalmRideState* const S = V.Ride.Get();
-    if (!S || !S->bLaid || !S->bHeft || !On(V)) return;
-    float& Was = S->Doors[Side < 0.f ? 0 : 1];
-    if (Was > .02f && Open <= .02f && S->Level == 0)            // it goes over to the other side, away from the door
+    if (FPalmRideState* const S = V.Ride.Get()) { S->Doors[Side < 0.f ? 0 : 1] = Open; S->DoorsAt = GFrameCounter; }
+}
+
+/** One of the doors has fallen shut since the last frame. Only then one knows: while his way in or out is planned they are moved to and fro. */
+void FPalmRide::Shut(APalmVehicle& V, FPalmRideState& S)
+{
+    const bool bNow = GFrameCounter <= S.DoorsAt + 1;
+    for (int32 I = 0; I < 2; ++I)
     {
-        S->Body.LeanRate -= FMath::Sign(Side) * (S->bSports ? 22.f : 14.f) * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .5f);
-        S->Rocks = FMath::Max(S->Rocks, 1.2f);
-        S->bDrawnStill = false;
-        if (V.Driver || V.IsBoarding()) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE door id=%s side=%s"), *V.ModelId, Side < 0.f ? TEXT("left") : TEXT("right"));
+        const bool bShut = S.DoorsWere[I] > .02f && S.Doors[I] <= .02f;
+        S.DoorsWere[I] = S.Doors[I];
+        if (!bShut || !bNow || !S.bHeft || S.Level != 0) continue;
+        // The car goes over to the other side, away from the door. If it is swinging under him already, the blow only makes it swing further.
+        const float Way = FMath::Abs(S.Body.LeanRate) > 4.f ? FMath::Sign(S.Body.LeanRate) : I == 0 ? 1.f : -1.f;
+        S.Body.LeanRate += Way * (S.bSports ? 16.f : 9.f) * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .5f);
+        S.Rocks = FMath::Max(S.Rocks, 1.2f);
+        S.bDrawnStill = false;
+        if (V.Driver || V.IsBoarding()) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE door id=%s side=%s lean_deg=%.2f"), *V.ModelId, I == 0 ? TEXT("left") : TEXT("right"), S.Body.Lean - S.Body.GroundLean);
     }
-    Was = Open;
 }
 
 void FPalmRide::Tell(const APalmVehicle& V, FPalmRideState& S, float Dt, float Along, float Across)

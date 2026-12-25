@@ -8,6 +8,7 @@
 #include "PalmPoliceNear.h"
 #include "PalmRide.h"
 #include "PalmSound.h"
+#include "PalmTurns.h"
 #include "PalmVehicleCabin.h"
 #include "PalmWorldDamage.h"
 #include "PalmHullFit.h"
@@ -1294,6 +1295,11 @@ void APalmVehicle::Animate(float Dt)
 
 void APalmVehicle::Tick(float Dt)
 {
+    // Out of the picture or far off he goes in longer steps, and not in every frame. His time comes with his next turn.
+    const PalmTurns::EStep Turn = PalmTurns::Take(*this, float(Dimensions.X) * .6f,
+        Driver || IsBoarding() || bResponding || !IsRoadVehicle() || Road.Crash.bActive || !Road.Crash.Given.IsZero(), Dt);
+    if (Turn == PalmTurns::EStep::Wait) return;
+    const PalmTurns::FWork Work;
     Super::Tick(Dt);
     FPalmDriveCamPort::Tick(*this, Dt);
     if (IsBoarding() && FPalmRide::Calm(*this, Dt))
@@ -1308,7 +1314,7 @@ void APalmVehicle::Tick(float Dt)
 
     // Equal steps: a frame a hair longer than 1/30 s must not cost a third step that moves the car by a few microseconds.
     const float Total=FMath::Min(Dt,.20f);
-    const int32 Steps=Total>UE_SMALL_NUMBER ? FMath::Max(1,FMath::CeilToInt(Total*60.f-.1f)) : 0;
+    const int32 Steps=Total<=UE_SMALL_NUMBER ? 0 : FMath::Max(1,Turn==PalmTurns::EStep::Coarse ? FMath::CeilToInt(Total/PalmTurns::LongStep) : FMath::CeilToInt(Total*60.f-.1f));
     for(int32 I=0;I<Steps;++I) Drive(Total/Steps);
     Animate(Dt);
     if (FPalmPoliceNear::On()) FPalmPoliceNear::Lights(*this);

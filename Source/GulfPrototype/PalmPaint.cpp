@@ -203,6 +203,97 @@ void PalmPaint::Eye(EEye Kind, TArray<FColor>& Dots)
     }
 }
 
+void PalmPaint::Iris(EEye Kind, TArray<FColor>& Dots)
+{
+    // Light the iris gives back; the threads in it go from under a half to one and a half times that.
+    static const float Own[EyeKinds][3] = { { .045f, .024f, .012f }, { .095f, .050f, .021f }, { .130f, .085f, .032f }, { .085f, .105f, .055f }, { .085f, .135f, .185f } };
+    static const float White[3] = { .47f, .42f, .385f }, Pink[3] = { .10f, .30f, .32f }, Red[3] = { .12f, .45f, .45f }, Warm[3] = { .60f, .45f, .20f };
+    constexpr int32 N = IrisSize;
+    constexpr float Rim = .375f;        // the sine of twenty-two degrees
+    FRandomStream Chance(70 + int32(Kind));
+    const FPalmRing Fine(Chance, 211), Middle(Chance, 97), Broad(Chance, 37);
+
+    // Veins come in from the back and end before the iris.
+    TArray<float> Veins;
+    Veins.Init(0.f, N * N);
+    for (int32 Vein = 0; Vein < 38; ++Vein)
+    {
+        float Turn = Chance.FRandRange(0.f, PalmTurn), Far = Chance.FRandRange(.80f, .98f);
+        const float Much = Chance.FRandRange(.3f, 1.f), Phase = Chance.FRandRange(0.f, PalmTurn);
+        while (Far > .46f)
+        {
+            const int32 X = int32((FMath::Cos(Turn) * Far * .5f + .5f) * N), Y = int32((FMath::Sin(Turn) * Far * .5f + .5f) * N);
+            const float Here = Much * FMath::Clamp((Far - .42f) / .4f, 0.f, 1.f);
+            if (X > 0 && Y > 0 && X < N - 1 && Y < N - 1)
+            {
+                float* const At = &Veins[Y * N + X];
+                At[0] = FMath::Max(At[0], Here);
+                At[1] = FMath::Max(At[1], Here * .5f);
+                At[N] = FMath::Max(At[N], Here * .5f);
+            }
+            Far -= .0045f;
+            Turn += FMath::Sin(Far * 40.f + Phase) * .012f + Chance.FRandRange(-.01f, .01f);
+        }
+    }
+
+    Dots.SetNumUninitialized(N * N);
+    for (int32 Y = 0; Y < N; ++Y)
+        for (int32 X = 0; X < N; ++X)
+        {
+            const float Dx = (X + .5f) / N * 2.f - 1.f, Dy = (Y + .5f) / N * 2.f - 1.f, D = FMath::Sqrt(Dx * Dx + Dy * Dy), Q = D / Rim;
+            const float Corner = FMath::Pow(FMath::Clamp((D - .42f) / .55f, 0.f, 1.f), 1.3f), Vein = Veins[Y * N + X];
+            const float Ball = FMath::Clamp((1.f - Q) / .11f + .5f, 0.f, 1.f), In = Ball * Ball * (3.f - 2.f * Ball);
+            float Threads = 0.f, Collar = 0.f, Dark = 1.f, Pupil = 0.f;
+            if (In > 0.f)
+            {
+                const float Turn = FMath::Atan2(Dy, Dx) / PalmTurn + .5f;
+                Threads = .45f * Fine.At(Turn + .012f * Q) + .33f * Middle.At(Turn - .02f * Q) + .22f * Broad.At(Turn);
+                Threads = PalmStep(.22f, .80f, Threads);
+                Collar = FMath::Exp(-FMath::Square((Q - .46f - .05f * (Broad.At(Turn + .3f) - .5f)) / .10f));
+                Dark = 1.f - .72f * FMath::Pow(FMath::Clamp((Q - .70f) / .30f, 0.f, 1.f), 1.6f);
+                Pupil = 1.f - FMath::Clamp((Q - .36f) / .05f + .5f, 0.f, 1.f);
+            }
+            float Out[3];
+            for (int32 C = 0; C < 3; ++C)
+            {
+                const float Skin = White[C] * (1.f - Corner * Pink[C]) * (1.f - Vein * Red[C]);
+                float Ring = Own[Kind][C] * (.45f + 1.15f * Threads);
+                Ring = (Ring * (1.f + .9f * Collar) + Collar * Own[Kind][C] * Warm[C]) * Dark;
+                Out[C] = FMath::Lerp(Skin, FMath::Lerp(Ring, .004f, Pupil), In);
+            }
+            Dots[Y * N + X] = FColor(PalmByte(Out[0]), PalmByte(Out[1]), PalmByte(Out[2]), 255);
+        }
+}
+
+void PalmPaint::Lash(TArray<FColor>& Dots)
+{
+    constexpr int32 N = LashSize;
+    Dots.Init(FColor(0, 0, 0, 255), N * N);
+    static const float Rows[2][2] = { { .540f, .764f }, { .768f, .978f } };
+    FRandomStream Chance(7);
+    for (const float (&Row)[2] : Rows)
+    {
+        const int32 Top = int32(Row[0] * N), Foot = int32(Row[1] * N), High = Foot - Top;
+        // The narrow strips at the sides are the lashes, those in the middle the brows; there the hairs stand further apart, for many strips lie over one another.
+        for (float X = 2.f; X < N;)
+        {
+            const bool bLash = X < .2f * N || (X > .76f * N && X < .86f * N);
+            X += bLash ? Chance.FRandRange(9.f, 15.f) : Chance.FRandRange(15.f, 24.f);
+            const float Length = High * (Chance.FRand() < .8f ? Chance.FRandRange(.62f, 1.f) : Chance.FRandRange(.35f, .60f));
+            const float Lean = Chance.FRandRange(-7.f, 7.f), Bow = Chance.FRandRange(-6.f, 6.f), Fat = Chance.FRandRange(3.f, 4.6f);
+            for (int32 Y = FMath::Max(Top, int32(Foot - Length)); Y < Foot; ++Y)
+            {
+                const float T = FMath::Min(1.f, (Foot - Y) / Length), Middle = X + Lean * T + Bow * T * T, Thick = Fat * FMath::Pow(1.f - T, .7f) + .9f;
+                for (int32 I = FMath::Max(0, int32(Middle - Thick - 1.f)); I <= FMath::Min(N - 1, int32(Middle + Thick + 1.f)); ++I)
+                {
+                    uint8& Has = Dots[Y * N + I].R;
+                    Has = FMath::Max(Has, uint8(255.f * FMath::Clamp(Thick - FMath::Abs(I + .5f - Middle) + .5f, 0.f, 1.f)));
+                }
+            }
+        }
+    }
+}
+
 namespace
 {
 // The light of a picture in squares, smoothed. Read between them.

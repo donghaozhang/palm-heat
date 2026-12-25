@@ -1305,6 +1305,164 @@ void PaintBuff(FBill& P, int32 I)
     }
 }
 
+// ---- what lies before it. On these the wall is above and the road below
+
+/** One leaf and its shadow; X, Y and Size are parts of the cell's height. */
+void Leaf(FPalmBrush& B, const FRandomStream& Rng, float X, float Y, float Size)
+{
+    static const uint32 Inks[] = {0x8a6632, 0x6b4a26, 0xad8d49, 0x7a3f22, 0x5f5a2c, 0x9c7a55};
+    const V Is[] = {{-1.f, 0.f}, {-.45f, -.42f}, {.3f, -.4f}, {1.05f, 0.f}, {.3f, .38f}, {-.45f, .4f}};
+    const float A = B.Across() / B.Down(), Turn = Rng.FRandRange(0.f, UE_TWO_PI), Dx = FMath::Cos(Turn) * Size, Dy = FMath::Sin(Turn) * Size;
+    B.Shape(Is, (X + Size * .2f) / A, Y + Size * .28f, Size, PalmRgb(0x120f0c, .45f), true, Turn);
+    B.Shape(Is, X / A, Y, Size, PalmRgb(Inks[Rng.RandHelper(UE_ARRAY_COUNT(Inks))]), true, Turn);
+    B.Line((X - Dx * 1.25f) / A, Y - Dy * 1.25f, (X + Dx * .8f) / A, Y + Dy * .8f, .0028f, PalmRgb(0xd9bf86, .6f));
+}
+
+
+/** Eight metres of pavement, and one out from the wall: what the wind brings and no broom takes away. Its ends meet, and those of the other one. */
+void PaintDust(FPalmPicture& On, const FIntRect& Cell, int32 I)
+{
+    const uint32 Seed = 1100u + I * 29u;
+    const int32 W = Cell.Width(), H = Cell.Height();
+    for (int32 Y = 0; Y < H; ++Y) for (int32 X = 0; X < W; ++X)
+    {
+        const float Xc = (X + .5f) * 800.f / W, Out = (Y + .5f) * 100.f / H;
+        const float Own = FMath::Clamp(FMath::Min(Xc, 800.f - Xc) / 60.f, 0.f, 1.f);
+        const auto Cloud = [Xc, Seed, Own](float Size, float Down, uint32 Of)
+        {
+            const float Common = Own < 1.f ? Rings(Xc / Size, Down, FMath::RoundToInt32(800.f / Size), 1090u + Of) : 0.f;
+            return Own > 0.f ? FMath::Lerp(Common, Rings(Xc / Size, Down, FMath::RoundToInt32(800.f / Size), Seed + Of), Own) : Common;
+        };
+        const float Slow = Cloud(50.f, Out / 50.f, 0u), Mid = Cloud(12.5f, Out / 12.5f, 1u), Grain = FPalmBrush::Noise(X * .9f, Y * .9f, Seed + 2u), Far = Out * (.55f + 1.1f * Slow);
+        FLinearColor Is(.23f, .185f, .135f, FMath::Clamp((.8f * FMath::Exp(-Far / 5.f) * (.6f + Mid) + .62f * FMath::Exp(-Far / 24.f) * FMath::Clamp((Mid - .3f) * 2.4f, 0.f, 1.3f) + .16f * Slow * FMath::Exp(-Out / 55.f)) * (.72f + .56f * Grain), 0.f, .82f));
+        // Moss and weeds stand in the joint.
+        const float Green = FMath::Clamp((Cloud(25.f, .5f, 3u) - .5f) * 7.f, 0.f, 1.f) * FMath::Exp(-Out / (2.5f + 6.f * Mid));
+        Over(Is, FMath::Lerp(FLinearColor(.17f, .21f, .09f), FLinearColor(.33f, .37f, .16f), Grain), .85f * Green);
+        // Grit.
+        if (Grain > .93f && Mid * FMath::Exp(-Out / 32.f) > .2f) Over(Is, Grain > .965f ? FLinearColor(.6f, .55f, .47f) : FLinearColor(.14f, .115f, .09f), .55f);
+        Is.A *= FMath::Clamp((97.f - Out) / 22.f, 0.f, 1.f);
+        const auto Byte = [](float K) { return uint8(FMath::Clamp(K, 0.f, 1.f) * 255.f + .5f); };
+        On.Px[(Cell.Min.Y + Y) * On.Wide + Cell.Min.X + X] = FColor(Byte(Is.R), Byte(Is.G), Byte(Is.B), Byte(Is.A));
+    }
+    FPalmBrush B(On, Cell);
+    const FRandomStream Rng(7100 + I * 53);
+    const float A = B.Across() / B.Down();
+    // Blades of grass in tufts, then leaves, most of them where the wind stops.
+    for (int32 K = 0; K < 13; ++K)
+    {
+        const float X = Rng.FRandRange(.2f, A - .2f);
+        for (int32 N = Rng.RandRange(4, 13); N > 0; --N)
+        {
+            const float From = X + Rng.FRandRange(-.05f, .05f), Way = Rng.FRandRange(-1.1f, 1.1f), Long = Rng.FRandRange(.04f, .15f);
+            B.Line(From / A, .004f, (From + FMath::Sin(Way) * Long) / A, .004f + FMath::Cos(Way) * Long, Rng.FRandRange(.006f, .011f), FMath::Lerp(PalmRgb(0x55682c), PalmRgb(0xa39a55), Rng.FRand()));
+        }
+    }
+    for (int32 K = 0; K < 74; ++K) Leaf(B, Rng, Rng.FRandRange(.08f, A - .08f), .02f + .55f * FMath::Cube(Rng.FRand()), Rng.FRandRange(.017f, .036f));
+}
+
+/** Hundred centimetres wide, seventy-five deep. */
+void PaintLitter(FPalmPicture& On, const FIntRect& Cell, int32 I)
+{
+    FPalmBrush B(On, Cell);
+    const float A = B.Across() / B.Down();
+    const FRandomStream Rng(7500 + I * 37);
+    const uint32 Seed = 1200u + I * 17u;
+    switch (I)
+    {
+    case 0: case 1:
+        // Somebody spilt something, twice; it dried from the outside, and the edge is darker.
+        Each(On, Cell, [&](float U, float D)
+            {
+                const float N = FPalmBrush::Clouds(U * 5.f, D * 3.8f, Seed), Fine = FPalmBrush::Noise(U * 90.f, D * 68.f, Seed + 1u);
+                float A0 = 0.f;
+                for (int32 K = 0; K < 6; ++K)
+                {
+                    // Two that ran together, and what splashed.
+                    static const float At[2][6][4] = {{{.36f, .46f, .33f, .3f}, {.68f, .66f, .24f, .17f}, {.86f, .3f, .035f, .032f}, {.74f, .2f, .05f, .036f}, {.12f, .86f, .042f, .03f}, {.9f, .84f, .028f, .028f}}, {{.4f, .44f, .44f, .15f}, {.77f, .56f, .2f, .13f}, {.2f, .74f, .06f, .036f}, {.3f, .82f, .03f, .024f}, {.62f, .16f, .045f, .03f}, {.9f, .2f, .026f, .024f}}};
+                    const float X = (U - At[I][K][0]) * A / At[I][K][2], Y = (D - At[I][K][1]) / At[I][K][3], Off = 1.f - FMath::Sqrt(X * X + Y * Y) + (N - .5f) * (K < 2 ? 1.5f : .5f);
+                    if (Off > 0.f) A0 = FMath::Max(A0, .22f * FMath::Clamp(Off * 5.f, 0.f, 1.f) + .13f * FMath::Exp(-FMath::Square((Off - .16f) * 8.f)) + .2f * FMath::Clamp(Off * 1.2f - .35f, 0.f, 1.f) * N * 2.f);
+                }
+                const float Free = FMath::Clamp(FMath::Min(FMath::Min(U * A, (1.f - U) * A), FMath::Min(D, 1.f - D)) * 12.f, 0.f, 1.f);
+                return FLinearColor(.13f, .11f, .09f, A0 * (.92f + .16f * Fine) * Free);
+            });
+        break;
+    case 2:
+        // Chewing gum, trodden black, and what is left of cigarettes.
+        for (int32 K = 0; K < 17; ++K) B.Disc(Rng.FRandRange(.05f, .95f), Rng.FRandRange(.06f, .94f), Rng.FRandRange(.011f, .021f), Rng.FRandRange(.011f, .021f), FMath::Lerp(PalmRgb(0x26231f, .8f), PalmRgb(0x6d665c, .7f), FMath::Square(Rng.FRand())), .006f);
+        for (int32 K = 0; K < 7; ++K)
+        {
+            const float X = Rng.FRandRange(.1f, .9f) * A, Y = Rng.FRandRange(.1f, .9f), Way = Rng.FRandRange(0.f, UE_TWO_PI), Dx = FMath::Cos(Way) * .017f, Dy = FMath::Sin(Way) * .017f;
+            B.Line((X - Dx + .004f) / A, Y - Dy + .005f, (X + Dx + .004f) / A, Y + Dy + .005f, .011f, PalmRgb(0x1a1612, .5f));
+            B.Line((X - Dx) / A, Y - Dy, X / A, Y, .0095f, PalmRgb(0xc98a4a));
+            B.Line(X / A, Y, (X + Dx) / A, Y + Dy, .0095f, PalmRgb(0xe6e0d2));
+        }
+        break;
+    case 3:
+        // The end of a palm leaf, dry.
+        for (int32 Turn = 0; Turn < 2; ++Turn)
+        {
+            const FRandomStream Same(7711);
+            const float Off = Turn ? 0.f : .014f;
+            const auto Mid = [A](float T) { return V(FMath::Lerp(.05f, A - .1f, T), .52f - .16f * FMath::Sin(T * 2.6f)); };
+            for (int32 K = 0; K < 64; ++K)
+            {
+                const float T = K / 64.f, Side = K & 1 ? 1.f : -1.f, Long = .34f * FMath::Sin(FMath::Lerp(.75f, 2.9f, T)) * Same.FRandRange(.75f, 1.f), Way = Side * FMath::Lerp(1.15f, .5f, T) + Same.FRandRange(-.12f, .12f);
+                const V From = Mid(T), To = From + V(FMath::Cos(Way), FMath::Sin(Way)) * Long;
+                const FLinearColor Ink = FMath::Lerp(PalmRgb(0x8d713c), PalmRgb(0xc2aa6b), Same.FRand());
+                const V Bend[] = {From, (From + To) * .5f + V(.012f, 0.f), To};
+                B.Path(Bend, Off / A, Off, 1.f, .0085f, Turn ? Ink : PalmRgb(0x120f0c, .4f));
+            }
+            V Rib[9];
+            for (int32 K = 0; K < 9; ++K) Rib[K] = Mid(K / 8.f);
+            B.Path(Rib, Off / A, Off, 1.f, .015f, Turn ? PalmRgb(0x9a7b45) : PalmRgb(0x120f0c, .4f));
+        }
+        break;
+    case 4: case 5:
+        // It dripped from the can, and the mist came down.
+        for (int32 K = 0; K < 190; ++K)
+        {
+            static const uint32 Inks[2][4] = {{0xe0458f, 0x5b2a86, 0xf08a3c, 0x2b2030}, {0x2fb3bd, 0xf2c744, 0xefe9dc, 0x23303c}};
+            const float X = .5f + (Rng.FRand() + Rng.FRand() - 1.f) * .46f, Y = .05f + .8f * FMath::Square(Rng.FRand()), R = K < 5 ? Rng.FRandRange(.01f, .017f) : K < 40 ? Rng.FRandRange(.0035f, .0085f) : Rng.FRandRange(.0014f, .0034f);
+            const FLinearColor Ink = PalmRgb(Inks[I - 4][FMath::Min(3, FMath::FloorToInt32(4.f * FMath::Square(Rng.FRand())))], K < 40 ? .88f : .7f);
+            B.Disc(X, Y, R, R * Rng.FRandRange(.8f, 1.25f), Ink, .002f);
+        }
+        break;
+    case 6:
+        // Leaves of the sea grape, large and round, and small ones among them.
+        for (int32 K = 0; K < 30; ++K) Leaf(B, Rng, FMath::Clamp(A * .5f + (Rng.FRand() + Rng.FRand() - 1.f) * .55f, .1f, A - .1f), FMath::Clamp(.42f + (Rng.FRand() + Rng.FRand() - 1.f) * .42f, .08f, .92f), Rng.FRandRange(.024f, .046f));
+        for (int32 K = 0; K < 6; ++K)
+        {
+            const float X = Rng.FRandRange(.14f, A - .14f), Y = Rng.FRandRange(.14f, .86f), R = Rng.FRandRange(.045f, .064f), Way = Rng.FRandRange(0.f, UE_TWO_PI);
+            const FLinearColor Ink = FMath::Lerp(PalmRgb(0x8a3f22), PalmRgb(0xb98a3e), Rng.FRand());
+            B.Disc((X + .008f) / A, Y + .01f, R, R * .92f, PalmRgb(0x120f0c, .5f), .01f);
+            B.Disc(X / A, Y, R, R * .92f, Ink, .003f);
+            for (int32 N = -2; N <= 2; ++N) { const float To = Way + N * .55f; B.Line((X - FMath::Cos(Way) * R * .8f) / A, Y - FMath::Sin(Way) * R * .8f, (X + FMath::Cos(To) * R * .72f) / A, Y + FMath::Sin(To) * R * .72f, .0035f, PalmRgb(0xe0c48a, .55f)); }
+        }
+        break;
+    default:
+        // A paper cup that a car went over, a napkin, three bottle caps.
+        {
+            const V Cup[] = {{-.62f, -.4f}, {.6f, -.52f}, {.72f, .5f}, {-.55f, .36f}}, Rim[] = {{.5f, -.62f}, {.78f, -.58f}, {.9f, .58f}, {.62f, .62f}}, Napkin[] = {{-.8f, -.5f}, {-.1f, -.72f}, {.7f, -.45f}, {.86f, .3f}, {.2f, .7f}, {-.66f, .5f}};
+            B.Shape(Napkin, .74f, .3f, .1f, PalmRgb(0x120f0c, .45f), false, .52f);
+            B.Shape(Napkin, .733f, .29f, .098f, PalmRgb(0xe9e4d8), false, .5f);
+            for (int32 K = 0; K < 5; ++K) { const float X = .733f + Rng.FRandRange(-.05f, .05f), Y = .29f + Rng.FRandRange(-.06f, .06f), Way = Rng.FRandRange(0.f, 6.f); B.Line(X, Y, X + FMath::Cos(Way) * .035f, Y + FMath::Sin(Way) * .05f, .004f, PalmRgb(0xb9b2a4, .8f)); }
+            B.Shape(Cup, .336f, .55f, .15f, PalmRgb(0x120f0c, .5f), false, -.42f);
+            B.Shape(Cup, .33f, .54f, .148f, PalmRgb(0xeae4d6), false, -.42f);
+            B.Shape(Rim, .33f, .54f, .148f, PalmRgb(0xcfc7b6), false, -.42f);
+            B.Line(.262f, .5f, .4f, .44f, .035f, PalmRgb(0xd4493a));
+            B.Line(.275f, .58f, .415f, .52f, .014f, PalmRgb(0x2f8f9d));
+            for (int32 K = 0; K < 3; ++K)
+            {
+                const float X = Rng.FRandRange(.1f, .9f), Y = Rng.FRandRange(.1f, .9f);
+                B.Disc(X + .003f, Y + .005f, .0215f, .0215f, PalmRgb(0x120f0c, .5f), .004f);
+                B.Disc(X, Y, .0205f, .0205f, PalmRgb(K == 0 ? 0xc6a24a : K == 1 ? 0xb8433a : 0x3f7f5a), .002f);
+                B.Ring(X, Y, .0165f, .003f, PalmRgb(0xffffff, .35f));
+            }
+        }
+        break;
+    }
+}
+
 void FlatRelief(FPalmPicture& To, const FIntRect& Cell, float Smooth)
 {
     for (int32 Y = Cell.Min.Y / 2; Y < (Cell.Max.Y + 1) / 2; ++Y) for (int32 X = Cell.Min.X / 2; X < (Cell.Max.X + 1) / 2; ++X) To.Px[Y * To.Wide + X] = Leaning(0.f, 0.f, Smooth);

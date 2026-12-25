@@ -43,7 +43,7 @@ private:
     void Take(TArrayView<FSheet> Of, int32 Each, int32 Most, TFunctionRef<bool(const FPalmLitCar&)> May);
     void Look(UWorld& World);           // what stands in the way of one beam
     void PlaceBeam(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power);
-    void PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power, float Lens);
+    void PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power, float Dark, float Lens);
     void Paint(int32 I, const FLinearColor& Tint);
     bool Shine(int32 I, float Glow);    // false: nothing to be seen of it
     void Hide(const TCHAR* Why);

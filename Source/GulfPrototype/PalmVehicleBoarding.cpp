@@ -872,7 +872,8 @@ void APalmVehicle::SeatRider(ACharacter* Character)
         Spine.SetRotation(Tilt*Spine.GetRotation());
         Rider->SetBoneTransformByName(TEXT("spine_01"),Spine,Space);
     }
-    const bool bFits=FPalmDriverFit::Seat(*Rider,GetBodyKey());     // before the legs, for it moves the hips
+    double Apart=.32;       // the knees
+    const bool bFits=FPalmDriverFit::Seat(*Rider,GetBodyKey(),Apart);       // before the legs, for it moves the hips
     BoardingLegs[0]={};
     BoardingLegs[1]={};
     bool bLegMarkers=Road.bPalmettoPrototype && CabinRow->bLegPath;
@@ -886,7 +887,6 @@ void APalmVehicle::SeatRider(ACharacter* Character)
     }
     if (!HasBoardingLegs())
     {
-        const double Apart=bFits ? .18 : .32;       // the knee by the door was in its lining
         PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,FVector(1,-Apart,.14));
         PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,FVector(1,Apart,.14));
     }
@@ -908,8 +908,8 @@ bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, 
     const auto Other = [](const FVector& P) { return FVector(P.X, -P.Y, P.Z); };
     UPoseableMeshComponent* Sitting = SitDown(Car, Root, *Source, bAtWheel ? Anchors->Pelvis : Other(Anchors->Pelvis), Anchors->TrunkLean, bAtWheel ? TEXT("SeatedStranger") : TEXT("SeatedGuest"));
     const FPalmPackRow* const Pack = PalmVehicleCabin::FindPackRow(Model);
-    const bool bFits = Pack && FPalmDriverFit::Seat(*Sitting, Pack->Body);          // both front seats of a car are alike
-    const double Apart = bFits ? .18 : .32;
+    double Apart = .32;         // the knees
+    const bool bFits = Pack && FPalmDriverFit::Seat(*Sitting, Pack->Body, Apart);       // both front seats of a car are alike
     PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), FVector(1, -Apart, .14));
     PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), FVector(1, Apart, .14));
     if (bAtWheel)       // there are several of them, behind dark glass

@@ -49,13 +49,38 @@ uint8 SlotOf(const FString& Name)
     return Has(TEXT("Bottom")) ? Under : Other;
 }
 
-/** 0 the windscreen, 1 the rear window, 2 and 3 those of the doors, 4 and 5 those behind them; left before right. Below the waist it is the cover of a lamp: -1. */
+/** 0 the windscreen, 1 the rear window, 2 and 3 those of the doors, 4 and 5 those behind them; left before right. Below the waist or right ahead it is the cover of a lamp: -1. */
 int32 PaneOf(const FVector3f& M, const FVector3f& N, int32 Piece, float Roof)
 {
     if (Piece > 0) return Piece + 1;
-    if (M.Z < .5f * Roof) return -1;
+    if (M.Z < .5f * Roof || M.X > 160.f) return -1;
     if (FMath::Abs(N.Y) > .6f) return M.Y < 0.f ? 4 : 5;
     return M.X > 0.f ? 0 : 1;
+}
+
+// The car seen from above, without its glass: how high it stands in each cell of a grid.
+constexpr int32 TopLong = 76, TopWide = 28;
+constexpr float TopCell = 8.f;
+int32 CellOf(float X, float Y)
+{
+    const int32 I = FMath::FloorToInt32(X / TopCell) + TopLong / 2, J = FMath::FloorToInt32(Y / TopCell) + TopWide / 2;
+    return I < 0 || I >= TopLong || J < 0 || J >= TopWide ? INDEX_NONE : I * TopWide + J;
+}
+void Survey(const FSkin& Skin, TFunctionRef<FVector3f(int32)> At, TArray<float>& Tops)
+{
+    Tops.Init(-1.f, TopLong * TopWide);
+    for (const FDentTri& T : Skin.Tris)
+    {
+        if ((Skin.Slots.IsValidIndex(T.Slot) && Skin.Slots[T.Slot] == Glass) || Skin.Verts[T.V[0]].N.Z + Skin.Verts[T.V[1]].N.Z + Skin.Verts[T.V[2]].N.Z < .9f) continue;
+        const FVector3f A = At(T.V[0]), B = At(T.V[1]) - A, C = At(T.V[2]) - A;
+        const int32 Steps = FMath::Clamp(FMath::CeilToInt32(FMath::Sqrt(FMath::Max3(B.SizeSquared(), C.SizeSquared(), (B - C).SizeSquared())) / 5.f), 1, 60);
+        for (int32 I = 0; I <= Steps; ++I)
+            for (int32 J = 0; J <= Steps - I; ++J)
+            {
+                const FVector3f P = A + B * (float(I) / Steps) + C * (float(J) / Steps);
+                if (const int32 Cell = CellOf(P.X, P.Y); Cell != INDEX_NONE) Tops[Cell] = FMath::Max(Tops[Cell], P.Z);
+            }
+    }
 }
 
 /** Null: nobody can read its corners. A packaged game keeps those numbers in memory only for the meshes that say so. */
@@ -83,6 +108,7 @@ struct UPalmDents::FSource
     TArray<TPair<FVector3f, FVector3f>> Rims[6];        // the edge of each pane
     TArray<FVector3f> Panes[6];                         // its triangles, corner by corner
     TArray<FVector4f> Balls;                            // round each triangle, for the way of a bullet
+    TArray<float> Tops;
     FVector3f Middles[6];
     int32 Piece = 0, BlackSlot = INDEX_NONE;
     bool bFineUv = false, bFineTangents = false, bNone = false, bInk = false;
@@ -93,6 +119,7 @@ struct UPalmDents::FSource
 struct UPalmDents::FBuilt
 {
     TUniquePtr<FStaticMeshRenderData> Data[3];
+    TArray<float> Tops[3];
     int32 Tris = 0;
     uint8 Dark = 0;
     double Ms = 0.;
@@ -116,6 +143,7 @@ struct UPalmDents::FOne
     float Far = 0.f;
     TSharedPtr<FSource> From[3];
     TSharedPtr<FBuilt> Built;
+    TArray<float> Tops[3];                              // of the mesh that it wears
     UE::Tasks::FTask Work;
     TWeakObjectPtr<UStaticMeshComponent> Pieces[3];
     TStrongObjectPtr<UStaticMesh> Next[3];
@@ -132,6 +160,13 @@ struct UPalmDents::FOld
     bool bReleased = false;
 };
 
+const FName UPalmDents::Stiff(TEXT("PalmStiff"));
+void UPalmDents::Settle(const APalmVehicle& Car)
+{
+    UPalmDents* const S = In(&Car);
+    FOne* const One = S ? S->Of(Car) : nullptr;
+    if (One && One->bShaped) S->Rest(*One, UPalmCarWreck::MetalOf(Car));
+}
 UPalmDents* UPalmDents::In(const UObject* C) { const UWorld* World = C ? C->GetWorld() : nullptr; return World && GDents ? World->GetSubsystem<UPalmDents>() : nullptr; }
 UPalmDents::FOne* UPalmDents::Of(const APalmVehicle& Car) const
 {
@@ -161,6 +196,19 @@ float UPalmDents::Sunk(const APalmVehicle& Car, uint8 Side)
     const UPalmDents* const S = In(&Car);
     const FOne* const One = S ? S->Of(Car) : nullptr;
     return One && Side < 4 ? One->Sunk[Side] : -1.f;
+}
+bool UPalmDents::Top(const APalmVehicle& Car, float X, float Y, float& Height)
+{
+    const UPalmDents* const S = In(&Car);
+    const FOne* const One = S ? S->Of(Car) : nullptr;
+    const int32 Cell = CellOf(X, Y);
+    Height = -1.f;
+    for (int32 I = 0; One && Cell != INDEX_NONE && I < 3; ++I)
+    {
+        const TArray<float>* const Tops = One->bShaped ? &One->Tops[I] : One->From[I] && One->From[I]->bReady ? &One->From[I]->Tops : nullptr;
+        if (Tops && Tops->IsValidIndex(Cell)) Height = FMath::Max(Height, (*Tops)[Cell]);
+    }
+    return Height > 0.f;
 }
 bool UPalmDents::Dishes(const APalmVehicle& Car, int32 Piece, FPalmDish (&Out)[4])
 {
@@ -302,6 +350,7 @@ void UPalmDents::Read(const TSharedPtr<FSource>& S, const FStaticMeshLODResource
                 Skin.Tris.Add(T);
             }
         if (S->Piece == 0) Sort(Skin, S->Frame);
+        Survey(Skin, [&Skin](int32 I) { return Skin.Verts[I].P; }, S->Tops);
         S->Balls.Reserve(Skin.Tris.Num());
         for (const FDentTri& T : Skin.Tris)
         {
@@ -706,7 +755,7 @@ void UPalmDents::Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, 
     const FVector Out = Model.TransformVectorNoScale(Pane == 0 ? FVector(1., 0., 0.) : Pane == 1 ? FVector(-1., 0., 0.) : FVector(0., From.Middles[Pane].Y < 0.f ? -1. : 1., 0.));
     FVector Goes = Car.GetActorForwardVector() * double(Car.GetSignedSpeed());
     if (const double Against = -FVector::DotProduct(Goes, Into); Against > 0.) Goes += Into * (.85 * Against);
-    if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Pane(Spots, Out, Goes);
+    if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Pane(Spots, Out, Goes, Car);
     if (One.Rang != GFrameCounter) UPalmSound::Play(this, TEXT("glass_break"), Model.TransformPosition(FVector(From.Middles[Pane])), .8f, Pane < 2 ? .92f : 1.06f);
     One.Rang = GFrameCounter;
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH glass car=%s pane=%d fallen crumbs_from=%d frame=%llu"), *Car.GetName(), Pane, Spots.Num(), (unsigned long long)GFrameCounter);
@@ -785,7 +834,7 @@ TUniquePtr<FStaticMeshRenderData> Fill(const FSkin& Skin, const FVector3f& Offse
     ParallelFor(TEXT("PalmDents"), Count, 1024, [&](int32 I)
     {
         const FDentVert& V = Skin.Verts[I];
-        constexpr float E = 1.4f;
+        const float E = V.Part == Bonnet ? .5f : 1.4f;          // the break in a bonnet is a line
         const FVector3f A = (V.T - V.N * FVector3f::DotProduct(V.T, V.N)).GetSafeNormal(1.e-8f, FVector3f(1.f, 0.f, 0.f)), B = FVector3f::CrossProduct(V.N, A);
         const FVector3f P = Bend.Of(V.P, V.Part);
         const FVector3f Da = Bend.Of(V.P + A * E, V.Part) - Bend.Of(V.P - A * E, V.Part), Db = Bend.Of(V.P + B * E, V.Part) - Bend.Of(V.P - B * E, V.Part);
@@ -877,16 +926,19 @@ void UPalmDents::Make(FOne& One, APalmVehicle& Car)
                 }
                 const int32 Corner = (M.X > 0.f ? 0 : 2) + (M.Y < 0.f ? 0 : 1);
                 ++Whole[Corner];
-                if (Bend.Pushed(M) < LampBreaks) continue;
+                const float Sunk = Bend.Pushed(M);
+                if (Sunk < LampBreaks) continue;
                 ++Broken[Corner];
                 if (Kind == Lamp) { if (S.BlackSlot != INDEX_NONE) T.Slot = S.BlackSlot; }
-                else if (Noise(M.X / 2.3f, M.Y / 2.3f, M.Z / 2.3f) < .28f) Skin.Tris.RemoveAtSwap(K, EAllowShrinking::No);
+                else if (Noise(M.X / 4.2f, M.Y / 4.2f, M.Z / 4.2f) < FMath::Lerp(-.25f, .3f, FMath::Min(1.f, (Sunk - LampBreaks) / 22.f))) Skin.Tris.RemoveAtSwap(K, EAllowShrinking::No);         // the harder, the less of it is left
             }
             for (int32 K = 0; K < 6; ++K)
                 if ((Gone & (1 << K)) && S.Rims[K].Num()) Teeth(S.Rims[K], S.Middles[K], Skin.Slots.IndexOfByKey(uint8(Glass)), Seed + K, Skin);
             if (I == 0) for (int32 K = 0; K < 4; ++K) if (Broken[K] > 0 && Broken[K] * 5 > Whole[K] * 2) Dark |= 1 << K;
             Counts[I] = Skin.Tris.Num();
             Into->Data[I] = Fill(Skin, S.Offset, Bend, S.bFineUv, S.bFineTangents);
+            const FPositionVertexBuffer& Final = Into->Data[I]->LODResources[0].VertexBuffers.PositionVertexBuffer;
+            Survey(Skin, [&Final, &S](int32 V) { return Turned(Final.VertexPosition(V)) + S.Offset; }, Into->Tops[I]);
         });
         Into->Tris = Counts[0] + Counts[1] + Counts[2];
         Into->Dark = Dark;
@@ -904,6 +956,7 @@ bool UPalmDents::Wear(FOne& One, APalmVehicle& Car)
             UStaticMeshComponent* const Piece = One.Pieces[I].Get();
             UStaticMesh* const Was = One.From[I]->Mesh.Get();
             if (!Piece || !Was || !One.Built->Data[I]) continue;
+            One.Tops[I] = MoveTemp(One.Built->Tops[I]);
             UStaticMesh* const Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
             Mesh->NeverStream = Mesh->bDoFastBuild = true;
             Mesh->SetRenderData(MoveTemp(One.Built->Data[I]));
@@ -955,21 +1008,35 @@ bool UPalmDents::Wear(FOne& One, APalmVehicle& Car)
 // Small things that are fixed to the body, a number plate, go with the metal under them as a whole.
 void UPalmDents::Rest(FOne& One, const FPalmCarMetal& Metal)
 {
-    for (UStaticMeshComponent* const Extra : Metal.Extras)
+    TArray<TPair<FVector, FTransform>, TInlineAllocator<8>> Went;
+    const auto Carry = [&One, &Went](UStaticMeshComponent* Thing, const FTransform& Parent)
     {
-        if (!Extra || !Extra->GetStaticMesh()) continue;
-        const FBoxSphereBounds Local = Extra->GetStaticMesh()->GetBounds();
-        if (Local.SphereRadius > 60.) continue;
-        auto* Known = One.Moved.FindByPredicate([Extra](const auto& Each) { return Each.Key.Get() == Extra; });
-        if (!Known) Known = &One.Moved.Add_GetRef({ Extra, Extra->GetRelativeTransform() });
-        const FVector Middle = Known->Value.TransformPosition(Local.Origin);
-        const uint8 Part = Middle.X > .78 * One.Bend.Frame.Nose && Middle.Z < One.Bend.Frame.Belt ? Nose : Middle.X < .78 * One.Bend.Frame.Tail && Middle.Z < .6 * One.Bend.Frame.Roof ? Stern : Shell;
-        const FVector3f P(Middle), At = One.Bend.Of(P, Part);
-        const FVector3f Ry = One.Bend.Of(P + FVector3f(0.f, 9.f, 0.f), Part) - One.Bend.Of(P - FVector3f(0.f, 9.f, 0.f), Part), Rz = One.Bend.Of(P + FVector3f(0.f, 0.f, 5.f), Part) - One.Bend.Of(P - FVector3f(0.f, 0.f, 5.f), Part);
-        const FQuat Turn = FRotationMatrix::MakeFromYZ(FVector(Ry), FVector(Rz)).ToQuat();
-        const FTransform About = FTransform(-Middle) * FTransform(Turn, FVector(At));
-        Extra->SetRelativeTransform(Known->Value * About);
-    }
+        if (!Thing || !Thing->GetStaticMesh()) return;
+        const FBoxSphereBounds Local = Thing->GetStaticMesh()->GetBounds();
+        const auto* Known = One.Moved.FindByPredicate([Thing](const auto& Each) { return Each.Key.Get() == Thing; });
+        const FTransform Was = Known ? Known->Value : Thing->GetRelativeTransform(), Place = Was * Parent;
+        const FVector Middle = Place.TransformPosition(Local.Origin);
+        const FDentFrame& F = One.Bend.Frame;
+        if (Local.SphereRadius > (Middle.X > .7 * F.Nose || Middle.X < .7 * F.Tail ? 130. : 60.)) return;
+        if (!Known) One.Moved.Add({ Thing, Was });
+        // What is fixed to the same place, a plate and the number on it, goes the same way.
+        const auto* With = Went.FindByPredicate([&Middle](const auto& Each) { return FVector::DistSquared(Each.Key, Middle) < 900.; });
+        if (!With)
+        {
+            const uint8 Part = Middle.X > .78 * F.Nose && Middle.Z < F.Belt ? Nose : Middle.X < .78 * F.Tail && Middle.Z < .6 * F.Roof ? Stern : Shell;
+            const FVector3f P(Middle), At = One.Bend.Of(P, Part);
+            const FVector3f Ry = One.Bend.Of(P + FVector3f(0.f, 12.f, 0.f), Part) - One.Bend.Of(P - FVector3f(0.f, 12.f, 0.f), Part), Rz = One.Bend.Of(P + FVector3f(0.f, 0.f, 6.f), Part) - One.Bend.Of(P - FVector3f(0.f, 0.f, 6.f), Part);
+            const FQuat Turn = FRotationMatrix::MakeFromYZ(FVector(Ry), FVector(Rz)).ToQuat();
+            // It is flat and the metal under it no longer is: it stands off a little, or it would sink into the folds.
+            const FVector Off = Part == Shell || FVector3f::DistSquared(P, At) < 1.f ? FVector::ZeroVector : Turn.RotateVector(FVector(Part == Nose ? 1.6 : -1.6, 0., 0.));
+            With = &Went.Add_GetRef({ Middle, FTransform(-Middle) * FTransform(Turn, FVector(At) + Off) });
+        }
+        Thing->SetRelativeTransform(Place * With->Value * Parent.Inverse());
+    };
+    for (UStaticMeshComponent* const Extra : Metal.Extras) Carry(Extra, FTransform::Identity);
+    if (const UStaticMeshComponent* const Body = Metal.Pieces[0])
+        for (USceneComponent* const Child : Body->GetAttachChildren())
+            if (UStaticMeshComponent* const Thing = Cast<UStaticMeshComponent>(Child); Thing && Thing->ComponentHasTag(Stiff)) { Carry(Thing, Body->GetRelativeTransform()); Thing->SetEvaluateWorldPositionOffset(false); }
 }
 
 void UPalmDents::Undress(FOne& One, bool bForGood)

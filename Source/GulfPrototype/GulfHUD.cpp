@@ -1,4 +1,5 @@
 #include "GulfHUD.h"
+#include "Misc/ScopeExit.h"
 #include "GulfCharacter.h"
 #include "PalmWantedNow.h"
 #include "PalmController.h"
@@ -252,17 +253,22 @@ void AGulfHUD::DrawHUD()
         return;
     }
 
-    if(MapCover>0.f){
+    const auto Words=[&]{
         FString Word; int32 Step=0;
-        if(!Front && UPalmMapBeachEdges::CoverWord(this,Word,Step)){       // the picture has its own words
+        if(MapCover<=0.f || Front || !UPalmMapBeachEdges::CoverWord(this,Word,Step))return;       // the picture has its own words
 
-            const float WordA=FMath::Clamp((MapCover-.5f)*2.f,0.f,1.f);
-            Label(Word,W*.5f,H*.455f,1.55f*S,FLinearColor(Cream.R,Cream.G,Cream.B,WordA),true);
-            for(int32 I=0;I<5;++I)
-                DrawRect(I==Step?FLinearColor(Coral.R,Coral.G,Coral.B,WordA):FLinearColor(Cream.R,Cream.G,Cream.B,.26f*WordA),
-                    W*.5f+(I-2.5f)*24*S+4*S,H*.455f+46*S,16*S,5*S);
-        }
-    }
+        const float WordA=FMath::Clamp((MapCover-.5f)*2.f,0.f,1.f);
+        Label(Word,W*.5f,H*.455f,1.55f*S,FLinearColor(Cream.R,Cream.G,Cream.B,WordA),true);
+        for(int32 I=0;I<5;++I)
+            DrawRect(I==Step?FLinearColor(Coral.R,Coral.G,Coral.B,WordA):FLinearColor(Cream.R,Cream.G,Cream.B,.26f*WordA),
+                W*.5f+(I-2.5f)*24*S+4*S,H*.455f+46*S,16*S,5*S);
+    };
+
+    // The panels come up with the picture. They stood there whole on the black before it, and now that the first picture waits for quick frames that was up to two seconds.
+    static const auto* const Flow=IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("palm.Map.Flow"));
+    const bool bVeil=MapCover>0.f && MapCover<1.f && Flow && Flow->GetValueOnGameThread();
+    if(!bVeil)Words();
+    ON_SCOPE_EXIT{if(bVeil){DrawRect(FLinearColor(0,0,0,MapCover),0,0,W,H);Words();}};
 
     auto* Hero=PC->GetHero();if(!Hero)return;
     if(MapCover>=1.f)return;

@@ -480,7 +480,7 @@ void UPalmLife::Alone(double Now)
             continue;
         }
         if (Man.bServes) { Man.Pose = EPalmPose::Tray; continue; }
-        const EPalmPose Else = bRains ? (HasUmbrella(Man) ? EPalmPose::Umbrella : EPalmPose::None) : Man.bJogs ? EPalmPose::None : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+        const EPalmPose Else = bRains ? (HasUmbrella(Man) ? EPalmPose::Umbrella : EPalmPose::None) : Man.bJogs ? EPalmPose::None : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : Man.Adds;
         if (bMinds && bStill && React && React->IsOnlooker(*Ped) && (Ped->Phase > 0.f || !UPalmFear::IsOn()))       // he is there, and not only held up on his way
         {
             const uint32 Does = (Man.Hash >> 6) % 10;
@@ -1315,6 +1315,11 @@ void UPalmLife::Film(const FString& What)
     UWorld* const World = GetWorld();
     APlayerController* const PC = World->GetFirstPlayerController();
     if (!PC || !PC->GetPawn()) return;
+    if (const bool bGroup = What == TEXT("group"); bGroup || What == TEXT("cross"))       // past the camera that stands there already, whoever put it there
+    {
+        if (!(bGroup ? StageGroup(World->GetTimeSeconds()) : StageCross(World->GetTimeSeconds()))) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE film %s: nobody"), *What);
+        return;
+    }
     if (Camera.IsValid()) { if (PC->GetViewTarget() == Camera.Get()) PC->SetViewTarget(PC->GetPawn()); Camera->Destroy(); }
     Camera.Reset();
     Subject.Reset();
@@ -1463,7 +1468,7 @@ void UPalmLife::Roll(double Now, float DeltaSeconds)
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmLifeReport(TEXT("palm.Life.Report"), TEXT("One line: chairs, who sits, who holds something, and what it has cost a frame since the last report."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (UPalmLife* const Life = UPalmLife::Of(World)) Life->Report(); }));
-static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|duck|enter: a camera before the nearest who do that. Without a word, or off: his own camera again."),
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. Without a word, or off: his own camera again."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmLife* const Life = UPalmLife::Of(World);

@@ -248,12 +248,14 @@ FShopLedge LedgeOver(const UWorld& World, const FTransform& Shop, double Y)
     FHitResult Hit;
     FShopLedge Is;
     const double Ground = Shop.GetLocation().Z;
-    if (!AskAtShop(World, Shop, FVector(60., Y, 740.), FVector(60., Y, 340.), Hit) || Hit.ImpactNormal.Z < .8) return FShopLedge();
+    // No rail of a ledge is as high as that, and from there up others may have hung something on the house.
+    constexpr double From = 556.;
+    if (!AskAtShop(World, Shop, FVector(60., Y, From), FVector(60., Y, 340.), Hit) || Hit.ImpactNormal.Z < .8) return FShopLedge();
     Is.Foot = Is.Head = Hit.ImpactPoint.Z - Ground;
     if (!AskAtShop(World, Shop, FVector(330., Y, Is.Foot - 6.), FVector(20., Y, Is.Foot - 6.), Hit)) return FShopLedge();
     Is.Out = Shop.InverseTransformPosition(Hit.ImpactPoint).X;
     if (Is.Out < 60. || Is.Out > 260.) return FShopLedge();
-    if (AskAtShop(World, Shop, FVector(Is.Out - 4., Y, 740.), FVector(Is.Out - 4., Y, 340.), Hit)) Is.Head = FMath::Max(Is.Head, Hit.ImpactPoint.Z - Ground);
+    if (AskAtShop(World, Shop, FVector(Is.Out - 4., Y, From), FVector(Is.Out - 4., Y, 340.), Hit)) Is.Head = FMath::Max(Is.Head, Hit.ImpactPoint.Z - Ground);
     return Is;
 }
 

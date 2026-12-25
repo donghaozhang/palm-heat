@@ -291,8 +291,8 @@ bool UPalmLife::Front(const FVector& At, const FVector& Ahead, bool bCovered, do
     const double Far = FMath::Clamp(2300. / Wide(), 1600., 6000.);
     int32 Near = 0;
     for (const FMan& Man : Men)
-        if (const APalmPed* const Ped = Man.Ped.Get(); Ped && !Ped->IsHidden() && InPicture(Ped->GetActorLocation()) && FVector::DistSquared2D(Ped->GetActorLocation(), Eyes) < Far * Far && !Hidden(Ped->GetActorLocation())) ++Near;
-    if (Near >= 6) return false;        // those who are put into a new picture leave two places for these, see palm.Walk.Cue
+        if (const APalmPed* const Ped = Man.Ped.Get(); Ped && !Ped->IsHidden() && InPicture(Ped->GetActorLocation()) && FVector::DistSquared2D(Ped->GetActorLocation(), Eyes) < Far * Far && !(bAtOnce && GuestOf(Ped)) && !Hidden(Ped->GetActorLocation())) ++Near;
+    if (Near >= 6) return false;        // those who are put into a new picture leave two places for these, see palm.Walk.Cue; and tables full of people are no substitute for them
     for (const FScene& Each : Scenes)
         if (InPicture(Each.At) && FVector::DistSquared2D(Each.At, Eyes) < Far * Far && !Hidden(Each.At + FVector(0., 0., Waist))) return false;       // there is one
     // The last one that was made for a picture, and after a cut any other: they are wanted here. Not those round the corner, for the next cut may go back there.

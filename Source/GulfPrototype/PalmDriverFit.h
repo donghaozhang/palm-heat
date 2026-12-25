@@ -9,8 +9,9 @@ class UPoseableMeshComponent;
 struct FPalmDriverFit
 {
     static bool On();
-    /** He has just been sat down on his place, in the space of the car. False: this body has no measures here, and he stays as he is. */
-    static bool Seat(UPoseableMeshComponent& Rider, const FString& Body);
+    /** He has just been sat down on his place, in the space of the car. False: this body has no measures here, and he stays as he is. Knees: how far they go apart there, between the door and the
+        rim of the wheel, for whoever places the legs next. */
+    static bool Seat(UPoseableMeshComponent& Rider, const FString& Body, double& Knees);
     /** The wheel stands at this angle, radians to the right: the hands go along as far as hands can, and then it slips through them. */
     static void Steer(UPoseableMeshComponent& Rider, const FString& Body, float Angle);
 };

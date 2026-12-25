@@ -1,6 +1,7 @@
 #include "PalmFarLights.h"
 
 #include "PalmCityState.h"
+#include "PalmLawn.h"
 #include "PalmMap.h"
 #include "PalmMapBeachPalms.h"
 #include "Camera/PlayerCameraManager.h"
@@ -42,11 +43,11 @@ constexpr FStep Steps[2][StepCount] = {
     {{30.f, 40.f, 3., .7, 16, .25}, {40.f, 52.f, 4.5, 1., 12, .55}, {52.f, 70.f, 7., 2.2, 8, 1.}, {70.f, 110.f, 10., 3., 8, 1.},
         {110.f, 320.f, 0., 5., 6, 1.}, {320.f, 520.f, 0., 14., 6, 1.1}, {520.f, 800.f, 0., 26., 6, 1.2}}};
 
-/** By how many dots of the picture the renderer may be off when it simplifies the strings. The saving quality says two, and they are gone at half the distance. */
+/** By how many dots of the picture the renderer may be off when it simplifies the strings. The saving quality says two, and they are gone at half the distance.
+ *  A lawn may ask for more for a moment. By night it does not take much from the strings, and ribbons that come nearer and go back would be seen. */
 float EdgeNow()
 {
-    static const IConsoleVariable* const Most = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.MaxPixelsPerEdge"));
-    return Most ? FMath::Clamp(Most->GetFloat(), 1.f, 4.f) : 1.f;
+    return FMath::Clamp(UPalmLawn::Plain(), 1.f, 4.f);
 }
 
 /** Where a step begins and ends, in centimetres. The ribbons go with what is left of the strings; where the sleeves take over is always the same. */

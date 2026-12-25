@@ -19,7 +19,7 @@ const FSize Sizes[Styles] =
 };
 
 struct FCoat { FVector3f Colour; float Metal, Rough; };
-const FCoat Rubber = { { .0098f, .0095f, .0091f }, 0.f, .68f };
+const FCoat Rubber = { { .0070f, .0073f, .0078f }, 0.f, .74f };      // this dark and a little blue: a low sun behind the camera makes brown leather of anything else
 const FCoat Iron = { { .36f, .35f, .34f }, .95f, .34f };
 const FCoat Shade = { { .012f, .012f, .012f }, 0.f, .9f };
 struct FPaint { FCoat Face, Pocket, Lip, Barrel, Cap, Nut, Caliper; };
@@ -570,7 +570,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             const float Near = FMath::Min(FMath::Min(Away, Fine), Space), Foot = FMath::SmoothStep(0.f, .03f, Near) * (1.f - FMath::SmoothStep(.05f, .17f, Near));      // dirt lies along what stands out
             const float Cloud = Blot(U * 24.f, V * 3.f, 24) * .5f + Blot(U * 160.f, V * 3.f, 160) * .5f;                       // and runs down in streaks
             Tall[I] = Rings + .11f * Letter + .06f * Script + .07f * Bar - .03f * Groove + .05f * Ribs * Teeth + .05f * Band + .010f * Grain(X, Y);
-            Tone[I] = (.84f + .30f * Cloud) * (1.f + .35f * Letter + .5f * Script + .28f * Bar - .5f * Foot - .42f * Groove + Ribs * (.4f * Teeth - .2f)) * (1.f + .35f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.6f + .4f * FMath::SmoothStep(0.f, .07f, V)) * (1.f + 2.2f * Rings);
+            Tone[I] = (.84f + .30f * Cloud) * (1.f + .35f * Letter + .5f * Script + .28f * Bar - .62f * Foot - .42f * Groove + Ribs * (.4f * Teeth - .2f)) * (1.f + .35f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.6f + .4f * FMath::SmoothStep(0.f, .07f, V)) * (1.f + 2.2f * Rings);
             const bool bName = U < .54f;
             Ink[I] = Style == Alloy || Style == Rough ? (bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f) * (.78f + .22f * Cloud) : Band * (.8f + .2f * Cloud);
         }

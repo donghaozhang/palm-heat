@@ -41,21 +41,27 @@ inline void AddOnRoof(FPart& Part, const FRoof& Roof, double Front, double Rear,
     Part.Sheet(Points, Count, (Rear < Front) == (Right > Left) ? -1. : 1., Stuff);
 }
 
-/** The wing over a wheel drawn out: two centimetres and a half of it are seen from ahead and from behind. */
-inline void AddFlare(FPart& Part, const FArch& Arch, const int16* Foot, const FVector& Wheel, double Side, const FStuff& Stuff, int32 Slot)
+/** A wide wheel arch: one that swells out of the body in its colour, or a band of black plastic with an edge and two ends of its own. */
+inline void AddFlare(FPart& Part, const FArch& Arch, const int16* Foot, const FVector& Wheel, double Side, bool bBand)
 {
-    static const FVector2D Outline[] = { {.6, -2.4}, {-.2, -.4}, {-.3, 1.9}, {.1, 2.7}, {.9, 3.1}, {2.4, 3.2}, {4.6, 2.75}, {6.6, 1.8}, {8.2, .7}, {9., -.5} };       // further from the wheel, further out
+    constexpr int32 Columns = 10;                   // further from the wheel, further out
+    static const FVector2D Swell[Columns] = { {.6, -2.4}, {-.2, -.4}, {-.3, 1.9}, {.1, 2.7}, {.9, 3.1}, {2.4, 3.2}, {4.6, 2.75}, {6.6, 1.8}, {8.2, .7}, {9., -.5} };
+    static const FVector2D Band[Columns] = { {.6, -2.4}, {-.2, -.4}, {-.3, 1.3}, {.1, 2.}, {.9, 2.35}, {3.2, 2.45}, {6., 2.25}, {7.4, 1.9}, {8.1, 1.3}, {8.2, -1.4} };
+    const int32 Last = Arch.Count - 1;
     TArray<FVector> Points;
-    for (int32 I = 0; I < Arch.Count; ++I)
+    for (int32 Step = bBand ? -1 : 0; Step <= (bBand ? Last + 1 : Last); ++Step)
     {
-        const double Turn = FMath::DegreesToRadians(Arch.From + 7.5 * I), Raised = FMath::Min(-.06 + .3 * FMath::Min(I, Arch.Count - 1 - I), 1.);        // both ends dip into the body: it is open there
-        for (const FVector2D& Each : Outline)
+        const int32 I = FMath::Clamp(Step, 0, Last);
+        const double Turn = FMath::DegreesToRadians(Arch.From + 7.5 * I), Raised = bBand ? 1. : FMath::Min(-.06 + .3 * FMath::Min(I, Last - I), 1.);      // both ends of a swelling dip into the body: it is open there
+        for (int32 C = 0; C < Columns; ++C)
         {
+            const FVector2D Each = (bBand ? Band : Swell)[C];
             const double R = Arch.Edge[I][0] * .1 + Each.X, Skin = FMath::Lerp(Arch.Edge[I][1] * .1, Foot[I] * .1, FMath::Clamp(Each.X / 9., 0., 1.));
-            Points.Add(FVector(Wheel.X + R * FMath::Cos(Turn), Side * (Skin + (Each.Y > 0. ? Each.Y * Raised : Each.Y)), Wheel.Z + R * FMath::Sin(Turn)));
+            const double Above = I != Step ? -2.4 : Each.Y > 0. ? Each.Y * Raised : Each.Y;      // the first and the last row of a band are the walls that close it
+            Points.Add(FVector(Wheel.X + R * FMath::Cos(Turn), Side * (Skin + Above), Wheel.Z + R * FMath::Sin(Turn)));
         }
     }
-    Part.Sheet(Points, UE_ARRAY_COUNT(Outline), -Side, Stuff, Slot);
+    Part.Sheet(Points, Columns, -Side, bBand ? Rubber : Coat, bBand ? 0 : 1);
 }
 
 /** A dam under the front bumper: round both corners of it and back to the wheels, where it runs out. */
@@ -238,7 +244,7 @@ inline void FillKit(const FBody& Body, uint32 Kit, FPart& Part)
         if (Kit & Flares)
             for (const FArch& Arch : Arches)
                 if (Arch.Car == Body.Car)
-                    for (const FFoot& Foot : Feet) if (Foot.Car == Arch.Car && Foot.Rear == Arch.Rear) AddFlare(Part, Arch, Foot.Out, Arch.Rear ? Body.Rear : Body.Front, Side, Body.Car == Muscle ? Coat : Rubber, Body.Car == Muscle ? 1 : 0);
+                    for (const FFoot& Foot : Feet) if (Foot.Car == Arch.Car && Foot.Rear == Arch.Rear) AddFlare(Part, Arch, Foot.Out, Arch.Rear ? Body.Rear : Body.Front, Side, Body.Car != Muscle);
         if (Kit & Skirts) AddSkirt(Part, Side);
         if (Kit & Panes) AddOnRoof(Part, Roofs[0], 1., -62., Side * 7.5, Side * 57., .9, Glazed);
     }

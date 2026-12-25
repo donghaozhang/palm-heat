@@ -162,6 +162,7 @@ private:
         bool bGuess = false;                    // that way leads over ground nobody has looked at yet
         TWeakObjectPtr<APalmPed> Past;          // somebody he squeezes past, and until when
         double PastUntil = 0.;
+        double AsideAt = -10.;                  // when he last made room for a police car
 
         // He is afraid.
         FVector FleesFrom = FVector::ZeroVector;
@@ -246,6 +247,7 @@ private:
     void Ask(FMan& M, double Now);
     void Go(FMan& M, const FVector& Where, float Stops, float Pace, double Now);
     void Halt(FMan& M);
+    bool Aside(FMan& M, const FVector& Goal);
     void Tell(FMan& M, AGulfCharacter& Hero, int32 Pose);
     void Call(EPalmLine Line, AGulfCharacter& Hero, const APalmPed* Not = nullptr);
     void Draw(const AGulfCharacter& Hero) const;

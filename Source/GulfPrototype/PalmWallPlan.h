@@ -44,6 +44,7 @@ struct FPalmWallPlan
     TArray<FPalmWallFace> Loose;    // corners that have come off, printed in front
     TArray<FPalmWallFace> Backs;    // and blank behind
     TArray<FPalmWallBox> Sheets, Paints;
+    TArray<FPalmWallBox> Large;     // of the latter: the words and creatures one drives by for
     int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0;
     int32 Left = 0;                 // places where something would have hung if there had been room
 

@@ -5,6 +5,7 @@
 #include "PalmCrashFx.generated.h"
 
 class APalmVehicle;
+class UAudioComponent;
 class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -110,7 +111,7 @@ private:
         float Bounce = .3f, Grip = .5f;
     };
     struct FSpark { FVector X, V; float Life, Full, Floor; bool bBounced; float Wide = 1.f; };
-    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; };
+    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; TWeakObjectPtr<UAudioComponent> Voices[2]; void Hush(); };
     struct FHurt
     {
         TWeakObjectPtr<AActor> Car;

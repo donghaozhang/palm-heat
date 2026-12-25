@@ -110,7 +110,7 @@ void UPalmSquad::Forget(int32 Index)
 {
     if (APalmPed* const Man = Men[Index].Ped.Get())
     {
-        if (Man->IsCrouched() || Men[Index].bShy || Men[Index].Duty == EPalmDuty::Duck || Men[Index].Duty == EPalmDuty::Flee)
+        if (Man->IsCrouched() || Men[Index].bShy || Men[Index].bKneels || Men[Index].Duty == EPalmDuty::Duck || Men[Index].Duty == EPalmDuty::Flee)
         {
             Man->UnCrouch();
             Man->GetCharacterMovement()->UnCrouch(false);       // at once: whoever falls does so from his full height
@@ -692,7 +692,7 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
     Plan(Hero, Now);
 
     // He has put his gun away and stands still: they stop shooting and one of them comes to take him.
-    const bool bMild = FPalmSquadTalk::On() && bGuns && Level < 4 && !bSearching && Now - SeenAt < 1. && Hero.GetEquippedSlot() == 0 && !Hero.IsGrenadeInHand() && Hero.GetVelocity().Size2D() < 200.;
+    const bool bMild = Hero.IsPlayerControlled() && FPalmSquadTalk::On() && bGuns && Level < 4 && !bSearching && Now - SeenAt < 1. && Hero.GetEquippedSlot() == 0 && !Hero.IsGrenadeInHand() && Hero.GetVelocity().Size2D() < 200.;
     Quiet = bMild ? Quiet + Beat : 0.f;
     const bool bWas = bGivesUp;
     bGivesUp = Quiet > 1.2f;
@@ -749,6 +749,7 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
 void UPalmSquad::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    const uint64 Began = FPlatformTime::Cycles64();
     Watch(GetWorld()->GetTimeSeconds());
     Scan(DeltaSeconds, GetWorld()->GetTimeSeconds());
     if (!Rests.IsEmpty()) KeepRest(GetWorld()->GetTimeSeconds());
@@ -757,7 +758,6 @@ void UPalmSquad::Tick(float DeltaSeconds)
     bManFell = false;
     if (Men.IsEmpty()) { if (bGreeted || bSearched) { Places.Reset(); Grenades.Reset(); bGreeted = bSearched = bGivesUp = false; LevelWas = 0; NagAt = 0.; Quiet = 0.f; Taker = nullptr; } ListenIdly(GetWorld()->GetTimeSeconds()); return; }
     Lookers.Reset();                                    // they have something better to do now
-    const uint64 Began = FPlatformTime::Cycles64();
     AGulfCharacter* const Hero = Player.Get();
     const double Now = GetWorld()->GetTimeSeconds();
     const bool bOver = CVarSquad.GetValueOnGameThread() == 0 || !Hero || Hero->IsDead() || Hero->GetWantedLevel() <= 0;

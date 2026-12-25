@@ -66,7 +66,9 @@ constexpr FArcadeSlot Arsenal[] = {
     {TEXT("shotgun"), TEXT("BRUTE 12"), 5, .78f, 13.f, 1.6f, .20f, 8},
     {TEXT("rpg"), TEXT("BULLHORN RPG"), 1, 1.2f, 70.f, 0.f, 0.f}};
 constexpr float Thresholds[] = {15,45,110,200,320};
-constexpr float ClearTimes[] = {0,12,20,30,40,50};
+constexpr float ClearTimes[] = {0,12,20,30,40,50}, LongClearTimes[] = {0,20,45,62,75,90};
+TAutoConsoleVariable<int32> CVarStarsLong(TEXT("palm.Stars.Long"), 1, TEXT("0: nobody looks for him any more after 12 to 50 seconds, by the number of stars (as before). 1: after 20 to 90, so that they get round to the passages and the cars before they give up"));
+float ClearTime(int32 Stars) { return (CVarStarsLong.GetValueOnGameThread()!=0?LongClearTimes:ClearTimes)[FMath::Clamp(Stars,0,int32(UE_ARRAY_COUNT(ClearTimes))-1)]; }
 TAutoConsoleVariable<int32> CVarStarSteps(TEXT("palm.Stars.Steps"), 1, TEXT("0: all the stars go out in the same moment (as before). 1: one after the other while he hides, the last one at the time at which all of them used to"));
 }
 
@@ -1515,7 +1517,7 @@ void AGulfCharacter::AddPickup(FName Item)
 float AGulfCharacter::GetEscapeLeft() const
 {
     if (!bSearching || WantedLevel<=0) return -1.f;
-    return FMath::Max(0.f,ClearTimes[FMath::Max(WantedLevel,LostLevel)]-float(GetWorld()->GetTimeSeconds()-SeenAt));
+    return FMath::Max(0.f,ClearTime(FMath::Max(WantedLevel,LostLevel))-float(GetWorld()->GetTimeSeconds()-SeenAt));
 }
 void AGulfCharacter::StarsGoDown()
 {
@@ -1524,9 +1526,9 @@ void AGulfCharacter::StarsGoDown()
     bSearching=Now-SeenAt>3.;
     if (!bSearching) LostLevel=WantedLevel;
     const int32 From=FMath::Max(WantedLevel,LostLevel);
-    if (Now-SeenAt>ClearTimes[From]) { Heat=0; WantedLevel=LostLevel=0; bSearching=false; Feedback(TEXT("You lost them")); return; }
+    if (Now-SeenAt>ClearTime(From)) { Heat=0; WantedLevel=LostLevel=0; bSearching=false; Feedback(TEXT("You lost them")); return; }
     if (!bSearching || CVarStarSteps.GetValueOnGameThread()==0) return;
-    const int32 Left=FMath::Max(1,From-FMath::FloorToInt32((Now-SeenAt-3.)*From/(ClearTimes[From]-3.)));
+    const int32 Left=FMath::Max(1,From-FMath::FloorToInt32((Now-SeenAt-3.)*From/(ClearTime(From)-3.)));
     if (Left>=WantedLevel) return;
     UE_LOG(LogTemp,Display,TEXT("PALM_STARS down from=%d to=%d hidden=%.1f t=%.2f"),WantedLevel,Left,Now-SeenAt,Now);
     WantedLevel=Left; Heat=Thresholds[Left-1];

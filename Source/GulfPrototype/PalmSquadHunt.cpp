@@ -288,7 +288,7 @@ struct FPalmHunt
                 const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
                 const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmHuntWalls), false);
                 return World.LineTraceSingleByObjectType(Low, From, From + Over, Walls, Params) && World.LineTraceSingleByObjectType(High, From + Up, From + Up + Over, Walls, Params)
-                    && FMath::Abs(Low.ImpactNormal.Z) < .4 && FMath::Abs(High.ImpactNormal.Z) < .4 && FMath::Abs(Low.Distance - High.Distance) < 170.f;
+                    && FMath::Abs(Low.ImpactNormal.Z) < .4 && FMath::Abs(High.ImpactNormal.Z) < .4;
             };
             const FVector Over = WayOf((D + 1) & 3) * 800.;
             if (Wall(Over) && Wall(-Over)
@@ -310,7 +310,8 @@ struct FPalmHunt
                 if (!IsOpen(I, D) || !IsOpen(I, Across(D))) continue;
                 const int32 In = Breadth(I, D);
                 if (In > 4) continue;
-                if (const int32 Out = Breadth(Beside(I, Across(D)), D); Out == Unknown || Out < In + (In > 2 ? 2 : 3)) continue;
+                const int32 Before = Beside(I, Across(D)), Out = Breadth(Before, D);
+                if (Out == Unknown || Out <= In) continue;
                 int32 J = I, Deep = 0;
                 for (; Deep < 7 && IsOpen(J, D) && Breadth(Beside(J, D), D) <= 4; ++Deep) J = Beside(J, D);
                 if (Deep < 2 || (Deep == 2 && IsOpen(J, D))) continue;          // a short one only if it ends there: a yard
@@ -319,7 +320,8 @@ struct FPalmHunt
                 // Beside its mouth there may well be an open porch: it is an alley if there are walls a few steps further in.
                 bool bWalled = false;
                 for (int32 K = 0, Further = I; K < FMath::Min(Deep, 3) && !bWalled; ++K) { Further = Beside(Further, D); bWalled = IsWalled(World, Further, D, Asks); }
-                if (bWalled) { Most = Value; Door = I; DoorWay = D; Inside = J; }
+                // And before it there is the street: much wider, or at least with no walls beside it.
+                if (bWalled && (Out >= In + 3 || !IsWalled(World, Before, D, Asks))) { Most = Value; Door = I; DoorWay = D; Inside = J; }
             }
         }
         if (Asks > MostAsks) { Door = INDEX_NONE; DoorAt -= .35; }          // it is not the best yet: on with it soon

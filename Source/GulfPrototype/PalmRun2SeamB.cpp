@@ -107,9 +107,13 @@ std::atomic<bool> GSeamBStop{false};
 
 struct FSeamBPose
 {
-    float Arm = 1.f, Posture = 1.f, Brake = 0.f, LastSpeed = 0.f;
+    float Arm = 1.f, Posture = 1.f, Brake = 0.f, LastSpeed = 0.f, Drive = 0.f, Longer = 0.f;
     bool bHad = false;
 };
+// palm.Gait.Weight: out of a start or a turn he drives himself off. How hard he gains speed (cm/s2) says whether, how fast he is already says how much of it is left.
+constexpr float DriveLeast = 180.f, DriveFull = 420.f, DriveIn = .07f, DriveOut = .30f, DriveSlow = 400.f, DriveFast = 670.f;
+constexpr float DriveLean = 23.f, DriveHipDrop = 3.f, DriveAhead = .27f, DriveKneeUp = 72.f, DriveReach = 42.f, DriveFold = 64.f, DriveStride = .18f;
+constexpr float DriveArmSwing = 58.f, DriveElbowPump = 27.f, DriveElbow = 88.f, DriveArmed = .3f;
 FSeamBPose GSeamBPose;
 
 struct FSeamBRun
@@ -175,7 +179,7 @@ void PalmRun2SeamB::Shape(TFunctionRef<float*(const TCHAR*)> Key, float Speed, f
         return;
     }
     const FSeamBValues& V = GSeamB;
-    const float Lost = P.bHad && DeltaSeconds > 1.e-4f ? FMath::Max(0.f, (P.LastSpeed - Speed) / DeltaSeconds) : 0.f;
+    const float Gained = P.bHad && DeltaSeconds > 1.e-4f ? (Speed - P.LastSpeed) / DeltaSeconds : 0.f, Lost = FMath::Max(0.f, -Gained);
     P.LastSpeed = Speed;
     const auto Soften = [&Key](const TCHAR* Name, float Soft, float Share)
     {
@@ -233,7 +237,30 @@ void PalmRun2SeamB::Shape(TFunctionRef<float*(const TCHAR*)> Key, float Speed, f
         }
     }
     else P.Brake = 0.f;
+    const float Drives = PalmGait::Weight() && !bComesIn ? FMath::SmoothStep(DriveLeast, DriveFull, Gained) : 0.f;
+    P.Drive = bComesIn || !P.bHad ? 0.f : FMath::FInterpConstantTo(P.Drive, Drives, DeltaSeconds, 1.f / (Drives > P.Drive ? DriveIn : DriveOut));
+    const float Pushes = P.Drive * (1.f - FMath::SmoothStep(DriveSlow, DriveFast, Speed)) * (1.f - P.Brake);
+    P.Longer = DriveStride * Pushes;
+    if (Pushes > 0.f)
+    {
+        const auto Rather = [&Key](const TCHAR* Name, float To, float Share) { if (float* Value = Key(Name)) *Value = FMath::Lerp(*Value, To, Share); };
+        const float Arms = Pushes * (GSeamBArmed.load() ? DriveArmed : 1.f);
+        Rather(TEXT("Lean"), DriveLean, Pushes);
+        Rather(TEXT("AheadShare"), DriveAhead, Pushes);
+        Rather(TEXT("DriveThigh"), DriveKneeUp, Pushes);
+        Rather(TEXT("ReachThigh"), DriveReach, Pushes);
+        Rather(TEXT("FoldKnee"), DriveFold, Pushes);
+        Rather(TEXT("ArmSwing"), DriveArmSwing, Arms);
+        Rather(TEXT("ElbowPump"), DriveElbowPump, Arms);
+        Rather(TEXT("Elbow"), DriveElbow, Arms);
+        if (float* Value = Key(TEXT("HipDrop"))) *Value += DriveHipDrop * Pushes;
+    }
     P.bHad = true;
+}
+
+double PalmRun2SeamB::Longer()
+{
+    return 1. + double(GSeamBPose.Longer);
 }
 
 void PalmRun2SeamB::Keys(AGulfCharacter& Hero, float Forward, float Turn)

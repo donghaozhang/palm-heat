@@ -36,7 +36,7 @@ constexpr double Over = 240., Pit = -70.;       // cm: what lies that far below 
 constexpr double Back = 18.;                    // posts and kerbs stand out over the front of a yard by less: all of it stands back, and the pavement is free to its edge
 constexpr int32 PlacesAStep = 6, AtOnce = 14000;
 // From here to the middle of a part, not to its near end. The wire goes out in its own small pictures long before that, so that nobody sees it come.
-constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 15000.f, BushFar = 16000.f, LampFar = 9000.f, WireCell = 28.f;
+constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 15000.f, BushFar = 16000.f, LampFar = 9000.f, PoleFar = 13000.f, WireCell = 28.f;
 
 // 0 by day, 1 when it is night enough for lamps.
 float NightOf(const UWorld* World)
@@ -476,7 +476,7 @@ bool UPalmYards::Raise()
         Lamp->SetSourceRadius(bSpot ? 14.f : 40.f);
         Lamp->SetSpecularScale(bSpot ? .6f : .1f);
         Lamp->SetCastShadows(false);
-        Lamp->MaxDrawDistance = LampFar;
+        Lamp->MaxDrawDistance = bSpot ? PoleFar : LampFar;      // from over the wall the car park is ninety metres off, and black without its lamp
         Lamp->MaxDistanceFadeRange = 2000.f;
         Lamp->SetVisibility(false);
         Lamp->RegisterComponent();

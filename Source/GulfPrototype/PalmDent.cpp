@@ -545,7 +545,7 @@ bool UPalmDents::Take(APalmVehicle& Car, const FBlow& Blow)
         }
         else
         {
-            D.Deep = FMath::Pow(FMath::Clamp(Blow.Dose, 0.f, 1.f), .62f) * Full * (Blow.Side < 2 ? FMath::Lerp(.92f, 1.08f, Narrow) : .62f);
+            D.Deep = FMath::Pow(FMath::Clamp(Blow.Dose, 0.f, 1.f), .62f) * Full * (Blow.Side < 2 ? FMath::Lerp(.92f, 1.08f, Narrow) : FMath::Lerp(1.05f, .74f, Narrow));        // a door has less behind it than a nose
             D.Rub = FMath::Clamp(.35f + 1.1f * FMath::Sqrt(Blow.Dose), 0.f, 1.f);
         }
     }

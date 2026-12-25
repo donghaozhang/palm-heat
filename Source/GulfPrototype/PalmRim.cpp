@@ -72,11 +72,12 @@ int32 UPalmRim::Mark(FMarks& Its, const AActor* Whose, int32 Most)
     if (Its.Parts.Num() > 96) Its.Parts.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Gone) { return !Gone.IsValid(); });       // guns and shirts of hours ago
     int32 Told = 0;
     TInlineComponentArray<UPrimitiveComponent*> Parts(Whose);
-    // What somebody else has hung on him or on the car, a gun, a driver, a lamp's glass, is in the picture, too.
+    // What somebody else has hung on him or on the car, a gun, a driver, a lamp's glass, is in the picture, too. He himself, when he sits in it, is on his own list.
+    const AActor* const Else = &Its == &His ? nullptr : His.Whose.Get();
     TArray<USceneComponent*> Hung;
     if (const USceneComponent* const Root = Whose->GetRootComponent()) Root->GetChildrenComponents(true, Hung);
     for (USceneComponent* const Each : Hung)
-        if (UPrimitiveComponent* const Part = Each && Each->GetOwner() != Whose ? Cast<UPrimitiveComponent>(Each) : nullptr) Parts.Add(Part);
+        if (UPrimitiveComponent* const Part = Each && Each->GetOwner() != Whose && Each->GetOwner() != Else ? Cast<UPrimitiveComponent>(Each) : nullptr) Parts.Add(Part);
     for (UPrimitiveComponent* const Part : Parts)
     {
         if (!Part->IsRegistered() || Part->LightingChannels.bChannel2) continue;

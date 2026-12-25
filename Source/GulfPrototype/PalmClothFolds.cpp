@@ -34,9 +34,9 @@ TAutoConsoleVariable<int32> CVarPalmFoldsMost(TEXT("palm.Folds.Most"), 6, TEXT("
 constexpr float PalmFoldsIn = 1150.f, PalmFoldsOut = 1350.f;
 const FName PalmFoldsPaint(TEXT("M_PalmCloth"));
 
-struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; bool bLegs; float Press = 0.f; };
+struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; bool bLegs; float Ironed = 0.f; };
 // By the names of its pictures, the first row that fits. Crease: how much cloth there is to fold; Sharp: 1 soft and round, 2 stiff; Twill, Knit, Grain: how plain its thread or its skin is;
-// Wear: how pale the edges are rubbed; Loose: how far it swings; bLegs: it is worn on the legs; Press: a crease is ironed in down the front.
+// Wear: how pale the edges are rubbed; Loose: how far it swings; bLegs: it is worn on the legs; Ironed: a crease is pressed into them down the front.
 const FPalmStuff PalmStuffs[] =
 {
     { TEXT("sneakers"),      TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
@@ -193,7 +193,7 @@ void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
         Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
         Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);
         Paint->SetScalarParameterValue(TEXT("Grain"), bStuff ? Is->Grain : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Press"), bStuff ? Is->Press : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Ironed"), bStuff ? Is->Ironed : 0.f);
         UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f stiff=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
             Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0, Shod, bStiff ? 1 : 0);
     }
@@ -206,7 +206,7 @@ void UPalmClothFolds::Forget()
     for (const FWears& Each : Near) if (USkinnedMeshComponent* const Part = Each.Part.Get()) Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Naught, Numbers));
     for (const TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, int32>& Each : Told)
         if (UMaterialInstanceDynamic* const Paint = Each.Key.Get())
-            for (const TCHAR* const Name : { TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose"), TEXT("Press") }) Paint->SetScalarParameterValue(Name, 0.f);
+            for (const TCHAR* const Name : { TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose"), TEXT("Ironed") }) Paint->SetScalarParameterValue(Name, 0.f);
     Near.Reset();
     Told.Reset();
 }

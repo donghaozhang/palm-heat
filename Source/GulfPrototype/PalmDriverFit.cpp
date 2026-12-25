@@ -5,11 +5,12 @@
 #include "HAL/IConsoleManager.h"
 #include "ReferenceSkeleton.h"
 
-// By how much the hips go forward and up from the place in the table of seats, how far the trunk leans back, and the steering wheel: its middle and its size, in the space of the car.
+// By how much the hips go forward and up from the place in the table of seats, how far the trunk leans back, how far the knees go apart, and the steering wheel: its middle and its size, in the space
+// of the car.
 struct FPalmDriverPlace
 {
     const TCHAR* Body;
-    float Fore, Up, Lean;
+    float Fore, Up, Lean, Knees;
     FVector Wheel;
     float Size;
 };
@@ -19,13 +20,13 @@ namespace
 TAutoConsoleVariable<int32> CVarDriverFit(TEXT("palm.DriverFit"), 1,
     TEXT("1: whoever drives sits against the back of the seat, under the roof and with his hands round the wheel, as each body needs it. 0: straight arms and flat hands, as before."));
 
-// Measured with him in the cars: his back lies on the seat, his cap is clear of the roof and his elbows are clear of the door.
+// Measured with him in the cars: his back lies on the seat, his cap is clear of the roof, his elbows and knees are clear of the door and his thighs of the rim, and his arms reach the top of it.
 const FPalmDriverPlace DriverPlaces[] = {
-    {TEXT("pack:Sedan"), -2.f, -3.f, 20.f, FVector(40.15, -35.64, 94.24), 1.f},
-    {TEXT("pack:Muscle"), 7.f, -5.f, 26.f, FVector(21.29, -34.6, 83.4), .9259f},
-    {TEXT("pack:Pickup"), -3.f, -2.5f, 10.f, FVector(56.59, -40.33, 127.08), 1.0135f},
-    {TEXT("pack:SUV"), -3.f, -2.5f, 10.f, FVector(34.79, -40.33, 127.08), 1.0135f},
-    {TEXT("pack:Hatchback"), 2.f, -3.f, 16.f, FVector(29.58, -35.64, 90.2), 1.f},
+    {TEXT("pack:Sedan"), 0.f, -3.5f, 16.f, .28f, FVector(40.15, -35.64, 94.24), 1.f},
+    {TEXT("pack:Muscle"), 7.f, -5.f, 26.f, .18f, FVector(21.29, -34.6, 83.4), .9259f},
+    {TEXT("pack:Pickup"), -3.f, -2.5f, 10.f, .2f, FVector(56.59, -40.33, 127.08), 1.0135f},
+    {TEXT("pack:SUV"), -3.f, -2.5f, 10.f, .2f, FVector(34.79, -40.33, 127.08), 1.0135f},
+    {TEXT("pack:Hatchback"), 1.f, -5.f, 14.f, .28f, FVector(29.58, -35.64, 90.2), 1.f},
 };
 
 // The lean is shared out along the spine, and the neck takes some of it back.
@@ -54,7 +55,7 @@ FQuat HandFrame(const FVector& Along, const FVector& Palm) { return FRotationMat
 
 bool FPalmDriverFit::On() { return CVarDriverFit.GetValueOnGameThread() != 0; }
 
-bool FPalmDriverFit::Seat(UPoseableMeshComponent& Rider, const FString& Body)
+bool FPalmDriverFit::Seat(UPoseableMeshComponent& Rider, const FString& Body, double& Knees)
 {
     const FPalmDriverPlace* const Place = On() ? PlaceIn(Body) : nullptr;
     const USkinnedAsset* const Asset = Rider.GetSkinnedAsset();
@@ -84,6 +85,7 @@ bool FPalmDriverFit::Seat(UPoseableMeshComponent& Rider, const FString& Body)
         }
     Tilt(Head, -Taken);
     Rider.SetRelativeLocation(Rider.GetRelativeLocation() + FVector(Place->Fore, 0., Place->Up));
+    Knees = Place->Knees;
     Rider.MarkRefreshTransformDirty();
     return true;
 }

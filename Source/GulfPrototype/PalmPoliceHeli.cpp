@@ -46,14 +46,14 @@ constexpr double HeliBlast = 750.;                              // a blast so ne
 constexpr double HeliSeen = 14000.;                             // from so far off they know him
 constexpr double HeliLux = 9., HeliMost = 75000.;                // so bright where it falls, and the most candelas for it
 constexpr float HeliInner = 2.6f, HeliOuter = 5.6f, HeliHolds = .35f;     // how wide it is, and how little it loses on its way
-constexpr int32 HeliPlaces = 8, HeliCards = 4;
+constexpr int32 HeliPlaces = 8, HeliCards = 5;
 const FVector HeliMiddle(0., 0., 170.), HeliLamp(373., 0., 42.), HeliMast(147., 0., 315.), HeliBoom(-462., -24.91, 255.);       // on the model, from the ground under its middle
 
 const TCHAR* const HeliAssets[] = { TEXT("/Game/PalmVehicles/HeliPolice/SM_HeliPolice.SM_HeliPolice"), TEXT("/Game/PalmVehicles/HeliPolice/SM_HeliPolice_MainRotor.SM_HeliPolice_MainRotor"),
     TEXT("/Game/PalmVehicles/HeliPolice/SM_HeliPolice_TailRotor.SM_HeliPolice_TailRotor") };
 
 enum class EHeliDoes : uint8 { Nothing, Flies, Leaves, Falls, Burns };
-enum EHeliCard : int32 { HeliGlass, HeliBeacon, HeliStrobe, HeliSide };
+enum EHeliCard : int32 { HeliGlass, HeliBeacon, HeliStrobe, HeliSide, HeliHalo };
 
 struct FHeliPlace { double Roof = 0.; bool bClear = false, bKnown = false; };
 
@@ -248,7 +248,7 @@ bool HeliMake(FPoliceHeli& H, UWorld& World)
         UStaticMeshComponent* const Card = HeliPart(*Holder, Plane, FVector::ZeroVector);
         UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Glow, Card);
         // Its heart is white and goes by Glow alone: much tint and little glow, or a red lamp is a white one.
-        Own->SetVectorParameterValue(TEXT("Tint"), I == HeliGlass ? FLinearColor(.9f, .95f, 1.f) : I == HeliBeacon ? FLinearColor(12.f, .4f, .2f) : FLinearColor(3.f, 3.2f, 3.5f));
+        Own->SetVectorParameterValue(TEXT("Tint"), I == HeliGlass || I == HeliHalo ? FLinearColor(.9f, .95f, 1.f) : I == HeliBeacon ? FLinearColor(12.f, .4f, .2f) : FLinearColor(3.f, 3.2f, 3.5f));
         Card->SetMaterial(0, Own);
         Card->SetUsingAbsoluteLocation(true);
         Card->SetUsingAbsoluteRotation(true);
@@ -392,7 +392,7 @@ void HeliLooks(FPoliceHeli& H, UWorld& World, AGulfCharacter& Hero, const APawn&
     Hero.WitnessedByPolice();
 }
 
-void HeliCard(FPoliceHeli& H, int32 I, const FVector& At, const FVector& Camera, double Size, float Glow)
+void HeliCard(FPoliceHeli& H, int32 I, const FVector& At, const FVector& Camera, double Size, float Glow, double Before = 60.)
 {
     UStaticMeshComponent* const Card = H.Cards[I].Get();
     UMaterialInstanceDynamic* const Own = H.Glows[I].Get();
@@ -402,7 +402,7 @@ void HeliCard(FPoliceHeli& H, int32 I, const FVector& At, const FVector& Camera,
     if (!bShow) return;
     const FVector To = Camera - At;
     Own->SetScalarParameterValue(TEXT("Glow"), Glow);
-    Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At + To.GetSafeNormal() * FMath::Min(60., .2 * To.Size()), FVector(Size * FMath::Clamp(To.Size() / 4500., 1., 2.6) / 100.)));
+    Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At + To.GetSafeNormal() * FMath::Min(Before, .2 * To.Size()), FVector(Size * FMath::Clamp(To.Size() / 4500., 1., 2.6) / 100.)));
 }
 
 // The light, its beam in the air, and the small lamps that say from afar what it is.
@@ -452,13 +452,16 @@ void HeliShines(FPoliceHeli& H, const UWorld& World, const FTransform& Its, cons
         // Whoever stands in the light looks into it.
         const double Aside = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Camera - Lamp).GetSafeNormal() | H.Way, -1., 1.)));
         const float Blinds = float(1. - FMath::SmoothStep(3., 17., Aside)), Faces = float(1. - FMath::SmoothStep(80., 125., Aside));
-        HeliCard(H, HeliGlass, Lamp + H.Way * 20., Camera, FMath::Lerp(48., 200., double(Blinds)), On * Faces * FMath::Lerp(.55f, 2.2f, Blinds));
+        // A small heart, before everything on its nose, and a faint glow round it: one big card was a white ball that hung under it.
+        const double Before = FMath::Lerp(60., 170., double(Blinds));
+        HeliCard(H, HeliGlass, Lamp + H.Way * 20., Camera, FMath::Lerp(48., 95., double(Blinds)), On * Faces * FMath::Lerp(.55f, 3.2f, Blinds), Before);
+        HeliCard(H, HeliHalo, Lamp + H.Way * 20., Camera, 380., .08f * On * Blinds, Before);
     }
     else
     {
         if (Light && Light->IsVisible()) Light->SetVisibility(false);
         H.Shaft.Hide();
-        HeliCard(H, HeliGlass, Lamp, Camera, 1., 0.f);
+        for (const int32 I : { HeliGlass, HeliHalo }) HeliCard(H, I, Lamp, Camera, 1., 0.f);
     }
 
     const float Lamps = FMath::Lerp(.75f, 1.f, Dark);

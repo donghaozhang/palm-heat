@@ -536,7 +536,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     break;
                 }
                 if (Lit && Hair != PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Round"), .5f);         // hair lies in locks, and lit like one ball some of them turn grey
-                Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .58f : .45f, .24f, Colour, .55f);
+                Keep(Key, Ours, TEXT("Roughness"), Hair != PalmPaint::HairBeard ? .45f : Lit ? .58f : .55f, .24f, Colour, .55f);
                 if (Lit)
                 {
                     // Seen against a light even brown hair is a mirror, and with the sun low or a lamp behind him he had white locks at both sides and a grey beard. That is all shine, twenty times what the

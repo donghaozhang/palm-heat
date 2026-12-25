@@ -39,6 +39,8 @@ struct FPalmPoliceNear
     static bool LaneAlong(const FVector& Here, const FVector& Heading, FVector& Way);
     /** So much of that lane still lies before this place, in centimetres, or less than nothing if there is none. Aside: so far to the right of its middle. */
     static double LaneLeft(const FVector& Here, const FVector& Way, double* Aside = nullptr);
+    /** So far a car of this half width can be shifted to the left and right of this place before its side is over the kerb. False: no lane goes that way there, or palm.Police.Park is 0. */
+    static bool KerbRoom(const FVector& Here, const FVector& Way, double Half, double& Left, double& Right);
 
     // Round a car that does not move (PalmPoliceRound.cpp); palm.Police.Round 0: it waits behind it.
     static void Wish(const APalmVehicle& V, float Pace);                        // each frame: how fast it would go if nothing stood there

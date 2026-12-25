@@ -21,6 +21,7 @@
 #include "PalmLoco2A.h"
 #include "PalmCrouchPose.h"
 #include "PalmFootGround.h"
+#include "PalmTurnSteps.h"
 
 namespace
 {
@@ -1276,6 +1277,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FFootHolds Holds;
     FPalmLoco2BLean Lean2B;
     FPalmCrouchPose Crouch;
+    FPalmTurnSteps Turns;
     FPalmFootGround Ground;
 
     FGroundSupport Plain;
@@ -1485,6 +1487,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (bRun2Player) PalmRun2Game::Rock(Output);
         if (bRun2Player) Run2.Meet(Output, Dt);
         Lean2B.Evaluate(Output);
+        Turns.Evaluate(Output);
         Ground.Evaluate(Output);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
         Pose.Evaluate(Output);
@@ -1614,6 +1617,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         if (Mesh) Holds.MeshToWorld = Mesh->GetComponentTransform();
         Player.Run2.TakeInputs(Mesh, Owner, Motion->Run2Frame == Motion->DriverFrame ? Motion->Run2Gait : 0);
         Player.Crouch.TakeInputs(Owner, Dt);
+        Player.Turns.TakeInputs(Mesh, Owner, Motion->bAims, Dt);
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
         if (Holds.bGround && Holds.Wave)
         {
@@ -1645,6 +1649,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             Ankles[1] -= Player.Run2.MeetMoved[1];
             Ankles[0] -= Player.Ground.Moved[0];
             Ankles[1] -= Player.Ground.Moved[1];
+            Ankles[0] -= Player.Turns.Moved[0];
+            Ankles[1] -= Player.Turns.Moved[1];
             Player.Lean2B.PreUpdate(Owner, Dt, Motion->bLocomotionCycle && Motion->ExplicitTime < 0.f, Ankles);
             for (int32 I=0; I<2; ++I)
             {
@@ -2518,7 +2524,7 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
     USkeletalMeshComponent* Leader = Character.GetMesh();
     SyncPlan(Leader);
     LoopDivisor = LoopLeast = LoopMost = 0.f;
-    bStandNow = bLeadStepNow = bFeetLoopNow = false;
+    bStandNow = bLeadStepNow = bFeetLoopNow = bAimsNow = false;
     LeadStepNow = FVector::ZeroVector;
 
     if (Resumed(Leader, Dt)) Displaced();
@@ -2722,7 +2728,7 @@ void FPalmMotionDriver::EquipmentPose(USkeletalMeshComponent* Leader, UAnimSeque
     bMirror = false;
     SyncPlan(Leader);
     LoopDivisor = LoopLeast = LoopMost = 0.f;
-    bStandNow = bLeadStepNow = bFeetLoopNow = false;
+    bStandNow = bLeadStepNow = bFeetLoopNow = bAimsNow = false;
     LeadStepNow = FVector::ZeroVector;
 
     if (bMoving)
@@ -2748,6 +2754,7 @@ void FPalmMotionDriver::EquipmentPose(USkeletalMeshComponent* Leader, UAnimSeque
         }
         else if (StrikeAsk.bActive) Command = StrikeAsk;
     }
+    bAimsNow = !bMoving && !bStrikeNow;
     if (bStrikeNow) Apply(Leader, Sequence, false, 1.f, false, 0.f, Strike.Blend, StrikeTime);
     else Apply(Leader, Sequence, true, Rate, bMoving, 0.f, .18f);
 
@@ -2800,6 +2807,7 @@ void FPalmMotionDriver::Apply(USkeletalMeshComponent* Leader, UAnimSequence* Seq
         Instance->LeadStep = LeadStepNow;
 
         Instance->bFeetLoop = bFeetLoopNow;
+        Instance->bAims = bAimsNow;
         if (bFeetMoved) { Instance->bFootReset = true; bFeetMoved = false; }
         if (bFeetCut) { Instance->bFootRelease = true; bFeetCut = false; }
     }

@@ -1247,7 +1247,8 @@ int32 FillPicture(UWorld* World, const FVector& Him, const FVector& Eye, const F
                 const double Goes = FMath::Min(double(B.Extent) - Way * U, 950.);
                 const FVector Q = P + B.Dir * (Way * Goes);
                 if (Goes < 300. || Apart2D(Eye, P, Q) < Least * .6) continue;       // he would turn round at once, or fill the picture when he comes by
-                const double Cost = .6 * FMath::Max(0., Far - 1300. / Zoom) + .2 * FMath::Max(0., 800. / Zoom - Far) + 650. * Has + (Turned(Q) < Inner ? 500. : 0.) + FMath::FRandRange(0.f, 900.f);
+                const bool bBrushes = Apart2D(Eye, P, P + B.Dir * (Way * FMath::Min(double(B.Extent) - Way * U, 4000.))) < 170.;       // sooner or later his face would fill it
+                const double Cost = .6 * FMath::Max(0., Far - 1300. / Zoom) + .2 * FMath::Max(0., 800. / Zoom - Far) + 650. * Has + (Turned(Q) < Inner ? 500. : 0.) + (bBrushes ? 1100. : 0.) + FMath::FRandRange(0.f, 900.f);
                 FStart& Its = Best[I * 4 / (Steps + 1)];
                 if (Cost < Its.Cost) Its = {&B, P, Way, Cost};
             }

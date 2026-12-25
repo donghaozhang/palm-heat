@@ -154,6 +154,10 @@ FAutoConsoleVariableRef CVarPalmTrafficThink(TEXT("palm.Traffic.Think"), GPalmTr
     TEXT("1 = a driver whom one sees from close by makes up his mind thirty times a second, one farther off twenty times, one whom nobody sees ten times and at a crossing twenty; in between he keeps his foot and his hands where they are, and they take turns. ")
     TEXT("0 = in every frame, and those far off in every other one (palm.Traffic.Rest), as before."));
 
+int32 GPalmTrafficGawk = 1;
+FAutoConsoleVariableRef CVarPalmTrafficGawk(TEXT("palm.Traffic.Gawk"), GPalmTrafficGawk,
+    TEXT("1 = now and then one who has come past an accident pulls over behind it, puts his hazard lights on, gets out for a look back at it and drives on; one at a time, and only where one sees it. 0 = they all drive on, as before."));
+
 bool GPalmBeachPump = false;
 
 float GPalmTrafficStruckHold = 2.f;
@@ -285,6 +289,11 @@ struct FPalmTrafficCar
     float HornWait = 0.f, NextHorn = 0.f;
     int32 HornsThisStand = 0;
 
+    FVector2D HurtAt = FVector2D::ZeroVector;   // an accident that is beside him just now, or was a moment ago
+    uint32 HurtId = 0, GawksAt = 0;             // its number, and that of the last one he has made up his mind about
+    float HurtTill = -1.f, NextGawk = 0.f;
+    enum class EGawk : uint8 { No, Likes, Stops, Out } Gawk = EGawk::No;       // he would like a look at it; he stops at the kerb for it; somebody has got out
+
     // On the brake from the first touch, and off it when he has been so for a moment: the lamps do not flutter while he only keeps his distance.
     void Foot(float Pedal, float Speed, float Dt)
     {
@@ -299,7 +308,8 @@ struct FPalmTrafficCar
     void Forgets()
     {
         Crossing = PalmManners::FCrossing(); Pass = PalmManners::FPass();
-        LetsBy = NearTill = CornerTill = -1.f; RightRoom = NextRight = StartsAt = FullFor = HardFor = 0.f; BehindId = 0; WasIn = INDEX_NONE;
+        Gawk = EGawk::No;
+        LetsBy = NearTill = CornerTill = HurtTill = -1.f; RightRoom = NextRight = StartsAt = FullFor = HardFor = 0.f; BehindId = 0; WasIn = INDEX_NONE;
         bPullsOver = bWasOver = bFelt = false;
     }
 
@@ -393,6 +403,8 @@ struct FPalmTrafficState
     FVector Eye = FVector::ZeroVector, Look = FVector::ForwardVector;       // the camera, and where it looks
     double Sees = -1.;                      // the cosine of half of what it takes in
     int32 Rested = 0;
+    double NextGawk = 0.;                   // when the next one may stop for a look at an accident
+    int32 DroveOn = 0, Gawked = 0;          // who did not, since the last one who did; and those who did
     double NextSummary = 20.;
     uint64 FrameCycles = 0, CostSum = 0, CostMax = 0;
     int32 CostFrames = 0, Replaced = 0;
@@ -1310,7 +1322,11 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
         {
             // An accident: his foot off the gas from afar, and slowly past it, on whichever side of the street it is.
             O.bHurt = O.Span.Meets(0., Own.Y + 90.);
-            if (O.bHurt || X->bDeserted || X->Road.Crash.LastHit > T.WorldTime - 45.) Gape = FMath::Min(Gape, StopsIn(O.Span.From - Own.X - 450., double(Me.Mood.Brake), double(Me.Mood.Gapes) * (O.bHurt ? 1. : 1.25)));
+            if (O.bHurt || X->bDeserted || X->Road.Crash.LastHit > T.WorldTime - 45.)
+            {
+                Gape = FMath::Min(Gape, StopsIn(O.Span.From - Own.X - 450., double(Me.Mood.Brake), double(Me.Mood.Gapes) * (O.bHurt ? 1. : 1.25)));
+                if (O.Span.To < Own.X * .6 && Each.Port->Gawk < EGawk::Stops) { Me.HurtAt = FVector2D(X->GetActorLocation()); Me.HurtId = O.Id; Me.HurtTill = Now + 3.f; }
+            }
         }
         Others.Add(O);
         if (FVector2D::DotProduct(Its, Way) > -.7 || O.Span.To < -Own.X) continue;
@@ -2378,7 +2394,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         const bool bDodges = bAhead && !bPasses && Me.Phase == 0 && Now < Me.Plan.ShyUntil && Me.Plan.Shy > 80.f;       // somebody comes at him on the wrong side of the street
         // Round something he steers shorter than along the street: from a standstill he has seven metres to get out.
         const double RoomToIt = bPasses ? FVector2D::DotProduct(Me.Plan.Near - FVector2D(At), FVector2D(Dir)) - V.Dimensions.X * .5 : 0.;
-        const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : bDodges ? FMath::Clamp(double(V.Speed) * .5 + 200., 380., 700.) : 700.;
+        const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : bDodges ? FMath::Clamp(double(V.Speed) * .5 + 200., 380., 700.)
+            : Me.Gawk >= FPalmTrafficCar::EGawk::Stops ? FMath::Clamp(double(V.Speed) * .6 + 170., 320., 700.) : 700.;
         const FVector Aim = Behind + Dir * FMath::Clamp(Along + Farther, 0., Length) + Left * double(Me.Aside);
         Delta = Aim - At; Delta.Z = 0;
         const float Turn = FMath::FindDeltaAngleDegrees(V.GetActorRotation().Yaw, Delta.Rotation().Yaw);
@@ -2691,6 +2708,38 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (P.bHorn && Now >= Me.NextHorn) { Me.NextHorn = Now + 5.f; bHornNow = true; }
             P.bHorn = false;
         }
+        // Past an accident, where one sees it: the more have driven on already the sooner the next one stops, and some are more curious than others.
+        using EGawk = FPalmTrafficCar::EGawk;
+        if (Me.Gawk >= EGawk::Stops && T.WorldTime > V.CurbUntil) Me.Gawk = EGawk::No;
+        if (GPalmTrafficGawk != 0 && bAhead && Me.Phase == 0 && Me.Gawk < EGawk::Stops && Now < Me.HurtTill && Now >= Me.NextGawk && T.WorldTime > T.NextGawk && !bHeavy && V.ModelId != TEXT("PalmCab")
+            && T.WorldTime > V.CurbUntil && T.WorldTime > V.HurryUntil && Now > Me.SirenUntil && FVector::DistSquared2D(At, T.Eye) < 9000. * 9000.)
+        {
+            Me.NextGawk = Now + .2f;
+            if (Me.GawksAt != Me.HurtId)
+            {
+                Me.GawksAt = Me.HurtId;
+                const int32 Dice = int32((Me.Id * 2654435761u >> 9) % 100), Many = (Mood.Gapes < 400.f ? 55 : Mood.Gapes > 540.f ? 10 : 32) + 25 * T.DroveOn;
+                Me.Gawk = Dice < Many ? EGawk::Likes : EGawk::No;
+                T.DroveOn = Dice < Many ? 0 : T.DroveOn + 1;
+            }
+            if (Me.Gawk == EGawk::Likes && (Me.Plan.Step == PalmAhead::EStep::None || Me.Plan.Step == PalmAhead::EStep::Returns))      // his tail is past it, too
+                for (const double More : {0., 500., 1100.})        // so far on that he comes to stand along the kerb, and not with his nose at it
+                    if (FPalmTrafficPort::Curb(V, 1750. + FMath::Max(0., Beside * 100.) * 2.1 + More))
+                    {
+                        V.CurbUntil = T.WorldTime + 13.;
+                        T.NextGawk = T.WorldTime + 50.;
+                        Me.Gawk = EGawk::Stops;
+                        ++T.Gawked;
+                        UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_GAWK car=%s number=%u stops=(%.0f,%.0f) for=(%.0f,%.0f) kmh=%.1f t=%.1f"), *Me.Name, Me.Id, V.CurbAt.X, V.CurbAt.Y, Me.HurtAt.X, Me.HurtAt.Y, V.Speed * .036f, Now);
+                        break;
+                    }
+        }
+        else if (Me.Gawk == EGawk::Stops && T.WorldTime < V.CurbUntil - 1. && FMath::Abs(V.Speed) < 15.f && FVector::DistSquared2D(At, V.CurbAt) < 110. * 110. && Now >= Me.NextGawk)
+        {
+            Me.NextGawk = Now + .4f;
+            if (UPalmDrivers* const Drivers = UPalmDrivers::Of(World); Drivers && Drivers->Gawk(V, FVector(Me.HurtAt, At.Z))) Me.Gawk = EGawk::Out;
+        }
+        else if (Me.Gawk == EGawk::Likes && Now >= Me.HurtTill) { Me.Gawk = EGawk::No; ++T.DroveOn; }       // no room at the kerb
         if (bAhead && GPalmTrafficOvertake != 0 && Me.Phase == 0) FPalmTrafficCar::Overtakes(Me, V, T, At, Dir, double(Beside) * 100., Length - Along);
 
         // Who has to wait at the line, seen from afar: he rolls up to it, and if it is his turn by then he has not stopped at all.
@@ -3065,7 +3114,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             const bool bBeside = Me.Pass.Step == PalmManners::EPass::Beside || (Me.Pass.Step == PalmManners::EPass::Back && Me.Pass.bOut);
             Me.AsideTarget = Me.Phase == 2 ? 310.f : bCurb && ToCurb < 2300. ? -V.CurbAside : bLooksFirst ? Me.Aside : bPasses ? Me.Plan.Side : bCreep ? CreepAside : bBeside ? Me.Pass.Side : bShy ? -Me.Plan.Shy : Now < Me.SirenUntil ? -Me.SirenAside : Now < Me.LetsBy ? -Me.RightRoom : 0.f;
             // Out round something: as briskly as the room before it asks for.
-            const float Brisk = !bPasses ? (bAhead && Me.Plan.Step == PalmAhead::EStep::Returns ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
+            const float Brisk = !bPasses ? (bAhead && (Me.Plan.Step == PalmAhead::EStep::Returns || Me.Gawk >= EGawk::Stops) ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
             const bool bCalmly = bAhead && !bPasses && !bShy && Me.Phase == 0 && (Me.Pass.Step != PalmManners::EPass::None || Now < Me.LetsBy);
             Me.Aside = FMath::FInterpConstantTo(Me.Aside, Me.AsideTarget, Dt, bCalmly ? 120.f : Brisk);
 
@@ -3208,7 +3257,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             Me.EdgeWait = bEdge ? Me.EdgeWait + Dt : 0.f;
             if (Me.EdgeWait > 4.f) { Me.EdgeWait = 0.f; Me.EdgeUntil = Now + 5.f; }
             if (Now < Me.EdgeUntil && bAtEdge) Follow = FMath::Max(Follow, 170.f);
-            if (bCurb) Follow = ToCurb < 25. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * 260. * ToCurb)));
+            if (bCurb) Follow = ToCurb < 25. ? 0.f : FMath::Min(Follow, float(FMath::Sqrt(2. * (Me.Gawk >= EGawk::Stops ? 130. : 260.) * ToCurb)));
             if (Me.bHeld) Follow = LightRoom < 30. ? 0.f : FMath::Min(Follow, bForesees ? float(PalmManners::RollsUp(LightRoom - 20., double(Mood.Brake))) : float(FMath::Sqrt(2. * 420. * LightRoom)));
             if (Now < Me.SirenUntil && Me.bSirenBehind) Follow = FMath::Min(Follow, V.TrafficSpeed * .7f);
             // Over first, then he stands: an even foot on the brake all the way.
@@ -3538,8 +3587,8 @@ void UPalmTrafficSubsystem::Tick(float DeltaSeconds)
                 Stood += Car->Still > 20.f; Over += Car->bPullsOver; Lines += Car->bWaiting; Gapes += Car->Now < Car->Plan.GapeUntil;
             }
         const double Minutes = FMath::Max(.01, (T.Clock - T.FlowFrom) / 60.);
-        UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_FLOW t=%.0f foresee=%d overtake=%d hazard=%d pull_over=%d near=%d crossed_per_min=%.1f mean_kmh=%.1f stood_20s_now=%d inside_each_other=%d hard_brakes=%d overtook=%d gave_way=%d waits_at_line_now=%d pulled_over=%d over_now=%d slow_past_wreck_now=%d detours=%d step_ms=%.3f"),
-            T.Clock, GPalmTrafficForesee, GPalmTrafficOvertake, GPalmTrafficHazard, GPalmTrafficPullOver, GPalmTrafficNear, (Crossed - T.FlowCrossed) / Minutes, Cars ? Kmh / Cars : 0.f, Stood, T.Touches, HardStops, Overtook, GaveWay, Lines, PulledOver, Over, Gapes, Detours, Step);
+        UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_FLOW t=%.0f foresee=%d overtake=%d hazard=%d pull_over=%d near=%d think=%d gawk=%d crossed_per_min=%.1f mean_kmh=%.1f stood_20s_now=%d inside_each_other=%d hard_brakes=%d overtook=%d gave_way=%d waits_at_line_now=%d pulled_over=%d over_now=%d slow_past_wreck_now=%d detours=%d gawked=%d step_ms=%.3f"),
+            T.Clock, GPalmTrafficForesee, GPalmTrafficOvertake, GPalmTrafficHazard, GPalmTrafficPullOver, GPalmTrafficNear, GPalmTrafficThink, GPalmTrafficGawk, (Crossed - T.FlowCrossed) / Minutes, Cars ? Kmh / Cars : 0.f, Stood, T.Touches, HardStops, Overtook, GaveWay, Lines, PulledOver, Over, Gapes, Detours, T.Gawked, Step);
         T.FlowFrom = T.Clock; T.FlowCrossed = Crossed;
     }
     if (GPalmTrafficAhead == 0 && GPalmTrafficJam == 0) return;

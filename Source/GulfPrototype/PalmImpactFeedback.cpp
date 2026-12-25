@@ -18,9 +18,13 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundWave.h"
 
 namespace
 {
+int32 GCrashSound = 1;
+FAutoConsoleVariableRef CVarCrashSound(TEXT("palm.CrashSound"), GCrashSound, TEXT("1 = a crash is made of layers by how hard it is and by what was hit, is heard once, and a scrape sounds for as long as it goes on; 0 = one recording for each contact, as before."), ECVF_Default);
+
 int32 GPadRumble = 1;
 FAutoConsoleVariableRef CVarPadRumble(TEXT("palm.PadRumble"), GPadRumble, TEXT("1 = the gamepad thuds with a crash and a blast and rattles along a wall; 0 = it lies still, as before."), ECVF_Default);
 
@@ -339,7 +343,7 @@ void UPalmImpactFeedback::Fragments(const FVector& Where, const FVector& Normal,
 }
 
 void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal, float NormalSpeed,
-                                     float SlideSpeed, bool bGlassBroke, AController* Driver)
+                                     float SlideSpeed, bool bGlassBroke, AController* Driver, const FHitResult* On)
 {
     if (!bOn) return;
 
@@ -351,10 +355,17 @@ void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal,
         NormalSpeed < 370.f || !Cast<APlayerController>(Driver) ? 0.f : FMath::Clamp((NormalSpeed - 310.f) / 1300.f, 0.f, 1.f));
 
     const float Pitch = 1.f + (int32(++Variation % 5u) - 2) * .025f;
-    UPalmSound::Play(this, Crash, Where, FMath::Clamp(NormalSpeed / 930.f, .14f, .90f), Pitch);
-    if (NormalSpeed > 1000.f) UPalmSound::Play(this, TEXT("metal_crunch"), Where, .36f, Pitch);
-    if (SlideSpeed > 260.f && SlideSpeed > NormalSpeed * 1.3f)
-        UPalmSound::Play(this, TEXT("car_scrape"), Where, FMath::Clamp(SlideSpeed / 1450.f, .13f, .53f), Pitch);
+    if (Layered(this)) this->Crash(Where, NormalSpeed, SlideSpeed, Pitch, On);
+    else
+    {
+        UPalmSound::Play(this, Crash, Where, FMath::Clamp(NormalSpeed / 930.f, .14f, .90f), Pitch);
+        if (NormalSpeed > 1000.f) UPalmSound::Play(this, TEXT("metal_crunch"), Where, .36f, Pitch);
+        if (SlideSpeed > 260.f && SlideSpeed > NormalSpeed * 1.3f)
+        {
+            if (USoundWave* const Once = Cast<USoundWave>(UPalmSound::Take(this, TEXT("car_scrape")))) Once->bLooping = false;          // it has been a loop when the other way was on
+            UPalmSound::Play(this, TEXT("car_scrape"), Where, FMath::Clamp(SlideSpeed / 1450.f, .13f, .53f), Pitch);
+        }
+    }
     if (bGlassBroke) PropBreak(Where, Normal, FMath::Max(420.f,NormalSpeed), EPalmDebrisSurface::Glass);
     auto* PC = Cast<APlayerController>(Driver);
     const float Blow = FMath::Clamp((NormalSpeed - 120.f) / 1450.f, 0.f, 1.f), Slide = FMath::Clamp((SlideSpeed - 240.f) / 1500.f, 0.f, 1.f);
@@ -365,6 +376,37 @@ void UPalmImpactFeedback::CarImpact(const FVector& Where, const FVector& Normal,
     // A camera that stands beside the road does not sit in the car: it feels a little of it from close by, and nothing from eight metres on.
     const float Feels = Cam->GetViewTarget() == PC->GetPawn() || !UPalmCrashFx::In(this) ? 1.f : .4f * FMath::Clamp(1.f - float(FVector::Dist(Cam->GetCameraLocation(), Where)) / 800.f, 0.f, 1.f);
     if (Feels > 0.f) UPalmCrashCameraModifier::Jolt(*Cam, Normal, Feels * FMath::Clamp((NormalSpeed - 310.f) / 1300.f, .0f, 1.f));
+}
+
+bool UPalmImpactFeedback::Layered(const UObject* World) { return GCrashSound != 0 && UPalmCrashFx::In(World); }
+
+// The dull body, the bang, the crunch of what folds, and the voice of what stood in the way: more of them the harder it is, all in the frame of the blow. The long scrape is
+// UPalmCrashFx::Slides, the glass UPalmDents.
+void UPalmImpactFeedback::Crash(const FVector& Where, float Hard, float Slide, float Pitch, const FHitResult* On)
+{
+    // Two things that have run into each other knock again while they come to rest. That is not another crash.
+    const double Now = GetWorld()->GetTimeSeconds();
+    const bool bAgain = Now - HeardAt < .5 && FVector::DistSquared(Where, HeardWhere) < FMath::Square(400.) && Hard < 1.4f * HeardHard;
+    int32 Layers = 0;
+    const EPalmGround Against = On ? GroundOf(*On) : EPalmGround::Metal;
+    if (!bAgain && Hard > 60.f)
+    {
+        HeardAt = Now; HeardWhere = Where; HeardHard = Hard;
+        const float Knock = FMath::Clamp((Hard - 60.f) / 420.f, 0.f, 1.f), Bang = FMath::Clamp((Hard - 260.f) / 900.f, 0.f, 1.f), Big = FMath::Clamp((Hard - 700.f) / 900.f, 0.f, 1.f);
+        const auto Layer = [&](const TCHAR* Name, float Loud, float High)
+        {
+            if (Loud < .04f) return;
+            ++Layers;
+            UPalmSound::Play(this, Name, Where, Loud, High * Pitch);
+        };
+        Layer(TEXT("impact_metal"), (.14f + .42f * Knock) * (1.f - .45f * Big), FMath::Lerp(.88f, .62f, Bang));
+        if (Hard > 260.f && PropFrame != GFrameCounter) Layer(TEXT("car_crash_light"), .28f + .5f * Bang, FMath::Lerp(1.05f, .84f, Bang));
+        if (Hard > 700.f) Layer(TEXT("car_crash_heavy"), .5f + .5f * Big, FMath::Lerp(1.06f, .92f, Big));
+        if (Hard > 880.f) Layer(TEXT("metal_crunch"), .24f + .4f * Big, .97f);
+        if (Against == EPalmGround::Wood) Layer(TEXT("impact_wood"), .3f + .5f * Bang, .66f);
+        else if (Against == EPalmGround::Concrete) Layer(TEXT("impact_concrete"), .2f + .4f * Bang, .7f);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH sound kmh=%.0f slide_kmh=%.0f against=%d layers=%d again=%d frame=%llu"), Hard * .036f, Slide * .036f, int32(Against), Layers, bAgain ? 1 : 0, (unsigned long long)GFrameCounter);
 }
 
 void UPalmImpactFeedback::PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, const UPrimitiveComponent* Body)

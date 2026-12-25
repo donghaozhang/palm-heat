@@ -1,0 +1,570 @@
+// The helicopter of the police: how it flies, its light, and what is seen from it.
+#include "PalmPoliceHeli.h"
+#include "GulfCharacter.h"
+#include "PalmBelief.h"
+#include "PalmCityState.h"
+#include "PalmController.h"
+#include "PalmPoliceBeam.h"
+#include "PalmSound.h"
+#include "PalmSquad.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundAttenuation.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarPoliceHeli(TEXT("palm.Police.Heli"), 1, TEXT("0: no helicopter of the police comes (as before). 1: from four stars on one comes, in the dark with a light"));
+TAutoConsoleVariable<int32> CVarPoliceHeliStars(TEXT("palm.Police.Heli.Stars"), 4, TEXT("From so many stars on the helicopter of the police comes"));
+TAutoConsoleVariable<int32> CVarPoliceHeliEyes(TEXT("palm.Police.Heli.Eyes"), 1, TEXT("0: those in the helicopter only light the street. 1: they see him from above, and all the others know it from them"));
+TAutoConsoleVariable<float> CVarPoliceHeliGlow(TEXT("palm.Police.Heli.Glow"), 1.f, TEXT("Times how bright the light of the police helicopter is"));
+TAutoConsoleVariable<float> CVarPoliceHeliHigh(TEXT("palm.Police.Heli.High"), 1900.f, TEXT("How high over the street the police helicopter flies where no house is in its way, in centimetres"));
+
+constexpr double HeliFrom = 26000., HeliGone = 25000.;          // so far off it appears, and so far off it is gone, in centimetres
+constexpr double HeliRound = 7400., HeliSeeks = 4600.;          // so far from him it stays, or from the place where they look for him
+constexpr double HeliOver = 1000.;                              // and so far over every roof
+constexpr double HeliTop = 6000., HeliPush = 620.;              // how fast it is, and how hard it speeds up and slows down
+constexpr double HeliCalls = 5., HeliFuel = 120., HeliTires = 50., HeliRests = 45., HeliTurns = 7.;     // seconds: until it comes, stays at the most, looks in vain, is away, and is away when there was nobody left to look for
+constexpr double HeliSeen = 14000.;                             // from so far off they know him
+constexpr double HeliLux = 14., HeliLeast = 9000., HeliMost = 110000.;       // so bright where it falls, and the candelas for it
+constexpr int32 HeliPlaces = 8, HeliCards = 4;
+const FVector HeliMiddle(0., 0., 170.), HeliLamp(373., 0., 42.), HeliMast(147., 0., 315.), HeliBoom(-462., -24.91, 255.);       // on the model, from the ground under its middle
+
+const TCHAR* const HeliAssets[] = { TEXT("/Game/PalmVehicles/HeliPolice/SM_HeliPolice.SM_HeliPolice"), TEXT("/Game/PalmVehicles/HeliPolice/SM_HeliPolice_MainRotor.SM_HeliPolice_MainRotor"),
+    TEXT("/Game/PalmVehicles/HeliPolice/SM_HeliPolice_TailRotor.SM_HeliPolice_TailRotor") };
+
+enum class EHeliDoes : uint8 { Nothing, Flies, Leaves };
+enum EHeliCard : int32 { HeliGlass, HeliBeacon, HeliStrobe, HeliSide };
+
+struct FHeliPlace { double Roof = 0.; bool bClear = false, bKnown = false; };
+
+struct FPoliceHeli
+{
+    TWeakObjectPtr<UWorld> World;
+    TSharedPtr<FStreamableHandle> Loads;
+    TWeakObjectPtr<AActor> Holder;
+    TWeakObjectPtr<UStaticMeshComponent> Main, Tail, Disc, Cards[HeliCards];
+    TWeakObjectPtr<UMaterialInstanceDynamic> DiscLook, Glows[HeliCards];
+    TWeakObjectPtr<USpotLightComponent> Light;
+    TWeakObjectPtr<UPointLightComponent> Red;
+    TWeakObjectPtr<UAudioComponent> Blades, Whine;
+    FPalmPoliceShaft Shaft;
+
+    EHeliDoes Does = EHeliDoes::Nothing;
+    FVector At = FVector::ZeroVector, Goes = FVector::ZeroVector, Push = FVector::ZeroVector;       // its middle
+    double Yaw = 0., YawRate = 0., Pitch = 0., Roll = 0., Turn = 0., Floor = 0.;
+    FHeliPlace Places[HeliPlaces];
+    double Under[4] = {};               // the roofs under it and before it
+    int32 Place = 0, Ask = 0, Look = 0;
+    double SwapAt = 0., HidSince = -1.;
+
+    FVector Aim = FVector::ZeroVector, Way = FVector::ForwardVector;
+    double Free = 0., Reach = 0., Sweep = 0.;
+    float Share = 0.f, Power = 0.f;
+
+    double CalledAt = -1., CameAt = 0., OverAt = -1., NextAt = 0., LookAt = 0., SaidAt = -100.;
+    float Aware = 0.f;
+    bool bHas = false, bNone = false, bSaidHas = false;
+} HeliSet;
+
+UStaticMeshComponent* HeliPart(AActor& Holder, UStaticMesh* Mesh, const FVector& At)
+{
+    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(&Holder, NAME_None, RF_Transient);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetStaticMesh(Mesh);
+    Part->SetRelativeLocation(At);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetCastShadow(false);
+    Part->SetReceivesDecals(false);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    Part->SetVisibleInRayTracing(false);
+    Part->SetupAttachment(Holder.GetRootComponent());
+    return Part;
+}
+
+void HeliVoice(TWeakObjectPtr<UAudioComponent>& Out, USceneComponent& On, FName Name)
+{
+    UAudioComponent* const Voice = UPalmSound::Loop(&On, Name);
+    Out = Voice;
+    if (!Voice) return;
+    // One hears it long before one sees it.
+    if (Voice->AttenuationSettings)
+    {
+        Voice->bOverrideAttenuation = true;
+        Voice->AttenuationOverrides = Voice->AttenuationSettings->Attenuation;
+        Voice->AttenuationOverrides.AttenuationShapeExtents = FVector(3000., 0., 0.);
+        Voice->AttenuationOverrides.FalloffDistance = 32000.f;
+        Voice->AttenuationOverrides.LPFRadiusMin = 7000.f;
+        Voice->AttenuationOverrides.LPFRadiusMax = 28000.f;
+    }
+    Voice->SetVolumeMultiplier(.01f);
+}
+
+// The blades go too fast to be seen as blades: over them lies the disc that the other helicopter has.
+void HeliDisc(FPoliceHeli& H, AActor& Holder)
+{
+    UStaticMesh* const Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+    UMaterialInterface* const Look = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Heli/M_PalmHeli_RotorDisc.M_PalmHeli_RotorDisc"));
+    if (!Cone || !Look) return;
+    const FBoxSphereBounds Shape = Cone->GetBounds();
+    const double Top = Shape.Origin.Z + Shape.BoxExtent.Z, High = FMath::Max(Shape.BoxExtent.Z * 2., 1.), Radius = 547., Rise = 16.;
+    UStaticMeshComponent* const Disc = HeliPart(Holder, Cone, HeliMast - HeliMiddle);
+    UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Look, Disc);
+    Own->SetScalarParameterValue(TEXT("Blades"), 4.f);
+    Own->SetScalarParameterValue(TEXT("Floor"), .015f);
+    Own->SetScalarParameterValue(TEXT("ViewGain"), 4.5f);
+    Own->SetScalarParameterValue(TEXT("Fade"), .9f);
+    Own->SetScalarParameterValue(TEXT("TipWeight"), .35f);
+    Own->SetScalarParameterValue(TEXT("ShapeRadius"), float(FMath::Max(Shape.BoxExtent.X, Shape.BoxExtent.Y)));
+    Own->SetScalarParameterValue(TEXT("ShapeTop"), float(Top));
+    Own->SetScalarParameterValue(TEXT("ShapeBottom"), float(Shape.Origin.Z - Shape.BoxExtent.Z));
+    Own->SetVectorParameterValue(TEXT("DiscColor"), FLinearColor(.003f, .003f, .003f));
+    Disc->SetMaterial(0, Own);
+    // Its tip points down: blades that carry bend up.
+    Disc->SetRelativeScale3D(FVector(Radius / 50., Radius / 50., -Rise / High));
+    Disc->SetRelativeLocation(HeliMast - HeliMiddle + FVector(0., 0., Top * Rise / High));
+    Disc->RegisterComponent();
+    H.Disc = Disc;
+    H.DiscLook = Own;
+}
+
+bool HeliMake(FPoliceHeli& H, UWorld& World)
+{
+    UStaticMesh* Meshes[3] = {};
+    for (int32 I = 0; I < 3; ++I) Meshes[I] = LoadObject<UStaticMesh>(nullptr, HeliAssets[I]);
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AActor* const Holder = Meshes[0] ? World.SpawnActor<AActor>(Params) : nullptr;
+    if (!Holder)
+    {
+        H.bNone = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI none: model=%d"), Meshes[0] ? 1 : 0);
+        return false;
+    }
+    USceneComponent* const Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
+    Root->SetMobility(EComponentMobility::Movable);
+    Holder->SetRootComponent(Root);
+    Root->RegisterComponent();
+    H.Holder = Holder;
+
+    // The model looks back over its tail, as all vehicles of the game do. By day its shadow runs over the street.
+    UStaticMeshComponent* const Body = HeliPart(*Holder, Meshes[0], -HeliMiddle);
+    Body->SetRelativeRotation(FRotator(0., 180., 0.));
+    Body->SetCastShadow(PalmCity::Now(&World).Late <= .2f);
+    Body->RegisterComponent();
+    if (Meshes[1]) { UStaticMeshComponent* const Part = HeliPart(*Holder, Meshes[1], HeliMast - HeliMiddle); Part->RegisterComponent(); H.Main = Part; }
+    if (Meshes[2]) { UStaticMeshComponent* const Part = HeliPart(*Holder, Meshes[2], HeliBoom - HeliMiddle); Part->RegisterComponent(); H.Tail = Part; }
+    HeliDisc(H, *Holder);
+
+    USpotLightComponent* const Light = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
+    Light->SetMobility(EComponentMobility::Movable);
+    Light->SetIntensityUnits(ELightUnits::Candelas);
+    Light->SetUseInverseSquaredFalloff(true);
+    Light->SetIntensity(0.f);
+    Light->SetLightColor(FLinearColor(.9f, .95f, 1.f));
+    Light->SetInnerConeAngle(2.6f);
+    Light->SetOuterConeAngle(5.6f);
+    Light->SetAttenuationRadius(8000.f);
+    Light->SetCastShadows(false);
+    Light->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
+    Light->SetVolumetricScatteringIntensity(0.f);
+    Light->SetIndirectLightingIntensity(0.f);
+    Light->SetAffectTranslucentLighting(false);
+    Light->SetSpecularScale(.35f);
+    Light->SetVisibility(false);
+    Light->SetupAttachment(Root);
+    Light->RegisterComponent();
+    H.Light = Light;
+
+    // The red one under its belly throws a little on its own skids and its tail, or nobody would see at night what flies there.
+    UPointLightComponent* const Red = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
+    Red->SetMobility(EComponentMobility::Movable);
+    Red->SetIntensityUnits(ELightUnits::Candelas);
+    Red->SetUseInverseSquaredFalloff(true);
+    Red->SetIntensity(28.f);
+    Red->SetLightColor(FLinearColor(1.f, .06f, .03f));
+    Red->SetAttenuationRadius(750.f);
+    Red->SetSourceRadius(8.f);
+    Red->SetCastShadows(false);
+    Red->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
+    Red->SetVolumetricScatteringIntensity(0.f);
+    Red->SetIndirectLightingIntensity(0.f);
+    Red->SetAffectTranslucentLighting(false);
+    Red->SetRelativeLocation(FVector(-90., 0., -40.) - HeliMiddle);
+    Red->SetVisibility(false);
+    Red->SetupAttachment(Root);
+    Red->RegisterComponent();
+    H.Red = Red;
+
+    UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+    UMaterialInterface* const Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
+    for (int32 I = 0; I < HeliCards && Plane && Glow; ++I)
+    {
+        UStaticMeshComponent* const Card = HeliPart(*Holder, Plane, FVector::ZeroVector);
+        UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Glow, Card);
+        // Its heart is white and goes by Glow alone: much tint and little glow, or a red lamp is a white one.
+        Own->SetVectorParameterValue(TEXT("Tint"), I == HeliGlass ? FLinearColor(.9f, .95f, 1.f) : I == HeliBeacon ? FLinearColor(12.f, .4f, .2f) : FLinearColor(3.f, 3.2f, 3.5f));
+        Card->SetMaterial(0, Own);
+        Card->SetUsingAbsoluteLocation(true);
+        Card->SetUsingAbsoluteRotation(true);
+        Card->SetUsingAbsoluteScale(true);
+        Card->SetVisibility(false);
+        Card->RegisterComponent();
+        H.Cards[I] = Card;
+        H.Glows[I] = Own;
+    }
+    H.Shaft.Make(*Holder, 600.f);
+    HeliVoice(H.Blades, *Root, TEXT("heli_rotor_loop"));
+    HeliVoice(H.Whine, *Root, TEXT("heli_turbine_loop"));
+    PalmCity::Did(TEXT("police helicopter"));
+    return true;
+}
+
+// Off the sky. What has been read from the disk stays.
+void HeliAway(FPoliceHeli& H)
+{
+    if (AActor* const Holder = H.Holder.Get()) Holder->Destroy();
+    const TSharedPtr<FStreamableHandle> Loads = H.Loads;
+    const TWeakObjectPtr<UWorld> World = H.World;
+    const double NextAt = H.NextAt;
+    H = FPoliceHeli();
+    H.Loads = Loads;
+    H.World = World;
+    H.NextAt = NextAt;
+}
+
+void HeliSays(FPoliceHeli& H, AGulfCharacter& Hero, const TCHAR* Words, double Now)
+{
+    if (Now < H.SaidAt + 12.) return;
+    H.SaidAt = Now;
+    Hero.Feedback(Words, 2.4f);
+}
+
+double HeliRoof(const UWorld& World, const FVector& Where, double Floor)
+{
+    FHitResult Hit;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceHeliRoof), false);
+    const bool bHit = World.LineTraceSingleByObjectType(Hit, FVector(Where.X, Where.Y, Floor + 9000.), FVector(Where.X, Where.Y, Floor - 300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+    return !bHit || Hit.bStartPenetrating ? 0. : FMath::Max(Hit.ImpactPoint.Z - Floor, 0.);        // nothing here is so high: what it starts in is no house
+}
+
+FVector HeliBearing(int32 Place) { return FVector::ForwardVector.RotateAngleAxis(360. * Place / HeliPlaces, FVector::UpVector); }
+
+// One question to the city in each frame: how high the roofs are at one of the places round him, or whether he can be seen from there. And the best of them is taken: with him in view, over low
+// houses, and before whoever looks.
+void HeliChooses(FPoliceHeli& H, const UWorld& World, const FVector& Middle, double Round, double High, const FVector& Camera, double ViewYaw, const FCollisionQueryParams& Query, double Now, bool bSpare)
+{
+    if (!bSpare || (GFrameCounter & 1))
+    {
+        const int32 K = H.Ask >> 1;
+        FHeliPlace& Its = H.Places[K];
+        const FVector There = Middle + Round * HeliBearing(K);
+        if (!(H.Ask & 1)) Its.Roof = HeliRoof(World, There, H.Floor);
+        else
+        {
+            const FVector From(There.X, There.Y, H.Floor + FMath::Max(High, Its.Roof + HeliOver));
+            Its.bClear = !World.LineTraceTestByChannel(From, FVector(Middle.X, Middle.Y, H.Floor + 130.), ECC_Visibility, Query);
+            Its.bKnown = true;
+        }
+        H.Ask = (H.Ask + 1) % (2 * HeliPlaces);
+    }
+    int32 Best = H.Place;
+    double Most = -1.e9;
+    for (int32 K = 0; K < HeliPlaces; ++K)
+    {
+        const FHeliPlace& Its = H.Places[K];
+        const FVector There = Middle + Round * HeliBearing(K);
+        const double Aside = FMath::Abs(FMath::FindDeltaAngleDegrees(ViewYaw, (There - Camera).Rotation().Yaw));
+        const double Worth = (Its.bClear ? 0. : -2.) - (Its.bKnown ? FMath::Max(Its.Roof + HeliOver - High, 0.) / 1500. : 1.) - 1.3 * FMath::SmoothStep(14., 80., Aside)
+            - .5 * FVector::Dist2D(There, H.At) * 1.e-4 + (K == H.Place ? .45 : 0.);
+        if (Worth > Most) { Most = Worth; Best = K; }
+    }
+    if (H.Places[H.Place].bClear) H.HidSince = -1.;
+    else if (H.HidSince < 0.) H.HidSince = Now;
+    if (Best == H.Place || (Now < H.SwapAt && (H.HidSince < 0. || Now - H.HidSince < .8))) return;
+    H.Place = Best;
+    H.SwapAt = Now + 7.;
+    H.HidSince = -1.;
+}
+
+// It leans to go somewhere, and leans back to stop there.
+void HeliFlies(FPoliceHeli& H, const FVector& Goal, const FVector& With, const FVector& Faces, double Now, double Dt)
+{
+    const FVector To(Goal.X - H.At.X, Goal.Y - H.At.Y, 0.);
+    const double Far = To.Size();
+    const FVector Want = (To.GetSafeNormal() * FMath::Min3(.6 * Far, FMath::Sqrt(1.4 * HeliPush * Far), HeliTop) + FVector(With.X, With.Y, 0.)).GetClampedToMaxSize(HeliTop);
+    const FVector Level(H.Goes.X, H.Goes.Y, 0.);
+    H.Push = FMath::VInterpTo(H.Push, ((Want - Level) * 1.5).GetClampedToMaxSize(HeliPush), Dt, 3.);
+    H.Goes = FVector(H.Goes.X + H.Push.X * Dt, H.Goes.Y + H.Push.Y * Dt, FMath::FInterpConstantTo(H.Goes.Z, FMath::Clamp((Goal.Z - H.At.Z) * .7, -650., 1100.), Dt, 560.));
+    H.At += H.Goes * Dt;
+
+    const double Pace = Level.Size(), Along = FMath::SmoothStep(900., 2600., Pace);
+    const FVector Looks = Faces.RotateAngleAxis(34., FVector::UpVector) * (1. - Along) + (Pace > 1. ? Level / Pace : FVector::ZeroVector) * Along;
+    if (Looks.SizeSquared2D() > .01) H.YawRate = FMath::FInterpTo(H.YawRate, FMath::Clamp(1.3 * FMath::FindDeltaAngleDegrees(H.Yaw, Looks.Rotation().Yaw), -52., 52.), Dt, 2.2);
+    H.Yaw = FRotator::NormalizeAxis(H.Yaw + H.YawRate * Dt);
+    const FVector Fwd = FRotator(0., H.Yaw, 0.).Vector(), Right(-Fwd.Y, Fwd.X, 0.);
+    const auto Leans = [](double Pushes) { return .85 * FMath::RadiansToDegrees(FMath::Atan2(Pushes, 981.)); };
+    H.Pitch = FMath::FInterpTo(H.Pitch, FMath::Clamp(1.5 - Leans(H.Push | Fwd) - 9. * (H.Goes | Fwd) / HeliTop, -30., 20.) + .6 * FMath::Sin(Now * 1.1), Dt, 2.6);
+    H.Roll = FMath::FInterpTo(H.Roll, FMath::Clamp(Leans(H.Push | Right) + 7. * (H.Goes | Right) / HeliTop, -30., 30.) + .8 * FMath::Sin(Now * .83 + 1.), Dt, 2.6);
+}
+
+// What the two in it see, four times a second. True: they have him before them.
+void HeliLooks(FPoliceHeli& H, UWorld& World, AGulfCharacter& Hero, const APawn& Pawn, const FVector& Lamp, float Dark, const FCollisionQueryParams& Query, double Now)
+{
+    if (Now < H.LookAt && Now > H.LookAt - 2.) return;
+    H.LookAt = Now + .25;
+    H.bHas = false;
+    const UPalmSquad* const Squad = UPalmSquad::Of(&World);
+    if (CVarPoliceHeliEyes.GetValueOnGameThread() == 0 || (Squad && Squad->IsBlind())) return;
+    const FVector Him = Pawn.GetActorLocation(), To = Him - Lamp;
+    const double Away = To.Size(), Speed = Pawn.GetVelocity().Size2D();
+    const bool bOnFoot = &Pawn == &Hero, bLit = Dark < .5f || (To.GetSafeNormal() | H.Way) > .9914;       // seven and a half degrees: the light and its rim
+    bool bClear = false;
+    if (Away < HeliSeen)
+    {
+        // His head, and past a trunk or a post beside him.
+        const FVector Up(0., 0., bOnFoot ? 60. : 95.), Side = FVector(-To.Y, To.X, 0.).GetSafeNormal() * 65.;
+        bClear = !World.LineTraceTestByChannel(Lamp, Him + Up, ECC_Visibility, Query) || !World.LineTraceTestByChannel(Lamp, Him + Up + Side, ECC_Visibility, Query);
+    }
+    if (!Hero.IsSearching())
+    {
+        H.Aware = 0.f;
+        if (!bClear || !(bLit || (!bOnFoot && Speed > 300. && Away < 9000.))) return;
+        H.bHas = true;
+        Hero.WitnessedByPolice();
+        return;
+    }
+    // They look for him: in the light he is found at once, by day whoever runs or drives fast is, and one who stands still under them is not.
+    const float Quick = Speed < 40. ? .12f : Speed < 300. ? .3f : 1.f;
+    const float Gains = !bClear ? -.3f : Dark >= .5f ? (bLit ? 1.7f : !bOnFoot && Speed > 900. ? .4f : -.3f) : Away < 8000. ? .7f * Quick * (bOnFoot && Hero.IsCrouched() ? .5f : 1.f) : -.3f;
+    H.Aware = FMath::Clamp(H.Aware + .25f * Gains, 0.f, 1.f);
+    if (H.Aware < 1.f) return;
+    H.Aware = 0.f;
+    H.bHas = true;
+    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI found dist=%.0f lit=%d foot=%d speed=%.0f dark=%.2f t=%.2f"), Away, bLit ? 1 : 0, bOnFoot ? 1 : 0, Speed, Dark, Now);
+    Hero.WitnessedByPolice();
+}
+
+void HeliCard(FPoliceHeli& H, int32 I, const FVector& At, const FVector& Camera, double Size, float Glow)
+{
+    UStaticMeshComponent* const Card = H.Cards[I].Get();
+    UMaterialInstanceDynamic* const Own = H.Glows[I].Get();
+    if (!Card || !Own) return;
+    const bool bShow = Glow > .004f;
+    if (Card->IsVisible() != bShow) Card->SetVisibility(bShow);
+    if (!bShow) return;
+    const FVector To = Camera - At;
+    Own->SetScalarParameterValue(TEXT("Glow"), Glow);
+    Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At + To.GetSafeNormal() * FMath::Min(60., .2 * To.Size()), FVector(Size * FMath::Clamp(To.Size() / 4500., 1., 2.6) / 100.)));
+}
+
+// The light, its beam in the air, and the small lamps that say from afar what it is.
+void HeliShines(FPoliceHeli& H, const UWorld& World, const FTransform& Its, const FPalmBelief& B, const FVector& Camera, float Dark, double Now, float Dt)
+{
+    const FVector Lamp = Its.TransformPosition(HeliLamp - HeliMiddle);
+    FVector Want = B.At + .3 * B.Goes - FVector(0., 0., 40.);
+    if (B.Lost())
+    {
+        // Wider and wider, always as fast as an eye can follow.
+        const double Wide = FMath::Min(350. + 70. * B.Since, 2500.) * (.8 + .2 * FMath::Sin(.37 * Now));
+        H.Sweep = FMath::Fmod(H.Sweep + Dt * FMath::Clamp(850. / Wide, .3, 1.5), 2. * UE_DOUBLE_PI);
+        Want = B.Last + FVector(FMath::Cos(H.Sweep), FMath::Sin(H.Sweep), 0.) * Wide - FVector(0., 0., 60.);
+    }
+    if (H.Does == EHeliDoes::Leaves) Want = Lamp + H.Goes.GetSafeNormal2D() * 3000. - FVector(0., 0., 1500.);
+    H.Aim = H.Aim.IsNearlyZero() ? Want : FMath::VInterpTo(H.Aim, Want, Dt, B.Lost() ? 1.8f : 3.4f);
+    const FVector To = H.Aim - Lamp;
+    const double Away = FMath::Max(To.Size(), 100.);
+    H.Way = To / Away;
+
+    USpotLightComponent* const Light = H.Light.Get();
+    H.Share = FMath::FInterpConstantTo(H.Share, H.Does == EHeliDoes::Flies && Away < 13000. ? 1.f : 0.f, Dt, .9f);
+    const float On = H.Share * FMath::Clamp((Dark - .3f) / .4f, 0.f, 1.f) * FMath::Max(CVarPoliceHeliGlow.GetValueOnGameThread(), 0.f);
+    if (Light && On > .004f)
+    {
+        // As with the lamps of the cars: as bright on the first thing in its way as if it went on, and nothing behind that.
+        FHitResult Hit;
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceHeliLight), false);
+        const double Most = Away + 1500.;
+        const double Free = World.LineTraceSingleByObjectType(Hit, Lamp, Lamp + H.Way * Most, FCollisionObjectQueryParams(ECC_WorldStatic), Query) && !Hit.bStartPenetrating ? FMath::Max(double(Hit.Distance), 300.) : Most;
+        H.Free = H.Free <= 0. ? Free : FMath::FInterpTo(H.Free, Free, double(Dt), Free < H.Free ? 16. : 7.);
+        H.Reach = H.Free * 1.12 + 350.;
+        const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(H.Free / H.Reach, 1.), 4.));
+        const float Power = float(FMath::Clamp(HeliLux * FMath::Square(H.Free * .01), HeliLeast, HeliMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 3.));
+        H.Power = H.Power <= 0.f ? Power : FMath::FInterpTo(H.Power, Power, Dt, 6.f);
+        Light->SetAttenuationRadius(float(H.Reach));
+        Light->SetIntensity(H.Power * On);
+        Light->SetWorldLocationAndRotation(Lamp + H.Way * 12., H.Way.Rotation());
+        if (!Light->IsVisible()) Light->SetVisibility(true);
+        const float Rain = PalmCity::Now(&World).Rain;
+        H.Shaft.Show(World, Camera, Lamp + H.Way * 10., H.Way, H.Free * 1.03, H.Free * .078, On * (.3f + .25f * Rain));
+        // Whoever stands in the light looks into it.
+        const double Aside = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Camera - Lamp).GetSafeNormal() | H.Way, -1., 1.)));
+        const float Blinds = float(1. - FMath::SmoothStep(3., 17., Aside)), Faces = float(1. - FMath::SmoothStep(80., 125., Aside));
+        HeliCard(H, HeliGlass, Lamp + H.Way * 20., Camera, FMath::Lerp(48., 200., double(Blinds)), On * Faces * FMath::Lerp(.55f, 2.2f, Blinds));
+    }
+    else
+    {
+        if (Light && Light->IsVisible()) Light->SetVisibility(false);
+        H.Shaft.Hide();
+        HeliCard(H, HeliGlass, Lamp, Camera, 1., 0.f);
+    }
+
+    const float Lamps = FMath::Lerp(.75f, 1.f, Dark);
+    const double Beat = FMath::Fmod(Now, 1.1), Pulse = FMath::Fmod(Now + .4, 1.3);
+    const bool bRed = Beat < .12, bWhite = Pulse < .05 || (Pulse > .15 && Pulse < .2);
+    HeliCard(H, HeliBeacon, Its.TransformPosition(FVector(-90., 0., -12.) - HeliMiddle), Camera, 95., bRed ? .9f * Lamps : 0.f);
+    if (UPointLightComponent* const Red = H.Red.Get()) if (const bool bOn = bRed && Dark > .3f; Red->IsVisible() != bOn) Red->SetVisibility(bOn);
+    HeliCard(H, HeliStrobe, Its.TransformPosition(FVector(-500., 0., 345.) - HeliMiddle), Camera, 85., bWhite ? .8f * Lamps : 0.f);
+    // Red on its left, green on its right: whoever looks sees one of the two.
+    const bool bLeft = (Its.InverseTransformPosition(Camera)).Y < 0.;
+    if (UMaterialInstanceDynamic* const Own = H.Glows[HeliSide].Get()) Own->SetVectorParameterValue(TEXT("Tint"), bLeft ? FLinearColor(8.f, .3f, .15f) : FLinearColor(.3f, 7.f, 1.2f));
+    HeliCard(H, HeliSide, Its.TransformPosition(FVector(-400., bLeft ? -128. : 128., 205.) - HeliMiddle), Camera, 34., .45f * Lamps);
+}
+}
+
+void FPalmPoliceHeli::Tick(UWorld& World, bool bLaw)
+{
+    FPoliceHeli& H = HeliSet;
+    if (H.World.Get() != &World) { H = FPoliceHeli(); H.World = &World; }
+    if (H.Does != EHeliDoes::Nothing && !H.Holder.IsValid()) HeliAway(H);
+    const APalmController* const PC = Cast<APalmController>(World.GetFirstPlayerController());
+    AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
+    const APawn* const Pawn = PC ? PC->GetPawn() : nullptr;
+    const double Now = World.GetTimeSeconds();
+    if (CVarPoliceHeli.GetValueOnGameThread() == 0 || H.bNone || !bLaw || !Hero || !Pawn || !PC->PlayerCameraManager)
+    {
+        if (H.Does != EHeliDoes::Nothing) HeliAway(H);
+        return;
+    }
+    const int32 Level = Hero->IsDead() ? 0 : Hero->GetWantedLevel(), From = FMath::Max(CVarPoliceHeliStars.GetValueOnGameThread(), 1);
+    const bool bWanted = Level >= From;
+    if (H.Does == EHeliDoes::Nothing && !bWanted && Level < From - 1) { H.CalledAt = -1.; return; }
+
+    // One star before it is needed it is read from the disk, so that no frame waits for it.
+    if (!H.Loads.IsValid())
+    {
+        TArray<FSoftObjectPath> Paths;
+        for (const TCHAR* const Each : HeliAssets) Paths.Emplace(Each);
+        Paths.Emplace(TEXT("/Game/PalmHeat/Heli/M_PalmHeli_RotorDisc.M_PalmHeli_RotorDisc"));
+        H.Loads = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
+    }
+    const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+    const FRotator View = PC->PlayerCameraManager->GetCameraRotation();
+    const FPalmBelief& B = FPalmBelief::Of(World);
+    const float Dt = FMath::Min(World.GetDeltaSeconds(), .1f);
+    if (H.Does == EHeliDoes::Nothing)
+    {
+        if (!bWanted) { H.CalledAt = -1.; return; }
+        if (H.CalledAt < 0. || Now < H.CalledAt) H.CalledAt = Now;
+        if (Now - H.CalledAt < HeliCalls || Now < H.NextAt || (H.Loads.IsValid() && !H.Loads->HasLoadCompleted()) || !HeliMake(H, World)) return;
+        H.Does = EHeliDoes::Flies;
+        H.CameAt = Now;
+        H.Floor = B.At.Z - 90.;
+        const FVector Back = -FRotator(0., View.Yaw + (FMath::RandBool() ? 24. : -24.), 0.).Vector();
+        H.At = FVector(Camera.X, Camera.Y, H.Floor + 5200.) + Back * HeliFrom;
+        H.Goes = -Back * .9 * HeliTop;
+        H.Yaw = (-Back).Rotation().Yaw;
+        H.Place = FMath::RoundToInt(FRotator::ClampAxis(View.Yaw) * HeliPlaces / 360.) % HeliPlaces;
+        for (UAudioComponent* const Voice : { H.Blades.Get(), H.Whine.Get() }) if (Voice) Voice->Play(FMath::FRandRange(0.f, 1.5f));
+        HeliSays(H, *Hero, TEXT("Radio: Air unit is on its way."), Now);
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI comes level=%d from=(%.0f,%.0f,%.0f) shaft=%d disc=%d voice=%d dark=%.2f t=%.2f"), Level, H.At.X, H.At.Y, H.At.Z, H.Shaft.IsMade() ? 1 : 0, H.Disc.IsValid() ? 1 : 0,
+            H.Blades.IsValid() ? 1 : 0, PalmCity::Dark(&World), Now);
+    }
+
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceHeli), false, Hero);
+    Query.AddIgnoredActor(Pawn);
+    const bool bLost = B.Lost();
+    if (H.Does == EHeliDoes::Flies)
+    {
+        if (bWanted) H.OverAt = -1.;
+        else if (H.OverAt < 0.) H.OverAt = Now;
+        const TCHAR* const Why = H.OverAt >= 0. && Now - H.OverAt > 2.5 ? TEXT("over") : bLost && B.Since > HeliTires ? TEXT("in-vain") : Now - H.CameAt > HeliFuel ? TEXT("fuel") : nullptr;
+        if (Why)
+        {
+            H.Does = EHeliDoes::Leaves;
+            H.NextAt = Now + (bWanted ? HeliRests : HeliTurns);
+            H.Push = FVector::ZeroVector;
+            if (bWanted) HeliSays(H, *Hero, TEXT("Radio: Air unit is low on fuel and heads home."), Now);
+            UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI leaves why=%s after=%.1f since=%.1f t=%.2f"), Why, Now - H.CameAt, B.Since, Now);
+        }
+    }
+    else if (bWanted && Now >= H.NextAt)
+    {
+        H.Does = EHeliDoes::Flies;
+        H.CameAt = Now;
+        H.OverAt = -1.;
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI turns back away=%.0f t=%.2f"), FVector::Dist(H.At, B.At), Now);
+    }
+
+    FVector Goal, With = FVector::ZeroVector, Faces = (B.At - H.At).GetSafeNormal2D();
+    const double High = FMath::Max(double(CVarPoliceHeliHigh.GetValueOnGameThread()), 1200.) + (bLost ? 600. : 0.);
+    if (H.Does == EHeliDoes::Flies)
+    {
+        H.Floor = FMath::FInterpTo(H.Floor, B.At.Z - 90., double(Dt), .8);
+        // Ahead of a car, or it would always be behind it.
+        With = bLost ? FVector::ZeroVector : B.Goes.GetClampedToMaxSize2D(4800.);
+        const FVector Middle = B.At + (1.3 * With).GetClampedToMaxSize2D(4200.);
+        const double Round = bLost ? HeliSeeks : HeliRound;
+        HeliChooses(H, World, Middle, Round, High, Camera, View.Yaw, Query, Now, PalmCity::Now(&World).Late > .2f);
+        const FHeliPlace& Its = H.Places[H.Place];
+        Goal = Middle + Round * HeliBearing(H.Place).RotateAngleAxis(13. * FMath::Sin(.13 * Now), FVector::UpVector);
+        Goal.Z = H.Floor + FMath::Max(High, Its.Roof + HeliOver) + FMath::Clamp((FVector::Dist2D(Goal, H.At) - 7000.) * .12, 0., 2200.) + 45. * FMath::Sin(.5 * Now);
+    }
+    else
+    {
+        const FVector Off = H.Goes.SizeSquared2D() > FMath::Square(500.) ? H.Goes.GetSafeNormal2D() : (H.At - Camera).GetSafeNormal2D();
+        Goal = H.At + Off * HeliFrom;
+        Goal.Z = H.Floor + 6000.;
+        Faces = Off;
+        if (FVector::Dist2D(H.At, Camera) > HeliGone)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI gone t=%.2f"), Now);
+            HeliAway(H);
+            return;
+        }
+    }
+    // Over whatever stands in its way: under it, and where it will be in a moment.
+    constexpr double Ahead[4] = { 0., .8, 1.6, 2.6 };
+    H.Look = (H.Look + 1) & 3;
+    H.Under[H.Look] = HeliRoof(World, H.At + H.Goes * Ahead[H.Look], H.Floor);
+    Goal.Z = FMath::Max(Goal.Z, H.Floor + FMath::Max(FMath::Max(H.Under[0], H.Under[1]), FMath::Max(H.Under[2], H.Under[3])) + .9 * HeliOver);
+    HeliFlies(H, Goal, With, Faces, Now, Dt);
+
+    AActor* const Holder = H.Holder.Get();
+    const FTransform Its(FRotator(H.Pitch, H.Yaw, H.Roll).Quaternion(), H.At);
+    Holder->GetRootComponent()->SetWorldLocationAndRotation(H.At, Its.GetRotation());
+    H.Turn = FMath::Fmod(H.Turn + 990. * Dt, 360.);
+    const FQuat Back = FRotator(0., 180., 0.).Quaternion();
+    if (UStaticMeshComponent* const Main = H.Main.Get()) Main->SetRelativeRotation(FRotator(0., H.Turn, 0.).Quaternion() * Back);
+    if (UStaticMeshComponent* const Tail = H.Tail.Get()) Tail->SetRelativeRotation(FRotator(H.Turn * 2.2, 0., 0.).Quaternion() * Back);
+    if (UStaticMeshComponent* const Disc = H.Disc.Get()) Disc->SetRelativeRotation(FRotator(0., .08 * H.Turn + FMath::FRandRange(-2., 2.), 0.));
+    if (UMaterialInstanceDynamic* const Look = H.DiscLook.Get()) Look->SetScalarParameterValue(TEXT("Phase2"), FMath::FRandRange(0.f, 2.f * UE_PI));
+
+    const float Dark = PalmCity::Dark(&World);
+    HeliShines(H, World, Its, B, Camera, Dark, Now, Dt);
+    const bool bHad = H.bHas;
+    if (H.Does == EHeliDoes::Flies) HeliLooks(H, World, *Hero, *Pawn, Its.TransformPosition(HeliLamp - HeliMiddle), Dark, Query, Now);
+    if (H.bHas && !H.bSaidHas) { H.bSaidHas = true; HeliSays(H, *Hero, TEXT("Radio: Air unit has eyes on him."), Now); }
+    if (bLost) H.bSaidHas = false;
+    if (H.bHas != bHad)
+        UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI sees=%d how=%d away=%.0f high=%.0f place=%d pace=%.0f t=%.2f"), H.bHas ? 1 : 0, int32(B.How), FVector::Dist(H.At, B.At), H.At.Z - H.Floor, H.Place, H.Goes.Size2D(), Now);
+
+    // Louder when it leans into the air, higher when it comes and lower when it goes.
+    const FVector ToCamera = Camera - H.At;
+    const float Tone = 1.f + float(FMath::Clamp((H.Goes | ToCamera.GetSafeNormal()) / 34300., -.12, .12)), Works = float(H.Push.Size() / HeliPush);
+    if (UAudioComponent* const Voice = H.Blades.Get()) { Voice->SetVolumeMultiplier(.36f + .08f * Works); Voice->SetPitchMultiplier(Tone * (.97f + .05f * Works)); }
+    if (UAudioComponent* const Voice = H.Whine.Get()) { Voice->SetVolumeMultiplier(.09f); Voice->SetPitchMultiplier(Tone); }
+}

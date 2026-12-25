@@ -12,7 +12,7 @@ constexpr float Dome = .93f;            // where on its half width the side of a
 
 const FSize Sizes[Styles] =
 {
-    { 33.12f, 11.87f, 23.0f, 1.f / 5.f, 1.25f, 15.2f },
+    { 33.12f, 11.87f, 23.0f, 1.f / 10.f, 1.25f, 15.2f },      // each spoke of a pair is one: the openings on its two sides are 45 and 27 degrees
     { 31.70f, 10.15f, 21.5f, 1.f / 10.f, 1.2f, 14.6f },
     { 30.26f, 8.75f, 20.6f, 1.f / 16.f, 1.1f, 13.4f },
     { 41.50f, 12.95f, 24.8f, 1.f / 8.f, 1.7f, 16.2f }

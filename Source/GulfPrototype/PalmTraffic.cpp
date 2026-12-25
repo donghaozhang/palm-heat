@@ -1901,7 +1901,7 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
     TArray<PalmAhead::FOther, TInlineAllocator<32>> Others;
     PalmAhead::FOther Slow;
     FPalmTrafficCar* Its = nullptr;
-    bool bRoundIt = false, bItMoves = false;
+    bool bRoundIt = false, bItMoves = false, bWreck = false;
     double Keeps = -1.e9;       // where its left side is in the middle of its lane: it moves over for him, but may have to come back beside a parked one
     for (const FPalmTrafficState::FCar& Each : FPalmTrafficNear(T, Me))
     {
@@ -1916,6 +1916,7 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
         O.Id = Each.Car.id;
         O.bDrives = X->IsInTraffic() && Each.Port->bTaken;
         Others.Add(O);
+        bWreck |= GPalmTrafficHazard != 0 && On > -Own.X && FMath::Abs(X->Speed) < 120.f && Hurt(*X, *Each.Port, T.WorldTime);
         bRoundIt |= O.Goes < -60. && On > 0. && (Each.Port->Plan.Side > 100.f || Each.Port->Phase == 2);        // it comes round something, and needs more than its half
         if (O.Id != Who) continue;
         Slow = O; Its = Each.Port.Get(); Keeps = X->IsInTraffic() ? X->Dimensions.Y * .5 - 25. : -1.e9;
@@ -1931,7 +1932,8 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
     const double More = P.Step == EPass::Beside ? 0. : 850.;
     const auto Clear = [&]
     {
-        if (Side > 300. || Takes(Slow.Span, Slow.Goes, Own.X, Fast, Speed).Road + More * .5 > Straight) return false;
+        // Past an accident they all go slowly, he as well: he would come to a stand beside it, out on the centre line.
+        if (bWreck || Side > 300. || Takes(Slow.Span, Slow.Goes, Own.X, Fast, Speed).Road + More * .5 > Straight) return false;
         if (Side + Own.Y > 235. && bRoundIt) return false;
         const FVector Edge = At + FVector(ToLeft * (Side + Own.Y - Beside + 20.), 0.);
         if (!PalmBeachTraffic::OnCarriageway(Edge.X, Edge.Y)) return false;

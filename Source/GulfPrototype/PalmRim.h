@@ -14,7 +14,7 @@ class UPrimitiveComponent;
 // In the dark and against a low sun he and his car were one black shape. As on a film set two weak lights without a shadow stand behind whoever the picture is about,
 // one on each side and a little higher, and shine on nobody but him, his car and the people beside him: an edge of light parts them from the street, and the street itself
 // is no brighter. Each has the colour of what shines on that side: the sun while it is low, the lamps and signs at night, the moon where there are none.
-// In broad daylight they are out and cost nothing. palm.Rim 0 = never.
+// While a film camera is on they stand behind whom it shows, be it another man or a car. In broad daylight they are out and cost nothing. palm.Rim 0 = never.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRim : public UTickableWorldSubsystem
 {
@@ -32,6 +32,8 @@ public:
     float Fill() const { return Fills; }
     /** So many times brighter that light is now, for everybody: 1 by day and without this. */
     float Lift() const { return Lifts; }
+    /** Where the one is whom the picture is about; false while nobody is lit. */
+    bool Where(FVector& At) const;
 
     FString Status() const;
 
@@ -49,7 +51,8 @@ private:
     FLinearColor Around[Winds], Sums[Winds];    // what the lamps give from each direction of the compass, and the round that is being counted
     FVector EyeWas = FVector::ZeroVector, Counted = FVector::ZeroVector;
     FRotator LookedWas = FRotator::ZeroRotator;
-    TWeakObjectPtr<const ACharacter> Filmed;    // somebody else, while a film camera shows him
+    TWeakObjectPtr<const AActor> Filmed;        // whom a film camera shows, a man or a car; nobody in his own view
+    TWeakObjectPtr<const AActor> Stands;        // whom the lights stand behind now
     double NextLook = 0., NextLine = 0., NextFace = 0.;
     float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f;
     int32 NextLamp = 0, Keeps = 0;
@@ -62,5 +65,5 @@ private:
     static void Forget(FMarks& Its);
     void Count(const UWorld& World, const FVector& At, bool bAtOnce);
     const APalmVehicle* Beside(const UWorld& World, const AGulfCharacter& Hero) const;
-    const ACharacter* InPicture(const UWorld& World, const AActor& Him, const FVector& Eye, const FRotator& Looking) const;
+    const AActor* InPicture(const UWorld& World, const AActor& Him, const FVector& Eye, const FRotator& Looking, float Fov) const;
 };

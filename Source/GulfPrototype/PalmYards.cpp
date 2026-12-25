@@ -33,6 +33,7 @@ const TCHAR* const CutPaint = TEXT("/Game/PalmHeat/World/Materials/M_Palm_Masked
 const TCHAR* const Guests[] = {TEXT("Palmetto"), TEXT("Cabana"), TEXT("Drover"), TEXT("Pico"), TEXT("GladesXL"), TEXT("Meteora")};
 
 constexpr double Over = 240., Pit = -70.;       // cm: what lies that far below the foot of the wall is no pavement
+constexpr double Back = 18.;                    // posts and kerbs stand out over the front of a yard by less: all of it stands back, and the pavement is free to its edge
 constexpr int32 PlacesAStep = 6, AtOnce = 14000;
 constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 2600.f, LampFar = 9000.f, WireCell = 28.f;
 
@@ -186,12 +187,13 @@ void UPalmYards::Start()
     {
         const FVector X = Is.Along * Is.Hand;
         FLot& Its = Lots.AddDefaulted_GetRef();
-        Its.At = FTransform(FRotator(0., FMath::RadiansToDegrees(FMath::Atan2(X.Y, X.X)), 0.), Is.Foot);
+        const FRotator Turn(0., FMath::RadiansToDegrees(FMath::Atan2(X.Y, X.X)), 0.);
+        Its.At = FTransform(Turn, Is.Foot + Turn.RotateVector(FVector(0., Back, 0.)));
         Its.Long = Is.Long;
         Its.Hand = Is.Hand;
         FPalmYardLot& New = Stock->Lots.AddDefaulted_GetRef();
         New.Long = Is.Long;
-        New.Deep0 = Is.Deep0;
+        New.Deep0 = Is.Deep0 - Back;
         New.Slope = Is.Slope;
         New.Hand = Is.Hand;
         New.Seed = Lots.Num();

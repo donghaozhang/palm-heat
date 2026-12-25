@@ -21,6 +21,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarTidy(TEXT("palm.Tidy"), 1, TEXT("1 = memory is cleaned up while nothing moves in the picture, and not in a chase. 0 = once a minute, whatever happens, as the engine does it."));
 TAutoConsoleVariable<float> CVarTidyLeast(TEXT("palm.Tidy.Least"), 12.f, TEXT("How many milliseconds the last clean-up has to have taken for its moment to be chosen."));
+TAutoConsoleVariable<int32> CVarTidyChecks(TEXT("palm.Tidy.Checks"), 0, TEXT("1 = before every clean-up the engine also checks its own books, as it does in every program that is not the finished one; the picture waits for that too. 0 = it only cleans up, as in the finished program."));
 
 constexpr double EarlyFrom = 30.;           // seconds since the last one: from then on a good moment is taken
 constexpr double HeldFrom = 45.;            // from then on the engine might begin on its own, once in 61 s
@@ -31,6 +32,7 @@ constexpr uint64 LeastFree = 4ull << 30;    // bytes; with less than this nothin
 double SweptAt = 0., BeganAt = 0., MovedAt = 0.;
 float TookMs = 0.f;
 bool bHeld = false;
+int32 Checks = -1, OwnChecks = 0;           // what was asked for last, and what the engine began with
 FVector StoodAt = FVector::ZeroVector;
 FRotator LookedTo = FRotator::ZeroRotator;
 
@@ -59,8 +61,22 @@ bool IsBusy(const UWorld& World, const APalmController* Controller)
     return PalmCity::QuietFor(&World) < 15. || PalmCity::Now(&World).bFilmed || (Hero && Hero->GetWantedLevel() > 0) || (Pawn && Pawn->GetVelocity().SizeSquared() > FMath::Square(700.));
 }
 
+void FollowChecks()
+{
+    const int32 Want = CVarTidyChecks.GetValueOnGameThread() ? 1 : 0;
+    if (Want == Checks) return;
+    static IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(TEXT("gc.VerifyAssumptions"));
+    if (!Var) return;
+    if (Checks < 0) OwnChecks = Var->GetInt();
+    Checks = Want;
+    // Weaker than what somebody types into the console: that stays as it is.
+    Var->Set(Want ? OwnChecks : 0, ECVF_SetByGameSetting);
+    UE_LOG(LogTemp, Display, TEXT("PALM_TIDY checks=%d engine_had=%d now=%d"), Want, OwnChecks, Var->GetInt());
+}
+
 bool Look(float)
 {
+    FollowChecks();
     const double Now = FPlatformTime::Seconds();
     UWorld* const World = GameWorld();
     if (!World || !CVarTidy.GetValueOnGameThread() || FApp::UseFixedTimeStep())

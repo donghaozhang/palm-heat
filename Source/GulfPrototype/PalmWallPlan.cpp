@@ -538,14 +538,23 @@ struct FHand
         if (Rng.FRand() < .7f) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide * Rng.FRandRange(.25f, .75f), U + Rng.FRandRange(-30.f, 30.f), Rng.FRandRange(.8f, 1.15f), Rng.FRandRange(-.1f, .16f));
         return Wide;
     }
+    /** How large a large one gets that begins here: as large as elsewhere, or as there is room for it where they have a ladder. */
+    template <class FMiddle> float Fits(float R, const FVector2f& Size, float Usual, float Spare, const FMiddle& Middle) const
+    {
+        const float Least = FMath::Min(Usual, (On.High - Spare) / Size.Y);
+        for (float Scale = FMath::Min(Usual * On.Vast, (On.High - Spare) / Size.Y); Scale > Least + .05f; Scale -= .1f)
+            if (const float U = Middle(Scale), Half = Size.Y * Scale * .5f; Free({R + 2.f, U - Half, R + Size.X * Scale + 10.f, U + Half}, 8.f)) return Scale;
+        return Least;
+    }
     /** A long name and those who wrote theirs beside it. */
     float Mural(float R)
     {
         bool bFlip = false;
         const int32 Which = Large(EPalmWall::Piece, bFlip);
-        const float Scale = FMath::Min(1.12f, (On.High - 30.f) / PalmWallArt::Size(EPalmWall::Piece, Which).Y) * Rng.FRandRange(.94f, 1.f), Wide = PalmWallArt::Size(EPalmWall::Piece, Which).X * Scale;
-        const float U = FMath::Min(On.High - PalmWallArt::Size(EPalmWall::Piece, Which).Y * Scale * .5f - 8.f, On.High < 215.f ? On.High * .5f + 8.f : 125.f);
-        if (!Paint(EPalmWall::Piece, Which, R + Wide * .5f + 4.f, U, Scale, 0.f)) return 90.f;
+        const FVector2f Size = PalmWallArt::Size(EPalmWall::Piece, Which);
+        const auto Middle = [&](float Scale) { return FMath::Min(On.High - Size.Y * Scale * .5f - 8.f, On.High < 215.f ? On.High * .5f + 8.f : FMath::Max(125.f, Size.Y * Scale * .5f + 14.f)); };
+        const float Scale = Fits(R, Size, 1.12f, 30.f, Middle) * Rng.FRandRange(.94f, 1.f), Wide = Size.X * Scale;
+        if (!Paint(EPalmWall::Piece, Which, R + Wide * .5f + 4.f, Middle(Scale), Scale, 0.f)) return 90.f;
         ++Murals;
         if (Rng.FRand() < .6f) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide + Rng.FRandRange(48.f, 70.f), Rng.FRandRange(60.f, FMath::Min(150.f, On.High - 32.f)), Rng.FRandRange(.6f, .9f), Rng.FRandRange(-.08f, .14f));
         // Somebody does not care for it.
@@ -556,8 +565,10 @@ struct FHand
     {
         bool bFlip = false;
         const int32 Which = Large(EPalmWall::Figure, bFlip);
-        const float Scale = FMath::Min(1.25f, (On.High - 20.f) / PalmWallArt::Size(EPalmWall::Figure, Which).Y), Wide = PalmWallArt::Size(EPalmWall::Figure, Which).X * Scale;
-        if (Paint(EPalmWall::Figure, Which, R + Wide * .5f + 4.f, 12.f + PalmWallArt::Size(EPalmWall::Figure, Which).Y * Scale * .5f, Scale, 0.f, bFlip)) ++Creatures;
+        const FVector2f Size = PalmWallArt::Size(EPalmWall::Figure, Which);
+        const auto Middle = [&Size](float Scale) { return 12.f + Size.Y * Scale * .5f; };
+        const float Scale = Fits(R, Size, 1.25f, 20.f, Middle), Wide = Size.X * Scale;
+        if (Paint(EPalmWall::Figure, Which, R + Wide * .5f + 4.f, Middle(Scale), Scale, 0.f, bFlip)) ++Creatures;
         const bool bSigned = Rng.FRand() < .5f;
         if (bSigned) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide + Rng.FRandRange(50.f, 75.f), Rng.FRandRange(45.f, FMath::Min(150.f, On.High - 30.f)), Rng.FRandRange(.6f, 1.f), Rng.FRandRange(-.1f, .15f));
         return Wide + (bSigned ? 125.f : 30.f);
@@ -587,6 +598,83 @@ struct FHand
         }
         return X - R;
     }
+    /** A roller shutter: somebody wrote his name, somebody rolled over it, and then one came who used all of it. No paper, for it goes up in the morning. */
+    void Shutter()
+    {
+        const int32 Creature = On.Big - PalmWallArt::Num(EPalmWall::Piece);
+        const float Top = On.High - 10.f;
+        if (Creature < 0) Paint(EPalmWall::Buff, On.Seed % PalmWallArt::Num(EPalmWall::Buff), On.Long * Rng.FRandRange(.3f, .7f), On.High * Rng.FRandRange(.3f, .45f), Rng.FRandRange(.9f, 1.2f), Rng.FRandRange(-.02f, .02f));
+        const int32 First = Is.Paints.Num();
+        const auto One = [&](EPalmWall Kind, int32 Index, float From, float To, bool bFlip)
+        {
+            // As large as fits between the two, and not quite in the middle.
+            const FVector2f Size = PalmWallArt::Size(Kind, Index);
+            for (float Scale = FMath::Min((Top - 6.f) / Size.Y, (To - From) / Size.X); Scale > .7f; Scale *= .9f)
+            {
+                const float Aside = (To - From - Size.X * Scale) * .5f, Over = Top - 6.f - Size.Y * Scale;
+                if (Paint(Kind, Index, (From + To) * .5f + Aside * Rng.FRandRange(-.5f, .5f), 6.f + Size.Y * Scale * .5f + Over * Rng.FRandRange(.3f, .7f), Scale, 0.f, bFlip)) return;
+            }
+        };
+        const bool bTwo = On.Long > 450.f, bFlip = (On.Seed & 1) != 0;
+        if (Creature < 0) One(EPalmWall::Piece, On.Big, 9.f, On.Long - 9.f, false);
+        else One(EPalmWall::Figure, Creature, 9.f, bTwo ? On.Long * .5f - 5.f : On.Long - 9.f, bFlip);
+        if (Creature >= 0 && bTwo) One(EPalmWall::Figure, On.Bigs, On.Long * .5f + 5.f, On.Long - 9.f, !bFlip);
+        // The others leave that alone and write their names round it.
+        const int32 Last = Is.Paints.Num();
+        for (int32 Many = FMath::RoundToInt32(On.Long / 140.f); Many > 0; --Many)
+        {
+            const int32 Which = Next(EPalmWall::Tag);
+            for (int32 Again = 0; Again < 14; ++Again)
+            {
+                const float Scale = Rng.FRandRange(.55f, 1.15f), Turn = Rng.FRandRange(-.12f, .16f);
+                const FVector2f Half = PalmWallArt::Size(EPalmWall::Tag, Which) * (Scale * .5f), At(Rng.FRandRange(Half.X + 12.f, On.Long - Half.X - 12.f), Rng.FRandRange(Half.Y + 14.f, Top - Half.Y - 6.f));
+                const FPalmWallBox Its{At.X - Half.X, At.Y - Half.Y, At.X + Half.X, At.Y + Half.Y};
+                bool bOver = false;
+                for (int32 I = First; I < Last; ++I) bOver |= Is.Paints[I].Meets(Its, -5.f);
+                if (bOver) continue;
+                Paint(EPalmWall::Tag, Which, At.X, At.Y, Scale, Turn);
+                break;
+            }
+        }
+        for (float R = Rng.FRandRange(30.f, 120.f); R < On.Long - 20.f; R += Rng.FRandRange(90.f, 260.f)) Drip(R, On.High - .5f, Rng.FRandRange(34.f, 80.f), Rng.FRandRange(.3f, .9f) * On.High);
+        Foot();
+    }
+    /** And all of it lies in its folds: cut along each of them, and as far out as the metal is there. */
+    void Fold()
+    {
+        const TArray<FPalmWallFace> Even = MoveTemp(Is.Flat);
+        Is.Flat.Reset();
+        struct FCorner { FVector3f P; FVector2f Uv; };
+        for (const FPalmWallFace& Face : Even)
+        {
+            const float Low = FMath::Min3(Face.P[0].Y, Face.P[1].Y, Face.P[2].Y), High = FMath::Max3(Face.P[0].Y, Face.P[1].Y, Face.P[2].Y);
+            for (int32 K = 0; K + 1 < On.Slats.Num(); ++K)
+            {
+                const FVector2f A = On.Slats[K], B = On.Slats[K + 1];
+                // The first goes on down and the last goes on up.
+                const float From = K ? A.X : -1.e6f, To = K + 2 < On.Slats.Num() ? B.X : 1.e6f;
+                if (High <= From || Low >= To || B.X - A.X < .01f) continue;
+                TArray<FCorner, TInlineAllocator<8>> Part, Rest;
+                for (int32 I = 0; I < 3; ++I) Part.Add({Face.P[I], Face.Uv[I]});
+                for (const float Side : {1.f, -1.f})
+                {
+                    const float Line = Side > 0.f ? From : To;
+                    Rest = MoveTemp(Part);
+                    Part.Reset();
+                    for (int32 I = 0; I < Rest.Num(); ++I)
+                    {
+                        const FCorner& One = Rest[I];
+                        const FCorner& Two = Rest[(I + 1) % Rest.Num()];
+                        const float D1 = (One.P.Y - Line) * Side, D2 = (Two.P.Y - Line) * Side;
+                        if (D1 >= 0.f) Part.Add(One);
+                        if ((D1 > 0.f && D2 < 0.f) || (D1 < 0.f && D2 > 0.f)) { const float T = D1 / (D1 - D2); Part.Add({FMath::Lerp(One.P, Two.P, T), FMath::Lerp(One.Uv, Two.Uv, T)}); }
+                    }
+                }
+                for (FCorner& Each : Part) Each.P.Z += FMath::Lerp(A.Y, B.Y, FMath::Clamp((Each.P.Y - A.X) / (B.X - A.X), 0.f, 1.f));
+                for (int32 I = 1; I + 1 < Part.Num(); ++I) Is.Flat.Add({{Part[0].P, Part[I].P, Part[I + 1].P}, {Part[0].Uv, Part[I].Uv, Part[I + 1].Uv}});
+            }
+        }
+    }
     /** A few sheets at the height of the eyes. */
     float Notes(float R)
     {
@@ -611,6 +699,12 @@ FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
     if (On.Long < 60.f || On.High < 60.f) return Is;
     FHand H{On, Is, FRandomStream(On.Seed)};
     FRandomStream& Rng = H.Rng;
+    if (On.Slats.Num() > 1)
+    {
+        if (On.Paint > 0.f) H.Shutter();
+        H.Fold();
+        return Is;
+    }
 
     // The oldest first: the coats of paint, one beside the other, and how the wall has worked under them.
     if (On.Coat != FPalmWallStretch::Bare) H.Coats();

@@ -69,8 +69,13 @@ public:
     static FVector Now(const APalmVehicle& Car, const FVector& Place);
     /** How far the last blow on that side has pushed its metal in, cm. Below 0: nothing known of it. */
     static float Sunk(const APalmVehicle& Car, uint8 Side);
+    /** How high its metal stands at a place, in the space of its model: what falls onto the car lies there. false: nothing is there, or nobody knows. */
+    static bool Top(const APalmVehicle& Car, float X, float Y, float& Height);
     /** The dents that matter most to a piece (0 the body, 1 and 2 the doors, 3 what else hangs on it), for its material. false: nothing known of any. */
     static bool Dishes(const APalmVehicle& Car, int32 Piece, FPalmDish (&Out)[4]);
+    /** Something small and stiff has been fixed to its body, with this tag on it, and has to go where the metal is by now. */
+    static const FName Stiff;
+    static void Settle(const APalmVehicle& Car);
     /** Small things on a piece have no bent mesh: their material goes on pushing them. */
     static void Trim(const APalmVehicle& Car, int32 Piece, UMaterialInstanceDynamic* Skin);
 

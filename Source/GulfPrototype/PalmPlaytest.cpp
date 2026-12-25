@@ -21,6 +21,8 @@
 //                                "ped 900 officer" and "ped 900 swat" want one of the police
 //   fresh                        a healthy player on foot without stars, and the car of the start back in its place
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
+//   drive X Y 70 [12]            the car he sits in goes to that place at so many km/h, steered as with a stick, and the next step begins there; on foot he
+//                                walks to it. It gives up after so many seconds (12). Several of them in a row are a way through the town
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
 //   film drive                   a film of the window from here on; "film" alone ends it and writes <folder>/drive.mp4. Silent with -nosound
@@ -155,6 +157,7 @@ public:
         if (!Measuring.IsEmpty()) Note(Real - LastFrame);
         LastFrame = Real;
         if (MouseLeft > 0.) MoveMouse(*PC, FApp::GetDeltaTime());
+        if (DriveUntil > 0.) Steer(*PC, Now);
         for (int32 I = Sticks.Num() - 1; I >= 0; --I)
         {
             const bool bHeld = Now < Sticks[I].Until;
@@ -187,6 +190,9 @@ private:
     TWeakObjectPtr<ACameraActor> Fixed;
     TWeakObjectPtr<APalmVehicle> FirstCar;
     FTransform FirstPlace;
+    FVector2D DriveTo = FVector2D::ZeroVector, DriveFrom = FVector2D::ZeroVector;
+    double DrivePace = 0., DriveBegan = 0., DriveUntil = 0.;        // km/h; no time: he goes nowhere
+    int32 DriveLine = 0;
     struct FStick { FKey Key; float Far; double Until; };
     TArray<FStick> Sticks;
     FString Recording, Filming;
@@ -199,7 +205,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("record"), TEXT("film"), TEXT("early") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("record"), TEXT("film"), TEXT("early") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -247,6 +253,7 @@ private:
                 for (const FString& Key : Step.Args)
                     if (!FKey(*Key).IsValid()) return Wrong(Step, *(TEXT("no key ") + Key));
             if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
+            if (Step.What == TEXT("drive") && Step.Args.Num() < 3) return Wrong(Step, TEXT("want X, Y and how fast"));
             Steps.Add(MoveTemp(Step));
         }
         return !Depth || Wrong(FPlayStep(), TEXT("a repeat without its end"));
@@ -347,9 +354,57 @@ private:
                 FirstCar->SetActorTransform(FirstPlace, false, nullptr, ETeleportType::TeleportPhysics);
         }
         else if (Step.What == TEXT("axis")) Sticks.Add({ FKey(*Step.Args[0]), float(Step.Number(1)), Now + Step.Number(2) });
+        else if (Step.What == TEXT("drive"))
+        {
+            DriveTo = FVector2D(Step.Number(0), Step.Number(1));
+            DriveFrom = PC.GetPawn() ? FVector2D(PC.GetPawn()->GetActorLocation()) : DriveTo;
+            DrivePace = Step.Number(2);
+            DriveBegan = Now;
+            DriveUntil = Now + Step.Number(3, 12.);
+            DriveLine = Step.Line;
+            Steer(PC, Now);
+        }
         else if (Step.What == TEXT("record")) Record(Step.Rest, World, Now);
         else if (Step.What == TEXT("film")) Film(Step.Rest, Now);
         else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);
+    }
+
+    /** The stick for this frame on the way to DriveTo. There, or past it, or too late: it is let go, and the next step's turn comes. */
+    void Steer(APlayerController& PC, double Now)
+    {
+        const auto Push = [&PC](const FKey& Key, double Far)
+        {
+            const double Dead = .25;        // of the stick, as DefaultInput.ini has it
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Axis, float(FMath::Abs(Far) < .01 ? 0. : FMath::Sign(Far) * (Dead + (1. - Dead) * FMath::Min(1., FMath::Abs(Far))))));
+        };
+        const APawn* const Pawn = PC.GetPawn();
+        const APalmVehicle* const Car = Cast<APalmVehicle>(Pawn);
+        const FVector2D Left = Pawn ? DriveTo - FVector2D(Pawn->GetActorLocation()) : FVector2D::ZeroVector;
+        const bool bThere = Left.Size() < (Car ? 450. : 90.) || FVector2D::DotProduct(Left, DriveTo - DriveFrom) <= 0.;
+        if (!Pawn || bThere || Now >= DriveUntil)
+        {
+            Push(EKeys::Gamepad_LeftX, 0.);
+            Push(EKeys::Gamepad_LeftY, 0.);
+            DriveUntil = 0.;
+            Until = Now;
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST drive line=%d %s after=%.2f at=%s kmh=%.0f"), DriveLine, bThere ? TEXT("there") : TEXT("late"), Now - DriveBegan,
+                Pawn ? *Pawn->GetActorLocation().ToCompactString() : TEXT("-"), Car ? Car->GetSpeedKmh() : 0.f);
+            return;
+        }
+        const double To = FMath::RadiansToDegrees(FMath::Atan2(Left.Y, Left.X));
+        if (!Car)       // his stick is as the camera is turned
+        {
+            const double Off = FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(double(PC.GetControlRotation().Yaw), To));
+            Push(EKeys::Gamepad_LeftX, FMath::Sin(Off));
+            Push(EKeys::Gamepad_LeftY, FMath::Cos(Off));
+            return;
+        }
+        // Into the bend with less gas, and a foot on the brake only where he is much too fast. Turning tells it too much before the nose points there.
+        const double Off = FMath::FindDeltaAngleDegrees(double(Car->GetActorRotation().Yaw), To), Fast = Car->GetSpeedKmh();
+        const double Turning = Car->GetVelocity().Size2D() > 100. ? FMath::FindDeltaAngleDegrees(double(Car->GetActorRotation().Yaw), double(Car->GetVelocity().Rotation().Yaw)) : 0.;
+        const double Want = DrivePace * FMath::GetMappedRangeValueClamped(FVector2D(12., 60.), FVector2D(1., .5), FMath::Abs(Off));
+        Push(EKeys::Gamepad_LeftX, FMath::Clamp((Off + .25 * Turning) / 20., -1., 1.));
+        Push(EKeys::Gamepad_LeftY, Fast < Want ? FMath::Clamp((Want - Fast) / 10., .15, 1.) : Fast > Want + 8. ? -FMath::Clamp((Fast - Want) / 25., .2, 1.) : 0.);
     }
 
     void BringPed(const FPlayStep& Step, UWorld& World, APlayerController& PC)
@@ -446,6 +501,7 @@ private:
             SettleUntil = 0.;
             LastFrame = FPlatformTime::Seconds();
         }
+        if (DriveUntil > 0.) return true;
         if (Picture.IsEmpty()) return false;
         if (IFileManager::Get().FileSize(*Picture) <= 0)
         {

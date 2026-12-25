@@ -286,10 +286,14 @@ private:
     int32 LensFrames = 0;
     bool bNewLens = false;                  // another film camera, be it only a few steps from the last: for those before the lens, and for who goes with somebody who was put into its picture
     PalmBeachWalk::FCutWatch Watch;
+    FVector LastEyes = FVector::ZeroVector, LastGaze = FVector::ForwardVector;     // of the picture before that
+    double LastEdge = 1.;
     FVector EyesWas = FVector::ZeroVector, Soon = FVector::ZeroVector;     // Soon: where he will be in some seconds, or where the camera beside him looks
     FVector StillAt = FVector::ZeroVector, StillGaze = FVector::ForwardVector;      // the picture has not moved much from there since then
     double StillSince = 0.;
     bool Hidden(const FVector& Body) const;
+    // Who is about where the player is belongs there: he is not fetched for something that goes on farther off, or it is lonely round the player while the street is full.
+    bool IsWantedHere(const FVector& Where, const FVector& For) const;
     int32 Wanted() const;
     void Weigh(double Now);
     void AddDoor(UStaticMeshComponent& Part);

@@ -19,7 +19,8 @@ struct FPalmPackRow;
  * The skin of the cars, for the camera that stands two metres away.
  *   palm.CarCoat 1   colour, flakes and a clear lacquer that mirrors the street; dark gaps round the doors, the bonnet, the boot and the filler cap; dust behind the wheels,
  *                    sun on the roof of an old car, beads of water in the rain; on some models stripes or a second colour. 0: the paint as it was
- *   palm.CarBody 1   on the cars next to the camera: housings and rolled edges of the wheel arches, handles that stand out, rubbing strips, tail pipes. 0: none
+ *   palm.CarBody 1   on the cars next to the camera: housings and rolled edges of the wheel arches, handles that stand out, rubbing strips, tail pipes; further off, too, number plates
+ *                    with numbers. 0: none, and blank plates
  *   palm.CarShape 1  models made of the same body get an outline of their own: a wing, louvres, wide arches, skirts, a scoop, a rack, a bar with lamps. 0: they look alike
  * All at once, whenever they are changed.
  */
@@ -56,6 +57,10 @@ private:
         TWeakObjectPtr<UStaticMeshComponent> Parts[4];
         TWeakObjectPtr<UMaterialInstanceDynamic> Small[4];
         TWeakObjectPtr<UMaterialInstanceDynamic> Plain[2];      // the paint of the body without the picture on it for its small parts, without seams for the kit
+        TWeakObjectPtr<UStaticMeshComponent> Plates[2];         // its number, behind and ahead
+        TWeakObjectPtr<UMaterialInstanceDynamic> Sign;
+        int32 Number = 0;
+        bool bPlate = false;        // it should have them on now
         int32 Dressed = 0;          // how many of the three have been seen to
         int32 Kit = INDEX_NONE;     // what gives this model an outline of its own
         bool bKit = false;          // it should have it on now
@@ -69,12 +74,16 @@ private:
     void Strip(FOne& One);
     bool Bolt(FOne& One, int32 Which);
     void Unbolt(FOne& One, int32 Which);
-    void Undress(FOne& One, bool bKitToo);
+    bool Screw(FOne& One);
+    void Unscrew(FOne& One);
+    void Undress(FOne& One, bool bAll);
     void Look(FOne& One, float Wet);
     void Choose();
     UTexture2D* Seams(int32 Kind);
     UStaticMesh* Shape(int32 Kind, int32 Side);
     UStaticMesh* KitShape(int32 Kit);
+    UStaticMesh* PlateShape(int32 Kind, bool bAhead);
+    UTexture2D* Picture(int32 Number);
 
     UPROPERTY() TObjectPtr<UMaterialInterface> Paint;
     UPROPERTY() TObjectPtr<UMaterialInterface> Trim;
@@ -82,13 +91,15 @@ private:
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> Maps;            // a car each
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Shapes;         // three a car
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> KitShapes;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> PlateShapes;    // two a car
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> Pictures;        // of the plates
     TArray<FOne> Cars;
     TArray<int32> Near;
     TSharedPtr<FReady> Ready;
-    UE::Tasks::FTask Work;
+    UE::Tasks::FTask Work, Stamping;
     FPalmBlack Black;
     double NextLook = 0., NextCount = 0.;
     FVector Eye = FVector::ZeroVector;
-    int32 Met = 0, Turn = 0, Waiting = 0, Said = 0, Most = 0;
+    int32 Met = 0, Turn = 0, Waiting = 0, Said = 0, Most = 0, Signed = 0;
     bool bBegun = false, bCoats = false, bTold = false;
 };

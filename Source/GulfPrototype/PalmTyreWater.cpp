@@ -42,14 +42,14 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
                 B->V = T.Moves * Any(.22f, .5f) + Up * Speed * Any(.08f, .25f) + Right * Speed * Any(-.07f, .07f);
                 B->Size = Any(15.f, 27.f); B->Grows = 1.1f; B->Life = Any(.34f, .62f); B->Thick = Any(.35f, .6f); B->Look = Torn; B->Floor = float(T.At.Z);
             }
-        // The front wheels press it out to both sides, low and flat.
-        for (int32 I = T.bFront ? Count(T.Wet * (5.f + 34.f * Fast) * Much, Dt) : 0; I > 0; --I)
+        // The front wheels press it out to both sides, low and flat, all of it nearly the same way, so that it hangs together as one curtain: scattered, every bit would be a tuft of its own.
+        for (int32 I = T.bFront ? Count(T.Wet * (8.f + 88.f * Fast) * Much, Dt) : 0; I > 0; --I)
             if (FBit* const B = Free())
             {
-                const float Way = Rng.FRand() < .7f ? T.Side : -T.Side;
-                B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 5.f)) + T.Ahead * Any(-14.f, 8.f) + Up * Any(2.f, 6.f);
-                B->V = T.Moves * Any(.42f, .7f) + Right * Way * Speed * Any(.16f, .32f) + Up * Speed * Any(.06f, .15f);
-                B->Size = Any(17.f, 30.f); B->Grows = .9f; B->Life = Any(.3f, .5f); B->Thick = Any(.45f, .7f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z);
+                const float Way = Rng.FRand() < .8f ? T.Side : -T.Side, High = Rng.FRand();
+                B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 4.f)) + T.Ahead * Any(-16.f, 10.f) + Up * Any(2.f, 5.f);
+                B->V = T.Moves * Any(.5f, .6f) + Right * Way * Speed * FMath::Lerp(.27f, .19f, High) + Up * Speed * FMath::Lerp(.05f, .13f, High);
+                B->Size = Any(20.f, 36.f); B->Grows = .9f; B->Life = Any(.22f, .38f); B->Thick = Any(.34f, .56f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z);
             }
         // And a haze hangs in the air the car leaves behind.
         for (int32 I = T.bFront ? 0 : Count(T.Wet * (1.f + 19.f * Fast) * Much, Dt); I > 0; --I)
@@ -60,6 +60,15 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
                 B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.26f, .4f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
             }
     }
+    // Where a tyre has rolled, what it stirred up lies as foam until the water closes: two pale tracks behind the car. The front ones have their own only while the car goes aside or stands on its brakes.
+    if (Speed > 260.f && T.Wet > .3f && Alive < Most * 3 / 5 && (!T.bFront || T.Loose > .35f || FMath::Abs(float(FVector::DotProduct(T.Moves, Right))) > .2f * Speed))
+        for (int32 I = Count(Speed / 50.f * Much, Dt); I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                B->At = T.At - T.Moves * Any(0.f, Dt) + Right * Any(-.1f, .1f) * T.Wide + Up * 2.;
+                B->V = T.Moves;
+                B->Size = T.Wide * Any(1.9f, 2.4f); B->Grows = .3f; B->Life = Any(1.2f, 2.6f); B->Thick = Any(.5f, .85f) * T.Wet * (.4f + .6f * FMath::Min(1.f, Fast)); B->Look = Foam; B->Floor = float(T.At.Z);
+            }
     if (Pool > 0.f && Speed > 160.f)
     {
         // Through a pool it stands up beside the wheel like a wing: the faster, the higher. The rear wheels run in what the front ones have left.
@@ -115,7 +124,7 @@ void FPalmTyreWater::Fly(float Dt, float Wind)
         B.Age += Dt / B.Life;
         if (B.Age >= 1.f) { B = FBit(); continue; }
         ++Alive;
-        if (B.Look == Ring) continue;
+        if (B.Look == Ring || B.Look == Foam) continue;
         const bool bHaze = B.Look == Haze;
         B.V -= B.V * FMath::Min(1.f, (bHaze ? 2.6f : B.Look == Torn ? 1.1f : .7f) * Dt);
         B.V.Z -= (bHaze ? 40. : 980.) * Dt;

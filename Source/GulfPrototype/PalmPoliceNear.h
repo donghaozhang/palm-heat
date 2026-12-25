@@ -31,7 +31,8 @@ struct FPalmPoliceNear
     static bool ClipOn(const UObject* WorldContext);
     static void ClipFleet(UWorld* World, TFunctionRef<APalmVehicle*(const TCHAR* Id, float X, float Y, float Base, float Heading)> Make);
     static bool ClipNext(APalmVehicle& V, FVector& Next);
-    static float ClipPathClear(APalmVehicle& V, float Want, bool bCars);
+    /** Bend: how its way curves, 1/cm, to the right. Whoever stands beside that way does not stop it, although its nose may point at him. */
+    static float ClipPathClear(APalmVehicle& V, float Want, bool bCars, float Bend = 0.f);
     /** The way the lane goes that is nearest to this place, if it goes about as Heading does. False: no lane. */
     static bool LaneAlong(const FVector& Here, const FVector& Heading, FVector& Way);
 

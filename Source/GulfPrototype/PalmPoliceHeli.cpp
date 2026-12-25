@@ -44,8 +44,8 @@ constexpr double HeliTop = 6000., HeliPush = 620.;              // how fast it i
 constexpr double HeliCalls = 5., HeliFuel = 120., HeliTires = 50., HeliRests = 45., HeliTurns = 7.;     // seconds: until it comes, stays at the most, looks in vain, is away, and is away when there was nobody left to look for
 constexpr double HeliBlast = 750.;                              // a blast so near brings it down
 constexpr double HeliSeen = 14000.;                             // from so far off they know him
-constexpr double HeliLux = 9., HeliLeast = 6000., HeliMost = 75000.;       // so bright where it falls, and the candelas for it
-constexpr float HeliInner = 2.6f, HeliOuter = 5.6f;
+constexpr double HeliLux = 9., HeliMost = 75000.;                // so bright where it falls, and the most candelas for it
+constexpr float HeliInner = 2.6f, HeliOuter = 5.6f, HeliHolds = .35f;     // how wide it is, and how little it loses on its way
 constexpr int32 HeliPlaces = 8, HeliCards = 4;
 const FVector HeliMiddle(0., 0., 170.), HeliLamp(373., 0., 42.), HeliMast(147., 0., 315.), HeliBoom(-462., -24.91, 255.);       // on the model, from the ground under its middle
 
@@ -203,8 +203,8 @@ bool HeliMake(FPoliceHeli& H, UWorld& World)
 
     USpotLightComponent* const Light = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
     Light->SetMobility(EComponentMobility::Movable);
-    Light->SetIntensityUnits(ELightUnits::Candelas);
-    Light->SetUseInverseSquaredFalloff(true);
+    Light->SetUseInverseSquaredFalloff(false);
+    Light->SetLightFalloffExponent(HeliHolds);
     Light->SetIntensity(0.f);
     Light->SetLightColor(FLinearColor(.9f, .95f, 1.f));
     Light->SetInnerConeAngle(HeliInner);
@@ -436,9 +436,12 @@ void HeliShines(FPoliceHeli& H, const UWorld& World, const FTransform& Its, cons
         const double Free = World.LineTraceSingleByObjectType(Hit, Lamp, Lamp + H.Way * Most, FCollisionObjectQueryParams(ECC_WorldStatic), Query) && !Hit.bStartPenetrating ? FMath::Max(double(Hit.Distance), 300.) : Most;
         H.Free = H.Free <= 0. ? Free : FMath::FInterpTo(H.Free, Free, double(Dt), Free < H.Free ? 16. : 7.);
         H.Reach = H.Free * 1.12 + 350.;
-        const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(H.Free / H.Reach, 1.), 4.));
-        float Power = float(FMath::Clamp(HeliLux * FMath::Square(H.Free * .01), HeliLeast, HeliMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 3.));
-        Power *= FPalmPoliceGlare::Share(&H, Lamp, H.Way, Lamp + H.Way * H.Free, Power * On, H.Reach, HeliInner, HeliOuter, .6f);       // its round patch on the street is what one sees of it: it gives way least
+        // It is as bright on the street as a lamp of so many candelas, but holds together on its way there: by the square of the way a palm right under it got a hundred times as much, and was a
+        // blot of yellow.
+        const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(H.Free / H.Reach, 1.), 4.)), Square = FMath::Square(H.Free * .01);
+        const double Candelas = FMath::Min(HeliLux * Square, HeliMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 3.);
+        float Power = float(Candelas / Square * Fades / FMath::Pow(1. - FMath::Square(H.Free / H.Reach), double(HeliHolds)));
+        Power *= FPalmPoliceGlare::Share(&H, Lamp, H.Way, Lamp + H.Way * H.Free, Candelas * On, H.Reach, HeliInner, HeliOuter, .6f);       // its round patch on the street is what one sees of it: it gives way least
         H.Power = H.Power <= 0.f ? Power : FMath::FInterpTo(H.Power, Power, Dt, 6.f);
         Light->SetAttenuationRadius(float(H.Reach));
         Light->SetIntensity(H.Power * On);

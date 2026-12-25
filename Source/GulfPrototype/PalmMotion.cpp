@@ -7,6 +7,7 @@
 #include "PalmRun2SeamB.h"
 #include "PalmRun2Game.h"
 #include "PalmGait.h"
+#include "PalmGaitPose.h"
 #include "AnimationRuntime.h"
 #include "BoneContainer.h"
 #include "CustomBoneIndexArray.h"
@@ -1281,6 +1282,8 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FPalmLoco2BLean Lean2B;
     FPalmCrouchPose Crouch;
     FPalmTurnSteps Turns;
+
+    FPalmGaitPose Gait;
     FPalmBody Body;
     FPalmFootGround Ground;
 
@@ -1492,6 +1495,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (bRun2Player) Run2.Meet(Output, Dt);
         Lean2B.Evaluate(Output);
         Turns.Evaluate(Output);
+        Gait.Evaluate(Output);
         Ground.Evaluate(Output);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
         Pose.Evaluate(Output);
@@ -1624,6 +1628,13 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         Player.Run2.TakeInputs(Mesh, Owner, Motion->Run2Frame == Motion->DriverFrame ? Motion->Run2Gait : 0);
         Player.Crouch.TakeInputs(Owner, Dt);
         Player.Turns.TakeInputs(Mesh, Owner, Motion->bAims, Dt);
+        {
+            // The clips of a start and of a turn lean by themselves.
+            const bool bLeads = !Motion->LeadRole.IsNone();
+            static const FName RoleStop(TEXT("Stop")), RoleStart(TEXT("Start"));
+            const float Share = !bLeads || Motion->LeadRole == RoleStop ? 1.f : Motion->LeadRole == RoleStart ? .5f : .3f;
+            Player.Gait.TakeInputs(Mesh, Owner, Motion->bLocomotionCycle || Motion->bStand || bLeads, Motion->bStand && !bLeads, Motion->bArmed || (Hero && Hero->GetEquippedSlot() != 0), Share, Dt);
+        }
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
         Player.Body.TakeInputs(Mesh, Owner, Asked, Motion->bAims, Motion->bArmed, Dt);
         if (Holds.bGround && Holds.Wave)
@@ -1654,6 +1665,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             Ankles[1] += Player.SearchBy[1];
             Ankles[0] -= Player.Run2.MeetMoved[0];
             Ankles[1] -= Player.Run2.MeetMoved[1];
+            Ankles[0] -= Player.Gait.Moved[0];
+            Ankles[1] -= Player.Gait.Moved[1];
             Ankles[0] -= Player.Ground.Moved[0];
             Ankles[1] -= Player.Ground.Moved[1];
             Ankles[0] -= Player.Turns.Moved[0];
@@ -2057,9 +2070,12 @@ const FPalmLead* FPalmMotionDriver::MatchLead(FName Slot, const ACharacter& Char
         if (Candidate.Slot != Slot) continue;
         for (int32 Side = 0; Side < (Candidate.bMirror ? 2 : 1); ++Side)
         {
-            float Time = Candidate.From;
+            float From = Candidate.From, To = Candidate.To;
+            PalmGait::Window(Candidate, From, To);
+            const float Pace = Candidate.Rate * PalmGait::Pace(Candidate);
+            float Time = From;
             double Cost = 0.;
-            if (bMeasured && Candidate.To > Candidate.From)
+            if (bMeasured && To > From)
             {
 
                 FVector Ankles[2] = {Instance->MeasuredAnkles[0], Instance->MeasuredAnkles[1]};
@@ -2070,13 +2086,13 @@ const FPalmLead* FPalmMotionDriver::MatchLead(FName Slot, const ACharacter& Char
                     Swap(Velocity[0], Velocity[1]);
                     for (int32 I = 0; I < 2; ++I) { Ankles[I].X = -Ankles[I].X; Velocity[I].X = -Velocity[I].X; }
                 }
-                Cost = MatchEntry(*Candidate.Sequence, Ankles, Velocity, Candidate.From, Candidate.To, Candidate.Rate, Time,
-                    [&Candidate, Speed](float At)
+                Cost = MatchEntry(*Candidate.Sequence, Ankles, Velocity, From, To, Pace, Time,
+                    [&Candidate, Pace, Speed](float At)
                     {
-                        const double Miss = Candidate.SpeedAt(At) * Candidate.Rate - Speed;
+                        const double Miss = Candidate.SpeedAt(At) * Pace - Speed;
                         return LeadSpeedWeight * Miss * Miss;
                     });
-                if (Cost < 0.) { Cost = 0.; Time = Candidate.From; }
+                if (Cost < 0.) { Cost = 0.; Time = From; }
             }
             else if ((Side != 0) != bMirror) Cost += LeadMirrorChangeCost;
             if (Candidate.Role == LeadReverse || Candidate.Role == LeadTurnStart || Candidate.Role == LeadTurnInPlace)
@@ -2108,13 +2124,14 @@ void FPalmMotionDriver::BeginLead(const FPalmLead* Clip, float Time, bool bMirro
 {
     Lead = Clip;
 
-    LeadTime = FMath::Max(0.f, Time - Clip->Rate * Dt);
+    const float Pace = Clip->Rate * PalmGait::Pace(*Clip);
+    LeadTime = FMath::Max(0.f, Time - Pace * Dt);
     LeadStopAt = -1.f;
     bMirror = bMirrored;
     LeadYawScale = 1.f;
     LeadTarget = FVector::ZeroVector;
 
-    LeadOffset = Clip->Role == LeadStop || Clip->Role == LeadReverse ? Speed - Clip->SpeedAt(Time) * Clip->Rate : 0.f;
+    LeadOffset = Clip->Role == LeadStop || Clip->Role == LeadReverse ? Speed - Clip->SpeedAt(Time) * Pace : 0.f;
     LeadAsked = LeadStalled = 0.f;
     LeadOffsetLeft = Clip->Fade > 0.f ? Clip->Fade : LeadOffsetSeconds;
     bDropPlants = Clip->bUnplant;
@@ -2347,13 +2364,14 @@ bool FPalmMotionDriver::UpdateLead(ACharacter& Character, bool bAllowed, bool bH
     }
 
     const float Shown = LeadTime;
-    if (Shown + Lead->Rate * Dt > Lead->End + .0001f)
+    const float LeadPace = Lead->Rate * PalmGait::Pace(*Lead);
+    if (Shown + LeadPace * Dt > Lead->End + .0001f)
     {
         StopHandedLeft = Lead->Role == LeadStop ? .25f : 0.f;
         EndLead();
         return false;
     }
-    LeadTime = Shown + Lead->Rate * Dt;
+    LeadTime = Shown + LeadPace * Dt;
     const float Side = bMirror ? -1.f : 1.f;
 
     const FVector2D Step = (Lead->PathAt(LeadTime) - Lead->PathAt(Shown)).GetRotated(-Lead->YawAt(Shown)) * double(Lead->Travel);
@@ -2663,7 +2681,7 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
 
         Sequence = Lead->Sequence;
         bLoop = false;
-        Rate = Lead->Rate;
+        Rate = Lead->Rate * PalmGait::Pace(*Lead);
         BlendSeconds = Lead->Blend;
         Explicit = LeadTime;
         bKeepMirror = true;

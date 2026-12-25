@@ -16,6 +16,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarBeams(TEXT("palm.CarBeams"), 1,
     TEXT("1 = in rain and mist the head lamps of the nearest cars throw a beam that can be seen, and lamps wear a soft glow. 0 = neither."));
+TAutoConsoleVariable<int32> CVarBeamsDusk(TEXT("palm.CarBeams.Dusk"), 1,
+    TEXT("1 = once the sun is down the glow before the head lamps of a car is no stronger than at night, and one sees the car behind it. 0 = two and a half times as strong in the evening, as before."));
 TAutoConsoleVariable<float> CVarBeamsMuch(TEXT("palm.CarBeams.Much"), 1.f, TEXT("How bright those beams and glows are, times this."));
 
 constexpr double BeamLong = 900., BeamDown = .061;          // cm; and how much it sinks on a centimetre of its way
@@ -201,7 +203,9 @@ void UPalmCarBeams::PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Ey
         const double Far = FMath::Max(There.Size(), 1.);
         Before += Sheets[K].Share * float(1. - FMath::SmoothStep(.3, 1.2, FVector::Dist(-There / Far, To) * FMath::Min(Far, Away) / GlowRound));
     }
-    Power *= bRear ? 1.f / Before : FMath::Lerp(3.5f, 1.f, Dark);
+    // What outshines the sky at noon was one white cloud before the whole front of a car at dusk.
+    const float Outshines = FMath::Lerp(FMath::Lerp(3.5f, 1.f, Dark), 1.f, CVarBeamsDusk.GetValueOnGameThread() != 0 ? FMath::SmoothStep(.15f, .32f, Dark) : 0.f);
+    Power *= bRear ? 1.f / Before : Outshines;
     const float Glow = (bRear ? RearLight : HeadLight) * Power * Sheet.Share * FMath::SmoothStep(.08f, .6f, Facing) * FMath::SmoothStep(bRear ? RearNone : GlowNone, bRear ? RearWhole : GlowWhole, Seems) * (1.f - FMath::SmoothStep(.8f, 1.f, float(Away / GlowsFrom)));
     if (!Shine(I, Glow)) return;
     // Out of the glass towards the eye, or the car's own nose would cut it. Far down the street it grows: there is more of the wet air before it.

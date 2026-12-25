@@ -56,6 +56,19 @@ FVector2D FPalmAutoDrive::Side(int32 I) const
     return FVector2D(-On.Y, On.X);
 }
 
+double FPalmAutoDrive::Bends(double From, double To) const
+{
+    if (!Way.IsValidIndex(Here + 2) || !Far.IsValidIndex(Way.Num() - 1)) return 0.;
+    const auto Goes = [this](double On)
+    {
+        int32 I = Here;
+        while (I < Way.Num() - 2 && Far[I] < Far[Here] + On) ++I;
+        return (Way[I + 1] - Way[I]).GetSafeNormal();
+    };
+    const FVector2D A = Goes(From), B = Goes(To);
+    return FMath::RadiansToDegrees(FMath::Atan2(A.X * B.Y - A.Y * B.X, A.X * B.X + A.Y * B.Y));
+}
+
 // The bend from the end of the line into the lane, and the lane itself.
 void FPalmAutoDrive::Lay(int32 Lane, double From)
 {

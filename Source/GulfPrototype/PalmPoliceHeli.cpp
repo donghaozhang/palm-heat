@@ -600,6 +600,16 @@ void HeliFalls(FPoliceHeli& H, UWorld& World, const FVector& Camera, const FVect
 }
 }
 
+bool FPalmPoliceHeli::Blows(const UWorld& World, FVector& Under, float& Hard)
+{
+    const FPoliceHeli& H = HeliSet;
+    if (H.World.Get() != &World || !H.Holder.IsValid() || H.Does == EHeliDoes::Nothing || H.Does == EHeliDoes::Burns) return false;
+    // It has flown on by the time the air is down there.
+    Under = FVector(H.At.X - .4 * H.Goes.X, H.At.Y - .4 * H.Goes.Y, H.Floor);
+    Hard = float(1. - FMath::SmoothStep(1800., 4800., H.At.Z - H.Floor));
+    return Hard > .02f;
+}
+
 void FPalmPoliceHeli::Tick(UWorld& World, bool bLaw)
 {
     FPoliceHeli& H = HeliSet;

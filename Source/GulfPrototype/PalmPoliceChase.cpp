@@ -72,6 +72,8 @@ struct FPalmPoliceNear::FChase
     TArray<TWeakObjectPtr<APalmVehicle>> Made;      // all of its own, those he has taken among them
     int32 LastId = 0, Frames = 0;
     bool bRuns = false, bDrives = false;
+    bool bFew = false;                  // the machine cannot keep up: four of them have to do
+    double FewAt = -100.;
     uint64 Cycles = 0;                  // what it has cost since the last line about it, over so many Frames
 
     int32 Find(const APalmVehicle& V) const
@@ -394,7 +396,8 @@ void FPalmPoliceNear::FChase::Bring(UWorld& World, const APlayerController& PC, 
     if (bDrives)
     {
         const float Late = PalmCity::Now(&World).Late;
-        Most = FMath::Min(FPalmChase::Wanted(Level), GPalmChaseCars > 0 ? GPalmChaseCars : Late > .6f ? 4 : 99);
+        if (Now > FewAt + 8. && (bFew ? Late < .15f : Late > .6f)) { bFew = !bFew; FewAt = Now; }      // no car leaves and comes back with every hitch
+        Most = FMath::Min(FPalmChase::Wanted(Level), GPalmChaseCars > 0 ? GPalmChaseCars : bFew ? 4 : 99);
         Most -= Others + (Level >= 4 && !bTruck && GPalmChaseTruck != 0 ? 1 : 0);
     }
     else Most = FMath::Max(Own, FMath::Clamp(Level - 2, 0, 3));     // on foot the truck and the patrol car are there already; whoever is on the way comes

@@ -17,7 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmPoliceDoor, Log, All);
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarPoliceDoor(TEXT("palm.PoliceDoor"), 1, TEXT("0: the police do not make him get out of a car that stands, they only stand beside it (as before)"));
+TAutoConsoleVariable<int32> CVarPoliceDoor(TEXT("palm.PoliceDoor"), 2, TEXT("0: the police do not make him get out of a car that stands, they only stand beside it; 1: the first of them stands right behind the door, where he wants to step out; 2: further back"));
 
 constexpr double Ring = 1400.;          // from here on each of them has a place of his own at the car, in centimetres
 constexpr float Rolls = 9.f;            // km/h: faster than this it is on its way, and they run after it
@@ -34,9 +34,12 @@ void PlacesAt(const APalmVehicle& Car, bool bOtherDoor, FVector (&Out)[6], FVect
     const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
     FVector Door = Frame.InverseTransformPosition(Car.DriversDoor());
     if (bOtherDoor) Door.Y = -Door.Y;
-    const double Side = Door.Y < 0. ? -1. : 1., Behind = FMath::Max(Door.X - 112., -Half.X + 15.);
+    const double Side = Door.Y < 0. ? -1. : 1.;
+    // He opens the door himself and comes round its rear edge to shut it: that takes the room of a man behind the leaf.
+    const bool bRoom = CVarPoliceDoor.GetValueOnGameThread() >= 2 && Car.GetVehicleKind() == EPalmVehicleKind::Car;
+    const double Behind = FMath::Max(Door.X - (bRoom ? 207. : 112.), -Half.X + 15.);
     const FVector Local[6] = {
-        {Behind, Side * (Half.Y + 58.), 0.},
+        {Behind, Side * (Half.Y + (bRoom ? 95. : 58.)), 0.},
         {FMath::Min(Door.X + 180., Half.X - 10.), Side * (Half.Y + 100.), 0.},
         {Behind, -Side * (Half.Y + 75.), 0.},
         {Half.X * .6, -Side * (Half.Y + 100.), 0.},

@@ -303,6 +303,8 @@ private:
     bool Gather(const FVector& At, bool bForce, double Now, int32 Count = 0);
     void Together(double Now);
     bool Walk(FParty& Party, double Now);
+    static bool Shares();                                   // palm.Life.Share
+    bool IsUnder(const FPair& Its) const { return bRains && Shares() && Its.Out > 30.f && Its.Back < 60.f; }        // he is on that side where the first one holds the umbrella
     void Along(const APalmPed& Leads, double Now);      // to where he has been put
     const FDoor* WindowBeside(const FVector& At, const FVector& Way);
     bool StageGroup(double Now);

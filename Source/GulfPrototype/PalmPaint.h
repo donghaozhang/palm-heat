@@ -8,8 +8,9 @@ namespace PalmPaint
     // How the strips of hair lie on the picture: every maker of hair has his own way.
     enum EHair { HairFull, HairTail, HairLong, HairBeard, HairMen, HairKinds };
     constexpr int32 HairSize = 1024;
-    /** Red: where there is a hair, thin at its end. Green: how light it is, as an amount of light. Blue: to which side it leans, half is upright. */
-    void Hair(EHair Kind, TArray<FColor>& Dots);
+    /** Red: where there is a hair, thin at its end. Green: how light it is, as an amount of light. Blue: to which side it leans, half is upright.
+        bFine: a lock runs to a point and is closed near its roots only, and there with a torn edge. Else every strip is a solid board for more than half of its length. */
+    void Hair(EHair Kind, TArray<FColor>& Dots, bool bFine = false);
 
     enum EEye { EyeDark, EyeBrown, EyeHazel, EyeGreen, EyeBlue, EyeKinds };
     constexpr int32 EyeSize = 256;

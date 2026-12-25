@@ -1,6 +1,7 @@
 #include "PalmMapBeachFleet.h"
 
 #include "PalmMap.h"
+#include "PalmRide.h"
 #include "PalmVehicle.h"
 #include "Components/PrimitiveComponent.h"
 #include "CollisionQueryParams.h"
@@ -100,6 +101,9 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
             }
         }
         APalmVehicle* Vehicle = Make(Row.Id, Row.X, Row.Y, Base, Row.Heading);
+        // Hardly anybody turns his front wheels straight when he has parked.
+        constexpr float Turned[] = { 17.f, -19.f, 13.f, 2.f, -15.f, 18.f, -3.f, -11.f };
+        if (Vehicle) FPalmRide::Leave(*Vehicle, Turned[(Rows - 1) % UE_ARRAY_COUNT(Turned)]);
         if (Vehicle) { ++Made; (Row.Role == 1 ? His : Row.Role == 2 ? ByStart : Parked) += 1; }
         else ++Failed;
         UE_LOG(LogTemp, Display, TEXT("PALM_FLEET_BEACH car n=%d id=%s role=%s at=(%.1f,%.1f) yaw=%.0f base_table=%.1f base_found=%s base=%.1f floor=%s place=%d room=%s made=%d"),

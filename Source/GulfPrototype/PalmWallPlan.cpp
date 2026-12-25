@@ -22,8 +22,8 @@ struct FHand
         const FIntRect At = PalmWallArt::At(Kind, Index);
         FSheet Out;
         Out.Mid = Mid; Out.Half = Half; Out.C = FMath::Cos(Turn); Out.S = FMath::Sin(Turn);
-        Out.Uv0 = FVector2f(float(At.Min.X), float(At.Min.Y)) / float(PalmWallArt::Side);
-        Out.Uv1 = FVector2f(float(At.Max.X), float(At.Max.Y)) / float(PalmWallArt::Side);
+        Out.Uv0 = FVector2f(float(At.Min.X) / PalmWallArt::Side, float(At.Min.Y) / PalmWallArt::Tall);
+        Out.Uv1 = FVector2f(float(At.Max.X) / PalmWallArt::Side, float(At.Max.Y) / PalmWallArt::Tall);
         if (bFlip) { const float X = Out.Uv0.X; Out.Uv0.X = Out.Uv1.X; Out.Uv1.X = X; }
         return Out;
     }
@@ -51,6 +51,7 @@ struct FHand
     {
         if (Box.R0 < 2.f || Box.R1 > On.Long - 2.f || Box.U0 < 0.f || Box.U1 > On.High - 2.f) return false;
         for (const FPalmWallBox& No : On.Not) if (Box.Meets(No, Off)) return false;
+        for (const FPalmWallBox& Gap : On.Gaps) if (Box.Meets(Gap)) return false;
         return true;
     }
     int32 Deep(const FPalmWallBox& Box) const
@@ -142,8 +143,10 @@ struct FHand
             }
         };
         if (Rip == Whole && Curl == 0.f) Lay(Of); else Fill(Of, true);
-        if (Old > .3f) Fill(Sheet(EPalmWall::Bleach, 0, FVector2f(), FVector2f(1.f, 1.f), 0.f, Rng.FRand() < .5f), false);
-        if (Old > .65f) Fill(Sheet(EPalmWall::Grime, 0, FVector2f(), FVector2f(1.f, 1.f), 0.f, Rng.FRand() < .5f), false);
+        // A corner that has come off is drawn without a veil, and would stand out from a sheet that has one.
+        const bool bPale = Old > .3f && Rng.FRand() < .5f, bSoot = Old > .65f && Rng.FRand() < .5f;
+        if (Old > .3f && Curl == 0.f) Fill(Sheet(EPalmWall::Bleach, 0, FVector2f(), FVector2f(1.f, 1.f), 0.f, bPale), false);
+        if (Old > .65f && Curl == 0.f) Fill(Sheet(EPalmWall::Grime, 0, FVector2f(), FVector2f(1.f, 1.f), 0.f, bSoot), false);
         if (Rip != Whole)
         {
             ++Is.Rips;
@@ -204,7 +207,7 @@ struct FHand
         if (!Free(Box, 4.f)) { ++Is.Left; return false; }
         Lay(Of);
         Is.Paints.Add(Box);
-        ++(Kind == EPalmWall::Tag ? Is.Tags : Kind == EPalmWall::Patch ? Is.Patches : Kind == EPalmWall::Ghost ? Is.Ghosts : Is.Pieces);
+        ++(Kind == EPalmWall::Tag ? Is.Tags : Kind == EPalmWall::Patch || Kind == EPalmWall::Buff ? Is.Patches : Kind == EPalmWall::Ghost ? Is.Ghosts : Is.Pieces);
         return true;
     }
     void Drip(float R, float U, float Wide, float Long)
@@ -253,6 +256,106 @@ struct FHand
                 ++Is.Feet;
                 R = End;
             }
+        }
+    }
+
+    // ---- the wall itself. These draw from a stream of their own: whatever hangs there hangs where it always has
+
+    /** One coat, from groove to groove: where on its picture it begins, from 0 to 1. */
+    struct FPlot { float From, To, At; int32 Which; bool bFlip; };
+    static constexpr float Groove = 400.f;      // two of these are one picture
+
+    /** Each neighbour keeps his piece of the wall as he likes, and some never have. */
+    TArray<FPlot> Plots() const
+    {
+        static const uint8 Turn[] = {0, 1, 4, 2, 3, 0, 5, 4, 7, 0, 6, 3};
+        constexpr int32 Sorts = UE_ARRAY_COUNT(Turn);
+        TArray<FPlot> All;
+        const int32 Many = FMath::Max(1, On.Bigs);
+        float From = 0.f;
+        for (int32 K = 0; K < Many; ++K)
+        {
+            const float To = K + 1 == Many ? On.Long : FMath::Min(On.Long, FMath::RoundToInt32(On.Long * (K + 1) / Many / Groove) * Groove);
+            const int32 No = On.Big + K;
+            if (To - From > 1.f) All.Add({From, To, No * 7 % 3 == 0 ? .5f : 0.f, On.Coat == FPalmWallStretch::Plots ? Turn[(No % Sorts + Sorts) % Sorts] : (No & 1) * 4, (No * 5 % 7 & 1) != 0});
+            From = To;
+        }
+        return All;
+    }
+    /** How much of the picture's height a wall shows: of a low one only the lower part, or its blocks would be flat. Two rows of them are .16 of it. */
+    float Shown() const { return 1.f - .16f * FMath::RoundToFloat((1.f - FMath::Min(1.f, On.High / 200.f)) / .16f); }
+
+    void Coats()
+    {
+        const float Long = PalmWallArt::Size(EPalmWall::Coat, 0).X, Tall = Shown();
+        for (const FPlot& Plot : Plots())
+        {
+            ++Is.Coats;
+            const FSheet Of = Sheet(EPalmWall::Coat, Plot.Which, FVector2f(), FVector2f(1.f, 1.f), 0.f, Plot.bFlip);
+            for (float R = Plot.From, T = Plot.At; R < Plot.To - .5f; )
+            {
+                // As far as the picture goes, and round the gaps.
+                const float End = FMath::Min(Plot.To, R + (1.f - T) * Long);
+                TArray<float> Cuts;
+                Cuts.Add(R);
+                Cuts.Add(End);
+                for (const FPalmWallBox& Gap : On.Gaps) for (const float Cut : {Gap.R0, Gap.R1}) if (Cut > R + .5f && Cut < End - .5f) Cuts.Add(Cut);
+                Cuts.Sort();
+                for (int32 K = 0; K + 1 < Cuts.Num(); ++K)
+                {
+                    const float Ra = Cuts[K], Rb = Cuts[K + 1], Mid = (Ra + Rb) * .5f, Ta = T + (Ra - R) / Long, Tb = T + (Rb - R) / Long;
+                    if (Rb - Ra < .01f) continue;
+                    for (float Low = 0.f; Low < On.High - .5f; )
+                    {
+                        // From here up to the next gap, or over this one.
+                        float Top = On.High;
+                        bool bGap = false;
+                        for (const FPalmWallBox& Gap : On.Gaps)
+                        {
+                            if (Mid < Gap.R0 || Mid > Gap.R1 || Gap.U1 <= Low + .01f) continue;
+                            if (Gap.U0 <= Low + .01f) { Low = Gap.U1; bGap = true; break; }
+                            Top = FMath::Min(Top, Gap.U0);
+                        }
+                        if (bGap) continue;
+                        const float Va = 1.f - Tall * Top / On.High, Vb = 1.f - Tall * Low / On.High;
+                        Quad(Is.Flat, FVector3f(Ra, Top, 0.f), FVector3f(Rb, Top, 0.f), FVector3f(Rb, Low, 0.f), FVector3f(Ra, Low, 0.f), Uv(Of, Ta, Va), Uv(Of, Tb, Va), Uv(Of, Tb, Vb), Uv(Of, Ta, Vb));
+                        Low = Top;
+                    }
+                }
+                T += (End - R) / Long;
+                if (T >= .999f) T = 0.f;
+                R = End;
+            }
+        }
+    }
+    void Cracks()
+    {
+        const FRandomStream Own(On.Seed ^ 0x2b7e1516);
+        const FVector2f Size = PalmWallArt::Size(EPalmWall::Crack, 0);
+        for (float R = Own.FRandRange(60.f, 700.f); R < On.Long - 120.f; R += Own.FRandRange(420.f, 1300.f) / On.Cracks)
+        {
+            const int32 Which = Own.RandHelper(PalmWallArt::Num(EPalmWall::Crack));
+            const bool bFlip = Own.FRand() < .5f, bUp = Which == 2 && Own.FRand() < .55f;
+            const float Scale = Own.FRandRange(.7f, 1.1f), At = Own.FRand();
+            FSheet Of;
+            if (Which == 0)
+            {
+                // Down the joints of the blocks, which are drawn on the coat: a row is twenty centimetres of its two and a half metres, a block twice as long.
+                if (On.Coat == FPalmWallStretch::Bare) continue;
+                const float Tall = PalmWallArt::Size(EPalmWall::Coat, 0).Y * Shown(), Fit = On.High / Tall;
+                const int32 Line = 1 + FMath::RoundToInt32(At * 5.f);
+                const float Left = FMath::RoundToInt32(R / 40.f) * 40.f + (Line & 1 ? 0.f : 20.f) - 6.f, Top = On.High - (Line * 20.f - 6.f) * Fit;
+                Of = Sheet(EPalmWall::Crack, 0, FVector2f(Left + Size.X * .5f, Top - Size.Y * .5f * Fit), FVector2f(Size.X * .5f, Size.Y * .5f * Fit));
+            }
+            else
+            {
+                const FVector2f Half = Size * (bUp ? FMath::Min(Scale, (On.High - 8.f) / Size.X) : Scale) * .5f;
+                const float Up = bUp ? Half.X : Half.Y;
+                Of = Sheet(EPalmWall::Crack, Which, FVector2f(R + (bUp ? Half.Y : Half.X), FMath::Lerp(Up + 3.f, FMath::Max(Up + 3.f, On.High - Up - 3.f), At)), Half, bUp ? (bFlip ? -1.5708f : 1.5708f) : 0.f, bFlip);
+            }
+            if (!Free(Around(Of), 0.f)) continue;
+            Lay(Of);
+            ++Is.Cracks;
         }
     }
 
@@ -375,14 +478,20 @@ FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
     FHand H{On, Is, FRandomStream(On.Seed)};
     FRandomStream& Rng = H.Rng;
 
-    // The oldest first: mended plaster and what somebody painted over.
+    // The oldest first: the coats of paint, one beside the other, and how the wall has worked under them.
+    if (On.Coat != FPalmWallStretch::Bare) H.Coats();
+    if (On.Cracks > 0.f) H.Cracks();
+    // Mended plaster and what somebody painted over.
     if (On.Dirt > 0.f)
         for (float R = Rng.FRandRange(60.f, 700.f); R < On.Long - 80.f; R += Rng.FRandRange(330.f, 1100.f) / FMath::Max(.3f, On.Dirt))
         {
             const float Luck = Rng.FRand();
             const int32 Which = Luck < .3f ? 0 : Luck < .52f ? 1 : Luck < .68f ? 2 : 3;
             const float Scale = Which == 2 ? Rng.FRandRange(.42f, .72f) : Rng.FRandRange(.6f, 1.15f), Tall = PalmWallArt::Size(EPalmWall::Patch, Which).Y * Scale;
-            H.Paint(EPalmWall::Patch, Which, R, Rng.FRandRange(Tall * .5f + 2.f, FMath::Max(Tall * .5f + 3.f, FMath::Min(On.High, 260.f) - Tall * .5f - 4.f)), Scale, Rng.FRandRange(-.03f, .03f));
+            const float Up = Rng.FRandRange(Tall * .5f + 2.f, FMath::Max(Tall * .5f + 3.f, FMath::Min(On.High, 260.f) - Tall * .5f - 4.f)), Lean = Rng.FRandRange(-.03f, .03f);
+            // Whoever rolls over a name follows the name and not the level.
+            if (Which == 3) H.Paint(EPalmWall::Buff, FMath::RoundToInt32(R) % PalmWallArt::Num(EPalmWall::Buff), R, Up, Scale * (On.bEdge ? .95f : .7f), Lean * .5f);
+            else H.Paint(EPalmWall::Patch, Which, R, Up, Scale, Lean);
         }
     // Rain, from the edge of the wall and from every other sill.
     if (On.Dirt > 0.f && On.bEdge)

@@ -78,6 +78,7 @@ float UPalmFaceLight::MindFace(const UPalmRim* Rim, const FVector& Eye, bool bFi
     const ACharacter* const Lit = KeyOn.Get();
     const USkeletalMeshComponent* const Body = Lit ? Lit->GetMesh() : nullptr;
     float Aim = 0.f;
+    bool bCrossed = false;
     if (Body && !Lit->IsHidden())
     {
         static const FName Head(TEXT("head"));
@@ -116,13 +117,24 @@ float UPalmFaceLight::MindFace(const UPalmRim* Rim, const FVector& Eye, bool bFi
             Key->SetupAttachment(Holder->GetRootComponent());
             Key->RegisterComponent();
         }
-        if (Key)
+        const FVector From = (Back * .78 + Right * (.62 * KeySide) + FVector(0., 0., .5)).GetSafeNormal();
+        if (Key) Key->SetWorldLocationAndRotation(At + From * KeyFar, (-From).ToOrientationQuat());
+        // Who walks between the lamp and him would have a round spot of light on his back, as from a torch: it is out while he does.
+        if (Aim > 0.f || KeyShines > .01f)
         {
-            const FVector From = (Back * .78 + Right * (.62 * KeySide) + FVector(0., 0., .5)).GetSafeNormal();
-            Key->SetWorldLocationAndRotation(At + From * KeyFar, (-From).ToOrientationQuat());
+            const FVector Beam = From.GetSafeNormal2D();
+            for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+            {
+                const ACharacter* const One = Each.Get();
+                if (!One || One == Lit || One->IsHidden()) continue;
+                const FVector Off = One->GetActorLocation() - At;
+                if (Off.SizeSquared2D() > FMath::Square(KeyFar)) continue;
+                const double Along = Off.X * Beam.X + Off.Y * Beam.Y;
+                if (Along > 35. && FMath::Abs(Off.X * Beam.Y - Off.Y * Beam.X) < 62.) { bCrossed = true; Aim = 0.f; break; }
+            }
         }
     }
-    KeyShines = !Body ? 0.f : bAtOnce ? Aim : FMath::FInterpTo(KeyShines, Aim, DeltaSeconds, Whom == Lit ? 2.5f : 6.f);
+    KeyShines = !Body ? 0.f : bAtOnce ? Aim : FMath::FInterpTo(KeyShines, Aim, DeltaSeconds, bCrossed ? 14.f : Whom == Lit ? 2.5f : 6.f);
     if (!Key) return 0.f;
     const bool bOn = KeyShines > .01f;
     if (Key->GetVisibleFlag() != bOn) Key->SetVisibility(bOn);

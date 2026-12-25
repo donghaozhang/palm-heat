@@ -61,7 +61,7 @@ struct GULFPROTOTYPE_API FPalmBeachLook
     static bool Blend(UWorld& World, const TCHAR* From, const TCHAR* To, float Share, const FPalmLookMods& Mods, float DeltaSeconds);
     static bool Settle(UWorld& World);              // lays the Clock look on anew, as it was before any clock ran; false when its level is not the light now
     static float Daylight(const UWorld* World);
-    static float EyeHome(const UWorld* World);      // how bright the pictures of this hour are on the average, in EV: at that the exposure stays as it was graded
+    static float EyeHome(const UWorld* World);      // how bright the pictures of this hour are on the average, in the renderer's EV: at that the exposure stays as it was graded
     static float InLobby(const UWorld* World);      // 0 to 1: the camera is in the hotel's lobby, which has a grade of its own
     static bool Knows(const TCHAR* Preset);         // the ini has it, with a sun of its own
     static bool SkyPaint(const UWorld* World, FPalmSkyPaint& Out);      // false while the clock has not touched the look

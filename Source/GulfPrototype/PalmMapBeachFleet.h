@@ -17,6 +17,9 @@ struct GULFPROTOTYPE_API FPalmBeachFleet
 
     static bool IsWater(const APalmVehicle& Vehicle, const FVector& P, const FVector& Step);
 
+    /** The land within fifty metres of the sea. The lawns behind the beach are the same piece of ground, and nothing but this tells them from the sand. */
+    static bool IsBeach(const APalmVehicle& Vehicle, const FVector& P);
+
     static FVector Limit(const UWorld* World, const FVector& Next);
 
     static int32 NumPlaces();

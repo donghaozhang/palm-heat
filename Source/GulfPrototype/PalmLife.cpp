@@ -458,7 +458,13 @@ void UPalmLife::Alone(double Now)
         APalmPed* const Ped = Man.Ped.Get();
         if (!Ped || Ped->IsOfficer() || GuestOf(Ped) || Man.Job != EJob::None) continue;
         const bool bCalm = Ped->IsAvailable() && !Ped->IsHidden() && Ped->FleeLeft <= 0.f && !Ped->bAsked && !Ped->bChasing && !Ped->IsTaken();
-        if (!bCalm || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(7000.)) { Man.Pose = EPalmPose::None; Man.Leg = Ped->Leg; continue; }
+        if (!bCalm || FVector::DistSquared(Ped->GetActorLocation(), Eyes) > FMath::Square(7000.))
+        {
+            if (!UPalmFear::IsOn() || Man.Pose != EPalmPose::Coffee || Ped->bScared || Ped->FleeLeft <= 0.f || Ped->FleeLeft > .71f || !Ped->IsAvailable()) Man.Pose = EPalmPose::None;       // who only steps out of the way of a car keeps his cup up
+            Man.Leg = Ped->Leg;
+            continue;
+        }
+        if (Man.Lost != EPalmProp::None && Now > Man.LostAt + 60. && !Ped->bScared && !InPicture(Ped->GetActorLocation())) { if (Man.Carries == EPalmProp::None) Man.Carries = Man.Lost; Man.Lost = EPalmProp::None; }
         const bool bStill = Ped->GetVelocity().SizeSquared2D() < 100.;
         const EPalmRole Role = Ped->GetRole();
         if (Role == EPalmRole::Musician) { Man.Pose = bStill ? EPalmPose::Guitar : EPalmPose::None; continue; }
@@ -1067,9 +1073,9 @@ void UPalmLife::Show(double Now, bool bPoses)
             const bool bNear = FVector::DistSquared(P, Eyes) < FMath::Square(PropsFrom);
             const EPalmProp Prop = PropOf(Pose, Man.Carries), Had = Held.Has();
             const bool bRight = Ped->IsAvailable();
-            if (bKeeps && Held.IsShown() && !Held.IsDropped() && (!bRight || (Prop != Had && (bAfraid || Ped->FleeLeft > 0.f) && (!FPalmHeld::CanPutBy(Had) || !bAfraid || Fear->LetsGo(*Ped)))) && Held.Drop(*Ped))
+            if (bKeeps && Held.IsShown() && !Held.IsDropped() && (!bRight || (Prop != Had && (bAfraid || (Ped->FleeLeft > 0.f && (!Fear || Ped->bScared))) && (!FPalmHeld::CanPutBy(Had) || !bAfraid || Fear->LetsGo(*Ped)))) && Held.Drop(*Ped))
             {
-                if (Had == Man.Carries) Man.Carries = EPalmProp::None;
+                if (Had == Man.Carries) { if (Fear && bRight && Had != EPalmProp::None) { Man.Lost = Had; Man.LostAt = Now; } Man.Carries = EPalmProp::None; }
                 if (++Dropped < 60) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d drops what he holds (%d) t=%.1f"), Ped->GetRosterIndex(), int32(Had), Now);
             }
             if (Prop != EPalmProp::None && bNear) Held.Give(Shop, *Ped, Prop, int32((Man.Hash >> 9) & 1023));
@@ -1079,7 +1085,8 @@ void UPalmLife::Show(double Now, bool bPoses)
         };
         const FGuest* const Guest = Ped->bTaken ? GuestOf(Ped) : nullptr;
         EPalmPose Pose = Guest ? (Guest->OnChair(Now) ? Guest->Pose : EPalmPose::None) : Man.Pose;
-        if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
+        const bool bStepsAside = Fear && Pose == EPalmPose::Coffee && !Ped->bScared && Ped->FleeLeft <= .71f;       // out of the way of a car, and on: the cup stays in his hand
+        if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f && !bStepsAside)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
         EPalmPose Frightened = EPalmPose::None;
         float Rush = Fear && PalmPose::Frights(Pose) ? 1.8f : 1.f;
         const bool bAfraid = Fear && Ped->bScared && Ped->IsAvailable() && Fear->PoseOf(*Ped, Guest && (Guest->Stage == EStage::Sits || Guest->Stage == EStage::Sinks), Frightened, Rush);

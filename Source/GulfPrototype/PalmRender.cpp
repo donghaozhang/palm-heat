@@ -1,4 +1,4 @@
-// What holds up the thread that prepares the picture. No header: nothing else needs to know.
+// What holds up the thread that prepares the picture, and the graphics chip. No header: nothing else needs to know.
 //
 // Two switches to try things with. Both are off, that is, as the engine does it: measured side by side in the same game, neither made a picture faster.
 //
@@ -7,10 +7,20 @@
 //    just as long somewhere else. The price: something that comes out from behind a corner may be drawn one frame later. After a cut the old answers
 //    are not used at all.
 // 2. A development build checks every step of every picture for mistakes of the person who wrote the step.
+//
+// And one that is on:
+//
+// 3. For every material that a Nanite mesh anywhere in the city wears, the graphics chip gets a piece of work in every frame, and an empty piece takes about
+//    4 microseconds. At a crossing 508 of 621 had not one pixel: 2.2 ms of 18.6 for nothing, because the houses are painted one by one and each paint counts.
+//    The engine can leave out those that no camera looks at. It compares boxes with the edges of the picture, so nothing that would be seen is lost.
+//    It only knows who wears what from the moment its main switch is on, and that one cannot be changed later: it has to be on before the first mesh comes in.
+//    What it does with it can be changed at any time. -PalmUnseen=0 on the command line leaves the main switch alone.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -24,6 +34,10 @@ TAutoConsoleVariable<int32> CVarChecks(TEXT("palm.Render.Checks"), 1,
     TEXT("0 = a development build leaves out the engine's checks of every step of the picture, 1 = as the engine does it."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 
+TAutoConsoleVariable<int32> CVarUnseen(TEXT("palm.Render.Unseen"), 1,
+    TEXT("What the graphics chip is given of the materials and shapes of Nanite: 0 = those of the whole city in every frame, as before, 1 = only of what stands inside the picture, a batch of copies counting as one, 2 = looks at every copy of a batch."),
+    FConsoleVariableDelegate::CreateStatic(&Changed));
+
 /** A setting of the engine, and what it was before this file touched it. */
 struct FKept
 {
@@ -32,6 +46,8 @@ struct FKept
     bool bKept = false;
 };
 FKept Frames{TEXT("r.NumBufferedOcclusionQueries")}, Holds{TEXT("r.Occlusion.ResetHoldsBufferedFrames")}, Checks{TEXT("r.RDG.Validation")};
+FKept Paints{TEXT("r.Nanite.MaterialVisibility.ShadingBins")}, Shapes{TEXT("r.Nanite.MaterialVisibility.RasterBins")}, Copies{TEXT("r.Nanite.MaterialVisibility.Instances")};
+const TCHAR* const Main = TEXT("r.Nanite.MaterialVisibility");
 
 /** Sets it, or with nullptr puts back what was there. Says what it is now and what it was: somebody at the console may have had the last word. */
 FString Put(FKept& Setting, const TCHAR* Value)
@@ -57,7 +73,20 @@ void Apply()
     const FString Held = Put(Holds, Wanted ? TEXT("1") : nullptr);
     const FString Checked = Put(Checks, CVarChecks.GetValueOnGameThread() ? nullptr : TEXT("0"));
     UE_LOG(LogTemp, Display, TEXT("PALM_RENDER answers=%d now/was: queries=%s holds=%s checks=%s"), Wanted, *Now, *Held, *Checked);
+
+    // Without the main switch these three are read by nobody.
+    const int32 Unseen = FMath::Clamp(CVarUnseen.GetValueOnGameThread(), 0, 2);
+    const FString Painted = Put(Paints, Unseen ? TEXT("1") : TEXT("0")), Shaped = Put(Shapes, Unseen ? TEXT("1") : TEXT("0")), Copied = Put(Copies, Unseen > 1 ? TEXT("1") : TEXT("0"));
+    const IConsoleVariable* const On = IConsoleManager::Get().FindConsoleVariable(Main);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER unseen=%d main=%d now/was: paints=%s shapes=%s copies=%s"), Unseen, On ? On->GetInt() : -1, *Painted, *Shaped, *Copied);
 }
 
+FDelayedAutoRegisterHelper Early(EDelayedRegisterRunPhase::ObjectSystemReady, []
+{
+    int32 Asked = 1;
+    FParse::Value(FCommandLine::Get(), TEXT("-PalmUnseen="), Asked);
+    IConsoleVariable* const On = IConsoleManager::Get().FindConsoleVariable(Main);
+    if (On && Asked && !GIsEditor && FApp::CanEverRender()) On->Set(1, ECVF_SetByCode);
+});
 FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit, [] { if (!GIsEditor) Apply(); });
 }

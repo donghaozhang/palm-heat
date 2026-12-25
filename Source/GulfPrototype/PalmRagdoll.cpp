@@ -102,6 +102,8 @@ bool FPalmRagdoll::Begin(ACharacter& Body, const FVector& Velocity, const FVecto
 
     Leader->SetCollisionProfileName(RagdollProfile);
     Leader->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+    // The limbs begin where the picture has them: a man who reels or lies is not where his clip is.
+    Leader->UpdateKinematicBonesToAnim(Leader->GetComponentSpaceTransforms(), ETeleportType::TeleportPhysics, false, EAllowKinematicDeferral::DisallowDeferral);
     Leader->SetAllBodiesSimulatePhysics(true);
     Leader->SetSimulatePhysics(true);
     Leader->WakeAllRigidBodies();

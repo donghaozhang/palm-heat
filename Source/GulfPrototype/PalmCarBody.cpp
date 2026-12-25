@@ -61,6 +61,15 @@ bool IsPaint(const UMaterialInterface* Worn)
     return Master && Master->GetFName() == TEXT("M_Pack_Carpaint");
 }
 
+/** Black from a blast: duller than any paint of ours. Rubber and chrome have gone, too, then. */
+bool HasBurnt(const UStaticMeshComponent& Piece)
+{
+    for (int32 Slot = 0; Slot < Piece.GetNumMaterials(); ++Slot)
+        if (const UMaterialInterface* const Worn = Piece.GetMaterial(Slot))
+            if (float Rough; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough)) return Rough > .5f;
+    return false;
+}
+
 /** The engine draws nothing at all of a piece until the pipelines of a new material are ready: it keeps the old one until then, and the engine itself makes it anew. True: they are ready now. */
 bool PutOn(UStaticMeshComponent& Piece)
 {
@@ -227,6 +236,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     Undress(One);       // they wear the old one
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(*Car);
     One.bTorn = One.bTinted = false;
+    One.bBurnt = HasBurnt(*Skin.Pieces[0]);
     One.Hurt = Skin.Hurt;
     One.Wet = Wet;
     for (int32 Side = 0; Side < 3; ++Side)
@@ -256,7 +266,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 if (float Flakes; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Final Flake Brightness")), Flakes) && Flakes < .01f) Mine->SetScalarParameterValue(TEXT("Final Flake Brightness"), 0.f);
                 float Rough = 0.f;
                 Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough);
-                Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), Rough > .6f ? Rough : One.Gloss);      // rougher than any paint of ours: it has burnt
+                Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.bBurnt ? Rough : One.Gloss);
                 CopyDents(Own, Mine);
                 const FVector At = Side == 0 ? FVector::ZeroVector : Side == 1 ? Skin.Row->LeftHinge : Skin.Row->RightHinge;
                 Mine->SetVectorParameterValue(TEXT("Piece"), FLinearColor(At.X, At.Y, At.Z, One.Seed));
@@ -288,7 +298,11 @@ void UPalmCarBody::Strip(FOne& One)
         if (UMaterialInstanceDynamic* const Own = Cast<UMaterialInstanceDynamic>(Before))
         {
             CopyDents(Mine, Own);
-            if (FLinearColor Tint; One.Hurt > 0.f && Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint)) Own->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);     // it may have burnt
+            if (One.bBurnt)
+            {
+                if (FLinearColor Tint; Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint)) Own->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);
+                if (float Rough; Mine->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough)) Own->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), Rough);
+            }
         }
         // A wreck shows pieces of its body on their own.
         TInlineComponentArray<UStaticMeshComponent*> All(Piece->GetOwner());
@@ -387,6 +401,8 @@ void UPalmCarBody::Look(FOne& One, float Wet)
     if (Skin.Hurt != One.Hurt)
     {
         One.Hurt = Skin.Hurt;
+        One.bBurnt = HasBurnt(*Skin.Pieces[0]);
+        if (One.bBurnt) Undress(One);
         for (int32 Side = 0; Side < 3; ++Side)
         {
             UStaticMeshComponent* const Part = One.Parts[Side].Get();
@@ -426,7 +442,7 @@ void UPalmCarBody::Choose()
         const APalmVehicle* const Car = One.Car.Get();
         if (!Car) continue;
         const double Away = FVector::Dist(Eye, Car->GetActorLocation()) * Lens;
-        if (Away < (One.Dressed ? UndressAt : DressAt) && !Car->IsHidden() && !One.bTorn) Close.Add({ One.Dressed ? Away * .8 : Away, I });
+        if (Away < (One.Dressed ? UndressAt : DressAt) && !Car->IsHidden() && !One.bTorn && !One.bBurnt) Close.Add({ One.Dressed ? Away * .8 : Away, I });
     }
     Close.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
     const float Late = PalmCity::Now(GetWorld()).Late;
@@ -512,7 +528,7 @@ void UPalmCarBody::Tick(float)
     // A piece a frame; with another camera the two cars before it at once.
     int32 Steps = bCut ? 6 : 1;
     for (const int32 I : Near)
-        while (Steps > 0 && Cars.IsValidIndex(I) && Cars[I].Dressed < 3 && !Cars[I].bTorn) { Dress(Cars[I]); --Steps; }
+        while (Steps > 0 && Cars.IsValidIndex(I) && Cars[I].Dressed < 3 && !Cars[I].bTorn && !Cars[I].bBurnt) { Dress(Cars[I]); --Steps; }
 }
 
 void UPalmCarBody::Tell() const

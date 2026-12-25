@@ -45,7 +45,7 @@ TAutoConsoleVariable<int32> CVarFrontage(TEXT("palm.Frontage"), 1,
     TEXT("1 = the houses behind the hotels have ground floors with deep windows, doors on steps, signs, awnings and pipes. 0 = the painted walls of the map."));
 TAutoConsoleVariable<float> CVarFrontBright(TEXT("palm.Frontage.Glow"), 1.f, TEXT("How bright their rooms, signs and lamps are, times this."));
 TAutoConsoleVariable<int32> CVarFrontRooms(TEXT("palm.Frontage.Rooms"), 1, TEXT("1 = furnished rooms with lamps, shadows and a middle behind their glass. 0 = painted walls behind it, as before."));
-TAutoConsoleVariable<float> CVarFrontBreeze(TEXT("palm.Frontage.Breeze"), 1.f, TEXT("How far the wind lifts the hems of their awnings, 0 to 2; it blows harder when it rains. 0 = they hang still."));
+TAutoConsoleVariable<float> CVarFrontBreeze(TEXT("palm.Frontage.Breeze"), 1.f, TEXT("How far the wind lifts the hems of the awnings, theirs and those of the small shops, 0 to 2; it blows harder when it rains. 0 = they hang still."));
 TAutoConsoleVariable<float> CVarFrontSoil(TEXT("palm.Frontage.Soil"), 1.f, TEXT("How much of what rain, rust and the street have left on them one sees, 0 to 1. 0 = as if they had been painted this morning."));
 TAutoConsoleVariable<int32> CVarFrontLights(TEXT("palm.Frontage.Lights"), 2, TEXT("How many of the nearest of their lamps light the wall and the pavement with a real light, without shadows, 0 to 4."));
 
@@ -681,6 +681,12 @@ void UPalmFrontage::Soak(UMaterialInstanceDynamic* Skin, float Wet)
     Skin->SetScalarParameterValue(TEXT("Roughness"), FMath::Lerp(.62f, .36f, Wet));
 }
 
+float UPalmFrontage::Gust(const UWorld* World)
+{
+    // There is always some wind from the sea, and with the rain it blows.
+    return FMath::Clamp(CVarFrontBreeze.GetValueOnGameThread(), 0.f, 2.f) * FMath::Lerp(.35f, 1.f, FMath::Clamp(PalmCity::Now(World).Rain, 0.f, 1.f));
+}
+
 UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot, UMaterialInterface* Of)
 {
     UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Of ? Of : Base[Slot == FPalmModel::Cut ? 1 : 0].Get(), this);
@@ -1076,11 +1082,10 @@ void UPalmFrontage::Tick(float DeltaSeconds)
         for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Skins.IsValidIndex(Slot)) Soak(Skins[Slot], Wet);
         Soak(Hem, Wet);
     }
-    // There is always some wind from the sea, and with the rain it blows.
-    if (const float Gust = FMath::Clamp(CVarFrontBreeze.GetValueOnGameThread(), 0.f, 2.f) * FMath::Lerp(.35f, 1.f, FMath::Clamp(PalmCity::Now(World).Rain, 0.f, 1.f)); Hem && FMath::Abs(Gust - GustShown) > .02f)
+    if (const float Pull = Gust(World); Hem && FMath::Abs(Pull - GustShown) > .02f)
     {
-        GustShown = Gust;
-        Hem->SetScalarParameterValue(TEXT("Gust"), Gust);
+        GustShown = Pull;
+        Hem->SetScalarParameterValue(TEXT("Gust"), Pull);
     }
     if (const float Want = FMath::Clamp(CVarFrontSoil.GetValueOnGameThread(), 0.f, 1.f); Soil && Want != SoilShown)
     {

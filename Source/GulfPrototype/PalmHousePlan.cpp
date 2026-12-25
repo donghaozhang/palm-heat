@@ -288,7 +288,7 @@ struct FDresser
         const bool bSmall = P.Kind == 1, bClose = P.U < 1500.;
         const int32 Ink = Look == FOrder::Modern ? int32(White) : int32(Trim);
         // Far over the street only its frame.
-        if (P.U > 2700.) { if (bStreet && !bSmall) Fine.Frame(P.R, P.U, Hw, Hh, 10., 8., Ink, 0.); return; }
+        if (P.U > 2700.) { if (bStreet && !bSmall) Fine.Frame(P.R, P.U, Hw, Hh, 10., 8., Ink, 0., P.O); return; }
         // Behind the pane, each a little different; behind the card of a lit one, too, which stands half a centimetre before the glass.
         if (!bSmall && Chance(.42))
         {
@@ -303,18 +303,18 @@ struct FDresser
         for (int32 I = 1; I <= Up; ++I) { const double R = P.R - Hw + 2. * Hw * I / (Up + 1); Bar1(R - 2., R + 2., P.U - Hh, P.U + Hh); }
         for (int32 I = 1; I <= Across; ++I) { const double U = Look == FOrder::Modern ? P.U + Hh * .35 : P.U - Hh + 2. * Hh * I / (Across + 1); Bar1(P.R - Hw, P.R + Hw, U - 2., U + 2.); }
         const double Bar = Look == FOrder::Modern ? 7. : 12., Deep = Look == FOrder::Modern ? 12. : 9.;
-        if (!bStreet) { Fine.Frame(P.R, P.U, Hw, Hh, Bar, Deep, Ink, 0.); return; }
+        if (!bStreet) { Fine.Frame(P.R, P.U, Hw, Hh, Bar, Deep, Ink, 0., P.O); return; }
         if (bDoor && Low - Floor > 20.)
         {
             const double Mid = (P.U + Hh + Floor + 4.) * .5, Half = (P.U + Hh - Floor - 4.) * .5;
             Fine.Box(P.R - Hw, P.R + Hw, Floor + 2., Low + 8., O, O + 4., Door, FModel::Front | FModel::Top);
             for (const int32 Side : {-1, 1}) Fine.Box(P.R + Side * Hw * .5 - Hw * .36, P.R + Side * Hw * .5 + Hw * .36, Floor + 14., Low - 6., O + 4., O + 6., Door, FModel::Open, 1.);
             Fine.Box(P.R - 3., P.R + 3., Floor + 2., P.U + Hh, O, O + 6., Ink, FModel::Front | FModel::Sides);
-            Fine.Frame(P.R, Mid, Hw, Half, Bar, Deep, Ink, bClose ? 1.5 : 0.);
+            Fine.Frame(P.R, Mid, Hw, Half, Bar, Deep, Ink, bClose ? 1.5 : 0., P.O);
         }
         else
         {
-            Fine.Frame(P.R, P.U, Hw, Hh, Bar, Deep, Ink, bClose ? 1.5 : 0.);
+            Fine.Frame(P.R, P.U, Hw, Hh, Bar, Deep, Ink, bClose ? 1.5 : 0., P.O);
             Fine.Box(P.R - Hw - Bar - 6., P.R + Hw + Bar + 6., Low - 12., Low - 2., O, O + 17., Ink, FModel::Open, bClose ? 1.5 : 0.);
         }
     }
@@ -399,7 +399,7 @@ struct FDresser
                     // Of a shop: large panes, and a door with a light above it.
                     const int32 Panes = FMath::Max(1, FMath::RoundToInt32(P.Wide / 105.));
                     if (Order.bFar) continue;
-                    Fine.Frame(P.R, P.U, P.Wide * .5 - 5., P.High * .5 - 5., 11., 9., Trim, bStreet ? 1.5 : 0.);
+                    Fine.Frame(P.R, P.U, P.Wide * .5 - 5., P.High * .5 - 5., 11., 9., Trim, bStreet ? 1.5 : 0., P.O);
                     for (int32 K = 1; K < Panes; ++K) { const double R = P.R - P.Wide * .5 + P.Wide * K / Panes; Fine.Box(R - 3., R + 3., P.U - P.High * .5, P.U + P.High * .5, P.O + Proud, P.O + Proud + 5., Trim, FModel::Front | FModel::Sides); }
                     if (P.Kind == 3) Fine.Box(P.R - P.Wide * .5, P.R + P.Wide * .5, P.U + P.High * .25, P.U + P.High * .25 + 7., P.O + Proud, P.O + Proud + 5., Trim, FModel::Front | FModel::Low);
                     continue;
@@ -414,7 +414,7 @@ struct FDresser
                 if (bDoor || P.Kind == 1 || Row == INDEX_NONE || InTower(W, P.R - P.Wide * .5 - 45., P.R + P.Wide * .5 + 45.)) continue;
                 // Somebody's cooler.
                 if (bSome && Chance(Order.Manner == FOrder::Flats ? .34 : .09)) Cooler(P.R + (Chance(.5) ? -1. : 1.) * (P.Wide * .5 - 38.), P.U - P.High * .5 + 24., P.O, 62., 42., 38.);
-                else if (!bStreet && bSome && Chance(.08)) Cooler(P.R + P.Wide * .5 + 58., P.U - P.High * .5 + 10., 0., 78., 56., 32.);
+                else if (!bStreet && bSome && Chance(.08)) Cooler(P.R + P.Wide * .5 + 58., P.U - P.High * .5 + 10., Is.Skin(P.R + P.Wide * .5 + 19., P.R + P.Wide * .5 + 97., P.U - P.High * .5 + 10.), 78., 56., 32.);
                 if (!bStreet || Bare.Contains(I)) continue;
                 if (Order.Manner == FOrder::Tiled)
                 {
@@ -541,7 +541,7 @@ struct FDresser
                     if (!Good(From)) { ++From; continue; }
                     while (To + 1 < Many && Good(To + 1) && Pane(To + 1).R - Pane(From).R < 2300. && Pane(To + 1).R - Pane(To).R < 700.) ++To;
                     const double R0 = FMath::Max(6., Pane(From).R - Pane(From).Wide * .5 - 55.), R1 = FMath::Min(Is.Wide - 6., Pane(To).R + Pane(To).Wide * .5 + 55.);
-                    Balcony(R0, R1, Floor, 0., Order.Manner);
+                    Balcony(R0, R1, Floor, Is.Skin(R0, R1, Floor + 60.), Order.Manner);
                     for (int32 I = From; I <= To; ++I) { if ((I - From) % 2 == 0) Doors.Add(Row.Panes[I]); Bare.Add(Row.Panes[I]); }
                     From = To + 1;
                 }
@@ -553,11 +553,11 @@ struct FDresser
                 const double Half = Order.Manner == FOrder::Deco ? FMath::Max(155., P.Wide * .5 + 55.) : Order.Manner == FOrder::Tiled ? P.Wide * .5 + 38. : FMath::Max(140., P.Wide * .5 + 45.);
                 const double R0 = FMath::Max(4., P.R - Half), R1 = FMath::Min(Is.Wide - 4., P.R + Half);
                 if (R1 - R0 < 160. || Kept(W, R0, R1, Floor - 45.) || Blocked(Is, R0, R1, Floor)) continue;
-                Balcony(R0, R1, Floor, 0., Order.Manner);
+                Balcony(R0, R1, Floor, Is.Skin(R0, R1, Floor + 60.), Order.Manner);
                 Doors.Add(Row.Panes[I]);
             }
             if (Order.Manner == FOrder::Deco)
-                for (int32 I = 0; I < Many; ++I) { const FWall::FPane& P = Pane(I); if (!Blocked(Is, P.R - P.Wide * .5, P.R + P.Wide * .5, P.U + P.High * .5 + 20.)) Eyebrow(P.R - P.Wide * .5 - 30., P.R + P.Wide * .5 + 30., P.U + P.High * .5 + 12., 0., 52.); }
+                for (int32 I = 0; I < Many; ++I) { const FWall::FPane& P = Pane(I); if (!Blocked(Is, P.R - P.Wide * .5, P.R + P.Wide * .5, P.U + P.High * .5 + 20.)) Eyebrow(P.R - P.Wide * .5 - 30., P.R + P.Wide * .5 + 30., P.U + P.High * .5 + 12., P.O, 52.); }
         }
         // Upright pieces between the windows, from the second floor to the eaves.
         TArray<double> Gaps;
@@ -609,7 +609,7 @@ struct FDresser
             const int32 Ink = Chance(.5) ? Trim : Galvanised;
             Fine.Pipe({FVector(R, 30., 9.), FVector(R, Is.High - 60., 9.)}, 5., 6, Ink);
             Fine.Box(R - 13., R + 13., Is.High - 62., Is.High - 34., 0., 21., Ink, FModel::Open, 1.5);
-            for (double U = 180.; U < Is.High - 100.; U += 260.) Fine.Box(R - 8., R + 8., U, U + 5., 0., 15., SteelDark, FModel::Open);
+            for (double U = 180.; U < Is.High - 100.; U += 260.) Fine.Box(R - 8., R + 8., U, U + 5., Is.Skin(R - 8., R + 8., U), 15., SteelDark, FModel::Open);
         }
     }
     static bool Hit(const FWall& Is, double R) { for (const FWall::FPane& P : Is.Panes) if (FMath::Abs(P.R - R) < P.Wide * .5 + 28.) return true; return false; }
@@ -658,7 +658,7 @@ struct FDresser
         }
         // One line round the house at each floor.
         if (Is.Ledges.Num() == 0 && Order.Manner != FOrder::Tiled)
-            for (const FWall::FRow& Row : Is.Rows) Big.Box(A - 3. - Off, B + 3. + Off, Row.U - Row.High * .5 - 34., Row.U - Row.High * .5 - 26., 0., 4. + Off, Order.Manner == FOrder::Deco ? Accent : Trim, FModel::Open, 1.);
+            for (const FWall::FRow& Row : Is.Rows) { const double U = Row.U - Row.High * .5 - 34.; Big.Box(A - 3. - Off, B + 3. + Off, U, U + 8., Is.Skin(A, B, U), 4. + Off, Order.Manner == FOrder::Deco ? Accent : Trim, FModel::Open, 1.); }
     }
     // The middle of the front goes up in steps, ribbed, with a mast on it.
     void Stepped(int32 W)
@@ -911,7 +911,7 @@ struct FDresser
         Big.Box(-W, W, U, U + H, -D, D, Wall, FModel::Open | FModel::Back, 2.);
         Big.Box(-W - 16., W + 16., U + H, U + H + 13., -D - 16., D + 34., Trim, FModel::All, 2.);
         Fine.Box(-48., 48., U + 4., U + 212., D, D + 4., Door, FModel::Open, 1.);
-        Fine.Frame(0., U + 106., 48., 108., 8., 7., Trim);
+        Fine.Frame(0., U + 106., 48., 108., 8., 7., Trim, 1.5, D);
         Fine.Box(-9., 9., U + 224., U + 240., D, D + 14., Bulb, FModel::Open, 2.);
         Fine.Pipe({FVector(W + 10., U, D - 40.), FVector(W + 10., U + H + 90., D - 40.)}, 5., 6, Galvanised);
         Big.Solid(-W, W, U, U + H, -D, D);

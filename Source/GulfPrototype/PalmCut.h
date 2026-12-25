@@ -6,9 +6,10 @@
 class UWorld;
 
 // The cutting room. PalmShots knows how to film somebody and whether there is room for it; this knows which picture belongs after the last one. It cuts in
-// scenes: the place first, then him, then his face or a part of the car, and the place again. Never three of the same size one after the other, never a jump of
-// a few degrees, and never from the side from which he would all at once go the other way. The more goes on, the shorter they are. Two who talk are filmed over
-// each other's shoulders, always from the same side of them. palm.Shots.Edit 0: every picture is chosen by itself, as it was before.
+// scenes: the place first, then him, then his face or a part of the car, and the place again. Three of the same size one after the other, a jump of a few degrees
+// and a side from which he would all at once go the other way cost so much that they come only where there is no room for anything else. The more goes on, the
+// shorter they are, and while they are after him the nearest of them is to be seen, too. Two who talk are filmed over each other's shoulders, always from the
+// same side of them. palm.Shots.Edit 0: every picture is chosen by itself, as it was before.
 namespace PalmCut
 {
 bool IsOn();

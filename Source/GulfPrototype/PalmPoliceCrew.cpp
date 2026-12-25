@@ -34,6 +34,7 @@ constexpr double Begins = 1900., Askew = 38., Releases = 4500.;
 constexpr double PassTop = 2200., PassSlews = 1150.;                            // cm/s past him, and when the hand brake goes on
 constexpr double SlewLong = 720., SlewLasts = 1.4, SlewHand = 45.;             // so far it slides then and so long, and the hand brake is off again when it has turned so many degrees: it comes to rest at seventy
 constexpr double PassLeast = 1000., PassLead = 1.95;                           // it comes to rest so far before him, and so many seconds of his running farther: as many as the two need to get out
+constexpr double SlewWaits = 1.7, SlewFar = 2600.;                            // somebody comes along on the other side: so long it rolls on before him until that one is by, and no farther from him than this
 constexpr float PassMotor = 900.f, PassBrake = 1300.f, PassGrip = 950.f;      // as the cars have that chase him while he drives
 constexpr float Opens = .28f, OnFeet = 1.15f;      // seconds after the hand is on the door
 
@@ -47,6 +48,7 @@ struct FHalt
     bool bStays = false;
     // Past him.
     double RunsSince = -1., RunsAt = 0., Line = 0.;     // he runs since then, and did the last time then; Line: where it drives, to the right of its lane's middle
+    double RollsSince = -1.;                            // slow enough to swing since then
     bool bBrakes = false, bCut = false, bTuned = false, bHand = false;
     float MotorWas = 0.f, TopWas = 0.f, BrakeWas = 0.f, GripWas = 0.f;
 };
@@ -250,20 +252,24 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
     Halt.bStays = false;
     if (Halt.bHand) Car.bBrake = Halt.bHand = false;
     // Not into somebody who drives beside it or comes along there.
-    const auto Swings = [&Car, &Here, Now](const FVector& Way, double Room)
+    const auto Free = [&Car, &Here](const FVector& Way, double Room)
     {
-        Halt.Way = Way;
-        Halt.From = Here;
-        Halt.Since = Now;
-        Halt.Stage = FHalt::Swings;
         for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
         {
             const APalmVehicle* const W = Each.Get();
             if (!W || W == &Car || W->IsHidden() || W->Kind == EPalmVehicleKind::Boat || W->Kind == EPalmVehicleKind::Helicopter) continue;
             const FVector To = W->GetActorLocation() - Here;
-            const double Ahead = To | Halt.Way, Aside = Side2D(Halt.Way, To), Comes = -(W->Road.Velocity | Halt.Way);
-            if (FMath::Abs(To.Z) < 300. && Aside > -560. && Aside < 60. && Ahead > -350. && Ahead < Room + FMath::Max(0., Comes) * 1.6 && FMath::Abs(Ahead) + FMath::Abs(Aside) > 1.) { Halt.Stage = FHalt::Stands; break; }
+            const double Ahead = To | Way, Aside = Side2D(Way, To), Comes = -(W->Road.Velocity | Way);
+            if (FMath::Abs(To.Z) < 300. && Aside > -560. && Aside < 60. && Ahead > -350. && Ahead < Room + FMath::Max(0., Comes) * 1.6 && FMath::Abs(Ahead) + FMath::Abs(Aside) > 1.) return false;
         }
+        return true;
+    };
+    const auto Swings = [&Here, &Free, Now](const FVector& Way, double Room)
+    {
+        Halt.Way = Way;
+        Halt.From = Here;
+        Halt.Since = Now;
+        Halt.Stage = Free(Way, Room) ? FHalt::Swings : FHalt::Stands;
     };
 
     if (CutsOff() && (Halt.Stage == FHalt::Comes || Halt.Stage == FHalt::Stands))
@@ -283,6 +289,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
             Halt.Way = Way;
             Halt.Since = Halt.RunsAt = Now;
             Halt.Line = 0.;
+            Halt.RollsSince = -1.;
             Halt.bBrakes = Halt.bCut = false;
             Tune(Car);
         }
@@ -315,7 +322,9 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
         if (Halt.bBrakes)
         {
             Want = FMath::Min(Want, float(PassSlews));
-            if (Speed < PassSlews + 60.)
+            if (Speed < PassSlews + 60. && Halt.RollsSince < 0.) Halt.RollsSince = Now;
+            const bool bRolls = Halt.RollsSince >= 0. && Now - Halt.RollsSince < SlewWaits && !bOver && -Ahead < SlewFar && Left > 3000. && !Free(Halt.Way, 1250.);
+            if (Speed < PassSlews + 60. && !bRolls)
             {
                 Swings(FVector(Halt.Way), 1250.);
                 Halt.bCut = true;
@@ -326,7 +335,8 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
                     Voice->Play();
                     Voice->FadeOut(float(SlewLasts) + .2f, 0.f);
                 }
-                UE_LOG(LogTemp, Display, TEXT("PALM_CUTOFF slews unit=%s at=(%.0f,%.0f) before=%.0f own=%.0f swings=%d after=%.1f t=%.2f"), *Car.GetName(), Here.X, Here.Y, -Ahead, Speed, Halt.Stage == FHalt::Swings ? 1 : 0, Now - Halt.RunsSince, Now);
+                UE_LOG(LogTemp, Display, TEXT("PALM_CUTOFF slews unit=%s at=(%.0f,%.0f) before=%.0f own=%.0f swings=%d rolled=%.1f after=%.1f t=%.2f"), *Car.GetName(), Here.X, Here.Y, -Ahead, Speed, Halt.Stage == FHalt::Swings ? 1 : 0, Now - Halt.RollsSince,
+                    Now - Halt.RunsSince, Now);
             }
         }
         if (Halt.Stage == FHalt::Passes)

@@ -54,6 +54,15 @@ float FPalmExpression::Panting(float Puff, float Speed, float Dt)
     return FMath::Clamp(Puff + (Speed > 430.f ? Dt / 7.f : Speed > 250.f ? Dt / 40.f : -Dt / 14.f), 0.f, 1.f);
 }
 
+void FPalmJolt::Step(const APalmVehicle* Car, bool bHeard, double Now, float Dt)
+{
+    const float Goes = Car ? Car->GetSpeedKmh() : 0.f, Lost = Car ? Rode - Goes : 0.f;       // brakes take four off it in that time
+    const float This = FMath::Clamp(.45f + Lost / 50.f, .65f, 1.25f);
+    if (Car && (bHeard || Lost > 14.f) && Now > At + .5) { At = Now; Much = This; }
+    else if (Now < At + .15) Much = FMath::Max(Much, This);          // the street may hear it before the wheels have stopped
+    Rode = !Car ? 0.f : FMath::Max(Goes, FMath::Lerp(Goes, Rode, FMath::Exp(-Dt / .1f)));
+}
+
 /** What he has reason to show just now, and how much of it. */
 EPalmMien FPalmExpression::Judge(const FCase& Case, double Now, float& OutMuch)
 {
@@ -68,6 +77,8 @@ EPalmMien FPalmExpression::Judge(const FCase& Case, double Now, float& OutMuch)
         if (Hurt > HurtWas + .12f) { Hurts = Now + .32 + .6 * Hurt; HurtMuch = FMath::Clamp(.55f + .6f * Hurt, 0.f, 1.f); }
         HurtWas = Hurt;
     }
+    // In a crash the fright comes first, whatever it has cost him.
+    if (Case.Since < .7f + .9f * Case.Jolt) { OutMuch = Case.Jolt; return EPalmMien::Shock; }
     if (Now < Hurts) { OutMuch = HurtMuch; return EPalmMien::Pain; }
     if (Ped && Now >= NextLook)
     {
@@ -145,9 +156,17 @@ void FPalmExpression::Step(const FCase& Case, double Now, float Dt)
     if (Pants > 0.f)
     {
         if (!bSharp) for (int32 I = 0; I < Opens; ++I) Goal[I] = FMath::Lerp(Goal[I], PalmMiens[int32(EPalmMien::Spent)].At[I], .85f * Pants);
-        Goal[Opens] += Pants * (.030f + .070f * Out) * (To == EPalmMien::Pain ? .3f : 1.f);
+        Goal[Opens] += Pants * (.040f + .088f * Out) * (To == EPalmMien::Pain ? .3f : 1.f);
         Goal[Bared] += .12f * Pants * Out;
         Goal[Pressed] *= 1.f - Pants;
+    }
+    // The blow itself shuts his eyes and bares his teeth. Then he sees what has happened.
+    if (To == EPalmMien::Shock && Case.Since < 3.f)
+    {
+        Goal[Opens] += .055f;
+        const float Winces = 1.f - FMath::SmoothStep(.12f, .28f, Case.Since);
+        const float Shuts[Muscles] = { -.35f, -.35f, 1.f, 1.f, -.1f, .6f, .9f, 0.f, .015f, .98f, 1.f };
+        for (int32 I = 0; I < Muscles; ++I) Goal[I] = FMath::Lerp(Goal[I], Shuts[I], Winces);
     }
 
     if (Case.bAlive)

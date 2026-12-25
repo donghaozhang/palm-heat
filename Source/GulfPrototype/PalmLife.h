@@ -92,6 +92,7 @@ private:
         int32 Unseen = 0;                       // so many of them are of that kind
         bool bLooked = false;                   // for them
         uint8 Known = 0;                        // as of a chair
+        double Again = 0.;                      // nobody else comes out of it before that
         bool bMoves = false;
         TArray<TWeakObjectPtr<UPrimitiveComponent>, TInlineAllocator<4>> Frame;     // it reaches into the way for the physics, though not for the eye: the player finds that door shut
     };
@@ -146,6 +147,7 @@ private:
         EJob Job = EJob::None;
         bool bJogs = false, bFar = false, bRays = true, bMoved = false, bWalked = false;       // bWalked: he has a way of his own along the pavement, instead of the few steps beside a table
         double Until = 0., SwerveUntil = 0., NotDuck = 0.;
+        double NotIn = 0.;                      // he has been in a house: into none before that
         int32 Left = INDEX_NONE;                // the chair from which he ran away
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };

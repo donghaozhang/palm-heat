@@ -504,9 +504,13 @@ UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, f
     Part->SetCanEverAffectNavigation(false);
     Part->SetCastShadow(bShade);
     Part->SetReceivesDecals(bHouse);
-    Part->SetVisibleInRayTracing(false);
-    Part->bAffectDistanceFieldLighting = false;
-    Part->bAffectDynamicIndirectLighting = false;
+    // The light that comes back from the street, and the pictures in the paint of the cars, know the walls alone.
+    if (!bHouse)
+    {
+        Part->SetVisibleInRayTracing(false);
+        Part->bAffectDistanceFieldLighting = false;
+        Part->bAffectDynamicIndirectLighting = false;
+    }
     Part->SetupAttachment(Holder->GetRootComponent());
     Part->SetRelativeTransform(At);
     if (Far > 0.f) Part->SetCullDistance(Far);

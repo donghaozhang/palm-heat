@@ -7,6 +7,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmCityState.h"
+#include "PalmGait.h"
 #include "PalmMapBeachTraffic.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmGaitPeds, Log, All);
@@ -59,7 +60,7 @@ bool FPalmGaitPed::GivesUp()
 
 FVector FPalmGaitPed::Past(const ACharacter& Ped, const FVector& Way, double Far, float Dt)
 {
-    if (CVarPeds.GetValueOnGameThread() == 0 || Way.IsNearlyZero() || Far < PedNear) { Left = Waits = 0.f; return Way; }
+    if (!PalmGait::On() || CVarPeds.GetValueOnGameThread() == 0 || Way.IsNearlyZero() || Far < PedNear) { Left = Waits = 0.f; return Way; }
     if (Far < Best - 40. || Far > Was + 60.) { Best = Far; Since = 0.f; }      // nearer, or somewhere else altogether
     Was = Far;
     Since = Side != 0.f || Left > 0.f || Since > 0.f ? Since + Dt : 0.f;

@@ -28,6 +28,8 @@ FLinearColor Colour(EPalmInk Which);
 /** What has to be drawn first, as letters are nothing a program can paint by itself. */
 TConstArrayView<const TCHAR*> Words();
 void Paint(FPalmPicture& Into, const FPalmLetters& Letters);
+/** Only the plain colours, in the same corner of a picture that may be smaller. */
+void Inks(FPalmPicture& Into);
 /** The room behind the goods, as the six faces of a cube that one looks into. */
 void Room(int32 Trade, int32 Wide, TArray<FPalmPicture>& Faces);
 

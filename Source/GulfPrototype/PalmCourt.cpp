@@ -352,7 +352,7 @@ void UPalmCourt::Soak(float Wet)
     {
         if (!Slabs[K]) continue;
         Slabs[K]->SetVectorParameterValue(TEXT("Tint"), (K ? Dark : Light) * (1.f - .42f * Wet));
-        Slabs[K]->SetVectorParameterValue(TEXT("MaskMinimum"), FLinearColor(0.f, 0.f, 0.f, .74f * Wet));
+        Slabs[K]->SetVectorParameterValue(TEXT("MaskMinimum"), FLinearColor(0.f, 0.f, .74f * Wet, 0.f));
     }
 }
 

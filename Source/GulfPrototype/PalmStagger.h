@@ -21,6 +21,8 @@ enum class EPalmHurt : uint8 { Punch, Shot, Car, Blast };
 namespace PalmStagger
 {
     bool IsOn();
+    /** Whoever lives gets up where he fell, also while one looks. */
+    bool Falls();
     /** One blow. Point: where it lands, in the world. Impulse: which way and how hard, cm/s for the whole of him: 60 a shove, 120 a good punch, 260 and more takes him off his feet.
         For anybody and at any time: who is dead, limp, in a car or in the water does not answer. True: he staggers. */
     bool Hit(AActor* Who, const FVector& Point, const FVector& Impulse, AActor* By = nullptr, EPalmHurt Kind = EPalmHurt::Punch);

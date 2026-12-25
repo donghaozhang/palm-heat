@@ -234,7 +234,8 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
         }
         if (UMaterialInstanceDynamic* Dyn = Outfit->CreateDynamicMaterialInstance(Slot, Was))
         {
-            if (!PalmWeave::Dye(*Dyn, Colour, bKit && Name.Contains(TEXT("Cargo"))))
+            // Some trousers have patches or the sign of their maker in their picture, and no uniform has.
+            if (!PalmWeave::Dye(*Dyn, Colour, bKit && (Name.Contains(TEXT("Cargo")) || Name.Contains(TEXT("Sport")))))
             {
                 if (White) Dyn->SetTextureParameterValue(ColorMapName, White);
                 Dyn->SetVectorParameterValue(TintName, Colour);

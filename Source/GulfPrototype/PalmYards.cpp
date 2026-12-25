@@ -36,7 +36,7 @@ constexpr double Over = 240., Pit = -70.;       // cm: what lies that far below 
 constexpr double Back = 18.;                    // posts and kerbs stand out over the front of a yard by less: all of it stands back, and the pavement is free to its edge
 constexpr int32 PlacesAStep = 6, AtOnce = 14000;
 // From here to the middle of a part, not to its near end. The wire goes out in its own small pictures long before that, so that nobody sees it come.
-constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 15000.f, LampFar = 9000.f, WireCell = 28.f;
+constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 15000.f, BushFar = 16000.f, LampFar = 9000.f, WireCell = 28.f;
 
 // 0 by day, 1 when it is night enough for lamps.
 float NightOf(const UWorld* World)
@@ -383,7 +383,7 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
         if (!ForMany(*Kinds[I]))
         {
             // The map has these one by one, and so do we.
-            for (const FTransform& Each : At[I]) if (UStaticMeshComponent* const One = Put(Kinds[I], Each, bPalm ? 0.f : FineFar, bPalm)) One->SetWorldPositionOffsetDisableDistance(4500);
+            for (const FTransform& Each : At[I]) if (UStaticMeshComponent* const One = Put(Kinds[I], Each, bPalm ? 0.f : BushFar, bPalm)) One->SetWorldPositionOffsetDisableDistance(4500);
             continue;
         }
         // They have coarser shapes for far away; this sort of part picks them by the group.
@@ -402,7 +402,7 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
         Part->SetupAttachment(Holder->GetRootComponent());
         Part->SetWorldPositionOffsetDisableDistance(4500);
         Part->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;     // the wind in the leaves does not draw the shadow anew
-        if (!bPalm) Part->SetCullDistances(int32(FineFar), int32(FineFar * 1.5f));
+        if (!bPalm) Part->SetCullDistances(int32(BushFar * .8f), int32(BushFar));
         Part->AddInstances(At[I], false, true);
         Part->RegisterComponent();
     }

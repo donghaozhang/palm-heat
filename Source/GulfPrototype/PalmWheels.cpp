@@ -29,6 +29,7 @@ TAutoConsoleVariable<int32> CVarOn(TEXT("palm.Wheels"), 1,
 
 constexpr float NearBy = 1500.f, FarOff = 1900.f, SeesGrip = 850.f;         // cm, as the lens sees it: where a car gets them, where it gives them back, where one sees what holds the brake
 constexpr float Fades = .25f;                                               // seconds
+constexpr float SeesLugs = 650.f;                                           // cm: farther off no wheel has any
 constexpr float Hottest = .45f;                                             // of what the material can: a dull red
 constexpr float CoarseBelow = .14f;                                         // of the height of the picture, some seven metres off: there a third of the triangles will do
 
@@ -89,7 +90,8 @@ TSharedPtr<FMeshDescription> Describe(const PalmWheelsShape::FShape& From)
     return Is;
 }
 
-UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, const TSharedPtr<FMeshDescription>& Fine, const TSharedPtr<FMeshDescription>& Coarse)
+/** Smooth: a third one that is only shown when it is asked for. */
+UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, const TSharedPtr<FMeshDescription>& Fine, const TSharedPtr<FMeshDescription>& Coarse, const TSharedPtr<FMeshDescription>& Smooth)
 {
     if (!Fine.IsValid() || !Skin) return nullptr;
     UStaticMesh* const Is = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
@@ -103,8 +105,9 @@ UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, const TSharedPtr<FMe
     TArray<const FMeshDescription*> All;
     All.Add(Fine.Get()); Build.PerLODOverrides.Add(Lod);
     if (Coarse.IsValid()) { All.Add(Coarse.Get()); Build.PerLODOverrides.Add(Lod); }
+    if (Smooth.IsValid()) { All.Add(Smooth.Get()); Build.PerLODOverrides.Add(Lod); }
     if (!Is->BuildFromMeshDescriptions(All, Build)) return nullptr;
-    if (FStaticMeshRenderData* const Data = Is->GetRenderData(); Data && Coarse.IsValid()) Data->ScreenSize[1].Default = CoarseBelow;
+    if (FStaticMeshRenderData* const Data = Is->GetRenderData(); Data && Coarse.IsValid()) { Data->ScreenSize[1].Default = CoarseBelow; if (Smooth.IsValid()) Data->ScreenSize[2].Default = 0.f; }
     return Is;
 }
 
@@ -133,7 +136,7 @@ UStaticMeshComponent* Part(AActor* Box, UStaticMesh* Mesh, UMaterialInterface* S
 
 struct UPalmWheels::FMade
 {
-    TSharedPtr<FMeshDescription> Fine[PalmWheelsShape::Styles], Coarse[PalmWheelsShape::Styles], Grip[PalmWheelsShape::Styles];
+    TSharedPtr<FMeshDescription> Fine[PalmWheelsShape::Styles], Coarse[PalmWheelsShape::Styles], Smooth[PalmWheelsShape::Styles], Grip[PalmWheelsShape::Styles];
     PalmPicture::FSizes Pictures[PalmWheelsShape::Styles];
     int32 Triangles = 0;
     float Ms = 0.f;
@@ -158,6 +161,12 @@ void UPalmWheels::OnWorldBeginPlay(UWorld& InWorld)
             Into->Fine[S] = PalmWheels::Describe(Fine);
             Into->Coarse[S] = PalmWheels::Describe(Coarse);
             Into->Grip[S] = PalmWheels::Describe(Grip);
+            if (Style == PalmWheelsShape::Rough)
+            {
+                PalmWheelsShape::FShape Smooth;
+                PalmWheelsShape::Wheel(Style, true, Smooth, false);
+                Into->Smooth[S] = PalmWheels::Describe(Smooth);
+            }
             TArray<FColor> Dots;
             PalmWheelsShape::Picture(Style, Dots);
             PalmPicture::Shrink(MoveTemp(Dots), PalmWheelsShape::Wide, PalmWheelsShape::High, PalmPicture::EUse::Data, Into->Pictures[S]);
@@ -212,11 +221,11 @@ bool UPalmWheels::Build()
     if (Step < 2 * Styles)
     {
         const int32 S = Step - Styles;
-        UStaticMesh* const Wheel = PalmWheels::Mesh(this, Skins[S], Made->Fine[S], Made->Coarse[S]);
-        UStaticMesh* const Grip = PalmWheels::Mesh(this, Skins[S], Made->Grip[S], nullptr);
+        UStaticMesh* const Wheel = PalmWheels::Mesh(this, Skins[S], Made->Fine[S], Made->Coarse[S], Made->Smooth[S]);
+        UStaticMesh* const Grip = PalmWheels::Mesh(this, Skins[S], Made->Grip[S], nullptr, nullptr);
         if (!Wheel || !Grip) { bFailed = true; return true; }
         Shapes.Add(Wheel); Grips.Add(Grip);
-        Made->Fine[S].Reset(); Made->Coarse[S].Reset(); Made->Grip[S].Reset();
+        Made->Fine[S].Reset(); Made->Coarse[S].Reset(); Made->Smooth[S].Reset(); Made->Grip[S].Reset();
         PalmCity::Did(TEXT("wheel shapes"));
         ++Step;
         return false;
@@ -277,6 +286,7 @@ void UPalmWheels::Begin(FCar& Entry, APalmVehicle& V, bool bCut)
         for (UStaticMeshComponent* const New : { Rolling[Entry.Set * 4 + I].Get(), Held[Entry.Set * 4 + I].Get() })
         {
             if (!New) continue;
+            New->SetForcedLodModel(0);
             New->SetStaticMesh(New == Rolling[Entry.Set * 4 + I] ? Shapes[Entry.Style] : Grips[Entry.Style]);
             New->SetMaterial(0, Skin);
         }
@@ -330,6 +340,11 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         const float Turns = FMath::Abs(Is.Rate) * Frame / 360.f, Blind = FMath::SmoothStep(.035f, .08f, Turns);         // in one frame; 1: all of it has run together, all the way round
         W.Angle = FMath::Fmod(W.Angle + Is.Rate * (1.f - Blind) * Dt, 360.f);
         New->SetWorldLocationAndRotation(Hub, Straight * FRotator(bRight ? -W.Angle : W.Angle, 0.f, 0.f).Quaternion());
+        if (Entry.Style == PalmWheelsShape::Rough)      // once half a lug goes by in a frame, they would seem to run backwards
+        {
+            const bool bSmooth = Entry.Away < PalmWheels::SeesLugs && Turns > (W.bSmooth ? .010f : .014f);
+            if (bSmooth != W.bSmooth) { W.bSmooth = bSmooth; New->SetForcedLodModel(bSmooth ? 3 : 0); }
+        }
 
         W.Heat = FMath::Min(PalmWheels::Hottest, W.Heat * FMath::Exp(-Dt / 5.f) + Is.Brake * Fast * Dt / (bFront ? 80.f : 130.f));
         float Data[8] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Lerp(Turns, .5f, Blind), FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet };

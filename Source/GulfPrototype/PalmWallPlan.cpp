@@ -11,6 +11,7 @@ struct FHand
     FRandomStream Rng;
     struct FDeck { TArray<int32> Cards; int32 At = 0; };
     FDeck Decks[int32(EPalmWall::Count)];
+    int32 Murals = 0, Creatures = 0;        // large ones there are by now
 
     // ---- laying a piece on the wall
 
@@ -44,7 +45,7 @@ struct FHand
         To.Add({{A, B, C}, {Ua, Ub, Uc}});
         To.Add({{A, C, D}, {Ua, Uc, Ud}});
     }
-    void Lay(const FSheet& Of) { Quad(Is.Flat, At(Of, 0.f, 0.f), At(Of, 1.f, 0.f), At(Of, 1.f, 1.f), At(Of, 0.f, 1.f), Uv(Of, 0.f, 0.f), Uv(Of, 1.f, 0.f), Uv(Of, 1.f, 1.f), Uv(Of, 0.f, 1.f)); }
+    void Lay(const FSheet& Of, float Out = 0.f) { Quad(Is.Flat, At(Of, 0.f, 0.f, Out), At(Of, 1.f, 0.f, Out), At(Of, 1.f, 1.f, Out), At(Of, 0.f, 1.f, Out), Uv(Of, 0.f, 0.f), Uv(Of, 1.f, 0.f), Uv(Of, 1.f, 1.f), Uv(Of, 0.f, 1.f)); }
 
     bool Free(const FPalmWallBox& Box, float Off = 6.f) const
     {
@@ -75,6 +76,15 @@ struct FHand
             Deck.At = 0;
         }
         return Deck.Cards[Deck.At++];
+    }
+
+    /** Everybody remembers the large ones: they are dealt along the street and not on each wall anew, and the creatures come back looking the other way. */
+    int32 Large(EPalmWall Kind, bool& bFlip) const
+    {
+        const int32 Many = PalmWallArt::Num(Kind), K = On.Big + (Kind == EPalmWall::Piece ? Murals : Creatures);
+        const int32 Which = (K % Many + Many) % Many;
+        bFlip = Kind == EPalmWall::Figure && ((K - Which) / Many & 1);
+        return Which;
     }
 
     enum ERip { Whole, Below, Above, CornerLow, CornerHigh };
@@ -187,9 +197,9 @@ struct FHand
 
     // ---- paint, plaster, rain
 
-    bool Paint(EPalmWall Kind, int32 Index, float R, float U, float Scale, float Turn = 0.f)
+    bool Paint(EPalmWall Kind, int32 Index, float R, float U, float Scale, float Turn = 0.f, bool bFlip = false)
     {
-        const FSheet Of = Sheet(Kind, Index, FVector2f(R, U), PalmWallArt::Size(Kind, Index) * (Scale * .5f), Turn);
+        const FSheet Of = Sheet(Kind, Index, FVector2f(R, U), PalmWallArt::Size(Kind, Index) * (Scale * .5f), Turn, bFlip);
         const FPalmWallBox Box = Around(Of);
         if (!Free(Box, 4.f)) { ++Is.Left; return false; }
         Lay(Of);
@@ -205,9 +215,10 @@ struct FHand
         if (Box.R0 < 1.f || Box.R1 > On.Long - 1.f) return;
         // Down to the next thing under it, not over that.
         for (const FPalmWallBox& No : On.Not) if (No.R0 < Box.R1 && No.R1 > Box.R0 && No.U0 < U - 1.f) Box.U0 = FMath::Max(Box.U0, No.U1 + 1.f);
+        const bool bOver = On.Floor > 0.f && U > On.Floor;
+        if (bOver) Box.U0 = FMath::Max(Box.U0, On.Floor);
         if (Box.U1 - Box.U0 < 24.f) return;
-        FSheet Of = Sheet(EPalmWall::Drip, Next(EPalmWall::Drip), FVector2f(R, (Box.U0 + Box.U1) * .5f), FVector2f(Half.X, (Box.U1 - Box.U0) * .5f), 0.f, Rng.FRand() < .5f);
-        Lay(Of);
+        Lay(Sheet(EPalmWall::Drip, Next(EPalmWall::Drip), FVector2f(R, (Box.U0 + Box.U1) * .5f), FVector2f(Half.X, (Box.U1 - Box.U0) * .5f), 0.f, Rng.FRand() < .5f), bOver ? On.Over : 0.f);
         ++Is.Drips;
     }
     void Foot()
@@ -234,7 +245,11 @@ struct FHand
             {
                 const float Wide = PalmWallArt::Size(EPalmWall::Foot, 0).X, End = FMath::Min(Run.Y, R + Wide), Share = (End - R) / Wide, High = FMath::Min(Tall * (.7f + .6f * On.Dirt), On.High);
                 const FSheet Of = Sheet(EPalmWall::Foot, Next(EPalmWall::Foot), FVector2f((R + End) * .5f, High * .5f), FVector2f((End - R) * .5f, High * .5f));
-                Quad(Is.Flat, At(Of, 0.f, 0.f), At(Of, 1.f, 0.f), At(Of, 1.f, 1.f), At(Of, 0.f, 1.f), Uv(Of, 0.f, 0.f), Uv(Of, Share, 0.f), Uv(Of, Share, 1.f), Uv(Of, 0.f, 1.f));
+                const auto Strip = [&](float Y0, float Y1, float Out) { Quad(Is.Flat, At(Of, 0.f, Y0, Out), At(Of, 1.f, Y0, Out), At(Of, 1.f, Y1, Out), At(Of, 0.f, Y1, Out), Uv(Of, 0.f, Y0), Uv(Of, Share, Y0), Uv(Of, Share, Y1), Uv(Of, 0.f, Y1)); };
+                // On its base, too, where it has one.
+                const float Break = 1.f - FMath::Min(On.Step / High, 1.f);
+                if (Break > 0.f) Strip(0.f, Break, 0.f);
+                if (Break < 1.f) Strip(Break, 1.f, 3.7f);
                 ++Is.Feet;
                 R = End;
             }
@@ -247,10 +262,12 @@ struct FHand
     float Tight() const { return FMath::Min(1.f, (On.High - 22.f) / 150.f); }      // on a low wall the sheets are smaller
 
     /** The same bills side by side, put up in one night. */
-    float Campaign(float R)
+    float Campaign(float R, float Room)
     {
-        const int32 Many = Rng.RandRange(3, 5), A = Next(EPalmWall::Bill), B = Rng.FRand() < .55f ? A : Next(EPalmWall::Bill);
+        // From a car one reads the fifth of them.
+        const int32 A = Next(EPalmWall::Bill), B = Rng.FRand() < .6f ? A : Next(EPalmWall::Bill);
         const float Scale = Tight() * Rng.FRandRange(.94f, 1.03f), Wide = PalmWallArt::Size(EPalmWall::Bill, A).X * Scale, U = Row() + Rng.FRandRange(-3.f, 5.f);
+        const int32 Many = FMath::Min(Rng.RandRange(4, 8), FMath::FloorToInt32((Room - 14.f) / (Wide + 2.5f)));
         const bool bHigh = On.High > 330.f && Rng.FRand() < .6f;
         const float Old = Rng.FRand();
         for (int32 Line = 0; Line < (bHigh ? 2 : 1); ++Line)
@@ -287,22 +304,51 @@ struct FHand
     /** A long name and those who wrote theirs beside it. */
     float Mural(float R)
     {
-        const int32 Which = Next(EPalmWall::Piece);
+        bool bFlip = false;
+        const int32 Which = Large(EPalmWall::Piece, bFlip);
         const float Scale = FMath::Min(1.12f, (On.High - 30.f) / PalmWallArt::Size(EPalmWall::Piece, Which).Y) * Rng.FRandRange(.94f, 1.f), Wide = PalmWallArt::Size(EPalmWall::Piece, Which).X * Scale;
         const float U = FMath::Min(On.High - PalmWallArt::Size(EPalmWall::Piece, Which).Y * Scale * .5f - 8.f, On.High < 215.f ? On.High * .5f + 8.f : 125.f);
         if (!Paint(EPalmWall::Piece, Which, R + Wide * .5f + 4.f, U, Scale, 0.f)) return 90.f;
+        ++Murals;
         if (Rng.FRand() < .6f) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide + Rng.FRandRange(48.f, 70.f), Rng.FRandRange(60.f, FMath::Min(150.f, On.High - 32.f)), Rng.FRandRange(.6f, .9f), Rng.FRandRange(-.08f, .14f));
         // Somebody does not care for it.
         if (Rng.FRand() < .45f) Bill(EPalmWall::Flyer, Next(EPalmWall::Flyer), R + Wide * Rng.FRandRange(.1f, .9f), Rng.FRandRange(95.f, FMath::Min(150.f, On.High - 34.f)), 1.f, Rng.FRandRange(-.06f, .06f), .2f, Whole, false);
-        return Wide + 100.f;
+        return Wide + 45.f;
     }
     float Creature(float R)
     {
-        const int32 Which = Next(EPalmWall::Figure);
+        bool bFlip = false;
+        const int32 Which = Large(EPalmWall::Figure, bFlip);
         const float Scale = FMath::Min(1.25f, (On.High - 20.f) / PalmWallArt::Size(EPalmWall::Figure, Which).Y), Wide = PalmWallArt::Size(EPalmWall::Figure, Which).X * Scale;
-        Paint(EPalmWall::Figure, Which, R + Wide * .5f + 4.f, 12.f + PalmWallArt::Size(EPalmWall::Figure, Which).Y * Scale * .5f, Scale);
-        for (int32 K = Rng.RandHelper(3); K > 0; --K) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide + Rng.FRandRange(55.f, 110.f), Rng.FRandRange(45.f, FMath::Min(150.f, On.High - 30.f)), Rng.FRandRange(.6f, 1.f), Rng.FRandRange(-.1f, .15f));
-        return Wide + 130.f;
+        if (Paint(EPalmWall::Figure, Which, R + Wide * .5f + 4.f, 12.f + PalmWallArt::Size(EPalmWall::Figure, Which).Y * Scale * .5f, Scale, 0.f, bFlip)) ++Creatures;
+        const bool bSigned = Rng.FRand() < .5f;
+        if (bSigned) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide + Rng.FRandRange(50.f, 75.f), Rng.FRandRange(45.f, FMath::Min(150.f, On.High - 30.f)), Rng.FRandRange(.6f, 1.f), Rng.FRandRange(-.1f, .15f));
+        return Wide + (bSigned ? 125.f : 30.f);
+    }
+    /** One bill or two, where a window leaves no room for more. */
+    float Few(float R, float Room)
+    {
+        const float Scale = Tight() * Rng.FRandRange(.9f, 1.02f), Wide = PalmWallArt::Size(EPalmWall::Bill, 0).X * Scale + 3.f, U = Row() + Rng.FRandRange(-6.f, 9.f);
+        const int32 Many = FMath::Min(Rng.RandRange(1, 3), FMath::FloorToInt32((Room - 16.f) / Wide));
+        const float From = R + 8.f + (Room - 16.f - Many * Wide) * Rng.FRand();
+        for (int32 I = 0; I < Many; ++I)
+        {
+            const float X = From + (I + .5f) * Wide, Y = U + Rng.FRandRange(-3.f, 3.f), Luck = Rng.FRand();
+            if (Rng.FRand() < .7f) Paint(EPalmWall::Ghost, Next(EPalmWall::Ghost), X, Y, Scale, Rng.FRandRange(-.04f, .04f));
+            Bill(EPalmWall::Bill, Next(EPalmWall::Bill), X, Y, Scale, Rng.FRandRange(-.04f, .04f), Rng.FRand(), Luck < .2f ? Below : Luck < .32f ? CornerHigh : Luck < .48f ? CornerLow : Whole, Rng.FRand() < .4f);
+        }
+        return Room;
+    }
+    /** Those who only write their name. */
+    float Names(float R)
+    {
+        float X = R + 50.f;
+        for (int32 K = Rng.RandRange(1, 3); K > 0; --K)
+        {
+            Paint(EPalmWall::Tag, Next(EPalmWall::Tag), X, Rng.FRandRange(62.f, FMath::Min(165.f, On.High - 34.f)), Rng.FRandRange(.7f, 1.25f), Rng.FRandRange(-.1f, .15f));
+            X += Rng.FRandRange(70.f, 130.f);
+        }
+        return X - R;
     }
     /** A few sheets at the height of the eyes. */
     float Notes(float R)
@@ -354,28 +400,37 @@ FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
     // Then people, in heaps, with bare wall between.
     float R = Rng.FRandRange(10.f, 160.f);
     int32 Last = -1;
-    const float All = On.Bills * 1.7f + On.Paint * 1.3f;
-    if (All > 0.f)
-        while (R < On.Long - 70.f)
-        {
-            // Past what is in the way.
-            bool bBlocked = false;
-            for (const FPalmWallBox& No : On.Not) if (No.U0 < 160.f && No.U1 > 40.f && R > No.R0 - 60.f && R < No.R1 + 7.f) { R = No.R1 + 8.f; bBlocked = true; }
-            if (bBlocked) continue;
-            float Room = On.Long - R;
-            for (const FPalmWallBox& No : On.Not) if (No.U0 < 160.f && No.U1 > 40.f && No.R0 > R) Room = FMath::Min(Room, No.R0 - R);
-            float Luck = Rng.FRand() * All;
-            int32 What = Luck < On.Bills * .62f ? 0 : Luck < On.Bills * 1.22f ? 1 : Luck < On.Bills * 1.7f ? 2 : Luck < On.Bills * 1.7f + On.Paint * .8f ? 3 : 4;
-            if (What == Last) What = What == 0 ? 3 : What == 3 ? 1 : What == 1 ? (On.Paint > 0.f ? 4 : 2) : 0;
-            if ((What == 0 || What == 1) && Room < 330.f) What = Room > 150.f && On.Paint > 0.f && Rng.FRand() < .5f ? 4 : 2;
-            if (What == 3 && Room < 360.f) What = Room > 150.f ? 4 : 2;
-            if (What == 2 && Room < 110.f) { R += FMath::Max(40.f, Room); continue; }
-            const float Took = What == 0 ? H.Campaign(R) : What == 1 ? H.Heap(R) : What == 2 ? H.Notes(R) : What == 3 ? H.Mural(R) : H.Creature(R);
-            Last = What;
-            // A pause, now and then a long one.
-            const float Calm = 1.f / FMath::Clamp(FMath::Max(On.Bills, On.Paint), .15f, 1.5f);
-            R += Took + Rng.FRandRange(8.f, 75.f) * Calm + (Rng.FRand() < .17f ? Rng.FRandRange(140.f, 380.f) * Calm : 0.f);
-        }
+    enum { Rows, Heaps, Few, Notes, Long, Tall, Names, Sorts };
+    while (R < On.Long - 70.f && (On.Bills > 0.f || On.Paint > 0.f))
+    {
+        // Past what is in the way.
+        bool bBlocked = false;
+        for (const FPalmWallBox& No : On.Not) if (No.U0 < 160.f && No.U1 > 40.f && R > No.R0 - 60.f && R < No.R1 + 7.f) { R = No.R1 + 8.f; bBlocked = true; }
+        if (bBlocked) continue;
+        float Room = On.Long - R;
+        for (const FPalmWallBox& No : On.Not) if (No.U0 < 160.f && No.U1 > 40.f && No.R0 > R) Room = FMath::Min(Room, No.R0 - R);
+        if (Room < 110.f) { R += FMath::Max(40.f, Room); continue; }
+        float Odds[Sorts];
+        Odds[Rows] = Room > 330.f ? On.Bills * .62f : 0.f;
+        Odds[Heaps] = Room > 330.f ? On.Bills * .6f : 0.f;
+        Odds[Few] = Room > 124.f && Room <= 330.f ? On.Bills * 1.1f : 0.f;
+        Odds[Notes] = On.Bills * (Room > 330.f ? .4f : .7f);
+        Odds[Long] = Room > 360.f && H.Murals < On.Bigs ? On.Paint * .85f : 0.f;
+        Odds[Tall] = Room > 150.f && H.Creatures < On.Bigs ? On.Paint * .55f : 0.f;
+        Odds[Names] = On.Paint * (Room > 330.f ? .3f : .8f);
+        // Never the same twice running, if there is anything else.
+        float All = 0.f;
+        for (int32 I = 0; I < Sorts; ++I) if (I != Last) All += Odds[I];
+        if (All > 0.f && Last >= 0) Odds[Last] = 0.f; else if (Last >= 0) All = Odds[Last];
+        float Luck = Rng.FRand() * All;
+        int32 What = 0;
+        while (What + 1 < Sorts && (Odds[What] <= 0.f || Luck >= Odds[What])) Luck -= Odds[What++];
+        const float Took = What == Rows ? H.Campaign(R, Room) : What == Heaps ? H.Heap(R) : What == Few ? H.Few(R, Room) : What == Notes ? H.Notes(R) : What == Long ? H.Mural(R) : What == Tall ? H.Creature(R) : H.Names(R);
+        Last = What;
+        // A pause, now and then a long one.
+        const float Calm = 1.f / FMath::Clamp(FMath::Max(On.Bills, On.Paint), .15f, 1.5f);
+        R += Took + Rng.FRandRange(6.f, 60.f) * Calm + (Rng.FRand() < .12f ? Rng.FRandRange(140.f, 340.f) * Calm : 0.f);
+    }
     // The street's own mud comes last: it lies on everything.
     if (On.bFoot && On.Dirt > 0.f) H.Foot();
     return Is;

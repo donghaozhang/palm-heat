@@ -264,7 +264,7 @@ void FPalmRide::Fit(const APalmVehicle& V, FPalmRideState& S)
     S.bHeft = PalmRide::GHeft != 0;
     S.Tune = (S.bHeft ? &FPalmRideTune::Hefty : &FPalmRideTune::Of)(S.Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
     // What sticks out far ahead of the front axle goes down with it: the bumper of a bus would scrape along the road.
-    if (S.bHeft) S.Tune.Dive = FMath::Min(S.Tune.Dive, 780.f / FMath::Max(100.f, .5f * float(V.Dimensions.X) - Front));
+    if (S.bHeft) S.Tune.Dive = FMath::Min(S.Tune.Dive, 700.f / FMath::Max(100.f, .5f * float(V.Dimensions.X) - Front));
     S.Thrown = S.Falls = 0.f;
 }
 
@@ -790,7 +790,7 @@ bool FPalmRide::Hushed(APalmVehicle& V)
     // Near to where it hangs, and nothing pulls at it any more but its own weight on a slope.
     const auto Calms = [](float Is, float Aim, float Ground, float Rate)
     {
-        return FMath::Abs(Is - Aim) < .6f && FMath::Abs(Aim - Ground) < .3f + .15f * FMath::Abs(Ground) && FMath::Abs(Rate) < 5.f;
+        return FMath::Abs(Is - Aim) < .6f && FMath::Abs(Aim - Ground) < .3f + .2f * FMath::Abs(Ground) && FMath::Abs(Rate) < 5.f;
     };
     const FPalmRideBody& B = S->Body;
     return Calms(B.Nod, B.AimNod, B.GroundNod, B.NodRate) && Calms(B.Lean, B.AimLean, B.GroundLean, B.LeanRate) && FMath::Abs(B.Z - B.AimZ) < .6f && FMath::Abs(B.Rise) < 6.f;

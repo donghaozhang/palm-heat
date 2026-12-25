@@ -14,6 +14,8 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarDrops(TEXT("palm.Life.Drops"), 1, TEXT("1 = who takes fright drops what he holds, and it lies there; who has read his newspaper folds it and walks on with it in his hand. 0 = it is gone from his hands at once, as before."));
+TAutoConsoleVariable<int32> CVarStrap(TEXT("palm.Life.Strap"), 1, TEXT("1 = the guitar hangs on a strap over his left shoulder, so he can wave with either hand. 0 = nothing holds it, as before."));
+constexpr int32 StrapPieces = 7;
 
 enum EShape : uint8 { Cube, Cylinder, Cone, Sphere, ShapeCount };
 enum EPaint : uint8 { White, Dark, Wafer, Newsprint, Ink, Grey, Black, Silver, Wood, Spruce, Pink, Mint, Vanilla, Red, Blue, Yellow, Green, PaintCount, Flavour = 100, Cloth };
@@ -250,9 +252,8 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
     static constexpr int32 Cups[] = {Mug, ToGo, Mug, TallGlass, ToGo};
     bModel = Shop.Models.Num() == ModelCount && PalmPose::Grips() && (Want == EPalmProp::Cup || Want == EPalmProp::Guitar);
     static constexpr EPaint Flavours[] = {Pink, Mint, Vanilla, Dark}, Cloths[] = {Red, Blue, Yellow, Green, Black};
-    for (const FPart& Its : AllParts)
+    const auto Next = [&]
     {
-        if (Its.Of != Want || (bModel && InUse > 0)) continue;       // a model is one piece
         UStaticMeshComponent* Part = Parts.IsValidIndex(InUse) ? Parts[InUse].Get() : nullptr;
         if (!Part)
         {
@@ -273,6 +274,13 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
             Part->RegisterComponent();
             if (Parts.IsValidIndex(InUse)) Parts[InUse] = Part; else Parts.Add(Part);
         }
+        ++InUse;
+        return Part;
+    };
+    for (const FPart& Its : AllParts)
+    {
+        if (Its.Of != Want || (bModel && InUse > 0)) continue;       // a model is one piece
+        UStaticMeshComponent* const Part = Next();
         const int32 Paint = Its.Paint == Flavour ? Flavours[Which % UE_ARRAY_COUNT(Flavours)] : Its.Paint == Cloth ? Cloths[Which % UE_ARRAY_COUNT(Cloths)] : Its.Paint;
         Part->SetCastShadow(Want == EPalmProp::Guitar || Want == EPalmProp::Umbrella);
         if (bModel)
@@ -290,7 +298,14 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
             Part->SetMaterial(0, Shop.Paints[Paint]);
             Part->SetWorldScale3D(FVector(Its.Size) * .01);
         }
-        ++InUse;
+    }
+    for (int32 I = 0; I < StrapPieces && Want == EPalmProp::Guitar; ++I)
+    {
+        UStaticMeshComponent* const Part = Next();
+        Part->SetCastShadow(false);
+        Part->EmptyOverrideMaterials();
+        Part->SetStaticMesh(Shop.Shapes[Cube]);
+        Part->SetMaterial(0, Shop.Paints[Wood]);
     }
     At = FTransform(FVector(0., 0., -1.e6));
 }
@@ -308,6 +323,7 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
         bDropped = false;       // he picks it up
         RaisedAt = Now;
     }
+    const bool bHangs = Prop == EPalmProp::Guitar && CVarStrap.GetValueOnGameThread() != 0;
     if (bShow != bShown)
     {
         bShown = bShow;
@@ -379,8 +395,31 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
         const FTransform There = Goal;
         Goal.Blend(Falls[0].To, There, float(FMath::SmoothStep(0., 1., (Now - RaisedAt) / .45)));
     }
+    if (Prop == EPalmProp::Guitar) Sling(Body, Goal, bHangs && Now >= RaisedAt + .45);
     if (Away == Was && Goal.GetLocation().Equals(At.GetLocation(), .12) && Goal.GetRotation().AngularDistance(At.GetRotation()) < .012) return;
     Place(Goal);
+}
+
+// The strap of the guitar: from its neck up over his left shoulder, across the back and round under the right arm to its end. A flat piece from each point to the next, to where his bones are now.
+void FPalmHeld::Sling(const ACharacter& Body, const FTransform& Guitar, bool bShow)
+{
+    static const FName Chest(TEXT("spine_03")), Collar(TEXT("clavicle_l")), Joint(TEXT("upperarm_l"));
+    const USkeletalMeshComponent* const Mesh = Body.GetMesh();
+    const FVector Ahead = Body.GetActorForwardVector().GetSafeNormal2D(), Right(-Ahead.Y, Ahead.X, 0.), Up = FVector::UpVector, Middle = Mesh->GetSocketLocation(Chest);
+    const FVector Shoulder = FMath::Lerp(Mesh->GetSocketLocation(Collar), Mesh->GetSocketLocation(Joint), .5);
+    const FVector Points[StrapPieces + 1] = {Guitar.TransformPositionNoScale(FVector(-4., -25., 3.)), Shoulder + Ahead * 8. - Up * 3., Shoulder + Ahead * 4.5 + Up * 5., Shoulder - Ahead * 3. + Up * 6.5, Shoulder - Ahead * 9. + Up,
+        Middle - Ahead * 14.5 + Right * 5. - Up * 2., Middle - Ahead * 5. + Right * 19. - Up * 16., Guitar.TransformPositionNoScale(FVector(-1., 30.5, 0.))};
+    const FVector Faces[StrapPieces] = {Ahead, Ahead + Up, Up, Up - Ahead, -Ahead, Right - Ahead, Right};
+    for (int32 I = 0; I < StrapPieces; ++I)
+    {
+        const int32 Which = InUse - StrapPieces + I;
+        UStaticMeshComponent* const Part = Parts.IsValidIndex(Which) ? Parts[Which].Get() : nullptr;
+        if (!Part) continue;
+        if (Part->GetVisibleFlag() != bShow) Part->SetVisibility(bShow);
+        if (!bShow) continue;
+        const FVector Way = Points[I + 1] - Points[I];
+        Part->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXZ(Way, Faces[I]).ToQuat(), (Points[I] + Points[I + 1]) * .5, FVector(Way.Size() + 1.4, 4.6, .35) * .01));
+    }
 }
 
 // All its parts, to where the thing is. The newspaper closes like a book: each half turns about the fold. The cloth of the umbrella is a thin roll before it opens.
@@ -421,6 +460,7 @@ bool FPalmHeld::Drop(const ACharacter& Body)
     if (!bShown || bDropped || !Keeps() || Prop == EPalmProp::Phone || Prop == EPalmProp::Case || InUse == 0) return false;
     bDropped = true;
     bLies = false;
+    if (Prop == EPalmProp::Guitar) Sling(Body, At, false);
     FellAt = Body.GetWorld()->GetTimeSeconds();
     Falls.Reset();
     const FVector Ahead = Body.GetActorForwardVector().GetSafeNormal2D(), Right(-Ahead.Y, Ahead.X, 0.);

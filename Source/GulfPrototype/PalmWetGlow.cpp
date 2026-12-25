@@ -1,6 +1,7 @@
 #include "PalmWetGlow.h"
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmStreetWater.h"
 #include "PalmTiny.h"
 #include "PalmVehicle.h"
@@ -25,6 +26,8 @@ TAutoConsoleVariable<int32> CVarWetGlowLong(TEXT("palm.Weather.WetGlow.Long"), 1
     TEXT("1 = the streaks begin and end where wet ground still throws the lamp at the eye: narrow, long, broken, and the lamps in sight come first. 0 = soft ovals, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWetGlowReal(TEXT("palm.Weather.WetGlow.Real"), 1,
     TEXT("1 = every point of a streak asks the small slopes of the road whether they show the lamp: it breaks into thin dashes that stay on the road. 0 = the shape is fixed and slides along."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWetGlowFar(TEXT("palm.Weather.WetGlow.Far"), 1,
+    TEXT("1 = through a long lens the lamps down the street have their streaks, too, those in the picture first. 0 = up to sixty metres a car's and ninety a street lamp's, whatever the lens."), ECVF_Default);
 
 constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
@@ -219,10 +222,36 @@ FVector UPalmWetGlow::Mirror(const FStreak& S, const FVector& Camera, double& Aw
     return FVector(S.At.X, S.At.Y, S.FloorZ + Lift) + To * (Lamp / (Lamp + Eye));
 }
 
-void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera)
+void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector& Ahead)
 {
     TArray<FPalmLampSpot> Spots;
-    UPalmCarLamps::Shown(World, Camera, ForCars / (bSpare ? 4 : 2), Spots);
+    const int32 Most = ForCars / (bSpare ? 4 : 2);
+    if (Zoom <= 1.05) UPalmCarLamps::Shown(World, Camera, Most, Spots);
+    else
+    {
+        // The queue beside the camera is not in the picture, and the car that comes draws the brighter streak: it is taken before one that drives away.
+        TArray<FPalmLitCar> Cars;
+        UPalmCarLamps::Lit(World, Camera, Reach * Zoom, 40, Cars);
+        TArray<TPair<double, int32>, TInlineAllocator<40>> Order;
+        for (int32 C = 0; C < Cars.Num(); ++C)
+            if (const FVector To = Cars[C].At[0] - Camera; (To | Ahead) > To.Size() * Within) Order.Emplace(To.Size() * ((To | Cars[C].Ahead) < 0. ? 1. : 1.6), C);
+        Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+        const double Street = PalmBeachTraffic::RoadZ();
+        for (int32 K = 0; K < FMath::Min(Order.Num(), Most); ++K)
+        {
+            const FPalmLitCar& Car = Cars[Order[K].Value];
+            const bool bHead = ((Camera - Car.At[0]) | Car.Ahead) > 0.;
+            for (int32 Which = bHead ? 0 : 2, End = Which + 2; Which < End; ++Which)
+            {
+                FPalmLampSpot& Spot = Spots.AddDefaulted_GetRef();
+                Spot.At = Car.At[Which];
+                Spot.bHead = bHead;
+                Spot.Which = Which;
+                Spot.GroundZ = float(FMath::Abs(Spot.At.Z - Street - 80.) < 70. ? Street : Spot.At.Z - 62.);
+                Spot.Car = Car.Car;
+            }
+        }
+    }
     for (int32 I = 0; I < ForCars; ++I) Streaks[I].bWanted = false;
     for (int32 Pass = 0; Pass < 2; ++Pass)
         for (FPalmLampSpot& Spot : Spots)
@@ -280,7 +309,8 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector
         const FVector To = Lamp.Light->GetComponentLocation() - Camera;
         const double Away = To.SizeSquared();
         // The lamps behind him count for twice as far, but the nearest keep their streaks: he may turn round.
-        if (Away < FMath::Square(bLong ? LongReach : Reach) && !Useless.Contains(Lamp.Light)) Found.Add({bLong && (To | Ahead) < -200. ? Away * 4. : Away, Lamp.Light});
+        const bool bAside = bLong && ((To | Ahead) < -200. || (Zoom > 1.05 && (To | Ahead) < To.Size() * Within));
+        if (Away < FMath::Square(bLong ? LongReach * Zoom : Reach) && !Useless.Contains(Lamp.Light)) Found.Add({bAside ? Away * 4. : Away, Lamp.Light});
     }
     if (LampAt < Count) return;
     LampAt = 0;
@@ -364,8 +394,12 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         SlopeShown = Slope;
         for (UMaterialInstanceDynamic* const Water : Waters) Water->SetScalarParameterValue(TEXT("Slope"), Slope);
     }
-    TakeCars(World, Camera);
-    TakeLamps(World, Camera, PC->PlayerCameraManager->GetCameraRotation().Vector());
+    const double Half = FMath::DegreesToRadians(FMath::Clamp(double(PC->PlayerCameraManager->GetFOVAngle()), 5., 140.) * .5);
+    Zoom = bLong && CVarWetGlowFar.GetValueOnGameThread() != 0 ? FMath::Clamp(.4663 / FMath::Tan(Half), 1., 2.) : 1.;
+    Within = FMath::Cos(Half + .1);
+    const FVector Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
+    TakeCars(World, Camera, Ahead);
+    TakeLamps(World, Camera, Ahead);
     CheckOne(World, Camera, PC->GetPawn());
 
     int32 CarsNow = 0, LampsNow = 0;
@@ -379,7 +413,7 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         double Away = 0.;
         FVector Place = Mirror(S, Camera, Away);
         const double Lamp = FMath::Max(S.At.Z - S.GroundZ, 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
-        const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / (bLong && !bCar ? LongReach : Reach)));
+        const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / ((bLong && !bCar ? LongReach : Reach) * Zoom)));
         const float Flat = bLong && !bReal ? FMath::Clamp(1.15f - .55f * float(Steep), .25f, 1.f) : 1.f;      // seen from above, water throws back little
         const float Glow = Power * S.Strength * S.Share * Near * Far * Flat * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
         Cards[I]->SetVisibility(Glow > .002f);

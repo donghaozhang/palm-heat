@@ -256,7 +256,7 @@ void UPalmAuto::Tick(float DeltaSeconds)
 
     APalmVehicle* const Ride = Cast<APalmVehicle>(PC->GetPawn());
     // A film goes on from one thing to the next. Only where he aims he needs his own eyes, and at first there is a line on the screen that says who plays.
-    const bool bFilm = PalmCut::IsOn() ? Clock > OnAt + 2. && Doing != EDoing::Trouble && Doing != EDoing::Robs && (Doing != EDoing::Fights || Fight.MayFilm())
+    const bool bFilm = UPalmDirector::Cuts() ? Clock > OnAt + 2. && Doing != EDoing::Trouble && Doing != EDoing::Robs && (Doing != EDoing::Fights || Fight.MayFilm())
         : Clock > Began + 2. && (Ride ? Doing == EDoing::Drives : Doing == EDoing::Strolls || (Doing == EDoing::Lives && !Day.KeepsView()) || (Doing == EDoing::Flees && Flee.At() != FPalmAutoFlee::EStage::Hides) || (Doing == EDoing::Fights && Fight.MayFilm()));       // in his corner the stars tell the story
     const bool bMay = Cover <= 0.f && !Hero->IsDead() && bFilm;
     Tells(Ride);

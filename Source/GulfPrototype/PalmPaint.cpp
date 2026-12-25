@@ -202,3 +202,73 @@ void PalmPaint::Eye(EEye Kind, TArray<FColor>& Dots)
         Dots[I] = FColor(PalmByte(Sum[I * 3] * Each), PalmByte(Sum[I * 3 + 1] * Each), PalmByte(Sum[I * 3 + 2] * Each), 255);
     }
 }
+
+namespace
+{
+// The light of a picture in squares, smoothed. Read between them.
+struct FPalmBroad
+{
+    TArray<float> Light;
+    int32 Cell = 1, W = 0, H = 0;
+    void Take(const TArray<FColor>& Dots, int32 Wide, int32 High, int32 InCell, int32 Passes)
+    {
+        Cell = InCell; W = Wide / Cell; H = High / Cell;
+        Light.Init(0.f, W * H);
+        for (int32 Y = 0; Y < H * Cell; ++Y)
+            for (int32 X = 0; X < W * Cell; ++X)
+            {
+                const FColor& Dot = Dots[Y * Wide + X];
+                Light[(Y / Cell) * W + X / Cell] += (int32(Dot.R) + int32(Dot.G) + int32(Dot.B)) / (3.f * 255.f * Cell * Cell);
+            }
+        for (int32 Pass = 0; Pass < Passes; ++Pass)
+        {
+            const TArray<float> Was = Light;
+            for (int32 Y = 0; Y < H; ++Y)
+                for (int32 X = 0; X < W; ++X)
+                {
+                    float Sum = 0.f;
+                    for (int32 J = -1; J <= 1; ++J)
+                        for (int32 I = -1; I <= 1; ++I) Sum += Was[FMath::Clamp(Y + J, 0, H - 1) * W + FMath::Clamp(X + I, 0, W - 1)] * (I ? 1.f : 2.f) * (J ? 1.f : 2.f);
+                    Light[Y * W + X] = Sum / 16.f;
+                }
+        }
+    }
+    float At(int32 X, int32 Y) const
+    {
+        const float U = FMath::Clamp((X + .5f) / Cell - .5f, 0.f, W - 1.001f), V = FMath::Clamp((Y + .5f) / Cell - .5f, 0.f, H - 1.001f);
+        const int32 I = int32(U), J = int32(V);
+        const float* const Row = &Light[J * W + I];
+        return FMath::Lerp(FMath::Lerp(Row[0], Row[1], U - I), FMath::Lerp(Row[W], Row[W + 1], U - I), V - J);
+    }
+};
+}
+
+void PalmPaint::Wash(TArray<FColor>& Dots, int32 W, int32 H, float Keep)
+{
+    if (W < 256 || H < 256 || Dots.Num() != W * H) return;
+    FPalmBroad Broad, Small;
+    Broad.Take(Dots, W, H, 16, 2);
+    Small.Take(Dots, W, H, 4, 1);
+    // The cloth itself is as light as the lighter half of the picture.
+    float Mean = 0.f, Light = 0.f;
+    int32 Lighter = 0;
+    for (const float Each : Broad.Light) Mean += Each / Broad.Light.Num();
+    for (const float Each : Broad.Light) if (Each >= Mean) { Light += Each; ++Lighter; }
+    Light /= FMath::Max(Lighter, 1);
+    // Both gains change slowly, so they are worked out for the small squares and read between.
+    FPalmBroad Gain = Small;
+    for (int32 Y = 0; Y < Small.H; ++Y)
+        for (int32 X = 0; X < Small.W; ++X)
+        {
+            const float Around = FMath::Max(Broad.At(X * 4 + 2, Y * 4 + 2), .15f), Here = FMath::Max(Small.Light[Y * Small.W + X], .05f) / Around, Off = Here - 1.f;
+            const float Left = 1.f + (Off > 0.f ? FMath::Max(Off - .10f, 0.f) : FMath::Min(Off + .10f, 0.f));        // a tenth of a difference is a spot, more is a seam or a deep fold
+            Gain.Light[Y * Small.W + X] = FMath::Pow(Light / Around, 1.f - Keep) * Left / Here;
+        }
+    for (int32 Y = 0; Y < H; ++Y)
+        for (int32 X = 0; X < W; ++X)
+        {
+            const float More = Gain.At(X, Y);
+            FColor& Dot = Dots[Y * W + X];
+            Dot = FColor(uint8(FMath::Min(Dot.R * More, 250.f)), uint8(FMath::Min(Dot.G * More, 250.f)), uint8(FMath::Min(Dot.B * More, 250.f)), Dot.A);
+        }
+}

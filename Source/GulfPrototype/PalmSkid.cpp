@@ -349,7 +349,7 @@ void Tick(TWeakObjectPtr<UWorld> In)
     Skids.Laid = Skids.Blown = Skids.Frames = 0; Skids.Metres = 0.; Skids.Took = 0;
 }
 
-void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt)
+void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes)
 {
     UWorld* const World = Car.GetWorld();
     if (GOn == 0 || Slip < .08f || Dt <= 0.f || !World || !Make(World)) return;
@@ -392,8 +392,9 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
             if (UMaterialInterface* const Real = Skids.Cloud.IsValid() ? Skids.Cloud->GetMaterial(0) : nullptr) Real->SetForceMipLevelsToBeResident(false, false, 12.f);
             Skids.Held = Now;
         }
-        Line.Owes += Dt * (Skids.bThick ? FMath::Lerp(5.f, 20.f, Slip) : FMath::Lerp(6.f, 15.f, Slip)) * (City.Late > .2f ? .5f : 1.f);
-        for (; Line.Owes >= 1.f; Line.Owes -= 1.f) Blow(Ground, Speed, Slip, City.Wet);
+        const float Heat = Skids.bThick ? Slip * Smokes : Slip;
+        Line.Owes += Dt * (Skids.bThick ? FMath::Lerp(5.f, 20.f, Heat) : FMath::Lerp(6.f, 15.f, Heat)) * (City.Late > .2f ? .5f : 1.f);
+        for (; Line.Owes >= 1.f; Line.Owes -= 1.f) Blow(Ground, Speed, Heat, City.Wet);
     }
     Skids.Took += FPlatformTime::Cycles64() - Began;
     if (Skids.bRuns || !Skids.Cloud.IsValid()) return;
@@ -414,7 +415,7 @@ void FPalmSkid::Sweep()
     PalmSkid::Skids.Lines.Reset();
 }
 
-void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt)
+void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes)
 {
-    PalmSkid::Slide(Car, Corner, Ground, Normal, Speed, Slip, Dt);
+    PalmSkid::Slide(Car, Corner, Ground, Normal, Speed, Slip, Dt, Smokes);
 }

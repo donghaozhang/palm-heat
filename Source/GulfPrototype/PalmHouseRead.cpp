@@ -101,21 +101,45 @@ bool FPalmHouseShape::Read(TConstArrayView<FVector3f> Points, TConstArrayView<in
         FPalmHouseWall& Wall = Walls.AddDefaulted_GetRef();
         Wall.Spot.Right = Right; Wall.Spot.Out = G.Out;
         Wall.Spot.Foot = Right * R0 + G.Out * Off;
-        Wall.Wide = R1 - R0; Wall.High = High;
+        Wall.Wide = R1 - R0;
         for (const int32 I : G.Panes) Wall.Panes.Add({Dot2(From[I].At, Right) - R0, From[I].At.Z, FMath::Min(0., Dot2(From[I].At, G.Out) - Off), From[I].Wide, From[I].High, From[I].Kind});
         Wall.Panes.Sort([](const FPalmHouseWall::FPane& A, const FPalmHouseWall::FPane& B) { return A.U != B.U ? A.U < B.U : A.R < B.R; });
 
-        double Run = -1.;
-        for (double R = 25.; ; R += 50.)
+        // How high it is, foot by foot: a hut on the roof may stand flush with it, and a wing may be lower.
+        TArray<double> Tops;
+        for (double R = 25.; R < Wall.Wide; R += 50.)
         {
-            const FVector In = Wall.Spot.At(R, 0., -30.);
-            const bool bHigh = R < Wall.Wide && Top(In.X, In.Y) > High - 330.;
-            if (bHigh && Run < 0.) Run = R - 25.;
-            if (!bHigh && Run >= 0.) { const double End = FMath::Min(R - 25., Wall.Wide); if (End - Run > Wall.To - Wall.From) { Wall.From = Run; Wall.To = End; } Run = -1.; }
-            if (R > Wall.Wide) break;
+            double Its = 0.;
+            for (const FTri& T : All)
+            {
+                if (Dot2(T.N, G.Out) < .98 || FMath::Abs(Dot2(T.P[0], G.Out) - Off) > 4.) continue;
+                for (int32 K = 0; K < 3; ++K)
+                {
+                    const double A = Dot2(T.P[K], Right) - R0 - R, B = Dot2(T.P[(K + 1) % 3], Right) - R0 - R;
+                    if ((A <= 0.) != (B <= 0.)) Its = FMath::Max(Its, T.P[K].Z + (T.P[(K + 1) % 3].Z - T.P[K].Z) * A / (A - B));
+                }
+            }
+            Tops.Add(Its);
         }
-        if (Wall.From < 60.) Wall.From = 0.;
-        if (Wall.To > Wall.Wide - 60.) Wall.To = Wall.Wide;
+        int32 Wide = 0;
+        for (const double Each : Tops)
+        {
+            int32 Same = 0;
+            for (const double Other : Tops) Same += FMath::Abs(Other - Each) < 20. ? 1 : 0;
+            if (Each < 300.) continue;
+            if (Same > Wide || (Same == Wide && Each > Wall.High)) { Wide = Same; Wall.High = Each; }
+        }
+        int32 Run = 0;
+        for (int32 I = 0; I <= Tops.Num(); ++I)
+        {
+            if (I < Tops.Num() && Tops[I] > Wall.High - 40.) continue;
+            double A = Run * 50., B = FMath::Min(I * 50., Wall.Wide);
+            if (A < 60.) A = 0.;
+            if (B > Wall.Wide - 60.) B = Wall.Wide;
+            if (B - A > 150.) Wall.Runs.Add(FVector2D(A, B));
+            if (B - A > Wall.To - Wall.From) { Wall.From = A; Wall.To = B; }
+            Run = I + 1;
+        }
 
         // What stands out from it already.
         for (const FTri& T : All)

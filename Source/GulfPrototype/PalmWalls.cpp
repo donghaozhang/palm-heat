@@ -45,6 +45,7 @@ constexpr float Before = 45.f;          // and how far from the wall they begin
 constexpr double Reach = 30000.;        // walls farther off than that wait until he comes
 constexpr double Longest = 3600.;       // of one mesh
 constexpr double Large = 1800.;         // of wall for one large painting of either sort
+constexpr double OffRoad = 3200.;       // a house that begins farther from the kerb is not looked at
 
 struct FPaneRow { const TCHAR* Mesh; float X, Y, Z, Yaw, Wide, High; int32 Kind; };
 const FPaneRow Panes[] = {
@@ -187,6 +188,12 @@ void Cast(FPalmModel& To, const TArray<FPalmWallFace>& From, float Off, int32 Sl
     }
 }
 
+bool IsSeen(const UPrimitiveComponent& Part)
+{
+    const AActor* const Of = Part.GetOwner();
+    return Part.IsA<UMeshComponent>() && Part.IsVisible() && (!Of || !Of->IsHidden());
+}
+
 FAutoConsoleCommandWithWorld CmdWallsCheck(TEXT("palm.Walls.Check"), TEXT("Counts the bills and graffiti that lie more than two deep, touch a window or a door, reach past the end of their wall or hang in the air."),
     FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) { if (UPalmWalls* const Walls = World ? World->GetSubsystem<UPalmWalls>() : nullptr) Walls->Check(); }));
 }
@@ -225,6 +232,7 @@ void UPalmWalls::Clear()
     Walls.Reset();
     Planned.Reset();
     Garden.Reset();
+    Unseen.Reset();
     Stage = EStage::Waits;
     Now = INDEX_NONE;
     Turn = Rays = Seen = 0;
@@ -526,12 +534,22 @@ void UPalmWalls::Shops(FWall& Wall) const
     Wall.On.Bigs = FMath::CeilToInt32((Along + Wall.On.Long) / Large - .5) - First;
 }
 
-UPalmWalls::EHit UPalmWalls::Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met) const
+UPalmWalls::EHit UPalmWalls::Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met)
 {
     FHitResult Hit;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmWalls), true);
+    for (const TWeakObjectPtr<UPrimitiveComponent>& Each : Unseen) if (const UPrimitiveComponent* const Its = Each.Get()) Params.AddIgnoredComponent(Its);
     const FVector A = Wall.At.TransformPosition(FVector(From, -R, U)), B = Wall.At.TransformPosition(FVector(To, -R, U));
     Met = FDepth();
-    if (!GetWorld()->LineTraceSingleByObjectType(Hit, A, B, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmWalls), true))) return EHit::Air;
+    for (int32 Again = 0; ; ++Again)
+    {
+        ++Rays;
+        if (!GetWorld()->LineTraceSingleByObjectType(Hit, A, B, FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return EHit::Air;
+        UPrimitiveComponent* const Its = Hit.GetComponent();
+        // Fences that nobody sees are looked through.
+        if (Its && Its != Wall.House.Get() && Again < 3 && Unseen.Num() < 64 && !IsSeen(*Its)) { Unseen.Add(Its); Params.AddIgnoredComponent(Its); continue; }
+        break;
+    }
     Met.Out = From - FMath::Sign(From - To) * Hit.Distance;
     if (Hit.bStartPenetrating || FMath::Abs(Hit.ImpactNormal | Wall.At.GetUnitAxis(EAxis::X)) < .985) return EHit::Other;
     Met.Its = Hit.GetComponent();
@@ -541,6 +559,19 @@ UPalmWalls::EHit UPalmWalls::Ask(const FWall& Wall, float R, float U, float From
 bool UPalmWalls::Survey(FWall& Wall)
 {
     const UWorld& World = *GetWorld();
+    if (!Wall.bGarden)
+    {
+        // Of a house only what can be seen from a road.
+        double Away = 1.e9;
+        for (const double Part : {.08, .5, .92})
+        {
+            double Its = 1.e9;
+            const FVector At = Wall.At.TransformPosition(FVector(150., -Wall.On.Long * Part, 0.));
+            PalmBeachTraffic::OnCarriageway(At.X, At.Y, &Its);
+            Away = FMath::Min(Away, Its);
+        }
+        if (Away > OffRoad) return false;
+    }
     const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmWallsGround), true);
     // The ground before it: the lowest of some places, for a planter may stand at one of them.
     double Ground = 1.e9;
@@ -567,7 +598,6 @@ bool UPalmWalls::Survey(FWall& Wall)
     for (const float U : {.3f, .55f, .8f}) for (int32 K = 0; K < 9; ++K)
     {
         FDepth Met;
-        ++Rays;
         Ask(Wall, Wall.On.Long * (K + .5f) / 9.f, FMath::Min(Wall.On.High, 280.f) * U, Before, -40.f, Met);
         if (Met.Its && (!Wall.bGarden || Met.Its == Wall.House.Get())) Depths.Add(Met);
     }
@@ -579,7 +609,7 @@ bool UPalmWalls::Survey(FWall& Wall)
         for (const FDepth& E : Depths) Same += E.Its == D.Its && FMath::Abs(D.Out - E.Out) < .6f ? 1 : 0;
         if (Same > Most) { Most = Same; Common = &D; }
     }
-    if (Most < 2 || !Common->Its->IsVisible()) return false;
+    if (Most < 2) return false;
     Wall.Plane = Common->Out;
     if (Common->Its != Wall.House.Get())
     {
@@ -613,7 +643,6 @@ bool UPalmWalls::Survey(FWall& Wall)
     if (Wall.bGarden)
         for (FDepth Met; Wall.On.High > 90.f; Wall.On.High -= 3.f)
         {
-            Rays += 2;
             if (Ask(Wall, Wall.On.Long * .31f, Wall.On.High, Before, Wall.Plane - 12.f, Met) == EHit::Wall && FMath::Abs(Met.Out - Wall.Plane) < .8f) break;
             if (Ask(Wall, Wall.On.Long * .73f, Wall.On.High, Before, Wall.Plane - 12.f, Met) == EHit::Wall && FMath::Abs(Met.Out - Wall.Plane) < .8f) break;
         }
@@ -636,7 +665,6 @@ void UPalmWalls::Upstairs(FWall& Wall)
         for (const FVector2f& P : {FVector2f(Sill.R0 + Side, Sill.U0 - 10.f), FVector2f(Sill.R1 - Side, Sill.U0 - 10.f), FVector2f((Sill.R0 + Sill.R1) * .5f, Sill.U0 - 60.f)})
         {
             FDepth Met;
-            ++Rays;
             if (Ask(Wall, P.X, P.Y, Before, -40.f, Met) != EHit::Wall) continue;
             Depths.Add(Met);
             Whose.Add(I);
@@ -669,7 +697,7 @@ bool UPalmWalls::Look(FWall& Wall, double Until)
         if (!Wall.Of.IsValid() || !Survey(Wall)) { Wall.Is = FWall::Bare; return true; }
         Wall.Asked = 0;
     }
-    const int32 Across = FMath::Max(1, FMath::CeilToInt32(Wall.On.Long / Grid)), Lines = FMath::Max(3, FMath::CeilToInt32((Wall.On.High - 26.f) / Grid) + 1);
+    const int32 Across = FMath::Max(1, FMath::CeilToInt32(Wall.On.Long / Grid)), Lines = FMath::Max(3, FMath::CeilToInt32((Wall.On.High - 26.f) / (Wall.bGarden ? Grid : Grid * 1.4f)) + 1);
     const float Wide = Wall.On.Long / Across, Tall = (Wall.On.High - 26.f) / (Lines - 1);
     if (Wall.Cells.Num() == 0) Wall.Cells.SetNumZeroed(Across * Lines);
     for (int32 Nth = 0; Wall.Asked < Wall.Cells.Num(); ++Nth)
@@ -679,7 +707,6 @@ bool UPalmWalls::Look(FWall& Wall, double Until)
         const float R = (I % Across + .5f) * Wide, U = 14.f + I / Across * Tall;
         if (Wall.On.Not.ContainsByPredicate([R, U](const FPalmWallBox& No) { return R > No.R0 && R < No.R1 && U > No.U0 && U < No.U1; })) { ++Wall.Shut; continue; }
         FDepth Met;
-        ++Rays;
         const EHit Hit = Ask(Wall, R, U, Wall.Plane + Before, Wall.Plane - 14.f, Met);
         if (Hit == EHit::Wall && FMath::Abs(Met.Out - Wall.Plane) < .8f) { ++Wall.Free; continue; }
         Wall.Cells[I] = 1;
@@ -929,7 +956,7 @@ void UPalmWalls::Tick(float DeltaSeconds)
         if (!bRush && Time < HangAt) break;
         Hang(Wall);
         Planned.RemoveAt(I);
-        HangAt = Time + (bLate ? .25 : .12);
+        HangAt = Time + (bLate ? .35 : .18);
         break;
     }
     if (Planned.Num() >= 6) return;

@@ -371,10 +371,24 @@ bool UPalmDirector::Stage(APlayerController& PC)
     return false;
 }
 
+// The figure that sits at the wheel, and that climbs in and out for him: his head, and how he is turned.
+static bool Climbs(const APalmVehicle& Car, FVector& OutHead, double& OutYaw)
+{
+    static const FName Head(TEXT("head"));
+    const FPalmCarStance Stance = FPalmCarStance::Of(Car);
+    if (!Stance.Figure || !Stance.Figure->DoesSocketExist(Head)) return false;
+    OutHead = Stance.Figure->GetSocketLocation(Head);
+    OutYaw = Stance.Figure->GetComponentRotation().Yaw + 90.;
+    return true;
+}
+
 bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
 {
-    const FVector P = Who.GetActorLocation();
-    const double Yaw = Who.GetActorRotation().Yaw;
+    FVector P = Who.GetActorLocation();
+    double Yaw = Who.GetActorRotation().Yaw;
+    // From the key on he himself is left behind where he stood, and hidden: whom one sees walk to the door is somebody else.
+    if (!bCar && Him.Who == &Who && Who.IsHidden())
+        if (const APalmVehicle* const Car = Boards()) if (FVector Head; Car->IsBoarding() && Climbs(*Car, Head, Yaw)) P = Head - FVector(0., 0., 70.);
     const APalmVehicle* const Ride = Cast<APalmVehicle>(&Who);
     const bool bSame = Him.Who == &Who;
     const bool bJump = bSame && FVector::DistSquared(P, Him.At) > FMath::Square(FMath::Max(900., 9000. * WorldStep));
@@ -887,16 +901,11 @@ void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
         Mate = Car->GetActorLocation() + FVector(0., 0., 35.);
         if (Gets || (Beat.bBoards && PalmCut::AtDoors()))
         {
-            // The handle until he has it in his hand, and then the head of whoever climbs through that door.
-            const FVector Door = Car->DriversDoor();
+            // The handle until he is on his way to it, and from then on his head.
+            double Yaw = 0.;
+            const FVector Door = PalmCut::DoorFor(*Car, Him);
             Mate = FVector(Door.X, Door.Y, Him.At.Z - Him.Drop + 118.);
-            double Least = FMath::Square(260.);
-            if (Him.bCar || Car->IsBoarding()) Car->ForEachComponent<UPoseableMeshComponent>(false, [&](const UPoseableMeshComponent* Climbs)
-            {
-                if (!Climbs->IsVisible() || !Climbs->DoesSocketExist(Head)) return;
-                const FVector At = Climbs->GetSocketLocation(Head);
-                if (const double Away = FVector::DistSquared2D(At, Door); Away < Least) { Least = Away; Mate = At - FVector(0., 0., 24.); }
-            });
+            if (FVector At; Climbs(*Car, At, Yaw)) Mate = At - FVector(0., 0., 24.);
             if (const AGulfCharacter* const Out = Him.bCar && Clock < ThroughAt + 3. ? Cast<AGulfCharacter>(GetWorld()->GetFirstPlayerController()->GetPawn()) : nullptr) Mate = Out->GetActorLocation() + FVector(0., 0., 42.);
         }
     }
@@ -907,10 +916,10 @@ void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
         const USkeletalMeshComponent* const Body = Person ? Person->GetMesh() : nullptr;
         Mate = Body && Body->DoesSocketExist(Head) ? Body->GetSocketLocation(Head) - FVector(0., 0., 28.) : Its->GetActorLocation() + FVector(0., 0., 42.);
     }
-    Him.Mate = Its && Him.With == Its && !bRolls && !Him.Mate.IsZero() && FVector::DistSquared(Him.Mate, Mate) < 1.e4 ? FMath::Lerp(Him.Mate, Mate, 1. - FMath::Exp(-Step / .35)) : Mate;
+    Him.Mate = Its && Him.With == Its && !bRolls && !Him.Mate.IsZero() && (Gets || FVector::DistSquared(Him.Mate, Mate) < 1.e4) ? FMath::Lerp(Him.Mate, Mate, 1. - FMath::Exp(-Step / .35)) : Mate;
     Him.With = Its;
     const bool bIn = Gets && Gets->IsBoarding();
-    Him.bBoards = (Its && bTold && Beat.bBoards) || bIn || (Gets && !Him.bCar && FVector::DistSquared2D(Him.At, Gets->DriversDoor()) < FMath::Square(430.));
+    Him.bBoards = (Its && bTold && Beat.bBoards) || bIn || (Gets && !Him.bCar && FVector::DistSquared2D(Him.At, PalmCut::DoorFor(*Gets, Him)) < FMath::Square(430.));
     // From the hand on the handle until the door is shut or he has both feet on the ground, and a breath more.
     if (bFilms && Rig.Shot().Kind == EKind::Door)
     {

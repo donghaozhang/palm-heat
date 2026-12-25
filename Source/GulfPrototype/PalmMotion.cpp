@@ -22,6 +22,7 @@
 #include "PalmCrouchPose.h"
 #include "PalmFootGround.h"
 #include "PalmTurnSteps.h"
+#include "PalmBody.h"
 
 namespace
 {
@@ -1278,6 +1279,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FPalmLoco2BLean Lean2B;
     FPalmCrouchPose Crouch;
     FPalmTurnSteps Turns;
+    FPalmBody Body;
     FPalmFootGround Ground;
 
     FGroundSupport Plain;
@@ -1491,6 +1493,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         Ground.Evaluate(Output);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
         Pose.Evaluate(Output);
+        Body.Evaluate(Output);
         if (FMath::Abs(HeadYaw) + FMath::Abs(HeadPitch) > .5f) TurnHead(Output);
     }
 
@@ -1619,6 +1622,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         Player.Crouch.TakeInputs(Owner, Dt);
         Player.Turns.TakeInputs(Mesh, Owner, Motion->bAims, Dt);
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
+        Player.Body.TakeInputs(Mesh, Owner, Motion->Pose, Motion->bAims, Dt);
         if (Holds.bGround && Holds.Wave)
         {
             Holds.Floor = Move->CurrentFloor.HitResult.ImpactPoint;
@@ -1651,6 +1655,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             Ankles[1] -= Player.Ground.Moved[1];
             Ankles[0] -= Player.Turns.Moved[0];
             Ankles[1] -= Player.Turns.Moved[1];
+            Ankles[0] -= Player.Body.Moved[0];
+            Ankles[1] -= Player.Body.Moved[1];
             Player.Lean2B.PreUpdate(Owner, Dt, Motion->bLocomotionCycle && Motion->ExplicitTime < 0.f, Ankles);
             for (int32 I=0; I<2; ++I)
             {

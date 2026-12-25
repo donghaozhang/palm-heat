@@ -309,7 +309,7 @@ void UPalmRoadSpray::Walk(UWorld& World, const UPalmStreetWater& Water, float De
         const float Cover = Water.CoverAt(At);
         const bool bPool = Cover > .82f;
         if (!bPool && (Cover < .4f || Speed < 330.f)) continue;     // out of a film only a runner beats drops
-        Splash(true, FVector(At.X, At.Y, PalmBeachTraffic::RoadZ() + (High > 16. ? 19.5 : .5)), float(Hero->GetActorRotation().Yaw), 1.f, Hero->GetVelocity() * .2, bPool ? FMath::Clamp(.45f + Speed / 900.f, .5f, 1.f) : .3f);
+        Splash(true, FVector(At.X, At.Y, PalmBeachTraffic::RoadZ() + (High > 16. ? 19.5 : .5)), float(Hero->GetActorRotation().Yaw), 1.f, Hero->GetVelocity() * .2, bPool ? FMath::Clamp(.7f + Speed / 900.f, .7f, 1.3f) : .4f);
         if (bPool) UPalmSound::Play(&World, TEXT("footstep_water"), At, FMath::Clamp(.14f + Speed / 3500.f, .16f, .3f), FMath::FRandRange(.94f, 1.08f));
     }
 }

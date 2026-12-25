@@ -19,9 +19,11 @@ class UTexture2D;
 // other and ripped half down again, names and creatures from a spray can, mended plaster, black streaks under the sills, mud splashed up from the gutter. The program
 // paints it all, asks each wall with rays where it is free, and lays the pictures on it in one mesh for some thirty metres; windows, doors, shops, pipes and whatever
 // else stands before the wall stay clear. The same town every time. Garden walls and the houses behind the hotels only: the hotels keep theirs clean. A long garden wall
-// is no single colour, either: every eighteen metres or so somebody else has painted it, long ago, and it peels, and cracks along the blocks it is built of.
+// is no single colour, either: every eighteen metres or so somebody else has painted it, long ago, and it peels, and cracks along the blocks it is built of. And before
+// them, where no broom comes, lies what the wind has brought: dust, weeds in the joint, dry leaves, spilt drinks, gum, and drops from the cans under what was sprayed.
 //   palm.Walls 0        bare walls, as before, at once
 //   palm.Walls.Coat 0   bills and graffiti on walls of one colour
+//   palm.Walls.Pavement 0   nothing on the ground before them
 //   palm.Walls.Check    counts what lies too deep, on a window, past the end of its wall or in the air: should all be 0
 UCLASS()
 class GULFPROTOTYPE_API UPalmWalls : public UTickableWorldSubsystem
@@ -65,7 +67,7 @@ private:
         TWeakObjectPtr<UStaticMeshComponent> Flat, Loose;
         TArray<FPalmWallBox> Sheets;                // as they hang, for Check
         FIntVector Faults = FIntVector::ZeroValue;
-        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Tris = 0, Tries = 0;
+        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0, Tris = 0, Tries = 0;
     };
 
     void Clear();
@@ -81,6 +83,7 @@ private:
     int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
+    bool Below(const FWall& Wall, float R, float Out, float& Up);       // how high the pavement is there, so far out from the wall
     EHit Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met);
     void Upstairs(FWall& Wall);         // the sills over the ground floor: only those with bare wall under them
     void Plan(FWall& Wall);             // off to the background

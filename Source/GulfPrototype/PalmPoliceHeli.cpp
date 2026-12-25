@@ -217,7 +217,7 @@ bool HeliMake(FPoliceHeli& H, UWorld& World)
     Light->SetVolumetricScatteringIntensity(0.f);
     Light->SetIndirectLightingIntensity(0.f);
     Light->SetAffectTranslucentLighting(false);
-    Light->SetSpecularScale(.04f);         // a wet road threw it back as one white patch as wide as the road
+    Light->SetSpecularScale(.002f);        // a wet road threw it back as one white patch as wide as the road, and with twenty times this still as a white egg behind his car
     Light->SetVisibility(false);
     Light->SetupAttachment(Root);
     Light->RegisterComponent();

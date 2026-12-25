@@ -150,5 +150,8 @@ private:
     void Counts(const FVector& At);
     /** With a cut to the picture that was chosen he would go the other way through it. */
     bool Flips(const APlayerController& PC);
+    int32 Blows = INDEX_NONE;                           // the last one his car has had
+    double HitAt = -1.;                                 // when a hard one was, until it has been seen what it has done; below 0: there is none
+    bool bFresh = false;                                // he has sat down, and has not driven off since
     double FlipsAt = -1., FlipsAsked = -1.;             // since when a cut waits for that; when another one was looked for last
 };

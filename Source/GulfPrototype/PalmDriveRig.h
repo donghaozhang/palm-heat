@@ -48,6 +48,14 @@ inline float Between(float From, float To, float X) { return FMath::Clamp((X - F
 inline float Smooth(float From, float To, float X) { const float T = Between(From, To, X); return T * T * (3.f - 2.f * T); }
 /** Starts and ends without a jerk. */
 inline float Smoother(float T) { T = FMath::Clamp(T, 0.f, 1.f); return T * T * T * (T * (6.f * T - 15.f) + 10.f); }
+/** Nor does this, but it goes on evenly in between: its fastest is 1.43 of the mean, and not 1.88. For a long way round, where what flies past would blur. */
+inline float Glide(float T)
+{
+    constexpr float In = .25f, Out = .35f, Pace = 1.f / (1.f - .5f * (In + Out));
+    const auto Ramp = [](float X) { return X * X * X * (1.f - .5f * X); };
+    T = FMath::Clamp(T, 0.f, 1.f);
+    return T < In ? Pace * In * Ramp(T / In) : T > 1.f - Out ? 1.f - Pace * Out * Ramp((1.f - T) / Out) : Pace * (T - .5f * In);
+}
 
 /** What one kind of car wants. Rest: standing. Fast: as fast as this very car gets on a level road. */
 struct FShape

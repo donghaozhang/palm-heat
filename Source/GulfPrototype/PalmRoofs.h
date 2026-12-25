@@ -12,12 +12,13 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 
 // The houses of the back streets are a hundred and more of seven shapes, white boxes with their windows painted on. While the game starts this reads each shape, gives
 // every house a manner, a colour and a skyline of its own (PalmHousePlan.h), and puts up two meshes for it: a large one, which makes its outline and throws a shadow, and
 // a fine one with frames, rails and plants that is there only near by. It takes the houses whose windows are measured in PalmMapBeach_Far.inl, wherever the map has
-// them, and those of UPalmFarTown that stand by a road, and leaves room for the shops of UPalmWestEnd and the ground floors. palm.Roofs 0 hides all of it, and the
-// walls are as white as they were.
+// them, and those of UPalmFarTown that stand by a road, and leaves room for the shops of UPalmWestEnd and the ground floors. Rain, dust and sun have left their marks on
+// the walls (PalmHouseWear.h). palm.Roofs 0 hides all of it, and the walls are as white as they were.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRoofs : public UTickableWorldSubsystem
 {
@@ -66,6 +67,7 @@ private:
     bool Raise();                       // one mesh
     void Show(bool bShow);
     void Dye(FHouse& House);            // the colour of its walls, over what they have now
+    UMaterialInstanceDynamic* Weather(const UMaterialInterface& From);      // plaster with the pictures of that paint; null when it has other ones
     void Bleach();                      // as they were
     void Keep();                        // while they stand
     float Reach() const;                // how far the fine parts are drawn now
@@ -75,10 +77,16 @@ private:
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Skin;
-    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Dyes;     // of the walls, one for each paint of the map and scheme
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Plaster;                // null: this build does not have it, and the walls are dyed in one flat colour each
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> GrainIs;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> WearIs;
+    // Of the walls: one for each paint of the map when it is plaster, which has its colour from the house, otherwise one for each paint and scheme.
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Dyes;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> DyedFrom;       // the paint it is made of, for each of them
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Were;           // for each of Dyed: what was there before, null for the map's own
-    TArray<int32> DyeScheme;
+    TArray<int32> DyeScheme;            // INDEX_NONE for plaster
+    TArray<FBox> Boxes;                 // round each shape
+    int32 WearRows = 1;
     TArray<FDyed> Dyed;
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     UE::Tasks::FTask Plan;
@@ -92,7 +100,7 @@ private:
     EStage Stage = EStage::Waits;
     uint32 Risen = 0;
     int32 Level = 0, Actor = 0, Next = 0, Asked = 0, Turn = 0, Waited = 0, Big = 0, Fine = 0;
-    float DarkWas = -1.f, WetWas = -1.f, FarWas = 0.f;
+    float DarkWas = -1.f, WetWas = -1.f, FarWas = 0.f, AgeWas = 0.f;
     double LooksAt = 0., Seconds = 0.;
     bool bShown = true, bNew = false, bColour = false, bFailed = false;
 };

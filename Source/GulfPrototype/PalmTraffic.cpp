@@ -3031,8 +3031,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     Me.SirenUntil = Now + 1.1f + .35f * float(Me.Id % 4);
                     const bool bMyHalf = bComes && FMath::Abs(FVector::DotProduct(To, Left) + double(Beside) * 100.) < 260.;
                     const bool bWas = Me.bPullsOver;
-                    // No room to pull over: then on with it, until there is some.
-                    Me.bPullsOver = (bBehind || bMyHalf) && Me.RightRoom >= 70.f;
+                    // No room to pull over, or no more time for it before the line: then on with it, until there is some. In the crossing nobody pulls over.
+                    const double ToLine = Me.Crossing.J == INDEX_NONE ? 1.e6 : double(Me.Crossing.Room);
+                    Me.bPullsOver = (bBehind || bMyHalf) && Me.RightRoom >= 70.f && (bWas || ToLine > FMath::Square(double(V.Speed)) / (3. * double(Mood.Brake)) + 40.);
+                    if (!Me.bPullsOver && ToLine < 1500.) Me.SirenAside = FMath::Min(Me.SirenAside, 90.f);        // the street beyond may be narrower
                     if (bBehind && !Me.bPullsOver) Me.bSirenBehind = false;
                     Me.bWasOver |= Me.bPullsOver;
                     if (Me.bPullsOver && !bWas) ++Me.PulledOver;
@@ -3323,7 +3325,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (Me.bHeld) Follow = LightRoom < 30. ? 0.f : FMath::Min(Follow, bForesees ? float(PalmManners::RollsUp(LightRoom - 20., double(Mood.Brake))) : float(FMath::Sqrt(2. * 420. * LightRoom)));
             if (Now < Me.SirenUntil && Me.bSirenBehind) Follow = FMath::Min(Follow, V.TrafficSpeed * .7f);
             // Over first, then he stands: an even foot on the brake all the way.
-            if (Me.bPullsOver) Follow = FMath::Min(Follow, Beside * 100.f > 40.f - Me.SirenAside ? FMath::Max(260.f, V.Speed - 55.f) : V.Speed > 110.f ? V.Speed - 55.f : 0.f);
+            // He stays behind the line, over or not: one that rolled on beside the police car missed his turn, and took it from the middle of the crossing over the pavement.
+            const bool bLineNear = Me.bPullsOver && Me.Crossing.J != INDEX_NONE && Me.Crossing.Room < 2600.f;
+            if (Me.bPullsOver) Follow = FMath::Min(Follow, Beside * 100.f > 40.f - Me.SirenAside && !(bLineNear && Me.Crossing.Room < 45.f) ? FMath::Max(260.f, V.Speed - 55.f) : V.Speed > 110.f ? V.Speed - 55.f : 0.f);
+            if (bLineNear && Me.Crossing.Room >= 45.f) Follow = FMath::Min(Follow, float(PalmManners::RollsUp(double(Me.Crossing.Room) - 40., double(Mood.Brake) * 1.5)));
             Follow = FMath::Min(Follow, Corner2);
             if (bHazards && Now < Me.Plan.GapeUntil) Follow = FMath::Min(Follow, Me.Plan.Gape);
             if (Now < Me.LetsBy) Follow = FMath::Min(Follow, V.TrafficSpeed * Mood.Pace * .86f);

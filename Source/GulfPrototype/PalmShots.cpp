@@ -174,6 +174,7 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
     const FVector Then = Him.At + Him.Going * Lead;
     const auto Is = [Why](const TCHAR* Word) { return Why && FCString::Strcmp(Why, Word) == 0; };
     const double Hand = FMath::RandBool() ? 1. : -1.;
+    const bool bRig = PalmCarRig::Has(Him);
 
     const auto Wanted = [&](EKind Kind) { return Only == EKind::Count ? Kind != Before.Last : Kind == Only; };
     const auto Add = [&](EKind Kind, const FVector& From, const FVector& To, float FovFrom, float FovTo, float Blur, float InHand, float Seconds) -> FShot&
@@ -201,15 +202,24 @@ void PalmShots::Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, c
                 bCar ? FMath::FRandRange(700., 1300.) : FMath::FRandRange(180., 420.), Side, FMath::FRandRange(45., 160.), 17.f, 58.f, .004f, .5f, 9.f);
         if (bSlow && Wanted(EKind::Kerb)) for (const double Side : {Hand, -Hand})           // over the roofs of the others
             Stand(EKind::Kerb, FMath::FRandRange(900., 1500.), FMath::FRandRange(600., 1000.), Side, FMath::FRandRange(210., 300.), 22.f, 58.f, .004f, .5f, 6.5f);
-        if (Wanted(EKind::Tele))
+        if (Wanted(EKind::Tele) && !bRig)
             Stand(EKind::Tele, bCar ? FMath::FRandRange(5500., 8500.) : FMath::FRandRange(2200., 3500.), bCar ? 700. : 250., Hand, FMath::FRandRange(140., 240.), 9.f, 20.f, .008f, .35f, 5.f);
     }
-    if (Wanted(EKind::Low) && bMoves)
+    if (Wanted(EKind::Low) && bMoves && !bRig)
         bCar ? Add(EKind::Low, FVector(-420., 260. * Hand, Low), FVector(-40., 330. * Hand, Low + 10.), 62.f, 54.f, .003f, .6f, 4.5f)
              : Add(EKind::Low, FVector(-240., 90. * Hand, Low), FVector(-180., 60. * Hand, Low + 25.), 60.f, 54.f, .004f, .6f, 4.5f);
-    if (Wanted(EKind::Nose))
+    if (Wanted(EKind::Nose) && !bRig)
         bCar ? Add(EKind::Nose, FVector(Him.Half.X + 620., 150. * Hand, 40.), FVector(Him.Half.X + 430., 60. * Hand, 55.), 44.f, 42.f, .005f, .3f, 4.5f)
              : Add(EKind::Nose, FVector(420., 50. * Hand, 45.), FVector(300., 40. * Hand, 50.), 42.f, 40.f, .006f, .3f, 4.5f);
+    if (bRig)
+    {
+        const auto Rigs = [&](EKind Kind, PalmCarRig::EMove Move) { if (Wanted(Kind)) PalmCarRig::Offer(Plan, Move, Him, Before, Hand, Lead, Only != EKind::Count); };
+        Rigs(EKind::Low, PalmCarRig::EMove::Low);
+        Rigs(EKind::Side, PalmCarRig::EMove::Side);
+        Rigs(EKind::Trail, PalmCarRig::EMove::Tail);
+        Rigs(EKind::Nose, PalmCarRig::EMove::Front);
+        if (!Is(TEXT("turn"))) Rigs(EKind::Tele, PalmCarRig::EMove::Pass);
+    }
     if (Wanted(EKind::Mount) && bCar && Speed > 450. && CVarMount.GetValueOnGameThread() != 0)
     {
         // Screwed to the car, where nobody gets between: along its side to the road before it, or over the bonnet at him and at those who follow.
@@ -320,7 +330,9 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             double Faces = Yaw;
             const FVector Base = bStays ? Him.At : Him.Soon(Plan.Lead + Until * Part, &Faces), Eye = Place(Shot, Base, Faces, Part);
             const FVector Sees = Shot.Mix > .75f || (Shot.Mix > .25f && Plan.Sample % 2) ? Him.Mate : Base + Up;     // of two of them both, one after the other
-            if (Clear(World, Query, Eye, Sees, Base, Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By, Plan.bCuts))
+            const bool bOfRig = Shot.Car != PalmCarRig::EMove::None;        // what goes along with a car on an arm lets a mast and a parked car go by before it, and goes round the rest
+            if (bOfRig && !Shot.bWorld ? PalmCarRig::Fits(Him, Shot, Base, Faces, Eye, Rays, Plan.By)
+                : Clear(World, Query, Eye, Sees, Base, bOfRig ? 20.f : Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By, Plan.bCuts))
             {
                 if (!Plan.bCuts || !Him.Greens || (!Him.Greens->In(Eye, 35.) && Him.Greens->Hide(Eye, Sees) < 1.f)) continue;
                 if (Plan.By.IsEmpty()) Plan.By = TEXT("leaves");
@@ -332,7 +344,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         const FVector Base = Then + Up, Eye = Place(Shot, Then, Yaw, 0.);
         FVector Behind = (Base - Eye).GetSafeNormal();
         Behind.Z = FMath::Max(Behind.Z, .02);
-        float Score = Plan.Score + 5.f - Plan.Blocked + FMath::FRandRange(0.f, 1.6f);
+        float Score = Plan.Score + 5.f - Plan.Blocked + FMath::FRandRange(0.f, 1.6f) + (Plan.bCuts ? 0.f : Shot.Likes);
         if (World.LineTraceSingleByChannel(Hit, Base, Base + Behind * 6000., ECC_Visibility, Query)) Score += 2.f;     // a street behind him, and not only sky
         if (Plan.bCuts)
         {
@@ -340,7 +352,8 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             // Right before the lens there should be nothing: to the left, to the right and below.
             const bool bPast = Shot.Ahead > 0.f;                            // it looks past him into the street, and a wall there would be all there is
             const FVector Goal = Shot.Mix > 0.f ? FMath::Lerp(Base, Him.Mate, double(Shot.Mix)) : Base, Looks = bPast ? FRotator(0., Yaw, 0.).Vector() : (Goal - Eye).GetSafeNormal();
-            for (const double Aside : {-20., 20., 0.})
+            const bool bAtCar = Shot.Car != PalmCarRig::EMove::None && !Shot.bWorld && Shot.Car != PalmCarRig::EMove::Side;       // there it is the car itself
+            if (!bAtCar) for (const double Aside : {-20., 20., 0.})
             {
                 --Rays;
                 const FVector To = Aside != 0. ? Looks.RotateAngleAxis(Aside, FVector::UpVector) : (Looks - FVector(0., 0., .2)).GetSafeNormal();
@@ -389,6 +402,7 @@ void PalmShots::FRig::Hands(const FSubject& Him)
     Unseen = Tight = 0.;
     Blocked = 0;
     Its.LookFrom = Its.LookTo = FVector::ZeroVector;
+    if (Its.Car != PalmCarRig::EMove::None) { Its.Car = PalmCarRig::EMove::None; Its.FovFrom = Its.FovTo = Fov; }
     if (Its.bWorld) return;
     // It went along with him; from here on it stands and looks after him.
     Its.bWorld = true;
@@ -414,6 +428,15 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
 {
     const AActor* const Who = Him.Who.Get();
     if (!Who) return TEXT("gone");
+    if (Its.Car != PalmCarRig::EMove::None)
+    {
+        if (Frame++ > 0) Clock += Step;
+        const TCHAR* Ends = Crane.Tick(Him, Its, Clock, OutAt, OutWay, OutFov);
+        if (!Ends && (Clock >= Its.Seconds + Its.Rest + More || !PalmCarRig::IsOn())) Ends = TEXT("time");
+        if (Crane.Covered()) Behind += Step;
+        Stood = OutAt; Aim = OutWay; Fov = OutFov; Away = Crane.Sharp();
+        return Ends;
+    }
     const UWorld& World = *Who->GetWorld();
     const bool bFirst = Frame++ == 0;
     const TCHAR* Over = nullptr;            // the picture goes on all the same, until there is another

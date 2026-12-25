@@ -204,6 +204,17 @@ private:
     UMaterialInterface* FlameMaterial(UMaterialInterface* Source);
     void ShapeBurst(const FPalmBlastFxPiece& Piece, class UParticleSystemComponent& Particle);
     void FadeBurst();
+    /** The film of the fireball turns black when its fire is out, and then hangs in front of everything for another second. Where UPalmPuffs makes the
+        smoke, the film thins out as soon as it has burnt. */
+    struct FVeil
+    {
+        TWeakObjectPtr<UMaterialInstanceDynamic> Skin;
+        TWeakObjectPtr<class UParticleSystemComponent> Film;
+        float Show;
+    };
+    TArray<FVeil> Veils;
+    UMaterialInterface* Veil(UMaterialInterface* Source, class UParticleSystemComponent& Film);
+    void ThinFilm();
     struct FGlinting { TWeakObjectPtr<class UStaticMeshComponent> Mesh; float Size = 0.f, Rise = 0.f, Hold = 0.f, Fall = 0.f; bool bFace = true, bRide = false; FVector Up = FMath::VRand(); };
     TArray<FGlinting> Glinting;
     TArray<TWeakObjectPtr<class UParticleSystemComponent>> Loose;

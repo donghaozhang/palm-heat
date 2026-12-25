@@ -9,9 +9,11 @@
 class AActor;
 class AStaticMeshActor;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USpotLightComponent;
 class UStaticMesh;
+class UStaticMeshComponent;
 struct FStreamableHandle;
 
 // Where one of the small shops stands, for whoever builds it a front: on the ground before its wall, which it leaves along +X.
@@ -47,8 +49,8 @@ public:
 
 private:
     enum class EStage : uint8 { Waits, Loads, Places, Paints, Signs, Stands, Nothing };
-    enum EKind : uint8 { Lamp, PalmA, PalmB, Bin, Bench, Plug, BoxA, BoxB, BoxC, Window, Awning, StripA, StripB, StripC, Door, Board, Shutter, Blade, Dim, Trunk, Kinds };      // Dim: a window with little light in it
-    struct FSpot { EKind Kind = Lamp; FTransform At; };
+    enum EKind : uint8 { Lamp, PalmA, PalmB, Bin, Bench, Plug, BoxA, BoxB, BoxC, Window, Awning, StripA, StripB, StripC, Door, Board, Shutter, Blade, Dim, Trunk, Pit, Kinds };      // Dim: a window with little light in it
+    struct FSpot { EKind Kind = Lamp; FTransform At; float Yaw = 0.f; };        // Yaw: of the street, for what is turned otherwise itself
     struct FLight { TWeakObjectPtr<USpotLightComponent> Part; int32 Lamp = INDEX_NONE; float Level = 0.f; };
 
     void Clear();
@@ -61,6 +63,7 @@ private:
     void Stand(EKind Kind, const FTransform& At);       // one piece that is an actor of its own
     bool Signs();                   // those of one cell; false while the picture with their words is not ready
     void Lights(float DeltaSeconds);
+    void Shine();                   // the road below the lamps that throw no light
     void Tubes(double Now);         // the neon over the shops and the bulbs round the blade signs
     int32 Cell(const FVector& At) const;
 
@@ -68,6 +71,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<AStaticMeshActor>> Pieces;      // bins and benches: a car knocks them over as it does the map's
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                 // paints and shapes made here
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;           // by EKind
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PoolPaint;    // of the cards below the lamps
     TArray<FSpot> Spots;
     TArray<TArray<FTransform>> Ready;       // by cell and kind
     struct FSign { FTransform At; int32 Words = 0; bool bBlade = false; };
@@ -80,7 +84,10 @@ private:
     TArray<FTube> TubesAt;
     int32 Bulbs[2] = {INDEX_NONE, INDEX_NONE};      // in Kept
     double TubeAt = 0.;
-    bool bVaried = true;
+    bool bVaried = true, bDetail = true, bLong = true;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Pools;     // by lamp, as Heads
+    float PoolShown = -1.f, WordsShown = -1.f;
+    double ShineAt = 0.;
     TArray<FVector> Heads;                  // of the lamps
     TArray<FLight> Lit;
     TArray<int32, TInlineAllocator<6>> Best;    // the lamps that are to throw light

@@ -742,7 +742,7 @@ bool UPalmFrontage::Dye()
     return Room + 1 >= PalmFrontArt::Rooms;
 }
 
-UStaticMeshComponent* UPalmFrontage::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody)
+UStaticMeshComponent* UPalmFrontage::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody, bool bShadow)
 {
     if (!Mesh || !IsValid(Holder)) return nullptr;
     Kept.Add(Mesh);
@@ -753,7 +753,7 @@ UStaticMeshComponent* UPalmFrontage::Put(UStaticMesh* Mesh, const FTransform& At
     if (bBody) Part->SetCollisionProfileName(TEXT("BlockAll")); else Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetGenerateOverlapEvents(false);
     Part->SetCanEverAffectNavigation(false);
-    Part->SetCastShadow(bBody);
+    Part->SetCastShadow(bShadow);
     Part->SetReceivesDecals(bBody);
     Part->SetVisibleInRayTracing(false);
     Part->bAffectDistanceFieldLighting = false;
@@ -769,13 +769,14 @@ void UPalmFrontage::Build(int32 I)
 {
     const FStock::FPart& Part = Stock->Parts[I];
     const TArray<UMaterialInterface*> By = {Skins[0].Get(), Skins[1].Get(), Skins[2].Get()};
-    Put(Part.Far.Mesh(this, By, Part.Bodies), Part.At, 30000.f, true);
-    Put(Part.Near.Mesh(this, By), Part.At, 4200.f, false);
+    Put(Part.Far.Mesh(this, By, Part.Bodies), Part.At, 30000.f, true, true);
+    // A pipe or a box without its shadow looks as if it were painted on the wall, and there are but a few near enough at a time.
+    Put(Part.Near.Mesh(this, By), Part.At, 4200.f, false, true);
     if (Skins[FPalmModel::Slots])
-        if (UStaticMeshComponent* const Card = Put(Part.Cards.Mesh(this, {Skins[FPalmModel::Slots].Get()}), Part.At, 7000.f, false)) { Card->SetVisibility(false); Cards.Add(Card); }
+        if (UStaticMeshComponent* const Card = Put(Part.Cards.Mesh(this, {Skins[FPalmModel::Slots].Get()}), Part.At, 7000.f, false, false)) { Card->SetVisibility(false); Cards.Add(Card); }
     // It darkens the wall before anything that shines or runs down there is laid over it.
     if (Soil)
-        if (UStaticMeshComponent* const Dirt = Put(Part.Dirt.Mesh(this, {Soil.Get()}), Part.At, 6500.f, false)) { Dirt->SetTranslucentSortPriority(-4); Soiled.Add(Dirt); }
+        if (UStaticMeshComponent* const Dirt = Put(Part.Dirt.Mesh(this, {Soil.Get()}), Part.At, 6500.f, false, false)) { Dirt->SetTranslucentSortPriority(-4); Soiled.Add(Dirt); }
     PalmCity::Did(TEXT("front"));
 }
 

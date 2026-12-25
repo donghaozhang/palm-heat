@@ -311,6 +311,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     LookedWas = Looking;
 
     const double Now = World->GetTimeSeconds();
+    Haste = FMath::Max(0.f, Haste - DeltaSeconds);
 
     // Whom the picture is about: him or what he drives, and in a film whom it shows.
     const AActor* Whom = bDrives ? static_cast<const AActor*>(Drives) : Hero;
@@ -319,7 +320,10 @@ void UPalmRim::Tick(float DeltaSeconds)
         if (Now >= NextFace || bCut)
         {
             const AActor* const Shown = InPicture(*World, *Whom, Eye, Looking, Fov);
-            NextFace = Now + (Shown == Filmed.Get() ? .3 : 2.);      // cars that drive through the picture do not pass it on to each other all the time
+            NextFace = Now + (Shown == Filmed.Get() ? .15 : 2.);     // cars that drive through the picture do not pass it on to each other all the time
+            // One that comes in at speed has its light at once: nobody sees it come on among the streaks. When the car stood already one did.
+            const APalmVehicle* const Comes = Shown == Filmed.Get() ? nullptr : Cast<APalmVehicle>(Shown);
+            if (Comes && Comes->GetSpeedKmh() > 12.f) { Haste = .8f; NextLook = 0.; }
             Filmed = Shown;
         }
         if (Filmed.IsValid()) Whom = Filmed.Get();
@@ -351,8 +355,13 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
     if (!Holder && (!bHour || !Make(*World))) return;
     // From one to another without a cut the lights go out here and come on there.
-    const bool bLeaves = Stands.IsValid() && Stands.Get() != Whom && !bCut && Sides[0].Shines + Sides[1].Shines > .04f;
-    if (bLeaves) Whom = Stands.Get(); else Stands = Whom;
+    const bool bLeaves = Stands.IsValid() && Stands.Get() != Whom && !bCut && Haste <= 0.f && Sides[0].Shines + Sides[1].Shines > .04f;
+    if (bLeaves) Whom = Stands.Get();
+    else if (Stands.Get() != Whom)
+    {
+        if (Haste > 0.f) Sides[0].Shines = Sides[1].Shines = 0.f;       // what a man had would be a flash on a car
+        Stands = Whom;
+    }
     const APalmVehicle* const Rides = Cast<APalmVehicle>(Whom);
 
     if (Now >= NextLook || bCut)
@@ -428,7 +437,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         USpotLightComponent* const Light = Lights[I];
         if (!Light) continue;
         FSide& Side = Sides[I];
-        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 6.f : 2.f);
+        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 6.f : Haste > 0.f ? 9.f : 2.f);
         Side.Colour = bCut || Side.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Side.Colour, Goals[I].Colour, DeltaSeconds, 2.f);
         const bool bOn = Side.Shines > .01f;
         if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
@@ -440,7 +449,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
     // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
     Lifts = FMath::Lerp(1.f, 1.55f, Night);
-    Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max3(Night, .6f * Low, .4f * Shades) * Seen * Room, DeltaSeconds, bCut ? 0.f : 3.f);
+    Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max3(Night, .6f * Low, .4f * Shades) * Seen * Room, DeltaSeconds, bCut ? 0.f : Haste > 0.f ? 9.f : 3.f);
 
     if (Now >= NextLine)
     {

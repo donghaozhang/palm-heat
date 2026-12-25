@@ -28,6 +28,10 @@ int32 GSmoke = 1;
 FAutoConsoleVariableRef CVarSmoke(TEXT("palm.Ride.Smoke"), GSmoke,
     TEXT("1 = a tyre that slides smokes thick and white, from pictures of real smoke; 0 = a thin haze, as before. Counts only while palm.Ride.Skids is 1."), ECVF_Default);
 
+int32 GDust = 1;
+FAutoConsoleVariableRef CVarDust(TEXT("palm.Ride.Dust"), GDust,
+    TEXT("1 = on a dry beach the wheels of a near car throw up the sand; 0 = they do not, as before. Needs the thick smoke of palm.Ride.Smoke."), ECVF_Default);
+
 constexpr int32 Puffs = 72, Thin = 24, Strips = 48;     // Thin: so many of them for the haze
 constexpr int32 Across = 64, Along = 256;               // the picture of a strip, in dots
 constexpr double Longest = 420., Wide = 14., Shows = 560.;              // cm: the longest strip, half as wide as its frame is, and how much road the picture shows before it comes again
@@ -55,6 +59,7 @@ struct FSkids
     TWeakObjectPtr<UInstancedStaticMeshComponent> Cloud;
     TArray<TWeakObjectPtr<UDecalComponent>> Marks;
     TMap<uint64, FLine> Lines;
+    TMap<uint64, float> Sand;                   // of each wheel on the beach: how much of the next puff it has thrown up already
     FPuff Puff[Puffs];
     TArray<FTransform> At;
     FRandomStream Dice{29};
@@ -240,23 +245,33 @@ void Begin(FLine& Line, const FVector& From, float Slip, double Run)
     ++Skids.Laid;
 }
 
-bool IsRoad(const APawn& Car, const FVector& Ground)
+EPalmGround Under(const APawn& Car, const FVector& Ground)
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmSkid), true, &Car);
     Query.bReturnFaceIndex = true;
     FHitResult Hit;
-    if (!Car.GetWorld()->LineTraceSingleByObjectType(Hit, Ground + FVector(0, 0, 14.), Ground - FVector(0, 0, 14.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return true;        // it does stand on something
-    const EPalmGround Kind = UPalmImpactFeedback::GroundOf(Hit);
+    if (!Car.GetWorld()->LineTraceSingleByObjectType(Hit, Ground + FVector(0, 0, 14.), Ground - FVector(0, 0, 14.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return EPalmGround::Asphalt;        // it does stand on something
+    return UPalmImpactFeedback::GroundOf(Hit);
+}
+
+bool IsRoad(const APawn& Car, const FVector& Ground)
+{
+    const EPalmGround Kind = Under(Car, Ground);
     return Kind == EPalmGround::Asphalt || Kind == EPalmGround::Concrete;
+}
+
+/** In a long slide there are not enough of them: the one that is nearly gone anyway starts again. */
+FPuff& Oldest()
+{
+    int32 Next = 0;
+    for (int32 I = 1; I < Puffs; ++I) if (Skids.Puff[I].Age > Skids.Puff[Next].Age) Next = I;
+    return Skids.Puff[Next];
 }
 
 void Blow(const FVector& Ground, const FVector& Speed, float Slip, float Wet)
 {
-    int32 Next = Skids.NextPuff % Thin;
-    Skids.NextPuff = Next + 1;
-    // In a long slide there are not enough of them: the one that is nearly gone anyway starts again.
-    if (Skids.bThick) for (int32 I = 0; I < Puffs; ++I) if (Skids.Puff[I].Age > Skids.Puff[Next].Age) Next = I;
-    FPuff& P = Skids.Puff[Next];
+    FPuff& P = Skids.bThick ? Oldest() : Skids.Puff[Skids.NextPuff];
+    Skids.NextPuff = (Skids.NextPuff + 1) % Thin;
     FRandomStream& Dice = Skids.Dice;
     if (Skids.bThick)
     {
@@ -265,7 +280,7 @@ void Blow(const FVector& Ground, const FVector& Speed, float Slip, float Wet)
         P.At = Ground + FVector(Dice.FRandRange(-14.f, 14.f), Dice.FRandRange(-14.f, 14.f), 16.);
         P.V = Speed * Dice.FRandRange(.08f, .26f) + FVector(Dice.FRandRange(-110.f, 110.f), Dice.FRandRange(-110.f, 110.f), Dice.FRandRange(25.f, 90.f)) * Much;
         P.Age = 0.f; P.Life = Dice.FRandRange(2.f, 3.6f) * Much; P.Size = 430.f * Dice.FRandRange(.75f, 1.2f) * Much;
-        P.Thick = FMath::Lerp(.3f, .8f, Slip) * Dice.FRandRange(.8f, 1.1f) * (1.f - .85f * Wet); P.Seed = Dice.FRand();
+        P.Thick = FMath::Lerp(.3f, .8f, Slip) * Dice.FRandRange(.8f, 1.1f) * (1.f - .85f * Wet); P.Seed = Dice.FRandRange(.002f, .998f);
         ++Skids.Blown;
         return;
     }
@@ -273,6 +288,19 @@ void Blow(const FVector& Ground, const FVector& Speed, float Slip, float Wet)
     P.V = Speed * Dice.FRandRange(.16f, .34f) + FVector(Dice.FRandRange(-55.f, 55.f), Dice.FRandRange(-55.f, 55.f), Dice.FRandRange(35.f, 85.f));
     P.Age = 0.f; P.Life = Dice.FRandRange(.8f, 1.5f); P.Size = Dice.FRandRange(150.f, 230.f) * (.6f + .4f * Slip);
     P.Thick = FMath::Lerp(.14f, .36f, Slip) * (1.f - .8f * Wet); P.Seed = Dice.FRand(); P.Turn = Dice.FRandRange(-40.f, 40.f);
+    ++Skids.Blown;
+}
+
+/** The wind behind the car takes the sand along and up. For the material a seed above 1 means sand. */
+void Raise(const FVector& Ground, const FVector& Speed, float Much, float Wet)
+{
+    FPuff& P = Oldest();
+    FRandomStream& Dice = Skids.Dice;
+    const float Share = .5f + .5f * Much;
+    P.At = Ground + FVector(Dice.FRandRange(-16.f, 16.f), Dice.FRandRange(-16.f, 16.f), 10.);
+    P.V = Speed * Dice.FRandRange(.12f, .34f) + FVector(Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(40.f, 150.f)) * Share;
+    P.Age = 0.f; P.Life = Dice.FRandRange(1.8f, 3.4f) * Share; P.Size = 460.f * Dice.FRandRange(.75f, 1.2f) * Share;
+    P.Thick = FMath::Lerp(.16f, .52f, Much) * Dice.FRandRange(.8f, 1.1f) * (1.f - Wet); P.Seed = 1.f + Dice.FRandRange(.002f, .998f);
     ++Skids.Blown;
 }
 
@@ -349,6 +377,45 @@ void Tick(TWeakObjectPtr<UWorld> In)
     Skids.Laid = Skids.Blown = Skids.Frames = 0; Skids.Metres = 0.; Skids.Took = 0;
 }
 
+/** The smoke and the dust move by themselves from now on, until the last of it is gone. */
+void Run(UWorld* World)
+{
+    if (Skids.bRuns || !Skids.Cloud.IsValid()) return;
+    Skids.bRuns = true;
+    World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateStatic(&Tick, TWeakObjectPtr<UWorld>(World)));
+}
+
+/** The switch may have been turned since the last time, and the pictures are to be there while they are seen. */
+void Dress(double Now)
+{
+    if (UInstancedStaticMeshComponent* const Cloud = Skids.Cloud.Get(); Cloud && Skids.Asked != GSmoke)
+    {
+        for (FPuff& P : Skids.Puff) P.Age = 2.f;
+        for (FTransform& At : Skids.At) At.SetScale3D(FVector(.001));
+        Cloud->SetMaterial(0, Skin());
+    }
+    if (!Skids.bThick || Now - Skids.Held <= 6.) return;
+    // They are asked for as if one of them filled the whole puff, and that would leave them coarse.
+    if (UMaterialInterface* const Real = Skids.Cloud.IsValid() ? Skids.Cloud->GetMaterial(0) : nullptr) Real->SetForceMipLevelsToBeResident(false, false, 12.f);
+    Skids.Held = Now;
+}
+
+void Dust(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Speed, float Much, float Dt)
+{
+    UWorld* const World = Car.GetWorld();
+    if (GOn == 0 || GDust == 0 || Dt <= 0.f || !World || !Make(World)) return;
+    const uint64 Began = FPlatformTime::Cycles64();
+    const FPalmCityState& City = PalmCity::Now(World);
+    Dress(World->GetTimeSeconds());
+    if (!Skids.bThick || City.Wet > .35f) return;
+    float& Owes = Skids.Sand.FindOrAdd((uint64(Car.GetUniqueID()) << 2) | uint64(Corner & 3), .7f);
+    Owes += Dt * FMath::Lerp(4.f, 13.f, Much) * (City.Late > .2f ? .5f : 1.f);
+    for (; Owes >= 1.f; Owes -= 1.f) Raise(Ground, Speed, Much, City.Wet);
+    if (Skids.Sand.Num() > 32) Skids.Sand.Reset();
+    Skids.Took += FPlatformTime::Cycles64() - Began;
+    Run(World);
+}
+
 void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes)
 {
     UWorld* const World = Car.GetWorld();
@@ -380,26 +447,13 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
             Lay(Line, Normal);
         }
         Skids.Metres += Went.Size() * .01;
-        if (UInstancedStaticMeshComponent* const Cloud = Skids.Cloud.Get(); Cloud && Skids.Asked != GSmoke)
-        {
-            for (FPuff& P : Skids.Puff) P.Age = 2.f;
-            for (FTransform& At : Skids.At) At.SetScale3D(FVector(.001));
-            Cloud->SetMaterial(0, Skin());
-        }
-        if (Skids.bThick && Now - Skids.Held > 6.)
-        {
-            // Its pictures are asked for as if one of them filled the whole puff, and that would leave them coarse.
-            if (UMaterialInterface* const Real = Skids.Cloud.IsValid() ? Skids.Cloud->GetMaterial(0) : nullptr) Real->SetForceMipLevelsToBeResident(false, false, 12.f);
-            Skids.Held = Now;
-        }
+        Dress(Now);
         const float Heat = Skids.bThick ? Slip * Smokes : Slip;
         Line.Owes += Dt * (Skids.bThick ? FMath::Lerp(5.f, 20.f, Heat) : FMath::Lerp(6.f, 15.f, Heat)) * (City.Late > .2f ? .5f : 1.f);
         for (; Line.Owes >= 1.f; Line.Owes -= 1.f) Blow(Ground, Speed, Heat, City.Wet);
     }
     Skids.Took += FPlatformTime::Cycles64() - Began;
-    if (Skids.bRuns || !Skids.Cloud.IsValid()) return;
-    Skids.bRuns = true;
-    World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateStatic(&Tick, TWeakObjectPtr<UWorld>(World)));
+    Run(World);
 }
 }
 
@@ -413,6 +467,16 @@ void FPalmSkid::Sweep()
     for (const TWeakObjectPtr<UDecalComponent>& Each : PalmSkid::Skids.Marks)
         if (UDecalComponent* const Strip = Each.Get()) Strip->SetVisibility(false);
     PalmSkid::Skids.Lines.Reset();
+}
+
+bool FPalmSkid::IsSand(const APawn& Car, const FVector& Ground)
+{
+    return PalmSkid::GOn != 0 && PalmSkid::GDust != 0 && PalmSkid::Under(Car, Ground) == EPalmGround::Sand;
+}
+
+void FPalmSkid::Dust(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Speed, float Much, float Dt)
+{
+    PalmSkid::Dust(Car, Corner, Ground, Speed, Much, Dt);
 }
 
 void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes)

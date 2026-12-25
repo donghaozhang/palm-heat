@@ -2,6 +2,7 @@
 #include "PalmCarPaint.h"
 #include "PalmCarWreck.h"
 #include "PalmCityState.h"
+#include "PalmCrashFx.h"
 #include "PalmMapBeachLook.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
@@ -132,12 +133,23 @@ constexpr double Cut = 350.;        // cm in a frame: no camera flies that fast,
 const TCHAR* const BodyKeys[] = { TEXT("pack:Sedan"), TEXT("pack:Muscle"), TEXT("pack:Hatchback"), TEXT("pack:Pickup"), TEXT("pack:SUV") };
 const TCHAR* const Models[] = { TEXT("Palmetto"), TEXT("Cabana"), TEXT("Pico"), TEXT("Drover"), TEXT("GladesXL") };      // one that has the body
 const TCHAR* const Dents[] = { TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3") };
+const TCHAR* const Colours[] = { TEXT("Car Paint Color"), TEXT("Band Color") };        // what a blast blackens, and what it dulls: UPalmCrashFx::Char
+const TCHAR* const Dials[] = { TEXT("Car Paint Metallic"), TEXT("Clear Coat Top Roughness"), TEXT("Bottom Roughness_01"), TEXT("Bottom Roughness_02"), TEXT("Final Flake Brightness") };
 
 void CopyDents(const UMaterialInterface* From, UMaterialInstanceDynamic* To)
 {
     if (!From || !To) return;
     for (const TCHAR* const Each : Dents)
         if (FLinearColor Value; From->GetVectorParameterValue(FHashedMaterialParameterInfo(Each), Value)) To->SetVectorParameterValue(Each, Value);
+}
+
+/** From one of our paints to another: the soot that is on it, or that has gone again. */
+void CopySoot(const UMaterialInterface& From, UMaterialInstanceDynamic& To)
+{
+    for (const TCHAR* const Each : Colours)
+        if (FLinearColor Value; From.GetVectorParameterValue(FHashedMaterialParameterInfo(Each), Value)) To.SetVectorParameterValue(Each, Value);
+    for (const TCHAR* const Each : Dials)
+        if (float Value; From.GetScalarParameterValue(FHashedMaterialParameterInfo(Each), Value)) To.SetScalarParameterValue(Each, Value);
 }
 
 bool IsPaint(const UMaterialInterface* Worn)
@@ -385,8 +397,10 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     Undress(One, true);       // they wear the old one
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(*Car);
     if (!Skin.Pieces[0]) return;        // it has been made into something else since
-    One.bTorn = One.bTinted = false;
-    One.bBurnt = HasBurnt(*Skin.Pieces[0]);
+    UPalmCrashFx* const Fx = UPalmCrashFx::In(Car);
+    One.bTinted = false;
+    One.bTorn = UPalmCarWreck::Reshaped(*Car);
+    One.bSooty = One.bBurnt = HasBurnt(*Skin.Pieces[0]);
     One.Hurt = Skin.Hurt;
     One.Wet = Wet;
     One.Dull = Dull;
@@ -400,6 +414,8 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
         if (!Piece) continue;
         UMaterialInterface* From = nullptr;
         UMaterialInstanceDynamic* Mine = nullptr;
+        float Soot = 0.f, Shiny = 0.f;
+        FLinearColor Clean(ForceInit);          // what is under the soot
         for (int32 Slot = 0; Slot < Piece->GetNumMaterials(); ++Slot)
         {
             UMaterialInterface* const Worn = Piece->GetMaterial(Slot);
@@ -411,8 +427,10 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 Mine = UMaterialInstanceDynamic::Create(Paint ? Paint.Get() : Own ? Own->Parent.Get() : Worn, Piece);
                 if (!Mine) continue;
                 if (!Paint && Own) Mine->CopyParameterOverrides(Own);
+                Soot = Fx ? Fx->Soot(Own, Clean, Shiny) : 0.f;
                 if (FLinearColor Tint; Worn->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint))
                 {
+                    if (Soot > 0.f) Tint = Clean;
                     Mine->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);
                     if (Side == 0) Body = Tint;
                     if (Band && Tint.Equals(Body, .01f))        // a door from another car has none
@@ -423,6 +441,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 }
                 if (float Metal; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Metallic")), Metal))
                 {
+                    if (Soot > 0.f) Metal = Shiny;
                     // From the factory every one has the same flakes in its paint. The light colours of the time were plain enamels; silver has them, and whatever is dark.
                     FLinearColor Tint(ForceInit);
                     Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint);
@@ -438,7 +457,8 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 if (float Flakes; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Final Flake Brightness")), Flakes) && Flakes < .01f) Mine->SetScalarParameterValue(TEXT("Final Flake Brightness"), 0.f);
                 float Rough = 0.f;
                 Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough);
-                Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.bBurnt ? Rough : One.Gloss + Dull);
+                Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.bBurnt && Soot <= 0.f ? Rough : One.Gloss + Dull);
+                Mine->SetScalarParameterValue(TEXT("Seam Dark"), One.bTorn ? 0.f : 1.f);
                 Mine->SetScalarParameterValue(TEXT("Orange Peel Strength"), .4f);      // more of it breaks up what the picture mirrors with a quarter of its dots
                 CopyDents(Own, Mine);
                 const FVector At = Side == 0 ? FVector::ZeroVector : Side == 1 ? Skin.Row->LeftHinge : Skin.Row->RightHinge;
@@ -454,33 +474,37 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
             if (Piece->OverrideMaterials.Num() <= Slot) Piece->OverrideMaterials.SetNumZeroed(Slot + 1);
             Piece->OverrideMaterials[Slot] = Mine;
         }
+        if (Soot > 0.f) { Fx->Char(*Car, *Piece, Soot); One.bSooty = true; }
         if (Mine && !PutOn(*Piece)) ++Waiting;
     }
+    if (!One.bTorn) return;
+    // A wreck shows pieces of its body on their own.
+    TInlineComponentArray<UStaticMeshComponent*> All(Car);
+    for (UStaticMeshComponent* const Each : All)
+        for (int32 Slot = 0; Slot < Each->GetNumMaterials(); ++Slot)
+            if (const FCoat* const Coat = One.Coats.FindByPredicate([Worn = Each->GetMaterial(Slot)](const FCoat& Old) { return Worn && Old.Before.Get() == Worn; })) Each->SetMaterial(Slot, Coat->Mine.Get());
 }
 
 void UPalmCarBody::Strip(FOne& One)
 {
     using namespace PalmCarSkin;
+    APalmVehicle* const Car = One.Car.Get();
+    UPalmCrashFx* const Fx = UPalmCrashFx::In(Car);
     for (FCoat& Coat : One.Coats)
     {
         UStaticMeshComponent* const Piece = Coat.Piece.Get();
         UMaterialInstanceDynamic* const Mine = Coat.Mine.Get();
         UMaterialInterface* Before = Coat.Before.Get();
-        if (!Piece || !Mine || !Before || Piece->GetMaterial(Coat.Slot) != Mine) continue;
+        if (!Car || !Piece || !Mine || !Before || Piece->GetMaterial(Coat.Slot) != Mine) continue;
         if (One.Hurt > 0.f && !Before->IsA<UMaterialInstanceDynamic>()) Before = UMaterialInstanceDynamic::Create(Before, Piece);
-        if (UMaterialInstanceDynamic* const Own = Cast<UMaterialInstanceDynamic>(Before))
-        {
-            CopyDents(Mine, Own);
-            if (One.bBurnt)
-            {
-                if (FLinearColor Tint; Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint)) Own->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);
-                if (float Rough; Mine->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough)) Own->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), Rough);
-            }
-        }
+        CopyDents(Mine, Cast<UMaterialInstanceDynamic>(Before));
         // A wreck shows pieces of its body on their own.
-        TInlineComponentArray<UStaticMeshComponent*> All(Piece->GetOwner());
+        TInlineComponentArray<UStaticMeshComponent*> All(Car);
         for (UStaticMeshComponent* const Each : All)
             for (int32 Slot = 0; Slot < Each->GetNumMaterials(); ++Slot) if (Each->GetMaterial(Slot) == Mine) Each->SetMaterial(Slot, Before);
+        FLinearColor Clean(ForceInit);
+        float Shiny = 0.f;
+        if (const float Soot = Fx ? Fx->Soot(Mine, Clean, Shiny) : 0.f; Soot > 0.f) Fx->Char(*Car, *Piece, Soot);
     }
     One.Coats.Reset();
     One.bCoated = false;
@@ -577,7 +601,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
     if (!Skin.Pieces[0]) return;
     const bool bTorn = UPalmCarWreck::Reshaped(*Car);
     if (bTorn && (One.Dressed || One.Parts[3].IsValid() || One.Sign.IsValid())) Undress(One, true);
-    if (bTorn != One.bTorn && One.bCoated)
+    if (bTorn != One.bTorn)
     {
         One.bTorn = bTorn;
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetScalarParameterValue(TEXT("Seam Dark"), bTorn ? 0.f : 1.f);
@@ -592,7 +616,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Wear"), Wear);
         if (One.Sign.IsValid()) One.Sign->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, 0.f, Wet, 0.f));
     }
-    if (One.Dull != Dull && One.bCoated && !One.bBurnt && Skin.Hurt == One.Hurt)      // with a new wound it may have been burnt black a moment ago, and has to stay dull
+    if (One.Dull != Dull && One.bCoated && !One.bSooty && Skin.Hurt == One.Hurt)      // with a new wound it may have got its soot a moment ago, and has to stay dull
     {
         One.Dull = Dull;
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.Gloss + Dull);
@@ -600,10 +624,15 @@ void UPalmCarBody::Look(FOne& One, float Wet)
     }
     if (Skin.Hurt != One.Hurt)
     {
+        const UPalmCrashFx* const Fx = UPalmCrashFx::In(Car);
+        const UMaterialInterface* const Skinned = PaintOn(*Skin.Pieces[0], Paint);
+        FLinearColor Clean(ForceInit);
+        float Shiny = 0.f;
         One.Hurt = Skin.Hurt;
         One.bBurnt = HasBurnt(*Skin.Pieces[0]);
+        One.bSooty = One.bBurnt || (Fx && Fx->Soot(Skinned, Clean, Shiny) > 0.f);
         if (One.bBurnt) Undress(One, true);
-        CopyDents(PaintOn(*Skin.Pieces[0], Paint), One.Sign.Get());
+        CopyDents(Skinned, One.Sign.Get());
         for (const auto& Plate : One.Plates) if (Plate.IsValid()) Plate->SetEvaluateWorldPositionOffset(Skin.bDented);
         for (int32 Which = 0; Which < 4; ++Which)
         {
@@ -616,14 +645,15 @@ void UPalmCarBody::Look(FOne& One, float Wet)
                 if (!Worn || !(IsPaint(Worn) || (Paint && Worn->GetMaterial() == Paint))) continue;
                 CopyDents(Worn, One.Small[Which].Get());
                 UMaterialInstanceDynamic* const Plain = Which % 3 == 0 ? One.Plain[Which / 3].Get() : nullptr;
-                if (Plain) CopyDents(Worn, Plain); else Part->SetMaterial(1, Worn);      // it may have got one of its own with this dent
+                if (Plain) { CopyDents(Worn, Plain); CopySoot(*Worn, *Plain); }
+                else Part->SetMaterial(1, Worn);        // it may have got one of its own with this dent
                 break;
             }
             Part->SetEvaluateWorldPositionOffset(Skin.bDented);
         }
     }
     // The look of the clock has a violet of its own for his car, and it knows it by the paint that is under this one.
-    if (One.bOwn && One.bCoated && !One.bTinted && (FPalmBeachLook::IsReferenceDay(GetWorld()) || FPalmBeachLook::IsReferenceNight(GetWorld())))
+    if (One.bOwn && One.bCoated && !One.bTinted && !One.bSooty && (FPalmBeachLook::IsReferenceDay(GetWorld()) || FPalmBeachLook::IsReferenceNight(GetWorld())))
     {
         One.bTinted = true;
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetVectorParameterValue(TEXT("Car Paint Color"), FLinearColor(.068f, .027f, .146f, 0.f));

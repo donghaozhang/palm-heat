@@ -7,6 +7,7 @@
 #include "PalmStreetStrings.generated.h"
 
 class AActor;
+class APlayerCameraManager;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -15,8 +16,9 @@ class UStaticMesh;
 
 // What hangs over the streets behind the hotels, so that no two blocks look alike: bulbs in a zigzag, red and gold lanterns, coloured pennants, or neon arches
 // with a light that runs down the street. The blocks are the lanes of the table PalmMapBeach_Dress.inl; without rows nothing is done.
-// Every span is one copy of a mesh made here, so a whole street is a handful of parts. Three more meshes of each kind are for further away, where wires, bulbs and
-// tubes are thinner than a dot of the picture. palm.Strings 0 takes all of it away, and palm.Strings.Far 0 only what is for further away.
+// Every span is one copy of a mesh made here, so a whole street is a handful of parts. More meshes of each kind are for further away, where wires, bulbs and tubes
+// are thinner than a dot of the picture; a long lens brings the finer ones back. palm.Strings 0 takes all of it away, palm.Strings.Far 0 only what is for further
+// away, and palm.Strings.Near 0 the lens and the bulbs of glass.
 UCLASS()
 class GULFPROTOTYPE_API UPalmStreetStrings : public UTickableWorldSubsystem
 {
@@ -45,6 +47,8 @@ private:
     void Hang();
     void AfterCamera(UWorld* World, ELevelTick TickType, float DeltaSeconds);
     void Look(const FVector& Eye);
+    float Finer(const APlayerCameraManager& Camera) const;
+    void Regauge();             // from where to where each part is drawn, after the lens or palm.Strings.Far has changed
     void Shine(double Now);
     void Lights(float DeltaSeconds, double Now);
 
@@ -65,5 +69,8 @@ private:
     EStage Stage = EStage::Waits;
     double Began = -1., ShineAt = 0., ChooseAt = 0., Seconds = 0.;
     int32 Next = 0, Refused = 0;
+    float Fine = 0.f;           // how much finer the lens shows them than the one they were made for, in half doublings
+    int32 Zoom = 0;             // and what they are drawn for
     bool bOld = false;          // palm.Strings.Far is 0
+    bool bNear = false;         // palm.Strings.Near is 1
 };

@@ -51,7 +51,7 @@ private:
         TWeakObjectPtr<APalmVehicle> Car;
         TArray<FCoat, TInlineAllocator<4>> Coats;
         int32 Kind = 0;
-        float Seed = 0.f, Dust = 0.f, Sun = 0.f, Gloss = .06f, Wet = -1.f, Hurt = 0.f;
+        float Seed = 0.f, Dust = 0.f, Sun = 0.f, Gloss = .06f, Dull = 0.f, Wet = -1.f, Hurt = 0.f;
         bool bOwn = false, bCoated = false, bTorn = false, bBurnt = false, bTinted = false;
         // The small parts, while it is near: those of the body and of the two doors. The last is its kit, which is seen from further off.
         TWeakObjectPtr<UStaticMeshComponent> Parts[4];
@@ -100,6 +100,7 @@ private:
     FPalmBlack Black;
     double NextLook = 0., NextCount = 0.;
     FVector Eye = FVector::ZeroVector;
+    float Dull = 0.f;       // what the night takes from the lacquer
     int32 Met = 0, Turn = 0, Waiting = 0, Said = 0, Most = 0, Signed = 0;
     bool bBegun = false, bCoats = false, bTold = false;
 };

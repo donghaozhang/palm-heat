@@ -55,5 +55,6 @@ private:
     double SquealAt = 0.;
     bool bOn = false, bLocked = false;
     FPassing Others[6];
+    float Rushes = 0.f;                                                     // water under tyres that slide, or a pool under them: 0 to 1
     float NextChoice = 0.f, Wet = 0.f;                                      // how wet the road is, for the tyres
 };

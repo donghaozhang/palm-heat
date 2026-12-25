@@ -369,6 +369,7 @@ private:
     void Measure(FMan& Man);
     void Repace(FMan& Man);
     bool HasUmbrella(const FMan& Man) const { return int32(Man.Hash % 10) < Umbrellas; }
+    static bool HasBag(const FMan& Man);        // or a radio, by its handle
     void Mend();
     void Alone(double Now);
     void Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now);

@@ -173,6 +173,7 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
     W.GroundZ = float(GroundZ);
     // Seen from low down and close by, the mirror image of this lamp on a wet road was one white ball, fifty times as bright as a wall. There the streaks draw it (PalmWetGlow.cpp) and the lamp
     // itself hardly shows; from farther off or higher up it is this that makes the road red and blue. Of two pictures in the window the one that needs it least decides.
+    const double AwayWas = W.Away;
     W.Away = ThrowFrom;
     float Mirrors = .6f;
     PalmViews::FPicture Seen[2];
@@ -182,6 +183,7 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
         W.Away = FMath::Min(W.Away, Away);
         if (((V.GetActorLocation() - Seen[I].At) | Seen[I].Ahead) > 0.) Mirrors = FMath::Min(Mirrors, Away < 1500. && Seen[I].At.Z - GroundZ < 120. ? .04f : Away < 800. ? .15f : .6f);
     }
+    const bool bCut = FMath::Abs(W.Away - AwayWas) > 400.;         // from another place all at once: nobody sees what changes in this frame
     const bool bNear = bShines && Dusk > 0.f && WashNearer(W) < (PalmCity::Now(World).Late > .2f ? 2 : ThrowMost);
     W.Share = FMath::FInterpConstantTo(W.Share, bNear ? float(1. - FMath::SmoothStep(ThrowFull, ThrowFrom, W.Away)) : 0.f, World ? World->GetDeltaSeconds() : 0.f, 3.f);
     const bool bOn = W.Share > .01f;
@@ -197,7 +199,7 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
         // While it shines the lamp goes from one side of the car to the other, as the mirror in such a bar throws it, so the light wanders over a face and over the wet road.
         const double Way = UE_DOUBLE_TWO_PI * (Turns - .5 * K);
         const float Swell = Beat(Turns, K);
-        if ((Swell <= 0.f || W.Share < .15f) && FMath::Abs(Lamp->SpecularScale - Mirrors) > .01f) Lamp->SetSpecularScale(Mirrors);     // makes the lamp anew, so in the dark between two flashes
+        if ((bCut || Swell <= 0.f || W.Share < .15f) && FMath::Abs(Lamp->SpecularScale - Mirrors) > .01f) Lamp->SetSpecularScale(Mirrors);     // makes the lamp anew, so in the dark between two flashes
         Lamp->SetIntensity(ThrowLux * ThrowShares[K] * Gain * W.Share * Swell);      // at nothing the renderer leaves it out
         if (Swell > 0.f) Lamp->SetRelativeLocation(Lens[K] + Along * (70. * FMath::Cos(Way)) + FVector(0., 0., 70.));
         W.Flash[K] = Swell * W.Share * Gain;

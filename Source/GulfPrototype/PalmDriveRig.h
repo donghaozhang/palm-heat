@@ -70,6 +70,10 @@ struct FShape
     float Give = 3.2f, GiveMost = .85f;                 // lengthways: how stiff the boom is (1/s), and how far it gives
     float Lean = .24f, LeanMost = 3.f;                  // degrees for each m/s2 sideways
     float BackRoom = 1.2f, BackHigh = .7f, BackWide = 6.f;  // what it adds while the car reverses: the ground behind its tail comes into the picture
+    // palm.ChaseCam: the lens has a weight of its own. 0: all of it as it was without.
+    float Weight = 0.f;
+    float Runs = .3f, RunsBack = 2.1f, RunsUp = 1.5f;    // metres for each m/s2 lengthways; how far it falls behind at most, how far it runs up
+    float Swings = .74f;                                // 1 comes round behind the car without passing by, below that it swings a little
 };
 
 /** What the car does in this frame. */
@@ -103,9 +107,34 @@ struct FGears
     }
 };
 
+/** A blow. The car stops dead and the lens, which has a weight, runs on towards it, stands there for a moment and goes back without haste. */
+struct FBlow
+{
+    static constexpr float In = .13f, Holds = .46f, Out = 1.25f, Jolt = .15f;
+    float Since = 100.f, Hard = 0.f, From = 0.f, Side = 0.f;
+
+    /** InHard: 0 to 1. InSide: 1 where the blow comes from the right. */
+    void Hit(float InHard, float InSide)
+    {
+        if (InHard < .02f || (Since < .5f && InHard <= Hard)) return;
+        From = Near();          // from where the last one has left it
+        Hard = InHard; Side = InSide; Since = 0.f;
+    }
+    void Move(float Dt) { Since += Dt; }
+    /** 0 where it would like to be, 1 all the way up. */
+    float Near() const
+    {
+        if (Since < In) { const float T = 1.f - Since / In; return FMath::Lerp(From, Hard, 1.f - T * T * T); }
+        return Hard * (1.f - Smoother((Since - In - Holds) / Out));
+    }
+    /** One nod, down and up again, and it is over. */
+    float Nods() const { return Since < Jolt ? Hard * FMath::Sin(Since / Jolt * 3.14159f) : 0.f; }
+};
+
 struct FRig
 {
-    FSpring Turn, Rush, Along, Back, Bends, Look, Punch, Nod, Lean;
+    FSpring Turn, Rush, Along, Back, Bends, Look, Punch, Nod, Lean, Used;
+    FBlow Blow;
     float Yaw = 0.f;            // of the boom
 
     // What comes out.
@@ -133,7 +162,7 @@ struct FRig
         // 95 degrees a second at most: a car spun by its handbrake turns faster, and a street that flies by like that makes people sick.
         const float Off = FMath::Clamp(FMath::FindDeltaAngleDegrees(C.Heading + C.Slip * Slides, Yaw), -Most, Most);
         Turn.X = Off;
-        Yaw = FMath::UnwindDegrees(Yaw + Turn.To(0.f, 2.f / Late, Dt) - Off);
+        Yaw = FMath::UnwindDegrees(Yaw + Turn.To(0.f, 2.f / Late, Dt, A.Weight > 0.f ? A.Swings : 1.f) - Off);
 
         // The bend: the lens turns into it, so the inside comes into the picture and the car moves over to the outside. Only as far as the bend has
         // gone on: in a swerve from lane to lane it would swing half as far again as the car does. Out of the bend it is let go at once.
@@ -141,7 +170,24 @@ struct FRig
         Bends.To(Asks, 2.6f, Dt);
         const float Bend = Asks * Bends.X > 0.f ? FMath::Sign(Asks) * FMath::Min(FMath::Abs(Asks), FMath::Abs(Bends.X)) : 0.f;
         const float Nose = FMath::Clamp(FMath::FindDeltaAngleDegrees(Yaw, C.Heading), -30.f, 30.f) * Between(1.f, 6.f, C.Speed);
-        Look.To(Soft(.3f * Nose + Bend * A.LeadTime, A.LeadMost), 7.f, Dt);
+        // With a weight it is the eye that goes first: it turns into the bend with the wheel, while the boom has not begun to come round.
+        const float Early = A.Weight > 0.f ? Soft(.2f * C.SteerRate * Between(2.5f, 9.f, C.Forward), 9.f) : 0.f;
+        Look.To(Soft(.3f * Nose + Bend * A.LeadTime + Early, A.LeadMost), A.Weight > 0.f ? 6.f : 7.f, Dt);
+        Back.To(Between(.7f, 2.4f, -C.Forward), 2.6f, Dt);
+        if (A.Weight > 0.f)
+        {
+            // The pull of the car is felt in full, and nobody can overlook it: it is gone before the lens has begun to run, and under the brakes the lens is nearly at its bumper.
+            // As the pull goes on the lens gets used to it and catches up.
+            const float Pulls = FMath::Clamp(C.LongAccel, -13.f, 9.f) * (1.f - Back.X), Much = A.Weight * Feel;
+            Used.To(FMath::Max(0.f, Pulls), 1.5f, Dt);
+            const float Felt = Pulls > 0.f ? Pulls - .55f * FMath::Min(Pulls, Used.X) : Pulls;
+            Along.To(Soft(Felt * A.Runs, Pulls > 0.f ? A.RunsBack : A.RunsUp) * Much, A.Give, Dt, .72f);
+            Punch.To(FMath::Clamp(C.LongAccel * (Pulls > 0.f ? .85f : .95f), -7.5f, 6.f) * Much, 4.2f, Dt);
+            Nod.To(FMath::Clamp(C.LongAccel * .3f, -2.6f, 1.6f) * Much, 6.f, Dt, .7f);
+            Lean.To(FMath::Clamp(C.SideAccel * A.Lean, -A.LeanMost, A.LeanMost) * Feel, 4.4f, Dt, .8f);
+            Blow.Move(Dt);
+            return Put(A);
+        }
 
         // Lengthways it hangs on a spring: the car leaps away from it and it runs up when the brakes bite.
         const float Give = A.Give * A.Give;
@@ -149,8 +195,6 @@ struct FRig
         Punch.To(FMath::Clamp(C.LongAccel * .3f, -2.4f, 2.f) * Feel, 5.f, Dt);
         Nod.To(FMath::Clamp(C.LongAccel * .11f, -1.3f, .8f) * Feel, 6.f, Dt, .75f);
         Lean.To(FMath::Clamp(C.SideAccel * A.Lean, -A.LeanMost, A.LeanMost) * Feel, 5.f, Dt);
-
-        Back.To(Between(.7f, 2.4f, -C.Forward), 2.6f, Dt);
         Put(A);
     }
 
@@ -168,6 +212,11 @@ private:
         High = FMath::Lerp(A.HighRest, A.HighFast, Smooth(.05f, .65f, R)) + A.BackHigh * Back.X;
         Fov = FMath::Lerp(A.FovRest, A.FovFast, R) + Punch.X + A.BackWide * Back.X;
         Horizon = FMath::Lerp(A.HorizonRest, A.HorizonFast, R) - .12f * Back.X;
+        if (A.Weight > 0.f)         // left behind it sinks to the road, and under the brakes it looks down on the boot
+        {
+            High += Along.X > 0.f ? -.16f * Along.X : -.1f * Along.X;
+            if (const float Near = Blow.Near(); Near > 0.f) { Fov -= 8.f * Near; High -= .2f * Near; }
+        }
     }
 };
 

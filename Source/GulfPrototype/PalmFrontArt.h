@@ -33,7 +33,7 @@ FVector2f Glow(EGlow Which);
 /** Where on that picture a name or a square sign is, its upper left and its lower right corner. The first square has rooms to let, the others hang in the windows of shops. */
 void Board(int32 Name, FVector2f& A, FVector2f& B);
 void Square(int32 Which, FVector2f& A, FVector2f& B);
-/** What the sign says is what one sees behind the glass. */
+/** What the sign says is what one sees behind the glass: one of the furnished rooms, see PalmFrontRooms, of which there are more than painted ones. */
 int32 RoomOf(int32 Name);
 /** What has to be drawn first, as letters are nothing a program can paint by itself. The first Names of them are the boards. */
 TConstArrayView<const TCHAR*> Words();

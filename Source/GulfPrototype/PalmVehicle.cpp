@@ -443,6 +443,7 @@ void APalmVehicle::SetDoorOpening(float Side, float Fraction)
 {
     if (auto* Door = Side < 0.f ? LeftDoor.Get() : RightDoor.Get())
         Door->SetRelativeRotation(FRotator(0, 180.f - Side * 66.f * FMath::Clamp(Fraction, 0.f, 1.f), 0));
+    FPalmRide::Door(*this, Side, Fraction);
 }
 
 void APalmVehicle::SpawnFleet(UWorld* World)

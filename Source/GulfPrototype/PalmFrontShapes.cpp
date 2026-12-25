@@ -97,7 +97,8 @@ struct FMason
     }
     void Board(double At, double Up, double HalfWide, double HalfHigh, double O0, double O1, int32 Name, EPalmInk Ink, bool bBack) const
     {
-        const FVector2f A(.002f, (Name * 128 + 1.5f) / PalmFrontArt::BoardHigh), B(.998f, (Name * 128 + 126.5f) / PalmFrontArt::BoardHigh);
+        FVector2f A, B;
+        PalmFrontArt::Board(Name, A, B);
         Bar(At - HalfWide - 2.5, At + HalfWide + 2.5, Up - HalfHigh - 2.5, Up + HalfHigh + 2.5, O0, O1, Ink, 1.6);
         const double Front = O1 + .2, Back = O0 - .2;
         M.Quad(FVector(At - HalfWide, Up + HalfHigh, Front), FVector(At + HalfWide, Up + HalfHigh, Front), FVector(At + HalfWide, Up - HalfHigh, Front), FVector(At - HalfWide, Up - HalfHigh, Front), A, B, FPalmModel::Lamp);
@@ -106,7 +107,8 @@ struct FMason
     // A square light box that is read by whoever comes along the wall.
     void Blade(double At, double Up, double O0, double O1, double HalfHigh, int32 Which, EPalmInk Ink) const
     {
-        const FVector2f A((512 + Which * 256 + 1.5f) / PalmFrontArt::BoardWide, (PalmFrontArt::Names * 128 + 1.5f) / PalmFrontArt::BoardHigh), B((768 + Which * 256 - 1.5f) / PalmFrontArt::BoardWide, 1.f - 1.5f / PalmFrontArt::BoardHigh);
+        FVector2f A, B;
+        PalmFrontArt::Square(Which, A, B);
         constexpr double Half = 5.;
         const double U0 = Up - HalfHigh, U1 = Up + HalfHigh;
         M.Quad(FVector(At - Half, U1, O0), FVector(At - Half, U1, O1), FVector(At - Half, U0, O1), FVector(At - Half, U0, O0), A, B, FPalmModel::Lamp);
@@ -366,8 +368,8 @@ void Storey(const FWall& Wall, FMade& Made)
             Far.Slab(A, B, Top - Cornice - 6., Top - Cornice, 0., Front + 4., Look.Frame, 1.5, Below | ToLeft | ToRight);
         }
 
-    const int32 Mood = int32(Wall.Seed / 11u % 100u), FirstName = Wall.Name;
-    int32 Signs = 0;
+    const int32 Mood = int32(Wall.Seed / 11u % 100u);
+    int32 Signs = 0, Before = INDEX_NONE;       // Before: the room behind the last window of a flat
     for (const FOpen& Open : Opens)
     {
         const EHole Kind = Open.Is.Kind;
@@ -399,9 +401,7 @@ void Storey(const FWall& Wall, FMade& Made)
         {
             ++Made.Windows;
             const bool bTrade = Wall.bBusy ? Roll < .74f : Roll < .42f, bShut = Roll > .90f, bPierced = !bTrade && !bShut && Roll > .80f;
-            const int32 Name = (FirstName + Signs * 5) % PalmFrontArt::Names;
-            // What the sign says is what one sees behind the glass.
-            const int32 RoomOf[PalmFrontArt::Names] = {1, 1, 6, 0, 8, 7, 9, 8, 8, 11, 7, 1, 10, 7};
+            const int32 Name = Open.Is.Name;
             if (bShut)
             {
                 const EPalmSkin Steel = Dice.FRand() < .5f ? EPalmSkin::Shutter : Dice.FRand() < .5f ? EPalmSkin::GreenShutter : EPalmSkin::CoralShutter;
@@ -414,7 +414,7 @@ void Storey(const FWall& Wall, FMade& Made)
             else
             {
                 Casement(X0, X1, Y0, Y1, Roll < .3f ? 2 : 1, Y0 + (Y1 - Y0) * .77, 6.);
-                const int32 Room = bPierced ? Mood % 2 : bTrade ? RoomOf[Name] : Dice.RandRange(0, 5);
+                const int32 Room = bPierced ? Mood % 2 : bTrade ? PalmFrontArt::RoomOf(Name) : Dice.RandRange(0, 5);
                 const float Veil = bPierced || bTrade ? 0.f : Roll < .62f ? Dice.RandRange(1, 6) + Dice.FRandRange(.14f, .30f) : Dice.RandRange(7, 8) + Dice.FRandRange(.3f, .8f);
                 Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, bTrade || Room != 5, Room != 5 && Dice.FRand() < .55f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil});
                 if (bPierced) Far.Face(FVector(X0, Y1, 16.), Right, Down, Wide, Y1 - Y0, EPalmSkin::Screen, 0., 0., FPalmModel::Cut);
@@ -423,7 +423,8 @@ void Storey(const FWall& Wall, FMade& Made)
                 {
                     // The word every shop has in its window.
                     const double R = Dice.FRand() < .5f ? X0 + 40. : X1 - 40.;
-                    const FVector2f A(769.5f / PalmFrontArt::BoardWide, (PalmFrontArt::Names * 128 + 1.5f) / PalmFrontArt::BoardHigh), B(1.f - 1.5f / PalmFrontArt::BoardWide, 1.f - 1.5f / PalmFrontArt::BoardHigh);
+                    FVector2f A, B;
+                    PalmFrontArt::Square(Room == 6 && Name % 2 == 0 ? 2 : Room == 7 && Name % 2 ? 3 : Name % 3 == 0 ? 1 : Name % 3 == 1 ? 4 : 5, A, B);
                     const double U = Y0 + 118.;
                     Near.Bar(R - 23., R + 23., U - 23., U + 23., 7., 11.6, EPalmInk::Black, .8);
                     Near.M.Quad(FVector(R - 22., U + 22., 11.8), FVector(R + 22., U + 22., 11.8), FVector(R + 22., U - 22., 11.8), FVector(R - 22., U - 22., 11.8), A, B, FPalmModel::Lamp);
@@ -535,7 +536,9 @@ void Storey(const FWall& Wall, FMade& Made)
             ++Made.Windows;
             const bool bSlit = Kind == EHole::Slit;
             Casement(X0, X1, Y0, Y1, bSlit ? 0 : Roll < .5f ? 1 : 2, Y0 + (Y1 - Y0) * (bSlit ? .5 : .58), 4.6);
-            const int32 Room = bSlit ? (Roll < .5f ? 4 : 5) : Roll < .30f ? 2 : Roll < .48f ? 3 : Roll < .70f ? 4 : 5;
+            int32 Room = bSlit ? (Roll < .5f ? 4 : 5) : Roll < .30f ? 2 : Roll < .48f ? 3 : Roll < .70f ? 4 : 5;
+            if (Room == Before && Room != 5) Room = Room == 4 ? 2 : Room + 1;
+            Before = Room;
             const float What = Dice.FRand(), Veil = !bSlit && What < .45f ? Dice.RandRange(1, 6) + Dice.FRandRange(.16f, .34f) : What < .85f ? Dice.RandRange(7, 8) + Dice.FRandRange(.25f, .85f) : 0.f;
             Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, Room != 5, !bSlit && Room != 5 && Dice.FRand() < .35f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil});
             if (Wall.bVeils) Drape(Far, X0 + 4., X1 - 4., Y0 + 4., Y1 - 4., Veil);

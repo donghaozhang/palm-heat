@@ -72,5 +72,5 @@ private:
     int32 Grain = 0;                            // which of the shapes falls now
     bool bSoft = false;
     bool bStreets = false;                      // the streets have their own water: no puddles strewn on them, and smaller rings
-    float FarShare = 1.f;
+    float FarShare = 1.f, LensShown = 1.f;
 };

@@ -1332,7 +1332,15 @@ bool FPalmPoliceNear::ClipNext(APalmVehicle& V, FVector& Next)
     const double HimAlong = FVector2D::DotProduct(FVector2D(Him.X - L.A.X, Him.Y - L.A.Y), L.Dir);
     const double Ahead = HimAlong - Along;
     if (Ahead <= 0.) { Next = Here; return true; }
-    Next = ClipPolice::LanePoint(I, Along + FMath::Min(Ahead, 1500.), 0., Here.Z);
+    // The truck rolls along behind him in the middle of the lane. While the patrol car wants past the two of them it keeps to the kerb: otherwise that one gets by only where nobody comes the other way.
+    double Keeps = 0.;
+    if (const APalmVehicle* const By = Swat(V) ? FPalmPoliceCrew::Passer() : nullptr)
+    {
+        double Left = 0., Right = 0.;
+        const double Behind = FVector2D::DotProduct(FVector2D(Here - By->GetActorLocation()), L.Dir);
+        if (Behind > -700. && Behind < 6000. && ClipPolice::Room(ClipPolice::LanePoint(I, Along, 0., Here.Z), FVector(L.Dir, 0.), V.Hull->GetUnscaledBoxExtent().Y, Left, Right)) Keeps = FMath::Clamp(Right, 0., 115.);
+    }
+    Next = ClipPolice::LanePoint(I, Along + FMath::Min(Ahead, Keeps > 0. ? 1000. : 1500.), Keeps, Here.Z);
     return true;
 }
 

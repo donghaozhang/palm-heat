@@ -61,7 +61,7 @@ struct FShape
     float LeadTime = .5f, LeadMost = 14.f;              // seconds of the bend the lens looks ahead; how far it may turn from the car
     float Give = 3.2f, GiveMost = .85f;                 // lengthways: how stiff the boom is (1/s), and how far it gives
     float Lean = .24f, LeanMost = 3.f;                  // degrees for each m/s2 sideways
-    float BackRoom = 1.1f, BackHigh = .5f;              // what it adds while the car reverses
+    float BackRoom = 1.2f, BackHigh = .7f, BackWide = 6.f;  // what it adds while the car reverses: the ground behind its tail comes into the picture
 };
 
 /** What the car does in this frame. */
@@ -121,8 +121,8 @@ struct FRig
         // until the spin is nearly over. Rolling backwards is no slide.
         const float Aside = FMath::Abs(C.Slip);
         const float Slides = FMath::Lerp(A.Follow, .92f, Smooth(15.f, 50.f, Aside)) * Between(2.f, 8.f, C.Speed) * (1.f - Smooth(100.f, 145.f, Aside));
-        const float Late = FMath::Lerp(A.TurnRest, A.TurnFast, Between(0.f, 22.f, C.Speed)), Most = 150.f * Late;
-        // 150 degrees a second at most, or a spin makes people sick.
+        const float Late = FMath::Lerp(A.TurnRest, A.TurnFast, Between(0.f, 22.f, C.Speed)), Most = 95.f * Late;
+        // 95 degrees a second at most: a car spun by its handbrake turns faster, and a street that flies by like that makes people sick.
         const float Off = FMath::Clamp(FMath::FindDeltaAngleDegrees(C.Heading + C.Slip * Slides, Yaw), -Most, Most);
         Turn.X = Off;
         Yaw = FMath::UnwindDegrees(Yaw + Turn.To(0.f, 2.f / Late, Dt) - Off);
@@ -158,8 +158,8 @@ private:
         const float R = FMath::Clamp(Rush.X, 0.f, 1.1f);
         Dist = FMath::Lerp(A.DistRest, A.DistFast, R) + Along.X + A.BackRoom * Back.X;
         High = FMath::Lerp(A.HighRest, A.HighFast, Smooth(.05f, .65f, R)) + A.BackHigh * Back.X;
-        Fov = FMath::Lerp(A.FovRest, A.FovFast, R) + Punch.X;
-        Horizon = FMath::Lerp(A.HorizonRest, A.HorizonFast, R) - .08f * Back.X;
+        Fov = FMath::Lerp(A.FovRest, A.FovFast, R) + Punch.X + A.BackWide * Back.X;
+        Horizon = FMath::Lerp(A.HorizonRest, A.HorizonFast, R) - .12f * Back.X;
     }
 };
 

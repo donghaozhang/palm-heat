@@ -28,6 +28,7 @@ TAutoConsoleVariable<int32> CVarPalmGazeHead(TEXT("palm.Gaze.Head"), 1, TEXT("1 
 
 // As if through the player's lens: a long one brings somebody nearer.
 constexpr float PalmGazeIn = 900.f, PalmGazeOut = 1080.f;
+constexpr float PalmGazeHears = 380.f;              // so far away who speaks is looked at
 constexpr float PalmGazeAside = .50f, PalmGazeUp = .30f, PalmGazeDown = .40f;       // as far as an eye turns with ease, radians
 
 UPalmMotionAnimInstance* PalmGazeBody(const ACharacter& Who) { return Who.GetMesh() ? Cast<UPalmMotionAnimInstance>(Who.GetMesh()->GetAnimInstance()) : nullptr; }
@@ -79,6 +80,9 @@ void UPalmGaze::Say(ACharacter* Who, float Seconds)
     Us->Says.RemoveAllSwap([Who, Now](const FSays& Each) { return Now > Each.Until || Each.Who == Who || !Each.Who.IsValid(); });
     Us->Says.Add({Who, Now + Seconds});
     ++Us->Said;
+    for (FEyes& Each : Us->Near)        // who stands with him looks up
+        if (const ACharacter* const Other = Each.Who.Get(); Other && Other != Who && FVector::DistSquared(Other->GetActorLocation(), Who->GetActorLocation()) < FMath::Square(PalmGazeHears))
+            Each.Until = FMath::Min(Each.Until, Now + FMath::FRandRange(.12f, .45f));
 }
 
 /** Takes somebody up. False when he is no figure of ours. */
@@ -192,6 +196,17 @@ void UPalmGaze::Think(FEyes& Each, double Now)
         Take(EAt::Talk, Other, FVector::ZeroVector, FMath::Min(float(Pair.Until - Now), FMath::FRandRange(1.6f, 3.4f)));
         return;
     }
+    // Somebody speaks beside him: he looks at him, not all the time. Who speaks himself looks at the nearest one before him.
+    const ACharacter* Speaks = nullptr;
+    bool bHe = false;
+    for (const FSays& Line : Says)
+    {
+        const ACharacter* const Other = Now < Line.Until ? Line.Who.Get() : nullptr;
+        if (Other == Who) bHe = true;
+        else if (Other && FVector::DistSquared(Other->GetActorLocation(), Who->GetActorLocation()) < FMath::Square(PalmGazeHears) && AsideOf(Other->GetActorLocation()) < 88.f) Speaks = Other;
+    }
+    if (Speaks && !bHe && (Was != EAt::Talk || FMath::FRand() < .4f)) { Take(EAt::Talk, Speaks, FVector::ZeroVector, FMath::FRandRange(1.1f, 2.6f)); return; }
+    if (bHe && Was != EAt::Somebody) Each.NextFolk = FMath::Min(Each.NextFolk, Now);
     if (Now - BangAt < 1.6 && Each.Heard != BangAt && Now > BangAt + .16 && AsideOf(Bang) < 125.f)
     {
         Each.Heard = BangAt;

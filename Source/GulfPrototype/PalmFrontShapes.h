@@ -31,6 +31,7 @@ struct FWall
 struct FPane { double At = 0., Up = 0., Wide = 0., High = 0.; int32 Room = 0; bool bLit = true; float Who = 0.f, Veil = 0.f; };
 struct FLamp { FVector At = FVector::ZeroVector; int32 Glow = 0; bool bDown = false; float Yaw = 0.f; };     // bDown: under a roof, else on the wall. Yaw: of the wall, for whoever asks where that looks
 struct FHem { FVector At = FVector::ZeroVector; double Wide = 0.; };                        // where the rain runs off
+struct FEdge { FVector A = FVector::ZeroVector, B = FVector::ZeroVector; double Ground = 0.; };                                // the same in the world, from end to end
 
 struct FMade
 {

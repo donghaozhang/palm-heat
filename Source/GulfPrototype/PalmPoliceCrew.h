@@ -23,6 +23,8 @@ struct FPalmPoliceCrew
     static void Go(APalmVehicle& Car);
     /** He runs along the street and it goes past him: so it does not keep behind him, or behind the truck. Line: how far to the right of its lane's middle. */
     static bool Passes(const APalmVehicle& Car, double* Line = nullptr);
+    /** It slides to a stand before him now, or stands there: he is behind it, and still it is Stand that drives it. */
+    static bool Slews(const APalmVehicle& Car);
     static bool Cuts(const APalmVehicle& Car);              // it stands before him, across the street: whoever sits in it gets out at once
     static bool AtWheel(const APalmVehicle& Car);           // one of the two stays in it, as long as he may still run
     /** It has come to where its officers get out, and does not mean to go on. */

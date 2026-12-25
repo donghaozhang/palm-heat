@@ -1,5 +1,6 @@
 #include "PalmSquadTalk.h"
 #include "GulfCharacter.h"
+#include "PalmGaze.h"
 #include "PalmPed.h"
 #include "PalmSound.h"
 #include "PalmSquad.h"
@@ -69,6 +70,7 @@ bool FPalmSquadTalk::Say(APalmPed& Who, AGulfCharacter& Hero, EPalmLine Line)
     // The same few recordings for all of them: each has his own height, so one can tell them apart.
     const TCHAR* const Voice = !Who.IsOfficer() && Who.GetRosterIndex() >= 40 ? TEXT("greet_f") : !Who.IsOfficer() || Its.bLow ? TEXT("greet_m") : Who.GetRole() == EPalmRole::Swat ? TEXT("swat_shout") : TEXT("cop_shout");
     UPalmSound::Play(&Who, Voice, Who.GetActorLocation() + FVector(0., 0., 60.), Its.bLow ? .35f : .6f, .94f + .02f * (Who.GetRosterIndex() % 7));
+    UPalmGaze::Say(&Who, 1.4f);
     if (Who.IsOfficer() && Hero.GetWantedLevel() < 2 && Who.GetVelocity().SizeSquared2D() < 25.) Who.Motion.Gesture(TEXT("Talk"));        // not with a gun up: it would come down
     UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD says man=%d line=%s t=%.2f"), Who.GetRosterIndex(), Its.Name, Now);
     return true;

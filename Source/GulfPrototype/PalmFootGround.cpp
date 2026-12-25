@@ -24,7 +24,7 @@ TAutoConsoleVariable<int32> CVarPalmFootGroundLog(TEXT("palm.FootGround.Log"), 1
 TAutoConsoleVariable<int32> CVarPalmStepView(TEXT("palm.StepView"), 1,
     TEXT("The camera takes a fifth of a second over a kerb, a stair or a crouch. 0: it jumps up and down with the capsule in one frame, as before."));
 
-constexpr float FootUp = 46.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
+constexpr float FootUp = 40.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
 constexpr float FootSole = .4f;                        // the soles of the outfits reach that far under the plane of the clips
 constexpr int32 FootCrowdLines = 8, FootCrowdLinesLate = 2, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
 uint64 GFootFrame = 0;
@@ -69,7 +69,13 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     }
     bShow = Mode > 0 && (bPlayer || (Mode > 1 && bNear));
     const bool bMeasure = bPlayer && CVarPalmFootGroundLog.GetValueOnGameThread() > (Mode > 0 ? 0 : 1);
-    if (!bShow && !bMeasure && Blend <= 0.f) { bOn = bHas = false; Step = 0.f; return; }
+    if (!bShow && !bMeasure && Blend <= 0.f)
+    {
+        bOn = bHas = false;
+        Step = 0.f;
+        if (Shoes[0].bAsked) Shoes[0] = Shoes[1] = FShoe();        // whoever comes back into view starts anew
+        return;
+    }
 
     const FVector Was = World.GetLocation();
     World = Mesh->GetComponentTransform();
@@ -88,7 +94,7 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
 
     static const FName Balls[] = {TEXT("ball_l"), TEXT("ball_r")}, Ankles[] = {TEXT("foot_l"), TEXT("foot_r")};
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFootGround), false, Owner);
-    Query.bFindInitialOverlaps = false;        // under a bumper it starts inside the car: what counts is the road
+    Query.IgnoreMask = Owner->GetCapsuleComponent()->GetMoveIgnoreMask();
     const FCollisionResponseParams Answer(Owner->GetCapsuleComponent()->GetCollisionResponseToChannels());
     const bool bTurn = bPlayer || (GFrameCounter + Owner->GetUniqueID()) % FootCrowdTurn == 0;
     const auto Line = [&](FShoe& S, const FVector& At, float& OutZ, FVector* OutNormal)
@@ -97,7 +103,8 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
         const double Z = World.GetLocation().Z;
         ++Sums.Lines;
         if (!bPlayer) --GFootLeft;
-        const bool bHit = Scene->LineTraceSingleByChannel(Hit, FVector(At.X, At.Y, Z + FootUp), FVector(At.X, At.Y, Z - FootDown), ECC_Pawn, Query, Answer) && Hit.ImpactNormal.Z > .64;
+        // Against a wall, a car or somebody else it starts inside of it, and the answer is the place where it starts: what counts there is the floor he stands on.
+        const bool bHit = Scene->LineTraceSingleByChannel(Hit, FVector(At.X, At.Y, Z + FootUp), FVector(At.X, At.Y, Z - FootDown), ECC_Pawn, Query, Answer) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .64;
         OutZ = bHit ? float(Hit.ImpactPoint.Z) : FloorZ;
         if (OutNormal) *OutNormal = bHit ? Hit.ImpactNormal : FVector::UpVector;
         S.Learn(At, OutZ);
@@ -191,11 +198,12 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
     Step = 0.f;
     Moved[0] = Moved[1] = FVector::ZeroVector;
     if (!bOn && Blend <= 0.f) { bHas = false; Shoes[0].bSeen = Shoes[1].bSeen = false; return; }
-    Blend = FMath::Clamp(Blend + (bOn && bShow ? Dt / .12f : -Dt / .10f), 0.f, 1.f);
+    const bool bKnown = Shoes[0].bAsked && Shoes[1].bAsked;        // the people in the street wait for their turn: until then there is nothing to go by
+    Blend = FMath::Clamp(Blend + (bOn && bShow && bKnown ? Dt / .12f : -Dt / .10f), 0.f, 1.f);
     if (!bShow && !bOn) return;
     const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
     if (!bBones || Serial != Bones.GetSerialNumber()) FindBones(Bones);
-    if (!bBones || !Shoes[0].bAsked || !Shoes[1].bAsked) return;
+    if (!bBones || !bKnown) return;
 
     FCSPose<FCompactPose> Space;
     Space.InitPose(Output.Pose);
@@ -354,8 +362,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
     {
         FShoe& S = Shoes[I];
         const FVector Now = World.TransformPosition(Toe[I]);
-        if (S.bSeen && bMoves && Dt < .1f) S.Goes = ((Now - S.Ball) / Dt).GetClampedToMaxSize(1600.);
-        else S.Goes = FVector::ZeroVector;
+        if (bMoves) S.Goes = S.bSeen && Dt < .1f ? ((Now - S.Ball) / Dt).GetClampedToMaxSize(1600.) : FVector::ZeroVector;
         if (bPlayer && bMoves && S.Load > .95f)
         {
             const float Gap = float(Plane + (Low[I] - (Blend > .5f ? FootSole : 0.f)) * Scale) - S.Under;
@@ -391,9 +398,10 @@ void FPalmStepView::Apply(const ACharacter& Hero, float Dt, FVector& Eye)
     if (CVarPalmStepView.GetValueOnGameThread() == 0 || !Move) { Left = Rate = 0.f; Whose.Reset(); return; }
     if (Frame != GFrameCounter)
     {
+        const bool bNext = Frame + 1 == GFrameCounter;        // or the view was elsewhere, in a car or with another camera
         Frame = GFrameCounter;
         const double Z = Hero.GetActorLocation().Z;
-        const bool bNow = Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor(), bSame = Whose.Get() == &Hero;
+        const bool bNow = Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor(), bSame = bNext && Whose.Get() == &Hero;
         if (!bSame) Left = Rate = 0.f;
         else if (bGround && bNow && Dt < .2f)
         {

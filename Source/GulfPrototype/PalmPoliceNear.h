@@ -67,6 +67,9 @@ struct FPalmPoliceNear
     static bool ChaseShows(const APalmVehicle& V, bool bSiren);                 // near enough to throw light on the street, or to be heard among the others
     static void ChaseOut(TArray<APalmVehicle*>& Out);                           // those of its own that are on the street
 
+    /** A police car with its bar lit comes up behind this man, or would where he wants to go: Aside is beside its way. False: none does. */
+    static bool ComesUpon(const class ACharacter& Man, const FVector& Goal, FVector& Aside);
+
     static void AfterCall(UWorld& World, const class APlayerController& PC, const class APawn& Pawn, int32 Level, double Now);
     static void Leave(APalmVehicle& V);
     static bool Wreck(const APalmVehicle& W);

@@ -1969,6 +1969,9 @@ void FPalmDriveCamState::Stance(const APalmVehicle& V, FPalmCarStance& Out)
     const float Ahead = float(FVector::DotProduct(Road.Velocity, V.GetActorForwardVector())), Pace = FMath::Max(100.f, FMath::Abs(Ahead));
     const float Asked = Ahead * FMath::Tan(FMath::Clamp(Road.SteerAngle, -.8f, .8f)) / FMath::Max(80.f, Road.FrontAxle + Road.RearAxle), Most = .85f * Road.TyreGrip / Pace;
     Out.SteerRate = FMath::RadiansToDegrees(FMath::Clamp(Asked, -Most, Most));
+    const FPalmRoadDynamics::FCrash& Blow = Road.Crash;
+    Out.Blows = Blow.Serial; Out.BlowAt = Blow.Time; Out.BlowKmh = Blow.Kmh; Out.bBlowNose = Blow.Axis == 0 && Blow.Sign > 0.f;
+    Out.BlowSide = Blow.Axis == 1 ? Blow.Sign : .6f * FMath::Sign(Blow.Lever);
 }
 
 FPalmCarStance FPalmCarStance::Of(const APalmVehicle& Car)

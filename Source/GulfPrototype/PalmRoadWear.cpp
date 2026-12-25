@@ -1,0 +1,254 @@
+#include "PalmRoadWear.h"
+
+#include "PalmCityState.h"
+#include "PalmMap.h"
+#include "PalmMapBeach_Lanes.inl"
+#include "PalmStreetWater.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Tasks/Task.h"
+#include "UObject/UObjectIterator.h"
+
+#include "PalmRoadWearPaint.inl"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarRoadWear(TEXT("palm.RoadWear"), 1,
+    TEXT("1 = roads show their age: polished tracks, oil, cracks filled with tar, patches, rubber; and worn lines where the map has painted none. 0 = as the map has them."));
+
+constexpr float RoadReach = 24000.f;                    // from the camera to the piece
+constexpr float Across = 5.f, Under = 1.5f;             // half as high as the box is, and how far below the road its middle lies: what stands on the road stays clean
+
+float AwayFrom(const PalmMapBeach::FRoadRect& R, const FVector& Eye)
+{
+    const float Turn = FMath::DegreesToRadians(R.yawDeg), Dx = float(Eye.X) - R.X, Dy = float(Eye.Y) - R.Y, C = FMath::Cos(Turn), S = FMath::Sin(Turn);
+    return FMath::Sqrt(FMath::Square(FMath::Max(FMath::Abs(Dx * C + Dy * S) - R.halfLength, 0.f)) + FMath::Square(FMath::Max(FMath::Abs(Dy * C - Dx * S) - R.halfWidth, 0.f)));
+}
+
+// The lanes that run along this road. One without any, a lay-by or a short bend, stays as it is.
+TArray<PalmWearPaint::FRun> RunsOn(const PalmMapBeach::FRoadRect& R)
+{
+    TArray<PalmWearPaint::FRun> Runs;
+    const float Turn = FMath::DegreesToRadians(R.yawDeg), C = FMath::Cos(Turn), S = FMath::Sin(Turn);
+    for (const PalmMapBeach::FLane& Lane : PalmMapBeach::Lanes)
+    {
+        const float Ax = Lane.az * 100.f - R.X, Ay = Lane.ax * 100.f - R.Y, Bx = Lane.bz * 100.f - R.X, By = Lane.bx * 100.f - R.Y;
+        const float La = Ax * C + Ay * S, Wa = Ay * C - Ax * S, Lb = Bx * C + By * S, Wb = By * C - Bx * S;
+        if (FMath::Abs(Wa - Wb) > .06f * FMath::Abs(La - Lb) || FMath::Abs(.5f * (Wa + Wb)) > R.halfWidth - 120.f) continue;
+        if (FMath::Min(FMath::Max(La, Lb), R.halfLength) - FMath::Max(FMath::Min(La, Lb), -R.halfLength) < 1000.f) continue;
+        Runs.Add({.5f * (Wa + Wb), FMath::Min(La, Lb), FMath::Max(La, Lb), Lb > La ? 1.f : -1.f, Lane.junctionB >= 0});
+    }
+    return Runs;
+}
+
+FAutoConsoleCommandWithWorldAndArgs CmdRoadWearStatus(TEXT("palm.RoadWear.Status"), TEXT("The age of the roads: how many pieces are up."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+    {
+        const UPalmRoadWear* const Wear = World ? World->GetSubsystem<UPalmRoadWear>() : nullptr;
+        UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR status %s"), Wear ? *Wear->Status() : TEXT("none"));
+    }));
+}
+
+bool UPalmRoadWear::Begin(UWorld& World)
+{
+    if (IsValid(Holder)) return true;
+    Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"));
+    Smooth = PalmWaterPaint::Plain(FColor(255, 0, 255));        // how rough, how much of a metal, how shaded
+    Level = PalmWaterPaint::Plain(FColor(128, 128, 255));
+    Holder = Base && Smooth && Level && GPixelFormats[PF_DXT5].Supported ? PalmTinyHolder(World) : nullptr;
+    if (!Holder)
+    {
+        bMissing = true;
+        UE_LOG(LogTemp, Warning, TEXT("PALM_ROADWEAR nothing to paint with: the roads stay clean"));
+        return false;
+    }
+    Decals.Reset(); Decals.SetNum(Most);
+    Looks.Reset(); Looks.SetNum(Most);
+    Maps.Reset(); Maps.SetNum(Most);
+    Pieces.Reset(); Pieces.SetNum(Most);
+    FindLines(World);
+    Driven.Init(false, PalmMapBeach::RoadRectCount);
+    int32 Roads = 0, Bare = 0;
+    for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+    {
+        Driven[I] = RunsOn(PalmMapBeach::RoadRects[I]).Num() > 0;
+        Roads += Driven[I] ? 1 : 0;
+        Bare += Driven[I] && !Lined[I] ? 1 : 0;
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR begins roads=%d without_lines=%d"), Roads, Bare);
+    return true;
+}
+
+// The map's lines are flat meshes, eight metres long, one after the other.
+void UPalmRoadWear::FindLines(UWorld& World)
+{
+    Lined.Init(false, PalmMapBeach::RoadRectCount);
+    TMap<const UStaticMesh*, bool> IsLine;
+    const auto Note = [this](const FVector& At)
+    {
+        for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+        {
+            const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[I];
+            const float Turn = FMath::DegreesToRadians(R.yawDeg), Dx = float(At.X) - R.X, Dy = float(At.Y) - R.Y, C = FMath::Cos(Turn), S = FMath::Sin(Turn);
+            if (FMath::Abs(Dx * C + Dy * S) < R.halfLength && FMath::Abs(Dy * C - Dx * S) < 130.f) Lined[I] = true;
+        }
+    };
+    for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+    {
+        const UStaticMesh* const Mesh = It->GetStaticMesh();
+        if (!Mesh || It->GetWorld() != &World) continue;
+        const bool* Known = IsLine.Find(Mesh);
+        if (!Known) Known = &IsLine.Add(Mesh, Mesh->GetName().StartsWith(TEXT("SM_RoadLines")));
+        if (!*Known) continue;
+        const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(*It);
+        FTransform Each;
+        if (!Many) Note(It->GetComponentLocation());
+        else for (int32 I = 0; I < Many->GetInstanceCount(); ++I) if (Many->GetInstanceTransform(I, Each, true)) Note(Each.GetLocation());
+    }
+}
+
+void UPalmRoadWear::Clear(const TCHAR* Why)
+{
+    if (!bOn) return;
+    bOn = false;
+    if (IsValid(Holder)) Holder->Destroy();
+    Holder = nullptr;
+    Decals.Reset();
+    Looks.Reset();
+    Maps.Reset();
+    Pieces.Reset();
+    Painting.Reset();
+    PaintSlot = INDEX_NONE;
+    UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR off: %s, hung=%d"), Why, Hung);
+    Hung = 0;
+}
+
+void UPalmRoadWear::Choose(const FVector& Camera, int32 Many)
+{
+    struct FWish { float Away; int32 Road; };
+    TArray<FWish, TInlineAllocator<64>> Wishes;
+    for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+        if (const float Away = AwayFrom(PalmMapBeach::RoadRects[I], Camera); Driven[I] && Away < RoadReach) Wishes.Add({Away, I});
+    Wishes.Sort([](const FWish& A, const FWish& B) { return A.Away < B.Away; });
+    if (Wishes.Num() > Many) Wishes.SetNum(Many);
+    for (FPiece& Piece : Pieces)
+    {
+        const FWish* const Mine = Wishes.FindByPredicate([&Piece](const FWish& Wish) { return Wish.Road == Piece.Road; });
+        Piece.bWanted = Mine != nullptr;
+        if (Mine) Piece.Away = Mine->Away;
+    }
+    if (Painting) return;
+    for (const FWish& Wish : Wishes)
+    {
+        if (Pieces.ContainsByPredicate([&Wish](const FPiece& Piece) { return Piece.Road == Wish.Road; })) continue;
+        int32 Slot = Pieces.IndexOfByPredicate([](const FPiece& Piece) { return Piece.Road == INDEX_NONE; });
+        if (Slot == INDEX_NONE) Slot = Pieces.IndexOfByPredicate([](const FPiece& Piece) { return !Piece.bWanted && Piece.Show <= 0.f; });
+        if (Slot == INDEX_NONE) return;
+        Pieces[Slot] = FPiece();
+        Pieces[Slot].Road = Wish.Road;
+        Pieces[Slot].Away = Wish.Away;
+        Pieces[Slot].bWanted = true;
+        if (Decals[Slot]) Decals[Slot]->SetVisibility(false);
+        Start(Slot, Wish.Road);
+        return;
+    }
+}
+
+void UPalmRoadWear::Start(int32 Slot, int32 Road)
+{
+    const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Road];
+    const TSharedRef<PalmWearPaint::FJob, ESPMode::ThreadSafe> Job = MakeShared<PalmWearPaint::FJob, ESPMode::ThreadSafe>();
+    Job->Runs = RunsOn(R);
+    Job->HalfLong = R.halfLength;
+    Job->HalfWide = R.halfWidth;
+    Job->Seed = Road;
+    Job->bLines = !Lined[Road];
+    Job->Size = FIntPoint(FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(uint32(R.halfLength * 2.f / 8.f))), 512, 4096), 512);
+    Painting = Job;
+    PaintSlot = Slot;
+    UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job] { PalmWearPaint::Paint(*Job); Job->bDone = true; }, UE::Tasks::ETaskPriority::BackgroundLow);
+}
+
+void UPalmRoadWear::Collect()
+{
+    if (!Painting || !Painting->bDone) return;
+    const TSharedPtr<PalmWearPaint::FJob, ESPMode::ThreadSafe> Job = Painting;
+    const int32 Slot = PaintSlot;
+    Painting.Reset();
+    PaintSlot = INDEX_NONE;
+    if (!Pieces.IsValidIndex(Slot) || Pieces[Slot].Road != Job->Seed) return;
+    Maps[Slot] = PalmWaterPaint::Hang(Job->Mips, Job->Size, PF_DXT5, true);
+    if (!Maps[Slot]) return;
+    if (!Decals[Slot])
+    {
+        UDecalComponent* const Decal = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+        Decal->SetMobility(EComponentMobility::Movable);
+        Decal->SetupAttachment(Holder->GetRootComponent());
+        Decal->DecalSize = FVector(10., 100., 100.);
+        Decal->SetFadeScreenSize(0.f);
+        Decal->SetSortOrder(-2);        // under the map's own stains and lines, and under the water
+        Decal->SetDecalMaterial(Base);
+        Decal->SetVisibility(false);
+        Decal->RegisterComponent();
+        Looks[Slot] = Decal->CreateDynamicMaterialInstance();
+        Decals[Slot] = Decal;
+        if (!Looks[Slot]) return;
+        Looks[Slot]->SetScalarParameterValue(TEXT("Opacity"), -1.f);
+        Looks[Slot]->SetScalarParameterValue(TEXT("Roughness"), .36f);
+        Looks[Slot]->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
+        Looks[Slot]->SetTextureParameterValue(TEXT("RMA"), Smooth);
+        Looks[Slot]->SetTextureParameterValue(TEXT("Normal"), Level);
+        Looks[Slot]->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor::White);
+    }
+    if (!Looks[Slot]) return;
+    Looks[Slot]->SetTextureParameterValue(TEXT("Base Color"), Maps[Slot]);
+    // A decal looks along its X; its picture runs from left to right along its Z and from top to bottom along its Y.
+    const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Job->Seed];
+    Decals[Slot]->SetWorldLocationAndRotation(FVector(R.X, R.Y, double(PalmMapBeach::RoadSurfaceZCm) - Under), FRotator(-90., R.yawDeg, 0.));
+    Decals[Slot]->SetRelativeScale3D(FVector(Across / 10., R.halfWidth / 100., R.halfLength / 100.));
+    Pieces[Slot].bPainted = true;
+    ++Hung;
+    PalmCity::Did(TEXT("road wear"));
+    UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR hung=%d road=%d lines=%d size=%dx%d took=%.2f away=%.0fm"), Hung, Job->Seed, Job->bLines ? 1 : 0, Job->Size.X, Job->Size.Y, Job->Took, Pieces[Slot].Away / 100.f);
+}
+
+void UPalmRoadWear::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    if (CVarRoadWear.GetValueOnGameThread() == 0) { Clear(TEXT("palm.RoadWear 0")); return; }
+    if (bMissing || !PalmMap::Of(World).bLanes || !Black.Look(World) || !Black.bGround) return;
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    if (!PC || !PC->PlayerCameraManager || !Begin(*World)) return;
+    bOn = true;
+    Collect();
+    NextChoice -= DeltaSeconds;
+    if (NextChoice <= 0.f || Black.bNow)
+    {
+        NextChoice = .3f;
+        Choose(PC->PlayerCameraManager->GetCameraLocation(), PalmCity::Now(World).Late > .2f ? Most / 2 : Most);
+    }
+    for (int32 I = 0; I < Pieces.Num(); ++I)
+    {
+        FPiece& Piece = Pieces[I];
+        if (!Piece.bPainted || !Decals[I] || !Looks[I]) continue;
+        Piece.Show = Black.bNow ? (Piece.bWanted ? 1.f : 0.f) : FMath::FInterpConstantTo(Piece.Show, Piece.bWanted ? 1.f : 0.f, DeltaSeconds, 1.f);
+        const float Goal = FMath::Lerp(-1.f, 1.f, FMath::SmoothStep(0.f, 1.f, Piece.Show));     // the material's cover is a * (1 + Opacity - a)
+        if (FMath::Abs(Goal - Piece.Set) > .02f || (Goal != Piece.Set && FMath::Abs(Goal) >= 1.f)) { Piece.Set = Goal; Looks[I]->SetScalarParameterValue(TEXT("Opacity"), Goal); }
+        Decals[I]->SetVisibility(Piece.Show > 0.f);
+    }
+}
+
+FString UPalmRoadWear::Status() const
+{
+    int32 Up = 0, Lines = 0;
+    for (const FPiece& Piece : Pieces) if (Piece.bPainted && Piece.Show > 0.f) { ++Up; Lines += !Lined[Piece.Road] ? 1 : 0; }
+    return FString::Printf(TEXT("on=%d up=%d with_lines=%d hung=%d painting=%d"), bOn ? 1 : 0, Up, Lines, Hung, Painting ? 1 : 0);
+}

@@ -117,6 +117,16 @@ bool Clear(const UWorld& World, const FCollisionQueryParams& Query, const FVecto
     return !Beside || FVector::DistSquared2D(Speed(*Beside), Going) > FMath::Square(FMath::Max(250., Going.Size2D() * .4)) || Blames(Beside);
 }
 
+// A low wall or a hedge between them: the roof is still to be seen, and nothing of the wheels. A car that stands there is part of the street.
+bool Sinks(const UWorld& World, const FCollisionQueryParams& Query, const FVector& Eye, const FVector& At, const FSubject& Him)
+{
+    FHitResult Hit;
+    const FVector Sill = At + (Eye - At).GetSafeNormal2D() * Him.Half.Y - FVector(0., 0., Him.Drop - 34.);
+    if (World.LineTraceSingleByChannel(Hit, Eye, Sill, ECC_Visibility, Query))
+        return !Cast<APalmVehicle>(Hit.GetActor()) && !Cast<ACharacter>(Hit.GetActor()) && !(Hit.ImpactNormal.Z > .7 && Hit.ImpactPoint.Z < At.Z - Him.Drop + 60.);        // a street that rises a little is no wall
+    return Him.Greens && Him.Greens->Hide(Eye, Sill) >= 1.f;
+}
+
 // So wide that he fills his part of the picture.
 float Wide(double Away, bool bCar)
 {
@@ -333,8 +343,18 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             const FVector Base = bStays ? Him.At : Him.Soon(Plan.Lead + Until * Part, &Faces), Eye = Place(Shot, Base, Faces, Part);
             const FVector Sees = Shot.Mix > .75f || (Shot.Mix > .25f && Plan.Sample % 2) ? Him.Mate : Base + Up;     // of two of them both, one after the other
             const bool bOfRig = Shot.Car != PalmCarRig::EMove::None;        // what goes along with a car on an arm lets a mast and a parked car go by before it, and goes round the rest
-            if (bOfRig && !Shot.bWorld ? PalmCarRig::Fits(Him, Shot, Base, Faces, Eye, Rays, Plan.By)
-                : Clear(World, Query, Eye, Sees, Base, bOfRig ? 20.f : Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By, Plan.bCuts))
+            bool bSees = bOfRig && !Shot.bWorld ? PalmCarRig::Fits(Him, Shot, Base, Faces, Eye, Rays, Plan.By)
+                : Clear(World, Query, Eye, Sees, Base, bOfRig ? 20.f : Shot.bWorld && !bStays ? 40.f : 25.f, bStays ? FVector::ZeroVector : Him.Going, Plan.Lead + Until * Part, Rays, Plan.By, Plan.bCuts);
+            if (bSees && Shot.bWorld && Him.bCar && Plan.bCuts && CVarHidden.GetValueOnGameThread() > 0.f)
+            {
+                --Rays;
+                if (Sinks(World, Query, Eye, Base, Him))
+                {
+                    bSees = false;
+                    if (Plan.By.IsEmpty()) Plan.By = TEXT("lowwall");
+                }
+            }
+            if (bSees)
             {
                 if (!Plan.bCuts || !Him.Greens || (!Him.Greens->In(Eye, 35.) && Him.Greens->Hide(Eye, Sees) < 1.f)) continue;
                 if (Plan.By.IsEmpty()) Plan.By = TEXT("leaves");
@@ -401,7 +421,7 @@ void PalmShots::FRig::Hands(const FSubject& Him)
     High = Him.At.Z;
     Lead = FVector::ZeroVector;
     Gliding = 1.;
-    Unseen = Tight = 0.;
+    Unseen = Tight = Sunk = 0.;
     Blocked = 0;
     Its.LookFrom = Its.LookTo = FVector::ZeroVector;
     if (Its.Car != PalmCarRig::EMove::None) { Its.Car = PalmCarRig::EMove::None; Its.FovFrom = Its.FovTo = Fov; }
@@ -510,6 +530,8 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             Unseen = bBlocked ? Unseen + 3. * Step : 0.;
             if (Least > 0. && bFirst && bBlocked) Over = TEXT("hidden");
         }
+        if (Least > 0. && Him.bCar && Its.Kind != EKind::Path && Frame % 6 == 3) Sunk = Sinks(World, Query, At, Him.At, Him) ? Sunk + 6. * Step : 0.;
+        if (Sunk > .7) Over = TEXT("hidden");
         if (Unseen > (!bPassing ? .35 : Him.bCar && Him.Going.Size2D() < 1100. && CVarFlow.GetValueOnGameThread() != 0 ? (Least > 0. ? .8 : 1.4) : Least > 0. ? Least : .8)) Over = TEXT("hidden");
         if (Its.Kind != EKind::Path && Him.Moves())
         {

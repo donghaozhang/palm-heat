@@ -58,12 +58,9 @@ private:
     void Dress(bool bNow, bool bAsk);
     bool WantsReal() const;
     void Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet);       // the sheet of the better kind
-    void TakeCars(UWorld& World, const FVector& Camera, const FVector& Ahead);
     void TakeCars(UWorld& World, int32 Eye);
-    void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead);
     void TakeLamps(UWorld& World, int32 Eye);
     void TakeSigns(const UWorld& World, const FVector& Camera, const FVector& Ahead);
-    void CheckOne(UWorld& World, const FVector& Camera, const AActor* His);
     void CheckOne(UWorld& World, const AActor* His);
     void Look(int32 Eye);
     int32 EyeOf(int32 I) const { return EyesNow > 1 ? I & 1 : 0; }

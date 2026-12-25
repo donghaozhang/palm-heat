@@ -7,6 +7,7 @@
 #include "PalmHotelNew.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -201,6 +202,9 @@ protected:
     UPROPERTY() TObjectPtr<AActor> Holder;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Slots;
     UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> CrumbParts;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CrumbGlass;        // the panes themselves stay as smooth as they are
+    int32 Frosted = -1;
+    void Frost();
     FPalmHotelDust Cloud;
     FPalmRubbleSound Heard;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cards;

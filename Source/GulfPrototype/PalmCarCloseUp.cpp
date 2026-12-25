@@ -650,10 +650,10 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                 bChange |= Next[K] != Each.Shows[K];
             }
             // The material measures its light in the picture, by day and by night alike. From a step away one sees the bulb in its bowl, from ten metres off a lamp is a light and nothing else.
-            // Where the lamps are exchanged the head lamps dazzle as much as the ones before them, or their glow would go out at a stroke while the car drives up; the tail lamps and the indicators never do.
+            // Where the lamps are exchanged the head lamps dazzle by night as much as the ones before them, or their glow would go out at a stroke while the car drives up; the tail lamps and the indicators never do.
             const FVector To = Eye - V->GetActorLocation();
             const float Off = FMath::SmoothStep(400.f, Comes, float(To.Size()) / Lens), Ahead = FMath::SmoothStep(50.f, 350.f, float(FVector::DotProduct(To, V->GetActorForwardVector())));
-            const float Dazzle = FMath::Pow(FMath::Lerp(1.f, HeadDazzle / 1.6f, Ahead), Off), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
+            const float Dazzle = FMath::Pow(HeadDazzle / 1.6f, Off * Ahead * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
             const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)

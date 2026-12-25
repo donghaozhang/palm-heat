@@ -1728,12 +1728,13 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
     if (Slow.Id == 0) { if (P.Step == EPass::None) P.Behind = 0.f; else if (P.Step != EPass::Back) { P.Step = EPass::Back; P.bOut = true; P.Since = Now; } }
     // It has to be done before the next crossing, and before those who may stand in line there.
     const double Straight = FMath::Min(ToCorner - Own.X - 1200., Me.Crossing.J != INDEX_NONE ? double(Me.Crossing.Room) - (Me.Crossing.bLights ? 1500. : 600.) : 1.e9);
-    const double Fast = FMath::Clamp(Free * 1.12, Slow.Goes + 260., FMath::Max(Slow.Goes + 260., 1420.));
+    const double Fast = FMath::Clamp(Free * 1.25, Slow.Goes + 380., FMath::Max(Slow.Goes + 380., 1420.));
     // By so much to the left as it takes; the centre line is 2.4 m from his own.
     const double Side = FMath::Max(double(P.Step == EPass::Beside ? P.Side : 0.f), Slow.Span.Left + 45. + Own.Y);
+    const double More = P.Step == EPass::Beside ? 0. : 1100.;
     const auto Clear = [&]
     {
-        if (Side > 262. || Takes(Slow.Span, Slow.Goes, Own.X, Fast).Road > Straight) return false;
+        if (Side > 262. || Takes(Slow.Span, Slow.Goes, Own.X, Fast).Road + More * .5 > Straight) return false;
         if (Side + Own.Y > 235. && bRoundIt) return false;
         const FVector Edge = At + FVector(ToLeft * (Side + Own.Y - Beside + 20.), 0.);
         if (!PalmBeachTraffic::OnCarriageway(Edge.X, Edge.Y)) return false;
@@ -1743,7 +1744,7 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
             const double On = FVector::DotProduct(To, Dir), Off = FVector2D::DotProduct(FVector2D(To), ToLeft) + Beside;
             if (On > -Own.X && On < 4500. && Off > -150. && Off < Side + Own.Y + 170. && FMath::Abs(To.Z) < 250.) return false;
         }
-        return MayPass(Others, Slow, Side, Own, Speed, Fast);
+        return MayPass(Others, Slow, Side, Own, Speed, Fast, More);
     };
     switch (P.Step)
     {

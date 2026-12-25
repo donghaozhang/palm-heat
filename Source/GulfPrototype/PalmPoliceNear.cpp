@@ -8,6 +8,7 @@
 #include "PalmPoliceBeam.h"
 #include "PalmPoliceCrew.h"
 #include "PalmPoliceHeli.h"
+#include "PalmPoliceWash.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
 #include "PalmSquad.h"
@@ -815,6 +816,7 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
     static double OpenedAt = 0.;
     if (Known.Get() != World) { Known = World; Last = 0; bDone = bOpen = false; GPalmPoliceNearBars.Reset(); }
     Sirens();
+    FPalmPoliceWash::Rest();
     FPalmPoliceCrew::Tick(*World, World->GetTimeSeconds());
 
     ClipPolice::GLive = ClipPolice::On(World);
@@ -2406,6 +2408,8 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     for (int32 K = 0; K < 2 && Bar->Deep != Worn; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), bStrobe ? StrobeTints[K] * 12.f : BarTints[K] * Deep);
     Bar->Deep = Worn;
     const bool bThrows = ChaseShows(V, false);       // of many cars only the nearest ones throw light on the street
+    const UPointLightComponent* const First = Bar->Light[0].Get();
+    FPalmPoliceWash::Shine(V, First ? First->GetAttachParent() : nullptr, (Bar->Lens[0] + Bar->Lens[1]) * .5, bLit && bThrows, Now * double(GSet.FlashHz * Bar->Rate) + double(Bar->Shift));
     if (bStrobe && bLit) StrobeCards(V, *Bar, Cam, Shines, Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / 12.f);
     for (int32 K = 0; K < 2; ++K)
     {

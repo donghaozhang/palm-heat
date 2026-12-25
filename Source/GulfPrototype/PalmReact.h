@@ -31,6 +31,9 @@ public:
     /** He has come to look at what happened, and stands there. */
     bool IsOnlooker(const APalmPed& Ped) const { return Onlookers.ContainsByPredicate([&Ped](const FOnlooker& Each) { return Each.bThere && Each.Ped.Get() == &Ped; }); }
 
+    /** He holds up his telephone for a picture of the player's car. */
+    bool IsFilming(const APalmPed& Ped) const { return Cheers.ContainsByPredicate([&Ped](const FCheer& Each) { return Each.bPicture && Each.Ped.Get() == &Ped; }); }
+
 private:
     struct FMood
     {
@@ -47,12 +50,16 @@ private:
 
     struct FHonk { TWeakObjectPtr<APalmVehicle> Car; double At = 0.; };
     struct FWord { TWeakObjectPtr<APalmPed> Ped; TWeakObjectPtr<const APalmVehicle> Car; double At = 0.; };
+    struct FCheer { TWeakObjectPtr<APalmPed> Ped; TWeakObjectPtr<const APalmVehicle> Car; bool bPicture = false; };
 
     TMap<TWeakObjectPtr<APalmPed>, FMood> Moods;
     TArray<FChat> Chats;
     TArray<FOnlooker> Onlookers;
     TArray<FHonk> Honks;
     TArray<FWord> Words;
+    TArray<FCheer> Cheers;                  // who has stopped for the player's car
+    double CheersAt = 0., PassedAt = -1000.;
+    int32 Cheered = 0, LookedAfter = 0;
     FVector Sight = FVector::ZeroVector;
     double SightAt = -1000., StaredAt = -1000., WavedAt = -1000., HornsAt = 0., Thought = 0., Watched = 0., WordAt = 0.;
     bool bCalled = true;
@@ -66,6 +73,7 @@ private:
     void Call(double Now);
     void Watch(double Now);
     void Stare(const AGulfCharacter& Hero, double Now);
+    void GoesBy(const APalmVehicle* Car, const AGulfCharacter& Hero, double Now);
     void Stop(APalmPed& Ped, float Seconds, const FVector& Facing, double Now, FName Sign = NAME_None);
     void LookAt(APalmPed& Ped, const AActor* At, const FVector& There, double Until);
 };

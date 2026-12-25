@@ -52,6 +52,7 @@ private:
     FMultiplier Multipliers[5] = {{TEXT("r.Roughness.Max"), -1.f, -1.f}, {TEXT("r.DiffuseColor.Max"), -1.f, -1.f},
         {TEXT("r.LumenScene.DirectLighting.UpdateFactor"), -1.f, -1.f}, {TEXT("r.LumenScene.Radiosity.UpdateFactor"), -1.f, -1.f}, {TEXT("r.Lumen.IrradianceFieldGather.NumProbesToTraceBudget"), -1.f, -1.f}};
     void Multiply(int32 Which, float Share);        // of what the renderer had before; 1 gives it back
+    static void RushShade(bool bOn);                // coarser shadows while the sun runs after L
     void Hasten(bool bFast);                        // the light that has bounced keeps up with hours that fly by for a film
     float HastyLeft = 0.f;
 

@@ -471,7 +471,7 @@ void UPalmCarCloseUp::Light(const FVector& Eye, float Dt)
             Lamp->AttenuationRadius = 150.f;
             Lamp->InverseExposureBlend = 1.f;           // measured in the picture, not in the world
             Lamp->Intensity = 0.f;
-            Lamp->SpecularScale = .2f;
+            Lamp->SpecularScale = 0.f;                  // it has no shadow, so it goes through the scuttle: with any shine it lies as a white block in the clear coat under the windscreen
             Lamp->SourceRadius = 12.f;
             Lamp->IndirectLightingIntensity = 0.f;
             Lamp->VolumetricScatteringIntensity = 0.f;
@@ -520,7 +520,7 @@ bool UPalmCarCloseUp::HangRoofs()
         UPointLightComponent* const Dome = NewObject<UPointLightComponent>(Roofs, NAME_None, RF_Transient);
         Plain(*Dome, *Roofs, 118.f, FLinearColor(1.f, .82f, .6f));
         Dome->LightFalloffExponent = .6f;
-        Dome->SpecularScale = .08f;         // the wheel, the mirror and the seats are at arm's length: with more of it black plastic turns white
+        Dome->SpecularScale = 0.f;                      // the same, and five times as strong; and the wheel and the mirror, at arm's length, would turn white
         Dome->SourceRadius = 4.f;
         Dome->RegisterComponent();
         Domes.Add(Dome);

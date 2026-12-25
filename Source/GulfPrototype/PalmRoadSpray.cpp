@@ -106,7 +106,7 @@ void Mist(FSpots& Out)
         for (int32 I = 0; I < (bFront ? 3 : 7); ++I)
         {
             const FVector At((bFront ? Axle : -Axle) - 30. - 44. * I + Rng.FRandRange(-9.f, 9.f), Side * (Track + 4. * I + Rng.FRandRange(-7.f, 7.f)), 7. + 7.5 * I + Rng.FRandRange(-3.f, 5.f));
-            const float Bright = (bFront ? .56f : .72f) - .070f * I;
+            const float Bright = FMath::Min((bFront ? .56f : .72f) - .070f * I, .50f);      // from behind the whole row lies in one place: with the first ones brighter there was a lamp at the wheel
             const double High = 17. + 9. * I, Long = 34. + 14. * I, Wide = 18. + 11. * I, Way = (I + Wheel) & 1 ? 1. : -1.;
             const double One = FMath::DegreesToRadians(Way * (20. + 5. * ((I * 3 + Wheel * 2) % 7))), Two = FMath::DegreesToRadians(-Way * (32. + 5. * ((I * 2 + Wheel * 3 + 4) % 7)));
             Out.Spot(At, FVector(Long * FMath::Cos(One), Long * FMath::Sin(One), 3. * I), FVector(-6., 0., High), Bright, 8);

@@ -537,7 +537,7 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     Draw(Tilt, To.Pitch, Its.Aim, .9f);
     if (!bLow)
     {
-        const float Off = float(FMath::FindDeltaAngleDegrees(To.Yaw, Yaw + Pan.X)), Most = Fov * .28f;
+        const float Off = float(FMath::FindDeltaAngleDegrees(To.Yaw, Yaw + Pan.X)), Most = Fov * (bFront ? .14f : bTail ? .22f : .28f);        // he may slip to the side of the picture, and never out of it
         if (!bFirst && FMath::Abs(Off) > Most) Pan.X -= Off - FMath::Sign(Off) * Most;
     }
     Away = bLow ? FVector::Dist(Eye, Middle + Nose * (Shot.Which == 1 ? Stance.Rear : Stance.Front) + Wing * (H.Y * Flank) + FVector(0., 0., 36. - Him.Drop)) : FVector::Dist(Eye, Aims);

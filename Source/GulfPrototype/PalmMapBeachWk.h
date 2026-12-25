@@ -60,6 +60,17 @@ namespace PalmBeachWalk
     // Where the next picture is taken from. A camera that films stands there already; the camera manager follows it only after the world has ticked. False: there is no camera.
     bool View(const APlayerController& PC, FVector& OutAt, FRotator& OutWay, float& OutFov);
 
+    // Tells when another film camera takes over, or the same one stands somewhere else all at once: a few steps aside, or a third of a right angle round. His own camera never counts, for it may
+    // jump when a wall comes too near, and then he would see people appear. Who wants to know keeps one of these and asks it once a tick.
+    class FCutWatch
+    {
+    public:
+        bool Jumps(const APlayerController& PC, double DeltaSeconds);
+    private:
+        FVector At = FVector::ZeroVector, Way = FVector::ForwardVector;
+        bool bKnown = false;
+    };
+
     // Whether no house stands between him, or a camera beside him, and a place on the ground, wherever he looks just now. One ray; always true with palm.Walk.Front 0 and on the other maps.
     bool InFront(const UWorld* World, const FVector& Ground);
 

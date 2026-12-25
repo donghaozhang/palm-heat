@@ -22,12 +22,14 @@ struct FPalmKitWearer
     TArray<int32> Hats;                                                     // the places of his figure where his own hat is
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> HatWas;     // what hung there while ours is on
     int32 Row = INDEX_NONE;
+    int32 Next = 0;             // the piece to be made next
+    double Ms = 0.;
     bool bSwat = false, bMade = false, bOn = false, bSeen = false;
 };
 
 // The uniform of the police: cap, badge, name, the arms of the city on the sleeves, the word on the back, a belt with pistol and radio; helmet and vest letters for the
-// others. A shirt in blue alone makes nobody an officer. The shapes come from PalmKitShape and are made once for each figure; they hang on the bones that move the cloth
-// under them and cost nothing else. Nobody wears them who was not dressed as police.
+// others. A shirt in blue alone makes nobody an officer. The shapes come from PalmKitShape and are made once for each figure, behind the black picture of the start; they hang
+// on the bones that move the cloth under them and cost nothing else. Nobody wears them who was not dressed as police.
 UCLASS()
 class GULFPROTOTYPE_API UPalmKit : public UTickableWorldSubsystem
 {
@@ -52,7 +54,8 @@ private:
     void Draw();
     bool Paint();
     UStaticMesh* Shape(int32 Row, EPiece Piece, bool bSwat);
-    void Make(FPalmKitWearer& Who);
+    void Ahead();
+    void Make(FPalmKitWearer& Who, bool bAll);
     void Show(FPalmKitWearer& Who, bool bOn);
 
     UPROPERTY(Transient) TArray<FPalmKitWearer> Wearers;
@@ -61,7 +64,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Pictures;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Hidden;
     TFuture<TSharedPtr<FDrawn>> Drawing;
-    bool bDrawn = false, bPainted = false, bFailed = false, bWasOn = false, bWasWoven = false, bLooked = false;
+    bool bDrawn = false, bPainted = false, bFailed = false, bWasOn = false, bWasWoven = false, bLooked = false, bAhead = false;
     int32 Triangles = 0;
     double MakeMs = 0., Worst = 0.;
 };

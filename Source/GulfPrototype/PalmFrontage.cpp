@@ -676,7 +676,9 @@ void UPalmFrontage::Soak(UMaterialInstanceDynamic* Skin, float Wet)
     if (!Skin) return;
     const float Dry = 1.f - .20f * Wet;
     Skin->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Dry, Dry, Dry, 1.f));
-    Skin->SetVectorParameterValue(TEXT("MaskMinimum"), FLinearColor(0.f, 0.f, 0.f, .36f * Wet));
+    // Blue is how smooth it is at least; without a sheet for that the one number for all of it does.
+    Skin->SetVectorParameterValue(TEXT("MaskMinimum"), FLinearColor(0.f, 0.f, .36f * Wet, 0.f));
+    Skin->SetScalarParameterValue(TEXT("Roughness"), FMath::Lerp(.62f, .36f, Wet));
 }
 
 UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot, UMaterialInterface* Of)

@@ -178,7 +178,7 @@ float UPalmSquad::Catches(const FVector& From, const FVector& Ahead, const AGulf
             if (bCrowd != (By >= 3)) UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD crowd=%d people=%d t=%.2f"), By >= 3 ? 1 : 0, By, Now);
             bCrowd = By >= 3;
         }
-        if (bCrowd && Away > 350.) Out *= .35f;         // one of many
+        if (bCrowd && Away > 350.) Out *= Away < 1000. ? .35f : 0.f;       // one of many: from afar nobody picks him out
     }
     else if (KnownIn.Get() != Pawn) Out *= .3f * float(FMath::Clamp((600. - Away) / 350., 0., 1.));      // nobody has seen him get into this one: one has to look in at its window
     // The smoke of what has just gone off.

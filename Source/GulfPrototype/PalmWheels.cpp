@@ -30,7 +30,7 @@ TAutoConsoleVariable<int32> CVarOn(TEXT("palm.Wheels"), 1,
 constexpr float NearBy = 1500.f, FarOff = 1900.f, SeesGrip = 850.f;         // cm, as the lens sees it: where a car gets them, where it gives them back, where one sees what holds the brake
 constexpr float Fades = .25f;                                               // seconds
 constexpr float SeesLugs = 650.f;                                           // cm: farther off no wheel has any
-constexpr float Hottest = .45f;                                             // of what the material can: a dull red
+constexpr float Hottest = .32f;                                             // of what the material can: a dull red, and only the dark shows it
 constexpr float Blurs = .22f, Clears = .18f;                                // of a spoke and its gap, in one frame: from there on it is a disc of all of them, and back to spokes
 constexpr float CoarseBelow = .14f;                                         // of the height of the picture, some seven metres off: there a third of the triangles will do
 
@@ -358,7 +358,8 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
             if (bSmooth != W.bSmooth) { W.bSmooth = bSmooth; New->SetForcedLodModel(bSmooth ? 3 : 0); }
         }
 
-        W.Heat = FMath::Min(PalmWheels::Hottest, W.Heat * FMath::Exp(-Dt / 5.f) + Is.Brake * Fast * Dt / (bFront ? 80.f : 130.f));
+        const float Hard = FMath::Clamp(Is.Brake - .45f, 0.f, .75f) * 1.8f;     // in g: whoever rolls up to a red light heats nothing, and a wall is no brake
+        W.Heat = FMath::Min(PalmWheels::Hottest, W.Heat * FMath::Exp(-Dt / 5.f) + Hard * Fast * Dt / (bFront ? 38.f : 70.f));
         const FVector Holds = Spin.UnrotateVector(FVector(-1., 0., 0.));        // where the caliper is, for the disc, on which it is only a picture
         float Data[12] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Lerp(Turns, .5f, Blind), FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet,
             float(Holds.X), float(Holds.Z), W.bDisc ? 1.f : 0.f, 0.f };

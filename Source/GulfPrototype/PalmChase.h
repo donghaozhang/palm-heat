@@ -86,7 +86,7 @@ struct FPalmChase
         int32 Id = 0;
         EKind Kind = Car;
     };
-    TArray<FThing> Things;              // without him
+    TArray<FThing> Things;              // without him, unless he is lost and bSpread: then his car, or he himself, is one of them
 
     struct FHim
     {

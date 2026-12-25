@@ -39,5 +39,6 @@ private:
     uint64 Seen = 0;                    // which streets Edges are of
     double LooksAt = 0.;
     int32 NextBit = 0;
+    float Shown = -1.f;                 // how bright the water is
     bool bRuns = false;
 };

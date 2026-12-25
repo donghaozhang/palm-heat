@@ -17,6 +17,7 @@
 #include "PalmRun2B.h"
 #include "PalmRun2SeamB.h"
 #include "PalmRun2Game.h"
+#include "PalmGait.h"
 #include "PalmPopulation.h"
 #include "PalmController.h"
 #include "PalmMelee.h"
@@ -1583,6 +1584,7 @@ void AGulfCharacter::Tick(float Dt)
     }
     UpdateEquipmentPose(Dt);
     ApplyMotionCommand();
+    PalmGait::Measure(*this, Dt);
     if (bBailout) UpdateParachute(Dt);
 
     GGroundTicks = bGrounded ? GGroundTicks + 1 : 0;

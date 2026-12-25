@@ -118,20 +118,13 @@ void UPalmRoadWear::FindLines(UWorld& World)
     }
 }
 
+// From this frame on nothing of it is drawn. What is painted is kept: switched on again it is there at once, and not one street after the other.
 void UPalmRoadWear::Clear(const TCHAR* Why)
 {
     if (!bOn) return;
     bOn = false;
-    if (IsValid(Holder)) Holder->Destroy();
-    Holder = nullptr;
-    Decals.Reset();
-    Looks.Reset();
-    Maps.Reset();
-    Pieces.Reset();
-    Painting.Reset();
-    PaintSlot = INDEX_NONE;
+    for (UDecalComponent* const Decal : Decals) if (IsValid(Decal)) Decal->SetVisibility(false);
     UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR off: %s, hung=%d"), Why, Hung);
-    Hung = 0;
 }
 
 // When frames run late nothing new begins far away. What hangs stays: a street that loses its lines and gets them back would be worse than the time it costs.

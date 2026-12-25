@@ -16,6 +16,7 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "RHIGlobals.h"
@@ -29,6 +30,7 @@ TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The qual
 TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
 TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 0, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although as few pixels as it allows are drawn already, 0 to 3. 0 = none, only the pixels. 1 = everybody but the hero a form coarser, measured: .9 ms, but not yet looked at from near by. The other steps did not measure as a gain."));
 TAutoConsoleVariable<int32> CVarQualityJudge(TEXT("palm.Quality.Judge"), 1, TEXT("When fewer pixels are drawn. 0: the frames are late and the engine's own time of the graphics chip is long (as before). 1: also where none of the processor's threads can be the reason, because the engine now and then leaves a part of the chip's time out; and the frames are held closer to the limit."));
+TAutoConsoleVariable<int32> CVarQualityGroups(TEXT("palm.Quality.Groups"), 1, TEXT("Read once, at the start. 1: the engine's quality groups (sg.) are those of the device profile, whatever an earlier run left in GameUserSettings.ini. 0: what it left there wins, as before."));
 TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
 
 // What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing by itself, only by the relief.
@@ -131,6 +133,45 @@ int32 Wanted()
         return Profile == TEXT("Mac") || Profile == TEXT("MacEditor");
     }();
     return bUsual ? Chosen : int32(PalmQuality::Off);
+}
+
+/** At every orderly exit the engine writes its quality groups into GameUserSettings.ini, and at the next start they win over the device profile. After a single
+ *  scripted film at full quality everybody played at half the frame rate, and nothing said why. Here the profile has the last word again. */
+void TakeGroups()
+{
+    if (GIsEditor || !GConfig || !CVarQualityGroups.GetValueOnGameThread()) return;
+    TMap<FString, int32> Said;
+    FString Profile = UDeviceProfileManager::Get().GetActiveDeviceProfileName();
+    for (int32 Up = 0; Up < 8 && !Profile.IsEmpty(); ++Up)      // the profile first, then what it builds on, as the engine reads them
+    {
+        const FString Part = Profile + TEXT(" DeviceProfile");
+        TArray<FString> All;
+        GConfig->GetArray(*Part, TEXT("CVars"), All, GDeviceProfilesIni);
+        for (int32 I = All.Num() - 1; I >= 0; --I)
+        {
+            FString Name, Value;
+            if (All[I].Split(TEXT("="), &Name, &Value) && Name.StartsWith(TEXT("sg.")) && !Said.Contains(Name)) Said.Add(Name, FCString::Atoi(*Value));
+        }
+        FString Next;
+        GConfig->GetString(*Part, TEXT("BaseProfileName"), Next, GDeviceProfilesIni);
+        Profile = MoveTemp(Next);
+    }
+    int32 Back = 0;
+    FString What;
+    if (!Said.IsEmpty())
+        for (const TCHAR* const Name : {TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"),
+            TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("sg.LandscapeQuality")})
+        {
+            IConsoleVariable* const Group = IConsoleManager::Get().FindConsoleVariable(Name);
+            if (!Group || IsAtConsole(*Group)) continue;
+            const int32* const Asked = Said.Find(Name);
+            const int32 Goal = Asked ? *Asked : 3, Was = Group->GetInt();       // 3: what the engine begins with
+            if (Goal == Was) continue;
+            Group->Set(Goal, ECVF_SetByScalability);                            // the variables of the group follow at once
+            What += FString::Printf(TEXT(" %s=%d>%d"), Name + 3, Was, Group->GetInt());
+            ++Back;
+        }
+    UE_LOG(LogTemp, Display, TEXT("PALM_QUALITY groups said=%d put_back=%d%s"), Said.Num(), Back, *What);
 }
 
 /** Percent alone would ask too much of a large screen, and lines alone too little of it. */
@@ -332,6 +373,7 @@ void PalmQuality::Begin(int32 KeptTier, bool bPlayer)
     if (FParse::Value(FCommandLine::Get(), TEXT("-PalmQuality="), Given)) bByProfile = false;
     else Given = bPlayer ? (KeptTier > 0 ? KeptTier : int32(Balanced)) : int32(Off);
     Chosen = FMath::Clamp<int32>(Given, Off, Sharp);
+    TakeGroups();
     Apply();
 }
 

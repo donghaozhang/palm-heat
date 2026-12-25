@@ -124,7 +124,7 @@ private:
         float Wide = 0.f, Drawn = 0.f, StillFor = 0.f;
     };
     // What was damaged, and how its paint looked before it burnt. A car that the traffic puts somewhere else is another car, and gets it back.
-    struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; };
+    struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; float Burnt = 0.f; };
     struct FMarked
     {
         TWeakObjectPtr<APalmVehicle> Car;

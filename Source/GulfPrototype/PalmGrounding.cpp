@@ -130,6 +130,7 @@ void UPalmGrounding::PickPeople(const UWorld& World, const FVector& Eye, const F
         FWalker* const Free = Walkers.FindByPredicate([](const FWalker& One) { return !One.Who.IsValid(); });
         if (!Free) break;
         Free->Who = Each.Who;
+        Free->Age = 0.f;
         for (int32 Foot = 0; Foot < 2; ++Foot) Shown[UE_PTRDIFF_TO_INT32(Free - Walkers.GetData()) * 2 + Foot].W = -1.;
         for (int32 I = 0; I < 4; ++I) Free->Bones[I] = Each.Who->GetMesh()->GetBoneIndex(Names[I]);
         ++Assigned;
@@ -246,7 +247,7 @@ void UPalmGrounding::Step(int32 Place)
         {
             const FVector Heel = Mesh->GetBoneTransform(Ankle).GetLocation(), Toes = Mesh->GetBoneTransform(Ball).GetLocation();
             const double Sole = FMath::Min(Heel.Z - AnkleHigh, Toes.Z - BallHigh), Lift = Sole - Floor;
-            Share = Lift < -14. ? 0. : 1. - FMath::Clamp((Lift - 2.5) / 11., 0., 1.);
+            Share = Lift < -14. ? 0. : (1. - FMath::Clamp((Lift - 2.5) / 11., 0., 1.)) * One.Age;
             if (Share > .12)
             {
                 const FVector Way = (Toes - Heel).GetSafeNormal2D(.01, Who->GetActorForwardVector());
@@ -299,7 +300,12 @@ void UPalmGrounding::Tick(float DeltaSeconds)
         PickPeople(*World, Eye, Looking.Vector(), Slow > 2.f ? 4 : GroundWalkers);
         PickCars(*World, Eye, Looking.Vector(), Slow > 2.f ? 5 : GroundCars);
     }
-    for (int32 I = 0; I < Walkers.Num(); ++I) if (Walkers[I].Who.IsValid() || Shoes[I * 2]->GetVisibleFlag() || Shoes[I * 2 + 1]->GetVisibleFlag()) Step(I);
+    for (int32 I = 0; I < Walkers.Num(); ++I)
+    {
+        if (!Walkers[I].Who.IsValid() && !Shoes[I * 2]->GetVisibleFlag() && !Shoes[I * 2 + 1]->GetVisibleFlag()) continue;
+        Walkers[I].Age = FMath::Min(Walkers[I].Age + DeltaSeconds * 4.f, 1.f);         // a patch grows in a quarter of a second and does not pop up
+        Step(I);
+    }
 
     if (Now >= NextLine)
     {

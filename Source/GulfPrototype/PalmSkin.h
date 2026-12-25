@@ -142,6 +142,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SoftHair;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineCloth;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineMouth;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineLens;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> PlainLash;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Irises;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> LashCover;

@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GulfCharacter.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCityState.h"
 #include "PalmPose.h"
 #include "TwoBoneIK.h"
 
@@ -44,8 +45,9 @@ void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter*
         const APlayerController* const Viewer = World->GetFirstPlayerController();
         const APlayerCameraManager* const Lens = Viewer ? Viewer->PlayerCameraManager.Get() : nullptr;
         const double Far = Lens ? FVector::Dist(Lens->GetCameraLocation(), Owner->GetActorLocation()) * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Lens->GetFOVAngle(), 5.f, 120.f)) * .5) / .839 : 1.e6;
-        bNear = Far < 1300.;
-        bClose = Far < 700.;
+        const bool bLate = PalmCity::Now(World).Late > .2f;         // the frames are late: only who fills the picture
+        bNear = Far < (bLate ? 700. : 1300.);
+        bClose = Far < (bLate ? 400. : 700.);
         LookIn = .3f;
     }
     const AGulfCharacter* const Hero = Cast<AGulfCharacter>(Owner);
@@ -175,7 +177,7 @@ void FPalmBody::Evaluate(FPoseContext& Output)
         Swing = float(FMath::Clamp(Reach, -1.2, 1.2));
         Late += (Swing - Late) * (1.f - FMath::Exp(-Dt / .085f));
     }
-    const double Turns = -Swing * Go * Much * (Speed > 420.f ? 5.4 : Speed > 230.f ? 4.8 : 3.8) * (bHolds ? .35 : 1.);
+    const double Turns = -Swing * Go * Much * (Speed > 420.f ? 6.4 : Speed > 230.f ? 6.0 : 5.2) * (bHolds ? .35 : 1.);
     const double Trail = FMath::Clamp(double(Swing - Late) * 11., -7., 7.) * Go * Much * (bHolds ? 0. : 1.);
 
     // A look about, very small and slow, that never repeats itself.

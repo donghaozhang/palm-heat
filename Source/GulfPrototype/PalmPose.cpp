@@ -580,6 +580,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     case EPalmPose::Hips:
         Left = Of(W.Place(Pelvis), Its.Left, false);
         Right = Of(W.Place(Pelvis), Its.Right, true);
+        if (bHands) { Left += FVector(5., -2., 3.); Right += FVector(-5., -2., 3.); }       // it is the fingers that lie on the hips: three fifths of each hand were inside of them
         ElbowL = FVector(1., -.7, .1);
         ElbowR = FVector(-1., -.7, .1);
         break;
@@ -602,6 +603,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     case EPalmPose::OneHip:
         bLeft = false;
         Right = Of(W.Place(Pelvis), Its.Right, true);
+        if (bHands) Right += FVector(-5., -2., 3.);
         ElbowR = FVector(-1., -.7, .1);
         break;
     case EPalmPose::Chat:           // one hand says it with him and now and then both; the arm that rests swings with the walk

@@ -611,7 +611,8 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     };
     // The front wheels plough, the rear ones throw it up.
     const float Throws = FMath::Max(FMath::GetMappedRangeValueClamped(FVector2f(350.f, 1500.f), FVector2f(0.f, 1.f), Fast), S.Burn);
-    if (Throws <= 0.f) S.bSand = false;
+    const bool bRolls = Fast > 60.f;
+    if (!bRolls && Throws <= 0.f) S.bSand = false;
     else if ((S.Looks -= Dt) <= 0.f)
     {
         const bool bWas = S.bSand;
@@ -619,8 +620,12 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
         S.bSand = V.RoadWheels[2].SupportNormal.Z > .8f && FPalmSkid::IsSand(V, Under(2)) && FPalmBeachFleet::IsBeach(V, Under(2));
         if (S.bSand && !bWas) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE sand id=%s kmh=%.0f at=(%.0f,%.0f)"), *V.ModelId, Fast * .036f, Under(2).X, Under(2).Y);
     }
-    for (int32 I = 2; I < 4 && S.bSand && Throws > 0.f; ++I)
-        if (V.RoadWheels[I].SupportNormal.Z > .8f) FPalmSkid::Dust(V, I, Under(I), R.Velocity, Throws, Dt);
+    for (int32 I = 2; I < 4; ++I)
+    {
+        if (V.RoadWheels[I].SupportNormal.Z < .8f) continue;
+        if (S.bSand && Throws > 0.f) FPalmSkid::Dust(V, I, Under(I), R.Velocity, Throws, Dt);
+        if (bRolls && (V.Driver || Away(V) < 2000.f)) FPalmSkid::Roll(V, I, Under(I), V.RoadWheels[I].SupportNormal, R.Velocity, S.bSand, Dt);      // the front wheels run in the same track
+    }
     if (Rear <= 0.f && Front <= 0.f) return;
     // The smoke goes the way the tyre rubs: along with a car that slides, backwards from a wheel that spins.
     const FVector Speed = S.Burn > .25f ? R.Velocity - V.GetActorForwardVector() * (1400. * S.Burn) : R.Velocity;

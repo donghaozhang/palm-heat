@@ -17,6 +17,8 @@ enum class EKind : uint8 { Kerb, Tele, Low, Nose, Crane, Shoulder, Push, Orbit, 
 const TCHAR* Name(EKind Kind);
 /** Count, if there is none of that name. */
 EKind Named(const FString& Word);
+/** False: a switch of its own has put it away (palm.Shots.Mount, palm.Shots.Wide). */
+bool Allowed(EKind Kind);
 
 struct FShot
 {
@@ -35,6 +37,7 @@ struct FShot
     float Mix = 0.f;                        // so far it looks from him towards the other one of the two
     float Prior = 0.f;                      // how well it would follow the last picture, before anybody has looked whether there is room for it
     int32 Size = INDEX_NONE;                // PalmCut::SizeOf
+    float Tells = 0.f;                      // how well the one who is after him is to be seen in it as well: 0 not at all, 1 as well as he should be
 };
 
 /** What is known of him in this frame. */
@@ -53,6 +56,7 @@ struct FSubject
     FVector Mate = FVector::ZeroVector;     // the heart of that one
     bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
     float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him
+    FVector Hunter = FVector::ZeroVector;   // the nearest of those who are after him; zero: none of them is near
     const TArray<FVector>* Lamps = nullptr; // after dark: those that burn within sight of him, wherever that list is kept. Nothing: it is day, or nobody knows
     const FPalmGreens* Greens = nullptr;    // the leaves round him, which no ray finds
 

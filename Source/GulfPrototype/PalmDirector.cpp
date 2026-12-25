@@ -1186,10 +1186,11 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
             // He has got away from them, sits down in some corner and holds his breath: his face, and that picture stays for as long as he does.
             const bool bStays = Rig.Shot().bStays, bCovered = bStays && IsWhy(Over, TEXT("hidden")) && Rig.Age() > 2.5;
             AwayFor = bStays && FVector::DotProduct(FRotator(0., Him.Yaw, 0.).Vector(), (At - Him.At).GetSafeNormal2D()) < -.1 ? AwayFor + Step : 0.;
+            if (bStays && bHid && Rig.Age() > 2.5 && PalmCity::QuietFor(this) < .4) Him.bHides = bHid = false;        // they have found him
             if (bStays && bHid && !Why && AwayFor < 1. && !bCovered && !IsWhy(Over, TEXT("time")) && !IsWhy(Over, TEXT("gone"))) return;
             if (bStays && !bHid && !Over && Rig.Age() > 1.4) Over = TEXT("go");
             const ACharacter* const Person = bBeats && Him.bChased && !Him.bCar && Now == EScene::Chased && !IsWhy(Why, TEXT("hides")) && (!bHid || AwayFor >= 1. || bCovered) ? Cast<ACharacter>(Him.Who.Get()) : nullptr;
-            if (Person && Person->bIsCrouched && Him.Going.Size2D() < 200. && (Why || Over || Rig.Age() > 1.4) && PalmCity::QuietFor(this) > 1.)
+            if (Person && Person->bIsCrouched && Him.Going.Size2D() < 200. && (Why || Over || Rig.Age() > 1.4) && PalmCity::QuietFor(this) > 1.5)
             {
                 if (StillFor > .3 && (FMath::Abs(Him.Turning) < 25. || StillFor > 1.2))
                 {

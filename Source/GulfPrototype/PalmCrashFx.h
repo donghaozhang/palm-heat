@@ -183,6 +183,10 @@ private:
     void GroundRound(const FVector& At, FGround& Out, const FVector& Ahead = FVector::ZeroVector) const;
     FHurt* Of(AActor* Car, USceneComponent* Model, const FVector& Size);
     void Hop(FHurt& H, USceneComponent& Model, float Dt);
+    /** Bodies are laid into their dents right after the cars have moved, before the systems that put wheels and lamps to where the car is drawn. */
+    friend struct FPalmCrashLay;
+    TSharedPtr<struct FPalmCrashLay> Lays;
+    void Lay(float Dt);
     void Fire(const FVector& At, FName Rows, float Seconds);
     void Drop(int32 Index);
     FMarked& Mark(APalmVehicle& Car);

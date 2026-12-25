@@ -52,7 +52,8 @@ private:
         TArray<FCoat, TInlineAllocator<4>> Coats;
         int32 Kind = 0;
         float Seed = 0.f, Dust = 0.f, Sun = 0.f, Gloss = .06f, Dull = 0.f, Wet = -1.f, Sky = 0.f, Hurt = 0.f;
-        bool bOwn = false, bCoated = false, bTorn = false, bBurnt = false, bTinted = false;
+        bool bOwn = false, bCoated = false, bTorn = false, bTinted = false;
+        bool bSooty = false, bBurnt = false;        // a blast has darkened its paint; it was so close that nothing but black is left
         // The small parts, while it is near: those of the body and of the two doors. The last is its kit, which is seen from further off.
         TWeakObjectPtr<UStaticMeshComponent> Parts[4];
         TWeakObjectPtr<UMaterialInstanceDynamic> Small[4];

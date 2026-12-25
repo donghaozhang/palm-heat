@@ -6,6 +6,7 @@
 #include "PalmVehicleCamera.generated.h"
 
 class APalmVehicle;
+class UPoseableMeshComponent;
 
 /** What a film camera close to a car has to know of it: where its wheels are, and what its driver is about to do. */
 struct FPalmCarStance
@@ -17,6 +18,8 @@ struct FPalmCarStance
     double BlowAt = -100.;                              // when, by the clock of the world
     float BlowKmh = 0.f, BlowSide = 0.f;                // how fast; and how much from one side: 1 its right, -1 its left
     bool bBlowNose = false;                             // with its nose
+    float Door = 0.f;                                   // somebody is on his way in or out: 1 by the door on its right, -1 on its left; 0: nobody is
+    const UPoseableMeshComponent* Figure = nullptr;     // of the one at the wheel, who himself is hidden: it also climbs in and out for him
 
     static FPalmCarStance Of(const APalmVehicle& Car);
 };

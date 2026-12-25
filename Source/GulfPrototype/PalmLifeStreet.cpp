@@ -35,6 +35,7 @@ TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some
 TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 1, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang."));
 TAutoConsoleVariable<float> CVarLantern(TEXT("palm.Life.Lantern"), 1.f, TEXT("After dark a small lantern stands before the musician who plays: how bright, 1 is the usual. One light without a shadow for the whole city. 0 = none."));
 TAutoConsoleVariable<int32> CVarMind(TEXT("palm.Life.Mind"), 1, TEXT("1 = in the rain people leave the open tables, hurry or have an umbrella; after a bang some duck first; who comes to look takes pictures. 0 = none of that."));
+TAutoConsoleVariable<int32> CVarRound(TEXT("palm.Life.Round"), 1, TEXT("1 = who walks sees a tree or a lamp post in his way and goes round it. 0 = he walks against it and turns back after a while, as before."));
 TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = people more than 38 m away throw no shadow and are drawn from their coarse models. 0 = all alike."));
 
 constexpr double Waist = 94.;           // of somebody who stands, above the floor
@@ -784,6 +785,23 @@ void UPalmLife::Pass(double Now)
                 Man->SwerveUntil = Now + .8;
             }
         }
+    // A tree or a lamp post in his way: round it, and not against it until he turns back. A few of them each time.
+    if (CVarRound.GetValueOnGameThread() == 0 || Men.IsEmpty()) return;
+    int32 Looked = 0;
+    for (int32 N = 0; N < Men.Num() && Looked < 4; ++N)
+    {
+        RoundNo = (RoundNo + 1) % Men.Num();
+        FMan& Man = Men[RoundNo];
+        APalmPed* const Ped = Man.Ped.Get();
+        if (!Ped || Man.Job != EJob::None || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bTaken || Ped->bScared || Ped->bChasing || Ped->FleeLeft > 0.f || Ped->Phase > 0.f || Ped->Swerve != 0.f) continue;
+        const FVector P = Ped->GetActorLocation(), To = Ped->Goal - P;
+        if (To.SizeSquared2D() < FMath::Square(150.) || FVector::DistSquared(P, Eyes) > FMath::Square(4500.)) continue;
+        ++Looked;
+        const float Turned = Around(*Ped, To.GetSafeNormal2D(), FMath::Min(200., To.Size2D() - 40.));
+        if (Turned == 0.f) continue;
+        Ped->Swerve = Turned;
+        Man.SwerveUntil = Now + .7;
+    }
 }
 
 // ---- What they mind.

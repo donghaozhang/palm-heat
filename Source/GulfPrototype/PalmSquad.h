@@ -163,6 +163,11 @@ private:
         TWeakObjectPtr<APalmPed> Past;          // somebody he squeezes past, and until when
         double PastUntil = 0.;
         double AsideAt = -10.;                  // when he last made room for a police car
+        TWeakObjectPtr<AActor> Lets;            // a car of the traffic that stood there for him: he lets it go by, from that place
+        FVector LetsFrom = FVector::ZeroVector;
+        double LetsUntil = 0., WaitsAt = 0.;    // since when one stands there
+        FVector RoundFrom = FVector::ZeroVector;        // he has walked about here, since when, and when he walked last
+        double RoundSince = 0., WalkedAt = -10.;
 
         // He is afraid.
         FVector FleesFrom = FVector::ZeroVector;
@@ -248,6 +253,8 @@ private:
     void Go(FMan& M, const FVector& Where, float Stops, float Pace, double Now);
     void Halt(FMan& M);
     bool Aside(FMan& M, const FVector& Goal);
+    bool LetsBy(FMan& M, FVector& There, double Now);
+    static bool MakesRoom();
     void Tell(FMan& M, AGulfCharacter& Hero, int32 Pose);
     void Call(EPalmLine Line, AGulfCharacter& Hero, const APalmPed* Not = nullptr);
     void Draw(const AGulfCharacter& Hero) const;

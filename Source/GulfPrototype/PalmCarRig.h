@@ -50,7 +50,7 @@ private:
     FVector Eye = FVector::ZeroVector, Saw = FVector::ZeroVector;
     float Near[Looks] = {}, Freed = 0.f, Tight = 0.f, Unseen = 0.f, Shown = 0.f, Bounce = 0.f, Fov = 50.f;
     float Swap = 1.f, SwapIn = 0.f, Nearer = 0.f, DodgeIn = 0.f;
-    int32 Next = 0, Point = 0, Out = 0, Frame = 0;
+    int32 Next = 0, Point = 0, Out = 0, Frame = 0, Odd = 0;
     uint32 Cover = 0;                           // which points of the car are hidden
 
     // the one at the kerb

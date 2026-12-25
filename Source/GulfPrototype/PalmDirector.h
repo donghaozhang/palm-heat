@@ -153,5 +153,7 @@ private:
     int32 Blows = INDEX_NONE;                           // the last one his car has had
     double HitAt = -1.;                                 // when a hard one was, until it has been seen what it has done; below 0: there is none
     bool bFresh = false;                                // he has sat down, and has not driven off since
+    bool bHid = false;                                  // he keeps still in his corner, and his face has been asked for
+    double AwayFor = 0.;                                // seconds since he has turned his back on that lens
     double FlipsAt = -1., FlipsAsked = -1.;             // since when a cut waits for that; when another one was looked for last
 };

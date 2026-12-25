@@ -94,7 +94,7 @@ bool UPalmRoadWear::Begin(UWorld& World)
     return true;
 }
 
-// The map's lines are flat meshes, eight metres long, one after the other.
+// The map's lines are flat meshes, eight metres long, one after the other. Known by a sum of how their names begin: the names are the map's and do not belong here.
 void UPalmRoadWear::FindLines(UWorld& World)
 {
     Lined.Init(false, PalmMapBeach::RoadRectCount);
@@ -113,7 +113,7 @@ void UPalmRoadWear::FindLines(UWorld& World)
         const UStaticMesh* const Mesh = It->GetStaticMesh();
         if (!Mesh || It->GetWorld() != &World) continue;
         const bool* Known = IsLine.Find(Mesh);
-        if (!Known) Known = &IsLine.Add(Mesh, Mesh->GetName().StartsWith(TEXT("SM_RoadLines")));
+        if (!Known) Known = &IsLine.Add(Mesh, FCrc::StrCrc32(*Mesh->GetName().Left(12).ToLower()) == 0x45429192u);
         if (!*Known) continue;
         const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(*It);
         FTransform Each;

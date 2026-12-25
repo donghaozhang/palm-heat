@@ -2299,6 +2299,25 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
     UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR strobe unit=%s on=%d own_bar=%d haze=%d shift=%.2f rate=%.3f"), *V.GetName(), GPalmPoliceStrobe, bTruck ? 1 : 0, (Bar.Haze[0].IsValid() ? 1 : 0) + (Bar.Haze[1].IsValid() ? 1 : 0), Bar.Shift, Bar.Rate);
 }
 
+// It will not run over its own people, and crawled along behind one who ran in the middle of the road as fast as a man goes with his gun up.
+bool FPalmPoliceNear::ComesUpon(const ACharacter& Man, const FVector& Goal, FVector& Aside)
+{
+    const FVector Here = Man.GetActorLocation();
+    for (const auto& [Car, Bar] : GPalmPoliceNearBars)
+    {
+        const APalmVehicle* const V = Car.Get();
+        if (!V || !Bar.bLit || V->Speed < 60.f || V->IsHidden()) continue;
+        const FVector From = V->GetActorLocation(), To = Here - From, Fwd = V->GetActorForwardVector().GetSafeNormal2D(), Right(-Fwd.Y, Fwd.X, 0.), Mine = V->Hull->GetUnscaledBoxExtent();
+        const double Ahead = (To | Fwd) - Mine.X, Side = To | Right, Clear = Mine.Y + 130.;
+        if (FMath::Abs(To.Z) > 250. || Ahead < -2. * Mine.X || Ahead > 2600. || FMath::Abs(Side) > Clear + 120.) continue;
+        const double GoalSide = (Goal - From) | Right, Hand = (FMath::Abs(Side) > 40. ? Side : GoalSide) < 0. ? -1. : 1.;
+        if (Side * Hand > Clear - 10. && GoalSide * Hand > Clear) continue;       // he keeps clear of it anyway
+        Aside = Here + Fwd * 300. + Right * (Hand * Clear - Side);
+        return true;
+    }
+    return false;
+}
+
 // The siren goes with the lit bar. The cars are asked from here and not in their own tick: one that is blown up stops ticking with its bar lit.
 void FPalmPoliceNear::Sirens()
 {

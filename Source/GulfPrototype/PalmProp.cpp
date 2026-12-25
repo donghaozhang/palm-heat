@@ -639,7 +639,7 @@ bool FPalmHeld::Drop(const ACharacter& Body)
         FFall& New = Falls.AddDefaulted_GetRef();
         New.From = Part ? FTransform(Part->GetComponentQuat(), Part->GetComponentLocation()) : At;
         const FVector P = New.From.GetLocation();
-        FVector To = P + Ahead * FMath::FRandRange(12., bEach ? 70. : 38.) + Right * FMath::FRandRange(-34., 34.);
+        FVector To = What == EPalmProp::Guitar ? P + Ahead * 40. + Right * 35. : P + Ahead * FMath::FRandRange(12., bEach ? 70. : 38.) + Right * FMath::FRandRange(-34., 34.);       // the neck is long: it lies across before his knees, not under them
         FHitResult Hit;
         const FVector Top(To.X, To.Y, P.Z + 4.);
         if (Body.GetWorld()->LineTraceSingleByObjectType(Hit, Top, Top - FVector(0., 0., 330.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmPropDrop), false, &Body)) && !Hit.bStartPenetrating) To.Z = Hit.ImpactPoint.Z;
@@ -651,7 +651,7 @@ bool FPalmHeld::Drop(const ACharacter& Body)
         {
         case EPalmProp::Paper:    (Away > .5f ? Rest.Roll : Rest.Pitch) = 90.; Over = 2.; break;
         case EPalmProp::Cup:      Rest.Pitch = 90.; Over = 3.8; break;
-        case EPalmProp::Guitar:   Rest.Pitch = 90.; Over = 5.; break;
+        case EPalmProp::Guitar:   Rest = FRotator(90., Body.GetActorRotation().Yaw + FMath::FRandRange(-6., 6.), 0.); Over = 5.; break;
         case EPalmProp::IceCream: Rest.Roll = 180.; Over = 10.; break;
         case EPalmProp::Umbrella: Rest.Pitch = 52.; Over = 8.; break;
         case EPalmProp::Camera:   Over = 4.; break;

@@ -127,7 +127,7 @@ double Free(const UWorld& World, const FCollisionQueryParams& Query, const FVect
         else return FMath::Clamp((Met - 6.) / Long, 0., 1.);
         if (Past > Long - 5.) return 1.;
     }
-    return 1.;
+    return bLater ? FMath::Clamp(Past / Long, 0., 1.) : 1.;         // so many things one behind the other are a hedge: no place for a picture
 }
 
 // What goes by before a long lens hides him for as long as it is wide: so many cm are a fifth of a second.
@@ -293,11 +293,13 @@ bool Fits(const FSubject& Him, const FShot& Shot, const FVector& Base, double Ya
     const FVector From = Base + Nose * Arm.X + FVector(-Nose.Y, Nose.X, 0.) * Arm.Y + FVector(0., 0., Arm.Z - Him.Drop);
     Rays -= bSide ? 9 : 3;
     bool bFits = !Inside(World, Query, Eye, bLow ? 10.f : 17.f);
-    // A kiosk between two of these places would hide him from the long one as well: it looks every quarter of a second.
-    for (int32 I = 0; I < (bSide ? 4 : 1) && bFits; ++I)
+    // A kiosk between two of these places would hide him from the long one as well: it looks every quarter of a second, not quite evenly or it would step from
+    // gap to gap of what stands in a row, and from the pavement, a kerb higher.
+    for (const double In : {0., .21, .47, .7})
     {
-        const FVector On = Him.Going * (.25 * I);
-        bFits = Free(World, Query, From + On, Eye + On, bLow ? 9.f : Styles[int32(Shot.Car)].Ball, !bLow, true, bSide ? 25. : 110., bSide ? Brief(Him) : 0.) > .9;
+        if (!bFits || (!bSide && In > 0.)) break;
+        const FVector On = Him.Going * In;
+        bFits = Free(World, Query, From + On, Eye + On + FVector(0., 0., bSide ? 16. : 0.), bLow ? 9.f : Styles[int32(Shot.Car)].Ball, !bLow, true, bSide ? 25. : 110., bSide ? Brief(Him) : 0.) > .9;
     }
     if (!bFits && By.IsEmpty()) By = TEXT("room");
     return bFits;

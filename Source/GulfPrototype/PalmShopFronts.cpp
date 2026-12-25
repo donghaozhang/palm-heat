@@ -159,7 +159,7 @@ void UPalmShopFronts::Clear()
     Throws.Reset();
     Best.Reset();
     Stage = EStage::Waits;
-    Next = Turn = Changed = Tris = 0;
+    Next = Turn = Changed = Tris = Close = 0;
     Shown = -1.f;
     WetShown = 0.f;
     GustShown = -1.f;
@@ -445,13 +445,15 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
     {
         ChooseAt = Now + .3;
         Best.Reset();
+        Close = 0;
         const FVector Near = Eye + Ahead * 900.;
         const APlayerController* const PC = World->GetFirstPlayerController();
         const double Wide = PC && PC->PlayerCameraManager ? FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 10.f, 140.f) * .5)) : 1.;
-        for (int32 Many = Dark > 0.f ? Real + Cards : 0; Many > 0; --Many)
+        bool bSeen = false;
+        for (int32 Many = Dark > 0.f ? Real + Cards : 0; Many > 0;)
         {
             // The lamps are for who walks there. A card is for who looks down the street: through a long lens none of the nearest is in the picture.
-            const bool bSeen = bFine && Best.Num() > Real;
+            bSeen |= bFine && Best.Num() > Real;
             int32 First = INDEX_NONE;
             double Off = FMath::Square(bSeen ? 11000. : 5500.);
             for (int32 I = 0; I < Shops.Num(); ++I)
@@ -467,17 +469,26 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
                 if (!Throws.ContainsByPredicate([I](const FThrow& T) { return T.Shop == I; })) D *= 1.35;
                 if (D < Off) { Off = D; First = I; }
             }
-            if (First == INDEX_NONE) break;
+            if (First == INDEX_NONE)
+            {
+                // Late at night, or from afar, there may be nobody open near by. Those he sees shine all the same.
+                if (bSeen || !bFine) break;
+                bSeen = true;
+                continue;
+            }
             Best.Add(First);
+            Close += bSeen ? 0 : 1;
+            --Many;
         }
     }
+    const int32 ForLamps = FMath::Min(Real, Close);
     const FLinearColor Tints[Lamps] = {{1.f, .72f, .42f}, {.80f, .92f, 1.f}, {.80f, .45f, 1.f}};
     // Where one walks up to a shop its card goes out while the lamp comes on: for that there is one card more.
     const int32 Spare = Cards > 0 ? Cards + 1 : 0;
     int32 Made = 0;
     for (const FThrow& Each : Throws) Made += Each.bLamp ? 1 : 0;
-    const bool bLampNext = Made < FMath::Min(Real, Best.Num());
-    if (IsValid(Holder) && (bLampNext || (Best.Num() > Real && Throws.Num() - Made < Spare)))
+    const bool bLampNext = Made < ForLamps;
+    if (IsValid(Holder) && (bLampNext || (Best.Num() > ForLamps && Throws.Num() - Made < Spare)))
     {
         // One a frame.
         FThrow& New = Throws.AddDefaulted_GetRef();
@@ -512,7 +523,7 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
         }
     }
     // A lamp keeps its shop while it is among the next, too, or they would jump to and fro; but the very nearest is not to wait for that. One of them leaves at a time.
-    bool bBare = Real > 1 && Best.Num() > 0;
+    bool bBare = Real > 1 && Close > 0;
     for (const FThrow& Each : Throws) if (bBare && Each.bLamp && (!Each.bStays || Each.Shop == Best[0])) bBare = false;
     // The lamps first. A card shines where there is none, and goes when one has come.
     for (const bool bLamp : {true, false})
@@ -530,12 +541,12 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
                 return Throws.ContainsByPredicate([&Each, bLamp, Shop](const FThrow& T) { return &T != &Each && T.Shop == Shop && (T.bLamp == bLamp || (T.bLamp && T.bStays)); });
             };
             const int32 Rank = Each.Shop == INDEX_NONE ? INDEX_NONE : Best.Find(Each.Shop);
-            Each.bStays = bMay && Rank != INDEX_NONE && (bLamp ? Rank < Real + (Each.bStays && !bBare ? 1 : 0) : !Taken(Each.Shop));
+            Each.bStays = bMay && Rank != INDEX_NONE && (bLamp ? Rank < FMath::Min(Close, ForLamps + (Each.bStays && !bBare ? 1 : 0)) : !Taken(Each.Shop));
             if (!Each.bStays && Each.Level <= 0.f)
             {
                 Each.Shop = INDEX_NONE;
                 // The lamps are for the very nearest.
-                for (int32 B = 0; bMay && B < (bLamp ? FMath::Min(Real, Best.Num()) : Best.Num()); ++B) if (!Taken(Best[B])) { Each.Shop = Best[B]; break; }
+                for (int32 B = 0; bMay && B < (bLamp ? ForLamps : Best.Num()); ++B) if (!Taken(Best[B])) { Each.Shop = Best[B]; break; }
                 if (Each.Shop == INDEX_NONE) continue;
                 Each.bStays = true;
                 const FShopAt& Shop = Shops[Each.Shop];
@@ -645,7 +656,7 @@ void UPalmShopFronts::Tick(float DeltaSeconds)
     if (Black.bNow || World->IsPaused() || !PC || !PC->PlayerCameraManager) return;
     if (const float Want = FMath::Clamp(CVarShopGlow.GetValueOnGameThread(), 0.f, 4.f); Want != Glow) { Glow = Want; Light(); }
     Hours();
-    if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
+    if (const float Wet = bFine ? FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f) : 0.f; FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
     {
         WetShown = Wet;
         for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Street.IsValidIndex(Slot)) UPalmFrontage::Soak(Street[Slot], Wet);

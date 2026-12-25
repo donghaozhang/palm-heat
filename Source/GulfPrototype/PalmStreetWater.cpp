@@ -837,7 +837,7 @@ void UPalmStreetWater::Gather(UWorld& World)
         if (!As) return;
         const FTransform Was = Decal->GetComponentTransform();
         FVector At = Was.GetLocation();
-        FVector2f Way = FVector2f(FVector2D(Was.GetUnitAxis(EAxis::Z)));
+        FVector2f Way = FVector2f(FVector2D(Was.GetUnitAxis(EAxis::Y)));       // off the streets: the way its two hearts lay
         bool bKerb = false;
         for (int32 I = 0; I < PalmMapBeach::RoadRectCount && !bKerb; ++I)
         {

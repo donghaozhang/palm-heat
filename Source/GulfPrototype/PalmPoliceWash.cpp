@@ -171,17 +171,17 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
     FWash& W = WashOf(V);
     W.Frame = GFrameCounter;
     W.GroundZ = float(GroundZ);
-    // Seen from low down and close by, the mirror image of this lamp on a wet road was one white ball, fifty times as bright as a wall. There the streaks draw it (PalmWetGlow.cpp) and the lamp
-    // itself hardly shows; from farther off or higher up it is this that makes the road red and blue. Of two pictures in the window the one that needs it least decides.
+    // Seen from low down and close by, the mirror image of this lamp on a wet road was one white ball, fifty times as bright as a wall, and from a street away a smooth white egg, brighter than
+    // the lamp over it. The streaks draw it (PalmWetGlow.cpp), broken by the water; the lamp itself adds only a soft red and blue under them. Of two pictures in the window the one that needs it least decides.
     const double AwayWas = W.Away;
     W.Away = ThrowFrom;
-    float Mirrors = .6f;
+    float Mirrors = .2f;
     PalmViews::FPicture Seen[2];
     for (int32 I = World ? PalmViews::Of(*World, Seen) : 0; I-- > 0;)
     {
         const double Away = FVector::Dist(Seen[I].At, V.GetActorLocation());
         W.Away = FMath::Min(W.Away, Away);
-        if (((V.GetActorLocation() - Seen[I].At) | Seen[I].Ahead) > 0.) Mirrors = FMath::Min(Mirrors, Away < 1500. && Seen[I].At.Z - GroundZ < 120. ? .04f : Away < 800. ? .15f : .6f);
+        if (((V.GetActorLocation() - Seen[I].At) | Seen[I].Ahead) > 0.) Mirrors = FMath::Min(Mirrors, Away < 1500. && Seen[I].At.Z - GroundZ < 120. ? .04f : Away < 800. ? .12f : .2f);
     }
     const bool bCut = FMath::Abs(W.Away - AwayWas) > 400.;         // from another place all at once: nobody sees what changes in this frame
     const bool bNear = bShines && Dusk > 0.f && WashNearer(W) < (PalmCity::Now(World).Late > .2f ? 2 : ThrowMost);

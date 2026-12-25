@@ -6,9 +6,10 @@ class APawn;
 class UWorld;
 
 /**
- * What a tyre that slides leaves behind: a strip of rubber on the road and a little smoke. Only near the camera, only on asphalt and concrete, and on a wet road
+ * What a tyre that slides leaves behind: a strip of rubber on the road and smoke. Only near the camera, only on asphalt and concrete, and on a wet road
  * no rubber and hardly any smoke. The strips are a fixed number of decals, the oldest is taken for the next one; nothing runs while no tyre slides.
  *   palm.Ride.Skids 0    neither, as before
+ *   palm.Ride.Smoke 0    a thin haze instead of the thick white smoke of a slide in a film (M_PalmTyreSmoke, pictures of real smoke)
  */
 struct FPalmSkid
 {

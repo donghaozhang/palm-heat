@@ -274,8 +274,11 @@ void UPalmLife::Cross(const FVector& At, double Now)
         const bool bDone = Crossers[I].Step == 4;
         Crossers.RemoveAtSwap(I);
         if (!Ped) continue;
+        const FVector Was = Ped->Home;
         Quit(*Ped, Ped->IsAvailable());
-        if (bDone && Ped->IsAvailable() && Ped->FleeLeft <= 0.f && !Ped->IsAsked()) Ped->Phase = 0.f;        // and on he goes
+        if (!bDone || !Ped->MayAsk()) continue;
+        if (Ped->Home.Equals(Was)) { Settle(*Ped); Ped->NextStop(); }       // a narrow road: his old walk is so near that he still has it, and he would go straight back over the road to it. He walks on this side from now on
+        Ped->Phase = 0.f;        // and on he goes
     }
     if (Now < NextCross || CVarOverRoad.GetValueOnGameThread() == 0) return;
     NextCross = Now + .6;
@@ -344,7 +347,7 @@ bool UPalmLife::Over(FCross& One, double Now)
     const FVector P = Ped->GetActorLocation(), Goes = (Its.Kerb[1 - One.From] - Its.Kerb[One.From]).GetSafeNormal2D(), Right = CrossRight(Goes), Near = Its.Kerb[One.From] + Right * One.Keeps, Far = Its.Kerb[1 - One.From] + Right * One.Keeps;
     if (FVector::DistSquared2D(P, Eyes) > FMath::Square(14000.) && Hidden(P))        // left behind: he is over, for all that anybody saw
     {
-        if (One.Step == 3) Bring(*Man, Its.Before[1 - One.From], Goes);
+        if (One.Step == 3) { Bring(*Man, Its.Before[1 - One.From], Goes); One.Step = 4; }
         return false;
     }
     if (Ped->ReplyState != APalmPed::EReplyState::None && One.Step != 3) { One.Until += .0625; return true; }       // the player talks with him
@@ -453,7 +456,7 @@ bool UPalmLife::Over(FCross& One, double Now)
         One.bBack = false;
         return true;
     }
-    if (Now > One.Until && Hidden(P)) { Bring(*Man, Its.Before[1 - One.From], Goes); return false; }
+    if (Now > One.Until && Hidden(P)) { Bring(*Man, Its.Before[1 - One.From], Goes); One.Step = 4; return false; }
     double Ahead = 0.;
     const APalmVehicle* Car = nullptr;
     const double Comes = CarBefore(Its, P, Way, FMath::Max(One.Speed, 150.f), Ahead, &Car);

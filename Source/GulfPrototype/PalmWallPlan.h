@@ -20,6 +20,10 @@ struct FPalmWallStretch
     float Step = 0.f;               // so high is the base that stands out from it by a hand's breadth; 0: it has none
     float Floor = 0.f, Over = 0.f;  // above Floor the wall stands so much farther out than below: less than nothing where a new ground floor stands before an old house
     float Bills = 1.f, Paint = 1.f, Dirt = 1.f;     // how much of each: 0 none, 1 a back street
+    static constexpr float Reach = 150.f, Nowhere = -1.e5f;
+    TArray<FVector2f> Ground;       // how high the pavement is at the wall and so far out from it, at even steps from the left end to the right one; or it is nowhere
+    TArray<FVector2f> Doors;        // from here to there somebody sweeps it, or there is no wall that would hold the dust
+    float Along = 0.f;              // where on its street the left end is: two walls in one line share what lies before them
     enum ECoat : uint8 { Bare, Worn, Plots };
     ECoat Coat = Bare;              // of a long plain wall: nothing, what the weather does to it, or besides that painted in pieces, each by another hand
     float Cracks = 0.f;             // how many: 1 on an old garden wall
@@ -35,7 +39,7 @@ struct FPalmWallPlan
     TArray<FPalmWallFace> Loose;    // corners that have come off, printed in front
     TArray<FPalmWallFace> Backs;    // and blank behind
     TArray<FPalmWallBox> Sheets, Paints;
-    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0;
+    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0;
     int32 Left = 0;                 // places where something would have hung if there had been room
 
     static FPalmWallPlan Of(const FPalmWallStretch& On);

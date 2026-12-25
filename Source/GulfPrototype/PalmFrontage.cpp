@@ -904,6 +904,9 @@ void UPalmFrontage::Glaze()
             Its[2] = 1.f + 59.f * Luck;
         }
         UStaticMesh* const Sheet = At.Num() && Panes[Which] ? Stock->Pane.Mesh(this, {Panes[Which].Get()}) : nullptr;
+        // Of so many alike each is left out where it stood wholly behind something in the frame before. After a post had gone by close to the camera that was a frame too late, and
+        // for so long one saw the old window. So each counts as much bigger than it is, four times its size to all sides and three metres out: it is but two triangles.
+        if (Sheet) Sheet->SetExtendedBounds(FBoxSphereBounds(FBox(FVector(-10., -4.5, -4.5), FVector(300., 4.5, 4.5))));
         UInstancedStaticMeshComponent* const Many = PalmTinyMany(Holder, Sheet, false, false);
         if (!Many) continue;
         Kept.Add(Sheet);

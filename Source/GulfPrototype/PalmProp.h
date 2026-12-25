@@ -35,6 +35,7 @@ struct FPalmHeld
     EPalmProp Has() const { return Prop; }
     bool IsShown() const { return bShown; }
     bool IsDropped() const { return bDropped; }
+    bool IsRolled() const { return Away >= 1.f; }       // the umbrella: closed again, and he may put it away
     double DroppedAt() const { return FellAt; }
     FVector Lies() const { return Falls.Num() ? Falls[0].To.GetLocation() : At.GetLocation(); }
     /** palm.Life.Drops */
@@ -48,7 +49,7 @@ private:
     FTransform At = FTransform::Identity;
     double FellAt = -1.e6, RaisedAt = -1.e6;
     float Away = 0.f;                       // 0 in use, 1 put by
-    bool bDropped = false, bLies = false;
+    bool bDropped = false, bLies = false, bRolled = false;
     void Place(const FTransform& Goal);
     void Fall(double Now);
     EPalmProp Prop = EPalmProp::None;

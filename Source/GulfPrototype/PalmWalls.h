@@ -51,6 +51,7 @@ private:
         FVector Stood = FVector::ZeroVector;        // and where: when what they found is taken down they start again from there
         EState Is = Fresh;
         bool bGarden = false;
+        bool bBlind = false;                        // a garden wall that stops no ray: then the box of its mesh is believed
         float Plane = 0.f;                          // where the wall is along +X; the rays find out
         int32 Asked = INDEX_NONE;                   // the next cell to ask for; before the first the ground, the plane and the upper edge
         int32 Free = 0, Shut = 0, Air = 0;          // cells

@@ -40,6 +40,16 @@ const FPaneRow PaneRows[] = {
 // When a trade opens and shuts, beyond 24 for the small hours.
 struct FHoursRow { float From, To; };
 const FHoursRow HoursRows[PalmShopArt::Trades] = {{0.f, 48.f}, {6.f, 26.f}, {10.f, 24.5f}, {9.f, 22.8f}, {10.f, 26.f}, {10.f, 22.8f}, {5.f, 20.5f}, {6.f, 22.5f}, {10.f, 24.5f}, {9.f, 23.f}, {7.f, 20.f}, {11.f, 26.f}, {11.f, 27.f}, {9.f, 19.f}, {8.f, 23.f}, {9.f, 22.5f}};
+/**
+ * What stood wholly behind something is drawn a frame late. After a post had gone by close to the camera the room of a shop and what is in its window were missing for so
+ * long, and one saw the house behind. So they count as big as the front they belong to: where any of that is seen, they are drawn.
+ */
+void AsFront(UStaticMesh* Mesh)
+{
+    using namespace PalmShopShapes;
+    if (Mesh) Mesh->SetExtendedBounds(FBoxSphereBounds(Mesh->GetBoundingBox() + FBox(FVector(0., -Half, 0.), FVector(Reach, Half, Ceiling + 190.))));
+}
+
 /** Which of the hems hangs from its awning. */
 int32 HemOf(const PalmShopShapes::FShop& Is) { return Is.Quarter % PalmShopShapes::Quarters * PalmShopShapes::Coats + PalmShopShapes::CoatOf(Is.Seed); }
 
@@ -317,9 +327,7 @@ bool UPalmShopFronts::Dye()
         Windows.SetNum(PalmShopArt::Trades * 2);
         Shells.SetNum(Shops.Num());
         Pane = Stock->Pane.Mesh(this, {Base[2].Get()});
-        // It is flat, and a post that goes by close to the camera can hide all of it. It then came back a frame late, and for so long there was no room behind the window.
-        // So it counts as thick and as high as the front it belongs to: where any of that is seen, it is drawn.
-        if (Pane && bFine) Pane->SetExtendedBounds(FBoxSphereBounds(Pane->GetBoundingBox().ExpandBy(FVector(0., 8., 0.), FVector(145., 8., 190.))));
+        if (bFine) AsFront(Pane);
         if (Base[3]) Cloth = Paint(FPalmModel::Solid, Base[3]);
         for (int32 Q = 0; Q < PalmShopShapes::Quarters * PalmShopShapes::Coats; ++Q)
         {
@@ -384,6 +392,7 @@ void UPalmShopFronts::Cast(FShopAt& Shop)
     PalmCity::Did(TEXT("shop front"));
     if (Shop.Is.bShut || Windows[Kind]) return;
     Windows[Kind] = Stock->Goods[Kind].Mesh(this, {});
+    if (bFine) AsFront(Windows[Kind]);
     Tris += Stock->Goods[Kind].Tris;
 }
 

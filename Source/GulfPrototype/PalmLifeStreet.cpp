@@ -35,6 +35,7 @@ TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some
 TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 2, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang. 2 = as 1, and of those who listen to a musician no two beside each other stand alike."));
 TAutoConsoleVariable<float> CVarLantern(TEXT("palm.Life.Lantern"), 1.f, TEXT("After dark a small lantern stands before the musician who plays: how bright, 1 is the usual. One light without a shadow for the whole city. 0 = none."));
 TAutoConsoleVariable<int32> CVarMind(TEXT("palm.Life.Mind"), 1, TEXT("1 = in the rain people leave the open tables, hurry or have an umbrella; after a bang some duck first; who comes to look takes pictures. 0 = none of that."));
+TAutoConsoleVariable<int32> CVarUmbrellas(TEXT("palm.Life.Umbrellas"), 7, TEXT("How many of ten people have an umbrella with them when it rains; the others hurry. 4 = as before."));
 TAutoConsoleVariable<int32> CVarRound(TEXT("palm.Life.Round"), 1, TEXT("1 = who walks sees a tree, a lamp post or somebody who stands there in his way and goes round it. 0 = he walks against it and turns back after a while, as before."));
 TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = people more than 38 m away throw no shadow and are drawn from their coarse models. 0 = all alike."));
 
@@ -429,7 +430,7 @@ void UPalmLife::Direct(double Now)
             FMan* const Man = Ped ? ManOf(Ped) : nullptr;
             if (!Man) { Place.Ped.Reset(); continue; }
             const bool bUpset = IsUpset(*Ped, Ped->FleeLeft, Ped->bFollowing || Ped->bChasing);
-            if (!Ped->IsAvailable() || bUpset || Ped->IsHidden() || (bRains && !Place.bRoof && Man->Hash % 10 >= 4))
+            if (!Ped->IsAvailable() || bUpset || Ped->IsHidden() || (bRains && !Place.bRoof && !HasUmbrella(*Man)))
             {
                 Man->NotBefore = Now + 30.;
                 Quit(*Ped, Ped->IsAvailable());
@@ -713,7 +714,7 @@ void UPalmLife::Stroll(double Now)
         const FVector Place = Pair.Side == 0.f ? L - Pair.Way * 105. : L + Right * (74. * Pair.Side);
         UCharacterMovementComponent* const Move = With->GetCharacterMovement();
         With->Swerve = Leads->Swerve;
-        Man->Pose = bRains && Man->Hash % 10 < 4 ? EPalmPose::Umbrella : Man->Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+        Man->Pose = bRains && HasUmbrella(*Man) ? EPalmPose::Umbrella : Man->Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
         if (bGoes)
         {
             const double Lag = FVector::DotProduct(Place - P, Pair.Way);
@@ -871,10 +872,17 @@ void UPalmLife::Mind(double Now)
     const FPalmCityState& City = PalmCity::Now(this);
     const bool bWas = bRains;
     bRains = bMinds && City.Rain > (bRains ? .08f : .2f);
-    if (bWas != bRains)
+    const int32 Had = Umbrellas;
+    Umbrellas = FMath::Clamp(CVarUmbrellas.GetValueOnGameThread(), 0, 10);
+    if (bWas != bRains || (bRains && Had != Umbrellas))
     {
-        for (FMan& Man : Men) Repace(Man);
-        UE_LOG(LogTemp, Display, TEXT("PALM_LIFE rain=%d t=%.1f"), bRains ? 1 : 0, Now);
+        int32 With = 0;
+        for (FMan& Man : Men)
+        {
+            Repace(Man);
+            With += HasUmbrella(Man);
+        }
+        UE_LOG(LogTemp, Display, TEXT("PALM_LIFE rain=%d umbrellas=%d of %d t=%.1f"), bRains ? 1 : 0, With, Men.Num(), Now);
     }
 
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();

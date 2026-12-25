@@ -1219,7 +1219,7 @@ void UPalmWalls::Crown(FWall& Wall)
     {
         const float R = FMath::Lerp(Wall.Joints[K], End(K), .43f), Ridge = float(Wall.Ridges[K] - Foot);
         Line.Reset();
-        for (float Down = 24.f; Down > .4f; Down -= 1.2f)
+        for (float Down = 24.f; Down > .4f; Down -= .6f)
         {
             FDepth Met;
             if (Ask(Wall, R, Ridge - Down, Wall.Plane + Before, Wall.Plane - 24.f, Met) == EHit::Air) break;
@@ -1231,7 +1231,9 @@ void UPalmWalls::Crown(FWall& Wall)
         return Line.Num() > 3 && Line.Last().Y < -3.f;
     };
     if (!Follow(Many / 2) && !Follow(0) && !Follow(Many - 1)) { Line.Reset(); return; }
-    Straighten(Line, .3f);
+    Straighten(Line, .2f);
+    // A little higher than it is, or its edges would come through.
+    for (FVector2f& Each : Line) Each.X += .35f;
     for (int32 K = 0; K < Many; ++K) if (End(K) - Wall.Joints[K] > 60.f) Wall.On.Caps.Add(FVector3f(Wall.Joints[K], End(K), float(Wall.Ridges[K] - Foot)));
 }
 

@@ -148,6 +148,7 @@ private:
         FVector Way = FVector::ForwardVector, Sight = FVector::ZeroVector;      // Sight: the window they look at
         double NextWord = 0., NextTurn = 0., NextSight = 0., SightUntil = 0., PointsAt = 0.;
         bool bStood = false, bWord = false;
+        FVector Was = FVector::ZeroVector;      // where he was the last time: a leap means that PalmBeachWalk has taken him along
     };
     struct FCrossing                            // from one kerb to the other, beside a junction with lights
     {
@@ -300,6 +301,7 @@ private:
     bool Gather(const FVector& At, bool bForce, double Now, int32 Count = 0);
     void Together(double Now);
     bool Walk(FParty& Party, double Now);
+    void Along(const APalmPed& Leads, double Now);      // to where he has been put
     const FDoor* WindowBeside(const FVector& At, const FVector& Way);
     bool StageGroup(double Now);
     FMan* CastOf(int32 Count, const FVector& Place, const FVector& Way, double Now);

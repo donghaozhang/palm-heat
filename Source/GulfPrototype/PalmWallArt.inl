@@ -1361,6 +1361,10 @@ void PaintDust(FPalmPicture& On, const FIntRect& Cell, int32 I)
         };
         const float Slow = Cloud(50.f, Out / 50.f, 0u), Mid = Cloud(12.5f, Out / 12.5f, 1u), Grain = FPalmBrush::Noise(X * .9f, Y * .9f, Seed + 2u), Far = Out * (.55f + 1.1f * Slow);
         FLinearColor Is(.23f, .185f, .135f, FMath::Clamp((.8f * FMath::Exp(-Far / 5.f) * (.6f + Mid) + .62f * FMath::Exp(-Far / 24.f) * FMath::Clamp((Mid - .3f) * 2.4f, 0.f, 1.3f) + .16f * Slow * FMath::Exp(-Out / 55.f)) * (.72f + .56f * Grain), 0.f, .82f));
+        // Sand from the beach lies in pale drifts, deep against the wall and thin where the feet go.
+        const float Drift = FMath::Clamp((Cloud(133.33f, .5f, 4u) - .32f) * 2.8f, 0.f, 1.f), Reach = 9.f + 62.f * Drift * (.45f + 1.1f * Slow);
+        const float Sand = FMath::Clamp((1.f - Out / Reach) * 1.9f + (Mid - .5f) * 1.6f + (Grain - .5f) * 1.1f, 0.f, 1.f);
+        Over(Is, FMath::Lerp(FLinearColor(.60f, .51f, .38f), FLinearColor(.83f, .74f, .58f), FMath::Clamp(.5f * Grain + .7f * Mid - .1f, 0.f, 1.f)), .84f * Sand);
         // Moss and weeds stand in the joint.
         const float Green = FMath::Clamp((Cloud(25.f, .5f, 3u) - .5f) * 7.f, 0.f, 1.f) * FMath::Exp(-Out / (2.5f + 6.f * Mid));
         Over(Is, FMath::Lerp(FLinearColor(.17f, .21f, .09f), FLinearColor(.33f, .37f, .16f), Grain), .85f * Green);
@@ -1384,6 +1388,12 @@ void PaintDust(FPalmPicture& On, const FIntRect& Cell, int32 I)
         }
     }
     for (int32 K = 0; K < 74; ++K) Leaf(B, Rng, Rng.FRandRange(.08f, A - .08f), .02f + .55f * FMath::Cube(Rng.FRand()), Rng.FRandRange(.017f, .036f));
+    // Large ones in heaps, as they come off the almond trees.
+    for (int32 K = 0; K < 7; ++K)
+    {
+        const float X = Rng.FRandRange(.5f, A - .5f);
+        for (int32 N = Rng.RandRange(3, 9); N > 0; --N) Leaf(B, Rng, X + (Rng.FRand() + Rng.FRand() - 1.f) * .38f, .07f + .42f * FMath::Square(Rng.FRand()), Rng.FRandRange(.044f, .082f));
+    }
 }
 
 /** Hundred centimetres wide, seventy-five deep. */

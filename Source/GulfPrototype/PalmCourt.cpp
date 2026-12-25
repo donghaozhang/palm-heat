@@ -22,7 +22,7 @@
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarCourt(TEXT("palm.Court"), 1, TEXT("1 = the bare asphalt between the houses that people cross is a court with stone slabs, beds, shrubs and palms. 0 = bare asphalt."));
+TAutoConsoleVariable<int32> CVarCourt(TEXT("palm.Court"), 1, TEXT("1 = the bare asphalt between the houses that people cross is a court with stone slabs, beds, shrubs, palms and lamps on posts. 0 = bare asphalt."));
 
 constexpr double CourtFrom = 26000., CourtSoon = 7000.;     // so far from it is it built, and here in a hurry
 constexpr double CourtReach = 700.;                         // of the ground on both sides of a way that belongs to it
@@ -81,6 +81,7 @@ void UPalmCourt::Clear()
 {
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
+    if (UPalmFrontage* const Front = GetWorld() ? GetWorld()->GetSubsystem<UPalmFrontage>() : nullptr) Front->Join({});
     Kept.Reset();
     Slabs.Reset();
     Yards.Reset();          // the background keeps its own hold on what it makes
@@ -349,11 +350,15 @@ bool UPalmCourt::Build(FYard& Yard)
     if (Step == 7) { Plant(Yard); return false; }
     if (Stock.Parts.IsValidIndex(Step - 8)) { Put(Yard, Stock.Parts[Step - 8].Mesh(this, By, Stock.Laid.Parts[Step - 8].Bodies), 40000.f, true, true); return false; }
 
+    TArray<PalmFrontShapes::FLamp> Lit;
+    for (const FVector& Each : Stock.Laid.Lamps) Lit.Add({Each, 0, true, 0.f});
+    if (Lit.Num()) GetWorld()->GetSubsystem<UPalmFrontage>()->Join(Lit);
+
     int32 Tris = Stock.Floor.Tris + Stock.Rims.Tris, Palms = 0;
     for (const FPalmCast& Each : Stock.Parts) Tris += Each.Tris;
     for (const PalmFrontShapes::FGreen& Each : Stock.Laid.Greens) Palms += Each.bPalm ? 1 : 0;
-    UE_LOG(LogTemp, Display, TEXT("PALM_COURT done bare=%d squares=%d beds=%d parts=%d shrubs=%d palms=%d tris=%d rays=%d frames=%d plan_ms=%.0f build_ms=%.1f paint=%d"), Stock.Bare, Stock.Laid.Squares, Stock.Laid.Beds, Stock.Parts.Num(),
-        Stock.Laid.Greens.Num() - Palms, Palms, Tris, Yard.Rays, Yard.Frames, Stock.Planned * 1000., Yard.Seconds * 1000., Slabs[0] ? 1 : 0);
+    UE_LOG(LogTemp, Display, TEXT("PALM_COURT done bare=%d squares=%d beds=%d parts=%d shrubs=%d palms=%d lamps=%d tris=%d rays=%d frames=%d plan_ms=%.0f build_ms=%.1f paint=%d"), Stock.Bare, Stock.Laid.Squares, Stock.Laid.Beds, Stock.Parts.Num(),
+        Stock.Laid.Greens.Num() - Palms, Palms, Stock.Laid.Lamps.Num(), Tris, Yard.Rays, Yard.Frames, Stock.Planned * 1000., Yard.Seconds * 1000., Slabs[0] ? 1 : 0);
     Yard.Stock.Reset();
     return true;
 }

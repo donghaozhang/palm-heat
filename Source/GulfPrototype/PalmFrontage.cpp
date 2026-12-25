@@ -14,6 +14,7 @@
 #else
 #define PALM_FRONT_ROOFS 0
 #endif
+#include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -48,6 +49,7 @@ const TCHAR* const FrontRooms[] = {
 #include "PalmMapBeach_Far.inl"
     nullptr};
 constexpr int32 FrontRowCount = UE_ARRAY_COUNT(FrontRows) - 1, GlassNumbers = 6, RoomCopiesKept = 5;
+constexpr EParallelForFlags FrontQuietly = EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced;
 constexpr double FrontRowsBelow = 330.;         // what is painted lower than this belongs to the ground floor
 constexpr double FrontShopHalf = 312.;           // of a small shop, with the frame of its front
 constexpr double FrontOnStreet = 1000., FrontNearStreet = 2400.;      // how far a wall is from the kerb that gets a floor of its own, and one of which only the windows are built
@@ -122,13 +124,6 @@ bool FrontColoursKnown(const UWorld& World)
 #else
     return true;
 #endif
-}
-
-/** Whether two walls would show the same name: each has up to three, see Storey, every fifth from its first. */
-bool SignsMeet(int32 A, int32 B)
-{
-    const int32 Apart = (A - B + PalmFrontArt::Names) % PalmFrontArt::Names;
-    return Apart == 0 || Apart == 5 || Apart == 10 || Apart == PalmFrontArt::Names - 5 || Apart == PalmFrontArt::Names - 10;
 }
 
 void FrontJoin(FPalmModel& Into, const FPalmModel& From, const FTransform& By)
@@ -228,18 +223,12 @@ bool UPalmFrontage::Start()
     {
         const double From = FPlatformTime::Seconds();
         Into->Letters.Measure();
-        {
-            PalmFrontArt::FSheets Sheets;
-            PalmFrontArt::Paint(Sheets, Into->Letters);
-            Into->Colour = Sheets.Colour.Copies();
-            Into->Bumps = Sheets.Bumps.Copies();
-            Into->Shine = Sheets.Shine.Copies();
-            Into->Boards = Sheets.Boards.Copies();
-        }
+        PalmFrontArt::FSheets Sheets;
+        PalmFrontArt::Paint(Sheets, Into->Letters);
         constexpr int32 Wide = PalmFrontArt::RoomWide;
         FPalmPicture All;
         if (!bCubes) All.Start(Wide * 5, Wide * PalmFrontArt::Rooms, FColor(0, 0, 0, 255));
-        for (int32 Room = 0; Room < PalmFrontArt::Rooms; ++Room)
+        ParallelFor(PalmFrontArt::Rooms, [&Into, &All, bCubes](int32 Room)
         {
             TArray<FPalmPicture> Walls, Faces;
             PalmFrontArt::Room(Room, Walls);
@@ -247,7 +236,7 @@ bool UPalmFrontage::Start()
             {
                 for (int32 W = 0; W < Walls.Num(); ++W)
                     for (int32 Y = 0; Y < Wide; ++Y) FMemory::Memcpy(&All.Px[(Room * Wide + Y) * All.Wide + W * Wide], &Walls[W].Px[Y * Wide], Wide * sizeof(FColor));
-                continue;
+                return;
             }
             PalmFrontArt::Cube(Walls, Faces);
             Into->Cubes[Room].SetNum(RoomCopiesKept);
@@ -256,13 +245,12 @@ bool UPalmFrontage::Start()
                 const TArray<TArray<FColor>> Copies = Face.Copies();
                 for (int32 M = 0; M < RoomCopiesKept; ++M) Into->Cubes[Room][M].Append(Copies[M]);
             }
-        }
-        if (!bCubes)
-        {
-            // Fewer copies than there could be: in the smaller ones the rooms would run into one another.
-            Into->Rooms = All.Copies();
-            Into->Rooms.SetNum(FMath::Min(Into->Rooms.Num(), RoomCopiesKept));
-        }
+        }, FrontQuietly);
+        const FPalmPicture* const Whole[] = {&Sheets.Colour, &Sheets.Bumps, &Sheets.Shine, &Sheets.Boards, &All};
+        TArray<TArray<FColor>>* const To[] = {&Into->Colour, &Into->Bumps, &Into->Shine, &Into->Boards, &Into->Rooms};
+        ParallelFor(UE_ARRAY_COUNT(To), [&Whole, &To](int32 K) { if (Whole[K]->Px.Num()) *To[K] = Whole[K]->Copies(); }, FrontQuietly);
+        // Fewer copies than there could be: in the smaller ones the rooms would run into one another.
+        if (!bCubes) Into->Rooms.SetNum(FMath::Min(Into->Rooms.Num(), RoomCopiesKept));
         Into->Painted = FPlatformTime::Seconds() - From;
     });
     return true;
@@ -457,7 +445,7 @@ void UPalmFrontage::Ask(const FHouse& House)
 void UPalmFrontage::Choose()
 {
     // Greedy, the houses one after the other: each looks at those round it that have chosen.
-    TArray<int32> Looks, Names;
+    TArray<int32> Looks;
     Looks.Init(INDEX_NONE, Houses.Num());
     for (int32 I = 0; I < Plans.Num(); ++I)
     {
@@ -486,17 +474,37 @@ void UPalmFrontage::Choose()
             }
         }
         Plan.Is.Look = Look;
-        int32 Name = Plan.Is.Seed / 7u % uint32(PalmFrontArt::Names);
-        for (int32 Try = 0; Try < PalmFrontArt::Names; ++Try, Name = (Name + 1) % PalmFrontArt::Names)
-        {
-            bool bAlone = true;
-            for (int32 K = 0; K < I; ++K) bAlone &= !SignsMeet(Names[K], Name) || FVector::DistSquared2D(Plans[K].At.GetLocation(), Here) > FMath::Square(5500.);
-            if (bAlone) break;
-        }
-        Names.Add(Name);
-        Plan.Is.Name = Name;
         Plan.Is.bBusy = FrontRoll(Plan.Is.Seed, 3) < .7f;
     }
+    // Who keeps which shop: each takes the name whose like is farthest away, and rather not what its neighbours sell.
+    struct FNamed { FVector At; int32 Name; };
+    TArray<FNamed> Named;
+    double Apart = 1.e9;
+    for (FPlan& Plan : Plans)
+        for (PalmFrontShapes::FHole& Hole : Plan.Is.Holes)
+        {
+            if (Hole.Kind != PalmFrontShapes::EHole::Shop) continue;
+            constexpr double Sight = 16000., Beside = 4500.;
+            const FVector At = Plan.At.TransformPosition(FVector(PalmFrontShapes::Depth, -Hole.At, 0.));
+            const int32 First = int32(HashCombine(Plan.Is.Seed, uint32(FMath::RoundToInt32(Hole.At) + 9000)) % uint32(PalmFrontArt::Names));
+            double Most = -1., Nearest = 1.e9;
+            for (int32 Try = 0; Try < PalmFrontArt::Names; ++Try)
+            {
+                const int32 Name = (First + Try * 5) % PalmFrontArt::Names, Room = PalmFrontArt::RoomOf(Name);
+                double Same = 1.e9, Alike = Beside;
+                for (const FNamed& Each : Named)
+                {
+                    const double Off = FVector::Dist2D(Each.At, At);
+                    if (Each.Name == Name) Same = FMath::Min(Same, Off);
+                    if (PalmFrontArt::RoomOf(Each.Name) == Room) Alike = FMath::Min(Alike, Off);
+                }
+                const double Good = FMath::Min(Same, Sight) / Sight * 2. + Alike / Beside;
+                if (Good > Most + .001) { Most = Good; Hole.Name = Name; Nearest = Same; }
+            }
+            Named.Add({At, Hole.Name});
+            Apart = FMath::Min(Apart, Nearest);
+        }
+    NamesApart = Named.Num() > 1 && Apart < 1.e8 ? FMath::RoundToInt32(Apart / 100.) : 0;
     // Where two walls of a house meet that both stand out, the one that is longer goes round the corner.
     for (FPlan& Plan : Plans)
         for (const FPlan& Other : Plans)
@@ -515,23 +523,35 @@ void UPalmFrontage::Shape()
     Shaping = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Stock, All = Plans]()
     {
         const double From = FPlatformTime::Seconds();
-        for (int32 I = 0; I < All.Num();)
+        // House by house, as many at once as there are hands for; what is theirs together is counted in the end.
+        struct FShare { TArray<FStock::FGlass> Glass; TArray<PalmFrontShapes::FLamp> Lamps; TArray<PalmFrontShapes::FEdge> Rims; int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0; };
+        TArray<FIntPoint> Runs;
+        for (int32 I = 0; I < All.Num(); ++I)
         {
-            FStock::FPart& Part = Into->Parts.AddDefaulted_GetRef();
-            Part.At = All[I].At;
+            if (I == 0 || All[I].House != All[I - 1].House) Runs.Add(FIntPoint(I, I));
+            Runs.Last().Y = I + 1;
+        }
+        TArray<FShare> Shares;
+        Shares.SetNum(Runs.Num());
+        Into->Parts.SetNum(Runs.Num());
+        ParallelFor(Runs.Num(), [&Into, &All, &Runs, &Shares](int32 Run)
+        {
+            FStock::FPart& Part = Into->Parts[Run];
+            FShare& Its = Shares[Run];
+            Part.At = All[Runs[Run].X].At;
             FPalmModel Far, Near, Cards;
-            for (const int32 House = All[I].House; I < All.Num() && All[I].House == House; ++I)
+            for (int32 I = Runs[Run].X; I < Runs[Run].Y; ++I)
             {
                 const FPlan& Plan = All[I];
                 const FTransform To = Plan.At.GetRelativeTransform(Part.At);
                 PalmFrontShapes::FMade Made;
                 PalmFrontShapes::Storey(Plan.Is, Made);
-                Into->Windows += Made.Windows;
-                Into->Doors += Made.Doors;
-                Into->Signs += Made.Signs;
-                Into->Awnings += Made.Awnings;
+                Its.Windows += Made.Windows;
+                Its.Doors += Made.Doors;
+                Its.Signs += Made.Signs;
+                Its.Awnings += Made.Awnings;
                 for (const PalmFrontShapes::FPane& Each : Made.Panes)
-                    Into->Glass.Add({FTransform(Plan.At.GetRotation(), Plan.At.TransformPosition(FVector(PalmFrontShapes::Glazed, -Each.At, Each.Up)), FVector(1., Each.Wide, Each.High)), Each});
+                    Its.Glass.Add({FTransform(Plan.At.GetRotation(), Plan.At.TransformPosition(FVector(PalmFrontShapes::Glazed, -Each.At, Each.Up)), FVector(1., Each.Wide, Each.High)), Each});
                 FPalmModel Lit;
                 for (const PalmFrontShapes::FLamp& Each : Made.Lamps)
                 {
@@ -539,12 +559,12 @@ void UPalmFrontage::Shape()
                     const FVector2f Uv0(0.f, 0.f), Uv1(1.f, 1.f);
                     if (Each.bDown) Lit.Quad(FVector(R - 170., Ground, O - 130.), FVector(R + 170., Ground, O - 130.), FVector(R + 170., Ground, O + 170.), FVector(R - 170., Ground, O + 170.), Uv0, Uv1, FPalmModel::Solid);
                     else Lit.Quad(FVector(R - 80., U + 110., Wall), FVector(R + 80., U + 110., Wall), FVector(R + 80., U - 110., Wall), FVector(R - 80., U - 110., Wall), Uv0, Uv1, FPalmModel::Solid);
-                    Into->Lamps.Add({Plan.At.TransformPosition(FVector(O, -R, U)), Each.Glow, Each.bDown, float(Plan.At.Rotator().Yaw)});
+                    Its.Lamps.Add({Plan.At.TransformPosition(FVector(O, -R, U)), Each.Glow, Each.bDown, float(Plan.At.Rotator().Yaw)});
                 }
                 for (const PalmFrontShapes::FHem& Each : Made.Hems)
                 {
                     const auto End = [&](double Side) { return Plan.At.TransformPosition(FVector(Each.At.Z, Side * Each.Wide * .5 - Each.At.X, Each.At.Y)); };
-                    Into->Rims.Add({End(1.), End(-1.), Plan.At.GetLocation().Z + Plan.Is.Ground});
+                    Its.Rims.Add({End(1.), End(-1.), Plan.At.GetLocation().Z + Plan.Is.Ground});
                 }
                 FrontJoin(Far, Made.Far, To);
                 FrontJoin(Near, Made.Near, To);
@@ -554,7 +574,18 @@ void UPalmFrontage::Shape()
             Part.Far = FPalmCast::Of(Far);
             Part.Near = FPalmCast::Of(Near);
             Part.Cards = FPalmCast::Of(Cards);
-            Into->Tris += Part.Far.Tris + Part.Near.Tris;
+        }, FrontQuietly);
+        for (int32 Run = 0; Run < Runs.Num(); ++Run)
+        {
+            FShare& Its = Shares[Run];
+            Into->Glass.Append(MoveTemp(Its.Glass));
+            Into->Lamps.Append(MoveTemp(Its.Lamps));
+            Into->Rims.Append(MoveTemp(Its.Rims));
+            Into->Windows += Its.Windows;
+            Into->Doors += Its.Doors;
+            Into->Signs += Its.Signs;
+            Into->Awnings += Its.Awnings;
+            Into->Tris += Into->Parts[Run].Far.Tris + Into->Parts[Run].Near.Tris;
         }
         // One sheet of glass, a centimetre square, that every window stretches.
         FPalmModel Sheet;
@@ -673,7 +704,7 @@ void UPalmFrontage::Glaze()
             TStaticArray<float, GlassNumbers>& Its = Numbers.AddDefaulted_GetRef();
             Its[0] = float(Each.Is.Room);
             Its[1] = Each.Is.bLit ? (Each.Is.Room < 6 ? .95f : 1.35f) : .12f;
-            Its[2] = Each.Is.Who;
+            Its[2] = 0.f;           // whoever walked about in there looked cut out of paper
             Its[3] = float(Each.Is.Wide);
             Its[4] = float(Each.Is.High);
             Its[5] = Each.Is.Veil;
@@ -817,8 +848,8 @@ bool UPalmFrontage::Step()
         {
             int32 Whole = 0, Close = 0;
             for (const FPlan& Each : Plans) { Whole += Each.Is.bStreet ? 1 : 0; Close += Each.Is.Path < 150. ? 1 : 0; }
-            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d close=%d matched=%d tris=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
-                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
+            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d close=%d matched=%d tris=%d names_apart=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
+                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, NamesApart, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
                 Stock->Shaped * 1000., Seconds * 1000.);
         }
         // Thousands of small lists: the background throws them away.

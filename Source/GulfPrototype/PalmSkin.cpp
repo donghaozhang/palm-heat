@@ -21,6 +21,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 #include "Misc/Crc.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -270,6 +272,7 @@ void UPalmSkin::Deinitialize()
     Bodies.Reset();
     Paints.Reset();
     ByKey.Reset();
+    Warm.Reset();
     Super::Deinitialize();
 }
 
@@ -555,7 +558,47 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
         ++Kinds[int32(Kind)];
     }
     ++Done;
+    Preheat(Body);
     if (Body.bNear) Face(Body, true);
+}
+
+/** Has the programs for a near face built while nobody is near yet. The engine leaves a figure out of the picture for as long as one is missing. */
+void UPalmSkin::Preheat(const FPalmSkinBody& Body)
+{
+    USkeletalMeshComponent* const Part = Body.Part.Get();
+    USkeletalMesh* const Mesh = Body.Figure.Get();
+    if (!bFine || !FineFace || !Part || !Mesh || Warm.Contains(Mesh)) return;
+    FPSOPrecacheParams Params;
+    Part->SetupPrecachePSOParams(Params);
+    Params.bAnyMaterialHasWorldPositionOffset = true;           // with lids that move there is one, and the clothes are asked for anew
+    FMaterialInterfacePSOPrecacheParamsList List;
+    Part->CollectPSOPrecacheData(Params, List);
+    if (List.IsEmpty()) return;         // its points are still on their way
+    TArray<FPSOPrecacheVertexFactoryDataList, TInlineAllocator<4>> Ways;
+    for (const FMaterialInterfacePSOPrecacheParams& Each : List) Ways.AddUnique(Each.VertexFactoryDataList);
+    const FPSOPrecacheParams Whole = List[0].PSOPrecacheParams;
+    for (UMaterialInterface* const Each : { FineFace.Get(), FineEye.Get(), FineLash ? FineLash.Get() : PlainLash.Get(), FineMouth.Get() })
+        for (const FPSOPrecacheVertexFactoryDataList& Way : Ways)
+        {
+            if (!Each) continue;
+            FMaterialInterfacePSOPrecacheParams& One = List.AddDefaulted_GetRef();
+            One.MaterialInterface = Each;
+            One.PSOPrecacheParams = Whole;
+            One.VertexFactoryDataList = Way;
+        }
+    FWarm& Its = Warm.Add(Mesh);
+    Its.Since = FPlatformTime::Seconds();
+    TArray<FMaterialPSOPrecacheRequestID> Ids;
+    PrecacheMaterialPSOs(List, Ids, Its.Left);
+}
+
+bool UPalmSkin::IsWarm(const FPalmSkinBody& Body)
+{
+    Preheat(Body);
+    FWarm* const Its = Warm.Find(Body.Figure);
+    if (!Its) return true;
+    Its->Left.RemoveAllSwap([](const FGraphEventRef& Each) { return !Each || Each->IsComplete(); });
+    return Its->Left.IsEmpty() || FPlatformTime::Seconds() - Its->Since > 8.;        // who waits that long is better shown at once
 }
 
 /** The paint for a part of a face that is near, one for all who look the same there. */
@@ -618,7 +661,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
 int32 UPalmSkin::Face(FPalmSkinBody& Body, bool bNear)
 {
     USkeletalMeshComponent* const Part = Body.Part.Get();
-    if (!Part || !Body.bDone) return 0;
+    if (!Part || !Body.bDone || (bNear && !IsWarm(Body))) return 0;
     int32 Has = 0, Hangs = 0;
     const int32 Lash = FineLash ? 4 : 8;
     for (int32 I = Body.Pieces.Num() - 1; I >= 0; --I)
@@ -771,10 +814,11 @@ void UPalmSkin::Fit(USkeletalMeshComponent* Body)
 
 FString UPalmSkin::Status() const
 {
-    int32 There = 0, Ready = 0, Pieces = 0;
+    int32 There = 0, Ready = 0, Pieces = 0, Cold = 0;
+    for (const auto& Each : Warm) Cold += Each.Value.Left.ContainsByPredicate([](const FGraphEventRef& One) { return One && !One->IsComplete(); }) ? 1 : 0;
     for (const FPalmSkinBody& Each : Bodies) if (Each.Part.IsValid()) { ++There; Ready += Each.bDone; Pieces += Each.Pieces.Num(); }
-    return FString::Printf(TEXT("on=%d people=%d done=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f spent_ms=%.1f worst_ms=%.2f"),
-        bOn ? 1 : 0, There, Ready, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Spent, Worst);
+    return FString::Printf(TEXT("on=%d people=%d done=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f figures=%d cold=%d spent_ms=%.1f worst_ms=%.2f"),
+        bOn ? 1 : 0, There, Ready, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Warm.Num(), Cold, Spent, Worst);
 }
 
 void UPalmSkin::Tick(float DeltaSeconds)

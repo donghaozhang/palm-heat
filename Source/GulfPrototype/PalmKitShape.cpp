@@ -68,7 +68,7 @@ const FKitRow KitRows[] =
       990, { 174, 176, 162, 148, 137, 129, 125, 129, 139, 153, 169, 186, 178, 173, 168, 161, 155, 152, 150, 152, 155, 159, 165, 173 } },
     { TEXT("F12"), { 90, 100, 4 }, { 84, 156, 1330 }, { 28, 95, 13 }, { -84, 151, 1335 }, { -33, 94, 8 }, { 311, -18, 1286 }, { 54, 22, -81 },
       { 73, 129, 126, 125, 125, 115, 100, 85, 84, 134, 131, 129, 128, 121, 110, 77, 104, 130, 129, 128, 128, 125, 123, 117 },
-      { 104, 131, 152, 151, 153, 154, 142, 68, 110, 137, 152, 152, 154, 156, 145, 92, 109, 140, 155, 155, 157, 159, 148, 105 },
+      { 104, 131, 152, 158, 159, 154, 142, 68, 110, 137, 152, 159, 160, 156, 145, 92, 109, 140, 155, 162, 163, 159, 148, 105 },
       990, { 181, 180, 165, 145, 128, 119, 115, 120, 130, 146, 165, 180, 177, 171, 167, 164, 160, 151, 148, 151, 158, 164, 168, 173 } },
 };
 
@@ -212,13 +212,19 @@ float KitRound(const int16* Row, int32 Num, float Turn)
     return FMath::Lerp(float(Row[I % Num]), float(Row[(I + 1) % Num]), X - I) * .1f;
 }
 
-/** How deep the cloth lies there: X from -14 to 14, V from the lower of the three rows to the upper. */
+/** How deep the cloth lies there: X from -14 to 14, V from the lower of the three rows to the upper. Between the places that were measured it is as round as the back is: a straight line would run under the cloth where that turns to the side. */
 float KitDeep(const int16* Rows, float X, float V)
 {
     const float A = FMath::Clamp((X + 14.f) / 4.f, 0.f, 6.999f), B = FMath::Clamp(V * 2.f, 0.f, 1.999f);
     const int32 I = int32(A), J = int32(B);
-    const auto At = [Rows](int32 Column, int32 Row) { return Rows[Row * 8 + Column] * .1f; };
-    return FMath::Lerp(FMath::Lerp(At(I, J), At(I + 1, J), A - I), FMath::Lerp(At(I, J + 1), At(I + 1, J + 1), A - I), B - J);
+    const float T = A - I;
+    const auto Along = [&](int32 Row)
+    {
+        const auto At = [&](int32 Column) { return Rows[Row * 8 + Column] * .1f; };
+        const float P1 = At(I), P2 = At(I + 1), P0 = I > 0 ? At(I - 1) : 3.f * (P1 - P2) + At(I + 2), P3 = I < 6 ? At(I + 2) : 3.f * (P2 - P1) + At(I - 1);
+        return P1 + .5f * T * (P2 - P0 + T * (2.f * P0 - 5.f * P1 + 4.f * P2 - P3 + T * (3.f * (P1 - P2) + P3 - P0)));
+    };
+    return FMath::Lerp(Along(J), Along(J + 1), B - J);
 }
 
 /** A word on the cloth of the back or the front. */
@@ -227,8 +233,9 @@ void KitWord(FShape& Into, EPaint Paint, const int16* Rows, bool bBack, const FK
     const float Side = bBack ? -1.f : 1.f;
     KitSheet(Into, 14, 4, Paint, FVector3f(0.f, 0.f, From), [&](float U, float V)
     {
-        const float X = Side * (U - .5f) * Wide, Z = FMath::Lerp(To, From, V);
-        return FVector3f(X, Side * (KitDeep(Rows, X, (Z - Low) / 8.f) + Lift), Z);
+        // Its ends stand off a little more: when he runs, the blades of his shoulders push the cloth out there.
+        const float X = Side * (U - .5f) * Wide, Z = FMath::Lerp(To, From, V), End = FMath::Clamp((FMath::Abs(X) - 5.f) / 6.f, 0.f, 1.f);
+        return FVector3f(X, Side * (KitDeep(Rows, X, (Z - Low) / 8.f) + Lift + .45f * End * End * (3.f - 2.f * End)), Z);
     }, [&](float U, float V) { return KitAt(Rect, U, V); });
 }
 }
@@ -340,7 +347,7 @@ void PalmKitShape::Torso(int32 Row, bool bSwat, FShape& Into)
         KitWord(Into, Print, Who.Front, false, KitPolice, 21.f, 126.2f, 131.6f, 124.f, .55f);
         return;
     }
-    KitWord(Into, Ink, Who.Back, true, KitPolice, 26.f, 128.4f, 135.4f, 128.f, .5f);
+    KitWord(Into, Ink, Who.Back, true, KitPolice, Who.Who[0] == TEXT('F') ? 23.5f : 26.f, 128.4f, 135.4f, 128.f, .5f);        // her back is narrower
     const FVector3f Up(0.f, 0.f, 1.f);
     const auto Out = [](const int16* From) { return (KitVector(From, .01f) + FVector3f(0.f, .7f, 0.f)).GetSafeNormal(); };
     const FVector3f Left = Out(Who.LeftOut), Right = Out(Who.RightOut);

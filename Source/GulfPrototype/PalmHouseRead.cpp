@@ -7,6 +7,26 @@ constexpr double Near = 45.;        // a wall may have a step that deep and is s
 double Dot2(const FVector& A, const FVector& B) { return A.X * B.X + A.Y * B.Y; }
 }
 
+double FPalmHouseWall::Skin(double R, double U) const
+{
+    double Its = -1.e9;
+    for (const FFace& F : Faces)
+    {
+        const auto Side = [&](const FVector2D& A, const FVector2D& B) { return (B.X - A.X) * (U - A.Y) - (B.Y - A.Y) * (R - A.X); };
+        const double A = Side(F.P[0], F.P[1]), B = Side(F.P[1], F.P[2]), C = Side(F.P[2], F.P[0]);
+        if ((A >= 0. && B >= 0. && C >= 0.) || (A <= 0. && B <= 0. && C <= 0.)) Its = FMath::Max(Its, F.O);
+    }
+    return Its < -1.e8 ? 0. : Its;
+}
+
+double FPalmHouseWall::Skin(double R0, double R1, double U) const
+{
+    if (Faces.Num() == 0) return 0.;
+    double Its = 0.;
+    for (double R = R0 + 4.; R < R1; R += 25.) Its = FMath::Min(Its, Skin(R, U));
+    return Its;
+}
+
 double FPalmHouseShape::Top(double X, double Y) const
 {
     const int32 A = FMath::FloorToInt32((X - RoofX) / RoofCell), B = FMath::FloorToInt32((Y - RoofY) / RoofCell);
@@ -104,6 +124,16 @@ bool FPalmHouseShape::Read(TConstArrayView<FVector3f> Points, TConstArrayView<in
         Wall.Wide = R1 - R0;
         for (const int32 I : G.Panes) Wall.Panes.Add({Dot2(From[I].At, Right) - R0, From[I].At.Z, FMath::Min(0., Dot2(From[I].At, G.Out) - Off), From[I].Wide, From[I].High, From[I].Kind});
         Wall.Panes.Sort([](const FPalmHouseWall::FPane& A, const FPalmHouseWall::FPane& B) { return A.U != B.U ? A.U < B.U : A.R < B.R; });
+
+        if (Wall.Panes.ContainsByPredicate([](const FPalmHouseWall::FPane& P) { return P.O < -5.; }))
+            for (const FTri& T : All)
+            {
+                const double O = Dot2(T.P[0], G.Out) - Off;
+                if (Dot2(T.N, G.Out) < .98 || O < -60. || O > Near) continue;
+                FPalmHouseWall::FFace& F = Wall.Faces.AddDefaulted_GetRef();
+                F.O = O;
+                for (int32 K = 0; K < 3; ++K) F.P[K] = FVector2D(Dot2(T.P[K], Right) - R0, T.P[K].Z);
+            }
 
         // How high it is, foot by foot: a hut on the roof may stand flush with it, and a wing may be lower.
         TArray<double> Tops;

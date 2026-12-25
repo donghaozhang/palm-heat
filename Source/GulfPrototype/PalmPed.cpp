@@ -352,7 +352,9 @@ void APalmPed::Tick(float Dt)
     {
         ConsumeMovementInputVector();
         GetCharacterMovement()->Velocity=FVector(0.,0.,GetCharacterMovement()->Velocity.Z);
-        if (!FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
+        const bool bDown=PalmStagger::IsDown(*this);
+        if (bDown) FPalmPoliceFire::Away(*this);      // no gun in a hand he falls on
+        if (bDown || !FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
         return;
     }
     if (!IsAvailable())

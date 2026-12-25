@@ -61,7 +61,8 @@ private:
     TArray<FTransform> At;
     bool bTried = false, bOwn = false, bShown = false, bSaid = false;
     double SumMs = 0., MostMs = 0.;
-    int32 Frames = 0;
+    int32 Frames = 0, MostBits = 0;
+    int32 Before = 0, Drawn = 0;        // how many bits were in the picture a frame ago, and how many frames were drawn
 
     void Measure(const APalmVehicle& Car, float Dt);
     void Throw(FCar& Entry, const APalmVehicle& Car, float Wet, float Much, float Dt);

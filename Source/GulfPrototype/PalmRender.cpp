@@ -1,15 +1,13 @@
 // What holds up the thread that prepares the picture, and the graphics chip. No header: nothing else needs to know.
 //
-// Two switches to try things with. Both are off, that is, as the engine does it: measured side by side in the same game, neither made a picture faster.
+// Four switches, each with its own way back to what the engine does.
 //
-// 1. Whether something that is not Nanite is hidden behind a house is asked of the graphics chip, and the answer is read a frame later. By default the
-//    engine reads the answers of the frame just before and may wait for them. Read one frame later still, that wait is gone, but the thread then waits
-//    just as long somewhere else. The price: something that comes out from behind a corner may be drawn one frame later. After a cut the old answers
-//    are not used at all.
-// 2. A development build checks every step of every picture for mistakes of the person who wrote the step.
-//
-// And two that are on:
-//
+// 1. Whether something that is not Nanite is hidden behind a house is asked of the graphics chip. By default the engine reads the answers of the frame just
+//    before, and waits for them when the chip is late. Read one frame later still, a picture takes as long as before on average, but the slow ones come
+//    sooner: the slowest of a hundred took 1.2 to 2 ms less, at a crossing, from above and at night, in seven pairs out of seven. The price: something that
+//    comes out from behind a corner may be drawn one frame later. After a cut the old answers are not used at all. A film recorded in fixed steps has all
+//    the time it needs, so there it stays as the engine does it.
+// 2. A development build checks every step of every picture for mistakes of the person who wrote the step. With or without, a picture took as long: left on.
 // 3. Palms, hedges, cars and all else that is not Nanite: the engine asks of a whole batch whether a house hides it, but not of the single copies in it.
 //    Now the chip looks at every copy with the depth of the frame before and leaves out those that stood wholly behind something: 1.1 ms at a crossing.
 //    What comes out from behind a corner is drawn one frame later; what comes in from the edge of the picture, or after a cut, at once.
@@ -28,8 +26,8 @@ namespace
 void Apply();
 void Changed(IConsoleVariable*) { Apply(); }
 
-TAutoConsoleVariable<int32> CVarAnswers(TEXT("palm.Render.Answers"), 0,
-    TEXT("How many frames after the question the rendering thread reads what is hidden behind something: 2 = without waiting for the graphics chip, 3 = one more, 0 = as the engine does it."),
+TAutoConsoleVariable<int32> CVarAnswers(TEXT("palm.Render.Answers"), 2,
+    TEXT("How many frames after the question the rendering thread reads what is hidden behind something: 2 = without waiting for the graphics chip, 3 = one more, 0 = as the engine does it. With fixed time steps always as the engine does it."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 TAutoConsoleVariable<int32> CVarChecks(TEXT("palm.Render.Checks"), 1,
     TEXT("0 = a development build leaves out the engine's checks of every step of the picture, 1 = as the engine does it."),
@@ -72,12 +70,13 @@ FString Put(FKept& Setting, const TCHAR* Value)
 void Apply()
 {
     if (!FApp::CanEverRender()) return;
-    const int32 Wanted = FMath::Clamp(CVarAnswers.GetValueOnGameThread(), 0, 3);
+    const bool bFilm = FApp::UseFixedTimeStep();
+    const int32 Wanted = bFilm ? 0 : FMath::Clamp(CVarAnswers.GetValueOnGameThread(), 0, 3);
     const FString Count = FString::FromInt(Wanted);
     const FString Now = Put(Frames, Wanted ? *Count : nullptr);
     const FString Held = Put(Holds, Wanted ? TEXT("1") : nullptr);
     const FString Checked = Put(Checks, CVarChecks.GetValueOnGameThread() ? nullptr : TEXT("0"));
-    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER answers=%d now/was: queries=%s holds=%s checks=%s"), Wanted, *Now, *Held, *Checked);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER answers=%d film=%d now/was: queries=%s holds=%s checks=%s"), Wanted, bFilm ? 1 : 0, *Now, *Held, *Checked);
 
     const int32 Hidden = CVarHidden.GetValueOnGameThread();
     const FString Left = Put(Behind, Hidden ? TEXT("1") : nullptr);

@@ -522,7 +522,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const FVector Cam = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
     const APawn* His = PC->GetPawn();
     const float Hold = LampNum(TEXT("HoldSeconds"), 20.f);
-    const bool bWaiting = LampNum(TEXT("BurnWaiting"), 1.f) > .5f;       // at a light or in a queue its driver sits in it and leaves them on, however long it takes
+    const bool bWaiting = FPalmLampPlaces::On() && LampNum(TEXT("BurnWaiting"), 1.f) > .5f;       // at a light or in a queue its driver sits in it and leaves them on, however long it takes
     const int32 MaxBeams = FMath::Clamp(int32(LampNum(TEXT("Beams"), 6.f)), 0, 64);
     const bool bDay = Told < 0.f && FPalmBeachLook::IsReferenceDay(World);
     const float LensWas = LensShare;

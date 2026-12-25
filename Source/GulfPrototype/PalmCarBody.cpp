@@ -382,6 +382,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     if (!Car || (Paint && !Map)) return;
     Undress(One, true);       // they wear the old one
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(*Car);
+    if (!Skin.Pieces[0]) return;        // it has been made into something else since
     One.bTorn = One.bTinted = false;
     One.bBurnt = HasBurnt(*Skin.Pieces[0]);
     One.Hurt = Skin.Hurt;
@@ -570,6 +571,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
     APalmVehicle* const Car = One.Car.Get();
     if (!Car) return;
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(*Car);
+    if (!Skin.Pieces[0]) return;
     const bool bTorn = UPalmCarWreck::Reshaped(*Car);
     if (bTorn && (One.Dressed || One.Parts[3].IsValid() || One.Sign.IsValid())) Undress(One, true);
     if (bTorn != One.bTorn && One.bCoated)
@@ -586,7 +588,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Wear"), Wear);
         if (One.Sign.IsValid()) One.Sign->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, 0.f, Wet, 0.f));
     }
-    if (One.Dull != Dull && One.bCoated && !One.bBurnt)
+    if (One.Dull != Dull && One.bCoated && !One.bBurnt && Skin.Hurt == One.Hurt)      // with a new wound it may have been burnt black a moment ago, and has to stay dull
     {
         One.Dull = Dull;
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.Gloss + Dull);

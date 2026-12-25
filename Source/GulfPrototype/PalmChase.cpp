@@ -388,6 +388,7 @@ void FPalmChase::FindUnit(FUnit& U) const
         }
     }
     U.bFar = U.Gap > 13000. || U.Gap < (HisPace < 500. ? -15000. : -11500.);
+    if (Him.bLost && Him.bSpread) U.bFar = FVector2D::DistSquared(U.At, Him.At) > FMath::Square(32000.);        // it is meant to look elsewhere
 }
 
 // ---------------------------------------------------------------- who does what
@@ -479,6 +480,24 @@ void FPalmChase::ShareOut(double Now)
 {
     if (!Him.bDrives || Him.bLost || HisLane < 0)
     {
+        if (Him.bLost && Him.bSpread)
+        {
+            // The nearest one has the place where he was seen last. Who has a street to look into keeps it.
+            TArray<FUnit*, TInlineAllocator<8>> New;
+            for (FUnit& U : Units) if (U.bHere && U.Part != EPart::Seek) New.Add(&U);
+            New.Sort([](const FUnit& A, const FUnit& B) { return FMath::Abs(A.Gap) < FMath::Abs(B.Gap); });
+            for (FUnit* const U : New)
+            {
+                int32 Rank = 0;
+                for (bool bUsed = true; bUsed; Rank += bUsed)
+                {
+                    bUsed = false;
+                    for (const FUnit& W : Units) bUsed |= &W != U && W.bHere && W.Part == EPart::Seek && W.Rank == Rank;
+                }
+                U->Rank = Rank;
+                Give(*U, EPart::Seek, Now);
+            }
+        }
         for (FUnit& U : Units) if (U.bHere) Give(U, Him.bLost ? EPart::Seek : EPart::Hold, Now);
         BlockCross = -1;
         return;
@@ -606,6 +625,32 @@ void FPalmChase::LayWay(FUnit& U, double Now)
     int32 Lane = Streets.Nearest(Him.At, nullptr, 9000., 2600., On, Off);
     if (Lane < 0 || U.Lane < 0) { U.Line.P.Reset(); return; }
     TArray<int32> Way, Other;
+    if (U.Part == EPart::Seek && Him.bSpread && U.Rank > 0 && HisLane >= 0)
+    {
+        // Where he can have gone from there: straight on first, then what goes off to the sides, and back the way he came.
+        TArray<int32> Out;
+        const FLane& His = Streets.Lanes[HisLane];
+        for (const int32 I : His.Next) if (I >= 0 && !Streets.Lanes[I].bLeaves) Out.Add(I);
+        Out.Sort([this, &His](const int32& A, const int32& B) { return (Streets.Lanes[A].Way | His.Way) > (Streets.Lanes[B].Way | His.Way); });
+        if (His.Back >= 0) Out.Insert(His.Back, FMath::Min(2, Out.Num()));
+        if (U.Rank <= Out.Num())
+        {
+            const int32 To = Out[U.Rank - 1];
+            double At = FMath::Min(Streets.Lanes[To].Long * .5, 6000.);
+            if (To == His.Back) { double Side = 0.; Streets.Where(To, Him.At, At, Side); At = FMath::Min(At + 6000., Streets.Lanes[To].Long * .9); }
+            if (Streets.Route(U.Lane, U.At, To, At, To == His.Back, Way) >= 0. || Streets.Route(U.Lane, U.At, To, At, true, Way) >= 0.)
+            {
+                double Start = 0.;
+                Streets.Where(Way[0], U.At, Start, Off);
+                U.Out = To;
+                U.Aims = Him.At;
+                U.Line.Lay(Streets, Way, Start - 400., At + 200.);
+                U.Stop = FMath::Max(0., U.Line.Long() - 200.);
+                Finds();
+                return;
+            }
+        }
+    }
     double Far = Streets.Route(U.Lane, U.At, Lane, On, true, Way);
     if (const int32 Back = Streets.Lanes[Lane].Back; Back >= 0)
     {
@@ -622,10 +667,16 @@ void FPalmChase::LayWay(FUnit& U, double Now)
     U.Aims = Him.At;
     int32 Ahead = 0;
     for (const FUnit& W : Units) Ahead += &W != &U && W.bHere && W.Part == U.Part && W.Out == Lane && W.Gap < U.Gap;
-    const double Keep = U.Part == EPart::Seek ? 500. * Ahead : 2600. + 1150. * Ahead;
+    double Keep = U.Part == EPart::Seek ? 500. * Ahead : 2600. + 1150. * Ahead, End = On + 200.;
+    // He runs the way it drives: past him then, and across the street before him.
+    if (const double Pace = Him.Runs.Size(); U.Part == EPart::Hold && Pace > 250. && (Him.Runs | Streets.Lanes[Lane].Way) > Pace * .8 && Streets.Lanes[Lane].Long - On > 4000.)
+    {
+        Keep = 0.;
+        End = FMath::Min(On + 3300. + 1150. * Ahead, Streets.Lanes[Lane].Long - 300.) + 200.;
+    }
     double Start = 0.;
     Streets.Where(Way[0], U.At, Start, Off);
-    U.Line.Lay(Streets, Way, Start - 400., On + 200.);
+    U.Line.Lay(Streets, Way, Start - 400., End);
     U.Stop = FMath::Max(0., U.Line.Long() - 200. - Keep);
     Finds();
 }
@@ -745,7 +796,25 @@ void FPalmChase::Places(const FUnit& U, double Now, TArray<FPlace>& Out) const
         };
         // Not all of them in a row behind him while he is still getting in: with enough of them there one comes from before him, and the others wait until he
         // drives and it is clear which way. Round one who is on foot they come from either side in turn.
-        const bool bOther = bStands && (bDrives ? Heeled >= Heels(Him.Level) && !U.bHeavy : (Heeled & 1) != 0);
+        // If he runs, the first one from before him.
+        const bool bRuns = !bDrives && !Him.bLost && Him.Runs.Size() > 250. && !U.bHeavy;
+        const bool bOther = bStands && (bDrives ? Heeled >= Heels(Him.Level) && !U.bHeavy : ((Heeled & 1) != 0) != bRuns);
+        if (bOther && bRuns && HisCross >= 0 && HisFar > 3500. && HisFar < 17000. && (Him.Runs | His.Way) > 0.)
+            for (const double Back : { 4400., 5600., 7000., 8600. })
+                for (int32 I = 0; I < Streets.Lanes.Num(); ++I)
+                {
+                    // Round the corner of the next crossing, or straight over it.
+                    const FLane& L = Streets.Lanes[I];
+                    if (L.To != HisCross || (L.Way | His.Way) > .5 || L.Long < Back + 500.) continue;
+                    FPlace One;
+                    One.At = L.A + L.Way * (L.Long - Back);
+                    One.Way = L.Way;
+                    One.Pace = 1200.;
+                    One.Lane = I;
+                    One.Along = L.Long - Back;
+                    One.Due = (Back + HisFar) / 1700.;
+                    Out.Add(One);
+                }
         if (bOther && bDrives)
         {
             bool bAhead = Heeled > Heels(Him.Level);
@@ -1071,7 +1140,7 @@ FPalmChase::FAsk FPalmChase::Asks(FUnit& U, double Now)
         Says(U.Stop - U.S - 60., Fast);
         break;
     case EPart::Seek:
-        A.Pace = U.bLets ? 800. : StopsAt(U.Stop - U.S, 2100.);
+        A.Pace = U.bLets ? (Him.bSpread && !Him.bDrives && FVector2D::DistSquared(U.At, Him.At) < FMath::Square(9000.) ? 480. : 800.) : StopsAt(U.Stop - U.S, Him.bSpread && U.Rank > 0 ? 1600. : 2100.);      // he is on foot, not far from here: slowly past every entrance
         Says(U.bLets ? 0. : U.Stop - U.S - 400., Fast);
         break;
     default: break;

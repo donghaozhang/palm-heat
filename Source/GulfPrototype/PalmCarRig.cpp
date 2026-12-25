@@ -50,9 +50,9 @@ struct FStyle
 constexpr FStyle Styles[] = {
     {.1f, 5.f, 5.f, 1.f, 0.f, 0.f, 8.f, 0.f, 12.f, 40.f, 0.f, 0.f, 1.f},
     {.09f, 5.2f, 6.f, .72f, 30.f, 26.f, 8.f, .12f, 12.f, 36.f, 0.f, .3f, 1.2f},
-    {.4f, 2.1f, 2.4f, .72f, 185.f, 160.f, 5.5f, .27f, 17.f, 165.f, 90.f, .17f, .8f},
-    {.5f, 1.45f, 1.7f, .78f, 190.f, 170.f, 4.5f, 0.f, 24.f, 380.f, 130.f, .03f, .4f},
-    {.26f, 2.3f, 2.4f, .75f, 150.f, 150.f, 6.5f, .15f, 18.f, 215.f, 75.f, .12f, .8f},
+    {.4f, 2.1f, 2.4f, .72f, 185.f, 130.f, 5.5f, .27f, 17.f, 165.f, 90.f, .17f, .5f},
+    {.5f, 1.45f, 1.7f, .78f, 190.f, 170.f, 4.5f, 0.f, 24.f, 380.f, 165.f, .03f, .4f},
+    {.26f, 2.3f, 2.4f, .75f, 150.f, 150.f, 6.5f, .15f, 18.f, 215.f, 75.f, .12f, .5f},
     {.1f, 5.f, 5.f, 1.f, 0.f, 0.f, 8.f, 0.f, 20.f, 100.f, 0.f, 0.f, 1.f}};
 static_assert(UE_ARRAY_COUNT(Styles) == int32(EMove::Count));
 
@@ -67,16 +67,25 @@ FCollisionQueryParams But(const APalmVehicle& Car)
     return Query;
 }
 
-// A mast, a trunk, a post: on both sides of it the way is free.
-bool Thin(const UWorld& World, const FHitResult& Met, const FVector& From, const FVector& To, float Ball, const FCollisionQueryParams& Query)
+// A mast, a trunk, a post: on both sides of it the way is free, or somebody only stands there. For a long lens a kiosk as well, or whatever else is gone by in a moment.
+bool Thin(const UWorld& World, const FHitResult& Met, const FVector& From, const FVector& To, float Ball, const FCollisionQueryParams& Query, bool bWide)
 {
     const FVector Way = (To - From).GetSafeNormal(), Aside = FVector(-Way.Y, Way.X, 0.).GetSafeNormal();
     if (Aside.IsNearlyZero()) return false;
     const double First = FMath::Max(0., Met.Distance - 90.), Last = FMath::Min(FVector::Dist(From, To), Met.Distance + 90.);
-    for (const double Side : {-75., 75.})
+    const double Middle = 1.5 * ((Met.ImpactPoint - Met.Location) | Aside);         // it may only graze the arm: its own middle is further that way
+    for (const double Side : {-1., 1.})
     {
-        FHitResult Hit;
-        if (World.SweepSingleByChannel(Hit, From + Way * First + Aside * Side, From + Way * Last + Aside * Side, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Ball), Query)) return false;
+        bool bClear = false;
+        for (const double Off : {75., 240.})
+        {
+            FHitResult Hit;
+            const FVector Beside = Aside * (Middle + Side * Off);
+            bClear = !World.SweepSingleByChannel(Hit, From + Way * First + Beside, From + Way * Last + Beside, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Ball), Query)
+                || Cast<APalmVehicle>(Hit.GetActor()) || Cast<ACharacter>(Hit.GetActor());
+            if (bClear || !bWide) break;
+        }
+        if (!bClear) return false;
     }
     return true;
 }
@@ -87,20 +96,32 @@ double Free(const UWorld& World, const FCollisionQueryParams& Query, const FVect
 {
     const double Long = FVector::Dist(From, To);
     if (Long < 5.) return 1.;
+    const FVector Way = (To - From) / Long;
     FCollisionQueryParams Beyond = Query;
-    for (int32 Look = 0; Look < 5; ++Look)
+    double Past = 0.;                       // so far out it has looked already
+    for (int32 Look = 0; Look < 7; ++Look)
     {
         FHitResult Hit;
-        if (!World.SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Ball), Beyond)) return 1.;
+        const FVector On = From + Way * Past;
+        if (!World.SweepSingleByChannel(Hit, On, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Ball), Beyond)) return 1.;
         const AActor* const It = Hit.GetActor();
         const APalmVehicle* const Car = Cast<APalmVehicle>(It);
         const UPrimitiveComponent* const Piece = Hit.GetComponent();
-        const bool bPerson = Cast<ACharacter>(It) != nullptr, bAtLens = Car ? Piece && Piece->OverlapComponent(To, FQuat::Identity, FCollisionShape::MakeSphere(Ball + 14.f)) : Hit.Distance > Long - Near;
-        const bool bPasses = Hit.bStartPenetrating || bPerson || (Car && bLater && Drives(*Car)) || (bFar && !bAtLens && (Car || Thin(World, Hit, From, To, Ball, Beyond)));
-        if (!bPasses) return FMath::Clamp((Hit.Distance - 6.) / Long, 0., 1.);
-        if (Car || bPerson) Beyond.AddIgnoredActor(It);
-        else if (Piece) Beyond.AddIgnoredComponent(Piece);
-        else return 1.;
+        const double Met = Past + Hit.Distance;
+        const bool bPerson = Cast<ACharacter>(It) != nullptr, bAtLens = Car ? Piece && Piece->OverlapComponent(To, FQuat::Identity, FCollisionShape::MakeSphere(Ball + 14.f)) : Met > Long - Near;
+        if (Car || bPerson)
+        {
+            if (!bPerson && !Hit.bStartPenetrating && !(bLater && Drives(*Car)) && (!bFar || bAtLens)) return FMath::Clamp((Met - 6.) / Long, 0., 1.);
+            Beyond.AddIgnoredActor(It);
+        }
+        else if (Hit.bStartPenetrating)
+        {
+            // It begins in something, or the post is thicker than it looked: that one stays out of it, or a step further.
+            if (Past > 0.) Past += 40.; else if (Piece) Beyond.AddIgnoredComponent(Piece); else return 1.;
+        }
+        else if (bFar && !bAtLens && Thin(World, Hit, On, To, Ball, Beyond, Near < 60.)) Past = Met + 50.;       // and not all that is made of one piece with it
+        else return FMath::Clamp((Met - 6.) / Long, 0., 1.);
+        if (Past > Long - 5.) return 1.;
     }
     return 1.;
 }
@@ -193,7 +214,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             break;
         }
         case EMove::Tail:
-            Put(EKind::Trail, 3, Side, 0, FVector(-H.X - 395., 122. * Side, Over(48.)), FVector(-H.X - 315., 80. * Side, Over(58.)), FVector(60., 0., Over(72.)), FVector(200., 0., Over(78.)), 47.f, 61.f, 0.f, .5f, 5.8f, 3.f, 0.f);
+            Put(EKind::Trail, 3, Side, 0, FVector(-H.X - 395., 122. * Side, Over(48.)), FVector(-H.X - 315., 80. * Side, Over(58.)), FVector(60., 0., Over(72.)), FVector(200., 0., Over(78.)), 50.f, 62.f, 0.f, .5f, 5.8f, 3.f, 0.f);
             break;
         case EMove::Side:
         {
@@ -208,15 +229,27 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             }
             const double Away = Room - 70.;
             if (Away < (bNamed ? 520. : 640.)) break;
-            const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / Away))); };
+            const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / (Away - H.Y)))); };
             const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));
-            for (const double Tall : {112., 208.})
-                Put(EKind::Side, 1, Side, Tall > 150. ? 1 : 0, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(20., 0., Over(62.)), FVector(25., 0., Over(66.)), Lens(1.9), Lens(1.6),
-                    .005f, .16f, 5.8f, 3.f, Roomy + (Tall > 150. ? 0.f : .5f));
+            // Where cars stand at the kerb it looks over their roofs from the beginning, or his wheels are never to be seen.
+            bool bOver = false;
+            for (const double Along : {0., 900., 1800.})
+            {
+                FHitResult Hit;
+                const FVector To = FVector(Then.X, Then.Y, Him.At.Z - Him.Drop + 46.) + Way * Along;
+                const APalmVehicle* const Between = World.LineTraceSingleByChannel(Hit, To + Right * Side * Away + FVector(0., 0., 66.), To, ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
+                bOver |= Between && !Drives(*Between);
+            }
+            for (const int32 High : {0, 1})
+            {
+                const double Tall = (bOver ? 232. : 112.) + (bOver ? 60. : 96.) * High;
+                Put(EKind::Side, 1, Side, High, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(15., 0., Over(62.)), FVector(10., 0., Over(66.)), Lens(1.9), Lens(1.6),
+                    .005f, .16f, 5.8f, 3.f, Roomy + (High ? 0.f : .5f));
+            }
             break;
         }
         case EMove::Front:
-            Put(EKind::Nose, 2, Side, 0, FVector(H.X + 560., 185. * Side, Over(50.)), FVector(H.X + 420., 95. * Side, Over(66.)), FVector(H.X * .4, 0., Over(70.)), FVector(H.X * .25, 0., Over(76.)), 39.f, 35.f, .0045f, .35f, 5.2f, 2.8f, 0.f);
+            Put(EKind::Nose, 2, Side, 0, FVector(H.X + 560., 185. * Side, Over(50.)), FVector(H.X + 420., 95. * Side, Over(66.)), FVector(H.X * .4, 0., Over(70.)), FVector(H.X * .25, 0., Over(76.)), 39.f, 40.f, .0045f, .35f, 5.2f, 2.8f, 0.f);
             break;
         case EMove::Pass:
         {
@@ -394,6 +427,14 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
         const FVector Then = There(In, Across, Arm) + FVector(0., 0., bLow ? 14. : 0.);        // it will have come up the kerb by then
         Near[I] = float(1. - Free(World, Query, Arm, Then, Its.Ball + (bLow ? 0.f : 4.f), !bLow, true, Post));
         if (Him.Greens && Him.Greens->In(Then, 10.)) Near[I] = FMath::Max(Near[I], bSide ? .25f : .4f);
+        if (bSide && I > 1)
+        {
+            // A car that stands between: up before it hides him.
+            FVector Door;
+            const FVector Later = There(In + .5, Across, Door);
+            const APalmVehicle* const Parked = World.LineTraceSingleByChannel(Hit, Later, Door - FVector(0., 0., 50.), ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
+            if (Parked && !Drives(*Parked)) Shown = -1.f;
+        }
         if (bSide && I > 0 && DodgeIn <= 0.f)
         {
             // A trunk or a lamp on the very line it goes along: a step nearer for the rest of the picture. Over a car it goes up.
@@ -473,9 +514,9 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     const FVector Middle(Him.At.X, Him.At.Y, Road.X + Him.Drop);
     const double Apart = FMath::Max(100., FVector::Dist2D(Eye, Him.At)), Meant = FMath::Max(100., FMath::Abs(FMath::Lerp(Shot.From.Y, Shot.To.Y, P)));
     const double Half = FMath::Tan(FMath::DegreesToRadians(FMath::Lerp(double(Shot.FovFrom), double(Shot.FovTo), P) * .5)) * Meant;       // of what the long one shows across, at the car
-    const FVector Aims = Middle + FRotator(0., bLow ? Yaw : Him.Yaw, 0.).RotateVector(Sees) + (bSide && Forward > 200. ? Nose * (Half * .16) : FVector::ZeroVector);      // more room before him than behind
+    const FVector Aims = Middle + FRotator(0., bLow ? Yaw : Him.Yaw, 0.).RotateVector(Sees) + (bSide && Forward > 200. ? Nose * (Half * .1) : FVector::ZeroVector);      // more room before him than behind
     const FRotator To = (Aims - Eye).Rotation();
-    const float Into = bTail ? Soft(Bends * .42f, 15.f) : bLow && Shot.Which < 2 ? Soft(Bends * .3f, 9.f) : 0.f, Round = float(FMath::FindDeltaAngleDegrees(Yaw, To.Yaw)) + Into;
+    const float Into = bTail ? Soft(Bends * .36f, 12.f) : bLow && Shot.Which < 2 ? Soft(Bends * .3f, 9.f) : 0.f, Round = float(FMath::FindDeltaAngleDegrees(Yaw, To.Yaw)) + Into;
     Draw(Pan, bFirst ? Round : Pan.X + FMath::FindDeltaAngleDegrees(Pan.X, Round), Its.Aim, .85f);
     Draw(Tilt, To.Pitch, Its.Aim, .9f);
     if (!bLow)
@@ -486,9 +527,10 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     Away = bLow ? FVector::Dist(Eye, Middle + Nose * (Shot.Which == 1 ? Stance.Rear : Stance.Front) + Wing * (H.Y * Flank) + FVector(0., 0., 36. - Him.Drop)) : FVector::Dist(Eye, Aims);
 
     // The lens. The long one keeps him as large as he is, however near it has to come; the one behind him opens as he puts his foot down.
+    const double Gap = FMath::Max(60., FMath::Abs((Eye - Him.At) | Nose) - H.X), Least = bTail || bFront ? FMath::RadiansToDegrees(2. * FMath::Atan(H.Y / (.6 * Gap))) : 0.;     // three fifths of the picture are his, never more
     const double Fits = bSide ? FMath::RadiansToDegrees(2. * FMath::Atan(Half / Apart)) : bTail ? FMath::Lerp(Shot.FovFrom, Shot.FovTo, Rush) + 4.f * Soft(Pulls / 600.f, 1.f) * Weight + 14.f * Short.X
         : FMath::Lerp(double(Shot.FovFrom), double(Shot.FovTo), P) + (bLow ? 3.f * Rush : 10.f * Short.X);
-    Draw(Zoom, FMath::Clamp(Fits, 8., 84.), bSide ? 5.f : 4.f);
+    Draw(Zoom, FMath::Clamp(FMath::Max(Fits, Least), 8., 84.), bSide ? 5.f : 4.f);
     Fov = Zoom.X;
     Draw(Lean, FMath::Clamp(Pushes * .01f * Its.Leans * Weight, -3.2f, 3.2f), 4.5f);
     const float T = float(FMath::Fmod(World.GetTimeSeconds(), 4096.)), Much = Its.Buzz * Rush * Rush * FMath::Clamp(Fov / 50.f, .15f, 1.3f);

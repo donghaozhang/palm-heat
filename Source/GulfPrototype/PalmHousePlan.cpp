@@ -277,11 +277,46 @@ struct FDresser
 
     // The panes on the wall have been painted with it, whatever its colour is: glass goes over them. A window that is lit at night, see UPalmFarTown, stands just before it.
     static constexpr double Proud = 2.;
+    // A room with its lamp on as one sees it from the street below: the ceiling, under it the far wall, darker towards the floor, the lamp, and what hangs in the window.
+    // None of it takes a turn of the dice, or everything after it on the house would be another.
+    void Room(double R0, double R1, double U0, double U1, double O, const FVector& Way)
+    {
+        const auto Any = [R0, U1](double Salt) { return FMath::Frac(FMath::Abs(FMath::Sin(R0 * 12.9898 + U1 * 78.233 + Salt * 37.719)) * 43758.5453); };
+        // From A0 to A1 above and from B0 to B1 below.
+        const auto Piece = [this, &Way](double A0, double A1, double Top, double B0, double B1, double Low, double Out, int32 Above, int32 Below)
+        {
+            const int32 First = Big.Corners.Num();
+            Big.Face({FVector(A0, Top, Out), FVector(A1, Top, Out), FVector(B1, Low, Out), FVector(B0, Low, Out)}, Above, {Way, Way, Way, Way});
+            for (int32 I = First + 2; I < Big.Corners.Num(); ++I) Big.Corners[I].Ink = Below;
+        };
+        // Curtains drawn to the sides and tied back, or a blind let down part of the way.
+        const bool bBlind = Any(2.) < .35;
+        const double W = R1 - R0, H = U1 - U0, Line = U0 + H * ((bBlind ? .36 : .46) + Any(1.) * .14);
+        const double Down = bBlind ? H * (.16 + Any(3.) * .2) : 0., Ceiling = U1 - Down;
+        const double La = bBlind ? 0. : W * (.17 + Any(4.) * .09), Lb = La * (.45 + Any(5.) * .3), Ra = bBlind ? 0. : W * (.17 + Any(6.) * .09), Rb = Ra * (.45 + Any(7.) * .3);
+        const double Part = (U1 - Line) / H, Lm = FMath::Lerp(La, Lb, Part), Rm = FMath::Lerp(Ra, Rb, Part);
+        Piece(R0 + La, R1 - Ra, Ceiling, R0 + Lm, R1 - Rm, Line, O, RoomTop, RoomWall);
+        Piece(R0 + Lm, R1 - Rm, Line, R0 + Lb, R1 - Rb, U0, O, RoomWall, RoomLow);
+        if (bBlind) Piece(R0, R1, U1, R0, R1, Ceiling, O, RoomCloth, RoomCloth);
+        else
+        {
+            Piece(R0, R0 + La, U1, R0, R0 + Lb, U0, O, RoomCloth, RoomLow);
+            Piece(R1 - Ra, R1, U1, R1 - Rb, R1, U0, O, RoomCloth, RoomLow);
+        }
+        // The lamp hangs clear of the bars in the middle.
+        const double X = R0 + W * (Any(8.) < .5 ? .36 : .66), Z = Line + (Ceiling - Line) * .42, Hw = FMath::Min(15., W * .1);
+        Piece(X - Hw * .55, X + Hw * .55, Z + 5.5, X - Hw, X + Hw, Z - 4.5, O + .4, RoomLamp, RoomLamp);
+        Piece(X - .8, X + .8, FMath::Min(Ceiling, Z + 26.), X - .8, X + .8, Z + 5.5, O + .4, RoomLow, RoomLow);
+        // A picture or a cupboard on the far wall.
+        const double Pw = W * (.09 + Any(9.) * .06), Px = R0 + W * (Any(8.) < .5 ? .64 : .38), Ph = (Line - U0) * (.42 + Any(10.) * .3);
+        Piece(Px - Pw, Px + Pw, U0 + Ph + (Line - U0) * .14, Px - Pw, Px + Pw, U0 + (Line - U0) * .14, O + .4, RoomLow, RoomLow);
+    }
     // No two panes hang quite alike, so each shows a piece of the sky of its own. Low down the upper sash and the lower one are two.
     void Glaze(double R0, double R1, double U0, double U1, double O, int32 Ink)
     {
         const auto Lean = [](double A, double B) { return (FMath::Frac(FMath::Abs(FMath::Sin(A * 12.9898 + B * 78.233)) * 43758.5453) - .5) * .07; };
-        const double Cut = U1 - U0 > 110. && U0 < 1300. && Ink != Lit ? (U0 + U1) * .5 : U0;
+        if (Ink == Lit) { Room(R0, R1, U0, U1, O, FVector(Lean(R0, U1), Lean(U1, R1), 1.)); return; }
+        const double Cut = U1 - U0 > 110. && U0 < 1300. ? (U0 + U1) * .5 : U0;
         const FVector Upper(Lean(R0, U1), Lean(U1, R1), 1.), Lower(Lean(R1, U0), Lean(U0, R0), 1.);
         Big.Face({FVector(R0, U1, O), FVector(R1, U1, O), FVector(R1, Cut, O), FVector(R0, Cut, O)}, Ink, {Upper, Upper, Upper, Upper});
         if (Cut > U0) Big.Face({FVector(R0, Cut, O), FVector(R1, Cut, O), FVector(R1, U0, O), FVector(R0, U0, O)}, Ink, {Lower, Lower, Lower, Lower});

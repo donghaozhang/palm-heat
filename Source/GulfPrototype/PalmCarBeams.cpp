@@ -20,7 +20,7 @@ TAutoConsoleVariable<float> CVarBeamsMuch(TEXT("palm.CarBeams.Much"), 1.f, TEXT(
 
 constexpr double BeamLong = 900., BeamDown = .061;          // cm; and how much it sinks on a centimetre of its way
 constexpr float BeamThin = 13.f, BeamBroad = 84.f;          // half its width at the lamp and at its end
-constexpr float BeamLight = .42f, HeadLight = .17f, RearLight = .13f;       // the brightest place of each on a rainy night
+constexpr float BeamLight = .42f, HeadLight = .17f, RearLight = .10f;       // the brightest place of each on a rainy night
 constexpr float BeamFromLens = 480.f;                       // from here on it is whole: before that a sheet two metres wide lies over half of the picture
 constexpr double BeamsFrom = 7000., GlowsFrom = 16000., GlowRound = 130.;
 // A glow is there for lamps down the street. Close by the lens has its own from the lamp, and one more only laid a grey fog over the car: none up to the first, all of it
@@ -173,7 +173,7 @@ void UPalmCarBeams::PlaceBeam(int32 I, const FPalmLitCar& Car, const FVector& Ey
     Parts[I]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXY(Way, Wide).ToQuat(), From, FVector(Long / 100., .15 + .85 * Sheet.Reach, 1.)));
 }
 
-void UPalmCarBeams::PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power, float Lens)
+void UPalmCarBeams::PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power, float Dark, float Lens)
 {
     FSheet& Sheet = Sheets[I];
     const FVector Middle = (Car.At[0] + Car.At[1] + Car.At[2] + Car.At[3]) * .25;
@@ -184,6 +184,18 @@ void UPalmCarBeams::PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Ey
     const float Facing = FMath::Abs(float(FVector::DotProduct(To, Car.Ahead)));
     if (bRear != Sheet.bRear) { Sheet.bRear = bRear; Paint(I, bRear ? RearTint : HeadTint); }
     const float Seems = float(Away) * Lens;
+    // Red upon red made a queue at the lights in the rain one red mass from its first car to its last, windows and all: those that hang before one another share what one alone
+    // would have. And red on a car shows by day too; it is the white of the head lamps that has to outshine the sky.
+    float Before = 1.f;
+    for (int32 K = BeamCars * 2; K < Sheets.Num() && bRear; ++K)
+    {
+        const FPalmLitCar* const Its = K != I && Sheets[K].bRear && Sheets[K].Share > 0.f ? Cars.FindByPredicate([&](const FPalmLitCar& Each) { return Each.Car == Sheets[K].Car; }) : nullptr;
+        if (!Its) continue;
+        const FVector There = (Its->At[2] + Its->At[3]) * .5 - Eye;
+        const double Far = FMath::Max(There.Size(), 1.);
+        Before += Sheets[K].Share * float(1. - FMath::SmoothStep(.3, 1.2, FVector::Dist(-There / Far, To) * FMath::Min(Far, Away) / GlowRound));
+    }
+    Power *= FMath::Lerp(bRear ? 1.6f : 3.5f, 1.f, Dark) / Before;
     const float Glow = (bRear ? RearLight : HeadLight) * Power * Sheet.Share * FMath::SmoothStep(.08f, .6f, Facing) * FMath::SmoothStep(GlowNone, GlowWhole, Seems) * (1.f - FMath::SmoothStep(.8f, 1.f, float(Away / GlowsFrom)));
     if (!Shine(I, Glow)) return;
     // Out of the glass towards the eye, or the car's own nose would cut it. Far down the street it grows: there is more of the wet air before it.
@@ -245,7 +257,7 @@ void UPalmCarBeams::Tick(float DeltaSeconds)
         Sheet.Reach = bCut ? Sheet.Free : FMath::FInterpTo(Sheet.Reach, Sheet.Free, DeltaSeconds, 12.f);
         if (Sheet.Share <= 0.f) { Parts[I]->SetVisibility(false); if (!Sheet.bWanted) Sheet.Car.Reset(); continue; }
         if (I < BeamCars * 2) PlaceBeam(I, *Car, Eye, Power * FMath::Lerp(.12f, 1.f, Dark));
-        else PlaceGlow(I, *Car, Eye, Power * FMath::Lerp(3.5f, 1.f, Dark), Lens);
+        else PlaceGlow(I, *Car, Eye, Power, Dark, Lens);
         Now += Parts[I]->IsVisible() ? 1 : 0;
     }
     if (Now == 0 || bShown) return;

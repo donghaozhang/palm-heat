@@ -29,7 +29,7 @@ constexpr float SwingJog = .5f, SwingSets = .35f, SwingMost = 17.f, SwingMiddle 
 
 // The shoes. cm, cm/s, degrees, seconds.
 constexpr float PlantHigh = 2.6f, PlantRises = 40.f, PlantGoes = 120.f; // this low, this quiet: it has come down
-constexpr float FreeHigh = 3.f, FreeLowest = 1.9f, FreeRises = 45.f, FreeDrifts = 110.f; // the ball leaves the ground, or goes along just over it
+constexpr float FreeHigh = 3.f, FreeLowest = 1.9f, FreeRises = 45.f, FreeDrifts = 110.f, FreeLifts = 10.f; // the ball leaves the ground, or goes along just over it on its way up. One that a blend drags along stays down
 constexpr float FreeGoes = 240.f, FreeAfter = .05f;                     // or the clip has begun another stride with it
 constexpr float GoesPerSpeed = .3f;                                     // of both: a clip that has not come down to his pace yet pulls its shoes along
 constexpr float KeepMost = 22.f, TurnMost = 42.f;
@@ -234,7 +234,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
             if (S.bDown)
             {
                 S.Off = Goes > FreeGoes + Allowed ? S.Off + Dt : 0.f;
-                if (S.Step < 0.f && (Low > FreeHigh || (Low > FreeLowest && (Rises > FreeRises || Goes > FreeDrifts + Allowed)) || S.Off > FreeAfter)) S.bDown = false;
+                if (S.Step < 0.f && (Low > FreeHigh || (Low > FreeLowest && (Rises > FreeRises || (Rises > FreeLifts && Goes > FreeDrifts + Allowed))) || S.Off > FreeAfter)) S.bDown = false;
             }
             else if (S.bSeen && Low < PlantHigh && FMath::Abs(Rises) < PlantRises && Goes < PlantGoes + Allowed)
             {

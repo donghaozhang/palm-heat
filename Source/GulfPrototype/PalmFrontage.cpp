@@ -6,6 +6,13 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmPaper.h"
 #include "PalmWestEnd.h"
+// What is built above, where the program has it: the ground floor goes with the colour of the house.
+#if __has_include("PalmRoofs.h")
+#include "PalmRoofs.h"
+#define PALM_FRONT_ROOFS 1
+#else
+#define PALM_FRONT_ROOFS 0
+#endif
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -95,6 +102,27 @@ UTextureCube* FrontCube(TConstArrayView<TArray<FColor>> Copies)
     return Made;
 }
 
+/** What colour the walls above are to have, as one sees them. False while they are as the map has them. */
+bool FrontColourAbove(const UWorld& World, const UStaticMeshComponent* House, FLinearColor& Seen)
+{
+#if PALM_FRONT_ROOFS
+    const UPalmRoofs* const Roofs = World.GetSubsystem<UPalmRoofs>();
+    return Roofs && House && Roofs->WallOf(House, Seen);
+#else
+    return false;
+#endif
+}
+/** That is known by now, or there will be none. */
+bool FrontColoursKnown(const UWorld& World)
+{
+#if PALM_FRONT_ROOFS
+    const UPalmRoofs* const Roofs = World.GetSubsystem<UPalmRoofs>();
+    return !Roofs || Roofs->IsDecided();
+#else
+    return true;
+#endif
+}
+
 /** Whether two walls would show the same name: each has up to three, see Storey, every fifth from its first. */
 bool SignsMeet(int32 A, int32 B)
 {
@@ -159,7 +187,7 @@ void UPalmFrontage::Clear()
     Throws.Reset();
     Best.Reset();
     Stage = EStage::Waits;
-    LevelNow = Next = Waited = Refused = Held = 0;
+    LevelNow = Next = Waited = Refused = Held = Decides = Matched = 0;
     NightShown = RainShown = -1.f;
     ChooseAt = Seconds = 0.;
 }
@@ -431,12 +459,23 @@ void UPalmFrontage::Choose()
         int32& Look = Looks[Plan.House];
         if (Look == INDEX_NONE)
         {
-            Look = Plan.Is.Seed % PalmFrontShapes::Looks;
-            for (int32 Try = 0; Try < PalmFrontShapes::Looks; ++Try, Look = (Look + 3) % PalmFrontShapes::Looks)
+            // By the dice, or, where the house has a colour of its own, one of the four that are nearest to it.
+            TArray<int32, TInlineAllocator<PalmFrontShapes::Looks>> By;
+            for (int32 K = 0; K < PalmFrontShapes::Looks; ++K) By.Add((Plan.Is.Seed + K * 3) % PalmFrontShapes::Looks);
+            FLinearColor Above;
+            if (FrontColourAbove(*GetWorld(), Houses[Plan.House].Part.Get(), Above))
+            {
+                const auto Off = [&Above](int32 Of) { const FLinearColor D = PalmFrontShapes::WallSeen(Of) - Above; return D.R * D.R + D.G * D.G + D.B * D.B; };
+                By.Sort([&Off](int32 A, int32 B) { return Off(A) < Off(B); });
+                By.SetNum(4);
+                ++Matched;
+            }
+            Look = By[0];
+            for (const int32 Each : By)
             {
                 bool bAlone = true;
-                for (int32 K = 0; K < I; ++K) bAlone &= Plans[K].House == Plan.House || Looks[Plans[K].House] != Look || FVector::DistSquared2D(Plans[K].At.GetLocation(), Here) > FMath::Square(6500.);
-                if (bAlone) break;
+                for (int32 K = 0; K < I; ++K) bAlone &= Plans[K].House == Plan.House || Looks[Plans[K].House] != Each || FVector::DistSquared2D(Plans[K].At.GetLocation(), Here) > FMath::Square(6500.);
+                if (bAlone) { Look = Each; break; }
             }
         }
         Plan.Is.Look = Look;
@@ -744,6 +783,7 @@ bool UPalmFrontage::Step()
         // The houses get their bodies from UPalmHouses a little later; without that they are taken as the table has them.
         if (Next == 0 && ++Waited < 240 && !Houses.ContainsByPredicate([](const FHouse& Each) { const UStaticMeshComponent* const Part = Each.Part.Get(); return Part && Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision; })) return true;
         if (Next < Houses.Num()) { Ask(Houses[Next++]); break; }
+        if (!FrontColoursKnown(*GetWorld()) && ++Decides < 300) return true;
         Choose();
         Shape();
         Stage = EStage::Shapes;
@@ -766,8 +806,8 @@ bool UPalmFrontage::Step()
         {
             int32 Whole = 0;
             for (const FPlan& Each : Plans) Whole += Each.Is.bStreet ? 1 : 0;
-            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d tris=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
-                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Stock->Tris, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
+            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d matched=%d tris=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
+                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Matched, Stock->Tris, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
                 Stock->Shaped * 1000., Seconds * 1000.);
         }
         // Thousands of small lists: the background throws them away.

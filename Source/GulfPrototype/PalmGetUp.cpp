@@ -111,8 +111,9 @@ void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry)
     const auto Up = Way == EPalmLies::Back ? MakeArrayView(RiseBack) : Way == EPalmLies::Face ? MakeArrayView(RiseFace) : MakeArrayView(RiseSide);
     // Who has no time to lie does not even come to rest: the back is down, and he goes on from there.
     const int32 Count = Lies > 0.f ? Down.Num() : Down.Num() - 1;
-    Add(Way, Down.GetData(), Count, 0.f, 1.f);
-    Landed = Down[Down.Num() - 3].T;
+    const float Rate = Lies > 0.f ? 1.f : 1.2f;
+    Add(Way, Down.GetData(), Count, 0.f, Rate);
+    Landed = Down[Down.Num() - 3].T / Rate;
     if (Lies > 0.f)
     {
         FStop Same = Stops.Last();
@@ -121,7 +122,8 @@ void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry)
     }
     Rises = Stops.Last().T;
     Add(Way, Up.GetData(), Up.Num(), Rises, Hurry);
-    OnFeet = Rises + Up[Up.Num() - 3].T / Hurry;
+    // The player gets his legs back as soon as his hands leave the ground, everybody else when he is nearly up.
+    OnFeet = Rises + Up[Up.Num() - (Lies > 0.f ? 3 : 4)].T / Hurry;
 }
 
 FPalmTumble::FStop FPalmTumble::Now(float At) const

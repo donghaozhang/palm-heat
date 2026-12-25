@@ -221,6 +221,7 @@ private:
     struct FAsk { double Pace = 0., Aside = 0., HisRoom = 45.; bool bTouch = false; };
     FAsk Asks(FUnit& U, double Now);
     bool GoesAbout(FUnit& U, double Off, double Now);
+    bool BacksUp(FUnit& U, double Off) const;
     double Bends(const FUnit& U, const FLine& L) const;
     /** How far out one goes before the next bend, so as to take it in a wider sweep. */
     double Swings(const FUnit& U, const FLine& L) const;

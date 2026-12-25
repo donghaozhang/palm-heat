@@ -628,6 +628,7 @@ void UPalmCrashFx::FMarked::Clean() const
         if (UMaterialInstanceDynamic* Skin = Coat.Skin.Get())
         {
             Skin->SetVectorParameterValue(TEXT("Car Paint Color"), Coat.Paint);
+            if (Coat.bBand) Skin->SetVectorParameterValue(TEXT("Band Color"), Coat.Band);
             for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], Coat.Dull[K]);
         }
 }
@@ -666,12 +667,23 @@ void UPalmCrashFx::Char(APalmVehicle& Car, UStaticMeshComponent& Piece, float Bu
         {
             Coat = &M.Coats.AddDefaulted_GetRef();
             Coat->Skin = Skin; Coat->Paint = Paint;
+            Coat->bBand = Skin->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Band Color")), Coat->Band);
             for (int32 K = 0; K < 5; ++K) Skin->GetScalarParameterValue(FHashedMaterialParameterInfo(DullDials[K]), Coat->Dull[K]);
         }
         Coat->Burnt = FMath::Max(Coat->Burnt, Burnt);       // the worst of all that burnt it: a second blast from farther off does not give it its shine back
-        Skin->SetVectorParameterValue(TEXT("Car Paint Color"), FMath::Lerp(Coat->Paint, FLinearColor(.017f, .015f, .014f, Coat->Paint.A), Coat->Burnt));
+        const auto Black = [Coat](const FLinearColor& Clean) { return FMath::Lerp(Clean, FLinearColor(.017f, .015f, .014f, Clean.A), Coat->Burnt); };
+        Skin->SetVectorParameterValue(TEXT("Car Paint Color"), Black(Coat->Paint));
+        if (Coat->bBand) Skin->SetVectorParameterValue(TEXT("Band Color"), Black(Coat->Band));
         for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], FMath::Lerp(Coat->Dull[K], DullBurnt[K], Coat->Burnt));
     }
+}
+
+float UPalmCrashFx::Soot(const UMaterialInterface* Skin, FLinearColor& Paint, float& Metal) const
+{
+    for (const FMarked& M : MarkedList)
+        for (const FCoat& Coat : M.Coats)
+            if (Skin && Coat.Skin.Get() == Skin) { Paint = Coat.Paint; Metal = Coat.Dull[0]; return Coat.Burnt; }
+    return 0.f;
 }
 
 void UPalmCrashFx::Hurt(APalmVehicle& Hurts, USceneComponent* Model, const FVector& Size, float Nose, float Engine, bool bEngineBehind)

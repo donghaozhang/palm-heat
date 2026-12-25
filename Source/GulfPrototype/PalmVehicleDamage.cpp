@@ -508,9 +508,10 @@ void APalmVehicle::UpdateDamageMaterials()
                     // Only the new glass knows how to draw a web; the old one has rays of its own, and lets a side window go from .69 on.
                     float Webs = 0.f;
                     MID->GetScalarParameterValue(FHashedMaterialParameterInfo(WebsName), Webs);
-                    Centre = Stars[I].Centre; Radius = Stars[I].Radius;
-                    Level = Webs > 0.f ? Stars[I].Level : FMath::Min(.66f, FMath::Frac(Stars[I].Level));
-                    if (!bShaped) Offset = bDents ? Dishes[I].Push : FVector::ZeroVector;
+                    const bool bStar = Stars[I].Level > 0.f;           // the places that are left go to the push, for the covers of the lamps
+                    Centre = bStar ? Stars[I].Centre : bDents ? Dishes[I].Centre : FVector::ZeroVector; Radius = bStar ? Stars[I].Radius : bDents ? Dishes[I].Radius : 1.f;
+                    Level = Webs > 0.f || !bStar ? Stars[I].Level : FMath::Min(.66f, FMath::Frac(Stars[I].Level));
+                    Offset = bStar || !bDents ? FVector::ZeroVector : Dishes[I].Push;
                 }
                 if (bShaped) Offset = FVector::ZeroVector;          // the metal is bent already
                 const FVector LocalCentre = Bind.InverseTransformPosition(Centre);

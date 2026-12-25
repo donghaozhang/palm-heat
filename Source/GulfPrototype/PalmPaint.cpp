@@ -450,3 +450,26 @@ void PalmPaint::Wash(TArray<FColor>& Dots, int32 W, int32 H, float Keep)
             Dot = FColor(uint8(FMath::Min(Dot.R * More, 250.f)), uint8(FMath::Min(Dot.G * More, 250.f)), uint8(FMath::Min(Dot.B * More, 250.f)), Dot.A);
         }
 }
+
+void PalmPaint::Clean(TArray<FColor>& Dots, int32 W, int32 H, float Left, float Right, float Top)
+{
+    if (W < 256 || H < 256 || Dots.Num() != W * H) return;
+    FPalmBroad Small;
+    Small.Take(Dots, W, H, 4, 1);
+    // As light as the lighter half of the picture, like the washed cloth around it.
+    float Mean = 0.f, Light = 0.f;
+    int32 Lighter = 0;
+    for (const float Each : Small.Light) Mean += Each / Small.Light.Num();
+    for (const float Each : Small.Light) if (Each >= Mean) { Light += Each; ++Lighter; }
+    Light /= FMath::Max(Lighter, 1);
+    for (int32 Y = FMath::Clamp(int32(Top * H), 0, H); Y < H; ++Y)
+        for (int32 X = FMath::Clamp(int32(Left * W), 0, W); X < FMath::Clamp(int32(Right * W), 0, W); ++X)
+        {
+            const float U = (X + .5f) / W, V = (Y + .5f) / H, Here = FMath::Max(Small.At(X, Y), .05f);
+            if (Here >= Light) continue;
+            const float Much = FMath::SmoothStep(0.f, .03f, FMath::Min3(U - Left, Right - U, V - Top));
+            const float More = FMath::Lerp(1.f, FMath::Lerp(Light, Here, .2f) / Here, Much);
+            FColor& Dot = Dots[Y * W + X];
+            Dot = FColor(uint8(FMath::Min(Dot.R * More, 250.f)), uint8(FMath::Min(Dot.G * More, 250.f)), uint8(FMath::Min(Dot.B * More, 250.f)), Dot.A);
+        }
+}

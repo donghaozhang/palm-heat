@@ -29,6 +29,8 @@ TAutoConsoleVariable<int32> CVarWide(TEXT("palm.Shots.Wide"), 1, TEXT("1 = now a
 
 TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cut to a poor picture that would be over in a second; in a bend a place is judged by where he will be round it; and what comes for a moment before a camera far off does not pull it to him. 0 = any picture will do."));
 
+TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden. 0 = as it was: up to a second, and from the start."));
+
 constexpr int32 Samples = 5;            // along the way of the camera; each is looked at for the view of him and for room
 constexpr float CutsMost = 8.6f;        // what a place can have on top of its promise: the five, the street behind him and the luck
 
@@ -460,6 +462,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         Query.AddIgnoredActor(With);
     }
     const bool bTwo = bCutting && Its.Mix > 0.f && !FellowAt.IsZero();
+    const double Least = bCutting ? double(CVarHidden.GetValueOnGameThread()) : 0.;
     const FVector Goal = bTwo ? FMath::Lerp(Heart, FellowAt, double(Its.Mix)) : Heart;
 
     if (!Its.bWorld)
@@ -492,7 +495,8 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             if (const ACharacter* const Person = Cast<ACharacter>(Hit.GetActor())) bPassing = Drawn(*Person, At, Him.At);
         Unseen = bPassing ? Unseen + Step : 0.;
         if (Tight > .4 && Its.Kind != EKind::Trail) Over = TEXT("wall");                        // the one behind him is there for the places where nothing else has room
-        if (Unseen > (Long > 1200. && CVarCalm.GetValueOnGameThread() != 0 ? 1. : .6) && Its.Kind != EKind::Trail) Over = TEXT("hidden");
+        if (Unseen > (Long > 1200. && CVarCalm.GetValueOnGameThread() != 0 ? (Least > 0. ? .6 : 1.) : Least > 0. ? Least : .6) && Its.Kind != EKind::Trail) Over = TEXT("hidden");
+        if (Least > 0. && bFirst && bPassing && Long < 1200. && Its.Kind != EKind::Trail) Over = TEXT("hidden");       // a back is no beginning
     }
     else
     {
@@ -504,8 +508,9 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             const bool bBlocked = bSolid || (bCutting && Him.Greens && Him.Greens->Hide(At, Goal) >= 1.f);
             bPassing = bSolid && (bPerson || Cast<APalmVehicle>(Hit.GetActor()));
             Unseen = bBlocked ? Unseen + 3. * Step : 0.;
+            if (Least > 0. && bFirst && bBlocked) Over = TEXT("hidden");
         }
-        if (Unseen > (!bPassing ? .35 : Him.bCar && Him.Going.Size2D() < 1100. && CVarFlow.GetValueOnGameThread() != 0 ? 1.4 : .8)) Over = TEXT("hidden");
+        if (Unseen > (!bPassing ? .35 : Him.bCar && Him.Going.Size2D() < 1100. && CVarFlow.GetValueOnGameThread() != 0 ? (Least > 0. ? .8 : 1.4) : Least > 0. ? Least : .8)) Over = TEXT("hidden");
         if (Its.Kind != EKind::Path && Him.Moves())
         {
             const double Past = FVector::DotProduct(Him.At - At, Him.Going.GetSafeNormal2D());

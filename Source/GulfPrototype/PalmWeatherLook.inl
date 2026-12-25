@@ -56,8 +56,8 @@ struct FLookNumbers
         return Out;
     }
 
-    // How bright a street is on the average at an hour whose preset has no EyeHome. Measured on the pictures of the golden evening, the night and the noon.
-    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.1f, .35f), Day); }
+    // How bright a street is on the average at an hour whose preset has no EyeHome. Measured on thirty pictures of a day played through.
+    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.1f, .05f), Day); }
 
     static FLookNumbers Read(const FLookPreset& Preset, const FReferenceDay::FFogOwn& Own)
     {

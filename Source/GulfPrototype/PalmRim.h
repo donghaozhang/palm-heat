@@ -54,13 +54,13 @@ private:
     TWeakObjectPtr<const AActor> Filmed;        // whom a film camera shows, a man or a car; nobody in his own view
     TWeakObjectPtr<const AActor> Stands;        // whom the lights stand behind now
     double NextLook = 0., NextLine = 0., NextFace = 0.;
-    float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f;
+    float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f, Shone = 1.f;
     int32 NextLamp = 0, Keeps = 0;
     bool bHolds = false, bWheels = false, bShaped = false;
 
     void Off();
     bool Make(UWorld& World);
-    void Shape(bool bForCar);
+    void Shape(bool bForCar, float Night);
     int32 Mark(FMarks& Its, const AActor* Whose, int32 Most);
     static void Forget(FMarks& Its);
     void Count(const UWorld& World, const FVector& At, bool bAtOnce);

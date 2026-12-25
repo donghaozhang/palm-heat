@@ -8,6 +8,7 @@
 #include "PalmVehicleCabin.h"
 
 #include "PalmMapBeachCrash.h"
+#include "PalmTwin.h"
 
 #include "GulfCharacter.h"
 #include "Camera/CameraComponent.h"
@@ -199,7 +200,11 @@ float VFovToHFov(float VFovDeg, float Aspect)
 float ViewAspect()
 {
     FVector2D Size(0.0, 0.0);
-    if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(Size); }
+    if (GEngine && GEngine->GameViewport)
+    {
+        GEngine->GameViewport->GetViewportSize(Size);
+        if (UPalmTwin::Eye(GEngine->GameViewport->GetWorld())) { Size.X *= 0.5; }
+    }
     return Size.X > 1.0 && Size.Y > 1.0 ? static_cast<float>(Size.X / Size.Y) : 16.f / 9.f;
 }
 

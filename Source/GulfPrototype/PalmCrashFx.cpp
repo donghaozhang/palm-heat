@@ -597,7 +597,7 @@ void UPalmCrashFx::Blow(const FPalmBlow& Hit)
 void UPalmCrashFx::Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint)
 {
     if (!Model || Along.SizeSquared() < FMath::Square(240.) || Near(At) <= .02f) return;
-    FSlide* S = SlideList.FindByPredicate([Model](const FSlide& Each) { return Each.Model.Get() == Model; });
+    FSlide* S = SlideList.FindByPredicate([Model](const FSlide& Each) { return !Each.bDrag && Each.Model.Get() == Model; });
     if (!S)
     {
         if (SlideList.Num() >= 6) return;
@@ -608,6 +608,22 @@ void UPalmCrashFx::Scrape(USceneComponent* Model, const FVector& At, const FVect
     S->Local = Model->GetComponentTransform().InverseTransformPosition(At);
     S->Normal = Normal; S->Along = Along; S->Paint = Paint;
     S->Until = GetWorld()->GetTimeSeconds() + .16;
+}
+
+void UPalmCrashFx::Drag(USceneComponent* Model, const FVector& At, const FVector& Along)
+{
+    if (!Model || Near(At) <= .02f) return;
+    FSlide* S = SlideList.FindByPredicate([Model](const FSlide& Each) { return Each.bDrag && Each.Model.Get() == Model; });
+    if (!S)
+    {
+        if (SlideList.Num() >= 6) return;
+        S = &SlideList.AddDefaulted_GetRef();
+        S->bDrag = true;
+    }
+    S->Model = Model;
+    S->Local = Model->GetComponentTransform().InverseTransformPosition(At);
+    S->Normal = FVector::UpVector; S->Along = Along;
+    S->Until = GetWorld()->GetTimeSeconds() + .12;
 }
 
 UPalmCrashFx::FHurt* UPalmCrashFx::Of(AActor* Car, USceneComponent* Model, const FVector& Size)
@@ -902,7 +918,7 @@ void UPalmCrashFx::Slides(float Dt)
         // Metal on stone, for as long as it goes on and as loud as it is fast. Two voices of one recording, one lower and half of it ahead: so nobody hears where it begins again.
         for (int32 K = 0; K < 2 && UPalmImpactFeedback::Layered(this); ++K)
         {
-            const float Loud = FMath::Clamp(Pace / 1500.f, .1f, .75f) * (K == 0 ? 1.f : .7f), High = (K == 0 ? .8f : 1.02f) + .2f * FMath::Clamp(Pace / 1800.f, 0.f, 1.f);
+            const float Loud = FMath::Clamp(Pace / 1500.f, .1f, .75f) * (K == 0 ? 1.f : .7f) * (S.bDrag ? .4f : 1.f), High = (K == 0 ? .8f : 1.02f) + .2f * FMath::Clamp(Pace / 1800.f, 0.f, 1.f) + (S.bDrag ? .22f : 0.f);
             UAudioComponent* Voice = S.Voices[K].Get();
             if (!Voice)
             {
@@ -914,7 +930,7 @@ void UPalmCrashFx::Slides(float Dt)
                 Voice->SetPitchMultiplier(High);
                 Voice->SetVolumeMultiplier(Loud);
                 Voice->FadeIn(.03f, 1.f, K == 0 ? 0.f : .6f);
-                if (K == 0) UE_LOG(LogTemp, Display, TEXT("PALM_CRASH scrape begins kmh=%.0f frame=%llu"), Pace * .036f, (unsigned long long)GFrameCounter);
+                if (K == 0) UE_LOG(LogTemp, Display, TEXT("PALM_CRASH %s begins kmh=%.0f frame=%llu"), S.bDrag ? TEXT("drag") : TEXT("scrape"), Pace * .036f, (unsigned long long)GFrameCounter);
                 continue;
             }
             Voice->SetRelativeLocation(S.Local);
@@ -922,6 +938,16 @@ void UPalmCrashFx::Slides(float Dt)
             Voice->SetVolumeMultiplier(Loud);
         }
         if (Close <= .02f) continue;
+        if (S.bDrag)
+        {
+            // It hops along: showers with gaps between them.
+            const double Beat = Now * 9. + S.Local.Y;
+            S.Due += FMath::Sin(Beat) + FMath::Sin(2.3 * Beat) > -.2 ? Dt * FMath::Clamp(Pace * .07f, 14.f, 90.f) * Close : 0.f;
+            const int32 Few = FMath::FloorToInt32(S.Due);
+            S.Due -= Few;
+            Sparks(At, S.Along / FMath::Max(1.f, Pace), .45f * Pace, 70.f + .06f * Pace, Few, float(Model->GetComponentLocation().Z));
+            continue;
+        }
         S.Due += Dt * FMath::Clamp(Pace * .22f, 60.f, 260.f) * Close;
         const int32 Many = FMath::FloorToInt32(S.Due);
         S.Due -= Many;

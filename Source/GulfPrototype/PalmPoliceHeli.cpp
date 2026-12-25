@@ -84,6 +84,9 @@ struct FPoliceHeli
 
     double CalledAt = -1., CameAt = 0., OverAt = -1., NextAt = 0., LookAt = 0., SaidAt = -100.;
     double FellAt = 0., FireAt = 0., SmokeDue = 0., Spin = 0.;
+    FVector Clear = FVector::ZeroVector;                    // where there is room for it on the ground, and when it will be there
+    double DownAt = 0.;
+    bool bClears = false;
     uint32 Heard = 0;
     int32 Cloud = 0;
     float Aware = 0.f;
@@ -522,18 +525,48 @@ void HeliSmokes(FPoliceHeli& H, UWorld& World, const FTransform& Its, double Man
     }
 }
 
+// So far it has come down after so many seconds, by the rule of HeliFalls, and so many it needs for so far.
+double HeliDrop(double Up, double Past) { return Past < .9 ? 165. * Past * Past - Up * Past : 133.65 - .9 * Up + (297. - Up) * (Past - .9) + 360. * FMath::Square(Past - .9); }
+double HeliDrops(double Up, double Far)
+{
+    const double V = Up - 297.;
+    return .9 + (V + FMath::Sqrt(V * V + 1440. * FMath::Max(Far - 133.65 + .9 * Up, 0.))) / 720.;
+}
+
+// It fell on the edge of a canopy and hung over the pavement, burning in the air. So it looks where there is room for the whole of it on the ground, as near as can be to where it would come down
+// by itself, with no roof before that on its way and no car on the spot, and falls there. Over a wide roof there is no such place, and there it lies well.
+bool HeliClear(const UWorld& World, const FPoliceHeli& H, double Lasts, FVector& Spot)
+{
+    const FVector From(H.At.X, H.At.Y, H.Floor), Own = From + FVector(H.Goes.X, H.Goes.Y, 0.) * (1. - FMath::Exp(-.25 * Lasts)) / .25;
+    const FVector2D Sides[5] = { { 0., 0. }, { 430., 0. }, { -430., 0. }, { 0., 430. }, { 0., -430. } }, Steps[3] = { { .35, .28 }, { .55, .6 }, { .8, .88 } };       // when, and how far it is then
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceHeliClear), false, H.Holder.Get());
+    for (const double Away : { 0., 500., 900., 1300., 1700., 2100. })
+        for (int32 K = 0; K < (Away > 0. ? 12 : 1); ++K)
+        {
+            Spot = Own + Away * FVector::ForwardVector.RotateAngleAxis(30. * K, FVector::UpVector);
+            bool bFree = true;
+            for (const FVector2D& Side : Sides) if (bFree) bFree = HeliRoof(World, Spot + FVector(Side, 0.), H.Floor) < 60.;
+            for (const FVector2D& Step : Steps) if (bFree) bFree = HeliRoof(World, FMath::Lerp(From, Spot, Step.Y), H.Floor) < H.At.Z - H.Floor - HeliDrop(H.Goes.Z, Step.X * Lasts) - 250.;
+            if (bFree && !World.OverlapAnyTestByObjectType(Spot + FVector(0., 0., 120.), FQuat::Identity, FCollisionObjectQueryParams(ECC_Vehicle), FCollisionShape::MakeSphere(380.f), Query)) return true;
+        }
+    return false;
+}
+
 void HeliHit(FPoliceHeli& H, UWorld& World, AGulfCharacter& Hero, const FVector& Camera, double Now)
 {
     H.Does = EHeliDoes::Falls;
     H.FellAt = H.FireAt = Now;
     H.Spin = (H.Roll >= 0. ? 1. : -1.) * FMath::FRandRange(190., 260.);
     H.Goes.Z = FMath::Max(H.Goes.Z, 0.) + 120.;
+    const double Lasts = HeliDrops(H.Goes.Z, FMath::Max(H.At.Z - H.Floor - 182., 0.));
+    H.DownAt = Now + Lasts;
+    H.bClears = HeliClear(World, H, Lasts, H.Clear);
     HeliEffect(World, H.At + FVector(0., 0., 60.), TEXT("GrenadeBurst"), 5.f, nullptr, -1.f, Camera);
     HeliEffect(World, H.At, TEXT("CarFire"), 9.f, H.Holder.Get(), -1.f, Camera);
     UPalmSound::Play(H.Holder.Get(), TEXT("explosion_small"), H.At, 1.f);
     H.SaidAt = -100.;
     HeliSays(H, Hero, TEXT("Radio: Air unit is hit! It's going down!"), Now);
-    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI falls from=(%.0f,%.0f,%.0f) high=%.0f t=%.2f"), H.At.X, H.At.Y, H.At.Z, H.At.Z - H.Floor, Now);
+    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI falls from=(%.0f,%.0f,%.0f) high=%.0f clear=%d to=(%.0f,%.0f) lasts=%.1f t=%.2f"), H.At.X, H.At.Y, H.At.Z, H.At.Z - H.Floor, H.bClears ? 1 : 0, H.Clear.X, H.Clear.Y, Lasts, Now);
 }
 
 void HeliCrashes(FPoliceHeli& H, UWorld& World, const FHitResult& Hit, const FVector& Camera, double Now)
@@ -584,7 +617,9 @@ void HeliFalls(FPoliceHeli& H, UWorld& World, const FVector& Camera, const FVect
         if (Past > 50. && (To.Size() > 15000. || (To.GetSafeNormal() | View) < .2)) { H.NextAt = Now + HeliRests; HeliAway(H); }
         return;
     }
-    H.Goes = FVector(H.Goes.X * (1. - .25 * Dt), H.Goes.Y * (1. - .25 * Dt), FMath::Max(H.Goes.Z - (Past < .9 ? 330. : 720.) * Dt, -2800.));
+    FVector Level(H.Goes.X * (1. - .25 * Dt), H.Goes.Y * (1. - .25 * Dt), 0.);
+    if (H.bClears) Level = FMath::VInterpTo(Level, (FVector(H.Clear.X - H.At.X, H.Clear.Y - H.At.Y, 0.) / FMath::Max(.75 * (H.DownAt - Now), .3)).GetClampedToMaxSize(HeliTop), double(Dt), 2.5);
+    H.Goes = FVector(Level.X, Level.Y, FMath::Max(H.Goes.Z - (Past < .9 ? 330. : 720.) * Dt, -2800.));
     H.YawRate = FMath::FInterpConstantTo(H.YawRate, H.Spin, double(Dt), 130.);
     H.Yaw = FRotator::NormalizeAxis(H.Yaw + H.YawRate * Dt);
     H.Pitch = FMath::FInterpTo(H.Pitch, -13. + 9. * FMath::Sin(2.3 * Past), double(Dt), 2.2);

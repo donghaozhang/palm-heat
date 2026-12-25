@@ -319,7 +319,10 @@ TAutoConsoleVariable<int32> CVarStreetWater(TEXT("palm.Weather.StreetWater"), 1,
 TAutoConsoleVariable<float> CVarStreetWaterMuch(TEXT("palm.Weather.StreetWater.Much"), 1.f, TEXT("How much of it there is; 1 = as built, 0.6 = small pools, 1.5 = large ones."), ECVF_Default);
 TAutoConsoleVariable<float> CVarStreetWaterEvening(TEXT("palm.Weather.StreetWater.Evening"), .62f,
     TEXT("How far the map's own puddles have dried in the evening and the morning without rain, 0 to 1. Full, they mirror the bright sky in white clouds all over the road; 0 = full, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarStreetWaterDark(TEXT("palm.Weather.StreetWater.Dark"), 1,
+    TEXT("1 = under the water the ground is as dark as wet asphalt, and what one sees there are the lights in it. 0 = twice as bright, as before: under a warm lamp it looked like dry earth."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
+const FLinearColor Stone(.85f, .92f, 1.f);      // on the picture's dark grey: wet stone, a little cold
 }
 
 bool UPalmStreetWater::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -405,7 +408,7 @@ bool UPalmStreetWater::Lay(int32 Slot, int32 Order)
     Look->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
     Look->SetTextureParameterValue(TEXT("RMA"), Sleek);
     Look->SetTextureParameterValue(TEXT("Normal"), Level);
-    Look->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.85f, .92f, 1.f));      // on the picture's dark grey: wet stone, a little cold
+    Look->SetVectorParameterValue(TEXT("Albedo Color"), Stone * Tone);
     Decals[Slot] = Decal;
     Looks[Slot] = Look;
     return true;
@@ -626,6 +629,11 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
     if (Rain <= 0.f && Wet <= 0.f && Amount <= -1.f) { Dry(TEXT("dry")); return; }
     if (!Begin(World)) return;
     bOn = true;
+    if (const float Now = CVarStreetWaterDark.GetValueOnGameThread() != 0 ? .45f : 1.f; Now != Tone)
+    {
+        Tone = Now;
+        for (UMaterialInstanceDynamic* const Look : Looks) if (Look) Look->SetVectorParameterValue(TEXT("Albedo Color"), Stone * Tone);
+    }
     Calm = FMath::FInterpConstantTo(Calm, 1.f - FMath::Clamp(Rain, 0.f, 1.f), DeltaTime, .4f);
     if (Standing >= 1.f && !bFull) { bFull = true; UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER full %s"), *Status()); }
     else if (Standing < .5f) bFull = false;

@@ -63,6 +63,7 @@ struct FSubject
     bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
     float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him
     FVector Hunter = FVector::ZeroVector;   // the nearest of those who are after him; zero: none of them is near
+    FVector Meets = FVector::ZeroVector;    // where he is about to run into something and cannot help it any more; zero: he is not
     const TArray<FVector>* Lamps = nullptr; // after dark: those that burn within sight of him, wherever that list is kept. Nothing: it is day, or nobody knows
     const FPalmGreens* Greens = nullptr;    // the leaves round him, which no ray finds
 

@@ -98,7 +98,10 @@ void Post(FPalmModel& Into, const FVector& Foot)
 {
     constexpr float Top = float(PostHigh);
     Into.Lathe(Foot, {{17.f, 0.f}, {17.f, 5.f}, {12.5f, 8.f}, {10.5f, 24.f}, {6.6f, 30.f}, {5.2f, 58.f}, {3.9f, Top - 24.f}, {6.2f, Top - 20.f}, {3.9f, Top - 14.f}, {8.5f, Top - 3.f}, {9.5f, Top}}, 8, EPalmInk::Forest, .9f);
-    Into.Blob(Foot + FVector(0., PostHigh + 15., 0.), FVector(17., 17., 17.), 10, 6, EPalmInk::Cream, 1.05f, 0.f, FPalmModel::Lamp);
+    // What shines wears the picture of the boards, which knows no inks.
+    const int32 From = Into.Faces.Num();
+    Into.Blob(Foot + FVector(0., PostHigh + 15., 0.), FVector(17., 17., 17.), 10, 6, EPalmInk::Warm, 1.f, 0.f, FPalmModel::Lamp);
+    for (int32 I = From; I < Into.Faces.Num(); ++I) for (FVector2f& Uv : Into.Faces[I].Uv) Uv = PalmFrontArt::Glow(PalmFrontArt::EGlow::Warm);
     Into.Lathe(Foot + FVector(0., PostHigh + 29.5, 0.), {{7.f, 0.f}, {4.f, 3.f}, {1.3f, 5.f}, {.3f, 11.f}}, 6, EPalmInk::Forest, .9f);
 }
 

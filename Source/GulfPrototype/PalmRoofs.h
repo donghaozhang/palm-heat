@@ -54,6 +54,8 @@ private:
         // One of the added ones is a copy among many, and all of these have one paint. We put a part of our own (Is) in its place, and its copy is shrunk to nothing.
         TWeakObjectPtr<UInstancedStaticMeshComponent> Many;
         int32 Copy = INDEX_NONE;
+        TWeakObjectPtr<UStaticMeshComponent> Outline;       // the large mesh round it, and whether that throws a shadow now
+        bool bShades = false;
     };
     struct FDyed { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Slot = 0; };
 
@@ -70,10 +72,12 @@ private:
     UMaterialInstanceDynamic* Weather(const UMaterialInterface& From);      // plaster with the pictures of that paint; null when it has other ones
     void Bleach();                      // as they were
     void Keep();                        // while they stand
+    bool Shades(const FHouse& House, const FVector& From) const;    // near enough for that
+    FVector Eye() const;
     float Reach() const;                // how far the fine parts are drawn now
     void Light();
     UMaterialInstanceDynamic* Paint();
-    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge, bool bHouse = false);
+    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge, bool bShade = false, bool bHouse = false);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Skin;
@@ -102,5 +106,6 @@ private:
     int32 Level = 0, Actor = 0, Next = 0, Asked = 0, Turn = 0, Waited = 0, Big = 0, Fine = 0;
     float DarkWas = -1.f, WetWas = -1.f, FarWas = 0.f, AgeWas = 0.f;
     double LooksAt = 0., Seconds = 0.;
+    FVector EyeWas = FVector::ZeroVector;
     bool bShown = true, bNew = false, bColour = false, bFailed = false;
 };

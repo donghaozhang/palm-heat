@@ -32,10 +32,10 @@ TAutoConsoleVariable<int32> CVarNight(TEXT("palm.Life.Night"), 16, TEXT("How man
 TAutoConsoleVariable<int32> CVarDoors(TEXT("palm.Life.Doors"), 1, TEXT("1 = small groups stand and talk before the doors of the hotels and on the pavement. 0 = none."));
 TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = one of the musicians plays where the player is, and people stop to listen. 0 = they stand at their old places."));
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
-TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 1, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang."));
+TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 2, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang. 2 = as 1, and of those who listen to a musician no two beside each other stand alike."));
 TAutoConsoleVariable<float> CVarLantern(TEXT("palm.Life.Lantern"), 1.f, TEXT("After dark a small lantern stands before the musician who plays: how bright, 1 is the usual. One light without a shadow for the whole city. 0 = none."));
 TAutoConsoleVariable<int32> CVarMind(TEXT("palm.Life.Mind"), 1, TEXT("1 = in the rain people leave the open tables, hurry or have an umbrella; after a bang some duck first; who comes to look takes pictures. 0 = none of that."));
-TAutoConsoleVariable<int32> CVarRound(TEXT("palm.Life.Round"), 1, TEXT("1 = who walks sees a tree or a lamp post in his way and goes round it. 0 = he walks against it and turns back after a while, as before."));
+TAutoConsoleVariable<int32> CVarRound(TEXT("palm.Life.Round"), 1, TEXT("1 = who walks sees a tree, a lamp post or somebody who stands there in his way and goes round it. 0 = he walks against it and turns back after a while, as before."));
 TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = people more than 38 m away throw no shadow and are drawn from their coarse models. 0 = all alike."));
 
 constexpr double Waist = 94.;           // of somebody who stands, above the floor
@@ -465,6 +465,11 @@ void UPalmLife::Direct(double Now)
             if (bRains && !Place.bRoof) Man->Pose = EPalmPose::Umbrella;
             else if (bMusic && I == 0) Man->Pose = Scenes[S].bPlays ? EPalmPose::Guitar : EPalmPose::None;
             else if (bMusic && !Scenes[S].bPlays && Now < Scenes[S].Turns - 9. + .3 * (I % 3)) Man->Pose = EPalmPose::Clap;
+            else if (bMusic && Scenes[S].bPlays && Else == EPalmPose::None && CVarStances.GetValueOnGameThread() > 1)
+            {
+                static constexpr EPalmPose Listens[] = {EPalmPose::Sway, EPalmPose::Crossed, EPalmPose::Clap, EPalmPose::OneHip, EPalmPose::Sway, EPalmPose::Photo, EPalmPose::Pockets, EPalmPose::Hips};
+                Man->Pose = Listens[(uint32((Now + I * 5.) / 31.) + I * 3) % UE_ARRAY_COUNT(Listens)];
+            }
             else if (bMusic) Man->Pose = !Scenes[S].bPlays || Else != EPalmPose::None ? Else : Way < 36 ? EPalmPose::Sway : Way < 56 ? EPalmPose::Crossed : Way < 70 ? EPalmPose::Clap : Way < 84 ? EPalmPose::Photo : EPalmPose::Hips;
             else if (!Place.bTalks) Man->Pose = int32(Now / 17. + Man->Seed * 5.) % 3 == 0 ? EPalmPose::Hips : EPalmPose::Crossed;
             else if (Else == EPalmPose::None && CVarStances.GetValueOnGameThread() != 0)
@@ -768,7 +773,8 @@ void UPalmLife::Pass(double Now)
         Go.Add({&Man, P, Ped->GetVelocity().GetSafeNormal2D()});
     }
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
-    if (const ACharacter* const Him = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr; Him && Him->GetVelocity().SizeSquared2D() > 2500.) Go.Add({nullptr, Him->GetActorLocation(), Him->GetVelocity().GetSafeNormal2D()});
+    const ACharacter* const Him = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
+    if (Him && Him->GetVelocity().SizeSquared2D() > 2500.) Go.Add({nullptr, Him->GetActorLocation(), Him->GetVelocity().GetSafeNormal2D()});
     for (int32 I = 0; I < Go.Num(); ++I)
         for (int32 K = I + 1; K < Go.Num(); ++K)
         {
@@ -785,8 +791,35 @@ void UPalmLife::Pass(double Now)
                 Man->SwerveUntil = Now + .8;
             }
         }
-    // A tree or a lamp post in his way: round it, and not against it until he turns back. A few of them each time.
     if (CVarRound.GetValueOnGameThread() == 0 || Men.IsEmpty()) return;
+    // Somebody who stands there, the player too: past him with an arm's length between them, on the side where he is less in the way.
+    TArray<FVector, TInlineAllocator<48>> Stand;
+    if (Him && Him->GetVelocity().SizeSquared2D() <= 2500.) Stand.Add(Him->GetActorLocation());
+    for (const FMan& Man : Men)
+        if (const APalmPed* const Ped = Man.Ped.Get(); Ped && !Ped->IsHidden() && Ped->GetVelocity().SizeSquared2D() < 900. && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(4700.)) Stand.Add(Ped->GetActorLocation());
+    for (const FGoes& Each : Go)
+    {
+        if (!Each.Man || Each.Man->Job != EJob::None || Each.Man->Ped->bTaken || Each.Man->Ped->bScared || Each.Man->Ped->bChasing || Each.Man->Ped->Swerve != 0.f) continue;       // who goes to a chair or a door has his way already
+        double Next = 270.;
+        for (const FVector& There : Stand)
+        {
+            const FVector To = There - Each.P;
+            const double Ahead = FVector::DotProduct(To, Each.Way), Side = FVector::DotProduct(To, Aside(Each.Way));
+            if (Ahead < 40. || Ahead > Next || FMath::Abs(Side) > 74. || FMath::Abs(To.Z) > 90. || FVector::DistSquared2D(Each.Man->Ped->Goal, There) < FMath::Square(170.)) continue;       // to whom he goes, he goes
+            const double Turned = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(86. - FMath::Abs(Side), FMath::Max(Ahead - 45., 45.))), 8., 38.);
+            for (const double Way : {Side > 0. ? -1. : 1., Side > 0. ? 1. : -1.})
+            {
+                const FVector By = Each.P + Each.Way * Ahead + Aside(Each.Way) * (Side + Way * 86.);
+                double Off = 1.e9;
+                if (PalmBeachTraffic::OnCarriageway(By.X, By.Y, &Off) || Off < 25.) continue;
+                Next = Ahead;
+                Each.Man->Ped->Swerve = float(Turned * Way);
+                Each.Man->SwerveUntil = Now + .5;
+                break;
+            }
+        }
+    }
+    // A tree or a lamp post: round it, and not against it until he turns back. A few of them each time.
     int32 Looked = 0;
     for (int32 N = 0; N < Men.Num() && Looked < 4; ++N)
     {

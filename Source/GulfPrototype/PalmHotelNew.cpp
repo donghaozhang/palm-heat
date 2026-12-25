@@ -298,6 +298,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewStatus(TEXT("palm.HotelNew
     }));
 FString UPalmHotelNew::Status(UObject* WorldContext) { const UPalmHotelNew* S = Of(WorldContext); return S ? S->Facts() : FString(TEXT("none")); }
 static TAutoConsoleVariable<float> CVarHotelNewFar(TEXT("palm.HotelNew.Far"), .12f, TEXT("Torn walls and heaps that fill less than this part of the picture's height are drawn without their small bumps. 0 = always in full, as before. Counts for what is made from then on."));
+static TAutoConsoleVariable<int32> CVarHotelNewFrost(TEXT("palm.HotelNew.Frost"), 1, TEXT("1 = crumbs of glass that fly glint without a white ball of light round them. 0 = as before, each as smooth as a mirror"));
 static TAutoConsoleVariable<int32> CVarHotelNewMaxBodies(TEXT("palm.HotelNew.MaxBodies"), 600, TEXT("How many lying blocks a house keeps before the small ones that nobody sees are taken away"));
 double UPalmHotelNew::Clock() const { return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.; }
 FString UPalmHotelNew::Facts() const
@@ -735,6 +736,13 @@ FString UPalmHotelNew::BuildAt(const FTransform& Place)
         Part2->SetupAttachment(Root);
         Part2->SetUsingAbsoluteLocation(true); Part2->SetUsingAbsoluteRotation(true);
         Part2->SetWorldTransform(FTransform::Identity);
+        if (K == 3)
+            if (UMaterialInterface* const Its = Part2->GetMaterial(0))
+            {
+                CrumbGlass = UMaterialInstanceDynamic::Create(Its, Holder);
+                for (int32 S = 0; S < Part2->GetNumMaterials(); ++S) Part2->SetMaterial(S, CrumbGlass);
+                Frost();
+            }
         Part2->RegisterComponent();
         CrumbParts.Add(Part2);
     }
@@ -753,7 +761,7 @@ void UPalmHotelNew::Clear()
     if (Holder) Holder->Destroy();
     Holder = nullptr;
     Pieces.Reset(); Batches.Reset(); BatchNames.Reset(); Cubes.Reset(); Bodies.Reset(); Heaps.Reset(); ToPile.Reset(); Falls.Reset(); Coming.Reset(); Hits.Reset(); Small.Reset(); Cracks.Reset(); PuffsToCome.Reset(); Grid.Reset();
-    CrumbParts.Reset(); OldCrumbs.Reset(); Cards.Reset(); CrackPart = nullptr; BarPart = nullptr;
+    CrumbParts.Reset(); OldCrumbs.Reset(); Cards.Reset(); CrackPart = nullptr; BarPart = nullptr; CrumbGlass = nullptr; Frosted = -1;
     bBuilt = bAwake = false; Splits = MadeBodies = PuffsMade = NextStep = 0; GroundBatch = -1;
 }
 
@@ -2340,9 +2348,20 @@ void UPalmHotelNew::Tick(float DeltaTime)
     if (Eye && Eye->PlayerCameraManager) Cloud.Tick(DeltaTime, Eye->PlayerCameraManager->GetCameraLocation(), float(ToWorld.GetLocation().Z) - 30.f, FVector(22., -34., 4.));
 }
 
+// A facet as smooth as a pane throws the low sun or the blast itself back at full strength, and the lens makes a white ball of that. Broken glass is duller.
+void UPalmHotelNew::Frost()
+{
+    const int32 On = CVarHotelNewFrost.GetValueOnGameThread() != 0;
+    if (!CrumbGlass || On == Frosted) return;
+    Frosted = On;
+    CrumbGlass->SetScalarParameterValue(TEXT("Rough"), On ? .26f : .06f);
+    CrumbGlass->SetScalarParameterValue(TEXT("Specular"), On ? .5f : .9f);
+    UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW frost on=%d"), On);
+}
 void UPalmHotelNew::Crumbs(const FVector& Where, int32 Count, double Spread, const FVector& Push, double Speed, int32 Kind, float SizeLow, float SizeHigh)
 {
     if (!CrumbParts.IsValidIndex(Kind) || !CrumbParts[Kind]) return;
+    if (Kind == 3) Frost();
     OldCrumbs.SetNum(CrumbParts.Num());
     FOld& Old = OldCrumbs[Kind];
     if (Old.NoneIn == GFrameCounter) return;

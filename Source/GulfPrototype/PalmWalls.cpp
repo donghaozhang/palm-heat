@@ -1738,7 +1738,7 @@ void UPalmWalls::Report()
 
 void UPalmWalls::Check()
 {
-    int32 Sheets = 0, Air = 0, Covered = 0, Gone = 0, Spots = 0, Loose = 0, Steps = 0, Sunk = 0, High = 0;
+    int32 Sheets = 0, Air = 0, Covered = 0, Gone = 0, Spots = 0, Loose = 0, Steps = 0, Sunk = 0, High = 0, Strides = 0, Deep = 0, Tall = 0;
     FIntVector Faults = FIntVector::ZeroValue;
     for (const FWall& Wall : Walls)
     {
@@ -1785,8 +1785,20 @@ void UPalmWalls::Check()
                 High += Off > 1.5f ? 1 : 0;
             }
         }
+        // And farther out, half a stride beyond every row.
+        const TArray<float>& Walk = Wall.On.Walk;
+        for (int32 K = 0, Many = Wall.On.Ground.Num(); K + Many < Walk.Num(); ++K)
+        {
+            float Up = 0.f;
+            if (Walk[K] <= FPalmWallStretch::Nowhere || Walk[K + Many] <= FPalmWallStretch::Nowhere) continue;
+            if (!Below(Wall, FMath::Clamp(Wall.On.Long * (K % Many) / (Many - 1), 3.f, Wall.On.Long - 3.f), FPalmWallStretch::Reach + (K / Many + 1.5f) * FPalmWallStretch::Stride, Up)) continue;
+            const float Off = (Walk[K] + Walk[K + Many]) * .5f - Up;
+            ++Strides;
+            Deep += Off < -.7f ? 1 : 0;
+            Tall += Off > 1.5f ? 1 : 0;
+        }
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS check sheets=%d too_deep=%d on_windows=%d past_the_end=%d in_the_air=%d behind_something=%d wall_gone=%d coat_spots=%d coat_in_the_air=%d ground_spots=%d ground_sunk=%d ground_high=%d"), Sheets, Faults.X, Faults.Y, Faults.Z, Air, Covered, Gone, Spots, Loose, Steps, Sunk, High);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS check sheets=%d too_deep=%d on_windows=%d past_the_end=%d in_the_air=%d behind_something=%d wall_gone=%d coat_spots=%d coat_in_the_air=%d ground_spots=%d ground_sunk=%d ground_high=%d walk_spots=%d walk_sunk=%d walk_high=%d"), Sheets, Faults.X, Faults.Y, Faults.Z, Air, Covered, Gone, Spots, Loose, Steps, Sunk, High, Strides, Deep, Tall);
 }
 
 void UPalmWalls::Tick(float DeltaSeconds)

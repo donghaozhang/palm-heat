@@ -31,6 +31,16 @@ const FPalmStation TumbleSeat[] = {
     {1.12f, 0, {0, -62, 13}, {0, -72}, {0, 20}, 0, 26, 0, {50, -96, 4}, {-52, -99, 4}, {1, 1}, {20, 7, 10}, {-16, 9, 9}, {0, -4}, {0, -20}, {0, -58}},
     {1.32f, 0, {0, -63, 13}, {0, -87}, {0, 5}, 0, 8, 2, {54, -90, 4}, {-56, -94, 4}, {1, 1}, {20, 5, 9}, {-16, 14, 9}, {0, -2}, {0, -46}, {0, -59}},
     {1.5f, 0, {0, -63, 13}, {0, -86}, {0, 2}, 0, 2, 8, {50, -80, 4}, {-52, -84, 4}, {1, 1}, {19, 2, 9}, {-15, 19, 7}, {0, 0}, {-6, -68}, {0, -60}}};
+// Off the ground, on his back, over the right shoulder on to his face. Here the turn about his own length counts, and shoes and palms look where it takes them.
+const FPalmStation TumbleOver[] = {
+    {0.f, 0, {0, -2, 92}, {0, 0}, {0, 0}, 0, 0, 0, {27, 17, 92}, {-26, 0, 92}, {0, 0}, {20, 11, 8.5f}, {-10, -20, 8.1f}, {0, 0}, {0, 0}, {0, 0}},
+    {.10f, 0, {0, -8, 95}, {0, -13}, {0, 4}, 0, 14, 0, {44, 30, 118}, {-46, 20, 112}, {0, 0}, {20, 16, 12}, {-11, -10, 14}, {0, -14}, {0, 12}, {0, -7}},
+    {.25f, 0, {0, -30, 80}, {0, -40}, {0, 14}, 0, 24, 0, {52, 22, 108}, {-54, 14, 102}, {0, 0}, {20, 38, 40}, {-14, 26, 32}, {0, -34}, {0, -26}, {0, -26}},
+    {.42f, 1, {0, -58, 16}, {0, -62}, {0, 24}, 6, 34, 0, {52, -74, 9}, {-56, -80, 7}, {.6f, .8f}, {20, 12, 50}, {-15, 4, 44}, {0, -42}, {0, -36}, {0, -50}},
+    {.54f, 0, {-5, -64, 16}, {0, -84}, {0, 16}, 22, 26, 0, {34, -84, 38}, {-58, -104, 5}, {0, .6f}, {8, -4, 46}, {-18, -8, 36}, {0, -30}, {0, -30}, {-4, -58}},
+    {.67f, 0, {-26, -66, 20}, {0, -85}, {0, 20}, 88, 10, 0, {-70, -96, 12}, {-46, -156, 6}, {.4f, .3f}, {-50, 0, 18}, {-40, 8, 9}, {0, 0}, {0, 0}, {-26, -62}},
+    {.75f, 0, {-41, -67, 18}, {0, -85}, {0, 6}, 140, -4, 4, {-88, -104, 6}, {-20, -160, 5}, {.8f, .6f}, {-62, 18, 13}, {-41, 21.5f, 8}, {0, 60}, {0, 60}, {-41, -64}},
+    {.84f, 0, {-52, -66, 15}, {0, -84}, {0, -3}, 180, -14, 18, {-92, -111, 4}, {-4, -144, 4}, {1, 1}, {-69, 20, 9}, {-37, 23, 8}, {0, 80}, {0, 80}, {-52, -65}}};
 // On the way up the legs are first and the back after them.
 const FPalmStation RiseBack[] = {
     {.34f, 0, {0, -62, 13}, {0, -56}, {0, 30}, 0, 26, 0, {30, -28, 48}, {-38, -94, 4}, {0, 1}, {19, -2, 9}, {-15, 6, 9}, {0, 0}, {0, -4}, {0, -56}},
@@ -100,6 +110,16 @@ FPalmTumble::FStop TumbleStop(const FPalmStation& S, bool bMirror)
     O.Root = FVector(S.Root[0] * M, S.Root[1], 0.);
     return O;
 }
+
+// The same with his head at the other end, over this place.
+void TumbleRound(FPalmTumble::FStop& S, const FVector& From, const FVector& To)
+{
+    const auto Round = [&](FVector& P) { P = FVector(To.X + From.X - P.X, To.Y + From.Y - P.Y, P.Z); };
+    Round(S.Hip); Round(S.Root);
+    for (int32 I = 0; I < 2; ++I) { Round(S.Hand[I]); Round(S.Foot[I]); }
+    S.Tip = -S.Tip;
+    S.Spin += 180.f;
+}
 }
 
 void FPalmTumble::Add(EPalmLies Way, const FPalmStation* From, int32 Count, float Start, float Rate)
@@ -112,7 +132,7 @@ void FPalmTumble::Add(EPalmLies Way, const FPalmStation* From, int32 Count, floa
     }
 }
 
-void FPalmTumble::Up(EPalmLies Way, bool bQuick, int32 First, float Hurry)
+void FPalmTumble::Up(EPalmLies Way, bool bQuick, int32 First, float Hurry, const FStop* About)
 {
     const auto Rise = Way == EPalmLies::Back ? MakeArrayView(RiseBack) : Way == EPalmLies::Face ? MakeArrayView(RiseFace) : MakeArrayView(RiseSide);
     const bool bMirror = Way == EPalmLies::Left;
@@ -122,6 +142,9 @@ void FPalmTumble::Up(EPalmLies Way, bool bQuick, int32 First, float Hurry)
     OnFeet = Rises + (Rise[Legs].T - Skips) / Hurry;
     const auto When = [&](int32 I, float T) { return I <= Legs ? Rises + (T - Skips) / Hurry : OnFeet + (T - Rise[Legs].T) / Calm; };
     const int32 Last = Rise.Num() - 1;
+    const FVector Lay = TumbleStop(TumbleFace[UE_ARRAY_COUNT(TumbleFace) - 1], false).Hip;
+    const auto Put = [&](FStop& S) { if (About) TumbleRound(S, Lay, About->Hip); Stops.Add(S); };
+    Faces = About ? 180.f : 0.f;
     for (int32 I = First; I <= Last; ++I)
     {
         // Before he is at rest his weight goes over one shoe and the other, and he gets his breath.
@@ -134,11 +157,11 @@ void FPalmTumble::Up(EPalmLies Way, bool bQuick, int32 First, float Hurry)
             Sway.Bend += FVector2D(-Sways[K].Side * .5, Sways[K].Bend);
             Sway.Nod += Sways[K].Nod;
             for (FVector& Hand : Sway.Hand) Hand += FVector(Sways[K].Side * 1.2, 0., -Sways[K].Bend * .4);
-            Stops.Add(Sway);
+            Put(Sway);
         }
         FStop S = TumbleStop(Rise[I], bMirror);
         S.T = When(I, S.T);
-        Stops.Add(S);
+        Put(S);
     }
 }
 
@@ -153,15 +176,15 @@ void FPalmTumble::Rise(EPalmLies Way, float Hurry)
     Up(Way, false, 0, Hurry);
 }
 
-void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry, bool bFolds)
+void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry, bool bFolds, bool bThrown)
 {
     Stops.Reset();
-    const bool bSeat = bFolds && Way == EPalmLies::Back, bQuick = Lies <= 0.f;
-    const auto Down = bSeat ? MakeArrayView(TumbleSeat) : Way == EPalmLies::Back ? MakeArrayView(TumbleBack) : Way == EPalmLies::Face ? MakeArrayView(TumbleFace) : MakeArrayView(TumbleSide);
+    const bool bOver = bThrown && Way == EPalmLies::Back, bSeat = !bOver && bFolds && Way == EPalmLies::Back, bQuick = Lies <= 0.f;
+    const auto Down = bOver ? MakeArrayView(TumbleOver) : bSeat ? MakeArrayView(TumbleSeat) : Way == EPalmLies::Back ? MakeArrayView(TumbleBack) : Way == EPalmLies::Face ? MakeArrayView(TumbleFace) : MakeArrayView(TumbleSide);
     // Who has no time to lie does not even come to rest: the back is down, and he goes on from there.
-    const float Rate = bQuick && !bSeat ? 1.2f : 1.f;
+    const float Rate = bQuick && !bSeat && !bOver ? 1.2f : 1.f;
     int32 Count = Down.Num();
-    while (bQuick && Count > 2 && Down[Count - 1].T > (bSeat ? .9f : .83f)) --Count;
+    while (bQuick && Count > 2 && Down[Count - 1].T > (bSeat || bOver ? .9f : .83f)) --Count;
     Add(Way, Down.GetData(), Count, 0.f, Rate);
     Landed = 0.f;
     for (const FPalmStation& S : Down) if (S.Hard != 0.f) Landed = S.T / Rate;
@@ -172,8 +195,9 @@ void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry, bool bFolds)
         Stops.Add(Same);
     }
     Rises = Stops.Last().T;
-    // From his seat he need not sit up first.
-    Up(Way, bQuick, bQuick && bSeat ? 1 : 0, Hurry);
+    // From his seat he need not sit up first, and out of the roll his hands are under him.
+    const FStop Lying = Stops.Last();
+    Up(bOver ? EPalmLies::Face : Way, bQuick, bQuick && (bSeat || bOver) ? 1 : 0, Hurry, bOver ? &Lying : nullptr);
 }
 
 FPalmTumble::FStop FPalmTumble::Now(float At) const
@@ -223,7 +247,7 @@ float FPalmTumble::Pose(const FPalmLimbs& L, const FTransform& Stage, float At, 
 {
     if (!Stops.Num() || Space.Num() < L.Parent.Num()) return 0.f;
     const FStop S = Now(At);
-    const FQuat Floor = Stage.GetRotation(), Body = Floor * TumbleTip(S.Tip) * FQuat(FVector::UpVector, FMath::DegreesToRadians(S.Spin)), Bare = Body.Inverse();
+    const FQuat Floor = Stage.GetRotation(), Turned(FVector::UpVector, FMath::DegreesToRadians(S.Spin)), Heads = Floor * Turned, Body = Floor * TumbleTip(S.Tip) * Turned, Bare = Body.Inverse();
     FPalmPoseChange C;
     const auto OnBody = [&Body, &Bare](const FQuat& Q) { return Body * Q * Bare; };
     const auto About = [](double Degrees) { return FQuat(FVector::UpVector, FMath::DegreesToRadians(Degrees)); };
@@ -239,19 +263,22 @@ float FPalmTumble::Pose(const FPalmLimbs& L, const FTransform& Stage, float At, 
         const double Sign = I ? -1. : 1.;
         FPalmPoseChange::FEnd &Foot = C.Leg[I], &Hand = C.Arm[I];
         Foot.To = Stage.TransformPosition(S.Foot[I]);
-        Foot.Spin = Floor * TumbleTip(S.Toe[I]) * Space[L.At[FPalmLimbs::FootL + I]].GetRotation();
-        Foot.Much = Foot.SpinMuch = 1.f;
+        Foot.Spin = Heads * TumbleTip(S.Toe[I]) * Space[L.At[FPalmLimbs::FootL + I]].GetRotation();
+        Foot.Much = 1.f;
+        Foot.SpinMuch = float(FMath::Square(FMath::Cos(FMath::DegreesToRadians(S.Spin))));       // while he rolls they hang on the legs
         Foot.Above = Stage.GetLocation().Z + 6.5;
         Hand.Above = Stage.GetLocation().Z + 5.5;
         // Out over the shoe; on his face the knees are under him.
         Foot.Pole = Body.RotateVector(FVector(Sign * .22, 1., 0.));
         Hand.To = Stage.TransformPosition(S.Hand[I]);
-        // The elbow of the arm he lies on goes up along the head: there is no room for it under him.
-        Hand.Pole = Body.RotateVector(FMath::Lerp(FVector(Sign * .8, -.62, -.12), FVector(0., .3, 1.), FMath::SmoothStep(20., 55., Sign * S.Tip.X)));
+        // The elbow of the arm he lies on goes up along the head: there is no room for it under him. In a roll that arm is up there already, and its elbow keeps off the ground.
+        const double Under = S.Spin == 0.f ? FMath::SmoothStep(.34, .82, -Body.RotateVector(FVector(Sign, 0., 0.)).Z) : 0.;
+        const double Over = I ? FMath::SmoothStep(1., 10., double(S.Spin)) * (1. - FMath::SmoothStep(150., 180., double(S.Spin))) : 0.;
+        Hand.Pole = FMath::Lerp(Body.RotateVector(FMath::Lerp(FVector(Sign * .8, -.62, -.12), FVector(0., .3, 1.), Under)), FVector::UpVector, Over);
         Hand.Much = 1.f;
         Hand.SpinMuch = S.Flat[I];
         // The fingers away from him, the palm down.
-        const FVector Along = Floor.RotateVector((S.Hand[I] - S.Hip).GetSafeNormal2D() * .55 + FVector(Sign * .35, .65, 0.)).GetSafeNormal(), Down = -FVector::UpVector;
+        const FVector Along = (Floor.RotateVector((S.Hand[I] - S.Hip).GetSafeNormal2D() * .55) + Heads.RotateVector(FVector(Sign * .35, .65, 0.))).GetSafeNormal(), Down = -FVector::UpVector;
         const FMatrix Wants = FRotationMatrix::MakeFromXZ(Along, Down), Has = FRotationMatrix::MakeFromXZ(L.Fingers[I], L.Palm[I]);
         Hand.Spin = Wants.ToQuat() * Has.ToQuat().Inverse();
     }

@@ -45,6 +45,8 @@ FPalmRideTune FPalmRideTune::Of(EBuild Build, float MassKg, float Height, float 
     T.Lean = FMath::Clamp(T.Lean, 2.f, 7.8f);
     T.Dive = FMath::Clamp(T.Dive, 1.4f, 4.4f);
     T.Squat = 1.45f * T.Dive;
+    // In a stop the front springs have taken up all that force, and it is gone from one moment to the next: the nose comes up past level and rocks once or twice.
+    T.Rebound = Build == EBuild::Heavy ? .22f : Build == EBuild::Sports ? .17f : .19f;
     return T;
 }
 
@@ -117,7 +119,7 @@ void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     }
 
     Swing(Dt, Tune.BounceHz, Damping, ToZ, RiseTo, StopRise, Z, Rise);
-    Swing(Dt, Tune.NodHz, Damping, AimNod, NodTo, StopNod, Nod, NodRate);
+    Swing(Dt, Tune.NodHz, bStands ? FMath::Lerp(FMath::Min(Tune.Damping, Tune.Rebound), 1.f, FMath::Clamp(Hush, 0.f, 1.f)) : Damping, AimNod, NodTo, StopNod, Nod, NodRate);
     Swing(Dt, Tune.LeanHz, Damping, AimLean, LeanTo, StopLean, Lean, LeanRate);
 
     // And never through the wheels, however hard it comes down.
@@ -143,7 +145,7 @@ void FPalmRideWheel::See(const FVector2D& Place, float Z)
 
 float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under, float Steep)
 {
-    Lift = Under;
+    Lift = Under; Leans = 0.f;
     for (int32 I = 0; I < Num; ++I)
     {
         const float Step = Height[I] - Under;
@@ -151,7 +153,8 @@ float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float
         const FVector2D To = At[I] - Hub;
         const float Off = float(To | Forward), Beside = float(To ^ Forward);
         if (FMath::Abs(Off) >= Radius || FMath::Abs(Beside) > .3f * Radius) continue;           // a tyre is about that broad: shoved off a kerb sideways it comes down
-        Lift = FMath::Max(Lift, Height[I] + FMath::Sqrt(Radius * Radius - Off * Off) - Radius);
+        const float Up = Height[I] + FMath::Sqrt(Radius * Radius - Off * Off) - Radius;
+        if (Up > Lift) { Lift = Up; Leans = Off; }
     }
 
     // Some kerbs are a step and some, as the ray sees them, a steep little ramp half a metre long. The drive up to a house is a slope: the level goes along with it, and nothing knocks.

@@ -42,6 +42,7 @@ FAutoConsoleCommandWithWorld CmdTell(TEXT("palm.CarBody.Status"), TEXT("One line
 
 constexpr int32 MostDressed = 5, FewDressed = 3;
 constexpr double DressAt = 1700., UndressAt = 2100.;        // cm, as they look through a lens of ninety degrees
+constexpr double ShadeAt = 700., ShadeUntil = 900.;         // nobody sees the shadow of a handle from further off
 constexpr double Cut = 350.;        // cm in a frame: no camera flies that fast, it is another one
 const TCHAR* const BodyKeys[] = { TEXT("pack:Sedan"), TEXT("pack:Muscle"), TEXT("pack:Hatchback"), TEXT("pack:Pickup"), TEXT("pack:SUV") };
 const TCHAR* const Models[] = { TEXT("Palmetto"), TEXT("Cabana"), TEXT("Pico"), TEXT("Drover"), TEXT("GladesXL") };      // one that has the body
@@ -341,6 +342,7 @@ void UPalmCarBody::Dress(FOne& One)
     Part->SetLightingChannels(Piece->LightingChannels.bChannel0, Piece->LightingChannels.bChannel1, Piece->LightingChannels.bChannel2);
     Part->SetEvaluateWorldPositionOffset(Skin.bDented);
     Part->SetVisibleInRayTracing(false);
+    Part->SetCastShadow(One.bShades);
     Part->bAffectDistanceFieldLighting = false;
     Part->bAffectDynamicIndirectLighting = false;
     Part->RegisterComponent();
@@ -430,7 +432,15 @@ void UPalmCarBody::Choose()
     const float Late = PalmCity::Now(GetWorld()).Late;
     if (Most == 0 || Late < .05f) Most = MostDressed; else if (Late > .2f) Most = FewDressed;
     Near.Reset();
-    for (int32 I = 0; I < FMath::Min(Most, Close.Num()); ++I) Near.Add(Close[I].Value);
+    for (int32 I = 0; I < FMath::Min(Most, Close.Num()); ++I)
+    {
+        Near.Add(Close[I].Value);
+        FOne& One = Cars[Close[I].Value];
+        const bool bShades = Close[I].Key < (One.Dressed ? .8 : 1.) * (One.bShades ? ShadeUntil : ShadeAt);
+        if (bShades == One.bShades) continue;
+        One.bShades = bShades;
+        for (const TWeakObjectPtr<UStaticMeshComponent>& Part : One.Parts) if (Part.IsValid()) Part->SetCastShadow(bShades);
+    }
 }
 
 void UPalmCarBody::Tick(float)

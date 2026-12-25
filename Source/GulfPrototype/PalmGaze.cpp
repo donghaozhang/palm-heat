@@ -48,6 +48,13 @@ bool PalmGazeBusy(const ACharacter& Who, const UPalmMotionAnimInstance& Its)
     const AGulfCharacter* const Hero = Cast<AGulfCharacter>(&Who);
     return Its.bAims || (Hero && Hero->IsAiming());
 }
+/** Eight numbers in the room of four, for a body has only thirty-six and its clothes need twenty-four of them. Fine keeps its 4096th part, and below that lies Coarse, a whole Reach of it 127 steps long. A float holds both to the last bit.
+    M_PalmFace and its like take them apart again, with the same Reach. Naught and naught is naught. */
+FVector4 PalmGazeFold(const FVector4& Fine, const FVector4& Coarse, const FVector4& Reach)
+{
+    const auto One = [](double Is, double Too, double Most) { return (FMath::RoundToDouble(FMath::Clamp(Is, -15.9, 15.9) * 4096.) + FMath::RoundToDouble(FMath::Clamp(Too / Most, -1., 1.) * 127.) / 256.) / 4096.; };
+    return FVector4(One(Fine.X, Coarse.X, Reach.X), One(Fine.Y, Coarse.Y, Reach.Y), One(Fine.Z, Coarse.Z, Reach.Z), One(Fine.W, Coarse.W, Reach.W));
+}
 }
 
 TStatId UPalmGaze::GetStatId() const
@@ -166,7 +173,6 @@ void UPalmGaze::Leave(FEyes& Each)
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(0., 0., 0., 0.));
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(0., 0., 0., 0.));
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(0., 0., 0., 0.));
-            if (Each.bFace) for (int32 I = 0; I < 12; I += 4) Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + I, FVector4(0., 0., 0., 0.));
         }
     }
     Each.Has = 0;
@@ -510,11 +516,11 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     const float Blows = float(Now) + float(Who->GetUniqueID() % 97);
     const FVector Flutters(FMath::PerlinNoise1D(Blows * 1.1f), FMath::PerlinNoise1D(Blows * .9f + 31.f), 0.);
     const FVector Hair = (Each.Toss * FVector(1., 1., .35) + Flutters * (Airy * (.8 + 1.1 * Gust))) * Swings;        // up and down it has little to give
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4((Each.Has & 16) ? FMath::Min(Each.Open + Face.Jaw, .19f) : Each.Open, Hair.X, Hair.Y, Hair.Z));
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, PalmGazeFold(FVector4((Each.Has & 16) ? FMath::Min(Each.Open + Face.Jaw, .19f) : Each.Open, Hair.X, Hair.Y, Hair.Z), Face.Mien, FVector4(1.25, 1.25, 1.25, 1.25)));
 
     const double Long = FMath::Sqrt(Big);
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(Turn.X * Long, Turn.Y * Long, Turn.Z * Long, Turn.W * Long));
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(Each.Yaw, Each.Pitch, Shut, Low));
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, PalmGazeFold(FVector4(Turn.X * Long, Turn.Y * Long, Turn.Z * Long, Turn.W * Long), Face.Flesh, FVector4(.12, 1.5, 1., .5)));
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, PalmGazeFold(FVector4(Each.Yaw, Each.Pitch, Shut, Low), Face.Brow, FVector4(1.5, 1.5, 1.25, 1.25)));
     return true;
 }
 
@@ -526,7 +532,6 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
     if (!FPalmExpression::IsOn())
     {
         if (!Each.bFace) return;
-        for (int32 I = 0; I < 12; I += 4) Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + I, FVector4(0., 0., 0., 0.));
         Each.Face = FPalmExpression();
         Each.bFace = false;
         return;
@@ -548,9 +553,6 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
     const EPalmMien Was = Each.Face.Is;
     Each.Face.Step(Case, Now, Dt);
     Each.bFace = true;
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles, Each.Face.Flesh);
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + 4, Each.Face.Brow);
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + 8, Each.Face.Mien);
     FaceCycles += FPlatformTime::Cycles64() - From;
     ++FaceSteps;
     if (Each.Face.Is == Was) return;

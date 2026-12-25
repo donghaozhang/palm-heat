@@ -615,11 +615,13 @@ void UPalmCarBody::Tick(float)
         bool bLeft = false;
         for (FOne& One : Cars)
         {
+            if (!One.bCoated)
+            {
+                if (Done > 0 && (!Black.bNow || FPlatformTime::Seconds() - Now > .012)) { bLeft = true; break; }
+                Wear(One, Wet);
+                ++Done;
+            }
             Slots += One.Coats.Num();
-            if (One.bCoated) continue;
-            if (Done > 0 && (!Black.bNow || FPlatformTime::Seconds() - Now > .012)) { bLeft = true; break; }
-            Wear(One, Wet);
-            ++Done;
         }
         if (Done > 0) PalmCity::Did(TEXT("car paint"));
         if (!bLeft && !bTold)

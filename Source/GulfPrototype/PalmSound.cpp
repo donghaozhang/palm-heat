@@ -19,7 +19,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogPalmSound, Log, All);
 namespace
 {
 TAutoConsoleVariable<int32> CVarRecorded(TEXT("palm.Sound.Recorded"), 1, TEXT("Horns, breaking glass and screams from real recordings where there are any; 0 the made ones, as before"));
+TAutoConsoleVariable<int32> CVarStarts(TEXT("palm.Sound.Starts"), 1, TEXT("1 = a crash, a crunch and breaking glass begin with the bang itself and not with the breath before it; 0 = from the start of the recording, as before"));
 TAutoConsoleVariable<int32> CVarFlat(TEXT("palm.Sound.Flat"), 0, TEXT("1 plays the sounds of the world equally loud everywhere, as before"));
+
+// Seconds before the thing itself is heard. One take of a light crash has its bang after a whole second: by then the car has long stopped.
+float StartOf(const USoundBase& Sound)
+{
+    static const TMap<FName, float> Starts = { { TEXT("car_crash_heavy"), .02f }, { TEXT("car_crash_light_2"), .85f }, { TEXT("metal_crunch_2"), .4f }, { TEXT("glass_break_2"), .1f } };
+    const float* const Known = CVarStarts.GetValueOnGameThread() != 0 ? Starts.Find(Sound.GetFName()) : nullptr;
+    return Known ? *Known : 0.f;
+}
 
 // Full: as loud as at the source up to here, in centimetres. The camera follows five to seven metres behind, so your own sounds lie inside.
 // Fade: how much further it is until nothing is left. Most: so many at a time, then the farthest one stops.
@@ -207,7 +216,7 @@ void UPalmSound::Emit(const FPalmHeard& What, USoundAttenuation* Fall, USoundCon
 {
     if (!What.Sound || What.Reach >= ReachNum) return;
     const bool bFlat = CVarFlat.GetValueOnGameThread() != 0;
-    UGameplayStatics::PlaySoundAtLocation(this, What.Sound, What.At, What.Volume, What.Pitch, 0.f, bFlat ? nullptr : Fall ? Fall : Falloff[What.Reach].Get(),
+    UGameplayStatics::PlaySoundAtLocation(this, What.Sound, What.At, What.Volume, What.Pitch, StartOf(*What.Sound), bFlat ? nullptr : Fall ? Fall : Falloff[What.Reach].Get(),
         bFlat ? nullptr : Few ? Few : Limit[What.Reach].Get());
 }
 

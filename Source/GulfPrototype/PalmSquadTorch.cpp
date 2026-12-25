@@ -7,7 +7,6 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -144,7 +143,8 @@ bool UPalmSquad::Shines(const APalmPed& P, FVector& At, FVector& Way) const
     {
         const FVector Ahead = P.GetActorForwardVector().GetSafeNormal2D(), Left(Ahead.Y, -Ahead.X, 0.);
         At = Here + Ahead * (bKneels ? 38. : 21.) + Left * 13. + FVector(0., 0., bKneels ? 8. : 40.);
-        if (const UPalmMotionAnimInstance* const Its = Cast<UPalmMotionAnimInstance>(P.GetMesh()->GetAnimInstance())) { Yaw += .75 * Its->HeadYaw; Pitch += .6 * Its->HeadPitch; }
+        Yaw += .75 * FPalmPoliceFire::HeadTurn(P);
+        Pitch += .6 * FPalmPoliceFire::HeadTilt(P);
         if (bKneels) Pitch = -7.;
     }
     Way = FRotator(Pitch + .9 * FMath::Sin(Now * 2.3 + Hand), Yaw + 1.2 * FMath::Sin(Now * 1.7 + Hand * 2.), 0.).Vector();

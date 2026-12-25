@@ -1,6 +1,7 @@
 // What one of the police sees of him and how long it takes until he is sure that it is him; and how the others hear of it.
 #include "PalmSquad.h"
 #include "GulfCharacter.h"
+#include "PalmBelief.h"
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmPed.h"
@@ -38,12 +39,15 @@ float ShownFrom(const UWorld& World, const FVector& Eye, const APalmPed& Man, co
     const double Half = bOnFoot ? Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 0.;
     const FVector At = Pawn.GetActorLocation();
     const double Floor = Man.GetActorLocation().Z - Man.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-    struct FPart { double Up; float Share; };
-    const FPart His[3] = {{bOnFoot ? Half - 14. : 95., .45f}, {bOnFoot ? .3 * Half : 40., .35f}, {-.45 * Half, .2f}};
+    struct FPart { double Up; float Share; double Aside; };
+    // One shoulder and the other leg: three looks right above one another all end at the same lamp post.
+    const double Aside = bOnFoot && FPalmBelief::On() ? 24. : 0.;
+    const FVector Beside = FVector(Eye.Y - At.Y, At.X - Eye.X, 0.).GetSafeNormal();
+    const FPart His[3] = {{bOnFoot ? Half - 14. : 95., .45f, 0.}, {bOnFoot ? .3 * Half : 40., .35f, Aside}, {-.45 * Half, .2f, -Aside}};
     float Shown = 0.f;
     for (int32 I = 0; I < (!bOnFoot || bFar ? 2 : 3); ++I)
     {
-        const FVector To = At + FVector(0., 0., His[I].Up);
+        const FVector To = At + Beside * His[I].Aside + FVector(0., 0., His[I].Up);
         const float Share = !bOnFoot ? .5f : bFar ? .5f : His[I].Share;
         FHitResult Hit;
         if (!World.LineTraceSingleByChannel(Hit, Eye, To, ECC_Visibility, Query)) { Shown += Share; continue; }

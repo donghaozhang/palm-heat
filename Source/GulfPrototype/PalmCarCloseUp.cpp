@@ -1,0 +1,545 @@
+#include "PalmCarCloseUp.h"
+#include "PalmCarGrenade.h"
+#include "PalmCarSignals.h"
+#include "PalmCityState.h"
+#include "PalmDriverFit.h"
+#include "PalmMapBeachWk.h"
+#include "PalmRoster.h"
+#include "PalmTiny.h"
+#include "PalmVehicle.h"
+
+#include "Algo/Find.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+// Where things are in each body, in the space of the model: the middle of the steering wheel and its size, the middle of the speedometer and the size of the instruments, and for each wiper where
+// its axle is across and up, how far it reaches and from how near on.
+struct FPalmCarInside
+{
+    const TCHAR* Body;
+    const TCHAR* Lamp;
+    FLinearColor Wheel, Dials, Wipes[2];
+};
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarCarLampBowl(TEXT("palm.CarLampBowl"), 1,
+    TEXT("1: from close by the lamps of the cars have a bowl, a bulb and ribbed glass, and cells at the rear that shine from within. 0: a flat picture with a glow before it, as before."));
+TAutoConsoleVariable<int32> CVarCarGlazing(TEXT("palm.CarGlazing"), 1,
+    TEXT("1: from close by the glass of the cars shows who sits behind it and the sky at once, and has drops and wipers in the rain. 0: dark glass, as before."));
+TAutoConsoleVariable<int32> CVarCarDash(TEXT("palm.CarDash"), 1,
+    TEXT("1: from close by the steering wheel turns with the front wheels and with the hands on it, and the needles of the instruments move. 0: they stand still, as before."));
+TAutoConsoleVariable<float> CVarCarCabin(TEXT("palm.CarCabinLight"), 1.f,
+    TEXT("How strong the small lights without shadows are in the cabins of the three cars nearest to the camera: what the sky leaves there by day, and what the instruments throw on him at night. 0: none, as before."));
+TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f, TEXT("How bright bulbs, bowls and cells are, against what is right for them."));
+
+constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
+constexpr int32 Most = 6, MostKept = 24, MostLamps = 3;
+constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
+constexpr float WheelRatio = 3.2f, WheelMost = 1.95f;       // radians of the steering wheel for one of the front wheels: a real one takes more, and hands that stay on it cannot follow that
+
+const FPalmCarInside Insides[] = {
+    {TEXT("pack:Sedan"), TEXT("Sedan"), {40.15f, -35.64f, 94.24f, 1.f}, {67.33f, -42.92f, 97.83f, 1.f}, {{-60.7f, 103.3f, 70.7f, 23.3f}, {-1.4f, 104.f, 68.6f, 21.8f}}},
+    {TEXT("pack:Muscle"), TEXT("Muscle"), {21.29f, -34.6f, 83.4f, .9259f}, {47.79f, -41.67f, 86.86f, .9711f}, {{-56.2f, 88.4f, 65.5f, 21.6f}, {-1.3f, 89.2f, 63.5f, 20.2f}}},
+    {TEXT("pack:Pickup"), TEXT("Pickup"), {56.59f, -40.33f, 127.08f, 1.0135f}, {87.1f, -48.49f, 132.44f, 1.1302f}, {{-70.7f, 138.5f, 74.3f, 23.8f}, {3.4f, 138.8f, 71.7f, 22.f}}},
+    {TEXT("pack:SUV"), TEXT("SUV"), {34.79f, -40.33f, 127.08f, 1.0135f}, {65.3f, -48.49f, 132.44f, 1.1302f}, {{-70.7f, 138.5f, 74.3f, 23.8f}, {3.4f, 138.8f, 71.7f, 22.f}}},
+    {TEXT("pack:Hatchback"), TEXT("Hatchback"), {29.58f, -35.64f, 90.2f, 1.f}, {56.75f, -42.92f, 93.78f, 1.f}, {{-58.1f, 94.f, 69.4f, 18.f}, {.2f, 94.2f, 67.1f, 16.4f}}},
+};
+constexpr int32 SkinPane = UE_ARRAY_COUNT(Insides), SkinDash = SkinPane + 1, Skins_Num = SkinPane + 2;
+
+const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
+    NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs"));
+const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
+
+bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
+bool Colour(const UMaterialInterface& Of, FName Name, FLinearColor& Out) { return Of.GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Out); }
+
+// Which of the three it is, by what it can do and not by its name. The rear window of the low coupe is nearly black on purpose, and the red one is a lamp: they stay.
+uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
+{
+    float Value = 0.f;
+    FLinearColor Dent;
+    if (!Colour(Skin, NameDents[0], Dent)) return 0;
+    if (IsTranslucentBlendMode(Skin.GetBlendMode()))
+    {
+        if (Number(Skin, TEXT("Refr"), Value)) return bBody ? IsLamp : 0;       // the glass before a round head lamp
+        FLinearColor Tint(.5f, .5f, .5f);
+        return Colour(Skin, TEXT("Color"), Tint) && Tint.GetMax() < .06f && Number(Skin, TEXT("Transparency Lerp A"), Value) && Value < .35f ? IsPane : 0;
+    }
+    if (!bBody) return 0;
+    if (Number(Skin, NameStop, Value)) return IsLamp;
+    return Number(Skin, NameLights, Value) ? IsDash : 0;
+}
+
+/** SetMaterial has the engine draw nothing at all until the pipelines of the new material are ready; this way the old one stays until then (PalmVehicleDamage.cpp). */
+void Put(UStaticMeshComponent& Piece, int32 Slot, UMaterialInterface* Skin)
+{
+    if (Piece.OverrideMaterials.Num() <= Slot) Piece.OverrideMaterials.SetNumZeroed(Slot + 1);
+    Piece.OverrideMaterials[Slot] = Skin;
+}
+void Draw(UStaticMeshComponent& Piece)
+{
+    Piece.PrecachePSOs();
+    if (!Piece.IsPSOPrecaching()) Piece.MarkRenderStateDirty();
+}
+
+// By the marks on the dial: they stand a little closer together at its beginning.
+float SpeedNeedle(float Kmh) { const float V = FMath::Clamp(Kmh, 0.f, 224.f); return FMath::DegreesToRadians(V * (.9f + .00105f * V)); }
+
+// What an engine with five gears would do at this speed, in radians on its dial: three degrees for every hundred turns a minute.
+float RevsNeedle(float Kmh, float Pedal)
+{
+    static const float Tops[] = {38.f, 68.f, 102.f, 142.f, 235.f};
+    int32 Gear = 0;
+    while (Gear < 4 && Kmh > Tops[Gear]) ++Gear;
+    const float Turns = FMath::Max(8.5f + 6.f * Pedal * FMath::Clamp(1.f - Kmh / 12.f, 0.f, 1.f), 54.f * Kmh / Tops[Gear]);
+    return FMath::DegreesToRadians(FMath::Min(Turns + 5.f * Pedal, 74.f) * 3.02f);
+}
+
+FAutoConsoleCommandWithWorldAndArgs CmdCarCloseUp(TEXT("palm.CarCloseUp.Status"), TEXT("One line in the log: which cars show their lamps, glass and instruments from close by now."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (const UPalmCarCloseUp* S = World ? World->GetSubsystem<UPalmCarCloseUp>() : nullptr) S->Tell(); }));
+}
+
+void UPalmCarCloseUp::OnWorldBeginPlay(UWorld& InWorld)
+{
+    Super::OnWorldBeginPlay(InWorld);
+    Skins.Reset();
+    FString Missing;
+    int32 Have = 0;
+    for (int32 I = 0; I < Skins_Num; ++I)
+    {
+        const FString Name = I == SkinPane ? FString(TEXT("M_PalmGlazing")) : I == SkinDash ? FString(TEXT("M_PalmDash")) : FString(TEXT("M_PalmLamp")) + Insides[I].Lamp;
+        const FString Path = TEXT("/Game/PalmDetail/") + Name + TEXT(".") + Name;
+        Skins.Add(LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+        if (Skins.Last()) ++Have; else Missing += TEXT(" ") + Name;
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE start skins=%d of %d%s%s"), Have, Skins_Num, Missing.IsEmpty() ? TEXT("") : TEXT(" no material"), *Missing);
+}
+
+void UPalmCarCloseUp::Deinitialize()
+{
+    Cars.Reset();
+    Lamps.Reset();
+    Skins.Reset();
+    Holder = nullptr;
+    Super::Deinitialize();
+}
+
+UMaterialInterface* UPalmCarCloseUp::Under(const UStaticMeshComponent* Piece, int32 Slot, UMaterialInterface* Seen) const
+{
+    for (const FPalmCloseCar& Each : Cars)
+        for (const FPalmWornSlot& Worn : Each.Worn)
+            if (Worn.Now == Seen && Worn.Slot == Slot && Worn.Piece.Get() == Piece) return Worn.Was;
+    return Seen;
+}
+
+void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8 What)
+{
+    const double From = FPlatformTime::Seconds();
+    Each.Wears |= What;
+    const int32 Row = int32(Each.Inside - Insides);
+    int32 Counts[3] = {}, Waiting = 0;
+    for (int32 Side = 0; Side < 3; ++Side)
+    {
+        UStaticMeshComponent* const Piece = Look.Pieces[Side];
+        if (!Piece || !Piece->GetStaticMesh()) continue;
+        bool bNew = false;
+        for (int32 Slot = 0; Slot < Piece->GetNumMaterials(); ++Slot)
+        {
+            UMaterialInterface* const Seen = Piece->GetMaterial(Slot);
+            if (!Seen) continue;
+            FPalmWornSlot* Worn = Each.Worn.FindByPredicate([Piece, Slot](const FPalmWornSlot& W) { return W.Piece.Get() == Piece && W.Slot == Slot; });
+            if (Worn && (!(Worn->What & What) || Worn->Now == Seen)) continue;
+            const uint8 Kind = Worn && Worn->Was == Seen ? Worn->What : KindOf(*Seen, Side == 0) & What;
+            UMaterialInterface* const Skin = !Kind ? nullptr : Skins[Kind == IsLamp ? Row : Kind == IsPane ? SkinPane : SkinDash].Get();
+            if (!Skin) continue;
+            if (!Worn || Worn->Was != Seen)
+            {
+                if (!Worn) Worn = &Each.Worn.AddDefaulted_GetRef();
+                Worn->Piece = Piece;
+                Worn->Slot = Slot;
+                Worn->What = Kind;
+                float Has = 0.f;
+                Worn->bCover = Kind == IsLamp && !Number(*Seen, NameLights, Has);
+                Worn->Now = UMaterialInstanceDynamic::Create(Skin, Piece);
+                Worn->Was = Seen;
+                // Others look for a copy of their own to write into, and have to find the same one before and after: it is made now.
+                if (Kind != IsPane && !Seen->IsA<UMaterialInstanceDynamic>()) Worn->Was = UMaterialInstanceDynamic::Create(Seen, Piece);
+                Worn->Lights = 0.f;
+                for (int32 I = 0; I < 8; ++I) Worn->Dents[I] = FLinearColor(0.f, 0.f, 0.f, I < 4 ? 1.f : 0.f);
+                if (Kind == IsPane)
+                {
+                    Worn->Now->SetScalarParameterValue(NameDoor, float(Side == 0 ? 0 : Side == 1 ? -1 : 1));
+                    Worn->Now->SetScalarParameterValue(NameOwn, FMath::Frac(float(Piece->GetUniqueID()) * .137f));
+                }
+                if (Kind == IsDash)
+                {
+                    Worn->Now->SetVectorParameterValue(NameWheel, Each.Inside->Wheel);
+                    Worn->Now->SetVectorParameterValue(NameDials, Each.Inside->Dials);
+                }
+            }
+            Put(*Piece, Slot, Worn->Now);
+            ++Counts[Kind == IsLamp ? 0 : Kind == IsPane ? 1 : 2];
+            bNew = true;
+        }
+        if (!bNew) continue;
+        Draw(*Piece);
+        Waiting += Piece->IsPSOPrecaching() ? 1 : 0;
+    }
+    Follow(Each, true);
+    Each.Wet = -1.f;
+    Each.Wipes = -1;
+    Each.Shine = 0.f;
+    if (const APalmVehicle* const V = Each.Car.Get(); V && !Said.Contains(V->GetBodyKey()))
+    {
+        Said.Add(V->GetBodyKey());
+        UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE body=%s lamps=%d panes=%d dash=%d waiting=%d far=%.0f ms=%.2f"), *V->GetBodyKey(), Counts[0], Counts[1], Counts[2], Waiting, Each.Far,
+            (FPlatformTime::Seconds() - From) * 1000.);
+    }
+}
+
+void UPalmCarCloseUp::TakeOff(FPalmCloseCar& Each, uint8 What)
+{
+    if (!(Each.Wears & What)) return;
+    const APalmVehicle* const V = Each.Car.Get();
+    const FPalmCarLook Look = V ? UPalmCarSignals::LookOf(*V) : FPalmCarLook();
+    if ((What & IsDash) && Each.bTurns)
+    {
+        FPalmCarLook Still = Look;
+        Still.bDriven = false;
+        Drive(Each, Still, 0.f);
+    }
+    if (V) Follow(Each, true);
+    Each.Wears &= ~What;
+    TArray<UStaticMeshComponent*, TInlineAllocator<3>> Changed;
+    for (int32 I = Each.Worn.Num() - 1; I >= 0; --I)
+    {
+        FPalmWornSlot& Worn = Each.Worn[I];
+        UStaticMeshComponent* const Piece = Worn.Piece.Get();
+        if (Piece && !(Worn.What & What)) continue;
+        if (!Piece || Piece->GetMaterial(Worn.Slot) != Worn.Now)            // somebody has put something else there: a window that is down, a burnt body
+        {
+            Each.Worn.RemoveAt(I);
+            continue;
+        }
+        // Dents that came meanwhile belong to the old skin as well, which may have been one that all cars share.
+        if (!Worn.Was->IsA<UMaterialInstanceDynamic>() && Look.bDented)
+        {
+            UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Worn.Was, Piece);
+            for (int32 D = 0; D < 8; ++D) Own->SetVectorParameterValue(NameDents[D], Worn.Dents[D]);
+            Worn.Was = Own;
+        }
+        Put(*Piece, Worn.Slot, Worn.Was);
+        Changed.AddUnique(Piece);
+    }
+    for (UStaticMeshComponent* const Piece : Changed) Draw(*Piece);
+}
+
+// What others have written since into the one of the two materials they know goes into the other one.
+void UPalmCarCloseUp::Follow(FPalmCloseCar& Each, bool bAll)
+{
+    const FPalmWornSlot* const Bulbs = Each.Worn.FindByPredicate([](const FPalmWornSlot& W) { return W.What == IsLamp && !W.bCover; });
+    for (FPalmWornSlot& Worn : Each.Worn)
+    {
+        UMaterialInstanceDynamic* const Was = Cast<UMaterialInstanceDynamic>(Worn.Was);
+        if (!Worn.Now) continue;
+        if (Worn.bCover)            // of its own it knows nothing of the evening
+        {
+            if (Bulbs && Bulbs->Lights != Worn.Lights) { Worn.Lights = Bulbs->Lights; Worn.Now->SetScalarParameterValue(NameLights, Worn.Lights); }
+        }
+        else if (Was && Worn.What != IsPane)
+        {
+            float Old = Worn.Lights, New = Worn.Lights;
+            Number(*Was, NameLights, Old);
+            Number(*Worn.Now, NameLights, New);
+            if (Old != Worn.Lights) { Worn.Now->SetScalarParameterValue(NameLights, Old); Worn.Lights = Old; }
+            else if (New != Worn.Lights) { Was->SetScalarParameterValue(NameLights, New); Worn.Lights = New; }
+        }
+        if (!bAll) continue;
+        for (int32 D = 0; D < 8; ++D)
+        {
+            FLinearColor Old = Worn.Dents[D], New = Worn.Dents[D];
+            if (Was) Colour(*Was, NameDents[D], Old);
+            Colour(*Worn.Now, NameDents[D], New);
+            if (Old != Worn.Dents[D]) { Worn.Now->SetVectorParameterValue(NameDents[D], Old); Worn.Dents[D] = Old; }
+            else if (New != Worn.Dents[D]) { if (Was) Was->SetVectorParameterValue(NameDents[D], New); Worn.Dents[D] = New; }
+        }
+    }
+}
+
+// Five times a second: who is near enough.
+void UPalmCarCloseUp::Choose(const FVector& Eye, float Zoom, const APalmVehicle* His, bool bSpare)
+{
+    for (int32 I = Cars.Num() - 1; I >= 0; --I)
+        if (!Cars[I].Car.IsValid()) Cars.RemoveAt(I);
+        else Cars[I].Far = 1.e9f;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        APalmVehicle* const V = Each.Get();
+        if (!V || V->IsHidden()) continue;
+        const float Far = float(FVector::Dist(V->GetActorLocation(), Eye)) / Zoom;
+        if (Far > Goes && V != His) continue;
+        FPalmCloseCar* Entry = Cars.FindByPredicate([V](const FPalmCloseCar& C) { return C.Car.Get() == V; });
+        if (!Entry)
+        {
+            if (Far > Comes && V != His) continue;
+            const FString Key = V->GetBodyKey();
+            const FPalmCarInside* const Inside = Algo::FindByPredicate(Insides, [&Key](const FPalmCarInside& Row) { return Key == Row.Body; });
+            if (!Inside) continue;
+            Entry = &Cars.AddDefaulted_GetRef();
+            Entry->Car = V;
+            Entry->Inside = Inside;
+        }
+        Entry->Far = V == His ? FMath::Min(Far, 1.f) : Far;
+    }
+    Cars.StableSort([](const FPalmCloseCar& A, const FPalmCloseCar& B) { return A.Far < B.Far; });
+    const int32 Now = bSpare ? 3 : Most;
+    for (int32 I = 0; I < Cars.Num(); ++I)
+    {
+        FPalmCloseCar& Each = Cars[I];
+        if (Each.Wears && (I >= Now || Each.Far > Goes)) TakeOff(Each, Each.Wears);
+        // Who has the wheel in his hands: he, or whoever sits there for the traffic.
+        const APalmVehicle* const V = Each.Car.Get();
+        if (I >= Now || Each.Far > Goes || !V) continue;
+        const FPalmCarLook Look = UPalmCarSignals::LookOf(*V);
+        UPoseableMeshComponent* Sits = Look.Rider;
+        if (!Sits && Look.Root)
+            for (USceneComponent* const Part : Look.Root->GetAttachChildren())
+                if (UPoseableMeshComponent* const Body = Cast<UPoseableMeshComponent>(Part); Body && !Body->CastShadow && Body->GetName().StartsWith(TEXT("SeatedStranger"))) Sits = Body;       // with a shadow he is getting out
+        if (Each.Rider.Get() != Sits) { Each.Rider = Sits; Each.Hands = 0.f; }
+    }
+    if (Cars.Num() > MostKept) Cars.SetNum(MostKept);
+}
+
+bool UPalmCarCloseUp::Signal(const APalmVehicle& Car, float Stop, float Back, float Left, float Right)
+{
+    FPalmCloseCar* const Each = Cars.FindByPredicate([&Car](const FPalmCloseCar& C) { return C.Car.Get() == &Car; });
+    if (!Each || !(Each->Wears & IsLamp)) return false;
+    Each->Aims[0] = Stop;
+    Each->Aims[1] = Back;
+    Each->Aims[2] = Left;
+    Each->Aims[3] = Right;
+    Each->HeardAt = GetWorld()->GetTimeSeconds();
+    return Each->Far < Goes;
+}
+
+// The wheel, the hands on it and the needles.
+void UPalmCarCloseUp::Drive(FPalmCloseCar& Each, const FPalmCarLook& Look, float Dt)
+{
+    UStaticMeshComponent* const Body = Look.Pieces[0];
+    const FPalmWornSlot* const Dash = Each.Worn.FindByPredicate([](const FPalmWornSlot& W) { return W.What == IsDash; });
+    if (!Body || !Dash || !Dash->Now) return;
+    const bool bTurns = (Each.Wears & IsDash) && Look.bDriven && Each.Far < (Each.bTurns ? WheelTurns + 200.f : WheelTurns);
+    if (bTurns != Each.bTurns)
+    {
+        Each.bTurns = bTurns;
+        if (!Look.bDented) Body->SetEvaluateWorldPositionOffset(bTurns);        // a car with dents has it on for good
+    }
+    const auto Write = [Dash](FName Name, float& Shown, float Value, float Step)
+    {
+        if (FMath::Abs(Shown - Value) < Step && (Value != 0.f || Shown == 0.f)) return false;
+        Shown = Value;
+        Dash->Now->SetScalarParameterValue(Name, Value);
+        return true;
+    };
+    const float Kmh = bTurns ? FMath::Abs(Look.Speed) * .036f : 0.f;
+    Each.Turning = bTurns ? FMath::FInterpTo(Each.Turning, FMath::Clamp(Look.Steer * WheelRatio, -WheelMost, WheelMost), Dt, 14.f) : 0.f;
+    Write(NameSteer, Each.Steer, Each.Turning, .006f);
+    Write(NameSpeed, Each.Speed, bTurns ? FMath::FInterpTo(Each.Speed, SpeedNeedle(Kmh), Dt, 6.f) : 0.f, .008f);
+    Write(NameRevs, Each.Revs, bTurns ? FMath::FInterpTo(Each.Revs, RevsNeedle(Kmh, FMath::Max(0.f, Look.Throttle)), Dt, 5.f) : 0.f, .012f);
+    UPoseableMeshComponent* const Sits = Each.Rider.Get();
+    if (!Sits || !bTurns || Look.bBoards || !FPalmDriverFit::On() || FMath::Abs(Each.Hands - Each.Turning) < .012f) return;
+    if (const APalmVehicle* const V = Each.Car.Get())
+    {
+        FVector Head;
+        if (V->GetDriverCharacter() && UPalmCarGrenade::SeatedHead(*V, Head)) return;       // his hands are at something else
+        Each.Hands = Each.Turning;
+        FPalmDriverFit::Steer(*Sits, V->GetBodyKey(), Each.Turning);
+    }
+}
+
+// Three small lights without shadows. They hang on no car, for what does counts as a part of it elsewhere.
+void UPalmCarCloseUp::Light(const FVector& Eye, float Dt)
+{
+    const float Want = FMath::Clamp(CVarCarCabin.GetValueOnGameThread(), 0.f, 4.f);
+    if (Want <= 0.f && !Holder) return;
+    if (Want <= 0.f)
+    {
+        Holder->Destroy();
+        Holder = nullptr;
+        Lamps.Reset();
+        return;
+    }
+    if (!IsValid(Holder))
+    {
+        Lamps.Reset();
+        Shines.Init(0.f, MostLamps);
+        Holder = PalmTinyHolder(*GetWorld());
+        if (!Holder) return;
+        for (int32 I = 0; I < MostLamps; ++I)
+        {
+            UPointLightComponent* const Lamp = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
+            Lamp->SetMobility(EComponentMobility::Movable);
+            Lamp->bUseInverseSquaredFalloff = false;
+            Lamp->LightFalloffExponent = 2.f;
+            Lamp->AttenuationRadius = 150.f;
+            Lamp->InverseExposureBlend = 1.f;           // measured in the picture, not in the world
+            Lamp->Intensity = 0.f;
+            Lamp->SpecularScale = .2f;
+            Lamp->SourceRadius = 12.f;
+            Lamp->IndirectLightingIntensity = 0.f;
+            Lamp->VolumetricScatteringIntensity = 0.f;
+            Lamp->CastShadows = false;
+            Lamp->bAffectReflection = false;
+            Lamp->bAffectTranslucentLighting = false;
+            Lamp->SetVisibility(false);
+            Lamp->SetupAttachment(Holder->GetRootComponent());
+            Lamp->RegisterComponent();
+            Lamps.Add(Lamp);
+        }
+    }
+    const float Dark = FMath::SmoothStep(.2f, .75f, PalmCity::Dark(GetWorld()));
+    for (int32 I = 0; I < Lamps.Num(); ++I)
+    {
+        UPointLightComponent* const Lamp = Lamps[I];
+        const APalmVehicle* const V = Cars.IsValidIndex(I) && Cars[I].Far < 1200.f ? Cars[I].Car.Get() : nullptr;
+        const FPalmCarLook Look = V ? UPalmCarSignals::LookOf(*V) : FPalmCarLook();
+        // At night the instruments of a parked car are dark, and so is its cabin.
+        const bool bLit = V && Look.Root && !V->IsHidden() && (Dark < .9f || Look.bDriven);
+        const float Aim = bLit ? Want * FMath::Lerp(1.5f, Look.bDriven ? .32f : 0.f, Dark) * (1.f - FMath::SmoothStep(700.f, 1200.f, Cars[I].Far)) : 0.f;
+        Shines[I] = bLit ? FMath::FInterpTo(Shines[I], Aim, Dt, 5.f) : 0.f;
+        const bool bOn = Shines[I] > .01f;
+        if (Lamp->GetVisibleFlag() != bOn) Lamp->SetVisibility(bOn);
+        if (!bOn) continue;
+        const FLinearColor& Wheel = Cars[I].Inside->Wheel;
+        const FVector Place = FMath::Lerp(FVector(Wheel.R - 14.f, 0., Wheel.B + 27.f), FVector(Wheel.R + 14.f, Wheel.G, Wheel.B + 7.f), Dark);
+        Lamp->SetWorldLocation(Look.Root->GetComponentTransform().TransformPosition(Place));
+        if (!FMath::IsNearlyEqual(Lamp->Intensity, Shines[I], .01f))
+        {
+            Lamp->SetIntensity(Shines[I]);
+            Lamp->SetLightColor(FMath::Lerp(FLinearColor(.93f, .97f, 1.f), FLinearColor(1.f, .74f, .46f), Dark));
+        }
+    }
+}
+
+void UPalmCarCloseUp::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    FVector Eye;
+    FRotator Looking;
+    float Fov = 80.f;
+    if (Skins.Num() != Skins_Num || !PC || !PalmBeachWalk::View(*PC, Eye, Looking, Fov)) return;
+    const uint8 Want = uint8((CVarCarLampBowl.GetValueOnGameThread() ? IsLamp : 0) | (CVarCarGlazing.GetValueOnGameThread() && Skins[SkinPane] ? IsPane : 0) | (CVarCarDash.GetValueOnGameThread() && Skins[SkinDash] ? IsDash : 0));
+    if (!Want && !Wants && CVarCarCabin.GetValueOnGameThread() <= 0.f && !Holder) return;
+    const FPalmCityState& City = PalmCity::Now(World);
+    const double Now = World->GetTimeSeconds();
+    const float Zoom = FMath::Clamp(1.f / FMath::Max(.1f, FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 10.f, 160.f) * .5f))), .8f, 2.6f);
+    if (Want != Wants)
+    {
+        for (FPalmCloseCar& Each : Cars) TakeOff(Each, Each.Wears & ~Want);
+        UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE switch lamps=%d panes=%d dash=%d was=%d%d%d"), Want & IsLamp ? 1 : 0, Want & IsPane ? 1 : 0, Want & IsDash ? 1 : 0, Wants & IsLamp ? 1 : 0, Wants & IsPane ? 1 : 0, Wants & IsDash ? 1 : 0);
+        Wants = Want;
+        LookAt = 0.;
+    }
+    const bool bCut = FVector::DistSquared(Eye, EyeWas) > FMath::Square(1200.);
+    EyeWas = Eye;
+    if (Now >= LookAt || bCut)
+    {
+        LookAt = Now + .2;
+        Choose(Eye, Zoom, Cast<APalmVehicle>(PC->GetPawn()), City.Late > .2f);
+    }
+
+    const int32 Close = FMath::Min(Cars.Num(), Most);
+    const float Shine = FMath::Clamp(CVarCarLampShine.GetValueOnGameThread(), 0.f, 20.f);
+    const float Wet = FMath::Max(City.Rain, City.Wet > .3f ? .25f * City.Wet : 0.f);
+    for (int32 I = 0; I < Close; ++I)
+    {
+        FPalmCloseCar& Each = Cars[I];
+        const APalmVehicle* const V = Each.Car.Get();
+        if (!V || Each.Far > Goes) continue;
+        const FPalmCarLook Look = UPalmCarSignals::LookOf(*V);
+        if (!Look.Pieces[0]) continue;
+        // One car at a time, and the two nearest at once where the picture is a new one anyway.
+        const uint8 Mine = Skins[int32(Each.Inside - Insides)] ? Wants : Wants & ~IsLamp;
+        if ((Each.Wears & Mine) != Mine && (Now >= WearAt || (bCut && I < 2)))
+        {
+            WearAt = Now + .08;
+            PutOn(Each, Look, Mine & ~Each.Wears);
+        }
+        Each.bDriven = Look.bDriven;
+        if (Each.Wears & IsLamp)
+        {
+            // Filaments: they are there at once, and take a moment to go out.
+            static const FName Names[4] = {NameStop, NameBack, NameLeft, NameRight};
+            float Next[4];
+            bool bChange = false;
+            if (Now > Each.HeardAt + .3) for (float& Aim : Each.Aims) Aim = 0.f;
+            for (int32 K = 0; K < 4; ++K)
+            {
+                Next[K] = FMath::FInterpConstantTo(Each.Shows[K], Each.Aims[K], DeltaSeconds, Each.Aims[K] > Each.Shows[K] ? 18.f : 9.f);
+                bChange |= Next[K] != Each.Shows[K];
+            }
+            // From a step away one sees the bowl, from ten metres off a lamp is a light and nothing else: as bright there as the flat picture was.
+            const float Away = FMath::Max(80.f, float(FVector::Dist(V->GetActorLocation(), Eye)) - 190.f) * .01f, Bright = Shine * FMath::Min(1.15f * FMath::Pow(Away, .85f), 9.5f);
+            const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
+            if (bChange || bShine)
+                for (const FPalmWornSlot& Worn : Each.Worn)
+                {
+                    if (Worn.What != IsLamp || !Worn.Now) continue;
+                    for (int32 K = 0; K < 4; ++K) if (Next[K] != Each.Shows[K]) Worn.Now->SetScalarParameterValue(Names[K], Next[K]);
+                    if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
+                }
+            for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];
+            if (bShine) Each.Shine = Bright;
+        }
+        if (Each.Wears & IsPane)
+        {
+            const int8 Wipes = Look.bDriven && City.Rain > .05f ? 1 : 0;
+            if (FMath::Abs(Each.Wet - Wet) > .03f || (Wet == 0.f && Each.Wet != 0.f) || Wipes != Each.Wipes)
+            {
+                Each.Wet = Wet;
+                Each.Wipes = Wipes;
+                for (const FPalmWornSlot& Worn : Each.Worn)
+                {
+                    if (Worn.What != IsPane || !Worn.Now) continue;
+                    Worn.Now->SetScalarParameterValue(NameWet, Wet);
+                    if (Worn.Piece.Get() != Look.Pieces[0]) continue;
+                    Worn.Now->SetVectorParameterValue(NameWipe1, Wipes ? Each.Inside->Wipes[0] : FLinearColor(0.f, 0.f, 0.f, 0.f));
+                    Worn.Now->SetVectorParameterValue(NameWipe2, Wipes ? Each.Inside->Wipes[1] : FLinearColor(0.f, 0.f, 0.f, 0.f));
+                }
+            }
+        }
+        if (Each.Wears & IsDash) Drive(Each, Look, DeltaSeconds);
+        if (V->IsResponding()) Follow(Each, false);         // its head lamps flash
+    }
+    // The others in turn, one a frame.
+    if (Cars.Num())
+    {
+        Turn = (Turn + 1) % FMath::Max(12, Cars.Num());
+        if (Turn < Cars.Num()) Follow(Cars[Turn], Cars[Turn].Wears != 0);
+    }
+    Light(Eye, DeltaSeconds);
+}
+
+void UPalmCarCloseUp::Tell() const
+{
+    int32 Counts[3] = {}, Wheels = 0, Lit = 0;
+    for (const FPalmCloseCar& Each : Cars)
+    {
+        for (int32 K = 0; K < 3; ++K) Counts[K] += (Each.Wears >> K) & 1;
+        Wheels += Each.bTurns ? 1 : 0;
+    }
+    for (const UPointLightComponent* const Lamp : Lamps) Lit += Lamp && Lamp->GetVisibleFlag() ? 1 : 0;
+    const FPalmCloseCar* const First = Cars.Num() ? &Cars[0] : nullptr;
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE now=%d%d%d cars=%d lamps=%d panes=%d dash=%d wheels=%d cabins=%d first=%s far=%.0f steer=%.2f speed=%.2f shine=%.1f stop=%.1f left=%.1f right=%.1f"), Wants & IsLamp ? 1 : 0, Wants & IsPane ? 1 : 0,
+        Wants & IsDash ? 1 : 0, Cars.Num(), Counts[0], Counts[1], Counts[2], Wheels, Lit, First ? First->Inside->Lamp : TEXT("-"), First ? First->Far : 0.f, First ? First->Steer : 0.f, First ? First->Speed : 0.f, First ? First->Shine : 0.f,
+        First ? First->Shows[0] : 0.f, First ? First->Shows[2] : 0.f, First ? First->Shows[3] : 0.f);
+}

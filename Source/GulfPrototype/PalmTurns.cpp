@@ -195,9 +195,11 @@ void Say(const UWorld& World)
 {
     const FTally& T = Desk.Now;
     const float Frames = float(FMath::Max(1, T.Frames));
-    UE_LOG(LogTemp, Display, TEXT("PALM_TURNS t=%.0f on=%d nav_left_out=%d physics_here=%d cameras_resting=%d flags=%d still=%d asked=%d full=%.1f coarse=%.1f waits=%.1f late=%.2f work_us=%.0f most_us=%.0f budget_us=%.0f owed=%d"),
+    int32 Beat[4] = {};                             // who works in which of four frames: much the same in each, or every fourth frame is a long one
+    for (const TPair<uint32, FOwed>& Each : Desk.Owed) ++Beat[Each.Key & 3];
+    UE_LOG(LogTemp, Display, TEXT("PALM_TURNS t=%.0f on=%d nav_left_out=%d physics_here=%d cameras_resting=%d flags=%d still=%d asked=%d full=%.1f coarse=%.1f waits=%.1f late=%.2f work_us=%.0f most_us=%.0f budget_us=%.0f owed=%d beat=%d/%d/%d/%d"),
         World.GetTimeSeconds(), CVarTurns.GetValueOnGameThread(), bNavOff ? 1 : 0, Desk.bPhysics ? 1 : 0, Desk.Resting.Num(), Desk.Flags.Num(), Desk.Still, Desk.AskedBefore,
-        T.Full / Frames, T.Coarse / Frames, T.Waits / Frames, T.Late / Frames, T.Us / Frames, T.MostUs, CVarBudget.GetValueOnGameThread(), Desk.Owed.Num());
+        T.Full / Frames, T.Coarse / Frames, T.Waits / Frames, T.Late / Frames, T.Us / Frames, T.MostUs, CVarBudget.GetValueOnGameThread(), Desk.Owed.Num(), Beat[0], Beat[1], Beat[2], Beat[3]);
 }
 
 void NewFrame()
@@ -292,6 +294,7 @@ PalmTurns::EStep PalmTurns::Take(const AActor& Who, float Reach, bool bWatched, 
         }
     }
     FOwed* Mine = Desk.Owed.Find(Id);
+    if (Mine && GFrameCounter - Mine->Frame > 8) *Mine = FOwed();       // he has slept since, or somebody else has got his number: that time is nobody's
     const float Waited = Mine ? Mine->Dt : 0.f;
     if (bCoarse && Waited + Dt < LongestWait)
     {

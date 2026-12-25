@@ -59,6 +59,7 @@ private:
     bool Load();                    // one mesh a call; true when all are there
     void Place();                   // some of the spots
     void Survey();                  // the shops: which quarter each is in, and the bare wall beside it
+    bool HasBodies();               // the houses can be asked for their ledges
     void PutUp();                   // some of the parts
     void Stand(EKind Kind, const FTransform& At);       // one piece that is an actor of its own
     bool Signs();                   // those of one cell; false while the picture with their words is not ready
@@ -74,7 +75,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PoolPaint;    // of the cards below the lamps
     TArray<FSpot> Spots;
     TArray<TArray<FTransform>> Ready;       // by cell and kind
-    struct FSign { FTransform At; int32 Words = 0; bool bBlade = false; };
+    struct FSign { FTransform At; int32 Words = 0; bool bBlade = false; float Back = 0.f; };      // Back: it stands on a ledge or hangs before one, so far from the wall
     struct FTube { int32 Paint = 0, Kind = 0, Cell = 0; float Shown = -1.f; };        // Paint in Kept
     TArray<FSign> SignsAt;
     TArray<FPalmShopSite> SitesAt;
@@ -84,7 +85,7 @@ private:
     TArray<FTube> TubesAt;
     int32 Bulbs[2] = {INDEX_NONE, INDEX_NONE};      // in Kept
     double TubeAt = 0.;
-    bool bVaried = true, bDetail = true, bLong = true;
+    bool bVaried = true, bDetail = true, bLong = true, bClear = true;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Pools;     // by lamp, as Heads
     float PoolShown = -1.f, WordsShown = -1.f;
     double ShineAt = 0.;
@@ -96,6 +97,6 @@ private:
     TSharedPtr<FStreamableHandle> Coming;       // the pieces of the map, all at once
     EStage Stage = EStage::Waits;
     double Began = -1., ChooseAt = 0., Seconds = 0.;
-    int32 Next = 0, Placed[Kinds] = {}, Refused = 0, Shops = 0, SkinAt = INDEX_NONE;       // SkinAt in Kept
+    int32 Next = 0, Placed[Kinds] = {}, Refused = 0, Shops = 0, Waited = 0, Ledges = 0, SkinAt = INDEX_NONE;       // SkinAt in Kept
     bool bPaper = false, bLetters = false, bFew = false;       // bFew: frames come late, so fewer lamps throw light
 };

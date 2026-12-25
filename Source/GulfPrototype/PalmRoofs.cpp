@@ -62,6 +62,13 @@ float NightOf(const UWorld* World)
     return UPalmMapStage::DayRaised(World) ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(.15f, .6f), FVector2f(0.f, 1.f), PalmCity::Dark(World));
 }
 
+// What the picture on a wall is multiplied with, so that it has the colour of that scheme.
+FLinearColor Stain(int32 Scheme, float Alpha)
+{
+    const FLinearColor Wall(PalmHouseInk::Seen(Scheme * PalmHouseInk::PerScheme + PalmHouseInk::Wall).QuantizeRound());
+    return FLinearColor(Wall.R * Lime / Bare0.R, Wall.G * Lime / Bare0.G, Wall.B * Lime / Bare0.B, Alpha);
+}
+
 // Smooth noise that meets itself at the edge of the picture, 0 to 1.
 float Cloud(float X, float Y, int32 Cells, uint32 Seed)
 {
@@ -426,6 +433,7 @@ bool UPalmRoofs::Step()
             UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS shape=%d tris=%d panes=%d walls=%d rows=%d ledges=%d level=%.0f"), K, Stock->Tris[K].Num() / 3, Stock->Rows[K].Num(), Stock->Shapes[K].Walls.Num(), Rows, Ledges, Stock->Shapes[K].Level);
         }
         for (int32 I = 0; I < Houses.Num(); ++I) Houses[I].Scheme = Stock->Orders[I].Scheme;
+        Lend();         // before the first wall is dyed: from then on they copy it
         Jobs.SetNum(Houses.Num());
         Stage = EStage::Builds;
         return false;
@@ -613,8 +621,7 @@ void UPalmRoofs::Dye(FHouse& House)
         UMaterialInterface* const Base = Made && Made->Parent ? Made->Parent.Get() : Now;
         FLinearColor Old;
         if (Base->GetName().Contains(TEXT("Roof")) || !Base->GetVectorParameterValue(FHashedMaterialParameterInfo(Albedo), Old)) continue;
-        const FLinearColor Wall(PalmHouseInk::Seen(House.Scheme * PalmHouseInk::PerScheme + PalmHouseInk::Wall).QuantizeRound());
-        const FLinearColor Colour(Wall.R * Lime / Bare0.R, Wall.G * Lime / Bare0.G, Wall.B * Lime / Bare0.B, Old.A);
+        const FLinearColor Colour = Stain(House.Scheme, Old.A);
         int32 Its = INDEX_NONE;
         for (int32 I = 0; I < Dyes.Num(); ++I) if (DyedFrom[I] == Base && (DyeScheme[I] == House.Scheme || DyeScheme[I] == INDEX_NONE)) Its = I;
         if (Its == INDEX_NONE)
@@ -640,6 +647,29 @@ void UPalmRoofs::Dye(FHouse& House)
         const int32 Known = Dyed.IndexOfByPredicate([Part, Slot](const FDyed& D) { return D.Part == Part && D.Slot == Slot; });
         if (Known != INDEX_NONE) Were[Known] = Was; else { Dyed.Add({Part, Slot}); Were.Add(Was); }
         Part->SetMaterial(Slot, Dyes[Its]);
+    }
+}
+
+// UPalmFarTown puts up some for each shape in one part, and has them copy the paint of three of that shape. Plaster asks the part itself for its colour, and one that was
+// never told any is black. So they are told those of three such houses, and to look at the clean place of the picture, for one part is several houses there.
+void UPalmRoofs::Lend() const
+{
+    if (!WearIs) return;
+    constexpr int32 Paints = 3, Numbers = 12;
+    TArray<int32> Given;
+    Given.Init(0, Kinds.Num());
+    for (UInstancedStaticMeshComponent* const Many : Added())
+    {
+        if (Many->GetOwner() == Holder) continue;
+        const int32 Kind = Kinds.IndexOfByPredicate([Name = Many->GetStaticMesh()->GetFName()](const FKind& K) { return K.Mesh == Name; }), Which = Given[Kind]++;
+        if (Many->GetCustomPrimitiveData().Data.Num() >= Numbers) continue;
+        TArray<int32> Same;
+        for (const FHouse& House : Houses) if (House.Kind == Kind && House.Copy == INDEX_NONE) Same.Add(House.Scheme);
+        if (Same.Num() == 0) continue;
+        const FLinearColor Colour = Stain(Same[FMath::Min(Which, Paints - 1) * Same.Num() / Paints], 1.f);
+        Many->SetCustomPrimitiveDataVector4(0, FVector4(Colour.R, Colour.G, Colour.B, 1.));
+        Many->SetCustomPrimitiveDataVector4(4, FVector4(0., 0., 0., 0.));
+        Many->SetCustomPrimitiveDataVector4(8, FVector4(0., FMath::Frac(Kind * .377 + Which * .21), 1. - .5 / WearRows, 0.));
     }
 }
 
@@ -707,6 +737,8 @@ void UPalmRoofs::Keep()
         }
     // Others paint walls, too, when the light or the map changes.
     for (int32 I = 0; I < 8 && bColour; ++I) { Turn = (Turn + 1) % Houses.Num(); Dye(Houses[Turn]); }
+    // Every fourth time: some may have been added just now.
+    if (Turn % 32 < 8) Lend();
 }
 
 void UPalmRoofs::Tick(float DeltaSeconds)

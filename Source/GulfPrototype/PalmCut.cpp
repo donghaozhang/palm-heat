@@ -165,7 +165,9 @@ void Two(FBook& Book)
             Put(EKind::Both, Middle + Way * Away, Middle + Way * (Away - 70.) + Line * 25., He.Z - 12., He.Z - 6., Fov, Fov, .0035f, .5f, Between > 420. ? 3 : 2);
         }
         // Over his shoulder at the other one, and over that one's at him. Who sits in a car has no shoulder to look over.
-        if (!Him.bCar) Put(EKind::Over, He - Line * 105. + Out * 34., He - Line * 98. + Out * 31., Head + 4., Head + 2., 34.f, 32.f, .006f, 1.f, 1);
+        // The closer the two stand, the further out the lens has to be, or his back is all there is.
+        const double Past = FMath::Clamp(31. * (Between + 105.) / FMath::Max(90., Between), 34., 62.);
+        if (!Him.bCar) Put(EKind::Over, He - Line * 105. + Out * Past, He - Line * 98. + Out * (Past - 3.), Head + 6., Head + 4., 34.f, 32.f, .006f, 1.f, 1);
         else Put(EKind::Over, He - Line * 60. + Out * 330., He - Line * 40. + Out * 310., Head + 8., Head + 4., 38.f, 35.f, .005f, 1.f, 1);
         Put(EKind::Over, Him.Mate + Line * (Back + 146.) + Out * 52., Him.Mate + Line * (Back + 138.) + Out * 48., HisHead + 6., HisHead + 4., Him.bCar ? 44.f : 34.f, Him.bCar ? 41.f : 32.f, .006f, .01f, 1);
         // Each by himself, a little off the line.

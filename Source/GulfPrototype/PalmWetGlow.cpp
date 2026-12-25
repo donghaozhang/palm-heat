@@ -276,6 +276,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
     const FVector& Camera = EyeAt[Eye];
     const FVector& Ahead = EyeAhead[Eye];
     TArray<FPalmLampSpot> Spots;
+    const bool bDusk = CVarWetGlowDusk.GetValueOnGameThread() != 0;
     // The red and the blue of a police car come first, they are what one looks for on the road.
     TArray<FPalmPoliceFlash> Flashes;
     if (bReal) FPalmPoliceWash::Flashes(bSpare ? 1 : EyesNow > 1 ? 2 : 3, Flashes);
@@ -302,7 +303,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
         {
             const FPalmLitCar& Car = Cars[Order[K].Value];
             const bool bHead = ((Camera - Car.At[0]) | Car.Ahead) > 0.;
-            if (!bHead && ((Camera - Car.At[2]) | Car.Ahead) >= 0.) continue;       // beside it: one sees neither end
+            if (bDusk && !bHead && ((Camera - Car.At[2]) | Car.Ahead) >= 0.) continue;       // beside it: one sees neither end
             for (int32 Which = bHead ? 0 : 2, End = Which + 2; Which < End; ++Which)
             {
                 if (Car.Broken & (1 << Which)) continue;            // a crash has put it out
@@ -317,7 +318,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
     }
     const int32 Plain = Spots.Num();
     // In the evening the tail lamps are not yet as strong as at night, and the red on the road was brighter than the lamp over it.
-    const float Tail = bReal ? FMath::Lerp(.42f, .8f, FMath::SmoothStep(.3f, .9f, PalmCity::Dark(&World))) : .5f;
+    const float Tail = !bReal ? .5f : bDusk ? FMath::Lerp(.42f, .8f, FMath::SmoothStep(.3f, .9f, PalmCity::Dark(&World))) : .8f;
     for (const FPalmPoliceFlash& Flash : Flashes)
     {
         FPalmLampSpot& Spot = Spots.AddDefaulted_GetRef();
@@ -352,7 +353,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
             const float Close = Flash ? 1.f - FMath::SmoothStep(700.f, 1700.f, float(FVector::Dist2D(Camera, Spot.At))) : 0.f;
             Place->Wide = Flash ? FMath::Lerp(1.2f, 1.35f, Close) : 1.f;
             // The lamps of a car shine ahead and behind: from beside it, where one does not see them, a red streak lay on the road that came from nowhere.
-            const float Faces = Flash || !bLong ? 1.f : FMath::SmoothStep(.05f, .4f, float(FVector::DotProduct((Camera - Spot.At).GetSafeNormal2D(), Spot.Car->GetActorForwardVector()) * (Spot.bHead ? 1. : -1.)));
+            const float Faces = Flash || !bLong || !bDusk ? 1.f : FMath::SmoothStep(.05f, .4f, float(FVector::DotProduct((Camera - Spot.At).GetSafeNormal2D(), Spot.Car->GetActorForwardVector()) * (Spot.bHead ? 1. : -1.)));
             Place->Strength = Flash ? FMath::Lerp(3.2f, 2.2f, Close) * Flash->Power : (Spot.bHead ? (bReal ? 1.f : .85f) : Tail) * Faces;
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;

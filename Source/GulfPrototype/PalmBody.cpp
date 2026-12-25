@@ -11,6 +11,7 @@
 #include "GulfCharacter.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmCityState.h"
+#include "PalmPed.h"
 #include "PalmPose.h"
 #include "TwoBoneIK.h"
 
@@ -51,8 +52,9 @@ void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter*
         LookIn = .3f;
     }
     const AGulfCharacter* const Hero = Cast<AGulfCharacter>(Owner);
-    const bool bSwims = Move->IsSwimming() || Move->IsFlying();
-    bOn = CVarPalmBody.GetValueOnGameThread() != 0 && (bPlayer || bNear) && !bSwims && !(Hero && Hero->IsDead()) && !Mesh->IsSimulatingPhysics();
+    const APalmPed* const Ped = Cast<APalmPed>(Owner);
+    const bool bSwims = Move->IsSwimming() || Move->IsFlying(), bDown = (Hero && Hero->IsDead()) || (Ped && !Ped->IsAvailable());
+    bOn = CVarPalmBody.GetValueOnGameThread() != 0 && (bPlayer || bNear) && !bSwims && !bDown && !Mesh->IsSimulatingPhysics();
     if (!bOn && Whole <= 0.f) { Step = 0.f; return; }
     Step += Dt;
     Speed = float(Owner->GetVelocity().Size2D());
@@ -163,11 +165,11 @@ void FPalmBody::Evaluate(FPoseContext& Output)
 
     // The breath: in for two fifths of it, out for the rest. The chest comes up and back, the shoulders with it.
     const double In = (Breath < .42f ? BodyRise(0.f, .42f, Breath) : 1.f - BodyRise(.42f, .96f, Breath)) - .45;
-    const double Air = Much * In * FMath::Lerp(1.9, 4.0, double(Puff)) * (bAimed ? .4 : 1.);
-    const double Lift = Much * In * FMath::Lerp(2.5, 5.6, double(Puff)) * (bHolds ? .35 : 1.);
+    const double Air = Much * In * FMath::Lerp(1.9, 4.0, double(Puff)) * (bAimed ? .4 : bPosed ? .6 : 1.);
+    const double Lift = Much * In * FMath::Lerp(2.5, 5.6, double(Puff)) * (bHolds ? 0. : bPosed ? .3 : 1.);        // two hands on a gun, or on a wheel, are not to come apart
 
     // The weight.
-    const double Over = Side * Stand * Much * (bPosed ? .55 : 1.), Roll = BodyRoll * Over;
+    const double Over = Side * Stand * Much * (bPosed ? .25 : 1.), Roll = BodyRoll * Over;
     const double Down = Bend * BodySquat * Whole + Drop * Whole;
 
     // The legs in front of each other, and the shoulders the other way.

@@ -1585,8 +1585,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         const auto* Move = Owner ? Owner->GetCharacterMovement() : nullptr;
         Player.bRun2Player = Owner && Owner->IsPlayerControlled();
         const AGulfCharacter* Hero = Cast<AGulfCharacter>(Owner);
-        Player.HeadYaw = Motion->HeadYaw;
-        Player.HeadPitch = Motion->HeadPitch;
+        Player.HeadYaw = FMath::Clamp(Motion->HeadYaw + Motion->GazeYaw, FMath::Min(-68.f, Motion->HeadYaw), FMath::Max(68.f, Motion->HeadYaw));
+        Player.HeadPitch = FMath::Clamp(Motion->HeadPitch + Motion->GazePitch, FMath::Min(-30.f, Motion->HeadPitch), FMath::Max(28.f, Motion->HeadPitch));
         Player.Pose.Take(Motion->Pose, Dt);
         Player.LauncherAge = Hero && Hero->GetEquippedSlot() == 6 && Hero->GetLauncherFireTime() >= 0.
             ? Hero->GetWorld()->GetTimeSeconds() - Hero->GetLauncherFireTime() : -1.;

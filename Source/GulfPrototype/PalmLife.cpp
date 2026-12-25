@@ -322,6 +322,8 @@ bool UPalmLife::FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out, b
 bool UPalmLife::HasLeftSeat(const APalmPed& Ped, FVector& OutAt) const
 {
     const FMan* const Man = Men.FindByPredicate([&Ped](const FMan& Each) { return Each.Ped.Get() == &Ped; });
+    if (bAwake && Man && Man->LeftScene != 0)
+        if (const FPlace* const Place = LeftPlaceOf(*Man)) { OutAt = Place->At; return true; }
     if (!bAwake || !Man || !Seats.IsValidIndex(Man->Left) || CVarSeats.GetValueOnGameThread() == 0) return false;
     const FSeat& Seat = Seats[Man->Left];
     if (Seat.bTaken || Seat.Known != 1 || (bRains && !Seat.bRoof) || !Stands(Seat)) return false;
@@ -334,9 +336,21 @@ bool UPalmLife::SitAgain(APalmPed& Ped)
     FMan* const Man = ManOf(&Ped);
     FVector Chair, Spot;
     if (!Man || Man->Job != EJob::None || GuestOf(&Ped) || !HasLeftSeat(Ped, Chair)) return false;
-    FSeat& Seat = Seats[Man->Left];
     const FVector P = Ped.GetActorLocation();
     FHitResult Hit;
+    if (LeftPlaceOf(*Man))
+    {
+        FScene& Scene = *Scenes.FindByPredicate([Man](const FScene& Each) { return Each.Id == Man->LeftScene; });
+        if (FMath::Abs(Chair.Z + HalfBody - P.Z) > 50. ||
+            GetWorld()->SweepSingleByObjectType(Hit, P, Chair + FVector(0., 0., HalfBody + 2.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(28.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmLifeWay), false, &Ped))) return false;
+        const double Time = GetWorld()->GetTimeSeconds();
+        UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d goes back to %s t=%.1f"), Ped.GetRosterIndex(), Scene.Kind != EScene::Music ? TEXT("the others") : Man->LeftPlace == 0 ? TEXT("his music") : TEXT("the music"), Time);
+        Enter(*Man, Scene.Places[Man->LeftPlace], false, Time);
+        Scene.KeptUntil = FMath::Max(Scene.KeptUntil, Man->Until + 15.);
+        return true;
+    }
+    if (!Seats.IsValidIndex(Man->Left)) return false;
+    FSeat& Seat = Seats[Man->Left];
     if (!FreeSpot(Seat, Ped, Spot) || FMath::Abs(Spot.Z - P.Z) > 50. ||
         GetWorld()->SweepSingleByObjectType(Hit, P, Spot, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(28.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmLifeWay), false, &Ped))) return false;
     const double Now = GetWorld()->GetTimeSeconds();
@@ -1032,7 +1046,7 @@ void UPalmLife::Keep(double Now)
                 if (U < 1.) break;
             }
             if (Man) Man->NotBefore = Now + (bUpset ? 30. : 45.);
-            if (Man && bUpset && Ped->bScared) Man->Left = Guest.Seat;        // when it is quiet he comes back
+            if (Man && bUpset && Ped->bScared) { Man->Left = Guest.Seat; Man->LeftScene = 0; }        // when it is quiet he comes back
             Free(*Ped, true);
             Gone();
             break;

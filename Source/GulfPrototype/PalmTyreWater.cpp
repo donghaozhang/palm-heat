@@ -104,13 +104,13 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
         const bool bSpins = FMath::Abs(T.Rolls) > FVector::DotProduct(T.Moves, T.Ahead) * FMath::Sign(T.Rolls) + 60.f && FMath::Abs(T.Rolls) > 120.f;
         const FVector Way = bSpins ? T.Ahead * -FMath::Sign(T.Rolls) : T.Moves.GetSafeNormal2D(), Across = FVector::CrossProduct(Up, Way);
         const float Hard = FMath::Min(1.f, Slips / 1100.f);
-        for (int32 I = Count(T.Loose * T.Wet * (26.f + 80.f * Hard) * Much, Dt); I > 0; --I)
+        for (int32 I = Count(T.Loose * T.Wet * (22.f + 56.f * Hard) * Much, Dt); I > 0; --I)
             if (FBit* const B = Free())
             {
                 const float Left = Any(-1.f, 1.f);
-                B->At = T.At + Way * Any(6.f, 18.f) + Across * Left * T.Wide * .6f + Up * Any(1.f, 6.f);
-                B->V = (bSpins ? T.Moves * .5f + Way * Slips * Any(.12f, .4f) + Up * Slips * Any(.1f, .32f) : T.Moves * Any(.82f, 1.06f) + Up * Slips * Any(.05f, .16f)) + Across * Slips * Left * Any(.08f, .3f);
-                B->Size = Any(18.f, 34.f); B->Grows = 1.1f; B->Life = Any(.28f, .55f); B->Thick = Any(.45f, .75f); B->Look = Rng.FRand() < .45f ? Sheet : Torn; B->Floor = float(T.At.Z);
+                B->At = T.At + Way * Any(2.f, 22.f) + Across * Left * T.Wide * .7f + Up * Any(1.f, 6.f);
+                B->V = (bSpins ? T.Moves * .5f + Way * Slips * Any(.12f, .4f) + Up * Slips * Any(.1f, .32f) : T.Moves * Any(.75f, 1.3f) + Up * Slips * Any(.04f, .2f)) + Across * Slips * Left * Any(.18f, .5f);         // it runs out ahead and to both sides: kept before the tyre it would heap up into one white lump
+                B->Size = Any(18.f, 34.f); B->Grows = 1.1f; B->Life = Any(.22f, .4f); B->Thick = Any(.34f, .6f); B->Look = Rng.FRand() < .12f ? Sheet : Torn; B->Floor = float(T.At.Z);
             }
     }
 }

@@ -2,6 +2,7 @@
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmPoliceWash.h"
 #include "PalmStreetWater.h"
 #include "PalmTiny.h"
 #include "PalmVehicle.h"
@@ -225,7 +226,10 @@ FVector UPalmWetGlow::Mirror(const FStreak& S, const FVector& Camera, double& Aw
 void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector& Ahead)
 {
     TArray<FPalmLampSpot> Spots;
-    const int32 Most = ForCars / (bSpare ? 4 : 2);
+    // The red and the blue of a police car come first, they are what one looks for on the road.
+    TArray<FPalmPoliceFlash> Flashes;
+    if (bReal) FPalmPoliceWash::Flashes(bSpare ? 1 : 3, Flashes);
+    const int32 Most = (ForCars - Flashes.Num()) / (bSpare ? 4 : 2);
     // The ground under a lamp is the street's. Reckoned from the body, which squats and leans on its springs, it sank under the asphalt, and the streaks with it: they were
     // gone for a third of a second at a time.
     const double Street = PalmBeachTraffic::RoadZ();
@@ -259,11 +263,23 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
             }
         }
     }
+    const int32 Plain = Spots.Num();
+    for (const FPalmPoliceFlash& Flash : Flashes)
+    {
+        FPalmLampSpot& Spot = Spots.AddDefaulted_GetRef();
+        Spot.At = Flash.At;
+        Spot.Which = 4 + Flash.Side;
+        Spot.GroundZ = FMath::Abs(Flash.GroundZ - Street) < 25. ? float(Street) : Flash.GroundZ;
+        Spot.Car = Flash.Car;
+    }
     for (int32 I = 0; I < ForCars; ++I) Streaks[I].bWanted = false;
     for (int32 Pass = 0; Pass < 2; ++Pass)
-        for (FPalmLampSpot& Spot : Spots)
+        for (int32 K = 0; K < Spots.Num(); ++K)
         {
+            const int32 Nth = (K + Plain) % Spots.Num();
+            FPalmLampSpot& Spot = Spots[Nth];
             if (!Spot.Car.IsValid()) continue;
+            const FPalmPoliceFlash* const Flash = Nth >= Plain ? &Flashes[Nth - Plain] : nullptr;
             FStreak* Place = nullptr;
             for (int32 I = 0; I < ForCars && !Place; ++I)
                 if (Pass == 0 ? Streaks[I].bUsed && Streaks[I].Car == Spot.Car && Streaks[I].Which == Spot.Which : !Streaks[I].bUsed) Place = &Streaks[I];
@@ -274,10 +290,10 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
                 Place->bUsed = true;
                 Place->Car = Spot.Car;
                 Place->Which = Spot.Which;
-                Place->Tint = Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
+                Place->Tint = Flash ? Flash->Tint : Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
             }
             // So deep a red is dark for its strength, but no streak may outshine its lamp. Every time, for the switch may have been thrown since.
-            Place->Strength = Spot.bHead ? (bReal ? 1.f : .85f) : bReal ? .8f : .5f;
+            Place->Strength = Flash ? 1.7f * Flash->Power : Spot.bHead ? (bReal ? 1.f : .85f) : bReal ? .8f : .5f;
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;
             if (!bLong) Place->Blocked = 0;
@@ -423,7 +439,8 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         const double Lamp = FMath::Max(S.At.Z - S.GroundZ, 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
         const float Near = FMath::Clamp(float(Away) / 400.f, 0.f, 1.f), Far = 1.f - FMath::SmoothStep(.7f, 1.f, float(Away / ((bLong && !bCar ? LongReach : Reach) * Zoom)));
         const float Flat = bLong && !bReal ? FMath::Clamp(1.15f - .55f * float(Steep), .25f, 1.f) : 1.f;      // seen from above, water throws back little
-        const float Glow = Power * S.Strength * S.Share * Near * Far * Flat * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
+        float Glow = Power * S.Strength * S.Share * Near * Far * Flat * (Camera.Z - S.FloorZ > 20. ? 1.f : 0.f);
+        if (bCar && S.Which >= 4 && S.bWanted && S.bVisible) Glow = FMath::Max(Glow, .003f);       // between two flashes it stays, a thing that comes and goes is made anew each time
         Cards[I]->SetVisibility(Glow > .002f);
         if (Glow <= .002f) continue;
         (bCar ? CarsNow : LampsNow)++;

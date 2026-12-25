@@ -110,6 +110,8 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
                 if (Manner == FPalmHouseOrder::Flats) Is += Scheme == 11 || Scheme == 12 || Scheme == 0 || Scheme == 5 || Scheme == 13 || Scheme == 4 ? .5 : -.5;
                 if (Manner == FPalmHouseOrder::Deco) Is += Scheme == 3 || Scheme == 2 || Scheme == 6 || Scheme == 9 || Scheme == 10 || Scheme == 0 || Scheme == 4 ? .4 : -.4;
                 if (Manner == FPalmHouseOrder::Modern) Is += Scheme == 8 || Scheme == 4 || Scheme == 9 || Scheme == 0 || Scheme == 5 || Scheme == 10 ? .4 : -.4;
+                // A tower is seen from everywhere: a pale one, and no farmhouse.
+                if (Shape.Bounds.Max.Z > 3000.) Is += (Scheme == 0 || Scheme == 8 || Scheme == 4 || Scheme == 13 ? 1.4 : -1.4) - (Manner == FPalmHouseOrder::Tiled ? 2. : 0.);
                 for (const int32 K : Beside)
                 {
                     const FVector D = Sites[K].At - Site.At;
@@ -125,7 +127,7 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
         Best = -1.e9;
         for (int32 Storeys = 0; Storeys <= Most; ++Storeys)
         {
-            double Is = Rand.FRand() * 1.4 - Storeys * .35;
+            double Is = Rand.FRand() * 1.5 - Storeys * .1;
             for (const int32 K : Beside) Is += FMath::Min(1., FMath::Abs(High + Storeys * 330. - Shapes[Sites[K].Shape].Bounds.Max.Z - Made[K].Storeys * 330.) / 350.) * .8;
             if (Is > Best) { Best = Is; Order.Storeys = Storeys; }
         }

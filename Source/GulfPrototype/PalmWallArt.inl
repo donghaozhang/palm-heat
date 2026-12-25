@@ -1258,18 +1258,26 @@ void PaintCrack(FPalmPicture& On, const FIntRect& Cell, int32 I)
         Pens.Add(Arm.Pen);
     }
     if (I == 3)
-        // Somebody has been over it with a putty knife: one short stroke beside the other, none quite like the last, and grey as mortar is.
-        for (int32 K = 0; K + 2 < Lines[0].Num(); ++K)
-        {
-            const V P = Lines[0][K], Q = Lines[0][K + 2], Mid = (P + Q) * .5f;
-            const float Turn = FMath::Atan2(Q.Y - P.Y, Q.X - P.X) + Rng.FRandRange(-.4f, .4f), Long = (Q - P).Size() * .5f + Rng.FRandRange(.008f, .036f), High = Rng.FRandRange(.018f, .042f);
-            const V Way(FMath::Cos(Turn), FMath::Sin(Turn)), Aside(-Way.Y, Way.X);
-            V Blade[6];
-            const V Corners[] = {V(-1.f, -.9f), V(-.2f, -1.1f), V(1.f, -.8f), V(.92f, .9f), V(.1f, 1.1f), V(-.94f, .8f)};
-            for (int32 N = 0; N < 6; ++N) Blade[N] = Way * (Corners[N].X * Long + Rng.FRandRange(-.006f, .006f)) + Aside * (Corners[N].Y * High * Rng.FRandRange(.75f, 1.1f));
-            static const uint32 Mortars[] = {0xa9a498, 0xb7b1a5, 0x99948a};
-            B.Shape(Blade, Mid.X / A, Mid.Y, 1.f, PalmRgb(Mortars[Rng.RandHelper(3)], .94f), false);
-        }
+    {
+        // Somebody has been over it with a putty knife: grey as mortar is, broad here and thin there, and smeared out along its edge.
+        const TArray<V>& P = Lines[0];
+        Each(On, Cell, [&](float U, float D)
+            {
+                const V Here(U * A, D);
+                float Least = .1f, Came = 0.f;
+                for (int32 K = 0; K + 1 < P.Num(); ++K)
+                {
+                    if (Here.X < FMath::Min(P[K].X, P[K + 1].X) - .1f || Here.X > FMath::Max(P[K].X, P[K + 1].X) + .1f) continue;
+                    const V Way = P[K + 1] - P[K], To = Here - P[K];
+                    const float Part = FMath::Clamp((To.X * Way.X + To.Y * Way.Y) / FMath::Max(1.e-6f, Way.X * Way.X + Way.Y * Way.Y), 0.f, 1.f), Far = (To - Way * Part).Size();
+                    if (Far < Least) { Least = Far; Came = K + Part; }
+                }
+                const float Broad = FPalmBrush::Clouds(Came * .33f, 2.5f, 5300u), Edge = FPalmBrush::Clouds(Here.X * 13.f, Here.Y * 17.f, 5301u), Drag = FPalmBrush::Clouds(Here.X * 5.f + Edge, Here.Y * 46.f, 5302u);
+                const float In = .008f + .052f * Broad + .034f * (Edge - .5f) - Least, Is = FMath::Clamp(In * 110.f, 0.f, 1.f), Rim = FMath::Clamp(1.f - FMath::Abs(In - .004f) * 170.f, 0.f, 1.f);
+                const FLinearColor Ink = FMath::Lerp(PalmRgb(0x767a76), PalmRgb(0xa0a29b), FMath::Clamp(Drag * 1.3f - .15f, 0.f, 1.f)) * (1.f - .22f * Rim);
+                return FLinearColor(Ink.R, Ink.G, Ink.B, .94f * Is);
+            });
+    }
     // The lip that catches the light, then the gap.
     for (int32 Turn = 0; Turn < 2; ++Turn)
         for (int32 K = 0; K < Lines.Num(); ++K)

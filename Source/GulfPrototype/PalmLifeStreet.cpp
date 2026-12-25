@@ -1007,6 +1007,11 @@ void UPalmLife::Pass(double Now)
         APalmPed* const Ped = Man.Ped.Get();
         if (!Ped) continue;
         if (Ped->Swerve != 0.f && Now > Man.SwerveUntil && Man.Job != EJob::Strolls && !Ped->bScared) Ped->Swerve = 0.f;
+        if (Man.SlowUntil > 0. && (Now >= Man.SlowUntil || !bOvertakes))        // on at his own pace, unless something else has changed it
+        {
+            Man.SlowUntil = 0.;
+            if (UCharacterMovementComponent* const Move = Ped->GetCharacterMovement(); FMath::Abs(Move->MaxWalkSpeed - Man.Slow) < 1.f) Move->MaxWalkSpeed = Man.Full;
+        }
         const FVector P = Ped->GetActorLocation();
         if (Man.Job == EJob::Strolls || Man.Job == EJob::Crosses || Man.Job == EJob::Shelters || Ped->IsOfficer() || !Ped->IsAvailable() || Ped->FleeLeft > 0.f || Ped->Phase > 0.f || FVector::DistSquared(P, Eyes) > FMath::Square(4500.)) continue;
         const bool bHeld = Ped->GetVelocity().SizeSquared2D() < 2500.;      // against somebody's back, perhaps
@@ -1040,12 +1045,6 @@ void UPalmLife::Pass(double Now)
         for (const FMan& Man : Men)
             if (const APalmPed* const Ped = Man.Ped.Get(); Ped && !Ped->IsHidden() && Ped->IsAvailable() && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(4900.)) Others.Add({Ped, Ped->GetActorLocation(), Ped->GetVelocity()});
         if (Him) Others.Add({nullptr, Him->GetActorLocation(), Him->GetVelocity()});
-        for (FMan& Man : Men)
-        {
-            if (Man.SlowUntil <= 0. || Now < Man.SlowUntil) continue;
-            Man.SlowUntil = 0.;
-            if (UCharacterMovementComponent* const Move = Man.Ped.IsValid() ? Man.Ped->GetCharacterMovement() : nullptr; Move && FMath::Abs(Move->MaxWalkSpeed - Man.Slow) < 1.f) Move->MaxWalkSpeed = Man.Full;
-        }
     }
     int32 Sweeps = 0;
     // All who stand or go more slowly before him are one obstacle: along its left or its right side, whichever is nearer and free, and he keeps to that until he is past the last of them.
@@ -1093,13 +1092,14 @@ void UPalmLife::Pass(double Now)
             Ped.Swerve = float(FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(To), FMath::Max(Near - 25., 60.))), 4., 40.)) * (K == 0 ? 1.f : -1.f);
             Each.Man->SwerveUntil = Now + .45;
             Each.Man->PassSide = K == 0 ? 1.f : -1.f;
+            WentPast += Now >= Each.Man->PassUntil;
             Each.Man->PassUntil = Now + 1.4;
             return true;
         }
         if (Least <= 40.) return false;
         if (Near < 210.)        // nowhere just now: behind them, at their pace
         {
-            if (Each.Man->SlowUntil <= 0.) Each.Man->Full = Move->MaxWalkSpeed;
+            if (Each.Man->SlowUntil <= 0.) { Each.Man->Full = Move->MaxWalkSpeed; ++HeldUp; }
             Each.Man->Slow = Move->MaxWalkSpeed = float(FMath::Max(60., Least * (Near < 130. ? .85 : 1.)));
             Each.Man->SlowUntil = Now + .6;
         }
@@ -1180,12 +1180,10 @@ bool UPalmLife::Duck(FMan& Man, double Now)
 }
 
 // Nobody runs for his health in a jacket or in long good trousers. The cloth is told by its name, as the wardrobe does.
-bool IsDressedToRun(const USkeletalMeshComponent* Outfit)
+static bool IsDressedToRun(const USkeletalMesh& Figure)
 {
-    const USkeletalMesh* const Mesh = Outfit ? Outfit->GetSkeletalMeshAsset() : nullptr;
-    if (!Mesh) return false;
     bool bLight = false;
-    for (const FSkeletalMaterial& Each : Mesh->GetMaterials())
+    for (const FSkeletalMaterial& Each : Figure.GetMaterials())
     {
         const FString Its = Each.MaterialSlotName.ToString() + (Each.MaterialInterface ? Each.MaterialInterface->GetName() : FString());
         if (Its.Contains(TEXT("Hidden"))) continue;
@@ -1249,12 +1247,23 @@ void UPalmLife::Mind(double Now)
     if (Now < NextJog) return;
     NextJog = Now + 1.;
     const bool bJogs = CVarWalks.GetValueOnGameThread() != 0 && !bRains && !PalmCity::IsNight(this), bDressed = CVarOvertake.GetValueOnGameThread() != 0;
+    int32 Looked = 0;
     for (FMan& Man : Men)
     {
         const APalmPed* const Ped = Man.Ped.Get();
         if (!Ped || Ped == Subject.Get() || Ped->GetRole() != EPalmRole::Resident || Man.Job != EJob::None) continue;
-        const bool bWants = bJogs && !Man.bGuest && Man.Carries == EPalmProp::None && (Man.Hash % 5 == 2 || (bDressed && Man.Hash % 5 == 3 && !HasBag(Man))) && !Pairs.ContainsByPredicate([Ped](const FPair& Each) { return Each.Leads.Get() == Ped; });
-        if (bWants == Man.bJogs || (bWants && bDressed && !IsDressedToRun(Ped->Outfit))) continue;
+        bool bWants = bJogs && !Man.bGuest && Man.Carries == EPalmProp::None && (Man.Hash % 5 == 2 || (bDressed && Man.Hash % 5 == 3 && !HasBag(Man))) && !Pairs.ContainsByPredicate([Ped](const FPair& Each) { return Each.Leads.Get() == Ped; });
+        if (const USkeletalMesh* const Figure = bWants && bDressed && Ped->Outfit ? Ped->Outfit->GetSkeletalMeshAsset() : nullptr)
+        {
+            if (Man.Clothes != Figure && Looked < 2)        // a score of names to read, so not all of them at once
+            {
+                ++Looked;
+                Man.Clothes = Figure;
+                Man.bLight = IsDressedToRun(*Figure);
+            }
+            bWants = Man.Clothes == Figure ? Man.bLight : Man.bJogs;
+        }
+        if (bWants == Man.bJogs) continue;
         Man.bJogs = bWants;
         Repace(Man);
     }
@@ -1415,8 +1424,8 @@ void UPalmLife::ReportStreet() const
     for (const FCrossing& Each : Crossings) Ready += Each.Known == 1;
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE together groups=%d of three or four=%d crossings=%d good=%d crossing=%d crossed=%d hurried=%d turned_back=%d under_roofs=%d went_under=%d"), Parties.Num(), Three, Crossings.Num(), Ready, Crossers.Num(), Crossed, Hurried, TurnedBack, Wets.Num(), WentUnder);
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE houses with_wings=%d looked_at_and_good=%d open_to_the_player=%d on_the_way=%d went_in=%d came_out=%d"), Entries.Num(), Ways, Free, Calls.Num(), WentIn, CameOut);
-    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE street doors=%d (good so far %d) groups door=%d talk=%d music=%d wall=%d standing=%d of them guests=%d pairs=%d jog=%d ducked=%d joined=%d coarse=%d within_60m=%d in_the_picture=%d under_umbrellas=%d wanted=%d invited=%d room=%.2f dark=%.2f rain=%d"),
-        Doors.Num(), Good, Kinds[0], Kinds[1], Kinds[2], Kinds[3], Standing(true) + Standing(false), Standing(true), Pairs.Num(), Jogs, Ducked, Joined, Far, Close, Before, Under, Wanted(), Invited, Room, PalmCity::Dark(this), bRains ? 1 : 0);
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE street doors=%d (good so far %d) groups door=%d talk=%d music=%d wall=%d standing=%d of them guests=%d pairs=%d jog=%d ducked=%d joined=%d coarse=%d within_60m=%d in_the_picture=%d under_umbrellas=%d wanted=%d invited=%d room=%.2f dark=%.2f rain=%d went_past=%d held_up=%d"),
+        Doors.Num(), Good, Kinds[0], Kinds[1], Kinds[2], Kinds[3], Standing(true) + Standing(false), Standing(true), Pairs.Num(), Jogs, Ducked, Joined, Far, Close, Before, Under, Wanted(), Invited, Room, PalmCity::Dark(this), bRains ? 1 : 0, WentPast, HeldUp);
 }
 
 bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now)

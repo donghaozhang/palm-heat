@@ -288,6 +288,8 @@ private:
     PalmBeachWalk::FCutWatch Watch;
     FVector LastEyes = FVector::ZeroVector, LastGaze = FVector::ForwardVector;     // of the picture before that
     double LastEdge = 1.;
+    double NextRound = 0.;
+    int32 Rounds = 0, RoundHim[3] = {};      // for the report: how many were within 15, 25 and 40 m of the player, looked at once a second
     FVector EyesWas = FVector::ZeroVector, Soon = FVector::ZeroVector;     // Soon: where he will be in some seconds, or where the camera beside him looks
     FVector StillAt = FVector::ZeroVector, StillGaze = FVector::ForwardVector;      // the picture has not moved much from there since then
     double StillSince = 0.;

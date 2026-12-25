@@ -2472,7 +2472,7 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     {
         // What is white about a glow is its own and goes by its strength alone: three times the tint and a third of the strength is the same red without the white.
         const float Lamp = Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / 12.f;
-        StrobeCards(V, *Bar, PalmViews::EyeOn(*World, V.GetActorLocation() + FVector(0., 0., 150.), Cam), Shines, Throws > 0.f ? Lamp * .25f : Lamp, Lamp * .05f * (Throws > 0.f ? 1.4f + 1.1f * PalmCity::Now(World).Rain : 1.f));
+        StrobeCards(V, *Bar, PalmViews::EyeOn(*World, V.GetActorLocation() + FVector(0., 0., 150.), Cam), Shines, Throws > 0.f ? Lamp * .25f : Lamp, .05f * (Throws > 0.f ? FMath::Sqrt(Lamp) * (1.4f + 1.1f * PalmCity::Now(World).Rain) : Lamp));      // at dusk the lens is four times as strong as at night, and its halo must not be a ball for that
     }
     for (int32 K = 0; K < 2; ++K)
     {

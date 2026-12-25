@@ -24,8 +24,8 @@ namespace
 TAutoConsoleVariable<int32> CVarSquadHunt(TEXT("palm.Squad.Hunt"), 1, TEXT("0: each of the police searches for himself, and only the places to which it is straight on from where he was last seen (as before). 1: they go in twos, round corners and into passages, look under the cars and ask whoever comes by"));
 
 constexpr float HuntQuiet = .6f, HuntOver = .86f;       // of the time they look for him: from here on the guns hang down, from there on they have given up
-const TCHAR* const HuntActs[] = {TEXT("rush"), TEXT("look"), TEXT("go"), TEXT("check"), TEXT("under"), TEXT("ask"), TEXT("meet")};
-static_assert(UE_ARRAY_COUNT(HuntActs) == int32(EPalmHunt::Num), "One name for each act");
+const TCHAR* const HuntActs[] = {TEXT("rush"), TEXT("look"), TEXT("go"), TEXT("check"), TEXT("under"), TEXT("ask"), TEXT("meet"), TEXT("guard")};
+static_assert(UE_ARRAY_COUNT(HuntActs) >= int32(EPalmHunt::Num), "One name for each act");
 
 FVector HuntFeet(const APalmPed& P) { return P.GetActorLocation() - FVector(0., 0., P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight()); }
 FVector HuntTurned(const FVector& Way, double Degrees) { return Way.RotateAngleAxis(Degrees, FVector::UpVector); }

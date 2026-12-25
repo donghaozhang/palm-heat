@@ -296,7 +296,7 @@ void UPalmCarBody::Begin()
             for (int32 K = 0; K < PalmCarSkin::KitCount; ++K) if (PalmCarSkin::Kits[K].Kind == Body.Car) PalmCarShapes::FillKit(Body, PalmCarSkin::Kits[K].What, Into->Kits[K]);
         }
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
-    }, UE::Tasks::ETaskPriority::BackgroundNormal);
+    }, UE::Tasks::ETaskPriority::Normal);       // a few milliseconds that the cars wait for: among the tasks of the background it was over half a second
     Stamping = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Ready]      // nobody waits for these
     {
         for (int32 I = 0; I < Kinds * 2; ++I) PalmCarShapes::FillPlate(I / 2, I % 2 != 0, Into->Holders[I / 2][I % 2]);

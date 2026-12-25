@@ -10,6 +10,7 @@ class ULevel;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UPointLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -44,6 +45,7 @@ private:
     void Watch();                   // some of them: are they still where they were
     void Shine();
     void Light(float DeltaSeconds, double Now);
+    void Faces(float DeltaSeconds, double Now);     // the nearest candles are lamps
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Ring;
@@ -51,6 +53,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Bulbs;        // two by tint
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Flame;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Glass;                // round the flame
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> PoolGlows;    // one for each patch
     FPalmBlack Black;
     TArray<FSearch> Searches;
@@ -61,5 +64,11 @@ private:
     float Shown = -1.f, FlameShown = -1.f;
     double Began = -1., ShineAt = 0., ChooseAt = 0.;
     int32 Next = 0, WatchNext = 0;
-    bool bOn = false, bUp = false, bFew = false;
+    bool bOn = false, bUp = false, bFew = false, bCandles = true;
+    struct FGleam { TWeakObjectPtr<UPointLightComponent> Lamp; int32 Spot = INDEX_NONE; float Level = 0.f, Shown = -1.f; };
+    TArray<FGleam> Gleams;
+    TArray<int32, TInlineAllocator<4>> Tables;      // the nearest, by Spots
+    FVector HotAt = FVector::ZeroVector;            // where something blew up, and until when things fly about there
+    double HotUntil = 0., TablesAt = 0.;
+    uint32 Heard = 0;
 };

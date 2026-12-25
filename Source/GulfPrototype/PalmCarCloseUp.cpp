@@ -78,8 +78,8 @@ uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
     if (IsTranslucentBlendMode(Skin.GetBlendMode()))
     {
         if (Number(Skin, TEXT("Refr"), Value)) return bBody ? IsLamp : 0;       // the glass before a round head lamp
-        FLinearColor Tint(.5f, .5f, .5f);
-        return Colour(Skin, TEXT("Color"), Tint) && Tint.GetMax() < .06f && Number(Skin, TEXT("Transparency Lerp A"), Value) && Value < .72f ? IsPane : 0;
+        FLinearColor Tint(.5f, .5f, .5f);           // its alpha is one, so GetMax would call no glass dark
+        return Colour(Skin, TEXT("Color"), Tint) && FMath::Max3(Tint.R, Tint.G, Tint.B) < .06f && Number(Skin, TEXT("Transparency Lerp A"), Value) && Value < .72f ? IsPane : 0;
     }
     if (!bBody) return 0;
     if (Number(Skin, NameStop, Value)) return IsLamp;

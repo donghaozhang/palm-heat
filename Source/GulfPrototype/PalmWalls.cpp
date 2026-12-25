@@ -1467,8 +1467,8 @@ bool UPalmWalls::Tread(FWall& Wall, double Until)
         float Up = 0.f;
         const UMaterialInterface* Of = nullptr;
         if (!bStart && (PalmBeachTraffic::OnCarriageway(At.X, At.Y) || Wall.On.Not.ContainsByPredicate([&Step](const FPalmWallBox& No) { return Step.R > No.R0 && Step.R < No.R1 && Step.Out > No.U0 && Step.Out < No.U1; }))) continue;
-        // A kerb, a step or something that stands there, and it ends.
-        if (!Below(Wall, Step.R, Step.Out, Up, &Of) || !Of || FMath::Abs(Up - Step.Up) > (bStart ? 8.f : 4.f)) continue;
+        // A kerb, a step or something that stands there, and it ends. Their ways are straight from one end to the other, and by the sea the path under them is not.
+        if (!Below(Wall, Step.R, Step.Out, Up, &Of) || !Of || FMath::Abs(Up - Step.Up) > (bStart ? 45.f : 6.f)) continue;
         const float X = (Step.R - Field.R0) / Field.Stride, Y = (Step.Out - Field.Out0) / Field.Stride;
         const int32 I = bStart ? FMath::FloorToInt32(X) : Step.Corner % Field.Across, Line = bStart ? FMath::FloorToInt32(Y) : Step.Corner / Field.Across;
         const auto Next = [&](int32 Nx, int32 Ny)

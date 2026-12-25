@@ -50,14 +50,11 @@ struct FPalmRideBody
     /** One corner is thrown up, cm/s. */
     void Throw(const FPalmRideTune& Tune, int32 Corner, float Up);
 
-    float Slam = 0.f;                                           // how fast a corner went into its rubber in this step, cm/s; 0 = none has just got there
-
     float CornerZ(const FPalmRideTune& Tune, int32 Corner) const;
     bool IsStill() const;
 
 private:
     void Plane(const FPalmRideTune& Tune, const FPalmRideGround& Ground, float& OutZ, float& OutNod, float& OutLean) const;
-    uint8 Rubs = 0;                                             // the corners that are in their rubber
 };
 
 /** One wheel: the ground it has come over and the ground it is about to meet. A tyre is round, so it climbs a kerb before its middle is there. */

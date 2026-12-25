@@ -62,6 +62,7 @@ private:
         uint8 Hop = 0, Stuck = 0;               // Hop: 0 he heard it himself, 1 he saw others run, 2 he saw those
         bool bRouted = false, bProbes = false, bThere = false, bShock = false, bLight = false, bLeads = false, bChooses = false, bSecond = false;       // bLight: he only looks up from what he does
         bool bFlat = false, bRises = false;     // he lies flat on the ground while he cowers; and gets up from there
+        bool bPinned = false;                   // on his chair, with others all round the table: there is no way out, so he does not try again and again
     };
     struct FCaught { TWeakObjectPtr<APalmPed> Ped; FVector From; float Loud; uint8 Hop; };
 

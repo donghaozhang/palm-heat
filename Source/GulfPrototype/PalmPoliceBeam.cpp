@@ -3,6 +3,7 @@
 #include "PalmBelief.h"
 #include "PalmCityState.h"
 #include "PalmPoliceCrew.h"
+#include "PalmTiny.h"
 #include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -19,11 +20,38 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarPoliceBeam(TEXT("palm.Police.Beam"), 1, TEXT("0: police cars have no searchlight (as before). 1: in the dark they look for him with one, two cars at the most"));
 TAutoConsoleVariable<float> CVarPoliceBeamGlow(TEXT("palm.Police.Beam.Glow"), 1.f, TEXT("Times how bright the searchlights of the police cars are"));
+TAutoConsoleVariable<float> CVarPoliceBeamAir(TEXT("palm.Police.Beam.Air"), 1.f, TEXT("0: the light of a police car or helicopter shows only where it falls. 1: one sees it in the air, too; and times how bright it is there"));
 
 constexpr int32 MostBeams = 2;
 constexpr double BeamSeen = 9000., BeamThrows = 3200., BeamOnHim = 4500.;       // from so far off one sees them; so far it shines; from so far off they keep it on him
 constexpr double BeamLux = 12., BeamLeast = 260., BeamMost = 3600.;              // so bright on whatever it falls on, if that is not too near or too far for it
 constexpr double BeamTurns = 75.;                                               // degrees a second, by hand
+
+// A hundred long and a hundred wide at its end. The picture on it goes half as far as it could: there is light in it to the end, and it ends on whatever it falls on.
+UStaticMesh* ShaftShape(UMaterialInterface& Skin)
+{
+    static TWeakObjectPtr<UStaticMesh> Made;
+    if (Made.IsValid()) return Made.Get();
+    constexpr int32 Along = 12, Across = 4;
+    FPalmTiny Shape;
+    const auto Set = [](FPalmTiny::FTri& T, int32 K, int32 I, int32 J)
+    {
+        const float U = FMath::Square(float(I) / Along), V = float(J) / Across;
+        T.P[K] = FVector3f(100.f * U, 50.f * FMath::Lerp(.035f, 1.f, U) * (1.f - 2.f * V), 0.f);
+        T.Uv[K] = FVector2f(.5f * U, V);
+    };
+    for (int32 I = 0; I < Along; ++I)
+        for (int32 J = 0; J < Across; ++J)
+        {
+            FPalmTiny::FTri& One = Shape.Tris.AddDefaulted_GetRef();
+            Set(One, 0, I, J); Set(One, 1, I + 1, J); Set(One, 2, I + 1, J + 1);
+            FPalmTiny::FTri& Two = Shape.Tris.AddDefaulted_GetRef();
+            Set(Two, 0, I, J); Set(Two, 1, I + 1, J + 1); Set(Two, 2, I, J + 1);
+        }
+    UStaticMesh* const Mesh = Shape.Make(GetTransientPackage(), {&Skin}, false);
+    Made = Mesh;
+    return Mesh;
+}
 
 struct FBeamLamp
 {
@@ -41,6 +69,7 @@ struct FBeamLamps
     TWeakObjectPtr<USpotLightComponent> Lights[MostBeams];
     TWeakObjectPtr<UStaticMeshComponent> Cards[MostBeams];
     TWeakObjectPtr<UMaterialInstanceDynamic> Glows[MostBeams];
+    FPalmPoliceShaft Shafts[MostBeams];
     FBeamLamp Each[MostBeams];
     double SwapAt = 0.;
     int32 Turn = 0;
@@ -84,6 +113,7 @@ bool BeamPrepare(UWorld& World)
         Light->SetupAttachment(Root);
         Light->RegisterComponent();
         BeamSet.Lights[I] = Light;
+        BeamSet.Shafts[I].Make(*Holder, 260.f);
         if (!Plane || !Glow) continue;
         // The glass of the lamp, for whoever looks into it.
         UStaticMeshComponent* const Card = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
@@ -114,6 +144,7 @@ void BeamDarken(int32 I)
 {
     if (USpotLightComponent* const Light = BeamSet.Lights[I].Get()) Light->SetVisibility(false);
     if (UStaticMeshComponent* const Card = BeamSet.Cards[I].Get()) Card->SetVisibility(false);
+    BeamSet.Shafts[I].Hide();
     BeamSet.Each[I] = FBeamLamp();
 }
 
@@ -146,6 +177,62 @@ bool BeamWants(const APalmVehicle& Car, const FBeamLamp& L, const FPalmBelief& B
     Way = FRotator(-1.5 + 2.2 * FMath::Sin(S * .63 + 1.), Yaw, 0.).Vector();
     return true;
 }
+}
+
+void FPalmPoliceShaft::Make(AActor& Holder, float Near)
+{
+    UMaterialInterface* const Skin = Cast<UMaterialInterface>(StaticLoadObject(UMaterialInterface::StaticClass(), nullptr, TEXT("/Game/PalmDetail/M_PalmBeam.M_PalmBeam"), nullptr, LOAD_NoWarn | LOAD_Quiet));
+    UStaticMesh* const Shape = Skin ? ShaftShape(*Skin) : nullptr;
+    if (!Shape) return;
+    UStaticMeshComponent* const Strip = NewObject<UStaticMeshComponent>(&Holder, NAME_None, RF_Transient);
+    UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Skin, Strip);
+    Own->SetScalarParameterValue(TEXT("Beam"), 1.f);
+    Own->SetScalarParameterValue(TEXT("Drops"), 0.f);
+    Own->SetScalarParameterValue(TEXT("Near"), Near);
+    Own->SetScalarParameterValue(TEXT("Glow"), 0.f);
+    Own->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.8f, .9f, 1.f));
+    Strip->SetMobility(EComponentMobility::Movable);
+    Strip->SetStaticMesh(Shape);
+    Strip->SetMaterial(0, Own);
+    Strip->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Strip->SetGenerateOverlapEvents(false);
+    Strip->SetCanEverAffectNavigation(false);
+    Strip->SetCastShadow(false);
+    Strip->bAffectDistanceFieldLighting = false;
+    Strip->bAffectDynamicIndirectLighting = false;
+    Strip->SetVisibleInRayTracing(false);
+    Strip->TranslucencySortPriority = 4;        // over the dome of the sky, as the beams of the cars in the rain are
+    Strip->SetUsingAbsoluteLocation(true);
+    Strip->SetUsingAbsoluteRotation(true);
+    Strip->SetUsingAbsoluteScale(true);
+    Strip->SetVisibility(false);
+    Strip->SetupAttachment(Holder.GetRootComponent());
+    Strip->RegisterComponent();
+    Part = Strip;
+    Look = Own;
+    Shown = Drops = 0.f;
+}
+
+void FPalmPoliceShaft::Hide()
+{
+    if (UStaticMeshComponent* const Strip = Part.Get(); Strip && Strip->IsVisible()) Strip->SetVisibility(false);
+}
+
+void FPalmPoliceShaft::Show(const UWorld& World, const FVector& Camera, const FVector& From, const FVector& Way, double Long, double Wide, float Glow)
+{
+    UStaticMeshComponent* const Strip = Part.Get();
+    UMaterialInstanceDynamic* const Own = Look.Get();
+    if (!Strip || !Own) return;
+    const FVector Side = FVector::CrossProduct(Way, (Camera - (From + Way * Long * .3)).GetSafeNormal());
+    const double Seen = Side.Size();
+    // From its end it is no strip but a line. The glass shines for that.
+    Glow *= float(FMath::SmoothStep(.02, .1, Seen)) * FMath::Max(CVarPoliceBeamAir.GetValueOnGameThread(), 0.f);
+    const bool bShow = Glow > .003f && Seen > .01;
+    if (Strip->IsVisible() != bShow) Strip->SetVisibility(bShow);
+    if (!bShow) return;
+    if (FMath::Abs(Glow - Shown) > .03f * Shown) { Shown = Glow; Own->SetScalarParameterValue(TEXT("Glow"), Glow); }        // not every frame
+    if (const float Rain = PalmCity::Now(&World).Rain; FMath::Abs(Rain - Drops) > .1f) { Drops = Rain; Own->SetScalarParameterValue(TEXT("Drops"), .4f * Rain); }
+    Strip->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXY(Way, Side * ((Side.Z < 0. ? -1. : 1.) / Seen)).ToQuat(), From, FVector(Long / 100., Wide / 50., 1.)));
 }
 
 void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
@@ -216,7 +303,7 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
         if (!bLit && (L.Share <= 0.f || !Car || !Light))
         {
             const bool bKeeps = Car && Light && !L.bGoes && BeamWants(*Car, L, B, Now, Way);     // only for the other side
-            if (bKeeps) { Light->SetVisibility(false); if (UStaticMeshComponent* const Card = BeamSet.Cards[I].Get()) Card->SetVisibility(false); }
+            if (bKeeps) { Light->SetVisibility(false); BeamSet.Shafts[I].Hide(); if (UStaticMeshComponent* const Card = BeamSet.Cards[I].Get()) Card->SetVisibility(false); }
             else if (Car || (Light && Light->IsVisible())) BeamDarken(I);
             continue;
         }
@@ -250,6 +337,7 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
         Light->SetIntensity(L.Power * On);
         Light->SetWorldLocationAndRotation(At + L.Way * 8., L.Way.Rotation());
         if (!Light->IsVisible()) Light->SetVisibility(true);
+        BeamSet.Shafts[I].Show(World, Camera, At + L.Way * 8., L.Way, L.Free * 1.02, L.Free * .115, On * .2f);
 
         UStaticMeshComponent* const Card = BeamSet.Cards[I].Get();
         UMaterialInstanceDynamic* const Own = BeamSet.Glows[I].Get();

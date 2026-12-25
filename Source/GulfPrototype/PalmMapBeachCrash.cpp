@@ -1,5 +1,6 @@
 #include "PalmMapBeachCrash.h"
 
+#include "PalmCrashFx.h"
 #include "PalmMap.h"
 #include "PalmRoadDynamics.h"
 #include "Components/BoxComponent.h"
@@ -359,7 +360,9 @@ void FPalmBeachCrash::Take(const FCar& Car, const FCar* Other, const FHitResult&
         if (bLast)
         {
 
-            Pair.Push(N, Before + Rebound * C.Into0, Grip);
+            // Crushed metal gives nothing back. From sixty kilometres an hour the seven hundredths would have the car roll away backwards for more than three seconds.
+            const float Back = Rebound * C.Into0;
+            Pair.Push(N, Before + (UPalmCrashFx::In(Car.Actor) ? FMath::Min(Back, 50.f) : Back), Grip);
         }
         else
         {

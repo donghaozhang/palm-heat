@@ -405,7 +405,7 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     }
     Each.Root = Root;
     const float Blows = float(Now) + float(Who->GetUniqueID() % 97);
-    const FVector Hair = (Each.Toss + FVector(FMath::PerlinNoise1D(Blows * .8f), FMath::PerlinNoise1D(Blows * .7f + 31.f), 0.) * .8) * Swings;
+    const FVector Hair = (Each.Toss * FVector(1., 1., .35) + FVector(FMath::PerlinNoise1D(Blows * .8f), FMath::PerlinNoise1D(Blows * .7f + 31.f), 0.) * .8) * Swings;        // up and down it has little to give
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(Each.Open, Hair.X, Hair.Y, Hair.Z));
 
     const double Long = FMath::Sqrt(Big);

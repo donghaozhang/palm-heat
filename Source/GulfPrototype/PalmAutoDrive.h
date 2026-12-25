@@ -65,6 +65,8 @@ public:
     bool GivesUp() const { return Fails >= 5; }
     /** On a straight, away from the crossings: a place to leave the car. */
     bool IsOnStraight() const;
+    /** How far his line turns between there and there, cm before him: degrees to the right. Who films him is in the bend before he is. */
+    double Bends(double From, double To) const;
     FString Say() const;
 
 private:

@@ -313,7 +313,7 @@ void Ink(FLine& Line, float Slip)
     Look->SetScalarParameterValue(TEXT("Opacity"), Is);
 }
 
-/** The strips whose turn comes next grow pale one after the other, so that nobody sees one go. The water over a lane does that by itself. */
+/** The strips whose turn comes next grow pale one after the other, so that nobody sees one go. Over a lane the water closes (Close). */
 void Pale(EStrip Kind)
 {
     const FPool& Pool = Skids.Pools[Kind];
@@ -462,7 +462,8 @@ bool Draw(UInstancedStaticMeshComponent& Cloud, const FVector& Eye, float Light)
     return true;
 }
 
-/** The water runs together over the lanes, sooner while it rains. False when there are none left. */
+/** The water runs together over the lanes, sooner while it rains, and sooner over those whose strips are needed again: many cars leave more of them than there are.
+    False when there are none left. */
 bool Close(double Now, float Rain)
 {
     FPool& Pool = Skids.Pools[Lane];
@@ -472,7 +473,8 @@ bool Close(double Now, float Rain)
     {
         if (Pool.Shown[I] <= 0.f) continue;
         UDecalComponent* const Strip = Pool.Marks[I].Get();
-        const float Left = Strip && GOn != 0 && GTracks != 0 ? 1.f - FMath::SmoothStep(.08f, 1.f, float(Now - Pool.Laid[I]) / Stays) : 0.f;
+        const float Turn = float((I - Pool.Next + Pool.Marks.Num()) % Pool.Marks.Num() + 1) / (Pales + 1.f);
+        const float Left = Strip && GOn != 0 && GTracks != 0 ? FMath::Min(Turn, 1.f - FMath::SmoothStep(.08f, 1.f, float(Now - Pool.Laid[I]) / Stays)) : 0.f;
         if (Left <= 0.f)
         {
             Pool.Shown[I] = 0.f;

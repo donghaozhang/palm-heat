@@ -91,7 +91,7 @@ private:
     EStage Stage = EStage::Waits;
     uint32 Seen = 0;                    // which raising of UPalmWestEnd these are for
     int32 Next = 0, Turn = 0, Changed = 0, Tris = 0;
-    float Shown = -1.f, Glow = 1.f, Spin = 0.f;
+    float Shown = -1.f, WetShown = 0.f, Glow = 1.f, Spin = 0.f;
     double ChooseAt = 0., Seconds = 0., Took = 0.;
     bool bLooked = false, bFailed = false, bFew = false, bFine = true;
 };

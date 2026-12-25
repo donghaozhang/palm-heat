@@ -172,7 +172,7 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
 
     // The yellow lines are as far from the one lane as from the other. Such paint stands up from the grain and sheds the water: under a film as thick as that of the asphalt
     // round them they were gone from every street in the rain.
-    const float Thin = Site.bLines && FMath::Max(Sides[0], Sides[1]) < 500.f ? .6f + .4f * Between(22.f, 34.f, .5f * FMath::Abs(Sides[0] - Sides[1])) : 1.f;
+    const float Thin = Site.bLines && FMath::Max(Sides[0], Sides[1]) < 500.f ? .68f + .32f * Between(22.f, 34.f, .5f * FMath::Abs(Sides[0] - Sides[1])) : 1.f;
     const float Film = Thin * (.112f + .055f * Big + .060f * Mid + .022f * Fine) * (1.f - .30f * Crown * FMath::Sqrt(Crown)) * (1.f - .55f * Track);
     const float Low = .46f * Between(.23f, .56f, Layers(Wx / 470.f, Wy / 470.f, 53, 3) + .07f * Fine + .12f * Shore - .13f * Crown - .10f * Track);
     float Drain = 0.f;

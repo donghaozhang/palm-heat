@@ -4,12 +4,13 @@
 
 /**
  * The water that tyres throw. Every bit of it is a small picture that flies on its own arc and falls back on the road: what a front wheel presses out to both sides, what the
- * tread lifts behind the car, the wave a locked wheel pushes along, the wings of water where one runs through a pool, and the haze that hangs behind it all.
+ * tread lifts behind the car, the wave a locked wheel pushes along, the wings of water where one runs through a pool, and the haze that hangs behind it all. On the road itself
+ * lies the foam of the tracks, until the water has closed over them.
  * Here is only how it flies and what it looks like; who throws it, and where it is hung up, is in PalmTyre.cpp.
  */
 struct FPalmTyreWater
 {
-    enum ELook : uint8 { Sheet, Torn, Ring, Haze };         // the four rows of the picture, eight steps of each from young to old
+    enum ELook : uint8 { Sheet, Torn, Ring, Haze, Foam };       // the four rows of the picture, eight steps of each from young to old; Foam: a torn sheet that lies on the road, along V, and stays there
 
     struct FBit
     {
@@ -39,7 +40,7 @@ struct FPalmTyreWater
         float Lamp = 0.f;                       // see FBit
     };
 
-    static constexpr int32 Most = 640;
+    static constexpr int32 Most = 768;
     TArray<FBit> Bits;
     FRandomStream Rng{ 505 };
     int32 Next = 0, Alive = 0, Thrown = 0;

@@ -23,6 +23,13 @@ struct FPalmHouseWall
     TArray<FPane> Panes;
     TArray<FRow> Rows;
     TArray<FLedge> Ledges;
+    struct FFace { FVector2D P[3]; double O = 0.; };
+    TArray<FFace> Faces;                // where some of it lies further back between piers: all that it is made of; else empty
+
+    /** How far out it is there: 0, or less in a bay. */
+    double Skin(double R, double U) const;
+    /** The same for a stretch of it: as far back as any of it is. */
+    double Skin(double R0, double R1, double U) const;
 };
 
 struct FPalmHouseShape

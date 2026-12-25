@@ -135,6 +135,7 @@ const TCHAR* const Models[] = { TEXT("Palmetto"), TEXT("Cabana"), TEXT("Pico"), 
 const TCHAR* const Dents[] = { TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3") };
 const TCHAR* const Colours[] = { TEXT("Car Paint Color"), TEXT("Band Color") };        // what a blast blackens, and what it dulls: UPalmCrashFx::Char
 const TCHAR* const Dials[] = { TEXT("Car Paint Metallic"), TEXT("Clear Coat Top Roughness"), TEXT("Bottom Roughness_01"), TEXT("Bottom Roughness_02"), TEXT("Final Flake Brightness") };
+const FLinearColor Violet(.068f, .027f, .146f, 0.f);        // of his car in the look of the clock: PalmReferenceSurfaces.inl
 
 void CopyDents(const UMaterialInterface* From, UMaterialInstanceDynamic* To)
 {
@@ -496,8 +497,10 @@ void UPalmCarBody::Strip(FOne& One)
         UMaterialInstanceDynamic* const Mine = Coat.Mine.Get();
         UMaterialInterface* Before = Coat.Before.Get();
         if (!Car || !Piece || !Mine || !Before || Piece->GetMaterial(Coat.Slot) != Mine) continue;
-        if (One.Hurt > 0.f && !Before->IsA<UMaterialInstanceDynamic>()) Before = UMaterialInstanceDynamic::Create(Before, Piece);
-        CopyDents(Mine, Cast<UMaterialInstanceDynamic>(Before));
+        if ((One.Hurt > 0.f || One.bTinted) && !Before->IsA<UMaterialInstanceDynamic>()) Before = UMaterialInstanceDynamic::Create(Before, Piece);
+        UMaterialInstanceDynamic* const Own = Cast<UMaterialInstanceDynamic>(Before);
+        CopyDents(Mine, Own);
+        if (Own && One.bTinted) Own->SetVectorParameterValue(TEXT("Car Paint Color"), Violet);      // the look of the clock sees to his car again only when it gets or loses a piece
         // A wreck shows pieces of its body on their own.
         TInlineComponentArray<UStaticMeshComponent*> All(Car);
         for (UStaticMeshComponent* const Each : All)
@@ -656,8 +659,8 @@ void UPalmCarBody::Look(FOne& One, float Wet)
     if (One.bOwn && One.bCoated && !One.bTinted && !One.bSooty && (FPalmBeachLook::IsReferenceDay(GetWorld()) || FPalmBeachLook::IsReferenceNight(GetWorld())))
     {
         One.bTinted = true;
-        for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetVectorParameterValue(TEXT("Car Paint Color"), FLinearColor(.068f, .027f, .146f, 0.f));
-        for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Car Paint Color"), FLinearColor(.068f, .027f, .146f, 0.f));
+        for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetVectorParameterValue(TEXT("Car Paint Color"), Violet);
+        for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Car Paint Color"), Violet);
     }
 }
 

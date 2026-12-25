@@ -924,6 +924,15 @@ bool FPalmChase::MayShove(const FUnit& U, double Now) const
 {
     if (Him.Level < 3 || U.bHeavy || Now < U.PushNext || Now - U.Since < 5. || HisPace < 500. || HisPace > 2500.) return false;
     for (const FUnit& W : Units) if (&W != &U && W.bHere && (W.Push == FUnit::Swings || W.Push == FUnit::Shoves)) return false;
+    // Not just before their own block: there is a gap in it, and he is to have a chance of getting through.
+    if (BlockCross >= 0 && BlockCross == HisCross && HisSoon < 3.6) return false;
+    for (const FUnit& W : Units)
+        if (W.bHere && W.Part == EPart::Block)
+        {
+            const FVector2D To = W.At - Him.At;
+            const double Before = To | Him.Way;
+            if (Before > 0. && Before < HisPace * 3.2 + 1200. && FMath::Abs(Him.Way ^ To) < 1500.) return false;
+        }
     // Where he would go there has to be road, and nobody on foot, neither there nor before the two.
     if (SideRoom(-U.Side) < 70.) return false;
     for (const FLine::FPoint& P : HisLine.P) if (P.Bend != 0. && P.S > HisS - 300. && P.S < HisS + HisPace * 1.2 + 600.) return false;
@@ -1270,6 +1279,16 @@ bool FPalmChase::GoesAbout(FUnit& U, double Off, double Now)
             U.AboutAt = U.AboutFor = Now;
             break;
         }
+        // Two that stand together turn one after the other.
+        bool bAfter = false;
+        for (const FUnit& W : Units)
+            bAfter |= &W != &U && W.bHere && (W.About > FUnit::Rolls || (W.About == FUnit::Rolls && &W < &U)) && FVector2D::DistSquared(W.At, U.At) < FMath::Square(1300.);
+        if (bAfter && Fast < 500.)
+        {
+            U.Pace = 0.;
+            U.AboutAt = U.AboutFor = Now;
+            break;
+        }
         // With the hand brake if it is quick enough and nobody is in the way, otherwise it stops for it.
         U.Pace = Fast > 1000. ? FMath::Min(FMath::Clamp(Fast, 1250., 1750.), Stops) : 0.;
         if (bQuick && bFree && Fast < 1900.) Then(FUnit::Slides);
@@ -1295,7 +1314,9 @@ bool FPalmChase::GoesAbout(FUnit& U, double Off, double Now)
         U.Wheel = U.AboutSide;
         U.Pace = 520.;
         if (FMath::Abs(Off) < 55.) U.About = FUnit::None;
-        else if (In > .35 && (bOut || Anybody(U.At, U.Way, U.Half.X + 130., U.Half.Y, 0., U.Id, false) || (In > 1. && FMath::Abs(Fast) < 40.)))
+        // Whoever stands where the bonnet swings to in the next half second counts as well as who is right before it.
+        else if (In > .35 && (bOut || Anybody(U.At, U.Way, U.Half.X + 130., U.Half.Y, 0., U.Id, false) || (In > 1. && FMath::Abs(Fast) < 40.) ||
+            (Fast > 120. && Anybody(U.At + U.Way * 150. + Side * 50., (U.Way + Side * .55).GetSafeNormal(), U.Half.X + 60., U.Half.Y, 0., U.Id, false))))
             Then(!RoomBehind || RoomBehind(U, 700.) > 180. ? FUnit::Backs : FUnit::Arcs);
         break;
     }

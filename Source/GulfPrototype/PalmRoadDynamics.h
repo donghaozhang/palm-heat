@@ -22,6 +22,23 @@ struct FPalmRoadDynamics
     float FrontCornering = 0.f, RearCornering = 0.f;
     bool bHeld = false;                 // somebody at the wheel who catches a slide, see PalmRide.h; the drivers of the streets are not asked
 
+    /**
+     * What the tyres run on, and what becomes of them there. UPalmTyres (PalmTyre.h) says the first once a frame and shows the second. As long as nobody says
+     * anything (palm.Tyre 0) every road is dry and the car drives as it did before there was such a thing.
+     */
+    struct FTyres
+    {
+        bool bOn = false;
+        float Wet = 0.f;                        // 0 dry, 1 black with rain
+        float Pool[2] = { 0.f, 0.f };           // how much of the front axle, of the rear one runs through water that stands
+        float Leans = 0.f;                      // and on which side: -1 only the left wheels, 1 only the right ones
+
+        float Rolls[2] = { 0.f, 0.f };          // cm/s: how fast the tread of the front wheels, of the rear ones goes round. Locked it stands, and with too much gas it is ahead of the car
+        float Loose[2] = { 0.f, 0.f };          // 0 they grip, 1 they are locked or they spin
+        float Floats = 0.f;                     // how far the front ones ride up on the water
+        float Asks = 0.f;                       // how hard he stands on the brake
+    } Tyres;
+
     struct FCrash
     {
         bool bActive = false;
@@ -56,6 +73,12 @@ struct FPalmRoadDynamics
         bool ParkBrake, float FrontContact, float RearContact, float Grade);
     void StepPalmetto(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,
         bool ParkBrake, float FrontContact, float RearContact, float Grade);
+    /** Step for a car whose tyres have been told what they run on. On a dry road, and below what they can hold, the same as Step. */
+    void StepTyres(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,
+        bool ParkBrake, float FrontContact, float RearContact, float Grade);
+    /** What is left of the grip of each axle: a film of rain takes a good third of it, more the faster one goes, and in a pool the tyres climb up on the water. */
+    void Grips(float (&OutHolds)[2]);
+    void Turns(float Dt, float Along, float Drive);
     void ApplyChassisImpulse(const FVector& VelocityChange, const FVector& Forward, const FVector& Right);
     bool HasSettled() const;
     void ResolveImpact(const FVector& Normal, const FVector& ContactOffset);

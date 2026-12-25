@@ -4,7 +4,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GulfCharacter.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCityState.h"
 #include "PalmMotion.h"
+#include "PalmPuffs.h"
 #include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmGait, Log, All);
@@ -27,6 +29,36 @@ constexpr float StopSprintFrom = .92f, StopSprintTo = 1.36f, StopSprintPace = 1.
 
 std::atomic<float> GToldBack{0.f}, GToldFore{0.f}, GToldKept{0.f}, GToldGave{0.f};
 void More(std::atomic<float>& Most, float Value) { if (Value > Most.load(std::memory_order_relaxed)) Most.store(Value, std::memory_order_relaxed); }
+
+TAutoConsoleVariable<int32> CVarDust(TEXT("palm.Gait.Dust"), 1,
+    TEXT("A shoe that stops him out of a run or turns him round raises a little dust, where the ground is dry. 0: none."));
+constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f;       // cm/s2, deg/s, cm/s he came with, and how wet the ground may be
+
+/** A few pale flakes, low over the ground, the way he was going. */
+void Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, float Power)
+{
+    const auto& City = PalmCity::Now(Hero.GetWorld());
+    UPalmPuffs* const Puffs = City.Wet > DustWet || City.Late > .2f ? nullptr : UPalmPuffs::In(&Hero);
+    if (!Puffs) return;
+    const FVector Side(-Way.Y, Way.X, 0.);
+    const int32 Cloud = Puffs->NewCloud();
+    for (int32 I = 0; I < 5; ++I)
+    {
+        FPalmPuff P;
+        P.At = At + Way * (3. + 5. * I) + Side * (I % 2 ? 4. : -4.) + FVector(0., 0., 3.);
+        P.V = (Way * (50. + 38. * I) + Side * (I % 2 ? 26. : -26.)) * double(Power) + FVector(0., 0., 16.);
+        P.Width = 9.f + 2.5f * I;
+        P.Grow = 52.f;
+        P.Life = .5f + .09f * I;
+        P.Opacity = .17f * Power;
+        P.Dark = P.DarkTo = .06f;
+        P.Rise = 10.f;
+        P.Drag = 4.5f;
+        P.Floor = float(At.Z);
+        P.Cloud = Cloud;
+        Puffs->Add(P);
+    }
+}
 
 constexpr float MeasureDown = 1.3f;             // cm over its lowest: so far a ball still bears weight
 constexpr float MeasureFalls = 40.f;            // cm/s up or down: faster, and it does not yet, or no more
@@ -53,6 +85,7 @@ struct FMeasured
     FVector Place = FVector::ZeroVector;
     float Yaw = 0.f, Held = 0.f, March = 0.f, Quiet = 0.f, Since = 0.f;
     float HeldAll = 0.f, MarchAll = 0.f, StoppedAfter = 0.f, StoppedMost = 0.f;
+    float Speed = 0.f, Slows = 0.f, Fast = 0.f;     // cm/s, cm/s2, and the pace he had a moment ago
     int32 Blocks = 0;
     bool bHas = false;
 };
@@ -131,11 +164,14 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
     if (!bHad || !Move->IsMovingOnGround() || Hero.IsDead() || Hero.bIsCrouched || Hero.IsBoardWalking())
     {
         for (FMeasuredShoe& S : M.Shoes) S = FMeasuredShoe();
-        M.Held = M.March = 0.f;
+        M.Held = M.March = M.Slows = M.Speed = M.Fast = 0.f;
         return;
     }
     const float Speed = float(Step.Size2D()) / Dt;
     const bool bKeys = !Move->GetCurrentAcceleration().IsNearlyZero();
+    M.Slows += ((M.Speed - Speed) / Dt - M.Slows) * (1.f - FMath::Exp(-Dt / .07f));
+    M.Speed = Speed;
+    M.Fast = FMath::Max(Speed, M.Fast - 500.f * Dt);
     float Fastest = 0.f;
     for (int32 I = 0; I < 2; ++I)
     {
@@ -149,6 +185,8 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
         // One that skims over the ground on its way forward does not bear anything.
         const bool bDown = S.bSeen && High < S.Floor + MeasureDown && FMath::Abs(Went.Z) < MeasureFalls && S.Speed < (S.bDown ? MeasureSkims : MeasureLands);
         S.bSeen = true;
+        if (bDown && !S.bDown && M.Fast > DustPace && (M.Slows > DustSlows || FMath::Abs(Turned) / Dt > DustRate) && PalmGait::Weight() && CVarDust.GetValueOnGameThread() != 0)
+            Raise(Hero, FVector(At.X, At.Y, Then.GetLocation().Z), Step.SizeSquared2D() > 1. ? Step.GetSafeNormal2D() : Hero.GetActorForwardVector(), FMath::Clamp(M.Fast / 690.f, .5f, 1.f));
         if (bDown && !S.bDown) { S.At = At; S.Seconds = S.Far = S.Fastest = S.Turned = 0.f; S.bKeys = true; }
         if (bDown)
         {

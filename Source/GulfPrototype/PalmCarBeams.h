@@ -37,6 +37,7 @@ private:
         float Shown = -1.f;             // the brightness its material has
         float Free = 1.f, Reach = 1.f;  // of a beam's length: how far it gets before something stands in its way, and how far it is drawn, which follows softly
         bool bWanted = false, bRear = false;
+        int32 Eye = 0;                  // which picture it is turned to, if a film camera has the other half of the window
     };
 
     void Build(UWorld& World);
@@ -55,7 +56,7 @@ private:
     TArray<FSheet> Sheets;              // one for each part
     TArray<FPalmLitCar> Cars;           // of this frame, the nearest first
     FPalmBlack Black;
-    FVector EyeWas = FVector::ZeroVector;
+    FVector EyeWas = FVector::ZeroVector, FilmWas = FVector::ZeroVector;
     float DropsShown = -1.f;
     int32 LookAt = 0;
     bool bBuilt = false, bNew = false, bShown = false;      // new: the material made for this is there; without it the game's round spot has to do

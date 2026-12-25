@@ -929,7 +929,7 @@ void UPalmCrashFx::Slides(float Dt)
                 Voice->SetRelativeLocation(S.Local);
                 Voice->SetPitchMultiplier(High);
                 Voice->SetVolumeMultiplier(Loud);
-                Voice->FadeIn(.03f, 1.f, K == 0 ? 0.f : .6f);
+                Voice->FadeIn(.03f, 1.f, Rng.FRandRange(0.f, .5f) + .55f * K);          // not the same scrape each time
                 if (K == 0) UE_LOG(LogTemp, Display, TEXT("PALM_CRASH %s begins kmh=%.0f frame=%llu"), S.bDrag ? TEXT("drag") : TEXT("scrape"), Pace * .036f, (unsigned long long)GFrameCounter);
                 continue;
             }

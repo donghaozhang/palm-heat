@@ -3,6 +3,7 @@
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmPoliceHeli.h"
 #include "PalmRoster.h"
 #include "PalmThin.h"
 #include "PalmVehicle.h"
@@ -313,6 +314,15 @@ void UPalmStreetAir::Stir(double Now, const FVector& Eye)
         }
     });
     const float Wet = PalmCity::Now(GetWorld()).Wet;
+    // The helicopter of the police comes over: its wind meets the road, goes out over it on all sides and takes the paper along.
+    FVector Under;
+    if (float Hard = 0.f; FPalmPoliceHeli::Blows(*GetWorld(), Under, Hard))
+        for (FScrap& Scrap : Scraps)
+        {
+            const FVector Off = Scrap.At - Under, Out = Off.GetSafeNormal2D();
+            if (!Scrap.bHome || (Scrap.bAir && Scrap.At.Z > Scrap.Floor + 60.) || Off.SizeSquared2D() > FMath::Square(2400.) || Dice.FRand() > .35f * Hard * (1.f - .8f * Wet)) continue;
+            Lift(Scrap, Out * Dice.FRandRange(260.f, 680.f) + FVector(-Out.Y, Out.X, 0.) * Dice.FRandRange(-240.f, 240.f) + FVector(0., 0., Dice.FRandRange(170.f, 420.f)));
+        }
     int32 Left = 6;
     for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
     {

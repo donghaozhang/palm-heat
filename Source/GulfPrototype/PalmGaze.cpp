@@ -77,8 +77,10 @@ void UPalmGaze::Say(ACharacter* Who, float Seconds)
     UPalmGaze* const Us = World ? World->GetSubsystem<UPalmGaze>() : nullptr;
     if (!Us) return;
     const double Now = World->GetTimeSeconds();
+    const bool bGoesOn = Us->Says.ContainsByPredicate([Who, Now](const FSays& Each) { return Each.Who == Who && Now < Each.Until; });
     Us->Says.RemoveAllSwap([Who, Now](const FSays& Each) { return Now > Each.Until || Each.Who == Who || !Each.Who.IsValid(); });
     Us->Says.Add({Who, Now + Seconds});
+    if (bGoesOn) return;
     ++Us->Said;
     for (FEyes& Each : Us->Near)        // who stands with him looks up
         if (const ACharacter* const Other = Each.Who.Get(); Other && Other != Who && FVector::DistSquared(Other->GetActorLocation(), Who->GetActorLocation()) < FMath::Square(PalmGazeHears))

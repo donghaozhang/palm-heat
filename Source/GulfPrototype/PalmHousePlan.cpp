@@ -468,9 +468,13 @@ struct FDresser
             if (E.bFenced)
             {
                 // A balcony of its own: a rail on its wall, and life behind it.
-                const double R0 = E.R0 + 6., R1 = E.R1 - 6., O = E.Deep - 8.;
+                const double R0 = E.R0 + 6., R1 = E.R1 - 6.;
                 if (R1 - R0 < 150. || R1 - R0 > 5200.) continue;
-                double Up = 108.;
+                // On top of its balustrade, which is further out than the floor. A terrace whose balustrade is somewhere else gets none.
+                const FWall::FLedge* On = nullptr;
+                for (const FWall::FLedge& M : Is.Ledges) if (M.U > E.U + 60. && M.U < E.U + 140. && M.Deep > E.Deep + 5. && M.R0 < R0 + 60. && M.R1 > R1 - 60.) On = &M;
+                if (!On) continue;
+                const double O = E.Deep + 4., Up = On->U - E.U;
                 Fine.Pipe({FVector(R0 + 4., E.U + Up + 16., O), FVector(R1 - 4., E.U + Up + 16., O)}, 2.6, 5, White);
                 const FVector2D Way[] = {{R0 + 4., O}, {R1 - 4., O}};
                 Fine.Bars(Way, 160., E.U + Up, E.U + Up + 15., 1.6, White, 4.);
@@ -550,8 +554,12 @@ struct FDresser
                     if (!Good(From)) { ++From; continue; }
                     while (To + 1 < Many && Good(To + 1) && Pane(To + 1).R - Pane(From).R < 2300. && Pane(To + 1).R - Pane(To).R < 700.) ++To;
                     const double R0 = FMath::Max(6., Pane(From).R - Pane(From).Wide * .5 - 55.), R1 = FMath::Min(Is.Wide - 6., Pane(To).R + Pane(To).Wide * .5 + 55.);
-                    Balcony(R0, R1, Floor, Is.Skin(R0, R1, Floor + 60.), Order.Manner);
-                    for (int32 I = From; I <= To; ++I) { if ((I - From) % 2 == 0) Doors.Add(Row.Panes[I]); Bare.Add(Row.Panes[I]); }
+                    // Windows of a wing count to this wall, too, but its slab ends where the wall does: no stump of one, and no door where there is none.
+                    if (R1 - R0 >= 160.)
+                    {
+                        Balcony(R0, R1, Floor, Is.Skin(R0, R1, Floor + 60.), Order.Manner);
+                        for (int32 I = From; I <= To; ++I) if (Pane(I).R > R0 && Pane(I).R < R1) { if ((I - From) % 2 == 0) Doors.Add(Row.Panes[I]); Bare.Add(Row.Panes[I]); }
+                    }
                     From = To + 1;
                 }
                 continue;
@@ -578,10 +586,19 @@ struct FDresser
             if (Free > 90. && !Small(Is, (A.R + A.Wide * .5 + B.R - B.Wide * .5) * .5)) Gaps.Add((A.R + A.Wide * .5 + B.R - B.Wide * .5) * .5);
         }
         const double Top = Is.High - 6.;
-        if (Order.Manner == FOrder::Modern && !bLedges)
-            for (int32 I = 0; I < Gaps.Num(); ++I) { if (!Kept(W, Gaps[I] - 10., Gaps[I] + 10., First)) Big.Box(Gaps[I] - 5., Gaps[I] + 5., First - 30., Is.High + 40., 0., 46., I % 2 ? Second : Accent, FModel::Open, 1.5); }
-        else if (Order.Manner == FOrder::Flats)
-            for (const double R : Gaps) { if (Kept(W, R - 20., R + 20., First)) continue; Big.Box(R - 21., R + 21., First, Top - 40., 0., 11., Trim, FModel::Open, 2.); Fine.Box(R - 27., R + 27., Top - 62., Top - 42., 0., 17., Trim, FModel::Open, 2.); }
+        if ((Order.Manner == FOrder::Modern && !bLedges) || Order.Manner == FOrder::Flats)
+            for (int32 I = 0; I < Gaps.Num(); ++I)
+            {
+                // As high as the wall is there and from its skin: a wing may be lower and further back, and between two wings there may be a court.
+                const bool bFin = Order.Manner == FOrder::Modern;
+                const double R = Gaps[I], Free = bFin ? 10. : 20., End = Is.Top(R);
+                if (End < First + 250. || Kept(W, R - Free, R + Free, First)) continue;
+                double Back = 0., Fore = -1.e9;
+                for (double U = First; U < End - 20.; U += 120.) { const double O = Is.Skin(R, U); Back = FMath::Min(Back, O); Fore = FMath::Max(Fore, FMath::Min(O, 0.)); }
+                if (bFin) { Big.Box(R - 5., R + 5., First - 30., End + 40., Back, Fore + 46., I % 2 ? Second : Accent, FModel::Open, 1.5); continue; }
+                Big.Box(R - 21., R + 21., First, End - 46., Back, Fore + 11., Trim, FModel::Open, 2.);
+                Fine.Box(R - 27., R + 27., End - 68., End - 48., Back, Fore + 17., Trim, FModel::Open, 2.);
+            }
         else if (Order.Manner == FOrder::Tiled && Is.Rows.Num() > 1)
         {
             // Stones at the corners.
@@ -747,10 +764,21 @@ struct FDresser
             for (int32 I = 0; I <= Folds * 2; ++I) Way.Add(FVector(R0 + Long * I / (Folds * 2), Top + (I % 2 ? 78. : 0.) - 4., 90.));
             Tube(Way, Shine());
         }
-        for (int32 I = 0; I <= Folds; ++I) for (const double O : {-14., -300.}) Big.Pipe({FVector(R0 + Long * I / Folds, Is.High - (O < -100. ? 90. : 0.), O), FVector(R0 + Long * I / Folds, Top, O)}, 5., 6, White);
+        // The roof behind this wall, which is not the one of the whole house where the wall is a low wing's or a tower's.
+        const auto Deck = [&](double R, double O) { const FVector P = Is.Spot.At(R, 0., O); return Shape.Top(P.X, P.Y); };
+        const auto Flat = [&](double U) { return U > Is.High - 260. && U < Is.High + 5.; };
+        for (int32 I = 0; I <= Folds; ++I) for (const double O : {-14., -300.})
+        {
+            const double R = R0 + Long * I / Folds, U = Deck(R, O);
+            Big.Pipe({FVector(R, O > -100. ? Is.High : Flat(U) ? U : Is.High - 90., O), FVector(R, Top, O)}, 5., 6, White);
+        }
         Take(Is.Spot, R0, R0 + Long, -330., -20.);
-        const double Deck = Shape.Level;
-        for (double R = R0 + 120.; R < R0 + Long - 80.; R += Pick(170., 260.)) { Chair(R, Deck, -110., Pick(-30., 30.), ClothA); if (Chance(.6)) Table(R + 75., Deck, -120.); }
+        for (double R = R0 + 120.; R < R0 + Long - 80.; R += Pick(170., 260.))
+        {
+            const double Turn = Pick(-30., 30.), U = Deck(R, -110.), V = Deck(R + 75., -120.);
+            if (Flat(U)) Chair(R, U, -110., Turn, ClothA);
+            if (Chance(.6) && Flat(V)) Table(R + 75., V, -120.);
+        }
         Big.Solid(R0, R0 + Long, Top - 10., Top + 90., -330., 95.);
     }
     // An old one says who built it: a low gable with a plate.
@@ -1271,7 +1299,8 @@ struct FDresser
             Big.Quad(FVector(0., Top + 62., -H * 2.), FVector(H * 2., Top + 62., -H * 2.), FVector(H * 2., Top + 62., 0.), FVector(0., Top + 62., 0.), Concrete);
             if (Is.Rows[0].Ledge == INDEX_NONE) Big.Slab(FModel::Round(0., H * 2., -H * 2., 0., 1., 1), Low - 34., Low - 20., Trim, INDEX_NONE, Shade);
             if (Is.Rows[0].Ledge == INDEX_NONE) for (const double X : {60., H, H * 2. - 60.}) Big.Box(X - 10., X + 10., Low - 74., Low - 34., -B, -8., Trim, FModel::Open, 2.);
-            Fine.Pipe({FVector(H, Top + 500., -H), FVector(H, Top + 640., -H)}, 3., 5, Iron);
+            const double Peak = Top + 344. + (Order.Manner == FOrder::Tiled ? 175. : 90.);
+            Fine.Pipe({FVector(H, Peak - 19., -H), FVector(H, Peak + 121., -H)}, 3., 5, Iron);
             Big.Solid(0., H * 2., Low - 34., Top + 480., -H * 2., 0.);
         }
         // Nothing else grows out of it.

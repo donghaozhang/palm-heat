@@ -8,6 +8,9 @@ struct FPalmLead;
 // How the player's weight goes into the ground, over the clips and the running model. palm.Gait 0: nothing of it. Every part has a switch of its own besides.
 namespace PalmGait
 {
+    /** palm.Gait. */
+    bool On();
+
     /** palm.Gait.Blocked: whatever stands in his way, his feet stop within a few pictures, at any pace and from standing as well. One hand goes to the wall and stays there while he pushes,
      *  the shoes stay where they came down, and he walks off at once when the way is free. */
     bool Blocked();

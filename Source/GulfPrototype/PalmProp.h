@@ -9,7 +9,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 // The things people hold: a cup, an ice cream, a newspaper, a camera, a tray, a guitar, an umbrella, a telephone; and the open case of the guitar on the ground before a musician. Most are put together
-// from a few of the engine's plain shapes; the cups (a mug, one to take away, a glass) and the guitar are models made here.
+// from a few of the engine's plain shapes; the cups (a mug, one to take away, a glass), the guitar and the umbrella are models made here.
 enum class EPalmProp : uint8 { None, Cup, IceCream, Paper, Camera, Tray, Guitar, Umbrella, Case, Phone, Count };
 
 // The shapes and the paints, once for all. Whoever has the shop keeps what Open put into Kept alive.
@@ -17,7 +17,7 @@ struct FPalmPropShop
 {
     TArray<UStaticMesh*> Shapes;
     TArray<UMaterialInstanceDynamic*> Paints;
-    TArray<UStaticMesh*> Models;            // the mug, the cup to take away, the glass, the guitar; empty without the paint for them
+    TArray<UStaticMesh*> Models;            // the mug, the cup to take away, the glass, the guitar, an umbrella's stick and its cloth, of one colour or two; empty without the paint for them
     TArray<UMaterialInstanceDynamic*> Glazes;
     bool Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept);
     bool IsOpen() const { return Shapes.Num() > 0; }
@@ -38,6 +38,8 @@ struct FPalmHeld
     bool IsRolled() const { return Away >= 1.f; }       // the umbrella: closed again, and he may put it away
     double DroppedAt() const { return FellAt; }
     FVector Lies() const { return Falls.Num() ? Falls[0].To.GetLocation() : At.GetLocation(); }
+    /** palm.Life.Canopy: an umbrella is to be seen from farther off than the small things. */
+    static bool HasCanopy();
     /** palm.Life.Drops */
     static bool Keeps();
     static bool CanPutBy(EPalmProp Which) { return Which == EPalmProp::Paper || Which == EPalmProp::Camera; }
@@ -56,6 +58,6 @@ private:
     EPalmProp Prop = EPalmProp::None;
     FVector Grip = FVector::ZeroVector, GripUp = FVector::UpVector;     // in the space of the right hand: the middle of what it holds, and the way to the thumb
     int32 InUse = 0;
-    bool bShown = false, bModel = false, bGrip = false, bFitted = false;       // bFitted: palm.Life.Grip when it was given to him
+    bool bShown = false, bModel = false, bGrip = false, bFitted = false, bCanopy = false;       // the last two: palm.Life.Grip and palm.Life.Canopy when it was given to him
     void FindGrip(const ACharacter& Body);
 };

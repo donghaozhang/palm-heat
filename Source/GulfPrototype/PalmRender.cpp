@@ -1,6 +1,6 @@
 // What holds up the thread that prepares the picture, and the graphics chip. No header: nothing else needs to know.
 //
-// Four switches, each with its own way back to what the engine does.
+// Five switches, each with its own way back to what the engine does.
 //
 // 1. Whether something that is not Nanite is hidden behind a house is asked of the graphics chip. By default the engine reads the answers of the frame just
 //    before, and waits for them when the chip is late. Read one frame later still, a picture takes as long as before on average, but the slow ones come
@@ -17,6 +17,11 @@
 //    than one, therefore each is .72 as long: together they are as long as the one was. What stands still is only copied.
 //    The samples must be free to lie between two dots. The engine rounds them to whole dots, and then every upright edge came out in steps, one row to the
 //    left and the next to the right, worst when the camera moves slowly. A shipping build cannot switch that off: there the smear stays the engine's.
+// 5. Depth, motion, colour and glass of all that is not Nanite: the engine cuts each into six to eight pieces, to be put into the chip's own words side
+//    by side. On a Mac every piece waits for all that went before it, its sisters too, so they go one behind the other: 8 ms of a picture at a crossing,
+//    and in the middle of the picture the chip stands idle until they are through. In one piece each, they go beside the rest. The same is drawn, in the
+//    same order. A picture of a crossing with a crowd took 22.1 ms and takes 18.6, from high up 21.3 and 18.4, on the avenue at night 20.3 and 18.4.
+//    It needs all four: colour alone saves nothing.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
@@ -42,6 +47,10 @@ TAutoConsoleVariable<int32> CVarBlur(TEXT("palm.Render.Blur"), 1,
     TEXT("1 = motion is smeared twice over, which takes the net of dots out of it; as long as before. 0 = once, as the engine does it."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 
+TAutoConsoleVariable<int32> CVarLists(TEXT("palm.Render.Lists"), 1,
+    TEXT("1 = depth, motion, colour and glass of what is not Nanite go to the graphics chip in one piece each, because on a Mac the pieces wait for one another. 0 = cut into pieces, as the engine does it. The picture is the same."),
+    FConsoleVariableDelegate::CreateStatic(&Changed));
+
 /** A setting of the engine, and what it was before this file touched it. */
 struct FKept
 {
@@ -51,6 +60,7 @@ struct FKept
 };
 FKept Frames{TEXT("r.NumBufferedOcclusionQueries")}, Holds{TEXT("r.Occlusion.ResetHoldsBufferedFrames")}, Checks{TEXT("r.RDG.Validation")};
 FKept Behind{TEXT("r.InstanceCulling.OcclusionCull")};
+FKept Depth{TEXT("r.ParallelPrePass")}, Motion{TEXT("r.ParallelVelocity")}, Colour{TEXT("r.ParallelBasePass")}, Glass{TEXT("r.ParallelTranslucency")};
 FKept Twice{TEXT("r.MotionBlurSeparable")}, Long{TEXT("r.MotionBlur.Scale")}, Between{TEXT("r.MotionBlurFiltering")};
 
 /** Sets it, or with nullptr puts back what was there. Says what it is now and what it was: somebody at the console may have had the last word. */
@@ -82,6 +92,11 @@ void Apply()
     const int32 Hidden = bFilm ? 0 : CVarHidden.GetValueOnGameThread();
     const FString Left = Put(Behind, Hidden ? TEXT("1") : nullptr);
     UE_LOG(LogTemp, Display, TEXT("PALM_RENDER hidden=%d film=%d now/was: copies=%s"), Hidden ? 1 : 0, bFilm ? 1 : 0, *Left);
+
+    const bool bWhole = CVarLists.GetValueOnGameThread() != 0;
+    const TCHAR* const Cut = bWhole ? TEXT("0") : nullptr;
+    const FString First = Put(Depth, Cut), Second = Put(Motion, Cut), Third = Put(Colour, Cut), Fourth = Put(Glass, Cut);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER lists=%d now/was: depth=%s motion=%s colour=%s glass=%s"), bWhole ? 1 : 0, *First, *Second, *Third, *Fourth);
 
     const bool bBlur = CVarBlur.GetValueOnGameThread() != 0 && IConsoleManager::Get().FindConsoleVariable(Between.Name) != nullptr;
     const FString Over = Put(Twice, bBlur ? TEXT("1") : nullptr);

@@ -10,8 +10,8 @@ enum class EPalmLies : uint8 { Back, Face, Left, Right };
     come down one after the other, the hands before them. The floor (Stage) stays where he stood; he looks along its +Y. */
 struct FPalmTumble
 {
-    /** From his feet. Lies: seconds on the ground before he gets up. Hurry: how fast he gets up, 1 = an ordinary man. */
-    void Fall(EPalmLies Way, float Lies, float Hurry);
+    /** From his feet. Lies: seconds on the ground before he gets up. Hurry: how fast he gets up, 1 = an ordinary man. Folds: nothing sweeps him away, a knee gives and he sinks on his seat. */
+    void Fall(EPalmLies Way, float Lies, float Hurry, bool bFolds = false);
     /** Out of any pose he lies in, of a limp body for one. */
     void Rise(EPalmLies Way, float Hurry);
     /** The pose at this time, laid over what the clips say. Stage: the floor, in the space of the mesh. Out: how deep anything was in the ground before it was lifted out of it, cm. */
@@ -39,4 +39,5 @@ private:
     TArray<FStop> Stops;
     FStop Now(float At) const;
     void Add(EPalmLies Way, const struct FPalmStation* From, int32 Count, float Start, float Rate);
+    void Up(EPalmLies Way, bool bQuick, int32 First, float Hurry);
 };

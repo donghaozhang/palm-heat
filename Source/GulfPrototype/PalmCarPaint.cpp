@@ -38,6 +38,7 @@ const FPaint Paints[] = {
 static_assert(UE_ARRAY_COUNT(Paints) <= 32);
 
 const FName NameNew(TEXT("PaintNew")), NameMiddling(TEXT("PaintMiddling")), NameOld(TEXT("PaintOld")), NameLoaded(TEXT("PaintLoaded"));       // on the car, for whoever paints it over
+const FName NameAhead(TEXT("PlateFront"));       // the piece itself
 
 // The next of a row of dice that never throws the same twice in a row, from 0 to 1.
 float Dice(int32 Car, double Step, double From) { return float(FMath::Frac(From + double(Car) * Step)); }
@@ -159,7 +160,7 @@ FPalmCarPaint::FSkin FPalmCarPaint::SkinOf(const APalmVehicle& V)
     }
     Skin.Age = V.ActorHasTag(NameNew) ? EAge::New : V.ActorHasTag(NameOld) ? EAge::Old : V.ActorHasTag(NameMiddling) ? EAge::Middling : EAge::Factory;
     Skin.bLoaded = V.ActorHasTag(NameLoaded);
-    Skin.bPlateAhead = V.Extras.ContainsByPredicate([](const UStaticMeshComponent* Each) { return Each && Each->GetFName() == TEXT("PlateFront"); });
+    Skin.bPlateAhead = V.Extras.ContainsByPredicate([](const UStaticMeshComponent* Each) { return Each && Each->GetFName() == NameAhead; });
     return Skin;
 }
 

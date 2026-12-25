@@ -595,7 +595,7 @@ void NearestLane(const UWorld* World, double Now)
 }
 
 // Is that part of the city there already? The road itself tells it.
-bool IsThere(const UWorld* World, const FVector& A, const FVector& B, float Floor)
+bool RoadIsThere(const UWorld* World, const FVector& A, const FVector& B, float Floor)
 {
     int32 Has = 0;
     FHitResult Hit;

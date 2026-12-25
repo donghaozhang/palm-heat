@@ -37,6 +37,7 @@ private:
         float GroundZ = 0.f, FloorZ = 0.f;              // under the lamp, and where the streak lies
         FLinearColor Tint = FLinearColor::Black;
         float Strength = 0.f, Share = 0.f, GlowShown = -1.f;
+        int32 Blocked = 0;                              // so many looks in a row found something between a car's lamp and its image; two: it is gone
         bool bUsed = false, bWanted = false, bVisible = false;
         FVector PlaceShown = FVector::ZeroVector;
         FVector2D SizeShown = FVector2D::ZeroVector;
@@ -49,6 +50,7 @@ private:
     void TakeCars(UWorld& World, const FVector& Camera);
     void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead);
     void CheckOne(UWorld& World, const FVector& Camera, const AActor* His);
+    void CheckCar(UWorld& World, const FVector& Camera, FStreak& S);
     static FVector Mirror(const FStreak& S, const FVector& Camera, double& Away);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -59,7 +61,7 @@ private:
     struct FNear { double Away = 0.; TWeakObjectPtr<ULocalLightComponent> Lamp; };
     TArray<FNear> Found;            // of the round through the street's lamps that goes on
     TSet<TWeakObjectPtr<ULocalLightComponent>> Useless;     // no street under them: lit rooms, the tops of towers
-    int32 LampAt = 0, CheckAt = 0;
+    int32 LampAt = 0, CheckAt = 0, CarAt = 0;
     float Time = 0.f;
     bool bPrepared = false, bShown = false, bSaid = false, bSpare = false, bLong = false;
 };

@@ -4,6 +4,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GulfCharacter.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmMotion.h"
+#include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmGait, Log, All);
 
@@ -13,6 +15,18 @@ TAutoConsoleVariable<int32> CVarGait(TEXT("palm.Gait"), 1,
     TEXT("1 = the player's weight goes into the ground: his feet stop at what is in his way, he leans into a start and back out of a stop, and a shoe that bears weight stays where it is. 0 = none of it, as before."));
 TAutoConsoleVariable<int32> CVarBlocked(TEXT("palm.Gait.Blocked"), 1,
     TEXT("1 = who walks, runs or pushes against a wall, a car or a person stops his feet at once and puts a hand to it. 0 = only who sprints into it, everybody else runs on the spot, as before."));
+TAutoConsoleVariable<int32> CVarStop(TEXT("palm.Gait.Stop"), 1,
+    TEXT("1 = he comes to a halt within two or three steps after a jog or a sprint. 0 = he runs out over four or five metres, as before."));
+TAutoConsoleVariable<int32> CVarWeight(TEXT("palm.Gait.Weight"), 1,
+    TEXT("1 = his body leans the way his pace changes: back with the knees giving way when he brakes, forward when he sets off, into a bend. 0 = only what the clips have."));
+TAutoConsoleVariable<int32> CVarPlant(TEXT("palm.Gait.Plant"), 1,
+    TEXT("1 = a shoe that has come down stays where it is, ball and heading, until it lifts, and the hip goes down for the leg that cannot reach. 0 = as the clips and the older layers have it."));
+
+constexpr float StopJogFrom = .56f, StopJogTo = 1.02f, StopJogPace = 1.10f;              // seconds of the clip: from just before the shoe that brakes comes down
+constexpr float StopSprintFrom = .92f, StopSprintTo = 1.36f, StopSprintPace = 1.14f;
+
+std::atomic<float> GToldBack{0.f}, GToldFore{0.f}, GToldKept{0.f}, GToldGave{0.f};
+void More(std::atomic<float>& Most, float Value) { if (Value > Most.load(std::memory_order_relaxed)) Most.store(Value, std::memory_order_relaxed); }
 
 constexpr float MeasureDown = 1.3f;             // cm over its lowest: so far a ball still bears weight
 constexpr float MeasureFalls = 40.f;            // cm/s up or down: faster, and it does not yet, or no more
@@ -54,8 +68,9 @@ void Say(FMeasured& M)
         if (S.Steps > 0) Text += FString::Printf(TEXT(" %s %d steps slide %.1f most %.1f |"), MeasuredNames[I], S.Steps, S.Sum / S.Steps, S.Most);
     }
     if (Steps > 0 || M.Blocks > 0)
-        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT%s blocked %d times %.1f s, feet went on for %.2f s in all, %.2f s at most (cm a shoe moves over the ground while it bears weight) on=%d blocked=%d"),
-            *Text, M.Blocks, M.HeldAll, M.MarchAll, M.StoppedMost, CVarGait.GetValueOnGameThread(), CVarBlocked.GetValueOnGameThread());
+        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT%s blocked %d times %.1f s, feet went on for %.2f s in all, %.2f s at most (cm a shoe moves over the ground while it bears weight) lean back %.0f fore %.0f deg, kept %.0f gave %.0f cm, on=%d blocked=%d stop=%d weight=%d plant=%d"),
+            *Text, M.Blocks, M.HeldAll, M.MarchAll, M.StoppedMost, GToldBack.exchange(0.f), GToldFore.exchange(0.f), GToldKept.exchange(0.f), GToldGave.exchange(0.f),
+            CVarGait.GetValueOnGameThread(), CVarBlocked.GetValueOnGameThread(), CVarStop.GetValueOnGameThread(), CVarWeight.GetValueOnGameThread(), CVarPlant.GetValueOnGameThread());
     for (FMeasuredSums& S : M.Sums) S = FMeasuredSums();
     M.HeldAll = M.MarchAll = M.StoppedMost = M.Since = 0.f;
     M.Blocks = 0;
@@ -63,6 +78,37 @@ void Say(FMeasured& M)
 }
 
 bool PalmGait::Blocked() { return CVarGait.GetValueOnGameThread() != 0 && CVarBlocked.GetValueOnGameThread() != 0; }
+bool PalmGait::Stop() { return CVarGait.GetValueOnGameThread() != 0 && CVarStop.GetValueOnGameThread() != 0; }
+bool PalmGait::Weight() { return CVarGait.GetValueOnGameThread() != 0 && CVarWeight.GetValueOnGameThread() != 0; }
+bool PalmGait::Plant() { return CVarGait.GetValueOnGameThread() != 0 && CVarPlant.GetValueOnGameThread() != 0; }
+
+void PalmGait::Window(const FPalmLead& Clip, float& From, float& To)
+{
+    From = Clip.From;
+    To = Clip.To;
+    static const FName Jog(TEXT("JogStop")), Sprint(TEXT("SprintStop"));
+    const bool bJog = Clip.Slot == Jog;
+    if ((!bJog && Clip.Slot != Sprint) || !Stop()) return;
+    const float Least = bJog ? StopJogFrom : StopSprintFrom, Most = bJog ? StopJogTo : StopSprintTo;
+    if (From >= Least || Clip.End <= Most) return;        // another table, with later entries of its own
+    From = Least;
+    To = Most;
+}
+
+float PalmGait::Pace(const FPalmLead& Clip)
+{
+    static const FName Jog(TEXT("JogStop")), Sprint(TEXT("SprintStop"));
+    if ((Clip.Slot != Jog && Clip.Slot != Sprint) || !Stop()) return 1.f;
+    return Clip.Slot == Jog ? StopJogPace : StopSprintPace;
+}
+
+void PalmGait::Told(float Back, float Fore, float Kept, float Gave)
+{
+    More(GToldBack, Back);
+    More(GToldFore, Fore);
+    More(GToldKept, Kept);
+    More(GToldGave, Gave);
+}
 
 void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
 {

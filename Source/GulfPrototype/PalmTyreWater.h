@@ -40,7 +40,7 @@ struct FPalmTyreWater
         float Lamp = 0.f;                       // see FBit
     };
 
-    static constexpr int32 Most = 768;
+    static constexpr int32 Most = 640;
     TArray<FBit> Bits;
     FRandomStream Rng{ 505 };
     int32 Next = 0, Alive = 0, Thrown = 0;

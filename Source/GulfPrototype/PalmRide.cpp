@@ -15,7 +15,7 @@
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -25,9 +25,11 @@ FAutoConsoleVariableRef CVarBumps(TEXT("palm.Ride.Bumps"), GBumps,
     TEXT("1 = near by one sees that a street is not quite even; 0 = flat as a table."), ECVF_Default);
 FAutoConsoleVariableRef CVarThuds(TEXT("palm.Ride.Thuds"), GThuds,
     TEXT("1 = one hears the wheels of a near car meet a kerb, and the car come down after a jump; 0 = neither, as before. Counts only while palm.Ride is 1."), ECVF_Default);
+FAutoConsoleVariableRef CVarIdle(TEXT("palm.Ride.Idle"), GIdle,
+    TEXT("1 = a near car that stands with its engine running shakes a little; 0 = it stands like a picture, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 
 // Metres are counted as the lens sees them: a long lens brings a car nearer.
-constexpr float NearBy = 3200.f, FarOff = 11000.f;
+constexpr float NearBy = 3200.f, FarOff = 11000.f, Closest = 1200.f;
 constexpr float Strays = 16.f, Turns = 12.f;            // the body never gets further from the box of the car than this, in cm and degrees
 const TCHAR* Corner[4] = { TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR") };
 
@@ -56,14 +58,20 @@ const FEye& Look(const UWorld* World)
     return Eye;
 }
 
-uint8 LevelOf(const APalmVehicle& Car, bool bDriven)
+float AwayOf(const APalmVehicle& Car)
 {
-    if (bDriven) return 0;
     const FEye& Eye = Look(Car.GetWorld());
-    if (!Eye.bLooks) return 2;
-    const double Away = FVector::Dist(Eye.At, Car.GetActorLocation()) * Eye.Wide;
-    return Away < NearBy ? 0 : Away < FarOff ? 1 : 2;
+    return Eye.bLooks ? float(FVector::Dist(Eye.At, Car.GetActorLocation()) * Eye.Wide) : MAX_flt;
 }
+
+/** The picture is taken from inside the car, or from its bonnet. */
+bool FromInside(const AActor& Car, const FVector& Size)
+{
+    const FVector In = Car.GetActorTransform().InverseTransformPosition(Look(Car.GetWorld()).At);
+    return FMath::Abs(In.X) < Size.X * .5 + 60. && FMath::Abs(In.Y) < Size.Y * .5;
+}
+
+uint8 LevelOf(float Away, bool bDriven) { return bDriven || Away < NearBy ? 0 : Away < FarOff ? 1 : 2; }
 
 /** No street is even: long waves that lift a corner by half a centimetre, the same ones every time one comes along. */
 float Uneven(const FVector& At)
@@ -161,6 +169,7 @@ struct FPalmRideState
     float Hush = 0.f, Shake = 0.f, Idle = 0.f, Stood = 0.f;
     float Steer = 0.f;                      // how far the front wheels are drawn turned, radians
     float Air = 0.f, Fell = 0.f;            // how long no wheel has touched the ground, and how fast it fell
+    float Shiver = .18f, ShiverHz = 8.2f;   // degrees to either side, while the engine runs and the car stands
     PalmRide::FGears Gears;
     double Asked = -1.;                     // when he wanted to get out of it
     uint8 Level = 2, Blind = 0;
@@ -195,7 +204,9 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
     const EBuild Build = V.Road.TopSpeed >= 3400.f && !bPolice ? EBuild::Sports : V.Road.MassKg > 4500.f ? EBuild::Heavy : bPolice ? EBuild::Police : EBuild::Plain;
     S.Tune = FPalmRideTune::Of(Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
     S.bSports = Build == EBuild::Sports;
-    S.Level = PalmRide::LevelOf(V, V.Driver != nullptr);
+    if (S.bSports) { S.Shiver = .3f; S.ShiverHz = 6.2f; }
+    else if (V.Road.MassKg > 2000.f) { S.Shiver = .22f; S.ShiverHz = 6.9f; }
+    S.Level = PalmRide::LevelOf(PalmRide::AwayOf(V), V.Driver != nullptr);
     S.Blind = uint8(V.GetUniqueID() & 3);
     S.Steer = V.Road.SteerAngle;
 
@@ -361,11 +372,17 @@ void FPalmRide::Body(APalmVehicle& V, float Dt)
     FPalmRideState* S = V.Ride.Get();
     if (!S || !S->bLaid) return;
     const PalmRide::FClock Clock;
-    S->Level = PalmRide::LevelOf(V, V.Driver != nullptr);
+    const float Away = PalmRide::AwayOf(V);
+    S->Level = PalmRide::LevelOf(Away, V.Driver != nullptr);
     S->Idle += Dt;
 
+    // Close by one sees that an engine runs: a row of cars at a red light is no photograph. Not from inside the car, for there it is the whole picture that would tremble.
+    float Shakes = 0.f;
+    if (PalmRide::GIdle != 0 && Away < PalmRide::Closest && (V.Driver ? !V.IsBoarding() && !PalmRide::FromInside(V, V.Dimensions) : !V.Route.IsEmpty() || V.bResponding))
+        Shakes = S->Shiver * (1.f - FMath::Clamp(float(S->Speed.Size()) / 260.f, 0.f, 1.f));
+
     // Nothing to draw anew for a car that stands still, and far off every fourth frame will do.
-    const bool bStill = !V.Driver && S->Speed.SizeSquared() < 1. && S->Body.IsStill();
+    const bool bStill = !V.Driver && Shakes <= 0.f && S->Speed.SizeSquared() < 1. && S->Body.IsStill();
     S->bDraw = bStill ? !S->bDrawnStill : S->Level < 2 || ((uint32(GFrameCounter) + V.GetUniqueID()) & 3) == 0;
     if (!S->bDraw)
     {
@@ -374,8 +391,16 @@ void FPalmRide::Body(APalmVehicle& V, float Dt)
     }
     S->bDrawnStill = bStill;
 
+    float Nod = S->Body.Nod, Lean = S->Body.Lean;
+    if (Shakes > 0.f)
+    {
+        const float T = float(FMath::Fmod(V.GetWorld()->GetTimeSeconds() * S->ShiverHz + (V.GetUniqueID() & 63) * .37, 1000.)) * UE_TWO_PI;
+        Lean += Shakes * (.7f * FMath::Sin(T) + .3f * FMath::Sin(T * 1.71f)) * (.8f + .2f * FMath::Sin(T * .07f));
+        Nod += Shakes * .35f * FMath::Sin(T * .5f + 2.1f);
+    }
+
     const FTransform Car = V.GetActorTransform();
-    const FQuat Turn = Car.GetRotation().Inverse() * FRotator(S->Body.Nod, V.GetActorRotation().Yaw, S->Body.Lean).Quaternion();
+    const FQuat Turn = Car.GetRotation().Inverse() * FRotator(Nod, V.GetActorRotation().Yaw, Lean).Quaternion();
     const double Z = S->Body.Z - S->Tune.Middle * FMath::Tan(FMath::DegreesToRadians(S->Body.Nod));
     const FVector Place(0., 0., (Z - Car.GetLocation().Z) / FMath::Max(.5, Car.GetRotation().GetUpVector().Z));
     // It turns about the height of the hubs, so that the wheels stay in the middle of their arches.

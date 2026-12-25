@@ -33,6 +33,14 @@ struct FSpring
         }
         return X;
     }
+    /** Nothing draws it any more: it runs out. Rate: 1/s. */
+    float Coast(float Rate, float Dt)
+    {
+        const float E = FMath::Exp(-Rate * Dt);
+        X += V * (1.f - E) / Rate;
+        V *= E;
+        return X;
+    }
 };
 
 inline float Soft(float X, float Most) { return Most > 0.f ? Most * FMath::Tanh(X / Most) : 0.f; }
@@ -89,7 +97,7 @@ struct FGears
 
 struct FRig
 {
-    FSpring Turn, Rush, Along, Back, Look, Punch, Nod, Lean;
+    FSpring Turn, Rush, Along, Back, Bends, Look, Punch, Nod, Lean;
     float Yaw = 0.f;            // of the boom
 
     // What comes out.
@@ -119,10 +127,13 @@ struct FRig
         Turn.X = Off;
         Yaw = FMath::UnwindDegrees(Yaw + Turn.To(0.f, 2.f / Late, Dt) - Off);
 
-        // The bend: the lens turns into it as soon as the front wheels do, so the inside comes into the picture and the car moves over to the outside.
-        const float Bend = (.55f * C.YawRate + .45f * C.SteerRate) * Between(2.5f, 10.f, C.Forward);
+        // The bend: the lens turns into it, so the inside comes into the picture and the car moves over to the outside. Only as far as the bend has
+        // gone on: in a swerve from lane to lane it would swing half as far again as the car does. Out of the bend it is let go at once.
+        const float Asks = (.55f * C.YawRate + .45f * C.SteerRate) * Between(2.5f, 10.f, C.Forward);
+        Bends.To(Asks, 2.6f, Dt);
+        const float Bend = Asks * Bends.X > 0.f ? FMath::Sign(Asks) * FMath::Min(FMath::Abs(Asks), FMath::Abs(Bends.X)) : 0.f;
         const float Nose = FMath::Clamp(FMath::FindDeltaAngleDegrees(Yaw, C.Heading), -30.f, 30.f) * Between(1.f, 6.f, C.Speed);
-        Look.To(Soft(.6f * Nose + Bend * A.LeadTime, A.LeadMost), 8.5f, Dt);
+        Look.To(Soft(.3f * Nose + Bend * A.LeadTime, A.LeadMost), 7.f, Dt);
 
         // Lengthways it hangs on a spring: the car leaps away from it and it runs up when the brakes bite.
         const float Give = A.Give * A.Give;

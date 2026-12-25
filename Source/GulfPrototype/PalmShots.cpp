@@ -33,6 +33,8 @@ TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cu
 TAutoConsoleVariable<int32> CVarWeight(TEXT("palm.Shots.Weight"), 1, TEXT("1 = the film cameras that go along with a car and are none of palm.Shots.Rig have a weight, too: they fall behind, run up and swing out, and go round a wall before it is in the way. 0 = tied to it, as before."));
 TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden, not by his own back either when two talk. 0 = as it was: up to a second, and from the start."));
 
+TAutoConsoleVariable<int32> CVarBeats(TEXT("palm.Shots.Beats"), 1, TEXT("1 = a car that sets off is seen from a wheel or from before its lamps, a car that has been stopped by a blow from before its bonnet; who runs away comes towards the lens, over it and past it, and is not seen from behind twice; and no picture is shorter than 1.4 seconds or goes on without him. 0 = as before."));
+
 TAutoConsoleVariable<int32> CVarLeaves(TEXT("palm.Shots.Leaves"), 1, TEXT("1 = the crane, the drone and the picture of the whole street keep out of the crowns of the palms along the pavement: they take the other side or the middle of the road, go round one, and give way to another picture before the leaves have a quarter of it. 0 = only what is right before the lens counts."));
 
 constexpr double LeafFar = 900.;        // cm: what grows further off than that belongs to the street
@@ -461,6 +463,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
 }
 
 bool PalmShots::IsHeavy() { return CVarWeight.GetValueOnGameThread() != 0; }
+bool PalmShots::Beats() { return CVarBeats.GetValueOnGameThread() != 0; }
 bool PalmShots::Leaves() { return CVarLeaves.GetValueOnGameThread() != 0; }
 
 void PalmShots::FRig::Begin(const FShot& Shot, const FSubject& Him)
@@ -504,8 +507,16 @@ bool PalmShots::FRig::Sees(const FSubject& Him, const UWorld& World, const FColl
 
 const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov)
 {
-    const TCHAR* const Over = Carry(Him, Step, OutAt, OutWay, OutFov);
+    const TCHAR* Over = Carry(Him, Step, OutAt, OutWay, OutFov);
     if (Him.Who.IsValid() && CVarWeight.GetValueOnGameThread() != 0) Knock(Him, Step, OutAt, OutWay, OutFov);
+    // The place he has just left is no picture. Those of two, of the street before him or of a part of his car show more than him.
+    if (Him.Who.IsValid() && Beats() && Its.Car == PalmCarRig::EMove::None && Its.Mix == 0.f && Its.Ahead == 0.f && Its.Kind != EKind::Path && Its.Kind != EKind::Mount && Its.Kind != EKind::Wide)
+    {
+        const FVector To = Him.Heart() - OutAt;
+        const double Deep = To | OutWay.Vector(), Off = FMath::Abs(To | FRotationMatrix(OutWay).GetScaledAxis(EAxis::Y));
+        Lost = Deep < 20. || Off > 1.04 * Deep * FMath::Tan(FMath::DegreesToRadians(double(OutFov) * .5)) ? Lost + Step : 0.;
+        if (Lost > .12) Over = TEXT("left");
+    }
     return Over;
 }
 

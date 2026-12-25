@@ -168,5 +168,7 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;
     if (!FMath::IsNearlyEqual(Light->Intensity, Shines, .004f)) Light->SetIntensity(Shines);
+    // Through a long lens he is far away: then it stands eight metres before him and not at the camera.
+    if (FVector At; Rim && Rim->Where(At)) Eye += (At - Eye).GetSafeNormal() * FMath::Max(0., FVector::Dist(At, Eye) - 800.);
     Light->SetWorldLocation(bCar ? Eye + Looking.RotateVector(FVector(0., -220., 0.)) + FVector(0., 0., 240.) : Eye + Looking.RotateVector(FVector(0., -110., 0.)) + FVector(0., 0., 70.));
 }

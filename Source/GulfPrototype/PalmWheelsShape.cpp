@@ -19,7 +19,7 @@ const FSize Sizes[Styles] =
 };
 
 struct FCoat { FVector3f Colour; float Metal, Rough; };
-const FCoat Rubber = { { .024f, .0235f, .023f }, 0.f, .84f };
+const FCoat Rubber = { { .017f, .0165f, .016f }, 0.f, .84f };
 const FCoat Iron = { { .36f, .35f, .34f }, .95f, .34f };
 const FCoat Shade = { { .012f, .012f, .012f }, 0.f, .9f };
 struct FPaint { FCoat Face, Pocket, Lip, Barrel, Cap, Nut, Caliper; };

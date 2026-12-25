@@ -614,6 +614,13 @@ void UPalmFrontage::Shape()
                     else Lit.Quad(FVector(R - 80., U + 110., Wall), FVector(R + 80., U + 110., Wall), FVector(R + 80., U - 110., Wall), FVector(R - 80., U - 110., Wall), Uv0, Uv1, FPalmModel::Solid);
                     Its.Lamps.Add({Plan.At.TransformPosition(FVector(O, -R, U)), Each.Glow, Each.bDown, float(Plan.At.Rotator().Yaw)});
                 }
+                // What is lit behind the glass of a shop or a door falls on the pavement before it.
+                for (const PalmFrontShapes::FPane& Each : Made.Panes)
+                {
+                    if (!Each.bLit || Each.Sill > 60.f || Each.Veil >= 1.f || !Plan.Is.bStreet) continue;
+                    const double Half = Each.Wide * .5 + 80., From0 = PalmFrontShapes::Depth + 6., Out = From0 + (Each.Room < 2 ? 250. : 360.), Ground = Plan.Is.Ground + 3.4;
+                    Lit.Quad(FVector(Each.At - Half, Ground, From0), FVector(Each.At + Half, Ground, From0), FVector(Each.At + Half, Ground, Out), FVector(Each.At - Half, Ground, Out), FVector2f(0.f, .5f), FVector2f(1.f, 1.f), FPalmModel::Solid);
+                }
                 for (const PalmFrontShapes::FHem& Each : Made.Hems)
                 {
                     const auto End = [&](double Side) { return Plan.At.TransformPosition(FVector(Each.At.Z, Side * Each.Wide * .5 - Each.At.X, Each.At.Y)); };

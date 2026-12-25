@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class ACharacter;
+class UPrimitiveComponent;
 class USkeletalMeshComponent;
 struct FBoneContainer;
 struct FPoseContext;
@@ -39,6 +40,8 @@ private:
 
     FShoe Shoes[2];
     FTransform World = FTransform::Identity;
+    TWeakObjectPtr<const UPrimitiveComponent> Under;                                                      // what he stands on, and where that was
+    FTransform UnderWas = FTransform::Identity;
     FVector Last = FVector::ZeroVector, Place = FVector::ZeroVector, Change = FVector::ZeroVector;        // cm/s, cm, cm/s2
     FVector2D Lean = FVector2D::ZeroVector, LeanRate = FVector2D::ZeroVector;                             // degrees and which way, in the world
     float Step = 0.f, Amount = 0.f, Grip = 0.f, Stood = 0.f, Reach = 0.f, Free = 0.f;

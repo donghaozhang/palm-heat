@@ -36,7 +36,7 @@ struct FPalmRideBody
     float Z = 0.f, Nod = 0.f, Lean = 0.f;                       // cm at the middle between the axles; degrees, nose up and right side down
     float Rise = 0.f, NodRate = 0.f, LeanRate = 0.f;            // the same per second
     float GroundZ = 0.f, GroundNod = 0.f, GroundLean = 0.f;     // the plane the wheels stand on
-    float AimNod = 0.f, AimLean = 0.f;                          // where it would hang if nothing changed any more
+    float AimZ = 0.f, AimNod = 0.f, AimLean = 0.f;              // where it would hang if nothing changed any more
     bool bStands = false;                                       // the wheels are held, and nothing but its own springs moves the nose
 
     void Rest(const FPalmRideTune& Tune, const FPalmRideGround& Ground);

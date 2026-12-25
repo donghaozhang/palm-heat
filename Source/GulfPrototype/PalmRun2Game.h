@@ -35,6 +35,7 @@ struct FPalmRun2GameIn
 
     float MeetKeep = 0.f;           // palm.Gait.Blocked: one hand stays at the wall while he pushes against it,
     int32 MeetKeepSide = 1;         // this one,
+    float MeetKeepLow = 0.f;        // 1: it is lower than his chest, and both hands lie on top of it,
     float MeetOther = 1.f;          // the other one comes up as far as this,
     float MeetAhead = .5f;          // so far the body is there already in the first picture: half of it when he sprints, nothing when he strolls,
     float MeetStay = 0.f;           // and the shoes stay where they came down until he walks off

@@ -1184,9 +1184,12 @@ void PaintCoat(FPalmPicture& On, const FIntRect& Cell, int32 I, int32 Part, int3
         Over(Is, FLinearColor(.1f, .085f, .08f), .6f * In * (1.f - InBefore));
         Over(Is, FLinearColor(1.f, .97f, .9f), .42f * (1.f - In) * InBefore);
         // A groove every four metres, so that it may crack there and nowhere else.
+        // Most of it is full of paint: one straight black line from top to bottom would look like a fault of the picture.
         const float Side = (FMath::Frac(Xc / 400.f + .5f) - .5f) * 400.f;
-        Over(Is, FLinearColor(.12f, .1f, .09f), .8f * FMath::Exp(-Side * Side * 2.4f));
-        Over(Is, FLinearColor(1.f, .97f, .9f), .3f * FMath::Exp(-FMath::Square(Side - 1.15f) * 6.f));
+        const float Open = FMath::Clamp((FPalmBrush::Noise(Yc / 27.f, 7.3f * (FMath::RoundToInt32(Xc / 400.f) & 1), Seed + 16u) - .5f) * 5.f, 0.f, 1.f);
+        Over(Is, Times(Is, .62f), (.3f + .45f * Open) * FMath::Exp(-Side * Side * 1.6f));
+        Over(Is, FLinearColor(.12f, .1f, .09f), .5f * Open * FMath::Exp(-Side * Side * 2.4f));
+        Over(Is, FLinearColor(1.f, .97f, .9f), (.06f + .16f * Open) * FMath::Exp(-FMath::Square(Side - 1.15f) * 6.f));
         for (const FScrape& S : Scrapes)
         {
             if (FMath::Abs(Yc - S.Y) > 10.f || Xc < S.X - 1.f || Xc > S.X + S.Dx + 1.f) continue;

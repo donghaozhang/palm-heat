@@ -7,6 +7,9 @@
 class ULocalLightComponent;
 class UWorld;
 
+/** What a lamp gives at a place, in the renderer's units; a street lamp some 1 below it. */
+float PalmLampGives(const ULocalLightComponent& Light, const FVector& At);
+
 // The map's lamps are drawn without shadows, all 800 of them with shadows would be far too slow. So at night, when they are most of the light there is, people
 // and cars stood on the street like paper on glass. The few lamps that light the place the camera looks at get the short shadow that the renderer finds in the
 // picture itself, a step long, where a shoe or a tyre meets the ground. No shadow map is made for it: a lamp whose shadows have a resolution of 0 has none.

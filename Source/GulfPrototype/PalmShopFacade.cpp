@@ -8,15 +8,36 @@ using V = FVector;
 
 namespace
 {
-// How a quarter builds: posts, panels, trimmings, window frames, what the wall below the window is laid with, and its two colours for cloth and tin.
-struct FQuarterStyle { I Post, Panel, Trim, Frame; int32 Riser; double Tile; I Cloth[4]; int32 Cloths; };
-const FQuarterStyle Styles[Quarters] = {
-    {I::Lacquer, I::Forest, I::Gold, I::Wine, PalmShopArt::Bricks, 42., {I::Jade, I::Forest, I::Jade, I::Forest}, 2},
-    {I::Coal, I::Violet, I::Chrome, I::Coal, PalmShopArt::Checker, 48., {I::Navy, I::Violet, I::Navy, I::Violet}, 2},
-    {I::Forest, I::Cream, I::Brass, I::Forest, PalmShopArt::Planks, 60., {I::Cream, I::Forest, I::Cream, I::Forest}, 2},
-    {I::White, I::Navy, I::Brass, I::White, PalmShopArt::Subway, 48., {I::White, I::Blue, I::White, I::Blue}, 2},
-    {I::Teal, I::Coral, I::Yellow, I::Aqua, PalmShopArt::Terrazzo, 60., {I::Coral, I::Yellow, I::Aqua, I::White}, 4},
-    {I::Slate, I::Brick, I::Steel, I::Coal, PalmShopArt::Bricks, 42., {I::Steel, I::Ash, I::Steel, I::Slate}, 4}};
+// Painted walls, see PalmShopArt::Worn: boards that stand, boards that lie, small tiles, plaster.
+enum EWall : int32 { RedBoards, DarkBoards, CoalTiles, VioletTiles, GreenBoards, CreamPlaster, WhiteBoards, NavyBoards, TealBoards, CoralPlaster, Concrete, BrickPlaster };
+// How a quarter builds: posts, panels, trimmings, window frames, what posts and panels are made of, what the wall below the window is laid with, and its colours for cloth
+// and tin. The first coat of each is what the quarter is known by; with one coat for all of them a street looked like one long shop.
+struct FQuarterStyle { I Post, Panel, Trim, Frame; EWall Posts, Panels; int32 Riser; double Tile; I Cloth[4]; int32 Cloths; };
+const FQuarterStyle Styles[Quarters][Coats] = {
+    {{I::Lacquer, I::Forest, I::Gold, I::Wine, RedBoards, DarkBoards, PalmShopArt::Bricks, 42., {I::Jade, I::Forest, I::Jade, I::Forest}, 2},
+     {I::Forest, I::Lacquer, I::Gold, I::Forest, DarkBoards, RedBoards, PalmShopArt::Bricks, 42., {I::Jade, I::Forest, I::Jade, I::Forest}, 2},
+     {I::Lacquer, I::Cream, I::Gold, I::Lacquer, RedBoards, CreamPlaster, PalmShopArt::Bamboo, 60., {I::Jade, I::Forest, I::Jade, I::Forest}, 2},
+     {I::Teal, I::Lacquer, I::Gold, I::Gold, TealBoards, RedBoards, PalmShopArt::Bricks, 42., {I::Jade, I::Forest, I::Jade, I::Forest}, 2}},
+    {{I::Coal, I::Violet, I::Chrome, I::Coal, CoalTiles, VioletTiles, PalmShopArt::Checker, 48., {I::Navy, I::Violet, I::Navy, I::Violet}, 2},
+     {I::Lacquer, I::Cream, I::Chrome, I::Wine, RedBoards, CreamPlaster, PalmShopArt::Checker, 48., {I::Navy, I::Violet, I::Navy, I::Violet}, 2},
+     {I::Teal, I::Coal, I::Chrome, I::Chrome, TealBoards, CoalTiles, PalmShopArt::Subway, 48., {I::Navy, I::Violet, I::Navy, I::Violet}, 2},
+     {I::Coal, I::Coral, I::Gold, I::Coal, CoalTiles, CoralPlaster, PalmShopArt::Terrazzo, 60., {I::Navy, I::Violet, I::Navy, I::Violet}, 2}},
+    {{I::Forest, I::Cream, I::Brass, I::Forest, GreenBoards, CreamPlaster, PalmShopArt::Planks, 60., {I::Cream, I::Forest, I::Cream, I::Forest}, 2},
+     {I::Lacquer, I::Cream, I::Brass, I::Wine, RedBoards, CreamPlaster, PalmShopArt::Bricks, 42., {I::Cream, I::Lacquer, I::Cream, I::Lacquer}, 2},
+     {I::Teal, I::White, I::Brass, I::White, TealBoards, WhiteBoards, PalmShopArt::Subway, 48., {I::White, I::Teal, I::White, I::Teal}, 2},
+     {I::Cream, I::Coral, I::Brass, I::Cream, CreamPlaster, CoralPlaster, PalmShopArt::Terrazzo, 60., {I::Amber, I::Cream, I::Amber, I::Cream}, 2}},
+    {{I::White, I::Navy, I::Brass, I::White, WhiteBoards, NavyBoards, PalmShopArt::Subway, 48., {I::White, I::Blue, I::White, I::Blue}, 2},
+     {I::Navy, I::White, I::Brass, I::Navy, NavyBoards, WhiteBoards, PalmShopArt::Planks, 60., {I::White, I::Red, I::White, I::Red}, 2},
+     {I::White, I::Teal, I::Brass, I::White, WhiteBoards, TealBoards, PalmShopArt::Subway, 48., {I::White, I::Teal, I::White, I::Teal}, 2},
+     {I::Slate, I::White, I::Brass, I::Lacquer, Concrete, WhiteBoards, PalmShopArt::Bricks, 42., {I::Cream, I::Navy, I::Cream, I::Navy}, 2}},
+    {{I::Teal, I::Coral, I::Yellow, I::Aqua, TealBoards, CoralPlaster, PalmShopArt::Terrazzo, 60., {I::Coral, I::Yellow, I::Aqua, I::White}, 4},
+     {I::Coral, I::Cream, I::Teal, I::White, CoralPlaster, CreamPlaster, PalmShopArt::Planks, 60., {I::Coral, I::White, I::Coral, I::White}, 2},
+     {I::White, I::Teal, I::Yellow, I::Coral, WhiteBoards, TealBoards, PalmShopArt::Terrazzo, 60., {I::Aqua, I::White, I::Aqua, I::White}, 2},
+     {I::Cream, I::Navy, I::Yellow, I::White, CreamPlaster, NavyBoards, PalmShopArt::Subway, 48., {I::Yellow, I::White, I::Yellow, I::White}, 2}},
+    {{I::Slate, I::Brick, I::Steel, I::Coal, Concrete, BrickPlaster, PalmShopArt::Bricks, 42., {I::Steel, I::Ash, I::Steel, I::Slate}, 4},
+     {I::Coal, I::Slate, I::Steel, I::Coal, CoalTiles, Concrete, PalmShopArt::Checker, 48., {I::Steel, I::Ash, I::Steel, I::Slate}, 4},
+     {I::Brick, I::Slate, I::Steel, I::Wine, BrickPlaster, Concrete, PalmShopArt::Bricks, 42., {I::Steel, I::Ash, I::Steel, I::Slate}, 4},
+     {I::Forest, I::Brick, I::Steel, I::Forest, DarkBoards, BrickPlaster, PalmShopArt::Planks, 60., {I::Steel, I::Ash, I::Steel, I::Slate}, 4}}};
 
 double Way(const FShop& Shop) { return Shop.bDoorLeft ? 1. : -1.; }
 
@@ -362,10 +383,10 @@ void Front(FPalmModel& Into, const FShop& Shop)
     FPalmModel& M = Into;
     M.bInside = false;
     const int32 Quarter = (Shop.Quarter % Quarters + Quarters) % Quarters;
-    const FQuarterStyle& S = Styles[Quarter];
+    const FQuarterStyle& S = Styles[Quarter][Shop.bFine ? CoatOf(Shop.Seed) : 0];
     const double Side = Way(Shop), Door = -Side * 200., Floor = Deck(Shop.Trade), From = FMath::Min(-Side * 92., Side * 286.), To = FMath::Max(-Side * 92., Side * 286.), Mid = (From + To) * .5, Wide = (To - From) * .5;
     // Posts at both ends and beside the door, the beam above, and a lid on it.
-    const int32 Posts = Quarter * 2, Panels = Quarter * 2 + 1;
+    const int32 Posts = S.Posts, Panels = S.Panels;
     for (const double R : {-293., 293.}) { M.Clad(V(R, 143., 44.), V(7., 143., 44.), P::Worn, Posts, 100.); M.Box(V(R, 9., 46.), V(8.6, 9., 45.), S.Trim, .8f); M.Box(V(R, 281., 46.), V(8.6, 5., 45.), S.Trim); M.Box(V(R, 150., 88.6), V(3.4, 118., .8), S.Trim, .8f); }
     M.Clad(V(-Side * 97., 143., 44.), V(5., 143., 43.), P::Worn, Posts, 100.);
     M.Clad(V(0., 297., 45.), V(300., 11., 46.), P::Worn, Panels, 100.); M.Quad(V(-300., 286., 91.), V(300., 286., 91.), V(300., 286., 0.), V(-300., 286., 0.), S.Panel, .7f);
@@ -436,11 +457,11 @@ void Front(FPalmModel& Into, const FShop& Shop)
     }
 }
 
-bool Hem(FPalmModel& Into, int32 Quarter, double& Up, double& Long)
+bool Hem(FPalmModel& Into, int32 Quarter, int32 Coat, double& Up, double& Long)
 {
     Into.bInside = false;
     Quarter = (Quarter % Quarters + Quarters) % Quarters;
-    const FQuarterStyle& S = Styles[Quarter];
+    const FQuarterStyle& S = Styles[Quarter][FMath::Clamp(Coat, 0, Coats - 1)];
     // One tongue to every stripe of the cloth above, see Front.
     const auto Sew = [&Into, &S, &Up, &Long, Quarter](int32 Of, double Out, bool bRound, int32 Shift)
     {
@@ -523,10 +544,10 @@ void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed, bool bFine)
     {
         // The windows of the house are painted on its wall, and nobody hangs bills and pipes on glass. A skin of boards or plaster in the colours of the quarter goes over
         // them, with a foot, a ledge and a post at either end. It is thick enough not to flicker with the wall from the far end of the street.
-        const FQuarterStyle& S = Styles[Quarter];
+        const FQuarterStyle& S = Styles[Quarter][CoatOf(Seed)];
         const double Middle = Wide * .5, Broad = Wide * .5 + 3.;
-        M.Clad(V(Middle, 184., 2.), V(Broad, 180., 2.), P::Worn, Quarter * 2 + 1, 100.);
-        for (const double R : {2., Wide - 2.}) M.Clad(V(R, 184., 3.2), V(5., 180., 3.2), P::Worn, Quarter * 2, 100.);
+        M.Clad(V(Middle, 184., 2.), V(Broad, 180., 2.), P::Worn, S.Panels, 100.);
+        for (const double R : {2., Wide - 2.}) M.Clad(V(R, 184., 3.2), V(5., 180., 3.2), P::Worn, S.Posts, 100.);
         M.Box(V(Middle, 13., 3.4), V(Broad, 13., 3.4), S.Post, .8f);
         M.Box(V(Middle, 27.4, 3.), V(Broad, 1.4, 3.), S.Trim, .9f);
         M.Box(V(Middle, 359., 3.6), V(Broad, 4., 3.6), S.Post);

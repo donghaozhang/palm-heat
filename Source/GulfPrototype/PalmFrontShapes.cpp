@@ -1,5 +1,7 @@
 #include "PalmFrontShapes.h"
 
+#include "PalmFrontStains.h"
+
 namespace PalmFrontShapes
 {
 namespace
@@ -158,7 +160,34 @@ void Drape(const FMason& Is, double R0, double R1, double U0, double U1, float V
 }
 
 // Canvas on an iron frame: it hangs through a little, is as thick as cloth is, and has a hem of tongues, one to a stripe.
-void Awning(const FMason& Is, double R0, double R1, double Top, double From, double Reach, double Drop, EPalmSkin Cloth, EPalmInk Iron)
+// Close before what has grown old, a piece of that picture. A: its upper left corner; from there it goes to the right and down along Low. Past: where along the picture it begins,
+// V0 and V1: from which part of its height to which.
+void Soil(FPalmModel& On, const FVector& A, const FVector& Low, double Long, double Tall, EPalmStain Kind, double Past, double V0, double V1)
+{
+    if (Long < 2. || Tall < 2.) return;
+    FVector2f P, Q;
+    PalmFrontStains::Where(Kind, 0, P, Q);
+    const float Y0 = FMath::Lerp(P.Y, Q.Y, float(V0)), Y1 = FMath::Lerp(P.Y, Q.Y, float(V1));
+    for (double R = 0.; R < Long - .5;)
+    {
+        const double F = FMath::Frac((Past + R) / PalmFrontStains::Wide), W = FMath::Max(FMath::Min((1. - F) * PalmFrontStains::Wide, Long - R), .5);
+        const FVector L = A + Right * R, M = L + Right * W;
+        On.Quad(L, M, M + Low * Tall, L + Low * Tall, FVector2f(FMath::Lerp(P.X, Q.X, float(F)), Y0), FVector2f(FMath::Lerp(P.X, Q.X, float(FMath::Min(F + W / PalmFrontStains::Wide, 1.))), Y1), FPalmModel::Solid);
+        R += W;
+    }
+}
+// What ran down from one place. Long: no farther than that.
+void Spill(FPalmModel& On, double At, double Up, double O, double Half, double Long, EPalmStain Kind, int32 Which)
+{
+    const double Tall = PalmFrontStains::High(Kind), Is = FMath::Min(Long, Tall);
+    if (Is < 6.) return;
+    FVector2f P, Q;
+    PalmFrontStains::Where(Kind, Which, P, Q);
+    Q.Y = FMath::Lerp(P.Y, Q.Y, float(Is / Tall));
+    On.Quad(FVector(At - Half, Up, O), FVector(At + Half, Up, O), FVector(At + Half, Up - Is, O), FVector(At - Half, Up - Is, O), P, Q, FPalmModel::Solid);
+}
+
+void Awning(const FMason& Is, FPalmModel& Dirt, double R0, double R1, double Top, double From, double Reach, double Drop, EPalmSkin Cloth, EPalmInk Iron)
 {
     constexpr int32 Steps = 3;
     FVector2D At[Steps + 1];
@@ -170,6 +199,8 @@ void Awning(const FMason& Is, double R0, double R1, double Top, double From, dou
         const double Long = Way.Size();
         Is.Face(FVector(R0, At[K].Y, At[K].X), Right, Low, R1 - R0, Long, Cloth, 0., Laid);
         Is.Face(FVector(R1, At[K].Y - 1.2, At[K].X), -Right, Low, R1 - R0, Long, Cloth, 0., Laid);
+        const double Tall = PalmFrontStains::High(EPalmStain::Runs);
+        Soil(Dirt, FVector(R0, At[K].Y, At[K].X) + FVector(0., Low.Z, -Low.Y) * .6, Low, R1 - R0, Long, EPalmStain::Runs, FMath::Abs(R0) * 1.7, Laid / Tall, (Laid + Long) / Tall);
         Laid += Long;
     }
     const double Edge = At[Steps].X, Up = At[Steps].Y;
@@ -228,7 +259,7 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
             const double R = O + 7.;
             Is.M.Pipe(FVector(At, Low + 16., R), FVector(At, Top - 3., R), 4.4, Look.Iron, .92f, 8);
             Is.M.Pipe(FVector(At, Low + 7., R + 12.), FVector(At, Low + 17., R), 4.4, Look.Iron, .85f, 8);
-            for (double U = Low + 58.; U < Top - 20.; U += 118.) { Is.Bar(At - 7.5, At + 7.5, U, U + 3.5, O, O + 3., EPalmInk::Slate, .6); Is.M.Pipe(FVector(At, U - .6, R), FVector(At, U + 4., R), 5.4, EPalmInk::Slate, .8f, 8); }
+            for (double U = Low + 58.; U < Top - 20.; U += 118.) { Spill(Made.Dirt, At + (int32(At) & 1 ? 8. : -8.), U, O + .6, 9., 26. + FMath::Frac(At * .37 + U * .013) * 40., EPalmStain::Rust, int32(At + U)); Is.Bar(At - 7.5, At + 7.5, U, U + 3.5, O, O + 3., EPalmInk::Slate, .6); Is.M.Pipe(FVector(At, U - .6, R), FVector(At, U + 4., R), 5.4, EPalmInk::Slate, .8f, 8); }
             break;
         }
         case Meters:
@@ -236,6 +267,7 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
             {
                 const double R = At - 18. + K * 36.;
                 Is.Case(R, Low + 142., O, O + 13., 15., 20., EPalmPlate::Meter, EPalmInk::Steel);
+                Spill(Made.Dirt, R + 3., Low + 122., O + .6, 15., 44. + K * 22., EPalmStain::Rust, int32(At) + K);
                 Is.M.Pipe(FVector(R, Low + 162., O + 6.), FVector(R, Low + 196. + K * 9., O + 6.), 1.7, EPalmInk::Steel, .9f, 6);
                 Is.M.Pipe(FVector(R, Low + 196. + K * 9., O + 6.), FVector(At + 34., Low + 196. + K * 9., O + 6.), 1.7, EPalmInk::Steel, .95f, 6);
                 Is.M.Pipe(FVector(At + 34. - K * 5., Low + 196. + K * 9., O + 6.), FVector(At + 34. - K * 5., Top - 4., O + 6.), 1.7, EPalmInk::Steel, .9f, 6);
@@ -243,6 +275,7 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
             break;
         case Breaker:
             Is.Case(At, Low + 122., O, O + 17., 20., 30., EPalmPlate::Breaker, EPalmInk::Slate);
+            Spill(Made.Dirt, At + 4., Low + 92., O + .6, 20., 62., EPalmStain::Rust, int32(At));
             Is.M.Pipe(FVector(At - 9., Low, O + 8.), FVector(At - 9., Low + 93., O + 8.), 2.4, EPalmInk::Steel, .85f, 6);
             Is.M.Pipe(FVector(At + 8., Low + 151., O + 8.), FVector(At + 8., Top - 4., O + 8.), 1.7, EPalmInk::Steel, .9f, 6);
             break;
@@ -259,7 +292,8 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
             const double U = FMath::Min(Low + 248., Top - 26.);
             Is.Bar(At - 33., At + 33., U - 21., U + 21., O, O + 34., EPalmInk::Bone, 2.);
             Is.Face(FVector(At - 29., U + 17., O + 34.3), Right, Down, 58., 34., EPalmSkin::Louvre, 0., 0.);
-            for (const double R : {At - 26., At + 26.}) Is.M.Pipe(FVector(R, U - 44., O + 1.), FVector(R, U - 21., O + 30.), 1.5, EPalmInk::Slate, .8f, 5);
+            for (const double R : {At - 26., At + 26.}) { Is.M.Pipe(FVector(R, U - 44., O + 1.), FVector(R, U - 21., O + 30.), 1.5, EPalmInk::Slate, .8f, 5); Spill(Made.Dirt, R, U - 43., O + .6, 11., 74., EPalmStain::Rust, int32(R)); }
+            Spill(Made.Dirt, At + 4., U - 20., O + .6, 30., 84., EPalmStain::Drip, int32(At));
             Is.M.Pipe(FVector(At + 28., U - 21., O + 5.), FVector(At + 28., Low + 26., O + 3.), 1.1, EPalmInk::Bone, .8f, 5);
             break;
         }
@@ -353,6 +387,7 @@ void Storey(const FWall& Wall, FMade& Made)
         bAfterDoor = bDoor;
         bAfterTaken = bTaken;
     }
+    const TArray<FBare> Whole = Bares;          // before anything hangs there
     // One band over the whole, but not over what is another's.
     if (Wall.bStreet)
         for (int32 I = 0; I <= Opens.Num(); ++I)
@@ -459,7 +494,7 @@ void Storey(const FWall& Wall, FMade& Made)
                     {
                         // Below the sign, and well above every head.
                         const double Head = Y1 + Trim + 1.;
-                        Awning(Far, X0 - 8., X1 + 8., FMath::Min(Head + 6., U - 24.), Front, 104., 34., Look.Cloth, EPalmInk::Slate);
+                        Awning(Far, Made.Dirt, X0 - 8., X1 + 8., FMath::Min(Head + 6., U - 24.), Front, 104., 34., Look.Cloth, EPalmInk::Slate);
                         Made.Hems.Add({FVector(Mid, FMath::Min(Head + 6., U - 24.) - 52., Front + 104.), Wide + 16.});
                         ++Made.Awnings;
                     }
@@ -597,6 +632,53 @@ void Storey(const FWall& Wall, FMade& Made)
             else if (W > 12.) Far.Slab(Mid - W, Mid + W, Low + 268., Top - Cornice - 12., Front - 1., Front + 2., Look.Wall == EPalmSkin::Pink ? EPalmSkin::PinkFlutes : EPalmSkin::Flutes, 1.);
         }
         Furnish(Near, Made, Each, Front, Low, Wall.bStreet ? Top - Cornice - 6. : FMath::Min(Top, 372.), Look, Wall.bStreet, Wall.Path, Dice);
+    }
+
+    // And what fifty years by the sea have made of it. The dice are others, so that all else stays where it is.
+    FRandomStream Luck(int32((Wall.Seed * 2654435761u) >> 1));
+    for (int32 K = 0; K < 3; ++K) Luck.FRand();
+    const bool bKept = Luck.FRand() < .28f;     // somebody paints this one every spring
+    const double Plane = Wall.bStreet ? Front + .5 : 1.2, Hem = Top - Cornice - 6., Past = Luck.FRandRange(0.f, 400.f), Drop = PalmFrontStains::High(EPalmStain::Runs), Thrown = PalmFrontStains::High(EPalmStain::Splash);
+    const auto Hung = [&](double A, double B, double To)
+    {
+        const double Tall = FMath::Min(Drop, Hem - To);
+        // No rain gets there under a slab.
+        if (Wall.bStreet && Wall.Eave <= 0. && !bKept) Soil(Made.Dirt, FVector(A, Hem, Plane), Down, B - A, Tall, EPalmStain::Runs, Past + A - Wall.Left, 0., Tall / Drop);
+    };
+    const auto Splashed = [&](double A, double B, double To)
+    {
+        // First on the wall, then on the base that stands before it.
+        constexpr double Base = 22.5;
+        const double Tall = FMath::Min(Thrown, To - Low);
+        if (!Wall.bStreet || Tall < Base) return;
+        Soil(Made.Dirt, FVector(A, Low + Tall, Plane), Down, B - A, Tall - Base, EPalmStain::Splash, Past + A - Wall.Left, 1. - Tall / Thrown, 1. - Base / Thrown);
+        Soil(Made.Dirt, FVector(A, Low + Base, Front + Proud + .5), Down, B - A, Base, EPalmStain::Splash, Past + A - Wall.Left, 1. - Base / Thrown, 1.);
+        // No broom gets into the corner.
+        Soil(Made.Dirt, FVector(A, Low + 1.2, Front + Proud), Out, B - A, Thrown * .8, EPalmStain::Splash, Past + A - Wall.Left + 170., 1., 0.);
+    };
+    for (const FBare& Each : Whole)
+    {
+        if (Each.B - Each.A < 12.) continue;
+        Hung(Each.A, Each.B, Low + 24.);
+        Splashed(Each.A, Each.B, 1.e4);
+        if (!Wall.bStreet || bKept || Each.B - Each.A < 120. || Luck.FRand() > .55f) continue;
+        const bool bCrack = Luck.FRand() < .55f;
+        const double Half = bCrack ? 58. : 72., Tall = Half * 1.25, Up = bCrack ? Low + Luck.FRandRange(120.f, 250.f) : Hem - Luck.FRandRange(10.f, 40.f);
+        FVector2f P, Q;
+        PalmFrontStains::Where(bCrack ? EPalmStain::Crack : EPalmStain::Damp, Luck.RandRange(0, 1), P, Q);
+        if (Luck.FRand() < .5f) Swap(P.X, Q.X);
+        const double At = Luck.FRandRange(float(Each.A + Half), float(Each.B - Half));
+        Made.Dirt.Quad(FVector(At - Half, Up, Plane + .1), FVector(At + Half, Up, Plane + .1), FVector(At + Half, Up - Tall, Plane + .1), FVector(At - Half, Up - Tall, Plane + .1), P, Q, FPalmModel::Solid);
+    }
+    for (const FOpen& Open : Opens)
+    {
+        if (Open.Is.Kind == EHole::Taken) continue;
+        Hung(Open.X0 - Trim, Open.X1 + Trim, Open.Y1 + Trim);
+        if (Open.Is.Kind == EHole::Door) continue;
+        Splashed(Open.X0 - Trim, Open.X1 + Trim, Open.Y0 - 9.);
+        // Below either end of the sill.
+        for (const double R : {Open.X0 - Trim + 2., Open.X1 + Trim - 2.})
+            if (Luck.FRand() < (bKept ? .3f : .85f)) Spill(Made.Dirt, R, Open.Y0 - 9., Plane + .1, Luck.FRandRange(13.f, 19.f), FMath::Min(Luck.FRandRange(48.f, 84.f), Open.Y0 - 9. - Low - 24.), EPalmStain::Drip, Luck.RandRange(0, 3));
     }
 }
 

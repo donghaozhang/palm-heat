@@ -615,7 +615,7 @@ void UPalmNightWindows::Buzz(double Now, float Show)
         }
         const double Beat = Now - Sign.From;
         const bool bOver = Beat > .75;
-        const float Part = bOver ? 1.f : FMath::Fmod(Beat * 7.3, 1.) < .45 ? .18f : 1.f;
+        const float Part = bOver ? 1.f : FMath::Fmod(Beat * 7.3, 1.) < .45 ? .45f : 1.f;
         const FLinearColor Want(Sign.Own.R * Part, Sign.Own.G * Part, Sign.Own.B * Part, Sign.Own.A);
         if (Want.R != Sign.Wrote) Paint->SetVectorParameterValue(TintName, Want);
         Sign.Wrote = Want.R;

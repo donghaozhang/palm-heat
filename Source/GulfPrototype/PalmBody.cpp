@@ -127,13 +127,13 @@ void FPalmBody::Evaluate(FPoseContext& Output)
         Breath -= FMath::FloorToFloat(Breath);
         FMath::CriticallyDampedSmoothing(Stand, StandBy, bStands ? 1.f : 0.f, 0.f, Dt, bStands ? .45f : .12f);
         FMath::CriticallyDampedSmoothing(Go, GoBy, bGround && !bStands && !bAimed && !bSits ? BodyRise(40.f, 125.f, Speed) : 0.f, 0.f, Dt, .16f);
-        // The weight stays on a leg for some seconds, and is over on the other in less than one.
+        // The weight stays on a leg for some seconds, and is over on the other in about one.
         if ((SideFor -= Dt) <= 0.f)
         {
             SideTo = Chance.FRandRange(.55f, 1.f) * (SideTo > 0.f ? -1.f : 1.f);
-            SideFor = Chance.FRandRange(3.2f, 7.5f);
+            SideFor = Chance.FRandRange(4.5f, 10.f);
         }
-        FMath::CriticallyDampedSmoothing(Side, SideBy, SideTo * Stand, 0.f, Dt, Stand > .5f ? .42f : .2f);
+        FMath::CriticallyDampedSmoothing(Side, SideBy, SideTo * Stand, 0.f, Dt, Stand > .5f ? .55f : .2f);
         FMath::CriticallyDampedSmoothing(Bend, BendBy, bBends ? 1.f : 0.f, 0.f, Dt, bBends ? .034f : bGround ? .07f : .045f);
         if (bBends) ThrowFor = .17f;
         else ThrowFor = FMath::Max(0.f, ThrowFor - Dt);
@@ -172,8 +172,10 @@ void FPalmBody::Evaluate(FPoseContext& Output)
     const double Air = Much * In * FMath::Lerp(2.7, 4.8, double(Puff)) * (bAimed ? .4 : bPosed ? .6 : 1.);
     const double Lift = Much * In * FMath::Lerp(3.6, 6.4, double(Puff)) * (bHolds ? 0. : bPosed ? .3 : 1.);        // two hands on a gun, or on a wheel, are not to come apart
 
-    // The weight.
-    const double Over = Side * Stand * Much * (bPosed ? .25 : 1.), Roll = BodyRoll * Over;
+    // The weight. Some clips shift it themselves, by more than a hand: both at once and he staggers, so this is for those who would stand like a post.
+    const double ClipSide = FMath::Abs(HipWas.GetLocation().X - (AnkleWas[0].GetLocation().X + AnkleWas[1].GetLocation().X) * .5) / K;
+    Own = FMath::Max(Own * FMath::Exp(-Dt / 14.f), Stand > .9f ? float(ClipSide) : 0.f);
+    const double Over = Side * Stand * Much * (bPosed ? .25 : 1.) * (1. - FMath::SmoothStep(2.4, 5., double(Own))), Roll = BodyRoll * Over;
     const double Down = Bend * BodySquat * Whole + Drop * Whole;
 
     // The legs in front of each other, and the shoulders the other way.

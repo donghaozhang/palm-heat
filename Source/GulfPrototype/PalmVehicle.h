@@ -102,6 +102,7 @@ private:
     friend class UPalmFare;
     friend class UPalmDrivers;
     friend class UPalmCarSignals; friend struct FPalmCarPaint; friend class UPalmCabs;
+    friend class UPalmWheels;
     friend struct FPalmPoliceCrew;
     FVector HullExtentOld = FVector(210,85,55);
     bool bHullFitted = false;

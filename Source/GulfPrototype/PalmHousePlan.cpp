@@ -50,6 +50,11 @@ struct FDresser
         for (const FOrder::FKeep& K : Order.Keeps) if (K.Wall == Wall && R0 < K.R1 && R1 > K.R0 && Low < K.Up) return true;
         return false;
     }
+    bool Afar(int32 Wall, double R) const
+    {
+        for (const FOrder::FKeep& K : Order.Afar) if (K.Wall == Wall && R > K.R0 && R < K.R1) return true;
+        return false;
+    }
     bool InTower(int32 Wall, double R) const
     {
         const FVector D = Shape.Walls[Wall].Spot.At(R, 0., 20.) - Tower.On.Foot;
@@ -387,7 +392,7 @@ struct FDresser
             for (int32 I = 0; I < Is.Panes.Num(); ++I)
             {
                 const FWall::FPane& P = Is.Panes[I];
-                if ((P.U < 380. && !Order.bGround) || Held(W, P.R - 60., P.R + 60., P.U) || (P.U > 380. && InTower(W, P.R - P.Wide * .5 + 8.) && InTower(W, P.R + P.Wide * .5 - 8.))) continue;
+                if ((P.U < 380. && !Order.bGround && !Afar(W, P.R)) || Held(W, P.R - 60., P.R + 60., P.U) || (P.U > 380. && InTower(W, P.R - P.Wide * .5 + 8.) && InTower(W, P.R + P.Wide * .5 - 8.))) continue;
                 Pane(P);
                 if (P.Kind > 1)
                 {

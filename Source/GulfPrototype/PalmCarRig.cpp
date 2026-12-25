@@ -513,7 +513,7 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
                 Cover = bCovers ? Cover | (1u << Point) : Cover & ~(1u << Point);
                 Point = (Point + 1) % Points;
             }
-            Out = FMath::CountBits(uint64(Cover));
+            Out = FMath::CountBits(Cover);
         };
         // Not up into a parasol or an awning, there or in a moment.
         const auto Roof = [&](const FVector& At, float Up)

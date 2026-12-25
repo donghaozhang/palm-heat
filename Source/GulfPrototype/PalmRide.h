@@ -27,7 +27,7 @@ struct FPalmRideStand
  * Near by the tyres that slide leave rubber and smoke, and those that roll over a beach throw up the sand (PalmSkid.h).
  *   palm.Ride 0          the body turns with the car at once and never swings, as before
  *   palm.Ride.Slide 0    the hand brake spins the player's car on the spot, and who brakes to a stop backs up at once, as before
- *   palm.Ride.Bumps 0    streets as flat as a table
+ *   palm.Ride.Bumps 1    streets hardly uneven, as before; 0: as flat as a table
  *   palm.Ride.Thuds 0    a kerb and the landing after a jump make no sound, as before
  *   palm.Ride.Idle 0     a car that waits with its engine running stands like a picture, as before
  *   palm.Ride.Rebound 0  the nose comes to rest after a stop as soon as it does on the road, as before

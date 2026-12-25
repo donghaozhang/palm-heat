@@ -19,8 +19,19 @@ TAutoConsoleVariable<int32> CVarContact(TEXT("palm.LampContact"), 3,
     TEXT("At night so many of the map's lamps, the ones that light what the camera looks at, give people and cars a short shadow where they touch the ground; 0 = none, as before. Followed while playing."), ECVF_Default);
 TAutoConsoleVariable<float> CVarContactLength(TEXT("palm.LampContact.Length"), 60.f, TEXT("How far from its cause such a shadow reaches, in centimetres."), ECVF_Default);
 TAutoConsoleVariable<float> CVarContactDeep(TEXT("palm.LampContact.Deep"), .8f, TEXT("How much of the lamp's light it takes away, 0 to 1."), ECVF_Default);
+TAutoConsoleVariable<float> CVarLanes(TEXT("palm.LaneLamps"), .45f,
+    TEXT("How much of their blue green the strong lamps in the lanes behind the houses lose, 0 to 1, so that walls, gates and ground under them have colours of their own; 0 = none, as before. Followed while playing."), ECVF_Default);
 
 constexpr int32 ContactMost = 6, ContactEach = 64;     // lamps at the most, and lamps looked at in one frame
+
+// As bright as it was, but nearer to white.
+FColor Paler(const FColor& Own, float Share)
+{
+    if (Share <= 0.f) return Own;
+    const FLinearColor Full(Own);
+    const float Bright = Full.GetLuminance();
+    return FMath::Lerp(Full, FLinearColor(Bright, Bright, Bright), Share).ToFColorSRGB();
+}
 }
 
 // What a lamp gives at a place, in the renderer's units and by its rules, but for a picture in the glass.
@@ -85,6 +96,34 @@ void UPalmLampContact::GiveBack(const FHeld& Lamp)
     Light->ContactShadowLengthInWS = Lamp.bOwnInWorld;
     Light->ContactShadowCastingIntensity = Lamp.OwnDeep;
     Light->MarkRenderStateDirty();
+}
+
+// Behind the houses the map has lamps of mercury, six times as strong as any other and with next to no red in them: a white wall, a green gate and the ground all had the one colour. They stay the coldest lamps
+// of the town, but half as deep. They are known by what they are, each is looked at once, and only a change of the switch writes to them again.
+void UPalmLampContact::Pale(const UWorld& World)
+{
+    const float Want = FMath::Clamp(CVarLanes.GetValueOnGameThread(), 0.f, 1.f);
+    if (Want != Paled)
+    {
+        for (const FLane& Lane : Lanes)
+            if (ULocalLightComponent* const Light = Lane.Light.Get(); Light && Light->LightColor == Paler(Lane.Own, Paled)) Light->SetLightFColor(Paler(Lane.Own, Want));
+        Paled = Want;
+    }
+    const int32 Count = FPalmBeachLook::LampCount(&World), Had = Lanes.Num();
+    if (Count == PaledTo) return;
+    if (Count < PaledTo) PaledTo = 0;           // the look was laid on anew
+    for (; PaledTo < Count; ++PaledTo)
+    {
+        FPalmBeachLook::FLampSeen Seen;
+        if (!FPalmBeachLook::LampAt(&World, PaledTo, Seen) || Seen.Own < 100.f) continue;
+        USpotLightComponent* const Light = Cast<USpotLightComponent>(Seen.Light.Get());
+        if (!Light || Lanes.ContainsByPredicate([Light](const FLane& One) { return One.Light == Light; })) continue;
+        const FLinearColor Colour(Light->LightColor);
+        if (FMath::Min(Colour.G, Colour.B) < 2.5f * Colour.R || FMath::Abs(Colour.G - Colour.B) > .3f * Colour.B) continue;
+        Lanes.Add({Seen.Light, Light->LightColor});
+        Light->SetLightFColor(Paler(Light->LightColor, Paled));
+    }
+    if (Lanes.Num() != Had) UE_LOG(LogTemp, Display, TEXT("PALM_LAMPCONTACT lanes=%d of=%d pale=%.2f"), Lanes.Num(), Count, Paled);
 }
 
 // Some 800 lamps are looked at a few in a frame, a round takes a fifth of a second; all of them at once with a cut.
@@ -159,6 +198,7 @@ void UPalmLampContact::Tick(float DeltaTime)
 {
     UWorld* const World = GetWorld();
     if (!World) return;
+    Pale(*World);
     const int32 Asked = FMath::Clamp(CVarContact.GetValueOnGameThread(), 0, ContactMost);
     if (Asked == 0 && Held.IsEmpty() && !bOn) return;
 

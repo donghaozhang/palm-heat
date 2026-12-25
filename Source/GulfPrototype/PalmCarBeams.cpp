@@ -4,11 +4,10 @@
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmVehicle.h"
-#include "Camera/PlayerCameraManager.h"
+#include "PalmViews.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -195,7 +194,7 @@ void UPalmCarBeams::PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Ey
     float Before = 1.f;
     for (int32 K = BeamCars * 2; K < Sheets.Num() && bRear; ++K)
     {
-        const FPalmLitCar* const Its = K != I && Sheets[K].bRear && Sheets[K].Share > 0.f ? Cars.FindByPredicate([&](const FPalmLitCar& Each) { return Each.Car == Sheets[K].Car; }) : nullptr;
+        const FPalmLitCar* const Its = K != I && Sheets[K].bRear && Sheets[K].Eye == Sheet.Eye && Sheets[K].Share > 0.f ? Cars.FindByPredicate([&](const FPalmLitCar& Each) { return Each.Car == Sheets[K].Car; }) : nullptr;
         if (!Its) continue;
         const FVector There = (Its->At[2] + Its->At[3]) * .5 - Eye;
         const double Far = FMath::Max(There.Size(), 1.);
@@ -226,27 +225,43 @@ void UPalmCarBeams::Tick(float DeltaSeconds)
     if (!bBuilt && bOn && PalmMap::Of(World).bCarLamps && Black.Look(World)) Build(*World);
     if (Sheets.Num() == 0 || !IsValid(Holder)) return;
     const float Damp = bOn ? UPalmAir::Damp(World) : 0.f;
-    const APlayerController* const PC = World->GetFirstPlayerController();
-    if (Damp <= .02f || !PC || !PC->PlayerCameraManager) { Hide(bOn ? TEXT("the air is dry") : TEXT("palm.CarBeams 0")); return; }
+    PalmViews::FPicture Seen[2];
+    const int32 Eyes = Damp > .02f ? PalmViews::Of(*World, Seen) : 0;
+    if (Eyes == 0) { Hide(bOn ? TEXT("the air is dry") : TEXT("palm.CarBeams 0")); return; }
 
     const FPalmCityState& City = PalmCity::Now(World);
-    const FVector Eye = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
-    const double Half = FMath::DegreesToRadians(FMath::Clamp(double(PC->PlayerCameraManager->GetFOVAngle()), 5., 140.) * .5);
-    const float Lens = float(FMath::Tan(Half) / FMath::Tan(FMath::DegreesToRadians(25.)));      // less than 1: a long one, all things seem nearer
-    const bool bSpare = City.Late > .2f, bCut = FVector::DistSquared(Eye, EyeWas) > FMath::Square(600.);
-    EyeWas = Eye;
-    if (bCut) for (FSheet& Sheet : Sheets) Sheet.Share = 0.f;       // another picture: whatever hangs there is free at once, and what comes is there from its first frame on
-    UPalmCarLamps::Lit(*World, Eye, GlowsFrom, GlowCars * 3, Cars);
-    Take(TArrayView<FSheet>(Sheets).Left(BeamCars * 2), 2, bSpare ? 1 : BeamCars, [](const FPalmLitCar&) { return true; });
+    const bool bSpare = City.Late > .2f;
+    float Lens[2] = { 1.f, 1.f };           // less than 1: a long one, all things seem nearer
+    bool bCut[2] = { false, false };
+    for (int32 E = 0; E < Eyes; ++E)
+    {
+        FVector& Was = E == 0 ? EyeWas : FilmWas;
+        Lens[E] = float(FMath::Tan(Seen[E].Half) / FMath::Tan(FMath::DegreesToRadians(25.)));
+        bCut[E] = FVector::DistSquared(Seen[E].At, Was) > FMath::Square(600.);
+        Was = Seen[E].At;
+    }
+    for (FSheet& Sheet : Sheets)
+    {
+        if (Sheet.Eye >= Eyes) Sheet.Eye = 0;
+        if (bCut[Sheet.Eye]) Sheet.Share = 0.f;     // another picture: whatever hangs there is free at once, and what comes is there from its first frame on
+    }
+    UPalmCarLamps::Lit(*World, Seen[0].At, GlowsFrom, GlowCars * 3, Cars);
+    // Of two pictures each has its cars, the nearest to either lens first; there are no more sheets than for one.
+    const auto Off = [&Seen](const FPalmLitCar& Car) { return FMath::Min(FVector::DistSquared(Car.At[0], Seen[0].At), FVector::DistSquared(Car.At[0], Seen[1].At)); };
+    if (Eyes > 1) Cars.Sort([&Off](const FPalmLitCar& A, const FPalmLitCar& B) { return Off(A) < Off(B); });
+    Take(TArrayView<FSheet>(Sheets).Left(BeamCars * 2), 2, bSpare ? 1 : BeamCars, [&](const FPalmLitCar& Car) { return Eyes < 2 || Seen[0].Has(Car.At[0]) || Seen[1].Has(Car.At[0]); });
     // The queue beside the camera and what stands behind it would have all of the glows, and the street ahead none.
-    const double Within = FMath::Cos(FMath::Min(Half + .12, 1.5));
     Take(TArrayView<FSheet>(Sheets).RightChop(BeamCars * 2), 1, bSpare ? GlowCars / 2 : GlowCars, [&](const FPalmLitCar& Car)
     {
-        const FVector To = Car.At[0] - Eye;
-        const double Away = To.Size();
-        return Away * Lens > ((To | Car.Ahead) > 0. ? RearNone : GlowNone) && (To | Ahead) > Away * Within;
+        for (int32 E = 0; E < Eyes; ++E)
+        {
+            const FVector To = Car.At[0] - Seen[E].At;
+            const double Away = To.Size();
+            if (Away * Lens[E] > ((To | Car.Ahead) > 0. ? RearNone : GlowNone) && (To | Seen[E].Ahead) > Away * FMath::Cos(FMath::Min(Seen[E].Half + .12, 1.5))) return true;
+        }
+        return false;
     });
-    for (int32 K = 0; K < (bCut ? BeamCars * 2 : 1); ++K) Look(*World);
+    for (int32 K = 0; K < (bCut[0] || bCut[1] ? BeamCars * 2 : 1); ++K) Look(*World);
     if (bNew && FMath::Abs(City.Rain - DropsShown) > .1f)
     {
         DropsShown = City.Rain;
@@ -259,11 +274,14 @@ void UPalmCarBeams::Tick(float DeltaSeconds)
     {
         FSheet& Sheet = Sheets[I];
         const FPalmLitCar* const Car = Sheet.Car.IsValid() ? Cars.FindByPredicate([&](const FPalmLitCar& Each) { return Each.Car == Sheet.Car; }) : nullptr;
-        Sheet.Share = !Car ? 0.f : bCut ? (Sheet.bWanted ? 1.f : 0.f) : FMath::FInterpConstantTo(Sheet.Share, Sheet.bWanted ? 1.f : 0.f, DeltaSeconds, 3.f);
-        Sheet.Reach = bCut ? Sheet.Free : FMath::FInterpTo(Sheet.Reach, Sheet.Free, DeltaSeconds, 12.f);
+        // A sheet faces one lens. It is turned to the picture that has the car; if both have it, or neither, it stays as it is.
+        if (const bool bHis = Car && Seen[0].Has(Car->At[0]); Eyes > 1 && Car && bHis != Seen[1].Has(Car->At[0])) Sheet.Eye = bHis ? 0 : 1;
+        const int32 E = Sheet.Eye;
+        Sheet.Share = !Car ? 0.f : bCut[E] ? (Sheet.bWanted ? 1.f : 0.f) : FMath::FInterpConstantTo(Sheet.Share, Sheet.bWanted ? 1.f : 0.f, DeltaSeconds, 3.f);
+        Sheet.Reach = bCut[E] ? Sheet.Free : FMath::FInterpTo(Sheet.Reach, Sheet.Free, DeltaSeconds, 12.f);
         if (Sheet.Share <= 0.f) { Parts[I]->SetVisibility(false); if (!Sheet.bWanted) Sheet.Car.Reset(); continue; }
-        if (I < BeamCars * 2) PlaceBeam(I, *Car, Eye, Power * FMath::Lerp(.12f, 1.f, Dark));
-        else PlaceGlow(I, *Car, Eye, Power, Dark, Lens);
+        if (I < BeamCars * 2) PlaceBeam(I, *Car, Seen[E].At, Power * FMath::Lerp(.12f, 1.f, Dark));
+        else PlaceGlow(I, *Car, Seen[E].At, Power, Dark, Lens[E]);
         Now += Parts[I]->IsVisible() ? 1 : 0;
     }
     if (Now == 0 || bShown) return;
@@ -273,7 +291,7 @@ void UPalmCarBeams::Tick(float DeltaSeconds)
 
 FString UPalmCarBeams::Status() const
 {
-    int32 Now[2] = {};
-    for (int32 I = 0; I < Parts.Num(); ++I) if (Parts[I] && Parts[I]->IsVisible()) ++Now[I < BeamCars * 2 ? 0 : 1];
-    return FString::Printf(TEXT("beams=%d glows=%d cars=%d damp=%.2f dark=%.2f skin=%s"), Now[0], Now[1], Cars.Num(), UPalmAir::Damp(GetWorld()), PalmCity::Dark(GetWorld()), bNew ? TEXT("new") : TEXT("old"));
+    int32 Now[2] = {}, Film = 0;
+    for (int32 I = 0; I < Parts.Num(); ++I) if (Parts[I] && Parts[I]->IsVisible()) { ++Now[I < BeamCars * 2 ? 0 : 1]; Film += Sheets[I].Eye; }
+    return FString::Printf(TEXT("beams=%d glows=%d film=%d cars=%d damp=%.2f dark=%.2f skin=%s"), Now[0], Now[1], Film, Cars.Num(), UPalmAir::Damp(GetWorld()), PalmCity::Dark(GetWorld()), bNew ? TEXT("new") : TEXT("old"));
 }

@@ -195,6 +195,13 @@ void KitBadge(FShape& Into, const FKitFrame& F, float Wide, float High, float Do
         const float X = 2.f * U - 1.f, Half = KitShieldWide(V);
         return F.Point(X * Half * Wide * .5f, Dome * (1.f - X * X * X * X) * FMath::Pow(FMath::Max(4.f * V * (1.f - V), 0.f), .35f), (.5f - V) * High);
     }, [&](float U, float V) { return KitAt(KitShield, .5f + (U - .5f) * KitShieldWide(V), V); });
+    // Its edge, along the top, down the right and up the left: a plate and not a sticker.
+    KitSheet(Into, 34, 1, Metal, F.Point(0.f, -.2f, 0.f), [&](float U, float V)
+    {
+        const float T = U - FMath::FloorToFloat(U), Low = T < .18f ? 0.f : T < .59f ? (T - .18f) / .41f : (1.f - T) / .41f;
+        const float X = T < .18f ? FMath::Lerp(-.88f, .88f, T / .18f) : KitShieldWide(Low) * (T < .59f ? 1.f : -1.f);
+        return F.Point(X * Wide * .5f, -(.35f + .45f * Low) * V, (.5f - Low) * High);
+    }, [](float, float) { return KitPlain(KitGold); });
 }
 
 /** A row of numbers all round, read between them. */
@@ -233,11 +240,16 @@ int32 PalmKitShape::RowOf(const FString& Figure)
     return INDEX_NONE;
 }
 
+float PalmKitShape::CapEdge(int32 Row)
+{
+    return KitRows[Row].Who[0] == TEXT('F') ? 173.f : 173.7f;           // above the brows, and a little lower behind
+}
+
 void PalmKitShape::Cap(int32 Row, FShape& Into)
 {
     const FKitRow& Who = KitRows[Row];
     const FVector3f Head = KitVector(Who.Head, .1f);
-    const float Foot = Who.Who[0] == TEXT('F') ? 173.f : 173.7f;           // the lower edge in the middle: above the brows, and a little lower behind
+    const float Foot = CapEdge(Row);
     const FVector3f Heart(0.f, Head.Z, Foot + 3.f);
     const auto Ring = [&](float Turn, float Scale, float Grow, float High, float Lift)
     {
@@ -245,16 +257,17 @@ void PalmKitShape::Cap(int32 Row, FShape& Into)
         return FVector3f((Head.X * Scale + Grow) * FMath::Cos(A), Head.Z + (Head.Y * Scale + Grow) * Ahead, Foot + High + Lift * Ahead);
     };
     KitSheet(Into, 32, 1, Leather, Heart, [&](float U, float V) { return Ring(U, 1.f, .25f + .2f * V, 3.6f * V, 1.2f); }, [](float, float) { return KitPlain(KitBlack); });
-    // The crown: out over the band, up to its edge, and in over the wire. Higher in front.
+    // The crown: out over the band, up to its edge, and in over the wire. Higher in front, where it stands nearly straight, for the badge to lie on.
+    const auto Over = [](float Turn, float Grow) { return .5f + (Grow - .5f) * (Grow > .5f ? 1.f - .8f * FMath::Pow(FMath::Max(FMath::Sin(Turn * KitTurn), 0.f), 6.f) : 1.f); };
     static const float Crown[8][4] = { { 1.f, .5f, 3.5f, 1.2f }, { 1.f, 1.7f, 4.7f, 1.3f }, { 1.f, 2.8f, 6.0f, 1.5f }, { 1.f, 3.25f, 7.0f, 1.8f }, { 1.f, 2.95f, 7.7f, 2.f }, { .80f, 2.3f, 8.5f, 1.8f }, { .45f, 1.3f, 9.1f, 1.f }, { 0.f, 0.f, 9.3f, .2f } };
     KitSheet(Into, 40, 7, Cloth, Heart, [&](float U, float V)
     {
         const float X = FMath::Clamp(V * 7.f, 0.f, 6.9999f), F = X - int32(X);
         const float *A = Crown[int32(X)], *B = Crown[int32(X) + 1];
         const float Eight = 1.f + .014f * FMath::Cos(U * 8.f * KitTurn) * (V > .3f ? 1.f : V / .3f);        // eight stitched panels
-        return Ring(U, FMath::Lerp(A[0], B[0], F) * Eight, FMath::Lerp(A[1], B[1], F), FMath::Lerp(A[2], B[2], F) + .16f * FMath::Cos(U * 3.f * KitTurn + 1.f) * V, FMath::Lerp(A[3], B[3], F));
+        return Ring(U, FMath::Lerp(A[0], B[0], F) * Eight, Over(U, FMath::Lerp(A[1], B[1], F)), FMath::Lerp(A[2], B[2], F) + .16f * FMath::Cos(U * 3.f * KitTurn + 1.f) * V, FMath::Lerp(A[3], B[3], F));
     }, [](float, float) { return KitPlain(KitNavy); });
-    KitSheet(Into, 40, 6, Cloth, Heart, [&](float U, float V) { const float A = V * KitTurn; return Ring(U, 1.f, 3.25f + .2f * FMath::Cos(A), 7.05f + .2f * FMath::Sin(A), 1.8f); }, [](float, float) { return KitPlain(KitBlack); });     // piping
+    KitSheet(Into, 40, 6, Cloth, Heart, [&](float U, float V) { const float A = V * KitTurn; return Ring(U, 1.f, Over(U, 3.25f) + .2f * FMath::Cos(A), 7.05f + .2f * FMath::Sin(A), 1.8f); }, [](float, float) { return KitPlain(KitBlack); });     // piping
     // The peak, from temple to temple, bending down.
     for (int32 Under = 0; Under < 2; ++Under)
         KitSheet(Into, 18, 4, Leather, FVector3f(0.f, Head.Z + 6.f, Under ? Foot + 40.f : Foot - 40.f), [&](float U, float V)
@@ -270,7 +283,7 @@ void PalmKitShape::Cap(int32 Row, FShape& Into)
         const FVector3f At = Ring((90.f + 69.f * Side) / 360.f, 1.f, .7f, 1.f, 1.2f);
         KitBox(Into, FKitFrame(At, At - Heart, FVector3f(0.f, 0.f, 1.f)), FVector3f(0.f, .15f, 0.f), FVector3f(.55f, .35f, .55f), .3f, Metal, KitGold);
     }
-    KitBadge(Into, FKitFrame(FVector3f(0.f, Head.Z + Head.Y + 3.05f, Foot + 7.1f), FVector3f(0.f, 1.f, .1f), FVector3f(0.f, 0.f, 1.f)), 4.3f, 5.2f, .5f);
+    KitBadge(Into, FKitFrame(FVector3f(0.f, Head.Z + Head.Y + 1.45f, Foot + 7.f), FVector3f(0.f, 1.f, -.07f), FVector3f(0.f, 0.f, 1.f)), 4.3f, 5.f, .5f);      // before the piping, or that cuts through the word
 }
 
 void PalmKitShape::Helmet(int32 Row, FShape& Into)

@@ -162,7 +162,7 @@ private:
         TWeakObjectPtr<APalmPed> Ped;           // alone, or he leads others
         int32 Which = INDEX_NONE, From = 0;
         uint8 Step = 0;                         // to the kerb in two legs, waits, goes over, on along the pavement
-        double Since = 0., Until = 0., NextTurn = 0., GoesAt = 0., Waits = 3., Halted = 0., Moved = 0.;
+        double Since = 0., Until = 0., NextTurn = 0., GoesAt = 0., Waits = 3., Halted = 0., Moved = 0., Sure = 0.;        // Sure: he has made up his mind to be past the next lane, until then
         float Side = -1.f, Speed = 150.f;
         bool bBack = false, bHurries = false;
     };

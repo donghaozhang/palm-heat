@@ -612,10 +612,10 @@ void FPalmChase::LayWay(FUnit& U, double Now)
         double On2 = 0.;
         Streets.Where(Back, Him.At, On2, Off);
         const double Far2 = Streets.Route(U.Lane, U.At, Back, On2, true, Other);
-        // The other side of the street, if one of them has this one already.
+        // The other side of the street, if one of them has this one already and it is not a drive round the block to get there.
         bool bTaken = false;
         for (const FUnit& W : Units) bTaken |= &W != &U && W.bHere && W.Part == U.Part && W.Out == Lane && W.Gap < U.Gap;
-        if (Far2 >= 0. && (Far < 0. || bTaken || (Far2 < Far - 500. && U.Out != Lane))) { Far = Far2; Way = Other; Lane = Back; On = On2; }
+        if (Far2 >= 0. && (Far < 0. || (bTaken && Far2 < Far + 4500.) || (Far2 < Far - 500. && U.Out != Lane))) { Far = Far2; Way = Other; Lane = Back; On = On2; }
     }
     if (Far < 0.) { U.Line.P.Reset(); return; }
     U.Out = Lane;
@@ -719,6 +719,9 @@ void FPalmChase::Places(const FUnit& U, double Now, TArray<FPlace>& Out) const
         if (One.Lane >= 0) Out.Add(One);
     }
 
+    // Round one who is on foot there are enough of them soon. The others are kept for when he gets into a car: they come out of the side streets then.
+    if (!Him.bDrives && !Him.bLost && Heeled >= Heels(Him.Level) + (U.bHeavy ? 1 : 0)) return;
+
     // From behind, along the road he came by; and if he hardly moves, from the other side as well.
     const bool bStands = !bDrives || Fast < 500.;
     if (Heeled < Heels(Him.Level) + (U.bHeavy ? 1 : 0) || bStands)
@@ -743,7 +746,13 @@ void FPalmChase::Places(const FUnit& U, double Now, TArray<FPlace>& Out) const
         // Not all of them in a row behind him while he is still getting in: with enough of them there one comes from before him, and the others wait until he
         // drives and it is clear which way. Round one who is on foot they come from either side in turn.
         const bool bOther = bStands && (bDrives ? Heeled >= Heels(Him.Level) && !U.bHeavy : (Heeled & 1) != 0);
-        if (bOther && bDrives && Heeled > Heels(Him.Level)) return;
+        if (bOther && bDrives)
+        {
+            bool bAhead = Heeled > Heels(Him.Level);
+            for (const FUnit& W : Units)
+                if (&W != &U && W.bHere) { const FVector2D Off = W.At - Him.At; const double Before = Off | Him.Way; bAhead |= Before > 1500. && Before < 18000. && FMath::Abs(Him.Way ^ Off) < 2000.; }
+            if (bAhead) return;
+        }
         if (!bOther) for (const double Back : { 7200., 8200., 9300., 10500., 11800., 13000., 6400. }) From(Back);
         if (bStands)
             for (int32 I = 0; I < Streets.Lanes.Num(); ++I)

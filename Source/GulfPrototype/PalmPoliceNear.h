@@ -42,6 +42,7 @@ struct FPalmPoliceNear
 
     // Round a car that does not move (PalmPoliceRound.cpp); palm.Police.Round 0: it waits behind it.
     static void Wish(const APalmVehicle& V, float Pace);                        // each frame: how fast it would go if nothing stood there
+    static float Wished(const APalmVehicle& V);
     static void HeldBy(const APalmVehicle& V, const APalmVehicle* By);          // and what does
     static bool Round(APalmVehicle& V, float& Want);                            // last of all. True: it steers and paces the car now
     static bool MayBack();

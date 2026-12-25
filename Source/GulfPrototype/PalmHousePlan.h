@@ -18,7 +18,8 @@ struct FPalmHouseWall
 
     FPalmHouseModel::FSpot Spot;        // its left end on the ground
     double Wide = 0., High = 0.;
-    double From = 0., To = 0.;          // between these it goes all the way up; the rest is a lower wing
+    double From = 0., To = 0.;          // the longest part of it that goes all the way up; the rest is a lower wing or a gap
+    TArray<FVector2D> Runs;             // all such parts
     TArray<FPane> Panes;
     TArray<FRow> Rows;
     TArray<FLedge> Ledges;

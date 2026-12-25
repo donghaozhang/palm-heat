@@ -1041,9 +1041,13 @@ bool UPalmCrashFx::Flank(FSlide& S, float Dt)
             Last = I;
             S.Rubs.Add(Met[I].ImpactPoint);
         }
+    // Side by side with another car that is as fast nothing rubs.
+    const APalmVehicle* const Other = Cast<APalmVehicle>(Met[First].GetActor());
+    const FVector Slip = Other ? Along - FVector::VectorPlaneProject(Other->GetActorForwardVector() * Other->GetSignedSpeed(), S.Normal) : Along;
+    if (Slip.SizeSquared() < FMath::Square(150.)) { S.Rubs.Reset(); return false; }
     ++S.Frames;
     S.Away = float(Least);
-    S.Along = Along;
+    S.Along = Slip;
     S.Local = S.Model->GetComponentTransform().InverseTransformPosition(Met[First].ImpactPoint);
     // It leans over to what it rubs on: there is no daylight between them, or nobody would believe the sparks.
     if (FHurt* const H = Folds() ? Of(Car, S.Model.Get(), Metal.Size) : nullptr; H && (H->Deep <= .1f || FMath::Abs(H->PressWay.Y) > .8))
@@ -1051,8 +1055,8 @@ bool UPalmCrashFx::Flank(FSlide& S, float Dt)
         H->PressWay = FVector(0., Side, 0.); H->PressAt = Here;
         H->Deep = FMath::Clamp(float(Least), .2f, 14.f);
     }
-    Dents->Rub(*Car, Side > 0. ? 3 : 2, float(Place(Last)) - 16.f, float(Place(First)) + 16.f, float(Along.Size()));
-    if (!Cast<APalmVehicle>(Met[First].GetActor()) && FVector::DistSquared(S.Marked, Met[First].ImpactPoint) > FMath::Square(52.))
+    Dents->Rub(*Car, Side > 0. ? 3 : 2, float(Place(Last)) - 16.f, float(Place(First)) + 16.f, float(Slip.Size()));
+    if (!Other && FVector::DistSquared(S.Marked, Met[First].ImpactPoint) > FMath::Square(52.))
     {
         S.Marked = Met[First].ImpactPoint;
         // What stops a car is not always where one sees the wall: the mark goes on what is drawn.

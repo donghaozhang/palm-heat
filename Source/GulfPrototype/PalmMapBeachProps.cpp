@@ -452,7 +452,7 @@ int32 FPalmBeachProps::Each(UWorld* World, int32 Known, TFunctionRef<void(UStati
     Self->FindPieces();
     if (Self->Pieces.Num() != Known)
         for (const UPalmBeachPropsKeeper::FPiece& Piece : Self->Pieces)
-            if (UStaticMeshComponent* Part = Piece.Part.Get()) Do(*Part, GFuRows[Piece.Row]);
+            if (UStaticMeshComponent* Part = FuCounts(Piece.Row) ? Piece.Part.Get() : nullptr) Do(*Part, GFuRows[Piece.Row]);
     return Self->Pieces.Num();
 }
 
@@ -573,7 +573,8 @@ void UPalmBeachPropsKeeper::Fold()
             for (TObjectIterator<UPalmBeachPropsKeeper> It; It; ++It) if (It->Pieces.Num()) It->Fold();
         }));
     }
-    const ECollisionEnabled::Type To = CVarFuFold.GetValueOnGameThread() != 0 ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics;
+    ECollisionEnabled::Type From = ECollisionEnabled::QueryAndPhysics, To = ECollisionEnabled::NoCollision;
+    if (CVarFuFold.GetValueOnGameThread() == 0) Swap(From, To);
     TArray<const UBodySetup*, TInlineAllocator<4>> Turned;
     int32 Parts = 0;
     for (const FPiece& Piece : Pieces)
@@ -586,7 +587,7 @@ void UPalmBeachPropsKeeper::Fold()
         for (FKConvexElem& Each : Setup->AggGeom.ConvexElems)
         {
             const FVector Its = Each.CalcAABB(FTransform::Identity, FVector::OneVector).GetSize();
-            if (Its.X < 2.5 * Seen.X || Its.Y < 2.5 * Seen.Y || Each.GetCollisionEnabled() == To) continue;
+            if (Its.X < 2.5 * Seen.X || Its.Y < 2.5 * Seen.Y || Each.GetCollisionEnabled() != From) continue;
             Each.SetCollisionEnabled(To);
             Turned.AddUnique(Setup);
         }
@@ -627,7 +628,7 @@ void UPalmBeachPropsKeeper::OnTop(const UStaticMeshComponent* Carrier, TArray<US
     for (const FPiece& Piece : Pieces)
     {
         UStaticMeshComponent* Part = Piece.Part.Get();
-        if (!FuStands(Part) || Part == Carrier) continue;
+        if (!FuCounts(Piece.Row) || !FuStands(Part) || Part == Carrier) continue;
         if (FVector::DistSquared2D(Part->Bounds.Origin, Middle) > FMath::Square(Reach)) continue;
 
         const bool bRides = GFuRows[Piece.Row].bRides;
@@ -818,7 +819,7 @@ int32 UPalmBeachPropsKeeper::GiveWay(const FHitResult& Hit, const FVector& Veloc
                 for (const FPiece& Piece : Pieces)
                 {
                     UStaticMeshComponent* Other = Piece.Part.Get();
-                    if (!Other || Other == Part || GFuRows[Piece.Row].bRides || !FuStands(Other) || Other->GetCollisionEnabled() == ECollisionEnabled::NoCollision || !L2LiesOn(Part, Other)) continue;
+                    if (!Other || Other == Part || !FuCounts(Piece.Row) || GFuRows[Piece.Row].bRides || !FuStands(Other) || Other->GetCollisionEnabled() == ECollisionEnabled::NoCollision || !L2LiesOn(Part, Other)) continue;
                     Under = Other;
                     UnderRow = &GFuRows[Piece.Row];
                     break;

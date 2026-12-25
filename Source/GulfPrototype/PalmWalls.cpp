@@ -1661,10 +1661,12 @@ void UPalmWalls::Plan(FWall& Wall)
 {
     const FVector At = Wall.At.GetLocation();
     Wall.On.Seed = int32((uint32(FMath::RoundToInt32(At.X * .05)) * 73856093u ^ uint32(FMath::RoundToInt32(At.Y * .05)) * 19349663u ^ uint32(FMath::RoundToInt32(Wall.At.Rotator().Yaw)) * 83492791u) & 0x3fffffffu);
-    // What others have screwed to it and no ray has met.
+    // What others have screwed to it and no ray has met. There are thousands in the town: only those near this wall are turned its way.
     Wall.On.Front.Reset();
+    const FBox Round = FBox(FVector(Wall.Plane, -Wall.On.Long, -1.e5), FVector(Wall.Plane + 41., 0., Wall.On.High)).TransformBy(Wall.At).ExpandBy(1.);
     if (!Wall.bOpen) for (const FBox& Each : FPalmWallBusy::In(GetWorld()))
     {
+        if (!Round.Intersect(Each)) continue;
         const FBox Its = Each.InverseTransformBy(Wall.At);
         const FPalmWallBox Box{float(-Its.Max.Y), float(Its.Min.Z), float(-Its.Min.Y), float(Its.Max.Z)};
         if (Its.Max.X > Wall.Plane + 1. && Its.Min.X < Wall.Plane + 40. && Box.R1 > 0.f && Box.R0 < Wall.On.Long && Box.U0 < Wall.On.High) Wall.On.Front.Add(Box);

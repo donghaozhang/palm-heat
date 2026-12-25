@@ -10,6 +10,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -409,7 +410,9 @@ float UPalmStreetStrings::Finer(const APlayerCameraManager& Camera) const
 {
     static const IConsoleVariable* const Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
     const UGameViewportClient* const Window = GetWorld()->GetGameViewport();
-    const int32 Across = Window && Window->Viewport ? Window->Viewport->GetSizeXY().X : 0;
+    const ULocalPlayer* const Man = Camera.GetOwningPlayerController() ? Camera.GetOwningPlayerController()->GetLocalPlayer() : nullptr;
+    const double Share = Man && Man->Size.X > 0. ? Man->Size.X : 1.;           // the part of the window that is his: with palm.Twin 1 two cameras share it
+    const int32 Across = Window && Window->Viewport ? FMath::RoundToInt32(Window->Viewport->GetSizeXY().X * Share) : 0;
     const float Dots = PalmQuality::Drives() || Across <= 0 ? 960.f : Across * (Percent && Percent->GetFloat() > 0.f ? Percent->GetFloat() / 100.f : 1.f);
     const float Half = FMath::DegreesToRadians(FMath::Clamp(Camera.GetCameraCacheView().FOV, 3.f, 150.f) * .5f);
     return 2.f * FMath::Log2(Dots * .5f / FMath::Tan(Half) / 1030.f);

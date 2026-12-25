@@ -537,7 +537,34 @@ void UPalmOursWardrobe::Dress(FWalker& W)
             const FString Jacket = Pick(GBook.SuitFrom);
             if (!Jacket.IsEmpty()) Hex = Jacket;
         }
-        if (Hex.IsEmpty()) continue;
+        if (Hex.IsEmpty())
+        {
+            // A shirt whose print is left to it. Several figures came with the same one, so each of them has it in his own colours, and his twins in others, for nobody meets
+            // his own shirt at the next table.
+            const FString Mine = Figure + TEXT(".") + Each.Role;
+            const TArray<FString>* const Own = Colours->Roles.Find(Mine);
+            FLinearColor Its;
+            if (!Own || Own->Num() || !PalmWeave::IsOn() || !Each.Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TintName), Its)) continue;
+            int32 Rank = W.Twin * 4;
+            for (const TPair<FString, TArray<FString>>& One : Colours->Roles)
+                if (One.Value.IsEmpty() && One.Key.EndsWith(TEXT(".") + Each.Role) && One.Key < Mine) ++Rank;
+            static const FLinearColor Ways[] = { FLinearColor::White, FLinearColor(1.30f, 1.40f, 2.10f), FLinearColor(.45f, .92f, 2.40f), FLinearColor(1.32f, 1.06f, .42f),
+                FLinearColor(.55f, 1.28f, .95f), FLinearColor(1.15f, .55f, 1.45f) };
+            const int32 Which = Rank % int32(UE_ARRAY_COUNT(Ways));
+            if (Which == 0) continue;
+            UMaterialInterface* const Before = Outfit->OverrideMaterials.IsValidIndex(Each.Slot) ? Outfit->OverrideMaterials[Each.Slot].Get() : nullptr;
+            UMaterialInstanceDynamic* const Other = UMaterialInstanceDynamic::Create(Each.Material, Outfit);
+            if (!Other) continue;
+            Other->SetVectorParameterValue(TintName, Its * Ways[Which]);
+            Outfit->SetMaterial(Each.Slot, Other);
+            FPiece& Piece = W.Pieces.AddDefaulted_GetRef();
+            Piece.Slot = Each.Slot;
+            Piece.Was = Before;
+            Piece.Ours = Other;
+            Piece.Role = Each.Role;
+            Piece.Hex = FString::Printf(TEXT("print%d"), Which);
+            continue;
+        }
         FLinearColor Old;
         if (!Each.Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TintName), Old)) { ++NoTint; continue; }
         UMaterialInterface* Was = Outfit->OverrideMaterials.IsValidIndex(Each.Slot) ? Outfit->OverrideMaterials[Each.Slot].Get() : nullptr;

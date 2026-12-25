@@ -251,7 +251,7 @@ bool IsSeen(const UPrimitiveComponent& Part)
     return Part.IsA<UMeshComponent>() && Part.IsVisible() && (!Of || !Of->IsHidden());
 }
 
-bool Stands(const TWeakObjectPtr<UPrimitiveComponent>& Part) { return Part.IsValid() && Part->IsVisible(); }
+bool Stands(const TWeakObjectPtr<UPrimitiveComponent>& Part) { return Part.IsValid() && IsSeen(*Part); }
 
 FAutoConsoleCommandWithWorld CmdWallsCheck(TEXT("palm.Walls.Check"), TEXT("Counts the bills and graffiti that lie more than two deep, touch a window or a door, reach past the end of their wall or hang in the air."),
     FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) { if (UPalmWalls* const Walls = World ? World->GetSubsystem<UPalmWalls>() : nullptr) Walls->Check(); }));
@@ -476,7 +476,7 @@ void UPalmWalls::Renew(FWall& Wall)
     Wall.On = Wall.As;
     Wall.At.SetLocation(Wall.Stood);
     Wall.Of = Wall.House;
-    Wall.Is = Wall.House.IsValid() && Wall.House->IsVisible() && Wall.Tries++ < 40 ? FWall::Fresh : FWall::Bare;
+    Wall.Is = Stands(Wall.House) && Wall.Tries++ < 40 ? FWall::Fresh : FWall::Bare;
     Wall.Asked = INDEX_NONE;
     Wall.bBlind = false;
     Wall.Free = Wall.Shut = Wall.Air = 0;
@@ -529,7 +529,7 @@ void UPalmWalls::FindHouses()
         UStaticMeshComponent* const House = *It;
         if (House->GetWorld() != GetWorld() || !House->GetStaticMesh() || House->IsA<UInstancedStaticMeshComponent>() || !House->IsRegistered()) continue;
         const TArray<FSide>* const Sides = All.Find(House->GetStaticMesh()->GetFName());
-        if (!Sides && bAlley && IsSlab(House->GetStaticMesh()->GetBoundingBox()) && House->IsVisible()) Pieces.Add(House);
+        if (!Sides && bAlley && IsSlab(House->GetStaticMesh()->GetBoundingBox()) && IsSeen(*House)) Pieces.Add(House);
         if (!Sides || !House->IsVisible()) continue;
         ++Houses;
         const FTransform& Its = House->GetComponentTransform();
@@ -1196,10 +1196,11 @@ void UPalmWalls::Report()
     TArray<FStreet> Streets;
     FIntVector Faults = FIntVector::ZeroValue;
     FStreet Sum;
-    int32 Tris = 0, Fresh = 0, Blind = 0;
+    int32 Tris = 0, Fresh = 0, Blind = 0, Alley = 0;
     for (const FWall& Wall : Walls)
     {
         if (Wall.Is == FWall::Fresh) { ++Fresh; continue; }
+        Alley += Wall.bAlley && Wall.Is == FWall::Hung ? 1 : 0;
         Blind += Wall.bBlind ? 1 : 0;
         const FVector At = Wall.At.GetLocation(), Out = Wall.At.GetUnitAxis(EAxis::X);
         const bool bX = FMath::Abs(Out.X) > .7;
@@ -1223,8 +1224,8 @@ void UPalmWalls::Report()
         const FStreet& S = Streets[I];
         if (S.Walls) UE_LOG(LogTemp, Display, TEXT("PALM_WALLS street=%s walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d taken_cells=%d bare=%d"), *S.Name.ToString(), S.Walls, S.Metres, S.Bills, S.Paints, S.Rest, S.Skipped, S.Shut, S.Bare);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
-        Sum.Walls, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
+        Sum.Walls, Alley, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
 }
 
 void UPalmWalls::Check()

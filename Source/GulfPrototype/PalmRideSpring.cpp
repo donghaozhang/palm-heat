@@ -139,9 +139,10 @@ void FPalmRideWheel::See(const FVector2D& Place, float Z)
     At[Last] = Place; Height[Last] = Z;
 }
 
-void FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under)
+float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under)
 {
     Lift = Under;
+    float Leans = 0.f;
     for (int32 I = 0; I < Num; ++I)
     {
         const float Step = Height[I] - Under;
@@ -149,6 +150,11 @@ void FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float 
         const FVector2D To = At[I] - Hub;
         const float Off = float(To | Forward), Beside = float(To ^ Forward);
         if (FMath::Abs(Off) >= Radius || FMath::Abs(Beside) > .3f * Radius) continue;           // a tyre is about that broad: shoved off a kerb sideways it comes down
+        Leans = FMath::Max(Leans, Step);
         Lift = FMath::Max(Lift, Height[I] + FMath::Sqrt(Radius * Radius - Off * Off) - Radius);
     }
+    // At speed it may be over an edge before it has seen it.
+    const float Jumped = bKnown ? FMath::Abs(Under - Was) : 0.f, Met = Edge >= 1.f ? 0.f : FMath::Max(Leans, Jumped > 7.f ? Jumped : 0.f);
+    Edge = Leans; Was = Under; bKnown = true;
+    return Met;
 }

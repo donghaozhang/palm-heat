@@ -88,7 +88,8 @@ constexpr FHourKey FineKeys[] = {
     {TEXT("MorningGold"), 30.2, 130.f},
     {TEXT("Forenoon"), 31.8, 100.f},
     {TEXT("NoonSun"), 33.2, 100.f},
-    {TEXT("NoonSun"), 38.6, 230.f},
+    {TEXT("NoonSun"), 38.6, 130.f},
+    {TEXT("Afternoon"), 40.6, 100.f},
     {TEXT("Golden"), 41.6, 0.f}};
 constexpr double DayFrom = 17.6, DayTo = 41.6;
 
@@ -558,7 +559,7 @@ static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherStrike(TEXT("palm.Weather
         else UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER strike: not while palm.Weather is 0 or the map shows another look"));
     }));
 static FAutoConsoleCommandWithWorldAndArgs GPalmWeatherLook(TEXT("palm.Weather.Look"),
-    TEXT("palm.Weather.Look <preset> <Key> <value>: one number of a preset the clock goes through (Golden, SunsetGold, LastLight, Embers, BlueAir, MoonNight, LateNight, FirstBlue, FirstSun, MorningGold, Forenoon, NoonSun; with palm.Weather.Hours 0 Afterglow, BlueHour, NightCity, FirstRose, DawnGold, NoonClear), until the game ends. No file is written."),
+    TEXT("palm.Weather.Look <preset> <Key> <value>: one number of a preset the clock goes through (Golden, SunsetGold, LastLight, Embers, BlueAir, MoonNight, LateNight, FirstBlue, FirstSun, MorningGold, Forenoon, NoonSun, Afternoon; with palm.Weather.Hours 0 Afterglow, BlueHour, NightCity, FirstRose, DawnGold, NoonClear), until the game ends. No file is written."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         const bool bDone = World && Args.Num() >= 3 && FPalmBeachLook::SetNumber(*World, Args[0], Args[1], Args[2]);

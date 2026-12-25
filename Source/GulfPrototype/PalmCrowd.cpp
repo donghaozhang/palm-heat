@@ -724,11 +724,24 @@ void StartOnly(UWorld* World, const TArray<TObjectPtr<APalmPed>>& People, float 
         FPalmCrowdPort::NextStop(*Ped);
         R.Residents.Add(S); R.ByPed.Add(Ped, S);
     }
+    static const IConsoleVariable* const Room = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Room"));
+    const bool bLetsGo = Room && Room->GetInt() != 0;
     for (const TSharedPtr<FPalmCrowdState>& S : R.Residents)
     {
         APalmPed* Ped = S->Ped.Get();
         if (!Ped || !S->bHeld || Now < S->NextRoom) continue;
         S->NextRoom = Now + .2;
+        // Between the player and his parked car this rule held a woman up for as long as he stood there. Who has stood beside him for three seconds is free of it, and passes him as everybody does later on.
+        const FVector At = Ped->GetActorLocation();
+        if (FVector::DistSquared2D(At, S->StillRef) > FMath::Square(40.)) { S->StillRef = At; S->StillSince = Now; }
+        else if (bLetsGo && Now - S->StillSince > 3. && KeepDist(R, At, At) < GStartClear + 60.f)
+        {
+            GOrder = FOrder(); GOrder.Kind = EOrder::Release;
+            FPalmCrowdPort::NextStop(*Ped);
+            S->bHeld = false;
+            UE_LOG(LogPalmPeople, Display, TEXT("PALM_PEOPLE start_rule lets %d go at=(%.0f,%.0f) t=%.1f"), S->Preset, At.X, At.Y, Now);
+            continue;
+        }
         GOrder = FOrder(); GOrder.Kind = EOrder::Clear;
         FPalmCrowdPort::NextStop(*Ped);
     }

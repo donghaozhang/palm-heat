@@ -27,4 +27,5 @@ private:
     TArray<FTransform> Stood, Sat;
     TArray<uint8> Limbs;                    // of each bone: 0 the trunk, 1 and 2 the legs, 3 and 4 the arms
     FTransform OnActor, Door, Seat;
+    float Was = -1.f;                       // how far in he was last, below 0 before the first time
 };

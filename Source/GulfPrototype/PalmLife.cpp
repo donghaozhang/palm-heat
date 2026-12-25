@@ -39,6 +39,7 @@ TAutoConsoleVariable<int32> CVarExtra(TEXT("palm.Life.Extra"), 4, TEXT("How many
 TAutoConsoleVariable<int32> CVarStrolls(TEXT("palm.Life.Strolls"), 1, TEXT("1 = who gets up from a table walks along the pavement, up to 44 m, instead of four steps to and fro. 0 = as before."));
 TAutoConsoleVariable<int32> CVarSteps(TEXT("palm.Life.Steps"), 1, TEXT("1 = who sits down steps before the chair first, and does not go through others; the same when he gets up. 0 = he glides onto it from beside it, as before."));
 TAutoConsoleVariable<int32> CVarRoom(TEXT("palm.Life.Room"), 1, TEXT("1 = nobody stops to read, to take a picture or to look about right beside the player, between him and the camera or close before it: he goes on. 0 = anywhere, as before."));
+TAutoConsoleVariable<int32> CVarBags(TEXT("palm.Life.Bags"), 5, TEXT("Of ten people in the street who have neither a cup nor run for their health so many carry something by its handle: the paper bag of a shop, a bag with a towel for the beach, a radio. 0 = their hands are empty, as before."));
 TAutoConsoleVariable<int32> CVarHeights(TEXT("palm.Life.Heights"), 1, TEXT("1 = people are of different heights and walk at different paces. 0 = all alike, at once; who lies on the ground, once he is up."));
 
 constexpr double HalfBody = 92.;        // from the floor to the middle of a pedestrian
@@ -76,6 +77,7 @@ EPalmProp PropOf(EPalmPose Pose, EPalmProp Carries)
     case EPalmPose::Guitar: return EPalmProp::Guitar;
     case EPalmPose::Umbrella: return EPalmProp::Umbrella;
     case EPalmPose::Phone: return EPalmProp::Phone;
+    case EPalmPose::Carry: return EPalmProp::Bag;
     default: return EPalmProp::None;
     }
 }
@@ -404,6 +406,12 @@ APalmPed* UPalmLife::MateOf(const APalmPed& Ped, bool& bOutLeads) const
 // ---- The people.
 
 UPalmLife::FMan* UPalmLife::ManOf(const APalmPed* Ped) { return Men.FindByPredicate([Ped](const FMan& Each) { return Each.Ped.Get() == Ped; }); }
+// It is his from the beginning, so that no bag comes into a hand while one looks. Those who sit down to a meal have none.
+bool UPalmLife::HasBag(const FMan& Man)
+{
+    const APalmPed* const Ped = Man.Ped.Get();
+    return Ped && !Man.bGuest && !Man.bServes && Man.Carries == EPalmProp::None && Man.Hash % 4 != 1 && Man.Hash % 5 != 2 && int32((Man.Hash >> 13) % 10) < CVarBags.GetValueOnGameThread() && (Ped->GetRole() == EPalmRole::Resident || Ped->GetRole() == EPalmRole::Beachgoer);
+}
 UPalmLife::FGuest* UPalmLife::GuestOf(const APalmPed* Ped) { return Guests.FindByPredicate([Ped](const FGuest& Each) { return Each.Ped.Get() == Ped; }); }
 
 UPalmLife::FMan& UPalmLife::Meet(APalmPed& Ped, bool bGuest)
@@ -1097,7 +1105,7 @@ void UPalmLife::Show(double Now, bool bPoses)
         {
             FPalmHeld& Held = Man.Held;
             const FVector P = Ped->GetActorLocation();
-            const EPalmProp Prop = PropOf(Pose, Man.Carries), Had = Held.Has();
+            const EPalmProp Prop = Pose == EPalmPose::Push && Held.Has() == EPalmProp::Bag ? EPalmProp::Bag : PropOf(Pose, Man.Carries), Had = Held.Has();        // the door he opens with the bag in his hand
             const bool bUmbrella = Prop == EPalmProp::Umbrella || (Prop == EPalmProp::None && Had == EPalmProp::Umbrella);
             const bool bNear = FVector::DistSquared(P, Eyes) < FMath::Square(bUmbrella && FPalmHeld::HasCanopy() ? RoofsFrom / FMath::Min(1., Zoom) : PropsFrom);
             const bool bRight = Ped->IsAvailable();
@@ -1107,13 +1115,15 @@ void UPalmLife::Show(double Now, bool bPoses)
                 if (++Dropped < 60) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d drops what he holds (%d) t=%.1f"), Ped->GetRosterIndex(), int32(Had), Now);
             }
             if (Prop != EPalmProp::None && bNear) Held.Give(Shop, *Ped, Prop, Prop == EPalmProp::Paper && Ped->bTaken ? 0 : int32((Man.Hash >> 9) & 1023));       // at a table they read the newspaper, in the street mostly a map
-            const bool bUses = Prop != EPalmProp::None && Prop == Held.Has() && Now > Man.ShownAt + (bKeeps && FPalmHeld::CanPutBy(Prop) ? .06 : .3) && !(bGesture && WantsBothHands(Prop));
+            const bool bUses = Prop != EPalmProp::None && Prop == Held.Has() && (Now > Man.ShownAt + (bKeeps && FPalmHeld::CanPutBy(Prop) ? .06 : .3) || (Prop == EPalmProp::Bag && Held.IsShown())) && !(bGesture && WantsBothHands(Prop));
             const bool bBy = bKeeps && !bUses && bRight && Held.IsShown() && !Held.IsDropped() && (FPalmHeld::CanPutBy(Held.Has()) || (Held.Has() == EPalmProp::Umbrella && !Held.IsRolled()));
             Held.Follow(*Ped, (bUses || bBy) && bNear && !Ped->IsHidden(), bBy);
         };
         const FGuest* const Guest = Ped->bTaken ? GuestOf(Ped) : nullptr;
         EPalmPose Pose = Guest ? (Guest->OnChair(Now) ? Guest->Pose : EPalmPose::None) : Man.Pose;
-        const bool bStepsAside = Fear && Pose == EPalmPose::Coffee && !Ped->bScared && Ped->FleeLeft <= .71f;       // out of the way of a car, and on: the cup stays in his hand
+        const bool bTells = Pose == EPalmPose::Chat || Pose == EPalmPose::Point;
+        if (!Guest && Pose != EPalmPose::Umbrella && Pose != EPalmPose::Push && !PalmPose::Frights(Pose) && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(PropsFrom + 300.) && HasBag(Man)) Pose = EPalmPose::Carry;
+        const bool bStepsAside = Fear && (Pose == EPalmPose::Coffee || Pose == EPalmPose::Carry) && !Ped->bScared && Ped->FleeLeft <= .71f;       // out of the way of a car, and on: the cup stays in his hand
         if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f && !bStepsAside)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
         EPalmPose Frightened = EPalmPose::None;
         float Rush = Fear && PalmPose::Frights(Pose) ? 1.8f : 1.f;
@@ -1137,6 +1147,7 @@ void UPalmLife::Show(double Now, bool bPoses)
             Ask.Kind = Pose;
             Ask.Rush = Rush;
             Ask.bGesture = bGesture;
+            Ask.bTells = bTells;
             Ask.Seed = Man.Seed;
             if (Guest && Seats.IsValidIndex(Guest->Seat))
             {
@@ -1423,7 +1434,7 @@ void UPalmLife::Film(const FString& What)
             // Nobody just now: the nearest who walks does it.
             FMan* Near = nullptr;
             for (FMan& Man : Men)
-                if (Man.Ped.IsValid() && Man.Ped->MayAsk() && !Man.bGuest && (!Near || FVector::DistSquared(Man.Ped->GetActorLocation(), Here) < FVector::DistSquared(Near->Ped->GetActorLocation(), Here))) Near = &Man;
+                if (Man.Ped.IsValid() && Man.Ped->MayAsk() && !Man.bGuest && (What == TEXT("coffee") || !HasBag(Man)) && (!Near || FVector::DistSquared(Man.Ped->GetActorLocation(), Here) < FVector::DistSquared(Near->Ped->GetActorLocation(), Here))) Near = &Man;
             if (Near && What == TEXT("coffee")) Near->Carries = EPalmProp::Cup;
             else if (Near)
             {
@@ -1498,7 +1509,7 @@ void UPalmLife::Roll(double Now, float DeltaSeconds)
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmLifeReport(TEXT("palm.Life.Report"), TEXT("One line: chairs, who sits, who holds something, and what it has cost a frame since the last report."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (UPalmLife* const Life = UPalmLife::Of(World)) Life->Report(); }));
-static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. Without a word, or off: his own camera again."),
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|bag|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. Without a word, or off: his own camera again."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmLife* const Life = UPalmLife::Of(World);

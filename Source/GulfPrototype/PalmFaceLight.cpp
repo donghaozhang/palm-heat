@@ -160,7 +160,7 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     const bool bDay = City.bWeather && City.Hour > 8.f && City.Hour < 16.f;
     const float Night = FMath::Clamp(CVarFaceNight.GetValueOnGameThread() * FaceNight[bNear], 0.f, 1.f);
     // Alone in the dark he had none of it, and neither had his car.
-    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, 1.5f * Rim->Fill()) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
+    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, 2.2f * Rim->Fill()) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
     const float Aim = Share * (Rim ? Rim->Lift() : 1.f) * Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
     // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
     Shines = bShown && Shines < .01f ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
@@ -168,7 +168,15 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;
     if (!FMath::IsNearlyEqual(Light->Intensity, Shines, .004f)) Light->SetIntensity(Shines);
-    // Through a long lens he is far away: then it stands eight metres before him and not at the camera.
-    if (FVector At; Rim && Rim->Where(At)) Eye += (At - Eye).GetSafeNormal() * FMath::Max(0., FVector::Dist(At, Eye) - 800.);
-    Light->SetWorldLocation(bCar ? Eye + Looking.RotateVector(FVector(0., -220., 0.)) + FVector(0., 0., 240.) : Eye + Looking.RotateVector(FVector(0., -110., 0.)) + FVector(0., 0., 70.));
+    // A light at the camera is a flash: it takes the shape out of him. So the further away he is, the further it goes to the side and up, some thirty degrees as he sees it.
+    // And through a long lens, where he is a street away, it stands eight metres before him.
+    double Aside = 110., Over = 70.;
+    if (FVector At; Rim && Rim->Where(At))
+    {
+        const double Far = FVector::Dist(At, Eye);
+        Eye += (At - Eye).GetSafeNormal() * FMath::Max(0., Far - 800.);
+        Aside = FMath::Clamp(.55 * Far, Aside, 300.);
+        Over = FMath::Clamp(.42 * Far, Over, 230.);
+    }
+    Light->SetWorldLocation(Eye + Looking.RotateVector(FVector(0., bCar ? -220. : -Aside, 0.)) + FVector(0., 0., bCar ? 240. : Over));
 }

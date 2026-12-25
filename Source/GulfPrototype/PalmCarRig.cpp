@@ -57,7 +57,7 @@ constexpr FStyle Styles[] = {
 static_assert(UE_ARRAY_COUNT(Styles) == int32(EMove::Count));
 
 constexpr float Soons[] = {.2f, .45f, .7f, 1.f};        // so far ahead it feels for room, one of them a frame
-constexpr double Steepest = .194;                       // the one beside him looks down on him by no more than this: from higher up there is nothing behind him but asphalt
+constexpr double Steepest = .125;                       // the one beside him looks down on him by no more than this, seven degrees: from higher up there is nothing behind him but asphalt
 constexpr double Inmost = 560.;                         // cm: so near it goes to stay on this side of what is parked
 
 bool Drives(const APalmVehicle& Car) { return FMath::Abs(Car.GetSignedSpeed()) > 100.f; }
@@ -241,28 +241,33 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             for (const double In : {.5, 1.1, 1.8, 2.6}) if (Away > 590.) Away = FMath::Min(Away, Reach(FMath::Max(200., Speed) * In));
             Away -= 70. + 80. * Between(800.f, 1300.f, float(Away));          // where there is room it keeps clear of doors, plants and signs along the wall
             if (Away < (bNamed ? 520. : 640.)) break;
-            // Where cars stand at the kerb it goes along on this side of them. If that is too near, it looks over their roofs from the beginning, or his wheels are never to be seen.
-            bool bOver = false;
+            // One car that is parked between flies past before the lens, and that is good to look at. Where a row of them stands it goes along on this side of them. If that
+            // is too near, it looks over their roofs from the beginning, or his wheels are never to be seen.
+            int32 Stands = 0, Row = 0, Longest = 0;
             double Inner = Away;
-            for (const double On : {0., 900., 1800.})
+            for (int32 Mark = 0; Mark < 9; ++Mark)
             {
                 FHitResult Hit;
-                const FVector To = Lane + Way * On - FVector(0., 0., 124.), Out = To + Right * Side * Away + FVector(0., 0., 66.);
+                const FVector To = Lane + Way * (Mark * FMath::Clamp(Speed * .3, 260., 460.)) - FVector(0., 0., 124.), Out = To + Right * Side * Away + FVector(0., 0., 66.);
                 const auto Parked = [&](const FVector& A, const FVector& B)
                 {
                     const APalmVehicle* const It = World.LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
                     return It && !Drives(*It);
                 };
-                if (!Parked(Out, To)) continue;
-                bOver = true;
+                if (!Parked(Out, To)) { Row = 0; continue; }
+                ++Stands;
+                Longest = FMath::Max(Longest, ++Row);
                 Inner = Parked(To, Out) ? FMath::Min(Inner, Hit.Distance - 45.) : 0.;
             }
+            bool bOver = Stands > 3 || Longest > 2;
             if (bOver && Inner >= Inmost + 40.) { Away = Inner; bOver = false; }
             const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / (Away - H.Y)))); };
             const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));
+            const double Tallest = 64. + Steepest * Away;
+            if (bOver && Tallest < 205. && !bNamed) break;          // too near to see over them and keep the houses: the other side of him, or another picture
             for (const int32 High : {0, 1})
             {
-                const double Tall = (bOver ? 232. : 112.) + (bOver ? 60. : 96.) * High;
+                const double Tall = FMath::Min((bOver ? 232. : 112.) + (bOver ? 60. : 96.) * High, Tallest);
                 Put(EKind::Side, 1, Side, High, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(15., 0., Over(102. + .4 * Head)), FVector(10., 0., Over(106. + .4 * Head)), Lens(bBike ? 2.7 : 1.9), Lens(bBike ? 2.4 : 1.6),
                     .008f + .002f * Night, .16f, 5.8f, 3.f, Roomy + (High ? 0.f : .5f));      // he is below the middle: what he drives past is worth more than the road before him
             }
@@ -470,9 +475,13 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
         if (bSide && I > 1)
         {
             FVector Door;
-            const FVector Later = There(In + .5, Across, Door);
-            const APalmVehicle* const Parked = World.LineTraceSingleByChannel(Hit, Later, Door - FVector(0., 0., 50.), ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
-            if (Parked && !Drives(*Parked)) Avoids(In + .5);
+            const auto Parked = [&](double When)
+            {
+                const FVector Lens = There(When, Across, Door);
+                const APalmVehicle* const It = World.LineTraceSingleByChannel(Hit, Lens, Door - FVector(0., 0., 50.), ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
+                return It && !Drives(*It);
+            };
+            if (Parked(In + .5) && Parked(In + .5 + 620. / FMath::Max(400., Speed))) Avoids(In + .5);       // a row of them: a single one only flies past
         }
         if (bSide && I > 0 && DodgeIn <= 0.f && Near[I] < .06f)
         {
@@ -555,9 +564,9 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
         }
         else
         {
-            Unseen = Out > 2 ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
+            Unseen = Out > 2 ? Unseen + Dt : FMath::Max(0.f, Unseen - (bSide ? 1.f : 2.f) * Dt);         // the gaps in a row of cars are no picture either
             Shown = Out > 1 ? 0.f : Shown + Dt;
-            const bool bUp = Out > 1 || Shown < 0.f || (Lift.X > 4.f && Shown < 1.3f);
+            const bool bUp = (bSide ? Unseen > .24f : Out > 1) || Shown < 0.f || (Lift.X > 4.f && Shown < 1.3f);
             Lift.To(!bUp ? 0.f : Rise - Lift.X > 8.f && Roof(Eye, Rise - Lift.X) ? FMath::Min(Lift.X, Rise) : Rise, bUp ? 3.6f : 1.1f, Dt);
         }
     }
@@ -593,7 +602,7 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
 
     if (bFirst) return Out > 2 ? TEXT("hidden") : bWalled || Short.X > (bLow ? .2f : .34f) || (bSide && Apart < 500.) ? TEXT("wall") : nullptr;
     Tight = Short.X > (bLow ? .33f : .62f) || (bSide && Apart < 420.) ? Tight + Dt : 0.f;
-    return bWalled || bJumps || Tight > (bLow ? .06f : .25f) ? TEXT("wall") : Unseen > .3f ? TEXT("hidden") : nullptr;
+    return bWalled || bJumps || Tight > (bLow ? .06f : .25f) ? TEXT("wall") : Unseen > (bSide ? .5f : .3f) ? TEXT("hidden") : nullptr;
 }
 
 const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const UWorld& World, const FShot& Shot, float Dt, bool bFirst, FRotator& OutWay)

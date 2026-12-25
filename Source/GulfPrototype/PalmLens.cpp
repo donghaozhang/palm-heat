@@ -3,6 +3,7 @@
 #include "PalmController.h"
 #include "PalmMap.h"
 #include "PalmText.h"
+#include "PalmTwin.h"
 #include "PalmWeaponWheel.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/GameViewportClient.h"
@@ -60,10 +61,11 @@ public:
     SLATE_END_ARGS()
     void Construct(const FArguments&) { SetVisibility(EVisibility::HitTestInvisible); SetCanTick(false); }
 
-    void Set(float InBars, float InBlack, const FString& InBig, const FString& InSmall, float InInk)
+    /** InFrom: the film has the window from here on to the right, as a share of its width. */
+    void Set(float InBars, float InBlack, const FString& InBig, const FString& InSmall, float InInk, float InFrom)
     {
-        if (Bars == InBars && Black == InBlack && Ink == InInk && Big == InBig && Small == InSmall) return;
-        Bars = InBars; Black = InBlack; Big = InBig; Small = InSmall; Ink = InInk;
+        if (Bars == InBars && Black == InBlack && Ink == InInk && Big == InBig && Small == InSmall && From == InFrom) return;
+        Bars = InBars; Black = InBlack; Big = InBig; Small = InSmall; Ink = InInk; From = InFrom;
         Invalidate(EInvalidateWidgetReason::Paint);
     }
 
@@ -71,15 +73,16 @@ public:
 
     virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Its, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
     {
-        const FVector2D Size = FVector2D(Its.GetLocalSize());
+        const FVector2D All = FVector2D(Its.GetLocalSize()), Size(All.X * (1. - From), All.Y);
+        const double Left = All.X * From;
         const FSlateBrush* const Plain = FCoreStyle::Get().GetBrush("WhiteBrush");
-        const auto Box = [&](double Top, double High, const FLinearColor& Colour)
+        const auto Box = [&](double X, double Wide, double Top, double High, const FLinearColor& Colour)
         {
-            FSlateDrawElement::MakeBox(Out, Layer, Its.ToPaintGeometry(FVector2f(float(Size.X), float(High)), FSlateLayoutTransform(FVector2f(0.f, float(Top)))), Plain, ESlateDrawEffect::None, Colour);
+            FSlateDrawElement::MakeBox(Out, Layer, Its.ToPaintGeometry(FVector2f(float(Wide), float(High)), FSlateLayoutTransform(FVector2f(float(X), float(Top)))), Plain, ESlateDrawEffect::None, Colour);
         };
         const double High = FMath::Max(0., (Size.Y - Size.X / 2.39) * .5), Shown = High * Bars;
-        if (Shown > .5) { Box(0., Shown, FLinearColor::Black); Box(Size.Y - Shown, Shown + 1., FLinearColor::Black); }
-        if (Black > .001f) Box(0., Size.Y, FLinearColor(0.f, 0.f, 0.f, Black));
+        if (Shown > .5) { Box(Left, Size.X, 0., Shown, FLinearColor::Black); Box(Left, Size.X, Size.Y - Shown, Shown + 1., FLinearColor::Black); }
+        if (Black > .001f) Box(0., All.X, 0., Size.Y, FLinearColor(0.f, 0.f, 0.f, Black));
         if (Ink > .001f)
         {
             const auto Words = [&](const FString& Text, double Tall, double Top)
@@ -91,7 +94,7 @@ public:
                     const float Off = Pass ? 0.f : float(Size.Y * .0022);
                     const FLinearColor Colour = Pass ? FLinearColor(.98f, .89f, .67f, Ink) : FLinearColor(0.f, 0.f, 0.f, Ink * .6f);
                     FSlateDrawElement::MakeText(Out, Layer + 1 + Pass, Its.ToPaintGeometry(FVector2f(float(Size.X), float(Size.Y * Tall * 2.)),
-                        FSlateLayoutTransform(FVector2f(float(Size.X * .06) + Off, float(Size.Y * Top) + Off))), Text, Font, ESlateDrawEffect::None, Colour);
+                        FSlateLayoutTransform(FVector2f(float(Left + Size.X * .06) + Off, float(Size.Y * Top) + Off))), Text, Font, ESlateDrawEffect::None, Colour);
                 }
             };
             Words(Big, .058, .69);
@@ -101,7 +104,7 @@ public:
     }
 
 private:
-    float Bars = 0.f, Black = 0.f, Ink = 0.f;
+    float Bars = 0.f, Black = 0.f, Ink = 0.f, From = 0.f;
     FString Big, Small;
 };
 
@@ -109,7 +112,7 @@ private:
 
 bool UPalmLensModifier::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV)
 {
-    if (UPalmLens* const Lens = UPalmLens::Of(GetWorld())) Lens->Move(InOutPOV);
+    if (UPalmLens* const Lens = UPalmLens::Of(GetWorld())) Lens->Move(InOutPOV, bPlain);
     Fov = InOutPOV.FOV;
     return Super::ModifyCamera(DeltaTime, InOutPOV);        // which asks for the rest of the look
 }
@@ -119,8 +122,9 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
     const UPalmLens* const Lens = UPalmLens::Of(GetWorld());
     PostProcessBlendWeight = 0.f;
     if (!Lens) return;
+    const bool bLook = !bPlain && Lens->HasLook();
     FPostProcessSettings& S = PostProcessSettings;
-    if (Lens->HasLook() && Lens->Focus > 60.f && Lens->Look.Blur >= .0015f && !Lens->bSharp && CVarFocus.GetValueOnGameThread() != 0)
+    if (bLook && Lens->Focus > 60.f && Lens->Look.Blur >= .0015f && !Lens->bSharp && CVarFocus.GetValueOnGameThread() != 0)
     {
         // The f-stop that makes a far point as wide as asked, from this lens at this distance.
         const float Mm = Sensor * .5f / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 4.f, 150.f)) * .5f), Away = FMath::Max(Lens->Focus * 10.f, Mm * 1.5f);
@@ -137,7 +141,7 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
         PostProcessBlendWeight = 1.f;
     }
     // What is set here takes the place of the same number in the look of the city, so only numbers which that leaves alone are used: the engine puts them on top of its own.
-    const float Grade = Lens->HasLook() ? FMath::Clamp(CVarGrade.GetValueOnGameThread(), 0.f, 3.f) : 0.f;
+    const float Grade = bLook ? FMath::Clamp(CVarGrade.GetValueOnGameThread(), 0.f, 3.f) : 0.f;
     if (Grade > 0.f)
     {
         S.bOverride_ColorSaturationMidtones = S.bOverride_ColorContrastMidtones = S.bOverride_ColorContrastShadows = true;
@@ -159,26 +163,27 @@ void UPalmLensModifier::ModifyPostProcess(float DeltaTime, float& PostProcessBle
         S.VignetteIntensity = FMath::Lerp(.29f, .4f, FMath::Min(1.f, Grade));
         PostProcessBlendWeight = 1.f;
     }
-    if (Lens->HasLook() && Lens->Look.Vignette >= 0.f)
+    if (bLook && Lens->Look.Vignette >= 0.f)
     {
         S.bOverride_VignetteIntensity = true;
         S.VignetteIntensity = Lens->Look.Vignette;
         PostProcessBlendWeight = 1.f;
     }
     const bool bIris = Lens->Clock < Lens->IrisAt + Lens->IrisLasts;
-    if ((bIris || (Lens->HasLook() && FMath::Abs(Lens->Gain - 1.f) > .004f)) && !FPalmWeaponWheel::Holds())        // the wheel has the light while it is open
+    if ((bIris || (bLook && FMath::Abs(Lens->Gain - 1.f) > .004f)) && !FPalmWeaponWheel::Holds())        // the wheel has the light while it is open
     {
-        const float Gain = (Lens->HasLook() ? Lens->Gain : 1.f) * (bIris ? FMath::Lerp(Lens->IrisFrom, 1.f, Smooth((Lens->Clock - Lens->IrisAt) / Lens->IrisLasts)) : 1.f);
+        const float Gain = (bLook ? Lens->Gain : 1.f) * (bIris ? FMath::Lerp(Lens->IrisFrom, 1.f, Smooth((Lens->Clock - Lens->IrisAt) / Lens->IrisLasts)) : 1.f);
         S.bOverride_ColorGain = true;
         S.ColorGain = FVector4(Gain, Gain, Gain, 1.);
         PostProcessBlendWeight = 1.f;
     }
 }
 
-void UPalmLens::Move(FMinimalViewInfo& View)
+void UPalmLens::Move(FMinimalViewInfo& View, bool bPlain)
 {
+    const bool bLook = !bPlain && HasLook();
     const float Narrow = FMath::Clamp(View.FOV / 50.f, .1f, 1.4f);      // a long lens shows every tremble larger
-    if (HasLook() && Look.Hand > 0.f && CVarHand.GetValueOnGameThread() != 0)
+    if (bLook && Look.Hand > 0.f && CVarHand.GetValueOnGameThread() != 0)
     {
         const auto Sway = [this](float Shift)
         {
@@ -200,7 +205,7 @@ void UPalmLens::Move(FMinimalViewInfo& View)
     }
     if (Shake > .004f)
     {
-        const float T = float(FMath::Fmod(Clock, 4096.)), Most = (HasLook() ? .8f : .45f) * FMath::Min(1.f, Shake) * FMath::Min(1.f, Narrow);
+        const float T = float(FMath::Fmod(Clock, 4096.)), Most = (bLook ? .8f : .45f) * FMath::Min(1.f, Shake) * FMath::Min(1.f, Narrow);
         View.Rotation.Pitch += FMath::Sin(T * UE_TWO_PI * 11.7f) * FMath::PerlinNoise1D(T * 6.f + 5.f) * 1.8f * Most;
         View.Rotation.Yaw += FMath::PerlinNoise1D(T * 12.3f + 61.f) * .9f * Most;
         View.Rotation.Roll += FMath::PerlinNoise1D(T * 9.7f + 97.f) * 1.1f * Most;
@@ -245,12 +250,24 @@ bool UPalmLens::IsAway(const APlayerController* PC) const
 void UPalmLens::Works(const APlayerController* PC)
 {
     const bool bOn = CVarLens.GetValueOnGameThread() != 0;
-    bool bWork = bOn && (HasLook() || Clock < IrisAt + IrisLasts);
+    bool bWork = bOn && Clock < IrisAt + IrisLasts;
     for (const FQuake& Each : Quakes) bWork |= bOn && Clock < Each.At + Each.Lasts * 5. + .3;
+    const bool bLook = bOn && HasLook();
+    const APlayerController* const Twin = UPalmTwin::Eye(GetWorld());
+    Put(PC, Modifier, Twin != nullptr, bWork || (bLook && !Twin));
+    if (Twin) Put(Twin, TwinModifier, false, bWork || bLook);
+}
+
+void UPalmLens::Put(const APlayerController* PC, TWeakObjectPtr<UPalmLensModifier>& Kept, bool bPlain, bool bWork)
+{
     APlayerCameraManager* const Manager = PC ? PC->PlayerCameraManager.Get() : nullptr;
     if (!Manager) return;
-    if (bWork && !Modifier.IsValid()) Modifier = Cast<UPalmLensModifier>(Manager->AddNewCameraModifier(UPalmLensModifier::StaticClass()));
-    if (UPalmLensModifier* const Its = Modifier.Get(); Its && Its->IsDisabled() == bWork)
+    if (Kept.IsValid() && Kept->GetOuter() != Manager) Kept = nullptr;
+    if (bWork && !Kept.IsValid()) Kept = Cast<UPalmLensModifier>(Manager->AddNewCameraModifier(UPalmLensModifier::StaticClass()));
+    UPalmLensModifier* const Its = Kept.Get();
+    if (!Its) return;
+    Its->bPlain = bPlain;
+    if (Its->IsDisabled() == bWork)
     {
         if (bWork) Its->EnableModifier(); else Its->DisableModifier(true);
     }
@@ -278,7 +295,7 @@ bool UPalmLens::Slow(float Rate, float Seconds, const TCHAR* Why, float Back)
 {
     const int32 May = CVarSlow.GetValueOnGameThread();
     UWorld* const World = GetWorld();
-    if (CVarLens.GetValueOnGameThread() == 0 || May == 0 || (May == 1 && !HasLook()) || bSlows || bOwes || FPalmWeaponWheel::Holds() || World->IsPaused()) return false;
+    if (CVarLens.GetValueOnGameThread() == 0 || May == 0 || (May == 1 && (!HasLook() || UPalmTwin::Eye(World))) || bSlows || bOwes || FPalmWeaponWheel::Holds() || World->IsPaused()) return false;
     SlowRate = FMath::Clamp(Rate, .1f, 1.f);
     SlowAt = Clock;
     SlowFor = FMath::Clamp(Seconds, .1f, 8.f);
@@ -385,7 +402,7 @@ void UPalmLens::Draw(bool bAway)
         Window->AddViewportWidgetContent(Veil.ToSharedRef(), 40);
     }
     if (!Veil.IsValid()) return;
-    if (bShows) return Veil->Set(Bars, Black, Big, Small, Ink);
+    if (bShows) return Veil->Set(Bars, Black, Big, Small, Ink, UPalmTwin::Eye(GetWorld()) ? .5f : 0.f);
     Window->RemoveViewportWidgetContent(Veil.ToSharedRef());
     Veil.Reset();
 }

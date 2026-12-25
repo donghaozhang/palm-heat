@@ -164,9 +164,11 @@ void UPalmMist::Tick(float DeltaSeconds)
     if (const double Now = FPlatformTime::Seconds(); bCut || Now >= Next)
     {
         Next = Now + .25;
-        if (bCut || !Sun.IsValid())
-            for (TActorIterator<ADirectionalLight> It(World); It; ++It)
-                if (const ULightComponent* const Light = It->GetLightComponent(); Light && Light->IsVisible() && Light->IsUsedAsAtmosphereSunLight()) Sun = Light;
+        // The strongest that shines: the map marks none of its lights as the sun of the sky.
+        float Best = .05f;
+        Sun = nullptr;
+        for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+            if (const ULightComponent* const Light = It->GetLightComponent(); Light && Light->IsVisible() && Light->Intensity > Best) { Best = Light->Intensity; Sun = Light; }
         Choose(*World, Eye, Ahead, bCut);
     }
     const FVector ToSun = Sun.IsValid() ? -Sun->GetDirection() : FVector::UpVector;

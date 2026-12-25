@@ -50,6 +50,8 @@ public:
     static UPalmDents* In(const UObject* WorldContext);
     /** true: it sees to the windows as well. */
     bool Take(APalmVehicle& Car, const FBlow& Blow);
+    /** Something goes on rubbing along its flank (2 left, 3 right), from X0 to X1 of its length: the scrape that is there grows as far, or there is one from now on. Pace: cm/s. */
+    void Rub(APalmVehicle& Car, uint8 Side, float X0, float X1, float Pace);
     /** The blows since you asked last; keep Seen, and start with 0. They are told with palm.Dents 0 as well. */
     static void Since(const UObject* WorldContext, uint32& Seen, TFunctionRef<void(const FPalmCrash&)> Each);
     static void Tell(APalmVehicle& Car, const FBlow& Blow);

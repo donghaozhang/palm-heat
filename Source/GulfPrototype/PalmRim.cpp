@@ -69,6 +69,7 @@ int32 UPalmRim::Mark(FMarks& Its, const AActor* Whose, int32 Most)
         Its.Whose = Whose;
     }
     if (!Whose) return 0;
+    if (Its.Parts.Num() > 96) Its.Parts.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Gone) { return !Gone.IsValid(); });       // guns and shirts of hours ago
     int32 Told = 0;
     TInlineComponentArray<UPrimitiveComponent*> Parts(Whose);
     // What somebody else has hung on him or on the car, a gun, a driver, a lamp's glass, is in the picture, too.

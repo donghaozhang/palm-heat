@@ -20,7 +20,7 @@ TAutoConsoleVariable<int32> CVarContact(TEXT("palm.LampContact"), 3,
 TAutoConsoleVariable<float> CVarContactLength(TEXT("palm.LampContact.Length"), 60.f, TEXT("How far from its cause such a shadow reaches, in centimetres."), ECVF_Default);
 TAutoConsoleVariable<float> CVarContactDeep(TEXT("palm.LampContact.Deep"), .8f, TEXT("How much of the lamp's light it takes away, 0 to 1."), ECVF_Default);
 
-constexpr int32 ContactMost = 6;
+constexpr int32 ContactMost = 6, ContactEach = 64;     // lamps at the most, and lamps looked at in one frame
 
 // What a lamp gives at a place, in the renderer's units and by its rules, but for a picture in the glass.
 float LampGives(const ULocalLightComponent& Light, const FVector& At)
@@ -87,62 +87,68 @@ void UPalmLampContact::GiveBack(const FHeld& Lamp)
     Light->MarkRenderStateDirty();
 }
 
-void UPalmLampContact::Choose(UWorld& World, int32 Want)
+// Some 800 lamps are looked at a few in a frame, a round takes a fifth of a second; all of them at once with a cut.
+void UPalmLampContact::Choose(UWorld& World, int32 Want, bool bAtOnce)
 {
-    for (FHeld& Lamp : Held) Lamp.Goal = 0.f;
     const APlayerController* const PC = World.GetFirstPlayerController();
-    if (Want <= 0 || !PC || !PC->PlayerCameraManager) return;
-
-    // Two places on the street: where the player stands, or a little before a camera that does not follow him, and ten metres on.
-    const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
-    const FVector Flat = PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D();
-    FVector Near = Eye + Flat * 900. - FVector(0., 0., 120.);
-    if (const APawn* const Pawn = PC->GetPawn())
+    const int32 Count = Want > 0 && PC && PC->PlayerCameraManager ? FPalmBeachLook::LampCount(&World) : 0;
+    if (bAtOnce) NextLamp = 0;
+    if (NextLamp == 0 && Count > 0)
     {
-        const FVector Him = Pawn->GetActorLocation(), Way = Him - Eye;
-        if (Way.SizeSquared() < FMath::Square(1500.) && FVector::DotProduct(Way, Flat) > 0.) Near = Him;
-        else if (FMath::Abs(Way.Z) < 3000.) Near.Z = Him.Z;
+        // Two places on the street: where the player stands, or a little before a camera that does not follow him, and ten metres on.
+        Picks.Reset();
+        const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+        const FVector Flat = PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D();
+        Near = Eye + Flat * 900. - FVector(0., 0., 120.);
+        if (const APawn* const Pawn = PC->GetPawn())
+        {
+            const FVector Him = Pawn->GetActorLocation(), Way = Him - Eye;
+            if (Way.SizeSquared() < FMath::Square(1500.) && FVector::DotProduct(Way, Flat) > 0.) Near = Him;
+            else if (FMath::Abs(Way.Z) < 3000.) Near.Z = Him.Z;
+        }
+        Further = Near + Flat * 1000.;
     }
-    const FVector Next = Near + Flat * 1000.;
-
-    struct FPick { float Gives; ULocalLightComponent* Light; };
-    TArray<FPick, TInlineAllocator<ContactMost + 1>> Picks;
-    const int32 Count = FPalmBeachLook::LampCount(&World);
-    for (int32 I = 0; I < Count; ++I)
+    for (const int32 End = bAtOnce ? Count : FMath::Min(Count, NextLamp + ContactEach); NextLamp < End; ++NextLamp)
     {
         FPalmBeachLook::FLampSeen Seen;
-        if (!FPalmBeachLook::LampAt(&World, I, Seen)) continue;
-        ULocalLightComponent* const Light = Seen.Light.Get();
+        if (!FPalmBeachLook::LampAt(&World, NextLamp, Seen)) continue;
+        const ULocalLightComponent* const Light = Seen.Light.Get();
         if (!Light || Light->Intensity <= 0.f || FVector::DistSquared(Light->GetComponentLocation(), Near) > FMath::Square(double(Light->AttenuationRadius) + 1000.)) continue;
         const bool bOurs = Held.ContainsByPredicate([Light](const FHeld& Lamp) { return Lamp.Light == Light; });
         // One with real shadows needs no other.
         if (!Light->bAffectsWorld || !Light->IsVisible() || (Light->CastShadows && !bOurs)) continue;
         // The one that has it keeps it until another is clearly the better: between two lamps they would change with every step.
-        const float Gives = (LampGives(*Light, Near) + .4f * LampGives(*Light, Next)) * (bOurs ? 1.4f : 1.f);
+        const float Gives = (LampGives(*Light, Near) + .4f * LampGives(*Light, Further)) * (bOurs ? 1.4f : 1.f);
         if (Gives <= 0.f) continue;
-        int32 At = Picks.Num();
-        while (At > 0 && Picks[At - 1].Gives < Gives) --At;
-        if (At >= Want) continue;
-        Picks.Insert({Gives, Light}, At);
-        if (Picks.Num() > Want) Picks.Pop(EAllowShrinking::No);
+        int32 Place = Picks.Num();
+        while (Place > 0 && Picks[Place - 1].Gives < Gives) --Place;
+        if (Place >= Want) continue;
+        Picks.Insert({Gives, Seen.Light}, Place);
+        if (Picks.Num() > Want) Picks.SetNum(Want, EAllowShrinking::No);
     }
+    if (NextLamp < Count) return;
 
+    NextLamp = 0;
+    if (Count == 0) Picks.Reset();
+    for (FHeld& Lamp : Held) Lamp.Goal = 0.f;
     const float Deep = FMath::Clamp(CVarContactDeep.GetValueOnGameThread(), 0.f, 1.f);
     Best = Picks.IsEmpty() ? 0.f : Picks[0].Gives;
     for (const FPick& Pick : Picks)
     {
         if (Pick.Gives < .08f * Best) break;       // nobody would see what it takes away
-        FHeld* Lamp = Held.FindByPredicate([&Pick](const FHeld& One) { return One.Light == Pick.Light; });
+        ULocalLightComponent* const Light = Pick.Light.Get();
+        if (!Light) continue;
+        FHeld* Lamp = Held.FindByPredicate([Light](const FHeld& One) { return One.Light == Light; });
         if (!Lamp)
         {
             Lamp = &Held.AddDefaulted_GetRef();
-            Lamp->Light = Pick.Light;
-            Lamp->bOwnShadows = Pick.Light->CastShadows;
-            Lamp->bOwnDynamic = Pick.Light->CastDynamicShadows;
-            Lamp->OwnResolution = Pick.Light->ShadowResolutionScale;
-            Lamp->OwnLength = Pick.Light->ContactShadowLength;
-            Lamp->bOwnInWorld = Pick.Light->ContactShadowLengthInWS;
-            Lamp->OwnDeep = Pick.Light->ContactShadowCastingIntensity;
+            Lamp->Light = Light;
+            Lamp->bOwnShadows = Light->CastShadows;
+            Lamp->bOwnDynamic = Light->CastDynamicShadows;
+            Lamp->OwnResolution = Light->ShadowResolutionScale;
+            Lamp->OwnLength = Light->ContactShadowLength;
+            Lamp->bOwnInWorld = Light->ContactShadowLengthInWS;
+            Lamp->OwnDeep = Light->ContactShadowCastingIntensity;
             ++Swaps;
         }
         Lamp->Goal = Deep;
@@ -170,12 +176,7 @@ void UPalmLampContact::Tick(float DeltaTime)
     const float Length = FMath::Clamp(CVarContactLength.GetValueOnGameThread(), 5.f, 300.f);
     const bool bOther = Length != LengthWas;
     LengthWas = Length;
-    ChooseWait -= DeltaTime;
-    if (ChooseWait <= 0.f || bCut || bWant != bOn)
-    {
-        ChooseWait = .25f;
-        Choose(*World, bWant ? FMath::Max(1, Asked - (Slow > 2.f ? 1 : 0)) : 0);
-    }
+    if (bWant || bOn) Choose(*World, bWant ? FMath::Max(1, Asked - (Slow > 2.f ? 1 : 0)) : 0, bCut || bWant != bOn);
 
     // In and out in a few steps, each has the renderer take the lamp in anew. With a cut at once: the whole picture is another.
     StepWait -= DeltaTime;

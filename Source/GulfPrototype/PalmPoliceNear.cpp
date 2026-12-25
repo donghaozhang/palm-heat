@@ -1,4 +1,5 @@
 #include "PalmPoliceNear.h"
+#include "PalmBelief.h"
 #include "PalmHotelLobby.h"
 #include "PalmVehicle.h"
 #include "GulfCharacter.h"
@@ -45,18 +46,30 @@ TAutoConsoleVariable<int32> CVarPoliceLost(TEXT("palm.Police.Lost"), 1, TEXT("0:
 
 TAutoConsoleVariable<int32> CVarPoliceFresh(TEXT("palm.Police.Fresh"), 1, TEXT("0: police cars follow the whole of his track from where it began, however old (as before). 1: they take it up where it passes them last, and come from behind him"));
 
-// Whom nobody has seen for three seconds. The cars know no more of him than the place where he was then.
+TAutoConsoleVariable<int32> CVarPolicePark(TEXT("palm.Police.Park"), 1, TEXT("0: the truck goes round whoever stands before it wherever there is room, over the kerb and between the tables too, and stops there (as before). 1: it keeps to the road, or waits"));
+
+bool Believes(const UWorld* World) { return World && FPalmBelief::On() && CVarPoliceLost.GetValueOnGameThread() != 0; }
+// Whom nobody has seen for a while. The cars know no more of him than the place where he was then.
 const AGulfCharacter* LostHim(const UWorld* World)
 {
     if (!World || CVarPoliceLost.GetValueOnGameThread() == 0) return nullptr;
     const APalmController* const PC = Cast<APalmController>(World->GetFirstPlayerController());
     const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
-    return Hero && Hero->IsSearching() && Hero->GetWantedLevel() > 0 ? Hero : nullptr;
+    return Hero && Hero->GetWantedLevel() > 0 && (Hero->IsSearching() || (Believes(World) && FPalmBelief::Of(*World).Lost())) ? Hero : nullptr;
 }
 FVector WhereHeIs(const APawn& Pawn)
 {
+    if (Believes(Pawn.GetWorld())) return FPalmBelief::Of(*Pawn.GetWorld()).At;
     const AGulfCharacter* const Lost = LostHim(Pawn.GetWorld());
     return Lost ? Lost->GetLastKnownPosition() : Pawn.GetActorLocation();
+}
+// And how he goes there, as far as they can tell.
+FVector HowHeGoes(const APawn& Pawn)
+{
+    if (Believes(Pawn.GetWorld())) return FPalmBelief::Of(*Pawn.GetWorld()).Goes;
+    double Turns = 0.;
+    const APalmVehicle* const His = Cast<APalmVehicle>(&Pawn);
+    return LostHim(Pawn.GetWorld()) ? FVector::ZeroVector : His ? FPalmPoliceNear::Moves(*His, Turns) : Pawn.GetVelocity();
 }
 
 int32 GPalmPoliceNear = 1;
@@ -109,7 +122,11 @@ TWeakObjectPtr<const APalmVehicle> GPalmSwatTrailOf;
 int32 GPalmSwatTrailAt[2] = {0, 0};
 int32 GPalmSwatTrailSeen = 0;           // so many of them somebody has seen him make
 /** So many of them the police know. The rest is kept all the same, so that there is no gap in it once he is seen again. */
-int32 SwatTrailEnd(const UWorld* World) { return LostHim(World) ? FMath::Min(GPalmSwatTrailSeen, GPalmSwatTrail.Num()) : GPalmSwatTrail.Num(); }
+int32 SwatTrailEnd(const UWorld* World)
+{
+    const bool bEnds = LostHim(World) || (Believes(World) && FPalmBelief::Of(*World).How != FPalmBelief::EHow::Sees);
+    return bEnds ? FMath::Min(GPalmSwatTrailSeen, GPalmSwatTrail.Num()) : GPalmSwatTrail.Num();
+}
 float GPalmSwatTruckPath = 0.f, GPalmSwatTruckBend = -1.f;
 uint64 GPalmSwatTruckTrailFrame = 0;
 
@@ -185,6 +202,25 @@ FVector LanePoint(int32 I, double Along, double Side, double Z)
     const FLaneCm L = Lane(I);
     const FVector2D P = L.A + L.Dir * Along + FVector2D(-L.Dir.Y, L.Dir.X) * Side;
     return FVector(P.X, P.Y, Z);
+}
+
+// So far something may be shifted to its left and right there until its side is over the kerb. Goes: which way it looks. False: that is no lane, or it stands across it.
+bool Room(const FVector& P, const FVector& Goes, double Half, double& Left, double& Right)
+{
+    const FVector2D Heading = FVector2D(Goes).GetSafeNormal();
+    double Along = 0., Side = 0.;
+    const int32 I = NearestLane(P, 900., 600., &Heading, Along, Side);
+    if (I < 0 || FVector2D::DotProduct(Lane(I).Dir, Heading) < .8) return false;
+    const PalmMapBeach::FLane& L = PalmMapBeach::Lanes[I];
+    double Other = 110.;                        // as far as the kerb on the other side, if somebody comes from there
+    if (L.uturn >= 0 && L.uturn < PalmMapBeach::LaneCount && L.uturn != I)
+    {
+        const FLaneCm B = Lane(L.uturn), A = Lane(I);
+        Other = FMath::Abs((B.A.X - A.A.X) * -A.Dir.Y + (B.A.Y - A.A.Y) * A.Dir.X) + FMath::Min(double(PalmMapBeach::Lanes[L.uturn].kerbRoom) * 100., 235.);
+    }
+    Right = FMath::Min(double(L.kerbRoom) * 100., 235.) - Side - Half;
+    Left = Other + Side - Half;
+    return true;
 }
 
 FVector OnCarriageway(FVector P)
@@ -505,7 +541,7 @@ bool FPalmPoliceNear::Seen(UWorld& World, const FView& View, const APalmVehicle&
 
 bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, int32 Level, bool bSwat)
 {
-    const FVector Him = Pawn.GetActorLocation();
+    const FVector Him = WhereHeIs(Pawn);
     const bool bClip = ClipPolice::On(&World);
     const FView View = FView::Of(PC);
     const unsigned long long Frame = (unsigned long long)GFrameCounter;
@@ -792,6 +828,14 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
         }
     }
 
+    if (Law::On() && Believes(World))
+    {
+        static TArray<APalmVehicle*> Look;
+        ChaseOut(Look);
+        for (APalmVehicle* const U : {GPalmPoliceSwatUnit.Get(), Law::GCar.Get()}) if (U) Look.AddUnique(U);
+        FPalmBelief::Eyes(*World, Look);
+        Look.Reset();
+    }
     ChaseStep(*World);
 
     APalmController* PC = Cast<APalmController>(World->GetFirstPlayerController());
@@ -992,7 +1036,7 @@ void FPalmPoliceNear::AfterCall(UWorld& World, const APlayerController& PC, cons
         UE_LOG(LogTemp, Display, TEXT("PALM_LAW parked unit=%s id=%s from (%.0f,%.0f) t=%.3f"), *V->GetName(), *V->ModelId, From.X, From.Y, Now);
     }
 
-    if (AGulfCharacter* Hero = Level >= 2 && Cast<APalmController>(&PC) ? Cast<APalmController>(&PC)->GetHero() : nullptr)
+    if (AGulfCharacter* Hero = Level >= 2 && !Believes(&World) && Cast<APalmController>(&PC) ? Cast<APalmController>(&PC)->GetHero() : nullptr)
         for (const APalmVehicle* U : {GPalmPoliceSwatUnit.Get(), Law::GCar.Get()})
         {
             if (!U || !U->bResponding || U->IsHidden() || FVector::DistSquared(U->GetActorLocation(), Him) > 6200. * 6200. || !Looks(*U, *Hero, Him)) continue;
@@ -1034,7 +1078,7 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     if (Level < 2 && Moved.Num() == 0) { StoodSince = -1.; return; }
     const FView View = FView::Of(PC);
     if (!View.bOk) return;
-    const FVector Him = Pawn.GetActorLocation();
+    const FVector Him = WhereHeIs(Pawn);
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLawMan), false);
     Query.AddIgnoredActor(&Pawn);
     if (const APalmController* Palm = Cast<APalmController>(&PC)) { if (const AGulfCharacter* Hero = Palm->GetHero()) Query.AddIgnoredActor(Hero); }
@@ -1076,7 +1120,7 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     ChaseOut(Others);
     for (APalmVehicle* const U : Others) if (U->bResponding && FMath::Abs(U->Speed) < 60.f && FVector::Dist2D(U->GetActorLocation(), Him) < 6000.) By.Add(U);
     if (Level < 2 || By.Num() == 0) { StoodSince = -1.; return; }
-    if (LostHim(&World)) return;                // nobody comes to a place they do not know
+    if (LostHim(&World) && !(Believes(&World) && !FPalmBelief::Of(World).bDrives)) return;     // nobody comes to a place they do not know. Where he was last on foot they get out and look for him
     if (StoodSince < 0.) StoodSince = Now;
     if (Now - StoodSince < 1.) return;
     // Two officers for two stars, four for more; from four stars on the SWAT men as well.
@@ -1252,6 +1296,12 @@ bool FPalmPoliceNear::ClipNext(APalmVehicle& V, FVector& Next)
     double Along = 0., Side = 0.;
     int32 I = ClipPolice::NearestLane(Here, 700., 2600., &Heading, Along, Side);
     if (I < 0) I = ClipPolice::NearestLane(Here, 2500., 2600., nullptr, Along, Side);
+    if (I < 0 && CVarPolicePark.GetValueOnGameThread() != 0 && (I = ClipPolice::NearestLane(Here, 12000., 2600., nullptr, Along, Side)) >= 0)
+    {
+        // Off the road altogether, wherever that is: back to it, and not straight at him over whatever stands there.
+        Next = ClipPolice::LanePoint(I, FMath::Clamp(Along + 700., 300., FMath::Max(ClipPolice::Lane(I).Len - 300., 300.)), 0., Here.Z);
+        return true;
+    }
     if (I < 0) { Next = Him; Next.Z = Here.Z; return true; }
     const ClipPolice::FLaneCm L = ClipPolice::Lane(I);
     const double HimAlong = FVector2D::DotProduct(FVector2D(Him.X - L.A.X, Him.Y - L.A.Y), L.Dir);
@@ -1557,6 +1607,7 @@ void FPalmPoliceNear::Follow(APalmVehicle& V)
     const APalmController* PC = Cast<APalmController>(V.GetWorld()->GetFirstPlayerController());
     const AGulfCharacter* Hero = PC ? PC->GetHero() : nullptr;
     const APalmVehicle* His = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
+    if (Hero && PC->GetPawn() && PC->GetPawn() != &V && Believes(V.GetWorld())) { V.PoliceTarget = WhereHeIs(*PC->GetPawn()); return; }
     if (!Hero || !His || His == &V || !His->Driver || !His->IsRoadVehicle() || Hero->IsDead() || Hero->IsSearching() || Hero->GetWantedLevel() < 2) return;
     V.PoliceTarget = His->GetActorLocation();
 }
@@ -1584,7 +1635,7 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
         return Swat(V) || !HisPawn ? Want : FPalmPoliceCrew::Stand(V, WhereHeIs(*HisPawn), Want);
     }
     if (!Swat(V)) FPalmPoliceCrew::Go(V);
-    const FVector Here = V.GetActorLocation(), There = WhereHeIs(*His), Goes = LostHim(World) ? FVector::ZeroVector : His->Road.Velocity;
+    const FVector Here = V.GetActorLocation(), There = WhereHeIs(*His), Goes = HowHeGoes(*His);
     const bool bLost = LostHim(World) != nullptr;
 
     const bool bSwat = Swat(V);
@@ -1682,6 +1733,7 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
 bool FPalmPoliceNear::Looks(const APalmVehicle& V, const AGulfCharacter& Hero, const FVector& Target)
 {
     if (const UPalmSquad* const Squad = UPalmSquad::Of(V.GetWorld()); Squad && Squad->IsBlind()) return false;
+    if (Law::On() && Believes(V.GetWorld())) return false;      // their eyes are in PalmBelief.cpp now, and nobody looks twice
     return !Hero.IsSearching() || !UPalmSquad::SearchOn() || UPalmSquad::InView(V.GetActorLocation(), V.GetActorForwardVector(), Hero, Target, 70.);
 }
 
@@ -1760,13 +1812,38 @@ void FPalmPoliceNear::SwatNext(APalmVehicle& V, FVector& Next)
             if (Man.IsHidden() || FVector::DistSquared2D(Man.GetActorLocation(), Here) > FMath::Square(2600.)) continue;
             Consider(Man, Man.GetActorLocation(), FVector(45., 45., 90.), float(FVector::DotProduct(Man.GetVelocity(), Fwd)), nullptr);
         }
+        // Only as long as it stays on the road. Where neither side of the other one has room it stops behind him.
+        double Left = 0., RightRoom = 0.;
+        const bool bKerbs = ClipPolice::GLive && CVarPolicePark.GetValueOnGameThread() != 0;
+        const bool bLane = bKerbs && Slow && ClipPolice::Room(Here, Fwd, Mine.Y, Left, RightRoom);
+        if (bKerbs && Slow)
+        {
+            const float Wants = float(Mine.Y + SlowBox.Y) + (SlowCar ? 75.f : 95.f);
+            const bool bRight = bLane && SlowSide + Wants <= RightRoom, bLeft = bLane && Wants - SlowSide <= Left;
+            if (!bRight && !bLeft)
+            {
+                static double NextWait = 0.;
+                if (Clock >= NextWait || Clock < NextWait - 5.)
+                {
+                    NextWait = Clock + 3.;
+                    UE_LOG(LogTemp, Display, TEXT("PALM_POLICEPARK waits unit=%s at=(%.0f,%.0f) for=%s lane=%d left=%.0f right=%.0f t=%.2f"), *V.GetName(), Here.X, Here.Y, *Slow->GetName(), bLane ? 1 : 0, Left, RightRoom, Clock);
+                }
+                if (SlowCar) GPalmPoliceSwatWaitsFor = SlowCar;
+                Slow = nullptr;
+            }
+        }
         Passing = Slow;
         if (Slow)
         {
             const float Aside = float(Mine.Y + SlowBox.Y) + (SlowCar ? 75.f : 95.f);
 
             float Way = (!SlowCar && SlowSide < -20.f) ? 1.f : -1.f;
-            if (SlowCar)
+            if (bKerbs)
+            {
+                if (SlowCar) Way = -1.f;                // by the left, if there is a choice
+                if (Way > 0.f ? SlowSide + Aside > RightRoom : Aside - SlowSide > Left) Way = -Way;
+            }
+            else if (SlowCar)
             {
                 double Axis = 0., Off = 1.e9;
                 const bool bAlongX = FMath::Abs(Fwd.X) >= FMath::Abs(Fwd.Y);
@@ -1919,14 +1996,14 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
     const FVector Here = V.GetActorLocation(), Fwd = V.GetActorForwardVector(), Right = V.GetActorRightVector();
     const APalmVehicle* His = Cast<APalmVehicle>(Pawn);
     const bool bDrives = His && His != &V && His->Driver && His->IsRoadVehicle();
-    const FVector There = WhereHeIs(*Pawn), Goes = bDrives && !LostHim(World) ? His->Road.Velocity : FVector::ZeroVector;
+    const FVector There = WhereHeIs(*Pawn), Goes = bDrives ? HowHeGoes(*Pawn) : FVector::ZeroVector;
     const float Gap = float(FVector::Dist2D(There, Here));
     const float In = Want;
     const float Angle0 = FMath::Abs(Turn);
 
     if (!bDrives)
     {
-        const float Foot = FMath::Max(0.f, FMath::Max(0.f, LostHim(World) ? 0.f : float(FVector::DotProduct(Pawn->GetVelocity(), Fwd))) + (Gap - GPalmPoliceSwatStand) * .82f);
+        const float Foot = FMath::Max(0.f, FMath::Max(0.f, float(FVector::DotProduct(HowHeGoes(*Pawn), Fwd))) + (Gap - GPalmPoliceSwatStand) * .82f);
         Want = (Gap > 2500.f && Angle0 < 12.f) ? FMath::Min(Foot, 2200.f) : FMath::Min(Want, Foot);
     }
 

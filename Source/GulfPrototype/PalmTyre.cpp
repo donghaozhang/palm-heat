@@ -244,7 +244,7 @@ bool UPalmTyres::Ready()
     UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     Holder = PalmTinyHolder(*GetWorld());
     if (!Picture || !Picture->GetPlatformData() || !Plane || !Holder) return false;
-    Picture->SRGB = true;
+    Picture->SRGB = false;              // the grey of it is meant as it is written: read as a colour the water would be three times darker
     Picture->NeverStream = true;
     Picture->AddressX = Picture->AddressY = TextureAddress::TA_Clamp;
     for (int32 Level = 0; Level < Done->Levels.Num(); ++Level, Size = Size / 2)
@@ -293,6 +293,9 @@ void UPalmTyres::Draw(float Dark)
         const FVector To = (Eye - B.At).GetSafeNormal();
         const bool bHaze = B.Look == FPalmTyreWater::Haze;
         const float Comes = bHaze ? FMath::Min(1.f, B.Age * 7.f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .35f + B.Age * 9.f) * FMath::Min(1.f, (1.f - B.Age) * 3.2f);
+        // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
+        const float Room = FMath::Sqrt(-Order[I].Key), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(50.f, 220.f, Room), Is = B.Thick * Comes * Light * Clear;
+        if (Is < .012f) { At[I] = FTransform(FQuat::Identity, B.At, FVector(.001)); continue; }        // nobody sees it, and it would still cost its place on the screen
         FQuat Lies;
         FVector Wide(Size, Size, 1.);
         const FVector Across = B.V - To * FVector::DotProduct(B.V, To);
@@ -307,9 +310,7 @@ void UPalmTyres::Draw(float Dark)
         }
         At[I] = FTransform(Lies, B.At, Wide);
         Rest = B.At;
-        // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
-        const float Room = FMath::Sqrt(-Order[I].Key), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(50.f, 220.f, Room);
-        const float Data[4] = { B.Thick * Comes * Light * Clear, 0.f, B.Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - B.Seed * 32.f };
+        const float Data[4] = { Is, 0.f, B.Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - B.Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
     }
     const bool bShow = !Order.IsEmpty();

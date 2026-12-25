@@ -16,7 +16,10 @@ struct FPalmWallStretch
     TArray<FPalmWallBox> Sills;     // rain runs down from under these
     bool bEdge = false;             // and from its upper edge
     bool bFoot = true;              // it stands on the ground
+    float Step = 0.f;               // so high is the base that stands out from it by a hand's breadth; 0: it has none
+    float Floor = 0.f, Over = 0.f;  // above Floor the wall stands so much farther out than below: less than nothing where a new ground floor stands before an old house
     float Bills = 1.f, Paint = 1.f, Dirt = 1.f;     // how much of each: 0 none, 1 a back street
+    int32 Big = 0, Bigs = 2;        // which of the large paintings comes first, counted along the whole street, and for how many of either sort this stretch is good
     int32 Seed = 1;
 };
 

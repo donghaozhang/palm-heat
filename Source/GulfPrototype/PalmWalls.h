@@ -56,6 +56,7 @@ private:
         int32 Asked = INDEX_NONE;                   // the next cell to ask for; before the first the ground, the plane and the upper edge
         int32 Free = 0, Shut = 0, Air = 0;          // cells
         TArray<uint8> Cells;
+        TArray<FPalmWallBox> Taken;                 // what they make together, and then its edges, found one by one
         TSharedPtr<FMade, ESPMode::ThreadSafe> Made;
         UE::Tasks::FTask Work;
         TWeakObjectPtr<UStaticMeshComponent> Flat, Loose;

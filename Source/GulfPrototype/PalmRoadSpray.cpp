@@ -23,6 +23,9 @@ namespace PalmSprayShape
 TAutoConsoleVariable<float> CVarSpray(TEXT("palm.Weather.Spray"), 1.f,
     TEXT("The mist and the sheets of water that wheels throw up on a wet street, and the drops round his own shoes: how strong; 0 = none, as before."), ECVF_Default);
 
+TAutoConsoleVariable<int32> CVarSprayNight(TEXT("palm.Weather.Spray.Night"), 1,
+    TEXT("1 = by night the mist behind the wheels is as dim as the street round it, and red where it hangs before the tail lamps. 0 = as before: a white heart at every wheel, as if a lamp were in it."), ECVF_Default);
+
 constexpr double Reach = 6500.;
 constexpr float HalfLong = 230.f, HalfWide = 90.f, Axle = 140.f, Track = 74.f;      // of the car the mist is made for; for the others it is stretched
 constexpr float SheetLife = .42f, CrownLife = .28f;
@@ -33,7 +36,7 @@ constexpr double Flies = 260.;                              // so high over the 
 struct FSpots
 {
     FMeshDescription Description;
-    FPolygonGroupID Group;
+    FPolygonGroupID Group, Lamps = FPolygonGroupID(INDEX_NONE);     // the second, if there is one: what the tail lamps light
 
     FSpots()
     {
@@ -42,6 +45,12 @@ struct FSpots
         At.GetVertexInstanceUVs().SetNumChannels(1);
         Group = Description.CreatePolygonGroup();
         At.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Spray");
+    }
+
+    void AddLamps()
+    {
+        Lamps = Description.CreatePolygonGroup();
+        FStaticMeshAttributes(Description).GetPolygonGroupMaterialSlotNames()[Lamps] = TEXT("Lamps");
     }
 
     FVertexInstanceID Corner(const FVector& Where, const FVector3f& Normal, float Bright)
@@ -58,7 +67,7 @@ struct FSpots
         return V;
     }
 
-    void Spot(const FVector& Middle, const FVector& Wide, const FVector& High, float Bright, int32 Sides)
+    void Spot(const FVector& Middle, const FVector& Wide, const FVector& High, float Bright, int32 Sides, bool bLamps = false)
     {
         const FVector3f Normal(FVector::CrossProduct(Wide, High).GetSafeNormal());
         const FVertexInstanceID Heart = Corner(Middle, Normal, Bright);
@@ -73,14 +82,14 @@ struct FSpots
         for (int32 I = 0; I < Sides; ++I)
         {
             const FVertexInstanceID Three[3] = {Heart, Rim[I], Rim[(I + 1) % Sides]};
-            Description.CreateTriangle(Group, TArrayView<const FVertexInstanceID>(Three, 3));
+            Description.CreateTriangle(bLamps ? Lamps : Group, TArrayView<const FVertexInstanceID>(Three, 3));
         }
     }
 
     UStaticMesh* Build(UObject* Outer, UMaterialInterface* Material)
     {
         UStaticMesh* const Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
-        Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Material, TEXT("Spray"))).UVChannelData = FMeshUVChannelInfo(100.f);
+        for (int32 Slot = 0; Slot < Description.PolygonGroups().Num(); ++Slot) Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Material, Slot ? TEXT("Lamps") : TEXT("Spray"))).UVChannelData = FMeshUVChannelInfo(100.f);
         UStaticMesh::FBuildMeshDescriptionsParams Params;
         Params.bMarkPackageDirty = false;
         Params.bCommitMeshDescription = false;
@@ -96,9 +105,11 @@ struct FSpots
 
 // Behind every wheel a row of puffs that grow, rise and thin out, and a veil between the two rows behind the car. A puff is two cards that cross, each pair turned another
 // way: a card is a bright line to whoever looks along it, and one looks along a car or across it more than any other way.
-void Mist(FSpots& Out)
+// By night the veil and the cards across the rows, from the bumper on, are what the tail lamps light.
+void Mist(FSpots& Out, bool bNight)
 {
     FRandomStream Rng(77);
+    if (bNight) Out.AddLamps();
     for (int32 Wheel = 0; Wheel < 4; ++Wheel)
     {
         const bool bFront = Wheel < 2;
@@ -106,14 +117,14 @@ void Mist(FSpots& Out)
         for (int32 I = 0; I < (bFront ? 3 : 7); ++I)
         {
             const FVector At((bFront ? Axle : -Axle) - 30. - 44. * I + Rng.FRandRange(-9.f, 9.f), Side * (Track + 4. * I + Rng.FRandRange(-7.f, 7.f)), 7. + 7.5 * I + Rng.FRandRange(-3.f, 5.f));
-            const float Bright = FMath::Min((bFront ? .56f : .72f) - .070f * I, .50f);      // from behind the whole row lies in one place: with the first ones brighter there was a lamp at the wheel
+            const float Bright = FMath::Min((bFront ? .56f : .72f) - .070f * I, bNight ? .50f : 1.f);      // from behind the whole row lies in one place: with the first ones brighter there was a lamp at the wheel
             const double High = 17. + 9. * I, Long = 34. + 14. * I, Wide = 18. + 11. * I, Way = (I + Wheel) & 1 ? 1. : -1.;
             const double One = FMath::DegreesToRadians(Way * (20. + 5. * ((I * 3 + Wheel * 2) % 7))), Two = FMath::DegreesToRadians(-Way * (32. + 5. * ((I * 2 + Wheel * 3 + 4) % 7)));
             Out.Spot(At, FVector(Long * FMath::Cos(One), Long * FMath::Sin(One), 3. * I), FVector(-6., 0., High), Bright, 8);
-            Out.Spot(At - FVector(16., 0., 0.), FVector(Wide * FMath::Cos(Two), Wide * FMath::Sin(Two), 0.), FVector(-5., 0., High), Bright * .92f, 8);
+            Out.Spot(At - FVector(16., 0., 0.), FVector(Wide * FMath::Cos(Two), Wide * FMath::Sin(Two), 0.), FVector(-5., 0., High), Bright * .92f, 8, bNight && !bFront && I > 1 && I < 5);
         }
     }
-    for (int32 I = 0; I < 5; ++I) Out.Spot(FVector(-255. - 62. * I, Rng.FRandRange(-12.f, 12.f), 16. + 9. * I), FVector(0., 84. + 15. * I, 0.), FVector(-6., 0., 16. + 10. * I), .44f - .06f * I, 8);
+    for (int32 I = 0; I < 5; ++I) Out.Spot(FVector(-255. - 62. * I, Rng.FRandRange(-12.f, 12.f), 16. + 9. * I), FVector(0., 84. + 15. * I, 0.), FVector(-6., 0., 16. + 10. * I), .44f - .06f * I, 8, bNight);
 }
 
 // What a wheel throws to its right, a fifth of a second after it: drops on their arcs, and the thin body of the sheet between them.
@@ -200,12 +211,13 @@ void UPalmRoadSpray::Prepare(UWorld& World)
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Holder = Material ? World.SpawnActor<AActor>(Params) : nullptr;
     if (!Holder) return;
+    bNight = PalmSprayShape::CVarSprayNight.GetValueOnGameThread() != 0;
     USceneComponent* const Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
     Holder->SetRootComponent(Root);
     Root->RegisterComponent();
     {
         PalmSprayShape::FSpots Spots;
-        PalmSprayShape::Mist(Spots);
+        PalmSprayShape::Mist(Spots, bNight);
         Shapes.Add(Spots.Build(this, Material));
     }
     {
@@ -221,6 +233,25 @@ void UPalmRoadSpray::Prepare(UWorld& World)
     for (int32 I = 0; I < MaxCars + MaxSheets + MaxCrowns; ++I) Place(Shapes[I < MaxCars ? 0 : I < MaxCars + MaxSheets ? 1 : 2], Material);
     Mists.SetNum(MaxCars);
     Sheets.SetNum(MaxSheets + MaxCrowns);
+    for (int32 I = 0; I < MaxCars; ++I) Reds.Add_GetRef(UMaterialInstanceDynamic::Create(Material, this))->SetScalarParameterValue(TEXT("Glow"), 0.f);
+    if (bNight) for (int32 I = 0; I < MaxCars; ++I) Pieces[I]->SetMaterial(1, Reds[I]);
+}
+
+// The switch was turned: the other mist for all.
+void UPalmRoadSpray::Dress(bool bLamps)
+{
+    bNight = bLamps;
+    Tinted = -1.f;
+    PalmSprayShape::FSpots Spots;
+    PalmSprayShape::Mist(Spots, bNight);
+    Shapes[0] = Spots.Build(this, Glows[0]->Parent);
+    for (int32 I = 0; I < MaxCars; ++I)
+    {
+        Mists[I].GlowShown = -1.f;
+        Pieces[I]->SetStaticMesh(Shapes[0]);
+        Pieces[I]->SetMaterial(0, Glows[I]);
+        if (bNight) Pieces[I]->SetMaterial(1, Reds[I]);
+    }
 }
 
 void UPalmRoadSpray::Hide()
@@ -319,6 +350,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
     const float Much = FMath::Max(PalmSprayShape::CVarSpray.GetValueOnGameThread(), 0.f), Power = Much * FMath::Clamp((Wet - .2f) / .45f, 0.f, 1.f);
     if (Power <= 0.f || Pieces.Num() < MaxCars + MaxSheets + MaxCrowns || !PalmBeachTraffic::Active()) { Hide(); return; }
     bShown = true;
+    if (const bool bLamps = PalmSprayShape::CVarSprayNight.GetValueOnGameThread() != 0; bLamps != bNight) Dress(bLamps);
     NextSound -= DeltaTime;
     NextTake -= DeltaTime;
     if (NextTake <= 0.f)
@@ -327,12 +359,13 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         Take(World, Camera, bSpare);
     }
     // As bright as the rain is under the same sky; in the dark most of its light comes from the tail lamps before it.
-    const float Light = (Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, .22f, (Dark - .6f) / .4f)) / 6.f;
+    const float Light = (Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, bNight ? .125f : .22f, (Dark - .6f) / .4f)) / 6.f;
     if (FMath::Abs(Dark - Tinted) > .05f)
     {
         Tinted = Dark;
         const FLinearColor Water(4.7f, 5.6f, 6.8f), Lit = FMath::Lerp(Water, FLinearColor(5.6f, 4.8f, 5.2f), Dark);
-        for (int32 I = 0; I < Glows.Num(); ++I) Glows[I]->SetVectorParameterValue(TEXT("Tint"), I < MaxCars ? Lit : Water);
+        for (int32 I = 0; I < Glows.Num(); ++I) Glows[I]->SetVectorParameterValue(TEXT("Tint"), I < MaxCars || bNight ? Lit : Water);
+        for (UMaterialInstanceDynamic* const Red : Reds) Red->SetVectorParameterValue(TEXT("Tint"), FMath::Lerp(Water, FLinearColor(6.6f, 2.1f, 1.9f), Dark));
     }
     const UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>();
     const double Ground = PalmBeachTraffic::RoadZ() + .5;
@@ -384,7 +417,12 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             if (!Mist.bWanted) Mist = FMist();
             continue;
         }
-        if (FMath::Abs(Glow - Mist.GlowShown) > .04f * FMath::Max(Mist.GlowShown, 0.f)) { Mist.GlowShown = Glow; Glows[I]->SetScalarParameterValue(TEXT("Glow"), Glow); }
+        if (FMath::Abs(Glow - Mist.GlowShown) > .04f * FMath::Max(Mist.GlowShown, 0.f)) 
+        {
+            Mist.GlowShown = Glow;
+            Glows[I]->SetScalarParameterValue(TEXT("Glow"), Glow);
+            if (bNight) Reds[I]->SetScalarParameterValue(TEXT("Glow"), Glow);
+        }
         Mist.NextShape -= DeltaTime;
         if (Mist.NextShape <= 0.f)
         {
@@ -426,5 +464,5 @@ FString UPalmRoadSpray::Status() const
 {
     int32 Now = 0;
     for (const FMist& Mist : Mists) Now += Mist.Share > 0.f ? 1 : 0;
-    return FString::Printf(TEXT("mists=%d splashes=%d steps=%d"), Now, Splashes, Steps);
+    return FString::Printf(TEXT("mists=%d splashes=%d steps=%d night=%d"), Now, Splashes, Steps, int32(bNight));
 }

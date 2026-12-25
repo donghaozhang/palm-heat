@@ -58,6 +58,8 @@ public:
     void Corners(float Much);
     /** Eats at the edges, as of an old bill on a wall. */
     void Tear(float Much, uint32 Seed);
+    /** Any shape there is: Sd says how far a point of the cell is outside it, Ink what colour it has there, both in pixels from the corner of the cell. */
+    template <typename FSd, typename FInk> void Put(float X0, float Y0, float X1, float Y1, float Soft, FSd&& Sd, FInk&& Ink);
 
     static float Noise(float X, float Y, uint32 Seed);
     static float Clouds(float X, float Y, uint32 Seed);
@@ -65,12 +67,27 @@ public:
     const float& Across() const { return W; }
     const float& Down() const { return H; }
 
+    /** Above 0: words drawn larger than they were cut keep a hard edge instead of a soft one. */
+    float Crisp = 0.f;
+
 private:
     void Blend(int32 X, int32 Y, const FLinearColor& Ink, float Cover);
-    template <typename FSd, typename FInk> void Put(float X0, float Y0, float X1, float Y1, float Soft, FSd&& Sd, FInk&& Ink);
     static TArray<FVector2f> Bend(TConstArrayView<FVector2f> Points, bool bSmooth, bool bClosed);
 
     FPalmPicture& On;
     FIntRect Cell;
     float W, H;
 };
+
+template <typename FSd, typename FInk> void FPalmBrush::Put(float X0, float Y0, float X1, float Y1, float Soft, FSd&& Sd, FInk&& Ink)
+{
+    Soft = FMath::Max(Soft, 1.f);
+    const int32 Ax = FMath::Max(0, FMath::FloorToInt32(X0 - Soft)), Ay = FMath::Max(0, FMath::FloorToInt32(Y0 - Soft));
+    const int32 Bx = FMath::Min(Cell.Width(), FMath::CeilToInt32(X1 + Soft)), By = FMath::Min(Cell.Height(), FMath::CeilToInt32(Y1 + Soft));
+    for (int32 Y = Ay; Y < By; ++Y)
+        for (int32 X = Ax; X < Bx; ++X)
+        {
+            const float Px = X + .5f, Py = Y + .5f, Cover = FMath::Clamp(.5f - Sd(Px, Py) / Soft, 0.f, 1.f);
+            if (Cover > 0.f) Blend(Cell.Min.X + X, Cell.Min.Y + Y, Ink(Px, Py), Cover);
+        }
+}

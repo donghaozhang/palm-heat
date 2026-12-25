@@ -284,20 +284,23 @@ bool UPalmClothFolds::Live(FWears& Each, float Seconds, float Dt, float Deep, fl
     if (!Each.bSits && Sways > 0.f)
     {
         const float Blows = Seconds * 1.3f + float(Part->GetUniqueID() % 97);
+        // At a walk little of it would be seen: what is small is shown nearly three times as far, and what is far no farther than it is.
+        const auto Shown = [](const FVector& Off) { return Off * (2.8 / (1. + .42 * Off.Size())); };
         const FVector Stirs = Blown + FVector(FMath::PerlinNoise1D(Blows), FMath::PerlinNoise1D(Blows * .8f + 31.f), 0.) * (.9 * Blown.Size());
-        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Stirs, Dt, 130., 7.5, .0065, 7.);
-        const FVector Hem = Each.Hem.Off * (Each.On * Sways);
+        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Stirs * .5, Dt, 130., 7.5, .0065, 7.);
+        const FVector Hem = Shown(Each.Hem.Off) * (Each.On * Sways);
         Its[12] = float(Hem.X); Its[13] = float(Hem.Y); Its[14] = float(Hem.Z);
         const FVector Ahead = Stands.TransformVectorNoScale(Front);
         for (int32 I = 0; I < 2; ++I)
         {
             // Arms swing to and fro, so it is enough to know how far a sleeve is behind along the way he looks.
-            Each.Cuff[I].Swing(Stands.TransformPosition(At(EBone(HandL + I))), Stirs * .5, Dt, 300., 13., .0026, 3.4);
-            Its[10 + I] = float(FVector::DotProduct(Each.Cuff[I].Off, Ahead)) * Each.On * Sways;
+            Each.Cuff[I].Swing(Stands.TransformPosition(At(EBone(HandL + I))), Stirs * .25, Dt, 150., 8., .0042, 5.);
+            Its[10 + I] = float(FVector::DotProduct(Shown(Each.Cuff[I].Off), Ahead)) * Each.On * Sways;
             FHangs& Leg = Each.Leg[I];
-            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Stirs * .4, Dt, 260., 12., .0042, 4.5);
-            Its[20 + I * 2] = float(Leg.Off.X) * Each.On * Sways;
-            Its[21 + I * 2] = float(Leg.Off.Y) * Each.On * Sways;
+            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Stirs * .2, Dt, 260., 12., .0042, 4.5);
+            const FVector Off = Shown(Leg.Off) * (Each.On * Sways);
+            Its[20 + I * 2] = float(Off.X);
+            Its[21 + I * 2] = float(Off.Y);
         }
     }
     Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Its, Numbers));

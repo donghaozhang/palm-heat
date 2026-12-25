@@ -42,7 +42,6 @@ struct FPalmYardPlan
     TArray<FCar> Cars;
     TArray<FNet> Nets;
     TArray<FGlow> Lights;
-    TArray<FVector> Glows;
     FPalmYardPool Basin;
     FVector Pool = FVector::ZeroVector;
     bool bPool = false;

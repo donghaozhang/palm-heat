@@ -27,6 +27,8 @@ TAutoConsoleVariable<float> CVarNeonBright(TEXT("palm.NightNeon.Bright"), 1.35f,
 
 TAutoConsoleVariable<float> CVarHalo(TEXT("palm.NightNeon.Halo"), .16f, TEXT("How bright the wall behind a neon tube is at night, in the colour of the tube. Cards that shine, not lamps. 0 = none."));
 
+TAutoConsoleVariable<int32> CVarSunny(TEXT("palm.NightWindows.Sunny"), 1, TEXT("1 = by day the rooms behind the glass are dim and the neon is faint, as one sees them from a sunny street. 0 = the houses shine at noon as they do at night."));
+
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 22: the paint of a curtain with a light behind it. The table ends with a row that is not one, for there may be none.
 const FPartRow Parts[] = {
@@ -313,6 +315,7 @@ void UPalmNightWindows::Homes(double Now, float Show)
     {
         if (From.Kind != EKind::Homes && From.Kind != EKind::Shops) continue;
         const float Full = From.Kind == EKind::Homes || From.Base > 3.f ? FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f) : 1.f;
+        const float Seen = FMath::Lerp(1.f, From.Kind == EKind::Homes ? .15f : .32f, Sun);
         for (int32 I = From.First; I < From.First + From.Many; ++I)
         {
             FGroup& Group = Groups[I];
@@ -321,13 +324,13 @@ void UPalmNightWindows::Homes(double Now, float Show)
                 Group.Next = Now + (From.Kind == EKind::Shops ? Dice.FRandRange(150.f, 400.f) : Dice.FRandRange(60.f, 180.f));
                 if (Now > 5.) Group.Level = Room(From.Kind == EKind::Shops, Dice.FRand());
             }
-            const float Want = From.Base * FMath::Lerp(1.f, Group.Level * Full, Show);
+            const float Want = From.Base * FMath::Lerp(1.f, Group.Level * Full, Show) * Seen;
             if (FMath::Abs(Want - Group.Shown) < .002f) continue;
             Group.Shown = Want;
             Made[I]->SetScalarParameterValue(BrightName, Want);
         }
     }
-    const float Bright = CVarCurtain.GetValueOnGameThread() * Show;
+    const float Bright = CVarCurtain.GetValueOnGameThread() * Show * FMath::Lerp(1.f, .2f, Sun);
     for (int32 I = 0; I < Curtains.Num(); ++I)
     {
         FGroup& Group = Groups[Curtains[I]];
@@ -373,7 +376,7 @@ void UPalmNightWindows::Tubes(double Now, float Show)
             else if (From.Way == Turns) Part = ((FMath::FloorToInt32(Clock / .8) + K) & 1) ? 1.3f : .3f;
             else if (From.Way == Breathes) Part = .8f + .45f * float(FMath::Sin(Clock * 1.5 + K * 1.2));
             FGroup& Group = Groups[From.First + K];
-            const float Want = From.Base * Boost * FMath::Lerp(1.f, Part, Show);
+            const float Want = From.Base * Boost * FMath::Lerp(1.f, Part, Show) * FMath::Lerp(1.f, .3f, Sun);
             if (FMath::Abs(Want - Group.Shown) < .015f * From.Base) continue;
             Group.Shown = Want;
             Made[From.First + K]->SetScalarParameterValue(BrightName, Want);
@@ -558,6 +561,12 @@ void UPalmNightWindows::RoundRooms()
             RoundPaints.Add(Copy);
         }
     }
+    if (FMath::Abs(Sun - RoundSun) > .02f)
+        if (const FSource* const Home = Sources.FindByPredicate([](const FSource& Each) { return Each.Kind == EKind::Homes && Each.Base < 3.f; }))
+        {
+            RoundSun = Sun;
+            for (int32 I = 0; I < RoundPaints.Num(); ++I) RoundPaints[I]->SetScalarParameterValue(BrightName, Home->Base * RoundLevels[I] * FMath::Clamp(CVarBright.GetValueOnGameThread(), .1f, 1.f) * FMath::Lerp(1.f, .15f, Sun));
+        }
     // By day the houses' keeper lays a paint without light on them, and after dark the shining one again: ours follows.
     const bool bRooms = bWindows && CVarRound.GetValueOnGameThread() != 0 && !UPalmMapStage::DayRaised(GetWorld());
     for (FPane& Pane : Panes)
@@ -667,6 +676,7 @@ void UPalmNightWindows::Tick(float DeltaSeconds)
     ThinkAt = Now + 1. / 15.;
     // By full daylight everything is as the map has it, in the evening half of it, at night all.
     const float Show = UPalmMapStage::DayRaised(World) ? 0.f : FMath::Lerp(.45f, 1.f, PalmCity::Dark(World));
+    Sun = !CVarSunny.GetValueOnGameThread() ? 0.f : UPalmMapStage::DayRaised(World) ? 1.f : FMath::RoundToFloat(50.f * FMath::GetMappedRangeValueClamped(FVector2f(.08f, .36f), FVector2f(1.f, 0.f), Dark)) / 50.f;       // in steps, or a hundred paints changed all evening
     if (bWindows) Homes(Now, Show);
     if (bNeonOn) { Tubes(Now, Show); Buzz(Now, Show); }
     else if (Now >= CheckAt) { CheckAt = Now + 2.; Rest(true); }

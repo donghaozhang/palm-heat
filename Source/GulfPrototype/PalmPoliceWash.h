@@ -26,6 +26,9 @@ struct FPalmPoliceWash
 
     /** How far the night has come for the lights below, 0 to 1. 0 by day and with palm.Police.Throw 0: then all is as Shine and the two small lamps have it. */
     static float Night(const UWorld* World);
+
+    // How bright one side of the bar is now, 0 to 1. The lens, the walls and the wet road all go by this one number, so that they come and go in the same picture.
+    static float Beat(double Turns, int32 Side);
     /** The two lamps of a bar are made for it, or are again what they were. */
     static void Dress(UPointLightComponent& Lamp, int32 Side, bool bThrows, float RadiusWas, const FLinearColor& TintWas);
     /** In each frame instead of Shine: the bar's own two lamps light walls, people, cars and the road, red and blue in turn. Shines: how bright the lenses are now. GroundZ: the street under the car. */

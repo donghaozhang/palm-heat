@@ -60,6 +60,8 @@ private:
         EState Is = Fresh;
         bool bGarden = false;
         bool bAlley = false;
+        bool bBack = false;                         // of a garden wall: the side that looks away from its road, at whatever lies behind it
+        double Later = 0.;                          // and that is not looked at before
         float Clear = 0.f;                          // in the alley: where it has no window for certain
         bool bBlind = false;                        // a garden wall that stops no ray: then the box of its mesh is believed
         float Plane = 0.f;                          // where the wall is along +X; the rays find out

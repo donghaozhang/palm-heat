@@ -863,7 +863,7 @@ void UPalmWalls::FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces, TConst
             const FSlab& Next = Slabs[J];
             const float R0 = float(Next.R0 - First.R0), R1 = float(Next.R1 - First.R0);
             Wall.Parts.Add(Next.Its);
-            if (First.bLow) Wall.Joints.Add(R0);
+            if (First.bLow) { Wall.Joints.Add(R0); Wall.Ridges.Add(Next.Foot + Next.High); }
             else
                 for (double To = 0.; Next.R0 - Reached > 3.; Reached = To)
                 {
@@ -1009,6 +1009,7 @@ bool UPalmWalls::FindGarden()
                     Wall->On.High = float(Each->High);
                 }
                 Wall->Joints.Add(Wall->On.Long);
+                Wall->Ridges.Add(Each->A.Z + Each->High);
                 Wall->On.Long += float(Each->Long);
             }
         }
@@ -1203,7 +1204,35 @@ bool UPalmWalls::Survey(FWall& Wall)
         for (int32 Turns = 0; Turns < 4; ++Turns) { const float Mid = (Good + Bad) * .5f; (Even(Mid) ? Good : Bad) = Mid; }
         Wall.On.Gaps.Add({R0, Good, R1, Wall.On.High + 5.f});
     }
+    if (bOnWall && Wall.Ridges.Num() && Wall.Ridges.Num() == Wall.Joints.Num() && CVarWallsCoat.GetValueOnGameThread()) Crown(Wall);
     return Wall.On.High > 90.f;
+}
+
+void UPalmWalls::Crown(FWall& Wall)
+{
+    // They are all of one shape: how one of them leans back up there, seen from its end, does for the others. Something may stand before the first.
+    const int32 Many = Wall.Joints.Num();
+    const auto End = [&](int32 K) { return K + 1 < Many ? Wall.Joints[K + 1] : Wall.On.Long; };
+    const double Foot = Wall.At.GetLocation().Z;
+    TArray<FVector2f>& Line = Wall.On.Crown;
+    const auto Follow = [&](int32 K)
+    {
+        const float R = FMath::Lerp(Wall.Joints[K], End(K), .43f), Ridge = float(Wall.Ridges[K] - Foot);
+        Line.Reset();
+        for (float Down = 24.f; Down > .4f; Down -= 1.2f)
+        {
+            FDepth Met;
+            if (Ask(Wall, R, Ridge - Down, Wall.Plane + Before, Wall.Plane - 24.f, Met) == EHit::Air) break;
+            const float Back = Met.Out - Wall.Plane;
+            if (Back > .8f || (Line.Num() && Back > Line.Last().Y + .5f)) return false;
+            if (Back > -.4f) Line.Reset();
+            Line.Add(FVector2f(-Down, FMath::Min(Back, 0.f)));
+        }
+        return Line.Num() > 3 && Line.Last().Y < -3.f;
+    };
+    if (!Follow(Many / 2) && !Follow(0) && !Follow(Many - 1)) { Line.Reset(); return; }
+    Straighten(Line, .3f);
+    for (int32 K = 0; K < Many; ++K) if (End(K) - Wall.Joints[K] > 60.f) Wall.On.Caps.Add(FVector3f(Wall.Joints[K], End(K), float(Wall.Ridges[K] - Foot)));
 }
 
 void UPalmWalls::Frame(FWall& Wall, const FVector2f& Piece)
@@ -1698,7 +1727,7 @@ int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
 void UPalmWalls::Report()
 {
     // A street is all the walls in one line.
-    struct FStreet { FName Name; int32 Walls = 0, Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Bare = 0, Shut = 0, Coats = 0, Cracks = 0, Gaps = 0, Dust = 0, Litter = 0, Mounds = 0; double Metres = 0.; };
+    struct FStreet { FName Name; int32 Walls = 0, Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Bare = 0, Shut = 0, Coats = 0, Cracks = 0, Gaps = 0, Dust = 0, Litter = 0, Mounds = 0, Caps = 0; double Metres = 0.; };
     TArray<FStreet> Streets;
     FIntVector Faults = FIntVector::ZeroValue;
     FStreet Sum;
@@ -1720,7 +1749,7 @@ void UPalmWalls::Report()
             To->Shut += Wall.Shut + Wall.Air;
             if (Wall.Is == FWall::Bare) { ++To->Bare; continue; }
             ++To->Walls; To->Bills += Wall.Bills; To->Paints += Wall.Paints; To->Rest += Wall.Rest; To->Skipped += Wall.Skipped; To->Metres += Wall.On.Long * .01;
-            To->Coats += Wall.Coats; To->Cracks += Wall.Cracks; To->Gaps += Wall.On.Gaps.Num();
+            To->Coats += Wall.Coats; To->Cracks += Wall.Cracks; To->Gaps += Wall.On.Gaps.Num(); To->Caps += Wall.On.Caps.Num();
             To->Dust += Wall.Dust; To->Litter += Wall.Litter; To->Mounds += Wall.Mounds;
         }
         Faults += Wall.Faults;
@@ -1732,8 +1761,8 @@ void UPalmWalls::Report()
         const FStreet& S = Streets[I];
         if (S.Walls) UE_LOG(LogTemp, Display, TEXT("PALM_WALLS street=%s walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d taken_cells=%d bare=%d"), *S.Name.ToString(), S.Walls, S.Metres, S.Bills, S.Paints, S.Rest, S.Skipped, S.Shut, S.Bare);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d shutters=%d backs=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d vines=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d screwed_on=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
-        Sum.Walls, Alley, Shutters, Backs, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Sum.Mounds, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, FPalmWallBusy::In(GetWorld()).Num(), Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d shutters=%d backs=%d metres=%.0f coats=%d cracks=%d gaps=%d caps=%d dust=%d litter=%d vines=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d screwed_on=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
+        Sum.Walls, Alley, Shutters, Backs, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Caps, Sum.Dust, Sum.Litter, Sum.Mounds, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, FPalmWallBusy::In(GetWorld()).Num(), Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
 }
 
 void UPalmWalls::Check()

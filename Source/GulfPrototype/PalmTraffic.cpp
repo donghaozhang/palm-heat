@@ -374,7 +374,8 @@ struct FPalmTrafficState
     int32 Gathered = 0, GatherFrom = 0, NearHim = 0, InPicture = 0, Yielded = 0;
     double NextUnjam = 0.;
     int32 Rings = 0;
-    uint32 Layout = 0;              // changes when the cars stand in another order in Cars
+    TArray<uint32> Order;           // the numbers of the cars as they stand in Cars
+    uint32 Layout = 0;              // goes up when that changes: what anybody has noted down about places in Cars is worth nothing then
     double NextHorn = 0.;           // one horn at a time where nobody is to blame
     double FlowFrom = 0.;
     int32 FlowCrossed = 0, Touches = 0;
@@ -1874,7 +1875,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         PalmLights::bShortAmber = GPalmTrafficAhead != 0;
         T.Cars.Reset(); T.Foreign.Reset(); T.People.Reset(); T.Law.Reset();
         const ACharacter* Seated = nullptr;
-        bool bSeatedInCar = false;
+        bool bSeatedInCar = false, bOtherOrder = false;
         for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
         {
             if (!Each.IsValid()) continue;
@@ -1899,6 +1900,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 Entry.Port = X.TrafficPort;
                 Entry.Car = ReadCar(X);
                 Entry.Vehicle = &X;
+                if (!T.Order.IsValidIndex(Port.CarIndex)) T.Order.Add(0);
+                if (T.Order[Port.CarIndex] != Port.Id) { T.Order[Port.CarIndex] = Port.Id; bOtherOrder = true; }
                 if (X.IsResponding() && !X.Driver) T.Law.Add(&X);
             }
             else if (X.Kind == EPalmVehicleKind::Bike || X.Kind == EPalmVehicleKind::Helicopter)
@@ -1917,6 +1920,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 Entry.Bounds.extents = { float(Bounds.BoxExtent.Y) * .01f, float(Bounds.BoxExtent.Z) * .01f, float(Bounds.BoxExtent.X) * .01f };
             }
         }
+        if (T.Order.Num() != T.Cars.Num()) { T.Order.SetNum(T.Cars.Num()); bOtherOrder = true; }
+        if (bOtherOrder) ++T.Layout;
         T.Player = pt::PlayerInfo{};
         if (const APlayerController* const Watcher = World->GetFirstPlayerController(); Watcher && Watcher->PlayerCameraManager) T.Eye = Watcher->PlayerCameraManager->GetCameraLocation();
         for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))

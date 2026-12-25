@@ -460,13 +460,14 @@ bool UPalmRoofs::Raise()
     FStock::FMade& Made = Stock->Made[I];
     if (UInstancedStaticMeshComponent* const Many = House.Is.IsValid() ? nullptr : House.Many.Get())
     {
-        House.Is = Put(Many->GetStaticMesh(), House.At, 0.f, true, true);
+        House.Is = Put(Many->GetStaticMesh(), House.At, 0.f, true, true, true);
         if (House.Is.IsValid()) Swap(House, true);
     }
     UStaticMeshComponent* const Part = House.Is.Get();
     if (Part && !House.bFine)
     {
-        Put(Made.Big.Mesh(this, Skin, Made.Solids), House.At, 0.f, true);
+        House.bShades = Shades(House, Eye());
+        House.Outline = Put(Made.Big.Mesh(this, Skin, Made.Solids), House.At, 0.f, true, House.bShades);
         Big += Made.Big.Tris;
         if (bColour) Dye(House);
         const double Size = House.At.GetScale3D().X;
@@ -488,7 +489,7 @@ bool UPalmRoofs::Raise()
     return false;
 }
 
-UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge, bool bHouse)
+UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge, bool bShade, bool bHouse)
 {
     if (!Mesh || !IsValid(Holder)) return nullptr;
     // An added house stays an instance, now the only one of its part: whoever goes through the houses of the map leaves it out as before, whenever that is.
@@ -501,7 +502,7 @@ UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, f
     if (bLarge) Part->SetCollisionProfileName(TEXT("BlockAll")); else Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetGenerateOverlapEvents(false);
     Part->SetCanEverAffectNavigation(false);
-    Part->SetCastShadow(bLarge);
+    Part->SetCastShadow(bShade);
     Part->SetReceivesDecals(bHouse);
     Part->SetVisibleInRayTracing(false);
     Part->bAffectDistanceFieldLighting = false;
@@ -670,14 +671,36 @@ float UPalmRoofs::Reach() const
     return FMath::Clamp(CVarRoofsFar.GetValueOnGameThread(), 2000.f, 100000.f) * FMath::Clamp(FMath::RoundToFloat(Zoom * 4.f) * .25f, 1.f, 1.75f);
 }
 
+FVector UPalmRoofs::Eye() const
+{
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    return PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+}
+
+// What throws a shadow is drawn once more for the sun and for every lamp, seen or not. Beyond the reach of the details the wall of the house throws one, and that will do.
+bool UPalmRoofs::Shades(const FHouse& House, const FVector& From) const
+{
+    const UStaticMeshComponent* const Part = House.Is.Get();
+    return Part && Part->Bounds.GetBox().ComputeSquaredDistanceToPoint(From) < FMath::Square(double(FarWas) + (House.bShades ? 2500. : 0.));
+}
+
 void UPalmRoofs::Keep()
 {
     const double Now = FPlatformTime::Seconds();
-    if (Now < LooksAt || Houses.Num() == 0) return;
+    const FVector From = Eye();
+    // A cut to another street does not wait.
+    if (Houses.Num() == 0 || (Now < LooksAt && FVector::DistSquared(From, EyeWas) < FMath::Square(4000.))) return;
     LooksAt = Now + .5;
+    EyeWas = From;
     // The added houses were taken away, or put up anew: so we begin again.
     if (Houses.ContainsByPredicate([](const FHouse& H) { return H.Copy != INDEX_NONE && !H.Many.IsValid(); })) { Clear(); return; }
     Light();
+    for (FHouse& House : Houses)
+        if (const bool bTo = Shades(House, From); bTo != House.bShades)
+        {
+            House.bShades = bTo;
+            if (UStaticMeshComponent* const Part = House.Outline.Get()) Part->SetCastShadow(bTo);
+        }
     // Others paint walls, too, when the light or the map changes.
     for (int32 I = 0; I < 8 && bColour; ++I) { Turn = (Turn + 1) % Houses.Num(); Dye(Houses[Turn]); }
 }

@@ -20,6 +20,8 @@ TAutoConsoleVariable<int32> CVarEdit(TEXT("palm.Shots.Edit"), 1, TEXT("1 = the f
 
 TAutoConsoleVariable<int32> CVarDoor(TEXT("palm.Shots.Door"), 1, TEXT("1 = when the player gets into a car or out of it the film stands two and a half metres from that door, from his last steps until it is shut. 0 = it only does so while the game plays by itself, and from further off."));
 
+TAutoConsoleVariable<float> CVarStuck(TEXT("palm.Shots.Stuck"), 2.f, TEXT("So many seconds a car stands until the film leaves what goes along behind it and beside it for a picture near by: a wheel, its face, the kerb. 0 = only when that picture is over."));
+
 FVector Upwards(double Z) { return FVector(0., 0., Z); }
 bool InLane(const FVector& P) { return PalmBeachTraffic::Active() && PalmBeachTraffic::OnCarriageway(P.X, P.Y); }
 FVector Aside(const FVector& Way) { return FVector(-Way.Y, Way.X, 0.); }
@@ -212,6 +214,28 @@ bool Driven(const APalmVehicle& But, const FVector& Eye)
     return false;
 }
 
+// He is about to run into something. From beside that place: he comes in from one side of the picture and is stopped in the middle of it. The camera stands quite
+// still, so it is he who moves, and the blow is the first thing that shakes it.
+void Blow(FBook& Book, double Hand)
+{
+    const FSubject& Him = Book.Him;
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Him.Who.Get());
+    const FVector Way = (Him.Meets - Him.At).GetSafeNormal2D(), Right = Aside(Way), Stops = Him.Meets - Way * Him.Half.X;       // the middle of his car, when its nose is there
+    if (!Car || Way.IsNearlyZero()) return;
+    const double Floor = Him.At.Z - Him.Drop;
+    struct FStand { double Back, Off, Tall; float Fov; int32 Size; float Likes; };
+    static constexpr FStand Stands[] = {{40., 800., 72., 60.f, 2, 1.6f}, {-60., 610., 58., 66.f, 2, 1.1f}, {330., 640., 84., 64.f, 2, .7f}, {90., 1150., 150., 48.f, 3, .6f}, {-30., 480., 52., 74.f, 2, .2f}};
+    for (const double Side : {Hand, -Hand}) for (const FStand& Each : Stands)
+    {
+        const FVector P = Stops - Way * Each.Back + Right * Side * Each.Off, At(P.X, P.Y, Floor + Each.Tall);
+        FShot& Shot = Book.Add(EKind::Path, At, At, Each.Fov, Each.Fov - 1.f, .002f, .3f, Each.Size);
+        Shot.bWorld = true;
+        Shot.LookFrom = Shot.LookTo = FVector(Stops.X, Stops.Y, Floor + 72.) - Way * (Each.Off * .2);         // more room on the side from which he comes
+        Shot.Seconds = 2.5f;
+        Shot.Prior = 4.f + Each.Likes + (Side == Hand ? 1.2f : 0.f) - (Driven(*Car, At) ? 3.f : 0.f);
+    }
+}
+
 // Two and a half metres from the door, where somebody would stand who holds it for him: before it, or behind it. The open leaf ends beside him in that picture and
 // not before him. Further off from before the car and from behind it, along the side with the door, or over the bonnet from the other side. The camera stands there,
 // he comes to it or gets out, and when he drives off it looks after him.
@@ -260,6 +284,7 @@ using namespace Room;
 
 bool IsOn() { return CVarEdit.GetValueOnGameThread() != 0; }
 bool AtDoors() { return CVarDoor.GetValueOnGameThread() != 0; }
+bool Stuck(const FSubject& Him, double StillFor) { return Him.bCar && CVarStuck.GetValueOnGameThread() > 0.f && StillFor > CVarStuck.GetValueOnGameThread(); }
 
 const TCHAR* Name(EScene Scene)
 {
@@ -399,6 +424,13 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     const double Speed = Him.Going.Size2D(), Low = 35. - Him.Drop;
     // On his right he goes to the right in the picture, and there the cameras stay for as long as he does not turn round or come straight at one of them.
     const double Hand = bNamed && Before.Wish != 0. ? Before.Wish : FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
+    if (Why && FCString::Strcmp(Why, TEXT("crash")) == 0 && !bNamed)
+    {
+        if (!Him.Meets.IsZero()) Blow(Book, Hand);
+        Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });
+        Plan.bReady = Plan.Tries.IsEmpty();
+        return;
+    }
     const auto May = [&](EKind Kind) { return Allowed(Kind) && (bNamed ? Kind == Only : Scene != EScene::Talks); };
     const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight && !Him.Lamps ? 3 : 4); };
 
@@ -428,7 +460,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     if (bRig && Scene != EScene::Boards)
     {
         const auto Rigs = [&](EKind Kind, PalmCarRig::EMove Move) { if (May(Kind)) PalmCarRig::Offer(Plan, Move, Him, Before, Hand, Lead, bNamed); };
-        if (bMoves || bNamed) Rigs(EKind::Low, PalmCarRig::EMove::Low);
+        if (bMoves || bNamed || CVarStuck.GetValueOnGameThread() > 0.f) Rigs(EKind::Low, PalmCarRig::EMove::Low);
         if (bNamed || (bMoves && !bTurns)) Rigs(EKind::Side, PalmCarRig::EMove::Side);
         if (bMoves || bNamed) Rigs(EKind::Trail, PalmCarRig::EMove::Tail);
         Rigs(EKind::Nose, PalmCarRig::EMove::Front);
@@ -560,6 +592,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         else if (Shot.Kind == EKind::Trail) Score -= Him.bLooks ? -2.f : Him.Tense > .6f ? 2.f : 3.5f;      // his own view is much like it; but when he looks at something it shows him and that
         else if (bRig && Shot.Kind == EKind::Mount) Score -= 1.5f;         // the one by the wheel shows more of the same
         if (!bOfRig) Score += Shot.Likes;
+        if (bCar && !bMoves && CVarStuck.GetValueOnGameThread() > 0.f) Score += Shot.Size <= 2 ? 1.2f : Shot.Size >= 4 ? -1.5f : 0.f;         // he stands: near by something still goes on
         if (Him.bLooks && (Shot.Kind == EKind::Wide && Shot.From.X < 0.)) Score += 1.5f;
         if (bNight) Score -= Shot.Kind == EKind::Drone ? 4.f : Him.Lamps ? 0.f : Shot.Size > 3 ? 1.5f : Shot.Kind == EKind::Tele ? 1.f : 0.f;      // a black street, and he a dot in it
         if (Dark > 0.f)                     // after dark a picture lives by what burns in it, and black grass from above is none

@@ -374,7 +374,7 @@ TArray<FTransform> NbUpright(UPoseableMeshComponent* Rider, const FReferenceSkel
 constexpr float NbOutLast = .5f, NbOutPace = 1.45f;
 
 // From the seat by the right door to the one at the wheel.
-constexpr float NbSlideSeconds = 1.05f, NbCrown = 19.f;       // and from the root of his head to the top of the cap
+constexpr float NbSlideSeconds = 1.45f, NbSlideOutSeconds = 1.05f, NbCrown = 19.f;       // and from the root of his head to the top of the cap
 
 // The worst of one entry, for its line in the log.
 struct FNbFit
@@ -723,10 +723,10 @@ bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
     {
         if (GNb.Car.Get() == &Car && Car.Rider && GNb.bPlanned && !bEnter)
         {
-            const float Keys = NbOutLast + (GNb.Duration + (GNb.bRight ? 0.f : NbTailSeconds) - NbOutLast) / NbOutPace, Left = FMath::Clamp(IntoSeat, 0.f, 1.f) * (Keys + (GNb.bRight ? NbSlideSeconds : 0.f));
+            const float Keys = NbOutLast + (GNb.Duration + (GNb.bRight ? 0.f : NbTailSeconds) - NbOutLast) / NbOutPace, Left = FMath::Clamp(IntoSeat, 0.f, 1.f) * (Keys + (GNb.bRight ? NbSlideOutSeconds : 0.f));
             const float T = Left <= NbOutLast ? Left : NbOutLast + (Left - NbOutLast) * NbOutPace;
             if (T < GNb.Duration - 2.e-4f) Apply(Car, T);
-            else if (GNb.bRight) Slide(Car, (Left - Keys) / NbSlideSeconds);
+            else if (GNb.bRight) Slide(Car, (Left - Keys) / NbSlideOutSeconds);
             else
             {
                 Car.SetDoorOpening(Car.DoorSide, 0.f);
@@ -932,7 +932,7 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     Rider->SetRelativeTransform(Car.BoardingSeat);
     Rider->RefreshBoneTransforms();
     Car.ExitCapsule = Place;
-    Car.BoardingDuration = NbOutLast + (GNb.Duration + (GNb.bRight ? 0.f : NbTailSeconds) - NbOutLast) / NbOutPace + (GNb.bRight ? NbSlideSeconds : 0.f);
+    Car.BoardingDuration = NbOutLast + (GNb.Duration + (GNb.bRight ? 0.f : NbTailSeconds) - NbOutLast) / NbOutPace + (GNb.bRight ? NbSlideOutSeconds : 0.f);
     UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s body=%s s=%.2f stood=%d place=%.1f,%.1f,%.1f side=%s"), *Car.ModelId, Body->Key, Car.BoardingDuration, bStood ? 1 : 0, Place.X, Place.Y, Place.Z,
         GNb.bRight ? TEXT("R") : TEXT("L"));
     return true;
@@ -1852,12 +1852,14 @@ void FPalmBoardNewB::Slide(APalmVehicle& Car, float U)
     if (!Body || S.Beside.Bones.Num() != Bones || S.Wheel.Bones.Num() != Bones) return;
     U = FMath::Clamp(U, 0.f, 1.f);
     const FNbSat &A = S.Beside, &B = S.Wheel;
-    const float Into = NbRamp(U, .10f, .84f), Over = NbRamp(U, .14f, .72f), Raised = NbRamp(U, .06f, .30f) * (1.f - NbRamp(U, .50f, .76f));
+    // In he takes his time: a hand on the wheel, up over what is between the seats with the head down, and back into the seat with his weight. Out he hurries.
+    const float Into = S.bOut ? NbRamp(U, .10f, .84f) : NbRamp(U, .14f, .86f), Over = S.bOut ? NbRamp(U, .14f, .72f) : NbRamp(U, .14f, .82f);
+    const float Raised = S.bOut ? NbRamp(U, .06f, .30f) * (1.f - NbRamp(U, .50f, .76f)) : NbRamp(U, .10f, .34f) * (1.f - NbRamp(U, .60f, .82f)), Sinks = S.bOut ? 0.f : NbRamp(U, .74f, .86f) * (1.f - NbRamp(U, .88f, 1.f));
     for (int32 Bone = 0; Bone < Bones; ++Bone) Rider->BoneSpaceTransforms[Bone].Blend(A.Bones[Bone], B.Bones[Bone], Into);
     Rider->MarkRefreshTransformDirty();
     const FQuat Turned = FQuat(FVector::UpVector, FMath::DegreesToRadians(-10.f * Raised)) * FQuat::Slerp(A.Root.GetRotation(), B.Root.GetRotation(), Into);
     constexpr auto Space = EBoneSpaces::ComponentSpace;
-    const FVector Hip = FMath::Lerp(A.Hip, B.Hip, Over) + FVector(8., 0., Body->Lift) * Raised;
+    const FVector Hip = FMath::Lerp(A.Hip, B.Hip, Over) + FVector(8., 0., Body->Lift) * Raised + FVector(-1., 0., -2.) * Sinks;
     Rider->SetRelativeTransform(FTransform(Turned, Hip - Turned.RotateVector(Rider->GetBoneLocationByName(TEXT("pelvis"), Space))));
 
     // His head goes first and the hips after it; and as much further over, or deeper into the seat, as it takes to keep his cap off the roof.
@@ -1868,7 +1870,7 @@ void FPalmBoardNewB::Slide(APalmVehicle& Car, float U)
         Bone.SetRotation((Turned.Inverse() * By * Turned * Bone.GetRotation()).GetNormalized());
         Rider->SetBoneTransformByName(Name, Bone, Space);
     };
-    FQuat Bent = FQuat(FVector::XAxisVector, FMath::Asin(FMath::Clamp((Hip.Y - FMath::Lerp(A.Hip.Y, B.Hip.Y, NbRamp(U, 0.f, .48f))) / 62., -.8, .8))) * FQuat(FVector::YAxisVector, FMath::DegreesToRadians(Body->Bow * Raised));
+    FQuat Bent = FQuat(FVector::XAxisVector, FMath::Asin(FMath::Clamp((Hip.Y - FMath::Lerp(A.Hip.Y, B.Hip.Y, NbRamp(U, 0.f, .48f))) / 62., -.8, .8))) * FQuat(FVector::YAxisVector, FMath::DegreesToRadians(Body->Bow * Raised - 6.f * Sinks));
     Turn(TEXT("spine_01"), FQuat::Slerp(FQuat::Identity, Bent, .5));
     Turn(TEXT("spine_03"), FQuat::Slerp(FQuat::Identity, Bent, .5));
     const double Roof = FMath::Max3(double(Body->RoofZ) - 1.5 - NbCrown, A.Head.Z, B.Head.Z);
@@ -1904,8 +1906,14 @@ void FPalmBoardNewB::Slide(APalmVehicle& Car, float U)
 
     // The left hand goes to the near side of the wheel, pulls, and on to its place; the right one lets go of the door, pushes off the seat he leaves and follows.
     const FVector Near = B.Hand[1] + FVector(-1., 2., 5.), Push = A.Hip + FVector(6., -4., 6.);
-    const float LeftOut = NbRamp(U, .02f, .30f), LeftOn = NbRamp(U, .46f, .78f), RightOut = NbRamp(U, .02f, .30f), RightOn = NbRamp(U, .52f, .90f);
-    NbLimb(Rider, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), FMath::Lerp(FMath::Lerp(A.Hand[0], Near, LeftOut), B.Hand[0], LeftOn) + FVector(-6., 0., 4.) * FMath::Sin(PI * LeftOn), FVector(-.25, -.55, -1.), Hold);
+    const float LeftOut = NbRamp(U, .02f, .30f), LeftOn = S.bTouch ? NbRamp(U, .60f, .86f) : NbRamp(U, .46f, .78f), RightOut = NbRamp(U, .02f, .30f), RightOn = NbRamp(U, .52f, .90f);
+    if (S.bTouch)
+    {
+        // On top of the rim, the palm down and the fingers over it.
+        NbLimb(Rider, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), B.Hand[0], FVector(-.25, -.55, -1.), LeftOn * Hold);
+        NbHand(Rider, S.HandRig[0], 0, .5 * (B.Hand[0] + B.Hand[1]) + FVector(15., 3., 16.5), FVector(.85, .1, -.5), FVector(-.4, 0., -1.), FVector(-.2, -.8, -.7), LeftOut * (1.f - LeftOn));
+    }
+    else NbLimb(Rider, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), FMath::Lerp(FMath::Lerp(A.Hand[0], Near, LeftOut), B.Hand[0], LeftOn) + FVector(-6., 0., 4.) * FMath::Sin(PI * LeftOn), FVector(-.25, -.55, -1.), Hold);
     NbLimb(Rider, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), FMath::Lerp(FMath::Lerp(A.Hand[1], Push, RightOut), B.Hand[1], RightOn) + FVector(-8., 0., 5.) * FMath::Sin(PI * RightOn), S.bTouch ? FMath::Lerp(NbElbowIn * FVector(1., -1., 1.), FVector(-.4, .7, -.5), NbRamp(U, .16f, .55f)) : FVector(-.4, .7, -.5), Hold);
     Rider->RefreshBoneTransforms();
 }

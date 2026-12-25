@@ -1333,6 +1333,7 @@ void Cue(UWorld* World, double DeltaSeconds)
     if (City.Late > .2f) Wants -= 2;
     const double Half = FMath::DegreesToRadians(FMath::Clamp(double(Fov), 10., 120.) * .5), Zoom = FMath::Tan(Half) / .84, Edge = FMath::Cos(Half), Counts = FMath::Min(5500. / Zoom, 13000.);
     int32 In = 0, Comes = 0, Rays = 24;
+    const UPalmLife* const Life = UPalmLife::Of(World);
     TArray<FVector, TInlineAllocator<48>> There;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
     {
@@ -1342,7 +1343,7 @@ void Cue(UWorld* World, double DeltaSeconds)
         FKnown* const K = GKnown.FindByPredicate([Ped](const FKnown& One) { return One.Ped.Get() == Ped; });
         if (FVector::DotProduct((P - Eye).GetSafeNormal2D(), Ahead) <= Edge) { Comes += K && Now < K->Cued + 12.; continue; }
         if (Rays-- > 0 && !IsOpen(World, Eye, P + FVector(0., 0., 70.))) continue;
-        ++In;
+        In += !(bNew && Life && Life->HasSeat(*Ped));      // full tables do not make a street of it
         There.Add(P);
         if (K) K->Shown = Now;
     }

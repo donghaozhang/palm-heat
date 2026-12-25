@@ -30,6 +30,8 @@ public:
     bool HoldsCar() const { return bHolds && bWheels; }
     /** How much of the light at the camera he, or the car he drives, gets in his own view, where nobody else may be near: 0 to 1. */
     float Fill() const { return Fills; }
+    /** The same for a car: its side needs twice as much as a face does, and already while the sun goes down, for before a wall in the sun it is all shade. White paint needs less. */
+    float CarFill() const { return Needs * FMath::Min(2.1f, 5.f * Fills); }
     /** So many times brighter that light is now, for everybody: 1 by day and without this. */
     float Lift() const { return Lifts; }
     /** Where the one is whom the picture is about; false while nobody is lit. */
@@ -54,7 +56,7 @@ private:
     TWeakObjectPtr<const AActor> Filmed;        // whom a film camera shows, a man or a car; nobody in his own view
     TWeakObjectPtr<const AActor> Stands;        // whom the lights stand behind now
     double NextLook = 0., NextLine = 0., NextFace = 0.;
-    float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f, Shone = 1.f;
+    float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f, Shone = 1.f, Needs = 1.f;
     int32 NextLamp = 0, Keeps = 0;
     bool bHolds = false, bWheels = false, bShaped = false;
 

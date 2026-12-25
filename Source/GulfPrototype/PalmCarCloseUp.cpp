@@ -77,7 +77,8 @@ bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.Ge
 bool Colour(const UMaterialInterface& Of, FName Name, FLinearColor& Out) { return Of.GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Out); }
 
 // Which of the three it is, by what it can do and not by its name. The rear window of the low coupe is nearly black on purpose (.77), and the red one is a lamp: they stay. All the others have .66, and .2 to .27 on his own car.
-uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
+// Cracked, that window wants the new glass as well: the rays of the old one are as broad as beams of light.
+uint8 KindOf(const UMaterialInterface& Skin, bool bBody, bool bCracked)
 {
     float Value = 0.f;
     FLinearColor Dent;
@@ -86,7 +87,7 @@ uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
     {
         if (Number(Skin, TEXT("Refr"), Value)) return bBody ? IsLamp : 0;       // the glass before a round head lamp
         FLinearColor Tint(.5f, .5f, .5f);           // its alpha is one, so GetMax would call no glass dark
-        return Colour(Skin, TEXT("Color"), Tint) && FMath::Max3(Tint.R, Tint.G, Tint.B) < .06f && Number(Skin, NameDark, Value) && Value < .72f ? IsPane : 0;
+        return Colour(Skin, TEXT("Color"), Tint) && FMath::Max3(Tint.R, Tint.G, Tint.B) < .06f && Number(Skin, NameDark, Value) && (bCracked || Value < .72f) ? IsPane : 0;
     }
     if (!bBody) return 0;
     if (Number(Skin, NameStop, Value)) return IsLamp;
@@ -211,6 +212,12 @@ namespace
 FLinearColor Told(const FLinearColor& Dent, int32 Which) { return FLinearColor(Dent.R, Dent.G, Dent.B, Which > 3 && Dent.A > 1.f ? FMath::Min(.66f, FMath::Frac(Dent.A)) : Dent.A); }
 }
 
+static bool Cracks(const APalmVehicle* Car)
+{
+    FPalmDish Webs[4];
+    return Car && UPalmDents::Stars(*Car, 0, Webs) && Webs[0].Level > 0.f;
+}
+
 UMaterialInterface* UPalmCarCloseUp::Under(const UStaticMeshComponent* Piece, int32 Slot, UMaterialInterface* Seen) const
 {
     for (const FPalmCloseCar& Each : Cars)
@@ -226,6 +233,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
     if ((What & IsLamp) && !Learn(Row, *Look.Pieces[0])) What &= ~IsLamp;
     if (!What) return;
     Each.Wears |= What;
+    if (What & IsPane) Each.bCracked = Cracks(Each.Car.Get());
     int32 Counts[3] = {}, Waiting = 0;
     for (int32 Side = 0; Side < 3; ++Side)
     {
@@ -238,7 +246,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
             if (!Seen) continue;
             FPalmWornSlot* Worn = Each.Worn.FindByPredicate([Piece, Slot](const FPalmWornSlot& W) { return W.Piece.Get() == Piece && W.Slot == Slot; });
             if (Worn && (!(Worn->What & What) || Worn->Now == Seen)) continue;
-            const uint8 Kind = Worn && Worn->Was == Seen ? Worn->What : KindOf(*Seen, Side == 0) & What;
+            const uint8 Kind = Worn && Worn->Was == Seen ? Worn->What : KindOf(*Seen, Side == 0, Each.bCracked) & What;
             UMaterialInterface* const Skin = !Kind ? nullptr : Skins[Kind == IsLamp ? SkinLamp : Kind == IsPane ? SkinPane : Kind == IsDash ? SkinDash : SkinTrim].Get();
             if (!Skin) continue;
             if (!Worn || Worn->Was != Seen)
@@ -266,7 +274,10 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                 {
                     Worn->Now->SetScalarParameterValue(NameDoor, float(Side == 0 ? 0 : Side == 1 ? -1 : 1));
                     Worn->Now->SetScalarParameterValue(NameOwn, FMath::Frac(float(Piece->GetUniqueID()) * .137f));
-                    Number(*Seen, NameDark, Each.Dark);
+                    float Dark = Each.Dark;
+                    Number(*Seen, NameDark, Dark);
+                    if (Dark < .72f) Each.Dark = Dark;
+                    else Worn->Stays = Dark;
                 }
                 if (Kind == IsDash)
                 {
@@ -274,7 +285,11 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
                     Worn->Now->SetVectorParameterValue(NameDials, Each.Inside->Dials);
                 }
             }
-            if (Kind == IsPane) Worn->Now->SetScalarParameterValue(NameClear, Each.Smoke = Each.Dark);
+            if (Kind == IsPane)
+            {
+                if (Worn->Stays <= 0.f) Each.Smoke = Each.Dark;
+                Worn->Now->SetScalarParameterValue(NameClear, Worn->Stays > 0.f ? Worn->Stays : Each.Smoke);
+            }
             Put(*Piece, Slot, Worn->Now);
             // The shadow of a wheel that turns is seen by nobody: that of a car that waits at a light stays as it is, and is not drawn again in every frame. The engine reads this together with the new skin.
             if (Kind == IsDash) Piece->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
@@ -290,7 +305,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
     Each.Wet = -1.f;
     Each.Wipes = -1;
     Each.Shine = -1.f;
-    Each.Day = 0.f;
+    if (What & IsLamp) Each.Day = 0.f;
     if (const APalmVehicle* const V = Each.Car.Get(); V && !Said.Contains(V->GetBodyKey()))
     {
         Said.Add(V->GetBodyKey());
@@ -707,6 +722,12 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];
             if (bShine) { Each.Shine = Bright; Each.Afar = Afar; Each.Day = Day; }
         }
+        if ((Each.Wears & IsPane) && Cracks(V) != Each.bCracked)
+        {
+            Each.bCracked = !Each.bCracked;
+            if (Each.bCracked) PutOn(Each, Look, IsPane);
+            else if (Each.Worn.ContainsByPredicate([](const FPalmWornSlot& W) { return W.Stays > 0.f; })) TakeOff(Each, IsPane);           // repaired
+        }
         if (Each.Wears & IsPane)
         {
             // Where a pane is exchanged it is as dark as the one before it, so that nobody sees it happen, and it clears as the car draws near.
@@ -714,7 +735,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             if (Smoke != Each.Smoke)
             {
                 Each.Smoke = Smoke;
-                for (const FPalmWornSlot& Worn : Each.Worn) if (Worn.What == IsPane && Worn.Now) Worn.Now->SetScalarParameterValue(NameClear, Smoke);
+                for (const FPalmWornSlot& Worn : Each.Worn) if (Worn.What == IsPane && Worn.Now && Worn.Stays <= 0.f) Worn.Now->SetScalarParameterValue(NameClear, Smoke);
             }
             const int8 Wipes = Look.bDriven && City.Rain > .05f ? 1 : 0;
             if (FMath::Abs(Each.Wet - Wet) > .03f || (Wet == 0.f && Each.Wet != 0.f) || Wipes != Each.Wipes || FMath::Abs(Each.Night - Night) > .05f)

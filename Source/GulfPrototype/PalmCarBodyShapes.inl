@@ -333,24 +333,21 @@ inline void AddPipe(FPart& Part, double Y, double Z, double Front, double Tail, 
     Part.Sheet(Before, 6, -1., Iron);
 }
 
-/** Three slanting bars on the front wing: the badge of the fast model. */
+/** Three slanting bars on the front wing: the badge of the fast model. Each is a small cushion: its upper half mirrors the sky and its lower one the road. A flat one mirrors the wall over the way and nothing else. */
 inline void AddBadge(FPart& Part, double Side)
 {
+    static const double Up[] = { 1.07, 1., .76, .42, 0., -.42, -.76, -1., -1.07 }, Over[] = { -1.16, -1., -.5, .5, 1., 1.16 };      // the first and the last of them lie in the skin
     for (int32 I = 0; I < 3; ++I)
     {
-        const double X = 83.5 - 2.6 * I, Low = 65.6, High = 69.4 - .9 * I, Lean = 1.5 * (High - Low) / 3.8, Skin = 91.3 + .02 * I;
-        TArray<FVector> Face, Rim[4];
-        const auto At = [&](double Ahead, double Up, double Out) { return FVector(X - Ahead - Lean * (Up - Low) / (High - Low), Side * (Skin + Out), Up); };
-        const FVector Top[] = { At(0., High, .34), At(1.5, High, .34), At(1.5, Low, .34), At(0., Low, .34) }, Foot[] = { At(-.12, High + .12, -.3), At(1.62, High + .12, -.3), At(1.62, Low - .12, -.3), At(-.12, Low - .12, -.3) };
-        for (const FVector& P : Top) Face.Add(P);
-        Part.Lid(Face, FVector(0., Side, 0.), Bright);
-        for (int32 K = 0; K < 4; ++K)
-        {
-            const int32 L = (K + 1) % 4;
-            for (const FVector& P : { Top[K], Top[L], Foot[L], Foot[K] }) Rim[K].Add(P);
-            const FVector N = FVector::CrossProduct(Top[L] - Top[K], Foot[K] - Top[K]).GetSafeNormal(), Middle = (Top[0] + Top[2]) * .5;
-            Part.Lid(Rim[K], FVector::DotProduct(N, Top[K] + Top[L] - Middle * 2.) < 0. ? N * -1. : N, Bright);
-        }
+        const double Tall = (3.8 - .9 * I) * .5, X = 82.75 - 2.6 * I;
+        TArray<FVector> Points;
+        for (const double V : Up)
+            for (const double U : Over)
+            {
+                const bool bFoot = FMath::Abs(U) > 1. || FMath::Abs(V) > 1.;
+                Points.Add(FVector(X - .75 * U - .75 * Tall / 1.9 * (V + 1.), Side * (91.3 + .02 * I + (bFoot ? -.3 : .14 + .46 * (1. - V * V) + .1 * (1. - U * U))), 65.6 + Tall * (V + 1.)));
+            }
+        Part.Sheet(Points, UE_ARRAY_COUNT(Over), Side, Bright);
     }
 }
 

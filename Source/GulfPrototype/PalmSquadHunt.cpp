@@ -270,10 +270,10 @@ struct FPalmHunt
         }
         return Many;
     }
-    /** A gap between two houses, seven metres wide at the most, that goes on for a while: whoever runs from them is soonest gone in there. Rather one that lay on his way. */
-    bool FindDoor()
+    /** A gap between two houses, seven metres wide at the most, that goes on for a while: whoever runs from them is soonest gone in there. Rather one that lay on his way; at first, as long as they do not know the half of what is round about, only a good one. */
+    bool FindDoor(double Least)
     {
-        double Most = 0.;
+        double Most = Least;
         for (const int32 I : Wave)
         {
             const FCell& C = Cells[I];
@@ -579,7 +579,7 @@ void UPalmSquad::Posts(double Now)
     FPalmHunt& H = *Map;
     if (H.Door != INDEX_NONE || Now < H.Began + .9 || Now < H.DoorAt || Now > H.Began + 7. || CVarSquadPosts.GetValueOnGameThread() == 0) return;
     H.DoorAt = Now + .4;
-    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor()) return;
+    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor(Now < H.Began + 2.6 ? 1. : 0.)) return;
     const FVector Mouth = H.Cells[H.Door].At, End = H.Cells[H.Inside].At;
     FMan* Goes = nullptr;
     FMan* Stays = nullptr;

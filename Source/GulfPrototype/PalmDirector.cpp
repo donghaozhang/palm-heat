@@ -1029,7 +1029,8 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     if (bOnly)
     {
         const bool bKeeps = OnlySide == 0. && Before.Wish != 0.;
-        if (Failed == (bKeeps ? 1 : 3) && PalmCarRig::Has(Him)) { OnlyKind = OnlyKind == EKind::Trail ? EKind::Low : EKind::Trail; OnlySide = bKeeps ? Before.Wish : 0.; }       // no room for that one here: behind him there is
+        const bool bOurs = OnlyKind == EKind::Low || OnlyKind == EKind::Side || OnlyKind == EKind::Trail || OnlyKind == EKind::Nose || OnlyKind == EKind::Tele;       // a crane or a drone that was asked for stays one
+        if (Failed == (bKeeps ? 1 : 3) && bOurs && PalmCarRig::Has(Him)) { OnlyKind = OnlyKind == EKind::Trail ? EKind::Low : EKind::Trail; OnlySide = bKeeps ? Before.Wish : 0.; }       // no room for that one here: behind him there is
         if (Failed < 5) { Urgent = 0.; return AskNext(PC, Why, .05, Now); }        // it was asked for: other places for the same picture
         Only = nullptr;
         return Home(PC, TEXT("none"), 2.5);

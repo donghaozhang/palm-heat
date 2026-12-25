@@ -342,10 +342,11 @@ void UPalmSkin::Keep(const FString& Key, UMaterialInstanceDynamic* Made, FName R
 
 void UPalmSkin::Send(FPalmSkinPaint& Each) const
 {
-    const int32 Now = Step();
+    const int32 Now = Step(Each);
     if (!Each.Paint || Each.Shown == Now) return;
     Each.Shown = Now;
-    const float Wet = Now / 16.f;
+    const float Wet = (Now & 31) / 16.f;
+    if (Each.Shine >= 0.f) Each.Paint->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(Each.Shine, Each.Dim, (Now >> 5) / 8.f));
     Each.Paint->SetScalarParameterValue(Each.Rough, FMath::Lerp(Each.Dry, Each.Soaked, Wet));
     const float Left = FMath::Lerp(1.f, Each.Dark, Wet);
     Each.Paint->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Each.Tint.R * Left, Each.Tint.G * Left, Each.Tint.B * Left, Each.Tint.A));
@@ -527,9 +528,17 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .50f : .38f, .22f, Colour, .55f);
                     break;
                 }
-                if (Lit && Hair == PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Specular"), .28f);
-                else if (Lit) Ours->SetScalarParameterValue(TEXT("Round"), .5f);         // hair lies in locks, and lit like one ball some of them turn grey
+                if (Lit && Hair != PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Round"), .5f);         // hair lies in locks, and lit like one ball some of them turn grey
                 Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .58f : .45f, .24f, Colour, .55f);
+                if (Lit)
+                {
+                    // Seen against a light even brown hair is a mirror, and at night, with a lamp behind everybody, it had white locks at both sides. Then it has half as much shine as in the sun.
+                    FPalmSkinPaint& Each = Paints.Last();
+                    Each.Shine = Hair == PalmPaint::HairBeard ? .28f : .35f;
+                    Each.Dim = Hair == PalmPaint::HairBeard ? .11f : .13f;
+                    Each.Shown = -1;
+                    Send(Each);
+                }
                 break;
             }
             case EKind::Cloth:
@@ -969,12 +978,15 @@ void UPalmSkin::Tick(float DeltaSeconds)
     // It takes a shower a quarter of a minute to get through to the skin, and a minute and a half to dry again.
     const FPalmCityState& City = PalmCity::Now(World);
     const float Fixed = CVarPalmSkinWet.GetValueOnGameThread();
+    const float Hour = PalmCity::Dark(World);
+    const bool bLeap = FMath::Abs(Hour - Night) > .3f;          // a cut to another hour: everybody at once, or somebody's hair would go dull before one's eyes
+    Night = Hour;
     if (Fixed >= 0.f) Soak = FMath::Min(Fixed, 1.f);
     else if (!World->IsPaused()) Soak = FMath::Clamp(Soak + (City.Rain > .05f ? DeltaSeconds * City.Rain / 15.f : -DeltaSeconds / 90.f), 0.f, 1.f);
-    for (int32 I = 0, Sent = 0; I < Paints.Num() && I < 48 && Sent < 6; ++I)
+    for (int32 I = 0, Sent = 0; I < Paints.Num() && (bLeap || (I < 48 && Sent < 6)); ++I)
     {
         Cursor = (Cursor + 1) % Paints.Num();
-        if (Paints[Cursor].Shown != Step()) { Send(Paints[Cursor]); ++Sent; }
+        if (Paints[Cursor].Shown != Step(Paints[Cursor])) { Send(Paints[Cursor]); ++Sent; }
     }
 
     const double Ms = (FPlatformTime::Seconds() - From) * 1000.;

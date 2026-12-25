@@ -1,5 +1,6 @@
 #include "PalmWallVine.h"
 
+#include "Algo/AnyOf.h"
 #include "Math/RandomStream.h"
 
 namespace
@@ -150,7 +151,7 @@ void FPalmVine::Keep(TArray<TArray<FColor>>& Copies)
     }
 }
 
-TArray<FPalmVine> FPalmVine::Of(const FPalmWallStretch& On, float Top, int32 Line, float Much)
+TArray<FPalmVine> FPalmVine::Of(const FPalmWallStretch& On, float Top, int32 Line, float Much, TConstArrayView<FPalmWallBox> Clear)
 {
     constexpr float Every = 1900.f;
     TArray<FPalmVine> All;
@@ -167,13 +168,17 @@ TArray<FPalmVine> FPalmVine::Of(const FPalmWallStretch& On, float Top, int32 Lin
         Is.Out = Rng.FRandRange(28.f, 44.f);
         Is.Kind = Rng.FRand() < .7f ? 0 : 1;
         Is.Seed = I * 131 + Line * 17 + 7;
-        if (Luck > .72f * Much || At < 0.f || At >= On.Long || On.Long < Is.Wide + 12.f) continue;
-        for (const float Aside : {0.f, 130.f, -130.f, 260.f, -260.f, 420.f, -420.f})
+        if (Luck > .84f * Much || At < 0.f || At >= On.Long) continue;
+        // If there is no room for it as it is, a smaller one will do.
+        for (int32 Try = 0; Try < 26; ++Try)
         {
+            const float Aside = (Try % 13 + 1) / 2 * (Try & 1 ? 75.f : -75.f);
+            if (Try == 13) Is.Wide = FMath::Max(230.f, Is.Wide * .5f);
+            if (On.Long < Is.Wide + 12.f) continue;
             Is.R = FMath::Clamp(At + Aside, Is.Wide * .5f + 6.f, On.Long - Is.Wide * .5f - 6.f);
             const FPalmWallBox Its = Is.Box(Top);
             const auto IsIn = [&Its](const FPalmWallBox& No) { return No.Meets(Its, 12.f); };
-            if (On.Gaps.ContainsByPredicate(IsIn) || On.Not.ContainsByPredicate(IsIn) || All.ContainsByPredicate([&](const FPalmVine& B) { return FMath::Abs(B.R - Is.R) < (B.Wide + Is.Wide) * .5f; })) continue;
+            if (On.Gaps.ContainsByPredicate(IsIn) || On.Not.ContainsByPredicate(IsIn) || Algo::AnyOf(Clear, IsIn) || All.ContainsByPredicate([&](const FPalmVine& B) { return FMath::Abs(B.R - Is.R) < (B.Wide + Is.Wide) * .5f; })) continue;
             All.Add(Is);
             break;
         }

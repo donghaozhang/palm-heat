@@ -35,6 +35,7 @@ TAutoConsoleVariable<int32> CVarDust(TEXT("palm.Gait.Dust"), 1,
 TAutoConsoleVariable<int32> CVarGaitLog(TEXT("palm.Gait.Log"), 0,
     TEXT("1: a line PALM_GAIT step for every shoe that moves more than two centimetres while it bears weight, with when it began to and in how many pictures the grip had it."));
 std::atomic<int32> GHeldShoes{0};
+std::atomic<float> GSetsOff{0.f};
 constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f;       // cm/s2, deg/s, cm/s he came with, and how wet the ground may be
 
 /** A few pale flakes, low over the ground, the way he was going. */
@@ -151,6 +152,9 @@ void PalmGait::Told(float Back, float Fore, float Kept, float Gave)
 }
 
 void PalmGait::Held(int32 Shoes) { GHeldShoes = Shoes; }
+
+void PalmGait::SetsOff(float Share) { GSetsOff = Share; }
+float PalmGait::SetsOff() { return GSetsOff; }
 
 void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
 {

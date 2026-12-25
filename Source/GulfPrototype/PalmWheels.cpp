@@ -501,6 +501,9 @@ void UPalmWheels::Tick(float DeltaSeconds)
     PalmWheels::Cost.Sum += Ms; PalmWheels::Cost.Most = FMath::Max(PalmWheels::Cost.Most, Ms); ++PalmWheels::Cost.Frames;
 }
 
+FPalmRoadDynamics& UPalmWheels::RoadOf(APalmVehicle& Car) { return Car.Road; }
+const FPalmRoadDynamics& UPalmWheels::RoadOf(const APalmVehicle& Car) { return Car.Road; }
+
 void UPalmWheels::Tell() const
 {
     FString Cars;

@@ -252,9 +252,11 @@ bool IsRoad(const APawn& Car, const FVector& Ground)
 
 void Blow(const FVector& Ground, const FVector& Speed, float Slip, float Wet)
 {
-    const int32 Most = Skids.bThick ? Puffs : Thin;
-    FPuff& P = Skids.Puff[Skids.NextPuff % Most];
-    Skids.NextPuff = (Skids.NextPuff + 1) % Most;
+    int32 Next = Skids.NextPuff % Thin;
+    Skids.NextPuff = Next + 1;
+    // In a long slide there are not enough of them: the one that is nearly gone anyway starts again.
+    if (Skids.bThick) for (int32 I = 0; I < Puffs; ++I) if (Skids.Puff[I].Age > Skids.Puff[Next].Age) Next = I;
+    FPuff& P = Skids.Puff[Next];
     FRandomStream& Dice = Skids.Dice;
     if (Skids.bThick)
     {

@@ -3,6 +3,7 @@
 #include "PalmCarSignals.h"
 #include "PalmCityState.h"
 #include "PalmDriverFit.h"
+#include "PalmMap.h"
 #include "PalmMapBeachWk.h"
 #include "PalmRoster.h"
 #include "PalmTiny.h"
@@ -17,6 +18,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 // Where things are in each body, in the space of the model: the middle of the steering wheel and its size, the middle of the speedometer and the size of the instruments, and for each wiper where
@@ -41,8 +43,9 @@ TAutoConsoleVariable<float> CVarCarCabin(TEXT("palm.CarCabinLight"), 1.f,
 TAutoConsoleVariable<float> CVarCarDoorLight(TEXT("palm.CarDoorLight"), 1.f,
     TEXT("How strong the lamp in the roof of a car near the camera is, which burns after dark while one of its doors is open: on whoever gets in, on the seats, and out on the road. 0: none, as before."));
 TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f, TEXT("How bright bulbs, bowls and cells are, against what is right for them."));
+TAutoConsoleVariable<float> CVarCarLampDay(TEXT("palm.CarLampBowl.Day"), .2f, TEXT("How far on the head lamps of a car that is driven are under the sun, 0 to 1. 0: dark until the evening."));
 
-constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
+constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4, IsTrim = 8;
 constexpr int32 Most = 6, MostLate = 3, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
 constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
 constexpr float HeadDazzle[] = {45.f, 17.f, 21.f, 21.f, 15.f};            // how much brighter head lamps are where they are exchanged than from a step away, when their material cannot say itself how bright the ones before them were
@@ -55,8 +58,9 @@ const FPalmCarInside Insides[] = {
     {TEXT("pack:SUV"), TEXT("SUV"), {34.79f, -40.33f, 127.08f, 1.0135f}, {65.3f, -48.49f, 132.44f, 1.1302f}, {{-70.7f, 138.5f, 74.3f, 23.8f}, {3.4f, 138.8f, 71.7f, 22.f}}},
     {TEXT("pack:Hatchback"), TEXT("Hatchback"), {29.58f, -35.64f, 90.2f, 1.f}, {56.75f, -42.92f, 93.78f, 1.f}, {{-58.1f, 94.f, 69.4f, 18.f}, {.2f, 94.2f, 67.1f, 16.4f}}},
 };
-constexpr int32 SkinLamp = 0, SkinPane = 1, SkinDash = 2, Skins_Num = 3, Pics = 6;
-const TCHAR* const SkinNames[Skins_Num] = {TEXT("M_PalmLamp"), TEXT("M_PalmGlazing"), TEXT("M_PalmDash")};
+constexpr int32 Coupe = 1;          // of those: beside its rear window its cabin is as white as paper, and any lamp of the street makes a white patch of that. A cabin of its own (M_PalmCabin) has it grey, like the lining above.
+constexpr int32 SkinLamp = 0, SkinPane = 1, SkinDash = 2, SkinTrim = 3, Skins_Num = 4, Pics = 6;
+const TCHAR* const SkinNames[Skins_Num] = {TEXT("M_PalmLamp"), TEXT("M_PalmGlazing"), TEXT("M_PalmDash"), TEXT("M_PalmCabin")};
 
 // The pictures of the lamps, by how the names of those in the car's own material end, and what the new material calls them.
 const TCHAR* const PicEnds[Pics] = {TEXT("_BaseColor"), TEXT("_OcclusionRoughnessMetallic"), TEXT("_Normal"), TEXT("_Emissive"), TEXT("_Emissive_Brake"), TEXT("_Emissive_Reverse")};
@@ -64,7 +68,7 @@ const FName PicNames[Pics] = {TEXT("Pic"), TEXT("Orm"), TEXT("Nm"), TEXT("Night"
 
 const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
     NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
-    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameTail(TEXT("TailShare")), NameAfar(TEXT("Afar")), NameDark(TEXT("Transparency Lerp A"));
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameTail(TEXT("TailShare")), NameAfar(TEXT("Afar")), NameDay(TEXT("Day")), NameDark(TEXT("Transparency Lerp A"));
 const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
 
 bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
@@ -84,7 +88,9 @@ uint8 KindOf(const UMaterialInterface& Skin, bool bBody)
     }
     if (!bBody) return 0;
     if (Number(Skin, NameStop, Value)) return IsLamp;
-    return Number(Skin, NameLights, Value) ? IsDash : 0;
+    if (Number(Skin, NameLights, Value)) return IsDash;
+    const UMaterial* const Base = Skin.GetMaterial();
+    return Base && Base->GetName().EndsWith(TEXT("_Interior")) ? IsTrim : 0;
 }
 
 /** SetMaterial has the engine draw nothing at all until the pipelines of the new material are ready; this way the old one stays until then (PalmVehicleDamage.cpp). */
@@ -225,7 +231,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
             FPalmWornSlot* Worn = Each.Worn.FindByPredicate([Piece, Slot](const FPalmWornSlot& W) { return W.Piece.Get() == Piece && W.Slot == Slot; });
             if (Worn && (!(Worn->What & What) || Worn->Now == Seen)) continue;
             const uint8 Kind = Worn && Worn->Was == Seen ? Worn->What : KindOf(*Seen, Side == 0) & What;
-            UMaterialInterface* const Skin = !Kind ? nullptr : Skins[Kind == IsLamp ? SkinLamp : Kind == IsPane ? SkinPane : SkinDash].Get();
+            UMaterialInterface* const Skin = !Kind ? nullptr : Skins[Kind == IsLamp ? SkinLamp : Kind == IsPane ? SkinPane : Kind == IsDash ? SkinDash : SkinTrim].Get();
             if (!Skin) continue;
             if (!Worn || Worn->Was != Seen)
             {
@@ -264,7 +270,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
             Put(*Piece, Slot, Worn->Now);
             // The shadow of a wheel that turns is seen by nobody: that of a car that waits at a light stays as it is, and is not drawn again in every frame. The engine reads this together with the new skin.
             if (Kind == IsDash) Piece->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
-            ++Counts[Kind == IsLamp ? 0 : Kind == IsPane ? 1 : 2];
+            if (Kind != IsTrim) ++Counts[Kind == IsLamp ? 0 : Kind == IsPane ? 1 : 2];
             bNew = true;
         }
         if (!bNew) continue;
@@ -275,6 +281,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
     Each.Wet = -1.f;
     Each.Wipes = -1;
     Each.Shine = 0.f;
+    Each.Day = 0.f;
     if (const APalmVehicle* const V = Each.Car.Get(); V && !Said.Contains(V->GetBodyKey()))
     {
         Said.Add(V->GetBodyKey());
@@ -594,7 +601,8 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     FRotator Looking;
     float Fov = 80.f;
     if (Skins.Num() != Skins_Num || !PC || !PalmBeachWalk::View(*PC, Eye, Looking, Fov)) return;
-    const uint8 Want = uint8((CVarCarLampBowl.GetValueOnGameThread() ? IsLamp : 0) | (CVarCarGlazing.GetValueOnGameThread() && Skins[SkinPane] ? IsPane : 0) | (CVarCarDash.GetValueOnGameThread() && Skins[SkinDash] ? IsDash : 0));
+    const uint8 Want = uint8((CVarCarLampBowl.GetValueOnGameThread() ? IsLamp : 0) | (CVarCarGlazing.GetValueOnGameThread() && Skins[SkinPane] ? IsPane : 0) | (CVarCarDash.GetValueOnGameThread() && Skins[SkinDash] ? IsDash : 0) |
+        (CVarCarGlazing.GetValueOnGameThread() && Skins[SkinTrim] ? IsTrim : 0));
     if (!Want && !Wants && CVarCarCabin.GetValueOnGameThread() <= 0.f && CVarCarDoorLight.GetValueOnGameThread() <= 0.f && !Holder && !Roofs) return;
     const FPalmCityState& City = PalmCity::Now(World);
     const double Now = World->GetTimeSeconds();
@@ -616,6 +624,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
 
     const int32 Close = FMath::Min(Cars.Num(), Most);
     const float Shine = FMath::Clamp(CVarCarLampShine.GetValueOnGameThread(), 0.f, 20.f);
+    const bool bBurns = UPalmMapStage::NightShown(World);
     const float Wet = FMath::Max(City.Rain, City.Wet > .3f ? .25f * City.Wet : 0.f);
     const float Dark = PalmCity::Dark(World), Night = Wet > 0.f ? FMath::SmoothStep(.2f, .75f, Dark) : 0.f;          // after dark the drops gather the lights of the street
     for (int32 I = 0; I < Close; ++I)
@@ -627,6 +636,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         if (!Look.Pieces[0]) continue;
         // One car at a time, and the two nearest at once where the picture is a new one anyway.
         uint8 Mine = Skins[SkinLamp] && Learnt[int32(Each.Inside - Insides)] >= 0 ? Wants : Wants & ~IsLamp;
+        if (Each.Inside != &Insides[Coupe]) Mine &= ~IsTrim;
         // Only a few cars have a driver (PalmDrivers.cpp). Clear glass on one of the others would show an empty seat that drives: it stays dark until somebody sits there.
         if (Look.bDriven && !Look.Rider && !Each.Rider.IsValid())
         {
@@ -656,7 +666,10 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             const FVector To = Eye - V->GetActorLocation();
             const float Off = FMath::SmoothStep(400.f, Comes, float(To.Size()) / Lens), Ahead = FMath::SmoothStep(50.f, 350.f, float(FVector::DotProduct(To, V->GetActorForwardVector())));
             const float Afar = Off * Ahead, Dazzle = bAfar ? 1.f : FMath::Pow(HeadDazzle[int32(Each.Inside - Insides)] / 1.6f, Afar * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
-            const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright || (bAfar && FMath::Abs(Each.Afar - Afar) > .01f);
+            // By day, too, whoever drives has them on: the glows outside (PalmMapBeachCarLamps.cpp) show it from afar, the bulbs from here on.
+            const float Noon = Look.bDriven && bBurns ? FMath::Clamp(CVarCarLampDay.GetValueOnGameThread(), 0.f, 1.f) * (1.f - Off) : 0.f;
+            const float Day = FMath::Abs(Noon - Each.Day) > .012f || Noon == 0.f ? FMath::FInterpConstantTo(Each.Day, Noon, DeltaSeconds, .5f) : Each.Day;
+            const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright || Day != Each.Day || (bAfar && FMath::Abs(Each.Afar - Afar) > .01f);
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
@@ -665,10 +678,14 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                     for (int32 K = 0; K < 4; ++K)
                         if (Next[K] != Each.Shows[K] || (bShine && (K == 0 || Next[K] > 0.f))) Worn.Now->SetScalarParameterValue(Names[K], Next[K] / Dazzle * (K ? 1.f : FMath::Lerp(Dark > .4f ? .32f : .5f, 1.f, Off)));
                     if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
-                    if (bShine && bAfar) Worn.Now->SetScalarParameterValue(NameAfar, Afar);
+                    if (bShine && bAfar)
+                    {
+                        Worn.Now->SetScalarParameterValue(NameAfar, Afar);
+                        Worn.Now->SetScalarParameterValue(NameDay, Day);
+                    }
                 }
             for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];
-            if (bShine) { Each.Shine = Bright; Each.Afar = Afar; }
+            if (bShine) { Each.Shine = Bright; Each.Afar = Afar; Each.Day = Day; }
         }
         if (Each.Wears & IsPane)
         {

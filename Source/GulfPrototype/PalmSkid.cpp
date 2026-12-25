@@ -24,7 +24,11 @@ FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride.Skids"), GOn,
     TEXT("1 = a tyre that slides near the camera leaves rubber on the road and smokes; 0 = neither. Counts only while palm.Ride is 1."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
 
-constexpr int32 Puffs = 24, Strips = 48;
+int32 GSmoke = 1;
+FAutoConsoleVariableRef CVarSmoke(TEXT("palm.Ride.Smoke"), GSmoke,
+    TEXT("1 = a tyre that slides smokes thick and white, from pictures of real smoke; 0 = a thin haze, as before. Counts only while palm.Ride.Skids is 1."), ECVF_Default);
+
+constexpr int32 Puffs = 72, Thin = 24, Strips = 48;     // Thin: so many of them for the haze
 constexpr int32 Across = 64, Along = 256;               // the picture of a strip, in dots
 constexpr double Longest = 420., Wide = 14., Shows = 560.;              // cm: the longest strip, half as wide as its frame is, and how much road the picture shows before it comes again
 
@@ -55,10 +59,10 @@ struct FSkids
     TArray<FTransform> At;
     FRandomStream Dice{29};
     int32 Next = 0, NextPuff = 0, Laid = 0, Blown = 0;
-    double Metres = 0.;
+    double Metres = 0., Held = -100.;
     uint64 Took = 0;
-    int32 Frames = 0;
-    bool bMade = false, bRuns = false;
+    int32 Frames = 0, Asked = 0;                // Asked: palm.Ride.Smoke as it was when the smoke got its skin
+    bool bMade = false, bRuns = false, bThick = false;
 };
 FSkids Skids;
 
@@ -133,6 +137,16 @@ UTexture2D* Picture(FIntPoint Size, bool bColour, TFunctionRef<FColor(int32, int
     return Made;
 }
 
+/** The thick smoke, or the haze when it is not wanted or not there. */
+UMaterialInterface* Skin()
+{
+    Skids.Asked = GSmoke;
+    UMaterialInterface* const Real = GSmoke != 0 ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmTyreSmoke.M_PalmTyreSmoke")) : nullptr;
+    Skids.bThick = Real != nullptr;
+    if (GSmoke != 0 && !Real) UE_LOG(LogTemp, Display, TEXT("PALM_SKID no smoke material, the tyres leave the thin haze"));
+    return Real ? Real : LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/M_HN_Dust.M_HN_Dust"));
+}
+
 bool Make(UWorld* World)
 {
     if (Skids.World.Get() != World) { Skids = FSkids(); Skids.World = World; }
@@ -141,7 +155,7 @@ bool Make(UWorld* World)
     AActor* const Holder = PalmTinyHolder(*World);
     if (!Holder) return false;
     Skids.Holder = Holder;
-    UMaterialInterface* const Smoke = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/M_HN_Dust.M_HN_Dust"));
+    UMaterialInterface* const Smoke = Skin();
     UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     if (UInstancedStaticMeshComponent* const Cloud = Smoke && Plane ? PalmTinyMany(Holder, Plane, false, false) : nullptr)
     {
@@ -177,7 +191,7 @@ bool Make(UWorld* World)
         Strip->RegisterComponent();
         Skids.Marks.Add(Strip);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_SKID start smoke=%d strips=%d ms=%.1f"), Skids.Cloud.IsValid() ? 1 : 0, Skids.Marks.Num(), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Began));
+    UE_LOG(LogTemp, Display, TEXT("PALM_SKID start smoke=%d strips=%d ms=%.1f"), !Skids.Cloud.IsValid() ? 0 : Skids.bThick ? 2 : 1, Skids.Marks.Num(), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Began));
     return true;
 }
 
@@ -238,14 +252,49 @@ bool IsRoad(const APawn& Car, const FVector& Ground)
 
 void Blow(const FVector& Ground, const FVector& Speed, float Slip, float Wet)
 {
-    FPuff& P = Skids.Puff[Skids.NextPuff];
-    Skids.NextPuff = (Skids.NextPuff + 1) % Puffs;
+    const int32 Most = Skids.bThick ? Puffs : Thin;
+    FPuff& P = Skids.Puff[Skids.NextPuff % Most];
+    Skids.NextPuff = (Skids.NextPuff + 1) % Most;
     FRandomStream& Dice = Skids.Dice;
+    if (Skids.bThick)
+    {
+        // It stays about where the tyre was, rolls out over the road and hangs there: only a little of it goes along with the car.
+        const float Much = .55f + .45f * Slip;
+        P.At = Ground + FVector(Dice.FRandRange(-14.f, 14.f), Dice.FRandRange(-14.f, 14.f), 16.);
+        P.V = Speed * Dice.FRandRange(.08f, .26f) + FVector(Dice.FRandRange(-110.f, 110.f), Dice.FRandRange(-110.f, 110.f), Dice.FRandRange(25.f, 90.f)) * Much;
+        P.Age = 0.f; P.Life = Dice.FRandRange(2.f, 3.6f) * Much; P.Size = 430.f * Dice.FRandRange(.75f, 1.2f) * Much;
+        P.Thick = FMath::Lerp(.3f, .8f, Slip) * Dice.FRandRange(.8f, 1.1f) * (1.f - .85f * Wet); P.Seed = Dice.FRand();
+        ++Skids.Blown;
+        return;
+    }
     P.At = Ground + FVector(Dice.FRandRange(-12.f, 12.f), Dice.FRandRange(-12.f, 12.f), 14.);
     P.V = Speed * Dice.FRandRange(.16f, .34f) + FVector(Dice.FRandRange(-55.f, 55.f), Dice.FRandRange(-55.f, 55.f), Dice.FRandRange(35.f, 85.f));
     P.Age = 0.f; P.Life = Dice.FRandRange(.8f, 1.5f); P.Size = Dice.FRandRange(150.f, 230.f) * (.6f + .4f * Slip);
     P.Thick = FMath::Lerp(.14f, .36f, Slip) * (1.f - .8f * Wet); P.Seed = Dice.FRand(); P.Turn = Dice.FRandRange(-40.f, 40.f);
     ++Skids.Blown;
+}
+
+/** The thick smoke, from the far puffs to the near ones. False when none is left. */
+bool Draw(UInstancedStaticMeshComponent& Cloud, const FVector& Eye, float Light)
+{
+    TArray<TPair<double, int32>, TInlineAllocator<Puffs>> Order;
+    for (int32 I = 0; I < Puffs; ++I) if (Skids.Puff[I].Age < 1.f) Order.Emplace(FVector::DistSquared(Eye, Skids.Puff[I].At), I);
+    if (!Order.Num()) return false;
+    Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key > B.Key; });
+    for (int32 K = 0; K < Puffs; ++K)
+    {
+        FTransform& At = Skids.At[K];
+        // Those that are not needed wait among the others: by the middle of them all the renderer tells what is in front of the cloud and what behind it.
+        if (K >= Order.Num()) { At = FTransform(FQuat::Identity, Skids.At[0].GetLocation(), FVector(.001)); continue; }
+        const FPuff& P = Skids.Puff[Order[K].Value];
+        const float Clear = float(FMath::Clamp((FMath::Sqrt(Order[K].Key) - 220.) / 330., 0., 1.)), Seconds = P.Age * P.Life;
+        const double Size = P.Size * FMath::Lerp(.2f, 1.f, FMath::Pow(P.Age, .55f));
+        const FVector Middle = P.At + FVector(0., 0., .16 * Size);
+        At = FTransform(FRotationMatrix::MakeFromZX((Eye - Middle).GetSafeNormal(), FVector::UpVector).ToQuat(), Middle, FVector(Size * .01, Size * .01, 1.));
+        const float Data[4] = { P.Thick * Light * Clear * FMath::Min(1.f, Seconds * 9.f) * (1.f - P.Age), P.Age, P.Seed, Seconds * 14.f };
+        Cloud.SetCustomData(K, MakeArrayView(Data, 4), false);
+    }
+    return true;
 }
 
 void Tick(TWeakObjectPtr<UWorld> In)
@@ -260,6 +309,7 @@ void Tick(TWeakObjectPtr<UWorld> In)
     const APlayerController* const PC = World->GetFirstPlayerController();
     const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
     const float Light = FMath::Lerp(1.f, .75f, PalmCity::Dark(World));
+    const bool bThick = Skids.bThick;
     bool bAny = false;
     for (int32 I = 0; I < Puffs; ++I)
     {
@@ -267,10 +317,11 @@ void Tick(TWeakObjectPtr<UWorld> In)
         FTransform& At = Skids.At[I];
         P.Age += Dt / P.Life;
         if (P.Age >= 1.f || GOn == 0) { P.Age = 2.f; At.SetScale3D(FVector(.001)); continue; }
-        bAny = true;
-        P.V -= P.V * FMath::Min(1.f, 1.9f * Dt);
-        P.V.Z += 26. * Dt;
+        P.V -= P.V * FMath::Min(1.f, (bThick ? 2.4f : 1.9f) * Dt);
+        P.V.Z += (bThick ? 14. : 26.) * Dt;
         P.At += P.V * Dt;
+        if (bThick) continue;
+        bAny = true;
         // Not a wall of white when the camera goes through it.
         const float Clear = float(FMath::Clamp((FVector::Dist(Eye, P.At) - 220.) / 330., 0., 1.));
         const float Thick = P.Thick * Light * Clear * FMath::Min(1.f, P.Age * 9.f) * FMath::Square(1.f - P.Age);
@@ -281,6 +332,7 @@ void Tick(TWeakObjectPtr<UWorld> In)
         const float Data[4] = { Thick * 2.2f, P.Age * .55f, P.Seed, 0.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
     }
+    if (bThick) bAny = Draw(*Cloud, Eye, Light);
     if (Cloud->IsVisible() != bAny) Cloud->SetVisibility(bAny);
     if (bAny)
     {
@@ -326,7 +378,19 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
             Lay(Line, Normal);
         }
         Skids.Metres += Went.Size() * .01;
-        Line.Owes += Dt * FMath::Lerp(6.f, 15.f, Slip) * (City.Late > .2f ? .5f : 1.f);
+        if (UInstancedStaticMeshComponent* const Cloud = Skids.Cloud.Get(); Cloud && Skids.Asked != GSmoke)
+        {
+            for (FPuff& P : Skids.Puff) P.Age = 2.f;
+            for (FTransform& At : Skids.At) At.SetScale3D(FVector(.001));
+            Cloud->SetMaterial(0, Skin());
+        }
+        if (Skids.bThick && Now - Skids.Held > 6.)
+        {
+            // Its pictures are asked for as if one of them filled the whole puff, and that would leave them coarse.
+            if (UMaterialInterface* const Real = Skids.Cloud.IsValid() ? Skids.Cloud->GetMaterial(0) : nullptr) Real->SetForceMipLevelsToBeResident(false, false, 12.f);
+            Skids.Held = Now;
+        }
+        Line.Owes += Dt * (Skids.bThick ? FMath::Lerp(5.f, 20.f, Slip) : FMath::Lerp(6.f, 15.f, Slip)) * (City.Late > .2f ? .5f : 1.f);
         for (; Line.Owes >= 1.f; Line.Owes -= 1.f) Blow(Ground, Speed, Slip, City.Wet);
     }
     Skids.Took += FPlatformTime::Cycles64() - Began;

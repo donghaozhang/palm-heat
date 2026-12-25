@@ -117,6 +117,7 @@ private:
     double Spent = 0., Worst = 0.;
     uint64 Frames = 0;
     float Puff = 0.f;                               // the player's: he may have run before the lens comes near
+    FPalmJolt Jolt;                                 // and he may have crashed
     uint64 FaceCycles = 0;
     int32 FaceSteps = 0, Miens[int32(EPalmMien::Num)] = {};
     bool bSaid = false;

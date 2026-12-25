@@ -174,8 +174,10 @@ void UPalmHedge::Cut(UStaticMeshComponent& Was, FBroken& Into, const FVector& Wa
         if (To - From2 < 1.) continue;
         UStaticMeshComponent* const Rest = Piece(Was, *Holder, Of(From2, To, 1., 1., FVector::ZeroVector, 0.));
         if (!Rest) continue;
-        Rest->SetCollisionProfileName(Was.GetCollisionProfileName());
+        // Not by the name of its profile: a hedge that was broken before and has grown again has none any more.
+        Rest->SetCollisionObjectType(Was.GetCollisionObjectType());
         Rest->SetCollisionResponseToChannels(Was.GetCollisionResponseToChannels());
+        Rest->SetCollisionEnabled(Was.GetCollisionEnabled());
         ++Left;
     }
     // What was in the way lies there in three lengths, none like the other.
@@ -342,8 +344,10 @@ void UPalmHedge::Grow(int32 I)
         }
     if (AActor* const Holder = One.Holder.Get()) Holder->Destroy();
     UE_LOG(LogPalmHedge, Display, TEXT("PALM_HEDGE grown after_s=%.0f at=%s"), GetWorld()->GetTimeSeconds() - One.Since, *One.At.ToCompactString());
+    // Those that still fall as well when it was the last one: nobody would bring them down.
+    const bool bAll = Broken.Num() == 1;
     for (int32 L = 0; L < Leaves.Num(); ++L)
-        if (Leaves[L].V.IsZero() && FVector::DistSquared2D(Leaves[L].At, One.At) < FMath::Square(1500.)) { Leaves[L].Size = 0.f; Swarm.Park(L); }
+        if (bAll || (Leaves[L].V.IsZero() && FVector::DistSquared2D(Leaves[L].At, One.At) < FMath::Square(1500.))) { Leaves[L].Size = 0.f; Swarm.Park(L); }
     Swarm.Flush();
     Broken.RemoveAt(I);
 }

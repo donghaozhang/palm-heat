@@ -8,7 +8,7 @@ struct FJob
 {
     TArray<FRun> Runs;
     float HalfLong = 0.f, HalfWide = 0.f;
-    int32 Seed = 0;
+    int32 Road = 0, Seed = 0;       // the seed comes with the lane: a street of several pieces goes on over the joints
     bool bLines = false;            // the map has painted no lines here
     FIntPoint Size = FIntPoint(4, 4);
     TArray<TArray<uint8>> Mips;
@@ -63,7 +63,9 @@ float Rise(float From, float To, float X) { return FMath::SmoothStep(From, To, X
 void Years(FCanvas& Canvas)
 {
     const FJob& Job = Canvas.Job;
-    // Not on the crossings: cars turn there, and the kerb goes round the corner. On is for each lane, one column after the other; Street for the most of them.
+    // On is for each lane, one column after the other. Tracks go on over a crossing, fainter, to its middle, where those of the next piece begin. Street is the most of the
+    // lanes without the crossings, for the kerb goes round the corner there.
+    const float Start = Job.Runs[0].From, Cross = Job.HalfLong - Job.HalfWide;
     TArray<float> On, Street;
     On.SetNumZeroed(Job.Runs.Num() * Job.Size.X);
     Street.SetNumZeroed(Job.Size.X);
@@ -72,25 +74,25 @@ void Years(FCanvas& Canvas)
         {
             const FRun& R = Job.Runs[K];
             const float L = (U + .5f) * Canvas.StepL - Job.HalfLong, Is = Rise(R.From - 200.f, R.From + 300.f, L) * (1.f - Rise(R.To - 300.f, R.To + 200.f, L));
-            On[K * Job.Size.X + U] = Is;
+            const float Over = (R.From > -Cross ? Rise(-Cross - 300.f, -Cross + 300.f, L) : 1.f) * (R.To < Cross ? 1.f - Rise(Cross - 300.f, Cross + 300.f, L) : 1.f);
+            On[K * Job.Size.X + U] = FMath::Max(Is, .6f * Over);
             Street[U] = FMath::Max(Street[U], Is);
         }
     for (int32 V = 0; V < Job.Size.Y; ++V)
         for (int32 U = 0; U < Job.Size.X; ++U)
         {
-            if (Street[U] <= .01f) continue;
-            const float L = (U + .5f) * Canvas.StepL - Job.HalfLong, W = (V + .5f) * Canvas.StepW - Job.HalfWide;
+            const float L = (U + .5f) * Canvas.StepL - Job.HalfLong, W = (V + .5f) * Canvas.StepW - Job.HalfWide, S = L - Start;
             const int32 I = V * Job.Size.X + U;
-            const float Fine = Hills(L / 40.f, W / 24.f, 5 + Job.Seed, 2), Broad = Hills(L / 420.f, W / 260.f, 9 + Job.Seed, 2);
+            const float Fine = Hills(S / 40.f, W / 24.f, 5 + Job.Seed, 2), Broad = Hills(S / 420.f, W / 260.f, 9 + Job.Seed, 2);
             Canvas.Dab(I, Soot, .16f * Street[U] * Rise(.05f, .7f, Broad + .3f * Fine));
             for (int32 K = 0; K < Job.Runs.Num(); ++K)
             {
                 const FRun& R = Job.Runs[K];
-                const float Here = On[K * Job.Size.X + U], Off = W - R.Wide - 13.f * Hill(L / 1100.f, R.Wide * .01f, 13);
+                const float Here = On[K * Job.Size.X + U], Own = K * 3.7f + Job.Seed * 1.9f, Off = W - R.Wide - 13.f * Hill(S / 1100.f, Own, 13);
                 if (FMath::Abs(Off) > 170.f || Here <= .01f) continue;
-                const float Track = FMath::Exp(-FMath::Square((FMath::Abs(Off) - 74.f) / 25.f)) * (.34f + .15f * Hill(L / 760.f, R.Wide, 17)) * (1.f + .5f * Fine);
+                const float Track = FMath::Exp(-FMath::Square((FMath::Abs(Off) - 74.f) / 25.f)) * (.34f + .15f * Hill(S / 760.f, Own, 17)) * (1.f + .5f * Fine);
                 const float Wait = R.bStops ? FMath::Exp(-FMath::Abs(L - R.End()) / 1000.f) : 0.f;
-                const float Drip = FMath::Exp(-FMath::Square(Off / 33.f)) * (.47f + .24f * Hills(L / 560.f, R.Wide, 19, 2) + .24f * Wait) * (1.f + .8f * Fine);
+                const float Drip = FMath::Exp(-FMath::Square(Off / 33.f)) * (.47f + .24f * Hills(S / 560.f, Own, 19, 2) + .24f * Wait) * (1.f + .8f * Fine);
                 if (Track > .01f) Canvas.Dab(I, Worn, FMath::Clamp(Track, 0.f, .58f) * Here);
                 if (Drip > .01f) Canvas.Dab(I, Oil, FMath::Clamp(Drip, 0.f, .8f) * Here);
             }
@@ -169,17 +171,17 @@ void Paint(FJob& Job)
         // Two yellow lines in the middle and the white corners of the places where cars park, as old as the road.
         const auto Old = [&](float Much) { return [&Job, Much](float L, float W)
         {
-            const float Gone = Hills(L / 62.f, W / 15.f, 41 + Job.Seed, 3) + .35f * Hill(L / 1300.f, W / 400.f, 43);
+            const float S = L - Job.Runs[0].From, Gone = Hills(S / 62.f, W / 15.f, 41 + Job.Seed, 3) + .35f * Hill(S / 1300.f, W / 400.f, 43);
             return Much * FMath::Clamp(1.f - .97f * Rise(-.12f, .46f, Gone), .06f, 1.f);
         }; };
         for (const FRun& R : Job.Runs)
         {
-            const float Out = R.Wide < Middle ? -1.f : 1.f, L0 = R.From + 150.f, L1 = R.To - 150.f;
+            const float Out = R.Wide < Middle ? -1.f : 1.f, L0 = R.From + 150.f, L1 = R.To - 150.f, Edge = Job.HalfWide - 240.f;
             Canvas.Stroke(L0, Middle + Out * 11.f, L1, Middle + Out * 11.f, 5.2f, Yellow, Old(.86f));
-            for (float L = L0 + 700.f; L < L1 - 900.f; L += 660.f)
+            for (float L = L0 + 700.f; Edge > 450.f && L < L1 - 900.f; L += 660.f)
             {
-                Canvas.Stroke(L - 32.f, Middle + Out * 500.f, L + 32.f, Middle + Out * 500.f, 4.8f, White, Old(.6f));
-                Canvas.Stroke(L, Middle + Out * 505.f, L, Middle + Out * 560.f, 5.f, White, Old(.6f));
+                Canvas.Stroke(L - 32.f, Out * Edge, L + 32.f, Out * Edge, 4.8f, White, Old(.6f));
+                Canvas.Stroke(L, Out * (Edge + 5.f), L, Out * (Edge + 60.f), 5.f, White, Old(.6f));
             }
         }
     }

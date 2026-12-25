@@ -66,6 +66,7 @@ struct FPoliceHeli
     TWeakObjectPtr<UBoxComponent> Hull;
     TWeakObjectPtr<UStaticMeshComponent> Body, Main, Tail, Disc, Cards[HeliCards];
     TWeakObjectPtr<UMaterialInstanceDynamic> DiscLook, Glows[HeliCards];
+    float Shown[HeliCards] = {};        // as bright as each of them has been told to be
     TWeakObjectPtr<USpotLightComponent> Light;
     TWeakObjectPtr<UPointLightComponent> Red;
     TWeakObjectPtr<UAudioComponent> Blades, Whine;
@@ -403,7 +404,7 @@ void HeliCard(FPoliceHeli& H, int32 I, const FVector& At, const FVector& Camera,
     if (Card->IsVisible() != bShow) Card->SetVisibility(bShow);
     if (!bShow) return;
     const FVector To = Camera - At;
-    Own->SetScalarParameterValue(TEXT("Glow"), Glow);
+    if (FMath::Abs(Glow - H.Shown[I]) > .02f * Glow) { H.Shown[I] = Glow; Own->SetScalarParameterValue(TEXT("Glow"), Glow); }       // not every frame
     Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(To).ToQuat(), At + To.GetSafeNormal() * FMath::Min(Before, .2 * To.Size()), FVector(Size * FMath::Clamp(To.Size() / 4500., 1., 2.6) / 100.)));
 }
 

@@ -404,9 +404,11 @@ void Ring(const TArray<FColor>& Dots, TArray<FColor>& Into)
     Into.SetNumUninitialized(High * Rows);
     for (int32 Y = 0; Y < High; ++Y)
     {
-        uint32 R = 0, G = 0, B = 0, A = 0;
-        for (int32 X = 0; X < Wide; ++X) { const FColor& Dot = Dots[Y * Wide + X]; R += Dot.R; G += Dot.G; B += Dot.B; A += Dot.A; }
-        const FColor Is(uint8((R + Wide / 2) / Wide), uint8((G + Wide / 2) / Wide), uint8((B + Wide / 2) / Wide), uint8((A + Wide / 2) / Wide));
+        uint32 R = 0, G = 0, B = 0, A = 0, Most = 1;
+        for (int32 X = 0; X < Wide; ++X) { const FColor& Dot = Dots[Y * Wide + X]; R += Dot.R; G += Dot.G; B += Dot.B; A += Dot.A; Most = FMath::Max<uint32>(Most, Dot.B); }
+        // Letters run together to a grey ring, and in a low sun it makes the whole tyre look brown: half of it is enough. A white wall goes all the way round and stays as white as it is.
+        const float Ink = float(B) / Wide * (Y < 208 ? FMath::Sqrt(FMath::Min(1.f, float(B) / Wide / Most)) : 1.f);
+        const FColor Is(uint8((R + Wide / 2) / Wide), uint8((G + Wide / 2) / Wide), uint8(Ink + .5f), uint8((A + Wide / 2) / Wide));
         for (int32 K = 0; K < Rows; ++K) Into[K * High + Y] = Is;
     }
 }

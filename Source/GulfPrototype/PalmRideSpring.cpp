@@ -4,12 +4,25 @@ namespace PalmRideSpring
 {
 constexpr float G = 980.f;
 
-/** One swing: a weight on a spring whose other end moves as well. */
-void Swing(float Dt, float Hz, float Damping, float To, float ToRate, float Push, float& Now, float& Rate)
+/** How hard a spring whose other end moves as well pulls at the weight on it. */
+float Pull(float Hz, float Damping, float To, float ToRate, float Now, float Rate)
 {
     const float W = 2.f * UE_PI * Hz;
-    Rate += (W * W * (To - Now) + 2.f * Damping * W * (ToRate - Rate) + Push) * Dt;
+    return W * W * (To - Now) + 2.f * Damping * W * (ToRate - Rate);
+}
+
+void Swing(float Dt, float Hz, float Damping, float To, float ToRate, float Push, float& Now, float& Rate)
+{
+    Rate += (Pull(Hz, Damping, To, ToRate, Now, Rate) + Push) * Dt;
     Now += Rate * Dt;
+}
+
+/** A blow turns it by so much more, but never faster than Most. Returns how much of it was left. */
+float Knock(float& Rate, float By, float Most)
+{
+    const float Was = Rate;
+    Rate = By < 0.f ? FMath::Max(Rate + By, FMath::Min(Rate, -Most)) : FMath::Min(Rate + By, FMath::Max(Rate, Most));
+    return FMath::Abs(Rate - Was);
 }
 }
 
@@ -69,6 +82,7 @@ FPalmRideTune FPalmRideTune::Hefty(EBuild Build, float MassKg, float Height, flo
     T.Travel = bSmall ? 6.4f : FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);
     T.Kick = Build == EBuild::Sports ? 100.f : Build == EBuild::Heavy ? 80.f : bHauls ? 185.f : 140.f;
     T.Droop = Build == EBuild::Sports ? 12.5f : Build == EBuild::Heavy ? 19.5f : bHauls ? 20.f : bSmall ? 16.f : 14.f;          // as far as the tail comes up in the hardest stop
+    T.Clears = TyreRadius * (Build == EBuild::Sports ? .69f : Build == EBuild::Heavy ? .55f : bHauls ? .92f : bSmall ? .67f : .78f);           // measured on the bodies themselves
     return T;
 }
 
@@ -92,7 +106,7 @@ void FPalmRideBody::Rest(const FPalmRideTune& Tune, const FPalmRideGround& Groun
 {
     Plane(Tune, Ground, GroundZ, GroundNod, GroundLean);
     Z = AimZ = GroundZ; Nod = AimNod = GroundNod; Lean = AimLean = GroundLean;
-    Rise = NodRate = LeanRate = 0.f;
+    Rise = NodRate = LeanRate = Shock = 0.f;
 }
 
 void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGround& Ground, float Along, float Across, float Hush)
@@ -174,7 +188,7 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     const float RiseTo = FMath::Clamp((ToZ - GroundZ) / Dt, -90.f, 90.f), NodTo = FMath::Clamp((ToNod - GroundNod) / Dt, -30.f, 30.f), LeanTo = FMath::Clamp((ToLean - GroundLean) / Dt, -40.f, 40.f);
     GroundZ = ToZ; GroundNod = ToNod; GroundLean = ToLean;
 
-    const float PushAlong = FMath::Clamp(Along / G, -2.2f, 2.2f), PushAcross = FMath::Clamp(Across / G, -2.2f, 2.2f);
+    const float PushAlong = FMath::Clamp(Along / G, -1.5f, 1.5f), PushAcross = FMath::Clamp(Across / G, -1.5f, 1.5f);
     // Springs are soft around the middle and grow stiff towards the end. So one sees an easy stop and a slow corner as well, and the hardest ones still do not lay it on its side.
     const auto Gives = [](float Push) { return Push * (1.f + .4f * FMath::Max(0.f, 1.f - FMath::Abs(Push))); };
     const float Nods = Gives(PushAlong) * (PushAlong > 0.f ? Tune.Squat : Tune.Dive), Leans = -Gives(PushAcross) * Tune.Lean;
@@ -183,10 +197,12 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     // The spring that carries it all is nearly flat, the one that carries nothing stretches: so there is daylight over the wheels on the light side.
     AimZ = ToZ + Tune.Props * (Tune.HalfBase * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Nods), 9.f))) + Tune.HalfTrack * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Leans), 9.f))));
 
-    // A blow, as in Step. What swings slowly goes on for long, so it gets less of it: a bus that runs into something does not kick up its tail.
-    const float Takes = FMath::Min(1.f, Tune.NodHz / 1.35f);
-    NodRate += Takes * FMath::Clamp((Along - PushAlong * G) * Dt * .018f * Tune.Dive, -75.f, 75.f);
-    LeanRate -= Takes * FMath::Clamp((Across - PushAcross * G) * Dt * .016f * Tune.Lean, -90.f, 90.f);
+    // What is more than the tyres could ever do is a blow. It stops the car low down at its bumper and the weight above goes on: so it turns over its front wheels, and the tail is thrown up.
+    // What swings slowly goes on for long and gets less of it: a bus that runs into something does not kick up its tail.
+    const float Takes = FMath::Square(FMath::Min(1.f, Tune.NodHz / 1.35f)), BlowAlong = (Along - PushAlong * G) * Dt, BlowAcross = (Across - PushAcross * G) * Dt;
+    const float Nodded = PalmRideSpring::Knock(NodRate, Takes * BlowAlong * .012f * Tune.Dive, 66.f), Leant = PalmRideSpring::Knock(LeanRate, -Takes * BlowAcross * .007f * Tune.Lean, 40.f);
+    Rise += FMath::DegreesToRadians(Nodded * Tune.HalfBase + Leant * Tune.HalfTrack);
+    Shock = FMath::Min(1.f, FMath::Max(0.f, Shock - Dt / 2.4f) + (FMath::Abs(BlowAlong) + FMath::Abs(BlowAcross)) / 400.f);
 
     // The rubber at the end of the spring. It pushes and never pulls; a corner that has nothing under it any more just hangs.
     float StopRise = 0.f, StopNod = 0.f, StopLean = 0.f;
@@ -204,23 +220,53 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     }
 
     // A big swing goes on, the last bit of it is held by what rubs in the springs: once up, once down, and it stands. Without that it would either stop dead or rock like a boat.
-    const float Hushed = FMath::Clamp(Hush, 0.f, 1.f), Pace = 1.f + .45f * Hushed;          // who wants to get out does not wait longer than on firm springs
-    const auto Held = [Hushed, &Tune](float Damping, float Off, float Rate, float Hz, float Big)
+    // After a blow it may: nobody believes that a ton that has been stopped by a wall stands still at once.
+    const float Hushed = FMath::Clamp(Hush, 0.f, 1.f), Pace = 1.f + .45f * Hushed, Rings = FMath::Min(1.f, 1.5f * Shock);          // who wants to get out does not wait longer than on firm springs
+    const float Loose = FMath::Lerp(Tune.Damping, FMath::Min(Tune.Damping, .12f), Rings), Settles = FMath::Lerp(Tune.Settles, .12f, Rings);
+    const auto Held = [Hushed, Settles](float Damping, float Off, float Rate, float Hz, float Big)
     {
         const float Far = FMath::Sqrt(FMath::Square(Off) + FMath::Square(Rate / (2.f * UE_PI * Hz))) / Big;
-        return FMath::Lerp(FMath::Lerp(Tune.Settles, Damping, FMath::SmoothStep(0.f, 1.f, Far)), 1.f, Hushed);
+        return FMath::Lerp(FMath::Lerp(Settles, Damping, FMath::SmoothStep(0.f, 1.f, Far)), 1.f, Hushed);
     };
-    Swing(Dt, Tune.BounceHz * Pace, Held(Tune.Damping, Z - AimZ, Rise, Tune.BounceHz, 4.f), AimZ, RiseTo, StopRise, Z, Rise);
     // On the brake it goes down once and stays down, and only when the car stands it comes up and rocks.
-    const float Brakes = .22f * FMath::Clamp(-PushAlong / .6f, 0.f, 1.f);
-    Swing(Dt, Tune.NodHz * Pace, Held(bStands ? Tune.Rebound : Tune.Damping + Brakes, Nod - AimNod, NodRate, Tune.NodHz, 2.2f), AimNod, NodTo, StopNod, Nod, NodRate);
-    Swing(Dt, Tune.LeanHz * Pace, Held(Tune.Damping, Lean - AimLean, LeanRate, Tune.LeanHz, 2.6f), AimLean, LeanTo, StopLean, Lean, LeanRate);
+    const float Brakes = .22f * FMath::Clamp(-PushAlong / .6f, 0.f, 1.f) * (1.f - Rings);
+    const float HoldZ = Held(Loose, Z - AimZ, Rise, Tune.BounceHz, 4.f), HoldNod = Held(bStands ? FMath::Min(Tune.Rebound, Loose) : Loose + Brakes, Nod - AimNod, NodRate, Tune.NodHz, 2.2f),
+        HoldLean = Held(Loose, Lean - AimLean, LeanRate, Tune.LeanHz, 2.6f);
+
+    // A wheel in the air holds nothing down: the corner over it falls by its own weight and no faster. So a tail that was thrown up takes its time up there, and then comes down hard.
+    using PalmRideSpring::Pull;
+    const float FallsZ = Pull(Tune.BounceHz * Pace, HoldZ, AimZ, RiseTo, Z, Rise) + StopRise, FallsNod = FMath::DegreesToRadians(Pull(Tune.NodHz * Pace, HoldNod, AimNod, NodTo, Nod, NodRate) + StopNod),
+        FallsLean = FMath::DegreesToRadians(Pull(Tune.LeanHz * Pace, HoldLean, AimLean, LeanTo, Lean, LeanRate) + StopLean);
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const float Hangs = Ground.bUnder[I] ? CornerZ(Tune, I) - Ground.Height[I] - Tune.Droop : 0.f;
+        if (Hangs <= 0.f) continue;
+        const float X = I < 2 ? Tune.HalfBase : -Tune.HalfBase, Y = I % 2 ? Tune.HalfTrack : -Tune.HalfTrack;
+        const float Hold = .25f * FMath::Min(1.f, .5f * Hangs) * FMath::Max(0.f, -G - (FallsZ + X * FallsNod - Y * FallsLean));
+        StopRise += Hold;
+        StopNod += FMath::RadiansToDegrees(Hold * X / FMath::Square(Tune.HalfBase));
+        StopLean -= FMath::RadiansToDegrees(Hold * Y / FMath::Square(Tune.HalfTrack));
+    }
+    Swing(Dt, Tune.BounceHz * Pace, HoldZ, AimZ, RiseTo, StopRise, Z, Rise);
+    Swing(Dt, Tune.NodHz * Pace, HoldNod, AimNod, NodTo, StopNod, Nod, NodRate);
+    Swing(Dt, Tune.LeanHz * Pace, HoldLean, AimLean, LeanTo, StopLean, Lean, LeanRate);
 
     // And never through the wheels, however hard it comes down.
     float Deepest = 0.f;
     for (int32 I = 0; I < 4; ++I)
         if (Ground.bUnder[I]) Deepest = FMath::Max(Deepest, Ground.Height[I] - CornerZ(Tune, I) - Tune.Travel * 1.1f);
     if (Deepest > 0.f) { Z += Deepest; Rise = FMath::Max(Rise, RiseTo); }
+
+    // Nor does either end go into the road, however hard the blow: it meets it, and that turns the body back.
+    if (Tune.Clears <= 0.f) return;
+    for (const float End : { Tune.Nose, -Tune.Tail })
+    {
+        const float Into = GroundZ + End * FMath::Tan(FMath::DegreesToRadians(GroundNod)) + 3.f - Tune.Clears - Z - End * FMath::Tan(FMath::DegreesToRadians(Nod));
+        if (Into <= 0.f) continue;
+        const float Turns = End * End / (End * End + Tune.HalfBase * Tune.HalfBase), Goes = FMath::Min(0.f, Rise + End * FMath::DegreesToRadians(NodRate));
+        Z += (1.f - Turns) * Into; Nod += FMath::RadiansToDegrees(Turns * Into / End);
+        Rise -= (1.f - Turns) * Goes; NodRate -= FMath::RadiansToDegrees(Turns * Goes / End);
+    }
 }
 
 bool FPalmRideBody::IsStill() const

@@ -61,7 +61,7 @@ private:
     void Shine(float Night);
     void Throw(float DeltaSeconds, float Night, const FVector& Eye, const FVector& Ahead);
     UMaterialInstanceDynamic* Paint(int32 Slot);
-    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody);
+    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody, bool bShadow);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                      // pictures and shapes made here

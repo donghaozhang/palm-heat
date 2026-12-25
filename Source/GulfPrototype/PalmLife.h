@@ -211,6 +211,8 @@ private:
         float Behind = 46.f;                    // the wall behind him
         double PassUntil = 0., SlowUntil = 0.;  // he goes past somebody, on the side PassSide; or stays behind him with the speed Slow instead of Full
         float PassSide = 0.f, Slow = 0.f, Full = 0.f;
+        const void* Clothes = nullptr;          // the figure for which bLight was found out: what he wears is light enough to jog in
+        bool bLight = false;
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
     struct FGuest
@@ -250,6 +252,7 @@ private:
     FVector Gaze = FVector::ForwardVector;      // where the picture looks, and the cosine to its left and right edge
     double GazeEdge = 0.;
     double NextThought = 0., NextSeat = 0., NextWord = 0., NextGuest = 0., FilmBegan = 0.;
+    int32 WentPast = 0, HeldUp = 0;             // people behind slower ones
     int32 ActorAt = 0, Quarter = 0, Turn = 0, Invited = 0, Waiters = 0, NoRoom = 0, Dropped = 0, RoundNo = 0;
     bool bAwake = false, bSeatsSaid = false, bShopTried = false, bHeights = false;
     uint64 Cycles = 0, MostCycles = 0;

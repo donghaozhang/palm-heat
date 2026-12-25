@@ -24,7 +24,7 @@ public:
     void Report();
 
 private:
-    static constexpr int32 Most = 60, Looks = 6, LegKinds = 3, MostSit = 48, SitLooks = 4, SitKinds = 2;
+    static constexpr int32 Most = 60, Looks = 6, LegKinds = 3, MostSit = 48, SitLooks = 4, SitKinds = 2, RoofKinds = 3;
     struct FWalker
     {
         FVector From = FVector::ZeroVector, Along = FVector::ForwardVector;     // his strip, on the ground
@@ -33,6 +33,7 @@ private:
         double Next = 0., RunsUntil = 0.;           // when he stops or goes on
         float Dir = 1.f, Pace = 130.f, Step = 0.f, Swing = 0.f, Yaw = 0.f, Size = 1.f;
         bool bOn = false, bStands = false, bWith = false, bSand = false;       // bWith: beside the one before him in the list
+        float Roof = 0.f;                           // how far his umbrella is open
     };
     struct FSitter
     {
@@ -46,7 +47,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
-    FPalmSwarm Bodies[Looks], Legs[LegKinds], Laps[SitKinds];
+    FPalmSwarm Bodies[Looks], Legs[LegKinds], Laps[SitKinds], Roofs[RoofKinds];      // Roofs: umbrellas
     FPalmBlack Black;
     TArray<FWalker> Walkers;
     TArray<FSitter> Sitters;
@@ -57,7 +58,8 @@ private:
     uint32 SeenEvents = 0;
     int32 Swapped = 0, Vanished = 0, Turned = 0, SatDown = 0, SeatNo = 0;
     float Share = 1.f;                              // what the frames allow
-    bool bReady = false, bFailed = false;
+    bool bReady = false, bFailed = false, bWet = false, bRoofs = false;             // it rains; umbrellas are drawn
+    double WetSince = 0.;
     uint64 Cycles = 0;
     int32 Frames = 0;
 

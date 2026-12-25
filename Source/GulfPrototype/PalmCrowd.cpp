@@ -9,6 +9,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -343,6 +344,7 @@ FView ReadView(const APlayerController* PC)
         const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
         if (Size.X > 0 && Size.Y > 0) Aspect = float(Size.X) / float(Size.Y);
     }
+    if (const ULocalPlayer* const Man = PC->GetLocalPlayer(); Man && Man->Size.X > 0. && Man->Size.Y > 0.) Aspect *= float(Man->Size.X / Man->Size.Y);       // the part of the window that is his: with palm.Twin 1 two cameras share it
     V.TanH = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 5.f, 170.f)) * .5f);
     V.TanV = V.TanH / Aspect;
     V.bValid = true;

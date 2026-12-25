@@ -34,7 +34,7 @@ constexpr int32 Kept = 240;                 // frames
 constexpr int32 LinesASecond = 4;           // of long frames, at most
 constexpr double SummaryEvery = 20.;
 
-struct FRow { float Ms = 0.f, Gpu = 0.f; bool bLate = false; };
+struct FRow { float Ms = 0.f, Gpu = 0.f, Busy = 0.f; bool bLate = false; };
 
 struct FMeter
 {
@@ -157,7 +157,7 @@ bool Tick(float)
         const bool bLate = Took > PalmFps::Budget() * 1.12f + .3f;
         if (bCounts)
         {
-            M.Rows[M.Count++ % Kept] = {Took, Gpu, bLate};
+            M.Rows[M.Count++ % Kept] = {Took, Gpu, FMath::Max3(Game, Render, Ms(GRHIThreadTime)), bLate};
             M.SumMs += Took;
             M.SumGpu += Gpu;
             M.SumGame += Game;
@@ -251,7 +251,7 @@ PalmFps::FSpan PalmFps::Last(int32 Frames)
     FSpan Span;
     Span.Frames = int32(FMath::Min<uint64>(uint64(FMath::Clamp(Frames, 0, Kept)), M.Count));
     if (Span.Frames <= 0) return Span;
-    TArray<float, TInlineAllocator<Kept>> Gpu, Took;
+    TArray<float, TInlineAllocator<Kept>> Gpu, Took, Busy;
     for (int32 I = 1; I <= Span.Frames; ++I)
     {
         const FRow& Row = M.Rows[(M.Count - I) % Kept];
@@ -259,11 +259,14 @@ PalmFps::FSpan PalmFps::Last(int32 Frames)
         Span.Late += Row.bLate ? 1.f : 0.f;
         Gpu.Add(Row.Gpu);
         Took.Add(Row.Ms);
+        Busy.Add(Row.Busy);
     }
     Span.Ms /= Span.Frames;
     Span.Late /= Span.Frames;
     Gpu.Sort();
     Span.Gpu = Gpu[Gpu.Num() / 2];
+    Busy.Sort();
+    Span.Busy = Busy[Busy.Num() / 2];
     Took.Sort();
     const int32 Usual = Took.Num() - Took.Num() / 10;
     for (int32 I = 0; I < Usual; ++I) Span.Steady += Took[I];

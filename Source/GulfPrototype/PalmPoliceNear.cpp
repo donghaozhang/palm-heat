@@ -1312,6 +1312,7 @@ bool FPalmPoliceNear::ClipNext(APalmVehicle& V, FVector& Next)
         return true;
     }
     const FVector Fwd = V.GetActorForwardVector();
+    if (FPalmPoliceCrew::Slews(V)) { Next = Here + Fwd.GetSafeNormal2D() * 1500.; return true; }
     const FVector2D Heading(Fwd.X, Fwd.Y);
     double Along = 0., Side = 0.;
     int32 I = ClipPolice::NearestLane(Here, 700., 2600., &Heading, Along, Side);

@@ -5,6 +5,7 @@
 #include "PalmPortSeams.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "PalmViews.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SpotLightComponent.h"
@@ -318,9 +319,9 @@ void UPalmCarSignals::Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32
 {
     if (Used >= Cards.Num() || !V.ModelRoot) return;
     FVector At = V.ModelRoot->GetComponentTransform().TransformPosition(Place);
-    const FVector To = Eye - At;
+    const FVector Out = V.GetActorForwardVector() * (bAhead ? 1. : -1.), To = PalmViews::EyeOn(*GetWorld(), At, Out, Eye) - At;
     const double Away = To.Size();
-    if (Away < 30. || FVector::DotProduct(To, V.GetActorForwardVector()) * (bAhead ? 1. : -1.) < Away * .05) return;       // one looks at its other end
+    if (Away < 30. || (To | Out) < Away * .05) return;       // one looks at its other end
     UStaticMeshComponent* const Card = Cards[Used++];
     const double Scale = Size * FMath::Clamp(Away / 2200., 1., 2.8) / 100.;         // far off a lamp looks larger than it is
     if (bLenses) At += To * (FMath::Min(9., Away * .1) / Away);                     // out of the glass towards the eye: seen from anywhere it stays over its lens

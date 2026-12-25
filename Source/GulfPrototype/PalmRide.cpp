@@ -765,9 +765,17 @@ float FPalmRide::Sits(const APalmVehicle& V)
 bool FPalmRide::Calm(APalmVehicle& V, float Dt)
 {
     if (!On(V)) return false;
-    if (PalmRide::GWeight != 0 && !V.Ride.IsValid())
+    const FPalmRideState* const Was = V.Ride.Get();
+    const bool bMoved = Was && Was->bHeft && Was->bLaid && FVector::DistSquared(Was->At, V.GetActorLocation()) > 900.;          // put elsewhere while it slept: it is not to stand there as it did where it came from
+    if (PalmRide::GWeight != 0 && (!Was || bMoved))
     {
         FPalmRideState& New = Of(V);
+        if (bMoved)
+        {
+            New.Body = FPalmRideBody(); New.bDrawnStill = false;
+            FMemory::Memzero(New.Hangs);
+            for (FPalmRideWheel& W : New.Wheel) W.Forget();
+        }
         const FTransform Car = V.GetActorTransform();
         for (int32 I = 0; I < 4; ++I) New.Ground.Height[I] = New.Wheel[I].Lift = New.Wheel[I].Rides = float(Car.TransformPosition(V.RoadWheels[I].Rest - FVector(0, 0, V.GroundOffset)).Z) - New.Radius[I];
         New.Body.Rest(New.Tune, New.Ground);
@@ -783,9 +791,9 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
     {
         const double Now = V.GetWorld()->GetTimeSeconds();
         const bool bGoesOn = Now - S->SatAt < .5;
-        const float Was = S->Aside;
+        const float SatOver = S->Aside;
         const float Sat = Sits(V), Gains = bGoesOn ? Sat - S->Sat : 0.f, Light = FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .7f), Much = Gains * Light;
-        const float Over = S->bHeft && bGoesOn ? Gains * S->Aside + .5f * Sat * (S->Aside - Was) : 0.f;           // to drop into a seat is more of a blow than to move over to the next one
+        const float Over = S->bHeft && bGoesOn ? Gains * S->Aside + .5f * Sat * (S->Aside - SatOver) : 0.f;           // to drop into a seat is more of a blow than to move over to the next one
         if (Gains != 0.f || Over != 0.f)
         {
             const float Gives = !S->bHeft ? 1.f : S->bSports ? 2.1f : 1.3f;              // the quicker a spring answers, the more it takes to see it give

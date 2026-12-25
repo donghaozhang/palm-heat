@@ -1,5 +1,6 @@
 // A police car that stands behind a car that does not move: it looks for a gap beside it, goes back if it has to, and drives through.
 #include "PalmPoliceNear.h"
+#include "PalmPoliceCrew.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 
@@ -173,8 +174,9 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
         const APalmVehicle* const By = Mine->By.Get();
         if (!By || Mine->Pace < 150.f || Want > 60.f || FMath::Abs(V.Speed) > 60.f || By->Road.Velocity.Size2D() > 60. || Now < R.StoodSince) { R.StoodSince = -1.; return false; }
         if (R.StoodSince < 0.) R.StoodSince = Now;
-        // Whoever waits at a light does so for a while; anybody else in the traffic may drive on in a moment.
-        if (Now - R.StoodSince < (By->IsInTraffic() ? Rows() && AtRed(*By) ? .5 : 2.2 : 1.2) || (Now < R.RestUntil && R.RestUntil < Now + 20.)) return false;
+        // Whoever waits at a light does so for a while; anybody else in the traffic may drive on in a moment. On its way past him it has no time for that.
+        const bool bPasses = FPalmPoliceCrew::Passes(V);
+        if (Now - R.StoodSince < (bPasses ? .6 : By->IsInTraffic() ? Rows() && AtRed(*By) ? .5 : 2.2 : 1.2) || (Now < R.RestUntil && R.RestUntil < Now + 20.)) return false;
 
         // The street's own direction, not that of the car, which may stand askew by now.
         R.Way = Fwd;
@@ -205,7 +207,10 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
                 if (FMath::Abs(One.Goes) < 100. && FMath::Abs(One.Aside - Row.Aside) < 160. && One.At > Row.At && One.At - One.Long < Far + 700. && One.At + One.Long > Far + 1.) { Far = One.At + One.Long; ++Many; bMore = true; }
         }
         const double Past = Far + 2. * Me.Half.X + 150., Clear = Many > 1 ? FMath::Max(4000., Past + 2000.) : 4000.;      // so far nobody may come
-        const bool bSoon = By->IsInTraffic() && Now - R.StoodSince < 2.2;       // behind a row at a light: over the pavement only if the middle of the road stays shut
+        // The truck keeps to the road or waits, and so does the car that goes past him: on the pavement stand the tables, and there he runs.
+        double Left = 0., Right = 0.;
+        const bool bKerbs = (bPasses || Swat(V)) && KerbRoom(Here, R.Way, Me.Half.Y, Left, Right);
+        const bool bSoon = !bKerbs && By->IsInTraffic() && Now - R.StoodSince < 2.2;      // behind a row at a light: over the pavement only if the middle of the road stays shut
         struct FGap { double Aside, Cost; };
         TArray<FGap, TInlineAllocator<32>> Gaps;
         for (const FOther& One : Others)
@@ -214,7 +219,7 @@ bool FPalmPoliceNear::Round(APalmVehicle& V, float& Want)
             for (const double Sign : { -1., 1. })
             {
                 const double S = One.Aside + Sign * (Me.Half.Y + One.Wide + 55.);
-                if (FMath::Abs(S) > 1000. || (bSoon && S > 0.)) continue;
+                if (FMath::Abs(S) > 1000. || (bSoon && S > 0.) || (bKerbs && (S > Right || -S > Left))) continue;
                 bool bFree = true;
                 for (const FOther& W : Others)
                 {

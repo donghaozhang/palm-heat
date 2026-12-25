@@ -581,6 +581,8 @@ bool UPalmCarBody::Screw(FOne& One)
     for (int32 I = 0; I < (Skin.bPlateAhead ? 2 : 1); ++I)
         if (UStaticMesh* const Mesh = PlateShape(One.Kind, I != 0)) One.Plates[I] = Fix(*Skin.Pieces[0], Mesh, Sign, Sign, Skin.bDented, false);
     One.Sign = Sign;
+    for (const auto& Plate : One.Plates) if (Plate.IsValid()) Plate->ComponentTags.Add(UPalmDents::Stiff);
+    UPalmDents::Settle(*Car);
     if (Signed++ == 0) UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY plates first car=%s number=%s of=%d"), Skin.Row->Id, PalmCarShapes::Numbers[One.Number].Text, PalmCarShapes::NumberCount);
     return One.Plates[0].IsValid();
 }
@@ -641,7 +643,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         if (One.bBurnt) Undress(One, true);
         CopyDents(Skinned, One.Sign.Get());
         UPalmDents::Trim(*Car, 0, One.Sign.Get());
-        for (const auto& Plate : One.Plates) if (Plate.IsValid()) Plate->SetEvaluateWorldPositionOffset(Skin.bDented);
+        for (const auto& Plate : One.Plates) if (Plate.IsValid()) Plate->SetEvaluateWorldPositionOffset(Skin.bDented && !UPalmDents::Shaped(*Car));
         for (int32 Which = 0; Which < 4; ++Which)
         {
             UStaticMeshComponent* const Part = One.Parts[Which].Get();

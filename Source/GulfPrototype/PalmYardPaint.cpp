@@ -224,14 +224,11 @@ void FPalmYardPaint::Paint()
         }
     Kept /= NetSide * NetSide;
     Shrink(Net, NetSide);
+    // The first small picture keeps as much wire as the great one has. In the next ones there is none: a wire is thinner than a dot there, and would be black specks that crawl over the houses behind.
+    TArray<uint8> Sorted;
+    for (const FColor& C : Net[1]) Sorted.Add(C.A);
+    Sorted.Sort([](uint8 A, uint8 B) { return A > B; });
+    const float Edge = FMath::Max(1.f, float(Sorted[FMath::Min(Sorted.Num() - 1, FMath::FloorToInt32(Kept * Sorted.Num()))]));
     for (int32 K = 1; K < Net.Num(); ++K)
-    {
-        TArray<uint8> Sorted;
-        for (const FColor& C : Net[K]) Sorted.Add(C.A);
-        Sorted.Sort([](uint8 A, uint8 B) { return A > B; });
-        const float Edge = FMath::Max(1.f, float(Sorted[FMath::Min(Sorted.Num() - 1, FMath::FloorToInt32(Kept * Sorted.Num()))]));
-        // Where a cell is but a dot or two wide the wire goes, or from afar it would be a grey board.
-        const float Thin = Sorted.Num() <= 64 ? .4f : 1.f;
-        for (FColor& C : Net[K]) C.A = uint8(FMath::Min(255.f, C.A * (.34f * 255.f / Edge) * Thin));
-    }
+        for (FColor& C : Net[K]) C.A = K > 1 ? 0 : uint8(FMath::Min(255.f, C.A * .34f * 255.f / Edge));
 }

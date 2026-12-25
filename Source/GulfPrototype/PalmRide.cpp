@@ -19,7 +19,7 @@ static_assert(int32(FPalmRideWheel::Climbs) == 26, "PalmRide::Broad and the whee
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1, GLeft = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 2, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1, GLeft = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -27,7 +27,7 @@ FAutoConsoleVariableRef CVarSlide(TEXT("palm.Ride.Slide"), GSlide,
     TEXT("1 = with the hand brake on the tail of the player's car comes round and is caught, and after a stop it stands for a moment before it backs up; ")
     TEXT("0 = the car spins on the spot and backs up at once. Counts only while palm.Ride is 1."), ECVF_Default);
 FAutoConsoleVariableRef CVarBumps(TEXT("palm.Ride.Bumps"), GBumps,
-    TEXT("1 = near by one sees that a street is not quite even; 0 = flat as a table."), ECVF_Default);
+    TEXT("2 = near by one sees in the body of a car that a street is not even, and here and there badly worn; 1 = one hardly sees it, as before; 0 = flat as a table."), ECVF_Default);
 FAutoConsoleVariableRef CVarThuds(TEXT("palm.Ride.Thuds"), GThuds,
     TEXT("1 = one hears the wheels of a near car meet a kerb, and the car come down after a jump; 0 = neither, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 FAutoConsoleVariableRef CVarIdle(TEXT("palm.Ride.Idle"), GIdle,
@@ -91,10 +91,16 @@ bool FromInside(const AActor& Car, const FVector& Size)
 
 uint8 LevelOf(float Away, bool bDriven) { return bDriven || Away < NearBy ? 0 : Away < FarOff ? 1 : 2; }
 
-/** No street is even: long waves that lift a corner by half a centimetre, the same ones every time one comes along. */
+/** No street is even: long waves that lift a corner by a centimetre, and by three where the road is worn, the same ones every time one comes along. The wheels are drawn on
+    the road as it is, so all one sees of it is that the body works on its springs. */
 float Uneven(const FVector& At)
 {
     const float X = float(At.X), Y = float(At.Y);
+    if (GBumps > 1)
+    {
+        const float Worn = FMath::Clamp(.5f + .5f * FMath::Sin(X * .00083f + .9f) * FMath::Sin(Y * .00121f + 2.2f) + .35f * FMath::Sin(X * .0019f - Y * .0023f + .6f), 0.f, 1.f);
+        return (.8f + 1.1f * Worn) * (.55f * FMath::Sin(X * .0045f + Y * .0036f) + .62f * FMath::Sin(Y * .0079f - X * .0071f + 1.3f) + .3f * FMath::Sin(X * .0165f - Y * .019f + 4.1f));
+    }
     return .5f * FMath::Sin(X * .0045f + Y * .0036f) + .42f * FMath::Sin(Y * .0095f - X * .0078f + 1.3f) + .24f * FMath::Sin(X * .0165f - Y * .019f + 4.1f);
 }
 

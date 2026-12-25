@@ -5,6 +5,7 @@
 #include "PalmPoliceCrew.h"
 #include "PalmTiny.h"
 #include "PalmVehicle.h"
+#include "PalmViews.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
@@ -267,8 +268,23 @@ void FPalmPoliceShaft::Show(const UWorld& World, const FVector& Camera, const FV
     UStaticMeshComponent* const Strip = Part.Get();
     UMaterialInstanceDynamic* const Own = Look.Get();
     if (!Strip || !Own) return;
-    const FVector Side = FVector::CrossProduct(Way, (Camera - (From + Way * Long * .3)).GetSafeNormal());
-    const double Seen = Side.Size();
+    const auto Across = [&](const FVector& Eye) { return FVector::CrossProduct(Way, (Eye - (From + Way * Long * .3)).GetSafeNormal()); };
+    FVector Side = Across(Camera);
+    double Seen = Side.Size();
+    // With two pictures it turns to the one that has it and, when both have, half to each. It is the same from both of its faces, so between two cameras that look at each other nothing is lost.
+    PalmViews::FPicture Pictures[2];
+    if (PalmViews::Of(World, Pictures) > 1)
+    {
+        const auto Has = [&](const PalmViews::FPicture& One) { return One.Has(From) || One.Has(From + Way * Long * .4) || One.Has(From + Way * Long); };
+        const FVector There = Across(Pictures[1].At);
+        if (Has(Pictures[1]) && There.Size() > .02)
+        {
+            const FVector Its = There.GetSafeNormal() * (FVector::DotProduct(Side, There) < 0. ? -1. : 1.);
+            Side = Has(Pictures[0]) && Seen > .02 ? (Side.GetSafeNormal() + Its).GetSafeNormal() : Its;
+            Seen = Has(Pictures[0]) ? FMath::Max(Seen, There.Size()) : There.Size();
+            Side *= Seen;
+        }
+    }
     // From its end it is no strip but a line. The glass shines for that.
     Glow *= float(FMath::SmoothStep(.02, .1, Seen)) * FMath::Max(CVarPoliceBeamAir.GetValueOnGameThread(), 0.f);
     const bool bShow = Glow > .003f && Seen > .01;
@@ -297,7 +313,13 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
     const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
     const double Now = World.GetTimeSeconds();
     const float Dt = World.GetDeltaSeconds();
-    const auto Away = [&Camera](const APalmVehicle& V) { return FVector::DistSquared(V.GetActorLocation(), Camera); };
+    PalmViews::FPicture Pictures[2];
+    const int32 Eyes = PalmViews::Of(World, Pictures);
+    const auto Away = [&](const APalmVehicle& V)
+    {
+        const double Own = FVector::DistSquared(V.GetActorLocation(), Camera);
+        return Eyes > 1 ? FMath::Min(Own, FVector::DistSquared(V.GetActorLocation(), Pictures[1].At)) : Own;      // near in one of the pictures
+    };
 
     // The nearest two that have a use for it; whoever has one keeps it unless another one is much nearer.
     APalmVehicle* Next = nullptr;
@@ -376,7 +398,8 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
         const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(L.Free / L.Reach, 1.), 4.));
         const double Falls = FMath::Min3(L.Free, L.Near, B.Lost() ? BeamThrows : FVector::Dist(At, B.At));
         const float Power = float(FMath::Clamp(BeamLux * FMath::Square(Falls * .01), BeamLeast, BeamMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.2));
-        const double Off = FVector::Dist(Camera, At);
+        const FVector Looks = PalmViews::EyeOn(Pictures, Eyes, At, L.Way, Camera);
+        const double Off = FVector::Dist(Looks, At);
         const float On = L.Share * Gain * float(1. - FMath::SmoothStep(.85, 1.15, Off / BeamSeen));
         const float Left = Power * FPalmPoliceGlare::Share(&L, At, L.Way, At + L.Way * Falls, Power * On, L.Reach, BeamInner, BeamOuter, .35f);
         L.Power = !L.bLooked ? Left : FMath::FInterpTo(L.Power, Left, Dt, 7.f);
@@ -390,7 +413,7 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
         UStaticMeshComponent* const Card = BeamSet.Cards[I].Get();
         UMaterialInstanceDynamic* const Own = BeamSet.Glows[I].Get();
         if (!Card || !Own) continue;
-        const FVector Eye = (Camera - At).GetSafeNormal();
+        const FVector Eye = (Looks - At).GetSafeNormal();
         const double Facing = Eye | L.Way;
         const float Blinds = FMath::Pow(float(FMath::Clamp(Facing, 0., 1.)), 8.f), Glass = On * FMath::Lerp(.25f, 1.4f, Blinds) * float(FMath::Clamp((Facing + .3) * 3., 0., 1.));
         const bool bGlass = Glass > .004f;

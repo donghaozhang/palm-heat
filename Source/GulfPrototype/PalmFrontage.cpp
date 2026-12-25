@@ -123,6 +123,7 @@ struct UPalmFrontage::FStock
     struct FGlass { FTransform At; PalmFrontShapes::FPane Is; };
     TArray<FGlass> Glass;
     TArray<PalmFrontShapes::FLamp> Lamps;
+    TArray<PalmFrontShapes::FEdge> Rims;
     FPalmCast Pane;
     int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0, Tris = 0;
     double Painted = 0., Shaped = 0.;
@@ -154,6 +155,7 @@ void UPalmFrontage::Clear()
     Plans.Reset();
     Cards.Reset();
     Lamps.Reset();
+    Rims.Reset();
     Throws.Reset();
     Best.Reset();
     Stage = EStage::Waits;
@@ -493,6 +495,11 @@ void UPalmFrontage::Shape()
                     else Lit.Quad(FVector(R - 80., U + 110., Wall), FVector(R + 80., U + 110., Wall), FVector(R + 80., U - 110., Wall), FVector(R - 80., U - 110., Wall), Uv0, Uv1, FPalmModel::Solid);
                     Into->Lamps.Add({Plan.At.TransformPosition(FVector(O, -R, U)), Each.Glow, Each.bDown, float(Plan.At.Rotator().Yaw)});
                 }
+                for (const PalmFrontShapes::FHem& Each : Made.Hems)
+                {
+                    const auto End = [&](double Side) { return Plan.At.TransformPosition(FVector(Each.At.Z, Side * Each.Wide * .5 - Each.At.X, Each.At.Y)); };
+                    Into->Rims.Add({End(1.), End(-1.), Plan.At.GetLocation().Z + Plan.Is.Ground});
+                }
                 FrontJoin(Far, Made.Far, To);
                 FrontJoin(Near, Made.Near, To);
                 FrontJoin(Cards, Lit, To);
@@ -755,6 +762,7 @@ bool UPalmFrontage::Step()
         if (Next < Stock->Parts.Num()) { Build(Next++); break; }
         Glaze();
         Lamps = MoveTemp(Stock->Lamps);
+        Rims = MoveTemp(Stock->Rims);
         {
             int32 Whole = 0;
             for (const FPlan& Each : Plans) Whole += Each.Is.bStreet ? 1 : 0;

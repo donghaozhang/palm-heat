@@ -1251,6 +1251,8 @@ bool FPalmTrafficPort::Curb(APalmVehicle& V, double Ahead)
     if (!World || !PalmBeachTraffic::Active() || !V.IsInTraffic() || !V.TrafficPort.IsValid() || Corners < 3 || !V.Route.IsValidIndex(V.NextStop) || !V.Hull) return false;
     const FPalmTrafficCar& Me = *V.TrafficPort;
     if (Me.Phase != 0 || Me.bHeld || Me.StruckAt >= 0. || Me.LightAhead != INDEX_NONE || V.Speed < 250.f) return false;
+    // Whom he passes just now is between him and the kerb: a cab that is hailed there would drive into its side.
+    if (Me.Pass.Step != PalmManners::EPass::None || (GPalmTrafficHazard != 0 && Me.Plan.Step == PalmAhead::EStep::Passes)) return false;
     const FVector At = V.GetActorLocation(), Behind = V.Route[(V.NextStop + Corners - 1) % Corners];
     FVector Dir = V.Route[V.NextStop] - Behind;
     Dir.Z = 0.;
@@ -2769,7 +2771,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 Me.Gawk = Dice < Many ? EGawk::Likes : EGawk::No;
                 T.DroveOn = Dice < Many ? 0 : T.DroveOn + 1;
             }
-            if (Me.Gawk == EGawk::Likes && (Me.Plan.Step == PalmAhead::EStep::None || Me.Plan.Step == PalmAhead::EStep::Returns))      // his tail is past it, too
+            if (Me.Gawk == EGawk::Likes && (Me.Plan.Step == PalmAhead::EStep::None || Me.Plan.Step == PalmAhead::EStep::Returns)       // his tail is past it, too
+                && !(Beside > .6f && FPalmTrafficCar::Besides(V, T, At, Dir, double(Beside) * 100., false)))
                 for (const double More : {0., 500., 1100.})        // so far on that he comes to stand along the kerb, and not with his nose at it
                     if (FPalmTrafficPort::Curb(V, 1750. + FMath::Max(0., Beside * 100.) * 2.1 + More))
                     {

@@ -34,7 +34,7 @@ TAutoConsoleVariable<int32> CVarByDay(TEXT("palm.Life.Day"), 4, TEXT("How many m
 TAutoConsoleVariable<int32> CVarDoors(TEXT("palm.Life.Doors"), 1, TEXT("1 = small groups stand and talk before the doors of the hotels and on the pavement. 0 = none."));
 TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = one of the musicians plays where the player is, and people stop to listen. 0 = they stand at their old places."));
 TAutoConsoleVariable<int32> CVarWalls(TEXT("palm.Life.Walls"), 1, TEXT("1 = while it is dry some hang about at a wall with a radio on the ground: two lean on it, one of them with a foot up, the others stand before them and move to the music. 0 = nobody does, as before."));
-TAutoConsoleVariable<int32> CVarFront(TEXT("palm.Life.Front"), 1, TEXT("1 = two or three stand and talk some metres before the lens, beside what it looks at: after a cut from the first frame on, and where a picture stands still some of those who walk by stop there. 0 = they stand anywhere about, as before."));
+TAutoConsoleVariable<int32> CVarFront(TEXT("palm.Life.Front"), 1, TEXT("1 = two or three stand and talk some metres before the lens, beside what it looks at: after a cut from the first frame on, and where a picture stands still some of those who walk by stop there. Another film camera counts as a cut, be it a few steps from the last: the tables near its lens are taken first. Nobody within 40 m is fetched for something that goes on farther off. 0 = they stand anywhere about, as before."));
 TAutoConsoleVariable<int32> CVarOvertake(TEXT("palm.Life.Overtake"), 1, TEXT("1 = who walks faster than those before him goes past all of them on the side where there is room, and slowly behind them while there is none; and only who is dressed for it jogs. 0 = he walks into their backs, as before."));
 TAutoConsoleVariable<int32> CVarResume(TEXT("palm.Life.Resume"), 1, TEXT("1 = after a scare a group keeps its place for a while: the open case stays where it was, the musician comes back to it and plays on, and those who stood there come back, too. 0 = such a group is gone at once, as before."));
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
@@ -68,6 +68,11 @@ bool IsUpset(const APalmPed& Ped, float FleeLeft, bool bElse) { return FleeLeft 
 }
 
 // ---- What everything here goes by.
+
+bool UPalmLife::IsWantedHere(const FVector& Where, const FVector& For) const
+{
+    return CVarFront.GetValueOnGameThread() != 0 && FVector::DistSquared2D(Where, Eyes) < FMath::Square(4000.) && FVector::DistSquared2D(For, Eyes) > FMath::Square(4000.);
+}
 
 bool UPalmLife::Hidden(const FVector& Body) const
 {
@@ -588,6 +593,7 @@ bool UPalmLife::Join(bool bForce, double Now)
         const FVector P = Ped.GetActorLocation();
         if (!bSeen)
         {
+            if (!bForce && IsWantedHere(P, Place->At)) continue;
             if (!bForce && !Hidden(P)) { ++Looked; continue; }       // after a cut, too: who is in the new picture stays where he is
         }
         else

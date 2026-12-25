@@ -6,18 +6,23 @@
 #include "PalmDent.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMapBeachPalms.h"
+#include "PalmPaper.h"
 #include "PalmPuffs.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -179,6 +184,8 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     UMaterialInterface* Hard = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Destruction/M_ImpactChip.M_ImpactChip"));
     UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/M_LB_Spark.M_LB_Spark"));
+    Smear = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmStain.M_PalmStain"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+    Sheet = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     Wet = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"));
     if (!Chip || !Cube || !Hard || !Glow)
     {
@@ -994,6 +1001,131 @@ void UPalmCrashFx::FSlide::Hush()
     for (const TWeakObjectPtr<UAudioComponent>& Voice : Voices) if (Voice.IsValid()) Voice->FadeOut(.09f, 0.f);         // and then it is gone: see bAutoDestroy
 }
 
+bool UPalmCrashFx::Flank(FSlide& S, float Dt)
+{
+    S.Rubs.Reset();
+    APalmVehicle* const Car = S.Model.IsValid() ? Cast<APalmVehicle>(S.Model->GetOwner()) : nullptr;
+    UPalmDents* const Dents = Car && Dt > 0.f ? UPalmDents::In(this) : nullptr;
+    if (!Dents) return false;
+    const FVector Here = Car->GetActorLocation(), Pace = S.Was.IsZero() ? S.Along : (Here - S.Was) / Dt, Along = FVector::VectorPlaneProject(Pace, S.Normal);
+    S.Was = Here;
+    const FTransform Frame(Car->GetActorQuat(), FVector(Here.X, Here.Y, S.Model->GetComponentLocation().Z));
+    const FVector Out = Frame.InverseTransformVectorNoScale(-S.Normal).GetSafeNormal2D();
+    if (FMath::Abs(Out.Y) < .86 || Along.SizeSquared() < FMath::Square(150.) || Along.SizeSquared() > FMath::Square(8000.)) return false;
+    const FPalmCarMetal Metal = UPalmCarWreck::MetalOf(*Car);
+    if (!Metal.Hull || UPalmCarWreck::Reshaped(*Car)) return false;
+    constexpr int32 Looks = 8;
+    constexpr double Inside = 30., Reach = 15.;
+    const double Side = Out.Y > 0. ? 1. : -1., Half = .5 * Metal.Size.Y, High = .41 * Metal.Size.Z;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFlank), false, Car);
+    if (Car->GetDriverCharacter()) Query.AddIgnoredActor(Car->GetDriverCharacter());
+    const FCollisionResponseParams Answers(Metal.Hull->GetCollisionResponseToChannels());
+    FHitResult Met[Looks];
+    double Gaps[Looks], Least = 1.e6;
+    const auto Place = [&Metal](int32 I) { return Metal.Size.X * (.44 - .88 * I / (Looks - 1)); };
+    for (int32 I = 0; I < Looks; ++I)
+    {
+        Gaps[I] = 1.e6;
+        const FVector From = Frame.TransformPosition(FVector(Place(I), Side * (Half - Inside), High)), To = Frame.TransformPosition(FVector(Place(I), Side * (Half + Reach), High));
+        if (!GetWorld()->LineTraceSingleByChannel(Met[I], From, To, Metal.Hull->GetCollisionObjectType(), Query, Answers) || Met[I].bStartPenetrating || FVector::DotProduct(Met[I].ImpactNormal, S.Normal) < .8) continue;
+        Gaps[I] = Met[I].Distance - Inside;
+        Least = FMath::Min(Least, Gaps[I]);
+    }
+    if (Least > Reach) return false;
+    // What a flank gives, and how it bulges, is as much as this.
+    int32 First = INDEX_NONE, Last = INDEX_NONE;
+    for (int32 I = 0; I < Looks; ++I)
+        if (Gaps[I] < Least + 4.5)
+        {
+            if (First == INDEX_NONE) First = I;
+            Last = I;
+            S.Rubs.Add(Met[I].ImpactPoint);
+        }
+    ++S.Frames;
+    S.Away = float(Least);
+    S.Along = Along;
+    S.Local = S.Model->GetComponentTransform().InverseTransformPosition(Met[First].ImpactPoint);
+    // It leans over to what it rubs on: there is no daylight between them, or nobody would believe the sparks.
+    if (FHurt* const H = Folds() ? Of(Car, S.Model.Get(), Metal.Size) : nullptr; H && (H->Deep <= .1f || FMath::Abs(H->PressWay.Y) > .8))
+    {
+        H->PressWay = FVector(0., Side, 0.); H->PressAt = Here;
+        H->Deep = FMath::Clamp(float(Least), .2f, 14.f);
+    }
+    Dents->Rub(*Car, Side > 0. ? 3 : 2, float(Place(Last)) - 16.f, float(Place(First)) + 16.f, float(Along.Size()));
+    if (!Cast<APalmVehicle>(Met[First].GetActor()) && FVector::DistSquared(S.Marked, Met[First].ImpactPoint) > FMath::Square(52.))
+    {
+        S.Marked = Met[First].ImpactPoint;
+        Scuff(Met[First], Along, S.Paint);
+    }
+    return true;
+}
+
+// Its paint and the dirt of its flank, wiped along the wall in lines. A sheet a little before the wall darkens what is behind it: that is right by day and by night.
+void UPalmCrashFx::Scuff(const FHitResult& On, const FVector& Along, const FLinearColor& Paint)
+{
+    AActor* const Holder = Pools[Glass].Part.IsValid() ? Pools[Glass].Part->GetOwner() : nullptr;
+    if (!Smear || !Sheet || !Holder || Near(On.ImpactPoint) <= .02f) return;
+    FScuffInk* Ink = ScuffInks.FindByPredicate([&Paint](const FScuffInk& Each) { return Each.Skin.IsValid() && FVector3f(Each.Paint.R - Paint.R, Each.Paint.G - Paint.G, Each.Paint.B - Paint.B).SizeSquared() < .004f; });
+    if (!Ink && ScuffInks.Num() >= 6) Ink = &ScuffInks[Rng.RandHelper(ScuffInks.Num())];
+    if (!Ink)
+    {
+        constexpr int32 Wide = 256, High = 48;
+        const float Most = FMath::Max3(Paint.R, Paint.G, Paint.B);
+        const FLinearColor Dirt(.25f, .23f, .22f), Own = Most > .02f ? Paint * (.6f / Most) : Dirt, Dark = FMath::Lerp(Dirt, Own, .55f);
+        TArray<TArray<FColor>> Mips;
+        TArray<FLinearColor> Dots;
+        Dots.SetNumUninitialized(Wide * High);
+        for (int32 Y = 0; Y < High; ++Y)
+            for (int32 X = 0; X < Wide; ++X)
+            {
+                const float U = (X + .5f) / Wide, V = FMath::Abs((Y + .5f) / High * 2.f - 1.f), Edge = 1.f - FMath::SmoothStep(.5f, 1.f, V), Ends = FMath::SmoothStep(0.f, .24f, U) * FMath::SmoothStep(0.f, .24f, 1.f - U);
+                const float Lines = .7f * PalmDentShape::Noise(X / 90.f, Y / 2.6f, 5.f) + .5f * PalmDentShape::Noise(X / 34.f, Y / 1.6f, 9.f) + .5f * Edge - .16f;
+                Dots[Y * Wide + X] = FMath::Lerp(FLinearColor::White, Dark, .92f * FMath::SmoothStep(-.05f, .5f, Lines) * Edge * Ends);
+            }
+        for (int32 W = Wide, H = High; ; W /= 2, H /= 2)
+        {
+            TArray<FColor>& Mip = Mips.AddDefaulted_GetRef();
+            Mip.Reserve(W * H);
+            for (const FLinearColor& Each : Dots) Mip.Add(Each.ToFColor(true));
+            if (H <= 3) break;
+            TArray<FLinearColor> Half;
+            Half.Reserve(W * H / 4);
+            for (int32 Y = 0; Y + 1 < H; Y += 2) for (int32 X = 0; X + 1 < W; X += 2) Half.Add((Dots[Y * W + X] + Dots[Y * W + X + 1] + Dots[(Y + 1) * W + X] + Dots[(Y + 1) * W + X + 1]) * .25f);
+            Dots = MoveTemp(Half);
+        }
+        UTexture2D* const Picture = FPalmPaper::Texture(FIntPoint(Wide, High), Mips, true);
+        UMaterialInstanceDynamic* const Skin = Picture ? UMaterialInstanceDynamic::Create(Smear, this) : nullptr;
+        if (!Skin) return;
+        Skin->SetTextureParameterValue(TEXT("Stains"), Picture);
+        Kept.Add(Picture); Kept.Add(Skin);
+        Ink = &ScuffInks.Add_GetRef({ Paint, Skin });
+    }
+    constexpr int32 Room = 40;
+    if (Scuffs.Num() < Room) Scuffs.AddDefaulted();
+    TWeakObjectPtr<UStaticMeshComponent>& Slot = Scuffs[ScuffNext % Scuffs.Num()];
+    ScuffNext = (ScuffNext + 1) % Room;
+    UStaticMeshComponent* Part = Slot.Get();
+    if (!Part)
+    {
+        Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Part);
+        Part->SetupAttachment(Holder->GetRootComponent());
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetStaticMesh(Sheet);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(false);
+        Part->SetCullDistance(5000.f);
+        Part->SetMaterial(0, Ink->Skin.Get());
+        Part->RegisterComponent();
+        Slot = Part;
+    }
+    else Part->SetMaterial(0, Ink->Skin.Get());
+    const FVector Way = FVector::VectorPlaneProject(Along, On.ImpactNormal).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+    const FQuat Turn = FRotationMatrix::MakeFromZX(On.ImpactNormal, Rng.FRand() < .5f ? Way : -Way).ToQuat();
+    Part->SetWorldTransform(FTransform(Turn, On.ImpactPoint + On.ImpactNormal * .6 + FVector(0., 0., Rng.FRandRange(-1.5f, 1.5f)), FVector(.74, Rng.FRandRange(.15f, .21f), 1.)));
+}
+
 void UPalmCrashFx::Slides(float Dt)
 {
     const double Now = GetWorld()->GetTimeSeconds();
@@ -1001,7 +1133,13 @@ void UPalmCrashFx::Slides(float Dt)
     {
         FSlide& S = SlideList[I];
         const USceneComponent* Model = S.Model.Get();
-        if (!Model || Now > S.Until) { S.Hush(); SlideList.RemoveAtSwap(I); continue; }
+        if (Model && !S.bDrag && Flank(S, Dt)) S.Until = FMath::Max(S.Until, Now + .1);
+        if (!Model || Now > S.Until)
+        {
+            if (S.Frames > 0) UE_LOG(LogTemp, Display, TEXT("PALM_CRASH scrape ends flank_frames=%d last_gap_cm=%.0f marks=%d frame=%llu"), S.Frames, S.Away, Scuffs.Num(), (unsigned long long)GFrameCounter);
+            S.Hush(); SlideList.RemoveAtSwap(I);
+            continue;
+        }
         const FVector At = Model->GetComponentTransform().TransformPosition(S.Local);
         const float Close = Near(At), Pace = float(S.Along.Size());
         // Metal on stone, for as long as it goes on and as loud as it is fast. Two voices of one recording, one lower and half of it ahead: so nobody hears where it begins again.
@@ -1037,12 +1175,15 @@ void UPalmCrashFx::Slides(float Dt)
             Sparks(At, S.Along / FMath::Max(1.f, Pace), .45f * Pace, 70.f + .06f * Pace, Few, float(Model->GetComponentLocation().Z));
             continue;
         }
-        S.Due += Dt * FMath::Clamp(Pace * .22f, 60.f, 260.f) * Close;
+        const bool bRow = S.Rubs.Num() > 0;
+        S.Due += Dt * (bRow ? FMath::Clamp(Pace * .45f, 90.f, 400.f) : FMath::Clamp(Pace * .22f, 60.f, 260.f)) * Close;
         const int32 Many = FMath::FloorToInt32(S.Due);
         S.Due -= Many;
         const float Floor = float(Model->GetComponentLocation().Z);
         // Up out of the gap between the two, for in there nobody sees them.
-        Sparks(At, (S.Along / FMath::Max(1.f, Pace) * .5 + S.Normal * .25 + FVector(0., 0., .55)).GetSafeNormal(), .6f * Pace + 120.f, 240.f + .2f * Pace, Many, Floor);
+        const FVector Up = (S.Along / FMath::Max(1.f, Pace) * .5 + S.Normal * .25 + FVector(0., 0., .55)).GetSafeNormal();
+        if (!bRow) Sparks(At, Up, .6f * Pace + 120.f, 240.f + .2f * Pace, Many, Floor);
+        else for (int32 K = 0; K < Many; ++K) Sparks(S.Rubs[Rng.RandHelper(S.Rubs.Num())] + S.Normal * 4., Up, .8f * Pace + 260.f, 260.f + .25f * Pace, 1, Floor);          // the air takes more of their way now
         Glint(At + S.Normal * 35. + FVector(0., 0., 30.), .8f * Close);
         S.Flakes += Dt * FMath::Clamp(Pace * .02f, 5.f, 26.f) * Close;
         if (S.Flakes >= 1.f)

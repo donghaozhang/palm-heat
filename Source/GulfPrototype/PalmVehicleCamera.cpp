@@ -358,14 +358,7 @@ struct FRide
     int32 LiftIn = 0;
     bool bTight = true;
 
-    // palm.ChaseCam: the ways round what stands behind the car, in degrees, and which part of the boom there is room for on each of them.
-    static constexpr int32 Ways = 9;
-    static constexpr float Way[Ways] = { 0.f, -8.f, 8.f, -17.f, 17.f, -27.f, 27.f, -38.f, 38.f };
-    float Open[Ways] = { 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
-    int32 Feeler = 0;
-    PalmDriveRig::FSpring Slide;
-    float SlideGoal = 0.f, SlideFree = 0.f;
-    bool bFeels = false;
+    PalmDriveRig::FDodge Dodge;                 // palm.ChaseCam: round what stands behind the car
 
     // Getting in starts from the picture he had on foot; getting out ends in the one he will have.
     bool bIn = false;
@@ -529,7 +522,7 @@ void Row(APalmVehicle& Car, bool bShow, bool bNewNow)
 #endif
 }
 
-float BodyFree(const FFacts& F, const FVector& FocusM, const FVector& BackDir, float LengthM, float LensZ)
+float BodyFree(const FFacts& F, const FVector& FocusM, const FVector& BackDir, float LengthM, float LensZ, bool bCarsOnly = false)
 {
     FVector Flat(BackDir.X, BackDir.Y, 0.0);
     const float Level = static_cast<float>(Flat.Size());
@@ -542,7 +535,7 @@ float BodyFree(const FFacts& F, const FVector& FocusM, const FVector& BackDir, f
     if (!F.World->SweepSingleByObjectType(Hit, FocusM * 100.0, (FocusM + Flat * static_cast<double>(LengthM * Level)) * 100.0, FQuat::Identity,
         FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(25.f), Params)) { return LengthM; }
     const UPrimitiveComponent* Shape = Hit.GetComponent();
-    if (Hit.bStartPenetrating || !Shape) { return LengthM; }
+    if (Hit.bStartPenetrating || !Shape || (bCarsOnly && !Cast<APalmVehicle>(Hit.GetActor()))) { return LengthM; }
     const float Bottom = static_cast<float>(Shape->Bounds.Origin.Z - Shape->Bounds.BoxExtent.Z) * 0.01f;
     float Top = static_cast<float>(Shape->Bounds.Origin.Z + Shape->Bounds.BoxExtent.Z) * 0.01f;
     if (Cast<APalmVehicle>(Hit.GetActor()))
@@ -1003,53 +996,6 @@ PalmDriveRig::FShape ShapeOf(const FFacts& F, const FProfile& P)
     return A;
 }
 
-// Where a wall, a corner or a van stands in the way of the boom, now or in a moment, it swings to the side on which there is room, and is not cut short. Feelers to
-// both sides tell, two of them a frame, and none while nothing is near.
-void GoRound(const FFacts& F, FRide& R, const FStand& Now, const FVector& Vel, float YawRate, float Speed, float Dt, bool bMay, int32* Past)
-{
-    if (!bMay)
-    {
-        R.SlideGoal = R.SlideFree = 0.f; R.bFeels = false;
-        if (FMath::Abs(R.Slide.X) > 0.01f) { R.Slide.To(0.f, 3.f, Dt); }
-        return;
-    }
-    const auto Feel = [&](int32 I)
-    {
-        const FVector Back = -FRotator(-FMath::Clamp(Now.Rise, -12.f, 80.f), Now.Yaw + FRide::Way[I], 0.f).Vector();
-        float Free = Room(F, Now.At, Back, Now.Len, Past);
-        if (Speed > 0.7f)
-        {
-            const float T = 0.4f;
-            const FVector On = FRotator(0.f, YawRate * T * 0.5f, 0.f).RotateVector(FVector(Vel.X, Vel.Y, 0.0)) * static_cast<double>(T);
-            Free = FMath::Min(Free, Room(F, Now.At + On, FRotator(0.f, FMath::Clamp(YawRate * T * 0.6f, -30.f, 30.f), 0.f).RotateVector(Back), Now.Len, Past));
-        }
-        R.Open[I] = FMath::Clamp(Free / FMath::Max(0.5f, Now.Len), 0.f, 1.f);
-    };
-    // Straight behind it is looked at all the time; the sides only when that is not free, or while the lens is there.
-    Feel(0);
-    const bool bNeeds = R.Open[0] < 0.97f || FMath::Abs(R.Slide.X) > 1.f || R.SlideGoal != 0.f;
-    if (bNeeds && !R.bFeels) { for (int32 I = 1; I < FRide::Ways; ++I) { Feel(I); } }
-    else if (bNeeds) { for (int32 K = 0; K < 2; ++K) { R.Feeler = R.Feeler % (FRide::Ways - 1) + 1; Feel(R.Feeler); } }
-    R.bFeels = bNeeds;
-    if (bNeeds)
-    {
-        const auto Costs = [&R](int32 I) { return 2.4f * (1.f - R.Open[I]) + 0.011f * FMath::Abs(FRide::Way[I]) + 0.007f * FMath::Abs(FRide::Way[I] - R.Slide.X); };
-        int32 Best = 0, Is = 0;
-        for (int32 I = 1; I < FRide::Ways; ++I)
-        {
-            if (Costs(I) < Costs(Best)) { Best = I; }
-            if (FRide::Way[I] == R.SlideGoal) { Is = I; }
-        }
-        if (Costs(Best) < Costs(Is) - 0.07f) { R.SlideGoal = FRide::Way[Best]; }
-    }
-    // Out at once, back only when it has been free for a moment, and without haste: what stands in a row is one thing and not many.
-    const bool bOut = FMath::Abs(R.SlideGoal) > FMath::Abs(R.Slide.X) - 0.5f || R.SlideGoal * R.Slide.X < 0.f;
-    R.SlideFree = bOut ? 0.f : R.SlideFree + Dt;
-    if (bOut) { R.Slide.To(R.SlideGoal, 4.6f, Dt); }
-    else if (R.SlideFree > 0.35f) { R.Slide.To(R.SlideGoal, 2.f, Dt); }
-    else { R.Slide.Coast(6.f, Dt); }
-}
-
 // The lens behind a car, a lorry or a motorbike. Where it would like to be is PalmDriveRig.h; here the city has its say, and his hand.
 void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLocation, FRotator& OutRotation, float& OutVerticalFovDeg)
 {
@@ -1106,7 +1052,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         R.Rig.Snap(A, C); R.Hill.Set(SlopeNow); R.Over.Set(GroundZ); R.Short.Set(0.f);
         R.YawWas = C.Heading; R.YawRate = 0.f; R.CrSerial = F.CrSerial; R.LiftGoal = 0.f; R.bWheels = false;
         for (float& Near : R.Near) { Near = 0.f; }
-        R.Slide.Set(0.f); R.SlideGoal = R.SlideFree = 0.f; R.bFeels = false; S.Tell.Was = -1.f;
+        R.Dodge.Clear(); S.Tell.Was = -1.f;
         S.FreeYaw = S.FreePitch = S.FreeYawVel = S.FreePitchVel = 0.f;
         S.WallLift = S.GuardPull = S.GuardVel = S.FrameTilt = 0.f; S.bInitTilt = false;
     }
@@ -1200,7 +1146,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     if (bHeavy && !S.bLookingBack)
     {
         const PalmDriveRig::FBlow& Blow = R.Rig.Blow;
-        Now.Len -= Blow.Near() * FMath::Clamp(Now.Len - F.Length * 0.5f - 1.35f, 0.f, 1.9f);
+        Now.Len -= Blow.Near() * FMath::Clamp(Now.Len - F.Length * 0.5f - 1.75f, 0.f, 1.7f);
         const float Nods = Blow.Nods();
         Now.Pitch -= 1.9f * Nods; Now.Roll += 1.6f * Nods * Blow.Side;
     }
@@ -1267,9 +1213,26 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
 
     if (bHeavy)
     {
-        int32 Aside = 0;
-        GoRound(F, R, Now, Vel, C.YawRate, C.Speed, Dt, !bNew && !S.bCut && !S.bLookingBack && !R.bIn && R.Out <= 0.f, Set->PassThin != 0 ? &Aside : nullptr);
-        Now.Yaw += R.Slide.X;
+        // Where a wall, a corner or a van stands in the way of the boom, now or in a moment, it goes round by the side on which there is room, before it gets any shorter.
+        const float Hand = PalmDriveRig::Smooth(5.f, 30.f, FMath::Abs(S.FreeYaw));
+        if (bNew || S.bCut || S.bLookingBack || R.bIn || R.Out > 0.f) { R.Dodge.Rest(Dt); }
+        else
+        {
+            int32 Aside = 0;
+            int32* const Past = Set->PassThin != 0 ? &Aside : nullptr;
+            const float T = 0.4f, Turns = FMath::Clamp(C.YawRate * T * 0.6f, -30.f, 30.f);
+            const FVector On = FRotator(0.f, C.YawRate * T * 0.5f, 0.f).RotateVector(FVector(Vel.X, Vel.Y, 0.0)) * static_cast<double>(T);
+            R.Dodge.Move([&](float Degrees)
+            {
+                const FVector Back = -FRotator(-FMath::Clamp(Now.Rise, -12.f, 80.f), Now.Yaw + Degrees, 0.f).Vector();
+                float Free = Room(F, Now.At, Back, Now.Len, Past);
+                if (C.Speed > 0.7f) { Free = FMath::Min(Free, Room(F, Now.At + On, FRotator(0.f, Turns, 0.f).RotateVector(Back), Now.Len, Past)); }
+                if (C.Speed < 5.f && Set->BodyGuard != 0) { Free = FMath::Min(Free, BodyFree(F, Now.At, Back, Now.Len, static_cast<float>(Now.At.Z + Back.Z * Now.Len), true)); }
+                return FMath::Clamp(Free / FMath::Max(0.5f, Now.Len), 0.f, 1.f);
+            }, Dt, PalmCity::Now(F.World).Late > 0.2f ? 1 : 2, 1.f + 0.8f * Hand);
+        }
+        Now.Yaw += R.Dodge.Slide.X;
+        Now.Aside -= (0.25f + 0.25f * Hand) * R.Dodge.Slide.X;          // it goes aside more than it turns; where his hand holds the picture it stays with what he looks at
     }
 
     // Room for it. First over the car if there is none behind, as when it stands with its tail to a wall; driving on, the boom is only shorter.
@@ -1287,9 +1250,9 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         return Lift < 0.1f || Up < 0.05f ? Now.Len : Now.Len * FMath::Min(1.f, (Level + 0.25f) / Up);
     };
     // Beside the car there is a hedge or a garden wall under the boom often enough. There it may stay up however fast he drives, and the wheels are to be seen as well.
-    const float Beside = CVarOverWall.GetValueOnGameThread() != 0 && !R.bIn && R.Out <= 0.f ? PalmDriveRig::Smooth(20.f, 45.f, FMath::Abs(FMath::FindDeltaAngleDegrees(R.Rig.Yaw, Now.Yaw - (bHeavy ? R.Slide.X : 0.f)))) : 0.f;
+    const float Beside = CVarOverWall.GetValueOnGameThread() != 0 && !R.bIn && R.Out <= 0.f ? PalmDriveRig::Smooth(20.f, 45.f, FMath::Abs(FMath::FindDeltaAngleDegrees(R.Rig.Yaw, Now.Yaw - (bHeavy ? R.Dodge.Slide.X : 0.f)))) : 0.f;
     const float Part = FMath::Lerp(0.4f, 0.2f, Beside);
-    if (Set->WallLift == 0 || S.bLookingBack || C.Speed > FMath::Lerp(11.f, 24.f, Beside) || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
+    if (Set->WallLift == 0 || S.bLookingBack || (bHeavy && R.Dodge.Leads()) || C.Speed > FMath::Lerp(11.f, 24.f, Beside) || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
     else if (--R.LiftIn <= 0)
     {
         R.LiftIn = 4;
@@ -1455,7 +1418,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         T.Was = Far; ++T.Frames;
         T.Held += R.Short.X > 0.1f ? 1 : 0; T.Pulls += bPulled ? 1 : 0; T.Posts += Posts > 0 ? 1 : 0;
         T.Nearest = FMath::Min(T.Nearest, Far); T.Farthest = FMath::Max(T.Farthest, Far);
-        T.Slide = FMath::Abs(R.Slide.X) > FMath::Abs(T.Slide) ? R.Slide.X : T.Slide;
+        T.Slide = FMath::Abs(R.Dodge.Slide.X) > FMath::Abs(T.Slide) ? R.Dodge.Slide.X : T.Slide;
         if (Clock - T.Since >= 1.0)
         {
             UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_CHASECAM id=%s kmh=%.0f frames=%d held=%d step_cm=%.1f pulls=%d posts=%d round=%.0f far_cm=%.0f..%.0f along_cm=%.0f late=%.0f lead=%.0f lean=%.1f blow=%.2f fov=%.0f"),

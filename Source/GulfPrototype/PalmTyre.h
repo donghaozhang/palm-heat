@@ -29,6 +29,8 @@ public:
 
     /** palm.Tyre. */
     static bool IsOn();
+    /** How wet the road is for a tyre, 0 dry to 1 black with rain. 0 while palm.Tyre is 0. For whoever drives with foresight, see FPalmRoadDynamics::StopShare as well. */
+    static float Wet(const UWorld* World);
     /** The new water flies: whoever drew it before leaves most of it out. */
     static bool Throws();
 

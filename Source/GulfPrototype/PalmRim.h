@@ -18,6 +18,8 @@ class USpotLightComponent;
 // one that hangs between him and it and draws the line of its side.
 // While a film camera is on they stand behind whom it shows, be it another man or a car. In broad daylight they are out and cost nothing. palm.Rim 0 = never.
 // By day, too, a car whose side the sun does not reach was one dark blue shape before a wall in the sun: it gets some of the light at the camera then. palm.Rim.Shade 0 = not.
+// With two pictures in the window (palm.Twin) both lights stood behind him for the player's half, and in the film camera's they shone into his face: a white shirt was one white patch
+// there and he had no edge. Now each half has one of them. When the two cameras look at each other they stand at his sides, where each is an edge in both. palm.Rim.Twin 0 = as before.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRim : public UTickableWorldSubsystem
 {
@@ -67,6 +69,12 @@ private:
     FRotator LookedWas = FRotator::ZeroRotator;
     TWeakObjectPtr<const AActor> Filmed;        // whom a film camera shows, a man or a car; nobody in his own view
     TWeakObjectPtr<const AActor> Stands;        // whom the lights stand behind now
+    // Which place each of the two has: twice the number of the picture, and one more for its right side. Nowhere: it goes out where it is before it comes on in another one.
+    static constexpr int32 Nowhere = -1;
+    int32 Places[2] = { 0, 1 }, Hands[2] = { 0, 1 }, WashFor = 0, Eyes = 1;
+    FVector Stood[2] = { FVector::ZeroVector, FVector::ZeroVector }, FilmAt = FVector::ZeroVector, FilmAhead = FVector::ForwardVector;
+    float Quick[2] = { 0.f, 0.f };              // for so long yet it is quicker, for it has just come to another place
+    bool bWashGoes = false;
     double NextLook = 0., NextLine = 0., NextFace = 0., NextShade = 0.;
     float Fills = 0.f, Lifts = 1.f, Lits = 0.f, Shades = 0.f, Idle = 0.f, Slow = 0.f, Haste = 0.f, Needs = 1.f;
     int32 NextLamp = 0, Keeps = 0, Shaped = -1;     // Shaped: for a man, a car or a bike

@@ -62,5 +62,5 @@ private:
     uint32 Heard = 0;
     double Began = -1., StirAt = 0., ChooseAt = 0., GustUntil = 0.;
     int32 Step = 0, HomeNext = 0, FloorNext = 0;
-    bool bReady = false, bFailed = false, bSteams = false;
+    bool bReady = false, bFailed = false, bSteams = false, bCrumpled = false;
 };

@@ -451,7 +451,7 @@ bool UPalmRoofs::Raise()
     FStock::FMade& Made = Stock->Made[I];
     if (UInstancedStaticMeshComponent* const Many = House.Is.IsValid() ? nullptr : House.Many.Get())
     {
-        House.Is = Put(Many->GetStaticMesh(), House.At, 0.f, true);
+        House.Is = Put(Many->GetStaticMesh(), House.At, 0.f, true, true);
         if (House.Is.IsValid()) Swap(House, true);
     }
     UStaticMeshComponent* const Part = House.Is.Get();
@@ -477,10 +477,12 @@ bool UPalmRoofs::Raise()
     return false;
 }
 
-UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge)
+UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge, bool bHouse)
 {
     if (!Mesh || !IsValid(Holder)) return nullptr;
-    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+    // An added house stays an instance, now the only one of its part: whoever goes through the houses of the map leaves it out as before, whenever that is.
+    UInstancedStaticMeshComponent* const One = bHouse ? NewObject<UInstancedStaticMeshComponent>(Holder, NAME_None, RF_Transient) : nullptr;
+    UStaticMeshComponent* const Part = One ? One : NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
     Holder->AddInstanceComponent(Part);
     Part->SetMobility(EComponentMobility::Movable);
     Part->SetStaticMesh(Mesh);
@@ -489,13 +491,14 @@ UStaticMeshComponent* UPalmRoofs::Put(UStaticMesh* Mesh, const FTransform& At, f
     Part->SetGenerateOverlapEvents(false);
     Part->SetCanEverAffectNavigation(false);
     Part->SetCastShadow(bLarge);
-    Part->SetReceivesDecals(false);
+    Part->SetReceivesDecals(bHouse);
     Part->SetVisibleInRayTracing(false);
     Part->bAffectDistanceFieldLighting = false;
     Part->bAffectDynamicIndirectLighting = false;
     Part->SetupAttachment(Holder->GetRootComponent());
     Part->SetRelativeTransform(At);
     if (Far > 0.f) Part->SetCullDistance(Far);
+    if (One) One->AddInstance(FTransform::Identity);
     Part->RegisterComponent();
     return Part;
 }

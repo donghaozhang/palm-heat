@@ -177,7 +177,7 @@ bool FPalmBeachFleet::IsBeach(const APalmVehicle& Vehicle, const FVector& P)
 {
     const UWorld* World = Vehicle.GetWorld();
     if (!OwnEdge(World)) return false;
-    const FVector Out = P + FVector(5200., 0., 0.);         // the sea lies in the east
+    const FVector Out = P + FVector(11000., 0., 0.);         // the sea lies in the east
     FHitResult Hit;
     return !World->LineTraceSingleByObjectType(Hit, Out + FVector(0., 0., ProbeUp), Out - FVector(0., 0., ProbeDown), FCollisionObjectQueryParams(ECC_WorldStatic),
         FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachSand), false, &Vehicle)) || Hit.ImpactPoint.Z <= SeaZ + SeaSkin;

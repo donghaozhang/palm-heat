@@ -74,10 +74,16 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
         StepPalmetto(Dt,Forward,Right,Pedal,Steering,ParkBrake,FrontContact,RearContact,Grade);
         return;
     }
-    if (Tyres.bOn)
+    if (Tyres.bOn && (bHeld || Tyres.Wet > 0.f))
     {
         StepTyres(Dt, Forward, Right, Pedal, Steering, ParkBrake, FrontContact, RearContact, Grade);
         return;
+    }
+    if (Tyres.bOn)          // the drivers of the streets on a dry road: as ever
+    {
+        Tyres.Loose[0] = Tyres.Loose[1] = Tyres.Floats = Tyres.Asks = 0.f;
+        Tyres.Rolls[0] = float(FVector::DotProduct(Velocity, Forward));
+        Tyres.Rolls[1] = Handbrake > .35f ? 0.f : Tyres.Rolls[0];
     }
     const float U = FVector::DotProduct(Velocity, Forward);
     const float V = FVector::DotProduct(Velocity, Right);

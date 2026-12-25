@@ -61,8 +61,8 @@ public:
     void Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint);
     /** The loose end of a bumper goes along the road: a thin scrape and some sparks for as long as one says so. */
     void Drag(USceneComponent* Model, const FVector& At, const FVector& Along);
-    /** A window falls out: crumbs from all over it. Out: away from the car; Motion: how the car goes. */
-    void Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion);
+    /** A window falls out: crumbs from all over it. Out: away from the car; Motion: how the car goes. What comes down on the car lies there until it drives off. */
+    void Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion, const APalmVehicle& Car);
     /** What is broken in this car by now, 0 to 1. Its nose steams, its engine smokes. */
     void Hurt(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, float Nose, float Engine, bool bEngineBehind);
     /** A blast has caught the car: pieces fly, and with enough of it a car that nobody sits in burns. */
@@ -95,8 +95,11 @@ private:
         FVector Face = FVector::ZeroVector, Out = FVector::ForwardVector;       // what was struck: a point of it, and away from it
         float Spin = 0.f, Floor = 0.f, Drag = .3f, Wall = 0.f;                  // Wall: how far to each side it reaches
         double Born = -1.e6;
-        uint8 State = 0;                            // 0 free, 1 flying, 2 lying
+        uint8 State = 0;                            // 0 free, 1 flying, 2 lying, 3 lying on a car
         uint8 Bounced = 0;
+        TWeakObjectPtr<const APalmVehicle> On;      // the car that it can come down on
+        FTransform Lain;                            // where on that
+        float Hold = 0.f;                           // cm/s^2 that it bears there
     };
     struct FPool
     {
@@ -105,7 +108,7 @@ private:
         TArray<FChip> Chips;
         TArray<FTransform> Places;
         FLinearColor Tint = FLinearColor::Black;
-        int32 Next = 0, Flying = 0;
+        int32 Next = 0, Flying = 0, Riding = 0;
         bool bStale = false;                        // something was taken away: draw it once more
         double Used = -1.e6;
         FVector Thin = FVector::UpVector;           // the axis on which such a piece lies flat

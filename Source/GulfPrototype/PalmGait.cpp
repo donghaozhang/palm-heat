@@ -39,11 +39,11 @@ std::atomic<float> GSetsOff{0.f};
 constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f, DustLate = .8f;       // cm/s2, deg/s, cm/s he came with, how wet the ground may be, and how many of the pictures may come late
 
 /** A few pale flakes, low over the ground, the way he was going. */
-void Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, float Power)
+bool Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, float Power)
 {
     const auto& City = PalmCity::Now(Hero.GetWorld());
     UPalmPuffs* const Puffs = City.Wet > DustWet || City.Late > DustLate ? nullptr : UPalmPuffs::In(&Hero);
-    if (!Puffs) return;
+    if (!Puffs) return false;
     const FVector Side(-Way.Y, Way.X, 0.);
     const int32 Cloud = Puffs->NewCloud();
     for (int32 I = 0; I < 5; ++I)
@@ -62,6 +62,7 @@ void Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, fl
         P.Cloud = Cloud;
         Puffs->Add(P);
     }
+    return true;
 }
 
 constexpr float MeasureDown = .8f;             // cm over its lowest: so far a ball still bears weight
@@ -92,7 +93,7 @@ struct FMeasured
     float Yaw = 0.f, Held = 0.f, March = 0.f, Quiet = 0.f, Since = 0.f;
     float HeldAll = 0.f, MarchAll = 0.f, StoppedAfter = 0.f, StoppedMost = 0.f;
     float Speed = 0.f, Slows = 0.f, Fast = 0.f;     // cm/s, cm/s2, and the pace he had a moment ago
-    int32 Blocks = 0;
+    int32 Blocks = 0, Dusts = 0;
     bool bHas = false;
 };
 FMeasured GMeasured;
@@ -108,12 +109,12 @@ void Say(FMeasured& M)
         if (S.Steps > 0) Text += FString::Printf(TEXT(" %s %d steps slide %.1f most %.1f |"), MeasuredNames[I], S.Steps, S.Sum / S.Steps, S.Most);
     }
     if (Steps > 0 || M.Blocks > 0)
-        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT%s blocked %d times %.1f s, feet went on for %.2f s in all, %.2f s at most (cm a shoe moves over the ground while it bears weight) lean back %.0f fore %.0f deg, kept %.0f gave %.0f cm, on=%d blocked=%d stop=%d weight=%d plant=%d"),
-            *Text, M.Blocks, M.HeldAll, M.MarchAll, M.StoppedMost, GToldBack.exchange(0.f), GToldFore.exchange(0.f), GToldKept.exchange(0.f), GToldGave.exchange(0.f),
+        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT%s blocked %d times %.1f s, feet went on for %.2f s in all, %.2f s at most (cm a shoe moves over the ground while it bears weight) lean back %.0f fore %.0f deg, kept %.0f gave %.0f cm, dust %d times, on=%d blocked=%d stop=%d weight=%d plant=%d"),
+            *Text, M.Blocks, M.HeldAll, M.MarchAll, M.StoppedMost, GToldBack.exchange(0.f), GToldFore.exchange(0.f), GToldKept.exchange(0.f), GToldGave.exchange(0.f), M.Dusts,
             CVarGait.GetValueOnGameThread(), CVarBlocked.GetValueOnGameThread(), CVarStop.GetValueOnGameThread(), CVarWeight.GetValueOnGameThread(), CVarPlant.GetValueOnGameThread());
     for (FMeasuredSums& S : M.Sums) S = FMeasuredSums();
     M.HeldAll = M.MarchAll = M.StoppedMost = M.Since = 0.f;
-    M.Blocks = 0;
+    M.Blocks = M.Dusts = 0;
 }
 }
 
@@ -196,8 +197,8 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
         // One that skims over the ground on its way forward does not bear anything.
         const bool bDown = S.bSeen && High < S.Floor + MeasureDown && FMath::Abs(Went.Z) < MeasureFalls && S.Speed < (S.bDown ? MeasureSkims : MeasureLands);
         S.bSeen = true;
-        if (bDown && !S.bDown && M.Fast > DustPace && (M.Slows > DustSlows || FMath::Abs(Turned) / Dt > DustRate) && PalmGait::Weight() && CVarDust.GetValueOnGameThread() != 0)
-            Raise(Hero, FVector(At.X, At.Y, Then.GetLocation().Z), Step.SizeSquared2D() > 1. ? Step.GetSafeNormal2D() : Hero.GetActorForwardVector(), FMath::Clamp(M.Fast / 690.f, .5f, 1.f));
+        if (bDown && !S.bDown && M.Fast > DustPace && (M.Slows > DustSlows || FMath::Abs(Turned) / Dt > DustRate) && PalmGait::Weight() && CVarDust.GetValueOnGameThread() != 0
+            && Raise(Hero, FVector(At.X, At.Y, Then.GetLocation().Z), Step.SizeSquared2D() > 1. ? Step.GetSafeNormal2D() : Hero.GetActorForwardVector(), FMath::Clamp(M.Fast / 690.f, .5f, 1.f))) ++M.Dusts;
         if (bDown && !S.bDown) { S.At = At; S.Seconds = S.Far = S.Fastest = S.Turned = 0.f; S.Went = -1.f; S.Seen = S.Held = 0; S.bKeys = true; }
         if (bDown)
         {

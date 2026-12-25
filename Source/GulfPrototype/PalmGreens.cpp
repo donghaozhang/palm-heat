@@ -163,6 +163,29 @@ bool FPalmGreens::Touch(const FVector& From, const FVector& To) const
     return false;
 }
 
+float FPalmGreens::Veil(const FVector& Eye, const FVector& Looks, double Across, double Far) const
+{
+    const FVector3f At(Eye), Ahead(Looks);
+    TArray<const FPlant*, TInlineAllocator<24>> There;          // hardly one of all those round him stands before this lens
+    for (const FPlant& Each : Near)
+    {
+        const FVector3f To = Each.At - At;
+        if (To.SizeSquared() < FMath::Square(float(Far) + Each.Reach) && (To | Ahead) > -Each.Reach) There.Add(&Each);
+    }
+    if (There.IsEmpty()) return 0.f;
+    constexpr int32 Wide = 7, High = 5;
+    const FVector Right = FVector::CrossProduct(FVector::UpVector, Looks).GetSafeNormal(), Over = FVector::CrossProduct(Looks, Right);
+    int32 Leaves = 0;
+    for (int32 I = 0; I < Wide * High; ++I)
+    {
+        const double X = Across * ((2. * (I % Wide) + 1.) / Wide - 1.), Y = Across * .5625 * ((2. * (I / Wide) + 1.) / High - 1.);
+        const FVector3f Way((Looks + Right * X + Over * Y).GetSafeNormal() * Far);
+        float Enters = 0.f, Ends = 0.f;
+        for (const FPlant* const Each : There) if (Cross(*Each, At, Way, 0.f, Enters, Ends)) { ++Leaves; break; }
+    }
+    return float(Leaves) / (Wide * High);
+}
+
 double FPalmGreens::Free(const FVector& Heart, const FVector& To) const
 {
     const FVector3f At(Heart), Way(To - Heart);

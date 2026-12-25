@@ -326,6 +326,59 @@ bool Fits(const FSubject& Him, const FShot& Shot, const FVector& Base, double Ya
     return bFits;
 }
 
+// So far away he is a few degrees wide. Whoever stands or strolls some steps before that lens is as wide, and goes on being that if he walks towards it or away from it.
+float Veiled(const FSubject& Him, const FShot& Shot, double In, int32& Rays)
+{
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Him.Who.Get());
+    if (!Car) return 0.f;
+    constexpr int32 Times = 6, Parts = 8;
+    constexpr double Deep = 2600., Broad = 24.;     // cm: further out nobody is wide enough to hide a car; half of somebody
+    const UWorld& World = *Car->GetWorld();
+    const FCollisionQueryParams Query = But(*Car);
+    const FVector Eye = Shot.From, First = (Him.Soon(In) - Eye).GetSafeNormal2D();
+    if (First.IsNearlyZero()) return 0.f;
+    TArray<FOverlapResult> Found;
+    --Rays;
+    World.OverlapMultiByObjectType(Found, Eye + First * (.5 * Deep), First.ToOrientationQuat(), FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(FVector(.5 * Deep, 330., 150.)), Query);
+    float Sum = 0.f;
+    for (int32 I = 0; I < Times; ++I)
+    {
+        const double At = In + .15 + .35 * I;
+        double Yaw = Him.Yaw;
+        const FVector He = Him.Soon(At, &Yaw), To = (He - Eye) * FVector(1., 1., 0.);
+        const double Off = To.Size();
+        if (Off < 700.) break;                      // now he is as large as they are
+        const FVector Way = To / Off, Wing(-Way.Y, Way.X, 0.), Nose = FRotator(0., Yaw, 0.).Vector();
+        const double Half = Him.Half.X * FMath::Abs(Nose | Wing) + Him.Half.Y * FMath::Abs(Nose | Way);
+        uint32 Hides = 0;
+        for (const FOverlapResult& Each : Found)
+        {
+            const ACharacter* const One = Cast<ACharacter>(Each.GetActor());
+            if (!One) continue;
+            const FVector P = One->GetActorLocation() + One->GetVelocity() * At - Eye;
+            const double Long = P | Way, Beside = P | Wing;
+            if (Long < 60. || Long > Off - 200. || P.SizeSquared2D() < FMath::Square(130.)) continue;      // who is right at the lens is not drawn
+            for (int32 K = 0; K < Parts; ++K)
+                if (FMath::Abs(Half * ((K + .5) * 2. / Parts - 1.) * Long / Off - Beside) < Broad) Hides |= 1u << K;
+        }
+        float Part = float(FMath::CountBits(Hides)) / Parts;
+        if (I % 2 == 0)
+        {
+            // What stands there for good: a post with its foot, a tree.
+            for (const double Side : {-.7, .7})
+            {
+                FHitResult Hit;
+                const FVector Sees = He + Wing * (Half * Side) + FVector(0., 0., 60. - Him.Drop);
+                --Rays;
+                if (World.LineTraceSingleByChannel(Hit, Eye, Sees, ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor()) && !Cast<APalmVehicle>(Hit.GetActor())
+                    && FVector::Dist2D(Eye, Hit.ImpactPoint) < Off - 300.) Part = FMath::Max(Part, Part * .5f + .5f);
+            }
+        }
+        Sum += Part;
+    }
+    return Sum / Times;
+}
+
 const TCHAR* FCrane::Tick(const FSubject& Him, const FShot& Shot, double Clock, FVector& OutAt, FRotator& OutWay, float& OutFov)
 {
     const APalmVehicle* const Car = Cast<APalmVehicle>(Him.Who.Get());
@@ -668,13 +721,16 @@ const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const 
     {
         FHitResult Hit;
         const FVector Sees = Heart + FVector(0., 0., Point++ % 2 ? 50. : 0.);
-        const bool bHit = World.LineTraceSingleByChannel(Hit, Eye, Sees, ECC_Visibility, But(Car)) && !Cast<ACharacter>(Hit.GetActor());
-        Out = bHit || (Him.Greens && Him.Greens->Hide(Eye, Sees) >= 1.f) ? 3 : 0;
+        const bool bHit = World.LineTraceSingleByChannel(Hit, Eye, Sees, ECC_Visibility, But(Car));
+        const ACharacter* const One = bHit ? Cast<ACharacter>(Hit.GetActor()) : nullptr;
+        bFolk = One && FVector::DistSquared2D(Eye, One->GetActorLocation()) > FMath::Square(130.);
+        Out = (bHit && !One) || (Him.Greens && Him.Greens->Hide(Eye, Sees) >= 1.f) ? 3 : 0;
     }
+    Folk = bFolk ? Folk + Dt : FMath::Max(0.f, Folk - Dt);          // who crosses the picture is gone in a moment, and who walks along it is not
     Unseen = Out ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
     if (bFirst) return Out ? TEXT("hidden") : nullptr;
     Shown = Speed < 150. && Past < -500. ? Shown + Dt : 0.f;
-    return Unseen > .3f ? TEXT("hidden") : Past > 4400. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
+    return Unseen > .3f || Folk > .8f ? TEXT("hidden") : Past > 4400. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
 }
 
 void FCrane::Say(const FShot& Shot, double Clock, const TCHAR* Why) const

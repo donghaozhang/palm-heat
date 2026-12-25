@@ -44,7 +44,7 @@ struct FPalmCloseCar
     bool bDriven = false;
     float Shows[4] = {}, Aims[4] = {};                  // stop, reverse, left, right: 0 to 1, as it is and as it is going to be
     double HeardAt = -1.;           // when somebody last said so: a car nobody speaks for has them dark
-    float Shine = 0.f, Wet = -1.f, Night = 0.f;
+    float Shine = 0.f, Afar = -1.f, Wet = -1.f, Night = 0.f;
     int8 Wipes = -1;
     float Smoke = .66f, Dark = .66f;                    // how much light its panes keep out when one looks straight through, and how much the old ones did
     float Steer = 0.f, Speed = 0.f, Revs = 0.f, Hands = 0.f, Turning = 0.f;
@@ -90,6 +90,7 @@ private:
     FVector EyeWas = FVector::ZeroVector;
     float Lens = 1.f;               // how much larger it shows everything than one of ninety degrees
     uint8 Wants = 0;
+    bool bAfar = false;             // the material of the lamps knows how bright the ones before them were
     int32 Turn = 0;
 
     void Choose(const FVector& Eye, float Zoom, const APalmVehicle* His, bool bSpare);

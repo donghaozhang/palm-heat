@@ -202,8 +202,8 @@ private:
     TArray<FHurt> HurtList;
     TArray<FMarked> MarkedList;
     TArray<FJet> Jets;
-    TWeakObjectPtr<UInstancedStaticMeshComponent> Hot, Cool;
-    int32 HotShown = 0, CoolShown = 0;
+    TWeakObjectPtr<UInstancedStaticMeshComponent> Hot, Cool, Dying;
+    int32 HotShown = 0, CoolShown = 0, DyingShown = 0;
     TWeakObjectPtr<UPointLightComponent> Lamp;      // what the sparks throw on the paint and the road, for as long as they fly
     float Lit = 0.f;
     UPROPERTY() TArray<TObjectPtr<UObject>> Kept;

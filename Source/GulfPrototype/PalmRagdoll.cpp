@@ -1,5 +1,6 @@
 #include "PalmRagdoll.h"
 #include "PalmMotion.h"
+#include "PalmStagger.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -9,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"
 
@@ -103,7 +105,7 @@ bool FPalmRagdoll::Begin(ACharacter& Body, const FVector& Velocity, const FVecto
     Leader->SetCollisionProfileName(RagdollProfile);
     Leader->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
     // The limbs begin where the picture has them: a man who reels or lies is not where his clip is.
-    Leader->UpdateKinematicBonesToAnim(Leader->GetComponentSpaceTransforms(), ETeleportType::TeleportPhysics, false, EAllowKinematicDeferral::DisallowDeferral);
+    if (PalmStagger::IsOn()) Leader->UpdateKinematicBonesToAnim(Leader->GetComponentSpaceTransforms(), ETeleportType::TeleportPhysics, false, EAllowKinematicDeferral::DisallowDeferral);
     Leader->SetAllBodiesSimulatePhysics(true);
     Leader->SetSimulatePhysics(true);
     Leader->WakeAllRigidBodies();
@@ -121,6 +123,15 @@ bool FPalmRagdoll::Begin(ACharacter& Body, const FVector& Velocity, const FVecto
         Move->SetMovementMode(MOVE_Walking);
         return false;
     }
+    // Limbs that turn as if in oil: no shivering on the ground, and none that is under it is shot out again.
+    for (FBodyInstance* Limb : Leader->Bodies)
+        if (Limb && PalmStagger::IsOn())
+        {
+            Limb->LinearDamping = .12f;
+            Limb->AngularDamping = 2.2f;
+            Limb->UpdateDampingProperties();
+            Limb->SetMaxDepenetrationVelocity(140.f);
+        }
     Leader->SetAllPhysicsLinearVelocity(Velocity);
     if (!ChestMore.IsNearlyZero()) Leader->AddImpulseToAllBodiesBelow(ChestMore, RagdollWaist, true, true);
     LayFloor(Body, Velocity);
@@ -221,6 +232,16 @@ bool FPalmRagdoll::Rise(ACharacter& Body, FPalmMotionDriver& Motion, float Blend
     }
     Motion.RiseFrom(MoveTemp(Pose), BlendSeconds);
     return true;
+}
+
+bool FPalmRagdoll::Lies(const ACharacter& Body, TArray<FTransform>& Bones)
+{
+    const USkeletalMeshComponent* Leader = Body.GetMesh();
+    Bones.Reset();
+    if (!Leader) return true;
+    for (int32 I = 0; I < Leader->GetNumBones(); ++I) Bones.Add(Leader->GetBoneTransform(I));
+    const FVector Up = Leader->GetSocketLocation(RagdollChest) - Leader->GetSocketLocation(RagdollPelvis), Right = Leader->GetSocketLocation(RagdollThighRight) - Leader->GetSocketLocation(RagdollThighLeft);
+    return FVector::CrossProduct(Right, Up).Z > 0.;
 }
 
 void FPalmRagdoll::ShowNow(ACharacter& Body)

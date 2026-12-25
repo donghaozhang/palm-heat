@@ -31,6 +31,8 @@ public:
 
     /** The walls are as they will stay: whoever hangs something on them or looks where they are may do so now. */
     bool IsSettled() const;
+    /** Where the rain runs off their roofs and awnings. */
+    const TArray<PalmFrontShapes::FEdge>& Edges() const { return Rims; }
 
 private:
     enum class EStage : uint8 { Waits, Looks, Asks, Shapes, Dyes, Builds, Stands, Nothing };
@@ -67,6 +69,7 @@ private:
     TArray<FPlan> Plans;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Cards;
     TArray<PalmFrontShapes::FLamp> Lamps;       // in the world
+    TArray<PalmFrontShapes::FEdge> Rims;
     TArray<FThrow> Throws;
     TArray<int32, TInlineAllocator<4>> Best;
     FPalmBlack Black;

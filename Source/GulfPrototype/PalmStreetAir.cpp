@@ -14,10 +14,13 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 
 namespace
 {
 TAutoConsoleVariable<int32> CVarAir(TEXT("palm.StreetAir"), 1, TEXT("1 = paper and leaves that the wind and the cars move, and steam from a few covers in the road. 0 = none."));
+TAutoConsoleVariable<int32> CVarPaper(TEXT("palm.StreetAir.Paper"), 1, TEXT("1 = the paper is crumpled, so that the side away from the lamps is not black, and the steam is thinner at night, so that the lamps do not turn it into yellow smoke. 0 = flat paper and thick steam."));
 TAutoConsoleVariable<int32> CVarSteam(TEXT("palm.StreetAir.Steam"), 1, TEXT("0 = the covers in the road do not steam."));
 
 constexpr int32 CountOf[] = {16, 10, 10, 18};       // newspaper, two kinds of leaflet, dry leaves of the palms
@@ -30,6 +33,56 @@ FPalmTiny Sheet(double Long, double Wide, double Curl, int32 Strips)
     const auto P = [&](int32 I, double Side) { const double T = double(I) / Strips * 2. - 1.; return FVector(T * Long * .5, Side * Wide * .5, Curl * T * T + Curl * .35 * FMath::Sin(T * 5. + Side)); };
     for (int32 I = 0; I < Strips; ++I) Shape.Quad(P(I, -1.), P(I + 1, -1.), P(I + 1, 1.), P(I, 1.), 0);
     return Shape;
+}
+// The same sheet after some hours in the street: its normals lean this way and that, so whichever side is turned from the lamps, some of it still catches their light.
+UStaticMesh* Crumpled(UObject* Outer, const FPalmTiny& Flat, UMaterialInterface* Paint)
+{
+    FMeshDescription Shape;
+    FStaticMeshAttributes Parts(Shape);
+    Parts.Register();
+    Parts.GetVertexInstanceUVs().SetNumChannels(1);
+    auto Ps = Parts.GetVertexPositions();
+    auto Nor = Parts.GetVertexInstanceNormals(); auto Tan = Parts.GetVertexInstanceTangents(); auto Sign = Parts.GetVertexInstanceBinormalSigns();
+    auto Uvs = Parts.GetVertexInstanceUVs(); auto Colours = Parts.GetVertexInstanceColors();
+    const FPolygonGroupID All = Shape.CreatePolygonGroup();
+    Parts.GetPolygonGroupMaterialSlotNames()[All] = TEXT("S0");
+    int32 Good = 0;
+    for (const FPalmTiny::FTri& T : Flat.Tris)
+    {
+        const FVector3f N = FVector3f::CrossProduct(T.P[2] - T.P[0], T.P[1] - T.P[0]).GetSafeNormal();
+        if (N.IsNearlyZero()) continue;
+        for (const float Side : {1.f, -1.f})
+        {
+            FVertexInstanceID V[3];
+            for (int32 K = 0; K < 3; ++K)
+            {
+                const FVector3f& P = T.P[Side < 0.f ? 2 - K : K];
+                // The same for all that meet in this corner.
+                const float Way = 2.399963f * (FMath::RoundToInt32(P.X) * 3 + FMath::RoundToInt32(P.Y));
+                const FVector3f Is = (N * Side * (Side > 0.f ? .80f : .70f) + FVector3f(FMath::Cos(Way), FMath::Sin(Way), 0.f) * (Side > 0.f ? .60f : .71f)).GetSafeNormal();
+                const FVertexID Point = Shape.CreateVertex();
+                Ps[Point] = P;
+                V[K] = Shape.CreateVertexInstance(Point);
+                Nor[V[K]] = Is;
+                Tan[V[K]] = FVector3f::CrossProduct(FVector3f(0.f, 1.f, 0.f), Is).GetSafeNormal();
+                Sign[V[K]] = 1.f;
+                Colours[V[K]] = FVector4f(1.f, 1.f, 1.f, 1.f);
+                Uvs.Set(V[K], 0, T.Uv[Side < 0.f ? 2 - K : K]);
+            }
+            Shape.CreateTriangle(All, TArrayView<const FVertexInstanceID>(V, 3));
+            ++Good;
+        }
+    }
+    if (Good == 0 || !Paint) return nullptr;
+    UStaticMesh* const Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
+    Mesh->bSupportRayTracing = false;
+    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Paint, TEXT("S0"))).UVChannelData = FMeshUVChannelInfo(100.f);
+    UStaticMesh::FBuildMeshDescriptionsParams Build;
+    Build.bMarkPackageDirty = false; Build.bCommitMeshDescription = false; Build.bFastBuild = true; Build.bBuildSimpleCollision = false;
+    UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
+    Lod.bUseFullPrecisionUVs = true;
+    Build.PerLODOverrides.Add(Lod);
+    return Mesh->BuildFromMeshDescriptions({&Shape}, Build) ? Mesh : nullptr;
 }
 // A long blade with a fold down its middle.
 FPalmTiny Leaf()
@@ -101,13 +154,16 @@ bool UPalmStreetAir::Build()
     {
         Holder = PalmTinyHolder(*World);
         bFailed = !Holder;
+        bCrumpled = CVarPaper.GetValueOnGameThread() != 0;
         return false;
     }
     if (Now <= Kinds)
     {
         const int32 K = Now - 1;
         const FLinearColor Tints[Kinds] = {{.52f, .50f, .44f}, {.75f, .16f, .34f}, {.10f, .50f, .55f}, {.30f, .20f, .08f}};
-        UStaticMesh* const Mesh = (K == 0 ? Sheet(40., 30., 3.5, 4) : K == 3 ? Leaf() : Sheet(21., 15., 2.2, 3)).Make(this, {Paint(Tints[K], .85f)});
+        const FPalmTiny Shape = K == 0 ? Sheet(40., 30., 3.5, 4) : K == 3 ? Leaf() : Sheet(21., 15., 2.2, 3);
+        UMaterialInterface* const Skin = Paint(Tints[K], .85f);
+        UStaticMesh* const Mesh = bCrumpled && K != 3 ? Crumpled(this, Shape, Skin) : Shape.Make(this, {Skin});
         Kept.Add(Mesh);
         if (!Swarms[K].Start(Holder, Mesh, CountOf[K], false, Below)) { bFailed = true; return false; }
         if (UInstancedStaticMeshComponent* const Part = Swarms[K].Part.Get()) Part->SetCullDistances(4500, 5000);
@@ -160,7 +216,7 @@ bool UPalmStreetAir::Build()
             Cloud->RegisterComponent();
         }
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_AIR start scraps=%d vents=%d steam=%d"), Scraps.Num(), Vents.Num(), Cloud ? 1 : 0);
+    UE_LOG(LogTemp, Display, TEXT("PALM_AIR start scraps=%d vents=%d steam=%d crumpled=%d"), Scraps.Num(), Vents.Num(), Cloud ? 1 : 0, bCrumpled ? 1 : 0);
     return true;
 }
 
@@ -331,7 +387,7 @@ void UPalmStreetAir::Steam(float Dt, double Now, const FVector& Eye)
         }
         for (FPlume& Each : Plume) if (Each.Vent == INDEX_NONE && Best.Num()) { Each.Vent = Best[0]; Each.Level = .001f; Best.RemoveAt(0); }
     }
-    const float Strength = FMath::Lerp(.16f, .34f, PalmCity::Dark(GetWorld())) * (UPalmMapStage::DayRaised(GetWorld()) ? .6f : 1.f);
+    const float Strength = FMath::Lerp(.16f, bCrumpled ? .21f : .34f, PalmCity::Dark(GetWorld())) * (UPalmMapStage::DayRaised(GetWorld()) ? .6f : 1.f);
     bool bAny = false;
     for (int32 P = 0; P < Plumes; ++P)
     {
@@ -384,7 +440,7 @@ void UPalmStreetAir::Tick(float DeltaSeconds)
         return;
     }
     if (Black.bNow || World->IsPaused()) return;
-    if (!IsValid(Holder)) { Clear(); return; }
+    if (!IsValid(Holder) || bCrumpled != (CVarPaper.GetValueOnGameThread() != 0)) { Clear(); return; }
     FVector Eye, Ahead;
     if (!EyeOf(World, Eye, Ahead)) return;
     const float Dt = FMath::Min(DeltaSeconds, .05f);

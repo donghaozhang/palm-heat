@@ -7,8 +7,8 @@ struct FPoseContext;
 // Poses the game has no clips for: to sit, to drink a coffee, to read the paper, to take a picture, to play the guitar. They are worked out from where the hands,
 // the feet and the hip belong, and laid over whatever clip runs, so that somebody who walks can carry a cup and somebody who sits can still wave.
 // UPalmLife says who does what; palm.Life.Pose 0 leaves everybody to the clips alone.
-enum class EPalmPose : uint8 { None, Sit, SitTable, SitRead, Coffee, Read, Photo, Crossed, Hips, Clap, Guitar, Sway, Tray, Umbrella, Cower, Push, Pockets, OneHip,
-    Flinch, Shield, Shock, Phone, HandsUp, Kneel, Hide, Cringe, Count };       // what fear does with them: UPalmFear says when
+enum class EPalmPose : uint8 { None, Sit, SitTable, SitRead, Coffee, Read, Photo, Crossed, Hips, Clap, Guitar, Sway, Tray, Umbrella, Cower, Push, Pockets, OneHip, Chat, Point,
+    Flinch, Shield, Shock, Phone, HandsUp, Kneel, Prone, Hide, Cringe, Count };       // what fear does with them: UPalmFear says when
 
 namespace PalmPose
 {

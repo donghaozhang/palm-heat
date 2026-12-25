@@ -362,11 +362,22 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
             if (++Plan.Blocked > 1 || Plan.Sample == 2 || (Shot.Car == PalmCarRig::EMove::Side && Plan.Sample < 5)) Next();         // it must at least begin well
             continue;
         }
+        float Veil = 0.f;
+        if (Shot.Car == PalmCarRig::EMove::Pass)
+        {
+            Veil = PalmCarRig::Veiled(Him, Shot, Plan.Lead, Rays);
+            if (Veil > .34f)
+            {
+                if (Plan.By.IsEmpty()) Plan.By = TEXT("people");
+                Next();
+                continue;
+            }
+        }
         --Rays;
         const FVector Base = Then + Up, Eye = Place(Shot, Then, Yaw, 0.);
         FVector Behind = (Base - Eye).GetSafeNormal();
         Behind.Z = FMath::Max(Behind.Z, .02);
-        float Score = Plan.Score + 5.f - Plan.Blocked + FMath::FRandRange(0.f, 1.6f) + (Plan.bCuts ? 0.f : Shot.Likes);
+        float Score = Plan.Score + 5.f - Plan.Blocked + FMath::FRandRange(0.f, 1.6f) + (Plan.bCuts ? 0.f : Shot.Likes) - 9.f * Veil;
         if (World.LineTraceSingleByChannel(Hit, Base, Base + Behind * 6000., ECC_Visibility, Query)) Score += 2.f;     // a street behind him, and not only sky
         if (Plan.bCuts)
         {

@@ -659,9 +659,11 @@ void FPalmPoliceNear::FChase::Step(UWorld& World)
             bDrives = B.bDrives;
             Where = B.At;
             Fwd = B.Way;
-            Him.Goes = FVector2D(B.Goes);
-            Him.Turns = B.Turns;
+            Him.Goes = bDrives ? FVector2D(B.Goes) : FVector2D::ZeroVector;
+            Him.Turns = bDrives ? B.Turns : 0.;
         }
+        Him.Runs = FPalmBelief::On() && !bDrives && FPalmPoliceCrew::CutsOff() ? FVector2D(FPalmBelief::Of(World).Goes) : FVector2D::ZeroVector;
+        Him.bSpread = FPalmBelief::On();
         Him.At = FVector2D(Where);
         Him.Way = Fwd.IsNearlyZero() ? FVector2D(1., 0.) : FVector2D(Fwd);
         Him.Half = !bDrives ? FVector2D(45., 45.) : His && His->Hull ? FVector2D(His->Hull->GetUnscaledBoxExtent()) : FVector2D(238., 92.);

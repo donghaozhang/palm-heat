@@ -1,5 +1,6 @@
 #include "PalmRun2SeamB.h"
 #include "PalmRun2B.h"
+#include "PalmGait.h"
 #include "PalmMotion.h"
 #include "PalmWeaponCarry.h"
 #include "GulfCharacter.h"
@@ -125,6 +126,10 @@ struct FSeamBRun
     float Cap = 0.f, CapMine = 0.f, CapTheirs = 0.f;
 };
 FSeamBRun GSeamBRun;
+
+// palm.Gait.Stop: the run brakes harder, and down to where the clip of the stop begins now. The running model stays on down to 280 cm/s.
+constexpr float SeamBHarder = 1.4f, SeamBStopTo = 330.f;
+float SeamBTo(float Sprint) { return GSeamB.BrakeTo > 0.f ? GSeamB.BrakeTo : PalmGait::Stop() ? FMath::Min(Sprint, SeamBStopTo) : Sprint; }
 
 bool SeamBUsable(const AGulfCharacter& Hero)
 {
@@ -271,8 +276,8 @@ void PalmRun2SeamB::Keys(AGulfCharacter& Hero, float Forward, float Turn)
             R.bEnding = false;
 
             const FSeamBValues& V = GSeamB;
-            const float Nominal = (B & 16) ? V.BrakeLong : V.BrakeShort;
-            const float To = V.BrakeTo > 0.f ? V.BrakeTo : UPalmMotionLibrary::ActivePlan().SprintSpeed;
+            const float Nominal = ((B & 16) ? V.BrakeLong : V.BrakeShort) * (PalmGait::Stop() ? SeamBHarder : 1.f);
+            const float To = SeamBTo(UPalmMotionLibrary::ActivePlan().SprintSpeed);
             const auto Cadence = [&V](float At) { return FMath::Lerp(V.CadenceSlow, V.CadenceFast, FMath::Clamp((At - V.CadenceSlowSpeed) / (V.CadenceFastSpeed - V.CadenceSlowSpeed), 0.f, 1.f)) / 60.f; };
             const float Steps = .5f * (Cadence(Speed) + Cadence(To)) * FMath::Max(Speed - To, 1.f);
             const float Wanted = Steps / Nominal;
@@ -316,7 +321,7 @@ void PalmRun2SeamB::Limit(AGulfCharacter& Hero, float DeltaSeconds)
         if (!(B & 8)) { SeamBEnd(Hero, TEXT("switched off")); return; }
         if (!SeamBUsable(Hero)) { SeamBEnd(Hero, TEXT("not on his feet")); return; }
         if (!R.bWrote || !FMath::IsNearlyEqual(Move->MaxWalkSpeed, R.Mine, .01f)) R.Theirs = Move->MaxWalkSpeed;
-        const float To = V.BrakeTo > 0.f ? V.BrakeTo : Sprint;
+        const float To = SeamBTo(Sprint);
         R.Seconds += DeltaSeconds;
         if (R.bEnding) { Move->MaxWalkSpeed = R.Mine; R.bWrote = true; return; }
         R.Mine = FMath::Max(FMath::Min(R.Mine, Speed + 1.f) - R.Rate * DeltaSeconds, To - V.Under);

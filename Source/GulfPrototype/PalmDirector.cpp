@@ -5,6 +5,7 @@
 #include "PalmLens.h"
 #include "PalmMap.h"
 #include "PalmMapBeachLook.h"
+#include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "PalmWeaponWheel.h"
@@ -45,6 +46,7 @@ constexpr double EditEarly = 1.6;       // with palm.Shots.Edit, which has more 
 constexpr int32 EditRays = 8, EditUrgent = 22;
 
 bool IsWhy(const TCHAR* Word, const TCHAR* Which) { return Word && FCString::Strcmp(Word, Which) == 0; }
+bool IsPatrol(const APalmVehicle& Car) { return Car.GetDisplayName().Contains(TEXT("Police")) || Car.GetDisplayName().Contains(TEXT("SWAT")); }
 /** The picture that runs is no good any more. */
 bool Spoilt(const TCHAR* Why)
 {
@@ -143,6 +145,8 @@ bool OnWheels(const APawn* Pawn)
 }
 }
 
+bool UPalmDirector::Cuts() { return CVarShots.GetValueOnGameThread() != 0 && PalmCut::IsOn(); }
+
 bool UPalmDirector::Follow(APlayerController& PC, const AActor& InHim, bool bDrives, bool bMay, bool bMoments)
 {
     UPalmDirector* const Self = Of(PC.GetWorld());
@@ -194,7 +198,7 @@ const AActor* UPalmDirector::Named(const FString& Who) const
     {
         Least = FMath::Square(12000.);
         for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
-            if (const APalmVehicle* const Car = Each.Get(); Car && Car != Pawn && !Car->IsHidden() && Car->GetSpeedKmh() > 8.f && (Car->GetDisplayName().Contains(TEXT("Police")) || Car->GetDisplayName().Contains(TEXT("SWAT")))) Nearer(Car);
+            if (const APalmVehicle* const Car = Each.Get(); Car && Car != Pawn && !Car->IsHidden() && Car->GetSpeedKmh() > 8.f && IsPatrol(*Car)) Nearer(Car);
     }
     else if (Who == TEXT("ped"))
     {
@@ -546,10 +550,12 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT cut kind=own why=%s"), Reason);
     Tally.Hidden += Rig.Hidden();
     Tally.Crowded += Rig.Crowded();
-    if (PC.GetViewTarget() != Camera.Get()) return;         // the game has taken it already
-    // While he gets into a car it is the car that is looked at, and he himself is hidden.
-    PC.SetViewTarget(Theirs.IsValid() && TheirsWith.IsValid() && TheirsWith == PC.GetPawn() ? Theirs.Get() : PC.GetPawn());
+    // While he gets into a car it is the car that is looked at, and he himself is hidden. What the game wanted before that is long over.
+    const APawn* const Pawn = PC.GetPawn();
+    AActor* const Looks = Theirs.IsValid() && Pawn && TheirsWith == Pawn && Pawn->IsHidden() ? Theirs.Get() : PC.GetPawn();
     Theirs = nullptr;
+    if (PC.GetViewTarget() != Camera.Get()) return;         // the game has taken it already
+    PC.SetViewTarget(Looks);
     if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();
 }
 
@@ -790,10 +796,36 @@ void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
     Him.bBoards = Its && Beat.bBoards;
     Him.bTalks = Its && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
     Him.bLooks = bTold && Beat.bLooks;
-    // It rises at once and goes down slowly.
-    const float Now = Only.IsValid() ? 0.f : PalmCut::Tension(*GetWorld(), Him, Stars);
+    // It rises at once and goes down slowly, too, while he keeps still in some corner and waits until they have gone by.
+    const float Now = Only.IsValid() ? 0.f : PalmCut::Tension(*GetWorld(), Him, Stars) * (Him.bChased && !Him.bCar && StillFor > 2. ? .5f : 1.f);
     Tense = Now > Tense ? Now : float(Now + (Tense - Now) * FMath::Exp(-Step / 5.));
     Him.Tense = Tense;
+    if (!Him.bChased) Chaser = nullptr;
+    else if (Clock > ChaserAt + .5)
+    {
+        ChaserAt = Clock;
+        Chaser = Hunter();
+    }
+    Him.Hunter = Chaser.IsValid() ? Chaser->GetActorLocation() : FVector::ZeroVector;
+}
+
+const AActor* UPalmDirector::Hunter() const
+{
+    const AActor* Best = nullptr;
+    double Least = FMath::Square(9000.);
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        const double Away = Car ? FVector::DistSquared2D(Car->GetActorLocation(), Him.At) : UE_BIG_NUMBER;
+        if (Away < Least && Him.Who != Car && !Car->IsHidden() && (Car->GetSpeedKmh() > 8.f || Away < FMath::Square(3000.)) && IsPatrol(*Car)) { Least = Away; Best = Car; }
+    }
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+    {
+        const APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+        const double Away = Ped && Ped->IsOfficer() && Ped->IsAvailable() && !Ped->IsHidden() ? FVector::DistSquared2D(Ped->GetActorLocation(), Him.At) * 4. : UE_BIG_NUMBER;       // one man is not as much to look at as a car
+        if (Away < Least) { Least = Away; Best = Ped; }
+    }
+    return Best;
 }
 
 void UPalmDirector::Outgoing(const APlayerController& PC, double Lead)
@@ -882,9 +914,9 @@ void UPalmDirector::Counts(const FVector& At)
     Lit = PalmCut::Lights(Plan.Chosen, Him, Him.At, Him.Yaw);
     Tally.Cut(bCrossed, bAlike, bJump, Why);
     if (bFilms) { Tally.Hidden += Rig.Hidden(); Tally.Crowded += Rig.Crowded(); }
-    UE_LOG(LogPalmDirector, Display, TEXT("PALM_CUT cut kind=%s size=%d was=%d scene=%s tense=%.2f s=%.1f why=%s after=%.1f hidden=%.1f near=%.1f turn=%.0f flow=%.2f was_flow=%.2f crossed=%d alike=%d jump=%d wants=%d lit=%.2f tried=%d edit=%d"),
+    UE_LOG(LogPalmDirector, Display, TEXT("PALM_CUT cut kind=%s size=%d was=%d scene=%s tense=%.2f s=%.1f why=%s after=%.1f hidden=%.1f near=%.1f turn=%.0f flow=%.2f was_flow=%.2f crossed=%d alike=%d jump=%d wants=%d lit=%.2f hunter_m=%.0f shown=%.1f tried=%d edit=%d"),
         PalmShots::Name(Plan.Chosen.Kind), Size, Before.Size, PalmCut::Name(Scene), Tense, Plan.Chosen.Seconds, Why ? Why : TEXT("-"), bFilms ? Rig.Age() : 0., bFilms ? Rig.Hidden() : 0., bFilms ? Rig.Crowded() : 0.,
-        FMath::RadiansToDegrees(FMath::Acos(Near)), Flow, Before.Flow, bCrossed ? 1 : 0, bAlike ? 1 : 0, bJump ? 1 : 0, Plan.Wants, Lit, Plan.At, PalmCut::IsOn() ? 1 : 0);
+        FMath::RadiansToDegrees(FMath::Acos(Near)), Flow, Before.Flow, bCrossed ? 1 : 0, bAlike ? 1 : 0, bJump ? 1 : 0, Plan.Wants, Lit, Him.Hunter.IsZero() ? 0. : FVector::Dist2D(Him.Hunter, Him.At) * .01, Plan.Chosen.Tells, Plan.At, PalmCut::IsOn() ? 1 : 0);
     if (Plan.Chosen.Kind == EKind::Both || Plan.Chosen.Kind == EKind::Over || Plan.Chosen.Kind == EKind::Alone) Before.Hand = Flow >= 0. ? 1. : -1.;
     Before.SizeBefore = Before.Size;
     Before.Size = Size;

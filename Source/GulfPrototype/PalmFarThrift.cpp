@@ -25,7 +25,7 @@ TAutoConsoleVariable<float> CVarFarPeople(TEXT("palm.Far.People"), 0.f,
     TEXT("People farther from the camera than so many metres wear the second form at least, a quarter of the triangles; a long lens brings them nearer. Try 4.5. 0 = as before."),
     ECVF_Default);
 TAutoConsoleVariable<float> CVarFarShade(TEXT("palm.Far.Shade"), 25.f,
-    TEXT("Shadows of leaves sway only where they fall as near to the camera as about so many metres (the engine counts in doublings), farther away they stand still. 0 = all sway, as before."),
+    TEXT("Shadows of leaves sway only where they fall as near to the camera as about so many metres (the engine counts in doublings), farther away they stand still. Four times as far in a shot through a lens of 40 degrees or less. 0 = all sway, as before."),
     ECVF_Default);
 TAutoConsoleVariable<int32> CVarFarWind(TEXT("palm.Far.Wind"), 0,
     TEXT("1 = palms and hedges beyond the reach of the wind are drawn as what stands still, 0 = as what moves, as before. A long shadow of theirs near the camera may miss or double for a moment."),
@@ -51,8 +51,8 @@ float ViewScale()
 }
 
 /** How many doublings wider the renderer takes the pictures of shadows for the lens and the dots of the frame that comes, reckoned as FVirtualShadowMapClipmap
- *  does it. Less than 0: there is no picture. */
-float WiderFor(const UGameViewportClient& Window)
+ *  does it. Less than 0: there is no picture. Long: 1 over the tangent of half the angle of that lens, 1.2 for the usual one. */
+float WiderFor(const UGameViewportClient& Window, float& Long)
 {
     static const IConsoleVariable* const Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
     static const IConsoleVariable* const Least = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.MinCameraViewportWidth"));
@@ -63,7 +63,8 @@ float WiderFor(const UGameViewportClient& Window)
     if (!Player || !Player->GetProjectionData(Window.Viewport, Lens) || Lens.ProjectionMatrix.M[0][0] <= 0.) return -1.f;
     const float Part = PalmQuality::Drives() ? PalmQuality::Share() : Percent && Percent->GetFloat() > 0.f ? Percent->GetFloat() / 100.f : 1.f;
     const int32 Dots = FMath::Max3(FMath::CeilToInt32(Lens.GetConstrainedViewRect().Width() * Part), Least ? Least->GetInt() : 0, 1);
-    float Scale = .5f / Lens.ProjectionMatrix.M[0][0];
+    Long = Lens.ProjectionMatrix.M[0][0];
+    float Scale = .5f / Long;
     Scale *= 16384.f / float(Dots);
     return FMath::Max((Bias ? Bias->GetFloat() : 0.f) + FMath::Log2(Scale), 0.f);
 }
@@ -168,10 +169,16 @@ void UPalmFarThrift::Dress(const FVector& Eye, double Lens, float Metres)
 void UPalmFarThrift::BeforePicture()
 {
     const UGameViewportClient* const On = Window.Get();
-    const float Now = On && Asked.Y > 0.f ? WiderFor(*On) : 0.f;
+    float Long = 1.f;
+    const float Now = On && Asked.Y > 0.f ? WiderFor(*On, Long) : 0.f;
     if (Now < 0.f) return;
     Wider = Now;
-    Shadows(Asked.Y);
+    // Whoever plays has no such lens; a film comes to it, and leaves it, on a cut. It is changed there only: all shadows are drawn anew for it, and in the middle of
+    // a shot that zooms those that stood still would jump. Without a cut a lens has to go a long way, to 25 degrees or back to 55.
+    const bool bCut = FMath::Abs(Long - Zoom) > .08f * Zoom;
+    Zoom = Long;
+    bLong = Long > (bCut ? 2.7f : bLong ? 1.9f : 4.5f);
+    Shadows(Asked.Y * (bLong ? 4.f : 1.f));
 }
 
 void UPalmFarThrift::Shadows(float Metres)
@@ -236,8 +243,8 @@ FString UPalmFarThrift::Status() const
 {
     int32 Still = 0;
     for (const FLeaf& Leaf : Leaves) Still += Leaf.bStill ? 1 : 0;
-    return FString::Printf(TEXT("PALM_FAR on=%d people_m=%.0f shade_m=%.0f wind=%.0f leaves=%d still=%d to_look_at=%d people=%d coarse=%d sway=%s lens=%.2f anew=%s steps=%s"),
-        CVarFar.GetValueOnGameThread(), Asked.X, Asked.Y, Asked.Z, Leaves.Num(), Still, Fresh.Num(), People, Coarse, *Sway.Has(), Wider, *Anew.Has(), *Steps.Has());
+    return FString::Printf(TEXT("PALM_FAR on=%d people_m=%.0f shade_m=%.0f wind=%.0f leaves=%d still=%d to_look_at=%d people=%d coarse=%d sway=%s lens=%.2f long=%d anew=%s steps=%s"),
+        CVarFar.GetValueOnGameThread(), Asked.X, Asked.Y, Asked.Z, Leaves.Num(), Still, Fresh.Num(), People, Coarse, *Sway.Has(), Wider, bLong ? 1 : 0, *Anew.Has(), *Steps.Has());
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmFarThriftSay(TEXT("palm.Far.Status"), TEXT("palm.Far.Status: one line on what costs less because it is far away."),

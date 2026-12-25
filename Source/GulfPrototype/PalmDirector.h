@@ -40,6 +40,8 @@ public:
     static bool Follow(APlayerController& PC, const AActor& Him, bool bDrives, bool bMay, bool bMoments = true);
     /** Every frame, before Follow. */
     static void Tell(const UWorld* World, const FPalmBeat& Beat);
+    /** It films, and by the rules of PalmCut: neither palm.Shots nor palm.Shots.Edit is 0. */
+    static bool Cuts();
     /** The player's own view, now. */
     static void Leave(APlayerController& PC);
     /** One picture of somebody by itself, whether he plays by himself or not. Who: hero, car or ped, the nearest of them. */
@@ -98,6 +100,8 @@ private:
     int32 Retaken = 0;                                  // so many frames in a row somebody else has taken the view
     TWeakObjectPtr<AActor> Theirs;                      // what the game wanted to be looked at when it took it last, and who he was then: whoever takes over gets that
     TWeakObjectPtr<const APawn> TheirsWith;
+    TWeakObjectPtr<const AActor> Chaser;                // the nearest of those who are after him, and when it was looked for last
+    double ChaserAt = -100.;
 
     /** False: he has been put somewhere else. */
     bool Watch(const AActor& Who, bool bCar, float WorldStep);
@@ -120,6 +124,8 @@ private:
     void Lanterns();
     /** What the beat and the town say about him now. */
     void Knows(bool bBySelf, int32 Stars, float Step);
+    /** A police car that is under way or close by, or an officer on his feet. */
+    const AActor* Hunter() const;
     /** One frame of the film. */
     void Edit(APlayerController& PC, float Step);
     void AskNext(const APlayerController& PC, const TCHAR* Reason, double Lead, PalmCut::EScene Now);

@@ -463,44 +463,56 @@ bool UPalmWalls::FindGarden()
     Garden = Its;
     const FBox Box = Its->GetStaticMesh()->GetBoundingBox();
     const int32 First = Walls.Num();
+    struct FPiece { FVector A, B, Out; double Long, High; int32 Next = INDEX_NONE; bool bFirst = true; };
     for (const double Side : {1., -1.})
     {
-        // Pieces that go on in one line, on level ground and equally high, are one wall.
-        const int32 Many = Its->GetInstanceCount();
-        FVector End = FVector::ZeroVector, Last = FVector::ZeroVector;
-        double High = 0.;
-        bool bAway = false;
-        for (int32 K = 0; K < Many; ++K)
+        TArray<FPiece> Pieces;
+        for (int32 K = 0; K < Its->GetInstanceCount(); ++K)
         {
             FTransform T;
-            if (!Its->GetInstanceTransform(Side > 0. ? K : Many - 1 - K, T, true)) continue;
-            const FVector Out = (T.GetUnitAxis(EAxis::X) * Side).GetSafeNormal2D();
+            if (!Its->GetInstanceTransform(K, T, true)) continue;
+            // From its left end to its right one, for whoever stands before that side.
             const double X = Side > 0. ? Box.Max.X : Box.Min.X;
-            const FVector A = T.TransformPosition(FVector(X, Side > 0. ? Box.Max.Y : Box.Min.Y, 0.)), B = T.TransformPosition(FVector(X, Side > 0. ? Box.Min.Y : Box.Max.Y, 0.));
-            const double Long = FVector::Dist2D(A, B), Tall = Box.Max.Z * T.GetScale3D().Z;
-            if (Long < 60.) continue;
-            const bool bGoesOn = FVector::Dist2D(End, A) < 12. && FMath::Abs(End.Z - A.Z) < 4. && FMath::Abs(High - Tall) < 5. && (Last | Out) > .9998;
-            if (!bGoesOn)
+            FPiece Is;
+            Is.Out = (T.GetUnitAxis(EAxis::X) * Side).GetSafeNormal2D();
+            Is.A = T.TransformPosition(FVector(X, Side > 0. ? Box.Max.Y : Box.Min.Y, 0.));
+            Is.B = T.TransformPosition(FVector(X, Side > 0. ? Box.Min.Y : Box.Max.Y, 0.));
+            Is.Long = FVector::Dist2D(Is.A, Is.B);
+            Is.High = Box.Max.Z * T.GetScale3D().Z;
+            if (Is.Long > 60.) Pieces.Add(Is);
+        }
+        // Pieces that go on in one line, on level ground and equally high, are one wall.
+        for (int32 I = 0; I < Pieces.Num(); ++I)
+            for (int32 J = 0; J < Pieces.Num(); ++J)
             {
-                // Its other side looks away from the road, where nobody comes.
-                double Here = 0., There = 0.;
-                const FVector Middle = (A + B) * .5;
-                PalmBeachTraffic::OnCarriageway(Middle.X + Out.X * 300., Middle.Y + Out.Y * 300., &Here);
-                PalmBeachTraffic::OnCarriageway(Middle.X - Out.X * 300., Middle.Y - Out.Y * 300., &There);
-                bAway = Here > There + 100.;
+                FPiece& This = Pieces[I];
+                FPiece& That = Pieces[J];
+                if (I == J || !That.bFirst || FVector::DistSquared2D(This.B, That.A) > 144. || FMath::Abs(This.B.Z - That.A.Z) > 4. || FMath::Abs(This.High - That.High) > 5. || (This.Out | That.Out) < .9998) continue;
+                This.Next = J;
+                That.bFirst = false;
+                break;
             }
-            End = B;
-            High = Tall;
-            Last = Out;
-            if (bAway) continue;
-            if (!bGoesOn || Walls.Num() == First || Walls.Last().On.Long + Long > Longest)
+        for (const FPiece& Start : Pieces)
+        {
+            if (!Start.bFirst) continue;
+            // Its other side looks away from the road, where nobody comes.
+            double Here = 0., There = 0.;
+            const FVector Middle = (Start.A + Start.B) * .5;
+            PalmBeachTraffic::OnCarriageway(Middle.X + Start.Out.X * 300., Middle.Y + Start.Out.Y * 300., &Here);
+            PalmBeachTraffic::OnCarriageway(Middle.X - Start.Out.X * 300., Middle.Y - Start.Out.Y * 300., &There);
+            if (Here > There + 100.) continue;
+            FWall* Wall = nullptr;
+            for (const FPiece* Each = &Start; Each; Each = Each->Next == INDEX_NONE ? nullptr : &Pieces[Each->Next])
             {
-                FWall& Wall = Add(*Its, Out, A);
-                Wall.bGarden = true;
-                Wall.On.bEdge = true;
-                Wall.On.High = float(Tall);
+                if (!Wall || Wall->On.Long + Each->Long > Longest)
+                {
+                    Wall = &Add(*Its, Each->Out, Each->A);
+                    Wall->bGarden = true;
+                    Wall->On.bEdge = true;
+                    Wall->On.High = float(Each->High);
+                }
+                Wall->On.Long += float(Each->Long);
             }
-            Walls.Last().On.Long += float(Long);
         }
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_WALLS garden pieces=%d walls=%d"), Its->GetInstanceCount(), Walls.Num() - First);
@@ -947,8 +959,8 @@ void UPalmWalls::Tick(float DeltaSeconds)
         if (Wall.Is == FWall::Hung && (!Wall.Of.IsValid() || !Wall.Of->IsVisible())) { Renew(Wall); StandAt = 0.; }
     }
 
-    // In the first seconds after the black picture as fast as it goes; later hardly anything of a frame.
-    const bool bRush = Time < RushTill;
+    // In the first seconds after the black picture, and behind every later one, as fast as it goes; else hardly anything of a frame.
+    const bool bRush = Time < RushTill || Black.bNow;
     const bool bLate = PalmCity::Now(World).Late > .2f;
     for (int32 I = Planned.Num() - 1; I >= 0; --I)
     {
@@ -963,9 +975,9 @@ void UPalmWalls::Tick(float DeltaSeconds)
     if (Planned.Num() >= 6) return;
     const APlayerController* const PC = World->GetFirstPlayerController();
     if (!PC || !PC->PlayerCameraManager) return;
-    const double Until = Time + (bRush ? .0018 : bLate ? .00006 : .0001);
+    const double Until = Time + (Black.bNow ? .008 : bRush ? .0018 : bLate ? .00006 : .0001);
     // Before the garden walls have come there is no telling which houses are behind them.
-    if (Black.bNow || (!bGarden && bSoon)) return;
+    if (!bGarden && bSoon) return;
     if (Now == INDEX_NONE)
     {
         if (Time < SeekAt) return;

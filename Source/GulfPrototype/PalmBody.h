@@ -14,7 +14,7 @@ struct FPoseContext;
 //   palm.Body 0     the clips alone, as before
 struct FPalmBody
 {
-    void TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, const FPalmPoseAsk& Pose, bool bAims, float Dt);      // game thread
+    void TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, const FPalmPoseAsk& Pose, bool bAims, bool bArmed, float Dt);      // game thread. bArmed: he plays a clip with a gun in both hands
     void Evaluate(FPoseContext& Output);                                                                                               // the thread of the pose
 
     /** By how much it moved the ankles against the hip. */

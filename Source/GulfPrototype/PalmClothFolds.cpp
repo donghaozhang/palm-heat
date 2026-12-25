@@ -98,7 +98,7 @@ void UPalmClothFolds::Deinitialize()
     Super::Deinitialize();
 }
 
-void UPalmClothFolds::FHangs::Swing(const FVector& Now, float Dt, double Stiff, double Damp, double Air, double Most)
+void UPalmClothFolds::FHangs::Swing(const FVector& Now, const FVector& Rest, float Dt, double Stiff, double Damp, double Air, double Most)
 {
     if (!bKnown || Dt > .15f || FVector::DistSquared(Now, At) > FMath::Square(90.))        // he was put somewhere else
     {
@@ -116,7 +116,7 @@ void UPalmClothFolds::FHangs::Swing(const FVector& Now, float Dt, double Stiff, 
     const double Step = Dt / Steps;
     for (int32 I = 0; I < Steps; ++I)
     {
-        OffBy += ((Goes * -Air - Off) * Stiff - OffBy * Damp) * Step;
+        OffBy += ((Goes * -Air + Rest - Off) * Stiff - OffBy * Damp) * Step;
         Off += OffBy * Step;
     }
     if (Off.SizeSquared() > Most * Most) { Off = Off.GetClampedToMaxSize(Most); OffBy *= .5; }
@@ -243,7 +243,7 @@ void UPalmClothFolds::Choose(const FVector& Eye, const FRotator& Way, float Fov,
 }
 
 /** One body in one frame. False: done with him. */
-bool UPalmClothFolds::Live(FWears& Each, float Dt, float Deep, float Sways)
+bool UPalmClothFolds::Live(FWears& Each, float Seconds, float Dt, float Deep, float Sways)
 {
     USkinnedMeshComponent* const Part = Each.Part.Get();
     USkinnedMeshComponent* const Leader = Each.Leader.Get();
@@ -281,13 +281,15 @@ bool UPalmClothFolds::Live(FWears& Each, float Dt, float Deep, float Sways)
 
     if (!Each.bSits && Sways > 0.f)
     {
-        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Dt, 230., 10., .0034, 5.);
+        const float Blows = Seconds * 1.3f + float(Part->GetUniqueID() % 97);
+        const FVector Stirs = Blown + FVector(FMath::PerlinNoise1D(Blows), FMath::PerlinNoise1D(Blows * .8f + 31.f), 0.) * (.9 * Blown.Size());
+        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Stirs, Dt, 230., 10., .0034, 5.);
         const FVector Hem = Each.Hem.Off * (Each.On * Sways);
         Its[12] = float(Hem.X); Its[13] = float(Hem.Y); Its[14] = float(Hem.Z);
         for (int32 I = 0; I < 2; ++I)
         {
             FHangs& Leg = Each.Leg[I];
-            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Dt, 420., 17., .0026, 3.2);
+            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Stirs * .4, Dt, 420., 17., .0026, 3.2);
             Its[20 + I * 2] = float(Leg.Off.X) * Each.On * Sways;
             Its[21 + I * 2] = float(Leg.Off.Y) * Each.On * Sways;
         }
@@ -324,7 +326,11 @@ void UPalmClothFolds::Tick(float DeltaSeconds)
         Choose(Eye, Way, Fov, bCut);
     }
     const float Deep = FMath::Clamp(CVarPalmFoldsDeep.GetValueOnGameThread(), 0.f, 3.f), Sways = FMath::Clamp(CVarPalmFoldsSway.GetValueOnGameThread(), 0.f, 3.f);
-    for (int32 I = Near.Num() - 1; I >= 0; --I) if (!Live(Near[I], DeltaSeconds, Deep, Sways)) Near.RemoveAtSwap(I);
+    // The wind from the sea never quite rests. The gusts are those that take hold of the hair (UPalmGaze) and of the paper in the street. Wet cloth is heavy, and under a roof there is little of it.
+    const FPalmCityState& City = PalmCity::Now(this);
+    const double Gust = FMath::Clamp((FMath::Sin(Now * .41) + .6 * FMath::Sin(Now * .93 + 1.) + .5 * FMath::Sin(Now * 1.7) - .3) / 1.25, 0., 1.);
+    Blown = FVector(-.87, .49, 0.) * ((City.bRoof ? .15 : 1.) * (1. - .6 * FMath::Clamp(double(City.Wet), 0., 1.)) * (.3 + 1.9 * Gust));
+    for (int32 I = Near.Num() - 1; I >= 0; --I) if (!Live(Near[I], float(Now), DeltaSeconds, Deep, Sways)) Near.RemoveAtSwap(I);
 
     const double Ms = (FPlatformTime::Seconds() - From) * 1000.;
     Spent += Ms;
@@ -339,7 +345,7 @@ void UPalmClothFolds::Tick(float DeltaSeconds)
 
 FString UPalmClothFolds::Status() const
 {
-    FString Text = FString::Printf(TEXT("near=%d met=%d paints=%d us=%.1f worst_us=%.0f"), Near.Num(), Met, Told.Num(), Frames ? Spent / Frames * 1000. : 0., Worst * 1000.);
+    FString Text = FString::Printf(TEXT("near=%d met=%d paints=%d us=%.1f worst_us=%.0f wind=%.1f"), Near.Num(), Met, Told.Num(), Frames ? Spent / Frames * 1000. : 0., Worst * 1000., Blown.Size());
     if (!Near.Num()) return Text;
     const FWears& One = Near[0];
     const float* const S = One.Said;

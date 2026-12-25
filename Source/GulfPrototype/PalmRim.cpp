@@ -24,7 +24,7 @@ TAutoConsoleVariable<float> CVarRim(TEXT("palm.Rim"), 1.f, TEXT("How strong the 
 TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his car has it, too, while he drives it or stands beside it. 0 = only people."));
 TAutoConsoleVariable<float> CVarRimShade(TEXT("palm.Rim.Shade"), 1.f, TEXT("How much of the light at the camera his car gets by day while the sun does not reach the side one sees, 0 to 2. 0 = none, as before."));
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
-TAutoConsoleVariable<int32> CVarRimBlock(TEXT("palm.Rim.Block"), 1, TEXT("1 = a man's own head and arms stop the lights behind him, as far as a hand reaches. 0 = they shine through him. Followed while playing."));
+TAutoConsoleVariable<int32> CVarRimBlock(TEXT("palm.Rim.Block"), 1, TEXT("1 = a man's own head and arms stop the lights behind him, as far off as a hand is wide. 0 = they shine through him. Followed while playing."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
 // For a man, a car and a bike. From four metres away and from the side a man's light lay over half of him and was no edge, and more of it would have burnt the roof of the car he stands before. So they are a metre behind
@@ -33,7 +33,8 @@ constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts to
 constexpr float RimReach[3] = { 380.f, 1350.f, 760.f }, RimCone[3] = { 46.f, 40.f, 20.f }, RimEnds[3] = { 64.f, 58.f, 32.f }, RimDull[3] = { .8f, 1.f, .45f }, RimSize[3] = { 12.f, 40.f, 22.f }, RimSoft[3] = { 48.f, 170.f, 90.f }, RimShine[3] = { .2f, .1f, .4f };
 constexpr float ManGain = 5.6f, ManMost = 9.f, ManByCar = 2.f, BikeGain = 2.6f;
 // They shone through his head, too, and left a bright hook at each side of his nose, like a ring in it. So the renderer looks this far along the ray for what is in the way, on him alone and only in the picture: no shadow map is made.
-constexpr float ManStops = 18.f;
+// Enough for a nose, an ear and a collar. What it finds counts as half as thick as the way is long, so with a longer one a camera that looks up at him would lose the edge on his shoulders.
+constexpr float ManStops = 12.f;
 // Clear coat is a mirror. Two lamps two metres long lay in it as a pale sheet over the bonnet, where the town should be seen, and as a white patch with a hard edge at the foot of the windscreen. Round ones do so from few sides only,
 // and with a tenth of their shine (RimShine) they leave a line there, and the bonnet stays purple under it. Not none of it: dark paint is half metal and shows its edges by nothing else. By day and by night, and never more than white paint can bear.
 constexpr float CarGain[2] = { 3.1f, 1.5f }, CarMost = 1.95f;

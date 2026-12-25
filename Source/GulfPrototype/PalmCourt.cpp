@@ -73,6 +73,7 @@ struct UPalmCourt::FStock
 
 void UPalmCourt::Deinitialize()
 {
+    Holder = nullptr;       // it goes with the world
     Clear();
     Super::Deinitialize();
 }
@@ -227,7 +228,7 @@ bool UPalmCourt::Feel(FYard& Yard, int32 Most)
 
 void UPalmCourt::Plan(FYard& Yard)
 {
-    Yard.Stock->bPictures = Kept.IsEmpty();
+    Yard.Stock->bPictures = Kept.Num() < 3;         // another may have been at it when this one came near
     Yard.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Yard.Stock]()
     {
         const double From = FPlatformTime::Seconds();
@@ -390,8 +391,8 @@ void UPalmCourt::Tick(float DeltaSeconds)
     const UPalmFrontage* const Front = World->GetSubsystem<UPalmFrontage>();
     UMaterialInterface* const Paint = Front ? Front->Skin(FPalmModel::Solid) : nullptr;
     const bool bOn = CVarCourt.GetValueOnGameThread() != 0;
-    // The fronts may be put up anew, with other paint.
-    if (bFound && (!bOn || (Paint && Used.Get() != Paint) || (Yards.Num() && !IsValid(Holder)))) Clear();
+    // The fronts may be put up anew, with other paint, or be taken away for good, and it wears what they wear.
+    if (bFound && (!bOn || (Paint ? Used.Get() != Paint : !Front || Front->IsSettled()) || (Yards.Num() && !IsValid(Holder)))) Clear();
     if (!bOn || !Paint || !Black.Look(World) || !Black.bGround) return;
     if (!bFound)
     {

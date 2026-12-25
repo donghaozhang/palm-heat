@@ -11,6 +11,7 @@
 #include "Algo/Find.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
@@ -37,10 +38,12 @@ TAutoConsoleVariable<int32> CVarCarDash(TEXT("palm.CarDash"), 1,
     TEXT("1: from close by the steering wheel turns with the front wheels and with the hands on it, and the needles of the instruments move. 0: they stand still, as before."));
 TAutoConsoleVariable<float> CVarCarCabin(TEXT("palm.CarCabinLight"), 1.f,
     TEXT("How strong the small lights without shadows are in the cabins of the three cars nearest to the camera: what the sky leaves there by day, and what the instruments throw on him at night. 0: none, as before."));
+TAutoConsoleVariable<float> CVarCarDoorLight(TEXT("palm.CarDoorLight"), 1.f,
+    TEXT("How strong the lamp in the roof of a car near the camera is, which burns after dark while one of its doors is open: on whoever gets in, on the seats, and out on the road. 0: none, as before."));
 TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f, TEXT("How bright bulbs, bowls and cells are, against what is right for them."));
 
 constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
-constexpr int32 Most = 6, MostKept = 24, MostLamps = 3;
+constexpr int32 Most = 6, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
 constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
 constexpr float WheelRatio = 3.2f, WheelMost = 1.95f;       // radians of the steering wheel for one of the front wheels: a real one takes more, and hands that stay on it cannot follow that
 
@@ -95,6 +98,29 @@ void Draw(UStaticMeshComponent& Piece)
     if (!Piece.IsPSOPrecaching()) Piece.MarkRenderStateDirty();
 }
 
+/** How far a door stands open, 0 to 1. */
+float Ajar(const UStaticMeshComponent* Leaf) { return Leaf ? FMath::Min(1.f, float(FMath::Abs(FRotator::NormalizeAxis(Leaf->GetRelativeRotation().Yaw - 180.))) / 66.f) : 0.f; }
+bool Stands(const FPalmCarLook& Look) { return Ajar(Look.Pieces[1]) > .05f || Ajar(Look.Pieces[2]) > .05f; }
+
+/** Lamps for the picture alone: a light without shadows, as bright in the picture wherever he plays. */
+void Plain(UPointLightComponent& Lamp, AActor& Holder, float Reach, const FLinearColor& Tint)
+{
+    Lamp.SetMobility(EComponentMobility::Movable);
+    Lamp.bUseInverseSquaredFalloff = false;
+    Lamp.AttenuationRadius = Reach;
+    Lamp.InverseExposureBlend = 1.f;
+    Lamp.Intensity = 0.f;
+    Lamp.LightColor = Tint.ToFColor(true);
+    Lamp.SourceRadius = 9.f;
+    Lamp.IndirectLightingIntensity = 0.f;
+    Lamp.VolumetricScatteringIntensity = 0.f;
+    Lamp.CastShadows = false;
+    Lamp.bAffectReflection = false;
+    Lamp.bAffectTranslucentLighting = false;
+    Lamp.SetVisibility(false);
+    Lamp.SetupAttachment(Holder.GetRootComponent());
+}
+
 // By the marks on the dial: they stand a little closer together at its beginning.
 float SpeedNeedle(float Kmh) { const float V = FMath::Clamp(Kmh, 0.f, 224.f); return FMath::DegreesToRadians(V * (.9f + .00105f * V)); }
 
@@ -134,9 +160,11 @@ void UPalmCarCloseUp::Deinitialize()
 {
     Cars.Reset();
     Lamps.Reset();
+    Domes.Reset();
+    Spills.Reset();
     Skins.Reset();
     Pictures.Reset();
-    Holder = nullptr;
+    Holder = Roofs = nullptr;
     Super::Deinitialize();
 }
 
@@ -342,7 +370,7 @@ void UPalmCarCloseUp::Choose(const FVector& Eye, float Zoom, const APalmVehicle*
             Entry->Car = V;
             Entry->Inside = Inside;
         }
-        Entry->Far = V == His ? FMath::Min(Far, 1.f) : Far;
+        Entry->Far = V == His ? FMath::Min(Far, 1.f) : Stands(UPalmCarSignals::LookOf(*V)) ? .6f * Far : Far;       // one with an open door, which somebody gets into or out of, comes before the others
     }
     Cars.StableSort([](const FPalmCloseCar& A, const FPalmCloseCar& B) { return A.Far < B.Far; });
     const int32 Now = bSpare ? 3 : Most;
@@ -480,6 +508,75 @@ void UPalmCarCloseUp::Light(const FVector& Eye, float Dt)
     }
 }
 
+bool UPalmCarCloseUp::HangRoofs()
+{
+    if (IsValid(Roofs)) return true;
+    Domes.Reset();
+    Spills.Reset();
+    Roofs = PalmTinyHolder(*GetWorld());
+    if (!Roofs) return false;
+    for (int32 I = 0; I < MostRoofs; ++I)
+    {
+        UPointLightComponent* const Dome = NewObject<UPointLightComponent>(Roofs, NAME_None, RF_Transient);
+        Plain(*Dome, *Roofs, 118.f, FLinearColor(1.f, .82f, .6f));
+        Dome->LightFalloffExponent = .6f;
+        Dome->SpecularScale = .4f;
+        Dome->RegisterComponent();
+        Domes.Add(Dome);
+    }
+    for (int32 I = 0; I < MostSpills; ++I)
+    {
+        USpotLightComponent* const Spill = NewObject<USpotLightComponent>(Roofs, NAME_None, RF_Transient);
+        Plain(*Spill, *Roofs, 360.f, FLinearColor(1.f, .79f, .54f));
+        Spill->LightFalloffExponent = 1.f;
+        Spill->InnerConeAngle = 10.f;
+        Spill->OuterConeAngle = 42.f;
+        Spill->RegisterComponent();
+        Spills.Add(Spill);
+    }
+    return true;
+}
+
+// The lamp in the roof is there with the door, and dies away when that is shut. It shines on whoever gets in and on the seats, and out over the sill on the road.
+void UPalmCarCloseUp::Doors(float Dt)
+{
+    const float Want = FMath::Clamp(CVarCarDoorLight.GetValueOnGameThread(), 0.f, 4.f) * FMath::SmoothStep(.2f, .75f, PalmCity::Dark(GetWorld()));
+    int32 Lit = 0, Fallen = 0;
+    for (int32 I = 0; I < Cars.Num(); ++I)
+    {
+        FPalmCloseCar& Each = Cars[I];
+        const APalmVehicle* const V = I < MostRoofs && Want > 0.f && Each.Far < 1400.f ? Each.Car.Get() : nullptr;
+        const FPalmCarLook Look = V ? UPalmCarSignals::LookOf(*V) : FPalmCarLook();
+        if (!Look.Root || V->IsHidden() || V->GetPowerFactor() < .02f) { Each.Roof = 0.f; continue; }
+        const bool bOpen = Stands(Look);
+        Each.Roof = FMath::FInterpTo(Each.Roof, bOpen ? 1.f : 0.f, Dt, bOpen ? 14.f : 2.4f);
+        const float Shine = Want * (1.f - FMath::SmoothStep(900.f, 1400.f, Each.Far));
+        if (Shine * Each.Roof < .004f || !HangRoofs()) continue;
+        const FTransform& Model = Look.Root->GetComponentTransform();
+        const FVector Top = Model.TransformPosition(FVector(Each.Inside->Wheel.R - 20.f, 0., Each.Inside->Wheel.B + 27.f));
+        UPointLightComponent* const Dome = Domes[Lit++];
+        const float Reach = Each.Inside->Wheel.B + 25.f;            // down to the floor, and not through it to the road
+        if (!FMath::IsNearlyEqual(Dome->AttenuationRadius, Reach, .5f)) Dome->SetAttenuationRadius(Reach);
+        Dome->SetWorldLocation(Top);
+        Dome->SetIntensity(7.f * Shine * Each.Roof);
+        if (!Dome->GetVisibleFlag()) Dome->SetVisibility(true);
+        for (int32 Side = 1; Side < 3 && bOpen && Fallen < Spills.Num(); ++Side)
+        {
+            const float Open = Ajar(Look.Pieces[Side]);
+            if (Open <= .05f) continue;
+            USpotLightComponent* const Spill = Spills[Fallen++];
+            Spill->SetWorldLocationAndRotation(Top, Model.TransformVectorNoScale(FVector(-.25, Side == 1 ? -1. : 1., -.5)).Rotation());
+            Spill->SetIntensity(6.f * Shine * FMath::SmoothStep(.05f, .8f, Open));
+            if (!Spill->GetVisibleFlag()) Spill->SetVisibility(true);
+        }
+        if (Said.Contains(TEXT("Roof"))) continue;
+        Said.Add(TEXT("Roof"));
+        UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE roof lamp body=%s left=%.2f right=%.2f dark=%.2f far=%.0f"), *V->GetBodyKey(), Ajar(Look.Pieces[1]), Ajar(Look.Pieces[2]), Want, Each.Far);
+    }
+    for (; Lit < Domes.Num(); ++Lit) if (Domes[Lit]->GetVisibleFlag()) Domes[Lit]->SetVisibility(false);
+    for (; Fallen < Spills.Num(); ++Fallen) if (Spills[Fallen]->GetVisibleFlag()) Spills[Fallen]->SetVisibility(false);
+}
+
 void UPalmCarCloseUp::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -490,7 +587,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     float Fov = 80.f;
     if (Skins.Num() != Skins_Num || !PC || !PalmBeachWalk::View(*PC, Eye, Looking, Fov)) return;
     const uint8 Want = uint8((CVarCarLampBowl.GetValueOnGameThread() ? IsLamp : 0) | (CVarCarGlazing.GetValueOnGameThread() && Skins[SkinPane] ? IsPane : 0) | (CVarCarDash.GetValueOnGameThread() && Skins[SkinDash] ? IsDash : 0));
-    if (!Want && !Wants && CVarCarCabin.GetValueOnGameThread() <= 0.f && !Holder) return;
+    if (!Want && !Wants && CVarCarCabin.GetValueOnGameThread() <= 0.f && CVarCarDoorLight.GetValueOnGameThread() <= 0.f && !Holder && !Roofs) return;
     const FPalmCityState& City = PalmCity::Now(World);
     const double Now = World->GetTimeSeconds();
     Lens = FMath::Clamp(1.f / FMath::Max(.1f, FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 10.f, 160.f) * .5f))), .8f, 2.6f);
@@ -588,6 +685,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         if (Turn < Cars.Num()) Follow(Cars[Turn], Cars[Turn].Wears != 0);
     }
     Light(Eye, DeltaSeconds);
+    Doors(DeltaSeconds);
 }
 
 void UPalmCarCloseUp::Tell() const

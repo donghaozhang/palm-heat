@@ -1,13 +1,18 @@
 #include "PalmRoadSpray.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmSound.h"
 #include "PalmStreetWater.h"
 #include "PalmVehicle.h"
 
 #include "Components/BoxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
@@ -16,11 +21,11 @@
 namespace PalmSprayShape
 {
 TAutoConsoleVariable<float> CVarSpray(TEXT("palm.Weather.Spray"), 1.f,
-    TEXT("The mist and the sheets of water that wheels throw up on a wet street: how strong; 0 = none, as before."), ECVF_Default);
+    TEXT("The mist and the sheets of water that wheels throw up on a wet street, and the drops round his own shoes: how strong; 0 = none, as before."), ECVF_Default);
 
 constexpr double Reach = 6500.;
 constexpr float HalfLong = 230.f, HalfWide = 90.f, Axle = 140.f, Track = 74.f;      // of the car the mist is made for; for the others it is stretched
-constexpr float SheetLife = .42f;
+constexpr float SheetLife = .42f, CrownLife = .28f;
 constexpr float Slowest = 260.f, Full = 1100.f;             // cm/s: the traffic of the town goes six metres a second, and that must be seen already
 constexpr double Flies = 260.;                              // so high over the road a car has left it
 
@@ -61,7 +66,9 @@ struct FSpots
         for (int32 I = 0; I < Sides; ++I)
         {
             const double Turn = UE_DOUBLE_TWO_PI * I / Sides;
-            Rim.Add(Corner(Middle + Wide * FMath::Cos(Turn) + High * FMath::Sin(Turn), Normal, 0.f));
+            FVector Edge = Wide * FMath::Cos(Turn) + High * FMath::Sin(Turn);
+            if (Middle.Z > 0. && Middle.Z + Edge.Z < 0.) Edge *= Middle.Z / -Edge.Z;        // it has faded where it meets the road; cut off there, it would show a line
+            Rim.Add(Corner(Middle + Edge, Normal, 0.f));
         }
         for (int32 I = 0; I < Sides; ++I)
         {
@@ -87,7 +94,8 @@ struct FSpots
     }
 };
 
-// Behind every wheel a row of puffs that grow, rise and thin out, some to be seen from the side and some from behind, and a veil between the two rows behind the car.
+// Behind every wheel a row of puffs that grow, rise and thin out, and a veil between the two rows behind the car. A puff is two cards that cross, each pair turned another
+// way: a card is a bright line to whoever looks along it, and one looks along a car or across it more than any other way.
 void Mist(FSpots& Out)
 {
     FRandomStream Rng(77);
@@ -99,9 +107,10 @@ void Mist(FSpots& Out)
         {
             const FVector At((bFront ? Axle : -Axle) - 30. - 44. * I + Rng.FRandRange(-9.f, 9.f), Side * (Track + 4. * I + Rng.FRandRange(-7.f, 7.f)), 7. + 7.5 * I + Rng.FRandRange(-3.f, 5.f));
             const float Bright = (bFront ? .56f : .72f) - .070f * I;
-            const double High = 17. + 9. * I;
-            Out.Spot(At, FVector(34. + 14. * I, 0., 3. * I), FVector(-6., 0., High), Bright, 8);
-            Out.Spot(At - FVector(16., 0., 0.), FVector(0., 18. + 11. * I, 0.), FVector(-5., 0., High), Bright * .92f, 8);
+            const double High = 17. + 9. * I, Long = 34. + 14. * I, Wide = 18. + 11. * I, Way = (I + Wheel) & 1 ? 1. : -1.;
+            const double One = FMath::DegreesToRadians(Way * (20. + 5. * ((I * 3 + Wheel * 2) % 7))), Two = FMath::DegreesToRadians(-Way * (32. + 5. * ((I * 2 + Wheel * 3 + 4) % 7)));
+            Out.Spot(At, FVector(Long * FMath::Cos(One), Long * FMath::Sin(One), 3. * I), FVector(-6., 0., High), Bright, 8);
+            Out.Spot(At - FVector(16., 0., 0.), FVector(Wide * FMath::Cos(Two), Wide * FMath::Sin(Two), 0.), FVector(-5., 0., High), Bright * .92f, 8);
         }
     }
     for (int32 I = 0; I < 5; ++I) Out.Spot(FVector(-255. - 62. * I, Rng.FRandRange(-12.f, 12.f), 16. + 9. * I), FVector(0., 84. + 15. * I, 0.), FVector(-6., 0., 16. + 10. * I), .44f - .06f * I, 8);
@@ -129,6 +138,25 @@ void Sheet(FSpots& Out)
         const FVector Out2D = FVector(At.X, At.Y, 0.).GetSafeNormal();
         Out.Spot(At, Out2D * Rng.FRandRange(26.f, 44.f), FVector(0., 0., Rng.FRandRange(22.f, 38.f)), .60f, 8);
         Out.Spot(At * .55, Way * Rng.FRandRange(30.f, 48.f), FVector::CrossProduct(Way, Out2D).GetSafeNormal() * Rng.FRandRange(14.f, 24.f), .58f, 8);
+    }
+}
+
+// What a sole throws up as it comes down in water, a twelfth of a second later: short drops all round, a little longer than wide, over a low ring.
+void Crown(FSpots& Out)
+{
+    FRandomStream Rng(58);
+    for (int32 I = 0; I < 24; ++I)
+    {
+        const double Round = UE_DOUBLE_TWO_PI * (I + Rng.FRandRange(-.4f, .4f)) / 24., Up = FMath::DegreesToRadians(Rng.FRandRange(26.f, 64.f)), Fast = Rng.FRandRange(90.f, 220.f), Age = Rng.FRandRange(.05f, .11f);
+        const FVector Start(FMath::Cos(Round) * FMath::Cos(Up) * Fast, FMath::Sin(Round) * FMath::Cos(Up) * Fast * .8, FMath::Sin(Up) * Fast);
+        const FVector Way = (Start - FVector(0., 0., 980. * Age)).GetSafeNormal();
+        Out.Spot(FVector(FMath::Cos(Round) * 10., FMath::Sin(Round) * 5., 1.5) + Start * Age - FVector(0., 0., 490. * Age * Age), Way * Rng.FRandRange(1.8f, 4.6f),
+            FVector::CrossProduct(Way, FVector::UpVector).GetSafeNormal() * Rng.FRandRange(.55f, 1.f), Rng.FRandRange(.75f, 1.f), 4);
+    }
+    for (int32 I = 0; I < 8; ++I)
+    {
+        const double Round = UE_DOUBLE_TWO_PI * I / 8.;
+        Out.Spot(FVector(FMath::Cos(Round) * 13., FMath::Sin(Round) * 8., 3.), FVector(-FMath::Sin(Round) * 7., FMath::Cos(Round) * 6., 0.), FVector(FMath::Cos(Round) * 2., FMath::Sin(Round) * 2., Rng.FRandRange(3.5f, 6.f)), .55f, 8);
     }
 }
 }
@@ -185,9 +213,14 @@ void UPalmRoadSpray::Prepare(UWorld& World)
         PalmSprayShape::Sheet(Spots);
         Shapes.Add(Spots.Build(this, Material));
     }
-    for (int32 I = 0; I < MaxCars + MaxSheets; ++I) Place(Shapes[I < MaxCars ? 0 : 1], Material);
+    {
+        PalmSprayShape::FSpots Spots;
+        PalmSprayShape::Crown(Spots);
+        Shapes.Add(Spots.Build(this, Material));
+    }
+    for (int32 I = 0; I < MaxCars + MaxSheets + MaxCrowns; ++I) Place(Shapes[I < MaxCars ? 0 : I < MaxCars + MaxSheets ? 1 : 2], Material);
     Mists.SetNum(MaxCars);
-    Sheets.SetNum(MaxSheets);
+    Sheets.SetNum(MaxSheets + MaxCrowns);
 }
 
 void UPalmRoadSpray::Hide()
@@ -197,7 +230,8 @@ void UPalmRoadSpray::Hide()
     for (UStaticMeshComponent* Piece : Pieces) if (Piece) Piece->SetVisibility(false);
     for (FMist& Mist : Mists) Mist = FMist();
     for (FSheet& Sheet : Sheets) Sheet = FSheet();
-    NextTake = 0.f;
+    for (FFoot& Foot : Feet) Foot = FFoot();
+    NextTake = NextSound = 0.f;
 }
 
 // The nearest cars and motorcycles that move on a street. Who has a mist keeps it as long as he is one of them.
@@ -235,26 +269,57 @@ void UPalmRoadSpray::Take(UWorld& World, const FVector& Camera, bool bSpare)
     }
 }
 
-void UPalmRoadSpray::Splash(const FMist& Mist, const FVector& At, float Yaw, float Side, const FVector& Velocity, float Strength)
+void UPalmRoadSpray::Splash(bool bCrown, const FVector& At, float Yaw, float Side, const FVector& Drift, float Strength)
 {
-    FSheet* Place = nullptr;
-    for (FSheet& Sheet : Sheets) if (Sheet.Age < 0.f) { Place = &Sheet; break; }
-    if (!Place) return;
-    *Place = FSheet();
-    Place->At = At;
-    Place->Drift = Velocity * .35;
-    Place->Yaw = Yaw;
-    Place->Side = Side;
-    Place->Age = 0.f;
-    Place->Strength = Strength;
-    ++Splashes;
+    int32 I = bCrown ? MaxSheets : 0;
+    const int32 End = bCrown ? Sheets.Num() : MaxSheets;
+    while (I < End && Sheets[I].Age >= 0.f) ++I;
+    if (I >= End) return;
+    FSheet& Place = Sheets[I];
+    Place = FSheet();
+    Place.At = At;
+    Place.Drift = Drift;
+    Place.Yaw = Yaw;
+    Place.Side = Side;
+    Place.Age = 0.f;
+    Place.Strength = Strength;
+    ++(bCrown ? Steps : Splashes);
+}
+
+// The player on foot. A foot that swung through and now stands still has just come down: is there water?
+void UPalmRoadSpray::Walk(UWorld& World, const UPalmStreetWater& Water, float DeltaTime)
+{
+    const APlayerController* const PC = World.GetFirstPlayerController();
+    const ACharacter* const Hero = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
+    const UCharacterMovementComponent* const Move = Hero ? Hero->GetCharacterMovement() : nullptr;
+    if (!Move || !Move->IsMovingOnGround() || !Hero->GetMesh() || Hero->IsHidden() || DeltaTime < .001f) { Feet[0] = Feet[1] = FFoot(); return; }
+    static const FName Balls[2] = {TEXT("ball_l"), TEXT("ball_r")};
+    const float Speed = float(Hero->GetVelocity().Size2D());
+    for (int32 I = 0; I < 2; ++I)
+    {
+        FFoot& Foot = Feet[I];
+        const FVector At = Hero->GetMesh()->GetSocketLocation(Balls[I]);
+        const float Fast = float(FVector::Dist2D(At, Foot.Was)) / DeltaTime;
+        Foot.Was = At;
+        if (Fast > FMath::Max(140.f, .8f * Speed)) { Foot.bSwings = Fast < 3000.f; continue; }      // so far in one frame he was set down somewhere else
+        if (!Foot.bSwings || Fast > FMath::Max(50.f, .3f * Speed)) continue;
+        Foot.bSwings = false;
+        const double High = At.Z - PalmBeachTraffic::RoadZ();
+        if (High < -12. || High > 34.) continue;        // on the road or on the walk, not on a roof over it
+        const float Cover = Water.CoverAt(At);
+        const bool bPool = Cover > .82f;
+        if (!bPool && (Cover < .4f || Speed < 330.f)) continue;     // out of a film only a runner beats drops
+        Splash(true, FVector(At.X, At.Y, PalmBeachTraffic::RoadZ() + (High > 16. ? 19.5 : .5)), float(Hero->GetActorRotation().Yaw), 1.f, Hero->GetVelocity() * .2, bPool ? FMath::Clamp(.45f + Speed / 900.f, .5f, 1.f) : .3f);
+        if (bPool) UPalmSound::Play(&World, TEXT("footstep_water"), At, FMath::Clamp(.14f + Speed / 3500.f, .16f, .3f), FMath::FRandRange(.94f, 1.08f));
+    }
 }
 
 void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float Dark, bool bSpare, float DeltaTime)
 {
-    const float Power = FMath::Max(PalmSprayShape::CVarSpray.GetValueOnGameThread(), 0.f) * FMath::Clamp((Wet - .2f) / .45f, 0.f, 1.f);
-    if (Power <= 0.f || Pieces.Num() < MaxCars + MaxSheets || !PalmBeachTraffic::Active()) { Hide(); return; }
+    const float Much = FMath::Max(PalmSprayShape::CVarSpray.GetValueOnGameThread(), 0.f), Power = Much * FMath::Clamp((Wet - .2f) / .45f, 0.f, 1.f);
+    if (Power <= 0.f || Pieces.Num() < MaxCars + MaxSheets + MaxCrowns || !PalmBeachTraffic::Active()) { Hide(); return; }
     bShown = true;
+    NextSound -= DeltaTime;
     NextTake -= DeltaTime;
     if (NextTake <= 0.f)
     {
@@ -262,7 +327,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         Take(World, Camera, bSpare);
     }
     // As bright as the rain is under the same sky; in the dark most of its light comes from the tail lamps before it.
-    const float Light = (Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, .22f, (Dark - .6f) / .4f)) / 6.f * Power;
+    const float Light = (Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, .22f, (Dark - .6f) / .4f)) / 6.f;
     if (FMath::Abs(Dark - Tinted) > .05f)
     {
         Tinted = Dark;
@@ -292,14 +357,24 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
                 const FVector2D Wheel = FVector2D(At) + Way * (Mist.Half.X * .61) + Right * (Mist.Half.Y * (Side ? .82 : -.82));
                 const float Cover = Water->CoverAt(FVector(Wheel.X, Wheel.Y, Ground));
                 const bool bIn = Cover > .93f;
-                if (bIn && !Mist.bIn[Side] && !bBack) Splash(Mist, FVector(Wheel.X, Wheel.Y, Ground), Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed, FMath::Clamp((Speed - 200.f) / 900.f, .25f, 1.f));
+                if (bIn && !Mist.bIn[Side] && !bBack)
+                {
+                    const FVector Hit(Wheel.X, Wheel.Y, Ground);
+                    const float Strength = FMath::Clamp((Speed - 200.f) / 900.f, .25f, 1.f);
+                    Splash(false, Hit, Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed * .35, Strength);
+                    if (NextSound <= 0.f && FVector::DistSquared(Hit, Camera) < FMath::Square(3000.))
+                    {
+                        NextSound = .22f;       // both wheels of an axle, and two cars side by side, are one splash
+                        UPalmSound::Play(&World, TEXT("impact_water"), Hit, .10f + .28f * Strength, FMath::FRandRange(.68f, .86f));
+                    }
+                }
                 Mist.bIn[Side] = bIn;
                 Sum += Cover * .5f;
             }
             Mist.Cover = Sum;
         }
         const double Room = FVector::Dist(Camera, FVector(At.X - Way.X * 340., At.Y - Way.Y * 340., Ground + 60.));       // his own car's must not hang before the camera behind it
-        const float Glow = Light * 1.9f * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
+        const float Glow = Light * Power * 1.9f * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
         Pieces[I]->SetVisibility(Glow > .0008f);
         if (Glow <= .0008f)
         {
@@ -319,6 +394,8 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         Pieces[I]->SetWorldTransform(FTransform(FRotator(0., Yaw, 0.), Middle,
             FVector(Mist.Half.X / PalmSprayShape::HalfLong, Mist.Half.Y / PalmSprayShape::HalfWide * (Mist.bMirror ? -1. : 1.), Mist.High * (.75f + .45f * Mist.Share))));
     }
+    if (Water) Walk(World, *Water, DeltaTime);
+    const float Thrown = Light * 2.3f * Much * FMath::Clamp((Wet - .2f) / .1f, 0.f, 1.f);     // the mist thins with the film; a pool splashes as long as it is there
     int32 Flying = 0;
     for (int32 I = 0; I < Sheets.Num(); ++I)
     {
@@ -326,18 +403,19 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         if (Sheet.Age < 0.f) continue;
         Sheet.Age += DeltaTime;
         UStaticMeshComponent* const Piece = Pieces[MaxCars + I];
-        if (Sheet.Age >= PalmSprayShape::SheetLife) { Sheet.Age = -1.f; Piece->SetVisibility(false); continue; }
+        const float Life = I < MaxSheets ? PalmSprayShape::SheetLife : PalmSprayShape::CrownLife;
+        if (Sheet.Age >= Life) { Sheet.Age = -1.f; Piece->SetVisibility(false); continue; }
         ++Flying;
-        const float Part = Sheet.Age / PalmSprayShape::SheetLife, Open = .35f + .85f * FMath::Sqrt(Part), Big = .7f + .5f * Sheet.Strength;
+        const float Part = Sheet.Age / Life, Open = .35f + .85f * FMath::Sqrt(Part), Big = .7f + .5f * Sheet.Strength;
         Sheet.At += Sheet.Drift * DeltaTime;
         Piece->SetWorldTransform(FTransform(FRotator(0., Sheet.Yaw, 0.), Sheet.At, FVector(Open * Big, Open * Big * Sheet.Side, Big * Open * (1.25f - .55f * Part))));
-        Glows[MaxCars + I]->SetScalarParameterValue(TEXT("Glow"), Light * 2.3f * Sheet.Strength * FMath::Pow(1.f - Part, 1.3f) * FMath::Min(1.f, Part * 8.f + .2f));
+        Glows[MaxCars + I]->SetScalarParameterValue(TEXT("Glow"), Thrown * Sheet.Strength * FMath::Pow(1.f - Part, 1.3f) * FMath::Min(1.f, Part * 8.f + .2f));
         Piece->SetVisibility(true);
     }
     if (!bSaid && Flying > 0)
     {
         bSaid = true;
-        UE_LOG(LogTemp, Display, TEXT("PALM_SPRAY first sheet %s"), *Status());
+        UE_LOG(LogTemp, Display, TEXT("PALM_SPRAY first splash %s"), *Status());
     }
 }
 
@@ -345,5 +423,5 @@ FString UPalmRoadSpray::Status() const
 {
     int32 Now = 0;
     for (const FMist& Mist : Mists) Now += Mist.Share > 0.f ? 1 : 0;
-    return FString::Printf(TEXT("mists=%d splashes=%d"), Now, Splashes);
+    return FString::Printf(TEXT("mists=%d splashes=%d steps=%d"), Now, Splashes, Steps);
 }

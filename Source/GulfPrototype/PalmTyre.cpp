@@ -1,0 +1,307 @@
+#include "PalmTyre.h"
+
+#include "PalmCityState.h"
+#include "PalmMapBeachTraffic.h"
+#include "PalmRide.h"
+#include "PalmRoster.h"
+#include "PalmStreetWater.h"
+#include "PalmTiny.h"
+#include "PalmVehicle.h"
+#include "PalmWheels.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Tasks/Task.h"
+#include "TextureResource.h"
+#include <atomic>
+
+namespace PalmTyre
+{
+int32 GOn = 1;
+FAutoConsoleVariableRef CVarOn(TEXT("palm.Tyre"), GOn,
+    TEXT("1 = a wet road holds the tyres less than a dry one: a stop takes twice as far, the wheels lock, the tail comes out on the gas, and in a pool the car floats. 0 = every road holds like a dry one, as before."), ECVF_Default);
+float GOthers = .5f;
+FAutoConsoleVariableRef CVarOthers(TEXT("palm.Tyre.Others"), GOthers,
+    TEXT("How much of the rain the cars feel that somebody else drives, 0 to 1. They brake and turn by rules made for a dry road: with 1 they would slide through the crossings."), ECVF_Default);
+int32 GWater = 1;
+FAutoConsoleVariableRef CVarWater(TEXT("palm.Tyre.Water"), GWater,
+    TEXT("1 = the tyres throw real water: wings from the front wheels, a haze behind the car, a burst where they run into a pool, and it falls back on the road. 0 = the mist and the sheets as before. Counts only while palm.Weather.Spray is not 0."), ECVF_Default);
+
+/** The switch for all that wheels throw up, old or new. */
+float Spray()
+{
+    static const IConsoleVariable* const Much = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Weather.Spray"));
+    return Much ? Much->GetFloat() : 1.f;
+}
+
+constexpr double Reach = 7000.;         // cm from the camera: further off nobody sees a splash
+bool bRuns = false;                     // the new water is there and flies
+}
+
+struct FPalmTyrePicture
+{
+    int32 Cell = 0, Rows = 0;
+    TArray<TArray<FColor>> Levels;      // the picture and its smaller ones
+    std::atomic<bool> bDone{ false };
+};
+
+bool UPalmTyres::Throws()
+{
+    return PalmTyre::bRuns;
+}
+
+void UPalmTyres::Deinitialize()
+{
+    PalmTyre::bRuns = false;
+    Super::Deinitialize();
+}
+
+void UPalmTyres::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    if (!World || World->IsPaused() || DeltaSeconds <= 0.f) return;
+    const double Began = FPlatformTime::Seconds();
+    const FPalmCityState& City = PalmCity::Now(World);
+    const float Dt = FMath::Min(DeltaSeconds, .05f), Wet = FMath::SmoothStep(.12f, .62f, City.Wet);
+    const bool bOn = PalmTyre::GOn != 0, bWater = PalmTyre::GWater != 0 && Wet > 0.f && PalmTyre::Spray() > 0.f && Ready();
+    PalmTyre::bRuns = bWater;
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+    const UPalmStreetWater* const Street = Wet > 0.f ? World->GetSubsystem<UPalmStreetWater>() : nullptr;
+
+    Known.RemoveAllSwap([](const FCar& Entry) { return !Entry.Car.IsValid(); }, EAllowShrinking::No);
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
+    {
+        APalmVehicle* const Car = Each.Get();
+        if (!Car || (Car->GetVehicleKind() != EPalmVehicleKind::Car && Car->GetVehicleKind() != EPalmVehicleKind::Bike)) continue;
+        FPalmRoadDynamics::FTyres& Tyres = UPalmWheels::RoadOf(*Car).Tyres;
+        const bool bHis = Car->GetDriverCharacter() != nullptr;
+        if (!bOn) { if (Tyres.bOn) Tyres = FPalmRoadDynamics::FTyres(); }
+        else { Tyres.bOn = true; Tyres.Wet = Wet * (bHis ? 1.f : FMath::Clamp(PalmTyre::GOthers, 0.f, 1.f)); }
+        if (bHis) Measure(*Car, Dt);
+        const double Away = FVector::Dist(Eye, Car->GetActorLocation());
+        const bool bNear = Wet > 0.f && !Car->IsHidden() && (bHis || Away < PalmTyre::Reach) && FMath::Abs(Car->GetSpeedKmh()) > 5.f;
+        FCar* Entry = Known.FindByPredicate([Car](const FCar& Is) { return Is.Car.Get() == Car; });
+        if (!bNear) { if (Entry) Entry->Car = nullptr; Tyres.Pool[0] = Tyres.Pool[1] = Tyres.Leans = 0.f; continue; }
+        if (!Entry) { Entry = &Known.AddDefaulted_GetRef(); Entry->Car = Car; }
+
+        // Where is it deep? His own wheels are asked every frame, those of the others now and then.
+        Entry->Look -= Dt;
+        if (Entry->Look <= 0.f && Street)
+        {
+            Entry->Look = bHis ? 0.f : .05f;
+            for (int32 I = 0; I < 4; ++I)
+            {
+                FPalmRideStand Stand;
+                const bool bStands = FPalmRide::Stands(*Car, I, Stand);
+                Entry->Pool[I] = bStands && Stand.bDown ? FMath::SmoothStep(.8f, .97f, Street->CoverAt(Stand.Where)) : 0.f;
+            }
+        }
+        if (bOn)
+        {
+            const float* const P = Entry->Pool;
+            Tyres.Pool[0] = .5f * (P[0] + P[1]); Tyres.Pool[1] = .5f * (P[2] + P[3]);
+            Tyres.Leans = .5f * (P[1] + P[3] - P[0] - P[2]);
+        }
+        if (bWater) Throw(*Entry, *Car, Wet, float(1. - FMath::SmoothStep(1800., PalmTyre::Reach, Away)) * (City.Late > .2f ? .5f : 1.f), Dt);
+    }
+    if (Cloud)
+    {
+        Water.Fly(Dt, 1.f);
+        if (Water.Alive > 0 || bShown) Draw(PalmCity::Dark(World));
+    }
+
+    const double Ms = (FPlatformTime::Seconds() - Began) * 1000.;
+    SumMs += Ms; MostMs = FMath::Max(MostMs, Ms);
+    if (++Frames >= 1800)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_TYRE cost ms=%.3f most=%.2f wet=%.2f thrown=%d own=%d"), SumMs / Frames, MostMs, Wet, Water.Thrown, bOwn ? 1 : 0);
+        SumMs = MostMs = 0.; Frames = 0;
+    }
+}
+
+// How far it takes to stand, and how wide the tail comes out: two lines in the log to compare a dry road with a wet one.
+void UPalmTyres::Measure(const APalmVehicle& Car, float Dt)
+{
+    const FPalmRoadDynamics& Road = UPalmWheels::RoadOf(Car);
+    const FVector Forward = Car.GetActorForwardVector(), Right = Car.GetActorRightVector();
+    const float U = float(FVector::DotProduct(Road.Velocity, Forward)), V = float(FVector::DotProduct(Road.Velocity, Right)), Pace = float(Road.Velocity.Size2D()), Kmh = Pace * .036f;
+    const bool bBrakes = Road.Tyres.bOn ? Road.Tyres.Asks > .5f : Road.LongAcceleration * FMath::Sign(U) < -400.f;
+    if (!Trial.bStops && bBrakes && Kmh > 30.f && U > 0.f)
+    {
+        Trial.bStops = true; Trial.Kmh = Kmh; Trial.Secs = Trial.Locked = 0.f; Trial.Metres = 0.; Trial.Wet = Road.Tyres.Wet;
+    }
+    if (Trial.bStops)
+    {
+        Trial.Secs += Dt; Trial.Metres += Pace * Dt * .01;
+        if (Road.Tyres.Loose[0] > .6f) Trial.Locked += Dt;
+        if (Kmh < 2.f || Trial.Secs > 9.f || (!bBrakes && Road.Power > .3f))
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_TYRE stop car=%s on=%d wet=%.2f from_kmh=%.0f metres=%.1f secs=%.2f locked=%.2f stood=%d"), *Car.GetBodyKey(), Road.Tyres.bOn ? 1 : 0, Trial.Wet, Trial.Kmh, Trial.Metres, Trial.Secs, Trial.Locked / FMath::Max(.01f, Trial.Secs), Kmh < 2.f ? 1 : 0);
+            Trial.bStops = false;
+        }
+    }
+    const float Beta = Pace > 150.f ? FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(V, FMath::Abs(U)))) : 0.f;
+    if (!Trial.bSlides && Beta > 12.f && Kmh > 15.f) { Trial.bSlides = true; Trial.SlideKmh = Kmh; Trial.SlideSecs = Trial.Widest = 0.f; Trial.SlideWet = Road.Tyres.Wet; }
+    if (!Trial.bSlides) return;
+    Trial.SlideSecs += Dt; Trial.Widest = FMath::Max(Trial.Widest, Beta);
+    if (Beta > 4.f && Trial.SlideSecs < 12.f) return;
+    Trial.bSlides = false;
+    UE_LOG(LogTemp, Display, TEXT("PALM_TYRE slide car=%s on=%d wet=%.2f from_kmh=%.0f to_kmh=%.0f widest_deg=%.0f secs=%.2f caught=%d"), *Car.GetBodyKey(), Road.Tyres.bOn ? 1 : 0, Trial.SlideWet, Trial.SlideKmh, Kmh, Trial.Widest, Trial.SlideSecs, Kmh > 12.f ? 1 : 0);
+}
+
+void UPalmTyres::Throw(FCar& Entry, const APalmVehicle& Car, float Wet, float Much, float Dt)
+{
+    if (Much <= .02f) return;
+    const FPalmRoadDynamics& Road = UPalmWheels::RoadOf(Car);
+    const FVector Forward = Car.GetActorForwardVector().GetSafeNormal2D(), Right(-Forward.Y, Forward.X, 0.);
+    for (int32 I = 0; I < 4; ++I)
+    {
+        FPalmRideStand Stand;
+        if (!FPalmRide::Stands(Car, I, Stand) || !Stand.bDown) { Entry.bIn[I] = false; continue; }
+        const FVector2D Arm(Stand.Where - Car.GetActorLocation());
+        FPalmTyreWater::FTyre T;
+        T.bFront = FVector::DotProduct(Stand.Hub - Car.GetActorLocation(), Forward) > 0.;
+        const double Aside = FVector::DotProduct(Stand.Hub - Car.GetActorLocation(), Right);
+        T.Side = FMath::Abs(Aside) > 20. ? (Aside > 0. ? 1.f : -1.f) : (Water.Thrown & 1 ? 1.f : -1.f);        // under a motorcycle it goes both ways
+        T.At = Stand.Where;
+        T.Moves = FVector(Road.Velocity.X - Road.YawRate * Arm.Y, Road.Velocity.Y + Road.YawRate * Arm.X, 0.);
+        T.Ahead = T.bFront ? Forward.RotateAngleAxis(FMath::RadiansToDegrees(Road.SteerAngle), FVector::UpVector) : Forward;
+        T.Rolls = Road.Tyres.bOn ? Road.Tyres.Rolls[T.bFront ? 0 : 1] : float(FVector::DotProduct(T.Moves, T.Ahead));
+        T.Loose = Road.Tyres.bOn ? Road.Tyres.Loose[T.bFront ? 0 : 1] : 0.f;
+        T.Wet = PalmBeachTraffic::OnCarriageway(T.At.X, T.At.Y) ? Wet : Wet * .3f;
+        T.Pool = Entry.Pool[I];
+        T.Much = Much;
+        T.bHit = T.Pool > .5f && !Entry.bIn[I];
+        Entry.bIn[I] = T.Pool > (Entry.bIn[I] ? .25f : .5f);
+        Water.Throw(T, Dt);
+    }
+}
+
+// The picture is painted on another thread; until it is ready the old spray goes on.
+bool UPalmTyres::Ready()
+{
+    if (Cloud) return true;
+    if (bTried && !Paints.IsValid()) return false;
+    if (!bTried)
+    {
+        bTried = true;
+        UMaterialInterface* Of = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmTyreWater.M_PalmTyreWater"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+        bOwn = Of != nullptr;
+        if (!Of) Of = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmTyreSmoke.M_PalmTyreSmoke"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+        if (!Of) { UE_LOG(LogTemp, Display, TEXT("PALM_TYRE no material for the water, the old spray stays")); return false; }
+        Skin = UMaterialInstanceDynamic::Create(Of, this);
+        Paints = MakeShared<FPalmTyrePicture>();
+        Paints->Cell = bOwn ? 256 : 128;
+        Paints->Rows = bOwn ? 4 : 8;            // the material of the smoke counts eight rows
+        UE::Tasks::Launch(UE_SOURCE_LOCATION, [To = Paints]()
+        {
+            FIntPoint Size(To->Cell * 8, To->Cell * To->Rows);
+            FPalmTyreWater::Paint(To->Cell, To->Rows, To->Levels.AddDefaulted_GetRef());
+            while (Size.X > 8 && Size.Y > 8)
+            {
+                const TArray<FColor>& Big = To->Levels.Last();
+                const FIntPoint Half(Size.X / 2, Size.Y / 2);
+                TArray<FColor> Less;
+                Less.SetNumUninitialized(Half.X * Half.Y);
+                for (int32 Y = 0; Y < Half.Y; ++Y)
+                    for (int32 X = 0; X < Half.X; ++X)
+                    {
+                        FIntVector4 Sum(2, 2, 2, 2);
+                        for (int32 K = 0; K < 4; ++K) { const FColor& C = Big[(Y * 2 + K / 2) * Size.X + X * 2 + K % 2]; Sum += FIntVector4(C.R, C.G, C.B, C.A); }
+                        Less[Y * Half.X + X] = FColor(uint8(Sum.X / 4), uint8(Sum.Y / 4), uint8(Sum.Z / 4), uint8(Sum.W / 4));
+                    }
+                To->Levels.Add(MoveTemp(Less));
+                Size = Half;
+            }
+            To->bDone = true;
+        }, UE::Tasks::ETaskPriority::BackgroundNormal);
+        return false;
+    }
+    if (!Paints->bDone) return false;
+    const TSharedPtr<FPalmTyrePicture> Done = MoveTemp(Paints);
+    Paints.Reset();
+    FIntPoint Size(Done->Cell * 8, Done->Cell * Done->Rows);
+    Picture = UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8);
+    UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+    Holder = PalmTinyHolder(*GetWorld());
+    if (!Picture || !Picture->GetPlatformData() || !Plane || !Holder) return false;
+    Picture->SRGB = true;
+    Picture->NeverStream = true;
+    Picture->AddressX = Picture->AddressY = TextureAddress::TA_Clamp;
+    for (int32 Level = 0; Level < Done->Levels.Num(); ++Level, Size = Size / 2)
+    {
+        if (Level > 0) Picture->GetPlatformData()->Mips.Add(new FTexture2DMipMap(Size.X, Size.Y, 1));
+        FTexture2DMipMap& Mip = Picture->GetPlatformData()->Mips[Level];
+        const int64 Bytes = Done->Levels[Level].Num() * sizeof(FColor);
+        void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+        if (Level > 0) Data = Mip.BulkData.Realloc(Bytes);
+        FMemory::Memcpy(Data, Done->Levels[Level].GetData(), Bytes);
+        Mip.BulkData.Unlock();
+    }
+    Picture->UpdateResource();
+    Skin->SetTextureParameterValue(TEXT("Smoke"), Picture);
+    UInstancedStaticMeshComponent* const Many = PalmTinyMany(Holder, Plane, false, false);
+    if (!Many) return false;
+    Many->SetMaterial(0, Skin);
+    Many->SetNumCustomDataFloats(4);
+    Many->TranslucencySortPriority = 3;
+    At.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(.001)), FPalmTyreWater::Most);
+    Many->AddInstances(At, false, true);
+    Many->SetVisibility(false);
+    Many->RegisterComponent();
+    Cloud = Many;
+    UE_LOG(LogTemp, Display, TEXT("PALM_TYRE water ready own=%d picture=%dx%d bits=%d"), bOwn ? 1 : 0, Done->Cell * 8, Done->Cell * Done->Rows, FPalmTyreWater::Most);
+    return true;
+}
+
+// From the far ones to the near ones, each stretched along the way it flies.
+void UPalmTyres::Draw(float Dark)
+{
+    if (!Cloud) return;
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+    TArray<TPair<float, int32>, TInlineAllocator<FPalmTyreWater::Most>> Order;
+    for (int32 I = 0; I < Water.Bits.Num(); ++I) if (Water.Bits[I].Life > 0.f) Order.Emplace(-float(FVector::DistSquared(Eye, Water.Bits[I].At)), I);
+    if (Order.IsEmpty() && !bShown) return;
+    Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+    const float Light = FMath::Lerp(1.f, .8f, Dark);
+    FVector Rest = Eye;
+    for (int32 I = 0; I < At.Num(); ++I)
+    {
+        if (I >= Order.Num()) { At[I] = FTransform(FQuat::Identity, Rest, FVector(.001)); continue; }
+        const FPalmTyreWater::FBit& B = Water.Bits[Order[I].Value];
+        const double Size = B.Size * (1. + B.Grows * FMath::Sqrt(B.Age)) * .01;
+        const FVector To = (Eye - B.At).GetSafeNormal();
+        const bool bHaze = B.Look == FPalmTyreWater::Haze;
+        const float Comes = bHaze ? FMath::Min(1.f, B.Age * 7.f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .35f + B.Age * 9.f) * FMath::Min(1.f, (1.f - B.Age) * 3.2f);
+        FQuat Lies;
+        FVector Wide(Size, Size, 1.);
+        const FVector Across = B.V - To * FVector::DotProduct(B.V, To);
+        const double Goes = Across.Size();
+        if (B.Look == FPalmTyreWater::Ring) Lies = FQuat(FVector::UpVector, B.Seed * UE_DOUBLE_TWO_PI);
+        else if (bHaze || Goes < 1.) Lies = FRotationMatrix::MakeFromZX(To, FVector::UpVector.RotateAngleAxis(B.Seed * 360.f, To)).ToQuat();
+        else
+        {
+            Lies = FRotationMatrix::MakeFromZX(To, Across).ToQuat();
+            const double Long = 1. + FMath::Min(1.6, Goes * .0011);
+            Wide = FVector(Size * Long, Size / FMath::Sqrt(Long), 1.);
+        }
+        At[I] = FTransform(Lies, B.At, Wide);
+        Rest = B.At;
+        const float Data[4] = { B.Thick * Comes * Light, 0.f, B.Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - B.Seed * 32.f };
+        Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
+    }
+    const bool bShow = !Order.IsEmpty();
+    if (bShow != bShown) { bShown = bShow; Cloud->SetVisibility(bShow); }
+    if (bShow) Cloud->BatchUpdateInstancesTransforms(0, At, true, true, false);
+    if (bShow && !bSaid) { bSaid = true; UE_LOG(LogTemp, Display, TEXT("PALM_TYRE first water bits=%d own=%d"), Order.Num(), bOwn ? 1 : 0); }
+}

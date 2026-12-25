@@ -131,6 +131,62 @@ struct FBlow
     float Nods() const { return Since < Jolt ? Hard * FMath::Sin(Since / Jolt * 3.14159f) : 0.f; }
 };
 
+/** Round what stands behind the car. Feelers to both sides say which share of the boom there is room for, now and in a moment, a few of them a frame and next to none while nothing is near.
+ *  The boom swings to where that costs the least, early and on a spring, and comes back without haste once it has been free behind the car for a while. */
+struct FDodge
+{
+    static constexpr int32 Ways = 9;
+    static constexpr float Way[Ways] = { 0.f, -9.f, 9.f, -18.f, 18.f, -28.f, 28.f, -40.f, 40.f };        // degrees
+    float Open[Ways] = {};
+    FSpring Slide;
+    float Goal = 0.f, Free = 0.f;
+    int32 Next = 0, Known = 0, Beat = 0;        // known: how many sides have been felt since something came near
+
+    void Clear() { *this = FDodge(); }
+    /** It is on its way to a side where there is room: nothing else has to be done about it. */
+    bool Leads() const
+    {
+        for (int32 I = 1; I < Ways; ++I) if (Way[I] == Goal) return Known > 0 && Open[I] > .93f;
+        return false;
+    }
+    /** Nobody asks for it now. */
+    void Rest(float Dt)
+    {
+        Goal = Free = 0.f;
+        Known = 0;
+        if (FMath::Abs(Slide.X) > .01f) Slide.To(0.f, 3.f, Dt); else Slide.Set(0.f);
+    }
+    /** Feel(degrees): 0 to 1. Dear: how dear an angle is, 1 as usual, more where his hand holds the picture. */
+    template <class FFeel>
+    void Move(FFeel&& Feel, float Dt, int32 Most, float Dear = 1.f)
+    {
+        if (Known > 0 || (++Beat & 1) || Dt > .025f) Open[0] = Feel(0.f);
+        Free = Open[0] > .97f ? Free + Dt : 0.f;
+        if (Open[0] > .97f && Goal == 0.f && FMath::Abs(Slide.X) < .5f) { Known = 0; Slide.To(0.f, 2.f, Dt); return; }
+        for (int32 I = Known < Ways - 1 ? Most * 2 : Most; I > 0; --I)
+        {
+            Next = Next % (Ways - 1) + 1;
+            Open[Next] = Feel(Way[Next]);
+            Known = FMath::Min(Known + 1, Ways - 1);
+        }
+        if (Known >= Ways - 1)
+        {
+            const auto Costs = [this, Dear](int32 I) { return 2.4f * (1.f - Open[I]) + Dear * (.011f * FMath::Abs(Way[I]) + .007f * FMath::Abs(Way[I] - Slide.X)); };
+            int32 Best = 0, Is = 0;
+            for (int32 I = 1; I < Ways; ++I)
+            {
+                if (Costs(I) < Costs(Best)) Best = I;
+                if (Way[I] == Goal) Is = I;
+            }
+            if (Costs(Best) < Costs(Is) - .07f) Goal = Way[Best];
+        }
+        if (Free > .6f) Goal = 0.f;
+        // Out at once. Back is another matter: what stands in a row is one thing, and not many.
+        const bool bOut = Goal * Slide.X < 0.f || FMath::Abs(Goal) > FMath::Abs(Slide.X);
+        Slide.To(Goal, bOut ? 4.6f : 2.f, Dt);
+    }
+};
+
 struct FRig
 {
     FSpring Turn, Rush, Along, Back, Bends, Look, Punch, Nod, Lean, Used;
@@ -158,7 +214,9 @@ struct FRig
         // until the spin is nearly over. Rolling backwards is no slide.
         const float Aside = FMath::Abs(C.Slip);
         const float Slides = FMath::Lerp(A.Follow, .92f, Smooth(15.f, 50.f, Aside)) * Between(2.f, 8.f, C.Speed) * (1.f - Smooth(100.f, 145.f, Aside));
-        const float Late = FMath::Lerp(A.TurnRest, A.TurnFast, Between(0.f, 22.f, C.Speed)), Most = 95.f * Late;
+        float Late = FMath::Lerp(A.TurnRest, A.TurnFast, Between(0.f, 22.f, C.Speed));
+        if (A.Weight > 0.f) Late *= (1.f - .4f * Back.X) / (1.f + FMath::Square(FMath::FindDeltaAngleDegrees(C.Heading, Yaw) / 45.f));      // the farther behind, the harder it pulls: round and round on the spot he still sees where he goes
+        const float Most = 95.f * Late;
         // 95 degrees a second at most: a car spun by its handbrake turns faster, and a street that flies by like that makes people sick.
         const float Off = FMath::Clamp(FMath::FindDeltaAngleDegrees(C.Heading + C.Slip * Slides, Yaw), -Most, Most);
         Turn.X = Off;
@@ -215,7 +273,7 @@ private:
         if (A.Weight > 0.f)         // left behind it sinks to the road, and under the brakes it looks down on the boot
         {
             High += Along.X > 0.f ? -.16f * Along.X : -.1f * Along.X;
-            if (const float Near = Blow.Near(); Near > 0.f) { Fov -= 8.f * Near; High -= .2f * Near; }
+            if (const float Near = Blow.Near(); Near > 0.f) { Fov = FMath::Max(Fov - 4.f * Near, A.FovRest - 7.f); High -= .2f * Near; }
         }
     }
 };

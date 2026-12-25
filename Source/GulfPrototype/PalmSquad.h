@@ -39,6 +39,7 @@ enum class EPalmHunt : uint8
     Under,          // down on his knee: is he under the car?
     Ask,            // somebody who walks by
     Meet,           // the two of them have found nothing
+    Guard,          // at the corner of the passage into which another one goes
     Num
 };
 
@@ -272,6 +273,7 @@ private:
     void Onward(FMan& M, AGulfCharacter& Hero, float Calm, double Now);
     void Begin(FMan& M, EPalmHunt Act, double Seconds, double Now);
     void Pairs(double Now);
+    void Posts(double Now);
     int32 PickHide(const FMan& M, float Calm) const;
     void FindRoute(FMan& M, const FVector& To, double Now);
     double Along(FMan& M, float Pace, double Now);

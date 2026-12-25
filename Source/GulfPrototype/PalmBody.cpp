@@ -98,13 +98,16 @@ FPalmPoseAsk& FPalmBody::Eases(const AGulfCharacter* Hero, FPalmPoseAsk& Asked, 
     if (!bNothing)
     {
         Still = 0.f;
+        EaseWay = 0;
         Ease.Kind = EPalmPose::None;
         return Asked;
     }
     Still += Dt;
     if (Ease.Kind == EPalmPose::None && Still > After)
     {
-        Ease.Kind = Ways[EaseWay++ % UE_ARRAY_COUNT(Ways)];
+        // The metre he stands on says which way comes first, so that a scene filmed twice is the same twice.
+        const int32 Metre = FMath::FloorToInt32(EaseAt.X * .01) + FMath::FloorToInt32(EaseAt.Y * .01);
+        Ease.Kind = Ways[(Metre + EaseWay++ + 300000) % UE_ARRAY_COUNT(Ways)];
         Ease.Rush = .7f;            // he is in no hurry
         Still = 0.f;
         UE_LOG(LogTemp, Display, TEXT("PALM_BODY stands %s after=%.0f"), PalmPose::Name(Ease.Kind), After);

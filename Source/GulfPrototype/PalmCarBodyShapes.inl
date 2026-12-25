@@ -353,19 +353,22 @@ inline void AddPipe(FPart& Part, double Y, double Z, double Front, double Tail, 
     Part.Sheet(Before, 6, -1., Iron);
 }
 
-/** Three slanting bars on the front wing: the badge of the fast model. Each is a small cushion: its upper half mirrors the sky and its lower one the road. A flat one mirrors the wall over the way and nothing else. */
+/** A low sun cut into bars, on the front wing: the badge of the fast model. Each bar is a small cushion: its upper half mirrors the sky and its lower one the road. A flat one mirrors the wall over the way and nothing else. */
 inline void AddBadge(FPart& Part, double Side)
 {
-    static const double Up[] = { 1.07, 1., .76, .42, 0., -.42, -.76, -1., -1.07 }, Over[] = { -1.16, -1., -.5, .5, 1., 1.16 };      // the first and the last of them lie in the skin
-    for (int32 I = 0; I < 3; ++I)
+    static const double Bars[][2] = { { 0., .8 }, { 1.35, 2.3 }, { 2.85, 4.3 } }, Radius = 4.38;
+    static const double Up[] = { 1.07, 1., .76, .42, 0., -.42, -.76, -1., -1.07 }, Over[] = { -1.02, -1., -.5, .5, 1., 1.02 };      // the first and the last of them lie in the skin
+    for (const auto& Bar : Bars)
     {
-        const double Tall = (3.8 - .9 * I) * .5, X = 82.75 - 2.6 * I;
+        const double Half = (Bar[1] - Bar[0]) * .5;
         TArray<FVector> Points;
         for (const double V : Up)
             for (const double U : Over)
             {
                 const bool bFoot = FMath::Abs(U) > 1. || FMath::Abs(V) > 1.;
-                Points.Add(FVector(X - .75 * U - .75 * Tall / 1.9 * (V + 1.), Side * (91.3 + .02 * I + (bFoot ? -.3 : .14 + .46 * (1. - V * V) + .1 * (1. - U * U))), 65.6 + Tall * (V + 1.)));
+                const double High = Bar[0] + Half * (1. + V), Along = -U * FMath::Sqrt(FMath::Max(0., Radius * Radius - High * High));
+                const double Skin = 91.39 - .0225 * Along - .042 * High;       // the wing leans in towards the top and the nose
+                Points.Add(FVector(79.6 + Along, Side * (Skin + (bFoot ? -.3 : .12 + .7 * Half * (1. - V * V) + .1 * (1. - U * U))), 65.1 + High));
             }
         Part.Sheet(Points, UE_ARRAY_COUNT(Over), Side, Bright);
     }

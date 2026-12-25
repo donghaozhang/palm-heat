@@ -15,6 +15,7 @@ struct FPalmRideState;
  *   palm.Ride.Slide 0    the hand brake spins the player's car on the spot, as before
  *   palm.Ride.Bumps 0    streets as flat as a table
  *   palm.Ride.Thuds 0    a kerb and the landing after a jump make no sound, as before
+ *   palm.Ride.Idle 0     a car that waits with its engine running stands like a picture, as before
  */
 struct FPalmRide
 {

@@ -81,8 +81,11 @@ int32 BySize(double Part, const double (&Least)[5])
 }
 
 // The order in which a scene is told.
-int32 Wanted(PalmCut::EScene Scene, const FBefore& Before)
+int32 Wanted(PalmCut::EScene Scene, const FBefore& Before, bool bRig)
 {
+    // With the cameras for cars: his face, a wheel, the street, his side, his tail. Far, middling, near and a part of it take turns, and no two of a size meet.
+    static constexpr int32 Rolls[] = {2, 0, 4, 1, 3, 0, 4, 1};
+    if (bRig && !Before.bReacts && (Scene == PalmCut::EScene::Drives || Scene == PalmCut::EScene::Chased)) return Rolls[Before.Place % UE_ARRAY_COUNT(Rolls)];
     static constexpr int32 Walks[] = {4, 2, 3, 1, 4, 2, 1, 3}, Stands[] = {2, 0, 3, 1, 4, 1}, Drives[] = {3, 1, 4, 0, 3, 2, 4, 1}, Chased[] = {3, 1, 4, 0, 2, 3, 1, 4}, Boards[] = {3, 2, 3, 1};
     if (Before.bReacts) return 1;
     const int32 Place = Before.Place == 0 && Before.Whole < 14. && Scene == PalmCut::EScene::Walks ? 1 : Before.Place;       // the place is known
@@ -336,7 +339,8 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     Plan.bBegun = Plan.bCuts = true;
     Plan.Lead = Lead;
     const float Dark = Him.Lamps ? FMath::SmoothStep(.25f, .65f, PalmCity::Dark(Him.Who.Get())) : 0.f;
-    int32 Wants = Wanted(Scene, Before);
+    const bool bRig = PalmCarRig::Has(Him);
+    int32 Wants = Wanted(Scene, Before, bRig);
     // On foot where no lamp burns there is only he: nearer to him.
     if (Dark > .5f && !Him.bCar && Wants > 2 && !Him.Lamps->ContainsByPredicate([&Him](const FVector& Lamp) { return FVector::DistSquared2D(Lamp, Him.At) < FMath::Square(3500.); })) Wants -= 2;
     Plan.Wants = Wants;
@@ -368,7 +372,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         }
         if (May(EKind::Kerb) && bCar && Speed < 1100.) for (const double Side : {Hand, -Hand})      // over the roofs of a queue
             Book.Stand(EKind::Kerb, Then, Way, FMath::FRandRange(900., 1500.), FMath::FRandRange(600., 1000.), Side, FMath::FRandRange(210., 300.), Broad(Wants), 14.f, .004f, .5f);
-        if (May(EKind::Tele))
+        if (May(EKind::Tele) && !bRig)
             Book.Stand(EKind::Tele, Then, Way, bCar ? FMath::FRandRange(5000., 8000.) : FMath::FRandRange(2200., 3500.), bCar ? 700. : 250., Hand, FMath::FRandRange(140., 240.), FMath::Clamp(Wants, 1, 2), 6.f, .008f, .35f);
     }
     if (May(EKind::Kerb) && Scene != EScene::Boards && bCar && !bMoves) for (int32 I = 0; I < 3; ++I)
@@ -378,7 +382,16 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         const int32 Size = Broad(I < 2 ? Wants : Wants > 2 ? Wants - 1 : Wants + 1);
         Book.Stand(EKind::Kerb, Then, Way, Away[Size] * FMath::FRandRange(.85, 1.15) * (I == 1 ? -1. : 1.), FMath::FRandRange(380., 800.), Hand, Size > 2 ? FMath::FRandRange(230., 310.) : FMath::FRandRange(70., 150.), Size, 11.f, .005f, .4f);
     }
-    if (May(EKind::Side) && Scene != EScene::Boards && (bMoves || !bCar))
+    if (bRig && Scene != EScene::Boards)
+    {
+        const auto Rigs = [&](EKind Kind, PalmCarRig::EMove Move) { if (May(Kind)) PalmCarRig::Offer(Plan, Move, Him, Before, Hand, Lead, bNamed); };
+        if (bMoves || bNamed) Rigs(EKind::Low, PalmCarRig::EMove::Low);
+        if (bNamed || (bMoves && !bTurns)) Rigs(EKind::Side, PalmCarRig::EMove::Side);
+        if (bMoves || bNamed) Rigs(EKind::Trail, PalmCarRig::EMove::Tail);
+        Rigs(EKind::Nose, PalmCarRig::EMove::Front);
+        if (!bTurns) Rigs(EKind::Tele, PalmCarRig::EMove::Pass);
+    }
+    if (May(EKind::Side) && Scene != EScene::Boards && (bMoves || !bCar) && !bRig)
     {
         // Beside him, as fast as he is. The one from further off looks over the roofs of the cars that are parked between.
         const double Slow = bMoves ? 1. : .5;
@@ -395,7 +408,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Book.Add(EKind::Side, FVector(-90., 1150. * Hand, 70.), FVector(110., 1130. * Hand, 60.), 46.f, 46.f, .003f, .25f);
         }
     }
-    if (May(EKind::Low) && bMoves)
+    if (May(EKind::Low) && bMoves && !bRig)
     {
         // By a wheel, but never straight beside the door: that is a dark wall and nothing else.
         if (bCar)
@@ -405,7 +418,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         }
         else Book.Add(EKind::Low, FVector(-270., 120. * Hand, Low), FVector(-215., 95. * Hand, Low + 25.), 58.f, 54.f, .004f, .6f);
     }
-    if (May(EKind::Nose) && Scene != EScene::Boards)
+    if (May(EKind::Nose) && Scene != EScene::Boards && !bRig)
     {
         if (bCar) Book.Add(EKind::Nose, FVector(Him.Half.X + 620., 170. * Hand, 40.), FVector(Him.Half.X + 430., 90. * Hand, 55.), 44.f, 42.f, .005f, .3f);
         else
@@ -460,7 +473,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     if (Before.Misses >= 2 && !bNamed) for (const double Side : {Hand, -Hand})      // from high up, where hardly anything is in the way
         bCar ? Book.Add(EKind::Crane, FVector(-750., 250. * Side, 500.), FVector(-1050., 380. * Side, 820.), 56.f, 50.f, 0.f, .1f)
              : Book.Add(EKind::Crane, FVector(-450., 160. * Side, 420.), FVector(-700., 240. * Side, 650.), 56.f, 50.f, 0.f, .1f);
-    if (May(EKind::Trail)) Plan.Tries.Add(Trail(Him));
+    if (May(EKind::Trail) && (!bRig || Scene == EScene::Boards || Before.Misses >= 2)) Plan.Tries.Add(Trail(Him));
 
     // What each of them would be after the last picture, before a single ray is spent.
     const FVector Heart = Then + Up;
@@ -472,7 +485,9 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (Shot.Mix > 0.f || Shot.Kind == EKind::Door) continue;           // they have it already
         const FVector Eye = EyeOf(Shot, Then, ThenYaw, 0.), Mid = EyeOf(Shot, Then, ThenYaw, .5);
         Shot.Size = SizeOf(Shot, Him);
-        if (Shot.Kind != EKind::Trail) Shot.Seconds = Length(Shot.Size, Him.Tense) * FMath::FRandRange(.88f, 1.12f);
+        const bool bOfRig = Shot.Car != PalmCarRig::EMove::None;
+        if (Shot.Kind != EKind::Trail && !bOfRig) Shot.Seconds = Length(Shot.Size, Him.Tense) * FMath::FRandRange(.88f, 1.12f);
+        if (bRig && !bOfRig && bMoves) Shot.Seconds = FMath::Clamp(Shot.Seconds, 2.5f, 6.f);
         const int32 Off = Shot.Kind == EKind::Drone && Wants == 4 ? 0 : FMath::Abs(Shot.Size - Wants);      // from up there it is the place, too
         float Score = Off == 0 ? 3.f : Off == 1 ? .8f : -1.3f * (Off - 1);
         if (Before.Size != INDEX_NONE && Shot.Size == Before.Size) Score -= Shot.Size == Before.SizeBefore ? 7.f : 1.5f;       // three alike and nobody looks any more
@@ -481,7 +496,9 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (Before.Flow * Flow < -.06) Score -= 4.5f;                       // he would go the other way at once
         if (Shot.Kind == Before.Last) Score -= 3.5f;
         else if (Shot.Kind == Before.Earlier) Score -= 1.5f;
-        if (Shot.Kind == EKind::Trail) Score -= Him.bLooks ? -2.f : Him.Tense > .6f ? 2.f : 3.5f;      // his own view is much like it; but when he looks at something it shows him and that
+        if (bOfRig) Score += Shot.Likes + FMath::Min(2.1f, .35f * (Before.Cuts - Before.UsedAt[int32(Shot.Kind)]));       // the one that has not been seen for longest
+        else if (Shot.Kind == EKind::Trail) Score -= Him.bLooks ? -2.f : Him.Tense > .6f ? 2.f : 3.5f;      // his own view is much like it; but when he looks at something it shows him and that
+        else if (bRig && Shot.Kind == EKind::Mount) Score -= 1.5f;         // the one by the wheel shows more of the same
         if (Him.bLooks && (Shot.Kind == EKind::Wide && Shot.From.X < 0.)) Score += 1.5f;
         if (bNight) Score -= Shot.Kind == EKind::Drone ? 4.f : Him.Lamps ? 0.f : Shot.Size > 3 ? 1.5f : Shot.Kind == EKind::Tele ? 1.f : 0.f;      // a black street, and he a dot in it
         if (Dark > 0.f)                     // after dark a picture lives by what burns in it, and black grass from above is none
@@ -500,8 +517,9 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         }
         else if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += bCar ? 2.f : 1.f;       // they are somewhere behind him
         if (Shot.Kind == EKind::Wide && bCar && !bMoves) Score -= 1.5f;         // one roof among many: nobody finds him
-        if (Mid.Z < Him.At.Z - Him.Drop + 260. && Shot.Kind != EKind::Mount && Shot.Kind != EKind::Trail && InLane(Mid)) Score -= bCar && !Shot.bWorld ? .8f : 2.5f;        // where the others drive somebody comes through the picture, or through the camera
+        if (Mid.Z < Him.At.Z - Him.Drop + 260. && Shot.Kind != EKind::Mount && Shot.Kind != EKind::Trail && (!bOfRig || Shot.bWorld) && InLane(Mid)) Score -= bCar && !Shot.bWorld ? .8f : 2.5f;        // where the others drive somebody comes through the picture, or through the camera
         if (bTurns && Shot.Kind == EKind::Crane) Score += 2.f;
+        if (bTurns && bOfRig) Score += Shot.Car == PalmCarRig::EMove::Tail ? 1.8f : 1.f;       // they go into the bend before him
         if (Scene == EScene::Boards) Score -= 3.f;
         Shot.Prior = Score;
     }

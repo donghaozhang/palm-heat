@@ -22,6 +22,7 @@ class GULFPROTOTYPE_API UPalmCarLamps : public UTickableWorldSubsystem
     GENERATED_BODY()
 public:
     virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+    virtual void PostInitialize() override;
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     virtual void Tick(float DeltaTime) override;
     virtual bool IsTickable() const override { return bOn; }

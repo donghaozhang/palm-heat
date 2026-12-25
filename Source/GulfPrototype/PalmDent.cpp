@@ -8,13 +8,16 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
 #include "StaticMeshResources.h"
 #include "Tasks/Task.h"
 #include "UObject/StrongObjectPtr.h"
@@ -55,6 +58,15 @@ int32 PaneOf(const FVector3f& M, const FVector3f& N, int32 Piece, float Roof)
     return M.X > 0.f ? 0 : 1;
 }
 
+/** Null: nobody can read its corners. A packaged game keeps those numbers in memory only for the meshes that say so. */
+const FStaticMeshLODResources* Readable(const UStaticMesh* Mesh)
+{
+    const FStaticMeshRenderData* const Data = Mesh ? Mesh->GetRenderData() : nullptr;
+    const FStaticMeshLODResources* const Lod = Data && Data->LODResources.Num() ? &Data->LODResources[0] : nullptr;
+    if (!Lod || (FPlatformProperties::RequiresCookedData() && (!Lod->VertexBuffers.PositionVertexBuffer.GetAllowCPUAccess() || !Lod->IndexBuffer.GetAllowCPUAccess()))) return nullptr;
+    return Lod->VertexBuffers.PositionVertexBuffer.GetVertexData() ? Lod : nullptr;
+}
+
 /** Turned round: the meshes of the cars look backwards. */
 FVector3f Turned(const FVector3f& V) { return FVector3f(-V.X, -V.Y, V.Z); }
 }
@@ -63,6 +75,8 @@ FVector3f Turned(const FVector3f& V) { return FVector3f(-V.X, -V.Y, V.Z); }
 struct UPalmDents::FSource
 {
     TStrongObjectPtr<UStaticMesh> Mesh;
+    TStrongObjectPtr<UStaticMesh> Copy;                 // of the same shape and there to be read only; it is let go of once that is done
+    TSharedPtr<FStreamableHandle> Coming;
     FSkin Skin;
     FDentFrame Frame;
     FVector3f Offset = FVector3f::ZeroVector;
@@ -224,28 +238,43 @@ TSharedPtr<UPalmDents::FSource> UPalmDents::SourceOf(const FPalmCarMetal& Metal,
     S->Mesh.Reset(Mesh);
     S->Piece = Piece;
     S->Offset = FVector3f(Part->GetRelativeLocation());
-    const FStaticMeshRenderData* const Data = Mesh->GetRenderData();
-    const FStaticMeshLODResources* const Lod = Data && Data->LODResources.Num() ? &Data->LODResources[0] : nullptr;
-    // A packaged game keeps the numbers in memory only for the meshes that say so.
-    if (!Lod || (FPlatformProperties::RequiresCookedData() && (!Lod->VertexBuffers.PositionVertexBuffer.GetAllowCPUAccess() || !Lod->IndexBuffer.GetAllowCPUAccess())) || !Lod->VertexBuffers.PositionVertexBuffer.GetVertexData())
-    {
-        S->bNone = true;
-        S->bReady = true;
-        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH source mesh=%s cannot be read: its dents are those of the material"), *Mesh->GetName());
-        return S;
-    }
     for (const FStaticMaterial& M : Mesh->GetStaticMaterials())
     {
         const uint8 Kind = SlotOf(M.MaterialInterface ? M.MaterialInterface->GetName() : M.MaterialSlotName.ToString());
         if (Kind == Black && S->BlackSlot == INDEX_NONE) S->BlackSlot = S->Skin.Slots.Num();
         S->Skin.Slots.Add(Kind);
     }
-    S->Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [S, Lod]
+    if (const FStaticMeshLODResources* const Lod = Readable(Mesh)) { Read(S, *Lod); return S; }
+    // One that cannot be read may have a copy that can. It comes from the disk while the game goes on: a car that is hit before it is there gets its dents some frames later.
+    const FString Name = Mesh->GetName(), Package = TEXT("/Game/PalmDetail/Read/") + Name;
+    if (!FPackageName::DoesPackageExist(Package))
     {
-        const auto& Pos = Lod->VertexBuffers.PositionVertexBuffer;
-        const auto& Tan = Lod->VertexBuffers.StaticMeshVertexBuffer;
-        const auto& Col = Lod->VertexBuffers.ColorVertexBuffer;
-        const FIndexArrayView Index = Lod->IndexBuffer.GetArrayView();
+        S->bNone = true;
+        S->bReady = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH source mesh=%s cannot be read and has no copy: its dents are those of the material"), *Name);
+        return S;
+    }
+    const FSoftObjectPath Path(Package + TEXT(".") + Name);
+    S->Coming = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, FStreamableDelegate::CreateWeakLambda(this, [S, Path]
+    {
+        UStaticMesh* const Copy = Cast<UStaticMesh>(Path.ResolveObject());
+        const FStaticMeshLODResources* const Lod = Readable(Copy);
+        const bool bFits = Lod && Copy->GetStaticMaterials().Num() == S->Skin.Slots.Num();
+        UE_LOG(LogTemp, Display, TEXT("PALM_CRASH source mesh=%s copy=%d readable=%d fits=%d"), *Path.GetAssetName(), Copy ? 1 : 0, Lod ? 1 : 0, bFits ? 1 : 0);
+        if (bFits) { S->Copy.Reset(Copy); Read(S, *Lod); }
+        else { S->bNone = true; S->bReady = true; }
+    }));
+    return S;
+}
+
+void UPalmDents::Read(const TSharedPtr<FSource>& S, const FStaticMeshLODResources& Lod)
+{
+    S->Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [S, &Lod]
+    {
+        const auto& Pos = Lod.VertexBuffers.PositionVertexBuffer;
+        const auto& Tan = Lod.VertexBuffers.StaticMeshVertexBuffer;
+        const auto& Col = Lod.VertexBuffers.ColorVertexBuffer;
+        const FIndexArrayView Index = Lod.IndexBuffer.GetArrayView();
         const int32 Count = int32(Pos.GetNumVertices());
         FSkin& Skin = S->Skin;
         Skin.Uvs = FMath::Clamp(int32(Tan.GetNumTexCoords()), 1, 4);
@@ -263,7 +292,7 @@ TSharedPtr<UPalmDents::FSource> UPalmDents::SourceOf(const FPalmCarMetal& Metal,
             V.Ink = S->bInk ? Col.VertexColor(I) : FColor::White;
             V.Part = Shell;
         }
-        for (const FStaticMeshSection& Section : Lod->Sections)
+        for (const FStaticMeshSection& Section : Lod.Sections)
             for (uint32 I = 0; I < Section.NumTriangles; ++I)
             {
                 FDentTri T;
@@ -307,7 +336,6 @@ TSharedPtr<UPalmDents::FSource> UPalmDents::SourceOf(const FPalmCarMetal& Metal,
         for (int32 I = 0; I < 6; ++I) if (Counts[I]) S->Middles[I] /= float(Counts[I]);
         S->bReady = true;
     });
-    return S;
 }
 
 bool UPalmDents::Bends(const FPalmCarMetal& Metal)
@@ -807,6 +835,12 @@ void UPalmDents::Make(FOne& One, APalmVehicle& Car)
         for (int32 I = 0; I < 3; ++I) { One.From[I] = SourceOf(Metal, I); One.Pieces[I] = Metal.Pieces[I]; }
     }
     for (const TSharedPtr<FSource>& Each : One.From) if (!Each->bReady) return;         // asked again in the next frame
+    if (One.From[0]->bNone || One.From[1]->bNone || One.From[2]->bNone)
+    {
+        for (TSharedPtr<FSource>& Each : One.From) Each.Reset();
+        One.Making = One.Worn = One.Stamp;
+        return;
+    }
     One.Making = One.Stamp;
     One.MadeAt = GetWorld()->GetTimeSeconds();
     One.Bend.Frame = One.From[0]->Frame;
@@ -1024,6 +1058,8 @@ void UPalmDents::Tick(float DeltaTime)
     const double Time = World->GetTimeSeconds();
     if (Time < NextLook) return;
     NextLook = Time + .4;
+    for (const TSharedPtr<FSource>& Each : Sources)
+        if (Each->Coming && Each->bReady) { Each->Coming->ReleaseHandle(); Each->Coming.Reset(); Each->Copy.Reset(); }          // it has been read
     const APlayerCameraManager* const Lens = UGameplayStatics::GetPlayerCameraManager(World, 0);
     if (!Lens) return;
     const FVector Eye = Lens->GetCameraLocation();
@@ -1054,7 +1090,12 @@ void UPalmDents::Tick(float DeltaTime)
 void UPalmDents::Deinitialize()
 {
     for (const TSharedPtr<FOne>& Each : Cars) Each->Work.Wait();
-    for (const TSharedPtr<FSource>& Each : Sources) Each->Work.Wait();
+    for (const TSharedPtr<FSource>& Each : Sources)
+    {
+        if (Each->Coming) Each->Coming->CancelHandle();
+        Each->Coming.Reset();
+        Each->Work.Wait();
+    }
     Cars.Reset();
     Sources.Reset();
     Olds.Reset();

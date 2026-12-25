@@ -34,8 +34,9 @@ constexpr double PatchDeep = 9.;                                    // it reache
 /** The shade in the corners, which the renderer finds in the picture itself; it costs the same whatever the number is. */
 void UPalmGrounding::Corners(bool bOurs)
 {
-    IConsoleVariable* const Most = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.MaxMultibounceAlbedo"));
-    if (!Most || bOurs == (BounceWas >= 0.f)) return;
+    if (bOurs == (BounceWas >= 0.f)) return;       // asked in every frame: the number is looked for by its name only when it is to change
+    static IConsoleVariable* const Most = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.MaxMultibounceAlbedo"));
+    if (!Most) return;
     if (bOurs) BounceWas = Most->GetFloat();
     Most->Set(bOurs ? FMath::Clamp(CVarGroundingBounce.GetValueOnGameThread(), 0.f, 1.f) : BounceWas, ECVF_SetByCode);
     if (!bOurs) BounceWas = -1.f;

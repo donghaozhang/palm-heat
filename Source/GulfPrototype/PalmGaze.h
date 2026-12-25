@@ -11,7 +11,8 @@ class USkeletalMeshComponent;
 // Eyes that are alive. The few people who are near the lens look at something: at who speaks to them, at a bang, at a car that races by, at somebody who walks past, and
 // at nothing much in between. The eyes jump there in a twentieth of a second, and the head comes after them, half a beat late and not all the way. They blink every few
 // seconds, and mostly when they look far aside. The upper lid goes with the eye up and down.
-// The figures have no bones for any of it. The eyes and lids move in their paints (UPalmSkin::Near), by eight numbers a body that are written here once a frame; nobody's paint is touched for it.
+// Who says something moves his lips and jaw.
+// The figures have no bones for any of it. Eyes, lids and jaw move in their paints (UPalmSkin::Near), by nine numbers a body that are written here once a frame; nobody's paint is touched for it.
 //   palm.Gaze 0     nobody is near: eyes, lids and heads as before
 UCLASS()
 class GULFPROTOTYPE_API UPalmGaze : public UTickableWorldSubsystem
@@ -25,6 +26,8 @@ public:
 
     /** The two look each other in the face for so long. */
     static void Talk(ACharacter* One, ACharacter* Other, float Seconds);
+    /** He says something for so long: his mouth moves. */
+    static void Say(ACharacter* Who, float Seconds);
 
     FString Status() const;
 
@@ -59,8 +62,11 @@ private:
         double NextBlink = 0.;
         float Blink = -1.f;                                 // seconds since it began, below 0 there is none
         float Gone = 0.f;                                   // 0 alive, 1 the eyes are shut for good
+        float Open = 0.f, OpenBy = 0.f, OpenTo = 0.f;       // the jaw, radians
+        double NextSound = 0.;
     };
     struct FPair { TWeakObjectPtr<ACharacter> One, Other; double Until = 0.; };
+    struct FSays { TWeakObjectPtr<ACharacter> Who; double Until = 0.; };
 
     void Choose(const FVector& Eye, const FRotator& Way, float Fov, double Now, bool bCut);
     bool Meet(USkeletalMeshComponent& Part);
@@ -70,12 +76,13 @@ private:
 
     TArray<FEyes> Near;
     TArray<FPair> Talks;
+    TArray<FSays> Says;
     FVector LastEye = FVector::ZeroVector;
     FVector Bang = FVector::ZeroVector;
     double BangAt = -1.e6;
     double NextChoice = 0.;
     uint32 Seen = 0;
-    int32 Met = 0, Blinks = 0, Looks[int32(EAt::Num)] = {};
+    int32 Met = 0, Blinks = 0, Said = 0, Looks[int32(EAt::Num)] = {};
     double Spent = 0., Worst = 0.;
     uint64 Frames = 0;
     bool bSaid = false;

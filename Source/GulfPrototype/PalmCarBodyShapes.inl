@@ -336,6 +336,9 @@ inline void Fill(const FBody& Body, int32 Side, FPart& Part)
             AddBadge(Part, Each);
             for (const double Out : { 47., 54.5 }) AddPipe(Part, Each * Out, 28.6, -222., -240.6, 3.2);
         }
+        // A bright end over the pipe that the small ones have; the high ones have none.
+        static const struct { int32 Car; double Y, Z, Front, Tail, R; } Pipes[] = { { Sedan, -28.5, 35.6, -205.5, -215.6, 3.45 }, { Hatchback, -28.5, 28.7, -185.4, -194.7, 3.45 }, { Pickup, -47., 45.4, -214., -274., 3.6 }, { SUV, -47., 45.4, -194., -252., 3.6 } };
+        if (Each < 0.) for (const auto& Pipe : Pipes) if (Pipe.Car == Body.Car) AddPipe(Part, Pipe.Y, Pipe.Z, Pipe.Front, Pipe.Tail, Pipe.R);
     }
 }
 }

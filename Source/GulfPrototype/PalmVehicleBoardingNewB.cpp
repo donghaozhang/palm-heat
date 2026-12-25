@@ -878,7 +878,36 @@ static bool NbWalled(const APalmVehicle& Car, const ACharacter& Who, const FVect
 bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
 {
     GNb = FNbState();
-    if (GPalmBoardOut == 0 || !Knows(Car, Car.Driver, Car.DoorSide, true)) return false;
+    // He has braked to a stop a moment ago and the body still nods on its springs: all this is measured with the car as it will stand, if the street under its wheels is level.
+    struct FStill
+    {
+        USceneComponent* Body = nullptr;
+        FQuat Hung = FQuat::Identity;
+        ~FStill() { if (Body) Body->SetRelativeRotation(Hung); }
+    } Still;
+    const double Up = Car.ModelRoot ? double(Car.ModelRoot->GetUpVector().Z) : 1.;
+    if (GPalmBoardTouch != 0 && Up < .9986 && Up > .985 && Car.RoadWheels.Num() == 4)
+    {
+        double Low = MAX_dbl, High = -MAX_dbl;
+        for (const auto& Wheel : Car.RoadWheels)
+        {
+            Low = FMath::Min(Low, Wheel.SupportNormal.Z > .9 ? double(Wheel.SupportPoint.Z) : -MAX_dbl);
+            High = FMath::Max(High, double(Wheel.SupportPoint.Z));
+        }
+        if (High - Low < 6.)
+        {
+            Still.Hung = Car.ModelRoot->GetRelativeTransform().GetRotation();
+            Still.Body = Car.ModelRoot;
+            Car.ModelRoot->SetRelativeRotation(Car.GetActorTransform().GetRotation().Inverse() * FRotator(0., Car.GetActorRotation().Yaw, 0.).Quaternion());
+        }
+    }
+    const auto Not = [&Car, Up](const TCHAR* Why)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s take=0 why=%s tilt_deg=%.1f"), *Car.ModelId, Why, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Up, -1., 1.))));
+        return false;
+    };
+    if (GPalmBoardOut == 0) return false;
+    if (!Knows(Car, Car.Driver, Car.DoorSide, true)) return Up < .9986 && GPalmBoardNew == 2 ? Not(TEXT("tilt")) : false;
     const FNbBody* Body = NbBodyOf(Car.PackRow);
     UPoseableMeshComponent* Rider = Car.Rider;
     const USkeletalMesh* Mesh = Rider ? Cast<USkeletalMesh>(Rider->GetSkinnedAsset()) : nullptr;
@@ -911,7 +940,7 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
         bPlace = true;
         bAmong = Turn >= Tries;
     }
-    if (!bPlace) return false;
+    if (!bPlace) return Not(TEXT("place"));
 
     // Not back into the stride he got in with.
     const TArray<FTransform> Keep = Rider->BoneSpaceTransforms, Stood = Car.StandingBones;
@@ -935,7 +964,7 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
         Car.BoardingDuration = WasSeconds;
         Car.StandingBones = Stood;
         GNb = FNbState();
-        return false;
+        return Not(TEXT("plan"));
     }
     for (int32 Leg = 0; Leg < 2; ++Leg)
         for (int32 I = 0; I < GNb.Foot[Leg].Pieces.Num(); ++I)

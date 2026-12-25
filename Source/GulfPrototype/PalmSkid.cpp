@@ -8,11 +8,13 @@
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "TextureResource.h"
 #include "TimerManager.h"
 
 namespace PalmSkid
@@ -22,9 +24,9 @@ FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride.Skids"), GOn,
     TEXT("1 = a tyre that slides near the camera leaves rubber on the road and smokes; 0 = neither. Counts only while palm.Ride is 1."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
 
-constexpr int32 Puffs = 24, Kinds = 2;
-constexpr int32 Strips[Kinds] = { 26, 12 };             // the black ones of a locked wheel, the grey ones of a hard stop
-constexpr double Longest = 420., Wide = 14.;            // cm; Wide is half of it, and the picture does not fill its frame
+constexpr int32 Puffs = 24, Strips = 48;
+constexpr int32 Across = 64, Along = 256;               // the picture of a strip, in dots
+constexpr double Longest = 420., Wide = 14., Shows = 560.;              // cm: the longest strip, half as wide as its frame is, and how much road the picture shows before it comes again
 
 struct FPuff
 {
@@ -37,8 +39,8 @@ struct FLine
 {
     FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
     TWeakObjectPtr<UDecalComponent> Strip;
-    double Seen = -10.;
-    float Owes = 0.f;
+    double Seen = -10., Run = 0.;               // Run: how far it had slid where this strip begins
+    float Owes = 0.f, Slip = 0.f;
     bool bRoad = false;
 };
 
@@ -47,19 +49,89 @@ struct FSkids
     TWeakObjectPtr<UWorld> World;
     TWeakObjectPtr<AActor> Holder;
     TWeakObjectPtr<UInstancedStaticMeshComponent> Cloud;
-    TArray<TWeakObjectPtr<UDecalComponent>> Marks[Kinds];
-    int32 Next[Kinds] = {};
+    TArray<TWeakObjectPtr<UDecalComponent>> Marks;
     TMap<uint64, FLine> Lines;
     FPuff Puff[Puffs];
     TArray<FTransform> At;
     FRandomStream Dice{29};
-    int32 NextPuff = 0, Laid = 0, Blown = 0;
+    int32 Next = 0, NextPuff = 0, Laid = 0, Blown = 0;
     double Metres = 0.;
     uint64 Took = 0;
     int32 Frames = 0;
     bool bMade = false, bRuns = false;
 };
 FSkids Skids;
+
+float Grain(int32 X, int32 Y)
+{
+    uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u;
+    H = (H ^ (H >> 13)) * 1274126177u;
+    return float((H ^ (H >> 16)) & 1023u) / 1023.f;
+}
+
+/** Cloudy, 0 to 1. After so many cells of Y it comes again. */
+float Blot(float X, float Y, int32 Again)
+{
+    const int32 IX = FMath::FloorToInt32(X), IY = FMath::FloorToInt32(Y), A = IY % Again, B = (IY + 1) % Again;
+    const float FX = FMath::SmoothStep(0.f, 1.f, X - IX), FY = FMath::SmoothStep(0.f, 1.f, Y - IY);
+    return FMath::Lerp(FMath::Lerp(Grain(IX, A), Grain(IX + 1, A), FX), FMath::Lerp(Grain(IX, B), Grain(IX + 1, B), FX), FY);
+}
+
+/**
+ * How much rubber lies there, 0 to 1: most along the shoulders of the tyre, little in the grooves of its tread, and on the stones that stand out of the road before
+ * what lies between them. bComes: the wheel begins to slide here, and the mark comes in slowly.
+ */
+float Rubber(int32 X, int32 Y, bool bComes)
+{
+    const float U = (X + .5f) / Across, V = (Y + .5f) / Along, Off = FMath::Abs(2.f * U - 1.f);
+    const float Rim = .76f + .12f * (Blot(U < .5f ? 3.f : 11.f, V * 24.f, 24) - .5f);
+    const float Tyre = 1.f - FMath::SmoothStep(Rim - .1f, Rim + .06f, Off);
+    const float Groove = 1.f - FMath::SmoothStep(.05f, .16f, FMath::Abs(FMath::Frac(Off * 3.33f) - .5f));
+    const float Press = Tyre * FMath::Lerp(.66f, 1.f, FMath::SmoothStep(.2f, .6f, Off)) * (.7f + .5f * Blot(U * 26.f + 40.f, V * 10.f, 10)) * (1.f - .5f * Groove) *
+        (bComes ? FMath::SmoothStep(.02f, .13f, V) : 1.f);
+    const float Stones = .55f * Grain(X + 200, Y) + .45f * Blot(X * .5f + 300.f, Y * .5f, Along / 2);
+    return FMath::Clamp(Press * 1.35f - Stones * .8f, 0.f, 1.f);
+}
+
+/** A picture with all its smaller ones, so that it does not glitter from afar. Lengthwise it goes on where it began. */
+UTexture2D* Picture(FIntPoint Size, bool bColour, TFunctionRef<FColor(int32, int32)> Dot)
+{
+    UTexture2D* const Made = UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8);
+    if (!Made || !Made->GetPlatformData() || Made->GetPlatformData()->Mips.Num() < 1) return nullptr;
+    Made->SRGB = bColour;
+    Made->NeverStream = true;
+    Made->AddressX = TextureAddress::TA_Clamp;
+    Made->AddressY = TextureAddress::TA_Wrap;
+    TArray<FColor> Dots;
+    Dots.Reserve(Size.X * Size.Y);
+    for (int32 Y = 0; Y < Size.Y; ++Y) for (int32 X = 0; X < Size.X; ++X) Dots.Add(Dot(X, Y));
+    for (int32 Level = 0;; ++Level)
+    {
+        if (Level > 0) Made->GetPlatformData()->Mips.Add(new FTexture2DMipMap(Size.X, Size.Y, 1));
+        FTexture2DMipMap& Mip = Made->GetPlatformData()->Mips[Level];
+        void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+        if (Level > 0) Data = Mip.BulkData.Realloc(Dots.Num() * sizeof(FColor));
+        FMemory::Memcpy(Data, Dots.GetData(), Dots.Num() * sizeof(FColor));
+        Mip.BulkData.Unlock();
+        if (Size.X == 1 && Size.Y == 1) break;
+        const FIntPoint Half(FMath::Max(1, Size.X / 2), FMath::Max(1, Size.Y / 2));
+        TArray<FColor> Less;
+        Less.Reserve(Half.X * Half.Y);
+        for (int32 Y = 0; Y < Half.Y; ++Y)
+            for (int32 X = 0; X < Half.X; ++X)
+            {
+                const int32 X0 = X * Size.X / Half.X, Y0 = Y * Size.Y / Half.Y, X1 = FMath::Min(X0 + 1, Size.X - 1), Y1 = FMath::Min(Y0 + 1, Size.Y - 1);
+                int32 Sum = 2;
+                for (const int32 At : { Y0 * Size.X + X0, Y0 * Size.X + X1, Y1 * Size.X + X0, Y1 * Size.X + X1 }) Sum += Dots[At].A;
+                FColor One = Dots[Y0 * Size.X + X0];
+                One.A = uint8(Sum / 4);
+                Less.Add(One);
+            }
+        Dots = MoveTemp(Less); Size = Half;
+    }
+    Made->UpdateResource();
+    return Made;
+}
 
 bool Make(UWorld* World)
 {
@@ -81,28 +153,45 @@ bool Make(UWorld* World)
         Cloud->RegisterComponent();
         Skids.Cloud = Cloud;
     }
-    // The outline of a puddle again, as for the scorch of a blast: drawn out long it is a strip of rubber with worn ends.
+    // Only how a puddle is laid on the road is taken from it. What is seen are pictures of our own, and dull ones: water shines, rubber does not.
+    // Left the mark as it goes on, right how it comes. Its alpha goes to a half, because the material bends what is more (Ink).
+    const uint64 Began = FPlatformTime::Cycles64();
     UMaterialInterface* const Of = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"));
-    const FLinearColor Tint[Kinds] = { FLinearColor(.011f, .011f, .012f), FLinearColor(.026f, .026f, .027f) };
-    for (int32 K = 0; K < Kinds && Of; ++K)
+    UTexture2D* const Mark = Of ? Picture(FIntPoint(Across * 2, Along), true, [](int32 X, int32 Y) { return FColor(255, 255, 255, uint8(127.f * Rubber(X % Across, Y, X >= Across) + .5f)); }) : nullptr;
+    UTexture2D* const Dull = Of ? Picture(FIntPoint(4, 4), false, [](int32, int32) { return FColor(220, 0, 255, 255); }) : nullptr;           // rough, no metal, open to the sky
+    for (int32 I = 0; I < Strips && Mark && Dull; ++I)
     {
-        UMaterialInstanceDynamic* const Rubber = UMaterialInstanceDynamic::Create(Of, Holder);
-        Rubber->SetVectorParameterValue(TEXT("Albedo Color"), Tint[K]);
-        Rubber->SetScalarParameterValue(TEXT("Roughness"), 4.f);
-        for (int32 I = 0; I < Strips[K]; ++I)
-        {
-            UDecalComponent* const Strip = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
-            Holder->AddInstanceComponent(Strip);
-            Strip->DecalSize = FVector(7., 100., 100.);         // flat: it is not to climb up what stands on it
-            Strip->SetFadeScreenSize(.002f);
-            Strip->SetDecalMaterial(Rubber);
-            Strip->SetVisibility(false);
-            Strip->RegisterComponent();
-            Skids.Marks[K].Add(Strip);
-        }
+        UMaterialInstanceDynamic* const Look = UMaterialInstanceDynamic::Create(Of, Holder);
+        Look->SetTextureParameterValue(TEXT("Base Color"), Mark);
+        Look->SetTextureParameterValue(TEXT("RMA"), Dull);
+        Look->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.016f, .016f, .017f));
+        Look->SetScalarParameterValue(TEXT("Roughness"), 1.f);
+        Look->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
+        Look->SetScalarParameterValue(TEXT("TileU"), -.5f);
+        UDecalComponent* const Strip = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Strip);
+        Strip->DecalSize = FVector(7., 100., 100.);         // flat: it is not to climb up what stands on it
+        Strip->SetFadeScreenSize(.002f);
+        Strip->SetDecalMaterial(Look);
+        Strip->SetVisibility(false);
+        Strip->RegisterComponent();
+        Skids.Marks.Add(Strip);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_SKID start smoke=%d strips=%d"), Skids.Cloud.IsValid() ? 1 : 0, Skids.Marks[0].Num() + Skids.Marks[1].Num());
+    UE_LOG(LogTemp, Display, TEXT("PALM_SKID start smoke=%d strips=%d ms=%.1f"), Skids.Cloud.IsValid() ? 1 : 0, Skids.Marks.Num(), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Began));
     return true;
+}
+
+UMaterialInstanceDynamic* LookOf(const FLine& Line)
+{
+    const UDecalComponent* const Strip = Line.Strip.Get();
+    return Strip ? Cast<UMaterialInstanceDynamic>(Strip->GetDecalMaterial()) : nullptr;
+}
+
+/** The harder it slides the more it leaves. The material covers a + a * (Opacity - a), and a is a half where the rubber lies thickest. */
+void Ink(FLine& Line, float Slip)
+{
+    Line.Slip = Slip;
+    if (UMaterialInstanceDynamic* const Look = LookOf(Line)) Look->SetScalarParameterValue(TEXT("Opacity"), 2.f * (FMath::Lerp(.1f, .9f, FMath::Min(1.f, Slip)) - .25f));
 }
 
 void Lay(FLine& Line, const FVector& Normal)
@@ -112,20 +201,28 @@ void Lay(FLine& Line, const FVector& Normal)
     const FVector Way = Line.To - Line.From;
     const double Long = Way.Size();
     if (Long < 12.) return;
-    Strip->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXY(-Normal, Way).ToQuat(), (Line.From + Line.To) * .5, FVector(1., (Long * .6 + 8.) / 100., Wide / 100.)));
+    Strip->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXY(-Normal, Way).ToQuat(), (Line.From + Line.To) * .5, FVector(1., (Long * .5 + .4) / 100., Wide / 100.)));
+    // The strip grows with the car, but the picture lies still under it.
+    if (UMaterialInstanceDynamic* const Look = LookOf(Line)) Look->SetScalarParameterValue(TEXT("TileV"), float((Long + .8) / Shows) - 1.f);
     if (!Strip->IsVisible()) Strip->SetVisibility(true);
 }
 
-/** The next strip begins where this one ends. */
-void Begin(FLine& Line, const FVector& From, int32 Kind)
+/** The next strip begins where this one ends, and the picture goes on in it. Run 0: the wheel has only just begun to slide. */
+void Begin(FLine& Line, const FVector& From, float Slip, double Run)
 {
-    Line.From = From; Line.Strip = nullptr;
-    TArray<TWeakObjectPtr<UDecalComponent>>& Marks = Skids.Marks[Kind];
-    if (!Marks.Num()) return;
-    Line.Strip = Marks[Skids.Next[Kind]];
-    Skids.Next[Kind] = (Skids.Next[Kind] + 1) % Marks.Num();
+    const bool bComes = Run <= 0.;
+    Line.From = From; Line.Run = bComes ? .02 * Shows : Run; Line.Strip = nullptr;
+    if (!Skids.Marks.Num()) return;
+    Line.Strip = Skids.Marks[Skids.Next];
+    Skids.Next = (Skids.Next + 1) % Skids.Marks.Num();
     for (auto& [Key, Other] : Skids.Lines) if (&Other != &Line && Other.Strip == Line.Strip) Other.Strip = nullptr;
     if (UDecalComponent* const Strip = Line.Strip.Get()) Strip->SetVisibility(false);           // the oldest one goes
+    if (UMaterialInstanceDynamic* const Look = LookOf(Line))
+    {
+        Look->SetScalarParameterValue(TEXT("U Offset"), bComes ? .5f : 0.f);
+        Look->SetScalarParameterValue(TEXT("V Offset"), float(FMath::Frac((Line.Run - .4) / Shows)));
+    }
+    Ink(Line, Slip);
     ++Skids.Laid;
 }
 
@@ -207,9 +304,9 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
     const FPalmCityState& City = PalmCity::Now(World);
     if (Skids.Lines.Num() > 32) Skids.Lines.Reset();
     FLine& Line = Skids.Lines.FindOrAdd((uint64(Car.GetUniqueID()) << 2) | uint64(Corner & 3));
-    const int32 Kind = Slip > .55f ? 0 : 1;
-    const bool bNew = Now - Line.Seen > .12 || FVector::DistSquared(Line.To, Ground) > FMath::Square(Speed.Size() * Dt + 60.);
-    if (bNew) { Line.bRoad = IsRoad(Car, Ground); Line.To = Ground; Line.Owes = .7f; }
+    const bool bNew = Now - Line.Seen > .12 || FVector::DistSquared(Line.To, Ground) > FMath::Square(Speed.Size() * Dt + 60.) ||
+        (!Line.bRoad && FVector::DistSquared(Line.From, Ground) > 22500.);         // on sand and grass it looks again now and then: a road may have come
+    if (bNew) { Line.bRoad = IsRoad(Car, Ground); Line.From = Line.To = Ground; Line.Owes = .7f; }
     Line.Seen = Now;
     if (Line.bRoad)
     {
@@ -217,12 +314,14 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
         Line.To = Ground;
         if (City.Wet < .35f)
         {
-            if (bNew) Begin(Line, Ground, Kind);
-            else if (const FVector Way = Was - Line.From; Way.SizeSquared() > 3600. &&
-                (Way.SizeSquared() > Longest * Longest || (Went.SizeSquared() > 4. && FVector::DotProduct(Way.GetSafeNormal(), Went.GetSafeNormal()) < .9962)))      // five degrees off its way
+            const FVector Way = Was - Line.From;
+            if (bNew) Begin(Line, Ground, Slip, 0.);
+            else if (Way.SizeSquared() < 3600.) { if (Slip > Line.Slip) Ink(Line, Slip); }
+            else if (Way.SizeSquared() > Longest * Longest || FMath::Abs(Slip - Line.Slip) > .3f ||
+                (Went.SizeSquared() > 4. && FVector::DotProduct(Way.GetSafeNormal(), Went.GetSafeNormal()) < .9935))             // six and a half degrees off its way
             {
                 Line.bRoad = IsRoad(Car, Ground);
-                Begin(Line, Was, Kind);
+                Begin(Line, Was, Slip, Line.Run + Way.Size());
             }
             Lay(Line, Normal);
         }
@@ -244,9 +343,8 @@ void FPalmSkid::Ready(UWorld* World)
 
 void FPalmSkid::Sweep()
 {
-    for (auto& Marks : PalmSkid::Skids.Marks)
-        for (const TWeakObjectPtr<UDecalComponent>& Each : Marks)
-            if (UDecalComponent* const Strip = Each.Get()) Strip->SetVisibility(false);
+    for (const TWeakObjectPtr<UDecalComponent>& Each : PalmSkid::Skids.Marks)
+        if (UDecalComponent* const Strip = Each.Get()) Strip->SetVisibility(false);
     PalmSkid::Skids.Lines.Reset();
 }
 

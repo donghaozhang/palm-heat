@@ -109,6 +109,37 @@ void UPalmLife::Together(double Now)
     for (int32 I = Parties.Num() - 1; I >= 0; --I) if (!Walk(Parties[I], Now)) Parties.RemoveAtSwap(I);
 }
 
+// He has been put down in another street, where nobody looks, and those who go with him come along.
+void UPalmLife::Along(const APalmPed& Leads, double Now)
+{
+    const FVector L = Leads.GetActorLocation(), Way = (Leads.Goal - L).GetSafeNormal2D(), Right = GroupRight(Way);
+    if (Way.IsNearlyZero()) return;
+    int32 Came = 0;
+    for (FPair& Each : Pairs)
+    {
+        APalmPed* const With = Each.Leads.Get() == &Leads ? Each.With.Get() : nullptr;
+        if (!With || !With->IsAvailable() || With->IsHidden() || With->bScared || With->IsAsked() || With->FleeLeft > 0.f || !Hidden(With->GetActorLocation())) continue;       // who is seen stays, and walks alone from now on
+        for (const FVector& Place : {L + Right * Each.Out - Way * Each.Back, L - Way * (105. + 95. * Came), L - Way * (200. + 95. * Came)})
+        {
+            FVector Floor;
+            if (!Standable(Place, L.Z - 94., Floor, false) || !Hidden(Floor + FVector(0., 0., 94.))) continue;
+            With->SetActorLocationAndRotation(Floor + FVector(0., 0., 94.), Way.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+            With->LastPosition = With->GetActorLocation();
+            With->Goal = With->LastPosition + Way * 260.;
+            With->Phase = 0.f;
+            With->GetCharacterMovement()->StopMovementImmediately();
+            With->GetMesh()->SetComponentTickIntervalAndCooldown(0.f);      // he may come from afar, where a few poses a second do
+            Each.Way = Way;
+            Each.bFile = Each.bStood = Each.bSpot = false;
+            Each.NextLook = Now + .3 + .1 * Came;
+            Each.Holds = 0.;
+            ++Came;
+            break;
+        }
+    }
+    if (Came) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d is taken along with %d at=(%.0f,%.0f) t=%.1f"), Leads.GetRosterIndex(), Came, L.X, L.Y, Now);
+}
+
 // One group, sixteen times a second. False: it is no group any more.
 bool UPalmLife::Walk(FParty& Party, double Now)
 {
@@ -117,6 +148,14 @@ bool UPalmLife::Walk(FParty& Party, double Now)
     const bool bBusy = First && (First->Job == EJob::Crosses || First->Job == EJob::Shelters);
     const bool bWet = bRains && First && !HasUmbrella(*First);         // each of them for himself under a roof
     const bool bOver = !First || bWet || !Leads->IsAvailable() || Leads->IsHidden() || (Leads->IsTaken() && !bBusy) || Leads->bScared || Leads->IsAsked() || Leads->bFollowing || (Leads->FleeLeft > 0.f && !bBusy);
+    if (!bOver && !bBusy && !Party.Was.IsZero() && FVector::DistSquared2D(Leads->GetActorLocation(), Party.Was) > FMath::Square(900.))
+    {
+        Along(*Leads, Now);
+        Party.Way = (Leads->Goal - Leads->GetActorLocation()).GetSafeNormal2D();
+        Party.bStood = Party.bWord = false;
+        Party.SightUntil = 0.;
+    }
+    if (Leads) Party.Was = Leads->GetActorLocation();
     TArray<APalmPed*, TInlineAllocator<4>> Gone, Who;       // Who: he first
     if (Leads) Who.Add(Leads);
     for (const FPair& Each : Pairs)

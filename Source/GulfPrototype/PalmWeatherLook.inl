@@ -57,8 +57,8 @@ struct FLookNumbers
     }
 
     // How bright a street is on the average at an hour whose preset has no EyeHome: what the renderer measures, so before the local exposure lifts the
-    // shade. Worked out from thirty pictures of a day played through; palm.Eye.Home moves all of them.
-    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.95f, -.22f), Day); }
+    // shade. From thirty pictures of a day played through, and from what the log of a filmed day measured; palm.Eye.Home moves all of them.
+    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.5f, -.22f), Day); }
 
     static FLookNumbers Read(const FLookPreset& Preset, const FReferenceDay::FFogOwn& Own)
     {

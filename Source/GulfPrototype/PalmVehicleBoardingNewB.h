@@ -5,6 +5,7 @@
 
 class APalmVehicle;
 class ACharacter;
+class UPoseableMeshComponent;
 class UStaticMeshComponent;
 class UWorld;
 
@@ -36,6 +37,9 @@ struct FPalmBoardNewB
 
     // Cut short by his death or because the game took him away. True: from here on the leaf falls shut by itself. The dead man's place is by the car where he was last seen, if there is room.
     static bool BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPlace, bool& bOutPlaced);
+
+    // Somebody else at a front door, over the plain blend from standing at Door (0) to sitting at Seat (1): one shoe after the other from the ground over the sill, a hand on the window frame, and on the grip as the leaf comes in.
+    static void Guest(UPoseableMeshComponent& Body, const FTransform& Door, const TArray<FTransform>& Stood, const FTransform& Seat, const TArray<FTransform>& Sat, float In);
 
 private:
     static bool Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side);

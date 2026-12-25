@@ -6,10 +6,12 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmSkin.generated.h"
 
+class ACharacter;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkeletalMesh;
 class USkeletalMeshComponent;
+class USkinnedMeshComponent;
 class UTexture;
 class UTexture2D;
 
@@ -30,7 +32,8 @@ USTRUCT()
 struct FPalmSkinBody
 {
     GENERATED_BODY()
-    TWeakObjectPtr<USkeletalMeshComponent> Part;
+    TWeakObjectPtr<USkinnedMeshComponent> Part;
+    TWeakObjectPtr<ACharacter> Drives;          // set for the body that sits in a car: the player, who is hidden himself while he drives
     TWeakObjectPtr<USkeletalMesh> Figure;       // the one it was done for
     UPROPERTY(Transient) TArray<FPalmSkinPiece> Pieces;
     bool bDone = false;
@@ -79,9 +82,11 @@ public:
 
     /** A face close to the lens gets more: lids that shut, eyes that turn, lashes and brows, a mouth that opens. What they do comes from the numbers Lids and up of the body's own data, which UPalmGaze writes.
         Returns what it has of it now, added up: 1 lids, 2 eyes, 4 lashes and brows, 8 brows only, that stay where they are, 16 a mouth. */
-    static int32 Near(USkeletalMeshComponent* Body, bool bNear);
-    /** Everybody who wears ours. */
-    static void Everybody(const UWorld* World, TArray<USkeletalMeshComponent*>& Into);
+    static int32 Near(USkinnedMeshComponent* Body, bool bNear);
+    /** Everybody who wears ours, and the player's body in his car. */
+    static void Everybody(const UWorld* World, TArray<USkinnedMeshComponent*>& Into);
+    /** Whose body it is: its owner's, or his who drives the car it sits in. */
+    static ACharacter* Whose(const USkinnedMeshComponent* Body);
     static constexpr int32 Lids = 24;       // four numbers for how the head is turned, four for the eyes and the lids, one for how far the jaw is down, three for where the hair swings. Naught: nothing moves
     /** Where the eyes of the figures are in the pose they were made in: the left one of his, and the thickness of the ball in W. All men have theirs at the same place, and all women. */
     static FVector4 EyeOf(bool bWoman);
@@ -97,6 +102,7 @@ private:
     void Look();
     void Sharpen();
     void Undo(FPalmSkinBody& Body);
+    void Bare(FPalmSkinBody& Body);
     void Do(FPalmSkinBody& Body);
     int32 Face(FPalmSkinBody& Body, bool bNear);
     void Preheat(const FPalmSkinBody& Body);
@@ -140,7 +146,7 @@ private:
     double NextLook = 0.;
     double Spent = 0., Worst = 0.;
     bool bAsked = false, bReady = false, bOn = false, bSaid = false, bFine = false;
-    int32 Done = 0;
+    int32 Done = 0, Sat = 0;
     int32 Kinds[int32(EKind::Num)] = {};
     FVector LastEye = FVector::ZeroVector;
     double NextSharp = 0.;     // by the clock of the game, as the loading of pictures goes

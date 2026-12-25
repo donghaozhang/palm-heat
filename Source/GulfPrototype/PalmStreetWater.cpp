@@ -380,15 +380,16 @@ constexpr float FilmSoon = 3.6f, FilmMost = 14.f;
 // The picture of a pool in one piece: half its side, for eight metres of water two and a half wide; how that lies in it, in degrees; and where its middle is.
 constexpr double WholeHalf = 420., WholeTurn = -23.8, WholeU = -.017, WholeV = -.066;
 
-void Dress(UMaterialInstanceDynamic& Look, const UMaterialInterface& As, bool bMirrored)
+// It reads the picture at u + offset + u * tile.
+void Dress(UMaterialInstanceDynamic& Look, const UMaterialInterface& As, float Tile, float Offset)
 {
     for (const TCHAR* const Part : {TEXT("Base Color"), TEXT("RMA"), TEXT("Normal")})
     {
         UTexture* Picture = nullptr;
         if (As.GetTextureParameterValue(FHashedMaterialParameterInfo(FName(Part)), Picture) && Picture) Look.SetTextureParameterValue(Part, Picture);
     }
-    Look.SetScalarParameterValue(TEXT("TileU"), bMirrored ? -2.f : 0.f);        // it reads the picture at u + offset + u * tile
-    Look.SetScalarParameterValue(TEXT("U Offset"), bMirrored ? 1.f : 0.f);
+    Look.SetScalarParameterValue(TEXT("TileU"), Tile);
+    Look.SetScalarParameterValue(TEXT("U Offset"), Offset);
 }
 }
 
@@ -878,7 +879,7 @@ void UPalmStreetWater::Gather(UWorld& World)
         Decal->SetMobility(EComponentMobility::Movable);
         Decal->SetWorldTransform(FTransform(Face, At - Face.RotateVector(FVector(0., WholeV * Half, (bMirrored ? -WholeU : WholeU) * Half)), FVector(HalfHigh, Half, Half) / Decal->DecalSize));
         Decal->SetSortOrder(3);         // over the dirt of the gutter, under the water of the rain
-        Dress(*Look, *As, bMirrored);
+        Dress(*Look, *As, bMirrored ? -2.f : 0.f, bMirrored ? 1.f : 0.f);
         Kerbs += bKerb ? 1 : 0;
     }
     if (Pools.Num() > Before) UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER pools in one piece=%d of %d, along a kerb=%d"), Pools.Num() - Before, Pools.Num(), Kerbs);
@@ -891,7 +892,12 @@ void UPalmStreetWater::Scatter()
         {
             Decal->SetWorldTransform(Pool.Was);
             Decal->SetSortOrder(Pool.Order);
-            if (UMaterialInstanceDynamic* const Look = Cast<UMaterialInstanceDynamic>(Decal->GetDecalMaterial()); Look && Look->Parent) Dress(*Look, *Look->Parent, false);
+            UMaterialInstanceDynamic* const Look = Cast<UMaterialInstanceDynamic>(Decal->GetDecalMaterial());
+            if (!Look || !Look->Parent) continue;
+            float Tile = 0.f, Offset = 0.f;         // as the map laid them, not as if it had none
+            Look->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("TileU"))), Tile);
+            Look->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("U Offset"))), Offset);
+            Dress(*Look, *Look->Parent, Tile, Offset);
         }
     Pools.Reset();
     NextGather = 0.f;

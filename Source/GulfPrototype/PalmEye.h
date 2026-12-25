@@ -49,5 +49,6 @@ private:
     // For the log.
     double SaidAt = -100.;
     float SaidNow = 0.f, GainWas = 0.f, MostStep = 0.f;
-    int32 Hush = 0, Jumps = 0, Cuts = 0;
+    float Asked[4] = {};                                // the stops of the last four frames: what is read now was drawn two or three of them ago
+    int32 AskedAt = 0, Hush = 0, Jumps = 0, Cuts = 0;
 };

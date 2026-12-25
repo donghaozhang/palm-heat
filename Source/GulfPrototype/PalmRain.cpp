@@ -25,6 +25,8 @@ TAutoConsoleVariable<float> CVarRainGlow(TEXT("palm.Weather.RainGlow"), 1.f, TEX
 TAutoConsoleVariable<int32> CVarRainPuddles(TEXT("palm.Weather.Puddles"), 20, TEXT("How many puddles more than the map's own lie round the player when it rains, 0 to 20."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarRainRings(TEXT("palm.Weather.Rings"), 1, TEXT("1 = drops make rings in the puddles within 35 m."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarRainFine(TEXT("palm.Weather.FineDrops"), 1, TEXT("1 = more and thinner streaks, and a drop on the ground is a small crown. 0 = as before: thick streaks and round spots."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarRainSoft(TEXT("palm.Weather.SoftDrops"), 1,
+    TEXT("1 = a streak fades before it touches the lens; from a car that moves they stood there like rods of glass. 0 = as before."), ECVF_Default);
 
 constexpr double TileWide = 1600., TileHigh = 900., FarScale = 2.2, FallSpeed = 950.;
 constexpr double Lean = .14;            // the wind: how far a drop drifts for every centimetre it falls
@@ -298,6 +300,16 @@ void UPalmRain::Prepare(UWorld& World)
     Place(Shapes[bFine][0], Water);
     Place(Shapes[bFine][1], Water)->SetWorldScale3D(FVector(FarScale));
     Place(Shapes[bFine][2], Water);
+    if (UMaterialInterface* const Soft = Cast<UMaterialInterface>(StaticLoadObject(UMaterialInterface::StaticClass(), nullptr, TEXT("/Game/PalmDetail/M_PalmBeam.M_PalmBeam"), nullptr, LOAD_NoWarn | LOAD_Quiet)))
+        for (int32 I = 0; I < 2; ++I)
+        {
+            UMaterialInstanceDynamic* const Copy = UMaterialInstanceDynamic::Create(Soft, this);
+            Copy->SetScalarParameterValue(TEXT("Beam"), 0.f);
+            Copy->SetScalarParameterValue(TEXT("Near"), I ? 330.f : 230.f);
+            Copy->SetScalarParameterValue(TEXT("Glow"), 0.f);
+            Copy->SetVectorParameterValue(TEXT("Tint"), Water * 1.2f);      // it has no heart of its own
+            Softs.Add(Copy);
+        }
 
     UMaterialInterface* const Looks[2] = {
         LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02")),
@@ -580,6 +592,15 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         Shape(bFine);
         for (int32 I = 0; I < 3; ++I) Pieces[I]->SetStaticMesh(Shapes[bFine][I]);
     }
+    const bool bWant = CVarRainSoft.GetValueOnGameThread() != 0;
+    if (const bool bNow = bWant && Softs.Num() == 2; bNow != bSoft)
+    {
+        bSoft = bNow;
+        for (int32 I = 0; I < 2; ++I) Pieces[I]->SetMaterial(0, bSoft ? Softs[I] : Glows[I]);
+        UE_LOG(LogTemp, Display, TEXT("PALM_RAIN soft=%d"), bSoft ? 1 : 0);
+    }
+    // Without that material the streaks are fainter while the lens runs through them.
+    const float Rush = bWant && !bSoft && !bCut && DeltaTime > 0.f ? FMath::SmoothStep(500.f, 1400.f, float(Went / DeltaTime)) : 0.f;
     const float Light = Dark < .6f ? FMath::Lerp(.36f, .27f, Dark / .6f) : FMath::Lerp(.27f, .22f, (Dark - .6f) / .4f);
     const float Glow = FMath::Max(CVarRainGlow.GetValueOnGameThread(), 0.f) * Light / 6.f * Rain;
     Fallen += FallSpeed * DeltaTime;
@@ -588,10 +609,10 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     for (int32 I = 0; I < 2; ++I)
     {
         const double Scale = I ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
-        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed)) * (bFine ? (I ? 1.7f : 1.5f) : 1.f);     // thinner, so brighter
+        const float Shown = Glow * (I ? .5f * (1.f - Inside) * FarShare : .75f * (1.f - Roofed)) * (bFine ? (I ? 1.7f : 1.5f) : 1.f) * (1.f - (I ? .35f : .7f) * Rush);     // thinner, so brighter
         Pieces[I]->SetVisibility(Shown > .0002f);
         if (Shown <= .0002f) continue;
-        Glows[I]->SetScalarParameterValue(TEXT("Glow"), Shown);
+        (bSoft ? Softs[I] : Glows[I])->SetScalarParameterValue(TEXT("Glow"), Shown);
         // The whole pattern falls and drifts; of its repeats those round the camera are shown.
         const double Drift = Fallen * Lean;
         const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };

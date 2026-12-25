@@ -93,6 +93,8 @@ UPalmStaggerWorld* UPalmStaggerWorld::Of(const UObject* Any)
 
 bool PalmStagger::IsOn() { return CVarStagger.GetValueOnGameThread() != 0; }
 
+bool PalmStagger::Falls() { return IsOn() && CVarStaggerFalls.GetValueOnGameThread() != 0; }
+
 bool PalmStagger::Hit(AActor* Who, const FVector& Point, const FVector& Impulse, AActor* By, EPalmHurt Kind)
 {
     ACharacter* Person = Cast<ACharacter>(Who);
@@ -329,6 +331,16 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
         Blow.Slide, One->Reel.Shaky, One->Blows, (unsigned long long)GFrameCounter, Now);
     // Bullets alone never take the player off his feet.
     if (Hero && Kind == EPalmHurt::Shot) One->Reel.Shaky = FMath::Min(One->Reel.Shaky, .8f);
+    // A car at thirty and more takes him along: that is for the limp body, and he gets up out of that.
+    if (Ped && Kind == EPalmHurt::Car && Speed >= 390. && PalmStagger::Falls() && FPalmMelee::RagdollMode() != 0)
+    {
+        FVector Thrown, Chest;
+        FPalmMelee::Blow(Who, 0.f, FDamageEvent(), By, Thrown, Chest);
+        One->bPinned = false;
+        Move->SetMovementMode(MOVE_Walking);
+        One->Reel.Rest();
+        if (FPalmFightPort::Fall(*Ped, Thrown, Chest, By)) return true;
+    }
     if (Speed >= 260. || One->Reel.Shaky >= .999f) Down(Who, *One, One->Way, float(Speed), Kind);
     return true;
 }

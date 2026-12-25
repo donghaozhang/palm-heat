@@ -125,7 +125,7 @@ constexpr double ShadeAt = 700., ShadeUntil = 900.;         // nobody sees the s
 constexpr int32 MostKits = 12, FewKits = 7;
 constexpr double KitAt = 7500., KitUntil = 9000., KitShadeAt = 1600., KitShadeUntil = 2000.;
 constexpr int32 MostPlates = 10, FewPlates = 6;
-constexpr double PlateAt = 4500., PlateUntil = 5400.;       // further off one cannot tell it from the blank one of the model
+constexpr double PlateAt = 7000., PlateUntil = 8400.;       // further off it is ten dots wide, and nobody sees it change with the blank one of the model
 constexpr double Cut = 350.;        // cm in a frame: no camera flies that fast, it is another one
 const TCHAR* const BodyKeys[] = { TEXT("pack:Sedan"), TEXT("pack:Muscle"), TEXT("pack:Hatchback"), TEXT("pack:Pickup"), TEXT("pack:SUV") };
 const TCHAR* const Models[] = { TEXT("Palmetto"), TEXT("Cabana"), TEXT("Pico"), TEXT("Drover"), TEXT("GladesXL") };      // one that has the body

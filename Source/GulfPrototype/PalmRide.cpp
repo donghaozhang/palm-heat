@@ -19,7 +19,7 @@ static_assert(int32(FPalmRideWheel::Climbs) == 26, "PalmRide::Broad and the whee
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1, GLeft = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -42,6 +42,9 @@ FAutoConsoleVariableRef CVarWeight(TEXT("palm.Ride.Weight"), GWeight,
 
 FAutoConsoleVariableRef CVarBurn(TEXT("palm.Ride.Burn"), GBurn,
     TEXT("1 = a sports car held by the hand brake with the foot down spins its rear wheels in white smoke, and leaves it behind when it is let go; 0 = it just stands there, as before. Counts only while palm.Ride is 1."), ECVF_Default);
+
+FAutoConsoleVariableRef CVarLeft(TEXT("palm.Ride.Left"), GLeft,
+    TEXT("1 = the front wheels of a car that nobody drives stand as they were left, and those of the parked cars are turned one way or the other when the map begins; 0 = they stand straight, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 
 // Metres are counted as the lens sees them: a long lens brings a car nearer.
 constexpr float NearBy = 3200.f, FarOff = 11000.f, Closest = 1200.f;
@@ -251,6 +254,12 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
     S.Level = PalmRide::LevelOf(PalmRide::AwayOf(V), V.Driver != nullptr);
     S.Blind = uint8(V.GetUniqueID() & 3);
     S.Steer = V.Road.SteerAngle;
+    if (const USceneComponent* const Left = PalmRide::GLeft != 0 && S.Steer == 0.f && V.Parts.IsValidIndex(W[0].Part) ? V.Parts[W[0].Part].Get() : nullptr)
+    {
+        // How far it was left turned (Leave) one sees by the axle, for that does not go round with the wheel.
+        const FVector Axle = -Left->GetRelativeRotation().Quaternion().GetRightVector();
+        S.Steer = float(FMath::Atan2(-Axle.X, Axle.Y));
+    }
 
     static TWeakObjectPtr<const UWorld> Where;
     static TSet<FString> Said;
@@ -271,6 +280,13 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
             S.Tune.Dive, S.Tune.Squat, S.Tune.Lean, S.Tune.Travel);
     }
     return S;
+}
+
+void FPalmRide::Leave(APalmVehicle& V, float Turned)
+{
+    if (PalmRide::GLeft == 0 || !On(V) || V.Ride.IsValid()) return;
+    for (const auto& Wheel : V.RoadWheels)
+        if (Wheel.Rest.X > 0. && V.Parts.IsValidIndex(Wheel.Part) && V.Parts[Wheel.Part]) V.Parts[Wheel.Part]->SetRelativeRotation(FRotator(0., 180. + Turned, 0.));
 }
 
 bool FPalmRide::KnowsGround(APalmVehicle& V)
@@ -486,7 +502,9 @@ void FPalmRide::Wheels(APalmVehicle& V)
     const FVector Forward = V.GetActorForwardVector().GetSafeNormal2D(), Right(-Forward.Y, Forward.X, 0.);
     const float U = float(FVector::DotProduct(V.Road.Velocity, Forward)), Aside = float(FVector::DotProduct(V.Road.Velocity, Right));
     // While he gets in or out the front wheels stay as they were left. Then they go round to where he holds them, and do not jump there.
-    if (!V.IsBoarding()) S->Steer = FMath::FInterpConstantTo(S->Steer, V.Road.SteerAngle, Dt, 3.f);
+    // When nobody holds them it is the road that turns them straight, as fast as the car rolls.
+    const bool bAlone = PalmRide::GLeft != 0 && !V.Driver && V.Route.IsEmpty() && !V.bPatrolUnit && !V.bResponding;
+    if (!V.IsBoarding()) S->Steer = FMath::FInterpConstantTo(S->Steer, V.Road.SteerAngle, Dt, bAlone ? FMath::Min(3.f, FMath::Abs(U) / 400.f) : 3.f);
     float SinSteer, CosSteer;
     FMath::SinCos(&SinSteer, &CosSteer, V.Road.SteerAngle);
     for (int32 I = 0; I < 4; ++I)

@@ -4,7 +4,7 @@
 #include "PalmFrontShapes.h"
 
 // A court laid out by the ways on which people cross it anyway: slabs of shell stone, light where they walk and dark in the squares between, and in some of the squares beds with a wall
-// to sit on, shrubs and palms. Only arithmetic, for the background. Everything is in cm and in the world, but for the shapes, which are reckoned from Middle.
+// to sit on, shrubs and palms, in others lamps. Only arithmetic, for the background. Everything is in cm and in the world, but for the shapes, which are reckoned from Middle.
 namespace PalmCourtPlan
 {
 constexpr double Step = 100.;               // of the net at whose knots the ground was felt
@@ -30,6 +30,7 @@ struct FLaid
     FPalmModel Cards;                       // what shines on the ground round the beds by night
     TArray<FPart> Parts;
     TArray<PalmFrontShapes::FGreen> Greens; // in the world
+    TArray<FVector> Lamps;                  // the globes on their posts, in the world
     int32 Squares = 0, Beds = 0;
 };
 

@@ -250,6 +250,9 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
         const double At = X + Half;
         X = At + Half + Dice.FRandRange(14.f, 46.f);
         ++Hung;
+        // Half of its width, and from and up to where above the ground it hangs; 0 is up to the top. A thin line hides nothing.
+        constexpr double Hides[Items][3] = {{7.5, 0., 0.}, {36., 118., 0.}, {21., 0., 0.}, {8., 134., 162.}, {25., 108., 149.}, {18., 158., 194.}, {13., 138., 170.}, {35., 200., 0.}, {0., 0., 0.}, {22., 118., 190.}};
+        if (const double* const Its = Hides[Item]; Its[0] > 0.) Made.Screwed.Emplace(FVector(O, -At - Its[0], Low + Its[1]), FVector(O + 16., -At + Its[0], Its[2] > 0. ? Low + Its[2] : Top));
         switch (Item)
         {
         case Pipe:
@@ -308,7 +311,11 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
     const double Middle = (Bare.A + Bare.B) * .5;
     if (Bare.B - Bare.A > 74. && Dice.FRand() < .5f)
     {
-        if (!bStreet || Dice.FRand() < .45f || O + 50. + Elbows > Path) Is.Case(Middle, Low + 44., O, O + 2., 22., 12., EPalmPlate::Vent, EPalmInk::Steel);
+        if (!bStreet || Dice.FRand() < .45f || O + 50. + Elbows > Path)
+        {
+            Is.Case(Middle, Low + 44., O, O + 2., 22., 12., EPalmPlate::Vent, EPalmInk::Steel);
+            Made.Screwed.Emplace(FVector(O, -Middle - 23., Low + 31.), FVector(O + 4., -Middle + 23., Low + 57.));
+        }
         else
         {
             const FVector Foot(Middle, Low, O + 27.);

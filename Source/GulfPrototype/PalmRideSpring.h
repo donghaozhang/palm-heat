@@ -16,6 +16,8 @@ struct FPalmRideTune
     float Props = 0.f;                                          // the light side comes up by so much more than the heavy side goes down, 0 = as far
     float Kick = 0.f;                                           // cm/s that a corner is thrown up with by a kerb taken at forty
     float Droop = 18.f;                                         // so far a wheel hangs down out of its arch, cm: any further and it would look as if it had come off, so it leaves the road with the car
+    float Nose = 0.f, Tail = 0.f;                               // cm from the middle between the axles to either end of the car
+    float Clears = 0.f;                                         // how high both ends are over the road while it stands, cm; 0 = nobody knows, and nothing keeps them out of it
 
     enum class EBuild : uint8 { Plain, Sports, Police, Heavy };
     static FPalmRideTune Of(EBuild Build, float MassKg, float Height, float TyreRadius, float FrontX, float RearX, float TrackHalf);
@@ -39,6 +41,7 @@ struct FPalmRideBody
     float GroundZ = 0.f, GroundNod = 0.f, GroundLean = 0.f;     // the plane the wheels stand on
     float AimZ = 0.f, AimNod = 0.f, AimLean = 0.f;              // where it would hang if nothing changed any more
     bool bStands = false;                                       // the wheels are held, and nothing but its own springs moves the nose
+    float Shock = 0.f;                                          // 1 = it has just run into something. For two seconds after that it rings
 
     void Rest(const FPalmRideTune& Tune, const FPalmRideGround& Ground);
 

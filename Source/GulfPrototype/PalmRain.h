@@ -35,6 +35,7 @@ private:
     UStaticMesh* Make(TFunctionRef<void(TFunctionRef<void(const FVector&, const FVector&, const FVector&)>)> Fill);
     UStaticMeshComponent* Place(UStaticMesh* Mesh, const FLinearColor& Tint);
     void Shape(bool bThin);
+    void Vanish();
     FVector Stand(int32 Layer, const FVector& Camera, bool bFollow);
     void LookUp(UWorld& World, const FVector& Camera, const AActor* His, bool bAll);
     void MoveSplashes(UWorld& World, const FVector& Camera, const FVector& Ahead, const AActor* His, float Glow, float DeltaTime);

@@ -263,6 +263,8 @@ void FPalmRide::Fit(const APalmVehicle& V, FPalmRideState& S)
     const float Track = .25f * float(FMath::Abs(W[0].Rest.Y) + FMath::Abs(W[1].Rest.Y) + FMath::Abs(W[2].Rest.Y) + FMath::Abs(W[3].Rest.Y));
     S.bHeft = PalmRide::GHeft != 0;
     S.Tune = (S.bHeft ? &FPalmRideTune::Hefty : &FPalmRideTune::Of)(S.Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
+    // What sticks out far ahead of the front axle goes down with it: the bumper of a bus would scrape along the road.
+    if (S.bHeft) S.Tune.Dive = FMath::Min(S.Tune.Dive, 780.f / FMath::Max(100.f, .5f * float(V.Dimensions.X) - Front));
     S.Thrown = S.Falls = 0.f;
 }
 

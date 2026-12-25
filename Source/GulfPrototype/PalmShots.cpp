@@ -570,7 +570,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         const ACharacter* const Person = bHit ? Cast<ACharacter>(Hit.GetActor()) : nullptr;
         const bool bClose = (bHit && (!Person || Drawn(*Person, At, Him.At))) || (Him.Greens && Him.Greens->Touch(At, Out));
         Close = bClose ? Close | (1u << Point) : Close & ~(1u << Point);
-        const bool bCrowded = FMath::CountBits(uint64(Close)) >= 4;
+        const bool bCrowded = FMath::CountBits(uint32(Close)) >= 4;
         if (bCrowded) Before += Step;
         Crowd = bCrowded ? Crowd + Step : 0.;
         if (Crowd > .25 && !Over && Its.Kind != EKind::Trail) Over = TEXT("near");

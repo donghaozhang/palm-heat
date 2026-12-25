@@ -5,10 +5,10 @@
 /** What the springs of a car are like. It follows from what the car weighs, how high and how wide it stands and what it was built for. */
 struct FPalmRideTune
 {
-    float BounceHz = 1.45f, NodHz = 1.5f, LeanHz = 1.6f;        // how fast the body swings: up and down, nose and tail, left and right
-    float Damping = .3f;                                        // 1 = it comes back once and stays, 0 = it never comes to rest
-    float Dive = 3.f, Squat = 4.3f, Lean = 5.4f;                // degrees for one g: on the brake, pulling away, in a bend
-    float Travel = 9.f;                                         // cm a wheel goes up into its arch before the rubber stops it
+    float BounceHz = 1.4f, NodHz = 1.45f, LeanHz = 1.6f;        // how fast the body swings: up and down, nose and tail, left and right
+    float Damping = .26f;                                       // 1 = it comes back once and stays, 0 = it never comes to rest
+    float Dive = 3.6f, Squat = 5.2f, Lean = 5.8f;               // degrees for one g: on the brake, pulling away, in a bend
+    float Travel = 11.f;                                        // cm a wheel goes up into its arch before the rubber stops it
     float Middle = 0.f, HalfBase = 130.f, HalfTrack = 75.f;     // cm: the middle between the axles, and from there to the wheels
 
     enum class EBuild : uint8 { Plain, Sports, Police, Heavy };
@@ -48,24 +48,26 @@ struct FPalmRideWheel
     static constexpr int32 Most = 24;   // enough for the wheel of a bus, from where its tread touches a kerb ahead to where it lets go of it behind
 
     float Lift = 0.f;                   // the height it rests at: the ground under it, or the edge its tread leans on
+    float Level = 0.f;                  // how high the ground is it came from; this goes along with a slope, but not with a kerb
     float Turn = 0.f, Rate = 0.f;       // degrees, and degrees a second
 
-    void Forget() { Num = Last = 0; Edge = 0.f; bKnown = false; }
+    void Forget() { Num = Last = 0; bMet = bKnown = false; }
 
     /** The ground is this high there. */
     void See(const FVector2D& Place, float Z);
 
-    /** Hub: where it is now, straight over ground as high as Under. Forward: the way it rolls. Returns how high the edge is that it meets in this moment, or 0. */
-    float Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under);
+    /** Hub: where it is now, straight over ground as high as Under and as steep as Steep (.1 = one in ten). Forward: the way it rolls.
+        Once for every kerb, in the moment it has climbed or dropped 5 cm of it, it returns how far it is off the level; otherwise 0. */
+    float Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under, float Steep = 0.f);
 
     /** How far ahead a tyre first touches an edge as high as a kerb. */
     static float Reach(float Radius) { return FMath::Sqrt(Kerb * (2.f * Radius - Kerb)); }
     static constexpr float Kerb = 19.f, Climbs = 26.f;
 
 private:
-    FVector2D At[Most];
+    FVector2D At[Most], Was = FVector2D::ZeroVector;        // Was: the hub one step ago
     float Height[Most] = {};
-    float Edge = 0.f, Was = 0.f;        // one step ago: the edge it leaned on, the ground straight under it
+    float Slope = 0.f;                  // one step ago
     int32 Num = 0, Last = 0;
-    bool bKnown = false;
+    bool bMet = false, bKnown = false;
 };

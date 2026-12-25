@@ -67,8 +67,8 @@ public:
     void Bars(TConstArrayView<FVector2D> Path, double Step, double U0, double U1, double Half, int32 Ink, double Inset = 0.);
     /** Turned on a lathe: how wide and how high. */
     void Lathe(const FVector& Foot, TConstArrayView<FVector2D> Outline, int32 Sides, int32 Ink);
-    /** A frame round an opening in the wall: as wide as Bar and as far out as Deep, edges cut by Soft. Its middle and halves. */
-    void Frame(double R, double U, double HalfWide, double HalfHigh, double Bar, double Deep, int32 Ink, double Soft = 1.5);
+    /** A frame round an opening in the wall: as wide as Bar and as far out as Deep, edges cut by Soft. Its middle and halves. Foot: where that wall is. */
+    void Frame(double R, double U, double HalfWide, double HalfHigh, double Bar, double Deep, int32 Ink, double Soft = 1.5, double Foot = 0.);
     /** A shape cut out of a board: its outline as one sees it, with the clock, right and up. */
     void Board(TConstArrayView<FVector2D> Outline, double O0, double O1, int32 Ink, int32 InkSide, bool bBack = false);
     void Solid(double R0, double R1, double U0, double U1, double O0, double O1);

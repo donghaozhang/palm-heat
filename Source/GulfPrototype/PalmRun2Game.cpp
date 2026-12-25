@@ -196,12 +196,14 @@ struct FRun2Game2State
     float Met = 0.f;                // cm/s he had
     float Keep = 0.f, Stay = 0.f, StayYaw = 0.f, PushT = 0.f;
     int32 KeepSide = 1;
+    bool bLow = false;              // lower than his chest: both hands go on top of it
     bool bFresh = false;            // he stood already when he began to push
 };
 FRun2Game2State GRun2Game2S;
 
 constexpr float GaitMeetFrom = 100.f;       // cm/s: from here on he meets what is in his way, in a stroll as well
 constexpr float GaitOneHand = 230.f;        // slower than this one hand is enough for a wall, and none goes up for a person
+constexpr float GaitLowTo = 126.f, GaitLowFrom = 66.f, GaitLowOut = 24.f, GaitLowBall = 5.f;      // cm over the ground, aside, and how thin a rail may be
 constexpr float GaitPushes = .28f;          // seconds with the keys held and no way made: something is there, seen or not
 
 bool Run2Game2Sweep(const AGulfCharacter& Hero, const FVector& Dir, float Length, float Lift, FHitResult& Hit)
@@ -255,6 +257,27 @@ void Run2Game2Palms(const AGulfCharacter& Hero, FRun2Game2State& M, const FRun2G
             M.PalmLocal[Side] = Body->GetActorTransform().InverseTransformPosition(M.Palm[Side]);
         }
         return;
+    }
+    M.bLow = false;
+    if (PalmGait::Blocked())
+    {
+        for (int32 Side = 0; Side < 2; ++Side)
+            for (int32 I = 0; I < 3 && !M.bPalm[Side]; ++I)
+            {
+                const FVector Over = Feet + FVector(0., 0., GaitLowTo) + Right * double(Side == 0 ? -GaitLowOut : GaitLowOut) + Fwd * double(Distance + R + 2.f + 10.f * I);
+                FHitResult H;
+                if (!World->SweepSingleByChannel(H, Over, Over - FVector(0., 0., GaitLowTo - GaitLowFrom), FQuat::Identity, Channel, FCollisionShape::MakeSphere(GaitLowBall), Params, Response)) continue;
+                if (H.bStartPenetrating) break;        // it is higher than that
+                if (H.ImpactNormal.Z < .5) continue;
+                M.Palm[Side] = H.ImpactPoint; M.PalmN[Side] = FVector::UpVector; M.bPalm[Side] = true;
+            }
+        M.bLow = M.bPalm[0] && M.bPalm[1] && FMath::Abs(M.Palm[0].Z - M.Palm[1].Z) < 20.;
+        if (M.bLow)
+        {
+            for (int32 Side = 0; Side < 2 && M.Thing.IsValid(); ++Side) M.PalmLocal[Side] = M.Thing->GetActorTransform().InverseTransformPosition(M.Palm[Side]);
+            return;
+        }
+        M.bPalm[0] = M.bPalm[1] = false;
     }
     for (int32 Side = 0; Side < 2; ++Side)
     {
@@ -470,7 +493,15 @@ void Run2Game2Tick(AGulfCharacter& Hero, UCharacterMovementComponent& Move, int3
             }
             // Something holds him that no line finds.
             M.PushT = bPushes && Went < 25.f && Anim->LeadRole.IsNone() && FVector::DotProduct(Ask, Hero.GetActorForwardVector()) > V.MeetIdleFace ? M.PushT + Dt : 0.f;
-            if (M.PushT > GaitPushes) bAt = true;
+            if (M.PushT > GaitPushes)
+            {
+                if (!bAt && !M.bStill && M.MeetT < 0.f)
+                {
+                    M.Normal = -Ask; M.Thing = nullptr; M.Kind = 1;
+                    Run2Game2Palms(Hero, M, V, 0.f);
+                }
+                bAt = true;
+            }
         }
         else M.PushT = 0.f;
         if (bAt && !M.bStill) M.bFresh = bPushes && FMath::Max(Had, Speed) < 60.f;
@@ -850,6 +881,7 @@ FPalmRun2GameIn PalmRun2Game::In(const ACharacter* Owner)
             Out.WalkerLean = -M.WalkerSide * V.WalkerLean; Out.WalkerAside = -M.WalkerSide * V.WalkerAside;
         }
         Out.MeetKeep = M.Keep; Out.MeetKeepSide = M.KeepSide; Out.MeetStay = M.Stay;
+        Out.MeetKeepLow = M.bLow && Slot <= 0 ? 1.f : 0.f;
         if (const float S = M.Scale; S < 1.f)
         {
             Out.MeetChest *= S; Out.MeetRock *= S; Out.MeetDip *= S; Out.MeetBack *= S; Out.MeetNod *= S; Out.WalkerLean *= S; Out.WalkerAside *= S;

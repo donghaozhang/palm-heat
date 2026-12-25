@@ -25,7 +25,7 @@ TAutoConsoleVariable<int32> CVarSquadTorchNear(TEXT("palm.Squad.Torch.Near"), 1,
 
 constexpr int32 MostTorches = 4;
 constexpr double SeenFrom = 7000., Throws = 1700.;
-constexpr float TorchCandela = 260.f, TorchLux = 12.f, TorchInner = 6.f, TorchOuter = 18.f;      // Lux: so bright at the most on whatever it falls on
+constexpr float TorchCandela = 260.f, TorchLux = 9.f, TorchInner = 6.f, TorchOuter = 18.f;      // Lux: so bright at the most on whatever it falls on
 
 struct FTorch
 {
@@ -83,7 +83,7 @@ bool Prepare(UWorld& World)
         Light->SetVolumetricScatteringIntensity(0.f);
         Light->SetIndirectLightingIntensity(0.f);
         Light->SetAffectTranslucentLighting(false);
-        Light->SetSpecularScale(.4f);
+        Light->SetSpecularScale(.08f);
         Light->SetVisibility(false);
         Light->SetupAttachment(Root);
         Light->RegisterComponent();

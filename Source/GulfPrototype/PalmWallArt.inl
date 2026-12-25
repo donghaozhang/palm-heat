@@ -859,7 +859,7 @@ void Age(FPalmPicture& On, const FIntRect& Cell, uint32 Seed, float Much, float 
         if (Left <= 0.f) { Is.A = 0; continue; }
         float C[3] = {Is.R / 255.f, Is.G / 255.f, Is.B / 255.f};
         const float Paper[3] = {.91f, .875f, .775f}, Grey = .3f * C[0] + .59f * C[1] + .11f * C[2];
-        const float Sun = Much * (.16f + .34f * FPalmBrush::Clouds(U * 2.3f, D * 2.1f, Seed + 1u));
+        const float Sun = Much * (.08f + .27f * FPalmBrush::Clouds(U * 2.3f, D * 2.1f, Seed + 1u));
         // The ridges catch the light from above, and lose their ink first.
         const float Bump = Crumple(X, D, Seed), Slope = Crumple(X + Step, D + Step * 1.6f, Seed) - Bump;
         float Light = 1.f - FMath::Clamp(Slope * 5.5f, -.16f, .16f), White = FMath::Clamp((Bump - .84f) * 2.2f, 0.f, .3f) * Much;
@@ -940,28 +940,44 @@ void PaintPatch(FPalmPicture& On, const FIntRect& Cell, int32 I)
 {
     const float A = float(Cell.Width()) / Cell.Height();
     const uint32 Seed = 400u + I * 9u;
+    // How far a point is outside, in heights of the cell.
+    const auto Outside = [=](float X, float D)
+    {
+        const float N = FPalmBrush::Clouds(X * 3.2f, D * 3.2f, Seed), Mid = FPalmBrush::Clouds(X * 11.f, D * 11.f, Seed + 7u), Fine = FPalmBrush::Noise(X * 70.f, D * 70.f, Seed + 1u);
+        const float Bx = FMath::Abs(X - A * .5f) - A * .5f + .3f, By = FMath::Abs(D - .5f) - .5f + .3f;
+        const float Box = FMath::Sqrt(FMath::Square(FMath::Max(Bx, 0.f)) + FMath::Square(FMath::Max(By, 0.f))) + FMath::Min(FMath::Max(Bx, By), 0.f);
+        return Box - .2f + (N - .5f) * .62f + (Mid - .5f) * .16f + (Fine - .5f) * .012f;
+    };
     Each(On, Cell, [&](float U, float D)
         {
-            const float X = U * A, N = FPalmBrush::Clouds(X * 5.f, D * 5.f, Seed), Fine = FPalmBrush::Noise(X * 120.f, D * 120.f, Seed + 1u);
-            const float Bx = FMath::Abs(X - A * .5f) - A * .5f + .16f, By = FMath::Abs(D - .5f) - .5f + .16f;
-            const float Box = FMath::Sqrt(FMath::Square(FMath::Max(Bx, 0.f)) + FMath::Square(FMath::Max(By, 0.f))) + FMath::Min(FMath::Max(Bx, By), 0.f);
-            const float Out = Box - .13f + (N - .5f) * (I == 3 ? .04f : .3f) + (Fine - .5f) * (I == 3 ? .02f : .012f);
-            if (Out > .012f) return FLinearColor(.5f, .47f, .42f, 0.f);
-            const float In = FMath::Clamp((.012f - Out) / .012f, 0.f, 1.f), Rim = FMath::Exp(-FMath::Abs(Out + .012f) * 70.f);
+            const float X = U * A, Out = Outside(X, D), Edge = FMath::Min(FMath::Min(X, A - X), FMath::Min(D, 1.f - D));
+            const float N = FPalmBrush::Clouds(X * 5.f, D * 5.f, Seed + 3u), Fine = FPalmBrush::Noise(X * 120.f, D * 120.f, Seed + 1u), Free = FMath::Clamp(Edge * 40.f, 0.f, 1.f);
             if (I == 2)
             {
-                // The plaster has come off down to the bricks.
-                const float Row = D * 7.f, Of = FMath::Frac(Row), Bond = FMath::Frac(X * 2.7f + (FMath::FloorToInt32(Row) & 1) * .5f), Which = FPalmBrush::Noise(FMath::FloorToInt32(X * 2.7f + (FMath::FloorToInt32(Row) & 1) * .5f) + .5f, FMath::FloorToInt32(Row) + .5f, Seed + 4u);
-                const bool bJoint = Of < .13f || Bond < .045f;
-                FLinearColor C = bJoint ? PalmRgb(0x8d8576) : FMath::Lerp(PalmRgb(0x7c3d2c), PalmRgb(0xa8624a), Which);
-                const float K = (.78f + .36f * N) * (.93f + .14f * Fine) * (1.f - .35f * FMath::Exp(-FMath::Max(0.f, -Out) * 26.f));
-                C = FLinearColor(C.R * K, C.G * K, C.B * K, In);
-                return FMath::Lerp(C, FLinearColor(.86f, .83f, .77f, In), Rim * .75f);
+                // The paint is gone first, then the plaster, down to the blocks; the light comes from above on the left.
+                if (Out > .05f) return FLinearColor(.5f, .47f, .42f, 0.f);
+                const float Up = Outside(X - .012f, D - .016f), Bare = FMath::Clamp((.05f - Out) * 90.f, 0.f, 1.f), Wall = FMath::Clamp((-.012f - Out + (N - .5f) * .05f) * 90.f, 0.f, 1.f);
+                const float Row = D * 9.f, Of = FMath::Frac(Row), Along = X * 3.1f + (FMath::FloorToInt32(Row) & 1) * .5f, Bond = FMath::Frac(Along), Which = FPalmBrush::Noise(FMath::FloorToInt32(Along) + .5f, FMath::FloorToInt32(Row) + .5f, Seed + 4u);
+                const bool bJoint = Of < .13f || Bond < .05f;
+                const float Chip = FPalmBrush::Clouds(X * 26.f, D * 26.f, Seed + 5u);
+                FLinearColor C = bJoint ? PalmRgb(0x857d70) : FMath::Lerp(PalmRgb(0x7a4737), PalmRgb(0xab7459), Which);
+                const float K = (.72f + .5f * Chip) * (.92f + .16f * Fine) * (bJoint ? .86f : 1.f);
+                const float Low = (.86f + .2f * N) * (.95f + .1f * Fine);
+                FLinearColor Is = FMath::Lerp(FLinearColor(.66f * Low, .625f * Low, .565f * Low), FLinearColor(C.R * K, C.G * K, C.B * K), Wall);
+                // What stands over the hole throws a shadow into it, and the lower lip shines.
+                const float Dark = Wall * FMath::Clamp((Up + .012f) * 60.f, 0.f, 1.f) * .62f, Lip = (1.f - Wall) * Bare * FMath::Clamp((-.02f - Up) * 60.f, 0.f, 1.f) * .4f;
+                Is = FMath::Lerp(FMath::Lerp(Is, FLinearColor(.09f, .075f, .07f), Dark), FLinearColor(.95f, .92f, .86f), Lip);
+                Is.A = Bare * Free;
+                return Is;
             }
-            const float Trowel = FPalmBrush::Noise(X * 4.f + D * 3.f, D * 26.f - X * 9.f, Seed + 2u);
-            FLinearColor C = I == 0 ? PalmRgb(0xa7a298) : I == 1 ? PalmRgb(0xbdb09a) : PalmRgb(0xd3c4a6);
-            const float K = (I == 3 ? .97f + .05f * N : .84f + .3f * N) * (I == 3 ? .985f + .03f * FPalmBrush::Noise(X * 60.f, D * 2.f, Seed + 3u) : .93f + .13f * Trowel) * (.97f + .06f * Fine) * (1.f - .16f * Rim * (I == 3 ? .2f : 1.f));
-            return FLinearColor(C.R * K, C.G * K, C.B * K, In * (I == 3 ? .93f : .97f));
+            // Put on with a trowel, in sweeps, and pulled out thin at its ends.
+            const float Turn = I == 0 ? .5f : I == 1 ? -.35f : .15f, Sx = X * FMath::Cos(Turn) + D * FMath::Sin(Turn), Sy = D * FMath::Cos(Turn) - X * FMath::Sin(Turn);
+            const float Sweep = FPalmBrush::Noise(Sx * 2.2f, Sy * 15.f, Seed + 2u), Fibre = FPalmBrush::Noise(Sx * 5.f, Sy * 80.f, Seed + 6u);
+            const float Thick = FMath::Clamp((.05f - Out) / (.05f + .13f * Sweep), 0.f, 1.f), Pit = 1.f - .3f * FMath::Clamp((FPalmBrush::Noise(X * 58.f, D * 58.f, Seed + 8u) - .86f) * 9.f, 0.f, 1.f);
+            if (Thick <= 0.f) return FLinearColor(.6f, .57f, .52f, 0.f);
+            const FLinearColor C = I == 0 ? PalmRgb(0x9c968a) : I == 1 ? PalmRgb(0xb7ab98) : PalmRgb(0xa9a59d);
+            const float K = (.82f + .22f * N + .2f * (Sweep - .4f)) * (.95f + .1f * Fibre) * (.96f + .08f * Fine) * Pit;
+            return FLinearColor(C.R * K, C.G * K, C.B * K, FMath::Clamp(Thick * 1.5f * (.6f + .7f * Fibre), 0.f, .96f) * Free);
         });
 }
 
@@ -1036,7 +1052,7 @@ void PaintRest(FPalmPicture& On, EPalmWall Kind)
             const float N = FPalmBrush::Clouds(U * 5.f, D * 3.f, 810u + uint32(Kind)), Fine = FPalmBrush::Noise(U * 190.f, D * 110.f, 820u);
             switch (Kind)
             {
-            case EPalmWall::Bleach: return FLinearColor(.93f, .9f, .8f, .24f + .3f * N);
+            case EPalmWall::Bleach: return FLinearColor(.86f, .79f, .64f, .03f + .2f * N * N);
             case EPalmWall::Grime: return FLinearColor(.16f, .135f, .1f, FMath::Clamp((N - .3f) * .85f, 0.f, .5f) * (.8f + .4f * Fine));
             case EPalmWall::Blank: { const float K = .86f + .16f * N + .05f * Fine; return FLinearColor(.86f * K, .82f * K, .72f * K, 1.f); }
             case EPalmWall::Shade: return FLinearColor(.05f, .045f, .05f, .62f * FMath::Square(1.f - D));
@@ -1053,6 +1069,242 @@ FColor Leaning(float Dx, float Dy, float Smooth)
     const float Long = FMath::Sqrt(Dx * Dx + Dy * Dy + 1.f);
     return FColor(uint8(FMath::Clamp(127.5f - 127.f * Dx / Long, 0.f, 255.f)), uint8(FMath::Clamp(127.5f - 127.f * Dy / Long, 0.f, 255.f)), 255, uint8(FMath::Clamp(Smooth, 0.f, 1.f) * 255.f));
 }
+// ---- a wall that has been painted again and again
+
+/** As FPalmBrush::Noise, but after so many steps to the side it begins anew. */
+float Ring(float X, float Y, int32 Steps, uint32 Seed)
+{
+    const int32 Ix = FMath::FloorToInt32(X), Iy = FMath::FloorToInt32(Y);
+    const auto At = [Seed, Steps](int32 Px, int32 Py)
+    {
+        uint32 N = uint32((Px % Steps + Steps) % Steps) * 374761393u + uint32(Py) * 668265263u + Seed * 2246822519u;
+        N = (N ^ (N >> 13)) * 1274126177u;
+        return float((N ^ (N >> 16)) & 0xffffu) / 65535.f;
+    };
+    const float Fx = X - Ix, Fy = Y - Iy, Sx = Fx * Fx * (3.f - 2.f * Fx), Sy = Fy * Fy * (3.f - 2.f * Fy);
+    return FMath::Lerp(FMath::Lerp(At(Ix, Iy), At(Ix + 1, Iy), Sx), FMath::Lerp(At(Ix, Iy + 1), At(Ix + 1, Iy + 1), Sx), Sy);
+}
+float Rings(float X, float Y, int32 Steps, uint32 Seed) { return Ring(X, Y, Steps, Seed) * .55f + Ring(X * 2.f, Y * 2.f, Steps * 2, Seed + 7u) * .3f + Ring(X * 4.f, Y * 4.f, Steps * 4, Seed + 13u) * .15f; }
+
+void Over(FLinearColor& Is, const FLinearColor& Ink, float A)
+{
+    const float All = A + Is.A * (1.f - A);
+    if (A <= 0.f || All <= 0.f) return;
+    const float K = A / All;
+    Is = FLinearColor(FMath::Lerp(Is.R, Ink.R, K), FMath::Lerp(Is.G, Ink.G, K), FMath::Lerp(Is.B, Ink.B, K), All);
+}
+
+/** What the wall was painted with last, what shows where that has come off, and what under that. Body 0: nobody has painted it, only time has been there. */
+struct FCoat { uint32 Ink, Under, Deep; float Body, Peel, Block; };
+const FCoat CoatOf[] = {
+    {0, 0xa3b8ad, 0x938a7e, 0.f, .1f, .5f},
+    {0x82aea4, 0xddd2b9, 0x9a9186, .93f, .5f, .3f},     // sea green
+    {0xc98d78, 0xb5c4b6, 0x9a9186, .93f, .42f, .3f},    // salmon
+    {0xaaaba6, 0xcdb988, 0x8f877c, .9f, .2f, 1.f},      // the grey of those who paint over
+    {0, 0xc69a86, 0x8f877c, 0.f, .3f, .9f},
+    {0x8ba6b3, 0xddd5c2, 0x9a9186, .93f, .44f, .4f},    // sky
+    {0xd0b06e, 0xa9beb1, 0x968d81, .92f, .36f, .3f},    // butter
+    {0xb98391, 0xdcd1ba, 0x9a9186, .92f, .5f, .4f}};    // pink
+
+/** Eight metres of wall, two and a half high; its ends meet. Part of Parts, side by side. */
+void PaintCoat(FPalmPicture& On, const FIntRect& Cell, int32 I, int32 Part, int32 Parts)
+{
+    constexpr float Long = 800.f, High = 250.f;
+    constexpr int32 Rim = 2;
+    const FCoat& Its = CoatOf[I];
+    const uint32 Seed = 700u + I * 31u;
+    const int32 W = Cell.Width(), H = Cell.Height(), X0 = W * Part / Parts, X1 = W * (Part + 1) / Parts, Wide = X1 - X0 + Rim;
+    const float Px = Long / W, Py = High / H;
+    // How far the paint is gone: above 0 it is.
+    TArray<float> Gone;
+    Gone.SetNumUninitialized(Wide * (H + Rim));
+    for (int32 Y = -Rim; Y < H; ++Y) for (int32 X = X0 - Rim; X < X1; ++X)
+    {
+        const float Xc = (X + .5f) * Px, Yc = (Y + .5f) * Py, Up = High - Yc, Joint = FMath::Abs(FMath::Frac(Xc / 400.f + .5f) - .5f) * 400.f;
+        const float Dx = (Rings(Xc / 25.f, Yc / 25.f, 32, Seed + 1u) - .5f) * 26.f, Dy = (Rings(Xc / 25.f, Yc / 25.f, 32, Seed + 2u) - .5f) * 26.f;
+        const float F = Rings((Xc + Dx) / 50.f, (Yc + Dy) / 50.f, 16, Seed + 3u) * .62f + Rings((Xc + Dx) / 12.5f, (Yc + Dy) / 12.5f, 64, Seed + 4u) * .38f;
+        const float Where = Ring(Xc / 100.f, Yc / 80.f, 8, Seed + 5u);
+        Gone[(Y + Rim) * Wide + X - X0 + Rim] = F + (Where - .5f) * .24f + .11f * FMath::Exp(-Up / 24.f) + .05f * FMath::Exp(-Yc / 10.f) + .05f * FMath::Exp(-Joint / 9.f) - (.76f - Its.Peel * .1f);
+    }
+    // Where carts, bicycles and bumpers have been along.
+    struct FScrape { float X, Y, Dx, Dy, Pen; bool bDark; };
+    TArray<FScrape> Scrapes;
+    const FRandomStream Rng(int32(Seed * 131u));
+    for (int32 K = 0; K < 18; ++K)
+    {
+        const float Far = Rng.FRandRange(10.f, 74.f), Lean = Rng.FRandRange(-.12f, .12f);
+        Scrapes.Add({Rng.FRandRange(8.f, Long - 84.f), High - Rng.FRandRange(26.f, 104.f), Far, Far * Lean, Rng.FRandRange(.25f, 1.1f), Rng.FRand() < .5f});
+    }
+    const FLinearColor Ink = PalmRgb(Its.Ink), Under = PalmRgb(Its.Under), Deep = PalmRgb(Its.Deep);
+    for (int32 Y = 0; Y < H; ++Y) for (int32 X = X0; X < X1; ++X)
+    {
+        const float Xc = (X + .5f) * Px, Yc = (Y + .5f) * Py, Up = High - Yc;
+        const int32 At = (Y + Rim) * Wide + X - X0 + Rim;
+        const float Here = Gone[At], Before = Gone[At - Rim * Wide - Rim], In = FMath::Clamp(Here * 120.f + .5f, 0.f, 1.f), InBefore = FMath::Clamp(Before * 120.f + .5f, 0.f, 1.f);
+        const float Slow = Rings(Xc / 100.f, Yc / 62.5f, 8, Seed + 8u), Mid = Rings(Xc / 20.f, Yc / 20.f, 40, Seed + 9u), Fine = Ring(Xc / 2.5f, Yc / 2.5f, 320, Seed + 10u), Grain = FPalmBrush::Noise(X * .93f, Y * .93f, Seed + 11u);
+        const float Rough = .05f * (Fine - .5f) + .09f * (Grain - .5f);
+        const auto Times = [](const FLinearColor& C, float K) { return FLinearColor(C.R * K, C.G * K, C.B * K, 1.f); };
+        FLinearColor Is(.34f, .29f, .22f, 0.f);
+        if (Its.Body > 0.f)
+        {
+            // The sun has been at it, and the roller left its laps.
+            const float Pale = FMath::Clamp((Slow * .5f + Mid * .28f + Ring(Xc / 5.f, Yc / 12.5f, 160, Seed + 15u) * .22f - .43f) * 1.7f, 0.f, .36f), Lap = FMath::Abs(FMath::Frac(Xc / 25.f + .06f * Mid) - .5f) > .455f ? .022f : 0.f;
+            Is = Times(FMath::Lerp(Ink, FLinearColor(.93f, .89f, .8f), Pale), 1.f + .1f * (Mid - .5f) - Lap + Rough);
+            Is.A = Its.Body;
+        }
+        else
+        {
+            // It came down the wall, and dried in long tongues.
+            const float Tongue = Rings(Xc / 20.f, Yc / 125.f, 40, Seed + 15u);
+            Over(Is, FLinearColor(.33f, .275f, .21f), .3f * FMath::Clamp((Slow * .45f + Tongue * .55f - .5f) * 5.f, 0.f, 1.f) * (.35f + 1.1f * Mid));
+            Over(Is, FLinearColor(.97f, .94f, .87f), .26f * FMath::Clamp((.47f - Slow * .6f - Mid * .4f) * 5.f, 0.f, 1.f));
+            Over(Is, FLinearColor(.2f, .17f, .14f), FMath::Clamp(.07f - Rough, 0.f, .14f));
+        }
+        // The blocks it is built of come through the plaster.
+        const int32 Row = FMath::FloorToInt32(Yc / 20.f);
+        const float Ly = FMath::Abs(FMath::Frac(Yc / 20.f + .5f) - .5f) * 20.f, Lx = FMath::Abs(FMath::Frac(Xc / 40.f + (Row & 1) * .5f + .5f) - .5f) * 40.f;
+        const float Line = FMath::Max(FMath::Exp(-Ly * Ly * .9f), FMath::Exp(-Lx * Lx * .9f)), Thin = FMath::Clamp((Rings(Xc / 80.f, Yc / 50.f, 10, Seed + 12u) - .4f) * 4.f, 0.f, 1.f);
+        Over(Is, FLinearColor(.2f, .17f, .14f), .3f * Its.Block * Line * Thin * (.45f + .9f * Fine));
+        // Paint that has come off: the older one, and where that is gone, too, the plaster.
+        Over(Is, Times(Under, .97f + .12f * (Mid - .5f) + Rough), In * .97f);
+        Over(Is, Times(Deep, .86f + .3f * (Mid - .5f) + Rough * 2.2f), FMath::Clamp((Here - .03f - .05f * Fine) * 80.f, 0.f, 1.f) * .97f);
+        Over(Is, FLinearColor(.1f, .085f, .08f), .6f * In * (1.f - InBefore));
+        Over(Is, FLinearColor(1.f, .97f, .9f), .42f * (1.f - In) * InBefore);
+        // A groove every four metres, so that it may crack there and nowhere else.
+        const float Side = (FMath::Frac(Xc / 400.f + .5f) - .5f) * 400.f;
+        Over(Is, FLinearColor(.12f, .1f, .09f), .8f * FMath::Exp(-Side * Side * 2.4f));
+        Over(Is, FLinearColor(1.f, .97f, .9f), .3f * FMath::Exp(-FMath::Square(Side - 1.15f) * 6.f));
+        for (const FScrape& S : Scrapes)
+        {
+            if (FMath::Abs(Yc - S.Y) > 10.f || Xc < S.X - 1.f || Xc > S.X + S.Dx + 1.f) continue;
+            const float T = FMath::Clamp((Xc - S.X) / S.Dx, 0.f, 1.f), Off = (Yc - S.Y - S.Dy * T) / (S.Pen * (.4f + 1.2f * T * (1.f - T) * 2.f));
+            Over(Is, S.bDark ? FLinearColor(.13f, .11f, .1f) : FLinearColor(.93f, .9f, .84f), .38f * FMath::Exp(-Off * Off) * FMath::Clamp(Fine * 1.4f - .1f, 0.f, 1.f) * FMath::Min(1.f, 6.f * FMath::Min(T, 1.f - T)));
+        }
+        // Dust below, soot under the cap.
+        Over(Is, FLinearColor(.24f, .185f, .12f), FMath::Clamp(.44f * FMath::Exp(-Up / 15.f) * (.4f + 1.1f * Mid) + .2f * FMath::Exp(-Up / 60.f) * (.3f + 1.2f * Slow), 0.f, .7f));
+        Over(Is, FLinearColor(.13f, .115f, .1f), FMath::Clamp(.42f * FMath::Exp(-Yc / 5.f) * (.3f + 1.2f * Mid) + .16f * FMath::Exp(-Yc / 42.f) * (.2f + 1.4f * Rings(Xc / 12.5f, Yc / 125.f, 64, Seed + 14u)), 0.f, .6f));
+        // How much it covers tells CoatRelief where the paint is gone.
+        Is.A = FMath::Lerp(Its.Body > 0.f ? Its.Body : FMath::Min(Is.A, .84f), .97f, In);
+        const auto Byte = [](float K) { return uint8(FMath::Clamp(K, 0.f, 1.f) * 255.f + .5f); };
+        On.Px[(Cell.Min.Y + Y) * On.Wide + Cell.Min.X + X] = FColor(Byte(Is.R), Byte(Is.G), Byte(Is.B), Byte(Is.A));
+    }
+}
+
+/** Three metres of it, one high. */
+void PaintCrack(FPalmPicture& On, const FIntRect& Cell, int32 I)
+{
+    FPalmBrush B(On, Cell);
+    const float A = B.Across() / B.Down();
+    const FRandomStream Rng(5100 + I * 97);
+    struct FArm { V At; float Way, Long, Pen; int32 Deep; };
+    TArray<FArm> Arms;
+    TArray<TArray<V>> Lines;
+    TArray<float> Pens;
+    if (I == 0)
+    {
+        // From joint to joint of the blocks, as a stair.
+        V At(.06f, .06f);
+        TArray<V> P;
+        P.Add(At);
+        while (At.X < A - .5f && At.Y < .84f)
+        {
+            const float Far = Rng.FRand() < .3f ? .2f : .6f;      // half a block or one and a half: so it goes down where two of them meet
+            for (const V& Step : {V(Far, 0.f), V(0.f, .2f)})
+            {
+                const V To = At + Step;
+                for (int32 K = 1; K <= 4; ++K) P.Add(V(FMath::Lerp(At.X, To.X, K / 4.f) + Rng.FRandRange(-.007f, .007f), FMath::Min(.95f, FMath::Lerp(At.Y, To.Y, K / 4.f) + Rng.FRandRange(-.007f, .007f))));
+                At = To;
+                if (Rng.FRand() < .3f) Arms.Add({At, Rng.FRandRange(-.6f, 2.f), Rng.FRandRange(.1f, .35f), .0055f, 1});
+            }
+        }
+        Lines.Add(P);
+        Pens.Add(.0125f);
+    }
+    else Arms.Add({I == 1 ? V(.08f, .1f) : I == 2 ? V(.08f, .5f) : V(A - .1f, .12f), I == 1 ? .26f : I == 2 ? .02f : 2.86f, I == 2 ? 2.9f : 2.6f, .0105f, 0});
+    for (int32 K = 0; K < Arms.Num() && K < 40; ++K)
+    {
+        const FArm Arm = Arms[K];
+        V At = Arm.At;
+        float Way = Arm.Way;
+        TArray<V> P;
+        P.Add(At);
+        for (float Far = 0.f; Far < Arm.Long; )
+        {
+            const float Step = Rng.FRandRange(.018f, .055f);
+            Way = FMath::Lerp(Way, Arm.Way, .22f) + Rng.FRandRange(-.6f, .6f);
+            At = At + V(FMath::Cos(Way) * Step, FMath::Sin(Way) * Step);
+            if (At.X < .02f || At.X > A - .02f || At.Y < .02f || At.Y > .98f) break;
+            Far += Step;
+            P.Add(At);
+            if (Arm.Deep < 2 && Rng.FRand() < .075f) Arms.Add({At, Way + (Rng.FRand() < .5f ? -1.f : 1.f) * Rng.FRandRange(.6f, 1.4f), Arm.Long * Rng.FRandRange(.08f, .28f), Arm.Pen * .6f, Arm.Deep + 1});
+        }
+        Lines.Add(P);
+        Pens.Add(Arm.Pen);
+    }
+    if (I == 3)
+        // Somebody has been over it with a putty knife.
+        for (int32 K = 0; K + 3 < Lines[0].Num(); K += 3) B.Path(TConstArrayView<V>(Lines[0]).Slice(K, 4), 0.f, 0.f, 1.f, Rng.FRandRange(.035f, .075f), PalmRgb(0xc3bcae, .85f), false);
+    // The lip that catches the light, then the gap.
+    for (int32 Turn = 0; Turn < 2; ++Turn)
+        for (int32 K = 0; K < Lines.Num(); ++K)
+            for (int32 N = 0; N + 1 < Lines[K].Num(); ++N)
+            {
+                const float Pen = Pens[K] * (1.f - .72f * N / Lines[K].Num()) * Rng.FRandRange(.65f, 1.3f), Off = Turn ? 0.f : .006f;
+                if (I == 3 && K == 0 && Turn && N % 7 < 4) continue;
+                B.Line((Lines[K][N].X + Off) / A, Lines[K][N].Y + Off, (Lines[K][N + 1].X + Off) / A, Lines[K][N + 1].Y + Off, Pen, Turn ? PalmRgb(0x1b1714, .82f) : PalmRgb(0xf6efe0, .3f));
+            }
+    // Splinters that have dropped out beside it.
+    for (int32 K = 0; K < 12; ++K)
+    {
+        const TArray<V>& P = Lines[Rng.RandHelper(FMath::Min(3, Lines.Num()))];
+        const V At = P[Rng.RandHelper(P.Num())];
+        V Bit[5];
+        for (int32 N = 0; N < 5; ++N) { const float T = UE_TWO_PI * N / 5.f, R = Rng.FRandRange(.35f, 1.f); Bit[N] = V(FMath::Cos(T) * R, FMath::Sin(T) * R); }
+        const float Size = Rng.FRandRange(.01f, .034f);
+        B.Shape(Bit, At.X / A, At.Y, Size, PalmRgb(0x2b2520, .8f), false);
+        B.Shape(Bit, (At.X + Size * .22f) / A, At.Y + Size * .22f, Size * .9f, PalmRgb(0x968c7e), false);
+    }
+}
+
+/** A name, and whoever had to paint over it did not look for the right colour. Three metres. */
+void PaintBuff(FBill& P, int32 I)
+{
+    const float A = P.A;
+    PaintTag(P, I == 0 ? 0 : I == 1 ? 3 : I == 2 ? 1 : 7);
+    static const uint32 Inks[] = {0xcac4b6, 0xa9a9a4, 0xbba58d, 0xa7b4b8};
+    const uint32 Seed = 900u + I * 23u;
+    const FRandomStream Rng(6100 + I * 71);
+    struct FStroke { float X, Y0, Y1, Tone; };
+    TArray<FStroke> Strokes;
+    constexpr float Roll = .245f;       // as wide as the roller
+    for (int32 Coat = 0; Coat < 2; ++Coat)
+    {
+        const float From = Coat ? A * Rng.FRandRange(.08f, .5f) : .1f, To = Coat ? FMath::Min(A - .1f, From + A * Rng.FRandRange(.3f, .5f)) : A - .1f, Tone = Rng.FRandRange(-.035f, .035f);
+        const float Top = Coat ? Rng.FRandRange(.08f, .3f) : .2f, Low = Coat ? Rng.FRandRange(.68f, .92f) : .84f;
+        for (float X = From + Roll * .5f; X < To; X += Roll * Rng.FRandRange(.72f, .96f)) Strokes.Add({X, FMath::Max(.05f, Top + Rng.FRandRange(-.07f, .07f)), FMath::Min(.95f, Low + Rng.FRandRange(-.09f, .07f)), Tone + Rng.FRandRange(-.018f, .018f)});
+    }
+    const FLinearColor Ink = PalmRgb(Inks[I]);
+    for (int32 Y = 0; Y < P.Cell.Height(); ++Y) for (int32 X = 0; X < P.Cell.Width(); ++X)
+    {
+        const float U = (X + .5f) / P.Cell.Height(), D = (Y + .5f) / P.Cell.Height();
+        const float Nap = FPalmBrush::Noise(X * .5f, Y * .06f, Seed) * .6f + FPalmBrush::Noise(X * .9f, Y * .9f, Seed + 1u) * .4f, Slow = FPalmBrush::Clouds(U * 3.f, D * 3.f, Seed + 2u);
+        FColor& C = P.On.Px[(P.Cell.Min.Y + Y) * P.On.Wide + P.Cell.Min.X + X];
+        FLinearColor Is(C.R / 255.f, C.G / 255.f, C.B / 255.f, C.A / 255.f * .8f);
+        for (const FStroke& S : Strokes)
+        {
+            const float Off = FMath::Abs(U - S.X) - Roll * .5f + (FPalmBrush::Noise(S.X * 91.f, D * 60.f, Seed + 3u) - .5f) * .012f;
+            if (Off > 0.f) continue;
+            // It runs dry towards its ends.
+            const float Ends = FMath::Min(D - S.Y0, S.Y1 - D) + (Nap - .5f) * .075f;
+            if (Ends <= 0.f) continue;
+            const float Seam = Off > -.014f ? -.03f : 0.f, K = 1.f + S.Tone + Seam + .07f * (Slow - .5f) + .06f * (Nap - .5f);
+            Over(Is, FLinearColor(Ink.R * K, Ink.G * K, Ink.B * K), FMath::Clamp(Ends * 11.f, 0.f, 1.f) * (.78f + .16f * Slow) * FMath::Clamp(-Off * 160.f, 0.f, 1.f));
+        }
+        const auto Byte = [](float K) { return uint8(FMath::Clamp(K, 0.f, 1.f) * 255.f + .5f); };
+        C = FColor(Byte(Is.R), Byte(Is.G), Byte(Is.B), Byte(Is.A));
+    }
+}
+
 void FlatRelief(FPalmPicture& To, const FIntRect& Cell, float Smooth)
 {
     for (int32 Y = Cell.Min.Y / 2; Y < (Cell.Max.Y + 1) / 2; ++Y) for (int32 X = Cell.Min.X / 2; X < (Cell.Max.X + 1) / 2; ++X) To.Px[Y * To.Wide + X] = Leaning(0.f, 0.f, Smooth);
@@ -1087,4 +1339,18 @@ void RoughRelief(const FPalmPicture& From, FPalmPicture& To, const FIntRect& Cel
     };
     for (int32 Y = Cell.Min.Y / 2; Y < (Cell.Max.Y + 1) / 2; ++Y) for (int32 X = Cell.Min.X / 2; X < (Cell.Max.X + 1) / 2; ++X)
         To.Px[Y * To.Wide + X] = Leaning(FMath::Clamp((High(X * 2 + 2, Y * 2) - High(X * 2 - 1, Y * 2)) * Much * .33f, -.6f, .6f), FMath::Clamp((High(X * 2, Y * 2 + 2) - High(X * 2, Y * 2 - 1)) * Much * .33f, -.6f, .6f), Smooth);
+}
+
+/** A coat of paint is a skin: where it has come off the wall lies deeper, however light it is there. What has come off covers more than what is left. */
+void CoatRelief(const FPalmPicture& From, FPalmPicture& To, const FIntRect& Cell, float Body)
+{
+    const float Skin = Body > 0.f ? Body + .005f : .85f;
+    const auto High = [&](int32 X, int32 Y)
+    {
+        const FColor& C = From.Px[FMath::Clamp(Y, Cell.Min.Y, Cell.Max.Y - 1) * From.Wide + FMath::Clamp(X, Cell.Min.X, Cell.Max.X - 1)];
+        const float A = C.A / 255.f, Bare = FMath::Clamp((A - Skin) / (.965f - Skin), 0.f, 1.f);
+        return .8f * (1.f - A * (1.f - (.3f * C.R + .59f * C.G + .11f * C.B) / 255.f)) * (1.f - Bare) - .4f * Bare;
+    };
+    for (int32 Y = Cell.Min.Y / 2; Y < (Cell.Max.Y + 1) / 2; ++Y) for (int32 X = Cell.Min.X / 2; X < (Cell.Max.X + 1) / 2; ++X)
+        To.Px[Y * To.Wide + X] = Leaning(FMath::Clamp((High(X * 2 + 2, Y * 2) - High(X * 2 - 1, Y * 2)) * 1.1f, -.6f, .6f), FMath::Clamp((High(X * 2, Y * 2 + 2) - High(X * 2, Y * 2 - 1)) * 1.1f, -.6f, .6f), .07f + .05f * FMath::Clamp(High(X * 2, Y * 2), 0.f, 1.f));
 }

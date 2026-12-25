@@ -26,6 +26,7 @@ namespace
 TAutoConsoleVariable<int32> CVarReact(TEXT("palm.React"), 1, TEXT("1 = people look at him, mind being pushed, run from a gun that points at them, jump out of the way of a car, chat with each other and come to look after a bang. 0 = they do not."));
 
 TAutoConsoleVariable<int32> CVarStare(TEXT("palm.React.Stare"), 1, TEXT("1 = heads turn after a patrol car with its siren on, a helicopter, and the player's car when it races by. 0 = nobody minds them."));
+TAutoConsoleVariable<int32> CVarPasses(TEXT("palm.React.Passes"), 1, TEXT("1 = people on the pavement look after the player's car at any pace above a crawl, and now and then one stops, turns with it and waves or takes a picture. 0 = only when it races by."));
 TAutoConsoleVariable<int32> CVarChatRoom(TEXT("palm.React.ChatRoom"), 1, TEXT("1 = two who meet stop for a word only where they stand neither right beside the player nor before the camera, and who walks with others does not stop for a third. 0 = anywhere, as before."));
 
 constexpr float Beat = .25f;            // they think four times a second
@@ -139,7 +140,9 @@ void UPalmReact::Tick(float DeltaSeconds)
         Thought = Now;
         Think(*Hero, OnFoot != nullptr, Now, Step);
         if (CVarStare.GetValueOnGameThread() != 0) Stare(*Hero, Now);
+        GoesBy(CVarPasses.GetValueOnGameThread() != 0 ? Ride : nullptr, *Hero, Now);
     }
+    else if (!bOn) Cheers.Reset();
     static const IConsoleVariable* const MakesWay = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Walk.MakeWay"));
     if (bOn && Now >= Watched + .07 && (!MakesWay || MakesWay->GetInt() != 0))
     {
@@ -408,6 +411,70 @@ void UPalmReact::Stare(const AGulfCharacter& Hero, double Now)
     {
         StaredAt = Now;
         UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT %d look after something loud"), Looks);
+    }
+}
+
+// The player's car goes by at an ordinary pace. Most of those on the pavement look after it, each when it is his turn. Of those whom it is still to come to now and then one stops,
+// turns with it, and waves or takes a picture.
+void UPalmReact::GoesBy(const APalmVehicle* Car, const AGulfCharacter& Hero, double Now)
+{
+    for (int32 I = Cheers.Num() - 1; I >= 0; --I)
+    {
+        APalmPed* const Ped = Cheers[I].Ped.Get();
+        const APalmVehicle* const His = Cheers[I].Car.Get();
+        if (!Ped || !His || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bAsked || Ped->bScared || Ped->FleeLeft > 0.f || Ped->Phase <= 0.f) { Cheers.RemoveAtSwap(I); continue; }
+        Ped->Faces = His->GetActorLocation();
+        Ped->FacesFor = .5f;
+    }
+    const double Goes = Car ? FMath::Abs(double(Car->GetSignedSpeed())) : 0.;
+    if (Goes < 350. || Car->GetVehicleKind() == EPalmVehicleKind::Boat || Car->GetVehicleKind() == EPalmVehicleKind::Helicopter) return;
+    const FVector P = Car->GetActorLocation(), Way = (Car->GetActorForwardVector() * FMath::Sign(Car->GetSignedSpeed())).GetSafeNormal2D(), Right(-Way.Y, Way.X, 0.);
+    const bool bCheers = Now >= CheersAt && Cheers.Num() < 2 && Goes < 2300. && Hero.GetWantedLevel() == 0 && PalmCity::QuietFor(this) > 12.;
+    constexpr double Early = 2.7;       // so many seconds before it is there he has to make up his mind
+    APalmPed* Best = nullptr;
+    double BestIn = 0.;
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
+    {
+        APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+        if (!Ped || Ped->IsHidden() || !Ped->IsAvailable() || Ped->IsOfficer() || Ped->FleeLeft > 0.f || Ped->bScared || Ped->bAsked || Ped->ReplyState != APalmPed::EReplyState::None) continue;
+        const FVector To = Ped->GetActorLocation() - P;
+        const double Aside = FMath::Abs(FVector::DotProduct(To, Right)), In = FVector::DotProduct(To, Way) / Goes;
+        if (Aside > 1500. || FMath::Abs(To.Z) > 350. || In > 3.6 || In < -.5) continue;
+        if (In < 1.3)
+        {
+            FMood& Mood = Moods.FindOrAdd(Ped);
+            if (Now < Mood.StaresAt || FMath::FRand() < .4f) continue;      // or the next moment
+            Mood.StaresAt = Now + FMath::FRandRange(14.f, 30.f);
+            if (FMath::FRand() < .35f) continue;        // to him it is only a car
+            LookAt(*Ped, Car, FVector::ZeroVector, Now + FMath::FRandRange(2.2f, 4.f));
+            ++LookedAfter;
+        }
+        else if (bCheers && In > 2. && Aside > 250. && (!Best || FMath::Abs(In - Early) < FMath::Abs(BestIn - Early)) && Ped->MayAsk() && IsStroller(*Ped) && !InTheRoad(*Ped) && Ped->GetVelocity().SizeSquared2D() < FMath::Square(200.) &&
+            !Onlookers.ContainsByPredicate([Ped](const FOnlooker& O) { return O.Ped == Ped; }) && !Chats.ContainsByPredicate([Ped](const FChat& C) { return C.One == Ped || C.Other == Ped; }))
+        {
+            Best = Ped;
+            BestIn = In;
+        }
+    }
+    if (Best)
+    {
+        const UPalmLife* const Life = UPalmLife::Of(GetWorld());
+        const bool bPicture = Life && ++Cheered % 3 != 0 && Life->HasFreeHands(*Best);
+        CheersAt = Now + FMath::FRandRange(4.5f, 8.f);
+        Stop(*Best, float(BestIn) + (bPicture ? 2.4f : 1.8f), P, Now, bPicture ? NAME_None : FName(TEXT("Wave")));
+        FMood& Mood = Moods.FindOrAdd(Best);
+        if (!bPicture) Mood.SignAt = Now + FMath::Max(.45, BestIn - 1.);
+        Mood.StaresAt = Now + 25.;
+        LookAt(*Best, Car, FVector::ZeroVector, Now + BestIn + 2.4);
+        Cheers.Add({Best, Car, bPicture});
+        UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT %d stops for his car and %s kmh=%.0f in=%.1f at=(%.0f,%.0f)"), Best->GetRosterIndex(), bPicture ? TEXT("takes a picture") : TEXT("waves"), Goes * .036, BestIn, Best->GetActorLocation().X,
+            Best->GetActorLocation().Y);
+    }
+    if (LookedAfter > 0 && Now > PassedAt + 6.)
+    {
+        PassedAt = Now;
+        UE_LOG(LogPalmReact, Display, TEXT("PALM_REACT %d look after his car kmh=%.0f"), LookedAfter, Goes * .036);
+        LookedAfter = 0;
     }
 }
 

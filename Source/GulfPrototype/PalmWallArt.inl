@@ -1405,7 +1405,7 @@ void PaintLitter(FPalmPicture& On, const FIntRect& Cell, int32 I)
     const uint32 Seed = 1200u + I * 17u;
     switch (I)
     {
-    case 0: case 1:
+    case 0:
         // Somebody spilt something, twice; it dried from the outside, and the edge is darker.
         Each(On, Cell, [&](float U, float D)
             {
@@ -1414,12 +1414,25 @@ void PaintLitter(FPalmPicture& On, const FIntRect& Cell, int32 I)
                 for (int32 K = 0; K < 6; ++K)
                 {
                     // Two that ran together, and what splashed.
-                    static const float At[2][6][4] = {{{.36f, .46f, .33f, .3f}, {.68f, .66f, .24f, .17f}, {.86f, .3f, .035f, .032f}, {.74f, .2f, .05f, .036f}, {.12f, .86f, .042f, .03f}, {.9f, .84f, .028f, .028f}}, {{.4f, .44f, .44f, .15f}, {.77f, .56f, .2f, .13f}, {.2f, .74f, .06f, .036f}, {.3f, .82f, .03f, .024f}, {.62f, .16f, .045f, .03f}, {.9f, .2f, .026f, .024f}}};
-                    const float X = (U - At[I][K][0]) * A / At[I][K][2], Y = (D - At[I][K][1]) / At[I][K][3], Off = 1.f - FMath::Sqrt(X * X + Y * Y) + (N - .5f) * (K < 2 ? 1.5f : .5f);
+                    static const float At[6][4] = {{.36f, .46f, .33f, .3f}, {.68f, .66f, .24f, .17f}, {.86f, .3f, .035f, .032f}, {.74f, .2f, .05f, .036f}, {.12f, .86f, .042f, .03f}, {.9f, .84f, .028f, .028f}};
+                    const float X = (U - At[K][0]) * A / At[K][2], Y = (D - At[K][1]) / At[K][3], Off = 1.f - FMath::Sqrt(X * X + Y * Y) + (N - .5f) * (K < 2 ? 1.5f : .5f);
                     if (Off > 0.f) A0 = FMath::Max(A0, .22f * FMath::Clamp(Off * 5.f, 0.f, 1.f) + .13f * FMath::Exp(-FMath::Square((Off - .16f) * 8.f)) + .2f * FMath::Clamp(Off * 1.2f - .35f, 0.f, 1.f) * N * 2.f);
                 }
                 const float Free = FMath::Clamp(FMath::Min(FMath::Min(U * A, (1.f - U) * A), FMath::Min(D, 1.f - D)) * 12.f, 0.f, 1.f);
                 return FLinearColor(.13f, .11f, .09f, A0 * (.92f + .16f * Fine) * Free);
+            });
+        break;
+    case 1:
+        // A handful of the beach, blown along the wind in thin tongues. It is laid down several times as large as the other things, and longer still.
+        Each(On, Cell, [&](float U, float D)
+            {
+                const float N = FPalmBrush::Clouds(U * 3.1f, D * 5.2f, Seed), Streak = FPalmBrush::Clouds(U * 3.4f + N * 1.8f, D * 17.f, Seed + 1u), Thin = FPalmBrush::Clouds(U * 9.f, D * 44.f, Seed + 3u), Fine = FPalmBrush::Noise(U * 256.f, D * 192.f, Seed + 2u);
+                const float X = (U - .5f) * 2.f, Y = (D - .5f) * 2.f, Off = FMath::Sqrt(X * X + Y * Y) + (N - .5f) * .9f;
+                const float Lies = FMath::Clamp((1.f - Off) * 1.1f + (Streak - .5f) * 3.4f + (Thin - .5f) * 1.1f - .22f, 0.f, 1.f);
+                // At its rim there are grains, not a veil.
+                const float Is = FMath::Clamp(Lies * 1.2f + (Fine - .5f) * (1.2f - Lies), 0.f, 1.f), Free = FMath::Clamp((1.02f - Off) * 2.2f, 0.f, 1.f) * FMath::Clamp((1.f - FMath::Max(FMath::Abs(X), FMath::Abs(Y))) * 6.f, 0.f, 1.f);
+                const FLinearColor Ink = FMath::Lerp(FLinearColor(.55f, .46f, .335f), FLinearColor(.82f, .73f, .56f), FMath::Clamp(.45f * Fine + .7f * Streak - .1f, 0.f, 1.f));
+                return FLinearColor(Ink.R, Ink.G, Ink.B, .66f * Is * Free);
             });
         break;
     case 2:

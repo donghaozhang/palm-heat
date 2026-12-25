@@ -11,6 +11,7 @@
 #include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1126,6 +1127,12 @@ void UPalmCrashFx::Cars(float Dt)
 void UPalmCrashFx::Tick(float Dt)
 {
     if (!bReady || Dt <= 0.f) return;
+    if (FoldsWere != int32(Folds()))
+    {
+        if (FoldsWere >= 0) for (TActorIterator<APalmVehicle> It(GetWorld()); It; ++It) UPalmCarWreck::Redraw(**It);
+        FoldsWere = Folds();
+        if (!Folds()) for (FHurt& H : HurtList) H.PressAt = FVector(1.e9);      // it eases back from where it leans
+    }
     if (!GCrashFx)
     {
         if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0 && Jets.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
@@ -1136,12 +1143,6 @@ void UPalmCrashFx::Tick(float Dt)
         for (FPool& Pool : Pools) { for (FChip& C : Pool.Chips) C.State = 0; Pool.bStale = true; }
         for (const auto& Puddle : Puddles) if (Puddle.IsValid()) Puddle->DestroyComponent();
         Puddles.Reset();
-    }
-    if (FoldsWere != int32(Folds()))
-    {
-        if (FoldsWere >= 0) for (const FMarked& M : MarkedList) if (APalmVehicle* Car = M.Car.Get()) UPalmCarWreck::Redraw(*Car);
-        FoldsWere = Folds();
-        if (!Folds()) for (FHurt& H : HurtList) H.PressAt = FVector(1.e9);      // it eases back from where it leans
     }
     Watch();
     Slides(Dt);

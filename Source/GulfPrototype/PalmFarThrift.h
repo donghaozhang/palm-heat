@@ -10,7 +10,8 @@ class UStaticMeshComponent;
 
 // What stands far away may cost less as long as nobody sees that it does. Each of the four has its own switch, 0 is as before; palm.Far.Thrift 0 puts all back.
 //
-//   People  Whoever is farther away than so many metres wears a form one step coarser. UPalmLife gives those beyond 38 m a coarser one still; it stays.
+//   People  Whoever is farther away than so many metres wears the second form at least: a quarter of the 160,000 triangles of the finest. By his size in the
+//           picture he gets it at some 6 m, and from 12 m on PalmPoseRate takes one coarser still, so more than 6 changes nothing. Off until it was looked at.
 //   Shade   Every leaf that sways makes the shadow it throws be drawn anew in every frame: 1.1 ms, by the sun as by the moon. Now only shadows that fall near
 //           the camera do that, whichever palm throws them. Farther away the leaves sway and their shadows stand still.
 //   Wind    Beyond some distance the palms and hedges stand still (UPalmMapBeachPalms), but the engine went on drawing them the way it draws what moves, with

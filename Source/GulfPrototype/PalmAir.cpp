@@ -20,30 +20,32 @@ TAutoConsoleVariable<float> CVarAirMist(TEXT("palm.Air.Mist"), 1.f, TEXT("How th
 
 // One hour of the day. Veil: how much of a thing four hundred metres down the street the air hides at the height of the street, 0 to 1. Fall: by what power of two it
 // gets thinner with every ten metres of height. Near: centimetres that stay clean. Most: more than this it hides nowhere, or the painted sky over the sea would go, too.
-// The colour is that of the look's fog times this, which makes it what the sky is low over the roofs: a tower fades into that and not into grey.
+// The colour is that of the look's fog times this, which makes it what the sky is low over the roofs: a tower fades into that and not into grey. In the evening the look's
+// is twice as bright as that sky, which a thin fog may be; as much of it as here took the colour out of the whole sky. Before sunrise it is cool, for the warm light to stand out.
 struct FAirHour { float Hour, Veil, Fall, Near, Most, Mist, Red, Green, Blue, Sun; };
 constexpr FAirHour Hours[] = {
     {0.f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f},
     {4.4f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f},
-    {5.2f, .44f, .35f, 3500.f, .7f, .8f, 1.25f, 1.2f, 1.15f, 1.f},
-    {5.7f, .44f, .35f, 3500.f, .7f, 1.f, 1.15f, 1.2f, 1.15f, 2.f},
-    {6.4f, .44f, .35f, 3500.f, .7f, .9f, 1.f, 1.f, 1.05f, 2.5f},
-    {7.8f, .36f, .35f, 4500.f, .58f, .1f, 1.08f, 1.05f, 1.02f, 1.5f},
-    {9.2f, .32f, .35f, 5000.f, .54f, 0.f, 1.12f, 1.06f, 1.f, 1.f},
-    {14.6f, .32f, .35f, 5000.f, .54f, 0.f, 1.12f, 1.06f, 1.f, 1.f},
-    {16.6f, .36f, .35f, 4500.f, .58f, 0.f, 1.18f, 1.1f, 1.02f, 1.4f},
-    {17.6f, .45f, .35f, 4200.f, .62f, 0.f, 1.2f, 1.3f, 1.65f, 2.2f},
-    {18.9f, .48f, .35f, 4000.f, .62f, 0.f, 1.25f, 1.35f, 1.55f, 2.2f},
-    {19.4f, .48f, .35f, 4000.f, .64f, 0.f, 1.3f, 1.25f, 1.2f, 1.5f},
-    {19.85f, .46f, .35f, 4000.f, .66f, 0.f, 1.4f, 1.15f, 1.15f, 1.f},
+    {5.2f, .46f, .5f, 3500.f, .7f, .9f, 1.25f, 1.2f, 1.15f, 1.f},
+    {5.7f, .48f, .6f, 3500.f, .7f, 1.2f, .87f, 1.2f, 1.5f, 2.f},
+    {6.4f, .48f, .6f, 3500.f, .68f, 1.1f, .74f, .9f, 1.18f, 2.5f},
+    {7.8f, .38f, .55f, 6500.f, .58f, .1f, 1.02f, 1.02f, 1.02f, 1.5f},
+    {9.2f, .36f, .55f, 7000.f, .54f, 0.f, 1.1f, 1.05f, 1.f, 1.f},
+    {14.6f, .36f, .55f, 7000.f, .54f, 0.f, 1.1f, 1.05f, 1.f, 1.f},
+    {16.6f, .44f, .65f, 6500.f, .58f, 0.f, 1.02f, 1.f, .95f, 1.3f},
+    {17.6f, .63f, .8f, 6000.f, .62f, 0.f, .52f, .58f, .58f, 1.7f},
+    {18.9f, .66f, .8f, 5500.f, .62f, 0.f, .52f, .62f, .55f, 1.7f},
+    {19.4f, .62f, .7f, 5000.f, .64f, 0.f, .62f, .65f, .65f, 1.4f},
+    {19.85f, .5f, .5f, 4500.f, .66f, 0.f, 1.3f, .95f, .9f, 1.f},
     {21.5f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f},
     {24.f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f}};
-// While it pours. The look has made its fog grey by then; at night the cloud over a town has the light of its lamps.
-constexpr FAirHour Pouring = {0.f, .78f, .12f, 300.f, .95f, 0.f, 1.15f, 1.15f, 1.15f, 1.f}, PouringLate = {0.f, .78f, .12f, 300.f, .95f, 0.f, 2.1f, 1.45f, 1.5f, 1.f};
+// While it pours. The look has made its fog grey by then, and under a black cloud it is darker than that: the lamps of the cars stand out. At night the cloud over a town
+// has the light of its lamps.
+constexpr FAirHour Pouring = {0.f, .78f, .12f, 300.f, .95f, 0.f, .78f, .83f, .95f, 1.f}, PouringLate = {0.f, .78f, .12f, 300.f, .95f, 0.f, 2.1f, 1.45f, 1.5f, 1.f};
 
 constexpr double Yard = 40000.;                         // where Veil is measured
 constexpr float MistFall = 3.2f, MistDeep = 300.f;      // the mist halves with every three metres, and is thickest as far below the street, on the beach
-constexpr float MistThick = .1f;                        // there, in the fog's own unit
+constexpr float MistThick = .12f;                       // there, in the fog's own unit
 
 FAirHour AirAt(float Hour)
 {

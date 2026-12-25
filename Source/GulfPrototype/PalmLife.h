@@ -56,6 +56,8 @@ public:
     bool SitAgain(APalmPed& Ped);
     /** palm.Life.Resume: a group keeps its place while a scare lasts, and who stood there comes back to it. */
     static bool Resumes();
+    /** He is on his feet with nothing in his hands, and it does not rain: he may take out his telephone. */
+    bool HasFreeHands(const APalmPed& Ped) const;
     /** Who walks with him; OutLeads: he goes ahead of the other. */
     APalmPed* MateOf(const APalmPed& Ped, bool& bOutLeads) const;
     /** He is on the road between two kerbs, or steps on to it now: the drivers may want to know. */

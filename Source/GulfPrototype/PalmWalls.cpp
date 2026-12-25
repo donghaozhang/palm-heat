@@ -379,6 +379,7 @@ void UPalmWalls::Renew(FWall& Wall)
     Wall.Of = Wall.House;
     Wall.Is = Wall.House.IsValid() && Wall.House->IsVisible() && Wall.Tries++ < 40 ? FWall::Fresh : FWall::Bare;
     Wall.Asked = INDEX_NONE;
+    Wall.bBlind = false;
     Wall.Free = Wall.Shut = Wall.Air = 0;
     Wall.Cells.Empty();
     Wall.Taken.Empty();
@@ -389,6 +390,9 @@ void UPalmWalls::Watch(double Time)
 {
     if (Time < StandAt) return;
     StandAt = Time + .5;
+    // What was hidden may have been shown since, and stops a look again; and garden walls that have been built anew are looked for anew.
+    Unseen.RemoveAll([](const TWeakObjectPtr<UPrimitiveComponent>& Each) { const UPrimitiveComponent* const Its = Each.Get(); return !Its || IsSeen(*Its); });
+    if (bGarden && !Garden.IsValid()) bGarden = false;
     bool bThere = true;
     uint32 Count = Raised;
 #if __has_include("PalmFrontage.h")

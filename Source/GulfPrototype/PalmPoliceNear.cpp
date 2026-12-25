@@ -2446,7 +2446,14 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     // Then it is no more than coloured plastic, and the cards before it do the flashing.
     if (Throws > 0.f) HourBar *= FMath::Pow(.002f, Throws);
     // Its headlamps burned three times as strong as anybody else's, and what they blur into lay over the whole front of a car that comes towards him: no car was seen, only a white ball.
-    HourHead = FMath::Lerp(HourHead, FMath::Min(HourHead, 1.5f), FMath::Clamp(Throws, 0.f, 1.f));
+    // From sixty metres on they stay as they were, for there they would be two weak points. That is as far off as it looks in the player's own lens: a long one brings it near.
+    if (Throws > 0.f)
+    {
+        PalmViews::FPicture Seen[2];
+        double Off = 100000.;
+        for (int32 I = PalmViews::Of(*World, Seen); I-- > 0;) Off = FMath::Min(Off, FVector::Dist(Seen[I].At, V.GetActorLocation()) * FMath::Tan(Seen[I].Half) / .8);
+        HourHead = FMath::Lerp(HourHead, FMath::Min(HourHead * .45f, 1.6f), FMath::Min(Throws, 1.f) * (1.f - FMath::SmoothStep(3000.f, 6000.f, float(Off))));
+    }
     for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar * (bStrobe ? .4f + .6f * FMath::Max(Shines[0], Shines[1]) : 1.f) : Bar->SirenWas[I]); }
     for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : bNight && Bar->HeadThen.IsValidIndex(I) ? Bar->HeadThen[I] : Bar->HeadWas[I]); }
     const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V.GetActorLocation() + FVector(0., 0., 1000.);
@@ -2474,7 +2481,7 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     {
         // What is white about a glow is its own and goes by its strength alone: three times the tint and a third of the strength is the same red without the white.
         const float Lamp = Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / 12.f;
-        StrobeCards(V, *Bar, PalmViews::EyeOn(*World, V.GetActorLocation() + FVector(0., 0., 150.), Cam), Shines, Throws > 0.f ? Lamp * .25f : Lamp, .05f * (Throws > 0.f ? FMath::Sqrt(Lamp) * (1.4f + 1.1f * PalmCity::Now(World).Rain) : Lamp));      // at dusk the lens is four times as strong as at night, and its halo must not be a ball for that
+        StrobeCards(V, *Bar, PalmViews::EyeOn(*World, V.GetActorLocation() + FVector(0., 0., 150.), Cam), Shines, Throws > 0.f ? Lamp * .25f : Lamp, .05f * (Throws > 0.f ? FMath::Sqrt(Lamp) * (1.1f + 1.4f * PalmCity::Now(World).Rain) : Lamp));      // at dusk the lens is four times as strong as at night, and its halo must not be a ball for that
     }
     for (int32 K = 0; K < 2; ++K)
     {

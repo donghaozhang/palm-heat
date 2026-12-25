@@ -323,7 +323,7 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     Soul.Does = What;
     Soul.Since = Now;
     Soul.Until = Now + Seconds;
-    Soul.Next = Soul.Checks = Soul.Aside = Soul.SwerveUntil = Soul.Feels = 0.;
+    Soul.Next = Soul.Checks = Soul.Aside = Soul.SwerveUntil = Soul.Feels = Soul.Seeks = 0.;
     Soul.bRouted = Soul.bProbes = Soul.bThere = false;
     Soul.Stuck = 0;
     Soul.Last = P;
@@ -344,15 +344,15 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     {
     case EDoes::Runs:
         Soul.Speed = float(bNear ? 395. + 85. * U : 330. + 90. * U);
-        Soul.LowUntil = bNear && Roll(Soul) < .6 ? Now + 1.6 + 3.2 * U : 0.;
+        Soul.LowUntil = bNear && Roll(Soul) < .6 ? Now + 1.1 + 2.2 * U : 0.;
         Soul.Glances = Now + 1.2 + 2. * U;
-        Soul.Enough = (3200. + 2200. * (1. - Soul.Nerve)) * Soul.Loud;
+        Soul.Enough = (2800. + 2000. * (1. - Soul.Nerve)) * Soul.Loud;
         if (!Ped.bSits) Ped.GetCharacterMovement()->MaxWalkSpeed = Soul.Speed;
         break;
     case EDoes::Hides:   Soul.Speed = float(400. + 70. * U); break;
     case EDoes::Leaves:  Soul.Speed = float(195. + 45. * U); break;
     case EDoes::Tends:   Soul.Speed = float(270. + 60. * U); break;
-    case EDoes::Returns: Soul.Speed = float(150. + 40. * U); break;
+    case EDoes::Returns: Soul.Speed = float(205. + 60. * U); break;
     case EDoes::Phones:         // his back or his side to it
         Ped.Faces = P + (P - Soul.From).GetSafeNormal2D().RotateAngleAxis(U < .5 ? 70. : -70., FVector::UpVector) * 400.;
         Ped.FacesFor = 3.f;
@@ -454,7 +454,7 @@ bool UPalmFear::GoesBack(FSoul& Soul, double Now)
 {
     FVector Chair;
     const UPalmLife* const Life = UPalmLife::Of(GetWorld());
-    if (Now - DangerAt < 9. || !Life || !Life->HasLeftSeat(*Soul.Ped, Chair) || FVector::DistSquared2D(Chair, Soul.Ped->GetActorLocation()) > FMath::Square(9000.)) return false;
+    if (Now - DangerAt < 7.5 || !Life || !Life->HasLeftSeat(*Soul.Ped, Chair) || FVector::DistSquared2D(Chair, Soul.Ped->GetActorLocation()) > FMath::Square(9000.)) return false;
     Do(Soul, EDoes::Returns, 60., Now);
     return true;
 }
@@ -510,7 +510,13 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         if (!Ped.bSits && bHunts && Here < 420. && Long > 1.2 && Quiet < 8. && Roll(Soul) < .06) { Do(Soul, EDoes::Runs, 6.5 + 5. * Roll(Soul), Now); break; }       // he comes to him
         if (!bOver) break;
         if (Quiet < 2.5 && Long < 12.) { Soul.Until = Now + .8 + Roll(Soul); break; }
-        if (Ped.bSits && Quiet > 6.) { Let(Soul); break; }
+        if (Ped.bSits && Quiet > 6.)       // he looks round to it for a while; some get up now and want to be gone
+        {
+            Soul.Then = Roll(Soul) < .25 ? EDoes::Runs : EDoes::Calm;
+            Soul.bShock = false;
+            Do(Soul, EDoes::Stares, 2. + 4. * Roll(Soul), Now);
+            break;
+        }
         if (Ped.bSits) { Do(Soul, EDoes::Runs, 6.5 + 5. * Roll(Soul), Now); break; }
         Soul.Then = Quiet < 7. ? EDoes::Runs : Roll(Soul) < .3 ? EDoes::Phones : EDoes::Leaves;      // up, and a look round first
         Soul.bShock = Roll(Soul) < .4;
@@ -556,6 +562,12 @@ void UPalmFear::Think(FSoul& Soul, double Now)
             Do(Soul, EDoes::Breathes, 1.8 + 2. * Roll(Soul), Now);
             break;
         }
+        // Some would rather get behind something than run on, if there is anything close by their way.
+        if (Soul.Dice % 5 < 2 && Long > .8 && Here > 800. && Here < 5500. && Now >= Soul.Seeks && Rays > 3)
+        {
+            Soul.Seeks = Now + .8;
+            if (FindCover(Soul)) { Do(Soul, EDoes::Hides, 7. + 5. * Roll(Soul), Now); break; }
+        }
         Steer(Soul, Now);
         break;
 
@@ -563,15 +575,28 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         Still(true);
         if (!bOver) break;
         if (Quiet < 5. && Here < Soul.Enough * .75) Do(Soul, EDoes::Runs, 4. + 4. * Roll(Soul), Now);
-        else if (!GoesBack(Soul, Now)) Do(Soul, Roll(Soul) < .3 ? EDoes::Phones : EDoes::Leaves, 6. + 6. * Roll(Soul), Now);
+        else if (!GoesBack(Soul, Now))
+        {
+            const double Luck = Roll(Soul);
+            if (Luck < .3) Do(Soul, EDoes::Phones, 6. + 6. * Roll(Soul), Now);
+            else if (Luck < .62)        // he stays where he is and looks back, until he goes on with his walk
+            {
+                Soul.Then = EDoes::Calm;
+                Soul.bShock = Roll(Soul) < .35;
+                Do(Soul, EDoes::Stares, FMath::Max(4. + 5. * Roll(Soul), 8. - Quiet), Now);
+                Soul.bLight = false;
+            }
+            else Do(Soul, EDoes::Leaves, 4. + 5. * Roll(Soul), Now);
+        }
         break;
 
     case EDoes::Leaves:
         if (Ped.bTaken) break;
-        if (bOver && Quiet >= 9.)
+        if (Quiet >= 8. && (bOver || Now >= Soul.Seeks))       // who has a chair there turns round as soon as he dares, the others when they have gone far enough
         {
-            if (!GoesBack(Soul, Now)) Let(Soul);
-            break;
+            Soul.Seeks = Now + 1.;
+            if (GoesBack(Soul, Now)) break;
+            if (bOver) { Let(Soul); break; }
         }
         Steer(Soul, Now);
         break;
@@ -651,7 +676,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         }
         Ped.Phase = 0.f;
         Ped.Goal = Soul.Goal;
-        Ped.GetCharacterMovement()->MaxWalkSpeed = Soul.Speed;
+        Ped.GetCharacterMovement()->MaxWalkSpeed = FVector::DistSquared2D(P, Chair) > FMath::Square(1400.) ? Soul.Speed : FMath::Min(Soul.Speed, 165.f);
         break;
     }
 

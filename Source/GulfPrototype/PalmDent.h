@@ -12,9 +12,22 @@ struct FPalmCarMetal;
 /** One of the four dents that the materials know: a dish of that radius, pushed by that much, and how badly the paint is scratched in it. In the space of the model. */
 struct FPalmDish { FVector Centre = FVector::ZeroVector, Push = FVector::ZeroVector; float Radius = 1.f, Level = 0.f; };
 
+/** One blow that a car has taken, for whoever answers it: the camera, the springs, people. */
+struct FPalmCrash
+{
+    TWeakObjectPtr<APalmVehicle> Car;
+    TWeakObjectPtr<const AActor> Thing;             // what it was
+    FVector At = FVector::ZeroVector, In = FVector::ForwardVector;          // in the world: where, and which way it was pushed
+    float Closing = 0.f, Along = 0.f;               // cm/s: this car's share of the pace straight into it, and along it
+    float Dose = 0.f;                               // 0 a knock, .3 at forty five kilometres an hour into a wall, 1 the end
+    uint8 Side = 0;                                 // front, rear, left, right
+    uint64 Frame = 0;
+};
+
 /**
  * What has happened to the sheet metal of each car, blow by blow: where, how wide, how deep. Every dent stays where it is, however many come after it; two at the same place become one deeper one.
  * The cars near the camera have the metal itself bent (PalmDentShape), off the game thread, a frame or two after the blow; further off the materials push it as before.
+ * A window cracks where the blow or the bullet was, and falls out with the next one. The mesh loses it then, but for some teeth in the frame.
  *   palm.Dents 1     as said. 0: four round dishes that the material knows, one for each side of the car, as before
  */
 UCLASS()
@@ -35,7 +48,17 @@ public:
 
     /** nullptr when palm.Dents is 0. */
     static UPalmDents* In(const UObject* WorldContext);
-    void Take(APalmVehicle& Car, const FBlow& Blow);
+    /** true: it sees to the windows as well. */
+    bool Take(APalmVehicle& Car, const FBlow& Blow);
+    /** The blows since you asked last; keep Seen, and start with 0. They are told with palm.Dents 0 as well. */
+    static void Since(const UObject* WorldContext, uint32& Seen, TFunctionRef<void(const FPalmCrash&)> Each);
+    static void Tell(APalmVehicle& Car, const FBlow& Blow);
+    /** The windows of this car crack and fall out one by one, by the mesh. */
+    static bool Panes(const APalmVehicle& Car);
+    /** What a shot that comes along there strikes is glass. */
+    static bool OnGlass(const APalmVehicle& Car, const FVector& At, const FVector& Way);
+    /** The cracks in the panes of a piece: Level 1 to 2 a blow, over 2 a bullet. false: as before. */
+    static bool Stars(const APalmVehicle& Car, int32 Piece, FPalmDish (&Out)[4]);
     /** Its sheet metal itself is bent, or will be in a moment: the materials must not push it as well. */
     static bool Shaped(const APalmVehicle& Car);
     /** Bits of ELamp: the lamps that are broken. */
@@ -62,6 +85,10 @@ private:
     struct FOne;
     FOne* Of(const APalmVehicle& Car) const;
     TSharedPtr<FSource> SourceOf(const FPalmCarMetal& Metal, int32 Piece);
+    /** Where a shot meets what is seen of the car, and what that is made of. */
+    bool Strike(const FOne* One, const FPalmCarMetal& Metal, const FVector& At, const FVector& Way, FVector3f& Place, FVector3f& Face, uint8& Kind, int32& Pane);
+    bool Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, const FPalmDent& D, const FBlow& Blow);
+    void Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, int32 Pane);
     bool Bends(const FPalmCarMetal& Metal);
     void Make(FOne& One, APalmVehicle& Car);
     bool Wear(FOne& One, APalmVehicle& Car);
@@ -71,4 +98,6 @@ private:
     TArray<TSharedPtr<FSource>> Sources;
     TArray<TSharedPtr<FOne>> Cars;
     double NextLook = 0.;
+    TArray<FPalmCrash> Told;            // the last ones, in a ring
+    uint32 Tolds = 0;
 };

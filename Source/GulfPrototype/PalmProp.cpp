@@ -818,6 +818,16 @@ void FPalmHeld::Fall(double Now)
     }
 }
 
+void FPalmHeld::Stand(const FPalmPropShop& Shop, ACharacter& Body, const FVector& Floor, float Yaw)
+{
+    constexpr int32 Radio = 4;      // of the bags in Give
+    Give(Shop, Body, EPalmProp::Bag, Radio);
+    if (Prop != EPalmProp::Bag || !bModel || InUse == 0 || bShown) return;
+    bShown = true;
+    if (UStaticMeshComponent* const Part = Parts[0].Get()) Part->SetVisibility(true);
+    Place(FTransform(FRotator(0., Yaw, 0.), Floor + FVector(0., 0., 30.2)));
+}
+
 void FPalmHeld::Destroy()
 {
     for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Parts) if (UStaticMeshComponent* const Part = Each.Get()) Part->DestroyComponent();

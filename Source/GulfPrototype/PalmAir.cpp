@@ -63,7 +63,7 @@ FAutoConsoleCommandWithWorldAndArgs CmdAirStatus(TEXT("palm.Air.Status"), TEXT("
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
     {
         const UPalmAir* const Air = World ? World->GetSubsystem<UPalmAir>() : nullptr;
-        UE_LOG(LogTemp, Display, TEXT("PALM_AIR status %s"), Air ? *Air->Status() : TEXT("none"));
+        UE_LOG(LogTemp, Display, TEXT("PALM_HAZE status %s"), Air ? *Air->Status() : TEXT("none"));
     }));
 }
 
@@ -199,7 +199,7 @@ void UPalmAir::GiveBack(const TCHAR* Why)
     Hazes.Reset();
     NextFind = 0.;
     Told = -1;
-    UE_LOG(LogTemp, Display, TEXT("PALM_AIR off: %s"), Why);
+    UE_LOG(LogTemp, Display, TEXT("PALM_HAZE off: %s"), Why);
 }
 
 // Somebody may have set the hour after our turn, a console line or a test: without this that one picture would have the look's thin air.
@@ -226,7 +226,7 @@ void UPalmAir::Tick(float DeltaSeconds)
     if (bOn && Tell == Told) return;
     bOn = true;
     Told = Tell;
-    UE_LOG(LogTemp, Display, TEXT("PALM_AIR on fogs=%d pours=%d %s"), Hazes.Num(), Tell, *Status());
+    UE_LOG(LogTemp, Display, TEXT("PALM_HAZE on fogs=%d pours=%d %s"), Hazes.Num(), Tell, *Status());
 }
 
 FString UPalmAir::Status() const

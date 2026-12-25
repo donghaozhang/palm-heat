@@ -554,6 +554,7 @@ void FPalmPoliceNear::FChase::Tell(double Now)
         if (C.Said != U.Part)
         {
             C.Said = U.Part;
+            FPalmBelief::Note(*Of.Get(), FPalmChase::Say(U.Part), U.Id);
             C.SaidDue = U.Due;
             C.bSaidThere = false;
             UE_LOG(LogTemp, Display, TEXT("PALM_CHASE part id=%d %s due=%.1f his_due=%.1f at=(%.0f,%.0f) gap=%.0f pace=%.0f t=%.2f"), U.Id, FPalmChase::Say(U.Part), U.Due, FMath::Min(Plan.HisSoon, 99.), U.At.X, U.At.Y, FMath::Min(U.Gap, 99999.), U.Goes.Size(), Now);

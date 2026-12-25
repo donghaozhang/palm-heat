@@ -5,6 +5,8 @@
 #include "PalmGaze.generated.h"
 
 class ACharacter;
+class AGulfCharacter;
+class APalmPed;
 class APalmVehicle;
 class USkeletalMesh;
 class USkinnedMeshComponent;
@@ -30,6 +32,8 @@ public:
     static void Talk(ACharacter* One, ACharacter* Other, float Seconds);
     /** He says something for so long: his mouth moves. */
     static void Say(ACharacter* Who, float Seconds);
+    /** Whom he means when he speaks up: who stands where he looks, sooner than who is a step nearer behind his back. Nobody when nobody is near, or this is off. */
+    static APalmPed* Meant(const AGulfCharacter& Hero, float Within);
 
     FString Status() const;
 

@@ -520,7 +520,8 @@ bool UPalmCarCloseUp::HangRoofs()
         UPointLightComponent* const Dome = NewObject<UPointLightComponent>(Roofs, NAME_None, RF_Transient);
         Plain(*Dome, *Roofs, 118.f, FLinearColor(1.f, .82f, .6f));
         Dome->LightFalloffExponent = .6f;
-        Dome->SpecularScale = .4f;
+        Dome->SpecularScale = .08f;         // the wheel, the mirror and the seats are at arm's length: with more of it black plastic turns white
+        Dome->SourceRadius = 4.f;
         Dome->RegisterComponent();
         Domes.Add(Dome);
     }
@@ -529,6 +530,7 @@ bool UPalmCarCloseUp::HangRoofs()
         USpotLightComponent* const Spill = NewObject<USpotLightComponent>(Roofs, NAME_None, RF_Transient);
         Plain(*Spill, *Roofs, 360.f, FLinearColor(1.f, .79f, .54f));
         Spill->LightFalloffExponent = 1.f;
+        Spill->SpecularScale = .25f;
         Spill->InnerConeAngle = 10.f;
         Spill->OuterConeAngle = 42.f;
         Spill->RegisterComponent();
@@ -558,7 +560,7 @@ void UPalmCarCloseUp::Doors(float Dt)
         const float Reach = Each.Inside->Wheel.B + 25.f;            // down to the floor, and not through it to the road
         if (!FMath::IsNearlyEqual(Dome->AttenuationRadius, Reach, .5f)) Dome->SetAttenuationRadius(Reach);
         Dome->SetWorldLocation(Top);
-        Dome->SetIntensity(7.f * Shine * Each.Roof);
+        Dome->SetIntensity(6.f * Shine * Each.Roof);
         if (!Dome->GetVisibleFlag()) Dome->SetVisibility(true);
         for (int32 Side = 1; Side < 3 && bOpen && Fallen < Spills.Num(); ++Side)
         {

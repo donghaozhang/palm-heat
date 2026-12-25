@@ -52,6 +52,7 @@ FHow How[int32(EPalmPose::Count)] = {
     {TEXT("hide"),    -16.f,   4.f, {32.f, 15.f, -2.f, 0.f},     {30.f, 17.f, -8.f, 0.f}},
     {TEXT("cringe"),  -42.f, -16.f, {7.f, 11.f, 7.f, 0.f},       {6.f, 12.f, 7.f, 0.f}},      // on a chair; from the head
     {TEXT("carry"),     0.f,   0.f, {},                          {}},                          // from the shoulder down
+    {TEXT("lean"),      5.f,   0.f, {15.f, -13.f, -16.f, 35.f},  {20.f, -5.f, -20.f, 35.f}},  // crossed, or as with the pockets
 };
 
 struct FWork
@@ -295,10 +296,10 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     const bool bSame = Ask.Kind == Now.Kind, bOver = !bSame && PalmPose::Frights(Ask.Kind) && PalmPose::Frights(Now.Kind);
     const bool bStays = bSame || bOver || (PalmPose::Sits(Ask.Kind) && PalmPose::Sits(Now.Kind));        // from one way to sit to the other only the arms change
     const float Falls = Now.Kind == EPalmPose::Prone || (bOver && Ask.Kind == EPalmPose::Prone) || (Change < 1.f && Before == EPalmPose::Prone) ? .5f : 1.f;       // all the way down to the ground, or up from it, takes longer
-    if (bStays) Weight = FMath::Min(1.f, Weight + Dt * 2.5f * Rush * Falls);
+    if (bStays) Weight = FMath::Min(1.f, Weight + Dt * (Ask.Kind == EPalmPose::Lean ? 1.3f : 2.5f) * Rush * Falls);
     else
     {
-        Weight = FMath::Max(0.f, Weight - Dt * (Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Chat || Now.Kind == EPalmPose::Carry ? 4.f : 2.8f) * Rush * Falls);
+        Weight = FMath::Max(0.f, Weight - Dt * (Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Chat || Now.Kind == EPalmPose::Carry ? 4.f : Now.Kind == EPalmPose::Lean ? 1.6f : 2.8f) * Rush * Falls);
         if (Weight <= 0.f)
         {
             Now = Ask;
@@ -321,7 +322,7 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     const bool bHoldsOn = (Now.Kind == EPalmPose::Umbrella || Now.Kind == EPalmPose::Coffee || Now.Kind == EPalmPose::Tray || Now.Kind == EPalmPose::Carry) && CVarHoldOn.GetValueOnGameThread() != 0;
     Holder = bHoldsOn ? FMath::FInterpConstantTo(Holder, 1.f, Dt, 5.f) : Arms;
     if (bStays && !bSame && !bOver && Arms <= 0.f) { Now = Ask; Age = 0.f; }
-    if (Ask.Kind == Now.Kind) { Now.SeatZ = Ask.SeatZ; Now.TableZ = Ask.TableZ; Now.Seed = Ask.Seed; }
+    if (Ask.Kind == Now.Kind) { Now.SeatZ = Ask.SeatZ; Now.TableZ = Ask.TableZ; Now.Behind = Ask.Behind; Now.Seed = Ask.Seed; }
     Lean = FMath::FInterpTo(Lean, How[int32(Now.Kind)].Lean, Dt, 3.f * Rush);
     Nod = FMath::FInterpTo(Nod, Ask.bGesture ? 0.f : How[int32(Now.Kind)].Nod, Dt, 4.f * Rush);
     Age += Dt;
@@ -445,6 +446,17 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         W.Face(FootL, Soles[0]);
         W.Face(FootR, Soles[1]);
     }
+    else if (Now.Kind == EPalmPose::Lean)       // the hip and the shoulders at the wall, one foot a step before it; the sole of the other one is flat against the wall, too, or it stands beside the first
+    {
+        const double Hip = W.Place(Pelvis).Z, Floor = FMath::Min(W.Place(FootL).Z, W.Place(FootR).Z), Wall = -FMath::Clamp(double(Now.Behind), 26., 64.), Side = Now.Seed < .5f ? 1. : -1.;
+        const int32 Stands = Side > 0. ? 0 : 1, Rests = 1 - Stands, Legs[2] = {LegL, LegR}, Ends[2] = {FootL, FootR};
+        const bool bUp = FMath::Frac(Now.Seed * 13.f) < .7f;
+        MoveHip(FVector(2.5 * Side, Wall + 18.5, Hip - 5.5));
+        W.Reach(Legs[Stands], FVector(8. * Side, Wall + 38.5, Floor), FVector(.15 * Side, 1., .1));
+        W.Face(Ends[Stands], Soles[Stands]);
+        W.Reach(Legs[Rests], bUp ? FVector(-9. * Side, Wall + 10.5, 41.) : FVector(-11. * Side, Wall + 42., Floor), FVector(-.3 * Side, 1., .2));
+        W.Face(Ends[Rests], bUp ? FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-84.)) * Soles[Rests] : Soles[Rests]);
+    }
 
     // The back and the head.
     double Back = Lean, Up = Nod;
@@ -453,6 +465,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     const bool bDrinks = Now.Kind == EPalmPose::SitTable || Now.Kind == EPalmPose::Coffee;
     const double Talks = bSits || Now.Kind == EPalmPose::Carry ? FMath::SmoothStep(0., 1., double(Tells)) : 0., Sip = bDrinks ? Lift(In, Round - 3.4, .75, 1.1) * (1. - Talks) * (Now.Kind == EPalmPose::Coffee ? double(Arms) : 1.) : 0.;
     Up += 9. * Sip + 3. * Talks * FMath::Sin(T * 5.3) * FMath::Sin(T * 1.9);
+    if (Now.Kind == EPalmPose::Lean) Up -= 3.4 * FMath::Abs(FMath::Sin(T * UE_DOUBLE_PI * .85)) * FMath::SmoothStep(-.3, .3, FMath::Sin(T * .23));       // for a while his head goes with the music
     if (FMath::Abs(Back) > .05)
     {
         W.Tilt(Spine1, Back * .6);
@@ -525,6 +538,14 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         Right = Of(W.Place(Pelvis), Its.Right, true);
         ElbowL = FVector(.8, -1., 0.);
         ElbowR = FVector(-.8, -1., 0.);
+        break;
+    case EPalmPose::Lean:           // the elbows stay before the wall
+        if (FMath::Frac(Now.Seed * 7.f) < .5f) break;
+        Left = Of(W.Place(Pelvis), How[int32(EPalmPose::Pockets)].Left, false);
+        Right = Of(W.Place(Pelvis), How[int32(EPalmPose::Pockets)].Right, true);
+        TurnL = TurnR = 0.;
+        ElbowL = FVector(1., .1, 0.);
+        ElbowR = FVector(-1., .1, 0.);
         break;
     case EPalmPose::OneHip:
         bLeft = false;

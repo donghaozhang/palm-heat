@@ -300,7 +300,7 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     {
         const APlayerController* PC = GetWorld()->GetFirstPlayerController();
         const bool bNear = PC && PC->PlayerCameraManager && FVector::DistSquared(PC->PlayerCameraManager->GetCameraLocation(), Who.GetActorLocation()) < FMath::Square(4000.);
-        if (!bNear || !Mesh->WasRecentlyRendered(.5f) || All.Num() >= (PalmCity::Now(GetWorld()).Late > .2f ? 3 : 10)) return false;
+        if (!bNear || !Who.WasRecentlyRendered(.5f) || All.Num() >= (PalmCity::Now(GetWorld()).Late > .2f ? 3 : 10)) return false;
     }
 
     FOne* One = Take(Who);
@@ -358,6 +358,8 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
         Move->SetMovementMode(MOVE_Walking);
         One->Reel.Rest();
         if (FPalmFightPort::Fall(*Ped, Thrown, Chest, By)) return true;
+        One = Find(Who);        // the limp body takes him out of our hands
+        if (!One) return true;
     }
     if (Speed >= 260. || One->Reel.Shaky >= .999f) Down(Who, *One, One->Way, float(Speed), Kind);
     return true;

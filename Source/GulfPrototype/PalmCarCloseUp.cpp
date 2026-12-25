@@ -616,9 +616,11 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
     }
     const bool bCut = FVector::DistSquared(Eye, EyeWas) > FMath::Square(1200.);
     EyeWas = Eye;
+    if (bCut) CutAt = Now;
+    const bool bFresh = Now - CutAt < .6;           // a new picture. The drivers of its cars come a moment later than the picture: until then what has to change is changed at once, or one would watch it change
     if (Now >= LookAt || bCut)
     {
-        LookAt = Now + .2;
+        LookAt = Now + (bFresh ? .05 : .2);
         Choose(Eye, Lens, Cast<APalmVehicle>(PC->GetPawn()), City.Late > .2f);
     }
 
@@ -643,7 +645,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             Mine &= ~IsPane;
             if (FMath::Abs(Look.Speed) > 150.f) TakeOff(Each, IsPane);          // not while it stands: he may have got out before the camera
         }
-        if ((Each.Wears & Mine) != Mine && (Each.Wears || I < MostLate || City.Late < .2f) && (Now >= WearAt || (bCut && I < 2)))
+        if ((Each.Wears & Mine) != Mine && (Each.Wears || I < MostLate || City.Late < .2f) && (Now >= WearAt || (bFresh && I < 2)))
         {
             WearAt = Now + .08;
             PutOn(Each, Look, Mine & ~Each.Wears);
@@ -690,7 +692,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         if (Each.Wears & IsPane)
         {
             // Where a pane is exchanged it is as dark as the one before it, so that nobody sees it happen, and it clears as the car draws near.
-            const float Aim = FMath::Lerp(.08f, FMath::Max(.08f, Each.Dark), FMath::SmoothStep(1050.f, Comes, Each.Far)), Smoke = bCut ? Aim : FMath::FInterpConstantTo(Each.Smoke, Aim, DeltaSeconds, 1.6f);
+            const float Aim = FMath::Lerp(.08f, FMath::Max(.08f, Each.Dark), FMath::SmoothStep(1050.f, Comes, Each.Far)), Smoke = bCut ? Aim : FMath::FInterpConstantTo(Each.Smoke, Aim, DeltaSeconds, bFresh ? 14.f : 1.6f);
             if (Smoke != Each.Smoke)
             {
                 Each.Smoke = Smoke;

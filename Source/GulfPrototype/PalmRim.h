@@ -14,7 +14,8 @@ class USpotLightComponent;
 // In the dark and against a low sun he and his car were one black shape. As on a film set two weak lights without a shadow stand behind whoever the picture is about,
 // one on each side and a little higher, and shine on nobody but him, his car and the people beside him: an edge of light parts them from the street, and the street itself
 // is no brighter. Each has the colour of what shines on that side: the sun while it is low, the lamps and signs at night, the moon where there are none. For a man they stand
-// close to his shoulders and look at the camera past him: what is behind them, his car, a wall of people, has nothing of it.
+// close to his shoulders and look at the camera past him: what is behind them, his car, a wall of people, has nothing of it. The car he stands before has a light of its own, a soft
+// one that hangs between him and it and draws the line of its side.
 // While a film camera is on they stand behind whom it shows, be it another man or a car. In broad daylight they are out and cost nothing. palm.Rim 0 = never.
 // By day, too, a car whose side the sun does not reach was one dark blue shape before a wall in the sun: it gets some of the light at the camera then. palm.Rim.Shade 0 = not.
 UCLASS()
@@ -57,9 +58,10 @@ private:
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<USpotLightComponent> Lights[2];       // on the left and on the right of the picture
-    FSide Sides[2];
+    UPROPERTY(Transient) TObjectPtr<USpotLightComponent> Wash;            // over the side of his car, while the picture is about him
+    FSide Sides[2], Sheen;
     FMarks His, Cars;
-    TWeakObjectPtr<const APalmVehicle> Car;     // the one he drives, drove, or stands beside
+    TWeakObjectPtr<const APalmVehicle> Car, Washed;     // the one he drives, drove, or stands beside; the one the light over its side hangs at
     FLinearColor Around[Winds], Sums[Winds];    // what the lamps give from each direction of the compass, and the round that is being counted
     FVector EyeWas = FVector::ZeroVector, Counted = FVector::ZeroVector;
     FRotator LookedWas = FRotator::ZeroRotator;

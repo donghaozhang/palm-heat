@@ -41,6 +41,7 @@ struct FPalmCloseCar
     bool bTurns = false;            // its steering wheel does
     bool bDriven = false;
     float Shows[4] = {}, Aims[4] = {};                  // stop, reverse, left, right: 0 to 1, as it is and as it is going to be
+    double HeardAt = -1.;           // when somebody last said so: a car nobody speaks for has them dark
     float Shine = 0.f, Wet = -1.f;
     int8 Wipes = -1;
     float Steer = 0.f, Speed = 0.f, Revs = 0.f, Hands = 0.f, Turning = 0.f;

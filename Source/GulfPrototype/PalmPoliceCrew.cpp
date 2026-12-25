@@ -51,6 +51,7 @@ struct FOut
     enum EBack : uint8 { Stays, Runs, Turns, Sits, Left };
     EBack Back = Stays;                             // and then he goes back to it, or it goes without him
     double BackAt = 0., TurnsAt = 0.;
+    double FarSince = -1.;                          // he left on foot and is a good way off
 };
 TArray<FOut> Outs;
 
@@ -91,11 +92,23 @@ bool FPalmPoliceCrew::Waits(APalmVehicle& Car)
     const APalmVehicle* const His = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
     // As long as he only sits there they stay where they are, and so does it.
     const bool bGoes = His && (His->GetSpeedKmh() > 12.f || FVector::DistSquared2D(His->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(4500.));
+    // On foot and a good way off, as far as they know: it drives after him, and they go on without it. That is what the patrol car does.
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    FVector Where = Car.GetActorLocation();
+    if (Him && !His) FPalmPoliceNear::Knows(*Him, Where);
+    const bool bFar = FVector::DistSquared2D(Where, Car.GetActorLocation()) > FMath::Square(Releases);
     const double Now = Car.GetWorld()->GetTimeSeconds();
     bool bWaits = false;
     for (FOut& O : Outs)
     {
         if (O.Car.Get() != &Car) continue;
+        if (!bFar || O.FarSince > Now) O.FarSince = -1.;
+        else if (O.FarSince < 0.) O.FarSince = Now;
+        if (O.bOut && O.Back == FOut::Stays && O.FarSince >= 0. && Now - O.FarSince > 1.5)
+        {
+            O.Back = FOut::Left; O.BackAt = Now;
+            UE_LOG(LogTemp, Display, TEXT("PALM_CREW follows car=%s far=%.0f t=%.2f"), *Car.GetName(), FVector::Dist2D(Where, Car.GetActorLocation()), Now);
+        }
         if (O.bOut && O.Back == FOut::Stays && bGoes)
         {
             APalmPed* const Man = O.Man.Get();

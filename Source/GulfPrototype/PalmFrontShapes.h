@@ -12,7 +12,7 @@ constexpr int32 Looks = 10;
 constexpr double Depth = 24., Glazed = 4.2;            // how far the new floor stands before the old wall, and the glass in it
 
 enum class EHole : uint8 { Many, Slit, Shop, Door, Taken };         // what is painted there: a window of many panes, a narrow one, a large one, a door. Taken: something else stands there
-struct FHole { EHole Kind = EHole::Many; double At = 0., Wide = 0., Low = 0., High = 0.; };     // At: of its middle, to the right
+struct FHole { EHole Kind = EHole::Many; double At = 0., Wide = 0., Low = 0., High = 0.; int32 Name = 0; };     // At: of its middle, to the right. Name: who keeps the shop, if it is to be one
 
 struct FWall
 {
@@ -21,7 +21,7 @@ struct FWall
     double Path = 1.e4;         // how far before it people walk by: what stands there or hangs low stays out of their way
     TArray<FHole> Holes;
     uint32 Seed = 0;
-    int32 Look = 0, Name = 0;   // which colours, and which name is on its first sign
+    int32 Look = 0;             // which colours
     bool bStreet = false;       // it looks at the street and gets a storey of its own; the others keep their wall, and only the windows are built
     bool bBusy = false;         // more shops than flats
     bool bVeils = false;        // the glass has no curtains of its own, see FPane: then they are made of cloth, here

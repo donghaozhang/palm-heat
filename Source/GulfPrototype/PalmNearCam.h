@@ -72,6 +72,8 @@ public:
     UPROPERTY(Config, EditAnywhere, Category="PalmNearCam") float SmoothFigure = 0.4f;
 
     UPROPERTY(Config, EditAnywhere, Category="PalmNearCam") float SmoothPost = 45.f;
+
+    UPROPERTY(Config, EditAnywhere, Category="PalmNearCam") float PostSeconds = 0.6f;
 };
 
 struct FPalmCarRest
@@ -109,7 +111,7 @@ private:
     float Alpha = 0.f, Want = 0.f, Free = 0.f, LastFree = 0.f, Full = 0.f, Way = 1.f, LensAxis = 0.f, OriginWay = 1.f;
     int32 Mode = 0, Changes = 0, Skipped = 0, CarsNear = 0;
     bool bCar = false;
-    float Shown = 0.f;
+    float Shown = 0.f, GlideGo = 0.f, PostFor = 0.f;
     bool bShort = false;
 
     TMap<FObjectKey, FPalmCarRest> Rest;

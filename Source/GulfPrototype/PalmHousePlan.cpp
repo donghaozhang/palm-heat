@@ -252,14 +252,14 @@ struct FDresser
         const int32 Ink = Look == FOrder::Modern ? int32(White) : int32(Trim);
         // Far over the street only its frame.
         if (P.U > 2700.) { if (bStreet && !bSmall) Fine.Frame(P.R, P.U, Hw, Hh, 10., 8., Ink, 0.); return; }
-        // Behind the pane, each a little different.
+        // Behind the pane, each a little different; behind the card of a lit one, too, which stands half a centimetre before the glass.
         if (!bSmall && Chance(.42))
         {
             const double Down = P.High * Pick(.22, .72);
-            Fine.Box(P.R - Hw, P.R + Hw, P.U + Hh - Down, P.U + Hh, O, O + .7, Blind, FModel::Front);
+            Fine.Box(P.R - Hw, P.R + Hw, P.U + Hh - Down, P.U + Hh, O, O + .3, Blind, FModel::Front);
             Fine.Box(P.R - Hw, P.R + Hw, P.U + Hh - Down - 2.5, P.U + Hh - Down, O, O + 1.4, White, FModel::Front | FModel::Low);
         }
-        else if (!bSmall && Chance(.4)) for (const int32 Side : {-1, 1}) { const double E = P.R + Side * Hw, In = E - Side * P.Wide * Pick(.14, .26); Fine.Box(FMath::Min(E, In), FMath::Max(E, In), P.U - Hh, P.U + Hh, O, O + .7, Cream, FModel::Front); }
+        else if (!bSmall && Chance(.4)) for (const int32 Side : {-1, 1}) { const double E = P.R + Side * Hw, In = E - Side * P.Wide * Pick(.14, .26); Fine.Box(FMath::Min(E, In), FMath::Max(E, In), P.U - Hh, P.U + Hh, O, O + .3, Cream, FModel::Front); }
         // Its bars: steel ones that lie, wooden ones that cross, or just one.
         const auto Bar1 = [&](double R0, double R1, double U0, double U1) { Fine.Quad(FVector(R0, U1, O + 2.6), FVector(R1, U1, O + 2.6), FVector(R1, U0, O + 2.6), FVector(R0, U0, O + 2.6), Ink); };
         const int32 Up = bSmall || P.Wide < 110. ? (Look == FOrder::Deco ? 0 : 1) : Look == FOrder::Modern ? 1 : P.Wide > 190. ? 3 : 2, Across = Look == FOrder::Modern ? 1 : Look == FOrder::Flats ? 1 : bSmall ? 1 : 3;
@@ -539,7 +539,7 @@ struct FDresser
     {
         const FWall& Is = Shape.Walls[W];
         // Down from the roof, where no window is.
-        const int32 Many = Is.Wide > 2600. ? 3 : Is.Wide > 1200. ? 2 : 1;
+        const int32 Many = Is.Wide > 2600. && !bStreet ? 3 : Is.Wide > 1200. ? 2 : 1;
         for (int32 I = 0; I < Many; ++I)
         {
             double R = Is.Wide * (I + .5) / Many;
@@ -584,6 +584,7 @@ struct FDresser
         case FOrder::Deco:
             for (int32 I = 0; I < 3; ++I) Big.Box(A - 4. - Off, B + 4. + Off, Top - 26. - I * 17., Top - 18. - I * 17., 0., 5. + Off, Accent, FModel::Open, 1.);
             Big.Box(A - 7. - Off, B + 7. + Off, Top - 6., Top + 7. + Off, -34., 8. + Off, Trim, FModel::Open, 2.);
+            if (bStreet && Order.Seed % 5 < 3) Tube({FVector(A + 8., Top - 12., 9.), FVector(B - 8., Top - 12., 9.)}, Shine());
             break;
         case FOrder::Tiled:
             Tiles(A - 46., B + 46., Top - 10. + Off, 62., Top + 52. + Off, -34., bStreet);
@@ -662,6 +663,11 @@ struct FDresser
             Big.Quad(FVector(A, Ua, 95.), FVector(B, Ub, 95.), FVector(B, Ub, -330.), FVector(A, Ua, -330.), Accent);
             Big.Quad(FVector(A, Ua + 9., 95.), FVector(B, Ub + 9., 95.), FVector(B, Ub, 95.), FVector(A, Ua, 95.), Trim);
             Big.Quad(FVector(B, Ub + 9., -330.), FVector(A, Ua + 9., -330.), FVector(A, Ua, -330.), FVector(B, Ub, -330.), Trim);
+        }
+        {
+            TArray<FVector> Way;
+            for (int32 I = 0; I <= Folds * 2; ++I) Way.Add(FVector(R0 + Long * I / (Folds * 2), Top + (I % 2 ? 78. : 0.) - 4., 90.));
+            Tube(Way, Shine());
         }
         for (int32 I = 0; I <= Folds; ++I) for (const double O : {-14., -300.}) Big.Pipe({FVector(R0 + Long * I / Folds, Is.High - (O < -100. ? 90. : 0.), O), FVector(R0 + Long * I / Folds, Top, O)}, 5., 6, White);
         Take(Is.Spot, R0, R0 + Long, -330., -20.);
@@ -926,8 +932,99 @@ struct FDresser
             Fine.Quad(FVector(R - 17., U + Foot + 12.5, 103.), FVector(R + 17., U + Foot + 12.5, 103.), FVector(R + 17., U + Foot + 12.5, 122.), FVector(R - 17., U + Foot + 12.5, 122.), Bulb);
         }
         Big.Solid(-Half, Half, U + Foot, U + Foot + High, -10., 12.);
-        Into.Boards.Add({Spot.At(0., U + Foot + High * .5, 10.), Spot.Out, Long - 30., High - 30., false});
+        Into.Boards.Add({Spot.At(0., U + Foot + High * .5, 14.), Spot.Out, Long - 30., High - 30., false});
+        Mural(Half - 14., U + Foot + 14., High - 28., 9.5);
     }
+    // What is painted on it until somebody has something better: a sunset, rays, sails or a skyline. No words, no names.
+    void Mural(double Half, double U, double High, double O)
+    {
+        double Up = O;
+        const auto Flat = [&](TConstArrayView<FVector2D> Loop, int32 Ink) { TArray<FVector> P; for (const FVector2D& E : Loop) P.Add(FVector(E.X * Half, U + E.Y * High, Up)); Big.Face(P, Ink); };
+        const auto Band = [&](double A, double B, int32 Ink) { Flat({{-1., B}, {1., B}, {1., A}, {-1., A}}, Ink); };
+        const double Tall = High / Half;        // to keep a circle round
+        const auto Disc = [&](double X, double Y, double R, double From, double To, int32 Ink)
+        {
+            TArray<FVector2D> P;
+            for (int32 I = 0; I <= 20; ++I) { const double A = (From + (To - From) * I / 20.) * UE_DOUBLE_PI / 180.; P.Add(FVector2D(X - FMath::Cos(A) * R * Tall, Y + FMath::Sin(A) * R)); }
+            Flat(P, Ink);
+        };
+        const auto Palm1 = [&](double X, double Size, double Lean, int32 Ink)
+        {
+            for (int32 I = 0; I < 5; ++I)
+            {
+                const double A = I / 5., B = (I + 1) / 5., Xa = X + Lean * A * A, Xb = X + Lean * B * B;
+                Flat({{Xb - .009, Size * B}, {Xb + .009, Size * B}, {Xa + .012, Size * A}, {Xa - .012, Size * A}}, Ink);
+            }
+            for (int32 I = 0; I < 9; ++I)
+            {
+                const double A = UE_DOUBLE_PI * (-.18 + 1.36 * I / 8.), L = Size * .42, C = FMath::Cos(A), S = FMath::Sin(A);
+                const FVector2D Top(X + Lean, Size), Mid(Top.X - C * L * .55 * Tall, Top.Y + S * L * .5 + L * .16), Tip(Top.X - C * L * Tall, Top.Y + S * L * .55 - L * .22), N(S * .05 * Tall, C * .05);
+                Flat({Top, Mid + N, Tip}, Ink);
+                Flat({Top, Tip, Mid + N}, Ink);
+                Flat({Top, Mid - N, Tip}, Ink);
+                Flat({Top, Tip, Mid - N}, Ink);
+            }
+        };
+        switch (Order.Seed % 4)
+        {
+        case 0:
+            Band(.72, 1., Navy); Band(.52, .72, FlowerPink); Band(.36, .52, Coral); Band(.24, .36, Sun); Band(0., .24, Turquoise);
+            Up += .5;
+            Disc(.12, .24, .5, 0., 180., Sun);
+            Up += .5;
+            for (int32 I = 0; I < 4; ++I) Band(.29 + I * .085, .29 + I * .085 + .026 - I * .004, I < 1 ? Sun : I < 2 ? Coral : FlowerPink);
+            for (int32 I = 0; I < 5; ++I) Flat({{-.2 + I * .05, .2 - I * .045}, {.46 - I * .04, .2 - I * .045}, {.42 - I * .04, .185 - I * .045}, {-.16 + I * .05, .185 - I * .045}}, Cream);
+            Up += .5;
+            Palm1(-.66, .8, .1, Rubber); Palm1(-.84, .56, -.05, Rubber); Palm1(.86, .62, -.08, Rubber);
+            break;
+        case 1:
+            Band(0., 1., Cream);
+            Up += .5;
+            for (int32 I = 0; I < 9; ++I)
+            {
+                const double A = UE_DOUBLE_PI * (I + .12) / 9., B = UE_DOUBLE_PI * (I + .62) / 9., R = 1.02;
+                const FVector2D Pa(-FMath::Cos(A) * R, FMath::Sin(A) * .98), Pb(-FMath::Cos(B) * R, FMath::Sin(B) * .98);
+                Flat({{0., 0.}, {FMath::Clamp(Pa.X, -1., 1.), Pa.Y}, {FMath::Clamp(Pb.X, -1., 1.), Pb.Y}}, I % 2 ? Coral : Sun);
+            }
+            Up += .5;
+            Disc(0., 0., .56, 0., 180., Turquoise);
+            Up += .5;
+            Disc(0., 0., .44, 0., 180., Navy);
+            Up += .5;
+            Disc(0., 0., .32, 0., 180., Coral);
+            Palm1(-.6, .7, .05, Rubber); Palm1(.62, .74, -.06, Rubber);
+            break;
+        case 2:
+            Band(.3, 1., Cream); Band(.2, .3, Turquoise); Band(.1, .2, Navy); Band(0., .1, Turquoise);
+            Up += .5;
+            for (int32 I = 0; I < 4; ++I)
+            {
+                const double X = -.68 + I * .44, H = .5 + .14 * (I % 2);
+                Flat({{X, .34 + H}, {X + .17, .36}, {X, .36}}, I % 2 ? Coral : Navy);
+                Flat({{X - .02, .3 + H}, {X - .02, .38}, {X - .13, .38}}, I % 2 ? Sun : Coral);
+                Flat({{X - .15, .34}, {X + .17, .34}, {X + .11, .25}, {X - .1, .25}}, White);
+            }
+            Disc(.8, .8, .11, 0., 360., Sun);
+            break;
+        default:
+            Band(0., 1., Navy);
+            Up += .5;
+            Disc(-.45, .6, .27, 0., 360., Cream);
+            Up += .5;
+            for (int32 I = 0; I < 11; ++I)
+            {
+                const double A = -1. + I * .182, H = .2 + .1 * ((I * 7) % 5);
+                const int32 Ink = I % 3 == 0 ? Coral : I % 3 == 1 ? Turquoise : FlowerPink;
+                Flat({{A, H}, {A + .17, H}, {A + .17, 0.}, {A, 0.}}, Ink);
+                Flat({{A + .04, H + .07}, {A + .13, H + .07}, {A + .13, H}, {A + .04, H}}, Ink);
+                for (int32 K = 0; K < 3; ++K) Flat({{A + .035 + K * .037, H - .04}, {A + .055 + K * .037, H - .04}, {A + .055 + K * .037, .03}, {A + .035 + K * .037, .03}}, Navy);
+            }
+            break;
+        }
+    }
+    // A bent tube that shines at night, along the points.
+    void Tube(TConstArrayView<FVector> Way, int32 Ink) { Big.Pipe(Way, 2., 5, Ink); }
+    int32 Shine() const { return Order.Seed % 3 == 0 ? TubePink : Order.Seed % 3 == 1 ? TubeGreen : TubeBlue; }
 
     void Rooftop()
     {
@@ -1019,6 +1116,7 @@ struct FDresser
                     const double E = Head + 14.;
                     const FVector2D Drum[] = {{R, E}, {R, Top + 90.}, {R + 9., Top + 90.}, {R + 9., Top + 104.}, {R - 46., Top + 104.}, {R - 46., Top + 210.}, {R - 38., Top + 210.}, {R - 38., Top + 222.}, {R - 96., Top + 222.}, {R - 96., Top + 310.}, {R - 90., Top + 310.}, {R - 90., Top + 320.}, {0., Top + 334.}};
                     Big.Lathe(Foot, Drum, 24, Wall);
+                    for (const double Z : {Top + 86., Top + 226.}) { const double Q = Z < Top + 100. ? R + 6. : R - 34.; const FVector2D Ring[] = {{Q, Z}, {Q + 4., Z}, {Q + 4., Z + 4.}, {Q, Z + 4.}}; Big.Lathe(Foot, Ring, 24, Shine()); }
                     for (int32 I = 0; I < 16; ++I)
                     {
                         const double Q = UE_DOUBLE_TWO_PI * I / 16.;
@@ -1108,8 +1206,19 @@ struct FDresser
         Big.Box(-6., W + 9., U1, U1 + 16., -17., 17., Trim, FModel::All, 2.);
         Big.Box(-6., W + 9., U0 - 16., U0, -17., 17., Trim, FModel::All, 2.);
         for (double U = U0 + 60.; U < U1; U += 230.) Fine.Box(-26., 0., U, U + 12., -5., 5., SteelDark, FModel::All);
-        Into.Boards.Add({Flat.At(W * .5, (U0 + U1) * .5, 12.), Flat.Out, W - 16., U1 - U0 - 20., true});
-        Into.Boards.Add({Flat.At(W * .5, (U0 + U1) * .5, -12.), Flat.Out * -1., W - 16., U1 - U0 - 20., true});
+        // Lines and arrows of light on both sides.
+        for (const double O : {14., -14.})
+        {
+            Tube({FVector(9., U0 + 12., O), FVector(9., U1 - 12., O), FVector(W - 9., U1 - 12., O), FVector(W - 9., U0 + 12., O), FVector(9., U0 + 12., O)}, Shine());
+            const int32 Many = FMath::Max(3, FMath::RoundToInt32((U1 - U0) / 130.));
+            for (int32 I = 0; I < Many; ++I)
+            {
+                const double M = U0 + (U1 - U0) * (I + .5) / Many;
+                Tube({FVector(26., M + 26., O), FVector(W * .5, M - 14., O), FVector(W - 26., M + 26., O)}, I % 2 ? Bulb : TubePink);
+            }
+        }
+        Into.Boards.Add({Flat.At(W * .5, (U0 + U1) * .5, 17.), Flat.Out, W - 16., U1 - U0 - 20., true});
+        Into.Boards.Add({Flat.At(W * .5, (U0 + U1) * .5, -17.), Flat.Out * -1., W - 16., U1 - U0 - 20., true});
     }
 };
 }

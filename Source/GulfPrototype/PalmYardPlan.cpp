@@ -348,13 +348,14 @@ void FSite::Star(double X, double Y)
                 for (const double Up : {-1., 1.}) F.Ball(Mid + U * (B.HalfWide * (2. * (I + .5) / Many - 1.)) + V * ((B.HalfHigh - 5.5) * Up) + FVector(0., 12. * Side, 0.), FVector(2.4, 2.4, 2.4), 6, 4, Of(E::Lamp, 0xFFE2A8));
         }
     }
+    // A star on top, of deep colours: a pale one is a white blot at night.
     const FVector Mid(-34., 0., 486.);
-    L.Ball(Mid, FVector(15., 15., 15.), 12, 8, Of(E::Lamp, 0xFFD873));
+    L.Ball(Mid, FVector(15., 15., 15.), 12, 8, Of(E::Lamp, 0xDB8E1C));
     for (int32 I = 0; I < 14; ++I)
     {
         const double A = UE_DOUBLE_TWO_PI * I / 14., R = I % 2 ? 44. : 66.;
         const FVector Way(FMath::Cos(A), 0., FMath::Sin(A));
-        L.Pipe(Mid + Way * 10., Mid + Way * R, 4., .3, 6, Of(E::Lamp, I % 2 ? 0xFF9EB0 : 0xFFD873), false);
+        L.Pipe(Mid + Way * 10., Mid + Way * R, 4., .3, 6, Of(E::Lamp, I % 2 ? 0xE0506A : 0xDB8E1C), false);
     }
     Solid(FVector(0., 0., 16.), FVector(70., 34., 18.));
     Solid(FVector(0., 0., 210.), FVector(40., 7., 210.));
@@ -1001,7 +1002,7 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             {
                 L.Box(FVector(At, 6., 56.), FVector(17., 17., 66.), Of(E::Plaster, Rose, .8f), 2.);
                 L.Box(FVector(At, 6., 125.), FVector(21., 21., 4.), Of(E::Plaster, Chalk), 2.);
-                L.Ball(FVector(At, 6., 143.), FVector(14., 14., 14.), 14, 9, Of(E::Lamp, 0xFFE2B0));
+                L.Ball(FVector(At, 6., 143.), FVector(14., 14., 14.), 14, 9, Of(E::Lamp, 0xF0BE7C));
                 Solids.Add({FVector(At, 6., 64.), FVector(18., 18., 66.)});
             }
             const FVector2D Path[] = {{S0 + 190., -10.}, {S0 + 410., -10.}, {S0 + 410., 470.}, {S0 + 190., 470.}};

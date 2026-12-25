@@ -288,6 +288,7 @@ void UPalmYards::Skins()
             Set(TEXT("RoundC"), Is.C);
             Set(TEXT("LampA"), Is.LampA);
             Set(TEXT("LampB"), Is.LampB);
+            Water->SetVectorParameterValue(TEXT("Body"), FLinearColor(.20f, .66f, .74f));      // the paint of its walls
             Water->SetVectorParameterValue(TEXT("Keel"), FLinearColor(float(Is.Keel.X), float(Is.Keel.Y), Hand * float(Is.Keel.Z), Hand * float(Is.Keel.W)));
         }
     }

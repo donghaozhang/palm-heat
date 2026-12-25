@@ -1293,7 +1293,13 @@ void UPalmLife::Cheap(bool bOn)
             Man.bRays = Seen->bVisibleInRayTracing;
             if (const USkeletalMesh* const Mesh = Seen->GetSkeletalMeshAsset()) Seen->OverrideMinLOD(FMath::Min(2, Mesh->GetLODNum() - 1));
         }
-        else Seen->bOverrideMinLod = false;
+        else
+        {
+            // The renderer holds on to the limit until it is given him anew, and a finer form than that ends the game. Giving him his shadow back does that
+            // too, but not if somebody else has done so already.
+            Seen->bOverrideMinLod = false;
+            Seen->MarkRenderStateDirty();
+        }
         Seen->SetCastShadow(!bFar);
         Seen->SetVisibleInRayTracing(!bFar && Man.bRays);
     }

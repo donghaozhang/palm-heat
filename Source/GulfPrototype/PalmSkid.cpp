@@ -736,6 +736,7 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
     const FPalmCityState& City = PalmCity::Now(World);
     FLine& Line = LineOf(Car, Corner, Rubbed);
     const bool bNew = Now - Line.Seen > .12 || FVector::DistSquared(Line.To, Ground) > FMath::Square(Speed.Size() * Dt + 60.);         // on sand To stays where it is, so before long it looks again
+    if (bNew && Line.Strip.IsValid()) End(Line);           // the wheel has been in the air for a moment (FPalmRideStand::bDown), and the mark runs out where it left the road
     if (bNew) { Line.bRoad = IsRoad(Car, Ground); Line.From = Line.To = Ground; Line.Owes = .7f; }
     Line.Seen = Now;
     if (Line.bRoad)

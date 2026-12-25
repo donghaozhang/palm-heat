@@ -32,6 +32,9 @@ void More(std::atomic<float>& Most, float Value) { if (Value > Most.load(std::me
 
 TAutoConsoleVariable<int32> CVarDust(TEXT("palm.Gait.Dust"), 1,
     TEXT("A shoe that stops him out of a run or turns him round raises a little dust, where the ground is dry. 0: none."));
+TAutoConsoleVariable<int32> CVarGaitLog(TEXT("palm.Gait.Log"), 0,
+    TEXT("1: a line PALM_GAIT step for every shoe that moves more than two centimetres while it bears weight, with when it began to and in how many pictures the grip had it."));
+std::atomic<int32> GHeldShoes{0};
 constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f;       // cm/s2, deg/s, cm/s he came with, and how wet the ground may be
 
 /** A few pale flakes, low over the ground, the way he was going. */
@@ -74,6 +77,8 @@ struct FMeasuredShoe
     FVector Last = FVector::ZeroVector, At = FVector::ZeroVector;
     float Floor = 0.f, Seconds = 0.f, Far = 0.f, Fastest = 0.f, Turned = 0.f, Speed = 0.f;
     bool bSeen = false, bDown = false, bKeys = true;
+    float Went = -1.f;      // seconds after it came down
+    int32 Seen = 0, Held = 0;
 };
 struct FMeasuredSums { int32 Steps = 0; float Sum = 0.f, Most = 0.f; };
 struct FMeasured
@@ -145,6 +150,8 @@ void PalmGait::Told(float Back, float Fore, float Kept, float Gave)
     More(GToldGave, Gave);
 }
 
+void PalmGait::Held(int32 Shoes) { GHeldShoes = Shoes; }
+
 void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
 {
     static const FName Balls[2] = {TEXT("ball_l"), TEXT("ball_r")};
@@ -187,7 +194,7 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
         S.bSeen = true;
         if (bDown && !S.bDown && M.Fast > DustPace && (M.Slows > DustSlows || FMath::Abs(Turned) / Dt > DustRate) && PalmGait::Weight() && CVarDust.GetValueOnGameThread() != 0)
             Raise(Hero, FVector(At.X, At.Y, Then.GetLocation().Z), Step.SizeSquared2D() > 1. ? Step.GetSafeNormal2D() : Hero.GetActorForwardVector(), FMath::Clamp(M.Fast / 690.f, .5f, 1.f));
-        if (bDown && !S.bDown) { S.At = At; S.Seconds = S.Far = S.Fastest = S.Turned = 0.f; S.bKeys = true; }
+        if (bDown && !S.bDown) { S.At = At; S.Seconds = S.Far = S.Fastest = S.Turned = 0.f; S.Went = -1.f; S.Seen = S.Held = 0; S.bKeys = true; }
         if (bDown)
         {
             S.Seconds += Dt;
@@ -195,11 +202,20 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
             S.Fastest = FMath::Max(S.Fastest, Speed);
             S.Turned += FMath::Abs(Turned);
             S.bKeys &= bKeys;
+            ++S.Seen;
+            S.Held += (GHeldShoes >> I) & 1;
+            if (S.Went < 0.f && S.Far > 1.f) S.Went = S.Seconds;
         }
         else if (S.bDown && S.Seconds >= MeasureLeast && S.Fastest > 40.f)
         {
             FMeasuredSums& Of = M.Sums[S.Turned > 40.f ? Turns : !S.bKeys ? Stops : S.Fastest > 430.f ? Sprints : S.Fastest > 165.f ? Jogs : Walks];
             ++Of.Steps;
+            if (S.Far > 2.f && CVarGaitLog.GetValueOnGameThread() != 0)
+            {
+                const UPalmMotionAnimInstance* const Anim = Cast<UPalmMotionAnimInstance>(Mesh->GetAnimInstance());
+                UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT step %s of a %s: %.2f s on the ground, moved %.1f cm from %.2f s on, the grip had it in %d of %d pictures (%s, %.0f cm/s)"), I == 0 ? TEXT("left") : TEXT("right"),
+                    MeasuredNames[int32(&Of - M.Sums)], S.Seconds, S.Far, S.Went, S.Held, S.Seen, Anim ? *Anim->LeadRole.ToString() : TEXT("-"), Speed);
+            }
             Of.Sum += S.Far;
             Of.Most = FMath::Max(Of.Most, S.Far);
         }

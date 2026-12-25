@@ -2,6 +2,7 @@
 
 #include "PalmRideSpring.h"
 #include "PalmSkid.h"
+#include "PalmSound.h"
 #include "PalmVehicle.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
@@ -14,7 +15,7 @@
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -22,6 +23,8 @@ FAutoConsoleVariableRef CVarSlide(TEXT("palm.Ride.Slide"), GSlide,
     TEXT("1 = with the hand brake on the tail of the player's car comes round and is caught; 0 = the car spins on the spot. Counts only while palm.Ride is 1."), ECVF_Default);
 FAutoConsoleVariableRef CVarBumps(TEXT("palm.Ride.Bumps"), GBumps,
     TEXT("1 = near by one sees that a street is not quite even; 0 = flat as a table."), ECVF_Default);
+FAutoConsoleVariableRef CVarThuds(TEXT("palm.Ride.Thuds"), GThuds,
+    TEXT("1 = one hears the wheels of a near car meet a kerb, and the car come down after a jump; 0 = neither, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 
 // Metres are counted as the lens sees them: a long lens brings a car nearer.
 constexpr float NearBy = 3200.f, FarOff = 11000.f;
@@ -97,7 +100,7 @@ struct FGears
 struct FCost
 {
     uint64 Frame = 0, Now = 0, All = 0, Worst = 0;
-    int32 Frames = 0, Steps = 0, Near = 0, Rays = 0, Spared = 0;
+    int32 Frames = 0, Steps = 0, Near = 0, Rays = 0, Spared = 0, Thuds = 0;
     double Said = -1.;
     const UWorld* World = nullptr;
 
@@ -111,8 +114,8 @@ struct FCost
         const double Time = In->GetTimeSeconds();
         if (World != In || Time < Said) { *this = FCost(); World = In; Said = Time; return; }
         if (Time - Said < 30. || Frames < 1) return;
-        UE_LOG(LogTemp, Display, TEXT("PALM_RIDE cost frames=%d cars=%.1f near=%.1f ms_per_frame=%.3f worst_ms=%.3f kerb_rays=%.1f ground_rays_spared=%.1f"), Frames, float(Steps) / Frames,
-            float(Near) / Frames, FPlatformTime::ToMilliseconds64(All) / Frames, FPlatformTime::ToMilliseconds64(Worst), float(Rays) / Frames, float(Spared) / Frames);
+        UE_LOG(LogTemp, Display, TEXT("PALM_RIDE cost frames=%d cars=%.1f near=%.1f ms_per_frame=%.3f worst_ms=%.3f kerb_rays=%.1f ground_rays_spared=%.1f thuds=%d"), Frames, float(Steps) / Frames,
+            float(Near) / Frames, FPlatformTime::ToMilliseconds64(All) / Frames, FPlatformTime::ToMilliseconds64(Worst), float(Rays) / Frames, float(Spared) / Frames, Thuds);
         *this = FCost(); World = In; Said = Time;
     }
 };
@@ -123,6 +126,14 @@ struct FClock
     const uint64 Began = FPlatformTime::Cycles64();
     ~FClock() { Cost.Add(FPlatformTime::Cycles64() - Began); }
 };
+
+/** A tyre meets an edge, or the whole car comes down. The door of a car that shuts is the same short low knock, so slowed down it does for both; a heavy car sounds lower. */
+void Thud(const UObject* In, const FVector& At, float Loud, float MassKg)
+{
+    if (GThuds == 0 || Loud < .05f) return;
+    ++Cost.Thuds;
+    UPalmSound::Play(In, TEXT("car_door_close"), At, Loud, .7f * FMath::Clamp(FMath::Pow(1450.f / FMath::Max(400.f, MassKg), .13f), .72f, 1.1f) * FMath::FRandRange(.95f, 1.05f));
+}
 
 /** What the log says of the car the player drives. */
 struct FTold
@@ -149,6 +160,7 @@ struct FPalmRideState
     FVector At = FVector::ZeroVector, Speed = FVector::ZeroVector;      // after the last step
     float Hush = 0.f, Shake = 0.f, Idle = 0.f, Stood = 0.f;
     float Steer = 0.f;                      // how far the front wheels are drawn turned, radians
+    float Air = 0.f, Fell = 0.f;            // how long no wheel has touched the ground, and how fast it fell
     PalmRide::FGears Gears;
     double Asked = -1.;                     // when he wanted to get out of it
     uint8 Level = 2, Blind = 0;
@@ -244,7 +256,9 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     }
 
     const float Bumps = bNear && PalmRide::GBumps != 0 ? FMath::Clamp((FMath::Abs(U) - 120.f) / 600.f, 0.f, 1.f) : 0.f;
-    float Low = MAX_flt, High = -MAX_flt;
+    float Low = MAX_flt, High = -MAX_flt, Kerb = 0.f;
+    int32 Meet = 0;
+    FVector Where = FVector::ZeroVector;
     bool bFlat = FMath::Abs(V.VerticalSpeed) < 3.f && !V.Road.Crash.bActive;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRideKerb), false, &V);
     if (V.Driver) Query.AddIgnoredActor(V.Driver);
@@ -273,10 +287,28 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
             if (World->LineTraceSingleByObjectType(Edge, Ahead + FVector(0, 0, 24.), Ahead - FVector(0, 0, S.Radius[I] + 12.), FCollisionObjectQueryParams(ECC_WorldStatic), Query) &&
                 !Edge.bStartPenetrating && Edge.ImpactNormal.Z > .58f) W.See(FVector2D(Ahead), float(Edge.ImpactPoint.Z));
         }
-        W.Rest(FVector2D(Hub), FVector2D(Forward), S.Radius[I], Under);
+        if (const float Met = W.Rest(FVector2D(Hub), FVector2D(Forward), S.Radius[I], Under); Met > 5.f && Met < FPalmRideWheel::Climbs)
+        {
+            Kerb = FMath::Max(Kerb, Met); Where += Wheel.SupportPoint; ++Meet;
+        }
         S.Ground.Height[I] = W.Lift + Bumps * PalmRide::Uneven(Hub);
     }
     S.bFlat = bFlat && High - Low < .6f;
+
+    // An axle that meets a kerb, louder the faster it does, and the car that comes down after a jump.
+    const float Mass = V.Road.MassKg, Ear = V.Driver ? 1.f : .8f;
+    if (const float Fast = float(Speed.Size2D()); Meet > 0 && Fast > 110.f)
+        PalmRide::Thud(World, Where / Meet, Ear * FMath::Clamp(Fast / 1300.f, .1f, .75f) * FMath::Clamp(Kerb / 14.f, .4f, 1.2f) * (Meet > 1 ? 1.f : .75f), Mass);
+    if (Low > High) { S.Air = bNew ? 0.f : S.Air + Dt; S.Fell = bNew ? 0.f : FMath::Min(S.Fell, V.VerticalSpeed); }
+    else if (S.Air > 0.f)
+    {
+        if (bNear && S.Air > .12f && S.Fell < -200.f)
+        {
+            PalmRide::Thud(World, FVector(P.X, P.Y, Low), Ear * FMath::Clamp(-S.Fell / 700.f, .3f, 1.f), Mass * 2.f);
+            if (V.Driver) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE landed id=%s air_s=%.2f fell_kmh=%.0f"), *V.ModelId, S.Air, -S.Fell * .036f);
+        }
+        S.Air = S.Fell = 0.f;
+    }
 
     float Along = 0.f, Across = 0.f;
     if (bNew)

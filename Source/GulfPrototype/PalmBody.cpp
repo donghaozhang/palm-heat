@@ -313,11 +313,13 @@ void FPalmBody::Evaluate(FPoseContext& Output)
         const double Far = Away.Size(), Arm = FVector::Dist(Palm, Joint);
         const float Wants = Far < BodyThigh * K && Far > 1. && Arm > 20. ? float((BodyThigh * K - Far) / Arm) : 0.f;
         Off[I].X += (Wants - Off[I].X) * (Dt > 0.f ? 1.f - FMath::Exp(-Dt / .05f) : 0.f);
-        // The clips hold the arms away from the body like a wrestler's. Only to the side: forward and back they swing.
+        // The clips hold the arms away from the body like a wrestler's, a palm eight centimetres further from the trousers than it hangs, and in the walk no less. Only to the side: forward and back
+        // they swing. And only so far as there is room at this moment, for a swinging hand comes near the thigh by itself.
         const double Wide = (Palm.X - On.X) * (I ? -1. : 1.);
-        const float Comes = Arm > 20. ? float(FMath::Clamp((Wide - BodyHang * K) / Arm, 0., .08)) * FMath::Min(1.f, Stand + .6f * Go) : 0.f;
+        const float Comes = Arm > 20. ? float(FMath::Clamp((Wide - BodyHang * K) / Arm, 0., FMath::Lerp(.08, .16, double(Go)))) * FMath::Min(1.f, Stand + .95f * Go) : 0.f;
         Off[I].Y += (Comes - Off[I].Y) * (Dt > 0.f ? 1.f - FMath::Exp(-Dt / .25f) : 0.f);
-        FQuat Moves = BodyTilt(FMath::RadiansToDegrees(double(Off[I].Y)) * Whole * (I ? 1. : -1.));
+        const double Room = Arm > 20. ? FMath::Max((Wide - BodyThigh * K) / Arm, 0.) : 0.;
+        FQuat Moves = BodyTilt(FMath::RadiansToDegrees(FMath::Min(double(Off[I].Y), Room)) * Whole * (I ? 1. : -1.));
         if (Off[I].X > .002f)
         {
             FVector Aside = Away.GetSafeNormal(1.e-4, FVector(I ? -1. : 1., 0., 0.));

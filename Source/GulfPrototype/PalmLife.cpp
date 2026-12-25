@@ -414,7 +414,7 @@ void UPalmLife::Measure(FMan& Man)
     Man.Scale = !bHeights ? 1.f : Ped->GetRosterIndex() < 40 ? FMath::Lerp(.95f, 1.04f, U) : FMath::Lerp(.92f, 1.f, U);
     Ped->GetMesh()->SetRelativeScale3D(FVector(Man.Scale));
     Ped->Pace = Man.bJogs ? 1.7f : bHeights ? FMath::Lerp(.82f, 1.14f, (Man.Hash >> 20) % 101 / 100.f) : 1.f;
-    if (bRains && Man.Hash % 10 >= 4) Ped->Pace *= 1.28f;       // the others have an umbrella
+    if (bRains && !HasUmbrella(Man)) Ped->Pace *= 1.28f;
 }
 
 void UPalmLife::Mend()
@@ -474,7 +474,7 @@ void UPalmLife::Alone(double Now)
             continue;
         }
         if (Man.bServes) { Man.Pose = EPalmPose::Tray; continue; }
-        const EPalmPose Else = bRains ? (Man.Hash % 10 < 4 ? EPalmPose::Umbrella : EPalmPose::None) : Man.bJogs ? EPalmPose::None : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
+        const EPalmPose Else = bRains ? (HasUmbrella(Man) ? EPalmPose::Umbrella : EPalmPose::None) : Man.bJogs ? EPalmPose::None : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
         if (bMinds && bStill && React && React->IsOnlooker(*Ped) && (Ped->Phase > 0.f || !UPalmFear::IsOn()))       // he is there, and not only held up on his way
         {
             const uint32 Does = (Man.Hash >> 6) % 10;

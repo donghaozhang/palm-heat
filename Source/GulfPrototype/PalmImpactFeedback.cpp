@@ -1,5 +1,6 @@
 #include "PalmImpactFeedback.h"
 #include "PalmCrashFx.h"
+#include "PalmDent.h"
 #include "PalmMap.h"
 
 #include "PalmAction.h"
@@ -227,7 +228,7 @@ EPalmGround UPalmImpactFeedback::GroundOf(const FHitResult& Hit)
     const UPrimitiveComponent* Part = Hit.GetComponent();
     if (!Part) return EPalmGround::Concrete;
     if (Cast<ACharacter>(Hit.GetActor())) return EPalmGround::Flesh;
-    if (Cast<APalmVehicle>(Hit.GetActor())) return EPalmGround::Metal;
+    if (const auto* Car = Cast<APalmVehicle>(Hit.GetActor())) return UPalmDents::OnGlass(*Car, Hit.ImpactPoint, Hit.TraceEnd - Hit.TraceStart) ? EPalmGround::Glass : EPalmGround::Metal;
     if (Part->GetClass()->GetName().Contains(TEXT("Landscape"))) return EPalmGround::Sand;
 
     int32 Section = 0;

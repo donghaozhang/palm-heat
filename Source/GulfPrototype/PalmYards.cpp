@@ -6,18 +6,17 @@
 #include "PalmVehicleCabin.h"
 #include "PalmYardPaint.h"
 #include "PalmYardPlan.h"
-#include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
 #include "Components/BrushComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/UObjectIterator.h"
@@ -35,7 +34,7 @@ const TCHAR* const Guests[] = {TEXT("Palmetto"), TEXT("Cabana"), TEXT("Drover"),
 
 constexpr double Over = 240., Pit = -70.;       // cm: what lies that far below the foot of the wall is no pavement
 constexpr int32 PlacesAStep = 6, AtOnce = 14000;
-constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 2600.f, LampFar = 7000.f, WireCell = 28.f;
+constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 2600.f, LampFar = 9000.f, WireCell = 28.f;
 
 // 0 by day, 1 when it is night enough for lamps.
 float NightOf(const UWorld* World)
@@ -55,12 +54,6 @@ bool ForMany(const UStaticMesh& Mesh)
 {
     for (const FStaticMaterial& Slot : Mesh.GetStaticMaterials()) if (!Slot.MaterialInterface || !Slot.MaterialInterface->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes)) return false;
     return true;
-}
-
-FVector Eye(const UWorld* World)
-{
-    const APlayerController* const PC = World->GetFirstPlayerController();
-    return PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
 }
 }
 
@@ -449,26 +442,39 @@ bool UPalmYards::Raise()
     }
     Grow(Palms, true);
     Grow(Bushes, false);
-    // The light of the water on the deck, and one more for the bar; both only at night and near by.
-    if (Made.Plan.bPool)
-        for (const FVector& P : {Made.Plan.Pool + FVector(-260., 0., 70.), Made.Plan.Pool + FVector(300., 40., 70.)})
+    for (const FPalmYardPlan::FGlow& Glow : Made.Plan.Lights)
+    {
+        // Each lights its own corner, throws no shadow and goes out from afar.
+        const bool bSpot = !Glow.To.Equals(Glow.At, 1.);
+        UPointLightComponent* Lamp = nullptr;
+        if (bSpot)
         {
-            UPointLightComponent* const Lamp = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
-            Holder->AddInstanceComponent(Lamp);
-            Lamp->SetMobility(EComponentMobility::Movable);
-            Lamp->SetupAttachment(Holder->GetRootComponent());
-            Lamp->SetRelativeTransform(Its(P, 0.));
-            Lamp->bUseInverseSquaredFalloff = false;
-            Lamp->LightFalloffExponent = 2.2f;
-            Lamp->SetIntensity(0.f);
-            Lamp->SetLightColor(FLinearColor(.16f, .86f, .80f));
-            Lamp->SetAttenuationRadius(1250.f);
-            Lamp->SetSpecularScale(0.f);
-            Lamp->SetCastShadows(false);
-            Lamp->SetVisibility(false);
-            Lamp->RegisterComponent();
-            Lamps.Add({Lamp, Lamp->GetComponentLocation()});
+            USpotLightComponent* const Down = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
+            Down->SetInnerConeAngle(34.f);
+            Down->SetOuterConeAngle(66.f);
+            Lamp = Down;
         }
+        else Lamp = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Lamp);
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetupAttachment(Holder->GetRootComponent());
+        const FVector From = Its(Glow.At, 0.).GetLocation();
+        Lamp->SetRelativeLocationAndRotation(From, bSpot ? (Its(Glow.To, 0.).GetLocation() - From).Rotation() : FRotator::ZeroRotator);
+        Lamp->SetIntensityUnits(ELightUnits::Candelas);
+        Lamp->SetIntensity(0.f);
+        Lamp->SetLightColor(FColor(uint8(Glow.Hex >> 16), uint8(Glow.Hex >> 8), uint8(Glow.Hex)));
+        Lamp->SetAttenuationRadius(float(Glow.Reach));
+        Lamp->SetSourceRadius(bSpot ? 14.f : 40.f);
+        Lamp->SetSpecularScale(bSpot ? .6f : .1f);
+        Lamp->SetCastShadows(false);
+        Lamp->MaxDrawDistance = LampFar;
+        Lamp->MaxDistanceFadeRange = 2000.f;
+        Lamp->SetVisibility(false);
+        Lamp->RegisterComponent();
+        FLamp& Mine = Lamps.AddDefaulted_GetRef();
+        Mine.Is = Lamp;
+        Mine.Power = float(Glow.Power);
+    }
     ++Lot;
     Next = 0;
     return false;
@@ -538,8 +544,9 @@ void UPalmYards::Show(bool bShow)
         Holder->SetActorEnableCollision(bShow);
     }
     Wild(bShow);
-    if (!bShow) for (const FLamp& Each : Lamps) if (UPointLightComponent* const Lamp = Each.Is.Get()) Lamp->SetVisibility(false);
-    LooksAt = 0.;
+    DarkWas = -1.f;
+    if (bShow) Light();
+    else for (const FLamp& Each : Lamps) if (UPointLightComponent* const Lamp = Each.Is.Get()) Lamp->SetVisibility(false);
     UE_LOG(LogTemp, Display, TEXT("PALM_YARDS on=%d yards=%d"), bShow ? 1 : 0, Yards);
 }
 
@@ -561,6 +568,12 @@ void UPalmYards::Light()
         Each->SetScalarParameterValue(TEXT("Wet"), Wet);
         if (Each == Skin) Each->SetScalarParameterValue(TEXT("Lamps"), 7.f * Dark);
     }
+    for (const FLamp& Each : Lamps)
+        if (UPointLightComponent* const Lamp = Each.Is.Get())
+        {
+            if (Lamp->IsVisible() != (Dark > .02f)) Lamp->SetVisibility(Dark > .02f);
+            Lamp->SetIntensity(Each.Power * Dark);
+        }
     if (!Water) return;
     if (bPool) { Water->SetScalarParameterValue(TEXT("Night"), Dark); Water->SetScalarParameterValue(TEXT("Rain"), Rain); }
     else Water->SetVectorParameterValue(TEXT("Glow"), FLinearColor(.05f, .75f, .72f) * (.9f * Dark));
@@ -573,14 +586,6 @@ void UPalmYards::Keep()
     if (Now < LooksAt) return;
     LooksAt = Now + (PalmCity::Now(World).Late > .2f ? .6 : .25);
     Light();
-    const FVector From = Eye(World);
-    for (const FLamp& Each : Lamps)
-        if (UPointLightComponent* const Lamp = Each.Is.Get())
-        {
-            const float Near = float(FMath::Clamp((LampFar - FVector::Dist(From, Each.At)) / 1500., 0., 1.)), Is = Near * DarkWas;
-            if (Lamp->IsVisible() != (Is > .01f)) Lamp->SetVisibility(Is > .01f);
-            if (Is > .01f) Lamp->SetIntensity(7.5f * Is);
-        }
     // Another part of the map has come in: the board may be a new one.
     if (const int32 Many = LevelsIn(*World); Many != Levels)
     {

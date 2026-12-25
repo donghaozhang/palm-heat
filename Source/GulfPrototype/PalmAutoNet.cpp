@@ -35,6 +35,7 @@ constexpr double Jumps = 2000.;             // so far from one way to the next
 constexpr float NookRoad = 2500.f;          // so far from the middle of a lane nobody in a car looks for him
 constexpr float Barred = 20000.f;           // what a short cut costs that runs into a wall: he rather goes 200 m round it
 constexpr float Squeeze = 1200.f;           // and one where a ray gets through but he has to turn his way past a post or the end of a wall
+constexpr int32 Together = 8;               // so many nodes are a part of the city, fewer may be the inside of a house
 constexpr int32 LinksAFrame = 50, SpotsAFrame = 4, PopsAFrame = 400;
 const FVector Belt(0., 0., 92.);            // from the ground, where the nodes are
 }
@@ -107,7 +108,7 @@ void FPalmAutoNet::Link(int32 I)
     if (bLooks && Nodes.IsValidIndex(I + 1) && Nodes[I + 1].Strip == Node.Strip)
     {
         const FVector A = Node.At + Belt, B = Nodes[I + 1].At + Belt;
-        if (Walled(A, B)) { ++Built; Dearer(I, I + 1, Barred); }
+        if (Walled(A, B)) { ++Built; Dearer(I, I + 1, Barred); Node.bShut = Nodes[I + 1].bShut = true; }        // one of the two is inside: which one, Part finds out
         else if (Tight(A, B)) { ++Tights; Dearer(I, I + 1, Squeeze); }
     }
 
@@ -130,6 +131,30 @@ void FPalmAutoNet::Link(int32 I)
         Walls += bWall;
         Tights += bTight;
         Tie(I, B.Node, Long, Long * 1.5f + (bWall ? Barred : bTight ? Squeeze : 200.f));
+    }
+}
+
+// Where a building went up over a path, the few nodes on one side of its wall are inside. Nobody sees him there, so he would rather hide there than anywhere else, and he never gets in. An alley
+// has walls round it as well, but its own path is whole: that one he gets into.
+void FPalmAutoNet::Part()
+{
+    TBitArray<> Seen(false, Nodes.Num());
+    TArray<int32> Its;
+    for (int32 I = 0; I < Nodes.Num(); ++I)
+    {
+        if (Seen[I]) continue;
+        Its.Reset();
+        Its.Add(I);
+        Seen[I] = true;
+        bool bCut = false;
+        for (int32 K = 0; K < Its.Num(); ++K)
+        {
+            bCut |= Nodes[Its[K]].bShut;
+            for (const FLink& L : Links[Its[K]]) if (L.Cost < Barred && !Seen[L.To]) { Seen[L.To] = true; Its.Add(L.To); }
+        }
+        const bool bInside = bCut && Its.Num() < Together;
+        for (const int32 Each : Its) Nodes[Each].bShut = bInside;
+        Shuts += bInside ? Its.Num() : 0;
     }
 }
 
@@ -193,7 +218,10 @@ bool FPalmAutoNet::Build(const UWorld* Its)
         break;
     case EStage::Links:
         for (const int32 Last = FMath::Min(Nodes.Num(), Slice + (bLooks ? LinksAFrame / 2 : LinksAFrame)); Slice < Last; ++Slice) Link(Slice);
-        if (Slice >= Nodes.Num()) { Stage = EStage::Spots; Slice = 0; }
+        if (Slice < Nodes.Num()) break;
+        if (bLooks) Part();
+        Stage = EStage::Spots;
+        Slice = 0;
         break;
     case EStage::Spots:
         for (const int32 Last = FMath::Min(Places.Num(), Slice + SpotsAFrame); Slice < Last; ++Slice)
@@ -211,15 +239,15 @@ bool FPalmAutoNet::Build(const UWorld* Its)
         if (Slice < Places.Num()) break;
         Clear();
         Reaches = MAX_flt;
-        for (int32 I = 0; I < Nodes.Num(); ++I) if (Nodes[I].Road >= NookRoad) Put(I, 0.f, 0.f, INDEX_NONE);
+        for (int32 I = 0; I < Nodes.Num(); ++I) if (Nodes[I].Road >= NookRoad && !Nodes[I].bShut) Put(I, 0.f, 0.f, INDEX_NONE);
         Stage = EStage::Nooks;
         break;
     case EStage::Nooks:
         if (!Spreads()) break;
         for (int32 I = 0; I < Nodes.Num(); ++I) Nodes[I].Nook = Far(I);
         Stage = EStage::Stands;
-        UE_LOG(LogPalmAutoNet, Display, TEXT("PALM_AUTO net stands: nodes=%d ways=%d shore=%d walled=%d built_over=%d tight=%d"), Nodes.Num(), int32(UE_ARRAY_COUNT(FreeWays)), Places.Num(), Walls,
-            Built, Tights);
+        UE_LOG(LogPalmAutoNet, Display, TEXT("PALM_AUTO net stands: nodes=%d ways=%d shore=%d walled=%d built_over=%d tight=%d shut_in=%d"), Nodes.Num(), int32(UE_ARRAY_COUNT(FreeWays)), Places.Num(),
+            Walls, Built, Tights, Shuts);
         break;
     default: break;
     }
@@ -235,6 +263,7 @@ void FPalmAutoNet::Clear()
     By.Init(INDEX_NONE, Nodes.Num());
     Heap.Reset();
     Feared.Reset();
+    bFromShut = false;
 }
 
 void FPalmAutoNet::Put(int32 Node, float Costs, float Long, int32 From)
@@ -260,14 +289,18 @@ void FPalmAutoNet::Spread(const FVector& From, float Reach, double Clock, TConst
     {
         if (!IsHere(I)) continue;
         const double Away = FVector::Dist2D(From, Nodes[I].At);
-        Behind = FMath::Min(Behind, Away);
+        if (!Nodes[I].bShut) Behind = FMath::Min(Behind, Away);
         if (Away < Least && !Walled(From, Nodes[I].At + Belt)) Least = Away;
     }
     const bool bBehind = Least >= 4000.;
     if (bBehind) Least = Behind;
     if (Least > 4000.) return;          // nobody gets anywhere from here
     for (int32 I = 0; I < Nodes.Num(); ++I)
-        if (const double Away = FVector::Dist2D(From, Nodes[I].At); Away < Least + 500. && IsHere(I) && (bBehind || !Walled(From, Nodes[I].At + Belt))) Put(I, float(Away) * 1.5f, float(Away), INDEX_NONE);
+        if (const double Away = FVector::Dist2D(From, Nodes[I].At); Away < Least + 500. && IsHere(I) && (bBehind ? !Nodes[I].bShut : !Walled(From, Nodes[I].At + Belt)))
+        {
+            Put(I, float(Away) * 1.5f, float(Away), INDEX_NONE);
+            bFromShut |= Nodes[I].bShut;            // he is in there himself
+        }
 }
 
 bool FPalmAutoNet::Spreads()

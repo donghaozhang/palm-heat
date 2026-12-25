@@ -28,6 +28,7 @@
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "RenderUtils.h"
 #include "StaticMeshResources.h"
+#include "Tasks/Task.h"
 #include "TimerManager.h"
 
 using namespace PalmHN;
@@ -49,12 +50,17 @@ constexpr int32 MostSent = 48;              // of those a frame: the thread that
 constexpr int32 PerFrame = 36;              // new blocks a frame from what falls, and as many from what breaks when it lands; the rest waits for the next frames
 constexpr int32 MostCrumbs = 14000;         // from then on those that have lain the longest fly again
 constexpr int32 MostLooks = 1200;           // of them that look in one frame for what is in their way
+constexpr double LookShare = .003;          // seconds of a frame for all their looks, when the work after a hit is paced
+constexpr double Unseeing = .2;             // seconds one of them may fly on without having looked
+constexpr ECollisionChannel PastWalls = ECC_GameTraceChannel18;     // the walls of these houses let it through, all else stops it, and nobody but the crumbs asks by it
 constexpr double CutCube = 600.;            // what is cut is drawn, and hit, by cubes of this size
 constexpr double Restless = 6.;             // seconds after anything moved in which many lying blocks a frame are asked whether something still carries them
 constexpr double LargestTidied = 90., TidiedFrom = 2500.;     // the shape of the ruin is in the larger blocks: they stay, and so does everything he is near
 
 struct FTook { double Sites = 0., Clip = 0., Join = 0., Cook = 0., Make = 0.; };
 FTook Took;                                 // seconds since the last hit, for its line in the log
+struct FLooks { int32 Flying = 0, Due = 0, Looked = 0, Said = 0; };
+FLooks InSight;                             // of the crumbs in this frame, and how many slow frames have been told of since the last hit
 
 uint32 Bit(ELayer L) { return 1u << uint32(L); }
 bool Is(ELayer A, std::initializer_list<ELayer> In) { for (ELayer B : In) if (A == B) return true; return false; }
@@ -95,13 +101,13 @@ double Amp(ELayer L)
     }
 }
 double Noise(const FVector& P) { return double(FMath::PerlinNoise3D(P)); }
-double PolyArea(const TArray<FVector>& P)
+double PolyArea(TConstArrayView<FVector> P)
 {
     FVector S = FVector::ZeroVector;
     for (int32 I = 1; I + 1 < P.Num(); ++I) S += FVector::CrossProduct(P[I] - P[0], P[I + 1] - P[0]);
     return .5 * S.Size();
 }
-FVector Middle(const TArray<FVector>& P)
+FVector Middle(TConstArrayView<FVector> P)
 {
     FVector S = FVector::ZeroVector;
     for (const FVector& V : P) S += V;
@@ -257,6 +263,34 @@ struct FPalmHNCast
     }
 };
 
+namespace
+{
+// Walls that are being made anew while the old ones still stand: their triangles and shapes, and then, on the game thread, the parts that take the place of the old ones.
+// What a piece is made of must not change in between. Whoever is about to change it has them hung first.
+struct FWalls
+{
+    const UObject* House = nullptr;
+    TArray<FPalmHNCast> Casts;
+    TFunction<void()> Cast, Hang;
+    double Took = 0.;
+    uint64 Since = GFrameCounter;
+    UE::Tasks::FTask Task;
+};
+TUniquePtr<FWalls> Walls;                   // only of the house nobody drives through: the other one changes its pieces whenever a car comes
+bool bAside = false;                        // the next ones are left to the threads behind
+
+bool Makes(const UObject* House) { return Walls && Walls->House == House; }
+bool Hung(const UObject* House, bool bWait)     // false: they are not ready
+{
+    if (!Makes(House)) return true;
+    if (!bWait && !Walls->Task.IsCompleted()) return false;
+    Walls->Task.Wait();
+    const TUniquePtr<FWalls> Done = MoveTemp(Walls);
+    Done->Hang();
+    return true;
+}
+}
+
 bool UPalmHotelNew::Wanted()
 {
     static int32 Want = -1;
@@ -298,6 +332,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdHotelNewStatus(TEXT("palm.HotelNew
     }));
 FString UPalmHotelNew::Status(UObject* WorldContext) { const UPalmHotelNew* S = Of(WorldContext); return S ? S->Facts() : FString(TEXT("none")); }
 static TAutoConsoleVariable<float> CVarHotelNewFar(TEXT("palm.HotelNew.Far"), .12f, TEXT("Torn walls and heaps that fill less than this part of the picture's height are drawn without their small bumps. 0 = always in full, as before. Counts for what is made from then on."));
+static TAutoConsoleVariable<int32> CVarHotelNewPace(TEXT("palm.HotelNew.Pace"), 1, TEXT("1 = after a hit one heavy thing a frame: what flies out first, then what falls, the looks of the crumbs get a share of a frame, and the walls are made anew behind it while the old ones still stand. 0 = side by side, as before."));
 static TAutoConsoleVariable<int32> CVarHotelNewMaxBodies(TEXT("palm.HotelNew.MaxBodies"), 600, TEXT("How many lying blocks a house keeps before the small ones that nobody sees are taken away"));
 double UPalmHotelNew::Clock() const { return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.; }
 FString UPalmHotelNew::Facts() const
@@ -749,6 +784,7 @@ FString UPalmHotelNew::BuildAt(const FTransform& Place)
 
 void UPalmHotelNew::Clear()
 {
+    if (Makes(this)) { Walls->Task.Wait(); Walls.Reset(); }
     Cloud.Clear();
     if (Holder) Holder->Destroy();
     Holder = nullptr;
@@ -763,17 +799,23 @@ bool UPalmHotelNew::Clip(FPart& Part, const FVector& N, double D, uint8 Slot) co
     for (const FFace& F : Part.F) for (const FVector& V : F.P) { const double S = FVector::DotProduct(N, V) - D; Lo = FMath::Min(Lo, S); Hi = FMath::Max(Hi, S); }
     if (Hi <= 1.e-6) return true;
     if (Lo >= -1.e-6) { Part.F.Reset(); return false; }
-    TArray<FVector> Cap;
+    TArray<FVector, TInlineAllocator<32>> Cap, Out;         // on the stack: this is done some hundred thousand times for one hit
+    TArray<double, TInlineAllocator<32>> Beyond;
     for (int32 I = Part.F.Num() - 1; I >= 0; --I)
     {
         FFace& F = Part.F[I];
-        TArray<FVector> Out;
         const int32 Count = F.P.Num();
+        double Most = -1.e30;
+        Beyond.Reset();
+        for (const FVector& V : F.P) Most = FMath::Max(Most, Beyond.Add_GetRef(FVector::DotProduct(N, V) - D));
+        if (Most < 0.) continue;        // the plane does not come near this face
+        Out.Reset();
         for (int32 K = 0; K < Count; ++K)
         {
+            const int32 Next = K + 1 < Count ? K + 1 : 0;
             const FVector& A = F.P[K];
-            const FVector& B = F.P[(K + 1) % Count];
-            const double Da = FVector::DotProduct(N, A) - D, Db = FVector::DotProduct(N, B) - D;
+            const FVector& B = F.P[Next];
+            const double Da = Beyond[K], Db = Beyond[Next];
             if (Da <= 0.) Out.Add(A);
             if ((Da < 0. && Db > 0.) || (Da > 0. && Db < 0.))
             {
@@ -787,16 +829,18 @@ bool UPalmHotelNew::Clip(FPart& Part, const FVector& N, double D, uint8 Slot) co
             else if (Da == 0.) Cap.Add(A);
         }
         if (Out.Num() < 3 || PolyArea(Out) < 1.e-3) Part.F.RemoveAt(I);
-        else F.P = MoveTemp(Out);
+        else { F.P.Reset(); F.P.Append(Out); }
     }
     if (Cap.Num() >= 3)
     {
         FVector C = Middle(Cap), U, V;
         N.FindBestAxisVectors(U, V);
         V = FVector::CrossProduct(N, U).GetSafeNormal();
-        Cap.Sort([&](const FVector& A, const FVector& B) { return FMath::Atan2(FVector::DotProduct(A - C, V), FVector::DotProduct(A - C, U)) < FMath::Atan2(FVector::DotProduct(B - C, V), FVector::DotProduct(B - C, U)); });
+        TArray<TPair<double, FVector>, TInlineAllocator<32>> Ring;
+        for (const FVector& P : Cap) Ring.Emplace(FMath::Atan2(FVector::DotProduct(P - C, V), FVector::DotProduct(P - C, U)), P);
+        Ring.Sort([](const TPair<double, FVector>& A, const TPair<double, FVector>& B) { return A.Key < B.Key; });
         TArray<FVector> Clean;
-        for (const FVector& P : Cap) if (!Clean.Num() || FVector::DistSquared(P, Clean.Last()) > 1.e-4) Clean.Add(P);
+        for (const TPair<double, FVector>& P : Ring) if (!Clean.Num() || FVector::DistSquared(P.Value, Clean.Last()) > 1.e-4) Clean.Add(P.Value);
         while (Clean.Num() > 1 && FVector::DistSquared(Clean[0], Clean.Last()) <= 1.e-4) Clean.Pop();
         if (Clean.Num() >= 3 && PolyArea(Clean) > 1.e-3) { FFace& F = Part.F.AddDefaulted_GetRef(); F.P = MoveTemp(Clean); F.N = N; F.Slot = Slot; F.bCut = true; }
     }
@@ -825,6 +869,7 @@ static void NearestIn(const FBox& Box, TConstArrayView<int32> Of, const TArray<F
 void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunctionRef<double(const FVector&)> SizeAt, int32 MostSites, TArray<int32>& Made)
 {
     if (Which.Num() == 0) return;
+    Hung(this, true);
     const double Start = FPlatformTime::Seconds();
 
     TArray<FVector> Sites;
@@ -908,9 +953,12 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
             ParallelFor(Mine.Num(), [&](int32 M)
             {
                 const int32 S = Mine[M];
+                // The nearest first, and only as many as are asked for: some twenty-five of up to fifteen hundred. To sort them all, for every site, was most of the long frame of a hit.
                 TArray<TPair<double, int32>> Around;
-                for (int32 J : Mine) if (J != S) Around.Add({ FVector::DistSquared(Sites[S], Sites[J]), J });
-                Around.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+                Around.Reserve(Mine.Num());
+                for (int32 J : Mine) if (J != S) Around.Emplace(FVector::DistSquared(Sites[S], Sites[J]), J);
+                const auto Nearer = [](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; };
+                Around.Heapify(Nearer);
                 FPart Part = Whole;
                 FVector C = FVector::ZeroVector;    // a ball around what is left of it, and how far that still reaches from the site
                 double R = 0., Far = 0.;
@@ -925,9 +973,10 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
                 };
                 Look();
                 bool bLeft = true;
-                for (const TPair<double, int32>& Other : Around)
+                while (Around.Num() && Around.HeapTop().Key * .25 <= Far)
                 {
-                    if (Other.Key * .25 > Far) break;
+                    TPair<double, int32> Other;
+                    Around.HeapPop(Other, Nearer, EAllowShrinking::No);
                     const FVector N = (Sites[Other.Value] - Sites[S]).GetSafeNormal();
                     const double D = FVector::DotProduct(N, .5 * (Sites[Other.Value] + Sites[S])), Off = FVector::DotProduct(N, C) - D;
                     if (Off + R <= 0.) continue;
@@ -975,6 +1024,12 @@ void UPalmHotelNew::Fracture(const TArray<int32>& Which, ELayer Layer, TFunction
             Batches[Pieces[Index].Batch].Pieces.Add(Index);
             Batches[Pieces[Index].Batch].bDirty = true;
             Made.Add(Index);
+            if (!CVarHotelNewPace.GetValueOnGameThread()) continue;
+            // In the list of what is where from now on: the crumbs of this hit set out before Connect makes that list anew.
+            const FVector Least = Pieces[Index].Box.Min / Cell, Most = Pieces[Index].Box.Max / Cell;
+            for (int32 X = FMath::FloorToInt32(Least.X); X <= FMath::FloorToInt32(Most.X); ++X)
+                for (int32 Y = FMath::FloorToInt32(Least.Y); Y <= FMath::FloorToInt32(Most.Y); ++Y)
+                    for (int32 Z = FMath::FloorToInt32(Least.Z); Z <= FMath::FloorToInt32(Most.Z); ++Z) Grid.FindOrAdd(FIntVector(X, Y, Z)).Add(Index);
         }
     }
     for (int32 Index : Which)
@@ -1016,12 +1071,20 @@ void UPalmHotelNew::Connect()
         Cells(P.Box.ExpandBy(Eps), A, Z);
         for (int32 X = A.X; X <= Z.X; ++X) for (int32 Y = A.Y; Y <= Z.Y; ++Y) for (int32 K = A.Z; K <= Z.Z; ++K) Grid.FindOrAdd(FIntVector(X, Y, K)).Add(I);
     }
-    for (const TPair<FIntVector, TArray<int32>>& Row : Grid)
+    // Cell by cell on all threads, and written down in the order of the cells, as one thread would have done it.
+    struct FTie { int32 A, B; FVector At; double Area; };
+    TArray<const TPair<FIntVector, TArray<int32>>*> Rows;
+    for (const TPair<FIntVector, TArray<int32>>& Row : Grid) Rows.Add(&Row);
+    TArray<TArray<FTie>> Ties;
+    Ties.SetNum(Rows.Num());
+    ParallelFor(Rows.Num(), [&](int32 R)
+    {
+        const TPair<FIntVector, TArray<int32>>& Row = *Rows[R];
         for (int32 I = 0; I < Row.Value.Num(); ++I)
             for (int32 J = I + 1; J < Row.Value.Num(); ++J)
             {
                 const int32 Ia = Row.Value[I], Ib = Row.Value[J];
-                FPiece& P = Pieces[Ia]; FPiece& Q = Pieces[Ib];
+                const FPiece& P = Pieces[Ia]; const FPiece& Q = Pieces[Ib];
                 const FBox Pb = P.Box.ExpandBy(Eps), Qb = Q.Box.ExpandBy(Eps);
                 if (!Pb.Intersect(Qb)) continue;
                 FIntVector A, B, T;
@@ -1040,10 +1103,15 @@ void UPalmHotelNew::Connect()
                     Area += E.X * E.Y * E.Z / FMath::Max(.5, E.GetMin());
                     O += M;
                 }
-                if (!O.IsValid || Area < 12.) continue;
-                P.Links.Add({ Ib, O.GetCenter(), Area });
-                Q.Links.Add({ Ia, O.GetCenter(), Area });
+                if (O.IsValid && Area >= 12.) Ties[R].Add({ Ia, Ib, O.GetCenter(), Area });
             }
+    }, EParallelForFlags::Unbalanced);
+    for (const TArray<FTie>& Row : Ties)
+        for (const FTie& T : Row)
+        {
+            Pieces[T.A].Links.Add({ T.B, T.At, T.Area });
+            Pieces[T.B].Links.Add({ T.A, T.At, T.Area });
+        }
 }
 
 namespace
@@ -1209,6 +1277,7 @@ FString UPalmHotelNew::BlastAt(const FVector& Where, float Radius)
     const double CutMs = (FPlatformTime::Seconds() - Start) * 1000.;
     NextStep = 1;
     LastStep = GFrameCounter;
+    InSight.Said = 0;
     StirUntil = Now + Restless;
 
     Crumbs(Hit - Inward * 20., 260, 120., -Inward * 520. + FVector(0., 0., 260.), 620., 0, 3.f, 11.f);
@@ -1326,9 +1395,10 @@ void UPalmHotelNew::Tear()
     Coming.Sort(Smaller);
     const double BodyMs = Lap();
     // All of them at once, for what has been cut went from the walls to the cubes: with only some made again it would be there twice, or not at all.
+    // The house that cars drive through makes them on the spot; the other one leaves its walls whole for two or three frames more, behind the fire.
     int32 Blocks = 0;
     for (const FBatch& B : Batches) Blocks += B.bDirty ? 1 : 0;
-    RebuildDirty();
+    RebuildDirty(CVarHotelNewPace.GetValueOnGameThread() && !OpenToCars() ? FrameShare : 1.e9);
     const double BuildMs = Lap();
     TornFrame = GFrameCounter;                  // what flew out is sent off from the next frame on
     Heard.Panes(this, ToWorld.TransformPosition(Hit), Shards);
@@ -1341,6 +1411,8 @@ void UPalmHotelNew::Tear()
 // of it, and the walls take as many frames as they need.
 void UPalmHotelNew::FollowUp(bool bAll)
 {
+    // The hole, what falls and the walls after it wait for each other. The cracks and the bars do not.
+    if (!Hung(this, bAll) && NextStep < 4) return;
     while (NextStep > 0 && (bAll || GFrameCounter > LastStep))
     {
         const double Start = FPlatformTime::Seconds();
@@ -1696,68 +1768,96 @@ UStaticMeshComponent* UPalmHotelNew::NewPart(UStaticMesh* Mesh, bool bCollide)
 void UPalmHotelNew::Rebuild(const TArray<int32>& Which)
 {
     if (Which.Num() == 0) return;
-    // By the piece and not by the batch: one of these can be half of the front.
-    struct FJob { int32 K, First, Last; };
-    TArray<FJob> Jobs;
-    TArray<int32> From;
-    for (int32 K = 0; K < Which.Num(); ++K)
-    {
-        From.Add(Jobs.Num());
-        for (int32 First = 0, N = Batches[Which[K]].Pieces.Num(); First < N; First += 16) Jobs.Add({ K, First, FMath::Min(First + 16, N) });
-    }
-    From.Add(Jobs.Num());
-    const double Start = FPlatformTime::Seconds();
-    TArray<FPalmHNMesh> Bits, Plain;
-    Bits.SetNum(Jobs.Num());
+    TUniquePtr<FWalls> Work = MakeUnique<FWalls>();
+    FWalls* const Its = Work.Get();
+    Its->House = this;
     const float PlainAt = CVarHotelNewFar.GetValueOnGameThread();
-    if (PlainAt > 0.f) Plain.SetNum(Jobs.Num());
-    // Only what is torn has bumps to leave out. The plain form of a whole batch would be the same once more, and Fill would throw it away.
+    TArray<TArray<int32>> Of;
     TArray<bool> Bumpy;
     for (int32 B : Which)
-        Bumpy.Add(PlainAt > 0.f && Batches[B].Pieces.ContainsByPredicate([this](int32 I) { return Pieces[I].bCut && Amp(Pieces[I].Layer) > 0.; }));
-    ParallelFor(Jobs.Num(), [&](int32 J)
     {
-        const TArray<int32>& Of = Batches[Which[Jobs[J].K]].Pieces;
-        for (int32 I = Jobs[J].First; I < Jobs[J].Last; ++I)
-        {
-            const FPiece& P = Pieces[Of[I]];
-            Emit(Bits[J], P, FVector::ZeroVector, 0.f, true);
-            if (Bumpy[Jobs[J].K]) { Plain[J].bPlain = true; Emit(Plain[J], P, FVector::ZeroVector, 0.f, true); }
-            if (!P.Solid) P.Solid = Shape(P, FVector::ZeroVector, 0.);
-        }
-    }, EParallelForFlags::Unbalanced);
-    TArray<FPalmHNCast> Casts;
-    Casts.SetNum(Which.Num());
-    ParallelFor(Which.Num(), [&](int32 K)
-    {
-        const int32 Many = From[K + 1] - From[K];
-        Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], Many), Bumpy[K] ? MakeArrayView(Plain.GetData() + From[K], Many) : TArrayView<FPalmHNMesh>(), PlainAt);
-        for (int32 I : Batches[Which[K]].Pieces) Casts[K].Collide(*Pieces[I].Solid);
-    }, EParallelForFlags::Unbalanced);
-    const double Cooked = FPlatformTime::Seconds();
-
-    for (int32 K = 0; K < Which.Num(); ++K)
-    {
-        FBatch& Batch = Batches[Which[K]];
+        FBatch& Batch = Batches[B];
+        Of.Add(Batch.Pieces);
+        // Only what is torn has bumps to leave out. The plain form of a whole batch would be the same once more, and Fill would throw it away.
+        Bumpy.Add(PlainAt > 0.f && Batch.Pieces.ContainsByPredicate([this](int32 I) { return Pieces[I].bCut && Amp(Pieces[I].Layer) > 0.; }));
         Batch.bDirty = false;
-        if (UStaticMeshComponent* Old = Batch.Part.Get()) Discard(Old);
-        Batch.Part.Reset();
-        UStaticMeshComponent* Part = NewPart(Finish(Casts[K], true), true);
-        if (!Part) continue;
-        if (OpenToCars())
-        {
-            if (Which[K] == GroundBatch) Part->SetCollisionObjectType(ECC_WorldStatic);
-            else { Part->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore); Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore); }
-        }
-        Part->RegisterComponent();
-        Batch.Part = Part;
     }
-    Took.Cook += Cooked - Start; Took.Make += FPlatformTime::Seconds() - Cooked;
+    Its->Cast = [this, Its, PlainAt, Of = MoveTemp(Of), Bumpy = MoveTemp(Bumpy)]
+    {
+        const double Start = FPlatformTime::Seconds();
+        // By the piece and not by the batch: one of these can be half of the front.
+        struct FJob { int32 K, First, Last; };
+        TArray<FJob> Jobs;
+        TArray<int32> From;
+        for (int32 K = 0; K < Of.Num(); ++K)
+        {
+            From.Add(Jobs.Num());
+            for (int32 First = 0, N = Of[K].Num(); First < N; First += 16) Jobs.Add({ K, First, FMath::Min(First + 16, N) });
+        }
+        From.Add(Jobs.Num());
+        TArray<FPalmHNMesh> Bits, Plain;
+        Bits.SetNum(Jobs.Num());
+        if (PlainAt > 0.f) Plain.SetNum(Jobs.Num());
+        ParallelFor(Jobs.Num(), [&](int32 J)
+        {
+            for (int32 I = Jobs[J].First; I < Jobs[J].Last; ++I)
+            {
+                const FPiece& P = Pieces[Of[Jobs[J].K][I]];
+                Emit(Bits[J], P, FVector::ZeroVector, 0.f, true);
+                if (Bumpy[Jobs[J].K]) { Plain[J].bPlain = true; Emit(Plain[J], P, FVector::ZeroVector, 0.f, true); }
+                if (!P.Solid) P.Solid = Shape(P, FVector::ZeroVector, 0.);
+            }
+        }, EParallelForFlags::Unbalanced);
+        Its->Casts.SetNum(Of.Num());
+        ParallelFor(Of.Num(), [&](int32 K)
+        {
+            const int32 Many = From[K + 1] - From[K];
+            Its->Casts[K].Fill(MakeArrayView(Bits.GetData() + From[K], Many), Bumpy[K] ? MakeArrayView(Plain.GetData() + From[K], Many) : TArrayView<FPalmHNMesh>(), PlainAt);
+            for (int32 I : Of[K]) Its->Casts[K].Collide(*Pieces[I].Solid);
+        }, EParallelForFlags::Unbalanced);
+        Its->Took = FPlatformTime::Seconds() - Start;
+    };
+    Its->Hang = [this, Its, Which]
+    {
+        const double Start = FPlatformTime::Seconds();
+        for (int32 K = 0; K < Which.Num(); ++K)
+        {
+            FBatch& Batch = Batches[Which[K]];
+            if (UStaticMeshComponent* Old = Batch.Part.Get()) Discard(Old);
+            Batch.Part.Reset();
+            UStaticMeshComponent* Part = NewPart(Finish(Its->Casts[K], true), true);
+            if (!Part) continue;
+            if (Which[K] != GroundBatch) Part->SetCollisionResponseToChannel(PastWalls, ECR_Ignore);
+            if (OpenToCars())
+            {
+                if (Which[K] == GroundBatch) Part->SetCollisionObjectType(ECC_WorldStatic);
+                else { Part->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore); Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore); }
+            }
+            Part->RegisterComponent();
+            Batch.Part = Part;
+        }
+        const double Make = FPlatformTime::Seconds() - Start;
+        Took.Cook += Its->Took; Took.Make += Make;
+        if (Its->Since == GFrameCounter) return;
+        TornFrame = LastStep = GFrameCounter;       // what flew out, and the next step, from the next frame on
+        UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_HUNG blocks=%d frames=%d behind_ms=%.0f make_ms=%.1f"), Which.Num(), int32(GFrameCounter - Its->Since), Its->Took * 1000., Make * 1000.);
+    };
+    if (bAside)
+    {
+        Work->Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Its] { Its->Cast(); }, UE::Tasks::ETaskPriority::BackgroundHigh);
+        Walls = MoveTemp(Work);
+        return;
+    }
+    Work->Cast();
+    Work->Hang();
 }
 
 // The latest batches first: what is about to fall has got one of its own, and it must be there before the wall it came out of is made without it.
+// Where there is little time the threads behind make all of them, and here is only looked whether they are ready.
 bool UPalmHotelNew::RebuildDirty(double Seconds)
 {
+    const TGuardValue<bool> Way(bAside, Seconds < 1. && !OpenToCars() && CVarHotelNewPace.GetValueOnGameThread() != 0);
+    if (!Hung(this, !bAside)) return false;
     const double Until = FPlatformTime::Seconds() + Seconds;
     TArray<int32> Which;
     int32 Load = 0;
@@ -1766,13 +1866,13 @@ bool UPalmHotelNew::RebuildDirty(double Seconds)
         if (!Batches[B].bDirty) continue;
         Which.Add(B);
         Load += 6 + Batches[B].Pieces.Num();
-        if (Load < 250 || Seconds > 1.) continue;
+        if (bAside || Load < 250 || Seconds > 1.) continue;
         Rebuild(Which);
         Which.Reset(); Load = 0;
         if (FPlatformTime::Seconds() > Until) return false;
     }
     Rebuild(Which);
-    return true;
+    return !Makes(this);
 }
 
 void UPalmHotelNew::MakeCracks(const FHit& Hit)
@@ -2266,8 +2366,14 @@ void UPalmHotelNew::Tick(float DeltaTime)
     Sweep();
     if (!bBuilt || (Hits.Num() == 0 && !bAwake)) return;
     const double Now = Clock();
-    FollowUp(false);
-    if (Coming.Num() && GFrameCounter > TornFrame) SendOff(FrameShare);
+    // Paced: one heavy thing a frame. The hole first, then all that flies is sent off, and only then is worked out what else comes down, by then behind the dust.
+    const bool bPaced = CVarHotelNewPace.GetValueOnGameThread() != 0, bMade = Makes(this), bSends = !bMade && Coming.Num() && GFrameCounter > TornFrame && NextStep != 1;
+    double Laps[6] = {}, LapAt = FPlatformTime::Seconds();
+    const auto Lap = [&](int32 I) { const double T = FPlatformTime::Seconds(); Laps[I] += (T - LapAt) * 1000.; LapAt = T; };
+    if (!bPaced || !bSends) FollowUp(false);
+    Lap(0);
+    if (!Makes(this) && Coming.Num() && GFrameCounter > TornFrame) SendOff(FrameShare);
+    Lap(1);
     bool bChanged = false;
     TArray<FFallGroup> Off;
     TArray<FLoose> Down;
@@ -2329,13 +2435,25 @@ void UPalmHotelNew::Tick(float DeltaTime)
             C.bLive = true; C.bMeets = false;           // what it lay on is gone, or moves
             C.Bounces = 3; C.Left = 0.; C.From = C.X; C.V = FVector::ZeroVector;
         });
-    if (bChanged) { RebuildDirty(); if (Falls.Num() == 0) { MakeBars(); } }
+    Lap(2);
+    if (!bPaced) { if (bChanged) { RebuildDirty(); if (Falls.Num() == 0) { MakeBars(); } } }
+    // As much of the walls as there is time for, and the rest in the next frames: what came off them goes through them for longer than that.
+    else if ((NextStep == 0 || NextStep > 3) && (bChanged || (bMade && !Makes(this)) || Batches.ContainsByPredicate([](const FBatch& B) { return B.bDirty; })) && RebuildDirty(FrameShare) && Falls.Num() == 0) MakeBars();
+    Lap(3);
     TendBodies(Now, DeltaTime);
     Tidy(Now);
     Pile(Now);
     CarryHim(Now);
+    Lap(4);
     TendCrumbs(DeltaTime);
     TendPuffs(Now);
+    Lap(5);
+    if (const double Ms = Laps[0] + Laps[1] + Laps[2] + Laps[3] + Laps[4] + Laps[5]; Ms > 10. && InSight.Said < 40)
+    {
+        ++InSight.Said;
+        UE_LOG(LogTemp, Display, TEXT("PALM_HOTELNEW_SLOW house=%s ms=%.1f steps=%.1f send=%.1f falls=%.1f walls=%.1f bodies=%.1f crumbs=%.1f coming=%d live=%d flying=%d due=%d looked=%d paced=%d"), *HolderTag().ToString(), Ms,
+            Laps[0], Laps[1], Laps[2], Laps[3], Laps[4], Laps[5], Coming.Num(), Moving, InSight.Flying, InSight.Due, InSight.Looked, bPaced ? 1 : 0);
+    }
     const APlayerController* Eye = GetWorld()->GetFirstPlayerController();
     if (Eye && Eye->PlayerCameraManager) Cloud.Tick(DeltaTime, Eye->PlayerCameraManager->GetCameraLocation(), float(ToWorld.GetLocation().Z) - 30.f, FVector(22., -34., 4.));
 }
@@ -2395,19 +2513,51 @@ void UPalmHotelNew::TendCrumbs(float Dt)
     // To look is dear, with all that stands and lies about. So each looks along its way for the next quarter of a second at once, not all of them for
     // the same time, and only so many in one frame. With a crowd in front of it each looks up to twice as far, and who still has to wait stays where it is.
     const double Further = FMath::Clamp(double(Due.Num()) / MostLooks, 1., 2.);
-    if (Due.Num() > MostLooks)
+    // One look along a torn wall asks every block of that wall, some hundreds of them, and takes a quarter of a millisecond: twelve hundred were the longest part of the slow
+    // frames after a hit. Paced, the walls are asked only by those who have a standing piece on their way, as the house's own list of what is where tells for next to nothing.
+    // All the others, who fly away from it, pass the whole wall over with one question. And there is a time for all of them together: first come those near the street, then
+    // who has waited longest, and the rest, if they have met nothing yet, fly on for a moment without having looked.
+    const bool bPaced = CVarHotelNewPace.GetValueOnGameThread() != 0;
+    constexpr int32 AtOnce = 96;
+    FCollisionResponseContainer Outside(ECR_Ignore);        // the same two kinds of things as in What
+    Outside.SetResponse(ECC_WorldStatic, ECR_Block);
+    Outside.SetResponse(ECC_WorldDynamic, ECR_Block);
+    const FCollisionResponseParams Past(Outside);
+    const auto Walled = [&](const FVector& From, const FVector& To)
     {
-        Due.Sort([this](int32 A, int32 B) { return Small[A].Left < Small[B].Left; });
-        Due.SetNum(MostLooks, EAllowShrinking::No);
-    }
-    ParallelFor(Due.Num(), [&](int32 K)
+        const FVector A = ToWorld.InverseTransformPosition(From), B = ToWorld.InverseTransformPosition(To), D = B - A;
+        const int32 Steps = FMath::Clamp(FMath::CeilToInt32(D.Size() / (.4 * Cell)), 1, 64);
+        FIntVector Last(MAX_int32);
+        for (int32 S = 0; S <= Steps; ++S)
+        {
+            const FVector P = (A + D * (double(S) / Steps)) / Cell;
+            const FIntVector At(FMath::FloorToInt32(P.X), FMath::FloorToInt32(P.Y), FMath::FloorToInt32(P.Z));
+            if (At == Last) continue;
+            Last = At;
+            if (const TArray<int32>* There = Grid.Find(At))
+                for (int32 I : *There) if (Pieces[I].State == EState::Stands && FMath::LineBoxIntersection(Pieces[I].Box, A, B, D)) return true;
+        }
+        return false;
+    };
+    const auto Low = [&](const FCrumb& C) { return C.X.Z < Street + 250. - .1 * C.V.Z; };
+    if (Due.Num() > (bPaced ? AtOnce : MostLooks))
+        Due.Sort([&](int32 A, int32 B)
+        {
+            if (bPaced) if (const bool La = Low(Small[A]), Lb = Low(Small[B]); La != Lb) return La;
+            return Small[A].Left < Small[B].Left;
+        });
+    if (Due.Num() > MostLooks) Due.SetNum(MostLooks, EAllowShrinking::No);
+    InSight.Flying = Flying.Num(); InSight.Due = Due.Num(); InSight.Looked = 0;
+    const double Until = FPlatformTime::Seconds() + LookShare;
+    const auto Look = [&](int32 K)
     {
         FCrumb& C = Small[Due[K]];
         const double Ahead = (.2 + .1 * FMath::Frac(.618 * Due[K])) * Further, Half = 4. * FMath::Min3(C.S.X, C.S.Y, C.S.Z);
         const FVector End = C.X + (C.V + G * (.5 * Ahead)) * Ahead, Way = (End - C.From).GetSafeNormal();
         FHitResult Hit;
         C.Left = Ahead;
-        if (World->LineTraceSingleByObjectType(Hit, C.From, End + Way * Half, What, Query))
+        const FVector To = End + Way * Half;
+        if (bPaced && !Walled(C.From, To) ? World->LineTraceSingleByChannel(Hit, C.From, To, PastWalls, Query, Past) : World->LineTraceSingleByObjectType(Hit, C.From, To, What, Query))
         {
             C.bMeets = true;
             C.Meets = Hit.ImpactPoint + Hit.ImpactNormal * Half;
@@ -2419,13 +2569,28 @@ void UPalmHotelNew::TendCrumbs(float Dt)
             else if (Mean > 1.) C.Left = FMath::Min(Ahead, 2. * Far / Mean);
         }
         C.From = End;
-    }, Due.Num() < 30 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::Unbalanced);
+    };
+    for (int32 First = 0; First < Due.Num() && (First == 0 || FPlatformTime::Seconds() < Until); )
+    {
+        const int32 Many = bPaced ? FMath::Min(AtOnce, Due.Num() - First) : Due.Num();
+        ParallelFor(Many, [&](int32 K) { Look(First + K); }, Many < 30 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::Unbalanced);
+        First += Many;
+        InSight.Looked = First;
+    }
     ParallelFor(Flying.Num(), [&](int32 K)
     {
         FCrumb& C = Small[Flying[K]];
         const bool bLooked = C.bMeets || C.Left > 0.;
         C.Left -= Dt;
-        if (!bLooked) return;               // or it would fall through the street
+        if (!bLooked)
+        {
+            // Or it would fall through the street, and through the floor it lay on or has just bounced off.
+            if (!bPaced || C.Bounces > 0 || C.Left < -Unseeing || Low(C)) return;
+            C.X += (C.V + G * (.5 * Dt)) * Dt;
+            C.V += G * Dt;
+            C.From = C.X;
+        }
+        else
         if (C.bMeets && C.Left <= 0.)
         {
             C.bMeets = false;

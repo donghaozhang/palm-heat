@@ -28,6 +28,8 @@ TAutoConsoleVariable<int32> CVarRainFine(TEXT("palm.Weather.FineDrops"), 1, TEXT
 
 constexpr double TileWide = 1600., TileHigh = 900., FarScale = 2.2, FallSpeed = 950.;
 constexpr double Lean = .14;            // the wind: how far a drop drifts for every centimetre it falls
+constexpr int32 Shafts = 5;             // to a tile of the fine pattern, set askew, or one would look down an empty lane along the streets
+constexpr double ShaftX = TileWide / Shafts, ShaftY = 2. * TileWide / Shafts, ClimbX = ShaftX - Lean * TileHigh, ClimbY = ShaftY;
 constexpr double SplashWide = 1400., CellWide = 900.;
 constexpr int32 RingSide = 256, SmallestRing = 8, RingFrames = 12, MaxPuddles = 20;
 
@@ -79,6 +81,17 @@ TArray<TArray<FColor>> PaintRings(bool bSmall)
 }
 
 double Wrap(double Value, double Length) { return Value - FMath::FloorToDouble(Value / Length) * Length; }
+double WrapMid(double Value, double Length) { return Value - FMath::RoundToDouble(Value / Length) * Length; }     // the same, half a length to either side
+
+// Each of the three storeys of the fine pattern stands aside of the one below it, just so far that a shaft of one goes on in the next shaft of the other.
+FVector2D Storey(int32 At) { return FVector2D(ClimbX * (At - 1), WrapMid(ClimbY * At - TileWide * .1, TileWide)); }
+
+bool InShaft(const FVector& At, double Radius)
+{
+    for (int32 I = 0; I < Shafts; ++I)
+        if (FVector2D(WrapMid(At.X + Lean * At.Z - ShaftX * I, TileWide), WrapMid(At.Y - ShaftY * I, TileWide)).SizeSquared() < Radius * Radius) return true;
+    return false;
+}
 }
 
 bool UPalmRain::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -175,23 +188,26 @@ void UPalmRain::Shape(bool bThin)
     if (Shapes[bThin].Num() > 0) return;
     FRandomStream Rng(4711);
     struct FStreak { FVector At; double Yaw, Half; };
-    const auto Fall = [&](int32 Count, float Shortest, float Longest, double Wide)
+    const auto Fall = [&](int32 Count, float Shortest, float Longest, double Wide, double Clear)
     {
         TArray<FStreak> One;
-        for (int32 I = 0; I < Count; ++I)
-            One.Add({FVector(Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileHigh))), double(Rng.FRandRange(0.f, UE_PI)), double(Rng.FRandRange(Shortest, Longest))});
+        while (One.Num() < Count)
+        {
+            const FStreak S = {FVector(Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileWide)), Rng.FRandRange(0.f, float(TileHigh))), double(Rng.FRandRange(0.f, UE_PI)), double(Rng.FRandRange(Shortest, Longest))};
+            if (Clear <= 0. || !InShaft(S.At, Clear)) One.Add(S);
+        }
         return Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
         {
             for (int32 X = -1; X <= 1; ++X)
                 for (int32 Y = -1; Y <= 1; ++Y)
                     for (int32 Z = 0; Z < 3; ++Z)
                         for (const FStreak& S : One)
-                            Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * Wide, FVector(-Lean, 0., 1.) * S.Half);
+                            Strip(S.At + FVector(X * TileWide, Y * TileWide, Z * TileHigh) + (Clear > 0. ? FVector(Storey(Z), 0.) : FVector::ZeroVector), FVector(FMath::Cos(S.Yaw), FMath::Sin(S.Yaw), 0.) * Wide, FVector(-Lean, 0., 1.) * S.Half);
         });
     };
     if (!bThin)
     {
-        UStaticMesh* const Streaks = Fall(560, 22.f, 36.f, .9);
+        UStaticMesh* const Streaks = Fall(560, 22.f, 36.f, .9, 0.);
         Shapes[bThin] = {Streaks, Streaks};
         Shapes[bThin].Add(Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
         {
@@ -204,9 +220,9 @@ void UPalmRain::Shape(bool bThin)
         }));
         return;
     }
-    // The far ones are drawn more than twice as large, and some of them fall right before the camera, too: thinner still.
-    UStaticMesh* const Near = Fall(760, 20.f, 38.f, .42);
-    Shapes[bThin] = {Near, Fall(900, 20.f, 36.f, .30)};
+    // The far ones are drawn more than twice as large, and some of them fall close to the camera, too: thinner still. With the shafts none is wider than ten points of the picture.
+    UStaticMesh* const Near = Fall(760, 20.f, 38.f, .42, 150.);
+    Shapes[bThin] = {Near, Fall(900, 20.f, 36.f, .30, 110.)};
     Shapes[bThin].Add(Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
     {
         for (int32 I = 0; I < 380; ++I)
@@ -222,6 +238,30 @@ void UPalmRain::Shape(bool bThin)
             }
         }
     }));
+}
+
+// Where the fine pattern stands now: three storeys round the camera, of whose repeats a step by one shows nothing, and a shaft round the lens as long as that moves
+// slowly. A car's camera runs through the drops instead, or they would travel with it.
+FVector UPalmRain::Stand(int32 Layer, const FVector& Camera, bool bFollow)
+{
+    const double Scale = Layer ? FarScale : 1., Wide = TileWide * Scale, High = TileHigh * Scale;
+    const double Foot = Camera.Z - 600. * Scale, Z = Foot - Wrap(Foot + Fallen, High), Gone = FMath::RoundToDouble((Z + Fallen) / High);
+    FVector2D At = Asides[Layer] + FVector2D(Fallen * Lean + ClimbX * Scale * Gone, ClimbY * Scale * Gone);
+    if (bFollow)
+    {
+        const double Up = Camera.Z - Z;
+        const int32 In = FMath::Clamp(FMath::FloorToInt32(Up / High), 0, 2);
+        const FVector2D Off = FVector2D(Camera) - At - Storey(In) * Scale + FVector2D(Lean * (Up - In * High), 0.);
+        FVector2D Nearest(Wide, Wide);
+        for (int32 I = 0; I < Shafts; ++I)
+        {
+            const FVector2D Each(WrapMid(Off.X - ShaftX * Scale * I, Wide), WrapMid(Off.Y - ShaftY * Scale * I, Wide));
+            if (Each.SizeSquared() < Nearest.SizeSquared()) Nearest = Each;
+        }
+        Asides[Layer] += Nearest;
+        At += Nearest;
+    }
+    return FVector(Camera.X - Wrap(Camera.X - At.X, Wide), Camera.Y - Wrap(Camera.Y - At.Y, Wide), Z);
 }
 
 void UPalmRain::Prepare(UWorld& World)
@@ -504,7 +544,8 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         UE_LOG(LogTemp, Display, TEXT("PALM_RAIN start tiles=2 puddles=%d rings=%d"), Puddles.Num(), Rings.Num());
     }
     const AActor* His = PC->GetPawn();
-    const bool bCut = FVector::DistSquared(Camera, CameraWas) > FMath::Square(1000.);
+    const double Went = FVector::Dist(Camera, CameraWas);
+    const bool bCut = Went > 1000.;
     CameraWas = Camera;
 
     NextLook -= DeltaTime;
@@ -540,7 +581,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         // The whole pattern falls and drifts; of its repeats those round the camera are shown.
         const double Drift = Fallen * Lean;
         const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };
-        Pieces[I]->SetWorldLocation(FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
+        Pieces[I]->SetWorldLocation(bFine ? Stand(I, Camera, bCut || Went <= 500. * DeltaTime) : FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
     }
     MoveSplashes(World, Camera, Ahead, His, Glow * (bFine ? 1.15f : .8f) * (1.f - Inside), DeltaTime);
     MovePuddles(World, Camera, Wet, DeltaTime);

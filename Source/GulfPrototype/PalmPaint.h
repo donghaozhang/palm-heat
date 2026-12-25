@@ -16,6 +16,15 @@ namespace PalmPaint
     /** An eye as it looks out from under its lids: the white is grey and a little red in the corners, light gathers low in the iris. */
     void Eye(EEye Kind, TArray<FColor>& Dots);
 
+    constexpr int32 IrisSize = 512;
+    /** An eye as it is, for a material that turns it and lays the shadow of the lids over it by itself: seen from the front, half of the picture is ninety degrees from where it looks.
+        No light and no shade are in it. */
+    void Iris(EEye Kind, TArray<FColor>& Dots);
+
+    constexpr int32 LashSize = 1024;
+    /** Lashes and brows. Red: where there is a hair. Two rows of them, their roots below, as the strips of both lie on their picture. */
+    void Lash(TArray<FColor>& Dots);
+
     /** Takes the painted clouds out of a picture of light cloth, for they look like dirt. Broad ones go, the pale spots of a finger's width, too; seams, deep folds and threads stay.
         Keep: how much of the broad ones is left, 0 to 1. */
     void Wash(TArray<FColor>& Dots, int32 W, int32 H, float Keep);

@@ -2313,8 +2313,10 @@ bool FPalmPoliceNear::ComesUpon(const ACharacter& Man, const FVector& Goal, FVec
         const double Ahead = (To | Fwd) - Mine.X, Side = To | Right, Clear = Mine.Y + 130.;
         if (FMath::Abs(To.Z) > 250. || Ahead < (bRolls ? -2. * Mine.X : -60.) || Ahead > (bRolls ? 2600. : 700.) || FMath::Abs(Side) > (bRolls ? Clear + 120. : Mine.Y + 85.)) continue;
         const double GoalSide = (Goal - From) | Right, Hand = (FMath::Abs(Side) > 40. ? Side : GoalSide) < 0. ? -1. : 1.;
-        if (Side * Hand > Clear - 10. && GoalSide * Hand > Clear) continue;       // he keeps clear of it anyway
-        Aside = Here + Fwd * 300. + Right * (Hand * Clear - Side);
+        const double Secs = bRolls ? Ahead / FMath::Max(double(V->Speed), 150.) : 0.;
+        const bool bBeside = Side * Hand > Clear - 10.;
+        if (Secs > (bBeside ? 2.5 : 4.) || (bBeside && GoalSide * Hand > Clear)) continue;      // he is over before it comes, or keeps clear of it anyway
+        Aside = bBeside ? Here : Here + Fwd * ((Goal - Here | Fwd) > 100. ? 200. : 0.) + Right * (Hand * Clear - Side);
         return true;
     }
     return false;

@@ -129,6 +129,10 @@ private:
     void Lanterns();
     /** What the beat and the town say about him now. */
     void Knows(bool bBySelf, int32 Stars, float Step);
+    /** The car whose door he who plays walks to, gets in by or gets out by: he tells nobody of it. Asked for the door by name, the one he would take. */
+    const APalmVehicle* Boards() const;
+    bool bThrough = false;                              // he was in that door a frame ago
+    double ThroughAt = -100.;                           // when he was last
     /** A police car that is under way or close by, or an officer on his feet. */
     const AActor* Hunter() const;
     /** One frame of the film. */

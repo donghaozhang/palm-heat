@@ -668,8 +668,9 @@ void UPalmCrashFx::Char(APalmVehicle& Car, UStaticMeshComponent& Piece, float Bu
             Coat->Skin = Skin; Coat->Paint = Paint;
             for (int32 K = 0; K < 5; ++K) Skin->GetScalarParameterValue(FHashedMaterialParameterInfo(DullDials[K]), Coat->Dull[K]);
         }
-        Skin->SetVectorParameterValue(TEXT("Car Paint Color"), FMath::Lerp(Paint, FLinearColor(.017f, .015f, .014f, Paint.A), Burnt));
-        for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], FMath::Lerp(Coat->Dull[K], DullBurnt[K], Burnt));
+        Coat->Burnt = FMath::Max(Coat->Burnt, Burnt);       // the worst of all that burnt it: a second blast from farther off does not give it its shine back
+        Skin->SetVectorParameterValue(TEXT("Car Paint Color"), FMath::Lerp(Coat->Paint, FLinearColor(.017f, .015f, .014f, Coat->Paint.A), Coat->Burnt));
+        for (int32 K = 0; K < 5; ++K) Skin->SetScalarParameterValue(DullDials[K], FMath::Lerp(Coat->Dull[K], DullBurnt[K], Coat->Burnt));
     }
 }
 

@@ -250,6 +250,7 @@ struct FNbState
 
     bool bTouch = false;
     FNbPalm Palms[4];
+    FTransform Hung = FTransform::Identity;     // how the body hung on its springs when the places on the street were measured
 
     FVector HeelOffset[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelAxis[2] = {FVector::RightVector, FVector::RightVector};
     float HeelDeg[2] = {0.f, 0.f};
@@ -982,6 +983,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     const float AnkleUp = S.bTouch ? RefAnkle : FMath::Clamp(float(FMath::Min(A0[0].Z, A0[1].Z)) - FigureFloor, RefAnkle - 1.f, RefAnkle + 1.5f);
     const float PelvisUp = FMath::Clamp(float(P0.Z) - FigureFloor, RefPelvis - 5.f, RefPelvis - .5f);
     const FTransform ModelT = Car.ModelRoot->GetComponentTransform();
+    S.Hung = Car.ModelRoot->GetRelativeTransform();
     const double Across = S.bRight ? -1. : 1.;
     const auto FloorAt = [&Car, &ModelT, Across](const FVector2D& Point, float Guess)
     {
@@ -1349,12 +1351,20 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     const auto Model = [&](FName Name) { return Rider->GetRelativeTransform().TransformPosition(Rider->GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace)); };
 
     const float LegWeight = S.IkLegs.At(T);
+    const auto Sunk = [&](const FNbFoot& F, const FVector& Ankle)
+    {
+        // The car gives under him and comes up again, and he goes with it. A shoe that is on the street stays there.
+        const float Out = F.In1 > F.In0 ? 1.f - NbRamp(T, F.In0, F.In1) : 1.f;
+        if (!S.bTouch || Out <= 0.f || !Car.ModelRoot) return Ankle;
+        const FVector Over(1., S.bRight ? -1. : 1., 1.);
+        return FMath::Lerp(Ankle, Over * Car.ModelRoot->GetRelativeTransform().InverseTransformPosition(S.Hung.TransformPosition(Over * Ankle)), Out);
+    };
     FTransform Shoe[2];
     float Lower = 0.f;
     for (int32 Leg = 0; Leg < 2; ++Leg)
     {
         const FNbFoot& F = S.Foot[Leg];
-        FVector Ankle = F.At(T);
+        FVector Ankle = Sunk(F, F.At(T));
         const FQuat Street = FQuat::Slerp(F.Rot0, F.Flat(F.Yaw.At(T)), T <= F.First0 ? 0.f : NbRamp(T, F.First0, F.First1));
         FQuat Rot = FQuat::Slerp(Street, F.RotSeat, F.In1 > F.In0 ? NbRamp(T, F.In0, F.In1) : 0.f);
         const float Moves = F.Moving(T);
@@ -1453,7 +1463,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
                 const FNbPiece& Step = *F.Piece(T);
                 const float Leaves = 1.f - NbRamp(T, Step.T0, Step.T0 + .16f), Lands = NbRamp(T, Step.T1 - .12f, Step.T1);
                 Bears = FMath::Max(Leaves, Lands);
-                On = Leaves >= Lands ? F.At(Step.T0) + S.HeelOffset[Leg] : Step.P[Step.Num - 1];
+                On = Sunk(F, Leaves >= Lands ? F.At(Step.T0) + S.HeelOffset[Leg] : Step.P[Step.Num - 1]);
             }
             const double Flat = FVector::DistSquared2D(Hip, On);
             const float Vertical = float(FMath::Sqrt(FMath::Max(0., double(MaxReach) * MaxReach - Flat)));
@@ -1672,7 +1682,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         {
             // The ball of the foot against where it came down.
             const FTransform Foot = Rider->GetBoneTransformByName(NbLegNames[Leg][2], Space) * Rider->GetRelativeTransform();
-            const FVector Off = Foot.GetLocation() + Foot.GetRotation().RotateVector(F.BallLocal) - F.At(T) - F.Flat(F.Yaw.At(T)).RotateVector(F.BallLocal);
+            const FVector Off = Foot.GetLocation() + Foot.GetRotation().RotateVector(F.BallLocal) - Sunk(F, F.At(T)) - F.Flat(F.Yaw.At(T)).RotateVector(F.BallLocal);
             GNbTouch.Sole[Leg] = FMath::Max(GNbTouch.Sole[Leg], FMath::Abs(float(Off.Z) + .3f));
             GNbTouch.Slip = FMath::Max(GNbTouch.Slip, float(Off.Size2D()));
         }

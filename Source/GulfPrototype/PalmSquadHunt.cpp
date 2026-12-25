@@ -748,7 +748,17 @@ double UPalmSquad::Along(FMan& M, float Pace, double Now)
     double Left = FVector::Dist2D(Here, M.Route[M.Leg]);
     for (int32 I = M.Leg + 1; I < M.Route.Num(); ++I) Left += FVector::Dist2D(M.Route[I - 1], M.Route[I]);
     Go(M, Slips(M, M.Route[M.Leg], Now), 34.f, Pace, Now);
-    P.GetCharacterMovement()->MaxWalkSpeed = FMath::Min(Pace, 90.f + 2.f * float(Left));     // he slows down for the end of his way and not for each corner of it
+    if (Now > M.AsideAt && !M.Lets.IsValid()) P.GetCharacterMovement()->MaxWalkSpeed = FMath::Min(Pace, 90.f + 2.f * float(Left));     // he slows down for the end of his way and not for each corner of it
+    // To and fro on one spot is no way either. One of them did so for fifteen seconds before a car that waited for him, and the gap he wanted into was beside that car.
+    if (Now - M.WalkedAt > .6 || FVector::DistSquared2D(Here, M.RoundFrom) > FMath::Square(260.)) { M.RoundFrom = Here; M.RoundSince = Now; }
+    M.WalkedAt = Now;
+    if (M.Lets.IsValid()) { M.WentFrom = Here; M.WentAt = Now; M.RoundSince = FMath::Max(M.RoundSince, Now - 2.); }     // he stands there on purpose
+    if (Now - M.RoundSince > 4. && MakesRoom())
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d gets no farther at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), Here.X, Here.Y, M.Route[M.Leg].X, M.Route[M.Leg].Y, Now);
+        M.RoundSince = Now;
+        return -1.;
+    }
     if (FVector::DistSquared2D(Here, M.WentFrom) > FMath::Square(20.)) { M.WentFrom = Here; M.WentAt = Now; }
     else if (Now - M.WentAt > 1.2)
     {

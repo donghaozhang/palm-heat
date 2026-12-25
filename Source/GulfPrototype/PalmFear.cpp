@@ -24,6 +24,8 @@ TAutoConsoleVariable<int32> CVarFear(TEXT("palm.Fear"), 1, TEXT("1 = a bang frig
 TAutoConsoleVariable<int32> CVarFearCatch(TEXT("palm.Fear.Catch"), 1, TEXT("With palm.Fear: 1 = who sees others run is afraid as well, up to three times on from the first. 0 = only who has heard the bang himself."));
 TAutoConsoleVariable<int32> CVarFearCars(TEXT("palm.Fear.Cars"), 1, TEXT("With palm.Fear: 1 = a car that drives where only people walk frightens everybody round it: who is before it or close beside it runs, from his table too, ")
     TEXT("the others look what it is and want to be gone, and nobody sits down beside it. 0 = only who stands in its very way jumps aside."));
+TAutoConsoleVariable<int32> CVarFearOwn(TEXT("palm.Fear.Own"), 1, TEXT("With palm.Fear: 1 = some look round first, some run at once, who is close throws himself down; they hide behind whatever really stands between them and it, ")
+    TEXT("dare to come out one after the other, help up who still lies there and walk back to where they were. 0 = all flinch first and end up somewhere else, as before."));
 
 constexpr double FearBeat = .1;         // ten times a second for each of them
 constexpr double FearReach = 8000.;     // so far a shot is minded; a blast half as far again
@@ -33,6 +35,9 @@ constexpr int32 FearRays = 12;          // in one frame, for all of them
 constexpr int32 FearLines = 90;         // of the log, for one incident
 
 FVector FearAside(const FVector& Way) { return FVector(-Way.Y, Way.X, 0.); }       // to the right of it
+
+// What he is like, between 0 and 1: how long it takes him to dare.
+double FearLasts(uint32 Dice) { return (Dice >> 5) % 101 / 100.; }
 
 FVector HalfOf(const APalmVehicle& Car)
 {
@@ -49,6 +54,7 @@ double GapTo(const APalmVehicle& Car, const FVector& P)
 }
 
 bool UPalmFear::IsOn() { return CVarFear.GetValueOnGameThread() != 0 && PalmBeachWalk::Active(); }
+bool UPalmFear::Own() { return CVarFearOwn.GetValueOnGameThread() != 0; }
 
 const TCHAR* UPalmFear::Name(EDoes What)
 {
@@ -130,9 +136,26 @@ void UPalmFear::Let(FSoul& Soul, bool bToOthers)
         return;
     }
     // Who strolls has a new way from here; who has a stand or a terrace goes back to it.
+    if (Own() && WalksHome(Ped))
+    {
+        Ped.NextStop();
+        Ped.Goal = Ped.Home;
+        Ped.Phase = 0.f;
+        return;
+    }
     if (const UPalmLife* const Life = UPalmLife::Of(GetWorld()); Life && (Ped.GetRole() == EPalmRole::Resident || Ped.GetRole() == EPalmRole::Beachgoer || Ped.HalfWay > 0.f) && FVector::DistSquared2D(Ped.Home, P) > FMath::Square(1500.)) Life->Settle(Ped);
     Ped.NextStop();
     Ped.Phase = FMath::Min(Ped.Phase, .6f);
+}
+
+// He ran along the pavement on which he has his walk: then he goes back along it.
+bool UPalmFear::WalksHome(const APalmPed& Ped) const
+{
+    const FVector P = Ped.GetActorLocation();
+    if ((Ped.GetRole() != EPalmRole::Resident && Ped.HalfWay <= 0.f) || FMath::Abs(P.Z - Ped.Home.Z) > 80. || FVector::DistSquared2D(P, Ped.Home) < FMath::Square(1500.) || FVector::DistSquared2D(P, Ped.Home) > FMath::Square(8000.)) return false;
+    TArray<PalmBeachWalk::FStretch, TInlineAllocator<16>> Ways;
+    PalmBeachWalk::Stretches(Ped.Home, 300., Ways);
+    return Ways.ContainsByPredicate([&P](const PalmBeachWalk::FStretch& Way) { return FMath::PointDistToSegment(FVector(P.X, P.Y, 0.), FVector(Way.From.X, Way.From.Y, 0.), FVector(Way.To.X, Way.To.Y, 0.)) < Way.Half + 130.; });
 }
 
 // A car came, and UPalmReact has told him to jump aside: for that moment he does nothing else.
@@ -314,12 +337,12 @@ void UPalmFear::Startle(APalmPed& Ped, const FVector& Where, double Far, float L
         case EDoes::Cowers:
         case EDoes::Freezes:
         case EDoes::Hides:
-            if (Far < 700. && Long > 1.4 && U < .4 && !Ped.bSits) Do(Soul, EDoes::Runs, 7. + 6. * U, Now);        // he cannot bear it any longer
+            if (Far < 700. && Long > 1.4 && U < .4 && !Ped.bSits && !Soul.bFlat) Do(Soul, EDoes::Runs, 7. + 6. * U, Now);        // he cannot bear it any longer
             else if (Long < 11.) Soul.Until = FMath::Max(Soul.Until, Now + 1.8 + 2.4 * U);
             break;
         case EDoes::Runs:
             Soul.Until = FMath::Max(Soul.Until, Now + 5.);
-            if (Far < 2600. * Loud) Soul.LowUntil = FMath::Max(Soul.LowUntil, Now + .8 + U);
+            if (Far < 2600. * Loud && (!Own() || U < .45)) Soul.LowUntil = FMath::Max(Soul.LowUntil, Now + .8 + U);
             if (FVector::DotProduct(Soul.Goal - Ped.GetActorLocation(), Ped.GetActorLocation() - Where) < 0.) Soul.bRouted = false;
             break;
         default:        // he had begun to feel safe
@@ -339,7 +362,7 @@ void UPalmFear::Startle(APalmPed& Ped, const FVector& Where, double Far, float L
     const double U = Roll(Soul);
     Soul.Does = EDoes::Waits;
     Soul.Since = Now;
-    Soul.Until = Soul.Thinks = Now + (Hop > 0 ? .2 + .55 * U : Far / 34300. + (Far < 1200. ? .04 + .16 * U : Far < 2600. ? .1 + .32 * U : Far < 4500. ? .18 + .6 * U : .35 + 1.1 * U));
+    Soul.Until = Soul.Thinks = Now + (Hop > 0 ? .2 + .55 * U : Own() && Far < 4500. ? Far / 34300. + (Far < 1200. ? .07 + .4 * U : Far < 2600. ? .1 + .62 * U : .2 + .75 * U) : Far / 34300. + (Far < 1200. ? .04 + .16 * U : Far < 2600. ? .1 + .32 * U : Far < 4500. ? .18 + .6 * U : .35 + 1.1 * U));
     if (const UPalmLife* const Life = UPalmLife::Of(GetWorld()))
     {
         bool bLeads = false;
@@ -404,6 +427,8 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     Soul.Until = Now + Seconds;
     Soul.Next = Soul.Checks = Soul.Aside = Soul.SwerveUntil = Soul.Feels = Soul.Seeks = 0.;
     Soul.bRouted = Soul.bProbes = Soul.bThere = false;
+    Soul.bRises = Soul.bFlat && What != EDoes::Cowers;
+    Soul.bFlat = Soul.bFlat && What == EDoes::Cowers;
     Soul.Stuck = 0;
     Soul.Last = P;
     ++Counts[int32(What)];
@@ -423,7 +448,7 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     {
     case EDoes::Runs:
         Soul.Speed = float(bNear ? 395. + 85. * U : 330. + 90. * U);
-        Soul.LowUntil = bNear && Roll(Soul) < .6 ? Now + 1.1 + 2.2 * U : 0.;
+        Soul.LowUntil = bNear && Roll(Soul) < (Own() ? .3 : .6) ? Now + 1.1 + 2.2 * U : 0.;
         Soul.Glances = Now + 1.2 + 2. * U;
         Soul.Enough = (2800. + 2000. * (1. - Soul.Nerve)) * Soul.Loud;
         if (!Ped.bSits) Ped.GetCharacterMovement()->MaxWalkSpeed = Soul.Speed;
@@ -441,7 +466,7 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     if (UPalmReact* const React = UPalmReact::Of(GetWorld()); React && (What == EDoes::Stares || What == EDoes::Freezes || What == EDoes::Breathes))
         React->Notice(Ped, nullptr, Soul.From + FVector(0., 0., 60.), float(Seconds + .3));
     if (What != EDoes::Flinches && What != EDoes::Stares && What != EDoes::Breathes && ++Said <= FearLines)
-        UE_LOG(LogTemp, Display, TEXT("PALM_FEAR %d %s far=%.0f hop=%d chair=%d t=%.2f"), Ped.GetRosterIndex(), Name(What), Far, Soul.Hop, Ped.bSits ? 1 : 0, Now);
+        UE_LOG(LogTemp, Display, TEXT("PALM_FEAR %d %s far=%.0f hop=%d chair=%d t=%.2f"), Ped.GetRosterIndex(), Soul.bFlat ? TEXT("lies") : Name(What), Far, Soul.Hop, Ped.bSits ? 1 : 0, Now);
 }
 
 // He has got it.
@@ -460,6 +485,23 @@ void UPalmFear::Mind(FSoul& Soul, double Now)
         {
             NextCry = Now + 1.4 + Luck;
             Ped.Scream(.1f);
+        }
+    }
+    else if (const double Way = Own() && Far < 2600. && !Ped.bSits && (Soul.bLeads || !Soul.Mate.IsValid()) ? Roll(Soul) : 1.; Way < .76)
+    {
+        // One is down on the ground, one is gone already, one looks round what it was; only the rest duck their heads first.
+        if (Far < 1900. && Way < .24 && CanLie(Soul))
+        {
+            Soul.bFlat = true;
+            Do(Soul, EDoes::Cowers, 4. + 3. * Luck, Now);
+        }
+        else if (Way < .42) Do(Soul, EDoes::Runs, 6.5 + 5.5 * Luck, Now);
+        else
+        {
+            Soul.bChooses = true;
+            Soul.bShock = Soul.bShock && Luck < .5;
+            Do(Soul, EDoes::Stares, .4 + 1. * Luck, Now);
+            Soul.bLight = false;
         }
     }
     else if (Far < 2600.) Do(Soul, EDoes::Flinches, .3 + .42 * Luck + (Ped.bSits ? .35 * Roll(Soul) : 0.), Now);
@@ -510,13 +552,18 @@ void UPalmFear::Choose(FSoul& Soul, double Now)
     static constexpr FShare Close[] = {{EDoes::Runs, .52}, {EDoes::Cowers, .2}, {EDoes::Freezes, .13}, {EDoes::Shelters, .09}, {EDoes::Hides, .06}};
     static constexpr FShare Near[] = {{EDoes::Runs, .44}, {EDoes::Hides, .18}, {EDoes::Shelters, .16}, {EDoes::Cowers, .15}, {EDoes::Freezes, .07}};
     static constexpr FShare Off[] = {{EDoes::Runs, .38}, {EDoes::Shelters, .2}, {EDoes::Hides, .16}, {EDoes::Leaves, .2}, {EDoes::Cowers, .06}};
+    static constexpr FShare OwnClose[] = {{EDoes::Runs, .4}, {EDoes::Cowers, .26}, {EDoes::Freezes, .08}, {EDoes::Shelters, .08}, {EDoes::Hides, .18}};
+    static constexpr FShare OwnNear[] = {{EDoes::Runs, .34}, {EDoes::Hides, .3}, {EDoes::Shelters, .13}, {EDoes::Cowers, .17}, {EDoes::Freezes, .06}};
+    static constexpr FShare OwnOff[] = {{EDoes::Runs, .3}, {EDoes::Shelters, .16}, {EDoes::Hides, .24}, {EDoes::Leaves, .24}, {EDoes::Cowers, .06}};
+    const bool bOwn = Own();
     EDoes Want = EDoes::Runs;
     double Left = Luck;
-    for (const FShare& Each : bClose ? Close : bNear ? Near : Off)
+    for (const FShare& Each : bClose ? (bOwn ? OwnClose : Close) : bNear ? (bOwn ? OwnNear : Near) : bOwn ? OwnOff : Off)
     {
         Want = Each.What;
         if ((Left -= Each.Share) < 0.) break;
     }
+    if (bOwn && Want == EDoes::Hides && Rays < 9 && Now - Soul.Since < 1.8) { Soul.bChooses = Soul.Does == EDoes::Stares; Soul.Until = Now + .1; return; }       // others look round just now: he does so in the next moment
     if (Want == EDoes::Shelters)
     {
         if (Shelters()) return;
@@ -525,6 +572,7 @@ void UPalmFear::Choose(FSoul& Soul, double Now)
     if (Want == EDoes::Hides && !FindCover(Soul)) Want = U < .35 ? EDoes::Cowers : EDoes::Runs;
     if (Want == EDoes::Cowers && PalmBeachTraffic::OnCarriageway(Ped.GetActorLocation().X, Ped.GetActorLocation().Y)) Want = EDoes::Runs;
     Soul.bShock = !bHunts || Far > 1100.;       // hands up only before him
+    if (bOwn && Want == EDoes::Cowers && bNear && U < (bClose ? .75 : .45) && CanLie(Soul)) Soul.bFlat = true;
     Do(Soul, Want, Want == EDoes::Cowers ? (bClose ? 1.6 + 3. * U : 2.6 + 4. * U) : Want == EDoes::Freezes ? .9 + 1.7 * U : Want == EDoes::Hides ? 6. + 5. * U : 6.5 + 5.5 * U, Now);
 }
 
@@ -574,7 +622,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         break;
 
     case EDoes::Stares:
-        Still(true);
+        Still(!Soul.bRises || Long > 1.);
         if (!bOver) break;
         if (Soul.bChooses) { Soul.bChooses = false; Choose(Soul, Now); }
         else if (Soul.Then == EDoes::Calm || (Ped.bSits && Soul.Then != EDoes::Runs)) Let(Soul);
@@ -589,9 +637,10 @@ void UPalmFear::Think(FSoul& Soul, double Now)
 
     case EDoes::Cowers:
         Still(false);
-        if (!Ped.bSits && bHunts && Here < 420. && Long > 1.2 && Quiet < 8. && Roll(Soul) < .06) { Do(Soul, EDoes::Runs, 6.5 + 5. * Roll(Soul), Now); break; }       // he comes to him
+        if (!Ped.bSits && !Soul.bFlat && bHunts && Here < 420. && Long > 1.2 && Quiet < 8. && Roll(Soul) < .06) { Do(Soul, EDoes::Runs, 6.5 + 5. * Roll(Soul), Now); break; }       // he comes to him
         if (!bOver) break;
         if (Quiet < 2.5 && Long < 12.) { Soul.Until = Now + .8 + Roll(Soul); break; }
+        if (Own() && !Ped.bSits && Long < 80. && Quiet < (Soul.bFlat ? 9. + 36. * FearLasts(Soul.Dice) : 4. + 15. * FearLasts(Soul.Dice))) { Soul.Until = Now + .7 + Roll(Soul); break; }       // one after the other
         if (Ped.bSits && Quiet > 6.)       // he looks round to it for a while; some get up now and want to be gone
         {
             Soul.Then = Roll(Soul) < .25 ? EDoes::Runs : EDoes::Calm;
@@ -602,7 +651,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         if (Ped.bSits) { Do(Soul, EDoes::Runs, 6.5 + 5. * Roll(Soul), Now); break; }
         Soul.Then = Quiet < 7. ? EDoes::Runs : Roll(Soul) < .3 ? EDoes::Phones : EDoes::Leaves;      // up, and a look round first
         Soul.bShock = Roll(Soul) < .4;
-        Do(Soul, EDoes::Stares, .8 + 1.2 * Roll(Soul), Now);
+        Do(Soul, EDoes::Stares, (Soul.bFlat ? 2.4 : .8) + 1.2 * Roll(Soul), Now);
         Soul.bLight = false;
         break;
 
@@ -625,6 +674,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         Still(true);
         if (!bOver) break;
         if (Quiet < 4. && Long < 22.) { Soul.Until = Now + 1. + 2. * Roll(Soul); break; }
+        if (Own() && Long < 60. && Quiet < 6. + 24. * FearLasts(Soul.Dice)) { Soul.Until = Now + .8 + Roll(Soul); break; }
         Soul.Then = Here < 1800. ? EDoes::Runs : Roll(Soul) < .4 ? EDoes::Phones : EDoes::Leaves;
         Soul.bShock = false;
         Do(Soul, EDoes::Stares, .7 + Roll(Soul), Now);
@@ -645,7 +695,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
             break;
         }
         // Some would rather get behind something than run on, if there is anything close by their way.
-        if (Soul.Dice % 5 < 2 && Long > .8 && Here > 800. && Here < 5500. && Now >= Soul.Seeks && Rays > 3)
+        if (Soul.Dice % 5 < (Own() ? 3u : 2u) && Long > .8 && Here > 800. && Here < 5500. && Now >= Soul.Seeks && Rays > 3)
         {
             Soul.Seeks = Now + .8;
             if (FindCover(Soul)) { Do(Soul, EDoes::Hides, 7. + 5. * Roll(Soul), Now); break; }
@@ -691,16 +741,22 @@ void UPalmFear::Think(FSoul& Soul, double Now)
     case EDoes::Tends:
     {
         const APalmPed* const Hurt = Soul.Hurt.Get();
-        if (!Hurt || Hurt->IsAvailable() || bOver)
+        FSoul* const Low = Hurt && Hurt->IsAvailable() ? SoulOf(*Hurt) : nullptr;       // he is not hurt, he only does not dare to get up
+        if (!Hurt || (Hurt->IsAvailable() && !(Low && Low->bFlat)) || bOver)
         {
-            Soul.Then = EDoes::Leaves;
+            Soul.Then = Hurt && Hurt->IsAvailable() && Own() ? EDoes::Calm : EDoes::Leaves;
             Soul.bShock = false;
             Do(Soul, EDoes::Stares, .8 + Roll(Soul), Now);
             Soul.bLight = false;
+            if (Soul.Then != EDoes::Calm || bOver) break;
+            Soul.Until += 2.;       // a word to him, now that he is up again
+            Soul.From = Hurt->GetActorLocation();
+            if (!Ped.Motion.IsGesturing()) Ped.Motion.Gesture(TEXT("Talk"));
             break;
         }
-        const FVector Lies = Hurt->Outfit ? Hurt->Outfit->Bounds.Origin : Hurt->GetActorLocation();
+        const FVector Lies = Hurt->Outfit && !Low ? Hurt->Outfit->Bounds.Origin : Hurt->GetActorLocation();
         const double Beside = Soul.bSecond ? 170. : 82.;
+        const FVector Nose = Low ? Hurt->GetActorForwardVector().GetSafeNormal2D() : FVector::ZeroVector, Aside = FearAside(Nose), Spot = Lies + Nose * 24. + Aside * (FVector::DotProduct(P - Lies, Aside) < 0. ? -80. : 80.);
         if (!Soul.bThere)
         {
             if (Now >= Soul.Checks)
@@ -710,11 +766,20 @@ void UPalmFear::Think(FSoul& Soul, double Now)
                 Soul.Last = P;
             }
             Ped.Phase = 0.f;
-            Ped.Goal = Lies + (P - Lies).GetSafeNormal2D() * (Beside - 40.);
+            Ped.Goal = Low ? Spot + (Spot - P).GetSafeNormal2D() * 32. : Lies + (P - Lies).GetSafeNormal2D() * (Beside - 40.);
             Ped.GetCharacterMovement()->MaxWalkSpeed = FVector::DistSquared2D(P, Lies) < FMath::Square(320.) ? 150.f : Soul.Speed;
-            if (FVector::DistSquared2D(P, Lies) > FMath::Square(Beside + 22.)) break;
+            if (Low ? FVector::DistSquared2D(P, Spot) > FMath::Square(40.) : FVector::DistSquared2D(P, Lies) > FMath::Square(Beside + 22.)) break;
             Soul.bThere = true;
             Soul.Until = Now + 10. + 9. * Roll(Soul);
+            Soul.Next = Now + 1.7 + 1.2 * Roll(Soul);
+        }
+        if (Low && Now >= Soul.Next)        // a hand on his shoulder, and up they both get
+        {
+            Low->Then = EDoes::Calm;
+            Low->bShock = false;
+            Do(*Low, EDoes::Stares, 3.5 + 3. * Roll(*Low), Now);
+            Low->bLight = false;
+            Low->From = P;          // he looks at him
         }
         Still(false);
         Ped.Faces = Lies;
@@ -959,6 +1024,7 @@ bool UPalmFear::FindCover(FSoul& Soul)
     const FVector P = Ped.GetActorLocation();
     const FVector Away = (P - Soul.From).GetSafeNormal2D(), Eye(Soul.From.X, Soul.From.Y, FMath::Max(Soul.From.Z, P.Z) + 45.);
     if (!Life || Away.IsNearlyZero()) return false;
+    if (Own() && Behind(Soul)) return true;
     const double First = Roll(Soul) < .5 ? 1. : -1.;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFearCover), false, &Ped);
     if (const APlayerController* const PC = GetWorld()->GetFirstPlayerController(); PC && PC->GetPawn()) Query.AddIgnoredActor(PC->GetPawn());
@@ -979,6 +1045,62 @@ bool UPalmFear::FindCover(FSoul& Soul)
         return true;
     }
     return false;
+}
+
+// What stands there tells it: lines from the danger, past him to the left and to the right. Where one is stopped by a trunk, a post, a bench or a car, there is a place on its far side.
+bool UPalmFear::Behind(FSoul& Soul)
+{
+    const APalmPed& Ped = *Soul.Ped;
+    const UPalmLife* const Life = UPalmLife::Of(GetWorld());
+    const FVector P = Ped.GetActorLocation(), Eye(Soul.From.X, Soul.From.Y, FMath::Max(Soul.From.Z, P.Z) + 45.), Away = (P - Soul.From).GetSafeNormal2D(), Right = FearAside(Away);
+    if (Away.IsNearlyZero() || FVector::DistSquared2D(P, Soul.From) < FMath::Square(300.)) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFearBehind), false, &Ped);
+    if (const APlayerController* const PC = GetWorld()->GetFirstPlayerController(); PC && PC->GetPawn()) Query.AddIgnoredActor(PC->GetPawn());
+    for (const TWeakObjectPtr<ACharacter>& One : UPalmRoster::People(GetWorld()))        // nobody hides behind somebody else
+        if (const ACharacter* const Who = One.Get(); Who && FVector::DistSquared2D(Who->GetActorLocation(), P) < FMath::Square(1300.)) Query.AddIgnoredActor(Who);
+    const double First = Roll(Soul) < .5 ? 1. : -1.;
+    double Least = 760.;
+    for (int32 K = 0; K < 15 && Rays > 3; ++K)
+    {
+        const FVector Aim = P + Right * (First * ((K + 1) / 2) * (K % 2 ? 58. : -58.)) + Away * 480. - FVector(0., 0., 40.), Line = (Aim - Eye).GetSafeNormal();
+        FHitResult Hit, Rear;
+        --Rays;
+        if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, Aim, ECC_Visibility, Query) || FVector::DotProduct(Hit.ImpactPoint - P, Away) < -450. || Hit.ImpactNormal.Z > .7) continue;
+        if (const APalmVehicle* const Car = Cast<APalmVehicle>(Hit.GetActor()); Car && (Car->IsInTraffic() || FMath::Abs(Car->GetSignedSpeed()) > 30.f)) continue;      // that one drives off
+        --Rays;
+        if (!GetWorld()->LineTraceSingleByChannel(Rear, Hit.ImpactPoint + Line * 300., Hit.ImpactPoint + Line, ECC_Visibility, Query) || Rear.bStartPenetrating) continue;       // a house, or something against one
+        const FVector At = FVector(Rear.ImpactPoint.X, Rear.ImpactPoint.Y, P.Z) + Line.GetSafeNormal2D() * 52.;
+        const double Far = FVector::Dist2D(At, P);
+        FVector Floor;
+        if (Far >= Least || FVector::DotProduct(At - P, Away) < -160. || PalmBeachTraffic::OnCarriageway(At.X, At.Y) || !Life->Standable(At, P.Z - FearHip, Floor) || !Free(Ped, At)) continue;
+        if (Souls.ContainsByPredicate([&](const FSoul& Other) { return &Other != &Soul && Other.Does == EDoes::Hides && FVector::DistSquared2D(Other.Goal, At) < FMath::Square(75.); })) continue;
+        Least = Far;
+        Soul.Goal = Floor + FVector(0., 0., FearHip);
+    }
+    return Least < 760.;
+}
+
+// Room to lie there at full length, the ground even, and nobody there yet.
+bool UPalmFear::CanLie(const FSoul& Soul)
+{
+    const APalmPed& Ped = *Soul.Ped;
+    const FVector P = Ped.GetActorLocation(), Nose = Ped.GetActorForwardVector().GetSafeNormal2D(), Floor = P - FVector(0., 0., FearHip);
+    if (Ped.bSits || Ped.bTaken || Rays < 4 || PalmBeachTraffic::OnCarriageway(P.X, P.Y)) return false;
+    if (Souls.ContainsByPredicate([&](const FSoul& Other) { return &Other != &Soul && Other.bFlat && Other.Ped.IsValid() && FVector::DistSquared2D(Other.Ped->GetActorLocation(), P) < FMath::Square(190.); })) return false;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+        if (const APalmVehicle* const Car = Each.Get(); Car && !Car->IsHidden() && FVector::DistSquared2D(Car->GetActorLocation(), P) < FMath::Square(900.) && GapTo(*Car, P) < 105.) return false;
+    Rays -= 3;
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFearLie), false, &Ped);
+    FCollisionObjectQueryParams Things(ECC_WorldStatic);
+    Things.AddObjectTypesToQuery(ECC_PhysicsBody);
+    FHitResult Hit;
+    if (GetWorld()->SweepSingleByObjectType(Hit, Floor + Nose * 78. + FVector(0., 0., 34.), Floor - Nose * 90. + FVector(0., 0., 34.), FQuat::Identity, Things, FCollisionShape::MakeSphere(22.f), Query)) return false;
+    for (const double Far : {74., -92.})
+    {
+        const FVector Under = Floor + Nose * Far;
+        if (!GetWorld()->LineTraceSingleByObjectType(Hit, Under + FVector(0., 0., 40.), Under - FVector(0., 0., 30.), FCollisionObjectQueryParams(ECC_WorldStatic), Query) || FMath::Abs(Hit.ImpactPoint.Z - Floor.Z) > 9.) return false;
+    }
+    return true;
 }
 
 // ---- What it does to the others.
@@ -1030,12 +1152,13 @@ void UPalmFear::Care(double Now)
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
     {
         APalmPed* const Hurt = Cast<APalmPed>(Each.Get());
-        if (!Hurt || Hurt->IsAvailable() || Hurt->IsHidden() || !Hurt->Outfit) continue;
-        const FVector Lies = Hurt->Outfit->Bounds.Origin;
+        const FSoul* const Low = Own() && Hurt && Hurt->IsAvailable() ? SoulOf(*Hurt) : nullptr;       // or he only does not dare to get up
+        if (!Hurt || (Hurt->IsAvailable() && !(Low && Low->bFlat && Quiet > 11.)) || Hurt->IsHidden() || !Hurt->Outfit) continue;
+        const FVector Lies = Low ? Hurt->GetActorLocation() : Hurt->Outfit->Bounds.Origin;
         if ((Him && FVector::DistSquared2D(Him->GetActorLocation(), Lies) < FMath::Square(700.)) || PalmBeachTraffic::OnCarriageway(Lies.X, Lies.Y)) continue;       // not while he stands over him
         int32 There = 0;
         for (const FSoul& Soul : Souls) There += Soul.Does == EDoes::Tends && Soul.Hurt.Get() == Hurt;
-        if (There >= 2 || (There == 1 && Quiet < 9.)) continue;
+        if (There >= (Low ? 1 : 2) || (There == 1 && Quiet < 9.)) continue;
         struct FNear { APalmPed* Ped; double Far; };
         TArray<FNear, TInlineAllocator<48>> Who;
         for (const TWeakObjectPtr<ACharacter>& Other : UPalmRoster::People(GetWorld()))
@@ -1077,7 +1200,7 @@ void UPalmFear::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const uint64 From = FPlatformTime::Cycles64();
     const double Now = GetWorld()->GetTimeSeconds();
-    Rays = PalmCity::Now(GetWorld()).Late > .2f ? FearRays / 2 : FearRays;
+    Rays = (PalmCity::Now(GetWorld()).Late > .2f ? FearRays / 2 : FearRays) * (Own() ? 2 : 1);
     if (Now >= NextCars && IsOn()) Cars(Now);
     if (Souls.IsEmpty() && Caught.IsEmpty() && !bIncident) return;
     if (!IsOn())        // switched off: they run on for a moment and are as they were
@@ -1154,10 +1277,10 @@ bool UPalmFear::PoseOf(const APalmPed& Ped, bool bOnChair, EPalmPose& OutPose, f
     {
     case EDoes::Flinches: OutPose = bOnChair ? EPalmPose::Cringe : EPalmPose::Flinch; OutRush = 3.2f; return true;
     case EDoes::Freezes:  OutPose = bOnChair ? EPalmPose::Cringe : Soul->bShock ? EPalmPose::Shock : EPalmPose::HandsUp; OutRush = 2.4f; return true;
-    case EDoes::Cowers:   OutPose = bOnChair ? EPalmPose::Cringe : EPalmPose::Cower; OutRush = 2.2f; return true;
+    case EDoes::Cowers:   OutPose = bOnChair ? EPalmPose::Cringe : Soul->bFlat ? EPalmPose::Prone : EPalmPose::Cower; OutRush = 2.2f; return true;
     case EDoes::Runs:     OutPose = bOnChair ? EPalmPose::Cringe : GetWorld()->GetTimeSeconds() < Soul->LowUntil ? EPalmPose::Shield : EPalmPose::None; OutRush = 2.f; return true;
     case EDoes::Hides:    OutPose = bOnChair ? EPalmPose::Cringe : Soul->bThere ? EPalmPose::Hide : EPalmPose::Shield; OutRush = 1.8f; return true;
-    case EDoes::Stares:   if (bOnChair || (Soul->bLight && !Soul->bShock)) return false; OutPose = Soul->bShock ? EPalmPose::Shock : EPalmPose::None; return true;
+    case EDoes::Stares:   if (Soul->bRises) { OutRush = .62f; return true; } if (bOnChair || (Soul->bLight && !Soul->bShock)) return false; OutPose = Soul->bShock ? EPalmPose::Shock : EPalmPose::None; return true;
     case EDoes::Breathes: OutPose = Soul->bShock ? EPalmPose::Shock : Soul->Dice % 3 ? EPalmPose::Hips : EPalmPose::None; OutRush = 1.f; return true;
     case EDoes::Phones:   OutPose = EPalmPose::Phone; OutRush = 1.f; return true;
     case EDoes::Tends:    OutPose = !Soul->bThere ? EPalmPose::None : !Soul->bSecond ? EPalmPose::Kneel : Soul->Dice % 2 ? EPalmPose::Phone : EPalmPose::Shock; OutRush = 1.f; return true;

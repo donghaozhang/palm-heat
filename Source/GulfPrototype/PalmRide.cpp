@@ -5,6 +5,7 @@
 #include "PalmSound.h"
 #include "PalmVehicle.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -17,7 +18,7 @@ static_assert(int32(FPalmRideWheel::Climbs) == 26, "PalmRide::Broad and the whee
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -34,6 +35,9 @@ FAutoConsoleVariableRef CVarRebound(TEXT("palm.Ride.Rebound"), GRebound,
     TEXT("1 = after a stop the nose comes up well past level and rocks once or twice; 0 = it is held as firmly as on the road, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 FAutoConsoleVariableRef CVarBroad(TEXT("palm.Ride.Broad"), GBroad,
     TEXT("1 = the tyres of the player's car, and of a near one that rolls over a kerb, feel the road under both of their sides as well; 0 = under their middle only, as before."), ECVF_Default);
+
+FAutoConsoleVariableRef CVarWeight(TEXT("palm.Ride.Weight"), GWeight,
+    TEXT("1 = the car gives on his side when the player drops into the seat, and comes up again when he leaves it; 0 = he weighs nothing, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 
 // Metres are counted as the lens sees them: a long lens brings a car nearer.
 constexpr float NearBy = 3200.f, FarOff = 11000.f, Closest = 1200.f;
@@ -182,6 +186,9 @@ struct FPalmRideState
     float Pause = 0.f;                      // how long it still stands before it backs up
     PalmRide::FGears Gears;
     double Asked = -1.;                     // when he wanted to get out of it
+    float Sat = 0.f, Rocks = 0.f;           // how much of him the seat carries, 0 to 1; how long the car still moves from it
+    double SatAt = -1.;                     // when that was
+    bool bBox = false;                      // parked since the map began: it stands as its box does, for nobody has looked for the road under it yet
     uint8 Level = 2, Blind = 0;
     bool bLaid = false;                     // it stands on its springs
     bool bFlat = false;
@@ -358,8 +365,15 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
         S.Body.Rest(S.Tune, S.Ground);
         if (bFirst) { S.Body.Z = Drawn.Z; S.Body.Nod = Drawn.Nod; S.Body.Lean = Drawn.Lean; }           // it has been standing as its box does, and the springs take it from there
         S.Told = PalmRide::FTold();
-        S.bLaid = true; S.bDrawnStill = false;
+        S.bLaid = true; S.bBox = S.bDrawnStill = false;
         FMemory::Memzero(S.Hangs);
+    }
+    if (S.bBox)             // now it has been looked for, a little higher or lower than the box says: the springs take the body there
+    {
+        FPalmRideBody Is;
+        Is.Rest(S.Tune, S.Ground);
+        S.Body.GroundZ = Is.GroundZ; S.Body.GroundNod = Is.GroundNod; S.Body.GroundLean = Is.GroundLean;
+        S.bBox = false;
     }
     if (!bNew || bStruck)
     {
@@ -573,16 +587,53 @@ void FPalmRide::Off(APalmVehicle& V)
     UE_LOG(LogTemp, Display, TEXT("PALM_RIDE off id=%s"), *V.ModelId);
 }
 
+/** The seat carries him from the last hand's breadth on: 0 beside the car, 1 when he sits in it. */
+float FPalmRide::Sits(const APalmVehicle& V)
+{
+    UPoseableMeshComponent* const Man = V.Rider;
+    const USkinnedAsset* const Body = Man ? Man->GetSkinnedAsset() : nullptr;
+    if (!Body) return 0.f;
+    static const FName Pelvis(TEXT("pelvis"));
+    FTransform Seat = FTransform::Identity;
+    for (int32 Bone = Body->GetRefSkeleton().FindBoneIndex(Pelvis); V.SeatedBones.IsValidIndex(Bone); Bone = Body->GetRefSkeleton().GetParentIndex(Bone)) Seat *= V.SeatedBones[Bone];
+    const FVector Now = Man->GetRelativeTransform().TransformPosition(Man->GetBoneLocationByName(Pelvis, EBoneSpaces::ComponentSpace));
+    return 1.f - FMath::SmoothStep(4.f, 22.f, float(FVector::Dist(Now, (Seat * V.BoardingSeat).GetLocation())));
+}
+
 bool FPalmRide::Calm(APalmVehicle& V, float Dt)
 {
+    if (!On(V)) return false;
+    if (PalmRide::GWeight != 0 && !V.Ride.IsValid())
+    {
+        FPalmRideState& New = Of(V);
+        const FTransform Car = V.GetActorTransform();
+        for (int32 I = 0; I < 4; ++I) New.Ground.Height[I] = New.Wheel[I].Lift = float(Car.TransformPosition(V.RoadWheels[I].Rest - FVector(0, 0, V.GroundOffset)).Z) - New.Radius[I];
+        New.Body.Rest(New.Tune, New.Ground);
+        New.At = Car.GetLocation(); New.Stood = 1.f;
+        New.bLaid = New.bBox = true;
+    }
     FPalmRideState* S = V.Ride.Get();
-    if (!S || !S->bLaid || !On(V)) return false;
+    if (!S || !S->bLaid) return false;
     S->Speed = FVector::ZeroVector;                 // it is held now, and is not to feel that as a blow when it is let go again
-    if (S->Rests()) return false;
     const float Total = FMath::Min(Dt, .1f);
+    if (PalmRide::GWeight != 0)
+    {
+        const double Now = V.GetWorld()->GetTimeSeconds();
+        const float Sat = Sits(V), Gains = Now - S->SatAt < .5 ? Sat - S->Sat : 0.f, Much = Gains * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .7f);
+        if (Gains != 0.f)
+        {
+            S->Body.Rise -= 30.f * Much;
+            S->Body.LeanRate += 21.f * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
+            S->Rocks = 1.2f;
+            if ((Sat > .5f) != (S->Sat > .5f)) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE seat id=%s taken=%d box=%d"), *V.ModelId, Sat > .5f ? 1 : 0, S->bBox ? 1 : 0);
+        }
+        S->Sat = Sat; S->SatAt = Now;
+    }
+    S->Rocks = FMath::Max(0.f, S->Rocks - Total);
+    if (S->Rests()) return false;
     S->Stood += Total;
     const int32 Steps = FMath::Max(1, FMath::CeilToInt(Total * 60.f - .1f));
-    for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), 1.f);
+    for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), S->Rocks > 0.f ? .3f : 1.f);
     return true;
 }
 

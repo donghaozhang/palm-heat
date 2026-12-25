@@ -116,7 +116,8 @@ private:
         float Bounce = .3f, Grip = .5f;
     };
     struct FSpark { FVector X, V; float Life, Full, Floor; bool bBounced; float Wide = 1.f; };
-    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; bool bDrag = false; TWeakObjectPtr<UAudioComponent> Voices[2]; void Hush(); };
+    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; bool bDrag = false; TWeakObjectPtr<UAudioComponent> Voices[2]; void Hush();
+        FVector Was = FVector::ZeroVector, Marked = FVector(1.e9); TArray<FVector, TInlineAllocator<8>> Rubs; float Away = 0.f; int32 Frames = 0; };         // where along its flank it touches at the moment
     struct FHurt
     {
         TWeakObjectPtr<AActor> Car;
@@ -177,6 +178,10 @@ private:
     void MoveChips(float Dt);
     void MoveSparks(float Dt);
     void Slides(float Dt);
+    /** What rubs is a flank and not a point of it, and it goes on after the box of the car has bounced off, for as long as less than a hand is between the two. false: it is over, or it is no flank. */
+    bool Flank(FSlide& S, float Dt);
+    /** What it leaves on the wall. */
+    void Scuff(const FHitResult& On, const FVector& Along, const FLinearColor& Paint);
     void Cars(float Dt);
     void Leak(FHurt& H, float Dt);
     float Near(const FVector& At) const;
@@ -208,7 +213,13 @@ private:
     float Lit = 0.f;
     UPROPERTY() TArray<TObjectPtr<UObject>> Kept;
     UPROPERTY() TObjectPtr<UMaterialInterface> Wet;
+    UPROPERTY() TObjectPtr<UMaterialInterface> Smear;
+    UPROPERTY() TObjectPtr<UStaticMesh> Sheet;
     TArray<TWeakObjectPtr<UDecalComponent>> Puddles;
+    struct FScuffInk { FLinearColor Paint; TWeakObjectPtr<UMaterialInstanceDynamic> Skin; };
+    TArray<FScuffInk> ScuffInks;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Scuffs;
+    int32 ScuffNext = 0;
     FRandomStream Rng = FRandomStream(9907);
     static int32 Lifted;                            // cars that a blast holds up at the moment
     double Swept = 0., Watched = 0.;

@@ -3,7 +3,21 @@
 #include "CoreMinimal.h"
 
 class APalmVehicle;
+struct FCollisionQueryParams;
+struct FHitResult;
 struct FPalmRideState;
+
+/** How one wheel of a car stands on the road, for whoever draws what it does there: the tyre itself, its brake, the water it throws up. */
+struct FPalmRideStand
+{
+    FVector Hub = FVector::ZeroVector;          // the middle of the wheel as it is drawn
+    FVector Where = FVector::ZeroVector;        // where it meets the road, or the edge of a kerb
+    FVector Up = FVector::UpVector;             // the way up from there; from an edge towards the middle of the wheel
+    float Load = 1.f;                           // what it carries: 1 while the car just stands, 0 in the air, up to 2.4
+    float Rate = 0.f;                           // how fast it turns, degrees a second, forwards
+    float Brake = 0.f;                          // how hard the car brakes, in g
+    bool bDown = false;                         // there is something under it
+};
 
 /**
  * The body of a car hangs on four springs. The nose dips on the brake and comes up past level when the car stands, the body leans out of a bend and swings back,
@@ -16,6 +30,8 @@ struct FPalmRideState;
  *   palm.Ride.Bumps 0    streets as flat as a table
  *   palm.Ride.Thuds 0    a kerb and the landing after a jump make no sound, as before
  *   palm.Ride.Idle 0     a car that waits with its engine running stands like a picture, as before
+ *   palm.Ride.Rebound 0  the nose comes to rest after a stop as soon as it does on the road, as before
+ *   palm.Ride.Broad 0    a tyre is as thin as a knife to the road: running along a kerb it falls off it at every other frame, as before
  */
 struct FPalmRide
 {
@@ -47,6 +63,12 @@ struct FPalmRide
     static bool Hushed(APalmVehicle& Car);
 
     static bool Settled(const APalmVehicle& Car);
+
+    /** Of the wheels of a car in their order: front left, front right, rear left, rear right. False: there is no such wheel. */
+    static bool Stands(const APalmVehicle& Car, int32 Wheel, FPalmRideStand& Out);
+
+    /** A tyre is a hand broad. If the road is higher under one of its sides than under its middle, that is what it stands on. Floor: what the ray under the middle has found. */
+    static bool Broad(APalmVehicle& Car, int32 Wheel, const FVector& Hub, float Radius, const FCollisionQueryParams& Query, FHitResult& Floor, bool bHit);
 
     /** The engine shakes the car when it starts. */
     static void Started(APalmVehicle& Car);

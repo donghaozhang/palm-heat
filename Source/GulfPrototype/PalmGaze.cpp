@@ -532,7 +532,8 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
         return;
     }
     const uint64 From = FPlatformTime::Cycles64();
-    Each.Puff = Who->IsPlayerControlled() || Each.Car.IsValid() ? Puff : FPalmExpression::Panting(Each.Puff, float(Who->GetVelocity().Size2D()), Dt);
+    const bool bHis = Who->IsPlayerControlled() || Each.Car.IsValid();
+    Each.Puff = bHis ? Puff : FPalmExpression::Panting(Each.Puff, float(Who->GetVelocity().Size2D()), Dt);
     FPalmExpression::FCase Case;
     Case.Who = Who;
     Case.Car = Each.Car.Get();
@@ -543,6 +544,7 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
     Case.Far = Far;
     Case.Puff = Each.Puff;
     Case.Sound = Each.OpenTo;
+    if (bHis) { Case.Jolt = Jolt.Much; Case.Since = float(FMath::Min(Now - Jolt.At, 1.e3)); }
     const EPalmMien Was = Each.Face.Is;
     Each.Face.Step(Case, Now, Dt);
     Each.bFace = true;
@@ -553,10 +555,10 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
     ++FaceSteps;
     if (Each.Face.Is == Was) return;
     ++Miens[int32(Each.Face.Is)];
-    if (Now < Each.Wrote + .4) return;
+    if (Now < Each.Wrote + .4 && Case.Since > .5f) return;
     Each.Wrote = Now;
-    UE_LOG(LogTemp, Display, TEXT("PALM_FACE who=%s mien=%s was=%s near=%d puff=%.2f far=%.0f says=%d us=%.1f"), *Who->GetName(), FPalmExpression::Name(Each.Face.Is), FPalmExpression::Name(Was), Near.Num(), Each.Puff, Far, bSays ? 1 : 0,
-        FPlatformTime::ToMilliseconds64(FaceCycles) * 1000. / FaceSteps);
+    UE_LOG(LogTemp, Display, TEXT("PALM_FACE who=%s mien=%s was=%s near=%d puff=%.2f far=%.0f says=%d us=%.1f jolt=%.2f since=%.2f"), *Who->GetName(), FPalmExpression::Name(Each.Face.Is), FPalmExpression::Name(Was), Near.Num(), Each.Puff, Far, bSays ? 1 : 0,
+        FPlatformTime::ToMilliseconds64(FaceCycles) * 1000. / FaceSteps, Case.Jolt, Case.Since);
 }
 
 /** Turns the neck and the head of him who sits in a car. Others move him there as well, as he gets in or throws something: while they do it is theirs, and what they leave behind goes back to how he sat. */
@@ -619,13 +621,17 @@ void UPalmGaze::Tick(float DeltaSeconds)
     FRotator Way;
     float Fov = 80.f;
     if (!PC || !PalmBeachWalk::View(*PC, Eye, Way, Fov)) return;
-    PalmCity::Since(this, Seen, [this](const FPalmEvent& Event)
+    const APalmVehicle* const Rides = Cast<APalmVehicle>(PC->GetPawn());
+    bool bHeard = false;
+    PalmCity::Since(this, Seen, [this, Rides, &bHeard](const FPalmEvent& Event)
     {
+        if (Event.Kind == EPalmEvent::Crash && Rides && FVector::DistSquared(Event.Where, Rides->GetActorLocation()) < FMath::Square(420.)) bHeard = true;
         if (Event.Kind != EPalmEvent::Down && Event.Kind != EPalmEvent::Thrown && Event.At > BangAt + .8) { Bang = Event.Where; BangAt = Event.At; }
     });
     const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.);
     LensBy = bCut || DeltaSeconds < .001f ? FVector::ZeroVector : FMath::Lerp((Eye - LastEye) / DeltaSeconds, LensBy, FMath::Exp(-DeltaSeconds / .12f));
     LastEye = Eye;
+    Jolt.Step(Rides, bHeard, Now, DeltaSeconds);
     if (const APawn* const His = PC->GetPawn()) Puff = FPalmExpression::Panting(Puff, Cast<ACharacter>(His) ? float(His->GetVelocity().Size2D()) : 0.f, DeltaSeconds);
     if (bCut || Now >= NextChoice)
     {

@@ -165,8 +165,8 @@ void FPalmBody::Evaluate(FPoseContext& Output)
 
     // The breath: in for two fifths of it, out for the rest. The chest comes up and back, the shoulders with it.
     const double In = (Breath < .42f ? BodyRise(0.f, .42f, Breath) : 1.f - BodyRise(.42f, .96f, Breath)) - .45;
-    const double Air = Much * In * FMath::Lerp(1.9, 4.0, double(Puff)) * (bAimed ? .4 : bPosed ? .6 : 1.);
-    const double Lift = Much * In * FMath::Lerp(2.5, 5.6, double(Puff)) * (bHolds ? 0. : bPosed ? .3 : 1.);        // two hands on a gun, or on a wheel, are not to come apart
+    const double Air = Much * In * FMath::Lerp(2.7, 4.8, double(Puff)) * (bAimed ? .4 : bPosed ? .6 : 1.);
+    const double Lift = Much * In * FMath::Lerp(3.6, 6.4, double(Puff)) * (bHolds ? 0. : bPosed ? .3 : 1.);        // two hands on a gun, or on a wheel, are not to come apart
 
     // The weight.
     const double Over = Side * Stand * Much * (bPosed ? .25 : 1.), Roll = BodyRoll * Over;

@@ -43,6 +43,8 @@ public:
     static void Equip(USkeletalMeshComponent* Outfit, bool bSwat, const TArray<int32>& Hats);
     /** From this height on, in the pose the figure was made in, the hair is under a cap and nobody should see it. 0: he wears none. */
     static float HairEnds(const USkinnedMeshComponent* Outfit);
+    /** Badge, letters and belt hang on him: they are stiff, and the shirt under them must not swell or swing. */
+    static bool Wears(const USkinnedMeshComponent* Outfit);
 
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
     virtual void OnWorldBeginPlay(UWorld& World) override;

@@ -29,6 +29,10 @@ struct FPalmWallStretch
     ECoat Coat = Bare;              // of a long plain wall: nothing, what the weather does to it, or besides that painted in pieces, each by another hand
     float Cracks = 0.f;             // how many: 1 on an old garden wall
     int32 Big = 0, Bigs = 2;        // which of the large paintings comes first, counted along the whole street, and for how many of either sort this stretch is good
+    float Vast = 1.f;               // so much larger they may be: where nobody comes there is time and a ladder
+    TArray<FVector2f> Slats;        // of a roller shutter: heights and how far it stands out there, from the ground to its upper edge, straight from one to the next. It is painted from
+                                    // end to end with the long painting that Big says, or, where that is past the last of them, with the creature that comes so much later and, if there
+                                    // is room, the one that Bigs says. Of anything else: none
     int32 Seed = 1;
 };
 

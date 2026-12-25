@@ -116,23 +116,28 @@ void PalmWantedNow::Sweeps(UCanvas& Canvas, const UWorld* World, TConstArrayView
     Tris.Reserve(240 + 20 * Views.Num());
     const auto Put = [&](const FCorner& A, const FCorner& B, const FCorner& C, const FLinearColor& Ink)
     {
-        FCorner P[12] = {A, B, C}, Q[12];
+        constexpr int32 Most = 24;
+        FCorner P[Most], Q[Most];
+        double In[Most];
+        P[0] = A; P[1] = B; P[2] = C;
         int32 Num = 3;
         for (int32 Side = 0; Side < Rim.Num(); ++Side)
         {
             const FVector2D From = Rim[Side], Edge = Rim[(Side + 1) % Rim.Num()] - From;
-            const auto Inside = [&](const FCorner& K) { return Edge.X * (K.At.Y - From.Y) - Edge.Y * (K.At.X - From.X); };
+            int32 Off = 0;
+            for (int32 I = 0; I < Num; ++I) { In[I] = Edge.X * (P[I].At.Y - From.Y) - Edge.Y * (P[I].At.X - From.X); Off += In[I] < 0.; }
+            if (Off == 0) continue;                             // so it is with nearly all of them
+            if (Off == Num || Num + Off > Most) return;
             int32 N = 0;
             for (int32 I = 0; I < Num; ++I)
             {
-                const FCorner& Was = P[(I + Num - 1) % Num];
-                const double Before = Inside(Was), After = Inside(P[I]);
-                if ((Before < 0.) != (After < 0.))
+                const int32 Was = (I + Num - 1) % Num;
+                if ((In[Was] < 0.) != (In[I] < 0.))
                 {
-                    const double T = Before / (Before - After);
-                    Q[N++] = {FMath::Lerp(Was.At, P[I].At, T), FMath::Lerp(Was.Strong, P[I].Strong, float(T))};
+                    const double T = In[Was] / (In[Was] - In[I]);
+                    Q[N++] = {FMath::Lerp(P[Was].At, P[I].At, T), FMath::Lerp(P[Was].Strong, P[I].Strong, float(T))};
                 }
-                if (After >= 0.) Q[N++] = P[I];
+                if (In[I] >= 0.) Q[N++] = P[I];
             }
             if (N < 3) return;
             Num = N;

@@ -20,7 +20,8 @@ FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
 FAutoConsoleVariableRef CVarSlide(TEXT("palm.Ride.Slide"), GSlide,
-    TEXT("1 = with the hand brake on the tail of the player's car comes round and is caught; 0 = the car spins on the spot. Counts only while palm.Ride is 1."), ECVF_Default);
+    TEXT("1 = with the hand brake on the tail of the player's car comes round and is caught, and after a stop it stands for a moment before it backs up; ")
+    TEXT("0 = the car spins on the spot and backs up at once. Counts only while palm.Ride is 1."), ECVF_Default);
 FAutoConsoleVariableRef CVarBumps(TEXT("palm.Ride.Bumps"), GBumps,
     TEXT("1 = near by one sees that a street is not quite even; 0 = flat as a table."), ECVF_Default);
 FAutoConsoleVariableRef CVarThuds(TEXT("palm.Ride.Thuds"), GThuds,
@@ -170,6 +171,7 @@ struct FPalmRideState
     float Steer = 0.f;                      // how far the front wheels are drawn turned, radians
     float Air = 0.f, Fell = 0.f;            // how long no wheel has touched the ground, and how fast it fell
     float Shiver = .18f, ShiverHz = 8.2f;   // degrees to either side, while the engine runs and the car stands
+    float Pause = 0.f;                      // how long it still stands before it backs up
     PalmRide::FGears Gears;
     double Asked = -1.;                     // when he wanted to get out of it
     uint8 Level = 2, Blind = 0;
@@ -178,6 +180,9 @@ struct FPalmRideState
     bool bDraw = true, bDrawnStill = false;
     bool bSports = false, bLocked = false;
     PalmRide::FTold Told;
+
+    /** While it brakes evenly the body does not move either, but it hangs by the nose: at rest it is only when the car has stood for a moment. */
+    bool Rests() const { return Stood > .1f && Body.IsStill(); }
 };
 
 bool FPalmRide::On(const APalmVehicle& V)
@@ -188,6 +193,20 @@ bool FPalmRide::On(const APalmVehicle& V)
 bool FPalmRide::Catches(const APalmVehicle& V)
 {
     return PalmRide::GSlide != 0 && V.Driver && On(V);
+}
+
+float FPalmRide::Foot(APalmVehicle& V, float Pedal, float Along, float Dt)
+{
+    FPalmRideState* const S = V.Ride.Get();
+    if (!S || !Catches(V)) return Pedal;
+    if (Pedal > -.1f) S->Pause = 0.f;
+    else if (Along > 60.f) S->Pause = .35f;         // he brakes: when the car stands it takes a moment to change into reverse, and in that moment the nose comes up
+    else if (S->Pause > 0.f && Pedal * Along >= -5.f)
+    {
+        S->Pause -= Dt;
+        return 0.f;
+    }
+    return Pedal;
 }
 
 FPalmRideState& FPalmRide::Of(APalmVehicle& V)
@@ -382,7 +401,7 @@ void FPalmRide::Body(APalmVehicle& V, float Dt)
         Shakes = S->Shiver * (1.f - FMath::Clamp(float(S->Speed.Size()) / 260.f, 0.f, 1.f));
 
     // Nothing to draw anew for a car that stands still, and far off every fourth frame will do.
-    const bool bStill = !V.Driver && Shakes <= 0.f && S->Speed.SizeSquared() < 1. && S->Body.IsStill();
+    const bool bStill = !V.Driver && Shakes <= 0.f && S->Rests();
     S->bDraw = bStill ? !S->bDrawnStill : S->Level < 2 || ((uint32(GFrameCounter) + V.GetUniqueID()) & 3) == 0;
     if (!S->bDraw)
     {
@@ -487,8 +506,11 @@ void FPalmRide::Off(APalmVehicle& V)
 bool FPalmRide::Calm(APalmVehicle& V, float Dt)
 {
     FPalmRideState* S = V.Ride.Get();
-    if (!S || !S->bLaid || !On(V) || S->Body.IsStill()) return false;
+    if (!S || !S->bLaid || !On(V)) return false;
+    S->Speed = FVector::ZeroVector;                 // it is held now, and is not to feel that as a blow when it is let go again
+    if (S->Rests()) return false;
     const float Total = FMath::Min(Dt, .1f);
+    S->Stood += Total;
     const int32 Steps = FMath::Max(1, FMath::CeilToInt(Total * 60.f - .1f));
     for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), 1.f);
     return true;
@@ -502,15 +524,19 @@ bool FPalmRide::Hushed(APalmVehicle& V)
     const double Now = V.GetWorld()->GetTimeSeconds();
     if (S->Asked < 0.) S->Asked = Now;
     if (Now - S->Asked > .9) return true;           // wedged somewhere or shoved about: that keeps nobody in
+    // Near to where it hangs, and nothing pulls at it any more but its own weight on a slope.
+    const auto Calms = [](float Is, float Aim, float Ground, float Rate)
+    {
+        return FMath::Abs(Is - Aim) < .6f && FMath::Abs(Aim - Ground) < .3f + .15f * FMath::Abs(Ground) && FMath::Abs(Rate) < 5.f;
+    };
     const FPalmRideBody& B = S->Body;
-    return FMath::Abs(B.Nod - B.AimNod) < .3f && FMath::Abs(B.Lean - B.AimLean) < .3f && FMath::Abs(B.Z - B.GroundZ) < .6f &&
-        FMath::Abs(B.NodRate) < 3.f && FMath::Abs(B.LeanRate) < 3.f && FMath::Abs(B.Rise) < 6.f;
+    return Calms(B.Nod, B.AimNod, B.GroundNod, B.NodRate) && Calms(B.Lean, B.AimLean, B.GroundLean, B.LeanRate) && FMath::Abs(B.Z - B.GroundZ) < .6f && FMath::Abs(B.Rise) < 6.f;
 }
 
 bool FPalmRide::Settled(const APalmVehicle& V)
 {
     const FPalmRideState* S = V.Ride.Get();
-    return !S || !S->bLaid || !On(V) || (S->Body.IsStill() && S->bDrawnStill);
+    return !S || !S->bLaid || !On(V) || (S->Rests() && S->bDrawnStill);
 }
 
 void FPalmRide::Started(APalmVehicle& V)
@@ -543,7 +569,7 @@ void FPalmRide::Tell(const APalmVehicle& V, FPalmRideState& S, float Dt, float A
             if (FMath::Abs(N) > .1f) { if (N * T.Side < 0.f) ++T.Swings; T.Side = N; }
         }
         const bool bGoesOn = T.Stood > 0.f && FMath::Abs(U) > 60.f;
-        if (bGoesOn || T.Stood > 6.f || (T.Stood > 0.f && S.Body.IsStill()))
+        if (bGoesOn || T.Stood > 6.f || (T.Stood > .1f && S.Body.IsStill()))
         {
             UE_LOG(LogTemp, Display, TEXT("PALM_RIDE stop id=%s from_kmh=%.0f braked_s=%.2f dive_deg=%.2f back_deg=%.2f swings=%d %s_after_s=%.2f"), *V.ModelId, T.From, T.Braked - T.Stood, T.Dive, T.Back,
                 T.Swings, bGoesOn ? TEXT("went_on") : TEXT("at_rest"), T.Stood);

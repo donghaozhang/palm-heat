@@ -29,15 +29,15 @@ struct FPalmYardPool
 // What is on such a lot. It is cut across into a motel's pool, a painted ball court, a car park, a garden and what is left at the narrow end, as far as there is room.
 struct FPalmYardPlan
 {
-    struct FPart { FPalmYardShape Large, Fine; };                                   // one yard: what one sees from afar, and what is there only near by
     struct FSolid { FVector Middle, Half; double Yaw = 0.; };                       // stops a body
+    struct FPart { FPalmYardShape Large, Fine; TArray<FSolid> Solids; };            // one yard: what one sees from afar, what is there only near by, and what one bumps into
     struct FPlant { FVector At; double Yaw = 0., High = 100.; bool bPalm = false; };
     struct FCar { FVector At; double Yaw = 0.; int32 Which = 0; };
     struct FNet { FVector2D From, To; double Low = 0., High = 0.; };                // wire between posts
     struct FGlow { FVector At, To; uint32 Hex = 0xFFFFFF; double Power = 0., Reach = 0.; };     // a lamp at night, in candela and cm; one that shines all round has To where it is
 
     TArray<FPart> Parts;
-    TArray<FSolid> Solids;
+    TArray<FSolid> Solids;                          // of the yard that is being made; then they go to its part
     TArray<FPlant> Plants;
     TArray<FCar> Cars;
     TArray<FNet> Nets;

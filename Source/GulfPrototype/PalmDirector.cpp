@@ -56,7 +56,7 @@ bool IsPatrol(const APalmVehicle& Car) { return Car.GetDisplayName().Contains(TE
 /** The picture that runs is no good any more. */
 bool Spoilt(const TCHAR* Why)
 {
-    for (const TCHAR* const Each : {TEXT("gone"), TEXT("wall"), TEXT("hidden"), TEXT("ahead"), TEXT("near"), TEXT("passed"), TEXT("far")}) if (IsWhy(Why, Each)) return true;
+    for (const TCHAR* const Each : {TEXT("gone"), TEXT("wall"), TEXT("hidden"), TEXT("ahead"), TEXT("near"), TEXT("passed"), TEXT("far"), TEXT("left")}) if (IsWhy(Why, Each)) return true;
     return false;
 }
 
@@ -1036,9 +1036,9 @@ const TCHAR* UPalmDirector::Changes(PalmCut::EScene Now, float Step)
     NewFor = Now != Scene || (Now == EScene::Talks && Him.With != Met) ? NewFor + Step : 0.;
     if (Clock < KeptAt + 1.6) return nullptr;           // there was nothing better a moment ago
     if (Scene == EScene::Boards && Now != EScene::Boards && Clock < ThroughAt + .9) return nullptr;       // he is just out of it, or just in
-    const double Age = Rig.Age(), Least = FMath::Lerp(2.4, 1.1, double(Tense));
+    const double Shortest = PalmShots::Beats() ? 1.4 : 1.1, Age = Rig.Age(), Least = FMath::Max(Shortest, FMath::Lerp(2.4, 1.1, double(Tense)));
     const bool bClose = Now == EScene::Talks || Now == EScene::Boards;
-    if (NewFor > (Now == EScene::Walks ? .35 : .12) && Age > (bClose ? 1.1 : Least) && !(Scene == EScene::Boards && Now == EScene::Drives && MovesFor < 1.4 && NewFor < 5.))        // who has just sat down is seen to drive off
+    if (NewFor > (Now == EScene::Walks ? .35 : .12) && Age > (bClose ? Shortest : Least) && (PalmShots::Beats() || !(Scene == EScene::Boards && Now == EScene::Drives && MovesFor < 1.4 && NewFor < 5.)))        // who has just sat down is seen to drive off: from where he got in, or from a wheel
         switch (Now)
         {
         case EScene::Walks: return TEXT("go");
@@ -1099,6 +1099,7 @@ void UPalmDirector::Counts(const FVector& At)
     Before.From = From;
     Before.Flow = Flow;
     Before.bReacts = false;
+    Before.Backs = !bMate && FVector::DotProduct(From.GetSafeNormal2D(), Him.Faces()) < -.3 ? Before.Backs + 1 : 0;
     ++Before.Place;
     if (Size >= 4) Before.Whole = 0.;
     LastMix = Plan.Chosen.Mix;
@@ -1119,6 +1120,18 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     using PalmCut::EScene;
     const bool bOnly = Only.IsValid();
     const EScene Now = PalmCut::SceneOf(Him, StillFor);
+    const bool bBeats = PalmShots::Beats();
+    const APalmVehicle* const Ride = Him.bCar ? Cast<APalmVehicle>(Him.Who.Get()) : nullptr;
+    if (Ride)
+    {
+        const FPalmCarStance Its = FPalmCarStance::Of(*Ride);
+        if (const double Since = GetWorld()->GetTimeSeconds() - Its.BlowAt; Its.Blows != Blows && Its.BlowKmh > 26.f && Since < 4.) HitAt = Clock - Since;
+        Blows = Its.Blows;
+    }
+    if (!Ride || Clock > HitAt + 6.) HitAt = -1.;
+    if (bThrough) bFresh = true;
+    else if (!Ride || MovesFor > 2.6 || Clock > ThroughAt + 14.) bFresh = false;
+    Him.bSetsOff = bFresh && !bThrough;
     Before.Whole = bFilms && Before.Size >= 4 ? 0. : Before.Whole + Step;
 
     if (bFilms && bOnlyDue && Twin.IsValid())       // the one that was asked for is not there yet
@@ -1140,7 +1153,7 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         if (bOnly)
         {
             if (!Over && !Why) return;
-            if (!Why && Twin.IsValid() && (!Spoilt(Over) || OnlyEnds - Clock < 1.2))        // it has had its time: the director goes on from here
+            if (!Why && Twin.IsValid() && (!Spoilt(Over) || IsWhy(Over, TEXT("left")) || OnlyEnds - Clock < 1.2))        // it has had its time: the director goes on from here
             {
                 Only = nullptr;
                 Why = Over;
@@ -1169,7 +1182,15 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
                     return AskNext(PC, Why, .05, Now);
                 }
             }
-            if (Over && Spoilt(Over) && Rig.Age() < .8 && !IsWhy(Over, TEXT("gone"))) Over = nullptr;       // two cuts in half a second are worse than a mast
+            // It stands there now: what the blow has done, once the picture of the blow itself has been seen.
+            if (bBeats && !Why && HitAt > 0. && Clock > HitAt + .9 && Ride && !Ride->IsBoarding() && Him.Going.Size2D() < 140.)
+            {
+                HitAt = -1.;
+                Why = TEXT("wreck");
+                Failed = 0;
+                return AskNext(PC, Why, .05, Now);
+            }
+            if (Over && Spoilt(Over) && Rig.Age() < (bBeats ? 1.4 : .8) && !IsWhy(Over, TEXT("gone")) && !IsWhy(Over, TEXT("left"))) Over = nullptr;       // two cuts in half a second are worse than a mast
             if (IsWhy(Over, TEXT("time")) && Before.bReacts) Over = TEXT("react");
             if (!Over) Over = Changes(Now, Step);
             if (Over && !Why) Why = Over;
@@ -1200,7 +1221,15 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         return;
     }
     if (!Why) return;
-    const bool bSpoilt = Spoilt(Why);
+    const bool bWreck = IsWhy(Why, TEXT("wreck"));
+    if (bWreck && !Plan.Found())
+    {
+        UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=wreck by=%s"), Plan.Tries.Num(), Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
+        Why = nullptr;
+        Plan = FPlan();
+        return;
+    }
+    const bool bSpoilt = Spoilt(Why) || bWreck;         // nothing that waits for a better moment
     if (bFilms && !bOnly && !bSpoilt && Plan.Best < 3.f && Rig.Shot().Kind != EKind::Path && Rig.Age() < 15.)       // what runs is better than anything there is: it goes on for a while
     {
         Rig.Holds(1.6);

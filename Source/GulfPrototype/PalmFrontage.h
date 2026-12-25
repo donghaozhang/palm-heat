@@ -69,13 +69,14 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;    // by slot, and last the cards
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Panes;    // one, or by room where the glass is the map's
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Rooms;                          // furnished; stays when all else is taken away
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Soil;             // what rain and rust have left on the walls
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     TSharedPtr<FSuite, ESPMode::ThreadSafe> Suite;
     UE::Tasks::FTask Painting, Shaping, Furnishing;
     TArray<FKind> Kinds;
     TArray<FHouse> Houses;
     TArray<FPlan> Plans;
-    TArray<TWeakObjectPtr<UStaticMeshComponent>> Cards;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Cards, Soiled;
     TArray<PalmFrontShapes::FLamp> Lamps;       // in the world
     TArray<PalmFrontShapes::FEdge> Rims;
     TArray<FThrow> Throws;
@@ -85,7 +86,7 @@ private:
     uint32 Seen = 0;                // which raising of UPalmWestEnd they leave room for
     int32 LevelNow = 0, Next = 0, Waited = 0, Refused = 0, Held = 0, Decides = 0, Matched = 0, NamesApart = 0;         // Held: places along the walls that something else stands before. Matched: houses that have a colour of their own.
                                                                                                                         // NamesApart: how many metres there are at least between two shops of one name
-    float NightShown = -1.f, RainShown = -1.f, Bright = 1.f, Lights = 1.f;      // Lights: of the rooms, which go on when their pictures have come
+    float NightShown = -1.f, RainShown = -1.f, SoilShown = -1.f, Bright = 1.f, Lights = 1.f;      // Lights: of the rooms, which go on when their pictures have come
     double ChooseAt = 0., Seconds = 0.;
     bool bGlass = false, bFurnished = false, bWanted = true, bFew = false;     // bGlass: the glass is ours. bFurnished: and it looks into real rooms
 };

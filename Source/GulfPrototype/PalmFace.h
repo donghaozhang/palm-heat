@@ -13,7 +13,7 @@ class APalmVehicle;
 enum class EPalmMien : uint8 { Calm, Smile, Stern, Tense, Drive, Fear, Shock, Pain, Spent, Gone, Num };
 
 /** The face of one of them. UPalmGaze has one for each body it looks after, and writes down what comes out. */
-struct FPalmFace
+struct FPalmExpression
 {
     struct FCase
     {

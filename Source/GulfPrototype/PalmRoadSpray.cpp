@@ -407,7 +407,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
                     if (NextSound <= 0.f && FVector::DistSquared(Hit, Camera) < FMath::Square(3000.))
                     {
                         NextSound = bHits ? .22f : .5f;     // both wheels of an axle, and two cars side by side, are one splash
-                        UPalmSound::Play(&World, TEXT("impact_water"), Hit, .10f + .28f * Strength, FMath::FRandRange(.68f, .86f));
+                        UPalmSound::Play(&World, TEXT("impact_water"), Hit, UPalmTyres::Throws() ? .14f + .38f * Strength : .10f + .28f * Strength, FMath::FRandRange(.68f, .86f));
                     }
                 }
                 Mist.bIn[Side] = bIn;

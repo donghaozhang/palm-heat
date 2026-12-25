@@ -694,11 +694,11 @@ void UPalmCrashFx::Blasted(AActor* Car, USceneComponent* Model, const FVector& S
     if (!H) return;
     const FVector Middle = Model->GetComponentTransform().TransformPosition(FVector(0., 0., .5 * Size.Z));
     const FVector Away = (Middle - From).GetSafeNormal2D();
-    H->HopV = FMath::Max(H->HopV, 110.f + 190.f * Share);
+    H->HopV = FMath::Max(H->HopV, 60.f + 240.f * Share);
     const FVector Local = Model->GetComponentTransform().InverseTransformVectorNoScale(Away).GetSafeNormal2D();
     H->TipAbout = FVector::CrossProduct(FVector::UpVector, Local.IsNearlyZero() ? FVector::RightVector : Local);
-    H->TipV = FMath::Max(H->TipV, 38.f + 70.f * Share);
-    if (Share > .55f && bEmpty) H->Burn = FMath::Max(H->Burn, 20.f + 10.f * Share);
+    H->TipV = FMath::Max(H->TipV, 20.f + 88.f * Share);
+    if (Share > .8f && bEmpty) H->Burn = FMath::Max(H->Burn, 20.f + 10.f * Share);
     H->Age = 0.f;
 
     FThrow Hit;
@@ -706,12 +706,12 @@ void UPalmCrashFx::Blasted(AActor* Car, USceneComponent* Model, const FVector& S
     GroundRound(Middle, Hit.Ground);
     const float Close = Near(Middle);
     const auto Some = [Close](float Value) { return FMath::RoundToInt32(Value * Close); };
-    Throw(Pools[Glass], Hit, Some(60.f + 100.f * Share), .42f, 1.1f, 420.f, 430.f, FVector(.8, 1.2, 1.1));
-    Throw(Pools[Plastic], Hit, Some(4.f + 12.f * Share), .3f, 1.1f, 470.f, 560.f, FVector(1., 1., 1.));
-    Throw(Pools[Steel], Hit, Some(5.f + 14.f * Share), .4f, 1.3f, 560.f, 620.f, FVector(1.2, .6, .6));
-    if (FPool* Pool = PaintPool(Paint)) Throw(*Pool, Hit, Some(10.f + 24.f * Share), .25f, 1.2f, 430.f, 520.f, FVector(1., 1., 1.));
+    Throw(Pools[Glass], Hit, Some(20.f + 140.f * Share), .42f, 1.1f, 420.f, 430.f, FVector(.8, 1.2, 1.1));
+    Throw(Pools[Plastic], Hit, Some(2.f + 14.f * Share), .4f, 1.2f, 470.f, 560.f, FVector(1., 1., 1.));
+    Throw(Pools[Steel], Hit, Some(2.f + 17.f * Share), .5f, 1.4f, 560.f, 620.f, FVector(1.2, .6, .6));
+    if (FPool* Pool = PaintPool(Paint)) Throw(*Pool, Hit, Some(6.f + 28.f * Share), .3f, 1.2f, 430.f, 520.f, FVector(1., 1., 1.));
     const float Floor = Hit.Ground.Num() ? float(Hit.Ground[0].Z) : float(Middle.Z - 70.);
-    Sparks(Hit.At, (-Away * .4 + FVector(0., 0., .9)).GetSafeNormal(), 380.f, 520.f, Some(50.f + 70.f * Share), Floor);
+    Sparks(Hit.At, (-Away * .4 + FVector(0., 0., .9)).GetSafeNormal(), 380.f, 520.f, Some(20.f + 100.f * Share), Floor);
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX blasted car=%s share=%.2f burn=%.0f hop=%.0f near=%.2f"), *Car->GetName(), Share, H->Burn, H->HopV, Close);
 }
 

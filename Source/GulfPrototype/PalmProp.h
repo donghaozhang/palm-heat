@@ -51,6 +51,7 @@ private:
     float Away = 0.f;                       // 0 in use, 1 put by
     bool bDropped = false, bLies = false, bRolled = false;
     void Place(const FTransform& Goal);
+    void Sling(const ACharacter& Body, const FTransform& Guitar, bool bShow);
     void Fall(double Now);
     EPalmProp Prop = EPalmProp::None;
     FVector Grip = FVector::ZeroVector, GripUp = FVector::UpVector;     // in the space of the right hand: the middle of what it holds, and the way to the thumb

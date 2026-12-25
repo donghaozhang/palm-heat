@@ -52,6 +52,7 @@ private:
     bool Collect();
     void MovePatches(const FVector& Camera, const FVector& Ahead, bool bSpare, float DeltaTime);
     void Pour(int32 Slot, float Show, float& Set, float& Rough);
+    void Tint(int32 Slot);
     void Start(int32 Slot, const TSharedRef<PalmWaterPaint::FPicture, ESPMode::ThreadSafe>& Picture);
     void Fade();
 
@@ -59,6 +60,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;            // the strips first, then the fine patches
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Looks;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Maps;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Sheens;                 // of the carriageways: how smooth they are at each place
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Sleek;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Level;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Slope;
@@ -66,11 +68,11 @@ private:
 
     TArray<FStrip> Strips;
     TArray<FPatch> Patches;
+    TArray<bool> OnWalk;            // for each decal
     TSharedPtr<PalmWaterPaint::FPicture, ESPMode::ThreadSafe> Painting;
     int32 PaintSlot = INDEX_NONE, NextCell = 0, Hung = 0, Fined = 0;
     float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
-    float Tone = 1.f;               // how bright the ground is under the water; 1: dark grey
-    bool bOn = false, bMissing = false, bFull = false;
+    bool bOn = false, bMissing = false, bFull = false, bDark = false;
 
     struct FFaint { TWeakObjectPtr<UMaterialInstanceDynamic> Look; float Painted = 0.f, Shown = 0.f; bool bPool = false; };
     TArray<FFaint> Faints;          // the map's puddles and how strong they are on a dry day: most as they were painted, the real pools less; only while they are

@@ -587,9 +587,8 @@ void UPalmSkin::Preheat(const FPalmSkinBody& Body)
             One.VertexFactoryDataList = Way;
         }
     FWarm& Its = Warm.Add(Mesh);
-    Its.Since = FPlatformTime::Seconds();
-    TArray<FMaterialPSOPrecacheRequestID> Ids;
-    PrecacheMaterialPSOs(List, Ids, Its.Left);
+    PrecacheMaterialPSOs(List, Its.Ids, Its.Left);
+    Its.Ids.RemoveAllSwap([](uint32 Each) { return Each == uint32(INDEX_NONE); });
 }
 
 bool UPalmSkin::IsWarm(const FPalmSkinBody& Body)
@@ -598,7 +597,14 @@ bool UPalmSkin::IsWarm(const FPalmSkinBody& Body)
     FWarm* const Its = Warm.Find(Body.Figure);
     if (!Its) return true;
     Its->Left.RemoveAllSwap([](const FGraphEventRef& Each) { return !Each || Each->IsComplete(); });
-    return Its->Left.IsEmpty() || FPlatformTime::Seconds() - Its->Since > 8.;        // who waits that long is better shown at once
+    if (Its->Left.IsEmpty()) return true;
+    const double Now = FPlatformTime::Seconds();
+    if (Its->Asked == 0.)
+    {
+        Its->Asked = Now;
+        BoostPSOPriority(EPSOPrecachePriority::High, Its->Ids);         // before the houses round the corner
+    }
+    return Now - Its->Asked > 6.;       // who waits that long is better shown at once
 }
 
 /** The paint for a part of a face that is near, one for all who look the same there. */

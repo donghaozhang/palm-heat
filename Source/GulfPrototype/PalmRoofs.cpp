@@ -241,11 +241,11 @@ bool UPalmRoofs::Look()
     for (int32 Left = ActorsAStep; Left > 0 && Level < All.Num(); --Left)
     {
         const ULevel* const Its = All[Level];
-        if (!Its || Actor >= Its->Actors.Num()) { ++Level; Actor = 0; continue; }
+        if (!Its || !Its->bIsVisible || Actor >= Its->Actors.Num()) { ++Level; Actor = 0; continue; }
         const AStaticMeshActor* const Piece = Cast<AStaticMeshActor>(Its->Actors[Actor++]);
         UStaticMeshComponent* const Part = Piece && !Piece->IsHidden() ? Piece->GetStaticMeshComponent() : nullptr;
         const UStaticMesh* const Mesh = Part ? Part->GetStaticMesh() : nullptr;
-        if (!Mesh || !Part->IsVisible()) continue;
+        if (!Mesh || !Part->IsRegistered() || !Part->IsVisible()) continue;
         const int32 Kind = Kinds.IndexOfByPredicate([Name = Mesh->GetFName()](const FKind& K) { return K.Mesh == Name; });
         // Made for upright ones as large as the map has them.
         if (Kind != INDEX_NONE && Part->GetComponentScale().Equals(FVector::OneVector, .02) && Part->GetComponentQuat().GetUpVector().Z > .999) Houses.Add({Part, Kind});
@@ -325,6 +325,12 @@ bool UPalmRoofs::Step()
     case EStage::Plans:
         if (!Plan.IsCompleted()) return true;
         Paint();
+        for (int32 K = 0; K < Stock->Shapes.Num(); ++K)
+        {
+            int32 Rows = 0, Ledges = 0;
+            for (const FPalmHouseWall& Wall : Stock->Shapes[K].Walls) { Rows += Wall.Rows.Num(); Ledges += Wall.Ledges.Num(); }
+            UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS shape=%d tris=%d panes=%d walls=%d rows=%d ledges=%d level=%.0f"), K, Stock->Tris[K].Num() / 3, Stock->Rows[K].Num(), Stock->Shapes[K].Walls.Num(), Rows, Ledges, Stock->Shapes[K].Level);
+        }
         for (int32 I = 0; I < Houses.Num(); ++I) Houses[I].Scheme = Stock->Orders[I].Scheme;
         Jobs.SetNum(Houses.Num());
         Stage = EStage::Builds;

@@ -62,8 +62,8 @@ FPalmRideTune FPalmRideTune::Hefty(EBuild Build, float MassKg, float Height, flo
     T.Rebound = Build == EBuild::Sports ? .2f : .15f;
     T.Settles = Build == EBuild::Sports ? .75f : Build == EBuild::Heavy ? .4f : .55f;
     T.Dive = FMath::Clamp((Build == EBuild::Sports ? 9.3f : Build == EBuild::Heavy ? 8.6f : bSmall || Build == EBuild::Police ? 10.f : 11.f) * Weight / T.HalfBase, 2.6f, 4.7f);
-    T.Squat = T.Dive * (Build == EBuild::Sports ? 1.8f : Build == EBuild::Heavy ? 1.85f : 1.72f);           // few cars pull half as hard as they brake
-    T.Lean = FMath::Clamp((Build == EBuild::Sports ? 4.8f : Build == EBuild::Heavy ? 8.7f : bHauls || bSmall ? 7.8f : Build == EBuild::Police ? 7.9f : 9.2f) * Weight / T.HalfTrack, 2.6f, Build == EBuild::Heavy ? 8.5f : 7.4f);
+    T.Squat = T.Dive * (Build == EBuild::Sports ? 1.56f : Build == EBuild::Heavy ? 1.55f : 1.5f);           // few cars pull half as hard as they brake
+    T.Lean = FMath::Clamp((Build == EBuild::Sports ? 4.8f : Build == EBuild::Heavy ? 8.1f : bHauls || bSmall ? 7.5f : Build == EBuild::Police ? 7.6f : 8.7f) * Weight / T.HalfTrack, 2.6f, Build == EBuild::Heavy ? 8.5f : 7.4f);
     T.Props = Build == EBuild::Sports ? .25f : .32f;
     // There is that much room in the arches: a pickup has more of it than it needs, over the small tyres of a hatchback it is hardly a hand.
     T.Travel = bSmall ? 9.2f : FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);
@@ -174,7 +174,9 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     GroundZ = ToZ; GroundNod = ToNod; GroundLean = ToLean;
 
     const float PushAlong = FMath::Clamp(Along / G, -2.2f, 2.2f), PushAcross = FMath::Clamp(Across / G, -2.2f, 2.2f);
-    const float Nods = PushAlong * (PushAlong > 0.f ? Tune.Squat : Tune.Dive), Leans = -PushAcross * Tune.Lean;
+    // Springs are soft around the middle and grow stiff towards the end. So one sees an easy stop and a slow corner as well, and the hardest ones still do not lay it on its side.
+    const auto Gives = [](float Push) { return Push * (1.f + .4f * FMath::Max(0.f, 1.f - FMath::Abs(Push))); };
+    const float Nods = Gives(PushAlong) * (PushAlong > 0.f ? Tune.Squat : Tune.Dive), Leans = -Gives(PushAcross) * Tune.Lean;
     AimNod = ToNod + Nods;
     AimLean = ToLean + Leans;
     // The spring that carries it all is nearly flat, the one that carries nothing stretches: so there is daylight over the wheels on the light side.

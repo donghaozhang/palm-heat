@@ -87,8 +87,11 @@ struct UPalmCarBody::FReady
 namespace PalmCarSkin
 {
 int32 GCoat = 1, GBody = 1, GShape = 1;
+float GNight = .02f;
 FAutoConsoleVariableRef CVarCoat(TEXT("palm.CarCoat"), GCoat,
     TEXT("1 = the paint of the cars has a clear lacquer, dark gaps between the panels, dust and beads of rain; 0 = the paint as it was before."), ECVF_Default);
+FAutoConsoleVariableRef CVarNight(TEXT("palm.CarCoat.Night"), GNight,
+    TEXT("How much rougher the lacquer is at night: lit signs are mirrored with few dots, and the smoother it is, the more their edges look like stairs. 0 = as by day."), ECVF_Default);
 FAutoConsoleVariableRef CVarBody(TEXT("palm.CarBody"), GBody,
     TEXT("1 = the cars next to the camera have housings in their wheel arches, handles that stand out, rubbing strips and tail pipes, and number plates with numbers; 0 = none, as before."), ECVF_Default);
 FAutoConsoleVariableRef CVarShape(TEXT("palm.CarShape"), GShape,
@@ -359,7 +362,7 @@ void UPalmCarBody::Meet(APalmVehicle& Car)
     if (!Skin.bLoaded)
         for (int32 K = 0; K < PalmCarSkin::KitCount; ++K)
             if (Model == PalmCarSkin::Kits[K].Model && FMath::Frac(.17 + Cars.Num() * .5698402910) < PalmCarSkin::Kits[K].Share) One.Kit = K;
-    // The mirrored street is a blur from a roughness of .12 on, so that even an old car still shows a horizon; below .05 nothing smooths it any more, and the edge of a sign falls into steps.
+    // The mirrored street is a blur from a roughness of .12 on, so that even an old car still shows a horizon; below .05 nothing smooths it any more, and the edge of a sign falls into steps. See palm.CarCoat.Night, too.
     if (Skin.Age == FPalmCarPaint::EAge::New) { One.Dust = .06f + .10f * Luck; One.Gloss = .05f; }
     else if (Skin.Age == FPalmCarPaint::EAge::Old) { One.Dust = .48f + .32f * Luck; One.Sun = .35f + .40f * One.Seed; One.Gloss = .085f + .03f * Luck; }
     else if (One.bOwn) { One.Dust = .10f; One.Gloss = .05f; }
@@ -383,6 +386,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     One.bBurnt = HasBurnt(*Skin.Pieces[0]);
     One.Hurt = Skin.Hurt;
     One.Wet = Wet;
+    One.Dull = Dull;
     const float Luck = float(FMath::Frac(One.Seed * 12.55));
     const FBand* const Band = One.bOwn ? nullptr : Algo::FindByPredicate(Bands, [&Skin, Luck](const FBand& Each) { return Luck < Each.Share && FCString::Strcmp(Each.Model, Skin.Row->Id) == 0; });
     FLinearColor Body(ForceInit);
@@ -430,7 +434,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 if (float Flakes; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Final Flake Brightness")), Flakes) && Flakes < .01f) Mine->SetScalarParameterValue(TEXT("Final Flake Brightness"), 0.f);
                 float Rough = 0.f;
                 Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough);
-                Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.bBurnt ? Rough : One.Gloss);
+                Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.bBurnt ? Rough : One.Gloss + Dull);
                 Mine->SetScalarParameterValue(TEXT("Orange Peel Strength"), .4f);      // more of it breaks up what the picture mirrors with a quarter of its dots
                 CopyDents(Own, Mine);
                 const FVector At = Side == 0 ? FVector::ZeroVector : Side == 1 ? Skin.Row->LeftHinge : Skin.Row->RightHinge;
@@ -582,6 +586,12 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Wear"), Wear);
         if (One.Sign.IsValid()) One.Sign->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, 0.f, Wet, 0.f));
     }
+    if (One.Dull != Dull && One.bCoated && !One.bBurnt)
+    {
+        One.Dull = Dull;
+        for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.Gloss + Dull);
+        for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.Gloss + Dull);
+    }
     if (Skin.Hurt != One.Hurt)
     {
         One.Hurt = Skin.Hurt;
@@ -691,6 +701,7 @@ void UPalmCarBody::Tick(float)
     }
     const FPalmCityState& City = PalmCity::Now(World);
     const float Wet = FMath::RoundToFloat(FMath::Clamp(FMath::Max(City.Rain * 1.4f, City.Wet * .8f), 0.f, 1.f) * 16.f) / 16.f;
+    Dull = FMath::RoundToFloat(City.Darkness * 8.f) / 8.f * GNight;
     // Behind the black picture as many as there is time for, later one a frame.
     if (bCoat)
     {

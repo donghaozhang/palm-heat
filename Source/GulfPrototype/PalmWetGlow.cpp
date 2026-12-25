@@ -285,7 +285,10 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
     // gone for a third of a second at a time.
     const double Street = PalmBeachTraffic::RoadZ();
     const auto Below = [Street](double LampZ, double Else) { return float(FMath::Abs(LampZ - Street - 80.) < 70. ? Street : Else); };
-    if (Zoom <= 1.05)
+    // Each of two pictures has cards for two cars only. None goes to a car outside of it, and the first are for his own: it is what the film is about, and any police car nearer to that lens had taken them.
+    const APlayerController* const Mine = EyesNow > 1 ? World.GetFirstPlayerController() : nullptr;
+    const AActor* const His = Mine ? Mine->GetPawn() : nullptr;
+    if (Zoom <= 1.05 && EyesNow < 2)
     {
         UPalmCarLamps::Shown(World, Camera, Most, Spots);
         for (FPalmLampSpot& Spot : Spots) Spot.GroundZ = Below(Spot.At.Z, Spot.GroundZ);
@@ -297,7 +300,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
         UPalmCarLamps::Lit(World, Camera, Reach * Zoom, 40, Cars);
         TArray<TPair<double, int32>, TInlineAllocator<40>> Order;
         for (int32 C = 0; C < Cars.Num(); ++C)
-            if (const FVector To = Cars[C].At[0] - Camera; (To | Ahead) > To.Size() * Within) Order.Emplace(To.Size() * ((To | Cars[C].Ahead) < 0. ? 1. : 1.6), C);
+            if (const FVector To = Cars[C].At[0] - Camera; (To | Ahead) > To.Size() * Within) Order.Emplace(To.Size() * ((To | Cars[C].Ahead) < 0. ? 1. : 1.6) * (His && Cars[C].Car.Get() == His ? .2 : 1.), C);
         Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
         for (int32 K = 0; K < FMath::Min(Order.Num(), Most); ++K)
         {

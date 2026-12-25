@@ -1038,6 +1038,23 @@ int32 Walking(const FBeat& B, const FKnown* Who)
 }
 int32 MostOn(const FBeat& B) { return FMath::Clamp(int32(B.Extent / 420.f), 1, 4); }
 
+// A way that nobody has measured: it is not in the road, as high as the one it runs beside, and nothing stands in it from one end to the other.
+bool IsLane(const UWorld* World, const FBeat& B)
+{
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBeachWalkLane), false);
+    const FCollisionObjectQueryParams Things(ECC_WorldStatic);
+    FHitResult Hit;
+    for (const double U : {0., -1., 1., -.5, .5})
+    {
+        const FVector P = B.P + B.Dir * (B.Extent * U);
+        double Off = 1.e9;
+        if (PalmBeachTraffic::OnCarriageway(P.X, P.Y, &Off) || Off < 70.) return false;
+        if (!World->LineTraceSingleByObjectType(Hit, P + FVector(0., 0., 90.), P - FVector(0., 0., 60.), Things, Query) || FMath::Abs(Hit.ImpactPoint.Z - B.P.Z) > 20. || Hit.ImpactNormal.Z < .94) return false;
+    }
+    const FVector Up(0., 0., 104.), To = B.Dir * B.Extent;
+    return !World->SweepSingleByObjectType(Hit, B.P - To + Up, B.P + To + Up, FQuat::Identity, Things, FCollisionShape::MakeCapsule(40.f, 84.f), Query);
+}
+
 // From his feet to where the shadow of his head falls. Zero without a sun.
 FVector ShadowBy(const UWorld* World)
 {
@@ -1210,19 +1227,21 @@ int32 FillPicture(UWorld* World, const FVector& Him, const FVector& Eye, const F
 
     struct FStart { const FBeat* Beat = nullptr; FVector At = FVector::ZeroVector; float Way = 1.f; double Cost = 1.e9; };
     TArray<FStart> Starts;
+    TArray<const FBeat*, TInlineAllocator<24>> Before;      // those that are in it
     const auto Look = [&](const FBeat& B)
     {
         if (B.Kind != kStrollKind || B.Extent < 500.f || FMath::Abs(B.P.Z + 90. - Him.Z) > 700. || Apart2D(Eye, B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent) > Reach) return;
         const int32 Has = Walking(B, nullptr), Steps = FMath::Clamp(FMath::RoundToInt32(B.Extent / 150.f), 4, 28);
-        if (Has >= MostOn(B)) return;
         FStart Best[4];
+        bool bIn = false;
         for (int32 I = 0; I <= Steps; ++I)
         {
             const double U = B.Extent * .94 * (2. * I / Steps - 1.);
             const FVector P = B.P + B.Dir * U;
             const double Far = FVector::Dist2D(P, Eye);
-            // Neither beside him nor between him and the lens.
-            if (Far < Least || Far > Reach || Turned(P) < Inner || FVector::DistSquared2D(P, Him) < FMath::Square(500.) || Apart2D(P, Eye, Him) < 140.) continue;
+            if (Far < Least || Far > Reach || Turned(P) < Inner) continue;
+            bIn = true;
+            if (FVector::DistSquared2D(P, Him) < FMath::Square(400.) || Apart2D(P, Eye, Him) < 110.) continue;       // neither beside him nor between him and the lens
             for (const float Way : {1.f, -1.f})
             {
                 const double Goes = FMath::Min(double(B.Extent) - Way * U, 950.);
@@ -1233,32 +1252,59 @@ int32 FillPicture(UWorld* World, const FVector& Him, const FVector& Eye, const F
                 if (Cost < Its.Cost) Its = {&B, P, Way, Cost};
             }
         }
-        for (const FStart& Each : Best) if (Each.Beat) Starts.Add(Each);
+        if (bIn) Before.Add(&B);
+        if (Has < MostOn(B)) for (const FStart& Each : Best) if (Each.Beat) Starts.Add(Each);
+    };
+    int32 Put = 0, Tries = 40;
+    const auto SendAll = [&]
+    {
+        OutStarts += Starts.Num();
+        Starts.Sort([](const FStart& A, const FStart& B) { return A.Cost < B.Cost; });
+        for (const FStart& Each : Starts)
+        {
+            if (Put >= Need || Free.IsEmpty() || Tries <= 0) break;
+            const FBeat& B = *Each.Beat;
+            const FVector To = (Each.At - Eye).GetSafeNormal2D();
+            if (Walking(B, nullptr) >= MostOn(B) || There.ContainsByPredicate([&](const FVector& P) { return FVector::DistSquared2D(P, Each.At) < FMath::Square(240.) || FVector::DotProduct((P - Eye).GetSafeNormal2D(), To) > Beside; })) continue;
+            --Tries;
+            const FFree Who = Free[0];
+            APalmPed& Ped = *Who.Known->Ped;
+            const FVector Off = FVector(-B.Dir.Y, B.Dir.X, 0.) * (FMath::Min(B.Half, 35.f) * (FMath::RandBool() ? 1. : -1.));
+            const FVector Middle = PalmAction::Floor(World, B.P + Off, 94.f, &Ped), Place = PalmAction::Floor(World, Each.At + Off, 94.f, &Ped);
+            if (FMath::Abs(Middle.Z - 94. - B.P.Z) > 60. || FMath::Abs(Place.Z - Middle.Z) > 60. || !IsOpen(World, Eye, Place + FVector(0., 0., 60.))) continue;
+            if (World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkFill), false, &Ped))) continue;
+            SetOff(*Who.Known, B, Middle, Place, Each.Way, bNight, Now);
+            There.Add(Place);
+            Put += Who.bLeads ? 2 : 1;
+            Free.RemoveAt(0);
+            if (Who.bLeads) Free.RemoveAll([](const FFree& One) { return One.bLeads; });
+        }
     };
     for (const FBeat& B : Beats()) Look(B);
     for (const FBeat& B : GMoreBeats) Look(B);
-    OutStarts = Starts.Num();
-    Starts.Sort([](const FStart& A, const FStart& B) { return A.Cost < B.Cost; });
-    int32 Put = 0, Tries = 40;
-    for (const FStart& Each : Starts)
-    {
-        if (Put >= Need || Free.IsEmpty() || Tries <= 0) break;
-        const FBeat& B = *Each.Beat;
-        const FVector To = (Each.At - Eye).GetSafeNormal2D();
-        if (Walking(B, nullptr) >= MostOn(B) || There.ContainsByPredicate([&](const FVector& P) { return FVector::DistSquared2D(P, Each.At) < FMath::Square(240.) || FVector::DotProduct((P - Eye).GetSafeNormal2D(), To) > Beside; })) continue;
-        --Tries;
-        const FFree Who = Free[0];
-        APalmPed& Ped = *Who.Known->Ped;
-        const FVector Off = FVector(-B.Dir.Y, B.Dir.X, 0.) * (FMath::Min(B.Half, 35.f) * (FMath::RandBool() ? 1. : -1.));
-        const FVector Middle = PalmAction::Floor(World, B.P + Off, 94.f, &Ped), Place = PalmAction::Floor(World, Each.At + Off, 94.f, &Ped);
-        if (FMath::Abs(Middle.Z - 94. - B.P.Z) > 60. || FMath::Abs(Place.Z - Middle.Z) > 60. || !IsOpen(World, Eye, Place + FVector(0., 0., 60.))) continue;
-        if (World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkFill), false, &Ped))) continue;
-        SetOff(*Who.Known, B, Middle, Place, Each.Way, bNight, Now);
-        There.Add(Place);
-        Put += Who.bLeads ? 2 : 1;
-        Free.RemoveAt(0);
-        if (Who.bLeads) Free.RemoveAll([](const FFree& One) { return One.bLeads; });
-    }
+    SendAll();
+    if (Put >= Need || Free.IsEmpty() || Before.IsEmpty()) return Put;
+
+    // One measured way on a wide pavement is not enough for them: some steps beside it there may be another, or half of one.
+    const TArray<const FBeat*, TInlineAllocator<24>> Known = Before;
+    TArray<FBeat> Lanes;
+    int32 Looks = 36;
+    for (const FBeat* const Each : Known)
+        for (const double Aside : {120., -120., 230., -230.})
+            for (const double Part : {0., -.5, .5})
+            {
+                FBeat New = *Each;
+                New.Extent *= Part == 0. ? 1.f : .49f;
+                if (New.Extent < 680.f || --Looks < 0) continue;
+                New.P += FVector(-Each->Dir.Y, Each->Dir.X, 0.) * (Aside + FMath::Sign(Aside) * FMath::Min(Each->Half, 35.f)) + Each->Dir * (Each->Extent * Part);
+                New.Half = 0.f;
+                if (Lanes.ContainsByPredicate([&](const FBeat& B) { return SegmentsApart2D(B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent, New.P - New.Dir * New.Extent, New.P + New.Dir * New.Extent) < 90.; }) || !IsLane(World, New)) continue;
+                Lanes.Add(New);
+                if (Part == 0.) break;
+            }
+    Starts.Reset();
+    for (const FBeat& B : Lanes) Look(B);
+    SendAll();
     return Put;
 }
 

@@ -55,6 +55,7 @@ private:
         TWeakObjectPtr<UStaticMeshComponent> Parts[3];
         TWeakObjectPtr<UMaterialInstanceDynamic> Small[3], Lip;
         int32 Dressed = 0;          // how many of the three have been seen to
+        bool bShades = false;       // so close that one sees the shadow of a handle
     };
     struct FReady;
 

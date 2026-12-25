@@ -1846,8 +1846,8 @@ void FPalmMotionDriver::SyncPlan(USkeletalMeshComponent* Leader)
 void FPalmMotionDriver::Gesture(FName Key)
 {
     static const FName Talks(TEXT("Talk"));
-    if (Key == Talks) bSaysNow = true;          // the mouth goes with the hands. Who walks on has only the mouth
     if (Action == Key && ActionLeft > 0.f) return;
+    if (Key == Talks) bSaysNow = true;          // the mouth goes with the hands. Who walks on has only the mouth
     if (const UAnimSequence* Sequence = Clips.FindRef(Key))
     {
         Action = Key;
@@ -2538,7 +2538,7 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
 
     if (Resumed(Leader, Dt)) Displaced();
     if (Clips.IsEmpty()) { Suspend(Leader); return; }
-    if (bSaysNow) { bSaysNow = false; UPalmGaze::Say(&Character, Character.IsPlayerControlled() ? .9f : FMath::FRandRange(1.5f, 2.4f)); }
+    if (bSaysNow) { bSaysNow = false; UPalmGaze::Say(&Character, Character.IsPlayerControlled() ? .9f : FMath::Clamp(ActionLeft * .7f, 1.3f, 3.2f) * FMath::FRandRange(.85f, 1.15f)); }
 
     const auto* Movement = Character.GetCharacterMovement();
     const int32 AtThing = PalmRun2Game::AtThing(Character);
@@ -2766,6 +2766,7 @@ void FPalmMotionDriver::EquipmentPose(USkeletalMeshComponent* Leader, UAnimSeque
     }
     bAimsNow = !bMoving && !bStrikeNow;
     bArmedNow = !bStrikeNow;
+    if (bSaysNow) { bSaysNow = false; UPalmGaze::Say(Cast<ACharacter>(Leader->GetOwner()), 1.4f); }        // his hands are on the gun
     if (bStrikeNow) Apply(Leader, Sequence, false, 1.f, false, 0.f, Strike.Blend, StrikeTime);
     else Apply(Leader, Sequence, true, Rate, bMoving, 0.f, .18f);
 

@@ -21,6 +21,7 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarShopFronts(TEXT("palm.ShopFronts"), 1, TEXT("1 = the small shops behind the hotels have goods in lit windows, fronts and awnings by the quarter, things on the pavement and opening hours. 0 = the windows of the map, all alike."));
+TAutoConsoleVariable<int32> CVarShopFine(TEXT("palm.ShopFronts.Fine"), 1, TEXT("1 = their awnings are sewn cloth on iron frames, their doors have bars and hinges, and the wall between two of them is clad, over the windows that are painted on it. 0 = as before."));
 TAutoConsoleVariable<float> CVarShopGlow(TEXT("palm.ShopFronts.Glow"), 1.f, TEXT("How bright it is in the windows of the small shops."));
 TAutoConsoleVariable<int32> CVarShopLights(TEXT("palm.ShopFronts.Lights"), 2, TEXT("How many of the nearest open shops light the pavement at night with a real lamp, without shadows, 0 to 4."));
 TAutoConsoleVariable<int32> CVarShopPools(TEXT("palm.ShopFronts.Pools"), 5, TEXT("Before how many more of them a card shines on the pavement instead, 0 to 8."));
@@ -159,6 +160,7 @@ bool UPalmShopFronts::Start()
     const UPalmWestEnd* const West = GetWorld()->GetSubsystem<UPalmWestEnd>();
     if (!West || West->Sites().Num() == 0 || West->Raised() == Seen) return false;
     Seen = West->Raised();
+    bFine = CVarShopFine.GetValueOnGameThread() != 0;
     Holder = PalmTinyHolder(*GetWorld());
     if (!Holder) return false;
     Stock = MakeShared<FStock, ESPMode::ThreadSafe>();
@@ -186,6 +188,7 @@ bool UPalmShopFronts::Start()
         Shop.Is.Seed = Site.Row;
         Shop.Is.bDoorLeft = Site.Row % 2 == 1;
         Shop.Is.bShut = Site.Lot == 0;
+        Shop.Is.bFine = bFine;
         Shop.bEarly = Site.Lot == 1 || Site.Lot == 4;
         Shop.Gap = Site.Gap;
         Order.Add(Shops.Num() - 1);
@@ -216,7 +219,7 @@ bool UPalmShopFronts::Start()
             if (Gaps[I] > 0.f)
             {
                 Model.Origin = FVector(PalmShopShapes::Half + 6., 0., 0.);
-                PalmShopShapes::Gap(Model, Is.Quarter, Gaps[I], Is.Seed);
+                PalmShopShapes::Gap(Model, Is.Quarter, Gaps[I], Is.Seed, Is.bFine);
             }
             Into->Fronts.Add(FPalmCast::Of(Model));
             // The house is one block, door and glass and all; before it whatever is put out.
@@ -588,7 +591,7 @@ void UPalmShopFronts::Tick(float DeltaSeconds)
     if (!World || !PalmMap::Of(World).bLanes) return;
     const UPalmWestEnd* const West = World->GetSubsystem<UPalmWestEnd>();
     // It is taken away with the street it belongs to, or when that is put up anew.
-    if (Stage != EStage::Waits && (!IsWanted() || !IsValid(Holder) || !West || West->Raised() != Seen || West->Sites().Num() == 0)) { Clear(); Seen = 0; return; }
+    if (Stage != EStage::Waits && (!IsWanted() || !IsValid(Holder) || !West || West->Raised() != Seen || West->Sites().Num() == 0 || bFine != (CVarShopFine.GetValueOnGameThread() != 0))) { Clear(); Seen = 0; return; }
     if (!IsWanted() || !Black.Look(World)) return;
     if (Stage != EStage::Stands)
     {

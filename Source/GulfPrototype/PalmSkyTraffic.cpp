@@ -21,7 +21,7 @@ TAutoConsoleVariable<int32> CVarSky(TEXT("palm.SkyTraffic"), 1, TEXT("1 = a plan
 TAutoConsoleVariable<float> CVarBeams(TEXT("palm.SkyTraffic.Beams"), .09f, TEXT("How bright the search lights are at night. 0 = none."));
 
 TAutoConsoleVariable<float> CVarSkyFar(TEXT("palm.SkyTraffic.Far"), 2400.f,
-    TEXT("From how many metres away the plane comes and how far it goes. It grows out of nothing there, and the airliner's lamps and the search lights come and go softly, too. 0 = as before: the plane was suddenly there at 480 metres."));
+    TEXT("From how many metres away the plane comes and how far it goes. It grows out of nothing there, the airliner's lamps and the search lights come and go softly, too, and the airship's red lamps are small. 0 = as before: the plane was suddenly there at 480 metres."));
 
 // Lines of one picture: the banners first, then the two sides of the airship.
 struct FWords { const TCHAR* Text; FLinearColor Ink, Paper; };
@@ -391,11 +391,14 @@ void UPalmSkyTraffic::Ship(double Now, float Dt, const FVector& Eye)
     const FQuat Turn = FRotator(1.2 * FMath::Sin(Now * .21), Ahead.Rotation().Yaw, 1.5 * FMath::Sin(Now * .17)).Quaternion();
     ShipRoot->SetWorldLocationAndRotation(At, Turn);
     const FVector Lamps[3] = {{ShipLong + 30., 0., 0.}, {-2700., 0., 1040.}, {250., 0., -ShipWide - 240.}};
-    const bool bOn = FMath::Fmod(Now, 1.3) < .22 && !UPalmMapStage::DayRaised(GetWorld());
+    // They were three balls of fire, each a quarter as long as the ship, that were there and gone. Lamps are small, and glow up and die down in a third of a second.
+    const bool bSoft = Soft();
+    const double Beat = FMath::Fmod(Now, 1.3), Size = bSoft ? 3.6 * FMath::Max(.05, FMath::Sin(UE_DOUBLE_PI * Beat / .36)) : 9.;
+    const bool bOn = Beat < (bSoft ? .36 : .22) && !UPalmMapStage::DayRaised(GetWorld());
     for (int32 I = 0; I < ShipLamps.Num(); ++I)
     {
         Show(ShipLamps[I], bOn);
-        if (bOn) Face(ShipLamps[I], At + Turn.RotateVector(Lamps[I]), Eye, 9.);
+        if (bOn) Face(ShipLamps[I], At + Turn.RotateVector(Lamps[I]), Eye, Size);
     }
 }
 

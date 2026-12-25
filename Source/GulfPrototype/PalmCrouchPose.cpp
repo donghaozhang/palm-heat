@@ -31,8 +31,7 @@ void FPalmCrouchPose::TakeInputs(const ACharacter* Owner, float Dt)
     const UCharacterMovementComponent* Move = Owner ? Owner->GetCharacterMovement() : nullptr;
     const bool bNow = Move && Owner->bIsCrouched && Move->IsMovingOnGround() && On();
     if (!bNow && Low <= 0.f) { bDown = false; Step = 0.f; return; }
-    if (bNow != bDown && Owner->IsPlayerControlled())
-        UE_LOG(LogTemp, Display, TEXT("PALM_CROUCH down=%d speed=%.0f holds=%d raised=%d"), bNow ? 1 : 0, Owner->GetVelocity().Size2D(), bHolds ? 1 : 0, bRaised ? 1 : 0);
+    const bool bTurned = bNow != bDown;
     bDown = bNow;
     Step += Dt;
     if (!Move) return;
@@ -41,6 +40,8 @@ void FPalmCrouchPose::TakeInputs(const ACharacter* Owner, float Dt)
     const AGulfCharacter* Hero = Cast<AGulfCharacter>(Owner);
     bHolds = Hero && (Hero->GetEquippedSlot() > 0 || Hero->IsGrenadeInHand());
     bRaised = bHolds && !FPalmWeaponCarry::IsLow(*Hero);
+    if (bTurned && Owner->IsPlayerControlled())
+        UE_LOG(LogTemp, Display, TEXT("PALM_CROUCH down=%d speed=%.0f holds=%d raised=%d"), bNow ? 1 : 0, Speed, bHolds ? 1 : 0, bRaised ? 1 : 0);
 }
 
 void FPalmCrouchPose::FindBones(const FBoneContainer& Bones)

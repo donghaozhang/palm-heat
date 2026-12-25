@@ -3,6 +3,7 @@
 #include "PalmCarWreck.h"
 #include "PalmCityState.h"
 #include "PalmCrashFx.h"
+#include "PalmDent.h"
 #include "PalmMapBeachLook.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
@@ -478,6 +479,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
         if (Soot > 0.f) { Fx->Char(*Car, *Piece, Soot); One.bSooty = true; }
         if (Mine && !PutOn(*Piece)) ++Waiting;
     }
+    if (UPalmDents::Shaped(*Car)) UPalmCarWreck::Redraw(*Car);           // where the paint is gone it says with the vertices
     if (!One.bTorn) return;
     // A wreck shows pieces of its body on their own.
     TInlineComponentArray<UStaticMeshComponent*> All(Car);
@@ -530,6 +532,7 @@ bool UPalmCarBody::Bolt(FOne& One, int32 Which)
     Small->SetVectorParameterValue(TEXT("Piece"), FLinearColor(0.f, 0.f, Which % 3 == 0 ? 0.f : float(Skin.Row->LeftHinge.Z), 0.f));
     Small->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, One.Sun, FMath::Max(One.Wet, 0.f), 0.f));
     CopyDents(Coat, Small);
+    UPalmDents::Trim(*One.Car, Which % 3, Small);
     float Shown = 0.f;
     Coat->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Show Decal")), Shown);
     if (bKit || (Which == 0 && Shown > .5f))
@@ -574,6 +577,7 @@ bool UPalmCarBody::Screw(FOne& One)
     for (const TPair<const TCHAR*, float>& Each : { TPair<const TCHAR*, float>(TEXT("Show Decal"), 1.f), TPair<const TCHAR*, float>(TEXT("Seam Dark"), 0.f), TPair<const TCHAR*, float>(TEXT("Car Paint Metallic"), 0.f),
         TPair<const TCHAR*, float>(TEXT("Final Flake Brightness"), 0.f), TPair<const TCHAR*, float>(TEXT("Clear Coat Top Roughness"), .26f) }) Sign->SetScalarParameterValue(Each.Key, Each.Value);
     CopyDents(PaintOn(*Skin.Pieces[0], Paint), Sign);
+    UPalmDents::Trim(*One.Car, 0, Sign);
     for (int32 I = 0; I < (Skin.bPlateAhead ? 2 : 1); ++I)
         if (UStaticMesh* const Mesh = PlateShape(One.Kind, I != 0)) One.Plates[I] = Fix(*Skin.Pieces[0], Mesh, Sign, Sign, Skin.bDented, false);
     One.Sign = Sign;
@@ -636,6 +640,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         One.bSooty = One.bBurnt || (Fx && Fx->Soot(Skinned, Clean, Shiny) > 0.f);
         if (One.bBurnt) Undress(One, true);
         CopyDents(Skinned, One.Sign.Get());
+        UPalmDents::Trim(*Car, 0, One.Sign.Get());
         for (const auto& Plate : One.Plates) if (Plate.IsValid()) Plate->SetEvaluateWorldPositionOffset(Skin.bDented);
         for (int32 Which = 0; Which < 4; ++Which)
         {
@@ -647,12 +652,14 @@ void UPalmCarBody::Look(FOne& One, float Wet)
                 UMaterialInstanceDynamic* const Worn = Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(Slot));
                 if (!Worn || !(IsPaint(Worn) || (Paint && Worn->GetMaterial() == Paint))) continue;
                 CopyDents(Worn, One.Small[Which].Get());
+                UPalmDents::Trim(*Car, Which % 3, One.Small[Which].Get());
                 UMaterialInstanceDynamic* const Plain = Which % 3 == 0 ? One.Plain[Which / 3].Get() : nullptr;
-                if (Plain) { CopyDents(Worn, Plain); CopySoot(*Worn, *Plain); }
+                if (Plain) { CopyDents(Worn, Plain); CopySoot(*Worn, *Plain); UPalmDents::Trim(*Car, 0, Plain); }
                 else Part->SetMaterial(1, Worn);        // it may have got one of its own with this dent
                 break;
             }
             Part->SetEvaluateWorldPositionOffset(Skin.bDented);
+            if (Which % 3 != 0) Part->SetVisibility(UPalmDents::Sunk(*Car, Which == 1 ? 2 : 3) < 4.f);          // the strip of a door that is pushed in has come off
         }
     }
     // The look of the clock has a violet of its own for his car, and it knows it by the paint that is under this one.

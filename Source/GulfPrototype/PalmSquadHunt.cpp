@@ -94,6 +94,7 @@ struct FPalmHunt
     bool bGrown = false, bElsewhere = false, bFarther = false;
     int32 Door = INDEX_NONE, DoorWay = 0, Inside = INDEX_NONE;      // the mouth of a passage near by, on which side of it that leads in, and as far in as they mean to go
     double DoorAt = 0.;
+    int32 Mouths = 0;                                               // passages by their width alone, before their walls were asked for; -1: said that there is none
 
     void Seed(const FVector& Floor)
     {
@@ -107,6 +108,7 @@ struct FPalmHunt
         Front = Side = 0;
         bGrown = bFarther = false;
         Door = Inside = INDEX_NONE;
+        Mouths = 0;
     }
     /** One of them stands within the squares and knows no way from there: past the rim as well, then. For the ways only, there are places enough to look at. */
     void Farther()
@@ -301,6 +303,7 @@ struct FPalmHunt
     {
         double Most = Least;
         int32 Asks = 0;
+        Mouths = 0;
         for (const int32 I : Wave)
         {
             const FCell& C = Cells[I];
@@ -316,6 +319,7 @@ struct FPalmHunt
                 for (; Deep < 7 && IsOpen(J, D) && Breadth(Beside(J, D), D) <= 4; ++Deep) J = Beside(J, D);
                 if (Deep < 2 || (Deep == 2 && IsOpen(J, D))) continue;          // a short one only if it ends there: a yard
                 const double Value = (1.2 + .5 * (WayOf(D) | Went) + .7 * ((C.At - Lost).GetSafeNormal2D() | Went)) * (.6 + .1 * Deep) / (1. + C.Far / 900.);
+                ++Mouths;
                 if (Value <= Most) continue;
                 // Beside its mouth there may well be an open porch: it is an alley if there are walls a few steps further in.
                 bool bWalled = false;
@@ -613,7 +617,14 @@ void UPalmSquad::Posts(double Now)
     FPalmHunt& H = *Map;
     if (H.Door != INDEX_NONE || Now < H.Began + .9 || Now < H.DoorAt || Now > H.Began + 7. || CVarSquadPosts.GetValueOnGameThread() == 0) return;
     H.DoorAt = Now + .4;
-    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor(*GetWorld(), Now < H.Began + 2.6 ? 1. : !H.bGrown && Now < H.Began + 4.6 ? .85 : 0.)) return;
+    if (FPalmBelief::Of(*GetWorld()).bDrives || H.Mouths < 0) return;
+    if (!H.FindDoor(*GetWorld(), Now < H.Began + 2.6 ? 1. : !H.bGrown && Now < H.Began + 4.6 ? .85 : 0.))
+    {
+        if (!H.bGrown || Now < H.Began + 2.6 || H.DoorAt < Now + .3) return;            // there is more to see, or to ask
+        UE_LOG(LogTemp, Display, TEXT("PALM_HUNT no posts: mouths=%d none with walls beside it, after=%.1f t=%.2f"), H.Mouths, Now - H.Began, Now);
+        H.Mouths = -1;
+        return;
+    }
     const FVector Mouth = H.Cells[H.Door].At, End = H.Cells[H.Inside].At;
     FMan* Goes = nullptr;
     FMan* Stays = nullptr;
@@ -648,8 +659,8 @@ void UPalmSquad::Posts(double Now)
         Begin(*Stays, EPalmHunt::Guard, 24., Now);
         FindRoute(*Stays, Stays->Spot, Now);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_HUNT posts goes=%d stays=%d mouth=(%.0f,%.0f) corner=(%.0f,%.0f) end=(%.0f,%.0f) broad=%d men=%d after=%.1f t=%.2f"), Goes->Ped->GetRosterIndex(), Stays ? Stays->Ped->GetRosterIndex() : -1,
-        Mouth.X, Mouth.Y, Stays ? Stays->Spot.X : 0., Stays ? Stays->Spot.Y : 0., End.X, End.Y, H.Breadth(H.Door, H.DoorWay), Men.Num(), Now - H.Began, Now);
+    UE_LOG(LogTemp, Display, TEXT("PALM_HUNT posts goes=%d stays=%d mouth=(%.0f,%.0f) corner=(%.0f,%.0f) end=(%.0f,%.0f) broad=%d of=%d men=%d after=%.1f t=%.2f"), Goes->Ped->GetRosterIndex(), Stays ? Stays->Ped->GetRosterIndex() : -1,
+        Mouth.X, Mouth.Y, Stays ? Stays->Spot.X : 0., Stays ? Stays->Spot.Y : 0., End.X, End.Y, H.Breadth(H.Door, H.DoorWay), H.Mouths, Men.Num(), Now - H.Began, Now);
 }
 
 int32 UPalmSquad::PickHide(const FMan& M, float Calm) const

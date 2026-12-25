@@ -17,6 +17,7 @@ struct FPalmTyreWater
         float Age = 1.f, Life = 0.f;            // Age 0 to 1; Life in seconds, 0: nobody
         float Size = 0.f, Grows = 0.f;          // cm across, when it leaves the tyre; how much of that it gains
         float Thick = 0.f, Seed = 0.f, Floor = 0.f;
+        float Lamp = 0.f;                       // what falls on it from the lamps of the car, when it leaves the tyre: below 0 it is the red of the tail
         ELook Look = Torn;
         bool bLands = false;                    // leaves a ring where it falls
     };
@@ -35,6 +36,7 @@ struct FPalmTyreWater
         float Much = 1.f;                       // less for a car far away
         float Wide = 22.f;                      // of the tyre, cm
         bool bHit = false;                      // it has just run into that pool
+        float Lamp = 0.f;                       // see FBit
     };
 
     static constexpr int32 Most = 640;
@@ -49,6 +51,7 @@ struct FPalmTyreWater
     static void Paint(int32 Cell, int32 Rows, TArray<FColor>& Out);
 
 private:
+    float Lit = 0.f;                            // the lamps by the tyre that throws just now
     FBit* Free();
     /** How many of something that comes Rate times a second come in this frame. */
     int32 Count(float Rate, float Dt);

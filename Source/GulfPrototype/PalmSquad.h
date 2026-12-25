@@ -158,6 +158,7 @@ private:
         int32 Hide = INDEX_NONE, Leg = 0;       // of the places of the hunt; of Route
         TArray<FVector> Route, Trail;           // the corners before him, and where he has just been
         double RouteAt = 0.;
+        bool bGuess = false;                    // that way leads over ground nobody has looked at yet
 
         // He is afraid.
         FVector FleesFrom = FVector::ZeroVector;

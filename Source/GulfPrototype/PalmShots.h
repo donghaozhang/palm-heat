@@ -114,6 +114,8 @@ struct FPlan
 
 /** palm.Shots.Weight. */
 bool IsHeavy();
+/** palm.Shots.Leaves: a camera high up keeps out of the crowns along the pavement. */
+bool Leaves();
 /** The pictures that suit him now, in no order. Why: what has just changed (turn, stop, go), or nothing. */
 void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, const TCHAR* Why, double Lead, EKind Only = EKind::Count);
 /** Tries them out with at most so many rays. True: it has done. */
@@ -159,7 +161,8 @@ private:
     bool bCutting = false;
     double Behind = 0., Before = 0., Crowd = 0., Gliding = 0., More = 0.;
     double Sunk = 0.;                       // seconds in which a low wall has hidden his wheels
-    double AboutFace = 0.;                   // seconds since he has turned his back on it
+    double AboutFace = 0.;                  // seconds since he has turned his back on it
+    double Leafy = 0.;                      // seconds in which a crown right before the lens has had much of the picture
     int32 Blocked = 0;                      // so many looks ahead in a row found something between
     uint32 Close = 0;                       // the points of the picture with something right before the lens
     TWeakObjectPtr<const AActor> Fellow;    // in a picture of two: the other one, and where his heart is. It stays with him when the first one has turned to somebody else

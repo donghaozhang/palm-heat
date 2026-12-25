@@ -32,7 +32,10 @@ public:
     TConstArrayView<FBoard> Boards() const { return Bare; }
     /** Counts up whenever they stand or go; 0: they have not stood yet. */
     uint32 Raised() const { return Risen; }
-    /** What colour the walls of that house are, as one sees them, from 0 to 1. False when they are as the map has them. */
+    /** Which of the colours of PalmHouseInk that house wears; INDEX_NONE when it is as the map has it. IsDecided: it is known by now, or there will be none. */
+    int32 SchemeOf(const UStaticMeshComponent* House) const;
+    bool IsDecided() const;
+    /** What colour its walls are, as one sees them, from 0 to 1. False when they are as the map has them. */
     bool WallOf(const UStaticMeshComponent* House, FLinearColor& Seen) const;
 
 private:

@@ -48,7 +48,9 @@ struct FSite
     void Bollard(double X, double Y);
     void Planter(double X, double Y, double Turn, double HalfLong, double HalfWide, uint32 Hex);
     void Basin(double X, double Y);
+    void Ring(const FVector& Middle, const FVector& U, const FVector& V, double Wide, double R, int32 Parts, uint32 Hex);
     void Mast(double X, double Y, double Turn, double High, int32 Heads, bool bLit = true);
+    void Flags(const FVector& From, const FVector& To, double Sag);
     void Wire(const FVector2D& From, const FVector2D& To, double High);
     void Goal(double X, double Y, double Turn);
     void Bench(double X, double Y, double Turn);
@@ -65,7 +67,6 @@ struct FSite
     void Weeds(double S0, double S1, double D0, double D1, int32 Many);
 };
 
-// A row of kerb stones where the yard meets the pavement.
 // A word of bent tube, U to the right of who reads it and V up. The strokes of a letter go from point to point, across and up in tenths of it (: is ten), with a bar between two strokes.
 void FSite::Word(const char* Text, const FVector& Middle, const FVector& U, const FVector& V, double Wide, double High, double R, const FPalmYardInk& Ink)
 {
@@ -113,6 +114,7 @@ void FSite::Word(const char* Text, const FVector& Middle, const FVector& U, cons
     }
 }
 
+// A row of kerb stones where the yard meets the pavement.
 void FSite::Kerb(double S0, double S1, double D, uint32 Hex)
 {
     const int32 Many = FMath::Max(1, FMath::RoundToInt32((S1 - S0) / 200.));
@@ -404,6 +406,17 @@ void FSite::Planter(double X, double Y, double Turn, double HalfLong, double Hal
 }
 
 // The deck with its hole, the rim, and what stands by the water. The water itself is a mesh of its own.
+// A ring of soft stuff, every other part of it white.
+void FSite::Ring(const FVector& Middle, const FVector& U, const FVector& V, double Wide, double R, int32 Parts, uint32 Hex)
+{
+    for (int32 I = 0; I < Parts; ++I)
+    {
+        TArray<FVector> Way;
+        for (int32 K = 0; K <= 3; ++K) { const double A = UE_DOUBLE_TWO_PI * (I + K / 3.) / Parts; Way.Add(Middle + U * (FMath::Cos(A) * Wide) + V * (FMath::Sin(A) * Wide)); }
+        L.Tube(Way, R, R > 10. ? 12 : 8, Of(E::Plastic, I % 2 ? Hex : Chalk));
+    }
+}
+
 void FSite::Basin(double X, double Y)
 {
     Plan.Pool = FVector(X, Y, Water);
@@ -470,15 +483,14 @@ void FSite::Basin(double X, double Y)
             FVector(Deep.X + 42., Deep.Y + 27. * Side, Deck + 122.), FVector(Deep.X + 32., Deep.Y + 27. * Side, Deck + 112.), FVector(Deep.X + 32., Deep.Y + 27. * Side, Deck)};
         L.Tube(Rail, 1.9, 8, Of(E::Metal, 0xDDE2E6));
     }
-    // A ring to throw, on its post.
-    const FVector Ring(X - 760., Y + 380., Deck);
-    L.Pipe(Ring, Ring + FVector(0., 0., 150.), 3.4, 3.4, 8, Of(E::Enamel, Chalk, .3f));
-    for (int32 I = 0; I < 8; ++I)
-    {
-        TArray<FVector> Way;
-        for (int32 K = 0; K <= 3; ++K) { const double A = UE_DOUBLE_TWO_PI * (I + K / 3.) / 8.; Way.Add(Ring + FVector(FMath::Cos(A) * 31., -9., 118. + FMath::Sin(A) * 31.)); }
-        L.Tube(Way, 6.5, 8, Of(E::Plastic, I % 2 ? 0xE5483F : Chalk));
-    }
+    // A ring to throw, on its post; another one and an airbed drift on the water, and that is how one knows from far off what the blue shape is.
+    const FVector Post(X - 760., Y + 380., Deck);
+    L.Pipe(Post, Post + FVector(0., 0., 150.), 3.4, 3.4, 8, Of(E::Enamel, Chalk, .3f));
+    Ring(Post + FVector(0., -9., 118.), FVector(1., 0., 0.), FVector(0., 0., 1.), 31., 6.5, 8, 0xE5483F);
+    Ring(FVector(X - 285., Y - 70., Water + 6.), FVector(1., 0., .03), FVector(0., 1., -.02), 45., 14., 10, 0xF27CA6);
+    const FVector Bed(X + 265., Y + 125., Water + 5.), Along = FVector(.86, .51, .012).GetSafeNormal(), Across = FVector(-.51, .86, 0.).GetSafeNormal(), Up = FVector::CrossProduct(Along, Across);
+    for (int32 I = 0; I < 5; ++I) L.Block(Bed + Across * (17.5 * (I - 2)), Along, Across, Up, FVector(76., 8.6, 6.5), Of(E::Plastic, I % 2 ? Chalk : 0xF9CF45), 5.);
+    L.Block(Bed + Along * 88., Across, Along, Up, FVector(43., 15., 10.), Of(E::Plastic, 0xF9CF45), 7.);
 
     // What one stands on: strips along the street, each up to the water, and the bottom of the pool.
     constexpr double Strip = 110.;
@@ -519,6 +531,23 @@ void FSite::Mast(double X, double Y, double Turn, double High, int32 Heads, bool
     Solid(FVector(0., 0., 150.), FVector(12., 12., 150.));
     if (bLit) Plan.Lights.Add({Place(FVector(Heads == 1 ? 118. : 20., 0., High - 10.)), Place(FVector(Heads == 1 ? 130. : 640., 0., 0.)), 0xFFE9C4, Heads == 1 ? 260. : 480., 2200.});
     Move(Was);
+}
+
+// Pennants on a cord that hangs between two places.
+void FSite::Flags(const FVector& From, const FVector& To, double Sag)
+{
+    const uint32 Hues[] = {Coral, Chalk, Lemon, Teal, Rose, Chalk, Sky};
+    const auto Cord = [&](double T) { return FMath::Lerp(From, To, T) - FVector(0., 0., Sag * 4. * T * (1. - T)); };
+    const double Long = (To - From).Size();
+    TArray<FVector> Way;
+    for (int32 I = 0; I <= 14; ++I) Way.Add(Cord(I / 14.));
+    F.Tube(Way, .55, 4, Of(E::Plastic, Chalk));
+    const int32 Many = FMath::FloorToInt32(Long / 44.);
+    for (int32 I = 1; I < Many; ++I)
+    {
+        const FVector A = Cord((I - .29) / Many), B = Cord((I + .29) / Many), Side = FVector(From.Y - To.Y, To.X - From.X, 0.).GetSafeNormal();
+        F.Leaf(A, B, (A + B) * .5 + Side * Luck.FRandRange(-9.f, 9.f) - FVector(0., 0., 33.), Of(E::Cloth, Hues[I % 7]));
+    }
 }
 
 // Posts, rails and the wire between them.
@@ -1122,6 +1151,16 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             Site.Crate(S0 + 470., Lot.Deep(S0 + 470.) - 70., Ground, 20., 27.);
             Site.Crate(S0 + 535., Lot.Deep(S0 + 535.) - 76., Ground, -8., 24.);
             Site.Mast(S0 + 1610., High + 62., -90., 700., 1);
+            // Pennants from the mast to the booth and to a post at either gate.
+            const FVector Top(S0 + 1610., High + 62., 540.);
+            Site.Flags(Top, FVector(S0 + 260., 400., 228.), 90.);
+            for (const double At : {In1 + 90., Out1 + 90.})
+            {
+                L.Pipe(FVector(At, 66., Ground), FVector(At, 66., 342.), 3.4, 2.6, 8, Of(E::Enamel, Chalk, .5f));
+                L.Ball(FVector(At, 66., 345.), FVector(5., 5., 5.), 10, 6, Of(E::Enamel, Lemon));
+                Solids.Add({FVector(At, 66., 170.), FVector(5., 5., 172.)});
+                Site.Flags(Top, FVector(At, 66., 336.), 70.);
+            }
             Site.LowWall(S1 - 9., S1 + 9., 40., 30., Sky);
             Site.Weeds(S0 + 700., S1 - 400., High + 20., High + 170., 90);
             Site.Weeds(S0 + 100., S1 - 100., 24., 60., 30);

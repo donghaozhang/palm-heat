@@ -386,7 +386,10 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
         if (Plant.bPalm != bPalm || Kinds.Num() == 0) continue;
         const int32 Kind = K++ % Kinds.Num();
         const FBox Box = Kinds[Kind]->GetBoundingBox();
-        const double Scale = Plant.High / FMath::Max(1., Box.GetSize().Z);
+        double Scale = Plant.High / FMath::Max(1., Box.GetSize().Z);
+        // One by the wall is no wider than there is room for, or its twigs come out of that on the side of the street. It is 20 thick.
+        const double Wide = FMath::Max(FMath::Max(-Box.Min.X, Box.Max.X), FMath::Max(-Box.Min.Y, Box.Max.Y));
+        if (!bPalm) Scale = FMath::Min(Scale, FMath::Max(20., Stock->Lots[Lot].Deep(Plant.At.X) - Plant.At.Y + 10.) / FMath::Max(1., Wide));
         // Their roots go a hand's breadth into the ground.
         At[Kind].Add(FTransform(FRotator(0., Plant.Yaw, 0.), FVector(Its.Hand * Plant.At.X, Plant.At.Y, Plant.At.Z - Box.Min.Z * Scale - (bPalm ? 8. : 3.)), FVector(Scale)) * Its.At);
     }

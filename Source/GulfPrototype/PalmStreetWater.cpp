@@ -377,6 +377,7 @@ void UPalmStreetWater::Dry(const TCHAR* Why)
     Rings = 0.f;
     Amount = -1.f;
     UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER %s hung=%d fine=%d"), Why, Hung, Fined);
+    Hung = Fined = 0;
 }
 
 bool UPalmStreetWater::Lay(int32 Slot, int32 Order)
@@ -612,13 +613,14 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
     Standing = FMath::Clamp(Standing + (Rain > 0.f ? Rain / 45.f : -1.f / 70.f) * DeltaTime, 0.f, FMath::Clamp(Wet / .3f, 0.f, 1.f));
     const bool bWanted = CVarStreetWater.GetValueOnGameThread() != 0 && !bMissing && PalmBeachTraffic::Active();
     if (!bWanted) { Dry(TEXT("off")); return; }
-    if (Rain <= 0.f && Wet <= 0.f) { Dry(TEXT("dry")); return; }
+    float Goal = Wet < .12f ? FMath::Lerp(-1.f, .1f, FMath::Max(Wet, 0.f) / .12f) : .1f + 2.3f * (Wet - .12f) / .88f + 2.1f * Standing * FMath::Min(Wet * 1.5f, 1.f);
+    Goal = (Goal + 1.f) * FMath::Clamp(CVarStreetWaterMuch.GetValueOnGameThread(), 0.f, 2.f) - 1.f;
+    // Rain comes and goes slower than this. A wetness set by hand jumps, and the water runs after it; with no time to do so, or nothing painted yet, it is there at once.
+    Amount = DeltaTime <= 0.f || Hung == 0 ? Goal : FMath::FInterpConstantTo(Amount, Goal, DeltaTime, .15f + 1.4f * FMath::Abs(Goal - Amount));
+    if (Rain <= 0.f && Wet <= 0.f && Amount <= -1.f) { Dry(TEXT("dry")); return; }
     if (!Begin(World)) return;
     bOn = true;
-
     Calm = FMath::FInterpConstantTo(Calm, 1.f - FMath::Clamp(Rain, 0.f, 1.f), DeltaTime, .4f);
-    Amount = Wet < .12f ? FMath::Lerp(-1.f, .1f, Wet / .12f) : .1f + 2.3f * (Wet - .12f) / .88f + 2.1f * Standing * FMath::Min(Wet * 1.5f, 1.f);
-    Amount = (Amount + 1.f) * FMath::Clamp(CVarStreetWaterMuch.GetValueOnGameThread(), 0.f, 2.f) - 1.f;
     if (Standing >= 1.f && !bFull) { bFull = true; UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER full %s"), *Status()); }
     else if (Standing < .5f) bFull = false;
 

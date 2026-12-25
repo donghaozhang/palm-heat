@@ -43,7 +43,7 @@ TAutoConsoleVariable<float> CVarCarDoorLight(TEXT("palm.CarDoorLight"), 1.f,
 TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f, TEXT("How bright bulbs, bowls and cells are, against what is right for them."));
 
 constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
-constexpr int32 Most = 6, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
+constexpr int32 Most = 6, MostLate = 3, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
 constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
 constexpr float WheelRatio = 3.2f, WheelMost = 1.95f;       // radians of the steering wheel for one of the front wheels: a real one takes more, and hands that stay on it cannot follow that
 
@@ -376,14 +376,14 @@ void UPalmCarCloseUp::Choose(const FVector& Eye, float Zoom, const APalmVehicle*
         Entry->Far = V == His ? FMath::Min(Far, 1.f) : Stands(UPalmCarSignals::LookOf(*V)) ? .6f * Far : Far;       // one with an open door, which somebody gets into or out of, comes before the others
     }
     Cars.StableSort([](const FPalmCloseCar& A, const FPalmCloseCar& B) { return A.Far < B.Far; });
-    const int32 Now = bSpare ? 3 : Most;
     for (int32 I = 0; I < Cars.Num(); ++I)
     {
         FPalmCloseCar& Each = Cars[I];
-        if (Each.Wears && (I >= Now || Each.Far > Goes)) TakeOff(Each, Each.Wears);
+        // What a car has on it keeps while the frames come late: to change it back and forth would be seen, and would cost more than it spares. It is only that no more than the nearest get anything new.
+        if (Each.Wears && (I >= Most || Each.Far > Goes)) TakeOff(Each, Each.Wears);
         // Who has the wheel in his hands: he, or whoever sits there for the traffic.
         const APalmVehicle* const V = Each.Car.Get();
-        if (I >= Now || Each.Far > Goes || !V) continue;
+        if (I >= Most || (bSpare && I >= MostLate && !Each.Wears) || Each.Far > Goes || !V) continue;
         const FPalmCarLook Look = UPalmCarSignals::LookOf(*V);
         UPoseableMeshComponent* Sits = Look.Rider;
         if (!Sits && Look.Root)
@@ -630,7 +630,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             Mine &= ~IsPane;
             if (FMath::Abs(Look.Speed) > 150.f) TakeOff(Each, IsPane);          // not while it stands: he may have got out before the camera
         }
-        if ((Each.Wears & Mine) != Mine && (Now >= WearAt || (bCut && I < 2)))
+        if ((Each.Wears & Mine) != Mine && (Each.Wears || I < MostLate || City.Late < .2f) && (Now >= WearAt || (bCut && I < 2)))
         {
             WearAt = Now + .08;
             PutOn(Each, Look, Mine & ~Each.Wears);

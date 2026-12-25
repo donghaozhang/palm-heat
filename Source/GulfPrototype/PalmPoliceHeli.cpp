@@ -38,13 +38,13 @@ TAutoConsoleVariable<int32> CVarPoliceHeliFall(TEXT("palm.Police.Heli.Fall"), 0,
 TAutoConsoleVariable<float> CVarPoliceHeliHigh(TEXT("palm.Police.Heli.High"), 1900.f, TEXT("How high over the street the police helicopter flies where no house is in its way, in centimetres"));
 
 constexpr double HeliFrom = 26000., HeliGone = 25000.;          // so far off it appears, and so far off it is gone, in centimetres
-constexpr double HeliRound = 7400., HeliSeeks = 4600.;          // so far from him it stays, or from the place where they look for him
+constexpr double HeliRound = 7400., HeliSeeks = 4000.;          // so far from him it stays, or from the place where they look for him
 constexpr double HeliOver = 1000.;                              // and so far over every roof
 constexpr double HeliTop = 6000., HeliPush = 620.;              // how fast it is, and how hard it speeds up and slows down
 constexpr double HeliCalls = 5., HeliFuel = 120., HeliTires = 50., HeliRests = 45., HeliTurns = 7.;     // seconds: until it comes, stays at the most, looks in vain, is away, and is away when there was nobody left to look for
 constexpr double HeliBlast = 750.;                              // a blast so near brings it down
 constexpr double HeliSeen = 14000.;                             // from so far off they know him
-constexpr double HeliLux = 14., HeliLeast = 9000., HeliMost = 110000.;       // so bright where it falls, and the candelas for it
+constexpr double HeliLux = 9., HeliLeast = 6000., HeliMost = 75000.;       // so bright where it falls, and the candelas for it
 constexpr int32 HeliPlaces = 8, HeliCards = 4;
 const FVector HeliMiddle(0., 0., 170.), HeliLamp(373., 0., 42.), HeliMast(147., 0., 315.), HeliBoom(-462., -24.91, 255.);       // on the model, from the ground under its middle
 
@@ -211,7 +211,7 @@ bool HeliMake(FPoliceHeli& H, UWorld& World)
     Light->SetVolumetricScatteringIntensity(0.f);
     Light->SetIndirectLightingIntensity(0.f);
     Light->SetAffectTranslucentLighting(false);
-    Light->SetSpecularScale(.35f);
+    Light->SetSpecularScale(.04f);         // a wet road threw it back as one white patch as wide as the road
     Light->SetVisibility(false);
     Light->SetupAttachment(Root);
     Light->RegisterComponent();
@@ -665,15 +665,16 @@ void FPalmPoliceHeli::Tick(UWorld& World, bool bLaw)
     const bool bLost = B.Lost();
     if (H.Does == EHeliDoes::Flies)
     {
-        if (bWanted) H.OverAt = -1.;
+        // Once it is here it looks for him to the end: his stars go one by one while he hides, and with the first of them it flew home.
+        if (Level > 0) H.OverAt = -1.;
         else if (H.OverAt < 0.) H.OverAt = Now;
         const TCHAR* const Why = H.OverAt >= 0. && Now - H.OverAt > 2.5 ? TEXT("over") : bLost && B.Since > HeliTires ? TEXT("in-vain") : Now - H.CameAt > HeliFuel ? TEXT("fuel") : nullptr;
         if (Why)
         {
             H.Does = EHeliDoes::Leaves;
-            H.NextAt = Now + (bWanted ? HeliRests : HeliTurns);
+            H.NextAt = Now + (Level > 0 ? HeliRests : HeliTurns);
             H.Push = FVector::ZeroVector;
-            if (bWanted) HeliSays(H, *Hero, TEXT("Radio: Air unit is low on fuel and heads home."), Now);
+            if (Level > 0) HeliSays(H, *Hero, TEXT("Radio: Air unit is low on fuel and heads home."), Now);
             UE_LOG(LogTemp, Display, TEXT("PALM_POLICEHELI leaves why=%s after=%.1f since=%.1f t=%.2f"), Why, Now - H.CameAt, B.Since, Now);
         }
     }
@@ -686,7 +687,7 @@ void FPalmPoliceHeli::Tick(UWorld& World, bool bLaw)
     }
 
     FVector Goal, With = FVector::ZeroVector, Faces = (B.At - H.At).GetSafeNormal2D();
-    const double High = FMath::Max(double(CVarPoliceHeliHigh.GetValueOnGameThread()), 1200.) + (bLost ? 600. : 0.);
+    const double High = FMath::Max(double(CVarPoliceHeliHigh.GetValueOnGameThread()), 1200.) + (bLost ? 300. : 0.);
     if (H.Does == EHeliDoes::Flies)
     {
         H.Floor = FMath::FInterpTo(H.Floor, B.At.Z - 90., double(Dt), .8);

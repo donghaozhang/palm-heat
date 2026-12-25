@@ -37,13 +37,18 @@ const FPaneRow PaneRows[] = {
 
 // When a trade opens and shuts, beyond 24 for the small hours.
 struct FHoursRow { float From, To; };
-const FHoursRow HoursRows[PalmShopArt::Trades] = {{0.f, 48.f}, {6.f, 26.f}, {10.f, 24.5f}, {9.f, 22.8f}, {10.f, 26.f}, {10.f, 22.8f}, {5.f, 20.5f}, {6.f, 22.5f}, {10.f, 24.5f}, {9.f, 23.f}, {7.f, 20.f}, {11.f, 26.f}, {11.f, 27.f}, {9.f, 19.f}, {8.f, 23.f}, {9.f, 21.f}};
+const FHoursRow HoursRows[PalmShopArt::Trades] = {{0.f, 48.f}, {6.f, 26.f}, {10.f, 24.5f}, {9.f, 22.8f}, {10.f, 26.f}, {10.f, 22.8f}, {5.f, 20.5f}, {6.f, 22.5f}, {10.f, 24.5f}, {9.f, 23.f}, {7.f, 20.f}, {11.f, 26.f}, {11.f, 27.f}, {9.f, 19.f}, {8.f, 23.f}, {9.f, 22.5f}};
 bool IsOpen(int32 Trade, bool bEarly, float Hour)
 {
     const FHoursRow& Row = HoursRows[Trade % PalmShopArt::Trades];
     if (Row.To >= 48.f) return true;
-    const float To = Row.To - (bEarly ? 2.5f : 0.f);
+    const float To = Row.To - (bEarly ? 1.f : 0.f);
     return (Hour >= Row.From && Hour < To) || Hour + 24.f < To;
+}
+// 0 by day, 1 when it is night enough for lamps.
+float NightOf(const UWorld* World)
+{
+    return UPalmMapStage::DayRaised(World) ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(.15f, .6f), FVector2f(0.f, 1.f), PalmCity::Dark(World));
 }
 
 // The six faces of a room one after the other, whole and in ever smaller copies. Few copies: where two walls meet the paint asks for the smallest there is, and that is
@@ -257,15 +262,19 @@ UMaterialInstanceDynamic* UPalmShopFronts::Paint(int32 Slot)
 void UPalmShopFronts::Light()
 {
     // Goods shine as if the lamps of the shop were on them, which are painted in; the lamps themselves and the neon are what one sees from afar.
+    // Beside the sunny street a window is no lamp. And who shuts his shop leaves a light on, or half the street were black holes.
     const FLinearColor Tints[Lamps] = {{1.f, .84f, .62f}, {.90f, .98f, 1.f}, {.86f, .74f, 1.f}};
+    const float Night = NightOf(GetWorld()), Full = FMath::Lerp(.5f, 1.f, Night) * Glow, Low = FMath::Lerp(.5f, 1.f, Night) * FMath::Min(Glow, 1.f);
     for (int32 I = 0; I < Inside.Num(); ++I)
     {
         const int32 Slot = I % FPalmModel::Slots, Of = I / FPalmModel::Slots;
-        if (Inside[I]) Inside[I]->SetVectorParameterValue(TEXT("Glow"), Slot == FPalmModel::Lamp ? FLinearColor::White * (Of % 2 ? 3.6f * Glow : .10f) : Tints[Of / 2] * (Of % 2 ? 1.15f * Glow : .045f));
+        if (Inside[I]) Inside[I]->SetVectorParameterValue(TEXT("Glow"), Slot == FPalmModel::Lamp ? FLinearColor::White * (Of % 2 ? 3.6f * Full : .25f * Low) : Tints[Of / 2] * (Of % 2 ? 1.15f * Full : .15f * Low));
     }
-    for (int32 I = 0; I < Rooms.Num(); ++I) if (Rooms[I]) Rooms[I]->SetScalarParameterValue(TEXT("Brightness"), I % 2 ? 1.35f * Glow : .05f);
+    for (int32 I = 0; I < Rooms.Num(); ++I) if (Rooms[I]) Rooms[I]->SetScalarParameterValue(TEXT("Brightness"), I % 2 ? 1.35f * Full : .17f * Low);
     if (Street.IsValidIndex(FPalmModel::Slots) && Street[FPalmModel::Slots]) Street[FPalmModel::Slots]->SetVectorParameterValue(TEXT("Glow"), FLinearColor::White * .06f);
-    Shown = -1.f;       // the bulbs outside follow the sky, see Throw
+    // The bulbs and tubes of the fronts by night; by day one just sees that they are on.
+    if (Street.IsValidIndex(FPalmModel::Lamp) && Street[FPalmModel::Lamp]) Street[FPalmModel::Lamp]->SetVectorParameterValue(TEXT("Glow"), FLinearColor::White * FMath::Lerp(.35f, 3.2f, Night) * Glow);
+    Shown = -1.f;       // what they throw on the pavement comes after, see Throw
 }
 
 bool UPalmShopFronts::Dye()
@@ -351,11 +360,11 @@ void UPalmShopFronts::Cast(FShopAt& Shop)
 void UPalmShopFronts::Build(FShopAt& Shop)
 {
     const int32 I = int32(&Shop - Shops.GetData());
-    Shop.Front = Put(Shells[I], Shop.At, 16000.f, true);
+    Shop.Front = Put(Shells[I], Shop.At, 26000.f, true);
     if (!Shop.Is.bShut)
     {
-        Shop.Goods = Put(Windows[Shop.Is.Trade * 2 + (Shop.Is.bDoorLeft ? 1 : 0)], Shop.At, 9000.f, false);
-        Shop.Room = Put(Pane, Shop.At, 16000.f, false);
+        Shop.Goods = Put(Windows[Shop.Is.Trade * 2 + (Shop.Is.bDoorLeft ? 1 : 0)], Shop.At, 11000.f, false);
+        Shop.Room = Put(Pane, Shop.At, 26000.f, false);
         if (Shop.Is.Trade == 9) Shop.Pole = Put(Pole, FTransform(Shop.At.GetRotation(), Shop.At.TransformPosition(FVector(104., Shop.Is.bDoorLeft ? 97. : -97., 128.))), 6000.f, false);
     }
     Dress(Shop, !Shop.Is.bShut && IsOpen(Shop.Is.Trade, Shop.bEarly, PalmCity::Now(GetWorld()).Hour));
@@ -392,7 +401,7 @@ void UPalmShopFronts::Hours()
 void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVector& Ahead)
 {
     const UWorld* const World = GetWorld();
-    const float Dark = UPalmMapStage::DayRaised(World) ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(.15f, .6f), FVector2f(0.f, 1.f), PalmCity::Dark(World));
+    const float Dark = NightOf(World);
     const double Now = World->GetTimeSeconds();
     // Where the frames come late half of them do, until it is well again.
     bFew = PalmCity::Now(World).Late > (bFew ? .08f : .2f);
@@ -499,10 +508,9 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
         if (Lamp) Lamp->SetVisibility(false); else Card->SetVisibility(false);
         Each.Shop = INDEX_NONE;
     }
-    // The bulbs and tubes of the fronts by night; by day one just sees that they are on.
     if (FMath::Abs(Dark - Shown) < .01f) return;
+    Light();
     Shown = Dark;
-    if (Street.IsValidIndex(FPalmModel::Lamp) && Street[FPalmModel::Lamp]) Street[FPalmModel::Lamp]->SetVectorParameterValue(TEXT("Glow"), FLinearColor::White * FMath::Lerp(.35f, 3.2f, Dark) * Glow);
 }
 
 bool UPalmShopFronts::Raise()

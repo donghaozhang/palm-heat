@@ -63,7 +63,7 @@ void Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, fl
     }
 }
 
-constexpr float MeasureDown = 1.3f;             // cm over its lowest: so far a ball still bears weight
+constexpr float MeasureDown = .8f;             // cm over its lowest: so far a ball still bears weight
 constexpr float MeasureFalls = 40.f;            // cm/s up or down: faster, and it does not yet, or no more
 constexpr float MeasureLands = 130.f, MeasureSkims = 220.f;       // cm/s over the ground
 constexpr float MeasureLeast = .07f;            // seconds: shorter is no step

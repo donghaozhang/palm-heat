@@ -38,7 +38,7 @@ private:
     struct FWheel
     {
         TWeakObjectPtr<UStaticMeshComponent> Old;       // the one the model came with
-        TWeakObjectPtr<UMaterialInterface> Skin;        // and what it wore: a burnt car keeps its own
+        TWeakObjectPtr<UMaterialInterface> Skin;        // and what it wore: once it wears something else, the car is looked at anew
         FVector Hub = FVector::ZeroVector, Floor = FVector::ZeroVector, Up = FVector::UpVector;     // under a car nothing has moved yet: where it stood when the road was looked for
         bool bFloor = false;
         float Heat = 0.f, Angle = 0.f;                  // of the brake; how far it has turned, degrees

@@ -154,6 +154,7 @@ private:
     void UpdateBoardWalk(float Dt);
     void EndBoardWalk(const TCHAR* Why);
     bool BoardWalkKey(float Value, double& Held, double& UpSince);
+    int32 LostLevel = 0;            // so many stars he had when they lost sight of him
     bool bSearching = false, bFirstPerson = false, bAiming = false, bSprinting = false, bWalking = false;
     bool bHolsterKeyDown = false;
     bool bHolstered = true, bFiring = false, bWheel = false, bSwimming = false, bChute = false;

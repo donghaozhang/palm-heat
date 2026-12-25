@@ -6,6 +6,7 @@
 #include "PalmPoliceFire.h"
 #include "PalmPoliceNear.h"
 #include "PalmRoster.h"
+#include "PalmRun2B.h"
 #include "PalmVehicle.h"
 
 #include "Components/BoxComponent.h"
@@ -26,6 +27,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarSquad(TEXT("palm.Squad"), 1, TEXT("0: every officer runs straight at him on his own (as before)"));
 TAutoConsoleVariable<int32> CVarSquadSteps(TEXT("palm.Squad.Steps"), 1, TEXT("0: an officer who finds no better place stands in the open like a post (as before). 1: every few seconds he goes some steps aside, the gun on him, and nearer if he is far off"));
+TAutoConsoleVariable<int32> CVarSquadRuns(TEXT("palm.Squad.Runs"), 1, TEXT("0: the police run at the old share of the pace plan's sprint, 2.4 m/s, slower than they jog while they search (as before). 1: at that share of the sprint he really has, 4.5 m/s"));
 TAutoConsoleVariable<int32> CVarSquadAside(TEXT("palm.Squad.Aside"), 1, TEXT("0: police on foot run in the middle of the road before their own cars, which crawl along behind them (as before). 1: they make room"));
 #if ENABLE_DRAW_DEBUG
 TAutoConsoleVariable<int32> CVarSquadDraw(TEXT("palm.Squad.Draw"), 0, TEXT("1: draws the place of each of the police, what he does and who may shoot"));
@@ -49,14 +51,21 @@ constexpr float Sides[MostSides][MostSides] = {
 FVector Turned(const FVector& Way, double Degrees) { return Way.RotateAngleAxis(Degrees, FVector::UpVector); }
 double SideOf(const FVector& From, const FVector& Way, const FVector& P) { return FMath::FindDeltaAngleDegrees(Way.Rotation().Yaw, (P - From).Rotation().Yaw); }
 // How fast he runs, and how fast he goes with the gun up, his eyes on the player and not on the way: always slower than he runs, whatever pace is chosen for everybody.
-float RunOf(const APalmPed& P) { return (P.GetRole() == EPalmRole::Swat ? 500.f : 450.f) * UPalmMotionLibrary::ActivePlan().SprintSpeed / 690.f; }
+// The plan's sprint has been slowed down since these numbers were chosen, and his own was made fast again, theirs was not: whoever ran from them only had to jog.
+float PlanOf(const APalmPed& P) { return (P.GetRole() == EPalmRole::Swat ? 500.f : 450.f) * UPalmMotionLibrary::ActivePlan().SprintSpeed / 690.f; }
+float RunOf(const APalmPed& P)
+{
+    if (CVarSquadRuns.GetValueOnGameThread() == 0) return PlanOf(P);
+    const float Plan = UPalmMotionLibrary::ActivePlan().SprintSpeed;
+    return FMath::Min(490.f, PlanOf(P) * FMath::Max(1.f, PalmRun2B::SprintSpeed(Plan) / FMath::Max(Plan, 1.f)) * (.93f + .035f * float(P.GetRosterIndex() % 5)));       // not all of them in step
+}
 float StalkOf(const APalmPed& P, const FVector& Where, const FVector& Him)
 {
     const FVector Here = P.GetActorLocation();
     const double Turn = (Where - Here).GetSafeNormal2D() | (Him - Here).GetSafeNormal2D();
-    return RunOf(P) * (Turn > .5 ? .8f : Turn < -.5 ? .5f : .65f);
+    return PlanOf(P) * (Turn > .5 ? .8f : Turn < -.5 ? .5f : .65f);
 }
-float StepOf(const APalmPed& P) { return FMath::Min(230.f, .8f * RunOf(P)); }      // a few careful steps
+float StepOf(const APalmPed& P) { return FMath::Min(230.f, .8f * PlanOf(P)); }      // a few careful steps
 double FeetOf(const APalmPed& P) { return P.GetActorLocation().Z - P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); }
 
 #if !UE_BUILD_SHIPPING
@@ -489,6 +498,8 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         return true;
     };
 
+    // He runs away from them: nobody comes after him step by step with the gun up.
+    const bool bFlees = CVarSquadRuns.GetValueOnGameThread() != 0 && bSawNow && Away > 1100. && (Hero.GetVelocity() | (Him - Here).GetSafeNormal2D()) > 300.;
     switch (M.Duty)
     {
     case EPalmDuty::None:
@@ -497,7 +508,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         if (Away < Far && (bSawNow || Now - SeenAt < 1.) && Now > JoinedAt + .5) Ask(M, Now);          // once it is known how many they are
         if (M.Duty == EPalmDuty::None) Set(M, EPalmDuty::Run, Now);
         if (bSawNow && Away < Nearest) { Halt(M); Tell(M, Hero, FPalmPoliceOrder::Aim); }
-        else if (bSawNow && Away < Far) { Go(M, Him, 115.f, StalkOf(P, Him, Him), Now); Tell(M, Hero, FPalmPoliceOrder::Walk); }
+        else if (bSawNow && Away < Far && !bFlees) { Go(M, Him, 115.f, StalkOf(P, Him, Him), Now); Tell(M, Hero, FPalmPoliceOrder::Walk); }
         else { Go(M, Him, 115.f, Runs, Now); Tell(M, Hero, FPalmPoliceOrder::Run); }
         return;
 
@@ -520,7 +531,7 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         }
         if (Blocked()) break;
         if (FVector::DistSquared2D(Him, M.HimAt) > FMath::Square(800.) && Now - M.Since > 1.) { M.AskAt = 0.; Ask(M, Now); }
-        const bool bRuns = (!bSawNow && Now - SeenAt > 1.5) || Away > Far || FVector::DistSquared2D(Here, To) > FMath::Square(1600.);      // he gets away from them
+        const bool bRuns = bFlees || (!bSawNow && Now - SeenAt > 1.5) || Away > Far || FVector::DistSquared2D(Here, To) > FMath::Square(1600.);      // he gets away from them
         Go(M, To, 34.f, bRuns ? Runs : StalkOf(P, To, Him), Now);
         Tell(M, Hero, bRuns ? FPalmPoliceOrder::Run : FPalmPoliceOrder::Walk);
         return;

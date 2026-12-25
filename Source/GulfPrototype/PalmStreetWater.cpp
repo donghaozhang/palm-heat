@@ -151,6 +151,7 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
 
     const float Wx = X + 85.f * Noise(X / 230.f, Y / 230.f, 5) + 26.f * Noise(X / 70.f, Y / 70.f, 6), Wy = Y + 85.f * Noise(X / 230.f, Y / 230.f, 7) + 26.f * Noise(X / 70.f, Y / 70.f, 8);
     const float Big = Layers(X / 1100.f, Y / 1100.f, 11, 2), Mid = Layers(Wx / 330.f, Wy / 330.f, 23, 3), Fine = Layers(X / 60.f, Y / 60.f, 37, 2);
+    const float Shore = Layers(X / 30.f, Y / 30.f, 107, 3);     // as ragged as a picture of this size can show: with a smooth shore a pool in a track was a ribbon
     float Track = 0.f, Rut = 0.f;
     for (const FRun& L : Site.Lanes)
     {
@@ -161,17 +162,17 @@ float Road(const FSite& Site, float X, float Y, int32 Owner)
         Track = FMath::Max(Track, Here);
         // Here and there the wheels have pressed the track in, and a long narrow pool stands there. Each side has its own.
         if (Here < .02f) continue;
-        const float Pressed = Layers(Long / 700.f, L.From.X * .013f + L.From.Y * .007f + (Wide > 0.f ? 3.7f : 0.f), 71, 2) - .26f * FMath::Square(Off / 34.f) + .34f * Mid + .10f * Fine;
+        const float Pressed = Layers(Long / 700.f, L.From.X * .013f + L.From.Y * .007f + (Wide > 0.f ? 3.7f : 0.f), 71, 2) - .26f * FMath::Square(Off / 34.f) + .34f * Mid + .16f * Fine + .28f * Shore;
         Rut = FMath::Max(Rut, .46f * Between(.30f, .55f, Pressed) * FMath::Min(Here * 8.f, 1.f));
     }
     if (Track > .01f) Track *= Between(-.45f, .35f, Layers(X / 640.f, Y / 640.f, 83, 2));
 
     const float Film = (.112f + .055f * Big + .060f * Mid + .022f * Fine) * (1.f - .30f * Crown * FMath::Sqrt(Crown)) * (1.f - .55f * Track);
-    const float Low = .46f * Between(.23f, .56f, Layers(Wx / 470.f, Wy / 470.f, 53, 3) + .05f * Fine - .13f * Crown - .10f * Track);
+    const float Low = .46f * Between(.23f, .56f, Layers(Wx / 470.f, Wy / 470.f, 53, 3) + .07f * Fine + .12f * Shore - .13f * Crown - .10f * Track);
     float Drain = 0.f;
     if (Kerb < 260.f)
     {
-        const float Swell = Layers(X / 980.f, Y / 980.f, 67, 2), Reach = FMath::Max(16.f + 150.f * Between(-.35f, .55f, Swell) + 40.f * Mid + 13.f * Fine, 10.f);
+        const float Swell = Layers(X / 980.f, Y / 980.f, 67, 2), Reach = FMath::Max(16.f + 150.f * Between(-.35f, .55f, Swell) + 40.f * Mid + 13.f * Fine + 34.f * Shore, 10.f);
         Drain = (.04f + .44f * Between(-.28f, .25f, Swell)) * Between(0.f, 1.f, FMath::Max(1.f - Kerb / Reach, 0.f) * 1.35f);
     }
     return FMath::Clamp(FMath::Max(Film, .02f) + FMath::Max3(Low, Drain, Rut), 0.f, .5f) * Ends;
@@ -193,9 +194,9 @@ float Walk(const FSite& Site, float X, float Y, int32 Owner)
     }
     if (First == MAX_int32 || (Owner != INDEX_NONE && First != Owner)) return 0.f;
     const float Wx = X + 60.f * Noise(X / 190.f, Y / 190.f, 15) + 20.f * Noise(X / 60.f, Y / 60.f, 16), Wy = Y + 60.f * Noise(X / 190.f, Y / 190.f, 17) + 20.f * Noise(X / 60.f, Y / 60.f, 18);
-    const float Fine = Layers(X / 50.f, Y / 50.f, 39, 2);
+    const float Fine = Layers(X / 50.f, Y / 50.f, 39, 2), Shore = Layers(X / 30.f, Y / 30.f, 109, 3);
     const float Film = .075f + .035f * Noise(X / 900.f, Y / 900.f, 13) + .050f * Layers(Wx / 270.f, Wy / 270.f, 27, 3) + .020f * Fine;
-    const float Low = .42f * Between(.31f, .64f, Layers(Wx / 390.f, Wy / 390.f, 59, 3) + .05f * Fine);
+    const float Low = .42f * Between(.31f, .64f, Layers(Wx / 390.f, Wy / 390.f, 59, 3) + .07f * Fine + .12f * Shore);
     return FMath::Clamp(FMath::Max(Film, .015f) + Low, 0.f, .5f) * Between(0.f, 70.f, Room);
 }
 

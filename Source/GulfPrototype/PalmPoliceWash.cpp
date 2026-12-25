@@ -23,7 +23,10 @@ TAutoConsoleVariable<float> CVarPoliceThrow(TEXT("palm.Police.Throw"), 1.f, TEXT
 // One lamp of these shines at a time where there were three, and a car more has them for that.
 constexpr int32 ThrowMost = 3;
 constexpr double ThrowFull = 6000., ThrowFrom = 8500.;
-constexpr float ThrowLux = 8.f, ThrowReach = 2600.f, ThrowFalls = 6.f;      // six at five metres, four at eight, two at twelve, less than one at fifteen, so that a wall is deep in colour by the car and its own colour at the far end; a street lamp gives one or two below it
+// Five at five metres, three and a half at eight, a little over one at twelve and next to nothing at fifteen, so that a wall is deep in colour by the car and its own colour at the far end; a street lamp gives one
+// or two below it. With a quarter more of it the whole street was blue and then red, down to the spray of the wheels.
+constexpr float ThrowLux = 7.f, ThrowReach = 2600.f, ThrowFalls = 7.f;
+constexpr float ThrowTurn[3] = { 1.f, .8f, .65f };          // the nearest, the next and the third: when they stand round him, each of them adds to the others
 const FLinearColor ThrowTints[2] = { FLinearColor(1.f, .03f, .015f), FLinearColor(.05f, .24f, 1.f) };
 constexpr float ThrowShares[2] = { 1.f, 1.15f };            // the eye takes so deep a blue for darker
 
@@ -145,7 +148,7 @@ float FPalmPoliceWash::Night(const UWorld* World)
 float FPalmPoliceWash::Beat(double Turns, int32 Side)
 {
     const double Phase = 2. * FMath::Frac(Turns - .5 * Side);
-    return Phase <= 0. || Phase >= 1. ? 0.f : float(FMath::Pow(FMath::Sin(UE_DOUBLE_PI * Phase), .45) * (1. - .45 * FMath::Exp(-FMath::Square((Phase - .5) / .09))));
+    return Phase <= 0. || Phase >= 1. ? 0.f : float(FMath::Pow(FMath::Sin(UE_DOUBLE_PI * Phase), .65) * (1. - .45 * FMath::Exp(-FMath::Square((Phase - .5) / .09))));       // so that between the two colours one sees the street's own
 }
 
 void FPalmPoliceWash::Dress(UPointLightComponent& Lamp, int32 Side, bool bThrows, float RadiusWas, const FLinearColor& TintWas)
@@ -184,8 +187,9 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
         if (((V.GetActorLocation() - Seen[I].At) | Seen[I].Ahead) > 0.) Mirrors = FMath::Min(Mirrors, Away < 1500. && Seen[I].At.Z - GroundZ < 120. ? .04f : Away < 800. ? .12f : .05f);
     }
     const bool bCut = FMath::Abs(W.Away - AwayWas) > 400.;         // from another place all at once: nobody sees what changes in this frame
-    const bool bNear = bShines && Dusk > 0.f && WashNearer(W) < (PalmCity::Now(World).Late > .2f ? 2 : ThrowMost);
-    W.Share = FMath::FInterpConstantTo(W.Share, bNear ? float(1. - FMath::SmoothStep(ThrowFull, ThrowFrom, W.Away)) : 0.f, World ? World->GetDeltaSeconds() : 0.f, 3.f);
+    const int32 Turn = WashNearer(W);
+    const bool bNear = bShines && Dusk > 0.f && Turn < (PalmCity::Now(World).Late > .2f ? 2 : ThrowMost);
+    W.Share = FMath::FInterpConstantTo(W.Share, bNear ? float(1. - FMath::SmoothStep(ThrowFull, ThrowFrom, W.Away)) * ThrowTurn[Turn] : 0.f, World ? World->GetDeltaSeconds() : 0.f, 3.f);
     const bool bOn = W.Share > .01f;
     const FVector Along = (Lens[1] - Lens[0]).GetSafeNormal();
     for (int32 K = 0; K < 2; ++K)

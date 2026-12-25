@@ -34,6 +34,8 @@ public:
     bool IsSettled() const;
     /** Where the rain runs off their roofs and awnings. */
     const TArray<PalmFrontShapes::FEdge>& Edges() const { return Rims; }
+    /** The paint for a slot of a shape that is made of the same sheet, or with FPalmModel::Slots that of the cards that shine at night; null while there is none. It follows the hour. */
+    UMaterialInterface* Skin(int32 Slot) const;
 
 private:
     enum class EStage : uint8 { Waits, Dyes, Looks, Asks, Shapes, Builds, Stands, Nothing };

@@ -71,7 +71,7 @@ private:
     float Reach() const;                // how far the fine parts are drawn now
     void Light();
     UMaterialInstanceDynamic* Paint();
-    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge);
+    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge, bool bHouse = false);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Skin;

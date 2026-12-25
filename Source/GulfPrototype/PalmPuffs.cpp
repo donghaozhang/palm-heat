@@ -113,8 +113,8 @@ void UPalmPuffs::Blast(const FVector& At, float Size)
         P.Aspect = Rng.FRandRange(.72f, 1.05f);
         P.Life = Rng.FRandRange(2.6f, 6.4f);
         P.Opacity = Rng.FRandRange(.62f, .95f);
-        P.Dark = Rng.FRandRange(.55f, .85f);
-        P.DarkTo = Rng.FRandRange(.16f, .42f);
+        P.Dark = Rng.FRandRange(.62f, .92f);
+        P.DarkTo = Rng.FRandRange(.24f, .5f);
         P.Shade = .42f;
         P.Rise = Rng.FRandRange(.32f, .85f) * FMath::Min(Size, 420.f);
         P.Drag = Rng.FRandRange(3.4f, 5.f);
@@ -222,7 +222,9 @@ void UPalmPuffs::Tick(float Dt)
             const FVector Side = (F.At - H->Sum / H->Count) / FMath::Max(H->Spread, 20.);
             Dark -= F.Shade * float(FMath::Clamp(FVector::DotProduct(Side, ToSun), -1.1, 1.1));
         }
-        const float Data[] = { F.Opacity * PuffStep(F.Time / FMath::Min(.14f, .2f * F.Life)) * PuffStep((1.f - Age) / .7f), Age, F.Seed, FMath::Clamp(Dark, -.75f, 1.08f) };
+        // A flake that is wider than it is far away thins out, or a cloud that one stands in would black out the picture.
+        const float Clear = PuffStep(float((FMath::Sqrt(F.Away) / (100. * Wide) - .25) / .65));
+        const float Data[] = { F.Opacity * Clear * PuffStep(F.Time / FMath::Min(.14f, .2f * F.Life)) * PuffStep((1.f - Age) / .7f), Age, F.Seed, FMath::Clamp(Dark, -.75f, 1.08f) };
         Part->SetCustomData(I, MakeArrayView(Data), false);
     }
     for (int32 I = Live; I < Touched; ++I)

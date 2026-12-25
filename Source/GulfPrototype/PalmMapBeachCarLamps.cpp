@@ -1,5 +1,6 @@
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
+#include "PalmCarCloseUp.h"
 #include "PalmLampPlaces.h"
 #include "PalmController.h"
 #include "PalmMap.h"
@@ -584,6 +585,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const float GrowFrom = FMath::Max(LampNum(TEXT("CardGrowFrom"), 2500.f), 1.f), GrowMax = FMath::Max(LampNum(TEXT("CardGrowMax"), 3.f), 1.f);
     const float CardFar = LampNum(TEXT("CardFar"), 40000.f);
     const bool bLenses = FPalmLampPlaces::On();
+    const UPalmCarCloseUp* const CloseUp = World->GetSubsystem<UPalmCarCloseUp>();
     int32 Beams = 0;
     for (FCar& Car : Cars)
     {
@@ -600,6 +602,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
         }
         if (!Car.bLit) continue;
         const FVector Ahead = Car.Vehicle->GetActorForwardVector();
+        const float Outside = CloseUp ? CloseUp->Outside(*Car.Vehicle, Cam) : 1.f;          // from close by the lamps shine from within, and a white ball before them would hide that
         if (Car.bInLens != (bLenses && Car.bMeasured))
         {
             Car.bInLens = !Car.bInLens;
@@ -609,7 +612,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
         {
             UStaticMeshComponent* Card = Car.Card[K].Get();
             if (!Card) continue;
-            const float Value = K < 2 ? HeadCard : TailCard;
+            const float Value = (K < 2 ? HeadCard : TailCard) * Outside;
             const FVector At = Car.bInLens && Card->GetAttachParent() ? Card->GetAttachParent()->GetComponentTransform().TransformPosition(Car.AtLens[K]) : Card->GetComponentLocation();
             const FVector To = Cam - At;
             const float Away = float(To.Size());

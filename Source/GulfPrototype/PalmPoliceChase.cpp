@@ -788,6 +788,7 @@ float FPalmPoliceNear::ChaseDrive(APalmVehicle& V)
     V.Steering = 0.f;
     V.bBrake = false;
     if (V.Walker.IsValid()) return 0.f;         // he is on his way to its door
+    if (FPalmPoliceCrew::Waits(V)) return 0.f;  // its officers are out, or run back to it
     const uint64 Began = FPlatformTime::Cycles64();
     FPalmChase::FUnit& U = C.Plan.Units[I];
     const FVector Fwd = V.GetActorForwardVector().GetSafeNormal2D();

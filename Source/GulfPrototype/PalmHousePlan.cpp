@@ -50,16 +50,13 @@ struct FDresser
         for (const FOrder::FKeep& K : Order.Keeps) if (K.Wall == Wall && R0 < K.R1 && R1 > K.R0 && Low < K.Up) return true;
         return false;
     }
-    bool InTower(int32 Wall, double R0, double R1) const
+    bool InTower(int32 Wall, double R) const
     {
-        for (const double R : {R0, (R0 + R1) * .5, R1})
-        {
-            const FVector D = Shape.Walls[Wall].Spot.At(R, 0., 20.) - Tower.On.Foot;
-            const double X = D.X * Tower.On.Right.X + D.Y * Tower.On.Right.Y, Y = D.X * Tower.On.Out.X + D.Y * Tower.On.Out.Y;
-            if (Tower.bRound ? X * X + Y * Y < Tower.Half * Tower.Half : FMath::Max(FMath::Abs(X), FMath::Abs(Y)) < Tower.Half) return true;
-        }
-        return false;
+        const FVector D = Shape.Walls[Wall].Spot.At(R, 0., 20.) - Tower.On.Foot;
+        const double X = D.X * Tower.On.Right.X + D.Y * Tower.On.Right.Y, Y = D.X * Tower.On.Out.X + D.Y * Tower.On.Out.Y;
+        return Tower.bRound ? X * X + Y * Y < Tower.Half * Tower.Half : FMath::Max(FMath::Abs(X), FMath::Abs(Y)) < Tower.Half;
     }
+    bool InTower(int32 Wall, double R0, double R1) const { return InTower(Wall, R0) || InTower(Wall, (R0 + R1) * .5) || InTower(Wall, R1); }
     bool Kept(int32 Wall, double R0, double R1, double Low) const { return Held(Wall, R0, R1, Low) || InTower(Wall, R0, R1); }
     // What is left of a piece of wall at that height.
     TArray<FVector2D> Open(int32 Wall, const FVector2D& Part, double U) const
@@ -386,7 +383,7 @@ struct FDresser
             for (int32 I = 0; I < Is.Panes.Num(); ++I)
             {
                 const FWall::FPane& P = Is.Panes[I];
-                if ((P.U < 380. && !Order.bGround) || Held(W, P.R - 60., P.R + 60., P.U) || (P.U > 380. && InTower(W, P.R - 10., P.R + 10.))) continue;
+                if ((P.U < 380. && !Order.bGround) || Held(W, P.R - 60., P.R + 60., P.U) || (P.U > 380. && InTower(W, P.R - P.Wide * .5 + 8.) && InTower(W, P.R + P.Wide * .5 - 8.))) continue;
                 Pane(P);
                 if (P.Kind > 1)
                 {

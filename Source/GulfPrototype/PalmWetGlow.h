@@ -59,9 +59,14 @@ private:
     bool WantsReal() const;
     void Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet);       // the sheet of the better kind
     void TakeCars(UWorld& World, const FVector& Camera, const FVector& Ahead);
+    void TakeCars(UWorld& World, int32 Eye);
     void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead);
+    void TakeLamps(UWorld& World, int32 Eye);
     void TakeSigns(const UWorld& World, const FVector& Camera, const FVector& Ahead);
     void CheckOne(UWorld& World, const FVector& Camera, const AActor* His);
+    void CheckOne(UWorld& World, const AActor* His);
+    void Look(int32 Eye);
+    int32 EyeOf(int32 I) const { return EyesNow > 1 ? I & 1 : 0; }
     void CheckCar(UWorld& World, const FVector& Camera, FStreak& S);
     static FVector Mirror(const FStreak& S, const FVector& Camera, double& Away);
 
@@ -76,7 +81,11 @@ private:
     TArray<FNear> Found;            // of the round through the street's lamps that goes on
     TSet<TWeakObjectPtr<ULocalLightComponent>> Useless;     // no street under them: lit rooms, the tops of towers
     int32 LampAt = 0, CheckAt = 0, CarAt = 0;
-    float Time = 0.f, SlopeShown = -1.f;
-    double Zoom = 1., Within = -1.;     // how much nearer the lens brings things than one of 50 degrees; how far aside of its middle the picture ends, as a cosine
+    float Time = 0.f;
+    // A streak lies on the way to one eye. While a film camera has half of the window every second streak is for that one.
+    FVector EyeAt[2] = {FVector::ZeroVector, FVector::ZeroVector}, EyeAhead[2] = {FVector::ForwardVector, FVector::ForwardVector};
+    double EyeHalf[2] = {.4363, .4363};
+    int32 EyesNow = 1, LampEye = 0;
+    double Zoom = 1., Within = -1.;     // of the eye whose turn it is: how much nearer the lens brings things than one of 50 degrees; how far aside of its middle the picture ends, as a cosine
     bool bPrepared = false, bShown = false, bSaid = false, bSaidSigns = false, bSpare = false, bLong = false, bReal = false;
 };

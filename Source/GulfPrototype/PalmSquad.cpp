@@ -8,6 +8,7 @@
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/AssetManager.h"
@@ -173,17 +174,72 @@ void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
     if (Duty != EPalmDuty::Search && Duty != EPalmDuty::Flee) FPalmBelief::Note(*GetWorld(), Duties[int32(Duty)], P.GetRosterIndex());
 }
 
+bool UPalmSquad::MakesRoom() { return CVarSquadAside.GetValueOnGameThread() != 0; }
+
+// While they search, a car of the traffic stops for whoever walks about before it, and behind that one the whole street. After a moment he steps out of its lane and lets it go.
+bool UPalmSquad::LetsBy(FMan& M, FVector& There, double Now)
+{
+    APalmPed& P = *M.Ped;
+    if (M.Duty != EPalmDuty::Search || M.bKneels) return false;
+    const FVector Here = P.GetActorLocation();
+    double Ahead = 0., Side = 0.;
+    FVector Its, Right;
+    const auto Measure = [&](const APalmVehicle& V)
+    {
+        const UBoxComponent* const Box = Cast<UBoxComponent>(V.GetRootComponent());
+        const FVector To = Here - V.GetActorLocation(), Fwd = V.GetActorForwardVector().GetSafeNormal2D();
+        Its = Box ? Box->GetUnscaledBoxExtent() : V.GetHullExtentOld();
+        Right = FVector(-Fwd.Y, Fwd.X, 0.);
+        Ahead = (To | Fwd) - Its.X;
+        Side = To | Right;
+    };
+    if (const APalmVehicle* const Car = Cast<APalmVehicle>(M.Lets.Get()); Car && Now < M.LetsUntil)
+    {
+        Measure(*Car);
+        There = M.LetsFrom;
+        if (Ahead > -2. * Its.X - 80. && Ahead < 600.) return true;
+    }
+    if (M.Lets.IsValid()) { M.Lets = nullptr; M.WaitsAt = Now; }
+    const APalmVehicle* Waits = nullptr;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        if (!Car || FVector::DistSquared2D(Car->GetActorLocation(), Here) > FMath::Square(750.) || !Car->IsInTraffic() || FMath::Abs(Car->GetSpeedKmh()) > 2.f) continue;
+        Measure(*Car);
+        if (Ahead > -30. && Ahead < 380. && FMath::Abs(Side) < Its.Y + 40.) { Waits = Car; break; }
+    }
+    if (!Waits) { M.WaitsAt = Now; return false; }
+    if (Now - M.WaitsAt < 1.2) return false;
+    M.WaitsAt = Now + 2.;               // not again before then if there is no room for him
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmSquadLetsBy), false, &P);
+    for (const double Hand : { Side < 0. ? -1. : 1., Side < 0. ? 1. : -1. })
+    {
+        FHitResult Hit;
+        There = Here + Right * (Hand * (Its.Y + 95.) - Side);
+        if (GetWorld()->SweepSingleByChannel(Hit, Here, There, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(30.f, 60.f), Query)) continue;
+        M.Lets = const_cast<APalmVehicle*>(Waits);
+        M.LetsFrom = There;
+        M.LetsUntil = Now + 5.;
+        UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD man=%d lets by car=%s at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), *Waits->GetName(), Here.X, Here.Y, There.X, There.Y, Now);
+        return true;
+    }
+    return false;
+}
+
 // The road is for the car that comes after him: he runs on beside its way until it is past.
 bool UPalmSquad::Aside(FMan& M, const FVector& Goal)
 {
     APalmPed& P = *M.Ped;
+    const double Now = GetWorld()->GetTimeSeconds();
     FVector There;
-    if (CVarSquadAside.GetValueOnGameThread() == 0 || !FPalmPoliceNear::ComesUpon(P, Goal, There)) return false;
+    if (!MakesRoom()) return false;
+    const bool bOwn = FPalmPoliceNear::ComesUpon(P, Goal, There);
+    if (!bOwn && !LetsBy(M, There, Now)) return false;
     P.Phase = 0.f;
     P.Goal = There;
     P.StopsAt = 20.f;
-    P.GetCharacterMovement()->MaxWalkSpeed = RunOf(P);
-    const double Now = GetWorld()->GetTimeSeconds();
+    P.GetCharacterMovement()->MaxWalkSpeed = bOwn ? RunOf(P) : 190.f;
+    if (!bOwn) return true;
     if (Now > M.AsideAt + 3.) UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD man=%d makes room at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), P.GetActorLocation().X, P.GetActorLocation().Y, There.X, There.Y, Now);
     M.AsideAt = Now;
     return true;

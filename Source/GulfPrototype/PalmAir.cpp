@@ -26,9 +26,9 @@ struct FAirHour { float Hour, Veil, Fall, Near, Most, Mist, Red, Green, Blue, Su
 constexpr FAirHour Hours[] = {
     {0.f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f},
     {4.4f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f},
-    {5.2f, .46f, .5f, 3500.f, .66f, .9f, .75f, .8f, .85f, 1.f},
-    {5.7f, .46f, .6f, 3500.f, .62f, 1.2f, .56f, .68f, .76f, 2.4f},
-    {6.4f, .46f, .6f, 3500.f, .6f, 1.1f, .46f, .5f, .58f, 2.8f},
+    {5.2f, .36f, .5f, 3500.f, .8f, .9f, 1.1f, 1.05f, .95f, 1.f},
+    {5.7f, .32f, .6f, 3500.f, .88f, 1.25f, .5f, .72f, .9f, 3.f},
+    {6.4f, .3f, .6f, 3500.f, .88f, 1.05f, .46f, .54f, .68f, 3.6f},
     {7.8f, .38f, .55f, 6500.f, .56f, .1f, .88f, .88f, .9f, 1.5f},
     {9.2f, .36f, .55f, 7000.f, .54f, 0.f, 1.1f, 1.05f, 1.f, 1.f},
     {14.6f, .36f, .55f, 7000.f, .54f, 0.f, 1.1f, 1.05f, 1.f, 1.f},
@@ -44,8 +44,8 @@ constexpr FAirHour Hours[] = {
 constexpr FAirHour Pouring = {0.f, .78f, .12f, 4300.f, .95f, 0.f, .45f, .48f, .5f, 1.f}, PouringLate = {0.f, .78f, .12f, 4300.f, .95f, 0.f, 1.5f, 1.08f, 1.15f, 1.f};
 
 constexpr double Yard = 40000.;                         // where Veil is measured
-constexpr float MistFall = 3.2f, MistDeep = 300.f;      // the mist halves with every three metres, and is thickest as far below the street, on the beach
-constexpr float MistThick = .12f;                       // there, in the fog's own unit
+constexpr float MistFall = 5.f, MistDeep = 300.f;       // the mist halves with every two metres, and is thickest three metres below the street, on the beach: roofs and crowns stand out of it
+constexpr float MistThick = .26f;                       // there, in the fog's own unit
 
 FAirHour AirAt(float Hour)
 {
@@ -71,17 +71,24 @@ FAutoConsoleCommandWithWorldAndArgs CmdAirStatus(TEXT("palm.Air.Status"), TEXT("
 
 bool UPalmAir::FNumbers::Is(const FNumbers& Other, float Off) const
 {
-    const float Mine[] = {Fog.R, Fog.G, Fog.B, Sun.R, Sun.G, Sun.B, Low, LowFall, High, HighFall, HighUp, Most, Near};
-    const float Its[] = {Other.Fog.R, Other.Fog.G, Other.Fog.B, Other.Sun.R, Other.Sun.G, Other.Sun.B, Other.Low, Other.LowFall, Other.High, Other.HighFall, Other.HighUp, Other.Most, Other.Near};
+    const float Mine[] = {Fog.R, Fog.G, Fog.B, Sun.R, Sun.G, Sun.B, Low, LowFall, High, HighFall, HighUp, Most, Near, Ring, Begins};
+    const float Its[] = {Other.Fog.R, Other.Fog.G, Other.Fog.B, Other.Sun.R, Other.Sun.G, Other.Sun.B, Other.Low, Other.LowFall, Other.High, Other.HighFall, Other.HighUp, Other.Most, Other.Near, Other.Ring, Other.Begins};
     for (int32 I = 0; I < UE_ARRAY_COUNT(Mine); ++I)
         if (FMath::Abs(Mine[I] - Its[I]) > Off * FMath::Max(FMath::Abs(Mine[I]), FMath::Abs(Its[I]))) return false;
     return true;
 }
 
+void UPalmAir::FNumbers::Mend(const FNumbers& Shown, const FNumbers& Look)
+{
+    for (float FNumbers::* const Part : {&FNumbers::LowFall, &FNumbers::HighUp, &FNumbers::Ring, &FNumbers::Begins})
+        if (this->*Part == Shown.*Part) this->*Part = Look.*Part;
+}
+
 UPalmAir::FNumbers UPalmAir::Read(const UExponentialHeightFogComponent& Fog)
 {
     return {Fog.FogInscatteringLuminance, Fog.DirectionalInscatteringLuminance, Fog.FogDensity, Fog.FogHeightFalloff,
-        Fog.SecondFogData.FogDensity, Fog.SecondFogData.FogHeightFalloff, Fog.SecondFogData.FogHeightOffset, Fog.FogMaxOpacity, Fog.StartDistance};
+        Fog.SecondFogData.FogDensity, Fog.SecondFogData.FogHeightFalloff, Fog.SecondFogData.FogHeightOffset, Fog.FogMaxOpacity, Fog.StartDistance,
+        Fog.DirectionalInscatteringExponent, Fog.DirectionalInscatteringStartDistance};
 }
 
 // All at once: every setter of the engine's would have the fog made anew.
@@ -96,6 +103,8 @@ void UPalmAir::Write(UExponentialHeightFogComponent& Fog, const FNumbers& Number
     Fog.SecondFogData.FogHeightOffset = Numbers.HighUp;
     Fog.FogMaxOpacity = Numbers.Most;
     Fog.StartDistance = Numbers.Near;
+    Fog.DirectionalInscatteringExponent = Numbers.Ring;
+    Fog.DirectionalInscatteringStartDistance = Numbers.Begins;
     Fog.MarkRenderStateDirty();
 }
 
@@ -147,6 +156,10 @@ UPalmAir::FNumbers UPalmAir::Want(const FNumbers& Look, double Stands) const
     const auto Tint = [](const FAirHour& Of) { return FLinearColor(Of.Red, Of.Green, Of.Blue); };
     Out.Fog = Look.Fog * FMath::Lerp(Tint(Air), FMath::Lerp(Tint(Pouring), Tint(PouringLate), City.Darkness), City.Cloud);
     Out.Sun = Look.Sun * Air.Sun;
+    // The map lets the sun into its fog from two hundred metres on and in a narrow ring. The mist of the morning is gold from the next palm on.
+    const float Gold = FMath::Clamp(Air.Mist * CVarAirMist.GetValueOnGameThread(), 0.f, 1.f) * (1.f - Rain);
+    Out.Ring = FMath::Lerp(Look.Ring, FMath::Min(Look.Ring, 9.f), Gold);
+    Out.Begins = FMath::Lerp(Look.Begins, FMath::Min(Look.Begins, Out.Near), Gold);
     return Out;
 }
 
@@ -170,9 +183,7 @@ void UPalmAir::Lay()
         const bool bFirst = Each.At < 0., bWritten = !bFirst && !Has.Is(Each.Shown, 0.f);
         if (bWritten)
         {
-            // The look has other numbers. These two it leaves alone, so what stands there is still from here.
-            if (Has.LowFall == Each.Shown.LowFall) Has.LowFall = Each.Look.LowFall;
-            if (Has.HighUp == Each.Shown.HighUp) Has.HighUp = Each.Look.HighUp;
+            Has.Mend(Each.Shown, Each.Look);        // the look has other numbers
             Each.Look = Has;
         }
         const FNumbers Goal = Want(Each.Look, Fog->GetComponentLocation().Z);
@@ -194,8 +205,7 @@ void UPalmAir::GiveBack(const TCHAR* Why)
             // Another look may have been laid on already. Then its numbers stay, and only what it did not write goes back.
             FNumbers Has = Read(*Fog);
             if (Has.Is(Each.Shown, 0.f)) Has = Each.Look;
-            if (Has.LowFall == Each.Shown.LowFall) Has.LowFall = Each.Look.LowFall;
-            if (Has.HighUp == Each.Shown.HighUp) Has.HighUp = Each.Look.HighUp;
+            Has.Mend(Each.Shown, Each.Look);
             Write(*Fog, Has);
         }
     Hazes.Reset();
@@ -237,7 +247,8 @@ FString UPalmAir::Status() const
     if (Hazes.Num() == 0) return FString::Printf(TEXT("on=0 hour=%.2f"), City.Hour);
     const FNumbers &Is = Hazes[0].Shown, &Was = Hazes[0].Look;
     const UExponentialHeightFogComponent* const Fog = Hazes[0].Fog.Get();
-    return FString::Printf(TEXT("hour=%.2f rain=%.2f damp=%.2f air=%.4f/%.2f mist=%.5f most=%.2f near_m=%.0f colour=%.2f,%.2f,%.2f look: %.4f/%.3f %.4f/%.3f most=%.2f near_m=%.0f stands=%.0f"),
+    return FString::Printf(TEXT("hour=%.2f rain=%.2f damp=%.2f air=%.4f/%.2f mist=%.5f most=%.2f near_m=%.0f colour=%.2f,%.2f,%.2f sun=%.2f,%.2f,%.2f ring=%.0f from_m=%.0f look: %.4f/%.3f %.4f/%.3f most=%.2f near_m=%.0f stands=%.0f"),
         City.Hour, City.Rain, Damp(GetWorld()), Is.High, Is.HighFall, Is.Low, Is.Most, Is.Near / 100.f, Is.Fog.R, Is.Fog.G, Is.Fog.B,
+        Is.Sun.R, Is.Sun.G, Is.Sun.B, Is.Ring, Is.Begins / 100.f,
         Was.Low, Was.LowFall, Was.High, Was.HighFall, Was.Most, Was.Near / 100.f, Fog ? Fog->GetComponentLocation().Z : 0.);
 }

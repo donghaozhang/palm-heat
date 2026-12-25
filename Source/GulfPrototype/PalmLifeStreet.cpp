@@ -280,14 +280,14 @@ bool UPalmLife::BeforeLens(const FVector& Him, uint32 Dice, FVector& Out, FVecto
 // A picture with nobody near by looks deserted, whatever stands about beyond its edges.
 bool UPalmLife::Front(const FVector& At, const FVector& Ahead, bool bCovered, double Now)
 {
-    const bool bAtOnce = bCut || bCovered;
-    if (CVarFront.GetValueOnGameThread() == 0 || CVarDoors.GetValueOnGameThread() == 0 || (!bCut && Now < NextFront) || (!bAtOnce && Now < StillSince + 2.5) || Eyes.Z > At.Z + 900. || (bRains && !Shares())) return false;
+    const bool bAtOnce = bCut || bNewLens || bCovered;
+    if (CVarFront.GetValueOnGameThread() == 0 || CVarDoors.GetValueOnGameThread() == 0 || (!bCut && !bNewLens && Now < NextFront) || (!bAtOnce && Now < StillSince + 2.5) || Eyes.Z > At.Z + 900. || (bRains && !Shares())) return false;
     NextFront = Now + 1.5;
     const double Far = FMath::Clamp(2300. / Wide(), 1600., 6000.);
     int32 Near = 0;
     for (const FMan& Man : Men)
         if (const APalmPed* const Ped = Man.Ped.Get(); Ped && !Ped->IsHidden() && InPicture(Ped->GetActorLocation()) && FVector::DistSquared2D(Ped->GetActorLocation(), Eyes) < Far * Far && !Hidden(Ped->GetActorLocation())) ++Near;
-    if (Near >= 5) return false;
+    if (Near >= 6) return false;        // those who are put into a new picture leave two places for these, see palm.Walk.Cue
     for (const FScene& Each : Scenes)
         if (InPicture(Each.At) && FVector::DistSquared2D(Each.At, Eyes) < Far * Far && !Hidden(Each.At + FVector(0., 0., Waist))) return false;       // there is one
     // The last one that was made for a picture, and after a cut any other: they are wanted here. Not those round the corner, for the next cut may go back there.
@@ -484,7 +484,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
         const FVector Flat(P.X, P.Y, 0.), Lens(Eyes.X, Eyes.Y, 0.), His(At.X, At.Y, 0.);
         return FVector::DistSquared(Flat, His) > FMath::Square(380.) && (!InPicture(At) || FMath::PointDistToSegment(Flat, Lens, His) > 200.) && FMath::PointDistToSegment(Flat, His, His + Goes * 1000.) > 170.;
     };
-    for (int32 Try = 0; Try < (bFront ? bCut ? 36 : 12 : bForce ? Kind == EScene::Wall ? 60 : 12 : bCut ? 2 : 3); ++Try)
+    for (int32 Try = 0; Try < (bFront ? bCut || bNewLens ? 36 : 12 : bForce ? Kind == EScene::Wall ? 60 : 12 : bCut ? 2 : 3); ++Try)
     {
         FVector P, Way;
         if (bFront)
@@ -1344,7 +1344,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
     }
     if (!bWalks) for (const FMan& Man : Men) if (Man.Ped.IsValid() && Man.Ped->Swerve != 0.f && !Man.Ped->bScared) Man.Ped->Swerve = 0.f;       // Pass is not there to end it
     Cheap(CVarCheap.GetValueOnGameThread() != 0);
-    if (!Levels.IsEmpty() || Men.Num() < 8 || (!bCovered && !bCut && Now < NextScene) || PalmCity::QuietFor(this) < 12.) return;
+    if (!Levels.IsEmpty() || Men.Num() < 8 || (!bCovered && !bCut && !bNewLens && Now < NextScene) || PalmCity::QuietFor(this) < 12.) return;
     NextScene = Now + .5;
     if (Front(At, Ahead, bCovered, Now) && !bCovered && !bCut) return;
 

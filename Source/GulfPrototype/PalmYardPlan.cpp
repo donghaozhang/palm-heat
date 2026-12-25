@@ -35,6 +35,7 @@ struct FSite
     void Solid(const FVector& Middle, const FVector& Half, double Turn = 0.) { Plan.Solids.Add({Place(Middle), Half, Yaw + Turn}); }
     void Plant(double X, double Y, double Z, double High, bool bPalm = false) { Plan.Plants.Add({FVector(X, Y, Z), Luck.FRandRange(0.f, 360.f), High, bPalm}); }
 
+    void Word(const char* Text, const FVector& Middle, const FVector& U, const FVector& V, double Wide, double High, double R, const FPalmYardInk& Ink);
     void Kerb(double S0, double S1, double D = 0., uint32 Hex = Stone);
     void LowWall(double S0, double S1, double D, double High, uint32 Hex, uint32 Top = Chalk);
     void Breeze(double S0, double S1, double D, uint32 Hex);
@@ -65,6 +66,53 @@ struct FSite
 };
 
 // A row of kerb stones where the yard meets the pavement.
+// A word of bent tube, U to the right of who reads it and V up. The strokes of a letter go from point to point, across and up in tenths of it (: is ten), with a bar between two strokes.
+void FSite::Word(const char* Text, const FVector& Middle, const FVector& U, const FVector& V, double Wide, double High, double R, const FPalmYardInk& Ink)
+{
+    const auto Strokes = [](char Letter) -> const char*
+    {
+        switch (Letter)
+        {
+        case 'A': return "00 5: :0|24 84";
+        case 'C': return ":8 8: 3: 08 02 30 80 :2";
+        case 'E': return ":: 0: 00 :0|05 85";
+        case 'G': return ":8 8: 3: 08 02 30 80 :2 :5 65";
+        case 'I': return "50 5:";
+        case 'K': return "00 0:|:: 04|37 :0";
+        case 'L': return "0: 00 :0";
+        case 'M': return "00 0: 54 :: :0";
+        case 'N': return "00 0: :0 ::";
+        case 'O': return "30 11 03 07 19 3: 7: 99 :7 :3 91 70 30";
+        case 'P': return "00 0: 7: 99 :8 :6 95 74 04";
+        case 'R': return "00 0: 7: 99 :8 :6 95 74 04|54 :0";
+        case 'T': return "0: ::|5: 50";
+        case 'V': return "0: 50 ::";
+        case 'Y': return "0: 55 ::|55 50";
+        default: return "";
+        }
+    };
+    const double Gap = Wide * .38;
+    int32 Many = 0;
+    while (Text[Many]) ++Many;
+    double At = -.5 * (Many * Wide + (Many - 1) * Gap);
+    for (; *Text; ++Text, At += Wide + Gap)
+    {
+        TArray<FVector> Way;
+        for (const char* P = Strokes(*Text);; ++P)
+        {
+            if (*P >= '0' && *P <= ':') { Way.Add(Middle + U * (At + Wide * .1 * (P[0] - '0')) + V * (High * (.1 * (P[1] - '0') - .5))); ++P; continue; }
+            if (*P == ' ') continue;
+            if (Way.Num() > 1)
+            {
+                L.Tube(Way, R, 5, Ink);
+                for (const FVector& End : {Way[0], Way.Last()}) F.Ball(End, FVector(R, R, R), 5, 3, Ink);
+            }
+            Way.Reset();
+            if (!*P) break;
+        }
+    }
+}
+
 void FSite::Kerb(double S0, double S1, double D, uint32 Hex)
 {
     const int32 Many = FMath::Max(1, FMath::RoundToInt32((S1 - S0) / 200.));
@@ -109,7 +157,7 @@ void FSite::Lounger(double X, double Y, double Turn, uint32 Hex)
 {
     const FVector Was = Origin;
     Move(FVector(X, Y, Deck), Turn);
-    const FPalmYardInk Frame = Of(E::Enamel, Chalk), Cloth[2] = {Of(E::Cloth, Hex), Of(E::Cloth, Chalk)};
+    const FPalmYardInk Frame = Of(E::Plastic, Chalk), Cloth[2] = {Of(E::Cloth, Hex), Of(E::Cloth, Chalk)};
     constexpr double Rise = 37. * UE_DOUBLE_PI / 180.;
     const FVector Hinge(0., 42., 27.), Back(0., FMath::Cos(Rise), FMath::Sin(Rise)), Face(0., -FMath::Sin(Rise), FMath::Cos(Rise));
     for (const double Side : {-1., 1.})
@@ -280,16 +328,19 @@ void FSite::Star(double X, double Y)
     L.Box(FVector(0., 0., 14.), FVector(70., 34., 16.), Of(E::Plaster, Rose, .8f), 2.5);
     L.Beam(FVector(-34., 0., 20.), FVector(-34., 0., 470.), 6., 6., Mast, 1.4, FVector(0., 1., 0.));
     L.Beam(FVector(30., 0., 20.), FVector(30., 0., 400.), 6., 6., Mast, 1.4, FVector(0., 1., 0.));
-    const struct { double X, Z, Turn, HalfWide, HalfHigh; uint32 Hex; } Boards[] = {{6., 345., -7., 104., 38., Teal}, {-22., 262., 5., 82., 30., Coral}, {16., 200., -3., 62., 20., Lemon}};
+    const struct { double X, Z, Turn, HalfWide, HalfHigh; uint32 Hex; const char* Text; double Wide, High, R; uint32 Tube; } Boards[] = {
+        {6., 345., -7., 104., 38., Teal, "MOTEL", 24., 38., 2.1, 0xE5304E}, {-22., 262., 5., 82., 30., Coral, "POOL", 21., 27., 1.7, 0x1397AE}, {16., 200., -3., 62., 20., Lemon, "VACANCY", 9., 11., .75, 0xE5304E}};
     for (const auto& B : Boards)
     {
         const double A = B.Turn * UE_DOUBLE_PI / 180.;
         const FVector U(FMath::Cos(A), 0., FMath::Sin(A)), V(-FMath::Sin(A), 0., FMath::Cos(A)), Mid(B.X, 0., B.Z);
         L.Block(Mid, U, FVector(0., 1., 0.), V, FVector(B.HalfWide, 11., B.HalfHigh), Of(E::Enamel, B.Hex), 3.);
-        // A rim of lamps, and a plain cream field where a name would be.
+        // A rim of lamps, and tubes on a cream field; both sides are read from left to right.
         for (const double Side : {-1., 1.})
         {
-            L.Block(Mid + FVector(0., 12. * Side, 0.), U, FVector(0., 1., 0.), V, FVector(B.HalfWide - 13., 1.2, B.HalfHigh - 11.), Of(E::Enamel, Cream), .5);
+            L.Block(Mid + FVector(0., 12. * Side, 0.), U, FVector(0., 1., 0.), V, FVector(B.HalfWide - 13., 1.2, B.HalfHigh - 11.), Of(E::Plastic, Cream), .5);
+            const double Right = Lot.Hand * Side;
+            Word(B.Text, Mid + FVector(0., (14.6 + B.R) * Side, 0.), U * Right, V, B.Wide, B.High, B.R, Of(E::Lamp, B.Tube));
             const int32 Many = FMath::RoundToInt32(B.HalfWide * 2. / 15.);
             for (int32 I = 0; I < Many; ++I)
                 for (const double Up : {-1., 1.}) F.Ball(Mid + U * (B.HalfWide * (2. * (I + .5) / Many - 1.)) + V * ((B.HalfHigh - 5.5) * Up) + FVector(0., 12. * Side, 0.), FVector(2.4, 2.4, 2.4), 6, 4, Of(E::Lamp, 0xFFE2A8));
@@ -587,7 +638,7 @@ void FSite::Skip(double X, double Y, double Turn)
         L.Quad(In1, In0, FVector(In0.X, In0.Y, 60.), FVector(In1.X, In1.Y, 60.), Dark);
         L.Beam(Top[I], Top[J], 4., 4., Paint, 1.2);
     }
-    L.Quad(FVector(-W, D, 62.), FVector(W, D, 62.), FVector(W, -D, 62.), FVector(-W, -D, 62.), Of(E::Plastic, 0x3A3632));
+    L.Quad(FVector(-W + 6., D - 5., 62.), FVector(W - 6., D - 5., 62.), FVector(W - 6., -D + 9., 62.), FVector(-W + 6., -D + 9., 62.), Of(E::Plastic, 0x3A3632));
     for (const double At : {-62., -22., 22., 62.}) L.Beam(FVector(At, -D + 9., 18.), FVector(At * 1.05, -D - 2., High - 6.), 4., 3.4, Paint, .8, FVector(0., 1., 0.));
     for (const double Side : {-1., 1.})
     {
@@ -610,10 +661,12 @@ void FSite::Booth(double X, double Y)
     constexpr double H = 62.;
     L.Box(FVector(0., 0., 4.), FVector(H + 16., H + 16., 8.), Of(E::Plaster, Stone, .7f), 2.);
     L.Box(FVector(0., 0., 58.), FVector(H, H, 48.), Of(E::Plaster, Peach, .7f), 2.);
-    L.Box(FVector(0., 0., 156.), FVector(H - 5., H - 5., 52.), Of(E::Enamel, 0x23383F), .5);
+    L.Box(FVector(0., 0., 156.), FVector(H - 5., H - 5., 52.), Of(E::Lamp, 0x130E08), .5);       // panes; somebody left a small light on
     for (const double Sx : {-1., 1.}) for (const double Sy : {-1., 1.}) L.Box(FVector((H - 4.) * Sx, (H - 4.) * Sy, 156.), FVector(5., 5., 52.), Of(E::Enamel, Chalk), 1.2);
     L.Box(FVector(0., 0., 108.), FVector(H + 3., H + 3., 3.), Of(E::Enamel, Chalk), 1.2);
-    L.Box(FVector(0., 0., 216.), FVector(H + 26., H + 26., 9.), Of(E::Enamel, Teal), 6.);
+    L.Box(FVector(0., 0., 216.), FVector(H + 26., H + 26., 9.), Of(E::Enamel, Teal), 2.5);
+    Word("PARKING", FVector(0., -H - 26.4, 216.), FVector(-Lot.Hand, 0., 0.), FVector(0., 0., 1.), 13., 12., 1.1, Of(E::Plastic, Chalk));
+    Word("PARKING", FVector(H + 26.4, 0., 216.), FVector(0., -Lot.Hand, 0.), FVector(0., 0., 1.), 13., 12., 1.1, Of(E::Plastic, Chalk));
     L.Box(FVector(0., 0., 229.), FVector(H - 8., H - 8., 5.), Of(E::Enamel, Chalk), 3.);
     F.Box(FVector(0., 0., 205.), FVector(20., 20., 1.5), Of(E::Lamp, 0xFFE9C4), .4);
     F.Box(FVector(0., -H - 6., 112.), FVector(26., 9., 1.6), Of(E::Metal, Steel), .5);

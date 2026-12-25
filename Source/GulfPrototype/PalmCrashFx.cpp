@@ -36,6 +36,7 @@ const FPipeRow PipeRows[] = {
     {-1, nullptr}};
 
 constexpr float ChipSight = 6500.f;         // cm from the camera within which pieces are thrown at all
+constexpr float EmberSight = 6000.f;        // and within which a blast throws all of its sparks; at twice that it throws none
 constexpr int32 SparkRoom = 180;
 // The dials of the car paint that make it dull, and what they stand at when it is burnt.
 const TCHAR* const DullDials[] = { TEXT("Car Paint Metallic"), TEXT("Clear Coat Top Roughness"), TEXT("Bottom Roughness_01"), TEXT("Bottom Roughness_02"), TEXT("Final Flake Brightness") };
@@ -333,6 +334,30 @@ void UPalmCrashFx::Sparks(const FVector& At, const FVector& Way, float Pace, flo
         S.bBounced = false;
         Fires.Add(S);
     }
+}
+
+void UPalmCrashFx::Embers(const FVector& At, float Size, float Drop)
+{
+    const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    const float Away = Cam ? float(FVector::Dist(At, Cam->GetCameraLocation())) : 1.e6f;
+    const float Share = (1.f - FMath::Clamp((Away - EmberSight) / EmberSight, 0.f, 1.f)) * (PalmCity::Now(this).Late > .2f ? .55f : 1.f);
+    const int32 Count = FMath::Min(FMath::RoundToInt32(FMath::Clamp(.42f * Size, 60.f, 150.f) * Share), SparkRoom + 60 - Fires.Num());
+    // Where nobody knows of a ground they are gone long before they have fallen as far as this.
+    const float Floor = float(At.Z) - (Drop >= 0.f ? Drop : 4000.f);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const FVector Way = FVector(Rng.VRand()) * FVector(1., 1., .75) + FVector(0., 0., .35);
+        FSpark S;
+        S.X = At + Way * (.15 * Size);
+        S.X.Z = FMath::Max(S.X.Z, double(Floor) + 3.);
+        S.V = Way * (Size * Rng.FRandRange(1.1f, 5.4f));
+        S.Full = S.Life = Rng.FRandRange(.4f, 1.8f);
+        S.Floor = Floor;
+        S.bBounced = false;
+        S.Wide = Rng.FRandRange(1.1f, 2.1f);
+        Fires.Add(S);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX embers size=%.0f sparks=%d away_m=%.0f drop=%.0f"), Size, FMath::Max(0, Count), Away * .01f, Drop);
 }
 
 float UPalmCrashFx::Reach(const FVector& At, const FVector& Normal, const AActor* Car) const
@@ -714,8 +739,8 @@ void UPalmCrashFx::MoveSparks(float Dt)
             S.X.Z = S.Floor + .4;
             S.bBounced = true;
         }
-        const double Away = FVector::Dist(S.X, Eye), Long = FMath::Clamp(S.V.Size() * .017, 1.4, 16.);
-        const double Thin = FMath::Max(.3, Away * Pixel * 1.15) * (.55 + .45 * FMath::Min(1.f, S.Life * 4.f));
+        const double Away = FVector::Dist(S.X, Eye), Long = FMath::Clamp(S.V.Size() * .017, 1.4, 16. * S.Wide);
+        const double Thin = FMath::Max(.3, Away * Pixel * 1.15) * S.Wide * (.55 + .45 * FMath::Min(1.f, S.Life * 4.f));
         TArray<FTransform>& Show = Shows[S.Life > .5f * S.Full ? 0 : 1];
         if (Show.Num() < SparkRoom) Show.Emplace(S.V.IsNearlyZero() ? FQuat::Identity : S.V.ToOrientationQuat(), S.X, FVector(Long, Thin, Thin) / 100.);
     }

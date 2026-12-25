@@ -153,7 +153,7 @@ void Fruit(FPalmModel& M, const V& Foot, int32 Seed)
         const V On = Foot + V(-30. + (K & 1) * 60., K < 2 ? 34. : 14., K < 2 ? -8. : 22.);
         Crate(M, On, V(54., 17., 26.), I::Wood);
         for (int32 N = 0; N < 12; ++N) M.Blob(On + V(-20. + (N % 4) * 13. + Dice.FRandRange(-1.5f, 1.5f), 17. + Dice.FRandRange(-1.f, 3.f), -8.5 + (N / 4) * 8.5), V(6.2, 5.4, 5.6), 5, 3, Kind[(Seed + K * 2) % 7], Dice.FRandRange(.85f, 1.1f));
-        M.Picture(On + V(0., 28., -13.), 13., 6.4, P::Door, 2, FPalmModel::Cut);
+        M.Picture(On + V(0., 28., -13.), 13., 6.4, P::Door, 3 + (Seed + K) % 3, FPalmModel::Cut);
     }
 }
 
@@ -384,7 +384,7 @@ void Outside(FPalmModel& Into, const FShop& Shop)
     case 0: for (int32 K = 0; K < 2; ++K) { Crate(M, One + V(-24. + K * 48., 24., 0.), V(44., 34., 32.), I::Aqua); for (int32 N = 0; N < 3; ++N) M.Blob(One + V(-34. + K * 48. + N * 10., 58., 0.), V(9., 6., 11.), 6, 4, N == 1 ? I::Coral : N ? I::White : I::Yellow); for (const double E : {-18., 18.}) M.Blob(One + V(-24. + K * 48. + E, 5., 0.), V(5., 5., 2.), 6, 4, I::Coal); M.Pipe(One + V(-24. + K * 48., 5., 0.), One + V(-24. + K * 48., 24., 0.), 2., I::Chrome); } Easel(M, Two, 1, 8.); break;
     case 1: Terrace(M, One, I::Red, Shop.Seed); Easel(M, Two, 0, -8.); break;
     case 2: M.Box(One + V(0., 50., 0.), V(30., 50., 22.), I::Navy); M.Picture(One + V(0., 66., 22.8), 27., 10., P::Pane, 2); M.Box(One + V(0., 88., 22.4), V(20., 3., .8), I::Black); M.Picture(One + V(-52., 62., 0.), 27., 40., P::Poster, Shop.Seed, FPalmModel::Cut, 12., 10.); Easel(M, Two, 3, 6.); break;
-    case 3: Bike(M, One, I::Teal); M.Picture(One + V(0., 66., 14.), 11., 5.5, P::Door, 2, FPalmModel::Solid); break;
+    case 3: Bike(M, One, I::Teal); M.Picture(One + V(0., 66., 14.), 11., 5.5, P::Door, 6, FPalmModel::Solid); break;
     case 4: Cooler(M, One, I::White); Crate(M, Two, V(46., 27., 33.), I::Red); Crate(M, Two + V(0., 28., 0.), V(46., 27., 33.), I::Yellow); break;
     case 5: Easel(M, One, 1, -6.); for (int32 K = 0; K < 5; ++K) M.Box(Two + V((K % 2) * 3., 7. + K * 14., 0.), V(20., 6.6, 13.), K % 3 == 0 ? I::Rose : K % 3 == 1 ? I::White : I::Navy); break;
     case 6: Cooler(M, One, I::Sky); for (int32 K = 0; K < 3; ++K) { M.Lathe(Two + V(-26. + K * 26., 0., 0.), {{10.f, 0.f}, {13.f, 28.f}, {12.f, 28.f}, {11.5f, 22.f}, {0.f, 22.f}}, 10, K == 1 ? I::Yellow : I::Steel); } for (int32 K = 0; K < 4; ++K) M.Pipe(Two + V(-3. + K * 2., 6., 0.), Two + V(-22. + K * 15., 172., -26.), .9, K & 1 ? I::Red : I::Tan, 1.f, 4); break;

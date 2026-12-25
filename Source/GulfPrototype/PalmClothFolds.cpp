@@ -1,0 +1,328 @@
+#include "PalmClothFolds.h"
+
+#include "PalmCityState.h"
+#include "PalmMapBeachWk.h"
+#include "PalmSkin.h"
+#include "PalmVehicle.h"
+
+#include "Components/SkinnedMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+
+static_assert(UPalmClothFolds::First + UPalmClothFolds::Numbers <= UPalmSkin::Lids);
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarPalmFolds(TEXT("palm.Folds"), 1,
+    TEXT("1 = near the lens clothes crease where a joint bends, hang half a beat behind, and every stuff is its own. 0 = as before. At once."));
+TAutoConsoleVariable<float> CVarPalmFoldsDeep(TEXT("palm.Folds.Deep"), 1.f, TEXT("How deep the folds are. 0 = none. At once."));
+TAutoConsoleVariable<float> CVarPalmFoldsSway(TEXT("palm.Folds.Sway"), 1.f, TEXT("How far hems and trouser legs swing. 0 = they are stiff. At once."));
+TAutoConsoleVariable<int32> CVarPalmFoldsStuff(TEXT("palm.Folds.Stuff"), 1, TEXT("1 = denim, wool, knitted cotton and leather each have a face of their own. 0 = one weave for all. At once."));
+TAutoConsoleVariable<int32> CVarPalmFoldsMost(TEXT("palm.Folds.Most"), 6, TEXT("How many people at once, the nearest."));
+
+// As if through the player's lens: a long one brings somebody nearer.
+constexpr float PalmFoldsIn = 1150.f, PalmFoldsOut = 1350.f;
+const FName PalmFoldsPaint(TEXT("M_PalmCloth"));
+
+struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; };
+// By the names of its pictures, the first row that fits. Crease: how much cloth there is to fold; Sharp: 1 soft and round, 2 stiff; Twill, Knit, Grain: how plain its thread or its skin is;
+// Wear: how pale the edges are rubbed; Loose: how far it swings.
+const FPalmStuff PalmStuffs[] =
+{
+    { TEXT("sneakers"),      TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
+    { TEXT("snikers"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
+    { TEXT("t_boots"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
+    { TEXT("leather"),       TEXT(""),        .80f, 2.1f, 0.f, 0.f, .8f, 1.f, 0.f },
+    { TEXT("jeans"),         TEXT("jacket"),  .75f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f },
+    { TEXT("jeans"),         TEXT("vest"),    .65f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f },
+    { TEXT("jeans"),         TEXT("_f_"),     .85f, 1.9f, 1.f, 0.f, 1.f, 0.f, .3f },        // hers sit close
+    { TEXT("jeans"),         TEXT(""),       1.35f, 1.8f, 1.f, 0.f, 1.f, 0.f, .7f },
+    { TEXT("pants_classic"), TEXT(""),       1.90f, 1.2f, .45f, 0.f, 0.f, 0.f, 1.f },
+    { TEXT("jacket_classic"), TEXT(""),       .75f, 1.1f, .45f, 0.f, 0.f, 0.f, .5f },
+    { TEXT("cargo"),         TEXT(""),       1.60f, 1.6f, .60f, 0.f, .5f, 0.f, .8f },
+    { TEXT("shorts"),        TEXT(""),       1.00f, 1.5f, .50f, 0.f, .3f, 0.f, .6f },
+    { TEXT("hoodie"),        TEXT(""),       1.15f, 1.0f, 0.f, .80f, 0.f, 0.f, .5f },
+    { TEXT("sport"),         TEXT(""),       1.30f, 1.1f, 0.f, .50f, 0.f, 0.f, .9f },
+    { TEXT("tshirt"),        TEXT("tucked"),  .80f, 1.3f, 0.f, 1.f, 0.f, 0.f, 0.f },
+    { TEXT("tshirt"),        TEXT(""),        .95f, 1.3f, 0.f, 1.f, 0.f, 0.f, 1.f },
+    { TEXT("jersey"),        TEXT(""),        .95f, 1.2f, 0.f, 1.f, 0.f, 0.f, .8f },
+    { TEXT("shirt_classic"), TEXT(""),       1.00f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f },
+    { TEXT("shirt"),         TEXT(""),        .95f, 1.4f, 0.f, 0.f, 0.f, 0.f, 1.f },
+    { TEXT(""),              TEXT(""),        .80f, 1.4f, 0.f, 0.f, 0.f, 0.f, .4f },
+};
+
+FString PalmFoldsPicture(const UMaterialInstanceDynamic& Paint, const TCHAR* Slot)
+{
+    UTexture* Is = nullptr;
+    return const_cast<UMaterialInstanceDynamic&>(Paint).GetTextureParameterValue(FMaterialParameterInfo(Slot), Is) && Is ? Is->GetName().ToLower() : FString();
+}
+
+/** The angle between two bones that meet, 0 when they are in line. */
+float PalmFoldsBent(const FVector& A, const FVector& B, const FVector& C)
+{
+    return float(FMath::Acos(FMath::Clamp(FVector::DotProduct((B - A).GetSafeNormal(), (C - B).GetSafeNormal()), -1., 1.)));
+}
+}
+
+TStatId UPalmClothFolds::GetStatId() const
+{
+    RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmClothFolds, STATGROUP_Tickables);
+}
+
+void UPalmClothFolds::Deinitialize()
+{
+    Near.Reset();
+    Told.Reset();
+    Super::Deinitialize();
+}
+
+void UPalmClothFolds::FHangs::Swing(const FVector& Now, float Dt, double Stiff, double Damp, double Air, double Most)
+{
+    if (!bKnown || Dt > .15f || FVector::DistSquared(Now, At) > FMath::Square(90.))        // he was put somewhere else
+    {
+        bKnown = true;
+        At = Now;
+        By = Off = OffBy = FVector::ZeroVector;
+        return;
+    }
+    if (Dt < .001f) return;
+    const FVector Goes = (Now - At) / Dt;
+    OffBy -= Goes - By;
+    By = Goes;
+    At = Now;
+    const int32 Steps = FMath::CeilToInt32(Dt / .008f);
+    const double Step = Dt / Steps;
+    for (int32 I = 0; I < Steps; ++I)
+    {
+        OffBy += ((Goes * -Air - Off) * Stiff - OffBy * Damp) * Step;
+        Off += OffBy * Step;
+    }
+    if (Off.SizeSquared() > Most * Most) { Off = Off.GetClampedToMaxSize(Most); OffBy *= .5; }
+}
+
+/** Takes somebody up. False when he is no figure of ours. */
+bool UPalmClothFolds::Meet(USkinnedMeshComponent& Part, bool bCut)
+{
+    ACharacter* const Who = UPalmSkin::Whose(&Part);
+    const bool bCar = Cast<APalmVehicle>(Part.GetOwner()) != nullptr;
+    USkinnedMeshComponent* const Leader = bCar ? &Part : Who ? Who->GetMesh() : nullptr;
+    const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Part.GetSkinnedAsset());
+    if (!Leader || !Mesh || !Leader->GetSkinnedAsset()) return false;
+    static const FName Names[Bones] = { TEXT("pelvis"), TEXT("spine_05"), TEXT("upperarm_l"), TEXT("upperarm_r"), TEXT("lowerarm_l"), TEXT("lowerarm_r"), TEXT("hand_l"), TEXT("hand_r"),
+        TEXT("thigh_l"), TEXT("thigh_r"), TEXT("calf_l"), TEXT("calf_r"), TEXT("foot_l"), TEXT("foot_r") };
+    FWears Each;
+    for (int32 I = 0; I < Bones; ++I)
+        if ((Each.Bone[I] = Leader->GetBoneIndex(Names[I])) == INDEX_NONE) return false;
+    const int32 Hips = Mesh->GetRefSkeleton().FindBoneIndex(Names[Pelvis]), Chest = Mesh->GetRefSkeleton().FindBoneIndex(Names[EBone::Chest]);
+    if (!Mesh->GetRefBasesInvMatrix().IsValidIndex(Hips) || !Mesh->GetRefBasesInvMatrix().IsValidIndex(Chest)) return false;
+    Each.Hips = FQuat(FMatrix(Mesh->GetRefBasesInvMatrix()[Hips]).GetMatrixWithoutScale()).GetNormalized();
+    Each.Chest = FQuat(FMatrix(Mesh->GetRefBasesInvMatrix()[Chest]).GetMatrixWithoutScale()).GetNormalized();
+    Each.Part = &Part;
+    Each.Leader = Leader;
+    Each.Figure = Mesh;
+    Each.bWoman = Mesh->GetName().Contains(TEXT("Female_"));
+    Each.bSits = bCar;
+    Each.On = bCut ? 1.f : 0.f;
+    Tell(Part);
+    Near.Add(Each);
+    ++Met;
+    return true;
+}
+
+/** Tells the paints on him what stuff they are. A paint is told once, whoever wears it. */
+void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
+{
+    const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Part.GetSkinnedAsset());
+    const FSkeletalMeshRenderData* const Data = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+    for (int32 Slot = 0; Slot < Part.GetNumMaterials(); ++Slot)
+    {
+        UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Slot));
+        if (!Paint || Told.Contains(Paint) || !Paint->GetMaterial() || Paint->GetMaterial()->GetFName() != PalmFoldsPaint) continue;
+        const FString Name = PalmFoldsPicture(*Paint, TEXT("Normal")) + TEXT(" ") + PalmFoldsPicture(*Paint, TEXT("BaseColor"));
+        const FPalmStuff* Is = PalmStuffs;
+        while (*Is->Word && !(Name.Contains(Is->Word) && (!*Is->Also || Name.Contains(Is->Also)))) ++Is;
+        Told.Add(Paint, int32(Is - PalmStuffs));
+        // A shirt whose hem is up at the belt is worn inside the trousers.
+        bool bTucked = false;
+        if (Data && !Data->LODRenderData.IsEmpty() && Name.Contains(TEXT("shirt_classic")))
+            for (const FSkelMeshRenderSection& One : Data->LODRenderData[0].RenderSections) bTucked |= One.MaterialIndex == Slot && One.NumTriangles > 16000;
+        Paint->SetScalarParameterValue(TEXT("Crease"), Is->Crease);
+        Paint->SetScalarParameterValue(TEXT("Sharp"), Is->Sharp);
+        Paint->SetScalarParameterValue(TEXT("Loose"), Is->Loose);
+        Paint->SetScalarParameterValue(TEXT("Tuck"), bTucked ? 1.f : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Twill"), bStuff ? Is->Twill : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Grain"), bStuff ? Is->Grain : 0.f);
+        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
+            Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0);
+    }
+}
+
+/** Everything back as it was. */
+void UPalmClothFolds::Forget()
+{
+    static const float Naught[Numbers] = {};
+    for (const FWears& Each : Near) if (USkinnedMeshComponent* const Part = Each.Part.Get()) Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Naught, Numbers));
+    for (const TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, int32>& Each : Told)
+        if (UMaterialInstanceDynamic* const Paint = Each.Key.Get())
+            for (const TCHAR* const Name : { TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose") }) Paint->SetScalarParameterValue(Name, 0.f);
+    Near.Reset();
+    Told.Reset();
+}
+
+/** Who is near the lens now. */
+void UPalmClothFolds::Choose(const FVector& Eye, const FRotator& Way, float Fov, bool bCut)
+{
+    struct FBid { USkinnedMeshComponent* Part; float Far; bool bHas; };
+    TArray<FBid, TInlineAllocator<24>> Bids;
+    TArray<USkinnedMeshComponent*> All;
+    UPalmSkin::Everybody(GetWorld(), All);
+    const float Half = FMath::DegreesToRadians(FMath::Clamp(Fov, 4.f, 130.f)) * .5f, Zoom = FMath::Tan(Half) / .839f, Edge = FMath::Cos(FMath::Min(Half * 1.15f + .16f, 1.5f));
+    const FVector Ahead = Way.Vector();
+    for (USkinnedMeshComponent* const Part : All)
+    {
+        const AActor* const Owner = Part->GetOwner();
+        if (!Owner || Owner->IsHidden() || !Part->IsVisible() || Part->bHiddenInGame) continue;
+        const FVector To = Part->Bounds.Origin - Eye;
+        const float Far = float(To.Size()), Like = Far * Zoom;
+        const bool bMine = Near.ContainsByPredicate([Part](const FWears& Each) { return Each.Part == Part && !Each.bLeaves; });
+        if (Like > (bMine ? PalmFoldsOut : PalmFoldsIn)) continue;
+        const bool bSeen = Far < 160.f || FVector::DotProduct(To, Ahead) > Far * Edge;
+        if (!bSeen && (!bMine || bCut)) continue;
+        Bids.Add({Part, Like - (bMine ? 90.f : 0.f) + (bSeen ? 0.f : 700.f), bMine});
+    }
+    Bids.Sort([](const FBid& A, const FBid& B) { return A.Far < B.Far; });
+    const int32 Most = FMath::Min(FMath::Clamp(CVarPalmFoldsMost.GetValueOnGameThread(), 0, 16), PalmCity::Now(this).Late > .2f ? 3 : 16);        // the frames are late: three are enough
+    if (Bids.Num() > Most) Bids.SetNum(Most);
+    for (FWears& Each : Near) if (!Each.bLeaves && !Bids.ContainsByPredicate([&Each](const FBid& Bid) { return Each.Part == Bid.Part; })) Each.bLeaves = true;
+    for (const FBid& Bid : Bids)
+    {
+        if (Bid.bHas) { Tell(*Bid.Part); continue; }        // he may have been dressed anew
+        if (FWears* const Back = Near.FindByPredicate([&Bid](const FWears& Each) { return Each.Part == Bid.Part; }); Back && Back->Figure == Bid.Part->GetSkinnedAsset()) { Back->bLeaves = false; continue; }
+        Meet(*Bid.Part, bCut);
+    }
+}
+
+/** One body in one frame. False: done with him. */
+bool UPalmClothFolds::Live(FWears& Each, float Dt, float Deep, float Sways)
+{
+    USkinnedMeshComponent* const Part = Each.Part.Get();
+    USkinnedMeshComponent* const Leader = Each.Leader.Get();
+    if (!Part) return false;
+    float Its[Numbers] = {};
+    const bool bThere = Leader && Part->GetSkinnedAsset() == Each.Figure.Get();
+    Each.On = bThere ? FMath::FInterpConstantTo(Each.On, Each.bLeaves ? 0.f : 1.f, Dt, 3.f) : 0.f;
+    if (!bThere || (Each.bLeaves && Each.On <= 0.f)) { Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Its, Numbers)); return false; }
+
+    const TArray<FTransform>& All = Leader->GetComponentSpaceTransforms();
+    for (const int32 Bone : Each.Bone) if (!All.IsValidIndex(Bone)) return true;
+    const auto At = [&All, &Each](EBone Which) { return All[Each.Bone[Which]].GetLocation(); };
+    const FQuat Hips = (All[Each.Bone[Pelvis]].GetRotation() * Each.Hips).GetNormalized(), Chest = (All[Each.Bone[EBone::Chest]].GetRotation() * Each.Chest).GetNormalized();
+    // The figure was made looking along Y, with his left hand along X.
+    const FVector Left = Hips.GetAxisX(), Front = Hips.GetAxisY(), Up = Hips.GetAxisZ(), ChestLeft = Chest.GetAxisX(), ChestFront = Chest.GetAxisY(), ChestUp = Chest.GetAxisZ();
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const EBone Upper = EBone(UpperL + I), Lower = EBone(LowerL + I), Hand = EBone(HandL + I), Thigh = EBone(ThighL + I), Calf = EBone(CalfL + I), Foot = EBone(FootL + I);
+        Its[I] = PalmFoldsBent(At(Upper), At(Lower), At(Hand));
+        Its[2 + I] = PalmFoldsBent(At(Thigh), At(Calf), At(Foot));
+        const FVector Leg = (At(Calf) - At(Thigh)).GetSafeNormal(), Arm = (At(Lower) - At(Upper)).GetSafeNormal();
+        Its[4 + I] = float(FMath::Atan2(FVector::DotProduct(Leg, Front), FMath::Max(-FVector::DotProduct(Leg, Up), .05)));
+        Its[8 + I] = float(FVector::DotProduct(Arm, ChestLeft)) * (I ? -1.f : 1.f);
+        Its[10 + I] = float(FVector::DotProduct(Arm, ChestFront));
+    }
+    Its[6] = float(FMath::Atan2(-FVector::DotProduct(ChestFront, Left), FVector::DotProduct(ChestFront, Front)));
+    Its[7] = Each.On * FMath::SmoothStep(0.f, 1.f, Each.On) * Deep * (Each.bWoman ? -1.f : 1.f);      // below naught: a woman's figure
+    Its[15] = float(FMath::Atan2(FVector::DotProduct(ChestUp, Front), FVector::DotProduct(ChestUp, Up)));
+
+    // How the hips are turned in the world, for what has to stay in the belt.
+    const FTransform& Stands = Part->GetComponentTransform();
+    FQuat World = (Stands.GetRotation() * Hips).GetNormalized();
+    if (World.W < 0.) World = FQuat(-World.X, -World.Y, -World.Z, -World.W);
+    Its[16] = float(World.X); Its[17] = float(World.Y); Its[18] = float(World.Z); Its[19] = float(World.W);
+
+    if (!Each.bSits && Sways > 0.f)
+    {
+        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Dt, 230., 10., .0034, 5.);
+        const FVector Hem = Each.Hem.Off * (Each.On * Sways);
+        Its[12] = float(Hem.X); Its[13] = float(Hem.Y); Its[14] = float(Hem.Z);
+        for (int32 I = 0; I < 2; ++I)
+        {
+            FHangs& Leg = Each.Leg[I];
+            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Dt, 420., 17., .0026, 3.2);
+            Its[20 + I * 2] = float(Leg.Off.X) * Each.On * Sways;
+            Its[21 + I * 2] = float(Leg.Off.Y) * Each.On * Sways;
+        }
+    }
+    Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Its, Numbers));
+    for (int32 I = 0; I < 7; ++I) Each.Said[I] = Its[I];
+    Each.Said[7] = Its[15];
+    return true;
+}
+
+void UPalmClothFolds::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    if (!World) return;
+    if (!CVarPalmFolds.GetValueOnGameThread())
+    {
+        if (bWas) { Forget(); bWas = false; UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH off")); }
+        return;
+    }
+    if (const bool bIs = CVarPalmFoldsStuff.GetValueOnGameThread() != 0; bIs != bStuff) { bStuff = bIs; Told.Reset(); NextChoice = 0.; }
+    const double From = FPlatformTime::Seconds(), Now = World->GetTimeSeconds();
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    FVector Eye;
+    FRotator Way;
+    float Fov = 80.f;
+    if (!PC || !PalmBeachWalk::View(*PC, Eye, Way, Fov)) return;
+    const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.) || !bWas;
+    LastEye = Eye;
+    bWas = true;
+    if (bCut || Now >= NextChoice)
+    {
+        NextChoice = Now + .2;
+        Choose(Eye, Way, Fov, bCut);
+    }
+    const float Deep = FMath::Clamp(CVarPalmFoldsDeep.GetValueOnGameThread(), 0.f, 3.f), Sways = FMath::Clamp(CVarPalmFoldsSway.GetValueOnGameThread(), 0.f, 3.f);
+    for (int32 I = Near.Num() - 1; I >= 0; --I) if (!Live(Near[I], DeltaSeconds, Deep, Sways)) Near.RemoveAtSwap(I);
+
+    const double Ms = (FPlatformTime::Seconds() - From) * 1000.;
+    Spent += Ms;
+    Worst = FMath::Max(Worst, Ms);
+    ++Frames;
+    if (Near.Num() && Now >= NextLine)
+    {
+        NextLine = Now + 2.;
+        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH %s"), *Status());
+    }
+}
+
+FString UPalmClothFolds::Status() const
+{
+    FString Text = FString::Printf(TEXT("near=%d met=%d paints=%d us=%.1f worst_us=%.0f"), Near.Num(), Met, Told.Num(), Frames ? Spent / Frames * 1000. : 0., Worst * 1000.);
+    if (!Near.Num()) return Text;
+    const FWears& One = Near[0];
+    const float* const S = One.Said;
+    return Text + FString::Printf(TEXT(" first: %s on=%.2f elbow=%.2f/%.2f knee=%.2f/%.2f thigh=%.2f/%.2f turn=%.2f bend=%.2f hem=%.1f legs=%.1f/%.1f"), One.bSits ? TEXT("sits") : One.bWoman ? TEXT("she") : TEXT("he"), One.On,
+        S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], One.Hem.Off.Size(), One.Leg[0].Off.Size(), One.Leg[1].Off.Size());
+}
+
+namespace
+{
+FAutoConsoleCommandWithWorldAndArgs CmdPalmFoldsStatus(TEXT("palm.Folds.Status"), TEXT("palm.Folds.Status: one line, whose clothes move now, how his joints are bent, and what it cost."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        if (const UPalmClothFolds* const Us = World ? World->GetSubsystem<UPalmClothFolds>() : nullptr) UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH status %s"), *Us->Status());
+    }));
+}

@@ -28,6 +28,10 @@ TAutoConsoleVariable<int32> CVarWestEndLights(TEXT("palm.WestEnd.Lights"), 4, TE
 
 TAutoConsoleVariable<int32> CVarWestEndShops(TEXT("palm.WestEnd.Shops"), 1, TEXT("1 = some shops are shut, some dim, some have a tall sign with running bulbs, and their neon moves. 0 = all are open and alike."));
 
+TAutoConsoleVariable<int32> CVarWestFar(TEXT("palm.WestEnd.Far"), 1, TEXT("1 = the trees, lamps and signs of these streets are seen from one end to the other, and the shops from 260 metres. 0 = they spring up at 160, 260 and 140 metres."));
+TAutoConsoleVariable<int32> CVarWestDetail(TEXT("palm.WestEnd.Detail"), 1, TEXT("1 = the palms stand in pits of earth, the newspaper boxes have a page behind a pane, a word and a body, and turn to the pavement, and neon and signs are faint by day. 0 = as before."));
+TAutoConsoleVariable<float> CVarWestPools(TEXT("palm.WestEnd.Pools"), .085f, TEXT("How bright the road is at night below the street lamps that throw no light, for they are too far away. Cards that shine, not lamps. 0 = none."));
+
 struct FLaneRow { int32 Lane, Style; };
 struct FPartRow { int32 Role; const TCHAR* Path; };
 struct FShopRow { double X, Y; float Yaw, Over; };
@@ -96,6 +100,91 @@ FPalmTiny NewsBox()
     Shape.Box(FVector(0., -19.6, 84.), FVector(17., .8, 21.), 1);
     Shape.Box(FVector(0., -20.6, 80.), FVector(12., .5, 14.), 2);
     for (const double X : {-18., 18.}) for (const double Y : {-14., 14.}) Shape.Box(FVector(X, Y, 22.), FVector(2., 2., 22.), 1);
+    return Shape;
+}
+// The word on it, of strokes. Right and Up are as wide and as high as one letter.
+void News(FPalmTiny& Shape, const FVector& At, const FVector& Right, const FVector& Up, int32 Slot)
+{
+    struct FStroke { int32 Letter; double X0, Y0, X1, Y1; };
+    const FStroke Strokes[] = {{0, 0., 0., 0., 1.}, {0, 0., 1., 1., 0.}, {0, 1., 0., 1., 1.}, {1, 0., 0., 0., 1.}, {1, 0., 1., 1., 1.}, {1, 0., .5, .8, .5}, {1, 0., 0., 1., 0.},
+        {2, 0., 1., .25, 0.}, {2, .25, 0., .5, .75}, {2, .5, .75, .75, 0.}, {2, .75, 0., 1., 1.}, {3, 1., 1., 0., 1.}, {3, 0., 1., 0., .5}, {3, 0., .5, 1., .5}, {3, 1., .5, 1., 0.}, {3, 1., 0., 0., 0.}};
+    for (const FStroke& S : Strokes)
+    {
+        const FVector A = At + Right * ((S.Letter - 2) * 1.42 + .21 + S.X0) + Up * S.Y0, B = At + Right * ((S.Letter - 2) * 1.42 + .21 + S.X1) + Up * S.Y1;
+        const FVector Way = (B - A).GetSafeNormal(), Wide = ((Right ^ Up).GetSafeNormal() ^ Way) * Up.Size() * .095, End = Way * Up.Size() * .09;
+        Shape.Quad(A - End - Wide, B + End - Wide, B + End + Wide, A - End + Wide, Slot);
+    }
+}
+// A newspaper box one would buy a paper from: the page lies behind a pane, there is a handle, and a slot for the coins. Paint, dark, paper, metal, print.
+FPalmTiny PaperBox()
+{
+    FPalmTiny Shape;
+    Shape.Box(FVector(0., 3., 78.), FVector(23., 16., 34.), 0);
+    for (const double X : {-19.5, 19.5}) Shape.Box(FVector(X, -16., 78.), FVector(3.5, 3., 34.), 0);
+    Shape.Box(FVector(0., -16., 105.5), FVector(16., 3., 6.5), 0);
+    Shape.Box(FVector(0., -16., 50.), FVector(16., 3., 6.), 0);
+    Shape.Quad(FVector(-23., -19., 112.), FVector(23., -19., 112.), FVector(20., 12., 124.), FVector(-20., 12., 124.), 0);
+    Shape.Quad(FVector(-20., 12., 124.), FVector(20., 12., 124.), FVector(23., 19., 112.), FVector(-23., 19., 112.), 0);
+    Shape.Tri(FVector(-23., -19., 112.), FVector(-20., 12., 124.), FVector(-23., 19., 112.), 0);
+    Shape.Tri(FVector(23., -19., 112.), FVector(20., 12., 124.), FVector(23., 19., 112.), 0);
+    Shape.Box(FVector(0., -13.4, 77.5), FVector(16., .6, 21.5), 1);
+    Shape.Box(FVector(.6, -14.4, 77.), FVector(13., .4, 18.5), 2);
+    // Who reads it looks along +Y and has -X on the right.
+    const auto Ink = [&](double X0, double Z0, double X1, double Z1, int32 Slot) { Shape.Quad(FVector(-X0, -15.1, Z0), FVector(-X1, -15.1, Z0), FVector(-X1, -15.1, Z1), FVector(-X0, -15.1, Z1), Slot); };
+    Ink(-11.5, 91.6, 11., 94., 4);
+    Ink(-11.5, 86.4, 11., 90., 4);
+    Ink(-11.5, 82.4, 4., 85.2, 4);
+    Ink(-11.5, 69.5, 2., 80.6, 0);
+    for (int32 I = 0; I < 6; ++I) Ink(3.6, 79.4 - I * 1.9, I % 3 == 2 ? 8.5 : 11., 80.4 - I * 1.9, 4);
+    for (int32 I = 0; I < 4; ++I) for (const double X : {-11.5, .2}) Ink(X, 66.6 - I * 1.9, X + (I == 3 ? 6. : 10.6), 67.6 - I * 1.9, 4);
+    News(Shape, FVector(0., -19.3, 101.8), FVector(-5.4, 0., 0.), FVector(0., 0., 7.6), 2);
+    News(Shape, FVector(23.3, 2., 84.), FVector(0., -5.6, 0.), FVector(0., 0., 10.), 2);
+    News(Shape, FVector(-23.3, 2., 84.), FVector(0., 5.6, 0.), FVector(0., 0., 10.), 2);
+    Shape.Box(FVector(-10., -4., 121.), FVector(7., 7., 9.), 3);
+    Shape.Box(FVector(-10., -11.3, 123.5), FVector(2.6, .4, .7), 1);
+    Shape.Box(FVector(0., -20.6, 52.), FVector(8., 1.1, 1.2), 3);
+    for (const double X : {-18., 18.}) for (const double Y : {-14., 14.}) Shape.Box(FVector(X, Y, 23.), FVector(2., 2., 21.), 1);
+    Shape.Box(FVector(0., 0., 2.), FVector(22., 18., 2.), 1);
+    return Shape;
+}
+// What a palm in the pavement stands in: a frame of iron, trodden earth, stones and weeds. Iron, two sorts of earth, stone, green.
+FPalmTiny TreePit()
+{
+    FPalmTiny Shape;
+    constexpr double Half = 84., Rim = 7.;
+    for (const double S : {-1., 1.})
+    {
+        Shape.Box(FVector(S * (Half - Rim * .5), 0., 1.5), FVector(Rim * .5, Half, 1.9), 0);
+        Shape.Box(FVector(0., S * (Half - Rim * .5), 1.5), FVector(Half - Rim, Rim * .5, 1.9), 0);
+    }
+    constexpr int32 Many = 7;
+    const auto Earth = [&](int32 I, int32 J)
+    {
+        // It is heaped up a little round the root, and even with the frame at the rim.
+        const double X = (double(I) / Many - .5) * 2. * (Half - Rim), Y = (double(J) / Many - .5) * 2. * (Half - Rim), Out = FMath::Min(1., FMath::Sqrt(X * X + Y * Y) / 80.);
+        return FVector(X, Y, 1.4 + 4.2 * (1. - Out) + (Out < 1. ? 1.1 * FMath::Sin(I * 2.7 + J * 1.9) + .8 * FMath::Sin(I * 1.1 - J * 3.1) : 0.));
+    };
+    for (int32 I = 0; I < Many; ++I) for (int32 J = 0; J < Many; ++J) Shape.Quad(Earth(I, J), Earth(I + 1, J), Earth(I + 1, J + 1), Earth(I, J + 1), (I * 5 + J * 3 + I * J) % 7 < 3 ? 2 : 1);
+    FRandomStream Dice(17);
+    const auto Spot = [&](double Least) { const double A = Dice.FRandRange(0.f, 6.283f), R = Dice.FRandRange(float(Least), 72.f); return FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 2.2); };
+    for (int32 I = 0; I < 9; ++I)
+    {
+        const FVector At = Spot(54.);
+        const double Big = Dice.FRandRange(1.8f, 4.4f);
+        FVector Round[5];
+        for (int32 K = 0; K < 5; ++K) Round[K] = At + FVector(FMath::Cos(K * 1.2566) * Big, FMath::Sin(K * 1.2566) * Big * .8, (K % 2) * .5);
+        for (int32 K = 0; K < 5; ++K) Shape.Tri(Round[K], Round[(K + 1) % 5], At + FVector(Big * .2, 0., Big * .75), 3);
+    }
+    for (int32 I = 0; I < 8; ++I)
+    {
+        const FVector At = Spot(52.);
+        for (int32 K = 0; K < 5; ++K)
+        {
+            const double A = K * 1.2566 + I, Long = Dice.FRandRange(6.f, 13.f);
+            const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.), Across(-Out.Y * .8, Out.X * .8, 0.);
+            Shape.Tri(At + Across, At + Out * Long * .55 + FVector(0., 0., Long * .8), At - Across, 4);
+        }
+    }
     return Shape;
 }
 // It opens towards its own +X, 110 cm wide.
@@ -168,6 +257,9 @@ void UPalmWestEnd::Clear()
     Ready.Reset();
     SignsAt.Reset();
     SitesAt.Reset();
+    Pools.Reset();
+    PoolPaint = nullptr;
+    PoolShown = WordsShown = -1.f;
     TubesAt.Reset();
     Bulbs[0] = Bulbs[1] = INDEX_NONE;
     TubeAt = 0.;
@@ -205,6 +297,7 @@ void UPalmWestEnd::Plan()
         if (Long < 2000.) continue;
         const FVector Way = (B - A) / Long, Right(-Way.Y, Way.X, 0.);
         const FQuat ToRoad = FRotator(0., Way.Rotation().Yaw, 0.).Quaternion();         // -Y of a thing looks at the road
+        const FQuat ToWalk = bDetail ? FRotator(0., Way.Rotation().Yaw + 180., 0.).Quaternion() : ToRoad;       // who buys a paper stands on the pavement
         // Along the street in the city's own measure, so that the two sides know of each other: the lamps stand by turns.
         const double Sign = Way.Y + Way.X > 0. ? 1. : -1.;
         const FVector Street = Way * Sign;
@@ -217,7 +310,7 @@ void UPalmWestEnd::Plan()
         Each(1500., 750., [&](double M)
         {
             const FTransform Tree(FRotator(0., Dice.FRandRange(0.f, 360.f), 0.), At(M + Dice.FRandRange(-90.f, 90.f), 110.), FVector(Dice.FRandRange(.9f, 1.15f)));
-            Spots.Add({Dice.FRand() < .5f ? PalmA : PalmB, Tree});
+            Spots.Add({Dice.FRand() < .5f ? PalmA : PalmB, Tree, float(Way.Rotation().Yaw)});
         });
         Each(2250., 375., [&](double M)
         {
@@ -232,7 +325,7 @@ void UPalmWestEnd::Plan()
             else if (Pick < .85f)
             {
                 const int32 First = Dice.RandRange(0, 2), Many = Dice.RandRange(1, 3);
-                for (int32 I = 0; I < Many; ++I) Spots.Add({EKind(BoxA + (First + I) % 3), FTransform(ToRoad, At(M + I * 56., 95.))});
+                for (int32 I = 0; I < Many; ++I) Spots.Add({EKind(BoxA + (First + I) % 3), FTransform(ToWalk, At(M + I * 56., 95.))});
             }
         });
     }
@@ -244,7 +337,7 @@ bool UPalmWestEnd::Load()
     if (Kind >= Kinds) return true;
     const auto Paint = [this](const FLinearColor& Tint, float Rough) { UMaterialInterface* const Made = PalmTinyPaint(this, Tint, Rough); Kept.Add(Made); return Made; };
     UStaticMesh* Shape = nullptr;
-    static const int32 Roles[Kinds] = {0, 1, 2, 3, 4, 5, -1, -1, -1, 6, 7, 8, 8, 8, -1, -1, -1, -1, 6, -2};
+    static const int32 Roles[Kinds] = {0, 1, 2, 3, 4, 5, -1, -1, -1, 6, 7, 8, 8, 8, -1, -1, -1, -1, 6, -2, -1};
     if (Roles[Kind] >= 0)
     {
         const TCHAR* const Path = PathOf(Roles[Kind]);
@@ -266,6 +359,13 @@ bool UPalmWestEnd::Load()
         UMaterialInterface* Lamps[2] = {};
         for (int32 I = 0; I < 2; ++I) { Lamps[I] = PalmTinyLight(this, FLinearColor(9.f, 5.2f, 1.6f)); Bulbs[I] = Kept.Add(Lamps[I]); }
         Shape = ShopBlade().Make(this, {Panel, Frame, Lamps[0], Lamps[1]});
+    }
+    else if (Kind == Pit) Shape = TreePit().Make(this, {Paint({.085f, .080f, .078f}, .6f), Paint({.060f, .043f, .030f}, .95f), Paint({.073f, .053f, .037f}, .95f), Paint({.30f, .28f, .25f}, .85f), Paint({.10f, .15f, .035f}, .8f)});
+    else if (bDetail)
+    {
+        // Some years in the sun have been at the paint.
+        const FLinearColor Tints[3] = {{.38f, .055f, .040f}, {.055f, .13f, .30f}, {.52f, .35f, .055f}};
+        Shape = PaperBox().Make(this, {Paint(Tints[Kind - BoxA], .45f), Paint({.03f, .03f, .035f}, .5f), Paint({.62f, .60f, .54f}, .8f), Paint({.38f, .38f, .37f}, .3f), Paint({.06f, .06f, .065f}, .8f)});
     }
     else
     {
@@ -300,6 +400,9 @@ void UPalmWestEnd::Place()
         const int32 First = Cell(At) * Kinds;
         Ready[First + Spot.Kind].Add(Spot.At);
         if (Spot.Kind == PalmA || Spot.Kind == PalmB) Ready[First + Trunk].Add(FTransform(FQuat::Identity, At + FVector(0., 0., 150.), FVector(.35, .35, 3.)));
+        // A newspaper box is made by the program and has no body: the same unseen post stands in it, 124 cm high.
+        if (bDetail && Spot.Kind >= BoxA && Spot.Kind <= BoxC) Ready[First + Trunk].Add(FTransform(FQuat::Identity, At + FVector(0., 0., 62.), FVector(.42, .42, 1.24)));
+        if (bDetail && (Spot.Kind == PalmA || Spot.Kind == PalmB)) { Ready[First + Pit].Add(FTransform(FRotator(0., Spot.Yaw, 0.), At)); ++Placed[Pit]; }
         if (Spot.Kind == Lamp) Heads.Add(Spot.At.TransformPosition(FVector(0., -450., 750.)));
     }
     if (Next < Spots.Num()) return;
@@ -325,9 +428,11 @@ void UPalmWestEnd::Place()
         }
         if (Shop.Over >= 0.f)
         {
-            Put(Board, FVector(Shop.Over + 6., 0., 445.));
-            if (!bShut) for (const double Y : {301., 100., -101.}) Put(EKind(StripA + Row * 2 % 3), FVector(Shop.Over, Y, 499.));
-            SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(FVector(Shop.Over + 12.6, 0., 445.))), Shop.Trade});
+            // From the road the ledge it stands on hides its foot: a little higher.
+            const double Lift = bDetail ? 16. : 0.;
+            Put(Board, FVector(Shop.Over + 6., 0., 445. + Lift));
+            if (!bShut) for (const double Y : {301., 100., -101.}) Put(EKind(StripA + Row * 2 % 3), FVector(Shop.Over, Y, 499. + Lift));
+            SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(FVector(Shop.Over + 12.6, 0., 445. + Lift))), Shop.Trade});
             if (bVaried && (Lot == 2 || Lot == 5 || Lot == 6))
             {
                 // Higher up the ledge of the house runs through it and cuts its first letters off.
@@ -404,7 +509,7 @@ void UPalmWestEnd::Stand(EKind Kind, const FTransform& At)
     Part->bAffectDynamicIndirectLighting = false;
     Part->SetCollisionProfileName(TEXT("BlockAll"));
     Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-    Part->SetCullDistance(7000.f);
+    Part->SetCullDistance(bLong ? 11000.f : 7000.f);
     Part->SetStaticMesh(Shapes[Kind]);
 }
 
@@ -423,7 +528,7 @@ void UPalmWestEnd::PutUp()
     TArray<FTransform>& At = Ready[Next++];
     UInstancedStaticMeshComponent* Part = nullptr;
     const bool bPalm = Kind == PalmA || Kind == PalmB;
-    if (!bPalm) Part = PalmTinyMany(Holder, Shapes[Kind], Kind != Window && Kind != Dim && Kind != Trunk && !(Kind >= StripA && Kind <= StripC), false);
+    if (!bPalm) Part = PalmTinyMany(Holder, Shapes[Kind], Kind != Window && Kind != Dim && Kind != Trunk && Kind != Pit && !(Kind >= StripA && Kind <= StripC), false);
     else
     {
         // It has coarser shapes for far away, but not the kind of mesh that thins out by itself: this sort of part picks them by the group.
@@ -450,7 +555,8 @@ void UPalmWestEnd::PutUp()
     }
     if (Kind == Trunk) Part->SetHiddenInGame(true);
     Part->bAffectDynamicIndirectLighting = Kind == Window || Kind == Dim || Kind == Awning || (Kind >= StripA && Kind <= StripC);
-    const int32 Far = bPalm || Kind == Lamp ? 16000 : Kind >= Window ? 14000 : 7000;
+    const bool bHigh = bPalm || Kind == Lamp, bSmall = Kind < Window || Kind == Pit;
+    const int32 Far = bLong ? (bHigh ? 70000 : bSmall ? 11000 : Kind == Board || Kind == Blade || (Kind >= StripA && Kind <= StripC) ? 70000 : 26000) : bHigh ? 16000 : bSmall ? 7000 : 14000;
     if (Kind != Trunk) Part->SetCullDistances(Far - 1500, Far);
     const auto Wear = [&](int32 Slot, UMaterialInterface* Skin) { if (Skin && Slot >= 0 && Slot < Part->GetNumMaterials()) Part->SetMaterial(Slot, Skin); };
     if (Kind == Lamp && PathOf(20)) Wear(1, LoadObject<UMaterialInterface>(nullptr, PathOf(20)));
@@ -555,7 +661,7 @@ bool UPalmWestEnd::Signs()
     Part->bAffectDynamicIndirectLighting = false;
     Part->SetupAttachment(Holder->GetRootComponent());
     Part->SetRelativeLocation(Middle);
-    Part->SetCullDistance(26000.f);
+    Part->SetCullDistance(bLong ? 70000.f : 26000.f);
     Part->RegisterComponent();
     return true;
 }
@@ -636,6 +742,60 @@ void UPalmWestEnd::Lights(float DeltaSeconds)
     }
 }
 
+// Below the lamps that throw no light the road was black, however bright they shone. A card lies there now, and goes when the lamp gets a real light.
+void UPalmWestEnd::Shine()
+{
+    const UWorld* const World = GetWorld();
+    const FPalmCityState& Sky = PalmCity::Now(World);
+    const bool bOn = !UPalmMapStage::DayRaised(World) && (!Sky.bWeather || Sky.Darkness > .1f);
+    const float Want = bOn ? FMath::Clamp(CVarWestPools.GetValueOnGameThread(), 0.f, 1.f) * FMath::GetMappedRangeValueClamped(FVector2f(.1f, .5f), FVector2f(0.f, 1.f), PalmCity::Dark(World)) : 0.f;
+    const float Was = FMath::Max(PoolShown, 0.f), Bright = FMath::Clamp(Want, Was - .008f, Was + .008f);      // in about a second
+    if (Bright <= 0.f && Pools.Num() == 0) return;
+    if (Pools.Num() < Heads.Num())
+    {
+        UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+        if (!PoolPaint) if (UMaterialInterface* const Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow")))
+        {
+            // Much tint and little glow: the heart of that paint is white by itself.
+            PoolPaint = UMaterialInstanceDynamic::Create(Base, this);
+            PoolPaint->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .80f, .34f) * 8.f);
+            PoolPaint->SetScalarParameterValue(TEXT("Glow"), 0.f);
+        }
+        UStaticMeshComponent* const Card = Plane && PoolPaint ? NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient) : nullptr;
+        if (Card)
+        {
+            Holder->AddInstanceComponent(Card);
+            Card->SetMobility(EComponentMobility::Movable);
+            Card->SetStaticMesh(Plane);
+            Card->SetMaterial(0, PoolPaint);
+            Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Card->SetGenerateOverlapEvents(false);
+            Card->SetCanEverAffectNavigation(false);
+            Card->SetCastShadow(false);
+            Card->SetVisibleInRayTracing(false);
+            Card->bAffectDistanceFieldLighting = false;
+            Card->bAffectDynamicIndirectLighting = false;
+            Card->SetupAttachment(Holder->GetRootComponent());
+            // As high as the pavement, for it reaches over the kerb.
+            Card->SetWorldTransform(FTransform(FQuat::Identity, Heads[Pools.Num()] - FVector(0., 0., 747.), FVector(22., 22., 1.)));
+            Card->SetCullDistance(32000.f);
+            Card->SetVisibility(false);
+            Card->RegisterComponent();
+        }
+        Pools.Add(Card);
+        return;                 // one a time
+    }
+    for (int32 I = 0; I < Pools.Num(); ++I)
+        if (UStaticMeshComponent* const Card = Pools[I].Get())
+        {
+            const bool bShows = Bright > 0.f && !Lit.ContainsByPredicate([I](const FLight& L) { return L.Lamp == I && L.Level > .5f; });
+            if (bShows != Card->IsVisible()) Card->SetVisibility(bShows);
+        }
+    if (!PoolPaint || FMath::Abs(Bright - PoolShown) < .001f) return;
+    PoolShown = Bright;
+    PoolPaint->SetScalarParameterValue(TEXT("Glow"), Bright / 8.f);
+}
+
 void UPalmWestEnd::Tubes(double Now)
 {
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
@@ -643,18 +803,29 @@ void UPalmWestEnd::Tubes(double Now)
     TubeAt = Now + 1. / 15.;
     const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
     // From the sea nobody sees any of this.
-    if (SignsAt.Num() == 0 || !SignsAt.ContainsByPredicate([&](const FSign& Sign) { return FVector::DistSquared2D(Sign.At.GetLocation(), Eye) < FMath::Square(15000.); })) return;
+    if (SignsAt.Num() == 0 || !SignsAt.ContainsByPredicate([&](const FSign& Sign) { return FVector::DistSquared2D(Sign.At.GetLocation(), Eye) < FMath::Square(bLong ? 70000. : 15000.); })) return;
     const float Show = UPalmMapStage::DayRaised(GetWorld()) ? 0.f : FMath::Lerp(.5f, 1.f, PalmCity::Dark(GetWorld()));
     const int32 Here = Cell(Eye);
+    // By day neon is a coloured tube and a sign a painted one, and not what is brightest in the street.
+    const float Day = !bDetail ? 0.f : UPalmMapStage::DayRaised(GetWorld()) ? 1.f : FMath::GetMappedRangeValueClamped(FVector2f(.05f, .4f), FVector2f(1.f, 0.f), PalmCity::Dark(GetWorld()));
+    if (const float Words = FMath::Lerp(3.f, .9f, Day); bDetail && FMath::Abs(Words - WordsShown) > .02f)
+        if (UMaterialInstanceDynamic* const Skin = Kept.IsValidIndex(SkinAt) ? Cast<UMaterialInstanceDynamic>(Kept[SkinAt]) : nullptr)
+        {
+            WordsShown = Words;
+            Skin->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(Words, Words, Words, 1.f));
+        }
     for (FTube& Tube : TubesAt)
     {
-        if (FMath::Abs(Tube.Cell - Here) > 1) continue;
+        // Farther away they do not flicker, but by day they are not to be the brightest there either.
+        const bool bNear = FMath::Abs(Tube.Cell - Here) <= 1;
+        if (!bNear && !bDetail) continue;
         const double Clock = Now + Tube.Cell * 1.3;
         float Part = 1.f;
-        if (Tube.Kind == 0) Part = FMath::Fmod(Clock, 1.6) < .8 ? 1.2f : .35f;
+        if (!bNear) {}
+        else if (Tube.Kind == 0) Part = FMath::Fmod(Clock, 1.6) < .8 ? 1.2f : .35f;
         else if (Tube.Kind == 1) Part = .75f + .45f * float(FMath::Sin(Clock * 2.1));
         else { const double Beat = FMath::Fmod(Clock, 11.); Part = Beat > 8.2 && Beat < 9.4 && FMath::Fmod(Clock * 11., 1.) < .5 ? .15f : 1.f; }
-        const float Want = 9.f * FMath::Lerp(1.f, Part, Show);
+        const float Want = FMath::Lerp(9.f, 1.9f, Day) * FMath::Lerp(1.f, Part, Show);
         if (FMath::Abs(Want - Tube.Shown) < .1f) continue;
         Tube.Shown = Want;
         if (UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Kept[Tube.Paint])) Paint->SetScalarParameterValue(TEXT("Brightness"), Want);
@@ -680,6 +851,8 @@ bool UPalmWestEnd::Raise()
         Holder = PalmTinyHolder(*GetWorld());
         if (!Holder) { Stage = EStage::Nothing; break; }
         bVaried = CVarWestEndShops.GetValueOnGameThread() != 0;
+        bDetail = CVarWestDetail.GetValueOnGameThread() != 0;
+        bLong = CVarWestFar.GetValueOnGameThread() != 0;
         UPalmShopFronts* const Fronts = GetWorld()->GetSubsystem<UPalmShopFronts>();
         bFronts = Fronts && Fronts->IsWanted();
         Plan();
@@ -735,8 +908,9 @@ void UPalmWestEnd::Tick(float DeltaSeconds)
     {
         if (Black.bNow || World->IsPaused()) return;
         UPalmShopFronts* const Fronts = World->GetSubsystem<UPalmShopFronts>();
-        if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0) || bFronts != (Fronts && Fronts->IsWanted())) { Clear(); return; }
+        if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0) || bDetail != (CVarWestDetail.GetValueOnGameThread() != 0) || bLong != (CVarWestFar.GetValueOnGameThread() != 0) || bFronts != (Fronts && Fronts->IsWanted())) { Clear(); return; }
         Lights(DeltaSeconds);
+        if (const double Clock = World->GetTimeSeconds(); Clock >= ShineAt) { ShineAt = Clock + .1; Shine(); }
         if (bVaried) Tubes(World->GetTimeSeconds());
         return;
     }
@@ -752,7 +926,7 @@ void UPalmWestEnd::Tick(float DeltaSeconds)
     Coming.Reset();         // what stands holds its mesh itself
     FString Missing;
     for (int32 K = 0; K < Shapes.Num(); ++K) if (!Shapes[K]) Missing += FString::Printf(TEXT(" %d"), K);
-    UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND done lamps=%d palms=%d bits=%d shops=%d signs=%d refused=%d missing=%s ms=%.0f shut=%d blades=%d"),
+    UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND done lamps=%d palms=%d bits=%d shops=%d signs=%d refused=%d missing=%s ms=%.0f shut=%d blades=%d pits=%d far=%d"),
         Placed[Lamp], Placed[PalmA] + Placed[PalmB], Placed[Bin] + Placed[Bench] + Placed[Plug] + Placed[BoxA] + Placed[BoxB] + Placed[BoxC], Shops, SignsAt.Num(), Refused,
-        Missing.IsEmpty() ? TEXT("none") : *Missing, Seconds * 1000., Placed[Shutter], Placed[Blade]);
+        Missing.IsEmpty() ? TEXT("none") : *Missing, Seconds * 1000., Placed[Shutter], Placed[Blade], Placed[Pit], bLong ? 1 : 0);
 }

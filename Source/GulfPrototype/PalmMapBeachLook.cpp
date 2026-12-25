@@ -61,6 +61,11 @@ const TCHAR* const GLookHead = TEXT("PalmBeachLook");
 TAutoConsoleVariable<int32> CVarCineLight(TEXT("palm.CineLight"), 1,
     TEXT("1 = the lines of Config/DefaultPalmBeachLook.ini that begin with Cine count: less dust of light before a low sun, and a night whose corners keep a shape; 0 = the numbers without them, as before. At once, while the clock runs."), ECVF_Default);
 
+TAutoConsoleVariable<int32> CVarEveningLight(TEXT("palm.EveningLight"), 1,
+    TEXT("1 = the lines of Config/DefaultPalmBeachLook.ini that begin with Eve count, from about half past four until eight in the evening: a lit side and a shaded side on everybody, a sky of several colours, another evening before the sun is down than after; 0 = the numbers without them, as before. At once, while the clock runs."), ECVF_Default);
+
+bool ForEvening(const FString& Key) { return Key.StartsWith(TEXT("Eve"), ESearchCase::IgnoreCase); }
+
 struct FLookPreset
 {
     FString Name;
@@ -96,7 +101,8 @@ void ParseLook(const FString& Text, TMap<FString, FLookPreset>& Out)
             // The lines of a preset further up come first, its own after them: the last of two equal keys counts.
             if (const FLookPreset* Base = Out.Find(Value))
             {
-                const TArray<TPair<FString, FString>> Theirs = Base->Lines;
+                // Those for the evening light stay behind: the mornings are built on the evenings.
+                const TArray<TPair<FString, FString>> Theirs = Base->Lines.FilterByPredicate([](const TPair<FString, FString>& Line) { return !ForEvening(Line.Key); });
                 Out.FindOrAdd(Section).Lines.Append(Theirs);
             }
             continue;
@@ -126,12 +132,12 @@ void ReadLook()
 
 const FString* LookText(const FLookPreset& Preset, const TCHAR* Key)
 {
-    const bool bCine = CVarCineLight.GetValueOnGameThread() != 0;
+    const bool bCine = CVarCineLight.GetValueOnGameThread() != 0, bEvening = CVarEveningLight.GetValueOnGameThread() != 0;
     for (int32 I = Preset.Lines.Num() - 1; I >= 0; --I)
     {
         const TPair<FString, FString>& Line = Preset.Lines[I];
-        const bool bSecond = Line.Key.StartsWith(TEXT("Cine"), ESearchCase::IgnoreCase);
-        if ((bCine || !bSecond) && FCString::Stricmp(*Line.Key + (bSecond ? 4 : 0), Key) == 0) return Line.Value.IsEmpty() ? nullptr : &Line.Value;
+        const bool bSecond = Line.Key.StartsWith(TEXT("Cine"), ESearchCase::IgnoreCase), bThird = ForEvening(Line.Key);
+        if ((bCine || !bSecond) && (bEvening || !bThird) && FCString::Stricmp(*Line.Key + (bSecond ? 4 : bThird ? 3 : 0), Key) == 0) return Line.Value.IsEmpty() ? nullptr : &Line.Value;
     }
     return nullptr;
 }

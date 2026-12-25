@@ -796,8 +796,9 @@ void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
     Him.bBoards = Its && Beat.bBoards;
     Him.bTalks = Its && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
     Him.bLooks = bTold && Beat.bLooks;
-    // It rises at once and goes down slowly, too, while he keeps still in some corner and waits until they have gone by.
-    const float Now = Only.IsValid() ? 0.f : PalmCut::Tension(*GetWorld(), Him, Stars) * (Him.bChased && !Him.bCar && StillFor > 2. ? .5f : 1.f);
+    // It rises at once and goes down slowly, too, while he keeps still in some corner, nobody shoots, and he waits until they have gone by.
+    const bool bWaits = Him.bChased && !Him.bCar && StillFor > 2. && PalmCity::QuietFor(this) > 6.;
+    const float Now = Only.IsValid() ? 0.f : PalmCut::Tension(*GetWorld(), Him, Stars) * (bWaits ? .5f : 1.f);
     Tense = Now > Tense ? Now : float(Now + (Tense - Now) * FMath::Exp(-Step / 5.));
     Him.Tense = Tense;
     if (!Him.bChased) Chaser = nullptr;

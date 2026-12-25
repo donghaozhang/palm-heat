@@ -1,5 +1,6 @@
 #include "PalmRide.h"
 
+#include "PalmMapBeachFleet.h"
 #include "PalmRideSpring.h"
 #include "PalmSkid.h"
 #include "PalmSound.h"
@@ -615,7 +616,7 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     {
         const bool bWas = S.bSand;
         S.Looks = .3f;
-        S.bSand = V.RoadWheels[2].SupportNormal.Z > .8f && FPalmSkid::IsSand(V, Under(2));
+        S.bSand = V.RoadWheels[2].SupportNormal.Z > .8f && FPalmSkid::IsSand(V, Under(2)) && FPalmBeachFleet::IsBeach(V, Under(2));
         if (S.bSand && !bWas) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE sand id=%s kmh=%.0f at=(%.0f,%.0f)"), *V.ModelId, Fast * .036f, Under(2).X, Under(2).Y);
     }
     for (int32 I = 2; I < 4 && S.bSand && Throws > 0.f; ++I)

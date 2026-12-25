@@ -31,13 +31,20 @@ inline int32 Of(const UWorld& World, FPicture (&Out)[2])
     return Count;
 }
 
-// From where a thing at Point is looked at, if there is one that can face only one way: from the picture that has it, and from the nearer one if both have it or neither.
-inline FVector EyeOn(const UWorld& World, const FVector& Point, const FVector& Else)
+// From where a thing at Point that can face only one way is looked at: from the picture that has it, and from the nearer one if both have it or neither. Out: the side it shines to, or zero.
+// Else: for a window with one picture.
+inline FVector EyeOn(const FPicture (&Seen)[2], int32 Count, const FVector& Point, const FVector& Out, const FVector& Else)
+{
+    if (Count < 2) return Else;
+    const auto Sees = [&Point, &Out](const FPicture& Each) { return Each.Has(Point) && (Out.IsZero() || ((Each.At - Point) | Out) > 0.); };
+    const bool bFirst = Sees(Seen[0]), bSecond = Sees(Seen[1]);
+    return Seen[bFirst != bSecond ? (bFirst ? 0 : 1) : FVector::DistSquared(Seen[0].At, Point) <= FVector::DistSquared(Seen[1].At, Point) ? 0 : 1].At;
+}
+inline FVector EyeOn(const UWorld& World, const FVector& Point, const FVector& Out, const FVector& Else)
 {
     FPicture Seen[2];
     const int32 Count = Of(World, Seen);
-    if (Count < 2) return Count ? Seen[0].At : Else;
-    const bool bFirst = Seen[0].Has(Point), bSecond = Seen[1].Has(Point);
-    return Seen[bFirst != bSecond ? (bFirst ? 0 : 1) : FVector::DistSquared(Seen[0].At, Point) <= FVector::DistSquared(Seen[1].At, Point) ? 0 : 1].At;
+    return EyeOn(Seen, Count, Point, Out, Else);
 }
+inline FVector EyeOn(const UWorld& World, const FVector& Point, const FVector& Else) { return EyeOn(World, Point, FVector::ZeroVector, Else); }
 }

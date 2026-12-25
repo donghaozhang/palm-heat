@@ -49,8 +49,8 @@ TAutoConsoleVariable<int32> CVarPalmSkinFine(TEXT("palm.Skin.Fine"), 1,
 TAutoConsoleVariable<int32> CVarPalmSkinHair(TEXT("palm.Skin.Hair"), 1,
     TEXT("With palm.Skin.Fine: 1 = hair is lit as any other thing, but with soft edges, 2 = as hair, 0 = with the figure's own paint. At once."));
 
-TAutoConsoleVariable<int32> CVarPalmSkinClose(TEXT("palm.Skin.Close"), 31,
-    TEXT("With palm.Skin.Fine, close to the lens, added up: 1 = brows of single hairs with skin between the two, not the same on everybody, 2 = eyes with a bowl behind the clear front, a wet rim and red corners, 4 = short hairs where the hair, the shaved sides and the beard end, 8 = red light through the ears, less grease at night, 16 = hair in locks, each with its light at another place. 0 = as before them. At once."));
+TAutoConsoleVariable<int32> CVarPalmSkinClose(TEXT("palm.Skin.Close"), 63,
+    TEXT("With palm.Skin.Fine, close to the lens, added up: 1 = brows of single hairs with skin between the two, not the same on everybody, 2 = eyes with a bowl behind the clear front, a wet rim and red corners, 4 = short hairs where the hair, the shaved sides and the beard end, 8 = red light through the ears, less grease at night, 16 = hair in locks, each with its light at another place, 32 = the sky stands in dark glasses, over a line of roofs. 0 = as before them. At once."));
 TAutoConsoleVariable<int32> CVarPalmSkinLeather(TEXT("palm.Skin.Leather"), 1,
     TEXT("With palm.Skin.Fine: 1 = town shoes are of leather, and leather and smooth shells crease like cloth. 0 = the shoes are of the stuff of the trousers over them. At once."));
 
@@ -259,6 +259,7 @@ void UPalmSkin::Ask()
     bRim = SoftHair && SoftHair->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Rim")), Had);
     FineCloth = Ours(TEXT("M_PalmCloth"));
     FineMouth = Ours(TEXT("M_PalmMouth"));
+    FineLens = Ours(TEXT("M_PalmLens"));
     PlainLash = bFine ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Masked.M_Preset_Masked")) : nullptr;
     Reading = Async(EAsyncExecution::ThreadPool, [bFine = bFine, bIrises = FineEye != nullptr]
     {
@@ -360,8 +361,8 @@ bool UPalmSkin::Hang()
         for (const TArray<TObjectPtr<UTexture2D>>* const Some : { &Cover, &Shade, &Eyes }) for (const TObjectPtr<UTexture2D>& Each : *Some) Pictures += Each ? 1 : 0;
         UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready pictures=%d of %d shirt=%d drawn_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
             Pictures, PalmSkinHairs * 2 + PalmSkinEyes + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d rim=%d cloth=%d mouth=%d irises=%d lashes=%d brows=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
-            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, bRim ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0, BrowCover ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d rim=%d cloth=%d mouth=%d lens=%d irises=%d lashes=%d brows=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
+            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, bRim ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, FineLens ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0, BrowCover ? 1 : 0);
         Got.Reset();
         return true;
     }
@@ -657,15 +658,17 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 // They were coloured film that one sees the eyes through. Dark glasses are dark, and a tenth of the street stands in them. The paint for it is the plain one,
                 // white and even, that the figure's own eyes are made of: everybody has it.
                 if (!(Parts & 16)) break;
-                UMaterialInterface* Plain = nullptr;
-                for (const FSkeletalMaterial& Each : Mesh->GetMaterials())
+                // Ours has the sky in it, over a line of roofs.
+                const bool bSky = FineLens && (CVarPalmSkinClose.GetValueOnGameThread() & 32), bBrown = Id == PalmLensBrown;
+                UMaterialInterface* Plain = bSky ? FineLens.Get() : nullptr;
+                if (!Plain) for (const FSkeletalMaterial& Each : Mesh->GetMaterials())
                     if (UMaterialInterface* const One = Each.MaterialInterface; One && One->GetName().Contains(TEXT("PrototypeEye"))) { Plain = One->GetMaterial(); break; }
                 if (!Plain) break;
-                Key = Id == PalmLensBrown ? TEXT("G|brown") : TEXT("G|black");
+                Key = FString(bSky ? TEXT("L|") : TEXT("G|")) + (bBrown ? TEXT("brown") : TEXT("black"));
                 Ours = Paint(Key, Plain, bNew);
                 if (!Ours || !bNew) break;
-                Ours->SetScalarParameterValue(TEXT("Metallic"), 1.f);
-                Keep(Key, Ours, TEXT("Roughness"), .07f, .05f, Id == PalmLensBrown ? FLinearColor(.200f, .135f, .100f) : FLinearColor(.125f, .120f, .115f), 1.f);
+                if (!bSky) Ours->SetScalarParameterValue(TEXT("Metallic"), 1.f);
+                Keep(Key, Ours, TEXT("Roughness"), .07f, .05f, bSky ? (bBrown ? FLinearColor(.075f, .050f, .036f) : FLinearColor(.045f, .043f, .041f)) : bBrown ? FLinearColor(.200f, .135f, .100f) : FLinearColor(.125f, .120f, .115f), 1.f);
                 break;
             }
             default: break;
@@ -1056,7 +1059,7 @@ void UPalmSkin::Tick(float DeltaSeconds)
     }
 
     const double From = FPlatformTime::Seconds();
-    static int32 Parts = 31, Hairs = 1, Close = 15, Leather = 1;
+    static int32 Parts = 31, Hairs = 1, Close = 63, Leather = 1;
     const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread() || Hairs != CVarPalmSkinHair.GetValueOnGameThread() || Close != CVarPalmSkinClose.GetValueOnGameThread() || Leather != CVarPalmSkinLeather.GetValueOnGameThread();
     if (bWant != bOn || bOther)
     {

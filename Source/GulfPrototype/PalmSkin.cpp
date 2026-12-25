@@ -120,12 +120,13 @@ FLinearColor PalmSkinGain(const FString& Name)
 const FLinearColor PalmTones[] = { FLinearColor(1.f, 1.f, 1.f), FLinearColor(1.15f, 1.19f, 1.22f), FLinearColor(.84f, .78f, .72f), FLinearColor(1.05f, .96f, .95f), FLinearColor(.93f, .97f, .90f) };
 
 // Where the eyes are and how the lids lie on them, in the pose the figures were made in: measured once, for all men have one face and all women another, whatever is painted on it.
-struct FPalmSkinEyes { FLinearColor At, Up, Low, Ends, Lash; uint32 Lashes; };
+struct FPalmSkinEyes { FLinearColor At, Up, Low, Ends, Lash; uint32 Lashes; FLinearColor Lips; };
 // At: the middle of his left eye, and how far the lids hang when he is at rest. Up, Low: the rims. Ends: the corners, and the thickness of the ball. Lash: what is above that line is a brow.
+// Lips: how high the line between them is, how it falls to the sides, half as wide as the mouth, and how far out they are.
 const FPalmSkinEyes PalmSkinEyesOf[2] =
 {
-    { FLinearColor(3.333f, 9.157f, 169.48f, .10f), FLinearColor(.2356f, .0594f, -.2468f, .024f), FLinearColor(-.4088f, -.0443f, .0816f, -.006f), FLinearColor(-1.08f, 1.28f, 1.422f, 0.f), FLinearColor(.72f, .14f, 0.f, 0.f), 20412 },
-    { FLinearColor(3.373f, 7.949f, 168.655f, .10f), FLinearColor(.2494f, .0272f, -.226f, .0274f), FLinearColor(-.4726f, -.0379f, .0216f, .008f), FLinearColor(-1.20f, 1.52f, 1.542f, 0.f), FLinearColor(.87f, .13f, 0.f, 0.f), 23348 }
+    { FLinearColor(3.333f, 9.157f, 169.48f, .10f), FLinearColor(.2356f, .0594f, -.2468f, .024f), FLinearColor(-.4088f, -.0443f, .0816f, -.006f), FLinearColor(-1.08f, 1.28f, 1.422f, 0.f), FLinearColor(.72f, .14f, 0.f, 0.f), 20412, FLinearColor(161.76f, .035f, 2.95f, 12.85f) },
+    { FLinearColor(3.373f, 7.949f, 168.655f, .10f), FLinearColor(.2494f, .0272f, -.226f, .0274f), FLinearColor(-.4726f, -.0379f, .0216f, .008f), FLinearColor(-1.20f, 1.52f, 1.542f, 0.f), FLinearColor(.87f, .13f, 0.f, 0.f), 23348, FLinearColor(161.22f, .025f, 2.75f, 11.54f) }
 };
 void PalmGiveEyes(UMaterialInstanceDynamic& Paint, bool bWoman)
 {
@@ -134,15 +135,18 @@ void PalmGiveEyes(UMaterialInstanceDynamic& Paint, bool bWoman)
     Paint.SetVectorParameterValue(TEXT("LidUp"), Is.Up);
     Paint.SetVectorParameterValue(TEXT("LidLow"), Is.Low);
     Paint.SetVectorParameterValue(TEXT("LidEnds"), Is.Ends);
+    Paint.SetVectorParameterValue(TEXT("Lips"), Is.Lips);
 }
 
-/** The place of the lashes and brows. Every figure has them, under a paint that shows nothing; what else is under it are shells of another size. */
-int32 PalmLashesOf(const USkeletalMesh& Mesh, bool bWoman)
+constexpr uint32 PalmTeeth = 8350;         // so large are the teeth and the tongue, in one piece, in everybody
+
+/** The place of a part of so many triangles. Every figure has lashes and brows, under a paint that shows nothing; what else is under it are shells of another size. */
+int32 PalmPlaceOf(const USkeletalMesh& Mesh, uint32 Triangles)
 {
     const FSkeletalMeshRenderData* const Data = Mesh.GetResourceForRendering();
     if (!Data || Data->LODRenderData.IsEmpty()) return INDEX_NONE;
     for (const FSkelMeshRenderSection& Each : Data->LODRenderData[0].RenderSections)
-        if (Each.NumTriangles == PalmSkinEyesOf[bWoman ? 1 : 0].Lashes) return Each.MaterialIndex;
+        if (Each.NumTriangles == Triangles) return Each.MaterialIndex;
     return INDEX_NONE;
 }
 
@@ -201,6 +205,7 @@ void UPalmSkin::Ask()
     FineHair = Ours(TEXT("M_PalmHair"));
     SoftHair = Ours(TEXT("M_PalmHairSoft"));
     FineCloth = Ours(TEXT("M_PalmCloth"));
+    FineMouth = Ours(TEXT("M_PalmMouth"));
     PlainLash = bFine ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Masked.M_Preset_Masked")) : nullptr;
     Reading = Async(EAsyncExecution::ThreadPool, [bFine = bFine, bIrises = FineEye != nullptr]
     {
@@ -296,8 +301,8 @@ bool UPalmSkin::Hang()
         for (const TArray<TObjectPtr<UTexture2D>>* const Some : { &Cover, &Shade, &Eyes }) for (const TObjectPtr<UTexture2D>& Each : *Some) Pictures += Each ? 1 : 0;
         UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready pictures=%d of %d shirt=%d drawn_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
             Pictures, PalmSkinHairs * 2 + PalmSkinEyes + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d cloth=%d irises=%d lashes=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
-            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, FineCloth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d cloth=%d mouth=%d irises=%d lashes=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
+            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0);
         Got.Reset();
         return true;
     }
@@ -371,7 +376,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
     static const float Jaws[] = { 0.f, .35f, .15f, .6f, .25f };
     Body.Beard = Body.bWoman ? 0.f : Jaws[(Who >> 8) % UE_ARRAY_COUNT(Jaws)];
     Body.Brow = FLinearColor(.020f, .014f, .010f);
-    Body.Lashes = PlainLash ? PalmLashesOf(*Mesh, Body.bWoman) : INDEX_NONE;
+    Body.Lashes = PlainLash ? PalmPlaceOf(*Mesh, PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lashes) : INDEX_NONE;
+    Body.Teeth = FineMouth && FineFace ? PalmPlaceOf(*Mesh, PalmTeeth) : INDEX_NONE;
     if (Body.Lashes != INDEX_NONE)
     {
         const UMaterialInterface* const Hides = Part->GetMaterial(Body.Lashes);
@@ -474,6 +480,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 // The picture gives back a little under half of the light, with dark between the hairs. Fair hair is as light as that without any help, and in the sun it would glow.
                 FLinearColor Colour = Tint * FMath::Clamp(1.05f / FMath::Max(.01f, FMath::Max3(Tint.R, Tint.G, Tint.B)), 1.f, 2.1f);
                 Colour.A = 1.f;
+                if (Lit && Hair == PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);         // it goes with the chin when he speaks
                 if (Lit && Lit == FineHair)
                 {
                     const bool bRootAbove = Hair == PalmPaint::HairFull || Hair == PalmPaint::HairLong || Hair == PalmPaint::HairBeard;
@@ -578,6 +585,16 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         Keep(Key, Made, TEXT("Wet"), .05f, .05f, FLinearColor::White, 1.f);
         return Made;
     }
+    if (Piece.Place == 4)
+    {
+        if (!FineMouth) return nullptr;
+        const FString Key = FString::Printf(TEXT("M|%d"), Body.bWoman ? 1 : 0);
+        UMaterialInstanceDynamic* const Made = Paint(Key, FineMouth, bNew);
+        if (!Made || !bNew) return Made;
+        PalmGiveEyes(*Made, Body.bWoman);
+        Keep(Key, Made, TEXT("Roughness"), .24f, .24f, FLinearColor::White, 1.f);
+        return Made;
+    }
     if (!LashCover || (!FineLash && !PlainLash)) return nullptr;
     const FString Key = FString::Printf(TEXT("L|%d|%s"), Body.bWoman ? 1 : 0, *Body.Brow.ToFColor(true).ToHex());
     UMaterialInstanceDynamic* const Made = Paint(Key, FineLash ? FineLash.Get() : PlainLash.Get(), bNew);
@@ -598,16 +615,16 @@ int32 UPalmSkin::Face(FPalmSkinBody& Body, bool bNear)
 {
     USkeletalMeshComponent* const Part = Body.Part.Get();
     if (!Part || !Body.bDone) return 0;
-    int32 Has = 0;
-    bool bLashes = false;
+    int32 Has = 0, Hangs = 0;
+    const int32 Lash = FineLash ? 4 : 8;
     for (int32 I = Body.Pieces.Num() - 1; I >= 0; --I)
     {
         FPalmSkinPiece& Piece = Body.Pieces[I];
         if (Piece.Place == 0) continue;
-        if (Piece.Place == 3)
+        if (Piece.Place >= 3)       // these hang only while he is near
         {
-            bLashes = true;
-            if (bNear) { Has |= FineLash ? 4 : 8; continue; }
+            Hangs |= 1 << Piece.Place;
+            if (bNear) { Has |= Piece.Place == 3 ? Lash : 16; continue; }
             Part->SetMaterial(Piece.Slot, Piece.Was);
             Body.Pieces.RemoveAt(I);
             continue;
@@ -627,19 +644,19 @@ int32 UPalmSkin::Face(FPalmSkinBody& Body, bool bNear)
         }
         if (Piece.Far) Has |= Piece.Place;
     }
-    if (bNear && !bLashes && Body.Lashes != INDEX_NONE)
+    if (!bNear) return 0;
+    for (const uint8 Place : { uint8(3), uint8(4) })
     {
         FPalmSkinPiece Piece;
-        Piece.Slot = Body.Lashes;
-        Piece.Place = 3;
+        Piece.Slot = Place == 3 ? Body.Lashes : Body.Teeth;
+        Piece.Place = Place;
+        if (Piece.Slot == INDEX_NONE || (Hangs & 1 << Place) || (Place == 4 && !(Has & 1))) continue;       // no mouth without a jaw
         Piece.Ours = NearPaint(Body, Piece);
-        if (Piece.Ours)
-        {
-            Piece.Was = Part->OverrideMaterials.IsValidIndex(Piece.Slot) ? Part->OverrideMaterials[Piece.Slot].Get() : nullptr;
-            Part->SetMaterial(Piece.Slot, Piece.Ours);
-            Body.Pieces.Add(Piece);
-            Has |= FineLash ? 4 : 8;
-        }
+        if (!Piece.Ours) continue;
+        Piece.Was = Part->OverrideMaterials.IsValidIndex(Piece.Slot) ? Part->OverrideMaterials[Piece.Slot].Get() : nullptr;
+        Part->SetMaterial(Piece.Slot, Piece.Ours);
+        Body.Pieces.Add(Piece);
+        Has |= Place == 3 ? Lash : 16;
     }
     return Has;
 }

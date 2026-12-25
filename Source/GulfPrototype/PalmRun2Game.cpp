@@ -897,6 +897,7 @@ FPalmRun2GameIn PalmRun2Game::In(const ACharacter* Owner)
             Out.WalkerLean = -M.WalkerSide * V.WalkerLean; Out.WalkerAside = -M.WalkerSide * V.WalkerAside;
         }
         Out.MeetKeep = M.Keep; Out.MeetKeepSide = M.KeepSide; Out.MeetStay = M.Stay;
+        Out.bHipGives = PalmGait::Blocked();
         Out.MeetKeepLow = M.bLow && Slot <= 0 ? 1.f : 0.f;
         if (Out.bWalker && PalmGait::Blocked())
         {

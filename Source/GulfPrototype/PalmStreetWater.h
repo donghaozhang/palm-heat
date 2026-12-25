@@ -56,6 +56,9 @@ private:
     void Start(int32 Slot, const TSharedRef<PalmWaterPaint::FPicture, ESPMode::ThreadSafe>& Picture);
     struct FFaint { TWeakObjectPtr<UDecalComponent> Decal; float Painted = 0.f, Shown = 0.f, Wait = 0.f; uint8 Kind = 0; };     // a patch; 1 one painted as water; 2 a wet track of tyres
     float Wanted(const FFaint& Each) const;
+    struct FPool { TWeakObjectPtr<UDecalComponent> Decal; FTransform Was; int32 Order = 0; };       // one of the map's pools that has been gathered, and how it lay
+    void Gather(UWorld& World);     // the map's pools are clouds of specks: each becomes one piece of water along the kerb
+    void Scatter();                 // and is again as it was
     void Fade(const FVector& Camera, const FVector& Ahead, float DeltaTime, bool bAtOnce);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -76,6 +79,8 @@ private:
     float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
     bool bOn = false, bMissing = false, bFull = false, bDark = false;
 
+    TArray<FPool> Pools;
+    float NextGather = 0.f;
     TArray<FFaint> Faints;          // the map's puddles, on a dry day: how strong they are then, each was painted for that; only while they are not all full
     float Damp = 0.f, Parched = 0.f, Brim = 1.f, NextParch = 0.f, HourWas = 0.f;
     int32 Sun = 0;                  // 2 high; 1 low; 0 it is night or the ground is wet, and they are full

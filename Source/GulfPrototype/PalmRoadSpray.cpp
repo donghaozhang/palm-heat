@@ -1,5 +1,6 @@
 #include "PalmRoadSpray.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmRide.h"
 #include "PalmSound.h"
 #include "PalmStreetWater.h"
 #include "PalmVehicle.h"
@@ -390,7 +391,8 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             float Sum = 0.f;
             for (int32 Side = 0; Side < 2; ++Side)
             {
-                const FVector2D Wheel = FVector2D(At) + Way * (Mist.Half.X * .61) + Right * (Mist.Half.Y * (Side ? .82 : -.82));
+                FPalmRideStand Stand;           // where that wheel is, on whatever car; a motorcycle has it in the middle
+                const FVector2D Wheel = Car->GetVehicleKind() == EPalmVehicleKind::Car && FPalmRide::Stands(*Car, Side, Stand) ? FVector2D(Stand.Hub) : FVector2D(At) + Way * (Mist.Half.X * .61) + Right * (Mist.Half.Y * (Side ? .82 : -.82));
                 const float Cover = Water->CoverAt(FVector(Wheel.X, Wheel.Y, Ground));
                 const bool bIn = Cover > .93f;
                 const bool bHits = !Mist.bIn[Side];

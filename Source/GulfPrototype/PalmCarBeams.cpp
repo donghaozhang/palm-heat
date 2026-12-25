@@ -163,10 +163,10 @@ void UPalmCarBeams::PlaceBeam(int32 I, const FPalmLitCar& Car, const FVector& Ey
     const double Away = FMath::Max(To.Size(), 1.);
     FVector Wide = FVector::CrossProduct(Way, To / Away);
     // A sheet that is seen from its end is no beam but a line, and from before the car it is a broad pale pane over its nose: there the lamp itself has to do. From behind
-    // it goes away down the street and hides nothing. And nobody has one across his eye.
+    // it goes away down the street and hides nothing. And three steps from the lens one from the side is a white rag before whatever stands behind it.
     const double Side = Wide.Size(), Near = FMath::PointDistToSegment(Eye, From, From + Way * Long);
     const float Toward = float(FVector::DotProduct(Way, To / Away)), Front = FMath::SmoothStep(-.1f, .5f, Toward);
-    const float Glow = BeamLight * Power * Sheet.Share * FMath::SmoothStep(FMath::Lerp(.03f, .14f, Front), FMath::Lerp(.12f, .5f, Front), float(Side)) * FMath::SmoothStep(80.f, 250.f, float(Near))
+    const float Glow = BeamLight * Power * Sheet.Share * FMath::SmoothStep(FMath::Lerp(.03f, .14f, Front), FMath::Lerp(.12f, .5f, Front), float(Side)) * FMath::SmoothStep(80.f, 650.f, float(Near))
         * FMath::SmoothStep(.08f, .3f, Sheet.Reach) * (.75f + .35f * Front) * (1.f - FMath::SmoothStep(.7f, 1.f, float(Away / BeamsFrom)));
     if (Side < .01 || !Shine(I, Glow)) { Parts[I]->SetVisibility(false); return; }
     Wide *= (Wide.Z < 0. ? -1. : 1.) / Side;        // its upper edge stays above: the drops fall down it

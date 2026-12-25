@@ -24,6 +24,8 @@ TAutoConsoleVariable<float> CVarCafePool(TEXT("palm.CafeLights.Pool"), .14f, TEX
 TAutoConsoleVariable<int32> CVarCafeCandles(TEXT("palm.CafeLights.Candles"), 1, TEXT("1 = a candle is a small flame in amber glass, and what a blast throws over goes dark at once. 0 = the whole glass shines white, and lights hang in the air for half a second."));
 TAutoConsoleVariable<int32> CVarCafeFaces(TEXT("palm.CafeLights.Faces"), 2, TEXT("How many of the nearest candles light the faces round their table, 0 to 4. Small lamps without shadows."));
 
+TAutoConsoleVariable<int32> CVarCafeDusk(TEXT("palm.CafeLights.Dusk"), 1, TEXT("1 = the bulbs and the candles go on when the sun sets and are out by day. 0 = they shine half as bright at noon."));
+
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 30: an open umbrella with eight corners, 163 cm from its pole to a corner and 245 high there. Role 31: a table.
 const FPartRow Parts[] = {
@@ -269,7 +271,8 @@ void UPalmCafeLights::Watch()
 void UPalmCafeLights::Shine()
 {
     const UWorld* const World = GetWorld();
-    const float Part = UPalmMapStage::DayRaised(World) ? 0.f : FMath::Lerp(.5f, 1.f, PalmCity::Dark(World));
+    const float Dark = PalmCity::Dark(World), Lit = CVarCafeDusk.GetValueOnGameThread() ? FMath::GetMappedRangeValueClamped(FVector2f(.08f, .30f), FVector2f(0.f, 1.f), Dark) : 1.f;
+    const float Part = UPalmMapStage::DayRaised(World) ? 0.f : FMath::Lerp(.5f, 1.f, Dark) * Lit;
     if (FMath::Abs(Part - Shown) > .01f)
     {
         Shown = Part;

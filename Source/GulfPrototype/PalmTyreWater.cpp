@@ -51,13 +51,13 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
                 B->V = T.Moves * Any(.5f, .6f) + Right * Way * Speed * FMath::Lerp(.27f, .19f, High) + Up * Speed * FMath::Lerp(.05f, .13f, High);
                 B->Size = Any(20.f, 36.f); B->Grows = .9f; B->Life = Any(.22f, .38f); B->Thick = Any(.34f, .56f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z);
             }
-        // And a haze hangs in the air the car leaves behind.
-        for (int32 I = T.bFront ? 0 : Count(T.Wet * (1.f + 19.f * Fast) * Much, Dt); I > 0; --I)
+        // And a haze hangs in the air the car leaves behind, as long as the wheels turn. Many thin ones: of a few thick ones each would be a ball.
+        for (int32 I = T.bFront ? 0 : Count(T.Wet * (3.f + 27.f * Fast) * FMath::Clamp(FMath::Abs(T.Rolls) / Speed, .1f, 1.3f) * Much, Dt); I > 0; --I)
             if (FBit* const B = Free())
             {
                 B->At = Back + Right * Any(-.8f, .8f) * T.Wide + Up * Any(12.f, 34.f);
                 B->V = T.Moves * Any(.2f, .44f) + Up * Any(30.f, 70.f + .08f * Speed) + Right * Speed * Any(-.03f, .05f) * T.Side;
-                B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.26f, .4f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
+                B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.18f, .3f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
             }
     }
     // Where a tyre has rolled, what it stirred up lies as foam until the water closes: two pale tracks behind the car. The front ones have their own only while the car goes aside or stands on its brakes.

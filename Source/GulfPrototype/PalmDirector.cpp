@@ -1,5 +1,6 @@
 #include "PalmDirector.h"
 #include "GulfCharacter.h"
+#include "PalmAuto.h"
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmLens.h"
@@ -8,6 +9,7 @@
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "PalmVehicleCamera.h"
 #include "PalmWeaponWheel.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -209,7 +211,7 @@ const AActor* UPalmDirector::Named(const FString& Who) const
     return Best;
 }
 
-bool UPalmDirector::Try(EKind Kind, const FString& Who, float Seconds)
+bool UPalmDirector::Try(EKind Kind, const FString& Who, float Seconds, double Side)
 {
     APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     const AActor* const Best = Kind == EKind::Count || CVarShots.GetValueOnGameThread() == 0 ? nullptr : Named(Who);
@@ -218,6 +220,8 @@ bool UPalmDirector::Try(EKind Kind, const FString& Who, float Seconds)
     Only = Best;
     OnlyKind = Kind;
     OnlySeconds = Seconds;
+    OnlySide = Side;
+    OnlyEnds = 0.;
     bOnlyDue = true;
     Failed = 0;
     return true;
@@ -240,6 +244,7 @@ bool UPalmDirector::Go(const FShot& Shot, const FString& Who)
     Home(*PC, TEXT("asked"), 0.);
     Only = Best;
     OnlyKind = EKind::Path;
+    OnlySide = OnlyEnds = 0.;
     Failed = 0;
     Watch(*Best, Best->IsA<APalmVehicle>(), 0.f);
     Plan = FPlan();
@@ -371,7 +376,9 @@ bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
     if (WorldStep > 1.e-4f)
     {
         const double Soon = 1. - FMath::Exp(-WorldStep / .14);
+        const FVector Went = Him.Going;
         Him.Going += ((P - Him.At) / WorldStep - Him.Going) * Soon;
+        Him.Push += (((Him.Going - Went) / WorldStep).GetClampedToMaxSize(1600.) - Him.Push) * (1. - FMath::Exp(-WorldStep / .1));
         Him.Turning += (FMath::FindDeltaAngleDegrees(Him.Yaw, Yaw) / WorldStep - Him.Turning) * Soon;
         Him.At = P;
         Him.Yaw = Yaw;
@@ -441,6 +448,8 @@ void UPalmDirector::Ask(const TCHAR* Reason, double Lead)
         if (GetWorld()->LineTraceSingleByObjectType(Floor, Him.At, Him.At - FVector(0., 0., 300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) Him.Drop = Him.At.Z - Floor.ImpactPoint.Z;
     }
     Light(FMath::Clamp(Lead, 0., Early));
+    Before.Wish = Only.IsValid() ? OnlySide : 0.;
+    Before.Left = Only.IsValid() ? double(OnlySeconds) : 0.;
     Offer(Plan, Him, Before, Reason, FMath::Clamp(Lead, 0., Early), Only.IsValid() ? OnlyKind : EKind::Count);
     if (Only.IsValid() && OnlySeconds > 0.f) for (FShot& Each : Plan.Tries) Each.Seconds = OnlySeconds;
     if (bIdle && !Only.IsValid()) for (FShot& Each : Plan.Tries) Each.Seconds *= 1.5f;       // nobody is in a hurry
@@ -492,7 +501,10 @@ bool UPalmDirector::CutTo(APlayerController& PC)
     float Fov = 50.f;
     if (Fresh.Tick(Him, 0.f, At, Way, Fov) != nullptr) return false;
     if (Asked.IsValid() || bRides || bIdle) Counts(At);
+    if (bFilms) Rig.Say(Why ? Why : TEXT("cut"));
     Rig = Fresh;
+    Rig.Say(nullptr);
+    if (Only.IsValid() && OnlyEnds <= 0.) OnlyEnds = Clock + Rig.Left();
     if (!Camera.IsValid())
     {
         FActorSpawnParameters How;
@@ -517,6 +529,7 @@ bool UPalmDirector::CutTo(APlayerController& PC)
     const EKind Kind = Plan.Chosen.Kind;
     Before.Earlier = Before.Last;
     Before.Last = Kind;
+    Before.UsedAt[int32(Kind)] = ++Before.Cuts;
     Before.Way = (At - Him.Heart()).GetSafeNormal2D();
     const bool bSides = Kind == EKind::Kerb || Kind == EKind::Tele || Kind == EKind::Low;
     Before.Side = bSides && Him.Moves() ? FVector::CrossProduct(Him.Going.GetSafeNormal2D(), Before.Way).Z : 0.;
@@ -544,6 +557,7 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     bMoment = false;
     if (!bFilms) return;
     bFilms = false;
+    Rig.Say(Reason);
     PalmCity::Write(GetWorld()).bFilmed = false;
     if (AHUD* const Hud = PC.GetHUD()) Hud->bShowHUD = bHud;
     if (UPalmLens* const Lens = UPalmLens::Of(GetWorld())) Lens->Cut();
@@ -856,12 +870,14 @@ void UPalmDirector::AskNext(const APlayerController& PC, const TCHAR* Reason, do
         Before.Hand = 0.;
     }
     Outgoing(PC, Soon);
+    Before.Wish = Only.IsValid() ? OnlySide : 0.;
+    Before.Left = !Only.IsValid() ? 0. : OnlyEnds > 0. ? OnlyEnds - Clock : double(OnlySeconds);
     PalmCut::Offer(Plan, Him, Before, Scene, Reason, Soon, Only.IsValid() ? OnlyKind : EKind::Count);
     for (FShot& Each : Plan.Tries)
     {
-        if (Only.IsValid()) { if (OnlySeconds > 0.f) Each.Seconds = OnlySeconds; }
+        if (Only.IsValid()) { if (Before.Left > 0.) Each.Seconds = float(Before.Left); }
         else if (bIdle) Each.Seconds *= 1.5f;           // nobody is in a hurry
-        else if (bRides && Each.bWorld) Each.Seconds = FMath::Min(Each.Seconds, 3.f);        // who steers wants to see where he goes
+        else if (bRides && (Each.bWorld || Each.Car == PalmCarRig::EMove::Front)) Each.Seconds = FMath::Min(Each.Seconds, Each.Car == PalmCarRig::EMove::Pass ? 4.4f : 3.f);        // who steers wants to see where he goes
     }
     Plan.bHurry = Reason != nullptr;
     Plan.Made = Clock;
@@ -885,7 +901,15 @@ const TCHAR* UPalmDirector::Changes(PalmCut::EScene Now, float Step)
         case EScene::Talks: return TEXT("talk");
         default: break;
         }
-    if (Him.bCar && Rig.Shot().bWorld && FMath::Abs(Him.Turning) > 25. && Him.Going.Size2D() > 400. && Age > Least) return TEXT("turn");
+    const double Speed = Him.Going.Size2D();
+    if (Him.bCar && Rig.Shot().bWorld && FMath::Abs(Him.Turning) > 25. && Speed > 400. && Age > Least) return TEXT("turn");
+    if (const APalmVehicle* const Ride = Speed > 400. && Age > FMath::Max(Least, 1.6) && PalmCarRig::Has(Him) ? Cast<APalmVehicle>(Him.Who.Get()) : nullptr)
+    {
+        // The next picture is there before the bend is: his front wheels tell of it, and the line he follows when he plays by himself. A lens far beside him would look into a wall.
+        const bool bFar = Rig.Shot().Car == PalmCarRig::EMove::Side || (Rig.Shot().bWorld && Rig.Shot().Car != PalmCarRig::EMove::Pass);
+        const UPalmAuto* const Plays = bFar && Asked.IsValid() ? UPalmAuto::Of(GetWorld()) : nullptr;
+        if (bFar && (FMath::Abs(FPalmCarStance::Of(*Ride).SteerRate) > 27.f || (Plays && FMath::Abs(Plays->Bends(Speed * .3, Speed * 1.5)) > 38.))) return TEXT("turn");
+    }
     if (Clock > ActedAt + .25 && Clock < ActedAt + .7 && Age > Least + .6) return TEXT("act");
     return nullptr;
 }
@@ -946,14 +970,22 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         Show(At, Way, Fov, false);
         if (bOnly)
         {
-            if (Over) { Only = nullptr; Home(PC, Over, 3.); }
-            return;
+            if (!Over && !Why) return;
+            if (!Why && (Rig.Shot().Car == PalmCarRig::EMove::None || !Spoilt(Over) || IsWhy(Over, TEXT("gone")) || OnlyEnds - Clock < 1.2))
+            {
+                Only = nullptr;
+                return Home(PC, Over, 3.);
+            }
+            if (!Why) { Why = Over; Failed = 0; }       // something has come between, or he has gone by: the same from another place, for what is left of the time
         }
-        if (Over && Spoilt(Over) && Rig.Age() < .8 && !IsWhy(Over, TEXT("gone"))) Over = nullptr;       // two cuts in half a second are worse than a mast
-        if (IsWhy(Over, TEXT("time")) && Before.bReacts) Over = TEXT("react");
-        if (!Over) Over = Changes(Now, Step);
-        if (Over && !Why) Why = Over;
-        if (!Why && !Plan.bBegun && Rig.Left() < EditEarly) AskNext(PC, nullptr, Rig.Left(), Now);
+        else
+        {
+            if (Over && Spoilt(Over) && Rig.Age() < .8 && !IsWhy(Over, TEXT("gone"))) Over = nullptr;       // two cuts in half a second are worse than a mast
+            if (IsWhy(Over, TEXT("time")) && Before.bReacts) Over = TEXT("react");
+            if (!Over) Over = Changes(Now, Step);
+            if (Over && !Why) Why = Over;
+            if (!Why && !Plan.bBegun && Rig.Left() < EditEarly) AskNext(PC, nullptr, Rig.Left(), Now);
+        }
     }
     // ---- his own view, before the first
     else if (!Why)
@@ -995,6 +1027,7 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     Before.Misses = Misses;
     if (bOnly)
     {
+        if (Failed == 3 && PalmCarRig::Has(Him)) { OnlyKind = OnlyKind == EKind::Trail ? EKind::Low : EKind::Trail; OnlySide = 0.; }       // no room for that one here: behind him there is
         if (Failed < 5) { Urgent = 0.; return AskNext(PC, Why, .05, Now); }        // it was asked for: other places for the same picture
         Only = nullptr;
         return Home(PC, TEXT("none"), 2.5);
@@ -1013,6 +1046,26 @@ static FAutoConsoleCommandWithWorldAndArgs GPalmShotsTry(TEXT("palm.Shots.Try"),
         UPalmDirector* const Self = UPalmDirector::Of(World);
         const bool bDone = Self && A.Num() && Self->Try(PalmShots::Named(A[0]), A.Num() > 1 ? A[1] : FString(TEXT("hero")), A.Num() > 2 ? FCString::Atof(*A[2]) : 0.f);
         if (!bDone) UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=0 why=nobody"));
+    }));
+
+static FAutoConsoleCommandWithWorldAndArgs GPalmShotsCar(TEXT("palm.Shots.Car"),
+    TEXT("palm.Shots.Car low|tail|side|front|pass [seconds] [left|right] [hero|car|police]: one of the cameras for cars, for so long. By its front wheel, low behind it, far beside it with a long lens, before its nose, from the kerb as it goes by"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
+    {
+        static constexpr EKind Kinds[] = {EKind::Count, EKind::Low, EKind::Trail, EKind::Side, EKind::Nose, EKind::Tele};
+        static_assert(UE_ARRAY_COUNT(Kinds) == int32(PalmCarRig::EMove::Count));
+        FString Who(TEXT("hero"));
+        float Seconds = 0.f;
+        double Side = 0.;
+        for (int32 I = 1; I < A.Num(); ++I)
+        {
+            if (A[I].IsNumeric()) Seconds = FMath::Clamp(FCString::Atof(*A[I]), .5f, 120.f);
+            else if (A[I] == TEXT("left") || A[I] == TEXT("right")) Side = A[I] == TEXT("right") ? 1. : -1.;
+            else Who = A[I];
+        }
+        UPalmDirector* const Self = UPalmDirector::Of(World);
+        const EKind Kind = A.Num() ? Kinds[int32(PalmCarRig::Named(A[0]))] : EKind::Count;
+        if (!Self || !Self->Try(Kind, Who, Seconds, Side)) UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=0 why=nobody"));
     }));
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmShotsPath(TEXT("palm.Shots.Path"),

@@ -29,6 +29,7 @@ TAutoConsoleVariable<int32> CVarWide(TEXT("palm.Shots.Wide"), 1, TEXT("1 = now a
 
 TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cut to a poor picture that would be over in a second; in a bend a place is judged by where he will be round it; and what comes for a moment before a camera far off does not pull it to him. 0 = any picture will do."));
 
+TAutoConsoleVariable<int32> CVarWeight(TEXT("palm.Shots.Weight"), 1, TEXT("1 = the film cameras that go along with a car and are none of palm.Shots.Rig have a weight, too: they fall behind, run up and swing out, and go round a wall before it is in the way. 0 = tied to it, as before."));
 TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden, not by his own back either when two talk. 0 = as it was: up to a second, and from the start."));
 
 constexpr int32 Samples = 5;            // along the way of the camera; each is looked at for the view of him and for room
@@ -478,12 +479,53 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
 
     // The bumps of the road and the jerks of the wheel do not reach the camera.
     const auto Follow = [Step](double Seconds) { return 1. - FMath::Exp(-Step / Seconds); };
-    Yaw += FMath::FindDeltaAngleDegrees(Yaw, Him.Yaw) * Follow(Its.Kind == EKind::Mount ? .05 : .3);
+    const bool bHeavy = Him.bCar && !Its.bWorld && Its.Kind != EKind::Mount && CVarWeight.GetValueOnGameThread() != 0;
+    if (bHeavy)
+    {
+        Turns.X = FMath::Clamp(float(FMath::FindDeltaAngleDegrees(Him.Yaw, Yaw)), -60.f, 60.f);
+        Yaw = Him.Yaw + Turns.To(0.f, 4.6f, Step, .8f);
+    }
+    else Yaw += FMath::FindDeltaAngleDegrees(Yaw, Him.Yaw) * Follow(Its.Kind == EKind::Mount ? .05 : .3);
     High += (Him.At.Z - High) * Follow(.18);
     if (FMath::Abs(Him.At.Z - High) > 200.) High = Him.At.Z;
     const FVector Base(Him.At.X, Him.At.Y, High), Heart = Base + (Him.Heart() - Him.At);
     FVector At = Place(Its, Base, Yaw, Part);
     FCollisionQueryParams Query = Without(Who);
+    if (bHeavy)
+    {
+        // He leaps away from it, it runs up when he brakes, and in a bend it is carried outwards.
+        const FVector Nose = FRotator(0., Him.Yaw, 0.).Vector(), Right(-Nose.Y, Nose.X, 0.);
+        const float Pulls = float(FVector::DotProduct(Him.Push, Nose)) * .01f, Aside = float(FVector::DotProduct(Him.Push, Right)) * .01f;
+        const float Late = PalmDriveRig::Soft(Pulls * .26f, Pulls > 0.f ? 1.7f : 1.2f), Out = PalmDriveRig::Soft(Aside * .16f, .9f);
+        if (bFirst) { Hangs.Set(Late); Sways.Set(Out); }
+        else { Hangs.To(Late, 2.6f, Step, .75f); Sways.To(Out, 2.8f, Step, .8f); }
+        At -= Nose * (Hangs.X * 100.) + Right * (Sways.X * 100.);
+
+        // Round what will be in the way, before it comes nearer. Whoever walks or drives there is gone in a moment, and so is a mast.
+        const auto Free = [&](const FVector& From, const FVector& To)
+        {
+            FHitResult Met;
+            if (!World.SweepSingleByChannel(Met, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(30.f), Query) || Met.bStartPenetrating) return 1.f;
+            if (Cast<ACharacter>(Met.GetActor()) || Cast<APalmVehicle>(Met.GetActor())) return 1.f;
+            const FVector Beside = FVector::CrossProduct(FVector::UpVector, (To - From).GetSafeNormal()).GetSafeNormal() * 75.;
+            if (!World.LineTraceTestByChannel(From + Beside, To + Beside, ECC_Visibility, Query) && !World.LineTraceTestByChannel(From - Beside, To - Beside, ECC_Visibility, Query)) return 1.f;
+            return Met.Time;
+        };
+        double Then = Him.Yaw;
+        const FVector On = Him.Soon(.45, &Then) - Him.At;
+        const double Swings = .6 * FMath::FindDeltaAngleDegrees(Him.Yaw, Then);
+        const auto Sides = [&](float Degrees)
+        {
+            const FVector Arm = (At - Heart).RotateAngleAxis(Degrees, FVector::UpVector), Later = Heart + FVector(On.X, On.Y, 0.);
+            return FMath::Min(Free(Heart, Heart + Arm), Free(Later, Later + Arm.RotateAngleAxis(Swings, FVector::UpVector)));
+        };
+        if (!bFirst) Round.Move(Sides, Step, 1);
+        At = Heart + (At - Heart).RotateAngleAxis(Round.Slide.X, FVector::UpVector);
+        const FVector Later = Heart + FVector(On.X, On.Y, 0.);
+        const float Lacks = 1.f - Free(Later, Later + (At - Heart).RotateAngleAxis(Swings, FVector::UpVector));
+        if (bFirst) Short.Set(0.f);
+        else Short.To(FMath::Min(Lacks, .55f), Lacks > Short.X ? 7.f : 2.4f, Step);
+    }
     FHitResult Hit;
     if (bFirst) Fellow = Him.With;
     if (const AActor* const With = bCutting && Its.Mix > 0.f ? Fellow.Get() : nullptr)
@@ -519,6 +561,7 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         if (bCutting && Its.Kind == EKind::Trail && Him.Greens) Free = FMath::Min(Free, FMath::Max(.3, Him.Greens->Free(Heart, At) - 35. / FMath::Max(1., Long)));      // out of the hedge he walks along
         if (Its.Kind == EKind::Mount && Free < .8) { Free = 1.; Over = TEXT("wall"); }          // nearer to him would be inside his own car
         Reach = Free < Reach ? Free : FMath::Min(Free, Reach + 300. * Step / FMath::Max(1., Long));
+        if (bHeavy) Reach = FMath::Min(Reach, 1. - Short.X);
         if (bCutting && bFirst && Reach < .62 && Its.Kind != EKind::Trail) Over = TEXT("wall");    // no cut to a chin with a wall behind the lens
         Tight = Reach < .45 ? Tight + Step : 0.;
         At = Heart + (At - Heart) * Reach;

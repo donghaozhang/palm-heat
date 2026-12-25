@@ -144,7 +144,7 @@ private:
         int32 Leg = -1;
         bool bServes = false, bGuest = false, bAtOnce = false;
         EJob Job = EJob::None;
-        bool bJogs = false, bFar = false, bRays = true, bMoved = false;
+        bool bJogs = false, bFar = false, bRays = true, bMoved = false, bWalked = false;       // bWalked: he has a way of his own along the pavement, instead of the few steps beside a table
         double Until = 0., SwerveUntil = 0., NotDuck = 0.;
         int32 Left = INDEX_NONE;                // the chair from which he ran away
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
@@ -157,7 +157,9 @@ private:
         EPalmPose Pose = EPalmPose::Sit;
         FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
         float YawFrom = 0.f, YawTo = 0.f;
+        float Steps = 0.f;                      // seconds on his feet from beside the chair to before it, or back
         double Since = 0., Until = 0.;
+        bool OnChair(double Now) const { return Stage == EStage::Sits || (Stage == EStage::Sinks && Now >= Since + Steps * .75); }       // with the last step he begins to sit down
     };
 
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;     // the shapes and paints of the shop

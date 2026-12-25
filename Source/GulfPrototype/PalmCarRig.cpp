@@ -428,18 +428,19 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     const double Post = bSide ? 25. : 110., Widest = bSide ? Brief(Him) : 0.;             // the long one lets a post go by right before it; one that follows would run into it
     const double Now = Free(World, Query, From, Likes, Its.Ball, !bLow, false, Post, Widest);
     DodgeIn -= Dt;
-    for (int32 Look = bFirst ? Looks : PalmCity::Now(&World).Late > .2f && Frame % 2 ? 0 : 1; Look > 0; --Look)
+    const int32 Rounds = bFirst && bSide ? 2 : 1;          // the long one looks between them as well before it begins: tables and parasols stand close
+    for (int32 Look = bFirst ? Rounds * Looks : PalmCity::Now(&World).Late > .2f && Frame % 2 ? 0 : 1; Look > 0; --Look)
     {
         const int32 I = Next;
         Next = (Next + 1) % Looks;
-        double In = Soons[I];
+        double In = Soons[I] + (Look > Looks ? .12 : 0.);
         // Not through what the car itself will stop at.
         const FVector Goes = (Him.Soon(In) - Him.At) * FVector(1., 1., 0.);
         if (const double Far = Goes.Size(); Far > 80. && World.LineTraceSingleByChannel(Hit, Him.At, Him.At + Goes, ECC_Visibility, Query) && !Cast<APalmVehicle>(Hit.GetActor())) In *= FMath::Max(0., Hit.Distance - 80.) / Far;
         FVector Arm;
         const float Across = In > .6 ? WideTo : Wide.X;
         const FVector Then = There(In, Across, Arm) + FVector(0., 0., bLow ? 14. : 0.);        // it will have come up the kerb by then
-        Near[I] = float(1. - Free(World, Query, Arm, Then, Its.Ball + (bLow ? 0.f : 4.f), !bLow, true, Post, Widest));
+        Near[I] = FMath::Max(Rounds > 1 && Look <= Looks ? Near[I] : 0.f, float(1. - Free(World, Query, Arm, Then, Its.Ball + (bLow ? 0.f : 4.f), !bLow, true, Post, Widest)));
         if (Him.Greens && Him.Greens->In(Then, 10.)) Near[I] = FMath::Max(Near[I], bSide ? .25f : .4f);
         if (bSide && I > 1)
         {
@@ -472,7 +473,7 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     else if (Give > Short.X - .01) { Freed = 0.f; Short.To(float(Give), 9.f, Dt); }
     else if ((Freed += Dt) > .35f) Short.To(float(Give), 1.5f, Dt);
     else Short.Coast(9.f, Dt);
-    const bool bWalled = bSide && FMath::Max(Near[1], Near[2]) > .25f;        // a house stands further out there, or something that would hide him too long: the next picture, and no leap to before it
+    const bool bWalled = bSide && FMath::Max3(Near[1], Near[2], bFirst ? Near[3] : 0.f) > .25f;        // a house stands further out there, or something that would hide him too long: the next picture, and no leap to before it
     const bool bJumps = !bFirst && (1. - Now - Short.X) * FVector::Dist(From, Likes) > 70.;          // rather a cut than that
     Short.X = FMath::Clamp(FMath::Max(Short.X, float(1. - Now)), 0.f, bLow ? .4f : .92f);      // the one by the wheel would soon be in the door
     Pressed = FMath::Max(Pressed, Short.X);
@@ -510,18 +511,29 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
             }
             Out = FMath::CountBits(uint64(Cover));
         };
+        // Not up into a parasol or an awning, there or in a moment.
+        const auto Roof = [&](const FVector& At, float Up)
+        {
+            return World.SweepSingleByChannel(Hit, At, At + Him.Going * .5 + FVector(0., 0., Up), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(24.f), Query) && !Cast<ACharacter>(Hit.GetActor());
+        };
         Watch(bFirst ? Points : Cover ? 2 : 1);
         if (bFirst)
         {
             Shown = 2.f;
-            if (Out > 1) { Lift.Set(Its.Rise); Eye.Z += Its.Rise; Shown = 0.f; Watch(Points); }       // then it begins up there
+            if (Out > 1 && !Roof(Eye + FVector(0., 0., Its.Rise), 0.) && Free(World, Query, From, Eye + FVector(0., 0., Its.Rise), Its.Ball, true, false, Post, Widest) > .95)
+            {
+                Lift.Set(Its.Rise);         // then it begins up there
+                Eye.Z += Its.Rise;
+                Shown = 0.f;
+                Watch(Points);
+            }
         }
         else
         {
             Unseen = Out > 2 ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
             Shown = Out > 1 ? 0.f : Shown + Dt;
             const bool bUp = Out > 1 || Shown < 0.f || (Lift.X > 4.f && Shown < 1.3f);
-            Lift.To(bUp ? Its.Rise : 0.f, bUp ? 3.6f : 1.1f, Dt);
+            Lift.To(!bUp ? 0.f : Its.Rise - Lift.X > 8.f && Roof(Eye, Its.Rise - Lift.X) ? Lift.X : Its.Rise, bUp ? 3.6f : 1.1f, Dt);
         }
     }
 
@@ -609,14 +621,12 @@ const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const 
         FHitResult Hit;
         const FVector Sees = Goal + FVector(0., 0., Point++ % 2 ? 50. : 0.);
         const bool bHit = World.LineTraceSingleByChannel(Hit, Eye, Sees, ECC_Visibility, But(Car)) && !Cast<ACharacter>(Hit.GetActor());
-        const APalmVehicle* const Other = bHit ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
         Out = bHit || (Him.Greens && Him.Greens->Hide(Eye, Sees) >= 1.f) ? 3 : 0;
-        Tight = Other && Drives(*Other) ? .8f : .35f;       // who drives by between them is soon gone
     }
     Unseen = Out ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
     if (bFirst) return Out ? TEXT("hidden") : nullptr;
     Shown = Speed < 150. && Past < -500. ? Shown + Dt : 0.f;
-    return Unseen > Tight ? TEXT("hidden") : Past > 5200. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
+    return Unseen > .3f ? TEXT("hidden") : Past > 5200. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
 }
 
 void FCrane::Say(const FShot& Shot, double Clock, const TCHAR* Why) const

@@ -66,6 +66,26 @@ FAutoConsoleVariableRef CVarShape(TEXT("palm.CarShape"), GShape,
 FAutoConsoleCommandWithWorld CmdTell(TEXT("palm.CarBody.Status"), TEXT("One line in the log: how many cars have the new paint and which have the small parts now."),
     FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) { if (const UPalmCarBody* S = World ? World->GetSubsystem<UPalmCarBody>() : nullptr) S->Tell(); }));
 
+// To see the outlines next to each other: a car of every one, from one point to another.
+void Row(const TArray<FString>& Args, UWorld* World)
+{
+    if (!World || Args.Num() < 5) return;
+    const TCHAR* const Row[] = { TEXT("Ronin"), TEXT("Meteora"), TEXT("Palmetto"), TEXT("Scythe"), TEXT("Pico"), TEXT("VantaGT"), TEXT("Brisa"), TEXT("ThresherGT"), TEXT("Drover"), TEXT("Vespera"), TEXT("GladesXL"), TEXT("Cabana") };
+    const auto Number = [&Args](int32 I) { return FCString::Atod(*Args[I]); };
+    FPalmCarPaint Colours;
+    int32 Parked = 0;
+    for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Row)); ++I)
+    {
+        FVector At = FMath::Lerp(FVector(Number(0), Number(1), 0.), FVector(Number(2), Number(3), 0.), I / double(UE_ARRAY_COUNT(Row) - 1));
+        FHitResult Ground;
+        if (World->LineTraceSingleByChannel(Ground, At + FVector(0., 0., 300.), At - FVector(0., 0., 300.), ECC_WorldStatic)) At.Z = Ground.ImpactPoint.Z;
+        if (APalmVehicle* const Car = FPalmCarPaint::Park(*World, Row[I], At, Number(4))) { Colours.Dress(*Car); ++Parked; }
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY row cars=%d"), Parked);
+}
+FAutoConsoleCommandWithWorldAndArgs CmdRow(TEXT("palm.CarBody.Row"), TEXT("palm.CarBody.Row X0 Y0 X1 Y1 YAW: a car of every outline, from one point to the other, all of them facing that way."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Row));
+
 constexpr int32 MostDressed = 5, FewDressed = 3;
 constexpr double DressAt = 1700., UndressAt = 2100.;        // cm, as they look through a lens of ninety degrees
 constexpr double ShadeAt = 700., ShadeUntil = 900.;         // nobody sees the shadow of a handle from further off

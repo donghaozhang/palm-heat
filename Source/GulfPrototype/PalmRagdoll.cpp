@@ -87,6 +87,7 @@ bool FPalmRagdoll::Begin(ACharacter& Body, const FVector& Velocity, const FVecto
         if (!Asset) return false;
         Leader->SetPhysicsAsset(Asset, true);
     }
+    PalmStagger::Rest(Body);        // nobody else poses him from here on, and what is kept below is his own
     MeshLocation = Leader->GetRelativeLocation();
     MeshRotation = Leader->GetRelativeRotation();
     CapsuleCollision = Capsule->GetCollisionEnabled();

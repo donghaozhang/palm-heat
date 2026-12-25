@@ -32,6 +32,8 @@ struct FPalmWallStretch
     ECoat Coat = Bare;              // of a long plain wall: nothing, what the weather does to it, or besides that painted in pieces, each by another hand
     float Cracks = 0.f;             // how many: 1 on an old garden wall
     int32 Big = 0, Bigs = 2;        // which of the large paintings comes first, counted along the whole street, and for how many of either sort this stretch is good
+    TArray<FVector2f> Crown;        // of a wall whose top leans back to a ridge: how far below that and how far back, from its upper edge to there. Else none
+    TArray<FVector3f> Caps;         // and the pieces that have one, from here to there, with the height of the ridge
     float Vast = 1.f;               // so much larger they may be: where nobody comes there is time and a ladder
     TArray<FVector2f> Slats;        // of a roller shutter: heights and how far it stands out there, from the ground to its upper edge, straight from one to the next. It is painted from
                                     // end to end with the long painting that Big says, or, where that is past the last of them, with the creature that comes so much later and, if there
@@ -48,7 +50,7 @@ struct FPalmWallPlan
     TArray<FPalmWallFace> Backs;    // and blank behind
     TArray<FPalmWallBox> Sheets, Paints;
     TArray<FPalmWallBox> Large;     // of the latter: the words and creatures one drives by for
-    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0;
+    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0, Crowns = 0, Dust = 0, Litter = 0;
     int32 Left = 0;                 // places where something would have hung if there had been room
 
     static FPalmWallPlan Of(const FPalmWallStretch& On);

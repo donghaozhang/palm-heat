@@ -37,6 +37,7 @@ public:
 private:
     enum class EStage : uint8 { Waits, Paints, Dyes, Hangs };
     enum class EHit : uint8 { Air, Wall, Other };
+    struct FDepth { float Out = 0.f; UPrimitiveComponent* Its = nullptr; };         // where a ray met a surface that looks the right way
     struct FArt;            // the pictures, made in the background
     struct FMade;           // what hangs on one wall, made in the background
     struct FWall
@@ -44,7 +45,10 @@ private:
         enum EState : uint8 { Fresh, Plans, Hung, Bare };
         FTransform At;                              // its left end on the ground: out along +X, to the right for whoever looks at it along -Y
         FPalmWallStretch On;
-        TWeakObjectPtr<UPrimitiveComponent> Of;     // the house or the garden wall
+        TWeakObjectPtr<UPrimitiveComponent> House;  // the house or the garden wall it belongs to
+        TWeakObjectPtr<UPrimitiveComponent> Of;     // and what the rays find there: before an old house may stand a new ground floor
+        FPalmWallStretch As;                        // what was known of it before the first ray,
+        FVector Stood = FVector::ZeroVector;        // and where: when what they found is taken down they start again from there
         EState Is = Fresh;
         bool bGarden = false;
         float Plane = 0.f;                          // where the wall is along +X; the rays find out
@@ -56,19 +60,23 @@ private:
         TWeakObjectPtr<UStaticMeshComponent> Flat, Loose;
         TArray<FPalmWallBox> Sheets;                // as they hang, for Check
         FIntVector Faults = FIntVector::ZeroValue;
-        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Tris = 0;
+        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Tris = 0, Tries = 0;
     };
 
     void Clear();
     bool Start();                       // draws the words and sends the rest to the background
     bool Dye();                         // one picture a call; true when all are there
     void FindHouses();
+    void Watch(double Time);            // whether they have what others build before them and on them, and whether that is another than it was
+    FWall& Add(UPrimitiveComponent& House, const FVector& Out, const FVector& At);
+    void Renew(FWall& Wall);            // as it was before the first ray
     bool FindGarden();                  // its walls stand only after the picture has opened; true when they have been found
     void Shops(FWall& Wall) const;      // keeps clear of the small shops and what they hang beside them
     int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
-    EHit Ask(const FWall& Wall, float R, float U, float From, float To, float& Out) const;
+    EHit Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met) const;
+    void Upstairs(FWall& Wall);         // the sills over the ground floor: only those with bare wall under them
     void Plan(FWall& Wall);             // off to the background
     void Hang(FWall& Wall);
     void Soak();                        // wet paper is dark and shines
@@ -88,6 +96,7 @@ private:
     EStage Stage = EStage::Waits;
     int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;
     float Soaked = -1.f;
-    double RushTill = 0., SoakAt = 0., SeekAt = 0., SeekTill = 0., HangAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
-    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bOnWall = true, bTold = false;
+    double RushTill = 0., SoakAt = 0., SeekAt = 0., GardenAt = 0., StandAt = 0., OpenAt = 0., HangAt = 0., TellAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
+    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true;
+    uint32 Raised = 0;
 };

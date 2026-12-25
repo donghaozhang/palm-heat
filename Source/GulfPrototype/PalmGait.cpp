@@ -30,6 +30,7 @@ void More(std::atomic<float>& Most, float Value) { if (Value > Most.load(std::me
 
 constexpr float MeasureDown = 1.3f;             // cm over its lowest: so far a ball still bears weight
 constexpr float MeasureFalls = 40.f;            // cm/s up or down: faster, and it does not yet, or no more
+constexpr float MeasureLands = 130.f, MeasureSkims = 220.f;       // cm/s over the ground
 constexpr float MeasureLeast = .07f;            // seconds: shorter is no step
 constexpr float MeasureMarch = 45.f;            // cm/s: a shoe that goes faster than this under a man who does not move walks on the spot
 
@@ -144,7 +145,8 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
         S.Floor = S.bSeen ? FMath::Min(S.Floor + 6.f * Dt, High) : High;
         S.Last = At;
         S.Speed = float(Went.Size2D());
-        const bool bDown = S.bSeen && High < S.Floor + MeasureDown && FMath::Abs(Went.Z) < MeasureFalls;
+        // One that skims over the ground on its way forward does not bear anything.
+        const bool bDown = S.bSeen && High < S.Floor + MeasureDown && FMath::Abs(Went.Z) < MeasureFalls && S.Speed < (S.bDown ? MeasureSkims : MeasureLands);
         S.bSeen = true;
         if (bDown && !S.bDown) { S.At = At; S.Seconds = S.Far = S.Fastest = S.Turned = 0.f; S.bKeys = true; }
         if (bDown)

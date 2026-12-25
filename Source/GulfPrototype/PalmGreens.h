@@ -25,6 +25,8 @@ public:
     float Hide(const FVector& Eye, const FVector& Heart) const;
     /** There is something of a plant on the way. */
     bool Touch(const FVector& From, const FVector& To) const;
+    /** Which part of a picture they take that are no further off than that, 0 to 1. Looks: the way it looks; Across: half of what it shows from side to side, for every cm of the way. */
+    float Veil(const FVector& Eye, const FVector& Looks, double Across, double Far) const;
     /** Which part of the way from him to there is free of them. */
     double Free(const FVector& Heart, const FVector& To) const;
 

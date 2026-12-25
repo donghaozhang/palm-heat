@@ -594,7 +594,8 @@ void FPalmChase::LayWay(FUnit& U, double Now)
         Finds();
         return;
     }
-    if (U.Part == EPart::Seek && !U.bLets && U.Stop >= 0. && U.Line.P.Num() >= 2 && U.S > U.Stop - 400. && Now - U.Since > 2.) U.bLets = true;
+    // With no line there is no way left to the place: he was lost in the middle of a crossing, and that is where it stands itself.
+    if (U.Part == EPart::Seek && !U.bLets && U.Stop >= 0. && (U.Line.P.Num() >= 2 ? U.S > U.Stop - 400. : Him.bSpread) && Now - U.Since > 2.) U.bLets = true;
     if (U.bLets)
     {
         // It has been where he was seen last. From there round the blocks, slowly, and always where nobody has looked for the longest time.

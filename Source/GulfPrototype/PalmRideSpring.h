@@ -15,6 +15,7 @@ struct FPalmRideTune
     float Settles = .5f;                                        // damping of the last degree: a big swing goes on, a small one is over at once
     float Props = 0.f;                                          // the light side comes up by so much more than the heavy side goes down, 0 = as far
     float Kick = 0.f;                                           // cm/s that a corner is thrown up with by a kerb taken at forty
+    float Droop = 18.f;                                         // so far a wheel hangs down out of its arch, cm: any further and it would look as if it had come off, so it leaves the road with the car
 
     enum class EBuild : uint8 { Plain, Sports, Police, Heavy };
     static FPalmRideTune Of(EBuild Build, float MassKg, float Height, float TyreRadius, float FrontX, float RearX, float TrackHalf);

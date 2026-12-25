@@ -8,7 +8,7 @@ struct FPalmRideState;
 /**
  * The body of a car hangs on four springs. The nose dips on the brake and comes up past level when the car stands, the body leans out of a bend and swings back,
  * a kerb lifts one corner after the other. The wheels stay upright on the ground, roll up a kerb and turn as fast as each of them really rolls. How far and how
- * fast follows from the weight, the height and the build of the car (PalmRideSpring.h).
+ * fast follows from the weight, the height and the build of the car (PalmRideSpring.h). The player's car nods as well when one hears it change up a gear.
  * The box of the car, which is what hits things, and where the car is and how fast it goes are not touched by any of it. Boats, bikes and helicopters neither.
  * Near by the tyres that slide leave rubber and smoke (PalmSkid.h).
  *   palm.Ride 0          the body turns with the car at once and never swings, as before

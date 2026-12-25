@@ -449,7 +449,7 @@ bool UPalmLife::NewCall(const FVector& At, const FVector& Ahead, double Now)
         if (Which == INDEX_NONE) return false;
         Not.Add(Which);
         FEntry& Entry = Entries[Which];
-        if (FVector::DistSquared2D(Entry.At, At) < FMath::Square(500.) || !Check(Entry)) continue;
+        if (FVector::DistSquared2D(Entry.At, At) < FMath::Square(500.) || !Check(Entry) || (bOut && bRooms && Now < Entry.Again)) continue;
         const FVector Goes = bOut ? Entry.Out : -Entry.Out, Lane = Entry.At + RightOf(Goes) * InLane, Before = Lane + Entry.Out * 165. + FVector(0., 0., DoorStand);
         // So far off the room behind the glass is dark enough. Nearer by he comes from a place in it that the street does not see, if there is one.
         int32 Starts = INDEX_NONE;
@@ -464,7 +464,7 @@ bool UPalmLife::NewCall(const FVector& At, const FVector& Ahead, double Now)
         for (int32 N = 0; N < Men.Num() && Looked < 5; ++N)
         {
             FMan& Man = Men[(Turn + N) % Men.Num()];
-            if (Man.bJogs || !IsIdle(Man, Now)) continue;
+            if (Man.bJogs || !IsIdle(Man, Now) || (bRooms && Now < Man.NotIn)) continue;
             const APalmPed& Ped = *Man.Ped;
             const FVector P = Ped.GetActorLocation();
             if (bOut)
@@ -589,6 +589,8 @@ void UPalmLife::Visit(const FVector& At, const FVector& Ahead, double Now)
             {
                 ++CameOut;
                 Man->NotBefore = Now + 20.;
+                Man->NotIn = Now + 160.;        // not the same few through the same door, over and over
+                Entry.Again = Now + 24. + 20. * Man->Seed;
                 Quit(*Ped, true);
                 Ped->Phase = 0.f;       // he does not stop on the doorstep
                 Over();
@@ -624,11 +626,13 @@ void UPalmLife::Visit(const FVector& At, const FVector& Ahead, double Now)
             if (Which != INDEX_NONE && Which != Call.Entry)
             {
                 FEntry& Other = Entries[Which];
+                if (bRooms && Now < Other.Again) continue;
                 const FVector There = Check(Other) ? Other.At + RightOf(Other.Out) * InLane - Other.Out * Other.Deep + Up : FVector::ZeroVector;
                 if (Other.Known != 1 || FVector::DistSquared2D(Other.At, At) < FMath::Square(500.) || (!Unseen(There) && FVector::DistSquared(There, Eyes) < FMath::Square(2500.))) continue;       // next time another one
             }
         }
         const bool bElsewhere = Which != INDEX_NONE && Which != Call.Entry;
+        if (!bElsewhere && bRooms && Now < Entry.Again) continue;
         if (!bElsewhere && Calls.ContainsByPredicate([&Call](const FCall& Each) { return &Each != &Call && Each.Entry == Call.Entry && Each.bOut; })) continue;
         const int32 To = bElsewhere ? Which : Call.Entry, From = bElsewhere ? INDEX_NONE : Call.Spot;
         Over();        // Call is gone

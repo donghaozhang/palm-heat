@@ -60,6 +60,9 @@ namespace PalmBeachWalk
     // Where the next picture is taken from. A camera that films stands there already; the camera manager follows it only after the world has ticked. False: there is no camera.
     bool View(const APlayerController& PC, FVector& OutAt, FRotator& OutWay, float& OutFov);
 
+    // Whether no house stands between him, or a camera beside him, and a place on the ground, wherever he looks just now. One ray; always true with palm.Walk.Front 0 and on the other maps.
+    bool InFront(const UWorld* World, const FVector& Ground);
+
     // Whether the player sees somebody who stands there: the middle of his body, or his head, or a shoulder. Nine rays when it is before the camera.
     bool InSight(const UWorld* World, const FVector& Body);
 

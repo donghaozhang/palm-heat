@@ -9,16 +9,16 @@ class UObject;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-// The things people hold: a cup, an ice cream, a newspaper or a map, a camera, a tray, a guitar, an umbrella, a telephone; and the open case of the guitar on the ground before a musician. Most are put together
-// from a few of the engine's plain shapes; the cups (a mug, one to take away, a glass), the guitar, the papers and the umbrella are models made here.
-enum class EPalmProp : uint8 { None, Cup, IceCream, Paper, Camera, Tray, Guitar, Umbrella, Case, Phone, Count };
+// The things people hold: a cup, an ice cream, a newspaper or a map, a camera, a tray, a guitar, an umbrella, a telephone, a bag or a radio by its handle; and the open case of the guitar on the ground before a musician. Most are put together
+// from a few of the engine's plain shapes; the cups (a mug, one to take away, a glass), the guitar, the papers, the umbrella and the bags are models made here.
+enum class EPalmProp : uint8 { None, Cup, IceCream, Paper, Camera, Tray, Guitar, Umbrella, Case, Phone, Bag, Count };
 
 // The shapes and the paints, once for all. Whoever has the shop keeps what Open put into Kept alive.
 struct FPalmPropShop
 {
     TArray<UStaticMesh*> Shapes;
     TArray<UMaterialInstanceDynamic*> Paints;
-    TArray<UStaticMesh*> Models;            // the mug, the cup to take away, the glass, the guitar, an umbrella's stick and its cloth, of one colour or two; empty without the paint for them
+    TArray<UStaticMesh*> Models;            // the mug, the cup to take away, the glass, the guitar, an umbrella's stick and its cloth, of one colour or two, the bag of a shop, the one for the beach, the radio; empty without the paint for them
     TArray<UMaterialInstanceDynamic*> Glazes;
     TArray<UStaticMesh*> Pages;             // of the newspaper, then of the map: the half on his left, the half on his right; empty until what is printed on them is drawn
     bool Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept);

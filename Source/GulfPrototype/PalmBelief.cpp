@@ -3,6 +3,7 @@
 #include "GulfCharacter.h"
 #include "PalmCityState.h"
 #include "PalmController.h"
+#include "PalmPoliceCrew.h"
 #include "PalmPoliceNear.h"
 #include "PalmSquad.h"
 #include "PalmVehicle.h"
@@ -164,16 +165,18 @@ void FPalmBelief::Eyes(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
     M.Looks.RemoveAllSwap([](const FBeliefMind::FLook& L) { return !L.Car.IsValid(); });
     FBeliefMind::FLook* Next = nullptr;
     const APalmVehicle* Who = nullptr;
+    // A car from which both have got out sees nothing.
+    const auto IsBlind = [Pawn](const APalmVehicle& V) { return &V == Pawn || V.IsHidden() || !V.IsResponding() || V.GetDriverCharacter() || FPalmPoliceCrew::Left(V) > 1; };
     for (const APalmVehicle* const V : Cars)
     {
-        if (!V || V == Pawn || V->IsHidden() || !V->IsResponding() || V->GetDriverCharacter()) continue;
+        if (!V || IsBlind(*V)) continue;
         int32 I = M.Looks.IndexOfByPredicate([V](const FBeliefMind::FLook& L) { return L.Car.Get() == V; });
         if (I == INDEX_NONE) { I = M.Looks.AddDefaulted(); M.Looks[I].Car = V; }
     }
     for (FBeliefMind::FLook& L : M.Looks)
     {
         const APalmVehicle* const V = L.Car.Get();
-        if (V == Pawn || V->IsHidden() || !V->IsResponding() || V->GetDriverCharacter()) continue;
+        if (IsBlind(*V)) continue;
         if (L.At > Now + 2.) L.At = Now;
         if (Now >= L.At && (!Next || L.At < Next->At)) { Next = &L; Who = V; }
     }

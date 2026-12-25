@@ -9,6 +9,7 @@ class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UPointLightComponent;
 class UPrimitiveComponent;
 class USceneComponent;
 class UStaticMesh;
@@ -27,6 +28,7 @@ struct FPalmBlow
     float Glass = 0.f;                              // by how much the glass there has given way
     float Wall = 0.f;                               // how far to each side it reaches what was struck: see Reach
     FLinearColor Paint = FLinearColor(.2f, .2f, .2f);
+    const UPrimitiveComponent* Struck = nullptr;    // a palm sheds dry leaves and bark
 };
 
 /**
@@ -47,10 +49,11 @@ public:
     void Blow(const FPalmBlow& Hit);
     /** How far to each side something reaches that was run into there, cm: 28 a post, 95 and more a wall. 0 when the camera is too far away to ask. */
     float Reach(const FVector& At, const FVector& Normal, const AActor* Car) const;
-    /** What has made the dent on this side of the car, 0 nose, 1 tail, 2 left, 3 right. Narrow: 0 a wall, 1 a post. Shot: 1 bullets. Share: how much of the dent is new. */
-    void Face(APalmVehicle& Car, int32 Zone, float Narrow, float Shot, float Share);
-    /** The same for all four sides, as X narrow and Y shot. */
-    void Faces(const APalmVehicle& Car, FVector2f (&Out)[4]) const;
+    /** What has made the dent on this side of the car, 0 nose, 1 tail, 2 left, 3 right. Narrow: 0 a wall, 1 a post. Shot: 1 bullets. Share: how much of the dent is new.
+        Scuff: how badly something has slid along there, 0 to 1. */
+    void Face(APalmVehicle& Car, int32 Zone, float Narrow, float Shot, float Share, float Scuff = 0.f);
+    /** The same for all four sides, as X narrow, Y shot and Z scuffed. */
+    void Faces(const APalmVehicle& Car, FVector3f (&Out)[4]) const;
     /** The hull that carries a car stops where its bumper was, so the body goes on by as much as the metal has given way. Way: where to, in the space of the model. */
     void Press(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, const FVector& Way, float Deep);
     /** A flank slides along something: sparks for as long as it goes on. Called again with every step of it. */
@@ -69,8 +72,6 @@ public:
     /** What a blast throws out in place of the sparks of the pack, which are white and violet nearly until they die: hot metal, yellow at first and red at
         the end. Size as for UPalmPuffs::Blast. Drop: how high it is above the ground, less than 0 when that is not known. */
     void Embers(const FVector& At, float Size, float Drop);
-    /** Pieces of something that is not a car, thrown from there. */
-    void Bits(const FVector& At, const FVector& Way, float Pace, const FLinearColor& Tint, int32 Count, float Size);
 
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     virtual void Deinitialize() override;
@@ -79,7 +80,7 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Paint0, Paint1, Paint2, Paint3, PoolCount };
+    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Leaf, Paint0, Paint1, Paint2, Paint3, PoolCount };
     struct FChip
     {
         FVector X = FVector::ZeroVector, V = FVector::ZeroVector, Axis = FVector::UpVector, Scale = FVector::OneVector;
@@ -129,7 +130,7 @@ private:
         TWeakObjectPtr<APalmVehicle> Car;
         FVector At = FVector::ZeroVector;
         TArray<FCoat> Coats;
-        FVector2f Faces[4] = { { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f }, { .35f, 0.f } };
+        FVector3f Faces[4] = { { .35f, 0.f, 0.f }, { .35f, 0.f, 0.f }, { .35f, 0.f, 0.f }, { .35f, 0.f, 0.f } };
         void Clean() const;
     };
     struct FJet
@@ -145,19 +146,30 @@ private:
         int32 Cloud = 0;
         TWeakObjectPtr<UDecalComponent> Puddle;
     };
-    using FGround = TArray<FVector, TInlineAllocator<6>>;
-    struct FThrow { FVector At, Normal, Motion; float Closing = 0.f, Wall = 0.f; FGround Ground; };
+    using FGround = TArray<FVector, TInlineAllocator<8>>;
+    struct FThrow
+    {
+        FVector At, Normal, Motion;                 // a point of what was struck, away from it, and how the car came along
+        FVector Off = FVector::ZeroVector;          // from there to where the pieces come from
+        float Closing = 0.f, Wall = 0.f;
+        float High = 0.f;                           // the pace at which nearly half of them go up: whoever drives sees nothing that stays lower than his own roof
+        float Carry = 0.f;                          // the share of the car's own pace that all of them keep, and not only those that pass beside a post
+        FGround Ground;
+    };
 
     FPool* PaintPool(const FLinearColor& Tint);
     void Throw(FPool& Pool, const FThrow& From, int32 Count, float SizeLow, float SizeHigh, float Spread, float Lift, const FVector& Shape);
     void Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor);
+    void Shed(const UPrimitiveComponent& Palm, const FThrow& Hit, int32 Count);
+    void Glint(const FVector& At, float Bright);
+    void Flicker(float Dt);
     void MoveChips(float Dt);
     void MoveSparks(float Dt);
     void Slides(float Dt);
     void Cars(float Dt);
     void Leak(FHurt& H, float Dt);
     float Near(const FVector& At) const;
-    void GroundRound(const FVector& At, FGround& Out) const;
+    void GroundRound(const FVector& At, FGround& Out, const FVector& Ahead = FVector::ZeroVector) const;
     FHurt* Of(AActor* Car, USceneComponent* Model, const FVector& Size);
     void Hop(FHurt& H, USceneComponent& Model, float Dt);
     void Fire(const FVector& At, FName Rows, float Seconds);
@@ -177,6 +189,8 @@ private:
     TArray<FJet> Jets;
     TWeakObjectPtr<UInstancedStaticMeshComponent> Hot, Cool;
     int32 HotShown = 0, CoolShown = 0;
+    TWeakObjectPtr<UPointLightComponent> Lamp;      // what the sparks throw on the paint and the road, for as long as they fly
+    float Lit = 0.f;
     UPROPERTY() TArray<TObjectPtr<UObject>> Kept;
     UPROPERTY() TObjectPtr<UMaterialInterface> Wet;
     TArray<TWeakObjectPtr<UDecalComponent>> Puddles;

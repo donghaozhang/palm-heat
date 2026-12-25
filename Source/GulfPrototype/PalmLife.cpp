@@ -562,7 +562,9 @@ void UPalmLife::Free(APalmPed& Ped, bool bMoves)
 void UPalmLife::Settle(APalmPed& Ped) const
 {
     const EPalmRole Role = Ped.GetRole();
-    const double Most = Role == EPalmRole::Waiter ? 220. : Role == EPalmRole::Beachgoer ? 340. : 680. + Ped.GetRosterIndex() % 5 * 73.;       // so far he goes from there: APalmPed::NextStop
+    const FMan* const Man = Men.FindByPredicate([&Ped](const FMan& Each) { return Each.Ped.Get() == &Ped; });
+    const bool bStrolls = CVarStrolls.GetValueOnGameThread() != 0 && Role != EPalmRole::Beachgoer && !(Role == EPalmRole::Waiter && Man && Man->bServes);
+    const double Most = Role == EPalmRole::Waiter && !bStrolls ? 220. : Role == EPalmRole::Beachgoer ? 340. : 680. + Ped.GetRosterIndex() % 5 * 73.;       // so far he goes from there: APalmPed::NextStop
     const FVector P = Ped.GetActorLocation();
     const auto IsDry = [](const FVector& From, const FVector& To)
     {
@@ -573,8 +575,7 @@ void UPalmLife::Settle(APalmPed& Ped) const
     };
     Ped.Home = P;
     Ped.HalfWay = 0.f;
-    const FMan* const Man = Men.FindByPredicate([&Ped](const FMan& Each) { return Each.Ped.Get() == &Ped; });
-    if (CVarStrolls.GetValueOnGameThread() != 0 && Role != EPalmRole::Beachgoer && !(Role == EPalmRole::Waiter && Man && Man->bServes))
+    if (bStrolls)
     {
         // A good length of the pavement nearest to him that he can get to, each of them on a line of his own.
         TArray<PalmBeachWalk::FStretch, TInlineAllocator<16>> Ways;
@@ -623,7 +624,10 @@ void UPalmLife::Settle(APalmPed& Ped) const
             Ped.Along = Line;
             Ped.HalfWay = float(FMath::Max(45., Best * .5));
         }
-        if (Best > 0.) return;
+        if (Best > 480.) return;
+        Ped.Home = P;       // things all round him: as below
+        Ped.Along = First;
+        Ped.HalfWay = 0.f;
     }
     int32 Id = 0;
     FVector Near, End;
@@ -633,7 +637,7 @@ void UPalmLife::Settle(APalmPed& Ped) const
         Ped.Along = (End - Near).GetSafeNormal2D();
         FVector Middle = Near + Ped.Along * (Length > Most * 2. ? FMath::Clamp(FVector::DotProduct(P - Near, Ped.Along), Most, Length - Most) : Length * .5);
         Middle.Z = P.Z;
-        if (FVector::DistSquared2D(Middle, P) < FMath::Square(2500.) && IsDry(P, Middle) && IsDry(Middle - Ped.Along * Most, Middle + Ped.Along * Most)) { Ped.Home = Middle; return; }
+        if (FVector::DistSquared2D(Middle, P) < FMath::Square(2500.) && IsDry(P, Middle) && IsDry(Middle - Ped.Along * Most, Middle + Ped.Along * Most)) { Ped.Home = Middle; if (bStrolls) Ped.HalfWay = float(Most); return; }
     }
     const FVector First = Ped.Along;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLifeWay), false, &Ped);
@@ -644,6 +648,7 @@ void UPalmLife::Settle(APalmPed& Ped) const
             FHitResult Hit;
             if (!IsDry(From, To) || (bThings && GetWorld()->SweepSingleByObjectType(Hit, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(26.f), Query))) continue;
             Ped.Along = Line;
+            if (bStrolls) Ped.HalfWay = float(Most);
             return;
         }
 }

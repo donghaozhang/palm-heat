@@ -181,9 +181,9 @@ FVector3f PalmDentShape::FBend::Crushed(const FVector3f& From, uint8 Part) const
         {
             const float Along = FMath::Abs(From.X - D.At.X) - D.Half, Into = (From.Y - D.At.Y) * D.In.Y;
             if (Along > 20.f || Into > 22.f || From.Z < D.Low - 9.f || From.Z > D.High + 9.f) continue;
-            const float Wander = 2.5f * Noise(From.X / 38.f, 1.7f, float(D.Seed % 97u));
+            const float Wander = 1.8f * Noise(From.X / 74.f, 1.7f, float(D.Seed % 97u));
             const float Edge = FMath::Min(From.Z + Wander - D.Low, D.High - From.Z - Wander);
-            const float Depth = D.Deep * (1.f - Smooth(0.f, 20.f, Along)) * Smooth(-6.f, 3.f, Edge) * (.8f + .35f * Noise(From.X / 17.f, From.Z / 30.f, 4.f) + .16f * Fold(From.X / 11.f + .4f * Noise(From.X / 40.f, From.Z / 12.f, 8.f)));
+            const float Depth = D.Deep * (1.f - Smooth(0.f, 20.f, Along)) * Smooth(-6.f, 3.f, Edge) * (.9f + .2f * Noise(From.X / 80.f, From.Z / 40.f, 4.f));          // one long hollow: what is in the lacquer shows every wave
             P += D.In * FMath::Max(0.f, Depth - .06f * FMath::Max(0.f, Into) * D.Deep);
             continue;
         }
@@ -318,12 +318,13 @@ FVector3f PalmDentShape::FBend::Worn(const FVector3f& P, const FVector3f& N) con
         if (F.A <= 0.f) continue;
         const float Near = 1.f - Smooth(.5f * F.Q + 3.f, 1.1f * F.Q + 9.f, F.U);
         const float Touched = Smooth(.72f, 1.f, F.A) * Near * Faces;
-        // What stood out of the rest was rubbed, in long level streaks; the hollows keep their lacquer and some dirty scratches. Bare steel is on the edges of the folds only.
-        const float High = Smooth(-.38f, .72f, .75f * Noise(F.W / 58.f, P.Z / 6.5f, Shift + 21.f) + .35f * Noise(F.W / 34.f, P.Z / 4.f, Shift + 33.f) - .3f * Noise(F.W / 21.f, P.Z / 25.f, Shift + 9.f));
+        // What stood out of the rest was rubbed most, in long level lines; the hollows keep their lacquer and some dirty scratches. Bare steel is on the edges of the folds, and in threads.
+        const bool bPost = D.Half < 45.f;
+        const float Lines = .72f * Noise(F.W / 110.f, P.Z / 4.f, Shift + 21.f) + .42f * Noise(F.W / 42.f, P.Z / 3.f, Shift + 33.f) + (bPost ? .4f : .62f) * Smooth(9.f, 0.f, F.U) - (bPost ? .55f : .5f);
+        const float Bare = Smooth(-.1f, .36f, Lines), Steel = Smooth(.6f, 1.f, Bare) * Smooth(.05f, .55f, Noise(F.W / 70.f, P.Z / 3.f, Shift + 57.f)), Much = Touched * FMath::Min(1.f, 1.3f * D.Rub);
         const float Firm = Near * FMath::Min(1.f, F.Q / 14.f), Crease = Smooth(.075f, .015f, FMath::Abs(F.A - .92f)) * Firm, Second = Smooth(.08f, .02f, FMath::Abs(F.A - .5f - .2f * Noise(P.Z / 14.f, P.X / 14.f, Shift))) * Firm;
-        const float Here = .78f * Touched * (.16f + .84f * High);
-        Gone = FMath::Max(Gone, D.Rub * FMath::Clamp(Here + .5f * Crease + .24f * Second, 0.f, 1.f));
-        Raw = FMath::Max(Raw, D.Rub * FMath::Clamp(Here * (.1f + .6f * Smooth(.72f, 1.f, High)) + .5f * Crease, 0.f, 1.f));
+        Gone = FMath::Max(Gone, Much * (.2f + .8f * Bare) + D.Rub * (.5f * Crease + .24f * Second));
+        Raw = FMath::Max(Raw, Much * Bare * (.16f + .8f * Steel) + D.Rub * .5f * Crease);
     }
     return FVector3f(FMath::Clamp(Gone, 0.f, 1.f), FMath::Clamp(Raw, 0.f, 1.f), FMath::Clamp(Dark, 0.f, 1.f));
 }

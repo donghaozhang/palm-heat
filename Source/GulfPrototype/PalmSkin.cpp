@@ -267,6 +267,8 @@ void UPalmSkin::Ask()
         if (PalmPicture::Read(TEXT("Shirt_Detail"), Dots, W, H))
         {
             PalmPaint::Wash(Dots, W, H, bFine ? 0.f : .12f);        // the clouds in it looked as if he had never washed it
+            // In the small of his back, right above the belt, the picture has crumples as dark as soot. In the sun they were brown stains, and there one looks all day.
+            if (bFine) PalmPaint::Clean(Dots, W, H, .33f, .69f, .90f);
             PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Shirt);
         }
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;

@@ -4,6 +4,9 @@
 #include "PalmImpactFeedback.h"
 #include "PalmStreetWater.h"
 #include "PalmTiny.h"
+#include "PalmTyre.h"
+#include "PalmVehicle.h"
+#include "PalmWheels.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
 #include "Components/DecalComponent.h"
@@ -42,7 +45,7 @@ constexpr int32 Puffs = 72, Thin = 24;                  // Thin: so many of them
 constexpr int32 Across = 64, Along = 256, Deeper = 512; // the picture of a strip, in dots; Deeper: that of a rut is so long, for the marks of the tread
 
 /** What lies on the ground in strips: rubber, a lane without water on a wet road, a rut in the sand. */
-enum EStrip : uint8 { Rubbed, Lane, Rut, Kinds };
+enum EStrip : uint8 { Rubbed, Lane, Rut, Damp, Kinds };        // Damp: the water a tyre carries out of a pool onto dry road
 struct FSort
 {
     int32 Many;                     // so many of them, the oldest is taken for the next one
@@ -52,7 +55,7 @@ struct FSort
 };
 constexpr float Opens = .95f;       // a fresh lane: how much of the shine of the water is gone in it
 constexpr int32 Pales = 8;          // so many of the oldest strips are on their way out
-constexpr FSort Sorts[Kinds] = { { 72, 420., 14., 560., 7.f, 0 }, { 56, 450., 14., 560., 7.f, 6 }, { 48, 300., 26., 320., 22.f, 3 } };
+constexpr FSort Sorts[Kinds] = { { 72, 420., 14., 560., 7.f, 0 }, { 56, 450., 14., 560., 7.f, 6 }, { 48, 300., 26., 320., 22.f, 3 }, { 36, 420., 13., 560., 7.f, 1 } };
 
 struct FPuff
 {
@@ -88,6 +91,8 @@ struct FSkids
     TWeakObjectPtr<UInstancedStaticMeshComponent> Cloud;
     FPool Pools[Kinds];
     TMap<uint64, FLine> Lines;
+    TMap<uint64, float> Soaked;                 // of each wheel: how much water it still carries, 0 to 1
+    TArray<float> Wrote;                        // of the damp strips: how much was laid
     TMap<uint64, float> Sand;                   // of each wheel on the beach: how much of the next puff it has thrown up already
     FPuff Puff[Puffs];
     TArray<FTransform> At;
@@ -261,6 +266,18 @@ bool Make(UWorld* World)
         Look.SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
         Look.SetScalarParameterValue(TEXT("TileU"), -.5f);
     });
+    // The same for water that a tyre has carried along, dark and a little shiny.
+    UTexture2D* const Print = Of ? Picture(FIntPoint(Across * 2, Along), true, [](int32 X, int32 Y) { return FColor(255, 255, 255, uint8(127.f * Dry(X % Across, Y, X >= Across) + .5f)); }) : nullptr;
+    UTexture2D* const Sheen = Of ? Picture(FIntPoint(4, 4), false, [](int32, int32) { return FColor(96, 0, 255, 255); }) : nullptr;
+    if (Print && Sheen) Hang(Holder, Damp, Of, [&](UMaterialInstanceDynamic& Look)
+    {
+        Look.SetTextureParameterValue(TEXT("Base Color"), Print);
+        Look.SetTextureParameterValue(TEXT("RMA"), Sheen);
+        Look.SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.024f, .024f, .026f));
+        Look.SetScalarParameterValue(TEXT("Roughness"), 1.f);
+        Look.SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
+        Look.SetScalarParameterValue(TEXT("TileU"), -.5f);
+    });
     // Only how rough the road is changes in a lane: the lines painted on it go on under it.
     UMaterialInterface* const Rolled = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmLane.M_PalmLane"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     UTexture2D* const Open = Rolled ? Picture(FIntPoint(Across * 2, Along), false, [](int32 X, int32 Y) { const uint8 Is = uint8(255.f * Dry(X % Across, Y, X >= Across) + .5f); return FColor(Is, Is, Is, Is); }) : nullptr;
@@ -311,6 +328,9 @@ UMaterialInstanceDynamic* LookOf(const FLine& Line)
     return Strip ? Cast<UMaterialInstanceDynamic>(Strip->GetDecalMaterial()) : nullptr;
 }
 
+/** Of a print of water, for the same material. */
+float Water(float Left) { return 2.f * (.62f * Left - .25f); }
+
 /** The harder it slides the more it leaves. The material covers a + a * (Opacity - a), and a is a half where the rubber lies thickest. */
 void Ink(FLine& Line, float Slip)
 {
@@ -333,6 +353,7 @@ void Pale(EStrip Kind)
         UMaterialInstanceDynamic* const Look = Strip && Strip->IsVisible() ? Cast<UMaterialInstanceDynamic>(Strip->GetDecalMaterial()) : nullptr;
         if (!Look) continue;
         const float Left = (K + 1.f) / (Pales + 1.f);
+        if (Kind == Damp) continue;             // they dry by themselves (Dries)
         if (Kind == Rut) Look->SetScalarParameterValue(TEXT("Strength"), Left);
         else Look->SetScalarParameterValue(TEXT("Opacity"), FMath::Lerp(-.6f, Pool.Shown[Index], Left));         // at -.6 the material covers nothing any more
     }
@@ -350,7 +371,7 @@ void Lay(FLine& Line, const FVector& Normal)
     // The strip grows with the car, but the picture lies still under it.
     if (UMaterialInstanceDynamic* const Look = LookOf(Line))
     {
-        if (Line.Kind == Rubbed) Look->SetScalarParameterValue(TEXT("TileV"), float((Long + .8) / Sort.Shows) - 1.f);
+        if (Line.Kind == Rubbed || Line.Kind == Damp) Look->SetScalarParameterValue(TEXT("TileV"), float((Long + .8) / Sort.Shows) - 1.f);
         else Look->SetVectorParameterValue(TEXT("UVScale"), FLinearColor(.5f, float((Long + .8) / Sort.Shows), 0.f, 0.f));
     }
     if (!Strip->IsVisible()) Strip->SetVisibility(true);
@@ -371,7 +392,7 @@ void Begin(FLine& Line, const FVector& From, float Slip, double Run)
     const float Across0 = bComes ? .5f : 0.f, Along0 = float(FMath::Frac((Line.Run - .4) / Shows));
     if (UMaterialInstanceDynamic* const Look = LookOf(Line))
     {
-        if (Line.Kind == Rubbed)
+        if (Line.Kind == Rubbed || Line.Kind == Damp)
         {
             Look->SetScalarParameterValue(TEXT("U Offset"), Across0);
             Look->SetScalarParameterValue(TEXT("V Offset"), Along0);
@@ -384,6 +405,12 @@ void Begin(FLine& Line, const FVector& From, float Slip, double Run)
     }
     Pool.Shown[Line.Index] = 1.f;
     if (Line.Kind == Rubbed) Ink(Line, Slip);
+    if (Line.Kind == Damp)
+    {
+        if (Skids.Wrote.Num() < Pool.Marks.Num()) Skids.Wrote.SetNumZeroed(Pool.Marks.Num());
+        Skids.Wrote[Line.Index] = Slip; Pool.Shown[Line.Index] = Slip;
+        if (UMaterialInstanceDynamic* const Look = LookOf(Line)) Look->SetScalarParameterValue(TEXT("Opacity"), Water(Slip));
+    }
     Line.Slip = Slip;
     ++Pool.Count;
     Pale(Line.Kind);
@@ -439,6 +466,11 @@ void Blow(const FVector& Ground, const FVector& Speed, float Slip, float Wet)
         P.V = Speed * Dice.FRandRange(.08f, .26f) + FVector(Dice.FRandRange(-110.f, 110.f), Dice.FRandRange(-110.f, 110.f), Dice.FRandRange(25.f, 90.f)) * Much;
         P.Age = 0.f; P.Life = Dice.FRandRange(2.f, 3.6f) * Much; P.Size = 430.f * Dice.FRandRange(.75f, 1.2f) * Much;
         P.Thick = FMath::Lerp(.3f, .8f, Slip) * Dice.FRandRange(.8f, 1.1f) * (1.f - .85f * Wet); P.Seed = Dice.FRandRange(.002f, .998f);
+        if (UPalmTyres::IsOn() && Slip < .4f)
+        {
+            // A wisp: few big puffs lay there like plates. Many small ones close to the road run together into one low streak.
+            P.At.Z -= 7.; P.V.Z *= .45f; P.Size *= .5f; P.Life *= .8f; P.Thick *= .7f;
+        }
         ++Skids.Blown;
         return;
     }
@@ -514,6 +546,31 @@ bool Close(double Now, float Rain)
     return bAny;
 }
 
+/** The prints of wet tyres dry on the road, the thin ones first. False when there are none left. */
+bool Dries(double Now)
+{
+    FPool& Pool = Skids.Pools[Damp];
+    bool bAny = false;
+    for (int32 I = 0; I < Pool.Marks.Num() && I < Skids.Wrote.Num(); ++I)
+    {
+        if (Skids.Wrote[I] <= 0.f) continue;
+        UDecalComponent* const Strip = Pool.Marks[I].Get();
+        const float Turn = FMath::Min(1.f, float((I - Pool.Next + Pool.Marks.Num()) % Pool.Marks.Num() + 1) / 5.f);
+        const float Left = Strip && GOn != 0 && GTracks != 0 ? Skids.Wrote[I] * Turn * (1.f - FMath::SmoothStep(.2f, 1.f, float(Now - Pool.Laid[I]) / FMath::Lerp(6.f, 16.f, Skids.Wrote[I]))) : 0.f;
+        if (Left <= .01f)
+        {
+            Skids.Wrote[I] = Pool.Shown[I] = 0.f;
+            if (Strip) Strip->SetVisibility(false);
+            continue;
+        }
+        bAny = true;
+        if (FMath::Abs(Left - Pool.Shown[I]) < .03f) continue;
+        Pool.Shown[I] = Left;
+        if (UMaterialInstanceDynamic* const Look = Cast<UMaterialInstanceDynamic>(Strip->GetDecalMaterial())) Look->SetScalarParameterValue(TEXT("Opacity"), Water(Left));
+    }
+    return bAny;
+}
+
 void Tick(TWeakObjectPtr<UWorld> In)
 {
     UWorld* const World = In.Get();
@@ -554,6 +611,7 @@ void Tick(TWeakObjectPtr<UWorld> In)
     if (bAny) Cloud->BatchUpdateInstancesTransforms(0, Skids.At, true, false, false);
     const double Now = World->GetTimeSeconds();
     for (auto& [Key, Line] : Skids.Lines) if (Line.Kind == Rubbed && Line.Strip.IsValid() && Now - Line.Seen > .12) End(Line);
+    bAny |= Dries(Now);
     bAny |= Close(Now, PalmCity::Now(World).Rain) || Now - Skids.Slid < .2;        // a tyre that has only begun to slide does not smoke yet
     if (bAny)
     {
@@ -631,8 +689,22 @@ void Roll(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& 
 {
     UWorld* const World = Car.GetWorld();
     if (GOn == 0 || GTracks == 0 || Dt <= 0.f || !World) return;
-    if (!bSand && PalmCity::Now(World).Wet < .4f) return;
-    const EStrip Kind = bSand ? Rut : Lane;
+    // On a road that is dry but for its pools a tyre takes some of the water along, less and less, and prints it there.
+    float Carries = 0.f;
+    if (!bSand && PalmCity::Now(World).Wet < .4f)
+    {
+        const UPalmStreetWater* const Water = UPalmTyres::IsOn() ? World->GetSubsystem<UPalmStreetWater>() : nullptr;
+        if (!Water) return;
+        const float Cover = Water->CoverAt(Ground);
+        const uint64 Of = (uint64(Car.GetUniqueID()) << 2) | uint64(Corner & 3);
+        float* const Has = Cover > .55f ? &Skids.Soaked.FindOrAdd(Of) : Skids.Soaked.Find(Of);
+        if (!Has) return;
+        *Has = Cover > .55f ? FMath::Min(1.f, *Has + 12.f * Dt) : *Has - float(Speed.Size2D()) * Dt / 2600.f;
+        if (*Has <= .02f) { Skids.Soaked.Remove(Of); return; }
+        if (Cover > .5f) return;
+        Carries = FMath::Min(1.f, *Has * 1.15f);
+    }
+    const EStrip Kind = bSand ? Rut : Carries > 0.f ? Damp : Lane;
     if (!Make(World) || !Skids.Pools[Kind].Marks.Num()) return;
     const uint64 Began = FPlatformTime::Cycles64();
     const double Now = World->GetTimeSeconds();
@@ -641,18 +713,18 @@ void Roll(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& 
     if (bNew) Line.From = Line.To = Ground;
     const FVector Was = Line.To, Went = Ground - Was;
     Line.Seen = Now; Line.To = Ground;
-    if (bNew || (FVector::DistSquared(Was, Line.From) > 3600. && IsOver(Line, Went)))
+    if (bNew || (FVector::DistSquared(Was, Line.From) > 3600. && (IsOver(Line, Went) || (Kind == Damp && Line.Slip - Carries > .07f))))
     {
         const double Run = bNew ? 0. : Line.Run + FVector::Dist(Was, Line.From);
         // In a pool it closes behind the wheel at once, and on a lawn there is nothing to press aside. Beside the beach one wheel may run on stone while the other is on the sand.
         const UPalmStreetWater* const Water = World->GetSubsystem<UPalmStreetWater>();
         Line.bRoad = bSand ? Under(Car, Ground) == EPalmGround::Sand : (!Water || Water->CoverAt(Ground) < .9f) && IsRoad(Car, Ground);
-        if (Line.bRoad) Begin(Line, Was, bSand ? 1.f : Opens, Run);
+        if (Line.bRoad) Begin(Line, Was, bSand ? 1.f : Kind == Damp ? Carries : Opens, Run);
         else { Line.From = Was; Line.Run = Run; Line.Strip = nullptr; }
     }
     if (Line.Strip.IsValid()) { Skids.Pools[Kind].Laid[Line.Index] = Now; Lay(Line, Normal); }
     Skids.Took += FPlatformTime::Cycles64() - Began;
-    if (Kind == Lane) Run(World);
+    if (Kind != Rut) Run(World);
 }
 
 void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes)
@@ -687,7 +759,7 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
         Skids.Metres += Went.Size() * .01;
         Dress(Now);
         const float Heat = Skids.bThick ? Slip * Smokes : Slip;
-        Line.Owes += Dt * (Skids.bThick ? FMath::Lerp(5.f, 20.f, Heat) : FMath::Lerp(6.f, 15.f, Heat)) * (City.Late > .2f ? .5f : 1.f);
+        Line.Owes += Dt * (Skids.bThick ? FMath::Lerp(5.f, 20.f, Heat) + (UPalmTyres::IsOn() && Heat < .4f ? 11.f : 0.f) : FMath::Lerp(6.f, 15.f, Heat)) * (City.Late > .2f ? .5f : 1.f);
         for (; Line.Owes >= 1.f; Line.Owes -= 1.f) Blow(Ground, Speed, Heat, City.Wet);
     }
     Skids.Took += FPlatformTime::Cycles64() - Began;
@@ -729,5 +801,11 @@ void FPalmSkid::Dust(const APawn& Car, int32 Corner, const FVector& Ground, cons
 
 void FPalmSkid::Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes)
 {
+    // The body leans out of a bend and presses the outer tyres into the road: they leave the black mark, those inside hardly one.
+    if (const APalmVehicle* const V = UPalmTyres::IsOn() ? Cast<APalmVehicle>(&Car) : nullptr; V && V->GetVehicleKind() == EPalmVehicleKind::Car)
+    {
+        const float Leans = FMath::Clamp(UPalmWheels::RoadOf(*V).LateralAcceleration / 700.f, -1.f, 1.f) * (Corner & 1 ? -1.f : 1.f);
+        Slip = FMath::Clamp(Slip * (1.f + (Leans > 0.f ? .7f : .66f) * Leans), 0.f, 1.f);
+    }
     PalmSkid::Slide(Car, Corner, Ground, Normal, Speed, Slip, Dt, Smokes);
 }

@@ -569,34 +569,38 @@ struct FDresser
             if (Room < 130. || Is.Rows.Num() == 0) continue;
             At(Is.Spot);
             const bool bStreet = Street(W);
-            const double Off = .4 * (Turn++ % 4), Top = Is.High, A = Is.From, B = Is.To;
-            if (B - A < 150.) continue;
-            switch (Order.Manner)
-            {
-            case FOrder::Deco:
-                for (int32 I = 0; I < 3; ++I) Big.Box(A - 4. - Off, B + 4. + Off, Top - 26. - I * 17., Top - 18. - I * 17., 0., 5. + Off, Accent, FModel::Open, 1.);
-                Big.Box(A - 7. - Off, B + 7. + Off, Top - 6., Top + 7. + Off, -34., 8. + Off, Trim, FModel::Open, 2.);
-                if (bStreet) Stepped(W);
-                break;
-            case FOrder::Tiled:
-                Tiles(A - 46., B + 46., Top - 10. + Off, 62., Top + 52. + Off, -34., bStreet);
-                break;
-            case FOrder::Modern:
-                Big.Box(A - 9. - Off, B + 9. + Off, Top - 22., Top + 12. + Off, -36., 10. + Off, White, FModel::Open, 2.);
-                if (bStreet) Folded(W);
-                break;
-            default:
-                Big.Box(A - 26. - Off, B + 26. + Off, Top - 14., Top + 8. + Off, -34., 27. + Off, Trim, FModel::Open, 3.);
-                Big.Box(A - 14. - Off, B + 14. + Off, Top - 32., Top - 14., 0., 15. + Off, Trim, FModel::Open, 2.);
-                if (bStreet) for (double R = A + 12.; R < B - 8.; R += 44.) Fine.Box(R, R + 20., Top - 32., Top - 14., 14., 23., Trim, FModel::Open, 1.);
-                Big.Box(A - 7. - Off, B + 7. + Off, Top - 74., Top - 66., 0., 7. + Off, Trim, FModel::Open, 1.5);
-                if (bStreet) Gable(W);
-                break;
-            }
-            // One line round the house at each floor.
-            if (Is.Ledges.Num() == 0 && Order.Manner != FOrder::Tiled)
-                for (const FWall::FRow& Row : Is.Rows) Big.Box(A - 3. - Off, B + 3. + Off, Row.U - Row.High * .5 - 34., Row.U - Row.High * .5 - 26., 0., 4. + Off, Order.Manner == FOrder::Deco ? Accent : Trim, FModel::Open, 1.);
+            const double Off = .4 * (Turn++ % 4);
+            for (const FVector2D& Part : Is.Runs) Crown(Is, Part.X, Part.Y, Off, bStreet);
+            if (!bStreet || Is.To - Is.From < 300.) continue;
+            if (Order.Manner == FOrder::Deco) Stepped(W); else if (Order.Manner == FOrder::Modern) Folded(W); else if (Order.Manner == FOrder::Flats) Gable(W);
         }
+    }
+    // Along the top of a wall, from A to B. Off: a little of its own for each, so that two that meet do not lie in one plane.
+    void Crown(const FWall& Is, double A, double B, double Off, bool bStreet)
+    {
+        const double Top = Is.High;
+        switch (Order.Manner)
+        {
+        case FOrder::Deco:
+            for (int32 I = 0; I < 3; ++I) Big.Box(A - 4. - Off, B + 4. + Off, Top - 26. - I * 17., Top - 18. - I * 17., 0., 5. + Off, Accent, FModel::Open, 1.);
+            Big.Box(A - 7. - Off, B + 7. + Off, Top - 6., Top + 7. + Off, -34., 8. + Off, Trim, FModel::Open, 2.);
+            break;
+        case FOrder::Tiled:
+            Tiles(A - 46., B + 46., Top - 10. + Off, 62., Top + 52. + Off, -34., bStreet);
+            break;
+        case FOrder::Modern:
+            Big.Box(A - 9. - Off, B + 9. + Off, Top - 22., Top + 12. + Off, -36., 10. + Off, White, FModel::Open, 2.);
+            break;
+        default:
+            Big.Box(A - 26. - Off, B + 26. + Off, Top - 14., Top + 8. + Off, -34., 27. + Off, Trim, FModel::Open, 3.);
+            Big.Box(A - 14. - Off, B + 14. + Off, Top - 32., Top - 14., 0., 15. + Off, Trim, FModel::Open, 2.);
+            if (bStreet) for (double R = A + 12.; R < B - 8.; R += 44.) Fine.Box(R, R + 20., Top - 32., Top - 14., 14., 23., Trim, FModel::Open, 1.);
+            Big.Box(A - 7. - Off, B + 7. + Off, Top - 74., Top - 66., 0., 7. + Off, Trim, FModel::Open, 1.5);
+            break;
+        }
+        // One line round the house at each floor.
+        if (Is.Ledges.Num() == 0 && Order.Manner != FOrder::Tiled)
+            for (const FWall::FRow& Row : Is.Rows) Big.Box(A - 3. - Off, B + 3. + Off, Row.U - Row.High * .5 - 34., Row.U - Row.High * .5 - 26., 0., 4. + Off, Order.Manner == FOrder::Deco ? Accent : Trim, FModel::Open, 1.);
     }
     // The middle of the front goes up in steps, ribbed, with a mast on it.
     void Stepped(int32 W)
@@ -955,7 +959,8 @@ struct FDresser
         }
         Try(150., 190., 420., 900., 14, [&](const FModel::FSpot& Spot) { Hut(Spot, U); });
         if (Order.Manner == FOrder::Flats || Order.Seed % 4 == 1) Try(150., 150., 110., 420., 16, [&](const FModel::FSpot& Spot) { Tank(Spot, U); });
-        const int32 Units = 2 + Among(3);
+        const FVector Size = Shape.Bounds.Max - Shape.Bounds.Min;
+        const int32 Units = 2 + Among(3) + (Size.X * Size.Y > 9.e6 ? 2 : 0);
         for (int32 I = 0; I < Units; ++I) { const double W = I ? 62. : 120., D = I ? 45. : 72., H = I ? 82. : 118.; Try(W, D, I ? 70. : 150., 700., 10, [&](const FModel::FSpot& Spot) { Unit(Spot, U, W, D, H); }); }
         const int32 Aerials = Order.Manner == FOrder::Flats ? 3 : 1 + Among(2);
         for (int32 I = 0; I < Aerials; ++I) Try(65., 80., 30., 500., 8, [&](const FModel::FSpot& Spot) { Aerial(Spot, U); });

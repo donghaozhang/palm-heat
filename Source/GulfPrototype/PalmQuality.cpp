@@ -4,6 +4,7 @@
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmFps.h"
+#include "PalmLawn.h"
 #include "PalmMap.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -157,6 +158,7 @@ void PutBack(TArray<FKept>& From)
 void Relieve(bool bMore, const PalmFps::FSpan* Span, const TCHAR* Why)
 {
     if (bMore ? Relief >= MostRelief : Relief <= 0) return;
+    UPalmLawn::GiveBack();
     const int32 Was = Relief;
     if (bMore)
     {
@@ -211,6 +213,7 @@ void Apply()
 {
     const int32 Want = Wanted();
     if (Want == InForce) return;
+    UPalmLawn::GiveBack();          // what a lawn asks for just now is not what was there, and must not be kept as that
     while (Relief > 0) Relieve(false, nullptr, TEXT("quality"));
     ReliefHold = 30.f;
     PutBack(Kept);

@@ -20,6 +20,8 @@ namespace PalmKitShape
     int32 RowOf(const FString& Figure);
 
     void Cap(int32 Row, FShape& Into);                              // on the head
+    /** Under this height, in the middle, the cap ends. */
+    float CapEdge(int32 Row);
     void Helmet(int32 Row, FShape& Into);
     void Torso(int32 Row, bool bSwat, FShape& Into);                // badge and name, or the front of the vest; the word on the back
     void Sleeve(int32 Row, bool bRight, FShape& Into);

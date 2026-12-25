@@ -16,8 +16,8 @@ struct FPalmSkid
     /** With the first car of a map, and when he starts an engine: what it needs is loaded then and not in the middle of the first bend. */
     static void Ready(UWorld* World);
 
-    /** Once a frame for a wheel that slides. Ground: where it touches the road. Slip: 0 to 1. */
-    static void Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt);
+    /** Once a frame for a wheel that slides. Ground: where it touches the road. Slip: 0 to 1. Smokes: how much of the thick smoke it makes for all that, 0 to 1; the rubber it leaves is the same. */
+    static void Wheel(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Slip, float Dt, float Smokes = 1.f);
 
     /** Takes the rubber off the road again. */
     static void Sweep();

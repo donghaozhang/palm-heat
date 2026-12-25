@@ -60,7 +60,12 @@ FIntRect Whole(EPalmWall Kind, int32 I)
     case EPalmWall::Ghost: return Grid(2560, 3360, 256, 368, 2, I);
     case EPalmWall::Foot: return Grid(3072, 3360, 1024, 136, 1, I);
     case EPalmWall::Rag: return Grid(3072, 3768, 1024, 44, 1, I);
-    case EPalmWall::Coat: return Grid(0, 4096, 2048, 704, 2, I);
+    case EPalmWall::Coat:
+        {
+            // Two that are much the same lie side by side: far down a wall the one shows through at the end of the other.
+            static const uint8 Places[] = {0, 2, 4, 6, 1, 3, 7, 5};
+            return Grid(0, 4096, 2048, 704, 2, Places[I & 7]);
+        }
     case EPalmWall::Crack: return Grid(0, 6912, 1024, 320, 4, I);
     case EPalmWall::Buff: return Grid(0, 7232, 1024, 320, 4, I);
     case EPalmWall::Dust: return Grid(0, 7552, 2048, 256, 2, I);

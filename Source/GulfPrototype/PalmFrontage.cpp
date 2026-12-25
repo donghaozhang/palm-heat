@@ -780,9 +780,17 @@ bool UPalmFrontage::Step()
     {
     case EStage::Waits:
         if (!Start()) return true;
+        Stage = EStage::Dyes;
+        return true;
+    case EStage::Dyes:
+        if (!Painting.IsCompleted()) return true;
+        if (!Dye()) break;
+        Next = 0;
         Stage = EStage::Looks;
         break;
     case EStage::Looks:
+        // From here on the map has to be there.
+        if (!Black.bGround) return true;
         if (!Look()) break;
         Next = 0;
         Stage = EStage::Asks;
@@ -797,12 +805,7 @@ bool UPalmFrontage::Step()
         Stage = EStage::Shapes;
         break;
     case EStage::Shapes:
-        if (!Painting.IsCompleted() || !Shaping.IsCompleted()) return true;
-        Next = 0;
-        Stage = EStage::Dyes;
-        break;
-    case EStage::Dyes:
-        if (!Dye()) break;
+        if (!Shaping.IsCompleted()) return true;
         Next = 0;
         Stage = EStage::Builds;
         break;
@@ -843,11 +846,12 @@ void UPalmFrontage::Tick(float DeltaSeconds)
     if (!CVarFrontage.GetValueOnGameThread() || Stage == EStage::Nothing || !Black.Look(World)) return;
     if (Stage != EStage::Stands)
     {
-        // The shops are where they will be a moment after the map has come. Without any it is not waited for long.
-        if (!Black.bGround || (Stage == EStage::Waits && Raised == 0 && ++Waited < 240)) return;
+        // Which shops there are is known long before the map has come: the pictures are painted meanwhile. If there are none it is not waited for them long.
+        if (Raised == 0 && (!Black.bGround || (Stage == EStage::Waits && ++Waited < 240))) return;
         Seen = Raised;
         const double From = FPlatformTime::Seconds();
-        Black.Build([this]() { return Step(); });
+        // How long a picture takes behind the black nobody sees, but a house that rises after it everybody does.
+        while (!Black.Build([this]() { return Step(); }) && Black.bNow && FPlatformTime::Seconds() - From < .04) {}
         Seconds += FPlatformTime::Seconds() - From;
         return;
     }

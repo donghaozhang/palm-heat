@@ -37,6 +37,8 @@ FFace Meet(const FPalmDent& D, const FVector3f& P)
     if (F.A <= 0.f) { F.Q = 0.f; return F; }
     const float Round = D.Half < 45.f ? FMath::Min(.42f * D.Half, .3f * D.Deep) * FMath::Square(FMath::Min(1.f, FMath::Abs(F.W) / D.Half)) : 0.f;          // a post
     F.Q = FMath::Max(0.f, D.Deep - Round) * F.A * (1.f + .13f * PalmDentShape::Noise(F.W / 21.f, P.Z / 25.f, Shift + 9.f));
+    // A bumper is the first thing that goes into a flank: a groove from end to end at its height, and the sheet leans into that from above and below.
+    if (D.Side > 1 && D.Half >= 45.f) F.Q *= 1.f - .45f * FMath::Min(1.f, FMath::Abs(P.Z - 48.f - .03f * F.W) / 34.f);
     return F;
 }
 }

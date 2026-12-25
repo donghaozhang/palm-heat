@@ -987,6 +987,22 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
             Fin[I].AddToTranslation(-B.F * (double(G.HoldBack) * G.Hold * (1. - WStand)) - B.L * KeepShift);
             FinLocal[I] = Fin[I].GetRelativeTransform(AboveShown);
         }
+        if (I == KPelvis && G.bHipGives && WLegs > 0.f && MeetSerial == G.MeetSerial)
+        {
+            const double Goes = FMath::SmoothStep(0., 1., (double(MeetStepT + Dt) + .03) / G.MeetStep);
+            double Gives = 0.;
+            for (int32 Side = 0; Side < 2; ++Side)
+            {
+                const int32 Thigh = Side == 0 ? KThighL : KThighR;
+                FVector Ankle = FMath::Lerp(MeshToWorld.InverseTransformPosition(MeetFromW[Side]), MeshToWorld.InverseTransformPosition(MeetToW[Side]), Goes);
+                Ankle.Z = FMath::Max(Ankle.Z, B.AnkleH);
+                const FVector Joint = (ShownLocal[Thigh] * Fin[I]).GetLocation();
+                const double Long = GRun2MaxReach * (Local[Thigh + 1].GetLocation().Size() + Local[Thigh + 2].GetLocation().Size());
+                Gives = FMath::Max(Gives, Joint.Z - Ankle.Z - FMath::Sqrt(FMath::Max(0., Long * Long - FVector::DistSquared2D(Joint, Ankle))));
+            }
+            Fin[I].AddToTranslation(B.U * (-FMath::Min(Gives, 12.) * WLegs));
+            FinLocal[I] = Fin[I].GetRelativeTransform(AboveShown);
+        }
         if ((Keep > 0. || LeansIn > 0.) && (I == KSpine1 || I == KNeck1))
         {
 

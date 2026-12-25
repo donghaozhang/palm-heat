@@ -23,6 +23,8 @@ TAutoConsoleVariable<float> CVarSignalsStop(TEXT("palm.CarSignals.Stop"), 3.f, T
 TAutoConsoleVariable<float> CVarSignalsHalo(TEXT("palm.CarSignals.Halo"), 5.f, TEXT("How bright the glow round the brake lamps is in the evening; at night two thirds of it. 0: the lamps alone."));
 TAutoConsoleVariable<float> CVarSignalsBlink(TEXT("palm.CarSignals.Blink"), 8.f, TEXT("How bright the indicators are in the evening; at night two thirds of it."));
 
+TAutoConsoleVariable<int32> CVarSignalsFine(TEXT("palm.CarSignals.Fine"), 1,
+    TEXT("1: an indicator seen from afar is a lens that shines, as wide as the lamp is, with a faint haze about it, and it comes and goes as a bulb does. 0: a ball of light, as before."));
 TAutoConsoleVariable<float> CVarSignalsRoad(TEXT("palm.CarSignals.Road"), 1.f,
     TEXT("How bright the light is that the lamps of the cars near the camera and of his own throw on the road after dark: white before them, red behind when they brake. 0: none, as before."));
 TAutoConsoleVariable<int32> CVarSignalsOwn(TEXT("palm.CarSignals.Own"), 1,
@@ -35,6 +37,9 @@ constexpr float PoolGlow = .065f, BlushGlow = .05f;         // of the whole glow
 constexpr float Deep = 8.f;                                 // much tint and little glow: the material's own heart is white
 constexpr float OwnDeep = 4.f, OwnGlow = .3f, OwnSize = .75f;      // his own brake lamps from close by, against those of the others
 constexpr float Rich = 3.f;                                 // the same for the cards that sit in a lens: red and yellow to the heart, no white ball
+constexpr float LensAhead = 5.f, LensBehind = 5.5f;         // half of the lens of an indicator, cm
+constexpr float LensPart = .125f, LensHaze = .22f;          // that as a part of half of its card, and how bright the haze is against it
+constexpr float LensGlow = .56f;                            // of what the ball had, which was a white one for it
 constexpr double Nearby = 9000., HaloNearby = 7000.;       // cm from the camera
 constexpr double Signals = 3000.;                           // cm before the corner the indicator goes on
 
@@ -111,6 +116,15 @@ bool UPalmCarSignals::OpenBox()
     Pool->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .84f, .58f) * Deep);
     Blush = UMaterialInstanceDynamic::Create(Glow, this);
     Blush->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .035f, .02f) * Deep);
+    UMaterialInterface* const Lens = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmLampGlow.M_PalmLampGlow"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+    Fine = Lens ? UMaterialInstanceDynamic::Create(Lens, this) : nullptr;
+    if (Fine)
+    {
+        Fine->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .24f, .015f));
+        Fine->SetVectorParameterValue(TEXT("Heart"), FLinearColor(1.f, .17f, .012f));
+    }
+    FineShown = -1.f;
+    bFine = Fine && CVarSignalsFine.GetValueOnGameThread() != 0;
     const auto Made = [this, Root, Plane](UMaterialInterface* Worn, TArray<TObjectPtr<UStaticMeshComponent>>& Into)
     {
         UStaticMeshComponent* const Card = NewObject<UStaticMeshComponent>(Box);
@@ -129,7 +143,7 @@ bool UPalmCarSignals::OpenBox()
         Card->RegisterComponent();
         Into.Add(Card);
     };
-    for (int32 I = 0; I < MostAmbers; ++I) Made(Amber, Ambers);
+    for (int32 I = 0; I < MostAmbers; ++I) Made(bFine ? Fine : Amber, Ambers);
     for (int32 I = 0; I < MostReds; ++I) Made(Red, Reds);
     for (int32 I = 0; I < 2; ++I) Made(OwnRed, Owns);
     for (int32 I = 0; I < MostPools; ++I) Made(Pool, Pools);
@@ -382,6 +396,12 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         Choose(Eye, His, Now);
     }
 
+    if (const bool bWant = Fine && CVarSignalsFine.GetValueOnGameThread() != 0; bWant != bFine)
+    {
+        bFine = bWant;
+        for (UStaticMeshComponent* const Card : Ambers) if (Card) Card->SetMaterial(0, bFine ? Fine : Amber);
+    }
+
     const FPalmCityState& City = PalmCity::Now(World);
     // Under the sun a lamp is no more than red glass that is lit; in the evening it shines.
     const float Sun = City.bWeather ? FMath::SmoothStep(7.f, 8.5f, City.Hour) * (1.f - FMath::SmoothStep(15.5f, 17.f, City.Hour)) : 0.f;
@@ -398,6 +418,11 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     };
     const float Halo = CVarSignalsHalo.GetValueOnGameThread() * Eve * FMath::Lerp(1.f, .6f, Sun);
     Shine(Amber, AmberShown, CVarSignalsBlink.GetValueOnGameThread() * Eve / (bLenses ? Rich : 1.f));
+    if (const float Value = CVarSignalsBlink.GetValueOnGameThread() * LensGlow * FMath::Lerp(1.f, .66f, Dark) * FMath::Lerp(1.f, 1.6f, Sun); bFine && FMath::Abs(FineShown - Value) > .02f * FMath::Min(1.f, FMath::Abs(FineShown)))
+    {
+        FineShown = Value;
+        Fine->SetScalarParameterValue(TEXT("Glow"), Value);
+    }
     Shine(Red, RedShown, Halo / (bLenses ? Rich : 1.f));
     const float Far = His ? FMath::SmoothStep(600.f, 2000.f, float(FVector::Dist(His->GetActorLocation(), Eye))) : 1.f;
     Shine(OwnRed, OwnShown, Halo * FMath::Lerp(OwnGlow, 1.f, Far) / OwnDeep);
@@ -459,6 +484,24 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
             for (const float Side : {-1.f, 1.f})
                 if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
                     Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Tail.X, Entry.Middle + Side * Entry.Tail.Y, Entry.Tail.Z), false, Eye, (Entry.bLens ? 28.f : 34.f) * Grown);
+        if (bFine)
+        {
+            // A bulb is not there at once, and it cools a little more slowly.
+            if (bBlinks) Entry.Shone = Entry.Turn;
+            Entry.Flash = FMath::FInterpConstantTo(Entry.Flash, bBlinks ? 1.f : 0.f, DeltaSeconds, bBlinks ? 16.f : 7.f);
+            const float On = Entry.Flash * Outside, Away = float(FMath::Sqrt(Off2));
+            if (On < .03f) continue;
+            const float Card = 2.f / LensPart * FMath::Clamp(Away / 3500.f, 1.f, 2.2f) / FMath::Clamp(Away / 2200.f, 1.f, 2.8f);         // from there on it stays as large in the picture
+            for (const int32 Side : {-1, 1})
+            {
+                if (Entry.Shone != 2 && Entry.Shone != Side) continue;
+                const int32 First = AmbersIn;
+                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnAhead.X, Entry.Middle + Side * Entry.TurnAhead.Y, Entry.TurnAhead.Z), true, Eye, LensAhead * Card);
+                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnBehind.X, Entry.Middle + Side * Entry.TurnBehind.Y, Entry.TurnBehind.Z), false, Eye, LensBehind * Card);
+                for (int32 I = First; I < AmbersIn; ++I) Ambers[I]->SetCustomPrimitiveDataVector4(0, FVector4(On, LensPart, LensHaze, 0.));
+            }
+            continue;
+        }
         // In its lens it is as large as the lens close by, and a flash that carries from far off.
         const float Flash = Outside * (Entry.bLens ? FMath::Lerp(.7f, 1.f, FMath::SmoothStep(500.f, 2000.f, float(FMath::Sqrt(Off2)))) : 1.f);
         if (bBlinks && Flash > .05f)
@@ -485,5 +528,5 @@ void UPalmCarSignals::Tell() const
 {
     int32 Brakes = 0, Backs = 0, Turns = 0, Hazards = 0;
     for (const FCar& Each : Near) { Brakes += Each.bBrakes; Backs += Each.bBacks; Turns += Each.Turn == 1 || Each.Turn == -1; Hazards += Each.Turn == 2; }
-    UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS on=%d cars=%d brakes=%d backs=%d turns=%d hazards=%d ambers=%d reds=%d pools=%d blushes=%d"), CVarSignals.GetValueOnGameThread(), Near.Num(), Brakes, Backs, Turns, Hazards, AmbersOut, RedsOut + OwnsOut, PoolsOut, BlushesOut);
+    UE_LOG(LogTemp, Display, TEXT("PALM_SIGNALS on=%d cars=%d brakes=%d backs=%d turns=%d hazards=%d ambers=%d fine=%d reds=%d pools=%d blushes=%d"), CVarSignals.GetValueOnGameThread(), Near.Num(), Brakes, Backs, Turns, Hazards, AmbersOut, bFine ? 1 : 0, RedsOut + OwnsOut, PoolsOut, BlushesOut);
 }

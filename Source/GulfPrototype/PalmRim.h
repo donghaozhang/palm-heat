@@ -30,6 +30,8 @@ public:
     bool HoldsCar() const { return bHolds && bWheels; }
     /** How much of the light at the camera he, or the car he drives, gets in his own view, where nobody else may be near: 0 to 1. */
     float Fill() const { return Fills; }
+    /** So many times brighter that light is now, for everybody: 1 by day and without this. */
+    float Lift() const { return Lifts; }
 
     FString Status() const;
 
@@ -49,7 +51,7 @@ private:
     FRotator LookedWas = FRotator::ZeroRotator;
     TWeakObjectPtr<const ACharacter> Filmed;    // somebody else, while a film camera shows him
     double NextLook = 0., NextLine = 0., NextFace = 0.;
-    float Fills = 0.f, Idle = 0.f, Slow = 0.f;
+    float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f;
     int32 NextLamp = 0, Keeps = 0;
     bool bHolds = false, bWheels = false, bShaped = false;
 

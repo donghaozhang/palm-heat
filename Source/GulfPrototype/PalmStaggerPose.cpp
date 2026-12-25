@@ -421,14 +421,18 @@ void FPalmStaggerReel::Pose(const FPalmLimbs& L, const FTransform& Component, fl
         const FVector ToLeft = (Space[L.At[FPalmLimbs::UpperL]].GetLocation() - Space[L.At[FPalmLimbs::UpperL + 1]].GetLocation()).GetSafeNormal2D(1.e-4, FVector::XAxisVector), ToFront(-ToLeft.Y, ToLeft.X, 0.);
         FPalmPoseChange Reach;
         FPalmPoseChange::FEnd& Hand = Reach.Arm[By];
+        FVector Points = ToLeft * (Wound < 2 ? Sign * .8 : -.7) - ToFront * .2 + FVector(0., 0., .5), Lies = -ToFront;       // the fingers, and the palm
         if (Wound < 2) { Hand.To = Space[L.At[FPalmLimbs::UpperL + Side]].GetLocation() - ToLeft * (Sign * 6.) + ToFront * 14. - FVector(0., 0., 3.); Hand.Pole = ToFront * .9 - ToLeft * (Sign * .3) - FVector::UpVector; }
         else if (Wound < 4)
         {
             Hand.To = FMath::Lerp(Space[L.At[FPalmLimbs::ThighL + Side]].GetLocation(), Space[L.At[FPalmLimbs::CalfL + Side]].GetLocation(), .3) + FVector(Sign * 8., 10., 4.);
             Hand.Pole = FVector(Sign, -.5, 0.);
+            Points = Space[L.At[FPalmLimbs::CalfL + Side]].GetLocation() - Space[L.At[FPalmLimbs::ThighL + Side]].GetLocation() - FVector(Sign * 12., 0., 0.);
+            Lies = FVector(-Sign * .6, -.8, 0.);
         }
         else { Hand.To = Space[L.At[FPalmLimbs::Spine5]].GetLocation() + ToLeft * 4. + ToFront * 17. - FVector(0., 0., 4.); Hand.Pole = ToLeft * .7 + ToFront * .1 - FVector::UpVector; }
-        Hand.Much = Grip * .96f * Free;
+        Hand.Spin = FRotationMatrix::MakeFromXZ(Points, Lies).ToQuat() * FRotationMatrix::MakeFromXZ(L.Fingers[By], L.Palm[By]).ToQuat().Inverse();
+        Hand.Much = Hand.SpinMuch = Grip * .96f * Free;
         if (Free > 0.f) Reach.Apply(L, Space);
     }
 

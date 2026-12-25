@@ -45,6 +45,7 @@ const TCHAR* StaggerWord(EPalmHurt Kind)
     case EPalmHurt::Punch: return TEXT("punch");
     case EPalmHurt::Shot: return TEXT("shot");
     case EPalmHurt::Car: return TEXT("car");
+    case EPalmHurt::Dazed: return TEXT("dazed");
     default: return TEXT("blast");
     }
 }
@@ -326,7 +327,7 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     // Who runs under the player's own hand is not to be thrown about at every bullet.
     const bool bRuns = Who.GetVelocity().SizeSquared2D() > FMath::Square(60.f);
     Blow.Slide = float(Carries * Blow.Power * (Hero && bRuns ? .35 : 1.) * (Blow.Part == FPalmStaggerBlow::Leg ? .7 : 1.));
-    const float Costs = Kind == EPalmHurt::Punch ? .28f : Kind == EPalmHurt::Shot ? .10f : .45f;
+    const float Costs = Kind == EPalmHurt::Punch || Kind == EPalmHurt::Dazed ? .28f : Kind == EPalmHurt::Shot ? .10f : .45f;
     One->Reel.Shaky = FMath::Min(1.f, One->Reel.Shaky + Costs * float(FMath::Clamp(Speed / 120., .4, 2.)));
     if (One->bTold)
     {
@@ -557,6 +558,34 @@ void UPalmStaggerWorld::Posed(FOne& One)
     }
 }
 
+// What his car runs into stays in his bones until he has got out. Then he reels a few steps: first the way he was thrown, then back.
+void UPalmStaggerWorld::Shaken(APawn* Pawn, double Now)
+{
+    const APalmVehicle* Ride = Cast<APalmVehicle>(Pawn);
+    PalmCity::Since(GetWorld(), Heard, [&](const FPalmEvent& E)
+    {
+        const FVector Off = Ride ? E.Where - Ride->GetActorLocation() : FVector::ZeroVector;
+        if (E.Kind != EPalmEvent::Crash || !Ride || Off.SizeSquared2D() > FMath::Square(700.)) return;
+        Shock.Way = Ride->GetActorTransform().InverseTransformVectorNoScale(Off).GetSafeNormal2D();
+        Shock.Car = Ride;
+        Shock.At = Now; Shock.Next = 0.; Shock.Left = 2;
+    });
+    AGulfCharacter* Hero = Cast<AGulfCharacter>(Pawn);
+    const APalmVehicle* Car = Cast<APalmVehicle>(Shock.Car.Get());
+    if (!Shock.Left || !PalmStagger::IsOn()) return;
+    if (!Car || Now - Shock.At > 14.) { Shock.Left = 0; return; }
+    if (!Hero || Now < Shock.Next || Car->IsBoarding()) return;
+    FVector Way = Car->GetActorTransform().TransformVectorNoScale(Shock.Way).GetSafeNormal2D();
+    if (Shock.Left == 1) Way = Way.RotateAngleAxis(150., FVector::UpVector);
+    // Not back through the door.
+    const FVector There = (Car->GetActorLocation() - Hero->GetActorLocation()).GetSafeNormal2D();
+    Way -= There * FMath::Max(0., Way | There);
+    if (Way.SizeSquared2D() < .04) Way = -There;
+    if (!Hit(*Hero, Hero->GetActorLocation() + FVector(0., 0., 50.), Way.GetSafeNormal2D() * (Shock.Left == 2 ? 125. : 80.), nullptr, EPalmHurt::Dazed)) return;
+    --Shock.Left;
+    Shock.Next = Now + .7;
+}
+
 void UPalmStaggerWorld::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
@@ -569,6 +598,7 @@ void UPalmStaggerWorld::Tick(float DeltaTime)
         Pawn->OnTakeRadialDamage.AddUniqueDynamic(this, &UPalmStaggerWorld::OnRadial);
     }
     const double Now = GetWorld()->GetTimeSeconds();
+    Shaken(PC ? PC->GetPawn().Get() : nullptr, Now);
     const TArray<TSharedPtr<FOne>> These = All;        // whoever falls in here may hurt somebody else
     for (const TSharedPtr<FOne>& Its : These)
     {

@@ -36,13 +36,13 @@ TAutoConsoleVariable<int32> CVarGaitLog(TEXT("palm.Gait.Log"), 0,
     TEXT("1: a line PALM_GAIT step for every shoe that moves more than two centimetres while it bears weight, with when it began to and in how many pictures the grip had it."));
 std::atomic<int32> GHeldShoes{0};
 std::atomic<float> GSetsOff{0.f};
-constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f;       // cm/s2, deg/s, cm/s he came with, and how wet the ground may be
+constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f, DustLate = .8f;       // cm/s2, deg/s, cm/s he came with, how wet the ground may be, and how many of the pictures may come late
 
 /** A few pale flakes, low over the ground, the way he was going. */
 void Raise(const AGulfCharacter& Hero, const FVector& At, const FVector& Way, float Power)
 {
     const auto& City = PalmCity::Now(Hero.GetWorld());
-    UPalmPuffs* const Puffs = City.Wet > DustWet || City.Late > .2f ? nullptr : UPalmPuffs::In(&Hero);
+    UPalmPuffs* const Puffs = City.Wet > DustWet || City.Late > DustLate ? nullptr : UPalmPuffs::In(&Hero);
     if (!Puffs) return;
     const FVector Side(-Way.Y, Way.X, 0.);
     const int32 Cloud = Puffs->NewCloud();

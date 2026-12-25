@@ -5,6 +5,7 @@
 #include "PalmVehicle.h"
 #include "PalmVehicleCamera.h"
 #include "Algo/StableSort.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 
@@ -253,6 +254,25 @@ void Wreck(FBook& Book, double Hand)
     }
 }
 
+// He has got away from them into some corner: his face from before him, or from a quarter further round, and the lens stands in that place as still as he does. Many of them, for where he
+// has gone there is a wall on one side of him at least.
+void Hide(FBook& Book, double Hand)
+{
+    const FSubject& Him = Book.Him;
+    const FVector Heart = Him.Heart();
+    for (const double Round : {34., 52., 20., 72.}) for (const double Side : {Hand, -Hand}) for (const double Away : {285., 220.})
+    {
+        const FVector Eye = Him.At + FRotator(0., Him.Yaw + Round * Side, 0.).Vector() * Away + Upwards(Him.Head - 12.);
+        const float Fov = float(FMath::RadiansToDegrees(2. * FMath::Atan(108. / Away)));
+        FShot& Shot = Book.Add(EKind::Push, Eye, Eye, Fov, Fov, .006f, .1f, 1);
+        Shot.LookFrom = Shot.LookTo = Upwards(Him.Head - 20.);
+        Shot.bWorld = Shot.bStays = true;
+        Shot.Seconds = 15.f;
+        Shot.Prior = 9.f - .035f * float(FMath::Abs(Round - 36.)) - (Away < 250. ? .6f : 0.f) - (Side == Hand ? 0.f : .4f) + 1.5f * Lights(Shot, Him, Him.At, Him.Yaw)
+            - (!Book.Before.From.IsZero() && FVector::DotProduct((Eye - Heart).GetSafeNormal(), Book.Before.From) > .866 ? 2.f : 0.f);
+    }
+}
+
 // Two and a half metres from the door, where somebody would stand who holds it for him: before it, or behind it. The open leaf ends beside him in that picture and
 // not before him. Further off from before the car and from behind it, along the side with the door, or over the bonnet from the other side. The camera stands there,
 // he comes to it or gets out, and when he drives off it looks after him.
@@ -425,6 +445,17 @@ FShot Trail(const FSubject& Him)
     return Shot;
 }
 
+// Whoever is after him is in that picture, near enough to be more than a light, and no wall stands before him.
+static bool Shown(const FSubject& Him, const FVector& Eye, float Tells)
+{
+    const AActor* const Who = Him.Who.Get();
+    if (!Who || Him.Hunter.IsZero() || Tells < .4f || FVector::DistSquared2D(Him.Hunter, Him.At) > FMath::Square(4200.)) return false;
+    FHitResult Hit;
+    const FVector To = Him.Hunter + FVector(0., 0., 60.);
+    return !Who->GetWorld()->LineTraceSingleByObjectType(Hit, Eye, To, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmDirector), false, Who))
+        || FVector::DistSquared(Hit.ImpactPoint, To) < FMath::Square(260.);
+}
+
 void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene, const TCHAR* Why, double Lead, EKind Only)
 {
     Plan = FPlan();
@@ -463,7 +494,15 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });
         return;
     }
-    const bool bSetsOff = Him.bSetsOff && !bNamed && Beats(), bFlees = Scene == EScene::Chased && !bCar && !bNamed && Speed > 240. && Beats();
+    if (Why && FCString::Strcmp(Why, TEXT("hides")) == 0 && !bNamed)
+    {
+        Plan.Tries.Reset();
+        Hide(Book, Hand);
+        Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });
+        return;
+    }
+    const bool bSetsOff = Him.bSetsOff && !bNamed && Beats(), bOnFoot = Scene == EScene::Chased && !bCar && !bNamed && Beats(), bFlees = bOnFoot && Speed > 240.;
+    if (bOnFoot) Plan.Wants = Wants = FMath::Min(Wants, Before.Runs == 0 ? 2 : 3);
     const auto May = [&](EKind Kind) { return Allowed(Kind) && (bNamed ? Kind == Only : Scene != EScene::Talks); };
     const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight && !Him.Lamps ? 3 : 4); };
 
@@ -524,7 +563,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Book.Add(EKind::Low, FVector(-Him.Half.X - 330., (Him.Half.Y + 250.) * Hand, Low + 4.), FVector(-Him.Half.X - 190., (Him.Half.Y + 290.) * Hand, Low + 14.), 60.f, 56.f, .003f, .6f);
             Book.Add(EKind::Low, FVector(Him.Half.X + 210., (Him.Half.Y + 260.) * Hand, Low + 8.), FVector(Him.Half.X + 330., (Him.Half.Y + 230.) * Hand, Low + 16.), 58.f, 55.f, .003f, .6f);
         }
-        else Book.Add(EKind::Low, FVector(-270., 120. * Hand, Low), FVector(-215., 95. * Hand, Low + 25.), 58.f, 54.f, .004f, .6f);
+        else if (!bFlees) Book.Add(EKind::Low, FVector(-270., 120. * Hand, Low), FVector(-215., 95. * Hand, Low + 25.), 58.f, 54.f, .004f, .6f);
     }
     if (May(EKind::Nose) && Scene != EScene::Boards && !bRig)
     {
@@ -535,12 +574,18 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Book.Add(EKind::Nose, FVector(690., 130. * Hand, 8.), FVector(560., 100. * Hand, 18.), 46.f, 44.f, .004f, .35f);
         }
     }
+    // From before him and not far above the wet street, all of him, and what comes after him with its lamps on: once while he runs, and not at once. Without them it would be a black figure
+    // before a black wall.
+    if (bNamed ? Only == EKind::Low && !bCar && Speed > 240. && Beats() : bFlees && Before.Feet == 0 && Before.Runs > 0) for (const double Side : {Hand, -Hand})
+    {
+        if (Side != Hand && bNamed && Before.Wish != 0.) continue;
+        FShot& Feet = Book.Add(EKind::Low, FVector(305., 165. * Side, Low + 4.), FVector(270., 148. * Side, Low + 6.), 56.f, 55.f, .004f, .6f, 2);
+        Feet.LookFrom = Feet.LookTo = FVector(0., 0., Low + 48.);
+        Feet.Likes = Side == Hand ? 3.5f : 2.2f;
+    }
     if (bFlees)
     {
-        // His feet, from as near to the wet street as there is room for a lens, and before him; and where he will be in two seconds somebody waits for him, low, and he runs up to the lens and past it.
-        FShot& Feet = Book.Add(EKind::Low, FVector(165., 125. * Hand, Low - 2.), FVector(115., 105. * Hand, Low), 54.f, 50.f, .004f, .7f, 1);
-        Feet.LookFrom = Feet.LookTo = FVector(-10., 0., Low + 8.);
-        Feet.Likes = 2.f;
+        // Where he will be in two seconds somebody waits for him, low, and he runs up to the lens and past it.
         for (const double Side : {Hand, -Hand})
         {
             Book.Stand(EKind::Kerb, Then, Way, Speed * FMath::FRandRange(2., 2.7), FMath::FRandRange(60., 130.), Side, FMath::FRandRange(60., 110.), 2, 11.f, .006f, .6f);
@@ -664,6 +709,16 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (Scene == EScene::Boards) Score -= 3.f;
         // A car that sets off is a wheel that begins to throw water, or a pair of lamps: nothing from above, and nothing from far away.
         if (bSetsOff) Score += Shot.Kind == EKind::Low ? (Shot.From.X < 0. ? 7.5f : 6.f) : Shot.Kind == EKind::Nose ? 5.5f : -7.f;
+        if (bOnFoot)
+        {
+            // As high as his shoulder, and he a third of the picture at least: from the roofs he who runs for his life is a dot at the lower edge.
+            const double Floor = Then.Z - Him.Drop, Tall = 180. / FMath::Max(1., 2. * FVector::Dist(Eye, Heart) * FSight(Shot, Him, Then, ThenYaw, 0.).Across * .5625);
+            if (Before.Misses < 2 && FMath::Max3(Eye.Z, Mid.Z, Shot.bWorld ? Eye.Z : Then.Z + Shot.To.Z) > Floor + 260.) Score -= 10.f;
+            if (Tall < .36) Score -= 7.f * float(1. - Tall / .36);
+            if (Before.Runs == 0) Score += Shot.Kind == EKind::Nose || Shot.Kind == EKind::Side ? 3.f : Shot.Kind == EKind::Kerb ? 0.f : -1.5f;        // how he sets off
+            else if (Shot.Kind == EKind::Nose || Shot.Kind == EKind::Side) Score += 1.2f;
+            if (Shot.Kind == EKind::Low && !Shown(Him, Eye, Shot.Tells)) Score -= 12.f;
+        }
         if (bFlees)
         {
             const bool bBack = FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Way) < -.3;

@@ -2445,6 +2445,8 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     // The material of the bar burns sixty times as strong as this number, both lenses in a time of their own: at night they were one white ball, and out of step with the walls.
     // Then it is no more than coloured plastic, and the cards before it do the flashing.
     if (Throws > 0.f) HourBar *= FMath::Pow(.002f, Throws);
+    // Its headlamps burned three times as strong as anybody else's, and what they blur into lay over the whole front of a car that comes towards him: no car was seen, only a white ball.
+    HourHead = FMath::Lerp(HourHead, FMath::Min(HourHead, 1.5f), FMath::Clamp(Throws, 0.f, 1.f));
     for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar * (bStrobe ? .4f + .6f * FMath::Max(Shines[0], Shines[1]) : 1.f) : Bar->SirenWas[I]); }
     for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : bNight && Bar->HeadThen.IsValidIndex(I) ? Bar->HeadThen[I] : Bar->HeadWas[I]); }
     const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V.GetActorLocation() + FVector(0., 0., 1000.);

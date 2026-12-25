@@ -1709,8 +1709,9 @@ void View(const FFacts& F, FPalmDriveCamState& S, float Dt, FMinimalViewInfo& Ou
 
         if (CVarHoodClean.GetValueOnGameThread() != 0)
         {
-            const APawn* Holder = bRide && F.bBoarding ? Cast<APawn>(F.Driver) : F.Actor;
-            const APlayerController* CutPC = Holder ? Cast<APlayerController>(Holder->GetController()) : nullptr;
+            const APlayerController* CutPC = F.Actor ? Cast<APlayerController>(F.Actor->GetController()) : nullptr;
+            // While he gets in the car has none yet, he has it still. While he gets out the car keeps it to the end.
+            if (const APawn* const Holder = !CutPC && bRide && F.bBoarding ? Cast<APawn>(F.Driver) : nullptr) CutPC = Cast<APlayerController>(Holder->GetController());
             if (CutPC && CutPC->PlayerCameraManager) { CutPC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
         }
     }

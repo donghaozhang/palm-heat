@@ -386,7 +386,8 @@ void UPalmImpactFeedback::Crash(const FVector& Where, float Hard, float Slide, f
 {
     // Two things that have run into each other knock again while they come to rest. That is not another crash.
     const double Now = GetWorld()->GetTimeSeconds();
-    const bool bAgain = Now - HeardAt < .5 && FVector::DistSquared(Where, HeardWhere) < FMath::Square(400.) && Hard < 1.4f * HeardHard;
+    const bool bAgain = Now - HeardAt < .5 && FVector::DistSquared(Where, HeardWhere) < FMath::Square(400. + .5 * Slide) && Hard < 1.4f * HeardHard;
+    if (bAgain && Slide > 240.f && Slide > 2.f * Hard) { HeardAt = Now; HeardWhere = Where; }          // it grinds along: that has a voice of its own
     int32 Layers = 0;
     const EPalmGround Against = On ? GroundOf(*On) : EPalmGround::Metal;
     if (!bAgain && Hard > 60.f)

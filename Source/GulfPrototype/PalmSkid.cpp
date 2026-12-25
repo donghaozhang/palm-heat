@@ -50,7 +50,7 @@ struct FSort
     float Reach;                    // cm: flat, for it is not to climb up what stands on it; sand has hollows
     int32 Order;                    // over what else lies there: the water of the rain, the colours of the beach
 };
-constexpr float Opens = .85f;       // a fresh lane: how much of the shine of the water is gone in it
+constexpr float Opens = .95f;       // a fresh lane: how much of the shine of the water is gone in it
 constexpr int32 Pales = 8;          // so many of the oldest strips are on their way out
 constexpr FSort Sorts[Kinds] = { { 72, 420., 14., 560., 7.f, 0 }, { 56, 450., 14., 560., 7.f, 6 }, { 48, 300., 26., 320., 22.f, 3 } };
 
@@ -264,7 +264,11 @@ bool Make(UWorld* World)
     // Only how rough the road is changes in a lane: the lines painted on it go on under it.
     UMaterialInterface* const Rolled = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmLane.M_PalmLane"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     UTexture2D* const Open = Rolled ? Picture(FIntPoint(Across * 2, Along), false, [](int32 X, int32 Y) { const uint8 Is = uint8(255.f * Dry(X % Across, Y, X >= Across) + .5f); return FColor(Is, Is, Is, Is); }) : nullptr;
-    if (Open) Hang(Holder, Lane, Rolled, [&](UMaterialInstanceDynamic& Look) { Look.SetTextureParameterValue(TEXT("Mark"), Open); });
+    if (Open) Hang(Holder, Lane, Rolled, [&](UMaterialInstanceDynamic& Look)
+    {
+        Look.SetTextureParameterValue(TEXT("Mark"), Open);
+        Look.SetScalarParameterValue(TEXT("Roughness"), .72f);            // as rough as a damp road; less, and one does not see the lane from behind the wheel
+    });
     else UE_LOG(LogTemp, Display, TEXT("PALM_SKID no lane material, a wet road keeps no tracks"));
     UMaterialInterface* const Pressed = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Ground/Materials/M_PG_DecalCNR.M_PG_DecalCNR"));
     struct FDot { float High = 0.f, Flat = 0.f, Heap = 0.f; };

@@ -33,6 +33,9 @@ static TAutoConsoleVariable<int32> CVarPalmNearCamOrigin(TEXT("palm.NearCam.Orig
 static TAutoConsoleVariable<int32> CVarPalmNearCamGlide(TEXT("palm.NearCam.Glide"), 0,
     TEXT("How the lens goes OUT again while palm.NearCam is 1 or 2. 0: at once, as before (where the view passes a wall's or a car's edge the lens jumps out by up to three metres in one frame). 1: IN at once as ever (the lens is never behind what holds it), OUT eased: its distance grows to the free length within GlideSeconds, never faster than GlideSpeed cm a second, and the origin goes back with it instead of cutting. Start switch -PalmNearCamGlide=<0|1>, ini GlideOut."));
 
+static TAutoConsoleVariable<int32> CVarPalmNearCamPosts(TEXT("palm.NearCam.Posts"), 1,
+    TEXT("Lamp posts, trunks and the poles of parasols between him and the lens while palm.NearCam is 1 or 2. 0: each holds the lens like a wall, in one frame, and lets it out in another (as before). 1: the lens lets them pass and goes on behind him; only one that comes to stand right at the lens moves it, over a few frames; if he stands still behind one for PostSeconds the lens comes round before it. What has held the lens lets it out as with palm.NearCam.Glide 1, and it starts and ends softly."));
+
 static TAutoConsoleVariable<int32> CVarPalmNearCamCarsRest(TEXT("palm.NearCam.CarsRest"), 0,
     TEXT("Which vehicles hold the lens while palm.NearCam.Cars is 1. 0: every vehicle, moving or not (as before: a car driving past behind him presses the lens in and lets it out again). 1: only a vehicle AT REST (slower than CarsRestSpeed for CarsRestSeconds; it moves again once it is CarsMoveCm away from where it stood); a moving vehicle is passed as with palm.NearCam.Cars 0; when a vehicle near him comes to rest or moves off the lens goes to its new place at CarsLensSpeed cm a second of game time (0: at once). Start switches -PalmNearCamCarsRest=<0|1>, -PalmNearCamCarsLens=<cm/s>, ini CarsRest, CarsLensSpeed."));
 
@@ -102,6 +105,8 @@ namespace
         bool bAhead = false, bMoves = false;
     };
     bool GPalmMoverHeld = false;
+    int32 GPalmPosts = 0;           // 0: a post holds the lens like a wall. 1: it is let past. 2: only if it stands nearer to him than to the lens
+    bool GPalmPostHeld = false;
 
     float GPalmAheadKeep = 0.f;
     typedef TArray<FPalmCarBox, TInlineAllocator<8>> FPalmCarBoxes;
@@ -216,6 +221,23 @@ namespace
         return false;
     }
 
+    /** A post, a trunk, the pole of a parasol: clear on either hand and behind it. 0: it is none. 1: it is, somewhere on the way. 2: the lens would stand right at it. */
+    int32 ThinPost(UWorld& World, const FHitResult& Hit, const FVector& From, const FVector& To, ECollisionChannel Channel, const FCollisionQueryParams& Query)
+    {
+        const double Length = (To - From).Size(), At = (Hit.Location - From).Size();
+        if (Hit.bStartPenetrating) return 0;
+        const FVector Dir = (To - From) / Length, Across = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
+        const FVector Before = From + Dir * FMath::Max(0., At - 40.), Behind = From + Dir * FMath::Min(Length, At + 80.);
+        const double Middle = FVector::DotProduct(Hit.ImpactNormal, Across) * -30.;     // it may only graze the arm: its own middle is further that way
+        for (int32 Hand = 0; Hand < 2; ++Hand)
+        {
+            FHitResult Beside;
+            const FVector Off = Across * (Middle + (Hand == 0 ? -50. : 50.));
+            if (World.SweepSingleByChannel(Beside, Before + Off, Behind + Off, FQuat::Identity, Channel, FCollisionShape::MakeSphere(6.f), Query) && !Walker(Beside) && !LooseThing(Beside)) return 0;
+        }
+        return At > Length - 45. ? 2 : 1;
+    }
+
     float FreeWay(UWorld& World, const FVector& From, const FVector& To, float Probe, ECollisionChannel Channel, const AActor* Hero, int32 Small, bool bComplex, int32& Skipped,
         const FPalmCarBoxes& Cars, float CarPad, bool& bCar)
     {
@@ -224,14 +246,23 @@ namespace
         FCollisionQueryParams Query(FName(TEXT("PalmNearCam")), bComplex, Hero);
         const FCollisionShape Ball = FCollisionShape::MakeSphere(Probe);
         float Way = 1.f;
+        const FVector Dir = (To - From) / Length;
+        double Past = 0.;       // cm of the way: a post before that is let past, and not all that is made of one piece with it
         for (int32 Try = 0; Try < 24; ++Try)
         {
             FHitResult Hit;
-            if (!World.SweepSingleByChannel(Hit, From, To, FQuat::Identity, Channel, Ball, Query)) { Way = 1.f; break; }
+            if (!World.SweepSingleByChannel(Hit, From + Dir * Past, To, FQuat::Identity, Channel, Ball, Query)) { Way = 1.f; break; }
+            if (Past > 0. && Hit.bStartPenetrating) break;
             Way = float(FMath::Clamp((Hit.Location - From).Size() / Length, 0., 1.));
             if (Small == 0) break;
             if (Walker(Hit)) Query.AddIgnoredActor(Hit.GetActor());
             else if (LooseThing(Hit)) Query.AddIgnoredComponent(Hit.GetComponent());
+            else if (const int32 Post = GPalmPosts != 0 ? ThinPost(World, Hit, From, To, Channel, Query) : 0)
+            {
+                if (Post == 2 || (GPalmPosts == 2 && Way > 0.45f)) { GPalmPostHeld = true; break; }
+                Past = Length * Way + 60.;
+                if (Past >= Length) { Way = 1.f; break; }
+            }
             else break;
             ++Skipped;
         }
@@ -240,11 +271,13 @@ namespace
 
             FCollisionQueryParams Line(FName(TEXT("PalmNearCamLine")), bComplex, Hero);
             const FVector End = From + (To - From) * Way;
-            for (int32 Try = 0; Try < 12; ++Try)
+            Past = 0.;
+            for (int32 Try = 0; Try < 12 && Past < Length * Way; ++Try)
             {
                 FHitResult Hit;
-                if (!World.LineTraceSingleByChannel(Hit, From, End, Channel, Line)) break;
+                if (!World.LineTraceSingleByChannel(Hit, From + Dir * Past, End, Channel, Line)) break;
                 if (Walker(Hit)) { Line.AddIgnoredActor(Hit.GetActor()); continue; }
+                if (GPalmPosts != 0 && !LooseThing(Hit) && ThinPost(World, Hit, From, To, Channel, Line) == 1) { Past = (Hit.Location - From).Size() + 60.; continue; }
                 Way = FMath::Min(Way, float(FMath::Max(0., (Hit.Location - From).Size() - Probe - 2.) / Length));
                 break;
             }
@@ -270,7 +303,7 @@ FString UPalmNearCam::Line() const
 {
     return FString::Printf(TEXT("mode=%d active=%d alpha=%.3f want=%.3f free=%.1f full=%.1f way=%.3f lens_axis=%.1f hidden=%d parts=%d aim=%d boarding=%d skipped=%d changes=%d cars=%d car=%d origin_way=%.3f"),
         Mode, bActive ? 1 : 0, Alpha, Want, Free, Full, Way, LensAxis, bHidden ? 1 : 0, Hid.Num(), bAim ? 1 : 0, bBoarding ? 1 : 0, Skipped, Changes, CarsNear, bCar ? 1 : 0, OriginWay) +
-        FString::Printf(TEXT(" glide=%d"), bShort && CVarPalmNearCamGlide.GetValueOnGameThread() != 0 && Shown < Free - 0.5f ? 1 : 0) +
+        FString::Printf(TEXT(" glide=%d post=%d"), bShort && (CVarPalmNearCamGlide.GetValueOnGameThread() != 0 || CVarPalmNearCamPosts.GetValueOnGameThread() != 0) && Shown < Free - 0.5f ? 1 : 0, GPalmPostHeld ? 1 : 0) +
         FString::Printf(TEXT(" rest=%d stand=%d roll=%d shift=%d"), bRestRule ? 1 : 0, Standing, Rolling, bShift ? 1 : 0) +
         FString::Printf(TEXT(" smooth=%d dodge=%.1f shoulder=%d hold=%.2f speed=%.0f"), SmoothRule, Dodge, Shoulder < 0.f ? -1 : 1, HoldLeft, GoSpeed);
 }
@@ -357,7 +390,7 @@ void UPalmNearCam::Release(const TCHAR* Why)
     if (bHidden) ShowParts();
     Alpha = Want = 0.f;
     Way = OriginWay = 1.f;
-    Shown = 0.f;
+    Shown = GlideGo = PostFor = 0.f;
     bShort = false;
     CarsNear = 0;
     bActive = bBoarding = bCar = false;
@@ -518,6 +551,12 @@ void UPalmNearCam::Tick(float DeltaTime)
             else CarBoxes(*World, Root, S.CarReach, Cars, bRestRule ? &Rest : nullptr);
         }
         CarsNear = Cars.Num();
+        const bool bPosts = CVarPalmNearCamPosts.GetValueOnGameThread() != 0, bGlide = bPosts || CVarPalmNearCamGlide.GetValueOnGameThread() != 0;
+        // Past a post he walks, and the lens with him. Standing behind one, he is to be seen.
+        const bool bStands = bWasActive && H->GetVelocity().SizeSquared2D() < 3600. && FMath::Abs(YawRate) < 20.f;
+        PostFor = bPosts && bStands ? PostFor + FMath::Clamp(DeltaTime, 0.f, 0.5f) : 0.f;
+        GPalmPosts = !bPosts ? 0 : PostFor < S.PostSeconds ? 1 : 2;
+        GPalmPostHeld = false;
         GPalmMoverHeld = false;
         GPalmAheadKeep = FMath::Max(0.f, S.SmoothKeep);
         FVector EffSocket = BaseSocket;
@@ -619,8 +658,7 @@ void UPalmNearCam::Tick(float DeltaTime)
         const float Far = FMath::Min(S.FreeFar, Full * 0.92f), Near = FMath::Min(S.FreeNear, Far - 1.f);
         Want = bBoarding ? 0.f : 1.f - FMath::SmoothStep(Near, Far, Free);
 
-        const bool bGlide = CVarPalmNearCamGlide.GetValueOnGameThread() != 0;
-        const bool bCut = !bWasActive || (bGlide ? (LastFree - Free) > S.CutCm : FMath::Abs(Free - LastFree) > S.CutCm);
+        const bool bCut = !bWasActive || (bGlide ? (LastFree - Free) > S.CutCm && !GPalmPostHeld : FMath::Abs(Free - LastFree) > S.CutCm);
         LastFree = Free;
         const float Step = bCut ? 1.f : 1.f - FMath::Exp(-FMath::Clamp(DeltaTime, 0.f, 0.5f) * 3.f / FMath::Max(0.02f, S.EaseSeconds));
         Alpha += (Want - Alpha) * Step;
@@ -648,8 +686,10 @@ void UPalmNearCam::Tick(float DeltaTime)
                 if (CVarPalmNearCamOrigin.GetValueOnGameThread() != 0)
                 {
                     bool bCarAtOrigin = false;
+                    const bool bHeldWas = GPalmPostHeld;        // one at his shoulder does not hold the lens
                     M.OriginWay = FreeWay(*World, Origin, Origin + Move, A->ProbeSize, A->ProbeChannel, H, Small, false, Skipped, Cars, S.CarPad, bCarAtOrigin);
                     M.OriginWay = FMath::Min(M.OriginWay, FreeWay(*World, Origin, Origin + Move, A->ProbeSize, A->ProbeChannel, H, Small, true, Skipped, Cars, S.CarPad, bCarAtOrigin));
+                    GPalmPostHeld = bHeldWas;
                 }
                 M.Target = BaseTarget + Move * M.OriginWay;
                 M.Socket = FMath::Lerp(EffSocket, FVector(EffSocket.X, S.SocketSide * Sign, S.SocketUp), Alpha);
@@ -688,14 +728,22 @@ void UPalmNearCam::Tick(float DeltaTime)
 
         if (bGlide)
         {
-            const float Target = LineLength * Way;
+            const float Target = LineLength * Way, Dt = FMath::Clamp(DeltaTime, 0.f, 0.5f), Top = FMath::Max(1.f, S.GlideSpeed);
             if (bWasActive && bShort && Target > Shown + 0.5f)
             {
-                const float Dt = FMath::Clamp(DeltaTime, 0.f, 0.5f);
-                const float Further = FMath::Min((Target - Shown) * (1.f - FMath::Exp(-Dt * 3.f / FMath::Max(0.02f, S.GlideSeconds))), FMath::Max(1.f, S.GlideSpeed) * Dt);
-                Shown = FMath::Min(Target, Shown + FMath::Max(0.f, Further));
+                if (bPosts)
+                {
+                    GlideGo = FMath::Min3(Top, GlideGo + Top * Dt / 0.15f, (Target - Shown) * 3.f / FMath::Max(0.02f, S.GlideSeconds));
+                    Shown = FMath::Min(Target, Shown + GlideGo * Dt);
+                }
+                else Shown = FMath::Min(Target, Shown + FMath::Max(0.f, FMath::Min((Target - Shown) * (1.f - FMath::Exp(-Dt * 3.f / FMath::Max(0.02f, S.GlideSeconds))), Top * Dt)));
             }
-            else Shown = Target;
+            else if (bWasActive && GPalmPostHeld && Target < Shown - 0.5f && Target > Shown - 150.f)
+            {
+                Shown = FMath::Max(Target, Shown - 0.6f * Top * Dt);        // no wall: it may go through there
+                Way = 1.f; GlideGo = 0.f;
+            }
+            else { Shown = Target; GlideGo = 0.f; }
             if (LineLength > 1.f) Way = FMath::Clamp(Shown / LineLength, 0.f, Way);
             bShort = Shown < LineLength - 0.5f;
         }

@@ -799,6 +799,22 @@ bool FPalmFightPort::Tick(APalmPed& P, float Dt)
             if (Set->BodyFallVolume > 0.f) PalmAction::Sound(&P, TEXT("body_fall"), Set->BodyFallVolume);
         }
         S.LieLeft -= Dt;
+        // Who lives gets up where he lies, seen or not, as soon as he has come to rest.
+        if (S.Health > 0.f && PalmStagger::Falls())
+        {
+            if (S.LieLeft > Set->LieSeconds - 1.2f || (!S.Body.IsAsleep() && S.LieLeft > 0.f)) return true;
+            TArray<FTransform> Lay;
+            const bool bFaceUp = FPalmRagdoll::Lies(P, Lay);
+            const float Limp = S.Body.Seconds(), Lowest = S.Body.LowestHips();
+            if (!S.Body.Rise(P, P.Motion, 0.f)) return true;
+            Stands();
+            const bool bSelf = PalmStagger::GetUp(P, MoveTemp(Lay), bFaceUp, FMath::FRandRange(.9f, 1.08f));
+            P.Motion.Update(P, Dt);
+            FPalmRagdoll::ShowNow(P);
+            UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE gets_up walker=%s roster=%d face_up=%d by_himself=%d limp_s=%.2f lowest_hips_z=%.1f feet_z=%.1f frame=%llu game_s=%.3f"), *P.GetName(), P.Index, bFaceUp ? 1 : 0, bSelf ? 1 : 0,
+                Limp, Lowest, P.GetActorLocation().Z - P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), (unsigned long long)GFrameCounter, World->GetTimeSeconds());
+            return true;
+        }
         if (S.LieLeft > 0.f) return true;
         if (Set->RiseUnseenOnly != 0)
         {

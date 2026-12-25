@@ -686,7 +686,8 @@ void UPalmDirector::Tick(float DeltaTime)
         FVector At = FVector::ZeroVector;
         FRotator Way = FRotator::ZeroRotator;
         float Fov = 50.f;
-        const TCHAR* const Over = Rig.Tick(Him, Step, At, Way, Fov);
+        const TCHAR* Over = Rig.Tick(Him, Step, At, Way, Fov);
+        if (!Over && bEdit && PalmShots::Beats() && Moment.Kind == EPalmEvent::Crash && Him.bCar && Rig.Age() > 1.5 && Him.Going.Size2D() < 140.) Over = TEXT("time");       // the blow has been seen: what it has done is the next picture
         if (Over || (!bThere && Rig.Shot().bWatches))
         {
             if (!bEdit || !bThere || !((bBySelf && Asked.IsValid()) || bRides || bIdle || bTwin)) return Home(*PC, Over ? Over : TEXT("moved"), 2.);
@@ -928,6 +929,7 @@ void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
     }
     if (bIn) ThroughAt = Clock;
     if (bIn != bThrough) UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT door %s kind=%s age=%.1f named=%d"), bIn ? TEXT("opens") : TEXT("shut"), PalmShots::Name(Rig.Shot().Kind), Rig.Age(), Only.IsValid() ? 1 : 0);
+    if (bIn != bThrough && Rig.Shot().Kind == EKind::Door) Rig.Eases();
     bThrough = bIn;
     Him.bTalks = Its && bTold && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
     Him.bLooks = bTold && Beat.bLooks;
@@ -1183,7 +1185,7 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
                 }
             }
             // It stands there now: what the blow has done, once the picture of the blow itself has been seen.
-            if (bBeats && !Why && HitAt > 0. && Clock > HitAt + .9 && Ride && !Ride->IsBoarding() && Him.Going.Size2D() < 140.)
+            if (bBeats && (!Why || IsWhy(Why, TEXT("after"))) && HitAt > 0. && Clock > HitAt + .9 && Ride && !Ride->IsBoarding() && Him.Going.Size2D() < 140.)
             {
                 HitAt = -1.;
                 Why = TEXT("wreck");

@@ -482,7 +482,8 @@ void UPalmRim::Tick(float DeltaSeconds)
             const FVector At = Under->GetActorLocation(), Off = At - Eye, Here = (-Off).GetSafeNormal2D(.01, -View), Its = Under->GetActorForwardVector().GetSafeNormal2D(), Size = Under->GetHullExtentOld();
             const double Skin = 1. / FMath::Sqrt(FMath::Square(FVector::DotProduct(Its, Here) / Size.X) + FMath::Square((Its.X * Here.Y - Its.Y * Here.X) / Size.Y));     // how far its side is from its middle on the way to the camera
             const double Before = FVector::DotProduct(Centre - At, Here), Past = FMath::Abs(FVector::DotProduct(Centre - At, FVector(-Here.Y, Here.X, 0.)));
-            const double Out = Skin + (Past < 160. && Before > Skin ? FMath::Clamp(Before - Skin - 50., 55., double(WashOut)) : double(WashOut));
+            const double Between = FMath::SmoothStep(-40., 40., Before - Skin) * (1. - FMath::SmoothStep(110., 210., Past));       // he walks round the corner of the car, and the shine on it must not jump
+            const double Out = Skin + FMath::Lerp(double(WashOut), FMath::Clamp(Before - Skin - 50., 55., double(WashOut)), Between);
             const FVector To = Here * Out + FVector(0., 0., WashUp), Him = (Centre + FVector(0., 0., 60.) - At - To).GetSafeNormal();
             if (bStays)
             {

@@ -18,6 +18,7 @@
 #include "ContentStreaming.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/LocalLightComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -844,24 +845,72 @@ void UPalmDirector::Lanterns()
     Him.Lamps = bCounted ? &Burning : nullptr;
 }
 
+const APalmVehicle* UPalmDirector::Boards() const
+{
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    const APawn* const Pawn = PC ? PC->GetPawn() : nullptr;
+    const bool bAsked = Only.IsValid() && OnlyKind == EKind::Door;
+    if (!Pawn || !PalmCut::AtDoors() || (Him.Who != Pawn && !bAsked)) return nullptr;
+    if (const APalmVehicle* const Car = Cast<APalmVehicle>(Pawn)) return bAsked || Car->IsBoarding() ? Car : nullptr;
+    const AGulfCharacter* const Hero = Cast<AGulfCharacter>(Pawn);
+    if (!Hero) return nullptr;
+    // While he climbs in a figure of the car's own is to be seen, and he is not.
+    if (Hero->IsBoardWalking() || Hero->IsHidden()) for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+        if (const APalmVehicle* const Car = Each.Get(); Car && (Car->IsBoardWalkTarget() || (Car->IsBoarding() && Car->GetDriverCharacter() == Hero))) return Car;
+    if (!bAsked) return nullptr;
+    const APalmVehicle* const Was = Cast<APalmVehicle>(Him.With.Get()), *const Near = Was ? Was : APalmVehicle::FindNearest(Hero, 1500.f);
+    return OnWheels(Near) ? Near : nullptr;
+}
+
 void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
 {
+    static const FName Head(TEXT("head"));
     const bool bTold = bBySelf && !Only.IsValid() && GFrameCounter <= ToldFrame + 2;
-    const AActor* const Its = bTold ? With.Get() : nullptr;
+    const AActor* Its = bTold ? With.Get() : nullptr;
+    const APalmVehicle* const Gets = !Its || Beat.bBoards ? Boards() : nullptr;
+    if (Gets) Its = Gets;
     FVector Mate = FVector::ZeroVector;
-    if (const APalmVehicle* const Car = Cast<APalmVehicle>(Its)) Mate = Car->GetActorLocation() + FVector(0., 0., 35.);
+    bool bRolls = false;                    // what lags behind him in a car that drives comes after him in jerks
+    if (const APalmVehicle* const Car = Cast<APalmVehicle>(Its))
+    {
+        bRolls = Gets && FMath::Abs(Car->GetSignedSpeed()) > 30.f;
+        Mate = Car->GetActorLocation() + FVector(0., 0., 35.);
+        if (Gets || (Beat.bBoards && PalmCut::AtDoors()))
+        {
+            // The handle until he has it in his hand, and then the head of whoever climbs through that door.
+            const FVector Door = Car->DriversDoor();
+            Mate = FVector(Door.X, Door.Y, Him.At.Z - Him.Drop + 118.);
+            double Least = FMath::Square(260.);
+            if (Him.bCar || Car->IsBoarding()) Car->ForEachComponent<UPoseableMeshComponent>(false, [&](const UPoseableMeshComponent* Climbs)
+            {
+                if (!Climbs->IsVisible() || !Climbs->DoesSocketExist(Head)) return;
+                const FVector At = Climbs->GetSocketLocation(Head);
+                if (const double Away = FVector::DistSquared2D(At, Door); Away < Least) { Least = Away; Mate = At - FVector(0., 0., 24.); }
+            });
+            if (const AGulfCharacter* const Out = Him.bCar && Clock < ThroughAt + 3. ? Cast<AGulfCharacter>(GetWorld()->GetFirstPlayerController()->GetPawn()) : nullptr) Mate = Out->GetActorLocation() + FVector(0., 0., 42.);
+        }
+    }
     else if (Its)
     {
         // Who plays an instrument may sit, so it goes by the head.
-        static const FName Head(TEXT("head"));
         const ACharacter* const Person = Cast<ACharacter>(Its);
         const USkeletalMeshComponent* const Body = Person ? Person->GetMesh() : nullptr;
         Mate = Body && Body->DoesSocketExist(Head) ? Body->GetSocketLocation(Head) - FVector(0., 0., 28.) : Its->GetActorLocation() + FVector(0., 0., 42.);
     }
-    Him.Mate = Its && Him.With == Its && !Him.Mate.IsZero() && FVector::DistSquared(Him.Mate, Mate) < 1.e4 ? FMath::Lerp(Him.Mate, Mate, 1. - FMath::Exp(-Step / .35)) : Mate;
+    Him.Mate = Its && Him.With == Its && !bRolls && !Him.Mate.IsZero() && FVector::DistSquared(Him.Mate, Mate) < 1.e4 ? FMath::Lerp(Him.Mate, Mate, 1. - FMath::Exp(-Step / .35)) : Mate;
     Him.With = Its;
-    Him.bBoards = Its && Beat.bBoards;
-    Him.bTalks = Its && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
+    const bool bIn = Gets && Gets->IsBoarding();
+    Him.bBoards = (Its && bTold && Beat.bBoards) || bIn || (Gets && !Him.bCar && FVector::DistSquared2D(Him.At, Gets->DriversDoor()) < FMath::Square(430.));
+    // From the hand on the handle until the door is shut or he has both feet on the ground, and a breath more.
+    if (bFilms && Rig.Shot().Kind == EKind::Door)
+    {
+        if (bIn || (Gets && Gets->IsBoardWalkTarget())) Rig.Holds(.9);
+        else if (bThrough && !Cast<APalmVehicle>(GetWorld()->GetFirstPlayerController()->GetPawn())) Rig.Ends(.9);
+    }
+    if (bIn) ThroughAt = Clock;
+    if (bIn != bThrough) UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT door %s kind=%s age=%.1f named=%d"), bIn ? TEXT("opens") : TEXT("shut"), PalmShots::Name(Rig.Shot().Kind), Rig.Age(), Only.IsValid() ? 1 : 0);
+    bThrough = bIn;
+    Him.bTalks = Its && bTold && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
     Him.bLooks = bTold && Beat.bLooks;
     // It rises at once and goes down slowly, too, while he keeps still in some corner, nobody shoots, and he waits until they have gone by.
     const bool bWaits = Him.bChased && !Him.bCar && StillFor > 2. && PalmCity::QuietFor(this) > 6.;
@@ -942,6 +991,7 @@ const TCHAR* UPalmDirector::Changes(PalmCut::EScene Now, float Step)
     using PalmCut::EScene;
     NewFor = Now != Scene || (Now == EScene::Talks && Him.With != Met) ? NewFor + Step : 0.;
     if (Clock < KeptAt + 1.6) return nullptr;           // there was nothing better a moment ago
+    if (Scene == EScene::Boards && Now != EScene::Boards && Clock < ThroughAt + .9) return nullptr;       // he is just out of it, or just in
     const double Age = Rig.Age(), Least = FMath::Lerp(2.4, 1.1, double(Tense));
     const bool bClose = Now == EScene::Talks || Now == EScene::Boards;
     if (NewFor > (Now == EScene::Walks ? .35 : .12) && Age > (bClose ? 1.1 : Least) && !(Scene == EScene::Boards && Now == EScene::Drives && MovesFor < 1.4 && NewFor < 5.))        // who has just sat down is seen to drive off
@@ -1131,7 +1181,7 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmShotsTry(TEXT("palm.Shots.Try"),
-    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount|wide|side|trail [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
+    TEXT("palm.Shots.Try kerb|tele|low|nose|crane|shoulder|push|orbit|drone|mount|wide|side|trail|door [hero|car|police|ped] [seconds]: one picture by itself, of him, of the nearest car that drives, police car or walker"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World)
     {
         UPalmDirector* const Self = UPalmDirector::Of(World);

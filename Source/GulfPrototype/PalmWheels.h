@@ -42,7 +42,11 @@ private:
         FVector Hub = FVector::ZeroVector, Floor = FVector::ZeroVector, Up = FVector::UpVector;     // under a car nothing has moved yet: where it stood when the road was looked for
         bool bFloor = false;
         float Heat = 0.f, Angle = 0.f;                  // of the brake; how far it has turned, degrees
-        bool bSmooth = false;                           // its coarse tread goes by too fast for single lugs
+        bool bSmooth = false, bDisc = false;            // its coarse tread goes by too fast for single lugs, and its spokes for single spokes
+        FVector At = FVector::ZeroVector;               // what its part was told last: nothing is said twice
+        FQuat Lies = FQuat::Identity;
+        float Told[12] = {};
+        bool bTold = false;
     };
     struct FCar
     {
@@ -63,6 +67,7 @@ private:
     double LookAt = 0.;
     FVector EyeWas = FVector::ZeroVector;
     float Frame = 1.f / 60.f;                           // seconds, smooth
+    float UpMs = 0.f, UpMost = 0.f;                     // of the game's own thread: all steps together, and the longest
 
     UPROPERTY(Transient) TObjectPtr<AActor> Box;        // what is hung on a car counts as a part of it elsewhere
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Base;

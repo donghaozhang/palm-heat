@@ -9,6 +9,7 @@
 #include "PalmWestEnd.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -20,6 +21,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "UObject/UObjectIterator.h"
 #include "PalmMapBeach_Lanes.inl"
 
 namespace
@@ -35,6 +37,11 @@ const FPaneRow Panes[] = {
 #include "PalmMapBeach_Far.inl"
     {nullptr, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0}};
 constexpr int32 PaneCount = UE_ARRAY_COUNT(Panes) - 1;
+// So many houses are added behind the streets.
+constexpr int32 AddedCount = 0
+#define PALM_FAR_HOUSE(Mesh, X, Y, Z, Yaw, Size) + 1
+#include "PalmMapBeach_Far.inl"
+    ;
 
 const TCHAR* const NewPaint = TEXT("/Game/PalmDetail/M_PalmHouse.M_PalmHouse");
 const TCHAR* const OldPaint = TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid");
@@ -43,6 +50,7 @@ const FName Albedo(TEXT("Albedo Color"));
 constexpr float Lime = .78f;
 const FLinearColor Bare0(.600f, .575f, .540f);
 constexpr int32 Ahead = 6, ActorsAStep = 2500, GrainSide = 512;
+constexpr double ByARoad = 7000.;       // an added house whose middle is further off stays as it is
 
 // 0 by day, 1 when it is night enough for lamps.
 float NightOf(const UWorld* World)
@@ -199,6 +207,7 @@ void UPalmRoofs::Deinitialize()
     // The houses and the walls go with the world.
     Holder = nullptr;
     Dyed.Reset();
+    Houses.Reset();
     Clear();
     Super::Deinitialize();
 }
@@ -206,6 +215,7 @@ void UPalmRoofs::Deinitialize()
 void UPalmRoofs::Clear()
 {
     Bleach();
+    for (const FHouse& House : Houses) if (House.Is.IsValid()) Swap(House, false);
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
     Skin = nullptr;
@@ -260,9 +270,60 @@ bool UPalmRoofs::Look()
         if (!Mesh || !Part->IsRegistered() || !Part->IsVisible()) continue;
         const int32 Kind = Kinds.IndexOfByPredicate([Name = Mesh->GetFName()](const FKind& K) { return K.Mesh == Name; });
         // Made for upright ones as large as the map has them.
-        if (Kind != INDEX_NONE && Part->GetComponentScale().Equals(FVector::OneVector, .02) && Part->GetComponentQuat().GetUpVector().Z > .999) Houses.Add({Part, Kind});
+        if (Kind != INDEX_NONE && Part->GetComponentScale().Equals(FVector::OneVector, .02) && Part->GetComponentQuat().GetUpVector().Z > .999)
+        {
+            FHouse& House = Houses.AddDefaulted_GetRef();
+            House.Is = Part;
+            House.Kind = Kind;
+            House.At = Part->GetComponentTransform();
+        }
     }
     return Level >= All.Num();
+}
+
+TArray<UInstancedStaticMeshComponent*> UPalmRoofs::Added() const
+{
+    TArray<UInstancedStaticMeshComponent*> All;
+    for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It)
+    {
+        const UStaticMesh* const Mesh = It->GetWorld() == GetWorld() && It->IsRegistered() ? It->GetStaticMesh().Get() : nullptr;
+        if (Mesh && Kinds.ContainsByPredicate([Name = Mesh->GetFName()](const FKind& K) { return K.Mesh == Name; })) All.Add(*It);
+    }
+    return All;
+}
+
+void UPalmRoofs::Borrow()
+{
+    TArray<FPalmHouseRoad> Roads;
+    for (const PalmMapBeach::FRoadRect& R : PalmMapBeach::RoadRects) Roads.Add({R.X, R.Y, R.yawDeg, R.halfLength, R.halfWidth});
+    for (UInstancedStaticMeshComponent* const Many : Added())
+    {
+        const UStaticMesh& Mesh = *Many->GetStaticMesh();
+        const FVector Middle = Mesh.GetBoundingBox().GetCenter();
+        for (int32 I = 0; I < Many->GetInstanceCount(); ++I)
+        {
+            FTransform At;
+            if (!Many->GetInstanceTransform(I, At, true)) continue;
+            const FVector Size = At.GetScale3D();
+            if (Size.X < .8 || Size.X > 1.3 || !Size.Equals(FVector(Size.X), .02) || At.GetUnitAxis(EAxis::Z).Z < .999) continue;
+            const FVector Its = At.TransformPosition(Middle);
+            if (!Roads.ContainsByPredicate([&Its](const FPalmHouseRoad& R) { return R.Off(Its) <= ByARoad; })) continue;
+            FHouse& House = Houses.AddDefaulted_GetRef();
+            House.Kind = Kinds.IndexOfByPredicate([Name = Mesh.GetFName()](const FKind& K) { return K.Mesh == Name; });
+            House.At = At;
+            House.Many = Many;
+            House.Copy = I;
+        }
+    }
+}
+
+void UPalmRoofs::Swap(const FHouse& House, bool bOurs) const
+{
+    UInstancedStaticMeshComponent* const Many = House.Many.Get();
+    if (!Many || !Many->IsValidInstance(House.Copy)) return;
+    FTransform At = House.At;
+    if (bOurs) At.SetScale3D(FVector(.001));
+    Many->UpdateInstanceTransform(House.Copy, At, true, true, true);
 }
 
 void UPalmRoofs::Read()
@@ -283,13 +344,13 @@ void UPalmRoofs::Read()
         UStaticMesh* const Mesh = One ? One->Is->GetStaticMesh() : nullptr;
         if (Mesh && !Shape(*Mesh, Stock->Points[K], Stock->Tris[K])) { Stock->Tris[K].Reset(); UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS shape=%d has no triangles, those houses stay as they are"), K); }
     }
-    Houses.RemoveAll([this](const FHouse& H) { return !H.Is.IsValid() || Stock->Tris[H.Kind].Num() == 0; });
+    Houses.RemoveAll([this](const FHouse& H) { return (!H.Is.IsValid() && !H.Many.IsValid()) || Stock->Tris[H.Kind].Num() == 0; });
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     const FVector Near = PC && PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
     for (int32 I = 0; I < Houses.Num(); ++I)
     {
-        const FTransform At = Houses[I].Is->GetComponentTransform();
-        Stock->Sites.Add({Houses[I].Kind, At.GetLocation(), At.Rotator().Yaw});
+        const FTransform& At = Houses[I].At;
+        Stock->Sites.Add({Houses[I].Kind, At.GetLocation(), At.Rotator().Yaw, At.GetScale3D().X});
         Order.Add(I);
     }
     Order.Sort([this, &Near](int32 A, int32 B) { return FVector::DistSquared2D(Stock->Sites[A].At, Near) < FVector::DistSquared2D(Stock->Sites[B].At, Near); });
@@ -306,16 +367,20 @@ bool UPalmRoofs::Step()
     {
     case EStage::Waits:
     {
-        // The shops come first: they need their places on the walls.
+        if (Kinds.Num() == 0)
+            for (int32 I = 0; I < PaneCount; ++I)
+            {
+                const FName Mesh(Panes[I].Mesh);
+                if (!Kinds.ContainsByPredicate([Mesh](const FKind& K) { return K.Mesh == Mesh; })) Kinds.Add({Mesh, I});
+            }
+        // The shops come first: they need their places on the walls. So do the houses that are added behind the streets.
         const UPalmWestEnd* const West = GetWorld()->GetSubsystem<UPalmWestEnd>();
-        if (West && West->Raised() == 0 && ++Waited < 160) return true;
+        const IConsoleVariable* const Town = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.FarTown"));
+        int32 There = Town && Town->GetInt() != 0 ? 0 : AddedCount;
+        if (There < AddedCount) for (const UInstancedStaticMeshComponent* const Many : Added()) There += Many->GetInstanceCount();
+        if (((West && West->Raised() == 0) || There < AddedCount) && ++Waited < 160) return true;
         UMaterialInterface* const New = LoadObject<UMaterialInterface>(nullptr, NewPaint, nullptr, LOAD_NoWarn | LOAD_Quiet);
         UMaterialInterface* const Base = New ? New : LoadObject<UMaterialInterface>(nullptr, OldPaint);
-        for (int32 I = 0; I < PaneCount; ++I)
-        {
-            const FName Mesh(Panes[I].Mesh);
-            if (!Kinds.ContainsByPredicate([Mesh](const FKind& K) { return K.Mesh == Mesh; })) Kinds.Add({Mesh, I});
-        }
         bFailed = !Base || Kinds.Num() == 0;
         Holder = bFailed ? nullptr : PalmTinyHolder(*GetWorld());
         bFailed |= !Holder;
@@ -326,7 +391,9 @@ bool UPalmRoofs::Step()
         return false;
     }
     case EStage::Looks:
-        if (Look()) Stage = EStage::Reads;
+        if (!Look()) return false;
+        if (Houses.Num()) Borrow();
+        Stage = EStage::Reads;
         return false;
     case EStage::Reads:
         if (Houses.Num() == 0) { UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS none of the houses is here")); bFailed = true; return true; }
@@ -361,10 +428,11 @@ bool UPalmRoofs::Raise()
         Jobs[Order[Asked]] = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Stock, I = Order[Asked]]() { Into->Make(I); }, UE::Tasks::ETaskPriority::BackgroundHigh);
     if (Next >= Order.Num())
     {
-        int32 Storeys = 0, Corners = 0;
+        int32 Storeys = 0, Corners = 0, Borrowed = 0;
+        for (const FHouse& House : Houses) Borrowed += House.Copy != INDEX_NONE ? 1 : 0;
         for (const FPalmHouseOrder& Each : Stock->Orders) { Storeys += Each.Storeys > 0 ? 1 : 0; Corners += Each.Corner != INDEX_NONE ? 1 : 0; }
-        UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS done houses=%d shapes=%d raised=%d corners=%d boards=%d keeps=%d ground=%d big_tris=%d fine_tris=%d paint=%s walls=%d dyes=%d plan_ms=%.0f build_ms=%.0f black=%d"),
-            Houses.Num(), Kinds.Num(), Storeys, Corners, Bare.Num(), Stock->Keeps, Stock->bGround ? 1 : 0, Big, Fine, bNew ? TEXT("new") : TEXT("old"), Dyed.Num(), Dyes.Num(), Stock->Took * 1000., Seconds * 1000., Black.bNow ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS done houses=%d added=%d shapes=%d raised=%d corners=%d boards=%d keeps=%d ground=%d big_tris=%d fine_tris=%d paint=%s walls=%d dyes=%d plan_ms=%.0f build_ms=%.0f black=%d"),
+            Houses.Num(), Borrowed, Kinds.Num(), Storeys, Corners, Bare.Num(), Stock->Keeps, Stock->bGround ? 1 : 0, Big, Fine, bNew ? TEXT("new") : TEXT("old"), Dyed.Num(), Dyes.Num(), Stock->Took * 1000., Seconds * 1000., Black.bNow ? 1 : 0);
         Stock.Reset();
         Jobs.Reset();
         ++Risen;
@@ -375,20 +443,26 @@ bool UPalmRoofs::Raise()
     if (!Jobs[I].IsCompleted()) return true;
     FHouse& House = Houses[I];
     FStock::FMade& Made = Stock->Made[I];
+    if (UInstancedStaticMeshComponent* const Many = House.Is.IsValid() ? nullptr : House.Many.Get())
+    {
+        House.Is = Put(Many->GetStaticMesh(), House.At, 0.f, true);
+        if (House.Is.IsValid()) Swap(House, true);
+    }
     UStaticMeshComponent* const Part = House.Is.Get();
     if (Part && !House.bFine)
     {
-        Put(Made.Big.Mesh(this, Skin, Made.Solids), Part->GetComponentTransform(), 0.f, true);
+        Put(Made.Big.Mesh(this, Skin, Made.Solids), House.At, 0.f, true);
         Big += Made.Big.Tris;
         if (bColour) Dye(House);
-        for (const FPalmHouseDress::FBoard& Each : Made.Boards) Bare.Add({Part->GetComponentTransform().TransformPosition(Each.At), Part->GetComponentTransform().TransformVectorNoScale(Each.Out), Each.Wide, Each.High, Each.bUpright});
+        const double Size = House.At.GetScale3D().X;
+        for (const FPalmHouseDress::FBoard& Each : Made.Boards) Bare.Add({House.At.TransformPosition(Each.At), House.At.TransformVectorNoScale(Each.Out), Each.Wide * Size, Each.High * Size, Each.bUpright});
         House.bFine = true;
         PalmCity::Did(TEXT("house outline"));
         if (Made.Fine.Tris > 0) return false;
     }
     else if (Part)
     {
-        if (UStaticMeshComponent* const Small = Put(Made.Fine.Mesh(this, Skin), Part->GetComponentTransform(), FarWas, false)) Fines.Add(Small);
+        if (UStaticMeshComponent* const Small = Put(Made.Fine.Mesh(this, Skin), House.At, FarWas, false)) Fines.Add(Small);
         Fine += Made.Fine.Tris;
         PalmCity::Did(TEXT("house details"));
     }
@@ -516,10 +590,20 @@ void UPalmRoofs::Show(bool bShow)
         Holder->SetActorHiddenInGame(!bShow);
         Holder->SetActorEnableCollision(bShow);
     }
+    for (const FHouse& House : Houses) if (House.Is.IsValid()) Swap(House, bShow);
     if (!bShow) Bleach();
     else if (bColour) for (FHouse& House : Houses) Dye(House);
     ++Risen;
     UE_LOG(LogTemp, Display, TEXT("PALM_ROOFS on=%d houses=%d walls=%d"), bShow ? 1 : 0, Houses.Num(), Dyed.Num());
+}
+
+float UPalmRoofs::Reach() const
+{
+    // A long lens brings a house near: a film of a street has its frames and rails as far off as one sees them. In steps, for a zoom.
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    const float Fov = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
+    const float Zoom = FMath::Tan(FMath::DegreesToRadians(33.f)) / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 5.f, 160.f) * .5f));
+    return FMath::Clamp(CVarRoofsFar.GetValueOnGameThread(), 2000.f, 100000.f) * FMath::Clamp(FMath::RoundToFloat(Zoom * 4.f) * .25f, 1.f, 1.75f);
 }
 
 void UPalmRoofs::Keep()
@@ -527,6 +611,8 @@ void UPalmRoofs::Keep()
     const double Now = FPlatformTime::Seconds();
     if (Now < LooksAt || Houses.Num() == 0) return;
     LooksAt = Now + .5;
+    // The added houses were taken away, or put up anew: so we begin again.
+    if (Houses.ContainsByPredicate([](const FHouse& H) { return H.Copy != INDEX_NONE && !H.Many.IsValid(); })) { Clear(); return; }
     Light();
     // Others paint walls, too, when the light or the map changes.
     for (int32 I = 0; I < 8 && bColour; ++I) { Turn = (Turn + 1) % Houses.Num(); Dye(Houses[Turn]); }
@@ -544,7 +630,7 @@ void UPalmRoofs::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits && Stage != EStage::Stands) Clear();
         return;
     }
-    if (const float Far = FMath::Clamp(CVarRoofsFar.GetValueOnGameThread(), 2000.f, 100000.f); Far != FarWas)
+    if (const float Far = Reach(); Far != FarWas)
     {
         FarWas = Far;
         for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Fines) if (UStaticMeshComponent* const Part = Each.Get()) Part->SetCullDistance(Far);

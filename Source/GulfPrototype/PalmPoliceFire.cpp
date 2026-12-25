@@ -1,5 +1,6 @@
 #include "PalmPoliceFire.h"
 #include "GulfCharacter.h"
+#include "PalmBelief.h"
 #include "PalmAction.h"
 #include "PalmImpactFeedback.h"
 #include "PalmPed.h"
@@ -106,6 +107,7 @@ void Shoot(APalmPed& P, FPalmPoliceFireState& S, AGulfCharacter& Hero)
     Chance *= FMath::GetMappedRangeValueClamped(FVector2f(150.f, 600.f), FVector2f(1.f, .55f), float(Hero.GetVelocity().Size2D()));
     if (S.bTold) Chance *= S.Told.Chance;
     const bool bHit = FMath::FRand() < Chance;
+    FPalmBelief::Note(*World, TEXT("shot"), P.GetRosterIndex());
 
     FVector Way = (Chest - From).GetSafeNormal();
     if (!bHit && !bCovered)
@@ -375,12 +377,15 @@ bool FPalmPoliceFire::Tick(APalmPed& P, float Dt)
     if (S->bTold) return Hold(P, *S, *Hero, Dt);
     if (!S->bStands) return false;
 
-    const double Want = (Hero->GetActorLocation() - P.GetActorLocation()).Rotation().Yaw;
+    // Towards where they think he is; and nobody shoots at a wall because he is behind it.
+    const FPalmBelief* const Known = FPalmBelief::On() ? &FPalmBelief::Of(*P.GetWorld()) : nullptr;
+    const bool bLost = Known && Known->Lost();
+    const double Want = ((Known && Known->How != FPalmBelief::EHow::Nobody ? Known->At : Hero->GetActorLocation()) - P.GetActorLocation()).Rotation().Yaw;
     P.SetActorRotation(FRotator(0., FMath::FixedTurn(P.GetActorRotation().Yaw, Want, 300. * Dt), 0.));
     if (P.GetVelocity().SizeSquared2D() > FMath::Square(60.)) { S->Raised = 0.f; return false; }      // he still slows down
     P.Motion.EquipmentPose(P.GetMesh(), S->Pose.Get(), false, 1.f);
     S->Raised += Dt;
-    if (S->bHolds) return true;
+    if (S->bHolds || bLost) return true;
 
     const double Now = P.GetWorld()->GetTimeSeconds();
     if (Now < S->Next || S->Raised < .4f || FMath::Abs(FMath::FindDeltaAngleDegrees(P.GetActorRotation().Yaw, Want)) > 7.) return true;

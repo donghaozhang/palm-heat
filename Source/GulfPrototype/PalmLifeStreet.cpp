@@ -1042,6 +1042,7 @@ void UPalmLife::StreetOver()
         APalmPed* const Ped = Man.Ped.Get();
         if (!Ped) continue;
         if (Man.Job != EJob::None) Quit(*Ped, Ped->IsAvailable());
+        Man.Adds = EPalmPose::None;
         Ped->Swerve = 0.f;
         if (bWet || Man.bJogs)       // nobody hurries or jogs any more
         {

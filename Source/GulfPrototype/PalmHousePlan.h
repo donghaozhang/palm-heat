@@ -55,6 +55,7 @@ struct FPalmHouseOrder
     bool bGround = false;               // the windows of the ground floor are wanted, too; as a rule somebody else builds that one
     TArray<FKeep> Keeps;
     TArray<FKeep> Signs;                // hangs out before the wall there: the windows behind it stay, but nothing else may stand out
+    TArray<FKeep> Afar;                 // windows of the ground floor so far from the roads that nobody else makes them: wanted even without bGround
 };
 
 struct FPalmHouseDress

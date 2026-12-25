@@ -67,31 +67,34 @@ private:
     void Hours();                       // looks at one shop a frame
     void Dress(FShopAt& Shop, bool bOpen);
     void Throw(float DeltaSeconds, const FVector& Eye, const FVector& Ahead);
-    UMaterialInstanceDynamic* Paint(int32 Slot);
+    UMaterialInstanceDynamic* Paint(int32 Slot, UMaterialInterface* Of = nullptr);
     UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bFront);
     static ELamp LampOf(int32 Trade);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                      // pictures and shapes made here
-    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // of the game: solid, cut out, a room behind a pane
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // of the game: solid, cut out, a room behind a pane; and cloth in the wind, if there is a paint for it
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Inside;   // by lamp, open or not, and slot
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Street;   // by slot, and last the lamps that are off
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Rooms;    // by trade and open or not
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Windows;               // the goods by trade and on which hand the door is
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shells;                // the fronts by shop
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Hems;                  // what hangs from the awnings, by quarter
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Cloth;            // which the wind lifts
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Pane;
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Pole;
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     UE::Tasks::FTask Work;
     TArray<FShopAt> Shops;
     TArray<int32> Order;                // to build them in, the nearest first
+    TArray<FVector2D> Hangs;            // by quarter: how high above the pavement such a hem hangs and how long it is
     TArray<FThrow> Throws;
     TArray<int32, TInlineAllocator<8>> Best;
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     uint32 Seen = 0;                    // which raising of UPalmWestEnd these are for
     int32 Next = 0, Turn = 0, Changed = 0, Tris = 0;
-    float Shown = -1.f, WetShown = 0.f, Glow = 1.f, Spin = 0.f;
+    float Shown = -1.f, WetShown = 0.f, GustShown = -1.f, Glow = 1.f, Spin = 0.f;
     double ChooseAt = 0., Seconds = 0., Took = 0.;
     bool bLooked = false, bFailed = false, bFew = false, bFine = true;
 };

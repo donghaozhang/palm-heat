@@ -77,6 +77,14 @@ FLinearColor InkOver(const FLinearColor& Paint, EInk Ink, float Luck)
 }
 }
 
+/** The small parts of one car, bent as its metal is. */
+struct FPalmCarBent
+{
+    PalmCarShapes::FPart Parts[4];
+    uint32 Shape = 0;
+    UE::Tasks::FTask Work;
+};
+
 struct UPalmCarBody::FReady
 {
     PalmCarShapes::FLevels Noise, Seams[Kinds];
@@ -231,8 +239,8 @@ UTexture2D* Hang(PalmCarShapes::FLevels& Levels, int32 Wide, int32 High, Texture
     return Map;
 }
 
-/** A mesh in the space of the piece of the car it is put on, which looks backwards. */
-UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVector& At, UMaterialInterface* Small, UMaterialInterface* Coat)
+/** A mesh in the space of the piece of the car it is put on, which looks backwards. bWorn: what has the colour of the car knows how far its paint has gone, and has it in place of an ink. */
+UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVector& At, UMaterialInterface* Small, UMaterialInterface* Coat, bool bWorn = false)
 {
     const int32 Count = Part.Corners.Num();
     if (Count == 0) return nullptr;
@@ -259,7 +267,8 @@ UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVect
         Tan.SetVertexTangents(I, FVector3f(Along), FVector3f(FVector::CrossProduct(N, Along)), FVector3f(N));
         Tan.SetVertexUV(I, 0, FVector2f(C.Rough, C.Metal));
         const auto Root = [](float V) { return uint8(FMath::Clamp(FMath::Sqrt(V) * 255.f + .5f, 0.f, 255.f)); };        // the material squares it
-        Col.VertexColor(I) = FColor(Root(C.Ink.R), Root(C.Ink.G), Root(C.Ink.B), C.Ink.A > .5f ? 255 : 0);
+        const auto Left = [bWorn](float Gone) { return bWorn ? uint8(255.f - 255.f * FMath::Clamp(Gone, 0.f, 1.f)) : uint8(255); };         // white is whole for the paint of a car that was struck
+        Col.VertexColor(I) = C.Ink.A > .5f ? FColor(Root(C.Ink.R), Root(C.Ink.G), Root(C.Ink.B), 255) : FColor(Left(C.Ink.R), Left(C.Ink.G), Left(C.Ink.B), 0);
         Box += P;
     }
     TArray<uint32> Index;
@@ -285,6 +294,60 @@ UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVect
     Mesh->CalculateExtendedBounds();
     Mesh->CreateBodySetup();
     return Mesh;
+}
+
+/** A part with the folds of the metal under it. Long pieces are cut first, or they would go straight through the folds. */
+void Fold(const PalmCarShapes::FPart& From, const PalmDentShape::FBend& Bend, PalmCarShapes::FPart& Into)
+{
+    PalmDentShape::FSkin Skin;
+    Skin.Uvs = 3;
+    Skin.Slots = { uint8(PalmDentShape::Black), uint8(PalmDentShape::Black) };
+    Skin.Verts.Reserve(From.Corners.Num());
+    for (const PalmCarShapes::FPart::FCorner& C : From.Corners)
+    {
+        PalmDentShape::FVert& V = Skin.Verts.AddDefaulted_GetRef();
+        V.P = FVector3f(C.P); V.N = FVector3f(C.N);
+        V.Uv[0] = FVector2f(C.Rough, C.Metal); V.Uv[1] = FVector2f(C.Ink.R, C.Ink.G); V.Uv[2] = FVector2f(C.Ink.B, C.Ink.A);
+    }
+    for (int32 S = 0; S < 2; ++S)
+        for (int32 I = 0; I + 2 < From.Tris[S].Num(); I += 3)
+        {
+            PalmDentShape::FTri& T = Skin.Tris.AddDefaulted_GetRef();
+            for (int32 K = 0; K < 3; ++K) T.V[K] = int32(From.Tris[S][I + K]);
+            T.Slot = S;
+        }
+    PalmDentShape::Cut(Skin, Bend);
+    // What a corner looks at turns as the faces round it do.
+    const int32 Count = Skin.Verts.Num();
+    TArray<FVector3f> Was, Is;
+    const auto Faces = [&Skin, Count](TArray<FVector3f>& Sums)
+    {
+        Sums.SetNumZeroed(Count);
+        for (const PalmDentShape::FTri& T : Skin.Tris)
+        {
+            const FVector3f &A = Skin.Verts[T.V[0]].P, Face = FVector3f::CrossProduct(Skin.Verts[T.V[2]].P - A, Skin.Verts[T.V[1]].P - A);
+            for (const int32 V : T.V) Sums[V] += Face;
+        }
+    };
+    Faces(Was);
+    for (PalmDentShape::FVert& V : Skin.Verts)
+    {
+        if (V.Uv[2].Y < .5f)
+        {
+            const FVector3f Gone = Bend.Worn(V.P, V.N);
+            V.Uv[1] = FVector2f(Gone.X, Gone.Y); V.Uv[2].X = Gone.Z;
+        }
+        V.P = Bend.Of(V.P, UPalmDents::PartAt(Bend.Frame, V.P));
+    }
+    Faces(Is);
+    Into.Corners.Reserve(Count);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const PalmDentShape::FVert& V = Skin.Verts[I];
+        const FVector N(V.N), Now = Was[I].SizeSquared() > 1.e-8f && Is[I].SizeSquared() > 1.e-8f ? FQuat::FindBetweenVectors(FVector(Was[I]), FVector(Is[I])).RotateVector(N) : N;
+        Into.Corners.Add({ FVector(V.P), Now.GetSafeNormal(UE_SMALL_NUMBER, N), FLinearColor(V.Uv[1].X, V.Uv[1].Y, V.Uv[2].X, V.Uv[2].Y), V.Uv[0].X, V.Uv[0].Y });
+    }
+    for (const PalmDentShape::FTri& T : Skin.Tris) for (const int32 V : T.V) Into.Tris[T.Slot].Add(uint32(V));
 }
 }
 
@@ -553,8 +616,56 @@ bool UPalmCarBody::Bolt(FOne& One, int32 Which)
     return true;
 }
 
+void UPalmCarBody::Follow(FOne& One, bool bDented)
+{
+    const APalmVehicle& Car = *One.Car.Get();
+    const uint32 Shape = UPalmDents::ShapeOf(Car);
+    int32 Which = 0;
+    while (Which < 4 && (!One.Parts[Which].IsValid() || One.Shapes[Which] == Shape)) ++Which;
+    if (Which == 4)
+    {
+        if (Shape == 0) One.Bent.Reset();
+        return;
+    }
+    UStaticMesh* Mesh = nullptr;
+    if (Shape == 0) Mesh = Which == 3 ? KitShape(One.Kit) : this->Shape(One.Kind, Which);
+    else if (!One.Bent || One.Bent->Shape != Shape)
+    {
+        if (One.Bent && !One.Bent->Work.IsCompleted()) return;
+        const TSharedPtr<FPalmCarBent> New = MakeShared<FPalmCarBent>();
+        New->Shape = Shape;
+        New->Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [New, Bend = UPalmDents::BendOf(Car), From = Ready, Kind = One.Kind, Kit = One.Kit]
+        {
+            for (int32 I = 0; Bend && I < 4; ++I) if (I < 3 || Kit != INDEX_NONE) PalmCarSkin::Fold(I < 3 ? From->Parts[Kind][I] : From->Kits[Kit], *Bend, New->Parts[I]);
+        });
+        One.Bent = New;
+        return;
+    }
+    else if (!One.Bent->Work.IsCompleted()) return;
+    else
+    {
+        const FPalmPackRow* const Row = Which == 1 || Which == 2 ? PalmVehicleCabin::FindPackRow(PalmCarSkin::Models[One.Kind]) : nullptr;
+        Mesh = PalmCarSkin::Mould(One.Parts[Which].Get(), One.Bent->Parts[Which], !Row ? FVector::ZeroVector : Which == 1 ? Row->LeftHinge : Row->RightHinge, Trim, Paint, true);
+        if (Said < 24) { ++Said; UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY bent car=%s part=%d corners=%d shape=%u"), *Car.GetName(), Which, One.Bent->Parts[Which].Corners.Num(), Shape); }
+    }
+    One.Shapes[Which] = Shape;
+    UStaticMeshComponent* const Part = One.Parts[Which].Get();
+    if (Mesh) Part->SetStaticMesh(Mesh);
+    Part->SetEvaluateWorldPositionOffset(bDented && Shape == 0);
+    Part->SetVisibility(true);
+    // The mesh has the dents now, and the materials of these parts none.
+    for (UMaterialInstanceDynamic* const Skin : { One.Small[Which].Get(), Which % 3 == 0 ? One.Plain[Which / 3].Get() : nullptr })
+    {
+        if (!Skin) continue;
+        for (const TCHAR* const Push : { TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3") }) Skin->SetVectorParameterValue(Push, FLinearColor(0.f, 0.f, 0.f, 0.f));
+        if (Skin != One.Small[Which].Get()) Skin->SetScalarParameterValue(TEXT("Struck"), Shape != 0 ? 1.f : 0.f);
+    }
+    if (Shape == 0) One.Hurt = -1.f;            // looked at anew, with the dents that the material knows
+}
+
 void UPalmCarBody::Unbolt(FOne& One, int32 Which)
 {
+    One.Shapes[Which] = 0;
     if (UStaticMeshComponent* const Part = One.Parts[Which].Get()) Part->DestroyComponent();
     One.Parts[Which] = nullptr; One.Small[Which] = nullptr;
     if (Which % 3 == 0) One.Plain[Which / 3] = nullptr;
@@ -654,16 +765,18 @@ void UPalmCarBody::Look(FOne& One, float Wet)
                 UMaterialInstanceDynamic* const Worn = Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(Slot));
                 if (!Worn || !(IsPaint(Worn) || (Paint && Worn->GetMaterial() == Paint))) continue;
                 CopyDents(Worn, One.Small[Which].Get());
-                UPalmDents::Trim(*Car, Which % 3, One.Small[Which].Get());
+                const bool bBent = One.Shapes[Which] != 0;
+                if (!bBent) UPalmDents::Trim(*Car, Which % 3, One.Small[Which].Get());
                 UMaterialInstanceDynamic* const Plain = Which % 3 == 0 ? One.Plain[Which / 3].Get() : nullptr;
-                if (Plain) { CopyDents(Worn, Plain); CopySoot(*Worn, *Plain); UPalmDents::Trim(*Car, 0, Plain); }
+                if (Plain) { CopyDents(Worn, Plain); CopySoot(*Worn, *Plain); if (!bBent) UPalmDents::Trim(*Car, 0, Plain); }
                 else Part->SetMaterial(1, Worn);        // it may have got one of its own with this dent
                 break;
             }
-            Part->SetEvaluateWorldPositionOffset(Skin.bDented);
-            if (Which % 3 != 0) Part->SetVisibility(UPalmDents::Sunk(*Car, Which == 1 ? 2 : 3) < 4.f);          // the strip of a door that is pushed in has come off
+            Part->SetEvaluateWorldPositionOffset(Skin.bDented && One.Shapes[Which] == 0);
+            if (Which % 3 != 0) Part->SetVisibility(One.Shapes[Which] != 0 || UPalmDents::Sunk(*Car, Which == 1 ? 2 : 3) < 4.f);          // where no metal can be bent, the strip of a door that is pushed in has come off
         }
     }
+    Follow(One, Skin.bDented);
     // The look of the clock has a violet of its own for his car, and it knows it by the paint that is under this one.
     if (One.bOwn && One.bCoated && !One.bTinted && !One.bSooty && (FPalmBeachLook::IsReferenceDay(GetWorld()) || FPalmBeachLook::IsReferenceNight(GetWorld())))
     {

@@ -1122,11 +1122,16 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
     if (Level < 2 || By.Num() == 0) { StoodSince = -1.; return; }
     if (LostHim(&World) && !(Believes(&World) && !FPalmBelief::Of(World).bDrives)) return;     // nobody comes to a place they do not know. Where he was last on foot they get out and look for him
     if (StoodSince < 0.) StoodSince = Now;
-    if (Now - StoodSince < 1.) return;
+    const APalmVehicle* const Patrol = Law::GCar.Get();
+    const bool bCut = Patrol && FPalmPoliceCrew::Cuts(*Patrol);
+    if (Now - StoodSince < (bCut ? .2 : 1.)) return;
     // Two officers for two stars, four for more; from four stars on the SWAT men as well.
     int32 Room = (Level >= 3 ? 4 : 2) - FPalmPoliceCrew::Busy();        // and those who are just getting out
+    if (Patrol && !Patrol->IsHidden() && Patrol->bResponding && FPalmPoliceCrew::AtWheel(*Patrol)) --Room;       // and whoever stays in the car
     for (TActorIterator<APalmPed> It(&World); It; ++It)
         if (It->GetRole() == EPalmRole::Officer && It->IsAvailable() && (FVector::Dist2D(It->GetActorLocation(), Him) < 4500. || FPalmPoliceCrew::Brought(**It))) --Room;
+    // Those who ran after him are behind him still. Whoever sits in the car that has cut him off gets out before him all the same.
+    if (bCut) Room = FMath::Max(Room, (Level >= 3 ? 2 : 1) - FPalmPoliceCrew::Left(*Patrol));
     for (TActorIterator<APalmPed> It(&World); It; ++It)
     {
         APalmPed* Man = *It;
@@ -1138,7 +1143,8 @@ void FPalmPoliceNear::Officers(UWorld& World, const APlayerController& PC, const
         {
             // Out of the patrol car, before everybody's eyes; who is next follows a moment later.
             bool bOut = false;
-            for (APalmVehicle* U : By) bOut = bOut || FPalmPoliceCrew::GetOut(*U, *Man, -1.f) || FPalmPoliceCrew::GetOut(*U, *Man, 1.f);
+            if (bCut && By.Contains(Patrol)) bOut = FPalmPoliceCrew::GetOut(*Law::GCar, *Man, -1.f) || FPalmPoliceCrew::GetOut(*Law::GCar, *Man, 1.f);
+            for (APalmVehicle* U : By) bOut = bOut || (!FPalmPoliceCrew::AtWheel(*U) && FPalmPoliceCrew::GetOut(*U, *Man, -1.f)) || FPalmPoliceCrew::GetOut(*U, *Man, 1.f);
             if (bOut)
             {
                 if (!Moved.ContainsByPredicate([Man](const FMan& X) { return X.Man.Get() == Man; })) Moved.Add({Man, From, Man->GetActorRotation()});
@@ -1303,6 +1309,7 @@ bool FPalmPoliceNear::ClipNext(APalmVehicle& V, FVector& Next)
         return true;
     }
     if (I < 0) { Next = Him; Next.Z = Here.Z; return true; }
+    if (double Line = 0.; FPalmPoliceCrew::Passes(V, &Line)) { Next = ClipPolice::LanePoint(I, Along + 2400., Line, Here.Z); return true; }
     const ClipPolice::FLaneCm L = ClipPolice::Lane(I);
     const double HimAlong = FVector2D::DotProduct(FVector2D(Him.X - L.A.X, Him.Y - L.A.Y), L.Dir);
     const double Ahead = HimAlong - Along;
@@ -1474,7 +1481,7 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars, fl
 
         const float ItsPace = FMath::Max(0.f, float(FVector::DotProduct(W.Road.Velocity, Fwd)));
         const float Limit = FMath::Sqrt(ItsPace * ItsPace + 2.f * Brake * FMath::Max(0.f, Room - 600.f));
-        if (Limit < Out) { Out = Limit; What = &W; SlowCar = FMath::Abs(Side) <= Wide && !bOwnTruck ? &W : nullptr; }
+        if (Limit < Out) { Out = Limit; What = &W; SlowCar = FMath::Abs(Side) <= Wide && (!bOwnTruck || FPalmPoliceCrew::Passes(V)) ? &W : nullptr; }
     }
 
     // Past a slow car while it rolls. One that has come to a stand behind it is Round's (PalmPoliceRound.cpp), and as long as that is at it nothing here steers.
@@ -1640,7 +1647,7 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
     };
     if (!His || His == &V || !His->Driver || !His->IsRoadVehicle())
     {
-        const float Want = ClipPathClear(V, BehindTruck(Old), !Swat(V));
+        const float Want = ClipPathClear(V, FPalmPoliceCrew::Passes(V) ? 2200.f * FMath::Clamp(1.f - FMath::Abs(Turn) / 110.f, .3f, 1.f) : BehindTruck(Old), !Swat(V));
         return Swat(V) || !HisPawn ? Want : FPalmPoliceCrew::Stand(V, WhereHeIs(*HisPawn), Want);
     }
     if (!Swat(V)) FPalmPoliceCrew::Go(V);

@@ -1146,7 +1146,7 @@ void Cue(UWorld* World)
         const bool bSent = SendIn(World, *PC, Him->GetActorLocation(), Eye, Ahead, Goes, Half, Zoom, Now);
         GWalkCue.Sent += bSent;
         GWalkCue.All += bSent;
-        if (!bSent) GWalkCue.Next = Now + 1.;
+        GWalkCue.Next = Now + (!bSent ? 1. : (In + Comes) * 2 < Wants ? .4 : 1.3);       // they do not all come at once like on a stage
     }
     if (GWalkCue.Sent == 0 || Now < GWalkCue.Word) return;
     GWalkCue.Word = Now + 10.;

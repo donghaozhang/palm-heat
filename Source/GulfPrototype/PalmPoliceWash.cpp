@@ -49,7 +49,7 @@ USpotLightComponent* WashLamp(APalmVehicle& V, USceneComponent& Parent, const FV
     Lamp->SetVolumetricScatteringIntensity(0.f);
     Lamp->SetIndirectLightingIntensity(0.f);
     Lamp->SetAffectTranslucentLighting(false);
-    Lamp->SetSpecularScale(.6f);
+    Lamp->SetSpecularScale(.15f);
     Lamp->SetVisibility(false);
     Lamp->RegisterComponent();
     return Lamp;

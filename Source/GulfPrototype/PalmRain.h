@@ -48,6 +48,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pieces;       // near, far, splashes
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Softs;        // the same for the two layers of streaks, gone before they touch the lens; none if the game has no such material
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Rings;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GlowMaterial;
@@ -69,6 +70,7 @@ private:
     int32 LookAt = 0, CellAt = 0, RingAt = 0;
     bool bPrepared = false, bRoof = false, bSplashGround = false, bShown = false, bSpare = false;
     bool bFine = false;
+    bool bSoft = false;
     bool bStreets = false;                      // the streets have their own water: no puddles strewn on them, and smaller rings
     float FarShare = 1.f;
 };

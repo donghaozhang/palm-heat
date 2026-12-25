@@ -7,6 +7,9 @@
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "PalmViews.h"
+#if __has_include("PalmDent.h")
+#include "PalmDent.h"
+#endif
 
 #include "Camera/PlayerCameraManager.h"
 
@@ -113,6 +116,21 @@ FAutoConsoleCommandWithWorldAndArgs CmdLampStatus(TEXT("palm.CarLamps.Status"), 
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_CARLAMPS status %s"), *UPalmCarLamps::Status(World));
     }));
+}
+
+namespace
+{
+/** Which of its four lamps a crash has put out, and what the two in front still give together. */
+uint8 BrokenOf(const APalmVehicle& Car)
+{
+#if __has_include("PalmDent.h")
+    return UPalmDents::Dark(Car);
+#else
+    return 0;
+#endif
+}
+float LeftOver(uint8 Broken) { return (Broken & 3) == 3 ? 0.f : (Broken & 3) ? .55f : 1.f; }
+double ToWhole(uint8 Broken, double Side) { return (Broken & 3) == 1 ? Side : (Broken & 3) == 2 ? -Side : 0.; }
 }
 
 bool UPalmCarLamps::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -232,6 +250,7 @@ void UPalmCarLamps::Lit(const UWorld& World, const FVector& From, double Reach, 
         for (int32 K = 0; K < 4; ++K) One.At[K] = Model->GetComponentTransform().TransformPosition(Car.bInLens ? Car.AtLens[K] : Car.AtBox[K]);
         One.Ahead = Car.Vehicle->GetActorForwardVector();
         One.Car = Car.Vehicle;
+        One.Broken = Car.Broken;
     }
 }
 
@@ -247,7 +266,7 @@ void UPalmCarLamps::Shown(const UWorld& World, const FVector& From, int32 MaxCar
         for (int32 Card = 0; Card < 4; ++Card)
         {
             const UStaticMeshComponent* Lamp = Car.Card[Card].Get();
-            if (!Lamp) continue;
+            if (!Lamp || (Car.Broken & (1 << Card))) continue;
             FPalmLampSpot Spot;
             Spot.At = Lamp->GetComponentLocation();
             Spot.bHead = Card < 2;
@@ -625,14 +644,26 @@ void UPalmCarLamps::Tick(float DeltaTime)
     int32 Beams = 0;
     for (FCar& Car : Cars)
     {
+        // A lamp that a crash has broken is out in the same frame: no ball before it, no spot on the road, and the light of the car comes from the one that is left.
+        Car.Broken = Car.bMade ? BrokenOf(*Car.Vehicle) : 0;
+        const bool bBroke = Car.Broken != Car.BrokenWas;
+        const double Moves = bBroke ? ToWhole(Car.Broken, Car.Side) - ToWhole(Car.BrokenWas, Car.Side) : 0.;
+        Car.BrokenWas = Car.Broken;
+        const float Left = LeftOver(Car.Broken);
         Car.BeamGain = FMath::FInterpConstantTo(Car.BeamGain, Car.bLit && Car.bWantBeam ? 1.f : 0.f, DeltaTime, 2.5f);
+        if (USpotLightComponent* const Dip = Car.Dip.Get(); Dip && bBroke)
+        {
+            Dip->SetRelativeLocation(Dip->GetRelativeLocation() + FVector(0., Moves, 0.));
+            Car.DipShown = -1.f;
+        }
         if (USpotLightComponent* Beam = Car.Beam.Get())
         {
-            if (!FMath::IsNearlyEqual(Car.BeamGain, Car.BeamShown, .004f) || bAgain)
+            if (bBroke) Beam->SetRelativeLocation(Beam->GetRelativeLocation() + FVector(0., Moves, 0.));
+            if (!FMath::IsNearlyEqual(Car.BeamGain, Car.BeamShown, .004f) || bAgain || bBroke)
             {
                 Car.BeamShown = Car.BeamGain;
-                Beam->SetVisibility(Car.BeamGain > .004f);
-                if (Car.BeamGain > .004f) Beam->SetIntensity(Candelas * Car.BeamGain);
+                Beam->SetVisibility(Car.BeamGain * Left > .004f);
+                if (Car.BeamGain * Left > .004f) Beam->SetIntensity(Candelas * Car.BeamGain * Left);
             }
             if (Car.BeamGain > .004f) ++Beams;
         }
@@ -653,7 +684,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
             const FVector To = PalmViews::EyeOn(Seen, Views, At, K < 2 ? Ahead : -Ahead, Cam) - At;
             const float Away = float(To.Size());
             const float Facing = Away > 1.f ? float(FVector::DotProduct(To / double(Away), K < 2 ? Ahead : -Ahead)) : 0.f;
-            const bool bShow = Value > 0.f && Facing > .04f && Away < CardFar;
+            const bool bShow = Value > 0.f && Facing > .04f && Away < CardFar && !(Car.Broken & (1 << K));
             Card->SetVisibility(bShow);
             if (!bShow) continue;
             const float Size = (K < 2 ? HeadSize : TailSize) * FMath::Clamp(Away / GrowFrom, 1.f, GrowMax);
@@ -722,7 +753,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
             if (!Dip) continue;
             if (Mode != 0 && (Car.DipMode != Mode || bAgain) && (Target > 0.f || Car.DipGain > .004f)) DipNumbers(Car, Mode);
             Car.DipGain = FMath::FInterpConstantTo(Car.DipGain, Target, Step, 2.5f);
-            if (const float Gain = Car.DipGain * DipShare; !FMath::IsNearlyEqual(Gain, Car.DipShown, .004f))
+            if (const float Gain = Car.DipGain * DipShare * LeftOver(Car.Broken); !FMath::IsNearlyEqual(Gain, Car.DipShown, .004f))
             {
                 Car.DipShown = Gain;
                 const bool bShow = Gain > .004f && Car.DipUnits > 0.f;

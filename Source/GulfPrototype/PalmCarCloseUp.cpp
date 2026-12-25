@@ -45,6 +45,7 @@ TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f
 constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
 constexpr int32 Most = 6, MostLate = 3, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
 constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
+constexpr float HeadDazzle = 45.f;                           // how much brighter head lamps are where they are exchanged than from a step away
 constexpr float WheelRatio = 3.2f, WheelMost = 1.95f;       // radians of the steering wheel for one of the front wheels: a real one takes more, and hands that stay on it cannot follow that
 
 const FPalmCarInside Insides[] = {
@@ -409,7 +410,7 @@ bool UPalmCarCloseUp::Signal(const APalmVehicle& Car, float Stop, float Back, fl
 float UPalmCarCloseUp::Outside(const APalmVehicle& Car, const FVector& Eye) const
 {
     const FPalmCloseCar* const Each = Cars.FindByPredicate([&Car](const FPalmCloseCar& C) { return C.Car.Get() == &Car; });
-    return Each && (Each->Wears & IsLamp) ? FMath::SmoothStep(900.f, Goes, float(FVector::Dist(Car.GetActorLocation(), Eye)) / Lens) : 1.f;
+    return Each && (Each->Wears & IsLamp) ? FMath::SmoothStep(900.f, Comes, float(FVector::Dist(Car.GetActorLocation(), Eye)) / Lens) : 1.f;
 }
 
 // The wheel, the hands on it and the needles.
@@ -649,14 +650,18 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                 bChange |= Next[K] != Each.Shows[K];
             }
             // The material measures its light in the picture, by day and by night alike. From a step away one sees the bulb in its bowl, from ten metres off a lamp is a light and nothing else.
-            const float Off = FMath::SmoothStep(400.f, 1500.f, float(FVector::Dist(V->GetActorLocation(), Eye)) / Lens), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off);
+            // Where the lamps are exchanged the head lamps dazzle as much as the ones before them, or their glow would go out at a stroke while the car drives up; the tail lamps and the indicators never do.
+            const FVector To = Eye - V->GetActorLocation();
+            const float Off = FMath::SmoothStep(400.f, Comes, float(To.Size()) / Lens), Ahead = FMath::SmoothStep(50.f, 350.f, float(FVector::DotProduct(To, V->GetActorForwardVector())));
+            const float Dazzle = FMath::Pow(FMath::Lerp(1.f, HeadDazzle / 1.6f, Ahead), Off), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
             const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
                     if (Worn.What != IsLamp || !Worn.Now) continue;
                     // Brake lamps at their full strength are one flat red plate from behind the car. From near by they have a part of it, less after dark, when the tail lamps burn beside them: so their two bulbs still stand out.
-                    for (int32 K = 0; K < 4; ++K) if (Next[K] != Each.Shows[K] || (bShine && K == 0)) Worn.Now->SetScalarParameterValue(Names[K], K ? Next[K] : Next[K] * FMath::Lerp(Dark > .4f ? .32f : .5f, 1.f, Off));
+                    for (int32 K = 0; K < 4; ++K)
+                        if (Next[K] != Each.Shows[K] || (bShine && (K == 0 || Next[K] > 0.f))) Worn.Now->SetScalarParameterValue(Names[K], Next[K] / Dazzle * (K ? 1.f : FMath::Lerp(Dark > .4f ? .32f : .5f, 1.f, Off)));
                     if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
                 }
             for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];

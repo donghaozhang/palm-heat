@@ -216,6 +216,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> LanternLight;
     bool bLanternTried = false;
     FPalmPropShop Shop;
+    bool bShopDone = false;
+    double LensAt = -1.e6;          // when the camera last jumped, if only by some metres
     TArray<TWeakObjectPtr<ULevel>> Levels;                      // not looked through yet
     TSet<TObjectKey<UStaticMeshComponent>> Knows;               // a level that goes and comes again brings the same chairs
     TArray<FSeat> Seats;

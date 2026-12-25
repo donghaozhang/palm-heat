@@ -6,6 +6,9 @@
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "PalmViews.h"
+#if __has_include("PalmDent.h")
+#include "PalmDent.h"
+#endif
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SpotLightComponent.h"
@@ -315,6 +318,20 @@ void UPalmCarSignals::Choose(const FVector& Eye, const APalmVehicle* His, double
     }
 }
 
+namespace
+{
+// Which lamps a crash has broken: 1 front left, 2 front right, 4 rear left, 8 rear right. They have no glow, and what the one beside it throws on the road is narrower and lies on its side.
+uint8 LampsOut(const APalmVehicle& V)
+{
+#if __has_include("PalmDent.h")
+    return UPalmDents::Dark(V);
+#else
+    return 0;
+#endif
+}
+double ToGood(int32 Pair) { return Pair == 1 ? 60. : Pair == 2 ? -60. : 0.; }
+}
+
 void UPalmCarSignals::Put(TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Used, const APalmVehicle& V, const FVector& Place, bool bAhead, const FVector& Eye, float Size)
 {
     if (Used >= Cards.Num() || !V.ModelRoot) return;
@@ -437,6 +454,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const APalmVehicle* const V = Entry.Car.Get();
         if (!V || V->IsHidden()) continue;
         const bool bHasPower = V->GetPowerFactor() > .02f;
+        const uint8 Dead = LampsOut(*V);
+        const int32 DeadAhead = Dead & 3, DeadBehind = (Dead >> 2) & 3;
         const bool bTraffic = V->IsInTraffic(), bOwn = V->Driver != nullptr;
         // Somebody's foot: on the pedal while it rolls, and on it still while it stands.
         const bool bBacks = V->Speed < -15.f || (bOwn && V->Throttle < -.08f && V->Speed < 15.f);
@@ -457,10 +476,10 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const double Off2 = FVector::DistSquared(V->GetActorLocation(), Eye);
         const bool bThrows = Road > .02f && Off2 < PoolNearby * PoolNearby && FMath::Abs(Entry.Rise) < 130.f && V->GetActorUpVector().Z > .9;
         Entry.Beam = FMath::FInterpConstantTo(Entry.Beam, bLit && bThrows && !Entry.bOwnBeam ? 1.f : 0.f, DeltaSeconds, 2.5f);
-        if (bThrows && Entry.Beam > .02f && PoolsIn < (bSpare ? MostPools / 2 : MostPools))
-            Lay(Pools, PoolsIn, *V, Entry.Front - 90., Entry.Middle, Entry.Rise, 1200. * Entry.Beam, 500. * FMath::Sqrt(Entry.Beam));
-        if (bThrows && bLit && Entry.bBrakes && Off2 < 5000. * 5000.)
-            Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
+        if (bThrows && Entry.Beam > .02f && DeadAhead != 3 && PoolsIn < (bSpare ? MostPools / 2 : MostPools))
+            Lay(Pools, PoolsIn, *V, Entry.Front - 90., Entry.Middle + ToGood(DeadAhead), Entry.Rise, 1200. * Entry.Beam, (DeadAhead ? 300. : 500.) * FMath::Sqrt(Entry.Beam));
+        if (bThrows && bLit && Entry.bBrakes && DeadBehind != 3 && Off2 < 5000. * 5000.)
+            Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle + ToGood(DeadBehind), 0., -460., DeadBehind ? 200. : 330.);
 
         if (bOwn && CVarSignalsOwn.GetValueOnGameThread() != 0)
         {
@@ -483,7 +502,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const float Grown = Outside * (V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2))));
         if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})
-                if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
+                if (!(DeadBehind & (Side > 0.f ? 2 : 1)) && (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side))))         // beside the red glow nobody would see the yellow one
                     Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Tail.X, Entry.Middle + Side * Entry.Tail.Y, Entry.Tail.Z), false, Eye, (Entry.bLens ? 28.f : 34.f) * Grown);
         if (bFine)
         {
@@ -497,8 +516,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
             {
                 if (Entry.Shone != 2 && Entry.Shone != Side) continue;
                 const int32 First = AmbersIn;
-                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnAhead.X, Entry.Middle + Side * Entry.TurnAhead.Y, Entry.TurnAhead.Z), true, Eye, LensAhead * Card);
-                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnBehind.X, Entry.Middle + Side * Entry.TurnBehind.Y, Entry.TurnBehind.Z), false, Eye, LensBehind * Card);
+                if (!(DeadAhead & (Side > 0 ? 2 : 1))) Put(Ambers, AmbersIn, *V, FVector(Entry.TurnAhead.X, Entry.Middle + Side * Entry.TurnAhead.Y, Entry.TurnAhead.Z), true, Eye, LensAhead * Card);
+                if (!(DeadBehind & (Side > 0 ? 2 : 1))) Put(Ambers, AmbersIn, *V, FVector(Entry.TurnBehind.X, Entry.Middle + Side * Entry.TurnBehind.Y, Entry.TurnBehind.Z), false, Eye, LensBehind * Card);
                 for (int32 I = First; I < AmbersIn; ++I) Ambers[I]->SetCustomPrimitiveDataVector4(0, FVector4(On, LensPart, LensHaze, 0.));
             }
             continue;
@@ -509,8 +528,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
             for (const int32 Side : {-1, 1})
             {
                 if (Entry.Turn != 2 && Entry.Turn != Side) continue;
-                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnAhead.X, Entry.Middle + Side * Entry.TurnAhead.Y, Entry.TurnAhead.Z), true, Eye, 26.f * Flash);
-                Put(Ambers, AmbersIn, *V, FVector(Entry.TurnBehind.X, Entry.Middle + Side * Entry.TurnBehind.Y, Entry.TurnBehind.Z), false, Eye, 32.f * Flash);
+                if (!(DeadAhead & (Side > 0 ? 2 : 1))) Put(Ambers, AmbersIn, *V, FVector(Entry.TurnAhead.X, Entry.Middle + Side * Entry.TurnAhead.Y, Entry.TurnAhead.Z), true, Eye, 26.f * Flash);
+                if (!(DeadBehind & (Side > 0 ? 2 : 1))) Put(Ambers, AmbersIn, *V, FVector(Entry.TurnBehind.X, Entry.Middle + Side * Entry.TurnBehind.Y, Entry.TurnBehind.Z), false, Eye, 32.f * Flash);
             }
     }
     const auto Turn = [](TArray<TObjectPtr<UStaticMeshComponent>>& Cards, int32& Out, int32 In)

@@ -280,10 +280,18 @@ struct FPalmHunt
         {
             if (++Asks > MostAsks) return false;    // the next time
             C.Walls |= Known;
-            const FVector From = C.At + FVector(0., 0., 175.), Over = WayOf((D + 1) & 3) * 800.;
-            const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
-            const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmHuntWalls), false);
-            if (World.LineTraceTestByObjectType(From, From + Over, Walls, Params) && World.LineTraceTestByObjectType(From, From - Over, Walls, Params)) C.Walls |= Yes;
+            // A house goes straight up; an awning, a sunshade or a row of railings does not, and the terrace of a cafe is no alley.
+            const auto Wall = [&World, &C](const FVector& Over)
+            {
+                FHitResult Low, High;
+                const FVector From = C.At + FVector(0., 0., 175.), Up(0., 0., 130.);
+                const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+                const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmHuntWalls), false);
+                return World.LineTraceSingleByObjectType(Low, From, From + Over, Walls, Params) && World.LineTraceSingleByObjectType(High, From + Up, From + Up + Over, Walls, Params)
+                    && FMath::Abs(Low.ImpactNormal.Z) < .4 && FMath::Abs(High.ImpactNormal.Z) < .4 && FMath::Abs(Low.Distance - High.Distance) < 170.f;
+            };
+            const FVector Over = WayOf((D + 1) & 3) * 800.;
+            if (Wall(Over) && Wall(-Over)) C.Walls |= Yes;
         }
         return (C.Walls & Yes) != 0;
     }
@@ -304,7 +312,7 @@ struct FPalmHunt
                 if (const int32 Out = Breadth(Beside(I, Across(D)), D); Out == Unknown || Out < In + 3) continue;
                 int32 J = I, Deep = 0;
                 for (; Deep < 7 && IsOpen(J, D) && Breadth(Beside(J, D), D) <= 4; ++Deep) J = Beside(J, D);
-                if (Deep < 3) continue;
+                if (Deep < 2 || (Deep == 2 && IsOpen(J, D))) continue;          // a short one only if it ends there: a yard
                 const double Value = (1.2 + .5 * (WayOf(D) | Went) + .7 * ((C.At - Lost).GetSafeNormal2D() | Went)) * (.6 + .1 * Deep) / (1. + C.Far / 900.);
                 if (Value > Most && IsWalled(World, Beside(I, D), D, Asks)) { Most = Value; Door = I; DoorWay = D; Inside = J; }
             }

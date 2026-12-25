@@ -2106,7 +2106,15 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
         const APalmVehicle& W = *Each;
         if (&W == &V || &W == His || W.Kind != EPalmVehicleKind::Car || W.IsHidden()) continue;
         if (bDrives && GPalmPoliceSwatWaitsFor.Get() != &W) continue;
-        if (GPalmPoliceSwatPasses.Get() == &W) continue;
+        if (GPalmPoliceSwatPasses.Get() == &W)
+        {
+            // Past this one, but no faster than it gets out from behind it: at full speed its nose took the corner of whoever stood there.
+            const FVector Mine = V.Hull->GetUnscaledBoxExtent(), Its = W.Hull->GetUnscaledBoxExtent(), From = Here + Fwd * Mine.X - W.GetActorLocation();
+            const float Room = float((W.GetActorLocation() - Here) | Fwd) - float(Mine.X + Its.X);
+            if (!bDrives && CVarPolicePark.GetValueOnGameThread() != 0 && Room > -60.f && Room < 1800.f && FMath::Abs(From | W.GetActorRightVector()) < Mine.Y + Its.Y + 30.)
+                Want = FMath::Min(Want, FMath::Max(350.f, float(FVector::DotProduct(W.Road.Velocity, Fwd)) + (Room - 100.f) * 1.3f));
+            continue;
+        }
         if (UPalmHotelLobby::Around(Here)) continue;
         const FVector To = W.GetActorLocation() - Here;
         const float Ahead = float(FVector::DotProduct(To, Fwd)), Side = float(FVector::DotProduct(To, Right));

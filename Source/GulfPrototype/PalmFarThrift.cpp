@@ -2,11 +2,14 @@
 
 #include "PalmEngineSetting.h"
 #include "PalmPed.h"
+#include "PalmQuality.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Level.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -34,8 +37,8 @@ constexpr int32 MostChanges = 4;        // a frame
 // The engine keeps the shadows in pictures, each twice as wide as the one before. This decides in how many of them a leaf sways; what has no distance beyond
 // which the wind stops sways in all.
 FPalmEngineSetting Sway{TEXT("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias")};
-// That shifts with the lens and with the sharpness of the picture, too. A leaf that sways is not in the picture that was kept: without this the shadows of
-// the palms are missing after such a shift. With it they are drawn anew, once, for what a step of the sun costs.
+// A leaf that sways is not in the picture that was kept: without this the shadows of the palms would be missing after a change. With it all are drawn anew, once,
+// for what a step of the sun costs. That is for the switch only: what else would shift it, the lens and the dots of a frame, is taken back in BeforePicture.
 FPalmEngineSetting Anew{TEXT("r.Shadow.Virtual.Clipmap.WPODisableDistance.InvalidateOnScaleChange")};
 FPalmEngineSetting Steps{TEXT("r.StaticMeshLODDistanceScale")};
 
@@ -45,12 +48,31 @@ float ViewScale()
     return Variable ? FMath::Max(Variable->GetFloat(), 1.f) : 1.f;
 }
 
-/** From how far away the wind moves the palms to how far away their shadows may sway, in the engine's doublings: 25 of 80 m are one fewer. */
-int32 Doublings(float Metres)
+/** How many doublings wider the renderer takes the pictures of shadows for the lens and the dots of the frame that comes, reckoned as FVirtualShadowMapClipmap
+ *  does it. Less than 0: there is no picture. */
+float WiderFor(const UGameViewportClient& Window)
+{
+    static const IConsoleVariable* const Percent = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+    static const IConsoleVariable* const Least = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.MinCameraViewportWidth"));
+    static const IConsoleVariable* const Bias = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"));
+    const UWorld* const World = Window.GetWorld();
+    const ULocalPlayer* const Player = World ? World->GetFirstLocalPlayerFromController() : nullptr;
+    FSceneViewProjectionData Lens;
+    if (!Player || !Player->GetProjectionData(Window.Viewport, Lens) || Lens.ProjectionMatrix.M[0][0] <= 0.) return -1.f;
+    const float Part = PalmQuality::Drives() ? PalmQuality::Share() : Percent && Percent->GetFloat() > 0.f ? Percent->GetFloat() / 100.f : 1.f;
+    const int32 Dots = FMath::Max3(FMath::CeilToInt32(Lens.GetConstrainedViewRect().Width() * Part), Least ? Least->GetInt() : 0, 1);
+    float Scale = .5f / Lens.ProjectionMatrix.M[0][0];
+    Scale *= 16384.f / float(Dots);
+    return FMath::Max((Bias ? Bias->GetFloat() : 0.f) + FMath::Log2(Scale), 0.f);
+}
+
+/** What the engine is given so that shadows sway as near to the camera as so many metres. In the usual picture, 80 degrees and 864 dots, Wider is 2.99: any
+ *  faster car would step over 3, and back. So its whole steps are taken off again, and the pictures that sway stay the same ones. */
+int32 Doublings(float Metres, float Wider)
 {
     static const IConsoleVariable* const Wind = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Map.Wind.Palms"));
     const float Reach = (Wind ? Wind->GetFloat() : 80.f) * ViewScale();
-    return FMath::FloorToInt32(FMath::Log2(100.f * FMath::Max(Metres, 1.f))) - FMath::CeilToInt32(FMath::Log2(100.f * FMath::Max(Reach, 1.f))) + 1;
+    return FMath::RoundToInt32(FMath::Log2(100.f * FMath::Max(Metres, 1.f)) + 3.f) - FMath::CeilToInt32(FMath::Log2(100.f * FMath::Max(Reach, 1.f))) - FMath::FloorToInt32(Wider);
 }
 }
 
@@ -59,11 +81,14 @@ void UPalmFarThrift::OnWorldBeginPlay(UWorld& InWorld)
     Super::OnWorldBeginPlay(InWorld);
     for (ULevel* const Level : InWorld.GetLevels()) Fresh.Add(Level);
     Added = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UPalmFarThrift::LevelAdded);
+    Window = InWorld.GetGameViewport();
+    if (UGameViewportClient* const On = Window.Get()) Drawn = On->OnBeginDraw().AddUObject(this, &UPalmFarThrift::BeforePicture);
 }
 
 void UPalmFarThrift::Deinitialize()
 {
     FWorldDelegates::LevelAddedToWorld.Remove(Added);
+    if (UGameViewportClient* const On = Window.Get()) On->OnBeginDraw().Remove(Drawn);
     // What was written to the renderer does not outlive the world.
     Sway.Put(nullptr);
     Anew.Put(nullptr);
@@ -137,9 +162,18 @@ void UPalmFarThrift::Dress(const FVector& Eye, double Lens, float Metres)
     }
 }
 
+void UPalmFarThrift::BeforePicture()
+{
+    const UGameViewportClient* const On = Window.Get();
+    const float Now = On && Asked.Y > 0.f ? WiderFor(*On) : 0.f;
+    if (Now < 0.f) return;
+    Wider = Now;
+    Shadows(Asked.Y);
+}
+
 void UPalmFarThrift::Shadows(float Metres)
 {
-    const int32 Want = Metres > 0.f ? Doublings(Metres) : AsFound;
+    const int32 Want = Metres > 0.f ? Doublings(Metres, Wider) : AsFound;
     if (Want != Doubled)
     {
         Doubled = Want;
@@ -171,7 +205,6 @@ void UPalmFarThrift::Tick(float DeltaTime)
         Steps.Put(Sooner > 0.f ? *FString::SanitizeFloat(Sooner) : nullptr);
         NextWord = 1.f;
     }
-    Shadows(Now.Y);
     const FVector Eye = Camera->GetCameraLocation();
 
     if (Settle > 0.f) Settle -= DeltaTime;
@@ -200,8 +233,8 @@ FString UPalmFarThrift::Status() const
 {
     int32 Still = 0;
     for (const FLeaf& Leaf : Leaves) Still += Leaf.bStill ? 1 : 0;
-    return FString::Printf(TEXT("PALM_FAR on=%d people_m=%.0f shade_m=%.0f wind=%.0f leaves=%d still=%d to_look_at=%d people=%d coarse=%d sway=%s anew=%s steps=%s"),
-        CVarFar.GetValueOnGameThread(), Asked.X, Asked.Y, Asked.Z, Leaves.Num(), Still, Fresh.Num(), People, Coarse, *Sway.Has(), *Anew.Has(), *Steps.Has());
+    return FString::Printf(TEXT("PALM_FAR on=%d people_m=%.0f shade_m=%.0f wind=%.0f leaves=%d still=%d to_look_at=%d people=%d coarse=%d sway=%s lens=%.2f anew=%s steps=%s"),
+        CVarFar.GetValueOnGameThread(), Asked.X, Asked.Y, Asked.Z, Leaves.Num(), Still, Fresh.Num(), People, Coarse, *Sway.Has(), Wider, *Anew.Has(), *Steps.Has());
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmFarThriftSay(TEXT("palm.Far.Status"), TEXT("palm.Far.Status: one line on what costs less because it is far away."),

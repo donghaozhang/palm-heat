@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmModel.h"
+#include "PalmFrontArt.h"
+
+// The ground floor of a house, built before the wall on which it was only painted: piers and beams with the windows and doors deep between them, sills, steps, canopies and
+// awnings, signs that hang, and what people screw to a wall. Lengths in cm, as in FPalmModel: to the right of whoever looks at the wall, up, and out towards him.
+namespace PalmFrontShapes
+{
+constexpr int32 Looks = 10;
+constexpr double Depth = 24., Glazed = 4.2;            // how far the new floor stands before the old wall, and the glass in it
+
+enum class EHole : uint8 { Many, Slit, Shop, Door, Taken };         // what is painted there: a window of many panes, a narrow one, a large one, a door. Taken: something else stands there
+struct FHole { EHole Kind = EHole::Many; double At = 0., Wide = 0., Low = 0., High = 0.; };     // At: of its middle, to the right
+
+struct FWall
+{
+    double Left = 0., Right = 0., Ground = 0.;
+    double Eave = 0.;           // where a slab hangs out above it; 0: none
+    TArray<FHole> Holes;
+    uint32 Seed = 0;
+    int32 Look = 0, Name = 0;   // which colours, and which name is on its first sign
+    bool bStreet = false;       // it looks at the street and gets a storey of its own; the others keep their wall, and only the windows are built
+    bool bBusy = false;         // more shops than flats
+    bool bVeils = false;        // the glass has no curtains of its own, see FPane: then they are made of cloth, here
+};
+
+/** A sheet with a room behind it. Lit: it shines at night. Who: somebody is in there, each number walks in his own time; 0: nobody.
+    Veil: 1 to 6 curtains by colour, 7 and 8 a blind; what is behind the point is how much of the window it hides. */
+struct FPane { double At = 0., Up = 0., Wide = 0., High = 0.; int32 Room = 0; bool bLit = true; float Who = 0.f, Veil = 0.f; };
+struct FLamp { FVector At = FVector::ZeroVector; int32 Glow = 0; bool bDown = false; float Yaw = 0.f; };     // bDown: under a roof, else on the wall. Yaw: of the wall, for whoever asks where that looks
+struct FHem { FVector At = FVector::ZeroVector; double Wide = 0.; };                        // where the rain runs off
+
+struct FMade
+{
+    FPalmModel Far, Near;       // Near: the small things, which one does not see from across a crossing
+    TArray<FPane> Panes;
+    TArray<FBox> Bodies;        // in the measure of the mesh
+    TArray<FLamp> Lamps;
+    TArray<FHem> Hems;
+    int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0;
+};
+
+void Storey(const FWall& Wall, FMade& Made);
+}

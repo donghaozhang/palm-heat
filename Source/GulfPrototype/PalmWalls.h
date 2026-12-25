@@ -54,7 +54,8 @@ private:
         enum EState : uint8 { Fresh, Plans, Hung, Bare };
         FTransform At;                              // its left end on the ground: out along +X, to the right for whoever looks at it along -Y
         FPalmWallStretch On;
-        TArray<float> Joints;                       // of a garden wall: where each of its pieces begins
+        TArray<float> Joints;                       // of a garden wall: where each of its pieces begins,
+        TArray<double> Ridges;                      // and how high in the world its ridge is
         TWeakObjectPtr<UPrimitiveComponent> House;  // the house or the garden wall it belongs to
         TArray<TWeakObjectPtr<UPrimitiveComponent>> Parts;      // in the alley: all the pieces that this wall is made of; House is the first
         TWeakObjectPtr<UPrimitiveComponent> Of;     // and what the rays find there: before an old house may stand a new ground floor
@@ -101,6 +102,7 @@ private:
     int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
+    void Crown(FWall& Wall);            // how the top of a garden wall leans back
     void Frame(FWall& Wall, const FVector2f& Piece);    // the windows and doors in one piece of it
     bool Shutter(FWall& Wall);          // from where to where it goes; false: there is none
     bool Slats(FWall& Wall, double Until);      // its folds, one height after the other; true when all are known

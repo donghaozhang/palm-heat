@@ -1,0 +1,805 @@
+#include "PalmFrontage.h"
+
+#include "PalmCityState.h"
+#include "PalmFrontArt.h"
+#include "PalmMap.h"
+#include "PalmMapBeachTraffic.h"
+#include "PalmPaper.h"
+#include "PalmWestEnd.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/HitResult.h"
+#include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureCube.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "TextureResource.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarFrontage(TEXT("palm.Frontage"), 1,
+    TEXT("1 = the houses behind the hotels have ground floors with deep windows, doors on steps, signs, awnings and pipes. 0 = the painted walls of the map."));
+TAutoConsoleVariable<float> CVarFrontBright(TEXT("palm.Frontage.Glow"), 1.f, TEXT("How bright their rooms, signs and lamps are, times this."));
+TAutoConsoleVariable<int32> CVarFrontLights(TEXT("palm.Frontage.Lights"), 2, TEXT("How many of the nearest of their lamps light the wall and the pavement with a real light, without shadows, 0 to 4."));
+
+struct FFrontRow { const TCHAR* Mesh; float X, Y, Z, Yaw, Wide, High; int32 Kind; };
+const FFrontRow FrontRows[] = {
+#define PALM_FAR_WINDOW(Mesh, X, Y, Z, Yaw, Wide, High, Kind) {TEXT(Mesh), X, Y, Z, Yaw, Wide, High, Kind},
+#include "PalmMapBeach_Far.inl"
+    {nullptr, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0}};
+const TCHAR* const FrontRooms[] = {
+#define PALM_FAR_ROOM(Path) TEXT(Path),
+#include "PalmMapBeach_Far.inl"
+    nullptr};
+constexpr int32 FrontRowCount = UE_ARRAY_COUNT(FrontRows) - 1, GlassNumbers = 6, RoomCopiesKept = 5;
+constexpr double FrontRowsBelow = 330.;         // what is painted lower than this belongs to the ground floor
+constexpr double FrontShopHalf = 312.;           // of a small shop, with the frame of its front
+constexpr double FrontOnStreet = 1000., FrontNearStreet = 2400.;      // how far a wall is from the kerb that gets a floor of its own, and one of which only the windows are built
+
+/** From 0 to 1, the same in every game. */
+float FrontRoll(uint32 Seed, uint32 Salt) { return ((HashCombine(Seed, Salt * 7919u + 13u) * 2654435761u) >> 8) / float(1 << 24); }
+
+/** 0 by day, 1 when it is night enough for lamps. */
+float FrontNight(const UWorld* World) { return UPalmMapStage::DayRaised(World) ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(.15f, .6f), FVector2f(0.f, 1.f), PalmCity::Dark(World)); }
+
+/** Numbers, not colours: what is in it is read as it is. */
+UTexture2D* FrontSheet(FIntPoint Size, TConstArrayView<TArray<FColor>> Copies)
+{
+    UTexture2D* const Made = Copies.Num() && Copies[0].Num() == Size.X * Size.Y ? UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8) : nullptr;
+    if (!Made || !Made->GetPlatformData() || Made->GetPlatformData()->Mips.Num() < 1) return nullptr;
+    Made->SRGB = false;
+    Made->NeverStream = true;
+    Made->Filter = TextureFilter::TF_Default;
+    Made->AddressX = Made->AddressY = TextureAddress::TA_Clamp;
+    for (int32 M = 0; M < Copies.Num(); ++M)
+    {
+        if (M > 0) Made->GetPlatformData()->Mips.Add(new FTexture2DMipMap(FMath::Max(1, Size.X >> M), FMath::Max(1, Size.Y >> M), 1));
+        FTexture2DMipMap& Mip = Made->GetPlatformData()->Mips[M];
+        const int64 Bytes = int64(Copies[M].Num()) * sizeof(FColor);
+        void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+        if (M > 0) Data = Mip.BulkData.Realloc(Bytes);
+        FMemory::Memcpy(Data, Copies[M].GetData(), Bytes);
+        Mip.BulkData.Unlock();
+    }
+    Made->UpdateResource();
+    return Made;
+}
+
+UTextureCube* FrontCube(TConstArrayView<TArray<FColor>> Copies)
+{
+    constexpr int32 Wide = PalmFrontArt::RoomWide;
+    UTextureCube* const Made = Copies.Num() == RoomCopiesKept ? UTextureCube::CreateTransient(Wide, Wide, PF_B8G8R8A8) : nullptr;
+    if (!Made || !Made->GetPlatformData() || Made->GetPlatformData()->Mips.Num() < 1) return nullptr;
+    Made->SRGB = true;
+    Made->NeverStream = true;
+    Made->Filter = TextureFilter::TF_Trilinear;
+    for (int32 M = 0; M < RoomCopiesKept; ++M)
+    {
+        if (M > 0) Made->GetPlatformData()->Mips.Add(new FTexture2DMipMap(Wide >> M, Wide >> M, 1));
+        FTexture2DMipMap& Mip = Made->GetPlatformData()->Mips[M];
+        const int64 Bytes = int64(Copies[M].Num()) * sizeof(FColor);
+        void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+        if (M > 0) Data = Mip.BulkData.Realloc(Bytes);
+        FMemory::Memcpy(Data, Copies[M].GetData(), Bytes);
+        Mip.BulkData.Unlock();
+    }
+    Made->UpdateResource();
+    return Made;
+}
+
+/** Whether two walls would show the same name: each has up to three, see Storey, every fifth from its first. */
+bool SignsMeet(int32 A, int32 B)
+{
+    const int32 Apart = (A - B + PalmFrontArt::Names) % PalmFrontArt::Names;
+    return Apart == 0 || Apart == 5 || Apart == 10 || Apart == PalmFrontArt::Names - 5 || Apart == PalmFrontArt::Names - 10;
+}
+
+void FrontJoin(FPalmModel& Into, const FPalmModel& From, const FTransform& By)
+{
+    Into.Faces.Reserve(Into.Faces.Num() + From.Faces.Num());
+    for (FPalmFace Face : From.Faces)
+    {
+        for (FVector3f& P : Face.P) P = FVector3f(By.TransformPosition(FVector(P)));
+        Into.Faces.Add(Face);
+    }
+}
+}
+
+struct UPalmFrontage::FStock
+{
+    FPalmLetters Letters;
+    TArray<TArray<FColor>> Colour, Bumps, Shine, Boards, Rooms;     // whole and in smaller copies
+    TArray<TArray<FColor>> Cubes[PalmFrontArt::Rooms];              // the rooms for the glass of the map
+    struct FPart { FTransform At; FPalmCast Far, Near, Cards; TArray<FBox> Bodies; };
+    TArray<FPart> Parts;                                            // by house
+    struct FGlass { FTransform At; PalmFrontShapes::FPane Is; };
+    TArray<FGlass> Glass;
+    TArray<PalmFrontShapes::FLamp> Lamps;
+    FPalmCast Pane;
+    int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0, Tris = 0;
+    double Painted = 0., Shaped = 0.;
+};
+
+bool UPalmFrontage::IsSettled() const
+{
+    return !CVarFrontage.GetValueOnGameThread() || Stage == EStage::Stands || Stage == EStage::Nothing;
+}
+
+void UPalmFrontage::Deinitialize()
+{
+    Holder = nullptr;       // it goes with the world, and so do they
+    Clear();
+    Super::Deinitialize();
+}
+
+void UPalmFrontage::Clear()
+{
+    if (IsValid(Holder)) Holder->Destroy();
+    Holder = nullptr;
+    Kept.Reset();
+    Skins.Reset();
+    Panes.Reset();
+    Stock.Reset();          // the background keeps its own hold on it
+    Painting = Shaping = UE::Tasks::FTask();
+    Kinds.Reset();
+    Houses.Reset();
+    Plans.Reset();
+    Cards.Reset();
+    Lamps.Reset();
+    Throws.Reset();
+    Best.Reset();
+    Stage = EStage::Waits;
+    LevelNow = Next = Waited = Refused = Held = 0;
+    NightShown = RainShown = -1.f;
+    ChooseAt = Seconds = 0.;
+}
+
+bool UPalmFrontage::Start()
+{
+    if (Base.Num() == 0)
+    {
+        for (const TCHAR* const Path : {TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"), TEXT("/Game/PalmHeat/World/Materials/M_Palm_Masked.M_Palm_Masked"), TEXT("/Game/PalmDetail/M_PalmPane.M_PalmPane"),
+            TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow")}) Base.Add(LoadObject<UMaterialInterface>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+        bGlass = Base[2] != nullptr;
+        // Without the glass of our own the rooms are looked up as in the far windows: deep, but without a glint on the pane or anybody behind it.
+        for (const TCHAR* const Path : FrontRooms) if (Path && !Base[2]) Base[2] = LoadObject<UMaterialInterface>(nullptr, Path);
+    }
+    for (int32 I = 0; I < FrontRowCount; ++I)
+    {
+        const FName Name(FrontRows[I].Mesh);
+        if (Kinds.Num() == 0 || Kinds.Last().Mesh != Name) Kinds.Add({Name, I, 0});
+        ++Kinds.Last().Count;
+    }
+    Waited = 0;
+    Holder = FrontRowCount > 0 && Base[0] && Base[1] && Base[2] ? PalmTinyHolder(*GetWorld()) : nullptr;
+    Stock = MakeShared<FStock, ESPMode::ThreadSafe>();
+    FPalmLetters& Letters = Stock->Letters;
+    Letters.Wide = 512;
+    Letters.High = 64;
+    for (const TCHAR* const Each : PalmFrontArt::Words()) Letters.Words.Add(Each);
+    PalmCity::Did(TEXT("front words"));
+    if (!Holder || !FPalmPaper::Letters(*GetWorld(), PalmFrontArt::Words(), FIntPoint(Letters.Wide, Letters.High), Letters.Ink))
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE nothing rows=%d solid=%d cut=%d room=%d holder=%d, the painted walls stay"), FrontRowCount, Base[0] ? 1 : 0, Base[1] ? 1 : 0, Base[2] ? 1 : 0, Holder ? 1 : 0);
+        Clear();
+        Stage = EStage::Nothing;
+        return false;
+    }
+    Painting = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Stock, bCubes = !bGlass]()
+    {
+        const double From = FPlatformTime::Seconds();
+        Into->Letters.Measure();
+        {
+            PalmFrontArt::FSheets Sheets;
+            PalmFrontArt::Paint(Sheets, Into->Letters);
+            Into->Colour = Sheets.Colour.Copies();
+            Into->Bumps = Sheets.Bumps.Copies();
+            Into->Shine = Sheets.Shine.Copies();
+            Into->Boards = Sheets.Boards.Copies();
+        }
+        constexpr int32 Wide = PalmFrontArt::RoomWide;
+        FPalmPicture All;
+        if (!bCubes) All.Start(Wide * 5, Wide * PalmFrontArt::Rooms, FColor(0, 0, 0, 255));
+        for (int32 Room = 0; Room < PalmFrontArt::Rooms; ++Room)
+        {
+            TArray<FPalmPicture> Walls, Faces;
+            PalmFrontArt::Room(Room, Walls);
+            if (!bCubes)
+            {
+                for (int32 W = 0; W < Walls.Num(); ++W)
+                    for (int32 Y = 0; Y < Wide; ++Y) FMemory::Memcpy(&All.Px[(Room * Wide + Y) * All.Wide + W * Wide], &Walls[W].Px[Y * Wide], Wide * sizeof(FColor));
+                continue;
+            }
+            PalmFrontArt::Cube(Walls, Faces);
+            Into->Cubes[Room].SetNum(RoomCopiesKept);
+            for (const FPalmPicture& Face : Faces)
+            {
+                const TArray<TArray<FColor>> Copies = Face.Copies();
+                for (int32 M = 0; M < RoomCopiesKept; ++M) Into->Cubes[Room][M].Append(Copies[M]);
+            }
+        }
+        if (!bCubes)
+        {
+            // Fewer copies than there could be: in the smaller ones the rooms would run into one another.
+            Into->Rooms = All.Copies();
+            Into->Rooms.SetNum(FMath::Min(Into->Rooms.Num(), RoomCopiesKept));
+        }
+        Into->Painted = FPlatformTime::Seconds() - From;
+    });
+    return true;
+}
+
+bool UPalmFrontage::Look()
+{
+    const TArray<ULevel*>& All = GetWorld()->GetLevels();
+    TInlineComponentArray<UStaticMeshComponent*> Parts;
+    for (int32 Left = 2500; Left > 0 && LevelNow < All.Num(); --Left)
+    {
+        const ULevel* const Level = All[LevelNow];
+        if (!Level || Next >= Level->Actors.Num()) { ++LevelNow; Next = 0; continue; }
+        const AActor* const Actor = Level->Actors[Next++];
+        if (!IsValid(Actor) || Actor->IsHidden()) continue;
+        Parts.Reset();
+        Actor->GetComponents(Parts);
+        for (UStaticMeshComponent* const Part : Parts)
+        {
+            const UStaticMesh* const Mesh = Part && Part->IsVisible() && !Part->IsA<UInstancedStaticMeshComponent>() ? Part->GetStaticMesh() : nullptr;
+            if (!Mesh || Mesh->GetBounds().BoxExtent.Z < 350.) continue;
+            if (const FKind* const Kind = Kinds.FindByPredicate([Name = Mesh->GetFName()](const FKind& Each) { return Each.Mesh == Name; })) Houses.Add({Part->GetComponentTransform(), Part, Kind->First, Kind->Count});
+        }
+    }
+    return LevelNow >= All.Num();
+}
+
+void UPalmFrontage::Ask(const FHouse& House)
+{
+    struct FSeen { FVector At, Out; double Wide, High; int32 Kind; bool bDone; };
+    UWorld& World = *GetWorld();
+    TArray<FSeen> All;
+    const FVector Size = House.At.GetScale3D().GetAbs(), Foot = House.At.GetLocation();
+    for (int32 I = House.First; I < House.First + House.Count; ++I)
+    {
+        const FFrontRow& Row = FrontRows[I];
+        if (Row.Z >= FrontRowsBelow) continue;
+        const FVector Looks = FRotator(0., Row.Yaw, 0.).Vector();
+        All.Add({House.At.TransformPosition(FVector(Row.X, Row.Y, Row.Z)), House.At.TransformVector(Looks).GetSafeNormal2D(), Row.Wide * (FMath::Abs(Looks.X) > .7 ? Size.Y : Size.X), Row.High * Size.Z, Row.Kind, false});
+    }
+    const UPalmWestEnd* const West = World.GetSubsystem<UPalmWestEnd>();
+    const UStaticMeshComponent* const Body = House.Part.Get();
+    const bool bBody = Body && Body->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFrontage), true);
+    const uint32 Seed = HashCombine(GetTypeHash(FMath::RoundToInt32(Foot.X / 100.)), GetTypeHash(FMath::RoundToInt32(Foot.Y / 100.)));
+    for (int32 First = 0; First < All.Num(); ++First)
+    {
+        if (All[First].bDone) continue;
+        // All that lies in one plane is one wall. Its corners are where the windows round them are.
+        const FVector Out = All[First].Out, Right = Out ^ FVector::UpVector;
+        const FVector From(All[First].At.X, All[First].At.Y, Foot.Z);
+        const auto Along = [&](const FVector& At) { return (At - From) | Right; };
+        double Low = 1.e9, High = -1.e9, Left = 1.e9, End = -1.e9;
+        TArray<int32> Its;
+        for (int32 I = First; I < All.Num(); ++I)
+        {
+            FSeen& Each = All[I];
+            if (Each.bDone || (Each.Out | Out) < .99 || FMath::Abs((Each.At - From) | Out) > 30.) continue;
+            Each.bDone = true;
+            Its.Add(I);
+            Low = FMath::Min(Low, Along(Each.At) - Each.Wide * .5);
+            High = FMath::Max(High, Along(Each.At) + Each.Wide * .5);
+        }
+        for (const FSeen& Each : All)
+            if (FMath::Abs(Each.Out | Out) < .1) { Left = FMath::Min(Left, Along(Each.At)); End = FMath::Max(End, Along(Each.At)); }
+        Left = Left > Low - 12. ? Low - 45. : FMath::Max(Left, Low - 700.);
+        End = End < High + 12. ? High + 45. : FMath::Min(End, High + 700.);
+
+        double Off = 1.e9;
+        const FVector Middle = From + Right * ((Left + End) * .5);
+        PalmBeachTraffic::OnCarriageway(Middle.X + Out.X * 60., Middle.Y + Out.Y * 60., &Off);
+        const bool bStreet = Off < FrontOnStreet;
+        if (!bStreet)
+            Its.RemoveAll([&](int32 I) { double Away = 1.e9; PalmBeachTraffic::OnCarriageway(All[I].At.X, All[I].At.Y, &Away); return Away > FrontNearStreet; });
+        if (Its.Num() == 0) continue;
+        const auto Ray = [&](double R, double U, double O0, double O1, FHitResult& Hit)
+        {
+            const FVector At = From + Right * R + FVector(0., 0., U);
+            return World.LineTraceSingleByObjectType(Hit, At + Out * O0, At + Out * O1, FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+        };
+        FHitResult Hit;
+        // Where another house stands right before it nobody comes by.
+        if (bBody && Ray((Low + High) * .5, 170., 25., 210., Hit) && Hit.GetComponent() && Hit.GetComponent()->Bounds.BoxExtent.Z > 350.) { ++Refused; continue; }
+
+        FPlan Plan;
+        PalmFrontShapes::FWall& Is = Plan.Is;
+        Is.bStreet = bStreet;
+        Is.bVeils = !bGlass;
+        Is.Seed = HashCombine(Seed, uint32(FMath::RoundToInt32(Out.Rotation().Yaw / 15.) + 24));
+        TArray<PalmFrontShapes::FHole> Taken;
+        if (West)
+            for (const FPalmShopSite& Site : West->Sites())
+            {
+                const FVector At = Site.At.GetLocation();
+                if ((Site.At.GetUnitAxis(EAxis::X) | Out) < .9 || FMath::Abs((At - From) | Out) > 260. || Along(At) < Left - FrontShopHalf - Site.Gap || Along(At) > End + FrontShopHalf) continue;
+                Taken.Add({PalmFrontShapes::EHole::Taken, Along(At) + Site.Gap * .5, FrontShopHalf * 2. + Site.Gap, 0., 400.});
+            }
+        const auto InShop = [&Taken](double R) { return Taken.ContainsByPredicate([R](const PalmFrontShapes::FHole& Each) { return FMath::Abs(R - Each.At) < Each.Wide * .5; }); };
+        if (bBody)
+        {
+            // The wall is felt all along: where there is none, or something stands before it, it is left as it is.
+            enum EFelt : uint8 { Bare, Full, Void };
+            const auto Feel = [&](double R)
+            {
+                for (const double U : {70., 200., 335.})
+                {
+                    if (!Ray(R, U, 72., -14., Hit)) return Void;
+                    if (((Hit.ImpactPoint - From) | Out) > 7.) return Full;
+                }
+                return Bare;
+            };
+            const auto Edge = [&](double Good, double Bad)
+            {
+                for (int32 K = 0; K < 6; ++K) { const double Mid = (Good + Bad) * .5; (Feel(Mid) == Bare ? Good : Bad) = Mid; }
+                return Good;
+            };
+            const int32 Many = FMath::Max(FMath::RoundToInt32((End - Left - 16.) / 75.), 2);
+            TArray<EFelt> Felt;
+            const auto At = [&](int32 K) { return Left + 8. + (End - Left - 16.) * K / Many; };
+            for (int32 K = 0; K <= Many; ++K) Felt.Add(InShop(At(K)) ? Bare : Feel(At(K)));
+            int32 A = 0, B = Many, Good = 0;
+            while (A <= Many && Felt[A] != Bare) ++A;
+            while (B >= 0 && Felt[B] != Bare) --B;
+            for (const EFelt Each : Felt) Good += Each == Bare ? 1 : 0;
+            if (A >= B || Good * 2 < Many) { ++Refused; continue; }
+            const double NewLeft = A > 0 ? Edge(At(A), At(A - 1)) : Left, NewEnd = B < Many ? Edge(At(B), At(B + 1)) : End;
+            for (int32 K = A; K <= B; ++K)
+            {
+                if (Felt[K] == Bare) continue;
+                int32 L = K;
+                while (Felt[L + 1] != Bare) ++L;
+                const double R0 = Edge(At(K - 1), At(K)), R1 = Edge(At(L + 1), At(L));
+                Taken.Add({PalmFrontShapes::EHole::Taken, (R0 + R1) * .5, R1 - R0 + 6., 0., 400.});
+                ++Held;
+                K = L;
+            }
+            Left = NewLeft;
+            End = NewEnd;
+        }
+        // Everything is reckoned from the middle of the wall on the ground before it.
+        const double Mid = (Left + End) * .5;
+        Plan.At = FTransform(FRotationMatrix::MakeFromXZ(Out, FVector::UpVector).ToQuat(), From + Right * Mid);
+        Is.Left = Left - Mid;
+        Is.Right = End - Mid;
+        double Ground = 1.e9;
+        int32 Slabs = 0;
+        double Eave = 1.e9;
+        for (const double Share : {.12, .5, .88})
+        {
+            const FVector At = From + Right * FMath::Lerp(Left, End, Share);
+            if (World.LineTraceSingleByObjectType(Hit, At + Out * 130. + FVector(0., 0., 190.), At + Out * 130. - FVector(0., 0., 260.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) Ground = FMath::Min(Ground, Hit.ImpactPoint.Z - Foot.Z);
+            if (bBody && World.LineTraceSingleByObjectType(Hit, At + Out * 108. + FVector(0., 0., 300.), At + Out * 108. + FVector(0., 0., 470.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) { ++Slabs; Eave = FMath::Min(Eave, Hit.ImpactPoint.Z - Foot.Z); }
+        }
+        Is.Ground = Ground > 1.e8 ? 0. : Ground;
+        Is.Eave = Slabs > 1 ? Eave : 0.;
+        Taken.Sort([](const PalmFrontShapes::FHole& X, const PalmFrontShapes::FHole& Y) { return X.At - X.Wide * .5 < Y.At - Y.Wide * .5; });
+        for (PalmFrontShapes::FHole Each : Taken)
+        {
+            // Two with less than a hand between them are one. None reaches beyond the corners.
+            double R0 = FMath::Max(Each.At - Each.Wide * .5 - Mid, Is.Left), R1 = FMath::Min(Each.At + Each.Wide * .5 - Mid, Is.Right);
+            if (Is.Holes.Num() && R0 < Is.Holes.Last().At + Is.Holes.Last().Wide * .5 + 34.) { const PalmFrontShapes::FHole Last = Is.Holes.Pop(); R0 = Last.At - Last.Wide * .5; R1 = FMath::Max(R1, Last.At + Last.Wide * .5); }
+            if (R1 - R0 > 1.) Is.Holes.Add({PalmFrontShapes::EHole::Taken, (R0 + R1) * .5, R1 - R0, 0., 400.});
+        }
+        const int32 Others = Is.Holes.Num();
+        int32 Built = 0;
+        for (const int32 I : Its)
+        {
+            const FSeen& Each = All[I];
+            const double R = Along(Each.At) - Mid, Half = Each.Wide * .5 + 17.;
+            bool bFree = R - Half > Is.Left && R + Half < Is.Right;
+            for (int32 K = 0; K < Others; ++K) bFree &= FMath::Abs(R - Is.Holes[K].At) > Half + Is.Holes[K].Wide * .5;
+            for (int32 K = Others; K < Is.Holes.Num(); ++K) bFree &= FMath::Abs(R - Is.Holes[K].At) > Half + Is.Holes[K].Wide * .5 + 8.;
+            if (!bFree) continue;
+            Is.Holes.Add({PalmFrontShapes::EHole(FMath::Clamp(Each.Kind, 0, 3)), R, Each.Wide, Each.At.Z - Foot.Z - Each.High * .5, Each.At.Z - Foot.Z + Each.High * .5});
+            ++Built;
+        }
+        // Behind the shops nothing is left to build on when they fill it.
+        double Room = Is.Right - Is.Left;
+        for (int32 K = 0; K < Others; ++K) Room -= Is.Holes[K].Wide;
+        if (bStreet ? Room < 60. : Built == 0) continue;
+        Plan.House = int32(&House - Houses.GetData());
+        Plans.Add(MoveTemp(Plan));
+    }
+}
+
+void UPalmFrontage::Choose()
+{
+    // Greedy, the houses one after the other: each looks at those round it that have chosen.
+    TArray<int32> Looks, Names;
+    Looks.Init(INDEX_NONE, Houses.Num());
+    for (int32 I = 0; I < Plans.Num(); ++I)
+    {
+        FPlan& Plan = Plans[I];
+        const FVector Here = Plan.At.GetLocation();
+        int32& Look = Looks[Plan.House];
+        if (Look == INDEX_NONE)
+        {
+            Look = Plan.Is.Seed % PalmFrontShapes::Looks;
+            for (int32 Try = 0; Try < PalmFrontShapes::Looks; ++Try, Look = (Look + 3) % PalmFrontShapes::Looks)
+            {
+                bool bAlone = true;
+                for (int32 K = 0; K < I; ++K) bAlone &= Plans[K].House == Plan.House || Looks[Plans[K].House] != Look || FVector::DistSquared2D(Plans[K].At.GetLocation(), Here) > FMath::Square(6500.);
+                if (bAlone) break;
+            }
+        }
+        Plan.Is.Look = Look;
+        int32 Name = Plan.Is.Seed / 7u % uint32(PalmFrontArt::Names);
+        for (int32 Try = 0; Try < PalmFrontArt::Names; ++Try, Name = (Name + 1) % PalmFrontArt::Names)
+        {
+            bool bAlone = true;
+            for (int32 K = 0; K < I; ++K) bAlone &= !SignsMeet(Names[K], Name) || FVector::DistSquared2D(Plans[K].At.GetLocation(), Here) > FMath::Square(5500.);
+            if (bAlone) break;
+        }
+        Names.Add(Name);
+        Plan.Is.Name = Name;
+        Plan.Is.bBusy = FrontRoll(Plan.Is.Seed, 3) < .7f;
+    }
+    // Where two walls of a house meet that both stand out, the one that is longer goes round the corner.
+    for (FPlan& Plan : Plans)
+        for (const FPlan& Other : Plans)
+        {
+            if (Other.House != Plan.House || !Plan.Is.bStreet || !Other.Is.bStreet || FMath::Abs(Other.At.GetUnitAxis(EAxis::X) | Plan.At.GetUnitAxis(EAxis::X)) > .1 || Plan.Is.Right - Plan.Is.Left < Other.Is.Right - Other.Is.Left) continue;
+            const FVector To = Plan.At.InverseTransformPosition(Other.At.GetLocation()), Faces = Plan.At.InverseTransformVectorNoScale(Other.At.GetUnitAxis(EAxis::X));
+            const double R = -To.Y;
+            if (FMath::Abs(To.X + (Other.Is.Right - Other.Is.Left) * .5) > 60.) continue;
+            if (Faces.Y < 0. && FMath::Abs(R - Plan.Is.Right) < 30.) Plan.Is.Right += PalmFrontShapes::Depth;
+            else if (Faces.Y > 0. && FMath::Abs(R - Plan.Is.Left) < 30.) Plan.Is.Left -= PalmFrontShapes::Depth;
+        }
+}
+
+void UPalmFrontage::Shape()
+{
+    Shaping = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Stock, All = Plans]()
+    {
+        const double From = FPlatformTime::Seconds();
+        for (int32 I = 0; I < All.Num();)
+        {
+            FStock::FPart& Part = Into->Parts.AddDefaulted_GetRef();
+            Part.At = All[I].At;
+            FPalmModel Far, Near, Cards;
+            for (const int32 House = All[I].House; I < All.Num() && All[I].House == House; ++I)
+            {
+                const FPlan& Plan = All[I];
+                const FTransform To = Plan.At.GetRelativeTransform(Part.At);
+                PalmFrontShapes::FMade Made;
+                PalmFrontShapes::Storey(Plan.Is, Made);
+                Into->Windows += Made.Windows;
+                Into->Doors += Made.Doors;
+                Into->Signs += Made.Signs;
+                Into->Awnings += Made.Awnings;
+                for (const PalmFrontShapes::FPane& Each : Made.Panes)
+                    Into->Glass.Add({FTransform(Plan.At.GetRotation(), Plan.At.TransformPosition(FVector(PalmFrontShapes::Glazed, -Each.At, Each.Up)), FVector(1., Each.Wide, Each.High)), Each});
+                FPalmModel Lit;
+                for (const PalmFrontShapes::FLamp& Each : Made.Lamps)
+                {
+                    const double R = Each.At.X, U = Each.At.Y, O = Each.At.Z, Wall = Plan.Is.bStreet ? PalmFrontShapes::Depth + 4.2 : 4.2, Ground = Plan.Is.Ground + 3.;
+                    const FVector2f Uv0(0.f, 0.f), Uv1(1.f, 1.f);
+                    if (Each.bDown) Lit.Quad(FVector(R - 170., Ground, O - 130.), FVector(R + 170., Ground, O - 130.), FVector(R + 170., Ground, O + 170.), FVector(R - 170., Ground, O + 170.), Uv0, Uv1, FPalmModel::Solid);
+                    else Lit.Quad(FVector(R - 80., U + 110., Wall), FVector(R + 80., U + 110., Wall), FVector(R + 80., U - 110., Wall), FVector(R - 80., U - 110., Wall), Uv0, Uv1, FPalmModel::Solid);
+                    Into->Lamps.Add({Plan.At.TransformPosition(FVector(O, -R, U)), Each.Glow, Each.bDown, float(Plan.At.Rotator().Yaw)});
+                }
+                FrontJoin(Far, Made.Far, To);
+                FrontJoin(Near, Made.Near, To);
+                FrontJoin(Cards, Lit, To);
+                for (const FBox& Each : Made.Bodies) Part.Bodies.Add(Each.TransformBy(To));
+            }
+            Part.Far = FPalmCast::Of(Far);
+            Part.Near = FPalmCast::Of(Near);
+            Part.Cards = FPalmCast::Of(Cards);
+            Into->Tris += Part.Far.Tris + Part.Near.Tris;
+        }
+        // One sheet of glass, a centimetre square, that every window stretches.
+        FPalmModel Sheet;
+        Sheet.Quad(FVector(-.5, .5, 0.), FVector(.5, .5, 0.), FVector(.5, -.5, 0.), FVector(-.5, -.5, 0.), FVector2f(0.f, 0.f), FVector2f(1.f, 1.f), FPalmModel::Solid);
+        Into->Pane = FPalmCast::Of(Sheet);
+        Into->Shaped = FPlatformTime::Seconds() - From;
+    });
+}
+
+UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot)
+{
+    UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Base[Slot == FPalmModel::Cut ? 1 : 0], this);
+    if (!Made || Kept.Num() < 4) return Made;
+    const bool bLamp = Slot == FPalmModel::Lamp;
+    UTexture* const Picture = Cast<UTexture>(Kept[bLamp ? 3 : 0]);
+    Made->SetTextureParameterValue(TEXT("Albedo"), Picture);
+    Made->SetTextureParameterValue(TEXT("EmissiveMap"), Picture);
+    Made->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
+    Made->SetVectorParameterValue(TEXT("Glow"), FLinearColor::Black);
+    Made->SetVectorParameterValue(TEXT("UVScale"), FLinearColor(1.f, 1.f, 0.f, 0.f));
+    Made->SetVectorParameterValue(TEXT("UVOffset"), FLinearColor(0.f, 0.f, 0.f, 0.f));
+    Made->SetScalarParameterValue(TEXT("Roughness"), .45f);
+    Made->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+    Made->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+    Made->SetScalarParameterValue(TEXT("UseSurfaceMask"), bLamp ? 0.f : 1.f);
+    if (bLamp) return Made;
+    Made->SetTextureParameterValue(TEXT("Normals"), Cast<UTexture>(Kept[1]));
+    Made->SetTextureParameterValue(TEXT("SurfaceMask"), Cast<UTexture>(Kept[2]));
+    return Made;
+}
+
+bool UPalmFrontage::Dye()
+{
+    const FIntPoint Sheet(PalmFrontArt::Side, PalmFrontArt::Side);
+    PalmCity::Did(TEXT("front picture"));
+    switch (Next++)
+    {
+    case 0: Kept.Add(FPalmPaper::Texture(Sheet, Stock->Colour, true)); Stock->Colour.Empty(); return false;
+    case 1: Kept.Add(FrontSheet(Sheet, Stock->Bumps)); Stock->Bumps.Empty(); return false;
+    case 2: Kept.Add(FrontSheet(Sheet, Stock->Shine)); Stock->Shine.Empty(); return false;
+    case 3: Kept.Add(FPalmPaper::Texture(FIntPoint(PalmFrontArt::BoardWide, PalmFrontArt::BoardHigh), Stock->Boards, true)); Stock->Boards.Empty(); return false;
+    case 4:
+        for (int32 Slot = 0; Slot < FPalmModel::Slots; ++Slot) Skins.Add(Paint(Slot));
+        Skins.Add(Base[3] ? UMaterialInstanceDynamic::Create(Base[3], this) : nullptr);
+        if (Skins.Last()) Skins.Last()->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .70f, .40f) * 8.f);
+        return false;
+    default: break;
+    }
+    const int32 Room = Next - 6;
+    if (bGlass)
+    {
+        UTexture2D* const Rooms = FPalmPaper::Texture(FIntPoint(PalmFrontArt::RoomWide * 5, PalmFrontArt::RoomWide * PalmFrontArt::Rooms), Stock->Rooms, false);
+        UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Base[2], this);
+        Kept.Add(Rooms);
+        Stock->Rooms.Empty();
+        if (Made && Rooms) Made->SetTextureParameterValue(TEXT("Rooms"), Rooms);
+        Panes.Add(Made);
+        return true;
+    }
+    UTextureCube* const Cube = FrontCube(Stock->Cubes[Room]);
+    UMaterialInstanceDynamic* const Made = Cube ? UMaterialInstanceDynamic::Create(Base[2], this) : nullptr;
+    Kept.Add(Cube);
+    Stock->Cubes[Room].Empty();
+    // It picks one of four by the place; here all four are the same.
+    for (const TCHAR* const Name : {TEXT("Interior TexCube"), TEXT("Param"), TEXT("Param_1"), TEXT("Param_2")}) if (Made) Made->SetTextureParameterValue(Name, Cube);
+    if (Made) Made->SetScalarParameterValue(TEXT("Tiling"), 1.f);
+    Panes.Add(Made);
+    return Room + 1 >= PalmFrontArt::Rooms;
+}
+
+UStaticMeshComponent* UPalmFrontage::Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody)
+{
+    if (!Mesh || !IsValid(Holder)) return nullptr;
+    Kept.Add(Mesh);
+    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+    Holder->AddInstanceComponent(Part);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetStaticMesh(Mesh);
+    if (bBody) Part->SetCollisionProfileName(TEXT("BlockAll")); else Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetCastShadow(bBody);
+    Part->SetReceivesDecals(bBody);
+    Part->SetVisibleInRayTracing(false);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    Part->SetupAttachment(Holder->GetRootComponent());
+    Part->SetRelativeTransform(At);
+    Part->SetCullDistance(Far);
+    Part->RegisterComponent();
+    return Part;
+}
+
+void UPalmFrontage::Build(int32 I)
+{
+    const FStock::FPart& Part = Stock->Parts[I];
+    const TArray<UMaterialInterface*> By = {Skins[0].Get(), Skins[1].Get(), Skins[2].Get()};
+    Put(Part.Far.Mesh(this, By, Part.Bodies), Part.At, 30000.f, true);
+    Put(Part.Near.Mesh(this, By), Part.At, 4200.f, false);
+    if (Skins[FPalmModel::Slots])
+        if (UStaticMeshComponent* const Card = Put(Part.Cards.Mesh(this, {Skins[FPalmModel::Slots].Get()}), Part.At, 7000.f, false)) { Card->SetVisibility(false); Cards.Add(Card); }
+    PalmCity::Did(TEXT("front"));
+}
+
+void UPalmFrontage::Glaze()
+{
+    // All panes of the town are one part where the glass is ours: each has its own numbers.
+    for (int32 Which = 0; Which < Panes.Num(); ++Which)
+    {
+        TArray<FTransform> At;
+        TArray<TStaticArray<float, GlassNumbers>> Numbers;
+        for (const FStock::FGlass& Each : Stock->Glass)
+        {
+            if (!bGlass && Each.Is.Room != Which) continue;
+            At.Add(Each.At);
+            TStaticArray<float, GlassNumbers>& Its = Numbers.AddDefaulted_GetRef();
+            Its[0] = float(Each.Is.Room);
+            Its[1] = Each.Is.bLit ? (Each.Is.Room < 6 ? .95f : 1.35f) : .12f;
+            Its[2] = Each.Is.Who;
+            Its[3] = float(Each.Is.Wide);
+            Its[4] = float(Each.Is.High);
+            Its[5] = Each.Is.Veil;
+        }
+        UStaticMesh* const Sheet = At.Num() && Panes[Which] ? Stock->Pane.Mesh(this, {Panes[Which].Get()}) : nullptr;
+        UInstancedStaticMeshComponent* const Many = PalmTinyMany(Holder, Sheet, false, false);
+        if (!Many) continue;
+        Kept.Add(Sheet);
+        if (bGlass) Many->SetNumCustomDataFloats(GlassNumbers);
+        Many->SetCullDistances(24000, 26000);
+        Many->AddInstances(At, false, true);
+        if (bGlass) for (int32 I = 0; I < At.Num(); ++I) Many->SetCustomData(I, MakeArrayView(Numbers[I].GetData(), GlassNumbers), false);
+        Many->RegisterComponent();
+    }
+}
+
+void UPalmFrontage::Shine(float Night)
+{
+    NightShown = Night;
+    if (Skins.IsValidIndex(FPalmModel::Lamp) && Skins[FPalmModel::Lamp]) Skins[FPalmModel::Lamp]->SetVectorParameterValue(TEXT("Glow"), FLinearColor::White * (FMath::Lerp(.30f, 3.f, Night) * Bright));
+    if (Skins.IsValidIndex(FPalmModel::Slots) && Skins[FPalmModel::Slots]) Skins[FPalmModel::Slots]->SetScalarParameterValue(TEXT("Glow"), .085f * Night * Bright / 8.f);
+    // By day a room is a dark place beside the sunny street.
+    const float Lit = FMath::Lerp(.30f, 1.f, Night) * Bright;
+    for (int32 I = 0; I < Panes.Num(); ++I)
+        if (Panes[I]) Panes[I]->SetScalarParameterValue(bGlass ? TEXT("Lit") : TEXT("Brightness"), bGlass ? Lit : Lit * (I == 5 ? .12f : I < 6 ? .95f : 1.35f));
+    for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Cards) if (UStaticMeshComponent* const Card = Each.Get()) Card->SetVisibility(Night > .02f);
+}
+
+void UPalmFrontage::Throw(float DeltaSeconds, float Night, const FVector& Eye, const FVector& Ahead)
+{
+    const UWorld* const World = GetWorld();
+    // Where the frames come late half of them do, until it is well again.
+    bFew = PalmCity::Now(World).Late > (bFew ? .08f : .2f);
+    const int32 Real = Night > 0.f ? FMath::Clamp(CVarFrontLights.GetValueOnGameThread(), 0, 4) / (bFew ? 2 : 1) : 0;
+    if (const double Now = World->GetTimeSeconds(); Now >= ChooseAt)
+    {
+        ChooseAt = Now + .3;
+        Best.Reset();
+        const FVector Near = Eye + Ahead * 350.;
+        while (Best.Num() < Real)
+        {
+            int32 First = INDEX_NONE;
+            double Off = FMath::Square(2600.);
+            for (int32 I = 0; I < Lamps.Num(); ++I)
+            {
+                double D = FVector::DistSquared(Lamps[I].At, Near);
+                if (D >= Off || Best.Contains(I)) continue;
+                // One that is lit stays so until another is a good deal nearer.
+                if (!Throws.ContainsByPredicate([I](const FThrow& Each) { return Each.At == I; })) D *= 1.4;
+                if (D < Off) { Off = D; First = I; }
+            }
+            if (First == INDEX_NONE) break;
+            Best.Add(First);
+        }
+    }
+    if (Throws.Num() < Best.Num() && IsValid(Holder))
+    {
+        USpotLightComponent* const Lamp = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Lamp);
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetupAttachment(Holder->GetRootComponent());
+        Lamp->SetIntensityUnits(ELightUnits::Candelas);
+        Lamp->SetIntensity(0.f);
+        Lamp->SetLightColor(FLinearColor(1.f, .74f, .46f));
+        Lamp->SetAttenuationRadius(480.f);
+        Lamp->SetInnerConeAngle(30.f);
+        Lamp->SetOuterConeAngle(76.f);
+        Lamp->SetSourceRadius(9.f);
+        Lamp->SetSpecularScale(.5f);
+        Lamp->SetCastShadows(false);
+        Lamp->MaxDrawDistance = 4500.f;
+        Lamp->MaxDistanceFadeRange = 1000.f;
+        Lamp->SetVisibility(false);
+        Lamp->RegisterComponent();
+        Throws.AddDefaulted_GetRef().Lamp = Lamp;
+    }
+    for (FThrow& Each : Throws)
+    {
+        USpotLightComponent* const Lamp = Each.Lamp.Get();
+        if (!Lamp) continue;
+        const bool bStays = Each.At != INDEX_NONE && Best.Contains(Each.At);
+        if (!bStays && Each.Level <= 0.f)
+        {
+            Each.At = INDEX_NONE;
+            for (const int32 I : Best) if (!Throws.ContainsByPredicate([I](const FThrow& Other) { return Other.At == I; })) { Each.At = I; break; }
+            if (Each.At == INDEX_NONE) continue;
+            // One under a roof shines down, one on the wall is lit from before it: what one sees of it is the wall.
+            const PalmFrontShapes::FLamp& To = Lamps[Each.At];
+            Lamp->SetWorldLocationAndRotation(To.At + (To.bDown ? FVector::ZeroVector : FRotator(0., To.Yaw, 0.).Vector() * 26.), To.bDown ? FRotator(-86., To.Yaw, 0.) : FRotator(-24., To.Yaw + 180., 0.));
+            Lamp->SetVisibility(true);
+        }
+        const float Was = Each.Level;
+        Each.Level = FMath::Clamp(Was + (Each.At != INDEX_NONE && Best.Contains(Each.At) ? 1.f : -1.f) * DeltaSeconds / .5f, 0.f, 1.f);
+        if (Each.Level == Was) continue;
+        Lamp->SetIntensity((Each.At != INDEX_NONE && Lamps[Each.At].bDown ? 15.f : 5.f) * Each.Level * Night * Bright);
+        if (Each.Level <= 0.f) { Lamp->SetVisibility(false); Each.At = INDEX_NONE; }
+    }
+}
+
+bool UPalmFrontage::Step()
+{
+    switch (Stage)
+    {
+    case EStage::Waits:
+        if (!Start()) return true;
+        Stage = EStage::Looks;
+        break;
+    case EStage::Looks:
+        if (!Look()) break;
+        Next = 0;
+        Stage = EStage::Asks;
+        break;
+    case EStage::Asks:
+        // The houses get their bodies from UPalmHouses a little later; without that they are taken as the table has them.
+        if (Next == 0 && ++Waited < 240 && !Houses.ContainsByPredicate([](const FHouse& Each) { const UStaticMeshComponent* const Part = Each.Part.Get(); return Part && Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision; })) return true;
+        if (Next < Houses.Num()) { Ask(Houses[Next++]); break; }
+        Choose();
+        Shape();
+        Stage = EStage::Shapes;
+        break;
+    case EStage::Shapes:
+        if (!Painting.IsCompleted() || !Shaping.IsCompleted()) return true;
+        Next = 0;
+        Stage = EStage::Dyes;
+        break;
+    case EStage::Dyes:
+        if (!Dye()) break;
+        Next = 0;
+        Stage = EStage::Builds;
+        break;
+    case EStage::Builds:
+        if (Next < Stock->Parts.Num()) { Build(Next++); break; }
+        Glaze();
+        Lamps = MoveTemp(Stock->Lamps);
+        {
+            int32 Whole = 0;
+            for (const FPlan& Each : Plans) Whole += Each.Is.bStreet ? 1 : 0;
+            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d tris=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
+                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Stock->Tris, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
+                Stock->Shaped * 1000., Seconds * 1000.);
+        }
+        // Thousands of small lists: the background throws them away.
+        UE::Tasks::Launch(UE_SOURCE_LOCATION, [Old = MoveTemp(Stock)]() {});
+        Stock.Reset();
+        Plans.Empty();
+        Stage = EStage::Stands;
+        Shine(FrontNight(GetWorld()));
+        break;
+    default:
+        break;
+    }
+    return Stage == EStage::Stands || Stage == EStage::Nothing;
+}
+
+void UPalmFrontage::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    if (!World || !PalmMap::Of(World).bLanes) return;
+    const UPalmWestEnd* const West = World->GetSubsystem<UPalmWestEnd>();
+    const uint32 Raised = West && West->Sites().Num() ? West->Raised() : 0;
+    // The shops may be put up anew, elsewhere; and the switch takes all away.
+    if (Stage != EStage::Waits && (!CVarFrontage.GetValueOnGameThread() || (Stage != EStage::Nothing && !IsValid(Holder)) || Raised != Seen)) { Clear(); Seen = Raised; return; }
+    if (!CVarFrontage.GetValueOnGameThread() || Stage == EStage::Nothing || !Black.Look(World)) return;
+    if (Stage != EStage::Stands)
+    {
+        // The shops are where they will be a moment after the map has come. Without any it is not waited for long.
+        if (!Black.bGround || (Stage == EStage::Waits && Raised == 0 && ++Waited < 240)) return;
+        Seen = Raised;
+        const double From = FPlatformTime::Seconds();
+        Black.Build([this]() { return Step(); });
+        Seconds += FPlatformTime::Seconds() - From;
+        return;
+    }
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    if (World->IsPaused() || !PC || !PC->PlayerCameraManager) return;
+    const float Night = FrontNight(World), Rain = PalmCity::Now(World).Rain;
+    if (const float Want = FMath::Clamp(CVarFrontBright.GetValueOnGameThread(), 0.f, 4.f); Want != Bright) { Bright = Want; NightShown = -1.f; }
+    if (FMath::Abs(Night - NightShown) > .01f || (Night != NightShown && (Night <= 0.f || Night >= 1.f))) Shine(Night);
+    if (bGlass && Panes.Num() && Panes[0] && (FMath::Abs(Rain - RainShown) > .04f || (Rain <= 0.f && RainShown > 0.f))) { RainShown = Rain; Panes[0]->SetScalarParameterValue(TEXT("Wet"), Rain); }
+    Throw(DeltaSeconds, Night, PC->PlayerCameraManager->GetCameraLocation(), PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D());
+}

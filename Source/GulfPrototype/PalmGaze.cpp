@@ -95,7 +95,7 @@ APalmPed* UPalmGaze::Meant(const AGulfCharacter& Hero, float Within)
     if (!World || CVarPalmGaze.GetValueOnGameThread() == 0) return nullptr;
     const FVector Looks = Hero.GetControlRotation().Vector().GetSafeNormal2D();
     APalmPed* Best = nullptr;
-    double Least = MAX_dbl;
+    double Least = MAX_dbl, Nearest = MAX_dbl, His = 0.;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
     {
         APalmPed* const Ped = Cast<APalmPed>(Each.Get());
@@ -104,8 +104,10 @@ APalmPed* UPalmGaze::Meant(const AGulfCharacter& Hero, float Within)
         const double Far = To.Size();
         if (Far > Within) continue;
         const double Seems = Far * (1. + 1.5 * (1. - FVector::DotProduct(To.GetSafeNormal2D(), Looks)));       // who is behind him seems four times as far
-        if (Seems < Least) { Least = Seems; Best = Ped; }
+        if (Seems < Least) { Least = Seems; Best = Ped; His = Far; }
+        Nearest = FMath::Min(Nearest, Far);
     }
+    if (Best) UE_LOG(LogTemp, Display, TEXT("PALM_GAZE he means %s at %.0f cm, the nearest one is at %.0f"), *Best->GetName(), His, Nearest);
     return Best;
 }
 

@@ -14,6 +14,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 
 namespace
 {
@@ -297,7 +299,18 @@ FVector OnCanopy(double U, double Part, double Under)
     return FVector(FMath::Cos(Round) * Wide, FMath::Sin(Round) * Wide, CanopyHigh * ((FMath::Cos(Angle) - FMath::Cos(Bends)) / (1. - FMath::Cos(Bends)) - .5) + 1.7 * Loose - Under);
 }
 
-FPalmTiny CanopyShape(bool bTwoTone)       // the cloth, the ribs, the cloth of every second panel
+// Which way the cloth looks there, from a small cross on it that does not reach over a rib: there it has an edge.
+FVector3f ClothUp(double U, double Part, int32 Panel)
+{
+    if (U < .01) return FVector3f::UpVector;
+    constexpr double Step = .004;
+    const FVector Down = OnCanopy(U + Step, Part, 0.) - OnCanopy(U - Step, Part, 0.);
+    const FVector Round = OnCanopy(U, FMath::Min(Part + Step, Panel + .99998), 0.) - OnCanopy(U, FMath::Max(Part - Step, Panel + .00001), 0.);
+    const FVector Up = FVector::CrossProduct(Down, Round).GetSafeNormal();
+    return FVector3f(Up.Z < 0. ? -Up : Up);
+}
+
+FPalmTiny CanopyShape(bool bTwoTone, TArray<FVector3f>& Soft)       // the cloth, the ribs, the cloth of every second panel. Soft: which way the cloth looks at the corners of the triangles
 {
     FPalmTiny Out;
     constexpr int32 Rings = 9, Strips = 4;
@@ -309,8 +322,13 @@ FPalmTiny CanopyShape(bool bTwoTone)       // the cloth, the ribs, the cloth of 
             {
                 // Just short of the next rib: there the point belongs to the next panel already.
                 const double U = double(R) / Rings, V = double(R + 1) / Rings, A = Panel + S * .99999 / Strips, B = Panel + (S + 1) * .99999 / Strips;
+                const int32 From = Out.Tris.Num() * 3;
                 if (R == 0) Out.Tri(OnCanopy(0., A, 0.), OnCanopy(V, A, 0.), OnCanopy(V, B, 0.), Slot);
                 else Out.Quad(OnCanopy(U, A, 0.), OnCanopy(V, A, 0.), OnCanopy(V, B, 0.), OnCanopy(U, B, 0.), Slot);
+                const FVector3f Ups[] = {ClothUp(U, A, Panel), ClothUp(V, A, Panel), ClothUp(V, B, Panel), ClothUp(U, B, Panel)};
+                static constexpr int32 Corners[] = {0, 1, 2, 0, 2, 3};
+                Soft.SetNumZeroed(Out.Tris.Num() * 3);
+                for (int32 K = From; K < Soft.Num(); ++K) Soft[K] = Ups[Corners[K - From]];
             }
         for (int32 R = 0; R < 5; ++R) PropBar(Out, OnCanopy(.03 + .97 * R / 5., Panel, .45), OnCanopy(.03 + .97 * (R + 1) / 5., Panel, .45), .2, 1);
         const double Round = UE_DOUBLE_PI * Panel / 4.;
@@ -319,6 +337,62 @@ FPalmTiny CanopyShape(bool bTwoTone)       // the cloth, the ribs, the cloth of 
     OnWheel(Out, TArray<FTurned>{{-6.4, .75}, {-6.4, 1.3}, {-4.2, 1.3}, {-4.2, .75}}, 10, 1);
     OnWheel(Out, TArray<FTurned>{{13.6, 1.5}, {14.6, .9}, {20., .4}, {20.4, 0.}}, 10, 1);
     return Out;
+}
+
+// As FPalmTiny::Make does it, but the cloth is not flat from corner to corner: on flat triangles the light of a street lamp lay in hard squares.
+UStaticMesh* CanopyMesh(UObject* Outer, bool bTwoTone, TConstArrayView<UMaterialInterface*> Slots)
+{
+    TArray<FVector3f> Soft;
+    const FPalmTiny Flat = CanopyShape(bTwoTone, Soft);
+    FMeshDescription Shape;
+    FStaticMeshAttributes Parts(Shape);
+    Parts.Register();
+    Parts.GetVertexInstanceUVs().SetNumChannels(1);
+    auto Ps = Parts.GetVertexPositions();
+    auto Nor = Parts.GetVertexInstanceNormals(); auto Tan = Parts.GetVertexInstanceTangents(); auto Sign = Parts.GetVertexInstanceBinormalSigns();
+    auto Uvs = Parts.GetVertexInstanceUVs(); auto Whites = Parts.GetVertexInstanceColors();
+
+    UStaticMesh* const Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
+    Mesh->bSupportRayTracing = false;
+    TArray<FPolygonGroupID> Groups;
+    for (int32 S = 0; S < Slots.Num(); ++S)
+    {
+        const FName Name(*FString::Printf(TEXT("S%d"), S));
+        Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Slots[S], Name)).UVChannelData = FMeshUVChannelInfo(100.f);
+        Groups.Add(Shape.CreatePolygonGroup());
+        Parts.GetPolygonGroupMaterialSlotNames()[Groups[S]] = Name;
+    }
+    for (int32 I = 0; I < Flat.Tris.Num(); ++I)
+    {
+        const FPalmTiny::FTri& T = Flat.Tris[I];
+        const FVector3f N = FVector3f::CrossProduct(T.P[2] - T.P[0], T.P[1] - T.P[0]).GetSafeNormal(), Along = (T.P[1] - T.P[0]).GetSafeNormal();
+        if (N.IsNearlyZero() || !Groups.IsValidIndex(T.Slot)) continue;
+        for (int32 Face = 0; Face < 2; ++Face)
+        {
+            FVertexInstanceID V[3];
+            for (int32 K = 0; K < 3; ++K)
+            {
+                const int32 From = Face ? 2 - K : K, Which = I * 3 + From;
+                FVector3f Up = Soft.IsValidIndex(Which) && !Soft[Which].IsNearlyZero() ? Soft[Which] : N;
+                if (FVector3f::DotProduct(Up, N) < 0.f) Up = -Up;
+                const FVertexID Point = Shape.CreateVertex();
+                Ps[Point] = T.P[From];
+                V[K] = Shape.CreateVertexInstance(Point);
+                Nor[V[K]] = Face ? -Up : Up;
+                Tan[V[K]] = (Along - Up * FVector3f::DotProduct(Along, Up)).GetSafeNormal();
+                Sign[V[K]] = 1.f;
+                Whites[V[K]] = FVector4f(1.f, 1.f, 1.f, 1.f);
+                Uvs.Set(V[K], 0, T.Uv[From]);
+            }
+            Shape.CreateTriangle(Groups[T.Slot], TArrayView<const FVertexInstanceID>(V, 3));
+        }
+    }
+    UStaticMesh::FBuildMeshDescriptionsParams Build;
+    Build.bMarkPackageDirty = false; Build.bCommitMeshDescription = false; Build.bFastBuild = true; Build.bBuildSimpleCollision = false;
+    UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
+    Lod.bUseFullPrecisionUVs = true;
+    Build.PerLODOverrides.Add(Lod);
+    return Mesh->BuildFromMeshDescriptions({&Shape}, Build) ? Mesh : nullptr;
 }
 
 FPalmTiny StickShape()     // all of one paint
@@ -424,7 +498,7 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     UMaterialInterface* const OfStick[] = {Glazes[StickPaint]}, *const OfCanopy[] = {Glazes[15], Glazes[RibPaint], Glazes[19]};
     UMaterialInterface* const OfShopBag[] = {Glazes[26], Glazes[27], Glazes[28], Glazes[34]}, *const OfBeachBag[] = {Glazes[29], Glazes[30], Glazes[27], Glazes[26]}, *const OfRadio[] = {Glazes[31], Glazes[32], Glazes[33], Glazes[35]};
     Models = {MugShape().Make(&Owner, OfMug), ToGoShape().Make(&Owner, OfToGo), GlassShape().Make(&Owner, OfGlass), GuitarShape().Make(&Owner, OfGuitar),
-        StickShape().Make(&Owner, OfStick), CanopyShape(false).Make(&Owner, MakeArrayView(OfCanopy, 2)), CanopyShape(true).Make(&Owner, OfCanopy),
+        StickShape().Make(&Owner, OfStick), CanopyMesh(&Owner, false, MakeArrayView(OfCanopy, 2)), CanopyMesh(&Owner, true, OfCanopy),
         ShopBagShape().Make(&Owner, OfShopBag), BeachBagShape().Make(&Owner, OfBeachBag), RadioShape().Make(&Owner, OfRadio)};
     if (Models.Contains(nullptr)) Models.Reset();
     for (UStaticMesh* const Mesh : Models) Kept.Add(Mesh);

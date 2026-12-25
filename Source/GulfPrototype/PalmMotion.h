@@ -296,7 +296,7 @@ private:
     bool bLeadStepNow = false;
     FVector LeadStepNow = FVector::ZeroVector;
 
-    bool bFeetLoopNow = false, bFeetMoved = false, bFeetCut = false, bAimsNow = false, bArmedNow = false;
+    bool bFeetLoopNow = false, bFeetMoved = false, bFeetCut = false, bAimsNow = false, bArmedNow = false, bSaysNow = false;
 
     FVector2D SteadyKeys = FVector2D::ZeroVector, CandidateKeys = FVector2D::ZeroVector;
     double SteadyAt = -1000., CandidateSince = -1000.;

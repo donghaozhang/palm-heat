@@ -54,7 +54,9 @@ private:
     void Pour(int32 Slot, float Show, float& Set, float& Rough);
     void Tint(int32 Slot);
     void Start(int32 Slot, const TSharedRef<PalmWaterPaint::FPicture, ESPMode::ThreadSafe>& Picture);
-    void Fade();
+    struct FFaint { TWeakObjectPtr<UDecalComponent> Decal; float Painted = 0.f, Shown = 0.f, Wait = 0.f; uint8 Kind = 0; };     // a patch; 1 one painted as water; 2 a wet track of tyres
+    float Wanted(const FFaint& Each) const;
+    void Fade(const FVector& Camera, const FVector& Ahead, float DeltaTime, bool bAtOnce);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;            // the strips first, then the fine patches
@@ -74,8 +76,8 @@ private:
     float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
     bool bOn = false, bMissing = false, bFull = false, bDark = false;
 
-    struct FFaint { TWeakObjectPtr<UMaterialInstanceDynamic> Look; float Painted = 0.f, Shown = 0.f; bool bPool = false; };
-    TArray<FFaint> Faints;          // the map's puddles and how strong they are on a dry day: most as they were painted, the real pools less; only while they are
-    float Damp = 0.f, Parched = 0.f, ParchShown = 0.f, Brim = 1.f, NextParch = 0.f;
-    bool bPoolsShown = true;
+    TArray<FFaint> Faints;          // the map's puddles, on a dry day: how strong they are then, each was painted for that; only while they are not all full
+    float Damp = 0.f, Parched = 0.f, Brim = 1.f, NextParch = 0.f, HourWas = 0.f;
+    int32 Sun = 0;                  // 2 high; 1 low; 0 it is night or the ground is wet, and they are full
+    bool bSunk = true;              // in the evening, too
 };

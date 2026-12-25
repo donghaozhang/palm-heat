@@ -881,11 +881,17 @@ void UPalmWestEnd::Shine()
         Pools.Add(Card);
         return;                 // one a time
     }
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    const double Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z : 1.e6;
     for (int32 I = 0; I < Pools.Num(); ++I)
         if (UStaticMeshComponent* const Card = Pools[I].Get())
         {
             const bool bShows = Bright > 0.f && !Lit.ContainsByPredicate([I](const FLight& L) { return L.Lamp == I && L.Level > .5f; });
             if (bShows != Card->IsVisible()) Card->SetVisibility(bShows);
+            // It lies as high as the pavement, a kerb above the road, and a lens down by a wheel saw it cut through the tyres. For that one it lies on the road.
+            const FVector High = Heads[I] - FVector(0., 0., 747.);
+            const bool bSunk = Card->GetComponentLocation().Z < High.Z - 1.;
+            if (bShows && bSunk != (Eye < High.Z + (bSunk ? 130. : 110.))) Card->SetWorldLocation(bSunk ? High : High - FVector(0., 0., 15.));
         }
     if (!PoolPaint || FMath::Abs(Bright - PoolShown) < .001f) return;
     PoolShown = Bright;

@@ -41,6 +41,8 @@ const TCHAR* const Said[] = {
 
 // ---- where everything is
 
+constexpr int32 Spare = 16;     // the mud goes on for so much beyond either end of its strip, or what lies beside it on the sheet would show in the joint
+
 FIntRect Grid(int32 X, int32 Y, int32 Wide, int32 High, int32 Across, int32 Index)
 {
     const int32 X0 = X + Index % Across * Wide, Y0 = Y + Index / Across * High;
@@ -253,7 +255,7 @@ FIntRect At(EPalmWall Kind, int32 Index)
 {
     const FIntRect Is = Whole(Kind, Index);
     // What runs on from one piece to the next has no free strip at its ends.
-    const int32 X = Kind == EPalmWall::Foot || Kind == EPalmWall::Rag || Kind == EPalmWall::Shade || Kind == EPalmWall::Coat || Kind == EPalmWall::Dust ? 0 : 3;
+    const int32 X = Kind == EPalmWall::Foot ? Spare : Kind == EPalmWall::Rag || Kind == EPalmWall::Shade || Kind == EPalmWall::Coat || Kind == EPalmWall::Dust ? 0 : 3;
     return FIntRect(Is.Min.X + X, Is.Min.Y + 3, Is.Max.X - X, Is.Max.Y - 3);
 }
 
@@ -285,6 +287,8 @@ TConstArrayView<const TCHAR*> Words() { return Said; }
 // The coats first, for they take the longest, then the bills one by one and the rest, and last the small pieces together.
 int32 Parts() { return Coats * Slices + Bills + Flyers + Pieces + Figures + Tags + Drips + Patches + Ghosts + Feet + Cracks + Buffs + Dusts + Litters + 1; }
 
+FIntRect Beyond(const FIntRect& Cell) { return FIntRect(Cell.Min.X - Spare, Cell.Min.Y, Cell.Max.X + Spare, Cell.Max.Y); }
+
 void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
 {
     if (On.Wide != Side || On.High != Tall || On.Px.Num() != Side * Tall) return;
@@ -301,7 +305,7 @@ void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
     case EPalmWall::Drip: PaintDrip(On, Cell, I); break;
     case EPalmWall::Patch: PaintPatch(On, Cell, I); break;
     case EPalmWall::Ghost: PaintGhost(On, Cell, Letters, I); break;
-    case EPalmWall::Foot: PaintFoot(On, Cell, I); break;
+    case EPalmWall::Foot: PaintFoot(On, Beyond(Cell), I); break;
     case EPalmWall::Coat: PaintCoat(On, Cell, I, Slice, Slices); break;
     case EPalmWall::Crack: PaintCrack(On, Cell, I); break;
     case EPalmWall::Buff: { FBill P(On, Cell, Letters); PaintBuff(P, I); break; }
@@ -332,6 +336,7 @@ void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part)
     if (Kind == EPalmWall::Bill || Kind == EPalmWall::Flyer) PaperRelief(To, Cell, Seed, Kind == EPalmWall::Bill ? .34f : .3f);
     else if (Kind == EPalmWall::Dust || (Kind == EPalmWall::Litter && I > 1)) RoughRelief(From, To, Cell, 2.f, I == 4 || I == 5 ? .5f : .1f);
     else if (Kind == EPalmWall::Patch || Kind == EPalmWall::Ghost) RoughRelief(From, To, Cell, Kind == EPalmWall::Patch ? 5.f : 2.5f, Kind == EPalmWall::Patch ? .1f : .2f);
-    else FlatRelief(To, Cell, Kind == EPalmWall::Foot ? .05f : Kind == EPalmWall::Drip || Kind == EPalmWall::Crack ? .1f : Kind == EPalmWall::Buff || Kind == EPalmWall::Litter ? .3f : .55f);
+    else if (Kind == EPalmWall::Foot) FlatRelief(To, Beyond(Cell), .05f);
+    else FlatRelief(To, Cell, Kind == EPalmWall::Drip || Kind == EPalmWall::Crack ? .1f : Kind == EPalmWall::Buff || Kind == EPalmWall::Litter ? .3f : .55f);
 }
 }

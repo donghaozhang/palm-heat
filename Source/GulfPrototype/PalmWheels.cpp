@@ -33,6 +33,9 @@ constexpr float SeesLugs = 650.f;                                           // c
 constexpr float Hottest = .32f;                                             // of what the material can: a dull red, and only the dark shows it
 constexpr float Blurs = .22f, Clears = .18f;                                // of a spoke and its gap, in one frame: from there on it is a disc of all of them, and back to spokes
 constexpr float CoarseBelow = .14f;                                         // of the height of the picture, some seven metres off: there a third of the triangles will do
+// Whether something hides a wheel is asked of the graphics chip and answered a picture late. A trunk near a long lens hides one wholly, and when it is past, the car
+// has no wheel for one picture. So the question is asked with that much room all round it: a trunk does not hide so much, and what hides the car still hides the wheel.
+constexpr float Roomy = 4.f;
 
 FAutoConsoleCommandWithWorldAndArgs CmdStatus(TEXT("palm.Wheels.Status"), TEXT("One line in the log: which cars have the fine wheels now."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (const UPalmWheels* S = World ? World->GetSubsystem<UPalmWheels>() : nullptr) S->Tell(); }));
@@ -108,7 +111,7 @@ UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, const TSharedPtr<FMe
     if (Coarse.IsValid()) { All.Add(Coarse.Get()); Build.PerLODOverrides.Add(Lod); }
     if (Smooth.IsValid()) { All.Add(Smooth.Get()); Build.PerLODOverrides.Add(Lod); }
     if (!Is->BuildFromMeshDescriptions(All, Build)) return nullptr;
-    if (FStaticMeshRenderData* const Data = Is->GetRenderData(); Data && Coarse.IsValid()) { Data->ScreenSize[1].Default = CoarseBelow; if (Smooth.IsValid()) Data->ScreenSize[2].Default = 0.f; }
+    if (FStaticMeshRenderData* const Data = Is->GetRenderData(); Data && Coarse.IsValid()) { Data->ScreenSize[1].Default = CoarseBelow * Roomy; if (Smooth.IsValid()) Data->ScreenSize[2].Default = 0.f; }
     return Is;
 }
 
@@ -129,6 +132,7 @@ UStaticMeshComponent* Part(AActor* Box, UStaticMesh* Mesh, UMaterialInterface* S
     Is->bAffectDynamicIndirectLighting = false;
     Is->SetCastShadow(bShadow);
     Is->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;          // what bends is a hand broad, under the car
+    Is->SetBoundsScale(Roomy);
     Is->SetVisibility(false);
     Is->RegisterComponent();
     return Is;

@@ -193,7 +193,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             break;
         }
         case EMove::Tail:
-            Put(EKind::Trail, 3, Side, 0, FVector(-H.X - 375., 122. * Side, Over(48.)), FVector(-H.X - 285., 76. * Side, Over(58.)), FVector(60., 0., Over(72.)), FVector(200., 0., Over(78.)), 47.f, 61.f, 0.f, .5f, 5.8f, 3.f, 0.f);
+            Put(EKind::Trail, 3, Side, 0, FVector(-H.X - 395., 122. * Side, Over(48.)), FVector(-H.X - 315., 80. * Side, Over(58.)), FVector(60., 0., Over(72.)), FVector(200., 0., Over(78.)), 47.f, 61.f, 0.f, .5f, 5.8f, 3.f, 0.f);
             break;
         case EMove::Side:
         {
@@ -211,7 +211,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / Away))); };
             const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));
             for (const double Tall : {112., 208.})
-                Put(EKind::Side, 1, Side, Tall > 150. ? 1 : 0, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(20., 0., Over(62.)), FVector(40., 0., Over(66.)), Lens(1.72), Lens(1.34),
+                Put(EKind::Side, 1, Side, Tall > 150. ? 1 : 0, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(20., 0., Over(62.)), FVector(25., 0., Over(66.)), Lens(1.9), Lens(1.6),
                     .005f, .16f, 5.8f, 3.f, Roomy + (Tall > 150. ? 0.f : .5f));
             break;
         }

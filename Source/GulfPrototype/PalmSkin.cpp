@@ -480,7 +480,11 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 // The picture gives back a little under half of the light, with dark between the hairs. Fair hair is as light as that without any help, and in the sun it would glow.
                 FLinearColor Colour = Tint * FMath::Clamp(1.05f / FMath::Max(.01f, FMath::Max3(Tint.R, Tint.G, Tint.B)), 1.f, 2.1f);
                 Colour.A = 1.f;
-                if (Lit && Hair == PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);         // it goes with the chin when he speaks
+                if (Lit && Hair == PalmPaint::HairBeard)
+                {
+                    Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);        // it goes with the chin when he speaks
+                    Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
+                }
                 if (Lit && Lit == FineHair)
                 {
                     const bool bRootAbove = Hair == PalmPaint::HairFull || Hair == PalmPaint::HairLong || Hair == PalmPaint::HairBeard;

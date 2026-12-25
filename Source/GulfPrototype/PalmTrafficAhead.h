@@ -35,6 +35,8 @@ struct FOther
     bool bStays = false;        // it stands and will not drive off by itself
     bool bHis = false;          // it is the player, or he sits in it
     bool bFoot = false;         // it is somebody on foot
+    bool bHurt = false;         // it was hit, or its driver has run off
+    bool bDrives = false;       // one of the traffic
 };
 
 enum class EStep : uint8 { None, Waits, Passes, Returns };

@@ -889,7 +889,7 @@ void UPalmLife::Keep(double Now)
 
         case EStage::Rises:
         {
-            const double U = FMath::Clamp((Now - Guest.Since) / (bUpset ? .42 : .9), 0., 1.);
+            const double U = FMath::Clamp((Now - Guest.Since) / (bUpset ? Ped->bScared ? .6 : .42 : .9), 0., 1.);
             Ped->SetActorLocationAndRotation(FMath::Lerp(Guest.From, Guest.To, Ease(U)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(U)), 0.), false, nullptr, ETeleportType::TeleportPhysics);
             if (U < 1.) break;
             if (Man) Man->NotBefore = Now + (bUpset ? 30. : 45.);
@@ -934,10 +934,29 @@ void UPalmLife::Talk(double Now)
 void UPalmLife::Show(double Now, bool bPoses)
 {
     const UPalmFear* const Fear = bPoses && UPalmFear::IsOn() ? UPalmFear::Of(GetWorld()) : nullptr;
+    const bool bKeeps = bPoses && FPalmHeld::Keeps();
     for (FMan& Man : Men)
     {
         APalmPed* const Ped = Man.Ped.Get();
         if (!Ped) continue;
+        // What he has in his hands: in use, or with him, or on the ground.
+        const auto Hands = [&](EPalmPose Pose, bool bGesture, bool bAfraid)
+        {
+            FPalmHeld& Held = Man.Held;
+            const FVector P = Ped->GetActorLocation();
+            const bool bNear = FVector::DistSquared(P, Eyes) < FMath::Square(PropsFrom);
+            const EPalmProp Prop = PropOf(Pose, Man.Carries), Had = Held.Has();
+            const bool bRight = Ped->IsAvailable();
+            if (bKeeps && Held.IsShown() && !Held.IsDropped() && (!bRight || (Prop != Had && (bAfraid || Ped->FleeLeft > 0.f) && (!FPalmHeld::CanPutBy(Had) || !bAfraid || Fear->LetsGo(*Ped)))) && Held.Drop(*Ped))
+            {
+                if (Had == Man.Carries) Man.Carries = EPalmProp::None;
+                if (++Dropped < 60) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d drops what he holds (%d) t=%.1f"), Ped->GetRosterIndex(), int32(Had), Now);
+            }
+            if (Prop != EPalmProp::None && bNear) Held.Give(Shop, *Ped, Prop, int32((Man.Hash >> 9) & 1023));
+            const bool bUses = Prop != EPalmProp::None && Prop == Held.Has() && Now > Man.ShownAt + (bKeeps && FPalmHeld::CanPutBy(Prop) ? .06 : .3) && !(bGesture && WantsBothHands(Prop));
+            const bool bBy = bKeeps && !bUses && bRight && Held.IsShown() && !Held.IsDropped() && FPalmHeld::CanPutBy(Held.Has());
+            Held.Follow(*Ped, (bUses || bBy) && bNear && !Ped->IsHidden(), bBy);
+        };
         const FGuest* const Guest = Ped->bTaken ? GuestOf(Ped) : nullptr;
         EPalmPose Pose = Guest ? (Guest->Stage == EStage::Sinks || Guest->Stage == EStage::Sits ? Guest->Pose : EPalmPose::None) : Man.Pose;
         if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
@@ -945,7 +964,15 @@ void UPalmLife::Show(double Now, bool bPoses)
         float Rush = Fear && PalmPose::Frights(Pose) ? 1.8f : 1.f;
         const bool bAfraid = Fear && Ped->bScared && Ped->IsAvailable() && Fear->PoseOf(*Ped, Guest && (Guest->Stage == EStage::Sits || Guest->Stage == EStage::Sinks), Frightened, Rush);
         if (bAfraid) Pose = Frightened;
-        if (Pose == EPalmPose::None && Man.Shown == EPalmPose::None) continue;
+        // What lies on the ground he does without, until he is beside it again and it is quiet, or nobody looks.
+        if (Man.Held.IsDropped() && PropOf(Pose, Man.Carries) == Man.Held.Has())
+            if (const FVector P = Ped->GetActorLocation(); Now < Man.Held.DroppedAt() + 6. || (FVector::DistSquared2D(P, Man.Held.Lies()) > FMath::Square(150.) && FVector::DistSquared(P, Eyes) < FMath::Square(PropsFrom) && (InPicture(P) || FVector::DistSquared2D(P, Eyes) < FMath::Square(400.))))
+                Pose = Pose == EPalmPose::SitTable || Pose == EPalmPose::SitRead ? EPalmPose::Sit : EPalmPose::None;
+        if (Pose == EPalmPose::None && Man.Shown == EPalmPose::None)
+        {
+            if (Man.Held.IsShown()) Hands(Pose, false, bAfraid);
+            continue;
+        }
         UPalmMotionAnimInstance* const Its = Cast<UPalmMotionAnimInstance>(Ped->GetMesh()->GetAnimInstance());
         if (Pose != Man.Shown) { Man.Shown = Pose; Man.ShownAt = Now; }
         const bool bGesture = Ped->Motion.IsGesturing() && !bAfraid;
@@ -963,11 +990,31 @@ void UPalmLife::Show(double Now, bool bPoses)
             }
             if (Man.bAtOnce) { Ask.bAtOnce = true; Man.bAtOnce = false; }
         }
-        const EPalmProp Prop = PropOf(Pose, Man.Carries);
-        const bool bNear = FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(PropsFrom);
-        if (Prop != EPalmProp::None && bNear) Man.Held.Give(Shop, *Ped, Prop, int32((Man.Hash >> 9) & 1023));
-        Man.Held.Follow(*Ped, Prop != EPalmProp::None && Prop == Man.Held.Has() && bNear && !Ped->IsHidden() && Now > Man.ShownAt + .3 && !(bGesture && WantsBothHands(Prop)));
+        Hands(Pose, bGesture, bAfraid);
     }
+}
+
+// How far he has to turn aside for something that stands in his way, a tree, a lamp post, a table that was thrown over: 0 for nothing, or for no way round it.
+float UPalmLife::Around(const APalmPed& Ped, const FVector& Goes, double Ahead) const
+{
+    const FVector P = Ped.GetActorLocation() + FVector(0., 0., 8.), Right(-Goes.Y, Goes.X, 0.);
+    FCollisionObjectQueryParams Things(ECC_WorldStatic);
+    Things.AddObjectTypesToQuery(ECC_PhysicsBody);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLifeAround), false, &Ped);
+    const FCollisionShape Body = FCollisionShape::MakeCapsule(28.f, 52.f);
+    FHitResult Hit;
+    if (!GetWorld()->SweepSingleByObjectType(Hit, P, P + Goes * Ahead, FQuat::Identity, Things, Body, Query)) return 0.f;
+    const double First = FVector::DotProduct(Hit.ImpactPoint - P, Right) > 0. ? -1. : 1.;       // on the side where there is less of it
+    for (const double Side : {First, -First})
+        for (const double Turned : {30., 56.})
+        {
+            const FVector To = P + Goes.RotateAngleAxis(Side * Turned, FVector::UpVector) * FMath::Min(Ahead, 125.);
+            double Off = 1.e9;
+            FHitResult Other;
+            if (PalmBeachTraffic::OnCarriageway(To.X, To.Y, &Off) || Off < 25.) continue;
+            if (!GetWorld()->SweepSingleByObjectType(Other, P, To, FQuat::Identity, Things, Body, Query)) return float(Side * Turned);
+        }
+    return 0.f;
 }
 
 // Switched off: everybody as he was.

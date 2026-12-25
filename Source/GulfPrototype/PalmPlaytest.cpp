@@ -469,7 +469,7 @@ private:
     {
         const APawn* const Pawn = PC.GetPawn();
         const APalmVehicle* const Car = Cast<APalmVehicle>(Pawn);
-        const bool bCome = Awaited == TEXT("seated") ? Car && !Car->IsBoarding() : Awaited == TEXT("out") ? Pawn && !Car : Pawn && Pawn->GetVelocity().Size() < 50.;
+        const bool bCome = Awaited == TEXT("seated") ? Car && !Car->IsBoarding() : Awaited == TEXT("out") ? Pawn && !Car : Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
         if (!bCome && Now < AwaitUntil) return;
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST until line=%d %s %s after=%.2f"), AwaitLine, *Awaited, bCome ? TEXT("there") : TEXT("late"), Now - AwaitBegan);
         Awaited.Reset();

@@ -10,6 +10,7 @@
 #include "PalmRoster.h"
 #include "PalmTiny.h"
 #include "PalmVehicle.h"
+#include "PalmViews.h"
 
 #include "Camera/CameraActor.h"
 #include "Components/MeshComponent.h"
@@ -24,6 +25,7 @@ TAutoConsoleVariable<float> CVarRim(TEXT("palm.Rim"), 1.f, TEXT("How strong the 
 TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his car has it, too, while he drives it or stands beside it. 0 = only people."));
 TAutoConsoleVariable<float> CVarRimShade(TEXT("palm.Rim.Shade"), 1.f, TEXT("How much of the light at the camera his car gets by day while the sun does not reach the side one sees, 0 to 2. 0 = none, as before."));
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
+TAutoConsoleVariable<int32> CVarRimTwin(TEXT("palm.Rim.Twin"), 1, TEXT("1 = with two pictures in the window (palm.Twin) each half has one of the two lights behind him. 0 = both are the player's, as before. Followed while playing."));
 TAutoConsoleVariable<int32> CVarRimBlock(TEXT("palm.Rim.Block"), 1, TEXT("1 = a man's own head and arms stop the lights behind him, as far off as a hand is wide. 0 = they shine through him. Followed while playing."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
@@ -39,6 +41,9 @@ constexpr float ManStops = 12.f;
 // and with a tenth of their shine (RimShine) they leave a line there, and the bonnet stays purple under it. Not none of it: dark paint is half metal and shows its edges by nothing else. By day and by night, and never more than white paint can bear.
 constexpr float CarGain[2] = { 3.1f, 1.5f }, CarMost = 1.95f;
 // The light over the side of the car he stands before: so far out from it, so high over its middle, as large as a door, or its paint would show a white dot. It is nearly all shine: that is what dark paint is seen by, and a shirt that comes under it stays as it is.
+// For two pictures. What of a light shines at the side of him that the other picture sees: for the player's back less than for the face in the film. Between two cameras that look at each other they stand at his sides, and there
+// half of him has all of it: so much then, for a man and for a car.
+constexpr float TwinSpare[2] = { .5f, .3f }, TwinAside[2] = { .5f, .75f }, TwinLeast = .05f;
 constexpr float WashOut = 150.f, WashUp = 195.f, WashReach = 700.f, WashGain = 3.3f, WashMost = 4.6f;
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
@@ -127,7 +132,9 @@ void UPalmRim::Off()
     Forget(Cars);
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
-    for (int32 I = 0; I < 2; ++I) { Lights[I] = nullptr; Sides[I] = FSide(); }
+    for (int32 I = 0; I < 2; ++I) { Lights[I] = nullptr; Sides[I] = FSide(); Places[I] = Hands[I] = I; Quick[I] = 0.f; }
+    WashFor = 0;
+    bWashGoes = false;
     Wash = nullptr;
     Washed = nullptr;
     Sheen = FSide();
@@ -339,6 +346,14 @@ void UPalmRim::Tick(float DeltaSeconds)
     const bool bCut = FVector::DistSquared(Eye, EyeWas) > FMath::Square(600.) || FMath::Abs(FRotator::NormalizeAxis(Looking.Yaw - LookedWas.Yaw)) > 50.;
     EyeWas = Eye;
     LookedWas = Looking;
+    // The film camera's half of the window, if there is one, and whether it has just shown something else.
+    PalmViews::FPicture Pictures[2];
+    const int32 Many = CVarRimTwin.GetValueOnGameThread() != 0 ? FMath::Clamp(PalmViews::Of(*World, Pictures), 1, 2) : 1;
+    if (Many != Eyes) UE_LOG(LogTemp, Display, TEXT("PALM_RIM eyes=%d"), Many);
+    Eyes = Many;
+    const bool bFilmCut = Eyes > 1 && (FVector::DistSquared(Pictures[1].At, FilmAt) > FMath::Square(600.) || FVector::DotProduct(Pictures[1].Ahead, FilmAhead) < .64);
+    FilmAt = Pictures[1].At;
+    FilmAhead = Pictures[1].Ahead;
 
     const double Now = World->GetTimeSeconds();
     Haste = FMath::Max(0.f, Haste - DeltaSeconds);
@@ -389,7 +404,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     if (bLeaves) Whom = Stands.Get();
     else if (Stands.Get() != Whom)
     {
-        if (Haste > 0.f) Sides[0].Shines = Sides[1].Shines = 0.f;       // what a man had would be a flash on a car
+        for (int32 I = 0; I < 2; ++I) if (Haste > 0.f || Places[I] > 1) Sides[I].Shines = 0.f;       // what a man had would be a flash on a car
         Stands = Whom;
     }
     const APalmVehicle* const Rides = Cast<APalmVehicle>(Whom);
@@ -411,23 +426,12 @@ void UPalmRim::Tick(float DeltaSeconds)
     const bool bRides = Rides != nullptr;
     const FVector Half = bRides ? Rides->GetHullExtentOld() : FVector(30., 30., 90.), Centre = Whom->GetActorLocation();
     Shape(!bRides ? 0 : Rides->GetVehicleKind() == EPalmVehicleKind::Car ? 1 : 2);
-    const FVector Way = Centre - Eye, View = Way.GetSafeNormal2D(.01, Looking.Vector().GetSafeNormal2D()), Right(-View.Y, View.X, 0.);
-    const FVector Nose = bRides ? Rides->GetActorForwardVector().GetSafeNormal2D() : View;
-    const double Along = FMath::Abs(FVector::DotProduct(Nose, View)), Across = FMath::Abs(FVector::DotProduct(Nose, Right));
-    const double Back = bRides ? Along * Half.X + Across * Half.Y + 230. : 100., Aside = bRides ? Across * Half.X * .55 + Along * Half.Y + 190. : 85., Over = bRides ? 270. : 70.;
     const APalmVehicle* const Next = bRides ? nullptr : Car.Get();
-    const bool bBefore = Next && FVector::DotProduct(Next->GetActorLocation() - Centre, View) < 60. && FVector::DistSquared(Next->GetActorLocation(), Centre) < FMath::Square(560.);       // his car is beside him or between him and the camera
-
-    // How much of the picture he is. From inside the car, or with the eye at his ear, there is no edge to see.
-    const double Far = Way.Size(), Wide = Far * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 170.) * .5));
-    const bool bInside = Far < (bRides ? Half.X * .8 : 70.) || (bRides && FVector::DistSquared2D(Eye, Centre) < FMath::Square(Half.Y + 40.));
-    bClose = bRides && bInside;
-    const float Seen = Whom->IsHidden() ? 0.f : bInside || FVector::DotProduct(Way, Looking.Vector()) < -100. ? 0.f : 1.f - FMath::SmoothStep(1900.f, 2900.f, float(Wide));
+    const bool bNear = Next && FVector::DistSquared(Next->GetActorLocation(), Centre) < FMath::Square(560.);
 
     if (Night > 0.f) Count(*World, Centre, bCut || FVector::DistSquared(Centre, Counted) > FMath::Square(3000.));
 
     const FVector ToSun = FRotator(0., bSky ? Sky.SunYaw : -17., 0.).Vector(), ToMoon = FRotator(0., bSky ? Sky.MoonYaw : -17., 0.).Vector();
-    const float Against = FMath::SmoothStep(-.2f, .65f, float(FVector::DotProduct(View, ToSun)));
     const float Room = 1.f - .7f * FPalmBeachLook::InLobby(World);
     // What the lamps give on one side of him.
     const auto From = [this](const FVector& Side)
@@ -440,24 +444,117 @@ void UPalmRim::Tick(float DeltaSeconds)
         }
         return Sum;
     };
-    const float Front = Strongest(From(-View));
+    // One picture: from where he is seen in it, how much of it he is, and what stands behind him for it, on its left and on its right.
+    struct FPlace
+    {
+        FVector Eye, Ahead, View, Right, To[2];
+        double Open = 0.;                       // half of the angle it is wide
+        FSide Goals[2];
+        FLinearColor Both = FLinearColor::Black;
+        float Seen = 0.f;
+        bool bInside = false;
+    };
+    // Turned: how far the lights come round from behind him to his sides.
+    const auto Look = [&](const FVector& At, const FVector& Ahead, double Open, double Turned, bool bFilm)
+    {
+        FPlace P;
+        P.Eye = At;
+        P.Ahead = Ahead;
+        P.Open = Open;
+        const FVector Way = Centre - At;
+        P.View = Way.GetSafeNormal2D(.01, Ahead.GetSafeNormal2D());
+        P.Right = FVector(-P.View.Y, P.View.X, 0.);
+        const FVector Nose = bRides ? Rides->GetActorForwardVector().GetSafeNormal2D() : P.View;
+        const double Along = FMath::Abs(FVector::DotProduct(Nose, P.View)), Across = FMath::Abs(FVector::DotProduct(Nose, P.Right));
+        const double Back = (bRides ? Along * Half.X + Across * Half.Y + 230. : 100.) * (1. - .9 * Turned), Aside = (bRides ? Across * Half.X * .55 + Along * Half.Y + 190. : 85.) * (1. + .5 * Turned), Over = bRides ? 270. : 70.;
+        const bool bBefore = bNear && (Turned > .3 || FVector::DotProduct(Next->GetActorLocation() - Centre, P.View) < 60.);       // his car is beside him or between him and the camera
+
+        // How much of the picture he is. From inside the car, or with the eye at his ear, there is no edge to see.
+        const double Far = Way.Size(), Wide = Far * FMath::Tan(Open);
+        P.bInside = Far < (bRides ? Half.X * .8 : 70.) || (bRides && FVector::DistSquared2D(At, Centre) < FMath::Square(Half.Y + 40.));
+        P.Seen = Whom->IsHidden() ? 0.f : P.bInside || FVector::DotProduct(Way, Ahead) < -100. ? 0.f : 1.f - FMath::SmoothStep(1900.f, 2900.f, float(Wide));
+        if (bFilm) P.Seen *= 1.f - FMath::SmoothStep(.35f, .6f, float(FMath::Acos(FMath::Clamp(FVector::DotProduct(Way.GetSafeNormal(), Ahead), -1., 1.)) - Open));        // it may show something else
+
+        const float Against = FMath::SmoothStep(-.2f, .65f, float(FVector::DotProduct(P.View, ToSun)));
+        for (int32 I = 0; I < 2; ++I)
+        {
+            const FVector Hand = I ? P.Right : -P.Right;
+            P.To[I] = P.View * Back + Hand * Aside + FVector(0., 0., Over);
+            const float Sun = Low * Clear * FMath::Lerp(.15f, 2.5f, Against) * (.5f + .5f * float(FVector::DotProduct(Hand, ToSun)));
+            const float Moon = float(FVector::DotProduct(Hand, ToMoon));
+            const float Air = .2f * Low * (1.f - Night) + Night * (bRides ? .48f + .16f * Moon : .5f + .4f * Moon);       // on the moon's side of a man much more than on the other
+            const FLinearColor Lamps = From((P.View * .55 + Hand * .83).GetSafeNormal());
+            const float Most = Strongest(Lamps), Lamp = Night * .8f * Most / (Most + .35f);
+            FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
+            if (Most > 0.f) Sum += Lamps * (Lamp / Most);
+            P.Both += Sum * .5f;
+            const float Full = Strongest(Sum);
+            P.Goals[I].Shines = (bWheels ? FMath::Min(Full * FMath::Lerp(CarGain[0], CarGain[1], Night), CarMost) * Needs : bRides ? Full * BikeGain : FMath::Min(Full * ManGain, bBefore ? ManByCar : ManMost)) * Strength * P.Seen * Room;
+            if (Full > 0.f) P.Goals[I].Colour = Sum * (1.f / Full);
+        }
+        return P;
+    };
+    const double Opens = FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 170.) * .5);
+    FPlace Seen[2];
+    Seen[0] = Look(Eye, Looking.Vector(), Opens, 0., false);
+    int32 Want[2] = { 0, 1 };
+    float Gives[2] = { 1.f, 1.f };
+    if (Eyes > 1)
+    {
+        const auto Most = [&Seen](int32 Of) { return FMath::Max(Seen[Of].Goals[0].Shines, Seen[Of].Goals[1].Shines); };
+        Seen[1] = Look(Pictures[1].At, Pictures[1].Ahead, Pictures[1].Half, 0., true);
+        if (Most(1) > TwinLeast && Most(0) <= TwinLeast) { Want[0] = 2; Want[1] = 3; }
+        else if (Most(1) > TwinLeast)
+        {
+            // Two cameras that look at each other: what is behind him for one is before him for the other.
+            const float Meets = FMath::SmoothStep(.2f, .9f, float(-FVector::DotProduct(Seen[0].View, Seen[1].View))) * FMath::Min(Seen[0].Seen, Seen[1].Seen);
+            if (Meets > 0.f)
+            {
+                Seen[0] = Look(Eye, Looking.Vector(), Opens, Meets, false);
+                Seen[1] = Look(Pictures[1].At, Pictures[1].Ahead, Pictures[1].Half, Meets, true);
+            }
+            // Of the two that a picture could have it gets the stronger one, and rather one that is an edge in the other picture, too; and never both from the same side.
+            for (int32 Of = 0; Of < 2; ++Of)
+            {
+                const auto Worth = [&](int32 Hand)
+                {
+                    const FVector Way = Seen[Of].To[Hand].GetSafeNormal2D();
+                    const bool bTaken = Of == 1 && FVector::DotProduct(Way, Seen[0].To[Hands[0]].GetSafeNormal2D()) > .6;
+                    return (Seen[Of].Goals[Hand].Shines + .02f) * (1.f + .6f * float(FVector::DotProduct(Way, Seen[1 - Of].View))) * (bTaken ? .3f : 1.f);
+                };
+                if (Worth(1 - Hands[Of]) > 1.5f * Worth(Hands[Of])) Hands[Of] = 1 - Hands[Of];
+                Want[Of] = 2 * Of + Hands[Of];
+            }
+            for (int32 Of = 0; Of < 2; ++Of)
+            {
+                const float Shone = FMath::SmoothStep(.1f, .8f, float(-FVector::DotProduct(Seen[Of].To[Hands[Of]].GetSafeNormal2D(), Seen[1 - Of].View))) * Seen[1 - Of].Seen;
+                Gives[Of] = FMath::Lerp(1.f, TwinSpare[Of], Shone) * FMath::Lerp(1.f, TwinAside[bRides ? 1 : 0], Meets);
+            }
+        }
+        // Whichever has such a place already keeps it.
+        if (Places[0] == Want[1] || Places[1] == Want[0]) { Swap(Want[0], Want[1]); Swap(Gives[0], Gives[1]); }
+    }
+    bClose = bRides && Seen[0].bInside;
+    const float Front = Strongest(From(-Seen[0].View));
     Lits = Night * Front / (Front + .7f);
+
     FSide Goals[2];
-    FLinearColor Both = FLinearColor::Black;
     for (int32 I = 0; I < 2; ++I)
     {
-        const FVector Hand = I ? Right : -Right;
-        const float Sun = Low * Clear * FMath::Lerp(.15f, 2.5f, Against) * (.5f + .5f * float(FVector::DotProduct(Hand, ToSun)));
-        const float Moon = float(FVector::DotProduct(Hand, ToMoon));
-        const float Air = .2f * Low * (1.f - Night) + Night * (bRides ? .48f + .16f * Moon : .5f + .4f * Moon);       // on the moon's side of a man much more than on the other
-        const FLinearColor Lamps = From((View * .55 + Hand * .83).GetSafeNormal());
-        const float Most = Strongest(Lamps), Lamp = Night * .8f * Most / (Most + .35f);
-        FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
-        if (Most > 0.f) Sum += Lamps * (Lamp / Most);
-        Both += Sum * .5f;
-        const float Full = Strongest(Sum);
-        Goals[I].Shines = (bWheels ? FMath::Min(Full * FMath::Lerp(CarGain[0], CarGain[1], Night), CarMost) * Needs : bRides ? Full * BikeGain : FMath::Min(Full * ManGain, bBefore ? ManByCar : ManMost)) * Strength * Seen * Room;
-        if (Full > 0.f) Goals[I].Colour = Sum * (1.f / Full);
+        // It goes out before it comes on elsewhere: at a cut in the film the player sees it, too, and nothing may jump in his half.
+        if (Places[I] != Want[I] || (bFilmCut && Places[I] > 1)) Places[I] = Nowhere;
+        if (Places[I] == Nowhere && (Sides[I].Shines < .04f || (bCut && Want[I] < 2)))
+        {
+            Places[I] = Want[I];
+            Sides[I].Shines = 0.f;
+            Quick[I] = .6f;
+        }
+        Quick[I] = FMath::Max(0.f, Quick[I] - DeltaSeconds);
+        if (Places[I] == Nowhere) continue;
+        const FPlace& Its = Seen[Places[I] / 2];
+        Goals[I] = Its.Goals[Places[I] % 2];
+        Goals[I].Shines *= Gives[I];
+        Stood[I] = Its.To[Places[I] % 2];
     }
     // When the frames come late the weaker one goes.
     Slow = FMath::Clamp(Slow + (City.Late > .2f ? DeltaSeconds : -.25f * DeltaSeconds), 0.f, 4.f);
@@ -470,15 +567,15 @@ void UPalmRim::Tick(float DeltaSeconds)
         USpotLightComponent* const Light = Lights[I];
         if (!Light) continue;
         FSide& Edge = Sides[I];
-        Edge.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Edge.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 6.f : Haste > 0.f ? 9.f : 2.f);
-        Edge.Colour = bCut || Edge.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Edge.Colour, Goals[I].Colour, DeltaSeconds, 2.f);
+        const bool bAtOnce = bCut && Places[I] < 2, bGone = Places[I] == Nowhere;
+        Edge.Shines = bAtOnce ? Goals[I].Shines : FMath::FInterpTo(Edge.Shines, Goals[I].Shines, DeltaSeconds, bGone ? 20.f : bLeaves ? 6.f : Haste > 0.f ? 9.f : Quick[I] > 0.f ? 6.f : 2.f);
+        if (!bGone) Edge.Colour = bAtOnce || Edge.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Edge.Colour, Goals[I].Colour, DeltaSeconds, Quick[I] > 0.f ? 6.f : 2.f);
         const bool bOn = Edge.Shines > .01f;
         if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
         if (!bOn) continue;
         if (!FMath::IsNearlyEqual(Light->Intensity, Edge.Shines, .004f)) Light->SetIntensity(Edge.Shines);
         if (const FColor Tint = Edge.Colour.ToFColorSRGB(); Tint != Light->LightColor) Light->SetLightColor(Edge.Colour);
-        const FVector To = View * Back + (I ? Right : -Right) * Aside + FVector(0., 0., Over);
-        Light->SetWorldLocationAndRotation(Centre + To, (-To).ToOrientationQuat());
+        Light->SetWorldLocationAndRotation(Centre + Stood[I], (-Stood[I]).ToOrientationQuat());
     }
     // The car behind him, which has nothing of these two, was a dark shape again: one more light over its side. It hangs between him and the car, so that he turns his back to it; where it finds the side of him that one sees, it is weaker.
     if (Wash)
@@ -487,26 +584,42 @@ void UPalmRim::Tick(float DeltaSeconds)
         const APalmVehicle* const Which = Next && (Filmed.IsValid() || Next == Drove.Get()) ? Next : nullptr;
         const APalmVehicle* Under = Washed.Get();
         if (bCut || Sheen.Shines < .03f || !Under) Washed = Under = Which;
-        const bool bStays = Under && Under == Which && !bLeaves && Slow <= 2.f;
         float Goal = 0.f;
+        bool bStays = false;
         if (Under)
         {
-            const FVector At = Under->GetActorLocation(), Off = At - Eye, Here = (-Off).GetSafeNormal2D(.01, -View), Its = Under->GetActorForwardVector().GetSafeNormal2D(), Size = Under->GetHullExtentOld();
-            const double Skin = 1. / FMath::Sqrt(FMath::Square(FVector::DotProduct(Its, Here) / Size.X) + FMath::Square((Its.X * Here.Y - Its.Y * Here.X) / Size.Y));     // how far its side is from its middle on the way to the camera
-            const double Before = FVector::DotProduct(Centre - At, Here), Past = FMath::Abs(FVector::DotProduct(Centre - At, FVector(-Here.Y, Here.X, 0.)));
-            const double Between = FMath::SmoothStep(-40., 40., Before - Skin) * (1. - FMath::SmoothStep(110., 210., Past));       // he walks round the corner of the car, and the shine on it must not jump
-            const double Out = Skin + FMath::Lerp(double(WashOut), FMath::Clamp(Before - Skin - 50., 55., double(WashOut)), Between);
-            const FVector To = Here * Out + FVector(0., 0., WashUp), Him = (Centre + FVector(0., 0., 60.) - At - To).GetSafeNormal();
-            if (bStays)
+            const FVector At = Under->GetActorLocation();
+            // How much of a picture the car is. Out of the picture it costs nothing.
+            const auto Shows = [&At](const FPlace& In)
             {
-                const double Open = FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 150.) * .5), Away = FMath::Acos(FMath::Clamp(FVector::DotProduct(Off.GetSafeNormal(), Looking.Vector()), -1., 1.));
-                const float Shown = (1.f - FMath::SmoothStep(1900.f, 2900.f, float(Off.Size() * FMath::Tan(Open)))) * (1.f - FMath::SmoothStep(.35f, .6f, float(Away - Open)));       // out of the picture it costs nothing
-                const float Finds = FMath::SmoothStep(.28f, .6f, float(FVector::DotProduct(Him, -To.GetSafeNormal()))) * FMath::SmoothStep(-.3f, .3f, float(FVector::DotProduct(Him, View)));
-                Goal = FMath::Min(Strongest(Both) * WashGain, WashMost) * Needs * (1.f - .65f * Finds) * Shown * Strength * Room;
+                const FVector Off = At - In.Eye;
+                const double Open = FMath::Min(In.Open, FMath::DegreesToRadians(75.)), Away = FMath::Acos(FMath::Clamp(FVector::DotProduct(Off.GetSafeNormal(), In.Ahead), -1., 1.));
+                return (1.f - FMath::SmoothStep(1900.f, 2900.f, float(Off.Size() * FMath::Tan(Open)))) * (1.f - FMath::SmoothStep(.35f, .6f, float(Away - Open)));
+            };
+            // Of two pictures the one has it that shows more of the car, and there, too, it goes out before it hangs elsewhere.
+            const int32 Rather = Eyes < 2 ? 0 : Shows(Seen[1]) > Shows(Seen[0]) + (WashFor == 1 ? -.2f : .2f) ? 1 : 0;
+            if (Rather != WashFor || (bFilmCut && WashFor == 1)) bWashGoes = true;
+            if (bWashGoes && (Sheen.Shines < .05f || (bCut && Rather == 0))) { WashFor = Rather; bWashGoes = false; }
+            bStays = Under == Which && !bLeaves && Slow <= 2.f && !bWashGoes;
+            if (!bWashGoes)
+            {
+                const FPlace& In = Seen[WashFor];
+                const FVector Here = (In.Eye - At).GetSafeNormal2D(.01, -In.View), Its = Under->GetActorForwardVector().GetSafeNormal2D(), Size = Under->GetHullExtentOld();
+                const double Skin = 1. / FMath::Sqrt(FMath::Square(FVector::DotProduct(Its, Here) / Size.X) + FMath::Square((Its.X * Here.Y - Its.Y * Here.X) / Size.Y));     // how far its side is from its middle on the way to the camera
+                const double Before = FVector::DotProduct(Centre - At, Here), Past = FMath::Abs(FVector::DotProduct(Centre - At, FVector(-Here.Y, Here.X, 0.)));
+                const double Between = FMath::SmoothStep(-40., 40., Before - Skin) * (1. - FMath::SmoothStep(110., 210., Past));       // he walks round the corner of the car, and the shine on it must not jump
+                const double Out = Skin + FMath::Lerp(double(WashOut), FMath::Clamp(Before - Skin - 50., 55., double(WashOut)), Between);
+                const FVector To = Here * Out + FVector(0., 0., WashUp), Him = (Centre + FVector(0., 0., 60.) - At - To).GetSafeNormal();
+                if (bStays)
+                {
+                    const float Finds = FMath::SmoothStep(.28f, .6f, float(FVector::DotProduct(Him, -To.GetSafeNormal()))) * FMath::SmoothStep(-.3f, .3f, float(FVector::DotProduct(Him, In.View)));
+                    Goal = FMath::Min(Strongest(In.Both) * WashGain, WashMost) * Needs * (1.f - .65f * Finds) * Shows(In) * Strength * Room;
+                }
+                Wash->SetWorldLocationAndRotation(At + To, (-To).ToOrientationQuat());
             }
-            Wash->SetWorldLocationAndRotation(At + To, (-To).ToOrientationQuat());
         }
-        Sheen.Shines = !Under ? 0.f : bCut ? Goal : FMath::FInterpTo(Sheen.Shines, Goal, DeltaSeconds, bStays ? 2.f : 6.f);
+        const FLinearColor& Both = Seen[WashFor].Both;
+        Sheen.Shines = !Under ? 0.f : bCut && WashFor == 0 ? Goal : FMath::FInterpTo(Sheen.Shines, Goal, DeltaSeconds, bWashGoes ? 20.f : bStays ? 2.f : 6.f);
         const FLinearColor Tint = Strongest(Both) > 0.f ? FMath::Lerp(Both * (1.f / Strongest(Both)), FLinearColor::White, .25f) : FLinearColor::White;
         Sheen.Colour = bCut || Sheen.Shines < .02f ? Tint : FMath::CInterpTo(Sheen.Colour, Tint, DeltaSeconds, 2.f);
         const bool bOn = Sheen.Shines > .01f;
@@ -516,7 +629,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
     // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
     Lifts = FMath::Lerp(1.f, 1.55f, Night);
-    Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max3(Night, .6f * Low, .4f * Shades) * Seen * Room, DeltaSeconds, bCut ? 0.f : Haste > 0.f ? 9.f : 3.f);
+    Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max3(Night, .6f * Low, .4f * Shades) * Seen[0].Seen * Room, DeltaSeconds, bCut ? 0.f : Haste > 0.f ? 9.f : 3.f);
 
     if (Now >= NextLine)
     {
@@ -530,8 +643,8 @@ FString UPalmRim::Status() const
     const auto Say = [this](int32 I) { return FString::Printf(TEXT("%.2f(%.2f,%.2f,%.2f)"), Sides[I].Shines, Sides[I].Colour.R, Sides[I].Colour.G, Sides[I].Colour.B); };
     float Lamps = 0.f;
     for (const FLinearColor& Each : Around) Lamps += Strongest(Each);
-    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f front=%.2f shade=%.2f wash=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d block=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
-        PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Lits, Shades, Sheen.Shines, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()) + int32(Wash && Wash->GetVisibleFlag()), Shaped == 3 ? 1 : 0);
+    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f front=%.2f shade=%.2f wash=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d block=%d eyes=%d places=%d,%d wash_for=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
+        PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Lits, Shades, Sheen.Shines, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()) + int32(Wash && Wash->GetVisibleFlag()), Shaped == 3 ? 1 : 0, Eyes, Places[0], Places[1], WashFor);
 }
 
 static FAutoConsoleCommandWithWorld GPalmRimStatus(TEXT("palm.Rim.Status"), TEXT("The two lights behind him: how strong, what colour, what the lamps around give."),

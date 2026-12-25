@@ -608,6 +608,13 @@ void UPalmFear::Think(FSoul& Soul, double Now)
     // He had begun to feel safe, and there he is again with his gun.
     if (bHunts && Quiet < 10. && Here < 750. && Long > .8 && !Ped.bSits && !Ped.bTaken && (Soul.Does == EDoes::Breathes || Soul.Does == EDoes::Leaves || Soul.Does == EDoes::Phones || Soul.Does == EDoes::Returns || Soul.Does == EDoes::Tends))
         Do(Soul, EDoes::Runs, 5. + 4. * Roll(Soul), Now);
+    // From the ground he has to get up first, before he can run.
+    if (Soul.bRises && Soul.Does != EDoes::Stares && !Ped.bTaken && !Ped.bSits)
+    {
+        if (Long < .45) { Stand(Ped); return; }
+        Soul.bRises = false;
+        Ped.Phase = 0.f;
+    }
     const auto Still = [&Ped, &Soul](bool bFaces)
     {
         if (Ped.bTaken) return;
@@ -750,7 +757,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
             Soul.bShock = false;
             Do(Soul, EDoes::Stares, .8 + Roll(Soul), Now);
             Soul.bLight = false;
-            if (Soul.Then != EDoes::Calm || bOver) break;
+            if (Soul.Then != EDoes::Calm || bOver || FVector::DistSquared2D(P, Hurt->GetActorLocation()) > FMath::Square(260.)) break;
             Soul.Until += 2.;       // a word to him, now that he is up again
             Soul.From = Hurt->GetActorLocation();
             if (!Ped.Motion.IsGesturing()) Ped.Motion.Gesture(TEXT("Talk"));

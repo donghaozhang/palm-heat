@@ -2765,7 +2765,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (Me.GawksAt != Me.HurtId)
             {
                 Me.GawksAt = Me.HurtId;
-                const int32 Dice = int32((Me.Id * 2654435761u >> 9) % 100), Many = (Mood.Gapes < 400.f ? 55 : Mood.Gapes > 540.f ? 10 : 32) + 25 * T.DroveOn;
+                const int32 Dice = int32((Me.Id * 2654435761u >> 9) % 100), Many = (Mood.Gapes < 400.f ? 70 : Mood.Gapes > 540.f ? 20 : 50) + 30 * T.DroveOn;
                 Me.Gawk = Dice < Many ? EGawk::Likes : EGawk::No;
                 T.DroveOn = Dice < Many ? 0 : T.DroveOn + 1;
             }

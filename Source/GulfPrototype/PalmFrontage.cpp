@@ -38,6 +38,12 @@
 #include "PixelFormat.h"
 #include "TextureResource.h"
 #include <atomic>
+#if __has_include("PalmWallBusy.h")
+#include "PalmWallBusy.h"
+#define PALM_TELLS_WALLS 1
+#else
+#define PALM_TELLS_WALLS 0
+#endif
 
 namespace
 {
@@ -184,7 +190,7 @@ struct UPalmFrontage::FStock
     FPalmLetters Letters;
     TArray<TArray<FColor>> Colour, Bumps, Shine, Boards, Rooms, Soil;     // whole and in smaller copies
     TArray<TArray<FColor>> Cubes[PalmFrontArt::Rooms];              // the rooms for the glass of the map
-    struct FPart { FTransform At; FPalmCast Far, Near, Cards, Dirt, Flaps; TArray<FBox> Bodies; };
+    struct FPart { FTransform At; FPalmCast Far, Near, Cards, Dirt, Flaps; TArray<FBox> Bodies, Screwed; };
     TArray<FPart> Parts;                                            // by house
     struct FGlass { FTransform At; PalmFrontShapes::FPane Is; };
     TArray<FGlass> Glass;
@@ -218,6 +224,9 @@ void UPalmFrontage::Deinitialize()
 
 void UPalmFrontage::Clear()
 {
+#if PALM_TELLS_WALLS
+    FPalmWallBusy::Forget(GetWorld());
+#endif
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
     Kept.Reset();
@@ -642,6 +651,7 @@ void UPalmFrontage::Shape()
                 FrontJoin(Dirt, Made.Dirt, To);
                 FrontJoin(Flaps, Made.Flaps, To);
                 for (const FBox& Each : Made.Bodies) Part.Bodies.Add(Each.TransformBy(To));
+                for (const FBox& Each : Made.Screwed) Part.Screwed.Add(Each.TransformBy(To));
             }
             Part.Far = FPalmCast::Of(Far);
             Part.Near = FPalmCast::Of(Near);
@@ -801,6 +811,9 @@ void UPalmFrontage::Build(int32 I)
     // It darkens the wall before anything that shines or runs down there is laid over it.
     if (Soil)
         if (UStaticMeshComponent* const Dirt = Put(Part.Dirt.Mesh(this, {Soil.Get()}), Part.At, 6500.f, false, false)) { Dirt->SetTranslucentSortPriority(-4); Soiled.Add(Dirt); }
+#if PALM_TELLS_WALLS
+    for (const FBox& Each : Part.Screwed) FPalmWallBusy::Add(GetWorld(), Each.TransformBy(Part.At));
+#endif
     PalmCity::Did(TEXT("front"));
 }
 

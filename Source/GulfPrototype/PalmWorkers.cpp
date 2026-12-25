@@ -12,7 +12,8 @@
 //
 // The engine asks for them at 30 on a Mac, one step below what every ordinary program gets (31). So whatever else was busy, a browser or a download, came
 // first, and the picture waited for its workers. Measured on an M4 Pro with a small program that hands out the same work sixty times a second, while others
-// computed at 31: 5.4 ms a frame when nobody did; with four of them 6.5, the longest 17; with ten of them 13, the longest 41. At 37 it was 5.4 in all three.
+// computed at 31: 5.1 ms a frame when none did; with four of them 6.5, the longest 10; with ten of them 14, the longest 61. At 37 it was 5.5 at most on
+// average, and none took more than 7. Keeping the system from lowering whoever works hard (SCHED_RR) added nothing.
 // The threads of the game, of the picture and of the graphics card ask for 45 and more, they are not in it. palm.Workers.Keen 0 is as before.
 // A run in fixed steps is a film being made: nobody waits for its frames, and it leaves the machine to the others.
 

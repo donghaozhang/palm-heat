@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Tasks/Task.h"
 
 class ACharacter;
 class UMaterialInstanceDynamic;
@@ -8,8 +9,8 @@ class UObject;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-// The things people hold: a cup, an ice cream, a newspaper, a camera, a tray, a guitar, an umbrella, a telephone; and the open case of the guitar on the ground before a musician. Most are put together
-// from a few of the engine's plain shapes; the cups (a mug, one to take away, a glass), the guitar and the umbrella are models made here.
+// The things people hold: a cup, an ice cream, a newspaper or a map, a camera, a tray, a guitar, an umbrella, a telephone; and the open case of the guitar on the ground before a musician. Most are put together
+// from a few of the engine's plain shapes; the cups (a mug, one to take away, a glass), the guitar, the papers and the umbrella are models made here.
 enum class EPalmProp : uint8 { None, Cup, IceCream, Paper, Camera, Tray, Guitar, Umbrella, Case, Phone, Count };
 
 // The shapes and the paints, once for all. Whoever has the shop keeps what Open put into Kept alive.
@@ -19,8 +20,16 @@ struct FPalmPropShop
     TArray<UMaterialInstanceDynamic*> Paints;
     TArray<UStaticMesh*> Models;            // the mug, the cup to take away, the glass, the guitar, an umbrella's stick and its cloth, of one colour or two; empty without the paint for them
     TArray<UMaterialInstanceDynamic*> Glazes;
+    TArray<UStaticMesh*> Pages;             // of the newspaper, then of the map: the half on his left, the half on his right; empty until what is printed on them is drawn
     bool Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept);
+    /** Every tick after that until it returns true: the print is drawn in the background. */
+    bool Finish(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept);
     bool IsOpen() const { return Shapes.Num() > 0; }
+
+private:
+    TSharedPtr<TArray<TArray<FColor>>, ESPMode::ThreadSafe> Drawn;
+    UE::Tasks::FTask Drawing;
+    UMaterialInstanceDynamic* Print = nullptr;
 };
 
 // What one of them holds. The parts are made once and used again for the next thing.
@@ -58,6 +67,6 @@ private:
     EPalmProp Prop = EPalmProp::None;
     FVector Grip = FVector::ZeroVector, GripUp = FVector::UpVector;     // in the space of the right hand: the middle of what it holds, and the way to the thumb
     int32 InUse = 0;
-    bool bShown = false, bModel = false, bGrip = false, bFitted = false, bCanopy = false;       // the last two: palm.Life.Grip and palm.Life.Canopy when it was given to him
+    bool bShown = false, bModel = false, bGrip = false, bFitted = false, bCanopy = false, bPrinted = false;       // the last three: palm.Life.Grip, palm.Life.Canopy and palm.Life.Print when it was given to him
     void FindGrip(const ACharacter& Body);
 };

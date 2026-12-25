@@ -272,7 +272,7 @@ bool UPalmShopFronts::Dye()
 {
     if (Kept.Num() == 0)
     {
-        UTexture2D* const Picture = Stock->Picture.Num() ? FPalmPaper::Texture(FIntPoint(PalmShopArt::Side, PalmShopArt::Side), Stock->Picture) : nullptr;
+        UTexture2D* const Picture = Stock->Picture.Num() ? FPalmPaper::Texture(FIntPoint(PalmShopArt::Side, PalmShopArt::Side), Stock->Picture, true) : nullptr;
         if (!Picture) { bFailed = true; return true; }
         Kept.Add(Picture);
         Stock->Picture.Empty();

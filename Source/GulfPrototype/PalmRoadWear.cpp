@@ -196,7 +196,7 @@ void UPalmRoadWear::Collect()
         Decal->SetupAttachment(Holder->GetRootComponent());
         Decal->DecalSize = FVector(10., 100., 100.);
         Decal->SetFadeScreenSize(0.f);
-        Decal->SetSortOrder(-2);        // under the map's own stains and lines, and under the water
+        Decal->SetSortOrder(-12);       // under the map's own puddles, which have -10, and under the water of the rain
         Decal->SetDecalMaterial(Base);
         Decal->SetVisibility(false);
         Decal->RegisterComponent();

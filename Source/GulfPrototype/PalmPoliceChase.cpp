@@ -2,6 +2,7 @@
 // Here are the cars for it, the streets they know, the places from which they come without anybody seeing it, and what one hears of it over the radio.
 #include "PalmPoliceNear.h"
 #include "GulfCharacter.h"
+#include "PalmBelief.h"
 #include "PalmChase.h"
 #include "PalmCityState.h"
 #include "PalmClips.h"
@@ -645,14 +646,25 @@ void FPalmPoliceNear::FChase::Step(UWorld& World)
         FPalmChase::FHim& Him = Plan.Him;
         const bool bDrove = Him.bDrives, bWasLost = Him.bLost;
         FVector Where;
-        const bool bKnown = Knows(*Pawn, Where);
-        const FVector Fwd = Pawn->GetActorForwardVector().GetSafeNormal2D();
+        bool bKnown = Knows(*Pawn, Where);
+        FVector Fwd = Pawn->GetActorForwardVector().GetSafeNormal2D();
         bDrives = His && His->Driver && His->IsRoadVehicle();
+        Him.Goes = bDrives && bKnown ? FVector2D(His->Road.Velocity) : FVector2D::ZeroVector;
+        Him.Turns = bDrives && bKnown ? His->Road.YawRate : 0.;
+        if (FPalmBelief::On())
+        {
+            // As they saw it last. He drives until somebody has seen him get out, and who does what changes only when all of them look for him, or it would at every corner.
+            const FPalmBelief& B = FPalmBelief::Of(World);
+            bKnown = !Hero->IsSearching();
+            bDrives = B.bDrives;
+            Where = B.At;
+            Fwd = B.Way;
+            Him.Goes = FVector2D(B.Goes);
+            Him.Turns = B.Turns;
+        }
         Him.At = FVector2D(Where);
         Him.Way = Fwd.IsNearlyZero() ? FVector2D(1., 0.) : FVector2D(Fwd);
-        Him.Goes = bDrives && bKnown ? FVector2D(His->Road.Velocity) : FVector2D::ZeroVector;
-        Him.Half = bDrives ? FVector2D(His->Hull->GetUnscaledBoxExtent()) : FVector2D(45., 45.);
-        Him.Turns = bDrives && bKnown ? His->Road.YawRate : 0.;
+        Him.Half = !bDrives ? FVector2D(45., 45.) : His && His->Hull ? FVector2D(His->Hull->GetUnscaledBoxExtent()) : FVector2D(238., 92.);
         Him.Level = Level;
         Him.bDrives = bDrives;
         Him.bLost = !bKnown;

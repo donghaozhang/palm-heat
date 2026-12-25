@@ -31,6 +31,7 @@ struct FPalmRideStand
  *   palm.Ride.Thuds 0    a kerb and the landing after a jump make no sound, as before
  *   palm.Ride.Idle 0     a car that waits with its engine running stands like a picture, as before
  *   palm.Ride.Rebound 0  the nose comes to rest after a stop as soon as it does on the road, as before
+ *   palm.Ride.Weight 0   who gets in or out weighs nothing, as before
  *   palm.Ride.Broad 0    a tyre is as thin as a knife to the road: running along a kerb it falls off it at every other frame, as before
  */
 struct FPalmRide
@@ -78,6 +79,7 @@ struct FPalmRide
 
 private:
     static FPalmRideState& Of(APalmVehicle& Car);
+    static float Sits(const APalmVehicle& Car);
     static void Rub(const APalmVehicle& Car, FPalmRideState& State, float Dt);
     static void Tell(const APalmVehicle& Car, FPalmRideState& State, float Dt, float Along, float Across);
 };

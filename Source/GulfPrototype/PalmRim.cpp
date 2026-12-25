@@ -23,7 +23,7 @@ TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his ca
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
-constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain[2] = { 1.3f, 1.2f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint. They reach no further than they must, or whoever walks behind him lights up
+constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain[2] = { 2.6f, 2.2f }, RimDull[2] = { .45f, .5f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint. They reach no further than they must, or whoever walks behind him lights up
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
 
@@ -134,6 +134,7 @@ void UPalmRim::Shape(bool bForCar)
         Light->SetSourceRadius(RimSize[bForCar]);
         Light->SetSoftSourceRadius(RimSoft[bForCar]);
         Light->SetSourceLength(RimLong[bForCar]);
+        Light->SetDiffuseScale(RimDull[bForCar]);       // more shine than light: black trousers and dark paint get their edge, and a white shirt does not burn
     }
 }
 

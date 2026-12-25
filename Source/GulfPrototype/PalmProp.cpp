@@ -312,12 +312,12 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
     {
         bShown = bShow;
         for (int32 I = 0; I < InUse; ++I) if (UStaticMeshComponent* const Part = Parts[I].Get()) Part->SetVisibility(bShow);
-        Away = bKeeps && CanPutBy(Prop) ? 1.f : 0.f;       // he has it with him, and takes it up
+        Away = bKeeps && (CanPutBy(Prop) || Prop == EPalmProp::Umbrella) ? 1.f : 0.f;       // he has it with him, and takes it up; the umbrella opens
         RaisedAt = -1.e6;
     }
     if (!bShow) return;
     const float Was = Away, Step = Body.GetWorld()->GetDeltaSeconds() / .42f;
-    Away = bKeeps && CanPutBy(Prop) ? FMath::Clamp(Away + (bPutBy ? Step : -Step), 0.f, 1.f) : 0.f;
+    Away = bKeeps ? FMath::Clamp(Away + (bPutBy ? Step : -Step), 0.f, 1.f) : 0.f;
 
     static const FName HandL(TEXT("hand_l")), HandR(TEXT("hand_r")), ForeL(TEXT("lowerarm_l")), ForeR(TEXT("lowerarm_r")), Waist(TEXT("spine_03"));
     const USkeletalMeshComponent* const Mesh = Body.GetMesh();
@@ -360,7 +360,7 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
         Goal.SetLocation(Palm(HandR, ForeR) + FVector(0., 0., Prop == EPalmProp::Tray ? 4. : 1.));
         break;
     }
-    if (Away > 0.f)
+    if (Away > 0.f && CanPutBy(Prop))
     {
         const FRotator Way(0., Yaw, 0.);
         FTransform By;
@@ -374,7 +374,7 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
         const FTransform Uses = Goal;
         Goal.Blend(Uses, By, FMath::SmoothStep(0.f, 1.f, Away));
     }
-    if (Now < RaisedAt + .45 && Falls.Num())
+    if (Now < RaisedAt + .45 && Falls.Num() && FVector::DistSquared(Falls[0].To.GetLocation(), Goal.GetLocation()) < FMath::Square(260.))       // else nobody looks, and it is simply his again
     {
         const FTransform There = Goal;
         Goal.Blend(Falls[0].To, There, float(FMath::SmoothStep(0., 1., (Now - RaisedAt) / .45)));
@@ -383,10 +383,11 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
     Place(Goal);
 }
 
-// All its parts, to where the thing is. The newspaper closes like a book: each half turns about the fold.
+// All its parts, to where the thing is. The newspaper closes like a book: each half turns about the fold. The cloth of the umbrella is a thin roll before it opens.
 void FPalmHeld::Place(const FTransform& Goal)
 {
     At = Goal;
+    const double Closed = FMath::SmoothStep(0.f, 1.f, Away);
     const FVector Back(2.8, 0., 0.);
     int32 I = 0;
     for (const FPart& Its : AllParts)
@@ -399,9 +400,15 @@ void FPalmHeld::Place(const FTransform& Goal)
             FRotator Turn(Its.Turn);
             if (Away > 0.f && Prop == EPalmProp::Paper)
             {
-                const double Closes = 75. * FMath::SmoothStep(0.f, 1.f, Away) * (Its.At.Y < 0.f ? -1. : 1.);
+                const double Closes = 75. * Closed * (Its.At.Y < 0.f ? -1. : 1.);
                 Off = Back + (Off - Back).RotateAngleAxis(Closes, FVector::UpVector);
                 Turn.Yaw += Closes;
+            }
+            if (Prop == EPalmProp::Umbrella && Its.Shape == Cone && (Away > 0.f || bRolled))
+            {
+                Off.Z -= 14. * Closed;
+                Part->SetWorldScale3D(FVector(Its.Size) * .01 * FVector(1. - .9 * Closed, 1. - .9 * Closed, 1. + 1.3 * Closed));
+                bRolled = Away > 0.f;
             }
             Part->SetWorldLocationAndRotationNoPhysics(Goal.TransformPositionNoScale(Off), (Goal.GetRotation() * FQuat(Turn)).Rotator());
         }

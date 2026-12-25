@@ -795,6 +795,27 @@ UStaticMeshComponent* UPalmWalls::Put(UStaticMesh* Mesh, const FTransform& At, f
     return Part;
 }
 
+void UPalmWalls::Taste()
+{
+    const APlayerController* const PC = Black.bNow ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!PC || !PC->PlayerCameraManager)
+    {
+        if (Crumb.IsValid()) Crumb->DestroyComponent();
+        Crumb.Reset();
+        return;
+    }
+    const FRotator Way = PC->PlayerCameraManager->GetCameraRotation();
+    const FTransform At(FRotator(0., Way.Yaw + 180., 0.), PC->PlayerCameraManager->GetCameraLocation() + Way.Vector() * 120.);
+    if (Crumb.IsValid()) { Crumb->SetRelativeTransform(At); return; }
+    FPalmModel Model;
+    for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)})
+    {
+        const double R = Slot * 3.;
+        Model.Quad(FVector(R, 1., 0.), FVector(R + 1., 1., 0.), FVector(R + 1., 0., 0.), FVector(R, 0., 0.), FVector2f(.05f, .05f), FVector2f(.06f, .06f), Slot);
+    }
+    Crumb = Put(FPalmCast::Of(Model).Mesh(Holder, {Paints[0].Get(), Paints[1].Get()}), At, 100000.f);
+}
+
 void UPalmWalls::Hang(FWall& Wall)
 {
     const double From = FPlatformTime::Seconds();
@@ -940,6 +961,7 @@ void UPalmWalls::Tick(float DeltaSeconds)
     }
 
     if (Time > SoakAt) { SoakAt = Time + .3; Soak(); }
+    if (Black.bNow || Crumb.IsValid()) Taste();
     // The houses when the map has come in; the garden walls stand up when the picture opens.
     if (!bHouses && Black.bGround && bMay) { FindHouses(); return; }
     if (OpenAt <= 0. && !Black.bNow) OpenAt = Time;

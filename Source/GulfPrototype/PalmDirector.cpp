@@ -1189,19 +1189,22 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
             if (bStays && bHid && !Why && AwayFor < 1. && !bCovered && !IsWhy(Over, TEXT("time")) && !IsWhy(Over, TEXT("gone"))) return;
             if (bStays && !bHid && !Over && Rig.Age() > 1.4) Over = TEXT("go");
             const ACharacter* const Person = bBeats && Him.bChased && !Him.bCar && Now == EScene::Chased && !IsWhy(Why, TEXT("hides")) && (!bHid || AwayFor >= 1. || bCovered) ? Cast<ACharacter>(Him.Who.Get()) : nullptr;
-            if (Person && Person->bIsCrouched && StillFor > .05 && (Why || Over || Rig.Age() > 1.4) && PalmCity::QuietFor(this) > 1.)
+            if (Person && Person->bIsCrouched && Him.Going.Size2D() < 200. && (Why || Over || Rig.Age() > 1.4) && PalmCity::QuietFor(this) > 1.)
             {
-                if (StillFor < .45 || (FMath::Abs(Him.Turning) > 25. && StillFor < 1.2))        // he is not down yet, or still looks about for where they are
+                if (StillFor > .3 && (FMath::Abs(Him.Turning) < 25. || StillFor > 1.2))
+                {
+                    Him.bHides = bHid = true;
+                    AwayFor = 0.;
+                    Why = TEXT("hides");
+                    Failed = 0;
+                    return AskNext(PC, Why, .05, Now);
+                }
+                if (!Spoilt(Over) && !Spoilt(Why) && (StillFor > .05 || Rig.Age() < 4.5))        // he goes down, and turns round to where they will come from: no other picture for that second
                 {
                     Why = nullptr;
                     Plan = FPlan();
                     return;
                 }
-                Him.bHides = bHid = true;
-                AwayFor = 0.;
-                Why = TEXT("hides");
-                Failed = 0;
-                return AskNext(PC, Why, .05, Now);
             }
             // He has got by after all, or backs away from it: that camera looks at the place, and not after him.
             if (!Over && Rig.Shot().Kind == EKind::Path && Rig.Age() > .7 && Him.Going.Size2D() > 300. && FVector::DistSquared2D(Him.At, Him.Meets) > FMath::Square(Him.Half.X + 500.)) Over = TEXT("passed");

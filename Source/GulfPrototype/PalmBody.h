@@ -1,20 +1,25 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmPose.h"
 
 class ACharacter;
+class AGulfCharacter;
 class USkeletalMeshComponent;
 struct FBoneContainer;
-struct FPalmPoseAsk;
-struct FPoseContext;
 
 // What a body does without being asked, over whatever clip runs. Who stands breathes, and pants when he has just run; every few seconds his weight goes over to the other leg and the free hip
 // drops; his fingers hang loose and move. Who walks turns his shoulders against his legs, keeps his head still over them, and his forearms trail behind the swing. Before a jump the knees bend, and they
 // take the blow when he comes down. And no hand hangs inside a thigh. The shoes stay where the clip and the ground want them. Only for the player and who is near the lens.
 //   palm.Body 0     the clips alone, as before
+// The player who stands for a while with nothing to do does not let both arms hang for ever either: hands on the hips, arms crossed, one hand on the hip, until he moves. The people of the street
+// have UPalmLife for that.
+//   palm.Body.Ease 0     he does
 struct FPalmBody
 {
     void TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, const FPalmPoseAsk& Pose, bool bAims, bool bArmed, float Dt);      // game thread. bArmed: he plays a clip with a gun in both hands
+    /** What he does with his hands: as he is told, or his own way of standing. Hero: nobody, for all but him. bLoops: the clip goes on for ever, so he neither waves nor strikes. Game thread, before the pose is taken. */
+    FPalmPoseAsk& Eases(const AGulfCharacter* Hero, FPalmPoseAsk& Asked, bool bLoops, float Dt);
     void Evaluate(FPoseContext& Output);                                                                                               // the thread of the pose
 
     /** By how much it moved the ankles against the hip. */
@@ -31,6 +36,10 @@ private:
     bool bOn = false, bGround = false, bStands = false, bHolds = false, bPosed = false, bSits = false, bBends = false, bPlayer = false, bNear = false, bClose = false, bFell = false, bAimed = false;
     float Speed = 0.f, Fall = 0.f, Step = 0.f, LookIn = 0.f, Blow = 0.f;
     float Puff = 0.f;                               // 0 rested, 1 out of breath
+    FPalmPoseAsk Ease;                              // how he stands
+    FVector EaseAt = FVector::ZeroVector;           // and where
+    float Still = 0.f;                              // for so many seconds
+    int32 EaseWay = 0;
 
     // What goes on from frame to frame.
     float Whole = 0.f;                              // how much of it all there is

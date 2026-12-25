@@ -27,6 +27,8 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmTyres, STATGROUP_Tickables); }
 
+    /** palm.Tyre. */
+    static bool IsOn();
     /** The new water flies: whoever drew it before leaves most of it out. */
     static bool Throws();
 

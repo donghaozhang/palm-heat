@@ -22,26 +22,28 @@ FPalmRideTune FPalmRideTune::Of(EBuild Build, float MassKg, float Height, float 
 
     // The higher the weight sits over a narrow track or a short base, the further it leans and nods. A heavy car swings slower.
     const float Weight = Height * .36f, Pace = FMath::Pow(1450.f / FMath::Max(400.f, MassKg), .22f);
-    T.Lean = 7.2f * Weight / T.HalfTrack;
-    T.Dive = 7.25f * Weight / T.HalfBase;
-    T.BounceHz = 1.45f * Pace; T.NodHz = 1.5f * Pace; T.LeanHz = 1.6f * Pace;
-    T.Travel = FMath::Clamp(TyreRadius * .28f, 7.f, 13.f);
+    // All of it is about a third more than one would measure: from behind the car, at the size it has on the screen, the true few degrees are not seen.
+    T.Lean = 7.8f * Weight / T.HalfTrack;
+    T.Dive = 9.f * Weight / T.HalfBase;
+    T.BounceHz = 1.4f * Pace; T.NodHz = 1.45f * Pace; T.LeanHz = 1.6f * Pace;
+    T.Travel = FMath::Clamp(TyreRadius * .36f, 9.f, 16.f);
     if (Build == EBuild::Sports)
     {
         T.BounceHz *= 1.4f; T.NodHz *= 1.4f; T.LeanHz *= 1.4f;
-        T.Damping = .42f; T.Dive *= .7f; T.Lean *= .64f; T.Travel *= .72f;
+        T.Damping = .35f; T.Dive *= .8f; T.Lean *= .7f; T.Travel *= .85f;
     }
     else if (Build == EBuild::Police)
     {
         T.BounceHz *= 1.15f; T.NodHz *= 1.15f; T.LeanHz *= 1.15f;
-        T.Damping = .36f; T.Dive *= .92f; T.Lean *= .86f;
+        T.Damping = .31f; T.Dive *= .92f; T.Lean *= .86f;
     }
     else if (Build == EBuild::Plain && MassKg > 2000.f)         // pickups and the like: made to carry, and soft without a load
     {
-        T.Damping = .27f; T.Dive *= 1.12f; T.Lean *= 1.12f;
+        T.Damping = .23f; T.Dive *= 1.12f; T.Lean *= 1.12f;
     }
-    T.Lean = FMath::Clamp(T.Lean, 2.f, 7.4f);
-    T.Dive = FMath::Clamp(T.Dive, 1.4f, 3.9f);
+    else if (Build == EBuild::Heavy) T.Dive *= .8f;             // its bumper hangs far ahead of the axle
+    T.Lean = FMath::Clamp(T.Lean, 2.f, 7.8f);
+    T.Dive = FMath::Clamp(T.Dive, 1.4f, 4.4f);
     T.Squat = 1.45f * T.Dive;
     return T;
 }
@@ -139,10 +141,9 @@ void FPalmRideWheel::See(const FVector2D& Place, float Z)
     At[Last] = Place; Height[Last] = Z;
 }
 
-float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under)
+float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under, float Steep)
 {
     Lift = Under;
-    float Leans = 0.f;
     for (int32 I = 0; I < Num; ++I)
     {
         const float Step = Height[I] - Under;
@@ -150,11 +151,18 @@ float FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float
         const FVector2D To = At[I] - Hub;
         const float Off = float(To | Forward), Beside = float(To ^ Forward);
         if (FMath::Abs(Off) >= Radius || FMath::Abs(Beside) > .3f * Radius) continue;           // a tyre is about that broad: shoved off a kerb sideways it comes down
-        Leans = FMath::Max(Leans, Step);
         Lift = FMath::Max(Lift, Height[I] + FMath::Sqrt(Radius * Radius - Off * Off) - Radius);
     }
-    // At speed it may be over an edge before it has seen it.
-    const float Jumped = bKnown ? FMath::Abs(Under - Was) : 0.f, Met = Edge >= 1.f ? 0.f : FMath::Max(Leans, Jumped > 7.f ? Jumped : 0.f);
-    Edge = Leans; Was = Under; bKnown = true;
-    return Met;
+
+    // Some kerbs are a step and some, as the ray sees them, a steep little ramp half a metre long. The drive up to a house is a slope: the level goes along with it, and nothing knocks.
+    if (!bKnown) { Level = Under; Was = Hub; Slope = 0.f; bKnown = true; }
+    const bool bFace = Steep > .31f;
+    const float Goes = (bFace ? 0.f : bMet ? .3f : FMath::Min(.3f, .05f + 1.3f * FMath::Max(Steep, Slope))) * float(FMath::Sqrt(FVector2D::DistSquared(Hub, Was)));
+    Level += FMath::Clamp(Under - Level, -Goes, Goes);
+    Was = Hub; Slope = bFace ? 0.f : Steep;
+    const float Rises = FMath::Max(Lift - Under, FMath::Abs(Under - Level));
+    if (Rises < 2.f) bMet = false;
+    if (bMet || Rises < 5.f) return 0.f;
+    bMet = true;
+    return Rises;
 }

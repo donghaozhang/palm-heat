@@ -1,0 +1,213 @@
+#include "PalmGetUp.h"
+
+// Centimetres and degrees, +X his left, +Y before him. Hips; tilt and bend (to the left, forward); turn about his own length; nod (down), look (to the right);
+// left hand, right hand, palms on the ground; left ankle, right ankle, their tilt forward (toes down) and sideways; where the capsule is.
+struct FPalmStation
+{
+    float T, Hard, Hip[3], Tip[2], Bend[2], Spin, Nod, Look, HandL[3], HandR[3], Flat[2], FootL[3], FootR[3], ToeL[2], ToeR[2], Root[2];
+};
+
+namespace
+{
+const FPalmStation TumbleBack[] = {
+    {0.f, 0, {0, -2, 92}, {0, 0}, {0, 0}, 0, 0, 0, {27, 17, 92}, {-26, 0, 92}, {0, 0}, {20, 11, 8.5f}, {-10, -20, 8.1f}, {0, 0}, {0, 0}, {0, 0}},
+    {.18f, 0, {0, -20, 85}, {0, -14}, {0, 6}, 0, 8, 0, {44, 22, 128}, {-46, 14, 124}, {0, 0}, {20, 11, 9}, {-11, -16, 9}, {0, -14}, {0, -8}, {0, -14}},
+    {.36f, 0, {0, -42, 52}, {0, -26}, {0, 22}, 0, 16, 0, {40, -58, 46}, {-42, -62, 42}, {.6f, .6f}, {19, 13, 9}, {-13, -2, 9}, {0, -10}, {0, -6}, {0, -34}},
+    {.48f, 1, {0, -55, 16}, {0, -42}, {0, 26}, 0, 24, 0, {36, -86, 5}, {-38, -90, 5}, {1, 1}, {19, 14, 11}, {-14, 4, 11}, {0, -12}, {0, -10}, {0, -46}},
+    {.63f, 1, {0, -61, 14}, {0, -72}, {0, 20}, 0, 34, 0, {47, -98, 4}, {-49, -102, 4}, {1, 1}, {20, 8, 36}, {-16, 2, 32}, {0, 10}, {0, 14}, {0, -54}},
+    {.78f, 0, {0, -63, 14}, {0, -84}, {0, 8}, 0, 18, 0, {53, -92, 4}, {-55, -96, 4}, {1, 1}, {20, 10, 22}, {-16, 8, 17}, {0, -4}, {0, -30}, {0, -58}},
+    {1.f, 0, {0, -63, 12}, {0, -88}, {0, 2}, 0, 2, 8, {50, -80, 4}, {-52, -84, 4}, {1, 1}, {19, 2, 9}, {-15, 19, 7}, {0, 0}, {-6, -68}, {0, -60}}};
+const FPalmStation RiseBack[] = {
+    {.34f, 0, {0, -62, 13}, {0, -56}, {0, 30}, 0, 26, 0, {30, -28, 48}, {-38, -94, 4}, {0, 1}, {19, -2, 9}, {-15, 6, 9}, {0, 0}, {0, -4}, {0, -56}},
+    {.68f, 0, {-2, -50, 18}, {-6, -14}, {0, 36}, 0, 8, 0, {26, -4, 47}, {-40, -80, 4}, {0, 1}, {19, -2, 9}, {-14, -4, 9}, {0, 0}, {0, 0}, {0, -40}},
+    {.98f, 0, {-3, -31, 37}, {-8, 22}, {0, 30}, 0, -14, 0, {26, 6, 50}, {-38, -48, 8}, {0, .7f}, {19, 4, 9}, {-13, -14, 9}, {0, 0}, {0, 14}, {0, -24}},
+    {1.28f, 0, {0, -13, 63}, {0, 34}, {0, 20}, 0, -20, 0, {27, 14, 58}, {-27, 8, 58}, {0, 0}, {20, 10, 8.5f}, {-11, -19, 9}, {0, 0}, {0, 10}, {0, -8}},
+    {1.56f, 0, {0, -4, 85}, {0, 12}, {0, 10}, 0, -6, 0, {29, 16, 86}, {-29, 4, 85}, {0, 0}, {20, 11, 8.5f}, {-10, -20, 8.1f}, {0, 0}, {0, 0}, {0, 0}},
+    {1.84f, 0, {0, -2, 93}, {0, 0}, {0, 0}, 0, 0, 0, {27, 17, 91}, {-26, 0, 91}, {0, 0}, {20, 11, 8.5f}, {-10, -20, 8.1f}, {0, 0}, {0, 0}, {0, 0}}};
+const FPalmStation TumbleFace[] = {
+    {0.f, 0, {0, -2, 92}, {0, 0}, {0, 0}, 0, 0, 0, {27, 17, 92}, {-26, 0, 92}, {0, 0}, {20, 11, 8.5f}, {-10, -20, 8.1f}, {0, 0}, {0, 0}, {0, 0}},
+    {.17f, 0, {0, 16, 86}, {0, 18}, {0, 8}, 0, -6, 0, {36, 60, 114}, {-38, 50, 106}, {0, 0}, {20, 11, 9}, {-11, -18, 12}, {0, 8}, {0, 32}, {0, 12}},
+    {.34f, 0, {0, 33, 63}, {0, 40}, {0, 10}, 0, -18, 0, {28, 90, 60}, {-30, 88, 56}, {.7f, .7f}, {18, 8, 13}, {-13, -14, 14}, {0, 38}, {0, 50}, {0, 26}},
+    {.46f, 1, {0, 39, 47}, {0, 56}, {0, 8}, 0, -30, 0, {27, 101, 5}, {-29, 99, 5}, {1, 1}, {17, 10, 11}, {-14, 0, 11}, {0, 72}, {0, 74}, {0, 34}},
+    {.61f, 1, {0, 52, 24}, {0, 77}, {0, -6}, 0, -36, 0, {30, 101, 4}, {-32, 99, 4}, {1, 1}, {16, -18, 12}, {-14, -24, 12}, {0, 76}, {0, 78}, {0, 46}},
+    {.72f, 1, {0, 56, 14}, {0, 86}, {0, -4}, 0, -28, 0, {35, 98, 4}, {-37, 96, 4}, {1, 1}, {16, -25, 10}, {-14, -27, 10}, {0, 80}, {0, 80}, {0, 52}},
+    {.84f, 0, {0, 57, 16}, {0, 83}, {0, -9}, 0, -22, 10, {36, 98, 4}, {-38, 96, 4}, {1, 1}, {16, -26, 10}, {-14, -27, 10}, {0, 80}, {0, 80}, {0, 54}},
+    {1.f, 0, {0, 57, 13}, {0, 87}, {0, -3}, 0, -10, 34, {41, 104, 4}, {-43, 90, 4}, {1, 1}, {17, -27, 9}, {-15, -27, 9}, {0, 82}, {0, 82}, {0, 56}}};
+const FPalmStation RiseFace[] = {
+    {.30f, 0, {0, 54, 17}, {0, 70}, {0, -12}, 0, -24, 0, {30, 94, 4}, {-32, 92, 4}, {1, 1}, {16, -22, 10}, {-14, -23, 10}, {0, 78}, {0, 78}, {0, 54}},
+    {.62f, 0, {0, 34, 45}, {0, 66}, {0, 4}, 0, -20, 0, {28, 90, 4}, {-30, 88, 4}, {1, 1}, {15, 6, 10}, {-13, -2, 10}, {0, 72}, {0, 76}, {0, 46}},
+    {.96f, 0, {0, 34, 51}, {0, 44}, {0, 14}, 0, -14, 0, {26, 74, 52}, {-28, 84, 5}, {0, .9f}, {18, 58, 9}, {-13, 2, 10}, {0, 0}, {0, 70}, {0, 42}},
+    {1.26f, 0, {0, 42, 69}, {0, 32}, {0, 16}, 0, -14, 0, {27, 66, 62}, {-26, 66, 60}, {0, 0}, {20, 57, 8.5f}, {-12, 14, 11}, {0, 0}, {0, 36}, {0, 44}},
+    {1.56f, 0, {0, 43, 86}, {0, 11}, {0, 9}, 0, -5, 0, {29, 62, 87}, {-29, 50, 86}, {0, 0}, {20, 56, 8.5f}, {-10, 25, 8.5f}, {0, 0}, {0, 4}, {0, 45}},
+    {1.84f, 0, {0, 43, 93}, {0, 0}, {0, 0}, 0, 0, 0, {27, 62, 91}, {-26, 45, 91}, {0, 0}, {20, 56, 8.5f}, {-10, 25, 8.1f}, {0, 0}, {0, 0}, {0, 45}}};
+// To the right; to the left it is the mirror of this.
+const FPalmStation TumbleSide[] = {
+    {0.f, 0, {0, -2, 92}, {0, 0}, {0, 0}, 0, 0, 0, {27, 17, 92}, {-26, 0, 92}, {0, 0}, {20, 11, 8.5f}, {-10, -20, 8.1f}, {0, 0}, {0, 0}, {0, 0}},
+    {.18f, 0, {-17, 0, 86}, {-14, 0}, {-4, 4}, 0, 0, 0, {42, 14, 140}, {-62, 16, 100}, {0, 0}, {20, 11, 9}, {-13, -17, 9}, {-8, 0}, {0, 0}, {-12, 0}},
+    {.36f, 0, {-36, 4, 54}, {-32, 10}, {4, 8}, 0, 2, 0, {14, 34, 108}, {-76, 18, 40}, {0, .7f}, {17, 10, 9}, {-15, -10, 9}, {-20, 0}, {-12, 0}, {-28, 2}},
+    {.48f, 1, {-48, 4, 20}, {-52, 12}, {14, 8}, 0, 0, 0, {-14, 46, 72}, {-90, 20, 5}, {0, 1}, {12, 8, 12}, {-9, -4, 9}, {-34, 0}, {-34, 0}, {-40, 3}},
+    {.64f, 1, {-52, 4, 17}, {-78, 10}, {12, 4}, 0, 0, 0, {-74, 46, 14}, {-102, 32, 4}, {.7f, 1}, {22, 8, 24}, {17, 0, 10}, {-60, 0}, {-72, 0}, {-48, 4}},
+    {.78f, 0, {-53, 4, 16}, {-86, 10}, {4, 4}, 0, 6, 0, {-86, 48, 4}, {-106, 38, 4}, {1, 1}, {25, 8, 18}, {24, -4, 8}, {-68, 10}, {-80, 0}, {-50, 4}},
+    {1.f, 0, {-53, 4, 15}, {-84, 14}, {2, 6}, 0, 8, 0, {-88, 48, 4}, {-108, 40, 4}, {1, 1}, {24, 6, 15}, {26, -8, 8}, {-70, 14}, {-80, 0}, {-50, 4}}};
+const FPalmStation RiseSide[] = {
+    {.32f, 0, {-50, 2, 17}, {-50, 24}, {-4, 14}, 0, -6, 0, {-78, 48, 4}, {-94, 30, 4}, {1, 1}, {14, -8, 11}, {8, -24, 9}, {-40, 30}, {-60, 20}, {-46, 2}},
+    {.64f, 0, {-38, 0, 37}, {-24, 44}, {0, 12}, 0, -16, 0, {-46, 56, 4}, {-74, 44, 4}, {1, 1}, {-4, 24, 11}, {-26, -34, 10}, {-6, 8}, {-10, 70}, {-34, 0}},
+    {.96f, 0, {-29, 2, 55}, {-8, 38}, {0, 14}, 0, -16, 0, {-6, 34, 56}, {-58, 34, 14}, {0, .6f}, {-4, 16, 9}, {-33, -30, 10}, {0, 0}, {0, 52}, {-27, 0}},
+    {1.26f, 0, {-25, -2, 74}, {0, 26}, {0, 14}, 0, -12, 0, {2, 20, 66}, {-52, 14, 66}, {0, 0}, {-4, 11, 8.5f}, {-34, -21, 9}, {0, 0}, {0, 16}, {-24, 0}},
+    {1.54f, 0, {-24, -3, 87}, {0, 9}, {0, 8}, 0, -4, 0, {5, 17, 88}, {-53, 4, 87}, {0, 0}, {-4, 11, 8.5f}, {-34, -20, 8.1f}, {0, 0}, {0, 0}, {-24, 0}},
+    {1.8f, 0, {-24, -2, 93}, {0, 0}, {0, 0}, 0, 0, 0, {3, 17, 91}, {-50, 0, 91}, {0, 0}, {-4, 11, 8.5f}, {-34, -20, 8.1f}, {0, 0}, {0, 0}, {-24, 0}}};
+
+FQuat TumbleTip(const FVector2D& Way)
+{
+    const double Size = Way.Size();
+    return Size < 1.e-4 ? FQuat::Identity : FQuat(FVector(-Way.Y / Size, Way.X / Size, 0.), FMath::DegreesToRadians(Size));
+}
+
+FPalmTumble::FStop TumbleStop(const FPalmStation& S, bool bMirror)
+{
+    const double M = bMirror ? -1. : 1.;
+    const auto At = [M](const float* V) { return FVector(V[0] * M, V[1], V[2]); };
+    const auto Way = [M](const float* V) { return FVector2D(V[0] * M, V[1]); };
+    FPalmTumble::FStop O;
+    O.T = S.T; O.bHard = S.Hard != 0.f;
+    O.Hip = At(S.Hip); O.Tip = Way(S.Tip); O.Bend = Way(S.Bend);
+    O.Spin = float(S.Spin * M); O.Nod = S.Nod; O.Look = float(S.Look * M);
+    O.Hand[0] = At(bMirror ? S.HandR : S.HandL); O.Hand[1] = At(bMirror ? S.HandL : S.HandR);
+    O.Flat[0] = S.Flat[bMirror ? 1 : 0]; O.Flat[1] = S.Flat[bMirror ? 0 : 1];
+    O.Foot[0] = At(bMirror ? S.FootR : S.FootL); O.Foot[1] = At(bMirror ? S.FootL : S.FootR);
+    O.Toe[0] = Way(bMirror ? S.ToeR : S.ToeL); O.Toe[1] = Way(bMirror ? S.ToeL : S.ToeR);
+    O.Root = FVector(S.Root[0] * M, S.Root[1], 0.);
+    return O;
+}
+}
+
+void FPalmTumble::Add(EPalmLies Way, const FPalmStation* From, int32 Count, float Start, float Rate)
+{
+    for (int32 I = 0; I < Count; ++I)
+    {
+        FStop S = TumbleStop(From[I], Way == EPalmLies::Left);
+        S.T = Start + S.T / Rate;
+        Stops.Add(S);
+    }
+}
+
+void FPalmTumble::Rise(EPalmLies Way, float Hurry)
+{
+    Stops.Reset();
+    const auto Down = Way == EPalmLies::Back ? MakeArrayView(TumbleBack) : Way == EPalmLies::Face ? MakeArrayView(TumbleFace) : MakeArrayView(TumbleSide);
+    const auto Up = Way == EPalmLies::Back ? MakeArrayView(RiseBack) : Way == EPalmLies::Face ? MakeArrayView(RiseFace) : MakeArrayView(RiseSide);
+    FStop Lying = TumbleStop(Down.Last(), Way == EPalmLies::Left);
+    Lying.T = 0.f;
+    Stops.Add(Lying);
+    Add(Way, Up.GetData(), Up.Num(), 0.f, Hurry);
+    Landed = Rises = 0.f;
+    OnFeet = Up[Up.Num() - 3].T / Hurry;
+}
+
+void FPalmTumble::Fall(EPalmLies Way, float Lies, float Hurry)
+{
+    Stops.Reset();
+    const auto Down = Way == EPalmLies::Back ? MakeArrayView(TumbleBack) : Way == EPalmLies::Face ? MakeArrayView(TumbleFace) : MakeArrayView(TumbleSide);
+    const auto Up = Way == EPalmLies::Back ? MakeArrayView(RiseBack) : Way == EPalmLies::Face ? MakeArrayView(RiseFace) : MakeArrayView(RiseSide);
+    // Who has no time to lie does not even come to rest: the back is down, and he goes on from there.
+    const int32 Count = Lies > 0.f ? Down.Num() : Down.Num() - 1;
+    Add(Way, Down.GetData(), Count, 0.f, 1.f);
+    Landed = Down[Down.Num() - 3].T;
+    if (Lies > 0.f)
+    {
+        FStop Same = Stops.Last();
+        Same.T += Lies;
+        Stops.Add(Same);
+    }
+    Rises = Stops.Last().T;
+    Add(Way, Up.GetData(), Up.Num(), Rises, Hurry);
+    OnFeet = Rises + Up[Up.Num() - 3].T / Hurry;
+}
+
+FPalmTumble::FStop FPalmTumble::Now(float At) const
+{
+    const int32 Last = Stops.Num() - 1;
+    if (Last < 0) return FStop();
+    if (At <= Stops[0].T) return Stops[0];
+    if (At >= Stops[Last].T) return Stops[Last];
+    int32 I = 0;
+    while (I < Last - 1 && Stops[I + 1].T <= At) ++I;
+    const FStop &A = Stops[I], &B = Stops[I + 1], &Before = Stops[FMath::Max(0, I - 1)], &After = Stops[FMath::Min(Last, I + 2)];
+    const double Span = FMath::Max(B.T - A.T, 1.e-3f), U = (At - A.T) / Span;
+    const double H1 = U * U * U - 2. * U * U + U, H2 = -2. * U * U * U + 3. * U * U, H3 = U * U * U - U * U;
+    // Smooth through the soft stops. Into a hard one with all the speed the way down gives, and slow away from it.
+    const double In = A.bHard ? .35 : Before.T < A.T ? 1. : 0., Out = B.bHard ? 1.5 : After.T > B.T ? 1. : 0.;
+    const double SpanA = FMath::Max(double(B.T - Before.T), 1.e-3), SpanB = FMath::Max(double(After.T - A.T), 1.e-3);
+    const auto Mix = [&](const auto& P0, const auto& P1, const auto& P2, const auto& P3)
+    {
+        const auto M1 = A.bHard ? (P2 - P1) * In : (P2 - P0) * (Span / SpanA * In), M2 = B.bHard ? (P2 - P1) * Out : (P3 - P1) * (Span / SpanB * Out);
+        return P1 + M1 * H1 + (P2 - P1) * H2 + M2 * H3;
+    };
+    const auto Num = [&Mix](float P0, float P1, float P2, float P3) { return float(Mix(double(P0), double(P1), double(P2), double(P3))); };
+    FStop O;
+    O.T = At;
+    O.Hip = Mix(Before.Hip, A.Hip, B.Hip, After.Hip);
+    O.Root = FMath::Lerp(A.Root, B.Root, U);
+    O.Tip = Mix(Before.Tip, A.Tip, B.Tip, After.Tip);
+    O.Bend = Mix(Before.Bend, A.Bend, B.Bend, After.Bend);
+    O.Spin = Num(Before.Spin, A.Spin, B.Spin, After.Spin);
+    O.Nod = Num(Before.Nod, A.Nod, B.Nod, After.Nod);
+    O.Look = Num(Before.Look, A.Look, B.Look, After.Look);
+    for (int32 S = 0; S < 2; ++S)
+    {
+        O.Hand[S] = Mix(Before.Hand[S], A.Hand[S], B.Hand[S], After.Hand[S]);
+        O.Foot[S] = Mix(Before.Foot[S], A.Foot[S], B.Foot[S], After.Foot[S]);
+        O.Toe[S] = Mix(Before.Toe[S], A.Toe[S], B.Toe[S], After.Toe[S]);
+        O.Flat[S] = FMath::Lerp(A.Flat[S], B.Flat[S], float(U));
+        O.Hand[S].Z = FMath::Max(O.Hand[S].Z, 3.5);
+        O.Foot[S].Z = FMath::Max(O.Foot[S].Z, 6.5);
+    }
+    return O;
+}
+
+FVector FPalmTumble::Root(float At) const { return Now(At).Root; }
+
+float FPalmTumble::Pose(const FPalmLimbs& L, const FTransform& Stage, float At, TArray<FTransform>& Space) const
+{
+    if (!Stops.Num() || Space.Num() < L.Parent.Num()) return 0.f;
+    const FStop S = Now(At);
+    const FQuat Floor = Stage.GetRotation(), Body = Floor * TumbleTip(S.Tip) * FQuat(FVector::UpVector, FMath::DegreesToRadians(S.Spin)), Bare = Body.Inverse();
+    FPalmPoseChange C;
+    const auto OnBody = [&Body, &Bare](const FQuat& Q) { return Body * Q * Bare; };
+    const auto About = [](double Degrees) { return FQuat(FVector::UpVector, FMath::DegreesToRadians(Degrees)); };
+    C.Turn[FPalmLimbs::Hip] = Body;
+    C.Shift = Stage.TransformPosition(S.Hip) - Space[L.At[FPalmLimbs::Hip]].GetLocation();
+    const double Share[5] = {.24, .26, .22, .16, .12};
+    for (int32 I = 0; I < 5; ++I) C.Turn[FPalmLimbs::Spine1 + I] = OnBody(TumbleTip(S.Bend * Share[I]));
+    C.Turn[FPalmLimbs::Neck1] = OnBody(TumbleTip(FVector2D(0., S.Nod * .36)) * About(S.Look * .35));
+    C.Turn[FPalmLimbs::Neck2] = OnBody(TumbleTip(FVector2D(0., S.Nod * .30)) * About(S.Look * .3));
+    C.Turn[FPalmLimbs::Head] = OnBody(TumbleTip(FVector2D(0., S.Nod * .34)) * About(S.Look * .35));
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const double Sign = I ? -1. : 1.;
+        FPalmPoseChange::FEnd &Foot = C.Leg[I], &Hand = C.Arm[I];
+        Foot.To = Stage.TransformPosition(S.Foot[I]);
+        Foot.Spin = Floor * TumbleTip(S.Toe[I]) * Space[L.At[FPalmLimbs::FootL + I]].GetRotation();
+        Foot.Much = Foot.SpinMuch = 1.f;
+        // Out over the shoe; on his face the knees are under him.
+        Foot.Pole = Body.RotateVector(FVector(Sign * .22, 1., 0.));
+        Hand.To = Stage.TransformPosition(S.Hand[I]);
+        Hand.Pole = Body.RotateVector(FVector(Sign * .8, -.62, -.12));
+        Hand.Much = 1.f;
+        Hand.SpinMuch = S.Flat[I];
+        // The fingers away from him, the palm down.
+        const FVector Along = Floor.RotateVector((S.Hand[I] - S.Hip).GetSafeNormal2D() * .55 + FVector(Sign * .35, .65, 0.)).GetSafeNormal(), Down = -FVector::UpVector;
+        const FMatrix Wants = FRotationMatrix::MakeFromXZ(Along, Down), Has = FRotationMatrix::MakeFromXZ(L.Fingers[I], L.Palm[I]);
+        Hand.Spin = Wants.ToQuat() * Has.ToQuat().Inverse();
+    }
+    C.Apply(L, Space);
+    // Nothing of him goes into the ground.
+    static const TPair<uint8, float> Thick[] = {{FPalmLimbs::Hip, 11.f}, {FPalmLimbs::Spine3, 11.f}, {FPalmLimbs::Spine5, 10.f}, {FPalmLimbs::Head, 8.f}, {FPalmLimbs::LowerL, 5.f}, {FPalmLimbs::LowerR, 5.f},
+        {FPalmLimbs::CalfL, 6.f}, {FPalmLimbs::CalfR, 6.f}, {FPalmLimbs::UpperL, 7.f}, {FPalmLimbs::UpperR, 7.f}, {FPalmLimbs::HandL, 2.5f}, {FPalmLimbs::HandR, 2.5f}, {FPalmLimbs::FootL, 5.f}, {FPalmLimbs::FootR, 5.f}};
+    const double Ground = Stage.GetLocation().Z;
+    double Deep = 0.;
+    for (const auto& T : Thick) if (L.At[T.Key] != INDEX_NONE) Deep = FMath::Max(Deep, Ground + T.Value - Space[L.At[T.Key]].GetLocation().Z);
+    if (Deep > 0.)
+        for (int32 I = 0; I < L.Parent.Num(); ++I) if (L.Parent[I] >= 0) Space[I].AddToTranslation(FVector(0., 0., Deep));
+    return float(Deep);
+}

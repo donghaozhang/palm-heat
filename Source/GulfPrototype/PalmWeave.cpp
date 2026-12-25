@@ -124,12 +124,12 @@ bool PalmWeave::Dye(UMaterialInstanceDynamic& Ours, const FLinearColor& Wanted, 
     }
     const uint32 Name = FCrc::StrCrc32(*Named->GetName());
     const FPalmWeave* const Found = Algo::FindBy(PalmWeaves, Name, &FPalmWeave::Name);
-    const float Less = FMath::Min(1.f, PalmWeaveLightest / FMath::Max(Wanted.GetMax(), .01f));
+    const float Less = FMath::Min(1.f, PalmWeaveLightest / FMath::Max(.01f, FMath::Max3(Wanted.R, Wanted.G, Wanted.B)));       // not GetMax: that one counts the alpha
     const FLinearColor Aim(Wanted.R * Less, Wanted.G * Less, Wanted.B * Less, 1.f);
     if (Found && !bEven && !MakeArrayView(PalmSigned).Contains(Name))
     {
         const FLinearColor Dye(Aim.R * 10000.f / Found->R, Aim.G * 10000.f / Found->G, Aim.B * 10000.f / Found->B, 1.f);
-        if (Dye.GetMax() <= (MakeArrayView(PalmPrinted).Contains(Name) ? PalmPrintMost : PalmWeaveMost))
+        if (FMath::Max3(Dye.R, Dye.G, Dye.B) <= (MakeArrayView(PalmPrinted).Contains(Name) ? PalmPrintMost : PalmWeaveMost))
         {
             Ours.SetVectorParameterValue(TEXT("Tint"), Dye);
             ++GPalmDyed;

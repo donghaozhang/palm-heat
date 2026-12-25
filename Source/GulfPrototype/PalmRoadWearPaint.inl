@@ -88,11 +88,11 @@ void Years(FCanvas& Canvas)
                 const FRun& R = Job.Runs[K];
                 const float Here = On[K * Job.Size.X + U], Off = W - R.Wide - 13.f * Hill(L / 1100.f, R.Wide * .01f, 13);
                 if (FMath::Abs(Off) > 170.f || Here <= .01f) continue;
-                const float Track = FMath::Exp(-FMath::Square((FMath::Abs(Off) - 74.f) / 25.f)) * (.27f + .13f * Hill(L / 760.f, R.Wide, 17)) * (1.f + .5f * Fine);
+                const float Track = FMath::Exp(-FMath::Square((FMath::Abs(Off) - 74.f) / 25.f)) * (.34f + .15f * Hill(L / 760.f, R.Wide, 17)) * (1.f + .5f * Fine);
                 const float Wait = R.bStops ? FMath::Exp(-FMath::Abs(L - R.End()) / 1000.f) : 0.f;
-                const float Drip = FMath::Exp(-FMath::Square(Off / 33.f)) * (.37f + .22f * Hills(L / 560.f, R.Wide, 19, 2) + .24f * Wait) * (1.f + .8f * Fine);
-                if (Track > .01f) Canvas.Dab(I, Worn, FMath::Clamp(Track, 0.f, .5f) * Here);
-                if (Drip > .01f) Canvas.Dab(I, Oil, FMath::Clamp(Drip, 0.f, .72f) * Here);
+                const float Drip = FMath::Exp(-FMath::Square(Off / 33.f)) * (.47f + .24f * Hills(L / 560.f, R.Wide, 19, 2) + .24f * Wait) * (1.f + .8f * Fine);
+                if (Track > .01f) Canvas.Dab(I, Worn, FMath::Clamp(Track, 0.f, .58f) * Here);
+                if (Drip > .01f) Canvas.Dab(I, Oil, FMath::Clamp(Drip, 0.f, .8f) * Here);
             }
             const float Side = Job.HalfWide - FMath::Abs(W);
             Canvas.Dab(I, Soot, Street[U] * FMath::Clamp(.42f * FMath::Exp(-Side / 34.f) * (1.f + .9f * Broad + .5f * Fine), 0.f, .6f));
@@ -153,14 +153,14 @@ void Paint(FJob& Job)
     for (float L = From + Any(200.f, 900.f); L < To; L += Any(620.f, 2100.f))
     {
         const float Slant = Any(-.16f, .16f), Start = Rng.FRand() < .6f ? -Job.HalfWide + 10.f : Any(-520.f, 100.f), Length = Rng.FRand() < .6f ? 2.f * Job.HalfWide : Any(260.f, 800.f);
-        Seam(L, Start, Slant, 1.f, Length, Any(2.4f, 4.2f));
+        Seam(L, Start, Slant, 1.f, Length, Any(3.f, 5.4f));
         if (Rng.FRand() < .4f) Seam(L, Any(-450.f, 450.f), Rng.FRand() < .5f ? -1.f : 1.f, Any(-.5f, .5f), Any(150.f, 480.f), Any(1.8f, 3.f));
     }
     for (const float W : {Middle - 44.f, Middle + 41.f, Middle - 492.f, Middle + 497.f})
         for (float L = From + Any(100.f, 2600.f); L < To;)
         {
             const float Length = Any(500.f, 2600.f);
-            Seam(L, W, 1.f, 0.f, Length, Any(2.2f, 3.8f));
+            Seam(L, W, 1.f, 0.f, Length, Any(2.6f, 4.8f));
             L += Length + Any(500.f, 3600.f);
         }
 
@@ -170,7 +170,7 @@ void Paint(FJob& Job)
         const auto Old = [&](float Much) { return [&Job, Much](float L, float W)
         {
             const float Gone = Hills(L / 62.f, W / 15.f, 41 + Job.Seed, 3) + .35f * Hill(L / 1300.f, W / 400.f, 43);
-            return Much * FMath::Clamp(1.f - .95f * Rise(.02f, .5f, Gone), .08f, 1.f);
+            return Much * FMath::Clamp(1.f - .97f * Rise(-.12f, .46f, Gone), .06f, 1.f);
         }; };
         for (const FRun& R : Job.Runs)
         {

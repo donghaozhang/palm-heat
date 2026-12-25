@@ -154,6 +154,7 @@ struct UPalmRoofs::FStock
     TArray<FPalmHouseRoad> Roads;
     TArray<FShop> Shops;
     bool bSquares = false, bGround = false;
+    int32 Added = 0;                        // from that one on they are added ones: nobody else makes their ground floors
     // Brought back.
     TArray<FPalmHouseShape> Shapes;
     TArray<FPalmHouseOrder> Orders;
@@ -171,7 +172,7 @@ struct UPalmRoofs::FStock
         // A shop has a wide front, an awning and a sign on that wall.
         for (int32 I = 0; I < Sites.Num(); ++I)
         {
-            Orders[I].bGround = bGround;
+            Orders[I].bGround = bGround || I >= Added;
             const FRotator Its(0., Sites[I].Yaw, 0.);
             for (const FShop& Shop : Shops)
             {
@@ -353,6 +354,7 @@ void UPalmRoofs::Read()
         const FTransform& At = Houses[I].At;
         Stock->Sites.Add({Houses[I].Kind, At.GetLocation(), At.Rotator().Yaw, At.GetScale3D().X});
         Order.Add(I);
+        if (Houses[I].Copy == INDEX_NONE) Stock->Added = I + 1;
     }
     Order.Sort([this, &Near](int32 A, int32 B) { return FVector::DistSquared2D(Stock->Sites[A].At, Near) < FVector::DistSquared2D(Stock->Sites[B].At, Near); });
     for (const PalmMapBeach::FRoadRect& R : PalmMapBeach::RoadRects) Stock->Roads.Add({R.X, R.Y, R.yawDeg, R.halfLength, R.halfWidth});

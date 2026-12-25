@@ -175,6 +175,10 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
     W.Share = FMath::FInterpConstantTo(W.Share, bNear ? float(1. - FMath::SmoothStep(ThrowFull, ThrowFrom, W.Away)) : 0.f, World ? World->GetDeltaSeconds() : 0.f, 3.f);
     const bool bOn = W.Share > .01f;
     const FVector Along = (Lens[1] - Lens[0]).GetSafeNormal();
+    // Seen from low down and close by, the mirror image of this lamp on a wet road was one white ball, fifty times as bright as a wall. There the streaks draw it (PalmWetGlow.cpp) and the lamp
+    // itself hardly shows; from farther off or higher up it is this that makes the road red and blue.
+    const double EyeHigh = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z - GroundZ : 200.;
+    const float Mirrors = W.Away < 1500. && EyeHigh < 120. ? .04f : W.Away < 800. ? .15f : .6f;
     for (int32 K = 0; K < 2; ++K)
     {
         W.Flash[K] = 0.f;
@@ -186,6 +190,7 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
         // While it shines the lamp goes from one side of the car to the other, as the mirror in such a bar throws it, so the light wanders over a face and over the wet road.
         const double Way = UE_DOUBLE_TWO_PI * (Turns - .5 * K);
         const float Swell = Beat(Turns, K);
+        if ((Swell <= 0.f || W.Share < .15f) && FMath::Abs(Lamp->SpecularScale - Mirrors) > .01f) Lamp->SetSpecularScale(Mirrors);     // makes the lamp anew, so in the dark between two flashes
         Lamp->SetIntensity(ThrowLux * ThrowShares[K] * Gain * W.Share * Swell);      // at nothing the renderer leaves it out
         if (Swell > 0.f) Lamp->SetRelativeLocation(Lens[K] + Along * (70. * FMath::Cos(Way)) + FVector(0., 0., 70.));
         W.Flash[K] = Swell * W.Share * Gain;

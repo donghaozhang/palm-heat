@@ -331,12 +331,14 @@ const FNbBody NbBodies[] = {
 
 // How the left hand lies there: which way the fingers go and the palm looks, on the leaf (from the hinge back, outward, up), and how far the three joints of a finger are bent.
 struct FNbGrasp { FVector Along, Looks; float Bent[3]; };
-const FNbGrasp NbGrasps[5] = {
+const FNbGrasp NbGrasps[6] = {
     {FVector(-.2, -.95, -.15), FVector(0., 0., 1.), {-4.f, 58.f, 8.f}},            // in below the flap and up behind it
     {FVector(-.84, .54, .1), FVector(-.54, -.84, 0.), {8.f, 14.f, 8.f}},            // along the skin, past the edge
     {FVector(.84, .5, .12), FVector(-.5, .84, 0.), {38.f, 66.f, 45.f}},             // round the upright from inside, thumb up
     {FVector(-.6, .75, -.25), FVector(-.2, -.25, -1.), {26.f, 74.f, 45.f}},         // over the grip, down between it and the panel
-    {FVector(-.53, -.2, .82), FVector(0., -1., 0.), {-9.f, -4.f, 0.f}}};            // the heel of the hand off the skin a little, the fingers flat on it
+    {FVector(-.53, -.2, .82), FVector(0., -1., 0.), {-9.f, -4.f, 0.f}},             // the heel of the hand off the skin a little, the fingers flat on it
+    {FVector(.12, .98, .15), FVector(-1., .1, 0.), {60.f, 30.f, 10.f}}};            // round the rear edge from inside, the fingers on the skin
+inline int32 NbGraspAt(int32 Place, bool bOut) { return bOut && Place < 2 ? 4 + Place : Place; }
 const FNbBody* NbBodyOf(const FPalmPackRow* Row)
 {
     if (Row)
@@ -1103,8 +1105,8 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     S.ToeLate = Body->Ahead > 0.f ? .45f : 0.f;
     for (int32 I = 0; I < 4; ++I)
     {
-        const int32 Way = I == 0 && S.bOut ? 4 : I;
-        S.Palms[I] = {Body->Touch[Way], NbGrasps[Way].Along, NbGrasps[Way].Looks};
+        const int32 Way = NbGraspAt(I, S.bOut);
+        S.Palms[I] = {Way == 5 ? FVector(Body->Touch[2].X + .6, -4.5, Body->Touch[1].Z) : Body->Touch[Way], NbGrasps[Way].Along, NbGrasps[Way].Looks};
     }
     const float FloorStance = FloorAt(Stance, 0.f), FloorSill = FloorAt(LastStep, 0.f);
     const float Rest = FloorStance + Raised + AnkleUp;
@@ -1370,6 +1372,16 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     S.Holds[0].On += Late;
     S.ReachFrom += Late;
     S.DoorFrom = Beat(NbDoorStart2);
+    if (S.bTouch && S.bOut)
+    {
+        // Played backwards: the leaf waits for the hand to come down its rear edge from the frame, is drawn in by it, and pushed shut with the palm.
+        S.Holds[2].On = Beat(1.20f); S.Holds[1].Off = Beat(1.03f); S.Holds[1].On = Beat(.86f); S.Holds[0].Off = Beat(.71f);
+        S.Door = FNbTrack();
+        for (const FNbKey& Leaf : {FNbKey{0.f, 0.f}, FNbKey{NbDoorStart2, 0.f}, FNbKey{.54f, 6.5f}, FNbKey{.72f, 23.f}, FNbKey{.84f, 31.5f}, FNbKey{.94f, 39.f}, FNbKey{1.02f, 43.5f}, FNbKey{1.10f, 45.f},
+            FNbKey{2.06f, 45.f}, FNbKey{2.17f, 38.5f}, FNbKey{2.28f, 24.5f}, FNbKey{2.36f, 10.5f}, FNbKey{NbEnd2, 0.f}, FNbKey{NbEnd2 + .08f, -15.5f}}) S.Door.Add(Leaf.T > 0.f ? Beat(Leaf.T) : 0.f, Leaf.V * Body->Open / 45.f);
+        S.GripLean = FNbTrack();
+        for (const FNbKey& Lean : {FNbKey{0.f, 0.f}, FNbKey{.28f, 1.f}, FNbKey{1.04f, 1.f}, FNbKey{1.20f, .6f}, FNbKey{1.62f, .6f}, FNbKey{1.76f, 0.f}, FNbKey{1.86f, 0.f}, FNbKey{2.04f, 1.f}, FNbKey{2.22f, 1.f}, FNbKey{2.40f, 0.f}}) S.GripLean.Add(Beat(Lean.T), Lean.V);
+    }
     if (S.Tug > 0.f)
     {
         // The leaf comes at him: the hips go back over the rear foot until it is past, and the other hand comes up, to the waist first and then towards the edge of the roof.
@@ -1669,7 +1681,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         S.Hold = 0;
         Next = 1;
         Between = Slide;
-        Clear = FVector(0., S.bOut ? 1.5 : 4., S.bOut ? 0. : -2.) * FMath::Sin(Slide * PI);
+        Clear = (S.bOut ? FVector(9., 4., 0.) : FVector(0., 4., -2.)) * FMath::Sin(Slide * PI);
     }
     else if (T <= H1.Off) { Grip = LeafT.TransformPosition(H1.Grip); Pole = H1.Pole; S.Hold = 1; Left = Next = 1; }
     else if (T < HF.On)
@@ -1681,7 +1693,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         Left = 1;
         Next = 2;
         Between = Slide;
-        Clear = FVector(10., 1., 0.) * FMath::Sin(Slide * PI);
+        Clear = (S.bOut ? FVector(3., 0., 0.) : FVector(10., 1., 0.)) * FMath::Sin(Slide * PI);
     }
     else if (T <= HF.Off) { Grip = LeafT.TransformPosition(HF.Grip); Pole = HF.Pole; S.Hold = 2; Left = Next = 2; }
     else if (T < H2.On)
@@ -1781,7 +1793,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         for (int32 Hand = 0; Hand < 2; ++Hand)
         {
             if (Curl[Hand] < .01f) continue;
-            const float* const From = NbGrasps[Left == 0 && S.bOut ? 4 : Left].Bent;
+            const float* const From = NbGrasps[NbGraspAt(Left, S.bOut)].Bent;
             const float Hooked = Curl[Hand] * (Hand == 0 ? NbRamp(T, H0.On - .06f, H0.On + .08f) : 1.f);
             for (int32 I = 0; I < S.FingerNum[Hand]; ++I)
             {
@@ -1789,7 +1801,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
                 if (S.bTouch)       // from the hand at rest, for in the seat it is round the wheel already
                 {
                     const int32 Joint = S.FingerJoint[Hand][I];
-                    const float Deg = Hand == 0 ? FMath::Lerp(From[Joint], NbGrasps[Next].Bent[Joint], Left == Next ? 0.f : Between) : Joint == 1 ? 34.f : 22.f;
+                    const float Deg = Hand == 0 ? FMath::Lerp(From[Joint], NbGrasps[NbGraspAt(Next, S.bOut)].Bent[Joint], Left == Next ? 0.f : Between) : Joint == 1 ? 34.f : 22.f;
                     Bone.SetRotation(FQuat::Slerp(Bone.GetRotation(), S.FingerRest[Hand][I] * FQuat(S.FingerAxis[Hand][I], FMath::DegreesToRadians(Deg)), Hooked).GetNormalized());
                     continue;
                 }

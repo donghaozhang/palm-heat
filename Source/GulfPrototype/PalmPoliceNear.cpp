@@ -5,6 +5,7 @@
 #include "GulfCharacter.h"
 #include "PalmController.h"
 #include "PalmPed.h"
+#include "PalmPoliceBeam.h"
 #include "PalmPoliceCrew.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
@@ -221,6 +222,14 @@ bool Room(const FVector& P, const FVector& Goes, double Half, double& Left, doub
     Right = FMath::Min(double(L.kerbRoom) * 100., 235.) - Side - Half;
     Left = Other + Side - Half;
     return true;
+}
+
+// Beyond the kerb of the street it is in.
+bool OverKerb(const FVector& P)
+{
+    double Along = 0., Side = 0.;
+    const int32 I = NearestLane(P, 1500., 0., nullptr, Along, Side);
+    return I >= 0 && Side > FMath::Min(double(PalmMapBeach::Lanes[I].kerbRoom) * 100., 235.);
 }
 
 FVector OnCarriageway(FVector P)
@@ -828,12 +837,15 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
         }
     }
 
-    if (Law::On() && Believes(World))
     {
         static TArray<APalmVehicle*> Look;
-        ChaseOut(Look);
-        for (APalmVehicle* const U : {GPalmPoliceSwatUnit.Get(), Law::GCar.Get()}) if (U) Look.AddUnique(U);
-        FPalmBelief::Eyes(*World, Look);
+        if (Law::On() && Believes(World))
+        {
+            ChaseOut(Look);
+            for (APalmVehicle* const U : {GPalmPoliceSwatUnit.Get(), Law::GCar.Get()}) if (U) Look.AddUnique(U);
+            FPalmBelief::Eyes(*World, Look);
+        }
+        FPalmPoliceBeam::Tick(*World, Look);            // without any of them the lamps go out
         Look.Reset();
     }
     ChaseStep(*World);
@@ -2066,6 +2078,9 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
             V.Steering = Move == 1 ? MoveDir : -MoveDir;
             Want = Move == 1 ? 380.f : -330.f;
             if (GPalmPoliceMind != 0 && MayBack() && SomebodyThere(V, Move == 1 ? 1. : -1., V.Hull->GetUnscaledBoxExtent())) Want = 0.f;      // once it stands it goes the other way
+            // It turns round in the street: its bumpers may hang over the kerb, its wheels stay below.
+            const double Reach = 60. + .35 * FMath::Abs(V.Speed);
+            if (ClipPolice::GLive && CVarPolicePark.GetValueOnGameThread() != 0 && ClipPolice::OverKerb(Here + Fwd * (Move == 1 ? double(V.Road.FrontAxle) + Reach : -double(V.Road.RearAxle) - Reach))) Want = 0.f;
         }
     }
 

@@ -66,6 +66,9 @@ public:
     static bool IsHydrant(const UPrimitiveComponent* Part);
     /** Before a car moves its body by itself: takes the hop of a blast out of it again, or the hop would be added to itself. */
     static void PutBack(const AActor& Car);
+    /** What a blast throws out in place of the sparks of the pack, which are white and violet nearly until they die: hot metal, yellow at first and red at
+        the end. Size as for UPalmPuffs::Blast. Drop: how high it is above the ground, less than 0 when that is not known. */
+    void Embers(const FVector& At, float Size, float Drop);
     /** Pieces of something that is not a car, thrown from there. */
     void Bits(const FVector& At, const FVector& Way, float Pace, const FLinearColor& Tint, int32 Count, float Size);
 
@@ -101,7 +104,7 @@ private:
         float HalfThick = .6f;                      // of the mesh, along that axis
         float Bounce = .3f, Grip = .5f;
     };
-    struct FSpark { FVector X, V; float Life, Full, Floor; bool bBounced; };
+    struct FSpark { FVector X, V; float Life, Full, Floor; bool bBounced; float Wide = 1.f; };
     struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; };
     struct FHurt
     {

@@ -470,6 +470,11 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     }
 
     // The hair is a weight on a short string. In the space of the point it hangs on, every change of that point's speed is a push the other way.
+    // And it hangs in the wind from the sea, which never quite rests. The gusts keep time with those that take the paper along the street (UPalmStreetAir::Drift). Wet hair is heavy, and behind a windscreen or under a roof there is hardly any wind.
+    const FPalmCityState& City = PalmCity::Now(this);
+    const double Gust = FMath::Clamp((FMath::Sin(Now * .41) + .6 * FMath::Sin(Now * .93 + 1.) + .5 * FMath::Sin(Now * 1.7) - .3) / 1.25, 0., 1.);
+    const double Airy = (Car ? .12 : City.bRoof ? .35 : 1.) * (1. - .6 * FMath::Clamp(double(City.Wet), 0., 1.));
+    const FVector Blown = FVector(-.87, .49, 0.) * (Airy * (.3 + 2.2 * Gust));
     const FVector Root = Turned.TransformPosition(Each.Middle + FVector(0., -9., -17.));
     const float Swings = FMath::Clamp(CVarPalmGazeHair.GetValueOnGameThread(), 0.f, 3.f);
     if (!Each.bRoot || Dt > .15f || Swings == 0.f || FVector::DistSquared(Root, Each.Root) > FMath::Square(Car ? 700. : 70.))        // he was put somewhere else
@@ -485,14 +490,15 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
         const int32 Steps = FMath::CeilToInt32(Dt / .012f);
         for (int32 I = 0; I < Steps; ++I)
         {
-            Each.TossBy += (Each.Toss * -121. - Each.TossBy * 9.) * (Dt / Steps);
+            Each.TossBy += ((Blown - Each.Toss) * 121. - Each.TossBy * 9.) * (Dt / Steps);
             Each.Toss += Each.TossBy * (Dt / Steps);
         }
         Each.Toss = Each.Toss.GetClampedToMaxSize(5.);
     }
     Each.Root = Root;
     const float Blows = float(Now) + float(Who->GetUniqueID() % 97);
-    const FVector Hair = (Each.Toss * FVector(1., 1., .35) + FVector(FMath::PerlinNoise1D(Blows * .8f), FMath::PerlinNoise1D(Blows * .7f + 31.f), 0.) * .8) * Swings;        // up and down it has little to give
+    const FVector Flutters(FMath::PerlinNoise1D(Blows * 1.1f), FMath::PerlinNoise1D(Blows * .9f + 31.f), 0.);
+    const FVector Hair = (Each.Toss * FVector(1., 1., .35) + Flutters * (Airy * (.8 + 1.1 * Gust))) * Swings;        // up and down it has little to give
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(Each.Open, Hair.X, Hair.Y, Hair.Z));
 
     const double Long = FMath::Sqrt(Big);

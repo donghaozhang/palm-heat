@@ -166,6 +166,8 @@ void FPalmBody::Evaluate(FPoseContext& Output)
     if (Dt > UE_SMALL_NUMBER)
     {
         Whole = FMath::Clamp(Whole + (bOn ? Dt / .5f : -Dt / .25f), 0.f, 1.f);
+        Posed = FMath::Clamp(Posed + (bPosed ? Dt : -Dt) / .4f, 0.f, 1.f);
+        Hangs = bHolds ? 0.f : FMath::Clamp(Hangs + (bClose && Posed <= 0.f ? Dt : -Dt) / .3f, 0.f, 1.f);
         Clock += Dt;
         Breath += Dt * FMath::Lerp(.245f, .60f, Puff);
         Breath -= FMath::FloorToFloat(Breath);
@@ -213,13 +215,13 @@ void FPalmBody::Evaluate(FPoseContext& Output)
 
     // The breath: in for two fifths of it, out for the rest. The chest comes up and back, the shoulders with it.
     const double In = (Breath < .42f ? BodyRise(0.f, .42f, Breath) : 1.f - BodyRise(.42f, .96f, Breath)) - .45;
-    const double Air = Much * In * FMath::Lerp(2.7, 4.8, double(Puff)) * (bAimed ? .4 : bPosed ? .6 : 1.);
-    const double Lift = Much * In * FMath::Lerp(3.6, 6.4, double(Puff)) * (bHolds ? 0. : bPosed ? .3 : 1.);        // two hands on a gun, or on a wheel, are not to come apart
+    const double Air = Much * In * FMath::Lerp(2.7, 4.8, double(Puff)) * (bAimed ? .4 : FMath::Lerp(1., .6, double(Posed)));
+    const double Lift = Much * In * FMath::Lerp(3.6, 6.4, double(Puff)) * (bHolds ? 0. : FMath::Lerp(1., .3, double(Posed)));        // two hands on a gun, or on a wheel, are not to come apart
 
     // The weight. Some clips shift it themselves, by more than a hand: both at once and he staggers, so this is for those who would stand like a post.
     const double ClipSide = FMath::Abs(HipWas.GetLocation().X - (AnkleWas[0].GetLocation().X + AnkleWas[1].GetLocation().X) * .5) / K;
     Own = FMath::Max(Own * FMath::Exp(-Dt / 14.f), Stand > .9f ? float(ClipSide) : 0.f);
-    const double Over = Side * Stand * Much * (bPosed ? .25 : 1.) * (1. - FMath::SmoothStep(2.4, 5., double(Own))), Roll = BodyRoll * Over;
+    const double Over = Side * Stand * Much * FMath::Lerp(1., .25, double(Posed)) * (1. - FMath::SmoothStep(2.4, 5., double(Own))), Roll = BodyRoll * Over;
     const double Down = Bend * BodySquat * Whole + Drop * Whole;
 
     // The legs in front of each other, and the shoulders the other way.
@@ -236,7 +238,7 @@ void FPalmBody::Evaluate(FPoseContext& Output)
     const double Drift = FMath::PerlinNoise1D(Clock * .21f) * 1.6 * Much, Nods = FMath::PerlinNoise1D(Clock * .17f + 31.7f) * 1.2 * Much;
     const double Lean = 13. * Bend * Whole + .55 * Drop * Whole;
 
-    const bool bLegs = !bSits && (FMath::Abs(Over) > .004 || Down > .03);
+    const bool bLegs = (!bSits || Posed < 1.f) && (FMath::Abs(Over) > .004 || Down > .03);
     FTransform HipNow = HipWas;
     if (bLegs)
     {
@@ -254,14 +256,14 @@ void FPalmBody::Evaluate(FPoseContext& Output)
     Turn(Bone[Neck2], BodyTilt(Roll * .2) * BodyTurn(-Turns * .4 + Drift * .5) * BodyLean(Air * .35 - Lean * .40 + Nods * .6));
     Turn(Bone[ClavL], BodyTilt(Lift));
     Turn(Bone[ClavR], BodyTilt(-Lift));
-    if (!bHolds && !bPosed)
+    if (const double Free = 1. - Posed; !bHolds && Free > 0.)
     {
         // Back with both arms while the knees bend, forward and up with the jump. In the walk the forearms come after.
-        const double Back = 27. * Bend * Whole + 5. * FMath::Min(1.f, Drop / 8.f) * Whole - 24. * Throw * Whole;
-        Turn(Bone[UpperL], BodyLean(Back) * BodyTilt(1.6 * Much * (Stand + Go) * .5 + Lift * .3));
-        Turn(Bone[UpperR], BodyLean(Back) * BodyTilt(-1.6 * Much * (Stand + Go) * .5 - Lift * .3));
-        Turn(Bone[LowerL], BodyLean(-Trail - 4. * Go * Much - 14. * Bend * Whole + FMath::PerlinNoise1D(Clock * .26f + 7.1f) * 2.4 * Stand * Much));
-        Turn(Bone[LowerR], BodyLean(Trail - 4. * Go * Much - 14. * Bend * Whole + FMath::PerlinNoise1D(Clock * .23f + 91.3f) * 2.4 * Stand * Much));
+        const double Back = Free * (27. * Bend * Whole + 5. * FMath::Min(1.f, Drop / 8.f) * Whole - 24. * Throw * Whole), Away = Free * (1.6 * Much * (Stand + Go) * .5 + Lift * .3);
+        Turn(Bone[UpperL], BodyLean(Back) * BodyTilt(Away));
+        Turn(Bone[UpperR], BodyLean(Back) * BodyTilt(-Away));
+        Turn(Bone[LowerL], BodyLean(Free * (-Trail - 4. * Go * Much - 14. * Bend * Whole + FMath::PerlinNoise1D(Clock * .26f + 7.1f) * 2.4 * Stand * Much)));
+        Turn(Bone[LowerR], BodyLean(Free * (Trail - 4. * Go * Much - 14. * Bend * Whole + FMath::PerlinNoise1D(Clock * .23f + 91.3f) * 2.4 * Stand * Much)));
     }
 
     // The legs give where the hip went. Every shoe stays where it was.
@@ -293,7 +295,8 @@ void FPalmBody::Evaluate(FPoseContext& Output)
             Moved[I] = (Ankle.GetLocation() - HipNow.GetLocation()) - (To - HipWas.GetLocation());
         }
 
-    if (bHolds || bPosed || bSits || !bClose) return;
+    if (Hangs <= 0.f) return;
+    const double Ours = FMath::SmoothStep(0., 1., double(Hangs));
     FCSPose<FCompactPose> Now;
     Now.InitPose(Output.Pose);
     const auto New = [&Now, this](int32 B) { return Now.GetComponentSpaceTransform(FCompactPoseBoneIndex(Bone[B])); };
@@ -319,12 +322,12 @@ void FPalmBody::Evaluate(FPoseContext& Output)
         const float Comes = Arm > 20. ? float(FMath::Clamp((Wide - BodyHang * K) / Arm, 0., FMath::Lerp(.08, .16, double(Go)))) * FMath::Min(1.f, Stand + .95f * Go) : 0.f;
         Off[I].Y += (Comes - Off[I].Y) * (Dt > 0.f ? 1.f - FMath::Exp(-Dt / .25f) : 0.f);
         const double Room = Arm > 20. ? FMath::Max((Wide - BodyThigh * K) / Arm, 0.) : 0.;
-        FQuat Moves = BodyTilt(FMath::RadiansToDegrees(FMath::Min(double(Off[I].Y), Room)) * Whole * (I ? 1. : -1.));
+        FQuat Moves = BodyTilt(FMath::RadiansToDegrees(FMath::Min(double(Off[I].Y), Room)) * Whole * Ours * (I ? 1. : -1.));
         if (Off[I].X > .002f)
         {
             FVector Aside = Away.GetSafeNormal(1.e-4, FVector(I ? -1. : 1., 0., 0.));
             const FVector Axis = FVector::CrossProduct((Palm - Joint).GetSafeNormal(), Aside).GetSafeNormal();
-            if (!Axis.IsNearlyZero()) Moves = FQuat(Axis, FMath::Min(double(Off[I].X), .22) * Whole) * Moves;
+            if (!Axis.IsNearlyZero()) Moves = FQuat(Axis, FMath::Min(double(Off[I].X), .22) * Whole * Ours) * Moves;
         }
         if (Off[I].X > .002f || Off[I].Y > .002f)
         {
@@ -338,7 +341,7 @@ void FPalmBody::Evaluate(FPoseContext& Output)
         if (Knuckle.IsNearlyZero()) continue;
         for (int32 F = 0; F < 4; ++F)
         {
-            const double Curl = (3.5 + F * 1.1 + FMath::PerlinNoise1D(Clock * .33f + F * 5.3f + I * 41.f) * 9.) * Much;
+            const double Curl = (3.5 + F * 1.1 + FMath::PerlinNoise1D(Clock * .33f + F * 5.3f + I * 41.f) * 9.) * Much * Ours;
             for (int32 J = 0; J < 2; ++J)
             {
                 const FCompactPoseBoneIndex B(Finger[I][F][J]), Parent = Bones.GetParentBoneIndex(B);

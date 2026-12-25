@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmSkin.generated.h"
@@ -90,6 +91,7 @@ public:
 private:
     struct FRead;
     enum class EKind : uint8 { None, Skin, Eye, Hair, Cloth, Glass, Num };
+    struct FWarm { FGraphEventArray Left; double Since = 0.; };
 
     void Ask();
     void Look();
@@ -97,6 +99,8 @@ private:
     void Undo(FPalmSkinBody& Body);
     void Do(FPalmSkinBody& Body);
     int32 Face(FPalmSkinBody& Body, bool bNear);
+    void Preheat(const FPalmSkinBody& Body);
+    bool IsWarm(const FPalmSkinBody& Body);
     UMaterialInstanceDynamic* NearPaint(const FPalmSkinBody& Body, const FPalmSkinPiece& Piece);
     UMaterialInstanceDynamic* Paint(const FString& Key, UMaterialInterface* Base, bool& bNew);
     void Keep(const FString& Key, UMaterialInstanceDynamic* Made, FName Rough, float Dry, float Soaked, const FLinearColor& Tint, float Dark);
@@ -127,6 +131,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Irises;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> LashCover;
     TMap<FString, int32> ByKey;
+    TMap<TWeakObjectPtr<USkeletalMesh>, FWarm> Warm;        // by figure: what the graphics card still has to be told before a face of it may come near
     TFuture<TSharedPtr<FRead>> Reading;
     TSharedPtr<FRead> Got;
     int32 Hung = 0;

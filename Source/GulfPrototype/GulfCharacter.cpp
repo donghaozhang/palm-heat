@@ -489,7 +489,8 @@ void AGulfCharacter::PlayerJump()
         return;
     }
     if (bIsCrouched) UnCrouch();
-    if (FPalmBody::JumpsFromTheKnees() && GetCharacterMovement()->IsMovingOnGround())
+    // Who sits on his heels only stands up, as ever: bIsCrouched is still true here, and Jump() does nothing then.
+    if (!bIsCrouched && FPalmBody::JumpsFromTheKnees() && GetCharacterMovement()->IsMovingOnGround())
     {
         if (JumpIn <= 0.f && JumpAsks == 0) JumpIn = GetVelocity().Size2D() > 250.f ? .055f : .11f;        // who runs has a knee bent already
         return;

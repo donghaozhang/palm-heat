@@ -469,7 +469,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             {
                 if (!(Parts & 1) || !SkinBase) break;
                 const int32 Tone = bHero ? 0 : int32(Who % UE_ARRAY_COUNT(PalmTones));
-                Key = FString::Printf(TEXT("S|%s|%d"), *Named->GetPathName(), Tone);
+                const bool bSeat = Body.Drives.IsValid() && FineSkin;
+                Key = FString::Printf(TEXT("S|%s|%d%s"), *Named->GetPathName(), Tone, bSeat ? TEXT("|car") : TEXT(""));
                 if (Name.Contains(TEXT("Head"))) Place = 1;
                 Ours = Paint(Key, FineSkin ? FineSkin.Get() : SkinBase.Get(), bNew);
                 if (!Ours || !bNew) break;
@@ -483,6 +484,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Ours->SetScalarParameterValue(TEXT("Specular"), .42f);
                 const float Light = FMath::Clamp(CVarPalmSkinLight.GetValueOnGameThread(), .3f, 1.6f);
                 FLinearColor Gain = Tint * PalmSkinGain(Name) * PalmTones[Tone] * Light;
+                if (bSeat) Gain *= FLinearColor(.80f, .90f, 1.f);       // dark pictures make colours stronger: under the roof of his car a face that is brown in the sun was orange
                 Gain.A = 1.f;
                 Keep(Key, Ours, TEXT("RoughnessScale"), .78f, .44f, Gain, .90f);
                 break;

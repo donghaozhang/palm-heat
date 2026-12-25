@@ -18,4 +18,6 @@ struct FPalmPoliceHeli
 {
     /** Each frame. bLaw: the police of this city go by what they know of him, else none comes. */
     static void Tick(UWorld& World, bool bLaw);
+    /** Where its wind meets the street, and how hard: up to 1 when it comes over as low as it ever does. False: nothing of it is felt down there. */
+    static bool Blows(const UWorld& World, FVector& Under, float& Hard);
 };

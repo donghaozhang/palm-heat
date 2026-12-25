@@ -33,6 +33,9 @@ TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cu
 TAutoConsoleVariable<int32> CVarWeight(TEXT("palm.Shots.Weight"), 1, TEXT("1 = the film cameras that go along with a car and are none of palm.Shots.Rig have a weight, too: they fall behind, run up and swing out, and go round a wall before it is in the way. 0 = tied to it, as before."));
 TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden, not by his own back either when two talk. 0 = as it was: up to a second, and from the start."));
 
+TAutoConsoleVariable<int32> CVarLeaves(TEXT("palm.Shots.Leaves"), 1, TEXT("1 = the crane, the drone and the picture of the whole street keep out of the crowns of the palms along the pavement: they take the other side or the middle of the road, go round one, and give way to another picture before the leaves have a quarter of it. 0 = only what is right before the lens counts."));
+
+constexpr double LeafFar = 900.;        // cm: what grows further off than that belongs to the street
 constexpr int32 Samples = 5;            // along the way of the camera; each is looked at for the view of him and for room
 constexpr float CutsMost = 8.6f;        // what a place can have on top of its promise: the five, the street behind him and the luck
 
@@ -59,6 +62,31 @@ FVector Place(const FShot& Shot, const FVector& Base, double Yaw, double Part)
     if (Shot.bWorld) return P;
     if (Shot.Kind == EKind::Orbit) return Base + Turned(Yaw + P.Y, FVector(P.X, 0., 0.)) + FVector(0., 0., P.Z);
     return Base + Turned(Yaw, P);
+}
+
+bool FromAbove(EKind Kind) { return Kind == EKind::Crane || Kind == EKind::Drone || Kind == EKind::Wide || Kind == EKind::Orbit; }
+
+float LeavesAt(const FSubject& Him, const FVector& Eye, const FVector& Goal, double Fov)
+{
+    return Him.Greens->Veil(Eye, (Goal - Eye).GetSafeNormal(), FMath::Tan(FMath::DegreesToRadians(Fov * .5)), LeafFar);
+}
+
+// Which part of a picture from above the crowns near its lens take, all along its way: on the average, and the worst of it counts as well.
+float LeavesOf(const FSubject& Him, const FShot& Shot, double Lead)
+{
+    constexpr int32 Looks = 8;
+    const double Lasts = FMath::Min(4.5, double(Shot.Seconds));
+    float Sum = 0.f, Worst = 0.f;
+    for (int32 I = 0; I < Looks; ++I)
+    {
+        const double In = Lasts * I / (Looks - 1), Part = In / FMath::Max(.1f, Shot.Seconds);
+        double Yaw = Him.Yaw;
+        const FVector Base = Him.Soon(Lead + In, &Yaw), Look = FMath::Lerp(Shot.LookFrom, Shot.LookTo, Along(Shot, Part));
+        const float Now = LeavesAt(Him, Place(Shot, Base, Yaw, Part), Look.IsZero() ? Base + Him.Heart() - Him.At : Base + Turned(Yaw, Look), Shot.FovFrom);
+        Sum += Now / Looks;
+        Worst = FMath::Max(Worst, Now);
+    }
+    return Sum * .6f + Worst * .4f;
 }
 
 FVector Speed(const APalmVehicle& Car) { return Car.GetActorForwardVector() * Car.GetSignedSpeed(); }
@@ -322,6 +350,18 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
         if (Plan.Sample == 0)
         {
             ++Plan.Sample;
+            if (Plan.bCuts && Him.Greens && FromAbove(Shot.Kind) && Leaves())
+            {
+                Rays -= 2;
+                const float Veils = LeavesOf(Him, Shot, Plan.Lead);
+                if (Veils > .24f)
+                {
+                    if (Plan.By.IsEmpty()) Plan.By = TEXT("crowns");
+                    Next();
+                    continue;
+                }
+                Plan.Score -= 14.f * Veils;
+            }
             if (!Shot.bWorld) continue;
             // It stands on the ground there, and not on a roof or down some stairs.
             --Rays;
@@ -421,6 +461,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
 }
 
 bool PalmShots::IsHeavy() { return CVarWeight.GetValueOnGameThread() != 0; }
+bool PalmShots::Leaves() { return CVarLeaves.GetValueOnGameThread() != 0; }
 
 void PalmShots::FRig::Begin(const FShot& Shot, const FSubject& Him)
 {
@@ -561,10 +602,12 @@ const TCHAR* PalmShots::FRig::Carry(const FSubject& Him, float Step, FVector& Ou
         double Then = Him.Yaw;
         const FVector On = Him.Soon(.45, &Then) - Him.At;
         const double Swings = .6 * FMath::FindDeltaAngleDegrees(Him.Yaw, Then);
+        const bool bCrowns = bCutting && Him.Greens && FromAbove(Its.Kind) && Its.Kind != EKind::Wide && Leaves();
         const auto Sides = [&](float Degrees)
         {
-            const FVector Arm = (At - Heart).RotateAngleAxis(Degrees, FVector::UpVector), Later = Heart + FVector(On.X, On.Y, 0.);
-            return FMath::Min(Free(Heart, Heart + Arm), Free(Later, Later + Arm.RotateAngleAxis(Swings, FVector::UpVector)));
+            const FVector Arm = (At - Heart).RotateAngleAxis(Degrees, FVector::UpVector), Later = Heart + FVector(On.X, On.Y, 0.), There = Later + Arm.RotateAngleAxis(Swings, FVector::UpVector);
+            const float Opens = FMath::Min(Free(Heart, Heart + Arm), Free(Later, There));
+            return bCrowns ? FMath::Min(Opens, 1.f - FMath::Clamp((LeavesAt(Him, There, Later, Fov) - .05f) * 2.f, 0.f, .8f)) : Opens;       // no ray finds a crown
         };
         if (!bFirst) Round.Move(Sides, Step, 1);
         At = Heart + (At - Heart).RotateAngleAxis(Round.Slide.X, FVector::UpVector);
@@ -664,6 +707,8 @@ const TCHAR* PalmShots::FRig::Carry(const FSubject& Him, float Step, FVector& Ou
         if (bCrowded) Before += Step;
         Crowd = bCrowded ? Crowd + Step : 0.;
         if (Crowd > .25 && !Over && Its.Kind != EKind::Trail) Over = TEXT("near");
+        if (Frame % 8 == 5 && Him.Greens && FromAbove(Its.Kind)) Leafy = Leaves() && Him.Greens->Veil(At, Aim.Vector(), Broad, LeafFar) > .25f ? Leafy + 8. * Step : 0.;
+        if (Leafy > .3 && !Over) Over = TEXT("near");
     }
     if (Clock >= Its.Seconds + Its.Rest + More && !Over) Over = TEXT("time");
 

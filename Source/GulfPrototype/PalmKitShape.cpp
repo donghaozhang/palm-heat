@@ -256,7 +256,8 @@ void PalmKitShape::Cap(int32 Row, FShape& Into)
         const float A = Turn * KitTurn, Ahead = FMath::Sin(A);
         return FVector3f((Head.X * Scale + Grow) * FMath::Cos(A), Head.Z + (Head.Y * Scale + Grow) * Ahead, Foot + High + Lift * Ahead);
     };
-    KitSheet(Into, 32, 1, Leather, Heart, [&](float U, float V) { return Ring(U, 1.f, .25f + .2f * V, 3.6f * V, 1.2f); }, [](float, float) { return KitPlain(KitBlack); });
+    // The band is woven: as leather it was a ring of silver whenever a lamp stood behind him.
+    KitSheet(Into, 32, 1, Cloth, Heart, [&](float U, float V) { return Ring(U, 1.f, .25f + .2f * V, 3.6f * V, 1.2f); }, [](float, float) { return KitPlain(KitBlack); });
     // The crown: out over the band, up to its edge, and in over the wire. Higher in front, where it stands nearly straight, for the badge to lie on.
     const auto Over = [](float Turn, float Grow) { return .5f + (Grow - .5f) * (Grow > .5f ? 1.f - .8f * FMath::Pow(FMath::Max(FMath::Sin(Turn * KitTurn), 0.f), 6.f) : 1.f); };
     static const float Crown[8][4] = { { 1.f, .5f, 3.5f, 1.2f }, { 1.f, 1.7f, 4.7f, 1.3f }, { 1.f, 2.8f, 6.0f, 1.5f }, { 1.f, 3.25f, 7.0f, 1.8f }, { 1.f, 2.95f, 7.7f, 2.f }, { .80f, 2.3f, 8.5f, 1.8f }, { .45f, 1.3f, 9.1f, 1.f }, { 0.f, 0.f, 9.3f, .2f } };
@@ -268,19 +269,19 @@ void PalmKitShape::Cap(int32 Row, FShape& Into)
         return Ring(U, FMath::Lerp(A[0], B[0], F) * Eight, Over(U, FMath::Lerp(A[1], B[1], F)), FMath::Lerp(A[2], B[2], F) + .16f * FMath::Cos(U * 3.f * KitTurn + 1.f) * V, FMath::Lerp(A[3], B[3], F));
     }, [](float, float) { return KitPlain(KitNavy); });
     KitSheet(Into, 40, 6, Cloth, Heart, [&](float U, float V) { const float A = V * KitTurn; return Ring(U, 1.f, Over(U, 3.25f) + .2f * FMath::Cos(A), 7.05f + .2f * FMath::Sin(A), 1.8f); }, [](float, float) { return KitPlain(KitBlack); });     // piping
-    // The peak, from temple to temple, bending down.
+    // The peak, from temple to temple, bending down. It leaves the band high and bends most at its rim: a fringe stands out under it, and came up through a flat one.
     for (int32 Under = 0; Under < 2; ++Under)
         KitSheet(Into, 18, 4, Leather, FVector3f(0.f, Head.Z + 6.f, Under ? Foot + 40.f : Foot - 40.f), [&](float U, float V)
         {
             const float Way = FMath::Pow(FMath::Max(FMath::Sin(FMath::Clamp(U, 0.f, 1.f) * KitPi), 0.f), .6f);
-            FVector3f P = Ring((24.f + 132.f * U) / 360.f, 1.f, .3f + 5.6f * V * Way, .35f, 1.2f);
-            P.Z -= V * (1.5f + 1.1f * Way) + .8f * V * V + (Under ? .25f : 0.f);
+            FVector3f P = Ring((24.f + 132.f * U) / 360.f, 1.f, .3f + 5.6f * V * Way, 1.2f, 1.2f);
+            P.Z -= V * (.35f + 1.1f * Way) + 2.f * V * V + (Under ? .25f : 0.f);
             return P;
         }, [](float, float) { return KitPlain(KitPatent); });
-    KitSheet(Into, 20, 6, Metal, Heart, [&](float U, float V) { const float A = V * KitTurn; return Ring((22.f + 136.f * U) / 360.f, 1.f, .75f + .2f * FMath::Cos(A), .95f + .42f * FMath::Sin(A), 1.2f); }, [](float, float) { return KitPlain(KitGold); });
+    KitSheet(Into, 20, 6, Metal, Heart, [&](float U, float V) { const float A = V * KitTurn; return Ring((22.f + 136.f * U) / 360.f, 1.f, .75f + .2f * FMath::Cos(A), 1.65f + .42f * FMath::Sin(A), 1.2f); }, [](float, float) { return KitPlain(KitGold); });
     for (int32 Side = -1; Side <= 1; Side += 2)
     {
-        const FVector3f At = Ring((90.f + 69.f * Side) / 360.f, 1.f, .7f, 1.f, 1.2f);
+        const FVector3f At = Ring((90.f + 69.f * Side) / 360.f, 1.f, .7f, 1.7f, 1.2f);
         KitBox(Into, FKitFrame(At, At - Heart, FVector3f(0.f, 0.f, 1.f)), FVector3f(0.f, .15f, 0.f), FVector3f(.55f, .35f, .55f), .3f, Metal, KitGold);
     }
     KitBadge(Into, FKitFrame(FVector3f(0.f, Head.Z + Head.Y + 1.45f, Foot + 7.f), FVector3f(0.f, 1.f, -.07f), FVector3f(0.f, 0.f, 1.f)), 4.3f, 5.f, .5f);      // before the piping, or that cuts through the word

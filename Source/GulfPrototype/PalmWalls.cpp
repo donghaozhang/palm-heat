@@ -381,6 +381,7 @@ void UPalmWalls::Renew(FWall& Wall)
     Wall.Asked = INDEX_NONE;
     Wall.Free = Wall.Shut = Wall.Air = 0;
     Wall.Cells.Empty();
+    Wall.Taken.Empty();
     Wall.Sheets.Empty();
 }
 
@@ -721,35 +722,57 @@ bool UPalmWalls::Look(FWall& Wall, double Until)
         if (!Wall.Of.IsValid() || !Survey(Wall)) { Wall.Is = FWall::Bare; return true; }
         Wall.Asked = 0;
     }
-    const int32 Across = FMath::Max(1, FMath::CeilToInt32(Wall.On.Long / Grid)), Lines = FMath::Max(3, FMath::CeilToInt32((Wall.On.High - 26.f) / (Wall.bGarden ? Grid : Grid * 1.4f)) + 1);
+    const int32 Across = FMath::Max(1, FMath::CeilToInt32(Wall.On.Long / Grid)), Lines = FMath::Max(3, FMath::CeilToInt32((Wall.On.High - 26.f) / (Wall.bGarden ? Grid : Grid * 1.4f)) + 1), Many = Across * Lines;
     const float Wide = Wall.On.Long / Across, Tall = (Wall.On.High - 26.f) / (Lines - 1);
-    if (Wall.Cells.Num() == 0) Wall.Cells.SetNumZeroed(Across * Lines);
-    for (int32 Nth = 0; Wall.Asked < Wall.Cells.Num(); ++Nth)
+    const auto IsFree = [&](float R, float U, bool& bAir)
     {
-        if ((Nth & 15) == 15 && FPlatformTime::Seconds() > Until) return false;
-        const int32 I = Wall.Asked++;
-        const float R = (I % Across + .5f) * Wide, U = 14.f + I / Across * Tall;
-        if (Wall.On.Not.ContainsByPredicate([R, U](const FPalmWallBox& No) { return R > No.R0 && R < No.R1 && U > No.U0 && U < No.U1; })) { ++Wall.Shut; continue; }
         FDepth Met;
         const EHit Hit = Ask(Wall, R, U, Wall.Plane + Before, Wall.Plane - 14.f, Met);
-        if (Hit == EHit::Wall && FMath::Abs(Met.Out - Wall.Plane) < .8f) { ++Wall.Free; continue; }
-        Wall.Cells[I] = 1;
-        ++(Hit == EHit::Air ? Wall.Air : Wall.Shut);
-    }
-    // Cells side by side that are taken become one place to keep clear of, and so do the same ones a line higher.
-    TArray<FPalmWallBox> Taken;
-    for (int32 Line = 0; Line < Lines; ++Line)
-        for (int32 X = 0; X < Across; ++X)
+        bAir = Hit == EHit::Air;
+        return Hit == EHit::Wall && FMath::Abs(Met.Out - Wall.Plane) < .8f;
+    };
+    if (Wall.Asked < Many)
+    {
+        if (Wall.Cells.Num() != Many) Wall.Cells.Init(0, Many);
+        for (int32 Nth = 1; Wall.Asked < Many; ++Nth)
         {
-            if (!Wall.Cells[Line * Across + X]) continue;
-            const int32 From = X;
-            while (X + 1 < Across && Wall.Cells[Line * Across + X + 1]) ++X;
-            const FPalmWallBox Box{From * Wide, Line == 0 ? -5.f : 14.f + (Line - .5f) * Tall, (X + 1) * Wide, Line == Lines - 1 ? Wall.On.High + 5.f : 14.f + (Line + .5f) * Tall};
-            FPalmWallBox* const Below = Taken.FindByPredicate([&Box](const FPalmWallBox& B) { return B.R0 == Box.R0 && B.R1 == Box.R1 && FMath::Abs(B.U1 - Box.U0) < 1.f; });
-            if (Below) Below->U1 = Box.U1; else Taken.Add(Box);
+            if ((Nth & 15) == 0 && FPlatformTime::Seconds() > Until) return false;
+            const int32 I = Wall.Asked++;
+            const float R = (I % Across + .5f) * Wide, U = 14.f + I / Across * Tall;
+            if (Wall.On.Not.ContainsByPredicate([R, U](const FPalmWallBox& No) { return R > No.R0 && R < No.R1 && U > No.U0 && U < No.U1; })) { ++Wall.Shut; continue; }
+            bool bAir = false;
+            if (IsFree(R, U, bAir)) { ++Wall.Free; continue; }
+            Wall.Cells[I] = 1;
+            ++(bAir ? Wall.Air : Wall.Shut);
         }
-    Wall.On.Not.Append(Taken);
-    Wall.Cells.Empty();
+        // Cells side by side that are taken become one place to keep clear of, and so do the same ones a line higher.
+        for (int32 Line = 0; Line < Lines; ++Line)
+            for (int32 X = 0; X < Across; ++X)
+            {
+                if (!Wall.Cells[Line * Across + X]) continue;
+                const int32 From = X;
+                while (X + 1 < Across && Wall.Cells[Line * Across + X + 1]) ++X;
+                const FPalmWallBox Box{From * Wide, Line == 0 ? -5.f : 14.f + (Line - .5f) * Tall, (X + 1) * Wide, Line == Lines - 1 ? Wall.On.High + 5.f : 14.f + (Line + .5f) * Tall};
+                FPalmWallBox* const Below = Wall.Taken.FindByPredicate([&Box](const FPalmWallBox& B) { return B.R0 == Box.R0 && B.R1 == Box.R1 && FMath::Abs(B.U1 - Box.U0) < 1.f; });
+                if (Below) Below->U1 = Box.U1; else Wall.Taken.Add(Box);
+            }
+        Wall.Cells.Empty();
+    }
+    // Their edges lie somewhere between two rays: a few more tell where, or a bill would reach round a corner.
+    for (int32 Nth = 0; Wall.Asked < Many + Wall.Taken.Num() * 2; ++Wall.Asked, ++Nth)
+    {
+        if (Nth > 0 && FPlatformTime::Seconds() > Until) return false;
+        FPalmWallBox& Box = Wall.Taken[(Wall.Asked - Many) / 2];
+        const bool bLeft = !((Wall.Asked - Many) & 1);
+        float& Edge = bLeft ? Box.R0 : Box.R1;
+        if (Edge < 1.f || Edge > Wall.On.Long - 1.f) continue;
+        const float U = FMath::Clamp((Box.U0 + Box.U1) * .5f, 14.f, Wall.On.High - 12.f), Out = bLeft ? -Wide * .5f : Wide * .5f;
+        float Good = Edge + Out, Bad = Edge - Out;
+        for (int32 K = 0; K < 4; ++K) { const float Mid = (Good + Bad) * .5f; bool bAir = false; (IsFree(Mid, U, bAir) ? Good : Bad) = Mid; }
+        Edge = Good;
+    }
+    Wall.On.Not.Append(Wall.Taken);
+    Wall.Taken.Empty();
     // A wall that is hidden for the most part is not worth a mesh.
     if (Wall.Free * 12 < Wall.Free + Wall.Shut + Wall.Air || Wall.Free < 8) Wall.Is = FWall::Bare;
     else if (!Wall.bGarden) Upstairs(Wall);

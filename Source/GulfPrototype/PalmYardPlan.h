@@ -34,13 +34,15 @@ struct FPalmYardPlan
     struct FPlant { FVector At; double Yaw = 0., High = 100.; bool bPalm = false; };
     struct FCar { FVector At; double Yaw = 0.; int32 Which = 0; };
     struct FNet { FVector2D From, To; double Low = 0., High = 0.; };                // wire between posts
+    struct FGlow { FVector At, To; uint32 Hex = 0xFFFFFF; double Power = 0., Reach = 0.; };     // a lamp at night, in candela and cm; one that shines all round has To where it is
 
     TArray<FPart> Parts;
     TArray<FSolid> Solids;
     TArray<FPlant> Plants;
     TArray<FCar> Cars;
     TArray<FNet> Nets;
-    TArray<FVector> Glows;              // where a small lamp would do some good at night
+    TArray<FGlow> Lights;
+    TArray<FVector> Glows;
     FPalmYardPool Basin;
     FVector Pool = FVector::ZeroVector;
     bool bPool = false;

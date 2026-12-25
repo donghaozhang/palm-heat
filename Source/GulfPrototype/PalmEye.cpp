@@ -50,7 +50,7 @@ public:
     FPalmEyeWatch(const FAutoRegister& Auto, UWorld* InWorld) : FWorldSceneViewExtension(Auto, InWorld) {}
     virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
     {
-        if (!InView.State || InView.bIsSceneCapture) return;
+        if (!InView.State || InView.bIsSceneCapture || InView.PlayerIndex > 0) return;          // with palm.Twin 1 there is a second picture beside his; the light is set by what he sees
         // 0 = nothing has come back from the renderer, as after a view was made anew. That is not a black picture: the last number stands.
         if (const float Read = InView.State->GetLastEyeAdaptationExposure(); Read > 0.f) Scale = Read;
         if (const float Read = InView.State->GetLastAverageSceneLuminance(); Read > 0.f) Luminance = Read;

@@ -34,6 +34,9 @@ static FAutoConsoleVariableRef CVarPalmBoardKerb(TEXT("palm.Board.Kerb"), GPalmB
 static int32 GPalmBoardBreak = 1;
 static FAutoConsoleVariableRef CVarPalmBoardBreak(TEXT("palm.Board.Break"), GPalmBoardBreak,
     TEXT("1: when getting in or out is cut short, the door falls shut in half a second, and if he died he lies by the door where he was last seen. One line PALM_BOARDBREAK. 0: the door is shut in the same frame, and he lies where he stood when it began, as before."));
+static int32 GPalmBoardGuest = 1;
+static FAutoConsoleVariableRef CVarPalmBoardGuest(TEXT("palm.Board.Guest"), GPalmBoardGuest,
+    TEXT("1: passengers, strangers at the wheel and policemen put one foot after the other from the ground over the sill, hold on to the window frame, and reach for the door as it comes in. 0: they glide into the seat, as before."));
 static int32 GPalmBoardTouch = 1;
 static FAutoConsoleVariableRef CVarPalmBoardTouch(TEXT("palm.Board.Touch"), GPalmBoardTouch,
     TEXT("1: at either door the palm lies on what it holds, fingers hooked under the flap of the handle, round the window frame, over the grip inside, flat on the skin to push the door shut, and the soles stand on the ground under each foot. One line PALM_DOORHANDS tells how far off both were. ")
@@ -499,6 +502,49 @@ void NbHand(UPoseableMeshComponent* Rider, const FNbHandRig& Rig, int32 Hand, co
     Rider->MarkRefreshTransformDirty();
 }
 
+FTransform NbBoneIn(const FReferenceSkeleton& Ref, const TArray<FTransform>& Bones, FName Name, const FTransform& Root = FTransform::Identity)
+{
+    FTransform T = FTransform::Identity;
+    for (int32 P = Ref.FindBoneIndex(Name); P != INDEX_NONE; P = Ref.GetParentIndex(P)) T = T * Bones[P];
+    return T * Root;
+}
+
+bool NbRigLeg(const FReferenceSkeleton& Ref, int32 Leg, FNbLegRig& Out)
+{
+    for (const FName Name : NbLegNames[Leg]) if (Ref.FindBoneIndex(Name) == INDEX_NONE) return false;
+    const TArray<FTransform>& Rest = Ref.GetRefBonePose();
+    const FTransform A = NbBoneIn(Ref, Rest, NbLegNames[Leg][0]), B = NbBoneIn(Ref, Rest, NbLegNames[Leg][1]), C = NbBoneIn(Ref, Rest, NbLegNames[Leg][2]);
+    const FVector Femur = B.GetLocation() - A.GetLocation(), Shin = C.GetLocation() - B.GetLocation();
+    const FVector Normal = FVector::CrossProduct(FVector::YAxisVector, C.GetLocation() - A.GetLocation()).GetSafeNormal();
+    Out.Femur = float(Femur.Size());
+    Out.Shin = float(Shin.Size());
+    Out.ThighFromPlane = NbFrame(Femur, Normal).Inverse() * A.GetRotation();
+    Out.CalfFromPlane = NbFrame(Shin, Normal).Inverse() * B.GetRotation();
+    return Out.Femur >= 10.f && Out.Shin >= 10.f;
+}
+
+const FName NbFingerNames[2][12] = {
+    {TEXT("index_01_l"), TEXT("index_02_l"), TEXT("index_03_l"), TEXT("middle_01_l"), TEXT("middle_02_l"), TEXT("middle_03_l"),
+     TEXT("ring_01_l"), TEXT("ring_02_l"), TEXT("ring_03_l"), TEXT("pinky_01_l"), TEXT("pinky_02_l"), TEXT("pinky_03_l")},
+    {TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"), TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
+     TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"), TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")}};
+
+// Which way the fingers bend comes out in OutCurl.
+bool NbRigHand(const FReferenceSkeleton& Ref, int32 Hand, FNbHandRig& Out, FVector& OutCurl)
+{
+    const FName HandName = Hand == 0 ? TEXT("hand_l") : TEXT("hand_r");
+    if (Ref.FindBoneIndex(NbFingerNames[Hand][0]) == INDEX_NONE || Ref.FindBoneIndex(NbFingerNames[Hand][9]) == INDEX_NONE || Ref.FindBoneIndex(HandName) == INDEX_NONE) return false;
+    const auto RefAt = [&Ref](FName Name) { return NbBoneIn(Ref, Ref.GetRefBonePose(), Name); };
+    const FVector Wrist = RefAt(HandName).GetLocation(), First = RefAt(NbFingerNames[Hand][0]).GetLocation(), Last = RefAt(NbFingerNames[Hand][9]).GetLocation();
+    const FVector Along = (.5 * (First + Last) - Wrist).GetSafeNormal();
+    FVector Palm = FVector::CrossProduct(First - Wrist, Last - Wrist).GetSafeNormal();
+    if (Palm.Z > 0.) Palm = -Palm;
+    OutCurl = FVector::CrossProduct(Along, Palm).GetSafeNormal();
+    if (OutCurl.IsNearlyZero()) return false;
+    Out = {RefAt(HandName).GetRotation(), Along, Palm, float(FVector::Dist(RefAt(NbFingerNames[Hand][3]).GetLocation(), Wrist))};
+    return true;
+}
+
 FNbSat NbSatNow(UPoseableMeshComponent* Rider)
 {
     FNbSat Out;
@@ -951,56 +997,29 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     S.SeatHand[1] = At(TEXT("hand_r"), Car.BoardingSeat).GetLocation();
     Rider->BoneSpaceTransforms = Keep;
 
-    const auto RefAt = [&Ref](FName Name)
-    {
-        int32 I = Ref.FindBoneIndex(Name);
-        FTransform T = Ref.GetRefBonePose()[I];
-        for (int32 P = Ref.GetParentIndex(I); P != INDEX_NONE; P = Ref.GetParentIndex(P)) T = T * Ref.GetRefBonePose()[P];
-        return T;
-    };
+    const auto RefAt = [&Ref](FName Name) { return NbBoneIn(Ref, Ref.GetRefBonePose(), Name); };
     for (int32 Leg = 0; Leg < 2; ++Leg)
     {
-        if (Ref.FindBoneIndex(NbLegNames[Leg][0]) == INDEX_NONE || Ref.FindBoneIndex(NbLegNames[Leg][1]) == INDEX_NONE || Ref.FindBoneIndex(NbLegNames[Leg][2]) == INDEX_NONE) return false;
-        const FTransform A = RefAt(NbLegNames[Leg][0]), B = RefAt(NbLegNames[Leg][1]), C = RefAt(NbLegNames[Leg][2]);
-        const FVector Femur = B.GetLocation() - A.GetLocation(), Shin = C.GetLocation() - B.GetLocation();
-        const FVector Normal = FVector::CrossProduct(FVector::YAxisVector, C.GetLocation() - A.GetLocation()).GetSafeNormal();
-        S.Rig[Leg].Femur = float(Femur.Size());
-        S.Rig[Leg].Shin = float(Shin.Size());
-        S.Rig[Leg].ThighFromPlane = NbFrame(Femur, Normal).Inverse() * A.GetRotation();
-        S.Rig[Leg].CalfFromPlane = NbFrame(Shin, Normal).Inverse() * B.GetRotation();
-        if (S.Rig[Leg].Femur < 10.f || S.Rig[Leg].Shin < 10.f) return false;
-
-        S.Foot[Leg].RefRot = C.GetRotation();
-        Yaw0[Leg] = float((S.Foot[Leg].Rot0 * C.GetRotation().Inverse()).Rotator().Yaw) + 90.f;
+        if (!NbRigLeg(Ref, Leg, S.Rig[Leg])) return false;
+        S.Foot[Leg].RefRot = RefAt(NbLegNames[Leg][2]).GetRotation();
+        Yaw0[Leg] = float((S.Foot[Leg].Rot0 * S.Foot[Leg].RefRot.Inverse()).Rotator().Yaw) + 90.f;
         S.Foot[Leg].Yaw0 = Yaw0[Leg];
     }
 
     {
-        static const TCHAR* const FingerNames[2][12] = {
-            {TEXT("index_01_l"), TEXT("index_02_l"), TEXT("index_03_l"), TEXT("middle_01_l"), TEXT("middle_02_l"), TEXT("middle_03_l"),
-             TEXT("ring_01_l"), TEXT("ring_02_l"), TEXT("ring_03_l"), TEXT("pinky_01_l"), TEXT("pinky_02_l"), TEXT("pinky_03_l")},
-            {TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r"), TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r"),
-             TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r"), TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")}};
         for (int32 Hand = 0; Hand < 2; ++Hand)
         {
             S.FingerNum[Hand] = 0;
-            const FName HandName = Hand == 0 ? TEXT("hand_l") : TEXT("hand_r");
-            if (Ref.FindBoneIndex(FingerNames[Hand][0]) == INDEX_NONE || Ref.FindBoneIndex(FingerNames[Hand][9]) == INDEX_NONE || Ref.FindBoneIndex(HandName) == INDEX_NONE) continue;
-            const FVector Wrist = RefAt(HandName).GetLocation(), First = RefAt(FingerNames[Hand][0]).GetLocation(), Last = RefAt(FingerNames[Hand][9]).GetLocation();
-            const FVector Along = (.5 * (First + Last) - Wrist).GetSafeNormal();
-            FVector Palm = FVector::CrossProduct(First - Wrist, Last - Wrist).GetSafeNormal();
-            if (Palm.Z > 0.) Palm = -Palm;
-            const FVector Curl = FVector::CrossProduct(Along, Palm).GetSafeNormal();
-            if (Curl.IsNearlyZero()) continue;
-            S.HandRig[Hand] = {RefAt(HandName).GetRotation(), Along, Palm, float(FVector::Dist(RefAt(FingerNames[Hand][3]).GetLocation(), Wrist))};
+            FVector Curl;
+            if (!NbRigHand(Ref, Hand, S.HandRig[Hand], Curl)) continue;
             for (int32 J = 0; J < 12; ++J)
             {
-                const int32 Bone = Ref.FindBoneIndex(FingerNames[Hand][J]);
+                const int32 Bone = Ref.FindBoneIndex(NbFingerNames[Hand][J]);
                 if (Bone == INDEX_NONE || Bone >= Bones) continue;
                 const int32 At2 = S.FingerNum[Hand]++;
                 S.Finger[Hand][At2] = Bone;
                 S.FingerJoint[Hand][At2] = uint8(J % 3);
-                S.FingerAxis[Hand][At2] = RefAt(FingerNames[Hand][J]).GetRotation().UnrotateVector(Curl);
+                S.FingerAxis[Hand][At2] = RefAt(NbFingerNames[Hand][J]).GetRotation().UnrotateVector(Curl);
                 S.FingerRest[Hand][At2] = Ref.GetRefBonePose()[Bone].GetRotation();
             }
         }
@@ -1880,6 +1899,82 @@ void FPalmBoardNewB::Tail(APalmVehicle& Car, float U)
         }
     }
     Rider->RefreshBoneTransforms();
+}
+
+void FPalmBoardNewB::Guest(UPoseableMeshComponent& Body, const FTransform& Door, const TArray<FTransform>& Stood, const FTransform& Seat, const TArray<FTransform>& Sat, float In)
+{
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Body.GetOwner());
+    const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Body.GetSkinnedAsset());
+    const FNbBody* const Shape = Car ? NbBodyOf(Car->PackRow) : nullptr;
+    const float Side = Door.GetLocation().Y < 0. ? -1.f : 1.f;
+    const UStaticMeshComponent* const Leaf = Car ? DoorAt(*Car, Side) : nullptr;
+    if (GPalmBoardGuest == 0 || !Mesh || !Shape || !Leaf || Door.GetLocation().Y * Seat.GetLocation().Y < 0.) return;       // across to the other seat it stays the plain blend
+    const float Open = NbAjar(*Leaf) * 66.f;
+    if (In <= 0.f || (In >= 1.f && Open < 1.f)) return;
+    const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+    if (Stood.Num() != Ref.GetNum() || Sat.Num() != Ref.GetNum()) return;
+    constexpr auto Space = EBoneSpaces::ComponentSpace;
+    const auto Now = [&Body](FName Name) { return Body.GetRelativeTransform().TransformPosition(Body.GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace)); };
+
+    // The leg by the seat goes first, the one by the street stays on the ground until his weight is inside.
+    FNbLegRig Rig[2];
+    if (NbRigLeg(Ref, 0, Rig[0]) && NbRigLeg(Ref, 1, Rig[1]))
+    {
+        const FPalmCabinRow& Cabin = PalmVehicleCabin::FindCabin(Shape->Key);
+        const double OverSill = double(Cabin.FloorZ) + Cabin.SillRise + 14.5, SillY = FMath::Abs(Leaf->GetRelativeLocation().Y) - 6.;
+        const int32 First = Side < 0.f ? 1 : 0;
+        const float On = NbRamp(In, 0.f, .05f) * (1.f - NbRamp(In, .96f, 1.f));
+        FTransform Shoe[2];
+        FVector Aim[2];
+        double Lower = 0.;
+        for (int32 Leg = 0; Leg < 2; ++Leg)
+        {
+            const FTransform Street = NbBoneIn(Ref, Stood, NbLegNames[Leg][2], Door), Inside = NbBoneIn(Ref, Sat, NbLegNames[Leg][2], Seat);
+            const float From = Leg == First ? .05f : .42f, To = Leg == First ? .52f : .94f, U = NbRamp(In, From, To), Turns = NbRamp(In, FMath::Lerp(From, To, .4f), To);      // the toes turn ahead inside, clear of the open leaf
+            const FVector A = Street.GetLocation(), B = Inside.GetLocation();
+            const double Cross = FMath::Clamp((FMath::Abs(A.Y) - SillY) / FMath::Max(1., FMath::Abs(A.Y) - FMath::Abs(B.Y)), .2, .8);
+            const double Rise = FMath::Max(5., (OverSill - FMath::Lerp(A.Z, B.Z, Cross)) / (4. * Cross * (1. - Cross)));
+            Shoe[Leg] = FTransform(FQuat::Slerp(Street.GetRotation(), Inside.GetRotation(), Turns), FVector(FMath::Lerp(A.X, B.X, U), FMath::Lerp(A.Y, B.Y, U), FMath::Lerp(A.Z, B.Z, U) + Rise * 4. * U * (1. - U)));
+            const FVector SatHip = NbBoneIn(Ref, Sat, NbLegNames[Leg][0], Seat).GetLocation(), SatKnee = NbBoneIn(Ref, Sat, NbLegNames[Leg][1], Seat).GetLocation();
+            Aim[Leg] = FMath::Lerp(Door.TransformVectorNoScale(FVector::YAxisVector), (SatKnee - (SatHip + B) * .5).GetSafeNormal(), NbRamp(U, .3f, .9f)).GetSafeNormal();
+            const FVector Hip = Now(NbLegNames[Leg][0]);
+            const double Most = NbLegMost(Rig[Leg]);
+            Lower = FMath::Max(Lower, (Hip.Z - Shoe[Leg].GetLocation().Z - FMath::Sqrt(FMath::Max(0., Most * Most - FVector::DistSquared2D(Hip, Shoe[Leg].GetLocation())))) * (1. - U));
+        }
+        FTransform Root = Body.GetRelativeTransform();
+        Root.AddToTranslation(FVector(0., 0., -FMath::Clamp(Lower, 0., 16.) * On));
+        Body.SetRelativeTransform(Root);
+        for (int32 Leg = 0; Leg < 2; ++Leg) NbLeg(&Body, Rig[Leg], Leg, Shoe[Leg], Aim[Leg], On);
+    }
+
+    // The hand by the hinge: up the window frame until he is in, then on the grip as soon as the leaf has come near enough, and off it before it is shut.
+    const int32 Hand = Side < 0.f ? 0 : 1;
+    FNbHandRig Holds;
+    FVector Curl;
+    if (!NbRigHand(Ref, Hand, Holds, Curl)) return;
+    const FName Arm[3] = {Hand == 0 ? TEXT("upperarm_l") : TEXT("upperarm_r"), Hand == 0 ? TEXT("lowerarm_l") : TEXT("lowerarm_r"), Hand == 0 ? TEXT("hand_l") : TEXT("hand_r")};
+    if (Body.GetBoneIndex(Arm[0]) == INDEX_NONE || Body.GetBoneIndex(Arm[1]) == INDEX_NONE) return;
+    const FTransform LeafT = Side < 0.f ? Leaf->GetRelativeTransform() : FPalmDoorSide::Leaf(Leaf->GetRelativeTransform());
+    const FVector Over(1., Side < 0.f ? 1. : -1., 1.);
+    const double Long = FVector::Dist(Now(Arm[0]), Now(Arm[1])) + FVector::Dist(Now(Arm[1]), Now(Arm[2]));
+    for (const int32 Place : {2, 3})
+    {
+        const FVector On = Over * LeafT.TransformPosition(Shape->Touch[Place]), Along = Over * LeafT.TransformVectorNoScale(NbGrasps[Place].Along), Looks = Over * LeafT.TransformVectorNoScale(NbGrasps[Place].Looks);
+        const double Far = FVector::Dist(Now(Arm[0]), On - Along.GetSafeNormal() * Holds.Reach * .9);
+        const float Near = 1.f - NbRamp(float(Far / FMath::Max(1., Long)), 1.f, 1.3f);
+        const float Weight = Near * (Place == 2 ? NbRamp(In, .02f, .16f) * (1.f - NbRamp(In, .50f, .70f)) : NbRamp(In, .80f, .97f) * NbRamp(Open, 1.f, 22.f));
+        if (Weight < .01f) continue;
+        NbHand(&Body, Holds, Hand, On, Along, Looks, Over * (Place == 2 ? FVector(-.35, -.8, -.7) : FMath::Lerp(NbElbowIn, FVector(-.3, -.6, -1.), NbRamp(Open, 4.f, 30.f))), Weight);
+        for (int32 J = 0; J < 12; ++J)
+        {
+            const int32 Bone = Body.GetBoneIndex(NbFingerNames[Hand][J]);
+            if (Bone == INDEX_NONE) continue;
+            const FVector Axis = NbBoneIn(Ref, Ref.GetRefBonePose(), NbFingerNames[Hand][J]).GetRotation().UnrotateVector(Curl);
+            FTransform& Joint = Body.BoneSpaceTransforms[Bone];
+            Joint.SetRotation(FQuat::Slerp(Joint.GetRotation(), Ref.GetRefBonePose()[Bone].GetRotation() * FQuat(Axis, FMath::DegreesToRadians(NbGrasps[Place].Bent[J % 3])), Weight).GetNormalized());
+        }
+        Body.MarkRefreshTransformDirty();
+    }
 }
 
 void FPalmBoardNewB::Fit(APalmVehicle& Car, bool bNew)

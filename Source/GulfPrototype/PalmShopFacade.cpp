@@ -51,6 +51,72 @@ void Awn(FPalmModel& M, const FQuarterStyle& S, double Stripe, double Back, doub
     M.Pipe(V(-302., Low - .8, Front - .8), V(302., Low - .8, Front - .8), 1.2, I::Slate, 1.f, 4);
 }
 
+// One tongue of a hem: cloth on both sides, a cord sewn along its edge, and its foot swings out a little.
+void Tongue(FPalmModel& M, double R0, double R1, double Up, double Out, double Drop, bool bRound, I Ink, I Cord, float Light)
+{
+    constexpr int32 Of = 6;
+    const double Wide = R1 - R0, Straight = Drop * (bRound ? .4 : 1.);
+    TArray<V, TInlineAllocator<Of + 1>> Edge;
+    for (int32 N = 0; N <= Of; ++N)
+    {
+        const double A = UE_DOUBLE_PI * N / Of, Down = bRound ? Straight + FMath::Sin(A) * (Drop - Straight) : Straight;
+        Edge.Emplace(bRound ? (R0 + R1) * .5 - FMath::Cos(A) * Wide * .5 : R0 + Wide * N / Of, Up - Down, Out + Down * .07);
+    }
+    for (int32 N = 0; N < Of; ++N)
+    {
+        const V A(Edge[N].X, Up, Out), B(Edge[N + 1].X, Up, Out), In(0., 0., -.9);
+        M.Quad(A, B, Edge[N + 1], Edge[N], Ink, Light);
+        M.Quad(B + In, A + In, Edge[N] + In, Edge[N + 1] + In, Ink, Light * .7f);
+        M.Pipe(Edge[N], Edge[N + 1], .75, Cord, 1.f, 3);
+    }
+}
+
+// The same awning as it is sewn and hung: it has an underside, hangs through between its rafters, is bleached here and there, and one sees the iron that carries it.
+void Sewn(FPalmModel& M, const FQuarterStyle& S, double Stripe, double Back, double High, double Front, double Low, double Drop, bool bRound, int32 Seed)
+{
+    constexpr int32 Steps = 5;
+    constexpr double Bay = 151.;
+    const int32 Of = FMath::RoundToInt32(604. / Stripe);
+    const double Wide = 604. / Of;
+    FRandomStream Dice(Seed * 13 + 7);
+    const auto On = [&](double R, double T, double Under)
+    {
+        const double Belly = FMath::Abs(FMath::Sin(UE_DOUBLE_PI * (R + 302.) / Bay));
+        return V(R, FMath::Lerp(High, Low, T) - FMath::Sin(UE_DOUBLE_PI * T) * (1.5 + 5. * Belly) - Under, FMath::Lerp(Back, Front, T));
+    };
+    for (int32 K = 0; K < Of; ++K)
+    {
+        const double R0 = -302. + K * Wide, R1 = R0 + Wide;
+        const I Ink = S.Cloth[K % S.Cloths];
+        const float Worn = Dice.FRandRange(.90f, 1.02f);
+        for (int32 N = 0; N < Steps; ++N)
+        {
+            const double T0 = double(N) / Steps, T1 = double(N + 1) / Steps;
+            // Rain leaves its dirt where the cloth is lowest.
+            const float Light = Worn * (1.f - .10f * float(T1 * T1));
+            M.Quad(On(R0, T0, 0.), On(R1, T0, 0.), On(R1, T1, 0.), On(R0, T1, 0.), Ink, Light);
+            M.Quad(On(R1, T0, 1.1), On(R0, T0, 1.1), On(R0, T1, 1.1), On(R1, T1, 1.1), Ink, Light * .74f);
+        }
+        Tongue(M, R0, R1, Low, Front + .4, Drop, bRound, Ink, S.Cloth[(K + 1) % S.Cloths], Worn * .95f);
+    }
+    // The box it is rolled up in, the rafters, and the arms that push it out, each with its joint.
+    M.Box(V(0., High + 2.5, Back + 3.), V(305., 5., 6.), I::Slate);
+    M.Pipe(V(-303., Low - 2.4, Front - 2.), V(303., Low - 2.4, Front - 2.), 1.7, I::Slate, 1.f, 6);
+    for (int32 K = 0; K <= 4; ++K)
+    {
+        const double R = FMath::Clamp(-302. + K * Bay, -300., 300.);
+        M.Pipe(V(R, High - 3.4, Back + 2.), V(R, Low - 3., Front - 2.), 1.2, I::Slate, .95f, 5);
+        if (K != 0 && K != 4) continue;
+        M.Tri(V(R, High, Back), V(R, Low, Front), V(R, Low - 2., Back), S.Cloth[1 % S.Cloths], .84f);
+        M.Tri(V(R, Low, Front), V(R, High, Back), V(R, Low - 2., Back), S.Cloth[1 % S.Cloths], .64f);
+        const V Joint(R * .985, Low - 15., (90. + Front) * .5 + 6.);
+        M.Pipe(V(R * .985, Low - 42., 90.), Joint, 1.6, I::Slate, 1.f, 6);
+        M.Pipe(Joint, V(R * .985, Low - 3., Front - 3.), 1.4, I::Slate, 1.f, 6);
+        M.Blob(Joint, V(2.6, 2.6, 2.6), 6, 4, I::Steel);
+        M.Box(V(R * .985, Low - 42., 91.), V(3., 7., 1.4), I::Slate);
+    }
+}
+
 void Eaves(FPalmModel& M)
 {
     // Glazed tiles over the pavement; the corners turn up, and lanterns hang from the edge.
@@ -93,7 +159,7 @@ void Marquee(FPalmModel& M, const FShop& Shop)
     for (int32 K = 0; K < 12; ++K) M.Lathe(V(-270. + (K % 6) * 108., 311.6, K < 6 ? 116. : 158.), {{0.f, 0.f}, {6.f, .5f}, {7.f, 2.6f}}, 8, I::Warm, 1.f, 0.f, FPalmModel::Lamp);
 }
 
-void Barrel(FPalmModel& M, const FQuarterStyle& S)
+void Barrel(FPalmModel& M, const FQuarterStyle& S, bool bFine)
 {
     constexpr int32 Of = 16, Bend = 5;
     const double Wide = 604. / Of;
@@ -102,8 +168,13 @@ void Barrel(FPalmModel& M, const FQuarterStyle& S)
     {
         const double R0 = -302. + K * Wide;
         for (int32 N = 0; N < Bend; ++N) M.Quad(At(R0, N), At(R0 + Wide, N), At(R0 + Wide, N + 1), At(R0, N + 1), S.Cloth[K % S.Cloths], 1.f - N * .02f);
-        M.Quad(V(R0, 306., 176.), V(R0 + Wide, 306., 176.), V(R0 + Wide, 292., 177.), V(R0, 292., 177.), S.Cloth[(K + 1) % S.Cloths], .95f);
+        if (!bFine) { M.Quad(V(R0, 306., 176.), V(R0 + Wide, 306., 176.), V(R0 + Wide, 292., 177.), V(R0, 292., 177.), S.Cloth[(K + 1) % S.Cloths], .95f); continue; }
+        for (int32 N = 0; N < Bend; ++N) M.Quad(At(R0 + Wide, N) - V(0., 1.1, .6), At(R0, N) - V(0., 1.1, .6), At(R0, N + 1) - V(0., 1.1, .6), At(R0 + Wide, N + 1) - V(0., 1.1, .6), S.Cloth[K % S.Cloths], .74f);
+        Tongue(M, R0, R0 + Wide, 306., 176.4, 17., true, S.Cloth[(K + 1) % S.Cloths], S.Cloth[K % S.Cloths], .96f);
     }
+    if (bFine)
+        for (const double R : {-299., -150., 0., 150., 299.})
+            for (int32 N = 0; N < Bend; ++N) M.Pipe(At(R, N) - V(0., 2.6, 1.6), At(R, N + 1) - V(0., 2.6, 1.6), 1.3, I::White, .92f, 5);
     for (const double R : {-302., 302.}) for (int32 N = 0; N < Bend; ++N) M.Tri(V(R, 306., 10.), At(R, N), At(R, N + 1), S.Cloth[1], .85f);
     for (const double R : {-298., 0., 298.}) M.Pipe(V(R, 294., 90.), V(R, 304., 175.), 1.3, I::White, 1.f, 4);
 }
@@ -337,14 +408,26 @@ void Front(FPalmModel& Into, const FShop& Shop)
     M.Quad(V(Door - 48., 1.4, 54.), V(Door + 48., 1.4, 54.), V(Door + 48., 1.4, 88.), V(Door - 48., 1.4, 88.), I::Coal, 1.1f);
     M.Picture(V(Door + Side * 30., 190., Step + 3.), 12., 6., P::Door, Shop.bShut ? 1 : 2, FPalmModel::Solid);
     M.Lathe(V(Door, 281., 68.), {{0.f, 0.f}, {9.f, .6f}, {10.f, 4.f}}, 9, I::Warm, 1.f, 0.f, FPalmModel::Lamp);
+    if (Shop.bFine)
+    {
+        // What a hand and a foot find on it: a plate below, a bar to pull, hinges, what shuts it, and a worn step of stone.
+        const double Pull = Door - Side * 35., Hinge = Door + Side * 47.;
+        M.Box(V(Door, 12., Step + 3.), V(42., 9.5, .6), S.Trim, .9f);
+        M.Pipe(V(Pull, 82., Step + 9.), V(Pull, 132., Step + 9.), 1.5, S.Trim, 1.1f, 7);
+        for (const double U : {87., 127.}) M.Pipe(V(Pull, U, Step + 2.), V(Pull, U, Step + 9.), 1.1, S.Trim, 1.f, 5);
+        for (const double U : {26., 112., 198.}) M.Pipe(V(Hinge, U - 5., Step + 4.), V(Hinge, U + 5., Step + 4.), 1.5, I::Steel, 1.f, 6);
+        M.Box(V(Door + Side * 22., 205., Step + 5.), V(12., 2.8, 2.8), I::Slate);
+        M.Pipe(V(Door + Side * 12., 208., Step + 6.), V(Door - Side * 10., 214., Step + 4.), .8, I::Steel, 1.f, 4);
+        M.Quad(V(Door - 55., 3., Step), V(Door + 55., 3., Step), V(Door + 55., 1.8, Step + 14.), V(Door - 55., 1.8, Step + 14.), I::Ash, .9f);
+    }
     if (Shop.bShut) { for (double U = 215.; U > 6.; U -= 11.) { M.Quad(V(Door - 46., U, Step + 5.), V(Door + 46., U, Step + 5.), V(Door + 46., U - 8., Step + 7.), V(Door - 46., U - 8., Step + 7.), I::Ash, .9f); M.Quad(V(Door - 46., U - 8., Step + 7.), V(Door + 46., U - 8., Step + 7.), V(Door + 46., U - 11., Step + 5.), V(Door - 46., U - 11., Step + 5.), I::Ash, .5f); } }
     switch (Quarter)
     {
     case Lanterns: Eaves(M); break;
     case Marquees: Marquee(M, Shop); break;
-    case Gardens: Awn(M, S, 30., 6., 388., 172., 318., 24., true); break;
-    case Harbour: Barrel(M, S); break;
-    case Surf: Awn(M, S, 26., 6., 382., 178., 322., 13., false); M.Pipe(V(-316., 321., 180.), V(316., 321., 180.), 3.4, I::Tan, 1.f, 6); break;
+    case Gardens: if (Shop.bFine) Sewn(M, S, 30., 6., 388., 172., 318., 24., true, Shop.Seed); else Awn(M, S, 30., 6., 388., 172., 318., 24., true); break;
+    case Harbour: Barrel(M, S, Shop.bFine); break;
+    case Surf: if (Shop.bFine) Sewn(M, S, 26., 6., 382., 178., 322., 13., false, Shop.Seed); else Awn(M, S, 26., 6., 382., 178., 322., 13., false); M.Pipe(V(-316., 321., 180.), V(316., 321., 180.), 3.4, I::Tan, 1.f, 6); break;
     default: Tin(M, Shop); break;
     }
     if (Shop.Trade == 9)
@@ -408,12 +491,27 @@ void Outside(FPalmModel& Into, const FShop& Shop)
     }
 }
 
-void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed)
+void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed, bool bFine)
 {
     FPalmModel& M = Into;
     M.bInside = false;
     if (Wide < 60.) return;
     Quarter = (Quarter % Quarters + Quarters) % Quarters;
+    const V Was = M.Origin;
+    if (bFine)
+    {
+        // The windows of the house are painted on its wall, and nobody hangs bills and pipes on glass. A skin of boards or plaster in the colours of the quarter goes over
+        // them, with a foot, a ledge and a post at either end. It is thick enough not to flicker with the wall from the far end of the street.
+        const FQuarterStyle& S = Styles[Quarter];
+        const double Middle = Wide * .5, Broad = Wide * .5 + 3.;
+        M.Clad(V(Middle, 184., 2.), V(Broad, 180., 2.), P::Worn, Quarter * 2 + 1, 100.);
+        for (const double R : {2., Wide - 2.}) M.Clad(V(R, 184., 3.2), V(5., 180., 3.2), P::Worn, Quarter * 2, 100.);
+        M.Box(V(Middle, 13., 3.4), V(Broad, 13., 3.4), S.Post, .8f);
+        M.Box(V(Middle, 27.4, 3.), V(Broad, 1.4, 3.), S.Trim, .9f);
+        M.Box(V(Middle, 359., 3.6), V(Broad, 4., 3.6), S.Post);
+        M.Box(V(Middle, 366., 5.), V(Broad, 3., 5.), S.Trim);
+        M.Origin.Z += 3.8;
+    }
     FRandomStream Dice(Seed * 17 + Quarter * 5 + 2);
     // A pipe from the roof and the meters; then bills, one over the other; then spray.
     const double Pipe = Dice.FRand() < .5f ? 16. : Wide - 16.;
@@ -436,7 +534,7 @@ void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed)
         if (Dice.FRand() < .45f) M.Picture(V(R + 14., U - 26., 2.9 + K * .25), Big * .8, Big * 1.2, P::Poster, Which + 3);
     }
     if (Quarter == Nights || Quarter == Lanterns || Quarter == Marquees || Dice.FRand() < .3f) M.Picture(V(Wide * .5, 66., 1.2), FMath::Min(Wide * .42, 118.), FMath::Min(Wide * .42, 118.) * .5, P::Tag, Dice.RandRange(0, 3));
-    if (Wide < 200.) return;
+    if (Wide < 200.) { M.Origin = Was; return; }
     const V Foot(Wide * .5 + Dice.FRandRange(-20.f, 20.f), 0., 34.);
     switch (Quarter)
     {
@@ -454,5 +552,6 @@ void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed)
         M.Box(Middle, V(36., 23., 20.), I::Bone, .85f); M.Box(Middle + V(-6., 0., 20.6), V(24., 17., .8), I::Slate); for (int32 K = 0; K < 5; ++K) M.Box(Middle + V(-6., -13. + K * 6.5, 21.6), V(24., 1., .6), I::Ash);
         for (const double E : {-28., 28.}) M.Pipe(Middle + V(E, -23., 16.), Middle + V(E, -44., -20.), 1.4, I::Slate, 1.f, 4);
     }
+    M.Origin = Was;
 }
 }

@@ -7,11 +7,12 @@
 class APalmVehicle;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UPalmStreetWater;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-// What the wheels throw up on a wet street: a low mist behind each of them that thickens with the speed, and a sheet of water to the side where one runs through a pool.
-// Six cars at most, the nearest that move, and eight sheets; two shapes for all, made at the start.
+// What is thrown up on a wet street: a low mist behind every wheel that thickens with the speed, a sheet of water to the side where one runs through a pool, and a
+// little crown round his shoe where the player steps into one. Six cars at most, the nearest that move, eight sheets, three crowns; three shapes for all, made at the start.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRoadSpray : public UWorldSubsystem
 {
@@ -33,19 +34,22 @@ private:
         bool bWanted = false, bMirror = false, bIn[2] = {};         // the wheels of the left, of the right stand in a pool
     };
     struct FSheet { FVector At = FVector::ZeroVector, Drift = FVector::ZeroVector; float Yaw = 0.f, Side = 1.f, Age = -1.f, Strength = 0.f; };
-    static constexpr int32 MaxCars = 6, MaxSheets = 8;
+    struct FFoot { FVector Was = FVector::ZeroVector; bool bSwings = false; };
+    static constexpr int32 MaxCars = 6, MaxSheets = 8, MaxCrowns = 3;
 
     UStaticMeshComponent* Place(UStaticMesh* Mesh, UMaterialInterface* Material);
     void Take(UWorld& World, const FVector& Camera, bool bSpare);
-    void Splash(const FMist& Mist, const FVector& At, float Yaw, float Side, const FVector& Velocity, float Strength);
+    void Walk(UWorld& World, const UPalmStreetWater& Water, float DeltaTime);
+    void Splash(bool bCrown, const FVector& At, float Yaw, float Side, const FVector& Drift, float Strength);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
-    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;                // the mist of a car, the sheet of a wheel
-    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pieces;       // the mists first, then the sheets
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;                // the mist of a car, the sheet of a wheel, the crown of a step
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pieces;       // the mists first, then the sheets, then the crowns
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;
     TArray<FMist> Mists;
-    TArray<FSheet> Sheets;
-    float NextTake = 0.f, Tinted = -1.f;
-    int32 Splashes = 0;
+    TArray<FSheet> Sheets;                      // and behind them the crowns
+    FFoot Feet[2];
+    float NextTake = 0.f, NextSound = 0.f, Tinted = -1.f;
+    int32 Splashes = 0, Steps = 0;
     bool bPrepared = false, bShown = false, bSaid = false;
 };

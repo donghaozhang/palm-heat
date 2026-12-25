@@ -426,6 +426,7 @@ void UPalmWestEnd::Place()
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmWestEnd), false);
     FCollisionObjectQueryParams Solid(ECC_WorldStatic);
     Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+    const bool bSpots = Next < Spots.Num();
     for (int32 Left = 8; Left > 0 && Next < Spots.Num(); --Left)
     {
         FSpot& Spot = Spots[Next++];
@@ -447,9 +448,10 @@ void UPalmWestEnd::Place()
         if (bDetail && (Spot.Kind == PalmA || Spot.Kind == PalmB)) { Ready[First + Pit].Add(FTransform(FRotator(0., Spot.Yaw, 0.), At)); ++Placed[Pit]; }
         if (Spot.Kind == Lamp) Heads.Add(Spot.At.TransformPosition(FVector(0., -450., 750.)));
     }
-    if (Next < Spots.Num()) return;
+    // The shops have a turn of their own: before it the houses are waited for.
+    if (bSpots) return;
 
-    // The shops. The walls of these houses stop nothing, so their places are measured, and only the ground in front is asked for.
+    // The shops. The walls of these houses may stop nothing, so their places are measured, and only the ground in front and the ledge above are asked for.
     for (FPalmShopSite& Shop : SitesAt)
     {
         const FQuat Turn = Shop.At.GetRotation();
@@ -476,13 +478,13 @@ void UPalmWestEnd::Place()
             bool bStands = false;
             if (bClear)
             {
-                // From the pavement it hides it altogether. So it goes on the edge of the ledge, or on the front of the balcony.
+                // From the pavement it hides it altogether. So it hangs before the ledge, where a rail may stand along the edge, or on the front of the balcony.
                 FShopLedge Least = LedgeOver(*GetWorld(), Shop.At, 0.);
                 for (const double Y : {-300., 300.}) if (const FShopLedge End = LedgeOver(*GetWorld(), Shop.At, Y); End.Out < Least.Out - 3. || FMath::Abs(End.Foot - Least.Foot) > 3.) Least.Out = 0.;
                 if (Least.Out > 0.)
                 {
                     bStands = Least.Head - Least.Foot < 60.;
-                    Middle = bStands ? FVector(Least.Out - 14., 0., Least.Foot + 53.) : FVector(Least.Out + 6.5, 0., (Least.Foot + Least.Head) * .5);
+                    Middle = bStands ? FVector(Least.Out + 12., 0., Least.Foot + 53.) : FVector(Least.Out + 6.5, 0., (Least.Foot + Least.Head) * .5);
                     ++Ledges;
                 }
             }
@@ -508,12 +510,21 @@ void UPalmWestEnd::Place()
     Stage = EStage::Paints;
 }
 
-// The houses get their bodies from UPalmHouses, in the same frame at the earliest. Without them nobody can say where their ledges are. It is not waited for long.
+// The houses get their bodies from UPalmHouses, in the same frame at the earliest. Without them nobody can say where their ledges are. It is not waited for long, and not at all where
+// they are to have none. Some of the shops are asked for the wall behind them, for a post in the street would answer too.
 bool UPalmWestEnd::HasBodies()
 {
-    if (!bClear || Next < Spots.Num() || SitesAt.Num() == 0 || ++Waited > 12) return true;
-    FHitResult Hit;
-    return AskAtShop(*GetWorld(), SitesAt[0].At, FVector(330., 0., 250.), FVector(-60., 0., 250.), Hit);
+    if (!bClear || Next < Spots.Num() || SitesAt.Num() == 0) return true;
+    static const IConsoleVariable* const Houses = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Houses"));
+    if ((Houses && Houses->GetInt() == 0) || ++Waited > 60) return true;
+    int32 Asked = 0, Stand = 0;
+    for (int32 I = 0; I < SitesAt.Num(); I += 6)
+    {
+        FHitResult Hit;
+        ++Asked;
+        Stand += AskAtShop(*GetWorld(), SitesAt[I].At, FVector(330., 0., 250.), FVector(-60., 0., 250.), Hit) && Hit.GetComponent() && Hit.GetComponent()->Bounds.BoxExtent.Z > 350. ? 1 : 0;
+    }
+    return Stand * 4 >= Asked * 3;
 }
 
 void UPalmWestEnd::Survey()
@@ -700,8 +711,9 @@ bool UPalmWestEnd::Signs()
             for (int32 K = 0; K < 4; ++K) Shape.Quad(A + Ring[K], B + Ring[K], B + Ring[(K + 1) & 3], A + Ring[(K + 1) & 3], 1);
             bIron = true;
         };
-        // On a ledge the board stands on feet and leans on struts; the tall sign hangs on two arms from the wall behind the ledge and on a stay from above.
-        if (Sign.Back > 0.f && !Sign.bBlade) for (const double Y : {-296., -99., 99., 296.}) { Bar(FVector(-13., Y, 30.), FVector(-64., Y, -52.), 1.7); Bar(FVector(-14., Y, 38.), FVector(-14., Y, -53.), 2.2); }
+        // Before a ledge the board hangs on irons that stand on it; the tall sign hangs on two arms from the wall behind the ledge and on a stay from above.
+        if (Sign.Back > 0.f && !Sign.bBlade)
+            for (const double Y : {-296., -99., 99., 296.}) { Bar(FVector(-14.8, Y, 40.), FVector(-14.8, Y, -53.), 2.2); Bar(FVector(-14.8, Y, -51.), FVector(-62., Y, -51.), 1.7); Bar(FVector(-14.8, Y, 24.), FVector(-60., Y, -50.), 1.5); }
         if (Sign.Back > 0.f && Sign.bBlade)
         {
             for (const double Z : {60., 270.}) Bar(FVector(-Sign.Back, 0., Z), FVector(BladeIn + 2., 0., Z), 3.4);

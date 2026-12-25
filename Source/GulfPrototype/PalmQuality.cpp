@@ -28,6 +28,7 @@ namespace
 TAutoConsoleVariable<int32> CVarQuality(TEXT("palm.Quality"), -1, TEXT("The quality of the picture: -1 = as chosen in the settings, 0 = only what the project's files say, as before, 1 = saver, 2 = balanced, 3 = sharp."));
 TAutoConsoleVariable<int32> CVarQualityAuto(TEXT("palm.Quality.Auto"), 1, TEXT("1 = the share of the picture that is drawn follows the frame times, 0 = it stays at r.ScreenPercentage."));
 TAutoConsoleVariable<int32> CVarQualityRelief(TEXT("palm.Quality.Relief"), 0, TEXT("How many steps of finer things the balanced picture may give up while the frames are late although as few pixels as it allows are drawn already, 0 to 3. 0 = none, only the pixels. 1 = everybody but the hero a form coarser, measured: .9 ms, but not yet looked at from near by. The other steps did not measure as a gain."));
+TAutoConsoleVariable<int32> CVarQualityJudge(TEXT("palm.Quality.Judge"), 1, TEXT("When fewer pixels are drawn. 0: the frames are late and the engine's own time of the graphics chip is long (as before). 1: also where none of the processor's threads can be the reason, because the engine now and then leaves a part of the chip's time out; and the frames are held closer to the limit."));
 TAutoConsoleVariable<float> CVarQualityShare(TEXT("palm.Quality.Share"), 0.f, TEXT("For tests: draw this share of the picture's width and height, 0.25 to 1. 0 = off."));
 
 // What a quality changes besides the share. nullptr: stays as the project's files say. Balanced changes nothing by itself, only by the relief.
@@ -285,8 +286,11 @@ void Steer(const FIntPoint& Size)
     // A frame that is late while the chip has time to spare waits for the processor: fewer pixels would not help it.
     // The time of the chip alone says little: where the rate has a limit it slows itself down until the frame is nearly full.
     // Late frames alone are not enough to go by: all of them can take a millisecond or two too long, 55 a second, without one of them being called late.
-    const bool bLate = Span.Late > .2f;
-    if ((bLate || Span.Steady > 1.03f * Budget) && Span.Gpu > .8f * Budget)
+    // The engine's time of the chip leaves out what one batch of work still does after a later one is through. By the sea it said 13.2 ms of a frame of 17.4,
+    // the picture stayed as it was, and the rate at 57. With no thread of the processor busy for that long it can only be the chip.
+    const bool bJudge = CVarQualityJudge.GetValueOnGameThread() != 0, bLate = Span.Late > .2f;
+    const bool bChip = Span.Gpu > .8f * Budget || bJudge && Span.Busy < .75f * Budget;
+    if ((bLate || Span.Steady > (bJudge ? 1.012f : 1.03f) * Budget) && bChip)
     {
         // Only where the picture cannot get any softer. It begins at a share above that, so nothing is given up at the start of a game.
         const int32 May = InForce == PalmQuality::Balanced ? FMath::Min(CVarQualityRelief.GetValueOnGameThread(), MostRelief) : 0;
@@ -297,19 +301,21 @@ void Steer(const FIntPoint& Size)
             return;
         }
         if (Now01 <= Range.Low + .005f) return;
-        const float Want = FMath::Sqrt(FMath::Max(Square + (Target - Span.Gpu) / Slope, 0.f));
+        const float Over = bJudge ? FMath::Min(Target - Span.Gpu, Budget - Span.Steady) : Target - Span.Gpu;
+        const float Want = FMath::Sqrt(FMath::Max(Square + Over / Slope, 0.f));
         const float To = FMath::Max(Range.Low, FMath::FloorToFloat(100.f * FMath::Clamp(Want, Now01 - .05f, Now01 - .01f) + .01f) * .01f);
         if (Now - RoseAt < 6.) Patience = FMath::Min(Patience * 2.f, 60.f);     // the last step up was one too many
         FellAt = Now;
         Change(To, Span, bLate ? TEXT("late") : TEXT("slow"));
         return;
     }
-    if (Relief > 0 && Span.Late <= .02f && Span.Steady <= 1.015f * Budget && Now01 >= Range.Start + .03f && Now - RelievedAt > ReliefHold && Now - FellAt > ReliefHold)
+    const float Well = (bJudge ? 1.005f : 1.015f) * Budget;      // so long at most, on average, where a little more may be drawn again
+    if (Relief > 0 && Span.Late <= .02f && Span.Steady <= Well && Now01 >= Range.Start + .03f && Now - RelievedAt > ReliefHold && Now - FellAt > ReliefHold)
     {
         Relieve(false, &Span, TEXT("room"));
         return;
     }
-    if (Span.Late > .02f || Span.Steady > 1.015f * Budget || Now01 >= Range.High - .005f || Now - ChangedAt < 1.5 || Now - FellAt < Patience) return;
+    if (Span.Late > .02f || Span.Steady > Well || Now01 >= Range.High - .005f || Now - ChangedAt < 1.5 || Now - FellAt < Patience) return;
     if (Now - FellAt > 90.) Patience = 4.f;
     const bool bRoom = Span.Gpu < Target - .7f;
     if (!bRoom && Now - ChangedAt < 10.) return;                // may be only the slowed chip: try one step now and then

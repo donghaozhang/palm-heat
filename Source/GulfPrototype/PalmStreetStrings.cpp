@@ -28,11 +28,11 @@ TAutoConsoleVariable<float> CVarStringDay(TEXT("palm.Strings.Day"), .2f, TEXT("T
 /** In centimetres. */
 float FarOf(bool bOld) { return bOld ? 24000.f : FMath::Clamp(CVarStringFar.GetValueOnGameThread(), 50.f, 3000.f) * 100.f; }
 
-// From further away a tube, a bulb and most of all a wire is thinner than a dot of the picture: the arches broke up into dashes. So all of it is made three times. What is
-// drawn further away has no wires, and its tubes and bulbs are wider, and just so much fainter. Till: up to how many metres away, for the last one up to where they are
-// seen at all. Tube, Drop, Post: half as wide, in centimetres. TubeLight, DropLight: how bright, against those near by.
-struct FCopy { float Till; double Tube, Drop, Post; float TubeLight, DropLight; };
-constexpr FCopy Copies[] = {{100.f, 3., 6.5, 5., 1.f, 1.f}, {260.f, 8., 11., 8., .43f, .50f}, {0.f, 20., 24., 0., .17f, .115f}};
+// From further away a wire, a tube and at last a bulb is thinner than a dot of the picture: the wires broke up into dashes at fifty metres, the arches at a hundred. So all of
+// it is made four times, wider and just so much fainter every time. Till: up to how many metres away, for the last one up to where they are seen at all. Tube, Drop, Post,
+// Wire: half as wide, in centimetres. TubeLight, DropLight: how bright, against those near by.
+struct FCopy { float Till; double Tube, Drop, Post, Wire; float TubeLight, DropLight; };
+constexpr FCopy Copies[] = {{45.f, 3., 6.5, 5., 1.4, 1.f, 1.f}, {110.f, 4.2, 6.5, 5., 2.5, .75f, 1.f}, {260.f, 8., 11., 8., 4.2, .43f, .50f}, {0.f, 20., 24., 0., 0., .17f, .115f}};
 constexpr int32 CopyCount = UE_ARRAY_COUNT(Copies);
 
 /** From where to where a copy is drawn, in centimetres. */
@@ -106,13 +106,14 @@ void Gem(FPalmTiny& Shape, const FVector& At, double R, int32 Slot)
 
 FVector Hung(const FVector& A, const FVector& B, double Sag, double T) { return FMath::Lerp(A, B, T) - FVector(0., 0., Sag * 4. * T * (1. - T)); }
 
-void Cable(FPalmTiny& Shape, const FVector& A, const FVector& B, double Sag, int32 Slot)
+void Cable(FPalmTiny& Shape, const FVector& A, const FVector& B, double Sag, int32 Slot, double Half)
 {
-    for (int32 I = 0; I < 10; ++I) Rod(Shape, Hung(A, B, Sag, I / 10.), Hung(A, B, Sag, (I + 1) / 10.), 1.4, Slot);
+    if (Half <= 0.) return;
+    for (int32 I = 0; I < 10; ++I) Rod(Shape, Hung(A, B, Sag, I / 10.), Hung(A, B, Sag, (I + 1) / 10.), Half, Slot);
 }
 
 // It goes into the ground a little, for the pavement is not level.
-void Post(FPalmTiny& Shape, const FVector& Top, int32 Slot, double Half = 5.)
+void Post(FPalmTiny& Shape, const FVector& Top, int32 Slot, double Half)
 {
     if (Half <= 0.) return;
     Rod(Shape, FVector(Top.X, Top.Y, -40.), Top + FVector(0., 0., 12.), Half, Slot);
@@ -137,8 +138,15 @@ void Lantern(FPalmTiny& Shape, const FVector& At, double Size, int32 Body, int32
 }
 }
 
+void UPalmStreetStrings::OnWorldBeginPlay(UWorld& InWorld)
+{
+    Super::OnWorldBeginPlay(InWorld);
+    After = FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UPalmStreetStrings::AfterCamera);
+}
+
 void UPalmStreetStrings::Deinitialize()
 {
+    FWorldDelegates::OnWorldPostActorTick.Remove(After);
     Holder = nullptr;       // it goes with the world
     Clear();
     Super::Deinitialize();
@@ -156,6 +164,8 @@ void UPalmStreetStrings::Clear()
     Lit.Reset();
     Best.Reset();
     Shown.Reset();
+    Looked = FVector(1.e9);
+    Seen = 0;
     Stage = EStage::Waits;
     Began = -1.;
     ShineAt = ChooseAt = Seconds = 0.;
@@ -203,7 +213,7 @@ bool UPalmStreetStrings::Shape()
     }
     const int32 Copy = Meshes.Num() / Themes;
     const FCopy& Of = Copies[Copy];
-    const bool bFar = Copy > 0;
+    const bool bFine = Copy == 0 && !bOld, bFar = Copy > 1;
     const auto Paint = [this](int32 I) { return Paints[I].Get(); };
     const auto Light = [this, Copy](int32 I) { return static_cast<UMaterialInterface*>(Glow[Copy * Glows + I].Get()); };
     FPalmTiny Made;
@@ -218,7 +228,7 @@ bool UPalmStreetStrings::Shape()
         const FVector First(-Cell * .5, -Reach, High), Last(Cell * .5, -Reach, High);
         for (const FVector& End : {First, Last})
         {
-            if (!bFar) Cable(Made, End, Far, 95., 0);
+            Cable(Made, End, Far, 95., 0, Of.Wire);
             for (int32 I = 1; I < 15; ++I) Lamp(Hung(End, Far, 95., I / 15.) - FVector(0., 0., 9.), 6.5);
         }
         Post(Made, First, 0, Of.Post);
@@ -228,14 +238,14 @@ bool UPalmStreetStrings::Shape()
         break;
     }
     case Lanterns:
-        if (!bFar) Cable(Made, Near, Far, 80., 0);
+        Cable(Made, Near, Far, 80., 0, Of.Wire);
         for (int32 I = 1; I < 7; ++I)
         {
             const FVector At = Hung(Near, Far, 80., I / 7.) - FVector(0., 0., 62.);
-            if (!bFar) Rod(Made, At, At + FVector(0., 0., 62.), .8, 0);
-            Lantern(Made, At, I & 1 ? 44. : 34., I & 1 ? 2 : 3, 1, !bFar && !bOld, !bFar);
+            if (!bFar) Rod(Made, At, At + FVector(0., 0., 62.), Copy > 0 ? 1.5 : .8, 0);
+            Lantern(Made, At, I & 1 ? 44. : 34., I & 1 ? 2 : 3, 1, bFine, !bFar);
         }
-        for (const FVector& End : {Near, Far}) { Post(Made, End, 0, Of.Post); Lantern(Made, FVector(0., End.Y * .985, 330.), 24., 3, 1, !bFar && !bOld, !bFar); }
+        for (const FVector& End : {Near, Far}) { Post(Made, End, 0, Of.Post); Lantern(Made, FVector(0., End.Y * .985, 330.), 24., 3, 1, bFine, !bFar); }
         Slots = {Paint(0), Paint(1), Light(Red), Light(Gold)};
         break;
     case Pennants:
@@ -243,7 +253,7 @@ bool UPalmStreetStrings::Shape()
         const FVector First(-Cell * .5, -Reach, High), Last(Cell * .5, -Reach, High);
         for (const FVector& End : {First, Last})
         {
-            if (!bFar) Cable(Made, End, Far, 105., 0);
+            Cable(Made, End, Far, 105., 0, Of.Wire);
             for (int32 I = 1; I < 30; ++I)
             {
                 const FVector A = Hung(End, Far, 105., (I - .42) / 30.), B = Hung(End, Far, 105., (I + .42) / 30.);
@@ -262,7 +272,7 @@ bool UPalmStreetStrings::Shape()
     {
         const auto Arch = [](double T, double In) { const double A = UE_DOUBLE_PI * T; return FVector(0., -FMath::Cos(A) * (Reach - In), 470. - In * .5 + FMath::Sin(A) * (250. - In * .5)); };
         // The outer tube is a pair, one behind the other for whoever looks down the street: from further away one will do, in the place of the frame. The two colours stay apart.
-        const int32 Pieces = bOld || bFar ? 14 : 28;
+        const int32 Pieces = bFine ? 28 : 14;
         const double Inner = FMath::Max(34., Of.Tube * 2.5);
         for (int32 I = 0; I < Pieces; ++I)
         {
@@ -271,7 +281,7 @@ bool UPalmStreetStrings::Shape()
             else
             {
                 Rod(Made, Arch(A, 0.), Arch(B, 0.), 7., 0);
-                for (const double X : {-11., 11.}) Rod(Made, Arch(A, 0.) + FVector(X, 0., 0.), Arch(B, 0.) + FVector(X, 0., 0.), 3., 1);
+                for (const double X : {-11., 11.}) Rod(Made, Arch(A, 0.) + FVector(X, 0., 0.), Arch(B, 0.) + FVector(X, 0., 0.), Of.Tube, 1);
             }
             Rod(Made, Arch(A, Inner), Arch(B, Inner), Of.Tube, 2);
         }
@@ -279,7 +289,7 @@ bool UPalmStreetStrings::Shape()
         {
             Post(Made, FVector(0., Side, bFar ? 60. : 470.), 0, Of.Post);
             if (bFar) Rod(Made, FVector(0., Side, 80.), FVector(0., Side, 470.), Of.Tube, 1);
-            else for (const double X : {-11., 11.}) Rod(Made, FVector(X, Side, 90.), FVector(X, Side, 470.), 3., 1);
+            else for (const double X : {-11., 11.}) Rod(Made, FVector(X, Side, 90.), FVector(X, Side, 470.), Of.Tube, 1);
         }
         // A star hangs in the middle, to be read from both sides.
         FVector Star[10];
@@ -289,7 +299,7 @@ bool UPalmStreetStrings::Shape()
             Star[I] = FVector(0., FMath::Sin(A) * R, 585. + FMath::Cos(A) * R);
         }
         for (int32 I = 0; I < 10; ++I) Rod(Made, Star[I], Star[(I + 1) % 10], FMath::Min(Of.Tube, 10.), 2);
-        if (!bFar) Rod(Made, FVector(0., 0., 640.), FVector(0., 0., 705.), 1.2, 0);
+        if (!bFar) Rod(Made, FVector(0., 0., 640.), FVector(0., 0., 705.), Copy > 0 ? 1.8 : 1.2, 0);
         Slots = {Paint(0), Light(TubeA), Light(TubeB)};
         break;
     }
@@ -337,12 +347,14 @@ void UPalmStreetStrings::Hang()
     if (Beyond >= (bOld ? 0 : (CopyCount - 1) * Themes * 3)) { Next = 0; Stage = EStage::Stands; return; }
     const int32 Copy = Beyond < 0 ? 0 : 1 + Beyond / (Themes * 3), Phase = (Beyond < 0 ? I : Beyond) % 3;
     TArray<FTransform> At;
+    TArray<FVector> Where;
     ETheme Theme = Bulbs;
     for (const FSpan& Span : Spans)
     {
         if ((Copy == 0 ? Span.Block != I / 3 : Span.Theme != Beyond / 3 % Themes) || (Span.Theme == Neon ? Span.Phase : 0) != Phase) continue;
         Theme = Span.Theme;
         At.Add(Span.At);
+        Where.Add(Span.At.TransformPosition(FVector(0., 0., LightsHigh)));
     }
     UStaticMesh* const Mesh = At.Num() ? Meshes[Copy * Themes + Theme].Get() : nullptr;
     UInstancedStaticMeshComponent* const Part = Mesh ? PalmTinyMany(Holder, Mesh, false, false) : nullptr;
@@ -352,25 +364,46 @@ void UPalmStreetStrings::Hang()
     Range(*Part, Copy, FarNow, bOld);
     Part->AddInstances(At, false, true);
     Part->RegisterComponent();
-    Parts.Add({Part, Copy});
+    Parts.Add({Part, Copy, MoveTemp(Where)});
     if (Copy == 0) PalmCity::Did(TEXT("street string"), At.Num());
 }
 
-uint32 UPalmStreetStrings::Sees(const FVector& Eye) const
+// The renderer leaves out every span that is out of a copy's reach. A part without any span in reach is switched off here, or it would still cost its draws.
+void UPalmStreetStrings::Look(const FVector& Eye)
 {
-    uint32 Seen = 0;
-    const double Times = bOld ? 1. : FarTimes();
-    for (const FSpan& Span : Spans)
+    Looked = Eye;
+    TimesNow = bOld ? 1.f : FarTimes();
+    Seen = 0;
+    for (const FPart& Each : Parts)
     {
-        const double Off = FVector::Dist2D(Span.At.GetLocation(), Eye);
-        for (int32 C = 0; C < (bOld ? 1 : CopyCount); ++C)
-            if (const FVector2f At = Drawn(C, FarNow, bOld); Off > At.X * Times - 2000. && Off < At.Y * Times + 2000.) Seen |= 1u << C;
+        UInstancedStaticMeshComponent* const Part = Each.Part.Get();
+        if (!Part) continue;
+        const bool bWas = Part->GetVisibleFlag();
+        const FVector2f Is = Drawn(Each.Copy, FarNow, bOld);
+        const double Room = bWas && !bOld ? 3000. : 2000., From = Is.X * TimesNow - Room, Till = Is.Y * TimesNow + Room;
+        const bool bWant = Each.Where.ContainsByPredicate([&](const FVector& Where) { const double Off = bOld ? FVector::Dist2D(Where, Eye) : FVector::Dist(Where, Eye); return Off > From && Off < Till; });
+        if (bWant != bWas && !bOld) Part->SetVisibility(bWant);
+        if (bWant) Seen |= 1u << Each.Copy;
     }
-    return Seen;
 }
 
-void UPalmStreetStrings::Shine(double Now, uint32 Seen)
+// The camera finds its place after everybody's tick, and ours does nothing while the picture fades in or a menu is open. So this is asked by itself, or a street
+// would be without its lights for a picture after every cut, and for as long as the picture fades in after a black one.
+void UPalmStreetStrings::AfterCamera(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
+    if (World != GetWorld() || Stage != EStage::Stands || bOld) return;
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    if (!PC || !PC->PlayerCameraManager) return;
+    const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+    if (FVector::DistSquared(Eye, Looked) < FMath::Square(300.) && FarTimes() == TimesNow) return;
+    const uint32 Was = Seen;
+    Look(Eye);
+    if (Seen & ~Was) Shine(World->GetTimeSeconds());
+}
+
+void UPalmStreetStrings::Shine(double Now)
+{
+    const uint32 Wanted = Shown[0] < 0.f ? ~0u : Seen;
     const float Dark = PalmCity::Dark(GetWorld());
     const bool bRaised = UPalmMapStage::DayRaised(GetWorld());
     const float Part = CVarStringBright.GetValueOnGameThread() * (bRaised ? .1f : FMath::Lerp(.55f, 1.f, Dark));
@@ -386,7 +419,7 @@ void UPalmStreetStrings::Shine(double Now, uint32 Seen)
     for (const int32 I : {Red, Gold}) Set(I, Colours[I], Part);
     for (int32 C = 0; C < Glow.Num() / Glows; ++C)
     {
-        if (!(Seen >> C & 1)) continue;
+        if (!(Wanted >> C & 1)) continue;
         const int32 First = C * Glows;
         const float Tubes = Thin * Copies[C].TubeLight;
         Set(First + Bulb, Colours[Bulb], Thin * Copies[C].DropLight);
@@ -521,6 +554,7 @@ void UPalmStreetStrings::Tick(float DeltaSeconds)
         if (const float Far = FarOf(bOld); Far != FarNow)
         {
             FarNow = Far;
+            Looked = FVector(1.e9);
             for (const FPart& Each : Parts)
                 if (UInstancedStaticMeshComponent* const Part = Each.Part.Get()) Range(*Part, Each.Copy, FarNow, bOld);
         }
@@ -528,9 +562,9 @@ void UPalmStreetStrings::Tick(float DeltaSeconds)
         if (Now >= ShineAt && PC && PC->PlayerCameraManager)
         {
             // By the sea nobody sees them, and in the distance the light runs as well in fewer steps.
-            const uint32 Seen = Shown[0] < 0.f ? ~0u : Sees(PC->PlayerCameraManager->GetCameraLocation());
-            ShineAt = Now + (Seen & 3 ? 1. / 20. : Seen ? 1. / 8. : 1.);
-            if (Seen) Shine(Now, Seen);
+            if (bOld) Look(PC->PlayerCameraManager->GetCameraLocation());
+            ShineAt = Now + (Seen & 7 ? 1. / 20. : Seen ? 1. / 8. : 1.);
+            if (Seen || (!bOld && Shown[0] < 0.f)) Shine(Now);
         }
         Lights(DeltaSeconds, Now);
         return;

@@ -1033,9 +1033,9 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     }
     else if (F.World && F.World->GetTimeSeconds() - S.LastLookTime > Set->RecenterDelay + 0.3f && (C.Speed > 2.5f || S.LastLookTime < 0.0 || (Plays && Plays->IsOn())))     // below 0: he asked for it
     {
-        const float Before = S.FreeYaw, Most = 150.f * Dt;
+        const float Before = S.FreeYaw, Quick = S.LastLookTime < 0.0 ? 150.f : 85.f, Most = Quick * Dt;
         S.FreeYaw = SmoothDamp(S.FreeYaw, 0.f, S.FreeYawVel, Set->RecenterTime * 1.4f, Dt);
-        if (FMath::Abs(S.FreeYaw - Before) > Most) { S.FreeYaw = Before + FMath::Clamp(S.FreeYaw - Before, -Most, Most); S.FreeYawVel = FMath::Clamp(S.FreeYawVel, -150.f, 150.f); }
+        if (FMath::Abs(S.FreeYaw - Before) > Most) { S.FreeYaw = Before + FMath::Clamp(S.FreeYaw - Before, -Most, Most); S.FreeYawVel = FMath::Clamp(S.FreeYawVel, -Quick, Quick); }
         S.FreePitch = SmoothDamp(S.FreePitch, 0.f, S.FreePitchVel, Set->RecenterTime * 1.4f, Dt);
     }
     if (S.bLookBackHeld != S.bLookingBack) { S.bLookingBack = S.bLookBackHeld; S.bCut = true; R.Short.Set(0.f); S.WallLift = R.LiftGoal = 0.f; for (float& Near : R.Near) { Near = 0.f; } }
@@ -1058,7 +1058,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     Now.Fov = S.FovNow;
     Now.Aside = S.bLookingBack ? 0.f : R.Rig.Look.X * Ahead;
     Now.Pitch = PalmDriveRig::PitchFor(R.Rig.Horizon, Now.Fov) + (R.Rig.Nod.X + 0.6f * R.Hill.X) * (S.bLookingBack ? -1.f : 1.f) - S.FreePitch + FMath::Clamp(R.Tip.X, -0.5f, 0.5f);
-    const float Bank = S.P.BankFollow > 0.f ? FMath::Clamp(F.BankDeg * 0.3f, -12.f, 12.f) : 0.f;
+    const float Bank = S.P.BankFollow > 0.f ? FMath::Clamp(F.BankDeg * 0.2f, -8.f, 8.f) : 0.f;
     S.Roll = S.P.BankFollow > 0.f ? FMath::Lerp(S.Roll, Bank * Feel, Damp(6.f, Dt)) : R.Rig.Lean.X;
     Now.Roll = S.Roll * (S.bLookingBack ? -1.f : 1.f);
 
@@ -1118,7 +1118,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     S.Wanted = Now.Len;
     int32 Posts = 0;
     int32* const Past = Set->PassThin != 0 ? &Posts : nullptr;
-    const float Need = FMath::Min(Now.Len - 0.05f, FMath::Max(2.5f, F.Length * 0.5f + FMath::Clamp(Set->WallTailRoom, 0.f, 4.f)));
+    const float Need = FMath::Min(Now.Len - 0.05f, FMath::Max(2.5f, F.Length * 0.5f + FMath::Clamp(Set->WallTailRoom - 0.4f, 0.f, 4.f)));
     const float Lowest = R.bIn || R.Out > 0.f ? -80.f : -12.f;           // on foot he may have looked up at the sky
     const auto Arm = [&Now, Lowest](float Lift) { return -FRotator(-FMath::Clamp(Now.Rise + Lift, Lowest, 80.f), Now.Yaw, 0.f).Vector(); };
     if (Set->WallLift == 0 || S.bLookingBack || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
@@ -1129,7 +1129,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         R.LiftGoal = 0.f;
         if (Best < Need + (S.WallLift > 1.f ? 0.6f : 0.f) && Best < Now.Len - 0.05f)
         {
-            for (float Lift = 13.f; Lift <= 52.01f; Lift += 13.f)
+            for (float Lift = 10.f; Lift < 41.f; Lift += 10.f)
             {
                 const float Got = Room(F, Now.At, Arm(Lift), Now.Len, Past);
                 if (Got > Best + 0.05f) { Best = Got; R.LiftGoal = Lift; }

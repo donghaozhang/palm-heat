@@ -18,7 +18,7 @@ static_assert(int32(FPalmRideWheel::Climbs) == 26, "PalmRide::Broad and the whee
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 1, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -38,6 +38,9 @@ FAutoConsoleVariableRef CVarBroad(TEXT("palm.Ride.Broad"), GBroad,
 
 FAutoConsoleVariableRef CVarWeight(TEXT("palm.Ride.Weight"), GWeight,
     TEXT("1 = the car gives on his side when the player drops into the seat, and comes up again when he leaves it; 0 = he weighs nothing, as before. Counts only while palm.Ride is 1."), ECVF_Default);
+
+FAutoConsoleVariableRef CVarBurn(TEXT("palm.Ride.Burn"), GBurn,
+    TEXT("1 = a sports car held by the hand brake with the foot down spins its rear wheels in white smoke, and leaves it behind when it is let go; 0 = it just stands there, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 
 // Metres are counted as the lens sees them: a long lens brings a car nearer.
 constexpr float NearBy = 3200.f, FarOff = 11000.f, Closest = 1200.f;
@@ -194,6 +197,7 @@ struct FPalmRideState
     bool bFlat = false;
     bool bDraw = true, bDrawnStill = false;
     bool bSports = false, bLocked = false;
+    float Burn = 0.f, Burnt = 0.f;          // how hard the rear wheels spin on the spot, 0 to 1, and for how long
     PalmRide::FTold Told;
 
     /** While it brakes evenly the body does not move either, but it hangs by the nose: at rest it is only when the car has stood for a moment. */
@@ -421,10 +425,23 @@ void FPalmRide::Body(APalmVehicle& V, float Dt)
     S->Level = PalmRide::LevelOf(Away, V.Driver != nullptr);
     S->Idle += Dt;
 
+    // What holds the car also holds its power back (PalmRoadDynamics), so nothing moves but the wheels.
+    const bool bBurns = PalmRide::GBurn != 0 && S->bSports && S->Level == 0 && V.Driver && !V.IsBoarding() && V.bBrake && V.Throttle > .85f && S->Speed.SizeSquared() < 3600.;
+    if (bBurns || S->Burn > 0.f)
+    {
+        S->Burn = FMath::FInterpConstantTo(S->Burn, bBurns ? 1.f : 0.f, Dt, bBurns ? 2.f : 3.5f);
+        S->Burnt += Dt;
+        if (S->Burn <= 0.f)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_RIDE burn id=%s secs=%.1f kmh=%.0f"), *V.ModelId, S->Burnt, S->Speed.Size() * .036);
+            S->Burnt = 0.f;
+        }
+    }
+
     // Close by one sees that an engine runs: a row of cars at a red light is no photograph. Not from inside the car, for there it is the whole picture that would tremble.
     float Shakes = 0.f;
     if (PalmRide::GIdle != 0 && Away < PalmRide::Closest && (V.Driver ? !V.IsBoarding() && !PalmRide::FromInside(V, V.Dimensions) : !V.Route.IsEmpty() || V.bResponding))
-        Shakes = S->Shiver * (1.f - FMath::Clamp(float(S->Speed.Size()) / 260.f, 0.f, 1.f));
+        Shakes = (S->Shiver + .5f * S->Burn) * (1.f - FMath::Clamp(float(S->Speed.Size()) / 260.f, 0.f, 1.f));
 
     // Nothing to draw anew for a car that stands still, and far off every fourth frame will do.
     const bool bStill = !V.Driver && Shakes <= 0.f && S->Rests();
@@ -486,7 +503,8 @@ void FPalmRide::Wheels(APalmVehicle& V)
         // Each rolls as far as its own piece of road, the outer ones further than the inner ones. The hand brake holds the rear ones.
         float Goes = U - V.Road.YawRate * float(Wheel.Rest.Y);
         if (bFront) Goes = Goes * CosSteer + (Aside + V.Road.YawRate * float(Wheel.Rest.X)) * SinSteer;
-        const float Rate = !bFront && V.Road.Handbrake > .35f ? 0.f : FMath::RadiansToDegrees(Goes / S->Radius[I]);
+        const float Rolls = FMath::RadiansToDegrees(Goes / S->Radius[I]);
+        const float Rate = bFront ? Rolls : S->Burn > 0.f ? FMath::Max(Rolls, 2400.f * S->Burn) : V.Road.Handbrake > .35f ? 0.f : Rolls;
         W.Rate = FMath::FInterpConstantTo(W.Rate, Rate, Dt, 9500.f);
         W.Turn = FMath::Fmod(W.Turn + W.Rate * Dt, 360.f);
 
@@ -525,6 +543,12 @@ bool FPalmRide::Broad(APalmVehicle& V, int32 I, const FVector& Hub, float Radius
 }
 
 float FPalmRide::Away(const APalmVehicle& Car) { return PalmRide::AwayOf(Car); }
+
+float FPalmRide::Burns(const APalmVehicle& V)
+{
+    const FPalmRideState* const S = V.Ride.Get();
+    return S ? S->Burn : 0.f;
+}
 
 bool FPalmRide::Stands(const APalmVehicle& V, int32 I, FPalmRideStand& Is)
 {
@@ -567,15 +591,18 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
     float Rear = Fast < 250.f ? 0.f : FMath::Max(FMath::Clamp((Aside - 220.f) / 450.f, 0.f, 1.f), R.Handbrake > .5f ? .8f : 0.f);
     if (S.bSports && V.Throttle > .85f && U > 20.f && U < 420.f && R.LongAcceleration > 420.f) Rear = FMath::Max(Rear, .5f);        // more power than grip
+    if (S.Burn > .25f) Rear = FMath::Max(Rear, .75f * S.Burn);
     const float Front = S.bLocked ? .45f : 0.f;
     if (Rear <= 0.f && Front <= 0.f) return;
+    // The smoke goes the way the tyre rubs: along with a car that slides, backwards from a wheel that spins.
+    const FVector Speed = S.Burn > .25f ? R.Velocity - V.GetActorForwardVector() * (1400. * S.Burn) : R.Velocity;
     for (int32 I = 0; I < 4; ++I)
     {
         const auto& Wheel = V.RoadWheels[I];
         const float Slip = Wheel.Rest.X > 0. ? Front : Rear;
         if (Slip <= 0.f || Wheel.SupportNormal.Z < .8f) continue;
         const FVector Hub = V.GetActorTransform().TransformPosition(Wheel.Rest - FVector(0, 0, V.GroundOffset));
-        FPalmSkid::Wheel(V, I, FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z), Wheel.SupportNormal, R.Velocity, Slip, Dt);
+        FPalmSkid::Wheel(V, I, FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z), Wheel.SupportNormal, Speed, Slip, Dt);
     }
 }
 

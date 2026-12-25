@@ -35,7 +35,7 @@ public:
     const TArray<PalmFrontShapes::FEdge>& Edges() const { return Rims; }
 
 private:
-    enum class EStage : uint8 { Waits, Looks, Asks, Shapes, Dyes, Builds, Stands, Nothing };
+    enum class EStage : uint8 { Waits, Dyes, Looks, Asks, Shapes, Builds, Stands, Nothing };
     struct FStock;                                                  // what is made in the background
     struct FKind { FName Mesh; int32 First = 0, Count = 0; };       // of house, and its rows in the table
     struct FHouse { FTransform At; TWeakObjectPtr<UStaticMeshComponent> Part; int32 First = 0, Count = 0; };

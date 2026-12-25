@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -47,6 +48,10 @@ const TCHAR* const OnGround[] = { TEXT("M_PalmContact") };
 
 TSharedPtr<FStreamableHandle> Held;
 FTimerHandle Again;
+
+// The engine forgets how to draw whatever nobody has seen for a minute or two, and makes it anew when it comes back into the picture. In one city the same cars, coats and
+// explosions come back all the time, and there are only so many of them.
+TAutoConsoleVariable<int32> CVarKeep(TEXT("palm.Preload.Keep"), 900, TEXT("Seconds for which the engine keeps the pipelines of things nobody sees, so that they need not be made anew when they come back. 0 = as the engine has it, 60."));
 
 FString Equipment(const FString& Name) { return TEXT("/Game/PalmHeat/Equipment/") + Name; }
 FString House(const FString& Name) { return TEXT("/Game/PalmHeat/HotelNew/") + Name; }
@@ -173,6 +178,23 @@ void Begin(UWorld& World)
         }), .1f, true, FMath::Max(3.f - World.GetTimeSeconds(), 1.f));
     }));
 }
+
+void Keep(IConsoleVariable*)
+{
+    static IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.pso.evictiontime"));
+    if (!Var) return;
+    static const int32 Own = Var->GetInt();
+    const int32 Want = CVarKeep.GetValueOnGameThread();
+    Var->Set(Want > 0 ? Want : Own, ECVF_SetByGameSetting);         // weaker than what somebody types into the console: that stays as it is
+    UE_LOG(LogPalmPreload, Display, TEXT("PALM_PRELOAD keep asked_s=%d engine_had_s=%d now_s=%d"), Want, Own, Var->GetInt());
+}
+
+FDelayedAutoRegisterHelper KeepStart(EDelayedRegisterRunPhase::EndOfEngineInit, []
+{
+    if (!IsRunningGame()) return;
+    CVarKeep->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&Keep));
+    Keep(nullptr);
+});
 
 // Not EndOfEngineInit: the engine opens the first level before that phase, and this would never hear of it.
 FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::ObjectSystemReady, []

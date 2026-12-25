@@ -9,6 +9,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPointLightComponent;
 class UPoseableMeshComponent;
+class USpotLightComponent;
 class UStaticMeshComponent;
 class UTexture;
 struct FPalmCarInside;
@@ -46,12 +47,13 @@ struct FPalmCloseCar
     float Shine = 0.f, Wet = -1.f, Night = 0.f;
     int8 Wipes = -1;
     float Steer = 0.f, Speed = 0.f, Revs = 0.f, Hands = 0.f, Turning = 0.f;
+    float Roof = 0.f;               // the lamp in its roof, 0 to 1: on with a door, and for a moment after it
 };
 
 // What one sees of a car from close by. Its lamps have a bowl with a bulb behind ribbed glass, and cells at the rear that shine from within; the glass shows who sits behind it and the sky at once,
 // has drops on it in the rain and wipers; the steering wheel turns with the front wheels and with his hands on it; the needles move; a little light in the cabin shows the seats, and at night the
-// instruments shine on him. The few cars near the camera and his own have all this, and a few metres further off they have their old materials again. palm.CarLampBowl, palm.CarGlazing, palm.CarDash,
-// palm.CarCabinLight: 0 leaves each of these out.
+// instruments shine on him; after dark a lamp in the roof burns while a door is open. The few cars near the camera and his own have all this, and a few metres further off they have their old
+// materials again. palm.CarLampBowl, palm.CarGlazing, palm.CarDash, palm.CarCabinLight, palm.CarDoorLight: 0 leaves each of these out.
 UCLASS()
 class GULFPROTOTYPE_API UPalmCarCloseUp : public UTickableWorldSubsystem
 {
@@ -79,6 +81,9 @@ private:
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> Lamps;
     TArray<float, TInlineAllocator<4>> Shines;
+    UPROPERTY(Transient) TObjectPtr<AActor> Roofs;          // there from the first door that is opened in the dark
+    UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> Domes;
+    UPROPERTY(Transient) TArray<TObjectPtr<USpotLightComponent>> Spills;    // what falls out over the sills
     TSet<FString> Said;
     double LookAt = 0., WearAt = 0.;
     FVector EyeWas = FVector::ZeroVector;
@@ -93,4 +98,6 @@ private:
     void Follow(FPalmCloseCar& Each, bool bAll);
     void Drive(FPalmCloseCar& Each, const FPalmCarLook& Look, float Dt);
     void Light(const FVector& Eye, float Dt);
+    void Doors(float Dt);
+    bool HangRoofs();
 };

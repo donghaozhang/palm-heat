@@ -4,6 +4,7 @@
 #include "PalmPed.h"
 #include "PalmRagdoll.h"
 #include "PalmSound.h"
+#include "PalmStagger.h"
 #include "PalmVehicle.h"
 #include "PalmWorldDamage.h"
 #include "GulfCharacter.h"
@@ -290,7 +291,10 @@ void FPalmMelee::HeroUp(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     if (UPalmMeleeWorld* Fight = UWorld::GetSubsystem<UPalmMeleeWorld>(Hero.GetWorld())) Fight->Lift(Hero, Motion);
 }
 
-void FPalmMelee::HeroHurt(AGulfCharacter&, FPalmMotionDriver&, float, AActor*) {}
+void FPalmMelee::HeroHurt(AGulfCharacter& Hero, FPalmMotionDriver&, float Applied, AActor* Causer)
+{
+    PalmStagger::Hurt(Hero, Applied, nullptr, Causer);
+}
 
 void UPalmMeleeJolt::Shake(AController* Who, float Degrees, float Seconds, float Side)
 {

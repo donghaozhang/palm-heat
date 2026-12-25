@@ -243,7 +243,7 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
             FPalmMelee::Blow(*this,Damage,Event,Causer,Thrown,Chest);
             if (FPalmFightPort::Fall(*this,Thrown,Chest,Causer) && Squad) Squad->Leave(*this);
         }
-        else if (!bSits) PalmStagger::Hurt(*this,Applied,&Event,Causer);
+        else if (!bSits && PalmStagger::Hurt(*this,Applied,&Event,Causer) && !IsAvailable() && Squad) Squad->Leave(*this);      // a car took him along
     }
     return Applied;
 }
@@ -353,7 +353,11 @@ void APalmPed::Tick(float Dt)
         ConsumeMovementInputVector();
         GetCharacterMovement()->Velocity=FVector(0.,0.,GetCharacterMovement()->Velocity.Z);
         const bool bDown=PalmStagger::IsDown(*this);
-        if (bDown) FPalmPoliceFire::Away(*this);      // no gun in a hand he falls on
+        if (bDown && IsOfficer())       // no gun in a hand he falls on, and nobody counts on him
+        {
+            if (UPalmSquad* const Squad=UPalmSquad::Of(GetWorld())) Squad->Leave(*this);
+            FPalmPoliceFire::Away(*this);
+        }
         if (bDown || !FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
         return;
     }

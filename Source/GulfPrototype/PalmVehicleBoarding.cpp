@@ -2177,7 +2177,9 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                 bEnterNow ? TEXT("enter") : BoardingPhase == EBoardingPhase::Exit ? TEXT("exit") : TEXT("return"), Ended, BoardingTime, GetBoardingProgress(),
                 Was.X, Was.Y, Was.Z, GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z);
 
-            SetDoorOpening(DoorSide, 0.f);
+            FTransform Fell;
+            bool bFell = false;
+            if (!FPalmBoardNewB::BreaksOff(*this, bDead, Fell, bFell)) SetDoorOpening(DoorSide, 0.f);
             DoorPreOpen = 0.f;
             if (Rider) { Rider->DestroyComponent(); Rider = nullptr; }
             BoardingPhase = EBoardingPhase::None;
@@ -2200,6 +2202,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                 Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
                 if (bDead && !bEnterNow) Character->SetActorLocation(ExitCapsule, false, nullptr, ETeleportType::TeleportPhysics);
             }
+            if (bFell) Character->SetActorLocationAndRotation(Fell.GetLocation(), Fell.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
             Character->SetActorTickEnabled(bDriverTickWasEnabled);
             Character->SetActorHiddenInGame(false);
             Character->SetActorEnableCollision(true);

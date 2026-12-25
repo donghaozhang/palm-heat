@@ -62,12 +62,25 @@ void FPalmGreens::Take(const AActor& Actor)
 
 void FPalmGreens::Look(const UWorld& World)
 {
-    if (Frames++ % 64 == 0) for (ULevel* const Each : World.GetLevels())        // what has come in since
+    if (Frames++ % 64 == 0)
     {
-        if (!Each || !Each->bIsVisible) continue;
-        bool bWas = false;
-        Known.Add(Each->GetOutermost()->GetFName(), &bWas);
-        if (!bWas) Levels.Add(Each);
+        ULevel* const First = World.PersistentLevel;
+        if (First && LevelAt >= Levels.Num())
+        {
+            Levels.Reset();
+            LevelAt = 0;
+            ActorAt = Always = FMath::Min(Always, First->Actors.Num());         // now and then the gaps are taken out of that list
+            Known.Add(First->GetOutermost()->GetFName());
+            if (Always < First->Actors.Num()) Levels.Add(First);
+            else ActorAt = 0;
+        }
+        for (ULevel* const Each : World.GetLevels())        // what has come in since
+        {
+            if (!Each || !Each->bIsVisible) continue;
+            bool bWas = false;
+            Known.Add(Each->GetOutermost()->GetFName(), &bWas);
+            if (!bWas) Levels.Add(Each);
+        }
     }
     if (LevelAt >= Levels.Num()) return;
     const uint64 Began = FPlatformTime::Cycles64();
@@ -76,13 +89,18 @@ void FPalmGreens::Look(const UWorld& World)
     for (int32 K = 1; LevelAt < Levels.Num() && Took < .1; ++K)
     {
         const ULevel* const Its = Levels[LevelAt].Get();
-        if (!Its || ActorAt >= Its->Actors.Num()) { ++LevelAt; ActorAt = 0; }
+        if (!Its || ActorAt >= Its->Actors.Num())
+        {
+            if (Its && Its == World.PersistentLevel) Always = ActorAt;
+            ++LevelAt;
+            ActorAt = 0;
+        }
         else if (const AActor* const Each = Its->Actors[ActorAt++]) Take(*Each);
         if (K % 8 == 0) Took = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Began);
     }
     Spent += FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Began);
     if (LevelAt < Levels.Num() || All.Num() == Listed) return;
-    UE_LOG(LogPalmGreens, Display, TEXT("PALM_GREENS plants=%d new=%d kinds=%d levels=%d frames=%u ms=%.1f"), All.Num(), All.Num() - Listed, Kinds.Num(), Levels.Num(), Worked, Spent);
+    UE_LOG(LogPalmGreens, Display, TEXT("PALM_GREENS plants=%d new=%d kinds=%d levels=%d frames=%u ms=%.1f"), All.Num(), All.Num() - Listed, Kinds.Num(), Known.Num(), Worked, Spent);
     Listed = All.Num();
     NearAt = FVector(1.e9);
 }

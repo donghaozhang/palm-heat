@@ -72,8 +72,9 @@ TArray<FSoftObjectPath> Wanted()
     for (const TCHAR* Name : OnMany) All.AddUnique(Own(Name));
     for (const TCHAR* Name : OnBodies) All.Add(Own(Name));
     for (const TCHAR* Name : OnGround) All.Add(Own(Name));
-    // Birds that fly up: a sound PalmSound does not read beforehand, and mostly it is a blast that frightens them.
-    for (const TCHAR* Name : { TEXT("cloth_rustle"), TEXT("cloth_rustle_2"), TEXT("cloth_rustle_3") }) All.Add(FString(TEXT("/Game/PalmHeat/Audio/")) + Name);
+    // Sounds PalmSound does not read beforehand: birds that fly up, and mostly it is a blast that frightens them, and the first bullets that miss him.
+    for (const TCHAR* Name : { TEXT("cloth_rustle"), TEXT("cloth_rustle_2"), TEXT("cloth_rustle_3"), TEXT("bullet_whiz"), TEXT("bullet_whiz_2"), TEXT("bullet_whiz_3") })
+        All.Add(FString(TEXT("/Game/PalmHeat/Audio/")) + Name);
     TArray<FSoftObjectPath> Out;
     for (const FString& Package : All) if (FPackageName::DoesPackageExist(Package)) Out.Add(PathOf(Package));
     return Out;

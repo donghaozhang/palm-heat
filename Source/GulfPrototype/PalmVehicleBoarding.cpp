@@ -886,8 +886,9 @@ void APalmVehicle::SeatRider(ACharacter* Character)
     }
     if (!HasBoardingLegs())
     {
-        PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,FVector(1,-.32,.14));
-        PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,FVector(1,.32,.14));
+        const double Apart=bFits ? .18 : .32;       // the knee by the door was in its lining
+        PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,FVector(1,-Apart,.14));
+        PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,FVector(1,Apart,.14));
     }
     if (bFits) return FPalmDriverFit::Steer(*Rider,GetBodyKey(),0.f);
     PlaceLimb(Rider,TEXT("upperarm_l"),TEXT("lowerarm_l"),TEXT("hand_l"),Anchors->LeftHand,FVector(-.4,-1,-.25));
@@ -908,8 +909,9 @@ bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, 
     UPoseableMeshComponent* Sitting = SitDown(Car, Root, *Source, bAtWheel ? Anchors->Pelvis : Other(Anchors->Pelvis), Anchors->TrunkLean, bAtWheel ? TEXT("SeatedStranger") : TEXT("SeatedGuest"));
     const FPalmPackRow* const Pack = PalmVehicleCabin::FindPackRow(Model);
     const bool bFits = Pack && FPalmDriverFit::Seat(*Sitting, Pack->Body);          // both front seats of a car are alike
-    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), FVector(1, -.32, .14));
-    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), FVector(1, .32, .14));
+    const double Apart = bFits ? .18 : .32;
+    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), FVector(1, -Apart, .14));
+    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), FVector(1, Apart, .14));
     if (bAtWheel)       // there are several of them, behind dark glass
     {
         Sitting->SetCastShadow(false);

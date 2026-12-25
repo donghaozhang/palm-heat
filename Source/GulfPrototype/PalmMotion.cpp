@@ -1622,7 +1622,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         Player.Crouch.TakeInputs(Owner, Dt);
         Player.Turns.TakeInputs(Mesh, Owner, Motion->bAims, Dt);
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
-        Player.Body.TakeInputs(Mesh, Owner, Motion->Pose, Motion->bAims, Dt);
+        Player.Body.TakeInputs(Mesh, Owner, Motion->Pose, Motion->bAims, Motion->bArmed, Dt);
         if (Holds.bGround && Holds.Wave)
         {
             Holds.Floor = Move->CurrentFloor.HitResult.ImpactPoint;
@@ -2530,7 +2530,7 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
     USkeletalMeshComponent* Leader = Character.GetMesh();
     SyncPlan(Leader);
     LoopDivisor = LoopLeast = LoopMost = 0.f;
-    bStandNow = bLeadStepNow = bFeetLoopNow = bAimsNow = false;
+    bStandNow = bLeadStepNow = bFeetLoopNow = bAimsNow = bArmedNow = false;
     LeadStepNow = FVector::ZeroVector;
 
     if (Resumed(Leader, Dt)) Displaced();
@@ -2734,7 +2734,7 @@ void FPalmMotionDriver::EquipmentPose(USkeletalMeshComponent* Leader, UAnimSeque
     bMirror = false;
     SyncPlan(Leader);
     LoopDivisor = LoopLeast = LoopMost = 0.f;
-    bStandNow = bLeadStepNow = bFeetLoopNow = bAimsNow = false;
+    bStandNow = bLeadStepNow = bFeetLoopNow = bAimsNow = bArmedNow = false;
     LeadStepNow = FVector::ZeroVector;
 
     if (bMoving)
@@ -2761,6 +2761,7 @@ void FPalmMotionDriver::EquipmentPose(USkeletalMeshComponent* Leader, UAnimSeque
         else if (StrikeAsk.bActive) Command = StrikeAsk;
     }
     bAimsNow = !bMoving && !bStrikeNow;
+    bArmedNow = !bStrikeNow;
     if (bStrikeNow) Apply(Leader, Sequence, false, 1.f, false, 0.f, Strike.Blend, StrikeTime);
     else Apply(Leader, Sequence, true, Rate, bMoving, 0.f, .18f);
 
@@ -2814,6 +2815,7 @@ void FPalmMotionDriver::Apply(USkeletalMeshComponent* Leader, UAnimSequence* Seq
 
         Instance->bFeetLoop = bFeetLoopNow;
         Instance->bAims = bAimsNow;
+        Instance->bArmed = bArmedNow;
         if (bFeetMoved) { Instance->bFootReset = true; bFeetMoved = false; }
         if (bFeetCut) { Instance->bFootRelease = true; bFeetCut = false; }
     }

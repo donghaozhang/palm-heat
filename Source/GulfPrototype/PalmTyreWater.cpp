@@ -42,13 +42,13 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
                 B->V = T.Moves * Any(.22f, .5f) + Up * Speed * Any(.08f, .25f) + Right * Speed * Any(-.07f, .07f);
                 B->Size = Any(15.f, 27.f); B->Grows = 1.1f; B->Life = Any(.26f, .46f); B->Thick = Any(.35f, .6f); B->Look = Torn; B->Floor = float(T.At.Z);
             }
-        // The front wheels press it out to both sides, low and flat, all of it nearly the same way, so that it hangs together as one curtain: scattered, every bit would be a tuft of its own.
+        // The front wheels press it out, low and flat, all of it nearly the same way, so that it hangs together as one curtain: scattered, every bit would be a tuft of its own. What went in under the car would show through its doors.
         for (int32 I = T.bFront ? Count(T.Wet * (7.f + 62.f * Fast) * Much, Dt) : 0; I > 0; --I)
             if (FBit* const B = Free())
             {
-                const float Way = Rng.FRand() < .8f ? T.Side : -T.Side, High = Rng.FRand();
-                B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 4.f)) + T.Ahead * Any(-16.f, 10.f) + Up * Any(2.f, 5.f);
-                B->V = T.Moves * Any(.5f, .6f) + Right * Way * Speed * FMath::Lerp(.36f, .25f, High) + Up * Speed * FMath::Lerp(.06f, .2f, High);
+                const float Way = T.Side, High = Rng.FRand();
+                B->At = T.At + Right * Way * (T.Wide * .5f + Any(3.f, 12.f)) + T.Ahead * Any(-16.f, 10.f) + Up * Any(2.f, 5.f);
+                B->V = T.Moves * Any(.5f, .6f) + Right * Way * Speed * FMath::Lerp(.46f, .34f, High) + Up * Speed * FMath::Lerp(.05f, .15f, High);
                 B->Size = Any(25.f, 44.f); B->Grows = .9f; B->Life = Any(.2f, .34f); B->Thick = Any(.48f, .76f); B->Look = Rng.FRand() < .2f ? Sheet : Torn; B->Floor = float(T.At.Z);
             }
         // And a haze hangs in the air the car leaves behind, as long as the wheels turn. Many thin ones: of a few thick ones each would be a ball.
@@ -73,28 +73,23 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
     {
         // Through a pool it stands up beside the wheel like a wing: the faster, the higher. The rear wheels run in what the front ones have left.
         const float Share = T.bFront ? 1.f : .45f, Strong = FMath::Clamp(Speed / 1500.f, .2f, 1.25f);
-        for (int32 Out = 0; Out < 2; ++Out)
-        {
-            const float Way = Out ? T.Side : -T.Side, Less = Out ? 1.f : .3f;
-            for (int32 I = Count(Pool * Share * Less * (40.f + 96.f * Fast) * Much, Dt); I > 0; --I)
-                if (FBit* const B = Free())
-                {
-                    const float High = Rng.FRand();         // the lowest go out furthest, the highest stand steep
-                    B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 8.f)) + T.Ahead * Any(-18.f, 14.f) + Up * Any(1.f, 8.f);
-                    B->V = T.Moves * Any(.32f, .62f) + Right * Way * Speed * FMath::Lerp(.54f, .22f, High) * Any(.8f, 1.15f) + Up * Speed * FMath::Lerp(.08f, .33f, High) * Any(.8f, 1.12f);
-                    B->Size = Any(27.f, 50.f) * (.65f + .5f * Strong); B->Grows = 1.25f; B->Life = .16f + FMath::Min(float(B->V.Z), 800.f) * .0005f + Any(0.f, .12f);
-                    B->Thick = Any(.48f, .82f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .22f;
-                }
-        }
+        for (int32 I = Count(Pool * Share * (42.f + 100.f * Fast) * Much, Dt); I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                const float High = Rng.FRand();         // the lowest go out furthest, the highest stand steep
+                B->At = T.At + Right * T.Side * (T.Wide * .5f + Any(3.f, 14.f)) + T.Ahead * Any(-18.f, 14.f) + Up * Any(1.f, 8.f);
+                B->V = T.Moves * Any(.32f, .62f) + Right * T.Side * Speed * FMath::Lerp(.58f, .3f, High) * Any(.8f, 1.15f) + Up * Speed * FMath::Lerp(.08f, .33f, High) * Any(.8f, 1.12f);
+                B->Size = Any(27.f, 50.f) * (.65f + .5f * Strong); B->Grows = 1.25f; B->Life = .15f + FMath::Min(float(B->V.Z), 800.f) * .00042f + Any(0.f, .1f);
+                B->Thick = Any(.48f, .82f); B->Look = Rng.FRand() < .4f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .07f;
+            }
         // The moment it runs in, the pool bursts ahead of it.
         for (int32 I = T.bHit ? int32((T.bFront ? 20.f : 9.f) * Strong * FMath::Max(.4f, Much)) : 0; I > 0; --I)
             if (FBit* const B = Free())
             {
-                const float Way = Rng.FRand() < .72f ? T.Side : -T.Side;
-                B->At = T.At + T.Ahead * Any(4.f, 26.f) + Right * Any(-1.f, 1.f) * T.Wide + Up * Any(2.f, 8.f);
-                B->V = T.Moves * Any(.5f, .95f) + Right * Way * Speed * Any(.06f, .44f) + Up * Speed * Any(.12f, .37f);
-                B->Size = Any(30.f, 62.f) * (.6f + .5f * Strong); B->Grows = 1.5f; B->Life = .18f + FMath::Min(float(B->V.Z), 800.f) * .0005f + Any(0.f, .14f);
-                B->Thick = Any(.45f, .8f); B->Look = Rng.FRand() < .55f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .3f;
+                B->At = T.At + T.Ahead * Any(4.f, 26.f) + Right * T.Side * Any(-.2f, 1.f) * T.Wide + Up * Any(2.f, 8.f);
+                B->V = T.Moves * Any(.5f, .95f) + Right * T.Side * Speed * Any(.08f, .46f) + Up * Speed * Any(.12f, .37f);
+                B->Size = Any(30.f, 62.f) * (.6f + .5f * Strong); B->Grows = 1.5f; B->Life = .16f + FMath::Min(float(B->V.Z), 800.f) * .00042f + Any(0.f, .1f);
+                B->Thick = Any(.45f, .8f); B->Look = Rng.FRand() < .55f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .1f;
             }
     }
     // A tyre that slides over water pushes a low wave along; one that spins throws it up behind.
@@ -127,7 +122,7 @@ void FPalmTyreWater::Fly(float Dt, float Wind)
         if (B.Look == Ring || B.Look == Foam) continue;
         const bool bHaze = B.Look == Haze;
         B.V -= B.V * FMath::Min(1.f, (bHaze ? 3.f : B.Look == Torn ? 2.6f : 1.6f) * Dt);         // water this fine is stopped by the air at once
-        B.V.Z -= (bHaze ? 40. : 980.) * Dt;
+        B.V.Z -= (bHaze ? 40. : 1500.) * Dt;           // heavier than it is: seen at this size it would seem to hang
         B.V.X += Wind * (bHaze ? 90. : 12.) * Dt;
         B.At += B.V * Dt;
         if (bHaze) { B.At.Z = FMath::Max(B.At.Z, double(B.Floor) + 14.); continue; }
@@ -136,7 +131,7 @@ void FPalmTyreWater::Fly(float Dt, float Wind)
         const FVector At(B.At.X, B.At.Y, B.Floor + 1.6);
         const float Size = B.Size * .8f, Thick = B.Thick, Floor = B.Floor, Seed = B.Seed;
         B = FBit();
-        B.At = At; B.Look = Ring; B.Age = 0.f; B.Life = .3f; B.Size = Size; B.Grows = .9f; B.Thick = Thick * .7f; B.Floor = Floor; B.Seed = Seed;
+        B.At = At; B.Look = Ring; B.Age = 0.f; B.Life = .2f; B.Size = Size; B.Grows = .7f; B.Thick = Thick * .5f; B.Floor = Floor; B.Seed = Seed;
     }
 }
 

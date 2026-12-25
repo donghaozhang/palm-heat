@@ -39,7 +39,7 @@ const TCHAR* const Over[] = { TEXT("/Game/PalmDetail/M_RoninWear"), TEXT("/Game/
 // Our own materials, each on the kind of thing that wears it: what comes near him for the first time in the play - a car, a face, a shop front - would have to
 // read its material from the disk with the picture waiting. A name that is not in the package is left out.
 const TCHAR* const OnParts[] = { TEXT("M_PalmCarPaint"), TEXT("M_PalmCarTrim"), TEXT("M_PalmGlazing"), TEXT("M_PalmDash"), TEXT("M_PalmWheel"),
-    TEXT("M_PalmLampSedan"), TEXT("M_PalmLampMuscle"), TEXT("M_PalmLampPickup"), TEXT("M_PalmLampSUV"), TEXT("M_PalmLampHatchback"),
+    TEXT("M_PalmLamp"), TEXT("M_PalmLampSedan"), TEXT("M_PalmLampMuscle"), TEXT("M_PalmLampPickup"), TEXT("M_PalmLampSUV"), TEXT("M_PalmLampHatchback"),
     TEXT("M_PalmBeam"), TEXT("M_PalmStreak"), TEXT("M_PalmHouse") };
 const TCHAR* const OnMany[] = { TEXT("M_PalmPane"), TEXT("M_PalmHouse") };
 const TCHAR* const OnBodies[] = { TEXT("M_PalmSkin"), TEXT("M_PalmFace"), TEXT("M_PalmEye"), TEXT("M_PalmLash"), TEXT("M_PalmMouth"), TEXT("M_PalmHair"),
@@ -73,7 +73,9 @@ TArray<FSoftObjectPath> Wanted()
     for (const TCHAR* Name : Plain) All.Add(House(Name));
     for (const TCHAR* Name : Swarm) All.Add(House(Name));
     for (const TCHAR* Name : Over) All.Add(Name);
-    for (const TCHAR* Name : OnParts) All.Add(Own(Name));
+    // One material for the lamps of every body takes the place of one for each. Where it is in the package nobody wears the five any more.
+    const bool bOneLamp = FPackageName::DoesPackageExist(Own(TEXT("M_PalmLamp")));
+    for (const TCHAR* Name : OnParts) if (!bOneLamp || !FString(Name).StartsWith(TEXT("M_PalmLamp")) || FString(Name) == TEXT("M_PalmLamp")) All.Add(Own(Name));
     for (const TCHAR* Name : OnMany) All.AddUnique(Own(Name));
     for (const TCHAR* Name : OnBodies) All.Add(Own(Name));
     for (const TCHAR* Name : OnGround) All.Add(Own(Name));

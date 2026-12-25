@@ -45,12 +45,13 @@ private:
     FVector Last = FVector::ZeroVector, Place = FVector::ZeroVector, Change = FVector::ZeroVector;        // cm/s, cm, cm/s2
     FVector2D Lean = FVector2D::ZeroVector, LeanRate = FVector2D::ZeroVector;                             // degrees and which way, in the world
     float Step = 0.f, Amount = 0.f, Grip = 0.f, Stood = 0.f, Reach = 0.f, Free = 0.f;
+    float Swing = 0.f, Middle[2] = {0.f, 0.f};                                                            // how much further the arms swing than the clip has them, and the middle of each swing in degrees
     bool bHas = false, bWeight = false, bPlant = false, bStill = false, bFree = false;
 
     uint16 Serial = 0;
     bool bBones = false;
     enum { Hip, Back1, Back2, Back3, Neck, Head, ArmL, ArmR, Count };
     int32 Body[Count] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
-    int32 Thigh[2] = {INDEX_NONE, INDEX_NONE}, Calf[2] = {INDEX_NONE, INDEX_NONE}, Foot[2] = {INDEX_NONE, INDEX_NONE}, Ball[2] = {INDEX_NONE, INDEX_NONE};
+    int32 Thigh[2] = {INDEX_NONE, INDEX_NONE}, Calf[2] = {INDEX_NONE, INDEX_NONE}, Foot[2] = {INDEX_NONE, INDEX_NONE}, Ball[2] = {INDEX_NONE, INDEX_NONE}, Elbow[2] = {INDEX_NONE, INDEX_NONE};
     FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector};
 };

@@ -160,6 +160,7 @@ bool UPalmCarBeams::Shine(int32 I, float Glow)
 void UPalmCarBeams::PlaceBeam(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power)
 {
     const FSheet& Sheet = Sheets[I];
+    if (Car.Broken & (1 << (I & 1))) { Parts[I]->SetVisibility(false); return; }
     const double Long = BeamLong * Sheet.Reach;
     const FVector From = Car.At[I & 1], Way = BeamWay(Car), To = Eye - (From + Way * Long * .3);
     const double Away = FMath::Max(To.Size(), 1.);
@@ -180,7 +181,10 @@ void UPalmCarBeams::PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Ey
     FSheet& Sheet = Sheets[I];
     const FVector Middle = (Car.At[0] + Car.At[1] + Car.At[2] + Car.At[3]) * .25;
     const bool bRear = FVector::DotProduct(Eye - Middle, Car.Ahead) < 0.;
-    const FVector Mine = (Car.At[bRear ? 2 : 0] + Car.At[bRear ? 3 : 1]) * .5, Apart = Car.At[bRear ? 3 : 1] - Car.At[bRear ? 2 : 0];
+    // One sheet for the two lamps; with one of them broken it hangs before the other and is half as wide, and with both there is none.
+    const int32 Out = (bRear ? Car.Broken >> 2 : Car.Broken) & 3, L = bRear ? 2 : 0;
+    if (Out == 3) { Parts[I]->SetVisibility(false); return; }
+    const FVector Mine = Out == 1 ? Car.At[L + 1] : Out == 2 ? Car.At[L] : (Car.At[L] + Car.At[L + 1]) * .5, Apart = (Car.At[L + 1] - Car.At[L]) * (Out ? .1 : 1.);
     const double Away = FMath::Max(FVector::Dist(Eye, Mine), 1.);
     const FVector To = (Eye - Mine) / Away;
     const float Facing = FMath::Abs(float(FVector::DotProduct(To, Car.Ahead)));

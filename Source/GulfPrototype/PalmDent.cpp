@@ -130,7 +130,7 @@ struct UPalmDents::FOne
     TWeakObjectPtr<APalmVehicle> Car;
     TArray<FPalmDent> Dents;
     float Drop[2] = {}, Loose[2] = { -1.f, -1.f };
-    struct FStar { FVector3f At = FVector3f::ZeroVector; float Reach = 40.f, Level = .5f; uint8 Pane = 0; bool bShot = false; };
+    struct FStar { FVector3f At = FVector3f::ZeroVector, Out = FVector3f::ZeroVector; float Reach = 40.f, Level = .5f; uint8 Pane = 0; bool bShot = false; };
     TArray<FStar> Stars;
     uint8 Stage[6] = {}, Shots[6] = {};                 // 0 whole, 1 cracked, 2 fallen out
     double CrackedAt[6] = {};
@@ -533,7 +533,7 @@ bool UPalmDents::Take(APalmVehicle& Car, const FBlow& Blow)
                 if (One->Stage[Pane] < 2)
                 {
                     FOne::FStar& Star = One->Stars.AddDefaulted_GetRef();
-                    Star.At = Place; Star.Reach = 11.f + float(D.Seed % 5u); Star.Level = .8f; Star.Pane = uint8(Pane); Star.bShot = true;
+                    Star.At = Place; Star.Out = Face; Star.Reach = 11.f + float(D.Seed % 5u); Star.Level = .8f; Star.Pane = uint8(Pane); Star.bShot = true;
                     if (++One->Shots[Pane] >= (Pane < 2 ? 9 : 5)) Fall(*One, Car, Metal, Pane);
                     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH shot car=%s glass pane=%d at=(%.0f,%.0f,%.0f) holes=%d gone=%d"), *Car.GetName(), Pane, Place.X, Place.Y, Place.Z, One->Shots[Pane], One->Stage[Pane] == 2 ? 1 : 0);
                 }
@@ -760,19 +760,25 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
         if (bCracked || Pushed > 6.f || (bSide && Felt > .5f) || (Blow.bBlast && Felt > .27f)) { Fall(One, Car, Metal, Pane, Blow.bBlast ? FVector::ZeroVector : Blow.In.GetSafeNormal2D()); continue; }
         if (One.Stage[Pane] == 1) continue;
         // From the edge that is next to the blow, a little inwards.
-        const auto Nearest = [&From, Pane](const FVector3f& P)
+        FVector Looks = FVector::ZeroVector;
+        const auto Nearest = [&From, Pane, &Looks](const FVector3f& P)
         {
             FVector Best = FVector(P);
             double Least = UE_BIG_NUMBER;
             for (int32 I = 0; I + 2 < From.Panes[Pane].Num(); I += 3)
             {
                 const FVector At = FMath::ClosestPointOnTriangleToPoint(FVector(P), FVector(From.Panes[Pane][I]), FVector(From.Panes[Pane][I + 1]), FVector(From.Panes[Pane][I + 2]));
-                if (const double Off = FVector::DistSquared(At, FVector(P)); Off < Least) { Least = Off; Best = At; }
+                if (const double Off = FVector::DistSquared(At, FVector(P)); Off < Least)
+                {
+                    Least = Off; Best = At;
+                    Looks = FVector::CrossProduct(FVector(From.Panes[Pane][I + 1] - From.Panes[Pane][I]), FVector(From.Panes[Pane][I + 2] - From.Panes[Pane][I])).GetSafeNormal();
+                }
             }
             return FVector3f(Best);
         };
         FOne::FStar& Star = One.Stars.AddDefaulted_GetRef();
         Star.At = Nearest(FMath::Lerp(Nearest(D.At), Middle, .34f));
+        Star.Out = FVector3f(FVector::DotProduct(Looks, FVector(Star.At) - FVector(0., 0., 40.)) < 0. ? -Looks : Looks);
         Star.Reach = FMath::Clamp(38.f + 120.f * Felt, 40.f, 105.f); Star.Level = FMath::Clamp(.4f + Felt, .4f, .98f); Star.Pane = uint8(Pane);
         One.Stage[Pane] = 1; One.CrackedAt[Pane] = Time;
         const FVector World = Metal.Model->GetComponentTransform().TransformPosition(FVector(Star.At));
@@ -825,7 +831,7 @@ bool UPalmDents::Stars(const APalmVehicle& Car, int32 Piece, FPalmDish (&Out)[4]
             const FOne::FStar& Star = One->Stars[I];
             if (Star.bShot != (Round == 1) || (Star.Pane == 2 ? 1 : Star.Pane == 3 ? 2 : 0) != Piece) continue;
             FPalmDish& Dish = Out[Next++];
-            Dish.Centre = FVector(One->bShaped ? One->Bend.Of(Star.At, Shell) : Star.At);
+            Dish.Centre = FVector(One->bShaped ? One->Bend.Of(Star.At, Shell) : Star.At); Dish.Push = FVector(Star.Out);          // which way the pane looks there
             Dish.Radius = Star.Reach; Dish.Level = (Star.bShot ? 2.f : 1.f) + FMath::Clamp(Star.Level, .05f, .98f);
         }
     return true;

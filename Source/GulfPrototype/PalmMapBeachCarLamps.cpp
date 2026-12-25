@@ -522,6 +522,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const FVector Cam = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
     const APawn* His = PC->GetPawn();
     const float Hold = LampNum(TEXT("HoldSeconds"), 20.f);
+    const bool bWaiting = LampNum(TEXT("BurnWaiting"), 1.f) > .5f;       // at a light or in a queue its driver sits in it and leaves them on, however long it takes
     const int32 MaxBeams = FMath::Clamp(int32(LampNum(TEXT("Beams"), 6.f)), 0, 64);
     const bool bDay = Told < 0.f && FPalmBeachLook::IsReferenceDay(World);
     const float LensWas = LensShare;
@@ -536,7 +537,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
     {
         FCar& Car = Cars[I];
         APalmVehicle* V = Car.Vehicle.Get();
-        if (V->GetDriverCharacter() || V->GetSpeedKmh() > 3.f) Car.MovedAt = Now;
+        if (V->GetDriverCharacter() || V->GetSpeedKmh() > 3.f || (bWaiting && V->IsInTraffic())) Car.MovedAt = Now;
         const bool bBurn = bWant && Now - Car.MovedAt < double(Hold) && V->GetPowerFactor() > .02f;
         if (bBurn && !Car.bMade) Make(*V, Car);
         if (bBurn != Car.bLit || (bBurn && bAgain)) Light(Car, bBurn);

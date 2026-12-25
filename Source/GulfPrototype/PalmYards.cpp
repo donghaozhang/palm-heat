@@ -36,7 +36,7 @@ constexpr double Over = 240., Pit = -70.;       // cm: what lies that far below 
 constexpr double Back = 18.;                    // posts and kerbs stand out over the front of a yard by less: all of it stands back, and the pavement is free to its edge
 constexpr int32 PlacesAStep = 6, AtOnce = 14000;
 // From here to the middle of a part, not to its near end. The wire goes out in its own small pictures long before that, so that nobody sees it come. Its meshes are wide, eleven centimetres: from a car in the street finer ones are only specks.
-constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 8000.f, BushFar = 16000.f, LampFar = 9000.f, PoleFar = 13000.f, WireCell = 44.f;
+constexpr float FineFar = 6500.f, WheelFar = 14000.f, PlateFar = 5000.f, WireFar = 8000.f, BushFar = 16000.f, LampFar = 9000.f, PoleFar = 13000.f, WireCell = 44.f;
 
 // 0 by day, 1 when it is night enough for lamps.
 float NightOf(const UWorld* World)
@@ -365,6 +365,10 @@ void UPalmYards::Park(int32 Which, const FTransform& At)
         for (int32 Slot = 0; Paint && Piece.bPainted && Slot < Part->GetNumMaterials(); ++Slot)
             if (const UMaterialInterface* const Now = Part->GetMaterial(Slot); Now && Now->GetMaterial() == Paint->GetMaterial()) Part->SetMaterial(Slot, Paint);
     }
+    // The number plate, as every other car of the fleet has one.
+    for (const TCHAR* const Extra : Is->Extras)
+        if (UStaticMeshComponent* const Part = Put(LoadObject<UStaticMesh>(nullptr, *(Prefix + Extra), nullptr, LOAD_NoWarn | LOAD_Quiet), FTransform(FRotator(0., 180., 0.)) * At, PlateFar, false))
+            Part->SetEvaluateWorldPositionOffset(false);
     ++Cars;
 }
 

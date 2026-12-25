@@ -43,5 +43,7 @@ struct FMade
     int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0;
 };
 
+/** Which colour the walls of a look are, as one sees them, from 0 to 1. */
+FLinearColor WallSeen(int32 Look);
 void Storey(const FWall& Wall, FMade& Made);
 }

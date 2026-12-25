@@ -1853,19 +1853,20 @@ void UPalmWalls::Grow(FWall& Wall)
     PalmCity::Did(TEXT("wall flowers"));
 }
 
-int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
+int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar, bool bStreets) const
 {
-    // The garden walls are few and long: all of them while there is time for it. Their backs come after what is twice as far, and not before others have built what lies there;
-    // the other pavements after the walls beside them.
+    // The garden walls are few and long: all of them while there is time for it. Their backs come after what is twice as far, and not before others have built what lies there.
+    // The other pavements ask for many rays: they come after a wall six times as far, or whoever drives fast for the first time would get to bare walls. When no wall is waiting
+    // they are measured wherever they are, so that later he finds them done.
     const double Time = FPlatformTime::Seconds();
     int32 Best = INDEX_NONE;
     double Least = 1.e30;
     for (int32 I = 0; I < Walls.Num(); ++I)
     {
         const FWall& Wall = Walls[I];
-        if (Wall.Is != FWall::Fresh || Time < Wall.Later) continue;
-        const double Off = Away(Wall.At, Wall.On.Long, Eye) * (Wall.bBack ? 4. : Wall.bOpen ? 2.25 : 1.);
-        if (Off < Least && (Wall.bGarden || Wall.bOpen || bStand) && (Off < Reach * Reach || (bFar && Wall.bGarden && !Wall.bBack))) { Least = Off; Best = I; }
+        if (Wall.Is != FWall::Fresh || Time < Wall.Later || (Wall.bOpen && !bStreets)) continue;
+        const double Off = Away(Wall.At, Wall.On.Long, Eye) * (Wall.bBack ? 4. : Wall.bOpen ? 36. : 1.);
+        if (Off < Least && (Wall.bGarden || Wall.bOpen || bStand) && (Off < Reach * Reach || Wall.bOpen || (bFar && Wall.bGarden && !Wall.bBack))) { Least = Off; Best = I; }
     }
     return Best;
 }
@@ -2091,15 +2092,17 @@ void UPalmWalls::Tick(float DeltaSeconds)
     if (Now == INDEX_NONE)
     {
         if (Time < SeekAt) return;
-        Now = Nearest(PC->PlayerCameraManager->GetCameraLocation(), bRush);
-        if (Now == INDEX_NONE)
+        const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+        Now = Nearest(Eye, bRush);
+        // The news is about the walls: it does not wait for the last pavement.
+        const auto IsWall = [this](int32 I) { return !Walls[I].bOpen; };
+        if (Time > TellAt && (Now == INDEX_NONE || (!IsWall(Now) && Nearest(Eye, bRush, false) == INDEX_NONE)) && !Planned.ContainsByPredicate(IsWall))
         {
-            SeekAt = Time + .5;
             int32 Hung = 0;
             for (const FWall& Wall : Walls) Hung += Wall.Is == FWall::Hung || Wall.Is == FWall::Bare ? 1 : 0;
-            if (Planned.Num() == 0 && Hung != Seen && Time > TellAt) { Seen = Hung; TellAt = Time + 30.; Report(); }
-            return;
+            if (Hung != Seen) { Seen = Hung; TellAt = Time + 30.; Report(); }
         }
+        if (Now == INDEX_NONE) { SeekAt = Time + .5; return; }
     }
     FWall& Wall = Walls[Now];
     const bool bDone = Look(Wall, Until);

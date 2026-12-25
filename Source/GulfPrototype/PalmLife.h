@@ -343,6 +343,7 @@ private:
     bool Gather(const FVector& At, bool bForce, double Now, int32 Count = 0);
     void Together(double Now);
     bool Walk(FParty& Party, double Now);
+    void OwnPace(FMan& Leads) const;                    // the others are gone: he need not wait for them any more
     static bool Shares();                                   // palm.Life.Share
     bool IsUnder(const FPair& Its) const { return bRains && Shares() && Its.Out > 30.f && Its.Back < 60.f; }        // he is on that side where the first one holds the umbrella
     void Along(const APalmPed& Leads, double Now);      // to where he has been put

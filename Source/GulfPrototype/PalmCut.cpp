@@ -445,16 +445,17 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     }
     if (May(EKind::Crane))
     {
-        FShot& Shot = bCar ? Book.Add(EKind::Crane, FVector(-700., 260. * Hand, 120.), FVector(-1900., 460. * Hand, 720.), 57.f, 57.f, 0.f, .1f)
+        // With the black bars there is room for his wheels and for the end of the street only while the lens stays under the lamps.
+        FShot& Shot = bCar ? Book.Add(EKind::Crane, FVector(bRig ? -760. : -700., 260. * Hand, bRig ? 105. : 120.), FVector(-1900., (bRig ? 440. : 460.) * Hand, bRig ? 500. : 720.), 57.f, 57.f, 0.f, .1f)
             : Book.Add(EKind::Crane, FVector(-380., 140. * Hand, 60.), FVector(-880., 300. * Hand, 620.), 56.f, 52.f, 0.f, .1f);
-        Shot.LookFrom = bCar ? FVector(300., 0., 60.) : FVector(120., 0., 30.);
-        Shot.LookTo = bCar ? FVector(900., 0., 200.) : FVector(420., 0., 60.);
+        Shot.LookFrom = bCar ? FVector(300., 0., bRig ? 0. : 60.) : FVector(120., 0., 30.);
+        Shot.LookTo = bCar ? FVector(900., 0., bRig ? 110. : 200.) : FVector(420., 0., 60.);
         if (bCar && Speed < 1100. && bRig)
         {
             // From behind his bumper up and back, and the street opens before him: what burns over it and beside it is the picture, and not the asphalt round him.
             FShot& Opens = Book.Add(EKind::Crane, FVector(-560., 215. * Hand, Low + 25.), FVector(-1250., 300. * Hand, 250.), 62.f, 60.f, 0.f, .1f);
             Opens.LookFrom = FVector(420., 0., 62.);
-            Opens.LookTo = FVector(1400., 0., 130.);
+            Opens.LookTo = FVector(1400., 0., 60.);
         }
         else if (bCar && Speed < 1100.) Book.Add(EKind::Crane, FVector(-420., 330. * Hand, 230.), FVector(-900., 520. * Hand, 620.), 58.f, 50.f, 0.f, .1f);
     }

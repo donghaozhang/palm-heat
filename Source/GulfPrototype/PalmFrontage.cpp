@@ -758,10 +758,11 @@ void UPalmFrontage::Throw(float DeltaSeconds, float Night, const FVector& Eye, c
             Lamp->SetWorldLocationAndRotation(To.At + (To.bDown ? FVector::ZeroVector : FRotator(0., To.Yaw, 0.).Vector() * 26.), To.bDown ? FRotator(-86., To.Yaw, 0.) : FRotator(-24., To.Yaw + 180., 0.));
             Lamp->SetVisibility(true);
         }
-        const float Was = Each.Level;
-        Each.Level = FMath::Clamp(Was + (Each.At != INDEX_NONE && Best.Contains(Each.At) ? 1.f : -1.f) * DeltaSeconds / .5f, 0.f, 1.f);
-        if (Each.Level == Was) continue;
-        Lamp->SetIntensity((Each.At != INDEX_NONE && Lamps[Each.At].bDown ? 15.f : 5.f) * Each.Level * Night * Bright);
+        if (!Lamps.IsValidIndex(Each.At)) continue;
+        Each.Level = FMath::Clamp(Each.Level + (Best.Contains(Each.At) ? 1.f : -1.f) * DeltaSeconds / .5f, 0.f, 1.f);
+        // Not only while it comes or goes: one that was lit at dusk gets stronger as the night falls.
+        const float Want = (Lamps[Each.At].bDown ? 15.f : 5.f) * Each.Level * Night * Bright;
+        if (FMath::Abs(Want - Lamp->Intensity) > .05f) Lamp->SetIntensity(Want);
         if (Each.Level <= 0.f) { Lamp->SetVisibility(false); Each.At = INDEX_NONE; }
     }
 }

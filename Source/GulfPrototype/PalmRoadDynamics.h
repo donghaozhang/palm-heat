@@ -38,6 +38,8 @@ struct FPalmRoadDynamics
         float Floats = 0.f;                     // how far the front ones ride up on the water
         float Asks = 0.f;                       // how hard he stands on the brake
     } Tyres;
+    /** How much of what it brakes on a dry road is left to it here, 0 to 1. For whoever plans ahead where he will stand. */
+    float StopShare() const { return Tyres.bOn ? FMath::Min(1.f, 1.15f * (1.f - .52f * FMath::Clamp(Tyres.Wet, 0.f, 1.f))) : 1.f; }
 
     struct FCrash
     {

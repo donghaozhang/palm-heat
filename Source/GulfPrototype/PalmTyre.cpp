@@ -311,8 +311,8 @@ void UPalmTyres::Draw(float Dark)
         const FVector To = (Eye - B.At).GetSafeNormal();
         const bool bHaze = B.Look == FPalmTyreWater::Haze, bFoam = B.Look == FPalmTyreWater::Foam;
         const float Comes = bFoam ? 1.f - B.Age * B.Age : bHaze ? 1.2f * FMath::Min(1.f, B.Age * 3.2f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .5f + B.Age * 9.f) * (1.f - FMath::SmoothStep(.22f, 1.f, B.Age));
-        // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
-        const float Room = float(FVector::Dist(Eye, B.At)), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(55.f, 240.f, Room), Is = B.Thick * Comes * Clear;
+        // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off. One that fills a quarter of the picture would show its drops as big as soap bubbles.
+        const float Room = float(FVector::Dist(Eye, B.At)), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(55.f, 240.f, Room) * (bFoam ? 1.f : 1.f - FMath::SmoothStep(.24f, .5f, float(Size) * 100.f / FMath::Max(1.f, Room))), Is = B.Thick * Comes * Clear;
         if (Is < .012f) { At[I] = FTransform(FQuat::Identity, B.At, FVector(.001)); continue; }        // nobody sees it, and it would still cost its place on the screen
         FQuat Lies;
         FVector Wide(Size, Size, 1.);

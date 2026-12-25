@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -153,6 +154,7 @@ bool LookThrough(const UWorld& World, FEye& Eye)
     Eye.Half = FMath::DegreesToRadians(FMath::Clamp(double(View.FOV), 3., 150.) * .5);
     if (const FViewport* const Port = GEngine && GEngine->GameViewport ? GEngine->GameViewport->Viewport : nullptr)
         if (const FIntPoint Size = Port->GetSizeXY(); Size.X > 0 && Size.Y > 0) Eye.Aspect = double(Size.X) / Size.Y;
+    if (const ULocalPlayer* const Man = PC->GetLocalPlayer(); Man && Man->Size.X > 0. && Man->Size.Y > 0.) Eye.Aspect *= Man->Size.X / Man->Size.Y;       // the part of the window that is his: with palm.Twin 1 two cameras share it
     return true;
 }
 

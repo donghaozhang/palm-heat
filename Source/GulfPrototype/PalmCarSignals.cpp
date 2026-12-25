@@ -1,4 +1,5 @@
 #include "PalmCarSignals.h"
+#include "PalmCarCloseUp.h"
 #include "PalmCityState.h"
 #include "PalmLampPlaces.h"
 #include "PalmPortSeams.h"
@@ -24,6 +25,8 @@ TAutoConsoleVariable<float> CVarSignalsBlink(TEXT("palm.CarSignals.Blink"), 8.f,
 
 TAutoConsoleVariable<float> CVarSignalsRoad(TEXT("palm.CarSignals.Road"), 1.f,
     TEXT("How bright the light is that the lamps of the cars near the camera and of his own throw on the road after dark: white before them, red behind when they brake. 0: none, as before."));
+TAutoConsoleVariable<int32> CVarSignalsOwn(TEXT("palm.CarSignals.Own"), 1,
+    TEXT("1: his own car shows an indicator, too, when he goes slowly and holds the wheel over to a side. 0: never, as before."));
 TAutoConsoleVariable<float> CVarSignalsCabs(TEXT("palm.CarSignals.CabSign"), 2.5f, TEXT("How bright the sign on the roof of a cab is after dark. 0: dark, as before."));
 
 constexpr int32 MostCars = 20, MostAmbers = 16, MostReds = 24, MostPools = 10, MostBlushes = 6;
@@ -39,6 +42,23 @@ const FName NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameL
 
 FAutoConsoleCommandWithWorldAndArgs CmdSignals(TEXT("palm.CarSignals.Status"), TEXT("One line in the log: how many cars show brake lamps and indicators now."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (const UPalmCarSignals* S = World ? World->GetSubsystem<UPalmCarSignals>() : nullptr) S->Tell(); }));
+}
+
+FPalmCarLook UPalmCarSignals::LookOf(const APalmVehicle& V)
+{
+    FPalmCarLook Look;
+    Look.Pieces[0] = V.Body;
+    Look.Pieces[1] = V.LeftDoor;
+    Look.Pieces[2] = V.RightDoor;
+    Look.Root = V.ModelRoot;
+    Look.Rider = V.Driver ? V.Rider.Get() : nullptr;
+    Look.Steer = V.Road.SteerAngle;
+    Look.Speed = V.Speed;
+    Look.Throttle = V.Throttle;
+    Look.bDriven = (V.Driver || V.IsInTraffic() || V.IsResponding()) && V.GetPowerFactor() > .02f;
+    Look.bBoards = V.IsBoarding();
+    Look.bDented = V.bDamageMaterialsReady;
+    return Look;
 }
 
 void UPalmCarSignals::OnWorldBeginPlay(UWorld& InWorld)
@@ -146,9 +166,10 @@ void UPalmCarSignals::Meet(FCar& Entry, APalmVehicle& V)
     Entry.Tail = Lens ? Lens->Tail : FVector(Entry.Rear, Entry.Side, Entry.TailUp);
     Entry.TurnAhead = Lens ? Lens->TurnAhead : FVector(Entry.Front, Entry.Side + 9.f, Entry.HeadUp - 6.);
     Entry.TurnBehind = Lens ? Lens->TurnBehind : FVector(Entry.Rear, Entry.Side + 15.f, Entry.TailUp - 3.);
+    const UPalmCarCloseUp* const Close = GetWorld()->GetSubsystem<UPalmCarCloseUp>();
     for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot)
     {
-        UMaterialInterface* const Worn = Body->GetMaterial(Slot);
+        UMaterialInterface* const Worn = Close ? Close->Under(Body, Slot, Body->GetMaterial(Slot)) : Body->GetMaterial(Slot);
         float Unused = 0.f;
         if (!Worn || !Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(NameStop), Unused)) continue;
         // Whoever comes first makes it: the lamps of the evening and the dents write into the same one.
@@ -384,6 +405,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
     Shine(Blush, BlushShown, Road * BlushGlow / Deep);
 
     int32 AmbersIn = 0, RedsIn = 0, OwnsIn = 0, PoolsIn = 0, BlushesIn = 0;
+    UPalmCarCloseUp* const Close = World->GetSubsystem<UPalmCarCloseUp>();
     for (FCar& Entry : Near)
     {
         const APalmVehicle* const V = Entry.Car.Get();
@@ -414,16 +436,32 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         if (bThrows && bLit && Entry.bBrakes && Off2 < 5000. * 5000.)
             Lay(Blushes, BlushesIn, *V, Entry.Rear + 70., Entry.Middle, 0., -460., 330.);
 
+        if (bOwn && CVarSignalsOwn.GetValueOnGameThread() != 0)
+        {
+            // He has no lever for it: whoever goes slowly and holds the wheel over means to turn off.
+            const float Steer = V->Road.SteerAngle, Pace = FMath::Abs(V->Speed) * .036f;
+            const int8 Means = Pace < 2.f || Pace > 45.f || FMath::Abs(Steer) < .14f ? 0 : Steer > 0.f ? 1 : -1;
+            if (Means != Entry.Means) { Entry.Means = Means; Entry.MeansAt = Now; }
+            else if (Means != 0 && Now - Entry.MeansAt > .3)
+            {
+                if (Entry.Turn != Means) Entry.BlinkFrom = Now;
+                Entry.Turn = Means;
+                Entry.TurnUntil = Now + 1.3;
+            }
+        }
         const bool bBlinks = Entry.Turn != 0 && bHasPower && FMath::Frac((Now - Entry.BlinkFrom) * 1.5) < .55;
+        // The lamps from close by shine from within, and a glow before them would hide their cells: it comes with the distance.
+        const bool bWithin = Close && Close->Signal(*V, Entry.bBrakes ? 1.f : 0.f, Entry.bBacks ? 1.f : 0.f, bBlinks && Entry.Turn != 1 ? 1.f : 0.f, bBlinks && Entry.Turn != -1 ? 1.f : 0.f);
+        const float Outside = bWithin ? FMath::SmoothStep(900.f, 1900.f, float(FMath::Sqrt(Off2))) : 1.f;
         // Close by one sees the lamps of the others shine themselves; a glow there would be a white ball on their paint. It grows with the distance.
-        const float Grown = V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2)));
+        const float Grown = Outside * (V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2))));
         if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})
                 if (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side)))         // beside the red glow nobody would see the yellow one
                     Put(V == His ? Owns : Reds, V == His ? OwnsIn : RedsIn, *V, FVector(Entry.Tail.X, Entry.Middle + Side * Entry.Tail.Y, Entry.Tail.Z), false, Eye, (Entry.bLens ? 28.f : 34.f) * Grown);
         // In its lens it is as large as the lens close by, and a flash that carries from far off.
-        const float Flash = Entry.bLens ? FMath::Lerp(.7f, 1.f, FMath::SmoothStep(500.f, 2000.f, float(FMath::Sqrt(Off2)))) : 1.f;
-        if (bBlinks)
+        const float Flash = Outside * (Entry.bLens ? FMath::Lerp(.7f, 1.f, FMath::SmoothStep(500.f, 2000.f, float(FMath::Sqrt(Off2)))) : 1.f);
+        if (bBlinks && Flash > .05f)
             for (const int32 Side : {-1, 1})
             {
                 if (Entry.Turn != 2 && Entry.Turn != Side) continue;

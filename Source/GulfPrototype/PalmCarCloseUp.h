@@ -1,0 +1,88 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "PalmCarCloseUp.generated.h"
+
+class APalmVehicle;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UPointLightComponent;
+class UPoseableMeshComponent;
+class UStaticMeshComponent;
+struct FPalmCarInside;
+struct FPalmCarLook;
+
+/** One slot of a car and its two materials: the one it came with, into which the lamps of the evening, the police and the dents write, and the one for close by. */
+USTRUCT()
+struct FPalmWornSlot
+{
+    GENERATED_BODY()
+    UPROPERTY() TObjectPtr<UMaterialInterface> Was;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Now;
+    TWeakObjectPtr<UStaticMeshComponent> Piece;
+    int32 Slot = 0;
+    bool bCover = false;            // the glass before a lamp, which itself is another slot
+    uint8 What = 0;                 // 1 lamp, 2 glass, 4 instruments: the switches, as bits
+    float Lights = 0.f;             // as both of them have it
+    FLinearColor Dents[8];
+};
+
+USTRUCT()
+struct FPalmCloseCar
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<FPalmWornSlot> Worn;
+    TWeakObjectPtr<APalmVehicle> Car;
+    TWeakObjectPtr<UPoseableMeshComponent> Rider;       // whoever has the wheel in his hands
+    const FPalmCarInside* Inside = nullptr;
+    float Far = 1.e9f;              // cm from the camera, through its lens
+    uint8 Wears = 0;                // what of it is on the car
+    bool bTurns = false;            // its steering wheel does
+    bool bDriven = false;
+    float Shows[4] = {}, Aims[4] = {};                  // stop, reverse, left, right: 0 to 1, as it is and as it is going to be
+    float Shine = 0.f, Wet = -1.f;
+    int8 Wipes = -1;
+    float Steer = 0.f, Speed = 0.f, Revs = 0.f, Hands = 0.f, Turning = 0.f;
+};
+
+// What one sees of a car from close by. Its lamps have a bowl with a bulb behind ribbed glass, and cells at the rear that shine from within; the glass shows who sits behind it and the sky at once,
+// has drops on it in the rain and wipers; the steering wheel turns with the front wheels and with his hands on it; the needles move; a little light in the cabin shows the seats, and at night the
+// instruments shine on him. The few cars near the camera and his own have all this, and a few metres further off they have their old materials again. palm.CarLampBowl, palm.CarGlazing, palm.CarDash,
+// palm.CarCabinLight: 0 leaves each of these out.
+UCLASS()
+class GULFPROTOTYPE_API UPalmCarCloseUp : public UTickableWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+    virtual void Deinitialize() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmCarCloseUp, STATGROUP_Tickables); }
+
+    /** From UPalmCarSignals, every frame: what the lamps of this car show, 0 to 1. True: they show it themselves, and need no glow hung before them. */
+    bool Signal(const APalmVehicle& Car, float Stop, float Back, float Left, float Right);
+    /** The material the slot came with, when the one for close by is on it now; else Seen. */
+    UMaterialInterface* Under(const UStaticMeshComponent* Piece, int32 Slot, UMaterialInterface* Seen) const;
+    void Tell() const;
+
+private:
+    UPROPERTY(Transient) TArray<FPalmCloseCar> Cars;        // those that wear it first, and those that have worn it lately
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Skins;
+    UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> Lamps;
+    TArray<float, TInlineAllocator<4>> Shines;
+    TSet<FString> Said;
+    double LookAt = 0., WearAt = 0.;
+    FVector EyeWas = FVector::ZeroVector;
+    uint8 Wants = 0;
+    int32 Turn = 0;
+
+    void Choose(const FVector& Eye, float Zoom, const APalmVehicle* His, bool bSpare);
+    void PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8 What);
+    void TakeOff(FPalmCloseCar& Each, uint8 What);
+    void Follow(FPalmCloseCar& Each, bool bAll);
+    void Drive(FPalmCloseCar& Each, const FPalmCarLook& Look, float Dt);
+    void Light(const FVector& Eye, float Dt);
+};

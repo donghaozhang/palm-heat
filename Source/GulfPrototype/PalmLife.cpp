@@ -790,6 +790,13 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
     const bool bNew = bCut || bNewLens;
     int32 Left = bCovered ? 4 : bNew ? (CVarOffStage.GetValueOnGameThread() != 0 ? 5 : 3) : 1, Looked = 0;
     const double Least = bCovered ? 450. : bNewLens ? 350. : 1200.;     // in a film he may stand beside a table, and it must not be empty for that
+    if (bNewLens)       // six at the tables before it are enough, and the others stay where they are
+    {
+        int32 Sit = 0;
+        for (const FGuest& Each : Guests)
+            if (const APalmPed* const Ped = Each.Ped.Get(); Ped && Each.Stage == EStage::Sits && InPicture(Ped->GetActorLocation()) && FVector::DistSquared2D(Ped->GetActorLocation(), Eyes) < FMath::Square(3000. / Wide()) && !Hidden(Ped->GetActorLocation())) ++Sit;
+        Left = FMath::Clamp(6 - Sit, 0, Left);
+    }
     // The groups in the street want guests, too, as long as there is a place for one. In the rain the roofed chairs come first.
     const bool bGroupsFirst = !bCovered && !bNew && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)
     {

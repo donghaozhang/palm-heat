@@ -1377,6 +1377,23 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         CamPos.Z += Rise;
         Down += 0.8f * FMath::RadiansToDegrees(FMath::Atan2(Rise, FMath::Max(1.5f, S.Dist)));
     }
+    if (bHeavy && Now.Aside != 0.f && !S.bLookingBack)
+    {
+        // However far it looks into the bend, the whole of his car stays in the picture: no corner of it nearer to the edge than a seventh of the width, even when a blow draws the lens near.
+        const float Hand = FMath::Sign(Now.Aside);
+        const FVector Along = Fwd.GetSafeNormal2D(), Across(-Along.Y, Along.X, 0.0);
+        float Off = 0.f;
+        for (const double End : { -0.5, 0.5 })
+        {
+            for (const double Side : { -0.5, 0.5 })
+            {
+                const FVector To = Centre + Along * (End * F.Length) + Across * (Side * F.Width) - CamPos;
+                Off = FMath::Max(Off, -Hand * FMath::FindDeltaAngleDegrees(Now.Yaw, YawOf(To)));
+            }
+        }
+        const float Edge = FMath::RadiansToDegrees(FMath::Atan(0.7f * FMath::Tan(FMath::DegreesToRadians(Now.Fov) * 0.5f) * ViewAspect()));
+        Now.Aside = PalmDriveRig::Soft(Now.Aside, FMath::Max(1.f, Edge - Off));
+    }
     FQuat Rot = FRotator(FMath::Clamp(Now.Pitch - Down, -85.f, 40.f), Now.Yaw + Now.Aside, 0.f).Quaternion();
     if (S.bRearView)
     {

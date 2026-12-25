@@ -23,7 +23,7 @@ TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his ca
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
-constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain[2] = { 2.6f, 2.2f }, RimDull[2] = { .45f, .5f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint. They reach no further than they must, or whoever walks behind him lights up
+constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain[2] = { 2.6f, 1.4f }, RimDull[2] = { .45f, .5f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint. They reach no further than they must, or whoever walks behind him lights up
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
 
@@ -352,7 +352,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         Light->SetWorldLocationAndRotation(Centre + View * Back + Hand * Aside + FVector(0., 0., Over), FRotationMatrix::MakeFromZX(Hand, View).ToQuat());     // a long light lies across the picture
     }
     // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
-    Lifts = FMath::Lerp(1.f, 1.75f, Night);
+    Lifts = FMath::Lerp(1.f, 1.55f, Night);
     Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max(Night, .6f * Low) * Seen * Room, DeltaSeconds, bCut ? 0.f : 3.f);
 
     if (Now >= NextLine)

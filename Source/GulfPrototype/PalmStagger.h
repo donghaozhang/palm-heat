@@ -14,7 +14,7 @@ class UPrimitiveComponent;
 class USkeletalMeshComponent;
 struct FDamageEvent;
 
-enum class EPalmHurt : uint8 { Punch, Shot, Car, Blast };
+enum class EPalmHurt : uint8 { Punch, Shot, Car, Blast, Dazed };
 
 /** What a blow does to somebody who stands: he gives where it lands and the way it goes, throws his arms out, takes a step or two, stands again. Too hard a one, or one too many, and he falls that way,
     hands first, and gets up. palm.Stagger 0: nothing of it, as before. palm.Stagger.Falls 0: nobody falls who lives. */
@@ -71,6 +71,9 @@ private:
     EPalmHurt Says = EPalmHurt::Shot;
     bool bSays = false;
     int32 Punches = 0;
+    // The crash he sat through, as his car felt it: the side it came from, and how often he still reels from it.
+    struct { FVector Way = FVector::ZeroVector; TWeakObjectPtr<const AActor> Car; double At = -100., Next = 0.; int32 Left = 0; } Shock;
+    uint32 Heard = 0;
 
     TSharedPtr<const FPalmLimbs> LimbsOf(const USkeletalMeshComponent& Mesh);
     FOne* Find(const ACharacter& Who) const;
@@ -79,5 +82,6 @@ private:
     /** One frame of a fall. False: he is on his feet again. */
     bool Lie(ACharacter& Who, FOne& One, float Dt);
     void Let(FOne& One);
+    void Shaken(APawn* Pawn, double Now);
     static void Posed(FOne& One);
 };

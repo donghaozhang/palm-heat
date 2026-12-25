@@ -44,6 +44,7 @@ public:
         int32 Strip = 0;
         float Road = 0.f;           // from the middle of the nearest lane, cm
         float Nook = -1.f;          // on foot to the nearest place well away from every road, cm; below zero: none
+        bool bShut = false;         // inside a building that went up over the path: he does not get there
     };
     struct FSpot { FVector At; uint8 Kind = 0; int32 Node = INDEX_NONE; float Off = 0.f; };     // Off: from the node to it, where there is no path
     struct FFear { FVector2D At; float Within = 0.f, Cost = 0.f; };
@@ -59,7 +60,7 @@ public:
     /** Once a frame until it is true. */
     bool Spreads();
     /** After that: as he goes, cm; below zero: he does not get there. */
-    float Far(int32 Node) const { return Cost.IsValidIndex(Node) && Cost[Node] < MAX_flt ? Run[Node] : -1.f; }
+    float Far(int32 Node) const { return Cost.IsValidIndex(Node) && Cost[Node] < MAX_flt && (bFromShut || !Nodes[Node].bShut) ? Run[Node] : -1.f; }
     bool WayTo(int32 Node, TArray<int32>& Out) const;
 
     /** Something stands there: not that way until then. The same node twice: he does not get to it from where he stands. */
@@ -90,8 +91,8 @@ private:
     TMap<uint64, double> Closed;
     TWeakObjectPtr<const UWorld> World;
     EStage Stage = EStage::Empty;
-    int32 Slice = 0, Walls = 0, Built = 0, Tights = 0;      // short cuts into a wall; pieces of a path something was built over; narrow places
-    bool bLooks = false;
+    int32 Slice = 0, Walls = 0, Built = 0, Tights = 0, Shuts = 0;       // short cuts into a wall; pieces of a path something was built over; narrow places; nodes nobody gets to
+    bool bLooks = false, bFromShut = false;
     float Reaches = 0.f;
     double Now = 0.;
 
@@ -100,6 +101,7 @@ private:
     void Link(int32 I);
     void Tie(int32 A, int32 B, float Long, float Costs);
     void Dearer(int32 A, int32 B, float More);
+    void Part();
     void Clear();
     void Put(int32 Node, float Costs, float Long, int32 From);
 };

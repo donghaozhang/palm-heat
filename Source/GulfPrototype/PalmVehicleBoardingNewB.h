@@ -18,11 +18,19 @@ struct FPalmBoardNewB
 
     static bool Takes(const APalmVehicle& Car, const ACharacter* Who, float Side) { return Eligible(Car, Who, Side); }
 
+    // Out at the left door the way he got in, last key first. It moves the place where he ends, and Pose does the rest; false leaves all as it was.
+    static bool BeginOut(APalmVehicle& Car);
+
+    // At the end of it: the leaf fell shut before, and was heard.
+    static bool ShutOut(const APalmVehicle& Car);
+
 private:
     static bool Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side);
+    static bool Knows(const APalmVehicle& Car, const ACharacter* Who, float Side, bool bOut);
     static bool Plan(APalmVehicle& Car);
     static void Apply(APalmVehicle& Car, float T);
     static void Tail(APalmVehicle& Car, float U);
+    static void Fit(APalmVehicle& Car, bool bNew);
     static void Measure(APalmVehicle& Car, float T, const TCHAR* Route);
     static void WorldTick(UWorld* World, ELevelTick Type, float DeltaSeconds);
     friend struct FPalmBoardNewBStart;

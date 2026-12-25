@@ -348,12 +348,12 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
                 Place->Tint = Flash ? Flash->Tint : Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
             }
             // So deep a red is dark for its strength, but no streak may outshine its lamp. Every time, for the switch may have been thrown since.
-            // Close by it is stronger, for there is little else of the lamp on the road there (PalmPoliceWash.cpp); wider than this it was a patch and no upright streak.
+            // It is nearly all one sees of the lamp on the road (PalmPoliceWash.cpp), so it is strong, most of all from a street away; wider than this it was a patch and no upright streak.
             const float Close = Flash ? 1.f - FMath::SmoothStep(700.f, 1700.f, float(FVector::Dist2D(Camera, Spot.At))) : 0.f;
             Place->Wide = Flash ? FMath::Lerp(1.2f, 1.35f, Close) : 1.f;
             // The lamps of a car shine ahead and behind: from beside it, where one does not see them, a red streak lay on the road that came from nowhere.
             const float Faces = Flash || !bLong ? 1.f : FMath::SmoothStep(.05f, .4f, float(FVector::DotProduct((Camera - Spot.At).GetSafeNormal2D(), Spot.Car->GetActorForwardVector()) * (Spot.bHead ? 1. : -1.)));
-            Place->Strength = Flash ? FMath::Lerp(1.8f, 2.2f, Close) * Flash->Power : (Spot.bHead ? (bReal ? 1.f : .85f) : Tail) * Faces;
+            Place->Strength = Flash ? FMath::Lerp(3.2f, 2.2f, Close) * Flash->Power : (Spot.bHead ? (bReal ? 1.f : .85f) : Tail) * Faces;
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;
             if (!bLong) Place->Blocked = 0;

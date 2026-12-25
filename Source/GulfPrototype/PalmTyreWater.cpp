@@ -194,10 +194,19 @@ void FPalmTyreWater::Paint(int32 Cell, int32 Rows, TArray<FColor>& Out)
                         Thick[J * Cell + I] = (Row == 0 ? .62f : .34f) * (1.f - .75f * T * T) * Edge * FMath::SmoothStep(.42f + .4f * Tears, .78f + .3f * Tears, Skin);
                         Shine[J * Cell + I] = .5f * FMath::SmoothStep(.6f, .95f, H);
                     }
-                for (int32 I = 0; I < 210; ++I)
+                // The drops hang in fingers, as water leaves in threads: spread evenly they would make a round cloud, and one sees that at once. Those that trail behind are longer.
+                constexpr int32 Fingers = 15;
+                float Points[Fingers], Long[Fingers];
+                for (int32 I = 0; I < Fingers; ++I)
                 {
-                    const float Turn = UE_TWO_PI * Dice.FRand(), From = .02f + .31f * FMath::Sqrt(Dice.FRand()), Goes = Dice.FRandRange(.02f, .15f), Big = Dice.FRand();
-                    const float Way = FMath::Min(.47f, From + Goes * Tears), R = FMath::Lerp(.0035f, .019f, Big * Big * Big * Big) * (1.f - .3f * Tears);
+                    Points[I] = UE_TWO_PI * (I + .95f * Dice.FRand()) / Fingers;
+                    Long[I] = Dice.FRandRange(.09f, .30f) * (1.f - .32f * FMath::Cos(Points[I]));
+                }
+                for (int32 I = 0; I < 330; ++I)
+                {
+                    const int32 Of = FMath::Min(int32(Dice.FRand() * Fingers), Fingers - 1);
+                    const float Out1 = FMath::Pow(Dice.FRand(), .7f), Turn = Points[Of] + (Dice.FRand() - .5f) * .5f * (1.25f - Out1), From = .015f + Long[Of] * Out1, Goes = Dice.FRandRange(.02f, .15f) * (.35f + .65f * Out1), Big = Dice.FRand();
+                    const float Way = FMath::Min(.47f, From + Goes * Tears), R = FMath::Lerp(.0032f, .0125f, Big * Big * Big * Big) * (1.f - .3f * Tears);
                     Dot(.5f + FMath::Cos(Turn) * Way, .5f + FMath::Sin(Turn) * Way, R, FMath::SmoothStep(-.1f, .4f, Tears - .3f * Dice.FRand()));
                 }
             }

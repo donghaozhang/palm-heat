@@ -411,13 +411,15 @@ bool UPalmLife::Over(FCross& One, double Now)
     const double Comes = CarBefore(Its, P, Way, FMath::Max(One.Speed, 150.f), Ahead, &Car);
     if (One.Halted > 0.)        // he lets it by; when it has stopped for him, or is gone, he goes on
     {
-        const bool bFree = Comes > 2.6;
+        const bool bFree = Comes > FMath::Max(2.6, (Ahead + 380.) / 255. + .5);        // time enough to be past that lane at a run
         if (!bFree && Now > One.Halted + 3.5 && !One.bBack && FVector::DotProduct(P - Near, Goes) < FVector::Dist2D(Near, Far) * .3) { One.bBack = true; One.Halted = 0.; ++TurnedBack; return true; }
         if (!bFree && Now < One.Halted + 9.) { Stand(Way); return true; }
         One.Halted = 0.;
         One.Moved = Now;
+        One.Sure = Now + 2.8;
+        One.bHurries |= Comes < 5.;
     }
-    else if (Comes < 2.4 && Ahead > 50.)
+    else if (Comes < (Now < One.Sure ? .9 : 2.4) && Ahead > 50.)       // he does not stop again at every step because the next car is now a little nearer
     {
         One.Halted = Now;
         Stand(Way);

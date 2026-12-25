@@ -352,10 +352,57 @@ void PalmPaint::Iris(EEye Kind, TArray<FColor>& Dots)
         }
 }
 
-void PalmPaint::Lash(TArray<FColor>& Dots)
+namespace
+{
+/** What lies on the picture of lashes and brows: from left to right, from top to foot, where the hairs have their roots. Hairs: so many side by side. Half: half as thick as one is at its root, in dots.
+    Short: how short the shortest is, against the strip. Rise: over how much of the strip the roots lie one above the other. Lean: how far a tip may lie beside its root. */
+struct FPalmLashes { float Left, Right, Top, Foot; int32 Hairs; float Half, Short, Rise, Lean; };
+const FPalmLashes PalmLashStrips[] =
+{
+    { .050f, .072f, .548f, .764f,  1, 5.2f, .92f, 0.f,  2.f },      // a lash, by itself: some three hundred lie round the two eyes
+    { .770f, .845f, .768f, .972f,  5, 4.0f, .60f, .02f, 7.f },      // a tuft of lashes
+    { .048f, .083f, .768f, .964f,  1, 1.5f, .42f, 0.f,  3.f },      // a loose hair of the brow. More than a hundred of these stand over the nose
+    { .205f, .345f, .528f, .764f,  8, 2.1f, .50f, .26f, 9.f },      // and the brows themselves
+    { .435f, .565f, .522f, .745f,  6, 1.9f, .45f, .22f, 9.f },
+    { .566f, .675f, .522f, .764f,  6, 2.0f, .45f, .26f, 9.f },
+    { .808f, .885f, .538f, .752f,  4, 1.8f, .45f, .22f, 7.f },
+    { .238f, .296f, .770f, .964f,  4, 1.9f, .50f, .22f, 6.f },
+    { .298f, .425f, .768f, .980f,  8, 2.2f, .50f, .28f, 10.f },     // a hundred and eighteen of this one, the greater part of both brows
+    { .445f, .535f, .750f, .980f,  5, 1.9f, .45f, .24f, 7.f },
+    { .538f, .655f, .778f, .964f,  7, 2.0f, .45f, .26f, 9.f },
+    { .665f, .755f, .748f, .964f,  4, 1.8f, .45f, .22f, 7.f }
+};
+}
+
+void PalmPaint::Lash(TArray<FColor>& Dots, bool bFine)
 {
     constexpr int32 N = LashSize;
     Dots.Init(FColor(0, 0, 0, 255), N * N);
+    if (bFine)
+    {
+        FRandomStream Chance(11);
+        for (const FPalmLashes& Strip : PalmLashStrips)
+        {
+            const float X0 = Strip.Left * N, Wide = (Strip.Right - Strip.Left) * N, High = (Strip.Foot - Strip.Top) * N, Step = Wide / Strip.Hairs;
+            for (int32 Hair = 0; Hair < Strip.Hairs; ++Hair)
+            {
+                const float Root = X0 + (Hair + .5f + (Strip.Hairs > 1 ? Chance.FRandRange(-.42f, .42f) : 0.f)) * Step, Start = Strip.Rise * Chance.FRand();
+                const float End = Start + (1.f - Start) * Chance.FRandRange(Strip.Short, 1.f), Lean = Chance.FRandRange(-Strip.Lean, Strip.Lean), Bow = Chance.FRandRange(-.6f, .6f) * Strip.Lean, Half = Strip.Half * Chance.FRandRange(.75f, 1.15f);
+                const int32 Foot = int32(Strip.Foot * N - Start * High), Tip = int32(Strip.Foot * N - End * High);
+                for (int32 Y = FMath::Max(0, Tip); Y < FMath::Min(N, Foot); ++Y)
+                {
+                    const float T = FMath::Clamp(float(Foot - Y) / FMath::Max(1, Foot - Tip), 0.f, 1.f), Thick = Half * FMath::Pow(1.f - T, .6f) * (.55f + .45f * FMath::Min(1.f, T * 9.f));     // thin where it leaves the skin, and at its tip
+                    const float Middle = FMath::Clamp(Root + Lean * T * T + Bow * FMath::Sin(PalmTurn * .5f * T), X0 + 1.5f, X0 + Wide - 1.5f), Full = FMath::Min(1.f, Thick * 1.6f);
+                    for (int32 I = FMath::Max(0, int32(Middle - Thick - 1.f)); I <= FMath::Min(N - 1, int32(Middle + Thick + 1.f)); ++I)
+                    {
+                        uint8& Has = Dots[Y * N + I].R;
+                        Has = FMath::Max(Has, uint8(255.f * Full * FMath::Clamp(Thick - FMath::Abs(I + .5f - Middle) + .5f, 0.f, 1.f)));
+                    }
+                }
+            }
+        }
+        return;
+    }
     static const float Rows[2][2] = { { .540f, .764f }, { .768f, .978f } };
     FRandomStream Chance(7);
     for (const float (&Row)[2] : Rows)

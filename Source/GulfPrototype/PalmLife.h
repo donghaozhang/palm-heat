@@ -62,6 +62,8 @@ public:
     bool IsCrossing(const APalmPed& Ped) const;
     /** By how many degrees he has to turn aside for something that stands in his way within Ahead cm: 0 for nothing, or for no way round it. */
     float Around(const APalmPed& Ped, const FVector& Goes, double Ahead) const;
+    /** For films: two who lean on the wall nearest to a place, one or two before them, and a radio on the ground. */
+    void Hang(const FVector& Where);
 
 private:
     friend class UPalmFear;
@@ -114,12 +116,13 @@ private:
         int32 Spot = INDEX_NONE;                // of the room, and when he goes to another
         double NextSpot = 0.;
     };
-    enum class EScene : uint8 { Door, Talk, Music };
+    enum class EScene : uint8 { Door, Talk, Music, Wall, Count };       // Wall: they lean on one, with a radio on the ground
     struct FPlace
     {
         FVector At = FVector::ZeroVector;       // on the floor
         float Yaw = 0.f;
         bool bRoof = false, bTalks = true;
+        float Behind = 0.f;                     // so far behind it is the wall he leans on; 0: he stands
         TWeakObjectPtr<APalmPed> Ped;
     };
     struct FScene
@@ -130,8 +133,10 @@ private:
         double Since = 0., NextWord = 0., Turns = 0.;       // when the song or the rest after it ends
         double KeptUntil = 0., NextCall = 0.;               // they ran away from it, and may come back until then
         uint32 Id = 0;
-        bool bPlays = false, bCheered = false;
-        FPalmHeld Box;
+        bool bPlays = false, bCheered = false, bSet = false;       // bSet: a film wants it there
+        FVector Radio = FVector::ZeroVector;    // on the ground at the wall, and which way it looks
+        float RadioYaw = 0.f;
+        FPalmHeld Box;                          // the open case of the guitar, or the radio
     };
     struct FPair
     {
@@ -201,6 +206,7 @@ private:
         int32 Left = INDEX_NONE;                // the chair from which he ran away
         uint32 LeftScene = 0;                   // or the group, and his place in it
         int32 LeftPlace = INDEX_NONE;
+        float Behind = 46.f;                    // the wall behind him
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
     struct FGuest
@@ -260,7 +266,7 @@ private:
     TArray<FScene> Scenes;
     TArray<FPair> Pairs;
     double Blind = 1.e9;                    // from so far off nobody is seen to come or go
-    double NextScene = 0., NextPass = 0., NextRoom = 0., NextThin = 0., NextJog = 0., Zoom = 1.;
+    double NextScene = 0., NextPass = 0., NextRoom = 0., NextThin = 0., NextJog = 0., Zoom = 1., NextWall = 0.;
     uint32 SeenEvents = 0;
     int32 SceneNo = 0, Joined = 0, Ducked = 0;
     float Room = 1.f;                       // how many of the night's guests the frames allow
@@ -283,6 +289,9 @@ private:
     void Enter(FMan& Man, FPlace& Place, bool bAtOnce, double Now);
     void Quit(APalmPed& Ped, bool bMoves);
     bool Make(EScene Kind, const FVector& At, const FVector& Ahead, bool bForce, double Now);
+    bool AtWall(const FVector& P, const FVector& Off, uint32 Dice, FScene& New) const;
+    bool Suits(const FMan& Man, const FPlace& Place) const;
+    void Crowd(FScene& Scene, double Now);
     void End(int32 Which);
     FPlace* OpenPlace(bool bForce);
     bool Join(bool bForce, double Now);

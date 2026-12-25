@@ -104,6 +104,7 @@ void UPalmCourt::Find()
         else if (FMath::Abs(From.Y - To.Y) < 1.) Overs.Add(Way);
     }
     // Ways that cross one another belong together. Along the streets few do, and far from each other.
+    TArray<FBox2D> Nets;
     TArray<int32> OfUp, OfOver;
     OfUp.Init(INDEX_NONE, Ups.Num());
     OfOver.Init(INDEX_NONE, Overs.Num());
@@ -129,15 +130,34 @@ void UPalmCourt::Find()
         int32 CloseToo = 0;
         for (const int32 A : Across) for (const int32 B : Across) if (const double Off = Overs[B].From.Y - Overs[A].From.Y; Off > 200. && Off < 900.) { ++CloseToo; break; }
         if (Close < 4 || CloseToo < 4) continue;
+        FBox2D& Is = Nets.Emplace_GetRef(ForceInit);
+        for (const int32 A : Mine) { Is += Ups[A].From; Is += Ups[A].To; }
+        for (const int32 A : Across) { Is += Overs[A].From; Is += Overs[A].To; }
+    }
+    // One net may lie within another and never cross it: that is one court and not two.
+    for (int32 I = Nets.Num() - 1; I >= 0; --I)
+        for (int32 K = 0; K < Nets.Num(); ++K) if (K != I && Nets[K].ExpandBy(10.).IsInside(Nets[I])) { Nets.RemoveAt(I); break; }
+    for (const FBox2D& Net : Nets)
+    {
         FYard& Yard = Yards.AddDefaulted_GetRef();
         Yard.Stock = MakeShared<FStock, ESPMode::ThreadSafe>();
-        for (const int32 A : Mine) { Yard.Stock->Court.Ways.Add(Ups[A]); Yard.Is += Ups[A].From; Yard.Is += Ups[A].To; }
-        for (const int32 A : Across) { Yard.Stock->Court.Ways.Add(Overs[A]); Yard.Is += Overs[A].From; Yard.Is += Overs[A].To; }
+        Yard.Is = Net;
         PalmCourtPlan::FCourt& Court = Yard.Stock->Court;
+        // All ways that come by, whichever net they belong to: nothing may stand on any of them.
+        const FBox2D Around = Net.ExpandBy(CourtReach);
+        for (const TArray<PalmCourtPlan::FWay>* const Of : {&Ups, &Overs}) for (const PalmCourtPlan::FWay& Way : *Of) if (Around.Intersect(FBox2D(Way.From, Way.To))) Court.Ways.Add(Way);
         Court.Low = FIntPoint(FMath::FloorToInt32((Yard.Is.Min.X - CourtReach) / PalmCourtPlan::Step), FMath::FloorToInt32((Yard.Is.Min.Y - CourtReach) / PalmCourtPlan::Step));
         Court.Size = FIntPoint(FMath::CeilToInt32((Yard.Is.Max.X + CourtReach) / PalmCourtPlan::Step), FMath::CeilToInt32((Yard.Is.Max.Y + CourtReach) / PalmCourtPlan::Step)) - Court.Low + FIntPoint(1, 1);
         Court.Middle = FVector(Yard.Is.GetCenter(), 0.);
         Court.Ground.Init(uint8(PalmCourtPlan::Unasked), Court.Size.X * Court.Size.Y);
+        // What two of them reach belongs to the first.
+        for (int32 I = 0; I + 1 < Yards.Num(); ++I)
+        {
+            const PalmCourtPlan::FCourt& Other = Yards[I].Stock->Court;
+            for (int32 Y = FMath::Max(Court.Low.Y, Other.Low.Y); Y < FMath::Min(Court.Low.Y + Court.Size.Y, Other.Low.Y + Other.Size.Y); ++Y)
+                for (int32 X = FMath::Max(Court.Low.X, Other.Low.X); X < FMath::Min(Court.Low.X + Court.Size.X, Other.Low.X + Other.Size.X); ++X)
+                    Court.Ground[(Y - Court.Low.Y) * Court.Size.X + X - Court.Low.X] = PalmCourtPlan::Below;
+        }
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_COURT found=%d ways=%d+%d"), Yards.Num(), Ups.Num(), Overs.Num());
 }
@@ -172,6 +192,7 @@ bool UPalmCourt::Feel(FYard& Yard, int32 Most)
     LastAsphalt = nullptr;
     for (int32 Rays = 0, Looked = 0; Yard.Next < Court.Ground.Num() && Rays < Most && Looked < Most * 6; ++Yard.Next, ++Looked)
     {
+        if (Court.Ground[Yard.Next] != PalmCourtPlan::Unasked) continue;
         const FVector2D At((Court.Low.X + Yard.Next % Court.Size.X) * PalmCourtPlan::Step, (Court.Low.Y + Yard.Next / Court.Size.X) * PalmCourtPlan::Step);
         const bool bNear = Court.Ways.ContainsByPredicate([&At](const PalmCourtPlan::FWay& Way)
         {

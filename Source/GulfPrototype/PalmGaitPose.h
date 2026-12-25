@@ -1,0 +1,53 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class ACharacter;
+class USkeletalMeshComponent;
+struct FBoneContainer;
+struct FPoseContext;
+
+// The weight of the player's body and the grip of his shoes, on top of whatever clip or formula moves his legs. The body leans the way his pace changes: back when he brakes, with the knees giving
+// way and the arms going out, a little forward when he sets off, into a bend when he runs one. A shoe that has come down stays where it is, ball and heading, until its heel takes it off the
+// ground, however the capsule goes; what the leg cannot reach any more the hip gives. palm.Gait.Weight 0 and palm.Gait.Plant 0: nothing of it.
+struct FPalmGaitPose
+{
+    /** Game thread. bLegs: he walks, sets off, stops, turns or stands. Share: how much of the lean the clip does not have itself. bStands: nothing but the idle. */
+    void TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, bool bLegs, bool bStands, bool bArmed, float Share, float Dt);
+
+    /** Worker, after all that moves the feet along the ground, before the ground under each shoe. */
+    void Evaluate(FPoseContext& Output);
+
+    /** By how much it moved the ankles against the hip. The searches for the next stride want those of the clip. */
+    FVector Moved[2] = {FVector::ZeroVector, FVector::ZeroVector};
+
+private:
+    struct FShoe
+    {
+        FVector Was = FVector::ZeroVector;       // the ball in the world, as the layers before this one had it
+        FVector Anchor = FVector::ZeroVector;    // where it came down
+        FVector Keep = FVector::ZeroVector;      // so far beside the clip's place it is shown
+        FVector From = FVector::ZeroVector;      // Keep when the small step began
+        float Heading = 0.f, Turn = 0.f, TurnFrom = 0.f;        // degrees: which way it pointed when it came down, how far that is from the clip, and at the start of the small step
+        float High = 0.f;
+        float Step = -1.f;                       // seconds of the small step that brings it back under him, once he stands
+        float Off = 0.f;                         // seconds the clip has been pulling it along the ground
+        bool bDown = false, bSeen = false;
+    };
+
+    void FindBones(const FBoneContainer& Bones);
+
+    FShoe Shoes[2];
+    FTransform World = FTransform::Identity;
+    FVector Last = FVector::ZeroVector, Place = FVector::ZeroVector, Change = FVector::ZeroVector;        // cm/s, cm, cm/s2
+    FVector2D Lean = FVector2D::ZeroVector, LeanRate = FVector2D::ZeroVector;                             // degrees and which way, in the world
+    float Step = 0.f, Amount = 0.f, Grip = 0.f, Stood = 0.f, Reach = 0.f, Free = 0.f;
+    bool bHas = false, bWeight = false, bPlant = false, bStill = false, bFree = false;
+
+    uint16 Serial = 0;
+    bool bBones = false;
+    enum { Hip, Back1, Back2, Back3, Neck, Head, ArmL, ArmR, Count };
+    int32 Body[Count] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+    int32 Thigh[2] = {INDEX_NONE, INDEX_NONE}, Calf[2] = {INDEX_NONE, INDEX_NONE}, Foot[2] = {INDEX_NONE, INDEX_NONE}, Ball[2] = {INDEX_NONE, INDEX_NONE};
+    FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector};
+};

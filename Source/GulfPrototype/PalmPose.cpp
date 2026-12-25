@@ -126,7 +126,13 @@ struct FPlight
     bool bPalms = false;            // Fingers and Thumbs say how the hands are held, else they go on from the forearm
 };
 
-void LegsOf(EPalmPose Kind, const FVector& Hip, const FVector* Feet, double T, FPlight& Out)
+// Who makes himself small goes down on one knee, or sits on his heels: each has his way.
+bool IsOnKnee(EPalmPose Kind, float Seed) { return Kind == EPalmPose::Kneel || (Kind == EPalmPose::Cower && Seed < .55f); }
+
+// Who runs with an arm over his head runs with the other one. 0: the left is free, 1: the right, -1: he has both up there.
+int32 FreeArm(EPalmPose Kind, float Seed) { return Kind != EPalmPose::Shield || Seed < .34f ? -1 : Seed < .67f ? 0 : 1; }
+
+void LegsOf(EPalmPose Kind, const FVector& Hip, const FVector* Feet, double T, float Seed, FPlight& Out)
 {
     const double Middle = (Feet[0].Y + Feet[1].Y) * .5;
     Out.Hip = Hip;
@@ -137,7 +143,27 @@ void LegsOf(EPalmPose Kind, const FVector& Hip, const FVector* Feet, double T, F
     }
     switch (Kind)
     {
-    case EPalmPose::Cower:   Out.Hip = FVector(Hip.X, Middle - 14., 36. + .4 * FMath::Sin(T * 31.)); break;
+    case EPalmPose::Cower:
+    {
+        const double Shakes = .4 * FMath::Sin(T * 31.);
+        for (int32 S = 0; S < 2; ++S) Out.Feet[S].X = Hip.X + (Feet[S].X - Hip.X) * .62;       // he stood with his legs apart
+        if (IsOnKnee(Kind, Seed))
+        {
+            Out.Hip = FVector(Hip.X, Middle - 7., 46. + Shakes);
+            Out.Feet[0] += FVector(1., 21., 0.);
+            Out.Feet[1] = FVector(Out.Feet[1].X, Middle - 41., 14.);
+            Out.Knees[0] = FVector(.12, 1., .2);
+            Out.Knees[1] = FVector(0., .5, -1.);
+        }
+        else
+        {
+            Out.Hip = FVector(Hip.X, Middle - 17., 34. + Shakes);
+            Out.Feet[0].Y += 5.;
+            Out.Feet[1].Y -= 6.;
+            for (int32 S = 0; S < 2; ++S) Out.Knees[S] = FVector(S ? -.1 : .1, 1., .15);
+        }
+        break;
+    }
     case EPalmPose::Hide:    Out.Hip = FVector(Hip.X, Middle - 13., 44. + 2. * FMath::Sin(T * 1.1)); break;
     case EPalmPose::Flinch:  Out.Hip += FVector(0., -3., -10.); break;
     case EPalmPose::Shield:  Out.Hip.Z -= 6.; break;
@@ -367,10 +393,10 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     else if (bFright)
     {
         const FVector Feet[2] = {W.Place(FootL), W.Place(FootR)}, Hip = W.Place(Pelvis);
-        LegsOf(Now.Kind, Hip, Feet, T, Plight);
+        LegsOf(Now.Kind, Hip, Feet, T, Now.Seed, Plight);
         if (Into < 1.)
         {
-            LegsOf(Before, Hip, Feet, T, Earlier);
+            LegsOf(Before, Hip, Feet, T, Now.Seed, Earlier);
             Plight.Hip = FMath::Lerp(Earlier.Hip, Plight.Hip, Into);
             for (int32 S = 0; S < 2; ++S)
             {
@@ -382,7 +408,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         W.Reach(LegL, Plight.Feet[0], Plight.Knees[0]);
         W.Reach(LegR, Plight.Feet[1], Plight.Knees[1]);
         W.Face(FootL, Soles[0]);
-        if (Now.Kind != EPalmPose::Kneel) W.Face(FootR, Soles[1]);
+        if (!IsOnKnee(Now.Kind, Now.Seed)) W.Face(FootR, Soles[1]);
     }
     else if (Now.Kind == EPalmPose::Sway || Now.Kind == EPalmPose::Guitar)
     {
@@ -510,8 +536,21 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     }
     if (bFright)
     {
+        // An arm that is free stays where the run has it.
+        const auto Frees = [&W](int32 Arm, FPlight& Of)
+        {
+            if (Arm < 0) return;
+            Of.Hands[Arm] = W.Place(Arm ? HandR : HandL);
+            Of.Elbows[Arm] = (W.Place(Arm ? ForeR : ForeL) - W.Place(Arm ? ArmR : ArmL)).GetSafeNormal();
+            Of.Turns[Arm] = 0.;
+        };
         HandsOf(Now.Kind, Chest, Skull, T, Plight);
-        if (Into < 1.) HandsOf(Before, Chest, Skull, T, Earlier);
+        Frees(FreeArm(Now.Kind, Now.Seed), Plight);
+        if (Into < 1.)
+        {
+            HandsOf(Before, Chest, Skull, T, Earlier);
+            Frees(FreeArm(Before, Now.Seed), Earlier);
+        }
         const auto Between = [Into](const FVector& A, const FVector& B) { return Into < 1. ? FMath::Lerp(A, B, Into) : B; };
         Left = Between(Earlier.Hands[0], Plight.Hands[0]);
         Right = Between(Earlier.Hands[1], Plight.Hands[1]);

@@ -1355,6 +1355,11 @@ double FPalmPoliceNear::LaneLeft(const FVector& Here, const FVector& Way, double
     return I < 0 ? -1. : ClipPolice::Lane(I).Len - Along;
 }
 
+bool FPalmPoliceNear::KerbRoom(const FVector& Here, const FVector& Way, double Half, double& Left, double& Right)
+{
+    return ClipPolice::GLive && CVarPolicePark.GetValueOnGameThread() != 0 && ClipPolice::Room(Here, Way, Half, Left, Right);
+}
+
 bool FPalmPoliceNear::Rows() { return MayBack() && GPalmPoliceRow != 0; }
 
 bool FPalmPoliceNear::AtRed(const APalmVehicle& W)

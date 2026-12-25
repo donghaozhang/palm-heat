@@ -10,7 +10,8 @@
 // 2. A development build checks every step of every picture for mistakes of the person who wrote the step. With or without, a picture took as long: left on.
 // 3. Palms, hedges, cars and all else that is not Nanite: the engine asks of a whole batch whether a house hides it, but not of the single copies in it.
 //    Now the chip looks at every copy with the depth of the frame before and leaves out those that stood wholly behind something: 1.1 ms at a crossing.
-//    What comes out from behind a corner is drawn one frame later; what comes in from the edge of the picture, or after a cut, at once.
+//    What comes out from behind a corner is drawn one frame later; what comes in from the edge of the picture, or after a cut, at once. In a film of thirty
+//    pictures a second that one frame could be seen: panes and lamps were missing just behind a post that went by the lens. So not there either.
 // 4. What moves is smeared with at most 16 samples a point, shifted by a pattern that never changes, so a net of slanting dots lay on every pole, wall
 //    and wheel as soon as the camera moved. The engine can go over the picture a second time, and that averages the dots away. Two times smear further
 //    than one, therefore each is .72 as long: together they are as long as the one was. What stands still is only copied.
@@ -34,7 +35,7 @@ TAutoConsoleVariable<int32> CVarChecks(TEXT("palm.Render.Checks"), 1,
     FConsoleVariableDelegate::CreateStatic(&Changed));
 
 TAutoConsoleVariable<int32> CVarHidden(TEXT("palm.Render.Hidden"), 1,
-    TEXT("1 = of palms, hedges and other batches only the copies are drawn that stood not wholly behind something in the frame before, 0 = the whole batch, as before."),
+    TEXT("1 = of palms, hedges and other batches only the copies are drawn that stood not wholly behind something in the frame before, 0 = the whole batch, as before. With fixed time steps always the whole batch."),
     FConsoleVariableDelegate::CreateStatic(&Changed));
 
 TAutoConsoleVariable<int32> CVarBlur(TEXT("palm.Render.Blur"), 1,
@@ -78,9 +79,9 @@ void Apply()
     const FString Checked = Put(Checks, CVarChecks.GetValueOnGameThread() ? nullptr : TEXT("0"));
     UE_LOG(LogTemp, Display, TEXT("PALM_RENDER answers=%d film=%d now/was: queries=%s holds=%s checks=%s"), Wanted, bFilm ? 1 : 0, *Now, *Held, *Checked);
 
-    const int32 Hidden = CVarHidden.GetValueOnGameThread();
+    const int32 Hidden = bFilm ? 0 : CVarHidden.GetValueOnGameThread();
     const FString Left = Put(Behind, Hidden ? TEXT("1") : nullptr);
-    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER hidden=%d now/was: copies=%s"), Hidden ? 1 : 0, *Left);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RENDER hidden=%d film=%d now/was: copies=%s"), Hidden ? 1 : 0, bFilm ? 1 : 0, *Left);
 
     const bool bBlur = CVarBlur.GetValueOnGameThread() != 0 && IConsoleManager::Get().FindConsoleVariable(Between.Name) != nullptr;
     const FString Over = Put(Twice, bBlur ? TEXT("1") : nullptr);

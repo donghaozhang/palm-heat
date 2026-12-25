@@ -34,9 +34,9 @@ TAutoConsoleVariable<int32> CVarPalmFoldsMost(TEXT("palm.Folds.Most"), 6, TEXT("
 constexpr float PalmFoldsIn = 1150.f, PalmFoldsOut = 1350.f;
 const FName PalmFoldsPaint(TEXT("M_PalmCloth"));
 
-struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; bool bLegs; };
+struct FPalmStuff { const TCHAR* Word; const TCHAR* Also; float Crease, Sharp, Twill, Knit, Wear, Grain, Loose; bool bLegs; float Press = 0.f; };
 // By the names of its pictures, the first row that fits. Crease: how much cloth there is to fold; Sharp: 1 soft and round, 2 stiff; Twill, Knit, Grain: how plain its thread or its skin is;
-// Wear: how pale the edges are rubbed; Loose: how far it swings; bLegs: it is worn on the legs.
+// Wear: how pale the edges are rubbed; Loose: how far it swings; bLegs: it is worn on the legs; Press: a crease is ironed in down the front.
 const FPalmStuff PalmStuffs[] =
 {
     { TEXT("sneakers"),      TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
@@ -50,7 +50,7 @@ const FPalmStuff PalmStuffs[] =
     { TEXT("jeans"),         TEXT("vest"),    .65f, 1.9f, 1.f, 0.f, 1.f, 0.f, .2f, false },
     { TEXT("jeans"),         TEXT("_f_"),     .85f, 1.9f, 1.f, 0.f, 1.f, 0.f, .3f, true },          // hers sit close
     { TEXT("jeans"),         TEXT(""),       1.35f, 1.8f, 1.f, 0.f, 1.f, 0.f, .7f, true },
-    { TEXT("pants_classic"), TEXT(""),       1.90f, 1.2f, .45f, 0.f, 0.f, 0.f, 1.f, true },
+    { TEXT("pants_classic"), TEXT(""),       1.90f, 1.2f, .45f, 0.f, 0.f, 0.f, 1.f, true, 1.f },
     { TEXT("jacket_classic"), TEXT(""),       .75f, 1.1f, .45f, 0.f, 0.f, 0.f, .5f, false },
     { TEXT("cargo"),         TEXT(""),       1.60f, 1.6f, .60f, 0.f, .5f, 0.f, .8f, true },
     { TEXT("shorts"),        TEXT(""),       1.00f, 1.5f, .50f, 0.f, .3f, 0.f, .6f, true },
@@ -193,6 +193,7 @@ void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
         Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
         Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);
         Paint->SetScalarParameterValue(TEXT("Grain"), bStuff ? Is->Grain : 0.f);
+        Paint->SetScalarParameterValue(TEXT("Press"), bStuff ? Is->Press : 0.f);
         UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f stiff=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
             Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0, Shod, bStiff ? 1 : 0);
     }
@@ -205,7 +206,7 @@ void UPalmClothFolds::Forget()
     for (const FWears& Each : Near) if (USkinnedMeshComponent* const Part = Each.Part.Get()) Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Naught, Numbers));
     for (const TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, int32>& Each : Told)
         if (UMaterialInstanceDynamic* const Paint = Each.Key.Get())
-            for (const TCHAR* const Name : { TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose") }) Paint->SetScalarParameterValue(Name, 0.f);
+            for (const TCHAR* const Name : { TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose"), TEXT("Press") }) Paint->SetScalarParameterValue(Name, 0.f);
     Near.Reset();
     Told.Reset();
 }
@@ -267,8 +268,8 @@ bool UPalmClothFolds::Live(FWears& Each, float Seconds, float Dt, float Deep, fl
         Its[2 + I] = PalmFoldsBent(At(Thigh), At(Calf), At(Foot));
         const FVector Leg = (At(Calf) - At(Thigh)).GetSafeNormal(), Arm = (At(Lower) - At(Upper)).GetSafeNormal();
         Its[4 + I] = float(FMath::Atan2(FVector::DotProduct(Leg, Front), FMath::Max(-FVector::DotProduct(Leg, Up), .05)));
-        Its[8 + I] = float(FVector::DotProduct(Arm, ChestLeft)) * (I ? -1.f : 1.f);
-        Its[10 + I] = float(FVector::DotProduct(Arm, ChestFront));
+        // How far the upper arm is from where it hung when the clothes were made: aside, or before him.
+        Its[8 + I] = FMath::Min(1.f, 1.3f * FMath::Abs(float(FVector::DotProduct(Arm, ChestLeft)) * (I ? -1.f : 1.f) - .57f) + .9f * FMath::Abs(float(FVector::DotProduct(Arm, ChestFront))));
     }
     Its[6] = float(FMath::Atan2(-FVector::DotProduct(ChestFront, Left), FVector::DotProduct(ChestFront, Front)));
     Its[7] = Each.On * FMath::SmoothStep(0.f, 1.f, Each.On) * Deep * (Each.bWoman ? -1.f : 1.f);      // below naught: a woman's figure
@@ -284,13 +285,17 @@ bool UPalmClothFolds::Live(FWears& Each, float Seconds, float Dt, float Deep, fl
     {
         const float Blows = Seconds * 1.3f + float(Part->GetUniqueID() % 97);
         const FVector Stirs = Blown + FVector(FMath::PerlinNoise1D(Blows), FMath::PerlinNoise1D(Blows * .8f + 31.f), 0.) * (.9 * Blown.Size());
-        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Stirs, Dt, 230., 10., .0034, 5.);
+        Each.Hem.Swing(Stands.TransformPosition(At(Pelvis)), Stirs, Dt, 130., 7.5, .0065, 7.);
         const FVector Hem = Each.Hem.Off * (Each.On * Sways);
         Its[12] = float(Hem.X); Its[13] = float(Hem.Y); Its[14] = float(Hem.Z);
+        const FVector Ahead = Stands.TransformVectorNoScale(Front);
         for (int32 I = 0; I < 2; ++I)
         {
+            // Arms swing to and fro, so it is enough to know how far a sleeve is behind along the way he looks.
+            Each.Cuff[I].Swing(Stands.TransformPosition(At(EBone(HandL + I))), Stirs * .5, Dt, 300., 13., .0026, 3.4);
+            Its[10 + I] = float(FVector::DotProduct(Each.Cuff[I].Off, Ahead)) * Each.On * Sways;
             FHangs& Leg = Each.Leg[I];
-            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Stirs * .4, Dt, 420., 17., .0026, 3.2);
+            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Stirs * .4, Dt, 260., 12., .0042, 4.5);
             Its[20 + I * 2] = float(Leg.Off.X) * Each.On * Sways;
             Its[21 + I * 2] = float(Leg.Off.Y) * Each.On * Sways;
         }
@@ -350,8 +355,8 @@ FString UPalmClothFolds::Status() const
     if (!Near.Num()) return Text;
     const FWears& One = Near[0];
     const float* const S = One.Said;
-    return Text + FString::Printf(TEXT(" first: %s on=%.2f elbow=%.2f/%.2f knee=%.2f/%.2f thigh=%.2f/%.2f turn=%.2f bend=%.2f hem=%.1f legs=%.1f/%.1f"), One.bSits ? TEXT("sits") : One.bWoman ? TEXT("she") : TEXT("he"), One.On,
-        S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], One.Hem.Off.Size(), One.Leg[0].Off.Size(), One.Leg[1].Off.Size());
+    return Text + FString::Printf(TEXT(" first: %s on=%.2f elbow=%.2f/%.2f knee=%.2f/%.2f thigh=%.2f/%.2f turn=%.2f bend=%.2f hem=%.1f cuffs=%.1f/%.1f legs=%.1f/%.1f"), One.bSits ? TEXT("sits") : One.bWoman ? TEXT("she") : TEXT("he"), One.On,
+        S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], One.Hem.Off.Size(), One.Cuff[0].Off.Size(), One.Cuff[1].Off.Size(), One.Leg[0].Off.Size(), One.Leg[1].Off.Size());
 }
 
 namespace

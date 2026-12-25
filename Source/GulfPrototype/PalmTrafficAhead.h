@@ -58,6 +58,8 @@ struct FPlan
     float NextLook = 0.f, Until = 0.f, NextBack = 0.f;
     FVector2D Foot = FVector2D::ZeroVector;     // somebody on foot who is in his way or will be; till when that is so
     float FootUntil = -1.f, FootGoes = 0.f;
+    bool bFootMan = false, bFootLies = false;   // it is a person who does not walk; and he lies there, for whom no horn is any use
+    float FootStood = 0.f;                      // seconds he has stood for him and has no way round, as at a corner
     float Shy = 0.f, ShyPace = 1.e6f, ShyUntil = -1.f;      // somebody comes at him who needs a part of his lane: so far he keeps to the right, and no faster
     bool bHorn = false;                 // and he lets him know
     float LetsTill = -1.f, NextLet = 0.f;       // he stops for one who has waited long behind something on the other side, till then; and not again before that

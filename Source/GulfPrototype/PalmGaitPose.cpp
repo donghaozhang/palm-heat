@@ -22,6 +22,8 @@ constexpr float WhirlFrom = 150.f, WhirlFull = 420.f, WhirlSlow = 140.f, WhirlFa
 constexpr float LeanSpring = 12.f, LeanDamp = .58f;                     // it swings a little past upright when he has come to a stop
 constexpr float LeanBackAll = 19.f, LeanForeAll = 31.f, LeanDriveAll = 42.f;        // with what the clip has itself; the last for as long as he drives himself off
 constexpr float DrivesFrom = 180.f, DrivesFull = 420.f;                 // cm/s2
+constexpr float SetsGap = 190.f, SetsBelow = 450.f, SetsThere = .93f;   // cm/s that the pace he asks for is above his, and the most he may have; a share of the former
+constexpr float SetsCalm = .2f, SetsRough = .3f, SetsClimbs = 100.f, SetsArmed = .45f;      // seconds, seconds, cm/s up or down, and the share with a gun in his hands
 constexpr float LeanLegs = .40f, LeanLegsDrive = .12f, LeanHip = .45f;                        // shares: the whole man over his shoes, and the pelvis. The spine has the rest
 constexpr float GiveBack = 6.f, GiveElse = 2.f;                         // cm the knees give way at fourteen degrees
 constexpr float ArmsFore = 17.f, ArmsOut = 13.f;                        // degrees at fourteen
@@ -59,10 +61,11 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     Grip = FMath::Clamp(Grip + (bFeet && bPlant ? Dt / .08f : -Dt / .10f), 0.f, 1.f);
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
-        Amount = Grip = Step = Stood = Swing = Whirl = Pace = Drives = 0.f;
+        Amount = Grip = Step = Stood = Swing = Whirl = Pace = Drives = Calm = Rough = 0.f;
         Lean = LeanRate = FVector2D::ZeroVector;
         Change = FVector::ZeroVector;
-        bHas = bStill = false;
+        bHas = bStill = bSets = false;
+        if (bMine) PalmGait::SetsOff(0.f);
         return;
     }
 
@@ -89,6 +92,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     }
     Under = Floor;
     if (Floor) UnderWas = Floor->GetComponentTransform();
+    const double Climbs = bHas ? FMath::Abs(World.GetLocation().Z - Place.Z) : 0.;
     Place = World.GetLocation();
     Step += Dt;
     Stood = bStands && Speed < 5.f ? Stood + Dt : 0.f;
@@ -111,7 +115,17 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
 
     const FVector Fore = Owner->GetActorForwardVector().GetSafeNormal2D();
     const double Along = FVector::DotProduct(Change, Fore);
-    const float Driven = bAtThing ? 0.f : FMath::SmoothStep(DrivesFrom, DrivesFull, float(Along));
+    // A start is one when the pace he asks for is far above his own. What a kerb, a stair, a bend or somebody he runs into costs him he has back without another push.
+    const FPalmRun2GameIn InHisWay = PalmRun2Game::In(Owner);
+    const float Asks = Move->GetMaxSpeed();
+    Rough = Climbs > FMath::Max(1.5, double(SetsClimbs * Dt)) ? SetsRough : FMath::Max(0.f, Rough - Dt);
+    Calm = Along > DrivesFrom ? 0.f : Calm + Dt;
+    if (Amount < 1.f || Rough > 0.f || bAtThing || InHisWay.MeetT >= 0.f || InHisWay.Hold > 0.f || Move->GetCurrentAcceleration().IsNearlyZero()) bSets = false;
+    else if (Speed < SetsBelow && Asks - Speed > SetsGap) bSets = true;
+    else if (Speed > SetsThere * Asks || Calm > SetsCalm) bSets = false;
+    const float SetsOff = bSets ? (bArmed ? SetsArmed : 1.f) : 0.f;
+    PalmGait::SetsOff(SetsOff);
+    const float Driven = SetsOff * FMath::SmoothStep(DrivesFrom, DrivesFull, float(Along));
     Drives += (Driven - Drives) * GaitEase(Dt, Driven > Drives ? .05f : .16f);
     const float Fast = FMath::SmoothStep(LeanFastFrom, LeanFastTo, Speed);
     const float Upright = FMath::Lerp(LeanSlow, 1.f, FMath::SmoothStep(LeanSlowFrom, LeanSlowTo, Speed));

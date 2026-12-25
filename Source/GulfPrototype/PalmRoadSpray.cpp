@@ -3,6 +3,7 @@
 #include "PalmRide.h"
 #include "PalmSound.h"
 #include "PalmStreetWater.h"
+#include "PalmTyre.h"
 #include "PalmVehicle.h"
 
 #include "Components/BoxComponent.h"
@@ -402,7 +403,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
                     Mist.NextSheet[Side] = .17f;
                     const FVector Hit(Wheel.X, Wheel.Y, Ground);
                     const float Strength = FMath::Clamp((Speed - 200.f) / 900.f, .25f, 1.f) * (bHits ? 1.f : .75f);
-                    Splash(false, Hit, Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed * .35, Strength);
+                    if (!UPalmTyres::Throws()) Splash(false, Hit, Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed * .35, Strength);
                     if (NextSound <= 0.f && FVector::DistSquared(Hit, Camera) < FMath::Square(3000.))
                     {
                         NextSound = bHits ? .22f : .5f;     // both wheels of an axle, and two cars side by side, are one splash
@@ -415,7 +416,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             Mist.Cover = Sum;
         }
         const double Room = FVector::Dist(Camera, FVector(At.X - Way.X * 340., At.Y - Way.Y * 340., Ground + 60.));       // his own car's must not hang before the camera behind it
-        const float Glow = Light * Power * 1.6f * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
+        const float Glow = Light * Power * (UPalmTyres::Throws() ? .45f : 1.6f) * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
         Pieces[I]->SetVisibility(Glow > .0008f);
         if (Glow <= .0008f)
         {

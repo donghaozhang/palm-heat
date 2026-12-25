@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "PalmCitySound.h"
 #include "PalmCityState.h"
+#include "PalmRide.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
@@ -128,7 +129,7 @@ float UPalmCarSound::Slide(const APalmVehicle& V)
     const bool bGround = V.RoadWheels.ContainsByPredicate([](const APalmVehicle::FRoadWheel& Wheel) { return Wheel.SupportNormal.Z > .5f; });
     // Braking with all your might squeals from some speed on, and then until the car is slow.
     bLocked = R.LongAcceleration * FMath::Sign(V.Speed) < -700.f && Fast > (bLocked ? 500.f : 1100.f);
-    if (!bGround || Fast < 300.f) return 0.f;
+    if (!bGround || Fast < 300.f) return bGround ? .75f * FPalmRide::Burns(V) : 0.f;
     const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
     return FMath::Max3(FMath::Clamp((Aside - 220.f) / 500.f, 0.f, 1.f), R.Handbrake > .5f && Fast > 500.f ? .6f : 0.f, bLocked ? .4f : 0.f);
 }
@@ -146,9 +147,10 @@ void UPalmCarSound::TuneOwn(float Dt)
     }
 
     const FEngine& E = EngineOf(*V, V->ModelId, V->Road.MassKg);
-    const float Hz = FMath::Lerp(E.Idle, E.Red, Gears.Turn(*V, E.bGears, Dt));
+    const float Burns = FPalmRide::Burns(*V);          // held by the hand brake with the foot down: the engine howls, though the car stands
+    const float Hz = FMath::Lerp(E.Idle, E.Red, FMath::Max(Gears.Turn(*V, E.bGears, Dt), .78f * Burns));
     // Louder with the foot down, and off the gas for the moment of a gear change. As much louder as the streets are now, or one drives and hears only them.
-    const float Level = Running * OwnLevel * UPalmCitySound::Lift() * (Gears.Since < .16f ? .6f : FMath::Lerp(.65f, 1.f, FMath::Min(1.f, FMath::Abs(V->Road.Power))));
+    const float Level = Running * OwnLevel * UPalmCitySound::Lift() * (Gears.Since < .16f ? .6f : FMath::Lerp(.65f, 1.f, FMath::Min(1.f, FMath::Max(Burns, FMath::Abs(V->Road.Power)))));
     for (int32 I = 0; I < E.Takes.Num(); ++I)
     {
         const FTake& T = E.Takes[I];

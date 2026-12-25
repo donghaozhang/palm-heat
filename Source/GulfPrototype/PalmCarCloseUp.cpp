@@ -45,7 +45,7 @@ TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f
 constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
 constexpr int32 Most = 6, MostLate = 3, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
 constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
-constexpr float HeadDazzle = 45.f;                           // how much brighter head lamps are where they are exchanged than from a step away
+constexpr float HeadDazzle[] = {45.f, 12.f, 20.f, 20.f, 10.f};            // how much brighter head lamps are where they are exchanged than from a step away: as bright as the ones before them, which differ from body to body
 constexpr float WheelRatio = 3.2f, WheelMost = 1.95f;       // radians of the steering wheel for one of the front wheels: a real one takes more, and hands that stay on it cannot follow that
 
 const FPalmCarInside Insides[] = {
@@ -653,7 +653,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             // Where the lamps are exchanged the head lamps dazzle by night as much as the ones before them, or their glow would go out at a stroke while the car drives up; the tail lamps and the indicators never do.
             const FVector To = Eye - V->GetActorLocation();
             const float Off = FMath::SmoothStep(400.f, Comes, float(To.Size()) / Lens), Ahead = FMath::SmoothStep(50.f, 350.f, float(FVector::DotProduct(To, V->GetActorForwardVector())));
-            const float Dazzle = FMath::Pow(HeadDazzle / 1.6f, Off * Ahead * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
+            const float Dazzle = FMath::Pow(HeadDazzle[int32(Each.Inside - Insides)] / 1.6f, Off * Ahead * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
             const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)

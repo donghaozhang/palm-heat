@@ -57,10 +57,10 @@ TAutoConsoleVariable<int32> CVarPalmSkinLeather(TEXT("palm.Skin.Leather"), 1,
 constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
 // The hair of the roster is made of strips, and each maker laid his strips out on the picture in his own way. Who has which at which place of his figure:
-// F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men. A number says which of eight cuts it is, for those that show where they begin. Braids are not among them and keep what they have.
+// F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men. A number says which of eight cuts it is, or which of five beards, for those that show where they begin. Braids are not among them and keep what they have.
 const TCHAR* const PalmHairOf = TEXT("F01 12F;F02 16T7;F03 16F;F04 17T7 18F;F05 13L;F07 14L;F08 14F8 15F;F09 12F 14T7;F10 13L;F11 13F8 14F;F12 14T7;F14 13L;F15 12T7;F17 14L;F18 14F;")
-    TEXT("M01 12B;M02 14M1;M03 11B 12B;M04 12M2;M05 12M3;M06 12B;M07 14M4;M10 15M1;M11 13M5 14M6;M12 12M1 16B;M14 14M3;M16 13B;M17 12M1;M18 14B;M21 11M5 12M6;M22 15B;M23 12B;M24 18B;")
-    TEXT("M26 13B 14B;M30 14B 17M3;M31 13B 15M4;M32 15M1;M33 13M2;M34 12B 13M1;M35 15M1;M37 11B 14M2;M39 13B 14M1;M40 13M2");
+    TEXT("M01 12B1;M02 14M1;M03 11B1 12B2;M04 12M2;M05 12M3;M06 12B1;M07 14M4;M10 15M1;M11 13M5 14M6;M12 12M1 16B1;M14 14M3;M16 13B3;M17 12M1;M18 14B4;M21 11M5 12M6;M22 15B4;M23 12B2;M24 18B5;")
+    TEXT("M26 13B1 14B2;M30 14B4 17M3;M31 13B4 15M4;M32 15M1;M33 13M2;M34 12B4 13M1;M35 15M1;M37 11B3 14M2;M39 13B4 14M1;M40 13M2");
 
 int32 PalmHairAt(const FString& Figure, int32 Slot, int32& OutCut)
 {
@@ -556,7 +556,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             {
                 if (!(Parts & 4) || !Cover[Hair] || !Shade[Hair] || !Slope) break;
                 Key = FString::Printf(TEXT("H|%d|%s|%s"), Hair, *Named->GetPathName(), *Tint.ToFColor(true).ToHex());
-                if (Cut) Body.Cut = Cut;
+                if (Hair == PalmPaint::HairBeard) Cut += Cut ? 8 : 0;
+                else if (Cut) Body.Cut = Cut;
                 if (Cut && Cut < 5) Body.Bare = 0.f;                        // he has it all, old as he is
                 if (Hair == PalmPaint::HairBeard) Body.Beard = .8f;         // what is under it and round it
                 else Body.Crop = FLinearColor(FMath::Clamp(Tint.R * .42f, .010f, .11f), FMath::Clamp(Tint.G * .40f, .008f, .085f), FMath::Clamp(Tint.B * .38f, .006f, .06f), Body.Bare > 0.f ? .55f : Body.bWoman ? .60f : Hair == PalmPaint::HairFull || Hair == PalmPaint::HairTail ? .80f : 1.f);
@@ -577,7 +578,6 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Colour.A = 1.f;
                 if (Lit && Hair == PalmPaint::HairBeard)
                 {
-                    if (CVarPalmSkinClose.GetValueOnGameThread() & 4) Ours->SetScalarParameterValue(TEXT("Thin"), .9f);        // to its edge there are fewer and fewer
                     Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);        // it goes with the chin when he speaks
                     Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
                 }

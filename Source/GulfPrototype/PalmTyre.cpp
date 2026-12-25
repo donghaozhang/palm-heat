@@ -58,6 +58,11 @@ bool UPalmTyres::IsOn()
     return PalmTyre::GOn != 0;
 }
 
+float UPalmTyres::Wet(const UWorld* World)
+{
+    return PalmTyre::GOn != 0 && World ? FMath::SmoothStep(.12f, .62f, PalmCity::Now(World).Wet) : 0.f;
+}
+
 bool UPalmTyres::Throws()
 {
     return PalmTyre::bRuns;

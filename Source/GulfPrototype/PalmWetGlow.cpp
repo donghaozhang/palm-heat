@@ -427,9 +427,10 @@ void UPalmWetGlow::TakeLamps(UWorld& World, int32 Eye)
             Place->Sign = Spot->Id;
             Place->At = Spot->At;
             Place->GroundZ = Place->FloorZ = float(PalmBeachTraffic::RoadZ());
-            Place->Tint = Spot->Tint;
-            Place->Strength = .95f;
-            Place->Wide = 1.3f;
+            // As bright as its letters and as pale, it was pink paint spilt on the road: a road shows the colour of a tube and not the white in its heart, and less of it than the tube has.
+            Place->Tint = FLinearColor(FMath::Pow(Spot->Tint.R, 1.6f), FMath::Pow(Spot->Tint.G, 1.6f), FMath::Pow(Spot->Tint.B, 1.6f));
+            Place->Strength = .42f;
+            Place->Wide = 1.1f;
             continue;
         }
         if (!Light || Place == Streaks.GetData() + Streaks.Num() || Looks-- <= 0) break;

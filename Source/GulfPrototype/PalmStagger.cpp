@@ -253,8 +253,10 @@ bool UPalmStaggerWorld::Hurt(ACharacter& Who, float Applied, const FDamageEvent*
     if (Way.IsNearlyZero()) return false;
     if (FVector::DistSquared2D(Middle, Causer->GetActorLocation()) > FMath::Square(260.))
     {
-        // A bullet nobody has followed to the end: somewhere from the belt to the shoulder.
-        const FVector At = Middle - Way * 14. + Side * FMath::FRandRange(-20.f, 20.f) + FVector(0., 0., FMath::FRandRange(-8.f, 55.f));
+        // A bullet nobody has followed to the end: a shoulder, the trunk or a leg.
+        const float Luck = FMath::FRand();
+        const float Off = FMath::FRandRange(Luck < .4f ? 17.f : Luck < .7f ? 9.f : 0.f, Luck < .4f ? 23.f : Luck < .7f ? 13.f : 10.f) * (FMath::RandBool() ? 1.f : -1.f);
+        const FVector At = Middle - Way * 14. + Side * Off + FVector(0., 0., Luck < .4f ? FMath::FRandRange(44.f, 56.f) : Luck < .7f ? FMath::FRandRange(-48.f, -28.f) : FMath::FRandRange(8.f, 46.f));
         return Hit(Who, At, Way * 105., Causer, EPalmHurt::Shot);
     }
     // Fists: a left to the jaw, a right to the jaw, one to the belt.
@@ -309,7 +311,7 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     if (!One) return false;
     const TSharedPtr<const FPalmLimbs> Known = One->Limbs;
     if (Ped) FPalmCrowdPort::Detail(*Ped, 0.f);
-    One->Gun = Hero ? (Hero->GetEquippedSlot() > 0 ? 1.f : 0.f) : Ped && Ped->IsOfficer() ? .5f : 0.f;
+    One->Gun = Hero ? (Hero->GetEquippedSlot() > 1 ? 1.f : Hero->GetEquippedSlot() == 1 ? .5f : 0.f) : Ped && Ped->IsOfficer() ? .5f : 0.f;
 
     const FTransform& Component = Mesh->GetComponentTransform();
     const TArray<FTransform>& Space = Mesh->GetComponentSpaceTransforms();
@@ -337,6 +339,7 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     }
     One->Way = FVector(Impulse.X, Impulse.Y, 0.).GetSafeNormal();
     One->HitAt = Now; One->HitFrame = GFrameCounter; ++One->Blows;
+    Blow.bWound = Kind == EPalmHurt::Shot;
     One->Reel.Blow(Blow, One->Way);
     One->Holds = Kind == EPalmHurt::Shot ? .5f : .75f;
     if (Ped)

@@ -4,6 +4,7 @@
 #include "PalmAction.h"
 #include "PalmPed.h"
 #include "PalmPoliceFire.h"
+#include "PalmPoliceNear.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 
@@ -24,6 +25,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarSquad(TEXT("palm.Squad"), 1, TEXT("0: every officer runs straight at him on his own (as before)"));
 TAutoConsoleVariable<int32> CVarSquadSteps(TEXT("palm.Squad.Steps"), 1, TEXT("0: an officer who finds no better place stands in the open like a post (as before). 1: every few seconds he goes some steps aside, the gun on him, and nearer if he is far off"));
+TAutoConsoleVariable<int32> CVarSquadAside(TEXT("palm.Squad.Aside"), 1, TEXT("0: police on foot run in the middle of the road before their own cars, which crawl along behind them (as before). 1: they make room"));
 #if ENABLE_DRAW_DEBUG
 TAutoConsoleVariable<int32> CVarSquadDraw(TEXT("palm.Squad.Draw"), 0, TEXT("1: draws the place of each of the police, what he does and who may shoot"));
 #endif
@@ -171,9 +173,26 @@ void UPalmSquad::Set(FMan& M, EPalmDuty Duty, double Now)
     if (Duty != EPalmDuty::Search && Duty != EPalmDuty::Flee) FPalmBelief::Note(*GetWorld(), Duties[int32(Duty)], P.GetRosterIndex());
 }
 
+// The road is for the car that comes after him: he runs on beside its way until it is past.
+bool UPalmSquad::Aside(FMan& M, const FVector& Goal)
+{
+    APalmPed& P = *M.Ped;
+    FVector There;
+    if (CVarSquadAside.GetValueOnGameThread() == 0 || !FPalmPoliceNear::ComesUpon(P, Goal, There)) return false;
+    P.Phase = 0.f;
+    P.Goal = There;
+    P.StopsAt = 20.f;
+    P.GetCharacterMovement()->MaxWalkSpeed = RunOf(P);
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now > M.AsideAt + 3.) UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD man=%d makes room at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), P.GetActorLocation().X, P.GetActorLocation().Y, There.X, There.Y, Now);
+    M.AsideAt = Now;
+    return true;
+}
+
 void UPalmSquad::Halt(FMan& M)
 {
     APalmPed& P = *M.Ped;
+    if (Aside(M, P.GetActorLocation())) return;
     P.Goal = P.GetActorLocation();
     P.Phase = .5f;
     P.StopsAt = 34.f;
@@ -195,6 +214,7 @@ void UPalmSquad::Go(FMan& M, const FVector& Where, float Stops, float Pace, doub
     // He slows down before he is there, or he would run past it and come back.
     const float Left = float(FMath::Max(0., FVector::Dist2D(P.GetActorLocation(), Where) - .7 * Stops));
     P.GetCharacterMovement()->MaxWalkSpeed = FMath::Min(Pace, 90.f + 2.f * Left);
+    Aside(M, M.Way);
 }
 
 void UPalmSquad::Tell(FMan& M, AGulfCharacter& Hero, int32 Pose)

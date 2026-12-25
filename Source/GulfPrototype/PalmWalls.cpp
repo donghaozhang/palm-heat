@@ -2063,8 +2063,8 @@ void UPalmWalls::Tick(float DeltaSeconds)
         FindStreets();
     }
     Watch(Time);
-    // What has been taken down takes its bills with it, and what is there instead is asked anew.
-    if (Walls.Num())
+    // What has been taken down takes its bills with it, and what is there instead is asked anew. Some in each frame: there are more than a thousand, and one by one a round took nearly half a minute.
+    for (int32 K = FMath::Min(4, Walls.Num()); K > 0; --K)
     {
         Turn = (Turn + 1) % Walls.Num();
         FWall& Wall = Walls[Turn];

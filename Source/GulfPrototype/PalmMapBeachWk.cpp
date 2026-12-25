@@ -1008,7 +1008,7 @@ void Follow(UWorld* World)
 
 // So many people belong into the picture. While there are fewer, one of those nobody sees is put down just outside its edge, where a way leads into it, or behind a corner within it, and
 // walks on: he is seen to come and never to appear. Before a camera that moves he stands where it will be looking in a moment. Who leads others brings them along, see UPalmLife::Walk.
-struct FWalkCue { double Next = 0., At = -1., Word = 0.; FVector Eye = FVector::ZeroVector; int32 Sent = 0, All = 0, Nobody = 0, NoWay = 0; TWeakObjectPtr<const ULightComponent> Sun; PalmBeachWalk::FCutWatch Watch; };
+struct FWalkCue { double Next = 0., At = -1., Word = 0.; FVector Eye = FVector::ZeroVector; int32 Sent = 0, All = 0, Nobody = 0, NoWay = 0; TWeakObjectPtr<const ULightComponent> Sun; PalmBeachWalk::FCutWatch Watch; bool bAgain = false; };
 FWalkCue GWalkCue;
 
 // From now on he walks to and fro on this way, and he begins at Place.
@@ -1317,7 +1317,8 @@ void Cue(UWorld* World, double DeltaSeconds)
     FRotator Looking;
     float Fov = 80.f;
     if (!Him || !GRosterEnded || CVarWalkCue.GetValueOnGameThread() <= 0 || CVarWalkFront.GetValueOnGameThread() == 0 || CVarWalkGather.GetValueOnGameThread() == 0 || CVarWalkClose.GetValueOnGameThread() == 0) return;
-    const bool bNew = GWalkCue.Watch.Jumps(*PC, DeltaSeconds);
+    const bool bNew = GWalkCue.Watch.Jumps(*PC, DeltaSeconds) || GWalkCue.bAgain;
+    GWalkCue.bAgain = false;
     if ((!bNew && Now < GWalkCue.Next) || !PalmBeachWalk::View(*PC, Eye, Looking, Fov)) return;
     GWalkCue.Next = Now + .4;
     const double Took = Now - GWalkCue.At;
@@ -1852,6 +1853,8 @@ bool PalmBeachWalk::FCutWatch::Jumps(const APlayerController& PC, double DeltaSe
     bKnown = true;
     return bJumps;
 }
+
+void PalmBeachWalk::FillAgain() { GWalkCue.bAgain = true; }
 
 bool PalmBeachWalk::InFront(const UWorld* World, const FVector& Ground)
 {

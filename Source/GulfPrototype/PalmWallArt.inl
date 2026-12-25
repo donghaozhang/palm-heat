@@ -1258,8 +1258,18 @@ void PaintCrack(FPalmPicture& On, const FIntRect& Cell, int32 I)
         Pens.Add(Arm.Pen);
     }
     if (I == 3)
-        // Somebody has been over it with a putty knife.
-        for (int32 K = 0; K + 3 < Lines[0].Num(); K += 3) B.Path(TConstArrayView<V>(Lines[0]).Slice(K, 4), 0.f, 0.f, 1.f, Rng.FRandRange(.035f, .075f), PalmRgb(0xc3bcae, .85f), false);
+        // Somebody has been over it with a putty knife: one short stroke beside the other, none quite like the last, and grey as mortar is.
+        for (int32 K = 0; K + 2 < Lines[0].Num(); ++K)
+        {
+            const V P = Lines[0][K], Q = Lines[0][K + 2], Mid = (P + Q) * .5f;
+            const float Turn = FMath::Atan2(Q.Y - P.Y, Q.X - P.X) + Rng.FRandRange(-.4f, .4f), Long = (Q - P).Size() * .5f + Rng.FRandRange(.008f, .036f), High = Rng.FRandRange(.018f, .042f);
+            const V Way(FMath::Cos(Turn), FMath::Sin(Turn)), Aside(-Way.Y, Way.X);
+            V Blade[6];
+            const V Corners[] = {V(-1.f, -.9f), V(-.2f, -1.1f), V(1.f, -.8f), V(.92f, .9f), V(.1f, 1.1f), V(-.94f, .8f)};
+            for (int32 N = 0; N < 6; ++N) Blade[N] = Way * (Corners[N].X * Long + Rng.FRandRange(-.006f, .006f)) + Aside * (Corners[N].Y * High * Rng.FRandRange(.75f, 1.1f));
+            static const uint32 Mortars[] = {0xa9a498, 0xb7b1a5, 0x99948a};
+            B.Shape(Blade, Mid.X / A, Mid.Y, 1.f, PalmRgb(Mortars[Rng.RandHelper(3)], .94f), false);
+        }
     // The lip that catches the light, then the gap.
     for (int32 Turn = 0; Turn < 2; ++Turn)
         for (int32 K = 0; K < Lines.Num(); ++K)

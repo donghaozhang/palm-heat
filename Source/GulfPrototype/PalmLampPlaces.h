@@ -11,6 +11,6 @@ struct FPalmLampPlaces
 
     /** Null for a body nobody has measured. */
     static const FPalmLampPlaces* Of(const FString& Body);
-    /** palm.LampPlaces: whether the glows go there. */
+    /** palm.LampPlaces: whether the glows go there, and the lamps of a car that waits stay on. 0: all as before. */
     static bool On();
 };

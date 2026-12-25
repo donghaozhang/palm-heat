@@ -529,10 +529,10 @@ void FPalmPoliceNear::FChase::Say(AGulfCharacter* Hero, double Now)
         const FChaseWords& Its = ChaseWords[K];
         const bool bShove = What == FPalmChase::ENews::Shove, bThrough = What == FPalmChase::ENews::Through;
         if ((bShove || bThrough) && Now - MarkedAt > 15.) { MarkedAt = Now; PalmClips::Mark(bShove ? TEXT("police-shove") : TEXT("police-block"), 5.f); }
-        const bool bSays = Hero && GPalmChaseRadio != 0 && Now - SpokeAt > 5. && (SaidAt[K] <= 0. || Now - SaidAt[K] > Its.Again);
-        UE_LOG(LogTemp, Display, TEXT("PALM_CHASE news=%s said=%d him=(%.0f,%.0f) pace=%.0f t=%.2f"), Its.Name, bSays ? 1 : 0, Plan.Him.At.X, Plan.Him.At.Y, Plan.Him.Goes.Size(), Now);
         // In Chinese only what the table of words has.
-        if (!bSays || (PalmText::Chinese() && PalmText::T(Its.Words) == Its.Words)) continue;
+        const bool bSays = Hero && GPalmChaseRadio != 0 && Now - SpokeAt > 5. && (SaidAt[K] <= 0. || Now - SaidAt[K] > Its.Again) && !(PalmText::Chinese() && PalmText::T(Its.Words) == Its.Words);
+        UE_LOG(LogTemp, Display, TEXT("PALM_CHASE news=%s said=%d him=(%.0f,%.0f) pace=%.0f t=%.2f"), Its.Name, bSays ? 1 : 0, Plan.Him.At.X, Plan.Him.At.Y, Plan.Him.Goes.Size(), Now);
+        if (!bSays) continue;
         SpokeAt = SaidAt[K] = Now;
         Hero->Feedback(Its.Words, 2.4f);
     }
@@ -702,7 +702,7 @@ void FPalmPoliceNear::FChase::Step(UWorld& World)
     {
         int32 Nearer = 0;
         for (int32 K = 0; K < Cars.Num(); ++K) Nearer += K != I && Out(K) && Cars[K].Away + (Cars[K].bNear ? 0. : 900.) < Cars[I].Away + (Cars[I].bNear ? 0. : 900.);
-        Cars[I].bNear = Nearer < FMath::Max(GPalmChaseNear, 1);
+        Cars[I].bNear = Nearer < GPalmChaseNear;
     }
 
     ++Frames;
@@ -761,10 +761,10 @@ void FPalmPoliceNear::ChaseStep(UWorld& World)
 
 void FPalmPoliceNear::ChaseFleet(UWorld& World)
 {
-    // While the screen is still black: as many as four stars ask for. The fifth is made when it is wanted.
+    // While the screen is still black: as many as five stars ask for before the patrol car is there. More are made only for those he takes.
     FChase& C = GPalmPoliceChase;
     if (C.Of.Get() != &World) { C = FChase(); C.Of = &World; }
-    for (int32 I = 0; I < 4 && GPalmChase != 0; ++I) if (APalmVehicle* const V = C.Make(World, nullptr)) C.Add(*V, true);
+    for (int32 I = 0; I < 5 && GPalmChase != 0; ++I) if (APalmVehicle* const V = C.Make(World, nullptr)) C.Add(*V, true);
 }
 
 bool FPalmPoliceNear::ChaseHas(const APalmVehicle& V)

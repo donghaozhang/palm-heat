@@ -199,7 +199,7 @@ private:
     bool Stands(const FSeat& Seat) const;
     int32 Mates(int32 Seat) const;
     int32 BestSeat(const FVector& At, const FVector& Ahead, double Least, double Most, const TArray<int32, TInlineAllocator<16>>& Not, int32 Bench = INDEX_NONE) const;     // Least from At, Most from Ahead. Bench: 1 only benches, 0 only chairs
-    bool FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out) const;
+    bool FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out, bool bThrough = false) const;       // bThrough: past others at the table if need be, as in a fright
 
     // PalmLifeStreet.cpp: who stands, strolls and ducks.
     TArray<FDoor> Doors;

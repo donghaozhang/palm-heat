@@ -222,7 +222,7 @@ void FPalmHouseModel::Lathe(const FVector& Foot, TConstArrayView<FVector2D> Outl
     }
 }
 
-void FPalmHouseModel::Frame(double R, double U, double HalfWide, double HalfHigh, double Bar, double Deep, int32 Ink, double Soft)
+void FPalmHouseModel::Frame(double R, double U, double HalfWide, double HalfHigh, double Bar, double Deep, int32 Ink, double Soft, double Foot)
 {
     // Across the bar: up its inner side, round its two edges, down its outer side.
     const FVector2D Cut[] = {{0., 0.}, {0., Deep - Soft}, {Soft, Deep}, {Bar - Soft, Deep}, {Bar, Deep - Soft}, {Bar, 0.}};
@@ -230,7 +230,7 @@ void FPalmHouseModel::Frame(double R, double U, double HalfWide, double HalfHigh
     {
         if (Soft <= 0. && I % 2) continue;
         const double E0 = Cut[I].X, E1 = Cut[I + 1].X, O0 = Cut[I].Y, O1 = Cut[I + 1].Y;
-        const auto V = [&](int32 X, int32 Y, double E, double O) { return FVector(R + X * (HalfWide + E), U + Y * (HalfHigh + E), O); };
+        const auto V = [&](int32 X, int32 Y, double E, double O) { return FVector(R + X * (HalfWide + E), U + Y * (HalfHigh + E), Foot + O); };
         Quad(V(-1, 1, E1, O1), V(1, 1, E1, O1), V(1, 1, E0, O0), V(-1, 1, E0, O0), Ink);
         Quad(V(1, 1, E0, O0), V(1, 1, E1, O1), V(1, -1, E1, O1), V(1, -1, E0, O0), Ink);
         Quad(V(-1, -1, E0, O0), V(1, -1, E0, O0), V(1, -1, E1, O1), V(-1, -1, E1, O1), Ink);

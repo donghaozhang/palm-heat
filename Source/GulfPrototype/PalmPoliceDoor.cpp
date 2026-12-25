@@ -26,8 +26,9 @@ constexpr float Waits = 1.8f;           // seconds at his door; the first .37 of
 constexpr float Tries = 5.f;            // seconds to get to the door, then he shouts from where he is
 constexpr double AtHisPlace = 80.;
 
-// Where they stand. The first one opens the door: he stands behind it, where it does not hit him and he is not in the way of who gets out.
-void PlacesAt(const APalmVehicle& Car, bool bOtherDoor, FVector (&Out)[6], FVector& OutDoor)
+// Where they stand. The first one stands behind the door, where it does not hit him. With room he also leaves the driver, who opens it himself and comes round
+// its rear edge to shut it, the place to do that.
+void PlacesAt(const APalmVehicle& Car, bool bOtherDoor, bool bRoom, FVector (&Out)[6], FVector& OutDoor)
 {
     const UBoxComponent* const Hull = Cast<UBoxComponent>(Car.GetRootComponent());
     const FVector Half = Hull ? Hull->GetScaledBoxExtent() : Car.GetHullExtentOld();
@@ -35,8 +36,6 @@ void PlacesAt(const APalmVehicle& Car, bool bOtherDoor, FVector (&Out)[6], FVect
     FVector Door = Frame.InverseTransformPosition(Car.DriversDoor());
     if (bOtherDoor) Door.Y = -Door.Y;
     const double Side = Door.Y < 0. ? -1. : 1.;
-    // He opens the door himself and comes round its rear edge to shut it: that takes the room of a man behind the leaf.
-    const bool bRoom = CVarPoliceDoor.GetValueOnGameThread() >= 2 && Car.GetVehicleKind() == EPalmVehicleKind::Car;
     const double Behind = FMath::Max(Door.X - (bRoom ? 207. : 112.), -Half.X + 15.);
     const FVector Local[6] = {
         {Behind, Side * (Half.Y + (bRoom ? 95. : 58.)), 0.},
@@ -79,8 +78,10 @@ bool FPalmPoliceDoor::Decide(APalmPed& P, AGulfCharacter& Hero, APawn* Current, 
     }
 
     FVector Places[6], Door;
-    PlacesAt(*Car, false, Places, Door);
-    if (IsShut(*Car, Places[0])) PlacesAt(*Car, true, Places, Door);
+    const bool bRoom = CVarPoliceDoor.GetValueOnGameThread() >= 2 && Car->GetVehicleKind() == EPalmVehicleKind::Car;
+    PlacesAt(*Car, false, bRoom, Places, Door);
+    if (bRoom && IsShut(*Car, Places[0])) PlacesAt(*Car, false, false, Places, Door);       // a wall close by: up to the door then
+    if (IsShut(*Car, Places[0])) PlacesAt(*Car, true, bRoom, Places, Door);
 
     // Each place goes to whoever is nearest to it, the door first: so they all come to the same answer without a word. Who has one keeps it against somebody as
     // near; one with a wall there is none; and who does not see the car from behind a fence gets none.

@@ -266,7 +266,7 @@ private:
     void Weigh(double Now);
     void AddDoor(UStaticMeshComponent& Part);
     bool Check(FDoor& Door) const;
-    bool Standable(const FVector& At, double Floor, FVector& Out, bool bPeopleToo = true) const;
+    bool Standable(const FVector& At, double Floor, FVector& Out, bool bPeopleToo = true, double Kerb = 55.) const;      // Kerb: so far from the road at least
     bool Roofed(const FVector& Floor) const;
     bool IsIdle(const FMan& Man, double Now) const;
     int32 Standing(bool bGuests) const;

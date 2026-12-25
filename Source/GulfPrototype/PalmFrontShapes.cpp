@@ -8,6 +8,7 @@ using PalmFrontArt::EGlow;
 
 constexpr double Proud = 3.5;           // how far the frames of the windows stand out from the new wall
 constexpr double Trim = 11.;            // and how wide they are
+constexpr double Elbows = 69.;          // half a person, and how far he strays from the middle of his way
 enum ESide : int32 { ToLeft = 1, ToRight = 2, Above = 4, Below = 8, Round = 15 };
 
 struct FScheme { EPalmSkin Wall, Frame, Riser, Base, Cloth; EPalmInk Sash, Iron; EPalmPlate Door; EGlow Neon; uint32 Seen; };        // Seen: about the colour of Wall
@@ -199,7 +200,7 @@ void Awning(const FMason& Is, double R0, double R1, double Top, double From, dou
 struct FBare { double A = 0., B = 0.; bool bDoor = false; };        // a stretch of wall with nothing on it
 
 // What people screw to a wall, one beside the other as far as there is room.
-void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double Low, double Top, const FScheme& Look, bool bStreet, FRandomStream& Dice)
+void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double Low, double Top, const FScheme& Look, bool bStreet, double Path, FRandomStream& Dice)
 {
     enum EItem : int32 { Pipe, Meters, Breaker, Bell, Letters, Notice, Bill, Cooler, Conduit, Menu, Items };
     constexpr double Halves[Items] = {6., 36., 21., 8., 24., 19., 14., 35., 3., 23.};
@@ -273,7 +274,7 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
     const double Middle = (Bare.A + Bare.B) * .5;
     if (Bare.B - Bare.A > 74. && Dice.FRand() < .5f)
     {
-        if (!bStreet || Dice.FRand() < .45f) Is.Case(Middle, Low + 44., O, O + 2., 22., 12., EPalmPlate::Vent, EPalmInk::Steel);
+        if (!bStreet || Dice.FRand() < .45f || O + 50. + Elbows > Path) Is.Case(Middle, Low + 44., O, O + 2., 22., 12., EPalmPlate::Vent, EPalmInk::Steel);
         else
         {
             const FVector Foot(Middle, Low, O + 27.);
@@ -539,6 +540,7 @@ void Storey(const FWall& Wall, FMade& Made)
             Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, Room != 5, !bSlit && Room != 5 && Dice.FRand() < .35f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil});
             if (Wall.bVeils) Drape(Far, X0 + 4., X1 - 4., Y0 + 4., Y1 - 4., Veil);
             const float Extra = Dice.FRand();
+            const bool bBeside = Face + 22. + Elbows <= Wall.Path;
             if (bSlit) continue;
             if (Extra < .30f)
             {
@@ -547,7 +549,7 @@ void Storey(const FWall& Wall, FMade& Made)
                 for (double R = X0 + 6.; R < X1 - 3.; R += 13.) Near.M.Pipe(FVector(R, Y0, O), FVector(R, Y1, O), .8, EPalmInk::Black, .95f, 5);
                 for (const double U : {Y0 + 12., (Y0 + Y1) * .5, Y1 - 12.}) Near.Bar(X0, X1, U - 1.2, U + 1.2, O - .4, O + .6, EPalmInk::Black, 0., Above | Below);
             }
-            else if (Extra < .52f)
+            else if (Extra < .52f && bBeside)
             {
                 // A box in the window that cools the room and drips.
                 const double U0 = Y0 + 1., U1 = Y0 + 41.;
@@ -555,7 +557,7 @@ void Storey(const FWall& Wall, FMade& Made)
                 Near.Face(FVector(Mid - 28., U1 - 4., Face + 22.3), Right, Down, 56., 32., EPalmSkin::Louvre, 0., 0.);
                 Body(Mid - 32., Mid + 32., U0, U1, Face + 22.);
             }
-            else if (Extra < .74f)
+            else if (Extra < .74f && bBeside)
             {
                 const double U = Y0 - 10.;
                 Far.Slab(X0 + 6., X1 - 6., U - 17., U + 2., 0., Face + 22., Mood % 2 ? EPalmSkin::Teak : EPalmSkin::Cast, 1.5);
@@ -589,7 +591,7 @@ void Storey(const FWall& Wall, FMade& Made)
             if (Mood % 3 == 0) for (int32 K = 0; K < 3; ++K) Far.Slab(Each.A + 1.5, Each.B - 1.5, Low + 262. + K * 11., Low + 266. + K * 11., Front - 1., Front + 2.6, Look.Frame, 1., Above | Below);
             else if (W > 12.) Far.Slab(Mid - W, Mid + W, Low + 268., Top - Cornice - 12., Front - 1., Front + 2., Look.Wall == EPalmSkin::Pink ? EPalmSkin::PinkFlutes : EPalmSkin::Flutes, 1.);
         }
-        Furnish(Near, Made, Each, Front, Low, Wall.bStreet ? Top - Cornice - 6. : FMath::Min(Top, 372.), Look, Wall.bStreet, Dice);
+        Furnish(Near, Made, Each, Front, Low, Wall.bStreet ? Top - Cornice - 6. : FMath::Min(Top, 372.), Look, Wall.bStreet, Wall.Path, Dice);
     }
 }
 }

@@ -74,6 +74,7 @@ struct FPalmHunt
         FVector At = FVector::ZeroVector;       // the floor there
         float Far = 0.f;                        // so long is the way to it
         uint8 Open = 0, Asked = 0;              // a bit for each of its four sides
+        uint8 Walls = 0;                        // whether houses stand on both sides of either way through it: asked, and the answer
         bool bIn = false, bAside = false;       // Aside: only beside its middle there was room, so nobody cuts across it
     };
     struct FHide
@@ -252,7 +253,7 @@ struct FPalmHunt
     /** An alley or a yard, seven metres between the walls at the most: he would rather go there than along the street. */
     bool IsNarrow(int32 I) const { return Until(I, 0, 4) + Until(I, 2, 4) < 4 || Until(I, 1, 4) + Until(I, 3, 4) < 4; }
 
-    static constexpr int32 Unknown = 99;
+    static constexpr int32 Unknown = 99, MostAsks = 24;
     /** So many squares from wall to wall across a way that leads along D. */
     int32 Breadth(int32 I, int32 D) const
     {
@@ -270,10 +271,27 @@ struct FPalmHunt
         }
         return Many;
     }
+    /** Walls higher than a man on both sides, and no tables or hedges: in there nobody sees him. Asked once a square. */
+    bool IsWalled(const UWorld& World, int32 I, int32 D, int32& Asks)
+    {
+        FCell& C = Cells[I];
+        const int32 Yes = 4 << (D & 1), Known = 1 << (D & 1);
+        if (!(C.Walls & Known))
+        {
+            if (++Asks > MostAsks) return false;    // the next time
+            C.Walls |= Known;
+            const FVector From = C.At + FVector(0., 0., 175.), Over = WayOf((D + 1) & 3) * 800.;
+            const FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+            const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmHuntWalls), false);
+            if (World.LineTraceTestByObjectType(From, From + Over, Walls, Params) && World.LineTraceTestByObjectType(From, From - Over, Walls, Params)) C.Walls |= Yes;
+        }
+        return (C.Walls & Yes) != 0;
+    }
     /** A gap between two houses, seven metres wide at the most, that goes on for a while: whoever runs from them is soonest gone in there. Rather one that lay on his way; at first, as long as they do not know the half of what is round about, only a good one. */
-    bool FindDoor(double Least)
+    bool FindDoor(const UWorld& World, double Least)
     {
         double Most = Least;
+        int32 Asks = 0;
         for (const int32 I : Wave)
         {
             const FCell& C = Cells[I];
@@ -288,9 +306,10 @@ struct FPalmHunt
                 for (; Deep < 7 && IsOpen(J, D) && Breadth(Beside(J, D), D) <= 4; ++Deep) J = Beside(J, D);
                 if (Deep < 3) continue;
                 const double Value = (1.2 + .5 * (WayOf(D) | Went) + .7 * ((C.At - Lost).GetSafeNormal2D() | Went)) * (.6 + .1 * Deep) / (1. + C.Far / 900.);
-                if (Value > Most) { Most = Value; Door = I; DoorWay = D; Inside = J; }
+                if (Value > Most && IsWalled(World, Beside(I, D), D, Asks)) { Most = Value; Door = I; DoorWay = D; Inside = J; }
             }
         }
+        if (Asks > MostAsks) Door = INDEX_NONE;         // it is not the best yet
         return Door != INDEX_NONE;
     }
     /** Where one stands who keeps it: just outside, at the corner that is nearer to him, and not in the way of whoever goes in. */
@@ -579,7 +598,7 @@ void UPalmSquad::Posts(double Now)
     FPalmHunt& H = *Map;
     if (H.Door != INDEX_NONE || Now < H.Began + .9 || Now < H.DoorAt || Now > H.Began + 7. || CVarSquadPosts.GetValueOnGameThread() == 0) return;
     H.DoorAt = Now + .4;
-    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor(Now < H.Began + 2.6 ? 1. : 0.)) return;
+    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor(*GetWorld(), Now < H.Began + 2.6 ? 1. : 0.)) return;
     const FVector Mouth = H.Cells[H.Door].At, End = H.Cells[H.Inside].At;
     FMan* Goes = nullptr;
     FMan* Stays = nullptr;

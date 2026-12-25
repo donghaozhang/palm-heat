@@ -141,4 +141,7 @@ private:
     /** Something has happened near him. */
     void Reacts(const FPalmEvent& What, const FVector& At);
     void Counts(const FVector& At);
+    /** With a cut to the picture that was chosen he would go the other way through it. */
+    bool Flips(const APlayerController& PC);
+    double FlipsAt = -1., FlipsAsked = -1.;             // since when a cut waits for that; when another one was looked for last
 };

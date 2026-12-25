@@ -381,6 +381,7 @@ void UPalmShopFronts::Dress(FShopAt& Shop, bool bOpen)
     }
     if (UStaticMeshComponent* const Part = Shop.Room.Get()) if (UMaterialInterface* const Room = Rooms[Shop.Is.Trade * 2 + (bOpen ? 1 : 0)]) Part->SetMaterial(0, Room);
     if (UStaticMeshComponent* const Part = Shop.Front.Get()) Part->SetMaterialByName(TEXT("S2"), Street[bOpen ? int32(FPalmModel::Lamp) : int32(FPalmModel::Slots)]);
+    if (UStaticMeshComponent* const Part = Shop.Pole.Get()) Part->SetMaterial(0, Inside[(Cold * 2 + (bOpen ? 1 : 0)) * FPalmModel::Slots]);
 }
 
 void UPalmShopFronts::Hours()
@@ -428,11 +429,17 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
         }
     }
     const FLinearColor Tints[Lamps] = {{1.f, .72f, .42f}, {.80f, .92f, 1.f}, {.80f, .45f, 1.f}};
-    if (Throws.Num() < Best.Num() && IsValid(Holder))
+    // Where one walks up to a shop its card goes out while the lamp comes on: for that there is one card more.
+    const int32 Spare = Cards > 0 ? Cards + 1 : 0;
+    int32 Made = 0;
+    for (const FThrow& Each : Throws) Made += Each.bLamp ? 1 : 0;
+    const bool bLampNext = Made < FMath::Min(Real, Best.Num());
+    if (IsValid(Holder) && (bLampNext || (Best.Num() > Real && Throws.Num() - Made < Spare)))
     {
-        // One a frame. The first are lamps, the others cards.
-        FThrow& Made = Throws.AddDefaulted_GetRef();
-        if (Throws.Num() <= Real)
+        // One a frame.
+        FThrow& New = Throws.AddDefaulted_GetRef();
+        New.bLamp = bLampNext;
+        if (bLampNext)
         {
             USpotLightComponent* const Lamp = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
             Holder->AddInstanceComponent(Lamp);
@@ -450,7 +457,7 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
             Lamp->MaxDistanceFadeRange = 1500.f;
             Lamp->SetVisibility(false);
             Lamp->RegisterComponent();
-            Made.Lamp = Lamp;
+            New.Lamp = Lamp;
         }
         else
         {
@@ -458,55 +465,64 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
             UMaterialInterface* const Shine = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
             UStaticMeshComponent* const Card = Plane && Shine ? Put(Plane, FTransform::Identity, 7000.f, false) : nullptr;
             UMaterialInstanceDynamic* const Dyed = Card ? UMaterialInstanceDynamic::Create(Shine, this) : nullptr;
-            if (Dyed) { Kept.Add(Dyed); Card->SetMaterial(0, Dyed); Card->SetVisibility(false); Made.Card = Card; Made.Paint = Dyed; }
+            if (Dyed) { Kept.Add(Dyed); Card->SetMaterial(0, Dyed); Card->SetVisibility(false); New.Card = Card; New.Paint = Dyed; }
         }
     }
-    for (int32 I = 0; I < Throws.Num(); ++I)
+    // A lamp keeps its shop while it is among the next, too, or they would jump to and fro; but the very nearest is not to wait for that. One of them leaves at a time.
+    bool bBare = Real > 1 && Best.Num() > 0;
+    for (const FThrow& Each : Throws) if (bBare && Each.bLamp && (!Each.bStays || Each.Shop == Best[0])) bBare = false;
+    // The lamps first. A card shines where there is none, and goes when one has come.
+    for (const bool bLamp : {true, false})
     {
-        FThrow& Each = Throws[I];
-        USpotLightComponent* const Lamp = Each.Lamp.Get();
-        UStaticMeshComponent* const Card = Each.Card.Get();
-        if (!Lamp && !Card) continue;
-        const int32 Rank = Each.Shop == INDEX_NONE ? INDEX_NONE : Best.Find(Each.Shop);
-        const bool bStays = Rank != INDEX_NONE && (Lamp ? Rank < Real + 1 : true) && I < Real + Cards;
-        if (!bStays && Each.Level <= 0.f)
+        int32 Nth = 0;
+        for (FThrow& Each : Throws)
         {
-            Each.Shop = INDEX_NONE;
-            if (I >= Real + Cards) continue;
-            for (int32 B = 0; B < Best.Num(); ++B)
+            if (Each.bLamp != bLamp) continue;
+            const bool bMay = Nth++ < (bLamp ? Real : Spare);
+            USpotLightComponent* const Lamp = Each.Lamp.Get();
+            UStaticMeshComponent* const Card = Each.Card.Get();
+            if (!Lamp && !Card) continue;
+            const auto Taken = [this, &Each, bLamp](int32 Shop)
             {
+                return Throws.ContainsByPredicate([&Each, bLamp, Shop](const FThrow& T) { return &T != &Each && T.Shop == Shop && (T.bLamp == bLamp || (T.bLamp && T.bStays)); });
+            };
+            const int32 Rank = Each.Shop == INDEX_NONE ? INDEX_NONE : Best.Find(Each.Shop);
+            Each.bStays = bMay && Rank != INDEX_NONE && (bLamp ? Rank < Real + (Each.bStays && !bBare ? 1 : 0) : !Taken(Each.Shop));
+            if (!Each.bStays && Each.Level <= 0.f)
+            {
+                Each.Shop = INDEX_NONE;
                 // The lamps are for the very nearest.
-                if ((Lamp != nullptr) != (B < Real)) continue;
-                const int32 Want = Best[B];
-                if (!Throws.ContainsByPredicate([Want](const FThrow& T) { return T.Shop == Want; })) { Each.Shop = Want; break; }
+                for (int32 B = 0; bMay && B < (bLamp ? FMath::Min(Real, Best.Num()) : Best.Num()); ++B) if (!Taken(Best[B])) { Each.Shop = Best[B]; break; }
+                if (Each.Shop == INDEX_NONE) continue;
+                Each.bStays = true;
+                const FShopAt& Shop = Shops[Each.Shop];
+                const double Side = Shop.Is.bDoorLeft ? 1. : -1.;
+                const FLinearColor Tint = Tints[LampOf(Shop.Is.Trade)];
+                if (Lamp)
+                {
+                    Lamp->SetWorldLocationAndRotation(Shop.At.TransformPosition(FVector(92., Side * -40., 262.)), FRotator(-52., Shop.At.Rotator().Yaw, 0.));
+                    Lamp->SetLightColor(Tint);
+                    Lamp->SetVisibility(true);
+                }
+                else
+                {
+                    Card->SetWorldTransform(FTransform(Shop.At.GetRotation(), Shop.At.TransformPosition(FVector(210., Side * -60., 4.)), FVector(4.6, 6., 1.)));
+                    if (UMaterialInstanceDynamic* const Dyed = Each.Paint.Get()) Dyed->SetVectorParameterValue(TEXT("Tint"), Tint * 8.f);
+                    Card->SetVisibility(true);
+                }
+                Each.Level = .01f;
+                continue;
             }
-            if (Each.Shop == INDEX_NONE) continue;
-            const FShopAt& Shop = Shops[Each.Shop];
-            const double Side = Shop.Is.bDoorLeft ? 1. : -1.;
-            const FLinearColor Tint = Tints[LampOf(Shop.Is.Trade)];
-            if (Lamp)
-            {
-                Lamp->SetWorldLocationAndRotation(Shop.At.TransformPosition(FVector(92., Side * -40., 262.)), FRotator(-52., Shop.At.Rotator().Yaw, 0.));
-                Lamp->SetLightColor(Tint);
-                Lamp->SetVisibility(true);
-            }
-            else
-            {
-                Card->SetWorldTransform(FTransform(Shop.At.GetRotation(), Shop.At.TransformPosition(FVector(210., Side * -60., 4.)), FVector(4.6, 6., 1.)));
-                if (UMaterialInstanceDynamic* const Dyed = Each.Paint.Get()) Dyed->SetVectorParameterValue(TEXT("Tint"), Tint * 8.f);
-                Card->SetVisibility(true);
-            }
-            Each.Level = .01f;
-            continue;
+            const float Was = Each.Level;
+            Each.Level = FMath::Clamp(Each.Level + (Each.bStays && Shops[Each.Shop].Open == 1 ? 1.f : -1.f) * DeltaSeconds / .6f, 0.f, 1.f);
+            if (Each.Level == Was && FMath::Abs(Dark - Shown) < .01f) continue;
+            if (Lamp) Lamp->SetIntensity(34.f * Each.Level * Dark * Glow);
+            else if (UMaterialInstanceDynamic* const Dyed = Each.Paint.Get()) Dyed->SetScalarParameterValue(TEXT("Glow"), .11f * Each.Level * Dark * Glow / 8.f);
+            if (Each.Level > 0.f) continue;
+            if (Lamp) Lamp->SetVisibility(false); else Card->SetVisibility(false);
+            Each.Shop = INDEX_NONE;
+            Each.bStays = false;
         }
-        const float Was = Each.Level;
-        Each.Level = FMath::Clamp(Each.Level + (bStays && Shops[Each.Shop].Open == 1 ? 1.f : -1.f) * DeltaSeconds / .6f, 0.f, 1.f);
-        if (Each.Level == Was && FMath::Abs(Dark - Shown) < .01f) continue;
-        if (Lamp) Lamp->SetIntensity(34.f * Each.Level * Dark * Glow);
-        else if (UMaterialInstanceDynamic* const Dyed = Each.Paint.Get()) Dyed->SetScalarParameterValue(TEXT("Glow"), .11f * Each.Level * Dark * Glow / 8.f);
-        if (Each.Level > 0.f) continue;
-        if (Lamp) Lamp->SetVisibility(false); else Card->SetVisibility(false);
-        Each.Shop = INDEX_NONE;
     }
     if (FMath::Abs(Dark - Shown) < .01f) return;
     Light();

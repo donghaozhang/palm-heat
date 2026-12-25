@@ -9,6 +9,16 @@ struct FPalmWallBox
     bool Meets(const FPalmWallBox& B, float Off = 0.f) const { return R0 < B.R1 + Off && R1 > B.R0 - Off && U0 < B.U1 + Off && U1 > B.U0 - Off; }
 };
 
+// Pavement that no wall looks at: how high it is at the corners of even squares.
+struct FPalmWallField
+{
+    static constexpr float Stride = 160.f;
+    int32 Across = 0, Deep = 0;     // so many corners to the right, and outwards
+    float R0 = 0.f, Out0 = 0.f;     // where the first of them is
+    TArray<float> High;             // row by row; or it is nowhere, as below
+    float Sand = 0.f;               // how near the beach is: 1 beside it, 0 far away
+};
+
 struct FPalmWallStretch
 {
     float Long = 0.f, High = 0.f;
@@ -38,6 +48,7 @@ struct FPalmWallStretch
     TArray<FVector2f> Slats;        // of a roller shutter: heights and how far it stands out there, from the ground to its upper edge, straight from one to the next. It is painted from
                                     // end to end with the long painting that Big says, or, where that is past the last of them, with the creature that comes so much later and, if there
                                     // is room, the one that Bigs says. Of anything else: none
+    FPalmWallField Field;           // of a piece of pavement with no wall at all. Then nothing else is looked at
     int32 Seed = 1;
 };
 

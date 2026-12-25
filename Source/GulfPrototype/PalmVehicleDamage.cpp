@@ -1,6 +1,7 @@
 #include "PalmVehicle.h"
 #include "PalmClips.h"
 #include "PalmCrashFx.h"
+#include "PalmDent.h"
 #include "PalmImpactFeedback.h"
 #include "PalmReact.h"
 #include "Components/StaticMeshComponent.h"
@@ -18,6 +19,7 @@ FVector ContactVelocity(const FPalmRoadDynamics& Road, const FVector& Offset)
     return Road.Velocity + FVector(-Offset.Y, Offset.X, 0) * Road.YawRate;
 }
 constexpr int32 Front = 0, Rear = 1, Left = 2, Right = 3;
+bool bBlastNow = false;             // what DeformAt is told of comes from a blast and not from a bullet
 
 int32 GCarSkin = 1;
 FAutoConsoleVariableRef CVarCarSkin(TEXT("palm.CarSkin"), GCarSkin,
@@ -228,6 +230,7 @@ void APalmVehicle::ReportImpact(const FHitResult& Hit, APalmVehicle* Other, floa
             FVector3f Faces[4] = { { .35f, 0.f, 0.f }, { .35f, 0.f, 0.f }, { .35f, 0.f, 0.f }, { .35f, 0.f, 0.f } };
             Fx->Faces(Car, Faces);
             const FDamageZone& Zone = Car.DamageZones[I];
+            if (const float Dent = UPalmDents::Sunk(Car, uint8(I)); Dent >= 0.f) return Dent;
             return DepthOf({ Zone.Point, Zone.Inward, Zone.Crush, Zone.Glazing, Faces[I].X, Faces[I].Y }, Car.Dimensions, bEnd);
         };
         const auto Lean = [&](APalmVehicle& Car, const FVector& Out, const APalmVehicle* Against)
@@ -308,6 +311,17 @@ bool APalmVehicle::DeformAt(const FVector& WorldPoint, const FVector& Inward, fl
     Road.TyreGrip = BaseTyreGrip * (1.f-.38f*GetWheelDamage());
     if (bPointDamage)
         if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Face(*this, Index, 1.f, 1.f, Blend);
+    if (UPalmDents* const Dents = UPalmDents::In(this))
+    {
+        UPalmDents::FBlow Blow;
+        Blow.At = WorldPoint; Blow.In = Inward;
+        Blow.Closing = Closing; Blow.Along = Tangential;
+        Blow.Dose = Dose; Blow.Glass = GlassDose;
+        Blow.Thing = Obstacle; Blow.Side = uint8(Index);
+        Blow.bShot = bPointDamage && !bBlastNow; Blow.bBlast = bBlastNow;
+        Blow.bScrape = Scrape > Permanent;
+        Dents->Take(*this, Blow);
+    }
     UpdateDamageMaterials();
     UE_LOG(LogTemp, Display, TEXT("PALM_CAR_DAMAGE model=%s zone=%d normal=%.0f body=%.3f glass=%.3f wheel=%.3f power=%.3f materials=%d"),
         *ModelId,Index,Closing,Zone.Crush,Zone.Glazing,GetWheelDamage(),GetPowerFactor(),bDamageMaterialsReady);
@@ -337,7 +351,9 @@ float APalmVehicle::TakeDamage(float Amount, const FDamageEvent& Event, AControl
         Caught = float(FMath::Clamp((Blast->Params.OuterRadius - Off) / FMath::Max(1.f, Blast->Params.OuterRadius - Blast->Params.InnerRadius), 0., 1.));
     }
     if (Caught > 0.f) Force = FMath::Max(Force, FMath::Lerp(520.f, 1680.f, Caught));
+    bBlastNow = Blast != nullptr;
     DeformAt(Hit.ImpactPoint, Inward, Force, 0.f, Causer, Glass, true);
+    bBlastNow = false;
     if (Caught <= .04f) return Applied;
 
     // The windows go on all sides, and the paint chars.
@@ -376,8 +392,13 @@ void APalmVehicle::UpdateDamageMaterials()
 {
     const bool bInstall = !bDamageMaterialsReady;
     if (!DamagedBodyMaterial || !DamagedGlassMaterial) return;
+    bool bWhole = true;
+    for (const FDamageZone& Zone : DamageZones) bWhole &= Zone.Crush <= 0.f && Zone.Glazing <= 0.f;
+    if (bWhole) UPalmDents::Mend(*this);            // whoever has put it right
+    const bool bShaped = UPalmDents::Shaped(*this);
     static const FName Centres[] = {TEXT("CrashC0"),TEXT("CrashC1"),TEXT("CrashC2"),TEXT("CrashC3")};
     static const FName Pushes[] = {TEXT("CrashD0"),TEXT("CrashD1"),TEXT("CrashD2"),TEXT("CrashD3")};
+    static const FName StruckName(TEXT("Struck"));
 
     const bool bFolds = PackRow && UPalmCrashFx::Folds();
     FDish Skin[4], Pane[4];
@@ -404,6 +425,8 @@ void APalmVehicle::UpdateDamageMaterials()
         if (!Piece) continue;
 
         const FTransform Bind(FRotator(0,180,0), Piece->GetRelativeLocation());
+        FPalmDish Dishes[4];
+        const bool bDents = PackRow && UPalmDents::Dishes(*this, Piece == Body ? 0 : Piece == LeftDoor ? 1 : Piece == RightDoor ? 2 : 3, Dishes);
         TMap<UMaterialInterface*, UMaterialInstanceDynamic*> Reuse;
         for (int32 Slot=0; Slot<Piece->GetNumMaterials(); ++Slot)
         {
@@ -473,11 +496,14 @@ void APalmVehicle::UpdateDamageMaterials()
                     const FDish& Dish = bGlass ? Pane[I] : Skin[I];
                     Centre = Dish.Centre; Offset = Dish.Push; Radius = Dish.Radius; Level = Dish.Level;
                 }
+                if (bDents && !bGlass) { Centre = Dishes[I].Centre; Offset = Dishes[I].Push; Radius = Dishes[I].Radius; Level = Dishes[I].Level; }
+                if (bShaped) Offset = FVector::ZeroVector;          // the metal is bent already
                 const FVector LocalCentre = Bind.InverseTransformPosition(Centre);
                 const FVector LocalOffset = Bind.InverseTransformVectorNoScale(Offset);
                 MID->SetVectorParameterValue(Centres[I],FLinearColor(LocalCentre.X,LocalCentre.Y,LocalCentre.Z,Radius));
                 MID->SetVectorParameterValue(Pushes[I],FLinearColor(LocalOffset.X,LocalOffset.Y,LocalOffset.Z,Level));
             }
+            if (PackRow && !bGlass) MID->SetScalarParameterValue(StruckName, bShaped ? 1.f : 0.f);        // where the paint is gone is in the colours of the vertices
         }
         if (bInstall && GCarSkin)
         {

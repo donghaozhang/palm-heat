@@ -90,7 +90,7 @@ void FPalmRideBody::Plane(const FPalmRideTune& Tune, const FPalmRideGround& Grou
 void FPalmRideBody::Rest(const FPalmRideTune& Tune, const FPalmRideGround& Ground)
 {
     Plane(Tune, Ground, GroundZ, GroundNod, GroundLean);
-    Z = GroundZ; Nod = AimNod = GroundNod; Lean = AimLean = GroundLean;
+    Z = AimZ = GroundZ; Nod = AimNod = GroundNod; Lean = AimLean = GroundLean;
     Rise = NodRate = LeanRate = 0.f;
 }
 
@@ -103,7 +103,7 @@ void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     {
         Rise -= G * Dt; Z += Rise * Dt;                         // in the air it falls, and turns on as it left the ground
         Nod += NodRate * Dt; Lean += LeanRate * Dt;
-        GroundZ = Z; GroundNod = AimNod = Nod; GroundLean = AimLean = Lean;
+        GroundZ = AimZ = Z; GroundNod = AimNod = Nod; GroundLean = AimLean = Lean;
         return;
     }
 
@@ -111,7 +111,7 @@ void FPalmRideBody::Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     Plane(Tune, Ground, ToZ, ToNod, ToLean);
     const float RiseTo = FMath::Clamp((ToZ - GroundZ) / Dt, -400.f, 400.f), NodTo = FMath::Clamp((ToNod - GroundNod) / Dt, -160.f, 160.f),
         LeanTo = FMath::Clamp((ToLean - GroundLean) / Dt, -200.f, 200.f);
-    GroundZ = ToZ; GroundNod = ToNod; GroundLean = ToLean;
+    GroundZ = AimZ = ToZ; GroundNod = ToNod; GroundLean = ToLean;
 
     const float Damping = FMath::Lerp(Tune.Damping, 1.f, FMath::Clamp(Hush, 0.f, 1.f));
     const float PushAlong = FMath::Clamp(Along / G, -2.2f, 2.2f), PushAcross = FMath::Clamp(Across / G, -2.2f, 2.2f);
@@ -176,7 +176,7 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     AimNod = ToNod + Nods;
     AimLean = ToLean + Leans;
     // The spring that carries it all is nearly flat, the one that carries nothing stretches: so there is daylight over the wheels on the light side.
-    const float AimZ = ToZ + Tune.Props * (Tune.HalfBase * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Nods), 9.f))) + Tune.HalfTrack * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Leans), 9.f))));
+    AimZ = ToZ + Tune.Props * (Tune.HalfBase * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Nods), 9.f))) + Tune.HalfTrack * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Leans), 9.f))));
 
     NodRate += FMath::Clamp((Along - PushAlong * G) * Dt * .018f * Tune.Dive, -75.f, 75.f);         // a blow, as in Step
     LeanRate -= FMath::Clamp((Across - PushAcross * G) * Dt * .016f * Tune.Lean, -90.f, 90.f);
@@ -218,7 +218,7 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
 
 bool FPalmRideBody::IsStill() const
 {
-    return FMath::Abs(Z - GroundZ) < .12f && FMath::Abs(Nod - AimNod) < .05f && FMath::Abs(Lean - AimLean) < .05f &&
+    return FMath::Abs(Z - AimZ) < .12f && FMath::Abs(Nod - AimNod) < .05f && FMath::Abs(Lean - AimLean) < .05f &&
         FMath::Abs(Rise) < .8f && FMath::Abs(NodRate) < .3f && FMath::Abs(LeanRate) < .3f;
 }
 

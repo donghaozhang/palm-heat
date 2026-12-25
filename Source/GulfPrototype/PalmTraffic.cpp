@@ -277,6 +277,7 @@ struct FPalmTrafficCar
     float CornerPace = 450.f, CornerTill = -1.f;    // how fast he takes the corner before him, or the one he is in
     float FullFor = 0.f, NextDetour = 0.f;      // seconds he has stood because the street he wants into is full
     bool bPullsOver = false, bWasOver = false, bFelt = false;
+    bool bMadeWay = false;          // for a police car, on whichever side it comes
     float Out = 0.f;            // cm to the left of his own line, where he is and not where he wants to be
     float NextFeel = 0.f, NextTouch = 0.f;      // when he feels before his nose again, and when it is counted again whether two of them stand in each other
     float KerbWait = 0.f;                       // seconds he has stood there since it was by, for those who come up in the lane
@@ -2760,7 +2761,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         // Past an accident, where one sees it: the more have driven on already the sooner the next one stops, and some are more curious than others.
         using EGawk = FPalmTrafficCar::EGawk;
         if (Me.Gawk >= EGawk::Stops && T.WorldTime > V.CurbUntil) Me.Gawk = EGawk::No;
-        if (GPalmTrafficGawk != 0 && bAhead && Me.Phase == 0 && Me.Gawk < EGawk::Stops && Now < Me.HurtTill && Now >= Me.NextGawk && T.WorldTime > T.NextGawk && !bHeavy && V.ModelId != TEXT("PalmCab")
+        if (GPalmTrafficGawk != 0 && bAhead && Me.Phase == 0 && Me.Gawk < EGawk::Stops && Now < Me.HurtTill && Now >= Me.NextGawk && T.WorldTime > T.NextGawk && !bHeavy && !V.bPatrolUnit && V.ModelId != TEXT("PalmCab")
             && T.WorldTime > V.CurbUntil && T.WorldTime > V.HurryUntil && Now > Me.SirenUntil && FVector::DistSquared2D(At, T.Eye) < 9000. * 9000.)
         {
             Me.NextGawk = Now + .2f;
@@ -3023,6 +3024,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     // Over as far as there is street, and there he stands until it is by; then one after another they pull out again.
                     if (Now >= Me.NextRight) { Me.NextRight = Now + .25f; Me.RightRoom = float(FPalmTrafficCar::RoomRight(Me, V, T, At, Dir, double(Beside) * 100., 250., 1100.)); }
                     Me.SirenAside = Me.RightRoom;
+                    Me.bMadeWay = true;
                     Me.SirenUntil = Now + 1.1f + .35f * float(Me.Id % 4);
                     const bool bMyHalf = bComes && FMath::Abs(FVector::DotProduct(To, Left) + double(Beside) * 100.) < 260.;
                     const bool bWas = Me.bPullsOver;
@@ -3038,7 +3040,11 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         // Before he pulls out again he looks who comes up in the lane.
         if (!Me.bPullsOver) Me.KerbWait = 0.f;
         else if (Now >= Me.SirenUntil && Me.Aside < -60.f && Me.KerbWait < 10.f && FPalmTrafficCar::LaneTaken(Me, V, T, At, Dir, double(Beside) * 100.)) { Me.SirenUntil = Now + .2f; Me.KerbWait += .2f; }
-        if (Now >= Me.SirenUntil) { Me.bPullsOver = false; Me.bWasOver &= Me.Aside < -30.f && Me.Phase == 0; }
+        if (Now >= Me.SirenUntil)
+        {
+            if (Me.bMadeWay && Me.Aside < -60.f) Me.LeavesKerb = T.WorldTime + 2.2;        // and goes on looking till he is out, as a cab does: the one behind him pulls out as well, and is faster
+            Me.bPullsOver = Me.bMadeWay = false; Me.bWasOver &= Me.Aside < -30.f && Me.Phase == 0;
+        }
         // It comes to the crossing before him from another street: he stays at the line, whatever the light says.
         if (bAhead && GPalmTrafficPullOver != 0 && T.Law.Num() > 0 && Me.Phase == 0 && Me.Crossing.J != INDEX_NONE && Me.Crossing.Room > -60.f && Me.Crossing.Room < 2600.f)
             for (const APalmVehicle* W : T.Law)

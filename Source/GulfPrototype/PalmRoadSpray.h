@@ -39,6 +39,7 @@ private:
     static constexpr int32 MaxCars = 6, MaxSheets = 8, MaxCrowns = 3;
 
     UStaticMeshComponent* Place(UStaticMesh* Mesh, UMaterialInterface* Material);
+    void Dress(bool bLamps);
     void Take(UWorld& World, const FVector& Camera, bool bSpare);
     void Walk(UWorld& World, const UPalmStreetWater& Water, float DeltaTime);
     void Splash(bool bCrown, const FVector& At, float Yaw, float Side, const FVector& Drift, float Strength);
@@ -47,10 +48,11 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shapes;                // the mist of a car, the sheet of a wheel, the crown of a step
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Pieces;       // the mists first, then the sheets, then the crowns
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glows;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Reds;     // of the mists: what hangs before the tail lamps
     TArray<FMist> Mists;
     TArray<FSheet> Sheets;                      // and behind them the crowns
     FFoot Feet[2];
     float NextTake = 0.f, NextSound = 0.f, Tinted = -1.f;
     int32 Splashes = 0, Steps = 0;
-    bool bPrepared = false, bShown = false, bSaid = false;
+    bool bPrepared = false, bShown = false, bSaid = false, bNight = false;      // the last: the mist is the one that the tail lamps light
 };

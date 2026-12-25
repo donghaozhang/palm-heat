@@ -98,6 +98,11 @@ private:
 
     TArray<TSharedPtr<FSource>> Sources;
     TArray<TSharedPtr<FOne>> Cars;
+    /** A mesh that no car wears any longer gives back its memory at once: under fire a car gets a new one four times a second, and the engine sweeps once a minute. */
+    void Retire(class UStaticMesh* Mesh);
+    void LetGo();
+    struct FOld;
+    TArray<TSharedPtr<FOld>> Olds;
     double NextLook = 0.;
     TArray<FPalmCrash> Told;            // the last ones, in a ring
     uint32 Tolds = 0;

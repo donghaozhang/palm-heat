@@ -3,6 +3,7 @@
 // Where one can walk they find out for themselves, some steps in every frame, from the place where they lost him outwards: so they come round corners and into passages.
 #include "PalmSquad.h"
 #include "GulfCharacter.h"
+#include "PalmBelief.h"
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
@@ -23,9 +24,12 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarSquadHunt(TEXT("palm.Squad.Hunt"), 1, TEXT("0: each of the police searches for himself, and only the places to which it is straight on from where he was last seen (as before). 1: they go in twos, round corners and into passages, look under the cars and ask whoever comes by"));
 
+TAutoConsoleVariable<int32> CVarSquadPosts(TEXT("palm.Squad.Posts"), 1, TEXT("0: police who search always go in twos, and look first where they come by first (as before). 1: as long as there are four of them or fewer each has a place of his own; if there is a passage near where they lost him one goes in and one keeps its corner"));
+
+constexpr int32 HuntAlone = 4;                          // so many of them have a place each
 constexpr float HuntQuiet = .6f, HuntOver = .86f;       // of the time they look for him: from here on the guns hang down, from there on they have given up
 const TCHAR* const HuntActs[] = {TEXT("rush"), TEXT("look"), TEXT("go"), TEXT("check"), TEXT("under"), TEXT("ask"), TEXT("meet"), TEXT("guard")};
-static_assert(UE_ARRAY_COUNT(HuntActs) >= int32(EPalmHunt::Num), "One name for each act");
+static_assert(UE_ARRAY_COUNT(HuntActs) == int32(EPalmHunt::Num), "One name for each act");
 
 FVector HuntFeet(const APalmPed& P) { return P.GetActorLocation() - FVector(0., 0., P.GetCapsuleComponent()->GetScaledCapsuleHalfHeight()); }
 FVector HuntTurned(const FVector& Way, double Degrees) { return Way.RotateAngleAxis(Degrees, FVector::UpVector); }
@@ -78,6 +82,7 @@ struct FPalmHunt
         float Worth = 0.f;
         TWeakObjectPtr<AActor> Car;
         bool bDone = false, bHeard = false;     // Heard: something was there, so they go at once
+        bool bInside = false;                   // of the passage: he runs to its mouth and walks from there
     };
     TArray<FCell> Cells;
     TArray<int32> Wave;
@@ -86,6 +91,8 @@ struct FPalmHunt
     int32 Front = 0, Side = 0, Rays = 0, Hidden = 0;
     double Began = 0., Spent = 0.;
     bool bGrown = false, bElsewhere = false, bFarther = false;
+    int32 Door = INDEX_NONE, DoorWay = 0, Inside = INDEX_NONE;      // the mouth of a passage near by, on which side of it that leads in, and as far in as they mean to go
+    double DoorAt = 0.;
 
     void Seed(const FVector& Floor)
     {
@@ -98,6 +105,7 @@ struct FPalmHunt
         Wave.Add(Count / 2);
         Front = Side = 0;
         bGrown = bFarther = false;
+        Door = Inside = INDEX_NONE;
     }
     /** One of them stands within the squares and knows no way from there: past the rim as well, then. For the ways only, there are places enough to look at. */
     void Farther()
@@ -118,6 +126,7 @@ struct FPalmHunt
         }
     }
     static int32 Across(int32 D) { return (D + 2) & 3; }
+    static FVector WayOf(int32 D) { return D == 0 ? FVector(1., 0., 0.) : D == 1 ? FVector(0., 1., 0.) : D == 2 ? FVector(-1., 0., 0.) : FVector(0., -1., 0.); }
     FVector Middle(int32 I) const { return Lost + FVector((I % Wide - Wide / 2) * Cell, (I / Wide - Wide / 2) * Cell, 0.); }
     int32 CellAt(const FVector& P) const
     {
@@ -242,6 +251,70 @@ struct FPalmHunt
     }
     /** An alley or a yard, seven metres between the walls at the most: he would rather go there than along the street. */
     bool IsNarrow(int32 I) const { return Until(I, 0, 4) + Until(I, 2, 4) < 4 || Until(I, 1, 4) + Until(I, 3, 4) < 4; }
+
+    static constexpr int32 Unknown = 99;
+    /** So many squares from wall to wall across a way that leads along D. */
+    int32 Breadth(int32 I, int32 D) const
+    {
+        int32 Many = 1;
+        for (const int32 S : {(D + 1) & 3, (D + 3) & 3})
+        {
+            int32 J = I;
+            for (int32 K = 0; K < 4; ++K)
+            {
+                if (!(Cells[J].Asked & (1 << S))) return Unknown;
+                if (!IsOpen(J, S)) break;
+                J = Beside(J, S);
+                ++Many;
+            }
+        }
+        return Many;
+    }
+    /** A gap between two houses, seven metres wide at the most, that goes on for a while: whoever runs from them is soonest gone in there. Rather one that lay on his way. */
+    bool FindDoor()
+    {
+        double Most = 0.;
+        for (const int32 I : Wave)
+        {
+            const FCell& C = Cells[I];
+            if (C.Far < 150.f || C.Far > 2200.f) continue;
+            for (int32 D = 0; D < 4; ++D)
+            {
+                if (!IsOpen(I, D) || !IsOpen(I, Across(D))) continue;
+                const int32 In = Breadth(I, D);
+                if (In > 4) continue;
+                if (const int32 Out = Breadth(Beside(I, Across(D)), D); Out == Unknown || Out < In + 3) continue;
+                int32 J = I, Deep = 0;
+                for (; Deep < 7 && IsOpen(J, D) && Breadth(Beside(J, D), D) <= 4; ++Deep) J = Beside(J, D);
+                if (Deep < 3) continue;
+                const double Value = (1.2 + .5 * (WayOf(D) | Went) + .7 * ((C.At - Lost).GetSafeNormal2D() | Went)) * (.6 + .1 * Deep) / (1. + C.Far / 900.);
+                if (Value > Most) { Most = Value; Door = I; DoorWay = D; Inside = J; }
+            }
+        }
+        return Door != INDEX_NONE;
+    }
+    /** Where one stands who keeps it: just outside, at the corner that is nearer to him, and not in the way of whoever goes in. */
+    FVector Corner(const FVector& From) const
+    {
+        const int32 Back = Across(DoorWay);
+        const bool bTight = Breadth(Door, DoorWay) == 1;
+        FVector Best = Cells[Beside(Door, Back)].At;
+        double Least = MAX_dbl;
+        for (const int32 S : {(DoorWay + 1) & 3, (DoorWay + 3) & 3})
+        {
+            int32 J = Door;
+            for (int32 K = 0; K < 4 && IsOpen(J, S); ++K) J = Beside(J, S);
+            if (!IsOpen(J, Back)) continue;
+            int32 K = Beside(J, Back);
+            if (bTight && !IsOpen(K, S)) continue;
+            const FVector At = bTight ? Cells[Beside(K, S)].At : FMath::Lerp(Cells[J].At, Cells[K].At, .7) + WayOf(S) * 35.;
+            if (const double Away = FVector::DistSquared2D(At, From); Away < Least) { Least = Away; Best = At; }
+        }
+        return Best;
+    }
+    /** And what he has his gun on. */
+    FVector Watched() const { return Cells[Door].At + WayOf(DoorWay) * (Breadth(Door, DoorWay) == 1 ? 100. : 700.) + FVector(0., 0., 90.); }
+    bool IsInside(const FVector& P) const { const FVector To = P - Cells[Door].At, In = WayOf(DoorWay); return (To | In) > 0. && (To | In) < 2600. && FMath::Abs(To.X * In.Y - To.Y * In.X) < 700.; }
 
     void Grow(UWorld& World, int32 Budget, double Milliseconds)
     {
@@ -413,7 +486,9 @@ void UPalmSquad::BeginHunt(const AGulfCharacter& Hero, double Now)
 void UPalmSquad::Survey(float DeltaSeconds)
 {
     if (!Map) return;
-    Map->Grow(*GetWorld(), FMath::Clamp(FMath::CeilToInt32(1000.f * DeltaSeconds), 4, 40), PalmCity::Now(this).Late > .2f ? .05 : .12);
+    // Quicker at first: before they are there it should be known whether there is a passage.
+    const bool bSoon = CVarSquadPosts.GetValueOnGameThread() != 0 && GetWorld()->GetTimeSeconds() < Map->Began + 3.;
+    Map->Grow(*GetWorld(), FMath::Clamp(FMath::CeilToInt32((bSoon ? 2000.f : 1000.f) * DeltaSeconds), 4, 40), PalmCity::Now(this).Late > .2f ? .05 : .12);
     if (!Map->bGrown || Map->bElsewhere || Map->Wave.Num() >= 14) return;
     // Nobody can walk to where he was, on a roof or in the water: then round the place from which the nearest of them has looked up to it.
     Map->bElsewhere = true;
@@ -457,14 +532,24 @@ void UPalmSquad::Begin(FMan& M, EPalmHunt Act, double Seconds, double Now)
         P.GetActorLocation().X, P.GetActorLocation().Y, M.Hide, Now);
 }
 
-// Two by two, whoever stands nearest to whom. The one nearer to the place goes first.
+// Two by two, whoever stands nearest to whom. The one nearer to the place goes first. As long as there are few of them each goes by himself, until they give up.
 void UPalmSquad::Pairs(double Now)
 {
     if (Now < PairsAt) return;
     PairsAt = Now + .5;
     Map->Cars();
+    const AGulfCharacter* const Hero = Player.Get();
+    const int32 Alone = CVarSquadPosts.GetValueOnGameThread() != 0 && Hero && CalmOf(*Hero, Now) < HuntOver ? HuntAlone : 0;
+    TArray<const FMan*, TInlineAllocator<HuntAlone>> Own;
     for (FMan& M : Men)
     {
+        if (M.Duty == EPalmDuty::Search && Own.Num() < Alone)
+        {
+            Own.Add(&M);
+            M.Mate = nullptr;
+            M.bLeads = true;
+            continue;
+        }
         const FMan* const Its = M.Mate.IsValid() ? Find(*M.Mate) : nullptr;
         if (Its && M.Duty == EPalmDuty::Search && Its->Duty == EPalmDuty::Search && Its->Mate == M.Ped && Its->bLeads != M.bLeads) continue;
         M.Mate = nullptr;
@@ -477,7 +562,7 @@ void UPalmSquad::Pairs(double Now)
         double Least = FMath::Square(3000.);
         for (int32 I = 0; I < Men.Num(); ++I)
             for (int32 J = I + 1; J < Men.Num(); ++J)
-                if (Men[I].Duty == EPalmDuty::Search && Men[J].Duty == EPalmDuty::Search && !Men[I].Mate.IsValid() && !Men[J].Mate.IsValid() && Men[I].Ped.IsValid() && Men[J].Ped.IsValid())
+                if (Men[I].Duty == EPalmDuty::Search && Men[J].Duty == EPalmDuty::Search && !Own.Contains(&Men[I]) && !Own.Contains(&Men[J]) && !Men[I].Mate.IsValid() && !Men[J].Mate.IsValid() && Men[I].Ped.IsValid() && Men[J].Ped.IsValid())
                     if (const double Away = FVector::DistSquared2D(Men[I].Ped->GetActorLocation(), Men[J].Ped->GetActorLocation()); Away < Least) { Least = Away; A = &Men[I]; B = &Men[J]; }
         if (!A) return;
         A->bLeads = FVector::DistSquared2D(A->Ped->GetActorLocation(), Map->Lost) <= FVector::DistSquared2D(B->Ped->GetActorLocation(), Map->Lost);
@@ -486,6 +571,51 @@ void UPalmSquad::Pairs(double Now)
         B->Mate = A->Ped;
         UE_LOG(LogTemp, Display, TEXT("PALM_HUNT pair leads=%d follows=%d apart=%.0f t=%.2f"), (A->bLeads ? A : B)->Ped->GetRosterIndex(), (A->bLeads ? B : A)->Ped->GetRosterIndex(), FMath::Sqrt(Least), Now);
     }
+}
+
+// Beside the place where they lost him a passage leads off: the nearest of them runs to its corner and stays there, his gun up, and the next one goes in past him.
+void UPalmSquad::Posts(double Now)
+{
+    FPalmHunt& H = *Map;
+    if (H.Door != INDEX_NONE || Now < H.Began + .9 || Now < H.DoorAt || Now > H.Began + 7. || CVarSquadPosts.GetValueOnGameThread() == 0) return;
+    H.DoorAt = Now + .4;
+    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor()) return;
+    const FVector Mouth = H.Cells[H.Door].At, End = H.Cells[H.Inside].At;
+    FMan* Goes = nullptr;
+    FMan* Stays = nullptr;
+    double GoesOff = FMath::Square(3500.), StaysOff = GoesOff;
+    for (FMan& M : Men)
+    {
+        if (M.Duty != EPalmDuty::Search || !M.bLeads || M.Mate.IsValid() || !M.Ped.IsValid() || Now < M.GlimpseUntil || M.bSuspects) continue;
+        if (M.Act != EPalmHunt::Rush && M.Act != EPalmHunt::Look && M.Act != EPalmHunt::Go) continue;
+        if (H.Hides.IsValidIndex(M.Hide) && H.Hides[M.Hide].bHeard) continue;
+        const double Off = FVector::DistSquared2D(M.Ped->GetActorLocation(), Mouth);
+        if (Off < StaysOff) { Goes = Stays; GoesOff = StaysOff; Stays = &M; StaysOff = Off; }
+        else if (Off < GoesOff) { Goes = &M; GoesOff = Off; }
+    }
+    if (!Goes) Swap(Goes, Stays);               // by himself he keeps no corner
+    if (!Goes) { H.Door = INDEX_NONE; return; }
+
+    FPalmHunt::FHide& New = H.Hides.AddDefaulted_GetRef();
+    New.At = End;
+    New.Into = End + FPalmHunt::WayOf(H.DoorWay) * 260. + FVector(0., 0., 80.);
+    New.Worth = 2.f;
+    New.bInside = true;
+    Goes->Hide = H.Hides.Num() - 1;
+    Goes->Spot = End;
+    Goes->bHolstered = false;
+    Begin(*Goes, EPalmHunt::Go, 18., Now);
+    FindRoute(*Goes, End, Now);
+    if (Stays)
+    {
+        Stays->Hide = INDEX_NONE;
+        Stays->Spot = H.Corner(Stays->Ped->GetActorLocation());
+        Stays->bHolstered = false;
+        Begin(*Stays, EPalmHunt::Guard, 24., Now);
+        FindRoute(*Stays, Stays->Spot, Now);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_HUNT posts goes=%d stays=%d mouth=(%.0f,%.0f) corner=(%.0f,%.0f) end=(%.0f,%.0f) broad=%d men=%d after=%.1f t=%.2f"), Goes->Ped->GetRosterIndex(), Stays ? Stays->Ped->GetRosterIndex() : -1,
+        Mouth.X, Mouth.Y, Stays ? Stays->Spot.X : 0., Stays ? Stays->Spot.Y : 0., End.X, End.Y, H.Breadth(H.Door, H.DoorWay), Men.Num(), Now - H.Began, Now);
 }
 
 int32 UPalmSquad::PickHide(const FMan& M, float Calm) const
@@ -505,8 +635,8 @@ int32 UPalmSquad::PickHide(const FMan& M, float Calm) const
         // Where another two of them go nobody else has to, nor on the same side.
         for (const FMan& Other : Men)
         {
-            if (&Other == &M || Other.Duty != EPalmDuty::Search || !Other.bLeads || !Map->Hides.IsValidIndex(Other.Hide)) continue;
-            const FVector& Its = Map->Hides[Other.Hide].At;
+            if (&Other == &M || Other.Duty != EPalmDuty::Search || !Other.bLeads || (Other.Act != EPalmHunt::Guard && !Map->Hides.IsValidIndex(Other.Hide))) continue;
+            const FVector& Its = Other.Act == EPalmHunt::Guard ? Other.Spot : Map->Hides[Other.Hide].At;
             if (FVector::DistSquared2D(Its, H.At) < FMath::Square(900.)) Value *= .06;
             else if (((Its - Map->Lost).GetSafeNormal2D() | Out.GetSafeNormal2D()) > .7) Value *= .4;
         }
@@ -759,6 +889,7 @@ void UPalmSquad::Hunt(FMan& M, AGulfCharacter& Hero, double Now)
         Begin(M, bLate ? EPalmHunt::Look : EPalmHunt::Rush, bLate ? .8 : 0., Now);
     }
     Pairs(Now);
+    Posts(Now);
     const float Calm = CalmOf(Hero, Now);
     if (M.Trail.IsEmpty() || FVector::DistSquared2D(M.Trail.Last(), Here) > FMath::Square(70.))
     {
@@ -826,9 +957,12 @@ void UPalmSquad::Hunt(FMan& M, AGulfCharacter& Hero, double Now)
         FPalmHunt::FHide& H = Map->Hides[M.Hide];
         const double Off = FVector::Dist2D(Here, H.At);
         const bool bQuiet = Calm > HuntQuiet && !H.bHeard;
-        M.bJogs = !bQuiet && Off > (M.bJogs ? 700. : 1000.);
+        // Into the passage: he runs as far as its mouth.
+        const bool bBefore = H.bInside && Map->Door != INDEX_NONE && ((Here - Map->Cells[Map->Door].At) | FPalmHunt::WayOf(Map->DoorWay)) < -140.;
+        if (H.bInside && !bBefore && !M.bSaid) M.bSaid = Talk.Say(P, Hero, EPalmLine::Corner);
+        M.bJogs = H.bInside ? bBefore : !bQuiet && Off > (M.bJogs ? 700. : 1000.);
         if (M.bGuess && Now > M.RouteAt + 1.5) FindRoute(M, H.At, Now);         // by now they may know the ground there
-        const double Left = Along(M, bQuiet ? 150.f : M.bJogs ? 345.f : H.bHeard ? 160.f : 190.f, Now);
+        const double Left = Along(M, bBefore ? .9f * RunsAt(P) : bQuiet ? 150.f : M.bJogs ? 345.f : H.bHeard ? 160.f : 190.f, Now);
         if (Left < 0. || Gone > M.ActFor)
         {
             H.bDone |= Map->Near(HuntFeet(P)) != INDEX_NONE;            // whoever is not even near it yet says nothing about the place
@@ -869,6 +1003,31 @@ void UPalmSquad::Hunt(FMan& M, AGulfCharacter& Hero, double Now)
     }
     case EPalmHunt::Ask: return Asking(M, Hero, Now);
 
+    case EPalmHunt::Guard:
+    {
+        if (Map->Door == INDEX_NONE || Calm > HuntQuiet || Gone > M.ActFor) return Onward(M, Hero, Calm, Now);
+        const FVector In = Map->Watched();
+        if (!M.bThere)
+        {
+            if (M.bGuess && Now > M.RouteAt + 1.) FindRoute(M, M.Spot, Now);
+            const bool bRuns = FVector::DistSquared2D(Here, M.Spot) > FMath::Square(M.bJogs ? 260. : 420.);
+            M.bJogs = bRuns;
+            const double Left = Along(M, bRuns ? .9f * RunsAt(P) : 220.f, Now);
+            if ((Left < 0. || Gone > 8.) && FVector::DistSquared2D(Here, M.Spot) > FMath::Square(330.)) return Onward(M, Hero, Calm, Now);
+            if (Left < 40. || Gone > 8.) { M.bThere = true; M.ActAt = Now; }
+            M.LooksAt = In;
+            return Carry(M, Hero, bRuns ? FPalmPoliceOrder::Run : FPalmPoliceOrder::Walk);
+        }
+        // Down the passage while the other one is in there, and now and then over his shoulder along the street.
+        M.WentAt = Now;
+        Halt(M);
+        if (const double Round = FMath::Fmod(Gone, 7.); Round > 5.4) LooksRound(In - Here, P.GetRosterIndex() % 2 ? 115. : -115., 20.);
+        else LooksRound(In - Here, 9. * FMath::Sin(Now * 1.1 + P.GetRosterIndex()), 10.);
+        Carry(M, Hero, FPalmPoliceOrder::Aim);
+        if (Gone > 9. && !Men.ContainsByPredicate([&](const FMan& Other)
+            { return &Other != &M && Other.Duty == EPalmDuty::Search && Other.Ped.IsValid() && (Map->IsInside(Other.Ped->GetActorLocation()) || (Map->Hides.IsValidIndex(Other.Hide) && Map->Hides[Other.Hide].bInside)); })) Onward(M, Hero, Calm, Now);
+        return;
+    }
     case EPalmHunt::Meet:
     {
         const APalmPed* const Mate = M.Mate.Get();

@@ -979,10 +979,16 @@ void FPalmGuest::Pose(float In)
     Sitting->MarkRefreshTransformDirty();
     Sitting->RefreshBoneTransforms();
     const float Duck = FMath::Sin(FMath::Clamp(In, 0.f, 1.f) * PI);
-    if (Duck < .001f) return;
+    if (Duck < .001f)
+    {
+        FPalmBoardNewB::Guest(*Sitting, Door, Stood, Seat, Sat, In);
+        Sitting->RefreshBoneTransforms();
+        return;
+    }
     FTransform Spine = Sitting->GetBoneTransformByName(TEXT("spine_01"), EBoneSpaces::ComponentSpace);
     Spine.SetRotation(FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-Duck * 15.f)) * Spine.GetRotation());
     Sitting->SetBoneTransformByName(TEXT("spine_01"), Spine, EBoneSpaces::ComponentSpace);
+    FPalmBoardNewB::Guest(*Sitting, Door, Stood, Seat, Sat, In);
     Sitting->RefreshBoneTransforms();
 }
 

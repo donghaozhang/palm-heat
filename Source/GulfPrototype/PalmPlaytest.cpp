@@ -23,6 +23,8 @@
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
 //   drive X Y 70 [12]            the car he sits in goes to that place at so many km/h, steered as with a stick, and the next step begins there; on foot he
 //                                walks to it. It gives up after so many seconds (12). Several of them in a row are a way through the town
+//   ram 100 [6]                  the car he sits in goes for the nearest police car before its nose, at so many km/h, until it has hit something: the next step
+//                                begins there, or after so many seconds
 //   until seated 12              the next step begins once he sits at the wheel ("out": once he stands beside the car; "still": once what he moves has
 //                                stopped), or after so many seconds
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
@@ -58,6 +60,7 @@
 #include "PalmClips.h"
 #include "PalmPed.h"
 #include "PalmPopulation.h"
+#include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -196,6 +199,8 @@ private:
     FVector2D DriveTo = FVector2D::ZeroVector, DriveFrom = FVector2D::ZeroVector;
     double DrivePace = 0., DriveBegan = 0., DriveUntil = 0.;        // km/h; no time: he goes nowhere
     int32 DriveLine = 0;
+    bool bRam = false;          // not to a place: into a police car
+    double RamFast = 0.;        // the fastest he was on the way there
     FString Awaited;            // what the next step waits for
     double AwaitBegan = 0., AwaitUntil = 0.;
     int32 AwaitLine = 0;
@@ -211,7 +216,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -260,6 +265,7 @@ private:
                     if (!FKey(*Key).IsValid()) return Wrong(Step, *(TEXT("no key ") + Key));
             if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
             if (Step.What == TEXT("drive") && Step.Args.Num() < 3) return Wrong(Step, TEXT("want X, Y and how fast"));
+            if (Step.What == TEXT("ram") && !Step.Args.Num()) return Wrong(Step, TEXT("want how fast"));
             if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still")))) return Wrong(Step, TEXT("until seated, out or still"));
             Steps.Add(MoveTemp(Step));
         }
@@ -366,8 +372,19 @@ private:
             DriveTo = FVector2D(Step.Number(0), Step.Number(1));
             DriveFrom = PC.GetPawn() ? FVector2D(PC.GetPawn()->GetActorLocation()) : DriveTo;
             DrivePace = Step.Number(2);
+            bRam = false;
             DriveBegan = Now;
             DriveUntil = Now + Step.Number(3, 12.);
+            DriveLine = Step.Line;
+            Steer(PC, Now);
+        }
+        else if (Step.What == TEXT("ram"))
+        {
+            DrivePace = Step.Number(0);
+            bRam = true;
+            RamFast = 0.;
+            DriveBegan = Now;
+            DriveUntil = Now + Step.Number(1, 6.);
             DriveLine = Step.Line;
             Steer(PC, Now);
         }
@@ -383,6 +400,25 @@ private:
         else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);
     }
 
+    /** The nearest police car before his nose. */
+    static const APalmVehicle* Police(const APalmVehicle& Car)
+    {
+        const FVector At = Car.GetActorLocation(), Way = Car.GetActorForwardVector().GetSafeNormal2D();
+        const APalmVehicle* Best = nullptr;
+        double Least = 12000.;
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
+        {
+            const APalmVehicle* const V = Each.Get();
+            if (!V || V == &Car || V->IsHidden() || !V->IsResponding()) continue;
+            const FVector To = V->GetActorLocation() - At;
+            const double Far = To.Size2D(), Ahead = To | Way;
+            if (Far > Least || Ahead < 250. || Ahead < .8 * Far) continue;
+            Least = Far;
+            Best = V;
+        }
+        return Best;
+    }
+
     /** The stick for this frame on the way to DriveTo. There, or past it, or too late: it is let go, and the next step's turn comes. */
     void Steer(APlayerController& PC, double Now)
     {
@@ -393,8 +429,15 @@ private:
         };
         const APawn* const Pawn = PC.GetPawn();
         const APalmVehicle* const Car = Cast<APalmVehicle>(Pawn);
+        if (bRam && Car)
+        {
+            const APalmVehicle* const Cop = Police(*Car);
+            DriveTo = FVector2D(Cop ? Cop->GetActorLocation() : Car->GetActorLocation() + Car->GetActorForwardVector() * 5000.);
+            RamFast = FMath::Max(RamFast, double(Car->GetSpeedKmh()));
+        }
         const FVector2D Left = Pawn ? DriveTo - FVector2D(Pawn->GetActorLocation()) : FVector2D::ZeroVector;
-        const bool bThere = Left.Size() < (Car ? 450. : 90.) || FVector2D::DotProduct(Left, DriveTo - DriveFrom) <= 0.;
+        // Into something: much of his pace is gone at once.
+        const bool bThere = bRam ? !Car || (RamFast > 20. && Car->GetSpeedKmh() < .65 * RamFast) : Left.Size() < (Car ? 450. : 90.) || FVector2D::DotProduct(Left, DriveTo - DriveFrom) <= 0.;
         if (!Pawn || bThere || Now >= DriveUntil)
         {
             Push(EKeys::Gamepad_LeftX, 0.);

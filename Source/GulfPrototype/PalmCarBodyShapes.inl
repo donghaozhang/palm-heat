@@ -160,11 +160,35 @@ struct FPart
     }
 
     /** A flat end. */
-    void Lid(const TArray<FVector>& Rim, const FVector& N, const FStuff& Stuff)
+    void Lid(const TArray<FVector>& Rim, const FVector& N, const FStuff& Stuff, int32 Slot = 0)
     {
         const uint32 From = uint32(Corners.Num());
         for (const FVector& P : Rim) Corners.Add({ P, N, Stuff.Ink, Stuff.Rough, Stuff.Metal });
-        for (int32 I = 1; I + 1 < Rim.Num(); ++I) Tri(0, From, From + I, From + I + 1);
+        for (int32 I = 1; I + 1 < Rim.Num(); ++I) Tri(Slot, From, From + I, From + I + 1);
+    }
+
+    /** An outline that ends where it begins, carried from place to place, with a lid on both ends. Place says where a point of it is at one of them. */
+    template <typename FPlace> void Carry(int32 Places, const TArray<FVector2D>& Outline, const FStuff& Stuff, int32 Slot, FPlace&& Place)
+    {
+        const int32 Columns = Outline.Num();
+        TArray<FVector> Points;
+        double Out = 0.;
+        for (int32 R = 0; R < Places; ++R) for (const FVector2D& Each : Outline) Points.Add(Place(R, Each));
+        for (int32 C = 0; C + 1 < Columns; ++C)         // which way is out: the turn of the outline in the middle of its way
+        {
+            const int32 At = Places / 2 * Columns, Last = Places / 2 > 0 ? At - Columns : At + Columns;
+            const FVector Way = (Points[At] - Points[Last]) * (Last < At ? 1. : -1.);
+            Out += FVector::DotProduct(Way, FVector::CrossProduct(Points[At + C] - Points[At], Points[At + C + 1] - Points[At]));
+        }
+        Sheet(Points, Columns, Out < 0. ? 1. : -1., Stuff, Slot);
+        for (int32 End = 0; End < 2; ++End)
+        {
+            const int32 From = End ? Points.Num() - Columns : 0, Next = End ? From - Columns : Columns;
+            TArray<FVector> Rim;
+            FVector Way(0., 0., 0.);
+            for (int32 C = 0; C + 1 < Columns; ++C) { Rim.Add(Points[From + C]); Way = Way + Points[From + C] - Points[Next + C]; }
+            Lid(Rim, Way.GetSafeNormal(), Stuff, Slot);
+        }
     }
 
     /** Something long on a flank: at every place along the car the same outline, given as how far out and how high. The first and the last place are bevelled. */

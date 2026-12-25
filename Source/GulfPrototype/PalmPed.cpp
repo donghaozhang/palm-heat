@@ -5,6 +5,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmAction.h"
 #include "GulfCharacter.h"
 #include "PalmFear.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmMelee.h"
 #include "PalmPoliceDoor.h"
 #include "PalmPoliceFire.h"
@@ -332,6 +333,7 @@ void APalmPed::Decide(float Step)
 
         FVector Side=FVector::CrossProduct(Along,FVector::UpVector);
         Goal=P+Along*(Leg%2?160.f:-160.f)+Side*(Index%2?100.f:-100.f);
+        if (UPalmFear::IsOn() && PalmBeachTraffic::OnCarriageway(Goal.X,Goal.Y)) Goal-=Side*(Index%2?200.f:-200.f);       // to the other side, and not into the road
         ++Leg;
     }
     LastPosition=P;

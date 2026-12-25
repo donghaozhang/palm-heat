@@ -33,7 +33,7 @@ private:
 
     bool Begin(UWorld& World);
     void FindLines(UWorld& World);      // which roads the map has painted lines on
-    void Choose(const FVector& Camera, int32 Many);
+    void Choose(const FVector& Camera, bool bLate);
     void Start(int32 Slot, int32 Road);
     void Collect();
     void Clear(const TCHAR* Why);

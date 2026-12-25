@@ -24,7 +24,7 @@ TAutoConsoleVariable<float> CVarPoliceBeamAir(TEXT("palm.Police.Beam.Air"), 1.f,
 
 constexpr int32 MostBeams = 2;
 constexpr double BeamSeen = 9000., BeamThrows = 3200., BeamOnHim = 4500.;       // from so far off one sees them; so far it shines; from so far off they keep it on him
-constexpr double BeamLux = 12., BeamLeast = 60., BeamMost = 3600.;               // so bright on whatever it falls on, if that is not too near or too far for it
+constexpr double BeamLux = 9., BeamLeast = 60., BeamMost = 2700.;               // so bright on whatever it falls on, if that is not too near or too far for it
 constexpr double BeamTurns = 75.;                                               // degrees a second, by hand
 
 // A hundred long and a hundred wide at its end. The picture on it goes half as far as it could: there is light in it to the end, and it ends on whatever it falls on.
@@ -109,7 +109,7 @@ bool BeamPrepare(UWorld& World)
         Light->SetVolumetricScatteringIntensity(0.f);
         Light->SetIndirectLightingIntensity(0.f);
         Light->SetAffectTranslucentLighting(false);
-        Light->SetSpecularScale(.35f);
+        Light->SetSpecularScale(.06f);     // or a wet road is white from kerb to kerb
         Light->SetVisibility(false);
         Light->SetupAttachment(Root);
         Light->RegisterComponent();

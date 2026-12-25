@@ -51,6 +51,9 @@ private:
         TWeakObjectPtr<USkinnedMeshComponent> Leader;       // the one that moves it
         TWeakObjectPtr<const USkeletalMesh> Figure;
         bool bWoman = false, bSits = false, bLeaves = false;
+        bool bJacket = false;                               // he wears something over his shirt
+        bool bTold = false;                                 // all his paints know what they are, now his clothes may move
+        int32 Slot = 0;                                     // the paint to be asked next. INDEX_NONE: none
         int32 Bone[Bones];                                  // of the leader
         FQuat Hips = FQuat::Identity, Chest = FQuat::Identity;      // back from how the bone is turned in the pose the figure was made in
         FHangs Hem, Leg[2], Cuff[2];
@@ -58,17 +61,23 @@ private:
         float Said[8] = {};                                 // elbows, knees, thighs, turn, bend: for the line in the log
     };
 
+    /** What a paint was told, for the log. */
+    struct FLine { int32 Slot, Row; float Shod; bool bTucked, bStiff; };
+
     void Choose(const FVector& Eye, const FRotator& Way, float Fov, bool bCut);
-    bool Meet(USkinnedMeshComponent& Part, bool bCut);
+    bool Dress(double Until, double Now);
+    bool Meet(USkinnedMeshComponent& Part);
     bool Live(FWears& Each, float Seconds, float Dt, float Deep, float Sways);
-    void Tell(USkinnedMeshComponent& Part);
+    bool Tell(FWears& Who, double Until);
     void Forget();
 
     TArray<FWears> Near;
+    TArray<TWeakObjectPtr<USkinnedMeshComponent>> Wanted;           // who is near too, but there was no time for him yet; the nearest first
+    TArray<FLine> Lines;
     TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, int32> Told;     // the paints that know what stuff they are, and which row that was
     FVector LastEye = FVector::ZeroVector, Blown = FVector::ZeroVector;     // Blown: how far the wind holds a hem off, in centimetres
-    double NextChoice = 0., NextLine = 0.;
+    double NextChoice = 0., NextLine = 0., LastCut = -1.;
     double Spent = 0., Worst = 0.;                                  // milliseconds
-    int32 Frames = 0, Met = 0;
+    int32 Frames = 0, Met = 0, Long = 0;                            // Long: frames that took more than was allowed
     bool bWas = false, bStuff = true;
 };

@@ -26,7 +26,7 @@ const FPalmMienKind PalmMiens[int32(EPalmMien::Num)] =
     { TEXT("drive"), { -.10f, -.04f, .26f, .34f,  -.04f, 0.f,  0.f,  .22f,  0.f,    .06f,  .28f }, .40f },
     { TEXT("fear"),  { 1.f,   .38f,  .75f, 0.f,   -.60f, .42f, .04f, 0.f,   .125f,  -.38f, 0.f  }, .085f },
     { TEXT("shock"), { .75f,  .70f,  0.f,  0.f,   -.05f, .12f, 0.f,  0.f,   .060f,  -.34f, 0.f  }, .06f },
-    { TEXT("pain"),  { -.45f, -.45f, 1.f,  1.f,   -.15f, .70f, 1.f,  0.f,   .022f,  .97f,  1.f  }, .04f },
+    { TEXT("pain"),  { -.45f, -.45f, 1.f,  1.f,   .02f,  1.f,  1.15f, 0.f,  .034f,  .97f,  1.f  }, .035f },     // behind dark glasses only the lower half of the face can tell
     { TEXT("spent"), { .42f,  .06f,  .30f, .16f,  -.14f, .10f, .06f, 0.f,   .040f,  .05f,  .10f }, .30f },
     { TEXT("gone"),  { .08f,  .04f,  0.f,  0.f,   -.08f, 0.f,  0.f,  0.f,   .040f,  0.f,   0.f  }, .50f }
 };
@@ -74,7 +74,7 @@ EPalmMien FPalmExpression::Judge(const FCase& Case, double Now, float& OutMuch)
     {
         FVector From;
         const float Hurt = Hero->HurtShown(From);
-        if (Hurt > HurtWas + .12f) { Hurts = Now + .32 + .6 * Hurt; HurtMuch = FMath::Clamp(.55f + .6f * Hurt, 0.f, 1.f); }
+        if (Hurt > HurtWas + .12f) { Hurts = Now + .36 + .3 * Hurt; HurtMuch = FMath::Clamp(.72f + .5f * Hurt, 0.f, 1.f); }       // there in a tenth of a second, held for some four, and then it goes
         HurtWas = Hurt;
     }
     // In a crash the fright comes first, whatever it has cost him.
@@ -165,7 +165,7 @@ void FPalmExpression::Step(const FCase& Case, double Now, float Dt)
     {
         Goal[Opens] += .055f;
         const float Winces = 1.f - FMath::SmoothStep(.12f, .28f, Case.Since);
-        const float Shuts[Muscles] = { -.35f, -.35f, 1.f, 1.f, -.1f, .6f, .9f, 0.f, .015f, .98f, 1.f };
+        const float Shuts[Muscles] = { -.35f, -.35f, 1.f, 1.f, 0.f, .9f, 1.05f, 0.f, .026f, .98f, 1.f };
         for (int32 I = 0; I < Muscles; ++I) Goal[I] = FMath::Lerp(Goal[I], Shuts[I], Winces);
     }
 
@@ -223,7 +223,7 @@ void FPalmExpression::Step(const FCase& Case, double Now, float Dt)
 
     Flesh = FVector4(Cross, Pupil, Blood * FMath::Min(Strong, 1.f), Uneven + (Now < WhimEnds && (Whim == 1 || Whim == 2) ? 1.6f * Uneven : 0.f));
     Brow = FVector4(At[Inner], At[Outer], FMath::Clamp(At[Knit], 0.f, 1.2f), FMath::Clamp(At[Squint], 0.f, 1.2f));
-    Mien = FVector4(FMath::Clamp(At[Corner], -1.f, 1.2f), FMath::Clamp(At[Wide], -1.f, 1.f), FMath::Clamp(At[Bared], 0.f, 1.2f), FMath::Clamp(At[Pressed], 0.f, 1.2f));
+    Mien = FVector4(FMath::Clamp(At[Corner], -1.f, 1.2f), FMath::Clamp(At[Wide], -1.f, 1.2f), FMath::Clamp(At[Bared], 0.f, 1.2f), FMath::Clamp(At[Pressed], 0.f, 1.2f));
     Jaw = FMath::Clamp(At[Opens], 0.f, .18f);
     Lid = FMath::Clamp(At[Lids], -.42f, 1.f);
     Low = FMath::Clamp(At[Lower], 0.f, 1.f);

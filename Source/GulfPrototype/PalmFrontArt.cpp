@@ -1,6 +1,7 @@
 #include "PalmFrontArt.h"
 
 #include "PalmShopArt.h"
+#include "Async/ParallelFor.h"
 
 namespace PalmFrontArt
 {
@@ -8,8 +9,11 @@ namespace
 {
 const TCHAR* const AllWords[] = {
     TEXT("HOTEL CORALINA"), TEXT("HERON ROOMS"), TEXT("SOL Y SOMBRA CAFE"), TEXT("TIDEWATER APTS"), TEXT("MARISOL TRAVEL"), TEXT("CORAL ROSE BOUTIQUE"), TEXT("STARFALL DANCE"),
-    TEXT("SEAGRAPE REALTY"), TEXT("TRADEWIND CLINIC"), TEXT("PELICAN HARDWARE"), TEXT("NEPTUNE DRY CLEAN"), TEXT("CASA MARLENA"), TEXT("SUNDIAL GALLERY"), TEXT("PALOMA TAILOR"),
-    TEXT("OPEN"), TEXT("VACANCY"), TEXT("ROOMS"), TEXT("BY THE WEEK"), TEXT("NO"), TEXT("PARKING"), TEXT("MENU"), TEXT("DANGER"), TEXT("1407"), TEXT("218"), TEXT("1532"), TEXT("960"), TEXT("LOST CAT")};
+    TEXT("SEAGRAPE REALTY"), TEXT("TRADEWIND CLINIC"), TEXT("COQUINA HARDWARE"), TEXT("NEPTUNE DRY CLEAN"), TEXT("CASA MARLENA"), TEXT("SUNDIAL GALLERY"), TEXT("PALOMA TAILOR"),
+    TEXT("EGRET BOOKS"), TEXT("SEVEN PALMS LAUNDRY"), TEXT("MANGO LANE DINER"), TEXT("FLAMENCO SHOES"), TEXT("VELVET KEY LOUNGE"), TEXT("ORCHID HAIR SALON"), TEXT("CORMORANT MARINE"),
+    TEXT("BAYFRONT LAW OFFICE"), TEXT("HOTEL MAREA"), TEXT("GARDENIA ROOMS"), TEXT("PIER NINE SEAFOOD"), TEXT("SANDPIPER TICKETS"), TEXT("LUMINA LAMPS"), TEXT("INDIGO PRINTS"),
+    TEXT("OPEN"), TEXT("VACANCY"), TEXT("ROOMS"), TEXT("BY THE WEEK"), TEXT("NO"), TEXT("PARKING"), TEXT("MENU"), TEXT("DANGER"), TEXT("1407"), TEXT("218"), TEXT("1532"), TEXT("960"), TEXT("LOST CAT"),
+    TEXT("CAFE"), TEXT("SALE"), TEXT("WALK IN")};
 static_assert(UE_ARRAY_COUNT(AllWords) >= Names);
 
 // A point of a surface: its colour, how far it stands out in cm, how smooth and how much of a metal it is, how much of the sky gets there, and whether there is anything at all.
@@ -94,10 +98,11 @@ FDot Blocks(uint32 Hex, float X, float Y, float Across, float Down, float Joint,
     return Is;
 }
 
+// Chips no larger than a finger nail in the colours of sand and pebbles; now and then one is of brick.
 FDot Terrazzo(uint32 Hex, TConstArrayView<uint32> Chips, float X, float Y, uint32 Seed)
 {
     FDot Is;
-    constexpr int32 Of = 26;
+    constexpr int32 Of = 74;
     const int32 Ix = FMath::FloorToInt32(X * Of), Iy = FMath::FloorToInt32(Y * Of);
     float First = 9.f, Second = 9.f;
     int32 Who = 0;
@@ -107,9 +112,11 @@ FDot Terrazzo(uint32 Hex, TConstArrayView<uint32> Chips, float X, float Y, uint3
         const float Dx = Px + Chance(Rx, Ry, Seed) - X * Of, Dy = Py + Chance(Rx, Ry, Seed + 1u) - Y * Of, D = FMath::Sqrt(Dx * Dx + Dy * Dy);
         if (D < First) { Second = First; First = D; Who = Ry * Of + Rx; } else Second = FMath::Min(Second, D);
     }
-    const bool bChip = Second - First > .22f && Chance(Who, 7, Seed) > .22f;
-    Is.Ink = Times(PalmRgb(bChip ? Chips[int32(Chance(Who, 3, Seed) * 255.f) % Chips.Num()] : Hex), .92f + .1f * Spots(X, Y, 70, 70, Seed));
-    Is.Up = bChip ? .012f : 0.f;
+    const bool bChip = Second - First > .16f && Chance(Who, 7, Seed) > .3f;
+    const float Luck = Chance(Who, 3, Seed);
+    const FLinearColor Ground = PalmRgb(Hex);
+    Is.Ink = Times(bChip ? FMath::Lerp(Ground, PalmRgb(Luck < .07f ? Chips[0] : Chips[1 + int32(Luck * 255.f) % (Chips.Num() - 1)]), .62f) : Ground, .90f + .07f * Spots(X, Y, 9, 9, Seed) + .06f * Clouds(X, Y, 2, Seed + 5u));
+    Is.Up = bChip ? .006f : 0.f;
     Is.Gloss = .74f + (bChip ? .08f : 0.f);
     return Is;
 }
@@ -210,7 +217,7 @@ FDot Pierced(float X, float Y, uint32 Seed)
 FDot Dot(EPalmSkin Skin, float X, float Y)
 {
     const uint32 Seed = uint32(Skin) * 131u + 17u;
-    static const uint32 Pale[] = {0xF2EEE4, 0x2F6F78, 0xD98C6A, 0x8A8478, 0xE9C9A0}, Deep[] = {0xE8E2D4, 0xC7503C, 0x1E8A8C, 0xD8A84A, 0x55504A};
+    static const uint32 Pale[] = {0xA8705A, 0xE9E3D4, 0xA79F90, 0xD9CCB2, 0x8C867A}, Deep[] = {0x9A6552, 0xA39C8C, 0x5E5B56, 0x857D70, 0x4A4A4C};
     switch (Skin)
     {
     case EPalmSkin::Cream: return Plaster(0xEBDDBF, X, Y, Seed);
@@ -230,7 +237,7 @@ FDot Dot(EPalmSkin Skin, float X, float Y)
     case EPalmSkin::ShellStone: return Blocks(0xD9C9A4, X, Y, 2.f, 4.f, .55f, true, Seed);
     case EPalmSkin::RoseStone: return Blocks(0xD3A58C, X, Y, 2.f, 4.f, .55f, true, Seed);
     case EPalmSkin::Chips: return Terrazzo(0xCFC6B4, Pale, X, Y, Seed);
-    case EPalmSkin::DarkChips: return Terrazzo(0x3A3B40, Deep, X, Y, Seed);
+    case EPalmSkin::DarkChips: return Terrazzo(0x57575A, Deep, X, Y, Seed);
     case EPalmSkin::Walnut: return Planks(0x6B4226, false, X, Y, Seed);
     case EPalmSkin::Teak: return Planks(0xA9713C, false, X, Y, Seed);
     case EPalmSkin::BluePlank: return Planks(0x2F7C93, true, X, Y, Seed);
@@ -272,8 +279,8 @@ FIntRect Place(EPalmPlate Plate)
 // How far everything on the picture stands out, for the light on it.
 struct FRelief
 {
-    TArray<float> Up;
-    FPalmPicture* Shine = nullptr;
+    TArray<float>& Up;
+    FPalmPicture& Shine;
     FIntRect Cell;
 
     // A field that stands out, or lies back where High is below 0, with an edge that slopes over so many points. Places as FPalmBrush has them, from 0 to 1.
@@ -291,7 +298,7 @@ struct FRelief
     {
         for (int32 Y = FMath::FloorToInt32(Y0 * Cell.Height()); Y < FMath::Min(FMath::CeilToInt32(Y1 * Cell.Height()), Cell.Height()); ++Y)
             for (int32 X = FMath::FloorToInt32(X0 * Cell.Width()); X < FMath::Min(FMath::CeilToInt32(X1 * Cell.Width()), Cell.Width()); ++X)
-                if (X >= 0 && Y >= 0) Shine->Px[(Cell.Min.Y + Y) * Side + Cell.Min.X + X] = FColor(uint8(Metal * 255.f), 255, 0, uint8(Gloss * 255.f));
+                if (X >= 0 && Y >= 0) Shine.Px[(Cell.Min.Y + Y) * Side + Cell.Min.X + X] = FColor(uint8(Metal * 255.f), 255, 0, uint8(Gloss * 255.f));
     }
 };
 
@@ -464,33 +471,88 @@ void Plant(FPalmBrush& B, EPalmPlate Plate)
         }
 }
 
+constexpr int32 BoardRows = Names / 2, BoardRow = 128;
+static_assert(BoardRows * BoardRow + 256 == BoardHigh);
+FIntRect BoardCell(int32 Name) { const FIntPoint At(Name / BoardRows * (BoardWide / 2), Name % BoardRows * BoardRow); return FIntRect(At.X, At.Y, At.X + BoardWide / 2, At.Y + BoardRow); }
+FIntRect SquareCell(int32 Which) { return FIntRect(512 + Which * 256, BoardHigh - 256, 768 + Which * 256, BoardHigh); }
+
+// What stands at both ends of a name.
+void Mark(FPalmBrush& B, int32 Kind, float X, const FLinearColor& Ink)
+{
+    switch (Kind)
+    {
+    case 0: B.Disc(X, .5f, .07f, .07f, Ink); break;
+    case 1:
+    {
+        TArray<FVector2f> Star;
+        for (int32 K = 0; K < 10; ++K) { const float A = UE_PI * K / 5.f - UE_HALF_PI, R = K & 1 ? .42f : 1.f; Star.Add(FVector2f(FMath::Cos(A) * R, FMath::Sin(A) * R)); }
+        B.Shape(Star, X, .52f, .15f, Ink, false);
+        break;
+    }
+    case 2:
+        // The sun over two waves.
+        B.Disc(X, .44f, .10f, .10f, Ink);
+        for (int32 K = 0; K < 2; ++K) B.Path({{-1.f, 0.f}, {-.5f, -.35f}, {0.f, 0.f}, {.5f, .35f}, {1.f, 0.f}}, X, .64f + K * .1f, .13f, .035f, Ink);
+        break;
+    default: PalmShopArt::Palm(B, X, .80f, .46f, Ink, X < .5f ? .4f : -.4f); break;
+    }
+}
+
 void Boards(FPalmPicture& Into, const FPalmLetters& L)
 {
     Into.Start(BoardWide, BoardHigh, FColor(0, 0, 0, 255));
-    struct FRow { uint32 Ground, Ink, Edge; };
-    const FRow Rows[Names] = {{0x101828, 0xFF6FA0, 0x35D0E8}, {0x0F3B3E, 0xF6E3B0, 0xF6E3B0}, {0xB8432C, 0xFFF0CC, 0xF2B23A}, {0x1D3566, 0xF4F1EA, 0x9CC8DA}, {0xF2EAD2, 0x17707A, 0xE0604A}, {0x2A1420, 0xFF9AB4, 0xC99A3E},
-        {0x141028, 0xB48CFF, 0x35D0E8}, {0xEFE6CE, 0x2B5A3C, 0x2B5A3C}, {0xE9F2F2, 0x1F6FB0, 0x1F6FB0}, {0xE2A62A, 0x2A1E14, 0x2A1E14}, {0x0E5A66, 0xE8FBF6, 0x7FE3D2}, {0x6E2438, 0xFFE7C0, 0xE7B65A}, {0x1A1B20, 0xF7C54A, 0xF7C54A}, {0x3C2A4E, 0xF7D7E6, 0xE58CB8}};
+    struct FRow { uint32 Ground, Ink, Edge; int32 Mark; };
+    static const FRow Rows[Names] = {{0x101828, 0xFF6FA0, 0x35D0E8, 1}, {0x0F3B3E, 0xF6E3B0, 0xF6E3B0, 0}, {0xB8432C, 0xFFF0CC, 0xF2B23A, 2}, {0x1D3566, 0xF4F1EA, 0x9CC8DA, 2}, {0xF2EAD2, 0x17707A, 0xE0604A, 3}, {0x2A1420, 0xFF9AB4, 0xC99A3E, 0},
+        {0x141028, 0xB48CFF, 0x35D0E8, 1}, {0xEFE6CE, 0x2B5A3C, 0x2B5A3C, 3}, {0xE9F2F2, 0x1F6FB0, 0x1F6FB0, 0}, {0xC8641E, 0xFFF3D6, 0x3A1A0A, 0}, {0x0E5A66, 0xE8FBF6, 0x7FE3D2, 2}, {0x6E2438, 0xFFE7C0, 0xE7B65A, 1}, {0x1A1B20, 0xF7C54A, 0xF7C54A, 2}, {0x3C2A4E, 0xF7D7E6, 0xE58CB8, 0},
+        {0x23412D, 0xF3E7C4, 0xC9A85A, 0}, {0xDDF0F0, 0x1C5F8C, 0xE0604A, 3}, {0xE9902A, 0x3A1608, 0xFFF0CC, 2}, {0x8E1F2E, 0xFFE2C8, 0xF2B23A, 1}, {0x160E1E, 0xFF5FA2, 0x9A6CFF, 1}, {0xF4E3E6, 0xB0386A, 0x4A8E84, 0}, {0x12304A, 0xF6E7B4, 0xE0604A, 2},
+        {0x20262C, 0xE8D9AE, 0xB99A54, 0}, {0x0E2A3C, 0x7FE8F2, 0xFF7E9E, 3}, {0x5C7A4C, 0xFBF4DC, 0xF2C8CE, 0}, {0x0F4C62, 0xFFD98A, 0xF4F1EA, 2}, {0xF1E6C8, 0xB23A2A, 0x1D3566, 1}, {0x241808, 0xFFC860, 0xFF9A3A, 1}, {0x232A5C, 0xE4ECFF, 0x7FA4F2, 0}};
     for (int32 I = 0; I < Names; ++I)
     {
-        FPalmBrush B(Into, FIntRect(0, I * 128, BoardWide, I * 128 + 128));
+        FPalmBrush B(Into, BoardCell(I));
         const FRow& Row = Rows[I];
-        B.Fill(PalmRgb(Row.Ground), Times(PalmRgb(Row.Ground), .8f));
+        B.Fill(PalmRgb(Row.Ground), Times(PalmRgb(Row.Ground), .74f));
         B.Frame(.008f, .06f, .992f, .94f, .035f, PalmRgb(Row.Edge), .12f);
-        B.Word(L, AllWords[I], .06f + .004f, .2f + .04f, .94f + .004f, .82f + .04f, PalmRgb(0x000000, .45f));
-        B.Word(L, AllWords[I], .06f, .2f, .94f, .82f, PalmRgb(Row.Ink));
-        for (const float X : {.032f, .968f}) B.Disc(X, .5f, .07f, .07f, PalmRgb(Row.Edge));
+        const float From = Row.Mark == 3 ? .106f : .085f;
+        B.Word(L, AllWords[I], From + .004f, .2f + .04f, 1.004f - From, .82f + .04f, PalmRgb(0x000000, .45f));
+        B.Word(L, AllWords[I], From, .2f, 1.f - From, .82f, PalmRgb(Row.Ink));
+        for (const float X : {.046f, .954f}) Mark(B, Row.Mark, X, PalmRgb(Row.Edge));
+        // Some summers of salt and sun.
+        B.Grain(.10f, .5f, uint32(I) + 40u);
     }
     const uint32 Lamps[Glows] = {0xFFD9A0, 0xE4F2FF, 0xFF5FA2, 0x45D8F0, 0xFFA63A, 0x8CF070, 0xFF4A3A, 0xBFD0FF};
-    for (int32 K = 0; K < Glows; ++K) { FPalmBrush B(Into, FIntRect(K * 64, Names * 128, K * 64 + 64, BoardHigh)); B.Fill(PalmRgb(Lamps[K]), PalmRgb(Lamps[K])); }
+    for (int32 K = 0; K < Glows; ++K) { FPalmBrush B(Into, FIntRect(K * 64, BoardHigh - 256, K * 64 + 64, BoardHigh)); B.Fill(PalmRgb(Lamps[K]), PalmRgb(Lamps[K])); }
+    for (int32 K = 0; K < Squares; ++K)
     {
-        FPalmBrush B(Into, FIntRect(512, Names * 128, 768, BoardHigh));
-        B.Fill(PalmRgb(0x101420), PalmRgb(0x141A2A)); B.Frame(.05f, .05f, .95f, .95f, .025f, PalmRgb(0x35D0E8), .12f);
-        B.Word(L, TEXT("ROOMS"), .14f, .16f, .86f, .44f, PalmRgb(0xFFC24A)); B.Word(L, TEXT("VACANCY"), .12f, .54f, .88f, .74f, PalmRgb(0xFF5F8E)); B.Line(.16f, .85f, .84f, .85f, .02f, PalmRgb(0x35D0E8));
-    }
-    {
-        FPalmBrush B(Into, FIntRect(768, Names * 128, 1024, BoardHigh));
-        B.Fill(PalmRgb(0x0E0F16), PalmRgb(0x16121E)); B.Frame(.07f, .26f, .93f, .74f, .035f, PalmRgb(0x35D0E8), .2f); B.Word(L, TEXT("OPEN"), .17f, .36f, .83f, .64f, PalmRgb(0xFF5A48));
-        PalmShopArt::Palm(B, .3f, .96f, .2f, PalmRgb(0x8CF070), .5f); B.Disc(.7f, .15f, .07f, .07f, PalmRgb(0xFFC24A));
+        FPalmBrush B(Into, SquareCell(K));
+        B.Fill(PalmRgb(0x0E0F16), PalmRgb(0x16121E));
+        switch (K)
+        {
+        case 0:
+            B.Frame(.05f, .05f, .95f, .95f, .025f, PalmRgb(0x35D0E8), .12f);
+            B.Word(L, TEXT("ROOMS"), .14f, .16f, .86f, .44f, PalmRgb(0xFFC24A)); B.Word(L, TEXT("VACANCY"), .12f, .54f, .88f, .74f, PalmRgb(0xFF5F8E)); B.Line(.16f, .85f, .84f, .85f, .02f, PalmRgb(0x35D0E8));
+            break;
+        case 1:
+            B.Frame(.07f, .26f, .93f, .74f, .035f, PalmRgb(0x35D0E8), .2f); B.Word(L, TEXT("OPEN"), .17f, .36f, .83f, .64f, PalmRgb(0xFF5A48));
+            PalmShopArt::Palm(B, .3f, .96f, .2f, PalmRgb(0x8CF070), .5f); B.Disc(.7f, .15f, .07f, .07f, PalmRgb(0xFFC24A));
+            break;
+        case 2:
+            // A cup with steam over it.
+            B.Word(L, TEXT("CAFE"), .14f, .66f, .86f, .92f, PalmRgb(0xFFC24A));
+            B.Tube({{-1.f, -.5f}, {-.8f, .4f}, {-.35f, .62f}, {.35f, .62f}, {.8f, .4f}, {1.f, -.5f}}, .46f, .43f, .26f, .035f, PalmRgb(0xF4F1EA), true, true); B.Tube({{.95f, -.35f}, {1.4f, -.3f}, {1.35f, .15f}, {.86f, .25f}}, .46f, .43f, .26f, .03f, PalmRgb(0xF4F1EA));
+            for (int32 N = 0; N < 3; ++N) B.Tube({{0.f, 0.f}, {.3f, -.3f}, {-.1f, -.6f}, {.2f, -.9f}}, .34f + N * .11f, .26f, .2f, .022f, PalmRgb(0x45D8F0));
+            break;
+        case 3:
+            B.Fill(PalmRgb(0xC2281E), PalmRgb(0x9E1C16)); B.Word(L, TEXT("SALE"), .1f, .26f, .9f, .74f, PalmRgb(0xFFF3D6)); for (const float Y : {.13f, .87f}) B.Line(.12f, Y, .88f, Y, .03f, PalmRgb(0xF2B23A));
+            break;
+        case 4:
+            B.Ring(.5f, .5f, .43f, .03f, PalmRgb(0xFF5FA2)); B.Word(L, TEXT("WALK IN"), .16f, .28f, .84f, .48f, PalmRgb(0xFFF3D6)); B.Word(L, TEXT("OPEN"), .22f, .53f, .78f, .74f, PalmRgb(0x45D8F0));
+            break;
+        default:
+            // The sun goes down behind three waves.
+            B.Word(L, TEXT("OPEN"), .14f, .66f, .86f, .92f, PalmRgb(0xFF8A3A)); B.Tube({{-1.f, 0.f}, {-.87f, -.5f}, {-.5f, -.87f}, {0.f, -1.f}, {.5f, -.87f}, {.87f, -.5f}, {1.f, 0.f}}, .5f, .44f, .26f, .035f, PalmRgb(0xFFC24A));
+            for (int32 N = 0; N < 2; ++N) B.Tube({{-1.2f, 0.f}, {-.8f, -.16f}, {-.4f, 0.f}, {0.f, .16f}, {.4f, 0.f}, {.8f, -.16f}, {1.2f, 0.f}}, .5f, .48f + N * .08f, .3f, .026f, PalmRgb(0x45D8F0));
+            break;
+        }
     }
 }
 }
@@ -503,37 +565,60 @@ FIntRect Cell(EPalmSkin Skin)
 
 FIntRect Cell(EPalmPlate Plate) { return Place(Plate); }
 
-FVector2f Glow(EGlow Which) { return FVector2f((int32(Which) * 64 + 32.f) / BoardWide, (Names * 128 + 128.f) / BoardHigh); }
+FVector2f Glow(EGlow Which) { return FVector2f((int32(Which) * 64 + 32.f) / BoardWide, (BoardHigh - 128.f) / BoardHigh); }
+
+namespace
+{
+void Corners(const FIntRect& Is, FVector2f& A, FVector2f& B)
+{
+    A = FVector2f((Is.Min.X + 1.5f) / BoardWide, (Is.Min.Y + 1.5f) / BoardHigh);
+    B = FVector2f((Is.Max.X - 1.5f) / BoardWide, (Is.Max.Y - 1.5f) / BoardHigh);
+}
+}
+
+void Board(int32 Name, FVector2f& A, FVector2f& B) { Corners(BoardCell(Round(Name, Names)), A, B); }
+void Square(int32 Which, FVector2f& A, FVector2f& B) { Corners(SquareCell(Round(Which, Squares)), A, B); }
+
+int32 RoomOf(int32 Name)
+{
+    static const int32 Its[Names] = {1, 1, 6, 0, 8, 7, 9, 8, 8, 11, 7, 6, 10, 7, 11, 8, 6, 7, 6, 9, 11, 8, 1, 0, 6, 8, 10, 10};
+    return Its[Round(Name, Names)];
+}
 
 TConstArrayView<const TCHAR*> Words() { return AllWords; }
 
 void Paint(FSheets& Into, const FPalmLetters& Letters)
 {
+    constexpr EParallelForFlags Quietly = EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced;
     Into.Colour.Start(Side, Side, FColor(0, 0, 0, 0));
     Into.Shine.Start(Side, Side, FColor(0, 255, 0, 90));
-    FRelief Relief;
-    Relief.Up.SetNumZeroed(Side * Side);
-    Relief.Shine = &Into.Shine;
+    Into.Bumps.Start(Side, Side, FColor(128, 128, 255, 255));
+    TArray<float> Up;
+    Up.SetNumZeroed(Side * Side);
     PalmShopArt::Inks(Into.Colour);
-    for (int32 K = 0; K < int32(EPalmSkin::Skins); ++K)
+    // Each has a place of its own on the picture, so that they need not wait for one another. The last one is what is written on.
+    constexpr int32 Skins = int32(EPalmSkin::Skins), Plates = int32(EPalmPlate::Plates);
+    ParallelFor(Skins + Plates + 1, [&Into, &Letters, &Up](int32 Job)
     {
-        const FIntRect Is = Cell(EPalmSkin(K));
-        for (int32 Y = -Rim; Y < Unit - Rim; ++Y)
-            for (int32 X = -Rim; X < Unit - Rim; ++X)
-            {
-                const FDot D = Dot(EPalmSkin(K), (X + .5f) / Is.Width(), (Y + .5f) / Is.Height());
-                const int32 At = (Is.Min.Y + Y) * Side + Is.Min.X + X;
-                Into.Colour.Px[At] = FLinearColor(D.Ink.R, D.Ink.G, D.Ink.B, D.Open).GetClamped().QuantizeRound();
-                Into.Shine.Px[At] = FLinearColor(D.Metal, D.Sky, 0.f, D.Gloss).GetClamped().QuantizeRound();
-                Relief.Up[At] = D.Up;
-            }
-    }
-    for (int32 K = 0; K < int32(EPalmPlate::Plates); ++K)
-    {
-        const EPalmPlate Plate = EPalmPlate(K);
+        if (Job == Skins + Plates) { Boards(Into.Boards, Letters); return; }
+        if (Job < Skins)
+        {
+            const FIntRect Is = Cell(EPalmSkin(Job));
+            for (int32 Y = -Rim; Y < Unit - Rim; ++Y)
+                for (int32 X = -Rim; X < Unit - Rim; ++X)
+                {
+                    const FDot D = Dot(EPalmSkin(Job), (X + .5f) / Is.Width(), (Y + .5f) / Is.Height());
+                    const int32 At = (Is.Min.Y + Y) * Side + Is.Min.X + X;
+                    Into.Colour.Px[At] = FLinearColor(D.Ink.R, D.Ink.G, D.Ink.B, D.Open).GetClamped().QuantizeRound();
+                    Into.Shine.Px[At] = FLinearColor(D.Metal, D.Sky, 0.f, D.Gloss).GetClamped().QuantizeRound();
+                    Up[At] = D.Up;
+                }
+            return;
+        }
+        const EPalmPlate Plate = EPalmPlate(Job - Skins);
         FPalmBrush B(Into.Colour, Place(Plate));
-        Relief.Cell = Place(Plate);
-        if (K < 6) Door(B, Relief, K);
+        FRelief Relief{Up, Into.Shine, Place(Plate)};
+        if (Job - Skins < 6) Door(B, Relief, Job - Skins);
         else if (Plate == EPalmPlate::Leaves || Plate == EPalmPlate::Fronds || Plate == EPalmPlate::Bloom) Plant(B, Plate);
         else if (Plate == EPalmPlate::Number)
         {
@@ -543,7 +628,7 @@ void Paint(FSheets& Into, const FPalmLetters& Letters)
             Relief.Polish(0.f, 0.f, 1.f, 1.f, .8f);
         }
         else Small(B, Relief, Letters, Plate);
-    }
+    }, Quietly);
     // Metal among the plain colours shines as metal does.
     const FIntRect Ramps = PalmShopArt::Cell(EPalmPic::Inks);
     const int32 High = Ramps.Height() / int32(EPalmInk::Inks);
@@ -551,35 +636,24 @@ void Paint(FSheets& Into, const FPalmLetters& Letters)
         for (int32 Y = 0; Y < High; ++Y)
             for (int32 X = Ramps.Min.X; X < Ramps.Max.X; ++X) Into.Shine.Px[(Ramps.Min.Y + int32(Ink) * High + Y) * Side + X] = FColor(Ink == EPalmInk::Steel ? 120 : 220, 255, 0, 170);
 
-    Into.Bumps.Start(Side, Side, FColor(128, 128, 255, 255));
-    for (int32 Y = 0; Y < Side; ++Y)
-        for (int32 X = 0; X < Side; ++X)
-        {
-            // Not over the border of a place.
-            const int32 Cx = X / (Unit / 2), Cy = Y / (Unit / 2), At = Y * Side + X;
-            const auto Up = [&](int32 Px, int32 Py) { return Px < 0 || Py < 0 || Px >= Side || Py >= Side || (X / Unit != Px / Unit && Cx != Px / (Unit / 2)) || (Y / Unit != Py / Unit && Cy != Py / (Unit / 2)) ? Relief.Up[At] : Relief.Up[Py * Side + Px]; };
-            constexpr float Dot = 100.f / (Unit - 2 * Rim);
-            const float Nx = -(Up(X + 1, Y) - Up(X - 1, Y)) / (2.f * Dot), Ny = -(Up(X, Y + 1) - Up(X, Y - 1)) / (2.f * Dot), Long = FMath::InvSqrt(Nx * Nx + Ny * Ny + 1.f);
-            if (Nx != 0.f || Ny != 0.f) Into.Bumps.Px[At] = FColor(uint8(128.f + 127.f * Nx * Long), uint8(128.f + 127.f * Ny * Long), uint8(128.f + 127.f * Long), 255);
-        }
-    Boards(Into.Boards, Letters);
+    constexpr int32 Band = 32;
+    ParallelFor(Side / Band, [&Into, &Up](int32 Job)
+    {
+        for (int32 Y = Job * Band; Y < (Job + 1) * Band; ++Y)
+            for (int32 X = 0; X < Side; ++X)
+            {
+                // Not over the border of a place.
+                const int32 Cx = X / (Unit / 2), Cy = Y / (Unit / 2), At = Y * Side + X;
+                const auto High = [&](int32 Px, int32 Py) { return Px < 0 || Py < 0 || Px >= Side || Py >= Side || (X / Unit != Px / Unit && Cx != Px / (Unit / 2)) || (Y / Unit != Py / Unit && Cy != Py / (Unit / 2)) ? Up[At] : Up[Py * Side + Px]; };
+                constexpr float Dot = 100.f / (Unit - 2 * Rim);
+                const float Nx = -(High(X + 1, Y) - High(X - 1, Y)) / (2.f * Dot), Ny = -(High(X, Y + 1) - High(X, Y - 1)) / (2.f * Dot), Long = FMath::InvSqrt(Nx * Nx + Ny * Ny + 1.f);
+                if (Nx != 0.f || Ny != 0.f) Into.Bumps.Px[At] = FColor(uint8(128.f + 127.f * Nx * Long), uint8(128.f + 127.f * Ny * Long), uint8(128.f + 127.f * Long), 255);
+            }
+    }, Quietly);
 }
 
 namespace
 {
-// Somebody in there, against the light: how he stands and what he wears.
-void Person(FPalmBrush& B, float X, float Foot, float Tall, uint32 Shirt, uint32 Skin, uint32 Hair, int32 Pose)
-{
-    const FLinearColor Shade = PalmRgb(0x1A1512);
-    const auto Dim = [&](uint32 Hex) { return FMath::Lerp(PalmRgb(Hex), Shade, .38f); };
-    const float S = Tall / 7.6f, Top = Foot - Tall, Side = Pose & 1 ? -1.f : 1.f;
-    B.Shape({{-.95f, 0.f}, {-.72f, -3.6f}, {.72f, -3.6f}, {.95f, 0.f}, {.35f, 0.f}, {0.f, -2.9f}, {-.35f, 0.f}}, X, Foot, S, Dim(0x2C3446), false);
-    B.Shape({{-.8f, -3.4f}, {-1.05f, -5.2f}, {-.8f, -6.1f}, {.8f, -6.1f}, {1.05f, -5.2f}, {.8f, -3.4f}}, X, Foot, S, Dim(Shirt));
-    if (Pose < 2) B.Path({{Side * .95f, -5.8f}, {Side * 1.55f, -4.7f}, {Side * 2.3f, -5.2f}}, X, Foot, S, S * .42f, Dim(Skin));
-    else B.Path({{Side * .95f, -5.8f}, {Side * 1.3f, -4.6f}, {Side * 1.0f, -3.5f}}, X, Foot, S, S * .42f, Dim(Shirt));
-    B.Disc(X, Top + S * .72f, S * .52f, S * .68f, Dim(Skin), .004f);
-    B.Shape({{-.6f, .2f}, {-.62f, -.5f}, {0.f, -.85f}, {.62f, -.5f}, {.6f, .2f}, {.4f, -.25f}, {-.4f, -.25f}}, X, Top + S * .72f, S, Dim(Hair));
-}
 void Picture(FPalmBrush& B, float X0, float Y0, float X1, float Y1, uint32 Sky, uint32 Land)
 {
     B.Box(X0, Y0, X1, Y1, PalmRgb(0x7A5A34)); B.Box(X0 + .012f, Y0 + .012f, X1 - .012f, Y1 - .012f, PalmRgb(Sky), PalmRgb(Land)); B.Disc((X0 + X1) * .5f, Y0 + (Y1 - Y0) * .55f, .03f, .03f, PalmRgb(0xFFE9B0));
@@ -624,7 +698,7 @@ void Home(int32 Kind, TArray<FPalmPicture>& Walls)
                 // The stairs go up to the right.
                 for (int32 K = 0; K < 11; ++K) { const float X = .42f + K * .053f, Y = .95f - K * .068f; B.Box(X, Y - .068f, 1.f, Y, PalmRgb(K & 1 ? 0xCDBB98 : 0xDCCBA8)); B.Box(X, Y - .07f, X + .06f, Y - .06f, PalmRgb(0x6E4A2C)); B.Line(X + .02f, Y - .07f, X + .02f, Y - .25f, .008f, PalmRgb(0x2A2622)); }
                 B.Line(.42f, .70f, .98f, -.02f, .022f, PalmRgb(0x6E3A1E)); B.Box(.06f, .3f, .34f, .95f, PalmRgb(0x4A2E1C)); B.Box(.09f, .34f, .195f, .93f, PalmRgb(0x7A4C2C)); B.Box(.205f, .34f, .31f, .93f, PalmRgb(0x7A4C2C)); B.Disc(.19f, .22f, .06f, .06f, PalmRgb(0xF6EFD8)); B.Ring(.19f, .22f, .06f, .012f, PalmRgb(0x2A2622));
-                Person(B, .38f, .95f, .46f, 0xC23A30, 0xA06A48, 0x1A120C, 2);
+               
             }
             else if (W == 1) for (int32 K = 0; K < 20; ++K) { const float X = .28f + (K % 5) * .085f, Y = .36f + (K / 5) * .075f; B.Box(X, Y, X + .078f, Y + .068f, PalmRgb(0xC9A85A), PalmRgb(0x94753A)); B.Box(X + .018f, Y + .014f, X + .06f, Y + .024f, PalmRgb(0x2A2016)); }
             else { Picture(B, .2f, .26f, .46f, .54f, 0x7FC4D8, 0xE9B27A); Picture(B, .58f, .26f, .84f, .54f, 0xF2A48C, 0x2F6F78); }
@@ -634,7 +708,7 @@ void Home(int32 Kind, TArray<FPalmPicture>& Walls)
             if (bFar)
             {
                 for (int32 K = 0; K < 24; ++K) { const float X = .3f + (K % 8) * .055f, Y = .2f + (K / 8) * .085f; B.Box(X, Y, X + .048f, Y + .075f, PalmRgb(0x5A3A22)); if (K % 3 != 1) B.Disc(X + .024f, Y + .045f, .012f, .018f, PalmRgb(0xE7B65A)); }
-                Person(B, .5f, .93f, .47f, 0x2B5A3C, 0xC79370, 0x3E2415, 2);
+               
                 B.Box(.16f, .64f, .86f, .68f, PalmRgb(0xE4D8C0)); B.Box(.18f, .68f, .84f, .96f, PalmRgb(0x7A4C2C), PalmRgb(0x4A2C18)); for (int32 K = 1; K < 6; ++K) B.Line(.18f + K * .11f, .69f, .18f + K * .11f, .95f, .01f, PalmRgb(0xC99A3E)); B.Disc(.26f, .62f, .03f, .025f, PalmRgb(0xC99A3E)); Lamp(B, .77f, .64f, .12f, 0x2B7352);
             }
             else { B.Box(.18f, .62f, .74f, .78f, PalmRgb(0xD9604A), PalmRgb(0xA8402E), .04f); B.Box(.14f, .74f, .78f, .9f, PalmRgb(0xC8503C), PalmRgb(0x8E3426), .03f); Picture(B, .3f, .22f, .62f, .5f, 0xF2C6A0, 0x2F7F80); PalmShopArt::Palm(B, .88f, .92f, .42f, PalmRgb(0x2B5A34), W == 1 ? .5f : -.5f); }
@@ -645,7 +719,7 @@ void Home(int32 Kind, TArray<FPalmPicture>& Walls)
             {
                 Picture(B, .34f, .2f, .64f, .42f, Kind == 2 ? 0xF2B48C : 0x4A6A9A, Kind == 2 ? 0x2F6F78 : 0x22304A);
                 B.Box(.22f, .56f, .76f, .74f, PalmRgb(Kind == 2 ? 0x2F7F80 : 0x3A4A72), PalmRgb(Kind == 2 ? 0x1F5A5E : 0x26324E), .05f); B.Box(.18f, .7f, .8f, .9f, PalmRgb(Kind == 2 ? 0x2A7274 : 0x324166), PalmRgb(Kind == 2 ? 0x174648 : 0x1E2840), .04f);
-                Person(B, .4f, 1.02f, .5f, Kind == 2 ? 0xF0CF7C : 0x9CC8DA, 0xB8805A, 0x2A1A10, 1);
+               
                 if (Kind == 2) Lamp(B, .88f, .92f, .5f, 0xF6D79A); else B.Disc(.5f, .7f, .5f, .4f, PalmRgb(0x7FB4FF, .22f), .5f);
             }
             else if (W == 1)
@@ -662,7 +736,7 @@ void Home(int32 Kind, TArray<FPalmPicture>& Walls)
             {
                 for (int32 K = 0; K < 5; ++K) { B.Box(.06f + K * .15f, .14f, .2f + K * .15f, .4f, PalmRgb(0x7FC4B8), PalmRgb(0x66AA9E), .01f); B.Disc(.18f + K * .15f, .36f, .01f, .01f, PalmRgb(0xF4F1EA)); }
                 B.Box(.06f, .6f, .8f, .64f, PalmRgb(0xF4F1EA)); B.Box(.06f, .64f, .8f, .94f, PalmRgb(0x7FC4B8), PalmRgb(0x5A9A8E)); for (int32 K = 1; K < 5; ++K) B.Line(.06f + K * .148f, .65f, .06f + K * .148f, .93f, .008f, PalmRgb(0x2F5A54)); B.Box(.84f, .28f, .99f, .95f, PalmRgb(0xF2EFE6), PalmRgb(0xD2CEC2), .02f); B.Line(.87f, .4f, .87f, .54f, .012f, PalmRgb(0x8A9296));
-                Person(B, .52f, .97f, .52f, 0xE0408C, 0xC79370, 0x4A2A14, 0);
+               
             }
             else for (int32 K = 0; K < 4; ++K) { const float X = .16f + K * .17f; B.Box(X, .3f, X + .15f, .52f, PalmRgb(0x7FC4B8), PalmRgb(0x66AA9E), .01f); if (K % 2) B.Disc(X + .07f, .64f, .05f, .06f, PalmRgb(0xD9A13A)); }
         }
@@ -712,10 +786,10 @@ void Trade(int32 Kind, TArray<FPalmPicture>& Walls)
             if (bFar)
             {
                 B.Box(.1f, .16f, .9f, .5f, PalmRgb(0x4A2414)); for (int32 K = 0; K < 3; ++K) for (int32 N = 0; N < 17; ++N) { const float X = .125f + N * .045f, Y = .26f + K * .105f; B.Box(X, Y - .06f - .02f * Chance(N, K, 3u), X + .024f, Y, PalmRgb(T.Goods[(N * 5 + K) % 4])); B.Box(.11f, Y, .89f, Y + .008f, PalmRgb(0xE7B65A)); }
-                Person(B, .3f, .96f, .5f, 0xF4F1EA, 0xA06A48, 0x1A120C, 1); Person(B, .68f, .98f, .5f, 0x1D3566, 0xD0A07A, 0x6A3A1C, 2);
+               
                 B.Box(.06f, .66f, .94f, .7f, PalmRgb(0xE7B65A)); B.Box(.08f, .7f, .92f, .96f, PalmRgb(0x7A3A22), PalmRgb(0x4A2010));
             }
-            else for (int32 K = 0; K < 3; ++K) { const float X = .18f + K * .3f; B.Box(X - .1f, .5f, X + .1f, .84f, PalmRgb(0xB23A2A), PalmRgb(0x7A2418), .04f); B.Box(X - .07f, .72f, X + .07f, .745f, PalmRgb(0xF4EAD2)); Picture(B, X - .07f, .2f, X + .07f, .38f, 0x7FC4D8, 0xE9B27A); Person(B, X, 1.02f, .46f, T.Goods[K % 4], 0xB8805A, 0x2A1A10, K); }
+            else for (int32 K = 0; K < 3; ++K) { const float X = .18f + K * .3f; B.Box(X - .1f, .5f, X + .1f, .84f, PalmRgb(0xB23A2A), PalmRgb(0x7A2418), .04f); B.Box(X - .07f, .72f, X + .07f, .745f, PalmRgb(0xF4EAD2)); Picture(B, X - .07f, .2f, X + .07f, .38f, 0x7FC4D8, 0xE9B27A); }
         }
         else if (Kind == 1)
         {
@@ -725,32 +799,31 @@ void Trade(int32 Kind, TArray<FPalmPicture>& Walls)
                 B.Line(.08f, Y, .92f, Y, .014f, PalmRgb(0xC99A3E));
                 for (int32 N = 0; N < 13; ++N) { const float X = .1f + N * .063f; if (bFar && N > 3 && N < 9) continue; B.Shape({{-.32f, 0.f}, {.32f, 0.f}, {.5f, 1.f}, {-.5f, 1.f}}, X, Y + .02f, .09f + .17f * (R ? .9f : 1.f) * .7f, Times(PalmRgb(T.Goods[(N * 3 + R) % 4]), .82f + .2f * Chance(N, R, 9u)), false); }
             }
-            if (bFar) { B.Box(.36f, .16f, .64f, .82f, PalmRgb(0xC99A3E), .14f); B.Box(.375f, .18f, .625f, .805f, PalmRgb(0xDCEBEE), PalmRgb(0x9ABAC2), .13f); Person(B, .3f, .98f, .54f, 0x45B8C8, 0xD0A07A, 0x7A3A1A, 0); }
+            if (bFar) { B.Box(.36f, .16f, .64f, .82f, PalmRgb(0xC99A3E), .14f); B.Box(.375f, .18f, .625f, .805f, PalmRgb(0xDCEBEE), PalmRgb(0x9ABAC2), .13f); }
         }
         else if (Kind == 2)
         {
             if (bFar)
             {
                 B.Box(.14f, .16f, .72f, .52f, PalmRgb(0x7FC4D8)); B.Shape({{-1.f, -.3f}, {-.5f, -.7f}, {-.1f, -.2f}, {-.3f, .5f}, {-.8f, .3f}}, .36f, .34f, .15f, PalmRgb(0xE9D7A0)); B.Shape({{-.6f, -.6f}, {.5f, -.7f}, {.9f, 0.f}, {.2f, .7f}, {-.4f, .2f}}, .56f, .34f, .15f, PalmRgb(0xC8D79A)); B.Path({{-1.2f, .3f}, {-.2f, -.7f}, {1.2f, .1f}}, .46f, .34f, .14f, .008f, PalmRgb(0xC23A30)); B.Frame(.14f, .16f, .72f, .52f, .02f, PalmRgb(0x5A3A22));
-                Person(B, .34f, 1.f, .48f, 0xF4F1EA, 0xD0A07A, 0x2A1A10, 1); B.Box(.12f, .68f, .6f, .72f, PalmRgb(0xD8B27A)); B.Box(.14f, .72f, .58f, .95f, PalmRgb(0x8A5A32), PalmRgb(0x5E3A1E)); B.Box(.42f, .58f, .54f, .68f, PalmRgb(0xDAD6C6), .01f); B.Box(.435f, .595f, .525f, .66f, PalmRgb(0x2F6F58)); PalmShopArt::Palm(B, .88f, .94f, .5f, PalmRgb(0x2B5A34), -.4f);
+                B.Box(.12f, .68f, .6f, .72f, PalmRgb(0xD8B27A)); B.Box(.14f, .72f, .58f, .95f, PalmRgb(0x8A5A32), PalmRgb(0x5E3A1E)); B.Box(.42f, .58f, .54f, .68f, PalmRgb(0xDAD6C6), .01f); B.Box(.435f, .595f, .525f, .66f, PalmRgb(0x2F6F58)); PalmShopArt::Palm(B, .88f, .94f, .5f, PalmRgb(0x2B5A34), -.4f);
             }
             else for (int32 K = 0; K < 3; ++K) { Picture(B, .1f + K * .29f, .2f, .32f + K * .29f, .52f, T.Goods[K], T.Goods[(K + 2) % 4]); B.Box(.12f + K * .29f, .7f, .3f + K * .29f, .92f, PalmRgb(0x8A949A), PalmRgb(0x66707A), .01f); }
         }
         else if (Kind == 3)
         {
             B.Box(.04f, .14f, .96f, .86f, PalmRgb(0xA49AD6), PalmRgb(0x5A4C92)); for (int32 K = 1; K < 4; ++K) B.Line(.04f + K * .23f, .14f, .04f + K * .23f, .86f, .008f, PalmRgb(0x2E2250)); B.Line(.04f, .62f, .96f, .62f, .016f, PalmRgb(0xE0B070));
-            if (bFar) { Person(B, .26f, .95f, .52f, 0xFF6FA0, 0xD0A07A, 0x2A1A10, 0); Person(B, .52f, .97f, .54f, 0x45D8F0, 0xA06A48, 0x1A120C, 1); Person(B, .78f, .95f, .52f, 0xF7C54A, 0xC79370, 0x6A3A1C, 0); }
         }
         else if (Kind == 4)
         {
-            if (bFar) { Picture(B, .1f, .2f, .42f, .56f, T.Goods[0], T.Goods[2]); Picture(B, .54f, .16f, .9f, .6f, T.Goods[1], T.Goods[0]); Person(B, .48f, .98f, .52f, 0x1A1B20, 0xD0A07A, 0xE0C890, 2); }
+            if (bFar) { Picture(B, .1f, .2f, .42f, .56f, T.Goods[0], T.Goods[2]); Picture(B, .54f, .16f, .9f, .6f, T.Goods[1], T.Goods[0]); }
             else for (int32 K = 0; K < 2; ++K) { Picture(B, .12f + K * .42f, .2f + .04f * K, .42f + K * .42f, .58f, T.Goods[(K + W) % 4], T.Goods[(K * 2 + 3) % 4]); B.Disc(.27f + K * .42f, .14f, .09f, .05f, PalmRgb(0xFFF4DC, .5f), .06f); }
             B.Box(.44f, .8f, .56f, .95f, PalmRgb(0xF8F6EE), PalmRgb(0xD8D2C4)); B.Disc(.5f, .74f, .05f, .07f, PalmRgb(0x2F6F78));
         }
         else
         {
             for (int32 R = 0; R < 5; ++R) { const float Y = .22f + R * .15f; B.Box(.05f, Y - .125f, .95f, Y, PalmRgb(0x2A2016, .55f)); for (int32 N = 0; N < 20; ++N) { const float X = .06f + N * .044f, High = .05f + .06f * Chance(N, R + W * 7, 2u); B.Box(X, Y - High, X + .036f, Y, Times(PalmRgb(T.Goods[(N * 7 + R * 3 + W) % 4]), .7f + .4f * Chance(R, N, 4u))); } B.Box(.05f, Y, .95f, Y + .014f, PalmRgb(0xB8925A)); }
-            if (bFar) { Person(B, .46f, .98f, .52f, 0xE2A62A, 0xA06A48, 0x3A3430, 2); B.Box(.2f, .7f, .78f, .73f, PalmRgb(0xD8B27A)); B.Box(.22f, .73f, .76f, .96f, PalmRgb(0x6A4A2A), PalmRgb(0x43290F)); }
+            if (bFar) { B.Box(.2f, .7f, .78f, .73f, PalmRgb(0xD8B27A)); B.Box(.22f, .73f, .76f, .96f, PalmRgb(0x6A4A2A), PalmRgb(0x43290F)); }
         }
         B.Shade(1.07f, .76f);
         B.Corners(.48f);
@@ -764,6 +837,18 @@ void Room(int32 Kind, TArray<FPalmPicture>& Walls)
     Walls.SetNum(5);
     for (FPalmPicture& Each : Walls) Each.Start(RoomWide, RoomWide, FColor(0, 0, 0, 255));
     if (Kind < 6) Home(Kind, Walls); else Trade(Kind - 6, Walls);
+    // What was painted is plain colour. The lamp hangs from the ceiling: it is dark below and in the corners, and nothing in there is as bright as what lies in the street.
+    for (int32 W = 0; W < Walls.Num(); ++W)
+        for (int32 Y = 0; Y < RoomWide; ++Y)
+            for (int32 X = 0; X < RoomWide; ++X)
+            {
+                const float U = (X + .5f) / RoomWide, V = (Y + .5f) / RoomWide, In = W == 0 ? 1.f : W < 3 ? U : V, Across = W == 0 || W > 2 ? 2.f * U - 1.f : 0.f;
+                const float Falls = W == 3 ? 1.f : W == 4 ? .62f : FMath::Lerp(1.02f, .50f, FMath::Pow(V, 1.3f)), Away = 1.f - .34f * FMath::Square(W == 0 ? Across : 2.f * In - 1.f) - (W > 2 ? .22f * Across * Across : 0.f);
+                FColor& C = Walls[W].Px[Y * RoomWide + X];
+                const float Grey = .30f * C.R + .59f * C.G + .11f * C.B, Light = Falls * Away * .94f;
+                const auto Part = [Grey, Light](uint8 Is, float Warm) { return uint8(FMath::Clamp(FMath::Lerp(Grey, float(Is), .68f) * Light * Warm, 0.f, 255.f)); };
+                C = FColor(Part(C.R, 1.04f), Part(C.G, 1.f), Part(C.B, .92f), 255);
+            }
 }
 
 void Cube(const TArray<FPalmPicture>& Walls, TArray<FPalmPicture>& Faces)

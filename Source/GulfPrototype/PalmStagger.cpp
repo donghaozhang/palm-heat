@@ -392,7 +392,7 @@ bool UPalmStaggerWorld::Down(ACharacter& Who, FOne& One, const FVector& Way, flo
     One.T = One.Fades = One.Deep = 0.f; One.Joins = .16f + .0022f * float(FMath::Abs(Beside));      // the further he has to turn
     One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
     One.DownAt = GetWorld()->GetTimeSeconds();
-    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.95f : FMath::FRandRange(.92f, 1.1f));
+    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.95f : FMath::FRandRange(.92f, 1.1f), Kind == EPalmHurt::Punch || Kind == EPalmHurt::Shot);
     One.Reel.Rest();
     One.Reel.Shaky = .5f;
     One.Carry = FVector::ZeroVector;

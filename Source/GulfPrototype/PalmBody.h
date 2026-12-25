@@ -43,6 +43,7 @@ private:
 
     // What goes on from frame to frame.
     float Whole = 0.f;                              // how much of it all there is
+    float Posed = 0.f, Hangs = 0.f;                 // how far a pose has his arms, and how far they hang our way. Both come and go slowly, or his hands jump by some centimetres in one picture
     float Breath = 0.f, Clock = 0.f;                // the first runs from 0 to 1 with every breath
     float Stand = 0.f, StandBy = 0.f, Go = 0.f, GoBy = 0.f;
     float Side = 0.f, SideBy = 0.f, SideTo = 0.f, SideFor = 0.f;       // which leg carries him: 1 his left one

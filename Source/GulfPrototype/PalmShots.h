@@ -160,6 +160,10 @@ private:
     TWeakObjectPtr<const AActor> Fellow;    // in a picture of two: the other one, and where his heart is. It stays with him when the first one has turned to somebody else
     FVector FellowAt = FVector::ZeroVector, FellowOff = FVector::ZeroVector;
     PalmCarRig::FCrane Crane;
+    // The others that go along with a car have a weight as well (palm.Shots.Weight): m behind and outside of where they would be, degrees behind his nose; so much nearer
+    // for want of room, 0 to 1; and round what stands in the way.
+    PalmDriveRig::FSpring Hangs, Sways, Turns, Short;
+    PalmDriveRig::FDodge Round;
 
     bool Sees(const FSubject& Him, const UWorld& World, const FCollisionQueryParams& Query, const FVector& Up, double In) const;
 };

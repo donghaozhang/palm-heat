@@ -20,6 +20,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarGroups(TEXT("palm.Life.Groups"), 1, TEXT("1 = two to four go together: half a step before or behind each other, they talk with their hands while they walk, wait for the slow one, go one behind the other where it is narrow and stop at a window. 0 = two side by side, as before."));
 
+TAutoConsoleVariable<int32> CVarShare(TEXT("palm.Life.Share"), 1, TEXT("1 = in the rain two go under one umbrella, those with their own keep a canopy's width apart, and some stand and talk under theirs. 0 = who has no umbrella goes with nobody, and nobody stops to talk, as before."));
+
 constexpr double GroupHeard = 4500.;        // from farther off nobody sees them talk
 constexpr float GroupGait = .93f;           // who talks does not hurry
 
@@ -27,6 +29,7 @@ FVector GroupRight(const FVector& Way) { return FVector(-Way.Y, Way.X, 0.); }
 }
 
 bool UPalmLife::Groups() { return CVarGroups.GetValueOnGameThread() != 0; }
+bool UPalmLife::Shares() { return CVarShare.GetValueOnGameThread() != 0; }
 
 int32 UPalmLife::MostParties() const { return PalmCity::IsNight(this) ? 6 : 5; }
 
@@ -40,14 +43,14 @@ bool UPalmLife::Gather(const FVector& At, bool bForce, double Now, int32 Count)
     if (Count <= 0) Count = Dice % 100 < 36 ? 1 : Dice % 100 < 76 ? 2 : 3;
     APalmPed& First = *Leads->Ped;
     const FVector L = First.GetActorLocation(), Way = (First.Goal - L).GetSafeNormal2D(), Right = GroupRight(Way);
-    const double Hand = FVector::DotProduct(Beside - L, Right) > 0. ? 1. : -1.;
+    const double Hand = (bRains && Shares()) || FVector::DotProduct(Beside - L, Right) > 0. ? 1. : -1.;       // the umbrella is in his right hand
     const bool bAbreast = Count == 2 && (Dice >> 8) % 2 == 0;
     int32 Alone = 0, Looked = 0, Came = 0;
     for (const FMan& Each : Men) Alone += !Each.bGuest && IsIdle(Each, Now);
     for (int32 N = 0; N < Men.Num() && Came < Count && Looked < (bForce ? 30 : 9); ++N)
     {
         FMan& Man = Men[(Turn + N * 3 + 1) % Men.Num()];
-        if (&Man == Leads || Man.bJogs || !IsIdle(Man, Now) || (!Man.bGuest && Alone <= 5 && !bForce) || (bRains && !HasUmbrella(Man))) continue;
+        if (&Man == Leads || Man.bJogs || !IsIdle(Man, Now) || (!Man.bGuest && Alone <= 5 && !bForce) || (bRains && !HasUmbrella(Man) && (Came > 0 || !Shares()))) continue;
         ++Looked;
         if (!bForce && !Hidden(Man.Ped->GetActorLocation())) continue;
         // Beside him, then behind the two, then beside that one; or one on each side.
@@ -163,7 +166,7 @@ bool UPalmLife::Walk(FParty& Party, double Now)
         APalmPed* const With = Each.With.Get();
         if (Each.Leads.Get() != Leads || !With) continue;
         const FMan* const Man = ManOf(With);
-        const bool bLost = bOver || !Man || (bRains && !HasUmbrella(*Man)) || !With->IsAvailable() || With->IsHidden() || With->bScared || With->IsAsked() || With->bFollowing || (With->FleeLeft > 0.f && !bBusy) ||
+        const bool bLost = bOver || !Man || (bRains && !HasUmbrella(*Man) && !IsUnder(Each)) || !With->IsAvailable() || With->IsHidden() || With->bScared || With->IsAsked() || With->bFollowing || (With->FleeLeft > 0.f && !bBusy) ||
             FVector::DistSquared2D(Leads->GetActorLocation(), With->GetActorLocation()) > FMath::Square(1300.) || FMath::Abs(Leads->GetActorLocation().Z - With->GetActorLocation().Z) > 160.;
         if (bLost) Gone.Add(With); else Who.Add(With);
     }
@@ -226,7 +229,7 @@ bool UPalmLife::Walk(FParty& Party, double Now)
             Each.Stops = Now;
             const double Angle = 360. * ++N / Who.Num() + 16. * (Each.Seed - .5);
             FVector Floor;
-            Each.bSpot = Party.bWord && Standable(Middle + (-Way).RotateAngleAxis(Angle, FVector::UpVector) * (Who.Num() > 2 ? 64. : 58.), L.Z - 94., Floor, false);
+            Each.bSpot = Party.bWord && !IsUnder(Each) && Standable(Middle + (-Way).RotateAngleAxis(Angle, FVector::UpVector) * (Who.Num() > 2 ? 64. : 58.) * (bRains && Shares() ? 1.3 : 1.), L.Z - 94., Floor, false);
             if (Each.bSpot) Each.Spot = Floor + FVector(0., 0., 94.);
         }
     }
@@ -242,7 +245,9 @@ bool UPalmLife::Walk(FParty& Party, double Now)
         FMan& Man = *ManOf(&With);
         const FVector P = With.GetActorLocation();
         UCharacterMovementComponent* const Move = With.GetCharacterMovement();
-        Man.Pose = bRains && HasUmbrella(Man) ? EPalmPose::Umbrella : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : Man.Adds;
+        const bool bUnder = IsUnder(Pair);
+        const double Wide = bRains && !bUnder && Shares() && FMath::Abs(Pair.Out) > 30.f ? 1.42 : 1.;       // two umbrellas side by side
+        Man.Pose = bRains && HasUmbrella(Man) && (!bUnder || Pair.bFile) ? EPalmPose::Umbrella : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : Man.Adds;
         if (With.ReplyState != APalmPed::EReplyState::None || With.FleeLeft > 0.f) continue;       // he answers the player, or jumps out of the way of a car
         if (bGoes && Now >= Pair.NextLook)
         {
@@ -257,15 +262,16 @@ bool UPalmLife::Walk(FParty& Party, double Now)
             };
             const bool bTaken = Pairs.ContainsByPredicate([&](const FPair& Other) { return &Other != &Pair && Other.Leads.Get() == Leads && !Other.bFile && FMath::Abs(Other.Out + Pair.Out) < 60.f && FMath::Abs(Other.Back - Pair.Back) < 60.f; });
             const bool bWas = Pair.bFile;
-            if (IsClear(Pair.Out)) Pair.bFile = false;
-            else if (!bTaken && FMath::Abs(Pair.Out) > 30.f && IsClear(-Pair.Out)) { Pair.Out = -Pair.Out; Pair.bFile = false; }
+            if (IsClear(Pair.Out * Wide)) Pair.bFile = false;
+            else if (!bTaken && !bUnder && FMath::Abs(Pair.Out) > 30.f && IsClear(-Pair.Out * Wide)) { Pair.Out = -Pair.Out; Pair.bFile = false; }
             else Pair.bFile = true;
             if (bWas != Pair.bFile) Pair.NextLook = Now + 1.2;       // not to and fro at every post
         }
         // His place drifts: nobody walks on rails beside somebody.
         const double Drift = 11. * FMath::Sin(Now * .61 + Pair.Seed * 6.3) + 7. * FMath::Sin(Now * .23 + Pair.Seed * 17.), Sways = 5. * FMath::Sin(Now * .41 + Pair.Seed * 11.);
         const bool bFile = Pair.bFile || (bNarrow && FMath::Abs(Pair.Out) < 30.f);
-        const double Back = bFile ? 96. * ++Files : bGoes ? Pair.Back + Drift : FMath::Min(double(Pair.Back), 30.), Out = bFile ? Sways * 2. : !bGoes ? Hand * (Rank == 1 ? 76. : Rank == 2 ? -79. : 153.) : Pair.Out + Sways;      // when they stop, all in a row
+        const double Back = bFile ? 96. * ++Files : bUnder ? .3 * Drift - 5. : bGoes ? Pair.Back + Drift : FMath::Min(double(Pair.Back), 30.);
+        const double Out = bFile ? Sways * 2. : bUnder ? 67. + .4 * Sways : !bGoes ? Hand * Wide * (Rank == 1 ? 76. : Rank == 2 ? -79. : 153.) : Pair.Out * Wide + Sways;      // when they stop, all in a row
         const FVector Place = !bGoes && Pair.bSpot && Party.bWord ? Pair.Spot : L + Right * Out - Way * Back;
         With.Swerve = Leads->Swerve;
         if (Now < Pair.Holds) { With.Phase = 1.f; continue; }
@@ -360,7 +366,7 @@ UPalmLife::FMan* UPalmLife::CastOf(int32 Count, const FVector& Place, const FVec
         for (int32 N = 0; N < Men.Num() && Cast.Num() < Count; ++N)
         {
             FMan& Man = Men[(GroupNo * 5 + N) % Men.Num()];
-            if (Man.bJogs || Cast.Contains(&Man) || !IsIdle(Man, Now) || Man.Ped->GetRole() != EPalmRole::Resident || (bRains && !HasUmbrella(Man)) || (bUnseen && InPicture(Man.Ped->GetActorLocation()))) continue;
+            if (Man.bJogs || Cast.Contains(&Man) || !IsIdle(Man, Now) || Man.Ped->GetRole() != EPalmRole::Resident || (bRains && !HasUmbrella(Man) && (Cast.Num() != 1 || !Shares())) || (bUnseen && InPicture(Man.Ped->GetActorLocation()))) continue;
             Cast.Add(&Man);
         }
     if (Cast.Num() < 2) return nullptr;

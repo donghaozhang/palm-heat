@@ -168,6 +168,7 @@ private:
         double LetsUntil = 0., WaitsAt = 0.;    // since when one stands there
         FVector RoundFrom = FVector::ZeroVector;        // he has walked about here, since when, and when he walked last
         double RoundSince = 0., WalkedAt = -10.;
+        FVector StuckAt = FVector::ZeroVector;
 
         // He is afraid.
         FVector FleesFrom = FVector::ZeroVector;

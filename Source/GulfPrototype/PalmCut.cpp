@@ -516,8 +516,8 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             const float Lit = Lights(Shot, Him, Then, ThenYaw, &Down);
             Score -= Dark * (1.f - Lit) * (4.f + 12.f * float(FMath::Max(0., Down - .18)));
         }
-        // Steep from above there is nothing behind a car but the road, however brightly it is lit: only when nothing else has room.
-        if (bRig && !bOfRig && Before.Misses < 2) Score -= 14.f * float(FMath::Max(0., -FSight(Shot, Him, Then, ThenYaw, .8).Looks.Z - .24));
+        // Steep from above there is nothing behind a car but the road, however brightly it is lit: only when nothing else has room. The one that comes down from the sky shows the town first.
+        if (bRig && !bOfRig && Shot.Kind != EKind::Drone && Before.Misses < 2) Score -= 14.f * float(FMath::Max(0., -FSight(Shot, Him, Then, ThenYaw, .8).Looks.Z - .24));
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.f) * float(FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Him.Sun.GetSafeNormal2D()));
         if (Him.bChased && !Him.Hunter.IsZero())        // why he runs is to be seen: the nearest of them, too, and not as a dot. He keeps his distance until then
         {

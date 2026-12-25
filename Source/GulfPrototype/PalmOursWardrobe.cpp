@@ -30,6 +30,17 @@ namespace
 TAutoConsoleVariable<int32> CVarClothes(TEXT("palm.Life.Clothes"), 1,
     TEXT("1 = the people of the street wear the mixed set of the ini (Street=) and more figures are among them (CastMenMore=, CastWomenMore=). 0 = its first set and the shorter list, as before. Read when the map begins and by palm.Map.Ours.Wardrobe.Reload; the start switch -PalmOursWardrobe= has the last word on the set."));
 
+TAutoConsoleVariable<int32> CVarColours(TEXT("palm.Life.Colours"), 1,
+    TEXT("1 = who is dressed gets that jacket or shirt of the list whose colour the fewest others in the street wear above the belt: the lists share their colours, and by the name of his figure alone three of them met in the same green. 0 = by his name alone, as before."));
+
+// What one sees of him first: the jacket over the shirt, else the shirt.
+bool IsAbove(const FString& Role, bool bJacket)
+{
+    return bJacket ? Role == TEXT("jacket") || Role == TEXT("outer") || Role == TEXT("leather") : Role == TEXT("shirt") || Role == TEXT("shirtout") || Role == TEXT("top");
+}
+// Two dyes that nobody tells apart across the street.
+bool IsLike(const FColor& A, const FColor& B) { return FMath::Square(int32(A.R) - B.R) + FMath::Square(int32(A.G) - B.G) + FMath::Square(int32(A.B) - B.B) < 45 * 45; }
+
 struct FOurRule
 {
     FString Role;
@@ -256,6 +267,7 @@ void UPalmOursWardrobe::OnWorldBeginPlay(UWorld& InWorld)
     if (!PalmMap::Of(&InWorld).bOursPeople || !Switch) return;
     bOn = true;
     bWoven = PalmWeave::IsOn();
+    bSpread = CVarColours.GetValueOnGameThread() != 0;
     White = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
     ReadBook(TEXT("start"));
 
@@ -508,7 +520,15 @@ void UPalmOursWardrobe::Dress(FWalker& W)
     const FString Figure = W.Figure.ToLower();
     TMap<FString, FString> Chosen;
     TArray<FString> Used;
-    auto Pick = [&W, &Figure, &Chosen, &Used, Colours](const FString& Role) -> FString
+    TArray<FColor, TInlineAllocator<64>> Worn;
+    if (CVarColours.GetValueOnGameThread() != 0)
+        for (const FWalker& Other : Walkers)
+        {
+            const FPiece* Shows = &Other == &W || !Other.Ped.IsValid() ? nullptr : Other.Pieces.FindByPredicate([](const FPiece& Each) { return IsAbove(Each.Role, true); });
+            if (!Shows && &Other != &W && Other.Ped.IsValid()) Shows = Other.Pieces.FindByPredicate([](const FPiece& Each) { return IsAbove(Each.Role, false); });
+            if (Shows && Shows->Hex.Len() == 6) Worn.Add(FColor::FromHex(Shows->Hex));
+        }
+    auto Pick = [&W, &Figure, &Chosen, &Used, &Worn, Colours](const FString& Role) -> FString
     {
         if (const FString* Have = Chosen.Find(Role)) return *Have;
         const TArray<FString>* List = Colours->Roles.Find(Figure + TEXT(".") + Role);
@@ -518,6 +538,19 @@ void UPalmOursWardrobe::Dress(FWalker& W)
         {
             const int32 N = List->Num();
             const int32 At = int32((FCrc::StrCrc32(*(Figure + TEXT("/") + Role)) + uint32(W.Twin) * 3u) % uint32(N));
+            if (Worn.Num() && (IsAbove(Role, true) || IsAbove(Role, false)))
+            {
+                int32 Fewest = MAX_int32;
+                for (int32 Try = 0; Try < N; ++Try)
+                {
+                    const FString& Its = (*List)[(At + Try) % N];
+                    if (Used.Contains(Its)) continue;
+                    const FColor Dye = FColor::FromHex(Its);
+                    int32 Have = 0;
+                    for (const FColor& Each : Worn) Have += IsLike(Dye, Each);
+                    if (Have < Fewest) { Fewest = Have; Hex = Its; }
+                }
+            }
             for (int32 Try = 0; Try < N && Hex.IsEmpty(); ++Try)
                 if (!Used.Contains((*List)[(At + Try) % N])) Hex = (*List)[(At + Try) % N];
             if (Hex.IsEmpty()) Hex = (*List)[At];
@@ -725,9 +758,10 @@ void UPalmOursWardrobe::Tick(float DeltaTime)
                 if (PC->WasInputKeyJustPressed(GBook.KeyCast)) { SetCast(!bCast, TEXT("key"), true); bWorked = true; }
             }
 
-    if (bWoven != PalmWeave::IsOn())
+    if (bWoven != PalmWeave::IsOn() || bSpread != (CVarColours.GetValueOnGameThread() != 0))
     {
-        bWoven = !bWoven;
+        bWoven = PalmWeave::IsOn();
+        bSpread = CVarColours.GetValueOnGameThread() != 0;
         BringAll(false, true);
         bWorked = true;
         UE_LOG(LogTemp, Display, TEXT("PALM_OURSW everybody was dyed anew: %s"), *PalmWeave::Tally());

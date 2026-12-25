@@ -739,7 +739,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
     {
         const int32* const From = ByKey.Find(Piece.Key);
         if (!FineFace || !FineSkin || !From) return nullptr;
-        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 12, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch + (Body.Bare > 0.f ? 10 : 0) + 20 * Body.Cut : 0);
+        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 14, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch + (Body.Bare > 0.f ? 10 : 0) + 20 * Body.Cut : 0);
         UMaterialInstanceDynamic* const Made = Paint(Key, FineFace, bNew);
         if (!Made || !bNew) return Made;
         for (const TCHAR* const Name : { TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM") }) Made->SetTextureParameterValue(Name, PalmPictureOf(Piece.Ours, Name));
@@ -748,6 +748,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard > .7f ? Body.Short : 0.f);        // a full beard does not begin at a line: round it stand short hairs
         Made->SetScalarParameterValue(TEXT("Grease"), Body.bWoman ? .60f : .80f);
         PalmGiveEyes(*Made, Body.bWoman);
+        if (Close & 2) Made->SetScalarParameterValue(TEXT("Wet"), 1.f);           // red and wet inside the lips, and no black hole when he pants
         if (Close & 4)
         {
             // Who has no beard has not shaved this morning, some of them. On dark skin one sees less of it.
@@ -797,10 +798,11 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
     if (Piece.Place == 4)
     {
         if (!FineMouth) return nullptr;
-        const FString Key = FString::Printf(TEXT("M|%d"), Body.bWoman ? 1 : 0);
+        const FString Key = FString::Printf(TEXT("M|%d|%d"), Body.bWoman ? 1 : 0, Close & 2);
         UMaterialInstanceDynamic* const Made = Paint(Key, FineMouth, bNew);
         if (!Made || !bNew) return Made;
         PalmGiveEyes(*Made, Body.bWoman);
+        if (Close & 2) Made->SetScalarParameterValue(TEXT("Real"), 1.f);          // the upper teeth come out from under the lip, and the tongue is seen
         Keep(Key, Made, TEXT("Roughness"), .24f, .24f, FLinearColor::White, 1.f);
         return Made;
     }

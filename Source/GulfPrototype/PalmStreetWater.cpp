@@ -357,9 +357,9 @@ TAutoConsoleVariable<int32> CVarStreetWater(TEXT("palm.Weather.StreetWater"), 1,
     TEXT("1 = in the rain the streets carry water of their own: a film, pools in the hollows and along the kerbs; they grow while it rains and dry from the wheel tracks on. On a dry day most of the map's own puddles are faint. 0 = as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarStreetWaterMuch(TEXT("palm.Weather.StreetWater.Much"), 1.f, TEXT("How much of it there is; 1 = as built, 0.6 = small pools, 1.5 = large ones."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterPools(TEXT("palm.Weather.StreetWater.Pools"), 1,
-    TEXT("1 = on a dry day the few real pools of the map shrink to damp patches, too, and its wet tracks of tyres go. 0 = they stay full, as before."), ECVF_Default);
+    TEXT("1 = on a dry day the few real pools of the map dry up under a high sun, too, and its wet tracks of tyres go. 0 = they stay full, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterEvening(TEXT("palm.Weather.StreetWater.Evening"), 1,
-    TEXT("1 = while the sun is low and the ground dry the map's real pools are full and mirror the sky, and its hundred faint patches and wet tracks, white clouds all over the road, are not there. 0 = all are full, as before."), ECVF_Default);
+    TEXT("1 = the map's real pools are water in one piece along the kerbs, not clouds of specks. While the sun is low and the ground dry they are full and mirror the sky, and its hundred faint patches and wet tracks, white clouds all over the road, are not there. 0 = as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterDark(TEXT("palm.Weather.StreetWater.Dark"), 1,
     TEXT("1 = asphalt gets black as soon as it is wet, and what one sees in it are the lights and the signs. 0 = it stays bright, as before: under a warm lamp it looked like dry earth."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
@@ -370,6 +370,19 @@ constexpr float Brick = .45f;                   // the walks keep more of their 
 // The road itself has no number for its colour, so the film has to be the wet of the asphalt, too: it covers the road this much sooner, for a shower turns it dark in
 // ten seconds, but never more of it than this, so that the thin places stay to be seen.
 constexpr float FilmSoon = 3.6f, FilmMost = 10.f;
+// The picture of a pool in one piece: half its side, for eight metres of water two and a half wide; how that lies in it, in degrees; and where its middle is.
+constexpr double WholeHalf = 420., WholeTurn = -23.8, WholeU = -.017, WholeV = -.066;
+
+void Dress(UMaterialInstanceDynamic& Look, const UMaterialInterface& As, bool bMirrored)
+{
+    for (const TCHAR* const Part : {TEXT("Base Color"), TEXT("RMA"), TEXT("Normal")})
+    {
+        UTexture* Picture = nullptr;
+        if (As.GetTextureParameterValue(FHashedMaterialParameterInfo(FName(Part)), Picture) && Picture) Look.SetTextureParameterValue(Part, Picture);
+    }
+    Look.SetScalarParameterValue(TEXT("TileU"), bMirrored ? -2.f : 0.f);        // it reads the picture at u + offset + u * tile
+    Look.SetScalarParameterValue(TEXT("U Offset"), bMirrored ? 1.f : 0.f);
+}
 }
 
 bool UPalmStreetWater::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -726,7 +739,7 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
 
 // The map came with some hundred and sixty puddles: a few painted as water, most as faint patches. The look fills them all; the night and the rain are the better for it,
 // for then they have lamps and signs to mirror. On a dry day:
-// - The sun is high: each patch is as strong as it was painted, and the pools, fifteen metres wide, shrink to such patches, or the streets shone as if after a shower.
+// - The sun is high: each patch is as strong as it was painted, and the pools are dry, or the streets shone as if after a shower.
 // - The sun is low: the pools are full, for clean water with the evening sky in it is the best the street has. The patches are gone. Their edge is noise, and weak they
 //   are nothing but edge: under a bright sky the road looked as if somebody had spilt salt on it.
 // - The wet tracks of tyres in the lanes, twenty metres long, are gone at any hour.
@@ -740,6 +753,9 @@ void UPalmStreetWater::Parch(UWorld& World, float DeltaTime)
     const bool bNow = CVarStreetWaterEvening.GetValueOnGameThread() != 0, bJump = FMath::Abs(City.Hour - HourWas) > .3f || bNow != bSunk;      // the hands of the clock were moved
     HourWas = City.Hour;
     bSunk = bNow;
+    NextGather -= DeltaTime;
+    if (!bNow) Scatter();
+    else if (NextGather <= 0.f) { NextGather = UPalmMapStage::Cover(&World) > 0.f ? .3f : 5.f; Gather(World); }     // parts of the city come in later
     int32 Now = City.Hour > 8.6f && City.Hour < 16.2f ? 2 : City.Hour > 5.4f && City.Hour < 19.4f ? 1 : 0;
     if (Wet > (Sun > 0 ? .12f : .04f)) Now = 0;
     const float High = FMath::SmoothStep(7.5f, 9.5f, City.Hour) * (1.f - FMath::SmoothStep(16.3f, 17.3f, City.Hour)) * (1.f - FMath::Clamp(Wet * 4.f, 0.f, 1.f));
@@ -796,13 +812,83 @@ void UPalmStreetWater::Quench()
     Faints.Reset();
     Parched = NextParch = 0.f;
     Sun = 0;
+    Scatter();
+}
+
+// A pool of the map is a picture twenty metres wide with its middle on the kerb: two small hearts in a cloud of specks. From a car, with the sun low, the specks are what one
+// sees, and that is salt again. Its set has another picture, of water all in one piece. So the pools get that, no longer than two cars, and lie in the gutter, where water stays.
+void UPalmStreetWater::Gather(UWorld& World)
+{
+    using namespace PalmWaterPaint;
+    Pools.RemoveAll([](const FPool& Each) { return !Each.Decal.IsValid(); });
+    TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> All;
+    FPalmBeachLook::Puddles(&World, FVector::ZeroVector, 1.e7f, All);
+    const UMaterialInterface* As = nullptr;
+    int32 Kerbs = 0;
+    const int32 Before = Pools.Num();
+    for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : All)
+    {
+        UMaterialInstanceDynamic* const Look = Weak.Get();
+        UDecalComponent* const Decal = Look ? Look->GetTypedOuter<UDecalComponent>() : nullptr;
+        float Painted = 0.f;
+        if (!Decal || !Look->Parent || !Look->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Opacity"))), Painted) || Painted < .95f) continue;
+        if (Pools.ContainsByPredicate([Decal](const FPool& Each) { return Each.Decal == Decal; })) continue;
+        if (!As) As = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_AsphaltPuddle01.MI_AsphaltPuddle01"));
+        if (!As) return;
+        const FTransform Was = Decal->GetComponentTransform();
+        FVector At = Was.GetLocation();
+        FVector2f Way = FVector2f(FVector2D(Was.GetUnitAxis(EAxis::Z)));
+        bool bKerb = false;
+        for (int32 I = 0; I < PalmMapBeach::RoadRectCount && !bKerb; ++I)
+        {
+            const FPiece R = PieceAt(I);
+            const float Dx = float(At.X) - R.Middle.X, Dy = float(At.Y) - R.Middle.Y, Long = Dx * R.Along.X + Dy * R.Along.Y, Wide = Dy * R.Along.X - Dx * R.Along.Y;
+            if (FMath::Abs(Long) > R.HalfLong || FMath::Abs(Wide) > R.HalfWide + 300.f) continue;
+            const FSite Site = Round(R.Middle + R.Along * Long, R.Along, 3000.f, R.HalfWide);
+            const FPiece* const Mine = Site.Rects.FindByPredicate([I](const FPiece& Each) { return Each.Index == I; });
+            // Where a street comes in there is no kerb: to one side of it, then.
+            for (int32 Step = 0; Step < 26 && !bKerb; ++Step)
+            {
+                const float To = Long + 160.f * ((Step + 1) / 2) * (Step & 1 ? 1.f : -1.f);
+                const FVector2f Try = R.Middle + R.Along * To + FVector2f(-R.Along.Y, R.Along.X) * (R.HalfWide - 60.f) * (Wide < 0.f ? -1.f : 1.f);
+                if (FMath::Abs(To) > R.HalfLong - 500.f || Clear(Site, Try.X, Try.Y, Mine) < 500.f) continue;
+                At = FVector(Try.X, Try.Y, double(PalmMapBeach::RoadSurfaceZCm) + .5);
+                Way = R.Along;
+                bKerb = true;
+            }
+        }
+        FRandomStream Rng(int32(Was.GetLocation().X) * 73 + int32(Was.GetLocation().Y));
+        const bool bMirrored = Rng.FRand() < .5f;
+        const double Half = WholeHalf * Rng.FRandRange(.85f, 1.12f), Yaw = FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X)) + (bMirrored ? WholeTurn : -WholeTurn) + (Rng.FRand() < .5f ? 180. : 0.) + Rng.FRandRange(-2.f, 2.f);
+        const FQuat Face = FRotator(-90., Yaw, 0.).Quaternion();
+        Pools.Add({Decal, Was, Decal->SortOrder});
+        Decal->SetMobility(EComponentMobility::Movable);
+        Decal->SetWorldTransform(FTransform(Face, At - Face.RotateVector(FVector(0., WholeV * Half, (bMirrored ? -WholeU : WholeU) * Half)), FVector(HalfHigh, Half, Half) / Decal->DecalSize));
+        Decal->SetSortOrder(3);         // over the dirt of the gutter, under the water of the rain
+        Dress(*Look, *As, bMirrored);
+        Kerbs += bKerb ? 1 : 0;
+    }
+    if (Pools.Num() > Before) UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER pools in one piece=%d of %d, along a kerb=%d"), Pools.Num() - Before, Pools.Num(), Kerbs);
+}
+
+void UPalmStreetWater::Scatter()
+{
+    for (const FPool& Pool : Pools)
+        if (UDecalComponent* const Decal = Pool.Decal.Get())
+        {
+            Decal->SetWorldTransform(Pool.Was);
+            Decal->SetSortOrder(Pool.Order);
+            if (UMaterialInstanceDynamic* const Look = Cast<UMaterialInstanceDynamic>(Decal->GetDecalMaterial()); Look && Look->Parent) Dress(*Look, *Look->Parent, false);
+        }
+    Pools.Reset();
+    NextGather = 0.f;
 }
 
 float UPalmStreetWater::Wanted(const FFaint& Each) const
 {
     if (Each.Kind > 0 && CVarStreetWaterPools.GetValueOnGameThread() == 0) return Brim;
     if (!bSunk) return FMath::Lerp(Brim, Each.Painted, FMath::RoundToFloat(Parched * 50.f) / 50.f);
-    return Sun == 0 ? Brim : Sun == 2 ? Each.Painted : Each.Kind == 1 ? Brim : Gone;
+    return Sun == 0 ? Brim : Each.Kind == 0 ? (Sun == 2 ? Each.Painted : Gone) : Each.Kind == 1 && Sun == 1 ? Brim : Gone;
 }
 
 // Half way to being gone is the salt again. So each takes two seconds, one after the other, and those he does not see no time at all. What is gone is not drawn.

@@ -178,6 +178,7 @@ void UPalmTyres::Throw(FCar& Entry, const APalmVehicle& Car, float Wet, float Mu
     if (Much <= .02f) return;
     const FPalmRoadDynamics& Road = UPalmWheels::RoadOf(Car);
     const FVector Forward = Car.GetActorForwardVector().GetSafeNormal2D(), Right(-Forward.Y, Forward.X, 0.);
+    const float Lamps = FMath::SmoothStep(.25f, .75f, PalmCity::Dark(GetWorld()));
     for (int32 I = 0; I < 4; ++I)
     {
         FPalmRideStand Stand;
@@ -195,6 +196,7 @@ void UPalmTyres::Throw(FCar& Entry, const APalmVehicle& Car, float Wet, float Mu
         T.Wet = PalmBeachTraffic::OnCarriageway(T.At.X, T.At.Y) ? Wet : Wet * .3f;
         T.Pool = Entry.Pool[I];
         T.Much = Much;
+        T.Lamp = Lamps * (T.bFront ? .25f : Road.Tyres.Asks > .3f ? -.6f : -.2f);
         T.bHit = T.Pool > .5f && !Entry.bIn[I];
         Entry.bIn[I] = T.Pool > (Entry.bIn[I] ? .25f : .5f);
         Water.Throw(T, Dt);
@@ -288,7 +290,8 @@ void UPalmTyres::Draw(float Dark)
     for (int32 I = 0; I < Water.Bits.Num(); ++I) if (Water.Bits[I].Life > 0.f) Order.Emplace(-float(FVector::DistSquared(Eye, Water.Bits[I].At)), I);
     if (Order.IsEmpty() && !bShown) return;
     Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
-    const float Light = FMath::Lerp(1.f, .8f, Dark);
+    // Drops catch every lamp of the street: at night they shine about as much as the rain does (UPalmRoadSpray). The smoke's material cannot do that.
+    const float Shines = bOwn ? FMath::Lerp(.08f, .26f, Dark) : 0.f;
     FVector Rest = Eye;
     for (int32 I = 0; I < At.Num(); ++I)
     {
@@ -299,7 +302,7 @@ void UPalmTyres::Draw(float Dark)
         const bool bHaze = B.Look == FPalmTyreWater::Haze;
         const float Comes = bHaze ? FMath::Min(1.f, B.Age * 7.f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .35f + B.Age * 9.f) * FMath::Min(1.f, (1.f - B.Age) * 3.2f);
         // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
-        const float Room = FMath::Sqrt(-Order[I].Key), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(50.f, 220.f, Room), Is = B.Thick * Comes * Light * Clear;
+        const float Room = FMath::Sqrt(-Order[I].Key), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(50.f, 220.f, Room), Is = B.Thick * Comes * Clear;
         if (Is < .012f) { At[I] = FTransform(FQuat::Identity, B.At, FVector(.001)); continue; }        // nobody sees it, and it would still cost its place on the screen
         FQuat Lies;
         FVector Wide(Size, Size, 1.);
@@ -315,7 +318,10 @@ void UPalmTyres::Draw(float Dark)
         }
         At[I] = FTransform(Lies, B.At, Wide);
         Rest = B.At;
-        const float Data[4] = { Is, 0.f, B.Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - B.Seed * 32.f };
+        // The lamps of the car light it only as long as it is close by. How much of its light is red goes along in fifteenths, in front of the point of the seed.
+        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) : 0.f, Glows = Shines + FMath::Abs(Lamp);
+        const float Seed = B.Seed + (Lamp < 0.f ? FMath::RoundToFloat(-15.f * Lamp / Glows) : 0.f);
+        const float Data[4] = { Is, Glows, Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
     }
     const bool bShow = !Order.IsEmpty();

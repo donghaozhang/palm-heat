@@ -4,6 +4,7 @@
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmRoster.h"
+#include "PalmThin.h"
 #include "PalmVehicle.h"
 #include "PHConv.h"
 #include "Camera/PlayerCameraManager.h"
@@ -14,13 +15,11 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "MeshDescription.h"
-#include "StaticMeshAttributes.h"
 
 namespace
 {
 TAutoConsoleVariable<int32> CVarAir(TEXT("palm.StreetAir"), 1, TEXT("1 = paper and leaves that the wind and the cars move, and steam from a few covers in the road. 0 = none."));
-TAutoConsoleVariable<int32> CVarPaper(TEXT("palm.StreetAir.Paper"), 1, TEXT("1 = the paper is crumpled, so that the side away from the lamps is not black, and the steam is thinner at night, so that the lamps do not turn it into yellow smoke. 0 = flat paper and thick steam."));
+TAutoConsoleVariable<int32> CVarPaper(TEXT("palm.StreetAir.Paper"), 1, TEXT("1 = newspapers and leaflets have print, light comes through them, they rock down instead of turning over and keep out of the camera; the leaves are bits of palm frond; the steam is thinner at night, so that the lamps do not turn it into yellow smoke. 0 = plain coloured sheets and thick steam."));
 TAutoConsoleVariable<int32> CVarSteam(TEXT("palm.StreetAir.Steam"), 1, TEXT("0 = the covers in the road do not steam."));
 
 constexpr int32 CountOf[] = {16, 10, 10, 18};       // newspaper, two kinds of leaflet, dry leaves of the palms
@@ -34,55 +33,73 @@ FPalmTiny Sheet(double Long, double Wide, double Curl, int32 Strips)
     for (int32 I = 0; I < Strips; ++I) Shape.Quad(P(I, -1.), P(I + 1, -1.), P(I + 1, 1.), P(I, 1.), 0);
     return Shape;
 }
-// The same sheet after some hours in the street: its normals lean this way and that, so whichever side is turned from the lamps, some of it still catches their light.
-UStaticMesh* Crumpled(UObject* Outer, const FPalmTiny& Flat, UMaterialInterface* Paint)
+// A sheet with print on both sides, as it lies after some hours in the street. Its lines are pieces of their own, for the paint of what there are many of has no picture.
+FPalmTiny Printed(double Long, double Wide, double Bumps, bool bNews)
 {
-    FMeshDescription Shape;
-    FStaticMeshAttributes Parts(Shape);
-    Parts.Register();
-    Parts.GetVertexInstanceUVs().SetNumChannels(1);
-    auto Ps = Parts.GetVertexPositions();
-    auto Nor = Parts.GetVertexInstanceNormals(); auto Tan = Parts.GetVertexInstanceTangents(); auto Sign = Parts.GetVertexInstanceBinormalSigns();
-    auto Uvs = Parts.GetVertexInstanceUVs(); auto Colours = Parts.GetVertexInstanceColors();
-    const FPolygonGroupID All = Shape.CreatePolygonGroup();
-    Parts.GetPolygonGroupMaterialSlotNames()[All] = TEXT("S0");
-    int32 Good = 0;
-    for (const FPalmTiny::FTri& T : Flat.Tris)
+    FPalmTiny Shape;
+    const int32 Nx = bNews ? 8 : 5, Ny = bNews ? 5 : 3;
+    const auto Knot = [&](int32 I, int32 J)
     {
-        const FVector3f N = FVector3f::CrossProduct(T.P[2] - T.P[0], T.P[1] - T.P[0]).GetSafeNormal();
-        if (N.IsNearlyZero()) continue;
-        for (const float Side : {1.f, -1.f})
-        {
-            FVertexInstanceID V[3];
-            for (int32 K = 0; K < 3; ++K)
+        const double X = (double(I) / Nx - .5) * Long, Y = (double(J) / Ny - .5) * Wide, T = X / Long * 2.;
+        return FVector(X, Y, .8 + Bumps * (.8 * T * T + .30 * FMath::Sin(T * 5. + Y * .2) + .25 * FMath::Sin(X * .31 - Y * .27 + .6)));
+    };
+    for (int32 I = 0; I < Nx; ++I) for (int32 J = 0; J < Ny; ++J) Shape.Quad(Knot(I, J), Knot(I + 1, J), Knot(I + 1, J + 1), Knot(I, J + 1), 0);
+    // From -1 at the head of the page to 1 at its foot, and the same from its left to its right. It is cut where the sheet bends, or the sheet would come through.
+    const auto Ink = [&](double X0, double Y0, double X1, double Y1, int32 Slot)
+    {
+        const double A0 = (X0 + 1.) * .5 * Nx, A1 = (X1 + 1.) * .5 * Nx, B0 = (Y0 + 1.) * .5 * Ny, B1 = (Y1 + 1.) * .5 * Ny;
+        for (int32 I = FMath::FloorToInt32(A0); I < FMath::CeilToInt32(A1); ++I)
+            for (int32 J = FMath::FloorToInt32(B0); J < FMath::CeilToInt32(B1); ++J)
             {
-                const FVector3f& P = T.P[Side < 0.f ? 2 - K : K];
-                // The same for all that meet in this corner.
-                const float Way = 2.399963f * (FMath::RoundToInt32(P.X) * 3 + FMath::RoundToInt32(P.Y));
-                const FVector3f Is = (N * Side * (Side > 0.f ? .80f : .70f) + FVector3f(FMath::Cos(Way), FMath::Sin(Way), 0.f) * (Side > 0.f ? .60f : .71f)).GetSafeNormal();
-                const FVertexID Point = Shape.CreateVertex();
-                Ps[Point] = P;
-                V[K] = Shape.CreateVertexInstance(Point);
-                Nor[V[K]] = Is;
-                Tan[V[K]] = FVector3f::CrossProduct(FVector3f(0.f, 1.f, 0.f), Is).GetSafeNormal();
-                Sign[V[K]] = 1.f;
-                Colours[V[K]] = FVector4f(1.f, 1.f, 1.f, 1.f);
-                Uvs.Set(V[K], 0, T.Uv[Side < 0.f ? 2 - K : K]);
+                const FVector C[4] = {Knot(I, J), Knot(I + 1, J), Knot(I + 1, J + 1), Knot(I, J + 1)};
+                const auto On = [&](double A, double B) { return FMath::Lerp(FMath::Lerp(C[0], C[1], A), FMath::Lerp(C[3], C[2], A), B); };
+                const double Al = FMath::Max(A0 - I, 0.), Ah = FMath::Min(A1 - I, 1.), Bl = FMath::Max(B0 - J, 0.), Bh = FMath::Min(B1 - J, 1.);
+                if (Ah - Al < .02 || Bh - Bl < .02) continue;
+                for (const FVector& Over : {FVector(0., 0., .2), FVector(0., 0., -.2)}) Shape.Quad(On(Al, Bl) + Over, On(Ah, Bl) + Over, On(Ah, Bh) + Over, On(Al, Bh) + Over, Slot);
             }
-            Shape.CreateTriangle(All, TArrayView<const FVertexInstanceID>(V, 3));
-            ++Good;
-        }
+    };
+    if (!bNews)
+    {
+        Ink(-.84, -.82, -.44, .82, 2);
+        Ink(-.30, -.80, -.14, .62, 1);
+        for (int32 I = 0; I < 5; ++I) Ink(.04 + I * .17, -.80, .11 + I * .17, I == 4 ? -.1 : I % 2 ? .78 : .60, 1);
+        return Shape;
     }
-    if (Good == 0 || !Paint) return nullptr;
-    UStaticMesh* const Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
-    Mesh->bSupportRayTracing = false;
-    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Paint, TEXT("S0"))).UVChannelData = FMeshUVChannelInfo(100.f);
-    UStaticMesh::FBuildMeshDescriptionsParams Build;
-    Build.bMarkPackageDirty = false; Build.bCommitMeshDescription = false; Build.bFastBuild = true; Build.bBuildSimpleCollision = false;
-    UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
-    Lod.bUseFullPrecisionUVs = true;
-    Build.PerLODOverrides.Add(Lod);
-    return Mesh->BuildFromMeshDescriptions({&Shape}, Build) ? Mesh : nullptr;
+    Ink(-.92, -.88, -.76, .88, 1);
+    Ink(-.70, -.88, -.61, .40, 1);
+    Ink(-.54, -.88, .02, .22, 2);
+    const double Left[] = {-.88, -.28, .32};
+    for (int32 Column = 0; Column < 3; ++Column)
+        for (int32 I = 0; I < 11; ++I)
+        {
+            const double At = -.54 + I * .135;
+            if (Column < 2 && At < .06) continue;           // there is the photograph
+            Ink(At, Left[Column], At + .06, Left[Column] + (I % 5 == 4 ? .30 : .54), 1);
+        }
+    return Shape;
+}
+// The tip of a dry frond: its rib, and leaflets that hang from it, some of them gone.
+FPalmTiny Frond()
+{
+    FPalmTiny Shape;
+    const auto Rib = [](double T) { return FVector(-24. + 48. * T, 3. * FMath::Sin(T * 2.6), 1.2 + 4.5 * FMath::Sin(T * UE_DOUBLE_PI)); };
+    for (int32 I = 0; I < 5; ++I)
+    {
+        const double A = I / 5., B = (I + 1) / 5.;
+        const FVector Wa(0., .75 * (1. - A * .7), 0.), Wb(0., .75 * (1. - B * .7), 0.);
+        Shape.Quad(Rib(A) - Wa, Rib(B) - Wb, Rib(B) + Wb, Rib(A) + Wa, 1);
+    }
+    for (int32 I = 0; I < 9; ++I)
+        for (const double Side : {-1., 1.})
+        {
+            if ((I * 5 + (Side > 0. ? 2 : 0)) % 7 == 3) continue;
+            const double T = .12 + I * .10, Long = 15. * (1. - FMath::Abs(T - .45) * .9) * (.8 + .2 * FMath::Sin(I * 2.3 + Side));
+            const FVector From = Rib(T), Way = FVector(.72, Side * .66, 0.), Across(-Way.Y * .8, Way.X * .8, 0.);
+            const FVector Mid = From + Way * Long * .5 + FVector(0., 0., 1.1), Tip = From + Way * Long + FVector(0., 0., -1.6 - .5 * (I % 3));
+            Shape.Tri(From, Mid + Across, Mid - Across, 0);
+            Shape.Tri(Mid + Across, Tip, Mid - Across, 0);
+        }
+    return Shape;
 }
 // A long blade with a fold down its middle.
 FPalmTiny Leaf()
@@ -161,9 +178,16 @@ bool UPalmStreetAir::Build()
     {
         const int32 K = Now - 1;
         const FLinearColor Tints[Kinds] = {{.52f, .50f, .44f}, {.75f, .16f, .34f}, {.10f, .50f, .55f}, {.30f, .20f, .08f}};
-        const FPalmTiny Shape = K == 0 ? Sheet(40., 30., 3.5, 4) : K == 3 ? Leaf() : Sheet(21., 15., 2.2, 3);
-        UMaterialInterface* const Skin = Paint(Tints[K], .85f);
-        UStaticMesh* const Mesh = bCrumpled && K != 3 ? Crumpled(this, Shape, Skin) : Shape.Make(this, {Skin});
+        UStaticMesh* Mesh = nullptr;
+        if (bCrumpled)
+        {
+            // Faded by the sun, and much smaller than the others: about as large as a shoe is long.
+            const FLinearColor Worn[Kinds] = {{.44f, .42f, .36f}, {.46f, .33f, .30f}, {.40f, .41f, .30f}, {.27f, .19f, .09f}};
+            const FPalmTiny Shape = K == 0 ? Printed(31., 22., 2.6, true) : K == 3 ? Frond() : Printed(16., 11., 1.5, false);
+            const FLinearColor Second = K == 3 ? FLinearColor(.33f, .26f, .15f) : FLinearColor(.07f, .07f, .075f), Third = K == 1 ? FLinearColor(.36f, .10f, .12f) : K == 2 ? FLinearColor(.10f, .20f, .26f) : FLinearColor(.19f, .19f, .18f);
+            Mesh = PalmThin(this, Shape, {Paint(Worn[K], .85f), Paint(Second, .8f), Paint(Third, .8f)}, 1.f, K == 3 ? 0.f : .28f);
+        }
+        else Mesh = (K == 0 ? Sheet(40., 30., 3.5, 4) : K == 3 ? Leaf() : Sheet(21., 15., 2.2, 3)).Make(this, {Paint(Tints[K], .85f)});
         Kept.Add(Mesh);
         if (!Swarms[K].Start(Holder, Mesh, CountOf[K], false, Below)) { bFailed = true; return false; }
         if (UInstancedStaticMeshComponent* const Part = Swarms[K].Part.Get()) Part->SetCullDistances(4500, 5000);
@@ -329,6 +353,19 @@ void UPalmStreetAir::Drift(FScrap& Scrap, float Dt, double Now, float Damp)
         Scrap.At += Rock * Dt;
         Scrap.Turn += Scrap.Spin * Dt;
         Scrap.Spin *= FMath::Exp(-.55f * Dt);
+        if (bCrumpled)
+        {
+            // A sheet rocks from side to side on its way, it does not roll like a wheel. So its upper side stays above, and that is the one the light is on.
+            const auto Rocks = [](double& Lean, double& Rate)
+            {
+                Lean = FRotator::NormalizeAxis(Lean);
+                if (FMath::Abs(Lean) <= 58.) return;
+                Lean = FMath::Sign(Lean) * 58.;
+                if (Lean * Rate > 0.) Rate *= -.82;
+            };
+            Rocks(Scrap.Turn.Pitch, Scrap.Spin.Pitch);
+            Rocks(Scrap.Turn.Roll, Scrap.Spin.Roll);
+        }
         if (Scrap.At.Z > Scrap.Floor + NearGround || Scrap.V.Z > 0.) return;
         Scrap.bAir = false;
         Scrap.At.Z = Scrap.Floor + NearGround;
@@ -483,7 +520,9 @@ void UPalmStreetAir::Tick(float DeltaSeconds)
             const bool bGrows = Scrap.Grown < 1.f;
             if (bGrows) Scrap.Grown = FMath::Min(1.f, Scrap.Grown + Dt * 3.f);
             if (!bGrows && !Scrap.bMoves && !Scrap.bAir && Was == Scrap.At && At.GetLocation() == Scrap.At) continue;
-            At = FTransform(Scrap.Turn.Quaternion(), Scrap.At, FVector(FMath::Max(.001f, Scrap.Size * Scrap.Grown)));
+            // One that flies past the very lens is a grey wall for a moment.
+            const float Clear = bCrumpled && Scrap.bAir ? FMath::Clamp(float(FVector::Dist(Scrap.At, Eye) - 90.) / 110.f, 0.f, 1.f) : 1.f;
+            At = FTransform(Scrap.Turn.Quaternion(), Scrap.At, FVector(FMath::Max(.001f, Scrap.Size * Scrap.Grown * Clear)));
             bAny = true;
         }
         if (bAny) Swarms[K].Flush();

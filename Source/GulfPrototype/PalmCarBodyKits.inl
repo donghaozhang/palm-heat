@@ -5,7 +5,8 @@ namespace PalmCarShapes
 {
 enum EKit : uint32 { Flares = 1, Wing = 2, Whale = 4, Louvres = 8, Chin = 16, Skirts = 32, Scoop = 64, Panes = 128, Vinyl = 256, Lip = 512, Bar = 1024, Rack = 2048 };
 
-const FStuff Glazed = { FLinearColor(.007f, .008f, .009f, 1.f), .05f, 0.f }, Leather = { FLinearColor(.019f, .018f, .017f, 1.f), .74f, 0.f }, Lens = { FLinearColor(.62f, .60f, .52f, 1.f), .08f, 0.f };
+const FStuff Glazed = { FLinearColor(.007f, .008f, .009f, 1.f), .05f, 0.f }, Leather = { FLinearColor(.019f, .018f, .017f, 1.f), .74f, 0.f }, Lens = { FLinearColor(.62f, .60f, .52f, 1.f), .08f, 0.f },
+    Grain = { FLinearColor(.010f, .010f, .011f, 1.f), .84f, 0.f };        // black plastic for whatever is flat: a smooth one throws the whole sun into the lens, and is white
 
 /** How high the roof is: a crown along the middle that falls off to the sides, both measured every ten centimetres. */
 struct FRoof { int32 Car; double Front; double Crown[14], Fall[8]; };
@@ -74,7 +75,7 @@ inline void AddChin(FPart& Part)
         { 212.6, 79.4, 23.4, .76 }, { 206., 80.2, 23.1, .68 }, { 197., 81., 22.95, .6 }, { 186., 81.9, 22.7, .52 }, { 178., 82.55, 22.6, .42 }, { 172.2, 83., 22.5, .24 },
     };
     constexpr int32 Half = UE_ARRAY_COUNT(Path) - 1;
-    Part.Carry(2 * Half + 1, { {-6., 1.2}, {-1.2, .9}, {.6, .3}, {1.3, -1.}, {3.1, -6.2}, {3.1, -7.1}, {2.4, -7.6}, {-6., -7.}, {-6., 1.2} }, Satin, 0, [](int32 I, const FVector2D& Q)
+    Part.Carry(2 * Half + 1, { {-6., 1.2}, {-1.2, .9}, {.6, .3}, {1.3, -1.}, {3.1, -6.2}, {3.1, -7.1}, {2.4, -7.6}, {-6., -7.}, {-6., 1.2} }, Grain, 0, [](int32 I, const FVector2D& Q)
     {
         const int32 K = I < Half ? Half - I : I - Half;
         const FAt& At = Path[K];
@@ -133,11 +134,11 @@ inline void AddLouvres(FPart& Part)
     for (int32 I = 0; I < 8; ++I)
     {
         const double X = -112.5 - 9.4 * I, Z = Pane(X) + 1.3, Half = 57. + .5 * I;
-        Part.Carry(9, { {0., 0.}, {-.4, .55}, {-9.6, -1.35}, {-10.9, -1.75}, {-11.2, -2.4}, {-10.8, -2.5}, {-9.7, -1.95}, {0., 0.} }, Satin, 0,
+        Part.Carry(9, { {0., 0.}, {-.4, .55}, {-9.6, -1.35}, {-10.9, -1.75}, {-11.2, -2.4}, {-10.8, -2.5}, {-9.7, -1.95}, {0., 0.} }, Grain, 0,
             [=](int32 K, const FVector2D& Q) { const double A = -1. + K / 4.; return FVector(X + Q.X, Half * A, Z + Q.Y - 1.3 * A * A * A * A); });
     }
     for (const double Y : { -58.5, 0., 58.5 })
-        Part.Carry(2, { {1.1, -.6}, {1.1, 1.}, {.7, 1.5}, {-.7, 1.5}, {-1.1, 1.}, {-1.1, -.6}, {1.1, -.6} }, Satin, 0,
+        Part.Carry(2, { {1.1, -.6}, {1.1, 1.}, {.7, 1.5}, {-.7, 1.5}, {-1.1, 1.}, {-1.1, -.6}, {1.1, -.6} }, Grain, 0,
             [=](int32 K, const FVector2D& Q) { const double X = K ? -190.4 : -110.6; return FVector(X, Y + Q.X, Pane(X) + Q.Y - (Y == 0. ? 0. : 1.5)); });
 }
 
@@ -156,7 +157,7 @@ inline void AddScoop(FPart& Part)
     Part.Sheet(Shell, Across, -1., Coat, 1);
     for (const FVector2D& Each : { FVector2D(150., 1.), FVector2D(149.4, .93), FVector2D(146., .86), FVector2D(132., .8) })       // the edge rolled in, and the dark behind it
         for (int32 C = 0; C < Across; ++C) Mouth.Add(FVector(Each.X, 19. * Over[C] * Each.Y, Lid(150.) - .35 + 6.85 * High[C] * Each.Y));
-    Part.Sheet(Mouth, Across, -1., Satin);
+    Part.Sheet(Mouth, Across, -1., Grain);
     TArray<FVector> Back;
     for (int32 C = 0; C < Across; ++C) Back.Add(FVector(134., 19. * Over[C] * .82, Lid(150.) - .35 + 6.85 * High[C] * .82));
     Part.Lid(Back, FVector(1., 0., 0.), Soot);
@@ -229,7 +230,7 @@ inline void AddLip(FPart& Part, int32 Car)
     const double X = bRoof ? -146. : -196., Z = bRoof ? 147.1 : 102.4, Half = bRoof ? 57. : 69.;
     const TArray<FVector2D> Outline = bRoof ? TArray<FVector2D>{ {2., -.7}, {0., .5}, {-9., 1.2}, {-20., 1.}, {-26., 1.7}, {-26.8, 1.2}, {-26.2, .2}, {-20., -1.4}, {-10., -2.6}, {2., -.7} }
                                             : TArray<FVector2D>{ {1., -.8}, {0., .3}, {-6., 1.8}, {-14., 5.4}, {-19., 8.8}, {-20.4, 8.8}, {-20.6, 7.8}, {-17.6, 2.}, {-17., -2.4}, {1., -.8} };
-    Part.Carry(15, Outline, Satin, 0, [=](int32 I, const FVector2D& Q)
+    Part.Carry(15, Outline, Grain, 0, [=](int32 I, const FVector2D& Q)
     {
         const double A = -1. + I / 7., Round = A * A * A * A;
         return FVector(X + (bRoof ? 3. : 2.) * A * A + Q.X * (1. - .2 * Round), Half * A, Z - (bRoof ? 3.6 : .9) * A * A - (bRoof ? 1.4 : 0.) * Round + Q.Y * (1. - (bRoof ? .3 : .45) * Round));

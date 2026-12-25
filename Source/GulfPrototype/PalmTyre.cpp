@@ -230,12 +230,15 @@ bool UPalmTyres::Ready()
                 TArray<FColor> Less;
                 Less.SetNumUninitialized(Half.X * Half.Y);
                 for (int32 Y = 0; Y < Half.Y; ++Y)
+                {
+                    const int32 Keeps = Y * To->Rows < 3 * Half.Y ? 16 : 13;           // drops would be gone from the smaller pictures, and with them from every splash a little way off
                     for (int32 X = 0; X < Half.X; ++X)
                     {
                         FIntVector4 Sum(2, 2, 2, 2);
                         for (int32 K = 0; K < 4; ++K) { const FColor& C = Big[(Y * 2 + K / 2) * Size.X + X * 2 + K % 2]; Sum += FIntVector4(C.R, C.G, C.B, C.A); }
-                        Less[Y * Half.X + X] = FColor(uint8(Sum.X / 4), uint8(Sum.Y / 4), uint8(Sum.Z / 4), uint8(Sum.W / 4));
+                        Less[Y * Half.X + X] = FColor(uint8(Sum.X / 4), uint8(Sum.Y / 4), uint8(Sum.Z / 4), uint8(FMath::Min(255, Sum.W * Keeps / 52)));
                     }
+                }
                 To->Levels.Add(MoveTemp(Less));
                 Size = Half;
             }
@@ -291,7 +294,7 @@ void UPalmTyres::Draw(float Dark)
     if (Order.IsEmpty() && !bShown) return;
     Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
     // Drops catch every lamp of the street: at night they shine about as much as the rain does (UPalmRoadSpray). The smoke's material cannot do that.
-    const float Shines = bOwn ? FMath::Lerp(.08f, .26f, Dark) : 0.f;
+    const float Shines = bOwn ? FMath::Lerp(.10f, .40f, Dark) : 0.f;
     FVector Rest = Eye;
     for (int32 I = 0; I < At.Num(); ++I)
     {
@@ -319,7 +322,7 @@ void UPalmTyres::Draw(float Dark)
         At[I] = FTransform(Lies, B.At, Wide);
         Rest = B.At;
         // The lamps of the car light it only as long as it is close by. How much of its light is red goes along in fifteenths, in front of the point of the seed.
-        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) : 0.f, Glows = Shines + FMath::Abs(Lamp);
+        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) : 0.f, Glows = Shines * (bHaze ? .5f : 1.f) + FMath::Abs(Lamp);
         const float Seed = B.Seed + (Lamp < 0.f ? FMath::RoundToFloat(-15.f * Lamp / Glows) : 0.f);
         const float Data[4] = { Is, Glows, Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);

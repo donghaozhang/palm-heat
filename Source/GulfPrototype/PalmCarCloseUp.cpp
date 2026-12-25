@@ -646,13 +646,14 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                 bChange |= Next[K] != Each.Shows[K];
             }
             // The material measures its light in the picture, by day and by night alike. From a step away one sees the bulb in its bowl, from ten metres off a lamp is a light and nothing else.
-            const float Bright = Shine * FMath::Lerp(1.f, 1.6f, FMath::SmoothStep(400.f, 1500.f, float(FVector::Dist(V->GetActorLocation(), Eye)) / Lens));
+            const float Off = FMath::SmoothStep(400.f, 1500.f, float(FVector::Dist(V->GetActorLocation(), Eye)) / Lens), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off);
             const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
                     if (Worn.What != IsLamp || !Worn.Now) continue;
-                    for (int32 K = 0; K < 4; ++K) if (Next[K] != Each.Shows[K]) Worn.Now->SetScalarParameterValue(Names[K], Next[K]);
+                    // Brake lamps at their full strength are one flat red plate from behind the car: a little over half of it, and the two bulbs still stand out in them.
+                    for (int32 K = 0; K < 4; ++K) if (Next[K] != Each.Shows[K] || (bShine && K == 0)) Worn.Now->SetScalarParameterValue(Names[K], K ? Next[K] : Next[K] * FMath::Lerp(.55f, 1.f, Off));
                     if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
                 }
             for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];

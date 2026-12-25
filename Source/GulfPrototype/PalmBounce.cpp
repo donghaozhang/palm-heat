@@ -10,9 +10,10 @@
 // 2. Glass. A second store of light, for panes that stand behind another pane: .7 ms at a crossing, by day as by night, and side by side two pictures do
 //    not tell which has it. The foremost pane has its own reflections and keeps them; where these are switched off the store stays. Not together with
 //    r.TranslucencyLightingVolume.MarkVoxels: the engine stops the game when that looks for the store and finds none, so the store is back at once.
-// 3. Small. Things of less than so many texels get no card.
+// 3. Small. Things of less than so many texels get no card. Off: at 8 a puddle loses the orange it shows of the houses, for .1 ms.
 // 4. Rays. Things that are seen from the camera under a smaller angle than this are left out of what the rays meet. For every step that sends rays the
 //    thread that talks to the graphics chip has to name each of the things that a ray could meet: with fewer of them that thread is done earlier, too.
+//    Off as well: at 2 degrees the same puddle loses a stripe of yellow. Wet streets are what this city is looked at for.
 // 5. People. What a ray meets of somebody who walks is built anew in every frame, of the form that is seen: up to 190,000 triangles for each who is near.
 //    A reflection in a puddle or in a door does not need them: so many steps coarser for the rays alone.
 
@@ -40,10 +41,11 @@ TAutoConsoleVariable<float> CVarCards(TEXT("palm.Bounce.Cards"), 60.f,
     FConsoleVariableDelegate::CreateStatic(&Turned));
 TAutoConsoleVariable<int32> CVarGlass(TEXT("palm.Bounce.Glass"), 0,
     TEXT("0 = panes behind other panes get no store of light of their own, 1 = they do, as before."), FConsoleVariableDelegate::CreateStatic(&Turned));
-TAutoConsoleVariable<int32> CVarSmall(TEXT("palm.Bounce.Small"), 8,
-    TEXT("Walls of fewer texels than this get no photograph; 0 = as before."), FConsoleVariableDelegate::CreateStatic(&Turned));
-TAutoConsoleVariable<float> CVarRays(TEXT("palm.Bounce.Rays"), 2.f,
-    TEXT("Rays do not meet what the camera sees under a smaller angle than this, in degrees; 0 = as before."), FConsoleVariableDelegate::CreateStatic(&Turned));
+TAutoConsoleVariable<int32> CVarSmall(TEXT("palm.Bounce.Small"), 0,
+    TEXT("Walls of fewer texels than this get no photograph; 0 = as before. 8 saves .1 ms and takes colour out of the puddles."), FConsoleVariableDelegate::CreateStatic(&Turned));
+TAutoConsoleVariable<float> CVarRays(TEXT("palm.Bounce.Rays"), 0.f,
+    TEXT("Rays do not meet what the camera sees under a smaller angle than this, in degrees; 0 = as before. 2 saves .1 to .7 ms and takes colour out of the puddles."),
+    FConsoleVariableDelegate::CreateStatic(&Turned));
 
 TAutoConsoleVariable<int32> CVarPeople(TEXT("palm.Bounce.People"), 0,
     TEXT("How many steps coarser than the form that is seen the rays meet people; 0 = the same, as before."), FConsoleVariableDelegate::CreateStatic(&Turned));

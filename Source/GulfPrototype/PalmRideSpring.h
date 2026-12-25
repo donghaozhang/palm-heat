@@ -7,6 +7,7 @@ struct FPalmRideTune
 {
     float BounceHz = 1.4f, NodHz = 1.45f, LeanHz = 1.6f;        // how fast the body swings: up and down, nose and tail, left and right
     float Damping = .26f;                                       // 1 = it comes back once and stays, 0 = it never comes to rest
+    float Rebound = .26f;                                       // the same for the nose alone, from the moment the car stands after braking
     float Dive = 3.6f, Squat = 5.2f, Lean = 5.8f;               // degrees for one g: on the brake, pulling away, in a bend
     float Travel = 11.f;                                        // cm a wheel goes up into its arch before the rubber stops it
     float Middle = 0.f, HalfBase = 130.f, HalfTrack = 75.f;     // cm: the middle between the axles, and from there to the wheels
@@ -29,6 +30,7 @@ struct FPalmRideBody
     float Rise = 0.f, NodRate = 0.f, LeanRate = 0.f;            // the same per second
     float GroundZ = 0.f, GroundNod = 0.f, GroundLean = 0.f;     // the plane the wheels stand on
     float AimNod = 0.f, AimLean = 0.f;                          // where it would hang if nothing changed any more
+    bool bStands = false;                                       // the wheels are held, and nothing but its own springs moves the nose
 
     void Rest(const FPalmRideTune& Tune, const FPalmRideGround& Ground);
 
@@ -50,8 +52,9 @@ struct FPalmRideWheel
     float Lift = 0.f;                   // the height it rests at: the ground under it, or the edge its tread leans on
     float Level = 0.f;                  // how high the ground is it came from; this goes along with a slope, but not with a kerb
     float Turn = 0.f, Rate = 0.f;       // degrees, and degrees a second
+    float Leans = 0.f;                  // how far ahead of its middle the edge is that its tread leans on, cm; 0 = it stands on the ground under it
 
-    void Forget() { Num = Last = 0; bMet = bKnown = false; }
+    void Forget() { Num = Last = 0; Leans = 0.f; bMet = bKnown = false; }
 
     /** The ground is this high there. */
     void See(const FVector2D& Place, float Z);

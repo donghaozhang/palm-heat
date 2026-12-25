@@ -58,6 +58,7 @@ struct FPalmHouseOrder
     bool bCornerRight = false;
     TArray<double> Room;                // by wall: how far it is to the next house
     TArray<double> Street;              // by wall: how far it is to the road it looks at, a very large number when there is none before it
+    FVector Evening = FVector::ZeroVector;      // which way the light goes in the last hours of the day, in the space of the mesh
     bool bFar = false;                  // nobody comes near it: only its outline is made
     bool bGround = false;               // the windows of the ground floor are wanted, too; as a rule somebody else builds that one
     TArray<FKeep> Keeps;

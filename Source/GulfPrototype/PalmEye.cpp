@@ -16,13 +16,23 @@ TAutoConsoleVariable<int32> CVarEye(TEXT("palm.Eye"), 1,
     TEXT("1 = the picture adapts as an eye does: dark places open up slowly, bright ones and flashes close it quickly, and what is as bright as the hour usually is stays as it was graded; 0 = the exposure of the level's volume alone, as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarEyeOpen(TEXT("palm.Eye.Open"), 2.2f, TEXT("The most stops a dark place is opened."), ECVF_Default);
 TAutoConsoleVariable<float> CVarEyeShut(TEXT("palm.Eye.Shut"), 1.2f, TEXT("The most stops a bright place or a flash is closed, beside what the level's volume does."), ECVF_Default);
+TAutoConsoleVariable<float> CVarEyeHome(TEXT("palm.Eye.Home"), 0.f,
+    TEXT("Added to EyeHome of every hour, in stops: to try how it looks when the eye takes brighter (+) or darker (-) pictures for the usual ones."), ECVF_Default);
 TAutoConsoleVariable<float> CVarEyeSlow(TEXT("palm.Eye.Slow"), 1.1f, TEXT("Stops a second at which the picture opens in the dark. It closes four times as fast."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarEyeLog(TEXT("palm.Eye.Log"), 1, TEXT("1 = a line for every quarter of a stop the exposure moves, and one every ten seconds; 0 = only when it begins and ends."), ECVF_Default);
 
 constexpr float EyePriority = 20.f;             // the level's is 1, the start of the map 30, a blast 40
-constexpr float EvUnit = .18f * .78f;           // the luminance that is a middle grey at 0 EV, by the renderer's own rule
 
-float EvOf(float Luminance) { return FMath::Log2(FMath::Max(Luminance, 1.e-6f) / EvUnit); }
+// The luminance that comes out white at 0 EV, by the renderer's own rule: 1 with the lens the engine has.
+float WhiteAtZero()
+{
+    static const IConsoleVariable* const Lens = IConsoleManager::Get().FindConsoleVariable(TEXT("r.EyeAdaptation.LensAttenuation"));
+    return .78f / FMath::Max(Lens ? Lens->GetFloat() : .78f, .01f);
+}
+
+// The EV at which a picture with this average gets a middle grey, and the stops the renderer gives a picture with this scale.
+float EvOf(float Luminance) { return FMath::Log2(FMath::Max(Luminance, 1.e-6f) / (.18f * WhiteAtZero())); }
+float GainOf(float Scale) { return FMath::Log2(FMath::Max(Scale, 1.e-6f) * WhiteAtZero()); }
 
 // 0 up to 0, then a bend as long as Bend, then a straight line.
 float EyeKnee(float X, float Bend) { return X <= 0.f ? 0.f : X < Bend ? X * X / (2.f * Bend) : X - .5f * Bend; }
@@ -143,7 +153,7 @@ void UPalmEye::Close(const TCHAR* Why)
 float UPalmEye::Goal(float Ev, float Home, float Share) const
 {
     const float MostOpen = FMath::Clamp(CVarEyeOpen.GetValueOnGameThread(), 0.f, 4.f) * Share, MostShut = FMath::Clamp(CVarEyeShut.GetValueOnGameThread(), 0.f, 4.f) * Share;
-    const float Dark = EyeKnee(Home - .1f - Ev, .4f), From = Home + .8f;
+    const float Dark = EyeKnee(Home - .1f - Ev, .4f), From = Home + 1.f;
     // Between the level's two stops its own rule closes the picture already, stop for stop: nothing is added there.
     const float Bright = EyeKnee(FMath::Min(Ev, FMath::Max(LevelMin, From)) - From, .6f) + EyeKnee(Ev - FMath::Max(LevelMax, From), .6f);
     return EyeSoft(Dark, .85f, MostOpen) - EyeSoft(Bright, .4f, MostShut) - FMath::Clamp(Ev, LevelMin, LevelMax);
@@ -179,20 +189,25 @@ void UPalmEye::Tick(float DeltaTime)
     CutLeft = FMath::Max(0.f, CutLeft - Dt);
     BlinkLeft = FMath::Max(0.f, BlinkLeft - Dt);
 
-    const float Ev = EvOf(Watch->Luminance), Home = FPalmBeachLook::EyeHome(World), Share = 1.f - FPalmBeachLook::InLobby(World);      // the lobby has a grade of its own
+    const float Ev = EvOf(Watch->Luminance), Home = FPalmBeachLook::EyeHome(World) + CVarEyeHome.GetValueOnGameThread();
+    const float Share = 1.f - FPalmBeachLook::InLobby(World);           // the lobby has a grade of its own
     const float Slow = FMath::Clamp(CVarEyeSlow.GetValueOnGameThread(), .05f, 20.f), Way = Goal(Ev, Home, Share) - Now;
     // As the renderer does it: so many stops a second while it is far, slower and slower over the last one and a half.
     const float Speed = BlinkLeft > 0.f ? 60.f : CutLeft > 0.f ? 14.f : Way > 0.f ? Slow : 4.f * Slow;
-    Now += FMath::Sign(Way) * FMath::Min(FMath::Abs(Way) * (1.f - FMath::Exp(-Dt * Speed / 1.5f)), Speed * Dt);
+    const float Stops = FMath::Min(FMath::Abs(Way) * (1.f - FMath::Exp(-Dt * Speed / 1.5f)), Speed * Dt);
+    Now += FMath::Sign(Way) * Stops;
+    Asked[AskedAt] = Stops;
+    AskedAt = (AskedAt + 1) % int32(UE_ARRAY_COUNT(Asked));
+    // The renderer holds its exposure between the two in the same picture, whatever its own speeds are, and goes on measuring.
     Lid->Settings.AutoExposureMinBrightness = -Now;
-    Lid->Settings.AutoExposureMaxBrightness = -Now + .002f;         // with none between them the renderer thinks the two are a mistake
+    Lid->Settings.AutoExposureMaxBrightness = -Now + .002f;         // with none between them it takes the two for a camera set by hand
     Lid->bEnabled = true;
     Say(*World, Dt, Ev, Home, Share);
 }
 
 void UPalmEye::Say(UWorld& World, float DeltaTime, float Ev, float Home, float Share)
 {
-    const float Gain = FMath::Log2(FMath::Max(Watch->Scale, 1.e-6f) * .78f), Step = FMath::Abs(Gain - GainWas);
+    const float Gain = GainOf(Watch->Scale), Step = FMath::Abs(Gain - GainWas);
     GainWas = Gain;
     const double Time = PalmCity::Clock(&World);
     if (BlinkLeft > 0.f || CutLeft > 0.f) Hush = 8;
@@ -200,7 +215,8 @@ void UPalmEye::Say(UWorld& World, float DeltaTime, float Ev, float Home, float S
     else
     {
         MostStep = FMath::Max(MostStep, Step);
-        if (Step > .25f)
+        // More than the eye asked for lately: in a long frame it closes a long way by itself.
+        if (Step > .25f + FMath::Max(FMath::Max(Asked[0], Asked[1]), FMath::Max(Asked[2], Asked[3])))
         {
             ++Jumps;
             UE_LOG(LogTemp, Display, TEXT("PALM_EYE jump by=%.2f ev=%.2f gain=%.2f ms=%.0f"), Step, Ev, Gain, DeltaTime * 1000.f);
@@ -223,8 +239,8 @@ FString UPalmEye::Status(const UWorld* World)
     const UPalmEye* const Self = World ? World->GetSubsystem<UPalmEye>() : nullptr;
     if (!Self || !Self->bBegun) return TEXT("this map has no eye");
     const float Lum = Self->Watch ? Self->Watch->Luminance : 0.f, Scale = Self->Watch ? Self->Watch->Scale : 0.f;
-    return FString::Printf(TEXT("open=%d ev=%.2f gain=%.2f home=%.2f stops=%.2f level=%.2f..%.2f bias=%.2f cuts=%d jumps=%d"), Self->bOpen ? 1 : 0, EvOf(Lum), Scale > 0.f ? FMath::Log2(Scale * .78f) : 0.f,
-        FPalmBeachLook::EyeHome(World), Self->Now, Self->LevelMin, Self->LevelMax, Self->LevelBias, Self->Cuts, Self->Jumps);
+    return FString::Printf(TEXT("open=%d ev=%.2f gain=%.2f home=%.2f stops=%.2f level=%.2f..%.2f bias=%.2f cuts=%d jumps=%d"), Self->bOpen ? 1 : 0, EvOf(Lum), Scale > 0.f ? GainOf(Scale) : 0.f,
+        FPalmBeachLook::EyeHome(World) + CVarEyeHome.GetValueOnGameThread(), Self->Now, Self->LevelMin, Self->LevelMax, Self->LevelBias, Self->Cuts, Self->Jumps);
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmEyeStatus(TEXT("palm.Eye.Status"), TEXT("palm.Eye.Status: one line of its state."),

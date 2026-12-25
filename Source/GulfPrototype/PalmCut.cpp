@@ -449,7 +449,14 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             : Book.Add(EKind::Crane, FVector(-380., 140. * Hand, 60.), FVector(-880., 300. * Hand, 620.), 56.f, 52.f, 0.f, .1f);
         Shot.LookFrom = bCar ? FVector(300., 0., 60.) : FVector(120., 0., 30.);
         Shot.LookTo = bCar ? FVector(900., 0., 200.) : FVector(420., 0., 60.);
-        if (bCar && Speed < 1100.) Book.Add(EKind::Crane, FVector(-420., 330. * Hand, 230.), FVector(-900., 520. * Hand, 620.), 58.f, 50.f, 0.f, .1f);
+        if (bCar && Speed < 1100. && bRig)
+        {
+            // From behind his bumper up and back, and the street opens before him: what burns over it and beside it is the picture, and not the asphalt round him.
+            FShot& Opens = Book.Add(EKind::Crane, FVector(-560., 215. * Hand, 50.), FVector(-1250., 300. * Hand, 250.), 62.f, 60.f, 0.f, .1f);
+            Opens.LookFrom = FVector(420., 0., 62.);
+            Opens.LookTo = FVector(1400., 0., 130.);
+        }
+        else if (bCar && Speed < 1100.) Book.Add(EKind::Crane, FVector(-420., 330. * Hand, 230.), FVector(-900., 520. * Hand, 620.), 58.f, 50.f, 0.f, .1f);
     }
     if (May(EKind::Shoulder) && !bCar && Scene != EScene::Boards)
         Book.Add(EKind::Shoulder, FVector(-125., 52. * Hand, 60.), FVector(-140., 47. * Hand, 57.), 42.f, 40.f, .004f, .7f, 1).Ahead = 900.f;
@@ -509,6 +516,8 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             const float Lit = Lights(Shot, Him, Then, ThenYaw, &Down);
             Score -= Dark * (1.f - Lit) * (4.f + 12.f * float(FMath::Max(0., Down - .18)));
         }
+        // Steep from above there is nothing behind a car but the road, however brightly it is lit: only when nothing else has room.
+        if (bRig && !bOfRig && Before.Misses < 2) Score -= 14.f * float(FMath::Max(0., -FSight(Shot, Him, Then, ThenYaw, .8).Looks.Z - .24));
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.f) * float(FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Him.Sun.GetSafeNormal2D()));
         if (Him.bChased && !Him.Hunter.IsZero())        // why he runs is to be seen: the nearest of them, too, and not as a dot. He keeps his distance until then
         {

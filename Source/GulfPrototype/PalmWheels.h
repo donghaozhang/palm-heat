@@ -14,7 +14,8 @@ class UTexture2D;
 
 // The wheels of the cars near the camera, as near as the lens brings them. Those the models came with are round, grey and shut. These have letters and tread; behind the spokes one sees
 // a brake that does not turn with them, dull red after a hard stop in the dark; they lie flat where they stand and bulge under what they carry. At speed the spokes give way to
-// the picture of all of them at once, so none seems to turn backwards. The old wheels are only hidden meanwhile: what drives, hits or measures the car knows nothing of it.
+// the picture of all of them at once, so none seems to turn backwards. Then the wheel is not even turned any more: it would look the same, and the blur of the film, which cannot
+// deal with what spins and left the old wheels of a passing car sharp in a blurred body, takes it along with the car. The old wheels are only hidden meanwhile: what drives, hits or measures the car knows nothing of it.
 //   palm.Wheels 0            every car has its own wheels, as before
 //   palm.Wheels.Status       one line in the log
 UCLASS()
@@ -40,7 +41,7 @@ private:
         TWeakObjectPtr<UMaterialInterface> Skin;        // and what it wore: a burnt car keeps its own
         FVector Hub = FVector::ZeroVector, Floor = FVector::ZeroVector, Up = FVector::UpVector;     // under a car nothing has moved yet: where it stood when the road was looked for
         bool bFloor = false;
-        float Heat = 0.f;
+        float Heat = 0.f, Angle = 0.f;                  // of the brake; how far it has turned, degrees
     };
     struct FCar
     {

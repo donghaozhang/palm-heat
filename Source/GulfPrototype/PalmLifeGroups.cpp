@@ -125,7 +125,7 @@ void UPalmLife::Along(const APalmPed& Leads, double Now)
         for (const FVector& Place : {L + Right * Each.Out - Way * Each.Back, L - Way * (105. + 95. * Came), L - Way * (200. + 95. * Came)})
         {
             FVector Floor;
-            if (!Standable(Place, L.Z - 94., Floor, false) || !Hidden(Floor + FVector(0., 0., 94.))) continue;
+            if (!Standable(Place, L.Z - 94., Floor, false) || (!bNewLens && !Hidden(Floor + FVector(0., 0., 94.)))) continue;       // in the first picture of another film camera nobody has seen where he was
             With->SetActorLocationAndRotation(Floor + FVector(0., 0., 94.), Way.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
             With->LastPosition = With->GetActorLocation();
             With->Goal = With->LastPosition + Way * 260.;

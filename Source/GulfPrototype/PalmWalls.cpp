@@ -1488,8 +1488,8 @@ void UPalmWalls::Plan(FWall& Wall)
     Wall.Is = FWall::Plans;
     // The houses are drawn a little coarser from afar, and the slats of a shutter as one even sheet: even its deepest fold lies before that.
     const float Off = Wall.Plane + (Wall.bGarden ? .45f : Wall.bShutter ? 2.3f : Wall.bAlley ? .7f : 1.4f);
-    // Over a wall towards the road there may grow something, wherever that is; and what is glued on makes room for it.
-    const bool bVines = Blooms.Num() > 0 && Wall.bGarden && !Wall.bBack && !Wall.bAlley;
+    // Over a wall towards the road or the alley there may grow something, wherever that is; and what is glued on makes room for it.
+    const bool bVines = Blooms.Num() > 0 && Wall.bGarden && !Wall.bBack;
     const FVector Out = Wall.At.GetUnitAxis(EAxis::X);
     const int32 Line = FMath::RoundToInt32((At | Out) / 400.) * 7 + FMath::RoundToInt32(Out.Rotation().Yaw / 90.);
     const float Much = bVines ? FMath::Clamp(CVarWallsMuch.GetValueOnGameThread(), 0.f, 1.3f) : 0.f;

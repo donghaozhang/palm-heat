@@ -198,6 +198,7 @@ struct FPalmRideState
     bool bDraw = true, bDrawnStill = false;
     bool bSports = false, bLocked = false;
     float Burn = 0.f, Burnt = 0.f;          // how hard the rear wheels spin on the spot, 0 to 1, and for how long
+    float Hot = 0.f;                        // for so long the tyres still smoke from it
     PalmRide::FTold Told;
 
     /** While it brakes evenly the body does not move either, but it hangs by the nose: at rest it is only when the car has stood for a moment. */
@@ -427,6 +428,7 @@ void FPalmRide::Body(APalmVehicle& V, float Dt)
 
     // What holds the car also holds its power back (PalmRoadDynamics), so nothing moves but the wheels.
     const bool bBurns = PalmRide::GBurn != 0 && S->bSports && S->Level == 0 && V.Driver && !V.IsBoarding() && V.bBrake && V.Throttle > .85f && S->Speed.SizeSquared() < 3600.;
+    S->Hot = bBurns ? 1.5f : FMath::Max(0.f, S->Hot - Dt);
     if (bBurns || S->Burn > 0.f)
     {
         S->Burn = FMath::FInterpConstantTo(S->Burn, bBurns ? 1.f : 0.f, Dt, bBurns ? 2.f : 3.5f);
@@ -590,7 +592,13 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     S.bLocked = R.LongAcceleration * FMath::Sign(U) < (V.Driver ? -700.f : -880.f) && Fast > (S.bLocked ? 300.f : 900.f);
     const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
     float Rear = Fast < 250.f ? 0.f : FMath::Max(FMath::Clamp((Aside - 220.f) / 450.f, 0.f, 1.f), R.Handbrake > .5f ? .8f : 0.f);
-    if (S.bSports && V.Throttle > .85f && U > 20.f && U < 420.f && R.LongAcceleration > 420.f) Rear = FMath::Max(Rear, .5f);        // more power than grip
+    // The whole cloud belongs to a real slide. Who drives off or stops in a hurry leaves a wisp, or the street would be white all day.
+    float Smokes = 1.f;
+    if (Rear < .5f && S.bSports && V.Throttle > .85f && U > 20.f && U < 420.f && R.LongAcceleration > 420.f)        // more power than grip
+    {
+        Rear = .5f;
+        if (S.Hot <= 0.f) Smokes = .35f;
+    }
     if (S.Burn > .25f) Rear = FMath::Max(Rear, .75f * S.Burn);
     const float Front = S.bLocked ? .45f : 0.f;
     if (Rear <= 0.f && Front <= 0.f) return;
@@ -602,7 +610,7 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
         const float Slip = Wheel.Rest.X > 0. ? Front : Rear;
         if (Slip <= 0.f || Wheel.SupportNormal.Z < .8f) continue;
         const FVector Hub = V.GetActorTransform().TransformPosition(Wheel.Rest - FVector(0, 0, V.GroundOffset));
-        FPalmSkid::Wheel(V, I, FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z), Wheel.SupportNormal, Speed, Slip, Dt);
+        FPalmSkid::Wheel(V, I, FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z), Wheel.SupportNormal, Speed, Slip, Dt, Wheel.Rest.X > 0. ? .5f : Smokes);
     }
 }
 

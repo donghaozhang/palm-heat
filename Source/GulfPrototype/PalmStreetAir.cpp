@@ -520,8 +520,8 @@ void UPalmStreetAir::Tick(float DeltaSeconds)
             const bool bGrows = Scrap.Grown < 1.f;
             if (bGrows) Scrap.Grown = FMath::Min(1.f, Scrap.Grown + Dt * 3.f);
             if (!bGrows && !Scrap.bMoves && !Scrap.bAir && Was == Scrap.At && At.GetLocation() == Scrap.At) continue;
-            // One that flies past the very lens is a grey wall for a moment.
-            const float Clear = bCrumpled && Scrap.bAir ? FMath::Clamp(float(FVector::Dist(Scrap.At, Eye) - 90.) / 110.f, 0.f, 1.f) : 1.f;
+            // One that flies past the very lens is a grey wall for a moment, and a car throws them up right before the camera that follows it.
+            const float Clear = bCrumpled && Scrap.bAir ? FMath::Clamp(float(FVector::Dist(Scrap.At, Eye) - 200.) / 330.f, 0.f, 1.f) : 1.f;
             At = FTransform(Scrap.Turn.Quaternion(), Scrap.At, FVector(FMath::Max(.001f, Scrap.Size * Scrap.Grown * Clear)));
             bAny = true;
         }

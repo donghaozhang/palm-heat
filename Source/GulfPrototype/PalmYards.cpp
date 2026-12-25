@@ -35,8 +35,8 @@ const TCHAR* const Guests[] = {TEXT("Palmetto"), TEXT("Cabana"), TEXT("Drover"),
 constexpr double Over = 240., Pit = -70.;       // cm: what lies that far below the foot of the wall is no pavement
 constexpr double Back = 18.;                    // posts and kerbs stand out over the front of a yard by less: all of it stands back, and the pavement is free to its edge
 constexpr int32 PlacesAStep = 6, AtOnce = 14000;
-// From here to the middle of a part, not to its near end. The wire goes out in its own small pictures long before that, so that nobody sees it come.
-constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 15000.f, BushFar = 16000.f, LampFar = 9000.f, PoleFar = 13000.f, WireCell = 28.f;
+// From here to the middle of a part, not to its near end. The wire goes out in its own small pictures long before that, so that nobody sees it come. Its meshes are wide, eleven centimetres: from a car in the street finer ones are only specks.
+constexpr float FineFar = 6500.f, WheelFar = 14000.f, WireFar = 8000.f, BushFar = 16000.f, LampFar = 9000.f, PoleFar = 13000.f, WireCell = 44.f;
 
 // 0 by day, 1 when it is night enough for lamps.
 float NightOf(const UWorld* World)
@@ -306,10 +306,10 @@ void UPalmYards::Skins()
         if (Wire)
         {
             Wire->SetTextureParameterValue(TEXT("Albedo"), Picture(FPalmYardPaint::NetSide, Drawn.Net, true));
-            Wire->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.62f, .64f, .65f, 1.f));
+            Wire->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.78f, .80f, .81f, 1.f));
             Wire->SetVectorParameterValue(TEXT("Glow"), FLinearColor::Black);
             Wire->SetScalarParameterValue(TEXT("Roughness"), .5f);
-            Wire->SetScalarParameterValue(TEXT("Metallic"), .4f);
+            Wire->SetScalarParameterValue(TEXT("Metallic"), 0.f);      // zinc gone dull: bright metal is black against the sun
             Wire->SetScalarParameterValue(TEXT("Opacity"), 1.f);
             Wire->SetScalarParameterValue(TEXT("UseSurfaceMask"), 0.f);
         }

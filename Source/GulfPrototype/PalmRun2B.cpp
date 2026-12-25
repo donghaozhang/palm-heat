@@ -463,7 +463,7 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
     const double SprintStride = V <= GRun2Sprint.SpeedRef
         ? 2. * (GRun2Sprint.SpeedRef * 60. / GRun2Sprint.StepsPerMinute) * FMath::Pow(V / GRun2Sprint.SpeedRef, double(GRun2Sprint.StepGrow))
         : 2. * V * 60. / FMath::Lerp(GRun2Sprint.StepsPerMinute, GRun2SprintFast.StepsPerMinute, Fast);
-    const double Stride = FMath::Lerp(JogStride, SprintStride, double(M));
+    const double Stride = FMath::Lerp(JogStride, SprintStride, double(M)) * PalmRun2SeamB::Longer();
 
     FPoseContext Mine(Output);
     Mine.ResetToRefPose();

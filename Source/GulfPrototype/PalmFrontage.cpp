@@ -985,9 +985,11 @@ void UPalmFrontage::Throw(float DeltaSeconds, float Night, const FVector& Eye, c
         {
             Each.At = INDEX_NONE;
             for (const int32 I : Best) if (!Throws.ContainsByPredicate([I](const FThrow& Other) { return Other.At == I; })) { Each.At = I; break; }
-            if (Each.At == INDEX_NONE) continue;
+            // It may have been taken away since they were chosen.
+            const PalmFrontShapes::FLamp* const Its = LampAt(Each.At);
+            if (!Its) { Each.At = INDEX_NONE; continue; }
             // One under a roof shines down, one on the wall is lit from before it: what one sees of it is the wall.
-            const PalmFrontShapes::FLamp& To = *LampAt(Each.At);
+            const PalmFrontShapes::FLamp& To = *Its;
             Lamp->SetWorldLocationAndRotation(To.At + (To.bDown ? FVector::ZeroVector : FRotator(0., To.Yaw, 0.).Vector() * 26.), To.bDown ? FRotator(-86., To.Yaw, 0.) : FRotator(-24., To.Yaw + 180., 0.));
             Lamp->SetVisibility(true);
         }

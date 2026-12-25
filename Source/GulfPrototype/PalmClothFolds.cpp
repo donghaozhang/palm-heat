@@ -70,8 +70,22 @@ const FPalmStuff PalmStuffs[] =
 // Shoes that hang on the same picture as trousers do, by how many triangles they have, and the height they end at. Nothing folds or swings below it.
 struct FPalmShoes { uint32 Triangles; float Top; };
 const FPalmShoes PalmShoes[] = { { 7484, 10.5f }, { 9374, 14.5f }, { 7332, 9.5f } };
-constexpr int32 PalmStiff = 256;                // told that something hangs over it
+constexpr int32 PalmStiff = 256, PalmAskedKit = 512, PalmAskedJacket = 1024;       // beside its row: told that something hangs over it; asked on somebody with badge and belt, or with a jacket
 constexpr uint32 PalmFullShirt = 16000;         // the shirt that goes on down inside the trousers has more triangles than this; the front that shows under a jacket has fewer
+
+// All that is done here in one frame ends before this, in seconds; nothing new is begun after the first of the two.
+constexpr double PalmFoldsBegin = 90e-6, PalmFoldsEnd = 150e-6;
+
+const FName PalmFoldsNames[] = { TEXT("Crease"), TEXT("Sharp"), TEXT("Split"), TEXT("Shod"), TEXT("Bulge"), TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose"), TEXT("Ironed") };
+constexpr int32 PalmFoldsSeen = 5;              // from here on they are seen also where nothing folds
+
+/** What is worn over a shirt, by the name of its picture. */
+bool PalmFoldsOver(const FString& Name)
+{
+    static const TCHAR* const Over[] = { TEXT("jacket"), TEXT("vest"), TEXT("coat"), TEXT("bomber"), TEXT("puff"), TEXT("winter"), TEXT("shirt_open"), TEXT("zipper") };
+    for (const TCHAR* const Word : Over) if (Name.Contains(Word, ESearchCase::CaseSensitive)) return true;
+    return false;
+}
 
 FString PalmFoldsPicture(const UMaterialInstanceDynamic& Paint, const TCHAR* Slot)
 {
@@ -123,7 +137,7 @@ void UPalmClothFolds::FHangs::Swing(const FVector& Now, const FVector& Rest, flo
 }
 
 /** Takes somebody up. False when he is no figure of ours. */
-bool UPalmClothFolds::Meet(USkinnedMeshComponent& Part, bool bCut)
+bool UPalmClothFolds::Meet(USkinnedMeshComponent& Part)
 {
     ACharacter* const Who = UPalmSkin::Whose(&Part);
     const bool bCar = Cast<APalmVehicle>(Part.GetOwner()) != nullptr;
@@ -144,59 +158,96 @@ bool UPalmClothFolds::Meet(USkinnedMeshComponent& Part, bool bCut)
     Each.Figure = Mesh;
     Each.bWoman = Mesh->GetName().Contains(TEXT("Female_"));
     Each.bSits = bCar;
-    Each.On = bCut ? 1.f : 0.f;
-    Tell(Part);
+    for (const FSkeletalMaterial& Worn : Mesh->GetMaterials())
+        if (Worn.MaterialInterface && PalmFoldsOver(Worn.MaterialInterface->GetName().ToLower())) { Each.bJacket = true; break; }
     Near.Add(Each);
     ++Met;
     return true;
 }
 
-/** Tells the paints on him what stuff they are. A paint is told once, whoever wears it. */
-void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
+/** Tells the paints on him what stuff they are, from the one on where it was left. A paint is told once, whoever wears it. False: the time is up, and there are more. */
+bool UPalmClothFolds::Tell(FWears& Who, double Until)
 {
+    USkinnedMeshComponent* const Part = Who.Part.Get();
     // What is worn under a jacket has no room to swell or swing, no more than a shirt under badge and belt.
-    static const TCHAR* const Over[] = { TEXT("jacket"), TEXT("vest"), TEXT("coat"), TEXT("bomber"), TEXT("puff"), TEXT("winter"), TEXT("shirt_open"), TEXT("zipper") };
-    const auto IsOver = [](const FString& Name) { for (const TCHAR* const Word : Over) if (Name.Contains(Word)) return true; return false; };
-    bool bKit = UPalmKit::Wears(&Part), bJacket = false;
-    const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Part.GetSkinnedAsset());
+    const bool bKit = Part && UPalmKit::Wears(Part);
+    const int32 Asks = (bKit ? PalmAskedKit : 0) | (Who.bJacket ? PalmAskedJacket : 0);
+    const USkeletalMesh* const Mesh = Part ? Cast<USkeletalMesh>(Part->GetSkinnedAsset()) : nullptr;
     const FSkeletalMeshRenderData* const Data = Mesh ? Mesh->GetResourceForRendering() : nullptr;
-    if (Mesh) for (const FSkeletalMaterial& Each : Mesh->GetMaterials()) bJacket |= Each.MaterialInterface && IsOver(Each.MaterialInterface->GetName());
-    for (int32 Slot = 0; Slot < Part.GetNumMaterials(); ++Slot)
+    for (const int32 Num = Part ? Part->GetNumMaterials() : 0; Who.Slot < Num; ++Who.Slot)
     {
-        UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Slot));
+        const int32 Slot = Who.Slot;
+        UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot));
         if (!Paint || !Paint->GetMaterial() || Paint->GetMaterial()->GetFName() != PalmFoldsPaint) continue;
-        if (const int32* const Before = Told.Find(Paint); Before && ((*Before & PalmStiff) || (!bKit && !bJacket))) continue;
+        const int32* const Before = Told.Find(Paint);
+        const int32 Was = Before ? *Before : 0;
+        const bool bKnown = Before != nullptr;
+        if (bKnown && ((Was & PalmStiff) || (Was & Asks) == Asks)) continue;
+        if (FPlatformTime::Seconds() > Until) return false;
         const FString Name = PalmFoldsPicture(*Paint, TEXT("Normal")) + TEXT(" ") + PalmFoldsPicture(*Paint, TEXT("BaseColor"));
         const FPalmStuff* Is = PalmStuffs;
-        while (*Is->Word && !(Name.Contains(Is->Word) && (!*Is->Also || Name.Contains(Is->Also)))) ++Is;
-        const bool bStiff = !Is->bLegs && (bKit || (bJacket && !IsOver(Name)));
-        if (Told.Contains(Paint) && !bStiff) continue;
-        Told.Add(Paint, int32(Is - PalmStuffs) | (bStiff ? PalmStiff : 0));
+        const auto Says = [&Name](const TCHAR* Word) { return Name.Contains(Word, ESearchCase::CaseSensitive); };
+        while (*Is->Word && !(Says(Is->Word) && (!*Is->Also || Says(Is->Also)))) ++Is;
+        const bool bStiff = !Is->bLegs && (bKit || (Who.bJacket && !PalmFoldsOver(Name)));
+        Told.Add(Paint, int32(Is - PalmStuffs) | (Was & (PalmAskedKit | PalmAskedJacket)) | Asks | (bStiff ? PalmStiff : 0));
+        if (bKnown && !bStiff) continue;
         bool bTucked = false;
-        float Shod = Name.Contains(TEXT("shorts")) ? 14.5f : 0.f;
+        float Shod = Says(TEXT("shorts")) ? 14.5f : 0.f;
         if (Data && !Data->LODRenderData.IsEmpty())
             for (const FSkelMeshRenderSection& One : Data->LODRenderData[0].RenderSections)
             {
-                if (One.MaterialIndex == Slot) bTucked |= One.NumTriangles > PalmFullShirt && Name.Contains(TEXT("shirt_classic"));
-                if (Part.GetMaterial(One.MaterialIndex) == Paint)
+                if (One.MaterialIndex == Slot) bTucked |= One.NumTriangles > PalmFullShirt && Says(TEXT("shirt_classic"));
+                if (Part->GetMaterial(One.MaterialIndex) == Paint)
                     for (const FPalmShoes& Shoes : PalmShoes) if (One.NumTriangles == Shoes.Triangles) Shod = FMath::Max(Shod, Shoes.Top);
             }
-        Paint->SetScalarParameterValue(TEXT("Crease"), Is->Crease);
-        Paint->SetScalarParameterValue(TEXT("Sharp"), Is->Sharp);
-        Paint->SetScalarParameterValue(TEXT("Split"), Is->bLegs ? 200.f : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Shod"), Shod);
-        Paint->SetScalarParameterValue(TEXT("Loose"), !bStiff ? Is->Loose : bKit ? -1.f : 0.f);         // below 0 a belt holds the hem also when he sits
-        Paint->SetScalarParameterValue(TEXT("Bulge"), bStiff ? 0.f : .8f);
-        // Below 0 it stays in the trousers, but does not hang over the belt. Next to nothing: the figure's maker has cut it off at the belt, and it only must not swing there.
-        Paint->SetScalarParameterValue(TEXT("Tuck"), bTucked ? (bStiff ? -1.f : 1.f) : Name.Contains(TEXT("tucked")) ? .001f : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Twill"), bStuff ? Is->Twill : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Grain"), bStuff ? Is->Grain : 0.f);
-        Paint->SetScalarParameterValue(TEXT("Ironed"), bStuff ? Is->Ironed : 0.f);
-        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f stiff=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
-            Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0, Shod, bStiff ? 1 : 0);
+        const float Its[] =
+        {
+            Is->Crease, Is->Sharp, Is->bLegs ? 200.f : 0.f, Shod, bStiff ? 0.f : .8f,
+            // Below 0 it stays in the trousers, but does not hang over the belt. Next to nothing: the figure's maker has cut it off at the belt, and it only must not swing there.
+            bTucked ? (bStiff ? -1.f : 1.f) : Says(TEXT("tucked")) ? .001f : 0.f,
+            bStuff ? Is->Twill : 0.f, bStuff ? Is->Knit : 0.f, bStuff ? Is->Wear : 0.f, bStuff ? Is->Grain : 0.f,
+            !bStiff ? Is->Loose : bKit ? -1.f : 0.f,        // below 0 a belt holds the hem also when he sits
+            bStuff ? Is->Ironed : 0.f
+        };
+        static_assert(UE_ARRAY_COUNT(Its) == UE_ARRAY_COUNT(PalmFoldsNames));
+        for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Its)); ++I)
+        {
+            float Now = 0.f;        // each one that changes is a message to the thread that draws
+            if (!Paint->GetScalarParameterValue(PalmFoldsNames[I], Now) || Now != Its[I]) Paint->SetScalarParameterValue(PalmFoldsNames[I], Its[I]);
+        }
+        Lines.Add({Slot, int32(Is - PalmStuffs), Shod, bTucked, bStiff});
     }
+    Who.Slot = INDEX_NONE;
+    return true;
+}
+
+/** Whoever is new is measured, and his paints are told what they are: piece by piece, the nearest first, and no more of it in one frame than there is time for. False: there is more to do. */
+bool UPalmClothFolds::Dress(double Until, double Now)
+{
+    const auto Ready = [this, Until, Now](FWears& Who)
+    {
+        if (Who.Slot != INDEX_NONE && !Tell(Who, Until)) return false;
+        if (!Who.bTold) { Who.bTold = true; Who.On = Now - LastCut < .5 ? 1.f : 0.f; }      // just after a cut nobody should see the folds come
+        return true;
+    };
+    for (FWears& Each : Near) if (!Ready(Each)) return false;
+    while (!Wanted.IsEmpty())
+    {
+        if (FPlatformTime::Seconds() > Until) return false;
+        USkinnedMeshComponent* const Part = Wanted[0].Get();
+        Wanted.RemoveAt(0);
+        if (Part && Meet(*Part) && !Ready(Near.Last())) return false;
+    }
+    while (!Lines.IsEmpty())
+    {
+        if (FPlatformTime::Seconds() > Until) return false;
+        const FLine Line = Lines[0];
+        Lines.RemoveAt(0);
+        const FPalmStuff& Is = PalmStuffs[Line.Row];
+        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f stiff=%d"), Line.Slot, Line.Row, Is.Crease, Is.Sharp,
+            Is.Twill, Is.Knit, Is.Wear, Is.Grain, Is.Loose, Line.bTucked ? 1 : 0, Line.Shod, Line.bStiff ? 1 : 0);
+    }
+    return true;
 }
 
 /** Everything back as it was. */
@@ -206,9 +257,10 @@ void UPalmClothFolds::Forget()
     for (const FWears& Each : Near) if (USkinnedMeshComponent* const Part = Each.Part.Get()) Part->SetCustomPrimitiveDataFloatArray(First, MakeArrayView(Naught, Numbers));
     for (const TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, int32>& Each : Told)
         if (UMaterialInstanceDynamic* const Paint = Each.Key.Get())
-            for (const TCHAR* const Name : { TEXT("Tuck"), TEXT("Twill"), TEXT("Knit"), TEXT("Wear"), TEXT("Grain"), TEXT("Loose"), TEXT("Ironed") }) Paint->SetScalarParameterValue(Name, 0.f);
+            for (int32 I = PalmFoldsSeen; I < int32(UE_ARRAY_COUNT(PalmFoldsNames)); ++I) Paint->SetScalarParameterValue(PalmFoldsNames[I], 0.f);
     Near.Reset();
     Told.Reset();
+    Wanted.Reset();
 }
 
 /** Who is near the lens now. */
@@ -236,11 +288,12 @@ void UPalmClothFolds::Choose(const FVector& Eye, const FRotator& Way, float Fov,
     const int32 Most = FMath::Min(FMath::Clamp(CVarPalmFoldsMost.GetValueOnGameThread(), 0, 16), PalmCity::Now(this).Late > .2f ? 3 : 16);        // the frames are late: three are enough
     if (Bids.Num() > Most) Bids.SetNum(Most);
     for (FWears& Each : Near) if (!Each.bLeaves && !Bids.ContainsByPredicate([&Each](const FBid& Bid) { return Each.Part == Bid.Part; })) Each.bLeaves = true;
+    Wanted.Reset();
     for (const FBid& Bid : Bids)
     {
-        if (Bid.bHas) { Tell(*Bid.Part); continue; }        // he may have been dressed anew
-        if (FWears* const Back = Near.FindByPredicate([&Bid](const FWears& Each) { return Each.Part == Bid.Part; }); Back && Back->Figure == Bid.Part->GetSkinnedAsset()) { Back->bLeaves = false; continue; }
-        Meet(*Bid.Part, bCut);
+        FWears* const Has = Near.FindByPredicate([&Bid](const FWears& Each) { return Each.Part == Bid.Part; });
+        if (!Has) Wanted.Add(Bid.Part);
+        else if (Has->Figure == Bid.Part->GetSkinnedAsset()) { Has->bLeaves = false; Has->Slot = 0; }       // he may have been dressed anew
     }
 }
 
@@ -250,6 +303,7 @@ bool UPalmClothFolds::Live(FWears& Each, float Seconds, float Dt, float Deep, fl
     USkinnedMeshComponent* const Part = Each.Part.Get();
     USkinnedMeshComponent* const Leader = Each.Leader.Get();
     if (!Part) return false;
+    if (!Each.bTold) return !Each.bLeaves;
     float Its[Numbers] = {};
     const bool bThere = Leader && Part->GetSkinnedAsset() == Each.Figure.Get();
     Each.On = bThere ? FMath::FInterpConstantTo(Each.On, Each.bLeaves ? 0.f : 1.f, Dt, 3.f) : 0.f;
@@ -329,6 +383,7 @@ void UPalmClothFolds::Tick(float DeltaSeconds)
     const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.) || !bWas;
     LastEye = Eye;
     bWas = true;
+    if (bCut) LastCut = Now;
     if (bCut || Now >= NextChoice)
     {
         NextChoice = Now + .2;
@@ -340,21 +395,22 @@ void UPalmClothFolds::Tick(float DeltaSeconds)
     const double Gust = FMath::Clamp((FMath::Sin(Now * .41) + .6 * FMath::Sin(Now * .93 + 1.) + .5 * FMath::Sin(Now * 1.7) - .3) / 1.25, 0., 1.);
     Blown = FVector(-.87, .49, 0.) * ((City.bRoof ? .15 : 1.) * (1. - .6 * FMath::Clamp(double(City.Wet), 0., 1.)) * (.3 + 1.9 * Gust));
     for (int32 I = Near.Num() - 1; I >= 0; --I) if (!Live(Near[I], float(Now), DeltaSeconds, Deep, Sways)) Near.RemoveAtSwap(I);
-
-    const double Ms = (FPlatformTime::Seconds() - From) * 1000.;
-    Spent += Ms;
-    Worst = FMath::Max(Worst, Ms);
-    ++Frames;
-    if (Near.Num() && Now >= NextLine)
+    // One piece at least is done in every frame, however late it is.
+    if (Dress(FMath::Max(From + PalmFoldsBegin, FPlatformTime::Seconds() + 2e-6), Now) && Near.Num() && Now >= NextLine)
     {
         NextLine = Now + 2.;
         UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH %s"), *Status());
     }
+    const double Took = FPlatformTime::Seconds() - From;
+    Spent += Took * 1000.;
+    Worst = FMath::Max(Worst, Took * 1000.);
+    if (Took > PalmFoldsEnd) ++Long;
+    ++Frames;
 }
 
 FString UPalmClothFolds::Status() const
 {
-    FString Text = FString::Printf(TEXT("near=%d met=%d paints=%d us=%.1f worst_us=%.0f wind=%.1f"), Near.Num(), Met, Told.Num(), Frames ? Spent / Frames * 1000. : 0., Worst * 1000., Blown.Size());
+    FString Text = FString::Printf(TEXT("near=%d met=%d paints=%d us=%.1f worst_us=%.0f long=%d/%d wind=%.1f"), Near.Num(), Met, Told.Num(), Frames ? Spent / Frames * 1000. : 0., Worst * 1000., Long, Frames, Blown.Size());
     if (!Near.Num()) return Text;
     const FWears& One = Near[0];
     const float* const S = One.Said;

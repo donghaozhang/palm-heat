@@ -425,6 +425,7 @@ struct FPalmDriveCamState
     static void HoodBounds(const APalmVehicle& V, FPalmDriveCamState& S);
     static void HoodPlaces(const APalmVehicle& V, FPalmDriveCamState& S, PalmDriveCam::FFacts& F);
     static void RideFacts(const APalmVehicle& V, PalmDriveCam::FFacts& F);
+    static void Stance(const APalmVehicle& V, FPalmCarStance& Out);
     static void Stick(APalmVehicle& V, float Yaw, float Pitch);
 
     bool bCabinEye = false, bCabinHead = false;
@@ -1833,6 +1834,35 @@ void FPalmDriveCamState::RideFacts(const APalmVehicle& V, PalmDriveCam::FFacts& 
     }
     if (const UCameraComponent* Own = V.Driver->FindComponentByClass<UCameraComponent>()) F.WalkFov = Own->FieldOfView;
     F.WalkAt = (V.ExitCapsule + Look.RotateVector(Side)) * .01;
+}
+
+void FPalmDriveCamState::Stance(const APalmVehicle& V, FPalmCarStance& Out)
+{
+    double Front = 0., Rear = 0., Radius = 0.;
+    float Bounce = 0.f;
+    int32 Fronts = 0, Rears = 0;
+    for (const APalmVehicle::FRoadWheel& Wheel : V.RoadWheels)
+    {
+        Radius += Wheel.Rest.Z;
+        if (Wheel.Rest.X > 0.) { Front += Wheel.Rest.X; Bounce += Wheel.SuspensionOffset; ++Fronts; }
+        else { Rear += Wheel.Rest.X; ++Rears; }
+    }
+    if (Fronts > 0 && Rears > 0)
+    {
+        Out.Front = Front / Fronts; Out.Rear = Rear / Rears; Out.Bounce = Bounce / Fronts;
+        Out.Radius = FMath::Clamp(Radius / (Fronts + Rears), 24., 60.);
+    }
+    const FPalmRoadDynamics& Road = V.Road;
+    const float Ahead = float(FVector::DotProduct(Road.Velocity, V.GetActorForwardVector())), Pace = FMath::Max(100.f, FMath::Abs(Ahead));
+    const float Asked = Ahead * FMath::Tan(FMath::Clamp(Road.SteerAngle, -.8f, .8f)) / FMath::Max(80.f, Road.FrontAxle + Road.RearAxle), Most = .85f * Road.TyreGrip / Pace;
+    Out.SteerRate = FMath::RadiansToDegrees(FMath::Clamp(Asked, -Most, Most));
+}
+
+FPalmCarStance FPalmCarStance::Of(const APalmVehicle& Car)
+{
+    FPalmCarStance Out;
+    FPalmDriveCamState::Stance(Car, Out);
+    return Out;
 }
 
 void FPalmDriveCamState::HoodPlaces(const APalmVehicle& V, FPalmDriveCamState& S, PalmDriveCam::FFacts& F)

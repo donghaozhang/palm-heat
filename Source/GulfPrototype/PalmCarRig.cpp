@@ -268,8 +268,8 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             for (const int32 High : {0, 1})
             {
                 const double Tall = FMath::Min((bOver ? 232. : 112.) + (bOver ? 60. : 96.) * High, Tallest);
-                Put(EKind::Side, 1, Side, High, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(15., 0., Over(102. + .4 * Head)), FVector(10., 0., Over(106. + .4 * Head)), Lens(bBike ? 2.7 : 1.9), Lens(bBike ? 2.4 : 1.6),
-                    .008f + .002f * Night, .16f, 5.8f, 3.f, Roomy + (High ? 0.f : .5f));      // he is below the middle: what he drives past is worth more than the road before him
+                Put(EKind::Side, 1, Side, High, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(15., 0., Over(118. + .3 * Head)), FVector(10., 0., Over(122. + .3 * Head)), Lens(bBike ? 2.8 : 2.15), Lens(bBike ? 2.4 : 1.7),
+                    .008f + .002f * Night, .16f, 5.8f, 3.f, Roomy + (High ? 0.f : .5f));      // he has the lower half: what he drives past is worth more than the road before him, and it begins with more of it
             }
             break;
         }

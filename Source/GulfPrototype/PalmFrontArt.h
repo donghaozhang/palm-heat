@@ -21,7 +21,7 @@ enum class EPalmPlate : uint8 { TealDoor, WalnutDoor, SteelDoor, SlatDoor, JetDo
 namespace PalmFrontArt
 {
 constexpr int32 Side = 2048, Unit = 256, Rim = 8;       // points: the whole picture, the place one surface has in it, and how much of that goes on past the metre
-constexpr int32 BoardWide = 1024, BoardHigh = 2048, Names = 14;     // one board below the other; below them plain colours that shine, and two square ones
+constexpr int32 BoardWide = 2048, BoardHigh = 2048, Names = 28, Squares = 6;     // two rows of boards, one below the other; below them plain colours that shine, and some square ones
 enum EGlow : int32 { Warm, Cold, Rose, Aqua, Amber, Lime, Ruby, Moon, Glows };
 constexpr int32 Rooms = 12, RoomWide = 256;             // the first six are of people who live there or pass through, the others are shops
 
@@ -30,11 +30,16 @@ FIntRect Cell(EPalmSkin Skin);
 FIntRect Cell(EPalmPlate Plate);
 /** On the picture of the boards, from 0 to 1. */
 FVector2f Glow(EGlow Which);
+/** Where on that picture a name or a square sign is, its upper left and its lower right corner. The first square has rooms to let, the others hang in the windows of shops. */
+void Board(int32 Name, FVector2f& A, FVector2f& B);
+void Square(int32 Which, FVector2f& A, FVector2f& B);
+/** What the sign says is what one sees behind the glass. */
+int32 RoomOf(int32 Name);
 /** What has to be drawn first, as letters are nothing a program can paint by itself. The first Names of them are the boards. */
 TConstArrayView<const TCHAR*> Words();
 
 struct FSheets { FPalmPicture Colour, Bumps, Shine, Boards; };
-/** Takes a second or so: for the background. */
+/** For the background, where it takes all the hands it can get. */
 void Paint(FSheets& Into, const FPalmLetters& Letters);
 /** The five walls of a room as one sees them from the street: the far one, that on the left, that on the right, the ceiling and the floor. The last four begin at the pane. */
 void Room(int32 Kind, TArray<FPalmPicture>& Walls);

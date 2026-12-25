@@ -23,9 +23,10 @@ constexpr uint32 SchemeRows[PalmHouseInk::Schemes][PalmHouseInk::PerScheme] = {
     {0xDDCBA9, 0xC4B290, 0xFBF5E6, 0xC2564A, 0x2E8C8C, 0xF5EDDA, 0xC2564A, 0x5B3F33}};    // sand, coral
 constexpr uint8 SchemeKinds[PalmHouseInk::PerScheme] = {Is(12, 4), Is(13, 5), Is(11, 5), Is(10, 3), Is(10, 3), Is(13, 1), Is(13, 1), Is(8, 2)};
 
+// By day a pane is a dim mirror: what one sees of a window from the street is the sky in it, not the room.
 constexpr FRow CommonRows[] = {
     {0xB4AEA2, Is(13, 6)}, {0x7C776E, Is(13, 5)}, {0x3E3C3B, Is(13, 2)}, {0x9A938A, Is(14, 2)}, {0xBE6A45, Is(11, 3)}, {0x8E4630, Is(12, 3)}, {0x22272A, Is(7, 0)}, {0xB9BDBE, Is(6, 9)}, {0x5C6266, Is(8, 9)},
-    {0xA9AFAF, Is(9, 9)}, {0x87553A, Is(12, 2)}, {0x9A6B43, Is(11, 2)}, {0x5C3F2B, Is(11, 2)}, {0xA88B68, Is(12, 3)}, {0x1D2B33, Is(1, 0)}, {0x35566A, Is(1, 0)}, {0xFFC878, Is(2, 12)}, {0xDCEBFF, Is(2, 12)}, {0xFFF1CF, Is(4, 15)},
+    {0xA9AFAF, Is(9, 9)}, {0x87553A, Is(12, 2)}, {0x9A6B43, Is(11, 2)}, {0x5C3F2B, Is(11, 2)}, {0xA88B68, Is(12, 3)}, {0x82939B, Is(1, 11)}, {0x6A96AC, Is(1, 11)}, {0xFFC878, Is(2, 12)}, {0xDCEBFF, Is(2, 12)}, {0xFFF1CF, Is(4, 15)},
     {0xFF3A28, Is(4, 15)}, {0x4F7A35, Is(9, 0)}, {0x2F5528, Is(9, 0)}, {0x9B8A4D, Is(11, 0)}, {0xD6407F, Is(9, 0)}, {0xC8322C, Is(9, 0)}, {0xEDB72F, Is(9, 0)}, {0xB9633F, Is(11, 3)}, {0xF7F5EE, Is(9, 3)}, {0xEFE3C8, Is(11, 3)},
     {0xD9CFB8, Is(11, 2)}, {0x2A2A2C, Is(12, 0)}, {0x24416B, Is(11, 1)}, {0x2FA5A0, Is(11, 1)}, {0xEC7A63, Is(11, 1)}, {0xF3C640, Is(11, 1)}, {0xFF5FA0, Is(4, 15)}, {0x4FF0D8, Is(4, 15)}, {0x5AA4FF, Is(4, 15)}};
 static_assert(UE_ARRAY_COUNT(CommonRows) == PalmHouseInk::Inks - PalmHouseInk::Common);

@@ -50,13 +50,13 @@ struct FPalmRideWheel
     float Lift = 0.f;                   // the height it rests at: the ground under it, or the edge its tread leans on
     float Turn = 0.f, Rate = 0.f;       // degrees, and degrees a second
 
-    void Forget() { Num = Last = 0; }
+    void Forget() { Num = Last = 0; Edge = 0.f; bKnown = false; }
 
     /** The ground is this high there. */
     void See(const FVector2D& Place, float Z);
 
-    /** Hub: where it is now, straight over ground as high as Under. Forward: the way it rolls. */
-    void Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under);
+    /** Hub: where it is now, straight over ground as high as Under. Forward: the way it rolls. Returns how high the edge is that it meets in this moment, or 0. */
+    float Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under);
 
     /** How far ahead a tyre first touches an edge as high as a kerb. */
     static float Reach(float Radius) { return FMath::Sqrt(Kerb * (2.f * Radius - Kerb)); }
@@ -65,5 +65,7 @@ struct FPalmRideWheel
 private:
     FVector2D At[Most];
     float Height[Most] = {};
+    float Edge = 0.f, Was = 0.f;        // one step ago: the edge it leaned on, the ground straight under it
     int32 Num = 0, Last = 0;
+    bool bKnown = false;
 };

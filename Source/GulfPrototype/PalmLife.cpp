@@ -229,13 +229,14 @@ int32 UPalmLife::BestSeat(const FVector& At, const FVector& Ahead, double Least,
 {
     int32 Best = INDEX_NONE;
     double BestScore = 1.e12;
-    const bool bPicture = bCut && Bench == INDEX_NONE && CVarOffStage.GetValueOnGameThread() != 0;       // a new picture: the tables in it first
+    const bool bPicture = (bCut || bNewLens) && Bench == INDEX_NONE && CVarOffStage.GetValueOnGameThread() != 0;       // a new picture: the tables in it first
     for (int32 I = 0; I < Seats.Num(); ++I)
     {
         const FSeat& Seat = Seats[I];
         if (Seat.bTaken || Seat.Known == 2 || (bRains && Seat.Known == 1 && !Seat.bRoof) || (Bench != INDEX_NONE && Seat.bBench != (Bench != 0))) continue;
         const double Far = FVector::Dist2D(Seat.At, Ahead);
         double Score = Far + (I * 7919 % 977) * .8 + (bPicture && !InPicture(Seat.At) ? 6000. : 0.);
+        if (bPicture && bNewLens && InPicture(Seat.At)) Score = FMath::Abs(FVector::Dist2D(Seat.At, Eyes) - 1000. / Wide()) + (I * 7919 % 977) * .4;       // near the lens rather than far down the street
         if (Far > Most || Score - 5100. >= BestScore || FVector::DistSquared2D(Seat.At, At) < FMath::Square(Least) || FMath::Abs(Seat.At.Z - At.Z) > 900. || Not.Contains(I) || !Stands(Seat)) continue;
         const int32 Beside = Mates(I);
         if (Beside >= 3) continue;
@@ -786,10 +787,11 @@ void UPalmLife::Put(APalmPed& Ped, int32 Which, double Now)
 // Somebody for a chair, twice a second; while the picture is still black, all of them.
 void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now)
 {
-    int32 Left = bCovered ? 4 : bCut ? (CVarOffStage.GetValueOnGameThread() != 0 ? 5 : 3) : 1, Looked = 0;
-    const double Least = bCovered ? 450. : 1200.;
+    const bool bNew = bCut || bNewLens;
+    int32 Left = bCovered ? 4 : bNew ? (CVarOffStage.GetValueOnGameThread() != 0 ? 5 : 3) : 1, Looked = 0;
+    const double Least = bCovered ? 450. : bNewLens ? 350. : 1200.;     // in a film he may stand beside a table, and it must not be empty for that
     // The groups in the street want guests, too, as long as there is a place for one. In the rain the roofed chairs come first.
-    const bool bGroupsFirst = !bCovered && !bCut && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)
+    const bool bGroupsFirst = !bCovered && !bNew && !bRains && Standing(true) * 100 < Invited * 45 && Scenes.ContainsByPredicate([](const FScene& Each)
     {
         for (int32 I = Each.Kind == EScene::Music ? 1 : 0; I < Each.Places.Num(); ++I) if (!Each.Places[I].Ped.IsValid()) return true;
         return false;
@@ -806,13 +808,15 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
         if (Man.bGuest && !Guest && bGroupsFirst) continue;
         const double Behind = FMath::Min(FVector::Dist2D(P, At), FVector::Dist2D(P, Ahead));
         const bool bNearer = Guest && Behind < Forgotten;
-        if (Guest && (Guest->Stage != EStage::Sits || (bNearer && (CVarOffStage.GetValueOnGameThread() == 0 || (!(bCut && !InPicture(P)) && (FVector::Dist2D(P, Ahead) < OffStage || FVector::Dist2D(P, Eyes) < OffStage * .6)))))) continue;
+        if (Guest && (Guest->Stage != EStage::Sits || (bNearer && (CVarOffStage.GetValueOnGameThread() == 0 || (!(bNew && !InPicture(P)) && (FVector::Dist2D(P, Ahead) < OffStage || FVector::Dist2D(P, Eyes) < OffStage * .6)))))) continue;
+        // The film may go back to the last picture, and there he has his place.
+        if (Guest && bNewLens && FVector::DistSquared2D(P, LastEyes) < FMath::Square(OffStage) && FVector::DotProduct((P - LastEyes).GetSafeNormal2D(), LastGaze) > LastEdge && FVector::DistSquared2D(LastEyes, Eyes) < FMath::Square(OffStage)) continue;
         ++Looked;
         const bool bSeen = !bCovered && !Hidden(P);
-        if (bSeen && (Guest || bCut)) continue;
+        if (bSeen && (Guest || bNew)) continue;
         const int32 Had = Left;
         TArray<int32, TInlineAllocator<16>> Not;
-        for (int32 Try = 0; Try < (bCovered ? 12 : 3); ++Try)
+        for (int32 Try = 0; Try < (bCovered ? 12 : bNewLens ? 7 : 3); ++Try)
         {
             // Who is seen goes to the chair on his own feet; so may anybody who has one near him.
             const int32 Which = bSeen ? BestSeat(P, P, 0., 1100., Not) : BestSeat(At, Ahead, Least, bNearer ? OffStage : Reached, Not);
@@ -822,7 +826,8 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
             if (!Check(Seat) || (bRains && !Seat.bRoof)) continue;
             if (!bSeen)
             {
-                if (!bCovered && !bCut && !MayAppear(Seat)) continue;
+                if (!bCovered && !bNew && !MayAppear(Seat)) continue;
+                if (bNewLens && InPicture(Seat.At) && Hidden(Seat.At + FVector(0., 0., HalfBody))) continue;       // behind a wall he is no use to the picture
                 Put(*Ped, Which, Now);
                 --Left;
                 break;
@@ -1258,6 +1263,8 @@ void UPalmLife::Tick(float DeltaSeconds)
     const APawn* const Him = PC ? PC->GetPawn() : nullptr;
     if (!Him) return;
     const double Now = World->GetTimeSeconds();
+    const FVector GazeWas = Gaze;
+    const double EdgeWas = GazeEdge;
     Eyes = Him->GetActorLocation();
     FRotator Looking = PC->GetControlRotation();
     float Fov = 80.f;
@@ -1265,6 +1272,16 @@ void UPalmLife::Tick(float DeltaSeconds)
     static const IConsoleVariable* const Night = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Night"));
     Gaze = Looking.Vector().GetSafeNormal2D();
     GazeEdge = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 150.) * .5));
+    static const IConsoleVariable* const Before = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Front"));
+    if (Watch.Jumps(*PC, DeltaSeconds) && Before && Before->GetInt() != 0)
+    {
+        LensFrames = 2;
+        LastEyes = EyesWas;
+        LastGaze = GazeWas;
+        LastEdge = EdgeWas;
+    }
+    bNewLens = LensFrames > 0;
+    if (bNewLens) --LensFrames;
     // The next camera of a film may stand 20 m from the last; a fast car goes some metres in a long frame.
     const double Jump = CVarOffStage.GetValueOnGameThread() != 0 ? 2000. + PalmBeachWalk::Going(*Him).Size() * DeltaSeconds : 3000.;
     if (FVector::DistSquared(Eyes, EyesWas) > FMath::Square(Jump) && Night && Night->GetInt() > 0)
@@ -1277,10 +1294,6 @@ void UPalmLife::Tick(float DeltaSeconds)
     if (FVector::DistSquared(Eyes, StillAt) > FMath::Square(160.) || FVector::DotProduct(Gaze, StillGaze) < .97) { StillAt = Eyes; StillGaze = Gaze; StillSince = Now; }
     bCut = CutFrames > 0;
     if (bCut) --CutFrames;
-    static const IConsoleVariable* const Before = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Front"));
-    if (Watch.Jumps(*PC, DeltaSeconds) && Before && Before->GetInt() != 0) LensFrames = 2;
-    bNewLens = LensFrames > 0;
-    if (bNewLens) --LensFrames;
     const bool bPoses = CVarPose.GetValueOnGameThread() != 0;
     if (!bShopTried)       // without the shapes their hands stay empty, and that is all
     {
@@ -1331,11 +1344,11 @@ void UPalmLife::Tick(float DeltaSeconds)
         }
         Guests.RemoveAllSwap([](const FGuest& Each) { return !Each.Ped.IsValid(); });
     }
-    else if ((Now >= NextSeat || bCovered || bCut) && Levels.IsEmpty() && Seats.Num() && Men.Num())
+    else if ((Now >= NextSeat || bCovered || bCut || bNewLens) && Levels.IsEmpty() && Seats.Num() && Men.Num())
     {
         NextSeat = Now + .5;
         const bool bShots = !bCovered && UPalmFear::IsOn() && PalmCity::QuietFor(this) < 12. && FVector::DistSquared2D(PalmCity::Now(this).BangWhere, Ahead) < FMath::Square(7000.);       // nobody sits down there now
-        if (!bShots && (bCut || !Invite(At, Ahead, bCovered, Now))) Fill(At, Ahead, bCovered, Now);
+        if (!bShots && (bCut || bNewLens || !Invite(At, Ahead, bCovered, Now))) Fill(At, Ahead, bCovered, Now);
     }
     Keep(Now);
     Swing(Now, DeltaSeconds);

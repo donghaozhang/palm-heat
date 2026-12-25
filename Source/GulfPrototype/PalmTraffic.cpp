@@ -1215,13 +1215,13 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             Shy = FMath::Max(Shy, FMath::Clamp(130. - Clear, 0., 60.));
             if (Between < 2600.) ShyPace = FMath::Min(ShyPace, Clear < 15. && Between > 0. ? StopsIn(Between - 350., Slow) : Clear < 60. ? 330. : 560.);
         }
-        else if (!X->IsInTraffic() && O.Goes < -250. && Straight > .9 && !bPasses && Between > 0. && Between < 6500. && O.Span.Meets(0., Own.Y + 20.))
+        else if (!X->IsInTraffic() && O.Goes < -250. && Straight > .9 && !bPasses && Between < 8500. && (Between > 0. || Now < P.ShyUntil) && O.Span.Meets(0., Own.Y + 20.))
         {
-            // It comes at him on his own side of the street.
+            // It comes at him on his own side of the street: over to the right until it is by, as far as there is street. He must roll for that, so he stops only at the last.
             const double Meets = Between / (Speed - O.Goes);
-            if (Meets > 3.5) continue;
-            if (O.Span.Right + O.Span.Left > -120.) Shy = 130.;
-            ShyPace = FMath::Min(ShyPace, Meets < 2. ? 0. : 320.);
+            if (Meets > 5.) continue;
+            if (O.Span.Right + O.Span.Left > -120.) Shy = FMath::Max(Shy, FMath::Clamp(Own.Y + 80. - O.Span.Right, 60., 260.));
+            ShyPace = FMath::Min(ShyPace, O.Span.Right - Beside - Own.Y > 20. ? 560. : Meets < 1. ? 0. : 500.);
             P.bHorn |= O.bHis && Meets < 3.;
         }
     }
@@ -1276,7 +1276,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             bWalker |= O.Span.To > -Own.X - 60. && O.Span.From < Own.X + 150. && O.Span.Meets(0., Own.Y + 20.);
         }
         if (!bWalks || bRoundHim) { O.bStays = true; Others.Add(O); }       // he whom he drives round just now does not walk out of his mind
-        if (O.Span.To > Own.X && (bWalks || !bRoundHim) && O.Span.Meets(Path, Own.Y + 25.)) Before(O.Span.From, 0.);
+        if (O.Span.To > Own.X && (bWalks || !bRoundHim) && (O.Span.Meets(Path, Own.Y + 25.) || (Shy > 80. && O.Span.Meets(-Shy, Own.Y + 25.)))) Before(O.Span.From, 0.);
     }
     for (const FPalmTrafficState::FOther& Each : T.Foreign)
     {
@@ -1799,9 +1799,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         if (!bAhead) Me.Plan = PalmAhead::FPlan();
         else if (Me.Plan.Stop != V.NextStop || FVector::DistSquared2D(At, Me.At) > 1000. * 1000.) { Me.Plan = PalmAhead::FPlan(); Me.Plan.Stop = V.NextStop; }
         const bool bPasses = Me.Plan.Step == PalmAhead::EStep::Passes && Me.Phase == 0;
+        const bool bDodges = bAhead && !bPasses && Me.Phase == 0 && Now < Me.Plan.ShyUntil && Me.Plan.Shy > 80.f;       // somebody comes at him on the wrong side of the street
         // Round something he steers shorter than along the street: from a standstill he has seven metres to get out.
         const double RoomToIt = bPasses ? FVector2D::DotProduct(Me.Plan.Near - FVector2D(At), FVector2D(Dir)) - V.Dimensions.X * .5 : 0.;
-        const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : 700.;
+        const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : bDodges ? FMath::Clamp(double(V.Speed) * .5 + 200., 380., 700.) : 700.;
         const FVector Aim = Behind + Dir * FMath::Clamp(Along + Farther, 0., Length) + Left * double(Me.Aside);
         Delta = Aim - At; Delta.Z = 0;
         const float Turn = FMath::FindDeltaAngleDegrees(V.GetActorRotation().Yaw, Delta.Rotation().Yaw);
@@ -2381,7 +2382,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             const bool bShy = bAhead && Now < Me.Plan.ShyUntil;
             Me.AsideTarget = Me.Phase == 2 ? 310.f : bCurb && ToCurb < 2300. ? -V.CurbAside : bLooksFirst ? Me.Aside : bPasses ? Me.Plan.Side : bCreep ? CreepAside : bShy ? -Me.Plan.Shy : Now < Me.SirenUntil ? -Me.SirenAside : 0.f;
             // Out round something: as briskly as the room before it asks for.
-            const float Brisk = !bPasses ? (bAhead && Me.Plan.Step == PalmAhead::EStep::Returns ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
+            const float Brisk = !bPasses ? (bAhead && Me.Plan.Step == PalmAhead::EStep::Returns ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
             Me.Aside = FMath::FInterpConstantTo(Me.Aside, Me.AsideTarget, Dt, Brisk);
 
             FVector ToCorner = V.Route[V.NextStop] - At; ToCorner.Z = 0;
@@ -2441,9 +2442,9 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             {
                 const double Slow = FMath::Max(300., double(V.Road.BrakeDeceleration) * .55);
                 const FVector Mine2 = V.Hull->GetUnscaledBoxExtent();
-                // The street he turns into: he sees who stands there before his nose points at it.
+                // The street he turns into: he sees who stands there before his nose points at it. The same while he is on his way back to his line, and points past the one who stands on it.
                 const double Till = Length - Along;
-                const bool bTurnsSoon = bAhead && !bPasses && Till < 2600., bTurnsNow = bAhead && !bPasses && FVector::DotProduct(Nose, Dir) < .97;
+                const bool bTurnsSoon = bAhead && !bPasses && Till < 2600., bTurnsNow = bAhead && !bPasses && FVector::DotProduct(Nose, Dir) < .9985;
                 const FVector2D Leg = bTurnsSoon ? FVector2D(V.Route[(V.NextStop + 1) % Corners] - Next).GetSafeNormal() : FVector2D(Dir);
                 for (const FPalmTrafficState::FCar& Other : T.Cars)
                 {

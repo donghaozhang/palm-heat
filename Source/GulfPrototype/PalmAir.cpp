@@ -39,9 +39,9 @@ constexpr FAirHour Hours[] = {
     {19.85f, .5f, .5f, 4500.f, .66f, 0.f, 1.3f, .95f, .9f, 1.f},
     {21.5f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f},
     {24.f, .42f, .35f, 4000.f, .64f, 0.f, 2.2f, 1.15f, 1.35f, 1.f}};
-// While it pours. The look has made its fog grey by then, more than twice as bright as the cloud above it: it is as dark as that, and the lamps of the cars stand out. The house one stands at keeps
-// its colours, or it is mist and not rain. At night the cloud over a town has the light of its lamps.
-constexpr FAirHour Pouring = {0.f, .78f, .12f, 4300.f, .95f, 0.f, .47f, .46f, .5f, 1.f}, PouringLate = {0.f, .78f, .12f, 300.f, .95f, 0.f, 2.1f, 1.45f, 1.5f, 1.f};
+// While it pours. The look has made its fog grey by then, more than twice as bright as the cloud above it: here it is as dark as that, and the lamps of the cars stand
+// out. The house one stands at keeps its colours, or it is mist and not rain. At night the cloud over a town has the light of its lamps.
+constexpr FAirHour Pouring = {0.f, .78f, .12f, 4300.f, .95f, 0.f, .47f, .46f, .5f, 1.f}, PouringLate = {0.f, .78f, .12f, 4300.f, .95f, 0.f, 1.5f, 1.08f, 1.15f, 1.f};
 
 constexpr double Yard = 40000.;                         // where Veil is measured
 constexpr float MistFall = 3.2f, MistDeep = 300.f;      // the mist halves with every three metres, and is thickest as far below the street, on the beach

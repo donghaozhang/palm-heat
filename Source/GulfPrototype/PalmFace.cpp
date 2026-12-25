@@ -26,7 +26,7 @@ const FPalmMienKind PalmMiens[int32(EPalmMien::Num)] =
     { TEXT("drive"), { -.10f, -.04f, .26f, .34f,  -.04f, 0.f,  0.f,  .22f,  0.f,    .06f,  .28f }, .40f },
     { TEXT("fear"),  { 1.f,   .38f,  .75f, 0.f,   -.60f, .42f, .04f, 0.f,   .125f,  -.38f, 0.f  }, .085f },
     { TEXT("shock"), { .75f,  .70f,  0.f,  0.f,   -.05f, .12f, 0.f,  0.f,   .060f,  -.34f, 0.f  }, .06f },
-    { TEXT("pain"),  { -.45f, -.45f, 1.f,  1.f,   -.15f, .70f, 1.f,  0.f,   .022f,  .88f,  1.f  }, .04f },
+    { TEXT("pain"),  { -.45f, -.45f, 1.f,  1.f,   -.15f, .70f, 1.f,  0.f,   .022f,  .97f,  1.f  }, .04f },
     { TEXT("spent"), { .42f,  .06f,  .30f, .16f,  -.14f, .10f, .06f, 0.f,   .040f,  .05f,  .10f }, .30f },
     { TEXT("gone"),  { .08f,  .04f,  0.f,  0.f,   -.08f, 0.f,  0.f,  0.f,   .040f,  0.f,   0.f  }, .50f }
 };
@@ -206,6 +206,6 @@ void FPalmFace::Step(const FCase& Case, double Now, float Dt)
     Brow = FVector4(At[Inner], At[Outer], FMath::Clamp(At[Knit], 0.f, 1.2f), FMath::Clamp(At[Squint], 0.f, 1.2f));
     Mien = FVector4(FMath::Clamp(At[Corner], -1.f, 1.2f), FMath::Clamp(At[Wide], -1.f, 1.f), FMath::Clamp(At[Bared], 0.f, 1.2f), FMath::Clamp(At[Pressed], 0.f, 1.2f));
     Jaw = FMath::Clamp(At[Opens], 0.f, .18f);
-    Lid = FMath::Clamp(At[Lids], -.42f, .95f);
+    Lid = FMath::Clamp(At[Lids], -.42f, 1.f);
     Low = FMath::Clamp(At[Lower], 0.f, 1.f);
 }

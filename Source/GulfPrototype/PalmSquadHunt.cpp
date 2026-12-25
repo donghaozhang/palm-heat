@@ -132,6 +132,19 @@ struct FPalmHunt
         }
     }
     static int32 Across(int32 D) { return (D + 2) & 3; }
+    /** It looked open, but one of them has stood against something there twice. */
+    void Shut(const FVector& From, const FVector& To)
+    {
+        const int32 I = Near(From);
+        const FVector Way = (To - From).GetSafeNormal2D();
+        for (int32 D = 0; D < 4 && I != INDEX_NONE; ++D)
+        {
+            const int32 N = (WayOf(D) | Way) > .38 ? Beside(I, D) : INDEX_NONE;
+            if (N == INDEX_NONE) continue;
+            Cells[I].Open &= ~(1 << D);
+            Cells[N].Open &= ~(1 << Across(D));
+        }
+    }
     static FVector WayOf(int32 D) { return D == 0 ? FVector(1., 0., 0.) : D == 1 ? FVector(0., 1., 0.) : D == 2 ? FVector(-1., 0., 0.) : FVector(0., -1., 0.); }
     FVector Middle(int32 I) const { return Lost + FVector((I % Wide - Wide / 2) * Cell, (I / Wide - Wide / 2) * Cell, 0.); }
     int32 CellAt(const FVector& P) const
@@ -775,7 +788,10 @@ double UPalmSquad::Along(FMan& M, float Pace, double Now)
             UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d round at=(%.0f,%.0f) by=%.0f t=%.2f"), P.GetRosterIndex(), Here.X, Here.Y, Long, Now);
             return Left;
         }
-        UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d stuck at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), Here.X, Here.Y, M.Route[M.Leg].X, M.Route[M.Leg].Y, Now);
+        const bool bAgain = MakesRoom() && FVector::DistSquared2D(Here, M.StuckAt) < FMath::Square(60.);
+        UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d stuck at=(%.0f,%.0f) to=(%.0f,%.0f) again=%d t=%.2f"), P.GetRosterIndex(), Here.X, Here.Y, M.Route[M.Leg].X, M.Route[M.Leg].Y, bAgain ? 1 : 0, Now);
+        if (bAgain) Map->Shut(HuntFeet(P), M.Route[M.Leg]);         // each place he picks after that would lead him past the same thing
+        M.StuckAt = Here;
         M.WentAt = Now;
         return -1.;
     }

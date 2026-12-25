@@ -21,8 +21,9 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarFar(TEXT("palm.Far.Thrift"), 1,
     TEXT("1 = what stands far away costs less (palm.Far.People, Shade, Wind, Steps), 0 = all as before. Followed while playing."), ECVF_Default);
-TAutoConsoleVariable<float> CVarFarPeople(TEXT("palm.Far.People"), 12.f,
-    TEXT("People farther from the camera than so many metres wear a form one step coarser; a long lens brings them nearer. 0 = as before."), ECVF_Default);
+TAutoConsoleVariable<float> CVarFarPeople(TEXT("palm.Far.People"), 0.f,
+    TEXT("People farther from the camera than so many metres wear the second form at least, a quarter of the triangles; a long lens brings them nearer. Try 4.5. 0 = as before."),
+    ECVF_Default);
 TAutoConsoleVariable<float> CVarFarShade(TEXT("palm.Far.Shade"), 25.f,
     TEXT("Shadows of leaves sway only where they fall as near to the camera as about so many metres (the engine counts in doublings), farther away they stand still. 0 = all sway, as before."),
     ECVF_Default);
@@ -141,6 +142,7 @@ bool UPalmFarThrift::Look(FLeaf& Leaf, const FVector& Eye, bool bWind) const
 // The step is taken without giving them to the renderer anew: the form is chosen in every frame, and this is only its lower limit.
 void UPalmFarThrift::Dress(const FVector& Eye, double Lens, float Metres)
 {
+    if (Metres <= 0.f && Coarse == 0) return;       // nobody to give anything back to
     People = Coarse = 0;
     for (TActorIterator<APalmPed> It(GetWorld()); It; ++It)
     {

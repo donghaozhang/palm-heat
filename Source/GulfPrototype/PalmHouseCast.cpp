@@ -61,6 +61,29 @@ FPalmHouseCast FPalmHouseCast::Of(const FPalmHouseModel& Model, bool bSquares)
     return Is;
 }
 
+TArray<FPalmHouseCast> FPalmHouseCast::Parts(const FPalmHouseModel& Model, bool bSquares, int32 Most)
+{
+    TArray<FPalmHouseCast> All;
+    const int32 Tris = Model.Tris(), Count = FMath::DivideAndRoundUp(Tris, FMath::Max(1, Most));
+    if (Count == 1) All.Add(Of(Model, bSquares));
+    TArray<int32> Now;
+    for (int32 K = 0; Count > 1 && K < Count; ++K)
+    {
+        FPalmHouseModel Part;
+        Now.Init(INDEX_NONE, Model.Corners.Num());
+        const int32 End = int32(int64(Tris) * (K + 1) / Count) * 3;
+        for (int32 I = int32(int64(Tris) * K / Count) * 3; I < End; ++I)
+        {
+            int32& Its = Now[Model.Index[I]];
+            if (Its == INDEX_NONE) Its = Part.Corners.Add(Model.Corners[Model.Index[I]]);
+            Part.Index.Add(Its);
+        }
+        All.Add(Of(Part, bSquares));
+    }
+    All.RemoveAll([](const FPalmHouseCast& Each) { return Each.Tris == 0; });
+    return All;
+}
+
 UStaticMesh* FPalmHouseCast::Mesh(UObject* Outer, UMaterialInterface* Skin, TConstArrayView<FBox> Solids) const
 {
     if (!Shape.IsValid() || Tris == 0 || !Outer) return nullptr;

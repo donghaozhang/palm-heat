@@ -32,7 +32,7 @@ TAutoConsoleVariable<int32> CVarWetGlowFar(TEXT("palm.Weather.WetGlow.Far"), 1,
 constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
 constexpr double Soaked = .19, Moist = .34;             // how much of a slope the wet ground still has, twice over
-constexpr float SlopeSoaked = .062f, SlopeMoist = .105f;    // the same for the material that asks at every point, once, and as a mean
+constexpr float SlopeSoaked = .082f, SlopeMoist = .115f;    // the same for the material that asks at every point, once, and as a mean
 
 // A place on the way from the lamp (0) to the eye (1) throws the light at the eye if the ground there is tilted by half of Lamp/(T*Away) - Eye/((1-T)*Away).
 // This is where that comes to Tilt; with a minus the other end of the streak. All in the same units, Tilt times Away.
@@ -268,7 +268,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
                 Place->Car = Spot.Car;
                 Place->Which = Spot.Which;
                 Place->Tint = Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
-                Place->Strength = Spot.bHead ? .85f : .5f;
+                Place->Strength = Spot.bHead ? 1.f : bReal ? 1.2f : .5f;       // so deep a red is dark for its strength
             }
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;

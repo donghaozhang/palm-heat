@@ -9,7 +9,8 @@ class UStaticMesh;
 class UWorld;
 
 // Where the leaves are. A hedge, a bush in a pot and the crown of a tree have no body that a ray could find, so a film camera would stand in the middle of one and
-// show nothing else. This goes through the map once, a little of it every frame, and keeps them as boxes; the trunks are solid and find themselves.
+// show nothing else. This goes through the map once, a little of it every frame, and keeps them as boxes; the trunks are solid and find themselves. Once a second it
+// looks at what has been put up since.
 class FPalmGreens
 {
 public:
@@ -43,6 +44,7 @@ private:
     TSet<FName> Known;                      // the levels by the names of their packages: one that goes and comes again has the same plants
     TArray<TWeakObjectPtr<ULevel>> Levels;
     int32 LevelAt = 0, ActorAt = 0, Listed = 0;
+    int32 Always = 0;                       // so many in the list of the level that is there from the beginning have been looked at; what is made while he plays comes after them
     uint32 Frames = 0, Worked = 0;
     double Spent = 0.;
     FVector NearAt = FVector(1.e9);

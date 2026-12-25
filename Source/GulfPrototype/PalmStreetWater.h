@@ -41,7 +41,7 @@ public:
     FString Status() const;
 
 private:
-    struct FStrip { int32 Owner = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bWanted = false; };
+    struct FStrip { int32 Owner = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bWanted = false, bLines = false; };    // the last: its water is thin over the road's lines
     struct FPatch { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bLeaves = false; };
 
     bool Begin(UWorld& World);

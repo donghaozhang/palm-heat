@@ -4,13 +4,17 @@
 #include "BonePose.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmCityState.h"
+#include "PalmGait.h"
+#include "PalmRun2Game.h"
 #include "TwoBoneIK.h"
 
 namespace
@@ -27,6 +31,21 @@ TAutoConsoleVariable<int32> CVarPalmStepView(TEXT("palm.StepView"), 1,
 constexpr float FootUp = 40.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
 constexpr float FootSole = .4f;                        // the soles of the outfits reach that far under the plane of the clips
 constexpr int32 FootCrowdLines = 8, FootCrowdLinesLate = 2, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
+constexpr float FootWallBase = 24.f;                   // while he pushes against a wall: so high its foot may be, and it is still no step
+constexpr float LitterHigh = 16.f, LitterWide = 150.f, LitterSmall = 32.f;      // cm: a heap of leaves or a newspaper, and what is smaller than a shoe
+
+/** Leaves, a newspaper, a can. They lie on the ground, and nobody walks up on them. */
+bool FootLitter(const FHitResult& Hit)
+{
+    const UStaticMeshComponent* const Thing = Cast<UStaticMeshComponent>(Hit.GetComponent());
+    const UStaticMesh* const Shape = Thing ? Thing->GetStaticMesh() : nullptr;
+    if (!Shape) return false;
+    FTransform At = Thing->GetComponentTransform();
+    if (const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(Thing); Many && !Many->GetInstanceTransform(Hit.Item, At, true)) return false;
+    const FVector Size = Shape->GetBounds().TransformBy(At).BoxExtent * 2.;
+    const double Wide = FMath::Max(Size.X, Size.Y);
+    return Wide < LitterSmall || (Size.Z < LitterHigh && Wide < LitterWide);
+}
 uint64 GFootFrame = 0;
 int32 GFootLeft = 0;
 
@@ -96,6 +115,8 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFootGround), false, Owner);
     Query.IgnoreMask = Owner->GetCapsuleComponent()->GetMoveIgnoreMask();
     const FCollisionResponseParams Answer(Owner->GetCapsuleComponent()->GetCollisionResponseToChannels());
+    const bool bPickSteps = PalmGait::On(), bWallBase = bPickSteps && bPlayer && PalmRun2Game::AtThing(*Owner) != 0;
+    const UPrimitiveComponent* const FloorThing = Move->CurrentFloor.HitResult.GetComponent();
     const bool bTurn = bPlayer || (GFrameCounter + Owner->GetUniqueID()) % FootCrowdTurn == 0;
     const auto Line = [&](FShoe& S, const FVector& At, float& OutZ, FVector* OutNormal)
     {
@@ -104,7 +125,9 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
         ++Sums.Lines;
         if (!bPlayer) --GFootLeft;
         // Against a wall, a car or somebody else it starts inside of it, and the answer is the place where it starts: what counts there is the floor he stands on.
-        const bool bHit = Scene->LineTraceSingleByChannel(Hit, FVector(At.X, At.Y, Z + FootUp), FVector(At.X, At.Y, Z - FootDown), ECC_Pawn, Query, Answer) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .64;
+        bool bHit = Scene->LineTraceSingleByChannel(Hit, FVector(At.X, At.Y, Z + FootUp), FVector(At.X, At.Y, Z - FootDown), ECC_Pawn, Query, Answer) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .64;
+        const float Up = bHit ? float(Hit.ImpactPoint.Z) - FloorZ : 0.f;
+        if (bPickSteps && Up > 1.f && Hit.GetComponent() != FloorThing && ((bWallBase && Up < FootWallBase) || (Up < LitterHigh && FootLitter(Hit)))) bHit = false;
         OutZ = bHit ? float(Hit.ImpactPoint.Z) : FloorZ;
         if (OutNormal) *OutNormal = bHit ? Hit.ImpactNormal : FVector::UpVector;
         S.Learn(At, OutZ);

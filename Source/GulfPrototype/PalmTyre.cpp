@@ -4,6 +4,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmRide.h"
 #include "PalmRoster.h"
+#include "PalmSkid.h"
 #include "PalmStreetWater.h"
 #include "PalmTiny.h"
 #include "PalmVehicle.h"
@@ -51,6 +52,11 @@ struct FPalmTyrePicture
     TArray<TArray<FColor>> Levels;      // the picture and its smaller ones
     std::atomic<bool> bDone{ false };
 };
+
+bool UPalmTyres::IsOn()
+{
+    return PalmTyre::GOn != 0;
+}
 
 bool UPalmTyres::Throws()
 {
@@ -111,6 +117,10 @@ void UPalmTyres::Tick(float DeltaSeconds)
             Tyres.Pool[0] = .5f * (P[0] + P[1]); Tyres.Pool[1] = .5f * (P[2] + P[3]);
             Tyres.Leans = .5f * (P[1] + P[3] - P[0] - P[2]);
         }
+        // Wheels that stand while the car goes on wipe the water off the road in front, too, not only in the lane of the rear ones.
+        if (bOn && bHis && City.Wet >= .4f && Tyres.Loose[0] > .35f)
+            for (int32 I = 0; I < 2; ++I)
+                if (FPalmRideStand Stand; FPalmRide::Stands(*Car, I, Stand) && Stand.bDown) FPalmSkid::Roll(*Car, I, Stand.Where, Stand.Up, UPalmWheels::RoadOf(*Car).Velocity, false, Dt);
         if (bWater) Throw(*Entry, *Car, Wet, float(1. - FMath::SmoothStep(1800., PalmTyre::Reach, Away)) * (City.Late > .2f ? .5f : 1.f), Dt);
     }
     if (Cloud)

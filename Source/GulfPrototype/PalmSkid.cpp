@@ -304,8 +304,7 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
     const FPalmCityState& City = PalmCity::Now(World);
     if (Skids.Lines.Num() > 32) Skids.Lines.Reset();
     FLine& Line = Skids.Lines.FindOrAdd((uint64(Car.GetUniqueID()) << 2) | uint64(Corner & 3));
-    const bool bNew = Now - Line.Seen > .12 || FVector::DistSquared(Line.To, Ground) > FMath::Square(Speed.Size() * Dt + 60.) ||
-        (!Line.bRoad && FVector::DistSquared(Line.From, Ground) > 22500.);         // on sand and grass it looks again now and then: a road may have come
+    const bool bNew = Now - Line.Seen > .12 || FVector::DistSquared(Line.To, Ground) > FMath::Square(Speed.Size() * Dt + 60.);         // on sand To stays where it is, so before long it looks again
     if (bNew) { Line.bRoad = IsRoad(Car, Ground); Line.From = Line.To = Ground; Line.Owes = .7f; }
     Line.Seen = Now;
     if (Line.bRoad)
@@ -321,7 +320,8 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
                 (Went.SizeSquared() > 4. && FVector::DotProduct(Way.GetSafeNormal(), Went.GetSafeNormal()) < .9935))             // six and a half degrees off its way
             {
                 Line.bRoad = IsRoad(Car, Ground);
-                Begin(Line, Was, Slip, Line.Run + Way.Size());
+                if (Line.bRoad) Begin(Line, Was, Slip, Line.Run + Way.Size());
+                else Line.Strip = nullptr;              // here the asphalt ends, and the mark with it
             }
             Lay(Line, Normal);
         }

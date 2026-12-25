@@ -5,6 +5,18 @@
 #include "UObject/Object.h"
 #include "PalmVehicleCamera.generated.h"
 
+class APalmVehicle;
+
+/** What a film camera close to a car has to know of it: where its wheels are, and what its driver is about to do. */
+struct FPalmCarStance
+{
+    double Front = 130., Rear = -130., Radius = 33.;    // cm: where its axles are, along the car from its middle; of a wheel
+    float SteerRate = 0.f;                              // degrees a second that its front wheels ask for: known before it turns
+    float Bounce = 0.f;                                 // cm: where the front ones stand on their springs
+
+    static FPalmCarStance Of(const APalmVehicle& Car);
+};
+
 UCLASS(Config=PalmDriveCam)
 class UPalmDriveCamSettings : public UObject
 {

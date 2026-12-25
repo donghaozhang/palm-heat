@@ -88,7 +88,7 @@ FDot Blocks(uint32 Hex, float X, float Y, float Across, float Down, float Joint,
     {
         // Holes where shells were.
         const float Hole = Spots(X, Y, 30, 30, Seed + 2u) * .7f + Spots(X, Y, 62, 62, Seed + 4u) * .3f;
-        if (Hole < .30f) { const float Deep = FMath::Min((.30f - Hole) * 8.f, 1.f); Is.Up -= .55f * Deep; Is.Ink = Times(Is.Ink, 1.f - .42f * Deep); Is.Sky = 1.f - .5f * Deep; }
+        if (Hole < .28f) { const float Deep = FMath::Min((.28f - Hole) * 7.f, 1.f); Is.Up -= .4f * Deep; Is.Ink = Times(Is.Ink, 1.f - .22f * Deep); Is.Sky = 1.f - .35f * Deep; }
     }
     Is.Gloss = bShell ? .08f : .12f;
     return Is;
@@ -151,7 +151,8 @@ FDot Rolled(uint32 Hex, float X, float Y, uint32 Seed)
     Is.Up = 1.15f * FMath::Pow(FMath::Sin(F * UE_PI), .6f);
     const float Joint = FMath::Clamp(FMath::Min(F, 1.f - F) * 9.f, 0.f, 1.f);
     Is.Ink = Times(PalmRgb(Hex), (.78f + .28f * Dirt) * FMath::Lerp(.38f, 1.f, Joint));
-    if (Clouds(X, Y, 9, Seed + 7u) > .74f) Is.Ink = FMath::Lerp(Is.Ink, Times(PalmRgb(0x7A4A2C), .9f), .75f);
+    // Rust, but no more than a breath of it: this metre comes again and again on a wide door.
+    Is.Ink = FMath::Lerp(Is.Ink, Times(PalmRgb(0x7A4A2C), .9f), .3f * FMath::Clamp((Clouds(X, Y, 9, Seed + 7u) - .62f) * 5.f, 0.f, 1.f));
     Is.Gloss = .30f + .22f * Dirt;
     Is.Sky = FMath::Lerp(.45f, 1.f, Joint);
     return Is;

@@ -180,19 +180,20 @@ void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32
     int32 Changed = 0, Hid = 0;
     const bool bKit = UPalmKit::IsOn();
     TArray<int32> Hats;
-    // One paint is short trousers on some and boots on others. Who has other trousers wears it on his feet.
-    static const TCHAR* const OrBoots = TEXT("Shorts_Camo");
+    // One paint, known by the number of its name, is short trousers on some and boots on others. Who has other trousers wears it on his feet.
+    // The other is a cloth tied into her hair, which does not go under a cap.
+    constexpr uint32 OrBoots = 0x18D73FD2u, HairCloth = 0x4D9F1B9Au;
     bool bTrousers = false;
     for (int32 Slot = 0; Slot < Outfit->GetNumMaterials(); ++Slot)
-        if (const UMaterialInterface* const Other = Outfit->GetMaterial(Slot)) bTrousers = bTrousers || (Piece(Other->GetName()) == EPiece::Trousers && !Other->GetName().Contains(OrBoots));
+        if (const UMaterialInterface* const Other = Outfit->GetMaterial(Slot)) bTrousers = bTrousers || (Piece(Other->GetName()) == EPiece::Trousers && FCrc::StrCrc32(*Other->GetName()) != OrBoots);
     for (int32 Slot = 0; Slot < Outfit->GetNumMaterials(); ++Slot)
     {
         UMaterialInterface* Was = Outfit->GetMaterial(Slot);
         if (!Was) continue;
         const FString Name = Was->GetName();
         EPiece Kind = Piece(Name);
-        if (bKit && bTrousers && Kind == EPiece::Trousers && Name.Contains(OrBoots)) Kind = EPiece::Shoes;
-        if (Kind == EPiece::Head || Name.StartsWith(TEXT("MI_D5C6A6"))) Hats.Add(Slot);         // the second: a cloth tied into her hair
+        if (bKit && bTrousers && Kind == EPiece::Trousers && FCrc::StrCrc32(*Name) == OrBoots) Kind = EPiece::Shoes;
+        if (Kind == EPiece::Head || FCrc::StrCrc32(*Name) == HairCloth) Hats.Add(Slot);
         if (Kind == EPiece::Keep) continue;
         const TCHAR* Word = TEXT("");
         FLinearColor Colour = FLinearColor::Black;

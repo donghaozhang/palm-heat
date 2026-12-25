@@ -77,8 +77,11 @@ float UPalmCarSound::FGears::Turn(const APalmVehicle& V, bool bGears, float Dt)
         else if (Gear > 0 && Speed < Reach[Gear - 1] * FMath::Lerp(.40f, .62f, Push)) --Gear;
         if (Gear != Was) Since = 0.f;
     }
+    // It turns with the driven wheels, the gears go by the car: wheels that spin on water let the engine race ahead, and when they stand it falls back to idling.
+    const float Rolls = Speed / Reach[Gear], Spins = FMath::Min(FMath::Abs(V.Road.Tyres.Rolls[1]) / FMath::Max(1.f, V.Road.TopSpeed) / Reach[Gear], FMath::Max(Rolls, .94f));
+    const float Turns = V.Road.Tyres.bOn ? FMath::Lerp(Rolls, Spins, FMath::Min(1.f, V.Road.Tyres.Loose[1] * 2.5f)) : Rolls;
     // Before the car moves, the engine already answers the pedal.
-    Rev = FMath::FInterpTo(Rev, FMath::Clamp(FMath::Max(Speed / Reach[Gear], Push * (bGears ? .22f : .55f)), 0.f, 1.f), Dt, 9.f);
+    Rev = FMath::FInterpTo(Rev, FMath::Clamp(FMath::Max(Turns, Push * (bGears ? .22f : .55f)), 0.f, 1.f), Dt, 9.f);
     return Rev;
 }
 

@@ -233,7 +233,7 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
         {
             const double Angle = Dice % 360 + I * 360. / Count + (I == 1 ? 14. : 0.);
             FPlace Place;
-            if (!Standable(Middle + Toward(Angle) * (Count == 2 ? 47. : 60.), Floor, Place.At)) continue;
+            if (!Standable(Middle + Toward(Angle) * (bRains ? Count == 2 ? 62. : 72. : Count == 2 ? 47. : 60.), Floor, Place.At)) continue;       // in the rain there are umbrellas between them
             Place.Yaw = float(FRotator::NormalizeAxis(Angle + 180.));
             Place.bRoof = Roofed(Place.At);
             New.Places.Add(Place);
@@ -373,7 +373,7 @@ UPalmLife::FPlace* UPalmLife::OpenPlace(bool bForce)
         for (int32 I = Scene.Kind == EScene::Music ? 1 : 0; I < Scene.Places.Num(); ++I)
         {
             FPlace& Place = Scene.Places[I];
-            if (Place.Ped.IsValid() || (bRains && !Place.bRoof)) continue;
+            if (Place.Ped.IsValid() || (bRains && !Place.bRoof && !Shares())) continue;
             if (++Looked > (bForce ? 12 : 3)) return nullptr;
             FVector Floor;
             if (!Standable(Place.At, Place.At.Z, Floor)) continue;       // somebody is in the way just now
@@ -395,7 +395,7 @@ bool UPalmLife::Join(bool bForce, double Now)
     for (int32 N = 0; N < Men.Num() && Looked < (bCut ? 8 : 4); ++N)
     {
         FMan& Man = Men[(Turn + N) % Men.Num()];
-        if ((Man.bGuest ? !bGuests : !bLocals) || Man.bJogs || !IsIdle(Man, Now)) continue;
+        if ((Man.bGuest ? !bGuests : !bLocals) || Man.bJogs || !IsIdle(Man, Now) || (bRains && !Place->bRoof && !HasUmbrella(Man))) continue;
         APalmPed& Ped = *Man.Ped;
         const FVector P = Ped.GetActorLocation();
         if (!bSeen)
@@ -1023,6 +1023,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
             if (!bDid && Have(EScene::Door) < WantDoors) bDid = Make(EScene::Door, At, Ahead, bCovered, Now);
             if (!bDid && bDoors && Have(EScene::Talk) < 1 + (bDark && Have(EScene::Door) == 0)) bDid = Make(EScene::Talk, At, Ahead, bCovered, Now);
         }
+        else if (bRains && bDoors && Shares() && (bCut ? Round == 0 : SceneNo % 3 != 1) && Have(EScene::Talk) < 2) bDid = Make(EScene::Talk, At, Ahead, bCovered, Now);
         if (!bDid) bDid = Join(bCovered, Now);
         if (!bDid && bWalks && !bCut && Groups()) { if (Parties.Num() < MostParties()) Gather(At, bCovered, Now); }
         else if (!bDid && bWalks && !bCut && Pairs.Num() < (bDark ? MostPairs : bEvening ? 4 : 3)) Company(At, bCovered, Now);

@@ -13,6 +13,10 @@ struct FPalmCarStance
     double Front = 130., Rear = -130., Radius = 33.;    // cm: where its axles are, along the car from its middle; of a wheel
     float SteerRate = 0.f;                              // degrees a second that its front wheels ask for: known before it turns
     float Bounce = 0.f;                                 // cm: where the front ones stand on their springs
+    int32 Blows = 0;                                    // so often it has run into something; the last time:
+    double BlowAt = -100.;                              // when, by the clock of the world
+    float BlowKmh = 0.f, BlowSide = 0.f;                // how fast; and how much from one side: 1 its right, -1 its left
+    bool bBlowNose = false;                             // with its nose
 
     static FPalmCarStance Of(const APalmVehicle& Car);
 };

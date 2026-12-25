@@ -186,6 +186,7 @@ void FPalmBelief::Eyes(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
     const APalmVehicle* const His = Cast<APalmVehicle>(Pawn);
     const double Away = FVector::Dist(From, At), Ahead = (At - From).GetSafeNormal2D() | Fwd;
     const FPalmCityState& City = PalmCity::Now(&World);
+    const bool bLow = !His && Hero->IsCrouched();
     if (bSearching)
     {
         // Whoever looks for him has to know him again: as before.
@@ -194,14 +195,14 @@ void FPalmBelief::Eyes(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
     else
     {
         const double Far = His ? FMath::Max(double(CVarBeliefFar.GetValueOnGameThread()), BeliefFoot) * (1. - .25 * City.Rain) * FMath::Lerp(1., .85, double(PalmCity::Dark(&World)))
-            : BeliefFoot * (1. - .2 * City.Rain) * FMath::Lerp(1., .8, double(PalmCity::Dark(&World)));
+            : (bLow ? .6 : 1.) * BeliefFoot * (1. - .2 * City.Rain) * FMath::Lerp(1., .8, double(PalmCity::Dark(&World)));
         if (Away > (Ahead > .2 ? Far : FMath::Min(BeliefBeside, Far))) return;
     }
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBeliefEyes), false, Who);
     Query.AddIgnoredActor(Hero);
     Query.AddIgnoredActor(Pawn);
     // His roof, his window; or his chest and past his shoulder.
-    if (!BeliefClear(World, From + FVector(0., 0., 85.), At, His ? 90. : 45., (Next->bAside ? 1. : -1.) * (His ? 90. : 55.), Query)) return;
+    if (!BeliefClear(World, From + FVector(0., 0., 85.), At, His ? 90. : bLow ? 20. : 45., (Next->bAside ? 1. : -1.) * (His ? 90. : 55.), Query)) return;
     Next->bSaw = true;
     Hero->WitnessedByPolice();
 }

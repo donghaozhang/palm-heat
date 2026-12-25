@@ -18,6 +18,7 @@ struct FWall
 {
     double Left = 0., Right = 0., Ground = 0.;
     double Eave = 0.;           // where a slab hangs out above it; 0: none
+    double Path = 1.e4;         // how far before it people walk by: what stands there or hangs low stays out of their way
     TArray<FHole> Holes;
     uint32 Seed = 0;
     int32 Look = 0, Name = 0;   // which colours, and which name is on its first sign

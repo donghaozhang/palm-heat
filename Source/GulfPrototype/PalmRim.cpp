@@ -28,7 +28,7 @@ TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How mu
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
 // For a man, a car and a bike. From four metres away and from the side a man's light lay over half of him and was no edge, and more of it would have burnt the roof of the car he stands before. So they are a metre behind
 // him, one at each shoulder, and strong: a white shirt before the evening sky is bright by itself. A car between him and the camera would show them like a mirror; then there is no more of them than that bears.
-constexpr float RimReach[3] = { 380.f, 1350.f, 760.f }, RimCone[3] = { 46.f, 40.f, 20.f }, RimEnds[3] = { 64.f, 58.f, 32.f }, RimDull[3] = { .8f, 1.f, .45f }, RimSize[3] = { 12.f, 40.f, 22.f }, RimSoft[3] = { 48.f, 170.f, 90.f }, RimShine[3] = { 1.f, .1f, .4f };
+constexpr float RimReach[3] = { 380.f, 1350.f, 760.f }, RimCone[3] = { 46.f, 40.f, 20.f }, RimEnds[3] = { 64.f, 58.f, 32.f }, RimDull[3] = { .8f, 1.f, .45f }, RimSize[3] = { 12.f, 40.f, 22.f }, RimSoft[3] = { 48.f, 170.f, 90.f }, RimShine[3] = { .6f, .1f, .4f };
 constexpr float ManGain = 5.6f, ManMost = 9.f, ManByCar = 2.f, BikeGain = 2.6f;
 // Clear coat is a mirror. Two lamps two metres long lay in it as a pale sheet over the bonnet, where the town should be seen, and as a white patch with a hard edge at the foot of the windscreen. Round ones do so from few sides only,
 // and with a tenth of their shine (RimShine) they leave a line there, and the bonnet stays purple under it. Not none of it: dark paint is half metal and shows its edges by nothing else. By day and by night, and never more than white paint can bear.

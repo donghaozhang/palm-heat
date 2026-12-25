@@ -307,11 +307,13 @@ void UPalmTyres::Draw(float Dark)
         }
         At[I] = FTransform(Lies, B.At, Wide);
         Rest = B.At;
-        const float Data[4] = { B.Thick * Comes * Light, 0.f, B.Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - B.Seed * 32.f };
+        // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
+        const float Room = FMath::Sqrt(-Order[I].Key), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(50.f, 220.f, Room);
+        const float Data[4] = { B.Thick * Comes * Light * Clear, 0.f, B.Seed, 32.f + B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f - B.Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
     }
     const bool bShow = !Order.IsEmpty();
     if (bShow != bShown) { bShown = bShow; Cloud->SetVisibility(bShow); }
-    if (bShow) Cloud->BatchUpdateInstancesTransforms(0, At, true, true, false);
+    if (bShow) Cloud->BatchUpdateInstancesTransforms(0, At, true, false, false);
     if (bShow && !bSaid) { bSaid = true; UE_LOG(LogTemp, Display, TEXT("PALM_TYRE first water bits=%d own=%d"), Order.Num(), bOwn ? 1 : 0); }
 }

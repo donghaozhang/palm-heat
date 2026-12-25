@@ -8,7 +8,9 @@
 #include "PalmPed.h"
 #include "PalmReact.h"
 #include "PalmRoster.h"
+#include "PalmVehicle.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -20,6 +22,8 @@ namespace
 TAutoConsoleVariable<int32> CVarFear(TEXT("palm.Fear"), 1, TEXT("1 = a bang frightens people one after the other and each in his own way: they flinch, run along the pavement, crouch, hide behind something or in a house, freeze, telephone, ")
     TEXT("and come back when it is quiet. 0 = whoever is near it runs at once and straight away from it, as before."));
 TAutoConsoleVariable<int32> CVarFearCatch(TEXT("palm.Fear.Catch"), 1, TEXT("With palm.Fear: 1 = who sees others run is afraid as well, up to three times on from the first. 0 = only who has heard the bang himself."));
+TAutoConsoleVariable<int32> CVarFearCars(TEXT("palm.Fear.Cars"), 1, TEXT("With palm.Fear: 1 = a car that drives where only people walk frightens everybody round it: who is before it or close beside it runs, from his table too, ")
+    TEXT("the others look what it is and want to be gone, and nobody sits down beside it. 0 = only who stands in its very way jumps aside."));
 
 constexpr double FearBeat = .1;         // ten times a second for each of them
 constexpr double FearReach = 8000.;     // so far a shot is minded; a blast half as far again
@@ -29,6 +33,19 @@ constexpr int32 FearRays = 12;          // in one frame, for all of them
 constexpr int32 FearLines = 90;         // of the log, for one incident
 
 FVector FearAside(const FVector& Way) { return FVector(-Way.Y, Way.X, 0.); }       // to the right of it
+
+FVector HalfOf(const APalmVehicle& Car)
+{
+    const UBoxComponent* const Box = Cast<UBoxComponent>(Car.GetRootComponent());
+    return Box ? Box->GetScaledBoxExtent() : Car.GetHullExtentOld();
+}
+
+// From the side of a car to there, over the ground.
+double GapTo(const APalmVehicle& Car, const FVector& P)
+{
+    const FVector Half = HalfOf(Car), To = P - Car.GetActorLocation(), Way = Car.GetActorForwardVector().GetSafeNormal2D();
+    return FVector2D(FMath::Max(0., FMath::Abs(FVector::DotProduct(To, Way)) - Half.X), FMath::Max(0., FMath::Abs(FVector::DotProduct(To, FearAside(Way))) - Half.Y)).Size();
+}
 }
 
 bool UPalmFear::IsOn() { return CVarFear.GetValueOnGameThread() != 0 && PalmBeachWalk::Active(); }
@@ -183,14 +200,7 @@ void UPalmFear::Heard(const FVector& Where)
     const APawn* const Him = PC ? PC->GetPawn() : nullptr;
     bHunts = Him && FVector::DistSquared2D(Him->GetActorLocation(), Where) < FMath::Square(400.);
     const bool bSays = !bIncident || Now > DangerAt + 1.5;
-    if (!bIncident)
-    {
-        bIncident = true;
-        Began = Now;
-        ++Incidents;
-        Bangs = People = Shared = Sheltered = SatAgain = Said = 0;
-        FMemory::Memzero(Counts);
-    }
+    Begin(Now);
     ++Bangs;
     Danger = Where;
     DangerAt = Now;
@@ -213,6 +223,74 @@ void UPalmFear::Heard(const FVector& Where)
         Startle(*Ped, Where, Far, Loud, 0, Now);
     }
     if (bSays) UE_LOG(LogTemp, Display, TEXT("PALM_FEAR bang %d of %d blast=%d his=%d at=(%.0f,%.0f) near=%d hear=%d t=%.1f"), Bangs, Incidents, bBlast ? 1 : 0, bHunts ? 1 : 0, Where.X, Where.Y, Near, Hear, Now);
+}
+
+void UPalmFear::Begin(double Now)
+{
+    if (bIncident) return;
+    bIncident = true;
+    Began = Now;
+    ++Incidents;
+    Bangs = People = Shared = Sheltered = SatAgain = Said = 0;
+    FMemory::Memzero(Counts);
+}
+
+// A car where only people walk. UPalmReact makes those jump who stand in its very way, a second before it is there. Here all the others mind it as well: who is before it
+// or close beside it runs, from his table too, and who is a few steps farther off looks what it is and wants to be gone. So long as it goes on there it is not quiet.
+void UPalmFear::Cars(double Now)
+{
+    NextCars = Now + .12;
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    if (!Him || CVarFearCars.GetValueOnGameThread() == 0) return;
+    const UPalmLife* const Life = UPalmLife::Of(GetWorld());
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        if (!Car || Car->IsHidden() || (Car->GetVehicleKind() != EPalmVehicleKind::Car && Car->GetVehicleKind() != EPalmVehicleKind::Bike) || Car->IsInTraffic()) continue;
+        const double Goes = FMath::Abs(double(Car->GetSignedSpeed()));
+        const FVector At = Car->GetActorLocation(), Half = HalfOf(*Car);
+        if (Goes < 280. || FVector::DistSquared2D(At, Him->GetActorLocation()) > FMath::Square(7000.)) continue;
+        const FVector Way = (Car->GetActorForwardVector() * FMath::Sign(double(Car->GetSignedSpeed()))).GetSafeNormal2D(), Right = FearAside(Way), Nose = At + Way * Half.X;
+        double Off = 0.;
+        if (PalmBeachTraffic::OnCarriageway(Nose.X, Nose.Y, &Off) || Off < 110.) continue;
+        int32 Runs = 0, Looks = 0;
+        for (const TWeakObjectPtr<ACharacter>& One : UPalmRoster::People(GetWorld()))
+        {
+            APalmPed* const Ped = Cast<APalmPed>(One.Get());
+            if (!Ped || !MayFear(*Ped)) continue;
+            const FVector P = Ped->GetActorLocation(), To = P - At;
+            const double Along = FVector::DotProduct(To, Way), Aside = FVector::DotProduct(To, Right), Ahead = Along - Half.X, Gap = GapTo(*Car, P);
+            const bool bBefore = Ahead > -40. && Ahead < FMath::Min(Goes * 1.7, 2600.) && FMath::Abs(Aside) < Half.Y + 130.;
+            if ((Gap > 950. && !bBefore) || FMath::Abs(To.Z) > 260. || (Life && Life->IsSheltered(*Ped))) continue;
+            const FSoul* const Had = SoulOf(*Ped);
+            if (!bBefore && Gap > 330.)
+            {
+                if (Had) continue;
+                Begin(Now);
+                Startle(*Ped, At, Gap, 1.f, 1, Now);
+                ++Looks;
+                continue;
+            }
+            if (Had && (Had->Does == EDoes::Runs || Had->Does == EDoes::Shelters || (Ped->bSits && Had->Does == EDoes::Cowers))) continue;       // on his way, or there is no room to get up
+            if (Rays <= 2) break;       // the next time
+            Begin(Now);
+            // Out of its way first, not along before it.
+            Chase(*Ped, !bBefore ? At : FMath::Abs(Aside) > 35. ? At + Way * Along : P - Right * (Roll(Meet(*Ped)) < .5 ? 60. : -60.));
+            ++Runs;
+            if (Now <= NextCry) continue;
+            NextCry = Now + 1.5;
+            Ped->Scream(.12f);
+        }
+        if (Souls.IsEmpty()) continue;
+        const bool bHis = Him == Car || Car->GetDriverCharacter() == Him;
+        bHunts = bHis || (bHunts && Now < DangerAt + 12.);
+        if (!bHunts) Danger = At;
+        DangerAt = Now;
+        if (Runs + Looks == 0 || Now < CarsSaid + 4. || ++CarLines > 60) continue;
+        CarsSaid = Now;
+        UE_LOG(LogTemp, Display, TEXT("PALM_FEAR car where people walk at=(%.0f,%.0f) goes=%.0f his=%d runs=%d looks=%d t=%.1f"), At.X, At.Y, Goes, bHis ? 1 : 0, Runs, Looks, Now);
+    }
 }
 
 // The nearer the sooner, and no two at the same moment. Who is afraid already minds one more in his own way.
@@ -455,6 +533,9 @@ bool UPalmFear::GoesBack(FSoul& Soul, double Now)
     FVector Chair;
     const UPalmLife* const Life = UPalmLife::Of(GetWorld());
     if (Now - DangerAt < 7.5 || !Life || !Life->HasLeftSeat(*Soul.Ped, Chair) || FVector::DistSquared2D(Chair, Soul.Ped->GetActorLocation()) > FMath::Square(9000.)) return false;
+    if (CVarFearCars.GetValueOnGameThread() != 0)       // not beside a car that stands among the tables
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+            if (const APalmVehicle* const Car = Each.Get(); Car && !Car->IsHidden() && FVector::DistSquared2D(Car->GetActorLocation(), Chair) < FMath::Square(900.) && GapTo(*Car, Chair) < 140.) return false;
     Do(Soul, EDoes::Returns, 60., Now);
     return true;
 }
@@ -806,6 +887,9 @@ void UPalmFear::Route(FSoul& Soul, double Now)
     {
         struct FPlan { double Score; FVector Goal; bool bOn; };
         TArray<FPlan, TInlineAllocator<32>> Plans;
+        TArray<FVector, TInlineAllocator<8>> Armed;         // nobody runs up to an officer with his gun out, if there is another way
+        for (const TWeakObjectPtr<ACharacter>& One : UPalmRoster::People(GetWorld()))
+            if (const APalmPed* const Cop = Cast<APalmPed>(One.Get()); Cop && Cop->IsOfficer() && Cop->IsAvailable() && !Cop->IsHidden() && FVector::DistSquared2D(Cop->GetActorLocation(), P) < FMath::Square(1800.)) Armed.Add(Cop->GetActorLocation());
         TArray<PalmBeachWalk::FStretch, TInlineAllocator<16>> Ways;
         PalmBeachWalk::Stretches(P, 1700., Ways);
         for (const PalmBeachWalk::FStretch& Way : Ways)
@@ -821,7 +905,9 @@ void UPalmFear::Route(FSoul& Soul, double Now)
                 FVector Goal = FMath::Lerp(Way.From, Way.To, FMath::Clamp((U + Sense * FMath::Min(Room - 60., 1100. + 700. * Soul.Nerve)) / Whole, 0., 1.)) + FearAside(Line) * (Soul.Side * FMath::Min(Way.Half * .75, 130.));
                 Goal.Z += FearHip;
                 const double Passes = FMath::PointDistToSegment(FVector(Soul.From.X, Soul.From.Y, 0.), FVector(P.X, P.Y, 0.), FVector(Goal.X, Goal.Y, 0.));
-                Plans.Add({Gains * 1.2 + FMath::Min(Room, 1500.) / 3000. - Way.Away / 1700. * .9 + FVector::DotProduct(Line * Sense, Goes) * .25 - (Here > 400. && Passes < Here * .7 ? .8 : 0.) + .12 * Roll(Soul), Goal, Way.Away < Way.Half + 30.});
+                const FVector Soon = P + (Goal - P).GetClampedToMaxSize2D(1400.);
+                const bool bMeets = Armed.ContainsByPredicate([&P, &Soon](const FVector& Cop) { return FMath::PointDistToSegment(FVector(Cop.X, Cop.Y, 0.), FVector(P.X, P.Y, 0.), FVector(Soon.X, Soon.Y, 0.)) < 190.; });
+                Plans.Add({Gains * 1.2 + FMath::Min(Room, 1500.) / 3000. - Way.Away / 1700. * .9 + FVector::DotProduct(Line * Sense, Goes) * .25 - (Here > 400. && Passes < Here * .7 ? .8 : 0.) - (bMeets ? .7 : 0.) + .12 * Roll(Soul), Goal, Way.Away < Way.Half + 30.});
             }
         }
         Plans.Sort([](const FPlan& A, const FPlan& B) { return A.Score > B.Score; });
@@ -988,8 +1074,11 @@ void UPalmFear::Over(double Now)
 void UPalmFear::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (Souls.IsEmpty() && Caught.IsEmpty() && !bIncident) return;
+    const uint64 From = FPlatformTime::Cycles64();
     const double Now = GetWorld()->GetTimeSeconds();
+    Rays = PalmCity::Now(GetWorld()).Late > .2f ? FearRays / 2 : FearRays;
+    if (Now >= NextCars && IsOn()) Cars(Now);
+    if (Souls.IsEmpty() && Caught.IsEmpty() && !bIncident) return;
     if (!IsOn())        // switched off: they run on for a moment and are as they were
     {
         for (int32 I = Souls.Num() - 1; I >= 0; --I)
@@ -1008,10 +1097,8 @@ void UPalmFear::Tick(float DeltaSeconds)
         bIncident = false;
         return;
     }
-    const uint64 From = FPlatformTime::Cycles64();
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     if (const APawn* const Him = PC ? PC->GetPawn() : nullptr; bHunts && Him) Danger = Him->GetActorLocation();
-    Rays = PalmCity::Now(GetWorld()).Late > .2f ? FearRays / 2 : FearRays;
     for (int32 I = Souls.Num() - 1; I >= 0; --I)
     {
         FSoul& Soul = Souls[I];

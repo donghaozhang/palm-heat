@@ -5,7 +5,8 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarLampPlaces(TEXT("palm.LampPlaces"), 1,
-    TEXT("1: the glow of head lamps, tail lamps, brake lamps and indicators sits in the lenses of each body. 0: on the corners of the box round the body, as before."));
+    TEXT("1: the glow of head lamps, tail lamps, brake lamps and indicators sits in the lenses of each body, and the lamps of a car with its driver in it stay on while it waits (BurnWaiting). ")
+    TEXT("0: on the corners of the box round the body, and off after HoldSeconds, as before."));
 
 // The middle of what shines, weighed by the pictures of the lit lamps on each body. A body with two head lamps a side has the outer one here: only that one burns.
 const FPalmLampPlaces GLampPlaces[] = {

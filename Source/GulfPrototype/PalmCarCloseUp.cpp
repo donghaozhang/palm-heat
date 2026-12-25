@@ -45,7 +45,7 @@ TAutoConsoleVariable<float> CVarCarLampShine(TEXT("palm.CarLampBowl.Shine"), 1.f
 constexpr uint8 IsLamp = 1, IsPane = 2, IsDash = 4;
 constexpr int32 Most = 6, MostLate = 3, MostKept = 24, MostLamps = 3, MostRoofs = 3, MostSpills = 4;
 constexpr float Comes = 1500.f, Goes = 1900.f, WheelTurns = 1300.f;         // cm from the camera, through a lens of ninety degrees
-constexpr float HeadDazzle[] = {45.f, 12.f, 20.f, 20.f, 10.f};            // how much brighter head lamps are where they are exchanged than from a step away: as bright as the ones before them, which differ from body to body
+constexpr float HeadDazzle[] = {45.f, 17.f, 21.f, 21.f, 15.f};            // how much brighter head lamps are where they are exchanged than from a step away, when their material cannot say itself how bright the ones before them were
 constexpr float WheelRatio = 3.2f, WheelMost = 1.95f;       // radians of the steering wheel for one of the front wheels: a real one takes more, and hands that stay on it cannot follow that
 
 const FPalmCarInside Insides[] = {
@@ -64,7 +64,7 @@ const FName PicNames[Pics] = {TEXT("Pic"), TEXT("Orm"), TEXT("Nm"), TEXT("Night"
 
 const FName NameLights(TEXT("Lights")), NameStop(TEXT("Light_stop")), NameBack(TEXT("Light_reverse")), NameLeft(TEXT("Turn_left")), NameRight(TEXT("Turn_right")), NameShine(TEXT("Shine")),
     NameWet(TEXT("Wet")), NameDoor(TEXT("Door")), NameOwn(TEXT("Own")), NameWipe1(TEXT("Wipe1")), NameWipe2(TEXT("Wipe2")), NameWheel(TEXT("Wheel")), NameDials(TEXT("Dials")), NameSteer(TEXT("Steer")),
-    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameTail(TEXT("TailShare")), NameDark(TEXT("Transparency Lerp A"));
+    NameSpeed(TEXT("Speed")), NameRevs(TEXT("Revs")), NameBody(TEXT("Body")), NameCover(TEXT("Cover")), NameNeon(TEXT("Neon")), NameClear(TEXT("Clear")), NameTail(TEXT("TailShare")), NameAfar(TEXT("Afar")), NameDark(TEXT("Transparency Lerp A"));
 const FName NameDents[8] = {TEXT("CrashC0"), TEXT("CrashC1"), TEXT("CrashC2"), TEXT("CrashC3"), TEXT("CrashD0"), TEXT("CrashD1"), TEXT("CrashD2"), TEXT("CrashD3")};
 
 bool Number(const UMaterialInterface& Of, FName Name, float& Out) { return Of.GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Out); }
@@ -154,7 +154,9 @@ void UPalmCarCloseUp::OnWorldBeginPlay(UWorld& InWorld)
         Skins.Add(LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
         if (Skins.Last()) ++Have; else Missing += TEXT(" ") + Name;
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE start skins=%d of %d%s%s"), Have, Skins_Num, Missing.IsEmpty() ? TEXT("") : TEXT(" no material"), *Missing);
+    float Unused = 0.f;
+    bAfar = Skins[SkinLamp] && Number(*Skins[SkinLamp], NameAfar, Unused);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARINSIDE start skins=%d of %d afar=%d%s%s"), Have, Skins_Num, bAfar ? 1 : 0, Missing.IsEmpty() ? TEXT("") : TEXT(" no material"), *Missing);
 }
 
 void UPalmCarCloseUp::Deinitialize()
@@ -653,8 +655,8 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             // Where the lamps are exchanged the head lamps dazzle by night as much as the ones before them, or their glow would go out at a stroke while the car drives up; the tail lamps and the indicators never do.
             const FVector To = Eye - V->GetActorLocation();
             const float Off = FMath::SmoothStep(400.f, Comes, float(To.Size()) / Lens), Ahead = FMath::SmoothStep(50.f, 350.f, float(FVector::DotProduct(To, V->GetActorForwardVector())));
-            const float Dazzle = FMath::Pow(HeadDazzle[int32(Each.Inside - Insides)] / 1.6f, Off * Ahead * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
-            const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright;
+            const float Afar = Off * Ahead, Dazzle = bAfar ? 1.f : FMath::Pow(HeadDazzle[int32(Each.Inside - Insides)] / 1.6f, Afar * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
+            const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright || (bAfar && FMath::Abs(Each.Afar - Afar) > .01f);
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
@@ -663,9 +665,10 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
                     for (int32 K = 0; K < 4; ++K)
                         if (Next[K] != Each.Shows[K] || (bShine && (K == 0 || Next[K] > 0.f))) Worn.Now->SetScalarParameterValue(Names[K], Next[K] / Dazzle * (K ? 1.f : FMath::Lerp(Dark > .4f ? .32f : .5f, 1.f, Off)));
                     if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
+                    if (bShine && bAfar) Worn.Now->SetScalarParameterValue(NameAfar, Afar);
                 }
             for (int32 K = 0; K < 4; ++K) Each.Shows[K] = Next[K];
-            if (bShine) Each.Shine = Bright;
+            if (bShine) { Each.Shine = Bright; Each.Afar = Afar; }
         }
         if (Each.Wears & IsPane)
         {

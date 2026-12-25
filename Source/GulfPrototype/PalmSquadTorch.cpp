@@ -21,17 +21,19 @@ namespace
 TAutoConsoleVariable<int32> CVarSquadTorch(TEXT("palm.Squad.Torch"), 1, TEXT("0: the police have no lamps in the dark (as before). 1: they have, four of them at the most"));
 TAutoConsoleVariable<float> CVarSquadTorchGlow(TEXT("palm.Squad.Torch.Glow"), 1.f, TEXT("Times how bright the lamps of the police are"));
 TAutoConsoleVariable<float> CVarSquadTorchBeam(TEXT("palm.Squad.Torch.Beam"), 1.f, TEXT("Times how bright the beams of these lamps are in the air. 0: one sees only where they end (as before)"));
+TAutoConsoleVariable<int32> CVarSquadTorchNear(TEXT("palm.Squad.Torch.Near"), 1, TEXT("0: such a lamp is as bright a step from a wall or from a man as it is down the street, and there is nothing but white there (as before). 1: near something it is dimmer"));
 
 constexpr int32 MostTorches = 4;
 constexpr double SeenFrom = 7000., Throws = 1700.;
-constexpr float TorchCandela = 260.f, TorchInner = 6.f, TorchOuter = 18.f;
+constexpr float TorchCandela = 260.f, TorchLux = 20.f, TorchInner = 6.f, TorchOuter = 18.f;      // Lux: so bright at the most on whatever it falls on
 
 struct FTorch
 {
     TWeakObjectPtr<APalmPed> Man;
     FVector Way = FVector::ZeroVector;
     double Free = Throws, Reach = Throws;       // to the first thing in its way, and how far it shines for that
-    float Share = 0.f, Glass = -1.f;            // Glass: how bright its own was set last
+    double Near = Throws;                       // to that thing, or to whoever stands in its light before it
+    float Share = 0.f, Power = 0.f, Glass = -1.f;       // Glass: how bright its own was set last
     bool bLooked = false, bGoes = false;
 };
 
@@ -201,6 +203,7 @@ void UPalmSquad::Torches(float DeltaSeconds)
 
     Torch.Turn = (Torch.Turn + 1) % MostTorches;
     const float Gain = Dark * FMath::Max(CVarSquadTorchGlow.GetValueOnGameThread(), 0.f), Beams = FMath::Max(CVarSquadTorchBeam.GetValueOnGameThread(), 0.f);
+    const bool bDims = CVarSquadTorchNear.GetValueOnGameThread() != 0;
     for (int32 I = 0; I < MostTorches; ++I)
     {
         FTorch& T = Torch.Each[I];
@@ -212,7 +215,7 @@ void UPalmSquad::Torches(float DeltaSeconds)
         {
             Torch.Shafts[I].Hide();
             if (T.Share <= 0.f || !P || !Light) { if (Light && Light->IsVisible()) Darken(I); else T = FTorch(); }
-            else Light->SetIntensity(TorchCandela * Gain * T.Share);
+            else Light->SetIntensity((bDims && T.Power > 0.f ? T.Power : TorchCandela) * Gain * T.Share);
             continue;
         }
         T.Way = T.Way.IsNearlyZero() ? Way : FMath::VInterpTo(T.Way, Way, DeltaSeconds, 11.f).GetSafeNormal();
@@ -221,9 +224,11 @@ void UPalmSquad::Torches(float DeltaSeconds)
             T.bLooked = true;
             FCollisionObjectQueryParams Things(ECC_WorldStatic);
             Things.AddObjectTypesToQuery(ECC_Vehicle);
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmSquadTorch), false, P);
             FHitResult Hit;
-            const bool bHit = World->LineTraceSingleByObjectType(Hit, At, At + T.Way * Throws, Things, FCollisionQueryParams(SCENE_QUERY_STAT(PalmSquadTorch), false, P)) && !Hit.bStartPenetrating;
-            T.Free = bHit ? FMath::Max(double(Hit.Distance), 60.) : Throws;
+            const bool bHit = World->LineTraceSingleByObjectType(Hit, At, At + T.Way * Throws, Things, Query) && !Hit.bStartPenetrating;
+            T.Free = T.Near = bHit ? FMath::Max(double(Hit.Distance), 60.) : Throws;
+            if (bDims && World->LineTraceSingleByObjectType(Hit, At, At + T.Way * FMath::Min(T.Free, 400.), FCollisionObjectQueryParams(ECC_Pawn), Query)) T.Near = FMath::Max(double(Hit.Distance), 60.);
         }
         // As bright on the wall as if it went on, and nothing behind it.
         const double Want = FMath::Min(T.Free * 1.12 + 170., Throws);
@@ -232,7 +237,10 @@ void UPalmSquad::Torches(float DeltaSeconds)
         const double Off = FVector::Dist(Camera, At);
         const float On = T.Share * Gain * float(1. - FMath::SmoothStep(.8, 1., Off / SeenFrom));
         Light->SetAttenuationRadius(float(T.Reach));
-        Light->SetIntensity(TorchCandela * On * float(FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.6)));
+        double Power = TorchCandela * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.6);
+        if (bDims) Power = FMath::Min(Power, TorchLux * FMath::Square(T.Near * .01) / FMath::Max(FMath::Square(1. - FMath::Pow(FMath::Min(T.Near / T.Reach, 1.), 4.)), .05));
+        T.Power = bDims && T.Power > 0.f ? FMath::FInterpTo(T.Power, float(Power), DeltaSeconds, 8.f) : float(Power);
+        Light->SetIntensity(T.Power * On);
         Light->SetWorldLocationAndRotation(At + T.Way * 6., T.Way.Rotation());
         if (!Light->IsVisible()) Light->SetVisibility(true);
         if (Beams > 0.f) Torch.Shafts[I].Show(*World, Camera, At + T.Way * 10., T.Way, T.Free * 1.02, T.Free * .125, On * Beams * .11f);

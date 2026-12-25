@@ -1,5 +1,6 @@
 #include "PalmWeather.h"
 #include "PalmCityState.h"
+#include "PalmEngineSetting.h"
 #include "PalmEye.h"
 #include "PalmMap.h"
 #include "PalmMapBeachCarLamps.h"
@@ -30,6 +31,8 @@ TAutoConsoleVariable<float> CVarWeatherSunWait(TEXT("palm.Weather.SunWait"), 8.f
     TEXT("Seconds the sun stands still at least while its shadows are in sight, because every turn is a long frame; it catches up with a cut or under a roof. 1 = once a second, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherSunPans(TEXT("palm.Weather.SunPans"), 1,
     TEXT("1 = the sun also turns, four seconds after the last time at the earliest, while the camera turns fast and nobody sees a shadow move; 0 = it does not look at that."), ECVF_Default);
+TAutoConsoleVariable<float> CVarWeatherRushShade(TEXT("palm.Weather.RushShade"), 1.5f,
+    TEXT("While the hours fly by after L the sun turns ten times a second and every turn has all its shadows drawn anew: by so many steps they are coarser for those seconds, each step half as fine, 0 to 3. 0 = as fine as ever, and those frames are long, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherSpare(TEXT("palm.Weather.Spare"), 1,
     TEXT("1 = while more than a fifth of the frames come late, half of the rain's streaks and puddles and of the lights on the wet road are left out; 0 = never."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWeatherLamps(TEXT("palm.Weather.PrepareLamps"), 1,
@@ -158,6 +161,7 @@ void UPalmWeather::OnWorldBeginPlay(UWorld& InWorld)
 void UPalmWeather::Deinitialize()
 {
     // These belong to the program and not to the world.
+    RushShade(false);
     for (int32 I = 0; I < UE_ARRAY_COUNT(Multipliers); ++I) Multiply(I, 1.f);
     bBegun = false;
     Super::Deinitialize();
@@ -203,8 +207,22 @@ void UPalmWeather::Hasten(bool bFast)
     UE_LOG(LogTemp, Display, TEXT("PALM_WEATHER hasty_light=%d"), bFast ? 1 : 0);
 }
 
+// The engine has a number of its own for the shadows of a sun that moves, and goes back from it by itself, bit by bit, once the sun stands.
+void UPalmWeather::RushShade(bool bOn)
+{
+    static FPalmEngineSetting Moving{TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving")};
+    static bool bIs = false;
+    const float Steps = bOn ? FMath::Clamp(CVarWeatherRushShade.GetValueOnGameThread(), 0.f, 3.f) : 0.f;
+    if (bIs == (Steps > 0.f)) return;
+    bIs = !bIs;
+    const IConsoleVariable* const Still = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"));
+    Moving.Put(bIs ? *FString::SanitizeFloat((Still ? Still->GetFloat() : 0.f) + Steps) : nullptr);
+    UE_LOG(LogTemp, Display, TEXT("PALM_RUSHSHADE on=%d bias=%s"), bIs ? 1 : 0, *Moving.Has());
+}
+
 void UPalmWeather::LetGo(UWorld& World, const TCHAR* Why)
 {
+    RushShade(false);
     Soak(World, 0.f);
     if (HastyLeft > 0.f) { HastyLeft = 0.f; Hasten(false); }
     if (UPalmRain* Drops = World.GetSubsystem<UPalmRain>()) Drops->Hide();
@@ -280,6 +298,7 @@ void UPalmWeather::Tick(float DeltaTime)
         }
     }
     if (At >= DayTo && RushLeft <= 0.f) At -= DayTo - DayFrom;
+    RushShade(RushLeft > 0.f || Tail > 0.f);
 
     if (!bPaused) Brew(*World, Dt, bClockRuns);
 

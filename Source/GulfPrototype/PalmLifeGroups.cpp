@@ -51,6 +51,7 @@ bool UPalmLife::Gather(const FVector& At, bool bForce, double Now, int32 Count)
     {
         FMan& Man = Men[(Turn + N * 3 + 1) % Men.Num()];
         if (&Man == Leads || Man.bJogs || !IsIdle(Man, Now) || (!Man.bGuest && Alone <= 5 && !bForce) || (bRains && !HasUmbrella(Man) && (Came > 0 || !Shares()))) continue;
+        if (!bForce && IsWantedHere(Man.Ped->GetActorLocation(), L)) continue;
         ++Looked;
         if (!bForce && !Hidden(Man.Ped->GetActorLocation())) continue;
         // Beside him, then behind the two, then beside that one; or one on each side.

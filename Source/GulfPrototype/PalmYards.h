@@ -64,7 +64,7 @@ private:
     TArray<FBoard> Boards;
     FPalmYardFind Find;
     TArray<FLot> Lots;
-    struct FLamp { TWeakObjectPtr<UPointLightComponent> Is; FVector At; };
+    struct FLamp { TWeakObjectPtr<UPointLightComponent> Is; FVector At; float Power = 0.f; };
     TArray<FLamp> Lamps;
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     TArray<UE::Tasks::FTask> Jobs;

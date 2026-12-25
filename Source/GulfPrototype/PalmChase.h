@@ -95,6 +95,8 @@ struct FPalmChase
         int32 Level = 0;
         bool bDrives = false;           // otherwise he is on foot
         bool bLost = false;             // nobody sees him: At is where somebody saw him last, and Goes is nothing
+        FVector2D Runs;                 // on foot: how fast and which way, as far as they know. Nothing: they come to where he is and stop there
+        bool bSpread = false;           // lost: one looks where he was seen last and the others where he can have gone from there, not all of them there
     } Him;
 
     // ---- the police ----

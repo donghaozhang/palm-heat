@@ -342,7 +342,7 @@ struct FRide
 
     // Getting in starts from the picture he had on foot; getting out ends in the one he will have.
     bool bIn = false;
-    float InT = 0.f, InFor = 1.f, InTurn = 0.f, Out = 0.f;
+    float InT = 0.f, InFor = 1.f, InTurn = 0.f, InArc = 0.f, Out = 0.f;
     FStand From, Walk;
     double OutAt = -1000.;
 };
@@ -429,6 +429,8 @@ struct FPalmDriveCamState
 
     bool bCabinEye = false, bCabinHead = false;
     FVector CabinEye = FVector::ZeroVector, CabinHeadScale = FVector::OneVector;
+    float CabinBack = 0.f, CabinNod = 0.f;      // to see the wheel in his hands: cm the lens sits further back, degrees it looks down
+    float Calm = 0.f;                           // 0..1: how much shorter the smear of a quick turn is kept
     TWeakObjectPtr<UPoseableMeshComponent> CabinEyeFigure, CabinHeadFigure;
     float LastNear = -1.f;
     static void CabinPlaces(const APalmVehicle& V, FPalmDriveCamState& S, PalmDriveCam::FFacts& F);
@@ -1113,7 +1115,9 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
                 R.From.Fov = FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Was.FOV, 20.f, 150.f)) * 0.5f) / ViewAspect()));
                 R.InTurn = FMath::FindDeltaAngleDegrees(Now.Yaw, R.From.Yaw);
                 if (FMath::Abs(R.InTurn) > 150.f && R.InTurn * F.DoorSide > 0.f) { R.InTurn -= 360.f * FMath::Sign(R.InTurn); }      // round by the door, where he is
-                R.InFor = F.bEntering ? FMath::Clamp(FMath::Max(F.BoardFor + 0.35f, FMath::Abs(R.InTurn) / 50.f), 1.4f, 3.8f) : FMath::Clamp(FMath::Abs(R.InTurn) / 60.f, 0.9f, 3.f);
+                // As long as he takes to get in: a whole side of the street goes past on the way round.
+                R.InFor = F.bEntering ? FMath::Clamp(FMath::Max(F.BoardFor + 0.35f, FMath::Abs(R.InTurn) / 45.f), 1.4f, 5.2f) : FMath::Clamp(FMath::Abs(R.InTurn) / 60.f, 0.9f, 3.f);
+                R.InArc = F.bEntering ? FMath::Clamp((R.InFor - 1.2f) / 2.4f, 0.f, 1.f) : 0.f;
                 UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVERIDE in id=%s turn=%.0f from_m=%.2f seconds=%.2f boarding=%.2f"), *F.Id, R.InTurn, FVector::Dist2D(Lens, Centre), R.InFor, F.BoardFor);
             }
         }
@@ -1121,9 +1125,15 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     if (R.bIn)
     {
         R.InT += Dt * (1.f + FMath::Clamp(C.Speed / 3.f, 0.f, 1.f));        // he drives off already
-        const float Left = 1.f - PalmDriveRig::Smoother((R.InT - Dt) / R.InFor);
-        if (Left <= 0.f) { R.bIn = false; }
-        else { Now.Mix(R.From, Left, R.InTurn, 4.f); }
+        const float Way = (R.InT - Dt) / R.InFor, Left = 1.f - PalmDriveRig::Glide(Way);
+        if (Way >= 1.f) { R.bIn = false; }
+        else
+        {
+            Now.Mix(R.From, Left, R.InTurn, 4.f);
+            // Up and out on its way: over the heads of those who stand about him, and not along the doors.
+            const float Arc = R.InArc * PalmDriveRig::Smooth(0.f, 0.3f, Way) * (1.f - PalmDriveRig::Smooth(0.45f, 1.f, Way));
+            Now.Len += 1.4f * Arc * PalmDriveRig::Between(1.2f, 2.6f, R.From.Len); Now.Rise += 9.f * Arc; Now.Pitch -= 8.f * Arc;
+        }
     }
     // Getting out: to where his own lens will be.
     if (!F.bLeaving && R.Out <= 0.f) { R.OutAt = -1000.0; }
@@ -1269,7 +1279,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     float Down = S.WallLift * 0.9f;
     if (R.bIn || R.Out > 0.f)
     {
-        const float Way = R.bIn ? R.InT / R.InFor : 1.f - R.Out, Rise = OverRoof(F, CamPos) * PalmDriveRig::Smooth(0.f, 0.16f, Way);
+        const float Way = R.bIn ? 10.f * R.InT / R.InFor : 1.4f * (1.f - R.Out), Rise = OverRoof(F, CamPos) * PalmDriveRig::Smooth(0.f, 1.f, Way);     // up at once, down early
         CamPos.Z += Rise;
         Down += 0.8f * FMath::RadiansToDegrees(FMath::Atan2(Rise, FMath::Max(1.5f, S.Dist)));
     }
@@ -1427,7 +1437,8 @@ void Hood(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     const float Fast = bAir ? 230.f : FMath::Max(20.f, Set->HoodFastKmh);
     const float SpeedTarget = FMath::Clamp(S.SpeedNow * 3.6f / Fast, 0.f, 1.f);
     S.HoodSpeed01 = S.bHoodInit ? FMath::Lerp(S.HoodSpeed01, SpeedTarget, Damp(4.f, Dt)) : SpeedTarget;
-    const float FovNow = bInside ? FMath::Clamp(FMath::Lerp(Set->CabinFov, Set->CabinFovFast, EaseOut(S.HoodSpeed01)) + Set->FovAdd + CVarCabinFov.GetValueOnGameThread(), 20.f, 120.f)
+    const float Down = bInside && Rides(F) ? S.CabinNod : 0.f;
+    const float FovNow = bInside ? FMath::Clamp(FMath::Lerp(Set->CabinFov, Set->CabinFovFast, EaseOut(S.HoodSpeed01)) + Set->FovAdd + CVarCabinFov.GetValueOnGameThread() + 0.5f * Down, 20.f, 120.f)
         : FMath::Clamp(FMath::Lerp(Set->HoodFov, Set->HoodFovFast, EaseOut(S.HoodSpeed01)) + Set->FovAdd, 20.f, 120.f);
 
     const float HalfH = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FovNow) * 0.5f) * ViewAspect()));
@@ -1463,7 +1474,7 @@ void Hood(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     S.HoodClock += Dt;
     const float Sh = bSteady ? 0.f : (0.16f * S.HoodSpeed01 * S.HoodSpeed01 + (bAir ? 0.05f : 0.f)) * FMath::Clamp(Set->ShakeScale, 0.f, 4.f);
     const bool bBack = S.bLookingBack;
-    const FRotator Head(S.HoodPitch + Nod + Noise(S.HoodClock * 14.0, 3.3f) * Sh, S.HoodYaw + (bBack ? 180.f : 0.f) + Noise(S.HoodClock * 12.0, 8.1f) * Sh, Lean);
+    const FRotator Head(S.HoodPitch - Down + Nod + Noise(S.HoodClock * 14.0, 3.3f) * Sh, S.HoodYaw + (bBack ? 180.f : 0.f) + Noise(S.HoodClock * 12.0, 8.1f) * Sh, Lean);
 
     const FVector Local = bBack ? F.HoodTail : F.HoodNose;
     FVector Pos = F.Model.TransformPosition(Local);
@@ -1559,6 +1570,15 @@ void CrashSwing(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& 
     Loc = NewLoc;
 }
 
+/** The longest smear is 5 % of the picture, as the engine has it, but only 1 % while the lens turns fast: a street that sweeps past stays a street. */
+void Unsmear(const FPalmDriveCamState& S, FMinimalViewInfo& Out)
+{
+    if (S.Calm < 0.01f) { return; }
+    Out.PostProcessSettings.bOverride_MotionBlurMax = true;
+    Out.PostProcessSettings.MotionBlurMax = FMath::Lerp(5.f, 1.f, S.Calm);
+    Out.PostProcessBlendWeight = 1.f;
+}
+
 void View(const FFacts& F, FPalmDriveCamState& S, float Dt, FMinimalViewInfo& Out)
 {
     const uint64 Frame = GFrameCounter;
@@ -1566,6 +1586,7 @@ void View(const FFacts& F, FPalmDriveCamState& S, float Dt, FMinimalViewInfo& Ou
     {
         Out.Location = S.LastLoc; Out.Rotation = S.LastRot.Rotator(); Out.FOV = S.LastFov;
         if (S.LastNear > 0.f) { Out.PerspectiveNearClipPlane = S.LastNear; }
+        Unsmear(S, Out);
         return;
     }
 
@@ -1704,6 +1725,13 @@ void View(const FFacts& F, FPalmDriveCamState& S, float Dt, FMinimalViewInfo& Ou
         Fov = FMath::Lerp(S.FromFov, Fov, A);
     }
     if (bWant && ViewNow == 0) { S.bCut = bCutNow; Measure(F, S, bRide, Loc, Rot, Dt, Spent); S.bCut = false; }
+    if (bRide && Dt > 1.e-4f)
+    {
+        const float Turn = S.bHasLast && !bCutNow ? FMath::RadiansToDegrees(static_cast<float>(S.LastRot.AngularDistance(Rot))) / Dt : 0.f, Calm = PalmDriveRig::Between(25.f, 60.f, Turn);
+        S.Calm = FMath::Lerp(S.Calm, Calm, Damp(Calm > S.Calm ? 25.f : 6.f, Dt));
+    }
+    else if (!bRide) { S.Calm = 0.f; }
+    Unsmear(S, Out);
     S.LastLoc = Loc; S.LastRot = Rot; S.LastFov = Fov; S.bHasLast = true; S.LastFrame = Frame; S.LastTime = WorldNow; S.LastCarFrame = F.Frame;
     Out.Location = Loc; Out.Rotation = Rot.Rotator(); Out.FOV = Fov;
     S.LastNear = bEyes && !S.bLookingBack && A >= 1.f ? FMath::Clamp(Set->CabinNear, 1.f, 20.f) : -1.f;
@@ -1865,10 +1893,18 @@ void FPalmDriveCamState::CabinPlaces(const APalmVehicle& V, FPalmDriveCamState& 
         if (UPalmCarGrenade::SeatedHead(V, Head)) From = TEXT("seated head");
         S.CabinEye = Head + FVector(static_cast<double>(Set->CabinEyeAhead), 0.0, static_cast<double>(Set->CabinEyeUp));
         S.bCabinEye = true; S.CabinEyeFigure = Figure;
-        UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVECAM cabin id=%s key=%s eye=%.0f,%.0f,%.0f from=%s pelvis=%.0f,%.0f,%.0f height=%.0f"), *V.ModelId, *V.GetBodyKey(),
-            S.CabinEye.X, S.CabinEye.Y, S.CabinEye.Z, From, Seat ? Seat->Pelvis.X : 0.0, Seat ? Seat->Pelvis.Y : 0.0, Seat ? Seat->Pelvis.Z : 0.0, V.Dimensions.Z);
+        S.CabinBack = S.CabinNod = 0.f;
+        if (Seat)
+        {
+            const FVector Wheel = (Seat->LeftHand + Seat->RightHand) * 0.5;
+            const float Off = static_cast<float>(Wheel.X - S.CabinEye.X), Under = static_cast<float>(S.CabinEye.Z - Wheel.Z);
+            S.CabinBack = FMath::Clamp(45.f - Off, 0.f, 10.f);
+            S.CabinNod = FMath::Clamp(0.6f * (FMath::RadiansToDegrees(FMath::Atan2(Under, FMath::Max(10.f, Off + S.CabinBack))) - 25.5f), 0.f, 6.5f);
+        }
+        UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVECAM cabin id=%s key=%s eye=%.0f,%.0f,%.0f from=%s pelvis=%.0f,%.0f,%.0f height=%.0f back=%.0f down=%.1f"), *V.ModelId, *V.GetBodyKey(),
+            S.CabinEye.X, S.CabinEye.Y, S.CabinEye.Z, From, Seat ? Seat->Pelvis.X : 0.0, Seat ? Seat->Pelvis.Y : 0.0, Seat ? Seat->Pelvis.Z : 0.0, V.Dimensions.Z, S.CabinBack, S.CabinNod);
     }
-    const FVector Eye = S.CabinEye + FVector(static_cast<double>(PalmDriveCam::CVarCabinAhead.GetValueOnGameThread()), 0.0, static_cast<double>(PalmDriveCam::CVarCabinUp.GetValueOnGameThread()));
+    const FVector Eye = S.CabinEye + FVector(static_cast<double>(PalmDriveCam::CVarCabinAhead.GetValueOnGameThread() - (PalmDriveCam::Rides(F) ? S.CabinBack : 0.f)), 0.0, static_cast<double>(PalmDriveCam::CVarCabinUp.GetValueOnGameThread()));
     F.HoodNose = Eye; F.HoodNoseIn = FVector(Eye.X, 0.0, Eye.Z); F.HoodNoseAllow = 0.f;
     F.bCabin = true;
 }

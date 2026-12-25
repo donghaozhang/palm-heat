@@ -588,7 +588,8 @@ struct FHand
             {
                 const float R = Field.R0 + (Nth + Own.FRand()) * Field.Stride, Out = Field.Out0 + (Line + Own.FRand()) * Field.Stride;
                 if (Own.FRand() > .6f * On.Dirt) continue;
-                const int32 Which = Sorts[Own.RandHelper(UE_ARRAY_COUNT(Sorts))];
+                // Next to the beach they walk under palms.
+                const int32 Which = Own.FRand() < .3f * Field.Sand - .1f ? 3 : Sorts[Own.RandHelper(UE_ARRAY_COUNT(Sorts))];
                 // Where the rain has stood for a while the stain is as wide as a car.
                 const float Scale = Which > 0 ? Own.FRandRange(.85f, 1.35f) : Own.FRand() < .22f ? Own.FRandRange(2.2f, 3.4f) : Own.FRandRange(.9f, 1.9f);
                 const FThing Its{Which, R, Out, Scale, Own.FRandRange(-3.1f, 3.1f)};
@@ -596,7 +597,7 @@ struct FHand
             }
         // Over the stains the sand, in tongues that all lie the same way: in from the sea and a little along the street.
         const float Wind = .22f + .16f * FMath::Sin(On.Along * .0007f);
-        for (int32 Many = FMath::RoundToInt32((Field.Across - 3) * (Field.Deep - 3) * .05f * Field.Sand); Many > 0; --Many)
+        for (int32 Many = FMath::RoundToInt32((Field.Across - 3) * (Field.Deep - 3) * .0425f * Field.Sand * (1.f + Field.Sand)); Many > 0; --Many)
         {
             const float R = Field.R0 + Own.FRandRange(1.f, Field.Across - 2.f) * Field.Stride, Out = Field.Out0 + Own.FRandRange(1.f, Field.Deep - 2.f) * Field.Stride;
             // One lies across the end of the next.

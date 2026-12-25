@@ -52,6 +52,7 @@ FLookTally GTally;
 TSet<int32> GUsedBodies;
 struct FDressed { TWeakObjectPtr<USkeletalMeshComponent> Outfit; EPalmRole Role; int32 Preset; int32 Shown; };
 TSharedPtr<FStreamableHandle> GAhead;
+bool GAheadAsked = false;
 TArray<FDressed> GDressed;          // whoever is in uniform here, to be dressed again when somebody turns a switch
 TMap<FString, double> GHeldSaid;
 
@@ -123,8 +124,9 @@ int32 PalmPoliceLook::Value()
 
 int32 PalmPoliceLook::Body(int32 Preset, EPalmRole Role, const AGulfCharacter* Hero)
 {
-    if (On() && GSet.Bodies && UPalmKit::IsOn() && !GAhead.IsValid())
+    if (On() && GSet.Bodies && UPalmKit::IsOn() && !GAheadAsked)
     {
+        GAheadAsked = true;
         // The first walker of all: officers come soon after him, and only measured figures can wear the kit. All of them walk here sooner or later, so nothing more is loaded.
         const AGulfCharacter* const All = GetDefault<AGulfCharacter>();
         TArray<FSoftObjectPath> Wanted;
@@ -165,6 +167,13 @@ int32 PalmPoliceLook::Body(int32 Preset, EPalmRole Role, const AGulfCharacter* H
     }
     if (Again != INDEX_NONE && Again != Preset) ++GTally.OtherBody;
     return Again != INDEX_NONE ? Again : Preset;
+}
+
+TArray<FString> PalmPoliceLook::Figures(bool bSwat)
+{
+    TArray<FString> All;
+    if (On()) for (const int32 Sex : { 0, 1 }) All.Append(GSet.Lists[(bSwat ? 2 : 4) + Sex]);
+    return All;
 }
 
 void PalmPoliceLook::Dress(USkeletalMeshComponent* Outfit, EPalmRole Role, int32 Preset, int32 Shown)
@@ -282,6 +291,7 @@ void PalmPoliceLook::Reset()
     GUsedBodies.Reset();
     GDressed.Reset();
     GAhead.Reset();
+    GAheadAsked = false;
     GHeldSaid.Reset();
 }
 

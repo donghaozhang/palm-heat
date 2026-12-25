@@ -404,6 +404,8 @@ bool FPalmPoliceCrew::GetOut(APalmVehicle& Car, APalmPed& Man, float Side)
 
 void FPalmPoliceCrew::Tick(UWorld& World, double Now)
 {
+    // Whoever takes it, or is called off with it, drives it as it was built.
+    if (const APalmVehicle* const Tuned = Halt.bTuned ? Halt.Car.Get() : nullptr; Tuned && (Tuned->Driver || Tuned->IsBoarding() || Tuned->IsHidden() || !Tuned->bResponding)) Forget();
     // Back to the door, round the car if it is between them, and in as he came out. False: that is over, and he sits in it if his stage says so.
     const auto GoesBack = [&World, Now](FOut& O, APalmVehicle& Car)
     {

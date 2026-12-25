@@ -342,6 +342,12 @@ void UPalmRain::PaintPictures()
 
 void UPalmRain::Hide()
 {
+    Vanish();
+    if (UPalmStreetWater* const Water = GetWorld() ? GetWorld()->GetSubsystem<UPalmStreetWater>() : nullptr) Water->Quench();
+}
+
+void UPalmRain::Vanish()
+{
     if (!bShown) return;
     bShown = false;
     if (UWorld* const World = GetWorld())
@@ -536,7 +542,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     const FVector Camera = PC->PlayerCameraManager->GetCameraLocation(), Ahead = PC->PlayerCameraManager->GetCameraRotation().Vector();
     UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>();
     if (Water) Water->Step(World, Camera, Ahead, Rain, Wet, bSpare, DeltaTime);
-    if (Rain <= 0.f && Wet <= 0.f && !(Water && Water->IsOn())) { Hide(); return; }      // the last of the water runs off first
+    if (Rain <= 0.f && Wet <= 0.f && !(Water && Water->IsOn())) { Vanish(); return; }      // the last of the water runs off first
     UPalmRoadSpray* const Spray = World.GetSubsystem<UPalmRoadSpray>();
     if (Spray) Spray->Step(World, Camera, Wet, Dark, bSpare, DeltaTime);
     if (const bool bNow = Water && Water->IsOn(); bNow != bStreets)

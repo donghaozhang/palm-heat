@@ -91,8 +91,15 @@ float Reach()
 }
 }
 
+void UPalmFarLights::OnWorldBeginPlay(UWorld& InWorld)
+{
+    Super::OnWorldBeginPlay(InWorld);
+    After = FWorldDelegates::OnWorldPostActorTick.AddUObject(this, &UPalmFarLights::AfterCamera);
+}
+
 void UPalmFarLights::Deinitialize()
 {
+    FWorldDelegates::OnWorldPostActorTick.Remove(After);
     Holder = nullptr;       // it goes with the world, and so do the strings
     Watched.Reset();
     Clear();
@@ -348,6 +355,14 @@ void UPalmFarLights::Show(const FVector& Eye)
     UE_LOG(LogTemp, Display, TEXT("PALM_FARLIGHTS lit dark=%.2f parts=%d of %d bright=%.2f wind_m=%.0f"), Dark, Shown, Parts.Num(), Bright, Wind / 100.f);
 }
 
+// The camera finds its place after everybody's tick, and ours does nothing while the picture fades in. Asked there, the palms would lack their lights for a picture after every cut.
+void UPalmFarLights::AfterCamera(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+    if (World != GetWorld() || Stage != EStage::Stands || !IsValid(Holder)) return;
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    if (PC && PC->PlayerCameraManager) Show(PC->PlayerCameraManager->GetCameraLocation());
+}
+
 void UPalmFarLights::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -364,10 +379,8 @@ void UPalmFarLights::Tick(float DeltaSeconds)
         if (const double Now = FPlatformTime::Seconds(); Now >= WatchAt)
         {
             WatchAt = Now + .2;
-            if (Painted(Black.bNow ? Watched.Num() : 4)) { Clear(); Began = 0.; return; }
+            if (Painted(Black.bNow ? Watched.Num() : 4)) { Clear(); Began = 0.; }
         }
-        const APlayerController* const PC = World->GetFirstPlayerController();
-        if (PC && PC->PlayerCameraManager) Show(PC->PlayerCameraManager->GetCameraLocation());
         return;
     }
     if (!Black.bGround) return;

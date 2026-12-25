@@ -399,6 +399,8 @@ void UPalmShopFronts::Build(FShopAt& Shop)
     {
         Shop.Goods = Put(Windows[Shop.Is.Trade * 2 + (Shop.Is.bDoorLeft ? 1 : 0)], Shop.At, 11000.f, false);
         Shop.Room = Put(Pane, Shop.At, 26000.f, false);
+        // It is flat and small. A post that goes by close to the camera hid all of it, and it came back a frame late: for so long one saw through the whole house.
+        if (UStaticMeshComponent* const Room = bFine ? Shop.Room.Get() : nullptr) Room->SetBoundsScale(2.f);
         if (Shop.Is.Trade == 9) Shop.Pole = Put(Pole, FTransform(Shop.At.GetRotation(), Shop.At.TransformPosition(FVector(104., Shop.Is.bDoorLeft ? 97. : -97., 128.))), 6000.f, false);
     }
     Dress(Shop, !Shop.Is.bShut && IsOpen(Shop.Is.Trade, Shop.bEarly, PalmCity::Now(GetWorld()).Hour));

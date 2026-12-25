@@ -89,4 +89,5 @@ private:
     double Spent = 0., Worst = 0.;
     uint64 Frames = 0;
     bool bSaid = false;
+    int32 Waits = 0;
 };

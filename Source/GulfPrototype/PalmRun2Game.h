@@ -39,6 +39,7 @@ struct FPalmRun2GameIn
     float MeetOther = 1.f;          // the other one comes up as far as this,
     float MeetAhead = .5f;          // so far the body is there already in the first picture: half of it when he sprints, nothing when he strolls,
     float MeetStay = 0.f;           // and the shoes stay where they came down until he walks off
+    float WalkerArm = 0.f;          // 1: a person gets one forearm, that of his side, and it wipes him aside while they go past each other
 };
 
 namespace PalmRun2Game

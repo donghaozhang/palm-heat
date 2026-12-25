@@ -103,7 +103,7 @@ private:
     void Renew(FWall& Wall);            // as it was before the first ray
     bool FindGarden();                  // its walls stand only after the picture has opened; true when they have been found
     void Shops(FWall& Wall) const;      // keeps clear of the small shops and what they hang beside them
-    int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
+    int32 Nearest(const FVector& Eye, bool bFar, bool bStreets = true) const;       // the next one to ask; bFar: garden walls however far off; bStreets: pavements without walls, too
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
     void FindStreets();                 // the pavements that none of the garden walls looks after, as soon as others know where people walk there

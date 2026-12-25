@@ -604,7 +604,6 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
     for (const TSharedPtr<FSource>& Each : One.From) if (!Each || Each->bNone || !Each->bReady) return false;
     if (D.Kind != FPalmDent::Crush) return true;
     const double Time = GetWorld()->GetTimeSeconds();
-    bool bAny = false;
     for (int32 Pane = 0; Pane < 6; ++Pane)
     {
         const FSource& From = *One.From[Pane == 2 ? 1 : Pane == 3 ? 2 : 0];
@@ -622,7 +621,7 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
         }
         if (Felt < .1f && Pushed < 6.f) continue;
         const bool bCracked = One.Stage[Pane] == 1 && Time - One.CrackedAt[Pane] > .35;
-        if (bCracked || Pushed > 6.f || (bSide && Felt > .5f) || (Blow.bBlast && Felt > .27f)) { Fall(One, Car, Metal, Pane); bAny = true; continue; }
+        if (bCracked || Pushed > 6.f || (bSide && Felt > .5f) || (Blow.bBlast && Felt > .27f)) { Fall(One, Car, Metal, Pane, Blow.bBlast ? FVector::ZeroVector : Blow.In.GetSafeNormal2D()); continue; }
         if (One.Stage[Pane] == 1) continue;
         // From the edge that is next to the blow, a little inwards.
         const auto Nearest = [&From, Pane](const FVector3f& P)
@@ -640,7 +639,6 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
         Star.At = Nearest(FMath::Lerp(Nearest(D.At), Middle, .34f));
         Star.Reach = FMath::Clamp(38.f + 120.f * Felt, 40.f, 105.f); Star.Level = FMath::Clamp(.4f + Felt, .4f, .98f); Star.Pane = uint8(Pane);
         One.Stage[Pane] = 1; One.CrackedAt[Pane] = Time;
-        bAny = true;
         const FVector World = Metal.Model->GetComponentTransform().TransformPosition(FVector(Star.At));
         if (One.Rang != GFrameCounter) UPalmSound::Play(this, TEXT("impact_glass"), World, .5f + .4f * Star.Level, .82f);         // several panes make one noise
         One.Rang = GFrameCounter;
@@ -649,7 +647,7 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
     return true;
 }
 
-void UPalmDents::Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, int32 Pane)
+void UPalmDents::Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, int32 Pane, const FVector& Into)
 {
     const FSource& From = *One.From[Pane == 2 ? 1 : Pane == 3 ? 2 : 0];
     One.Stage[Pane] = 2;
@@ -661,7 +659,7 @@ void UPalmDents::Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, 
     const FTransform& Model = Metal.Model->GetComponentTransform();
     TArray<FVector, TInlineAllocator<12>> Spots;
     const int32 Tris = From.Panes[Pane].Num() / 3;
-    for (int32 I = 0; I < 10 && Tris > 0; ++I)
+    for (int32 I = 0; I < 12 && Tris > 0; ++I)
     {
         const int32 T = FMath::RandHelper(Tris) * 3;
         float U = FMath::FRand(), V = FMath::FRand();
@@ -670,7 +668,9 @@ void UPalmDents::Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, 
         Spots.Add(Model.TransformPosition(FVector(A + (B - A) * U + (C - A) * V)));
     }
     const FVector Out = Model.TransformVectorNoScale(Pane == 0 ? FVector(1., 0., 0.) : Pane == 1 ? FVector(-1., 0., 0.) : FVector(0., From.Middles[Pane].Y < 0.f ? -1. : 1., 0.));
-    if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Pane(Spots, Out, Car.GetVelocity());
+    FVector Goes = Car.GetActorForwardVector() * double(Car.GetSignedSpeed());
+    if (const double Against = -FVector::DotProduct(Goes, Into); Against > 0.) Goes += Into * (.85 * Against);
+    if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Pane(Spots, Out, Goes);
     if (One.Rang != GFrameCounter) UPalmSound::Play(this, TEXT("glass_break"), Model.TransformPosition(FVector(From.Middles[Pane])), .8f, Pane < 2 ? .92f : 1.06f);
     One.Rang = GFrameCounter;
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH glass car=%s pane=%d fallen crumbs_from=%d frame=%llu"), *Car.GetName(), Pane, Spots.Num(), (unsigned long long)GFrameCounter);

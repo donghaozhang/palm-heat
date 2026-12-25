@@ -803,7 +803,9 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
     const int32 Level = Hero->GetWantedLevel();
     const double Now = World->GetTimeSeconds();
     if (Level <= 0) bDone = bOpen = false;
-    else if (Level >= 2 && Last < 2 && !bDone && !bOpen)
+    // The stars may go one by one. With a single one left nobody is sent, and when there are two again the car that was sent before may have gone or be far away.
+    else if (Level >= 2 && Last == 1 && bDone && Law::On() && (!Law::GCar.IsValid() || Law::GCar->IsHidden() || FVector::Dist2D(Law::GCar->GetActorLocation(), Pawn->GetActorLocation()) > 9000.)) bDone = false;
+    if (Level >= 2 && Last < 2 && !bDone && !bOpen)
     {
         bOpen = true; OpenedAt = Now;
         UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR rise level %d>%d him (%.0f,%.0f) frame %llu t=%.3f"), Last, Level,
@@ -859,8 +861,8 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
         static double SwatOpenedAt = 0.;
         static TWeakObjectPtr<UWorld> SwatKnown;
         if (SwatKnown.Get() != World) { SwatKnown = World; bSwatOpen = bSwatDone = false; GPalmPoliceSwatUnit = nullptr; Law::GCar = Law::GLeft[0] = Law::GLeft[1] = nullptr; }
-        if (Level <= 0) bSwatOpen = bSwatDone = false;
-        else if (GPalmPoliceSwat != 0 && Level >= 2 && Last < 2 && !bSwatDone && !bSwatOpen && !GPalmPoliceSwatUnit.IsValid()) { bSwatOpen = true; SwatOpenedAt = Now; }
+        if (Level <= 0 || (bLaw && Level >= 2 && Last == 1 && !GPalmPoliceSwatUnit.IsValid())) bSwatOpen = bSwatDone = false;
+        if (GPalmPoliceSwat != 0 && Level >= 2 && Last < 2 && !bSwatDone && !bSwatOpen && !GPalmPoliceSwatUnit.IsValid()) { bSwatOpen = true; SwatOpenedAt = Now; }
         if (bSwatOpen && bTryTruck && GPalmPoliceSwat != 0)
         {
             const bool bSide = GPalmPoliceSwatFrom != 0;

@@ -27,6 +27,23 @@ double FPalmHouseWall::Skin(double R0, double R1, double U) const
     return Its;
 }
 
+double FPalmHouseWall::Top(double R) const
+{
+    if (Faces.Num() == 0)
+    {
+        for (const FVector2D& E : Runs) if (R >= E.X && R <= E.Y) return High;
+        return 0.;
+    }
+    double Its = 0.;
+    for (const FFace& F : Faces)
+        for (int32 K = 0; K < 3; ++K)
+        {
+            const FVector2D &A = F.P[K], &B = F.P[(K + 1) % 3];
+            if (F.O < 5. && (A.X <= R) != (B.X <= R)) Its = FMath::Max(Its, A.Y + (B.Y - A.Y) * (R - A.X) / (B.X - A.X));
+        }
+    return FMath::Min(Its, High);
+}
+
 double FPalmHouseShape::Top(double X, double Y) const
 {
     const int32 A = FMath::FloorToInt32((X - RoofX) / RoofCell), B = FMath::FloorToInt32((Y - RoofY) / RoofCell);

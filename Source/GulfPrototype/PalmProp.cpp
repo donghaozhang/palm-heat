@@ -558,6 +558,15 @@ void FPalmHeld::FindGrip(const ACharacter& Body)
     }
     PalmPose::FHandShape Its;
     if (!PalmPose::Shape(Roots[0], Roots[1], Roots[2], Its)) return;
+    if (Prop == EPalmProp::Phone)
+    {
+        // As EPalmPose::Phone holds it: flat in the palm, one end up at the ear and the other one before his mouth.
+        if (!PalmPose::Hands()) return;
+        Grip = Its.Fingers * 9.1 + Its.Thumb + Its.Palm() * 2.7;
+        GripUp = (Its.Fingers * .79 + Its.Thumb * .57 - Its.Palm() * .24).GetSafeNormal();
+        bGrip = true;
+        return;
+    }
     // The palm lies some way before the bones, and then comes half of the thing itself.
     const double Thick = Prop == EPalmProp::Umbrella || Prop == EPalmProp::Bag ? .9 : Prop == EPalmProp::IceCream ? 1.9 : 2.9;
     Grip = Its.Root * (Prop == EPalmProp::Umbrella ? .84 : Prop == EPalmProp::Bag ? 1.12 : .95) + Its.Palm() * (1.4 + Thick);
@@ -722,6 +731,12 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
         break;
     }
     case EPalmProp::Phone:       // between the palm and the ear, the lower end before his mouth
+        if (bGrip)
+        {
+            const FTransform Hand = Mesh->GetSocketTransform(HandR);
+            Goal = FTransform(FRotationMatrix::MakeFromZX(Hand.TransformVectorNoScale(GripUp), FRotator(0., Yaw, 0.).Vector()).ToQuat(), Hand.TransformPosition(Grip));
+            break;
+        }
         Goal = FTransform(FRotator(18., Yaw, 0.), Palm(HandR, ForeR) + FRotator(0., Yaw, 0.).RotateVector(FVector(1.5, -2.6, -1.)));
         break;
     case EPalmProp::Cup:

@@ -111,19 +111,6 @@ void FPalmBrush::Blend(int32 X, int32 Y, const FLinearColor& Ink, float Cover)
     Is = FColor(Mix(Ink.R, Is.R), Mix(Ink.G, Is.G), Mix(Ink.B, Is.B), Byte(All));
 }
 
-template <typename FSd, typename FInk> void FPalmBrush::Put(float X0, float Y0, float X1, float Y1, float Soft, FSd&& Sd, FInk&& Ink)
-{
-    Soft = FMath::Max(Soft, 1.f);
-    const int32 Ax = FMath::Max(0, FMath::FloorToInt32(X0 - Soft)), Ay = FMath::Max(0, FMath::FloorToInt32(Y0 - Soft));
-    const int32 Bx = FMath::Min(Cell.Width(), FMath::CeilToInt32(X1 + Soft)), By = FMath::Min(Cell.Height(), FMath::CeilToInt32(Y1 + Soft));
-    for (int32 Y = Ay; Y < By; ++Y)
-        for (int32 X = Ax; X < Bx; ++X)
-        {
-            const float Px = X + .5f, Py = Y + .5f, Cover = FMath::Clamp(.5f - Sd(Px, Py) / Soft, 0.f, 1.f);
-            if (Cover > 0.f) Blend(Cell.Min.X + X, Cell.Min.Y + Y, Ink(Px, Py), Cover);
-        }
-}
-
 void FPalmBrush::Fill(const FLinearColor& Top, const FLinearColor& Low)
 {
     Put(0.f, 0.f, W, H, 1.f, [](float, float) { return -9.f; }, [&](float, float Y) { return FMath::Lerp(Top, Low, Y / H); });
@@ -268,8 +255,9 @@ void FPalmBrush::Word(const FPalmLetters& From, const TCHAR* Text, float X0, flo
                     const float Ox = Px - Cx + (Kx + .5f) / Nx - .5f, Oy = Py - Cy + (Ky + .5f) / Ny - .5f;
                     Sum += At((Ox * C + Oy * S) / Sx + Is.Width() * .5f - .5f, (Oy * C - Ox * S) / Sy + Is.Height() * .5f - .5f);
                 }
+            Sum /= Nx * Ny;
             FLinearColor Out = Ink;
-            Out.A *= Sum / (Nx * Ny);
+            Out.A *= Crisp > 0.f ? FMath::Clamp((Sum - .5f) * FMath::Max(1.f, Crisp * FMath::Min(Sx, Sy)) + .5f, 0.f, 1.f) : Sum;
             return Out;
         });
 }

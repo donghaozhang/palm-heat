@@ -119,6 +119,20 @@ bool IsSlab(const FBox& Box)
     return Size.X < 1. ? Size.Z > 400. && Size.Z < 560. && Box.Min.Z < 5. : Size.X > 20. && Size.X < 35. && Size.Z > 180. && Size.Z < 220. && FMath::Abs(Box.Min.Z) < 5.;
 }
 
+/** By its measures again: a storey high, some steps wide, and behind an even front something stands back by the thickness of a wall, which is a window or a door. */
+bool HoldsWindow(const FBox& Box)
+{
+    const FVector Size = Box.GetSize();
+    return Size.X > 10. && Size.X < 30. && Size.Y > 180. && Size.Y < 450. && Size.Z > 330. && Size.Z < 560. && Box.Max.X > -.5 && Box.Max.X < 5.;
+}
+
+/** And a low sheet: where such a piece stands higher, one of them fills the gap below. */
+bool IsLow(const FBox& Box)
+{
+    const FVector Size = Box.GetSize();
+    return Size.X < 1. && Size.Y > 45. && Size.Z > 45. && Size.Z < 220.;
+}
+
 /** Also by its measures: a piece of wall as wide as a lorry needs it and as deep as an arm is long, for it holds the box into which a shutter rolls. */
 bool HoldsShutter(const FBox& Box)
 {
@@ -682,6 +696,7 @@ void UPalmWalls::Renew(FWall& Wall)
     Wall.Of = Wall.House;
     Wall.Is = Stands(Wall.House) && Wall.Tries++ < 40 ? FWall::Fresh : FWall::Bare;
     Wall.Asked = INDEX_NONE;
+    Wall.Framed = 0;
     Wall.bBlind = false;
     Wall.Free = Wall.Shut = Wall.Air = 0;
     Wall.Cells.Empty();
@@ -727,13 +742,14 @@ void UPalmWalls::FindHouses()
     if (All.Num() == 0) return;
     int32 Houses = 0;
     const bool bAlley = CVarWallsAlley.GetValueOnGameThread() != 0, bShutters = bOnWall && CVarWallsShutters.GetValueOnGameThread() != 0;
-    TArray<UStaticMeshComponent*> Pieces, Holders;
+    TArray<UStaticMeshComponent*> Pieces, Framed, Holders;
     for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
     {
         UStaticMeshComponent* const House = *It;
         if (House->GetWorld() != GetWorld() || !House->GetStaticMesh() || House->IsA<UInstancedStaticMeshComponent>() || !House->IsRegistered()) continue;
         const TArray<FSide>* const Sides = All.Find(House->GetStaticMesh()->GetFName());
         if (!Sides && bAlley && IsSlab(House->GetStaticMesh()->GetBoundingBox()) && IsSeen(*House)) Pieces.Add(House);
+        if (!Sides && bAlley && (HoldsWindow(House->GetStaticMesh()->GetBoundingBox()) || IsLow(House->GetStaticMesh()->GetBoundingBox())) && IsSeen(*House)) Framed.Add(House);
         if (!Sides && bShutters && HoldsShutter(House->GetStaticMesh()->GetBoundingBox()) && IsSeen(*House)) Holders.Add(House);
         if (!Sides || !House->IsVisible()) continue;
         ++Houses;
@@ -765,11 +781,11 @@ void UPalmWalls::FindHouses()
         }
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_WALLS houses=%d shapes=%d walls=%d"), Houses, All.Num(), Walls.Num());
-    if (Pieces.Num()) FindAlley(Pieces);
+    if (Pieces.Num()) FindAlley(Pieces, Framed);
     if (Holders.Num()) FindShutters(Holders);
 }
 
-void UPalmWalls::FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces)
+void UPalmWalls::FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces, TConstArrayView<UStaticMeshComponent*> Holders)
 {
     const auto IsAlley = [](const FVector& At) { return PalmMapBeachMM::District(At) == TEXT("BACK ALLEY"); };
     TArray<FSlab> Slabs;
@@ -797,11 +813,27 @@ void UPalmWalls::FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces)
             Slabs.Add(Is);
         }
     }
+    TArray<FSlab> Frames;
+    for (UStaticMeshComponent* const Each : Holders)
+    {
+        const FTransform& T = Each->GetComponentTransform();
+        if (T.GetUnitAxis(EAxis::Z).Z < .999) continue;
+        const FBox Box = Each->GetStaticMesh()->GetBoundingBox();
+        FSlab& Is = Frames.AddDefaulted_GetRef();
+        Is.Its = Each;
+        Is.bLow = IsLow(Box);
+        Is.Out = (T.GetUnitAxis(EAxis::X) * (T.GetScale3D().X < 0. ? -1. : 1.)).GetSafeNormal2D();
+        const FVector Right(Is.Out.Y, -Is.Out.X, 0.), A = T.TransformPosition(FVector(0., Box.Min.Y, Box.Min.Z)), B = T.TransformPosition(FVector(0., Box.Max.Y, Box.Min.Z));
+        Is.Foot = A.Z;
+        Is.Off = A | Is.Out;
+        Is.R0 = FMath::Min(A | Right, B | Right);
+        Is.R1 = FMath::Max(A | Right, B | Right);
+    }
     // What stands in one line is one wall; between two pieces of a house there may be a window, a door or a roller shutter.
     Slabs.Sort([](const FSlab& A, const FSlab& B) { return A.R0 < B.R0; });
     TArray<bool> Used;
     Used.SetNumZeroed(Slabs.Num());
-    int32 Many = 0, Low = 0;
+    int32 Many = 0, Low = 0, Held = 0;
     double Metres = 0.;
     for (int32 I = 0; I < Slabs.Num(); ++I)
     {
@@ -832,14 +864,25 @@ void UPalmWalls::FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces)
             const float R0 = float(Next.R0 - First.R0), R1 = float(Next.R1 - First.R0);
             Wall.Parts.Add(Next.Its);
             if (First.bLow) Wall.Joints.Add(R0);
-            else if (Next.R0 - Reached > 3.) Wall.On.Not.Add({float(Reached - First.R0) - 4.f, -20.f, R0 + 4.f, 470.f});
+            else
+                for (double To = 0.; Next.R0 - Reached > 3.; Reached = To)
+                {
+                    const auto IsHere = [&](const FSlab& F) { return (F.Out | First.Out) > .9998 && FMath::Abs(F.Off - First.Off) < 2. && FMath::Abs(F.Foot - First.Foot) < 130.; };
+                    const FSlab* const Its = Frames.FindByPredicate([&](const FSlab& F) { return !F.bLow && IsHere(F) && FMath::Abs(F.R0 - Reached) < 3. && F.R1 < Next.R0 + 3.; });
+                    To = Its ? Its->R1 : Next.R0;
+                    if (!Its) { Wall.On.Not.Add({float(Reached - First.R0) - 4.f, -20.f, R0 + 4.f, 470.f}); continue; }
+                    Wall.Parts.Add(Its->Its);
+                    for (const FSlab& F : Frames) if (F.bLow && IsHere(F) && F.R0 < To - 5. && F.R1 > Reached + 5.) Wall.Parts.Add(F.Its);
+                    Wall.Panes.Add(FVector2f(float(Reached - First.R0), float(To - First.R0)));
+                    ++Held;
+                }
             if (Next.R1 - Next.R0 > Widest) { Widest = Next.R1 - Next.R0; Wall.Clear = (R0 + R1) * .5f; }
             Reached = FMath::Max(Reached, Next.R1);
         }
         ++(First.bLow ? Low : Many);
         Metres += Solid * .01;
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS alley pieces=%d of=%d walls=%d low=%d metres=%.0f"), Slabs.Num(), Pieces.Num(), Many, Low, Metres);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS alley pieces=%d of=%d walls=%d low=%d framed=%d of=%d metres=%.0f"), Slabs.Num(), Pieces.Num(), Many, Low, Held, Frames.Num(), Metres);
 }
 
 void UPalmWalls::FindShutters(TConstArrayView<UStaticMeshComponent*> Pieces)
@@ -1163,6 +1206,44 @@ bool UPalmWalls::Survey(FWall& Wall)
     return Wall.On.High > 90.f;
 }
 
+void UPalmWalls::Frame(FWall& Wall, const FVector2f& Piece)
+{
+    // Some lines across meet every window and every door, and from the middle of each another one goes up and down.
+    constexpr int32 Across = 12, Many = 3;
+    constexpr float Lines[Many] = {150.f, 240.f, 290.f};
+    const float Step = (Piece.Y - Piece.X) / Across;
+    const auto IsEven = [&](const FVector2f& P) { FDepth Met; return Ask(Wall, P.X, P.Y, Wall.Plane + Before, Wall.Plane - 14.f, Met) == EHit::Wall && FMath::Abs(Met.Out - Wall.Plane) < .8f; };
+    const auto Edge = [&](FVector2f Good, FVector2f Bad)
+    {
+        for (int32 Turns = 0; Turns < 4; ++Turns) { const FVector2f Mid = (Good + Bad) * .5f; (IsEven(Mid) ? Good : Bad) = Mid; }
+        return Good;
+    };
+    const auto At = [&](int32 I) { return Piece.X + (I + .5f) * Step; };
+    bool Free[Many][Across], bAll[Across];
+    for (bool& bIt : bAll) bIt = true;
+    for (int32 L = 0; L < Many; ++L) for (int32 I = 0; I < Across; ++I) bAll[I] &= Free[L][I] = IsEven(FVector2f(At(I), Lines[L]));
+    for (int32 I = 0; I < Across; ++I)
+    {
+        if (bAll[I]) continue;
+        const int32 From = I;
+        int32 Shut[Many] = {}, First[Many] = {}, Last[Many] = {}, L = 0;
+        for (; I < Across && !bAll[I]; ++I)
+            for (int32 K = 0; K < Many; ++K) if (!Free[K][I]) { if (Shut[K]++ == 0) First[K] = I; Last[K] = I; }
+        for (int32 K = 1; K < Many; ++K) if (Shut[K] > Shut[L]) L = K;
+        const float U = Lines[L], R0 = From > 0 ? Edge(FVector2f(At(From - 1), U), FVector2f(At(First[L]), U)).X : Piece.X, R1 = I < Across ? Edge(FVector2f(At(I), U), FVector2f(At(Last[L]), U)).X : Piece.Y, R = (R0 + R1) * .5f;
+        float U0 = U, U1 = U;
+        while (U1 < Wall.On.High && !IsEven(FVector2f(R, U1 + 20.f))) U1 += 20.f;
+        U1 = U1 < Wall.On.High ? Edge(FVector2f(R, U1 + 20.f), FVector2f(R, U1)).Y : Wall.On.High;
+        while (U0 > 24.f && !IsEven(FVector2f(R, U0 - 20.f))) U0 -= 20.f;
+        const bool bDoor = U0 <= 24.f;
+        if (!bDoor) U0 = Edge(FVector2f(R, U0 - 20.f), FVector2f(R, U0)).Y;
+        // Frames and sills reach a little farther.
+        const FPalmWallBox Box{R0 - 14.f, bDoor ? -20.f : U0 - 16.f, R1 + 14.f, U1 + 10.f};
+        Wall.On.Not.Add(Box);
+        if (!bDoor) Wall.On.Sills.Add(Box);
+    }
+}
+
 bool UPalmWalls::Shutter(FWall& Wall)
 {
     // Along a line at the height of a belt most rays go in as far as the slats; something may stand before some of them.
@@ -1293,6 +1374,11 @@ bool UPalmWalls::Look(FWall& Wall, double Until)
         Wall.Asked = 0;
     }
     if (Wall.bShutter) return Slats(Wall, Until);
+    for (const int32 Was = Wall.Framed; Wall.Framed < Wall.Panes.Num(); ++Wall.Framed)
+    {
+        if (Wall.Framed > Was && FPlatformTime::Seconds() > Until) return false;
+        Frame(Wall, Wall.Panes[Wall.Framed]);
+    }
     const int32 Across = FMath::Max(1, FMath::CeilToInt32(Wall.On.Long / Grid)), Lines = FMath::Max(3, FMath::CeilToInt32((Wall.On.High - 26.f) / (Wall.bGarden ? Grid : Grid * 1.4f)) + 1), Many = Across * Lines;
     const float Wide = Wall.On.Long / Across, Tall = (Wall.On.High - 26.f) / (Lines - 1);
     const auto IsFree = [&](float R, float U, bool& bNone)

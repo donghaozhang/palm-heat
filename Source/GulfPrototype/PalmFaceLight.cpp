@@ -242,7 +242,7 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     const float Face = MindFace(Rim, Eye, Seen && Seen->IsA<ACameraActor>(), DeltaSeconds);        // his face has a lamp of its own, so his shirt gets less of this one
     const float Aim = (1.f - .45f * Face) * Share * (Rim ? Rim->Lift() : 1.f) * Want * (bDay ? FMath::Lerp(.4f, .8f, FMath::Min(1.f, bCar ? Rim->CarFill() : 0.f)) : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
     // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
-    Shines = Fresh > 0.f || (bShown && Shines < .01f) ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
+    Shines = Fresh > 0.f || (bShown && Shines < .01f) ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, Rim && Rim->Hastes() ? 9.f : 2.5f);
     const bool bOn = Shines > .01f;
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;

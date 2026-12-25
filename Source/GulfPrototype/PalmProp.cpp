@@ -1,10 +1,14 @@
 #include "PalmProp.h"
+#include "PalmPaper.h"
+#include "PalmPicture.h"
 #include "PalmPose.h"
+#include "PalmPrint.h"
 #include "PalmTiny.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
@@ -16,6 +20,7 @@ namespace
 TAutoConsoleVariable<int32> CVarDrops(TEXT("palm.Life.Drops"), 1, TEXT("1 = who takes fright drops what he holds, and it lies there; who has read his newspaper folds it and walks on with it in his hand. 0 = it is gone from his hands at once, as before."));
 TAutoConsoleVariable<int32> CVarStrap(TEXT("palm.Life.Strap"), 1, TEXT("1 = the guitar hangs on a strap over his left shoulder, so he can wave with either hand. 0 = nothing holds it, as before."));
 TAutoConsoleVariable<int32> CVarCanopy(TEXT("palm.Life.Canopy"), 1, TEXT("1 = an umbrella has eight panels of wet cloth over ribs, a crook for the hand and one of ten patterns, and is seen from seventy metres on. 0 = a flat cone on a stick from forty-five metres on, as before."));
+TAutoConsoleVariable<int32> CVarPrint(TEXT("palm.Life.Print"), 1, TEXT("1 = what they read is a newspaper or a map of the town, printed on both sides, on paper that bows. 0 = two white boards with three grey bars on the outside, as before."));
 constexpr int32 StrapPieces = 7;
 
 enum EShape : uint8 { Cube, Cylinder, Cone, Sphere, ShapeCount };
@@ -227,6 +232,47 @@ FPalmTiny StickShape()     // all of one paint
     return Out;
 }
 
+// Half of an open paper, of the newspaper (Sheet 0) or the map, about its own middle: Side -1 is the half on his left. It bows out between the fold and his hand, and the corner above leans away from him.
+FPalmTiny PageShape(int32 Sheet, double Side)
+{
+    FPalmTiny Out;
+    constexpr int32 Columns = 6, Rows = 5;
+    const double Thick = Sheet == 0 ? .16 : .05;
+    const auto At = [&](int32 C, int32 R, double X)
+    {
+        const double S = double(C) / Columns, T = double(R) / Rows;
+        return FVector(X + 1.4 * FMath::Sin(UE_DOUBLE_PI * S) * (.6 + .4 * T) + 2.4 * S * S * (1. - T) * (1. - T) + .35 * FMath::Sin(7. * S + 5. * T + 2. * Sheet), Side * 27. * (S - .5), 37. * (.5 - T));
+    };
+    const auto Uv = [&](int32 C, int32 R, bool bOutside) { return FVector2f(float(.5 + (bOutside ? -.5 : .5) * Side * C / Columns), (Sheet * 2 + (bOutside ? 0 : 1) + float(R) / Rows) / PalmPrint::Sides); };
+    const auto Put = [&Out](const FVector& A, const FVector& B, const FVector& C, const FVector2f& UvA, const FVector2f& UvB, const FVector2f& UvC)
+    {
+        FPalmTiny::FTri& T = Out.Tris.AddDefaulted_GetRef();
+        T.P[0] = FVector3f(A); T.P[1] = FVector3f(B); T.P[2] = FVector3f(C);
+        T.Uv[0] = UvA; T.Uv[1] = UvB; T.Uv[2] = UvC;
+    };
+    for (const bool bOutside : {true, false})
+        for (int32 C = 0; C < Columns; ++C)
+            for (int32 R = 0; R < Rows; ++R)
+            {
+                // Its face to the front on the outside, to him on the inside.
+                const bool bTurn = (Side > 0.) != bOutside;
+                const int32 C0 = bTurn ? C + 1 : C, C1 = bTurn ? C : C + 1;
+                const double X = bOutside ? Thick : -Thick;
+                Put(At(C0, R, X), At(C1, R, X), At(C1, R + 1, X), Uv(C0, R, bOutside), Uv(C1, R, bOutside), Uv(C1, R + 1, bOutside));
+                Put(At(C0, R, X), At(C1, R + 1, X), At(C0, R + 1, X), Uv(C0, R, bOutside), Uv(C1, R + 1, bOutside), Uv(C0, R + 1, bOutside));
+            }
+    // The edge all round, seen from either side of it, of the bare paper in the margin.
+    const FVector2f Bare(.5f - float(Side) * .02f, (Sheet * 2 + .006f) / PalmPrint::Sides);
+    const auto Rim = [&](int32 C0, int32 R0, int32 C1, int32 R1)
+    {
+        const FVector A = At(C0, R0, Thick), B = At(C1, R1, Thick), C = At(C1, R1, -Thick), D = At(C0, R0, -Thick);
+        Put(A, B, C, Bare, Bare, Bare); Put(A, C, D, Bare, Bare, Bare); Put(C, B, A, Bare, Bare, Bare); Put(D, C, A, Bare, Bare, Bare);
+    };
+    for (int32 C = 0; C < Columns; ++C) for (const int32 R : {0, Rows}) Rim(C, R, C + 1, R);
+    for (int32 R = 0; R < Rows; ++R) Rim(Columns, R, Columns, R + 1);
+    return Out;
+}
+
 // Which paints of the shop it has; the second one is that of every other panel, or none. Most people have a dark one.
 struct FPattern { int8 Cloth, Other; };
 constexpr FPattern Patterns[] = {{15, -1}, {18, 19}, {16, -1}, {15, -1}, {17, -1}, {20, 19}, {15, -1}, {22, -1}, {16, 19}, {21, -1}};
@@ -249,6 +295,11 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
     }
     for (UStaticMesh* const Mesh : Found) Kept.Add(Mesh);
     Shapes = MoveTemp(Found);
+    if (CVarPrint.GetValueOnGameThread() != 0)
+    {
+        Drawn = MakeShared<TArray<TArray<FColor>>, ESPMode::ThreadSafe>();
+        Drawing = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Drawn] { PalmPrint::Draw(*Into); }, LowLevelTasks::ETaskPriority::BackgroundNormal);
+    }
 
     // The models. Without the paint for them the plain shapes do.
     struct FGlaze { uint32 Hex; float Rough; };
@@ -269,6 +320,39 @@ bool FPalmPropShop::Open(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
         StickShape().Make(&Owner, OfStick), CanopyShape(false).Make(&Owner, MakeArrayView(OfCanopy, 2)), CanopyShape(true).Make(&Owner, OfCanopy)};
     if (Models.Contains(nullptr)) Models.Reset();
     for (UStaticMesh* const Mesh : Models) Kept.Add(Mesh);
+    return true;
+}
+
+bool FPalmPropShop::Finish(UObject& Owner, TArray<TObjectPtr<UObject>>& Kept)
+{
+    if (!Drawn) return true;
+    if (!Drawing.IsCompleted()) return false;
+    if (!Print)
+    {
+        // The picture in one frame, the pages in the next.
+        UMaterialInterface* const Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CasualRoster/PrototypeMaterials/M_Preset_Solid.M_Preset_Solid"));
+        UTexture2D* const Picture = Base ? FPalmPaper::Texture(FIntPoint(PalmPrint::Wide, PalmPrint::High * PalmPrint::Sides), *Drawn, true) : nullptr;
+        TArray<FColor> Even;
+        Even.Init(FColor(128, 128, 255, 255), 16);
+        PalmPicture::FSizes Sizes;
+        PalmPicture::Shrink(MoveTemp(Even), 4, 4, PalmPicture::EUse::Data, Sizes);
+        UTexture2D* const Flat = Picture ? PalmPicture::Make(Sizes) : nullptr;
+        Print = Flat ? UMaterialInstanceDynamic::Create(Base, &Owner) : nullptr;
+        if (!Print) { Drawn.Reset(); return true; }
+        Print->SetTextureParameterValue(TEXT("ColorMap"), Picture);
+        Print->SetTextureParameterValue(TEXT("NormalMap"), Flat);
+        Print->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.86f, .86f, .86f, 1.f));       // in the sun white paper would be brighter than the sky
+        Print->SetScalarParameterValue(TEXT("Roughness"), .82f);
+        Print->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+        Kept.Add(Print);
+        return false;
+    }
+    Drawn.Reset();
+    UMaterialInterface* const Slots[] = {Print};
+    for (int32 I = 0; I < 4; ++I) Pages.Add(PageShape(I / 2, I % 2 ? 1. : -1.).Make(&Owner, Slots, false));
+    if (Pages.Contains(nullptr)) Pages.Reset();
+    for (UStaticMesh* const Mesh : Pages) Kept.Add(Mesh);
+    UE_LOG(LogTemp, Display, TEXT("PALM_PRINT a newspaper and a map are printed: pages=%d"), Pages.Num());
     return true;
 }
 
@@ -301,10 +385,11 @@ void FPalmHeld::FindGrip(const ACharacter& Body)
 
 void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want, int32 Which)
 {
-    const bool bGrips = PalmPose::Grips(), bCanopies = CVarCanopy.GetValueOnGameThread() != 0 && Shop.Models.Num() == ModelCount;
-    if ((Want == Prop && bGrips == bFitted && (Want != EPalmProp::Umbrella || bCanopies == bCanopy)) || !Shop.IsOpen()) return;       // the switches count for what he holds already, too
+    const bool bGrips = PalmPose::Grips(), bCanopies = CVarCanopy.GetValueOnGameThread() != 0 && Shop.Models.Num() == ModelCount, bPrints = CVarPrint.GetValueOnGameThread() != 0 && Shop.Pages.Num() == 4;
+    if ((Want == Prop && bGrips == bFitted && (Want != EPalmProp::Umbrella || bCanopies == bCanopy) && (Want != EPalmProp::Paper || bPrints == bPrinted)) || !Shop.IsOpen()) return;       // the switches count for what he holds already, too
     bFitted = bGrips;
     bCanopy = bCanopies;
+    bPrinted = bPrints;
     bDropped = false;
     Follow(Body, false);
     Prop = Want;
@@ -340,15 +425,22 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
         ++InUse;
         return Part;
     };
+    const bool bPages = Want == EPalmProp::Paper && bPrinted;
     for (const FPart& Its : AllParts)
     {
-        if (Its.Of != Want || (bModel && InUse > 0)) continue;       // a model is one piece
+        if (Its.Of != Want || (bModel && InUse > 0) || (bPages && InUse > 1)) continue;       // a model is one piece, a printed paper two
         UStaticMeshComponent* const Part = Next();
         const int32 Paint = Its.Paint == Flavour ? Flavours[Which % UE_ARRAY_COUNT(Flavours)] : Its.Paint == Cloth ? Cloths[Which % UE_ARRAY_COUNT(Cloths)] : Its.Paint;
         const bool bOpens = Want == EPalmProp::Umbrella && bCanopy, bCloth = Its.Shape == Cone;
         Part->SetCastShadow(Want == EPalmProp::Guitar || (Want == EPalmProp::Umbrella && (bCloth || !bCanopy)));
         Part->SetCullDistance(bOpens ? 0.f : 5000.f);       // how far off it is shown UPalmLife knows, by the lens
-        if (bOpens)
+        if (bPages)
+        {
+            Part->EmptyOverrideMaterials();
+            Part->SetStaticMesh(Shop.Pages[(Which % 10 < 4 ? 0 : 2) + InUse - 1]);
+            Part->SetWorldScale3D(FVector::OneVector);
+        }
+        else if (bOpens)
         {
             const FPattern& Wears = Patterns[Which % UE_ARRAY_COUNT(Patterns)];
             Part->EmptyOverrideMaterials();
@@ -506,7 +598,7 @@ void FPalmHeld::Place(const FTransform& Goal)
     for (const FPart& Its : AllParts)
     {
         if (Its.Of != Prop) continue;
-        if (UStaticMeshComponent* const Part = Parts.IsValidIndex(I) ? Parts[I].Get() : nullptr)
+        if (UStaticMeshComponent* const Part = I < InUse && Parts.IsValidIndex(I) ? Parts[I].Get() : nullptr)
         {
             if (bModel) { Part->SetWorldLocationAndRotationNoPhysics(Goal.GetLocation(), Goal.GetRotation().Rotator()); break; }
             FVector Off(Its.At);

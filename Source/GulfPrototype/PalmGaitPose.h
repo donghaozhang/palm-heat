@@ -46,7 +46,7 @@ private:
     FVector2D Lean = FVector2D::ZeroVector, LeanRate = FVector2D::ZeroVector;                             // degrees and which way, in the world
     float Step = 0.f, Amount = 0.f, Grip = 0.f, Stood = 0.f, Reach = 0.f, Free = 0.f;
     float Swing = 0.f, Middle[2] = {0.f, 0.f};                                                            // how much further the arms swing than the clip has them, and the middle of each swing in degrees
-    float Whirl = 0.f, Pace = 0.f, YawWas = 0.f;                                                          // 1: he turns round at a run; the speed he came with; degrees
+    float Whirl = 0.f, Drives = 0.f, Pace = 0.f, YawWas = 0.f;                                                          // 1: he turns round at a run; the speed he came with; degrees
     bool bHas = false, bWeight = false, bPlant = false, bStill = false, bFree = false;
 
     uint16 Serial = 0;

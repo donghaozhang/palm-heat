@@ -1,0 +1,236 @@
+#include "PalmTyreWater.h"
+
+FPalmTyreWater::FBit* FPalmTyreWater::Free()
+{
+    if (Bits.Num() < Most) Bits.SetNum(Most);
+    for (int32 Tries = 0; Tries < 24; ++Tries)
+    {
+        Next = (Next + 1) % Most;
+        if (Bits[Next].Life > 0.f) continue;
+        Bits[Next] = FBit();
+        Bits[Next].Age = 0.f;
+        Bits[Next].Seed = Rng.FRand() * .98f;
+        ++Thrown;
+        return &Bits[Next];
+    }
+    return nullptr;
+}
+
+int32 FPalmTyreWater::Count(float Rate, float Dt)
+{
+    const float Is = FMath::Min(Rate * Dt, 12.f);
+    return int32(Is) + (Rng.FRand() < Is - FMath::FloorToFloat(Is) ? 1 : 0);
+}
+
+void FPalmTyreWater::Throw(const FTyre& T, float Dt)
+{
+    const FVector Up = FVector::UpVector, Right = FVector::CrossProduct(Up, T.Ahead).GetSafeNormal();
+    const float Speed = float(T.Moves.Size2D());
+    const float Fast = FMath::Clamp((Speed - 220.f) / 1500.f, 0.f, 1.25f), Pool = FMath::SmoothStep(.62f, .92f, T.Pool), Much = T.Much;
+    const auto Any = [this](float From, float To) { return Rng.FRandRange(From, To); };
+    const FVector Back = T.At - T.Ahead * (FMath::Sign(FVector::DotProduct(T.Moves, T.Ahead)) * 20.);
+
+    if (Speed > 220.f && T.Wet > .15f)
+    {
+        // What the tread lifts off a film of rain leaves it behind the wheel and stays behind the car.
+        for (int32 I = Count(T.Wet * (7.f + 27.f * Fast) * Much, Dt); I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                B->At = Back + Right * Any(-.5f, .5f) * T.Wide + Up * Any(3.f, 14.f);
+                B->V = T.Moves * Any(.22f, .5f) + Up * Speed * Any(.08f, .25f) + Right * Speed * Any(-.07f, .07f);
+                B->Size = Any(15.f, 27.f); B->Grows = 1.1f; B->Life = Any(.34f, .62f); B->Thick = Any(.35f, .6f); B->Look = Torn; B->Floor = float(T.At.Z);
+            }
+        // The front wheels press it out to both sides, low and flat.
+        for (int32 I = T.bFront ? Count(T.Wet * (5.f + 34.f * Fast) * Much, Dt) : 0; I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                const float Way = Rng.FRand() < .7f ? T.Side : -T.Side;
+                B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 5.f)) + T.Ahead * Any(-14.f, 8.f) + Up * Any(2.f, 6.f);
+                B->V = T.Moves * Any(.42f, .7f) + Right * Way * Speed * Any(.16f, .32f) + Up * Speed * Any(.06f, .15f);
+                B->Size = Any(17.f, 30.f); B->Grows = .9f; B->Life = Any(.3f, .5f); B->Thick = Any(.45f, .7f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z);
+            }
+        // And a haze hangs in the air the car leaves behind.
+        for (int32 I = T.bFront ? 0 : Count(T.Wet * (1.f + 19.f * Fast) * Much, Dt); I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                B->At = Back + Right * Any(-.8f, .8f) * T.Wide + Up * Any(12.f, 34.f);
+                B->V = T.Moves * Any(.2f, .44f) + Up * Any(30.f, 70.f + .08f * Speed) + Right * Speed * Any(-.03f, .05f) * T.Side;
+                B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.26f, .4f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
+            }
+    }
+    if (Pool > 0.f && Speed > 160.f)
+    {
+        // Through a pool it stands up beside the wheel like a wing: the faster, the higher. The rear wheels run in what the front ones have left.
+        const float Share = T.bFront ? 1.f : .45f, Strong = FMath::Clamp(Speed / 1500.f, .2f, 1.25f);
+        for (int32 Out = 0; Out < 2; ++Out)
+        {
+            const float Way = Out ? T.Side : -T.Side, Less = Out ? 1.f : .3f;
+            for (int32 I = Count(Pool * Share * Less * (50.f + 130.f * Fast) * Much, Dt); I > 0; --I)
+                if (FBit* const B = Free())
+                {
+                    const float High = Rng.FRand();         // the lowest go out furthest, the highest stand steep
+                    B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 8.f)) + T.Ahead * Any(-18.f, 14.f) + Up * Any(1.f, 8.f);
+                    B->V = T.Moves * Any(.32f, .62f) + Right * Way * Speed * FMath::Lerp(.54f, .22f, High) * Any(.8f, 1.15f) + Up * Speed * FMath::Lerp(.09f, .35f, High) * Any(.8f, 1.12f);
+                    B->Size = Any(24.f, 46.f) * (.65f + .5f * Strong); B->Grows = 1.25f; B->Life = FMath::Clamp(float(B->V.Z) * .0021f + Any(.12f, .3f), .3f, 1.5f);
+                    B->Thick = Any(.4f, .72f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .22f;
+                }
+        }
+        // The moment it runs in, the pool bursts ahead of it.
+        for (int32 I = T.bHit ? int32((T.bFront ? 20.f : 9.f) * Strong * FMath::Max(.4f, Much)) : 0; I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                const float Way = Rng.FRand() < .72f ? T.Side : -T.Side;
+                B->At = T.At + T.Ahead * Any(4.f, 26.f) + Right * Any(-1.f, 1.f) * T.Wide + Up * Any(2.f, 8.f);
+                B->V = T.Moves * Any(.5f, .95f) + Right * Way * Speed * Any(.06f, .44f) + Up * Speed * Any(.12f, .4f);
+                B->Size = Any(30.f, 62.f) * (.6f + .5f * Strong); B->Grows = 1.5f; B->Life = FMath::Clamp(float(B->V.Z) * .0021f + Any(.12f, .3f), .3f, 1.6f);
+                B->Thick = Any(.45f, .8f); B->Look = Rng.FRand() < .55f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .3f;
+            }
+    }
+    // A tyre that slides over water pushes a low wave along; one that spins throws it up behind.
+    const float Slips = float((T.Moves - T.Ahead * T.Rolls).Size2D());
+    if (T.Loose > .15f && T.Wet > .15f && Slips > 160.f)
+    {
+        const bool bSpins = FMath::Abs(T.Rolls) > FVector::DotProduct(T.Moves, T.Ahead) * FMath::Sign(T.Rolls) + 60.f && FMath::Abs(T.Rolls) > 120.f;
+        const FVector Way = bSpins ? T.Ahead * -FMath::Sign(T.Rolls) : T.Moves.GetSafeNormal2D(), Across = FVector::CrossProduct(Up, Way);
+        const float Hard = FMath::Min(1.f, Slips / 1100.f);
+        for (int32 I = Count(T.Loose * T.Wet * (26.f + 80.f * Hard) * Much, Dt); I > 0; --I)
+            if (FBit* const B = Free())
+            {
+                const float Left = Any(-1.f, 1.f);
+                B->At = T.At + Way * Any(6.f, 18.f) + Across * Left * T.Wide * .6f + Up * Any(1.f, 6.f);
+                B->V = (bSpins ? T.Moves * .5f + Way * Slips * Any(.12f, .4f) + Up * Slips * Any(.1f, .32f) : T.Moves * Any(.82f, 1.06f) + Up * Slips * Any(.05f, .16f)) + Across * Slips * Left * Any(.08f, .3f);
+                B->Size = Any(18.f, 34.f); B->Grows = 1.1f; B->Life = Any(.28f, .55f); B->Thick = Any(.45f, .75f); B->Look = Rng.FRand() < .45f ? Sheet : Torn; B->Floor = float(T.At.Z);
+            }
+    }
+}
+
+void FPalmTyreWater::Fly(float Dt, float Wind)
+{
+    Alive = 0;
+    for (FBit& B : Bits)
+    {
+        if (B.Life <= 0.f) continue;
+        B.Age += Dt / B.Life;
+        if (B.Age >= 1.f) { B = FBit(); continue; }
+        ++Alive;
+        if (B.Look == Ring) continue;
+        const bool bHaze = B.Look == Haze;
+        B.V -= B.V * FMath::Min(1.f, (bHaze ? 2.6f : B.Look == Torn ? 1.1f : .7f) * Dt);
+        B.V.Z -= (bHaze ? 40. : 980.) * Dt;
+        B.V.X += Wind * (bHaze ? 90. : 12.) * Dt;
+        B.At += B.V * Dt;
+        if (bHaze) { B.At.Z = FMath::Max(B.At.Z, double(B.Floor) + 14.); continue; }
+        if (B.At.Z > B.Floor + 2.f || B.V.Z > 0.) continue;
+        if (!B.bLands) { B = FBit(); --Alive; continue; }
+        const FVector At(B.At.X, B.At.Y, B.Floor + 1.6);
+        const float Size = B.Size * .8f, Thick = B.Thick, Floor = B.Floor, Seed = B.Seed;
+        B = FBit();
+        B.At = At; B.Look = Ring; B.Age = 0.f; B.Life = .3f; B.Size = Size; B.Grows = .9f; B.Thick = Thick * .7f; B.Floor = Floor; B.Seed = Seed;
+    }
+}
+
+namespace PalmTyreWaterPaint
+{
+float Hash(int32 X, int32 Y, uint32 Seed)
+{
+    uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u + Seed * 2246822519u;
+    H = (H ^ (H >> 13)) * 1274126177u;
+    return float((H ^ (H >> 16)) & 0xffffff) / 16777215.f;
+}
+
+/** Soft hills, 0 to 1. */
+float Hills(float X, float Y, uint32 Seed)
+{
+    float Sum = 0.f, Share = .5f;
+    for (int32 I = 0; I < 4; ++I, X *= 2.03f, Y *= 2.03f, Share *= .5f)
+    {
+        const int32 Xi = FMath::FloorToInt32(X), Yi = FMath::FloorToInt32(Y);
+        float Fx = X - Xi, Fy = Y - Yi;
+        Fx = Fx * Fx * (3.f - 2.f * Fx); Fy = Fy * Fy * (3.f - 2.f * Fy);
+        Sum += Share * FMath::Lerp(FMath::Lerp(Hash(Xi, Yi, Seed + I), Hash(Xi + 1, Yi, Seed + I), Fx), FMath::Lerp(Hash(Xi, Yi + 1, Seed + I), Hash(Xi + 1, Yi + 1, Seed + I), Fx), Fy);
+    }
+    return Sum / .9375f;
+}
+}
+
+// Eight steps of a sheet of water that tears: first a skin with holes, then threads, then drops that fly apart. The second row begins torn. Then a crown seen from above, and a haze.
+void FPalmTyreWater::Paint(int32 Cell, int32 Rows, TArray<FColor>& Out)
+{
+    using namespace PalmTyreWaterPaint;
+    const int32 Size = Cell * 8;
+    Out.Init(FColor(104, 104, 104, 0), Size * Cell * Rows);
+    TArray<float> Thick, Shine;
+    for (int32 Row = 0; Row < 4; ++Row)
+        for (int32 Column = 0; Column < 8; ++Column)
+        {
+            const float T = Column / 7.f;
+            FRandomStream Dice(911 + Row * 71);         // the same drops in all eight steps, each a little further
+            Thick.Init(0.f, Cell * Cell); Shine.Init(0.f, Cell * Cell);
+            const auto Dot = [&](float X, float Y, float R, float Much)
+            {
+                const float Px = X * Cell, Py = Y * Cell, Pr = FMath::Max(.75f, R * Cell);
+                for (int32 J = FMath::Max(1, int32(Py - 2.f * Pr)); J <= FMath::Min(Cell - 2, int32(Py + 2.f * Pr) + 1); ++J)
+                    for (int32 I = FMath::Max(1, int32(Px - 2.f * Pr)); I <= FMath::Min(Cell - 2, int32(Px + 2.f * Pr) + 1); ++I)
+                    {
+                        const float D = FMath::Sqrt(FMath::Square(I + .5f - Px) + FMath::Square(J + .5f - Py)) / Pr;
+                        const float Is = Much * (1.f - FMath::SmoothStep(.55f, 1.5f, D));
+                        float& To = Thick[J * Cell + I];
+                        To = 1.f - (1.f - To) * (1.f - Is);
+                        const float Glint = FMath::Sqrt(FMath::Square(I + .5f - Px + .35f * Pr) + FMath::Square(J + .5f - Py + .35f * Pr)) / Pr;
+                        Shine[J * Cell + I] = FMath::Max(Shine[J * Cell + I], Much * (1.f - FMath::SmoothStep(.1f, .8f, Glint)));
+                    }
+            };
+            if (Row < 2)
+            {
+                const float Tears = Row == 0 ? T : .45f + .55f * T;
+                for (int32 J = 1; J < Cell - 1; ++J)
+                    for (int32 I = 1; I < Cell - 1; ++I)
+                    {
+                        const float X = (I + .5f) / Cell - .5f, Y = (J + .5f) / Cell - .5f, R = FMath::Sqrt(X * X + Y * Y) * 2.f;
+                        const float Open = 1.f + .35f * Tears, H = Hills(X / Open * 7.f + 40.f * Row, Y / Open * 7.f, 7u + Row);
+                        const float Threads = 1.f - FMath::Abs(2.f * H - 1.f);         // ridges: the threads between the holes
+                        const float Skin = FMath::Lerp(H + .25f, FMath::Pow(Threads, 3.f), FMath::SmoothStep(.1f, .55f, Tears));
+                        const float Edge = 1.f - FMath::SmoothStep(.45f + .25f * Tears, .82f + .1f * Tears, R + .5f * (Hills(X * 5.f, Y * 5.f, 91u + Row) - .5f));
+                        Thick[J * Cell + I] = (Row == 0 ? .62f : .34f) * (1.f - .75f * T * T) * Edge * FMath::SmoothStep(.42f + .4f * Tears, .78f + .3f * Tears, Skin);
+                        Shine[J * Cell + I] = .5f * FMath::SmoothStep(.6f, .95f, H);
+                    }
+                for (int32 I = 0; I < 210; ++I)
+                {
+                    const float Turn = UE_TWO_PI * Dice.FRand(), From = .02f + .31f * FMath::Sqrt(Dice.FRand()), Goes = Dice.FRandRange(.02f, .15f), Big = Dice.FRand();
+                    const float Way = FMath::Min(.47f, From + Goes * Tears), R = FMath::Lerp(.0035f, .019f, Big * Big * Big * Big) * (1.f - .3f * Tears);
+                    Dot(.5f + FMath::Cos(Turn) * Way, .5f + FMath::Sin(Turn) * Way, R, FMath::SmoothStep(-.1f, .4f, Tears - .3f * Dice.FRand()));
+                }
+            }
+            else if (Row == 2)
+            {
+                const float Wide = .14f + .28f * FMath::Sqrt(T);
+                for (int32 J = 1; J < Cell - 1; ++J)
+                    for (int32 I = 1; I < Cell - 1; ++I)
+                    {
+                        const float X = (I + .5f) / Cell - .5f, Y = (J + .5f) / Cell - .5f, R = FMath::Sqrt(X * X + Y * Y);
+                        const float Off = FMath::Abs(R - Wide - .03f * (Hills(X * 9.f, Y * 9.f, 33u) - .5f)) / .032f;
+                        Thick[J * Cell + I] = .75f * (1.f - T) * (1.f - FMath::SmoothStep(.2f, 1.f, Off));
+                    }
+                for (int32 I = 0; I < 34; ++I)
+                {
+                    const float Turn = UE_TWO_PI * Dice.FRand(), Goes = Dice.FRandRange(.1f, .44f);
+                    Dot(.5f + FMath::Cos(Turn) * Goes * (.3f + .7f * T), .5f + FMath::Sin(Turn) * Goes * (.3f + .7f * T), Dice.FRandRange(.006f, .016f), 1.f - .8f * T);
+                }
+            }
+            else
+                for (int32 J = 1; J < Cell - 1; ++J)
+                    for (int32 I = 1; I < Cell - 1; ++I)
+                    {
+                        const float X = (I + .5f) / Cell - .5f, Y = (J + .5f) / Cell - .5f, R = FMath::Sqrt(X * X + Y * Y) * 2.f;
+                        const float H = Hills(X * 4.f + .5f * T, Y * 4.f - .4f * T, 57u), Edge = 1.f - FMath::SmoothStep(.25f, .95f, R + .45f * (H - .5f));
+                        Thick[J * Cell + I] = .8f * Edge * FMath::Lerp(.55f, 1.f, H);
+                        Shine[J * Cell + I] = .15f * H;
+                    }
+            for (int32 J = 0; J < Cell; ++J)
+                for (int32 I = 0; I < Cell; ++I)
+                {
+                    const uint8 G = uint8(FMath::Clamp(104.f + 62.f * Shine[J * Cell + I], 0.f, 255.f));
+                    Out[(Row * Cell + J) * Size + Column * Cell + I] = FColor(G, G, G, uint8(255.f * FMath::Clamp(Thick[J * Cell + I], 0.f, 1.f)));
+                }
+        }
+}

@@ -23,6 +23,7 @@
 #include "PalmFootGround.h"
 #include "PalmTurnSteps.h"
 #include "PalmBody.h"
+#include "PalmGaze.h"
 
 namespace
 {
@@ -1844,6 +1845,8 @@ void FPalmMotionDriver::SyncPlan(USkeletalMeshComponent* Leader)
 
 void FPalmMotionDriver::Gesture(FName Key)
 {
+    static const FName Talks(TEXT("Talk"));
+    if (Key == Talks) bSaysNow = true;          // the mouth goes with the hands. Who walks on has only the mouth
     if (Action == Key && ActionLeft > 0.f) return;
     if (const UAnimSequence* Sequence = Clips.FindRef(Key))
     {
@@ -2535,6 +2538,7 @@ void FPalmMotionDriver::Update(ACharacter& Character, float Dt)
 
     if (Resumed(Leader, Dt)) Displaced();
     if (Clips.IsEmpty()) { Suspend(Leader); return; }
+    if (bSaysNow) { bSaysNow = false; UPalmGaze::Say(&Character, Character.IsPlayerControlled() ? .9f : FMath::FRandRange(1.5f, 2.4f)); }
 
     const auto* Movement = Character.GetCharacterMovement();
     const int32 AtThing = PalmRun2Game::AtThing(Character);

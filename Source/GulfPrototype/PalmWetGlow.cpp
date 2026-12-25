@@ -210,9 +210,31 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera)
             }
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;
-            Place->bWanted = Place->bVisible = true;        // the depth hides what stands before it
+            if (!bLong) Place->Blocked = 0;
+            else if (Pass == 1) { Place->Blocked = 1; CheckCar(World, Camera, *Place); }
+            Place->bWanted = true;
+            Place->bVisible = Place->Blocked < 2;       // the depth hides what stands before the streak itself
             Spot.Car.Reset();
         }
+    if (!bLong) return;
+    int32 Looks = 2;
+    for (int32 K = 0; K < ForCars && Looks > 0; ++K)
+    {
+        CarAt = (CarAt + 1) % ForCars;
+        if (Streaks[CarAt].bUsed && Streaks[CarAt].bWanted) { CheckCar(World, Camera, Streaks[CarAt]); --Looks; }
+    }
+}
+
+// Where another car stands between a lamp and the place on the ground that would show it, one sees that car's dark underside there. What is as thin as a post
+// has passed by the next look; a wall has not.
+void UPalmWetGlow::CheckCar(UWorld& World, const FVector& Camera, FStreak& S)
+{
+    double Away = 0.;
+    const FVector Place = Mirror(S, Camera, Away) + FVector(0., 0., 22.);      // over the kerb
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmWetGlowCar), false, S.Car.Get());
+    FHitResult Hit;
+    if (!World.LineTraceSingleByChannel(Hit, S.At, Place, ECC_Visibility, Query)) S.Blocked = 0;
+    else S.Blocked = Cast<APalmVehicle>(Hit.GetActor()) ? 2 : FMath::Min(S.Blocked + 1, 2);
 }
 
 void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead)

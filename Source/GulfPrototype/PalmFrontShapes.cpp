@@ -187,7 +187,7 @@ void Spill(FPalmModel& On, double At, double Up, double O, double Half, double L
     On.Quad(FVector(At - Half, Up, O), FVector(At + Half, Up, O), FVector(At + Half, Up - Is, O), FVector(At - Half, Up - Is, O), P, Q, FPalmModel::Solid);
 }
 
-void Awning(const FMason& Is, FPalmModel& Dirt, double R0, double R1, double Top, double From, double Reach, double Drop, EPalmSkin Cloth, EPalmInk Iron)
+void Awning(const FMason& Is, FMade& Made, double R0, double R1, double Top, double From, double Reach, double Drop, EPalmSkin Cloth, EPalmInk Iron)
 {
     constexpr int32 Steps = 3;
     FVector2D At[Steps + 1];
@@ -200,22 +200,20 @@ void Awning(const FMason& Is, FPalmModel& Dirt, double R0, double R1, double Top
         Is.Face(FVector(R0, At[K].Y, At[K].X), Right, Low, R1 - R0, Long, Cloth, 0., Laid);
         Is.Face(FVector(R1, At[K].Y - 1.2, At[K].X), -Right, Low, R1 - R0, Long, Cloth, 0., Laid);
         const double Tall = PalmFrontStains::High(EPalmStain::Runs);
-        Soil(Dirt, FVector(R0, At[K].Y, At[K].X) + FVector(0., Low.Z, -Low.Y) * .6, Low, R1 - R0, Long, EPalmStain::Runs, FMath::Abs(R0) * 1.7, Laid / Tall, (Laid + Long) / Tall);
+        Soil(Made.Dirt, FVector(R0, At[K].Y, At[K].X) + FVector(0., Low.Z, -Low.Y) * .6, Low, R1 - R0, Long, EPalmStain::Runs, FMath::Abs(R0) * 1.7, Laid / Tall, (Laid + Long) / Tall);
         Laid += Long;
     }
     const double Edge = At[Steps].X, Up = At[Steps].Y;
     const FIntRect Skin = PalmFrontArt::Cell(Cloth);
     for (double R = R0; R < R1 - 2.; R += 12.5)
     {
-        const double Wide = FMath::Min(12.5, R1 - R), U = FMath::Frac((R - R0) / 100.), X = (Skin.Min.X + (U + .01) * Skin.Width()) / PalmFrontArt::Side, Y = (Skin.Min.Y + .1 * Skin.Height()) / PalmFrontArt::Side;
-        const double Xb = (Skin.Min.X + FMath::Min(U + Wide / 100. - .01, 1.) * Skin.Width()) / PalmFrontArt::Side, Yb = (Skin.Min.Y + .32 * Skin.Height()) / PalmFrontArt::Side;
-        const FVector2f Ua{float(X), float(Y)}, Ub{float(Xb), float(Yb)};
-        for (const double O : {Edge + .5, Edge - .5})
-        {
-            const FVector A(R, Up, O), B(R + Wide, Up, O), C(R + Wide, Up - 12., O), D(R, Up - 12., O), E(R + Wide * .78, Up - 18., O), F(R + Wide * .22, Up - 18., O);
-            if (O > Edge) { Is.M.Quad(A, B, C, D, Ua, Ub, FPalmModel::Solid); Is.M.Quad(D, C, E, F, Ua, Ub, FPalmModel::Solid); }
-            else { Is.M.Quad(B, A, D, C, Ua, Ub, FPalmModel::Solid); Is.M.Quad(C, D, F, E, Ua, Ub, FPalmModel::Solid); }
-        }
+        const double Wide = FMath::Min(12.5, R1 - R), U = FMath::Frac((R - R0) / 100.), X = (Skin.Min.X + (U + .01) * Skin.Width()) / PalmFrontArt::Side, Xb = (Skin.Min.X + FMath::Min(U + Wide / 100. - .01, 1.) * Skin.Width()) / PalmFrontArt::Side;
+        // M_PalmAwning goes by the place in the picture to know how far below the tube a point hangs: from a tenth of it at the top to .32 at the foot.
+        const auto Y = [&Skin](double Down) { return float((Skin.Min.Y + (.1 + .22 * Down / 18.) * Skin.Height()) / PalmFrontArt::Side); };
+        constexpr double Downs[] = {0., 6., 12., 18.}, In[] = {0., 0., 0., .22};
+        for (int32 K = 0; K < 3; ++K)
+            Made.Flaps.Quad(FVector(R + Wide * In[K], Up - Downs[K], Edge), FVector(R + Wide * (1. - In[K]), Up - Downs[K], Edge), FVector(R + Wide * (1. - In[K + 1]), Up - Downs[K + 1], Edge), FVector(R + Wide * In[K + 1], Up - Downs[K + 1], Edge),
+                FVector2f(float(X), Y(Downs[K])), FVector2f(float(Xb), Y(Downs[K + 1])), FPalmModel::Solid);
     }
     // The frame: a tube along the hem, arms back to the wall, and the roller it winds up on.
     Is.M.Pipe(FVector(R0 + 1., Up - 2., Edge - 2.5), FVector(R1 - 1., Up - 2., Edge - 2.5), 1.6, Iron, .9f, 6);
@@ -494,7 +492,7 @@ void Storey(const FWall& Wall, FMade& Made)
                     {
                         // Below the sign, and well above every head.
                         const double Head = Y1 + Trim + 1.;
-                        Awning(Far, Made.Dirt, X0 - 8., X1 + 8., FMath::Min(Head + 6., U - 24.), Front, 104., 34., Look.Cloth, EPalmInk::Slate);
+                        Awning(Far, Made, X0 - 8., X1 + 8., FMath::Min(Head + 6., U - 24.), Front, 104., 34., Look.Cloth, EPalmInk::Slate);
                         Made.Hems.Add({FVector(Mid, FMath::Min(Head + 6., U - 24.) - 52., Front + 104.), Wide + 16.});
                         ++Made.Awnings;
                     }

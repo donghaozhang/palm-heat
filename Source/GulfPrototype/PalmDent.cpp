@@ -111,6 +111,13 @@ struct UPalmDents::FOne
     bool bShaped = false, bWaits = false;
 };
 
+struct UPalmDents::FOld
+{
+    TStrongObjectPtr<UStaticMesh> Mesh;
+    uint64 Since = 0;
+    bool bReleased = false;
+};
+
 UPalmDents* UPalmDents::In(const UObject* C) { const UWorld* World = C ? C->GetWorld() : nullptr; return World && GDents ? World->GetSubsystem<UPalmDents>() : nullptr; }
 UPalmDents::FOne* UPalmDents::Of(const APalmVehicle& Car) const
 {
@@ -898,6 +905,7 @@ bool UPalmDents::Wear(FOne& One, APalmVehicle& Car)
     for (int32 I = 0; I < 3; ++I)
         if (UStaticMeshComponent* const Piece = One.Pieces[I].Get(); Piece && One.Next[I])
         {
+            Retire(Piece->GetStaticMesh());
             Piece->SetStaticMesh(One.Next[I].Get());
             One.Next[I].Reset();
         }
@@ -934,8 +942,13 @@ void UPalmDents::Undress(FOne& One, bool bForGood)
     One.Work.Wait();
     for (int32 I = 0; I < 3; ++I)
     {
-        if (UStaticMeshComponent* const Piece = One.Pieces[I].Get(); Piece && One.From[I] && Piece->GetStaticMesh() && Piece->GetStaticMesh()->GetOuter() == this) Piece->SetStaticMesh(One.From[I]->Mesh.Get());        // unless somebody has given it another body
+        if (UStaticMeshComponent* const Piece = One.Pieces[I].Get(); Piece && One.From[I] && Piece->GetStaticMesh() && Piece->GetStaticMesh()->GetOuter() == this)          // unless somebody has given it another body
+        {
+            Retire(Piece->GetStaticMesh());
+            Piece->SetStaticMesh(One.From[I]->Mesh.Get());
+        }
         if (UStaticMeshComponent* const Trial = One.Trial[I].Get()) Trial->DestroyComponent();
+        Retire(One.Next[I].Get());
         One.Next[I].Reset();
     }
     for (const auto& Each : One.Moved) if (Each.Key.IsValid()) Each.Key->SetRelativeTransform(Each.Value);
@@ -948,10 +961,30 @@ void UPalmDents::Undress(FOne& One, bool bForGood)
     if (APalmVehicle* const Car = One.Car.Get(); Car && bWas && !bForGood) UPalmCarWreck::Redraw(*Car);
 }
 
+void UPalmDents::Retire(UStaticMesh* Mesh)
+{
+    if (!Mesh || Mesh->GetOuter() != this || UPalmCarWreck::In(this)) return;           // the wreck of that film reads the mesh later on
+    const TSharedPtr<FOld> Old = MakeShared<FOld>();
+    Old->Mesh.Reset(Mesh);
+    Old->Since = GFrameCounter;
+    Olds.Add(Old);
+}
+void UPalmDents::LetGo()
+{
+    for (int32 I = Olds.Num() - 1; I >= 0; --I)
+    {
+        FOld& Old = *Olds[I];
+        if (GFrameCounter < Old.Since + 12) continue;           // the renderer may still have it in its hands
+        if (!Old.bReleased) { Old.Mesh->ReleaseResources(); Old.bReleased = true; Old.Since = GFrameCounter; }
+        else if (Old.Mesh->ReleaseResourcesFence.IsFenceComplete()) { Old.Mesh->SetRenderData(nullptr); Olds.RemoveAtSwap(I); }
+    }
+}
+
 void UPalmDents::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
     UWorld* const World = GetWorld();
+    LetGo();
     if (!GDents)
     {
         const TArray<TSharedPtr<FOne>> All = MoveTemp(Cars);
@@ -1024,5 +1057,6 @@ void UPalmDents::Deinitialize()
     for (const TSharedPtr<FSource>& Each : Sources) Each->Work.Wait();
     Cars.Reset();
     Sources.Reset();
+    Olds.Reset();
     Super::Deinitialize();
 }

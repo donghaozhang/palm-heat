@@ -7,6 +7,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 
 namespace
 {
@@ -28,7 +29,12 @@ FString FileOf(const TCHAR* Name) { return FPaths::ProjectSavedDir() / TEXT("Pal
 /** Another number after every build; 0 when it cannot be told. */
 int64 Program()
 {
-    const FDateTime Made = IFileManager::Get().GetTimeStamp(FPlatformProcess::ExecutablePath());
+#if IS_MONOLITHIC
+    const FString Its = FPlatformProcess::ExecutablePath();
+#else
+    const FString Its = FModuleManager::Get().GetModuleFilename(TEXT("GulfPrototype"));     // the editor stays the same when the game is built anew
+#endif
+    const FDateTime Made = IFileManager::Get().GetTimeStamp(*Its);
     return Made == FDateTime::MinValue() ? 0 : Made.GetTicks();
 }
 }

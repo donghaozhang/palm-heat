@@ -28,7 +28,7 @@ public:
     FString Status() const;
 
 private:
-    static constexpr int32 BeamCars = 3, GlowCars = 10;
+    static constexpr int32 BeamCars = 3, GlowCars = 12;
     // One sheet of light. Beams come in twos, a car's left and its right one.
     struct FSheet
     {
@@ -40,10 +40,10 @@ private:
     };
 
     void Build(UWorld& World);
-    void Take(TArrayView<FSheet> Of, int32 Each, int32 Most);
+    void Take(TArrayView<FSheet> Of, int32 Each, int32 Most, TFunctionRef<bool(const FPalmLitCar&)> May);
     void Look(UWorld& World);           // what stands in the way of one beam
     void PlaceBeam(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power);
-    void PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power);
+    void PlaceGlow(int32 I, const FPalmLitCar& Car, const FVector& Eye, float Power, float Lens);
     void Paint(int32 I, const FLinearColor& Tint);
     bool Shine(int32 I, float Glow);    // false: nothing to be seen of it
     void Hide(const TCHAR* Why);
@@ -55,6 +55,7 @@ private:
     TArray<FSheet> Sheets;              // one for each part
     TArray<FPalmLitCar> Cars;           // of this frame, the nearest first
     FPalmBlack Black;
+    FVector EyeWas = FVector::ZeroVector;
     float DropsShown = -1.f;
     int32 LookAt = 0;
     bool bBuilt = false, bNew = false, bShown = false;      // new: the material made for this is there; without it the game's round spot has to do

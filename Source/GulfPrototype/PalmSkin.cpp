@@ -49,8 +49,8 @@ TAutoConsoleVariable<int32> CVarPalmSkinFine(TEXT("palm.Skin.Fine"), 1,
 TAutoConsoleVariable<int32> CVarPalmSkinHair(TEXT("palm.Skin.Hair"), 1,
     TEXT("With palm.Skin.Fine: 1 = hair is lit as any other thing, but with soft edges, 2 = as hair, 0 = with the figure's own paint. At once."));
 
-TAutoConsoleVariable<int32> CVarPalmSkinClose(TEXT("palm.Skin.Close"), 15,
-    TEXT("With palm.Skin.Fine, close to the lens, added up: 1 = brows of single hairs with skin between the two, not the same on everybody, 2 = eyes with a bowl behind the clear front, a wet rim and red corners, 4 = short hairs where the hair, the shaved sides and the beard end, 8 = red light through the ears, less grease at night. 0 = as before them. At once."));
+TAutoConsoleVariable<int32> CVarPalmSkinClose(TEXT("palm.Skin.Close"), 31,
+    TEXT("With palm.Skin.Fine, close to the lens, added up: 1 = brows of single hairs with skin between the two, not the same on everybody, 2 = eyes with a bowl behind the clear front, a wet rim and red corners, 4 = short hairs where the hair, the shaved sides and the beard end, 8 = red light through the ears, less grease at night, 16 = hair in locks, each with its light at another place. 0 = as before them. At once."));
 TAutoConsoleVariable<int32> CVarPalmSkinLeather(TEXT("palm.Skin.Leather"), 1,
     TEXT("With palm.Skin.Fine: 1 = town shoes are of leather, and leather and smooth shells crease like cloth. 0 = the shoes are of the stuff of the trousers over them. At once."));
 
@@ -582,6 +582,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
                 }
                 if (Cap > 0.f) Ours->SetScalarParameterValue(TEXT("Cap"), Cap);
+                if (Lit && (CVarPalmSkinClose.GetValueOnGameThread() & 16)) Ours->SetScalarParameterValue(TEXT("Locks"), Hair == PalmPaint::HairBeard ? .55f : .8f);      // all of one tone it was a cap of clay
                 if (Lit && Cut && (CVarPalmSkinClose.GetValueOnGameThread() & 4)) Ours->SetScalarParameterValue(TEXT("Cut"), Cut);      // it begins hair by hair, and not like the rim of a cap
                 if (Lit && Lit == FineHair)
                 {
@@ -755,9 +756,10 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
             Made->SetVectorParameterValue(TEXT("Crop"), Body.Crop);
             // On the skin a little of it is seen beyond where the strips begin, and those begin elsewhere in every cut. Five and six are of men who are bald on top, seven and eight of women.
             static const float Front[] = { 0.f, -1.5f, -1.f, -.2f, 0.f, 9.f, 9.f, -1.4f, 0.f }, Temple[] = { 0.f, 1.9f, 1.4f, 0.f, 1.2f, .6f, .6f, .9f, 0.f };
+            const bool bFull = Body.Beard > .7f;        // his whiskers go down into the beard
             Made->SetScalarParameterValue(TEXT("Temple"), Temple[Body.Cut]);
             // Where it begins in front, over how much it comes up, how high at the sides it is full, and the whiskers: all a little different from head to head.
-            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(Front[Body.Cut] + .1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Front[Body.Cut] + Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
+            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(Front[Body.Cut] + .1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Front[Body.Cut] + Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), bFull ? .5f : 4.5f, bFull ? 1.2f : .7f * (Body.Arch % 4) - .4f));
         }
         const FPalmSkinPaint Like = Paints[*From];
         Keep(Key, Made, Like.Rough, Like.Dry, Like.Soaked, Like.Tint, Like.Dark);

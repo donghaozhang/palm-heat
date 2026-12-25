@@ -474,6 +474,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             Eye = Folk < 2 ? int32(Who >> 4) & 1 : Light[(Who >> 4) % UE_ARRAY_COUNT(Light)];
             if (Folk == 3) Body.Brow = FLinearColor(.150f, .140f, .130f);       // the old are grey
             if (Folk == 3) Body.Crop = FLinearColor(.150f, .140f, .130f, .35f);
+            Body.Bare = Folk == 3 ? 3.4f : 0.f;                                 // and have less in front
             if (Folk == 0) Body.Short = FMath::Min(Body.Short, .35f);           // on dark skin they would be blacker than the beard, and its edge a bright line
             break;
         }
@@ -553,7 +554,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 if (!(Parts & 4) || !Cover[Hair] || !Shade[Hair] || !Slope) break;
                 Key = FString::Printf(TEXT("H|%d|%s|%s"), Hair, *Named->GetPathName(), *Tint.ToFColor(true).ToHex());
                 if (Hair == PalmPaint::HairBeard) Body.Beard = .8f;         // what is under it and round it
-                else Body.Crop = FLinearColor(FMath::Clamp(Tint.R * .42f, .010f, .11f), FMath::Clamp(Tint.G * .40f, .008f, .085f), FMath::Clamp(Tint.B * .38f, .006f, .06f), Body.bWoman ? .60f : Hair == PalmPaint::HairFull || Hair == PalmPaint::HairTail ? .80f : 1.f);
+                else Body.Crop = FLinearColor(FMath::Clamp(Tint.R * .42f, .010f, .11f), FMath::Clamp(Tint.G * .40f, .008f, .085f), FMath::Clamp(Tint.B * .38f, .006f, .06f), Body.Bare > 0.f ? .55f : Body.bWoman ? .60f : Hair == PalmPaint::HairFull || Hair == PalmPaint::HairTail ? .80f : 1.f);
                 const float Thin = .42f / FMath::Max(1.f, 2.8f * FMath::Max3(Tint.R, Tint.G, Tint.B));      // brows are darker than the hair, those of the fair most of all
                 Body.Brow = FLinearColor(FMath::Clamp(Tint.R * Thin, .007f, .16f), FMath::Clamp(Tint.G * Thin, .005f, .15f), FMath::Clamp(Tint.B * Thin, .004f, .14f));
                 const int32 How = bFine ? CVarPalmSkinHair.GetValueOnGameThread() : 0;
@@ -730,7 +731,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
     {
         const int32* const From = ByKey.Find(Piece.Key);
         if (!FineFace || !FineSkin || !From) return nullptr;
-        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 12, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch : 0);
+        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 12, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch + (Body.Bare > 0.f ? 10 : 0) : 0);
         UMaterialInstanceDynamic* const Made = Paint(Key, FineFace, bNew);
         if (!Made || !bNew) return Made;
         for (const TCHAR* const Name : { TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM") }) Made->SetTextureParameterValue(Name, PalmPictureOf(Piece.Ours, Name));
@@ -746,7 +747,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
             Made->SetScalarParameterValue(TEXT("Reach"), Body.bWoman ? 0.f : Body.Beard > .7f ? 1.8f : 1.2f);
             Made->SetVectorParameterValue(TEXT("Crop"), Body.Crop);
             // Where it begins in front, over how much it comes up, how high at the sides it is full, and the whiskers: all a little different from head to head.
-            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(.1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(.18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
+            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(.1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
         }
         const FPalmSkinPaint Like = Paints[*From];
         Keep(Key, Made, Like.Rough, Like.Dry, Like.Soaked, Like.Tint, Like.Dark);

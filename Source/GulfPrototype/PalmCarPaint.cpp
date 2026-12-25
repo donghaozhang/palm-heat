@@ -37,6 +37,8 @@ const FPaint Paints[] = {
 };
 static_assert(UE_ARRAY_COUNT(Paints) <= 32);
 
+const FName NameNew(TEXT("PaintNew")), NameMiddling(TEXT("PaintMiddling")), NameOld(TEXT("PaintOld"));       // on the car, for whoever paints it over
+
 // The next of a row of dice that never throws the same twice in a row, from 0 to 1.
 float Dice(int32 Car, double Step, double From) { return float(FMath::Frac(From + double(Car) * Step)); }
 }
@@ -80,6 +82,7 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
     const bool bOther = bOld && Dice(Car, .5698402910, .77) < .22f;
     const int32 DoorPaint = bOther ? (Mine + 1 + int32(Dice(Car, .3247179572, .05) * float(UE_ARRAY_COUNT(Paints) - 1))) % int32(UE_ARRAY_COUNT(Paints)) : Mine;
     const bool bLeftDoor = Dice(Car, .2451223338, .3) < .5f;
+    V.Tags.AddUnique(bNew ? NameNew : bOld ? NameOld : NameMiddling);
     Colours |= 1u << Mine;
     Old += bOld;
     Doors += bOther;
@@ -139,6 +142,23 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
     if ((bHigh && Load < .4f) || (bPickup && Load < .5f)) Luggage += Add(TEXT("Cargo"), 22000.f, true);
     if ((bHigh || bPickup) && Bar < .3f) Bars += Add(TEXT("Bullbar"), 14000.f, false);
     if (Plate < .3f) Plates += Add(TEXT("PlateFront"), 5000.f, false);
+}
+
+FPalmCarPaint::FSkin FPalmCarPaint::SkinOf(const APalmVehicle& V)
+{
+    FSkin Skin;
+    if (!V.PackRow || V.Kind != EPalmVehicleKind::Car || !V.Body || !V.LeftDoor || !V.RightDoor) return Skin;
+    Skin.Row = V.PackRow;
+    Skin.Pieces[0] = V.Body; Skin.Pieces[1] = V.LeftDoor; Skin.Pieces[2] = V.RightDoor;
+    Skin.bDented = V.bDamageMaterialsReady;
+    float Weight = 1.f;
+    for (const APalmVehicle::FDamageZone& Zone : V.DamageZones)
+    {
+        Skin.Hurt += Weight * (Zone.Crush + 1.37f * Zone.Glazing);
+        Weight *= 1.73f;
+    }
+    Skin.Age = V.ActorHasTag(NameNew) ? EAge::New : V.ActorHasTag(NameOld) ? EAge::Old : V.ActorHasTag(NameMiddling) ? EAge::Middling : EAge::Factory;
+    return Skin;
 }
 
 void FPalmCarPaint::Tell() const

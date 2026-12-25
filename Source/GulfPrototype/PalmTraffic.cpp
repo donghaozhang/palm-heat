@@ -288,7 +288,7 @@ struct FPalmTrafficCar
     static bool Stays(const APalmVehicle& X, const FPalmTrafficCar& Port, bool bHis, double Clock);
     static void LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const UWorld& World, const FVector& At, const FVector& Dir, double Beside, double ToCorner);
     static uint32 InTheBox(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& Centre, double Reach);
-    static bool Besides(const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside);
+    static bool Besides(const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside, bool bPushes);
     static bool CanBack(const APalmVehicle& V, const FPalmTrafficState& T, double Room);
     static void Unjam(FPalmTrafficState& T);
 };
@@ -1201,13 +1201,14 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
         if (FVector2D::DotProduct(Its, Way) > -.7 || O.Span.To < -Own.X) continue;
         const double Between = O.Span.From - Own.X, Clear = O.Span.Right - Own.Y;
         const FPlan& Theirs = Each.Port->Plan;
-        if (Theirs.Side > 100.f && Straight > .9 && !bPasses && (Theirs.Step == EStep::Passes || (Theirs.Step == EStep::Waits && Theirs.Stood > 2.5f)))
+        const bool bDrives = X->IsInTraffic() && T.WorldTime - Each.Port->LastWorldTime < 2.;       // left by its driver, or taken by the player, it comes round nothing any more, whatever it was about
+        if (bDrives && Theirs.Side > 100.f && Straight > .9 && !bPasses && (Theirs.Step == EStep::Passes || (Theirs.Step == EStep::Waits && Theirs.Stood > 2.5f)))
         {
             // It is about to come round something, or stands behind that: so far on he can stop short of it, if he still can.
             const double Room = FVector2D::DotProduct(Theirs.Far - FVector2D(At), Way) - Own.X - X->Dimensions.X - 450.;
             if (Room < Narrow && Room < 4000. && Room > (P.Lets == O.Id ? -200. : Speed < 60. ? -80. : Speed * Speed / (2. * Slow) * 1.15 + 60.)) { Narrow = Room; NarrowId = O.Id; NarrowTill = O.Span.From; NarrowStood = Theirs.Step == EStep::Passes ? 1.e3f : Theirs.Stood; }
         }
-        if ((Each.Port->Plan.Step == EStep::Passes && Each.Port->Plan.Side > 100.f) || Each.Port->Aside > 100.f || Each.Port->Phase == 2)
+        if (bDrives && ((Theirs.Step == EStep::Passes && Theirs.Side > 100.f) || Each.Port->Aside > 100.f || Each.Port->Phase == 2))
         {
             // It is on its way round something and has a part of this half of the street: a little to the right, and slowly.
             if (Between > 5000.) continue;
@@ -1249,6 +1250,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
 
     const double Path = bPasses ? double(P.Side) : 0.;
     double Foot = 1.e9;
+    bool bWalker = false;       // somebody walks where he would pull in again
     const auto Before = [&](double From, double Goes)
     {
         if (From >= Foot) return;
@@ -1265,14 +1267,16 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
         FOther O;
         O.Span = {On - R, On + R, Side - R, Side + R};
         O.Id = Each.Id; O.bFoot = true; O.bHis = Each.bHero;
-        if (Moves.SizeSquared() > 35. * 35.)
+        const bool bWalks = Moves.SizeSquared() > 35. * 35., bRoundHim = bPasses && O.Id == P.What;
+        if (bWalks)
         {
             // Who walks into his way counts as in it a second and a half before he is.
             const double Across = FVector2D::DotProduct(Moves, ToLeft), Soon = FMath::Clamp((On - Own.X) / FMath::Max(300., Speed), .5, 1.5);
             if (Across > 0.) O.Span.Left += Across * Soon; else O.Span.Right += Across * Soon;
+            bWalker |= O.Span.To > -Own.X - 60. && O.Span.From < Own.X + 150. && O.Span.Meets(0., Own.Y + 20.);
         }
-        else { O.bStays = true; Others.Add(O); }
-        if (O.Span.To > Own.X && !(bPasses && O.Id == P.What) && O.Span.Meets(Path, Own.Y + 25.)) Before(O.Span.From, 0.);
+        if (!bWalks || bRoundHim) { O.bStays = true; Others.Add(O); }       // he whom he drives round just now does not walk out of his mind
+        if (O.Span.To > Own.X && (bWalks || !bRoundHim) && O.Span.Meets(Path, Own.Y + 25.)) Before(O.Span.From, 0.);
     }
     for (const FPalmTrafficState::FOther& Each : T.Foreign)
     {
@@ -1300,6 +1304,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
     }
     if (bPasses && !First)
     {
+        if (bWalker) { P.Pace = 320.f; return; }
         // He is past it. Or it has driven off, and may be beside him still: then not back in, but behind it or before it.
         const FOther* Next = nullptr;
         for (const FOther& O : Others) if (!O.bFoot && O.Span.Meets(0., Own.Y + 10.) && O.Span.To > -Own.X - 100. && O.Span.From < Own.X + 150.) Next = &O;
@@ -1367,10 +1372,12 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
     Set(Side);
     if (!P.bFree || Room > 900. + Speed * 1.7 || Room < double(P.Swing)) return;
 
-    // Out he goes, if no post or hedge is there of which the cars know nothing.
+    // Out he goes, if no post or hedge is there of which the cars know nothing. Only what stops a man counts: a volume that everybody walks through is a static thing, too.
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmTrafficPast), false, &V);
+    FCollisionResponseContainer Solid(ECR_Ignore);
+    Solid.SetResponse(ECC_WorldStatic, ECR_Block);
     const FVector Beside2 = Middle + FVector(ToLeft * Side, 75. - double(V.GroundOffset));
-    if (World.OverlapAnyTestByObjectType(Beside2, Dir.ToOrientationQuat(), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeBox(FVector((Thing.To - Thing.From) * .5 + 150., Own.Y + 10., 35.)), Query))
+    if (World.OverlapBlockingTestByChannel(Beside2, Dir.ToOrientationQuat(), ECC_Pawn, FCollisionShape::MakeBox(FVector((Thing.To - Thing.From) * .5 + 150., Own.Y + 10., 35.)), Query, FCollisionResponseParams(Solid)))
     {
         P.Step = EStep::None; P.What = 0; P.NextLook = Now + 1.5f;
         return;
@@ -1404,8 +1411,8 @@ uint32 FPalmTrafficCar::InTheBox(const FPalmTrafficCar& Me, const APalmVehicle& 
     return 0;
 }
 
-// Somebody is beside him in the lane he wants back into, or will be in a moment.
-bool FPalmTrafficCar::Besides(const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside)
+// Somebody is beside him in the lane he wants back into, or will be in a moment. One who pushes in minds only those who are beside him now.
+bool FPalmTrafficCar::Besides(const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside, bool bPushes)
 {
     const FVector2D Way(Dir), Own(V.Dimensions.X * .5, V.Dimensions.Y * .5);
     for (const FPalmTrafficState::FCar& Each : T.Cars)
@@ -1417,7 +1424,7 @@ bool FPalmTrafficCar::Besides(const APalmVehicle& V, const FPalmTrafficState& T,
         const PalmAhead::FSpan S = PalmAhead::SpanOf(FVector2D(To), FVector2D(X->GetActorForwardVector()), FVector2D(X->Dimensions.X * .5, X->Dimensions.Y * .5), Way, Beside);
         const double Goes = FVector2D::DotProduct(FVector2D(X->Road.Velocity), Way);
         if (Goes < -60. || S.From > Own.X + 80. || !S.Meets(0., Own.Y + 15.)) continue;
-        if (S.To + FMath::Max(0., Goes - FMath::Max(0., double(V.Speed))) * 2.2 > -Own.X - 150.) return true;
+        if (S.To + (bPushes ? 0. : FMath::Max(0., Goes - FMath::Max(0., double(V.Speed))) * 2.2) > -Own.X - (bPushes ? 30. : 150.)) return true;
     }
     return false;
 }
@@ -1523,6 +1530,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         T.FrameBase = T.Clock;
         T.Clock += FMath::Min(World->GetDeltaSeconds(), .2f);
         T.WorldTime = World->GetTimeSeconds();
+        PalmLights::bShortAmber = GPalmTrafficAhead != 0;
         T.Cars.Reset(); T.Foreign.Reset(); T.People.Reset(); T.Law.Reset();
         const ACharacter* Seated = nullptr;
         bool bSeatedInCar = false;
@@ -1885,7 +1893,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 if (FMath::Abs(There.Z - X->GroundOffset - Level) > 300.) continue;
                 const FVector Their = X->GetActorForwardVector();
 
-                if (!bStruckRound && FVector::DotProduct(Their, Nose) <= -.5 && FMath::Abs(FVector::DotProduct(There - At, Right)) >= (V.Dimensions.Y + X->Dimensions.Y) * .5 + 25.) continue;
+                const double Slant = bAhead && Other.Car.speedMs < 1.f ? X->Dimensions.X * .5 * FMath::Abs(FVector::DotProduct(Their, Right)) : 0.;       // one that stands askew has a corner farther over than its middle says
+                if (!bStruckRound && FVector::DotProduct(Their, Nose) <= -.5 && FMath::Abs(FVector::DotProduct(There - At, Right)) >= (V.Dimensions.Y + X->Dimensions.Y) * .5 + 25. + Slant) continue;
 
                 const FVector TheirRight(-Their.Y, Their.X, 0.);
 
@@ -2019,8 +2028,13 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     if (WasAhead == J && Me.LineAhead >= -150.f && Room < -150. && Room > double(Me.LineAhead) - 200. && bRed) ++Me.OverRed;
                     Me.LightAhead = J;
                     Me.LineAhead = float(Room);
-                    if (Room < (bWas ? -150. : -20.)) break;
-                    if (bRed || (Light == PalmLights::ELight::Amber && Room > FMath::Square(double(V.Speed)) / 700.))
+                    // Only just over the line, and he has not got away while it was amber: now the others have their green, and he waits for his next one.
+                    const bool bLate = bAhead && bRed && Room > -200. && FMath::Abs(V.Speed) < 30.f && PalmLights::LightAt(PalmLights::FPlan(), T.WorldTime - 3., 0., FVector2D(Dir)) == PalmLights::ELight::Red;
+                    if (Room < (bWas ? -150. : -20.) && !bLate) break;
+                    // At the amber who is over the line in a moment drives on, the others stop, and stay with that: asked anew all the way up to the line, one who has
+                    // begun to roll out finds himself too near it at last, and drives over it just before the red.
+                    const double Late = FMath::Max(FMath::Square(double(V.Speed)) / 700., bAhead ? double(V.Speed) * 1.3 : 0.);
+                    if (bRed || (Light == PalmLights::ELight::Amber && ((bAhead && bWas && WasAhead == J) || Room > Late)))
                     {
                         Me.bHeld = true;
                         LightRoom = FMath::Max(0., Room - 20.);
@@ -2353,12 +2367,15 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             const bool bCurb = Me.Phase == 0 && T.WorldTime < V.CurbUntil;
             const double ToCurb = bCurb ? FVector::DotProduct(V.CurbAt - At, Dir) : 0.;
             if (bCurb) Me.LeavesKerb = T.WorldTime + 2.2;
-            // Before the cab leaves the kerb he looks who comes along beside him.
+            // Before the cab leaves the kerb he looks who comes along beside him, and until it is out. When he has waited long enough he goes as soon as nobody is right
+            // beside him, and whoever comes lets him in: but not into the side of one who drives by.
             bool bLooksFirst = false;
-            if (Me.Aside > -60.f || bCurb) Me.CurbWait = 0.f;
-            else if (bAhead && T.WorldTime < Me.LeavesKerb && !bPasses && Me.CurbWait < 14.f)
+            const bool bOut = bAhead && T.WorldTime < Me.LeavesKerb && Beside < -.9f && !bPasses;       // the wheel is over long before the car is
+            if (bOut) Me.LeavesKerb = FMath::Max(Me.LeavesKerb, T.WorldTime + .3);
+            if ((Me.Aside > -60.f && !bOut) || bCurb) Me.CurbWait = 0.f;
+            else if (bAhead && T.WorldTime < Me.LeavesKerb && !bPasses)
             {
-                bLooksFirst = FPalmTrafficCar::Besides(V, T, At, Dir, double(Beside) * 100.);
+                bLooksFirst = FPalmTrafficCar::Besides(V, T, At, Dir, double(Beside) * 100., Me.CurbWait > 14.f);
                 if (bLooksFirst) { Me.CurbWait += Dt; Me.LeavesKerb = T.WorldTime + 2.2; if (!bBlocked) Me.Why = TEXT("Kerb"); }
             }
             const bool bShy = bAhead && Now < Me.Plan.ShyUntil;

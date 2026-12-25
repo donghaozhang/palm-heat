@@ -3,6 +3,7 @@
 #include "PalmGreens.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmVehicle.h"
+#include "PalmVehicleCamera.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -459,6 +460,40 @@ bool PalmShots::FRig::Sees(const FSubject& Him, const UWorld& World, const FColl
 }
 
 const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov)
+{
+    const TCHAR* const Over = Carry(Him, Step, OutAt, OutWay, OutFov);
+    if (Him.Who.IsValid() && CVarWeight.GetValueOnGameThread() != 0) Knock(Him, Step, OutAt, OutWay, OutFov);
+    return Over;
+}
+
+// The same blow as the lens behind his car feels (PalmVehicleCamera), in the same frame and with the same beat. It is laid over the picture: what carries the camera knows nothing of it.
+void PalmShots::FRig::Knock(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov)
+{
+    const FVector To = Him.Heart() - OutAt;
+    const double Long = FMath::Max(50., To.Size());
+    if (const APalmVehicle* const Car = Cast<APalmVehicle>(Him.Who.Get()))
+    {
+        const FPalmCarStance Now = FPalmCarStance::Of(*Car);
+        if (Struck == INDEX_NONE) Struck = Car->GetWorld()->GetTimeSeconds() - Now.BlowAt < .15 ? Now.Blows - 1 : Now.Blows;       // a cut to the blow itself begins with it
+        if (Struck != Now.Blows)
+        {
+            Blow.Hit(PalmDriveRig::Smooth(8.f, 50.f, Now.BlowKmh) * (Now.bBlowNose ? 1.f : .75f), Now.BlowSide);
+            UE_LOG(LogPalmShots, Display, TEXT("PALM_SHOT blow kind=%s kmh=%.1f nose=%d side=%.1f hard=%.2f m=%.1f"), Name(Its.Kind), Now.BlowKmh, Now.bBlowNose ? 1 : 0, Now.BlowSide, Blow.Hard, Long * .01);
+        }
+        Struck = Now.Blows;
+    }
+    Blow.Move(Step);
+    const float Near = Blow.Near(), Nods = Blow.Nods() * FMath::Clamp(float(900. / Long), .4f, 1.f);        // from far away it is less
+    if (Near < .002f && Nods < .002f) return;
+    const double Runs = Its.bWorld ? 0. : Near * FMath::Min(.22 * Long, 150.) * PalmDriveRig::Smooth(320.f, 620.f, float(Long));       // one that stands there, or is close to his flank, has its lens only
+    OutAt += To / Long * Runs;
+    OutFov *= 1.f - (Its.bWorld ? .17f : .11f) * Near;
+    OutWay.Pitch -= 1.7f * Nods;
+    OutWay.Roll += 1.9f * Nods * (FMath::Abs(Blow.Side) > .1f ? Blow.Side : 1.f);
+    Away = FMath::Max(50., Away - Runs);
+}
+
+const TCHAR* PalmShots::FRig::Carry(const FSubject& Him, float Step, FVector& OutAt, FRotator& OutWay, float& OutFov)
 {
     const AActor* const Who = Him.Who.Get();
     if (!Who) return TEXT("gone");

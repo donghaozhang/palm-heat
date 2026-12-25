@@ -157,6 +157,19 @@ UPalmCrashFx* UPalmCrashFx::In(const UObject* Context)
     return Self && Self->bReady ? Self : nullptr;
 }
 
+struct FPalmCrashLay : public FTickFunction
+{
+    TWeakObjectPtr<UPalmCrashFx> Fx;
+    virtual void ExecuteTick(float Dt, ELevelTick Type, ENamedThreads::Type, const FGraphEventRef&) override { if (UPalmCrashFx* const Mine = Fx.Get(); Mine && Type != LEVELTICK_ViewportsOnly) Mine->Lay(Dt); }
+    virtual FString DiagnosticMessage() override { return TEXT("PalmCrashLay"); }
+};
+
+void UPalmCrashFx::Lay(float Dt)
+{
+    if (Dt <= 0.f) return;
+    for (FHurt& H : HurtList) if (USceneComponent* const Model = H.Car.IsValid() ? H.Model.Get() : nullptr) Hop(H, *Model, Dt);
+}
+
 void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
@@ -257,11 +270,18 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
     Light->RegisterComponent();
     Lamp = Light;
     bReady = true;
+    Lays = MakeShared<FPalmCrashLay>();
+    Lays->Fx = this;
+    Lays->TickGroup = Lays->EndTickGroup = TG_PostPhysics;
+    Lays->bCanEverTick = Lays->bStartWithTickEnabled = true;
+    Lays->RegisterTickFunction(World.PersistentLevel);
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX ready=1 on=%d puddle=%d ms=%.1f"), GCrashFx, Wet ? 1 : 0, (FPlatformTime::Seconds() - T0) * 1000.);
 }
 
 void UPalmCrashFx::Deinitialize()
 {
+    if (Lays) Lays->UnRegisterTickFunction();
+    Lays.Reset();
     for (const FHurt& H : HurtList) if (H.bLaid) --Lifted;
     HurtList.Reset();
     Super::Deinitialize();
@@ -1330,7 +1350,6 @@ void UPalmCrashFx::Cars(float Dt)
         H.V = FMath::Lerp(H.V, Pace, FMath::Min(1.f, 12.f * Dt));
         H.Was = Here;
 
-        Hop(H, *Model, Dt);
         if (H.Age > 150.f && H.Burn <= 0.f && H.Pressed <= .1f) { Drop(I); continue; }
         if (Car->IsHidden()) continue;
         H.Burn = FMath::Max(0.f, H.Burn - Dt);

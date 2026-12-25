@@ -615,6 +615,16 @@ bool UPalmCarWreck::Mend(APalmVehicle& Car)
     return true;
 }
 void UPalmCarWreck::Redraw(APalmVehicle& Car) { if (Car.bDamageMaterialsReady) Car.UpdateDamageMaterials(); }
+FPalmCarMetal UPalmCarWreck::MetalOf(const APalmVehicle& Car)
+{
+    FPalmCarMetal Out;
+    Out.Pieces[0] = Car.Body; Out.Pieces[1] = Car.LeftDoor; Out.Pieces[2] = Car.RightDoor;
+    for (UStaticMeshComponent* const Extra : Car.Extras) Out.Extras.Add(Extra);
+    Out.Model = Car.ModelRoot; Out.Hull = Car.Hull;
+    Out.Size = Car.Dimensions;
+    Out.bBends = Car.PackRow && Car.Kind == EPalmVehicleKind::Car && Car.Body && Car.LeftDoor && Car.RightDoor;
+    return Out;
+}
 void UPalmCarWreck::Before(APalmVehicle& Car)
 {
     UPalmCrashFx::PutBack(Car);

@@ -80,6 +80,7 @@ private:
     void Plan(FWall& Wall);             // off to the background
     void Hang(FWall& Wall);
     void Soak();                        // wet paper is dark and shines
+    void Taste();                       // the first time a paint is drawn holds up the picture: behind the black one a crumb of each hangs before the camera
     void Report();
     UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far) const;
 
@@ -92,6 +93,7 @@ private:
     TArray<FWall> Walls;
     TArray<int32, TInlineAllocator<8>> Planned;     // that are in the background
     TWeakObjectPtr<UPrimitiveComponent> Garden;
+    TWeakObjectPtr<UStaticMeshComponent> Crumb;
     TArray<TWeakObjectPtr<UPrimitiveComponent>> Unseen;     // what stops a ray and no eye
     FPalmBlack Black;
     EStage Stage = EStage::Waits;

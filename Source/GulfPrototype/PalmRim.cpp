@@ -33,6 +33,8 @@ constexpr float ManGain = 5.6f, ManMost = 9.f, ManByCar = 2.f, BikeGain = 2.6f;
 // Clear coat is a mirror. Two lamps two metres long lay in it as a pale sheet over the bonnet, where the town should be seen, and as a white patch with a hard edge at the foot of the windscreen. Round ones do so from few sides only,
 // and with a tenth of their shine (RimShine) they leave a line there, and the bonnet stays purple under it. Not none of it: dark paint is half metal and shows its edges by nothing else. By day and by night, and never more than white paint can bear.
 constexpr float CarGain[2] = { 3.1f, 1.5f }, CarMost = 1.95f;
+// The light over the side of the car he stands before: so far out from it, so high over its middle, as large as a door, or its paint would show a white dot. It is nearly all shine: that is what dark paint is seen by, and a shirt that comes under it stays as it is.
+constexpr float WashOut = 150.f, WashUp = 195.f, WashReach = 700.f, WashGain = 3.3f, WashMost = 4.6f;
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
 
@@ -121,6 +123,9 @@ void UPalmRim::Off()
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
     for (int32 I = 0; I < 2; ++I) { Lights[I] = nullptr; Sides[I] = FSide(); }
+    Wash = nullptr;
+    Washed = nullptr;
+    Sheen = FSide();
     Fills = Lits = Idle = 0.f;
     Lifts = 1.f;
     bHolds = bClose = false;
@@ -131,8 +136,9 @@ bool UPalmRim::Make(UWorld& World)
 {
     Holder = PalmTinyHolder(World);
     if (!Holder) return false;
-    for (TObjectPtr<USpotLightComponent>& Light : Lights)
+    for (TObjectPtr<USpotLightComponent>* const Each : { &Lights[0], &Lights[1], &Wash })
     {
+        TObjectPtr<USpotLightComponent>& Light = *Each;
         Light = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
         Light->SetMobility(EComponentMobility::Movable);
         Light->bUseInverseSquaredFalloff = false;       // as strong on the far shoulder as on the near one, and no hot spot on the car it stands over
@@ -150,6 +156,15 @@ bool UPalmRim::Make(UWorld& World)
         Light->LightingChannels.bChannel1 = false;
         Light->LightingChannels.bChannel2 = true;       // the people's; no wall and no road has it
         Light->SetVisibleFlag(false);
+        if (Each == &Wash)
+        {
+            Light->AttenuationRadius = WashReach;
+            Light->InnerConeAngle = 48.f;
+            Light->OuterConeAngle = 74.f;
+            Light->SourceRadius = 60.f;
+            Light->SoftSourceRadius = 220.f;
+            Light->DiffuseScale = .3f;
+        }
         Light->SetupAttachment(Holder->GetRootComponent());
         Light->RegisterComponent();
     }
@@ -294,7 +309,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     float Fov = 80.f;
     if (!Hero || !PalmBeachWalk::View(*PC, Eye, Looking, Fov))
     {
-        for (USpotLightComponent* const Light : Lights) if (Light && Light->GetVisibleFlag()) Light->SetVisibility(false);
+        for (USpotLightComponent* const Light : { Lights[0].Get(), Lights[1].Get(), Wash.Get() }) if (Light && Light->GetVisibleFlag()) Light->SetVisibility(false);
         return;
     }
     const APalmVehicle* const Drives = Cast<APalmVehicle>(PC->GetPawn());
@@ -415,6 +430,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     const float Front = Strongest(From(-View));
     Lits = Night * Front / (Front + .7f);
     FSide Goals[2];
+    FLinearColor Both = FLinearColor::Black;
     for (int32 I = 0; I < 2; ++I)
     {
         const FVector Hand = I ? Right : -Right;
@@ -425,6 +441,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         const float Most = Strongest(Lamps), Lamp = Night * .8f * Most / (Most + .35f);
         FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
         if (Most > 0.f) Sum += Lamps * (Lamp / Most);
+        Both += Sum * .5f;
         const float Full = Strongest(Sum);
         Goals[I].Shines = (bWheels ? FMath::Min(Full * FMath::Lerp(CarGain[0], CarGain[1], Night), CarMost) * Needs : bRides ? Full * BikeGain : FMath::Min(Full * ManGain, bBefore ? ManByCar : ManMost)) * Strength * Seen * Room;
         if (Full > 0.f) Goals[I].Colour = Sum * (1.f / Full);
@@ -439,16 +456,47 @@ void UPalmRim::Tick(float DeltaSeconds)
     {
         USpotLightComponent* const Light = Lights[I];
         if (!Light) continue;
-        FSide& Side = Sides[I];
-        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 6.f : Haste > 0.f ? 9.f : 2.f);
-        Side.Colour = bCut || Side.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Side.Colour, Goals[I].Colour, DeltaSeconds, 2.f);
-        const bool bOn = Side.Shines > .01f;
+        FSide& Edge = Sides[I];
+        Edge.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Edge.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 6.f : Haste > 0.f ? 9.f : 2.f);
+        Edge.Colour = bCut || Edge.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Edge.Colour, Goals[I].Colour, DeltaSeconds, 2.f);
+        const bool bOn = Edge.Shines > .01f;
         if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
         if (!bOn) continue;
-        if (!FMath::IsNearlyEqual(Light->Intensity, Side.Shines, .004f)) Light->SetIntensity(Side.Shines);
-        if (const FColor Tint = Side.Colour.ToFColorSRGB(); Tint != Light->LightColor) Light->SetLightColor(Side.Colour);
+        if (!FMath::IsNearlyEqual(Light->Intensity, Edge.Shines, .004f)) Light->SetIntensity(Edge.Shines);
+        if (const FColor Tint = Edge.Colour.ToFColorSRGB(); Tint != Light->LightColor) Light->SetLightColor(Edge.Colour);
         const FVector To = View * Back + (I ? Right : -Right) * Aside + FVector(0., 0., Over);
         Light->SetWorldLocationAndRotation(Centre + To, (-To).ToOrientationQuat());
+    }
+    // The car behind him, which has nothing of these two, was a dark shape again: one more light over its side. It hangs between him and the car, so that he turns his back to it; where it finds the side of him that one sees, it is weaker.
+    if (Wash)
+    {
+        const APalmVehicle* Under = Washed.Get();
+        if (bCut || Sheen.Shines < .03f || !Under) Washed = Under = Next;
+        const bool bStays = Under && Under == Next && !bLeaves && Slow <= 2.f;
+        float Goal = 0.f;
+        if (Under)
+        {
+            const FVector At = Under->GetActorLocation(), Off = At - Eye, Here = (-Off).GetSafeNormal2D(.01, -View), Its = Under->GetActorForwardVector().GetSafeNormal2D(), Size = Under->GetHullExtentOld();
+            const double Skin = 1. / FMath::Sqrt(FMath::Square(FVector::DotProduct(Its, Here) / Size.X) + FMath::Square((Its.X * Here.Y - Its.Y * Here.X) / Size.Y));     // how far its side is from its middle on the way to the camera
+            const double Before = FVector::DotProduct(Centre - At, Here), Past = FMath::Abs(FVector::DotProduct(Centre - At, FVector(-Here.Y, Here.X, 0.)));
+            const double Out = Skin + (Past < 160. && Before > Skin ? FMath::Clamp(Before - Skin - 50., 55., double(WashOut)) : double(WashOut));
+            const FVector To = Here * Out + FVector(0., 0., WashUp), Him = (Centre + FVector(0., 0., 60.) - At - To).GetSafeNormal();
+            if (bStays)
+            {
+                const double Open = FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 150.) * .5), Away = FMath::Acos(FMath::Clamp(FVector::DotProduct(Off.GetSafeNormal(), Looking.Vector()), -1., 1.));
+                const float Shown = (1.f - FMath::SmoothStep(1900.f, 2900.f, float(Off.Size() * FMath::Tan(Open)))) * (1.f - FMath::SmoothStep(.35f, .6f, float(Away - Open)));       // out of the picture it costs nothing
+                const float Finds = FMath::SmoothStep(.28f, .6f, float(FVector::DotProduct(Him, -To.GetSafeNormal()))) * FMath::SmoothStep(-.3f, .3f, float(FVector::DotProduct(Him, View)));
+                Goal = FMath::Min(Strongest(Both) * WashGain, WashMost) * Needs * (1.f - .65f * Finds) * Shown * Strength * Room;
+            }
+            Wash->SetWorldLocationAndRotation(At + To, (-To).ToOrientationQuat());
+        }
+        Sheen.Shines = !Under ? 0.f : bCut ? Goal : FMath::FInterpTo(Sheen.Shines, Goal, DeltaSeconds, bStays ? 2.f : 6.f);
+        const FLinearColor Tint = Strongest(Both) > 0.f ? FMath::Lerp(Both * (1.f / Strongest(Both)), FLinearColor::White, .25f) : FLinearColor::White;
+        Sheen.Colour = bCut || Sheen.Shines < .02f ? Tint : FMath::CInterpTo(Sheen.Colour, Tint, DeltaSeconds, 2.f);
+        const bool bOn = Sheen.Shines > .01f;
+        if (Wash->GetVisibleFlag() != bOn) Wash->SetVisibility(bOn);
+        if (bOn && !FMath::IsNearlyEqual(Wash->Intensity, Sheen.Shines, .004f)) Wash->SetIntensity(Sheen.Shines);
+        if (bOn && Sheen.Colour.ToFColorSRGB() != Wash->LightColor) Wash->SetLightColor(Sheen.Colour);
     }
     // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
     Lifts = FMath::Lerp(1.f, 1.55f, Night);
@@ -466,8 +514,8 @@ FString UPalmRim::Status() const
     const auto Say = [this](int32 I) { return FString::Printf(TEXT("%.2f(%.2f,%.2f,%.2f)"), Sides[I].Shines, Sides[I].Colour.R, Sides[I].Colour.G, Sides[I].Colour.B); };
     float Lamps = 0.f;
     for (const FLinearColor& Each : Around) Lamps += Strongest(Each);
-    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f front=%.2f shade=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
-        PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Lits, Shades, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()));
+    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f front=%.2f shade=%.2f wash=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
+        PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Lits, Shades, Sheen.Shines, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()) + int32(Wash && Wash->GetVisibleFlag()));
 }
 
 static FAutoConsoleCommandWithWorld GPalmRimStatus(TEXT("palm.Rim.Status"), TEXT("The two lights behind him: how strong, what colour, what the lamps around give."),

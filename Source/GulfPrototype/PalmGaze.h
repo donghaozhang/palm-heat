@@ -17,7 +17,7 @@ class USkinnedMeshComponent;
 // seconds, and mostly when they look far aside. The upper lid goes with the eye up and down.
 // Who says something moves his lips and jaw. Long hair stays behind when the head goes, and swings past it when it stops.
 // The player at the wheel looks into the bend before the car is there, and now and then into a mirror.
-// And the rest of the face shows how he feels (FPalmFace).
+// And the rest of the face shows how he feels (FPalmExpression).
 // The figures have no bones for any of it. Eyes, lids and jaw move in their paints (UPalmSkin::Near), by two dozen numbers a body that are written here once a frame; nobody's paint is touched for it.
 //   palm.Gaze 0     nobody is near: eyes, lids and heads as before
 UCLASS()
@@ -73,7 +73,7 @@ private:
         float Gone = 0.f;                                   // 0 alive, 1 the eyes are shut for good
         float Open = 0.f, OpenBy = 0.f, OpenTo = 0.f;       // the jaw, radians
         double NextSound = 0.;
-        FPalmFace Face;
+        FPalmExpression Face;
         float Puff = 0.f;                                   // 0 rested, 1 out of breath
         double Wrote = 0.;                                  // when the log heard of his face
         bool bFace = false, bWoman = false;                 // bFace: his paints have been told what he shows

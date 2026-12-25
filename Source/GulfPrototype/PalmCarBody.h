@@ -18,9 +18,9 @@ struct FPalmPackRow;
 /**
  * The skin of the cars, for the camera that stands two metres away.
  *   palm.CarCoat 1   colour, flakes and a clear lacquer that mirrors the street; dark gaps round the doors, the bonnet, the boot and the filler cap; dust behind the wheels,
- *                    sun on the roof of an old car, beads of water in the rain. 0: the paint as it was
+ *                    sun on the roof of an old car, beads of water in the rain; on some models stripes or a second colour. 0: the paint as it was
  *   palm.CarBody 1   on the cars next to the camera: housings and rolled edges of the wheel arches, handles that stand out, rubbing strips, tail pipes. 0: none
- *   palm.CarShape 1  models made of the same body get an outline of their own: a wing, louvres, wide arches, skirts, a scoop, a bar with lamps. 0: they look alike
+ *   palm.CarShape 1  models made of the same body get an outline of their own: a wing, louvres, wide arches, skirts, a scoop, a rack, a bar with lamps. 0: they look alike
  * All at once, whenever they are changed.
  */
 UCLASS()

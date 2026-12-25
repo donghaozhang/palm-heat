@@ -45,6 +45,7 @@ struct FPalmSkinBody
     float Beard = 0.f;          // how blue the jaw is
     float Short = 1.f;          // how much the short hairs round a full beard darken the skin
     FLinearColor Brow = FLinearColor(.020f, .014f, .010f);
+    int32 Arch = 0;             // and which shape of them
     double SharpUntil = 0.;     // so long its pictures were asked for in full
 };
 
@@ -91,6 +92,8 @@ public:
     /** Whose body it is: its owner's, or his who drives the car it sits in. */
     static ACharacter* Whose(const USkinnedMeshComponent* Body);
     static constexpr int32 Lids = 24;       // four numbers for how the head is turned, four for the eyes and the lids, one for how far the jaw is down, three for where the hair swings. Naught: nothing moves
+    /** Before them, twelve for the muscles of the face: Flesh, Brow, Mien. FPalmFace says what they are, and UPalmGaze writes them too. */
+    static constexpr int32 Muscles = 12;
     /** Where the eyes of the figures are in the pose they were made in: the left one of his, and the thickness of the ball in W. All men have theirs at the same place, and all women. */
     static FVector4 EyeOf(bool bWoman);
 
@@ -139,6 +142,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> PlainLash;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Irises;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> LashCover;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> BrowCover;      // the same strips with single hairs on them
     TMap<FString, int32> ByKey;
     TMap<TWeakObjectPtr<USkeletalMesh>, FWarm> Warm;        // by figure: what the graphics card still has to be told before a face of it may come near
     TFuture<TSharedPtr<FRead>> Reading;

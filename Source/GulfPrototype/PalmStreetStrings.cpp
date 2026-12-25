@@ -387,8 +387,8 @@ void UPalmStreetStrings::Look(const FVector& Eye)
     }
 }
 
-// The camera finds its place after everybody's tick, and ours does nothing while the picture fades in or a menu is open. So this is asked by itself, or a street
-// would be without its lights for a picture after every cut, and for as long as the picture fades in after a black one.
+// The camera finds its place after everybody's tick, and ours does nothing while the picture fades in. So this is asked by itself, or a street would be without its
+// lights for a picture after every cut, and for as long as the picture fades in after a black one. The engine calls it in every frame but not in a pause; there Tick does.
 void UPalmStreetStrings::AfterCamera(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
     if (World != GetWorld() || Stage != EStage::Stands || bOld) return;
@@ -544,6 +544,7 @@ void UPalmStreetStrings::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits && Stage != EStage::Nothing) Clear();
         return;
     }
+    if (World->IsPaused()) AfterCamera(World, LEVELTICK_All, 0.f);      // the title page is a pause, and the menu may show another view than the last picture
     if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     if (Stage != EStage::Waits && bOld != (CVarStringFar.GetValueOnGameThread() <= 0.f)) { Clear(); Began = 0.; return; }        // other shapes: all of it goes up again

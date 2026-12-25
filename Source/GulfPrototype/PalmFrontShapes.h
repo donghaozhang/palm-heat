@@ -44,7 +44,13 @@ struct FMade
     int32 Windows = 0, Doors = 0, Signs = 0, Awnings = 0;
 };
 
+/** A bed that stands free on a court, with a wall round it on which one can sit. Wide to the right and Deep towards whoever looks, both round its middle on the ground. */
+struct FBed { double Wide = 200., Deep = 200.; int32 Palms = 0, Look = 0; bool bRound = false; uint32 Seed = 0; };
+/** What grows in it: where, how large beside one that is full-grown, and turned by so many degrees. */
+struct FGreen { FVector At = FVector::ZeroVector; double Size = 1.; float Yaw = 0.f; bool bPalm = false; };
+
 /** Which colour the walls of a look are, as one sees them, from 0 to 1. */
 FLinearColor WallSeen(int32 Look);
 void Storey(const FWall& Wall, FMade& Made);
+void Bed(const FBed& Bed, FMade& Made, TArray<FGreen>& Greens);
 }

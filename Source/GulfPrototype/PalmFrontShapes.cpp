@@ -599,4 +599,70 @@ void Storey(const FWall& Wall, FMade& Made)
         Furnish(Near, Made, Each, Front, Low, Wall.bStreet ? Top - Cornice - 6. : FMath::Min(Top, 372.), Look, Wall.bStreet, Wall.Path, Dice);
     }
 }
+
+void Bed(const FBed& Bed, FMade& Made, TArray<FGreen>& Greens)
+{
+    const FMason Is{Made.Far};
+    FPalmModel& M = Made.Far;
+    FRandomStream Dice(int32(Bed.Seed));
+    const double W = Bed.Wide * .5, D = Bed.Deep * .5, Bend = FMath::Min(W, D) * (Bed.bRound ? 1. : .36);
+    const int32 Steps = Bed.bRound ? 9 : 6, Stops = 4 * (Steps + 1);
+    constexpr double Foot = 7., Seat = 45., Sill = 17., Soil = 36.;
+    // Once round it, to the right along the side one stands before. In: so far within the line round it.
+    const auto Look = [&](int32 I) { const double A = UE_DOUBLE_HALF_PI * (1. - (I % Stops) / (Steps + 1) - double(I % Stops % (Steps + 1)) / Steps); return FVector(FMath::Cos(A), 0., FMath::Sin(A)); };
+    const auto At = [&](int32 I, double In, double Up)
+    {
+        const int32 Corner = (I % Stops) / (Steps + 1);
+        return FVector(Corner < 2 ? W - Bend : Bend - W, Up, Corner == 0 || Corner == 3 ? D - Bend : Bend - D) + Look(I) * (Bend - In);
+    };
+    const FIntRect Cap = PalmFrontArt::Cell(EPalmSkin::Cream);
+    const FVector2f CapA((Cap.Min.X + 2.f) / PalmFrontArt::Side, (Cap.Min.Y + 2.f) / PalmFrontArt::Side), CapB((Cap.Max.X - 2.f) / PalmFrontArt::Side, (Cap.Max.Y - 2.f) / PalmFrontArt::Side), Warm = PalmFrontArt::Glow(EGlow::Warm);
+    double Gone = 0.;
+    for (int32 I = 0; I < Stops; ++I)
+    {
+        const auto Band = [&](double In, double Top, double Low, EPalmSkin Skin)
+        {
+            const FVector A = At(I, In, Top), B = At(I + 1, In, Top);
+            if (const double Long = FVector::Dist(A, B); Long > .05) Is.Face(A, (B - A) / Long, Down, Long, Top - Low, Skin, Gone, -Top);
+        };
+        // It seems to float: its foot stands back in the dark, and a line of light goes round there.
+        Band(7., Foot, -3., EPalmSkin::DarkCast);
+        M.Quad(At(I, 6.2, 5.6), At(I + 1, 6.2, 5.6), At(I + 1, 6.2, 3.), At(I, 6.2, 3.), Warm, Warm, FPalmModel::Lamp);
+        Band(0., 17., Foot, EPalmSkin::White);
+        Band(-.4, 28., 17., Bed.Look % 2 ? EPalmSkin::TealTile : EPalmSkin::CoralTile);
+        Band(0., 39., 28., EPalmSkin::White);
+        // The seat, with a broken edge.
+        Band(-3.5, Seat - 1.6, 39., EPalmSkin::Cream);
+        M.Quad(At(I, -3.5, 39.), At(I + 1, -3.5, 39.), At(I + 1, 0., 39.), At(I, 0., 39.), CapA, CapB, FPalmModel::Solid);
+        M.Quad(At(I, -1.9, Seat), At(I + 1, -1.9, Seat), At(I + 1, -3.5, Seat - 1.6), At(I, -3.5, Seat - 1.6), CapA, CapB, FPalmModel::Solid);
+        const FVector A = At(I, Sill, Seat), B = At(I + 1, Sill, Seat), Straight = B - A;
+        if (I % (Steps + 1) == Steps && Straight.Size() > 1.) Is.Face(A, Straight.GetSafeNormal(), Look(I), Straight.Size(), Sill + 1.9, EPalmSkin::Cream, Gone, 0.);
+        else M.Quad(A, B, At(I + 1, -1.9, Seat), At(I, -1.9, Seat), CapA, CapB, FPalmModel::Solid);
+        // Down to the soil, as one sees it from the other side.
+        M.Quad(B, A, At(I, Sill, Soil), At(I + 1, Sill, Soil), CapA, CapB, FPalmModel::Solid);
+        M.Tri(FVector(0., Soil, 0.), At(I + 1, Sill, Soil), At(I, Sill, Soil), EPalmInk::Walnut, .55f);
+        Gone += FVector::Dist(At(I, 0., 0.), At(I + 1, 0., 0.));
+    }
+    Made.Bodies.Emplace(FVector(-D, -W, -5.), FVector(D, W, Seat));
+
+    TArray<FVector2D, TInlineAllocator<2>> Trunks;
+    for (int32 K = 0; K < Bed.Palms; ++K)
+    {
+        const double R = Bed.Palms > 1 ? (K - .5) * W * 1.1 + Dice.FRandRange(-14., 14.) : Dice.FRandRange(-8., 8.);
+        Trunks.Add(FVector2D(R, Dice.FRandRange(-10., 10.)));
+        Greens.Add({FVector(R, Soil - 4., Trunks.Last().Y), Dice.FRandRange(.78, 1.), Dice.FRandRange(0.f, 360.f), true});
+        Made.Bodies.Emplace(FVector(Trunks.Last().Y - 15., -R - 15., Seat), FVector(Trunks.Last().Y + 15., -R + 15., 420.));
+    }
+    // Shrubs shoulder to shoulder; a small bed takes three.
+    const double Within = Sill + 30., Rw = W - Within, Rd = D - Within;
+    const int32 Many = FMath::Max(FMath::RoundToInt32(2. * Rw / 92.) + 1, 1), Deep = FMath::Max(FMath::RoundToInt32(2. * Rd / 100.), 1);
+    const bool bSmall = Bed.bRound || Many < 3;
+    for (int32 K = 0; K < (bSmall ? 3 : Many * Deep); ++K)
+    {
+        const double Turn = UE_DOUBLE_TWO_PI * K / 3. + Bed.Seed % 7;
+        const double R = bSmall ? FMath::Cos(Turn) * Rw * .72 : FMath::Lerp(-Rw, Rw, double(K % Many) / (Many - 1)) + Dice.FRandRange(-12., 12.), O = bSmall ? FMath::Sin(Turn) * Rd * .72 : Deep > 1 ? FMath::Lerp(-Rd, Rd, double(K / Many) / (Deep - 1)) + Dice.FRandRange(-10., 10.) : Dice.FRandRange(-12., 12.);
+        if (Trunks.ContainsByPredicate([R, O](const FVector2D& Each) { return FVector2D::DistSquared(Each, FVector2D(R, O)) < FMath::Square(30.); })) continue;
+        Greens.Add({FVector(R, Soil - 3., O), bSmall ? Dice.FRandRange(.62, .80) : Dice.FRandRange(.78, .98), Dice.FRandRange(0.f, 360.f), false});
+    }
+}
 }

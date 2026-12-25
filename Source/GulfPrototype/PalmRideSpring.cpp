@@ -66,7 +66,7 @@ FPalmRideTune FPalmRideTune::Hefty(EBuild Build, float MassKg, float Height, flo
     T.Lean = FMath::Clamp(7.8f * Weight / T.HalfTrack, 2.6f, 7.6f) * (Build == EBuild::Sports ? .62f : Build == EBuild::Police ? .86f : 1.f);
     T.Props = Build == EBuild::Sports ? .25f : .32f;
     T.Travel = FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);      // there is that much room in the arches (a pickup has more of it than it needs)
-    T.Kick = Build == EBuild::Sports ? 100.f : Build == EBuild::Heavy ? 80.f : bHauls ? 170.f : 130.f;
+    T.Kick = Build == EBuild::Sports ? 100.f : Build == EBuild::Heavy ? 80.f : bHauls ? 200.f : 140.f;
     return T;
 }
 
@@ -161,9 +161,8 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
 {
     using PalmRideSpring::G;
     using PalmRideSpring::Swing;
-    Slam = 0.f;
     if (Dt <= 0.f) return;
-    if (!Ground.bUnder[0] && !Ground.bUnder[1] && !Ground.bUnder[2] && !Ground.bUnder[3]) { Rubs = 0; Step(Dt, Tune, Ground, Along, Across, Hush); return; }
+    if (!Ground.bUnder[0] && !Ground.bUnder[1] && !Ground.bUnder[2] && !Ground.bUnder[3]) { Step(Dt, Tune, Ground, Along, Across, Hush); return; }
 
     float ToZ, ToNod, ToLean;
     Plane(Tune, Ground, ToZ, ToNod, ToLean);
@@ -186,12 +185,10 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     const float NodSlope = FMath::DegreesToRadians(NodRate), LeanSlope = FMath::DegreesToRadians(LeanRate);
     for (int32 I = 0; I < 4; ++I)
     {
-        const uint8 Bit = uint8(1 << I);
         const float Over = Ground.bUnder[I] ? Ground.Height[I] - CornerZ(Tune, I) - Tune.Travel * .8f : 0.f;
-        if (Over <= 0.f) { if (Over < -1.5f) Rubs &= ~Bit; continue; }
+        if (Over <= 0.f) continue;
         const float X = I < 2 ? Tune.HalfBase : -Tune.HalfBase, Y = I % 2 ? Tune.HalfTrack : -Tune.HalfTrack;
         const float Goes = Rise + X * NodSlope - Y * LeanSlope;
-        if (!(Rubs & Bit)) { Rubs |= Bit; Slam = FMath::Max(Slam, -Goes); }
         const float Hold = .25f * FMath::Max(0.f, 300.f * Over - 20.f * Goes);
         StopRise += Hold;
         StopNod += FMath::RadiansToDegrees(Hold * X / FMath::Square(Tune.HalfBase));

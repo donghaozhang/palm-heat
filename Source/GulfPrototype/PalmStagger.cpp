@@ -1,6 +1,7 @@
 #include "PalmStagger.h"
 #include "GulfCharacter.h"
 #include "PalmAction.h"
+#include "PalmCityState.h"
 #include "PalmMelee.h"
 #include "PalmPed.h"
 #include "PalmVehicle.h"
@@ -27,6 +28,15 @@ TAutoConsoleVariable<int32> CVarStagger(TEXT("palm.Stagger"), 1,
 TAutoConsoleVariable<int32> CVarStaggerFalls(TEXT("palm.Stagger.Falls"), 0,
     TEXT("With palm.Stagger 1: 1 = who is hit too hard, or once too often, goes down the way the blow goes, hands first, and gets up again by himself. 0 = he keeps his feet."));
 TAutoConsoleVariable<float> CVarStaggerMuch(TEXT("palm.Stagger.Much"), 1.f, TEXT("How far a blow bends and moves him, times the usual."));
+
+/** The capsule has gone on under a pose that was made for where it stood: the pose stays where it is in the world, or he would jump for one frame. */
+void StaggerKeep(USkeletalMeshComponent& Mesh, const FTransform& Was)
+{
+    const FTransform Goes = Was.GetRelativeTransform(Mesh.GetComponentTransform());
+    if (Goes.Equals(FTransform::Identity, 1.e-3)) return;
+    for (FTransform& Bone : const_cast<TArray<FTransform>&>(Mesh.GetComponentSpaceTransforms())) Bone = Bone * Goes;
+    Mesh.UpdateChildTransforms(EUpdateTransformFlags::OnlyUpdateIfUsingSocket);
+}
 
 const TCHAR* StaggerWord(EPalmHurt Kind)
 {
@@ -232,7 +242,7 @@ bool UPalmStaggerWorld::Hurt(ACharacter& Who, float Applied, const FDamageEvent*
     if (const APalmVehicle* Car = Cast<APalmVehicle>(Causer))
     {
         // Out of its way first of all, and along with it.
-        const FVector Ahead = Car->GetVelocity().GetSafeNormal2D(), Across = Car->GetActorRightVector().GetSafeNormal2D();
+        const FVector Ahead = Car->GetActorForwardVector().GetSafeNormal2D() * (Car->GetSignedSpeed() < 0.f ? -1. : 1.), Across = Car->GetActorRightVector().GetSafeNormal2D();
         const FVector Out = Across * (((Middle - Car->GetActorLocation()) | Across) < 0. ? -1. : 1.);
         const float Kmh = Car->GetSpeedKmh();
         Way = (Ahead * .8 + Out).GetSafeNormal2D();
@@ -285,6 +295,13 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     if (Hero && (Hero->IsDead() || Hero->IsSwimmingNow() || Hero->IsParachuteOpen())) return false;
     if (Ped && !Ped->IsAvailable()) return false;
     const double Now = GetWorld()->GetTimeSeconds();
+    // Nobody sees it, or too many reel at once: he is thrown about as he always was.
+    if (Ped && !Find(Who))
+    {
+        const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+        const bool bNear = PC && PC->PlayerCameraManager && FVector::DistSquared(PC->PlayerCameraManager->GetCameraLocation(), Who.GetActorLocation()) < FMath::Square(4000.);
+        if (!bNear || !Mesh->WasRecentlyRendered(.5f) || All.Num() >= (PalmCity::Now(GetWorld()).Late > .2f ? 3 : 10)) return false;
+    }
 
     FOne* One = Take(Who);
     if (!One) return false;
@@ -322,10 +339,11 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     One->Holds = Kind == EPalmHurt::Shot ? .5f : .75f;
     if (Ped)
     {
-        // His feet are his business now; a car that wants to throw him up finds him busy for this one frame.
+        // His feet are his business now.
         Move->Velocity = FVector(0., 0., FMath::Min(0., Move->Velocity.Z));
-        if (Kind == EPalmHurt::Car) { Move->SetMovementMode(MOVE_None); One->bPinned = true; }
     }
+    // A car that wants to throw him up finds him busy for this one frame.
+    if (Kind == EPalmHurt::Car && Move->IsMovingOnGround()) { Move->SetMovementMode(MOVE_None); One->bPinned = true; }
     UE_LOG(LogTemp, Display, TEXT("PALM_STAGGER hit who=%s hero=%d kind=%s part=%s from_deg=%.0f side_cm=%.0f high=%.2f speed=%.0f power=%.2f slide=%.0f shaky=%.2f blow=%d frame=%llu t=%.3f"),
         *Who.GetName(), Hero ? 1 : 0, StaggerWord(Kind), StaggerPart(Blow.Part), FRotator::NormalizeAxis(FMath::RadiansToDegrees(FMath::Atan2(Blow.Way.X, -Blow.Way.Y))), Blow.Point.X, High, Speed, Blow.Power,
         Blow.Slide, One->Reel.Shaky, One->Blows, (unsigned long long)GFrameCounter, Now);
@@ -370,7 +388,7 @@ bool UPalmStaggerWorld::Down(ACharacter& Who, FOne& One, const FVector& Way, flo
     One.T = One.Fades = One.Deep = 0.f; One.Shown = 0.f; One.Joins = .16f;
     One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
     One.DownAt = GetWorld()->GetTimeSeconds();
-    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.75f : FMath::FRandRange(.92f, 1.1f));
+    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.95f : FMath::FRandRange(.92f, 1.1f));
     One.Reel.Rest();
     One.Reel.Shaky = .5f;
     One.Carry = FVector::ZeroVector;
@@ -411,10 +429,21 @@ bool UPalmStaggerWorld::GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bF
 bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
 {
     AGulfCharacter* Hero = Cast<AGulfCharacter>(&Who);
+    USkeletalMeshComponent* Mesh = Who.GetMesh();
     UCharacterMovementComponent* Move = Who.GetCharacterMovement();
+    const FTransform Drawn = Mesh->GetComponentTransform();
+    const FVector Before = One.Tumble.Root(One.T);
     One.T += Dt;
     if (!One.bUp)
     {
+        // Somebody else has taken him away: a cell, a clinic, a seat.
+        if (Move->MovementMode != MOVE_None || FVector::DistSquared2D(Who.GetActorLocation(), One.Stage.TransformPosition(Before)) > FMath::Square(150.))
+        {
+            One.bDown = false;
+            One.Holds = 0.f;
+            One.Was.Reset();
+            return false;
+        }
         if (!One.Drift.IsNearlyZero(.5))
         {
             const FVector Goes = One.Drift * (1. - FMath::Exp(-Dt / .16));
@@ -445,7 +474,8 @@ bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
         }
         // Behind the first moment nobody sees which way the capsule looks: it takes his new way, and he stands up into it.
         if (One.T > One.Joins + .04f)
-            Who.SetActorRotation(FRotator(0., Who.GetActorRotation().Yaw + FRotator::NormalizeAxis(One.Stage.Rotator().Yaw - Who.GetMesh()->GetComponentRotation().Yaw), 0.), ETeleportType::TeleportPhysics);
+            Who.SetActorRotation(FRotator(0., Who.GetActorRotation().Yaw + FRotator::NormalizeAxis(One.Stage.Rotator().Yaw - Mesh->GetComponentRotation().Yaw), 0.), ETeleportType::TeleportPhysics);
+        StaggerKeep(*Mesh, Drawn);
         if (!One.bThud && One.T >= One.Tumble.Landed - .1f)
         {
             One.bThud = true;
@@ -463,7 +493,9 @@ bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
     // From here on his legs are his own: he may go any time, and the rest of the way up is only a picture.
     const bool bGoes = Who.GetVelocity().SizeSquared2D() > FMath::Square(25.f) || Move->IsFalling();
     if (bGoes || One.T >= One.Tumble.Seconds() - .12f) One.Fades += Dt / (bGoes ? .24f : .22f);
-    One.Stage = FTransform(Who.GetMesh()->GetComponentQuat(), Who.GetMesh()->GetComponentLocation() - Who.GetMesh()->GetComponentQuat().RotateVector(One.Tumble.End()));
+    const FVector Root = One.Tumble.Root(One.T);
+    if (!bGoes && !(Root - Before).IsNearlyZero(.01)) Who.AddActorWorldOffset(Mesh->GetComponentQuat().RotateVector(Root - Before), true);
+    if (!bGoes) StaggerKeep(*Mesh, Drawn);
     if (One.Fades < 1.f) return true;
     One.bDown = false;
     One.HitAt = GetWorld()->GetTimeSeconds();
@@ -486,7 +518,9 @@ void UPalmStaggerWorld::Posed(FOne& One)
     {
         const FTransform& Component = Mesh->GetComponentTransform();
         TArray<FTransform> Clip = Space;
-        One.Deep = FMath::Max(One.Deep, One.Tumble.Pose(*One.Limbs, One.Stage.GetRelativeTransform(Component), One.T, Space));
+        // On his feet the floor goes with him.
+        const FTransform Stage = One.bUp ? FTransform(-One.Tumble.Root(One.T)) : One.Stage.GetRelativeTransform(Component);
+        One.Deep = FMath::Max(One.Deep, One.Tumble.Pose(*One.Limbs, Stage, One.T, Space));
         if (One.T < One.Joins && One.Was.Num() == Space.Num())
         {
             TArray<FTransform> Was = One.Was;

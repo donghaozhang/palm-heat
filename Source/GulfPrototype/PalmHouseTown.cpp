@@ -25,10 +25,15 @@ double Reach(const FBox& Box, const FVector& From, const FVector& Way, double Mo
     }
     return T0 < T1 ? T0 : Most;
 }
+// The walls as they were when the paint was fresh, before the sun took a fifth of it. Which neighbours are alike is judged by these, so that a tint can be
+// changed without the whole town changing its colours round.
+constexpr uint32 Fresh[PalmHouseInk::Schemes] = {0xEFE4CE, 0xF0B78E, 0xAFD6C0, 0xE6A3A0, 0xA5C6DB, 0xECD089, 0xC3B1D4, 0xD39A62, 0xF2ECDF, 0x79B9B0, 0xE28B73, 0xC9BFAE, 0xC98673, 0xDCC79C};
+
 // How far apart two of the wall colours are: 0 the same, below .3 one takes them for the same paint.
 double Unlike(int32 A, int32 B)
 {
-    const FLinearColor X = PalmHouseInk::Seen(A * PalmHouseInk::PerScheme + PalmHouseInk::Wall), Y = PalmHouseInk::Seen(B * PalmHouseInk::PerScheme + PalmHouseInk::Wall);
+    const auto Seen = [](uint32 Hex) { return FLinearColor(float(Hex >> 16 & 255) / 255.f, float(Hex >> 8 & 255) / 255.f, float(Hex & 255) / 255.f); };
+    const FLinearColor X = Seen(Fresh[A]), Y = Seen(Fresh[B]);
     const FVector D(double(X.R) - Y.R, double(X.G) - Y.G, double(X.B) - Y.B);
     const double Light = D.X * .3 + D.Y * .59 + D.Z * .11, Red = (D.X - D.Y) * 2., Yellow = ((D.X + D.Y) * .5 - D.Z) * 1.3;
     return FMath::Sqrt(Light * Light + Red * Red + Yellow * Yellow);

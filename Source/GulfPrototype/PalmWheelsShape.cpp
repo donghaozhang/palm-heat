@@ -23,12 +23,13 @@ const FCoat Rubber = { { .0070f, .0073f, .0078f }, 0.f, .74f };      // this dar
 const FCoat Iron = { { .36f, .35f, .34f }, .95f, .34f };
 const FCoat Shade = { { .012f, .012f, .012f }, 0.f, .9f };
 struct FPaint { FCoat Face, Pocket, Lip, Barrel, Cap, Nut, Caliper; };
+// The faces of the light metal wheels are satin: smoother, the sun burnt a white patch into one of the spokes.
 const FPaint Paints[Styles] =
 {
-    { { { .50f, .51f, .53f }, .82f, .37f }, { { .050f, .052f, .056f }, .25f, .48f }, { { .56f, .57f, .58f }, .9f, .26f }, { { .16f, .16f, .165f }, .7f, .42f }, { { .045f, .046f, .05f }, .2f, .32f }, { { .55f, .55f, .55f }, 1.f, .22f }, { { .25f, .011f, .010f }, .05f, .36f } },
+    { { { .50f, .51f, .53f }, .82f, .50f }, { { .050f, .052f, .056f }, .25f, .48f }, { { .56f, .57f, .58f }, .9f, .40f }, { { .16f, .16f, .165f }, .7f, .42f }, { { .045f, .046f, .05f }, .2f, .32f }, { { .55f, .55f, .55f }, 1.f, .22f }, { { .25f, .011f, .010f }, .05f, .36f } },
     { { { .40f, .40f, .39f }, .45f, .36f }, { { .22f, .22f, .215f }, .4f, .5f }, { { .44f, .44f, .43f }, .5f, .32f }, { { .13f, .13f, .125f }, .4f, .5f }, { { .66f, .66f, .67f }, 1.f, .10f }, { { .5f, .5f, .5f }, 1.f, .25f }, { { .17f, .16f, .15f }, .6f, .56f } },
     { { { .40f, .41f, .42f }, .35f, .40f }, { { .10f, .10f, .105f }, .2f, .55f }, { { .42f, .43f, .44f }, .4f, .36f }, { { .10f, .10f, .10f }, .4f, .5f }, { { .30f, .31f, .32f }, .4f, .35f }, { { .4f, .4f, .4f }, .9f, .3f }, { { .17f, .16f, .15f }, .6f, .56f } },
-    { { { .52f, .52f, .51f }, .85f, .34f }, { { .30f, .30f, .30f }, .8f, .40f }, { { .56f, .56f, .55f }, .9f, .26f }, { { .15f, .15f, .15f }, .7f, .4f }, { { .055f, .055f, .055f }, .3f, .4f }, { { .6f, .6f, .6f }, 1.f, .18f }, { { .17f, .16f, .15f }, .6f, .56f } }
+    { { { .52f, .52f, .51f }, .85f, .48f }, { { .30f, .30f, .30f }, .8f, .40f }, { { .56f, .56f, .55f }, .9f, .40f }, { { .15f, .15f, .15f }, .7f, .4f }, { { .055f, .055f, .055f }, .3f, .4f }, { { .6f, .6f, .6f }, 1.f, .18f }, { { .17f, .16f, .15f }, .6f, .56f } }
 };
 
 /** An opening in the face of the rim and its share of the round. Bar: half of the spoke beside it, near the middle and near the rim. Power: 2 is an ellipse, more a box with round corners. */

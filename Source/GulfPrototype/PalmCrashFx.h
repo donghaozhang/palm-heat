@@ -85,7 +85,7 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Leaf, Paint0, Paint1, Paint2, Paint3, PoolCount };
+    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Leaf, Paint0, Paint1, Paint2, Paint3, Crumb, PoolCount };
     struct FChip
     {
         FVector X = FVector::ZeroVector, V = FVector::ZeroVector, Axis = FVector::UpVector, Scale = FVector::OneVector;

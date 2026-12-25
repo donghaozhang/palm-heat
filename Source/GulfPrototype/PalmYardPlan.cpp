@@ -662,7 +662,8 @@ void FSite::Skip(double X, double Y, double Turn)
 {
     const FVector Was = Origin;
     Move(FVector(X, Y, Ground), Turn);
-    const FPalmYardInk Paint = Of(E::Enamel, 0x2E7A5C, .9f), Dark = Of(E::Plastic, 0x23272A);
+    // The lid that is up looks over the wall of the street, with its back to the evening sun: a dark one was a black hole above the posters.
+    const FPalmYardInk Paint = Of(E::Enamel, 0x2E7A5C, .9f), Dark = Of(E::Plastic, 0x23272A), Lid = Of(E::Plastic, 0x5FA98C, .7f);
     constexpr double W = 98., D = 62., High = 122.;
     const FVector Low[4] = {FVector(-W + 7., -D + 12., 14.), FVector(W - 7., -D + 12., 14.), FVector(W - 7., D - 4., 14.), FVector(-W + 7., D - 4., 14.)}, Top[4] = {FVector(-W, -D, High), FVector(W, -D, High), FVector(W, D, High + 12.), FVector(-W, D, High + 12.)};
     for (int32 I = 0; I < 4; ++I)
@@ -680,8 +681,10 @@ void FSite::Skip(double X, double Y, double Turn)
         L.Box(FVector((W + 5.) * Side, -6., 84.), FVector(6., 34., 7.), Paint, 1.5);
         F.Pipe(FVector((W - 18.) * Side - 5., -D + 26., 7.), FVector((W - 18.) * Side + 5., -D + 26., 7.), 7., 7., 10, Dark);
     }
-    L.Block(FVector(-W * .5, 0., High + 9.5), FVector(1., 0., 0.), FVector(0., .995, .097), FVector(0., -.097, .995), FVector(W * .5 - 2., D + 1., 2.4), Dark, 1.);
-    L.Block(FVector(W * .5, D + 13., High + 66.), FVector(1., 0., 0.), FVector(0., .2, .98), FVector(0., -.98, .2), FVector(W * .5 - 2., D - 2., 2.4), Dark, 1.);
+    L.Block(FVector(-W * .5, 0., High + 9.5), FVector(1., 0., 0.), FVector(0., .995, .097), FVector(0., -.097, .995), FVector(W * .5 - 2., D + 1., 2.4), Lid, 1.);
+    const FVector Up(0., .2, .98), Out(0., -.98, .2), Mid(W * .5, D + 13., High + 66.);
+    L.Block(Mid, FVector(1., 0., 0.), Up, Out, FVector(W * .5 - 2., D - 2., 2.4), Lid, 1.);
+    for (const double At : {-30., 0., 30.}) for (const double Side : {-1., 1.}) L.Beam(Mid + FVector(At, 0., 0.) + Out * (3. * Side) - Up * 50., Mid + FVector(At, 0., 0.) + Out * (3. * Side) + Up * 50., 6., 2.4, Lid, .6, Out);
     // Bags in it and beside it.
     const double Bags[][4] = {{34., -8., 104., 34.}, {70., 22., 112., 26.}, {134., -30., 24., 30.}, {158., 22., 20., 25.}, {-132., -16., 22., 28.}};
     for (const auto& B : Bags) L.Ball(FVector(B[0], B[1], B[2]), FVector(B[3], B[3] * .85, B[3] * .8), 9, 6, Of(E::Plastic, B[0] > 100. ? 0x1C1E22 : 0x2B2E3A, .5f));

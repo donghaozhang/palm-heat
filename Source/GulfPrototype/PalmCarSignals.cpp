@@ -452,7 +452,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const bool bBlinks = Entry.Turn != 0 && bHasPower && FMath::Frac((Now - Entry.BlinkFrom) * 1.5) < .55;
         // The lamps from close by shine from within, and a glow before them would hide their cells: it comes with the distance.
         const bool bWithin = Close && Close->Signal(*V, Entry.bBrakes ? 1.f : 0.f, Entry.bBacks ? 1.f : 0.f, bBlinks && Entry.Turn != 1 ? 1.f : 0.f, bBlinks && Entry.Turn != -1 ? 1.f : 0.f);
-        const float Outside = bWithin ? FMath::SmoothStep(900.f, 1900.f, float(FMath::Sqrt(Off2))) : 1.f;
+        const float Outside = bWithin ? Close->Outside(*V, Eye) : 1.f;
         // Close by one sees the lamps of the others shine themselves; a glow there would be a white ball on their paint. It grows with the distance.
         const float Grown = Outside * (V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2))));
         if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)

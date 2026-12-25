@@ -9,6 +9,7 @@
 #include "PalmSkin.h"
 #include "PalmVehicle.h"
 
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -25,6 +26,7 @@ TAutoConsoleVariable<float> CVarPalmGazeHair(TEXT("palm.Gaze.Hair"), 1.f, TEXT("
 TAutoConsoleVariable<int32> CVarPalmGazeMouth(TEXT("palm.Gaze.Mouth"), 1, TEXT("1 = who says something near the lens moves his mouth. 0 = he speaks with his lips shut. At once."));
 TAutoConsoleVariable<int32> CVarPalmGazeMost(TEXT("palm.Gaze.Most"), 4, TEXT("How many people at once, the nearest."));
 TAutoConsoleVariable<int32> CVarPalmGazeHead(TEXT("palm.Gaze.Head"), 1, TEXT("1 = the head follows the eyes. 0 = the eyes alone."));
+TAutoConsoleVariable<int32> CVarPalmGazeWheel(TEXT("palm.Gaze.Wheel"), 1, TEXT("1 = the player at the wheel turns his head: into the bend, to a mirror, after a car. 0 = only his eyes move, and he sits there like a doll. At once."));
 
 // As if through the player's lens: a long one brings somebody nearer.
 constexpr float PalmGazeIn = 900.f, PalmGazeOut = 1080.f;
@@ -88,12 +90,13 @@ void UPalmGaze::Say(ACharacter* Who, float Seconds)
 }
 
 /** Takes somebody up. False when he is no figure of ours. */
-bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
+bool UPalmGaze::Meet(USkinnedMeshComponent& Part)
 {
-    ACharacter* const Who = Cast<ACharacter>(Part.GetOwner());
-    USkeletalMeshComponent* const Leader = Who ? Who->GetMesh() : nullptr;
-    const USkeletalMesh* const Mesh = Part.GetSkeletalMeshAsset();
-    if (!Leader || !Mesh || !Leader->GetSkeletalMeshAsset()) return false;
+    ACharacter* const Who = UPalmSkin::Whose(&Part);
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Part.GetOwner());
+    USkinnedMeshComponent* const Leader = !Who ? nullptr : Car ? &Part : Who->GetMesh();
+    const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Part.GetSkinnedAsset());
+    if (!Leader || !Mesh || !Leader->GetSkinnedAsset()) return false;
     static const FName Head(TEXT("head"));
     const int32 Mine = Mesh->GetRefSkeleton().FindBoneIndex(Head), Moves = Leader->GetBoneIndex(Head);
     if (Moves == INDEX_NONE || !Mesh->GetRefBasesInvMatrix().IsValidIndex(Mine)) return false;
@@ -101,6 +104,7 @@ bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
     Each.Who = Who;
     Each.Part = &Part;
     Each.Leader = Leader;
+    Each.Car = Car;
     Each.Figure = Mesh;
     Each.Rest = FMatrix(Mesh->GetRefBasesInvMatrix()[Mine]);
     Each.Head = Moves;
@@ -111,7 +115,16 @@ bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
     Each.NextBlink = Now + FMath::FRandRange(.3f, 3.f);
     Each.NextCar = Now + FMath::FRandRange(0.f, 1.f);
     Each.NextFolk = Now + FMath::FRandRange(.5f, 3.f);
-    if (const UPalmMotionAnimInstance* const Its = PalmGazeBody(*Who)) { Each.Told = Its->HeadYaw; Each.ToldPitch = Its->HeadPitch; Each.HeadYaw = Its->GazeYaw; Each.HeadPitch = Its->GazePitch; }
+    if (Car)
+    {
+        static const FName Neck[3] = {TEXT("neck_01"), TEXT("neck_02"), TEXT("head")};
+        for (int32 I = 0; I < 3; ++I) Each.Neck[I] = Part.GetBoneIndex(Neck[I]);
+        if (Seat == &Part) { for (int32 I = 0; I < 3; ++I) Each.Home[I] = SeatHome[I]; Each.bHome = true; }
+        Each.CarYaw = float(Car->GetActorRotation().Yaw);
+        Each.NextMirror = Now + FMath::FRandRange(1.5f, 4.f);
+        UE_LOG(LogTemp, Display, TEXT("PALM_GAZE at the wheel of %s, neck=%d,%d,%d has=%d"), *Car->GetBodyKey(), Each.Neck[0], Each.Neck[1], Each.Neck[2], Each.Has);
+    }
+    else if (const UPalmMotionAnimInstance* const Its = PalmGazeBody(*Who)) { Each.Told = Its->HeadYaw; Each.ToldPitch = Its->HeadPitch; Each.HeadYaw = Its->GazeYaw; Each.HeadPitch = Its->GazePitch; }
     Near.Add(Each);
     ++Met;
     return true;
@@ -120,7 +133,7 @@ bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
 void UPalmGaze::Leave(FEyes& Each)
 {
     Each.bLeaves = true;
-    if (USkeletalMeshComponent* const Part = Each.Part.Get())
+    if (USkinnedMeshComponent* const Part = Each.Part.Get())
     {
         UPalmSkin::Near(Part, false);
         if (Each.Has)
@@ -136,13 +149,13 @@ void UPalmGaze::Leave(FEyes& Each)
 /** Who is near the lens now. */
 void UPalmGaze::Choose(const FVector& Eye, const FRotator& Way, float Fov, double Now, bool bCut)
 {
-    struct FBid { USkeletalMeshComponent* Part; float Far; bool bHas; };
+    struct FBid { USkinnedMeshComponent* Part; float Far; bool bHas; };
     TArray<FBid, TInlineAllocator<16>> Bids;
-    TArray<USkeletalMeshComponent*> All;
+    TArray<USkinnedMeshComponent*> All;
     UPalmSkin::Everybody(GetWorld(), All);
     const float Half = FMath::DegreesToRadians(FMath::Clamp(Fov, 4.f, 130.f)) * .5f, Zoom = FMath::Tan(Half) / .839f, Edge = FMath::Cos(FMath::Min(Half * 1.15f + .12f, 1.5f));
     const FVector Ahead = Way.Vector();
-    for (USkeletalMeshComponent* const Part : All)
+    for (USkinnedMeshComponent* const Part : All)
     {
         const AActor* const Who = Part->GetOwner();
         if (!Who || Who->IsHidden() || !Part->IsVisible() || Part->bHiddenInGame) continue;
@@ -169,7 +182,7 @@ void UPalmGaze::Choose(const FVector& Eye, const FRotator& Way, float Fov, doubl
 }
 
 /** What he looks at next. */
-void UPalmGaze::Think(FEyes& Each, double Now)
+void UPalmGaze::Think(FEyes& Each, const FVector& Face, float Heading, double Now)
 {
     ACharacter* const Who = Each.Who.Get();
     const EAt Was = Each.At;
@@ -185,14 +198,15 @@ void UPalmGaze::Think(FEyes& Each, double Now)
         Each.FromPitch = Each.Pitch;
         if (Was != At) ++Looks[int32(At)];
     };
-    const FVector Face = PalmGazeFace(*Who);
-    const float Heading = float(Who->GetActorRotation().Yaw), Goes = float(Who->GetVelocity().Size2D());
+    const APalmVehicle* const Mine = Each.Car.Get();
+    const float Goes = Mine ? 0.f : float(Who->GetVelocity().Size2D());
+    const bool bDrives = Mine && Mine->GetSpeedKmh() > 9.f;         // then the road comes before whoever speaks
     const auto AsideOf = [&Face, Heading](const FVector& P) { return FMath::Abs(FMath::FindDeltaAngleDegrees(Heading, float((P - Face).Rotation().Yaw))); };
 
     for (const FPair& Pair : Talks)
     {
         const ACharacter* const Other = Pair.One == Who ? Pair.Other.Get() : Pair.Other == Who ? Pair.One.Get() : nullptr;
-        if (!Other || Now > Pair.Until || AsideOf(Other->GetActorLocation()) > 115.f) continue;
+        if (!Other || bDrives || Now > Pair.Until || AsideOf(Other->GetActorLocation()) > 115.f) continue;
         // One looks at the other for some seconds, past him for one, and back.
         if (Was == EAt::Talk && FMath::FRand() < .55f) { Take(EAt::Nothing, nullptr, FVector::ZeroVector, FMath::FRandRange(.5f, 1.1f)); Each.Aside = FMath::FRandRange(-16.f, 16.f); Each.Up = FMath::FRandRange(-12.f, 7.f); return; }
         Take(EAt::Talk, Other, FVector::ZeroVector, FMath::Min(float(Pair.Until - Now), FMath::FRandRange(1.6f, 3.4f)));
@@ -207,7 +221,7 @@ void UPalmGaze::Think(FEyes& Each, double Now)
         if (Other == Who) bHe = true;
         else if (Other && FVector::DistSquared(Other->GetActorLocation(), Who->GetActorLocation()) < FMath::Square(PalmGazeHears) && AsideOf(Other->GetActorLocation()) < 88.f) Speaks = Other;
     }
-    if (Speaks && !bHe && (Was != EAt::Talk || FMath::FRand() < .4f)) { Take(EAt::Talk, Speaks, FVector::ZeroVector, FMath::FRandRange(1.1f, 2.6f)); return; }
+    if (Speaks && !bHe && !bDrives && (Was != EAt::Talk || FMath::FRand() < .4f)) { Take(EAt::Talk, Speaks, FVector::ZeroVector, FMath::FRandRange(1.1f, 2.6f)); return; }
     if (bHe && Was != EAt::Somebody) Each.NextFolk = FMath::Min(Each.NextFolk, Now);
     if (Now - BangAt < 1.6 && Each.Heard != BangAt && Now > BangAt + .16 && AsideOf(Bang) < 125.f)
     {
@@ -224,14 +238,14 @@ void UPalmGaze::Think(FEyes& Each, double Now)
         for (const TWeakObjectPtr<APalmVehicle>& Ride : UPalmRoster::Cars(GetWorld()))
         {
             const APalmVehicle* const Car = Ride.Get();
-            if (!Car || Car->GetSpeedKmh() < 16.f) continue;
+            if (!Car || Car == Mine || Car->GetSpeedKmh() < 16.f) continue;
             const float Far = float(FVector::Dist2D(Car->GetActorLocation(), Face)) * (30.f / FMath::Clamp(Car->GetSpeedKmh(), 16.f, 90.f));       // a fast one counts from further away
-            if (Far < Nearest && AsideOf(Car->GetActorLocation()) < 95.f) { Nearest = Far; Best = Car; }
+            if (Far < Nearest && AsideOf(Car->GetActorLocation()) < (bDrives ? 55.f : 95.f)) { Nearest = Far; Best = Car; }
         }
         if (Best)
         {
             Each.NextCar = Now + FMath::FRandRange(3.5f, 8.f);
-            Take(EAt::Car, Best, FVector::ZeroVector, FMath::FRandRange(.8f, 1.9f));
+            Take(EAt::Car, Best, FVector::ZeroVector, bDrives ? FMath::FRandRange(.4f, .9f) : FMath::FRandRange(.8f, 1.9f));
             return;
         }
     }
@@ -244,7 +258,7 @@ void UPalmGaze::Think(FEyes& Each, double Now)
         {
             const ACharacter* const Other = One.Get();
             if (!Other || Other == Who || Other->IsHidden()) continue;
-            const float Far = float(FVector::Dist(Other->GetActorLocation(), Who->GetActorLocation()));
+            const float Far = float(FVector::Dist(Other->GetActorLocation(), Mine ? Face : Who->GetActorLocation()));
             if (Far < Nearest && AsideOf(Other->GetActorLocation()) < 72.f) { Nearest = Far; Best = Other; }
         }
         if (Best)
@@ -253,6 +267,24 @@ void UPalmGaze::Think(FEyes& Each, double Now)
             Take(EAt::Somebody, Best, FVector::ZeroVector, FMath::FRandRange(.9f, 2.3f));
             return;
         }
+    }
+    if (bDrives)
+    {
+        // The road, and every few seconds a mirror: the one outside his window, or the one above him, which is to his right.
+        if (Now >= Each.NextMirror)
+        {
+            const bool bOutside = FMath::FRand() < .45f;
+            Each.NextMirror = Now + FMath::FRandRange(3.2f, 7.5f);
+            Take(EAt::Nothing, nullptr, FVector::ZeroVector, FMath::FRandRange(.5f, .85f));
+            Each.Aside = bOutside ? -47.f : 40.f;
+            Each.Up = bOutside ? -9.f : 9.f;
+            ++Mirrors;
+            return;
+        }
+        Take(EAt::Nothing, nullptr, FVector::ZeroVector, FMath::FRandRange(.7f, 2.4f));
+        Each.Aside = FMath::FRandRange(-5.f, 5.f);
+        Each.Up = FMath::FRandRange(-4.f, 1.f);
+        return;
     }
     // Nothing much: somewhere before him, further aside the longer he stands. Who walks looks where he goes, and now and then at his feet.
     Take(EAt::Nothing, nullptr, FVector::ZeroVector, Goes > 60.f ? FMath::FRandRange(.7f, 2.2f) : FMath::FRandRange(.8f, 3.2f));
@@ -265,10 +297,11 @@ void UPalmGaze::Think(FEyes& Each, double Now)
 bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
 {
     ACharacter* const Who = Each.Who.Get();
-    USkeletalMeshComponent* const Part = Each.Part.Get();
-    USkeletalMeshComponent* const Leader = Each.Leader.Get();
-    UPalmMotionAnimInstance* const Its = Who ? PalmGazeBody(*Who) : nullptr;
-    if (!Part || !Leader || !Its || Part->GetSkeletalMeshAsset() != Each.Figure.Get())
+    USkinnedMeshComponent* const Part = Each.Part.Get();
+    USkinnedMeshComponent* const Leader = Each.Leader.Get();
+    const APalmVehicle* const Car = Each.Car.Get();
+    UPalmMotionAnimInstance* const Its = Who && !Car ? PalmGazeBody(*Who) : nullptr;        // while he drives, his own is hidden and sleeps
+    if (!Part || !Leader || !Who || (!Its && !Car) || Part->GetSkinnedAsset() != Each.Figure.Get())
     {
         if (Its) Its->GazeYaw = Its->GazePitch = 0.f;
         if (Part && !Each.bLeaves) Leave(Each);
@@ -279,8 +312,9 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
         Each.HeadYaw = FMath::FInterpTo(Each.HeadYaw, 0.f, Dt, 5.f);
         Each.HeadPitch = FMath::FInterpTo(Each.HeadPitch, 0.f, Dt, 5.f);
         const bool bStill = FMath::Abs(Each.HeadYaw) + FMath::Abs(Each.HeadPitch) > .6f;
-        Its->GazeYaw = bStill ? Each.HeadYaw : 0.f;
-        Its->GazePitch = bStill ? Each.HeadPitch : 0.f;
+        if (!bStill) Each.HeadYaw = Each.HeadPitch = 0.f;
+        if (Car) Nod(Each, Now, Dt);
+        else { Its->GazeYaw = Each.HeadYaw; Its->GazePitch = Each.HeadPitch; }
         return bStill;
     }
     const TArray<FTransform>& Bones = Leader->GetComponentSpaceTransforms();
@@ -291,11 +325,11 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     const FQuat Turn = FQuat(Turned.RemoveTranslation().GetMatrixWithoutScale()).GetNormalized();
     const FVector Middle = Turned.TransformPosition(Each.Middle);
 
-    const bool bAlive = PalmGazeAlive(*Who), bBusy = PalmGazeBusy(*Who, *Its);
+    const bool bAlive = PalmGazeAlive(*Who), bBusy = Its && PalmGazeBusy(*Who, *Its);
     Each.Gone = FMath::Clamp(Each.Gone + (bAlive ? -Dt * 3.f : Dt * 1.4f), 0.f, 1.f);
 
     // Somebody else may be turning his head already (UPalmReact, UPalmFear, the police). It goes a part of the way in each frame, so how fast it goes tells how far it still has to: the eyes are there first.
-    if (Dt > .001f)
+    if (Its && Dt > .001f)
     {
         const float Keep = FMath::Exp(-Dt / .05f);
         Each.Lead = FMath::Lerp(FMath::Clamp((Its->HeadYaw - Each.Told) / Dt / 5.5f, -30.f, 30.f), Each.Lead, Keep);
@@ -303,17 +337,31 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
         Each.Told = Its->HeadYaw;
         Each.ToldPitch = Its->HeadPitch;
     }
-    const bool bTold = FMath::Abs(Its->HeadYaw) + FMath::Abs(Its->HeadPitch) > 7.f || FMath::Abs(Each.Lead) > 5.f;
+    const bool bTold = Its && (FMath::Abs(Its->HeadYaw) + FMath::Abs(Its->HeadPitch) > 7.f || FMath::Abs(Each.Lead) > 5.f);
 
-    if (bAlive && Now >= Each.Until) Think(Each, Now);
+    const FRotator Body = Car ? Car->GetActorRotation() : Who->GetActorRotation();
+    if (Car && Dt > .001f)
+    {
+        const float Turns = FMath::Clamp(FMath::FindDeltaAngleDegrees(Each.CarYaw, float(Body.Yaw)) / Dt, -70.f, 70.f);
+        Each.Bend = FMath::Lerp(Turns, Each.Bend, FMath::Exp(-Dt / .16f));
+        Each.CarYaw = float(Body.Yaw);
+    }
+    if (bAlive && Now >= Each.Until) Think(Each, Car ? Middle : PalmGazeFace(*Who), float(Body.Yaw), Now);
     const AActor* const Target = Each.Target.Get();
     if (!Target && (Each.At == EAt::Talk || Each.At == EAt::Car || Each.At == EAt::Somebody)) Each.At = EAt::Nothing;
 
     // Where that is, seen from his body and then from his head as it is held now: whatever the clip does with the head, the eyes stay on it.
-    const FRotator Body = Who->GetActorRotation();
     FVector Way;
     float Wants = 0.f, WantsUp = 0.f;       // degrees from where the body faces, to the right and up
-    if (Each.At == EAt::Nothing)
+    if (Each.At == EAt::Nothing && Car)
+    {
+        // Where the car will be in a second: a driver looks there and not over the bonnet.
+        const float Aside = FMath::Clamp(Each.Aside + (FMath::Abs(Each.Aside) < 20.f ? Each.Bend * .95f : 0.f), -58.f, 58.f);
+        Way = Car->GetActorQuat().RotateVector(FRotator(Each.Up, Aside, 0.f).Vector());
+        Wants = Aside * .52f;
+        WantsUp = Each.Up * .4f;
+    }
+    else if (Each.At == EAt::Nothing)
     {
         Way = FRotator(Each.Up + (bTold ? Its->HeadPitch + Each.LeadPitch : 0.f), Body.Yaw + Each.Aside + (bTold ? Its->HeadYaw + Each.Lead : 0.f), 0.f).Vector();
         Wants = FMath::Abs(Each.Aside) > 6.f ? Each.Aside * .5f : 0.f;
@@ -329,15 +377,15 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     if (!bAlive) { Way = Turn.RotateVector(FVector::YAxisVector); Wants = WantsUp = 0.f; }
 
     // The head is late, and slower.
-    const float Share = !CVarPalmGazeHead.GetValueOnGameThread() || bBusy || bTold ? 0.f : float(Who->GetVelocity().Size2D()) > 420.f ? .35f : 1.f;
-    const bool bWaits = Now < Each.Since + (Each.At == EAt::Bang ? .06 : .17);
+    const float Share = !CVarPalmGazeHead.GetValueOnGameThread() || bBusy || bTold ? 0.f : !Car && float(Who->GetVelocity().Size2D()) > 420.f ? .35f : 1.f;
+    const bool bWaits = Now < Each.Since + (Each.At == EAt::Bang ? .06 : .17) && !(Car && Each.At == EAt::Nothing && FMath::Abs(Each.Aside) < 20.f);       // round a bend it goes along without a stop
     if (!bWaits || Share == 0.f)
     {
-        FMath::CriticallyDampedSmoothing(Each.HeadYaw, Each.HeadYawBy, Wants * Share, 0.f, Dt, Each.At == EAt::Bang ? .20f : .34f);
-        FMath::CriticallyDampedSmoothing(Each.HeadPitch, Each.HeadPitchBy, WantsUp * Share, 0.f, Dt, .34f);
+        FMath::CriticallyDampedSmoothing(Each.HeadYaw, Each.HeadYawBy, Wants * Share, 0.f, Dt, Each.At == EAt::Bang ? .20f : Car ? .24f : .34f);
+        FMath::CriticallyDampedSmoothing(Each.HeadPitch, Each.HeadPitchBy, WantsUp * Share, 0.f, Dt, Car ? .24f : .34f);
     }
-    Its->GazeYaw = Each.HeadYaw;
-    Its->GazePitch = Each.HeadPitch;
+    if (Car) Nod(Each, Now, Dt);
+    else { Its->GazeYaw = Each.HeadYaw; Its->GazePitch = Each.HeadPitch; }
     if (!Each.Has) return true;
 
     // An eye is never still: every half second it moves a little, and from one eye of who speaks to him to the other.
@@ -402,7 +450,7 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     // The hair is a weight on a short string. In the space of the point it hangs on, every change of that point's speed is a push the other way.
     const FVector Root = Turned.TransformPosition(Each.Middle + FVector(0., -9., -17.));
     const float Swings = FMath::Clamp(CVarPalmGazeHair.GetValueOnGameThread(), 0.f, 3.f);
-    if (!Each.bRoot || Dt > .15f || Swings == 0.f || FVector::DistSquared(Root, Each.Root) > FMath::Square(70.))        // he was put somewhere else
+    if (!Each.bRoot || Dt > .15f || Swings == 0.f || FVector::DistSquared(Root, Each.Root) > FMath::Square(Car ? 700. : 70.))        // he was put somewhere else
     {
         Each.bRoot = true;
         Each.Toss = Each.TossBy = Each.RootBy = FVector::ZeroVector;
@@ -431,6 +479,43 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     return true;
 }
 
+/** Turns the neck and the head of him who sits in a car. Others move him there as well, as he gets in or throws something: while they do it is theirs, and what they leave behind goes back to how he sat. */
+void UPalmGaze::Nod(FEyes& Each, double Now, float Dt)
+{
+    UPoseableMeshComponent* const Body = Cast<UPoseableMeshComponent>(Each.Part.Get());
+    const APalmVehicle* const Car = Each.Car.Get();
+    const USkinnedAsset* const Figure = Body ? Body->GetSkinnedAsset() : nullptr;
+    if (!Car || !Figure) return;
+    static const float Shares[3] = {.22f, .26f, .52f};
+    TArray<FTransform>& Local = Body->BoneSpaceTransforms;
+    for (const int32 Bone : Each.Neck) if (!Local.IsValidIndex(Bone)) return;
+    if (Local[Each.Neck[2]].GetScale3D().X < .01) return;       // one looks out of his eyes, and the head is put away
+    bool bOthers = false;
+    for (int32 I = 0; I < 3; ++I)
+        if (const FQuat Is = Local[Each.Neck[I]].GetRotation(); !Is.Equals(Each.Put[I], 1.e-4)) { Each.Held[I] = Is; bOthers = true; }
+    if (bOthers) Each.Shared = Now;
+    const bool bOurs = CVarPalmGazeWheel.GetValueOnGameThread() != 0 && !Car->IsBoarding() && Now > Each.Shared + .25;
+    if (Car->IsBoarding()) { Each.bHome = false; Seat.Reset(); }
+    else if (bOurs && !Each.bHome) { for (int32 I = 0; I < 3; ++I) Each.Home[I] = SeatHome[I] = Each.Held[I]; Each.bHome = true; Seat = Body; }
+    else if (bOurs) for (int32 I = 0; I < 3; ++I) Each.Held[I] = FQuat::Slerp(Each.Held[I], Each.Home[I], 1.f - FMath::Exp(-Dt / .2f));
+    const float Had = Each.Own;
+    Each.Own = FMath::FInterpConstantTo(Each.Own, bOurs ? 1.f : 0.f, Dt, 3.5f);
+    if (Each.Own <= 0.f && Had <= 0.f) { for (int32 I = 0; I < 3; ++I) Each.Put[I] = Each.Held[I]; return; }
+
+    const FReferenceSkeleton& Ref = Figure->GetRefSkeleton();
+    for (int32 I = 0; I < 3; ++I)
+    {
+        const int32 Bone = Each.Neck[I];
+        FQuat Base = FQuat::Identity;
+        for (int32 Up = Ref.GetParentIndex(Bone); Up != INDEX_NONE; Up = Ref.GetParentIndex(Up)) Base = Local[Up].GetRotation() * Base;
+        const double Much = Shares[I] * Each.Own;
+        const FQuat By = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Each.HeadYaw * Much)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Each.HeadPitch * Much));
+        Each.Put[I] = (Base.Inverse() * By * Base * Each.Held[I]).GetNormalized();
+        Local[Bone].SetRotation(Each.Put[I]);
+    }
+    Body->MarkRefreshTransformDirty();      // it is worked out anew with his next tick
+}
+
 void UPalmGaze::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -441,6 +526,7 @@ void UPalmGaze::Tick(float DeltaSeconds)
         for (FEyes& Each : Near)
         {
             if (!Each.bLeaves) Leave(Each);
+            if (Each.Car.IsValid()) { Each.HeadYaw = Each.HeadPitch = 0.f; Nod(Each, World->GetTimeSeconds(), DeltaSeconds); }
             const ACharacter* const Who = Each.Who.Get();
             if (UPalmMotionAnimInstance* const Its = Who ? PalmGazeBody(*Who) : nullptr) Its->GazeYaw = Its->GazePitch = 0.f;
         }
@@ -463,7 +549,7 @@ void UPalmGaze::Tick(float DeltaSeconds)
     {
         NextChoice = Now + .2;
         Choose(Eye, Way, Fov, Now, bCut);
-        for (FEyes& Each : Near) if (USkeletalMeshComponent* const Part = Each.bLeaves ? nullptr : Each.Part.Get()) Each.Has = UPalmSkin::Near(Part, true);     // he may have been dressed anew, or his paints are there only now
+        for (FEyes& Each : Near) if (USkinnedMeshComponent* const Part = Each.bLeaves ? nullptr : Each.Part.Get()) Each.Has = UPalmSkin::Near(Part, true);     // he may have been dressed anew, or his paints are there only now
         if (!bSaid && Near.Num() && (Near[0].Has || ++Waits > 50))
         {
             bSaid = true;
@@ -482,8 +568,8 @@ FString UPalmGaze::Status() const
 {
     FString Who;
     for (const FEyes& Each : Near) if (const USkeletalMesh* const Mesh = Each.Figure.Get()) Who += FString::Printf(TEXT(" %s:%d%s"), *Mesh->GetName().Right(10), Each.Has, Each.bLeaves ? TEXT("(leaves)") : TEXT(""));
-    return FString::Printf(TEXT("near=%d met=%d blinks=%d said=%d looks: talk=%d bang=%d car=%d somebody=%d ms=%.3f worst=%.2f who:%s"), Near.Num(), Met, Blinks, Said,
-        Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Frames ? Spent / Frames : 0., Worst, *Who);
+    return FString::Printf(TEXT("near=%d met=%d blinks=%d said=%d looks: talk=%d bang=%d car=%d somebody=%d mirror=%d ms=%.3f worst=%.2f who:%s"), Near.Num(), Met, Blinks, Said,
+        Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Mirrors, Frames ? Spent / Frames : 0., Worst, *Who);
 }
 
 namespace

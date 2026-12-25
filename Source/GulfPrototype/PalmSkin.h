@@ -91,7 +91,7 @@ public:
 private:
     struct FRead;
     enum class EKind : uint8 { None, Skin, Eye, Hair, Cloth, Glass, Num };
-    struct FWarm { FGraphEventArray Left; double Since = 0.; };
+    struct FWarm { FGraphEventArray Left; TArray<uint32> Ids; double Asked = 0.; };        // Asked: when somebody near had to wait for it first
 
     void Ask();
     void Look();

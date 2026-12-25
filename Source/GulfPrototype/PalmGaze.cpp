@@ -134,6 +134,8 @@ bool UPalmGaze::Meet(USkinnedMeshComponent& Part)
     const FVector4 At = UPalmSkin::EyeOf(Mesh->GetName().Contains(TEXT("Female_")));
     Each.Middle = FVector(0., At.Y, At.Z);
     Each.Has = UPalmSkin::Near(&Part, true);
+    Each.bWoman = Mesh->GetName().Contains(TEXT("Female_"));
+    if (Cast<AGulfCharacter>(Who)) Each.Puff = Puff;
     const double Now = GetWorld()->GetTimeSeconds();
     Each.NextBlink = Now + FMath::FRandRange(.3f, 3.f);
     Each.NextCar = Now + FMath::FRandRange(0.f, 1.f);
@@ -164,6 +166,7 @@ void UPalmGaze::Leave(FEyes& Each)
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(0., 0., 0., 0.));
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(0., 0., 0., 0.));
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(0., 0., 0., 0.));
+            if (Each.bFace) for (int32 I = 0; I < 12; I += 4) Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + I, FVector4(0., 0., 0., 0.));
         }
     }
     Each.Has = 0;
@@ -440,6 +443,11 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     }
     else { Each.Yaw = GoalYaw; Each.Pitch = GoalPitch; }
 
+    const FSays* const Line = Says.FindByPredicate([Who, Now](const FSays& Said) { return Said.Who == Who && Now < Said.Until; });
+    const bool bSays = Line && bAlive && (Each.Has & 16) && CVarPalmGazeMouth.GetValueOnGameThread() != 0;
+    Show(Each, bAlive, bSays, Each.At == EAt::Nothing ? (Car ? 3000.f : 700.f) : float(FVector::Dist(Target ? PalmGazeFace(*Target) : Each.There, Middle)), Now, Dt);
+    const FPalmFace& Face = Each.Face;
+
     // The lids: down in seven hundredths of a second, up in thirteen.
     float Shut = 0.f;
     if (bAlive && Each.Blink < 0.f && Now >= Each.NextBlink) Each.Blink = 0.f;
@@ -453,13 +461,12 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     }
     const float With = Each.Pitch < 0.f ? -Each.Pitch * .55f : -Each.Pitch * .30f;          // the upper lid lies on the ball and goes with it
     const float Bright = 1.f - PalmCity::Dark(this);
-    const float Rest = FMath::Clamp(With + .05f * Bright - (Each.At == EAt::Bang ? .12f : 0.f), -.11f, .5f);
-    Shut = FMath::Max(FMath::Lerp(Rest, 1.f, FMath::Clamp(Shut, 0.f, 1.f)), Each.Gone * .93f);
-    const float Low = FMath::Clamp(.16f * Bright + (Each.At == EAt::Talk ? .14f : 0.f) + FMath::Max(0.f, -Each.Pitch) * .1f, 0.f, 1.f);
+    const float Glare = Bright * (Each.bFace && Each.bWoman ? .45f : 1.f);      // the women's lids lie lower already: with all of it they look sleepy
+    const float Rest = Each.bFace ? FMath::Clamp(With + .05f * Glare + FMath::Min(Face.Lid, 0.f), -.42f, .5f) : FMath::Clamp(With + .05f * Bright - (Each.At == EAt::Bang ? .12f : 0.f), -.11f, .5f);
+    Shut = FMath::Max(FMath::Lerp(FMath::Lerp(Rest, 1.f, FMath::Max(Face.Lid, 0.f)), 1.f, FMath::Clamp(Shut, 0.f, 1.f)), Each.Gone * .93f);
+    const float Low = FMath::Clamp(.16f * Glare + (Each.At == EAt::Talk ? .14f : 0.f) + FMath::Max(0.f, -Each.Pitch) * .1f + Face.Low, 0.f, 1.f);
 
     // The jaw: down and up again with every syllable, never twice as far, and now and then the lips meet.
-    const FSays* const Line = Says.FindByPredicate([Who, Now](const FSays& Said) { return Said.Who == Who && Now < Said.Until; });
-    const bool bSays = Line && bAlive && (Each.Has & 16) && CVarPalmGazeMouth.GetValueOnGameThread() != 0;
     if (bSays && Now >= Each.NextSound)
     {
         Each.NextSound = Now + FMath::FRandRange(.075f, .17f);
@@ -502,12 +509,53 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     const float Blows = float(Now) + float(Who->GetUniqueID() % 97);
     const FVector Flutters(FMath::PerlinNoise1D(Blows * 1.1f), FMath::PerlinNoise1D(Blows * .9f + 31.f), 0.);
     const FVector Hair = (Each.Toss * FVector(1., 1., .35) + Flutters * (Airy * (.8 + 1.1 * Gust))) * Swings;        // up and down it has little to give
-    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4(Each.Open, Hair.X, Hair.Y, Hair.Z));
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 8, FVector4((Each.Has & 16) ? FMath::Min(Each.Open + Face.Jaw, .19f) : Each.Open, Hair.X, Hair.Y, Hair.Z));
 
     const double Long = FMath::Sqrt(Big);
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(Turn.X * Long, Turn.Y * Long, Turn.Z * Long, Turn.W * Long));
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(Each.Yaw, Each.Pitch, Shut, Low));
     return true;
+}
+
+/** What his face shows now, and the numbers for it. */
+void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now, float Dt)
+{
+    USkinnedMeshComponent* const Part = Each.Part.Get();
+    const ACharacter* const Who = Each.Who.Get();
+    if (!FPalmFace::IsOn())
+    {
+        if (!Each.bFace) return;
+        for (int32 I = 0; I < 12; I += 4) Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + I, FVector4(0., 0., 0., 0.));
+        Each.Face = FPalmFace();
+        Each.bFace = false;
+        return;
+    }
+    const uint64 From = FPlatformTime::Cycles64();
+    Each.Puff = Who->IsPlayerControlled() || Each.Car.IsValid() ? Puff : FPalmFace::Panting(Each.Puff, float(Who->GetVelocity().Size2D()), Dt);
+    FPalmFace::FCase Case;
+    Case.Who = Who;
+    Case.Car = Each.Car.Get();
+    Case.bAlive = bAlive;
+    Case.bSays = bSays;
+    Case.bTalks = bSays || Each.At == EAt::Talk || Talks.ContainsByPredicate([Who, Now](const FPair& Pair) { return Now < Pair.Until && (Pair.One == Who || Pair.Other == Who); });
+    Case.bBang = Each.At == EAt::Bang && Now < Each.Since + .4;
+    Case.Far = Far;
+    Case.Puff = Each.Puff;
+    Case.Sound = Each.OpenTo;
+    const EPalmMien Was = Each.Face.Is;
+    Each.Face.Step(Case, Now, Dt);
+    Each.bFace = true;
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles, Each.Face.Flesh);
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + 4, Each.Face.Brow);
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + 8, Each.Face.Mien);
+    FaceCycles += FPlatformTime::Cycles64() - From;
+    ++FaceSteps;
+    if (Each.Face.Is == Was) return;
+    ++Miens[int32(Each.Face.Is)];
+    if (Now < Each.Wrote + .4) return;
+    Each.Wrote = Now;
+    UE_LOG(LogTemp, Display, TEXT("PALM_FACE who=%s mien=%s was=%s near=%d puff=%.2f far=%.0f says=%d us=%.1f"), *Who->GetName(), FPalmFace::Name(Each.Face.Is), FPalmFace::Name(Was), Near.Num(), Each.Puff, Far, bSays ? 1 : 0,
+        FPlatformTime::ToMilliseconds64(FaceCycles) * 1000. / FaceSteps);
 }
 
 /** Turns the neck and the head of him who sits in a car. Others move him there as well, as he gets in or throws something: while they do it is theirs, and what they leave behind goes back to how he sat. */
@@ -577,6 +625,7 @@ void UPalmGaze::Tick(float DeltaSeconds)
     const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.);
     LensBy = bCut || DeltaSeconds < .001f ? FVector::ZeroVector : FMath::Lerp((Eye - LastEye) / DeltaSeconds, LensBy, FMath::Exp(-DeltaSeconds / .12f));
     LastEye = Eye;
+    if (const APawn* const His = PC->GetPawn()) Puff = FPalmFace::Panting(Puff, Cast<ACharacter>(His) ? float(His->GetVelocity().Size2D()) : 0.f, DeltaSeconds);
     if (bCut || Now >= NextChoice)
     {
         NextChoice = Now + .2;
@@ -598,10 +647,11 @@ void UPalmGaze::Tick(float DeltaSeconds)
 
 FString UPalmGaze::Status() const
 {
-    FString Who;
+    FString Who, Shown;
+    for (int32 I = 0; I < int32(EPalmMien::Num); ++I) if (Miens[I]) Shown += FString::Printf(TEXT(" %s=%d"), FPalmFace::Name(EPalmMien(I)), Miens[I]);
     for (const FEyes& Each : Near) if (const USkeletalMesh* const Mesh = Each.Figure.Get()) Who += FString::Printf(TEXT(" %s:%d%s"), *Mesh->GetName().Right(10), Each.Has, Each.bLeaves ? TEXT("(leaves)") : TEXT(""));
-    return FString::Printf(TEXT("near=%d met=%d blinks=%d said=%d looks: talk=%d bang=%d car=%d somebody=%d mirror=%d ms=%.3f worst=%.2f who:%s"), Near.Num(), Met, Blinks, Said,
-        Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Mirrors, Frames ? Spent / Frames : 0., Worst, *Who);
+    return FString::Printf(TEXT("near=%d met=%d blinks=%d said=%d looks: talk=%d bang=%d car=%d somebody=%d mirror=%d ms=%.3f worst=%.2f face_us=%.1f faces:%s who:%s"), Near.Num(), Met, Blinks, Said,
+        Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Mirrors, Frames ? Spent / Frames : 0., Worst, FaceSteps ? FPlatformTime::ToMilliseconds64(FaceCycles) * 1000. / FaceSteps : 0., *Shown, *Who);
 }
 
 namespace

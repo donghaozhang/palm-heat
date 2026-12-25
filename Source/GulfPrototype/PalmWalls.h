@@ -1,0 +1,93 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmTiny.h"
+#include "PalmWallPlan.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Tasks/Task.h"
+#include "PalmWalls.generated.h"
+
+class AActor;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UPrimitiveComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UTexture2D;
+
+// The walls of the back streets have been there for forty years and look like yesterday's. Here they get what time puts on a wall: heaps of bills glued one over the
+// other and ripped half down again, names and creatures from a spray can, mended plaster, black streaks under the sills, mud splashed up from the gutter. The program
+// paints it all, asks each wall with rays where it is free, and lays the pictures on it in one mesh for some thirty metres; windows, doors, shops, pipes and whatever
+// else stands before the wall stay clear. The same town every time. Garden walls and the houses behind the hotels only: the hotels keep theirs clean.
+//   palm.Walls 0        bare walls, as before, at once
+//   palm.Walls.Check    counts what lies too deep, on a window, past the end of its wall or in the air: should all be 0
+UCLASS()
+class GULFPROTOTYPE_API UPalmWalls : public UTickableWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void Deinitialize() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is painted behind the black picture, and the title page is a pause
+    virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmWalls, STATGROUP_Tickables); }
+
+    void Check();
+
+private:
+    enum class EStage : uint8 { Waits, Paints, Dyes, Hangs };
+    enum class EHit : uint8 { Air, Wall, Other };
+    struct FArt;            // the pictures, made in the background
+    struct FMade;           // what hangs on one wall, made in the background
+    struct FWall
+    {
+        enum EState : uint8 { Fresh, Plans, Hung, Bare };
+        FTransform At;                              // its left end on the ground: out along +X, to the right for whoever looks at it along -Y
+        FPalmWallStretch On;
+        TWeakObjectPtr<UPrimitiveComponent> Of;     // the house or the garden wall
+        EState Is = Fresh;
+        bool bGarden = false;
+        float Plane = 0.f;                          // where the wall is along +X; the rays find out
+        int32 Asked = INDEX_NONE;                   // the next cell to ask for; before the first the ground, the plane and the upper edge
+        int32 Free = 0, Shut = 0, Air = 0;          // cells
+        TArray<uint8> Cells;
+        TSharedPtr<FMade, ESPMode::ThreadSafe> Made;
+        UE::Tasks::FTask Work;
+        TWeakObjectPtr<UStaticMeshComponent> Flat, Loose;
+        TArray<FPalmWallBox> Sheets;                // as they hang, for Check
+        FIntVector Faults = FIntVector::ZeroValue;
+        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Tris = 0;
+    };
+
+    void Clear();
+    bool Start();                       // draws the words and sends the rest to the background
+    bool Dye();                         // one picture a call; true when all are there
+    void FindHouses();
+    bool FindGarden();                  // its walls stand only after the picture has opened; true when they have been found
+    void Shops(FWall& Wall) const;      // keeps clear of the small shops and what they hang beside them
+    int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
+    bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
+    bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
+    EHit Ask(const FWall& Wall, float R, float U, float From, float To, float& Out) const;
+    void Plan(FWall& Wall);             // off to the background
+    void Hang(FWall& Wall);
+    void Soak();                        // wet paper is dark and shines
+    void Report();
+    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far) const;
+
+    UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Pictures;               // the colours, which way it leans, how smooth it is
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // of the game: laid on a surface, cut out
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;   // on the wall, before it
+    TSharedPtr<FArt, ESPMode::ThreadSafe> Art;
+    UE::Tasks::FTask Work;
+    TArray<FWall> Walls;
+    TArray<int32, TInlineAllocator<8>> Planned;     // that are in the background
+    TWeakObjectPtr<UPrimitiveComponent> Garden;
+    FPalmBlack Black;
+    EStage Stage = EStage::Waits;
+    int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;
+    float Soaked = -1.f;
+    double RushTill = 0., SoakAt = 0., SeekAt = 0., SeekTill = 0., HangAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
+    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bOnWall = true, bTold = false;
+};

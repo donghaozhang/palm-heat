@@ -120,7 +120,8 @@ void UPalmAir::Deinitialize()
 float UPalmAir::Damp(const UWorld* World)
 {
     const FPalmCityState& City = PalmCity::Now(World);
-    return City.bWeather ? FMath::Clamp(FMath::Max3(City.Rain, .5f * City.Cloud * City.Wet, .55f * AirAt(City.Hour).Mist), 0.f, 1.f) : 0.f;
+    const float Mist = CVarAir.GetValueOnGameThread() != 0 ? .55f * AirAt(City.Hour).Mist * FMath::Min(CVarAirMist.GetValueOnGameThread(), 1.f) : 0.f;
+    return City.bWeather ? FMath::Clamp(FMath::Max3(City.Rain, .5f * City.Cloud * City.Wet, Mist), 0.f, 1.f) : 0.f;
 }
 
 UPalmAir::FNumbers UPalmAir::Want(const FNumbers& Look, double Stands) const

@@ -5,6 +5,7 @@
 #include "PalmDrivers.h"
 #include "PalmGuest.h"
 #include "PalmPed.h"
+#include "PalmPoliceDoor.h"
 #include "PalmPoliceFire.h"
 #include "PalmPoliceNear.h"
 #include "PalmRoster.h"
@@ -105,6 +106,7 @@ bool FPalmPoliceCrew::Waits(APalmVehicle& Car)
             {
                 if (UPalmSquad* const Squad = UPalmSquad::Of(Car.GetWorld())) Squad->Leave(*Man);
                 FPalmPoliceFire::Away(*Man);
+                FPalmPoliceDoor::Away(*Man);
                 Man->bChasing = false;
                 Man->bAsked = true;
             }
@@ -242,8 +244,8 @@ void FPalmPoliceCrew::Tick(UWorld& World, double Now)
             const FTransform Frame(Car.GetActorRotation(), Car.GetActorLocation());
             const FVector Is = Frame.InverseTransformPosition(Man->GetActorLocation()), Half = Car.Hull->GetUnscaledBoxExtent();
             const bool bRound = Is.Y * O.Side < Half.Y * .8;
-            const double End = Is.X < 0. ? -1. : 1., Edge = FMath::Abs(Is.X) < Half.X + 40. ? -1. : 1.;       // first past the end of it on his side, then over to the other
-            const FVector To = bRound ? Frame.TransformPosition(FVector(End * (Half.X + 90.), Edge * O.Side * (Half.Y + 90.), Is.Z)) : O.Stands;
+            const double End = Is.X < 0. ? -1. : 1., Edge = FMath::Abs(Is.X) < Half.X + 40. ? -1. : 1.;       // first past the end of it on his side, then over to the other; anybody who walks stops 60 cm short
+            const FVector To = bRound ? Frame.TransformPosition(FVector(End * (Half.X + 130.), Edge * O.Side * (Half.Y + 90.), Is.Z)) : O.Stands;
             if (UPalmDrivers::Lead(*Man, To, 480.f, bRound ? 50. : 75.) && !bRound) { O.Back = FOut::Turns; O.TurnsAt = Now; }
             return true;
         }

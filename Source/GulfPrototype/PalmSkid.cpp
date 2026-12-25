@@ -51,6 +51,7 @@ struct FSort
     int32 Order;                    // over what else lies there: the water of the rain, the colours of the beach
 };
 constexpr float Opens = .85f;       // a fresh lane: how much of the shine of the water is gone in it
+constexpr int32 Pales = 8;          // so many of the oldest strips are on their way out
 constexpr FSort Sorts[Kinds] = { { 48, 420., 14., 560., 7.f, 0 }, { 56, 450., 14., 560., 7.f, 6 }, { 48, 300., 26., 320., 22.f, 3 } };
 
 struct FPuff
@@ -75,7 +76,7 @@ struct FPool
 {
     TArray<TWeakObjectPtr<UDecalComponent>> Marks;
     TArray<double> Laid;                        // when the wheel was there last
-    TArray<float> Shown;                        // of a lane: how open it still is, 0 when the water has closed over it
+    TArray<float> Shown;                        // of a lane: how open it still is, 0 when the water has closed over it. Of rubber: its Opacity
     int32 Next = 0, Count = 0;
 };
 
@@ -305,7 +306,27 @@ UMaterialInstanceDynamic* LookOf(const FLine& Line)
 void Ink(FLine& Line, float Slip)
 {
     Line.Slip = Slip;
-    if (UMaterialInstanceDynamic* const Look = LookOf(Line)) Look->SetScalarParameterValue(TEXT("Opacity"), 2.f * (FMath::Lerp(.1f, .9f, FMath::Min(1.f, Slip)) - .25f));
+    UMaterialInstanceDynamic* const Look = LookOf(Line);
+    if (!Look) return;
+    const float Is = 2.f * (FMath::Lerp(.1f, .9f, FMath::Min(1.f, Slip)) - .25f);
+    Skids.Pools[Rubbed].Shown[Line.Index] = Is;
+    Look->SetScalarParameterValue(TEXT("Opacity"), Is);
+}
+
+/** The strips whose turn comes next grow pale one after the other, so that nobody sees one go. The water over a lane does that by itself. */
+void Pale(EStrip Kind)
+{
+    const FPool& Pool = Skids.Pools[Kind];
+    for (int32 K = 0; Kind != Lane && K < FMath::Min(Pales, Pool.Marks.Num() / 2); ++K)
+    {
+        const int32 Index = (Pool.Next + K) % Pool.Marks.Num();
+        const UDecalComponent* const Strip = Pool.Marks[Index].Get();
+        UMaterialInstanceDynamic* const Look = Strip && Strip->IsVisible() ? Cast<UMaterialInstanceDynamic>(Strip->GetDecalMaterial()) : nullptr;
+        if (!Look) continue;
+        const float Left = (K + 1.f) / (Pales + 1.f);
+        if (Kind == Rut) Look->SetScalarParameterValue(TEXT("Strength"), Left);
+        else Look->SetScalarParameterValue(TEXT("Opacity"), FMath::Lerp(-.6f, Pool.Shown[Index], Left));         // at -.6 the material covers nothing any more
+    }
 }
 
 void Lay(FLine& Line, const FVector& Normal)
@@ -346,12 +367,17 @@ void Begin(FLine& Line, const FVector& From, float Slip, double Run)
             Look->SetScalarParameterValue(TEXT("U Offset"), Across0);
             Look->SetScalarParameterValue(TEXT("V Offset"), Along0);
         }
-        else Look->SetVectorParameterValue(TEXT("UVOffset"), FLinearColor(Across0, Along0, 0.f, 0.f));
-        if (Line.Kind == Lane) { Pool.Shown[Line.Index] = 1.f; Look->SetScalarParameterValue(TEXT("Strength"), Slip); }
+        else
+        {
+            Look->SetVectorParameterValue(TEXT("UVOffset"), FLinearColor(Across0, Along0, 0.f, 0.f));
+            Look->SetScalarParameterValue(TEXT("Strength"), Slip);
+        }
     }
+    Pool.Shown[Line.Index] = 1.f;
     if (Line.Kind == Rubbed) Ink(Line, Slip);
     Line.Slip = Slip;
     ++Pool.Count;
+    Pale(Line.Kind);
 }
 
 EPalmGround Under(const APawn& Car, const FVector& Ground)

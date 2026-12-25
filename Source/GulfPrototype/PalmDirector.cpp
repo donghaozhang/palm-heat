@@ -871,6 +871,7 @@ void UPalmDirector::AskNext(const APlayerController& PC, const TCHAR* Reason, do
     }
     Outgoing(PC, Soon);
     Before.Wish = Only.IsValid() ? OnlySide : 0.;
+    if (Only.IsValid() && OnlySide == 0. && OnlyKind == EKind::Side && bFilms && FMath::Abs(Before.Flow) > .25 && PalmCarRig::Has(Him)) Before.Wish = FMath::Sign(Before.Flow);       // something came between: from the other side he would drive the other way at once
     Before.Left = !Only.IsValid() ? 0. : OnlyEnds > 0. ? OnlyEnds - Clock : double(OnlySeconds);
     PalmCut::Offer(Plan, Him, Before, Scene, Reason, Soon, Only.IsValid() ? OnlyKind : EKind::Count);
     for (FShot& Each : Plan.Tries)
@@ -1027,7 +1028,8 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     Before.Misses = Misses;
     if (bOnly)
     {
-        if (Failed == 3 && PalmCarRig::Has(Him)) { OnlyKind = OnlyKind == EKind::Trail ? EKind::Low : EKind::Trail; OnlySide = 0.; }       // no room for that one here: behind him there is
+        const bool bKeeps = OnlySide == 0. && Before.Wish != 0.;
+        if (Failed == (bKeeps ? 1 : 3) && PalmCarRig::Has(Him)) { OnlyKind = OnlyKind == EKind::Trail ? EKind::Low : EKind::Trail; OnlySide = bKeeps ? Before.Wish : 0.; }       // no room for that one here: behind him there is
         if (Failed < 5) { Urgent = 0.; return AskNext(PC, Why, .05, Now); }        // it was asked for: other places for the same picture
         Only = nullptr;
         return Home(PC, TEXT("none"), 2.5);

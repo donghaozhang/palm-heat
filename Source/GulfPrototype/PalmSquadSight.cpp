@@ -22,6 +22,8 @@ constexpr float EyeFades = .2f;            // of it goes in each second without 
 constexpr float EyeShadow = .3f;           // from here on somebody is there, only who?
 constexpr double EyeUnheard = 1.e9;
 
+// How dark it is about him. Whoever drives has his lamps on.
+double EyeDark(const UObject* Context, bool bOnFoot) { return PalmCity::Dark(Context) * (bOnFoot ? 1. : .35); }
 // From how far off one could just notice him.
 double EyeReach(const UObject* Context, double Dark, bool bLow) { return EyeFar * FMath::Lerp(1., .62, Dark) * (1. - .3 * PalmCity::Now(Context).Rain) * (bLow ? .62 : 1.); }
 
@@ -111,6 +113,7 @@ void UPalmSquad::Watch(double Now)
         if (bWasLost && Hero && !Hero->IsDead() && RestOn()) BeginRest(Now);
         if (!Eyes.IsEmpty()) Eyes.Reset();
         KnownIn = nullptr;
+        KnownAt = FVector::ZeroVector;
         bWasLost = false;
         if (Rests.IsEmpty()) Map.Reset();
         return;
@@ -123,8 +126,10 @@ void UPalmSquad::Watch(double Now)
     if (bLost) LostAt = Now;
     if (bLost && SearchedAt < Now - .5) Map.Reset();            // it was for the last time
     if (!SightOn()) return;
-    if (bLost) { for (FEye& E : Eyes) { E.KnowsAt = EyeUnheard; E.Aware = 0.f; E.bSpots = false; } }
-    else if (!Eyes.ContainsByPredicate([Now](const FEye& E) { return Now - E.SawAt < .5; })) Word(nullptr, Now);
+    if (bLost) { for (FEye& E : Eyes) { E.KnowsAt = EyeUnheard; E.Aware = 0.f; E.bSpots = false; } return; }
+    // Whoever has found him has called the others already, but not those who have joined them in the meantime. If it was none of them, it comes over the radio.
+    const FEye* const By = Eyes.FindByPredicate([Now](const FEye& E) { return Now - E.SawAt < .5; });
+    Word(By ? By->Ped.Get() : nullptr, Now);
 }
 
 // Half of what his head does: the eyes are there first, and nobody turns them as far as his neck.
@@ -138,7 +143,7 @@ double UPalmSquad::KnownFrom(const AGulfCharacter& Hero) const
     const bool bOnFoot = Pawn == &Hero, bLow = bOnFoot && Hero.IsCrouched();
     if (!SightOn()) return 3500. * (bLow ? .5 : 1.) * (bOnFoot && PalmCity::IsNight(this) ? .75 : 1.);
     if (!bOnFoot && KnownIn.Get() != Pawn) return 400.;
-    const double Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0., Far = EyeReach(this, PalmCity::Dark(this), bLow);
+    const double Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0., Far = EyeReach(this, EyeDark(this, bOnFoot), bLow);
     const double Easy = !bOnFoot ? 1. : (Speed < 40. ? .75 : Speed > 420. ? 1.6 : 1.) * (bCrowd ? .35 : 1.), Needs = EyeSure / 1.3;
     return Easy <= Needs ? EyeClose * Easy / Needs : EyeClose + (Far - EyeClose) * (1. - FMath::Pow(Needs / Easy, 2. / 3.));
 }
@@ -154,7 +159,7 @@ float UPalmSquad::Catches(const FVector& From, const FVector& Ahead, const AGulf
     const FVector To = Target - From;
     const double Away = To.Size2D(), Speed = Pawn->GetVelocity().Size2D();
     const double Turn = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(To.GetSafeNormal2D() | Ahead.GetSafeNormal2D(), -1., 1.)));
-    double Dark = PalmCity::Dark(this);
+    double Dark = EyeDark(this, bOnFoot);
     if (Turn < 22. && Away < 1500. && TorchOn()) Dark *= .4;       // he stands in the light of the lamp
     const double Far = bKnows ? 4900. : EyeReach(this, Dark, bLow);
     if (Away >= Far) return 0.f;

@@ -91,6 +91,23 @@ UTexture2D* PalmPlainCloth()
 }
 }
 
+namespace
+{
+// Some of the pictures show more than cloth. The sign of a maker is nothing for our town: these are plain in every colour. A print may stay as long as the dye does not
+// burn it out, for what makes a dark cloth light makes its print white.
+constexpr uint32 PalmSigned[] =
+{
+    0x3E54EA5Du, 0x0FC73ED1u, 0x29754D18u, 0xDD71873Eu, 0xC542C310u, 0x947EE235u, 0x9EA1E37Bu, 0x48398B15u,
+    0x26078D0Au, 0x20B7F461u, 0x8C66F60Du
+};
+constexpr uint32 PalmPrinted[] =
+{
+    0xEEBBE938u, 0x9F125514u, 0x71C44A97u, 0xB1680758u, 0xE3FB3A5Eu, 0xC0F5E974u, 0x1E31A78Eu, 0xEF4BFF4Cu,
+    0x9679D6E7u
+};
+constexpr float PalmPrintMost = 2.2f;
+}
+
 bool PalmWeave::IsOn()
 {
     return CVarPalmCloth.GetValueOnGameThread() != 0;
@@ -109,10 +126,10 @@ bool PalmWeave::Dye(UMaterialInstanceDynamic& Ours, const FLinearColor& Wanted, 
     const FPalmWeave* const Found = Algo::FindBy(PalmWeaves, Name, &FPalmWeave::Name);
     const float Less = FMath::Min(1.f, PalmWeaveLightest / FMath::Max(Wanted.GetMax(), .01f));
     const FLinearColor Aim(Wanted.R * Less, Wanted.G * Less, Wanted.B * Less, 1.f);
-    if (Found && !bEven)
+    if (Found && !bEven && !MakeArrayView(PalmSigned).Contains(Name))
     {
         const FLinearColor Dye(Aim.R * 10000.f / Found->R, Aim.G * 10000.f / Found->G, Aim.B * 10000.f / Found->B, 1.f);
-        if (Dye.GetMax() <= PalmWeaveMost)
+        if (Dye.GetMax() <= (MakeArrayView(PalmPrinted).Contains(Name) ? PalmPrintMost : PalmWeaveMost))
         {
             Ours.SetVectorParameterValue(TEXT("Tint"), Dye);
             ++GPalmDyed;

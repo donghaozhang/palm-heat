@@ -224,7 +224,8 @@ void UPalmPuffs::Tick(float Dt)
         }
         // A flake that is wider than it is far away thins out, or a cloud that one stands in would black out the picture.
         const float Clear = PuffStep(float((FMath::Sqrt(F.Away) / (100. * Wide) - .25) / .65));
-        const float Data[] = { F.Opacity * Clear * PuffStep(F.Time / FMath::Min(.14f, .2f * F.Life)) * PuffStep((1.f - Age) / .7f), Age, F.Seed, FMath::Clamp(Dark, -.75f, 1.08f) };
+        // The material wears a flake away as it ages. A young one is so full that it reaches the rim of its card, and there it would show a straight edge.
+        const float Data[] = { F.Opacity * Clear * PuffStep(F.Time / FMath::Min(.14f, .2f * F.Life)) * PuffStep((1.f - Age) / .7f), .3f + .7f * Age, F.Seed, FMath::Clamp(Dark, -.75f, 1.08f) };
         Part->SetCustomData(I, MakeArrayView(Data), false);
     }
     for (int32 I = Live; I < Touched; ++I)

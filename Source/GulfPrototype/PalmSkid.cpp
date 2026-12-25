@@ -279,15 +279,17 @@ bool Make(UWorld* World)
     UTexture2D* const Colours = Pressed ? Picture(FIntPoint(Across * 2, Deeper), true, [&Bed](int32 X, int32 Y)
     {
         const FDot& Is = Bed[Y * Across + X % Across];
-        const float Comes = X < Across ? 1.f : FMath::SmoothStep(.02f, .13f, (Y + .5f) / Deeper), Much = FMath::Clamp(Is.Heap * 1.5f, 0.f, 1.f);
+        const float Comes = X < Across ? 1.f : FMath::SmoothStep(.02f, .13f, (Y + .5f) / Deeper), Much = FMath::Clamp(Is.Heap * .9f, 0.f, 1.f);
         const float Light = 1.f + .10f * Is.High * (1.f - Is.Flat) + (.24f * (Is.High + 1.9f) - .06f) * Is.Flat + .07f * (Grain(X, Y) - .5f);
-        const FLinearColor C = FMath::Lerp(FLinearColor(.88f, .80f, .665f), FLinearColor(.575f, .475f, .35f), Is.Flat) * FMath::Clamp(Light, .7f, 1.12f);
-        return FColor(uint8(255.f * FMath::Min(C.R, 1.f)), uint8(255.f * FMath::Min(C.G, 1.f)), uint8(255.f * FMath::Min(C.B, 1.f)), uint8(255.f * Comes * FMath::Max(.88f * Is.Flat, .55f * Much)));
+        // What is heaped up is as light as the dry beach and no lighter, and lies in lumps: on the damp sand by the water two pale lines would look like rails.
+        const FLinearColor C = FMath::Lerp(FLinearColor(.72f, .655f, .53f), FLinearColor(.535f, .455f, .35f), Is.Flat) * FMath::Clamp(Light, .7f, 1.12f);
+        return FColor(uint8(255.f * FMath::Min(C.R, 1.f)), uint8(255.f * FMath::Min(C.G, 1.f)), uint8(255.f * FMath::Min(C.B, 1.f)), uint8(255.f * Comes * FMath::Max(.88f * Is.Flat, .42f * Much)));
     }) : nullptr;
-    UTexture2D* const Slopes = Pressed ? Picture(FIntPoint(Across * 2, Deeper), false, [&High](int32 X, int32 Y)
+    UTexture2D* const Slopes = Pressed ? Picture(FIntPoint(Across * 2, Deeper), false, [&High, &Bed](int32 X, int32 Y)
     {
         const int32 In = X % Across;
-        const float Dx = (High(In + 1, Y) - High(In - 1, Y)) / float(4. * Sorts[Rut].Wide / Across), Dy = (High(In, Y + 1) - High(In, Y - 1)) / float(2. * Sorts[Rut].Shows / Deeper);
+        const float Steep = FMath::Lerp(1.8f, 1.f, Bed[Y * Across + In].Flat);          // the heaps cover less than half, and so their slopes would count for less than half
+        const float Dx = Steep * (High(In + 1, Y) - High(In - 1, Y)) / float(4. * Sorts[Rut].Wide / Across), Dy = Steep * (High(In, Y + 1) - High(In, Y - 1)) / float(2. * Sorts[Rut].Shows / Deeper);
         const FVector3f N = FVector3f(-Dx, -Dy, 1.f).GetSafeNormal();
         return FColor(uint8(127.5f + 127.f * N.X), uint8(127.5f + 127.f * N.Y), uint8(127.5f + 127.f * N.Z), 255);
     }) : nullptr;
@@ -455,7 +457,7 @@ void Raise(const FVector& Ground, const FVector& Speed, float Much, float Wet)
     const float Share = .5f + .5f * Much;
     P.At = Ground + FVector(Dice.FRandRange(-16.f, 16.f), Dice.FRandRange(-16.f, 16.f), 10.);
     P.V = Speed * Dice.FRandRange(.12f, .34f) + FVector(Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(-120.f, 120.f), Dice.FRandRange(60.f, 190.f)) * Share;
-    P.Age = 0.f; P.Life = Dice.FRandRange(2.2f, 4.2f) * Share; P.Size = 580.f * Dice.FRandRange(.75f, 1.2f) * Share;
+    P.Age = 0.f; P.Life = Dice.FRandRange(2.2f, 4.2f) * Share; P.Size = 480.f * Dice.FRandRange(.75f, 1.2f) * Share;
     P.Thick = FMath::Lerp(.2f, .78f, Much) * Dice.FRandRange(.8f, 1.1f) * (1.f - Wet); P.Seed = 1.f + Dice.FRandRange(.002f, .998f);
     ++Skids.Blown;
 }
@@ -474,9 +476,10 @@ bool Draw(UInstancedStaticMeshComponent& Cloud, const FVector& Eye, float Light)
         if (K >= Order.Num()) { At = FTransform(FQuat::Identity, Skids.At[0].GetLocation(), FVector(.001)); continue; }
         const FPuff& P = Skids.Puff[Order[K].Value];
         const float Clear = float(FMath::Clamp((FMath::Sqrt(Order[K].Key) - 220.) / 330., 0., 1.)), Seconds = P.Age * P.Life;
-        const double Size = P.Size * FMath::Lerp(.2f, 1.f, FMath::Pow(P.Age, .55f));
+        // Sand trails off along the way of the car. As high as it is wide, each puff would stand there as a column of its own.
+        const double Size = P.Size * FMath::Lerp(.2f, 1.f, FMath::Pow(P.Age, .55f)), Wide = P.Seed > 1.f ? 1.6 : 1.;
         const FVector Middle = P.At + FVector(0., 0., .16 * Size);
-        At = FTransform(FRotationMatrix::MakeFromZX((Eye - Middle).GetSafeNormal(), FVector::UpVector).ToQuat(), Middle, FVector(Size * .01, Size * .01, 1.));
+        At = FTransform(FRotationMatrix::MakeFromZX((Eye - Middle).GetSafeNormal(), FVector::UpVector).ToQuat(), Middle, FVector(Size * .01, Size * .01 * Wide, 1.));
         const float Data[4] = { P.Thick * Light * Clear * FMath::Min(1.f, Seconds * 9.f) * (1.f - P.Age), P.Age, P.Seed, Seconds * 14.f };
         Cloud.SetCustomData(K, MakeArrayView(Data, 4), false);
     }

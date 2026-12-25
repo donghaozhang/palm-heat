@@ -41,7 +41,7 @@ const TCHAR* const OnParts[] = { TEXT("M_PalmCarPaint"), TEXT("M_PalmCarTrim"), 
     TEXT("M_PalmLampSedan"), TEXT("M_PalmLampMuscle"), TEXT("M_PalmLampPickup"), TEXT("M_PalmLampSUV"), TEXT("M_PalmLampHatchback"),
     TEXT("M_PalmBeam"), TEXT("M_PalmStreak"), TEXT("M_PalmHouse") };
 const TCHAR* const OnMany[] = { TEXT("M_PalmPane"), TEXT("M_PalmHouse") };
-const TCHAR* const OnBodies[] = { TEXT("M_PalmSkin"), TEXT("M_PalmSkinNear"), TEXT("M_PalmFace"), TEXT("M_PalmEye"), TEXT("M_PalmLash"), TEXT("M_PalmHair"),
+const TCHAR* const OnBodies[] = { TEXT("M_PalmSkin"), TEXT("M_PalmFace"), TEXT("M_PalmEye"), TEXT("M_PalmLash"), TEXT("M_PalmMouth"), TEXT("M_PalmHair"),
     TEXT("M_PalmHairSoft"), TEXT("M_PalmCloth") };
 const TCHAR* const OnGround[] = { TEXT("M_PalmContact") };
 

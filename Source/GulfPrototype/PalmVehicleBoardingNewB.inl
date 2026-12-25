@@ -50,7 +50,7 @@ if (!bApproach)
 NB_STEP(0, 1.02f, 1.28f, Street(-42., -114.), 7.f);
 NB_PATH3(0, 1.88f, 2.16f, Way(-20. + Wide, -100., OverSill, 0.), Way(12. + Wide, -78., OverSill, 0.), Way(34., -60., OnFloor, 0.), SeatAnkle[0]);
 NB_TOE(0, 1.02f, NbStanceToeLeft); NB_TOE(0, 1.28f, 35.f);
-S.Foot[0].In0 = Shift + NbW(1.88f); S.Foot[0].In1 = Shift + NbW(2.12f);
+S.Foot[0].In0 = Beat(1.88f); S.Foot[0].In1 = Beat(2.12f);
 
 if (!bApproach)
 {
@@ -61,7 +61,7 @@ NB_STEP(1, 0.74f, 1.00f, Street(-72., -114.), 7.f);
 NB_PATH3(1, 1.28f, 1.86f, Way(-38., -99., OverSill, 1.), Way(0., -74., OverSill, .6), Way(24., -52., OnFloor, .3), Way(36., -42., SeatAnkle[1].Z, 0.));
 NB_STEP(1, 2.10f, 2.36f, SeatAnkle[1], 2.5f);
 NB_TOE(1, 0.74f, NbStanceToeRight); NB_TOE(1, 1.00f, 45.f);
-S.Foot[1].In0 = Shift + NbW(1.28f); S.Foot[1].In1 = Shift + NbW(1.80f);
+S.Foot[1].In0 = Beat(1.28f); S.Foot[1].In1 = Beat(1.80f);
 
 S.ReachFrom = FMath::Max(.02f, Shift - 0.08f);
 NB_HOLD(0.30f, 0.72f, Body->Handle, FVector(-.5f, -1.f, -.18f));
@@ -69,9 +69,9 @@ NB_HOLD(0.84f, 0.86f, Body->Corner, FVector(-.3f, -1.f, -.5f));
 NB_HOLD(1.04f, 1.74f, Body->Frame, FVector(-.35f, -.8f, -.7f));
 NB_HOLD(2.04f, NbEnd2, Body->Pull, FVector(-.3f, -.6f, -1.f));
 
-S.WheelFrom = Shift + NbW(1.30f);
-S.WheelTo = Shift + NbW(1.94f);
-S.SwingOff = Shift + NbW(1.44f);
+S.WheelFrom = Beat(1.30f);
+S.WheelTo = Beat(1.94f);
+S.SwingOff = Beat(1.44f);
 
 NB_KEY(S.GripLean, 0.00f, 0.f); NB_KEY(S.GripLean, 0.28f, 1.f); NB_KEY(S.GripLean, 0.72f, 1.f); NB_KEY(S.GripLean, 0.94f, .6f);
 NB_KEY(S.GripLean, 1.62f, .6f); NB_KEY(S.GripLean, 1.76f, 0.f); NB_KEY(S.GripLean, 1.86f, 0.f); NB_KEY(S.GripLean, 2.04f, 1.f); NB_KEY(S.GripLean, 2.22f, 1.f); NB_KEY(S.GripLean, 2.40f, 0.f);

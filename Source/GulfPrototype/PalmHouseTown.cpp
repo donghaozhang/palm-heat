@@ -3,6 +3,7 @@
 namespace
 {
 constexpr double Look = 2600.;      // how far a wall looks for the next house
+constexpr double Onward = 12000.;   // a street goes on behind the place where the traffic turns
 
 FVector Turn(const FVector& V, double Yaw)
 {
@@ -22,6 +23,14 @@ double Reach(const FBox& Box, const FVector& From, const FVector& Way)
         T1 = FMath::Min(T1, FMath::Max(U, V));
     }
     return T0 < T1 ? T0 : Look;
+}
+// How far apart two of the wall colours are: 0 the same, below .3 one takes them for the same paint.
+double Unlike(int32 A, int32 B)
+{
+    const FLinearColor X = PalmHouseInk::Seen(A * PalmHouseInk::PerScheme + PalmHouseInk::Wall), Y = PalmHouseInk::Seen(B * PalmHouseInk::PerScheme + PalmHouseInk::Wall);
+    const FVector D(double(X.R) - Y.R, double(X.G) - Y.G, double(X.B) - Y.B);
+    const double Light = D.X * .3 + D.Y * .59 + D.Z * .11, Red = (D.X - D.Y) * 2., Yellow = ((D.X + D.Y) * .5 - D.Z) * 1.3;
+    return FMath::Sqrt(Light * Light + Red * Red + Yellow * Yellow);
 }
 }
 
@@ -63,12 +72,12 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
         }
         return Most;
     };
-    const auto Road = [&](const FVector& From, const FVector& Way)
+    const auto Road = [&](const FVector& From, const FVector& Way, double More)
     {
         double Least = Look * 100.;
         for (const FPalmHouseRoad& R : Roads)
         {
-            const FBox Box(FVector(-R.HalfLong, -R.HalfWide, 0.), FVector(R.HalfLong, R.HalfWide, 0.));
+            const FBox Box(FVector(-R.HalfLong - More, -R.HalfWide, 0.), FVector(R.HalfLong + More, R.HalfWide, 0.));
             const double Far = Reach(Box, Turn(From - FVector(R.X, R.Y, 0.), -R.Yaw), Turn(Way, -R.Yaw));
             if (Far < Look) Least = FMath::Min(Least, Far);
         }
@@ -76,6 +85,9 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
     };
     TArray<uint8> Done;
     Done.Init(0, Sites.Num());
+    TArray<int32> Used;                 // houses that have each of the colours
+    Used.Init(0, PalmHouseInk::Schemes);
+    int32 Count = 0;
     for (const int32 I : Turns)
     {
         const FPalmHouseSite& Site = Sites[I];
@@ -103,18 +115,28 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
                 else Order.Keeps.Add({W, Wall.Wide * K / Parts - 20., Wall.Wide * (K + 1) / Parts + 20., Up});
             }
             Order.Room.Add(Free * 6 >= Parts ? Room : 0.);
-            // It looks at a road when most of it does and no house is between.
-            int32 Sees = 0;
-            double Off = Look * 100.;
-            for (const double Part : {.1, .3, .5, .7, .9})
+        }
+        // A wall looks at a road when most of it does and no house is between.
+        bool bSees = false;
+        for (const double More : {0., Onward})
+        {
+            if (bSees) break;
+            Order.Street.Reset();
+            for (const FPalmHouseWall& Wall : Shape.Walls)
             {
-                const FVector From = World(Wall.Spot.At(Wall.Wide * Part, 0., 3.)), Way = Turn(Wall.Spot.Out, Site.Yaw);
-                const double Far = Road(From, Way);
-                if (Far >= Look || Clear(I, From, Way) < Far) continue;
-                ++Sees;
-                Off = FMath::Min(Off, Far);
+                int32 Sees = 0;
+                double Off = Look * 100.;
+                for (const double Part : {.1, .3, .5, .7, .9})
+                {
+                    const FVector From = World(Wall.Spot.At(Wall.Wide * Part, 0., 3.)), Way = Turn(Wall.Spot.Out, Site.Yaw);
+                    const double Far = Road(From, Way, More);
+                    if (Far >= Look || Clear(I, From, Way) < Far) continue;
+                    ++Sees;
+                    Off = FMath::Min(Off, Far);
+                }
+                Order.Street.Add(Sees >= 3 ? Off : Look * 100.);
+                bSees |= Sees >= 3;
             }
-            Order.Street.Add(Sees >= 3 ? Off : Look * 100.);
         }
         double Off = 1.e9;
         for (const FPalmHouseRoad& R : Roads)
@@ -123,7 +145,7 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
             const double X = FMath::Max(0., FMath::Abs(D.X) - R.HalfLong), Y = FMath::Max(0., FMath::Abs(D.Y) - R.HalfWide);
             Off = FMath::Min(Off, FMath::Sqrt(X * X + Y * Y));
         }
-        Order.bFar = Roads.Num() > 0 && Off > 7000.;
+        Order.bFar = Roads.Num() > 0 && Off > (bSees ? Onward : 7000.);
 
         // What stands beside it and has its order already.
         TArray<int32> Beside;
@@ -136,7 +158,7 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
         for (int32 Manner = 0; Manner < FPalmHouseOrder::Manners; ++Manner)
             for (int32 Scheme = 0; Scheme < PalmHouseInk::Schemes; ++Scheme)
             {
-                double Is = (Manner == Main ? 1.1 : Manner == Next ? .7 : 0.) + Rand.FRand() * .9;
+                double Is = (Manner == Main ? 1.1 : Manner == Next ? .7 : 0.) + Rand.FRand() * .9 - Used[Scheme] * .8 / (1. + double(Count) / PalmHouseInk::Schemes);
                 // The tiled ones are warm or white, the old flats are not pink.
                 if (Manner == FPalmHouseOrder::Tiled) Is += Scheme == 7 || Scheme == 1 || Scheme == 8 || Scheme == 13 || Scheme == 12 || Scheme == 5 ? .5 : -.7;
                 if (Manner == FPalmHouseOrder::Flats) Is += Scheme == 11 || Scheme == 12 || Scheme == 0 || Scheme == 5 || Scheme == 13 || Scheme == 4 ? .5 : -.5;
@@ -148,7 +170,7 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
                 {
                     const FVector D = Sites[K].At - Site.At;
                     const double Close = 1.6 - FMath::Sqrt(D.X * D.X + D.Y * D.Y) / 5000.;
-                    if (Made[K].Scheme == Scheme) Is -= 4. * Close;
+                    Is -= Close * (Made[K].Scheme == Scheme ? 4. : FMath::Max(0., 1. - Unlike(Made[K].Scheme, Scheme) / .45) * 3.);
                     if (Made[K].Manner == Manner) Is -= (Sites[K].Shape == Site.Shape ? 2.6 : .8) * Close;
                 }
                 if (Is > Best) { Best = Is; Order.Manner = Manner; Order.Scheme = Scheme; }
@@ -184,6 +206,8 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
                     Order.bCornerRight = false;
                 }
         Done[I] = 1;
+        ++Used[Order.Scheme];
+        ++Count;
     }
     return Made;
 }

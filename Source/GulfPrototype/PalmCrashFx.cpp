@@ -15,6 +15,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
+#include "Misc/PackageName.h"
 #include "StaticMeshResources.h"
 
 namespace
@@ -781,7 +782,8 @@ bool UPalmCrashFx::IsHydrant(const UPrimitiveComponent* Part)
 {
     static const FName Known = []
     {
-        for (const FPipeRow& Row : PipeRows) if (Row.Role == 5 && Row.Path) return FName(Row.Path);
+        for (const FPipeRow& Row : PipeRows)
+            if (Row.Role == 5 && Row.Path) return FName(*FPackageName::ObjectPathToPackageName(FString(Row.Path)));
         return FName();
     }();
     const auto* Mesh = Cast<UStaticMeshComponent>(Part);
@@ -790,8 +792,11 @@ bool UPalmCrashFx::IsHydrant(const UPrimitiveComponent* Part)
 
 bool UPalmCrashFx::Shear(const FHitResult& Hit, const FVector& Velocity, float Closing)
 {
-    // Four bolts hold it, and a car at walking pace does not break them.
-    if (Closing < 640.f || !IsHydrant(Hit.GetComponent()) || Jets.Num() >= 8 || Near(Hit.ImpactPoint) <= .02f) return false;
+    // Four bolts hold it, and a car at walking pace does not break them. It is a post, so the slant of the bumper that meets it says little about how hard:
+    // the pace counts, unless the car only brushes past.
+    const float Pace = float(Velocity.Size2D());
+    if (Pace < 560.f || Closing < .3f * Pace || !IsHydrant(Hit.GetComponent()) || Jets.Num() >= 8 || Near(Hit.ImpactPoint) <= .02f) return false;
+    const float Knock = FMath::Max(Closing, .85f * Pace);
     auto* Part = CastChecked<UStaticMeshComponent>(Hit.GetComponent());
     auto* Many = Cast<UInstancedStaticMeshComponent>(Part);
     FTransform Home = Part->GetComponentTransform();
@@ -826,18 +831,18 @@ bool UPalmCrashFx::Shear(const FHitResult& Hit, const FVector& Velocity, float C
     J.Pipe = FVector(J.X.X, J.X.Y, J.Floor + 6.);
     const FVector Way = Velocity.GetSafeNormal2D().IsNearlyZero() ? -Hit.ImpactNormal.GetSafeNormal2D() : Velocity.GetSafeNormal2D();
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Way) * (Rng.FRand() < .5f ? -1. : 1.);
-    J.V = Way * (FMath::Min(Closing, 2400.f) * .82) + Side * Rng.FRandRange(60.f, 220.f) + FVector(0., 0., 240. + .16 * FMath::Min(Closing, 2400.f));
+    J.V = Way * (FMath::Min(Knock, 2400.f) * .82) + Side * Rng.FRandRange(60.f, 220.f) + FVector(0., 0., 240. + .16 * FMath::Min(Knock, 2400.f));
     J.Axis = (FVector::CrossProduct(FVector::UpVector, Way) + FVector(Rng.VRand()) * .3).GetSafeNormal();
-    J.Spin = FMath::Clamp(Closing * .0075f, 6.f, 14.f);
+    J.Spin = FMath::Clamp(Knock * .0075f, 6.f, 14.f);
     J.Cloud = 0;
 
     // Chips of concrete where its foot was.
     FThrow From;
-    From.At = J.Pipe; From.Normal = FVector::UpVector; From.Motion = Way * (.3 * Closing); From.Closing = 700.f;
+    From.At = J.Pipe; From.Normal = FVector::UpVector; From.Motion = Way * (.3 * Knock); From.Closing = 700.f;
     GroundRound(J.Pipe, From.Ground);
     Throw(Pools[Steel], From, 14, .4f, 1.4f, 260.f, 330.f, FVector(1.1, .8, .8));
-    Sparks(Hit.ImpactPoint, (Way + FVector(0., 0., .5)).GetSafeNormal(), .5f * Closing, 260.f, 40, J.Floor);
-    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX hydrant at=%s kmh=%.0f instanced=%d down=%d"), *J.Pipe.ToCompactString(), Closing * .036f, Many ? 1 : 0, Jets.Num());
+    Sparks(Hit.ImpactPoint, (Way + FVector(0., 0., .5)).GetSafeNormal(), .5f * Knock, 260.f, 40, J.Floor);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX hydrant at=%s kmh=%.0f instanced=%d down=%d"), *J.Pipe.ToCompactString(), Pace * .036f, Many ? 1 : 0, Jets.Num());
     return true;
 }
 

@@ -36,6 +36,8 @@ TAutoConsoleVariable<int32> CVarPose(TEXT("palm.Life.Pose"), 1, TEXT("0 = no pos
 TAutoConsoleVariable<int32> CVarSeats(TEXT("palm.Life.Seats"), 1, TEXT("0 = nobody sits down, and there are no guests on top of the people of the street."));
 TAutoConsoleVariable<int32> CVarOffStage(TEXT("palm.Life.Seats.Follow"), 1, TEXT("1 = guests whom nobody sees, 45 m and more away, move to the free tables where one looks, and with a new picture into it. 0 = only from 130 m on, as before."));
 TAutoConsoleVariable<int32> CVarExtra(TEXT("palm.Life.Extra"), 4, TEXT("How many guests of the cafes are made on top of the people of the street. 0 = none."));
+TAutoConsoleVariable<int32> CVarStrolls(TEXT("palm.Life.Strolls"), 1, TEXT("1 = who gets up from a table walks along the pavement, up to 44 m, instead of four steps to and fro. 0 = as before."));
+TAutoConsoleVariable<int32> CVarSteps(TEXT("palm.Life.Steps"), 1, TEXT("1 = who sits down steps before the chair first, and does not go through others; the same when he gets up. 0 = he glides onto it from beside it, as before."));
 TAutoConsoleVariable<int32> CVarHeights(TEXT("palm.Life.Heights"), 1, TEXT("1 = people are of different heights and walk at different paces. 0 = all alike, at once; who lies on the ground, once he is up."));
 
 constexpr double HalfBody = 92.;        // from the floor to the middle of a pedestrian
@@ -287,11 +289,19 @@ bool UPalmLife::FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out) c
     if (const UStaticMeshComponent* const Part = Seat.Of.Get()) Query.AddIgnoredComponent(Part);
     const FCollisionObjectQueryParams Things(ECC_WorldStatic);
     const FCollisionQueryParams Solid(SCENE_QUERY_STAT(PalmLifeSpot), false, &For);
+    const bool bRound = CVarSteps.GetValueOnGameThread() != 0 && For.FleeLeft <= 0.f;
     for (const double Away : {78., 112.})
         for (const double Aside : {90., -90., 135., -135., 180., 50., -50., 0.})
         {
             const FVector To = Seat.At + Way(Seat.Yaw + Aside) * Away;
             if (PalmBeachTraffic::OnCarriageway(To.X, To.Y)) continue;
+            // Not through somebody who sits there; in a fright nobody asks.
+            if (bRound && Guests.ContainsByPredicate([this, &For, &Seat, &To](const FGuest& Each)
+                {
+                    if (Each.Ped.Get() == &For || !Seats.IsValidIndex(Each.Seat) || (Each.Stage != EStage::Sits && Each.Stage != EStage::Sinks)) return false;
+                    const FVector& His = Seats[Each.Seat].At;
+                    return FMath::PointDistToSegment(FVector(His.X, His.Y, 0.), FVector(Seat.At.X, Seat.At.Y, 0.), FVector(To.X, To.Y, 0.)) < 48.;
+                })) continue;
             // Nobody is there yet, but somebody from the next table is just getting up, or coming, to there.
             if (Guests.ContainsByPredicate([&For, &To](const FGuest& Each) { return (Each.Stage == EStage::Rises || Each.Stage == EStage::Comes) && Each.Ped.Get() != &For && FVector::DistSquared2D(Each.To, To) < FMath::Square(70.); })) continue;
             FHitResult Hit;
@@ -473,6 +483,19 @@ void UPalmLife::Alone(double Now)
             continue;
         }
         if (Ped->bFollowing || Ped->ReplyState != APalmPed::EReplyState::None) { Man.Pose = Else; continue; }
+        // He belongs to a terrace and has no chair: a walk, and not four steps to and fro.
+        if (Role == EPalmRole::Waiter && !Man.bWalked && CVarStrolls.GetValueOnGameThread() != 0)
+        {
+            Man.bWalked = true;
+            Settle(*Ped);
+            Ped->NextStop();
+            Ped->Phase = FMath::Min(Ped->Phase, .5f);
+        }
+        else if (Ped->HalfWay > 0.f && CVarStrolls.GetValueOnGameThread() == 0)
+        {
+            Ped->HalfWay = 0.f;
+            Man.bWalked = false;
+        }
 
         const bool bStopped = Ped->Phase > 0.f && bStill, bNew = Man.Leg != Ped->Leg;
         if (!bStopped) { Man.Pose = Else; if (Ped->Phase <= 0.f) Man.Leg = Ped->Leg; continue; }
@@ -526,8 +549,10 @@ void UPalmLife::Free(APalmPed& Ped, bool bMoves)
     Move->SetMovementMode(MOVE_Walking);
     const FVector P = Ped.GetActorLocation();
     Ped.LastPosition = P;
-    const FMan* const Man = ManOf(&Ped);
-    if ((Man && Man->bGuest) || FVector::DistSquared2D(Ped.Home, P) > FMath::Square(1500.)) Settle(Ped);
+    FMan* const Man = ManOf(&Ped);
+    const bool bGoesFor = CVarStrolls.GetValueOnGameThread() != 0 && Ped.GetRole() == EPalmRole::Waiter && !(Man && Man->bServes);
+    if ((Man && Man->bGuest) || bGoesFor || FVector::DistSquared2D(Ped.Home, P) > FMath::Square(1500.)) Settle(Ped);
+    if (Man && bGoesFor) Man->bWalked = true;
     if (Ped.FleeLeft > 0.f) { Ped.Phase = 0.f; Ped.ThinkTimer = .37f; }
     else if (Ped.bAsked || Ped.bFollowing) Ped.Phase = 0.f;
     else Ped.NextStop();
@@ -547,6 +572,59 @@ void UPalmLife::Settle(APalmPed& Ped) const
         return true;
     };
     Ped.Home = P;
+    Ped.HalfWay = 0.f;
+    const FMan* const Man = Men.FindByPredicate([&Ped](const FMan& Each) { return Each.Ped.Get() == &Ped; });
+    if (CVarStrolls.GetValueOnGameThread() != 0 && Role != EPalmRole::Beachgoer && !(Role == EPalmRole::Waiter && Man && Man->bServes))
+    {
+        // A good length of the pavement nearest to him that he can get to, each of them on a line of his own.
+        TArray<PalmBeachWalk::FStretch, TInlineAllocator<16>> Ways;
+        PalmBeachWalk::Stretches(P, 1500., Ways);
+        Ways.Sort([](const PalmBeachWalk::FStretch& A, const PalmBeachWalk::FStretch& B)
+        {
+            const auto Worth = [](const PalmBeachWalk::FStretch& Its) { return FMath::Min(FVector::Dist2D(Its.From, Its.To), 4400.) / 4400. - Its.Away / 900.; };
+            return Worth(A) > Worth(B);
+        });
+        const int32 Whose = Ped.GetRosterIndex();
+        for (int32 I = 0; I < FMath::Min(3, Ways.Num()); ++I)
+        {
+            const PalmBeachWalk::FStretch& Its = Ways[I];
+            const double Length = FVector::Dist2D(Its.From, Its.To), Reach = FMath::Min(Length * .5 - 40., 2200. - Whose % 5 * 140.);
+            if (Reach < 500. || FMath::Abs(Its.Near.Z + HalfBody - P.Z) > 160.) continue;
+            const FVector Line = (Its.To - Its.From).GetSafeNormal2D(), Right(-Line.Y, Line.X, 0.);
+            FHitResult Hit;
+            const FVector Joins(Its.Near.X, Its.Near.Y, P.Z);
+            if (!IsDry(P, Joins) || GetWorld()->SweepSingleByObjectType(Hit, P + FVector(0., 0., 8.), Joins + FVector(0., 0., 8.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(26.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmLifeWay), false, &Ped))) continue;
+            FVector Middle = Its.From + Line * FMath::Clamp(FVector::DotProduct(P - Its.From, Line), Reach, Length - Reach) + Right * ((Whose * 37 % 100 / 50. - 1.) * FMath::Clamp(Its.Half - 45., 0., 70.));
+            Middle.Z = P.Z;
+            if (!IsDry(Middle - Line * Reach, Middle + Line * Reach)) continue;
+            Ped.Home = Middle;
+            Ped.Along = Line;
+            Ped.HalfWay = float(Reach);
+            return;
+        }
+        // A terrace with a railing round it, or a yard: to and fro where there is most room.
+        const double Wide = 680. + Whose % 5 * 73.;
+        double Best = 0.;
+        const FVector First = Ped.Along;
+        for (const double Turned : {0., 90., 45., -45.})
+        {
+            const FVector Line = First.RotateAngleAxis(Turned, FVector::UpVector);
+            double Open[2] = {Wide, Wide};
+            for (int32 Side = 0; Side < 2; ++Side)
+            {
+                const FVector From = P + FVector(0., 0., 8.), Goes = Line * (Side ? -1. : 1.);
+                FHitResult Hit;
+                if (GetWorld()->SweepSingleByObjectType(Hit, From, From + Goes * Wide, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(28.f, 50.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmLifeWay), false, &Ped))) Open[Side] = FMath::Max(0., Hit.Distance - 10.);
+                while (Open[Side] > 0. && !IsDry(P, P + Goes * Open[Side])) Open[Side] = FMath::Max(0., Open[Side] - 100.);
+            }
+            if (Open[0] + Open[1] <= Best) continue;
+            Best = Open[0] + Open[1];
+            Ped.Home = P + Line * ((Open[0] - Open[1]) * .5);
+            Ped.Along = Line;
+            Ped.HalfWay = float(FMath::Max(45., Best * .5));
+        }
+        if (Best > 0.) return;
+    }
     int32 Id = 0;
     FVector Near, End;
     if (PalmBeachWalk::WayNear(P, {}, Id, Near, End))
@@ -788,6 +866,7 @@ bool UPalmLife::Invite(const FVector& At, const FVector& Ahead, bool bCovered, d
 // Those who sit, come or get up; every frame, for they are few.
 void UPalmLife::Keep(double Now)
 {
+    const bool bSteps = CVarSteps.GetValueOnGameThread() != 0;
     int32 MayRise = 2;
     for (int32 I = Guests.Num() - 1; I >= 0; --I)
     {
@@ -804,6 +883,7 @@ void UPalmLife::Keep(double Now)
         }
         const bool bUpset = Ped->FleeLeft > 0.f || Ped->bAsked || Ped->bFollowing || Ped->bChasing;
         FMan* const Man = ManOf(Ped);
+        const FVector Before = Way(Seat->Yaw) * (Seat->TableZ > 1.f ? 14. : 32.);       // so far before the middle of the seat he stands up or sits down; a table leaves little room
         switch (Guest.Stage)
         {
         case EStage::Comes:
@@ -817,7 +897,7 @@ void UPalmLife::Keep(double Now)
             }
             Ped->Phase = 0.f;
             Ped->Goal = Guest.To;
-            if (FVector::DistSquared2D(Ped->GetActorLocation(), Guest.To) > FMath::Square(80.)) break;
+            if (FVector::DistSquared2D(Ped->GetActorLocation(), Guest.To) > FMath::Square(bSteps ? 68. : 80.)) break;
             Hold(*Ped);
             Guest.Stage = EStage::Sinks;
             Guest.Since = Now;
@@ -825,6 +905,7 @@ void UPalmLife::Keep(double Now)
             Guest.To = Seat->At + FVector(0., 0., HalfBody);
             Guest.YawFrom = float(Ped->GetActorRotation().Yaw);
             Guest.YawTo = Guest.YawFrom + float(FMath::FindDeltaAngleDegrees(double(Guest.YawFrom), double(Seat->Yaw)));
+            Guest.Steps = bSteps ? float(FMath::Clamp(FVector::Dist2D(Guest.From, Guest.To + Before) / 105., .3, 1.2)) : 0.f;
             Sit(Guest, Now);
             UE_LOG(LogTemp, Display, TEXT("PALM_LIFE sits down %d pose=%s t=%.1f"), Ped->GetRosterIndex(), PalmPose::Name(Guest.Pose), Now);
             break;
@@ -838,12 +919,26 @@ void UPalmLife::Keep(double Now)
                 Guest.Since = Now;
                 Swap(Guest.From, Guest.To);
                 Guest.From = Ped->GetActorLocation();
+                Guest.Steps = 0.f;
                 Guest.YawFrom = Guest.YawTo = float(Ped->GetActorRotation().Yaw);
                 break;
             }
-            const double U = FMath::Clamp((Now - Guest.Since) / 1.05, 0., 1.);
-            Ped->SetActorLocationAndRotation(FMath::Lerp(Guest.From, Guest.To, Ease(U)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(FMath::Min(1., U * 1.35))), 0.), false, nullptr, ETeleportType::TeleportPhysics);
-            if (U >= 1.) { Guest.Stage = EStage::Sits; Ped->Goal = Ped->LastPosition = Ped->GetActorLocation(); }
+            if (Guest.Steps > 0.f)       // his feet carry him to the front of it, and there he sits down
+            {
+                const FVector Front = Guest.To + Before;
+                const double Took = Now - Guest.Since, V = FMath::Clamp(Took / Guest.Steps, 0., 1.), U = FMath::Clamp((Took - Guest.Steps) / .8, 0., 1.);
+                Ped->GetCharacterMovement()->Velocity = V < 1. ? (Front - Guest.From) / Guest.Steps : FVector::ZeroVector;
+                Ped->SetActorLocationAndRotation(V < 1. ? FMath::Lerp(Guest.From, Front, V) : FMath::Lerp(Front, Guest.To, Ease(U)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(V)), 0.), false, nullptr, ETeleportType::TeleportPhysics);
+                if (U < 1.) break;
+            }
+            else
+            {
+                const double U = FMath::Clamp((Now - Guest.Since) / 1.05, 0., 1.);
+                Ped->SetActorLocationAndRotation(FMath::Lerp(Guest.From, Guest.To, Ease(U)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(FMath::Min(1., U * 1.35))), 0.), false, nullptr, ETeleportType::TeleportPhysics);
+                if (U < 1.) break;
+            }
+            Guest.Stage = EStage::Sits;
+            Ped->Goal = Ped->LastPosition = Ped->GetActorLocation();
             break;
         }
 
@@ -883,15 +978,35 @@ void UPalmLife::Keep(double Now)
             Guest.YawFrom = float(Ped->GetActorRotation().Yaw);
             const FVector Out = bUpset ? Ped->Goal - Guest.From : Spot - Guest.From;
             Guest.YawTo = Guest.YawFrom + (Out.IsNearlyZero(5.) ? 0.f : float(FMath::FindDeltaAngleDegrees(double(Guest.YawFrom), Out.Rotation().Yaw))) * (bUpset ? .7f : .4f);
+            Guest.Steps = bSteps && !bUpset ? float(FMath::Clamp(FVector::Dist2D(Guest.From + Before, Guest.To) / 105., .3, 1.2)) : 0.f;
             UE_LOG(LogTemp, Display, TEXT("PALM_LIFE gets up %d why=%s t=%.1f"), Ped->GetRosterIndex(), Ped->FleeLeft > 0.f ? TEXT("fright") : bGone ? TEXT("the chair is gone") : bUpset ? TEXT("called") : bWet ? TEXT("rain") : TEXT("time"), Now);
             break;
         }
 
         case EStage::Rises:
         {
-            const double U = FMath::Clamp((Now - Guest.Since) / (bUpset ? Ped->bScared ? .6 : .42 : .9), 0., 1.);
-            Ped->SetActorLocationAndRotation(FMath::Lerp(Guest.From, Guest.To, Ease(U)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(U)), 0.), false, nullptr, ETeleportType::TeleportPhysics);
-            if (U < 1.) break;
+            if (Guest.Steps > 0.f && !bUpset)        // up, and then aside
+            {
+                const FVector Front = Guest.From + Before;
+                const double Took = Now - Guest.Since, U = FMath::Clamp(Took / .7, 0., 1.), V = FMath::Clamp((Took - .6) / Guest.Steps, 0., 1.);
+                Ped->GetCharacterMovement()->Velocity = V > 0. ? (Guest.To - Front) / Guest.Steps : FVector::ZeroVector;
+                Ped->SetActorLocationAndRotation(V > 0. ? FMath::Lerp(Front, Guest.To, V) : FMath::Lerp(Guest.From, Front, Ease(U / .857)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(V)), 0.), false, nullptr, ETeleportType::TeleportPhysics);
+                if (V < 1.) break;
+            }
+            else
+            {
+                if (Guest.Steps > 0.f)       // frightened on the way up
+                {
+                    Guest.Steps = 0.f;
+                    Guest.Since = Now;
+                    Guest.From = Ped->GetActorLocation();
+                    Guest.YawFrom = float(Ped->GetActorRotation().Yaw);
+                }
+                const double Long = bUpset ? Ped->bScared ? .6 : .42 : .9, U = FMath::Clamp((Now - Guest.Since) / Long, 0., 1.);
+                if (bSteps) Ped->GetCharacterMovement()->Velocity = U > .25 ? (Guest.To - Guest.From) / Long : FVector::ZeroVector;
+                Ped->SetActorLocationAndRotation(FMath::Lerp(Guest.From, Guest.To, Ease(U)), FRotator(0., FMath::Lerp(double(Guest.YawFrom), double(Guest.YawTo), Ease(U)), 0.), false, nullptr, ETeleportType::TeleportPhysics);
+                if (U < 1.) break;
+            }
             if (Man) Man->NotBefore = Now + (bUpset ? 30. : 45.);
             if (Man && bUpset && Ped->bScared) Man->Left = Guest.Seat;        // when it is quiet he comes back
             Free(*Ped, true);
@@ -954,11 +1069,11 @@ void UPalmLife::Show(double Now, bool bPoses)
             }
             if (Prop != EPalmProp::None && bNear) Held.Give(Shop, *Ped, Prop, int32((Man.Hash >> 9) & 1023));
             const bool bUses = Prop != EPalmProp::None && Prop == Held.Has() && Now > Man.ShownAt + (bKeeps && FPalmHeld::CanPutBy(Prop) ? .06 : .3) && !(bGesture && WantsBothHands(Prop));
-            const bool bBy = bKeeps && !bUses && bRight && Held.IsShown() && !Held.IsDropped() && FPalmHeld::CanPutBy(Held.Has());
+            const bool bBy = bKeeps && !bUses && bRight && Held.IsShown() && !Held.IsDropped() && (FPalmHeld::CanPutBy(Held.Has()) || (Held.Has() == EPalmProp::Umbrella && !Held.IsRolled()));
             Held.Follow(*Ped, (bUses || bBy) && bNear && !Ped->IsHidden(), bBy);
         };
         const FGuest* const Guest = Ped->bTaken ? GuestOf(Ped) : nullptr;
-        EPalmPose Pose = Guest ? (Guest->Stage == EStage::Sinks || Guest->Stage == EStage::Sits ? Guest->Pose : EPalmPose::None) : Man.Pose;
+        EPalmPose Pose = Guest ? (Guest->OnChair(Now) ? Guest->Pose : EPalmPose::None) : Man.Pose;
         if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
         EPalmPose Frightened = EPalmPose::None;
         float Rush = Fear && PalmPose::Frights(Pose) ? 1.8f : 1.f;

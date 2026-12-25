@@ -91,6 +91,7 @@ struct UPalmStaggerWorld::FOne
     FTransform Stage;                       // the floor of the fall, in the world: at his feet, along the way he falls
     TArray<FTransform> Was;                 // how he stood or lay before, in the world
     float T = 0.f, Joins = .16f, Fades = 0.f, Deep = 0.f;
+    float Sole = -1.f;                      // so far over the ground his mesh begins, as he stood
     FVector Drift = FVector::ZeroVector;    // still to go along with the blow, cm
     double DownAt = 0.;
 };
@@ -387,6 +388,7 @@ bool UPalmStaggerWorld::Down(ACharacter& Who, FOne& One, const FVector& Way, flo
     One.Was = Mesh->GetComponentSpaceTransforms();
     for (FTransform& Bone : One.Was) Bone = Bone * Component;
     One.bDown = true; One.bThud = One.bUp = false;
+    One.Sole = -1.f;
     One.T = One.Fades = One.Deep = 0.f; One.Joins = .16f + .0022f * float(FMath::Abs(Beside));      // the further he has to turn
     One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
     One.DownAt = GetWorld()->GetTimeSeconds();
@@ -418,6 +420,7 @@ bool UPalmStaggerWorld::GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bF
     One->Stage = FTransform(Turned, FVector(Hips.X - Off.X, Hips.Y - Off.Y, Component.GetLocation().Z));
     One->Was = MoveTemp(Lay);
     One->bDown = true; One->bUp = false; One->bThud = true;
+    One->Sole = -1.f;
     One->T = One->Fades = One->Deep = 0.f; One->Joins = .5f;
     One->Drift = One->Carry = FVector::ZeroVector;
     One->DownAt = GetWorld()->GetTimeSeconds();
@@ -467,7 +470,9 @@ bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
         const FVector Under = Who.GetActorLocation();
         if (GetWorld()->LineTraceSingleByObjectType(Ground, Under, Under - FVector(0., 0., Half + 90.), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
         {
-            const double Wants = Ground.ImpactPoint.Z, Has = One.Stage.GetLocation().Z, Goes = FMath::Clamp(Wants - Has, -260. * Dt, 160. * Dt);
+            const double Has = One.Stage.GetLocation().Z;
+            if (One.Sole < 0.f) One.Sole = FMath::Clamp(float(Has - Ground.ImpactPoint.Z), 0.f, 5.f);
+            const double Wants = Ground.ImpactPoint.Z + One.Sole, Goes = FMath::Clamp(Wants - Has, -260. * Dt, 160. * Dt);
             if (FMath::Abs(Wants - Has) > .3)
             {
                 One.Stage.AddToTranslation(FVector(0., 0., Goes));
@@ -564,16 +569,18 @@ void UPalmStaggerWorld::Tick(float DeltaTime)
         Pawn->OnTakeRadialDamage.AddUniqueDynamic(this, &UPalmStaggerWorld::OnRadial);
     }
     const double Now = GetWorld()->GetTimeSeconds();
-    for (int32 I = All.Num() - 1; I >= 0; --I)
+    const TArray<TSharedPtr<FOne>> These = All;        // whoever falls in here may hurt somebody else
+    for (const TSharedPtr<FOne>& Its : These)
     {
-        FOne& One = *All[I];
+        if (!All.Contains(Its)) continue;
+        FOne& One = *Its;
         ACharacter* Who = One.Who.Get();
         USkeletalMeshComponent* Mesh = One.Mesh.Get();
         const AGulfCharacter* Hero = Cast<AGulfCharacter>(Who);
         if (!Who || !Mesh || !PalmStagger::IsOn() || Mesh->IsSimulatingPhysics() || Who->IsHidden() || Who->GetAttachParentActor() || (Hero && Hero->IsDead()))
         {
             Let(One);
-            All.RemoveAtSwap(I);
+            All.RemoveSingleSwap(Its);
             continue;
         }
         if (One.bPinned)
@@ -603,7 +610,7 @@ void UPalmStaggerWorld::Tick(float DeltaTime)
         if (One.Reel.IsCalm() && One.Reel.Shaky <= 0.f)
         {
             Let(One);
-            All.RemoveAtSwap(I);
+            All.RemoveSingleSwap(Its);
         }
     }
 }

@@ -600,7 +600,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         TurnL = Says.Turn * Talks;
         const FVector Shoulder = W.Place(ArmR), Elbow = W.Place(ForeR), Wrist = W.Place(HandR);
         const double Long = FVector::Distance(Shoulder, Elbow) + FVector::Distance(Elbow, Wrist);
-        Right = Shoulder + FVector(-11.5, 2. + .4 * (Wrist.Y - Shoulder.Y), -.955 * Long);       // clear of his leg
+        Right = Shoulder + FVector(-14.5, 2. + .4 * (Wrist.Y - Shoulder.Y), -.945 * Long);       // clear of his leg, and wide trousers still touched the radio at 11.5
         ElbowR = FVector(-.45, -1., 0.);
         break;
     }

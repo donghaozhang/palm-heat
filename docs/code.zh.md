@@ -259,10 +259,13 @@ flowchart TD
 | `PalmMapBeachWk` | 海滩城的站位和造人顺序，默认造 30 个。`Follow` 让路人跟着主角换街区，`MakeWay` 让路人躲主角的车（`palm.React` 开着时由 `PalmReact` 来躲，这个不跑），开关是 `palm.Walk.Follow`（`-PalmWalkFollow=`）和 `palm.Walk.MakeWay`；`palm.Walk.Stroll` 是一个住户来回走的那一段最长多少厘米，默认 9000 |
 | `PalmLife` | 街头生活：谁去坐哪把椅子、谁端托盘、谁停下来看报拍照，还有起身和请客人。`palm.Life 0` 关掉；`palm.Life.Report` 把现状写一行日志，`palm.Life.Film cafe` 之类的命令自动找人拍 |
 | `PalmLifeStreet` | 街头生活的后半：门口和路边的人群、卖艺、结伴、慢跑、让路，下雨和枪响时怎么办，远处的人从简。开关在文件开头 |
+| `PalmLifeGroups` | 结伴的人，两到四个一起走：各有各的位置和步子，边走边轮流说话、比划，前面的等后面的，路窄了排成一列，看橱窗时一起停，站住了就围成一圈。下雨时没伞的和有伞的合撑一把。`palm.Life.Groups 0`、`palm.Life.Share 0` 各关各的 |
+| `PalmLifeCross` | 过街和躲雨。在有灯的路口边上走到路沿，左右看，等车的灯红了、车停了再过；有车还是冲过来，就站住让它，或者跑出它的车道。没带伞的人跑到近处的篷子、门廊底下，站到雨停。开关是 `palm.Life.Cross`、`palm.Life.Roofs` |
 | `PalmFarCrowd` | 远处的人：六十米外散步的、四十米外咖啡座上坐着的，都是很简单的小人，合在一起画；走近了换成真的路人。`palm.FarCrowd 0`、`palm.FarCrowd.Seats 0` 各自拿掉 |
 | `PalmLifeDoors` | 能推开的双扇门：路人进屋待一会儿再出来；主角和追他的警员走到门前，门也会开。`palm.Life.InOut 0` 没人进出，`palm.Life.Swing 0` 门不为主角和警员开 |
 | `PalmPose` | 没有现成动作的姿势（坐、喝、看报、拍照、弹吉他……）：按手、脚、骨盆该在哪里现算，盖在动画上面。每个姿势在表里占一行，`palm.Life.Pose.Tune` 可以现场挪手 |
 | `PalmProp` | 手上拿的东西，用引擎自带的方块圆柱拼，每件一张零件表 |
+| `PalmPrint` | 街上的人手里那张报纸和城市地图印了什么，正反两面都由程序画，字也是。只管画，拿在手上的是 `PalmProp` |
 | `PalmFare` | 开车载客赚钱：你开着小汽车、又没被通缉时，前面路边隔一阵有人招手（只挑和你同一条街、在你这一侧的，那人会先走到路边）。停到跟前，人就坐进副驾，说要去哪儿；到了停下来，下车给钱。早到多给，迟到少给，接连准时一单比一单多，每撞一下扣一点；惹来警察，乘客吓得一停车就要下去，一分不给；甩掉警察就接着走。不想要就 `palm.Fare 0`（`-PalmFare=0`）；想马上看，开着车敲 `palm.Fare.Now` |
 | `PalmGuest` | 坐在车里的别人：载客时副驾上的乘客（`PalmFare`）和车流里的司机（`PalmDrivers`）。照主角上车的座位来摆，副驾就左右对调，上下车的算法和主角是同一套，所以写在 `PalmVehicleBoarding.cpp` 里 |
 | `PalmCarCloseUp` | 凑近看的车。镜头 15 米内最近的六辆，加上你自己的车，换上近看的材质，19 米外换回来。`palm.CarLampBowl`：车灯有反光碗、灯泡和带棱的罩子，尾灯一格一格从里面亮，车头两角、侧面的小灯和跑车的雾灯也亮，9 米内外面不再贴光团；白天开着的车灯泡也微微亮着（`palm.CarLampBowl.Day`，0 是不亮）。`palm.CarGlazing`：玻璃看得进去又映着天，下雨有雨点和雨刮。`palm.CarDash`：方向盘跟着前轮转，指针会动。`palm.CarCabinLight`：最近三辆的车厢里各一盏不投影子的小灯。`palm.CarDoorLight`：天黑以后，开着车门时车顶的灯亮着，光从门槛洒到路上，关上门慢慢暗下去。写 0 就没有，当场生效。换的只是材质，模型没变；亮灯和撞坑在新旧两份材质之间来回抄，别的文件照旧往原来那份里写。别处要认原来的材质，问 `Under`。材质是 `M_PalmLamp`（五款车同一份，`Body` 说是哪一款，图从车自己的灯材质上取）、`M_PalmGlazing`、`M_PalmDash`，跑车的内饰另有一份 `M_PalmCabin`（后窗两边那块纯白的板压成灰的，跟着 `palm.CarGlazing` 走），没有它们就留着旧的，日志写 `no material` |
@@ -427,7 +430,7 @@ flowchart TD
 
 | 哪方面 | 写 0，就没有这一样 |
 | --- | --- |
-| 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的（弹唱的人回到原来的地方）<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来（只挪 125 米以外的）<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的 |
+| 街上的人 | `palm.Life` 坐着的、弹唱的、门口聊天的，全部<br>`palm.Life.Seats` 坐着的客人<br>`palm.Life.Doors` 门口和路边站着聊天的<br>`palm.Life.Busker` 在你附近弹唱的和围着听的（弹唱的人回到原来的地方）<br>`palm.Life.Lantern` 弹唱的人面前那盏提灯<br>`palm.Life.Night` 天黑后多出来的客人<br>`palm.Life.Walks` 结伴的、慢跑的，迎面让路<br>`palm.Life.InOut` 进出店门的<br>`palm.Life.Mind` 下雨躲开、撑伞，听见枪响先蹲下<br>`palm.Life.Stances` 站着聊天的插兜、抱胸、叉腰（多半垂着手）<br>`palm.Life.Heights` 高矮不一、快慢不一<br>`palm.Walk.Gather`、`palm.Life.Seats.Follow` 没人看见的路人、客人，挪到你看着的地方来（只挪 125 米以外的）<br>`palm.FarCrowd`、`palm.FarCrowd.Seats` 远处走路的、远处坐着的<br>`palm.Life.Groups` 两到四个人结伴，边走边说话（两个人并排走）<br>`palm.Life.Cross` 等灯过街（没人过街）<br>`palm.Life.Roofs` 没带伞的跑到篷子底下躲雨（只是走快些）<br>`palm.Life.Share` 两个人合撑一把伞<br>`palm.Life.Walls` 天晴时靠着墙听收音机的几个人<br>`palm.Life.Bags` 手里提着纸袋、沙滩包、收音机<br>`palm.Life.Print` 报纸和地图上印得有字（白板）<br>`palm.Life.Canopy` 八片布的伞（一个扁锥子）<br>`palm.Life.Hands` 抱胸、插兜、拍手时手放对地方<br>`palm.React.Passes` 你的车经过时，人会回头看、招手 |
 | 人的皮肤和衣服 | `palm.Skin` 新的皮肤、眼睛、头发、布料和墨镜，淋雨会湿，全部（素材原来的样子）<br>`palm.Skin.Fine` 皮肤有油光和透红，头发胡子边缘软，袖口领口里子暗（第一轮的样子）<br>`palm.Gaze` 近处的人会看、会眨眼、说话张嘴（直瞪前方）<br>`palm.Body` 呼吸、换重心、走路扭肩、起跳先屈膝（只剩动画）<br>`palm.Skin.Sharp` 镜头切过去，近处的人马上清楚（过几秒才清楚）<br>`palm.Cloth` 染过的衣服留着布纹（整件一块平色）<br>`palm.PoliceKit` 警察的大檐帽、警徽、腰带、头盔和背后的字（只剩衣服颜色）<br>`palm.FaceLight.Near` 近处人眼睛里的一点亮，电影镜头拍主角时的补光 |
 | 路人的反应 | `palm.React` 躲车、抱怨、围观、转头，全部（路人还是会躲你的车，用原来的简单躲法）<br>`palm.React.Stare` 转头看警车和飞车<br>`palm.Melee.Ragdoll` 倒下时全身瘫软，被炸伤没死的也掀翻在地（死了才倒，身子直直地歪下去） |
 | 车身 | `palm.CarCoat` 清漆、板缝、彩条、灰和雨水（原来的漆）<br>`palm.CarCoat.Sky` 白天车侧的天地交界（没有）<br>`palm.CarBody` 近处车的轮拱内衬、门把手、胶条、排气管口、车牌（白板）<br>`palm.CarShape` 共用车身的几款车各有各的轮廓：尾翼、宽轮眉、行李架、皮顶（长得一样）<br>`palm.CarPaint.Door` 旧车换来的那扇门是底漆、旧白或黑（什么颜色都有） |

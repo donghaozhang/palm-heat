@@ -167,7 +167,11 @@ bool UPalmLife::Walk(FParty& Party, double Now)
         }
     }
     const bool bWindow = !bGoes && Now < Party.SightUntil;
-    if (bGoes) Party.bStood = Party.bWord = false;
+    if (bGoes)
+    {
+        if (Party.bStood && !bBusy) for (FPair& Each : Pairs) if (Each.Leads.Get() == Leads) Each.Holds = Now + .1 + .7 * Each.Seed;       // they do not all set off with the same foot
+        Party.bStood = Party.bWord = false;
+    }
     else if (!Party.bStood && Leads->Phase > 0.f)
     {
         // They have stopped. For a word? Then in a ring, he on his side of it.
@@ -282,11 +286,14 @@ bool UPalmLife::Walk(FParty& Party, double Now)
         if (Tells && !bGoes && !bWindow && Party.bWord && !Tells->Motion.IsGesturing()) Tells->Motion.Gesture(TEXT("Talk"));
     }
     const bool bPoints = bWindow && Now >= Party.PointsAt && Now < Party.PointsAt + 1.9;
-    for (APalmPed* const Each : Who)
+    static constexpr EPalmPose Rests[] = {EPalmPose::Pockets, EPalmPose::Crossed, EPalmPose::None, EPalmPose::OneHip, EPalmPose::Pockets, EPalmPose::Hips, EPalmPose::Crossed};
+    for (int32 I = 0; I < Who.Num(); ++I)
     {
+        APalmPed* const Each = Who[I];
         FMan* const Man = ManOf(Each);
-        const bool bSays = Each == Tells && bGoes && bTalks && !Man->bJogs;
-        Man->Adds = bPoints && Each == Who.Last() ? EPalmPose::Point : bSays ? EPalmPose::Chat : EPalmPose::None;
+        const FPair* const His = Pairs.FindByPredicate([&](const FPair& Pair) { return I == 0 ? Pair.Leads.Get() == Leads : Pair.With.Get() == Each; });
+        const bool bSays = Each == Tells && bGoes && bTalks && !Man->bJogs, bRests = (bWindow || Party.bWord) && Each != Tells && His && (I == 0 || His->bStood) && Now > His->Stops + .6 + 2. * Man->Seed;       // who listens has his hands somewhere, each his own way
+        Man->Adds = bPoints && I == Who.Num() - 1 ? EPalmPose::Point : bSays ? EPalmPose::Chat : bRests ? Rests[(Man->Hash / 7 + I) % UE_ARRAY_COUNT(Rests)] : EPalmPose::None;
     }
     // Eyes go to who talks, and he looks from one to the other; in between everybody sees where he goes.
     const auto Turns = [&](APalmPed& Ped, double& Next)

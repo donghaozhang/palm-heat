@@ -34,7 +34,7 @@ public:
 private:
     UStaticMesh* Make(TFunctionRef<void(TFunctionRef<void(const FVector&, const FVector&, const FVector&)>)> Fill);
     UStaticMeshComponent* Place(UStaticMesh* Mesh, const FLinearColor& Tint);
-    void Shape(bool bThin);
+    void Shape(int32 Kind);
     void Vanish();
     FVector Stand(int32 Layer, const FVector& Camera, bool bFollow);
     void LookUp(UWorld& World, const FVector& Camera, const AActor* His, bool bAll);
@@ -53,7 +53,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Rings;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GlowMaterial;
 
-    TArray<UStaticMesh*> Shapes[2];             // near, far, splashes: the thick ones, the fine ones; Meshes keeps them alive
+    TArray<UStaticMesh*> Shapes[3];             // near, far, splashes: the thick ones, the fine ones, those of a downpour; Meshes keeps them alive
     struct FPuddle { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Share = 0.f; bool bStreet = false; TWeakObjectPtr<UMaterialInstanceDynamic> Look; };
     TArray<FPuddle> Puddles;
     struct FRinged { TWeakObjectPtr<UMaterialInstanceDynamic> Look; TWeakObjectPtr<UTexture> Was; float NormalWas = 0.f; };
@@ -69,7 +69,7 @@ private:
     bool Covered[5] = {};
     int32 LookAt = 0, CellAt = 0, RingAt = 0;
     bool bPrepared = false, bRoof = false, bSplashGround = false, bShown = false, bSpare = false;
-    bool bFine = false;
+    int32 Grain = 0;                            // which of the shapes falls now
     bool bSoft = false;
     bool bStreets = false;                      // the streets have their own water: no puddles strewn on them, and smaller rings
     float FarShare = 1.f;

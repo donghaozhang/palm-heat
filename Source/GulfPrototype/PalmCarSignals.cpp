@@ -439,7 +439,7 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const bool bTraffic = V->IsInTraffic(), bOwn = V->Driver != nullptr;
         // Somebody's foot: on the pedal while it rolls, and on it still while it stands.
         const bool bBacks = V->Speed < -15.f || (bOwn && V->Throttle < -.08f && V->Speed < 15.f);
-        const bool bSlows = V->Speed > 15.f ? V->Throttle < (bOwn ? -.08f : -.25f) : V->Speed < -15.f ? V->Throttle > .12f : !bBacks && V->Throttle < .05f;
+        const bool bSlows = bTraffic && !bOwn ? FPalmTrafficPort::Brakes(*V) : V->Speed > 15.f ? V->Throttle < (bOwn ? -.08f : -.25f) : V->Speed < -15.f ? V->Throttle > .12f : !bBacks && V->Throttle < .05f;
         if ((bTraffic || bOwn || (V->bPatrolUnit && V->bResponding)) && (bSlows || (bOwn && V->bBrake))) Entry.BrakeUntil = Now + .2;
         Entry.bBrakes = bHasPower && Now < Entry.BrakeUntil;
         Entry.bBacks = bHasPower && bBacks && (bTraffic || bOwn);

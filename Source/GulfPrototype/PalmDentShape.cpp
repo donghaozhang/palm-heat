@@ -134,7 +134,7 @@ void PalmDentShape::FBend::Settle()
 {
     for (float& Each : Back) Each = 0.f;
     for (float& Each : Lift) Each = 0.f;
-    LidUp = LidSkew = 0.f;
+    LidUp = LidSkew = Skew = 0.f;
     const float Length = FMath::Max(40.f, Frame.Lip - Frame.Hinge);
     float Raw[Steps];
     for (int32 I = 0; I < Steps; ++I)
@@ -143,19 +143,16 @@ void PalmDentShape::FBend::Settle()
         const FVector3f Edge(Frame.Lip - 2.f, Y, Frame.Belt + 1.f);
         Raw[I] = FMath::Clamp(Edge.X - Crushed(Edge, Bonnet).X, 0.f, .5f * Length);
     }
-    for (int32 I = 0; I < Steps; ++I)
+    // A sheet of steel does not bulge. It breaks along one line from side to side and stays flat before and behind it: highest where the blow was, and the far end comes up too, so it leaves the wings on both sides.
+    float Most = 0.f, Mean = 0.f, Lead = 0.f, Leads = 0.f;
+    for (int32 I = 0; I < Steps; ++I) { Back[I] = Raw[I]; Most = FMath::Max(Most, Raw[I]); Mean += Raw[I] / float(Steps); }
+    for (int32 I = 0; I < Steps; ++I) if (Raw[I] > .8f * Most) { Lead += float(I); Leads += 1.f; }
+    if (Most > 3.f)
     {
-        // A sheet of steel is stiff across: what one corner takes lifts the bonnet next to it as well, less and less.
-        float Sum = 0.f, Weight = 0.f, Most = 0.f;
-        for (int32 K = 0; K < Steps; ++K)
-        {
-            const float W = FMath::Exp(-FMath::Square(float(K - I) / 6.5f));
-            Sum += W * Raw[K]; Weight += W;
-            Most = FMath::Max(Most, Raw[K] * FMath::Exp(-FMath::Square(float(K - I) / 9.f)));
-        }
-        Back[I] = Raw[I];
-        const float Took = FMath::Max(Sum / Weight, .75f * Most);
-        Lift[I] = FMath::Min(27.f, .46f * FMath::Sqrt(FMath::Max(0.f, Took - 3.f) * Length));
+        Lead /= Leads;
+        const float Even = FMath::Clamp(Mean / Most, 0.f, 1.f), Up = FMath::Min(27.f, .46f * FMath::Sqrt((Most - 3.f) * Length)), Slope = FMath::Lerp(.78f, .14f, Even);
+        Skew = (2.f * Lead / float(Steps - 1) - 1.f) * (1.f - Even);
+        for (int32 I = 0; I < Steps; ++I) Lift[I] = Up * (1.f - Slope * FMath::Abs(float(I) - Lead) / float(Steps - 1));
     }
     if (Frame.bLid)
         for (const FPalmDent& D : Dents)
@@ -227,11 +224,12 @@ FVector3f PalmDentShape::FBend::Of(const FVector3f& From, uint8 Part) const
         const float Took = Row(Back, From.Y), Up = Row(Lift, From.Y);
         if (Took > .05f || Up > .05f)
         {
-            const float Ridge = .47f + .05f * Noise(From.Y / 34.f, 8.8f, 0.f) + .0006f * From.Y;
-            const float H = S < Ridge ? S / Ridge : 1.f - .72f * (S - Ridge) / FMath::Max(.1f, 1.f - Ridge);
-            const float Edge = FMath::Max(0.f, H - .93f);              // the ridge itself is a little round
+            const float Ridge = (RidgeAt(From.Y) - Frame.Hinge) / Length;
+            const float H = S < Ridge ? S / Ridge : 1.f - .6f * (S - Ridge) / FMath::Max(.1f, 1.f - Ridge);
             P.X = FMath::Min(P.X, From.X - Took * FMath::Pow(S, 1.15f)) - .1f * Up * H;
-            P.Z = From.Z + Up * (H - Edge * Edge / .16f) + FMath::Min(1.6f, .05f * Took) * S * Fold(From.X / 21.f + .5f * Noise(From.Y / 26.f, From.X / 40.f, 2.f)) + .8f * FMath::Min(1.f, Took / 12.f) * Noise(From.X / 11.f, From.Y / 11.f, 6.f);
+            // Near its front edge, where it was struck, it is crumpled as well.
+            const float Near = Smooth(.72f, 1.f, S) * FMath::Min(1.f, Took / 12.f);
+            P.Z = From.Z + Up * H + Near * (FMath::Min(1.6f, .05f * Took) * Fold(From.X / 21.f + .5f * Noise(From.Y / 26.f, From.X / 40.f, 2.f)) + .8f * Noise(From.X / 11.f, From.Y / 11.f, 6.f));
         }
     }
     else if (Part == Lid && LidUp > 0.f)
@@ -282,7 +280,8 @@ float PalmDentShape::FBend::Most(const FVector3f& P, uint8 Slot) const
         Long = FMath::Min(Long, FMath::Clamp(3.1f + .05f * FMath::Max(0.f, W) + .02f * FMath::Max(0.f, U), 3.1f, 7.f) * Fine);
     }
     // The bonnet folds as a whole.
-    if (Slot == Paint && P.X > Frame.Hinge - 4.f && P.X < Frame.Lip + 4.f && P.Z > Frame.Belt - 1.f && P.Z < Frame.Belt + 34.f && FMath::Max(Row(Lift, P.Y), Row(Back, P.Y)) > 1.f) Long = FMath::Min(Long, 5.f);
+    if (Slot == Paint && P.X > Frame.Hinge - 4.f && P.X < Frame.Lip + 4.f && P.Z > Frame.Belt - 1.f && P.Z < Frame.Belt + 34.f && FMath::Max(Row(Lift, P.Y), Row(Back, P.Y)) > 1.f)
+        Long = FMath::Min(Long, FMath::Clamp(.45f * FMath::Abs(P.X - RidgeAt(P.Y)), 2.4f, P.X > Frame.Lip - 30.f ? 4.6f : 6.5f));           // small ones along the break, so that it is a line
     return Long;
 }
 
@@ -304,16 +303,20 @@ FVector3f PalmDentShape::FBend::Worn(const FVector3f& P, const FVector3f& N) con
             if ((P.Y - D.At.Y) * D.In.Y > 14.f) continue;
             const float Along = FMath::Abs(P.X - D.At.X) - D.Half, Wander = 2.5f * Noise(P.X / 38.f, 1.7f, Shift);
             const float Edge = FMath::Min(P.Z + Wander - D.Low, D.High - P.Z - Wander), Here = (1.f - Smooth(-26.f, 8.f, Along)) * Smooth(-2.5f, 3.f, Edge) * Faces * D.Rub;
-            Gone = FMath::Max(Gone, Here); Raw = FMath::Max(Raw, Here * (.62f + .5f * Noise(P.X / 33.f, P.Z / 7.f, Shift)));
+            const float High = Smooth(-.45f, .65f, .75f * Noise(P.X / 74.f, P.Z / 5.5f, Shift + 21.f) + .4f * Noise(P.X / 37.f, P.Z / 4.f, Shift + 33.f));
+            Gone = FMath::Max(Gone, Here * (.2f + .72f * High)); Raw = FMath::Max(Raw, Here * (.1f + .58f * Smooth(.7f, 1.f, High)));
             continue;
         }
         const FFace F = Meet(D, P);
         if (F.A <= 0.f) continue;
         const float Near = 1.f - Smooth(.5f * F.Q + 3.f, 1.1f * F.Q + 9.f, F.U);
         const float Touched = Smooth(.72f, 1.f, F.A) * Near * Faces;
-        const float Crease = (Smooth(.16f, .03f, FMath::Abs(F.A - .97f)) + .6f * Smooth(.1f, .02f, FMath::Abs(F.A - .5f - .2f * Noise(P.Z / 14.f, P.X / 14.f, Shift)))) * Near * FMath::Min(1.f, F.Q / 14.f);
-        const float Here = D.Rub * FMath::Clamp(.72f * Touched * (.85f + .5f * Noise(P.Y / 8.f, P.Z / 8.f, Shift)) + .34f * Crease, 0.f, 1.f);
-        Gone = FMath::Max(Gone, Here); Raw = FMath::Max(Raw, Here * (.5f + .45f * Noise(P.Y / 6.f, P.Z / 5.f, Shift + 5.f)));
+        // What stood out of the rest was rubbed, in long level streaks; the hollows keep their lacquer and some dirty scratches. Bare steel is on the edges of the folds only.
+        const float High = Smooth(-.38f, .72f, .75f * Noise(F.W / 58.f, P.Z / 6.5f, Shift + 21.f) + .35f * Noise(F.W / 34.f, P.Z / 4.f, Shift + 33.f) - .3f * Noise(F.W / 21.f, P.Z / 25.f, Shift + 9.f));
+        const float Firm = Near * FMath::Min(1.f, F.Q / 14.f), Crease = Smooth(.075f, .015f, FMath::Abs(F.A - .92f)) * Firm, Second = Smooth(.08f, .02f, FMath::Abs(F.A - .5f - .2f * Noise(P.Z / 14.f, P.X / 14.f, Shift))) * Firm;
+        const float Here = .78f * Touched * (.16f + .84f * High);
+        Gone = FMath::Max(Gone, D.Rub * FMath::Clamp(Here + .5f * Crease + .24f * Second, 0.f, 1.f));
+        Raw = FMath::Max(Raw, D.Rub * FMath::Clamp(Here * (.1f + .6f * Smooth(.72f, 1.f, High)) + .5f * Crease, 0.f, 1.f));
     }
     return FVector3f(FMath::Clamp(Gone, 0.f, 1.f), FMath::Clamp(Raw, 0.f, 1.f), FMath::Clamp(Dark, 0.f, 1.f));
 }

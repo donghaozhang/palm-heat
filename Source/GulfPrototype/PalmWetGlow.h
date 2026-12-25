@@ -51,7 +51,7 @@ private:
     void Dress(bool bNow, bool bAsk);
     bool WantsReal() const;
     void Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet);       // the sheet of the better kind
-    void TakeCars(UWorld& World, const FVector& Camera);
+    void TakeCars(UWorld& World, const FVector& Camera, const FVector& Ahead);
     void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead);
     void CheckOne(UWorld& World, const FVector& Camera, const AActor* His);
     void CheckCar(UWorld& World, const FVector& Camera, FStreak& S);
@@ -69,5 +69,6 @@ private:
     TSet<TWeakObjectPtr<ULocalLightComponent>> Useless;     // no street under them: lit rooms, the tops of towers
     int32 LampAt = 0, CheckAt = 0, CarAt = 0;
     float Time = 0.f, SlopeShown = -1.f;
+    double Zoom = 1., Within = -1.;     // how much nearer the lens brings things than one of 50 degrees; how far aside of its middle the picture ends, as a cosine
     bool bPrepared = false, bShown = false, bSaid = false, bSpare = false, bLong = false, bReal = false;
 };

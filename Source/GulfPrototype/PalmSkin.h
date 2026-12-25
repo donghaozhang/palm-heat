@@ -43,6 +43,7 @@ struct FPalmSkinBody
     int32 Lashes = INDEX_NONE;  // the place of the lashes and brows, which nobody sees otherwise
     int32 Teeth = INDEX_NONE;   // and of what is in the mouth
     float Beard = 0.f;          // how blue the jaw is
+    float Short = 1.f;          // how much the short hairs round a full beard darken the skin
     FLinearColor Brow = FLinearColor(.020f, .014f, .010f);
     double SharpUntil = 0.;     // so long its pictures were asked for in full
 };

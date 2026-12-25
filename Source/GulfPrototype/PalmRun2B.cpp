@@ -944,7 +944,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
 
     const double Keep = G.Hold * G.HoldRock * (1. - WBody);
     const float WLegs = FMath::Max(WStand, FMath::SmoothStep(0.f, 1.f, G.MeetStay)), WHand = FMath::SmoothStep(0.f, 1.f, G.MeetKeep);
-    const double LeansIn = 4.5 * WHand * (1. - WBody);
+    const double LeansIn = (8. + 5. * G.MeetKeepLow) * WHand * (1. - WBody);
 
     const double Tt = FMath::Max(T, 0.f), End = G.MeetEnd;
 
@@ -990,7 +990,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
         if ((Keep > 0. || LeansIn > 0.) && (I == KSpine1 || I == KNeck1))
         {
 
-            Fin[I].SetRotation((Run2Toward(B.L, B.U, I == KSpine1 ? KeepRoll : -.5 * KeepRoll) * Run2Toward(B.U, B.F, I == KSpine1 ? LeansIn - Keep : .5 * (Keep - LeansIn)) * Fin[I].GetRotation()).GetNormalized());
+            Fin[I].SetRotation((Run2Toward(B.L, B.U, I == KSpine1 ? KeepRoll : -.5 * KeepRoll) * Run2Toward(B.U, B.F, I == KSpine1 ? LeansIn - Keep : .5 * Keep + .3 * LeansIn) * Fin[I].GetRotation()).GetNormalized());
             FinLocal[I] = Fin[I].GetRelativeTransform(Fin[I - 1]);
         }
     }
@@ -1002,7 +1002,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
         FinLocal[Clav] = ShownLocal[Clav];
         Fin[Clav] = FinLocal[Clav] * Fin[KSpine5];
         const bool bFree = G.Armed == 0 || (G.Armed == 1 && Side == 0);
-        const float W = !bFree ? 0.f : Side == G.MeetKeepSide ? FMath::Max(WArms, WHand) : WArms * G.MeetOther;
+        const float W = !bFree ? 0.f : Side == G.MeetKeepSide ? FMath::Max(WArms, WHand) : FMath::Max(WArms * G.MeetOther, WHand * G.MeetKeepLow);
         FTransform U0 = ShownLocal[Upper] * Fin[Clav], L0 = ShownLocal[Lower] * U0, H0 = ShownLocal[Hand] * L0;
         if (W > 0.f)
         {

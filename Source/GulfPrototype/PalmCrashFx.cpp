@@ -213,7 +213,8 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
         { Chip,  FLinearColor(.60f, .20f, .012f), .2f, .1f, 26, .55f, .36f, .58f },
         { Frond, FLinearColor(.21f, .135f, .055f), .82f, 0.f, 52, 1.4f, .12f, .30f },
         { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f },
-        { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f } };
+        { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f },
+        { Chip,  FLinearColor(.50f, .66f, .64f), .21f, .30f, 420, .55f, .38f, .62f } };     // whole windows: two of them, and what lies there of the last ones
     for (int32 I = 0; I < PoolCount; ++I)
     {
         const FKind& K = Kinds[I];
@@ -362,7 +363,7 @@ void UPalmCrashFx::Pane(TConstArrayView<FVector> Spots, const FVector& Out, cons
     for (const FVector& Spot : Spots)
     {
         From.At = Spot;
-        Throw(Pools[Glass], From, FMath::CeilToInt32(12.f * Close), .32f, 1.f, 150.f, 90.f, FVector(.8, 1.2, 1.1));
+        Throw(Pools[Crumb], From, FMath::CeilToInt32(14.f * Close), .32f, 1.f, 150.f, 90.f, FVector(.8, 1.2, 1.1));
     }
 }
 

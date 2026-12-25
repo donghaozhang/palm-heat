@@ -574,7 +574,7 @@ struct FMeasure
 FMeasure GMeasure;
 
 // The nearest lane that is not through; none: INDEX_NONE.
-void NearestLane(const UWorld* World, double Now)
+void LaneNearHim(const UWorld* World, double Now)
 {
     const APlayerController* const PC = World->GetFirstPlayerController();
     const FVector Here = PC && PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector, At(Here.X, Here.Y, 0.);       // he may sit in a car
@@ -670,7 +670,7 @@ void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
     {
         if (GMeasure.Lane == INDEX_NONE)
         {
-            NearestLane(World, Now);
+            LaneNearHim(World, Now);
             if (GMeasure.Lane == INDEX_NONE && GMeasure.Did.Find(false) != INDEX_NONE) { GMeasure.Next = Now + .5; return; }       // the others are not there yet
             if (GMeasure.Lane == INDEX_NONE) GMeasure.Lane = Lanes;
         }
@@ -698,7 +698,7 @@ void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
             const FVector Side = A + Right * kMoreOut[0];
             if (bAgain && (!Hero || FVector::DistSquared2D(Hero->GetActorLocation(), (A + B) * .5) > FMath::Square(Whole * .5 + 15000.))) { NextLane(); continue; }
             if (Whole < 3000. || HasWays(Side + Way * Whole * .25) || HasWays(Side + Way * Whole * .5) || HasWays(Side + Way * Whole * .75)) { NextLane(); continue; }
-            if (bNearest && !IsThere(World, A, B, Floor))
+            if (bNearest && !RoadIsThere(World, A, B, Floor))
                 if (FMeasure::FLater& Later = GMeasure.Later.FindOrAdd(GMeasure.Lane); ++Later.Tries < 6)
                 {
                     Later.At = Now + 1.;

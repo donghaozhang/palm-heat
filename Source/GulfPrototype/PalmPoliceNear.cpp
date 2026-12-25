@@ -2306,10 +2306,12 @@ bool FPalmPoliceNear::ComesUpon(const ACharacter& Man, const FVector& Goal, FVec
     for (const auto& [Car, Bar] : GPalmPoliceNearBars)
     {
         const APalmVehicle* const V = Car.Get();
-        if (!V || !Bar.bLit || V->Speed < 60.f || V->IsHidden()) continue;
+        if (!V || !Bar.bLit || V->IsHidden()) continue;
+        const bool bRolls = V->Speed >= 60.f;
+        if (!bRolls && Wished(*V) < 200.f) continue;            // it stands there because it means to
         const FVector From = V->GetActorLocation(), To = Here - From, Fwd = V->GetActorForwardVector().GetSafeNormal2D(), Right(-Fwd.Y, Fwd.X, 0.), Mine = V->Hull->GetUnscaledBoxExtent();
         const double Ahead = (To | Fwd) - Mine.X, Side = To | Right, Clear = Mine.Y + 130.;
-        if (FMath::Abs(To.Z) > 250. || Ahead < -2. * Mine.X || Ahead > 2600. || FMath::Abs(Side) > Clear + 120.) continue;
+        if (FMath::Abs(To.Z) > 250. || Ahead < (bRolls ? -2. * Mine.X : -60.) || Ahead > (bRolls ? 2600. : 700.) || FMath::Abs(Side) > (bRolls ? Clear + 120. : Mine.Y + 85.)) continue;
         const double GoalSide = (Goal - From) | Right, Hand = (FMath::Abs(Side) > 40. ? Side : GoalSide) < 0. ? -1. : 1.;
         if (Side * Hand > Clear - 10. && GoalSide * Hand > Clear) continue;       // he keeps clear of it anyway
         Aside = Here + Fwd * 300. + Right * (Hand * Clear - Side);

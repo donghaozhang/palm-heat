@@ -126,7 +126,7 @@ float Rubber(int32 X, int32 Y, bool bComes)
     const float Press = Tyre * FMath::Lerp(.66f, 1.f, FMath::SmoothStep(.2f, .6f, Off)) * (.7f + .5f * Blot(U * 26.f + 40.f, V * 10.f, 10)) * (1.f - .5f * Groove) *
         (bComes ? FMath::SmoothStep(.02f, .13f, V) : 1.f);
     const float Stones = .55f * Grain(X + 200, Y) + .45f * Blot(X * .5f + 300.f, Y * .5f, Along / 2);
-    return FMath::Clamp(Press * 1.35f - Stones * .8f, 0.f, 1.f);
+    return FMath::Clamp(Press * 1.75f - Stones * .64f, 0.f, 1.f);         // seen from a low camera the stones close up, and a paler mark would be lost between the shadows
 }
 
 /** Where a tyre has pressed the water aside, 0 to 1: some stays in the grooves of its tread, and at the sides it runs back in uneven tongues. */

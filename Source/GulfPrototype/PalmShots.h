@@ -137,6 +137,8 @@ public:
     void Cuts() { bCutting = true; }
     /** The camera stays where it is and he goes on as somebody else: he has got into his car, or out of it. */
     void Hands(const FSubject& Him);
+    /** He goes on as somebody else in the same place: the lens turns to that one without a jerk. */
+    void Eases() { Gliding = 1.; }
     /** So many more seconds from now: at least, or exactly. */
     void Holds(double Seconds) { More = FMath::Max(More, Clock + Seconds - Its.Seconds - Its.Rest); }
     void Ends(double Seconds) { More = Clock + Seconds - Its.Seconds - Its.Rest; }

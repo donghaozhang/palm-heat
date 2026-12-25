@@ -401,11 +401,11 @@ void UPalmImpactFeedback::Crash(const FVector& Where, float Hard, float Slide, f
             UPalmSound::Play(this, Name, Where, Loud, High * Pitch);
         };
         Layer(TEXT("impact_metal"), (.14f + .42f * Knock) * (1.f - .45f * Big), FMath::Lerp(.88f, .62f, Bang));
-        if (Hard > 260.f && PropFrame != GFrameCounter) Layer(TEXT("car_crash_light"), .28f + .5f * Bang, FMath::Lerp(1.05f, .84f, Bang));
-        if (Hard > 700.f) Layer(TEXT("car_crash_heavy"), .5f + .5f * Big, FMath::Lerp(1.06f, .92f, Big));
-        if (Hard > 880.f) Layer(TEXT("metal_crunch"), .24f + .4f * Big, .97f);
-        if (Against == EPalmGround::Wood) Layer(TEXT("impact_wood"), .3f + .5f * Bang, .66f);
-        else if (Against == EPalmGround::Concrete) Layer(TEXT("impact_concrete"), .2f + .4f * Bang, .7f);
+        if (Hard > 260.f && PropFrame != GFrameCounter) Layer(TEXT("car_crash_light"), (.28f + .42f * Bang) * (1.f - .45f * Big), FMath::Lerp(1.05f, .84f, Bang));
+        if (Hard > 700.f) Layer(TEXT("car_crash_heavy"), .45f + .45f * Big, FMath::Lerp(1.06f, .92f, Big));
+        if (Hard > 880.f) Layer(TEXT("metal_crunch"), .2f + .32f * Big, .97f);
+        if (Against == EPalmGround::Wood) Layer(TEXT("impact_wood"), .25f + .4f * Bang, .66f);
+        else if (Against == EPalmGround::Concrete) Layer(TEXT("impact_concrete"), .18f + .3f * Bang, .7f);
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH sound kmh=%.0f slide_kmh=%.0f against=%d layers=%d again=%d frame=%llu"), Hard * .036f, Slide * .036f, int32(Against), Layers, bAgain ? 1 : 0, (unsigned long long)GFrameCounter);
 }

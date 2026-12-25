@@ -49,7 +49,7 @@ const FName Albedo(TEXT("Albedo Color"));
 // Lime wash in the sun is no brighter than that, however white it looks; and how bright the walls of the map are before they are dyed.
 constexpr float Lime = .78f;
 const FLinearColor Bare0(.600f, .575f, .540f);
-constexpr int32 Ahead = 6, ActorsAStep = 2500, GrainSide = 512;
+constexpr int32 Ahead = 10, SharesInTheDark = 3, ActorsAStep = 2500, GrainSide = 512;
 constexpr double ByARoad = 7000.;       // an added house whose middle is further off stays as it is
 
 // 0 by day, 1 when it is night enough for lamps.
@@ -381,7 +381,8 @@ bool UPalmRoofs::Step()
         const IConsoleVariable* const Town = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.FarTown"));
         int32 There = Town && Town->GetInt() != 0 ? 0 : AddedCount;
         if (There < AddedCount) for (const UInstancedStaticMeshComponent* const Many : Added()) There += Many->GetInstanceCount();
-        if (((West && West->Raised() == 0) || There < AddedCount) && ++Waited < 160) return true;
+        ++Waited;
+        if ((West && West->Raised() == 0 && Waited < 160) || (There < AddedCount && Waited < 420)) return true;
         UMaterialInterface* const New = LoadObject<UMaterialInterface>(nullptr, NewPaint, nullptr, LOAD_NoWarn | LOAD_Quiet);
         UMaterialInterface* const Base = New ? New : LoadObject<UMaterialInterface>(nullptr, OldPaint);
         bFailed = !Base || Kinds.Num() == 0;
@@ -647,6 +648,7 @@ void UPalmRoofs::Tick(float DeltaSeconds)
     if (Stage == EStage::Stands) { Keep(); return; }
     if (!Black.Look(World) || !Black.bGround || bFailed) return;
     const double From = FPlatformTime::Seconds();
-    Black.Build([this]() { return Step(); });
+    // A second of meshes: behind the black picture, where a frame is long anyhow, we take more than one share, so that all stand before it lifts.
+    for (int32 Share = 0; Share < (Black.bNow ? SharesInTheDark : 1); ++Share) if (Black.Build([this]() { return Step(); })) break;
     Seconds += FPlatformTime::Seconds() - From;
 }

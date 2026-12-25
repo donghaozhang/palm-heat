@@ -78,6 +78,7 @@ private:
 
     UPROPERTY(Transient) TObjectPtr<UTexture> White;
     bool bWoven = true;         // as palm.Cloth was when everybody was dyed last
+    bool bSpread = true;            // palm.Life.Colours, as it was when they were dressed
     TArray<FWalker> Walkers;
     TArray<TWeakObjectPtr<APalmPed>> Fresh;
     TMap<FSoftObjectPath, TSharedPtr<FStreamableHandle>> Loads;

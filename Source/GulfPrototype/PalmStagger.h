@@ -74,6 +74,7 @@ private:
     // The crash he sat through, as his car felt it: the side it came from, and how often he still reels from it.
     struct { FVector Way = FVector::ZeroVector; TWeakObjectPtr<const AActor> Car; double At = -100., Next = 0.; int32 Left = 0; } Shock;
     uint32 Heard = 0;
+    double Rose = -100.;        // the player stood on his feet again then, after his last fall
 
     TSharedPtr<const FPalmLimbs> LimbsOf(const USkeletalMeshComponent& Mesh);
     FOne* Find(const ACharacter& Who) const;

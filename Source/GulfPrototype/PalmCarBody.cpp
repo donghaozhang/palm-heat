@@ -24,6 +24,7 @@
 
 #include "PalmCarBodyShapes.inl"
 #include "PalmCarBodyKits.inl"
+#include "PalmCarBodyPlates.inl"
 
 namespace PalmCarSkin
 {
@@ -78,6 +79,8 @@ struct UPalmCarBody::FReady
 {
     PalmCarShapes::FLevels Noise, Seams[Kinds];
     PalmCarShapes::FPart Parts[Kinds][3], Kits[PalmCarSkin::KitCount];
+    PalmCarShapes::FLevels Plates[PalmCarShapes::NumberCount];
+    PalmCarShapes::FPart Holders[Kinds][2];
     double Ms = 0.;
 };
 
@@ -87,7 +90,7 @@ int32 GCoat = 1, GBody = 1, GShape = 1;
 FAutoConsoleVariableRef CVarCoat(TEXT("palm.CarCoat"), GCoat,
     TEXT("1 = the paint of the cars has a clear lacquer, dark gaps between the panels, dust and beads of rain; 0 = the paint as it was before."), ECVF_Default);
 FAutoConsoleVariableRef CVarBody(TEXT("palm.CarBody"), GBody,
-    TEXT("1 = the cars next to the camera have housings in their wheel arches, handles that stand out, rubbing strips and tail pipes; 0 = none, as before."), ECVF_Default);
+    TEXT("1 = the cars next to the camera have housings in their wheel arches, handles that stand out, rubbing strips and tail pipes, and number plates with numbers; 0 = none, as before."), ECVF_Default);
 FAutoConsoleVariableRef CVarShape(TEXT("palm.CarShape"), GShape,
     TEXT("1 = models made of the same body have an outline of their own: a wing, louvres, wide arches, skirts, a scoop, a rack, a bar with lamps; 0 = they look alike, as before."), ECVF_Default);
 FAutoConsoleCommandWithWorld CmdTell(TEXT("palm.CarBody.Status"), TEXT("One line in the log: how many cars have the new paint and which have the small parts now."),
@@ -118,6 +121,8 @@ constexpr double DressAt = 1700., UndressAt = 2100.;        // cm, as they look 
 constexpr double ShadeAt = 700., ShadeUntil = 900.;         // nobody sees the shadow of a handle from further off
 constexpr int32 MostKits = 12, FewKits = 7;
 constexpr double KitAt = 7500., KitUntil = 9000., KitShadeAt = 1600., KitShadeUntil = 2000.;
+constexpr int32 MostPlates = 10, FewPlates = 6;
+constexpr double PlateAt = 4500., PlateUntil = 5400.;       // further off one cannot tell it from the blank one of the model
 constexpr double Cut = 350.;        // cm in a frame: no camera flies that fast, it is another one
 const TCHAR* const BodyKeys[] = { TEXT("pack:Sedan"), TEXT("pack:Muscle"), TEXT("pack:Hatchback"), TEXT("pack:Pickup"), TEXT("pack:SUV") };
 const TCHAR* const Models[] = { TEXT("Palmetto"), TEXT("Cabana"), TEXT("Pico"), TEXT("Drover"), TEXT("GladesXL") };      // one that has the body
@@ -134,6 +139,36 @@ bool IsPaint(const UMaterialInterface* Worn)
 {
     const UMaterial* const Master = Worn ? Worn->GetMaterial() : nullptr;
     return Master && Master->GetFName() == TEXT("M_Pack_Carpaint");
+}
+
+/** The first paint on a piece of a car, the old one or ours. */
+UMaterialInterface* PaintOn(const UStaticMeshComponent& Piece, const UMaterialInterface* Ours)
+{
+    for (int32 Slot = 0; Slot < Piece.GetNumMaterials(); ++Slot)
+        if (UMaterialInterface* const Worn = Piece.GetMaterial(Slot); IsPaint(Worn) || (Worn && Ours && Worn->GetMaterial() == Ours)) return Worn;
+    return nullptr;
+}
+
+/** Something of ours on a piece of a car, only to be looked at. */
+UStaticMeshComponent* Fix(UStaticMeshComponent& Piece, UStaticMesh* Mesh, UMaterialInterface* First, UMaterialInterface* Second, bool bMoves, bool bShadow)
+{
+    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Piece.GetOwner(), NAME_None, RF_Transient);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetupAttachment(&Piece);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetStaticMesh(Mesh);
+    Part->SetMaterial(0, First);
+    Part->SetMaterial(1, Second);
+    Part->SetLightingChannels(Piece.LightingChannels.bChannel0, Piece.LightingChannels.bChannel1, Piece.LightingChannels.bChannel2);
+    Part->SetEvaluateWorldPositionOffset(bMoves);
+    Part->SetVisibleInRayTracing(false);
+    Part->SetCastShadow(bShadow);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    Part->RegisterComponent();
+    return Part;
 }
 
 /** Black from a blast: duller than any paint of ours. Rubber and chrome have gone, too, then. */
@@ -154,11 +189,11 @@ bool PutOn(UStaticMeshComponent& Piece)
     return true;
 }
 
-UTexture2D* Hang(PalmCarShapes::FLevels& Levels, int32 Wide, int32 High, TextureAddress Edge)
+UTexture2D* Hang(PalmCarShapes::FLevels& Levels, int32 Wide, int32 High, TextureAddress Edge, bool bColour = false)
 {
     UTexture2D* const Map = Levels.Num() ? UTexture2D::CreateTransient(Wide, High, PF_B8G8R8A8) : nullptr;
     if (!Map || !Map->GetPlatformData() || Map->GetPlatformData()->Mips.Num() < 1) return nullptr;
-    Map->SRGB = false;
+    Map->SRGB = bColour;
     Map->NeverStream = true;
     Map->LODGroup = TEXTUREGROUP_World;
     Map->AddressX = Map->AddressY = Edge;
@@ -241,6 +276,8 @@ void UPalmCarBody::Begin()
     Maps.SetNum(Kinds);
     Shapes.SetNum(Kinds * 3);
     KitShapes.SetNum(KitCount);
+    PlateShapes.SetNum(Kinds * 2);
+    Pictures.SetNum(PalmCarShapes::NumberCount);
     Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmCarPaint.M_PalmCarPaint"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     Trim = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmCarTrim.M_PalmCarTrim"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY start coat=%d parts=%d shape=%d paint=%s trim=%s"), GCoat, GBody, GShape, Paint ? TEXT("new") : TEXT("old"), Trim ? TEXT("new") : TEXT("none"));
@@ -260,6 +297,11 @@ void UPalmCarBody::Begin()
         }
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
     }, UE::Tasks::ETaskPriority::BackgroundNormal);
+    Stamping = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Ready]      // nobody waits for these
+    {
+        for (int32 I = 0; I < Kinds * 2; ++I) PalmCarShapes::FillPlate(I / 2, I % 2 != 0, Into->Holders[I / 2][I % 2]);
+        for (int32 I = 0; I < PalmCarShapes::NumberCount; ++I) PalmCarShapes::DrawPlate(PalmCarShapes::Numbers[I], Into->Plates[I]);
+    }, UE::Tasks::ETaskPriority::BackgroundLow);
 }
 
 UTexture2D* UPalmCarBody::Seams(int32 Kind)
@@ -285,6 +327,19 @@ UStaticMesh* UPalmCarBody::KitShape(int32 Kit)
     return Mesh;
 }
 
+UStaticMesh* UPalmCarBody::PlateShape(int32 Kind, bool bAhead)
+{
+    TObjectPtr<UStaticMesh>& Mesh = PlateShapes[Kind * 2 + bAhead];
+    if (!Mesh && Ready) Mesh = PalmCarSkin::Mould(this, Ready->Holders[Kind][bAhead], FVector::ZeroVector, Paint, Paint);
+    return Mesh;
+}
+
+UTexture2D* UPalmCarBody::Picture(int32 Number)
+{
+    if (!Pictures[Number] && Ready) Pictures[Number] = PalmCarSkin::Hang(Ready->Plates[Number], PalmCarShapes::PlateWide, PalmCarShapes::PlateHigh, TA_Clamp, true);
+    return Pictures[Number];
+}
+
 // Everything on wheels that is made of a body and two doors. How it has been kept goes by its kind and its number: the same in every session.
 void UPalmCarBody::Meet(APalmVehicle& Car)
 {
@@ -299,17 +354,19 @@ void UPalmCarBody::Meet(APalmVehicle& Car)
     const float Luck = float(FMath::Frac(.41 + Cars.Num() * .7548776662));
     const FName Model(Skin.Row->Id);
     One.bOwn = Model == TEXT("Ronin");
+    One.Number = One.bOwn ? 0 : Model.ToString().StartsWith(TEXT("Police")) ? 1 + Cars.Num() % 2 : Model == TEXT("PalmCab") ? 3 + Cars.Num() % 2
+        : PalmCarShapes::NumbersOfOthers + Cars.Num() * 3 % (PalmCarShapes::NumberCount - PalmCarShapes::NumbersOfOthers);
     if (!Skin.bLoaded)
         for (int32 K = 0; K < PalmCarSkin::KitCount; ++K)
             if (Model == PalmCarSkin::Kits[K].Model && FMath::Frac(.17 + Cars.Num() * .5698402910) < PalmCarSkin::Kits[K].Share) One.Kit = K;
-    // The mirrored street is a blur from a roughness of .12 on, and sharp below .05: even an old car still shows a horizon.
-    if (Skin.Age == FPalmCarPaint::EAge::New) { One.Dust = .06f + .10f * Luck; One.Gloss = .032f; }
-    else if (Skin.Age == FPalmCarPaint::EAge::Old) { One.Dust = .48f + .32f * Luck; One.Sun = .35f + .40f * One.Seed; One.Gloss = .075f + .03f * Luck; }
-    else if (One.bOwn) { One.Dust = .10f; One.Gloss = .032f; }
-    else if (Model == TEXT("PoliceCruiser") || Model == TEXT("PoliceSUV")) { One.Dust = .16f; One.Gloss = .045f; }
-    else if (Model == TEXT("PalmCab")) { One.Dust = .42f; One.Gloss = .065f; }
-    else if (Kind == PalmCarShapes::Pickup) { One.Dust = .62f; One.Sun = .2f; One.Gloss = .06f; }
-    else { One.Dust = (Kind == PalmCarShapes::Muscle ? .16f : .30f) + .14f * Luck; One.Gloss = .042f + .016f * Luck; }
+    // The mirrored street is a blur from a roughness of .12 on, so that even an old car still shows a horizon; below .05 nothing smooths it any more, and the edge of a sign falls into steps.
+    if (Skin.Age == FPalmCarPaint::EAge::New) { One.Dust = .06f + .10f * Luck; One.Gloss = .05f; }
+    else if (Skin.Age == FPalmCarPaint::EAge::Old) { One.Dust = .48f + .32f * Luck; One.Sun = .35f + .40f * One.Seed; One.Gloss = .085f + .03f * Luck; }
+    else if (One.bOwn) { One.Dust = .10f; One.Gloss = .05f; }
+    else if (Model == TEXT("PoliceCruiser") || Model == TEXT("PoliceSUV")) { One.Dust = .16f; One.Gloss = .055f; }
+    else if (Model == TEXT("PalmCab")) { One.Dust = .42f; One.Gloss = .07f; }
+    else if (Kind == PalmCarShapes::Pickup) { One.Dust = .62f; One.Sun = .2f; One.Gloss = .065f; }
+    else { One.Dust = (Kind == PalmCarShapes::Muscle ? .16f : .30f) + .14f * Luck; One.Gloss = .055f + .015f * Luck; }
 }
 
 // The new paint over the old one, which is kept for the switch. Where the game was packed without the new one, the old one gets at least its shine.
@@ -374,6 +431,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 float Rough = 0.f;
                 Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Clear Coat Top Roughness")), Rough);
                 Mine->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), One.bBurnt ? Rough : One.Gloss);
+                Mine->SetScalarParameterValue(TEXT("Orange Peel Strength"), .4f);      // more of it breaks up what the picture mirrors with a quarter of its dots
                 CopyDents(Own, Mine);
                 const FVector At = Side == 0 ? FVector::ZeroVector : Side == 1 ? Skin.Row->LeftHinge : Skin.Row->RightHinge;
                 Mine->SetVectorParameterValue(TEXT("Piece"), FLinearColor(At.X, At.Y, At.Z, One.Seed));
@@ -431,9 +489,7 @@ bool UPalmCarBody::Bolt(FOne& One, int32 Which)
     const bool bKit = Which == 3;
     UStaticMeshComponent* const Piece = Skin.Pieces[Which % 3];
     UStaticMesh* const Mesh = !Piece ? nullptr : bKit ? KitShape(One.Kit) : Shape(One.Kind, Which);
-    UMaterialInterface* Coat = nullptr;
-    for (int32 Slot = 0; Mesh && !Coat && Slot < Piece->GetNumMaterials(); ++Slot)
-        if (UMaterialInterface* const Worn = Piece->GetMaterial(Slot); IsPaint(Worn) || (Worn && Paint && Worn->GetMaterial() == Paint)) Coat = Worn;
+    UMaterialInterface* Coat = Mesh ? PaintOn(*Piece, Paint) : nullptr;
     UMaterialInstanceDynamic* const Small = Coat ? UMaterialInstanceDynamic::Create(Trim, Piece) : nullptr;
     if (!Small) return false;
     Small->SetVectorParameterValue(TEXT("Piece"), FLinearColor(0.f, 0.f, Which % 3 == 0 ? 0.f : float(Skin.Row->LeftHinge.Z), 0.f));
@@ -453,23 +509,7 @@ bool UPalmCarBody::Bolt(FOne& One, int32 Which)
             Coat = Plain;
         }
     }
-    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Car, NAME_None, RF_Transient);
-    Part->SetMobility(EComponentMobility::Movable);
-    Part->SetupAttachment(Piece);
-    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Part->SetGenerateOverlapEvents(false);
-    Part->SetCanEverAffectNavigation(false);
-    Part->SetStaticMesh(Mesh);
-    Part->SetMaterial(0, Small);
-    Part->SetMaterial(1, Coat);
-    Part->SetLightingChannels(Piece->LightingChannels.bChannel0, Piece->LightingChannels.bChannel1, Piece->LightingChannels.bChannel2);
-    Part->SetEvaluateWorldPositionOffset(Skin.bDented);
-    Part->SetVisibleInRayTracing(false);
-    Part->SetCastShadow(bKit ? One.bKitShades : One.bShades);
-    Part->bAffectDistanceFieldLighting = false;
-    Part->bAffectDynamicIndirectLighting = false;
-    Part->RegisterComponent();
-    One.Parts[Which] = Part;
+    One.Parts[Which] = Fix(*Piece, Mesh, Small, Coat, Skin.bDented, bKit ? One.bKitShades : One.bShades);
     One.Small[Which] = Small;
     if (Which == 0 && Said < 12) { ++Said; UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY parts car=%s body=%s triangles=%d"), Skin.Row->Id, Skin.Row->Body, Mesh->GetRenderData()->LODResources[0].GetNumTriangles()); }
     return true;
@@ -482,9 +522,40 @@ void UPalmCarBody::Unbolt(FOne& One, int32 Which)
     if (Which % 3 == 0) One.Plain[Which / 3] = nullptr;
 }
 
-void UPalmCarBody::Undress(FOne& One, bool bKitToo)
+// Its number, over the blank plates of the model: lacquer over paint, like the body, but without its seams.
+bool UPalmCarBody::Screw(FOne& One)
 {
-    for (int32 Which = 0; Which < (bKitToo ? 4 : 3); ++Which) Unbolt(One, Which);
+    using namespace PalmCarSkin;
+    APalmVehicle* const Car = One.Car.Get();
+    const FPalmCarPaint::FSkin Skin = Car && Paint ? FPalmCarPaint::SkinOf(*Car) : FPalmCarPaint::FSkin();
+    UTexture2D* const Map = Skin.Pieces[0] ? Picture(One.Number) : nullptr;
+    UMaterialInstanceDynamic* const Sign = Map ? UMaterialInstanceDynamic::Create(Paint, Skin.Pieces[0]) : nullptr;
+    if (!Sign) return false;
+    Sign->SetTextureParameterValue(TEXT("Decal"), Map);
+    Sign->SetTextureParameterValue(TEXT("Noise"), Noise);
+    Sign->SetVectorParameterValue(TEXT("Piece"), FLinearColor(0.f, 0.f, 0.f, One.Seed));
+    Sign->SetVectorParameterValue(TEXT("Shape"), FLinearColor(Skin.Row->Dimensions.Y * .43, Skin.Row->WheelFR.X, Skin.Row->WheelRR.X, 0.));
+    Sign->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, 0.f, FMath::Max(One.Wet, 0.f), 0.f));
+    for (const TPair<const TCHAR*, float>& Each : { TPair<const TCHAR*, float>(TEXT("Show Decal"), 1.f), TPair<const TCHAR*, float>(TEXT("Seam Dark"), 0.f), TPair<const TCHAR*, float>(TEXT("Car Paint Metallic"), 0.f),
+        TPair<const TCHAR*, float>(TEXT("Final Flake Brightness"), 0.f), TPair<const TCHAR*, float>(TEXT("Clear Coat Top Roughness"), .26f) }) Sign->SetScalarParameterValue(Each.Key, Each.Value);
+    CopyDents(PaintOn(*Skin.Pieces[0], Paint), Sign);
+    for (int32 I = 0; I < (Skin.bPlateAhead ? 2 : 1); ++I)
+        if (UStaticMesh* const Mesh = PlateShape(One.Kind, I != 0)) One.Plates[I] = Fix(*Skin.Pieces[0], Mesh, Sign, Sign, Skin.bDented, false);
+    One.Sign = Sign;
+    if (Signed++ == 0) UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY plates first car=%s number=%s of=%d"), Skin.Row->Id, PalmCarShapes::Numbers[One.Number].Text, PalmCarShapes::NumberCount);
+    return One.Plates[0].IsValid();
+}
+
+void UPalmCarBody::Unscrew(FOne& One)
+{
+    for (TWeakObjectPtr<UStaticMeshComponent>& Each : One.Plates) { if (Each.IsValid()) Each->DestroyComponent(); Each = nullptr; }
+    One.Sign = nullptr;
+}
+
+void UPalmCarBody::Undress(FOne& One, bool bAll)
+{
+    for (int32 Which = 0; Which < (bAll ? 4 : 3); ++Which) Unbolt(One, Which);
+    if (bAll) Unscrew(One);
     One.Dressed = 0;
 }
 
@@ -496,7 +567,7 @@ void UPalmCarBody::Look(FOne& One, float Wet)
     if (!Car) return;
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(*Car);
     const bool bTorn = UPalmCarWreck::Reshaped(*Car);
-    if (bTorn && (One.Dressed || One.Parts[3].IsValid())) Undress(One, true);
+    if (bTorn && (One.Dressed || One.Parts[3].IsValid() || One.Sign.IsValid())) Undress(One, true);
     if (bTorn != One.bTorn && One.bCoated)
     {
         One.bTorn = bTorn;
@@ -509,12 +580,15 @@ void UPalmCarBody::Look(FOne& One, float Wet)
         for (const FCoat& Coat : One.Coats) if (UMaterialInstanceDynamic* const Mine = Coat.Mine.Get()) Mine->SetVectorParameterValue(TEXT("Wear"), Wear);
         for (const auto& Small : One.Small) if (Small.IsValid()) Small->SetVectorParameterValue(TEXT("Wear"), Wear);
         for (const auto& Plain : One.Plain) if (Plain.IsValid()) Plain->SetVectorParameterValue(TEXT("Wear"), Wear);
+        if (One.Sign.IsValid()) One.Sign->SetVectorParameterValue(TEXT("Wear"), FLinearColor(One.Dust, 0.f, Wet, 0.f));
     }
     if (Skin.Hurt != One.Hurt)
     {
         One.Hurt = Skin.Hurt;
         One.bBurnt = HasBurnt(*Skin.Pieces[0]);
         if (One.bBurnt) Undress(One, true);
+        CopyDents(PaintOn(*Skin.Pieces[0], Paint), One.Sign.Get());
+        for (const auto& Plate : One.Plates) if (Plate.IsValid()) Plate->SetEvaluateWorldPositionOffset(Skin.bDented);
         for (int32 Which = 0; Which < 4; ++Which)
         {
             UStaticMeshComponent* const Part = One.Parts[Which].Get();
@@ -553,7 +627,7 @@ void UPalmCarBody::Choose()
     for (int32 I = 0; I < Cars.Num(); ++I)
     {
         FOne& One = Cars[I];
-        One.bKit = false;
+        One.bKit = One.bPlate = false;
         const APalmVehicle* const Car = One.Car.Get();
         if (!Car || Car->IsHidden() || One.bTorn || One.bBurnt) continue;
         const double Away = FVector::Dist(Eye, Car->GetActorLocation()) * Lens;
@@ -563,7 +637,7 @@ void UPalmCarBody::Choose()
     const float Late = PalmCity::Now(GetWorld()).Late;
     if (Most == 0 || Late < .05f) Most = MostDressed; else if (Late > .2f) Most = FewDressed;
     Near.Reset();
-    int32 Fitted = 0;
+    int32 Fitted = 0, Numbered = 0;
     for (const TPair<double, int32>& Each : Close)
     {
         FOne& One = Cars[Each.Value];
@@ -574,6 +648,7 @@ void UPalmCarBody::Choose()
             One.bShades = Away < (One.bShades ? ShadeUntil : ShadeAt);
             for (int32 Which = 0; Which < 3; ++Which) if (UStaticMeshComponent* const Part = One.Parts[Which].Get()) Part->SetCastShadow(One.bShades);
         }
+        if (GBody && Paint && Numbered < (Most == MostDressed ? MostPlates : FewPlates) && Away < (One.Sign.IsValid() ? PlateUntil : PlateAt)) { ++Numbered; One.bPlate = true; }
         if (GShape && One.Kit != INDEX_NONE && Fitted < (Most == MostDressed ? MostKits : FewKits) && Away < (One.Parts[3].IsValid() ? KitUntil : KitAt))
         {
             ++Fitted;
@@ -641,11 +716,13 @@ void UPalmCarBody::Tick(float)
         }
         if (bLeft) return;
     }
+    const bool bStamped = Stamping.IsCompleted();
     if (Black.bNow && Trim)        // so that none of them has to be made while he looks on
     {
         const auto Late = [Now] { return FPlatformTime::Seconds() - Now > .012; };
         for (int32 I = 0; GBody && I < Shapes.Num(); ++I) if (!Shapes[I]) { Shape(I / 3, I % 3); if (Late()) return; }
         for (int32 I = 0; GShape && I < KitCount; ++I) if (!KitShapes[I]) { KitShape(I); if (Late()) return; }
+        for (int32 I = 0; GBody && Paint && bStamped && I < Pictures.Num(); ++I) if (!Pictures[I]) { Picture(I); if (Late()) return; }
     }
 
     for (int32 Each = FMath::Min(3, Cars.Num()); Each > 0; --Each) Look(Cars[Turn = (Turn + 1) % Cars.Num()], Wet);
@@ -664,6 +741,11 @@ void UPalmCarBody::Tick(float)
     {
         FOne& One = Cars[I];
         if (One.Dressed && !Near.Contains(I)) { Undress(One, false); if (!bCut) return; }
+        if (const bool bSign = One.bPlate && bMine && GBody && bStamped && Noise && !One.bTorn && !One.bBurnt; bSign != One.Sign.IsValid())
+        {
+            if (!bSign) Unscrew(One); else if (!Screw(One)) One.bPlate = false;
+            if (!bCut && !Black.bNow) return;
+        }
         const bool bHas = One.Parts[3].IsValid(), bWants = One.bKit && bMine && GShape && One.Kit != INDEX_NONE && !One.bTorn && !One.bBurnt;
         if (bHas == bWants) continue;
         if (bHas) Unbolt(One, 3); else if (!Bolt(One, 3)) One.Kit = INDEX_NONE;         // it would fail in the next frame, too
@@ -675,20 +757,22 @@ void UPalmCarBody::Tick(float)
 
 void UPalmCarBody::Tell() const
 {
-    int32 Coated = 0, Fitted = 0;
+    int32 Coated = 0, Fitted = 0, Numbered = 0;
     FString Names;
     for (const FOne& One : Cars)
     {
         Coated += One.bCoated;
         Fitted += One.Parts[3].IsValid();
+        Numbered += One.Plates[0].IsValid();
         if (One.Dressed && One.Car.IsValid()) Names += (Names.IsEmpty() ? TEXT("") : TEXT(",")) + One.Car->GetDisplayName();
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY now cars=%d coated=%d parts_on=%s kits_on=%d wet=%.2f"), Cars.Num(), Coated, Names.IsEmpty() ? TEXT("none") : *Names, Fitted, Cars.IsEmpty() ? 0.f : Cars[0].Wet);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY now cars=%d coated=%d parts_on=%s kits_on=%d plates_on=%d wet=%.2f"), Cars.Num(), Coated, Names.IsEmpty() ? TEXT("none") : *Names, Fitted, Numbered, Cars.IsEmpty() ? 0.f : Cars[0].Wet);
 }
 
 void UPalmCarBody::Deinitialize()
 {
     if (Work.IsValid()) Work.Wait();
+    if (Stamping.IsValid()) Stamping.Wait();
     Cars.Empty();
     Near.Empty();
     Ready.Reset();

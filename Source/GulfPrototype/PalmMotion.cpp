@@ -1591,7 +1591,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         const AGulfCharacter* Hero = Cast<AGulfCharacter>(Owner);
         Player.HeadYaw = FMath::Clamp(Motion->HeadYaw + Motion->GazeYaw, FMath::Min(-68.f, Motion->HeadYaw), FMath::Max(68.f, Motion->HeadYaw));
         Player.HeadPitch = FMath::Clamp(Motion->HeadPitch + Motion->GazePitch, FMath::Min(-30.f, Motion->HeadPitch), FMath::Max(28.f, Motion->HeadPitch));
-        Player.Pose.Take(Motion->Pose, Dt);
+        FPalmPoseAsk& Asked = Player.Body.Eases(Hero, Motion->Pose, Motion->bLooping, Dt);
+        Player.Pose.Take(Asked, Dt);
         Player.LauncherAge = Hero && Hero->GetEquippedSlot() == 6 && Hero->GetLauncherFireTime() >= 0.
             ? Hero->GetWorld()->GetTimeSeconds() - Hero->GetLauncherFireTime() : -1.;
         auto& Support = Player.Support;
@@ -1623,7 +1624,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         Player.Crouch.TakeInputs(Owner, Dt);
         Player.Turns.TakeInputs(Mesh, Owner, Motion->bAims, Dt);
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
-        Player.Body.TakeInputs(Mesh, Owner, Motion->Pose, Motion->bAims, Motion->bArmed, Dt);
+        Player.Body.TakeInputs(Mesh, Owner, Asked, Motion->bAims, Motion->bArmed, Dt);
         if (Holds.bGround && Holds.Wave)
         {
             Holds.Floor = Move->CurrentFloor.HitResult.ImpactPoint;

@@ -222,10 +222,11 @@ void UPalmMapBeachEdges::Tick(float DeltaTime)
         if ((bCoverSeen && Cover < 1.f) || (!bCoverSeen && Ticks > 30))
         {
             bStartOver = true;
-            HoldKeys(*World, false);
         }
         else if (bWord && bCoverSeen) HoldKeys(*World, true);
     }
+    // The last thousandth of the cover stays up until the frames flow. Whoever has a key down would walk off in there before he sees where he is.
+    if (bStartOver && Cover < .998f) HoldKeys(*World, false);
 
     const bool bRisesAgain = bStartOver && WordNow == 1 && Cover > LastCover + .001f;
     LastCover = Cover;

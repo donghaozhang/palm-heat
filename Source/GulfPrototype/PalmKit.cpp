@@ -333,6 +333,13 @@ float UPalmKit::HairEnds(const USkinnedMeshComponent* Outfit)
     return 0.f;
 }
 
+bool UPalmKit::Wears(const USkinnedMeshComponent* Outfit)
+{
+    const UWorld* const World = Outfit ? Outfit->GetWorld() : nullptr;
+    const UPalmKit* const Us = World ? World->GetSubsystem<UPalmKit>() : nullptr;
+    return Us && Us->Wearers.ContainsByPredicate([Outfit](const FPalmKitWearer& Each) { return Each.bOn && Each.Outfit.Get() == Outfit; });
+}
+
 FString UPalmKit::Status() const
 {
     int32 Worn = 0, Parts = 0;

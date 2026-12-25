@@ -15,6 +15,8 @@ namespace PalmCut
 bool IsOn();
 /** palm.Shots.Door: the film knows when the player himself gets into a car or out of it. */
 bool AtDoors();
+/** palm.Shots.Stuck: he has stood in his car for so long that what shows it from behind has nothing left to show. */
+bool Stuck(const PalmShots::FSubject& Him, double StillFor);
 
 enum class EScene : uint8 { Walks, Stands, Drives, Chased, Boards, Talks, Count };
 const TCHAR* Name(EScene Scene);

@@ -21,6 +21,8 @@ struct FPalmPoliceCrew
     static bool Stays(const APalmVehicle& Car);
     /** Man gets out of it, on the left (-1) or the right (1). He must not be in sight where he is now. False: no such door, no room, or somebody has just got out there. */
     static bool GetOut(APalmVehicle& Car, APalmPed& Man, float Side);
+    /** Its officers stand in the street and he drives off: they run back to its doors and get in. True: it stands and waits for them. palm.PoliceCrew.Back 0: it goes without them. */
+    static bool Waits(APalmVehicle& Car);
     static int32 Busy();                                    // so many are getting out at the moment
     static bool Brought(const APalmPed& Man);               // he has got out of it, and it still stands there
     static void Tick(UWorld& World, double Now);

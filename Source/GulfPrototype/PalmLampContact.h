@@ -33,13 +33,16 @@ private:
         bool bOwnShadows = false, bOwnDynamic = true, bOwnInWorld = false;
     };
 
-    void Choose(UWorld& World, int32 Want);
+    struct FPick { float Gives = 0.f; TWeakObjectPtr<ULocalLightComponent> Light; };
+
+    void Choose(UWorld& World, int32 Want, bool bAtOnce);
     void Write(const FHeld& Lamp) const;
     static void GiveBack(const FHeld& Lamp);
 
     TArray<FHeld> Held;
-    FVector EyeWas = FVector::ZeroVector;
-    float ChooseWait = 0.f, StepWait = 0.f, Slow = 0.f, LengthWas = 0.f, Best = 0.f;
-    int32 Swaps = 0;
+    TArray<FPick> Picks;            // the best of this round so far, the brightest first
+    FVector EyeWas = FVector::ZeroVector, Near = FVector::ZeroVector, Further = FVector::ZeroVector;
+    float StepWait = 0.f, Slow = 0.f, LengthWas = 0.f, Best = 0.f;
+    int32 NextLamp = 0, Swaps = 0;
     bool bOn = false, bSaid = false;
 };

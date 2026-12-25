@@ -452,7 +452,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (bCar && Speed < 1100. && bRig)
         {
             // From behind his bumper up and back, and the street opens before him: what burns over it and beside it is the picture, and not the asphalt round him.
-            FShot& Opens = Book.Add(EKind::Crane, FVector(-560., 215. * Hand, 50.), FVector(-1250., 300. * Hand, 250.), 62.f, 60.f, 0.f, .1f);
+            FShot& Opens = Book.Add(EKind::Crane, FVector(-560., 215. * Hand, Low + 25.), FVector(-1250., 300. * Hand, 250.), 62.f, 60.f, 0.f, .1f);
             Opens.LookFrom = FVector(420., 0., 62.);
             Opens.LookTo = FVector(1400., 0., 130.);
         }

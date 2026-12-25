@@ -368,8 +368,8 @@ const FLinearColor Stone(.85f, .92f, 1.f);      // on the picture's dark grey: w
 const FLinearColor Asphalt(.163f, .198f, .246f);        // the same, wet through: it drinks the light
 constexpr float Brick = .45f;                   // the walks keep more of their own
 // The road itself has no number for its colour, so the film has to be the wet of the asphalt, too: it covers the road this much sooner, for a shower turns it dark in
-// ten seconds, but never more of it than this, so that the thin places stay to be seen.
-constexpr float FilmSoon = 3.6f, FilmMost = 10.f;
+// ten seconds, but never more of it than this. With ten a quarter of the road was a fifth dry, and under a warm lamp that was mud; how thin the water is shows in the shine.
+constexpr float FilmSoon = 3.6f, FilmMost = 14.f;
 // The picture of a pool in one piece: half its side, for eight metres of water two and a half wide; how that lies in it, in degrees; and where its middle is.
 constexpr double WholeHalf = 420., WholeTurn = -23.8, WholeU = -.017, WholeV = -.066;
 

@@ -243,6 +243,7 @@ void DrawMap()
         if (bScenario) Pin(At.X*.01,At.Y*.01,TEXT("mapcar"));
         else Sprite(TEXT("mapcar"),Edge.X-Size*.5f,Edge.Y-Size*.5f,Size,Size,bOnMap ? 1.f : .75f);      // off the map: at its edge, the way to it
     }
+    if (Stars && !bScenario) PalmWantedNow::Sweeps(*Target, Pawn->GetWorld(), Clip, Project, Origin, Scale);      // where they look for him, and which way
     Sprite(TEXT("maprim"),99,1583,794,478);
     if (Stars && (Breached || !StoryMap))
     {

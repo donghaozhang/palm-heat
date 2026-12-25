@@ -807,7 +807,7 @@ void UPalmFrontage::Build(int32 I)
     // What moves by itself has no shadow, or those of the whole house would be drawn anew in every frame.
     Put(Part.Flaps.Mesh(this, {Hem ? static_cast<UMaterialInterface*>(Hem) : By[0]}), Part.At, 16000.f, false, false);
     if (Skins[FPalmModel::Slots])
-        if (UStaticMeshComponent* const Card = Put(Part.Cards.Mesh(this, {Skins[FPalmModel::Slots].Get()}), Part.At, 7000.f, false, false)) { Card->SetVisibility(false); Cards.Add(Card); }
+        if (UStaticMeshComponent* const Card = Put(Part.Cards.Mesh(this, {Skins[FPalmModel::Slots].Get()}), Part.At, 11000.f, false, false)) { Card->SetVisibility(false); Cards.Add(Card); }
     // It darkens the wall before anything that shines or runs down there is laid over it.
     if (Soil)
         if (UStaticMeshComponent* const Dirt = Put(Part.Dirt.Mesh(this, {Soil.Get()}), Part.At, 6500.f, false, false)) { Dirt->SetTranslucentSortPriority(-4); Soiled.Add(Dirt); }
@@ -919,7 +919,7 @@ void UPalmFrontage::Shine(float Night)
 {
     NightShown = Night;
     if (Skins.IsValidIndex(FPalmModel::Lamp) && Skins[FPalmModel::Lamp]) Skins[FPalmModel::Lamp]->SetVectorParameterValue(TEXT("Glow"), FLinearColor::White * (FMath::Lerp(.30f, 3.f, Night) * Bright));
-    if (Skins.IsValidIndex(FPalmModel::Slots) && Skins[FPalmModel::Slots]) Skins[FPalmModel::Slots]->SetScalarParameterValue(TEXT("Glow"), .085f * Night * Bright / 8.f);
+    if (Skins.IsValidIndex(FPalmModel::Slots) && Skins[FPalmModel::Slots]) Skins[FPalmModel::Slots]->SetScalarParameterValue(TEXT("Glow"), FMath::Lerp(.095f, .17f, WetShown) * Night * Bright / 8.f);        // wet slabs throw back more of it
     // By day a room is a dark place beside the sunny street.
     const float Lit = FMath::Lerp(.30f, 1.f, Night) * Bright * Lights;
     for (int32 I = 0; I < Panes.Num(); ++I)
@@ -968,7 +968,7 @@ void UPalmFrontage::Throw(float DeltaSeconds, float Night, const FVector& Eye, c
         Lamp->SetInnerConeAngle(30.f);
         Lamp->SetOuterConeAngle(76.f);
         Lamp->SetSourceRadius(9.f);
-        Lamp->SetSpecularScale(.5f);
+        Lamp->SetSpecularScale(FMath::Lerp(.5f, 1.f, WetShown));
         Lamp->SetCastShadows(false);
         Lamp->MaxDrawDistance = 4500.f;
         Lamp->MaxDistanceFadeRange = 1000.f;
@@ -1110,6 +1110,8 @@ void UPalmFrontage::Tick(float DeltaSeconds)
         WetShown = Wet;
         for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Skins.IsValidIndex(Slot)) Soak(Skins[Slot], Wet);
         Soak(Hem, Wet);
+        Shine(Night);
+        for (const FThrow& Each : Throws) if (USpotLightComponent* const Lamp = Each.Lamp.Get()) Lamp->SetSpecularScale(FMath::Lerp(.5f, 1.f, Wet));
     }
     if (const float Pull = Gust(World); Hem && FMath::Abs(Pull - GustShown) > .02f)
     {

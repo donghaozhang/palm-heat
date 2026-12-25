@@ -50,6 +50,7 @@ void FPalmRoadDynamics::ResetMotion()
     Velocity = FVector::ZeroVector;
     YawRate = SteerAngle = Power = Handbrake = 0.f;
     LongAcceleration = LateralAcceleration = 0.f;
+    Tyres.Rolls[0] = Tyres.Rolls[1] = Tyres.Loose[0] = Tyres.Loose[1] = Tyres.Floats = Tyres.Asks = 0.f;
     if (bPalmettoPrototype)
     {
         BodyPitch = BodyRoll = PitchRate = RollRate = 0.f;
@@ -71,6 +72,11 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
     if (bPalmettoPrototype)
     {
         StepPalmetto(Dt,Forward,Right,Pedal,Steering,ParkBrake,FrontContact,RearContact,Grade);
+        return;
+    }
+    if (Tyres.bOn)
+    {
+        StepTyres(Dt, Forward, Right, Pedal, Steering, ParkBrake, FrontContact, RearContact, Grade);
         return;
     }
     const float U = FVector::DotProduct(Velocity, Forward);
@@ -131,6 +137,130 @@ void FPalmRoadDynamics::Step(float Dt, const FVector& Forward, const FVector& Ri
     LateralAcceleration = FMath::Lerp(LateralAcceleration, LateralForce, Follow);
 }
 
+void FPalmRoadDynamics::Grips(float (&OutHolds)[2])
+{
+    const float Pace = float(Velocity.Size2D());
+    const float Film = FMath::Clamp(Tyres.Wet, 0.f, 1.f) * FMath::Lerp(.45f, .56f, FMath::SmoothStep(700.f, 2400.f, Pace)), Climbs = FMath::SmoothStep(850.f, 1900.f, Pace);
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const float Lift = FMath::Clamp(Tyres.Pool[I], 0.f, 1.f) * Climbs;
+        OutHolds[I] = (1.f - Film) * (1.f - (I == 0 ? .8f : .55f) * Lift);          // the rear wheels run in the lane the front ones have cut
+        if (I == 0) Tyres.Floats = Lift;
+    }
+}
+
+/** How fast the wheels go round. They follow what became of their grip a little later, and that lag is what one sees: a wheel locks in a sixth of a second. */
+void FPalmRoadDynamics::Turns(float Dt, float Along, float Drive)
+{
+    const float Front = Along * (1.f - Tyres.Loose[0]) * (1.f - .3f * Tyres.Floats);
+    const float Ahead = FMath::Sign(Drive) * (260.f + 1050.f * FMath::Abs(Power)) * Tyres.Loose[1];
+    const float Rear = Handbrake > .35f ? 0.f : Tyres.Asks > 0.f ? Along * (1.f - .12f * Tyres.Asks) : Along + Ahead;
+    Tyres.Rolls[0] = FMath::FInterpConstantTo(Tyres.Rolls[0], Front, Dt, FMath::Abs(Front) < FMath::Abs(Tyres.Rolls[0]) ? 9500.f : 7000.f);
+    Tyres.Rolls[1] = FMath::FInterpConstantTo(Tyres.Rolls[1], Rear, Dt, FMath::Abs(Rear) < FMath::Abs(Tyres.Rolls[1]) ? 11000.f : 7000.f);
+}
+
+void FPalmRoadDynamics::StepTyres(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,
+    bool ParkBrake, float FrontContact, float RearContact, float Grade)
+{
+    const float U = FVector::DotProduct(Velocity, Forward);
+    const float V = FVector::DotProduct(Velocity, Right);
+    const float Speed = FMath::Abs(U);
+    const float Wheelbase = FrontAxle + RearAxle;
+    const float FrontWeight = RearAxle / Wheelbase;
+    const float RearWeight = 1.f - FrontWeight;
+    const float Contact = FrontWeight * FrontContact + RearWeight * RearContact;
+    const float Wet = FMath::Clamp(Tyres.Wet, 0.f, 1.f);
+    float Holds[2];
+    Grips(Holds);
+
+    const float Lock = FMath::Lerp(SteeringLock, 8.f, FMath::Clamp(Speed / 2800.f, 0.f, 1.f));
+    float Beta = 0.f;
+    const float Slide = Sliding(U, V, Beta);
+    const float Catch = Slide * (1.f - Handbrake) * FMath::Clamp(Beta, -.5f, .5f) * FMath::Lerp(.6f, 1.05f, Wet);      // on a wet road only wheels that point where the car goes find a hold again
+    const float Wants = FMath::DegreesToRadians(Steering * Lock), Full = FMath::DegreesToRadians(SteeringLock);
+    const float TargetAngle = Slide > 0.f ? FMath::Clamp(Wants + Catch, -Full, Full) : Wants;
+    SteerAngle = FMath::FInterpConstantTo(SteerAngle, TargetAngle, Dt, FMath::DegreesToRadians(95.f + 60.f * FMath::Max(Tyres.Floats, Slide * Wet)));        // on water the wheel turns by itself
+    Handbrake = FMath::FInterpConstantTo(Handbrake, ParkBrake ? 1.f : 0.f, Dt, 7.f);
+
+    const bool Opposing = Pedal * U < -5.f;
+    const float DesiredPower = Opposing || ParkBrake ? 0.f : Pedal;
+    Power = FMath::FInterpConstantTo(Power, DesiredPower, Dt, FMath::Abs(DesiredPower) > FMath::Abs(Power) ? 4.2f : 9.f);
+    const float Limit = Power >= 0.f ? TopSpeed : 580.f;
+    const float Torque = FMath::Clamp(1.f - FMath::Square(Speed / Limit), 0.f, 1.f);
+    const float Drive = Power * Torque * MotorAcceleration * (Power < 0.f ? .58f : 1.f) * Contact;
+
+    // What presses each axle to the road goes to the front on the brake and to the back on the gas. The brakes may ask for what they were built for: on a dry road that is just there.
+    const float Transfer = bHeld ? FMath::Clamp(LongAcceleration * .00015f, -.16f, .16f) : FMath::Clamp(LongAcceleration * .000085f, -.11f, .11f);
+    const float Load[2] = { (FrontWeight - Transfer) * FrontContact, (RearWeight + Transfer) * RearContact };
+    const float Bite = 1.22f * FMath::Max(TyreGrip, BrakeDeceleration), Rubs = FMath::Lerp(.92f, .72f, Wet);        // a tyre that slides holds less than one that is about to, on a wet road much less
+    const float Can[2] = { FMath::Max(1.f, Bite * Holds[0] * Load[0]), FMath::Max(1.f, Bite * Holds[1] * Load[1]) };
+
+    // The foot brake: two thirds of it in front, and the rear wheels get no more than they can use, or every stop would end across the road.
+    const float Service = Opposing ? BrakeDeceleration * FMath::Abs(Pedal) * Contact : 0.f;
+    const float AskFront = .66f * Service, AskRear = FMath::Min(.34f * Service, .92f * Can[1]);
+    const float HandHold = (620.f - (bHeld ? 190.f * FMath::Max(Slide, FMath::Min(1.f, FMath::Abs(Steering))) : 0.f)) * Handbrake * Holds[1] * Contact;
+    // The gas: a small share goes to the front wheels.
+    const float GasFront = Drive * FrontDriveShare, GasRear = Drive * (1.f - FrontDriveShare);
+
+    // Whoever stands on the brake locks the front wheels, and with too much gas the rear ones spin. The drivers of the streets have a lighter foot: theirs stop short of it.
+    const float OverFront = AskFront / Can[0], OverRear = FMath::Abs(GasRear) / Can[1];
+    const float Locks = bHeld && Speed > 60.f ? FMath::SmoothStep(.98f, 1.12f, OverFront) : 0.f;
+    const float Spins = Handbrake > .35f && Speed > 60.f ? 1.f : bHeld ? FMath::SmoothStep(FMath::Lerp(.96f, .62f, Wet), FMath::Lerp(1.35f, 1.1f, Wet), OverRear) : 0.f;
+    Tyres.Loose[0] = FMath::FInterpConstantTo(Tyres.Loose[0], Locks, Dt, Locks > Tyres.Loose[0] ? 7.f : 4.5f);
+    Tyres.Loose[1] = FMath::FInterpConstantTo(Tyres.Loose[1], Spins, Dt, Spins > Tyres.Loose[1] ? 6.f : 3.5f);
+    const float MostFront = Can[0] * FMath::Lerp(bHeld ? 1.f : .95f, Rubs, Tyres.Loose[0]), MostRear = Can[1] * FMath::Lerp(bHeld ? 1.f : .95f, Rubs, Tyres.Loose[1]);
+    const float Brakes = FMath::Min(AskFront, MostFront) + AskRear + HandHold;
+    const float Gas = GasFront * (1.f - .5f * Tyres.Loose[0]) + GasRear * (1.f - .05f * Tyres.Loose[1]);       // wheels that spin still pull, or the rain would only make the car slow: what they lose is the hold sideways
+
+    // Water that stands holds the wheels back, on one side it pulls the car there.
+    const float Plough = (.5f * (Tyres.Pool[0] + Tyres.Pool[1])) * (30.f + .000062f * Speed * Speed);
+    const float Rolling = 30.f + .000042f * Speed * Speed;
+    const float Resistance = -FMath::Sign(U) * FMath::Min(Speed / Dt, (Rolling + Plough) * Contact + Brakes);
+    const float LongForce = Gas + Resistance - 980.f * Grade * Contact;
+
+    float SinSteer, CosSteer;
+    FMath::SinCos(&SinSteer, &CosSteer, SteerAngle);
+    const float FrontSlip = (V + YawRate * FrontAxle) * CosSteer - U * SinSteer;
+    const float RearSlip = V - YawRate * RearAxle;
+
+    // What a tyre gives along the car it has no more to give across it: on the brake the nose pushes on straight, on the gas the tail comes out. A wheel that is locked does not steer at all.
+    const auto Left = [Wet](float Used, float Can, float Loose, float Keeps)
+    {
+        const float Share = FMath::Lerp(.62f, .88f, Wet) * FMath::Min(1.f, Used / Can);
+        return FMath::Sqrt(1.f - Share * Share) * FMath::Lerp(1.f, Keeps, Loose);
+    };
+    const float Spun = .42f * Slide * FMath::Max(0.f, Power) * (1.f - Handbrake);
+    const float FrontGrip = TyreGrip * Holds[0] * Load[0] * Left(FMath::Min(AskFront, MostFront) + FMath::Abs(GasFront), Can[0], Tyres.Loose[0], FMath::Lerp(.5f, .3f, Wet));
+    const float RearGrip = TyreGrip * Holds[1] * Load[1] * (1.f - (bHeld ? .74f : .76f) * Handbrake) * (1.f - Spun)
+        * (Handbrake > .35f ? 1.f : Left(AskRear + FMath::Min(FMath::Abs(GasRear), MostRear), Can[1], Tyres.Loose[1], FMath::Lerp(.85f, .6f, Wet)));
+    // Pushed further sideways than it can hold, a tyre lets go bit by bit: the front ones first, which only makes the bend wider, then those in the rear, and there comes the tail.
+    const auto Across = [](float Slip, float Stiff, float Grip, float Falls)
+    {
+        const float Asks = FMath::Abs(Slip * Stiff), Over = Asks / FMath::Max(1.f, Grip);
+        return -FMath::Sign(Slip) * FMath::Min(Asks, Grip * FMath::Lerp(1.f, Falls, FMath::SmoothStep(1.4f, 6.f, Over)));
+    };
+    const float FrontForce = Across(FrontSlip, 11.f * FrontWeight, FrontGrip, FMath::Lerp(.95f, .86f, Wet));
+    const float RearForce = Across(RearSlip, 12.f * RearWeight, RearGrip, FMath::Lerp(.90f, .78f, Wet));
+    const float LateralForce = FrontForce * CosSteer + RearForce;
+    const FVector Accel = Forward * (LongForce - FrontForce * SinSteer) + Right * LateralForce;
+    Velocity += Accel * Dt;
+    const float YawInertia = .27f * Wheelbase * Wheelbase;
+    const float Hold = Slide * (YawRate * V < 0.f ? 2.0f : 1.1f) * FMath::Lerp(1.f, .72f, Wet) + (bHeld ? .1f * Handbrake : 0.f);
+    const float Pull = Tyres.Leans * Plough * 40.f * FMath::Sign(U);
+    YawRate += ((FrontAxle * FrontForce * CosSteer - RearAxle * RearForce + Pull) / YawInertia - (.55f + Hold) * YawRate) * Dt;
+    YawRate = FMath::Clamp(YawRate, -2.5f, 2.5f);
+    if (Velocity.SizeSquared2D() < 5.f * 5.f && FMath::IsNearlyZero(DesiredPower) && FMath::Abs(Grade) < .02f)
+    {
+        Velocity = FVector::ZeroVector;
+        YawRate = 0.f;
+    }
+    Tyres.Asks = Opposing ? FMath::Abs(Pedal) : 0.f;
+    Turns(Dt, U, GasRear);
+    const float Follow = 1.f - FMath::Exp(-Dt * 7.f);
+    LongAcceleration = FMath::Lerp(LongAcceleration, float(FVector::DotProduct(Accel, Forward)), Follow);
+    LateralAcceleration = FMath::Lerp(LateralAcceleration, LateralForce, Follow);
+}
+
 void FPalmRoadDynamics::StepPalmetto(float Dt, const FVector& Forward, const FVector& Right, float Pedal, float Steering,
     bool ParkBrake, float FrontContact, float RearContact, float Grade)
 {
@@ -165,8 +295,10 @@ void FPalmRoadDynamics::StepPalmetto(float Dt, const FVector& Forward, const FVe
     const float StopScale = WheelBrake > 0.f ? FMath::Min(1.f, Speed / (Dt*WheelBrake)) : 1.f;
     const float Transfer = FMath::Clamp(LongAcceleration / 980.f * LoadTransferRatio, -.21f, .21f);
     const float FrontLoad = FMath::Clamp(FrontWeight - Transfer, .15f, .85f);
-    const float FrontGrip = TyreGrip * FrontLoad * FrontContact;
-    const float RearGrip = TyreGrip * (1.f-FrontLoad) * RearContact;
+    float Holds[2] = { 1.f, 1.f };
+    if (Tyres.bOn) Grips(Holds);
+    const float FrontGrip = TyreGrip * FrontLoad * FrontContact * Holds[0];
+    const float RearGrip = TyreGrip * (1.f-FrontLoad) * RearContact * Holds[1];
 
     float SinSteer, CosSteer;
     FMath::SinCos(&SinSteer, &CosSteer, SteerAngle);
@@ -193,8 +325,20 @@ void FPalmRoadDynamics::StepPalmetto(float Dt, const FVector& Forward, const FVe
         const float Scale = FMath::Min(1.f, Grip/FMath::Max(1.f,FMath::Sqrt(Long*Long + Lat*Lat)));
         return FVector2f(Long*Scale,Lat*Scale);
     };
-    const FVector2f FrontForce = Combined(FrontLongWant,FrontLatWant,FrontGrip);
-    const FVector2f RearForce = Combined(RearLongWant,RearLatWant,RearGrip);
+    if (Tyres.bOn)
+    {
+        // Its circle of grip sees to the rest: here only which wheels stand and which spin.
+        const float Wet = FMath::Clamp(Tyres.Wet, 0.f, 1.f);
+        const float Locks = bHeld && Opposing && Speed > 60.f ? FMath::SmoothStep(1.25f, 1.6f, FMath::Abs(FrontLongWant) / FMath::Max(1.f, FrontGrip)) : 0.f;
+        const float Spins = Handbrake > .35f && Speed > 60.f ? 1.f : bHeld && !Opposing ? FMath::SmoothStep(FMath::Lerp(1.f, .62f, Wet), FMath::Lerp(1.4f, 1.1f, Wet), FMath::Abs(RearLongWant) / FMath::Max(1.f, RearGrip)) : 0.f;
+        Tyres.Loose[0] = FMath::FInterpConstantTo(Tyres.Loose[0], Locks, Dt, Locks > Tyres.Loose[0] ? 7.f : 4.5f);
+        Tyres.Loose[1] = FMath::FInterpConstantTo(Tyres.Loose[1], Spins, Dt, Spins > Tyres.Loose[1] ? 6.f : 3.5f);
+        Tyres.Asks = Opposing ? FMath::Abs(Pedal) : 0.f;
+        Turns(Dt, U, Drive);
+    }
+    const FVector2f FrontForce = Combined(FrontLongWant * (1.f - .28f * Tyres.Loose[0] * Tyres.Wet),FrontLatWant,FrontGrip);
+    FVector2f RearForce = Combined(RearLongWant,RearLatWant,RearGrip);
+    if (Tyres.bOn && !Opposing && Handbrake < .35f) RearForce.X = FMath::Lerp(RearForce.X, RearLongWant * (1.f - .05f * Tyres.Loose[1]), FMath::Clamp(Tyres.Wet, 0.f, 1.f));     // wheels that spin still pull
     const float FrontLateral = FrontForce.X * SinSteer + FrontForce.Y * CosSteer;
     const float LateralForce = FrontLateral + RearForce.Y;
     const float Coasting = -FMath::Sign(U)*FMath::Min(Speed/Dt,Rolling*Contact);

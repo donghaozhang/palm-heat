@@ -336,8 +336,9 @@ bool UPalmWalls::Dye()
         Took = Art->Took;
         Art.Reset();
         Soak();
-        UE_LOG(LogTemp, Display, TEXT("PALM_WALLS painted ms=%.0f sheet=%d colours=%d lean=%d smooth=%d black=%d"), Took * 1000., Side, Pictures[0] ? Pictures[0]->GetSizeX() : 0, Pictures[1] ? Pictures[1]->GetSizeX() : 0,
-            Pictures[2] ? Pictures[2]->GetSizeX() : 0, Black.bNow ? 1 : 0);
+        // As wide as the graphics card has them, which may be told to take less.
+        const auto Wide = [this](int32 I) { return Pictures[I] && Pictures[I]->GetResource() ? int32(Pictures[I]->GetResource()->GetSizeX()) : 0; };
+        UE_LOG(LogTemp, Display, TEXT("PALM_WALLS painted ms=%.0f sheet=%d colours=%d lean=%d smooth=%d black=%d"), Took * 1000., Side, Wide(0), Wide(1), Wide(2), Black.bNow ? 1 : 0);
         return true;
     }
     PalmCity::Did(TEXT("wall picture"));
@@ -523,8 +524,8 @@ void UPalmWalls::Shops(FWall& Wall) const
         }
     // Where there are small shops there are people with paste and paint. Elsewhere only the rain has been.
     const float Much = FMath::Clamp(CVarWallsMuch.GetValueOnGameThread(), 0.f, 2.f), Busy = FMath::GetMappedRangeValueClamped(FVector2f(5500.f, 16000.f), FVector2f(1.f, .12f), float(Near));
-    Wall.On.Bills = Much * Busy * (Wall.bGarden ? 1.f : .7f);
-    Wall.On.Paint = Much * Busy * (Wall.bGarden ? 1.f : .45f);
+    Wall.On.Bills = Much * Busy * (Wall.bGarden ? 1.f : .9f);
+    Wall.On.Paint = Much * Busy * (Wall.bGarden ? 1.f : .6f);
     Wall.On.Dirt = Wall.bGarden ? FMath::Lerp(.55f, 1.f, Busy) : 1.f;
     // Every eighteen metres of a street are good for one large painting of either sort, and the place says which: so none comes back before it is out of sight.
     const FVector At = Wall.At.GetLocation(), Out = Wall.At.GetUnitAxis(EAxis::X);
@@ -636,7 +637,7 @@ bool UPalmWalls::Survey(FWall& Wall)
     if (!Wall.bGarden && Room < 1000.f)
     {
         // An alley: hardly a bill, but whoever has a can goes there.
-        Wall.On.Paint *= 2.6f;
+        Wall.On.Paint *= 2.f;
         Wall.On.Dirt = 1.25f;
     }
     // Up to where it is even; on top of a garden wall lies a narrower cap.

@@ -184,10 +184,10 @@ struct FNbState
 
     float Duration = 2.5f;
     FNbTrack PelX, PelY, PelZ, Face, Door, TiltX, TiltY, Twist, GripLean, WTrunk, WArmL, WArmR, IkLegs, IkArmR, Nod;
-    FNbTrack CurlL, CurlR, Brake, ArmsUp, Free;
+    FNbTrack CurlL, CurlR, Brake, ArmsUp, Free, Yield;
     FNbFoot Foot[2];
     TArray<FNbHold, TInlineAllocator<4>> Holds;
-    float ReachFrom = 0.f, WheelFrom = 0.f, WheelTo = 0.f, SwingOff = 0.f;
+    float ReachFrom = 0.f, WheelFrom = 0.f, WheelTo = 0.f, SwingOff = 0.f, RoofFrom = 0.f;
     bool bRun = false;
     FVector2D LastDir = FVector2D(-1.f, 0.f);
 
@@ -1370,6 +1370,14 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     S.Holds[0].On += Late;
     S.ReachFrom += Late;
     S.DoorFrom = Beat(NbDoorStart2);
+    if (S.Tug > 0.f)
+    {
+        // The leaf comes at him: the hips go back over the rear foot until it is past, and the other hand comes up, to the waist first and then towards the edge of the roof.
+        S.Yield.Add(S.DoorFrom - .02f, 0.f); S.Yield.Add(Beat(.68f), 1.f); S.Yield.Add(Beat(.80f), .75f); S.Yield.Add(Beat(1.04f), 0.f);
+        S.IkArmR = FNbTrack();
+        for (const FNbKey& Hand : {FNbKey{NbDoorStart2, 0.f}, FNbKey{.80f, .85f}, FNbKey{1.12f, 1.f}, FNbKey{NbEnd2 - .24f, 1.f}, FNbKey{NbEnd2 - .02f, 0.f}}) S.IkArmR.Add(Beat(Hand.T), Hand.V);
+        S.RoofFrom = Beat(.92f);
+    }
     S.Duration = Beat(NbEnd2);
 
     Car.BoardingDuration = S.Duration + (S.bRight ? NbSlideSeconds : 0.f);
@@ -1433,6 +1441,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     const float Facing = S.Face.At(T);
     const FQuat RootRot = FRotator(0.f, Facing - 90.f, 0.f).Quaternion();
     FVector Pelvis(S.PelX.At(T), S.PelY.At(T), S.PelZ.At(T) + S.Bob.At(T));
+    if (S.Tug > 0.f) Pelvis += FVector(-7., -2., -1.8) * S.Yield.At(T);
     FVector2D WayDir = S.LastDir;
     if (S.bApproach && T < S.ApproachDur)
     {
@@ -1759,7 +1768,8 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     {
         const float ToWheel = NbRamp(T, S.WheelFrom, S.WheelTo);
         const FVector Shoulder = Model(TEXT("upperarm_r"));
-        const FVector Low = Shoulder + Fwd * 22.f + Right * 5.f + FVector(0.f, 0.f, -43.f);
+        FVector Low = Shoulder + Fwd * 22.f + Right * 5.f + FVector(0.f, 0.f, -43.f);
+        if (S.Tug > 0.f) Low = FMath::Lerp(Shoulder + Fwd * 20.f + Right * 9.f + FVector(0.f, 0.f, -40.f), Shoulder + Fwd * 36.f + Right * 10.f + FVector(0.f, 0.f, -22.f), NbRamp(T, S.RoofFrom, S.WheelFrom + .06f));
         const FVector Target = FMath::Lerp(FMath::Lerp(Low, S.Via, ToWheel), FMath::Lerp(S.Via, S.SeatHand[1], ToWheel), ToWheel);
         const FVector RightPole = FMath::Lerp(FVector(-.5f, -.45f, -.75f), FVector(-.4f, 1.f, -.25f), ToWheel).GetSafeNormal();
         NbLimb(Rider, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), Target, RightPole, RightWeight);

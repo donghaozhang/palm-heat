@@ -64,6 +64,8 @@ public:
     void Blasted(AActor* Car, USceneComponent* Model, const FVector& Size, const FVector& From, float Share, const FLinearColor& Paint, bool bEmpty);
     /** Soot on the paint of a piece of the car, 0 to 1. */
     void Char(APalmVehicle& Car, UStaticMeshComponent& Piece, float Burnt);
+    /** How much of it is on this paint. Paint, Metal: what was there before; left alone when there is none. For whoever puts another paint in its place. */
+    float Soot(const UMaterialInterface* Skin, FLinearColor& Paint, float& Metal) const;
     /** A car has run into this. true: it was a hydrant, it has sheared off its pipe, flies and leaves the way free, and the water shoots up. */
     bool Shear(const FHitResult& Hit, const FVector& Velocity, float Closing);
     static bool IsHydrant(const UPrimitiveComponent* Part);
@@ -124,7 +126,8 @@ private:
         float Wide = 0.f, Drawn = 0.f, StillFor = 0.f;
     };
     // What was damaged, and how its paint looked before it burnt. A car that the traffic puts somewhere else is another car, and gets it back.
-    struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; float Burnt = 0.f; };
+    // Band: the stripes or the second colour, on a paint that knows them.
+    struct FCoat { TWeakObjectPtr<UMaterialInstanceDynamic> Skin; FLinearColor Paint; float Dull[5] = {}; float Burnt = 0.f; FLinearColor Band = FLinearColor(0.f, 0.f, 0.f, 0.f); bool bBand = false; };
     struct FMarked
     {
         TWeakObjectPtr<APalmVehicle> Car;

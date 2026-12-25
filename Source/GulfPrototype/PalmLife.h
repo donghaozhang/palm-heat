@@ -211,6 +211,7 @@ private:
     int32 SceneNo = 0, Joined = 0, Ducked = 0;
     float Room = 1.f;                       // how many of the night's guests the frames allow
     bool bRains = false, bLate = false;
+    int32 Umbrellas = 4;                        // so many of ten have one with them
     bool bFilmGoes = false;
     int32 CutFrames = 0;
     bool bCut = false;                      // the picture has just jumped to somewhere else: nobody has seen who was there
@@ -276,6 +277,7 @@ private:
     void MeetAll();
     void Measure(FMan& Man);
     void Repace(FMan& Man);
+    bool HasUmbrella(const FMan& Man) const { return int32(Man.Hash % 10) < Umbrellas; }
     void Mend();
     void Alone(double Now);
     void Fill(const FVector& At, const FVector& Ahead, bool bCovered, double Now);

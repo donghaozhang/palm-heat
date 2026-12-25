@@ -62,7 +62,7 @@ private:
     void Hang();                    // and puts them there as soon as they have come
     void Shine(float Night);
     void Throw(float DeltaSeconds, float Night, const FVector& Eye, const FVector& Ahead);
-    UMaterialInstanceDynamic* Paint(int32 Slot);
+    UMaterialInstanceDynamic* Paint(int32 Slot, UMaterialInterface* Of = nullptr);
     UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody, bool bShadow);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -72,6 +72,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Panes;    // one, or by room where the glass is the map's
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Rooms;                          // furnished; stays when all else is taken away
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Soil;             // what rain and rust have left on the walls
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Hem;              // of the awnings, which the wind lifts; null where the paint for that is not there
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     TSharedPtr<FSuite, ESPMode::ThreadSafe> Suite;
     UE::Tasks::FTask Painting, Shaping, Furnishing;
@@ -88,7 +89,7 @@ private:
     uint32 Seen = 0;                // which raising of UPalmWestEnd they leave room for
     int32 LevelNow = 0, Next = 0, Waited = 0, Refused = 0, Held = 0, Decides = 0, Matched = 0, NamesApart = 0;         // Held: places along the walls that something else stands before. Matched: houses that have a colour of their own.
                                                                                                                         // NamesApart: how many metres there are at least between two shops of one name
-    float NightShown = -1.f, RainShown = -1.f, SoilShown = -1.f, WetShown = 0.f, Bright = 1.f, Lights = 1.f;      // Lights: of the rooms, which go on when their pictures have come
+    float NightShown = -1.f, RainShown = -1.f, SoilShown = -1.f, WetShown = 0.f, GustShown = -1.f, Bright = 1.f, Lights = 1.f;      // Lights: of the rooms, which go on when their pictures have come
     double ChooseAt = 0., Seconds = 0.;
     bool bGlass = false, bFurnished = false, bWanted = true, bFew = false;     // bGlass: the glass is ours. bFurnished: and it looks into real rooms
 };

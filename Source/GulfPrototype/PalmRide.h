@@ -93,6 +93,7 @@ private:
     static FPalmRideState& Of(APalmVehicle& Car);
     static void Fit(const APalmVehicle& Car, FPalmRideState& State);
     static float Sits(const APalmVehicle& Car);
+    static void Shut(APalmVehicle& Car, FPalmRideState& State);
     static void Rub(const APalmVehicle& Car, FPalmRideState& State, float Dt);
     static void Tell(const APalmVehicle& Car, FPalmRideState& State, float Dt, float Along, float Across);
 };

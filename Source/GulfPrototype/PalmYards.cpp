@@ -391,7 +391,13 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
         if (!ForMany(*Kinds[I]))
         {
             // The map has these one by one, and so do we.
-            for (const FTransform& Each : At[I]) if (UStaticMeshComponent* const One = Put(Kinds[I], Each, bPalm ? 0.f : BushFar, bPalm)) One->SetWorldPositionOffsetDisableDistance(4500);
+            for (const FTransform& Each : At[I])
+                if (UStaticMeshComponent* const One = Put(Kinds[I], Each, bPalm ? 0.f : BushFar, bPalm))
+                {
+                    One->SetWorldPositionOffsetDisableDistance(4500);
+                    One->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;        // as below
+                    One->MarkRenderStateDirty();
+                }
             continue;
         }
         // They have coarser shapes for far away; this sort of part picks them by the group.
@@ -418,7 +424,7 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
 
 bool UPalmYards::Raise()
 {
-    if (!Stock->Made.IsValidIndex(Lot)) return true;
+    if (!Stock->Made.IsValidIndex(Lot) || !IsValid(Holder)) return true;
     FStock::FMade& Made = Stock->Made[Lot];
     const FTransform At = Lots[Lot].At;
     const double Hand = Lots[Lot].Hand;

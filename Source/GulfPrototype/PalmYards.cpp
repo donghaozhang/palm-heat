@@ -141,7 +141,7 @@ bool UPalmYards::Look()
             const FString Path = Mesh->GetPathName(), Name = Mesh->GetName();
             const double High = Mesh->GetBoundingBox().GetSize().Z;
             if (Name == TEXT("SM_Template_Map_Floor")) *Is = 1;
-            else if (Path.Contains(TEXT("/Foliage/")) && Name.Contains(TEXT("Palm")) && !Name.Contains(TEXT("Light")) && !Name.Contains(TEXT("Debris")) && High > 600. && ForMany(*Mesh)) Trees.Add(Mesh);
+            else if (Path.Contains(TEXT("/Foliage/")) && Name.Contains(TEXT("Palm")) && !Name.Contains(TEXT("Light")) && !Name.Contains(TEXT("Debris")) && High > 600.) Trees.Add(Mesh);
             else if (Name.Contains(TEXT("Shrub")) && High > 35. && High < 260. && ForMany(*Mesh)) Low.Add(Mesh);
         }
         if (*Is == 1) Boards.Add({Part, Part->Bounds.GetBox()});
@@ -376,6 +376,13 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
     for (int32 I = 0; I < Kinds.Num(); ++I)
     {
         if (At[I].Num() == 0) continue;
+        Plants += At[I].Num();
+        if (!ForMany(*Kinds[I]))
+        {
+            // The map has these one by one, and so do we.
+            for (const FTransform& Each : At[I]) if (UStaticMeshComponent* const One = Put(Kinds[I], Each, bPalm ? 0.f : FineFar, bPalm)) One->SetWorldPositionOffsetDisableDistance(4500);
+            continue;
+        }
         // They have coarser shapes for far away; this sort of part picks them by the group.
         auto* const Part = NewObject<UHierarchicalInstancedStaticMeshComponent>(Holder, NAME_None, RF_Transient);
         Holder->AddInstanceComponent(Part);
@@ -395,7 +402,6 @@ void UPalmYards::Grow(TConstArrayView<TObjectPtr<UStaticMesh>> Kinds, bool bPalm
         if (!bPalm) Part->SetCullDistances(int32(FineFar), int32(FineFar * 1.5f));
         Part->AddInstances(At[I], false, true);
         Part->RegisterComponent();
-        Plants += At[I].Num();
     }
 }
 
@@ -438,7 +444,7 @@ bool UPalmYards::Raise()
             for (int32 T = First; T < Mesh.Tris.Num(); ++T) for (FVector2f& Uv : Mesh.Tris[T].Uv) Uv = FVector2f(Uv.X * Wide, Uv.Y * High);
         }
         UMaterialInterface* const Slot = Wire;
-        Put(Mesh.Make(this, MakeArrayView(&Slot, 1), false), At, WireFar, false);
+        Put(Mesh.Make(this, MakeArrayView(&Slot, 1), !Wire->IsTwoSided()), At, WireFar, false);
     }
     Grow(Palms, true);
     Grow(Bushes, false);
@@ -590,7 +596,7 @@ void UPalmYards::Keep()
     if (const int32 Many = LevelsIn(*World); Many != Levels)
     {
         Levels = Many;
-        if (Boards.ContainsByPredicate([](const FBoard& B) { return !B.Is.IsValid(); }) || (Boards.Num() == 0 && Tries < 4)) Stage = EStage::Waits;
+        if (Boards.ContainsByPredicate([](const FBoard& B) { return !B.Is.IsValid(); }) || (Lots.Num() == 0 && Tries < 4)) Stage = EStage::Waits;
     }
 }
 

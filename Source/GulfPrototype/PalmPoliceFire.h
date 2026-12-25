@@ -50,6 +50,7 @@ struct FPalmPoliceFire
     static void PutAway(APalmPed& Officer, float After);
     /** For so long he looks there with his head, whichever way his body stands. */
     static void Glance(APalmPed& Officer, const FVector& At, float Seconds);
+    static float HeadTurn(const APalmPed& Officer);     // so many degrees to the right of where his body faces
 
 private:
     static bool Hold(APalmPed& Officer, struct FPalmPoliceFireState& State, AGulfCharacter& Hero, float Dt);     // as the squad has told him

@@ -1,6 +1,6 @@
 // What the light that comes back from the walls costs in every frame although nobody could tell the difference. No header: nothing else needs to know.
 //
-// The engine keeps a small photograph of every wall, a card, and lets the light bounce off those. Five things about it are settled here, each with its own
+// The engine keeps a small photograph of every wall, a card, and lets the light bounce off those. Six things about it are settled here, each with its own
 // switch; palm.Bounce.Thrift 0 hands all of them back as they were found.
 //
 // 1. Cards. The engine photographs the walls it already knows over and over, some forty in every frame, in case a colour has changed. Setting that up costs
@@ -16,6 +16,9 @@
 //    Off as well: at 2 degrees the same puddle loses a stripe of yellow. Wet streets are what this city is looked at for.
 // 5. People. What a ray meets of somebody who walks is built anew in every frame, of the form that is seen: up to 190,000 triangles for each who is near.
 //    A reflection in a puddle or in a door does not need them: so many steps coarser for the rays alone.
+// 6. Bodies. The same work, shared out over several frames instead: so many thousand triangles take their new pose in one frame, those that have waited
+//    longest first. Everybody stands where he is in every frame, only the pose the rays meet is some frames old. On a Mac the engine's clock for the
+//    graphics chip leaves this step out: look at the time of the whole frame. Off until it is measured (g14p).
 
 #include "PalmCityState.h"
 #include "PalmEngineSetting.h"
@@ -34,7 +37,7 @@ bool bAnew = true;      // a switch was turned: look at all of them
 void Turned(IConsoleVariable*) { bAnew = true; }
 
 TAutoConsoleVariable<int32> CVarThrift(TEXT("palm.Bounce.Thrift"), 1,
-    TEXT("1 = the light from the walls leaves out what nobody sees (palm.Bounce.Cards, Glass, Small, Rays, People), 0 = all as the engine does it. Followed while playing."),
+    TEXT("1 = the light from the walls leaves out what nobody sees (palm.Bounce.Cards, Glass, Small, Rays, People, Bodies), 0 = all as the engine does it. Followed while playing."),
     FConsoleVariableDelegate::CreateStatic(&Turned));
 TAutoConsoleVariable<float> CVarCards(TEXT("palm.Bounce.Cards"), 60.f,
     TEXT("Seconds between two rounds in which the known walls are photographed anew; also after a change of light, rain or map. 0 = all the time, as the engine does it."),
@@ -49,13 +52,17 @@ TAutoConsoleVariable<float> CVarRays(TEXT("palm.Bounce.Rays"), 0.f,
 
 TAutoConsoleVariable<int32> CVarPeople(TEXT("palm.Bounce.People"), 0,
     TEXT("How many steps coarser than the form that is seen the rays meet people; 0 = the same, as before."), FConsoleVariableDelegate::CreateStatic(&Turned));
+TAutoConsoleVariable<int32> CVarBodies(TEXT("palm.Bounce.Bodies"), 0,
+    TEXT("How many thousand triangles of what the rays meet of people and cars take their new pose in one frame, in turn; 0 = all of them in every frame, as before."),
+    FConsoleVariableDelegate::CreateStatic(&Turned));
 
 constexpr float Round = 6.f;            // seconds until every card has had its turn, at 45 frames a second or more
 constexpr float Arrival = 30.f;         // and while a map arrives, for its lamps and paints go on one after another
 constexpr float DarkStep = .04f, WetStep = .1f;
 
 FPalmEngineSetting Again{TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction")}, Panes{TEXT("r.Lumen.TranslucencyReflections.RadianceCache")},
-    Least{TEXT("r.LumenScene.SurfaceCache.CardMinResolution")}, Angle{TEXT("r.RayTracing.Culling.Angle")}, Folk{TEXT("r.RayTracing.Geometry.SkeletalMeshes.LODBias")};
+    Least{TEXT("r.LumenScene.SurfaceCache.CardMinResolution")}, Angle{TEXT("r.RayTracing.Culling.Angle")}, Folk{TEXT("r.RayTracing.Geometry.SkeletalMeshes.LODBias")},
+    Poses{TEXT("r.RayTracing.DynamicGeometry.MaxUpdatePrimitivesPerFrame")};
 
 TWeakObjectPtr<const UWorld> Known;
 int32 Rounds = 0;
@@ -123,14 +130,16 @@ bool Look(float)
         const int32 Texels = CVarSmall.GetValueOnGameThread();
         const float Degrees = CVarRays.GetValueOnGameThread();
         const int32 Coarser = FMath::Clamp(CVarPeople.GetValueOnGameThread(), 0, 3);
+        const int32 Thousands = FMath::Clamp(CVarBodies.GetValueOnGameThread(), 0, 100000);
         Least.Put(bOn && Texels > 0 ? *FString::FromInt(Texels) : nullptr);
         Angle.Put(bOn && Degrees > 0.f ? *FString::SanitizeFloat(Degrees) : nullptr);
         Folk.Put(bOn && Coarser > 0 ? *FString::FromInt(Coarser) : nullptr);
+        Poses.Put(bOn && Thousands > 0 ? *FString::FromInt(Thousands * 1000) : nullptr);
         if (!bOn || Every <= 0.f) Again.Put(nullptr);
         bInRound = true;            // as the engine has it now: the next lines end it
         RoundEnds = 0.;
-        UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE thrift=%d cards_every_s=%.0f glass=%d small=%d rays=%.1f people=%d was: refresh=%s glass=%s small=%s angle=%s people=%s"), bOn ? 1 : 0,
-            Every, CVarGlass.GetValueOnGameThread(), Texels, Degrees, Coarser, *Again.Was, *Panes.Was, *Least.Was, *Angle.Was, *Folk.Was);
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE thrift=%d cards_every_s=%.0f glass=%d small=%d rays=%.1f people=%d bodies=%d was: refresh=%s glass=%s small=%s angle=%s people=%s bodies=%s"), bOn ? 1 : 0,
+            Every, CVarGlass.GetValueOnGameThread(), Texels, Degrees, Coarser, Thousands, *Again.Was, *Panes.Was, *Least.Was, *Angle.Was, *Folk.Was, *Poses.Was);
     }
     PutPanes(nullptr);
     if (!bOn || Every <= 0.f) return true;
@@ -154,8 +163,8 @@ bool Look(float)
 
 FAutoConsoleCommand Say(TEXT("palm.Bounce.Status"), TEXT("palm.Bounce.Status: one line on what the light from the walls leaves out now."), FConsoleCommandDelegate::CreateLambda([]
 {
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE status thrift=%d in_round=%d rounds=%d last_why=%s refresh=%s glass=%s small=%s angle=%s people=%s"), CVarThrift.GetValueOnGameThread(), bInRound ? 1 : 0,
-        Rounds, Why, *Again.Has(), *Panes.Has(), *Least.Has(), *Angle.Has(), *Folk.Has());
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOUNCE status thrift=%d in_round=%d rounds=%d last_why=%s refresh=%s glass=%s small=%s angle=%s people=%s bodies=%s"), CVarThrift.GetValueOnGameThread(), bInRound ? 1 : 0,
+        Rounds, Why, *Again.Has(), *Panes.Has(), *Least.Has(), *Angle.Has(), *Folk.Has(), *Poses.Has());
 }));
 
 FDelayedAutoRegisterHelper Begin(EDelayedRegisterRunPhase::EndOfEngineInit, []

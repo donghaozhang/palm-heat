@@ -7,12 +7,25 @@
 
 class APalmVehicle;
 struct FStaticMeshLODResources;
+class UBoxComponent;
 class UInstancedStaticMeshComponent;
+class USceneComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
 struct FMinimalViewInfo;
+
+/** The parts of a car that a blow changes: UPalmCarWreck::MetalOf. */
+struct FPalmCarMetal
+{
+    UStaticMeshComponent* Pieces[3] = {};           // the body, the left door, the right one
+    TArray<UStaticMeshComponent*, TInlineAllocator<8>> Extras;
+    USceneComponent* Model = nullptr;
+    UBoxComponent* Hull = nullptr;
+    FVector Size = FVector(450., 180., 140.);
+    bool bBends = false;                            // it is a car of the pack
+};
 
 struct FPalmCarWreckOne
 {
@@ -73,6 +86,8 @@ public:
     static bool Reshaped(const APalmVehicle& Car);
     /** Tells the skin of a damaged car once more what its dents are. */
     static void Redraw(APalmVehicle& Car);
+    /** What of it can be dented. */
+    static FPalmCarMetal MetalOf(const APalmVehicle& Car);
 
     static void Before(APalmVehicle& Car);
     static void After(APalmVehicle& Car, float Dt);

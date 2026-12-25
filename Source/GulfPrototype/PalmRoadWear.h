@@ -28,7 +28,7 @@ public:
     FString Status() const;
 
 private:
-    static constexpr int32 Most = 8;
+    static constexpr int32 Most = 8, Kept = 12;        // pictures up at once; and pictures there are, so that a cut back to where the camera was finds its street
     struct FPiece { int32 Road = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f; bool bPainted = false, bWanted = false; };
 
     bool Begin(UWorld& World);
@@ -50,6 +50,6 @@ private:
     TSharedPtr<PalmWearPaint::FJob, ESPMode::ThreadSafe> Painting;
     FPalmBlack Black;
     int32 PaintSlot = INDEX_NONE, Hung = 0;
-    float NextChoice = 0.f;
+    float NextChoice = 0.f, WetShown = 0.f;
     bool bOn = false, bMissing = false;
 };

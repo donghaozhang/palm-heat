@@ -28,6 +28,7 @@ TAutoConsoleVariable<float> CVarShoulderKg(TEXT("palm.Shoulder.Kg"), 30.f,
 
 constexpr float Man = 80.f;             // kg
 constexpr float Light = 12.f;           // up to here a thing flies, from there on it is shoved
+constexpr float Scrapes = 2.5f;         // what is shoved lies again after a few steps, however fast he came
 constexpr int32 AFrame = 2;             // so many give way in one frame: each of them is a new actor
 constexpr int32 KnocksASecond = 8, Deepest = 3;
 
@@ -56,6 +57,7 @@ void UPalmShoulder::Tick(float DeltaSeconds)
         {
             UStaticMeshComponent* const Its = Body->GetStaticMeshComponent();
             if (!Its->IsSimulatingPhysics()) Its->SetSimulatePhysics(true);
+            if (Its->BodyInstance.GetMassOverride() > Light) Its->SetLinearDamping(Scrapes);
             Its->SetPhysicsLinearVelocity(Each.Velocity);
             Its->SetPhysicsAngularVelocityInRadians(Each.Spin);
         }
@@ -92,6 +94,7 @@ void UPalmShoulder::Turn(bool bTo)
     bOn = bTo;
     LooksAt = 0.;
     Bumps.Reset();
+    Starts.Reset();
     Knocks.Reset();
     Presses.Reset();
     if (FPalmBeachLoose* const Tells = FPalmBeachProps::Loosened(World))
@@ -104,6 +107,8 @@ void UPalmShoulder::Turn(bool bTo)
     {
         for (const TWeakObjectPtr<UStaticMeshComponent>& Each : NoStep) if (UStaticMeshComponent* const Part = Each.Get()) Part->CanCharacterStepUpOn = ECB_Yes;
         NoStep.Reset();
+        for (const FBody& Each : Flying) if (AStaticMeshActor* const Body = Each.Body.Get()) Body->GetStaticMeshComponent()->SetNotifyRigidBodyCollision(false);
+        Flying.Reset();
         Pieces = 0;
         UE_LOG(LogPalmShoulder, Display, TEXT("PALM_SHOULDER off: given=%d knocked_on=%d"), Given, Passed);
     }
@@ -153,15 +158,17 @@ void UPalmShoulder::OnBump(UPrimitiveComponent* Mine, AActor* Other, UPrimitiveC
     FVector Pace = Legs->GetLastUpdateVelocity();
     Pace.Z = 0.;
     const double Now = GetWorld()->GetTimeSeconds();
+    // Who only walks along the street goes round what stands there, and a guest must not push the chair away that he comes for: others have to run, or to get no further for a while.
+    const bool bHero = Who->IsPlayerControlled(), bLight = Row->Kg <= Light;
     bool bPressed = false;
-    if (FVector::DotProduct(Pace, Into) < (Row->Kg <= Light ? 60. : 230.))
+    if (FVector::DotProduct(Pace, Into) < (bHero && bLight ? 60. : 230.))
     {
         // He stands against it already. A push moves it as well, a table after a moment.
         if (FVector::DotProduct(Legs->GetCurrentAcceleration().GetSafeNormal2D(), Into) < .5) return;
         FPress& Press = Presses.FindOrAdd(Who);
         if (Press.Part != Part || Now > Press.Last + .25) { Press.Part = Part; Press.Since = Now; }
         Press.Last = Now;
-        if (Now < Press.Since + (Row->Kg <= Light ? .12 : .4)) return;
+        if (Now < Press.Since + (!bHero ? .8 : bLight ? .12 : .4)) return;
         Pace = Into * 170.;
         bPressed = true;
     }
@@ -188,7 +195,7 @@ void UPalmShoulder::Give(const FBump& Bump)
     for (AStaticMeshActor* const Body : Bodies)
     {
         UStaticMeshComponent* const Its = Body->GetStaticMeshComponent();
-        const float Kg = FMath::Max(Its->GetMass(), .5f);
+        const float Kg = FMath::Max(Its->BodyInstance.GetMassOverride(), .5f);       // GetMass complains about a body that does not move yet
         All += Kg;
         if (Keeper)
         {

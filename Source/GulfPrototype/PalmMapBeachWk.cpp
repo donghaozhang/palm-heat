@@ -1343,7 +1343,7 @@ void Cue(UWorld* World, double DeltaSeconds)
         FKnown* const K = GKnown.FindByPredicate([Ped](const FKnown& One) { return One.Ped.Get() == Ped; });
         if (FVector::DotProduct((P - Eye).GetSafeNormal2D(), Ahead) <= Edge) { Comes += K && Now < K->Cued + 12.; continue; }
         if (Rays-- > 0 && !IsOpen(World, Eye, P + FVector(0., 0., 70.))) continue;
-        In += !(bNew && Life && Life->HasSeat(*Ped));      // full tables do not make a street of it
+        In += !(bNew && (FVector::DistSquared2D(P, Eye) > FMath::Square(3000. / Zoom) || (Life && Life->HasSeat(*Ped))));      // for a new picture: full tables do not make a street of it, nor do some specks at its far end
         There.Add(P);
         if (K) K->Shown = Now;
     }

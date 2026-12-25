@@ -124,6 +124,26 @@ TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, T
             }
             Order.Room.Add(Free * 6 >= Parts ? Room : 0.);
         }
+        // Whoever builds the ground floors comes 24 metres far from a kerb, and does all of a wall that stands within ten. What is well beyond that is ours.
+        // Measured as PalmBeachTraffic::OnCarriageway does: the longer of the two ways to a road, and one that ended a while ago does not count.
+        const auto Away = [&](const FVector& At)
+        {
+            double Least = 1.e9;
+            for (const FPalmHouseRoad& R : Roads)
+            {
+                const double Span = R.HalfLong + R.HalfWide + 150.;
+                if (FMath::Abs(At.X - R.X) > Span || FMath::Abs(At.Y - R.Y) > Span) continue;
+                const FVector D = Turn(At - FVector(R.X, R.Y, 0.), -R.Yaw);
+                Least = FMath::Min(Least, FMath::Max(FMath::Abs(D.X) - R.HalfLong, FMath::Abs(D.Y) - R.HalfWide));
+            }
+            return Least;
+        };
+        for (int32 W = 0; W < Shape.Walls.Num(); ++W)
+        {
+            const FPalmHouseWall& Wall = Shape.Walls[W];
+            if (Away(World(Wall.Spot.At(Wall.Wide * .5, 0., 60.))) < 1400.) continue;
+            for (const auto& Pane : Wall.Panes) if (Pane.U < 380. && Away(World(Wall.Spot.At(Pane.R, 0., 0.))) > 2450.) Order.Afar.Add({W, Pane.R - 5., Pane.R + 5., 380.});
+        }
         // A wall looks at a road when most of it does and no house is between. Where none does, the road may be further off, behind a yard, or it ended a moment ago.
         struct FTry { double More, Most; };
         bool bSees = false;

@@ -73,6 +73,7 @@ private:
     int32 FearSlot = INDEX_NONE;    // his place in its list
     float Swerve = 0.f;             // degrees he keeps beside the straight way to Goal, to let somebody by
     float Pace = 1.f;               // of his walk, times the usual one
+    float HalfWay = 0.f;            // so far to each side of Home he walks; 0: as far as his role does
     void Decide(float Step);
     void NextStop();
     void TurnToSpeaker(float DeltaSeconds);

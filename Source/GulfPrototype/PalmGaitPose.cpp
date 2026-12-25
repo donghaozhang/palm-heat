@@ -22,6 +22,8 @@ constexpr float LeanBackAll = 19.f, LeanForeAll = 31.f;                 // with 
 constexpr float LeanLegs = .40f, LeanHip = .45f;                        // shares: the whole man over his shoes, and the pelvis. The spine has the rest
 constexpr float GiveBack = 6.f, GiveElse = 2.f;                         // cm the knees give way at fourteen degrees
 constexpr float ArmsFore = 17.f, ArmsOut = 13.f;                        // degrees at fourteen
+constexpr float SwingFrom = 130.f, SwingFull = 205.f, SwingEnds = 300.f, SwingGone = 400.f;       // cm/s: a jog. The running model has arms of its own
+constexpr float SwingJog = .5f, SwingSets = .35f, SwingMost = 17.f, SwingMiddle = .45f;          // so much further than the clip, and while he sets off; degrees; seconds
 
 // The shoes. cm, cm/s, degrees, seconds.
 constexpr float PlantHigh = 2.6f, PlantRises = 40.f, PlantGoes = 120.f; // this low, this quiet: it has come down
@@ -54,7 +56,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     Grip = FMath::Clamp(Grip + (bFeet && bPlant ? Dt / .08f : -Dt / .10f), 0.f, 1.f);
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
-        Amount = Grip = Step = Stood = 0.f;
+        Amount = Grip = Step = Stood = Swing = 0.f;
         Lean = LeanRate = FVector2D::ZeroVector;
         Change = FVector::ZeroVector;
         bHas = bStill = false;
@@ -104,6 +106,10 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     const float Fast = FMath::SmoothStep(LeanFastFrom, LeanFastTo, Speed);
     const float Upright = FMath::Lerp(LeanSlow, 1.f, FMath::SmoothStep(LeanSlowFrom, LeanSlowTo, Speed));
     const FVector Pull = Fore * (Along * (Along > 0. ? LeanForward : Upright)) + (Change - Fore * Along) * FMath::Lerp(LeanAcross, LeanAcrossFast, Fast);
+    // The arms go with the pace: the clip of the jog hardly takes the hands along.
+    const float Jogs = FMath::SmoothStep(SwingFrom, SwingFull, Speed) * (1.f - FMath::SmoothStep(SwingEnds, SwingGone, Speed));
+    const float Sets = FMath::Clamp(float(Along) / 500.f, 0.f, 1.f) * (1.f - Fast);
+    Swing += ((Along > -300. && !bAtThing ? Jogs * SwingJog + Sets * SwingSets : 0.f) - Swing) * GaitEase(Dt, .16f);
     const float Size = FMath::Max(0.f, float(Pull.Size()) - LeanQuiet);
     const FVector Way = Pull.GetSafeNormal() * double(LeanMost * (1.f - FMath::Exp(-Size / LeanAt)) * FMath::Clamp(Share, 0.f, 1.f));
     const FVector2D Goal(Way.X, Way.Y);
@@ -121,6 +127,7 @@ void FPalmGaitPose::FindBones(const FBoneContainer& Bones)
 {
     Serial = Bones.GetSerialNumber();
     static const FName Parts[Count] = {TEXT("pelvis"), TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("neck_01"), TEXT("head"), TEXT("upperarm_l"), TEXT("upperarm_r")};
+    static const FName Elbows[2] = {TEXT("lowerarm_l"), TEXT("lowerarm_r")};
     static const FName Legs[4][2] = {{TEXT("thigh_l"), TEXT("thigh_r")}, {TEXT("calf_l"), TEXT("calf_r")}, {TEXT("foot_l"), TEXT("foot_r")}, {TEXT("ball_l"), TEXT("ball_r")}};
     const auto Find = [&Bones](FName Name)
     {
@@ -139,7 +146,8 @@ void FPalmGaitPose::FindBones(const FBoneContainer& Bones)
         Calf[I] = Find(Legs[1][I]);
         Foot[I] = Find(Legs[2][I]);
         Ball[I] = Find(Legs[3][I]);
-        bBones &= Thigh[I] != INDEX_NONE && Calf[I] != INDEX_NONE && Foot[I] != INDEX_NONE && Ball[I] != INDEX_NONE;
+        Elbow[I] = Find(Elbows[I]);
+        bBones &= Elbow[I] != INDEX_NONE && Thigh[I] != INDEX_NONE && Calf[I] != INDEX_NONE && Foot[I] != INDEX_NONE && Ball[I] != INDEX_NONE;
         if (bBones) ThighFront[I] = GaitFront(Bones, FCompactPoseBoneIndex(Thigh[I]));
     }
 }
@@ -326,19 +334,20 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
     }
     Output.Pose[HipBone] = HipNow.GetRelativeTransform(Base);
 
-    // ---- the spine has the rest of the lean, the eyes stay on the way, the arms go out when he brakes
+    // ---- the spine has the rest of the lean, the eyes stay on the way, the arms swing with the pace and go out when he brakes
+    const auto Set = [&](int32 Bone, const FQuat& Above, const FQuat& Own)
+    {
+        const FCompactPoseBoneIndex Index(Bone);
+        const FQuat Up = Above * Space.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Index)).GetRotation();
+        FTransform Local = Output.Pose[Index];
+        Local.SetRotation((Up.Inverse() * Own * Above * Space.GetComponentSpaceTransform(Index).GetRotation()).GetNormalized());
+        Output.Pose[Index] = Local;
+    };
+    FQuat Above = FQuat::Identity;
     if (Angle > .01)
     {
-        const auto Set = [&](int32 Bone, const FQuat& Above, const FQuat& Own)
-        {
-            const FCompactPoseBoneIndex Index(Bone);
-            const FQuat Up = Above * Space.GetComponentSpaceTransform(Bones.GetParentBoneIndex(Index)).GetRotation();
-            FTransform Local = Output.Pose[Index];
-            Local.SetRotation((Up.Inverse() * Own * Above * Space.GetComponentSpaceTransform(Index).GetRotation()).GetNormalized());
-            Output.Pose[Index] = Local;
-        };
         const FQuat Part(Axis, Turned * (1. - LeanHip) / 3.);
-        FQuat Above = ByHip;
+        Above = ByHip;
         for (const int32 Bone : {Body[Back1], Body[Back2], Body[Back3]})
         {
             Set(Bone, Above, Part);
@@ -347,12 +356,17 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
         const FQuat Nods(Axis, -.35 * Turned);
         Set(Body[Neck], Above, Nods);
         Set(Body[Head], Nods * Above, Nods);
-        if (const double Arms = FMath::Min(Back, 1.3) * Free; Arms > .01)
-            for (int32 I = 0; I < 2; ++I)
-            {
-                const FQuat Out(FVector(0., I == 0 ? -1. : 1., 0.), FMath::DegreesToRadians(ArmsOut * Arms)), Before(FVector::XAxisVector, FMath::DegreesToRadians(ArmsFore * Arms));
-                Set(Body[ArmL + I], Above, Out * Before);
-            }
+    }
+    const double Arms = Angle > .01 ? FMath::Min(Back, 1.3) * Free : 0.;
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const FVector Hangs = Of(Elbow[I]).GetLocation() - Of(Body[ArmL + I]).GetLocation();
+        const float At = float(FMath::RadiansToDegrees(FMath::Atan2(Hangs.Y, FMath::Max(-Hangs.Z, .2 * Hangs.Size()))));
+        if (bMoves) Middle[I] += (At - Middle[I]) * GaitEase(Dt, SwingMiddle);
+        const double Further = FMath::Clamp(double((At - Middle[I]) * Swing), -double(SwingMost), double(SwingMost)) * Free * Amount;
+        if (Arms <= .01 && FMath::Abs(Further) < .05) continue;
+        const FQuat Out(FVector(0., I == 0 ? -1. : 1., 0.), FMath::DegreesToRadians(ArmsOut * Arms)), Before(FVector::XAxisVector, FMath::DegreesToRadians(ArmsFore * Arms + Further));
+        Set(Body[ArmL + I], Above, Out * Before);
     }
     PalmGait::Told(float(Angle) * (Way.Y < 0. ? 1.f : 0.f), float(Angle) * (Way.Y < 0. ? 0.f : 1.f), Kept, Reach);
 }

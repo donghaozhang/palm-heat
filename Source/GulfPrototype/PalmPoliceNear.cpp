@@ -664,9 +664,10 @@ bool FPalmPoliceNear::TryPut(UWorld& World, APlayerController& PC, APawn& Pawn, 
 
         if (Own < 0 && Law::On()) Own = ClipPolice::NearestLane(Him, 11000., 2600., nullptr, HimAlong, HimSide);
         // He drives on the wrong side of the road: behind him, not towards him.
-        if (const APalmVehicle* const HisCar = CVarPoliceFresh.GetValueOnGameThread() != 0 ? Cast<APalmVehicle>(&Pawn) : nullptr; HisCar && HisCar->Road.Velocity.Size2D() > 500.)
+        const APalmVehicle* const HisCar = CVarPoliceFresh.GetValueOnGameThread() != 0 ? Cast<APalmVehicle>(&Pawn) : nullptr;
+        if (const FVector HisWay = !HisCar ? FVector::ZeroVector : Believes(&World) ? HowHeGoes(Pawn) : HisCar->Road.Velocity; HisWay.Size2D() > 500.)
         {
-            const FVector2D Goes = FVector2D(HisCar->Road.Velocity).GetSafeNormal();
+            const FVector2D Goes = FVector2D(HisWay).GetSafeNormal();
             double Along = 0., Side = 0.;
             if (const int32 With = ClipPolice::NearestLane(Him, 3000., 600., &Goes, Along, Side); With >= 0) Own = With;
         }

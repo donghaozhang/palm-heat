@@ -23,7 +23,10 @@ TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his ca
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
-constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain[2] = { 2.6f, 1.4f }, RimDull[2] = { .45f, .5f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint. They reach no further than they must, or whoever walks behind him lights up
+constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain = 2.6f, RimDull[2] = { .45f, 1.f }, RimSize[2] = { 22.f, 40.f }, RimSoft[2] = { 90.f, 170.f };        // for a man and for a car. They reach no further than they must, or whoever walks behind him lights up
+// Clear coat is a mirror. With all of the shine the bonnet was one pale sheet where the town should be seen in it, and a long lamp left a white patch with a hard edge at the foot of the windscreen. So a car gets the light and next to none of the shine.
+// By day and by night: so much of the light, so much of the shine; and never more light than white paint can bear.
+constexpr float CarGain[2] = { 2.4f, 1.15f }, CarShine[2] = { .02f, .08f }, CarMost = 1.5f;
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
 
@@ -69,7 +72,7 @@ int32 UPalmRim::Mark(FMarks& Its, const AActor* Whose, int32 Most)
         Its.Whose = Whose;
     }
     if (!Whose) return 0;
-    if (Its.Parts.Num() > 96) Its.Parts.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Gone) { return !Gone.IsValid(); });       // guns and shirts of hours ago
+    Its.Parts.RemoveAllSwap([](const TWeakObjectPtr<UPrimitiveComponent>& Gone) { return !Gone.IsValid(); }, EAllowShrinking::No);       // the edges of a car's doors are made anew at every cut
     int32 Told = 0;
     TInlineComponentArray<UPrimitiveComponent*> Parts(Whose);
     // What somebody else has hung on him or on the car, a gun, a driver, a lamp's glass, is in the picture, too. He himself, when he sits in it, is on his own list.
@@ -117,7 +120,7 @@ bool UPalmRim::Make(UWorld& World)
         Light->LightFalloffExponent = 1.5f;
         Light->InverseExposureBlend = 1.f;              // measured in the picture, not in the world: the same edge however wide the eye is open
         Light->Intensity = 0.f;
-        Light->SpecularScale = 1.f;                     // black cloth and dark paint have no edge but the shine
+        Light->SpecularScale = 1.f;                     // black cloth has no edge but the shine
         Light->IndirectLightingIntensity = 0.f;
         Light->VolumetricScatteringIntensity = 0.f;
         Light->CastShadows = false;
@@ -135,18 +138,20 @@ bool UPalmRim::Make(UWorld& World)
     return true;
 }
 
-void UPalmRim::Shape(bool bForCar)
+void UPalmRim::Shape(bool bForCar, float Night)
 {
-    if (bShaped && bWheels == bForCar) return;
+    const float Shine = bForCar ? FMath::Lerp(CarShine[0], CarShine[1], Night) : 1.f;       // in a few steps from day to night, for each time the renderer takes the light in anew
+    if (bShaped && bWheels == bForCar && FMath::Abs(Shine - Shone) < .018f) return;
     bShaped = true;
     bWheels = bForCar;
+    Shone = Shine;
     for (UPointLightComponent* const Light : Lights)
     {
         Light->SetAttenuationRadius(RimReach[bForCar]);
         Light->SetSourceRadius(RimSize[bForCar]);
         Light->SetSoftSourceRadius(RimSoft[bForCar]);
-        Light->SetSourceLength(RimLong[bForCar]);
-        Light->SetDiffuseScale(RimDull[bForCar]);       // more shine than light: black trousers and dark paint get their edge, and a white shirt does not burn
+        Light->SetDiffuseScale(RimDull[bForCar]);       // for a man more shine than light: black trousers get their edge, and a white shirt does not burn
+        Light->SetSpecularScale(Shine);
     }
 }
 
@@ -206,7 +211,17 @@ const AActor* UPalmRim::InPicture(const UWorld& World, const AActor& Him, const 
     double Least = 1.2;
     const auto Try = [&](const AActor& One, double Reach, double Handicap)
     {
-        const FVector Way = One.GetActorLocation() - Eye;
+        // Of a car the part counts that is next to the middle of the picture: a close view of its nose is about the car, too, although its middle is out of sight.
+        FVector At = One.GetActorLocation();
+        if (const APalmVehicle* const Ride = Cast<APalmVehicle>(&One))
+        {
+            const FTransform Frame(Ride->GetActorQuat(), At);
+            const FVector From = Frame.InverseTransformPosition(Eye), To = Frame.InverseTransformVector(Ahead), Half = Ride->GetHullExtentOld();
+            FVector Next = FVector::ZeroVector;
+            for (int32 I = 0; I < 3; ++I) Next = (From + To * FMath::Max(60., FVector::DotProduct(Next - From, To))).BoundToBox(-Half, Half);      // to and fro between the line of sight and the box
+            At = Frame.TransformPosition(Next);
+        }
+        const FVector Way = At - Eye;
         const double Along = FVector::DotProduct(Way, Ahead), Wide = Way.Size() * Open / .84;      // as far away as it looks: a long lens brings it near
         if (One.IsHidden() || Along < 40. || Wide > Reach) return;
         const double Beside = FMath::Max(0., Way.SizeSquared() - Along * Along) / FMath::Square(Along * Open);      // 0 in the middle of the picture, 1 at its edge
@@ -311,7 +326,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     // Where they stand: behind him as the camera sees him, so that nothing but his edges and what looks up is lit.
     const bool bRides = Rides != nullptr;
     const FVector Half = bRides ? Rides->GetHullExtentOld() : FVector(30., 30., 90.), Centre = Whom->GetActorLocation();
-    Shape(bRides && Rides->GetVehicleKind() == EPalmVehicleKind::Car);
+    Shape(bRides && Rides->GetVehicleKind() == EPalmVehicleKind::Car, Night);
     const FVector Way = Centre - Eye, View = Way.GetSafeNormal2D(.01, Looking.Vector().GetSafeNormal2D()), Right(-View.Y, View.X, 0.);
     const FVector Nose = bRides ? Rides->GetActorForwardVector().GetSafeNormal2D() : View;
     const double Along = FMath::Abs(FVector::DotProduct(Nose, View)), Across = FMath::Abs(FVector::DotProduct(Nose, Right));
@@ -344,7 +359,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
         if (Most > 0.f) Sum += Lamps * (Lamp / Most);
         const float Full = Strongest(Sum);
-        Goals[I].Shines = Full * RimGain[bWheels] * Strength * Seen * Room;
+        Goals[I].Shines = (bWheels ? FMath::Min(Full * FMath::Lerp(CarGain[0], CarGain[1], Night), CarMost) : Full * RimGain) * Strength * Seen * Room;
         if (Full > 0.f) Goals[I].Colour = Sum * (1.f / Full);
     }
     // When the frames come late the weaker one goes.
@@ -358,7 +373,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         UPointLightComponent* const Light = Lights[I];
         if (!Light) continue;
         FSide& Side = Sides[I];
-        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 12.f : 3.f);
+        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 6.f : 2.f);
         Side.Colour = bCut || Side.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Side.Colour, Goals[I].Colour, DeltaSeconds, 2.f);
         const bool bOn = Side.Shines > .01f;
         if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
@@ -366,7 +381,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         if (!FMath::IsNearlyEqual(Light->Intensity, Side.Shines, .004f)) Light->SetIntensity(Side.Shines);
         if (const FColor Tint = Side.Colour.ToFColorSRGB(); Tint != Light->LightColor) Light->SetLightColor(Side.Colour);
         const FVector Hand = I ? Right : -Right;
-        Light->SetWorldLocationAndRotation(Centre + View * Back + Hand * Aside + FVector(0., 0., Over), FRotationMatrix::MakeFromZX(Hand, View).ToQuat());     // a long light lies across the picture
+        Light->SetWorldLocation(Centre + View * Back + Hand * Aside + FVector(0., 0., Over));
     }
     // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
     Lifts = FMath::Lerp(1.f, 1.55f, Night);

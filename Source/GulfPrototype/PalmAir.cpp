@@ -4,6 +4,7 @@
 #include "PalmMap.h"
 #include "PalmMapBeachLook.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmMist.h"
 #include "PalmWeather.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -45,7 +46,7 @@ constexpr FAirHour Pouring = {0.f, .78f, .12f, 4300.f, .95f, 0.f, .45f, .48f, .5
 
 constexpr double Yard = 40000.;                         // where Veil is measured
 constexpr float MistFall = 5.f, MistDeep = 300.f;       // the mist halves with every two metres, and is thickest three metres below the street, on the beach: roofs and crowns stand out of it
-constexpr float MistThick = .26f;                       // there, in the fog's own unit
+constexpr float MistThick = .26f, MistRest = .18f;      // there, in the fog's own unit; and what is left of it everywhere when the rest lies in banks
 
 FAirHour AirAt(float Hour)
 {
@@ -152,7 +153,7 @@ UPalmAir::FNumbers UPalmAir::Want(const FNumbers& Look, double Stands) const
     // The first layer cannot be moved up or down, so it gets what it would have at the height where the fog itself stands.
     const float Up = float(Stands - (Street - MistDeep)) / 1000.f;
     Out.LowFall = MistFall;
-    Out.Low = Air.Mist * FMath::Clamp(CVarAirMist.GetValueOnGameThread(), 0.f, 4.f) * (1.f - .7f * Rain) * MistThick * FMath::Pow(2.f, FMath::Clamp(-MistFall * Up, -40.f, 40.f));
+    Out.Low = Air.Mist * FMath::Clamp(CVarAirMist.GetValueOnGameThread(), 0.f, 4.f) * (1.f - .7f * Rain) * (UPalmMist::InBanks() ? MistRest : MistThick) * FMath::Pow(2.f, FMath::Clamp(-MistFall * Up, -40.f, 40.f));
     const auto Tint = [](const FAirHour& Of) { return FLinearColor(Of.Red, Of.Green, Of.Blue); };
     Out.Fog = Look.Fog * FMath::Lerp(Tint(Air), FMath::Lerp(Tint(Pouring), Tint(PouringLate), City.Darkness), City.Cloud);
     Out.Sun = Look.Sun * Air.Sun;
@@ -239,6 +240,14 @@ void UPalmAir::Tick(float DeltaSeconds)
     bOn = true;
     Told = Tell;
     UE_LOG(LogTemp, Display, TEXT("PALM_HAZE on fogs=%d pours=%d %s"), Hazes.Num(), Tell, *Status());
+}
+
+UPalmAir::FMist UPalmAir::Mist() const
+{
+    if (!bOn || Hazes.Num() == 0) return FMist();
+    const FPalmCityState& City = PalmCity::Now(GetWorld());
+    const FNumbers& Is = Hazes[0].Shown;
+    return {AirAt(City.Hour).Mist * FMath::Clamp(CVarAirMist.GetValueOnGameThread(), 0.f, 4.f) * (1.f - Pours(City)), Is.Ring, Is.Fog, Is.Sun};
 }
 
 FString UPalmAir::Status() const

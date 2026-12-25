@@ -72,6 +72,27 @@ float Uneven(const FVector& At)
 /** On a slope a car feels its own weight pull along the road. */
 float Slope(float Degrees) { return 980.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Degrees, -35.f, 35.f))); }
 
+/** The four gears one hears (UPalmCarSound): for a moment after a change the engine does not push, and the nose dips. */
+struct FGears
+{
+    int32 Gear = 0;
+    float Since = 1.f;
+
+    /** Speed: in parts of what the engine can reach. True: it has changed just now. */
+    bool Turn(float Speed, float Push, float Dt)
+    {
+        static constexpr float Reach[] = { .30f, .52f, .78f, 1.15f };
+        Since += Dt;
+        if (Since <= .45f) return false;
+        const int32 Was = Gear;
+        if (Gear < 3 && Speed > Reach[Gear] * FMath::Lerp(.56f, .88f, Push)) ++Gear;
+        else if (Gear > 0 && FMath::Abs(Speed) < Reach[Gear - 1] * FMath::Lerp(.40f, .62f, Push)) --Gear;
+        if (Gear == Was) return false;
+        Since = 0.f;
+        return true;
+    }
+};
+
 /** What all of it takes of a frame. Said every half minute. */
 struct FCost
 {
@@ -127,6 +148,8 @@ struct FPalmRideState
     float Hangs[4] = {};                    // how far each wheel is drawn from where it sits in the car
     FVector At = FVector::ZeroVector, Speed = FVector::ZeroVector;      // after the last step
     float Hush = 0.f, Shake = 0.f, Idle = 0.f, Stood = 0.f;
+    float Steer = 0.f;                      // how far the front wheels are drawn turned, radians
+    PalmRide::FGears Gears;
     double Asked = -1.;                     // when he wanted to get out of it
     uint8 Level = 2, Blind = 0;
     bool bLaid = false;                     // it stands on its springs
@@ -162,12 +185,14 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
     S.bSports = Build == EBuild::Sports;
     S.Level = PalmRide::LevelOf(V, V.Driver != nullptr);
     S.Blind = uint8(V.GetUniqueID() & 3);
+    S.Steer = V.Road.SteerAngle;
 
     static TWeakObjectPtr<const UWorld> Where;
     static TSet<FString> Said;
     if (Where.Get() != V.GetWorld())
     {
         Where = V.GetWorld(); Said.Reset();
+        FPalmSkid::Ready(V.GetWorld());         // while the picture is still black
         UE_LOG(LogTemp, Display, TEXT("PALM_RIDE start map=%s springs=%d slide=%d bumps=%d near_m=%.0f far_m=%.0f"), *V.GetWorld()->GetMapName(), PalmRide::GOn, PalmRide::GSlide, PalmRide::GBumps,
             PalmRide::NearBy * .01f, PalmRide::FarOff * .01f);
     }
@@ -206,7 +231,8 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     const FVector Forward = V.GetActorForwardVector().GetSafeNormal2D(), Right(-Forward.Y, Forward.X, 0.);
     const float U = float(FVector::DotProduct(Speed, Forward));
     const float Floor = float(P.Z - V.GroundOffset * Car.GetRotation().GetUpVector().Z);        // where the body would stand without springs
-    const bool bNew = !S.bLaid || Went.SizeSquared() > FMath::Square(FMath::Max(Speed.Size(), S.Speed.Size()) * Dt + 120.);
+    const bool bFirst = !S.bLaid, bNew = bFirst || Went.SizeSquared() > FMath::Square(FMath::Max(Speed.Size(), S.Speed.Size()) * Dt + 120.);
+    const bool bStruck = bFirst && !V.Driver && V.Route.IsEmpty() && !V.bPatrolUnit && !V.bResponding;          // parked since the map began: what moves it now ran into it
     const bool bNear = S.Level == 0;
     ++PalmRide::Cost.Steps;
     if (bNear) ++PalmRide::Cost.Near;
@@ -237,8 +263,7 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
         if (!bNear) continue;
 
         // The tread meets a kerb before the middle of the wheel is over it, so it is looked for ahead as well.
-        W.Roll(float(FVector::DotProduct(Went, Forward)));
-        W.See(0.f, Under);
+        W.See(FVector2D(Hub), Under);
         if (FMath::Abs(U) > 40.f)
         {
             const float Reach = FPalmRideWheel::Reach(S.Radius[I]) * FMath::Sign(U);
@@ -246,9 +271,9 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
             FHitResult Edge;
             ++PalmRide::Cost.Rays;
             if (World->LineTraceSingleByObjectType(Edge, Ahead + FVector(0, 0, 24.), Ahead - FVector(0, 0, S.Radius[I] + 12.), FCollisionObjectQueryParams(ECC_WorldStatic), Query) &&
-                !Edge.bStartPenetrating && Edge.ImpactNormal.Z > .58f) W.See(Reach, float(Edge.ImpactPoint.Z));
+                !Edge.bStartPenetrating && Edge.ImpactNormal.Z > .58f) W.See(FVector2D(Ahead), float(Edge.ImpactPoint.Z));
         }
-        W.Rest(S.Radius[I], Under);
+        W.Rest(FVector2D(Hub), FVector2D(Forward), S.Radius[I], Under);
         S.Ground.Height[I] = W.Lift + Bumps * PalmRide::Uneven(Hub);
     }
     S.bFlat = bFlat && High - Low < .6f;
@@ -256,17 +281,27 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     float Along = 0.f, Across = 0.f;
     if (bNew)
     {
+        const FPalmRideBody Drawn = S.Body;
         S.Body.Rest(S.Tune, S.Ground);
+        if (bFirst) { S.Body.Z = Drawn.Z; S.Body.Nod = Drawn.Nod; S.Body.Lean = Drawn.Lean; }           // it has been standing as its box does, and the springs take it from there
         S.Told = PalmRide::FTold();
         S.bLaid = true; S.bDrawnStill = false;
         FMemory::Memzero(S.Hangs);
     }
-    else
+    if (!bNew || bStruck)
     {
         // What it is given to feel is every change of its speed, a blow as well, and on a slope its own weight.
         const FVector Gain = (Speed - S.Speed) / Dt;
         Along = float(FVector::DotProduct(Gain, Forward)) + PalmRide::Slope(S.Body.GroundNod);
         Across = float(FVector::DotProduct(Gain, Right)) - PalmRide::Slope(S.Body.GroundLean);
+        if (bStruck && Speed.SizeSquared() > 900.)
+            UE_LOG(LogTemp, Display, TEXT("PALM_RIDE struck id=%s kmh=%.0f level=%d"), *V.ModelId, Speed.Size() * .036, int32(S.Level));
+        if (V.Driver)
+        {
+            if (S.Gears.Turn(U / FMath::Max(1.f, V.Road.TopSpeed), FMath::Min(1.f, FMath::Abs(V.Road.Power)), Dt) && V.Road.LongAcceleration > 60.f)
+                UE_LOG(LogTemp, Display, TEXT("PALM_RIDE gear id=%s gear=%d kmh=%.0f pull_g=%.2f"), *V.ModelId, S.Gears.Gear + 1, U * .036f, V.Road.LongAcceleration / 980.f);
+            if (S.Gears.Since < .16f) Along -= .55f * FMath::Max(0.f, V.Road.LongAcceleration);
+        }
         S.Body.Step(Dt, S.Tune, S.Ground, Along, Across, S.Hush);
     }
     if (S.Shake > 0.f) { S.Body.NodRate -= 5.f * S.Shake; S.Body.LeanRate += 6.f * S.Shake; S.Shake = 0.f; S.bDrawnStill = false; }
@@ -300,7 +335,11 @@ void FPalmRide::Body(APalmVehicle& V, float Dt)
     // Nothing to draw anew for a car that stands still, and far off every fourth frame will do.
     const bool bStill = !V.Driver && S->Speed.SizeSquared() < 1. && S->Body.IsStill();
     S->bDraw = bStill ? !S->bDrawnStill : S->Level < 2 || ((uint32(GFrameCounter) + V.GetUniqueID()) & 3) == 0;
-    if (!S->bDraw) return;
+    if (!S->bDraw)
+    {
+        if (bStill) S->Idle = 0.f;
+        return;
+    }
     S->bDrawnStill = bStill;
 
     const FTransform Car = V.GetActorTransform();
@@ -322,6 +361,8 @@ void FPalmRide::Wheels(APalmVehicle& V)
     const FQuat Against = Frame.GetRotation().Inverse() * Car.GetRotation();            // the wheels stand as the road does, not as the body leans
     const FVector Forward = V.GetActorForwardVector().GetSafeNormal2D(), Right(-Forward.Y, Forward.X, 0.);
     const float U = float(FVector::DotProduct(V.Road.Velocity, Forward)), Aside = float(FVector::DotProduct(V.Road.Velocity, Right));
+    // While he gets in or out the front wheels stay as they were left. Then they go round to where he holds them, and do not jump there.
+    if (!V.IsBoarding()) S->Steer = FMath::FInterpConstantTo(S->Steer, V.Road.SteerAngle, Dt, 3.f);
     float SinSteer, CosSteer;
     FMath::SinCos(&SinSteer, &CosSteer, V.Road.SteerAngle);
     for (int32 I = 0; I < 4; ++I)
@@ -331,11 +372,11 @@ void FPalmRide::Wheels(APalmVehicle& V)
         const bool bFront = Wheel.Rest.X > 0.;
         FPalmRideWheel& W = S->Wheel[I];
 
-        float Hangs = W.Lift + S->Radius[I] - float(Hub.Z);
+        float Stands = W.Lift;
         const FVector& N = Wheel.SupportNormal;
-        if (N.Z > .9f)      // on a slope it leans on the ground beside the point straight under it
-            Hangs += S->Radius[I] * (1.f / float(N.Z) - 1.f) - float(((Hub.X - Wheel.SupportPoint.X) * N.X + (Hub.Y - Wheel.SupportPoint.Y) * N.Y) / N.Z);
-        Hangs = FMath::Clamp(Hangs, S->Hangs[I] - 260.f * Dt, S->Hangs[I] + 900.f * Dt);
+        if (N.Z > .9f)      // on a slope it leans on the ground beside the point straight under it; near by it has found that out by itself
+            Stands = FMath::Max(Stands, float(Wheel.SupportPoint.Z) + S->Radius[I] * (1.f / float(N.Z) - 1.f)) - float(((Hub.X - Wheel.SupportPoint.X) * N.X + (Hub.Y - Wheel.SupportPoint.Y) * N.Y) / N.Z);
+        float Hangs = FMath::Clamp(Stands + S->Radius[I] - float(Hub.Z), S->Hangs[I] - 260.f * Dt, S->Hangs[I] + 900.f * Dt);
         const float Seat = S->Body.CornerZ(S->Tune, I) + S->Radius[I] - float(Hub.Z);           // never deeper into the arch or further out of it than the springs let it
         Hangs = FMath::Clamp(Hangs, Seat - 1.7f * S->Tune.Travel - 2.f, Seat + 1.3f * S->Tune.Travel + 1.f);
         S->Hangs[I] = Hangs;
@@ -348,7 +389,7 @@ void FPalmRide::Wheels(APalmVehicle& V)
         W.Turn = FMath::Fmod(W.Turn + W.Rate * Dt, 360.f);
 
         const float Side = FMath::Sign(float(Wheel.Rest.Y));
-        FQuat Spin = FRotator(-W.Turn, bFront ? FMath::RadiansToDegrees(V.Road.SteerAngle) : 0.f, 0.f).Quaternion() * FRotator(0, 180, 0).Quaternion();
+        FQuat Spin = FRotator(-W.Turn, bFront ? FMath::RadiansToDegrees(S->Steer) : 0.f, 0.f).Quaternion() * FRotator(0, 180, 0).Quaternion();
         if (Wheel.Damage > 0.f) Spin = FRotator(0, Side * Wheel.Damage * 4.f, Side * Wheel.Damage * 10.f).Quaternion() * Spin;
         const FVector Misalignment(0, -Side * Wheel.Damage * 5.f, -Wheel.Damage * 4.f);
         V.Parts[Wheel.Part]->SetRelativeLocationAndRotation(Frame.InverseTransformPosition(Hub + FVector(0, 0, Hangs)) + Misalignment, Against * Spin);
@@ -418,7 +459,8 @@ bool FPalmRide::Settled(const APalmVehicle& V)
 void FPalmRide::Started(APalmVehicle& V)
 {
     if (!On(V)) return;
-    Of(V).Shake = 1.f;
+    FPalmRideState& S = Of(V);
+    S.Shake = 1.f; S.Gears = PalmRide::FGears();
     FPalmSkid::Ready(V.GetWorld());
 }
 

@@ -38,10 +38,16 @@ private:
 
     struct FPick { float Gives = 0.f; TWeakObjectPtr<ULocalLightComponent> Light; };
 
+    struct FLane { TWeakObjectPtr<ULocalLightComponent> Light; FColor Own = FColor::White; };       // a lamp behind the houses, and the colour the map gave it
+
+    void Pale(const UWorld& World);
     void Choose(UWorld& World, int32 Want, bool bAtOnce);
     void Write(const FHeld& Lamp) const;
     static void GiveBack(const FHeld& Lamp);
 
+    TArray<FLane> Lanes;
+    float Paled = 0.f;              // how much of their colour they have lost
+    int32 PaledTo = 0;              // so many of the map's lamps have been looked at for it
     TArray<FHeld> Held;
     TArray<FPick> Picks;            // the best of this round so far, the brightest first
     FVector EyeWas = FVector::ZeroVector, Near = FVector::ZeroVector, Further = FVector::ZeroVector;

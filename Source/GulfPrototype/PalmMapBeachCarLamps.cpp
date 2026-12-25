@@ -6,6 +6,7 @@
 #include "PalmMap.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "PalmViews.h"
 
 #include "Camera/PlayerCameraManager.h"
 
@@ -619,6 +620,8 @@ void UPalmCarLamps::Tick(float DeltaTime)
     const float CardFar = LampNum(TEXT("CardFar"), 40000.f);
     const bool bLenses = FPalmLampPlaces::On();
     const UPalmCarCloseUp* const CloseUp = World->GetSubsystem<UPalmCarCloseUp>();
+    PalmViews::FPicture Seen[2];            // a glow faces one eye: his, or that of a film camera beside his picture which looks at the lamp from before
+    const int32 Views = PalmViews::Of(*World, Seen);
     int32 Beams = 0;
     for (FCar& Car : Cars)
     {
@@ -647,7 +650,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
             if (!Card) continue;
             const float Value = (K < 2 ? HeadCard : TailCard) * Outside;
             const FVector At = Car.bInLens && Card->GetAttachParent() ? Card->GetAttachParent()->GetComponentTransform().TransformPosition(Car.AtLens[K]) : Card->GetComponentLocation();
-            const FVector To = Cam - At;
+            const FVector To = PalmViews::EyeOn(Seen, Views, At, K < 2 ? Ahead : -Ahead, Cam) - At;
             const float Away = float(To.Size());
             const float Facing = Away > 1.f ? float(FVector::DotProduct(To / double(Away), K < 2 ? Ahead : -Ahead)) : 0.f;
             const bool bShow = Value > 0.f && Facing > .04f && Away < CardFar;

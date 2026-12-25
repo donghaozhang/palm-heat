@@ -317,6 +317,9 @@ bool UPalmShopFronts::Dye()
         Windows.SetNum(PalmShopArt::Trades * 2);
         Shells.SetNum(Shops.Num());
         Pane = Stock->Pane.Mesh(this, {Base[2].Get()});
+        // It is flat, and a post that goes by close to the camera can hide all of it. It then came back a frame late, and for so long there was no room behind the window.
+        // So it counts as thick and as high as the front it belongs to: where any of that is seen, it is drawn.
+        if (Pane && bFine) Pane->SetExtendedBounds(FBoxSphereBounds(Pane->GetBoundingBox().ExpandBy(FVector(0., 8., 0.), FVector(145., 8., 190.))));
         if (Base[3]) Cloth = Paint(FPalmModel::Solid, Base[3]);
         for (int32 Q = 0; Q < PalmShopShapes::Quarters * PalmShopShapes::Coats; ++Q)
         {
@@ -399,8 +402,6 @@ void UPalmShopFronts::Build(FShopAt& Shop)
     {
         Shop.Goods = Put(Windows[Shop.Is.Trade * 2 + (Shop.Is.bDoorLeft ? 1 : 0)], Shop.At, 11000.f, false);
         Shop.Room = Put(Pane, Shop.At, 26000.f, false);
-        // It is flat and small. A post that goes by close to the camera hid all of it, and it came back a frame late: for so long one saw through the whole house.
-        if (UStaticMeshComponent* const Room = bFine ? Shop.Room.Get() : nullptr) Room->SetBoundsScale(2.f);
         if (Shop.Is.Trade == 9) Shop.Pole = Put(Pole, FTransform(Shop.At.GetRotation(), Shop.At.TransformPosition(FVector(104., Shop.Is.bDoorLeft ? 97. : -97., 128.))), 6000.f, false);
     }
     Dress(Shop, !Shop.Is.bShut && IsOpen(Shop.Is.Trade, Shop.bEarly, PalmCity::Now(GetWorld()).Hour));

@@ -8,7 +8,8 @@ struct FPoseContext;
 // the feet and the hip belong, and laid over whatever clip runs, so that somebody who walks can carry a cup and somebody who sits can still wave.
 // UPalmLife says who does what; palm.Life.Pose 0 leaves everybody to the clips alone.
 enum class EPalmPose : uint8 { None, Sit, SitTable, SitRead, Coffee, Read, Photo, Crossed, Hips, Clap, Guitar, Sway, Tray, Umbrella, Cower, Push, Pockets, OneHip, Chat, Point,
-    Flinch, Shield, Shock, Phone, HandsUp, Kneel, Prone, Hide, Cringe, Count };       // what fear does with them: UPalmFear says when
+    Flinch, Shield, Shock, Phone, HandsUp, Kneel, Prone, Hide, Cringe,       // what fear does with them: UPalmFear says when
+    Carry, Count };       // a bag in the hand that hangs down
 
 namespace PalmPose
 {
@@ -29,6 +30,7 @@ struct FPalmPoseAsk
 {
     EPalmPose Kind = EPalmPose::None;
     bool bGesture = false;          // he talks or waves: the arms are the clip's, but not of one who sits
+    bool bTells = false;            // a bag hangs from his right hand and he talks to those he walks with: the left one says it with him
     bool bAtOnce = false;           // no blend: he has been put there while nobody looked
     float SeatZ = 45.f;             // the seat, above the floor under him, in his own measure
     float TableZ = 0.f;             // the table before him; 0: none
@@ -45,7 +47,7 @@ struct FPalmPoseLayer
 private:
     static constexpr int32 Parts = 18;
     FPalmPoseAsk Now;
-    float Weight = 0.f, Arms = 1.f, Holder = 1.f, Age = 0.f, Lean = 0.f, Nod = 0.f, Tells = 0.f;       // Holder: how much of the right arm is ours, which holds on to an umbrella, a cup or a tray while the left one is the clip's. Tells: he sits and talks with his hands
+    float Weight = 0.f, Arms = 1.f, Holder = 1.f, Age = 0.f, Lean = 0.f, Nod = 0.f, Tells = 0.f;       // Holder: how much of the right arm is ours, which holds on to an umbrella, a cup or a tray while the left one is the clip's. Tells: he talks with his hands on a chair, or with the one that carries no bag
     int32 Bones[Parts] = {}, Fingers[4][3] = {};
     EPalmPose Before = EPalmPose::None;     // the fright he comes from, and how far he is on the way to the next
     float Change = 1.f;

@@ -401,6 +401,32 @@ struct FHand
         }
     }
 
+    /** Where it leans back to its ridge the rain leaves what it does not wash off: black up there, and in tongues down towards the edge. */
+    void Crown()
+    {
+        if (On.Crown.Num() < 2) return;
+        // It is the dirt of its foot, upside down and not so deep.
+        constexpr float Deep = 78.f;
+        const FVector2f Size = PalmWallArt::Size(EPalmWall::Foot, 0);
+        const FRandomStream Own(On.Seed ^ 0x2f6e2b1);
+        TArray<float> Down;
+        Down.Init(0.f, On.Crown.Num());
+        for (int32 I = On.Crown.Num() - 2; I >= 0; --I) Down[I] = Down[I + 1] + FVector2f::Distance(On.Crown[I], On.Crown[I + 1]);
+        for (const FVector3f& Cap : On.Caps)
+            for (float From = Cap.X; From < Cap.Y - 1.f; From += Size.X)
+            {
+                const float To = FMath::Min(Cap.Y, From + Size.X), Share = (To - From) / Size.X;
+                const FSheet Of = Sheet(EPalmWall::Foot, Own.RandHelper(PalmWallArt::Num(EPalmWall::Foot)), FVector2f(), FVector2f(1.f, 1.f));
+                for (int32 I = 0; I + 1 < On.Crown.Num(); ++I)
+                {
+                    const FVector2f A = On.Crown[I + 1], B = On.Crown[I];
+                    const float Va = FMath::Max(0.f, 1.f - Down[I + 1] / Deep), Vb = FMath::Max(0.f, 1.f - Down[I] / Deep);
+                    Quad(Is.Flat, FVector3f(From, Cap.Z + A.X, A.Y), FVector3f(To, Cap.Z + A.X, A.Y), FVector3f(To, Cap.Z + B.X, B.Y), FVector3f(From, Cap.Z + B.X, B.Y), Uv(Of, 0.f, Va), Uv(Of, Share, Va), Uv(Of, Share, Vb), Uv(Of, 0.f, Vb));
+                }
+                ++Is.Crowns;
+            }
+    }
+
     // ---- the pavement before it, from a stream of its own as well
 
     /** How high the ground is there; false where nobody knows. */
@@ -751,6 +777,7 @@ FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
     // The oldest first: the coats of paint, one beside the other, and how the wall has worked under them.
     if (On.Coat != FPalmWallStretch::Bare) H.Coats();
     if (On.Cracks > 0.f) H.Cracks();
+    if (On.Caps.Num()) H.Crown();
     // Mended plaster and what somebody painted over.
     if (On.Dirt > 0.f)
         for (float R = Rng.FRandRange(60.f, 700.f); R < On.Long - 80.f; R += Rng.FRandRange(330.f, 1100.f) / FMath::Max(.3f, On.Dirt))

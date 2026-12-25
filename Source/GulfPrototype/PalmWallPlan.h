@@ -1,0 +1,37 @@
+#pragma once
+
+#include "PalmWallArt.h"
+
+// What hangs where on one stretch of wall. Places on it are in cm: to the right for whoever looks at it, up from the ground and out towards him.
+struct FPalmWallBox
+{
+    float R0 = 0.f, U0 = 0.f, R1 = 0.f, U1 = 0.f;
+    bool Meets(const FPalmWallBox& B, float Off = 0.f) const { return R0 < B.R1 + Off && R1 > B.R0 - Off && U0 < B.U1 + Off && U1 > B.U0 - Off; }
+};
+
+struct FPalmWallStretch
+{
+    float Long = 0.f, High = 0.f;
+    TArray<FPalmWallBox> Not;       // windows, doors, shops, boxes and pipes: nothing touches them
+    TArray<FPalmWallBox> Sills;     // rain runs down from under these
+    bool bEdge = false;             // and from its upper edge
+    bool bFoot = true;              // it stands on the ground
+    float Bills = 1.f, Paint = 1.f, Dirt = 1.f;     // how much of each: 0 none, 1 a back street
+    int32 Seed = 1;
+};
+
+struct FPalmWallFace { FVector3f P[3]; FVector2f Uv[3]; };
+
+struct FPalmWallPlan
+{
+    TArray<FPalmWallFace> Flat;     // on the wall itself: what comes later lies on top
+    TArray<FPalmWallFace> Loose;    // corners that have come off, printed in front
+    TArray<FPalmWallFace> Backs;    // and blank behind
+    TArray<FPalmWallBox> Sheets, Paints;
+    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0;
+    int32 Left = 0;                 // places where something would have hung if there had been room
+
+    static FPalmWallPlan Of(const FPalmWallStretch& On);
+    /** Sheets that lie more than two deep, touch what they must not or reach over the end of the wall: should all be 0. */
+    FIntVector Faults(const FPalmWallStretch& On) const;
+};

@@ -170,19 +170,45 @@ void UPalmCarLamps::Prepare(UWorld& World)
     if (Self && Self->bOn && !Self->bWorldDone) Self->MarkWorld(World);
 }
 
+TArray<int32, TInlineAllocator<64>> UPalmCarLamps::Nearest(const FVector& From, double Reach, int32 MaxCars) const
+{
+    TArray<int32, TInlineAllocator<64>> Out;
+    if (!bOn || Share() <= 0.f) return Out;
+    TArray<TPair<double, int32>, TInlineAllocator<64>> Order;
+    for (int32 I = 0; I < Cars.Num(); ++I)
+        if (const FCar& Car = Cars[I]; Car.bLit && Car.Vehicle.IsValid())
+            if (const double Away = FVector::DistSquared(From, Car.Vehicle->GetActorLocation()); Away < FMath::Square(Reach)) Order.Emplace(Away, I);
+    Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+    for (int32 K = 0; K < FMath::Min(Order.Num(), MaxCars); ++K) Out.Add(Order[K].Value);
+    return Out;
+}
+
+void UPalmCarLamps::Lit(const UWorld& World, const FVector& From, double Reach, int32 MaxCars, TArray<FPalmLitCar>& Out)
+{
+    Out.Reset();
+    const UPalmCarLamps* Self = World.GetSubsystem<UPalmCarLamps>();
+    if (!Self) return;
+    for (const int32 I : Self->Nearest(From, Reach, MaxCars))
+    {
+        const FCar& Car = Self->Cars[I];
+        const UStaticMeshComponent* const Lamp = Car.Card[0].Get();
+        const USceneComponent* const Model = Lamp ? Lamp->GetAttachParent() : nullptr;
+        if (!Model) continue;
+        FPalmLitCar& One = Out.AddDefaulted_GetRef();
+        for (int32 K = 0; K < 4; ++K) One.At[K] = Model->GetComponentTransform().TransformPosition(Car.bInLens ? Car.AtLens[K] : Car.AtBox[K]);
+        One.Ahead = Car.Vehicle->GetActorForwardVector();
+        One.Car = Car.Vehicle;
+    }
+}
+
 void UPalmCarLamps::Shown(const UWorld& World, const FVector& From, int32 MaxCars, TArray<FPalmLampSpot>& Out)
 {
     Out.Reset();
     const UPalmCarLamps* Self = World.GetSubsystem<UPalmCarLamps>();
-    if (!Self || !Self->bOn || Self->Share() <= 0.f) return;
-    TArray<TPair<double, int32>, TInlineAllocator<64>> Order;
-    for (int32 I = 0; I < Self->Cars.Num(); ++I)
-        if (const FCar& Car = Self->Cars[I]; Car.bLit && Car.Vehicle.IsValid())
-            if (const double Away = FVector::DistSquared(From, Car.Vehicle->GetActorLocation()); Away < FMath::Square(6000.)) Order.Emplace(Away, I);
-    Order.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
-    for (int32 K = 0; K < FMath::Min(Order.Num(), MaxCars); ++K)
+    if (!Self) return;
+    for (const int32 I : Self->Nearest(From, 6000., MaxCars))
     {
-        const FCar& Car = Self->Cars[Order[K].Value];
+        const FCar& Car = Self->Cars[I];
         const FVector Ahead = Car.Vehicle->GetActorForwardVector();
         for (int32 Card = 0; Card < 4; ++Card)
         {

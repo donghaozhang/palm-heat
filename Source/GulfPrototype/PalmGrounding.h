@@ -20,6 +20,7 @@ class GULFPROTOTYPE_API UPalmGrounding : public UTickableWorldSubsystem
     GENERATED_BODY()
 public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmGrounding, STATGROUP_Tickables); }
 
@@ -38,7 +39,7 @@ private:
     TArray<TWeakObjectPtr<ACharacter>> Clean;       // told not to take the patch on their own shoes,
     TArray<TWeakObjectPtr<UPrimitiveComponent>> Told;       // with these of their parts; told otherwise when it is over
     double NextLook = 0., NextLine = 0.;
-    float Slow = 0.f, DeepShown = -1.f;
+    float Slow = 0.f, DeepShown = -1.f, BounceWas = -1.f;       // BounceWas: the renderer's own number, while ours is in its place
     int32 Assigned = 0;
     bool bTried = false;
 
@@ -48,4 +49,5 @@ private:
     void PickCars(const UWorld& World, const FVector& Eye, const FVector& Ahead, int32 Most);
     bool PutUnder(APalmVehicle& Car, int32 Place);
     void Step(int32 Place);
+    void Corners(bool bOurs);
 };

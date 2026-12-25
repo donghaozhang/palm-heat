@@ -139,7 +139,7 @@ bool Shape(UStaticMesh& Mesh, TArray<FVector3f>& Points, TArray<int32>& Tris)
 
 struct UPalmRoofs::FStock
 {
-    struct FShop { FVector At = FVector::ZeroVector, Out = FVector::ZeroVector; };
+    struct FShop { FVector At = FVector::ZeroVector, Out = FVector::ZeroVector, Sign = FVector::ZeroVector; bool bSign = false; };
     struct FMade
     {
         FPalmHouseCast Big, Fine;
@@ -185,6 +185,7 @@ struct UPalmRoofs::FStock
                     if ((Out | Wall.Spot.Out) < .8 || FMath::Abs(O) > 170. || R < -200. || R > Wall.Wide + 200.) continue;
                     Orders[I].Keeps.Add({W, R - 345., R + 345., 560.});
                     ++Keeps;
+                    if (const double Side = (Its.UnrotateVector(Shop.Sign - Sites[I].At) - Wall.Spot.Foot) | Wall.Spot.Right; Shop.bSign) Orders[I].Signs.Add({W, Side - 62., Side + 62., 745.});
                 }
             }
         }
@@ -356,7 +357,9 @@ void UPalmRoofs::Read()
     Order.Sort([this, &Near](int32 A, int32 B) { return FVector::DistSquared2D(Stock->Sites[A].At, Near) < FVector::DistSquared2D(Stock->Sites[B].At, Near); });
     for (const PalmMapBeach::FRoadRect& R : PalmMapBeach::RoadRects) Stock->Roads.Add({R.X, R.Y, R.yawDeg, R.halfLength, R.halfWidth});
     if (const UPalmWestEnd* const West = GetWorld()->GetSubsystem<UPalmWestEnd>())
-        for (const FPalmShopSite& Site : West->Sites()) Stock->Shops.Add({Site.At.GetLocation(), Site.At.GetUnitAxis(EAxis::X)});
+        for (const FPalmShopSite& Site : West->Sites())
+            // Some have an upright sign beside them as well, on the one side or the other (UPalmWestEnd::Shop).
+            Stock->Shops.Add({Site.At.GetLocation(), Site.At.GetUnitAxis(EAxis::X), Site.At.TransformPosition(FVector(0., Site.Row % 2 ? 352. : -352., 0.)), Site.Lot == 2 || Site.Lot == 5 || Site.Lot == 6});
     Stock->Made.SetNum(Houses.Num());
     Plan = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Stock]() { Into->Plan(); }, UE::Tasks::ETaskPriority::BackgroundHigh);
 }

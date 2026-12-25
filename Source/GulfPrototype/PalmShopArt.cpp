@@ -8,7 +8,7 @@ struct FGroup { int32 Many, Wide, High; };
 // By EPalmPic, the tall ones first: they are laid out in rows.
 constexpr FGroup Groups[] = {
     {1, 256, 448}, {2, 128, 320}, {3, 128, 256}, {2, 128, 256}, {2, 192, 192}, {4, 128, 192}, {8, 128, 192}, {1, 96, 192}, {1, 256, 192}, {6, 96, 144}, {24, 128, 128}, {4, 256, 128}, {8, 128, 128}, {8, 128, 128},
-    {3, 256, 128}, {Trades, 256, 128}, {Patterns, 128, 128}, {Walls, 128, 128}, {3, 96, 128}, {8, 128, 96}, {6, 128, 96}, {2, 256, 96}, {6, 64, 96}, {Trades, 256, 96}, {6, 96, 64}, {4, 128, 64}, {8, 64, 64}, {8, 64, 64}, {3, 128, 64}};
+    {3, 256, 128}, {Trades, 256, 128}, {Patterns, 128, 128}, {Walls, 128, 128}, {3, 96, 128}, {8, 128, 96}, {6, 128, 96}, {2, 256, 96}, {6, 64, 96}, {Trades, 256, 96}, {6, 96, 64}, {4, 128, 64}, {8, 64, 64}, {8, 64, 64}, {7, 128, 64}};
 constexpr int32 Kinds = UE_ARRAY_COUNT(Groups);
 static_assert(Kinds == int32(EPalmPic::Kinds), "one row for each kind of picture");
 
@@ -53,7 +53,8 @@ const TCHAR* const AllWords[] = {
     TEXT("PAINT"), TEXT("NOODLES"), TEXT("TAKE OUT"), TEXT("WOK"), TEXT("ARCADE"), TEXT("25c"), TEXT("TRAVEL"), TEXT("FLY AWAY"), TEXT("ISLA SOL"), TEXT("FLOWERS"), TEXT("ROSES $3"), TEXT("TV"), TEXT("RADIO"), TEXT("REPAIRS"),
     TEXT("WASH"), TEXT("DRY"), TEXT("COIN LAUNDRY"), TEXT("OPEN 24 HRS"), TEXT("LIVE"), TEXT("BOXING"), TEXT("SALSA"), TEXT("JAZZ"), TEXT("LOST CAT"), TEXT("ROOMS"), TEXT("DISCO"), TEXT("NEW"), TEXT("HITS"), TEXT("FRIDAY"),
     TEXT("SOAP"), TEXT("SUDS"), TEXT("COLA"), TEXT("MENU"), TEXT("SOUP"), TEXT("COFFEE"), TEXT("SPECIAL"), TEXT("TODAY"), TEXT("SUNSET"), TEXT("NIGHT TIDE"), TEXT("EL SOL"), TEXT("LA LUNA"), TEXT("MAR AZUL"), TEXT("TONIGHT"),
-    TEXT("SINCE 1962"), TEXT("9 TO 6"), TEXT("CORAL"), TEXT("HOT PIE"), TEXT("SURF"), TEXT("REEF"), TEXT("STAR RAID"), TEXT("TURBO"), TEXT("NEWS"), TEXT("CAFE"), TEXT("NO DUMPING"), TEXT("VIVA"), TEXT("OK!")};
+    TEXT("SINCE 1962"), TEXT("9 TO 6"), TEXT("CORAL"), TEXT("HOT PIE"), TEXT("SURF"), TEXT("REEF"), TEXT("STAR RAID"), TEXT("TURBO"), TEXT("NEWS"), TEXT("CAFE"), TEXT("NO DUMPING"), TEXT("VIVA"), TEXT("OK!"),
+    TEXT("99c"), TEXT("2 FOR $1"), TEXT("$2"), TEXT("$12")};
 
 // ---- things that turn up in many pictures
 
@@ -195,13 +196,25 @@ void Lines(FPalmBrush& B, float X0, float X1, float Y0, float Y1, int32 Of, cons
 
 // ---- one kind of picture each
 
+// A word that is read on whatever is behind it: dark ones have a pale shadow, light ones a dark one.
+float Shine(uint32 Ink) { const FLinearColor Is = PalmRgb(Ink); return Is.R * .3f + Is.G * .59f + Is.B * .11f; }
+void Title(FPalmBrush& B, const FPalmLetters& L, const TCHAR* Text, float X0, float Y0, float X1, float Y1, uint32 Ink)
+{
+    const FLinearColor Is = PalmRgb(Ink);
+    const uint32 Behind = Shine(Ink) > .42f ? 0x101018 : 0xF4F1EA;
+    for (const float Off : {.007f, .014f}) B.Word(L, Text, X0 + Off, Y0 + Off, X1 + Off, Y1 + Off, PalmRgb(Behind, .62f));
+    B.Word(L, Text, X0, Y0, X1, Y1, Is);
+}
+
 void Cover(FPalmBrush& B, const FPalmLetters& L, int32 I)
 {
     const int32 Scheme = (I * 5 + I / 8) & 7;
     Motif(B, I, Scheme, .78f, uint32(I) + 3u);
     const uint32* const S = Schemes[Scheme];
     B.Box(0.f, .78f, 1.f, 1.f, PalmRgb(S[3]));
-    B.Word(L, Titles[(I * 7 + 2) % UE_ARRAY_COUNT(Titles)], .05f, .81f, .95f, .95f, PalmRgb(S[I & 1 ? 1 : 2]));
+    // One of two inks, unless it is lost on the ground.
+    const uint32 Ink = S[I & 1 ? 1 : 2], Other = S[I & 1 ? 2 : 1];
+    Title(B, L, Titles[(I * 7 + 2) % UE_ARRAY_COUNT(Titles)], .05f, .81f, .95f, .95f, FMath::Abs(Shine(Ink) - Shine(S[3])) > .25f ? Ink : Other);
     B.Frame(0.f, 0.f, 1.f, 1.f, .02f, PalmRgb(0xFFFFFF, .3f));
 }
 
@@ -215,7 +228,7 @@ void Poster(FPalmBrush& B, const FPalmLetters& L, int32 I)
     {
         // Run off on plain paper, with strips to tear off below.
         B.Fill(PalmRgb(I == 4 ? 0xE9E4D2 : 0xE8D36A), PalmRgb(I == 4 ? 0xDAD3BC : 0xDFC858));
-        B.Word(L, Heads[I], .08f, .05f, .92f, .2f, PalmRgb(0x1A1A1E));
+        B.Word(L, Heads[I], .1f, .075f, .9f, .215f, PalmRgb(0x1A1A1E));
         if (I == 4)
         {
             B.Shape({{-.5f, .45f}, {-.42f, -.05f}, {-.4f, -.5f}, {-.16f, -.3f}, {.16f, -.3f}, {.4f, -.5f}, {.42f, -.05f}, {.5f, .45f}}, .5f, .46f, .3f, PalmRgb(0x3A3A40));
@@ -228,8 +241,8 @@ void Poster(FPalmBrush& B, const FPalmLetters& L, int32 I)
     {
         Motif(B, I == 1 ? 1 : I == 5 ? 4 : I * 3 + 2, Scheme, .7f, uint32(I) + 11u);
         B.Box(0.f, .7f, 1.f, 1.f, PalmRgb(S[3]));
-        B.Word(L, Heads[I], .06f, .03f, .94f, .18f, PalmRgb(0xF4F1EA));
-        B.Word(L, Feet[I], .08f, .73f, .92f, .84f, PalmRgb(S[2]));
+        Title(B, L, Heads[I], .09f, .065f, .91f, .205f, 0xF4F1EA);
+        Title(B, L, Feet[I], .1f, .73f, .9f, .84f, FMath::Abs(Shine(S[2]) - Shine(S[3])) > .25f ? S[2] : 0xF4F1EA);
         Lines(B, .12f, .88f, .87f, .97f, 3, PalmRgb(0xD9CDB4), uint32(I));
     }
     B.Grain(.16f, .14f, uint32(I) + 40u);
@@ -601,6 +614,14 @@ void Door(FPalmBrush& B, const FPalmLetters& L, int32 I)
         B.Word(L, TEXT("OPEN"), .14f, .24f, .86f, .76f, PalmRgb(0xFF3A48));
         B.Frame(.05f, .1f, .95f, .9f, .055f, PalmRgb(0x3FA8FF), .3f);
         B.Frame(.05f, .1f, .95f, .9f, .02f, PalmRgb(0xE8F6FF), .3f);
+        return;
+    }
+    if (I > 2)
+    {
+        // What it costs, by hand on a bright card.
+        const TCHAR* const Prices[] = {TEXT("99c"), TEXT("2 FOR $1"), TEXT("$2"), TEXT("$12")};
+        B.Fill(PalmRgb(I & 1 ? 0xF7D038 : 0xF4F1EA), PalmRgb(I & 1 ? 0xE9BC2A : 0xDDD6C4));
+        B.Word(L, Prices[I - 3], .08f, .14f, .92f, .86f, PalmRgb(I == 4 ? 0x17285C : 0xB3141A), false, I & 1 ? -.05f : .04f);
         return;
     }
     B.Fill(PalmRgb(I == 1 ? 0xC8201E : 0xF4F1EA), PalmRgb(I == 1 ? 0xA01816 : 0xDDD6C4));

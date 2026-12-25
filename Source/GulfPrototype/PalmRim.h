@@ -8,13 +8,15 @@ class AActor;
 class ACharacter;
 class AGulfCharacter;
 class APalmVehicle;
-class UPointLightComponent;
 class UPrimitiveComponent;
+class USpotLightComponent;
 
 // In the dark and against a low sun he and his car were one black shape. As on a film set two weak lights without a shadow stand behind whoever the picture is about,
 // one on each side and a little higher, and shine on nobody but him, his car and the people beside him: an edge of light parts them from the street, and the street itself
-// is no brighter. Each has the colour of what shines on that side: the sun while it is low, the lamps and signs at night, the moon where there are none.
+// is no brighter. Each has the colour of what shines on that side: the sun while it is low, the lamps and signs at night, the moon where there are none. For a man they stand
+// close to his shoulders and look at the camera past him: what is behind them, his car, a wall of people, has nothing of it.
 // While a film camera is on they stand behind whom it shows, be it another man or a car. In broad daylight they are out and cost nothing. palm.Rim 0 = never.
+// By day, too, a car whose side the sun does not reach was one dark blue shape before a wall in the sun: it gets some of the light at the camera then. palm.Rim.Shade 0 = not.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRim : public UTickableWorldSubsystem
 {
@@ -34,6 +36,10 @@ public:
     float CarFill() const { return Needs * FMath::Min(2.1f, 5.f * Fills); }
     /** So many times brighter that light is now, for everybody: 1 by day and without this. */
     float Lift() const { return Lifts; }
+    /** How much the lamps in the street give him from where the camera stands, 0 to 1: a face in the light of a shop window needs no lamp of its own. */
+    float Lit() const { return Lits; }
+    /** Whom the picture is about, a man or a car; nobody by day. */
+    const AActor* Whom() const { return bHolds ? Stands.Get() : nullptr; }
     /** Where the one is whom the picture is about; false while nobody is lit. */
     bool Where(FVector& At) const;
 
@@ -46,7 +52,7 @@ private:
     static constexpr int32 Winds = 8;
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
-    UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Lights[2];       // on the left and on the right of the picture
+    UPROPERTY(Transient) TObjectPtr<USpotLightComponent> Lights[2];       // on the left and on the right of the picture
     FSide Sides[2];
     FMarks His, Cars;
     TWeakObjectPtr<const APalmVehicle> Car;     // the one he drives, drove, or stands beside
@@ -55,17 +61,18 @@ private:
     FRotator LookedWas = FRotator::ZeroRotator;
     TWeakObjectPtr<const AActor> Filmed;        // whom a film camera shows, a man or a car; nobody in his own view
     TWeakObjectPtr<const AActor> Stands;        // whom the lights stand behind now
-    double NextLook = 0., NextLine = 0., NextFace = 0.;
-    float Fills = 0.f, Lifts = 1.f, Idle = 0.f, Slow = 0.f, Shone = 1.f, Needs = 1.f;
-    int32 NextLamp = 0, Keeps = 0;
-    bool bHolds = false, bWheels = false, bShaped = false;
+    double NextLook = 0., NextLine = 0., NextFace = 0., NextShade = 0.;
+    float Fills = 0.f, Lifts = 1.f, Lits = 0.f, Shades = 0.f, Idle = 0.f, Slow = 0.f, Needs = 1.f;
+    int32 NextLamp = 0, Keeps = 0, Shaped = -1;     // Shaped: for a man, a car or a bike
+    bool bHolds = false, bWheels = false;
 
     void Off();
     bool Make(UWorld& World);
-    void Shape(bool bForCar, float Night);
+    void Shape(int32 Kind);
     int32 Mark(FMarks& Its, const AActor* Whose, int32 Most);
     static void Forget(FMarks& Its);
     void Count(const UWorld& World, const FVector& At, bool bAtOnce);
+    float InShade(const UWorld& World, const APalmVehicle& Ride, const FVector& Eye, float SunYaw, float SunUp) const;
     const APalmVehicle* Beside(const UWorld& World, const AGulfCharacter& Hero) const;
     const AActor* InPicture(const UWorld& World, const AActor& Him, const FVector& Eye, const FRotator& Looking, float Fov) const;
 };

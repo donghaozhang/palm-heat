@@ -44,6 +44,7 @@ enum class EStep : uint8 { None, Waits, Passes, Returns };
 // What he is about, from one look to the next.
 struct FPlan
 {
+    float Gape = 1.e6f, GapeUntil = -1.f;       // an accident near his way: no faster than that, until then
     EStep Step = EStep::None;
     bool bFoot = false, bHim = false;   // it is somebody on foot; it is the player, or the car he sits in
     bool bFree = false;                 // as things stand he need not stop for it

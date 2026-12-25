@@ -72,7 +72,7 @@ void Tongue(FPalmModel& M, double R0, double R1, double Up, double Out, double D
 }
 
 // The same awning as it is sewn and hung: it has an underside, hangs through between its rafters, is bleached here and there, and one sees the iron that carries it.
-void Sewn(FPalmModel& M, const FQuarterStyle& S, double Stripe, double Back, double High, double Front, double Low, double Drop, bool bRound, int32 Seed)
+void Sewn(FPalmModel& M, const FQuarterStyle& S, double Stripe, double Back, double High, double Front, double Low, int32 Seed)
 {
     constexpr int32 Steps = 5;
     constexpr double Bay = 151.;
@@ -97,7 +97,6 @@ void Sewn(FPalmModel& M, const FQuarterStyle& S, double Stripe, double Back, dou
             M.Quad(On(R0, T0, 0.), On(R1, T0, 0.), On(R1, T1, 0.), On(R0, T1, 0.), Ink, Light);
             M.Quad(On(R1, T0, 1.1), On(R0, T0, 1.1), On(R0, T1, 1.1), On(R1, T1, 1.1), Ink, Light * .74f);
         }
-        Tongue(M, R0, R1, Low, Front + .4, Drop, bRound, Ink, S.Cloth[(K + 1) % S.Cloths], Worn * .95f);
     }
     // The box it is rolled up in, the rafters, and the arms that push it out, each with its joint.
     M.Box(V(0., High + 2.5, Back + 3.), V(305., 5., 6.), I::Slate);
@@ -170,7 +169,6 @@ void Barrel(FPalmModel& M, const FQuarterStyle& S, bool bFine)
         for (int32 N = 0; N < Bend; ++N) M.Quad(At(R0, N), At(R0 + Wide, N), At(R0 + Wide, N + 1), At(R0, N + 1), S.Cloth[K % S.Cloths], 1.f - N * .02f);
         if (!bFine) { M.Quad(V(R0, 306., 176.), V(R0 + Wide, 306., 176.), V(R0 + Wide, 292., 177.), V(R0, 292., 177.), S.Cloth[(K + 1) % S.Cloths], .95f); continue; }
         for (int32 N = 0; N < Bend; ++N) M.Quad(At(R0 + Wide, N) - V(0., 1.1, .6), At(R0, N) - V(0., 1.1, .6), At(R0, N + 1) - V(0., 1.1, .6), At(R0 + Wide, N + 1) - V(0., 1.1, .6), S.Cloth[K % S.Cloths], .74f);
-        Tongue(M, R0, R0 + Wide, 306., 176.4, 17., true, S.Cloth[(K + 1) % S.Cloths], S.Cloth[K % S.Cloths], .96f);
     }
     if (bFine)
         for (const double R : {-299., -150., 0., 150., 299.})
@@ -425,9 +423,9 @@ void Front(FPalmModel& Into, const FShop& Shop)
     {
     case Lanterns: Eaves(M); break;
     case Marquees: Marquee(M, Shop); break;
-    case Gardens: if (Shop.bFine) Sewn(M, S, 30., 6., 388., 172., 318., 24., true, Shop.Seed); else Awn(M, S, 30., 6., 388., 172., 318., 24., true); break;
+    case Gardens: if (Shop.bFine) Sewn(M, S, 30., 6., 388., 172., 318., Shop.Seed); else Awn(M, S, 30., 6., 388., 172., 318., 24., true); break;
     case Harbour: Barrel(M, S, Shop.bFine); break;
-    case Surf: if (Shop.bFine) Sewn(M, S, 26., 6., 382., 178., 322., 13., false, Shop.Seed); else Awn(M, S, 26., 6., 382., 178., 322., 13., false); M.Pipe(V(-316., 321., 180.), V(316., 321., 180.), 3.4, I::Tan, 1.f, 6); break;
+    case Surf: if (Shop.bFine) Sewn(M, S, 26., 6., 382., 178., 322., Shop.Seed); else Awn(M, S, 26., 6., 382., 178., 322., 13., false); M.Pipe(V(-316., 321., 180.), V(316., 321., 180.), 3.4, I::Tan, 1.f, 6); break;
     default: Tin(M, Shop); break;
     }
     if (Shop.Trade == 9)
@@ -435,6 +433,29 @@ void Front(FPalmModel& Into, const FShop& Shop)
         // The bracket and the caps of the pole that turns.
         const V Foot(-Side * 97., 128., 104.);
         for (const double U : {-5., 88.}) { M.Lathe(Foot + V(0., U, 0.), {{4.f, -4.f}, {12.f, 0.f}, {12.f, 6.f}, {4.f, 10.f}}, 10, I::Chrome); M.Box(Foot + V(0., U + 3., -11.), V(3., 2.5, 9.), I::Chrome); }
+    }
+}
+
+bool Hem(FPalmModel& Into, int32 Quarter, double& Up, double& Long)
+{
+    Into.bInside = false;
+    Quarter = (Quarter % Quarters + Quarters) % Quarters;
+    const FQuarterStyle& S = Styles[Quarter];
+    // One tongue to every stripe of the cloth above, see Front.
+    const auto Sew = [&Into, &S, &Up, &Long, Quarter](int32 Of, double Out, bool bRound, int32 Shift)
+    {
+        FRandomStream Dice(Quarter * 13 + 7);
+        const double Wide = 604. / Of;
+        for (int32 K = 0; K < Of; ++K)
+            Tongue(Into, -302. + K * Wide, -302. + (K + 1) * Wide, Up, Out, Long, bRound, S.Cloth[(K + Shift) % S.Cloths], S.Cloth[(K + 1 - Shift) % S.Cloths], Dice.FRandRange(.87f, .97f));
+        return true;
+    };
+    switch (Quarter)
+    {
+    case Gardens: Up = 318.; Long = 24.; return Sew(20, 172.4, true, 0);
+    case Harbour: Up = 306.; Long = 17.; return Sew(16, 176.4, true, 1);
+    case Surf: Up = 322.; Long = 13.; return Sew(23, 178.4, false, 0);
+    default: Up = Long = 0.; return false;
     }
 }
 

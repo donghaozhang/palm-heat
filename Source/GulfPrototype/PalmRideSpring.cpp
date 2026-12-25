@@ -142,7 +142,8 @@ void FPalmRideWheel::Roll(float Cm)
 void FPalmRideWheel::See(float Ahead, float Z)
 {
     const float Where = Way + Ahead;
-    if (Num > 0 && FMath::Abs(Where - At[Last]) < 4.5f && FMath::Abs(Z - Height[Last]) < 1.f) return;
+    for (int32 I = 0; I < Num; ++I)         // the same place twice would soon push the edge out of its memory, and the slower it rolls the sooner
+        if (FMath::Abs(Where - At[I]) < 4.5f && FMath::Abs(Z - Height[I]) < 1.f) return;
     Last = Num < Most ? Num++ : (Last + 1) % Most;
     At[Last] = Where; Height[Last] = Z;
 }

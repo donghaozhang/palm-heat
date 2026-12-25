@@ -475,7 +475,7 @@ void UPalmLife::Alone(double Now)
         }
         if (Man.bServes) { Man.Pose = EPalmPose::Tray; continue; }
         const EPalmPose Else = bRains ? (Man.Hash % 10 < 4 ? EPalmPose::Umbrella : EPalmPose::None) : Man.bJogs ? EPalmPose::None : Man.Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
-        if (bMinds && bStill && React && React->IsOnlooker(*Ped))
+        if (bMinds && bStill && React && React->IsOnlooker(*Ped) && (Ped->Phase > 0.f || !UPalmFear::IsOn()))       // he is there, and not only held up on his way
         {
             const uint32 Does = (Man.Hash >> 6) % 10;
             Man.Pose = Does < 4 ? EPalmPose::Photo : Does < 7 ? EPalmPose::Crossed : Does < 8 ? EPalmPose::Hips : EPalmPose::None;

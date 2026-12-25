@@ -40,6 +40,9 @@ const FPaneRow PaneRows[] = {
 // When a trade opens and shuts, beyond 24 for the small hours.
 struct FHoursRow { float From, To; };
 const FHoursRow HoursRows[PalmShopArt::Trades] = {{0.f, 48.f}, {6.f, 26.f}, {10.f, 24.5f}, {9.f, 22.8f}, {10.f, 26.f}, {10.f, 22.8f}, {5.f, 20.5f}, {6.f, 22.5f}, {10.f, 24.5f}, {9.f, 23.f}, {7.f, 20.f}, {11.f, 26.f}, {11.f, 27.f}, {9.f, 19.f}, {8.f, 23.f}, {9.f, 22.5f}};
+/** Which of the hems hangs from its awning. */
+int32 HemOf(const PalmShopShapes::FShop& Is) { return Is.Quarter % PalmShopShapes::Quarters * PalmShopShapes::Coats + PalmShopShapes::CoatOf(Is.Seed); }
+
 bool IsOpen(int32 Trade, bool bEarly, float Hour)
 {
     const FHoursRow& Row = HoursRows[Trade % PalmShopArt::Trades];
@@ -100,8 +103,8 @@ struct UPalmShopFronts::FStock
     FRoomCopies Rooms[PalmShopArt::Trades];
     TArray<FPalmCast> Fronts, Goods;        // by shop; by trade and door
     TArray<TArray<FBox>> Bodies;            // by shop: what one bumps into
-    FPalmCast Pane, Pole, Hems[PalmShopShapes::Quarters];
-    FVector2D Hangs[PalmShopShapes::Quarters];
+    FPalmCast Pane, Pole, Hems[PalmShopShapes::Quarters * PalmShopShapes::Coats];
+    FVector2D Hangs[PalmShopShapes::Quarters * PalmShopShapes::Coats];
     double Took = 0.;
 };
 
@@ -240,10 +243,12 @@ bool UPalmShopFronts::Start()
             PalmShopShapes::Goods(Goods, Is);
             Into->Goods[Kind] = FPalmCast::Of(Goods);
         }
-        for (int32 Q = 0; Q < PalmShopShapes::Quarters && All.Num() && All[0].bFine; ++Q)
+        for (int32 Q = 0; Q < PalmShopShapes::Quarters * PalmShopShapes::Coats && All.Num() && All[0].bFine; ++Q)
         {
+            // Only what somebody wears.
+            if (!All.ContainsByPredicate([Q](const PalmShopShapes::FShop& Is) { return HemOf(Is) == Q; })) continue;
             FPalmModel Hem;
-            if (PalmShopShapes::Hem(Hem, Q, Into->Hangs[Q].X, Into->Hangs[Q].Y)) Into->Hems[Q] = FPalmCast::Of(Hem);
+            if (PalmShopShapes::Hem(Hem, Q / PalmShopShapes::Coats, Q % PalmShopShapes::Coats, Into->Hangs[Q].X, Into->Hangs[Q].Y)) Into->Hems[Q] = FPalmCast::Of(Hem);
         }
         FPalmModel Pole;
         PalmShopShapes::Pole(Pole);
@@ -313,7 +318,7 @@ bool UPalmShopFronts::Dye()
         Shells.SetNum(Shops.Num());
         Pane = Stock->Pane.Mesh(this, {Base[2].Get()});
         if (Base[3]) Cloth = Paint(FPalmModel::Solid, Base[3]);
-        for (int32 Q = 0; Q < PalmShopShapes::Quarters; ++Q)
+        for (int32 Q = 0; Q < PalmShopShapes::Quarters * PalmShopShapes::Coats; ++Q)
         {
             Hems.Add(Stock->Hems[Q].Mesh(this, {Cloth ? Cloth.Get() : Street[0].Get()}));
             Hangs.Add(Stock->Hangs[Q]);
@@ -384,7 +389,7 @@ void UPalmShopFronts::Build(FShopAt& Shop)
     const int32 I = int32(&Shop - Shops.GetData());
     Shop.Front = Put(Shells[I], Shop.At, 26000.f, true);
     // The paint has to know where the cloth is held, and which way the wind may push it.
-    if (const int32 Q = Shop.Is.Quarter % PalmShopShapes::Quarters; Hems.IsValidIndex(Q))
+    if (const int32 Q = HemOf(Shop.Is); Hems.IsValidIndex(Q))
         if (UStaticMeshComponent* const Hem = Put(Hems[Q], Shop.At, 16000.f, false))
         {
             const FVector Out = Shop.At.GetUnitAxis(EAxis::X);

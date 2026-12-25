@@ -88,7 +88,8 @@ private:
     /** Where a shot meets what is seen of the car, and what that is made of. */
     bool Strike(const FOne* One, const FPalmCarMetal& Metal, const FVector& At, const FVector& Way, FVector3f& Place, FVector3f& Face, uint8& Kind, int32& Pane);
     bool Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, const FPalmDent& D, const FBlow& Blow);
-    void Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, int32 Pane);
+    /** Into: which way the blow pushed the car, in the world; what the car lost of its pace by that, the crumbs lose too. */
+    void Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, int32 Pane, const FVector& Into = FVector::ZeroVector);
     bool Bends(const FPalmCarMetal& Metal);
     void Make(FOne& One, APalmVehicle& Car);
     bool Wear(FOne& One, APalmVehicle& Car);

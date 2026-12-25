@@ -295,7 +295,9 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     const float Rush = FMath::Max(Ask.Rush, .1f);
     const bool bSame = Ask.Kind == Now.Kind, bOver = !bSame && PalmPose::Frights(Ask.Kind) && PalmPose::Frights(Now.Kind);
     const bool bStays = bSame || bOver || (PalmPose::Sits(Ask.Kind) && PalmPose::Sits(Now.Kind));        // from one way to sit to the other only the arms change
-    const float Falls = Now.Kind == EPalmPose::Prone || (bOver && Ask.Kind == EPalmPose::Prone) || (Change < 1.f && Before == EPalmPose::Prone) ? .5f : 1.f;       // all the way down to the ground, or up from it, takes longer
+    // All the way down to the ground, or up from it, takes longer. Down he is in some six tenths of a second: in a third of a second not even a stone falls so far.
+    const bool bDrops = Ask.Kind == EPalmPose::Prone && Now.Kind == EPalmPose::Prone && (Change < 1.f || Weight < 1.f);
+    const float Falls = bDrops ? .3f : Now.Kind == EPalmPose::Prone || (bOver && Ask.Kind == EPalmPose::Prone) || (Change < 1.f && Before == EPalmPose::Prone) ? .5f : 1.f;
     if (bStays) Weight = FMath::Min(1.f, Weight + Dt * (Ask.Kind == EPalmPose::Lean ? 1.3f : 2.5f) * Rush * Falls);
     else
     {

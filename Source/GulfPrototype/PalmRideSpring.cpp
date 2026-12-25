@@ -55,18 +55,18 @@ FPalmRideTune FPalmRideTune::Hefty(EBuild Build, float MassKg, float Height, flo
     FPalmRideTune T = Of(Build, MassKg, Height, TyreRadius, FrontX, RearX, TrackHalf);
     // Two swings a second look like a shiver, one looks like a ton. So the pace says what kind of car it is, and the angle how high it stands.
     const float Weight = Height * .36f;
-    const bool bHauls = Build == EBuild::Plain && MassKg > 2000.f;
+    const bool bHauls = Build == EBuild::Plain && MassKg > 2000.f, bSmall = Build == EBuild::Plain && TyreRadius < 31.f;
     const float Hz = Build == EBuild::Sports ? 1.72f : Build == EBuild::Police ? 1.36f : Build == EBuild::Heavy ? .72f : bHauls ? 1.02f : 1.24f * FMath::Pow(1350.f / FMath::Max(700.f, MassKg), .3f);
     T.BounceHz = Hz * 1.04f; T.NodHz = Hz; T.LeanHz = Hz * (Build == EBuild::Sports ? 1.2f : 1.04f);
     T.Damping = Build == EBuild::Sports ? .36f : Build == EBuild::Police ? .3f : Build == EBuild::Heavy ? .2f : .25f;
     T.Rebound = Build == EBuild::Sports ? .2f : .15f;
     T.Settles = Build == EBuild::Sports ? .75f : Build == EBuild::Heavy ? .4f : .55f;
-    T.Dive = FMath::Clamp(9.f * Weight / T.HalfBase * (bHauls ? 1.22f : Build == EBuild::Heavy ? .95f : 1.03f), 2.6f, 4.7f);
-    T.Squat = T.Dive * (Build == EBuild::Sports ? 1.8f : bHauls ? 1.75f : 1.85f);        // few cars pull half as hard as they brake
-    T.Lean = FMath::Clamp(7.8f * Weight / T.HalfTrack, 2.6f, 7.6f) * (Build == EBuild::Sports ? .62f : Build == EBuild::Police ? .86f : Build == EBuild::Heavy ? 1.12f : 1.f);
+    T.Dive = FMath::Clamp((Build == EBuild::Sports ? 9.3f : Build == EBuild::Heavy ? 8.6f : bSmall || Build == EBuild::Police ? 10.f : 11.f) * Weight / T.HalfBase, 2.6f, 4.7f);
+    T.Squat = T.Dive * (Build == EBuild::Sports ? 1.8f : Build == EBuild::Heavy ? 1.85f : 1.72f);           // few cars pull half as hard as they brake
+    T.Lean = FMath::Clamp((Build == EBuild::Sports ? 4.8f : Build == EBuild::Heavy ? 8.7f : bHauls || bSmall ? 7.8f : Build == EBuild::Police ? 7.9f : 9.2f) * Weight / T.HalfTrack, 2.6f, 8.5f);
     T.Props = Build == EBuild::Sports ? .25f : .32f;
     // There is that much room in the arches: a pickup has more of it than it needs, over the small tyres of a hatchback it is hardly a hand.
-    T.Travel = TyreRadius < 31.f ? 9.2f : FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);
+    T.Travel = bSmall ? 9.2f : FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);
     T.Kick = Build == EBuild::Sports ? 100.f : Build == EBuild::Heavy ? 80.f : bHauls ? 200.f : 140.f;
     return T;
 }

@@ -1089,8 +1089,9 @@ UFXSystemComponent* APalmBlastFxActor::Start(const FPalmBlastFxPiece& Piece, con
         }
         if (bBrightBurst) ShapeBurst(Piece, *P);
         // The sparks of the pack are white and violet nearly until they die, and for three seconds they hop about the street as glaring balls. See Begin.
+        // Its shock wave bends whole buildings and cars like rubber, and there is no dial to have less of it.
         if (SmokeSize(Effect) > 0.f && Pack->GetFName() == TEXT("P_Explosion_Big_B") && UPalmCrashFx::In(this))
-            for (const TCHAR* Name : { TEXT("sparks"), TEXT("sparks_l") }) P->SetEmitterEnable(Name, false);
+            for (const TCHAR* Name : { TEXT("sparks"), TEXT("sparks_l"), TEXT("refraction") }) P->SetEmitterEnable(Name, false);
         if (Piece.StopAfter > 0.f) Timed.Add({P, Age + Piece.StopAfter});
         if (!bAttach) Loose.Add(P);
         return P;
@@ -1191,6 +1192,12 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         Light->SetCastShadows(false);
         Light->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
         Light->SetVolumetricScatteringIntensity(0.f);
+        // On a wet road the lamp itself would show as a white disc, and one that is moved towards the camera would do so where there is no fire.
+        if (SmokeSize(Effect) > 0.f && UPalmCrashFx::In(this))
+        {
+            Light->SetSpecularScale(BackNow > 0.f || LiftNow != 0.f ? 0.f : .3f);
+            Light->SetSoftSourceRadius(220.f);
+        }
         Light->SetIntensity(Row.Rise > 0.f ? 0.f : Peak);
         Light->RegisterComponent();
         Lit.Add({Light, Peak, Row.Rise, Row.Hold, Row.Fall, Row.Effect == NameFlight});

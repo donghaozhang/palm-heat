@@ -16,9 +16,9 @@
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarDrips(TEXT("palm.Drips"), 80, TEXT("How many drops fall at once from the awnings and canopies near the camera when it pours, 0 to 200. 0 = none, as before."));
+TAutoConsoleVariable<int32> CVarDrips(TEXT("palm.Drips"), 150, TEXT("How many drops fall at once from the awnings and canopies near the camera when it pours, 0 to 240. 0 = none, as before."));
 
-constexpr int32 DripBits = 32, DripEdges = 5;       // what jumps up from the ground, and from how many edges it drips
+constexpr int32 DripBits = 72, DripEdges = 3;       // what jumps up from the ground, and from how many edges it drips: few, so that the drops of a tongue follow one another like a string of beads
 constexpr double DripNear = 1800., DripPull = 980.;
 
 /** A drop along +X, one long and one wide: thin where it comes from, round in front. */
@@ -48,6 +48,7 @@ void UPalmDrips::Clear()
     Bits.Reset();
     Best.Reset();
     bRuns = false;
+    Shown = -1.f;
 }
 
 void UPalmDrips::Gather()
@@ -91,7 +92,7 @@ void UPalmDrips::Move(float DeltaSeconds, float Runs, const FVector& Eye)
     static const FQuat Down = FRotator(-90., 0., 0.).Quaternion();
     const float Step = FMath::Min(DeltaSeconds, .05f);
     // From farther away a drop is less than a dot of the picture and would only flicker.
-    const auto Wide = [&Eye](const FVector& At) { return FMath::Max(.8, FVector::Dist(At, Eye) * .0011); };
+    const auto Wide = [&Eye](const FVector& At) { return FMath::Max(1., FVector::Dist(At, Eye) * .0014); };
     for (int32 I = 0; I < Drops.Num(); ++I)
     {
         FDrop& Drop = Drops[I];
@@ -100,7 +101,8 @@ void UPalmDrips::Move(float DeltaSeconds, float Runs, const FVector& Eye)
             Swarm.Park(I);
             Drop.Waits -= Step;
             if (Drop.Waits > 0.f || Best.Num() == 0) continue;
-            const FEdge& Edge = Edges[Best[FMath::RandHelper(Best.Num())]];
+            // Rather from the one that is nearest than from the last.
+            const FEdge& Edge = Edges[Best[FMath::Min(FMath::RandHelper(Best.Num()), FMath::RandHelper(Best.Num()))]];
             // The first half second it hangs there and grows. In a downpour it runs without that.
             const double Along = (FMath::RandHelper(Edge.Places) + .5 + FMath::FRandRange(-.12, .12)) / Edge.Places;
             Drop = {FMath::Lerp(Edge.A, Edge.B, Along), Edge.Ground, FMath::FRandRange(.05f, .5f) * (1.2f - Runs), 0.f, true};
@@ -116,11 +118,11 @@ void UPalmDrips::Move(float DeltaSeconds, float Runs, const FVector& Eye)
         }
         Drop.Falls += float(DripPull) * Step;
         Drop.At.Z -= Drop.Falls * Step;
-        if (Drop.At.Z > Drop.Ground + 2.) { Swarm.At[I] = FTransform(Down, Drop.At, FVector(Fat * 1.4 + Drop.Falls * .015, Fat, Fat)); continue; }
+        if (Drop.At.Z > Drop.Ground + 2.) { Swarm.At[I] = FTransform(Down, Drop.At, FVector(Fat * 1.6 + Drop.Falls * .034, Fat, Fat)); continue; }
         Swarm.Park(I);
         Drop.bOn = false;
         Drop.Waits = FMath::FRandRange(.0f, .9f) * FMath::Max(0.f, 1.05f - Runs) * 2.f;
-        for (int32 K = 0; K < 2; ++K)
+        for (int32 K = 0; K < 3; ++K)
         {
             const double Turn = FMath::FRandRange(0., UE_DOUBLE_TWO_PI), Fast = FMath::FRandRange(35., 85.);
             Bits[NextBit] = {FVector(Drop.At.X, Drop.At.Y, Drop.Ground + 1.), FVector(FMath::Cos(Turn) * Fast, FMath::Sin(Turn) * Fast, FMath::FRandRange(80., 150.)), Drop.Ground, true};
@@ -137,7 +139,7 @@ void UPalmDrips::Move(float DeltaSeconds, float Runs, const FVector& Eye)
         Bit.bOn = Bit.At.Z > Bit.Ground;
         if (!Bit.bOn) { Swarm.Park(At); continue; }
         const double Fat = Wide(Bit.At) * .7;
-        Swarm.At[At] = FTransform(Bit.Goes.ToOrientationQuat(), Bit.At, FVector(Fat * 1.5 + Bit.Goes.Size() * .012, Fat, Fat));
+        Swarm.At[At] = FTransform(Bit.Goes.ToOrientationQuat(), Bit.At, FVector(Fat * 1.5 + Bit.Goes.Size() * .02, Fat, Fat));
     }
     Swarm.Flush();
 }
@@ -146,7 +148,7 @@ void UPalmDrips::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     UWorld* const World = GetWorld();
-    const int32 Asked = FMath::Clamp(CVarDrips.GetValueOnGameThread(), 0, 200);
+    const int32 Asked = FMath::Clamp(CVarDrips.GetValueOnGameThread(), 0, 240);
     const FPalmCityState& Sky = PalmCity::Now(World);
     // What lies on the cloth goes on running off for some time, ever less.
     const float Runs = Asked == 0 ? 0.f : FMath::Clamp(FMath::Max(Sky.Rain, (Sky.Wet - .5f) * .5f), 0.f, 1.f);
@@ -162,7 +164,8 @@ void UPalmDrips::Tick(float DeltaSeconds)
     {
         if (Best.Num() == 0) return;
         Holder = PalmTinyHolder(*World);
-        UMaterialInstanceDynamic* const Water = PalmTinyPaint(this, FLinearColor(.62f, .68f, .74f), .06f);
+        // A drop has no colour: it shows the sky behind whoever looks at it, turned upside down, and by night the lamps.
+        UMaterialInstanceDynamic* const Water = PalmTinyLight(this, FLinearColor::Black);
         UStaticMesh* const Shape = DripShape().Make(this, {Water}, false);
         Kept = {Water, Shape};
         if (!Holder || !Water || !Shape || !Swarm.Start(Holder, Shape, Asked + DripBits, false, Eye)) { Clear(); return; }
@@ -173,6 +176,8 @@ void UPalmDrips::Tick(float DeltaSeconds)
         UE_LOG(LogTemp, Display, TEXT("PALM_DRIPS on edges=%d near=%d drops=%d rain=%.2f"), Edges.Num(), Best.Num(), Drops.Num(), Sky.Rain);
     }
     if (Drops.Num() != Asked) { Clear(); return; }
+    if (const float Shines = FMath::Lerp(.80f, .24f, FMath::Clamp(PalmCity::Dark(World) * 1.6f, 0.f, 1.f)); FMath::Abs(Shines - Shown) > .01f)
+        if (UMaterialInstanceDynamic* const Water = Cast<UMaterialInstanceDynamic>(Kept[0])) { Shown = Shines; Water->SetVectorParameterValue(TEXT("Glow"), FLinearColor(.88f, .95f, 1.f) * Shines); }
     if (Best.Num() == 0 && !Drops.ContainsByPredicate([](const FDrop& Each) { return Each.bOn; }) && !Bits.ContainsByPredicate([](const FBit& Each) { return Each.bOn; })) return;
     Move(DeltaSeconds, Runs, Eye);
 }

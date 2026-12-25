@@ -162,6 +162,17 @@ FPalmCarPaint::FSkin FPalmCarPaint::SkinOf(const APalmVehicle& V)
     return Skin;
 }
 
+APalmVehicle* FPalmCarPaint::Park(UWorld& World, const TCHAR* Model, const FVector& Ground, double Yaw)
+{
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    APalmVehicle* const V = World.SpawnActor<APalmVehicle>(APalmVehicle::StaticClass(), Ground, FRotator(0., Yaw, 0.), Params);
+    if (!V) return nullptr;
+    if (!V->Configure(Model)) { V->Destroy(); return nullptr; }
+    V->SetActorLocation(Ground + FVector(0., 0., V->GroundOffset));
+    return V;
+}
+
 void FPalmCarPaint::Tell() const
 {
     UE_LOG(LogTemp, Display, TEXT("PALM_PAINT on=%d cars=%d colours=%d old=%d other_door=%d cargo=%d bullbar=%d front_plate=%d"), IsOn() ? 1 : 0, Cars, int32(FMath::CountBits(Colours)), Old, Doors, Luggage, Bars, Plates);

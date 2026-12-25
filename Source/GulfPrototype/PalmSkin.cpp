@@ -57,12 +57,12 @@ TAutoConsoleVariable<int32> CVarPalmSkinLeather(TEXT("palm.Skin.Leather"), 1,
 constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
 // The hair of the roster is made of strips, and each maker laid his strips out on the picture in his own way. Who has which at which place of his figure:
-// F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men. Braids are not among them and keep what they have.
+// F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men and which of its six cuts. Braids are not among them and keep what they have.
 const TCHAR* const PalmHairOf = TEXT("F01 12F;F02 16T;F03 16F;F04 17T 18F;F05 13L;F07 14L;F08 14F 15F;F09 12F 14T;F10 13L;F11 13F 14F;F12 14T;F14 13L;F15 12T;F17 14L;F18 14F;")
-    TEXT("M01 12B;M02 14M;M03 11B 12B;M04 12M;M05 12M;M06 12B;M07 14M;M10 15M;M11 13M 14M;M12 12M 16B;M14 14M;M16 13B;M17 12M;M18 14B;M21 11M 12M;M22 15B;M23 12B;M24 18B;")
-    TEXT("M26 13B 14B;M30 14B 17M;M31 13B 15M;M32 15M;M33 13M;M34 12B 13M;M35 15M;M37 11B 14M;M39 13B 14M;M40 13M");
+    TEXT("M01 12B;M02 14M1;M03 11B 12B;M04 12M2;M05 12M3;M06 12B;M07 14M4;M10 15M1;M11 13M5 14M6;M12 12M1 16B;M14 14M3;M16 13B;M17 12M1;M18 14B;M21 11M5 12M6;M22 15B;M23 12B;M24 18B;")
+    TEXT("M26 13B 14B;M30 14B 17M3;M31 13B 15M4;M32 15M1;M33 13M2;M34 12B 13M1;M35 15M1;M37 11B 14M2;M39 13B 14M1;M40 13M2");
 
-int32 PalmHairAt(const FString& Figure, int32 Slot)
+int32 PalmHairAt(const FString& Figure, int32 Slot, int32& OutCut)
 {
     static TMap<FString, TMap<int32, int32>> Table;
     if (Table.IsEmpty())
@@ -75,15 +75,17 @@ int32 PalmHairAt(const FString& Figure, int32 Slot)
             Person.ParseIntoArray(Words, TEXT(" "));
             for (int32 I = 1; I < Words.Num(); ++I)
             {
-                int32 Kind = INDEX_NONE;
-                FString(TEXT("FTLBM")).FindChar(Words[I][Words[I].Len() - 1], Kind);
-                Table.FindOrAdd(Words[0]).Add(FCString::Atoi(*Words[I]), Kind);
+                int32 Kind = INDEX_NONE, End = Words[I].Len() - 1, Cut = 0;
+                if (FChar::IsDigit(Words[I][End])) Cut = Words[I][End--] - TEXT('0');
+                FString(TEXT("FTLBM")).FindChar(Words[I][End], Kind);
+                Table.FindOrAdd(Words[0]).Add(FCString::Atoi(*Words[I]), Kind + 8 * Cut);
             }
         }
     }
     const TMap<int32, int32>* const His = Table.Find(Figure);
     const int32* const Kind = His ? His->Find(Slot) : nullptr;
-    return Kind ? *Kind : INDEX_NONE;
+    OutCut = Kind ? *Kind / 8 : 0;
+    return Kind ? *Kind % 8 : INDEX_NONE;
 }
 
 /** ..._Female_10 is F10. */
@@ -455,6 +457,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
     Body.Beard = Body.bWoman ? 0.f : Jaws[(Who >> 8) % UE_ARRAY_COUNT(Jaws)];
     Body.Brow = FLinearColor(.020f, .014f, .010f);
     Body.Arch = (Who >> 13) % PalmArches;
+    Body.Cut = 0;
     Body.Crop = FLinearColor(.028f, .021f, .016f, .55f);        // whose head is bare has shaved it, and not today
     Body.Short = PalmPlaceOf(*Mesh, PalmChin) == INDEX_NONE ? 1.f : .3f;
     Body.Lashes = PlainLash ? PalmPlaceOf(*Mesh, PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lashes) : INDEX_NONE;
@@ -494,14 +497,14 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
         }
         const FString Name = Named->GetName(), Base = Kin->GetName();
         EKind Kind = EKind::None;
-        int32 Hair = INDEX_NONE;
+        int32 Hair = INDEX_NONE, Cut = 0;
         if (Base == TEXT("M_Preset_Solid_Pbr"))
         {
             Kind = Name.Contains(TEXT("Basemesh")) ? EKind::Skin : EKind::Cloth;
             if (Kind == EKind::Cloth) for (const TCHAR* const Word : PalmNotCloth) if (Name.Contains(Word)) Kind = EKind::None;
         }
         else if (Base == TEXT("M_Preset_Solid")) { if (Name.Contains(TEXT("PrototypeEye"))) Kind = EKind::Eye; }
-        else if (Base == TEXT("M_Preset_Masked") && (Hair = PalmHairAt(Figure, Slot)) != INDEX_NONE) Kind = EKind::Hair;
+        else if (Base == TEXT("M_Preset_Masked") && (Hair = PalmHairAt(Figure, Slot, Cut)) != INDEX_NONE) Kind = EKind::Hair;
         const uint32 Id = Kind == EKind::None ? FCrc::StrCrc32(*Name) : 0;
         if (Id == PalmLensBlack || Id == PalmLensBrown) Kind = EKind::Glass;
 
@@ -553,6 +556,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             {
                 if (!(Parts & 4) || !Cover[Hair] || !Shade[Hair] || !Slope) break;
                 Key = FString::Printf(TEXT("H|%d|%s|%s"), Hair, *Named->GetPathName(), *Tint.ToFColor(true).ToHex());
+                if (Cut) Body.Cut = Cut;
+                if (Cut && Cut < 5) Body.Bare = 0.f;                        // he has it all, old as he is
                 if (Hair == PalmPaint::HairBeard) Body.Beard = .8f;         // what is under it and round it
                 else Body.Crop = FLinearColor(FMath::Clamp(Tint.R * .42f, .010f, .11f), FMath::Clamp(Tint.G * .40f, .008f, .085f), FMath::Clamp(Tint.B * .38f, .006f, .06f), Body.Bare > 0.f ? .55f : Body.bWoman ? .60f : Hair == PalmPaint::HairFull || Hair == PalmPaint::HairTail ? .80f : 1.f);
                 const float Thin = .42f / FMath::Max(1.f, 2.8f * FMath::Max3(Tint.R, Tint.G, Tint.B));      // brows are darker than the hair, those of the fair most of all
@@ -561,6 +566,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 UMaterialInterface* const Lit = How >= 2 && FineHair ? FineHair.Get() : How >= 1 && SoftHair ? SoftHair.Get() : nullptr;
                 const float Cap = Lit && Hair != PalmPaint::HairBeard ? UPalmKit::HairEnds(Part) : 0.f;        // what is under it is not drawn
                 if (Cap > 0.f) Key += FString::Printf(TEXT("|%.1f"), Cap);
+                if (Cut) Key += FString::Printf(TEXT("|cut%d"), Cut);
                 Ours = Paint(Key, Lit ? Lit : const_cast<UMaterialInterface*>(Named), bNew);
                 if (!Ours || !bNew) break;
                 Ours->SetTextureParameterValue(TEXT("ColorMap"), Shade[Hair]);
@@ -576,6 +582,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
                 }
                 if (Cap > 0.f) Ours->SetScalarParameterValue(TEXT("Cap"), Cap);
+                if (Lit && Cut && (CVarPalmSkinClose.GetValueOnGameThread() & 4)) Ours->SetScalarParameterValue(TEXT("Cut"), Cut);      // it begins hair by hair, and not like the rim of a cap
                 if (Lit && Lit == FineHair)
                 {
                     const bool bRootAbove = Hair == PalmPaint::HairFull || Hair == PalmPaint::HairLong || Hair == PalmPaint::HairBeard;
@@ -731,7 +738,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
     {
         const int32* const From = ByKey.Find(Piece.Key);
         if (!FineFace || !FineSkin || !From) return nullptr;
-        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 12, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch + (Body.Bare > 0.f ? 10 : 0) : 0);
+        const FString Key = FString::Printf(TEXT("F|%s|%d|%d|%d|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f), Close & 12, Close & 4 ? *Body.Crop.ToFColor(true).ToHex() : TEXT(""), Close & 4 ? Body.Arch + (Body.Bare > 0.f ? 10 : 0) + 20 * Body.Cut : 0);
         UMaterialInstanceDynamic* const Made = Paint(Key, FineFace, bNew);
         if (!Made || !bNew) return Made;
         for (const TCHAR* const Name : { TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM") }) Made->SetTextureParameterValue(Name, PalmPictureOf(Piece.Ours, Name));
@@ -746,8 +753,11 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
             if (Body.Beard <= .7f && Body.Beard > .2f) Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard * (Body.Short < .5f ? .5f : .85f));
             Made->SetScalarParameterValue(TEXT("Reach"), Body.bWoman ? 0.f : Body.Beard > .7f ? 1.8f : 1.2f);
             Made->SetVectorParameterValue(TEXT("Crop"), Body.Crop);
+            // On the skin a little of it is seen beyond where the strips begin, and those begin elsewhere in every cut. The last two are of men who are bald on top.
+            static const float Front[] = { 0.f, -1.5f, -1.f, -.2f, 0.f, 9.f, 9.f }, Temple[] = { 0.f, 1.9f, 1.4f, 0.f, 1.2f, .6f, .6f };
+            Made->SetScalarParameterValue(TEXT("Temple"), Temple[Body.Cut]);
             // Where it begins in front, over how much it comes up, how high at the sides it is full, and the whiskers: all a little different from head to head.
-            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(.1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
+            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(.1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Front[Body.Cut] + Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
         }
         const FPalmSkinPaint Like = Paints[*From];
         Keep(Key, Made, Like.Rough, Like.Dry, Like.Soaked, Like.Tint, Like.Dark);

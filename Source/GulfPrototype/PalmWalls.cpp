@@ -1460,7 +1460,21 @@ bool UPalmWalls::Look(FWall& Wall, double Until)
         // A kerb lies between them, or something stands on one of the two: then nobody knows.
         if (Below(Wall, R, Toe, Here) && Below(Wall, R, Span, There) && FMath::Abs(Here - There) < 5.f) Ground[I] = FVector2f(Here + (Here - There) * Toe / (Span - Toe), There);
     }
-    Settle(Ground);
+    TArray<float>& Walk = Wall.On.Walk;
+    if (Walk.Num() == 0)
+    {
+        Settle(Ground);
+        if (Steps > 0 && Wall.bGarden) Walk.Init(FPalmWallStretch::Nowhere, Ground.Num() * FPalmWallStretch::Rows);
+    }
+    // Then on towards the road, stride by stride, until there is a kerb or something in the way.
+    for (int32 Nth = 1; Wall.Asked - All - Ground.Num() < Walk.Num(); ++Wall.Asked, ++Nth)
+    {
+        if ((Nth & 7) == 0 && FPlatformTime::Seconds() > Until) return false;
+        const int32 K = Wall.Asked - All - Ground.Num(), I = K % Ground.Num(), Row = K / Ground.Num();
+        const float Last = Row > 0 ? Walk[K - Ground.Num()] : Ground[I].Y;
+        float Here = 0.f;
+        if (Last > FPalmWallStretch::Nowhere && Below(Wall, FMath::Clamp(Wall.On.Long * I / (Ground.Num() - 1), 3.f, Wall.On.Long - 3.f), Span + (Row + 1) * FPalmWallStretch::Stride, Here) && FMath::Abs(Here - Last) < 4.f) Walk[K] = Here;
+    }
     // Before a door and a shop somebody sweeps, and in a gate there is no wall that would hold anything.
     for (const TArray<FPalmWallBox>* const Each : {&Wall.On.Not, &Wall.On.Gaps, &Wall.Holes})
         for (const FPalmWallBox& Box : *Each) if (Box.U0 < 10.f && Box.U1 > 60.f) Wall.On.Doors.Add(FVector2f(Box.R0, Box.R1));

@@ -40,6 +40,8 @@ struct FPalmBoardNewB
 
     // Somebody else at a front door, over the plain blend from standing at Door (0) to sitting at Seat (1): one shoe after the other from the ground over the sill, a hand on the window frame, and on the grip as the leaf comes in.
     static void Guest(UPoseableMeshComponent& Body, const FTransform& Door, const TArray<FTransform>& Stood, const FTransform& Seat, const TArray<FTransform>& Sat, float In);
+    // One line in the log while he holds the frame, if that is within reach, and stands on the leg by the street: how far the palm and that shoe are from their places.
+    static void GuestFit(UPoseableMeshComponent& Body, const FTransform& Door, const TArray<FTransform>& Stood, bool bOut);
 
 private:
     static bool Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side);

@@ -42,4 +42,8 @@ namespace PalmWheelsShape
     constexpr int32 Wide = 2048, High = 512;
     /** Red, green: which way it leans; blue: letters, holes, or where there is a spoke; alpha: brighter or darker than the middle. */
     void Picture(EStyle Style, TArray<FColor>& Dots);
+    /** The same picture once it has run together all the way round: as long as that one is high, in four rows that are alike. */
+    void Ring(const TArray<FColor>& Dots, TArray<FColor>& Into);
+    /** What the blur of the spokes has to know of the things behind it. Where: the place of the brake disc on the axle, its radius, how far out goes what holds it; Pads: the colour of that, and how metallic. */
+    void Behind(EStyle Style, FLinearColor& Where, FLinearColor& Pads);
 }

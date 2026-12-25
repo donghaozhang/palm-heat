@@ -149,6 +149,11 @@ int32 GPalmTrafficNear = 1;
 FAutoConsoleVariableRef CVarPalmTrafficNear(TEXT("palm.Traffic.Near"), GPalmTrafficNear,
     TEXT("1 = every driver has a list of the cars round him, made anew three times a second, and feels for posts before his nose twenty times a second. 0 = he goes through all the cars of the town every frame, as before."));
 
+int32 GPalmTrafficThink = 1;
+FAutoConsoleVariableRef CVarPalmTrafficThink(TEXT("palm.Traffic.Think"), GPalmTrafficThink,
+    TEXT("1 = a driver whom one sees from close by makes up his mind thirty times a second, one farther off twenty times, one whom nobody sees ten times and at a crossing twenty; in between he keeps his foot and his hands where they are, and they take turns. ")
+    TEXT("0 = in every frame, and those far off in every other one (palm.Traffic.Rest), as before."));
+
 bool GPalmBeachPump = false;
 
 float GPalmTrafficStruckHold = 2.f;
@@ -255,6 +260,7 @@ struct FPalmTrafficCar
     int32 PassedCars = 0, PassedFoot = 0, MadeRoom = 0, LetOne = 0, GaveIn = 0;
     float PassWait = 0.f, PassWaitMost = 0.f;       // seconds he has waited before things he passed, all in all and the longest
     float Owed = 0.f;               // seconds he has not looked about for
+    float Every = 0.f, NextThought = -1.f;      // how long he leaves it at that, and when he looks about again
 
     PalmManners::FCrossing Crossing;            // the next one on his way
     PalmManners::FPass Pass;                    // one who dawdles before him, and how he gets by
@@ -358,6 +364,7 @@ struct FPalmTrafficCar
     static void Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside, double ToCorner);
     static bool Detour(FPalmTrafficCar& Me, APalmVehicle& V, const FPalmTrafficState& T);
     static bool CanBack(const APalmVehicle& V, const FPalmTrafficState& T, double Room);
+    static float ThinksEvery(const FPalmTrafficState& T, const FVector& At, bool bCrossing);
     static void Unjam(FPalmTrafficState& T);
 };
 
@@ -383,7 +390,8 @@ struct FPalmTrafficState
     uint64 Frame = MAX_uint64;
     double Clock = 0., FrameBase = 0.;
     double WorldTime = 0.;
-    FVector Eye = FVector::ZeroVector;      // the camera
+    FVector Eye = FVector::ZeroVector, Look = FVector::ForwardVector;       // the camera, and where it looks
+    double Sees = -1.;                      // the cosine of half of what it takes in
     int32 Rested = 0;
     double NextSummary = 20.;
     uint64 FrameCycles = 0, CostSum = 0, CostMax = 0;
@@ -1644,6 +1652,16 @@ void FPalmTrafficCar::NearBy(FPalmTrafficCar& Me, const FPalmTrafficState& T, co
     Me.NearOf = T.Layout;
 }
 
+// Seconds from one look about to the next. Close by one sees every touch of the wheel; of a car that nobody sees it is enough that it keeps to its lane, and at a
+// crossing, where they all pass close to each other, that it gets through.
+float FPalmTrafficCar::ThinksEvery(const FPalmTrafficState& T, const FVector& At, const bool bCrossing)
+{
+    const FVector To = At - T.Eye;
+    const double Away = To.Size();
+    if (Away < 3000. || (T.Player.exists && ph::Distance(PH::UnityPos(At), T.Player.position) < 40.f)) return .033f;
+    return Away > 32000. || FVector::DotProduct(To, T.Look) < Away * T.Sees ? (bCrossing ? .049f : .098f) : Away < 9000. ? .033f : .049f;
+}
+
 // So many cm he can go to the right of his line here and on the next metres: as far as the kerb, and what stands before it.
 double FPalmTrafficCar::RoomRight(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside, double Most, double Ahead)
 {
@@ -2060,7 +2078,12 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         if (T.Order.Num() != T.Cars.Num()) { T.Order.SetNum(T.Cars.Num()); bOtherOrder = true; }
         if (bOtherOrder) ++T.Layout;
         T.Player = pt::PlayerInfo{};
-        if (const APlayerController* const Watcher = World->GetFirstPlayerController(); Watcher && Watcher->PlayerCameraManager) T.Eye = Watcher->PlayerCameraManager->GetCameraLocation();
+        if (const APlayerController* const Watcher = World->GetFirstPlayerController(); Watcher && Watcher->PlayerCameraManager)
+        {
+            T.Eye = Watcher->PlayerCameraManager->GetCameraLocation();
+            T.Look = Watcher->PlayerCameraManager->GetCameraRotation().Vector();
+            T.Sees = FMath::Cos(FMath::DegreesToRadians(FMath::Min(double(Watcher->PlayerCameraManager->GetFOVAngle()) * .5 + 9., 100.)));
+        }
         for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
         {
             ACharacter* Person = Each.Get();
@@ -2185,8 +2208,25 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         return true;
     }
 
-    // Far off, and not at a crossing, he keeps his foot and his hands where they are for a frame, and the next look is for both.
-    if (GPalmTrafficRest != 0 && !bLane && !bFresh && !V.bDeserted && Me.Phase == 0 && Me.WayJunction == INDEX_NONE && Me.StruckAt < 0. && Me.Owed + Dt < .045f && ((GFrameCounter + Me.Id) & 1) != 0
+    // Between two thoughts he keeps his foot and his hands where they are, and the next one is for all the time since. By the clock and not by the number of the
+    // frame: he may not be asked in every one.
+    const bool bThinks = GPalmTrafficThink != 0 && !bLane && PalmBeachTraffic::Active();
+    if (!bThinks) Me.NextThought = -1.f, Me.Every = 0.f;
+    else if (Now + Dt * .5f < Me.NextThought && Me.Owed < .15f && !bFresh && !V.bDeserted && Me.StruckAt < 0.)
+    {
+        Me.Owed += Dt;
+        ++T.Rested;
+        T.FrameCycles += FPlatformTime::Cycles64() - Began;
+        return true;
+    }
+    else
+    {
+        const float Every = FPalmTrafficCar::ThinksEvery(T, V.GetActorLocation(), Me.WayJunction != INDEX_NONE || Me.Phase != 0);
+        Me.NextThought = Now + (Every == Me.Every ? Every : Every * float(Me.Id % 6 + 1) / 6.f);       // from the first on each at another moment
+        Me.Every = Every;
+    }
+    // Far off, and not at a crossing, he does so for one frame.
+    if (!bThinks && GPalmTrafficRest != 0 && !bLane && !bFresh && !V.bDeserted && Me.Phase == 0 && Me.WayJunction == INDEX_NONE && Me.StruckAt < 0. && Me.Owed + Dt < .045f && ((GFrameCounter + Me.Id) & 1) != 0
         && FVector::DistSquared(V.GetActorLocation(), T.Eye) > 9000. * 9000. && T.Player.exists && ph::Distance(PH::UnityPos(V.GetActorLocation()), T.Player.position) > 90.f)
     {
         Me.Owed += Dt;

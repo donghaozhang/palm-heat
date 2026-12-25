@@ -237,7 +237,7 @@ void PalmRun2SeamB::Shape(TFunctionRef<float*(const TCHAR*)> Key, float Speed, f
         }
     }
     else P.Brake = 0.f;
-    const float Drives = PalmGait::Weight() && !bComesIn ? PalmGait::SetsOff() * FMath::SmoothStep(DriveLeast, DriveFull, Gained) : 0.f;
+    const float Drives = !bComesIn ? PalmGait::SetsOff() * FMath::SmoothStep(DriveLeast, DriveFull, Gained) : 0.f;
     P.Drive = bComesIn || !P.bHad ? 0.f : FMath::FInterpConstantTo(P.Drive, Drives, DeltaSeconds, 1.f / (Drives > P.Drive ? DriveIn : DriveOut));
     const float Pushes = P.Drive * (1.f - FMath::SmoothStep(DriveSlow, DriveFast, Speed)) * (1.f - P.Brake);
     P.Longer = DriveStride * Pushes;

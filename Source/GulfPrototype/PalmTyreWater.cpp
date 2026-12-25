@@ -10,6 +10,7 @@ FPalmTyreWater::FBit* FPalmTyreWater::Free()
         Bits[Next] = FBit();
         Bits[Next].Age = 0.f;
         Bits[Next].Seed = Rng.FRand() * .98f;
+        Bits[Next].Lamp = Lit * Rng.FRandRange(.5f, 1.f);
         ++Thrown;
         return &Bits[Next];
     }
@@ -26,6 +27,7 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
 {
     const FVector Up = FVector::UpVector, Right = FVector::CrossProduct(Up, T.Ahead).GetSafeNormal();
     const float Speed = float(T.Moves.Size2D());
+    Lit = T.Lamp;
     const float Fast = FMath::Clamp((Speed - 220.f) / 1500.f, 0.f, 1.25f), Pool = FMath::SmoothStep(.62f, .92f, T.Pool), Much = T.Much;
     const auto Any = [this](float From, float To) { return Rng.FRandRange(From, To); };
     const FVector Back = T.At - T.Ahead * (FMath::Sign(FVector::DotProduct(T.Moves, T.Ahead)) * 20.);

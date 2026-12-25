@@ -438,7 +438,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     }
     if (May(EKind::Shoulder) && !bCar && Scene != EScene::Boards)
         Book.Add(EKind::Shoulder, FVector(-125., 52. * Hand, 60.), FVector(-140., 47. * Hand, 57.), 42.f, 40.f, .004f, .7f, 1).Ahead = 900.f;
-    if (May(EKind::Push) && !bMoves)
+    if (May(EKind::Push) && (!bMoves || (bNamed && !bCar)))       // asked for by name it goes along with him
     {
         if (bCar) Book.Add(EKind::Push, FVector(900., 500. * Hand, 60.), FVector(560., 300. * Hand, 60.), 36.f, 30.f, .007f, .2f);
         else
@@ -448,7 +448,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Near.LookTo = Upwards(64.);
         }
     }
-    if (May(EKind::Orbit) && Speed < (bCar ? 700. : 250.))
+    if (May(EKind::Orbit) && Speed < (bCar ? 700. : bNamed ? 400. : 250.))
     {
         const double Begins = (bMoves ? 110. : 25.) * Hand;
         bCar ? Book.Add(EKind::Orbit, FVector(820., Begins, 130.), FVector(820., Begins + 60. * Hand, 110.), 46.f, 46.f, .004f, .15f)

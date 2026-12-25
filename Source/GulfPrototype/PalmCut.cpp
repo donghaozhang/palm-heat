@@ -269,6 +269,8 @@ double FlowOf(const FSubject& Him, const FVector& Eye, const FVector& Heart)
     return FVector::DotProduct(Faces, Aside((Heart - Eye).GetSafeNormal2D())) * (bTwo || Him.Moves() ? 1. : .7);
 }
 
+double FlowOf(const FShot& Shot, const FSubject& Him) { return FlowOf(Him, EyeOf(Shot, Him.At, Him.Yaw, 0.), Him.Heart()); }
+
 float Tension(const UWorld& World, const FSubject& Him, int32 Stars)
 {
     static constexpr float ByStars[] = {0.f, .5f, .8f, .95f, 1.f, 1.f};
@@ -505,7 +507,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (Before.Size != INDEX_NONE && Shot.Size == Before.Size) Score -= Shot.Size == Before.SizeBefore ? 7.f : 1.5f;       // three alike and nobody looks any more
         if (!Before.From.IsZero() && FVector::DotProduct((Eye - Heart).GetSafeNormal(), Before.From) > .866) Score -= FMath::Abs(Shot.Size - Before.Size) < 2 ? 7.f : 1.f;       // thirty degrees at least, or it looks like a mistake; straight nearer to him is another thing
         const double Flow = FlowOf(Soon, Eye, Heart);
-        if (Before.Flow * Flow < -.06) Score -= 4.5f;                       // he would go the other way at once
+        if (Before.Flow * Flow < -.06) Score -= 4.5f + (bCar && PalmShots::IsHeavy() ? 5.f * float(FMath::Min(1., -Before.Flow * Flow / .3)) : 0.f);       // he would go the other way at once
         if (Shot.Kind == Before.Last) Score -= 3.5f;
         else if (Shot.Kind == Before.Earlier) Score -= 1.5f;
         if (bOfRig) Score += Shot.Likes + FMath::Min(2.1f, .35f * (Before.Cuts - Before.UsedAt[int32(Shot.Kind)]));       // the one that has not been seen for longest

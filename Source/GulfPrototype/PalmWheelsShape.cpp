@@ -191,7 +191,9 @@ void Rubbers(EStyle Style, bool bFine, bool bStand, FShape& Into)
     const auto Row = [&Way](int32 R, int32 A, int32 B, float From, float To) { return FMath::Lerp(From, To, (Way[R] - Way[A]) / (Way[B] - Way[A])) / High; };
     Sheet(Into, Cols, 0, Edge, Rows, 1.f, [&](int32 C, int32 R, FPoint& Is) { Place(C, R, Is); Is.Uv.Y = Row(R, 0, Edge, SideFrom, SideTo); });
     Sheet(Into, Cols, Edge, Other, Rows, 1.f, [&](int32 C, int32 R, FPoint& Is) { Place(C, R, Is); Is.Uv.Y = Row(R, Edge, Other, TreadFrom, TreadTo); });
-    Sheet(Into, Cols, Other, Rows - 1, Rows, 1.f, [&](int32 C, int32 R, FPoint& Is) { Place(C, R, Is); Is.Uv = FVector2f(-Is.Uv.X, Row(R, Other, Rows - 1, SideTo, SideFrom)); });
+    // White letters and a white wall are for those who pass by. The side towards the car, which one sees from behind, has only what lies between them and the tread.
+    constexpr float Bald = SideFrom + .72f * (SideTo - SideFrom);
+    Sheet(Into, Cols, Other, Rows - 1, Rows, 1.f, [&](int32 C, int32 R, FPoint& Is) { Place(C, R, Is); Is.Uv = FVector2f(-Is.Uv.X, Row(R, Other, Rows - 1, SideTo, Bald)); });
 }
 
 /** Half of the angle an opening takes at this radius. */

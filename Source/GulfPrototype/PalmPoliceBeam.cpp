@@ -137,11 +137,11 @@ bool BeamWants(const APalmVehicle& Car, const FBeamLamp& L, const FPalmBelief& B
     {
         if (B.bDrives || Away < 300. || Away > BeamOnHim) return false;
         Way = (To + FVector(0., 0., 10.)).GetSafeNormal();
-        return true;
+        if (!L.bLooked || L.Free > Away - 250.) return true;        // else there is a wall between, and it is from the others that he knows whereabouts
     }
     // Over the place where he was seen last, as long as that is news; else along the house fronts on its own side of the street, and never quite evenly.
     const double S = Now * .85 + L.Hand, Swings = .8 * FMath::Sin(S) + .2 * FMath::Sin(2.3 * S + L.Hand);
-    const bool bThere = Away > 400. && Away < 3000. && B.Since < 30.;
+    const bool bThere = !B.Lost() || (Away > 400. && Away < 3000. && B.Since < 30.);
     const double Yaw = bThere ? To.Rotation().Yaw + 16. * Swings : Car.GetActorRotation().Yaw + 62. + 38. * Swings;
     Way = FRotator(-1.5 + 2.2 * FMath::Sin(S * .63 + 1.), Yaw, 0.).Vector();
     return true;

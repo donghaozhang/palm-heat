@@ -239,9 +239,11 @@ void FPalmRoadDynamics::StepTyres(float Dt, const FVector& Forward, const FVecto
         return FMath::Sqrt(1.f - Share * Share) * FMath::Lerp(1.f, Keeps, Loose);
     };
     const float Spun = .42f * Slide * FMath::Max(0.f, Power) * (1.f - Handbrake);
+    // The others take their bends as fast as ever: in the rain a police car ran wide at the corner and stood against a palm. Theirs is only the longer way to stop.
+    const float Side[2] = { bHeld ? Holds[0] : FMath::Lerp(Holds[0], 1.f, .8f), bHeld ? Holds[1] : FMath::Lerp(Holds[1], 1.f, .8f) };
     // In the rain the front wheels, which cut the lane, keep more hold than the rear ones, or the car would only push on straight where it is to come round.
-    const float FrontGrip = TyreGrip * FMath::Lerp(1.f, 1.28f, Wet * (1.f - Tyres.Floats)) * Holds[0] * Load[0] * Left(FMath::Min(AskFront, MostFront) + FMath::Abs(GasFront), Can[0], Tyres.Loose[0], FMath::Lerp(.5f, .3f, Wet));
-    const float RearGrip = TyreGrip * Holds[1] * Load[1] * (1.f - (bHeld ? .74f : .76f) * Handbrake) * (1.f - Spun)
+    const float FrontGrip = TyreGrip * FMath::Lerp(1.f, 1.28f, Wet * (1.f - Tyres.Floats)) * Side[0] * Load[0] * Left(FMath::Min(AskFront, MostFront) + FMath::Abs(GasFront), Can[0], Tyres.Loose[0], FMath::Lerp(.5f, .3f, Wet));
+    const float RearGrip = TyreGrip * Side[1] * Load[1] * (1.f - (bHeld ? .74f : .76f) * Handbrake) * (1.f - Spun)
         * (Handbrake > .35f ? 1.f : Left(AskRear + FMath::Lerp(1.f, .84f, Wet) * FMath::Min(FMath::Abs(GasRear), MostRear), Can[1], Tyres.Loose[1], FMath::Lerp(.85f, .72f, Wet)));
     // Pushed further sideways than it can hold, a tyre lets go bit by bit: the front ones first, which only makes the bend wider, then those in the rear, and there comes the tail.
     const auto Across = [](float Slip, float Stiff, float Grip, float Falls)

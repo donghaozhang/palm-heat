@@ -23,12 +23,14 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarGrounding(TEXT("palm.Grounding"), 1, TEXT("1 = the ground is darker close to where a shoe or a tyre touches it, and under a car. 0 = as before."));
 TAutoConsoleVariable<float> CVarGroundingBounce(TEXT("palm.Grounding.Bounce"), .15f, TEXT("The renderer lets light bounce out of every corner of a pale thing, up to this albedo: with its own .5 the feet of a chair on a pale pavement and the foot of a white wall had hardly any shade. Read when palm.Grounding comes on."));
+TAutoConsoleVariable<float> CVarGroundingReach(TEXT("palm.Grounding.Reach"), .1f, TEXT("What stands before a wall darkens it, in the renderer's shade of the corners, when it is no farther from it than this part of the wall's own distance. With the renderer's .3 a palm ten metres before a wall forty metres away still did, and the pale wall was full of black specks. 0 = the renderer's own."));
 TAutoConsoleVariable<float> CVarGroundingDeep(TEXT("palm.Grounding.Deep"), 1.f, TEXT("How dark: 1 as it was made, 0 to 1.3."));
 
 constexpr int32 GroundWalkers = 11, GroundCars = 10;
 constexpr double ShoeLong = 23., ShoeWide = 13., ShoeMid = 7.9;     // half the size of the patch, and how far before the ankle its middle is
 constexpr double AnkleHigh = 8.3, BallHigh = 1.5;                   // over the sole of a shoe that stands
 constexpr double PatchDeep = 9.;                                    // it reaches so far up and down: over a kerb it is on the one level or the other
+float ReachWas = -1.f;                                              // the renderer's own number, while ours is set
 }
 
 /** The shade in the corners, which the renderer finds in the picture itself; it costs the same whatever the number is. */
@@ -40,6 +42,19 @@ void UPalmGrounding::Corners(bool bOurs)
     if (bOurs) BounceWas = Most->GetFloat();
     Most->Set(bOurs ? FMath::Clamp(CVarGroundingBounce.GetValueOnGameThread(), 0.f, 1.f) : BounceWas, ECVF_SetByCode);
     if (!bOurs) BounceWas = -1.f;
+
+    static IConsoleVariable* const Reach = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.ForegroundSampleRejectDistanceFraction"));
+    const float Wanted = CVarGroundingReach.GetValueOnGameThread();
+    if (Reach && bOurs && Wanted > 0.f)
+    {
+        ReachWas = Reach->GetFloat();
+        Reach->Set(FMath::Clamp(Wanted, .02f, 1.f), ECVF_SetByCode);
+    }
+    else if (Reach && !bOurs && ReachWas >= 0.f)
+    {
+        Reach->Set(ReachWas, ECVF_SetByCode);
+        ReachWas = -1.f;
+    }
 }
 
 void UPalmGrounding::Deinitialize()

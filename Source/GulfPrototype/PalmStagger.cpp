@@ -48,13 +48,13 @@ const TCHAR* StaggerWord(EPalmHurt Kind)
     default: return TEXT("blast");
     }
 }
-const TCHAR* StaggerPart(FPalmBlow::EPart Part)
+const TCHAR* StaggerPart(FPalmStaggerBlow::EPart Part)
 {
     switch (Part)
     {
-    case FPalmBlow::Head: return TEXT("head");
-    case FPalmBlow::Chest: return TEXT("chest");
-    case FPalmBlow::Belly: return TEXT("belly");
+    case FPalmStaggerBlow::Head: return TEXT("head");
+    case FPalmStaggerBlow::Chest: return TEXT("chest");
+    case FPalmStaggerBlow::Belly: return TEXT("belly");
     default: return TEXT("leg");
     }
 }
@@ -74,7 +74,7 @@ struct UPalmStaggerWorld::FOne
     TWeakObjectPtr<USkeletalMeshComponent> Mesh;
     TSharedPtr<const FPalmLimbs> Limbs;
     FDelegateHandle Hook;
-    FPalmReel Reel;
+    FPalmStaggerReel Reel;
     FVector Carry = FVector::ZeroVector;    // the capsule goes this far once the frame has its poses
     uint64 Posed = 0, HitFrame = 0;
     double HitAt = -100., Began = 0.;
@@ -313,8 +313,8 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     const TArray<FTransform>& Space = Mesh->GetComponentSpaceTransforms();
     const FVector Hip = Space[Known->At[FPalmLimbs::Hip]].GetLocation(), Local = Component.InverseTransformPosition(Point);
     const double Tall = FMath::Max(120., Space[Known->At[FPalmLimbs::Head]].GetLocation().Z), High = Local.Z / Tall;
-    FPalmBlow Blow;
-    Blow.Part = High > .91 ? FPalmBlow::Head : High > .74 ? FPalmBlow::Chest : High > .54 ? FPalmBlow::Belly : FPalmBlow::Leg;
+    FPalmStaggerBlow Blow;
+    Blow.Part = High > .91 ? FPalmStaggerBlow::Head : High > .74 ? FPalmStaggerBlow::Chest : High > .54 ? FPalmStaggerBlow::Belly : FPalmStaggerBlow::Leg;
     Blow.Way = Component.InverseTransformVectorNoScale(FVector(Impulse.X, Impulse.Y, 0.)).GetSafeNormal2D();
     Blow.Point = FVector(FMath::Clamp(Local.X - Hip.X, -24., 24.), FMath::Clamp(Local.Y - Hip.Y, -14., 14.), 0.);
     const double Speed = Impulse.Size2D();
@@ -324,7 +324,7 @@ bool UPalmStaggerWorld::Hit(ACharacter& Who, const FVector& Point, const FVector
     const double Carries = Kind == EPalmHurt::Punch ? 44. : Kind == EPalmHurt::Shot ? 30. : Kind == EPalmHurt::Car ? 46. : 40.;
     // Who runs under the player's own hand is not to be thrown about at every bullet.
     const bool bRuns = Who.GetVelocity().SizeSquared2D() > FMath::Square(60.f);
-    Blow.Slide = float(Carries * Blow.Power * (Hero && bRuns ? .35 : 1.) * (Blow.Part == FPalmBlow::Leg ? .7 : 1.));
+    Blow.Slide = float(Carries * Blow.Power * (Hero && bRuns ? .35 : 1.) * (Blow.Part == FPalmStaggerBlow::Leg ? .7 : 1.));
     const float Costs = Kind == EPalmHurt::Punch ? .24f : Kind == EPalmHurt::Shot ? .10f : .45f;
     One->Reel.Shaky = FMath::Min(1.f, One->Reel.Shaky + Costs * float(FMath::Clamp(Speed / 120., .4, 2.)));
     if (One->bTold)

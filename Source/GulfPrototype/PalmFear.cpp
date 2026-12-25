@@ -329,6 +329,7 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     // Far off he looks up from what he does, and goes on with it when it was nothing.
     Soul.bLight = What == EDoes::Stares && (Ped.bSits || Far > 4500. * Soul.Loud);
     if (Soul.bLight) Soul.Way = !Ped.bScared && !Ped.bTaken && Ped.Phase <= 0.f ? Ped.Goal : FVector::ZeroVector;
+    if (!Ped.bScared) Ped.ThinkTimer = 0.f;        // so that his body is given new poses often enough from now on
     Ped.bScared = true;
     Ped.bFollowing = false;
     Ped.ReplyState = APalmPed::EReplyState::None;

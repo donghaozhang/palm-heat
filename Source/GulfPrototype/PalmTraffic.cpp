@@ -3325,7 +3325,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (Me.bHeld) Follow = LightRoom < 30. ? 0.f : FMath::Min(Follow, bForesees ? float(PalmManners::RollsUp(LightRoom - 20., double(Mood.Brake))) : float(FMath::Sqrt(2. * 420. * LightRoom)));
             if (Now < Me.SirenUntil && Me.bSirenBehind) Follow = FMath::Min(Follow, V.TrafficSpeed * .7f);
             // Over first, then he stands: an even foot on the brake all the way.
-            // He stays behind the line, over or not: one that rolled on beside the police car missed his turn, and took it from the middle of the crossing over the pavement.
+            // He stays behind the line, over or not: one that rolled on until he was over far enough came to a stand out in the crossing.
             const bool bLineNear = Me.bPullsOver && Me.Crossing.J != INDEX_NONE && Me.Crossing.Room < 2600.f;
             if (Me.bPullsOver) Follow = FMath::Min(Follow, Beside * 100.f > 40.f - Me.SirenAside && !(bLineNear && Me.Crossing.Room < 45.f) ? FMath::Max(260.f, V.Speed - 55.f) : V.Speed > 110.f ? V.Speed - 55.f : 0.f);
             if (bLineNear && Me.Crossing.Room >= 45.f) Follow = FMath::Min(Follow, float(PalmManners::RollsUp(double(Me.Crossing.Room) - 40., double(Mood.Brake) * 1.5)));

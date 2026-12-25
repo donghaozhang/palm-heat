@@ -1002,8 +1002,8 @@ void Follow(UWorld* World)
         }
 }
 
-// So many people belong into the picture. While there are fewer, one of those nobody sees is put down just outside its edge, where a way leads into it, and walks on: he is seen to come,
-// as from round a corner, and never to appear. Before a camera that moves he stands where it will be looking in a moment. Who leads others brings them along, see UPalmLife::Walk.
+// So many people belong into the picture. While there are fewer, one of those nobody sees is put down just outside its edge, where a way leads into it, or behind a corner within it, and
+// walks on: he is seen to come and never to appear. Before a camera that moves he stands where it will be looking in a moment. Who leads others brings them along, see UPalmLife::Walk.
 struct FWalkCue { double Next = 0., At = -1., Word = 0.; FVector Eye = FVector::ZeroVector; int32 Sent = 0, All = 0; };
 FWalkCue GWalkCue;
 
@@ -1045,9 +1045,11 @@ bool SendIn(UWorld* World, const APlayerController& PC, const FVector& Him, cons
     struct FWayIn { const FBeat* Beat = nullptr; FVector At = FVector::ZeroVector, Seen = FVector::ZeroVector, Lens = FVector::ZeroVector; float Way = 1.f; double Cost = 1.e9; };
     const double Outer = FMath::Cos(FMath::Min(3., Half + (bLeads ? .25 : .165)));      // those who go with him have to be out of it, too
     TArray<FWayIn, TInlineAllocator<32>> Ways;
+    TArray<const FBeat*, TInlineAllocator<48>> Near;
     const auto Look = [&](const FBeat& B)
     {
         if (B.Kind != kStrollKind || B.Extent < 500.f || FMath::Abs(B.P.Z + 90. - Him.Z) > 700. || FMath::PointDistToSegment(FVector(Eye.X, Eye.Y, B.P.Z), B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent) > Reach) return;
+        Near.Add(&B);
         FWayIn Best;
         const int32 Steps = FMath::Clamp(FMath::RoundToInt32(B.Extent / 140.f), 5, 34);
         for (int32 I = 0; I <= Steps; ++I)
@@ -1075,28 +1077,27 @@ bool SendIn(UWorld* World, const APlayerController& PC, const FVector& Him, cons
     };
     for (const FBeat& B : Beats()) Look(B);
     for (const FBeat& B : GMoreBeats) Look(B);
-    for (FWayIn& Each : Ways)
+    const auto Walking = [&](const FBeat& B)        // so many have that way already
     {
-        const FBeat& B = *Each.Beat;
         int32 Has = 0;
         for (const FKnown& K : GKnown)
             Has += &K != Who && K.Ped.IsValid() && !K.Ped->IsTaken() && K.Extent >= 400.f && SegmentsApart2D(B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent, K.Home - K.Along * K.Extent, K.Home + K.Along * K.Extent) < 90.;
-        Each.Cost += Has >= FMath::Clamp(int32(B.Extent / 420.f), 1, 4) ? 1.e6 : 650. * Has;
-    }
-    Ways.Sort([](const FWayIn& A, const FWayIn& B) { return A.Cost < B.Cost; });
+        return Has;
+    };
+    const auto Most = [](const FBeat& B) { return FMath::Clamp(int32(B.Extent / 420.f), 1, 4); };
     APalmPed& Ped = *Who->Ped;
-    for (int32 N = 0; N < FMath::Min(5, Ways.Num()) && Ways[N].Cost < 1.e5; ++N)
+    const double Apart = FVector::DistSquared2D(Eye, Him) < FMath::Square(1500.) && !PalmCity::Now(World).bFilmed ? 900. : 650.;
+    const auto Put = [&](const FBeat& B, double U, float Way, const FWayIn* Edge)
     {
-        const FBeat& B = *Ways[N].Beat;
         const FVector Right(-B.Dir.Y, B.Dir.X, 0.), Off = Right * (FMath::Min(B.Half, 35.f) * (FMath::RandBool() ? 1. : -1.));
-        const FVector Middle = PalmAction::Floor(World, B.P + Off, 94.f, &Ped), Place = PalmAction::Floor(World, Ways[N].At + Off, 94.f, &Ped);
-        if (FMath::Abs(Middle.Z - 94. - B.P.Z) > 60. || FMath::Abs(Place.Z - Middle.Z) > 60. || FVector::DistSquared2D(Place, Him) < FMath::Square(FVector::DistSquared2D(Eye, Him) < FMath::Square(1500.) ? 1500. : 700.)) continue;
-        if (Sees(&PC, Place) || !IsOpen(World, Ways[N].Lens, Ways[N].Seen + FVector(0., 0., 160.))) continue;
-        if (World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkCue), false, &Ped))) continue;
+        const FVector Middle = PalmAction::Floor(World, B.P + Off, 94.f, &Ped), Place = PalmAction::Floor(World, B.P + B.Dir * U + Off, 94.f, &Ped);
+        if (FMath::Abs(Middle.Z - 94. - B.P.Z) > 60. || FMath::Abs(Place.Z - Middle.Z) > 60. || FVector::DistSquared2D(Place, Him) < FMath::Square(Apart)) return false;
+        if (Sees(&PC, Place) || (Edge && !IsOpen(World, Edge->Lens, Edge->Seen + FVector(0., 0., 160.)))) return false;
+        if (World->OverlapBlockingTestByChannel(Place, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkCue), false, &Ped))) return false;
         if (bNight && Who->Kind == Sand) Who->bOffSand = true;
         Who->Home = Middle;
         Who->Last = Who->Prev = Place;
-        Who->Along = B.Dir * Ways[N].Way;
+        Who->Along = B.Dir * Way;
         Who->Extent = B.Extent;
         Who->Kind = B.Kind;
         Who->Behind = 0.;
@@ -1106,8 +1107,44 @@ bool SendIn(UWorld* World, const APlayerController& PC, const FVector& Him, cons
         ++GMoved;
         GLastMove = Now;
         return true;
-    }
-    return false;
+    };
+    const auto FromBeside = [&]
+    {
+        for (FWayIn& Each : Ways) { const int32 Has = Walking(*Each.Beat); Each.Cost += Has >= Most(*Each.Beat) ? 1.e6 : 650. * Has; }
+        Ways.Sort([](const FWayIn& A, const FWayIn& B) { return A.Cost < B.Cost; });
+        for (int32 N = 0; N < FMath::Min(5, Ways.Num()) && Ways[N].Cost < 1.e5; ++N) if (Put(*Ways[N].Beat, FVector::DotProduct(Ways[N].At - Ways[N].Beat->P, Ways[N].Beat->Dir), Ways[N].Way, &Ways[N])) return true;
+        return false;
+    };
+    const auto FromACorner = [&]
+    {
+        int32 Rays = 26;
+        const int32 First = Near.Num() ? FMath::RandHelper(Near.Num()) : 0;
+        for (int32 N = 0; N < Near.Num() && Rays > 0; ++N)
+        {
+            const FBeat& B = *Near[(First + N) % Near.Num()];
+            if (Walking(B) >= Most(B)) continue;
+            const int32 Steps = FMath::Clamp(FMath::RoundToInt32(B.Extent * 2. / 260.), 4, 14);
+            enum { Beyond, Open, Hid } Was = Beyond;
+            double Before = 0.;
+            for (int32 I = 0; I <= Steps && Rays > 0; ++I)
+            {
+                const double U = B.Extent * .97 * (2. * I / Steps - 1.), Far = FVector::Dist2D(B.P + B.Dir * U, Eye);
+                auto Is = Beyond;
+                if (Far > Least && Far < Reach && Turned(Eye, B.P + B.Dir * U) > Inner) { --Rays; Is = IsOpen(World, Eye, B.P + B.Dir * U + FVector(0., 0., 160.)) ? Open : Hid; }
+                if (Is != Beyond && Was != Beyond && Is != Was)
+                {
+                    const float Way = Is == Open ? 1.f : -1.f;
+                    const double There = (Is == Open ? Before : U) - Way * 90.;
+                    if (FMath::Abs(There) < B.Extent && Put(B, There, Way, nullptr)) return true;
+                }
+                Was = Is;
+                Before = U;
+            }
+        }
+        return false;
+    };
+    if (FMath::FRand() < .4f) return FromACorner() || FromBeside();
+    return FromBeside() || FromACorner();
 }
 
 void Cue(UWorld* World)

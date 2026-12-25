@@ -25,6 +25,9 @@ TAutoConsoleVariable<int32> CVarRoadWear(TEXT("palm.RoadWear"), 1,
 
 constexpr float RoadReach = 24000.f;                    // from the camera to the piece
 constexpr float Across = 5.f, Under = 1.5f;             // half as high as the box is, and how far below the road its middle lies: what stands on the road stays clean
+// As rough as the asphalt round it. Smoother, as tar and oil are, they threw the low sky at whoever looks along the road, and dark seams were white scribbles.
+constexpr float Grain = .82f;
+FLinearColor Tone(float Wet) { return FLinearColor::White * FMath::Lerp(1.f, .7f, Wet); }      // old paint gets darker in the rain, and there is water on it, too
 
 float AwayFrom(const PalmMapBeach::FRoadRect& R, const FVector& Eye)
 {
@@ -70,10 +73,10 @@ bool UPalmRoadWear::Begin(UWorld& World)
         UE_LOG(LogTemp, Warning, TEXT("PALM_ROADWEAR nothing to paint with: the roads stay clean"));
         return false;
     }
-    Decals.Reset(); Decals.SetNum(Most);
-    Looks.Reset(); Looks.SetNum(Most);
-    Maps.Reset(); Maps.SetNum(Most);
-    Pieces.Reset(); Pieces.SetNum(Most);
+    Decals.Reset(); Decals.SetNum(Kept);
+    Looks.Reset(); Looks.SetNum(Kept);
+    Maps.Reset(); Maps.SetNum(Kept);
+    Pieces.Reset(); Pieces.SetNum(Kept);
     FindLines(World);
     Driven.Init(false, PalmMapBeach::RoadRectCount);
     int32 Roads = 0, Bare = 0;
@@ -144,7 +147,7 @@ void UPalmRoadWear::Choose(const FVector& Camera, bool bLate)
     {
         const FWish* const Mine = Wishes.FindByPredicate([&Piece](const FWish& Wish) { return Wish.Road == Piece.Road; });
         Piece.bWanted = Mine != nullptr;
-        if (Mine) Piece.Away = Mine->Away;
+        if (Piece.Road != INDEX_NONE) Piece.Away = AwayFrom(PalmMapBeach::RoadRects[Piece.Road], Camera);
     }
     if (Painting) return;
     for (const FWish& Wish : Wishes)
@@ -152,7 +155,9 @@ void UPalmRoadWear::Choose(const FVector& Camera, bool bLate)
         if (Pieces.ContainsByPredicate([&Wish](const FPiece& Piece) { return Piece.Road == Wish.Road; })) continue;
         if (bLate && Wish.Away > 5000.f) return;
         int32 Slot = Pieces.IndexOfByPredicate([](const FPiece& Piece) { return Piece.Road == INDEX_NONE; });
-        if (Slot == INDEX_NONE) Slot = Pieces.IndexOfByPredicate([](const FPiece& Piece) { return !Piece.bWanted && Piece.Show <= 0.f; });
+        if (Slot == INDEX_NONE)     // the farthest goes
+            for (int32 I = 0; I < Pieces.Num(); ++I)
+                if (!Pieces[I].bWanted && Pieces[I].Show <= 0.f && (Slot == INDEX_NONE || Pieces[I].Away > Pieces[Slot].Away)) Slot = I;
         if (Slot == INDEX_NONE) return;
         Pieces[Slot] = FPiece();
         Pieces[Slot].Road = Wish.Road;
@@ -204,11 +209,11 @@ void UPalmRoadWear::Collect()
         Decals[Slot] = Decal;
         if (!Looks[Slot]) return;
         Looks[Slot]->SetScalarParameterValue(TEXT("Opacity"), -1.f);
-        Looks[Slot]->SetScalarParameterValue(TEXT("Roughness"), .46f);
+        Looks[Slot]->SetScalarParameterValue(TEXT("Roughness"), Grain);
         Looks[Slot]->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
         Looks[Slot]->SetTextureParameterValue(TEXT("RMA"), Smooth);
         Looks[Slot]->SetTextureParameterValue(TEXT("Normal"), Level);
-        Looks[Slot]->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor::White);
+        Looks[Slot]->SetVectorParameterValue(TEXT("Albedo Color"), Tone(WetShown));
     }
     if (!Looks[Slot]) return;
     Looks[Slot]->SetTextureParameterValue(TEXT("Base Color"), Maps[Slot]);
@@ -237,6 +242,11 @@ void UPalmRoadWear::Tick(float DeltaSeconds)
     {
         NextChoice = .3f;
         Choose(PC->PlayerCameraManager->GetCameraLocation(), PalmCity::Now(World).Late > .2f && !Black.bNow);
+    }
+    if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .05f || (Wet <= 0.f && WetShown > 0.f))
+    {
+        WetShown = Wet;
+        for (UMaterialInstanceDynamic* const Look : Looks) if (Look) Look->SetVectorParameterValue(TEXT("Albedo Color"), Tone(Wet));
     }
     for (int32 I = 0; I < Pieces.Num(); ++I)
     {

@@ -128,6 +128,69 @@ void PalmFillStrip(const FPalmStrip& Strip, const FPalmHairKind& Kind, FRandomSt
     }
 }
 
+/** A strip of a beard. Some two thousand of them lie over one another along a jaw, so none has to be closed; and at the edge, where there are one or two, the skin comes through between the hairs. Closed
+    strips with straight sides looked like felt that was cut out and glued on. Each is a row of tufts that come to a point, with short dark hairs under them and a few that go their own way. */
+void PalmFillBeard(const FPalmStrip& Strip, FRandomStream& Chance, TArray<float>& Cover, TArray<float>& Light, TArray<float>& Lean)
+{
+    constexpr int32 N = PalmPaint::HairSize;
+    const float X0 = Strip.Left * N, X1 = Strip.Right * N, Wide = X1 - X0;
+    const int32 From = int32(X0), To = FMath::Min(N, FMath::CeilToInt(X1)), Y0 = int32(Strip.Top * N), Y1 = FMath::Min(N, FMath::CeilToInt(Strip.Bottom * N)), High = Y1 - Y0;
+    const auto Hair = [&](float Root, float Tip, float Bow, float Start, float End, float Width, float Shade, float Tilt)
+    {
+        for (int32 Row = FMath::Max(0, int32(Start * High)); Row < FMath::Min(High, int32(End * High)); ++Row)
+        {
+            const float T = ((Row + .5f) / High - Start) / (End - Start), Left = 1.f - T;
+            const float X = FMath::Lerp(Root, Tip, T * T * (1.6f - .6f * T)) + Bow * FMath::Sin(PalmTurn * .5f * T), Thick = Width * FMath::Pow(Left, .55f);
+            if (Thick <= .3f) break;
+            const float Ends = FMath::Min(1.f, Left * 2.6f), Down = Shade * (.60f + .50f * FMath::Pow((Row + .5f) / High, .8f));
+            const int32 Middle = FMath::FloorToInt(X);
+            for (int32 Dot = FMath::Max(From, Middle - 4); Dot <= FMath::Min(To - 1, Middle + 4); ++Dot)
+            {
+                const float Side = (Dot + .5f - X) / Thick, Full = FMath::Min(1.f, 1.25f * (1.f - Side * Side));
+                if (Full <= 0.f) continue;
+                const int32 I = (Y0 + Row) * N + Dot;
+                Cover[I] = FMath::Max(Cover[I], Full * Ends);
+                if (Full <= .12f) continue;
+                Light[I] = FMath::Lerp(Light[I], Down * (.62f + .38f * Full), Full);
+                Lean[I] = FMath::Lerp(Lean[I], FMath::Clamp(Side, -1.f, 1.f) * .40f + Tilt, Full);
+            }
+        }
+    };
+    const auto Within = [X0, X1](float X) { return FMath::Clamp(X, X0 + 5.f, X1 - 5.f); };
+    for (int32 I = FMath::Max(4, int32(Wide / 6.5f)); I > 0; --I)
+    {
+        const float Across = Chance.FRand(), Edge = FMath::Min(1.f, FMath::Min(Across, 1.f - Across) / .2f), Root = Within(X0 + Across * Wide), Start = Chance.FRandRange(0.f, .26f) + .18f * (1.f - Edge);
+        const float End = Start + Chance.FRandRange(.22f, .52f) * (.6f + .4f * Edge), Lay = PalmRoll(Chance, 0.f, 6.f);
+        Hair(Root, Within(Root + Lay), PalmRoll(Chance, 0.f, 2.f), Start, FMath::Min(End, .98f), Chance.FRandRange(1.2f, 2.1f), FMath::Clamp(PalmRoll(Chance, .40f, .06f), .2f, .6f), PalmRoll(Chance, 0.f, .3f));
+    }
+    int32 Order[24] = {};
+    const int32 Tufts = FMath::Clamp(FMath::RoundToInt(Wide / 17.f), 2, 24);
+    for (int32 K = 0; K < Tufts; ++K)
+    {
+        const int32 Before = FMath::Min(K, int32(Chance.FRand() * (K + 1)));
+        Order[K] = Order[Before];
+        Order[Before] = K;
+    }
+    for (int32 Turn = 0; Turn < Tufts; ++Turn)
+    {
+        const int32 K = Order[Turn];
+        const float Across = (K + .5f + Chance.FRandRange(-.4f, .4f)) / Tufts, Edge = FMath::Min(1.f, FMath::Min(Across, 1.f - Across) / .22f);
+        const float Root = X0 + Across * Wide, Tip = Within(Root + PalmRoll(Chance, 0.f, 9.f)), Bow = PalmRoll(Chance, 0.f, 4.f), Start = Chance.FRandRange(0.f, .22f) + .20f * (1.f - Edge);
+        const float End = FMath::Min(1.f, FMath::Lerp(.62f, 1.f, Edge) * Chance.FRandRange(.74f, 1.04f)), Shade = FMath::Clamp(PalmRoll(Chance, .64f, .08f), .4f, .95f), Half = Chance.FRandRange(6.f, 10.f);
+        for (int32 I = int32(Chance.FRandRange(8.f, 13.f) * (.45f + .55f * Edge)); I > 0; --I)
+        {
+            const float Off = PalmRoll(Chance, 0.f, .5f), Early = Start + .16f * Chance.FRand() + .06f * FMath::Abs(Off), Late = FMath::Min(1.f, End * Chance.FRandRange(.78f, 1.f) - .08f * FMath::Abs(Off));
+            Hair(Within(Root + Off * Half * 1.7f), Within(Tip + Off * 3.4f), Bow + PalmRoll(Chance, 0.f, 1.6f), Early, FMath::Max(Late, Early + .15f), Chance.FRandRange(1.4f, 2.6f),
+                Shade * (1.f - .22f * FMath::Min(1.f, FMath::Abs(Off))) + PalmRoll(Chance, 0.f, .06f), FMath::Clamp(Off, -1.f, 1.f) * .5f + PalmRoll(Chance, 0.f, .15f));
+        }
+    }
+    for (int32 I = FMath::Max(2, int32(Wide / 26.f)); I > 0; --I)
+    {
+        const float Root = Within(X0 + Chance.FRandRange(.06f, .94f) * Wide), Start = Chance.FRandRange(.02f, .35f);
+        Hair(Root, Within(Root + PalmRoll(Chance, 0.f, 17.f)), PalmRoll(Chance, 0.f, 6.f), Start, FMath::Min(1.f, Start + Chance.FRandRange(.4f, .8f)), Chance.FRandRange(1.f, 1.7f), FMath::Clamp(PalmRoll(Chance, .72f, .12f), .4f, 1.f), PalmRoll(Chance, 0.f, .4f));
+    }
+}
+
 }
 
 void PalmPaint::Hair(EHair Kind, TArray<FColor>& Dots, bool bFine)
@@ -141,7 +204,8 @@ void PalmPaint::Hair(EHair Kind, TArray<FColor>& Dots, bool bFine)
     for (int32 I = 0; I < How.Num; ++I)
     {
         FRandomStream Chance(1000 + I * 17 + int32(Kind) * 101);
-        PalmFillStrip(How.Strips[I], How, Chance, Cover, Light, Lean, bFine);
+        if (bFine && Kind == HairBeard) PalmFillBeard(How.Strips[I], Chance, Cover, Light, Lean);
+        else PalmFillStrip(How.Strips[I], How, Chance, Cover, Light, Lean, bFine);
     }
     // The shade runs on under the edge of what is empty. Else a dark line would come in from the smaller pictures.
     TArray<uint8> Has;

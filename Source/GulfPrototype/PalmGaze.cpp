@@ -32,7 +32,7 @@ TAutoConsoleVariable<int32> CVarPalmGazeWheel(TEXT("palm.Gaze.Wheel"), 1, TEXT("
 constexpr float PalmGazeIn = 900.f, PalmGazeOut = 1080.f;
 constexpr float PalmGazeHears = 380.f;              // so far away who speaks is looked at
 constexpr float PalmGazeRaces = 700.f;              // who goes past the lens faster than this, or it past him, is gone before one could see him blink
-constexpr float PalmGazeAside = .50f, PalmGazeUp = .30f, PalmGazeDown = .40f;       // as far as an eye turns with ease, radians
+constexpr float PalmGazeAside = .34f, PalmGazeUp = .30f, PalmGazeDown = .40f;       // as far as an eye turns with ease, radians. At .5 the iris sits in the corner, and from some metres away only white is left
 
 UPalmMotionAnimInstance* PalmGazeBody(const ACharacter& Who) { return Who.GetMesh() ? Cast<UPalmMotionAnimInstance>(Who.GetMesh()->GetAnimInstance()) : nullptr; }
 FVector PalmGazeFace(const AActor& Who) { return Who.GetActorLocation() + FVector(0., 0., Cast<ACharacter>(&Who) ? 66. : 30.); }

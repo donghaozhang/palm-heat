@@ -19,6 +19,8 @@ TAutoConsoleVariable<float> CVarEyeShut(TEXT("palm.Eye.Shut"), 1.2f, TEXT("The m
 TAutoConsoleVariable<float> CVarEyeHome(TEXT("palm.Eye.Home"), 0.f,
     TEXT("Added to EyeHome of every hour, in stops: to try how it looks when the eye takes brighter (+) or darker (-) pictures for the usual ones."), ECVF_Default);
 TAutoConsoleVariable<float> CVarEyeSlow(TEXT("palm.Eye.Slow"), 1.1f, TEXT("Stops a second at which the picture opens in the dark. It closes four times as fast."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarEyeSmooth(TEXT("palm.Eye.Smooth"), 1,
+    TEXT("1 = the picture leaves softly and arrives softly, is there in under two seconds, and is back at once after a blast or a headlight; 0 = as before: it set off with a jerk, took three seconds, and a flash left it dark for as long."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarEyeLog(TEXT("palm.Eye.Log"), 1, TEXT("1 = a line for every quarter of a stop the exposure moves, and one every ten seconds; 0 = only when it begins and ends."), ECVF_Default);
 
 constexpr float EyePriority = 20.f;             // the level's is 1, the start of the map 30, a blast 40
@@ -135,7 +137,8 @@ bool UPalmEye::Open(UWorld& World)
     if (Watch->Scale <= 0.f || Watch->Luminance <= 0.f) return false;       // nothing measured yet
     bOpen = true;
     Now = -FMath::Clamp(EvOf(Watch->Luminance), LevelMin, LevelMax);        // from where the level's volume has it
-    SaidNow = Now;
+    SaidNow = Rest = Now;
+    Rate = Pressed = PressedFor = 0.f;
     BlinkLeft = FMath::Max(BlinkLeft, .5f);
     UE_LOG(LogTemp, Display, TEXT("PALM_EYE on level=%.2f..%.2f bias=%.2f ev=%.2f open=%.1f shut=%.1f slow=%.1f"), LevelMin, LevelMax, LevelBias, EvOf(Watch->Luminance),
         CVarEyeOpen.GetValueOnGameThread(), CVarEyeShut.GetValueOnGameThread(), CVarEyeSlow.GetValueOnGameThread());
@@ -194,8 +197,15 @@ void UPalmEye::Tick(float DeltaTime)
     const float Slow = FMath::Clamp(CVarEyeSlow.GetValueOnGameThread(), .05f, 20.f), Way = Goal(Ev, Home, Share) - Now;
     // As the renderer does it: so many stops a second while it is far, slower and slower over the last one and a half.
     const float Speed = BlinkLeft > 0.f ? 60.f : CutLeft > 0.f ? 14.f : Way > 0.f ? Slow : 4.f * Slow;
-    const float Stops = FMath::Min(FMath::Abs(Way) * (1.f - FMath::Exp(-Dt * Speed / 1.5f)), Speed * Dt);
-    Now += FMath::Sign(Way) * Stops;
+    float Stops = FMath::Min(FMath::Abs(Way) * (1.f - FMath::Exp(-Dt * Speed / 1.5f)), Speed * Dt);
+    if (CVarEyeSmooth.GetValueOnGameThread() != 0 && BlinkLeft <= 0.f && CutLeft <= 0.f) Stops = Glide(Way, Slow, Dt);
+    else
+    {
+        Now += FMath::Sign(Way) * Stops;
+        Rate = 0.f;
+        Rest = Now;
+        Pressed = 0.f;
+    }
     Asked[AskedAt] = Stops;
     AskedAt = (AskedAt + 1) % int32(UE_ARRAY_COUNT(Asked));
     // The renderer holds its exposure between the two in the same picture, whatever its own speeds are, and goes on measuring.
@@ -203,6 +213,34 @@ void UPalmEye::Tick(float DeltaTime)
     Lid->Settings.AutoExposureMaxBrightness = -Now + .002f;         // with none between them it takes the two for a camera set by hand
     Lid->bEnabled = true;
     Say(*World, Dt, Ev, Home, Share);
+}
+
+// A spring that never swings: it is solved and not stepped, so a long frame takes it as far as three short ones do.
+float UPalmEye::Glide(float Way, float Slow, float DeltaTime)
+{
+    // Rest is what the eye was used to for the last seconds. Below it, it has only been dazzled, and finds its way back much faster than into the dark.
+    const float Below = Rest - Now, Back = FMath::Clamp((Below - .06f) / .5f, 0.f, 1.f);
+    const float Pull = Way > 0.f ? FMath::Lerp(2.2f * Slow, 6.f, Back) : 5.f * Slow;
+    const float Was = Now, Goal = Now + Way, Fall = FMath::Exp(-Pull * DeltaTime), Turn = (Rate - Pull * Way) * DeltaTime;
+    Now = Goal + (Turn - Way) * Fall;
+    Rate = (Rate - Pull * Turn) * Fall;
+    if ((Goal - Was) * (Goal - Now) < 0.f)          // the goal came nearer while it was on its way: it stops there and does not come back
+    {
+        Now = Goal;
+        Rate = 0.f;
+    }
+    Rest += (Now - Rest) * (1.f - FMath::Exp(-DeltaTime / 2.5f));
+    if (Below > .35f)
+    {
+        Pressed = FMath::Max(Pressed, Below);
+        PressedFor += DeltaTime;
+    }
+    else if (Pressed > 0.f)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_EYE flash by=%.2f for_s=%.2f"), Pressed, PressedFor);
+        Pressed = PressedFor = 0.f;
+    }
+    return FMath::Abs(Now - Was);
 }
 
 void UPalmEye::Say(UWorld& World, float DeltaTime, float Ev, float Home, float Share)

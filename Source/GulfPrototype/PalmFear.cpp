@@ -282,7 +282,8 @@ void UPalmFear::Cars(double Now)
             NextCry = Now + 1.5;
             Ped->Scream(.12f);
         }
-        if (Souls.IsEmpty()) continue;
+        // Only they who are near it hear of it. The others calm down, wherever he drives.
+        if (Runs + Looks == 0 && !Souls.ContainsByPredicate([&At](const FSoul& Near) { const APalmPed* const Whose = Near.Ped.Get(); return Whose && FVector::DistSquared2D(Whose->GetActorLocation(), At) < FMath::Square(2500.); })) continue;
         const bool bHis = Him == Car || Car->GetDriverCharacter() == Him;
         bHunts = bHis || (bHunts && Now < DangerAt + 12.);
         if (!bHunts) Danger = At;

@@ -97,6 +97,10 @@ static FDelayedAutoRegisterHelper GPalmBoardAbortStart(EDelayedRegisterRunPhase:
     UE_LOG(LogTemp, Display, TEXT("PALM_BOARDABORT value=%d from=%s"), GPalmBoardAbort != 0 ? 1 : 0, bLine ? TEXT("command-line") : TEXT("default"));
 });
 
+static int32 GPalmBoardOtherWay = 1;
+static FAutoConsoleVariableRef CVarPalmBoardOtherWay(TEXT("palm.BoardOtherWay"), GPalmBoardOtherWay,
+    TEXT("1: where something stands in the way to the door on his side, he goes round the other end of the car, or gets in by the other door. 0: nothing happens when he asks, as before."));
+
 static int32 GPalmExitSlide = 2;
 static FAutoConsoleVariableRef CVarPalmExitSlide(TEXT("palm.ExitSlide"), GPalmExitSlide,
     TEXT("Exit to a place that is not at the door, when the straight way goes through his own car. 0: the straight blend, as before. 1: round the car's corner. 2: no way shown, he stands at the place at once. 3: as 2, with the end of the getting-out played at the place. Start switch -PalmExitSlide=<0|1|2|3>."));
@@ -1053,36 +1057,61 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
 
     StandingOnActor = Source->GetComponentTransform().GetRelativeTransform(Character->GetActorTransform());
     BoardingStart = Source->GetComponentTransform().GetRelativeTransform(Model);
-    const FRotator ToCabin(0, GetActorRotation().Yaw - DoorSide * 68.f, 0);
-    BoardingDoor = (StandingOnActor * FTransform(ToCabin, ExitCapsule)).GetRelativeTransform(Model);
-    ApproachPoints.Reset();
-    ApproachPoints.Add(BoardingStart.GetLocation());
-    const FVector Last = BoardingDoor.GetLocation();
     const float Clearance = Dimensions.X * .5f + Character->GetCapsuleComponent()->GetScaledCapsuleRadius() + 12.f;
-    if (!bFromTop && ((From.Y * DoorSide < -Dimensions.Y * .45f) ||
-        (FMath::Abs(From.X) > Clearance && FMath::Abs(From.Y) < FMath::Abs(Last.Y))))
-    {
-        const double EndX = From.X >= 0 ? Clearance : -Clearance;
-        ApproachPoints.Add(FVector(EndX, From.Y, BoardingStart.GetLocation().Z));
-        ApproachPoints.Add(FVector(EndX, Last.Y, Last.Z));
-    }
-    ApproachPoints.Add(Last);
-    ApproachLength = 0.f;
     FCollisionQueryParams ApproachQuery(SCENE_QUERY_STAT(PalmBoardingApproach), false, this);
     ApproachQuery.AddIgnoredActor(Character);
     ApproachQuery.IgnoreMask = UPalmHotelLobby::Lets(*this);
     const float Radius = Character->GetCapsuleComponent()->GetScaledCapsuleRadius();
     const float Half = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-
     const FVector CapsuleOffset = Character->GetActorLocation() - Source->GetComponentLocation();
-    for (int32 Index = 1; Index < ApproachPoints.Num(); ++Index)
+    FString Stops;
+    // The way to the door that is chosen now, round the end of the car he is nearer to, or round the other one.
+    const auto Approach = [&](bool bOtherEnd)
     {
-        const FVector A = Model.TransformPosition(ApproachPoints[Index - 1]) + CapsuleOffset;
-        const FVector B = Model.TransformPosition(ApproachPoints[Index]) + CapsuleOffset;
-        FHitResult Obstacle;
-        if (GetWorld()->SweepSingleByChannel(Obstacle, A + FVector(0,0,5), B + FVector(0,0,5),
-            FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius * .85f, Half - 4.f), ApproachQuery)) return false;
-        ApproachLength += FVector::Dist(ApproachPoints[Index - 1], ApproachPoints[Index]);
+        const FRotator ToCabin(0, GetActorRotation().Yaw - DoorSide * 68.f, 0);
+        BoardingDoor = (StandingOnActor * FTransform(ToCabin, ExitCapsule)).GetRelativeTransform(Model);
+        ApproachPoints.Reset();
+        ApproachPoints.Add(BoardingStart.GetLocation());
+        const FVector Last = BoardingDoor.GetLocation();
+        if (!bFromTop && ((From.Y * DoorSide < -Dimensions.Y * .45f) ||
+            (FMath::Abs(From.X) > Clearance && FMath::Abs(From.Y) < FMath::Abs(Last.Y))))
+        {
+            const double EndX = (From.X >= 0) != bOtherEnd ? Clearance : -Clearance;
+            ApproachPoints.Add(FVector(EndX, From.Y, BoardingStart.GetLocation().Z));
+            ApproachPoints.Add(FVector(EndX, Last.Y, Last.Z));
+        }
+        else if (bOtherEnd) return false;
+        ApproachPoints.Add(Last);
+        ApproachLength = 0.f;
+        for (int32 Index = 1; Index < ApproachPoints.Num(); ++Index)
+        {
+            const FVector A = Model.TransformPosition(ApproachPoints[Index - 1]) + CapsuleOffset;
+            const FVector B = Model.TransformPosition(ApproachPoints[Index]) + CapsuleOffset;
+            FHitResult Obstacle;
+            if (GetWorld()->SweepSingleByChannel(Obstacle, A + FVector(0,0,5), B + FVector(0,0,5),
+                FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius * .85f, Half - 4.f), ApproachQuery))
+            {
+                if (Stops.IsEmpty()) Stops = GetNameSafe(Obstacle.GetActor());
+                return false;
+            }
+            ApproachLength += FVector::Dist(ApproachPoints[Index - 1], ApproachPoints[Index]);
+        }
+        return true;
+    };
+    if (!Approach(false))
+    {
+        // A sign or a planter by that door is no reason to stand there and press the key in vain.
+        if (GPalmBoardOtherWay == 0 || bFromTop) return false;
+        bool bWay = Approach(true);
+        const float First = DoorSide;
+        if (FVector Door; !bWay && SelectDoor(Character, -First, Door, DoorSide) && DoorSide != First)
+        {
+            ExitCapsule = Door;
+            bWay = Approach(false) || Approach(true);
+        }
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOARDWAY id=%s asked=%s stopped_by=%s door=%s found=%d way_cm=%.0f"), *ModelId, First < 0.f ? TEXT("L") : TEXT("R"), *Stops, DoorSide < 0.f ? TEXT("L") : TEXT("R"), bWay ? 1 : 0,
+            ApproachLength);
+        if (!bWay) return false;
     }
 
     SeatRider(Character);

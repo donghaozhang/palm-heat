@@ -225,7 +225,7 @@ void UPalmGrounding::PickCars(const UWorld& World, const FVector& Eye, const FVe
     }
 }
 
-/** Under each shoe that stands or nearly does; the higher it is lifted the smaller the patch, and over a hand's breadth there is none. */
+/** Under each shoe that stands or nearly does. It shrinks as the shoe is lifted and is gone at seven centimetres: a dark spot with nothing on it is worse than none. */
 void UPalmGrounding::Step(int32 Place)
 {
     const FWalker& One = Walkers[Place];
@@ -248,7 +248,7 @@ void UPalmGrounding::Step(int32 Place)
         {
             const FVector Heel = Mesh->GetBoneTransform(Ankle).GetLocation(), Toes = Mesh->GetBoneTransform(Ball).GetLocation();
             const double Sole = FMath::Min(Heel.Z - AnkleHigh, Toes.Z - BallHigh), Lift = Sole - Floor;
-            Share = Lift < -14. ? 0. : (1. - FMath::Clamp((Lift - 2.5) / 11., 0., 1.)) * One.Age;
+            Share = Lift < -14. ? 0. : (1. - FMath::Clamp((Lift - 2.5) / 5., 0., 1.)) * One.Age;
             if (Share > .12)
             {
                 const FVector Way = (Toes - Heel).GetSafeNormal2D(.01, Who->GetActorForwardVector());

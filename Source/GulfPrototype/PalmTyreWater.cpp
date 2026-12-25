@@ -40,34 +40,34 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
             {
                 B->At = Back + Right * Any(-.5f, .5f) * T.Wide + Up * Any(3.f, 14.f);
                 B->V = T.Moves * Any(.22f, .5f) + Up * Speed * Any(.08f, .25f) + Right * Speed * Any(-.07f, .07f);
-                B->Size = Any(15.f, 27.f); B->Grows = 1.1f; B->Life = Any(.34f, .62f); B->Thick = Any(.35f, .6f); B->Look = Torn; B->Floor = float(T.At.Z);
+                B->Size = Any(15.f, 27.f); B->Grows = 1.1f; B->Life = Any(.26f, .46f); B->Thick = Any(.35f, .6f); B->Look = Torn; B->Floor = float(T.At.Z);
             }
         // The front wheels press it out to both sides, low and flat, all of it nearly the same way, so that it hangs together as one curtain: scattered, every bit would be a tuft of its own.
-        for (int32 I = T.bFront ? Count(T.Wet * (8.f + 88.f * Fast) * Much, Dt) : 0; I > 0; --I)
+        for (int32 I = T.bFront ? Count(T.Wet * (7.f + 62.f * Fast) * Much, Dt) : 0; I > 0; --I)
             if (FBit* const B = Free())
             {
                 const float Way = Rng.FRand() < .8f ? T.Side : -T.Side, High = Rng.FRand();
                 B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 4.f)) + T.Ahead * Any(-16.f, 10.f) + Up * Any(2.f, 5.f);
-                B->V = T.Moves * Any(.5f, .6f) + Right * Way * Speed * FMath::Lerp(.27f, .19f, High) + Up * Speed * FMath::Lerp(.05f, .13f, High);
-                B->Size = Any(20.f, 36.f); B->Grows = .9f; B->Life = Any(.22f, .38f); B->Thick = Any(.34f, .56f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z);
+                B->V = T.Moves * Any(.5f, .6f) + Right * Way * Speed * FMath::Lerp(.36f, .25f, High) + Up * Speed * FMath::Lerp(.06f, .2f, High);
+                B->Size = Any(25.f, 44.f); B->Grows = .9f; B->Life = Any(.2f, .34f); B->Thick = Any(.48f, .76f); B->Look = Rng.FRand() < .2f ? Sheet : Torn; B->Floor = float(T.At.Z);
             }
         // And a haze hangs in the air the car leaves behind, as long as the wheels turn. Many thin ones: of a few thick ones each would be a ball.
-        for (int32 I = T.bFront ? 0 : Count(T.Wet * (3.f + 27.f * Fast) * FMath::Clamp(FMath::Abs(T.Rolls) / Speed, .1f, 1.3f) * Much, Dt); I > 0; --I)
+        for (int32 I = T.bFront ? 0 : Count(T.Wet * (2.f + 20.f * Fast) * FMath::Clamp(FMath::Abs(T.Rolls) / Speed, .1f, 1.3f) * Much, Dt); I > 0; --I)
             if (FBit* const B = Free())
             {
-                B->At = Back + Right * Any(-.8f, .8f) * T.Wide + Up * Any(12.f, 34.f);
-                B->V = T.Moves * Any(.2f, .44f) + Up * Any(30.f, 70.f + .08f * Speed) + Right * Speed * Any(-.03f, .05f) * T.Side;
-                B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.16f, .28f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
+                B->At = Back + Right * Any(-.8f, .8f) * T.Wide + Up * Any(6.f, 20.f);
+                B->V = T.Moves * Any(.2f, .44f) + Up * Any(12.f, 34.f + .035f * Speed) + Right * Speed * Any(-.03f, .05f) * T.Side;
+                B->Size = Any(44.f, 70.f); B->Grows = 1.8f; B->Life = Any(.6f, 1.05f); B->Thick = Any(.13f, .24f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
             }
     }
     // Where a tyre has rolled, what it stirred up lies as foam until the water closes: two pale tracks behind the car. The front ones have their own only while the car goes aside or stands on its brakes.
     if (Speed > 260.f && T.Wet > .3f && Alive < Most * 3 / 5 && (!T.bFront || T.Loose > .35f || FMath::Abs(float(FVector::DotProduct(T.Moves, Right))) > .2f * Speed))
-        for (int32 I = Count(Speed / 34.f * Much, Dt); I > 0; --I)
+        for (int32 I = Count(Speed / 62.f * Much, Dt); I > 0; --I)
             if (FBit* const B = Free())
             {
-                B->At = T.At - T.Moves * (Any(0.f, Dt) + 45.f / Speed) + Right * Any(-.1f, .1f) * T.Wide + Up * 2.;
+                B->At = T.At - T.Moves * (Any(0.f, Dt) + 95.f / Speed) + Right * Any(-.1f, .1f) * T.Wide + Up * 2.;
                 B->V = T.Moves;
-                B->Size = T.Wide * Any(1.9f, 2.4f); B->Grows = .3f; B->Life = Any(1.2f, 2.6f); B->Thick = Any(.42f, .72f) * T.Wet * (.4f + .6f * FMath::Min(1.f, Fast)); B->Look = Foam; B->Floor = float(T.At.Z);
+                B->Size = T.Wide * Any(1.9f, 2.4f); B->Grows = .3f; B->Life = Any(1.2f, 2.6f); B->Thick = Any(.2f, .36f) * T.Wet * (.4f + .6f * FMath::Min(1.f, Fast)); B->Look = Foam; B->Floor = float(T.At.Z);
             }
     if (Pool > 0.f && Speed > 160.f)
     {
@@ -76,14 +76,14 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
         for (int32 Out = 0; Out < 2; ++Out)
         {
             const float Way = Out ? T.Side : -T.Side, Less = Out ? 1.f : .3f;
-            for (int32 I = Count(Pool * Share * Less * (50.f + 130.f * Fast) * Much, Dt); I > 0; --I)
+            for (int32 I = Count(Pool * Share * Less * (40.f + 96.f * Fast) * Much, Dt); I > 0; --I)
                 if (FBit* const B = Free())
                 {
                     const float High = Rng.FRand();         // the lowest go out furthest, the highest stand steep
                     B->At = T.At + Right * Way * (T.Wide * .5f + Any(0.f, 8.f)) + T.Ahead * Any(-18.f, 14.f) + Up * Any(1.f, 8.f);
-                    B->V = T.Moves * Any(.32f, .62f) + Right * Way * Speed * FMath::Lerp(.54f, .22f, High) * Any(.8f, 1.15f) + Up * Speed * FMath::Lerp(.09f, .35f, High) * Any(.8f, 1.12f);
-                    B->Size = Any(24.f, 46.f) * (.65f + .5f * Strong); B->Grows = 1.25f; B->Life = FMath::Clamp(float(B->V.Z) * .0021f + Any(.12f, .3f), .3f, 1.5f);
-                    B->Thick = Any(.4f, .72f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .22f;
+                    B->V = T.Moves * Any(.32f, .62f) + Right * Way * Speed * FMath::Lerp(.54f, .22f, High) * Any(.8f, 1.15f) + Up * Speed * FMath::Lerp(.08f, .33f, High) * Any(.8f, 1.12f);
+                    B->Size = Any(27.f, 50.f) * (.65f + .5f * Strong); B->Grows = 1.25f; B->Life = .16f + FMath::Min(float(B->V.Z), 800.f) * .0005f + Any(0.f, .12f);
+                    B->Thick = Any(.48f, .82f); B->Look = Rng.FRand() < .5f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .22f;
                 }
         }
         // The moment it runs in, the pool bursts ahead of it.
@@ -92,8 +92,8 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
             {
                 const float Way = Rng.FRand() < .72f ? T.Side : -T.Side;
                 B->At = T.At + T.Ahead * Any(4.f, 26.f) + Right * Any(-1.f, 1.f) * T.Wide + Up * Any(2.f, 8.f);
-                B->V = T.Moves * Any(.5f, .95f) + Right * Way * Speed * Any(.06f, .44f) + Up * Speed * Any(.12f, .4f);
-                B->Size = Any(30.f, 62.f) * (.6f + .5f * Strong); B->Grows = 1.5f; B->Life = FMath::Clamp(float(B->V.Z) * .0021f + Any(.12f, .3f), .3f, 1.6f);
+                B->V = T.Moves * Any(.5f, .95f) + Right * Way * Speed * Any(.06f, .44f) + Up * Speed * Any(.12f, .37f);
+                B->Size = Any(30.f, 62.f) * (.6f + .5f * Strong); B->Grows = 1.5f; B->Life = .18f + FMath::Min(float(B->V.Z), 800.f) * .0005f + Any(0.f, .14f);
                 B->Thick = Any(.45f, .8f); B->Look = Rng.FRand() < .55f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .3f;
             }
     }
@@ -126,7 +126,7 @@ void FPalmTyreWater::Fly(float Dt, float Wind)
         ++Alive;
         if (B.Look == Ring || B.Look == Foam) continue;
         const bool bHaze = B.Look == Haze;
-        B.V -= B.V * FMath::Min(1.f, (bHaze ? 2.6f : B.Look == Torn ? 1.1f : .7f) * Dt);
+        B.V -= B.V * FMath::Min(1.f, (bHaze ? 3.f : B.Look == Torn ? 2.6f : 1.6f) * Dt);         // water this fine is stopped by the air at once
         B.V.Z -= (bHaze ? 40. : 980.) * Dt;
         B.V.X += Wind * (bHaze ? 90. : 12.) * Dt;
         B.At += B.V * Dt;
@@ -179,12 +179,13 @@ void FPalmTyreWater::Paint(int32 Cell, int32 Rows, TArray<FColor>& Out)
             Thick.Init(0.f, Cell * Cell); Shine.Init(0.f, Cell * Cell);
             const auto Dot = [&](float X, float Y, float R, float Much)
             {
-                const float Px = X * Cell, Py = Y * Cell, Pr = FMath::Max(.75f, R * Cell);
+                // One smaller than a dot of the picture covers less of it. They are longer than wide, along the way they fly.
+                const float Px = X * Cell, Py = Y * Cell, Pr = FMath::Max(.7f, R * Cell), Long = Row < 2 ? 1.6f : 1.f, Less = FMath::Square(FMath::Min(1.f, R * Cell / .7f));
                 for (int32 J = FMath::Max(1, int32(Py - 2.f * Pr)); J <= FMath::Min(Cell - 2, int32(Py + 2.f * Pr) + 1); ++J)
-                    for (int32 I = FMath::Max(1, int32(Px - 2.f * Pr)); I <= FMath::Min(Cell - 2, int32(Px + 2.f * Pr) + 1); ++I)
+                    for (int32 I = FMath::Max(1, int32(Px - 2.f * Pr * Long)); I <= FMath::Min(Cell - 2, int32(Px + 2.f * Pr * Long) + 1); ++I)
                     {
-                        const float D = FMath::Sqrt(FMath::Square(I + .5f - Px) + FMath::Square(J + .5f - Py)) / Pr;
-                        const float Is = Much * (1.f - FMath::SmoothStep(.55f, 1.5f, D));
+                        const float D = FMath::Sqrt(FMath::Square((I + .5f - Px) / Long) + FMath::Square(J + .5f - Py)) / Pr;
+                        const float Is = Much * Less * (1.f - FMath::SmoothStep(.55f, 1.5f, D));
                         float& To = Thick[J * Cell + I];
                         To = 1.f - (1.f - To) * (1.f - Is);
                         const float Glint = FMath::Sqrt(FMath::Square(I + .5f - Px + .35f * Pr) + FMath::Square(J + .5f - Py + .35f * Pr)) / Pr;
@@ -198,11 +199,11 @@ void FPalmTyreWater::Paint(int32 Cell, int32 Rows, TArray<FColor>& Out)
                     for (int32 I = 1; I < Cell - 1; ++I)
                     {
                         const float X = (I + .5f) / Cell - .5f, Y = (J + .5f) / Cell - .5f, R = FMath::Sqrt(X * X + Y * Y) * 2.f;
-                        const float Open = 1.f + .35f * Tears, H = Hills(X / Open * 7.f + 40.f * Row, Y / Open * 7.f, 7u + Row);
+                        const float Open = 1.f + .35f * Tears, H = Hills(X / Open * 5.2f + 40.f * Row, Y / Open * 7.6f, 7u + Row);          // drawn out along X, the way it flies
                         const float Threads = 1.f - FMath::Abs(2.f * H - 1.f);         // ridges: the threads between the holes
                         const float Skin = FMath::Lerp(H + .25f, FMath::Pow(Threads, 3.f), FMath::SmoothStep(.1f, .55f, Tears));
                         const float Edge = 1.f - FMath::SmoothStep(.45f + .25f * Tears, .82f + .1f * Tears, R + .5f * (Hills(X * 5.f, Y * 5.f, 91u + Row) - .5f));
-                        Thick[J * Cell + I] = (Row == 0 ? .62f : .34f) * (1.f - .75f * T * T) * Edge * FMath::SmoothStep(.42f + .4f * Tears, .78f + .3f * Tears, Skin);
+                        Thick[J * Cell + I] = (Row == 0 ? .62f : .5f) * (1.f - .6f * T * T) * Edge * FMath::SmoothStep(.42f + .3f * Tears, .78f + .2f * Tears, Skin);
                         Shine[J * Cell + I] = .5f * FMath::SmoothStep(.6f, .95f, H);
                     }
                 // The drops hang in fingers, as water leaves in threads: spread evenly they would make a round cloud, and one sees that at once. Those that trail behind are longer.
@@ -213,11 +214,11 @@ void FPalmTyreWater::Paint(int32 Cell, int32 Rows, TArray<FColor>& Out)
                     Points[I] = UE_TWO_PI * (I + .95f * Dice.FRand()) / Fingers;
                     Long[I] = Dice.FRandRange(.09f, .30f) * (1.f - .32f * FMath::Cos(Points[I]));
                 }
-                for (int32 I = 0; I < 330; ++I)
+                for (int32 I = 0; I < 300; ++I)
                 {
                     const int32 Of = FMath::Min(int32(Dice.FRand() * Fingers), Fingers - 1);
                     const float Out1 = FMath::Pow(Dice.FRand(), .7f), Turn = Points[Of] + (Dice.FRand() - .5f) * .5f * (1.25f - Out1), From = .015f + Long[Of] * Out1, Goes = Dice.FRandRange(.02f, .15f) * (.35f + .65f * Out1), Big = Dice.FRand();
-                    const float Way = FMath::Min(.47f, From + Goes * Tears), R = FMath::Lerp(.0032f, .0125f, Big * Big * Big * Big) * (1.f - .3f * Tears);
+                    const float Way = FMath::Min(.47f, From + Goes * Tears), R = FMath::Lerp(.0016f, .0064f, Big * Big * Big * Big) * (1.f - .3f * Tears);
                     Dot(.5f + FMath::Cos(Turn) * Way, .5f + FMath::Sin(Turn) * Way, R, FMath::SmoothStep(-.1f, .4f, Tears - .3f * Dice.FRand()));
                 }
             }

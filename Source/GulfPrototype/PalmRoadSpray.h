@@ -31,6 +31,7 @@ private:
         TWeakObjectPtr<APalmVehicle> Car;
         FVector2D Half = FVector2D::ZeroVector;
         float Share = 0.f, Cover = 0.f, GlowShown = -1.f, NextShape = 0.f, NextLook = 0.f, Along = 0.f, High = 1.f;
+        float NextSheet[2] = {};                                    // how soon the left wheel, the right may throw another, as long as it runs through a pool
         bool bWanted = false, bMirror = false, bIn[2] = {};         // the wheels of the left, of the right stand in a pool
     };
     struct FSheet { FVector At = FVector::ZeroVector, Drift = FVector::ZeroVector; float Yaw = 0.f, Side = 1.f, Age = -1.f, Strength = 0.f; };

@@ -117,7 +117,7 @@ struct FSide
 
 TArray<TArray<FColor>> PalmHouseWear::Paint(const TArray<FPalmHouseShape>& Shapes, int32& Rows)
 {
-    Rows = int32(FMath::RoundUpToPowerOfTwo(uint32(FMath::Max(1, Shapes.Num()))));
+    Rows = int32(FMath::RoundUpToPowerOfTwo(uint32(Shapes.Num() + 1)));
     TArray<TArray<FColor>> Copies;
     TArray<FColor>& Whole = Copies.AddDefaulted_GetRef();
     Whole.Init(FColor(128, 128, 128, 128), Wide * High * Rows);

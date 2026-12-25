@@ -128,7 +128,7 @@ float UPalmCarSound::Slide(const APalmVehicle& V)
     const float Fast = R.Velocity.Size2D();
     const bool bGround = V.RoadWheels.ContainsByPredicate([](const APalmVehicle::FRoadWheel& Wheel) { return Wheel.SupportNormal.Z > .5f; });
     // Braking with all your might squeals from some speed on, and then until the car is slow.
-    bLocked = R.LongAcceleration * FMath::Sign(V.Speed) < -700.f && Fast > (bLocked ? 500.f : 1100.f);
+    bLocked = R.Tyres.Loose[0] > .5f ? Fast > 120.f : R.LongAcceleration * FMath::Sign(V.Speed) < -700.f && Fast > (bLocked ? 500.f : 1100.f);
     if (!bGround || Fast < 300.f) return bGround ? .75f * FPalmRide::Burns(V) : 0.f;
     const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
     return FMath::Max3(FMath::Clamp((Aside - 220.f) / 500.f, 0.f, 1.f), R.Handbrake > .5f && Fast > 500.f ? .6f : 0.f, bLocked ? .4f : 0.f);
@@ -162,8 +162,12 @@ void UPalmCarSound::TuneOwn(float Dt)
 
     const float Kmh = V->GetSpeedKmh();
     Squeal = FMath::FInterpConstantTo(Squeal, Slide(*V), Dt, 8.f);
-    Set(Own(TEXT("tire_skid_loop")), Running * .35f * Squeal, .9f + .25f * Squeal);
-    Set(Own(TEXT("tire_roll_loop")), Running * .5f * FMath::Clamp(Kmh / 90.f, 0.f, 1.f) * (1.f + .5f * Wet), (.8f + Kmh * .004f) * (1.f + .22f * Wet));
+    // On water rubber does not scream: it rushes, lower and wider, for as long as the wheels stand, spin or go sideways. So does a pool under them.
+    const FPalmRoadDynamics::FTyres& Tyres = V->Road.Tyres;
+    const float Rain = Tyres.bOn ? Tyres.Wet * Wet : 0.f, Rush = Tyres.bOn ? FMath::Clamp(FMath::Max3(Rain * Squeal, Rain * FMath::Max(Tyres.Loose[0], Tyres.Loose[1]) * .8f, Wet > 0.f ? 1.2f * FMath::Max(Tyres.Pool[0], Tyres.Pool[1]) : 0.f), 0.f, 1.f) * FMath::Min(1.f, Kmh / 28.f) : 0.f;
+    Rushes = FMath::FInterpConstantTo(Rushes, Rush, Dt, Rush > Rushes ? 9.f : 4.f);
+    Set(Own(TEXT("tire_skid_loop")), Running * .35f * Squeal * (1.f - .72f * Rain), (.9f + .25f * Squeal) * (1.f - .22f * Rain));
+    Set(Own(TEXT("tire_roll_loop")), Running * (.5f * FMath::Clamp(Kmh / 90.f, 0.f, 1.f) * (1.f + .5f * Wet) + .62f * Rushes), (.8f + Kmh * .004f) * (1.f + .22f * Wet) * (1.f + .3f * Rushes));
     const float Wind = FMath::Clamp((Kmh - 55.f) / 65.f, 0.f, 1.f);
     Set(Own(TEXT("wind_speed_loop")), Running * .5f * Wind * FMath::Sqrt(Wind), .85f + .3f * Wind);
 

@@ -3,6 +3,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "PalmVehicleCamera.h"
 #include "Algo/StableSort.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -248,10 +249,9 @@ void Door(FBook& Book)
     const FVector Half = Car->GetHullExtentOld();
     const double Floor = Him.At.Z - Him.Drop;
     const bool bNear = AtDoors();
-    // The wheel is on the left, as a rule; who stands on the other side while he gets in takes the other door.
-    const FVector Sill = Frame.InverseTransformPosition(Car->DriversDoor()), His = Frame.InverseTransformPosition(Him.Heart());
-    const double Flank = !bNear ? -1. : Car->IsBoarding() && !Him.bCar && FMath::Abs(His.Y) > Half.Y ? FMath::Sign(His.Y) : Sill.Y > 0. ? 1. : -1., Skin = FMath::Abs(Sill.Y);
-    const FVector Leaf = Frame.TransformPosition(FVector(Sill.X, Flank * Skin, 0.));
+    double Flank = -1.;                     // where the wheel is, as a rule
+    const FVector Leaf = DoorFor(*Car, Him, bNear ? &Flank : nullptr), Sill = Frame.InverseTransformPosition(Leaf);
+    const double Skin = FMath::Abs(Sill.Y);
     // Past the bumper, a little further out than the door reaches: nearer to the lane than that somebody drives through the camera.
     struct FStand { double Ahead, Out, Tall, Slides; float Fov; int32 Size; float Likes; };
     const FStand Stands[] = {{Sill.X + 118., Skin + 212., 106., -28., 60.f, 2, 3.2f}, {Sill.X - 168., Skin + 200., 120., 28., 60.f, 2, 2.2f},
@@ -264,17 +264,17 @@ void Door(FBook& Book)
         FShot& Shot = Book.Add(EKind::Door, FVector(From.X, From.Y, Floor + Each.Tall), FVector(To.X, To.Y, Floor + Each.Tall), Each.Fov, Each.Fov - 3.f, .003f, .4f, Each.Size);
         Shot.bWorld = true;
         // It keeps to his head all the way, so it sinks with him into the seat and comes up again with him.
-        Shot.Mix = !bNear ? Him.bCar ? 0.f : .45f : Him.bCar ? .85f : .6f;
+        Shot.Mix = !bNear ? Him.bCar ? 0.f : .45f : Him.bCar ? .85f : .55f;
         if (Him.bCar && (!bNear || Him.Mate.IsZero())) { Shot.LookFrom = Shot.LookTo = FVector(-15., Flank * (Half.Y + 10.), 25.); Shot.Mix = 0.f; }        // at the door
         Shot.Seconds = FMath::Lerp(9.f, 4.5f, Him.Tense);
         const FVector Now = (Shot.From - Him.Heart()).GetSafeNormal();
         Shot.Prior = 3.f + Each.Likes + (Each.Size == Book.Plan.Wants ? 1.f : 0.f) - (Book.Before.Last == EKind::Door ? 2.5f : 0.f) - (FVector::DotProduct(Now, Book.Before.From) > .866 ? 4.f : 0.f);
         if (!bNear) { Shot.Prior -= InLane(Shot.From) ? 1.5f : 0.f; continue; }
         if (Driven(*Car, Shot.From)) Shot.Prior -= 6.f;
-        if (Him.bCar || Car->IsBoarding()) continue;
-        // On his way there he is in the picture from the beginning, and does not walk out of the lens or into it.
+        if (Him.bCar) continue;
+        // While he walks there he rather comes towards the lens than out of it, and never into it.
         const double Apart = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct((Leaf - Shot.From).GetSafeNormal2D(), (Him.Heart() - Shot.From).GetSafeNormal2D()), -1., 1.)));
-        Shot.Prior -= 4.f * float(FMath::SmoothStep(22., 50., Apart));
+        Shot.Prior -= 1.6f * float(FMath::SmoothStep(35., 90., Apart));
         const FVector Lens(Shot.From.X, Shot.From.Y, 0.);
         if (FMath::PointDistToSegment(Lens, FVector(Him.At.X, Him.At.Y, 0.), FVector(Leaf.X, Leaf.Y, 0.)) < 95.) Shot.Prior -= 4.f;
     }
@@ -284,6 +284,15 @@ using namespace Room;
 
 bool IsOn() { return CVarEdit.GetValueOnGameThread() != 0; }
 bool AtDoors() { return CVarDoor.GetValueOnGameThread() != 0; }
+FVector DoorFor(const APalmVehicle& Car, const FSubject& Him, double* OutFlank)
+{
+    const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
+    FVector Sill = Frame.InverseTransformPosition(Car.DriversDoor());
+    const double Uses = FPalmCarStance::Of(Car).Door, Flank = Uses != 0. ? Uses : !Him.bCar ? (Frame.InverseTransformPosition(Him.At).Y > 0. ? 1. : -1.) : Sill.Y > 0. ? 1. : -1.;
+    if (OutFlank) *OutFlank = Flank;
+    Sill.Y = Flank * FMath::Abs(Sill.Y);
+    return Frame.TransformPosition(Sill);
+}
 bool Stuck(const FSubject& Him, double StillFor) { return Him.bCar && CVarStuck.GetValueOnGameThread() > 0.f && StillFor > CVarStuck.GetValueOnGameThread(); }
 
 const TCHAR* Name(EScene Scene)

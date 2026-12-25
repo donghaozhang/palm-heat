@@ -898,10 +898,12 @@ float FireProfile(bool bRocket, float Frame)
                       - .10f * FxRise(Frame, 20, 30));
 }
 
+bool OnCar(FName Effect) { return Effect == TEXT("CarFire") || Effect == TEXT("CarFireShort"); }
+
 /** What burns on a car is no flash: by day it keeps its light for as long as it burns. */
 float FireProfile(FName Effect, float Frame)
 {
-    return Effect == TEXT("CarFire") || Effect == TEXT("CarFireShort") ? .27f : FireProfile(Effect == NameRocketBurst, Frame);
+    return OnCar(Effect) ? .27f : FireProfile(Effect == NameRocketBurst, Frame);
 }
 
 /** The rows of a blast that are nothing but smoke, and how big a cloud with a lit and a dark side takes their place (palm.Puffs). */
@@ -911,7 +913,7 @@ bool SmokeAlone(const FPalmBlastFxPiece& Piece)
 }
 float SmokeSize(FName Effect)
 {
-    return Effect == NameRocketBurst ? 320.f : Effect == NameGrenadeBurst ? 210.f : Effect == TEXT("TruckBurst") ? 420.f : 0.f;
+    return Effect == NameRocketBurst ? 400.f : Effect == NameGrenadeBurst ? 265.f : Effect == TEXT("TruckBurst") ? 540.f : 0.f;
 }
 }
 
@@ -929,6 +931,36 @@ UMaterialInterface* APalmBlastFxActor::FlameMaterial(UMaterialInterface* Source)
     Copy->SetScalarParameterValue(NamePhFire, Gain * FireProfile(Effect, Age * 30.f));
     Flames.Add(Base, FFire{Copy, Gain});
     return Copy;
+}
+
+UMaterialInterface* APalmBlastFxActor::Veil(UMaterialInterface* Source, UParticleSystemComponent& Film)
+{
+    auto* Skin = Cast<UMaterialInstanceDynamic>(Source);
+    float Show;
+    if (!Skin || !Skin->Parent || !Skin->GetScalarParameterValue(FMaterialParameterInfo(NamePhShow), Show)) return Source;
+    if (Skin->GetOuter() != this)           // one that all the blasts share
+    {
+        auto* Copy = UMaterialInstanceDynamic::Create(Skin->Parent, this);
+        if (!Copy) return Source;
+        Copy->CopyInterpParameters(Skin);
+        Skin = Copy;
+    }
+    Veils.Add(FVeil{Skin, &Film, Show});
+    return Skin;
+}
+
+void APalmBlastFxActor::ThinFilm()
+{
+    // The film runs slower by day: see FadeBurst. Many layers of it lie over each other, so it has to fall steeply to be seen to fall.
+    const float Left = 1.f - FMath::Clamp((Age - (bBrightBurst ? .6f : .45f)) / .75f, 0.f, 1.f);
+    for (const FVeil& Each : Veils)
+        if (auto* Skin = Each.Skin.Get()) Skin->SetScalarParameterValue(NamePhShow, Each.Show * Left * Left * Left);
+    if (Left > 0.f) return;
+    // Nothing of it is to be seen any more, and it would still be drawn, as big as the picture. The sparks of the pack are in there too when they are in use.
+    if (UPalmCrashFx::In(this))
+        for (const FVeil& Each : Veils)
+            if (auto* Film = Each.Film.Get()) Film->KillParticlesForced();
+    Veils.Reset();
 }
 
 void APalmBlastFxActor::ShapeBurst(const FPalmBlastFxPiece& Piece, UParticleSystemComponent& Particle)
@@ -1006,13 +1038,20 @@ UFXSystemComponent* APalmBlastFxActor::Start(const FPalmBlastFxPiece& Piece, con
 
         P->SetVisibleInRayTracing(false);
 
+        const bool bClouds = (SmokeSize(Effect) > 0.f || OnCar(Effect)) && UPalmPuffs::In(this);
+        const bool bFilm = bClouds && Piece.Only.IsEmpty() && Pack->GetFName() == TEXT("P_Explosion_Big_B");
+        if (bClouds) P->SetTranslucentSortPriority(1);      // the fire is drawn over the clouds, whichever of them has its middle nearer to the camera
+
         const TArray<UMaterialInterface*>* Copies = Stage->EmitterCopies(Pack);
         if (Copies)
             for (int32 I = 0; I < Copies->Num(); ++I)
                 if ((*Copies)[I])
                 {
                     UMaterialInterface* Material = Stage->Dress((*Copies)[I], Kind, Level);
-                    P->SetMaterial(I, bBrightBurst ? FlameMaterial(Material) : Material);
+                    if (bBrightBurst) Material = FlameMaterial(Material);
+                    if (bFilm && Pack->Emitters[I] && (Pack->Emitters[I]->EmitterName == TEXT("main") || Pack->Emitters[I]->EmitterName == TEXT("main_ground")))
+                        Material = Veil(Material, *P);
+                    P->SetMaterial(I, Material);
                 }
         if (OnlyEmitter != INDEX_NONE && WearFrom != INDEX_NONE && Pack->Emitters.IsValidIndex(WearFrom))
         {
@@ -1383,6 +1422,7 @@ void APalmBlastFxActor::Tick(float Dt)
         FirstStep.RemoveAtSwap(I);
     }
     if (bBrightBurst && Age - Dt < 2.f) FadeBurst();
+    if (Veils.Num()) ThinFilm();
     for (int32 I = Timed.Num() - 1; I >= 0; --I)
     {
         if (Age < Timed[I].StopAt) continue;

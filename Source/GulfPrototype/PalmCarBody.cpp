@@ -70,7 +70,7 @@ FLinearColor InkOver(const FLinearColor& Paint, EInk Ink, float Luck)
     if (Ink == EInk::Tone) return Paint.GetLuminance() > .3f ? FLinearColor(Paint.R * .4f, Paint.G * .4f, Paint.B * .42f, 0.f) : FLinearColor(.72f, .64f, .48f, 0.f);
     const FLinearColor Sunset(.80f, .42f, .05f, 0.f), Lagoon(.04f, .40f, .42f, 0.f);        // the lines below the first are deeper: down to red, and down to navy
     const auto Apart = [&Paint](const FLinearColor& Other) { return FVector3f::Dist(FVector3f(Paint.R, Paint.G, Paint.B), FVector3f(Other.R, Other.G, Other.B)); };
-    return Apart(Sunset) < .4f ? Lagoon : Apart(Lagoon) < .4f || Luck < .5f ? Sunset : Lagoon;
+    return Apart(Sunset) < .4f ? Lagoon : Apart(Lagoon) < .4f || Paint.GetLuminance() < .3f || Luck < .5f ? Sunset : Lagoon;
 }
 }
 
@@ -301,7 +301,7 @@ void UPalmCarBody::Meet(APalmVehicle& Car)
     One.bOwn = Model == TEXT("Ronin");
     if (!Skin.bLoaded)
         for (int32 K = 0; K < PalmCarSkin::KitCount; ++K)
-            if (Model == PalmCarSkin::Kits[K].Model && FMath::Frac(.3 + Cars.Num() * .5698402910) < PalmCarSkin::Kits[K].Share) One.Kit = K;
+            if (Model == PalmCarSkin::Kits[K].Model && FMath::Frac(.17 + Cars.Num() * .5698402910) < PalmCarSkin::Kits[K].Share) One.Kit = K;
     // The mirrored street is a blur from a roughness of .12 on, and sharp below .05: even an old car still shows a horizon.
     if (Skin.Age == FPalmCarPaint::EAge::New) { One.Dust = .06f + .10f * Luck; One.Gloss = .032f; }
     else if (Skin.Age == FPalmCarPaint::EAge::Old) { One.Dust = .48f + .32f * Luck; One.Sun = .35f + .40f * One.Seed; One.Gloss = .075f + .03f * Luck; }
@@ -326,7 +326,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     One.bBurnt = HasBurnt(*Skin.Pieces[0]);
     One.Hurt = Skin.Hurt;
     One.Wet = Wet;
-    const float Luck = float(FMath::Frac(One.Seed * 7.31));
+    const float Luck = float(FMath::Frac(One.Seed * 12.55));
     const FBand* const Band = One.bOwn ? nullptr : Algo::FindByPredicate(Bands, [&Skin, Luck](const FBand& Each) { return Luck < Each.Share && FCString::Strcmp(Each.Model, Skin.Row->Id) == 0; });
     FLinearColor Body(ForceInit);
     for (int32 Side = 0; Side < 3; ++Side)

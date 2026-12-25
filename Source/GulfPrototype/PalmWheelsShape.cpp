@@ -19,16 +19,16 @@ const FSize Sizes[Styles] =
 };
 
 struct FCoat { FVector3f Colour; float Metal, Rough; };
-const FCoat Rubber = { { .017f, .0165f, .016f }, 0.f, .84f };
+const FCoat Rubber = { { .0098f, .0095f, .0091f }, 0.f, .68f };
 const FCoat Iron = { { .36f, .35f, .34f }, .95f, .34f };
 const FCoat Shade = { { .012f, .012f, .012f }, 0.f, .9f };
 struct FPaint { FCoat Face, Pocket, Lip, Barrel, Cap, Nut, Caliper; };
 const FPaint Paints[Styles] =
 {
-    { { { .56f, .57f, .59f }, .82f, .27f }, { { .050f, .052f, .056f }, .25f, .48f }, { { .60f, .61f, .62f }, .9f, .20f }, { { .16f, .16f, .165f }, .7f, .42f }, { { .045f, .046f, .05f }, .2f, .32f }, { { .55f, .55f, .55f }, 1.f, .22f }, { { .36f, .014f, .012f }, .05f, .34f } },
+    { { { .50f, .51f, .53f }, .82f, .37f }, { { .050f, .052f, .056f }, .25f, .48f }, { { .56f, .57f, .58f }, .9f, .26f }, { { .16f, .16f, .165f }, .7f, .42f }, { { .045f, .046f, .05f }, .2f, .32f }, { { .55f, .55f, .55f }, 1.f, .22f }, { { .25f, .011f, .010f }, .05f, .36f } },
     { { { .40f, .40f, .39f }, .45f, .36f }, { { .22f, .22f, .215f }, .4f, .5f }, { { .44f, .44f, .43f }, .5f, .32f }, { { .13f, .13f, .125f }, .4f, .5f }, { { .66f, .66f, .67f }, 1.f, .10f }, { { .5f, .5f, .5f }, 1.f, .25f }, { { .17f, .16f, .15f }, .6f, .56f } },
     { { { .40f, .41f, .42f }, .35f, .40f }, { { .10f, .10f, .105f }, .2f, .55f }, { { .42f, .43f, .44f }, .4f, .36f }, { { .10f, .10f, .10f }, .4f, .5f }, { { .30f, .31f, .32f }, .4f, .35f }, { { .4f, .4f, .4f }, .9f, .3f }, { { .17f, .16f, .15f }, .6f, .56f } },
-    { { { .58f, .58f, .57f }, .85f, .24f }, { { .30f, .30f, .30f }, .8f, .34f }, { { .60f, .60f, .59f }, .9f, .20f }, { { .15f, .15f, .15f }, .7f, .4f }, { { .055f, .055f, .055f }, .3f, .4f }, { { .6f, .6f, .6f }, 1.f, .18f }, { { .17f, .16f, .15f }, .6f, .56f } }
+    { { { .52f, .52f, .51f }, .85f, .34f }, { { .30f, .30f, .30f }, .8f, .40f }, { { .56f, .56f, .55f }, .9f, .26f }, { { .15f, .15f, .15f }, .7f, .4f }, { { .055f, .055f, .055f }, .3f, .4f }, { { .6f, .6f, .6f }, 1.f, .18f }, { { .17f, .16f, .15f }, .6f, .56f } }
 };
 
 /** An opening in the face of the rim and its share of the round. Bar: half of the spoke beside it, near the middle and near the rim. Power: 2 is an ellipse, more a box with round corners. */
@@ -50,7 +50,7 @@ const FFace Faces[Styles] =
     { 5, 2, { { 45.f, 8.6f, 19.7f, 3.4f, 1.35f, 1.45f }, { 27.f, 10.6f, 19.3f, 4.5f, 1.05f, 1.30f } }, 7.6f, 21.2f, 3.3f, .42f, 6, { 0.f, 4.7f, 7.6f, 5.0f, 11.f, 6.1f, 16.f, 7.9f, 19.5f, 9.0f, 21.2f, 9.5f }, 5, 5.7f, .98f, 1.5f, 3.5f, 1.5f },
     { 10, 1, { { 36.f, 14.7f, 18.1f, 3.2f, 2.0f, 2.2f } }, 13.2f, 19.6f, 1.3f, .30f, 7, { 0.f, 2.6f, 8.f, 2.9f, 11.0f, 5.0f, 13.f, 6.3f, 15.f, 6.1f, 17.6f, 4.1f, 19.6f, 2.4f }, 0, 0.f, 0.f, 0.f, 9.3f, 3.6f },
     { 16, 1, { { 22.5f, 14.9f, 18.6f, 3.6f, 1.05f, 1.15f } }, 13.8f, 19.7f, 1.5f, .22f, 6, { 0.f, 8.3f, 6.f, 8.2f, 12.f, 7.7f, 16.f, 7.3f, 18.8f, 7.6f, 19.7f, 7.9f }, 0, 0.f, 0.f, 0.f, 5.0f, .5f },
-    { 8, 1, { { 45.f, 11.4f, 19.6f, 2.9f, 1.9f, 2.1f } }, 9.6f, 22.4f, 1.5f, .34f, 6, { 0.f, 4.0f, 8.4f, 4.0f, 10.5f, 3.4f, 14.f, 2.4f, 20.f, 1.5f, 22.4f, 1.9f }, 6, 7.0f, 1.0f, 1.9f, 4.6f, 5.4f }
+    { 8, 1, { { 45.f, 11.4f, 19.6f, 2.9f, 1.9f, 2.1f } }, 9.6f, 22.4f, 1.5f, .34f, 6, { 0.f, 4.0f, 8.4f, 4.0f, 10.5f, 3.4f, 14.f, 2.45f, 19.f, 1.55f, 22.4f, 1.1f }, 6, 7.0f, 1.0f, 1.9f, 4.6f, 5.4f }
 };
 
 /** Through all the knots, without corners. */
@@ -116,8 +116,11 @@ template <typename FPlace> void Sheet(FShape& Into, int32 Cols, int32 First, int
         }
 }
 
-/** Turned on a lathe. Line: radius and height, a corner where the same point comes twice. Seen: a place from where one looks at it, radius and height as well. */
-void Lathe(FShape& Into, const TArray<FVector2f>& Line, int32 Sides, const FVector2f& Seen, const FPoint& Like)
+/** Where on the picture a place on the face of the rim is. To: how far out that goes. */
+FVector2f OnFace(float R, float Turn, float To) { return FVector2f(Turn / Tau, FMath::Lerp(FaceFrom, FaceTo, FMath::Clamp(R / To, 0.f, 1.f)) / High); }
+
+/** Turned on a lathe. Line: radius and height, a corner where the same point comes twice. Seen: a place from where one looks at it, radius and height as well. To: it wears the picture of the face, which goes so far out. */
+void Lathe(FShape& Into, const TArray<FVector2f>& Line, int32 Sides, const FVector2f& Seen, const FPoint& Like, float To = 0.f)
 {
     for (int32 First = 0; First < Line.Num() - 1; )
     {
@@ -129,6 +132,7 @@ void Lathe(FShape& Into, const TArray<FVector2f>& Line, int32 Sides, const FVect
         {
             Is = Like;
             Is.P = Turned(FMath::Max(Line[First + R].X, .001f), Tau * C / Sides, Line[First + R].Y);
+            if (To > 0.f) { Is.Uv = OnFace(Line[First + R].X, Tau * C / Sides, To); Is.How.Y = 1.f; }
         });
         First = Last + 1;
     }
@@ -242,6 +246,7 @@ void Openings(EStyle Style, bool bFine, FShape& Into)
                 const float Length = FMath::Max(Way.Size(), .01f), Broad = FMath::Min(EdgeWide, .6f * Length), Ring = Rings[R], Part = Broad / Length, T = Ring < 0.f ? (1.f + Ring) * (1.f - Part) : 1.f - Part * (1.f - Ring);
                 const float Far = FMath::Lerp(Out.X, In.X, T), Turn = FMath::Lerp(Out.Y, In.Y, T), Lean = (Front(Face, Far + .1f) - Front(Face, Far - .1f)) / .2f, X = FMath::Clamp(Ring, 0.f, .985f);
                 Is = Dressed(Paint.Face, Spoke);
+                Is.Uv = OnFace(Far, Turn, Face.To);             // for its dust and its rings; the material leaves out how it leans there, that is in the shape already
                 Is.P = Turned(Far, Turn, Front(Face, Far) - Falls(Face.Bevel, FMath::Max(Ring, 0.f)));
                 Is.N = (Turned(-Lean, Turn, 1.f) + Way * (Face.Bevel * X / FMath::Sqrt(1.f - X * X) / (Broad * Length))).GetSafeNormal();
             });
@@ -350,6 +355,25 @@ float Long(const char* Word)
     return Sum;
 }
 
+/** From the bars that a tyre has between its words. X: along it from the middle of that place, Up: from the rim, Side: how high that is in all, Half: half of the room there is. All cm. */
+float FromBars(EStyle Style, float X, float Up, float Side, float Half)
+{
+    const auto Box = [](float Dx, float Dy) { return FMath::Max(Dx, Dy); };
+    if (Style == Rough)
+    {
+        // Claws: short, broad and slanted.
+        const float Y = Up - .47f * Side, Lean = X - .35f * Y, Pitch = 1.9f, K = FMath::FloorToFloat(Lean / Pitch + .5f);
+        return FMath::Abs(K) > FMath::Min(3.f, FMath::FloorToFloat(Half / Pitch - 1.5f)) ? 9.f : Box(FMath::Abs(Lean - K * Pitch) - .52f, FMath::Abs(Y) - 2.1f + .22f * FMath::Abs(K));
+    }
+    float Best = 9.f;
+    for (int32 I = -1; I <= 1; ++I)         // three long ones, cut off aslant
+    {
+        const float Y = Up - (.47f + .115f * I) * Side;
+        Best = FMath::Min(Best, Box(FMath::Abs(X - .9f * Y) - (Half - 2.6f - 1.5f * (I + 1)), FMath::Abs(Y) - .22f));
+    }
+    return Best;
+}
+
 float Grain(int32 X, int32 Y)
 {
     uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u;
@@ -411,15 +435,23 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
     const int32 Steps = bFine ? 5 : 3;
     for (int32 I = 0; I <= Steps; ++I) { const float R = Face.Cap * .9f + (Face.From - Face.Cap * .9f) * I / Steps; Line.Add(FVector2f(R, Front(Face, R))); }
     Line.Add(FVector2f(Face.From + .5f, Front(Face, Face.From + .5f) - .3f));               // a little way under the spokes, or light shines through the seam
-    Lathe(Into, Line, bFine ? 40 : 24, FVector2f(0.f, 60.f), Dressed(Paint.Face, Plain));
+    Lathe(Into, Line, bFine ? 40 : 24, FVector2f(0.f, 60.f), Dressed(Paint.Face, Plain), Face.To);
     for (int32 I = 0; I < Face.Nuts; ++I) Stud(Into, Face.NutAt, Tau * (I + .5f) / Face.Nuts, Front(Face, Face.NutAt) - .1f, Face.NutWide, Face.NutTall, bFine ? 8 : 6, Dressed(Paint.Nut, Spoke));
+    // The valve stands between an opening and the lip: rubber, with a cap of metal.
+    if (bFine)
+    {
+        const float At = Style == Alloy ? Tau * (58.5f / 360.f) : Tau * .5f / Face.Times, R = .5f * (Face.Cells[Face.Num - 1].Out + Face.To) + (Style == Rough ? .1f : 0.f), On = Front(Face, R) - .2f;
+        Stud(Into, R, At, On, .42f, 1.1f, 8, Dressed(Rubber, Spoke));
+        FCoat Brass = Paint.Nut; Brass.Colour = Brass.Colour * .7f;
+        Stud(Into, R, At, On + 1.0f, .30f, 1.2f, 8, Dressed(Brass, Spoke));
+    }
     const float Foot = Front(Face, Face.Cap) - .1f, C = Face.Cap, T = Face.CapTall;
     if (Style == Steel)
         Lathe(Into, { FVector2f(C, Foot), FVector2f(C - .1f, Foot + .5f), FVector2f(C - .55f, Foot + .95f), FVector2f(C * .80f, Foot + 1.1f), FVector2f(C * .74f, Foot + 1.35f), FVector2f(C * .68f, Foot + T * .82f), FVector2f(C * .60f, Foot + T * .93f),
             FVector2f(C * .35f, Foot + T * .99f), FVector2f(0.f, Foot + T) }, bFine ? 48 : 28, FVector2f(40.f, 60.f), Dressed(Paint.Cap, Plain));
     else
         Lathe(Into, { FVector2f(C, Foot), FVector2f(C, Foot + T * .78f), FVector2f(C, Foot + T * .78f), FVector2f(C * .93f, Foot + T * .93f), FVector2f(C * .8f, Foot + T), FVector2f(C * .74f, Foot + T), FVector2f(C * .74f, Foot + T), FVector2f(C * .7f, Foot + T * .92f),
-            FVector2f(0.f, Foot + T * .95f) }, bFine ? 32 : 20, FVector2f(40.f, 60.f), Dressed(Paint.Cap, Plain));
+            FVector2f(0.f, Foot + T * .95f) }, bFine ? 32 : 20, FVector2f(40.f, 60.f), Dressed(Paint.Cap, Plain), Face.To);
 
     // The same face once more as a picture, a hair before it, for when it turns too fast for the eye.
     const float In = Face.Nuts ? Face.NutAt - Face.NutWide - .5f : Face.From;
@@ -509,7 +541,11 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
         const auto Line = [V](float At, float Half) { return 1.f - FMath::SmoothStep(Half * .5f, Half, FMath::Abs(V - At)); };
         const float Rings = .11f * Line(.055f, .03f) + .05f * Line(.135f, .010f) + .05f * Line(.165f, .010f) + .07f * Line(.755f, .014f);
         const float NameFrom = (SideLong * .47f) - .5f * Name, MarkFrom = SideLong * .40f - .5f * Mark;
+        const float Shift = .25f * (NameLong - MarkLong) / (Wide * Step), Room = .25f * (Wide * Step - NameLong - MarkLong);
         const float Band = Style == Steel ? FMath::SmoothStep(.235f, .25f, V) * (1.f - FMath::SmoothStep(.345f, .36f, V)) : 0.f;     // a narrow white wall
+        // The mould leaves fine rings where nothing is written, and longer bars between the words.
+        const auto Zone = [V](float From, float To) { return FMath::SmoothStep(From, From + .012f, V) * (1.f - FMath::SmoothStep(To - .012f, To, V)); };
+        const float Fields = FMath::Max(Zone(.082f, .130f), Style == Steel ? Zone(.40f, .60f) : Zone(.675f, .745f)), Groove = Fields * (.5f - .5f * FMath::Cos(Tau * Up / .34f));
         for (int32 X = 0; X < Wide; ++X)
         {
             const int32 I = Y * Wide + X;
@@ -524,11 +560,17 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
                     const float At = ((SmallAt[K] - U) * Wide * Step + .5f * PrintLong[K]) / Print;
                     if (At > -.2f && At < PrintLong[K] / Print + .2f) Fine = FMath::Min(Fine, FromInk(Small[K], At, (Up - PrintFrom) / Print) * Print);
                 }
-            const float Letter = 1.f - FMath::SmoothStep(-.05f, .05f, Away), Teeth = X % 16 < 8 ? 1.f : 0.f, Script = 1.f - FMath::SmoothStep(-.03f, .035f, Fine);
-            const float Foot = FMath::SmoothStep(0.f, .03f, Away) * (1.f - FMath::SmoothStep(.05f, .2f, Away));                 // dirt lies along what stands out
-            const float Cloud = Blot(U * 24.f, V * 3.f, 24) * .6f + Blot(U * 96.f, V * 12.f, 96) * .4f;
-            Tall[I] = Rings + .11f * Letter + .05f * Script + .05f * Ribs * Teeth + .05f * Band + .012f * Grain(X, Y);
-            Tone[I] = (.80f + .42f * Cloud) * (1.f + .35f * Letter + .3f * Script - .28f * Foot + Ribs * (.24f * Teeth - .12f)) * (1.f + .5f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.7f + .3f * FMath::SmoothStep(0.f, .1f, V));
+            float Space = 9.f;
+            if (Style != Steel)
+            {
+                const float A = U - .52f - Shift, B0 = U - .02f + Shift, B = B0 - FMath::FloorToFloat(B0 + .5f);           // from the middles of the two places between the words
+                Space = FromBars(Style, (FMath::Abs(A) < FMath::Abs(B) ? A : -B) * Wide * Step, Up, SideLong, Room);
+            }
+            const float Letter = 1.f - FMath::SmoothStep(-.05f, .05f, Away), Teeth = X % 16 < 8 ? 1.f : 0.f, Script = 1.f - FMath::SmoothStep(-.03f, .035f, Fine), Bar = 1.f - FMath::SmoothStep(-.03f, .03f, Space);
+            const float Near = FMath::Min(FMath::Min(Away, Fine), Space), Foot = FMath::SmoothStep(0.f, .03f, Near) * (1.f - FMath::SmoothStep(.05f, .17f, Near));      // dirt lies along what stands out
+            const float Cloud = Blot(U * 24.f, V * 3.f, 24) * .5f + Blot(U * 160.f, V * 3.f, 160) * .5f;                       // and runs down in streaks
+            Tall[I] = Rings + .11f * Letter + .06f * Script + .07f * Bar - .03f * Groove + .05f * Ribs * Teeth + .05f * Band + .010f * Grain(X, Y);
+            Tone[I] = (.84f + .30f * Cloud) * (1.f + .35f * Letter + .5f * Script + .28f * Bar - .5f * Foot - .42f * Groove + Ribs * (.4f * Teeth - .2f)) * (1.f + .35f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.6f + .4f * FMath::SmoothStep(0.f, .07f, V)) * (1.f + 2.2f * Rings);
             const bool bName = U < .54f;
             Ink[I] = Style == Alloy || Style == Rough ? (bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f) * (.78f + .22f * Cloud) : Band * (.8f + .2f * Cloud);
         }
@@ -572,7 +614,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
         for (int32 X = 0; X < Wide; ++X)
         {
             const int32 I = Y * Wide + X;
-            float Angle = 360.f * X / Wide, Drop = 0.f, Is = 1.f, Nut = 0.f;            // nearer to the middle than the openings it is all metal
+            float Angle = 360.f * X / Wide, Drop = 0.f, Is = 1.f, Nut = 0.f, Shut = 9.f, NutFar = 9.f;         // nearer to the middle than the openings it is all metal
             Angle = FMath::Fmod(Angle, 360.f / Face.Times);
             for (int32 K = 0; K < Face.Num; ++K)
             {
@@ -582,6 +624,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
                 const float Far = FMath::Pow(FMath::Pow(FMath::Abs(Du), Cell.Power) + FMath::Pow(FMath::Abs(Dv), Cell.Power), 1.f / Cell.Power);
                 const float Edge = (Far - 1.f) * FMath::Min(Gap(Cell, R) * R, .5f * (Cell.Out - Cell.In));          // cm from the opening, near enough
                 Is *= FMath::SmoothStep(-.06f, .06f, Edge);
+                if (R > Face.From - 2.f) Shut = Edge;
                 if (R > Face.From - .4f) Drop = Falls(Face.Bevel, FMath::Clamp(1.f - Edge / EdgeWide, 0.f, .97f));
                 break;
             }
@@ -589,10 +632,21 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             {
                 const float Step = Tau / Face.Nuts, Turn = Tau * X / Wide, A = Turn - (FMath::FloorToFloat(Turn / Step) + .5f) * Step;
                 const float Far = FMath::Sqrt(FMath::Square(R - Face.NutAt) + FMath::Square(A * R)) / Face.NutWide;
-                Nut = 1.f - FMath::SmoothStep(.94f, 1.02f, Far);
-                Drop -= Nut * .5f * (1.f - Far * Far);
+                Nut = 1.f - FMath::SmoothStep(.94f, 1.02f, Far); NutFar = Far;
+                Drop -= .5f * FMath::Max(0.f, 1.f - Far * Far * 1.6f);           // a little smaller than the real one, or it shows round its foot
             }
-            Tall[I] = -Drop; Tone[I] = FMath::Lerp(1.f, .8f, Nut); Ink[I] = FMath::Max(Is, Nut);
+            // Turned on a lathe, so there are rings in it. The dust of the brakes lies round the nuts, in the corners and on the edges of the openings.
+            const float Cloud = Blot(X * 18.f / Wide, R * .55f, 18) * .6f + Blot(X * 90.f / Wide, R * 1.7f, 90) * .4f, Cuts = .94f + .12f * Grain(5, Y);
+            float Clean = 1.f - .30f * FMath::Exp(-FMath::Max(Shut, 0.f) / .55f) - .30f * Cloud * (1.f - FMath::SmoothStep(Face.To * .3f, Face.To * .95f, R));
+            if (Face.Nuts) Clean *= .62f + .38f * FMath::SmoothStep(1.f, 1.8f, NutFar);
+            Tall[I] = -Drop; Tone[I] = FMath::Lerp(Cuts * Clean, .8f, Nut); Ink[I] = FMath::Max(Is, Nut);
+            if (Style != Steel && R < Face.Cap * .72f)
+            {
+                // A sun with twelve rays stands on the cap.
+                const float Ray = FMath::Abs(FMath::Fmod(float(X) * 12.f / Wide, 1.f) - .5f) * 2.f, Q = R / (Face.Cap * .72f);
+                const float Rays = FMath::SmoothStep(.35f, .55f, Ray) * FMath::SmoothStep(.40f, .46f, Q) * (1.f - FMath::SmoothStep(.70f, .76f, Q)), Sun = FMath::Max(1.f - FMath::SmoothStep(.30f, .36f, Q), FMath::Max(Rays, FMath::SmoothStep(.84f, .9f, Q)));
+                Tall[I] = .06f * Sun; Tone[I] = FMath::Lerp(.62f, 1.75f, Sun);
+            }
         }
     }
 

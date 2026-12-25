@@ -11,6 +11,7 @@ namespace
 TAutoConsoleVariable<int32> CVarGrip(TEXT("palm.Life.Grip"), 1, TEXT("1 = the hand closes round a cup, an ice cream or the handle of an umbrella, and the cups and the guitar are modelled. 0 = the plain shapes before an open hand, as before."));
 TAutoConsoleVariable<int32> CVarSitTalk(TEXT("palm.Life.SitTalk"), 1, TEXT("1 = who sits and talks moves the free hand above the table or his lap. 0 = his arms are those of the clip of somebody who stands, as before."), ECVF_RenderThreadSafe);
 TAutoConsoleVariable<int32> CVarHoldOn(TEXT("palm.Life.HoldOn"), 1, TEXT("1 = who talks or waves with an umbrella, a cup or a tray in his right hand keeps that hand up and uses the other one. 0 = both arms are the clip's, and an umbrella sinks to his face, as before."));
+TAutoConsoleVariable<int32> CVarHands(TEXT("palm.Life.Hands"), 1, TEXT("1 = crossed arms lie before the chest with a hand on each of them, hands in the pockets are in there, who claps does it with his palms, who calls has the phone at his ear and who ducks lays his hands on his head. 0 = one arm comes out of the chest, the hands hang before the trousers, the wrists cross, the phone is inside the neck and the fingers come out of the skull, as before."));
 
 enum EPart : int32 { Pelvis, Spine1, Spine3, Spine5, Neck, Head, ArmL, ForeL, HandL, ArmR, ForeR, HandR, LegL, ShinL, FootL, LegR, ShinR, FootR, PartCount };
 
@@ -130,6 +131,7 @@ struct FPlight
     double Turns[2] = {0., 0.};
     double Lies = 0.;               // so many degrees the hip is tipped to the front: who throws himself down lies flat
     bool bPalms = false;            // Fingers and Thumbs say how the hands are held, else they go on from the forearm
+    bool bRightOnly = false;        // of the left hand they say nothing
 };
 
 // Who makes himself small goes down on one knee, or sits on his heels: each has his way.
@@ -210,8 +212,22 @@ void HandsOf(EPalmPose Kind, const FVector& Chest, const FVector& Skull, double 
     Out.Turns[0] = Its.Left.Turn;
     Out.Turns[1] = Its.Right.Turn;
     Out.bPalms = Kind == EPalmPose::Flinch || Kind == EPalmPose::Shock || Kind == EPalmPose::HandsUp || Kind == EPalmPose::Kneel || Kind == EPalmPose::Hide;
+    Out.bRightOnly = false;
+    const auto OnHead = [&](double Side, double Front, double Up, double Rises)      // both palms on the back of the head
+    {
+        if (!PalmPose::Hands()) return;
+        Both(Out.Hands, FVector(Side, Front, Up));
+        for (FVector& Hand : Out.Hands) Hand += Skull;
+        Both(Out.Fingers, FVector(-.9, -.3, Rises));
+        Both(Out.Thumbs, FVector(.3, -.95, 0.));
+        Out.bPalms = true;
+    };
     switch (Kind)
     {
+    case EPalmPose::Cower:
+        if (PalmPose::Hands()) Both(Out.Elbows, FVector(.8, .45, -.4));
+        OnHead(14.5, 7., 14., .3);
+        break;
     case EPalmPose::Flinch:         // the palms against it
         Both(Out.Elbows, FVector(.8, .3, -1.));
         Both(Out.Fingers, FVector(-.3, .25, .9));
@@ -222,6 +238,7 @@ void HandsOf(EPalmPose Kind, const FVector& Chest, const FVector& Skull, double 
         break;
     case EPalmPose::Prone:          // over the back of the head, the elbows on the ground
         Both(Out.Elbows, FVector(1., .35, -.5));
+        OnHead(12., 9.5, 12., .15);
         break;
     case EPalmPose::Shock:          // over the mouth
         Both(Out.Elbows, FVector(.6, -.1, -1.));
@@ -238,6 +255,12 @@ void HandsOf(EPalmPose Kind, const FVector& Chest, const FVector& Skull, double 
         Out.Hands[0] = Chest + FVector(Its.Left.Out + 5. * FMath::Sin(T * 3.1), Its.Left.Front + 4. * FMath::Sin(T * 4.3 + 1.), Its.Left.Up + 6. * FMath::Sin(T * 5.9) * FMath::Sin(T * 1.3));
         Out.Turns[0] += 20. * FMath::Sin(T * 2.3);
         Out.Elbows[1] = FVector(-.75, .35, -1.);
+        if (!PalmPose::Hands()) break;
+        Out.Hands[1] = Skull + FVector(-15.6, 2.5, -7.6);       // room for the phone between the palm and the ear
+        Out.Elbows[1] = FVector(-.45, .6, -.7);
+        Out.Fingers[1] = FVector(.16, .1, .97);
+        Out.Thumbs[1] = FVector(.08, -.97, .12);
+        Out.bPalms = Out.bRightOnly = true;
         break;
     case EPalmPose::Kneel:          // to who lies there
     {
@@ -266,6 +289,7 @@ double Lift(double T, double Start, double Rise, double Stays)
 const TCHAR* PalmPose::Name(EPalmPose Kind) { return How[int32(Kind)].Name; }
 
 bool PalmPose::Grips() { return CVarGrip.GetValueOnAnyThread() != 0; }
+bool PalmPose::Hands() { return CVarHands.GetValueOnAnyThread() != 0; }
 
 bool PalmPose::Shape(const FVector& Index, const FVector& Middle, const FVector& Pinky, FHandShape& Out)
 {
@@ -488,8 +512,32 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     FVector Left = Of(Chest, Its.Left, false), Right = Of(Chest, Its.Right, true);
     double TurnL = Its.Left.Turn, TurnR = Its.Right.Turn;
     bool bLeft = true, bRight = true;
+    // Where the left hand points when it does not just go on from the forearm, and its thumb; the right one is its mirror.
+    FVector Points = FVector::ZeroVector, Thumbs(0., .1, 1.);
+    const bool bHands = PalmPose::Hands();
+    const auto Folds = [&]      // one forearm above the other before the chest, and a hand on each arm
+    {
+        if (!bHands) return;
+        Left = Chest + FVector(-6.4, 21.5, -16.);
+        Right = Chest + FVector(6.2, 22.5, -25.);
+        ElbowL = FVector(.65, .1, -.75);
+        ElbowR = FVector(-.65, .1, -.75);
+        TurnL = TurnR = 0.;
+        Points = FVector(-.92, -.38, .09);
+    };
+    const auto Pocket = [&]     // the wrists at the seams of the trousers, the hands down in there
+    {
+        if (!bHands) return;
+        Left = W.Place(Pelvis) + FVector(16.5, 1.5, -.5);
+        Right = W.Place(Pelvis) + FVector(-16.5, 1.5, -.5);
+        Points = FVector(-.22, .12, -.97);
+        Thumbs = FVector(0., 1., .1);
+    };
     switch (Now.Kind)
     {
+    case EPalmPose::Crossed:
+        Folds();
+        break;
     case EPalmPose::Sit:
         Left = FMath::Lerp(W.Place(LegL), W.Place(ShinL), .55) + FVector(1., 0., 11.);
         Right = Now.TableZ < 1.f && Now.Seed < .36f ? FMath::Lerp(W.Place(LegR), W.Place(ShinR), .6) + FVector(2., 2., 11.) : FMath::Lerp(W.Place(LegR), W.Place(ShinR), .55) + FVector(-1., 0., 11.);
@@ -540,14 +588,16 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         Right = Of(W.Place(Pelvis), Its.Right, true);
         ElbowL = FVector(.8, -1., 0.);
         ElbowR = FVector(-.8, -1., 0.);
+        Pocket();
         break;
     case EPalmPose::Lean:           // the elbows stay before the wall
-        if (FMath::Frac(Now.Seed * 7.f) < .5f) break;
+        if (FMath::Frac(Now.Seed * 7.f) < .5f) { Folds(); break; }
         Left = Of(W.Place(Pelvis), How[int32(EPalmPose::Pockets)].Left, false);
         Right = Of(W.Place(Pelvis), How[int32(EPalmPose::Pockets)].Right, true);
         TurnL = TurnR = 0.;
         ElbowL = FVector(1., .1, 0.);
         ElbowR = FVector(-1., .1, 0.);
+        Pocket();
         break;
     case EPalmPose::OneHip:
         bLeft = false;
@@ -574,6 +624,13 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     case EPalmPose::Clap:
     {
         const double Apart = 5. + 5. * FMath::Cos(T * 2. * UE_DOUBLE_PI * 3.2);
+        if (bHands)
+        {
+            Left = Chest + FVector(3., 27., -9.);
+            Right = Chest + FVector(-3., 27., -9.);
+            Points = FVector(.02, .78, .62);
+            Thumbs = FVector(0., -.62, .78);
+        }
         Left.X += Apart;
         Right.X -= Apart;
         break;
@@ -609,6 +666,13 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     case EPalmPose::Cringe:
         Left = Of(Skull, Its.Left, false) + FVector(0., 0., .5 * FMath::Sin(T * 29.));
         Right = Of(Skull, Its.Right, true) + FVector(0., 0., .5 * FMath::Sin(T * 29. + 1.));
+        if (!bHands) break;
+        Left = Skull + FVector(14.5, 7., 14. + .5 * FMath::Sin(T * 29.));
+        Right = Skull + FVector(-14.5, 7., 14. + .5 * FMath::Sin(T * 29. + 1.));
+        ElbowL = FVector(.8, .45, -.4);
+        ElbowR = FVector(-.8, .45, -.4);
+        Points = FVector(-.9, -.3, .3);
+        Thumbs = FVector(.3, -.95, 0.);
         break;
     default: break;
     }
@@ -652,13 +716,20 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
     }
     if (bLeft) W.Hand(false, Left, ElbowL, TurnL);
     if (bRight) W.Hand(true, Right, ElbowR, TurnR);
+    if (bPalms && !Points.IsZero())
+        for (int32 S = 0; S < 2; ++S)
+        {
+            const PalmPose::FHandShape& Hand = S ? RightHand : LeftHand;
+            const FVector Side(S ? -1. : 1., 1., 1.);
+            W.Face(S ? HandR : HandL, FRotationMatrix::MakeFromXZ(Points * Side, Thumbs * Side).ToQuat() * FRotationMatrix::MakeFromXZ(Hand.Fingers, Hand.Thumb).ToQuat().Inverse());
+        }
     if (bFright && bPalms && (Plight.bPalms || (Into < 1. && Earlier.bPalms)))
         for (int32 S = 0; S < 2; ++S)
         {
             const int32 Part = S ? HandR : HandL;
             const PalmPose::FHandShape& Hand = S ? RightHand : LeftHand;
             const FQuat Is = W.InMesh(W.At(Part)).GetRotation(), Rest = FRotationMatrix::MakeFromXZ(Hand.Fingers, Hand.Thumb).ToQuat().Inverse();
-            const auto Held = [&](const FPlight& Each) { return Each.bPalms ? FRotationMatrix::MakeFromXZ(Each.Fingers[S], Each.Thumbs[S]).ToQuat() * Rest : Is; };
+            const auto Held = [&](const FPlight& Each) { return Each.bPalms && (S == 1 || !Each.bRightOnly) ? FRotationMatrix::MakeFromXZ(Each.Fingers[S], Each.Thumbs[S]).ToQuat() * Rest : Is; };
             W.Face(Part, Into < 1. ? FQuat::Slerp(Held(Earlier), Held(Plight), Into) : Held(Plight));
         }
 

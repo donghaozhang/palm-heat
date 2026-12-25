@@ -80,7 +80,12 @@ int32 UPalmRim::Mark(FMarks& Its, const AActor* Whose, int32 Most)
         if (UPrimitiveComponent* const Part = Each && Each->GetOwner() != Whose && Each->GetOwner() != Else ? Cast<UPrimitiveComponent>(Each) : nullptr) Parts.Add(Part);
     for (UPrimitiveComponent* const Part : Parts)
     {
-        if (!Part->IsRegistered() || Part->LightingChannels.bChannel2) continue;
+        if (!Part->IsRegistered()) continue;
+        if (Part->LightingChannels.bChannel2)
+        {
+            if (&Its == &Cars && Part->GetOwner() == Whose) Its.Parts.AddUnique(Part);      // the edge of a door is made out of the door and has it from there: it is to forget it, too
+            continue;
+        }
         Part->SetLightingChannels(Part->LightingChannels.bChannel0, Part->LightingChannels.bChannel1, true);
         Its.Parts.AddUnique(Part);
         if (++Told >= Most) break;

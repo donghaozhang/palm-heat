@@ -40,6 +40,8 @@ struct FPalmHeld
     void Follow(const ACharacter& Body, bool bShow, bool bPutBy = false);
     /** It slips out of his hands, to the ground or onto the table before him, and stays there until he has it in his hands again. False: this is nothing to lose. */
     bool Drop(const ACharacter& Body);
+    /** The radio, upright on the ground: it belongs to those who stand there, and nobody holds it. */
+    void Stand(const FPalmPropShop& Shop, ACharacter& Body, const FVector& Floor, float Yaw);
     void Destroy();
     EPalmProp Has() const { return Prop; }
     bool IsShown() const { return bShown; }

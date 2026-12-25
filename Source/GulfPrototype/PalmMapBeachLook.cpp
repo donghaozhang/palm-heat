@@ -58,6 +58,9 @@ const TCHAR* const GLookBuiltIn =
 
 const TCHAR* const GLookHead = TEXT("PalmBeachLook");
 
+TAutoConsoleVariable<int32> CVarCineLight(TEXT("palm.CineLight"), 1,
+    TEXT("1 = the lines of Config/DefaultPalmBeachLook.ini that begin with Cine count: less dust of light before a low sun, and a night whose corners keep a shape; 0 = the numbers without them, as before. At once, while the clock runs."), ECVF_Default);
+
 struct FLookPreset
 {
     FString Name;
@@ -123,8 +126,13 @@ void ReadLook()
 
 const FString* LookText(const FLookPreset& Preset, const TCHAR* Key)
 {
+    const bool bCine = CVarCineLight.GetValueOnGameThread() != 0;
     for (int32 I = Preset.Lines.Num() - 1; I >= 0; --I)
-        if (Preset.Lines[I].Key.Equals(Key, ESearchCase::IgnoreCase)) return Preset.Lines[I].Value.IsEmpty() ? nullptr : &Preset.Lines[I].Value;
+    {
+        const TPair<FString, FString>& Line = Preset.Lines[I];
+        const bool bSecond = Line.Key.StartsWith(TEXT("Cine"), ESearchCase::IgnoreCase);
+        if ((bCine || !bSecond) && FCString::Stricmp(*Line.Key + (bSecond ? 4 : 0), Key) == 0) return Line.Value.IsEmpty() ? nullptr : &Line.Value;
+    }
     return nullptr;
 }
 

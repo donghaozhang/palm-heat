@@ -27,8 +27,9 @@ TAutoConsoleVariable<float> CVarFarPeople(TEXT("palm.Far.People"), 0.f,
 TAutoConsoleVariable<float> CVarFarShade(TEXT("palm.Far.Shade"), 25.f,
     TEXT("Shadows of leaves sway only where they fall as near to the camera as about so many metres (the engine counts in doublings), farther away they stand still. 0 = all sway, as before."),
     ECVF_Default);
-TAutoConsoleVariable<int32> CVarFarWind(TEXT("palm.Far.Wind"), 1,
-    TEXT("1 = palms and hedges beyond the reach of the wind are drawn as what stands still, 0 = as what moves, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarFarWind(TEXT("palm.Far.Wind"), 0,
+    TEXT("1 = palms and hedges beyond the reach of the wind are drawn as what stands still, 0 = as what moves, as before. A long shadow of theirs near the camera may miss or double for a moment."),
+    ECVF_Default);
 TAutoConsoleVariable<float> CVarFarSteps(TEXT("palm.Far.Steps"), 1.5f,
     TEXT("How many times sooner palms, hedges and cars go over to their coarser forms: 1.5 = at two thirds of the usual distance. 0 = as before."), ECVF_Default);
 

@@ -8,6 +8,21 @@ class APalmVehicle;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
+class UPoseableMeshComponent;
+class USceneComponent;
+
+/** What the parts of a car look like just now, for the pictures from close by (PalmCarCloseUp.h). */
+struct FPalmCarLook
+{
+    UStaticMeshComponent* Pieces[3] = {};       // the body, the left door, the right door
+    USceneComponent* Root = nullptr;
+    UPoseableMeshComponent* Rider = nullptr;    // he himself at the wheel; none when he is not in it
+    float Steer = 0.f, Speed = 0.f, Throttle = 0.f;     // radians to the right, cm a second, -1 to 1
+    bool bDriven = false;                       // somebody is at the wheel, and it runs
+    bool bBoards = false;                       // he gets in or out
+    bool bDented = false;                       // its materials move the metal
+};
+
 // Brake lamps, reversing lamps, indicators and hazard lamps of the cars near the camera and of his own. The lamps of the cars have the first two in their
 // materials; the indicators, and a glow round the brake lamps, are small cards out of one box, which are not parts of the cars. palm.CarSignals 0: none.
 UCLASS()
@@ -20,6 +35,8 @@ public:
     virtual void Deinitialize() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmCarSignals, STATGROUP_Tickables); }
+
+    static FPalmCarLook LookOf(const APalmVehicle& Car);
 
     /** One line in the log: how many cars it minds and what they show. */
     void Tell() const;
@@ -35,6 +52,8 @@ private:
         float Stop = 0.f, Back = 0.f;       // as the material has them now
         double BrakeUntil = -1., TurnUntil = -1., BlinkFrom = 0.;
         int8 Turn = 0;                      // -1 left, 1 right, 2 both
+        int8 Means = 0;                     // he holds the wheel of his own car over to that side,
+        double MeansAt = 0.;                // since then
         bool bBrakes = false, bBacks = false;
         TWeakObjectPtr<UMaterialInstanceDynamic> Sign;      // on the roof of a cab
         float SignShown = 0.f, SignOwn = 0.f;               // as it has it now, and as it came

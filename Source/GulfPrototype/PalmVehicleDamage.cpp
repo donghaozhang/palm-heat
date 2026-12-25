@@ -511,9 +511,10 @@ void APalmVehicle::UpdateDamageMaterials()
                     const bool bStar = Stars[I].Level > 0.f;           // the places that are left go to the push, for the covers of the lamps
                     Centre = bStar ? Stars[I].Centre : bDents ? Dishes[I].Centre : FVector::ZeroVector; Radius = bStar ? Stars[I].Radius : bDents ? Dishes[I].Radius : 1.f;
                     Level = Webs > 0.f || !bStar ? Stars[I].Level : FMath::Min(.66f, FMath::Frac(Stars[I].Level));
-                    Offset = bStar || !bDents ? FVector::ZeroVector : Dishes[I].Push;
+                    Offset = bStar || !bDents || bShaped ? FVector::ZeroVector : Dishes[I].Push;
+                    if (bStar && Webs > 0.f) Offset = Stars[I].Push;            // no push: the plane that the web lies in
                 }
-                if (bShaped) Offset = FVector::ZeroVector;          // the metal is bent already
+                else if (bShaped) Offset = FVector::ZeroVector;          // the metal is bent already
                 const FVector LocalCentre = Bind.InverseTransformPosition(Centre);
                 const FVector LocalOffset = Bind.InverseTransformVectorNoScale(Offset);
                 MID->SetVectorParameterValue(Centres[I],FLinearColor(LocalCentre.X,LocalCentre.Y,LocalCentre.Z,Radius));

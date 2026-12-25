@@ -22,6 +22,8 @@ namespace PalmBeachTraffic
     GULFPROTOTYPE_API bool HasLights(int32 J);
     // Centimetres from the middle of a crossing to the line where the cars stop.
     GULFPROTOTYPE_API double Reach(int32 J);
+    // Whoever comes along the street that runs this way has the right of way there: it is the one that goes on beyond the crossing, and of two that do, the avenue.
+    GULFPROTOTYPE_API bool IsMain(int32 J, const FVector2D& Way);
     // Centimetres from the middle of the lane that runs this way here to the kerb on its right. 0: no such lane.
     GULFPROTOTYPE_API double KerbRoom(const FVector& At, const FVector& Way);
     // Some rounds go straight on at crossings: then the drivers need the manners that go with it. As it was when the session began.

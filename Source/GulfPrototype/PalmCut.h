@@ -13,6 +13,8 @@ class UWorld;
 namespace PalmCut
 {
 bool IsOn();
+/** palm.Shots.Door: the film knows when the player himself gets into a car or out of it. */
+bool AtDoors();
 
 enum class EScene : uint8 { Walks, Stands, Drives, Chased, Boards, Talks, Count };
 const TCHAR* Name(EScene Scene);

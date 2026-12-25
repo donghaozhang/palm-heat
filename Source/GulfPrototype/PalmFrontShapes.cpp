@@ -416,7 +416,8 @@ void Storey(const FWall& Wall, FMade& Made)
                 Casement(X0, X1, Y0, Y1, Roll < .3f ? 2 : 1, Y0 + (Y1 - Y0) * .77, 6.);
                 const int32 Room = bPierced ? Mood % 2 : bTrade ? PalmFrontArt::RoomOf(Name) : Dice.RandRange(0, 5);
                 const float Veil = bPierced || bTrade ? 0.f : Roll < .62f ? Dice.RandRange(1, 6) + Dice.FRandRange(.14f, .30f) : Dice.RandRange(7, 8) + Dice.FRandRange(.3f, .8f);
-                Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, bTrade || Room != 5, Room != 5 && Dice.FRand() < .55f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil});
+                Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, bTrade || Room != 5, Room != 5 && Dice.FRand() < .55f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil,
+                    float(FMath::Clamp(Y0 - Low - 20., 4., 60.))});
                 if (bPierced) Far.Face(FVector(X0, Y1, 16.), Right, Down, Wide, Y1 - Y0, EPalmSkin::Screen, 0., 0., FPalmModel::Cut);
                 else if (!bTrade) { if (Wall.bVeils) Drape(Far, X0 + 5., X1 - 5., Y0 + 4., Y1 - 5., Veil); }
                 else if (Dice.FRand() < .7f)
@@ -485,13 +486,13 @@ void Storey(const FWall& Wall, FMade& Made)
             const int32 Hall = Mood % 2;
             if (bGlass)
             {
-                Made.Panes.Add({Mid, (Sill + Y1) * .5, Wide, Y1 - Sill, Hall, true, Dice.FRand() < .4f ? Dice.FRandRange(1.f, 60.f) : 0.f});
+                Made.Panes.Add({Mid, (Sill + Y1) * .5, Wide, Y1 - Sill, Hall, true, Dice.FRand() < .4f ? Dice.FRandRange(1.f, 60.f) : 0.f, 0.f, 3.f});
                 Far.Bar(X0 + 7., X1 - 7., Sill, Sill + 24., 4., 9., Sash, .8, Above);
                 Far.Bar(X0 + 7., X1 - 7., Sill + 94., Sill + 99., 4., 9., Sash, .6, Above | Below);
             }
             else
             {
-                Made.Panes.Add({Mid, (Head + Y1) * .5, Wide, Y1 - Head, Hall, true});
+                Made.Panes.Add({Mid, (Head + Y1) * .5, Wide, Y1 - Head, Hall, true, 0.f, 0.f, float(Head - Sill)});
                 const EPalmPlate Leaf = Dice.FRand() < .7f ? Look.Door : EPalmPlate(Dice.RandRange(0, 5));
                 const double Half = (Wide - 14.) * .25;
                 Far.Plate(X0 + 7. + Half, (Sill + Head) * .5, 7.6, Half - .6, (Head - Sill) * .5, Leaf, FPalmModel::Solid, 0.f, 1.f, true);
@@ -540,7 +541,8 @@ void Storey(const FWall& Wall, FMade& Made)
             if (Room == Before && Room != 5) Room = Room == 4 ? 2 : Room + 1;
             Before = Room;
             const float What = Dice.FRand(), Veil = !bSlit && What < .45f ? Dice.RandRange(1, 6) + Dice.FRandRange(.16f, .34f) : What < .85f ? Dice.RandRange(7, 8) + Dice.FRandRange(.25f, .85f) : 0.f;
-            Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, Room != 5, !bSlit && Room != 5 && Dice.FRand() < .35f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil});
+            Made.Panes.Add({Mid, (Y0 + Y1) * .5, Wide, Y1 - Y0, Room, Room != 5, !bSlit && Room != 5 && Dice.FRand() < .35f ? Dice.FRandRange(1.f, 60.f) : 0.f, Veil,
+                float(FMath::Min(bSlit ? 150. : 95., 290. - (Y1 - Y0)))});
             if (Wall.bVeils) Drape(Far, X0 + 4., X1 - 4., Y0 + 4., Y1 - 4., Veil);
             const float Extra = Dice.FRand();
             const bool bBeside = Face + 22. + Elbows <= Wall.Path;

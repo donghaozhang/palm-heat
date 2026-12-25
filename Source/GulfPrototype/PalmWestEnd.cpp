@@ -30,6 +30,7 @@ TAutoConsoleVariable<int32> CVarWestEndShops(TEXT("palm.WestEnd.Shops"), 1, TEXT
 
 TAutoConsoleVariable<int32> CVarWestFar(TEXT("palm.WestEnd.Far"), 1, TEXT("1 = the trees, lamps and signs of these streets are seen from one end to the other, and the shops from 260 metres. 0 = they spring up at 160, 260 and 140 metres."));
 TAutoConsoleVariable<int32> CVarWestDetail(TEXT("palm.WestEnd.Detail"), 1, TEXT("1 = the palms stand in pits of earth, the newspaper boxes have a page behind a pane, a word and a body, and turn to the pavement, and neon and signs are faint by day. 0 = as before."));
+TAutoConsoleVariable<int32> CVarWestSigns(TEXT("palm.WestEnd.Signs"), 1, TEXT("1 = where a ledge or a balcony is over a shop its sign stands on that or hangs before it, in a frame, and the tall ones hang clear of the house. 0 = both are on the wall behind it, which cuts them."));
 TAutoConsoleVariable<float> CVarWestPools(TEXT("palm.WestEnd.Pools"), .085f, TEXT("How bright the road is at night below the street lamps that throw no light, for they are too far away. Cards that shine, not lamps. 0 = none."));
 
 struct FLaneRow { int32 Lane, Style; };
@@ -235,6 +236,46 @@ FPalmTiny ShopBlade()
     }
     return Shape;
 }
+
+// What of the house is over a shop: how far it reaches out, and where it begins and ends. A ledge is thin, a balcony has a wall on it. Out 0: the wall goes straight up.
+struct FShopLedge { double Out = 0., Foot = 0., Head = 0.; };
+bool AskAtShop(const UWorld& World, const FTransform& Shop, const FVector& From, const FVector& To, FHitResult& Hit)
+{
+    return World.LineTraceSingleByObjectType(Hit, Shop.TransformPosition(From), Shop.TransformPosition(To), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmWestEnd), false)) && !Hit.bStartPenetrating;
+}
+FShopLedge LedgeOver(const UWorld& World, const FTransform& Shop, double Y)
+{
+    FHitResult Hit;
+    FShopLedge Is;
+    const double Ground = Shop.GetLocation().Z;
+    if (!AskAtShop(World, Shop, FVector(60., Y, 740.), FVector(60., Y, 340.), Hit) || Hit.ImpactNormal.Z < .8) return FShopLedge();
+    Is.Foot = Is.Head = Hit.ImpactPoint.Z - Ground;
+    if (!AskAtShop(World, Shop, FVector(330., Y, Is.Foot - 6.), FVector(20., Y, Is.Foot - 6.), Hit)) return FShopLedge();
+    Is.Out = Shop.InverseTransformPosition(Hit.ImpactPoint).X;
+    if (Is.Out < 60. || Is.Out > 260.) return FShopLedge();
+    if (AskAtShop(World, Shop, FVector(Is.Out - 4., Y, 740.), FVector(Is.Out - 4., Y, 340.), Hit)) Is.Head = FMath::Max(Is.Head, Hit.ImpactPoint.Z - Ground);
+    return Is;
+}
+
+// The dark board behind the words, 660 by 94. Framed: with a rim of metal that stands out before them and catches the light on its bevel.
+FPalmTiny ShopBoard(bool bFramed)
+{
+    FPalmTiny Shape;
+    Shape.Box(FVector(0., 0., 0.), FVector(6., 330., 47.), 0);
+    if (!bFramed) return Shape;
+    // From the wall out and round to the board: how far out, and how far in from its edge.
+    const double Outs[] = {-6., 8.4, 9.8, 9.8, 6.2}, Ins[] = {-1.2, -1.2, .4, 5., 7.};
+    for (int32 K = 0; K + 1 < UE_ARRAY_COUNT(Outs); ++K)
+    {
+        const FVector2D A(331. - Ins[K], 48. - Ins[K]), B(331. - Ins[K + 1], 48. - Ins[K + 1]);
+        const auto At = [&](bool bNext, double Y, double Z) { const FVector2D& Size = bNext ? B : A; return FVector(Outs[K + bNext], Y * Size.X, Z * Size.Y); };
+        Shape.Quad(At(false, 1., 1.), At(false, -1., 1.), At(true, -1., 1.), At(true, 1., 1.), 1);
+        Shape.Quad(At(false, -1., 1.), At(false, -1., -1.), At(true, -1., -1.), At(true, -1., 1.), 1);
+        Shape.Quad(At(false, -1., -1.), At(false, 1., -1.), At(true, 1., -1.), At(true, -1., -1.), 1);
+        Shape.Quad(At(false, 1., -1.), At(false, 1., 1.), At(true, 1., 1.), At(true, 1., -1.), 1);
+    }
+    return Shape;
+}
 }
 
 void UPalmWestEnd::Deinitialize()
@@ -273,7 +314,7 @@ void UPalmWestEnd::Clear()
     Coming.Reset();
     Stage = EStage::Waits;
     Began = -1.;
-    Next = Refused = Shops = 0;
+    Next = Refused = Shops = Waited = Ledges = 0;
     Seconds = 0.;
     for (int32& Each : Placed) Each = 0;
 }
@@ -347,9 +388,8 @@ bool UPalmWestEnd::Load()
     else if (Kind == Door) Shape = ShopDoor().Make(this, {Paint({.02f, .02f, .025f}, .5f), Paint({.03f, .16f, .17f}, .45f), Paint({.55f, .42f, .20f}, .2f)});
     else if (Kind == Board)
     {
-        FPalmTiny Back;
-        Back.Box(FVector(0., 0., 0.), FVector(6., 330., 47.), 0);
-        Shape = Back.Make(this, {Paint({.02f, .02f, .024f}, .6f)});
+        UMaterialInterface* const Panel = Paint({.02f, .02f, .024f}, .6f);
+        Shape = bClear ? ShopBoard(true).Make(this, {Panel, Paint({.40f, .29f, .12f}, .28f)}) : ShopBoard(false).Make(this, {Panel});
     }
     else if (Kind == Shutter) Shape = ShopShutter().Make(this, {Paint({.27f, .28f, .28f}, .5f), Paint({.10f, .10f, .11f}, .5f)});
     else if (Kind == Blade)
@@ -430,15 +470,32 @@ void UPalmWestEnd::Place()
         {
             // From the road the ledge it stands on hides its foot: a little higher.
             const double Lift = bDetail ? 16. : 0.;
-            Put(Board, FVector(Shop.Over + 6., 0., 445. + Lift));
-            if (!bShut) for (const double Y : {301., 100., -101.}) Put(EKind(StripA + Row * 2 % 3), FVector(Shop.Over, Y, 499. + Lift));
-            SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(FVector(Shop.Over + 12.6, 0., 445. + Lift))), Shop.Trade});
+            FVector Middle(Shop.Over + 6., 0., 445. + Lift);
+            bool bStands = false;
+            if (bClear)
+            {
+                // From the pavement it hides it altogether. So it goes on the edge of the ledge, or on the front of the balcony.
+                FShopLedge Least = LedgeOver(*GetWorld(), Shop.At, 0.);
+                for (const double Y : {-300., 300.}) if (const FShopLedge End = LedgeOver(*GetWorld(), Shop.At, Y); End.Out < Least.Out - 3. || FMath::Abs(End.Foot - Least.Foot) > 3.) Least.Out = 0.;
+                if (Least.Out > 0.)
+                {
+                    bStands = Least.Head - Least.Foot < 60.;
+                    Middle = bStands ? FVector(Least.Out - 14., 0., Least.Foot + 53.) : FVector(Least.Out + 6.5, 0., (Least.Foot + Least.Head) * .5);
+                    ++Ledges;
+                }
+            }
+            Put(Board, Middle);
+            if (!bShut) for (const double Y : {301., 100., -101.}) Put(EKind(StripA + Row * 2 % 3), Middle + FVector(-6., Y, 54.));
+            SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(Middle + FVector(6.6, 0., 0.))), Shop.Trade, false, bStands ? 1.f : 0.f});
             if (bVaried && (Lot == 2 || Lot == 5 || Lot == 6))
             {
                 // Higher up the ledge of the house runs through it and cuts its first letters off.
-                const FVector Side(Shop.Over, Row % 2 ? 352. : -352., bFronts ? 368. : 530.);
+                FVector Side(Shop.Over, Row % 2 ? 352. : -352., bFronts ? 368. : 530.);
+                float Back = 0.f;
+                if (bClear && bFronts)
+                    if (const FShopLedge Is = LedgeOver(*GetWorld(), Shop.At, Side.Y); Is.Out > 0.) { Back = Is.Out - 16. - Shop.Over; Side.X = Is.Out - 16.; }
                 Put(Blade, Side);
-                SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(Side)), SignsAt.Last().Words, true});
+                SignsAt.Add({FTransform(Turn, Wall + Turn.RotateVector(Side)), SignsAt.Last().Words, true, Back});
             }
         }
         ++Shops;
@@ -447,6 +504,14 @@ void UPalmWestEnd::Place()
     Spots.Empty();
     Next = 0;
     Stage = EStage::Paints;
+}
+
+// The houses get their bodies from UPalmHouses, in the same frame at the earliest. Without them nobody can say where their ledges are. It is not waited for long.
+bool UPalmWestEnd::HasBodies()
+{
+    if (!bClear || Next < Spots.Num() || SitesAt.Num() == 0 || ++Waited > 12) return true;
+    FHitResult Hit;
+    return AskAtShop(*GetWorld(), SitesAt[0].At, FVector(330., 0., 250.), FVector(-60., 0., 250.), Hit);
 }
 
 void UPalmWestEnd::Survey()
@@ -608,7 +673,7 @@ bool UPalmWestEnd::Signs()
         UTexture2D* const Picture = Paper.Finish();
         UMaterialInterface* const Skin = FPalmPaper::Skin(this, Picture, 3.f);
         Kept.Add(Picture);
-        if (Skin) SkinAt = Kept.Add(Skin);
+        if (Skin) { SkinAt = Kept.Add(Skin); Kept.Add(PalmTinyPaint(this, FLinearColor(.035f, .034f, .036f), .5f)); }         // and the iron that holds them
         else bLetters = false;
         return true;
     }
@@ -618,12 +683,28 @@ bool UPalmWestEnd::Signs()
     FPalmTiny Shape;
     FVector Middle = FVector::ZeroVector;
     int32 Many = 0;
+    bool bIron = false;
     for (const FSign& Sign : SignsAt) if (Cell(Sign.At.GetLocation()) == C) { Middle += Sign.At.GetLocation(); ++Many; }
     if (Many == 0) return true;
     Middle /= Many;
     for (const FSign& Sign : SignsAt)
     {
         if (Cell(Sign.At.GetLocation()) != C) continue;
+        const auto Bar = [&](const FVector& From, const FVector& To, double Half)
+        {
+            const FVector A = Sign.At.TransformPosition(From) - Middle, B = Sign.At.TransformPosition(To) - Middle, Along = (B - A).GetSafeNormal();
+            const FVector Side = FVector::CrossProduct(Along, FMath::Abs(Along.Z) > .95 ? FVector::XAxisVector : FVector::UpVector).GetSafeNormal() * Half, Up = FVector::CrossProduct(Side, Along).GetSafeNormal() * Half;
+            const FVector Ring[4] = {Side + Up, Side - Up, -Side - Up, Up - Side};
+            for (int32 K = 0; K < 4; ++K) Shape.Quad(A + Ring[K], B + Ring[K], B + Ring[(K + 1) & 3], A + Ring[(K + 1) & 3], 1);
+            bIron = true;
+        };
+        // On a ledge the board stands on feet and leans on struts; the tall sign hangs on two arms from the wall behind the ledge and on a stay from above.
+        if (Sign.Back > 0.f && !Sign.bBlade) for (const double Y : {-296., -99., 99., 296.}) { Bar(FVector(-13., Y, 30.), FVector(-64., Y, -52.), 1.7); Bar(FVector(-14., Y, 38.), FVector(-14., Y, -53.), 2.2); }
+        if (Sign.Back > 0.f && Sign.bBlade)
+        {
+            for (const double Z : {60., 270.}) Bar(FVector(-Sign.Back, 0., Z), FVector(BladeIn + 2., 0., Z), 3.4);
+            for (const double Y : {-70., 70.}) Bar(FVector(-Sign.Back, Y, 338.), FVector(BladeOut - 26., 0., BladeTop - 4.), .9);
+        }
         if (Sign.bBlade)
         {
             // The words run down the tall sign, and are read from both ends of the street.
@@ -644,7 +725,8 @@ bool UPalmWestEnd::Signs()
         for (int32 T = Shape.Tris.Num() - 2; T < Shape.Tris.Num(); ++T)
             for (FVector2f& Uv : Shape.Tris[T].Uv) Uv.Y = (Uv.Y + Sign.Words) / float(UE_ARRAY_COUNT(Names));
     }
-    UStaticMesh* const Mesh = Shape.Make(this, {Skin});
+    UMaterialInterface* const Skins[2] = {Skin, Cast<UMaterialInterface>(Kept[SkinAt + 1])};
+    UStaticMesh* const Mesh = Shape.Make(this, MakeArrayView(Skins, bIron ? 2 : 1));
     if (!Mesh) return true;
     Kept.Add(Mesh);
     UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
@@ -853,6 +935,7 @@ bool UPalmWestEnd::Raise()
         bVaried = CVarWestEndShops.GetValueOnGameThread() != 0;
         bDetail = CVarWestDetail.GetValueOnGameThread() != 0;
         bLong = CVarWestFar.GetValueOnGameThread() != 0;
+        bClear = CVarWestSigns.GetValueOnGameThread() != 0;
         UPalmShopFronts* const Fronts = GetWorld()->GetSubsystem<UPalmShopFronts>();
         bFronts = Fronts && Fronts->IsWanted();
         Plan();
@@ -878,7 +961,7 @@ bool UPalmWestEnd::Raise()
         if (Load()) Stage = EStage::Places;
         break;
     case EStage::Places:
-        if (!Black.bGround) return true;
+        if (!Black.bGround || !HasBodies()) return true;
         Place();
         break;
     case EStage::Paints:
@@ -908,7 +991,7 @@ void UPalmWestEnd::Tick(float DeltaSeconds)
     {
         if (Black.bNow || World->IsPaused()) return;
         UPalmShopFronts* const Fronts = World->GetSubsystem<UPalmShopFronts>();
-        if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0) || bDetail != (CVarWestDetail.GetValueOnGameThread() != 0) || bLong != (CVarWestFar.GetValueOnGameThread() != 0) || bFronts != (Fronts && Fronts->IsWanted())) { Clear(); return; }
+        if (bVaried != (CVarWestEndShops.GetValueOnGameThread() != 0) || bDetail != (CVarWestDetail.GetValueOnGameThread() != 0) || bLong != (CVarWestFar.GetValueOnGameThread() != 0) || bClear != (CVarWestSigns.GetValueOnGameThread() != 0) || bFronts != (Fronts && Fronts->IsWanted())) { Clear(); return; }
         Lights(DeltaSeconds);
         if (const double Clock = World->GetTimeSeconds(); Clock >= ShineAt) { ShineAt = Clock + .1; Shine(); }
         if (bVaried) Tubes(World->GetTimeSeconds());
@@ -926,7 +1009,7 @@ void UPalmWestEnd::Tick(float DeltaSeconds)
     Coming.Reset();         // what stands holds its mesh itself
     FString Missing;
     for (int32 K = 0; K < Shapes.Num(); ++K) if (!Shapes[K]) Missing += FString::Printf(TEXT(" %d"), K);
-    UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND done lamps=%d palms=%d bits=%d shops=%d signs=%d refused=%d missing=%s ms=%.0f shut=%d blades=%d pits=%d far=%d"),
+    UE_LOG(LogTemp, Display, TEXT("PALM_WESTEND done lamps=%d palms=%d bits=%d shops=%d signs=%d refused=%d missing=%s ms=%.0f shut=%d blades=%d pits=%d far=%d ledges=%d"),
         Placed[Lamp], Placed[PalmA] + Placed[PalmB], Placed[Bin] + Placed[Bench] + Placed[Plug] + Placed[BoxA] + Placed[BoxB] + Placed[BoxC], Shops, SignsAt.Num(), Refused,
-        Missing.IsEmpty() ? TEXT("none") : *Missing, Seconds * 1000., Placed[Shutter], Placed[Blade], Placed[Pit], bLong ? 1 : 0);
+        Missing.IsEmpty() ? TEXT("none") : *Missing, Seconds * 1000., Placed[Shutter], Placed[Blade], Placed[Pit], bLong ? 1 : 0, Ledges);
 }

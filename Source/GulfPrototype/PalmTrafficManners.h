@@ -77,14 +77,15 @@ struct FPass
     bool bOut = false;          // on his way back: there is no room yet, he stays out
 };
 
-// Drives past Slow on the left at Side with Fast: how long that takes until he can pull in before it, and how much road.
+// Drives past Slow on the left, picks up from Speed to Fast on the way: how long that takes until he can pull in before it, and how much road.
 struct FTakes { double Seconds = 0., Road = 0.; };
-inline FTakes Takes(const FSpan& Slow, double Goes, double OwnHalf, double Fast)
+inline FTakes Takes(const FSpan& Slow, double Goes, double OwnHalf, double Fast, double Speed = 0.)
 {
-    const double Gains = FMath::Max(120., Fast - Goes), Has = FMath::Max(0., Slow.To + OwnHalf + 420.);
+    const double Gains = FMath::Max(120., Fast - Goes), Has = FMath::Max(0., Slow.To + OwnHalf + 420.), Picks = 230.;
+    const double Now = FMath::Clamp(Speed - Goes, 0., Gains), Up = (Gains - Now) / Picks, On = Now * Up + .5 * Picks * Up * Up;
     FTakes Out;
-    Out.Seconds = Has / Gains + .8;
-    Out.Road = Out.Seconds * Fast;
+    Out.Seconds = .4 + (On > Has ? (FMath::Sqrt(Now * Now + 2. * Picks * Has) - Now) / Picks : Up + (Has - On) / Gains);
+    Out.Road = Goes * Out.Seconds + Has;
     return Out;
 }
 
@@ -92,7 +93,7 @@ inline FTakes Takes(const FSpan& Slow, double Goes, double OwnHalf, double Fast)
 // More is the road he wants to have over: before he pulls out he asks for more than when he is out there, so he seldom has to think better of it.
 inline bool MayPass(const TArray<FOther, TInlineAllocator<32>>& Others, const FOther& Slow, double Side, const FVector2D& Own, double Speed, double Fast, double More)
 {
-    FTakes T = Takes(Slow.Span, Slow.Goes, Own.X, Fast);
+    FTakes T = Takes(Slow.Span, Slow.Goes, Own.X, Fast, Speed);
     T.Road += More;
     for (const FOther& O : Others)
     {

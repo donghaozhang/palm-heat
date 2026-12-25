@@ -35,8 +35,8 @@ NB_PEL(1.86f, -24.5f, -82.f, 58.f, 15.f);
 NB_PEL(1.98f, -19.5f, -70.f, 51.f, 9.f);
 NB_PEL(2.06f, -16.f, -58.f, 48.8f, 5.f);
 NB_PEL(2.12f, -15.2f, -54.5f, 48.3f, 3.f);
-NB_PEL(2.40f, SeatPelvis.X, SeatPelvis.Y, SeatPelvis.Z, 0.f);
-NB_PEL(NbEnd2, SeatPelvis.X, SeatPelvis.Y, SeatPelvis.Z, 0.f);
+NB_SEAT(2.40f);
+NB_SEAT(NbEnd2);
 
 NB_DOOR(NbDoorStart2, 0.f); NB_DOOR(0.53f, 5.5f); NB_DOOR(0.72f, 24.f); NB_DOOR(0.84f, 30.f); NB_DOOR(1.00f, 39.5f); NB_DOOR(1.14f, 45.f);
 
@@ -44,30 +44,30 @@ NB_DOOR(2.06f, 45.f); NB_DOOR(2.17f, 38.5f); NB_DOOR(2.28f, 24.5f); NB_DOOR(2.36
 
 if (!bApproach)
 {
-    NB_STEP(0, 0.02f, 0.22f, FVector(NbStanceLeft.X, NbStanceLeft.Y, Rest), 6.f);
+    NB_STEP(0, 0.02f, 0.22f, Street(NbStanceLeft.X, NbStanceLeft.Y), 6.f);
     NB_TOE(0, 0.02f, Yaw0[0]); NB_TOE(0, 0.22f, NbStanceToeLeft);
 }
-NB_STEP(0, 1.02f, 1.28f, FVector(-42.f, -114.f, Rest), 7.f);
-NB_PATH3(0, 1.88f, 2.16f, FVector(-20.f, -100.f, 50.f), FVector(12.f, -78.f, 50.f), FVector(34.f, -60.f, 42.f), SeatAnkle[0]);
+NB_STEP(0, 1.02f, 1.28f, Street(-42., -114.), 7.f);
+NB_PATH3(0, 1.88f, 2.16f, Way(-20. + Wide, -100., OverSill, 0.), Way(12. + Wide, -78., OverSill, 0.), Way(34., -60., OnFloor, 0.), SeatAnkle[0]);
 NB_TOE(0, 1.02f, NbStanceToeLeft); NB_TOE(0, 1.28f, 35.f);
 S.Foot[0].In0 = Shift + NbW(1.88f); S.Foot[0].In1 = Shift + NbW(2.12f);
 
 if (!bApproach)
 {
-    NB_STEP(1, 0.22f, 0.50f, FVector(NbStanceRight.X, NbStanceRight.Y, Rest), 6.f);
+    NB_STEP(1, 0.22f, 0.50f, Street(NbStanceRight.X, NbStanceRight.Y), 6.f);
     NB_TOE(1, 0.22f, Yaw0[1]); NB_TOE(1, 0.50f, NbStanceToeRight);
 }
-NB_STEP(1, 0.74f, 1.00f, FVector(-72.f, -114.f, Rest), 7.f);
-NB_PATH3(1, 1.28f, 1.86f, FVector(-38.f, -99.f, 50.f), FVector(0.f, -74.f, 50.f), FVector(24.f, -52.f, 42.f), FVector(36.f, -42.f, SeatAnkle[1].Z));
+NB_STEP(1, 0.74f, 1.00f, Street(-72., -114.), 7.f);
+NB_PATH3(1, 1.28f, 1.86f, Way(-38., -99., OverSill, 1.), Way(0., -74., OverSill, .6), Way(24., -52., OnFloor, .3), Way(36., -42., SeatAnkle[1].Z, 0.));
 NB_STEP(1, 2.10f, 2.36f, SeatAnkle[1], 2.5f);
 NB_TOE(1, 0.74f, NbStanceToeRight); NB_TOE(1, 1.00f, 45.f);
 S.Foot[1].In0 = Shift + NbW(1.28f); S.Foot[1].In1 = Shift + NbW(1.80f);
 
 S.ReachFrom = FMath::Max(.02f, Shift - 0.08f);
-NB_HOLD(0.30f, 0.72f, NbGripHandle, FVector(-.5f, -1.f, -.18f));
-NB_HOLD(0.84f, 0.86f, NbGripCorner, FVector(-.3f, -1.f, -.5f));
-NB_HOLD(1.04f, 1.74f, NbGripFrame, FVector(-.35f, -.8f, -.7f));
-NB_HOLD(2.04f, NbEnd2, NbGripPull, FVector(-.3f, -.6f, -1.f));
+NB_HOLD(0.30f, 0.72f, Body->Handle, FVector(-.5f, -1.f, -.18f));
+NB_HOLD(0.84f, 0.86f, Body->Corner, FVector(-.3f, -1.f, -.5f));
+NB_HOLD(1.04f, 1.74f, Body->Frame, FVector(-.35f, -.8f, -.7f));
+NB_HOLD(2.04f, NbEnd2, Body->Pull, FVector(-.3f, -.6f, -1.f));
 
 S.WheelFrom = Shift + NbW(1.30f);
 S.WheelTo = Shift + NbW(1.94f);
@@ -79,9 +79,10 @@ NB_KEY(S.GripLean, 1.62f, .6f); NB_KEY(S.GripLean, 1.76f, 0.f); NB_KEY(S.GripLea
 NB_KEY(S.Twist, 0.02f, 0.f); NB_KEY(S.Twist, 0.30f, 22.f); NB_KEY(S.Twist, 0.72f, 14.f); NB_KEY(S.Twist, 0.98f, 2.f);
 NB_KEY(S.Twist, 1.24f, -10.f); NB_KEY(S.Twist, 1.58f, -16.f); NB_KEY(S.Twist, 1.96f, -10.f); NB_KEY(S.Twist, 2.24f, 0.f);
 
-NB_KEY(S.TiltY, NbDoorStart2, 0.f); NB_KEY(S.TiltY, 0.68f, -5.f); NB_KEY(S.TiltY, 0.96f, 0.f);
-NB_KEY(S.TiltY, 1.24f, 0.f); NB_KEY(S.TiltY, 1.48f, -12.f); NB_KEY(S.TiltY, 1.73f, -26.f); NB_KEY(S.TiltY, 1.91f, -34.f); NB_KEY(S.TiltY, 2.00f, -33.f); NB_KEY(S.TiltY, 2.06f, -30.f); NB_KEY(S.TiltY, 2.24f, -18.f); NB_KEY(S.TiltY, 2.40f, 0.f);
+NB_DUCK(NbDoorStart2, 0.f); NB_DUCK(0.68f, -5.f); NB_DUCK(0.96f, 0.f);
+NB_DUCK(1.24f, 0.f); NB_DUCK(1.48f, -12.f); NB_DUCK(1.73f, -26.f); NB_DUCK(1.91f, -34.f); NB_DUCK(2.00f, -33.f); NB_DUCK(2.06f, -30.f); NB_DUCK(2.24f, -18.f); NB_DUCK(2.40f, 0.f);
 NB_KEY(S.TiltX, 1.24f, 0.f); NB_KEY(S.TiltX, 1.48f, 8.f); NB_KEY(S.TiltX, 1.76f, 0.f);
+if (Body->Fore > 0.f) { NB_KEY(S.TiltX, 1.94f, Body->Fore); NB_KEY(S.TiltX, 2.26f, Body->Fore); NB_KEY(S.TiltX, 2.41f, 0.f); }
 
 NB_KEY(S.WTrunk, 1.24f, 0.f); NB_KEY(S.WTrunk, 1.84f, 1.f);
 NB_KEY(S.WArmL, 2.18f, 0.f); NB_KEY(S.WArmL, 2.40f, 1.f);
@@ -89,7 +90,8 @@ NB_KEY(S.WArmR, 1.84f, 0.f); NB_KEY(S.WArmR, 2.24f, 1.f);
 NB_KEY(S.IkArmR, 1.12f, 0.f); NB_KEY(S.IkArmR, 1.46f, 1.f); NB_KEY(S.IkArmR, NbEnd2 - 0.24f, 1.f); NB_KEY(S.IkArmR, NbEnd2 - 0.02f, 0.f);
 
 NB_KEY(S.Nod, 0.00f, 0.f); NB_KEY(S.Nod, 0.26f, 26.f); NB_KEY(S.Nod, 0.70f, 20.f); NB_KEY(S.Nod, 1.00f, 8.f);
-NB_KEY(S.Nod, 1.24f, 14.f); NB_KEY(S.Nod, 1.54f, 24.f); NB_KEY(S.Nod, 1.91f, 34.f); NB_KEY(S.Nod, 2.08f, 26.f); NB_KEY(S.Nod, 2.20f, 12.f); NB_KEY(S.Nod, 2.38f, 0.f);
+NB_KEY(S.Nod, 1.24f, 14.f); NB_KEY(S.Nod, 1.54f, 24.f); NB_KEY(S.Nod, 1.91f, 34.f); NB_KEY(S.Nod, 2.08f, 26.f); if (Body->Fore > 0.f) { NB_KEY(S.Nod, 2.20f, 54.f); NB_KEY(S.Nod, 2.32f, 54.f); } else NB_KEY(S.Nod, 2.20f, 12.f);
+NB_KEY(S.Nod, 2.38f, 0.f);
 
 NB_KEY(S.CurlL, 0.14f, 0.f); NB_KEY(S.CurlL, 0.30f, 1.f); NB_KEY(S.CurlL, 1.74f, 1.f); NB_KEY(S.CurlL, 1.87f, .35f); NB_KEY(S.CurlL, 1.97f, .5f); NB_KEY(S.CurlL, 2.04f, 1.f); NB_KEY(S.CurlL, 2.26f, 1.f); NB_KEY(S.CurlL, 2.40f, .3f);
 NB_KEY(S.CurlR, 1.74f, 0.f); NB_KEY(S.CurlR, 1.94f, .6f); NB_KEY(S.CurlR, 2.08f, .6f); NB_KEY(S.CurlR, 2.30f, 0.f);

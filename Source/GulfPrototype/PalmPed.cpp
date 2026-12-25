@@ -5,6 +5,7 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmAction.h"
 #include "GulfCharacter.h"
 #include "PalmFear.h"
+#include "PalmGaze.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMelee.h"
 #include "PalmPoliceDoor.h"
@@ -140,7 +141,7 @@ bool APalmPed::Scream(float Delay)
     FTimerHandle Later;
     GetWorldTimerManager().SetTimer(Later,FTimerDelegate::CreateWeakLambda(this,[this]
     {
-        if (IsAvailable()) PalmAction::Sound(this,Index<40?TEXT("ped_scream_m"):TEXT("ped_scream_f"),.32f);
+        if (IsAvailable()) { PalmAction::Sound(this,Index<40?TEXT("ped_scream_m"):TEXT("ped_scream_f"),.32f); UPalmGaze::Say(this,1.2f); }
     }),Delay,false);
     return true;
 }

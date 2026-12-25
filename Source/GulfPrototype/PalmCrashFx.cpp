@@ -246,11 +246,11 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
     }
     // The pieces of a bumper are big enough to be missed a shadow.
     if (Pools[Plastic].Part.IsValid()) Pools[Plastic].Part->SetCastShadow(true);
-    for (const bool bHot : { true, false })
+    for (TWeakObjectPtr<UInstancedStaticMeshComponent>* const Each : { &Hot, &Cool, &Dying })
     {
         UMaterialInstanceDynamic* Skin = UMaterialInstanceDynamic::Create(Glow, this);
         Kept.Add(Skin);
-        (bHot ? Hot : Cool) = Cards(Cube, Skin, SparkRoom);
+        *Each = Cards(Cube, Skin, SparkRoom);
     }
     auto* Light = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
     Holder->AddInstanceComponent(Light);
@@ -933,8 +933,9 @@ void UPalmCrashFx::MoveChips(float Dt)
 
 void UPalmCrashFx::MoveSparks(float Dt)
 {
-    UInstancedStaticMeshComponent *HotPart = Hot.Get(), *CoolPart = Cool.Get();
-    if (!HotPart || !CoolPart || (Fires.Num() == 0 && HotShown + CoolShown == 0)) return;
+    UInstancedStaticMeshComponent *HotPart = Hot.Get(), *CoolPart = Cool.Get(), *DyingPart = Dying.Get();
+    if (!HotPart || !CoolPart || !DyingPart || (Fires.Num() == 0 && HotShown + CoolShown + DyingShown == 0)) return;
+    const bool bAirs = UPalmDents::In(this) != nullptr;
     if (Fires.Num())
     {
         // The city by the beach is lit in small numbers, the other maps as bright as the world is.
@@ -945,19 +946,21 @@ void UPalmCrashFx::MoveSparks(float Dt)
             GlowOf = Glow;
             if (auto* Skin = Cast<UMaterialInstanceDynamic>(HotPart->GetMaterial(0))) Skin->SetVectorParameterValue(TEXT("Glow"), FLinearColor(64.f, 34.f, 11.f) * Glow);
             if (auto* Skin = Cast<UMaterialInstanceDynamic>(CoolPart->GetMaterial(0))) Skin->SetVectorParameterValue(TEXT("Glow"), FLinearColor(24.f, 7.2f, 1.1f) * Glow);
+            if (auto* Skin = Cast<UMaterialInstanceDynamic>(DyingPart->GetMaterial(0))) Skin->SetVectorParameterValue(TEXT("Glow"), FLinearColor(2.6f, .42f, .05f) * Glow);
         }
     }
     const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
     const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
     const double Pixel = 2. * FMath::Tan(FMath::DegreesToRadians(.5 * (Cam ? Cam->GetFOVAngle() : 80.))) / 1920.;
-    TArray<FTransform> Shows[2];
+    TArray<FTransform> Shows[3];
     for (int32 I = Fires.Num() - 1; I >= 0; --I)
     {
         FSpark& S = Fires[I];
         S.Life -= Dt;
         if (S.Life <= 0.f) { Fires.RemoveAtSwap(I, EAllowShrinking::No); continue; }
         S.V.Z -= 980. * Dt;
-        S.V *= double(FMath::Exp(-.9f * Dt));
+        // So small a thing is soon stopped by the air. One that flew on for metres, as bright as at first, came close to a film camera, and out of its focus it was a glowing block as big as a hand.
+        S.V *= double(FMath::Exp((bAirs && S.Wide <= 1.f ? -2.6f : -.9f) * Dt));
         S.X += S.V * Dt;
         if (S.X.Z < S.Floor + .4 && S.V.Z < 0.)
         {
@@ -969,13 +972,13 @@ void UPalmCrashFx::MoveSparks(float Dt)
         // The path of a thirtieth of a second. The game is drawn at about half of the width of the screen, and what is thinner than one of those dots comes out as a dotted line.
         const double Away = FVector::Dist(S.X, Eye), Long = FMath::Clamp(S.V.Size() * .034, 2., 34. * S.Wide);
         const double Thin = FMath::Max(.35, Away * Pixel * 1.9) * S.Wide * (.55 + .45 * FMath::Min(1.f, S.Life * 4.f));
-        TArray<FTransform>& Show = Shows[S.Life > .5f * S.Full ? 0 : 1];
+        TArray<FTransform>& Show = Shows[S.Life > .5f * S.Full ? 0 : bAirs && S.Life < .24f * S.Full ? 2 : 1];          // white, orange, a dull red, gone
         if (Show.Num() < SparkRoom) Show.Emplace(S.V.IsNearlyZero() ? FQuat::Identity : S.V.ToOrientationQuat(), S.X, FVector(Long, Thin, Thin) / 100.);
     }
-    for (int32 K = 0; K < 2; ++K)
+    for (int32 K = 0; K < 3; ++K)
     {
-        UInstancedStaticMeshComponent* Part = K == 0 ? HotPart : CoolPart;
-        int32& Shown = K == 0 ? HotShown : CoolShown;
+        UInstancedStaticMeshComponent* Part = K == 0 ? HotPart : K == 1 ? CoolPart : DyingPart;
+        int32& Shown = K == 0 ? HotShown : K == 1 ? CoolShown : DyingShown;
         TArray<FTransform>& Show = Shows[K];
         const int32 Live = Show.Num(), Touched = FMath::Max(Live, Shown);
         if (Touched == 0) continue;

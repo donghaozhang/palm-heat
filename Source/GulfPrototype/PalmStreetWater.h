@@ -72,7 +72,8 @@ private:
     float Tone = 1.f;               // how bright the ground is under the water; 1: dark grey
     bool bOn = false, bMissing = false, bFull = false;
 
-    struct FFaint { TWeakObjectPtr<UMaterialInstanceDynamic> Look; float Painted = 0.f, Shown = 0.f; };
-    TArray<FFaint> Faints;          // those of the map's puddles that were painted fainter than the look has them; only while they are
+    struct FFaint { TWeakObjectPtr<UMaterialInstanceDynamic> Look; float Painted = 0.f, Shown = 0.f; bool bPool = false; };
+    TArray<FFaint> Faints;          // the map's puddles and how strong they are on a dry day: most as they were painted, the real pools less; only while they are
     float Damp = 0.f, Parched = 0.f, ParchShown = 0.f, Brim = 1.f, NextParch = 0.f;
+    bool bPoolsShown = true;
 };

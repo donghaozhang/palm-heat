@@ -19,8 +19,8 @@ struct FPalmPaper
     UTexture2D* Finish();
     /** Words alone, white on black and one below the other, for whoever paints with them: how white each point is. The graphics card is waited for, once. */
     static bool Letters(UWorld& World, TConstArrayView<const TCHAR*> Words, FIntPoint LineSize, TArray<uint8>& Out);
-    /** A picture and its smaller copies as a texture. Keep it in a UPROPERTY. */
-    static UTexture2D* Texture(FIntPoint Size, TConstArrayView<TArray<FColor>> Mips);
+    /** A picture and its smaller copies as a texture. Keep it in a UPROPERTY. Slanting: it is looked at along rather than straight, as what lies on the ground is, and stays sharp then. */
+    static UTexture2D* Texture(FIntPoint Size, TConstArrayView<TArray<FColor>> Mips, bool bSlanting = false);
     /** It shines by itself, so many times as bright as the colours are. Not for many of a shape at once: the material does not take that. */
     static UMaterialInstanceDynamic* Skin(UObject* Outer, UTexture2D* Picture, float Glow);
 

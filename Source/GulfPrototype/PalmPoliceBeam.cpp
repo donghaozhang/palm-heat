@@ -20,11 +20,13 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarPoliceBeam(TEXT("palm.Police.Beam"), 1, TEXT("0: police cars have no searchlight (as before). 1: in the dark they look for him with one, two cars at the most"));
 TAutoConsoleVariable<float> CVarPoliceBeamGlow(TEXT("palm.Police.Beam.Glow"), 1.f, TEXT("Times how bright the searchlights of the police cars are"));
+TAutoConsoleVariable<float> CVarPoliceBeamMost(TEXT("palm.Police.Beam.Most"), 12.f, TEXT("So many lux at the most the searchlights and the torches of the police put on one place together. 0: each as if it were the only one (as before)"));
 TAutoConsoleVariable<float> CVarPoliceBeamAir(TEXT("palm.Police.Beam.Air"), 1.f, TEXT("0: the light of a police car or helicopter shows only where it falls. 1: one sees it in the air, too; and times how bright it is there"));
 
 constexpr int32 MostBeams = 2;
 constexpr double BeamSeen = 9000., BeamThrows = 3200., BeamOnHim = 4500.;       // from so far off one sees them; so far it shines; from so far off they keep it on him
 constexpr double BeamLux = 9., BeamLeast = 60., BeamMost = 2700.;               // so bright on whatever it falls on, if that is not too near or too far for it
+constexpr float BeamInner = 3.5f, BeamOuter = 10.f;
 constexpr double BeamTurns = 75.;                                               // degrees a second, by hand
 
 // A hundred long and a hundred wide at its end. The picture on it goes half as far as it could: there is light in it to the end, and it ends on whatever it falls on.
@@ -101,8 +103,8 @@ bool BeamPrepare(UWorld& World)
         Light->SetUseInverseSquaredFalloff(true);
         Light->SetIntensity(0.f);
         Light->SetLightColor(FLinearColor(.9f, .95f, 1.f));
-        Light->SetInnerConeAngle(3.5f);
-        Light->SetOuterConeAngle(10.f);
+        Light->SetInnerConeAngle(BeamInner);
+        Light->SetOuterConeAngle(BeamOuter);
         Light->SetAttenuationRadius(float(BeamThrows));
         Light->SetCastShadows(false);
         Light->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
@@ -178,6 +180,47 @@ bool BeamWants(const APalmVehicle& Car, const FBeamLamp& L, const FPalmBelief& B
     Way = FRotator(-1.5 + 2.2 * FMath::Sin(S * .63 + 1.), Yaw, 0.).Vector();
     return true;
 }
+}
+
+float FPalmPoliceGlare::Share(const void* Lamp, const FVector& From, const FVector& Way, const FVector& Ends, double Candelas, double Reach, double InnerDegrees, double OuterDegrees, float Least)
+{
+    struct FLit { const void* Of = nullptr; uint64 Frame = 0; FVector From = FVector::ZeroVector, Way = FVector::ZeroVector; double Candelas = 0., Reach = 1., Inner = 1., Outer = 0.; };
+    static FLit Lamps[8];
+    const auto IsLit = [](const FLit& L) { return L.Of && L.Frame <= GFrameCounter && L.Frame + 1 >= GFrameCounter; };
+    FLit* Mine = nullptr;
+    for (FLit& Each : Lamps) if (Each.Of == Lamp) Mine = &Each;
+    for (FLit& Each : Lamps) if (!Mine && !IsLit(Each)) Mine = &Each;
+    if (!Mine) return 1.f;
+    const auto Falls = [](double Candela, double Off, double Reaches) { return Candela / FMath::Square(Off * .01) * FMath::Square(1. - FMath::Pow(FMath::Min(Off / Reaches, 1.), 4.)); };
+    double Lux = 0.;
+    int32 Many = 1;
+    for (const FLit& Each : Lamps)
+    {
+        if (&Each == Mine || !IsLit(Each)) continue;
+        ++Many;
+        const FVector To = Ends - Each.From;
+        const double Off = FMath::Max(To.Size(), 50.);
+        Lux += Falls(Each.Candelas, Off, Each.Reach) * FMath::Square(FMath::Clamp(((To | Each.Way) / Off - Each.Outer) / (Each.Inner - Each.Outer), 0., 1.));
+    }
+    Mine->Of = Lamp;
+    Mine->Frame = GFrameCounter;
+    Mine->From = From;
+    Mine->Way = Way;
+    Mine->Candelas = Candelas;
+    Mine->Reach = FMath::Max(Reach, 1.);
+    Mine->Inner = FMath::Cos(FMath::DegreesToRadians(InnerDegrees));
+    Mine->Outer = FMath::Cos(FMath::DegreesToRadians(OuterDegrees));
+    const double Most = CVarPoliceBeamMost.GetValueOnGameThread();
+    if (Most <= 0. || Lux <= 0.) return 1.f;
+    Lux += Falls(Candelas, FMath::Max(FVector::Dist(Ends, From), 50.), Mine->Reach);
+    const float Left = float(FMath::Clamp(Most / FMath::Max(Lux, .01), double(Least), 1.));
+    static uint64 SaidIn = 0;
+    if (Left < .85f && (GFrameCounter > SaidIn + 600 || GFrameCounter < SaidIn))
+    {
+        SaidIn = GFrameCounter;
+        UE_LOG(LogTemp, Display, TEXT("PALM_BEAM share=%.2f lux=%.1f lamps=%d"), Left, Lux, Many);
+    }
+    return Left;
 }
 
 void FPalmPoliceShaft::Make(AActor& Holder, float Near)
@@ -333,10 +376,11 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
         const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(L.Free / L.Reach, 1.), 4.));
         const double Falls = FMath::Min3(L.Free, L.Near, B.Lost() ? BeamThrows : FVector::Dist(At, B.At));
         const float Power = float(FMath::Clamp(BeamLux * FMath::Square(Falls * .01), BeamLeast, BeamMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.2));
-        L.Power = !L.bLooked ? Power : FMath::FInterpTo(L.Power, Power, Dt, 7.f);
-        L.bLooked = true;
         const double Off = FVector::Dist(Camera, At);
         const float On = L.Share * Gain * float(1. - FMath::SmoothStep(.85, 1.15, Off / BeamSeen));
+        const float Left = Power * FPalmPoliceGlare::Share(&L, At, L.Way, At + L.Way * Falls, Power * On, L.Reach, BeamInner, BeamOuter, .35f);
+        L.Power = !L.bLooked ? Left : FMath::FInterpTo(L.Power, Left, Dt, 7.f);
+        L.bLooked = true;
         Light->SetAttenuationRadius(float(L.Reach));
         Light->SetIntensity(L.Power * On);
         Light->SetWorldLocationAndRotation(At + L.Way * 8., L.Way.Rotation());

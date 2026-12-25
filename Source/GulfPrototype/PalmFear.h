@@ -37,6 +37,8 @@ public:
 
     /** How he carries himself just now, and how many times quicker than usual he comes to it. False: fear has nothing to say about it. */
     bool PoseOf(const APalmPed& Ped, bool bOnChair, EPalmPose& OutPose, float& OutRush) const;
+    /** So afraid that he lets fall what he holds. */
+    bool LetsGo(const APalmPed& Ped) const;
     /** He looks to the danger although he is afraid; bOutRuns: over his shoulder. */
     bool Looks(const APalmPed& Ped, bool& bOutRuns) const;
     void Report() const;
@@ -49,7 +51,7 @@ private:
         FVector From = FVector::ZeroVector;     // the danger
         FVector Goal = FVector::ZeroVector, Last = FVector::ZeroVector, Way = FVector::ZeroVector;       // Way: his way before he stopped to look
         double Since = 0., Until = 0.;          // of what he does
-        double Next = 0., Thinks = 0., Checks = 0., Aside = 0., Shows = 0., Glances = 0., LowUntil = 0., SwerveUntil = 0.;
+        double Next = 0., Thinks = 0., Checks = 0., Aside = 0., Shows = 0., Glances = 0., LowUntil = 0., SwerveUntil = 0., Feels = 0.;
         double Enough = 5000.;                  // so far from it he feels safe
         uint32 Dice = 0, Rolls = 0;
         float Nerve = .5f, Side = 0.f, Speed = 400.f, Loud = 1.f;

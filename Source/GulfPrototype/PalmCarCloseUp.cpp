@@ -468,7 +468,13 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
         const FPalmCarLook Look = UPalmCarSignals::LookOf(*V);
         if (!Look.Pieces[0]) continue;
         // One car at a time, and the two nearest at once where the picture is a new one anyway.
-        const uint8 Mine = Skins[int32(Each.Inside - Insides)] ? Wants : Wants & ~IsLamp;
+        uint8 Mine = Skins[int32(Each.Inside - Insides)] ? Wants : Wants & ~IsLamp;
+        // Only a few cars have a driver (PalmDrivers.cpp). Clear glass on one of the others would show an empty seat that drives: it stays dark until somebody sits there.
+        if (Look.bDriven && !Look.Rider && !Each.Rider.IsValid())
+        {
+            Mine &= ~IsPane;
+            if (FMath::Abs(Look.Speed) > 150.f) TakeOff(Each, IsPane);          // not while it stands: he may have got out before the camera
+        }
         if ((Each.Wears & Mine) != Mine && (Now >= WearAt || (bCut && I < 2)))
         {
             WearAt = Now + .08;

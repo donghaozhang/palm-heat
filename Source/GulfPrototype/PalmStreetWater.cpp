@@ -317,11 +317,14 @@ namespace
 TAutoConsoleVariable<int32> CVarStreetWater(TEXT("palm.Weather.StreetWater"), 1,
     TEXT("1 = in the rain the streets carry water of their own: a film, pools in the hollows and along the kerbs; they grow while it rains and dry from the wheel tracks on. On a dry day most of the map's own puddles are faint. 0 = as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarStreetWaterMuch(TEXT("palm.Weather.StreetWater.Much"), 1.f, TEXT("How much of it there is; 1 = as built, 0.6 = small pools, 1.5 = large ones."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarStreetWaterPools(TEXT("palm.Weather.StreetWater.Pools"), 1,
+    TEXT("1 = on a dry day the few real pools of the map shrink to damp patches, too. 0 = they stay full, as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarStreetWaterEvening(TEXT("palm.Weather.StreetWater.Evening"), .62f,
     TEXT("How far the map's own puddles have dried in the evening and the morning without rain, 0 to 1. Full, they mirror the bright sky in white clouds all over the road; 0 = full, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterDark(TEXT("palm.Weather.StreetWater.Dark"), 1,
     TEXT("1 = under the water the ground is as dark as wet asphalt, and what one sees there are the lights in it. 0 = twice as bright, as before: under a warm lamp it looked like dry earth."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
+constexpr float PoolDry = .2f;                  // the opacity of a pool that has dried to a patch; most of the map's patches are painted with .3
 const FLinearColor Stone(.85f, .92f, 1.f);      // on the picture's dark grey: wet stone, a little cold
 }
 
@@ -658,6 +661,8 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
 // the better for it, but at noon the streets shone as if a shower had just passed. So while the sun is high and the ground dry each is as strong as it was painted.
 // Under the bright sky of the evening and the morning they looked like white clouds on the road: there most of the way to that. At night, when they have lamps and
 // signs to mirror and no sky, they are full.
+// The ones painted as water stayed full. Each is fifteen metres wide, and in a shaded lane its ragged edge mirrored the sky of the morning in hard white crumbs, as if
+// somebody had spilt salt. At PoolDry the cover is about the same wherever there is any, so that the crumbs go and a damp patch is left.
 void UPalmStreetWater::Parch(UWorld& World, float DeltaTime)
 {
     const FPalmCityState& City = PalmCity::Now(&World);
@@ -673,17 +678,22 @@ void UPalmStreetWater::Parch(UWorld& World, float DeltaTime)
         NextParch = 5.f;
         TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> All;
         FPalmBeachLook::Puddles(&World, FVector::ZeroVector, 1.e7f, All);
+        TArray<FFaint> Real;
         for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Weak : All)
         {
             UMaterialInstanceDynamic* const Look = Weak.Get();
             float Painted = 1.f;
             if (!Look || !Look->Parent || !Look->Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Opacity"))), Painted)) continue;
-            if (const float Now = Look->K2_GetScalarParameterValue(TEXT("Opacity")); Painted < Now - .1f) Faints.Add({Look, Painted, Now});
+            const float Now = Look->K2_GetScalarParameterValue(TEXT("Opacity"));
+            if (Painted < Now - .1f) Faints.Add({Look, Painted, Now});
+            else Real.Add({Look, FMath::Min(PoolDry, Now), Now, true});
         }
+        const int32 Painted = Faints.Num();
+        Faints.Append(Real);            // last, for Fade asks the first one, and with the switch off a pool never changes
         if (Faints.Num() == 0) return;
         Brim = Faints[0].Shown;
         if (UPalmMapStage::Cover(&World) > 0.f) Parched = Goal;         // nobody has seen them full yet
-        UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER dry day: %d of %d puddles of the map are faint"), Faints.Num(), All.Num());
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER dry day: %d of %d puddles of the map are faint, pools=%d dry=%d"), Painted, All.Num(), Real.Num(), CVarStreetWaterPools.GetValueOnGameThread());
     }
     Parched = FMath::FInterpConstantTo(Parched, Goal, DeltaTime, .03f + .5f * FMath::Abs(Goal - Parched));
     Fade();
@@ -704,12 +714,14 @@ void UPalmStreetWater::Fade()
     UMaterialInstanceDynamic* const First = Faints[0].Look.Get();
     const float Now = First ? First->K2_GetScalarParameterValue(Opacity) : Faints[0].Shown;
     const bool bTold = Now != Faints[0].Shown;
+    const bool bPools = CVarStreetWaterPools.GetValueOnGameThread() != 0;
     if (bTold) Brim = Now;
-    if (!bTold && FMath::Abs(Parched - ParchShown) < .02f && (Parched > 0.f || ParchShown <= 0.f) && (Parched < 1.f || ParchShown >= 1.f)) return;
+    if (!bTold && bPools == bPoolsShown && FMath::Abs(Parched - ParchShown) < .02f && (Parched > 0.f || ParchShown <= 0.f) && (Parched < 1.f || ParchShown >= 1.f)) return;
     ParchShown = Parched;
+    bPoolsShown = bPools;
     for (FFaint& Each : Faints)
     {
-        Each.Shown = FMath::Lerp(Brim, Each.Painted, Parched);
+        Each.Shown = Each.bPool && !bPools ? Brim : FMath::Lerp(Brim, Each.Painted, Parched);
         if (UMaterialInstanceDynamic* const Look = Each.Look.Get()) Look->SetScalarParameterValue(Opacity, Each.Shown);
     }
     if (Parched <= 0.f) Faints.Reset();

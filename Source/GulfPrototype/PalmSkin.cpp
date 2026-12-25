@@ -78,14 +78,31 @@ UTexture* PalmPictureOf(const UMaterialInterface* From, const TCHAR* Name)
     return From->GetTextureParameterValue(FHashedMaterialParameterInfo(Name), Picture) ? Picture : nullptr;
 }
 
+// The paints of the skin by the number of their names. Folk: 0 the darkest, 1 with dark eyes as they have, 2 women, 3 the old; whoever is not here is of the rest, 4.
+// Arms: 1 his, 2 hers, a little lighter in their own pictures than the face.
+struct FPalmSkinName { uint32 Name; uint8 Folk, Arms; };
+const FPalmSkinName PalmSkinNames[] =
+{
+    { 0x3A55809Fu, 0, 1 }, { 0xEF28285Eu, 0, 0 }, { 0x3FD1AA3Au, 0, 0 }, { 0xAA56FE13u, 0, 2 }, { 0xEA41076Bu, 0, 2 }, { 0xFEC3E28Fu, 0, 0 },
+    { 0xDDE60E7Eu, 0, 0 }, { 0x95C8BA62u, 0, 1 }, { 0x228316B4u, 4, 1 }, { 0x332A8396u, 3, 1 }, { 0x0431D866u, 0, 0 }, { 0x92B23970u, 3, 0 },
+    { 0x90ADD67Au, 0, 0 }, { 0x92D81FF3u, 0, 0 }, { 0xD798588Bu, 1, 0 }, { 0x44CE978Bu, 1, 0 }, { 0xC410D00Fu, 3, 0 }, { 0x17798912u, 3, 0 },
+    { 0x46E8CA60u, 2, 2 }, { 0x42C53183u, 2, 2 }, { 0xDA9D4132u, 2, 0 }, { 0xA3A81DF4u, 2, 0 }, { 0x4AC67EE0u, 2, 0 }, { 0x7B697EA3u, 2, 0 },
+    { 0x00AE7F8Bu, 2, 0 }
+};
+FPalmSkinName PalmSkinNamed(const FString& Name)
+{
+    const uint32 Wanted = FCrc::StrCrc32(*Name);
+    for (const FPalmSkinName& Each : PalmSkinNames) if (Each.Name == Wanted) return Each;
+    return { Wanted, 4, 0 };
+}
+
 /** How much the pictures of the skin have to be raised. They show an average of a third of the light that such skin gives back in the world, and so every face was dark. */
 FLinearColor PalmSkinGain(const FString& Name)
 {
-    auto Has = [&Name](const TCHAR* Word) { return Name.Contains(Word, ESearchCase::IgnoreCase); };
-    FLinearColor Gain = Has(TEXT("Afro")) ? FLinearColor(1.55f, 1.70f, 1.85f) : Has(TEXT("Asian")) ? FLinearColor(1.70f, 1.93f, 2.02f) : Has(TEXT("Vivian")) ? FLinearColor(1.65f, 1.75f, 1.80f)
-        : Has(TEXT("old")) ? FLinearColor(1.88f, 2.18f, 2.25f) : FLinearColor(1.62f, 1.82f, 1.90f);
-    if (Has(TEXT("Arms"))) Gain *= Has(TEXT("Vivian")) ? FLinearColor(.88f, .82f, .80f) : FLinearColor(.90f, .87f, .83f);       // a little lighter in their own pictures than the face
-    return Gain;
+    static const FLinearColor Gains[] = { FLinearColor(1.55f, 1.70f, 1.85f), FLinearColor(1.70f, 1.93f, 2.02f), FLinearColor(1.65f, 1.75f, 1.80f), FLinearColor(1.88f, 2.18f, 2.25f), FLinearColor(1.62f, 1.82f, 1.90f) };
+    static const FLinearColor Arms[] = { FLinearColor(1.f, 1.f, 1.f), FLinearColor(.90f, .87f, .83f), FLinearColor(.88f, .82f, .80f) };
+    const FPalmSkinName Whose = PalmSkinNamed(Name);
+    return Gains[Whose.Folk] * Arms[Whose.Arms];
 }
 
 // The same face need not be the same person: pale, brown from the sun, reddish, olive.
@@ -101,7 +118,7 @@ const FPalmClothKind PalmClothKinds[] =
     { TEXT("snikers"), .92f, 1.10f, .45f, .55f, .74f },
     { TEXT("puff"), .66f, 1.25f, .50f, .40f, .84f },            // a smooth shell
     { TEXT("bomber"), .72f, 1.25f, .48f, .42f, .80f },
-    { TEXT("sport_pants"), .80f, 1.35f, .40f, .48f, .68f },
+    { TEXT("sport"), .80f, 1.35f, .40f, .48f, .68f },
     { TEXT("jeans"), 1.04f, 1.55f, .28f, .62f, .56f },
     { TEXT("cargo"), 1.04f, 1.45f, .28f, .62f, .58f },
     { TEXT("classic"), .96f, 1.45f, .34f, .56f, .60f },
@@ -287,7 +304,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             const FString Name = Is->GetName();
             if (!Name.Contains(TEXT("Basemesh"))) continue;
             static const int32 Light[] = { 1, 0, 4, 1, 2, 1, 3, 0, 4, 2 };
-            Eye = Name.Contains(TEXT("Afro")) || Name.Contains(TEXT("Asian")) ? int32(Who >> 4) & 1 : Light[(Who >> 4) % UE_ARRAY_COUNT(Light)];
+            Eye = PalmSkinNamed(Name).Folk < 2 ? int32(Who >> 4) & 1 : Light[(Who >> 4) % UE_ARRAY_COUNT(Light)];
             break;
         }
 

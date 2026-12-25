@@ -38,6 +38,7 @@ TAutoConsoleVariable<int32> CVarWalls(TEXT("palm.Walls"), 1, TEXT("1 = old bills
 TAutoConsoleVariable<int32> CVarWallsHow(TEXT("palm.Walls.How"), 1, TEXT("1 = they are laid on the wall and take its light and its rain. 0 = thin sheets before it, without the dirt. Read when they are put up."));
 TAutoConsoleVariable<float> CVarWallsMuch(TEXT("palm.Walls.Much"), 1.f, TEXT("How many bills and graffiti there are, times this, 0 to 2. Read when they are put up."));
 TAutoConsoleVariable<int32> CVarWallsCoat(TEXT("palm.Walls.Coat"), 1, TEXT("1 = a long garden wall is painted in pieces, each by another hand, peeling, with the blocks showing through; and walls are cracked. 0 = as the map has them. Read when they are put up."));
+TAutoConsoleVariable<int32> CVarWallsGround(TEXT("palm.Walls.Pavement"), 1, TEXT("1 = dust, weeds, dry leaves, stains and litter on the pavement along these walls. 0 = swept clean. Read when they are put up."));
 TAutoConsoleVariable<int32> CVarWallsKeep(TEXT("palm.Walls.Keep"), 1, TEXT("1 = the pictures are kept in Saved/PalmArt, and the next game reads them instead of painting. 0 = painted every time. Read at the start."));
 
 const TCHAR* const PaintPaths[] = {TEXT("/Game/PalmHeat/Ground/Materials/M_PG_DecalCNR.M_PG_DecalCNR"), TEXT("/Game/PalmHeat/World/Materials/M_Palm_Masked.M_Palm_Masked")};
@@ -150,7 +151,7 @@ constexpr int32 CopiesOf(int32 Long) { return Long > 1 ? 1 + CopiesOf(Long / 2) 
 bool IsVeil(const FPalmWallFace& F)
 {
     const FVector2f Mid = F.Uv[0] + F.Uv[1] + F.Uv[2], At(Mid.X * PalmWallArt::Side / 3.f, Mid.Y * PalmWallArt::Tall / 3.f);
-    for (const EPalmWall Kind : {EPalmWall::Drip, EPalmWall::Foot, EPalmWall::Bleach, EPalmWall::Grime, EPalmWall::Shade, EPalmWall::Coat, EPalmWall::Crack})
+    for (const EPalmWall Kind : {EPalmWall::Drip, EPalmWall::Foot, EPalmWall::Bleach, EPalmWall::Grime, EPalmWall::Shade, EPalmWall::Coat, EPalmWall::Crack, EPalmWall::Dust, EPalmWall::Litter})
         for (int32 I = 0; I < PalmWallArt::Num(Kind); ++I)
             if (const FIntRect Cell = PalmWallArt::At(Kind, I); At.X >= Cell.Min.X && At.X <= Cell.Max.X && At.Y >= Cell.Min.Y && At.Y <= Cell.Max.Y) return true;
     return false;
@@ -202,6 +203,29 @@ double Away(const FTransform& At, double Long, const FVector& Eye)
     return FMath::Square(Its.X) + FMath::Square(FMath::Max(0., FMath::Max(Its.Y, -Its.Y - Long)));
 }
 
+/** Heights of a pavement: what differs from those round it is the top of something that stands there, and the ground goes on below. */
+void Settle(TArray<FVector2f>& Ground)
+{
+    TArray<FVector2f> Is = Ground;
+    TArray<float, TInlineAllocator<16>> Near;
+    for (int32 I = 0; I < Ground.Num(); ++I)
+    {
+        Near.Reset();
+        for (int32 K = FMath::Max(0, I - 5); K <= FMath::Min(Ground.Num() - 1, I + 5); ++K) if (Ground[K].X > FPalmWallStretch::Nowhere) Near.Add(Ground[K].X);
+        Near.Sort();
+        if (Near.Num() < 3 || FMath::Abs(Ground[I].X - Near[Near.Num() / 2]) > 8.f) Is[I] = FVector2f(FPalmWallStretch::Nowhere);
+    }
+    Ground = Is;
+    for (int32 I = 1; I + 1 < Is.Num(); ++I)
+    {
+        if (Is[I].X > FPalmWallStretch::Nowhere || Is[I - 1].X <= FPalmWallStretch::Nowhere) continue;
+        int32 J = I;
+        while (J < Is.Num() && Is[J].X <= FPalmWallStretch::Nowhere) ++J;
+        if (J < Is.Num() && J - I <= 2) for (int32 K = I; K < J; ++K) Ground[K] = FMath::Lerp(Is[I - 1], Is[J], float(K - I + 1) / (J - I + 1));
+        I = J;
+    }
+}
+
 bool IsSeen(const UPrimitiveComponent& Part)
 {
     const AActor* const Of = Part.GetOwner();
@@ -250,7 +274,7 @@ struct UPalmWalls::FMade
     FPalmCast Flat, Loose;
     TArray<FPalmWallBox> Sheets;
     FIntVector Faults = FIntVector::ZeroValue;
-    int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0;
+    int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0;
 };
 
 void UPalmWalls::Deinitialize()
@@ -607,6 +631,7 @@ void UPalmWalls::Shops(FWall& Wall) const
     const FVector At = Wall.At.GetLocation(), Out = Wall.At.GetUnitAxis(EAxis::X);
     const double Along = At | -Wall.At.GetUnitAxis(EAxis::Y);
     const int32 First = FMath::CeilToInt32(Along / Large - .5), Line = FMath::RoundToInt32((At | Out) / 2500.) * 5 + FMath::RoundToInt32(Out.Rotation().Yaw / 90.) * 3;
+    Wall.On.Along = float(Along);
     Wall.On.Big = 24000 + First + Line;
     Wall.On.Bigs = FMath::CeilToInt32((Along + Wall.On.Long) / Large - .5) - First;
 }
@@ -747,6 +772,18 @@ bool UPalmWalls::Survey(FWall& Wall)
     return Wall.On.High > 90.f;
 }
 
+bool UPalmWalls::Below(const FWall& Wall, float R, float Out, float& Up)
+{
+    FHitResult Hit;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmWallsGround), true);
+    for (const TWeakObjectPtr<UPrimitiveComponent>& Each : Unseen) if (const UPrimitiveComponent* const Its = Each.Get()) Params.AddIgnoredComponent(Its);
+    const FVector From = Wall.At.TransformPosition(FVector(Wall.Plane + Out, -R, 75.));
+    ++Rays;
+    if (!GetWorld()->LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 150.), FCollisionObjectQueryParams(ECC_WorldStatic), Params) || Hit.bStartPenetrating || Hit.ImpactNormal.Z < .985) return false;
+    Up = float(Hit.ImpactPoint.Z - Wall.At.GetLocation().Z);
+    return true;
+}
+
 void UPalmWalls::Upstairs(FWall& Wall)
 {
     // The old wall goes on up there, behind the new ground floor if there is one; balconies, blinds and pipes may be before it.
@@ -860,13 +897,31 @@ bool UPalmWalls::Look(FWall& Wall, double Until)
         }
         Edge = Good;
     }
+    // A wall that is hidden for the most part is not worth a mesh.
+    if (Wall.Free * 12 < Wall.Free + Wall.Shut + Wall.Air || Wall.Free < 8) { Wall.Is = FWall::Bare; return true; }
+    // The pavement before it: at the wall and as far out as anything lies.
+    constexpr float Toe = 8.f, Span = FPalmWallStretch::Reach;
+    TArray<FVector2f>& Ground = Wall.On.Ground;
+    const int32 Steps = bOnWall && CVarWallsGround.GetValueOnGameThread() ? FMath::Max(2, FMath::CeilToInt32(Wall.On.Long / 150.f)) : 0;
+    if (Steps > 0 && Ground.Num() != Steps + 1) Ground.Init(FVector2f(FPalmWallStretch::Nowhere), Steps + 1);
+    for (int32 Nth = 1; Wall.Asked - All < Ground.Num(); ++Wall.Asked, ++Nth)
+    {
+        if ((Nth & 7) == 0 && FPlatformTime::Seconds() > Until) return false;
+        const int32 I = Wall.Asked - All;
+        const float R = FMath::Clamp(Wall.On.Long * I / (Ground.Num() - 1), 3.f, Wall.On.Long - 3.f);
+        float Here = 0.f, There = 0.f;
+        // A kerb lies between them, or something stands on one of the two: then nobody knows.
+        if (Below(Wall, R, Toe, Here) && Below(Wall, R, Span, There) && FMath::Abs(Here - There) < 5.f) Ground[I] = FVector2f(Here + (Here - There) * Toe / (Span - Toe), There);
+    }
+    Settle(Ground);
+    // Before a door and a shop somebody sweeps, and in a gate there is no wall that would hold anything.
+    for (const TArray<FPalmWallBox>* const Each : {&Wall.On.Not, &Wall.On.Gaps, &Wall.Holes})
+        for (const FPalmWallBox& Box : *Each) if (Box.U0 < 10.f && Box.U1 > 60.f) Wall.On.Doors.Add(FVector2f(Box.R0, Box.R1));
     Wall.On.Not.Append(Wall.Taken);
     Wall.On.Gaps.Append(Wall.Holes);
     Wall.Taken.Empty();
     Wall.Holes.Empty();
-    // A wall that is hidden for the most part is not worth a mesh.
-    if (Wall.Free * 12 < Wall.Free + Wall.Shut + Wall.Air || Wall.Free < 8) Wall.Is = FWall::Bare;
-    else if (!Wall.bGarden) Upstairs(Wall);
+    if (!Wall.bGarden) Upstairs(Wall);
     return true;
 }
 
@@ -887,6 +942,8 @@ void UPalmWalls::Plan(FWall& Wall)
         Into->Rest = Is.Patches + Is.Drips + Is.Ghosts + Is.Feet;
         Into->Coats = Is.Coats;
         Into->Cracks = Is.Cracks;
+        Into->Dust = Is.Dust;
+        Into->Litter = Is.Litter;
         Into->Skipped = Is.Left;
         Into->Sheets = Is.Sheets;
         Into->Sheets.Append(Is.Paints);
@@ -992,6 +1049,8 @@ void UPalmWalls::Hang(FWall& Wall)
     Wall.Skipped = Made.Skipped;
     Wall.Coats = Made.Coats;
     Wall.Cracks = Made.Cracks;
+    Wall.Dust = Made.Dust;
+    Wall.Litter = Made.Litter;
     Wall.Faults = Made.Faults;
     Wall.Sheets = MoveTemp(Made.Sheets);
     Wall.Made.Reset();
@@ -1019,7 +1078,7 @@ int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
 void UPalmWalls::Report()
 {
     // A street is all the walls in one line.
-    struct FStreet { FName Name; int32 Walls = 0, Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Bare = 0, Shut = 0, Coats = 0, Cracks = 0, Gaps = 0; double Metres = 0.; };
+    struct FStreet { FName Name; int32 Walls = 0, Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Bare = 0, Shut = 0, Coats = 0, Cracks = 0, Gaps = 0, Dust = 0, Litter = 0; double Metres = 0.; };
     TArray<FStreet> Streets;
     FIntVector Faults = FIntVector::ZeroValue;
     FStreet Sum;
@@ -1039,6 +1098,7 @@ void UPalmWalls::Report()
             if (Wall.Is == FWall::Bare) { ++To->Bare; continue; }
             ++To->Walls; To->Bills += Wall.Bills; To->Paints += Wall.Paints; To->Rest += Wall.Rest; To->Skipped += Wall.Skipped; To->Metres += Wall.On.Long * .01;
             To->Coats += Wall.Coats; To->Cracks += Wall.Cracks; To->Gaps += Wall.On.Gaps.Num();
+            To->Dust += Wall.Dust; To->Litter += Wall.Litter;
         }
         Faults += Wall.Faults;
         Tris += Wall.Tris;
@@ -1049,13 +1109,13 @@ void UPalmWalls::Report()
         const FStreet& S = Streets[I];
         if (S.Walls) UE_LOG(LogTemp, Display, TEXT("PALM_WALLS street=%s walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d taken_cells=%d bare=%d"), *S.Name.ToString(), S.Walls, S.Metres, S.Bills, S.Paints, S.Rest, S.Skipped, S.Shut, S.Bare);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d metres=%.0f coats=%d cracks=%d gaps=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
-        Sum.Walls, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
+        Sum.Walls, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
 }
 
 void UPalmWalls::Check()
 {
-    int32 Sheets = 0, Air = 0, Covered = 0, Gone = 0, Spots = 0, Loose = 0;
+    int32 Sheets = 0, Air = 0, Covered = 0, Gone = 0, Spots = 0, Loose = 0, Steps = 0, Sunk = 0, High = 0;
     FIntVector Faults = FIntVector::ZeroValue;
     for (const FWall& Wall : Walls)
     {
@@ -1087,8 +1147,23 @@ void UPalmWalls::Check()
                 ++Spots;
                 Loose += Hit == EHit::Air || Met.Out < Wall.Plane - 1.f ? 1 : 0;
             }
+        // The pavement half way between two places that were measured: what lies there should neither sink in nor stand off.
+        for (int32 I = 0; I + 1 < Wall.On.Ground.Num(); ++I)
+        {
+            const FVector2f A = Wall.On.Ground[I], B = Wall.On.Ground[I + 1];
+            if (A.X <= FPalmWallStretch::Nowhere || B.X <= FPalmWallStretch::Nowhere) continue;
+            for (const float Out : {20.f, 90.f})
+            {
+                float Up = 0.f;
+                if (!Below(Wall, Wall.On.Long * (I + .5f) / (Wall.On.Ground.Num() - 1), Out, Up)) continue;
+                const float Off = FMath::Lerp((A.X + B.X) * .5f, (A.Y + B.Y) * .5f, Out / FPalmWallStretch::Reach) - Up;
+                ++Steps;
+                Sunk += Off < -.7f ? 1 : 0;
+                High += Off > 1.5f ? 1 : 0;
+            }
+        }
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS check sheets=%d too_deep=%d on_windows=%d past_the_end=%d in_the_air=%d behind_something=%d wall_gone=%d coat_spots=%d coat_in_the_air=%d"), Sheets, Faults.X, Faults.Y, Faults.Z, Air, Covered, Gone, Spots, Loose);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS check sheets=%d too_deep=%d on_windows=%d past_the_end=%d in_the_air=%d behind_something=%d wall_gone=%d coat_spots=%d coat_in_the_air=%d ground_spots=%d ground_sunk=%d ground_high=%d"), Sheets, Faults.X, Faults.Y, Faults.Z, Air, Covered, Gone, Spots, Loose, Steps, Sunk, High);
 }
 
 void UPalmWalls::Tick(float DeltaSeconds)

@@ -655,6 +655,8 @@ void UPalmFrontage::Shape()
     });
 }
 
+UMaterialInterface* UPalmFrontage::Skin(int32 Slot) const { return Stage != EStage::Nothing && Skins.Num() > FPalmModel::Slots && Skins.IsValidIndex(Slot) ? Skins[Slot].Get() : nullptr; }
+
 UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot)
 {
     UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Base[Slot == FPalmModel::Cut ? 1 : 0], this);

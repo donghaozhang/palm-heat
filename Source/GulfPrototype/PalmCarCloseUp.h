@@ -46,6 +46,7 @@ struct FPalmCloseCar
     double HeardAt = -1.;           // when somebody last said so: a car nobody speaks for has them dark
     float Shine = 0.f, Wet = -1.f, Night = 0.f;
     int8 Wipes = -1;
+    float Smoke = .66f, Dark = .66f;                    // how much light its panes keep out when one looks straight through, and how much the old ones did
     float Steer = 0.f, Speed = 0.f, Revs = 0.f, Hands = 0.f, Turning = 0.f;
     float Roof = 0.f;               // the lamp in its roof, 0 to 1: on with a door, and for a moment after it
 };

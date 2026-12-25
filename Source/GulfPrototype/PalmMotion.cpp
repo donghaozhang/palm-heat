@@ -6,6 +6,7 @@
 #include "PalmRun2B.h"
 #include "PalmRun2SeamB.h"
 #include "PalmRun2Game.h"
+#include "PalmGait.h"
 #include "AnimationRuntime.h"
 #include "BoneContainer.h"
 #include "CustomBoneIndexArray.h"
@@ -2003,6 +2004,7 @@ int32 FPalmMotionDriver::Foresee(const ACharacter& Character, const FVector& Inp
 {
     Withheld = FVector::ZeroVector;
     if (Leads.IsEmpty() || !bLeadAllowed || Lead) return 0;
+    if (PalmGait::Blocked() && PalmRun2Game::AtThing(Character) != 0) return 0;        // he pushes against something: there is no way to turn into
     if (InputDirection.IsNearlyZero())
         return bHadInput && Direction == 0 && PreviousSpeed > 45.f && FindLead(StopSlot(PreviousSpeed)) ? 1 : 0;
     if (PreviousSpeed > (Gait == EGroundGait::Walk ? 60.f : 140.f) && !PreviousInputDirection.IsNearlyZero() &&

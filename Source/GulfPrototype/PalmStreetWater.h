@@ -15,6 +15,7 @@ namespace PalmWaterPaint { struct FPicture; }
 // out of the deepest places, spreads the longer it rains, and goes back the same way: the tracks are dry first, the gutters last. Another thread paints the pictures,
 // one after the other, the nearest first; the frame only hangs them up.
 // The pools next to the camera are painted once more, finer, and in those the drops make rings.
+// The map has puddles of its own, in all weathers. It sees to those as well: on a dry day most of them are only the faint patches they were painted as.
 UCLASS()
 class GULFPROTOTYPE_API UPalmStreetWater : public UWorldSubsystem
 {
@@ -25,6 +26,8 @@ public:
     void Step(UWorld& World, const FVector& Camera, const FVector& Ahead, float Rain, float Wet, bool bSpare, float DeltaTime);
     void Ripple(UTexture2D* Slopes, float Strength);        // the rings of the drops, another picture twelve times a second; none: still water
     bool IsOn() const { return bOn; }
+    void Parch(UWorld& World, float DeltaTime);             // the map's own puddles, after the look has filled them
+    void Quench();                                          // those are full again, as the look has them
     float CoverAt(const FVector& At) const;                 // 0 dry, about a half a film, 1 a pool
     static bool OnStreet(const FVector& At);                // on a carriageway or on the walk beside it
     FString Status() const;
@@ -42,6 +45,7 @@ private:
     void MovePatches(const FVector& Camera, const FVector& Ahead, bool bSpare, float DeltaTime);
     void Pour(int32 Slot, float Show, float& Set, float& Rough);
     void Start(int32 Slot, const TSharedRef<PalmWaterPaint::FPicture, ESPMode::ThreadSafe>& Picture);
+    void Fade();
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;            // the strips first, then the fine patches
@@ -58,4 +62,8 @@ private:
     int32 PaintSlot = INDEX_NONE, NextCell = 0, Hung = 0, Fined = 0;
     float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
     bool bOn = false, bMissing = false, bFull = false;
+
+    struct FFaint { TWeakObjectPtr<UMaterialInstanceDynamic> Look; float Painted = 0.f, Shown = 0.f; };
+    TArray<FFaint> Faints;          // those of the map's puddles that were painted fainter than the look has them; only while they are
+    float Damp = 0.f, Parched = 0.f, ParchShown = 0.f, Brim = 1.f, NextParch = 0.f;
 };

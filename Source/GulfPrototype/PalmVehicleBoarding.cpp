@@ -1708,6 +1708,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         BoardingDuration = 1.61f + FMath::Clamp((Across - 100.f) / 260.f, 0.f, .46f);
         ApproachFraction = .48f / BoardingDuration;
     }
+    if (Plan.Why == 0 && FPalmBoardNewB::BeginOut(*this)) GExit.DoorPoint = ExitCapsule;
     BoardingController = PC;
     BoardingPhase = EBoardingPhase::Exit;
     BoardingTime = 0.f;
@@ -2511,7 +2512,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         Road.ResetMotion();
         SetEngine(false);
         SetActorTickEnabled(false);
-        PlayCue(TEXT("car_door_close"));
+        if (!FPalmBoardNewB::ShutOut(*this)) PlayCue(TEXT("car_door_close"));
     }
     return true;
 }

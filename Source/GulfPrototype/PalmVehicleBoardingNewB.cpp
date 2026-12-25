@@ -3,6 +3,7 @@
 #include "PalmVehicleCabin.h"
 #include "GulfCharacter.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -19,6 +20,16 @@
 static int32 GPalmBoardNew = 0;
 static FAutoConsoleVariableRef CVarPalmBoardNew(TEXT("palm.Board.New"), GPalmBoardNew,
     TEXT("The boarding at the car door. 0: today's sequence (default). 2: variant B, re-authored keys on today's machine, for the driver's door of his own Ronin and the player's male figure on level ground; everything else keeps today's sequence. Start switch -PalmBoardNew=b."));
+static int32 GPalmBoardBodies = 1;
+static FAutoConsoleVariableRef CVarPalmBoardBodies(TEXT("palm.Board.Bodies"), GPalmBoardBodies,
+    TEXT("1: with palm.Board.New 2, the driver's door of every body of the pack is opened by its handle, stepped round and pulled shut, each by its own measures, and a walk round the whole car is no reason to do without. ")
+    TEXT("0: only at the first Ronin of the street and from less than eleven metres, as before."));
+static int32 GPalmBoardOut = 1;
+static FAutoConsoleVariableRef CVarPalmBoardOut(TEXT("palm.Board.Out"), GPalmBoardOut,
+    TEXT("1: with palm.Board.New 2 he also gets out at the left door by the keys of getting in, from the last to the first: pushes the leaf open by its pull, puts a foot on the street, rises by the window frame and shuts the door by its handle. 0: the plain blend back to standing, as before."));
+static int32 GPalmBoardFit = 1;
+static FAutoConsoleVariableRef CVarPalmBoardFit(TEXT("palm.Board.Fit"), GPalmBoardFit,
+    TEXT("1: one line PALM_BOARD_FIT for every getting in and out at a left door: how deep the leaf went into the figure and where, what was left under the roof and over the sill, and how far the hand was off the door. 0: none."));
 static int32 GPalmBoardNewTrace = 0;
 static FAutoConsoleVariableRef CVarPalmBoardNewTrace(TEXT("palm.Board.New.Trace"), GPalmBoardNewTrace,
     TEXT("1: one log line PALM_BNB per tick of an entry at the Ronin's driver door, on both routes (measurement only)."));
@@ -207,6 +218,10 @@ struct FNbState
     FNbLegRig Rig[2];
     float ArmLen = 55.f;
 
+    struct FHeel { float Deg = 0.f; FVector Axis = FVector::RightVector, Offset = FVector::ZeroVector; };
+    TArray<FHeel, TInlineAllocator<8>> Heels[2];            // on the way out: how far each heel is up where its step began, which the keys reach last
+    bool bOut = false, bShut = false;
+
     FVector HeelOffset[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelAxis[2] = {FVector::RightVector, FVector::RightVector};
     float HeelDeg[2] = {0.f, 0.f};
     float Gap = 0.f, Deficit = 0.f, Lean = 0.f, Drop = 0.f;
@@ -219,6 +234,7 @@ struct FNbState
     TArray<FTransform> Stand;
     FNbTrack Bob;
     float FlightTo = 0.f;
+    FVector Via = FVector(-12., -84., 92.), KneesIn[2] = {FVector(.15, -.7, .7), FVector(.1, .8, .6)};
 };
 FNbState GNb;
 
@@ -227,6 +243,69 @@ FNbTail GNbTail;
 #define NB_POINTS
 #include "PalmVehicleBoardingNewB.inl"
 #undef NB_POINTS
+
+// What the keys of the Muscle's door become at another body. They are kept as they are written: on the street they move with the rear edge
+// of the door, inside with the seat, and between the two they go over from the one to the other.
+struct FNbBody
+{
+    const TCHAR* Key;
+    FVector Handle, Corner, Frame, Pull;        // where the hand is on the leaf: outside, round the edge behind it, up the window frame, inside
+    float Open;                                 // degrees, as far as he opens it
+    float RoofZ, RoofX, RoofSlope;              // the top of the doorway: level back from RoofX, ahead of it down to the windscreen
+    float Belt, FrameIn;                        // of the leaf: where the window begins, and how far in the frame leans up there
+    float Ahead, Rise;                          // the first foot goes in that much further ahead, the hip climbs that much onto a high floor
+    float Fore, Round;                          // where the pillar is close behind the seat he leans ahead by Fore degrees, his hip Round further ahead, until head and shoulders are past it
+};
+const FNbBody NbBodies[] = {
+    {TEXT("pack:Muscle"), NbGripHandle, NbGripCorner, NbGripFrame, NbGripPull, 45.f, 121.5f, -5.f, .55f, 35.1f, -24.2f, 0.f, 0.f, 0.f, 0.f},
+    {TEXT("pack:Sedan"), FVector(90., 2.4, 14.3), FVector(105., 1.5, 28.), FVector(107., -16., 48.), FVector(78., -15.5, -4.8), 57.f, 142.5f, 32.f, .89f, 27.f, -24.4f, 14.f, 0.f, 28.f, 6.f},
+    {TEXT("pack:Hatchback"), FVector(92., 4.2, 9.2), FVector(108., 1.5, 26.), FVector(110.5, -13., 50.), FVector(78., -14., -7.), 55.f, 143.f, 7.5f, .69f, 22.f, -23.5f, 10.f, 0.f, 16.f, 6.f},
+    {TEXT("pack:Pickup"), FVector(91., 6.7, 1.), FVector(104., 2., 22.), FVector(106.5, -8., 34.), FVector(78., -15.5, -4.7), 55.f, 181.f, 54.f, 1.f, 27.f, -18.f, 28.f, 10.f, 0.f, 0.f},
+    {TEXT("pack:SUV"), FVector(91., 6.7, 1.), FVector(104., 2., 22.), FVector(106.5, -8., 34.), FVector(78., -15.5, -4.7), 55.f, 181.f, 32.2f, 1.f, 27.f, -18.f, 28.f, 10.f, 0.f, 0.f}};
+const FNbBody* NbBodyOf(const FPalmPackRow* Row)
+{
+    if (Row)
+        for (const FNbBody& Body : NbBodies)
+            if (FCString::Strcmp(Row->Body, Body.Key) == 0) return &Body;
+    return nullptr;
+}
+
+// From the Muscle's door to this one, for what moves with the rear edge of the leaf.
+FVector2D NbEdge(const FNbBody& Body, const FVector& Hinge, const FBox& Leaf)
+{
+    return &Body == &NbBodies[0] ? FVector2D::ZeroVector : FVector2D(Hinge.X - Leaf.Max.X + 76.2, Hinge.Y + 89.77);
+}
+
+// Straight up with both arms hanging.
+TArray<FTransform> NbUpright(UPoseableMeshComponent* Rider, const FReferenceSkeleton& Ref)
+{
+    const TArray<FTransform> Keep = Rider->BoneSpaceTransforms;
+    Rider->BoneSpaceTransforms = Ref.GetRefBonePose();
+    for (int32 Arm = 0; Arm < 2; ++Arm)
+    {
+        const FName Upper = Arm == 0 ? TEXT("upperarm_l") : TEXT("upperarm_r"), Hand = Arm == 0 ? TEXT("hand_l") : TEXT("hand_r");
+        FTransform Shoulder = Rider->GetBoneTransformByName(Upper, EBoneSpaces::ComponentSpace);
+        const FVector Now = (Rider->GetBoneTransformByName(Hand, EBoneSpaces::ComponentSpace).GetLocation() - Shoulder.GetLocation()).GetSafeNormal();
+        const FVector Hung = FVector(Shoulder.GetLocation().X > 0. ? .10 : -.10, .10, -1.).GetSafeNormal();
+        Shoulder.SetRotation((FQuat::FindBetweenNormals(Now, Hung) * Shoulder.GetRotation()).GetNormalized());
+        Rider->SetBoneTransformByName(Upper, Shoulder, EBoneSpaces::ComponentSpace);
+    }
+    const TArray<FTransform> Out = Rider->BoneSpaceTransforms;
+    Rider->BoneSpaceTransforms = Keep;
+    return Out;
+}
+
+// The way out: this many seconds of keys at the end go at their own pace, the rest faster by that much.
+constexpr float NbOutLast = .5f, NbOutPace = 1.45f;
+
+// The worst of one entry, for its line in the log.
+struct FNbFit
+{
+    TWeakObjectPtr<APalmVehicle> Car;
+    float Leaf = -99.f, Roof = 99.f, Sill = 99.f, Hand = 0.f, LastT = -1.f, LeafAt = 0.f;
+    const TCHAR* Where = TEXT("-");
+};
+FNbFit GNbFit;
 float GNbSpeed[2] = {0.f, 0.f};
 TWeakObjectPtr<APalmVehicle> GNbOldCar;
 float GNbOldT = -1.f;
@@ -395,19 +474,30 @@ int32 FPalmBoardNewB::Mode() { return GPalmBoardNew; }
 
 bool FPalmBoardNewB::Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side)
 {
+    return Knows(Car, Who, Side, false);
+}
+
+bool FPalmBoardNewB::Knows(const APalmVehicle& Car, const ACharacter* Who, float Side, bool bOut)
+{
     if (GPalmBoardNew != 2 || !Who || Side >= 0.f) return false;
-    if (Car.Kind != EPalmVehicleKind::Car || Car.ModelId != TEXT("Ronin") || !Car.PackRow || FCString::Strcmp(Car.PackRow->Body, TEXT("pack:Muscle")) != 0) return false;
+    const FNbBody* Body = NbBodyOf(Car.PackRow);
+    if (Car.Kind != EPalmVehicleKind::Car || !Body) return false;
+    if (GPalmBoardBodies == 0 && (Car.ModelId != TEXT("Ronin") || Body != &NbBodies[0])) return false;
     if (!Car.LeftDoor || !Car.LeftDoor->GetStaticMesh() || !Car.ModelRoot) return false;
     const FPalmSeatRow* Seat = PalmVehicleCabin::FindPackSeat(Car.ModelId);
     if (!Seat || Seat->Pelvis.Y >= 0.) return false;
     const AGulfCharacter* Hero = Cast<AGulfCharacter>(Who);
-    if (!Hero || !Hero->IsPlayerControlled()) return false;
+    if (!Hero || (!bOut && !Hero->IsPlayerControlled())) return false;         // at the wheel it is the car that has the controller
     const USkeletalMeshComponent* Figure = NbOutfit(Who);
     if (!Figure || !Figure->GetSkeletalMeshAsset() || Figure->GetSkeletalMeshAsset()->GetPathName().Contains(TEXT("/Female/"))) return false;
     UWorld* World = Car.GetWorld();
-    if (!World || !World->GetMapName().Contains(TEXT("CityBeachStrip"))) return false;
-    for (TActorIterator<APalmVehicle> It(World); It; ++It)
-        if (It->ModelId == TEXT("Ronin")) { if (*It != &Car) return false; break; }
+    if (!World) return false;
+    if (GPalmBoardBodies == 0)
+    {
+        if (!World->GetMapName().Contains(TEXT("CityBeachStrip"))) return false;
+        for (TActorIterator<APalmVehicle> It(World); It; ++It)
+            if (It->ModelId == TEXT("Ronin")) { if (*It != &Car) return false; break; }
+    }
     return Car.ModelRoot->GetUpVector().Z >= .9986f;
 }
 
@@ -425,8 +515,36 @@ bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
 {
     if (GPalmBoardNew == 0 && GPalmBoardNewTrace == 0 && !GNb.Car.IsValid()) return false;
     const bool bEnter = Car.BoardingPhase == APalmVehicle::EBoardingPhase::Enter;
+    if (GNb.bOut)
+    {
+        if (GNb.Car.Get() == &Car && Car.Rider && GNb.bPlanned && !bEnter)
+        {
+            const float Left = FMath::Clamp(IntoSeat, 0.f, 1.f) * (NbOutLast + (GNb.Duration + NbTailSeconds - NbOutLast) / NbOutPace);
+            const float T = Left <= NbOutLast ? Left : NbOutLast + (Left - NbOutLast) * NbOutPace;
+            if (T < GNb.Duration - 2.e-4f) Apply(Car, T);
+            else
+            {
+                Car.SetDoorOpening(Car.DoorSide, 0.f);
+                Car.Rider->SetRelativeTransform(Car.BoardingSeat);
+                GNbTail = FNbTail();
+                GNbTail.From = Car.LeftDoor->GetRelativeTransform().TransformPosition(GNb.Holds[3].Grip);
+                GNbTail.To = GNb.SeatHand[0];
+                GNbTail.Pole = GNb.Holds[3].Pole;
+                Tail(Car, FMath::Clamp((T - GNb.Duration) / NbTailSeconds, 0.f, 1.f));
+            }
+            if (!GNb.bShut && T < 1.f && GNb.Door.At(T) < .5f)
+            {
+                GNb.bShut = true;
+                Car.PlayCue(TEXT("car_door_close"));
+            }
+            Fit(Car, true);
+            return true;
+        }
+        GNb = FNbState();
+    }
     if (!bEnter || !Car.Rider)
     {
+        if (Car.BoardingPhase == APalmVehicle::EBoardingPhase::Exit) Fit(Car, false);
         if (GNb.Car.Get() == &Car) GNb = FNbState();
         return false;
     }
@@ -452,6 +570,7 @@ bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
             if (GNb.Car.Get() == &Car) GNb = FNbState();
             GNb.Refused = &Car;
             GNb.RefusedT = T;
+            Fit(Car, false);
             if (GPalmBoardNewTrace != 0 && Car.ModelId == TEXT("Ronin") && Car.DoorSide < 0.f)
             {
 
@@ -465,16 +584,85 @@ bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
     }
     GNb.LastT = T;
     Apply(Car, T);
+    Fit(Car, true);
     if (GPalmBoardNewTrace != 0) Measure(Car, FMath::Min(T, GNb.Duration), TEXT("new"));
     if (T >= GNb.Duration - 1.e-4f) GNb = FNbState();
     return true;
+}
+
+bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
+{
+    GNb = FNbState();
+    if (GPalmBoardOut == 0 || !Knows(Car, Car.Driver, Car.DoorSide, true)) return false;
+    const FNbBody* Body = NbBodyOf(Car.PackRow);
+    UPoseableMeshComponent* Rider = Car.Rider;
+    const USkeletalMesh* Mesh = Rider ? Cast<USkeletalMesh>(Rider->GetSkinnedAsset()) : nullptr;
+    const int32 Bones = Car.StandingBones.Num();
+    if (!Body || !Mesh || Bones == 0 || Car.SeatedBones.Num() != Bones || Rider->BoneSpaceTransforms.Num() != Bones) return false;
+
+    // He ends behind the rear edge of the leaf, as far from the body as the old place at the door.
+    const FTransform Model = Car.ModelRoot->GetComponentTransform();
+    FVector Place = Model.TransformPosition(FVector(NbStance.X + NbEdge(*Body, Car.LeftDoor->GetRelativeLocation(), Car.LeftDoor->GetStaticMesh()->GetBoundingBox()).X,
+        Model.InverseTransformPosition(Car.ExitCapsule).Y, 0.));
+    FHitResult Floor;
+    if (!Car.Surface(Place, Floor) || Floor.ImpactNormal.Z < .65f || FMath::Abs(Floor.ImpactPoint.Z - Place.Z) > 20.f) return false;
+    Place.Z = Floor.ImpactPoint.Z + Car.Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f;
+    if (!Car.DoorIsClear(Car.Driver, Place)) return false;
+
+    // Not back into the stride he got in with.
+    const TArray<FTransform> Keep = Rider->BoneSpaceTransforms, Stood = Car.StandingBones;
+    Rider->BoneSpaceTransforms = Stood;
+    const auto P = [Rider](const TCHAR* Name) { return Rider->GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace); };
+    const FVector Hip = P(TEXT("pelvis")), Feet[2] = {P(TEXT("foot_l")), P(TEXT("foot_r"))};
+    const bool bStood = FMath::Abs(Feet[0].Z - Feet[1].Z) < 4. && FMath::Abs(Feet[0].Y - Feet[1].Y) < 40. && P(TEXT("spine_03")).Y - Hip.Y < 9. && FMath::Max(P(TEXT("hand_l")).Z, P(TEXT("hand_r")).Z) - Hip.Z < 5.;
+    if (!bStood) Car.StandingBones = NbUpright(Rider, Mesh->GetRefSkeleton());
+    Rider->BoneSpaceTransforms = Keep;
+
+    const FTransform WasStart = Car.BoardingStart;
+    const float WasSeconds = Car.BoardingDuration, WasFraction = Car.ApproachFraction;
+    Car.BoardingStart = (Car.StandingOnActor * FTransform(FRotator(0, Car.GetActorRotation().Yaw, 0), Place)).GetRelativeTransform(Model);
+    GNb.Car = &Car;
+    GNb.bOut = true;
+    const bool bPlan = Plan(Car) && !GNb.bApproach;
+    Car.ApproachFraction = WasFraction;
+    if (!bPlan)
+    {
+        Car.BoardingStart = WasStart;
+        Car.BoardingDuration = WasSeconds;
+        Car.StandingBones = Stood;
+        GNb = FNbState();
+        return false;
+    }
+    for (int32 Leg = 0; Leg < 2; ++Leg)
+        for (int32 I = 0; I < GNb.Foot[Leg].Pieces.Num(); ++I)
+        {
+            Apply(Car, FMath::Max(0.f, GNb.Foot[Leg].Pieces[I].T0 - .002f));
+            GNb.Heels[Leg].Add({GNb.HeelDeg[Leg], GNb.HeelAxis[Leg], GNb.HeelOffset[Leg]});
+        }
+    Car.SetDoorOpening(Car.DoorSide, 0.f);
+    Rider->BoneSpaceTransforms = Keep;
+    Rider->SetRelativeTransform(Car.BoardingSeat);
+    Rider->RefreshBoneTransforms();
+    Car.ExitCapsule = Place;
+    Car.BoardingDuration = NbOutLast + (GNb.Duration + NbTailSeconds - NbOutLast) / NbOutPace;
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s body=%s s=%.2f stood=%d place=%.1f,%.1f,%.1f"), *Car.ModelId, Body->Key, Car.BoardingDuration, bStood ? 1 : 0, Place.X, Place.Y, Place.Z);
+    return true;
+}
+
+bool FPalmBoardNewB::ShutOut(const APalmVehicle& Car)
+{
+    if (!GNb.bOut || GNb.Car.Get() != &Car) return false;
+    const bool bShut = GNb.bShut;
+    GNb = FNbState();
+    return bShut;
 }
 
 bool FPalmBoardNewB::Plan(APalmVehicle& Car)
 {
     UPoseableMeshComponent* Rider = Car.Rider;
     const int32 Bones = Car.StandingBones.Num();
-    if (!Rider || Bones == 0 || Car.SeatedBones.Num() != Bones || Car.BoardingLimbs.Num() != Bones || Rider->BoneSpaceTransforms.Num() != Bones) return false;
+    const FNbBody* Body = NbBodyOf(Car.PackRow);
+    if (!Body || !Rider || Bones == 0 || Car.SeatedBones.Num() != Bones || Car.BoardingLimbs.Num() != Bones || Rider->BoneSpaceTransforms.Num() != Bones) return false;
     const USkeletalMesh* Mesh = Cast<USkeletalMesh>(Rider->GetSkinnedAsset());
     if (!Mesh) return false;
     for (const TCHAR* Name : {TEXT("pelvis"), TEXT("spine_01"), TEXT("head"), TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"),
@@ -583,25 +771,27 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         }
     }
 
-    Rider->BoneSpaceTransforms = Ref.GetRefBonePose();
-    for (int32 Arm = 0; Arm < 2; ++Arm)
-    {
-        const FName Upper = Arm == 0 ? TEXT("upperarm_l") : TEXT("upperarm_r"), Hand = Arm == 0 ? TEXT("hand_l") : TEXT("hand_r");
-        FTransform Shoulder = Rider->GetBoneTransformByName(Upper, EBoneSpaces::ComponentSpace);
-        const FVector Now = (Rider->GetBoneTransformByName(Hand, EBoneSpaces::ComponentSpace).GetLocation() - Shoulder.GetLocation()).GetSafeNormal();
-        const FVector Hung = FVector(Shoulder.GetLocation().X > 0. ? .10 : -.10, .10, -1.).GetSafeNormal();
-        Shoulder.SetRotation((FQuat::FindBetweenNormals(Now, Hung) * Shoulder.GetRotation()).GetNormalized());
-        Rider->SetBoneTransformByName(Upper, Shoulder, EBoneSpaces::ComponentSpace);
-    }
-    S.Neutral = Rider->BoneSpaceTransforms;
+    S.Neutral = NbUpright(Rider, Ref);
     Rider->BoneSpaceTransforms = Car.StandingBones;
     const FVector Chest0 = Rider->GetBoneIndex(TEXT("spine_03")) != INDEX_NONE ? At(TEXT("spine_03"), Start).GetLocation() : P0;
     const float HandUp = float(FMath::Max(At(TEXT("hand_l"), Start).GetLocation().Z, At(TEXT("hand_r"), Start).GetLocation().Z) - P0.Z);
     Rider->BoneSpaceTransforms = Keep;
 
+    const FBox LeafBox = Car.LeftDoor->GetStaticMesh()->GetBoundingBox();
+    const FVector Hinge = Car.LeftDoor->GetRelativeLocation();
+    const bool bOwn = Body == &NbBodies[0];
+    const FVector SeatBy = bOwn ? FVector::ZeroVector : SeatPelvis - FVector(-11.58, -34.6, 47.1);
+    const FVector2D EdgeBy = NbEdge(*Body, Hinge, LeafBox);
+    const auto Go = [&](double X, double Y)
+    {
+        const double In = NbRamp(float(Y), -94.f, -58.f);
+        return FVector2D(X + FMath::Lerp(EdgeBy.X, SeatBy.X, In), Y + FMath::Lerp(EdgeBy.Y, SeatBy.Y, In));
+    };
+    const FVector2D Stance = Go(NbStance.X, NbStance.Y), StanceLeft = Go(NbStanceLeft.X, NbStanceLeft.Y), StanceRight = Go(NbStanceRight.X, NbStanceRight.Y), LastStep = Go(-42., -114.);
+
     float F0 = float(FMath::FindDeltaAngleDegrees(0., Start.Rotator().Yaw + 90.));
     F0 = NbStanceFacing + float(FMath::FindDeltaAngleDegrees(double(NbStanceFacing), double(F0)));
-    const float FromStance = float(FVector2D::Distance(FVector2D(P0), NbStance));
+    const float FromStance = float(FVector2D::Distance(FVector2D(P0), Stance));
 
     const float FigureFloor = float(Start.GetLocation().Z);
     const float RefAnkle = float(RefAt(NbLegNames[0][2]).GetLocation().Z), RefPelvis = float(RefAt(TEXT("pelvis")).GetLocation().Z);
@@ -616,12 +806,10 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     };
     const float FloorStart = FloorAt(FVector2D(P0), FigureFloor);
     const float Raised = FMath::Clamp(FigureFloor - FloorStart, -2.f, 6.f);
-    const float FloorStance = FloorAt(NbStance, 0.f), FloorSill = FloorAt(FVector2D(-42.f, -114.f), 0.f);
+    const float FloorStance = FloorAt(Stance, 0.f), FloorSill = FloorAt(LastStep, 0.f);
     const float Rest = FloorStance + Raised + AnkleUp;
     const float Z0 = FloorStance + Raised + PelvisUp;
-    const FBox LeafBox = Car.LeftDoor->GetStaticMesh()->GetBoundingBox();
-    const FVector Hinge = Car.LeftDoor->GetRelativeLocation();
-    const bool bApproach = FromStance > 45.f;
+    const bool bApproach = FromStance > 45.f || (GPalmBoardBodies != 0 && !S.bOut && FMath::Abs(F0 - NbStanceFacing) >= 100.f);
 
     const float ChestAhead = float(FVector2D::DotProduct(FVector2D(Chest0 - P0), FVector2D(FMath::Cos(FMath::DegreesToRadians(F0)), FMath::Sin(FMath::DegreesToRadians(F0)))));
     S.bSettle = bApproach && S.Neutral.Num() == Bones && (ChestAhead > 9.f || HandUp > 5.f);
@@ -632,7 +820,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
 
         S.Way.Add(FVector2D(P0));
         for (int32 I = 1; I + 1 < Car.ApproachPoints.Num(); ++I) S.Way.Add(FVector2D(Car.ApproachPoints[I]));
-        S.Way.Add(NbStance);
+        S.Way.Add(Stance);
         S.WayLen.Add(0.f);
         for (int32 I = 1; I < S.Way.Num(); ++I) S.WayLen.Add(S.WayLen[I - 1] + FMath::Max(.01f, float(FVector2D::Distance(S.Way[I - 1], S.Way[I]))));
         WayLength = S.WayLen.Last();
@@ -663,6 +851,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
 
         const float Mean = WayLength / Dur;
         int32 N = bRun ? FMath::Max(1, FMath::RoundToInt(WayLength / (75.f + .09f * Mean))) : FMath::Max(1, FMath::CeilToInt(WayLength / 68.f));
+        if (GPalmBoardBodies != 0 && !bRun) N = FMath::Max(N, 2);           // one long step leaves the other shoe out of reach, and the hip goes down for it
         const FVector2D Ahead = (S.Way[1] - S.Way[0]).GetSafeNormal();
         const bool bInAir = FMath::Abs(A0[0].Z - A0[1].Z) > 6.;
         if (bInAir && ((N - 1) % 2 == 0 ? 0 : 1) != (A0[0].Z > A0[1].Z ? 0 : 1))
@@ -722,7 +911,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             const float LiftNow = bRun ? FMath::Clamp(Lift * (Spot - Place[Leg]) / 150.f, 5.f, Lift) : Lift;
 
             const float FoldNow = bRun ? .42f * NbRamp(PaceAt(.5f * (FMath::Max(Up, Free[Leg]) + Down)), 250.f, 600.f) : 0.f;
-            if (K == N) StepTo(0, Up, Down, NbStanceLeft, NbStanceToeLeft, LiftNow, FoldNow);
+            if (K == N) StepTo(0, Up, Down, StanceLeft, NbStanceToeLeft, LiftNow, FoldNow);
             else
             {
                 FVector2D Dir;
@@ -738,7 +927,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
 
         {
             const float Up = bRun ? FMath::Min(When(Place[1] + 55.f), Landed[0] + .01f) : Landed[0] + .01f;
-            StepTo(1, Up, FMath::Max(Up, Free[1]) + .18f, NbStanceRight, NbStanceToeRight, 5.f, 0.f);
+            StepTo(1, Up, FMath::Max(Up, Free[1]) + .18f, StanceRight, NbStanceToeRight, 5.f, 0.f);
         }
 
         if (bRun)
@@ -804,7 +993,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         FaceBase = FaceNow + float(FMath::FindDeltaAngleDegrees(double(FaceNow), double(NbStanceFacing))) - NbStanceFacing;
     }
 
-    const bool bFits = (bApproach ? WayLength < 1100.f : FMath::Abs(F0 - NbStanceFacing) < 100.f) && FMath::Abs(FloorStance) < 7.f && FMath::Abs(FloorSill - FloorStance) < 3.f
+    const bool bFits = (bApproach ? WayLength < (GPalmBoardBodies != 0 ? 1900.f : 1100.f) : FMath::Abs(F0 - NbStanceFacing) < 100.f) && FMath::Abs(FloorStance) < 7.f && FMath::Abs(FloorSill - FloorStance) < 3.f
         && PelvisUp > 80.f && PelvisUp < 115.f;
     UE_LOG(LogTemp, Display, TEXT("PALM_BNB PLAN id=%s take=%d armed=%d approach=%d settle=%d chest_ahead=%.1f hand_up=%.1f way=%.1f points=%d steps=%d pace=%.1f approach_s=%.3f pelvis=%.1f,%.1f,%.1f stand_z=%.1f rest=%.1f floors=%.1f,%.1f,%.1f figure_floor=%.1f facing=%.1f from_stance=%.1f ankle_l=%.1f,%.1f,%.1f ankle_r=%.1f,%.1f,%.1f toe_yaw=%.1f,%.1f seat_pelvis=%.1f,%.1f,%.1f seat_ankle_l=%.1f,%.1f,%.1f seat_ankle_r=%.1f,%.1f,%.1f seat_hand_l=%.1f,%.1f,%.1f seat_hand_r=%.1f,%.1f,%.1f arm=%.1f trunk=%.1f femur=%.1f shin=%.1f hinge=%.1f,%.1f,%.1f leaf_min=%.1f,%.1f,%.1f leaf_max=%.1f,%.1f,%.1f today_s=%.3f"),
         *Car.ModelId, bFits ? 1 : 0, S.bArmed ? 1 : 0, bApproach ? 1 : 0, S.bSettle ? 1 : 0, ChestAhead, HandUp, WayLength, S.Way.Num(), Steps, S.V0, S.ApproachDur, P0.X, P0.Y, P0.Z, Z0, Rest, FloorStart, FloorStance, FloorSill, FigureFloor, F0, FromStance,
@@ -823,10 +1012,36 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     }
     S.Door.Add(0.f, 0.f);
     S.IkLegs.Add(0.f, 1.f);
+
+    // The heights go by the floor, the sill and the seat of the body. Where the roof is high he has less to duck.
+    const FPalmCabinRow& Cabin = PalmVehicleCabin::FindCabin(Body->Key);
+    const double OverSill = bOwn ? 50. : double(Cabin.FloorZ) + Cabin.SillRise + 14.5, OnFloor = bOwn ? 42. : double(Cabin.FloorZ) + 18.3;
+    FNbTrack In;                                // of the way through the doorway: nothing at the street, all of it as he goes in, nothing in the seat
+    for (const FNbKey& Key : {FNbKey{1.22f, 0.f}, FNbKey{1.54f, .35f}, FNbKey{1.70f, .75f}, FNbKey{1.86f, 1.f}, FNbKey{2.06f, 1.f}, FNbKey{2.12f, .95f}, FNbKey{2.40f, 0.f}}) In.Add(Key.T, Key.V);
+    const auto HipAt = [&](float Time, double Z)
+    {
+        if (bOwn) return Z;
+        return (Z < Z0 - 5. ? SeatPelvis.Z + (Z - 47.1) * (Z0 - SeatPelvis.Z) / FMath::Max(10., Z0 - 47.1) : Z) + Body->Rise * In.At(Time);
+    };
+    float Duck = 1.f;
+    if (!bOwn)
+    {
+        const double Under = Go(-24., -82.).X, Top = Body->RoofZ - FMath::Max(0., Under - Body->RoofX) * Body->RoofSlope;
+        Duck = float(FMath::Clamp(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Top - HipAt(1.88f, 57.) - 4.) / 82., .5, .995))) / 38.7, .35, 1.));
+        const FVector2D Wheel = Go(-12., -84.);
+        S.Via = FVector(Wheel.X, Wheel.Y, 92. + .8 * SeatBy.Z);
+        if (Body->Rise > 0.f) S.KneesIn[1] = FVector(.75, .2, .65);         // up a high sill the knee goes ahead, not into the sill
+    }
+    if (GPalmBoardBodies != 0) S.KneesIn[0] = FVector(.5, -.2, .84);        // the foot comes in close by the hip there: out of its line, or the knee jumps from one side to the other
+    const auto Street = [&](double X, double Y) { const FVector2D P = Go(X, Y); return FVector(P.X, P.Y, Rest); };
+    const auto Way = [&](double X, double Y, double Z, double Ahead) { const FVector2D P = Go(X, Y); return FVector(P.X + Ahead * Body->Ahead, P.Y - Ahead * Body->Rise, Z); };
+    const double Wide = GPalmBoardBodies != 0 ? 14. : 0.;                   // the last foot comes in that much further round the hip
 #define NB_KEY(Track, Time, Value) (Track).Add(Shift + NbW(Time), (Value))
 
-#define NB_PEL(Time, X, Y, Z, F) { S.PelX.Add(Shift + NbW(Time), float(X)); S.PelY.Add(Shift + NbW(Time), float(Y)); S.PelZ.Add(Shift + NbW(Time), float(Z)); S.Face.Add(Shift + NbW(Time), float(F) + FaceBase); }
-#define NB_DOOR(Time, Deg) S.Door.Add(Shift + NbW(Time), (Deg))
+#define NB_SEAT(Time) { S.PelX.Add(Shift + NbW(Time), float(SeatPelvis.X)); S.PelY.Add(Shift + NbW(Time), float(SeatPelvis.Y)); S.PelZ.Add(Shift + NbW(Time), float(SeatPelvis.Z)); S.Face.Add(Shift + NbW(Time), FaceBase); }
+#define NB_PEL(Time, AtX, AtY, AtZ, F) { const FVector2D Hip = Go(AtX, AtY); S.PelX.Add(Shift + NbW(Time), float(Hip.X) + Body->Round * In.At(Time)); S.PelY.Add(Shift + NbW(Time), float(Hip.Y)); S.PelZ.Add(Shift + NbW(Time), float(HipAt(Time, AtZ))); S.Face.Add(Shift + NbW(Time), float(F) + FaceBase); }
+#define NB_DOOR(Time, Deg) S.Door.Add(Shift + NbW(Time), (Deg) * Body->Open / 45.f)
+#define NB_DUCK(Time, Deg) S.TiltY.Add(Shift + NbW(Time), (Deg) * Duck)
 #define NB_STEP(Leg, From, To, Point, LiftCm) { FNbPiece Pc; Pc.T0 = Shift + NbW(From); Pc.T1 = Shift + NbW(To); Pc.Lift = (LiftCm); Pc.Num = 1; Pc.P[0] = (Point); S.Foot[Leg].Pieces.Add(Pc); }
 #define NB_PATH3(Leg, From, To, Q1, Q2, Q3, Point) { FNbPiece Pc; Pc.T0 = Shift + NbW(From); Pc.T1 = Shift + NbW(To); Pc.Lift = 0.f; Pc.Num = 4; Pc.P[0] = (Q1); Pc.P[1] = (Q2); Pc.P[2] = (Q3); Pc.P[3] = (Point); S.Foot[Leg].Pieces.Add(Pc); }
 #define NB_TOE(Leg, Time, Deg) S.Foot[Leg].Yaw.Add(Shift + NbW(Time), (Deg))
@@ -835,8 +1050,10 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
 #include "PalmVehicleBoardingNewB.inl"
 #undef NB_KEYS
 #undef NB_KEY
+#undef NB_SEAT
 #undef NB_PEL
 #undef NB_DOOR
+#undef NB_DUCK
 #undef NB_STEP
 #undef NB_PATH3
 #undef NB_TOE
@@ -941,6 +1158,9 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         const bool bPace = S.bRun && T < S.FlightTo;
         float Carried = 0.f;
         S.bAir[Leg] = false;
+        if (S.bOut && Moves >= 0.f)
+            for (int32 I = 0; I < S.Heels[Leg].Num(); ++I)
+                if (F.Pieces[I].T0 == Moves) { S.HeelDeg[Leg] = S.Heels[Leg][I].Deg; S.HeelAxis[Leg] = S.Heels[Leg][I].Axis; S.HeelOffset[Leg] = S.Heels[Leg][I].Offset; }
         if (bStreet && Moves < 0.f)
         {
             float Deg = 0.f;
@@ -1017,11 +1237,21 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         Shoe[Leg] = FTransform(Rot, Ankle);
         S.Ask[Leg] = Ankle;
         S.bStands[Leg] = Moves < 0.f && !S.bAir[Leg];
-        if (Moves < 0.f && !bPace)
+        if (!bPace && (Moves < 0.f || (GPalmBoardBodies != 0 && bStreet)))
         {
-            const double Flat = FVector::DistSquared2D(Hip, Ankle);
+            FVector On = Ankle;
+            float Bears = 1.f;
+            if (Moves >= 0.f)
+            {
+                // The hip comes up from the shoe that leaves and goes down to the one that lands over a moment, not in the frame it happens.
+                const FNbPiece& Step = *F.Piece(T);
+                const float Leaves = 1.f - NbRamp(T, Step.T0, Step.T0 + .16f), Lands = NbRamp(T, Step.T1 - .12f, Step.T1);
+                Bears = FMath::Max(Leaves, Lands);
+                On = Leaves >= Lands ? F.At(Step.T0) + S.HeelOffset[Leg] : Step.P[Step.Num - 1];
+            }
+            const double Flat = FVector::DistSquared2D(Hip, On);
             const float Vertical = float(FMath::Sqrt(FMath::Max(0., double(MaxReach) * MaxReach - Flat)));
-            Lower = FMath::Max(Lower, float(Hip.Z - Ankle.Z) - Vertical);
+            Lower = FMath::Max(Lower, Bears * FMath::Min(float(Hip.Z - On.Z) - Vertical, 24.f));
         }
     }
     S.Drop = FMath::Clamp(Lower, 0.f, 24.f) * LegWeight;
@@ -1161,8 +1391,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         const float ToWheel = NbRamp(T, S.WheelFrom, S.WheelTo);
         const FVector Shoulder = Model(TEXT("upperarm_r"));
         const FVector Low = Shoulder + Fwd * 22.f + Right * 5.f + FVector(0.f, 0.f, -43.f);
-        const FVector Via(-12.f, -84.f, 92.f);
-        const FVector Target = FMath::Lerp(FMath::Lerp(Low, Via, ToWheel), FMath::Lerp(Via, S.SeatHand[1], ToWheel), ToWheel);
+        const FVector Target = FMath::Lerp(FMath::Lerp(Low, S.Via, ToWheel), FMath::Lerp(S.Via, S.SeatHand[1], ToWheel), ToWheel);
         const FVector RightPole = FMath::Lerp(FVector(-.5f, -.45f, -.75f), FVector(-.4f, 1.f, -.25f), ToWheel).GetSafeNormal();
         NbLimb(Rider, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), Target, RightPole, RightWeight);
     }
@@ -1187,7 +1416,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         const float Sign = Leg == 0 ? -1.f : 1.f;
         const FVector OnStreet = (Fwd + Right * Sign * .16f).GetSafeNormal();
 
-        const FVector InCar = (Leg == 0 ? FVector(.15f, -.7f, .7f) : FVector(.1f, .8f, .6f)).GetSafeNormal();
+        const FVector InCar = S.KneesIn[Leg].GetSafeNormal();
         const FNbFoot& F = S.Foot[Leg];
         FVector Aim = FMath::Lerp(OnStreet, InCar, F.In1 > F.In0 ? NbRamp(T, F.In0, F.In0 + (F.In1 - F.In0) * .8f) : 0.f).GetSafeNormal();
         Aim = FMath::Lerp(Aim, S.SeatAim[Leg], NbRamp(T, S.Duration - .36f, S.Duration - .06f)).GetSafeNormal();
@@ -1224,6 +1453,50 @@ void FPalmBoardNewB::Tail(APalmVehicle& Car, float U)
             FMath::Lerp(GNbTail.Pole, FVector(-.4f, -1.f, -.25f), Go).GetSafeNormal(), 1.f - NbRamp(U, .7f, 1.f));
     }
     Rider->RefreshBoneTransforms();
+}
+
+void FPalmBoardNewB::Fit(APalmVehicle& Car, bool bNew)
+{
+    const float T = Car.BoardingTime;
+    UPoseableMeshComponent* const Rider = Car.Rider;
+    const UStaticMeshComponent* Door = Car.LeftDoor;
+    const FNbBody* Body = NbBodyOf(Car.PackRow);
+    if (GPalmBoardFit == 0 || !Body || !Rider || !Door || !Door->GetStaticMesh() || Car.DoorSide >= 0.f) return;
+    if (GNbFit.Car.Get() != &Car || T < GNbFit.LastT) { GNbFit = FNbFit(); GNbFit.Car = &Car; }
+    FNbFit& Worst = GNbFit;
+    const FTransform Root = Rider->GetRelativeTransform(), LeafT = Door->GetRelativeTransform();
+    const FBox Box = Door->GetStaticMesh()->GetBoundingBox();
+    const auto P = [&](const TCHAR* Name) { return Root.TransformPosition(Rider->GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace)); };
+    const FVector Head = P(TEXT("head")) + FVector(0., 0., 6.), Thighs[2] = {P(TEXT("thigh_l")), P(TEXT("thigh_r"))}, Knees[2] = {P(TEXT("calf_l")), P(TEXT("calf_r"))}, Feet[2] = {P(TEXT("foot_l")), P(TEXT("foot_r"))};
+    struct FBall { const TCHAR* Name; FVector At; float Radius; };
+    const FBall Balls[] = {{TEXT("hip"), P(TEXT("pelvis")), 14.f}, {TEXT("chest"), P(TEXT("spine_03")), 13.f}, {TEXT("head"), Head, 10.f}, {TEXT("shoulder_l"), P(TEXT("upperarm_l")), 6.f}, {TEXT("shoulder_r"), P(TEXT("upperarm_r")), 6.f},
+        {TEXT("thigh_l"), (Thighs[0] + Knees[0]) * .5, 8.f}, {TEXT("thigh_r"), (Thighs[1] + Knees[1]) * .5, 8.f}, {TEXT("knee_l"), Knees[0], 6.f}, {TEXT("knee_r"), Knees[1], 6.f},
+        {TEXT("shin_l"), (Knees[0] + Feet[0]) * .5, 5.f}, {TEXT("shin_r"), (Knees[1] + Feet[1]) * .5, 5.f}, {TEXT("foot_l"), Feet[0], 4.f}, {TEXT("foot_r"), Feet[1], 4.f}, {TEXT("hand_r"), P(TEXT("hand_r")), 3.5f}};
+    const float Open = FMath::Abs(float(FRotator::NormalizeAxis(Door->GetRelativeRotation().Yaw - 180.)));
+    for (const FBall& Ball : Balls)
+    {
+        const FVector L = LeafT.InverseTransformPosition(Ball.At);
+        const bool bFrame = L.Z > Body->Belt;
+        if (Open < 2.f && !bFrame) continue;        // shut, it is a wall of the cabin like the others
+        const double Middle = bFrame ? -3. + (Body->FrameIn + 3.) * FMath::Clamp((L.Z - Body->Belt) / FMath::Max(1., Box.Max.Z - Body->Belt), 0., 1.) : -6.;
+        const double Half = bFrame ? 2.5 : 8., Z = FMath::Max3(Box.Min.Z - L.Z, 0., L.Z - Box.Max.Z), X = FMath::Max3(Box.Min.X - L.X, 0., L.X - Box.Max.X), Y = FMath::Max(0., FMath::Abs(L.Y - Middle) - Half);
+        const float Deep = Ball.Radius - float(FMath::Sqrt(X * X + Y * Y + Z * Z));
+        if (Deep > Worst.Leaf) { Worst.Leaf = Deep; Worst.Where = Ball.Name; Worst.LeafAt = Open; }
+    }
+    const FVector Hinge = Door->GetRelativeLocation();
+    const double Side = -Hinge.Y;
+    const auto InDoorway = [&](const FVector& At, double Out, double Deep) { return -At.Y < Side - Out && -At.Y > Side - Deep && At.X < Hinge.X && At.X > Hinge.X - Box.Max.X; };
+    if (InDoorway(Head, 14., 36.))
+        Worst.Roof = FMath::Min(Worst.Roof, float(Body->RoofZ - FMath::Max(0., Head.X - Body->RoofX) * Body->RoofSlope - Head.Z) - 10.f);
+    const FPalmCabinRow& Cabin = PalmVehicleCabin::FindCabin(Body->Key);
+    for (const FVector& Foot : Feet)
+        if (InDoorway(Foot, 2., 16.)) Worst.Sill = FMath::Min(Worst.Sill, float(Foot.Z) - Cabin.FloorZ - Cabin.SillRise - 8.5f);
+    if (bNew && GNb.Hold >= 0) Worst.Hand = FMath::Max(Worst.Hand, GNb.Gap);
+    const float LastT = Worst.LastT;
+    Worst.LastT = T;
+    if (T < Car.BoardingDuration - .02f || LastT >= Car.BoardingDuration - .02f) return;
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_FIT id=%s body=%s out=%d new=%d s=%.2f leaf=%.1f:%s@%.0f roof=%.1f sill=%.1f hand=%.1f"), *Car.ModelId, Body->Key, Car.BoardingPhase == APalmVehicle::EBoardingPhase::Exit ? 1 : 0, bNew ? 1 : 0, Car.BoardingDuration,
+        Worst.Leaf, Worst.Where, Worst.LeafAt, Worst.Roof, Worst.Sill, Worst.Hand);
 }
 
 void FPalmBoardNewB::Measure(APalmVehicle& Car, float T, const TCHAR* Route)

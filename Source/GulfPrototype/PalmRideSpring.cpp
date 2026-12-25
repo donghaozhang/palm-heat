@@ -180,8 +180,10 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     // The spring that carries it all is nearly flat, the one that carries nothing stretches: so there is daylight over the wheels on the light side.
     AimZ = ToZ + Tune.Props * (Tune.HalfBase * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Nods), 9.f))) + Tune.HalfTrack * FMath::Tan(FMath::DegreesToRadians(FMath::Min(FMath::Abs(Leans), 9.f))));
 
-    NodRate += FMath::Clamp((Along - PushAlong * G) * Dt * .018f * Tune.Dive, -75.f, 75.f);         // a blow, as in Step
-    LeanRate -= FMath::Clamp((Across - PushAcross * G) * Dt * .016f * Tune.Lean, -90.f, 90.f);
+    // A blow, as in Step. What swings slowly goes on for long, so it gets less of it: a bus that runs into something does not kick up its tail.
+    const float Takes = FMath::Min(1.f, Tune.NodHz / 1.35f);
+    NodRate += Takes * FMath::Clamp((Along - PushAlong * G) * Dt * .018f * Tune.Dive, -75.f, 75.f);
+    LeanRate -= Takes * FMath::Clamp((Across - PushAcross * G) * Dt * .016f * Tune.Lean, -90.f, 90.f);
 
     // The rubber at the end of the spring. It pushes and never pulls; a corner that has nothing under it any more just hangs.
     float StopRise = 0.f, StopNod = 0.f, StopLean = 0.f;

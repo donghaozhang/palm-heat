@@ -56,8 +56,9 @@ struct FLookNumbers
         return Out;
     }
 
-    // How bright a street is on the average at an hour whose preset has no EyeHome. Measured on thirty pictures of a day played through.
-    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.1f, .05f), Day); }
+    // How bright a street is on the average at an hour whose preset has no EyeHome: what the renderer measures, so before the local exposure lifts the
+    // shade. Worked out from thirty pictures of a day played through; palm.Eye.Home moves all of them.
+    static float UsualHome(float Day) { return FMath::GetMappedRangeValueClamped(FVector2f(.3f, .95f), FVector2f(-1.95f, -.22f), Day); }
 
     static FLookNumbers Read(const FLookPreset& Preset, const FReferenceDay::FFogOwn& Own)
     {
@@ -407,6 +408,9 @@ struct FLookLive
         if (Map && !bNow && DomeClear > .04f) Map = nullptr;        // it is still seen
         const int32 Was = DomeShown;
         if (Map) DomeShown = Owner.DomeMap;
+        // MoveDome goes on from here when the painted sky is switched off half way.
+        bSwapped = bTwo && DomeShown == B.DomeMap;
+        DomeAt = T;
         // As bright as each other, so that neither gets brighter on the way to a change.
         const auto Even = [](int32 Which) { return Which == 9 ? .19f : 1.f; };
         const float Light = FMath::Exp(FMath::Lerp(FMath::Loge(FMath::Max(A.Scene[E::DomeIntensity] * Even(A.DomeMap), .001f)), FMath::Loge(FMath::Max(B.Scene[E::DomeIntensity] * Even(B.DomeMap), .001f)), T));

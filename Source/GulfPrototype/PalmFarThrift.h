@@ -13,7 +13,8 @@ class UStaticMeshComponent;
 //   People  Whoever is farther away than so many metres wears the second form at least: a quarter of the 160,000 triangles of the finest. By his size in the
 //           picture he gets it at some 6 m, and from 12 m on PalmPoseRate takes one coarser still, so more than 6 changes nothing. Off until it was looked at.
 //   Shade   Every leaf that sways makes the shadow it throws be drawn anew in every frame: 1.1 ms, by the sun as by the moon. Now only shadows that fall near
-//           the camera do that, whichever palm throws them. Farther away the leaves sway and their shadows stand still.
+//           the camera do that, whichever palm throws them. Farther away the leaves sway and their shadows stand still. Through a long lens, where one
+//           would see it, they sway as far as the leaves do.
 //   Wind    Beyond some distance the palms and hedges stand still (UPalmMapBeachPalms), but the engine went on drawing them the way it draws what moves, with
 //           the place of every leaf now and a frame ago. What stands still as a whole is now told to it as something that stands. Off: the engine keeps the
 //           pictures of shadows when that changes, so a long evening shadow near the camera is missing or double until its place is drawn anew.
@@ -59,6 +60,8 @@ private:
     static constexpr int32 AsFound = MAX_int32;
     int32 Doubled = AsFound;                // how many doublings of its size the engine lets the pictures of shadows sway in
     float Wider = 0.f;                      // and how many doublings it takes them wider for the lens and the dots of this frame
+    float Zoom = 1.f;                       // 1 over the tangent of half the angle of that lens, 1.2 for the usual one
+    bool bLong = false;                     // whether it is a long one
     int32 Next = 0, Hurry = 0, Redraw = 0, People = 0, Coarse = 0;
     float Settle = 1.f, NextDress = 0.f, NextWord = 3.f;
 };

@@ -356,7 +356,15 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                         Mine->SetVectorParameterValue(TEXT("Band Color"), InkOver(Tint, Band->Ink, float(FMath::Frac(One.Seed * 3.7))));
                     }
                 }
-                if (float Metal; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Metallic")), Metal)) Mine->SetScalarParameterValue(TEXT("Car Paint Metallic"), Metal);
+                if (float Metal; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Metallic")), Metal))
+                {
+                    // From the factory every one has the same flakes in its paint. The light colours of the time were plain enamels; silver has them, and whatever is dark.
+                    FLinearColor Tint(ForceInit);
+                    Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint);
+                    const float High = FMath::Max3(Tint.R, Tint.G, Tint.B), Low = FMath::Min3(Tint.R, Tint.G, Tint.B);
+                    if (Paint && Skin.Age == FPalmCarPaint::EAge::Factory && !One.bOwn && High > .3f && (High > .6f || Low < .8f * High)) Metal = FMath::Min(Metal, .08f);
+                    Mine->SetScalarParameterValue(TEXT("Car Paint Metallic"), Metal);
+                }
                 if (float Shown; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Show Decal")), Shown) && Shown > .5f)
                 {
                     UTexture* Sign = nullptr;

@@ -230,8 +230,9 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             const FCollisionQueryParams Query = But(*Car);
             const FVector Lane(Then.X, Then.Y, Him.At.Z - Him.Drop + 170.);
             const auto Reach = [&](double On) { return 2400. * Free(World, Query, Lane + Way * On, Lane + Way * On + Right * Side * 2400., 24.f, true, true, 25., Brief(Him)); };
-            double Away = Reach(0.) - 70.;
-            for (const double In : {.5, 1.1, 1.8, 2.6}) if (Away > 520.) Away = FMath::Min(Away, Reach(FMath::Max(200., Speed) * In) - 70.);
+            double Away = Reach(0.);
+            for (const double In : {.5, 1.1, 1.8, 2.6}) if (Away > 590.) Away = FMath::Min(Away, Reach(FMath::Max(200., Speed) * In));
+            Away -= 70. + 80. * Between(800.f, 1300.f, float(Away));          // where there is room it keeps clear of doors, plants and signs along the wall
             if (Away < (bNamed ? 520. : 640.)) break;
             const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / (Away - H.Y)))); };
             const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));

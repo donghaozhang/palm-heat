@@ -253,7 +253,7 @@ struct FPalmHunt
     /** An alley or a yard, seven metres between the walls at the most: he would rather go there than along the street. */
     bool IsNarrow(int32 I) const { return Until(I, 0, 4) + Until(I, 2, 4) < 4 || Until(I, 1, 4) + Until(I, 3, 4) < 4; }
 
-    static constexpr int32 Unknown = 99, MostAsks = 24;
+    static constexpr int32 Unknown = 99, MostAsks = 12;
     /** So many squares from wall to wall across a way that leads along D. */
     int32 Breadth(int32 I, int32 D) const
     {
@@ -271,7 +271,7 @@ struct FPalmHunt
         }
         return Many;
     }
-    /** Walls higher than a man on both sides, and no tables or hedges: in there nobody sees him. Asked once a square. */
+    /** Walls higher than a man on both sides, no tables or hedges, and no ceiling, or it is a house: in there nobody sees him. Asked once a square. */
     bool IsWalled(const UWorld& World, int32 I, int32 D, int32& Asks)
     {
         FCell& C = Cells[I];
@@ -291,7 +291,8 @@ struct FPalmHunt
                     && FMath::Abs(Low.ImpactNormal.Z) < .4 && FMath::Abs(High.ImpactNormal.Z) < .4 && FMath::Abs(Low.Distance - High.Distance) < 170.f;
             };
             const FVector Over = WayOf((D + 1) & 3) * 800.;
-            if (Wall(Over) && Wall(-Over)) C.Walls |= Yes;
+            if (Wall(Over) && Wall(-Over)
+                && !World.LineTraceTestByObjectType(C.At + FVector(0., 0., 175.), C.At + FVector(0., 0., 620.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmHuntRoof), false))) C.Walls |= Yes;
         }
         return (C.Walls & Yes) != 0;
     }
@@ -309,15 +310,19 @@ struct FPalmHunt
                 if (!IsOpen(I, D) || !IsOpen(I, Across(D))) continue;
                 const int32 In = Breadth(I, D);
                 if (In > 4) continue;
-                if (const int32 Out = Breadth(Beside(I, Across(D)), D); Out == Unknown || Out < In + 3) continue;
+                if (const int32 Out = Breadth(Beside(I, Across(D)), D); Out == Unknown || Out < In + (In > 2 ? 2 : 3)) continue;
                 int32 J = I, Deep = 0;
                 for (; Deep < 7 && IsOpen(J, D) && Breadth(Beside(J, D), D) <= 4; ++Deep) J = Beside(J, D);
                 if (Deep < 2 || (Deep == 2 && IsOpen(J, D))) continue;          // a short one only if it ends there: a yard
                 const double Value = (1.2 + .5 * (WayOf(D) | Went) + .7 * ((C.At - Lost).GetSafeNormal2D() | Went)) * (.6 + .1 * Deep) / (1. + C.Far / 900.);
-                if (Value > Most && IsWalled(World, Beside(I, D), D, Asks)) { Most = Value; Door = I; DoorWay = D; Inside = J; }
+                if (Value <= Most) continue;
+                // Beside its mouth there may well be an open porch: it is an alley if there are walls a few steps further in.
+                bool bWalled = false;
+                for (int32 K = 0, Further = I; K < FMath::Min(Deep, 3) && !bWalled; ++K) { Further = Beside(Further, D); bWalled = IsWalled(World, Further, D, Asks); }
+                if (bWalled) { Most = Value; Door = I; DoorWay = D; Inside = J; }
             }
         }
-        if (Asks > MostAsks) Door = INDEX_NONE;         // it is not the best yet
+        if (Asks > MostAsks) { Door = INDEX_NONE; DoorAt -= .35; }          // it is not the best yet: on with it soon
         return Door != INDEX_NONE;
     }
     /** Where one stands who keeps it: just outside, at the corner that is nearer to him, and not in the way of whoever goes in. */
@@ -606,7 +611,7 @@ void UPalmSquad::Posts(double Now)
     FPalmHunt& H = *Map;
     if (H.Door != INDEX_NONE || Now < H.Began + .9 || Now < H.DoorAt || Now > H.Began + 7. || CVarSquadPosts.GetValueOnGameThread() == 0) return;
     H.DoorAt = Now + .4;
-    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor(*GetWorld(), Now < H.Began + 2.6 ? 1. : 0.)) return;
+    if (FPalmBelief::Of(*GetWorld()).bDrives || !H.FindDoor(*GetWorld(), Now < H.Began + 2.6 ? 1. : !H.bGrown && Now < H.Began + 4.6 ? .85 : 0.)) return;
     const FVector Mouth = H.Cells[H.Door].At, End = H.Cells[H.Inside].At;
     FMan* Goes = nullptr;
     FMan* Stays = nullptr;

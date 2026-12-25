@@ -96,7 +96,7 @@ UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, const TSharedPtr<FMe
     if (!Fine.IsValid() || !Skin) return nullptr;
     UStaticMesh* const Is = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
     Is->bSupportRayTracing = false;
-    Is->GetStaticMaterials().Add_GetRef(FStaticMaterial(Skin, FName(TEXT("Wheel")), FName(TEXT("Wheel")))).UVChannelData = FMeshUVChannelInfo(200.f);
+    Is->GetStaticMaterials().Add_GetRef(FStaticMaterial(Skin, TEXT("Wheel"))).UVChannelData = FMeshUVChannelInfo(200.f);
     UStaticMesh::FBuildMeshDescriptionsParams Build;
     Build.bMarkPackageDirty = false; Build.bCommitMeshDescription = false; Build.bFastBuild = true; Build.bBuildSimpleCollision = false;
     UStaticMesh::FBuildMeshDescriptionsLODParams Lod;

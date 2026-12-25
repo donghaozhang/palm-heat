@@ -285,9 +285,20 @@ void UPalmKit::Show(FPalmKitWearer& Who, bool bOn)
         Who.bSeen = bSeen;
         for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Who.Parts) if (UStaticMeshComponent* const Part = Each.Get()) Part->SetVisibility(bSeen);
     }
-    if (Who.bOn == bOn) return;
+    // Under the cap the hair is not drawn, or strands of it come out through the band. One whose cap is gone, for he lies on the ground, needs it again.
+    const bool bCapped = bOn && !Who.bSwat && Who.Row != INDEX_NONE && Outfit->GetRelativeRotation().IsNearlyZero(1.f), bHair = Who.bCapped != bCapped;
+    Who.bCapped = bCapped;
+    if (Who.bOn == bOn)
+    {
+        if (bHair) UPalmSkin::Fit(Outfit);
+        return;
+    }
     Who.bOn = bOn;
-    if (!Hidden || Who.Hats.IsEmpty()) return;
+    if (!Hidden || Who.Hats.IsEmpty())
+    {
+        if (bHair) UPalmSkin::Fit(Outfit);
+        return;
+    }
     UPalmSkin::Strip(Outfit);
     if (bOn)
     {
@@ -312,6 +323,14 @@ void UPalmKit::Equip(USkeletalMeshComponent* Outfit, bool bSwat, const TArray<in
     Who.Outfit = Outfit;
     Who.bSwat = bSwat;
     Who.Hats = Hats;
+}
+
+float UPalmKit::HairEnds(const USkinnedMeshComponent* Outfit)
+{
+    const UWorld* const World = Outfit ? Outfit->GetWorld() : nullptr;
+    const UPalmKit* const Us = World ? World->GetSubsystem<UPalmKit>() : nullptr;
+    if (Us) for (const FPalmKitWearer& Each : Us->Wearers) if (Each.bCapped && Each.Outfit.Get() == Outfit) return PalmKitShape::CapEdge(Each.Row) + .6f;       // behind the band, which begins there
+    return 0.f;
 }
 
 FString UPalmKit::Status() const

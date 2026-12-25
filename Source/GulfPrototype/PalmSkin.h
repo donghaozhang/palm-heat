@@ -18,6 +18,9 @@ struct FPalmSkinPiece
 {
     GENERATED_BODY()
     int32 Slot = 0;
+    uint8 Place = 0;            // of the face: 1 its skin, 2 an eye, 3 lashes and brows. 0 anything else
+    FString Key;                // of the paint for it, for those of the face
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Far;          // set while the face is near: what hangs there from further away
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Was;        // null: the figure's own. Kept here, for nobody else may hold it while ours hangs there
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Ours;
 };
@@ -30,6 +33,12 @@ struct FPalmSkinBody
     TWeakObjectPtr<USkeletalMesh> Figure;       // the one it was done for
     UPROPERTY(Transient) TArray<FPalmSkinPiece> Pieces;
     bool bDone = false;
+    bool bNear = false;         // the face is close to the lens: UPalmGaze says it
+    bool bWoman = false;
+    int32 Eye = 1;              // which colour
+    int32 Lashes = INDEX_NONE;  // the place of the lashes and brows, which nobody sees otherwise
+    float Beard = 0.f;          // how blue the jaw is
+    FLinearColor Brow = FLinearColor(.020f, .014f, .010f);
     double SharpUntil = 0.;     // so long its pictures were asked for in full
 };
 
@@ -66,6 +75,15 @@ public:
     /** And on again, at once. */
     static void Fit(USkeletalMeshComponent* Body);
 
+    /** A face close to the lens gets more: lids that shut, eyes that turn, lashes and brows. What they do comes from the numbers Lids and up of the body's own data, which UPalmGaze writes.
+        Returns what it has of it now, added up: 1 lids, 2 eyes, 4 lashes and brows, 8 brows only, that stay where they are. */
+    static int32 Near(USkeletalMeshComponent* Body, bool bNear);
+    /** Everybody who wears ours. */
+    static void Everybody(const UWorld* World, TArray<USkeletalMeshComponent*>& Into);
+    static constexpr int32 Lids = 24;       // four numbers for how the head is turned, four for the eyes and the lids. Naught: nothing moves
+    /** Where the eyes of the figures are in the pose they were made in: the left one of his, and the thickness of the ball in W. All men have theirs at the same place, and all women. */
+    static FVector4 EyeOf(bool bWoman);
+
     FString Status() const;
 
 private:
@@ -77,6 +95,8 @@ private:
     void Sharpen();
     void Undo(FPalmSkinBody& Body);
     void Do(FPalmSkinBody& Body);
+    int32 Face(FPalmSkinBody& Body, bool bNear);
+    UMaterialInstanceDynamic* NearPaint(const FPalmSkinBody& Body, const FPalmSkinPiece& Piece);
     UMaterialInstanceDynamic* Paint(const FString& Key, UMaterialInterface* Base, bool& bNew);
     void Keep(const FString& Key, UMaterialInstanceDynamic* Made, FName Rough, float Dry, float Soaked, const FLinearColor& Tint, float Dark);
     void Send(FPalmSkinPaint& Each) const;
@@ -93,6 +113,17 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SkinBase;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> EyeBase;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> ClothBase;
+    // Ours, since they came with the game. Null in a game without them: then all is as it was, but for the brows.
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineSkin;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineFace;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineEye;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineLash;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineHair;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SoftHair;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineCloth;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> PlainLash;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Irises;
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> LashCover;
     TMap<FString, int32> ByKey;
     TFuture<TSharedPtr<FRead>> Reading;
     TSharedPtr<FRead> Got;
@@ -101,7 +132,7 @@ private:
     float Soak = 0.f;           // 0 to 1, how wet everybody is
     double NextLook = 0.;
     double Spent = 0., Worst = 0.;
-    bool bAsked = false, bReady = false, bOn = false, bSaid = false;
+    bool bAsked = false, bReady = false, bOn = false, bSaid = false, bFine = false;
     int32 Done = 0;
     int32 Kinds[int32(EKind::Num)] = {};
     FVector LastEye = FVector::ZeroVector;

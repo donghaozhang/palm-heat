@@ -21,8 +21,8 @@ struct FPalmVine
     static void Paint(FPalmPicture& Whole, FPalmPicture& Lean, int32 Cell);
     /** From afar a leaf is smaller than a point, and half of them would be gone: in the smaller copies as much has to be left as in the first. */
     static void Keep(TArray<TArray<FColor>>& Copies);
-    /** Where they hang on this wall, the same whichever way its street is cut into walls; Top: how high it is with its cap. */
-    static TArray<FPalmVine> Of(const FPalmWallStretch& On, float Top, int32 Line, float Much);
+    /** Where they hang on this wall, the same whichever way its street is cut into walls; Top: how high it is with its cap; Clear: what should not disappear behind them. */
+    static TArray<FPalmVine> Of(const FPalmWallStretch& On, float Top, int32 Line, float Much, TConstArrayView<FPalmWallBox> Clear);
     /** What it hides of the wall. */
     FPalmWallBox Box(float Top) const { return {R - Wide * .46f, Top - Down * .95f, R + Wide * .46f, Top}; }
     /** Four corners a card, clockwise for whoever looks at it. What has fallen from it lies on the ground before it, if that is known. */

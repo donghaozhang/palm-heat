@@ -73,10 +73,10 @@ inline void AddChin(FPart& Part)
 /** Between the wheels, below the doors. */
 inline void AddSkirt(FPart& Part, double Side)
 {
-    Part.Carry(9, { {-3., 27.1}, {.5, 26.9}, {1.9, 26.}, {3.5, 23.4}, {4.3, 18.6}, {4.2, 17.}, {3.4, 16.2}, {-6., 16.4}, {-3., 27.1} }, Coat, 1, [Side](int32 I, const FVector2D& Q)
+    static const double At[] = { 90., 89.2, 86.8, 82.5, 75., 3., -69., -76.5, -80.8, -83.2, -84. }, Full[] = { 0., .4, .7, .92, 1., 1., 1., .92, .7, .4, 0. };       // both ends run out into the body
+    Part.Carry(UE_ARRAY_COUNT(At), { {-3., 27.1}, {.5, 26.9}, {1.9, 26.}, {3.5, 23.4}, {4.3, 18.6}, {4.2, 17.}, {3.4, 16.2}, {-6., 16.4}, {-3., 27.1} }, Coat, 1, [Side](int32 I, const FVector2D& Q)
     {
-        const double X = 86. - 166. * I / 8., Full = I == 0 || I == 8 ? .45 : 1.;
-        return FVector(X, Side * (85. + Q.X * (Q.X > 0. ? Full : 1.)), 27.1 + (Q.Y - 27.1) * (I == 0 || I == 8 ? .75 : 1.));
+        return FVector(At[I], Side * (85. + Q.X * (Q.X > 0. ? Full[I] : 1.)), 27.1 + (Q.Y - 27.1) * (.6 + .4 * Full[I]));
     });
 }
 

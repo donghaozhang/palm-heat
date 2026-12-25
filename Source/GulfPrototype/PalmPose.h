@@ -9,7 +9,8 @@ struct FPoseContext;
 // UPalmLife says who does what; palm.Life.Pose 0 leaves everybody to the clips alone.
 enum class EPalmPose : uint8 { None, Sit, SitTable, SitRead, Coffee, Read, Photo, Crossed, Hips, Clap, Guitar, Sway, Tray, Umbrella, Cower, Push, Pockets, OneHip, Chat, Point,
     Flinch, Shield, Shock, Phone, HandsUp, Kneel, Prone, Hide, Cringe,       // what fear does with them: UPalmFear says when
-    Carry, Count };       // a bag in the hand that hangs down
+    Carry,                // a bag in the hand that hangs down
+    Lean, Count };        // his back against a wall
 
 namespace PalmPose
 {
@@ -34,6 +35,7 @@ struct FPalmPoseAsk
     bool bAtOnce = false;           // no blend: he has been put there while nobody looked
     float SeatZ = 45.f;             // the seat, above the floor under him, in his own measure
     float TableZ = 0.f;             // the table before him; 0: none
+    float Behind = 46.f;            // the wall he leans on, so far behind the middle of him
     float Seed = 0.f;               // 0 to 1, so that no two do the same at the same moment
     float Rush = 1.f;               // so many times faster than usual he takes it up
 };

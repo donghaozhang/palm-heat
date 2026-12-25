@@ -29,11 +29,26 @@ TAutoConsoleVariable<int32> CVarWetGlowReal(TEXT("palm.Weather.WetGlow.Real"), 1
     TEXT("1 = every point of a streak asks the small slopes of the road whether they show the lamp: it breaks into thin dashes that stay on the road. 0 = the shape is fixed and slides along."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWetGlowFar(TEXT("palm.Weather.WetGlow.Far"), 1,
     TEXT("1 = through a long lens the lamps down the street have their streaks, too, those in the picture first. 0 = up to sixty metres a car's and ninety a street lamp's, whatever the lens."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWetGlowSigns(TEXT("palm.Weather.WetGlow.Signs"), 1,
+    TEXT("1 = the neon signs over a street draw their colours on it when it is wet, with some of the streaks of the street lamps, so that there are no more of them than before. 0 = lamps alone, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWetGlowDusk(TEXT("palm.Weather.WetGlow.Dusk"), 1,
+    TEXT("1 = the streaks are there as soon as the sun has set, when the road is dark between what it mirrors of the sky. 0 = they come up with the night, as before."), ECVF_Default);
 
 constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
 constexpr double Soaked = .19, Moist = .34;             // how much of a slope the wet ground still has, twice over
 constexpr float SlopeSoaked = .082f, SlopeMoist = .115f;    // the same for the material that asks at every point, once, and as a mean
+
+constexpr double SignPiece = 230., SignHigh = 950.;     // so long a piece of a sign is one streak; higher up over the street than this there is none, it would lie at the camera's feet
+constexpr int32 SignMost = 10;
+struct FPalmSignSpot
+{
+    uint32 Id = 0;
+    TWeakObjectPtr<const USceneComponent> Part;
+    FVector At = FVector::ZeroVector, Face = FVector::ZeroVector;
+    FLinearColor Tint = FLinearColor::White;
+};
+TArray<FPalmSignSpot> SignSpots;
 
 // A place on the way from the lamp (0) to the eye (1) throws the light at the eye if the ground there is tilted by half of Lamp/(T*Away) - Eye/((1-T)*Away).
 // This is where that comes to Tilt; with a minus the other end of the streak. All in the same units, Tilt times Away.
@@ -190,7 +205,8 @@ bool UPalmWetGlow::WantsReal() const { return Waters.Num() > 0 && CVarWetGlowLon
 // From the lamp's foot to where the ground would have to lean three times as much as it mostly does; as wide as that is across, at the higher of lamp and eye.
 void UPalmWetGlow::Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet)
 {
-    const float Slope = FMath::Lerp(SlopeMoist, SlopeSoaked, Wet), High = float(S.At.Z - S.FloorZ - Lift);
+    const float Slope = FMath::Lerp(SlopeMoist, SlopeSoaked, Wet) * S.Wide, High = float(S.At.Z - S.FloorZ - Lift);
+    if (FMath::Abs(Slope - S.SlopeShown) > .003f) { S.SlopeShown = Slope; Waters[I]->SetScalarParameterValue(TEXT("Slope"), Slope); }
     if (FMath::Abs(High - S.HighShown) > 2.f || S.SizeShown.IsZero()) { S.HighShown = High; Waters[I]->SetScalarParameterValue(TEXT("High"), FMath::Max(High, 1.f)); }
     const double Lamp = FMath::Max(double(High), 1.), Eye = FMath::Max(Camera.Z - S.FloorZ, 1.), Steep = (Lamp + Eye) / FMath::Max(Away, 1.);
     const FVector Foot(S.At.X, S.At.Y, S.FloorZ + Lift);
@@ -210,8 +226,38 @@ void UPalmWetGlow::Hide()
     for (FStreak& S : Streaks) S = FStreak();
     Found.Reset();
     LampAt = 0;
-    bSaid = false;
+    bSaid = bSaidSigns = false;
     Time = 0.f;
+}
+
+void UPalmWetGlow::Sign(const USceneComponent* Part, const FVector& Middle, const FVector& Face, const FVector& Along, double Half, const FLinearColor& Colour)
+{
+    static uint32 Last = 0;
+    if (!Part || Colour.GetMax() <= 0.f) return;
+    const int32 Pieces = FMath::Clamp(FMath::RoundToInt32(2. * Half / SignPiece), 1, 4);
+    for (int32 I = 0; I < Pieces; ++I)
+        SignSpots.Add({++Last, Part, Middle + Along.GetSafeNormal() * (Half * (2. * (I + .5) / Pieces - 1.)), Face, Colour / Colour.GetMax()});
+}
+
+// The nearest pieces of signs whose letters one can read from here. They go before the lamps, for a lamp post is a small light and letters are a wide one.
+void UPalmWetGlow::TakeSigns(const UWorld& World, const FVector& Camera, const FVector& Ahead)
+{
+    if (!bReal || CVarWetGlowSigns.GetValueOnGameThread() == 0) return;
+    const double Street = PalmBeachTraffic::RoadZ();
+    TArray<FNear, TInlineAllocator<64>> Signs;
+    for (int32 I = SignSpots.Num() - 1; I >= 0; --I)
+    {
+        const FPalmSignSpot& Spot = SignSpots[I];
+        const USceneComponent* const Part = Spot.Part.Get();
+        if (!Part) { SignSpots.RemoveAtSwap(I); continue; }
+        const FVector To = Spot.At - Camera;
+        const double Away = To.SizeSquared();
+        if (Part->GetWorld() != &World || !Part->IsVisible() || Away > FMath::Square(LongReach * Zoom) || (To | Spot.Face) > 0. || Spot.At.Z - Street > SignHigh || Spot.At.Z - Street < 150.) continue;
+        const bool bAside = (To | Ahead) < -200. || (To | Ahead) < To.Size() * Within * .8;
+        Signs.Add({(bAside ? 4. : 1.) * Away, nullptr, Spot.Id});
+    }
+    Signs.Sort([](const FNear& A, const FNear& B) { return A.Away < B.Away; });
+    for (int32 I = 0; I < FMath::Min(Signs.Num(), bSpare ? SignMost / 2 : SignMost); ++I) Found.Add({Signs[I].Away * .05, nullptr, Signs[I].Sign});
 }
 
 // Where a flat mirror would show the lamp: as far along the way to the camera as the lamp's height is of both heights.
@@ -338,12 +384,13 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector
     }
     if (LampAt < Count) return;
     LampAt = 0;
+    TakeSigns(World, Camera, Ahead);
     Found.Sort([](const FNear& A, const FNear& B) { return A.Away < B.Away; });
     if (const int32 Most = ForLamps / (bSpare ? 2 : 1); Found.Num() > Most) Found.SetNum(Most);
     for (int32 I = ForCars; I < Streaks.Num(); ++I)
     {
         FStreak& S = Streaks[I];
-        const int32 At = S.bUsed ? Found.IndexOfByPredicate([&S](const FNear& Each) { return Each.Lamp == S.Lamp; }) : INDEX_NONE;
+        const int32 At = S.bUsed ? Found.IndexOfByPredicate([&S](const FNear& Each) { return Each.Sign == S.Sign && Each.Lamp == S.Lamp; }) : INDEX_NONE;
         S.bWanted = At != INDEX_NONE;
         if (S.bWanted) Found.RemoveAt(At);
     }
@@ -353,6 +400,20 @@ void UPalmWetGlow::TakeLamps(UWorld& World, const FVector& Camera, const FVector
         const ULocalLightComponent* Light = Each.Lamp.Get();
         FStreak* Place = Streaks.GetData() + ForCars;
         while (Place < Streaks.GetData() + Streaks.Num() && Place->bUsed) ++Place;
+        if (Each.Sign != 0)
+        {
+            const FPalmSignSpot* const Spot = SignSpots.FindByPredicate([&Each](const FPalmSignSpot& One) { return One.Id == Each.Sign; });
+            if (!Spot || Place == Streaks.GetData() + Streaks.Num()) continue;
+            *Place = FStreak();
+            Place->bUsed = Place->bWanted = true;
+            Place->Sign = Spot->Id;
+            Place->At = Spot->At;
+            Place->GroundZ = Place->FloorZ = float(PalmBeachTraffic::RoadZ());
+            Place->Tint = Spot->Tint;
+            Place->Strength = .95f;
+            Place->Wide = 1.3f;
+            continue;
+        }
         if (!Light || Place == Streaks.GetData() + Streaks.Num() || Looks-- <= 0) break;
         const FVector At = Light->GetComponentLocation();
         FHitResult Hit;
@@ -406,18 +467,13 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
 {
     // Here, because the weather has just told the look how wet it is: a puddle that is to be faint must not be seen full for a frame.
     if (UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>()) Water->Parch(World, DeltaTime);
-    const float Power = FMath::Max(CVarWetGlow.GetValueOnGameThread(), 0.f) * FMath::Clamp((Wet - .05f) / .6f, 0.f, 1.f) * FMath::Clamp((Dark - .15f) / .5f, 0.f, 1.f);
+    const float Power = FMath::Max(CVarWetGlow.GetValueOnGameThread(), 0.f) * FMath::Clamp((Wet - .05f) / .6f, 0.f, 1.f) * FMath::Clamp((Dark - .15f) / (CVarWetGlowDusk.GetValueOnGameThread() != 0 ? .26f : .5f), 0.f, 1.f);
     const APlayerController* PC = World.GetFirstPlayerController();
     if (Power <= 0.f || Streaks.Num() == 0 || !PC || !PC->PlayerCameraManager) { Hide(); return; }
     bShown = true;
     Time += DeltaTime;
     const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
-    if (const bool bNow = CVarWetGlowLong.GetValueOnGameThread() != 0, bAsk = WantsReal(); bNow != bLong || bAsk != bReal) { Dress(bNow, bAsk); SlopeShown = -1.f; }
-    if (const float Slope = FMath::Lerp(SlopeMoist, SlopeSoaked, FMath::Clamp(Wet, 0.f, 1.f)); bReal && FMath::Abs(Slope - SlopeShown) > .003f)
-    {
-        SlopeShown = Slope;
-        for (UMaterialInstanceDynamic* const Water : Waters) Water->SetScalarParameterValue(TEXT("Slope"), Slope);
-    }
+    if (const bool bNow = CVarWetGlowLong.GetValueOnGameThread() != 0, bAsk = WantsReal(); bNow != bLong || bAsk != bReal) Dress(bNow, bAsk);
     const double Half = FMath::DegreesToRadians(FMath::Clamp(double(PC->PlayerCameraManager->GetFOVAngle()), 5., 140.) * .5);
     Zoom = bLong && CVarWetGlowFar.GetValueOnGameThread() != 0 ? FMath::Clamp(.4663 / FMath::Tan(Half), 1., 2.) : 1.;
     Within = FMath::Cos(Half + .1);
@@ -426,7 +482,7 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
     TakeLamps(World, Camera, Ahead);
     CheckOne(World, Camera, PC->GetPawn());
 
-    int32 CarsNow = 0, LampsNow = 0;
+    int32 CarsNow = 0, LampsNow = 0, SignsNow = 0;
     for (int32 I = 0; I < Streaks.Num(); ++I)
     {
         FStreak& S = Streaks[I];
@@ -443,7 +499,7 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
         if (bCar && S.Which >= 4 && S.bWanted && S.bVisible) Glow = FMath::Max(Glow, .003f);       // between two flashes it stays, a thing that comes and goes is made anew each time
         Cards[I]->SetVisibility(Glow > .002f);
         if (Glow <= .002f) continue;
-        (bCar ? CarsNow : LampsNow)++;
+        (bCar ? CarsNow : S.Sign != 0 ? SignsNow : LampsNow)++;
         // Much tint and little glow: the material's own heart is white, and a tail lamp's streak has to be red.
         // The better kind has neither that heart nor any need to shimmer: it breaks anew wherever he goes.
         const float Shimmer = 1.f + .12f * FMath::Sin(Time * 7.f + I * 2.4f) * FMath::Sin(Time * 3.1f + I);
@@ -471,6 +527,11 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
     {
         bSaid = true;
         UE_LOG(LogTemp, Display, TEXT("PALM_WETGLOW cars=%d lamps=%d of=%d wet=%.2f dark=%.2f"), CarsNow, LampsNow, FPalmBeachLook::LampCount(&World), Wet, Dark);
+    }
+    if (!bSaidSigns && SignsNow > 0)
+    {
+        bSaidSigns = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_WETSIGNS shown=%d of=%d lamps=%d wet=%.2f dark=%.2f power=%.2f"), SignsNow, SignSpots.Num(), LampsNow, Wet, Dark, Power);
     }
 }
 

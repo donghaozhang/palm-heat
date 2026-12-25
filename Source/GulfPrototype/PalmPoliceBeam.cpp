@@ -1,0 +1,267 @@
+// The searchlights of the police cars.
+#include "PalmPoliceBeam.h"
+#include "PalmBelief.h"
+#include "PalmCityState.h"
+#include "PalmPoliceCrew.h"
+#include "PalmVehicle.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarPoliceBeam(TEXT("palm.Police.Beam"), 1, TEXT("0: police cars have no searchlight (as before). 1: in the dark they look for him with one, two cars at the most"));
+TAutoConsoleVariable<float> CVarPoliceBeamGlow(TEXT("palm.Police.Beam.Glow"), 1.f, TEXT("Times how bright the searchlights of the police cars are"));
+
+constexpr int32 MostBeams = 2;
+constexpr double BeamSeen = 9000., BeamThrows = 3200., BeamOnHim = 4500.;       // from so far off one sees them; so far it shines; from so far off they keep it on him
+constexpr double BeamLux = 9., BeamLeast = 260., BeamMost = 1800.;              // so bright on whatever it falls on, if that is not too near or too far for it
+constexpr double BeamTurns = 75.;                                               // degrees a second, by hand
+
+struct FBeamLamp
+{
+    TWeakObjectPtr<APalmVehicle> Car;
+    FVector Way = FVector::ZeroVector;
+    double Free = BeamThrows, Reach = BeamThrows, Hand = 0.;    // to the first thing in its way, and how far it shines for that
+    float Share = 0.f, Power = 0.f, Glass = -1.f;
+    bool bLeft = false, bLooked = false, bGoes = false;
+};
+
+struct FBeamLamps
+{
+    TWeakObjectPtr<UWorld> World;
+    TWeakObjectPtr<AActor> Holder;
+    TWeakObjectPtr<USpotLightComponent> Lights[MostBeams];
+    TWeakObjectPtr<UStaticMeshComponent> Cards[MostBeams];
+    TWeakObjectPtr<UMaterialInstanceDynamic> Glows[MostBeams];
+    FBeamLamp Each[MostBeams];
+    double SwapAt = 0.;
+    int32 Turn = 0;
+    bool bShown = false, bNone = false;
+} Beams;
+
+bool BeamPrepare(UWorld& World)
+{
+    if (Beams.World.Get() != &World) { Beams = FBeamLamps(); Beams.World = &World; }
+    if (Beams.Holder.IsValid()) return true;
+    if (Beams.bNone) return false;
+    UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+    UMaterialInterface* const Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
+    FActorSpawnParameters Params;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AActor* const Holder = World.SpawnActor<AActor>(Params);
+    if (!Holder) { Beams.bNone = true; return false; }
+    USceneComponent* const Root = NewObject<USceneComponent>(Holder, NAME_None, RF_Transient);
+    Root->SetMobility(EComponentMobility::Movable);
+    Holder->SetRootComponent(Root);
+    Root->RegisterComponent();
+    for (int32 I = 0; I < MostBeams; ++I)
+    {
+        USpotLightComponent* const Light = NewObject<USpotLightComponent>(Holder, NAME_None, RF_Transient);
+        Light->SetMobility(EComponentMobility::Movable);
+        Light->SetIntensityUnits(ELightUnits::Candelas);
+        Light->SetUseInverseSquaredFalloff(true);
+        Light->SetIntensity(0.f);
+        Light->SetLightColor(FLinearColor(.9f, .95f, 1.f));
+        Light->SetInnerConeAngle(3.5f);
+        Light->SetOuterConeAngle(10.f);
+        Light->SetAttenuationRadius(float(BeamThrows));
+        Light->SetCastShadows(false);
+        Light->SetCastRaytracedShadows(ECastRayTracedShadow::Disabled);
+        Light->SetVolumetricScatteringIntensity(0.f);
+        Light->SetIndirectLightingIntensity(0.f);
+        Light->SetAffectTranslucentLighting(false);
+        Light->SetSpecularScale(.35f);
+        Light->SetVisibility(false);
+        Light->SetupAttachment(Root);
+        Light->RegisterComponent();
+        Beams.Lights[I] = Light;
+        if (!Plane || !Glow) continue;
+        // The glass of the lamp, for whoever looks into it.
+        UStaticMeshComponent* const Card = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+        UMaterialInstanceDynamic* const Own = UMaterialInstanceDynamic::Create(Glow, Card);
+        Own->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.88f, .95f, 1.f));
+        Card->SetMobility(EComponentMobility::Movable);
+        Card->SetStaticMesh(Plane);
+        Card->SetMaterial(0, Own);
+        Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Card->SetGenerateOverlapEvents(false);
+        Card->SetCanEverAffectNavigation(false);
+        Card->SetCastShadow(false);
+        Card->bAffectDistanceFieldLighting = false;
+        Card->bAffectDynamicIndirectLighting = false;
+        Card->SetVisibleInRayTracing(false);
+        Card->SetVisibility(false);
+        Card->SetupAttachment(Root);
+        Card->RegisterComponent();
+        Beams.Cards[I] = Card;
+        Beams.Glows[I] = Own;
+    }
+    Beams.Holder = Holder;
+    PalmCity::Did(TEXT("police beams"));
+    return true;
+}
+
+void BeamDarken(int32 I)
+{
+    if (USpotLightComponent* const Light = Beams.Lights[I].Get()) Light->SetVisibility(false);
+    if (UStaticMeshComponent* const Card = Beams.Cards[I].Get()) Card->SetVisibility(false);
+    Beams.Each[I] = FBeamLamp();
+}
+
+// Beside the windscreen, on the side to which it shines.
+FVector BeamFrom(const APalmVehicle& Car, bool bLeft)
+{
+    const UBoxComponent* const Box = Cast<UBoxComponent>(Car.GetRootComponent());
+    const FVector Half = Box ? Box->GetUnscaledBoxExtent() : Car.GetHullExtentOld();
+    return Car.GetActorTransform().TransformPositionNoScale(FVector(Half.X * .2, (bLeft ? -1. : 1.) * (Half.Y + 7.), Half.Z * .5));
+}
+
+// Where whoever holds it turns it. False: he has no use for it now.
+bool BeamWants(const APalmVehicle& Car, const FBeamLamp& L, const FPalmBelief& B, double Now, FVector& Way)
+{
+    if (Car.IsHidden() || !Car.IsResponding() || Car.GetDriverCharacter()) return false;
+    const FVector From = BeamFrom(Car, L.bLeft), To = B.At - From;
+    const double Away = To.Size2D();
+    // Nobody is in it to turn it: so it stays as he has left it.
+    if (FPalmPoliceCrew::Left(Car) > 1) { Way = L.Way; return !Way.IsNearlyZero(); }
+    if (!B.Lost())
+    {
+        if (B.bDrives || Away < 300. || Away > BeamOnHim) return false;
+        Way = (To + FVector(0., 0., 10.)).GetSafeNormal();
+        return true;
+    }
+    // Over the place where he was seen last, as long as that is news; else along the house fronts on its own side of the street, and never quite evenly.
+    const double S = Now * .85 + L.Hand, Swings = .8 * FMath::Sin(S) + .2 * FMath::Sin(2.3 * S + L.Hand);
+    const bool bThere = Away > 400. && Away < 3000. && B.Since < 30.;
+    const double Yaw = bThere ? To.Rotation().Yaw + 16. * Swings : Car.GetActorRotation().Yaw + 62. + 38. * Swings;
+    Way = FRotator(-1.5 + 2.2 * FMath::Sin(S * .63 + 1.), Yaw, 0.).Vector();
+    return true;
+}
+}
+
+void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
+{
+    const bool bOurs = Beams.World.Get() == &World;
+    const APlayerController* const PC = World.GetFirstPlayerController();
+    float Dark = 0.f;
+    if (!Cars.IsEmpty() && PC && PC->PlayerCameraManager && CVarPoliceBeam.GetValueOnGameThread() != 0 && FPalmBelief::On() && FPalmBelief::Of(World).How != FPalmBelief::EHow::Nobody)
+        Dark = FMath::Clamp((PalmCity::Dark(&World) - .3f) / .4f, 0.f, 1.f);
+    if (Dark <= 0.f || !BeamPrepare(World))
+    {
+        if (!bOurs || !Beams.bShown) return;
+        for (int32 I = 0; I < MostBeams; ++I) BeamDarken(I);
+        Beams.bShown = false;
+        return;
+    }
+    const FPalmBelief& B = FPalmBelief::Of(World);
+    const FVector Camera = PC->PlayerCameraManager->GetCameraLocation();
+    const double Now = World.GetTimeSeconds();
+    const float Dt = World.GetDeltaSeconds();
+    const auto Away = [&Camera](const APalmVehicle& V) { return FVector::DistSquared(V.GetActorLocation(), Camera); };
+
+    // The nearest two that have a use for it; whoever has one keeps it unless another one is much nearer.
+    APalmVehicle* Next = nullptr;
+    FVector Way;
+    for (APalmVehicle* const V : Cars)
+    {
+        if (!V || Beams.Each[0].Car.Get() == V || Beams.Each[1].Car.Get() == V || Away(*V) > FMath::Square(BeamSeen) || (Next && Away(*V) >= Away(*Next))) continue;
+        if (FPalmPoliceCrew::Left(*V) < 2 && BeamWants(*V, FBeamLamp(), B, Now, Way)) Next = V;
+    }
+    for (int32 I = 0; I < MostBeams && Next; ++I)
+    {
+        FBeamLamp& L = Beams.Each[I];
+        if (L.Car.IsValid()) continue;
+        L = FBeamLamp();
+        L.Car = Next;
+        L.Hand = double(Next->GetUniqueID() % 97) * .37;
+        Beams.bShown = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_BEAM lit unit=%s lamp=%d lost=%d away=%.0f dark=%.2f t=%.2f"), *Next->GetName(), I, B.Lost() ? 1 : 0, FMath::Sqrt(Away(*Next)), Dark, Now);
+        Next = nullptr;
+    }
+    if (Next && (Now > Beams.SwapAt || Now < Beams.SwapAt - 2.))
+    {
+        Beams.SwapAt = Now + 1.;
+        FBeamLamp& Last = Away(*Beams.Each[0].Car) > Away(*Beams.Each[1].Car) ? Beams.Each[0] : Beams.Each[1];
+        if (Away(*Last.Car) > 2. * Away(*Next)) Last.bGoes = true;
+    }
+
+    Beams.Turn = (Beams.Turn + 1) % MostBeams;
+    const float Gain = Dark * FMath::Max(CVarPoliceBeamGlow.GetValueOnGameThread(), 0.f);
+    for (int32 I = 0; I < MostBeams; ++I)
+    {
+        FBeamLamp& L = Beams.Each[I];
+        const APalmVehicle* const Car = L.Car.Get();
+        USpotLightComponent* const Light = Beams.Lights[I].Get();
+        bool bLit = Car && Light && !L.bGoes && Away(*Car) < FMath::Square(BeamSeen * 1.15) && BeamWants(*Car, L, B, Now, Way);
+        if (bLit)
+        {
+            // There is one on either side of the car: it goes out here before it is lit there.
+            const double Aside = FMath::FindDeltaAngleDegrees(Car->GetActorRotation().Yaw, Way.Rotation().Yaw);
+            if ((Aside < 0.) != L.bLeft && FMath::Abs(Aside) > 8. && FMath::Abs(Aside) < 172.)
+            {
+                if (L.Share > 0.f) bLit = false;
+                else { L.bLeft = !L.bLeft; L.Way = FVector::ZeroVector; L.bLooked = false; }
+            }
+        }
+        L.Share = FMath::FInterpConstantTo(L.Share, bLit ? 1.f : 0.f, Dt, bLit ? 4.f : 7.f);
+        if (!bLit && (L.Share <= 0.f || !Car || !Light))
+        {
+            const bool bKeeps = Car && Light && !L.bGoes && BeamWants(*Car, L, B, Now, Way);     // only for the other side
+            if (bKeeps) { Light->SetVisibility(false); if (UStaticMeshComponent* const Card = Beams.Cards[I].Get()) Card->SetVisibility(false); }
+            else if (Car || (Light && Light->IsVisible())) BeamDarken(I);
+            continue;
+        }
+        const FVector At = BeamFrom(*Car, L.bLeft);
+        if (L.Way.IsNearlyZero()) L.Way = Way;
+        else if (bLit)
+        {
+            const FRotator Is = L.Way.Rotation(), To = Way.Rotation();
+            const double Most = BeamTurns * Dt, Turn = FMath::FindDeltaAngleDegrees(Is.Yaw, To.Yaw);
+            L.Way = FRotator(FMath::FInterpTo(Is.Pitch, To.Pitch, double(Dt), 6.), Is.Yaw + FMath::Clamp(Turn * FMath::Min(9. * Dt, 1.), -Most, Most), 0.).Vector();
+        }
+        if (I == Beams.Turn || !L.bLooked)
+        {
+            FCollisionObjectQueryParams Things(ECC_WorldStatic);
+            Things.AddObjectTypesToQuery(ECC_Vehicle);
+            FHitResult Hit;
+            const bool bHit = World.LineTraceSingleByObjectType(Hit, At, At + L.Way * BeamThrows, Things, FCollisionQueryParams(SCENE_QUERY_STAT(PalmPoliceBeam), false, Car)) && !Hit.bStartPenetrating;
+            L.Free = bHit ? FMath::Max(double(Hit.Distance), 120.) : BeamThrows;
+        }
+        // As bright on the wall as if it went on, and nothing behind it. Neither a white patch near by nor nothing at all across the street: he opens and closes it.
+        const double Want = FMath::Min(L.Free * 1.1 + 200., BeamThrows);
+        L.Reach = !L.bLooked || Want < L.Reach ? Want : FMath::FInterpTo(L.Reach, Want, double(Dt), 8.);
+        const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(L.Free / L.Reach, 1.), 4.));
+        const double Falls = B.Lost() ? L.Free : FMath::Min(L.Free, FVector::Dist(At, B.At));
+        const float Power = float(FMath::Clamp(BeamLux * FMath::Square(Falls * .01), BeamLeast, BeamMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.2));
+        L.Power = !L.bLooked ? Power : FMath::FInterpTo(L.Power, Power, Dt, 7.f);
+        L.bLooked = true;
+        const double Off = FVector::Dist(Camera, At);
+        const float On = L.Share * Gain * float(1. - FMath::SmoothStep(.85, 1.15, Off / BeamSeen));
+        Light->SetAttenuationRadius(float(L.Reach));
+        Light->SetIntensity(L.Power * On);
+        Light->SetWorldLocationAndRotation(At + L.Way * 8., L.Way.Rotation());
+        if (!Light->IsVisible()) Light->SetVisibility(true);
+
+        UStaticMeshComponent* const Card = Beams.Cards[I].Get();
+        UMaterialInstanceDynamic* const Own = Beams.Glows[I].Get();
+        if (!Card || !Own) continue;
+        const FVector Eye = (Camera - At).GetSafeNormal();
+        const double Facing = Eye | L.Way;
+        const float Blinds = FMath::Pow(float(FMath::Clamp(Facing, 0., 1.)), 8.f), Glass = On * FMath::Lerp(.25f, 1.4f, Blinds) * float(FMath::Clamp((Facing + .3) * 3., 0., 1.));
+        const bool bGlass = Glass > .004f;
+        if (Card->IsVisible() != bGlass) Card->SetVisibility(bGlass);
+        if (!bGlass) continue;
+        const double Size = FMath::Lerp(13., 26., double(Blinds)) * FMath::Clamp(Off / 2200., 1., 2.2);
+        if (FMath::Abs(Glass - L.Glass) > .02f + .06f * Glass) { L.Glass = Glass; Own->SetScalarParameterValue(TEXT("Glow"), Glass); }      // not every frame
+        Card->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Eye).ToQuat(), At + L.Way * 11., FVector(Size / 100.)));
+    }
+}

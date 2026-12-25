@@ -983,6 +983,14 @@ void UPalmDirector::AskNext(const APlayerController& PC, const TCHAR* Reason, do
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmDirector), false, Who);
         if (GetWorld()->LineTraceSingleByObjectType(Floor, Him.At, Him.At - FVector(0., 0., 300.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) Him.Drop = Him.At.Z - Floor.ImpactPoint.Z;
     }
+    else if (const ACharacter* const Person = PalmShots::Beats() ? Cast<ACharacter>(Him.Who.Get()) : nullptr)
+    {
+        // On his heels he is nearer to the ground, and so is his face.
+        static const FName Head(TEXT("head"));
+        Him.Drop = Person->GetSimpleCollisionHalfHeight();
+        const USkeletalMeshComponent* const Body = Person->GetMesh();
+        Him.Head = Body && Body->DoesSocketExist(Head) ? FMath::Clamp(Body->GetSocketLocation(Head).Z - Him.At.Z, 10., 90.) : Him.Drop * .7;
+    }
     const double Soon = FMath::Clamp(Lead, 0., EditEarly);
     Light(Soon);
     if (Now != Scene || Him.With != Met)
@@ -1070,7 +1078,7 @@ const TCHAR* UPalmDirector::Changes(PalmCut::EScene Now, float Step)
 // What has just begun is seen to its end; then his face, or the front of his car; and then the whole place.
 void UPalmDirector::Reacts(const FPalmEvent& What, const FVector& At)
 {
-    if (!PalmCut::IsOn() || !bFilms || bMoment || Only.IsValid() || What.Kind == EPalmEvent::Lightning || Clock < ReactedAt + 8.) return;
+    if (!PalmCut::IsOn() || !bFilms || bMoment || Only.IsValid() || Rig.Shot().bStays || What.Kind == EPalmEvent::Lightning || Clock < ReactedAt + 8.) return;
     if (FVector::DistSquared2D(What.Where, At) > FMath::Square(What.Kind == EPalmEvent::Shot || What.Kind == EPalmEvent::Thrown ? 3500. : 6000.)) return;
     ReactedAt = Clock;
     Rig.Ends(FMath::Max(1.3, 2. - Rig.Age()));
@@ -1102,6 +1110,8 @@ void UPalmDirector::Counts(const FVector& At)
     Before.Flow = Flow;
     Before.bReacts = false;
     Before.Backs = !bMate && FVector::DotProduct(From.GetSafeNormal2D(), Him.Faces()) < -.3 ? Before.Backs + 1 : 0;
+    if (Him.bCar || (!Him.bChased && !Only.IsValid())) Before.Runs = Before.Feet = 0;
+    else { ++Before.Runs; Before.Feet += Plan.Chosen.Kind == EKind::Low; }
     ++Before.Place;
     if (Size >= 4) Before.Whole = 0.;
     LastMix = Plan.Chosen.Mix;
@@ -1134,6 +1144,8 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     if (bThrough) bFresh = true;
     else if (!Ride || MovesFor > 2.6 || Clock > ThroughAt + 14.) bFresh = false;
     Him.bSetsOff = bFresh && !bThrough;
+    if (Him.bCar || MovesFor > .5) bHid = false;
+    Him.bHides = bHid;
     Before.Whole = bFilms && Before.Size >= 4 ? 0. : Before.Whole + Step;
 
     if (bFilms && bOnlyDue && Twin.IsValid())       // the one that was asked for is not there yet
@@ -1171,6 +1183,26 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         }
         else
         {
+            // He has got away from them, sits down in some corner and holds his breath: his face, and that picture stays for as long as he does.
+            const bool bStays = Rig.Shot().bStays, bCovered = bStays && IsWhy(Over, TEXT("hidden")) && Rig.Age() > 2.5;
+            AwayFor = bStays && FVector::DotProduct(FRotator(0., Him.Yaw, 0.).Vector(), (At - Him.At).GetSafeNormal2D()) < -.1 ? AwayFor + Step : 0.;
+            if (bStays && bHid && !Why && AwayFor < 1. && !bCovered && !IsWhy(Over, TEXT("time")) && !IsWhy(Over, TEXT("gone"))) return;
+            if (bStays && !bHid && !Over && Rig.Age() > 1.4) Over = TEXT("go");
+            const ACharacter* const Person = bBeats && Him.bChased && !Him.bCar && Now == EScene::Chased && !IsWhy(Why, TEXT("hides")) && (!bHid || AwayFor >= 1. || bCovered) ? Cast<ACharacter>(Him.Who.Get()) : nullptr;
+            if (Person && Person->bIsCrouched && StillFor > .05 && (Why || Over || Rig.Age() > 1.4) && PalmCity::QuietFor(this) > 1.)
+            {
+                if (StillFor < .45 || (FMath::Abs(Him.Turning) > 25. && StillFor < 1.2))        // he is not down yet, or still looks about for where they are
+                {
+                    Why = nullptr;
+                    Plan = FPlan();
+                    return;
+                }
+                Him.bHides = bHid = true;
+                AwayFor = 0.;
+                Why = TEXT("hides");
+                Failed = 0;
+                return AskNext(PC, Why, .05, Now);
+            }
             // He has got by after all, or backs away from it: that camera looks at the place, and not after him.
             if (!Over && Rig.Shot().Kind == EKind::Path && Rig.Age() > .7 && Him.Going.Size2D() > 300. && FVector::DistSquared2D(Him.At, Him.Meets) > FMath::Square(Him.Half.X + 500.)) Over = TEXT("passed");
             // The blow is seen from beside it, and by a camera that is there before he is.
@@ -1195,6 +1227,13 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
             if (Over && Spoilt(Over) && Rig.Age() < (bBeats ? 1.4 : .8) && !IsWhy(Over, TEXT("gone")) && !IsWhy(Over, TEXT("left"))) Over = nullptr;       // two cuts in half a second are worse than a mast
             if (IsWhy(Over, TEXT("time")) && Before.bReacts) Over = TEXT("react");
             if (!Over) Over = Changes(Now, Step);
+            // He is on his feet and they are after him: which way he runs is known in a moment, and only then is there a picture of it.
+            if (bBeats && !Why && (IsWhy(Over, TEXT("time")) || IsWhy(Over, TEXT("react")) || IsWhy(Over, TEXT("chase"))) && Now == EScene::Chased && !Him.bCar && Before.Runs == 0
+                && (Him.Going.Size2D() < 240. || FMath::Abs(Him.Turning) > 140.) && (Rig.Age() < 4.5 || Clock < ThroughAt + 2.5))
+            {
+                Plan = FPlan();
+                return;
+            }
             if (Over && !Why) Why = Over;
             if (!Why && !Plan.bBegun && Rig.Left() < EditEarly) AskNext(PC, nullptr, Rig.Left(), Now);
         }
@@ -1223,10 +1262,11 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         return;
     }
     if (!Why) return;
-    const bool bWreck = IsWhy(Why, TEXT("wreck"));
+    const bool bWreck = IsWhy(Why, TEXT("wreck")) || IsWhy(Why, TEXT("hides"));
     if (bWreck && !Plan.Found())
     {
-        UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=wreck by=%s"), Plan.Tries.Num(), Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
+        UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s by=%s"), Plan.Tries.Num(), Why, Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
+        if (IsWhy(Why, TEXT("hides")) && !Rig.Shot().bStays) { bHid = false; StillFor = 0.; }          // and once more in a moment
         Why = nullptr;
         Plan = FPlan();
         return;
@@ -1261,6 +1301,14 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         if (Plan.Found() && CanUse() && CutTo(PC)) return;
     }
     if (Plan.Found() && Urgent == 0.) { Urgent = Clock; return AskNext(PC, Why, .05, Now); }       // it was a good place a moment ago: once more
+    if (IsWhy(Why, TEXT("hides")) && bFilms && !bOnly)          // better what runs than his back
+    {
+        if (!Rig.Shot().bStays) { bHid = false; StillFor = 0.; }
+        Why = nullptr;
+        Plan = FPlan();
+        Urgent = 0.;
+        return;
+    }
     const int32 Misses = ++Failed;
     UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s in_a_row=%d by=%s"), Plan.Tries.Num(), Plan.Found() ? TEXT("late") : TEXT("blocked"), Failed, Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
     Before.Misses = Misses;

@@ -1022,6 +1022,13 @@ FPalmChase::FAsk FPalmChase::Asks(FUnit& U, double Now)
         else if (Room > 240.) A.Pace = HisPace - Slower + FMath::Clamp((Wants - Room) * .25, -120., 60.);
         else A.Pace = HisPace + 90. - (Room < 110. && Him.Level < 5 ? 0. : .7 * Slower);      // it holds him up and does not hang on his bumper
         A.Pace = HisPace < 200. ? (Room > 420. ? 0. : 350.) : FMath::Max(A.Pace, 420.);
+        // It has to stop for a queue: beside his way then, and not in it. To the other side if this one is too narrow and there is still time.
+        if (HisPace > 900. && U.Most < HisPace - 450. && Room < 5000.)
+        {
+            const double Needs = 2. * U.Half.Y + 60., Here = U.D < HisAside ? -1. : 1.;
+            const bool bOver = SideRoom(Here) < Needs && SideRoom(-Here) > Needs && Room > (HisPace - Fast) * 1.6;
+            A.Aside = HisAside + (bOver ? -Here : Here) * (Him.Half.Y + U.Half.Y + 60.);
+        }
         // He comes up much too fast: as quick as it can, and out of his way.
         if (HisPace - Fast > 350. && Room < (HisPace - Fast) * 1.1) { A.Pace = U.Top; A.Aside = HisAside + (U.D < HisAside ? -1. : 1.) * (Him.Half.Y + U.Half.Y + 60.); }
         Says(Room - Wants - 500., HisPace - Fast);

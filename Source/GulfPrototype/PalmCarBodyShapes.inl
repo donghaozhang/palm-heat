@@ -247,6 +247,15 @@ const FGrip Grips[] = {
     { Pickup, true, 30., 10., 108.2, 111.4, 101.6, 2 }, { SUV, true, 8.2, -11.8, 108.2, 111.4, 101.6, 2 }, { SUV, false, -90.4, -110.4, 108.9, 112.1, 101.1, 2 },
 };
 
+/** The hollow for the fingers behind each of them, in the same order: the flank there at the lower edge of the handle, how much it widens downwards and forwards, from where to where the dark goes, how deep. */
+struct FCup { double Skin, Down, Ahead, Low, High, Deep; };
+const FCup Cups[] = {
+    { 90.28, .175, .05, 74.7, 77.9, 1.7 }, { 87.85, .085, -.1, 75.7, 78.3, 1.3 }, { 86.55, .08, .2, 81.3, 83.3, 1. },
+    { 85.58, .157, -.05, 84.1, 88.2, .75 }, { 85.55, .17, .02, 86., 90.2, 1.1 },
+    { 98.9, 0., 0., 106., 112.4, .25 }, { 98.9, 0., 0., 106., 112.4, .25 }, { 99.17, 0., 0., 106.6, 113., .3 },
+};
+static_assert(UE_ARRAY_COUNT(Cups) == UE_ARRAY_COUNT(Grips), "one hollow to a handle");
+
 inline void AddGrip(FPart& Part, const FGrip& Grip, double Side)
 {
     const double L = Grip.Low, H = Grip.High, Out = Grip.Out;
@@ -254,6 +263,17 @@ inline void AddGrip(FPart& Part, const FGrip& Grip, double Side)
     if (Grip.Style == 2) for (const FVector2D& Each : { FVector2D(-2.6, H + .3), FVector2D(-.3, H + .35), FVector2D(.4, H), FVector2D(.7, H - .8), FVector2D(.7, L + .8), FVector2D(.4, L), FVector2D(-.3, L - .35), FVector2D(-2.6, L - .3) }) Outline.Add(Each);
     else for (const FVector2D& Each : { FVector2D(-.7, H + .3), FVector2D(.8, H + .25), FVector2D(1.45, H - .2), FVector2D(1.8, H - 1.1), FVector2D(1.8, L + .7), FVector2D(1.45, L), FVector2D(.7, L - .3), FVector2D(-.4, L - .2) }) Outline.Add(Each);
     const TArray<double> Along = { Grip.Front + .35, Grip.Front - .15, Grip.Rear + .15, Grip.Rear - .35 };
+    // The car has the hollow, but so small a thing gets no shade of its own and is as pale as the door. A dark ground in it: where the door is further out, it hides it, so the edge is the car's own.
+    const FCup& Cup = Cups[&Grip - Grips];
+    TArray<FVector> Dark;
+    for (int32 R = 0; R <= 4; ++R)
+        for (int32 C = 0; C <= 8; ++C)
+        {
+            const double T = R * .25, U = C * .25 - 1., Round = U * U * U * U, Z = FMath::Lerp(Cup.High, Cup.Low, T * (Grip.Style == 0 ? 1. - .35 * Round : 1.));
+            const double Bed = Grip.Style == 2 ? 1. : (1. - Round) * (Grip.Style == 1 ? 1. - T * T * T : 1.);
+            Dark.Add(FVector(FMath::Lerp(Grip.Front - .8, Grip.Rear + .8, C * .125), Side * (Cup.Skin + Cup.Down * (L - Z) - Cup.Ahead * U - .3 - Cup.Deep * Bed), Z));
+        }
+    Part.Sheet(Dark, 9, Side, Soot);
     const auto Level = [Out](double) { return Out; };
     Part.Rail(Along, Outline, Side, Grip.Style == 0 ? Satin : Bright, Level, true);
     if (Grip.Style == 0)    // a bright line let into it

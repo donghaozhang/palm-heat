@@ -48,7 +48,7 @@ inline void AddFlare(FPart& Part, const FArch& Arch, const int16* Foot, const FV
     TArray<FVector> Points;
     for (int32 I = 0; I < Arch.Count; ++I)
     {
-        const double Turn = FMath::DegreesToRadians(Arch.From + 7.5 * I), Raised = FMath::Clamp(.2 + .27 * FMath::Min(I, Arch.Count - 1 - I), 0., 1.);
+        const double Turn = FMath::DegreesToRadians(Arch.From + 7.5 * I), Raised = FMath::Min(-.06 + .3 * FMath::Min(I, Arch.Count - 1 - I), 1.);        // both ends dip into the body: it is open there
         for (const FVector2D& Each : Outline)
         {
             const double R = Arch.Edge[I][0] * .1 + Each.X, Skin = FMath::Lerp(Arch.Edge[I][1] * .1, Foot[I] * .1, FMath::Clamp(Each.X / 9., 0., 1.));
@@ -58,15 +58,25 @@ inline void AddFlare(FPart& Part, const FArch& Arch, const int16* Foot, const FV
     Part.Sheet(Points, UE_ARRAY_COUNT(Outline), -Side, Stuff, Slot);
 }
 
-/** A dam under the front bumper, as wide as the car. */
+/** A dam under the front bumper: round both corners of it and back to the wheels, where it runs out. */
 inline void AddChin(FPart& Part)
 {
-    static const double Bumper[] = { 237.7, 237.6, 236.8, 235.5, 233.9, 231.9, 229.2, 226., 214. };        // how far ahead it reaches, every ten centimetres from the middle
-    const auto Ahead = [](double Y) { const double A = FMath::Min(FMath::Max(Y, -Y) * .1, 7.99); const int32 I = int32(A); return FMath::Lerp(Bumper[I], Bumper[I + 1], A - I); };
-    Part.Carry(35, { {-9., 25.8}, {-1.2, 25.5}, {.6, 24.9}, {1.3, 23.6}, {3.1, 18.4}, {3.1, 17.5}, {2.4, 17.}, {-9., 17.6}, {-9., 25.8} }, Satin, 0, [&](int32 I, const FVector2D& Q)
+    struct FAt { double X, Y, Foot, Full; };        // the lower edge of the bumper from the middle to a wheel, and how much there is of the dam
+    static const FAt Path[] = {
+        { 237.7, 0., 24.6, 1. }, { 237.6, 9., 24.6, 1. }, { 236.8, 20., 24.5, 1. }, { 235.5, 31., 24.4, 1. }, { 233.7, 42., 24.4, 1. }, { 231.6, 52., 24.3, 1. },
+        { 229.2, 60.6, 24.2, 1. }, { 227.1, 67.2, 24.1, 1. }, { 225.4, 71.8, 24.1, 1. }, { 223.3, 74.9, 23.9, .97 }, { 221.2, 76.95, 23.8, .92 }, { 217.9, 78.3, 23.7, .85 },
+        { 212.6, 79.4, 23.4, .76 }, { 206., 80.2, 23.1, .68 }, { 197., 81., 22.95, .6 }, { 186., 81.9, 22.7, .52 }, { 178., 82.55, 22.6, .42 }, { 172.2, 83., 22.5, .24 },
+    };
+    constexpr int32 Half = UE_ARRAY_COUNT(Path) - 1;
+    Part.Carry(2 * Half + 1, { {-6., 1.2}, {-1.2, .9}, {.6, .3}, {1.3, -1.}, {3.1, -6.2}, {3.1, -7.1}, {2.4, -7.6}, {-6., -7.}, {-6., 1.2} }, Satin, 0, [](int32 I, const FVector2D& Q)
     {
-        const double Y = -82. + 164. * I / 34., Lean = (Ahead(Y + 3.) - Ahead(Y - 3.)) / 6., Full = FMath::Min(1., .3 + (82. - FMath::Max(Y, -Y)) / 11.);
-        return FVector(Ahead(Y), Y, 25.8 + (Q.Y - 25.8) * Full) + FVector(1., -Lean, 0.).GetSafeNormal() * Q.X;
+        const int32 K = I < Half ? Half - I : I - Half;
+        const FAt& At = Path[K];
+        const FAt& Before = Path[FMath::Max(K - 1, 0)];
+        const FAt& After = Path[FMath::Min(K + 1, Half)];
+        const FVector Out = K == 0 ? FVector(1., 0., 0.) : FVector(After.Y - Before.Y, Before.X - After.X, 0.).GetSafeNormal();
+        const double Far = Q.X > 0. ? Q.X * At.Full : Q.X;
+        return FVector(At.X + Out.X * Far, (I < Half ? -1. : 1.) * (At.Y + Out.Y * Far), At.Foot + (Q.Y < 0. ? Q.Y * At.Full : Q.Y));
     });
 }
 

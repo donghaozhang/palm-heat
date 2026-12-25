@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -312,6 +313,7 @@ void UPalmHitMarker::Draw(AHUD* HUD, UCanvas*)
     {
         int32 W = 0, H = 0;
         PC->GetViewportSize(W, H);
+        if (const ULocalPlayer* const Man = PC->GetLocalPlayer(); Man && Man->Size.X > 0. && Man->Size.Y > 0.) { W = FMath::RoundToInt32(W * Man->Size.X); H = FMath::RoundToInt32(H * Man->Size.Y); }      // the part of the window that is his: with palm.Twin 1 two cameras share it
 
         const float S = FMath::Clamp(FMath::Min(W / 1400.f, H / 850.f), .55f, 1.55f);
         const float Alpha = 1.f - Past / FMath::Max(.01f, Cfg.Fade);

@@ -89,9 +89,11 @@ inline FTakes Takes(const FSpan& Slow, double Goes, double OwnHalf, double Fast)
 }
 
 // May he: nobody comes at him on a part of the street he needs, nobody is in it before him or comes up in it from behind, and there is a gap to pull in to.
-inline bool MayPass(const TArray<FOther, TInlineAllocator<32>>& Others, const FOther& Slow, double Side, const FVector2D& Own, double Speed, double Fast)
+// More is the road he wants to have over: before he pulls out he asks for more than when he is out there, so he seldom has to think better of it.
+inline bool MayPass(const TArray<FOther, TInlineAllocator<32>>& Others, const FOther& Slow, double Side, const FVector2D& Own, double Speed, double Fast, double More)
 {
-    const FTakes T = Takes(Slow.Span, Slow.Goes, Own.X, Fast);
+    FTakes T = Takes(Slow.Span, Slow.Goes, Own.X, Fast);
+    T.Road += More;
     for (const FOther& O : Others)
     {
         if (O.Id == Slow.Id) continue;

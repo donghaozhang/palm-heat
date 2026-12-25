@@ -25,7 +25,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarSquadHunt(TEXT("palm.Squad.Hunt"), 1, TEXT("0: each of the police searches for himself, and only the places to which it is straight on from where he was last seen (as before). 1: they go in twos, round corners and into passages, look under the cars and ask whoever comes by"));
 
-TAutoConsoleVariable<int32> CVarSquadPosts(TEXT("palm.Squad.Posts"), 1, TEXT("0: police who search always go in twos, and look first where they come by first (as before). 1: as long as there are four of them or fewer each has a place of his own; if there is a passage near where they lost him one goes in and one keeps its corner"));
+TAutoConsoleVariable<int32> CVarSquadPosts(TEXT("palm.Squad.Posts"), 1, TEXT("0: police who search always go in twos, and look first where they come by first (as before). 1: the first four of them have a place each and only those beyond that go in twos; if there is a passage near where they lost him one goes in and one keeps its corner"));
 
 TAutoConsoleVariable<int32> CVarSquadSlip(TEXT("palm.Squad.Slip"), 1, TEXT("0: police who search and meet somebody in a narrow passage stand there breast to breast (as before). 1: they go past each other, each on his right"));
 
@@ -586,7 +586,7 @@ void UPalmSquad::Begin(FMan& M, EPalmHunt Act, double Seconds, double Now)
         P.GetActorLocation().X, P.GetActorLocation().Y, M.Hide, Now);
 }
 
-// Two by two, whoever stands nearest to whom. The one nearer to the place goes first. As long as there are few of them each goes by himself, until they give up.
+// Two by two, whoever stands nearest to whom. The one nearer to the place goes first. The first few of them each go by themselves, until they give up.
 void UPalmSquad::Pairs(double Now)
 {
     if (Now < PairsAt) return;

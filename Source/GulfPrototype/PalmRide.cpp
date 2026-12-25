@@ -793,9 +793,10 @@ bool FPalmRide::Hushed(APalmVehicle& V)
     if (S->Asked < 0.) S->Asked = Now;
     if (Now - S->Asked > .9) return true;           // wedged somewhere or shoved about: that keeps nobody in
     // Near to where it hangs, and nothing pulls at it any more but its own weight on a slope.
-    const auto Calms = [](float Is, float Aim, float Ground, float Rate)
+    const float Sags = S->bHeft ? .2f : .15f;       // soft springs give more to a slope
+    const auto Calms = [Sags](float Is, float Aim, float Ground, float Rate)
     {
-        return FMath::Abs(Is - Aim) < .6f && FMath::Abs(Aim - Ground) < .3f + .2f * FMath::Abs(Ground) && FMath::Abs(Rate) < 5.f;
+        return FMath::Abs(Is - Aim) < .6f && FMath::Abs(Aim - Ground) < .3f + Sags * FMath::Abs(Ground) && FMath::Abs(Rate) < 5.f;
     };
     const FPalmRideBody& B = S->Body;
     return Calms(B.Nod, B.AimNod, B.GroundNod, B.NodRate) && Calms(B.Lean, B.AimLean, B.GroundLean, B.LeanRate) && FMath::Abs(B.Z - B.AimZ) < .6f && FMath::Abs(B.Rise) < 6.f;

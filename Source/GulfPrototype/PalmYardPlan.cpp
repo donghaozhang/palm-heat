@@ -441,7 +441,8 @@ void FSite::Basin(double X, double Y)
         }
         Far.Add(FVector2D(X, Y) + Way * Low);
     }
-    L.Band(Out, Far, Deck, Laid(E::Slabs, 0xF7DCCB, .62f));
+    // Of the colour of sand: a white one is a blot in the sun, and what stands on it is speckled with its light.
+    L.Band(Out, Far, Deck, Laid(E::Slabs, 0xDCB18D, .62f));
     L.Skirt(Far, Ground - 6., Deck, Of(E::Plaster, Rose, .8f), true);
     // Two stripes round the pool, so that its shape is seen from far above.
     L.Band(Put(Plan.Basin.Rim(64., Round)), Put(Plan.Basin.Rim(112., Round)), Deck + .3, Laid(E::Slabs, Coral, .82f));
@@ -1076,7 +1077,7 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
                 Solids.Add({FVector(At, 6., 64.), FVector(18., 18., 66.)});
             }
             const FVector2D Path[] = {{S0 + 190., -10.}, {S0 + 410., -10.}, {S0 + 410., 470.}, {S0 + 190., 470.}};
-            L.Patch(Path, Ground + 1.2, Laid(E::Slabs, 0xF7DCCB, .5f, .2f));
+            L.Patch(Path, Ground + 1.2, Laid(E::Slabs, 0xDCB18D, .5f, .2f));
             Site.Plant(S0 + 190., 2900., Ground, 640., true);
             Site.Plant(X + 150., 2960., Ground, 520., true);
             Site.Plant(X + 1240., 3000., Ground, 700., true);
@@ -1128,13 +1129,13 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             const uint32 Rays[] = {0xF6D560, 0xF49A55, 0xEF5F7E, 0x7A62B8, 0x27A7A6};
             for (int32 I = 0; I < 5; ++I) L.Arc(Corner, I ? 150. + 90. * I : 0., 230. + 90. * I, 180., 285., Z + 1.2, On(Rays[I]), 28);
             const FPalmYardInk White = Laid(E::Court, 0xF7F5EE, 1.f);
-            const auto Line = [&](double Ax, double Ay, double Bx, double By) { L.Line(FVector2D(X + Ax, D + Ay), FVector2D(X + Bx, D + By), 5.5, Z + 1.5, White); };
-            Line(-Hl - 2.7, -Hw, Hl + 2.7, -Hw);
-            Line(-Hl - 2.7, Hw, Hl + 2.7, Hw);
+            const auto Line = [&](double Ax, double Ay, double Bx, double By) { L.Line(FVector2D(X + Ax, D + Ay), FVector2D(X + Bx, D + By), 8., Z + 1.5, White); };       // a thinner one is broken into dashes from afar
+            Line(-Hl - 4., -Hw, Hl + 4., -Hw);
+            Line(-Hl - 4., Hw, Hl + 4., Hw);
             Line(-Hl, -Hw, -Hl, Hw);
             Line(Hl, -Hw, Hl, Hw);
             Line(0., -Hw, 0., Hw);
-            L.Arc(FVector2D(X, D), 180., 185.5, 0., 360., Z + 1.6, White, 56);
+            L.Arc(FVector2D(X, D), 178., 186., 0., 360., Z + 1.6, White, 56);
             for (const double Side : {-1., 1.})
             {
                 Line(Side * Hl, -245., Side * (Hl - 580.), -245.);
@@ -1143,8 +1144,8 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
                 Line(Side * Hl, -676., Side * (Hl - 158.), -676.);
                 Line(Side * Hl, 676., Side * (Hl - 158.), 676.);
                 const double From = Side > 0. ? 90. : -90.;
-                L.Arc(FVector2D(X + Side * (Hl - 158.), D), 673., 678.5, From, From + 180., Z + 1.6, White, 56);
-                L.Arc(FVector2D(X + Side * (Hl - 580.), D), 177., 182.5, From, From + 180., Z + 1.6, White, 32);
+                L.Arc(FVector2D(X + Side * (Hl - 158.), D), 672., 680., From, From + 180., Z + 1.6, White, 56);
+                L.Arc(FVector2D(X + Side * (Hl - 580.), D), 176., 184., From, From + 180., Z + 1.6, White, 32);
                 Site.Goal(X + Side * (Hl + 34.), D, Side > 0. ? 180. : 0.);
             }
             Site.Wire(FVector2D(S0 + 40., 90.), FVector2D(X - 110., 90.), 330.);

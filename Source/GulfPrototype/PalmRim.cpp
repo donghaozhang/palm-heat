@@ -71,6 +71,11 @@ int32 UPalmRim::Mark(FMarks& Its, const AActor* Whose, int32 Most)
     if (!Whose) return 0;
     int32 Told = 0;
     TInlineComponentArray<UPrimitiveComponent*> Parts(Whose);
+    // What somebody else has hung on him or on the car, a gun, a driver, a lamp's glass, is in the picture, too.
+    TArray<USceneComponent*> Hung;
+    if (const USceneComponent* const Root = Whose->GetRootComponent()) Root->GetChildrenComponents(true, Hung);
+    for (USceneComponent* const Each : Hung)
+        if (UPrimitiveComponent* const Part = Each && Each->GetOwner() != Whose ? Cast<UPrimitiveComponent>(Each) : nullptr) Parts.Add(Part);
     for (UPrimitiveComponent* const Part : Parts)
     {
         if (!Part->IsRegistered() || Part->LightingChannels.bChannel2) continue;

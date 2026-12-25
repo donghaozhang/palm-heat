@@ -412,22 +412,27 @@ void UPalmRain::MoveSplashes(UWorld& World, const FVector& Camera, const FVector
     if (NextGround <= 0.f)
     {
         NextGround = .25f;
-        const FVector From = Camera + FVector(Ahead.X, Ahead.Y, 0.).GetSafeNormal() * 600.;
-        // Only what never moves can be the ground. And in the town there is none between a man's knee and the height of a van: what lies there is the roof of a parked car, a
-        // table, the top of a wall. With the first thing met from above, the drops burst in mid-air for seven metres round it, on doors and on people's backs.
+        // Only what never moves can be the ground. And in the town there is none between a man's knee and the height of a van: what lies there is the terrace of a hotel, the roof
+        // of a parked car, the top of a wall. With the first thing met from above, the drops burst in mid-air for seven metres round it, on doors and on people's backs.
         const FCollisionObjectQueryParams Fixed(ECC_WorldStatic);
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmRainGround), false, His);
+        const FCollisionQueryParams All(SCENE_QUERY_STAT(PalmRainGround), false, His);
+        const FVector Way = FVector(Ahead.X, Ahead.Y, 0.).GetSafeNormal();
         const double Knee = PalmBeachTraffic::Active() ? PalmBeachTraffic::RoadZ() + 50. : 1.e9, Van = Knee + 210.;
-        FHitResult Hit;
         bSplashGround = false;
-        for (int32 Try = 0; Try < 4 && World.LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 1200.), Fixed, Query); ++Try)
+        for (double Off = 600.; Off >= 0. && !bSplashGround; Off -= 300.)      // before a house: nearer, for the drops lie wide
         {
-            if (Hit.ImpactPoint.Z > Knee && Hit.ImpactPoint.Z < Van) { Query.AddIgnoredComponent(Hit.GetComponent()); continue; }
-            bSplashGround = !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .95
-                && !World.LineTraceTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 260.), Hit.ImpactPoint + FVector(0., 0., 3000.), Fixed, FCollisionQueryParams(SCENE_QUERY_STAT(PalmRainGround), false, His));
-            break;
+            const FVector From = Camera + Way * Off;
+            FCollisionQueryParams Query = All;
+            FHitResult Hit;
+            for (int32 Try = 0; Try < 4 && World.LineTraceSingleByObjectType(Hit, From, From - FVector(0., 0., 1200.), Fixed, Query); ++Try)
+            {
+                if (Hit.ImpactPoint.Z > Knee && Hit.ImpactPoint.Z < Van) { Query.AddIgnoredComponent(Hit.GetComponent()); continue; }
+                bSplashGround = !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .95
+                    && !World.LineTraceTestByObjectType(Hit.ImpactPoint + FVector(0., 0., 260.), Hit.ImpactPoint + FVector(0., 0., 3000.), Fixed, All);
+                break;
+            }
+            if (bSplashGround) SplashAt = Hit.ImpactPoint;
         }
-        if (bSplashGround) SplashAt = Hit.ImpactPoint;
     }
     SplashShare = FMath::FInterpConstantTo(SplashShare, bSplashGround ? 1.f : 0.f, DeltaTime, 4.f);
     const float Shown = Glow * SplashShare;

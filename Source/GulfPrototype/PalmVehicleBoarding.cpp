@@ -1,6 +1,7 @@
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 #include "PalmVehicleBoardingNewB.h"
+#include "PalmDriverFit.h"
 #include "PalmGuest.h"
 #include "GulfCharacter.h"
 #include "PalmHotelLobby.h"
@@ -867,6 +868,7 @@ void APalmVehicle::SeatRider(ACharacter* Character)
         Spine.SetRotation(Tilt*Spine.GetRotation());
         Rider->SetBoneTransformByName(TEXT("spine_01"),Spine,Space);
     }
+    const bool bFits=FPalmDriverFit::Seat(*Rider,GetBodyKey());     // before the legs, for it moves the hips
     BoardingLegs[0]={};
     BoardingLegs[1]={};
     bool bLegMarkers=Road.bPalmettoPrototype && CabinRow->bLegPath;
@@ -883,6 +885,7 @@ void APalmVehicle::SeatRider(ACharacter* Character)
         PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,FVector(1,-.32,.14));
         PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,FVector(1,.32,.14));
     }
+    if (bFits) return FPalmDriverFit::Steer(*Rider,GetBodyKey(),0.f);
     PlaceLimb(Rider,TEXT("upperarm_l"),TEXT("lowerarm_l"),TEXT("hand_l"),Anchors->LeftHand,FVector(-.4,-1,-.25));
     PlaceLimb(Rider,TEXT("upperarm_r"),TEXT("lowerarm_r"),TEXT("hand_r"),Anchors->RightHand,FVector(-.4,1,-.25));
     Rider->RefreshBoneTransforms();
@@ -899,6 +902,8 @@ bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, 
     // Where he sits: the driver's place, or the one on the other side with the hands on the knees.
     const auto Other = [](const FVector& P) { return FVector(P.X, -P.Y, P.Z); };
     UPoseableMeshComponent* Sitting = SitDown(Car, Root, *Source, bAtWheel ? Anchors->Pelvis : Other(Anchors->Pelvis), Anchors->TrunkLean, bAtWheel ? TEXT("SeatedStranger") : TEXT("SeatedGuest"));
+    const FPalmPackRow* const Pack = PalmVehicleCabin::FindPackRow(Model);
+    const bool bFits = Pack && FPalmDriverFit::Seat(*Sitting, Pack->Body);          // both front seats of a car are alike
     PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), FVector(1, -.32, .14));
     PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), FVector(1, .32, .14));
     if (bAtWheel)       // there are several of them, behind dark glass
@@ -907,9 +912,13 @@ bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, 
         Sitting->SetVisibleInRayTracing(false);
         Sitting->SetComponentTickInterval(.2f);         // he does not move, and every tick works out his skin anew
     }
-    const auto At = [Sitting](FName Bone) { return Sitting->GetRelativeTransform().TransformPosition(Sitting->GetBoneTransformByName(Bone, EBoneSpaces::ComponentSpace).GetLocation()); };
-    PlaceLimb(Sitting, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), bAtWheel ? Anchors->LeftHand : FMath::Lerp(At(TEXT("thigh_l")), At(TEXT("calf_l")), .55) + FVector(0, 0, 11), FVector(-.4, -1, -.25));
-    PlaceLimb(Sitting, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), bAtWheel ? Anchors->RightHand : FMath::Lerp(At(TEXT("thigh_r")), At(TEXT("calf_r")), .55) + FVector(0, 0, 11), FVector(-.4, 1, -.25));
+    if (bFits && bAtWheel) FPalmDriverFit::Steer(*Sitting, Pack->Body, 0.f);
+    else
+    {
+        const auto At = [Sitting](FName Bone) { return Sitting->GetRelativeTransform().TransformPosition(Sitting->GetBoneTransformByName(Bone, EBoneSpaces::ComponentSpace).GetLocation()); };
+        PlaceLimb(Sitting, TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), bAtWheel ? Anchors->LeftHand : FMath::Lerp(At(TEXT("thigh_l")), At(TEXT("calf_l")), .55) + FVector(0, 0, 11), FVector(-.4, -1, -.25));
+        PlaceLimb(Sitting, TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), bAtWheel ? Anchors->RightHand : FMath::Lerp(At(TEXT("thigh_r")), At(TEXT("calf_r")), .55) + FVector(0, 0, 11), FVector(-.4, 1, -.25));
+    }
     Sitting->RefreshBoneTransforms();
     Body = Sitting;
     Seat = Sitting->GetRelativeTransform();

@@ -20,8 +20,8 @@
 // 5. Depth, motion, colour and glass of all that is not Nanite: the engine cuts each into six to eight pieces, to be put into the chip's own words side
 //    by side. On a Mac every piece waits for all that went before it, its sisters too, so they go one behind the other: 8 ms of a picture at a crossing,
 //    and in the middle of the picture the chip stands idle until they are through. In one piece each, they go beside the rest. The same is drawn, in the
-//    same order. A picture of a crossing with a crowd took 22.1 ms and takes 18.6, from high up 21.3 and 18.4, on the avenue at night 20.3 and 18.4.
-//    It needs all four: colour alone saves nothing.
+//    same order. While other programs kept the machine busy, a picture of a crossing with a crowd took 22.1 ms and takes 18.6, from high up 21.3 and
+//    18.4, on the avenue at night 20.3 and 18.4. On a quiet machine it should be less. Colour alone saves nothing.
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"

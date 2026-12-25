@@ -123,7 +123,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     if (Amount < 1.f || Rough > 0.f || bAtThing || InHisWay.MeetT >= 0.f || InHisWay.Hold > 0.f || Move->GetCurrentAcceleration().IsNearlyZero()) bSets = false;
     else if (Speed < SetsBelow && Asks - Speed > SetsGap) bSets = true;
     else if (Speed > SetsThere * Asks || Calm > SetsCalm) bSets = false;
-    const float SetsOff = bSets ? (bArmed ? SetsArmed : 1.f) : 0.f;
+    const float SetsOff = bSets && bWeight ? (bArmed ? SetsArmed : 1.f) : 0.f;
     PalmGait::SetsOff(SetsOff);
     const float Driven = SetsOff * FMath::SmoothStep(DrivesFrom, DrivesFull, float(Along));
     Drives += (Driven - Drives) * GaitEase(Dt, Driven > Drives ? .05f : .16f);

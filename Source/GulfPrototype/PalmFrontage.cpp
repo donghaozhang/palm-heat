@@ -1083,7 +1083,13 @@ void UPalmFrontage::Tick(float DeltaSeconds)
     const float Night = FrontNight(World), Rain = PalmCity::Now(World).Rain;
     if (const float Want = FMath::Clamp(CVarFrontBright.GetValueOnGameThread(), 0.f, 4.f); Want != Bright) { Bright = Want; NightShown = -1.f; }
     if (FMath::Abs(Night - NightShown) > .01f || (Night != NightShown && (Night <= 0.f || Night >= 1.f))) Shine(Night);
-    if (bGlass && Panes.Num() && Panes[0] && (FMath::Abs(Rain - RainShown) > .04f || (Rain <= 0.f && RainShown > 0.f))) { RainShown = Rain; Panes[0]->SetScalarParameterValue(TEXT("Wet"), Rain); }
+    if (bGlass && Panes.Num() && Panes[0] && (FMath::Abs(Rain - RainShown) > .04f || (Rain <= 0.f && RainShown > 0.f)))
+    {
+        RainShown = Rain;
+        // With more of the drops that go by Wet a lit wall looks like a sieve. Those that go by Rain are few and clear, where the glass knows them.
+        Panes[0]->SetScalarParameterValue(TEXT("Wet"), Rain * .16f);
+        Panes[0]->SetScalarParameterValue(TEXT("Rain"), Rain);
+    }
     if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
     {
         WetShown = Wet;

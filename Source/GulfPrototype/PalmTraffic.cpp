@@ -267,6 +267,7 @@ struct FPalmTrafficCar
     float CornerPace = 450.f, CornerTill = -1.f;    // how fast he takes the corner before him, or the one he is in
     float FullFor = 0.f, NextDetour = 0.f;      // seconds he has stood because the street he wants into is full
     bool bPullsOver = false, bWasOver = false, bFelt = false;
+    float KerbWait = 0.f;                       // seconds he has stood there since it was by, for those who come up in the lane
     TArray<uint16> Near, Close;                 // places in the list of cars: those within a street's length of him, and those he could touch in a moment
     float NearTill = -1.f;
     uint32 NearOf = 0;
@@ -349,6 +350,7 @@ struct FPalmTrafficCar
     static double RoomRight(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside, double Most, double Ahead);
     static uint32 LetsFirst(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T);
     static uint32 ExitFull(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T);
+    static bool LaneTaken(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside);
     static double FootAcross(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At);
     static void Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside, double ToCorner);
     static bool Detour(FPalmTrafficCar& Me, APalmVehicle& V, const FPalmTrafficState& T);
@@ -1635,6 +1637,22 @@ double FPalmTrafficCar::RoomRight(const FPalmTrafficCar& Me, const APalmVehicle&
     return Out;
 }
 
+// He stands at the side and wants back into the lane: somebody is beside him in it, or comes up from behind.
+bool FPalmTrafficCar::LaneTaken(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T, const FVector& At, const FVector& Dir, double Beside)
+{
+    const FVector Left(Dir.Y, -Dir.X, 0.);
+    for (const FPalmTrafficState::FCar& Other : FPalmTrafficNear(T, Me))
+    {
+        const APalmVehicle* const X = Other.Vehicle.Get();
+        if (!X || X == &V || !Other.Car.active || FVector::DotProduct(X->GetActorForwardVector(), Dir) < .7) continue;
+        const FVector To = X->GetActorLocation() - At;
+        const double On = FVector::DotProduct(To, Dir), Halves = (V.Dimensions.X + X->Dimensions.X) * .5, Goes = FVector::DotProduct(X->Road.Velocity, Dir);
+        if (FMath::Abs(FVector::DotProduct(To, Left) + Beside) > 160. || FMath::Abs(To.Z) > 300. || On > Halves + 120.) continue;
+        if (-On - Halves < 140. + (Goes > 40. ? Goes * 2.4 : 0.)) return true;
+    }
+    return false;
+}
+
 // At a crossing without lights: the number of the one he lets go first, or 0 when it is his turn. Everybody sees everybody from a good way off, and all go by the same rule.
 uint32 FPalmTrafficCar::LetsFirst(const FPalmTrafficCar& Me, const APalmVehicle& V, const FPalmTrafficState& T)
 {
@@ -2812,6 +2830,9 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 break;
             }
 
+        // Before he pulls out again he looks who comes up in the lane.
+        if (!Me.bPullsOver) Me.KerbWait = 0.f;
+        else if (Now >= Me.SirenUntil && Me.Aside < -60.f && Me.KerbWait < 10.f && FPalmTrafficCar::LaneTaken(Me, V, T, At, Dir, double(Beside) * 100.)) { Me.SirenUntil = Now + .2f; Me.KerbWait += .2f; }
         if (Now >= Me.SirenUntil) { Me.bPullsOver = false; Me.bWasOver &= Me.Aside < -30.f && Me.Phase == 0; }
         // It comes to the crossing before him from another street: he stays at the line, whatever the light says.
         if (bAhead && GPalmTrafficPullOver != 0 && T.Law.Num() > 0 && Me.Phase == 0 && Me.Crossing.J != INDEX_NONE && Me.Crossing.Room > -60.f && Me.Crossing.Room < 2600.f)

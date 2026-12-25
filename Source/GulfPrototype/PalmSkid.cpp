@@ -641,9 +641,9 @@ void Roll(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& 
     if (bNew || (FVector::DistSquared(Was, Line.From) > 3600. && IsOver(Line, Went)))
     {
         const double Run = bNew ? 0. : Line.Run + FVector::Dist(Was, Line.From);
-        // In a pool it closes behind the wheel at once, and on a lawn there is nothing to press aside.
+        // In a pool it closes behind the wheel at once, and on a lawn there is nothing to press aside. Beside the beach one wheel may run on stone while the other is on the sand.
         const UPalmStreetWater* const Water = World->GetSubsystem<UPalmStreetWater>();
-        Line.bRoad = bSand || ((!Water || Water->CoverAt(Ground) < .9f) && IsRoad(Car, Ground));
+        Line.bRoad = bSand ? Under(Car, Ground) == EPalmGround::Sand : (!Water || Water->CoverAt(Ground) < .9f) && IsRoad(Car, Ground);
         if (Line.bRoad) Begin(Line, Was, bSand ? 1.f : Opens, Run);
         else { Line.From = Was; Line.Run = Run; Line.Strip = nullptr; }
     }

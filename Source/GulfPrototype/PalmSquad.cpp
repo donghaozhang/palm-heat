@@ -90,6 +90,7 @@ void UPalmSquad::Deinitialize()
     Lookers.Reset();
     Eyes.Reset();
     Rests.Reset();
+    Sights.Reset();
     Map.Reset();
     Super::Deinitialize();
 }
@@ -749,6 +750,7 @@ void UPalmSquad::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     Watch(GetWorld()->GetTimeSeconds());
+    Scan(DeltaSeconds, GetWorld()->GetTimeSeconds());
     if (!Rests.IsEmpty()) KeepRest(GetWorld()->GetTimeSeconds());
     Torches(DeltaSeconds);
     bool bFell = bManFell;

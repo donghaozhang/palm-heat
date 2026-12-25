@@ -31,7 +31,9 @@ constexpr float NearBy = 1500.f, FarOff = 1900.f, SeesGrip = 850.f;         // c
 constexpr float Fades = .25f;                                               // seconds
 constexpr float SeesLugs = 650.f;                                           // cm: farther off no wheel has any
 constexpr float Hottest = .32f;                                             // of what the material can: a dull red, and only the dark shows it
-constexpr float Blurs = .22f, Clears = .18f;                                // of a spoke and its gap, in one frame: from there on it is a disc of all of them, and back to spokes
+// Of a spoke and its gap, in one frame: from there on it is a disc with the picture of all of them, and below it the spokes again. So early the picture has hardly begun to
+// blur: it takes their place where they are, and what comes after runs together bit by bit. Any later and a car that sets off jumps from sharp spokes to a smooth plate.
+constexpr float Blurs = .12f, Clears = .09f;
 constexpr float CoarseBelow = .14f;                                         // of the height of the picture, some seven metres off: there a third of the triangles will do
 // Whether something hides a wheel is asked of the graphics chip and answered a picture late. A trunk near a long lens hides one wholly, and when it is past, the car
 // has no wheel for one picture. So the question is asked with that much room all round it: a trunk does not hide so much, and what hides the car still hides the wheel.

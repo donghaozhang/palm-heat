@@ -2021,6 +2021,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     Entry.Port = X->TrafficPort;
                     Entry.Car = ReadCar(*X);
                     Entry.Vehicle = X;
+                    T.Order.Add(X->TrafficPort->Id); ++T.Layout;
                     UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC woke car=%s number=%u t=%.1f lane=%d at=(%.0f,%.0f) player_m=%.0f awake=%d asleep=%d tries=%d"),
                         *X->TrafficPort->Name, X->TrafficPort->Id, T.Clock, Lane, Place.X, Place.Y, PlayerM, T.Woken, T.Asleep.Num(), T.WakeTries);
                 }

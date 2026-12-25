@@ -72,6 +72,7 @@ private:
 
         TWeakObjectPtr<USpotLightComponent> Dip;
         float DipGain = 0.f, DipShown = -1.f, DipUnits = 0.f;
+        uint8 Broken = 0, BrokenWas = 0;    // bit 0 front left, 1 front right, 2 rear left, 3 rear right
         int32 DipMode = 0;
         bool bDipMade = false, bWantDip = false;
 
@@ -125,4 +126,5 @@ struct FPalmLitCar
     FVector At[4];                  // its lamps: two in front, two behind
     FVector Ahead = FVector::ForwardVector;
     TWeakObjectPtr<APalmVehicle> Car;
+    uint8 Broken = 0;               // a bit for each lamp that a crash has put out
 };

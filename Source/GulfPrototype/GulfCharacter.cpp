@@ -796,7 +796,10 @@ void AGulfCharacter::Interact()
 void AGulfCharacter::Greet()
 {
     if (!IsDead()) if (auto* Pop = APalmPopulation::Find(GetWorld()))
-        if (auto* Ped = Pop->Closest(GetActorLocation(), 500.f))
+    {
+        APalmPed* Ped = UPalmGaze::Meant(*this, 500.f);
+        if (!Ped) Ped = Pop->Closest(GetActorLocation(), 500.f);
+        if (Ped)
         {
             Motion.Gesture(TEXT("Wave"));
             Ped->Speak(this,true);
@@ -804,11 +807,16 @@ void AGulfCharacter::Greet()
             UPalmGaze::Say(this,.7f);
             UPalmGaze::Say(Ped,2.2f);
         }
+    }
 }
 void AGulfCharacter::Taunt()
 {
     if (!IsDead()) if (auto* Pop = APalmPopulation::Find(GetWorld()))
-        if (auto* Ped = Pop->Closest(GetActorLocation(), 500.f)) { Ped->Speak(this,false); UPalmGaze::Talk(this,Ped,2.f); UPalmGaze::Say(this,1.3f); }
+    {
+        APalmPed* Ped = UPalmGaze::Meant(*this, 500.f);
+        if (!Ped) Ped = Pop->Closest(GetActorLocation(), 500.f);
+        if (Ped) { Ped->Speak(this,false); UPalmGaze::Talk(this,Ped,2.f); UPalmGaze::Say(this,1.3f); }
+    }
 }
 void AGulfCharacter::Melee()
 {

@@ -369,6 +369,20 @@ UPalmLife::FMan* UPalmLife::CastOf(int32 Count, const FVector& Place, const FVec
             if (Man.bJogs || Cast.Contains(&Man) || !IsIdle(Man, Now) || Man.Ped->GetRole() != EPalmRole::Resident || (bRains && !HasUmbrella(Man) && (Cast.Num() != 1 || !Shares())) || (bUnseen && InPicture(Man.Ped->GetActorLocation()))) continue;
             Cast.Add(&Man);
         }
+    // Everybody has company: then some whom one does not see leave theirs.
+    for (int32 N = 0; N < Men.Num() && Cast.Num() < FMath::Min(Count, 3); ++N)
+    {
+        FMan& Man = Men[(GroupNo * 5 + N) % Men.Num()];
+        APalmPed* const Ped = Man.Ped.Get();
+        if (!Ped || Man.bJogs || Man.bServes || Cast.Contains(&Man) || (Man.Job != EJob::None && Man.Job != EJob::Strolls) || Ped->GetRole() != EPalmRole::Resident || !Ped->IsAvailable() || Ped->IsHidden() || Ped->bScared || Ped->IsAsked() || Ped->bFollowing ||
+            Ped->FleeLeft > 0.f || GuestOf(Ped) || InPicture(Ped->GetActorLocation()) || (bRains && !HasUmbrella(Man))) continue;
+        TArray<APalmPed*, TInlineAllocator<4>> His;
+        for (const FPair& Each : Pairs) if (Each.Leads.Get() == Ped && Each.With.IsValid()) His.Add(Each.With.Get());
+        for (APalmPed* const With : His) Quit(*With, With->IsAvailable());
+        Parties.RemoveAll([Ped](const FParty& Each) { return Each.Leads.Get() == Ped; });
+        Quit(*Ped, true);
+        Cast.Add(&Man);
+    }
     if (Cast.Num() < 2) return nullptr;
     ++GroupNo;
     APalmPed& First = *Cast[0]->Ped;

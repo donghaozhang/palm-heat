@@ -4,6 +4,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmFarThrift.generated.h"
 
+class UGameViewportClient;
 class ULevel;
 class UStaticMeshComponent;
 
@@ -42,16 +43,20 @@ private:
     /** Whether it had to be changed. */
     bool Look(FLeaf& Leaf, const FVector& Eye, bool bWind) const;
     void Dress(const FVector& Eye, double Lens, float Metres);
+    /** Right before a frame is drawn, when its lens and its size are known; in the pause, too. */
+    void BeforePicture();
     /** The shadows of what sways: they sway only so near to the camera, or as the engine does it. */
     void Shadows(float Metres);
 
     TArray<FLeaf> Leaves;
     TArray<TWeakObjectPtr<ULevel>> Fresh;
-    FDelegateHandle Added;
+    TWeakObjectPtr<UGameViewportClient> Window;
+    FDelegateHandle Added, Drawn;
     FVector3f Asked = FVector3f(-1.f);      // people, shade and wind, as they were a frame ago
     float AskedSteps = -1.f;
     static constexpr int32 AsFound = MAX_int32;
     int32 Doubled = AsFound;                // how many doublings of its size the engine lets the pictures of shadows sway in
+    float Wider = 0.f;                      // and how many doublings it takes them wider for the lens and the dots of this frame
     int32 Next = 0, Hurry = 0, Redraw = 0, People = 0, Coarse = 0;
     float Settle = 1.f, NextDress = 0.f, NextWord = 3.f;
 };

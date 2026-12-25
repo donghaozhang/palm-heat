@@ -297,7 +297,7 @@ FVector HeliBearing(int32 Place) { return FVector::ForwardVector.RotateAngleAxis
 
 // One question to the city in each frame: how high the roofs are at one of the places round him, or whether he can be seen from there. And the best of them is taken: with him in view, over low
 // houses, and before whoever looks.
-void HeliChooses(FPoliceHeli& H, const UWorld& World, const FVector& Middle, double Round, double High, const FVector& Camera, double ViewYaw, const FCollisionQueryParams& Query, double Now, bool bSpare)
+void HeliChooses(FPoliceHeli& H, const UWorld& World, const FVector& Middle, double Round, double High, const FVector& Camera, double ViewYaw, const FCollisionQueryParams& Query, double Now, bool bSpare, bool bLost)
 {
     if (!bSpare || (GFrameCounter & 1))
     {
@@ -313,6 +313,8 @@ void HeliChooses(FPoliceHeli& H, const UWorld& World, const FVector& Middle, dou
         }
         H.Ask = (H.Ask + 1) % (2 * HeliPlaces);
     }
+    // Not before it has asked about them all: when it came it took the first that was free, and stayed there for seven seconds though that was out of the picture.
+    if (!H.Places[HeliPlaces - 1].bKnown) return;
     int32 Best = H.Place;
     double Most = -1.e9;
     for (int32 K = 0; K < HeliPlaces; ++K)
@@ -321,7 +323,7 @@ void HeliChooses(FPoliceHeli& H, const UWorld& World, const FVector& Middle, dou
         const FVector There = Middle + Round * HeliBearing(K);
         const double Aside = FMath::Abs(FMath::FindDeltaAngleDegrees(ViewYaw, (There - Camera).Rotation().Yaw));
         const double Worth = (Its.bClear ? 0. : -2.) - (Its.bKnown ? FMath::Max(Its.Roof + HeliOver - High, 0.) / 1500. : 1.) - 1.3 * FMath::SmoothStep(14., 80., Aside)
-            - .5 * FVector::Dist2D(There, H.At) * 1.e-4 + (K == H.Place ? .45 : 0.);
+            - .5 * FVector::Dist2D(There, H.At) * 1.e-4 + (K != H.Place ? 0. : bLost && Its.bClear ? -.6 : .45);       // while it looks for him it does not stay: it hung behind one palm for ten seconds
         if (Worth > Most) { Most = Worth; Best = K; }
     }
     if (H.Places[H.Place].bClear) H.HidSince = -1.;
@@ -742,7 +744,7 @@ void FPalmPoliceHeli::Tick(UWorld& World, bool bLaw)
         With = bLost ? FVector::ZeroVector : B.Goes.GetClampedToMaxSize2D(4800.);
         const FVector Middle = B.At + (1.3 * With).GetClampedToMaxSize2D(4200.);
         const double Round = bLost ? HeliSeeks : HeliRound;
-        HeliChooses(H, World, Middle, Round, High, Camera, View.Yaw, Query, Now, PalmCity::Now(&World).Late > .2f);
+        HeliChooses(H, World, Middle, Round, High, Camera, View.Yaw, Query, Now, PalmCity::Now(&World).Late > .2f, bLost);
         const FHeliPlace& Its = H.Places[H.Place];
         Goal = Middle + Round * HeliBearing(H.Place).RotateAngleAxis(13. * FMath::Sin(.13 * Now), FVector::UpVector);
         Goal.Z = H.Floor + FMath::Max(High, Its.Roof + HeliOver) + FMath::Clamp((FVector::Dist2D(Goal, H.At) - 7000.) * .12, 0., 2200.) + 45. * FMath::Sin(.5 * Now);

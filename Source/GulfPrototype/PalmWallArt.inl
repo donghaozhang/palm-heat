@@ -151,7 +151,7 @@ void PaintBill(FBill& P, int32 I)
     case 4:     // crab
         P.Ground(0x14598c, 0x052a4a);
         for (int32 K = 0; K < 4; ++K) P.Wave(.34f + K * .13f, .02f, .16f, K * .37f, K & 1 ? 0x0d4676 : 0x10507f);
-        P.Loud(TEXT("CAPTAIN CRAB"), .06f, .05f, .94f, .17f, 0xffffff, 0xd8432b, .01f);
+        P.Loud(TEXT("KING CRAB"), .06f, .05f, .94f, .17f, 0xffffff, 0xd8432b, .01f);
         Crab(P, .5f, .47f, .62f, 0xf2562f, 0x3b0d08);
         P.Loud(TEXT("ALL YOU CAN EAT"), .05f, .71f, .94f, .8f, 0xffd84d, 0x3b0d08, .008f);
         P.Burst(.8f, .27f, .085f, .11f, 12, 0xffd84d);
@@ -705,7 +705,7 @@ void PaintPiece(FBill& P, int32 I)
         break;
     }
     case 2:
-        S.Name(TEXT("TIDE"), .05f, .94f, .47f, .64f, .2f, 0x7ff0e0, 0x1b62c9, 0x0b1533, 0xf6e04c);
+        S.Name(TEXT("PALM"), .05f, .94f, .47f, .64f, .2f, 0x7ff0e0, 0x1b62c9, 0x0b1533, 0xf6e04c);
         for (int32 K = 0; K < 5; ++K) S.Run(.16f + K * .17f, .79f, .04f + .05f * ((K * 2) % 3), .012f, 0x0b1533);
         break;
     case 3:
@@ -790,7 +790,7 @@ void PaintTag(FBill& P, int32 I)
     switch (I)
     {
     case 0: Scrawl(TEXT("ZAP"), .08f, .66f, .56f, .62f, .07f, 0x17151c); P.B.Shape(Bolt, .82f, .48f, .74f, PalmRgb(0x17151c), false); break;
-    case 1: Scrawl(TEXT("KOA"), .16f, .82f, .66f, .52f, .075f, 0x1d3fae); P.B.Path(Crown, .5f, .19f, .3f, .035f, PalmRgb(0x1d3fae), false, true); break;
+    case 1: Scrawl(TEXT("KAI"), .16f, .82f, .66f, .52f, .075f, 0x1d3fae); P.B.Path(Crown, .5f, .19f, .3f, .035f, PalmRgb(0x1d3fae), false, true); break;
     case 2:
     {
         const V Loop[] = {V(-1.2f, .1f), V(-.8f, -.24f), V(-.5f, .12f), V(-.72f, .28f), V(-.74f, -.06f), V(-.2f, -.22f), V(.1f, .14f), V(-.08f, .28f), V(-.12f, .0f), V(.5f, -.14f), V(1.05f, -.02f)};

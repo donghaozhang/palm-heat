@@ -32,6 +32,7 @@
 #include "HAL/IConsoleManager.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -217,6 +218,29 @@ const int32 CalmTicks = 30;
 const double MaxHoldSeconds = 240.;
 const float FadeSeconds = .7f;
 
+// When the map has arrived, what waited for that begins all at once: the houses take their pieces, the people their skin, and for about a second a picture takes a
+// tenth of one. The first picture faded in through exactly that. So the page before it stays, a hair less than whole (who waits for it to go begins at anything
+// below one), until the frames are quick.
+TAutoConsoleVariable<int32> CVarPalmMapFlow(TEXT("palm.Map.Flow"), 1, TEXT("1 = the evening is read with the city and waited for only a moment, and then the first picture waits until the last houses stand (eight seconds at most) and the frames are quick (two and a half at most). 0 = as before. Read when the map begins."));
+const double FlowStep = .045, FlowMost = 2.5, SeenMost = 8.;
+const int32 FlowWanted = 6;
+double FlowFrom = -1.;      // since when it waits; below 0 = it does not
+int32 FlowTicks = 0;
+// A game that opens in the evening lights the lamps once the city is in, and the small level that brings the evening is one more arrival. The thirty quiet ticks after it
+// began only when the lamps were lit; now they are counted meanwhile. The picture itself waits for more: whoever waits for the last of the map builds its houses, signs
+// and roofs anew some forty-five ticks after an arrival, and nobody should see that. What the first ones leave behind, three thousand objects, is swept up right then: the
+// engine did it a minute into the game, and in four games out of five one picture took fifty to a hundred milliseconds. (Not in a film of fixed steps, as in PalmTidy.cpp.)
+const int32 CalmBeforeSweep = 48;
+int32 FlowSwept = -1;       // how calm it was when that was done
+double ArrivedAt = 0., LitAt = 0.;          // for the log: when the city was there, and when the evening was
+
+// To be rid of the day's light, Lumen was put out for half a second and lit again. Each of the two makes the engine build the render state of every component of the
+// map anew, fifty thousand of them: four seconds of a start, and most of the black after the L key when there is no weather. Emptying Lumen's own store of lit surfaces
+// forgets the day just as well, for one frame's price. The engine takes that request once and drops it, so it is made twice: when the lights change, and when the last
+// lamp is in.
+TAutoConsoleVariable<int32> CVarPalmMapRelight(TEXT("palm.Map.Relight"), 0, TEXT("0 = when night falls Lumen is put out and lit again, as before. 1 = it stays on and only forgets what the day has lit: some three seconds sooner, but the walls and roads a street or two away keep the lamps as they burn before the weather dims them, and are glaring white for ten seconds when he gets there. Read at each switch."), ECVF_Default);
+bool bLumenPutOut = false;          // what was put out is lit again, whatever the switch says by then
+
 const int32 NightQuietTicks = 20;
 
 TAutoConsoleVariable<FString> CVarPalmMapNightLevel(TEXT("palm.Map.NightLevel"), TEXT(""),
@@ -331,6 +355,20 @@ void UPalmMapStage::OnWorldBeginPlay(UWorld& InWorld)
         if (FPackageName::DoesPackageExist(Map.DayLevel))
             Day = ULevelStreamingDynamic::LoadLevelInstance(&InWorld, Map.DayLevel, FVector::ZeroVector, FRotator::ZeroRotator, bOk);
         UE_LOG(LogTemp, Display, TEXT("PALM_MAP day level=%s asked=%d (loaded as a level instance at the origin in the running game; no file is changed)"), Map.DayLevel, Day ? 1 : 0);
+    }
+    if (bNightAtStart && Day && CVarPalmMapFlow.GetValueOnGameThread())
+    {
+        // Read with the rest of the city, and shown when its turn comes: NightBegin finds it here.
+        const FString Wanted = NightLevelNow(Map);
+        bool bOk = false;
+        if (!Wanted.IsEmpty() && FPackageName::DoesPackageExist(Wanted)) Night = ULevelStreamingDynamic::LoadLevelInstance(&InWorld, Wanted, FVector::ZeroVector, FRotator::ZeroRotator, bOk);
+        if (Night)
+        {
+            Night->SetShouldBeVisible(false);
+            NightLevels.Add(Wanted, Night);
+            NightPath = Wanted;
+        }
+        UE_LOG(LogTemp, Display, TEXT("PALM_MAP night level=%s asked=%d ahead=1 (read with the city, not shown before the switch)"), *Wanted, Night ? 1 : 0);
     }
     if (Map.bHoldPicture && (!bDayAsked || Day))
     {
@@ -646,6 +684,9 @@ void UPalmMapStage::Tick(float DeltaTime)
         {
             Free(TEXT("arrived"));
             PalmUploads::MakeRoom();
+            FlowFrom = CVarPalmMapFlow.GetValueOnGameThread() ? Now : -1.;
+            FlowTicks = 0;
+            FlowSwept = -1;
         }
         else if (Waited > MaxHoldSeconds || Now - FirstTick > 4. * MaxHoldSeconds)
         {
@@ -656,6 +697,27 @@ void UPalmMapStage::Tick(float DeltaTime)
     }
 
     else if (bNightCover) CoverNow = 1.f;
+
+    else if (CoverNow > 0.f && FlowFrom >= 0.)
+    {
+        CoverNow = .999f;
+        Settled(*World);
+        FlowTicks = Passed < FlowStep ? FlowTicks + 1 : 0;
+        if (FlowSwept < 0 && Calm >= CalmBeforeSweep)
+        {
+            FlowSwept = Calm;
+            FlowTicks = 0;
+            if (GEngine && !FApp::UseFixedTimeStep()) GEngine->ForceGarbageCollection(true);
+        }
+        if ((FlowSwept >= 0 && Calm >= FlowSwept + FlowWanted && (FlowTicks >= FlowWanted || Now - FlowFrom > FlowMost)) || Now - FlowFrom > SeenMost)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_MAP flow waited_s=%.2f quick_frames=%d calm=%d swept_at=%d (the first picture fades in now)"), Now - FlowFrom, FlowTicks, Calm, FlowSwept);
+            const auto Since = [this](double T) { return T > Began ? T - Began : 0.; };
+            UE_LOG(LogTemp, Display, TEXT("PALM_MAP opened first_frame_s=%.2f city_s=%.2f evening_s=%.2f free_s=%.2f seen_s=%.2f (since the map began)"), Since(FirstTick), Since(ArrivedAt), Since(LitAt), Since(FreedAt), Since(Now));
+            FlowFrom = -1.;
+            FreedAt = Now;
+        }
+    }
 
     else if (CoverNow > 0.f) CoverNow = FreedAt < 0. ? 0.f : FMath::Clamp(1.f - float(Now - FreedAt) / FadeSeconds, 0.f, 1.f);
 }
@@ -705,7 +767,8 @@ void UPalmMapStage::NightSwitch(UWorld& World, bool bToNight)
     if (bToNight)
     {
 
-        if (GEngine) GEngine->Exec(&World, TEXT("r.Lumen.DiffuseIndirect.Allow 0"));
+        bLumenPutOut = CVarPalmMapRelight.GetValueOnGameThread() == 0;
+        if (GEngine && bLumenPutOut) GEngine->Exec(&World, TEXT("r.Lumen.DiffuseIndirect.Allow 0"));
         Gone = ShowLighting(DayLevel, false);
         Shown = ShowLighting(NightLevel, true);
         CVarPalmMapLightWay->Set(1, ECVF_SetByConsole);
@@ -764,7 +827,7 @@ void UPalmMapStage::NightTick(UWorld& World)
     else if (NightStep == 3)
     {
         if (Now - NightStepAt < .5) return;
-        if (GEngine) GEngine->Exec(&World, TEXT("r.Lumen.DiffuseIndirect.Allow 1"));
+        if (GEngine) GEngine->Exec(&World, bLumenPutOut ? TEXT("r.Lumen.DiffuseIndirect.Allow 1") : TEXT("r.LumenScene.SurfaceCache.Reset 1"));
         NightStep = 4;
         NightStepAt = Now;
         return;
@@ -782,8 +845,8 @@ void UPalmMapStage::NightTick(UWorld& World)
         NightStep = 6;
         NightStepAt = Now;
         NightFlow = 0;
-        UE_LOG(LogTemp, Display, TEXT("PALM_MAP night settled switch=%d seconds=%.2f since_key_s=%.2f (Lumen is on again and its cache switches are back at 0; the picture stays black until the frames flow again)"),
-            NightSwitches, Now - Began, Now - NightKeyAt);
+        UE_LOG(LogTemp, Display, TEXT("PALM_MAP night settled switch=%d seconds=%.2f since_key_s=%.2f put_out=%d (Lumen is on again and its cache switches are back at 0; the picture stays black until the frames flow again)"),
+            NightSwitches, Now - Began, Now - NightKeyAt, bLumenPutOut ? 1 : 0);
         return;
     }
     else if (NightStep == 6)
@@ -900,11 +963,17 @@ bool UPalmMapStage::NightAtStart(UWorld& World)
             return false;
         }
         NightAtStartStep = 1;
-        UE_LOG(LogTemp, Display, TEXT("PALM_MAP night at the start: the switch begins under the held picture seconds=%.2f"), FPlatformTime::Seconds() - Began);
+        ArrivedAt = FPlatformTime::Seconds();
+        UE_LOG(LogTemp, Display, TEXT("PALM_MAP night at the start: the switch begins under the held picture seconds=%.2f"), ArrivedAt - Began);
         return true;
     }
-    if (NightStep != 0) return true;
+    if (NightStep != 0)
+    {
+        if (CVarPalmMapFlow.GetValueOnGameThread()) Settled(World);
+        return true;
+    }
     bNightAtStart = false;
+    LitAt = FPlatformTime::Seconds();
     UE_LOG(LogTemp, Display, TEXT("PALM_MAP night at the start: done night=%d seconds=%.2f (the picture is freed by the start's own rule now)"), bNight ? 1 : 0, FPlatformTime::Seconds() - Began);
     return false;
 }

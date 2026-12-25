@@ -21,9 +21,10 @@ TAutoConsoleVariable<float> CVarContactLength(TEXT("palm.LampContact.Length"), 6
 TAutoConsoleVariable<float> CVarContactDeep(TEXT("palm.LampContact.Deep"), .8f, TEXT("How much of the lamp's light it takes away, 0 to 1."), ECVF_Default);
 
 constexpr int32 ContactMost = 6, ContactEach = 64;     // lamps at the most, and lamps looked at in one frame
+}
 
 // What a lamp gives at a place, in the renderer's units and by its rules, but for a picture in the glass.
-float LampGives(const ULocalLightComponent& Light, const FVector& At)
+float PalmLampGives(const ULocalLightComponent& Light, const FVector& At)
 {
     const FVector Way = At - Light.GetComponentLocation();
     const double Far = Way.Size(), Share = Far / FMath::Max(double(Light.AttenuationRadius), 1.);
@@ -41,7 +42,6 @@ float LampGives(const ULocalLightComponent& Light, const FVector& At)
     const double Fall = Point && !Point->bUseInverseSquaredFalloff ? FMath::Pow(1. - Share * Share, double(Point->LightFalloffExponent))
         : FMath::Square(1. - FMath::Square(Share * Share)) / (Far * Far + 1.);
     return float(Light.ComputeLightBrightness() * Cone * Fall);
-}
 }
 
 bool UPalmLampContact::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -118,7 +118,7 @@ void UPalmLampContact::Choose(UWorld& World, int32 Want, bool bAtOnce)
         // One with real shadows needs no other.
         if (!Light->bAffectsWorld || !Light->IsVisible() || (Light->CastShadows && !bOurs)) continue;
         // The one that has it keeps it until another is clearly the better: between two lamps they would change with every step.
-        const float Gives = (LampGives(*Light, Near) + .4f * LampGives(*Light, Further)) * (bOurs ? 1.4f : 1.f);
+        const float Gives = (PalmLampGives(*Light, Near) + .4f * PalmLampGives(*Light, Further)) * (bOurs ? 1.4f : 1.f);
         if (Gives <= 0.f) continue;
         int32 Place = Picks.Num();
         while (Place > 0 && Picks[Place - 1].Gives < Gives) --Place;

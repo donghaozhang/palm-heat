@@ -89,6 +89,26 @@ void UPalmGaze::Say(ACharacter* Who, float Seconds)
             Each.Until = FMath::Min(Each.Until, Now + FMath::FRandRange(.12f, .45f));
 }
 
+APalmPed* UPalmGaze::Meant(const AGulfCharacter& Hero, float Within)
+{
+    const UWorld* const World = Hero.GetWorld();
+    if (!World || CVarPalmGaze.GetValueOnGameThread() == 0) return nullptr;
+    const FVector Looks = Hero.GetControlRotation().Vector().GetSafeNormal2D();
+    APalmPed* Best = nullptr;
+    double Least = MAX_dbl;
+    for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
+    {
+        APalmPed* const Ped = Cast<APalmPed>(Each.Get());
+        if (!Ped || !Ped->IsAvailable() || Ped->IsHidden()) continue;
+        const FVector To = Ped->GetActorLocation() - Hero.GetActorLocation();
+        const double Far = To.Size();
+        if (Far > Within) continue;
+        const double Seems = Far * (1. + 1.5 * (1. - FVector::DotProduct(To.GetSafeNormal2D(), Looks)));       // who is behind him seems four times as far
+        if (Seems < Least) { Least = Seems; Best = Ped; }
+    }
+    return Best;
+}
+
 /** Takes somebody up. False when he is no figure of ours. */
 bool UPalmGaze::Meet(USkinnedMeshComponent& Part)
 {

@@ -53,6 +53,8 @@ public:
     bool SitAgain(APalmPed& Ped);
     /** Who walks with him; OutLeads: he goes ahead of the other. */
     APalmPed* MateOf(const APalmPed& Ped, bool& bOutLeads) const;
+    /** By how many degrees he has to turn aside for something that stands in his way within Ahead cm: 0 for nothing, or for no way round it. */
+    float Around(const APalmPed& Ped, const FVector& Goes, double Ahead) const;
 
 private:
     friend class UPalmFear;
@@ -180,7 +182,7 @@ private:
     FVector Gaze = FVector::ForwardVector;      // where the picture looks, and the cosine to its left and right edge
     double GazeEdge = 0.;
     double NextThought = 0., NextSeat = 0., NextWord = 0., NextGuest = 0., FilmBegan = 0.;
-    int32 ActorAt = 0, Quarter = 0, Turn = 0, Invited = 0, Waiters = 0, NoRoom = 0;
+    int32 ActorAt = 0, Quarter = 0, Turn = 0, Invited = 0, Waiters = 0, NoRoom = 0, Dropped = 0, RoundNo = 0;
     bool bAwake = false, bSeatsSaid = false, bShopTried = false, bHeights = false;
     uint64 Cycles = 0, MostCycles = 0;
     int32 Frames = 0;

@@ -1063,13 +1063,17 @@ void UPalmLife::StreetOver()
 
 void UPalmLife::ReportStreet() const
 {
-    int32 Kinds[3] = {}, Jogs = 0, Far = 0, Good = 0, Close = 0, Ways = 0, Free = 0;
+    int32 Kinds[3] = {}, Jogs = 0, Far = 0, Good = 0, Close = 0, Ways = 0, Free = 0, Before = 0, Under = 0;
     for (const FScene& Each : Scenes) ++Kinds[int32(Each.Kind)];
     for (const FMan& Each : Men)
     {
         Jogs += Each.bJogs;
         Far += Each.bFar;
-        Close += Each.Ped.IsValid() && FVector::DistSquared(Each.Ped->GetActorLocation(), Eyes) < FMath::Square(6000.);
+        if (!Each.Ped.IsValid() || FVector::DistSquared(Each.Ped->GetActorLocation(), Eyes) > FMath::Square(6000.)) continue;
+        ++Close;
+        const bool bBefore = InPicture(Each.Ped->GetActorLocation()) && PalmBeachWalk::InSight(GetWorld(), Each.Ped->GetActorLocation());
+        Before += bBefore;
+        Under += bBefore && Each.Pose == EPalmPose::Umbrella;
     }
     for (const FDoor& Each : Doors) Good += Each.Known == 1;
     for (const FEntry& Each : Entries) { Ways += Each.Known == 1; Free += Each.Known == 1 && Each.Frame.IsEmpty(); }
@@ -1078,8 +1082,8 @@ void UPalmLife::ReportStreet() const
     for (const FCrossing& Each : Crossings) Ready += Each.Known == 1;
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE together groups=%d of three or four=%d crossings=%d good=%d crossing=%d crossed=%d hurried=%d turned_back=%d under_roofs=%d went_under=%d"), Parties.Num(), Three, Crossings.Num(), Ready, Crossers.Num(), Crossed, Hurried, TurnedBack, Wets.Num(), WentUnder);
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE houses with_wings=%d looked_at_and_good=%d open_to_the_player=%d on_the_way=%d went_in=%d came_out=%d"), Entries.Num(), Ways, Free, Calls.Num(), WentIn, CameOut);
-    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE street doors=%d (good so far %d) groups door=%d talk=%d music=%d standing=%d of them guests=%d pairs=%d jog=%d ducked=%d joined=%d coarse=%d within_60m=%d wanted=%d invited=%d room=%.2f dark=%.2f rain=%d"),
-        Doors.Num(), Good, Kinds[0], Kinds[1], Kinds[2], Standing(true) + Standing(false), Standing(true), Pairs.Num(), Jogs, Ducked, Joined, Far, Close, Wanted(), Invited, Room, PalmCity::Dark(this), bRains ? 1 : 0);
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE street doors=%d (good so far %d) groups door=%d talk=%d music=%d standing=%d of them guests=%d pairs=%d jog=%d ducked=%d joined=%d coarse=%d within_60m=%d in_the_picture=%d under_umbrellas=%d wanted=%d invited=%d room=%.2f dark=%.2f rain=%d"),
+        Doors.Num(), Good, Kinds[0], Kinds[1], Kinds[2], Standing(true) + Standing(false), Standing(true), Pairs.Num(), Jogs, Ducked, Joined, Far, Close, Before, Under, Wanted(), Invited, Room, PalmCity::Dark(this), bRains ? 1 : 0);
 }
 
 bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now)

@@ -31,6 +31,7 @@ struct FPalmCarPaint
         bool bDented = false;                       // its materials have been told of dents, and move
         EAge Age = EAge::Factory;
         bool bLoaded = false;                       // it carries something on its back
+        bool bPlateAhead = false;                   // it has a plate on the front bumper, too
     };
     static FSkin SkinOf(const APalmVehicle& V);
 

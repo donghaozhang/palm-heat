@@ -400,20 +400,20 @@ private:
         else if (Step.What == TEXT("say")) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST say %s"), *Step.Rest);
     }
 
-    /** The nearest police car before his nose. */
+    /** The nearest police car before his nose. One that stands comes before those that go. */
     static const APalmVehicle* Police(const APalmVehicle& Car)
     {
         const FVector At = Car.GetActorLocation(), Way = Car.GetActorForwardVector().GetSafeNormal2D();
         const APalmVehicle* Best = nullptr;
-        double Least = 12000.;
+        double Least = 24000.;
         for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
         {
             const APalmVehicle* const V = Each.Get();
             if (!V || V == &Car || V->IsHidden() || !V->IsResponding()) continue;
             const FVector To = V->GetActorLocation() - At;
-            const double Far = To.Size2D(), Ahead = To | Way;
-            if (Far > Least || Ahead < 250. || Ahead < .8 * Far) continue;
-            Least = Far;
+            const double Far = To.Size2D(), Ahead = To | Way, Cost = Far + (V->GetSpeedKmh() > 12.f ? 12000. : 0.);
+            if (Far > 12000. || Cost > Least || Ahead < 250. || Ahead < .8 * Far) continue;
+            Least = Cost;
             Best = V;
         }
         return Best;

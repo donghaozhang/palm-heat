@@ -75,7 +75,7 @@ private:
     int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
-    EHit Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met) const;
+    EHit Ask(const FWall& Wall, float R, float U, float From, float To, FDepth& Met);
     void Upstairs(FWall& Wall);         // the sills over the ground floor: only those with bare wall under them
     void Plan(FWall& Wall);             // off to the background
     void Hang(FWall& Wall);
@@ -92,6 +92,7 @@ private:
     TArray<FWall> Walls;
     TArray<int32, TInlineAllocator<8>> Planned;     // that are in the background
     TWeakObjectPtr<UPrimitiveComponent> Garden;
+    TArray<TWeakObjectPtr<UPrimitiveComponent>> Unseen;     // what stops a ray and no eye
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;

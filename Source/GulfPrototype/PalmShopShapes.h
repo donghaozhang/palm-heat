@@ -16,6 +16,7 @@ struct FShop
 {
     int32 Trade = 0, Quarter = 0, Seed = 0;
     bool bDoorLeft = true, bShut = false;
+    bool bFine = true;          // sewn awnings on iron frames, and what a hand finds on the door
 };
 
 /** How high above the pavement the goods stand. */
@@ -26,7 +27,7 @@ void Goods(FPalmModel& Into, const FShop& Shop);
 void Front(FPalmModel& Into, const FShop& Shop);
 void Outside(FPalmModel& Into, const FShop& Shop);
 /** On the bare wall between two shops, Wide from one to the other. */
-void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed);
+void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed, bool bFine = true);
 /** The turning stripes of a barber's pole, standing on the origin. */
 void Pole(FPalmModel& Into);
 }

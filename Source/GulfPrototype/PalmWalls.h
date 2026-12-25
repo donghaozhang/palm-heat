@@ -22,10 +22,12 @@ class UTexture2D;
 // theirs clean. A long garden wall
 // is no single colour, either: every eighteen metres or so somebody else has painted it, long ago, and it peels, and cracks along the blocks it is built of. And before
 // them, where no broom comes, lies what the wind has brought: dust, weeds in the joint, dry leaves, spilt drinks, gum, and drops from the cans under what was sprayed.
+// And over their tops hangs in many places what grows behind them, full of flowers.
 //   palm.Walls 0        bare walls, as before, at once
 //   palm.Walls.Coat 0   bills and graffiti on walls of one colour
 //   palm.Walls.Pavement 0   nothing on the ground before them
 //   palm.Walls.Alley 0   the backs of the hotels stay clean
+//   palm.Walls.Vines 0   nothing grows over the garden walls
 //   palm.Walls.Check    counts what lies too deep, on a window, past the end of its wall or in the air: should all be 0
 UCLASS()
 class GULFPROTOTYPE_API UPalmWalls : public UTickableWorldSubsystem
@@ -46,6 +48,7 @@ private:
     struct FDepth { float Out = 0.f; UPrimitiveComponent* Its = nullptr; };         // where a ray met a surface that looks the right way
     struct FArt;            // the pictures, made in the background
     struct FMade;           // what hangs on one wall, made in the background
+    struct FSprout;         // the pictures of what grows over it
     struct FWall
     {
         enum EState : uint8 { Fresh, Plans, Hung, Bare };
@@ -66,22 +69,25 @@ private:
         float Clear = 0.f;                          // in the alley: where it has no window for certain
         bool bBlind = false;                        // a garden wall that stops no ray: then the box of its mesh is believed
         float Plane = 0.f;                          // where the wall is along +X; the rays find out
+        float Top = 0.f;                            // of a garden wall: how high it is, its cap and all
         int32 Asked = INDEX_NONE;                   // the next cell to ask for; before the first the ground, the plane and the upper edge
         int32 Free = 0, Shut = 0, Air = 0;          // cells
         TArray<uint8> Cells;                        // 0 free, 1 something is before the wall, 2 there is no wall
         TArray<FPalmWallBox> Taken, Holes;          // what the latter two and the last alone make together, and then their edges, found one by one
         TSharedPtr<FMade, ESPMode::ThreadSafe> Made;
         UE::Tasks::FTask Work;
-        TWeakObjectPtr<UStaticMeshComponent> Flat, Loose;
+        TWeakObjectPtr<UStaticMeshComponent> Flat, Loose, Vines;
         TArray<FPalmWallBox> Sheets;                // as they hang, for Check
         FIntVector Faults = FIntVector::ZeroValue;
-        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0, Tris = 0, Tries = 0;
+        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Dust = 0, Litter = 0, Mounds = 0, Tris = 0, Tries = 0;
     };
 
     void Clear();
     bool Start();                       // looks whether the last game has kept the pictures
     bool Draw();                        // draws the words and sends the rest to the background
     bool Dye();                         // one picture a call; true when all are there
+    void Sow();                         // flowers and leaves are painted, too, or read
+    bool Sprouts();                     // and this is what they are made of; true when that is there, or there will be none
     void FindHouses();
     void FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces);      // the backs of the hotels and the low walls of their yards: the map has put them together from pieces
     void FindShutters(TConstArrayView<UStaticMeshComponent*> Pieces);   // and where lorries drive in
@@ -100,22 +106,29 @@ private:
     void Upstairs(FWall& Wall);         // the sills over the ground floor: only those with bare wall under them
     void Plan(FWall& Wall);             // off to the background
     void Hang(FWall& Wall);
+    void Grow(FWall& Wall);             // and a moment later what hangs over it, for both at once would take too long
+    bool IsWatched(const FWall& Wall) const;    // he would see it come
     UMaterialInstanceDynamic* Soft(double Time);    // a paint that is not there yet, for what is hung while he looks on
     void Come(double Time);             // and now it comes
     void Soak();                        // wet paper is dark and shines
     void Taste();                       // the first time a paint is drawn holds up the picture: behind the black one a crumb of each hangs before the camera
     void Report();
-    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far) const;
+    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bGrown = false) const;      // bGrown: it throws a shadow and moves in the wind
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Pictures;               // the colours, which way it leans, how smooth it is
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // of the game: laid on a surface, cut out
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;   // on the wall, before it
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Softs;    // as the first of them, one for all that was hung within a quarter of a second
-    struct FSoft { double From = 0.; bool bThere = false; TArray<TWeakObjectPtr<UStaticMeshComponent>> Later; };
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Foliage;                // colours, and which way they lean
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Leaf;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Blooms;   // the first for what has grown, the others for what is growing
+    struct FSoft { double From = 0.; bool bThere = false; int32 Bloom = INDEX_NONE; TArray<TWeakObjectPtr<UStaticMeshComponent>> Later; };
     TArray<FSoft> Coming;               // one for each of these; what sticks out from the wall comes last
     TSharedPtr<FArt, ESPMode::ThreadSafe> Art;
     UE::Tasks::FTask Work;
+    TSharedPtr<FSprout, ESPMode::ThreadSafe> Sprout;
+    UE::Tasks::FTask Sowing;
     TArray<FWall> Walls;
     TArray<int32, TInlineAllocator<8>> Planned;     // that are in the background
     TWeakObjectPtr<UPrimitiveComponent> Garden;
@@ -126,6 +139,6 @@ private:
     int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;
     float Soaked = -1.f;
     double RushTill = 0., SoakAt = 0., SeekAt = 0., GardenAt = 0., StandAt = 0., OpenAt = 0., HangAt = 0., TellAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
-    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true, bKept = false;
+    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true, bKept = false, bGrows = false;
     uint32 Raised = 0;
 };

@@ -19,6 +19,7 @@ struct FDresser
     FRandomStream Rand;
     struct FTaken { double X0, Y0, X1, Y1; };
     TArray<FTaken> Taken;
+    struct { FModel::FSpot On; double Half = 0.; bool bRound = false; } Tower;      // at the corner, from the second floor up; On: its middle
 
     FDresser(const FPalmHouseShape& InShape, const FOrder& InOrder, FPalmHouseDress& InInto) : Shape(InShape), Order(InOrder), Into(InInto), Big(InInto.Big), Fine(InInto.Fine), Rand(InOrder.Seed * 7919 + 13) {}
 
@@ -44,10 +45,40 @@ struct FDresser
     // Which wall is the face of the house.
     double Rank(int32 W) const { return RoomAt(W) * FMath::Min(1., Shape.Walls[W].Wide / 1500.) + (Street(W) ? 9000. - Order.Street[W] : 0.); }
     void At(const FModel::FSpot& Spot) { Big.On = Spot; Fine.On = Spot; }
-    bool Kept(int32 Wall, double R0, double R1, double Low) const
+    bool Held(int32 Wall, double R0, double R1, double Low) const
     {
         for (const FOrder::FKeep& K : Order.Keeps) if (K.Wall == Wall && R0 < K.R1 && R1 > K.R0 && Low < K.Up) return true;
         return false;
+    }
+    bool InTower(int32 Wall, double R0, double R1) const
+    {
+        for (const double R : {R0, (R0 + R1) * .5, R1})
+        {
+            const FVector D = Shape.Walls[Wall].Spot.At(R, 0., 20.) - Tower.On.Foot;
+            const double X = D.X * Tower.On.Right.X + D.Y * Tower.On.Right.Y, Y = D.X * Tower.On.Out.X + D.Y * Tower.On.Out.Y;
+            if (Tower.bRound ? X * X + Y * Y < Tower.Half * Tower.Half : FMath::Max(FMath::Abs(X), FMath::Abs(Y)) < Tower.Half) return true;
+        }
+        return false;
+    }
+    bool Kept(int32 Wall, double R0, double R1, double Low) const { return Held(Wall, R0, R1, Low) || InTower(Wall, R0, R1); }
+    // What is left of a piece of wall at that height.
+    TArray<FVector2D> Open(int32 Wall, const FVector2D& Part, double U) const
+    {
+        TArray<FVector2D> Is;
+        Is.Add(Part);
+        for (const FOrder::FKeep& K : Order.Keeps)
+        {
+            if (K.Wall != Wall || K.Up <= U) continue;
+            TArray<FVector2D> Left;
+            for (const FVector2D& E : Is)
+            {
+                if (K.R1 <= E.X || K.R0 >= E.Y) { Left.Add(E); continue; }
+                if (K.R0 - E.X > 60.) Left.Add(FVector2D(E.X, K.R0));
+                if (E.Y - K.R1 > 60.) Left.Add(FVector2D(K.R1, E.Y));
+            }
+            Is = Left;
+        }
+        return Is;
     }
 
     // ---- small things
@@ -355,7 +386,7 @@ struct FDresser
             for (int32 I = 0; I < Is.Panes.Num(); ++I)
             {
                 const FWall::FPane& P = Is.Panes[I];
-                if ((P.U < 380. && !Order.bGround) || Kept(W, P.R - 60., P.R + 60., P.U)) continue;
+                if ((P.U < 380. && !Order.bGround) || Held(W, P.R - 60., P.R + 60., P.U) || (P.U > 380. && InTower(W, P.R - 10., P.R + 10.))) continue;
                 Pane(P);
                 if (P.Kind > 1)
                 {
@@ -374,7 +405,7 @@ struct FDresser
                 bool bDoor = Doors.Contains(I);
                 const double Floor = Row == INDEX_NONE ? 0. : Is.Rows[Row].Floor;
                 Window(P, Order.Manner, bDoor, Floor, bStreet);
-                if (bDoor || P.Kind == 1 || Row == INDEX_NONE) continue;
+                if (bDoor || P.Kind == 1 || Row == INDEX_NONE || InTower(W, P.R - P.Wide * .5 - 45., P.R + P.Wide * .5 + 45.)) continue;
                 // Somebody's cooler.
                 if (bSome && Chance(Order.Manner == FOrder::Flats ? .34 : .09)) Cooler(P.R + (Chance(.5) ? -1. : 1.) * (P.Wide * .5 - 38.), P.U - P.High * .5 + 24., P.O, 62., 42., 38.);
                 else if (!bStreet && bSome && Chance(.08)) Cooler(P.R + P.Wide * .5 + 58., P.U - P.High * .5 + 10., 0., 78., 56., 32.);
@@ -388,6 +419,26 @@ struct FDresser
                 else if (Order.Manner == FOrder::Flats && Chance(.55) && !Kept(W, P.R - 130., P.R + 130., P.U + 20.)) Awning(P, P.O);
             }
             Pipes(W, bStreet);
+            Loggias(W, bStreet);
+        }
+    }
+    // Behind a balustrade of the house itself a door may be painted that no table knows of. A real one goes over it.
+    void Loggias(int32 W, bool bStreet)
+    {
+        const FWall& Is = Shape.Walls[W];
+        for (const FWall::FLedge& E : Is.Ledges)
+        {
+            if (!E.bFenced || E.Deep < 90. || E.R1 - E.R0 < 400. || E.R1 - E.R0 > 1000. || E.R0 < 0. || E.R1 > Is.Wide || Kept(W, E.R0, E.R1, E.U + 60.)) continue;
+            bool bKnown = false;
+            for (const FWall::FPane& P : Is.Panes) bKnown |= P.R > E.R0 && P.R < E.R1 && P.U > E.U && P.U < E.U + 300.;
+            if (bKnown) continue;
+            const double M = (E.R0 + E.R1) * .5 - 5., Hw = 122., Low = E.U + 2., Bar = E.U + 236., Top = E.U + 318.;
+            Big.Quad(FVector(M - Hw, Top, Proud), FVector(M + Hw, Top, Proud), FVector(M + Hw, Low, Proud), FVector(M - Hw, Low, Proud), Chance(.4) ? GlassBlue : Glass);
+            if (Order.bFar) continue;
+            Fine.Frame(M, (Low + Top) * .5, Hw, (Top - Low) * .5, 11., 9., Trim, bStreet && E.U < 1500. ? 1.5 : 0.);
+            Fine.Box(M - Hw, M + Hw, Bar, Bar + 10., Proud, Proud + 6., Trim, FModel::Front | FModel::Top | FModel::Low);
+            Fine.Box(M - 5., M + 5., Low, Bar, Proud, Proud + 6., Trim, FModel::Front | FModel::Sides);
+            if (Chance(.5)) Fine.Box(M - Hw, M + Hw, Bar - Pick(60., 170.), Bar, Proud, Proud + .3, Blind, FModel::Front);
         }
     }
 
@@ -570,7 +621,7 @@ struct FDresser
             At(Is.Spot);
             const bool bStreet = Street(W);
             const double Off = .4 * (Turn++ % 4);
-            for (const FVector2D& Part : Is.Runs) Crown(Is, Part.X, Part.Y, Off, bStreet);
+            for (const FVector2D& Part : Is.Runs) for (const FVector2D& Each : Open(W, Part, Is.High - 80.)) Crown(Is, Each.X, Each.Y, Off, bStreet);
             if (!bStreet || Is.To - Is.From < 300.) continue;
             if (Order.Manner == FOrder::Deco) Stepped(W); else if (Order.Manner == FOrder::Modern) Folded(W); else if (Order.Manner == FOrder::Flats) Gable(W);
         }
@@ -1086,6 +1137,9 @@ struct FDresser
         const FModel::FSpot Spot = Is.Spot.Moved(Side, 0., -45.);
         At(Spot);
         const FVector Foot(0., 0., 0.);
+        Tower.On = Spot;
+        Tower.Half = R + 12.;
+        Tower.bRound = Order.Manner == FOrder::Deco || Order.Manner == FOrder::Modern;
         if (Order.Manner == FOrder::Deco || Order.Manner == FOrder::Modern)
         {
             // A round tower with windows all the way round it, hung on the corner.
@@ -1137,6 +1191,8 @@ struct FDresser
             // A square tower that looks over the roofs, tiled or with a cornice.
             const double H = 235., B = 40.;
             const FModel::FSpot Own = Is.Spot.Moved(Order.bCornerRight ? Is.Wide + B - H * 2. : -B, 0., B);
+            Tower.On = Own.Moved(H, 0., -H);
+            Tower.Half = H + 12.;
             for (int32 S = 0; S < 4; ++S)
             {
                 const double L = H * 2.;

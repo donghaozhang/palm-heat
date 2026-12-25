@@ -1333,7 +1333,7 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
             APalmPed* const With = Pairs[I].With.Get();
             const auto Leads = Pairs[I].Leads;
             if (FMan* const Man = ManOf(With)) Man->Adds = EPalmPose::None;
-            if (FMan* const Man = ManOf(Leads.Get())) Man->Adds = EPalmPose::None;
+            if (FMan* const Man = ManOf(Leads.Get())) { Man->Adds = EPalmPose::None; OwnPace(*Man); }
             int32 First = 0;
             while (Pairs[First].Leads != Leads) ++First;
             if (With && First < I) Quit(*With, With->IsAvailable());

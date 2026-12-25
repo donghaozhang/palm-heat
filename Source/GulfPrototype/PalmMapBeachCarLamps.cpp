@@ -29,6 +29,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
+#include "Streaming/LevelStreamingDelegates.h"
 
 namespace
 {
@@ -101,6 +102,11 @@ TAutoConsoleVariable<int32> CVarLampBeam(TEXT("palm.Map.CarLamps.Beam"), 0,
     ECVF_Default);
 int32 LampBeamMode() { return FMath::Clamp(CVarLampBeam.GetValueOnGameThread(), 0, 3); }
 
+// A piece that is drawn already and gets one more lighting channel is built anew by the engine. At the start those were all fifty-seven thousand of the map: most of a second, and
+// just when the picture was to come up. Before its level is shown the same costs nothing.
+TAutoConsoleVariable<int32> CVarLampEarly(TEXT("palm.Map.CarLamps.Early"), 1,
+    TEXT("1 = the map's pieces get the dipped beams' channel before they are drawn for the first time, when the weather is going to ask for it. 0 = all at once when the weather starts. Read when the map begins."));
+
 FAutoConsoleCommandWithWorldAndArgs CmdLampStatus(TEXT("palm.CarLamps.Status"), TEXT("The cars' lamps in the night: one line of their state."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
     {
@@ -116,6 +122,32 @@ bool UPalmCarLamps::DoesSupportWorldType(const EWorldType::Type WorldType) const
 TStatId UPalmCarLamps::GetStatId() const
 {
     RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmCarLamps, STATGROUP_Tickables);
+}
+
+void UPalmCarLamps::PostInitialize()
+{
+    Super::PostInitialize();
+    UWorld* const World = GetWorld();
+    const auto Is = [](const TCHAR* Name) { const IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(Name); return Var && Var->GetInt() != 0; };
+    int32 Wanted = 1;
+    FParse::Value(FCommandLine::Get(), TEXT("-PalmCarLamps="), Wanted);
+    if (!World || Wanted == 0 || !PalmMap::Of(World).bCarLamps || CVarLampEarly.GetValueOnGameThread() == 0 || !Is(TEXT("palm.Weather")) || !Is(TEXT("palm.Weather.PrepareLamps"))) return;
+
+    LoadLampValues();
+    if (const FString* Names = GLampValues.Find(TEXT("WorldSkip"))) Names->ParseIntoArray(WorldSkip, TEXT(","), true);
+    const auto Mark = [this](const ULevel& Level)
+    {
+        for (AActor* const Actor : Level.Actors)
+        {
+            if (!Actor) continue;
+            TInlineComponentArray<UPrimitiveComponent*> Pieces(Actor);
+            for (UPrimitiveComponent* const Piece : Pieces) WorldMarked += Piece && MarkOne(*Piece) ? 1 : 0;
+        }
+    };
+    const double From = FPlatformTime::Seconds();
+    if (World->PersistentLevel) Mark(*World->PersistentLevel);
+    FLevelStreamingDelegates::OnLevelBeginMakingVisible.AddWeakLambda(this, [this, Mark](UWorld* In, const ULevelStreaming*, ULevel* Level) { if (Level && In == GetWorld()) Mark(*Level); });
+    UE_LOG(LogTemp, Display, TEXT("PALM_CARLAMPS early pieces=%d ms=%.1f (the first level's have the beams' channel before they are drawn; every later level's get it as it comes)"), WorldMarked, (FPlatformTime::Seconds() - From) * 1000.);
 }
 
 void UPalmCarLamps::OnWorldBeginPlay(UWorld& InWorld)
@@ -229,6 +261,7 @@ void UPalmCarLamps::Shown(const UWorld& World, const FVector& From, int32 MaxCar
 
 void UPalmCarLamps::Deinitialize()
 {
+    FLevelStreamingDelegates::OnLevelBeginMakingVisible.RemoveAll(this);
     if (LevelAdded.IsValid()) FWorldDelegates::LevelAddedToWorld.Remove(LevelAdded);
     LevelAdded.Reset();
 

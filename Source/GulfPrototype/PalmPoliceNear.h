@@ -74,6 +74,7 @@ struct FPalmPoliceNear
     struct FChase;
 
 private:
+    friend struct FPalmPoliceCrew;
     static bool LawOn();
     static APalmVehicle* Unit(bool bTruck);                                     // the patrol car or the truck that has been sent for him
     static bool Knows(const class APawn& Him, FVector& Where);                  // where he is, or false and where he was seen last

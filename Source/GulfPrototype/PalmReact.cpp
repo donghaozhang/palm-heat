@@ -3,12 +3,15 @@
 #include "PalmAction.h"
 #include "PalmCityState.h"
 #include "PalmFear.h"
+#include "PalmLife.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmMapBeachWk.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmPopulation.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -23,6 +26,7 @@ namespace
 TAutoConsoleVariable<int32> CVarReact(TEXT("palm.React"), 1, TEXT("1 = people look at him, mind being pushed, run from a gun that points at them, jump out of the way of a car, chat with each other and come to look after a bang. 0 = they do not."));
 
 TAutoConsoleVariable<int32> CVarStare(TEXT("palm.React.Stare"), 1, TEXT("1 = heads turn after a patrol car with its siren on, a helicopter, and the player's car when it races by. 0 = nobody minds them."));
+TAutoConsoleVariable<int32> CVarChatRoom(TEXT("palm.React.ChatRoom"), 1, TEXT("1 = two who meet stop for a word only where they stand neither right beside the player nor before the camera, and who walks with others does not stop for a third. 0 = anywhere, as before."));
 
 constexpr float Beat = .25f;            // they think four times a second
 constexpr int32 MostOnlookers = 6;
@@ -434,6 +438,13 @@ void UPalmReact::Meet(const FVector& Near, double Now)
         (Chat.bOther ? Other : One)->Motion.Gesture(TEXT("Talk"));
     }
     if (Chats.Num() >= 3) return;
+    const bool bRoom = CVarChatRoom.GetValueOnGameThread() != 0;
+    const UPalmLife* const Life = bRoom ? UPalmLife::Of(GetWorld()) : nullptr;
+    FVector Lens = Near;
+    FRotator LensWay;
+    float LensFov = 0.f;
+    if (const APlayerController* const PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager && !PalmBeachWalk::View(*PC, Lens, LensWay, LensFov)) Lens = PC->PlayerCameraManager->GetCameraLocation();
+    const auto IsInTheWay = [&Near, &Lens](const FVector& At) { return FVector::DistSquared2D(At, Near) < FMath::Square(480.) || FMath::PointDistToSegment(FVector(At.X, At.Y, 0.), FVector(Lens.X, Lens.Y, 0.), FVector(Near.X, Near.Y, 0.)) < 300. || FVector::DistSquared2D(At, Lens) < FMath::Square(620.); };
     TArray<APalmPed*, TInlineAllocator<48>> Free;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
         if (APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && Ped->MayAsk() && IsStroller(*Ped) && FVector::DistSquared2D(Ped->GetActorLocation(), Near) < FMath::Square(6500.) && Now > Moods.FindOrAdd(Ped).ChatsAt && !InTheRoad(*Ped) &&
@@ -444,6 +455,8 @@ void UPalmReact::Meet(const FVector& Near, double Now)
         {
             const FVector To = Free[K]->GetActorLocation() - Free[I]->GetActorLocation();
             if (To.SizeSquared2D() > FMath::Square(270.) || To.SizeSquared2D() < FMath::Square(75.) || FMath::Abs(To.Z) > 60.) continue;
+            bool bLeads = false;
+            if (bRoom && (IsInTheWay(Free[I]->GetActorLocation() + To * .5) || (Life && (Life->MateOf(*Free[I], bLeads) || Life->MateOf(*Free[K], bLeads))))) continue;
             for (APalmPed* const Ped : {Free[I], Free[K]}) Moods.FindOrAdd(Ped).ChatsAt = Now + FMath::FRandRange(25.f, 50.f);
             if (FMath::FRand() > .6f) continue;
             const float Seconds = FMath::FRandRange(8.f, 17.f);

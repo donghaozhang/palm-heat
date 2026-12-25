@@ -350,6 +350,9 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         float Data[8] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Lerp(Turns, .5f, Blind), FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet };
         New->SetCustomPrimitiveDataFloatArray(0, MakeArrayView(Data));
         if (!New->GetVisibleFlag()) { New->ResetSceneVelocity(); New->SetVisibility(true); }
+        // A light that is told to shine on the car's own wheel (UPalmRim marks the car the picture is about) shines on this one, too.
+        if (const FLightingChannels& Told = Old->LightingChannels; Told.bChannel2 != New->LightingChannels.bChannel2)
+            for (UStaticMeshComponent* const One : { New, Grip }) One->SetLightingChannels(Told.bChannel0, Told.bChannel1, Told.bChannel2);
 
         if (Grip->GetVisibleFlag() != bGrips) { Grip->ResetSceneVelocity(); Grip->SetVisibility(bGrips); }
         if (!bGrips) continue;

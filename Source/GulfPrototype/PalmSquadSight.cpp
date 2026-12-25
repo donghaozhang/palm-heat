@@ -4,6 +4,7 @@
 #include "PalmCityState.h"
 #include "PalmController.h"
 #include "PalmPed.h"
+#include "PalmPoliceFire.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
 
@@ -20,6 +21,9 @@ constexpr float EyeSure = .42f;            // seconds until one is sure of him, 
 constexpr float EyeFades = .2f;            // of it goes in each second without him
 constexpr float EyeShadow = .3f;           // from here on somebody is there, only who?
 constexpr double EyeUnheard = 1.e9;
+
+// From how far off one could just notice him.
+double EyeReach(const UObject* Context, double Dark, bool bLow) { return EyeFar * FMath::Lerp(1., .62, Dark) * (1. - .3 * PalmCity::Now(Context).Rain) * (bLow ? .62 : 1.); }
 
 // How much of him one can see from there, 0 to 1: his head, his chest, his legs. A car hides what is below its windows and dims the rest; people hide a part.
 float ShownFrom(const UWorld& World, const FVector& Eye, const APalmPed& Man, const AGulfCharacter& Hero, const APawn& Pawn, const AActor* Past, bool bFar)
@@ -116,10 +120,26 @@ void UPalmSquad::Watch(double Now)
     const bool bLost = Hero->IsSearching();
     if (bLost == bWasLost) return;
     bWasLost = bLost;
+    if (bLost) LostAt = Now;
     if (bLost && SearchedAt < Now - .5) Map.Reset();            // it was for the last time
     if (!SightOn()) return;
     if (bLost) { for (FEye& E : Eyes) { E.KnowsAt = EyeUnheard; E.Aware = 0.f; E.bSpots = false; } }
     else if (!Eyes.ContainsByPredicate([Now](const FEye& E) { return Now - E.SawAt < .5; })) Word(nullptr, Now);
+}
+
+// Half of what his head does: the eyes are there first, and nobody turns them as far as his neck.
+FVector UPalmSquad::EyesOf(const APalmPed& Man) { return Man.GetActorForwardVector().RotateAngleAxis(.6 * FPalmPoliceFire::HeadTurn(Man), FVector::UpVector); }
+
+// From how far off one who has him right before him would know him within little more than a second, as he goes now: the same reckoning as below, the other way round.
+double UPalmSquad::KnownFrom(const AGulfCharacter& Hero) const
+{
+    const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
+    const APawn* const Pawn = PC ? PC->GetPawn() : nullptr;
+    const bool bOnFoot = Pawn == &Hero, bLow = bOnFoot && Hero.IsCrouched();
+    if (!SightOn()) return 3500. * (bLow ? .5 : 1.) * (bOnFoot && PalmCity::IsNight(this) ? .75 : 1.);
+    const double Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0., Far = EyeReach(this, PalmCity::Dark(this), bLow);
+    const double Easy = !bOnFoot ? (KnownIn.Get() == Pawn ? 1. : .25) : (Speed < 40. ? .75 : Speed > 420. ? 1.6 : 1.) * (bCrowd ? .35 : 1.), Needs = EyeSure / 1.3;
+    return Easy <= Needs ? EyeClose * Easy / Needs : EyeClose + (Far - EyeClose) * (1. - FMath::Pow(Needs / Easy, 2. / 3.));
 }
 
 // How easily he catches the eye from there, 0 to 1, if nothing stands in between. Ahead: which way that one looks, Wide degrees to each side.
@@ -135,7 +155,7 @@ float UPalmSquad::Catches(const FVector& From, const FVector& Ahead, const AGulf
     const double Turn = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(To.GetSafeNormal2D() | Ahead.GetSafeNormal2D(), -1., 1.)));
     double Dark = PalmCity::Dark(this);
     if (Turn < 22. && Away < 1500. && TorchOn()) Dark *= .4;       // he stands in the light of the lamp
-    const double Far = bKnows ? 4900. : EyeFar * FMath::Lerp(1., .62, Dark) * (1. - .3 * City.Rain) * (bLow ? .62 : 1.);
+    const double Far = bKnows ? 4900. : EyeReach(this, Dark, bLow);
     if (Away >= Far) return 0.f;
     float Out = Away <= EyeClose ? 1.f : float(FMath::Pow(1. - (Away - EyeClose) / (Far - EyeClose), 1.5));
     if (bKnows) return FMath::Max(Out, .5f);            // he looks for him just there
@@ -183,7 +203,7 @@ bool UPalmSquad::Gaze(APalmPed& Man, AGulfCharacter& Hero, const FVector& Target
     const bool bKnows = !Hero.IsSearching() && Now >= E.KnowsAt, bOnFoot = Pawn == &Hero;
     const FVector Here = Man.GetActorLocation(), Eye = Here + FVector(0., 0., Man.IsCrouched() ? 30. : 62.);
     const double Away = FVector::Dist2D(Here, Target);
-    const float Easy = Catches(Here, Man.GetActorForwardVector(), Hero, Target, 60., bKnows);
+    const float Easy = Catches(Here, EyesOf(Man), Hero, Target, 60., bKnows);
     const float Shown = Easy > .01f ? ShownFrom(*World, Eye, Man, Hero, *Pawn, CoverOf(Man), Away > 3000.) : 0.f;
     const float Was = E.Aware;
     const bool bSteps = bOnFoot && !bKnows && !Hero.IsCrouched() && Hero.GetVelocity().Size2D() > 380. && Away < 1000. && FMath::Abs(Here.Z - Target.Z) < 300.;

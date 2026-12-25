@@ -508,6 +508,10 @@ struct FHand
             const float Scale = bLight ? Own.FRandRange(.85f, 1.f) : Own.FRandRange(.7f, 1.05f), Turn = bLight ? Own.FRandRange(-.35f, .35f) : Own.FRandRange(-3.1f, 3.1f);
             Drop(Which, R, bLight ? Own.FRandRange(58.f, 86.f) : Own.FRandRange(68.f, 92.f), Scale, Turn);
         }
+        // Palms line the street before a garden: their dry leaves come down all year, longer than a man's arm.
+        if (On.bEdge)
+            for (float R = Own.FRandRange(120.f, 900.f); R < On.Long - 90.f; R += Own.FRandRange(500.f, 1500.f))
+                Drop(3, R, Own.FRandRange(71.f, 81.f), Own.FRandRange(1.1f, 1.35f), Own.FRandRange(-.3f, .3f));
     }
 
     // ---- what stands together; each gives back how much of the wall it took

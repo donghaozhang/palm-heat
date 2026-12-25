@@ -1,6 +1,7 @@
 #include "PalmCut.h"
 #include "PalmCityState.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmRoster.h"
 #include "PalmVehicle.h"
 #include "Algo/StableSort.h"
 #include "Engine/World.h"
@@ -16,6 +17,8 @@ namespace Room              // inside, and not beside: where many files are comp
 {
 
 TAutoConsoleVariable<int32> CVarEdit(TEXT("palm.Shots.Edit"), 1, TEXT("1 = the film is cut in scenes: from the whole place to his face and back, always from the same side of his way, short while they are after him and long while he walks, over the shoulder when two talk, away before something comes between, and his own view does not come in the middle of it. 0 = every picture is chosen by itself."));
+
+TAutoConsoleVariable<int32> CVarDoor(TEXT("palm.Shots.Door"), 1, TEXT("1 = when the player gets into a car or out of it the film stands two and a half metres from that door, from his last steps until it is shut. 0 = it only does so while the game plays by itself, and from further off."));
 
 FVector Upwards(double Z) { return FVector(0., 0., Z); }
 bool InLane(const FVector& P) { return PalmBeachTraffic::Active() && PalmBeachTraffic::OnCarriageway(P.X, P.Y); }
@@ -194,8 +197,24 @@ void Two(FBook& Book)
 
 // ---- the door of a car
 
-// From before the car and from behind it, along the side with the door, or over the bonnet from the other side: the camera stands there, he comes to it or gets
-// out, and when he drives off it looks after him.
+// Somebody drives through that place within the next seconds.
+bool Driven(const APalmVehicle& But, const FVector& Eye)
+{
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(But.GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        if (!Car || Car == &But || Car->IsHidden()) continue;
+        const FVector To = Eye - Car->GetActorLocation(), Way = Car->GetActorForwardVector() * Car->GetSignedSpeed();
+        if (To.SizeSquared2D() > FMath::Square(9000.) || FMath::Abs(To.Z) > 400.) continue;
+        const double In = FMath::Clamp(FVector2D::DotProduct(FVector2D(To), FVector2D(Way)) / FMath::Max(1., Way.SizeSquared2D()), 0., 5.);
+        if ((To - Way * In).SizeSquared2D() < FMath::Square(Car->GetHullExtentOld().Y + 70.)) return true;
+    }
+    return false;
+}
+
+// Two and a half metres from the door, where somebody would stand who holds it for him: before it, or behind it. The open leaf ends beside him in that picture and
+// not before him. Further off from before the car and from behind it, along the side with the door, or over the bonnet from the other side. The camera stands there,
+// he comes to it or gets out, and when he drives off it looks after him.
 void Door(FBook& Book)
 {
     const FSubject& Him = Book.Him;
@@ -204,26 +223,43 @@ void Door(FBook& Book)
     const FTransform Frame(FRotator(0., Car->GetActorRotation().Yaw, 0.), Car->GetActorLocation());
     const FVector Half = Car->GetHullExtentOld();
     const double Floor = Him.At.Z - Him.Drop;
-    // The wheel is on the left. Past the bumper, a little further out than the door reaches: nearer to the lane than that somebody drives through the camera.
+    const bool bNear = AtDoors();
+    // The wheel is on the left, as a rule; who stands on the other side while he gets in takes the other door.
+    const FVector Sill = Frame.InverseTransformPosition(Car->DriversDoor()), His = Frame.InverseTransformPosition(Him.Heart());
+    const double Flank = !bNear ? -1. : Car->IsBoarding() && !Him.bCar && FMath::Abs(His.Y) > Half.Y ? FMath::Sign(His.Y) : Sill.Y > 0. ? 1. : -1., Skin = FMath::Abs(Sill.Y);
+    const FVector Leaf = Frame.TransformPosition(FVector(Sill.X, Flank * Skin, 0.));
+    // Past the bumper, a little further out than the door reaches: nearer to the lane than that somebody drives through the camera.
     struct FStand { double Ahead, Out, Tall, Slides; float Fov; int32 Size; float Likes; };
-    const FStand Stands[] = {{Half.X + 240., -(Half.Y + 135.), 88., -45., 50.f, 2, .9f}, {-(Half.X + 270.), -(Half.Y + 145.), 100., 45., 50.f, 2, .3f}, {Half.X + 640., -(Half.Y + 170.), 150., -60., 36.f, 3, .8f},
-        {-(Half.X + 690.), -(Half.Y + 170.), 150., 60., 36.f, 3, .4f}, {Half.X * .5, Half.Y + 330., 172., -40., 46.f, 2, .5f}, {-Half.X * .6, Half.Y + 520., 165., 40., 42.f, 3, 0.f}};
-    for (const FStand& Each : Stands)
+    const FStand Stands[] = {{Sill.X + 118., Skin + 212., 106., -28., 60.f, 2, 3.2f}, {Sill.X - 168., Skin + 200., 120., 28., 60.f, 2, 2.2f},
+        {Half.X + 240., Half.Y + 135., 88., -45., 50.f, 2, .9f}, {-(Half.X + 270.), Half.Y + 145., 100., 45., 50.f, 2, .3f}, {Half.X + 640., Half.Y + 170., 150., -60., 36.f, 3, .8f},
+        {-(Half.X + 690.), Half.Y + 170., 150., 60., 36.f, 3, .4f}, {Half.X * .5, -(Half.Y + 330.), 172., -40., 46.f, 2, .5f}, {-Half.X * .6, -(Half.Y + 520.), 165., 40., 42.f, 3, 0.f}};
+    for (int32 I = bNear ? 0 : 2; I < UE_ARRAY_COUNT(Stands); ++I)
     {
-        const FVector From = Frame.TransformPosition(FVector(Each.Ahead, Each.Out, 0.)), To = Frame.TransformPosition(FVector(Each.Ahead + Each.Slides, Each.Out, 0.));
+        const FStand& Each = Stands[I];
+        const FVector From = Frame.TransformPosition(FVector(Each.Ahead, Flank * Each.Out, 0.)), To = Frame.TransformPosition(FVector(Each.Ahead + Each.Slides, Flank * Each.Out, 0.));
         FShot& Shot = Book.Add(EKind::Door, FVector(From.X, From.Y, Floor + Each.Tall), FVector(To.X, To.Y, Floor + Each.Tall), Each.Fov, Each.Fov - 3.f, .003f, .4f, Each.Size);
         Shot.bWorld = true;
-        Shot.Mix = Him.bCar ? 0.f : .45f;
-        if (Him.bCar) Shot.LookFrom = Shot.LookTo = FVector(-15., -Half.Y - 10., 25.);         // at the door
+        // It keeps to his head all the way, so it sinks with him into the seat and comes up again with him.
+        Shot.Mix = !bNear ? Him.bCar ? 0.f : .45f : Him.bCar ? .85f : .6f;
+        if (Him.bCar && (!bNear || Him.Mate.IsZero())) { Shot.LookFrom = Shot.LookTo = FVector(-15., Flank * (Half.Y + 10.), 25.); Shot.Mix = 0.f; }        // at the door
         Shot.Seconds = FMath::Lerp(9.f, 4.5f, Him.Tense);
         const FVector Now = (Shot.From - Him.Heart()).GetSafeNormal();
-        Shot.Prior = 3.f + Each.Likes + (Each.Size == Book.Plan.Wants ? 1.f : 0.f) - (Book.Before.Last == EKind::Door ? 2.5f : 0.f) - (InLane(Shot.From) ? 1.5f : 0.f) - (FVector::DotProduct(Now, Book.Before.From) > .866 ? 4.f : 0.f);
+        Shot.Prior = 3.f + Each.Likes + (Each.Size == Book.Plan.Wants ? 1.f : 0.f) - (Book.Before.Last == EKind::Door ? 2.5f : 0.f) - (FVector::DotProduct(Now, Book.Before.From) > .866 ? 4.f : 0.f);
+        if (!bNear) { Shot.Prior -= InLane(Shot.From) ? 1.5f : 0.f; continue; }
+        if (Driven(*Car, Shot.From)) Shot.Prior -= 6.f;
+        if (Him.bCar || Car->IsBoarding()) continue;
+        // On his way there he is in the picture from the beginning, and does not walk out of the lens or into it.
+        const double Apart = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct((Leaf - Shot.From).GetSafeNormal2D(), (Him.Heart() - Shot.From).GetSafeNormal2D()), -1., 1.)));
+        Shot.Prior -= 4.f * float(FMath::SmoothStep(22., 50., Apart));
+        const FVector Lens(Shot.From.X, Shot.From.Y, 0.);
+        if (FMath::PointDistToSegment(Lens, FVector(Him.At.X, Him.At.Y, 0.), FVector(Leaf.X, Leaf.Y, 0.)) < 95.) Shot.Prior -= 4.f;
     }
 }
 }
 using namespace Room;
 
 bool IsOn() { return CVarEdit.GetValueOnGameThread() != 0; }
+bool AtDoors() { return CVarDoor.GetValueOnGameThread() != 0; }
 
 const TCHAR* Name(EScene Scene)
 {
@@ -344,6 +380,8 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     Plan = FPlan();
     Plan.bBegun = Plan.bCuts = true;
     Plan.Lead = Lead;
+    const bool bNamed = Only != EKind::Count;
+    if (bNamed && Only != EKind::Door && Scene == EScene::Boards && AtDoors()) Scene = Him.bCar ? EScene::Drives : EScene::Walks;       // it was asked for by name, whatever he does
     const float Dark = Him.Lamps ? FMath::SmoothStep(.25f, .65f, PalmCity::Dark(Him.Who.Get())) : 0.f;
     const bool bRig = PalmCarRig::Has(Him);
     int32 Wants = Wanted(Scene, Before, bRig);
@@ -351,9 +389,8 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     if (Dark > .5f && !Him.bCar && Wants > 2 && !Him.Lamps->ContainsByPredicate([&Him](const FVector& Lamp) { return FVector::DistSquared2D(Lamp, Him.At) < FMath::Square(3500.); })) Wants -= 2;
     Plan.Wants = Wants;
     FBook Book{Plan, Him, Before};
-    const bool bNamed = Only != EKind::Count;
     if (Scene == EScene::Talks && !bNamed) Two(Book);
-    else if (Scene == EScene::Boards && !bNamed) Door(Book);
+    else if (bNamed ? Only == EKind::Door : Scene == EScene::Boards) Door(Book);
 
     const bool bCar = Him.bCar, bMoves = Him.Moves(), bTurns = Why && FCString::Strcmp(Why, TEXT("turn")) == 0, bNight = PalmCity::Dark(Him.Who.Get()) > .5f;
     double ThenYaw = Him.Yaw;

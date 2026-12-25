@@ -19,12 +19,15 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "TimerManager.h"
 
 namespace
 {
 TAutoConsoleVariable<int32> CVarSquadHunt(TEXT("palm.Squad.Hunt"), 1, TEXT("0: each of the police searches for himself, and only the places to which it is straight on from where he was last seen (as before). 1: they go in twos, round corners and into passages, look under the cars and ask whoever comes by"));
 
 TAutoConsoleVariable<int32> CVarSquadPosts(TEXT("palm.Squad.Posts"), 1, TEXT("0: police who search always go in twos, and look first where they come by first (as before). 1: as long as there are four of them or fewer each has a place of his own; if there is a passage near where they lost him one goes in and one keeps its corner"));
+
+TAutoConsoleVariable<int32> CVarSquadSlip(TEXT("palm.Squad.Slip"), 1, TEXT("0: police who search and meet somebody in a narrow passage stand there breast to breast (as before). 1: they go past each other, each on his right"));
 
 constexpr int32 HuntAlone = 4;                          // so many of them have a place each
 constexpr float HuntQuiet = .6f, HuntOver = .86f;       // of the time they look for him: from here on the guns hang down, from there on they have given up
@@ -698,6 +701,39 @@ void UPalmSquad::FindRoute(FMan& M, const FVector& To, double Now)
     if (M.bGuess) M.Route.Add(To);              // the ground is not known so far yet: straight on
 }
 
+// He stands against somebody who has come the other way or stands there: where there is room for one neither would give way. Each keeps to his right, and for that moment
+// they are no wall to each other.
+FVector UPalmSquad::Slips(FMan& M, const FVector& To, double Now)
+{
+    APalmPed& P = *M.Ped;
+    const FVector Here = P.GetActorLocation(), Way = (To - Here).GetSafeNormal2D();
+    if (Now >= M.PastUntil && Now - M.WentAt > .45 && CVarSquadSlip.GetValueOnGameThread() != 0)
+    {
+        FHitResult Hit;
+        const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, Here, Here + Way * 60., FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(34.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmHuntSlips), false, &P));
+        if (APalmPed* const Other = bHit ? Cast<APalmPed>(Hit.GetActor()) : nullptr)
+        {
+            const auto Pass = [](APalmPed& A, APalmPed& B, bool bFreely)
+            {
+                A.GetCapsuleComponent()->IgnoreActorWhenMoving(&B, bFreely);
+                B.GetCapsuleComponent()->IgnoreActorWhenMoving(&A, bFreely);
+            };
+            Pass(P, *Other, true);
+            FTimerHandle Later;
+            GetWorld()->GetTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(Other, [Pass, Other, Me = TWeakObjectPtr<APalmPed>(&P)] { if (APalmPed* const Him = Me.Get()) Pass(*Him, *Other, false); }), 2.f, false);
+            M.Past = Other;
+            M.PastUntil = Now + 2.;
+            M.WentAt = Now;
+            if (FMan* const Its = Find(*Other); Its && Now >= Its->PastUntil) { Its->Past = &P; Its->PastUntil = M.PastUntil; }
+            UE_LOG(LogTemp, Display, TEXT("PALM_HUNT man=%d slips past=%d at=(%.0f,%.0f) t=%.2f"), P.GetRosterIndex(), Other->GetRosterIndex(), Here.X, Here.Y, Now);
+        }
+    }
+    const APalmPed* const Other = Now < M.PastUntil ? M.Past.Get() : nullptr;
+    if (!Other) return To;
+    const FVector Off = Other->GetActorLocation() - Here;
+    return (Off | Way) < -20. || Off.SizeSquared2D() > FMath::Square(260.) ? To : Here + Way * 110. + FVector(-Way.Y, Way.X, 0.) * 42.;
+}
+
 // On along his way. What is left of it, or less than nothing: something is in it that the look at the ground did not find.
 double UPalmSquad::Along(FMan& M, float Pace, double Now)
 {
@@ -711,7 +747,7 @@ double UPalmSquad::Along(FMan& M, float Pace, double Now)
     if (!M.Route.IsValidIndex(M.Leg)) return 0.;
     double Left = FVector::Dist2D(Here, M.Route[M.Leg]);
     for (int32 I = M.Leg + 1; I < M.Route.Num(); ++I) Left += FVector::Dist2D(M.Route[I - 1], M.Route[I]);
-    Go(M, M.Route[M.Leg], 34.f, Pace, Now);
+    Go(M, Slips(M, M.Route[M.Leg], Now), 34.f, Pace, Now);
     P.GetCharacterMovement()->MaxWalkSpeed = FMath::Min(Pace, 90.f + 2.f * float(Left));     // he slows down for the end of his way and not for each corner of it
     if (FVector::DistSquared2D(Here, M.WentFrom) > FMath::Square(20.)) { M.WentFrom = Here; M.WentAt = Now; }
     else if (Now - M.WentAt > 1.2)

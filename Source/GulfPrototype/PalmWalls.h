@@ -18,12 +18,14 @@ class UTexture2D;
 // The walls of the back streets have been there for forty years and look like yesterday's. Here they get what time puts on a wall: heaps of bills glued one over the
 // other and ripped half down again, names and creatures from a spray can, mended plaster, black streaks under the sills, mud splashed up from the gutter. The program
 // paints it all, asks each wall with rays where it is free, and lays the pictures on it in one mesh for some thirty metres; windows, doors, shops, pipes and whatever
-// else stands before the wall stay clear. The same town every time. Garden walls and the houses behind the hotels only: the hotels keep theirs clean. A long garden wall
+// else stands before the wall stay clear. The same town every time. Garden walls, the houses behind the hotels and the back alley only: to the street the hotels keep
+// theirs clean. A long garden wall
 // is no single colour, either: every eighteen metres or so somebody else has painted it, long ago, and it peels, and cracks along the blocks it is built of. And before
 // them, where no broom comes, lies what the wind has brought: dust, weeds in the joint, dry leaves, spilt drinks, gum, and drops from the cans under what was sprayed.
 //   palm.Walls 0        bare walls, as before, at once
 //   palm.Walls.Coat 0   bills and graffiti on walls of one colour
 //   palm.Walls.Pavement 0   nothing on the ground before them
+//   palm.Walls.Alley 0   the backs of the hotels stay clean
 //   palm.Walls.Check    counts what lies too deep, on a window, past the end of its wall or in the air: should all be 0
 UCLASS()
 class GULFPROTOTYPE_API UPalmWalls : public UTickableWorldSubsystem
@@ -51,11 +53,14 @@ private:
         FPalmWallStretch On;
         TArray<float> Joints;                       // of a garden wall: where each of its pieces begins
         TWeakObjectPtr<UPrimitiveComponent> House;  // the house or the garden wall it belongs to
+        TArray<TWeakObjectPtr<UPrimitiveComponent>> Parts;      // in the alley: all the pieces that this wall is made of; House is the first
         TWeakObjectPtr<UPrimitiveComponent> Of;     // and what the rays find there: before an old house may stand a new ground floor
         FPalmWallStretch As;                        // what was known of it before the first ray,
         FVector Stood = FVector::ZeroVector;        // and where: when what they found is taken down they start again from there
         EState Is = Fresh;
         bool bGarden = false;
+        bool bAlley = false;
+        float Clear = 0.f;                          // in the alley: where it has no window for certain
         bool bBlind = false;                        // a garden wall that stops no ray: then the box of its mesh is believed
         float Plane = 0.f;                          // where the wall is along +X; the rays find out
         int32 Asked = INDEX_NONE;                   // the next cell to ask for; before the first the ground, the plane and the upper edge
@@ -75,6 +80,7 @@ private:
     bool Draw();                        // draws the words and sends the rest to the background
     bool Dye();                         // one picture a call; true when all are there
     void FindHouses();
+    void FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces);      // the backs of the hotels and the low walls of their yards: the map has put them together from pieces
     void Watch(double Time);            // whether they have what others build before them and on them, and whether that is another than it was
     FWall& Add(UPrimitiveComponent& House, const FVector& Out, const FVector& At);
     void Renew(FWall& Wall);            // as it was before the first ray

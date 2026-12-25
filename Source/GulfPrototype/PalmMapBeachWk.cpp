@@ -104,6 +104,9 @@ TAutoConsoleVariable<int32> CVarWalkMakeWay(TEXT("palm.Walk.MakeWay"), 1,
 TAutoConsoleVariable<int32> CVarWalkWest(TEXT("palm.Walk.West"), 1,
     TEXT("The Beach City map: 1 = the streets behind the hotels, for which the table has no ways, have walkers too, and figures far off: their pavements are measured once the map stands, a step or two a frame. ")
     TEXT("0 = nobody goes there."));
+TAutoConsoleVariable<int32> CVarWalkSoon(TEXT("palm.Walk.Soon"), 1,
+    TEXT("The Beach City map, with palm.Walk.West: 1 = those pavements are measured from where he is outwards, and people walk on one as soon as it is known, some seconds after he has come there; up to three on a way, and one after the other quickly while few are near him. ")
+    TEXT("0 = street by street, and nobody goes there before all of them are measured, a minute after the start."));
 TAutoConsoleVariable<int32> CVarWalkFront(TEXT("palm.Walk.Front"), 1,
     TEXT("The Beach City map, with palm.Walk.Gather: 1 = the people who are brought along come to pavements that can be seen from where he is, two or three to a long one and spread over it; who is behind the houses counts as left behind, ")
     TEXT("and nobody comes out of a door there. 0 = to the nearest pavement that nobody else is near, be it behind the houses."));
@@ -212,7 +215,7 @@ float LongestExtent(EPalmRole Role)
     return FMath::Max(ExtentFor(Role, 4), ExtentFor(Role, 0));
 }
 
-struct FBeat { FVector P, Dir; float Extent; int32 Kind; float Half = 0.f; };       // Half: how far to the side of it one can walk as well
+struct FBeat { FVector P, Dir; float Extent; int32 Kind; float Half = 0.f; bool bMore = false; };       // Half: how far to the side of it one can walk as well; bMore: in a street the table does not know
 
 // One of the table's free strips, cut into ways of up to so many centimetres, 3 m apart.
 TArray<FBeat> Cut(const FWalkStrip& S, double Longest)
@@ -561,8 +564,66 @@ struct FMeasure
     int32 Lane = 0, Out = 0, Step = 0, Round = 0, Streets = 0;
     double Next = 0.;
     TArray<float> Floors[UE_ARRAY_COUNT(kMoreOut)];     // of every step; below -1e5: it is not free
+    // With palm.Walk.Soon the lanes come in the order of how near to him they are.
+    struct FLater { double At = 0.; int32 Tries = 0; };
+    TBitArray<> Did;                // these are through
+    TMap<int32, FLater> Later;      // there was no street yet where these are
+    double Far = 0.;                // from him to the one that is being measured
+    bool bSoon = false;
 };
 FMeasure GMeasure;
+
+// The nearest lane that is not through; none: INDEX_NONE.
+void NearestLane(const UWorld* World, double Now)
+{
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    const FVector Here = PC && PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector, At(Here.X, Here.Y, 0.);       // he may sit in a car
+    double Least = 1.e30;
+    GMeasure.Lane = INDEX_NONE;
+    for (int32 I = 0; I < GMeasure.Did.Num(); ++I)
+    {
+        if (GMeasure.Did[I]) continue;
+        if (const FMeasure::FLater* const Later = GMeasure.Later.Find(I); Later && Now < Later->At) continue;
+        const ph::traffic::GraphLane& Lane = PalmBeachTraffic::Lane(I);
+        const FVector A = PH::ToUE(Lane.a), B = PH::ToUE(Lane.b);
+        const double Far = FMath::PointDistToSegmentSquared(At, FVector(A.X, A.Y, 0.), FVector(B.X, B.Y, 0.));
+        if (Far >= Least) continue;
+        Least = Far;
+        GMeasure.Lane = I;
+    }
+    GMeasure.Far = FMath::Sqrt(Least);
+}
+
+// Is that part of the city there already? The road itself tells it.
+bool IsThere(const UWorld* World, const FVector& A, const FVector& B, float Floor)
+{
+    int32 Has = 0;
+    FHitResult Hit;
+    for (const double U : {.1, .3, .5, .7, .9})
+    {
+        const FVector At = FMath::Lerp(A, B, U);
+        Has += World->LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, Floor + 150.), FVector(At.X, At.Y, Floor - 120.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmBeachWalkThere), false));
+    }
+    return Has >= 3;
+}
+
+// What has been found so far, cut into ways for people.
+int32 CutMore(double& OutLong)
+{
+    int32 Ways = 0;
+    OutLong = 0.;
+    GMoreBeats.Reset();
+    for (const FWalkStrip& S : GMore)
+    {
+        if (S.Half <= 0.f) continue;
+        ++Ways;
+        OutLong += FVector2D::Distance(FVector2D(S.X0, S.Y0), FVector2D(S.X1, S.Y1));
+        const int32 First = GMoreBeats.Num();
+        GMoreBeats.Append(Cut(S, 3000.));        // there are fewer pavements than by the sea, so more people on each
+        for (int32 I = First; I < GMoreBeats.Num(); ++I) GMoreBeats[I].bMore = true;
+    }
+    return Ways;
+}
 
 template <typename FDo> void EachStrip(FDo&& Do)
 {
@@ -586,30 +647,39 @@ void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
         GMeasure = FMeasure();
         return;
     }
+    const bool bSoon = CVarWalkSoon.GetValueOnGameThread() != 0;
+    const auto NewRound = [bSoon](int32 Round, double Next)
+    {
+        GMeasure = FMeasure();
+        GMeasure.Round = Round;
+        GMeasure.Next = Next;
+        GMeasure.bSoon = bSoon;
+    };
+    if (bSoon != GMeasure.bSoon) NewRound(GMeasure.Round, GMeasure.Next);
     if (Now < GMeasure.Next) return;
-    const bool bAgain = GMeasure.Round >= 2;
+    const bool bAgain = GMeasure.Round >= 2, bNearest = bSoon && !bAgain;
     const int32 Lanes = PalmBeachTraffic::LaneCount();
     if (GMore.IsEmpty()) GMore.SetNumZeroed(Lanes * kMoreEach);
     const float Floor = PalmBeachTraffic::RoadZ() + 15.f;
-    for (int32 Left = bAgain ? 1 : 3; Left > 0; --Left)
+    if (bNearest && GMeasure.Did.Num() != Lanes)
     {
+        GMeasure.Did.Init(false, Lanes);
+        GMeasure.Lane = INDEX_NONE;
+    }
+    for (int32 Left = bAgain ? 1 : bNearest && GMeasure.Far < 12000. && PalmCity::Now(World).Late <= .2f ? 9 : 3; Left > 0; --Left)
+    {
+        if (GMeasure.Lane == INDEX_NONE)
+        {
+            NearestLane(World, Now);
+            if (GMeasure.Lane == INDEX_NONE && GMeasure.Did.Find(false) != INDEX_NONE) { GMeasure.Next = Now + .5; return; }       // the others are not there yet
+            if (GMeasure.Lane == INDEX_NONE) GMeasure.Lane = Lanes;
+        }
         if (GMeasure.Lane >= Lanes)
         {
-            GMoreBeats.Reset();
             double Long = 0.;
-            int32 Ways = 0;
-            for (const FWalkStrip& S : GMore)
-            {
-                if (S.Half <= 0.f) continue;
-                ++Ways;
-                Long += FVector2D::Distance(FVector2D(S.X0, S.Y0), FVector2D(S.X1, S.Y1));
-                GMoreBeats.Append(Cut(S, 3000.));        // there are fewer pavements than by the sea, so more people on each
-            }
+            const int32 Ways = CutMore(Long);
             if (!bAgain) UE_LOG(LogTemp, Display, TEXT("PALM_WALK west round=%d streets_without_ways=%d ways=%d metres=%.0f t=%.1f"), GMeasure.Round + 1, GMeasure.Streets, Ways, Long / 100., Now);
-            const int32 Done = FMath::Min(2, GMeasure.Round + 1);
-            GMeasure = FMeasure();
-            GMeasure.Round = Done;
-            GMeasure.Next = Now + (bAgain ? 60. : 45.);
+            NewRound(FMath::Min(2, GMeasure.Round + 1), Now + (bAgain ? 60. : 45.));
             return;
         }
         const ph::traffic::GraphLane& Lane = PalmBeachTraffic::Lane(GMeasure.Lane);
@@ -617,12 +687,24 @@ void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
         const double Whole = FVector::Dist2D(A, B);
         const FVector Way = (B - A).GetSafeNormal2D(), Right(-Way.Y, Way.X, 0.);
         const int32 Steps = FMath::FloorToInt32(Whole / kMoreStep);
-        const auto NextLane = [] { ++GMeasure.Lane; GMeasure.Out = GMeasure.Step = 0; for (TArray<float>& Each : GMeasure.Floors) Each.Reset(); };
+        const auto NextLane = [bNearest]
+        {
+            if (bNearest) { GMeasure.Did[GMeasure.Lane] = true; GMeasure.Lane = INDEX_NONE; } else ++GMeasure.Lane;
+            GMeasure.Out = GMeasure.Step = 0;
+            for (TArray<float>& Each : GMeasure.Floors) Each.Reset();
+        };
         if (GMeasure.Out == 0 && GMeasure.Step == 0)
         {
             const FVector Side = A + Right * kMoreOut[0];
             if (bAgain && (!Hero || FVector::DistSquared2D(Hero->GetActorLocation(), (A + B) * .5) > FMath::Square(Whole * .5 + 15000.))) { NextLane(); continue; }
             if (Whole < 3000. || HasWays(Side + Way * Whole * .25) || HasWays(Side + Way * Whole * .5) || HasWays(Side + Way * Whole * .75)) { NextLane(); continue; }
+            if (bNearest && !IsThere(World, A, B, Floor))
+                if (FMeasure::FLater& Later = GMeasure.Later.FindOrAdd(GMeasure.Lane); ++Later.Tries < 6)
+                {
+                    Later.At = Now + 1.;
+                    GMeasure.Lane = INDEX_NONE;
+                    continue;
+                }
             ++GMeasure.Streets;
         }
         if (GMeasure.Step < Steps)
@@ -678,6 +760,12 @@ void MeasureWays(UWorld* World, const AGulfCharacter* Hero, double Now)
             S.X0 = float(From.X); S.Y0 = float(From.Y); S.Z0 = Floors[Best[K].First];
             S.X1 = float(To.X); S.Y1 = float(To.Y); S.Z1 = Floors[Best[K].First + Best[K].Count - 1];
             S.Half = float(kMoreHalf);
+        }
+        if (bNearest && Best.Num())
+        {
+            double Long = 0.;
+            const int32 Ways = CutMore(Long);
+            if (GMeasure.Round == 0) UE_LOG(LogTemp, Display, TEXT("PALM_WALK west lane=%d ways=%d, %.0f m from him; now ways=%d metres=%.0f t=%.1f"), GMeasure.Lane, FMath::Min(kMoreEach, Best.Num()), GMeasure.Far / 100., Ways, Long / 100., Now);
         }
         NextLane();
     }
@@ -764,6 +852,12 @@ void Follow(UWorld* World)
         const FVector Looks = Eye + Looking.Vector().GetSafeNormal2D() * 3000.;       // a camera beside him: they are wanted before it
         Round = FVector(Looks.X, Looks.Y, At.Z);
     }
+    // He has just come here, and hardly anybody is about: then one after the other quickly.
+    const bool bSoon = bGather && CVarWalkSoon.GetValueOnGameThread() != 0;
+    int32 Close = 0;
+    if (bSoon) for (const FKnown& K : GKnown) Close += K.Ped.IsValid() && K.Behind <= 0. && FVector::DistSquared2D(K.Ped->GetActorLocation(), Round) < FMath::Square(6000.);
+    const bool bFew = bSoon && Close < 9;
+    if (bFew) GNextMove = Now + .15;
     const bool bDots = bClose && bLens && Fov > 50.f && !PalmCity::Now(World).bFilmed;        // not through a sight, and not in a film
     const auto Shows = [PC, &Eye, bDots](const FVector& Body) { return !(bDots && FVector::DistSquared(Eye, Body) > FMath::Square(kDots)) && Sees(PC, Body); };
     const double Left = bGather ? (bCut ? 4500. : 7500.) : bClose ? kLeftClose : kLeftBehind, Nearest = bClose ? kNearClose : kNearest;
@@ -833,7 +927,7 @@ void Follow(UWorld* World)
                 for (const FKnown& K : GKnown)
                     Has += &K != Who && K.Ped.IsValid() && (bStand || (!K.Ped->IsTaken() && K.Extent >= 400.f))
                         && SegmentsApart2D(B.P - B.Dir * B.Extent, B.P + B.Dir * B.Extent, K.Home - K.Along * K.Extent, K.Home + K.Along * K.Extent) < (bStand ? kKeepApart : 90.);       // 90: not those of the way beside it
-                if (Has < FMath::Clamp(int32(B.Extent / 650.f), 1, 3) && IsBefore(World, From, B)) Good.Add({Each.Far, Each.Beat, FMath::Sqrt(Each.Far) + 2000. * Has, Has});
+                if (Has < FMath::Clamp(int32(B.Extent / (bSoon && B.bMore ? 420.f : 650.f)), 1, 3) && IsBefore(World, From, B)) Good.Add({Each.Far, Each.Beat, FMath::Sqrt(Each.Far) + 2000. * Has, Has});
             }
             Good.Sort([](const FOffer& A, const FOffer& B) { return A.Cost < B.Cost; });
             int32 Asked = 0;
@@ -897,7 +991,7 @@ void Follow(UWorld* World)
     for (int32 N = 0; N < (bCut ? 6 : 1); ++N)
         if (!(bFront && BringOne(true)) && ((bFront && GRays <= 0) || !BringOne(false)))
         {
-            if (bGather && !bCut && !(bFront && GRays <= 0)) GNextMove = Now + 2.;       // there is no place out of sight, so there is no hurry to ask again
+            if (bGather && !bCut && !(bFront && GRays <= 0)) GNextMove = Now + (bFew ? .7 : 2.);       // there is no place out of sight, so there is no hurry to ask again
             break;
         }
 }

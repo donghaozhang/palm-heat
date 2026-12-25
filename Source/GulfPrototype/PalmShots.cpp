@@ -33,7 +33,7 @@ TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cu
 TAutoConsoleVariable<int32> CVarWeight(TEXT("palm.Shots.Weight"), 1, TEXT("1 = the film cameras that go along with a car and are none of palm.Shots.Rig have a weight, too: they fall behind, run up and swing out, and go round a wall before it is in the way. 0 = tied to it, as before."));
 TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden, not by his own back either when two talk. 0 = as it was: up to a second, and from the start."));
 
-TAutoConsoleVariable<int32> CVarBeats(TEXT("palm.Shots.Beats"), 1, TEXT("1 = a car that sets off is seen from a wheel or from before its lamps, a car that has been stopped by a blow from before its bonnet; who runs away comes towards the lens, over it and past it, and is not seen from behind twice; and no picture is shorter than 1.4 seconds or goes on without him. 0 = as before."));
+TAutoConsoleVariable<int32> CVarBeats(TEXT("palm.Shots.Beats"), 1, TEXT("1 = a car that sets off is seen from a wheel or from before its lamps, a car that has been stopped by a blow from before its bonnet; who runs away sets off at the height of the lens, comes towards it and past it, is seen once from the ground with those who are after him, and not from behind twice; who hides from them is seen in the face until he moves; and no picture is shorter than 1.4 seconds or goes on without him. 0 = as before."));
 
 TAutoConsoleVariable<int32> CVarLeaves(TEXT("palm.Shots.Leaves"), 1, TEXT("1 = the crane, the drone and the picture of the whole street keep out of the crowns of the palms along the pavement: they take the other side or the middle of the road, go round one, and give way to another picture before the leaves have a quarter of it. 0 = only what is right before the lens counts."));
 
@@ -337,7 +337,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
     const UWorld& World = *Who->GetWorld();
     const FCollisionQueryParams Alone = Without(Who);
     FCollisionQueryParams Both = Alone;     // for the pictures of two the other one is nothing that stands in the way
-    const bool bStays = Plan.bCuts && (Him.bTalks || Him.bBoards);          // where he goes now says nothing about where he will be
+    const bool bStays = Plan.bCuts && (Him.bTalks || Him.bBoards || Him.bHides);        // where he goes now says nothing about where he will be
     if (const AActor* const With = Plan.bCuts ? Him.With.Get() : nullptr) Both.AddIgnoredActor(With);
     const auto Next = [&Plan] { ++Plan.At; Plan.Sample = Plan.Blocked = 0; Plan.Score = 0.f; };
     while (!Plan.bReady && Rays > 0)

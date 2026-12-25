@@ -349,6 +349,20 @@ void UPalmCrashFx::Throw(FPool& Pool, const FThrow& From, int32 Count, float Siz
     for (const FChip& C : Pool.Chips) Pool.Flying += C.State == 1;
 }
 
+void UPalmCrashFx::Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion)
+{
+    const float Close = Spots.Num() ? Near(Spots[0]) : 0.f;
+    if (Close <= .02f) return;
+    FThrow From;
+    From.Normal = Out; From.Motion = Motion * .75; From.Closing = 260.f; From.Carry = .8f;
+    GroundRound(Spots[0] + Out * 40., From.Ground);
+    for (const FVector& Spot : Spots)
+    {
+        From.At = Spot;
+        Throw(Pools[Glass], From, FMath::CeilToInt32(12.f * Close), .32f, 1.f, 150.f, 90.f, FVector(.8, 1.2, 1.1));
+    }
+}
+
 /** A palm that a car runs into gets a shake: bark flies where it was struck, and dry leaves come down out of its crown for some seconds. */
 void UPalmCrashFx::Shed(const UPrimitiveComponent& Palm, const FThrow& Hit, int32 Count)
 {

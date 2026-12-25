@@ -74,7 +74,8 @@ namespace PalmDentShape
     private:
         static constexpr int32 Steps = 33;
         float Back[Steps] = {}, Lift[Steps] = {};           // of the front edge of the bonnet, from left to right: how far it was pushed back, how high its ridge is
-        float LidUp = 0.f, LidSkew = 0.f;
+        float LidUp = 0.f, LidSkew = 0.f, Skew = 0.f;       // Skew: which end of the bonnet took the blow, -1 left to 1 right, 0 both
+        float RidgeAt(float Y) const { return Frame.Hinge + (Frame.Lip - Frame.Hinge) * FMath::Clamp(.48f - .08f * Skew * Y / FMath::Max(1.f, Frame.Half), .36f, .6f); }
         FVector3f Crushed(const FVector3f& P, uint8 Part) const;
         float Row(const float (&Of)[Steps], float Y) const;
     };

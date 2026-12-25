@@ -277,10 +277,19 @@ struct FDresser
 
     // The panes on the wall have been painted with it, whatever its colour is: glass goes over them. A window that is lit at night, see UPalmFarTown, stands just before it.
     static constexpr double Proud = 2.;
+    // No two panes hang quite alike, so each shows a piece of the sky of its own. Low down the upper sash and the lower one are two.
+    void Glaze(double R0, double R1, double U0, double U1, double O, int32 Ink)
+    {
+        const auto Lean = [](double A, double B) { return (FMath::Frac(FMath::Abs(FMath::Sin(A * 12.9898 + B * 78.233)) * 43758.5453) - .5) * .07; };
+        const double Cut = U1 - U0 > 110. && U0 < 1300. && Ink != Lit ? (U0 + U1) * .5 : U0;
+        const FVector Upper(Lean(R0, U1), Lean(U1, R1), 1.), Lower(Lean(R1, U0), Lean(U0, R0), 1.);
+        Big.Face({FVector(R0, U1, O), FVector(R1, U1, O), FVector(R1, Cut, O), FVector(R0, Cut, O)}, Ink, {Upper, Upper, Upper, Upper});
+        if (Cut > U0) Big.Face({FVector(R0, Cut, O), FVector(R1, Cut, O), FVector(R1, U0, O), FVector(R0, U0, O)}, Ink, {Lower, Lower, Lower, Lower});
+    }
     void Pane(const FWall::FPane& P)
     {
-        const double Hw = P.Wide * .5 - 3., Hh = P.High * .5 - 3., O = P.O + Proud;
-        Big.Quad(FVector(P.R - Hw, P.U + Hh, O), FVector(P.R + Hw, P.U + Hh, O), FVector(P.R + Hw, P.U - Hh, O), FVector(P.R - Hw, P.U - Hh, O), Chance(.4) ? GlassBlue : Glass);
+        const double Hw = P.Wide * .5 - 3., Hh = P.High * .5 - 3.;
+        Glaze(P.R - Hw, P.R + Hw, P.U - Hh, P.U + Hh, P.O + Proud, Chance(.4) ? GlassBlue : Glass);
     }
     void Window(const FWall::FPane& P, int32 Look, bool bDoor, double Floor, bool bStreet)
     {
@@ -439,7 +448,7 @@ struct FDresser
             for (const FWall::FPane& P : Is.Panes) bKnown |= P.R > E.R0 && P.R < E.R1 && P.U > E.U && P.U < E.U + 300.;
             if (bKnown) continue;
             const double M = (E.R0 + E.R1) * .5 - 5., Hw = 122., Low = E.U + 2., Bar = E.U + 236., Top = E.U + 318.;
-            Big.Quad(FVector(M - Hw, Top, Proud), FVector(M + Hw, Top, Proud), FVector(M + Hw, Low, Proud), FVector(M - Hw, Low, Proud), Chance(.4) ? GlassBlue : Glass);
+            Glaze(M - Hw, M + Hw, Low, Top, Proud, Chance(.4) ? GlassBlue : Glass);
             if (Order.bFar) continue;
             Fine.Frame(M, (Low + Top) * .5, Hw, (Top - Low) * .5, 11., 9., Trim, bStreet && E.U < 1500. ? 1.5 : 0.);
             Fine.Box(M - Hw, M + Hw, Bar, Bar + 10., Proud, Proud + 6., Trim, FModel::Front | FModel::Top | FModel::Low);
@@ -781,7 +790,7 @@ struct FDresser
             Big.Quad(V(R0, B, 0.), V(R1, B, 0.), V(R1, B, -Deep), V(R0, B, -Deep), Shade);
             Big.Quad(V(R0, A, -Deep), V(R1, A, -Deep), V(R1, A, 0.), V(R0, A, 0.), Trim);
             const bool bLit = Chance(.3);
-            Big.Quad(V(R0, B, -Deep), V(R1, B, -Deep), V(R1, A, -Deep), V(R0, A, -Deep), bLit ? Lit : Glass);
+            Glaze(R0, R1, A, B, -Deep, bLit ? Lit : Glass);
             // Its bars.
             for (const double R : {R0 + W * .5 - 2.5, R0, R1 - 5.}) Fine.Box(R, R + 5., A, B, -Deep, -Deep + 6., Trim, FModel::Open);
             for (const double U : {A, A + H * .5 - 2.5, B - 5.}) Fine.Box(R0, R1, U, U + 5., -Deep, -Deep + 6.6, Trim, FModel::Open);
@@ -1211,7 +1220,7 @@ struct FDresser
                 {
                     FWall::FPane P;
                     P.R = L * .5; P.U = Row.U; P.Wide = 190.; P.High = Row.High;
-                    Big.Quad(FVector(P.R - 95., P.U + P.High * .5, 1.), FVector(P.R + 95., P.U + P.High * .5, 1.), FVector(P.R + 95., P.U - P.High * .5, 1.), FVector(P.R - 95., P.U - P.High * .5, 1.), Chance(.25) ? Lit : Glass);
+                    Glaze(P.R - 95., P.R + 95., P.U - P.High * .5, P.U + P.High * .5, 1., Chance(.25) ? Lit : Glass);
                     for (const double X : {-32., 32.}) Fine.Box(P.R + X - 2.5, P.R + X + 2.5, P.U - P.High * .5, P.U + P.High * .5, 1., 5., Trim, FModel::Open);
                     Fine.Box(P.R - 95., P.R + 95., P.U - 2.5, P.U + 2.5, 1., 5.5, Trim, FModel::Open);
                     Fine.Frame(P.R, P.U, 90., P.High * .5 - 5., 12., 11., Trim);

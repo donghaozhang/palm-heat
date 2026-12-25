@@ -294,7 +294,9 @@ void UPalmTyres::Draw(float Dark)
     const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
     TArray<TPair<float, int32>, TInlineAllocator<FPalmTyreWater::Most>> Order;
     for (int32 I = 0; I < Water.Bits.Num(); ++I) if (Water.Bits[I].Life > 0.f) Order.Emplace(-float(FVector::DistSquared(Eye, Water.Bits[I].At)) - (Water.Bits[I].Look == FPalmTyreWater::Foam ? 1.e9f : 0.f), I);        // what lies on the road is under all the rest
-    if (Order.IsEmpty() && !bShown) return;
+    // It stays in the scene for a quarter of a minute after the last drop: to take it out and put it back at every stop costs more than to leave it.
+    Idle = Order.IsEmpty() ? Idle + 1 : 0;
+    if (Idle > 0 && (!bShown || (Before == 0 && Idle < 900))) return;
     Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
     // Drops catch every lamp of the street: at night they shine about as much as the rain does (UPalmRoadSpray). The smoke's material cannot do that.
     const float Shines = bOwn ? FMath::Lerp(.10f, .40f, Dark) : 0.f;
@@ -338,7 +340,7 @@ void UPalmTyres::Draw(float Dark)
         const float Data[4] = { Is, Glows, Seed, 32.f + (bFoam ? 1.5f + 5.4f * B.Age : B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f) - Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
     }
-    const bool bShow = !Order.IsEmpty();
+    const bool bShow = Idle < 900;
     if (bShow != bShown) { bShown = bShow; Cloud->SetVisibility(bShow); }
     if (bShow) { Cloud->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(At.GetData(), Used), !Cloud->GetComponentTransform().Equals(FTransform::Identity, 0.), false, false); Before = Order.Num(); }
     if (bShow && !bSaid) { bSaid = true; UE_LOG(LogTemp, Display, TEXT("PALM_TYRE first water bits=%d own=%d"), Order.Num(), bOwn ? 1 : 0); }

@@ -740,7 +740,7 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
     {
         FPalmRideState& New = Of(V);
         const FTransform Car = V.GetActorTransform();
-        for (int32 I = 0; I < 4; ++I) New.Ground.Height[I] = New.Wheel[I].Lift = float(Car.TransformPosition(V.RoadWheels[I].Rest - FVector(0, 0, V.GroundOffset)).Z) - New.Radius[I];
+        for (int32 I = 0; I < 4; ++I) New.Ground.Height[I] = New.Wheel[I].Lift = New.Wheel[I].Rides = float(Car.TransformPosition(V.RoadWheels[I].Rest - FVector(0, 0, V.GroundOffset)).Z) - New.Radius[I];
         New.Body.Rest(New.Tune, New.Ground);
         New.At = Car.GetLocation(); New.Stood = 1.f;
         New.bLaid = New.bBox = true;

@@ -157,7 +157,7 @@ void Liquor(FWindow& W)
             const int32 Of = (Kind + K / 5 * 3) % 8;
             Bottle(M, W.At(-180. + K * 15., Up + 1.3, 19.), 29. + (K / 5 * 7 % 4) * 1.6, Glasses[Of], Caps[(K / 5 + Row) % 4]);
         }
-        for (int32 K = 0; K < 5; ++K) M.Picture(W.At(-150. + K * 75., Up - 1., 28.4), 6., 2.8, P::Door, 2, FPalmModel::Cut);
+        for (int32 K = 0; K < 5; ++K) M.Picture(W.At(-150. + K * 75., Up - 1., 28.4), 6., 2.8, P::Door, 3 + (K * 2 + Row) % 4, FPalmModel::Cut);
     }
     // Casks and cases on the floor of the window.
     const V Cask = W.At(-138., 0., 56.);

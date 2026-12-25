@@ -59,17 +59,20 @@ void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter*
     Step += Dt;
     Speed = float(Owner->GetVelocity().Size2D());
     const bool bWas = bGround;
-    bGround = Move->IsMovingOnGround();
+    bGround = Move->IsMovingOnGround() || Move->MovementMode == MOVE_None;         // who was told to stand here stands on something
     if (!bGround) { Fall = FMath::Max(Fall, float(-Owner->GetVelocity().Z)); bFell = true; }
     else if (bFell && !bWas)
     {
         if (Fall > 190.f) Blow = FMath::Min(Fall, 1100.f);
+        if (bPlayer && Fall > 190.f) UE_LOG(LogTemp, Display, TEXT("PALM_BODY lands down=%.0f on=%d"), Fall, bOn ? 1 : 0);
         Fall = 0.f;
         bFell = false;
     }
     bAimed = bAims || (Hero && Hero->IsAiming());
     bHolds = Hero ? Hero->GetEquippedSlot() > 0 || Hero->IsGrenadeInHand() : bAims;
+    const bool bBent = bBends;
     bBends = Hero && Hero->IsAboutToJump();
+    if (bBends && !bBent) UE_LOG(LogTemp, Display, TEXT("PALM_BODY knees speed=%.0f"), Speed);
     bPosed = Pose.Kind != EPalmPose::None;
     bSits = PalmPose::Sits(Pose.Kind) || PalmPose::Frights(Pose.Kind);
     bStands = bGround && Speed < 12.f && !Owner->bIsCrouched && !bAimed && !bSits && !bBends;

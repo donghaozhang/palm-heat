@@ -841,6 +841,7 @@ void UPalmSkin::Sharpen()
     if (!PC || !PalmBeachWalk::View(*PC, Eye, Way, Fov)) return;
     const double Now = FApp::GetCurrentTime();
     const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(300.);
+    const FVector LensBy = bCut ? FVector::ZeroVector : (Eye - LastEye) / FMath::Max(double(GetWorld()->GetDeltaSeconds()), .001);
     LastEye = Eye;
     if (!bCut && Now < NextSharp) return;
     NextSharp = Now + .5;
@@ -854,6 +855,7 @@ void UPalmSkin::Sharpen()
         const USkinnedMeshComponent* const Part = Each.bDone ? Each.Part.Get() : nullptr;
         if (!Part) continue;
         if (Now < Each.SharpUntil) { ++Held; continue; }
+        if (!Each.Drives.IsValid() && Part->GetOwner() && FVector::DistSquared(Part->GetOwner()->GetVelocity(), LensBy) > FMath::Square(700.)) continue;       // he will be behind us before the first one has come
         const FVector To = Part->Bounds.Origin - Eye;
         const float Far = To.Size();
         if (Far < Nearest && FVector::DotProduct(To, Ahead) > Far * .5f - 60.f) { Nearest = Far; Next = &Each; }

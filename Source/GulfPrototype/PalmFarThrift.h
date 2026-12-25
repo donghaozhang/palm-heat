@@ -33,8 +33,6 @@ private:
     struct FLeaf
     {
         TWeakObjectPtr<UStaticMeshComponent> Part;
-        int32 Own = 0;              // how far from the camera the wind moves it, in centimetres, as somebody else has set it
-        bool bNear = false;         // its shadow sways, too: it has no such distance as long as it is near
         bool bStill = false;
     };
 
@@ -43,11 +41,9 @@ private:
     bool Gather();
     /** Whether it had to be changed. */
     bool Look(FLeaf& Leaf, const FVector& Eye, bool bWind) const;
-    bool Look(FLeaf& Leaf, const FVector& Eye, float Shade, bool bWind) const;
     void Dress(const FVector& Eye, double Lens, float Metres);
     /** The shadows of what sways: they sway only so near to the camera, or as the engine does it. */
     void Shadows(float Metres);
-    void Shadows(bool bWant);
 
     TArray<FLeaf> Leaves;
     TArray<TWeakObjectPtr<ULevel>> Fresh;
@@ -58,5 +54,4 @@ private:
     int32 Doubled = AsFound;                // how many doublings of its size the engine lets the pictures of shadows sway in
     int32 Next = 0, Hurry = 0, Redraw = 0, People = 0, Coarse = 0;
     float Settle = 1.f, NextDress = 0.f, NextWord = 3.f;
-    bool bShadows = false;
 };

@@ -1789,9 +1789,9 @@ void UPalmWalls::Come(double Time)
 
 bool UPalmWalls::IsWatched(const FWall& Wall) const
 {
-    // Nobody sees it come behind the black picture, nor far away.
+    // Nobody sees it come behind the black picture, nor far away; and what lies on the ground is thin from there.
     const APlayerController* const PC = bOnWall && !Black.bNow ? GetWorld()->GetFirstPlayerController() : nullptr;
-    return PC && PC->PlayerCameraManager && Away(Wall.At, Wall.On.Long, PC->PlayerCameraManager->GetCameraLocation()) < FMath::Square(Wall.bOpen ? 12000. : 22000.);
+    return PC && PC->PlayerCameraManager && Away(Wall.At, Wall.On.Long, PC->PlayerCameraManager->GetCameraLocation()) < FMath::Square(Wall.bOpen ? 7000. : 22000.);
 }
 
 void UPalmWalls::Hang(FWall& Wall)
@@ -1799,7 +1799,7 @@ void UPalmWalls::Hang(FWall& Wall)
     const double From = FPlatformTime::Seconds();
     FMade& Made = *Wall.Made;
     UMaterialInstanceDynamic* const Paint = !bOnWall ? Paints[1].Get() : IsWatched(Wall) ? Soft(From) : Paints[0].Get();
-    Wall.Flat = Put(Made.Flat.Mesh(Holder, {Paint}), Wall.At, Wall.bOpen ? 10000.f : Wall.bAlley ? 20000.f : Wall.bBack ? 30000.f : Wall.bGarden ? 45000.f : 12000.f);
+    Wall.Flat = Put(Made.Flat.Mesh(Holder, {Paint}), Wall.At, Wall.bOpen ? 16000.f : Wall.bAlley ? 20000.f : Wall.bBack ? 30000.f : Wall.bGarden ? 45000.f : 12000.f);
     if (Paints[1]) Wall.Loose = Put(Made.Loose.Mesh(Holder, {nullptr, Paints[1].Get()}), Wall.At, 3500.f);
     if (Wall.Loose.IsValid() && Paint != Paints[0] && Paint != Paints[1])
     {
@@ -1852,7 +1852,8 @@ void UPalmWalls::Grow(FWall& Wall)
 
 int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
 {
-    // The garden walls are few and long: all of them while there is time for it. Their backs come after what is twice as far, and not before others have built what lies there.
+    // The garden walls are few and long: all of them while there is time for it. Their backs come after what is twice as far, and not before others have built what lies there;
+    // the other pavements after the walls beside them.
     const double Time = FPlatformTime::Seconds();
     int32 Best = INDEX_NONE;
     double Least = 1.e30;
@@ -1860,7 +1861,7 @@ int32 UPalmWalls::Nearest(const FVector& Eye, bool bFar) const
     {
         const FWall& Wall = Walls[I];
         if (Wall.Is != FWall::Fresh || Time < Wall.Later) continue;
-        const double Off = Away(Wall.At, Wall.On.Long, Eye) * (Wall.bBack || Wall.bOpen ? 4. : 1.);
+        const double Off = Away(Wall.At, Wall.On.Long, Eye) * (Wall.bBack ? 4. : Wall.bOpen ? 2.25 : 1.);
         if (Off < Least && (Wall.bGarden || Wall.bOpen || bStand) && (Off < Reach * Reach || (bFar && Wall.bGarden && !Wall.bBack))) { Least = Off; Best = I; }
     }
     return Best;

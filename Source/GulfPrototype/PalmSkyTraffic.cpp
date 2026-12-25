@@ -20,6 +20,7 @@ namespace
 TAutoConsoleVariable<int32> CVarSky(TEXT("palm.SkyTraffic"), 1, TEXT("1 = a plane with a banner, an airship, search lights at night and an airliner high up. 0 = an empty sky."));
 TAutoConsoleVariable<float> CVarBeams(TEXT("palm.SkyTraffic.Beams"), .09f, TEXT("How bright the search lights are at night. 0 = none."));
 
+TAutoConsoleVariable<int32> CVarSkyEarly(TEXT("palm.SkyTraffic.Early"), 1, TEXT("1 = the airship is in its place before the picture has faded in. 0 = it is put there when the picture is there in full."));
 TAutoConsoleVariable<float> CVarSkyFar(TEXT("palm.SkyTraffic.Far"), 2400.f,
     TEXT("From how many metres away the plane comes and how far it goes. It grows out of nothing there, the airliner's lamps and the search lights come and go softly, too, and the airship's red lamps are small. 0 = as before: the plane was suddenly there at 480 metres."));
 
@@ -497,7 +498,10 @@ void UPalmSkyTraffic::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits && Stage != EStage::Nothing) Clear();
         return;
     }
-    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes || !Black.Look(World)) return;
+    if (Stage == EStage::Nothing || !PalmMap::Of(World).bLanes) return;
+    // Nothing is built while the picture fades in. But what is up already takes its place in the first of it: the airship used to spring up in the sky when the fade was over.
+    const bool bEarly = Stage == EStage::Flies && CVarSkyEarly.GetValueOnGameThread() != 0;
+    if (!Black.Look(World) && !bEarly) return;
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     const double Now = World->GetTimeSeconds();
     if (Stage != EStage::Flies)
@@ -511,7 +515,7 @@ void UPalmSkyTraffic::Tick(float DeltaSeconds)
         return;
     }
     if (Black.bNow) { if (PlaneStart < 0.) PlaneNext = Now + 6.; if (JetStart < 0.) JetNext = Now + 12.; }        // counted from when he can see them
-    if (Black.bNow || World->IsPaused()) return;
+    if (Black.bNow || (World->IsPaused() && (bMiddle || !bEarly))) return;
     FVector Eye, Way;
     if (!EyeOf(World, Eye, Way)) return;
     // The words of the airship are lit from within at night. The banner is cloth: that paint knows no light, so it is told how much of it there is.

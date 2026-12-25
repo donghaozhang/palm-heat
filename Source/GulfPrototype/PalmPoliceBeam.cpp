@@ -24,7 +24,7 @@ TAutoConsoleVariable<float> CVarPoliceBeamAir(TEXT("palm.Police.Beam.Air"), 1.f,
 
 constexpr int32 MostBeams = 2;
 constexpr double BeamSeen = 9000., BeamThrows = 3200., BeamOnHim = 4500.;       // from so far off one sees them; so far it shines; from so far off they keep it on him
-constexpr double BeamLux = 12., BeamLeast = 260., BeamMost = 3600.;              // so bright on whatever it falls on, if that is not too near or too far for it
+constexpr double BeamLux = 12., BeamLeast = 60., BeamMost = 3600.;               // so bright on whatever it falls on, if that is not too near or too far for it
 constexpr double BeamTurns = 75.;                                               // degrees a second, by hand
 
 // A hundred long and a hundred wide at its end. The picture on it goes half as far as it could: there is light in it to the end, and it ends on whatever it falls on.
@@ -58,6 +58,7 @@ struct FBeamLamp
     TWeakObjectPtr<APalmVehicle> Car;
     FVector Way = FVector::ZeroVector;
     double Free = BeamThrows, Reach = BeamThrows, Hand = 0.;    // to the first thing in its way, and how far it shines for that
+    double Near = BeamThrows;                                   // to somebody who stands right before it
     float Share = 0.f, Power = 0.f, Glass = -1.f;
     bool bLeft = false, bLooked = false, bGoes = false;
 };
@@ -319,15 +320,18 @@ void FPalmPoliceBeam::Tick(UWorld& World, TConstArrayView<APalmVehicle*> Cars)
         {
             FCollisionObjectQueryParams Things(ECC_WorldStatic);
             Things.AddObjectTypesToQuery(ECC_Vehicle);
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceBeam), false, Car);
             FHitResult Hit;
-            const bool bHit = World.LineTraceSingleByObjectType(Hit, At, At + L.Way * BeamThrows, Things, FCollisionQueryParams(SCENE_QUERY_STAT(PalmPoliceBeam), false, Car)) && !Hit.bStartPenetrating;
+            const bool bHit = World.LineTraceSingleByObjectType(Hit, At, At + L.Way * BeamThrows, Things, Query) && !Hit.bStartPenetrating;
             L.Free = bHit ? FMath::Max(double(Hit.Distance), 120.) : BeamThrows;
+            // Whoever stands right before the lamp is in its way, and would be nothing but white.
+            L.Near = World.LineTraceSingleByObjectType(Hit, At, At + L.Way * FMath::Min(L.Free, 900.), FCollisionObjectQueryParams(ECC_Pawn), Query) ? FMath::Max(double(Hit.Distance), 120.) : BeamThrows;
         }
         // As bright on the wall as if it went on, and nothing behind it. Neither a white patch near by nor nothing at all across the street: he opens and closes it.
         const double Want = FMath::Min(L.Free * 1.1 + 200., BeamThrows);
         L.Reach = !L.bLooked || Want < L.Reach ? Want : FMath::FInterpTo(L.Reach, Want, double(Dt), 8.);
         const double Fades = FMath::Square(1. - FMath::Pow(FMath::Min(L.Free / L.Reach, 1.), 4.));
-        const double Falls = B.Lost() ? L.Free : FMath::Min(L.Free, FVector::Dist(At, B.At));
+        const double Falls = FMath::Min3(L.Free, L.Near, B.Lost() ? BeamThrows : FVector::Dist(At, B.At));
         const float Power = float(FMath::Clamp(BeamLux * FMath::Square(Falls * .01), BeamLeast, BeamMost) * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.2));
         L.Power = !L.bLooked ? Power : FMath::FInterpTo(L.Power, Power, Dt, 7.f);
         L.bLooked = true;

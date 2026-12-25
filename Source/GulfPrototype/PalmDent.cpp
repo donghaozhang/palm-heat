@@ -628,6 +628,37 @@ bool UPalmDents::Take(APalmVehicle& Car, const FBlow& Blow)
     return bGlass || Panes(Car);
 }
 
+void UPalmDents::Rub(APalmVehicle& Car, uint8 Side, float X0, float X1, float Pace)
+{
+    const FPalmCarMetal Metal = UPalmCarWreck::MetalOf(Car);
+    if (!Metal.Model || !Metal.Hull || !Metal.bBends || UPalmCarWreck::Reshaped(Car) || Side < 2 || X1 - X0 < 10.f) return;
+    FOne* const One = Of(Car);
+    if (!One) return;           // the blow that it began with was too weak to leave anything
+    FPalmDent* D = One->Dents.FindByPredicate([Side, X0, X1](const FPalmDent& Each) { return Each.Kind == FPalmDent::Scrape && Each.Side == Side && Each.At.X - Each.Half < X1 + 60.f && Each.At.X + Each.Half > X0 - 60.f; });
+    const float Hard = FMath::Clamp(.55f + Pace / 1800.f, .55f, 1.f);
+    if (!D)
+    {
+        if (One->Dents.Num() >= MostDents) return;
+        D = &One->Dents.AddDefaulted_GetRef();
+        const float Sign = Side == 3 ? 1.f : -1.f, Middle = float(.41 * Metal.Size.Z);
+        D->Kind = FPalmDent::Scrape; D->Side = Side; D->Seed = uint32(One->Stamp * 7919u + Car.GetUniqueID() * 31u);
+        D->At = FVector3f(.5f * (X0 + X1), float(.5 * Sign * Metal.Size.Y), Middle); D->In = FVector3f(0.f, -Sign, 0.f);
+        D->Half = .5f * (X1 - X0); D->Low = Middle - 8.f; D->High = Middle + 8.f;
+        D->Deep = FMath::Clamp(1.1f + Pace / 900.f, 1.2f, 2.4f); D->Rub = Hard; D->Force = .02f;
+    }
+    else
+    {
+        const float Lo = FMath::Min(D->At.X - D->Half, X0), Hi = FMath::Max(D->At.X + D->Half, X1);
+        if (Hi - Lo < 2.f * D->Half + 9.f) return;          // each step is another mesh
+        D->At.X = .5f * (Lo + Hi); D->Half = .5f * (Hi - Lo); D->Rub = FMath::Max(D->Rub, Hard);
+    }
+    ++One->Stamp;
+    One->Struck = GFrameCounter;
+    One->Due = One->MadeAt + .2;
+    UE_LOG(LogTemp, Display, TEXT("PALM_CRASH rub car=%s side=%d x=%.0f..%.0f kmh=%.0f deep=%.1f dents=%d frame=%llu"), *Car.GetName(), int32(Side), D->At.X - D->Half, D->At.X + D->Half, Pace * .036f, D->Deep, One->Dents.Num(), (unsigned long long)GFrameCounter);
+    Make(*One, Car);
+}
+
 bool UPalmDents::Panes(const APalmVehicle& Car)
 {
     const UPalmDents* const S = In(&Car);

@@ -19,7 +19,7 @@ static_assert(int32(FPalmRideWheel::Climbs) == 26, "PalmRide::Broad and the whee
 
 namespace PalmRide
 {
-int32 GOn = 1, GSlide = 1, GBumps = 2, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1, GLeft = 1;
+int32 GOn = 1, GSlide = 1, GBumps = 2, GThuds = 1, GIdle = 1, GRebound = 1, GBroad = 1, GWeight = 1, GBurn = 1, GLeft = 1, GHeft = 1;
 FAutoConsoleVariableRef CVarOn(TEXT("palm.Ride"), GOn,
     TEXT("1 = the body of a car moves on four springs and its wheels roll up a kerb; 0 = it turns with the car at once and never swings."),
     FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { if (GOn == 0) FPalmSkid::Sweep(); }), ECVF_Default);
@@ -46,9 +46,14 @@ FAutoConsoleVariableRef CVarBurn(TEXT("palm.Ride.Burn"), GBurn,
 FAutoConsoleVariableRef CVarLeft(TEXT("palm.Ride.Left"), GLeft,
     TEXT("1 = the front wheels of a car that nobody drives stand as they were left, and those of the parked cars are turned one way or the other when the map begins; 0 = they stand straight, as before. Counts only while palm.Ride is 1."), ECVF_Default);
 
+FAutoConsoleVariableRef CVarHeft(TEXT("palm.Ride.Heft"), GHeft,
+    TEXT("1 = a car sways slowly and far on soft springs, each build in its own way, and a kerb taken fast throws up the wheels and then the body, which comes down with a thump; ")
+    TEXT("0 = firm springs that answer at once, as before. Counts only while palm.Ride is 1."), ECVF_Default);
+
 // Metres are counted as the lens sees them: a long lens brings a car nearer.
 constexpr float NearBy = 3200.f, FarOff = 11000.f, Closest = 1200.f;
 constexpr float Strays = 16.f, Turns = 12.f;            // the body never gets further from the box of the car than this, in cm and degrees
+constexpr float Tossed = 28.f;                          // nor than this when a kerb throws it up
 const TCHAR* Corner[4] = { TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR") };
 
 struct FEye
@@ -177,12 +182,19 @@ struct FTold
     int32 First = 0;                        // the wheel that met the kerb first, and Below: how high it stood before
     FString Order;
     float Slid = -1.f, SlideKmh = 0.f, Turned = 0.f, Widest = 0.f;
+    float Top = 0.f, Hop = 0.f;             // how high the body and a wheel went over the kerb
+    float Left = -1.f, Sat = 0.f, Pull = 0.f;                   // since it pulled away, how far the nose came up, and how hard it pulled
+    float Reach[4] = {};                    // how far each wheel went up into its arch and came down out of it again on that kerb
 };
 }
 
 struct FPalmRideState
 {
     FPalmRideTune Tune;
+    FPalmRideTune::EBuild Build = FPalmRideTune::EBuild::Plain;
+    bool bHeft = false;                     // what the springs are like by now (palm.Ride.Heft)
+    float Thrown = 0.f, Falls = 0.f;        // for so long after a kerb it still has to come down, and how fast it does, cm/s
+    float Doors[2] = {};                    // how far each of them stands open
     FPalmRideBody Body;
     FPalmRideGround Ground;
     FPalmRideWheel Wheel[4];
@@ -242,6 +254,16 @@ float FPalmRide::Foot(APalmVehicle& V, float Pedal, float Along, float Dt)
     return Pedal;
 }
 
+void FPalmRide::Fit(const APalmVehicle& V, FPalmRideState& S)
+{
+    const auto& W = V.RoadWheels;
+    const float Front = .5f * float(W[0].Rest.X + W[1].Rest.X), Rear = .5f * float(W[2].Rest.X + W[3].Rest.X);
+    const float Track = .25f * float(FMath::Abs(W[0].Rest.Y) + FMath::Abs(W[1].Rest.Y) + FMath::Abs(W[2].Rest.Y) + FMath::Abs(W[3].Rest.Y));
+    S.bHeft = PalmRide::GHeft != 0;
+    S.Tune = (S.bHeft ? &FPalmRideTune::Hefty : &FPalmRideTune::Of)(S.Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
+    S.Thrown = S.Falls = 0.f;
+}
+
 FPalmRideState& FPalmRide::Of(APalmVehicle& V)
 {
     if (V.Ride.IsValid()) return *V.Ride;
@@ -249,12 +271,10 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
     FPalmRideState& S = *V.Ride;
     for (int32 I = 0; I < 4; ++I) S.Radius[I] = FMath::Clamp(float(V.RoadWheels[I].Rest.Z), V.WheelRadius * .65f, V.WheelRadius * 1.4f);
     const auto& W = V.RoadWheels;
-    const float Front = .5f * float(W[0].Rest.X + W[1].Rest.X), Rear = .5f * float(W[2].Rest.X + W[3].Rest.X);
-    const float Track = .25f * float(FMath::Abs(W[0].Rest.Y) + FMath::Abs(W[1].Rest.Y) + FMath::Abs(W[2].Rest.Y) + FMath::Abs(W[3].Rest.Y));
     using EBuild = FPalmRideTune::EBuild;
     const bool bPolice = V.bPatrolUnit || V.ModelId.StartsWith(TEXT("Police"));
-    const EBuild Build = V.Road.TopSpeed >= 3400.f && !bPolice ? EBuild::Sports : V.Road.MassKg > 4500.f ? EBuild::Heavy : bPolice ? EBuild::Police : EBuild::Plain;
-    S.Tune = FPalmRideTune::Of(Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
+    const EBuild Build = S.Build = V.Road.TopSpeed >= 3400.f && !bPolice ? EBuild::Sports : V.Road.MassKg > 4500.f ? EBuild::Heavy : bPolice ? EBuild::Police : EBuild::Plain;
+    Fit(V, S);
     S.bSports = Build == EBuild::Sports;
     if (S.bSports) { S.Shiver = .3f; S.ShiverHz = 6.2f; }
     else if (V.Road.MassKg > 2000.f) { S.Shiver = .22f; S.ShiverHz = 6.9f; }
@@ -282,9 +302,9 @@ FPalmRideState& FPalmRide::Of(APalmVehicle& V)
     if (!bTold)
     {
         const TCHAR* Names[] = { TEXT("plain"), TEXT("sports"), TEXT("police"), TEXT("heavy") };
-        UE_LOG(LogTemp, Display, TEXT("PALM_RIDE car id=%s build=%s kg=%.0f high_cm=%.0f base_cm=%.0f track_cm=%.0f bounce_hz=%.2f nod_hz=%.2f lean_hz=%.2f damping=%.2f dive_deg_g=%.2f squat_deg_g=%.2f lean_deg_g=%.2f travel_cm=%.1f"),
+        UE_LOG(LogTemp, Display, TEXT("PALM_RIDE car id=%s build=%s kg=%.0f high_cm=%.0f base_cm=%.0f track_cm=%.0f bounce_hz=%.2f nod_hz=%.2f lean_hz=%.2f damping=%.2f dive_deg_g=%.2f squat_deg_g=%.2f lean_deg_g=%.2f travel_cm=%.1f heft=%d"),
             *V.ModelId, Names[int32(Build)], V.Road.MassKg, float(V.Dimensions.Z), 2.f * S.Tune.HalfBase, 2.f * S.Tune.HalfTrack, S.Tune.BounceHz, S.Tune.NodHz, S.Tune.LeanHz, S.Tune.Damping,
-            S.Tune.Dive, S.Tune.Squat, S.Tune.Lean, S.Tune.Travel);
+            S.Tune.Dive, S.Tune.Squat, S.Tune.Lean, S.Tune.Travel, S.bHeft ? 1 : 0);
     }
     return S;
 }
@@ -313,6 +333,7 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     PalmRide::Cost.Say(World);
     const PalmRide::FClock Clock;
     FPalmRideState& S = Of(V);
+    if (S.bHeft != (PalmRide::GHeft != 0)) Fit(V, S);
     const FTransform Car = V.GetActorTransform();
     const FRotator Box = V.GetActorRotation();
     const FVector P = Car.GetLocation(), Speed = V.Road.Velocity, Went = P - S.At;
@@ -346,12 +367,12 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
         S.Met[I] = 0.f;
         S.Ground.bUnder[I] = Wheel.SupportNormal.Z > .58f;
         if (bNew || !bNear || !S.Ground.bUnder[I]) W.Forget();
-        if (!S.Ground.bUnder[I]) { bFlat = false; S.Ground.Height[I] = W.Lift = S.Body.CornerZ(S.Tune, I) - 7.f; continue; }      // it hangs from the body
+        if (!S.Ground.bUnder[I]) { bFlat = false; S.Ground.Height[I] = W.Lift = W.Rides = S.Body.CornerZ(S.Tune, I) - 7.f; continue; }      // it hangs from the body
         const float Under = float(Wheel.SupportPoint.Z);
         Low = FMath::Min(Low, Under); High = FMath::Max(High, Under);
         bFlat = bFlat && Wheel.SupportNormal.Z > .9995f;
         S.Ground.Height[I] = W.Lift = Under;
-        if (!bNear) continue;
+        if (!bNear) { W.Rides = Under; continue; }
 
         // The tread meets a kerb before the middle of the wheel is over it, so it is looked for ahead as well.
         W.See(FVector2D(Hub), Under);
@@ -368,8 +389,16 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
         if (const float Met = W.Rest(FVector2D(Hub), FVector2D(Forward), S.Radius[I], Under, FMath::Sqrt(1.f - Upright * Upright) / Upright); Met > 0.f && Met < FPalmRideWheel::Climbs)
         {
             S.Met[I] = Met; Kerb = FMath::Max(Kerb, Met); Where += Wheel.SupportPoint; ++Meet;
+            // At a walking pace a wheel only climbs it. From twenty on it is a blow that throws up the corner over it.
+            if (const float Blow = S.Tune.Kick * FMath::Clamp((FMath::Abs(U) * .036f - 18.f) / 22.f, 0.f, 1.4f) * FMath::Clamp(Met / 16.f, .3f, 1.2f);
+                S.bHeft && Blow > 5.f && FMath::Max(W.Lift, Under) > W.Level + 3.f)
+            {
+                S.Body.Throw(S.Tune, I, Blow);
+                if (Blow > 45.f) { S.Thrown = 1.2f; S.Falls = 0.f; }
+            }
         }
-        S.Ground.Height[I] = W.Lift + Bumps * PalmRide::Uneven(Hub);
+        const float Stands = S.bHeft ? W.Hop(Dt, W.Lift, S.Body.CornerZ(S.Tune, I) + .95f * S.Tune.Travel) : W.Lift;
+        S.Ground.Height[I] = Stands + Bumps * PalmRide::Uneven(Hub);
     }
     S.bFlat = bFlat && High - Low < .6f;
 
@@ -418,10 +447,23 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
         {
             if (S.Gears.Turn(U / FMath::Max(1.f, V.Road.TopSpeed), FMath::Min(1.f, FMath::Abs(V.Road.Power)), Dt) && V.Road.LongAcceleration > 60.f)
                 UE_LOG(LogTemp, Display, TEXT("PALM_RIDE gear id=%s gear=%d kmh=%.0f pull_g=%.2f"), *V.ModelId, S.Gears.Gear + 1, U * .036f, V.Road.LongAcceleration / 980.f);
-            if (S.Gears.Since < .16f) Along -= .55f * FMath::Max(0.f, V.Road.LongAcceleration);
+            if (S.Gears.Since < (S.bHeft ? .22f : .16f)) Along -= (S.bHeft ? .8f : .55f) * FMath::Max(0.f, V.Road.LongAcceleration);       // a slow body needs a longer nudge
         }
         S.Body.bStands = PalmRide::GRebound != 0 && Speed.SizeSquared() < 900.;
-        S.Body.Step(Dt, S.Tune, S.Ground, Along, Across, S.Hush);
+        if (S.bHeft) S.Body.Sway(Dt, S.Tune, S.Ground, Along, Across, S.Hush);
+        else S.Body.Step(Dt, S.Tune, S.Ground, Along, Across, S.Hush);
+    }
+    if (S.Thrown > 0.f && !bNew)            // a kerb has thrown it up: one hears it when the springs are pressed together again
+    {
+        S.Thrown -= Dt;
+        const float Rise = S.Body.Rise;
+        S.Falls = FMath::Min(S.Falls, Rise);
+        if (S.Falls < -32.f && Rise > .3f * S.Falls && S.Body.Z < S.Body.GroundZ + 2.f)
+        {
+            PalmRide::Thud(World, FVector(P.X, P.Y, Low), Ear * FMath::Clamp(-S.Falls / 130.f, .3f, .95f), Mass * 3.f);
+            if (V.Driver) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE bottomed id=%s fell_cm_s=%.0f sunk_cm=%.1f kmh=%.0f"), *V.ModelId, -S.Falls, S.Body.GroundZ - S.Body.Z, FMath::Abs(U) * .036f);
+            S.Thrown = S.Falls = 0.f;
+        }
     }
     if (S.Shake > 0.f) { S.Body.NodRate -= 5.f * S.Shake; S.Body.LeanRate += 6.f * S.Shake; S.Shake = 0.f; S.bDrawnStill = false; }
 
@@ -434,7 +476,8 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     Within(S.Body.Nod, S.Body.NodRate, float(Box.Pitch));
     Within(S.Body.Lean, S.Body.LeanRate, float(Box.Roll));
     const float Off = S.Body.Z - S.Tune.Middle * FMath::Tan(FMath::DegreesToRadians(S.Body.Nod)) - Floor;
-    if (FMath::Abs(Off) > PalmRide::Strays) { S.Body.Z += FMath::Clamp(Off, -PalmRide::Strays, PalmRide::Strays) - Off; S.Body.Rise = V.VerticalSpeed; }
+    const float Strays = S.bHeft ? PalmRide::Tossed : PalmRide::Strays;
+    if (FMath::Abs(Off) > Strays) { S.Body.Z += FMath::Clamp(Off, -Strays, Strays) - Off; S.Body.Rise = V.VerticalSpeed; }
 
     S.Stood = Speed.SizeSquared() < 1. ? S.Stood + Dt : 0.f;
     if (S.Stood > 8.f && !S.Body.IsStill()) S.Body.Rest(S.Tune, S.Ground);          // jammed somewhere: enough of it
@@ -525,13 +568,13 @@ void FPalmRide::Wheels(APalmVehicle& V)
         const bool bFront = Wheel.Rest.X > 0.;
         FPalmRideWheel& W = S->Wheel[I];
 
-        float Stands = W.Lift;
+        float Stands = S->bHeft ? W.Rides : W.Lift;
         const FVector& N = Wheel.SupportNormal;
         if (N.Z > .9f)      // on a slope it leans on the ground beside the point straight under it; near by it has found that out by itself
             Stands = FMath::Max(Stands, float(Wheel.SupportPoint.Z) + S->Radius[I] * (1.f / float(N.Z) - 1.f)) - float(((Hub.X - Wheel.SupportPoint.X) * N.X + (Hub.Y - Wheel.SupportPoint.Y) * N.Y) / N.Z);
-        float Hangs = FMath::Clamp(Stands + S->Radius[I] - float(Hub.Z), S->Hangs[I] - 260.f * Dt, S->Hangs[I] + 900.f * Dt);
+        float Hangs = FMath::Clamp(Stands + S->Radius[I] - float(Hub.Z), S->Hangs[I] - (S->bHeft ? 420.f : 260.f) * Dt, S->Hangs[I] + 900.f * Dt);
         const float Seat = S->Body.CornerZ(S->Tune, I) + S->Radius[I] - float(Hub.Z);           // never deeper into the arch or further out of it than the springs let it
-        Hangs = FMath::Clamp(Hangs, Seat - 1.7f * S->Tune.Travel - 2.f, Seat + 1.3f * S->Tune.Travel + 1.f);
+        Hangs = S->bHeft ? FMath::Clamp(Hangs, Seat - 2.1f * S->Tune.Travel - 2.f, Seat + 1.1f * S->Tune.Travel + .5f) : FMath::Clamp(Hangs, Seat - 1.7f * S->Tune.Travel - 2.f, Seat + 1.3f * S->Tune.Travel + 1.f);
         S->Hangs[I] = Hangs;
 
         // Each rolls as far as its own piece of road, the outer ones further than the inner ones. The hand brake holds the rear ones.
@@ -604,9 +647,11 @@ bool FPalmRide::Stands(const APalmVehicle& V, int32 I, FPalmRideStand& Is)
     const FPalmRideState* const S = I < 4 && On(V) ? V.Ride.Get() : nullptr;
     if (!S || !S->bLaid) return true;
     Is.Rate = S->Wheel[I].Rate;
+    if (S->bHeft && S->Wheel[I].Flies()) { Is.bDown = false; Is.Load = 0.f; }
     if (!Is.bDown) return true;
-    // The springs give about eleven centimetres under the weight of the car itself.
-    Is.Load = FMath::Clamp(1.f + (S->Ground.Height[I] - S->Body.CornerZ(S->Tune, I)) / 11.f, 0.f, 2.4f);
+    // The springs give about eleven centimetres under the weight of the car itself, and on the way out soft ones go twice as far before nothing is left of it.
+    const float Press = S->Ground.Height[I] - S->Body.CornerZ(S->Tune, I);
+    Is.Load = FMath::Clamp(1.f + Press / (S->bHeft && Press < 0.f ? 26.f : 11.f), 0.f, 2.4f);
     const float Off = S->Wheel[I].Leans, R = S->Radius[I];
     if (S->Level > 0 || S->Wheel[I].Lift < Wheel.SupportPoint.Z + .4f || FMath::Abs(Off) >= R) return true;
     const FVector Edge = Forward * Off + FVector(0., 0., S->Wheel[I].Lift + R - FMath::Sqrt(R * R - Off * Off) - Is.Hub.Z);       // from the middle of the wheel
@@ -710,9 +755,9 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
         const float Sat = Sits(V), Gains = Now - S->SatAt < .5 ? Sat - S->Sat : 0.f, Much = Gains * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .7f);
         if (Gains != 0.f)
         {
-            S->Body.Rise -= 30.f * Much;
-            S->Body.LeanRate += 21.f * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
-            S->Rocks = 1.2f;
+            S->Body.Rise -= (S->bHeft ? 34.f : 30.f) * Much;
+            S->Body.LeanRate += (S->bHeft ? 31.f : 21.f) * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
+            S->Rocks = S->bHeft ? 1.8f : 1.2f;
             if ((Sat > .5f) != (S->Sat > .5f)) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE seat id=%s taken=%d box=%d"), *V.ModelId, Sat > .5f ? 1 : 0, S->bBox ? 1 : 0);
         }
         S->Sat = Sat; S->SatAt = Now;
@@ -721,7 +766,8 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
     if (S->Rests()) return false;
     S->Stood += Total;
     const int32 Steps = FMath::Max(1, FMath::CeilToInt(Total * 60.f - .1f));
-    for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), S->Rocks > 0.f ? .3f : 1.f);
+    if (S->bHeft) for (int32 I = 0; I < Steps; ++I) S->Body.Sway(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), S->Rocks > 0.f ? 0.f : 1.f);
+    else for (int32 I = 0; I < Steps; ++I) S->Body.Step(Total / Steps, S->Tune, S->Ground, PalmRide::Slope(S->Body.GroundNod), -PalmRide::Slope(S->Body.GroundLean), S->Rocks > 0.f ? .3f : 1.f);
     return true;
 }
 
@@ -756,6 +802,21 @@ void FPalmRide::Started(APalmVehicle& V)
     FPalmSkid::Ready(V.GetWorld());
 }
 
+void FPalmRide::Door(APalmVehicle& V, float Side, float Open)
+{
+    FPalmRideState* const S = V.Ride.Get();
+    if (!S || !S->bLaid || !S->bHeft || !On(V)) return;
+    float& Was = S->Doors[Side < 0.f ? 0 : 1];
+    if (Was > .02f && Open <= .02f && S->Level == 0)            // it goes over to the other side, away from the door
+    {
+        S->Body.LeanRate -= FMath::Sign(Side) * 11.f * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .5f);
+        S->Rocks = FMath::Max(S->Rocks, 1.2f);
+        S->bDrawnStill = false;
+        if (V.Driver || V.IsBoarding()) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE door id=%s side=%s"), *V.ModelId, Side < 0.f ? TEXT("left") : TEXT("right"));
+    }
+    Was = Open;
+}
+
 void FPalmRide::Tell(const APalmVehicle& V, FPalmRideState& S, float Dt, float Along, float Across)
 {
     PalmRide::FTold& T = S.Told;
@@ -787,6 +848,18 @@ void FPalmRide::Tell(const APalmVehicle& V, FPalmRideState& S, float Dt, float A
         else if (T.Stood < 0.f && Along * T.Way > 0.f) T.Braked = -1.f;         // he let go of the pedal again
     }
 
+    // Away from a stand: how far the nose comes up in the first second and a half.
+    if (T.Left < 0.f && U >= 0.f && U < 60.f && Along > 150.f) { T.Left = T.Sat = T.Pull = 0.f; }
+    if (T.Left >= 0.f)
+    {
+        T.Left += Dt; T.Sat = FMath::Max(T.Sat, Nod); T.Pull = FMath::Max(T.Pull, Along / 980.f);
+        if (T.Left > 1.5f || Along < -200.f)
+        {
+            if (T.Left > .5f) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE away id=%s squat_deg=%.2f pull_g=%.2f kmh=%.0f"), *V.ModelId, T.Sat, T.Pull, Kmh);
+            T.Left = -1.f;
+        }
+    }
+
     if (FMath::Abs(Lean) > 1.f || T.Leant > 0.f)
     {
         T.Leant += Dt;
@@ -804,23 +877,24 @@ void FPalmRide::Tell(const APalmVehicle& V, FPalmRideState& S, float Dt, float A
     {
         if (S.Met[I] > 0.f)
         {
-            if (T.Climbed < 0.f) { T.Order.Reset(); T.First = I; T.Below = S.Wheel[I].Level; T.Press = T.Stretch = T.Nod = T.Side2 = 0.f; T.KerbKmh = Kmh; }
+            if (T.Climbed < 0.f) { T.Order.Reset(); T.First = I; T.Below = S.Wheel[I].Level; T.Press = T.Stretch = T.Nod = T.Side2 = T.Top = T.Hop = 0.f; T.KerbKmh = Kmh; FMemory::Memzero(T.Reach); }
             T.Climbed = 0.f;
             T.Order += FString::Printf(TEXT("%s%s"), T.Order.IsEmpty() ? TEXT("") : TEXT(","), PalmRide::Corner[I]);
         }
         if (T.Climbed < 0.f || !S.Ground.bUnder[I]) continue;
         const float Press = S.Ground.Height[I] - S.Body.CornerZ(S.Tune, I);
         T.Press = FMath::Max(T.Press, Press); T.Stretch = FMath::Max(T.Stretch, -Press);
+        T.Reach[I] = FMath::Max(T.Reach[I], S.Wheel[I].Rides - T.Below); T.Hop = FMath::Max(T.Hop, S.Wheel[I].Rides - S.Wheel[I].Lift);
     }
     if (T.Climbed >= 0.f)
     {
-        T.Climbed += Dt;
+        T.Climbed += Dt; T.Top = FMath::Max(T.Top, S.Body.Z - T.Below);
         if (FMath::Abs(S.Body.Nod) > FMath::Abs(T.Nod)) T.Nod = S.Body.Nod;
         if (FMath::Abs(S.Body.Lean) > FMath::Abs(T.Side2)) T.Side2 = S.Body.Lean;
         if (T.Climbed > 1.2f)
         {
-            UE_LOG(LogTemp, Display, TEXT("PALM_RIDE kerb id=%s step_cm=%.1f kmh=%.0f wheels=%s press_cm=%.1f stretch_cm=%.1f most_nod_deg=%.2f most_lean_deg=%.2f"), *V.ModelId, float(V.RoadWheels[T.First].SupportPoint.Z) - T.Below, T.KerbKmh, *T.Order,
-                T.Press, T.Stretch, T.Nod, T.Side2);
+            UE_LOG(LogTemp, Display, TEXT("PALM_RIDE kerb id=%s step_cm=%.1f kmh=%.0f wheels=%s press_cm=%.1f stretch_cm=%.1f most_nod_deg=%.2f most_lean_deg=%.2f wheels_up_cm=%.0f,%.0f,%.0f,%.0f hop_cm=%.1f body_up_cm=%.1f"), *V.ModelId, float(V.RoadWheels[T.First].SupportPoint.Z) - T.Below, T.KerbKmh, *T.Order,
+                T.Press, T.Stretch, T.Nod, T.Side2, T.Reach[0], T.Reach[1], T.Reach[2], T.Reach[3], T.Hop, T.Top);
             T.Climbed = -1.f;
         }
     }

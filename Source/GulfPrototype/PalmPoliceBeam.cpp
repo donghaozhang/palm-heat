@@ -112,7 +112,7 @@ bool BeamPrepare(UWorld& World)
         Light->SetVolumetricScatteringIntensity(0.f);
         Light->SetIndirectLightingIntensity(0.f);
         Light->SetAffectTranslucentLighting(false);
-        Light->SetSpecularScale(.06f);     // or a wet road is white from kerb to kerb
+        Light->SetSpecularScale(.003f);    // or a wet road is white from kerb to kerb; and with twenty times this there stood a white balloon on the pavement, with no lamp over it that anyone could see
         Light->SetVisibility(false);
         Light->SetupAttachment(Root);
         Light->RegisterComponent();

@@ -333,9 +333,12 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
             const double HisLine = Mine + Aside;
             Halt.Line = FMath::Abs(HisLine) >= 330. || Ahead < -300. ? 0. : HisLine > -190. ? HisLine - 330. : HisLine + 330.;
             const double Room = Ahead - Half.X - 60.;
-            if (Ahead > -Half.X && FMath::Abs(Aside) < Half.Y + 110.) Want = FMath::Min(Want, float(FMath::Sqrt(His * His + 2. * Slows * FMath::Max(0., Room - 400.))));
-            FPalmPoliceNear::Wish(Car, float(PassTop));
-            return Want;
+            const double Lets = Ahead > -Half.X && FMath::Abs(Aside) < Half.Y + 110. ? FMath::Sqrt(His * His + 2. * Slows * FMath::Max(0., Room - 400.)) : PassTop;
+            // How fast it would go, and which car keeps it from that, ClipPathClear has noted already: if that one stands, Round goes past it. A wish noted here once more made it forget that car, and it stood
+            // behind it until he was gone. There is nothing to go round when it is he who is right before it, or while somebody is just getting out of it.
+            const bool bWaits = !Manned(Car);
+            if (bWaits || Lets < 320.) FPalmPoliceNear::Wish(Car, 0.f);
+            return bWaits ? 0.f : FMath::Min(Want, float(Lets));
         }
     }
 
@@ -408,7 +411,7 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
 
 bool FPalmPoliceCrew::GetOut(APalmVehicle& Car, APalmPed& Man, float Side)
 {
-    if (Halt.Stage == FHalt::Swings && Halt.Car.Get() == &Car) return false;
+    if ((Halt.Stage == FHalt::Swings || (Halt.Stage == FHalt::Passes && FPalmPoliceNear::GoesRound(Car))) && Halt.Car.Get() == &Car) return false;
     if (!On() || Car.ModelId != TEXT("PoliceCruiser") || Car.Driver || Car.IsBoarding() || Car.Walker.IsValid() || Car.GetSpeedKmh() > 2.f || !(Side < 0.f ? Car.LeftDoor : Car.RightDoor)) return false;
     for (const FOut& O : Outs) if (O.Man.Get() == &Man) return false;       // he has got out already
     for (const FOut& O : Outs) if (O.Car.Get() == &Car && (O.Side == Side || Man.GetWorld()->GetTimeSeconds() - O.Since < .3)) return false;      // that seat is empty by now; and one body at a time

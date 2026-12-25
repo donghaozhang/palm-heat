@@ -67,8 +67,15 @@ void UPalmSquad::KeepRest(double Now)
     {
         FRest& R = Rests[I];
         APalmPed* const P = R.Ped.Get();
-        if (!P || !P->IsAvailable() || P->IsHidden() || P->bAsked || !RestOn()) { EndRest(I); continue; }
+        // Longer than that only if nobody has asked him for his thoughts all the while: then his beat has him back.
+        if (!P || !P->IsAvailable() || P->IsHidden() || P->bAsked || !RestOn() || Now - R.Since > 75.) { EndRest(I); continue; }
         if (R.bGoes) continue;
+        // A car comes at him, or somebody speaks to him: that goes first, and he needs his hands for it.
+        if (P->FleeLeft > 0.f || P->ReplyState != APalmPed::EReplyState::None)
+        {
+            if (R.bPose) { R.bPose = false; RestPose(*P, EPalmPose::None, false); }
+            continue;
+        }
         P->Goal = P->GetActorLocation();
         P->Phase = .5f;
         FVector Barrel;

@@ -11,7 +11,7 @@
 
 namespace
 {
-TAutoConsoleVariable<float> CVarPoliceWash(TEXT("palm.Police.Wash"), 1.f, TEXT("0: the bar of a police car lights only the street beside it (as before). 1: at night its red and its blue go round over the houses, the palms and whoever stands there. Also times how bright they are"));
+TAutoConsoleVariable<float> CVarPoliceWash(TEXT("palm.Police.Wash"), 1.f, TEXT("0: the bar of a police car lights only the street beside it (as before). 1: from dusk on its red and its blue go round over the houses, the palms and whoever stands there. Also times how bright they are"));
 
 constexpr int32 WashMost = 2;                               // only the nearest cars, for each beam costs a little
 constexpr double WashFull = 6500., WashFrom = 9000.;        // whole so near to the camera, and gone so far from it, in centimetres
@@ -68,7 +68,8 @@ void FPalmPoliceWash::Shine(APalmVehicle& V, USceneComponent* Parent, const FVec
     UWorld* const World = V.GetWorld();
     const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
     const float Gain = FMath::Clamp(CVarPoliceWash.GetValueOnGameThread(), 0.f, 8.f);
-    const float Night = bShines && Gain > 0.f && Parent && PC && PC->PlayerCameraManager ? FMath::Clamp((PalmCity::Dark(World) - .3f) / .4f, 0.f, 1.f) : 0.f;
+    // From dusk on, before the torches: against the last light of the sky it looks best.
+    const float Night = bShines && Gain > 0.f && Parent && PC && PC->PlayerCameraManager ? FMath::Clamp((PalmCity::Dark(World) - .15f) / .35f, 0.f, 1.f) : 0.f;
     FWash* W = Washes.FindByPredicate([&V](const FWash& Each) { return Each.Of.Get() == &V; });
     if (Night <= 0.f) { if (W) WashOff(*W); return; }
     if (!W)

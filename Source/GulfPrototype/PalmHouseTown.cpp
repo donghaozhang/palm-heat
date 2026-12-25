@@ -1,0 +1,155 @@
+#include "PalmHousePlan.h"
+
+namespace
+{
+constexpr double Look = 2600.;      // how far a wall looks for the next house
+
+FVector Turn(const FVector& V, double Yaw)
+{
+    const double A = FMath::DegreesToRadians(Yaw), C = FMath::Cos(A), S = FMath::Sin(A);
+    return FVector(V.X * C - V.Y * S, V.X * S + V.Y * C, V.Z);
+}
+// How far one gets from there on the ground before that box, in its own space.
+double Reach(const FBox& Box, const FVector& From, const FVector& Way)
+{
+    double T0 = 0., T1 = Look;
+    for (int32 K = 0; K < 2; ++K)
+    {
+        const double P = K ? From.Y : From.X, D = K ? Way.Y : Way.X, A = K ? Box.Min.Y : Box.Min.X, B = K ? Box.Max.Y : Box.Max.X;
+        if (FMath::Abs(D) < 1.e-6) { if (P < A || P > B) return Look; continue; }
+        const double U = (A - P) / D, V = (B - P) / D;
+        T0 = FMath::Max(T0, FMath::Min(U, V));
+        T1 = FMath::Min(T1, FMath::Max(U, V));
+    }
+    return T0 < T1 ? T0 : Look;
+}
+}
+
+TArray<FPalmHouseOrder> PalmHouseTown(TConstArrayView<FPalmHouseShape> Shapes, TConstArrayView<FPalmHouseSite> Sites, TConstArrayView<FPalmHouseRoad> Roads)
+{
+    TArray<FPalmHouseOrder> Made;
+    Made.SetNum(Sites.Num());
+    TArray<int32> Turns;
+    for (int32 I = 0; I < Sites.Num(); ++I) Turns.Add(I);
+    // Along the streets, which run north and south here, so that a house knows the one before it.
+    Turns.Sort([&Sites](int32 A, int32 B) { const int32 X = FMath::FloorToInt32(Sites[A].At.X / 6000.), Y = FMath::FloorToInt32(Sites[B].At.X / 6000.); return X != Y ? X < Y : Sites[A].At.Y < Sites[B].At.Y; });
+    const auto Clear = [&](int32 Own, const FVector& From, const FVector& Way)
+    {
+        double Least = Look;
+        for (int32 I = 0; I < Sites.Num(); ++I)
+        {
+            if (I == Own || !Shapes[Sites[I].Shape].Walls.Num()) continue;
+            const FVector D = From - Sites[I].At;
+            if (D.X * D.X + D.Y * D.Y > 1.e8) continue;
+            Least = FMath::Min(Least, Reach(Shapes[Sites[I].Shape].Bounds, Turn(D, -Sites[I].Yaw), Turn(Way, -Sites[I].Yaw)));
+        }
+        return Least;
+    };
+    const auto Road = [&](const FVector& From, const FVector& Way)
+    {
+        double Least = Look * 100.;
+        for (const FPalmHouseRoad& R : Roads)
+        {
+            const FBox Box(FVector(-R.HalfLong, -R.HalfWide, 0.), FVector(R.HalfLong, R.HalfWide, 0.));
+            const double Far = Reach(Box, Turn(From - FVector(R.X, R.Y, 0.), -R.Yaw), Turn(Way, -R.Yaw));
+            if (Far < Look) Least = FMath::Min(Least, Far);
+        }
+        return Least;
+    };
+    TArray<uint8> Done;
+    Done.Init(0, Sites.Num());
+    for (const int32 I : Turns)
+    {
+        const FPalmHouseSite& Site = Sites[I];
+        const FPalmHouseShape& Shape = Shapes[Site.Shape];
+        FPalmHouseOrder& Order = Made[I];
+        Order.Seed = FMath::Abs(FMath::RoundToInt32(Site.At.X * .0071) * 131 + FMath::RoundToInt32(Site.At.Y * .0093) * 17 + Site.Shape) % 99991;
+        FRandomStream Rand(Order.Seed * 31 + 7);
+        const auto World = [&](const FVector& P) { return Site.At + Turn(P, Site.Yaw); };
+        for (const FPalmHouseWall& Wall : Shape.Walls)
+        {
+            double Room = Look;
+            for (const double Part : {.08, .3, .5, .7, .92}) Room = FMath::Min(Room, Clear(I, World(Wall.Spot.At(Wall.Wide * Part, 0., 3.)), Turn(Wall.Spot.Out, Site.Yaw)));
+            Order.Room.Add(Room);
+            // It looks at a road when most of it does and no house is between.
+            int32 Sees = 0;
+            double Off = Look * 100.;
+            for (const double Part : {.1, .3, .5, .7, .9})
+            {
+                const FVector From = World(Wall.Spot.At(Wall.Wide * Part, 0., 3.)), Way = Turn(Wall.Spot.Out, Site.Yaw);
+                const double Far = Road(From, Way);
+                if (Far >= Look || Clear(I, From, Way) < Far) continue;
+                ++Sees;
+                Off = FMath::Min(Off, Far);
+            }
+            Order.Street.Add(Sees >= 3 ? Off : Look * 100.);
+        }
+        double Off = 1.e9;
+        for (const FPalmHouseRoad& R : Roads)
+        {
+            const FVector D = Turn(World((Shape.Bounds.Min + Shape.Bounds.Max) * .5) - FVector(R.X, R.Y, 0.), -R.Yaw);
+            const double X = FMath::Max(0., FMath::Abs(D.X) - R.HalfLong), Y = FMath::Max(0., FMath::Abs(D.Y) - R.HalfWide);
+            Off = FMath::Min(Off, FMath::Sqrt(X * X + Y * Y));
+        }
+        Order.bFar = Roads.Num() > 0 && Off > 7000.;
+
+        // What stands beside it and has its order already.
+        TArray<int32> Beside;
+        for (int32 K = 0; K < Sites.Num(); ++K) if (K != I && Done[K]) { const FVector D = Sites[K].At - Site.At; if (D.X * D.X + D.Y * D.Y < FMath::Square(6200.)) Beside.Add(K); }
+
+        // A quarter is as long as three or four houses.
+        const int32 Quarter = FMath::FloorToInt32((Site.At.Y + 3000.) / 11000.) * 3 + FMath::FloorToInt32(Site.At.X / 9000.) * 5;
+        const int32 Main = ((Quarter % 4) + 4) % 4, Next = (Main + 1 + ((Quarter % 3) + 3) % 3) % 4;
+        double Best = -1.e9;
+        for (int32 Manner = 0; Manner < FPalmHouseOrder::Manners; ++Manner)
+            for (int32 Scheme = 0; Scheme < PalmHouseInk::Schemes; ++Scheme)
+            {
+                double Is = (Manner == Main ? 1.1 : Manner == Next ? .7 : 0.) + Rand.FRand() * .9;
+                // The tiled ones are warm or white, the old flats are not pink.
+                if (Manner == FPalmHouseOrder::Tiled) Is += Scheme == 7 || Scheme == 1 || Scheme == 8 || Scheme == 13 || Scheme == 12 || Scheme == 5 ? .5 : -.7;
+                if (Manner == FPalmHouseOrder::Flats) Is += Scheme == 11 || Scheme == 12 || Scheme == 0 || Scheme == 5 || Scheme == 13 || Scheme == 4 ? .5 : -.5;
+                if (Manner == FPalmHouseOrder::Deco) Is += Scheme == 3 || Scheme == 2 || Scheme == 6 || Scheme == 9 || Scheme == 10 || Scheme == 0 || Scheme == 4 ? .4 : -.4;
+                if (Manner == FPalmHouseOrder::Modern) Is += Scheme == 8 || Scheme == 4 || Scheme == 9 || Scheme == 0 || Scheme == 5 || Scheme == 10 ? .4 : -.4;
+                for (const int32 K : Beside)
+                {
+                    const FVector D = Sites[K].At - Site.At;
+                    const double Close = 1.6 - FMath::Sqrt(D.X * D.X + D.Y * D.Y) / 5000.;
+                    if (Made[K].Scheme == Scheme) Is -= 4. * Close;
+                    if (Made[K].Manner == Manner) Is -= (Sites[K].Shape == Site.Shape ? 2.6 : .8) * Close;
+                }
+                if (Is > Best) { Best = Is; Order.Manner = Manner; Order.Scheme = Scheme; }
+            }
+
+        const double High = Shape.Bounds.Max.Z;
+        const int32 Most = High < 1200. ? 2 : High < 1900. ? 1 : 0;
+        Best = -1.e9;
+        for (int32 Storeys = 0; Storeys <= Most; ++Storeys)
+        {
+            double Is = Rand.FRand() * 1.4 - Storeys * .35;
+            for (const int32 K : Beside) Is += FMath::Min(1., FMath::Abs(High + Storeys * 330. - Shapes[Sites[K].Shape].Bounds.Max.Z - Made[K].Storeys * 330.) / 350.) * .8;
+            if (Is > Best) { Best = Is; Order.Storeys = Storeys; }
+        }
+
+        // At a crossing: two walls that meet and both look at a street, and the way between them is open, too.
+        if (High < 3000.)
+            for (int32 W = 0; W < Shape.Walls.Num() && Order.Corner == INDEX_NONE; ++W)
+                for (int32 V = 0; V < Shape.Walls.Num() && Order.Corner == INDEX_NONE; ++V)
+                {
+                    const FPalmHouseWall &A = Shape.Walls[W], &B = Shape.Walls[V];
+                    if (V == W || Order.Street[W] > 1600. || Order.Street[V] > 1600. || !A.Rows.Num() || !B.Rows.Num() || FMath::Abs(A.High - B.High) > 60.) continue;
+                    // The left end of the one is the right end of the other.
+                    const FVector P = A.Spot.Foot, Q = B.Spot.At(B.Wide, 0., 0.);
+                    if ((P - Q).Size() > 60.) continue;
+                    const FVector Way = (A.Spot.Out + B.Spot.Out).GetSafeNormal();
+                    if (Clear(I, World(P + Way * 5.), Turn(Way, Site.Yaw)) < 2300.) continue;
+                    bool bNear = false;
+                    for (const int32 K : Beside) bNear |= Made[K].Corner != INDEX_NONE && (Sites[K].At - Site.At).Size() < 4000.;
+                    if (bNear) continue;
+                    // Seen from its wider side.
+                    Order.Corner = W;
+                    Order.bCornerRight = false;
+                }
+        Done[I] = 1;
+    }
+    return Made;
+}

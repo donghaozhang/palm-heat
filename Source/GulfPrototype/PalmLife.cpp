@@ -412,6 +412,11 @@ bool UPalmLife::HasBag(const FMan& Man)
     const APalmPed* const Ped = Man.Ped.Get();
     return Ped && !Man.bGuest && !Man.bServes && Man.Carries == EPalmProp::None && Man.Hash % 4 != 1 && Man.Hash % 5 != 2 && int32((Man.Hash >> 13) % 10) < CVarBags.GetValueOnGameThread() && (Ped->GetRole() == EPalmRole::Resident || Ped->GetRole() == EPalmRole::Beachgoer);
 }
+bool UPalmLife::HasFreeHands(const APalmPed& Ped) const
+{
+    const FMan* const Man = Men.FindByPredicate([&Ped](const FMan& Each) { return Each.Ped.Get() == &Ped; });
+    return Man && !bRains && !Man->bGuest && !Man->bServes && !Man->bJogs && Man->Job == EJob::None && Man->Carries == EPalmProp::None && !HasBag(*Man);
+}
 UPalmLife::FGuest* UPalmLife::GuestOf(const APalmPed* Ped) { return Guests.FindByPredicate([Ped](const FGuest& Each) { return Each.Ped.Get() == Ped; }); }
 
 UPalmLife::FMan& UPalmLife::Meet(APalmPed& Ped, bool bGuest)
@@ -522,6 +527,12 @@ void UPalmLife::Alone(double Now)
             continue;
         }
         if (Ped->bFollowing || Ped->ReplyState != APalmPed::EReplyState::None) { Man.Pose = Else; continue; }
+        if (bStill && Ped->Phase > .6f && React && React->IsFilming(*Ped))      // the player's car goes by
+        {
+            Man.Pose = EPalmPose::Photo;
+            Man.Leg = Ped->Leg;
+            continue;
+        }
         // He belongs to a terrace and has no chair: a walk, and not four steps to and fro.
         if (Role == EPalmRole::Waiter && !Man.bWalked && CVarStrolls.GetValueOnGameThread() != 0)
         {
@@ -1095,6 +1106,7 @@ void UPalmLife::Talk(double Now)
 void UPalmLife::Show(double Now, bool bPoses)
 {
     const UPalmFear* const Fear = bPoses && UPalmFear::IsOn() ? UPalmFear::Of(GetWorld()) : nullptr;
+    const UPalmReact* const React = UPalmReact::Of(GetWorld());
     const bool bKeeps = bPoses && FPalmHeld::Keeps();
     for (FMan& Man : Men)
     {
@@ -1149,7 +1161,7 @@ void UPalmLife::Show(double Now, bool bPoses)
             Ask.bGesture = bGesture;
             Ask.bTells = bTells;
             Ask.Behind = Man.Behind / Man.Scale;
-            Ask.Seed = Man.Seed;
+            Ask.Seed = Pose == EPalmPose::Photo && React && React->IsFilming(*Ped) ? 0.f : Man.Seed;       // up with it at once, for the car does not wait
             if (Guest && Seats.IsValidIndex(Guest->Seat))
             {
                 Ask.SeatZ = Seats[Guest->Seat].Height / Man.Scale;

@@ -53,6 +53,7 @@ struct FPalmStaggerBlow
     EPart Part = Chest;
     float Power = 1.f;                      // 1 = a good punch
     float Slide = 40.f;                     // how far it takes him, cm
+    bool bWound = false;                    // a hand goes there afterwards
 };
 
 /** Somebody who was hit and keeps his feet: the back gives, the arms fly out, the shoes stay where they stand until he has to step. */
@@ -84,7 +85,9 @@ private:
     FSpring Knee, Flung;                    // X left, Y right: that leg gives, that arm is torn along with the shoulder
     FFoot Feet[2];
     FVector Left = FVector::ZeroVector, LeftBy = FVector::ZeroVector;       // the way he still goes, world
-    FVector2D ArmsWay = FVector2D::ZeroVector;
+    FVector2D ArmsWay = FVector2D::ZeroVector, ArmsGo = FVector2D::ZeroVector;     // where the last blow sent them, and where they are on the way
+    int32 Wound = INDEX_NONE;               // left and right shoulder, left and right thigh, chest
+    float Grip = 0.f;                       // the hand is there
     float Clock = 0.f, Planted = 0.f, Since = 100.f;
     bool bPlanted = false, bCalm = true;
 };

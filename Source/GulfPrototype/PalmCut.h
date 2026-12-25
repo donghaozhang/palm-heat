@@ -23,6 +23,8 @@ int32 SizeOf(const PalmShots::FSubject& Him, const FVector& Eye, const FVector& 
 int32 SizeOf(const PalmShots::FShot& Shot, const PalmShots::FSubject& Him);
 /** How he goes through a picture from there, as in FBefore::Flow. */
 double FlowOf(const PalmShots::FSubject& Him, const FVector& Eye, const FVector& Heart);
+/** The same for one that would begin now. */
+double FlowOf(const PalmShots::FShot& Shot, const PalmShots::FSubject& Him);
 /** 0 a quiet walk, 1 all of them are after him. */
 float Tension(const UWorld& World, const PalmShots::FSubject& Him, int32 Stars);
 /** So many seconds for a picture of that size. */

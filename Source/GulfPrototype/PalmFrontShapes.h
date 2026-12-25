@@ -37,6 +37,7 @@ struct FEdge { FVector A = FVector::ZeroVector, B = FVector::ZeroVector; double 
 struct FMade
 {
     FPalmModel Far, Near;       // Near: the small things, which one does not see from across a crossing
+    FPalmModel Dirt;            // what rain and rust have left on them: all in one slot, for the picture of PalmFrontStains
     TArray<FPane> Panes;
     TArray<FBox> Bodies;        // in the measure of the mesh
     TArray<FLamp> Lamps;

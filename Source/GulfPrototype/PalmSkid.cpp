@@ -121,14 +121,16 @@ float Blot(float X, float Y, int32 Again)
  */
 float Rubber(int32 X, int32 Y, bool bComes)
 {
-    const float U = (X + .5f) / Across, V = (Y + .5f) / Along, Off = FMath::Abs(2.f * U - 1.f);
-    const float Rim = .76f + .12f * (Blot(U < .5f ? 3.f : 11.f, V * 24.f, 24) - .5f);
-    const float Tyre = 1.f - FMath::SmoothStep(Rim - .1f, Rim + .06f, Off);
-    const float Groove = 1.f - FMath::SmoothStep(.05f, .16f, FMath::Abs(FMath::Frac(Off * 3.33f) - .5f));
-    const float Press = Tyre * FMath::Lerp(.66f, 1.f, FMath::SmoothStep(.2f, .6f, Off)) * (.7f + .5f * Blot(U * 26.f + 40.f, V * 10.f, 10)) * (1.f - .5f * Groove) *
-        (bComes ? FMath::SmoothStep(.02f, .13f, V) : 1.f);
+    const float U = (X + .5f) / Across, V = (Y + .5f) / Along, Off = FMath::Abs(2.f * U - 1.f), Side = U < .5f ? 0.f : 8.f;
+    const float Rim = .76f + .18f * (Blot(3.f + Side, V * 14.f, 14) - .5f) + .08f * (Blot(83.f + Side, V * 48.f, 48) - .5f);
+    const float Tyre = 1.f - FMath::SmoothStep(Rim - .2f, Rim + .08f, Off);
+    const float Groove = 1.f - FMath::SmoothStep(.05f, .18f, FMath::Abs(FMath::Frac(Off * 3.33f) - .5f));
+    // It never lies evenly, or it would look like a tape: the middle of the tread, each of its shoulders and every streak come and go on their own.
+    const float Middle = .75f * FMath::Lerp(.6f, 1.12f, Blot(120.f, V * 8.f, 8)), Shoulder = FMath::Lerp(.6f, 1.25f, Blot(140.f + Side, V * 11.f, 11));
+    const float Streak = FMath::Lerp(.58f, 1.32f, Blot(U * 24.f + 40.f, V * 12.f, 12));
+    const float Press = Tyre * FMath::Lerp(Middle, Shoulder, FMath::SmoothStep(.2f, .62f, Off)) * Streak * (1.f - .5f * Groove) * (bComes ? FMath::SmoothStep(.02f, .13f, V) : 1.f);
     const float Stones = .55f * Grain(X + 200, Y) + .45f * Blot(X * .5f + 300.f, Y * .5f, Along / 2);
-    return FMath::Clamp(Press * 1.75f - Stones * .64f, 0.f, 1.f);         // seen from a low camera the stones close up, and a paler mark would be lost between the shadows
+    return FMath::Clamp(Press * 1.8f - Stones * .6f, 0.f, 1.f);           // seen from a low camera the stones close up, and a paler mark would be lost between the shadows
 }
 
 /** Where a tyre has pressed the water aside, 0 to 1: some stays in the grooves of its tread, and at the sides it runs back in uneven tongues. */

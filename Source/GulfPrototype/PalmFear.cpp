@@ -304,7 +304,9 @@ bool UPalmFear::Aimed(APalmPed& Ped, const FVector& From)
     const double Now = GetWorld()->GetTimeSeconds();
     FSoul& Soul = Meet(Ped);
     Soul.From = From;
-    if (Ped.bSits || FVector::DistSquared2D(Ped.GetActorLocation(), From) > FMath::Square(1400.) || Roll(Soul) > .45) return Chase(Ped, From);
+    const FVector To = From - Ped.GetActorLocation();
+    const bool bBefore = To.SizeSquared2D() < FMath::Square(900.) && FVector::DotProduct(To.GetSafeNormal2D(), Ped.GetActorForwardVector()) > .2;       // he looks into it
+    if (Ped.bSits || To.SizeSquared2D() > FMath::Square(1400.) || Roll(Soul) > (bBefore ? .72 : .45)) return Chase(Ped, From);
     Soul.bShock = false;
     Do(Soul, EDoes::Freezes, 1.4 + 1.8 * Roll(Soul), Now);
     return true;
@@ -321,7 +323,7 @@ void UPalmFear::Do(FSoul& Soul, EDoes What, double Seconds, double Now)
     Soul.Does = What;
     Soul.Since = Now;
     Soul.Until = Now + Seconds;
-    Soul.Next = Soul.Checks = Soul.Aside = Soul.SwerveUntil = 0.;
+    Soul.Next = Soul.Checks = Soul.Aside = Soul.SwerveUntil = Soul.Feels = 0.;
     Soul.bRouted = Soul.bProbes = Soul.bThere = false;
     Soul.Stuck = 0;
     Soul.Last = P;
@@ -659,13 +661,15 @@ void UPalmFear::Think(FSoul& Soul, double Now)
 
 // ---- Where they run.
 
-// Room for a body on the straight way there, above kerbs and below awnings.
+// Room for a body on the straight way there, above kerbs and below awnings; a table that was thrown over does not hold him up, so he has to mind it himself.
 bool UPalmFear::Free(const APalmPed& Ped, const FVector& To, double* OutFree)
 {
     --Rays;
     const FVector P = Ped.GetActorLocation() + FVector(0., 0., 8.), End(To.X, To.Y, P.Z);
     FHitResult Hit;
-    const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, P, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(28.f, 52.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmFearWay), false, &Ped));
+    FCollisionObjectQueryParams Things(ECC_WorldStatic);
+    Things.AddObjectTypesToQuery(ECC_PhysicsBody);
+    const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, P, End, FQuat::Identity, Things, FCollisionShape::MakeCapsule(28.f, 52.f), FCollisionQueryParams(SCENE_QUERY_STAT(PalmFearWay), false, &Ped));
     if (OutFree) *OutFree = bHit ? double(Hit.Distance) : FVector::Dist2D(P, End);
     return !bHit;
 }
@@ -721,6 +725,14 @@ void UPalmFear::Steer(FSoul& Soul, double Now)
             Keeps = Off > 0. ? -27.f : 27.f;
             break;
         }
+        if (Keeps == 0.f && Now >= Soul.Feels && Rays > 0)      // and round a tree, a lamp post, a table
+        {
+            Soul.Feels = Now + .3;
+            --Rays;
+            if (const UPalmLife* const Life = UPalmLife::Of(GetWorld()))
+                if (const double Far = FVector::Dist2D(Soul.Goal, P); Far > 150.) Keeps = Life->Around(Ped, Goes, FMath::Min(190., Far - 40.));
+            if (Keeps != 0.f) Rays -= 2;
+        }
         Ped.Swerve = Keeps;
         Soul.SwerveUntil = Keeps != 0.f ? Now + .35 : 0.;
     }
@@ -767,7 +779,9 @@ void UPalmFear::Route(FSoul& Soul, double Now)
         Plans.Sort([](const FPlan& A, const FPlan& B) { return A.Score > B.Score; });
         for (int32 I = 0; I < FMath::Min(3, Plans.Num()); ++I)
         {
-            if (Plans[I].Score < -.2 || (!Plans[I].bOn && !Free(Ped, P + (Plans[I].Goal - P).GetClampedToMaxSize2D(1000.)))) continue;
+            if (Plans[I].Score < -.2) continue;
+            double Open = 0.;
+            if (!Free(Ped, P + (Plans[I].Goal - P).GetClampedToMaxSize2D(Plans[I].bOn ? 400. : 1000.), &Open) && (!Plans[I].bOn || Open < 130.)) continue;       // on the pavement something farther off is no matter, he goes round it
             Soul.Goal = Plans[I].Goal;
             Soul.bRouted = true;
             Soul.Next = Now + 3. + Roll(Soul);
@@ -986,6 +1000,12 @@ void UPalmFear::Tick(float DeltaSeconds)
 }
 
 // ---- What the bodies show of it.
+
+bool UPalmFear::LetsGo(const APalmPed& Ped) const
+{
+    const FSoul* const Soul = Ped.bScared ? SoulOf(Ped) : nullptr;
+    return Soul && (Soul->Does == EDoes::Flinches || Soul->Does == EDoes::Freezes || Soul->Does == EDoes::Cowers || Soul->Does == EDoes::Runs || Soul->Does == EDoes::Hides || Soul->Does == EDoes::Tends);
+}
 
 bool UPalmFear::PoseOf(const APalmPed& Ped, bool bOnChair, EPalmPose& OutPose, float& OutRush) const
 {

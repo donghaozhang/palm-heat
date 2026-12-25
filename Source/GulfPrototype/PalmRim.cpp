@@ -271,7 +271,12 @@ void UPalmRim::Tick(float DeltaSeconds)
     const AActor* Whom = bDrives ? static_cast<const AActor*>(Drives) : Hero;
     if (const AActor* const Seen = PC->GetViewTarget(); Seen && Seen->IsA<ACameraActor>())
     {
-        if (Now >= NextFace || bCut) { NextFace = Now + .3; Filmed = InPicture(*World, *Whom, Eye, Looking, Fov); }
+        if (Now >= NextFace || bCut)
+        {
+            const AActor* const Shown = InPicture(*World, *Whom, Eye, Looking, Fov);
+            NextFace = Now + (Shown == Filmed.Get() ? .3 : 2.);      // cars that drive through the picture do not pass it on to each other all the time
+            Filmed = Shown;
+        }
         if (Filmed.IsValid()) Whom = Filmed.Get();
     }
     else Filmed = nullptr;

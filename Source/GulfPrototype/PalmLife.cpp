@@ -283,13 +283,13 @@ bool UPalmLife::MayAppear(const FSeat& Seat) const
 }
 
 // Where he can stand beside his chair: to the side of it first, then behind.
-bool UPalmLife::FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out) const
+bool UPalmLife::FreeSpot(const FSeat& Seat, const APalmPed& For, FVector& Out, bool bThrough) const
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLifeSpot), false, &For);
     if (const UStaticMeshComponent* const Part = Seat.Of.Get()) Query.AddIgnoredComponent(Part);
     const FCollisionObjectQueryParams Things(ECC_WorldStatic);
     const FCollisionQueryParams Solid(SCENE_QUERY_STAT(PalmLifeSpot), false, &For);
-    const bool bRound = CVarSteps.GetValueOnGameThread() != 0 && For.FleeLeft <= 0.f;
+    const bool bRound = CVarSteps.GetValueOnGameThread() != 0 && !bThrough;
     for (const double Away : {78., 112.})
         for (const double Aside : {90., -90., 135., -135., 180., 50., -50., 0.})
         {
@@ -795,7 +795,7 @@ void UPalmLife::Fill(const FVector& At, const FVector& Ahead, bool bCovered, dou
 
         // He sits far behind the player, and here is no chair for him: up, so that PalmBeachWalk brings him along as it does with everybody.
         FVector Spot;
-        if (!FreeSpot(Seats[Guest->Seat], *Ped, Spot)) continue;
+        if (!FreeSpot(Seats[Guest->Seat], *Ped, Spot, true)) continue;
         Ped->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
         Drop(*Ped);
         Free(*Ped, true);
@@ -957,7 +957,7 @@ void UPalmLife::Keep(double Now)
             if ((!bUpset && !bGone && !bLeaves) || MayRise <= 0) break;
             --MayRise;
             FVector Spot;
-            if (!FreeSpot(*Seat, *Ped, Spot))
+            if (!FreeSpot(*Seat, *Ped, Spot, bUpset || bGone))
             {
                 if (!bGone)      // no room to get up: he ducks where he is, rather than stand in a wall
                 {
@@ -1151,7 +1151,7 @@ void UPalmLife::Leave()
         if (Seats.IsValidIndex(Guest.Seat))
         {
             FVector Spot;
-            if (Ped && Guest.Stage != EStage::Comes && !(Man && Man->bGuest) && Ped->IsAvailable() && FreeSpot(Seats[Guest.Seat], *Ped, Spot)) Ped->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+            if (Ped && Guest.Stage != EStage::Comes && !(Man && Man->bGuest) && Ped->IsAvailable() && FreeSpot(Seats[Guest.Seat], *Ped, Spot, true)) Ped->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
             Seats[Guest.Seat].bTaken = false;
         }
         if (Ped) Free(*Ped, Ped->IsAvailable());
@@ -1252,7 +1252,7 @@ void UPalmLife::Tick(float DeltaSeconds)
             if (APalmPed* const Ped = Each.Ped.Get())
             {
                 FVector Spot;
-                if (Ped->IsAvailable() && FreeSpot(Seats[Each.Seat], *Ped, Spot)) Ped->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+                if (Ped->IsAvailable() && FreeSpot(Seats[Each.Seat], *Ped, Spot, true)) Ped->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
                 Free(*Ped, Ped->IsAvailable());
             }
             Seats[Each.Seat].bTaken = false;

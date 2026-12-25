@@ -62,8 +62,9 @@ class UPalmImpactFeedback : public UWorldSubsystem
     GENERATED_BODY()
 public:
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+    /** On: what the car ran into, for the sound of that. */
     void CarImpact(const FVector& Where, const FVector& Normal, float NormalSpeed, float SlideSpeed,
-                   bool bGlassBroke, AController* Driver);
+                   bool bGlassBroke, AController* Driver, const FHitResult* On = nullptr);
     /** Something of the street is knocked over or bursts. Body: the thing itself; if its material tells what it is made of, that counts and not Surface. */
     void PropBreak(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, const UPrimitiveComponent* Body = nullptr);
 
@@ -75,6 +76,8 @@ public:
 
     /** What was hit, told by the names of its materials: the city's meshes carry no physical surfaces. */
     static EPalmGround GroundOf(const FHitResult& Hit);
+    /** palm.CrashSound: a crash is made of layers, and a scrape is a sound that goes on. */
+    static bool Layered(const UObject* World);
 private:
     UPROPERTY() TObjectPtr<UStaticMesh> ChipShape;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> Surfaces;
@@ -85,8 +88,12 @@ private:
     TArray<TWeakObjectPtr<UDecalComponent>> Marks;
     uint32 Variation = 0;
     uint64 PropFrame = 0;
+    double HeardAt = -10.;              // the last crash that was heard: where and how hard
+    FVector HeardWhere = FVector::ZeroVector;
+    float HeardHard = 0.f;
     bool bOn = false;
 
     void Fragments(const FVector& Where, const FVector& Normal, float Speed, EPalmDebrisSurface Surface, bool bBullet = false);
+    void Crash(const FVector& Where, float Hard, float Slide, float Pitch, const FHitResult* On);
     void Mark(UMaterialInterface* With, const FHitResult& On, float HalfSize, int32 Order);
 };

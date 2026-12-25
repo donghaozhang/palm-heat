@@ -238,19 +238,20 @@ void UPalmSquad::Torches(float DeltaSeconds)
         const float On = T.Share * Gain * float(1. - FMath::SmoothStep(.8, 1., Off / SeenFrom));
         Light->SetAttenuationRadius(float(T.Reach));
         double Power = TorchCandela * FMath::Clamp(1. / FMath::Max(Fades, .05), 1., 2.6);
-        if (bDims) Power = FMath::Min(Power, TorchLux * FMath::Square(T.Near * .01) / FMath::Max(FMath::Square(1. - FMath::Pow(FMath::Min(T.Near / T.Reach, 1.), 4.)), .05));
         if (bDims)
         {
-            // There are up to four of them, and all on him as soon as they have found him.
+            // How far he is, in every frame: the lamp looks only in one of four, and he who steps out in front of it would be white until then.
             double Ends = T.Near;
             if (const APawn* const Pawn = PC->GetPawn())
             {
                 const FVector To = Pawn->GetActorLocation() - At;
                 if (const double Long = To.Size(); Long < Ends && (To | T.Way) > .96 * Long) Ends = FMath::Max(Long, 60.);
             }
+            Power = FMath::Min(Power, TorchLux * FMath::Square(Ends * .01) / FMath::Max(FMath::Square(1. - FMath::Pow(FMath::Min(Ends / T.Reach, 1.), 4.)), .05));
+            // There are up to four of them, and all on him as soon as they have found him.
             Power *= FPalmPoliceGlare::Share(&T, At, T.Way, At + T.Way * Ends, Power * On, T.Reach, TorchInner, TorchOuter, .3f);
         }
-        T.Power = bDims && T.Power > 0.f ? FMath::FInterpTo(T.Power, float(Power), DeltaSeconds, 8.f) : float(Power);
+        T.Power = bDims && T.Power > 0.f && Power > T.Power ? FMath::FInterpTo(T.Power, float(Power), DeltaSeconds, 8.f) : float(Power);     // dimmer at once, brighter by and by
         Light->SetIntensity(T.Power * On);
         Light->SetWorldLocationAndRotation(At + T.Way * 6., T.Way.Rotation());
         if (!Light->IsVisible()) Light->SetVisibility(true);

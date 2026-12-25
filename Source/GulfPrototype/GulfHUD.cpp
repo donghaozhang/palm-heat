@@ -280,7 +280,8 @@ void AGulfHUD::DrawHUD()
     if(!PC->ShowsOverlay() || PalmClipWheelOnly()){ WeaponWheel(W,H,WheelScale); return; }
     if(const UPalmAuto* const Auto=UPalmAuto::Of(GetWorld())){
         const float Age=Auto->Since();       // a few seconds only: afterwards it would be in every film
-        if(Age>=0.f && Age<7.f)Label(TEXT("He plays by himself  ·  any key takes over"),W*.5f,H*.13f,1.25f*S,FLinearColor(Cream.R,Cream.G,Cream.B,FMath::Clamp(7.f-Age,0.f,1.f)),true);
+        static const auto* const Say=IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("palm.Auto.Say"));       // 0: not a word on the screen, this one neither
+        if(Age>=0.f && Age<7.f && (!Say || Say->GetValueOnGameThread()))Label(TEXT("He plays by himself  ·  any key takes over"),W*.5f,H*.13f,1.25f*S,FLinearColor(Cream.R,Cream.G,Cream.B,FMath::Clamp(7.f-Age,0.f,1.f)),true);
         float Old=0.f;
         if(const TCHAR* const Thought=Auto->GetThought(Old))       // and then what he has in mind
             Label(Thought,W*.5f,H*.13f,1.1f*S,FLinearColor(Cream.R,Cream.G,Cream.B,FMath::Clamp(FMath::Min(Old/.3f,(UPalmAuto::ThoughtLasts-Old)/.6f),0.f,1.f)),true);

@@ -1055,7 +1055,11 @@ bool UPalmCrashFx::Flank(FSlide& S, float Dt)
     if (!Cast<APalmVehicle>(Met[First].GetActor()) && FVector::DistSquared(S.Marked, Met[First].ImpactPoint) > FMath::Square(52.))
     {
         S.Marked = Met[First].ImpactPoint;
-        Scuff(Met[First], Along, S.Paint);
+        // What stops a car is not always where one sees the wall: the mark goes on what is drawn.
+        FHitResult Drawn;
+        Query.bTraceComplex = true;
+        const bool bDrawn = GetWorld()->LineTraceSingleByChannel(Drawn, S.Marked + S.Normal * 25., S.Marked - S.Normal * 12., Metal.Hull->GetCollisionObjectType(), Query, Answers) && !Drawn.bStartPenetrating && FVector::DotProduct(Drawn.ImpactNormal, S.Normal) > .7;
+        Scuff(bDrawn ? Drawn : Met[First], Along, S.Paint);
     }
     return true;
 }
@@ -1123,7 +1127,7 @@ void UPalmCrashFx::Scuff(const FHitResult& On, const FVector& Along, const FLine
     else Part->SetMaterial(0, Ink->Skin.Get());
     const FVector Way = FVector::VectorPlaneProject(Along, On.ImpactNormal).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
     const FQuat Turn = FRotationMatrix::MakeFromZX(On.ImpactNormal, Rng.FRand() < .5f ? Way : -Way).ToQuat();
-    Part->SetWorldTransform(FTransform(Turn, On.ImpactPoint + On.ImpactNormal * .6 + FVector(0., 0., Rng.FRandRange(-1.5f, 1.5f)), FVector(.74, Rng.FRandRange(.15f, .21f), 1.)));
+    Part->SetWorldTransform(FTransform(Turn, On.ImpactPoint + On.ImpactNormal * 1. + FVector(0., 0., Rng.FRandRange(-1.5f, 1.5f)), FVector(.74, Rng.FRandRange(.15f, .21f), 1.)));
 }
 
 void UPalmCrashFx::Slides(float Dt)

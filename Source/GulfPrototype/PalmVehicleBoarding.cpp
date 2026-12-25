@@ -1017,7 +1017,21 @@ bool APalmVehicle::SelectDoor(ACharacter* Character, float Preferred, FVector& O
         if (!Surface(Point, Floor) || Floor.ImpactNormal.Z < .65f ||
             FMath::Abs(Floor.ImpactPoint.Z - Point.Z) > 75.f) continue;
         Point.Z = Floor.ImpactPoint.Z + Capsule->GetScaledCapsuleHalfHeight() + 4.f;
-        if (!DoorIsClear(Character, Point)) continue;
+        if (!DoorIsClear(Character, Point))
+        {
+            // Down on the road the edge of a kerb reaches into his capsule. He stands on the kerb there.
+            if (!FPalmBoardNewB::StepsOverKerb()) continue;
+            double High = Floor.ImpactPoint.Z;
+            for (int32 I = 0; I < 8; ++I)
+            {
+                const double Round = I * UE_DOUBLE_PI / 4.;
+                FHitResult Edge;
+                if (Surface(FVector(Floor.ImpactPoint) + FVector(FMath::Cos(Round), FMath::Sin(Round), 0.) * Capsule->GetScaledCapsuleRadius(), Edge) && Edge.ImpactNormal.Z >= .65f && Edge.ImpactPoint.Z - Floor.ImpactPoint.Z < 32.)
+                    High = FMath::Max(High, double(Edge.ImpactPoint.Z));
+            }
+            Point.Z = High + Capsule->GetScaledCapsuleHalfHeight() + 4.f;
+            if (High - Floor.ImpactPoint.Z < 3. || !DoorIsClear(Character, Point)) continue;
+        }
         OutCenter = Point;
         OutSide = Side;
         return true;
@@ -2264,7 +2278,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         IntoSeat = (GExit.Slide == 3 ? GExit.StepInto : GExit.CutInto) * (1.f - Blend);
         Progress = Blend;
     }
-    if (!bPlayedDoorOpen && DoorAngleFraction(IntoSeat, ApproachFraction) > .035f)
+    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && DoorAngleFraction(IntoSeat, ApproachFraction) > .035f)
     {
         PlayCue(TEXT("car_door_open"), .65f);
         bPlayedDoorOpen = true;
@@ -2412,7 +2426,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         PC->Possess(this);
         PC->SetViewTarget(this);
         ExitUnlockTime = GetWorld()->GetTimeSeconds() + .26f;
-        PlayCue(TEXT("car_door_close"));
+        if (!FPalmBoardNewB::ShutIn(*this)) PlayCue(TEXT("car_door_close"));
         PlayCue(TEXT("car_start"), .45f);
         SetEngine(true);
     }

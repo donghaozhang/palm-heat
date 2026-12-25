@@ -11,7 +11,8 @@ class USkeletalMesh;
 class USkinnedMeshComponent;
 
 // Clothes that move with who wears them. On the few people nearest to the lens the cloth is creased where a joint is bent, and smooth again when it is straight: in the crook of the arm, behind the
-// knee, before the hip, round the waist when he turns, from the armpit when the arm goes up. What hangs loose comes half a beat after him: the hem of a shirt, the legs of his trousers.
+// knee, before the hip, round the waist when he turns, from the armpit when the arm goes up. What hangs loose comes half a beat after him, and stirs in the wind: the hem of a shirt, the legs of his
+// trousers.
 // A shirt that is tucked in stays in his belt and hangs over it a little.
 // And every stuff is its own: denim has a slanting thread and is worn pale at the edges, a T-shirt is knitted, leather has a grain and shines on its creases.
 // There is no cloth to solve. A few angles a body are written here once a frame as numbers of its figure, and the paint of the cloth draws the folds from them (M_PalmCloth). Nobody's paint is
@@ -40,7 +41,8 @@ private:
         FVector At = FVector::ZeroVector, By = FVector::ZeroVector;     // the point, and how fast it goes
         FVector Off = FVector::ZeroVector, OffBy = FVector::ZeroVector; // how far it hangs from there
         bool bKnown = false;
-        void Swing(const FVector& Now, float Dt, double Stiff, double Damp, double Air, double Most);
+        /** Rest: how far off the wind holds it. */
+        void Swing(const FVector& Now, const FVector& Rest, float Dt, double Stiff, double Damp, double Air, double Most);
     };
 
     struct FWears
@@ -58,13 +60,13 @@ private:
 
     void Choose(const FVector& Eye, const FRotator& Way, float Fov, bool bCut);
     bool Meet(USkinnedMeshComponent& Part, bool bCut);
-    bool Live(FWears& Each, float Dt, float Deep, float Sways);
+    bool Live(FWears& Each, float Seconds, float Dt, float Deep, float Sways);
     void Tell(USkinnedMeshComponent& Part);
     void Forget();
 
     TArray<FWears> Near;
     TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, int32> Told;     // the paints that know what stuff they are, and which row that was
-    FVector LastEye = FVector::ZeroVector;
+    FVector LastEye = FVector::ZeroVector, Blown = FVector::ZeroVector;     // Blown: how far the wind holds a hem off, in centimetres
     double NextChoice = 0., NextLine = 0.;
     double Spent = 0., Worst = 0.;                                  // milliseconds
     int32 Frames = 0, Met = 0;

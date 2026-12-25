@@ -66,7 +66,9 @@ private:
         bool bBack = false;                         // of a garden wall: the side that looks away from its road, at whatever lies behind it
         bool bShutter = false;                      // in the alley: a roller shutter, a hand's breadth or two behind the wall that holds it
         double Later = 0.;                          // and that is not looked at before
-        float Clear = 0.f;                          // in the alley: where it has no window for certain
+        float Clear = 0.f;                          // in the alley: where it has no window for certain,
+        TArray<FVector2f> Panes;                    // and from where to where a piece goes that holds a window or a door
+        int32 Framed = 0;                           // how many of those have been measured
         bool bBlind = false;                        // a garden wall that stops no ray: then the box of its mesh is believed
         float Plane = 0.f;                          // where the wall is along +X; the rays find out
         float Top = 0.f;                            // of a garden wall: how high it is, its cap and all
@@ -89,7 +91,7 @@ private:
     void Sow();                         // flowers and leaves are painted, too, or read
     bool Sprouts();                     // and this is what they are made of; true when that is there, or there will be none
     void FindHouses();
-    void FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces);      // the backs of the hotels and the low walls of their yards: the map has put them together from pieces
+    void FindAlley(TConstArrayView<UStaticMeshComponent*> Pieces, TConstArrayView<UStaticMeshComponent*> Holders);     // the backs of the hotels and the low walls of their yards: the map has put them together from pieces, and some hold a window
     void FindShutters(TConstArrayView<UStaticMeshComponent*> Pieces);   // and where lorries drive in
     void Watch(double Time);            // whether they have what others build before them and on them, and whether that is another than it was
     FWall& Add(UPrimitiveComponent& House, const FVector& Out, const FVector& At);
@@ -99,6 +101,7 @@ private:
     int32 Nearest(const FVector& Eye, bool bFar) const;     // the next one to ask; bFar: garden walls however far off
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
+    void Frame(FWall& Wall, const FVector2f& Piece);    // the windows and doors in one piece of it
     bool Shutter(FWall& Wall);          // from where to where it goes; false: there is none
     bool Slats(FWall& Wall, double Until);      // its folds, one height after the other; true when all are known
     bool Below(const FWall& Wall, float R, float Out, float& Up);       // how high the pavement is there, so far out from the wall

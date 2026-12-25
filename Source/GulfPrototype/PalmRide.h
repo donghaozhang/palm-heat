@@ -64,6 +64,9 @@ struct FPalmRide
 
     static bool Settled(const APalmVehicle& Car);
 
+    /** How far the camera is from it, in cm, as a lens of eighty degrees would see it. */
+    static float Away(const APalmVehicle& Car);
+
     /** Of the wheels of a car in their order: front left, front right, rear left, rear right. False: there is no such wheel. */
     static bool Stands(const APalmVehicle& Car, int32 Wheel, FPalmRideStand& Out);
 

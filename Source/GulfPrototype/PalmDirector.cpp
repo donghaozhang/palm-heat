@@ -8,6 +8,7 @@
 #include "PalmMapBeachLook.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
+#include "PalmTwin.h"
 #include "PalmVehicle.h"
 #include "PalmVehicleCamera.h"
 #include "PalmWeaponWheel.h"
@@ -162,7 +163,7 @@ bool UPalmDirector::Follow(APlayerController& PC, const AActor& InHim, bool bDri
     Self->bAskedCar = bDrives;
     Self->bAskedMoments = bMoments;
     Self->AskedFrame = GFrameCounter;
-    if (!bMay && !Self->Only.IsValid() && !Self->bMoment && Self->bFilms) Self->Home(PC, TEXT("game"), PalmCut::IsOn() ? 1. : 3.);
+    if (!bMay && !Self->Only.IsValid() && !Self->bMoment && Self->bFilms && !Self->Twin.IsValid()) Self->Home(PC, TEXT("game"), PalmCut::IsOn() ? 1. : 3.);
     return true;
 }
 
@@ -171,6 +172,7 @@ void UPalmDirector::Leave(APlayerController& PC)
     UPalmDirector* const Self = Of(PC.GetWorld());
     if (!Self) return;
     Self->Asked = nullptr;
+    if (Self->Twin.IsValid()) return;           // he has his own view already
     Self->Only = nullptr;
     Self->bDue = false;
     if (Self->bFilms) Self->Home(PC, TEXT("game"), 3.);
@@ -216,7 +218,14 @@ bool UPalmDirector::Try(EKind Kind, const FString& Who, float Seconds, double Si
     APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     const AActor* const Best = Kind == EKind::Count || CVarShots.GetValueOnGameThread() == 0 ? nullptr : Named(Who);
     if (!PC || !Best) return false;
-    Home(*PC, TEXT("asked"), 0.);           // the picture that runs would stand still while it thinks about this one
+    if (Twin.IsValid() && bFilms && !bMoment)       // here it runs on until the next one is there
+    {
+        Plan = FPlan();
+        Why = nullptr;
+        Urgent = 0.;
+        Until = Clock;
+    }
+    else Home(*PC, TEXT("asked"), 0.);      // the picture that runs would stand still while it thinks about this one
     Only = Best;
     OnlyKind = Kind;
     OnlySeconds = Seconds;
@@ -260,7 +269,7 @@ bool UPalmDirector::Go(const FShot& Shot, const FString& Who)
 bool UPalmDirector::Switch(APlayerController& PC)
 {
     UPalmDirector* const Self = Of(PC.GetWorld());
-    if (!Self || !OnWheels(PC.GetPawn()) || CVarShots.GetValueOnGameThread() == 0 || CVarKey.GetValueOnGameThread() == 0) return false;
+    if (!Self || Self->Twin.IsValid() || !OnWheels(PC.GetPawn()) || CVarShots.GetValueOnGameThread() == 0 || CVarKey.GetValueOnGameThread() == 0) return false;
     Self->bRides = !Self->bRides;
     UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT ride %s"), Self->bRides ? TEXT("on") : TEXT("off"));
     if (!Self->bRides && Self->bFilms && !Self->Only.IsValid()) Self->Home(PC, TEXT("key"), 3.);
@@ -275,7 +284,7 @@ void UPalmDirector::Listen(const APlayerController& PC, bool bBySelf)
     const APawn* const Pawn = PC.GetPawn();
     const AActor* const View = PC.GetViewTarget();
     const int32 May = CVarMoments.GetValueOnGameThread();
-    const bool bFree = May != 0 && Pawn && (!bBySelf || bAskedMoments) && !Only.IsValid() && !FPalmWeaponWheel::Holds() && (View == Pawn || (bFilms && View == Camera.Get()));      // a script or a page has the picture otherwise
+    const bool bFree = May != 0 && Pawn && (!bBySelf || bAskedMoments) && !Only.IsValid() && !FPalmWeaponWheel::Holds() && (Twin.IsValid() || View == Pawn || (bFilms && View == Camera.Get()));      // a script or a page has the picture otherwise
     PalmCity::Since(GetWorld(), Seen, [&](const FPalmEvent& E)
     {
         const bool bHouse = E.Kind == EPalmEvent::Collapse;
@@ -284,7 +293,7 @@ void UPalmDirector::Listen(const APlayerController& PC, bool bBySelf)
         const double Away = FVector::Dist2D(E.Where, Pawn->GetActorLocation());
         Reacts(E, Pawn->GetActorLocation());
         if (E.Kind == EPalmEvent::Blast ? Away < 700. || Away > 6000. : E.Kind == EPalmEvent::Crash ? Quick < 1530. || !OnWheels(Pawn) : bHouse ? Away > 10000. : E.Kind != EPalmEvent::Down) return;
-        if (!bBySelf && May < 2)
+        if (!bBySelf && May < 2 && !Twin.IsValid())
         {
             if (bRides || (bIdle && bFilms)) return;            // his hands are on the wheel, though the film camera has the picture; or he gets his own view back in this very frame
             const FPace Pace = PaceOf(E.Kind);
@@ -344,7 +353,7 @@ bool UPalmDirector::Stage(APlayerController& PC)
         LastMoment = Clock;
         UPalmLens* const Lens = UPalmLens::Of(GetWorld());
         const bool bOften = PalmCut::IsOn() && Clock < SlowAt + 30. && Moment.Kind != EPalmEvent::Collapse;         // the third one in a minute is a habit
-        const bool bSlow = !bOften && Lens && Lens->Slow(Pace.Rate, Pace.Slow, Pace.Name);
+        const bool bSlow = !bOften && !Twin.IsValid() && Lens && Lens->Slow(Pace.Rate, Pace.Slow, Pace.Name);
         if (bSlow) SlowAt = Clock;
         UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT moment what=%s m=%.1f rate=%.2f place=%d"), Pace.Name, FVector::Dist(Shot.From, Moment.Where) * .01, bSlow ? Pace.Rate : 1.f, Moment.Try);
         return true;
@@ -391,7 +400,7 @@ bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
 bool UPalmDirector::Idles(const APlayerController& PC, bool bBySelf, float Step)
 {
     static const bool bScripted = [] { FString Script; return FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytest="), Script); }();
-    if (CVarShots.GetValueOnGameThread() == 0 || CVarIdle.GetValueOnGameThread() < (bScripted ? 2 : 1) || bBySelf || bRides || Only.IsValid()) { Untouched = 0.; return false; }
+    if (CVarShots.GetValueOnGameThread() == 0 || CVarIdle.GetValueOnGameThread() < (bScripted ? 2 : 1) || bBySelf || bRides || Only.IsValid() || Twin.IsValid()) { Untouched = 0.; return false; }
     float X = 0.f, Y = 0.f;
     PC.GetInputMouseDelta(X, Y);
     bool bTouches = PC.IsInputKeyDown(EKeys::AnyKey) || PC.WasInputKeyJustPressed(EKeys::AnyKey) || FMath::Abs(X) + FMath::Abs(Y) > .01f;
@@ -485,7 +494,7 @@ void UPalmDirector::Show(const FVector& At, const FRotator& Way, float Fov, bool
         const bool bHim = Runs.Kind != EKind::Path || Runs.bWatches;
         if (bHim && !bCut && Clock > SunAt + .5) Light(0.);
         Look.Gain = bHim && bShade ? 1.2f : 1.f;
-        Look.Bars = bHeSteers ? 0.f : 1.f;
+        Look.Bars = bHeSteers || Twin.IsValid() ? 0.f : 1.f;
         Look.bCut = bCut;
         Lens->Wish(Look);
     }
@@ -500,7 +509,9 @@ bool UPalmDirector::CutTo(APlayerController& PC)
     FRotator Way = FRotator::ZeroRotator;
     float Fov = 50.f;
     if (Fresh.Tick(Him, 0.f, At, Way, Fov) != nullptr) return false;
-    if (Asked.IsValid() || bRides || bIdle) Counts(At);
+    APlayerController* const Screen = Twin.IsValid() ? Twin.Get() : &PC;
+    const bool bOwn = Screen == &PC;        // it is the player's own picture that this takes away
+    if (Asked.IsValid() || bRides || bIdle || !bOwn) Counts(At);
     if (bFilms) Rig.Say(Why ? Why : TEXT("cut"));
     Rig = Fresh;
     Rig.Say(nullptr);
@@ -513,17 +524,17 @@ bool UPalmDirector::CutTo(APlayerController& PC)
         if (!Camera.IsValid()) return false;
         Camera->GetCameraComponent()->bConstrainAspectRatio = false;
     }
-    if (AHUD* const Hud = PC.GetHUD())
+    if (AHUD* const Hud = bOwn ? PC.GetHUD() : nullptr)
     {
         if (!bFilms) bHud = Hud->bShowHUD;
         Hud->bShowHUD = false;
     }
     Show(At, Way, Fov, true);
-    PC.SetViewTarget(Camera.Get());
-    if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();
+    Screen->SetViewTarget(Camera.Get());
+    if (Screen->PlayerCameraManager) Screen->PlayerCameraManager->SetGameCameraCutThisFrame();
     bFilms = true;
     bOnlyDue = false;
-    PalmCity::Write(GetWorld()).bFilmed = true;
+    if (bOwn) PalmCity::Write(GetWorld()).bFilmed = true;
     ++Outside;
     Failed = Before.Misses = 0;
     const EKind Kind = Plan.Chosen.Kind;
@@ -543,7 +554,7 @@ bool UPalmDirector::CutTo(APlayerController& PC)
 
 void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seconds)
 {
-    Until = Clock + Seconds;
+    Until = Clock + (Twin.IsValid() ? 0. : Seconds);
     Plan = FPlan();
     Why = nullptr;
     Urgent = 0.;
@@ -558,6 +569,12 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     if (!bFilms) return;
     bFilms = false;
     Rig.Say(Reason);
+    if (Twin.IsValid())         // there is nothing to give back, and the next frame has another picture
+    {
+        Tally.Hidden += Rig.Hidden();
+        Tally.Crowded += Rig.Crowded();
+        return;
+    }
     PalmCity::Write(GetWorld()).bFilmed = false;
     if (AHUD* const Hud = PC.GetHUD()) Hud->bShowHUD = bHud;
     if (UPalmLens* const Lens = UPalmLens::Of(GetWorld())) Lens->Cut();
@@ -573,17 +590,32 @@ void UPalmDirector::Home(APlayerController& PC, const TCHAR* Reason, double Seco
     if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();
 }
 
+void UPalmDirector::Twins(APlayerController& PC)
+{
+    APlayerController* const Now = UPalmTwin::Eye(GetWorld());
+    if (Now == Twin.Get() && (Now || !Twin.IsStale())) return;
+    Only = nullptr;
+    bRides = bIdle = bDue = false;
+    if (Twin.IsStale()) bFilms = false;     // that picture went with its controller, and the player has had his own all the time
+    Home(PC, TEXT("twin"), 3.);
+    Twin = Now;
+    Until = Clock + (Now ? 0. : 3.);
+    Him.Who = nullptr;
+}
+
 void UPalmDirector::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
     UWorld* const World = GetWorld();
     APlayerController* const PC = World->GetFirstPlayerController();
     if (!PC) return;
+    Twins(*PC);
+    const bool bTwin = Twin.IsValid();
     const APalmController* const Palm = Cast<APalmController>(PC);
     if (World->IsPaused() || (Palm && Palm->GetScreen() != EPalmScreen::Playing))
     {
         bDue = false;
-        if (!bFilms) return;
+        if (!bFilms || bTwin) return;
         Only = nullptr;
         return Home(*PC, TEXT("menu"), 3.);
     }
@@ -601,9 +633,9 @@ void UPalmDirector::Tick(float DeltaTime)
         if (bFilms && !Only.IsValid() && !bMoment) Home(*PC, TEXT("key"), 3.);
     }
 
-    const bool bEdit = PalmCut::IsOn();
+    const bool bEdit = PalmCut::IsOn() || bTwin;
     if (bEdit) Greens.Look(*World);
-    if (bBySelf || bRides || bIdle)
+    if (bBySelf || bRides || bIdle || bTwin)
     {
         (bFilms ? Tally.Film : Tally.Own) += Step;
         if (bFilms && Lit < .15f) Tally.Black += Step;
@@ -621,7 +653,7 @@ void UPalmDirector::Tick(float DeltaTime)
     // ---- a great moment
     if (bMoment)
     {
-        if (!Pawn || !bShots || PC->GetViewTarget() != Camera.Get()) return Home(*PC, TEXT("taken"), 3.);
+        if (!Pawn || !bShots || (!bTwin && PC->GetViewTarget() != Camera.Get())) return Home(*PC, TEXT("taken"), 3.);
         const bool bThere = Watch(*Pawn, Pawn->IsA<APalmVehicle>(), World->GetDeltaSeconds());
         if (bDue && GFrameCounter > Moment.Frame && Stage(*PC)) return;
         FVector At = FVector::ZeroVector;
@@ -630,7 +662,7 @@ void UPalmDirector::Tick(float DeltaTime)
         const TCHAR* const Over = Rig.Tick(Him, Step, At, Way, Fov);
         if (Over || (!bThere && Rig.Shot().bWatches))
         {
-            if (!bEdit || !bThere || !((bBySelf && Asked.IsValid()) || bRides || bIdle)) return Home(*PC, Over ? Over : TEXT("moved"), 2.);
+            if (!bEdit || !bThere || !((bBySelf && Asked.IsValid()) || bRides || bIdle || bTwin)) return Home(*PC, Over ? Over : TEXT("moved"), 2.);
             bMoment = false;                // and the film goes on: his face, and then what has become of the place
             Before.bReacts = true;
             Why = TEXT("after");
@@ -646,6 +678,7 @@ void UPalmDirector::Tick(float DeltaTime)
     else if (bBySelf) { Who = Asked.Get(); bCar = bAskedCar; }
     else if (bRides) { Who = Pawn; bCar = true; }
     else if (bIdle) { Who = Pawn; bCar = Pawn && Pawn->IsA<APalmVehicle>(); }
+    if (bTwin && !Who) { Who = Pawn; bCar = Pawn && Pawn->IsA<APalmVehicle>(); }
     if (!Who || !bShots || (Only.IsValid() && UPalmMapStage::Cover(World) > 0.f))
     {
         Only = nullptr;
@@ -654,7 +687,8 @@ void UPalmDirector::Tick(float DeltaTime)
         Him.Who = nullptr;                                  // where he is next time is no leap
         return;
     }
-    if (bFilms && PC->GetViewTarget() != Camera.Get())      // the game has taken the picture, or a script has
+    if (bTwin) Retaken = 0;
+    else if (bFilms && PC->GetViewTarget() != Camera.Get())      // the game has taken the picture, or a script has
     {
         // Whoever gets in or out is given his own view by the car. The film goes on all the same, and no frame of that is seen.
         const bool bBack = bEdit && bBySelf && !Only.IsValid() && Camera.IsValid() && Cast<APawn>(PC->GetViewTarget()) && ++Retaken < 5;
@@ -668,7 +702,7 @@ void UPalmDirector::Tick(float DeltaTime)
         PC->SetViewTarget(Camera.Get());
     }
     else Retaken = 0;
-    if (const AActor* const View = PC->GetViewTarget(); !bFilms && !Only.IsValid() && View && !View->IsA<APawn>())
+    if (const AActor* const View = PC->GetViewTarget(); !bTwin && !bFilms && !Only.IsValid() && View && !View->IsA<APawn>())
     {
         Home(*PC, TEXT("taken"), FMath::Max(Until - Clock, 2.));       // a script has put up a camera of its own: no cut away from that
         Him.Who = nullptr;
@@ -678,7 +712,7 @@ void UPalmDirector::Tick(float DeltaTime)
     if (bOnlyDue && !Only.IsValid()) Home(*PC, TEXT("gone"), 2.);   // the one of Try went away before the cut
     const AGulfCharacter* const Hero = Palm ? Palm->GetHero() : nullptr;
     // The same man, who has got into his car or out of it.
-    const bool bSame = bEdit && bFilms && bOther && bBySelf && !Only.IsValid() && Him.Who.IsValid() && (Him.Who == Hero ? bCar : Who == Hero);
+    const bool bSame = bEdit && bFilms && bOther && (bBySelf || bTwin) && !Only.IsValid() && Him.Who.IsValid() && (Him.Who == Hero ? bCar : Who == Hero);
     const bool bThere = Watch(*Who, bCar, World->GetDeltaSeconds());
     Him.bChased = !Only.IsValid() && Hero && Hero->GetWantedLevel() >= (bEdit ? 1 : 2);
     Lanterns();
@@ -691,6 +725,23 @@ void UPalmDirector::Tick(float DeltaTime)
     {
         Only = nullptr;
         return Home(*PC, bThere ? TEXT("other") : TEXT("moved"), 2.);
+    }
+    if (bTwin && !bFilms)       // there is always a picture on the right: from behind him, until there is a better one
+    {
+        const TWeakObjectPtr<const AActor> Wanted = Only;
+        const bool bWanted = bOnlyDue;
+        Only = nullptr;
+        Plan = FPlan();
+        Plan.Chosen = PalmCut::Trail(Him);
+        Plan.Best = 0.f;
+        Why = TEXT("twin");
+        CutTo(*PC);
+        Plan = FPlan();
+        Why = nullptr;
+        Only = Wanted;
+        bOnlyDue = bWanted;
+        Until = Clock;
+        return;
     }
     if (bEdit) return Edit(*PC, Step);
 
@@ -961,6 +1012,14 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     const EScene Now = PalmCut::SceneOf(Him, StillFor);
     Before.Whole = bFilms && Before.Size >= 4 ? 0. : Before.Whole + Step;
 
+    if (bFilms && bOnlyDue && Twin.IsValid())       // the one that was asked for is not there yet
+    {
+        FVector At = FVector::ZeroVector;
+        FRotator Way = FRotator::ZeroRotator;
+        float Fov = 50.f;
+        Rig.Tick(Him, Step, At, Way, Fov);
+        Show(At, Way, Fov, false);
+    }
     // ---- the picture that runs
     if (bFilms && !bOnlyDue)
     {
@@ -972,6 +1031,13 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         if (bOnly)
         {
             if (!Over && !Why) return;
+            if (!Why && Twin.IsValid() && (!Spoilt(Over) || OnlyEnds - Clock < 1.2))        // it has had its time: the director goes on from here
+            {
+                Only = nullptr;
+                Why = Over;
+                Failed = 0;
+                return AskNext(PC, Why, .05, Now);
+            }
             if (!Why && (Rig.Shot().Car == PalmCarRig::EMove::None || !Spoilt(Over) || IsWhy(Over, TEXT("gone")) || OnlyEnds - Clock < 1.2))
             {
                 Only = nullptr;

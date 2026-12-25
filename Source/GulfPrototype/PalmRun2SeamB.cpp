@@ -111,7 +111,7 @@ struct FSeamBPose
     bool bHad = false;
 };
 // palm.Gait.Weight: out of a start or a turn he drives himself off. How hard he gains speed (cm/s2) says whether, how fast he is already says how much of it is left.
-constexpr float DriveLeast = 180.f, DriveFull = 420.f, DriveIn = .07f, DriveOut = .30f, DriveSlow = 400.f, DriveFast = 670.f;
+constexpr float DriveLeast = 180.f, DriveFull = 420.f, DriveIn = .05f, DriveOut = .45f, DriveSlow = 480.f, DriveFast = 860.f;
 constexpr float DriveLean = 23.f, DriveHipDrop = 3.f, DriveAhead = .27f, DriveKneeUp = 72.f, DriveReach = 42.f, DriveFold = 64.f, DriveStride = .18f;
 constexpr float DriveArmSwing = 58.f, DriveElbowPump = 27.f, DriveElbow = 88.f, DriveArmed = .3f;
 FSeamBPose GSeamBPose;

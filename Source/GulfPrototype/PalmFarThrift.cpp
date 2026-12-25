@@ -17,13 +17,15 @@
 namespace
 {
 TAutoConsoleVariable<int32> CVarFar(TEXT("palm.Far.Thrift"), 1,
-    TEXT("1 = what stands far away costs less (palm.Far.People, Shade, Wind), 0 = all as before. Followed while playing."), ECVF_Default);
+    TEXT("1 = what stands far away costs less (palm.Far.People, Shade, Wind, Steps), 0 = all as before. Followed while playing."), ECVF_Default);
 TAutoConsoleVariable<float> CVarFarPeople(TEXT("palm.Far.People"), 12.f,
     TEXT("People farther from the camera than so many metres wear a form one step coarser; a long lens brings them nearer. 0 = as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarFarShade(TEXT("palm.Far.Shade"), 25.f,
     TEXT("Shadows of palms sway only as near to the camera as so many metres, the others stand still. 0 = all sway, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarFarWind(TEXT("palm.Far.Wind"), 1,
     TEXT("1 = palms and hedges beyond the reach of the wind are drawn as what stands still, 0 = as what moves, as before."), ECVF_Default);
+TAutoConsoleVariable<float> CVarFarSteps(TEXT("palm.Far.Steps"), 1.5f,
+    TEXT("How many times sooner palms, hedges and cars go over to their coarser forms: 1.5 = at two thirds of the usual distance. 0 = as before."), ECVF_Default);
 
 constexpr int32 Slices = 8;             // the leaves are looked at an eighth a frame
 constexpr int32 MostChanges = 4;        // a frame: each is given to the renderer anew
@@ -33,6 +35,7 @@ constexpr int32 Tall = 3000;            // what the wind moves no farther than t
 FPalmEngineSetting Sway{TEXT("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias")};
 // Shadows that were kept are drawn anew when that changes; the engine leaves them, and then the still ones are missing.
 FPalmEngineSetting Anew{TEXT("r.Shadow.Virtual.Clipmap.WPODisableDistance.InvalidateOnScaleChange")};
+FPalmEngineSetting Steps{TEXT("r.StaticMeshLODDistanceScale")};
 
 float ViewScale()
 {
@@ -54,6 +57,7 @@ void UPalmFarThrift::Deinitialize()
     // What was written to the renderer does not outlive the world.
     Sway.Put(nullptr);
     Anew.Put(nullptr);
+    Steps.Put(nullptr);
     Leaves.Empty();
     Fresh.Empty();
     Super::Deinitialize();
@@ -167,6 +171,12 @@ void UPalmFarThrift::Tick(float DeltaTime)
         NextDress = 0.f;
         NextWord = 1.f;
     }
+    if (const float Sooner = bOn ? FMath::Clamp(CVarFarSteps.GetValueOnGameThread(), 0.f, 4.f) : 0.f; Sooner != AskedSteps)
+    {
+        AskedSteps = Sooner;
+        Steps.Put(Sooner > 0.f ? *FString::SanitizeFloat(Sooner) : nullptr);
+        NextWord = 1.f;
+    }
     Shadows(Now.Y > 0.f);
     const FVector Eye = Camera->GetCameraLocation();
 
@@ -200,8 +210,8 @@ FString UPalmFarThrift::Status() const
         Near += Leaf.bNear ? 1 : 0;
         Still += Leaf.bStill ? 1 : 0;
     }
-    return FString::Printf(TEXT("PALM_FAR on=%d people_m=%.0f shade_m=%.0f wind=%.0f leaves=%d near=%d still=%d to_look_at=%d people=%d coarse=%d sway=%s anew=%s"), CVarFar.GetValueOnGameThread(),
-        Asked.X, Asked.Y, Asked.Z, Leaves.Num(), Near, Still, Fresh.Num(), People, Coarse, *Sway.Has(), *Anew.Has());
+    return FString::Printf(TEXT("PALM_FAR on=%d people_m=%.0f shade_m=%.0f wind=%.0f leaves=%d near=%d still=%d to_look_at=%d people=%d coarse=%d sway=%s anew=%s steps=%s"),
+        CVarFar.GetValueOnGameThread(), Asked.X, Asked.Y, Asked.Z, Leaves.Num(), Near, Still, Fresh.Num(), People, Coarse, *Sway.Has(), *Anew.Has(), *Steps.Has());
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmFarThriftSay(TEXT("palm.Far.Status"), TEXT("palm.Far.Status: one line on what costs less because it is far away."),

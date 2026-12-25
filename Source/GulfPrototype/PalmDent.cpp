@@ -68,6 +68,7 @@ struct UPalmDents::FSource
     FVector3f Offset = FVector3f::ZeroVector;
     TArray<TPair<FVector3f, FVector3f>> Rims[6];        // the edge of each pane
     TArray<FVector3f> Panes[6];                         // its triangles, corner by corner
+    TArray<FVector4f> Balls;                            // round each triangle, for the way of a bullet
     FVector3f Middles[6];
     int32 Piece = 0, BlackSlot = INDEX_NONE;
     bool bFineUv = false, bFineTangents = false, bNone = false, bInk = false;
@@ -92,6 +93,7 @@ struct UPalmDents::FOne
     TArray<FStar> Stars;
     uint8 Stage[6] = {}, Shots[6] = {};                 // 0 whole, 1 cracked, 2 fallen out
     double CrackedAt[6] = {};
+    uint64 Rang = 0;                                    // the frame in which its glass was heard last
     float Sunk[4] = { -1.f, -1.f, -1.f, -1.f };         // by the last blow on each side
     uint8 Gone = 0, Dark = 0;
     uint32 Stamp = 0, Making = 0, Worn = 0;
@@ -263,6 +265,12 @@ TSharedPtr<UPalmDents::FSource> UPalmDents::SourceOf(const FPalmCarMetal& Metal,
                 Skin.Tris.Add(T);
             }
         if (S->Piece == 0) Sort(Skin, S->Frame);
+        S->Balls.Reserve(Skin.Tris.Num());
+        for (const FDentTri& T : Skin.Tris)
+        {
+            const FVector3f &A = Skin.Verts[T.V[0]].P, &B = Skin.Verts[T.V[1]].P, &C = Skin.Verts[T.V[2]].P, M = (A + B + C) / 3.f;
+            S->Balls.Add(FVector4f(M, FMath::Sqrt(FMath::Max3(FVector3f::DistSquared(A, M), FVector3f::DistSquared(B, M), FVector3f::DistSquared(C, M))) + .01f));
+        }
         // The rims of the windows: edges that belong to one triangle only.
         TMap<TPair<FIntVector, FIntVector>, int32> Seen;
         TArray<TPair<FVector3f, FVector3f>> Edges;
@@ -554,8 +562,13 @@ bool UPalmDents::Strike(const FOne* One, const FPalmCarMetal& Metal, const FVect
     {
         const TSharedPtr<FSource> S = One && One->From[I] ? One->From[I] : SourceOf(Metal, I);
         if (!S || S->bNone || !S->bReady) return false;
-        for (const FDentTri& T : S->Skin.Tris)
+        for (int32 Tri = 0; Tri < S->Balls.Num(); ++Tri)
         {
+            const FVector4f& Ball = S->Balls[Tri];
+            const FVector3f Off(Ball.X - O.X, Ball.Y - O.Y, Ball.Z - O.Z);
+            const float Along = FVector3f::DotProduct(Off, R);
+            if (Along < -Ball.W || Along > Best + Ball.W || Off.SizeSquared() - Along * Along > Ball.W * Ball.W) continue;
+            const FDentTri& T = S->Skin.Tris[Tri];
             const FVector3f &A = S->Skin.Verts[T.V[0]].P, E1 = S->Skin.Verts[T.V[1]].P - A, E2 = S->Skin.Verts[T.V[2]].P - A, P = FVector3f::CrossProduct(R, E2);
             const float Det = FVector3f::DotProduct(E1, P);
             if (FMath::Abs(Det) < 1.e-6f) continue;
@@ -609,7 +622,7 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
         }
         if (Felt < .1f && Pushed < 6.f) continue;
         const bool bCracked = One.Stage[Pane] == 1 && Time - One.CrackedAt[Pane] > .35;
-        if (bCracked || Pushed > 6.f || (bSide && Felt > .5f) || (Blow.bBlast && Felt > .55f)) { Fall(One, Car, Metal, Pane); bAny = true; continue; }
+        if (bCracked || Pushed > 6.f || (bSide && Felt > .5f) || (Blow.bBlast && Felt > .27f)) { Fall(One, Car, Metal, Pane); bAny = true; continue; }
         if (One.Stage[Pane] == 1) continue;
         // From the edge that is next to the blow, a little inwards.
         const auto Nearest = [&From, Pane](const FVector3f& P)
@@ -629,7 +642,8 @@ bool UPalmDents::Crack(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
         One.Stage[Pane] = 1; One.CrackedAt[Pane] = Time;
         bAny = true;
         const FVector World = Metal.Model->GetComponentTransform().TransformPosition(FVector(Star.At));
-        UPalmSound::Play(this, TEXT("impact_glass"), World, .5f + .4f * Star.Level, .82f);
+        if (One.Rang != GFrameCounter) UPalmSound::Play(this, TEXT("impact_glass"), World, .5f + .4f * Star.Level, .82f);         // several panes make one noise
+        One.Rang = GFrameCounter;
         UE_LOG(LogTemp, Display, TEXT("PALM_CRASH glass car=%s pane=%d cracked at=(%.0f,%.0f,%.0f) reach=%.0f level=%.2f"), *Car.GetName(), Pane, Star.At.X, Star.At.Y, Star.At.Z, Star.Reach, Star.Level);
     }
     return true;
@@ -657,7 +671,8 @@ void UPalmDents::Fall(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal, 
     }
     const FVector Out = Model.TransformVectorNoScale(Pane == 0 ? FVector(1., 0., 0.) : Pane == 1 ? FVector(-1., 0., 0.) : FVector(0., From.Middles[Pane].Y < 0.f ? -1. : 1., 0.));
     if (UPalmCrashFx* const Fx = UPalmCrashFx::In(this)) Fx->Pane(Spots, Out, Car.GetVelocity());
-    UPalmSound::Play(this, TEXT("glass_break"), Model.TransformPosition(FVector(From.Middles[Pane])), .8f, Pane < 2 ? .92f : 1.06f);
+    if (One.Rang != GFrameCounter) UPalmSound::Play(this, TEXT("glass_break"), Model.TransformPosition(FVector(From.Middles[Pane])), .8f, Pane < 2 ? .92f : 1.06f);
+    One.Rang = GFrameCounter;
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH glass car=%s pane=%d fallen crumbs_from=%d frame=%llu"), *Car.GetName(), Pane, Spots.Num(), (unsigned long long)GFrameCounter);
 }
 

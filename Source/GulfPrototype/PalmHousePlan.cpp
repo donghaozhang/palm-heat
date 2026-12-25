@@ -722,13 +722,25 @@ struct FDresser
         const double Long = FMath::Min(Is.To - Is.From - 80., Pick(900., 1500.)), R0 = Chance(.5) ? Is.From + 40. : Is.To - 40. - Long, Top = Is.High + 215.;
         if (Long < 600. || Order.Storeys > 0) return;
         const int32 Folds = FMath::Max(3, FMath::RoundToInt32(Long / 230.));
+        const auto Plate = [this](double A, double B, double Ua, double Ub, double O0, double O1)
+        {
+            Big.Quad(FVector(A, Ua + 9., O0), FVector(B, Ub + 9., O0), FVector(B, Ub + 9., O1), FVector(A, Ua + 9., O1), White);
+            Big.Quad(FVector(A, Ua, O1), FVector(B, Ub, O1), FVector(B, Ub, O0), FVector(A, Ua, O0), Accent);
+            Big.Quad(FVector(A, Ua + 9., O1), FVector(B, Ub + 9., O1), FVector(B, Ub, O1), FVector(A, Ua, O1), Trim);
+            Big.Quad(FVector(B, Ub + 9., O0), FVector(A, Ua + 9., O0), FVector(A, Ua, O0), FVector(B, Ub, O0), Trim);
+        };
+        // A low house with the evening sun behind it would lay the shade of a whole roof on what is across the street. Laths that run with the light let it through.
+        const bool bLaths = Shape.Level < 1200. && Is.Spot.Out.X * Order.Evening.X + Is.Spot.Out.Y * Order.Evening.Y > .5;
         for (int32 I = 0; I < Folds * 2; ++I)
         {
             const double A = R0 + Long * I / (Folds * 2), B = R0 + Long * (I + 1) / (Folds * 2), Ua = Top + (I % 2 ? 78. : 0.), Ub = Top + (I % 2 ? 0. : 78.);
-            Big.Quad(FVector(A, Ua + 9., -330.), FVector(B, Ub + 9., -330.), FVector(B, Ub + 9., 95.), FVector(A, Ua + 9., 95.), White);
-            Big.Quad(FVector(A, Ua, 95.), FVector(B, Ub, 95.), FVector(B, Ub, -330.), FVector(A, Ua, -330.), Accent);
-            Big.Quad(FVector(A, Ua + 9., 95.), FVector(B, Ub + 9., 95.), FVector(B, Ub, 95.), FVector(A, Ua, 95.), Trim);
-            Big.Quad(FVector(B, Ub + 9., -330.), FVector(A, Ua + 9., -330.), FVector(A, Ua, -330.), FVector(B, Ub, -330.), Trim);
+            if (!bLaths) { Plate(A, B, Ua, Ub, -330., 95.); continue; }
+            for (const double O : {84., -20., -306.}) Plate(A, B, Ua, Ub, O, O + 11.);
+            for (const double T : {.17, .5, .83})
+            {
+                const double R = FMath::Lerp(A, B, T), U = FMath::Lerp(Ua, Ub, T) + 9.;
+                Big.Box(R - 3.5, R + 3.5, U, U + 9., -330., 100., Accent, FModel::All);
+            }
         }
         {
             TArray<FVector> Way;

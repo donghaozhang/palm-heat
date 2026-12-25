@@ -38,6 +38,8 @@ public:
     float Lift() const { return Lifts; }
     /** How much the lamps in the street give him from where the camera stands, 0 to 1: a face in the light of a shop window needs no lamp of its own. */
     float Lit() const { return Lits; }
+    /** A car has just come into the picture at speed: its light has to be there before it stands. */
+    bool Hastes() const { return Haste > 0.f; }
     /** Whom the picture is about, a man or a car; nobody by day. */
     const AActor* Whom() const { return bHolds ? Stands.Get() : nullptr; }
     /** Where the one is whom the picture is about; false while nobody is lit. */
@@ -62,7 +64,7 @@ private:
     TWeakObjectPtr<const AActor> Filmed;        // whom a film camera shows, a man or a car; nobody in his own view
     TWeakObjectPtr<const AActor> Stands;        // whom the lights stand behind now
     double NextLook = 0., NextLine = 0., NextFace = 0., NextShade = 0.;
-    float Fills = 0.f, Lifts = 1.f, Lits = 0.f, Shades = 0.f, Idle = 0.f, Slow = 0.f, Needs = 1.f;
+    float Fills = 0.f, Lifts = 1.f, Lits = 0.f, Shades = 0.f, Idle = 0.f, Slow = 0.f, Haste = 0.f, Needs = 1.f;
     int32 NextLamp = 0, Keeps = 0, Shaped = -1;     // Shaped: for a man, a car or a bike
     bool bHolds = false, bWheels = false;
 

@@ -1,5 +1,6 @@
 #include "PalmStreetWater.h"
 #include "PalmCityState.h"
+#include "PalmMap.h"
 #include "PalmMapBeachLook.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMapBeach_Lanes.inl"
@@ -316,6 +317,8 @@ namespace
 TAutoConsoleVariable<int32> CVarStreetWater(TEXT("palm.Weather.StreetWater"), 1,
     TEXT("1 = in the rain the streets carry water of their own: a film, pools in the hollows and along the kerbs; they grow while it rains and dry from the wheel tracks on. On a dry day most of the map's own puddles are faint. 0 = as before."), ECVF_Default);
 TAutoConsoleVariable<float> CVarStreetWaterMuch(TEXT("palm.Weather.StreetWater.Much"), 1.f, TEXT("How much of it there is; 1 = as built, 0.6 = small pools, 1.5 = large ones."), ECVF_Default);
+TAutoConsoleVariable<float> CVarStreetWaterEvening(TEXT("palm.Weather.StreetWater.Evening"), .62f,
+    TEXT("How far the map's own puddles have dried in the evening and the morning without rain, 0 to 1. Full, they mirror the bright sky in white clouds all over the road; 0 = full, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
 }
 
@@ -645,12 +648,15 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
 
 // The map came with some hundred and sixty puddles: a few painted as water, most as faint patches. The look fills them all, and the low sun, the night and the rain are
 // the better for it, but at noon the streets shone as if a shower had just passed. So while the sun is high and the ground dry each is as strong as it was painted.
+// Under the bright sky of the evening and the morning they looked like white clouds on the road: there most of the way to that. At night, when they have lamps and
+// signs to mirror and no sky, they are full.
 void UPalmStreetWater::Parch(UWorld& World, float DeltaTime)
 {
     const FPalmCityState& City = PalmCity::Now(&World);
     if (CVarStreetWater.GetValueOnGameThread() == 0 || !City.bWeather) { Quench(); return; }
     const float High = FMath::SmoothStep(7.5f, 9.5f, City.Hour) * (1.f - FMath::SmoothStep(16.3f, 17.3f, City.Hour));
-    const float Goal = High * (1.f - FMath::Clamp(FMath::Max(Damp, Standing) * 4.f, 0.f, 1.f));
+    const float Low = FMath::SmoothStep(5.1f, 5.7f, City.Hour) * (1.f - FMath::SmoothStep(18.9f, 19.7f, City.Hour)) * FMath::Clamp(CVarStreetWaterEvening.GetValueOnGameThread(), 0.f, 1.f);
+    const float Goal = FMath::Max(High, Low) * (1.f - FMath::Clamp(FMath::Max(Damp, Standing) * 4.f, 0.f, 1.f));
     if (Goal <= 0.f && Parched <= 0.f) return;
     if (Faints.Num() == 0)
     {
@@ -668,6 +674,7 @@ void UPalmStreetWater::Parch(UWorld& World, float DeltaTime)
         }
         if (Faints.Num() == 0) return;
         Brim = Faints[0].Shown;
+        if (UPalmMapStage::Cover(&World) > 0.f) Parched = Goal;         // nobody has seen them full yet
         UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER dry day: %d of %d puddles of the map are faint"), Faints.Num(), All.Num());
     }
     Parched = FMath::FInterpConstantTo(Parched, Goal, DeltaTime, .03f + .5f * FMath::Abs(Goal - Parched));

@@ -708,9 +708,8 @@ void Palm(FPalmBrush& B, float X, float Y, float Size, const FLinearColor& Ink, 
     }
 }
 
-void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
+void Inks(FPalmPicture& Into)
 {
-    Into.Start(Side, Side);
     const FIntRect Ramps = Cell(EPalmPic::Inks);
     for (int32 I = 0; I < int32(EPalmInk::Inks); ++I)
         for (int32 X = 0; X < Ramps.Width(); ++X)
@@ -721,8 +720,14 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
             const float Grey = New.R * .3f + New.G * .59f + New.B * .11f;
             const FLinearColor Full = FMath::Lerp(New, FLinearColor(Grey, Grey, Grey), .16f), Is = Light <= 1.f ? Full * Light : FMath::Lerp(Full, FLinearColor::White, (Light - 1.f) * 1.6f);
             const FColor Px(uint8(Is.R * 255.f), uint8(Is.G * 255.f), uint8(Is.B * 255.f), 255);
-            for (int32 Y = 0; Y < InkHigh; ++Y) Into.Px[(Ramps.Min.Y + I * InkHigh + Y) * Side + Ramps.Min.X + X] = Px;
+            for (int32 Y = 0; Y < InkHigh; ++Y) Into.Px[(Ramps.Min.Y + I * InkHigh + Y) * Into.Wide + Ramps.Min.X + X] = Px;
         }
+}
+
+void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
+{
+    Into.Start(Side, Side);
+    Inks(Into);
     for (int32 K = 1; K < Kinds; ++K)
         for (int32 I = 0; I < Groups[K].Many; ++I)
         {

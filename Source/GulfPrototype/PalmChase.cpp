@@ -1186,7 +1186,8 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
     };
     for (const FThing& T : Things)
         if (T.Id != U.Id) Adds(T.At, T.Way, T.Goes, T.Half, T.Kind == FThing::Man ? 80. : T.Kind == FThing::Police ? 45. : 40., T.Kind == FThing::Police ? Units.FindByPredicate([&T](const FUnit& W) { return W.Id == T.Id && W.bHere; }) : nullptr);
-    if (!Ask.bTouch) Adds(Him.At, Him.Way, Him.bLost ? FVector2D::ZeroVector : Him.Goes, Him.Half, Him.bDrives ? Ask.HisRoom : 120.);
+    // When they look for him elsewhere nothing stands where he was seen last, and most of them have to get past there. If his car is about all the same, it is one of the things.
+    if (!Ask.bTouch && !(Him.bLost && Him.bSpread)) Adds(Him.At, Him.Way, Him.bLost ? FVector2D::ZeroVector : Him.Goes, Him.Half, Him.bDrives ? Ask.HisRoom : 120.);
     // Where the road is about to be shut, as if it were already.
     for (const FUnit& W : Units)
         if (&W != &U && W.bHere && W.Part == EPart::Block && !W.bLets && W.Stop - W.S > 60. && W.Line.P.Num() > 1)
@@ -1456,7 +1457,7 @@ void FPalmChase::Drive(FUnit& U, double Now)
 
     // It wants to go and does not: back a little, and another way.
     if (Now - U.BackedAt > 14.) U.Backed = 0;
-    const bool bAtHim = HisPace < 150. && FVector2D::Distance(U.At, Him.At) < 1500.;       // where it wanted to be: that one waits
+    const bool bAtHim = HisPace < 150. && !(Him.bLost && Him.bSpread) && FVector2D::Distance(U.At, Him.At) < 1500.;       // where it wanted to be: that one waits
     if (Ask.Pace < 250. || U.Goes.Size() > 60. || bAtHim) U.StoodAt = -1.;
     else if (U.StoodAt < 0.) U.StoodAt = Now;
     else if (Now - U.StoodAt > 1.1)

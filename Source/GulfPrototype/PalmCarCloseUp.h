@@ -86,7 +86,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> Domes;
     UPROPERTY(Transient) TArray<TObjectPtr<USpotLightComponent>> Spills;    // what falls out over the sills
     TSet<FString> Said;
-    double LookAt = 0., WearAt = 0.;
+    double LookAt = 0., WearAt = 0., CutAt = -1.e9;
     FVector EyeWas = FVector::ZeroVector;
     float Lens = 1.f;               // how much larger it shows everything than one of ninety degrees
     uint8 Wants = 0;

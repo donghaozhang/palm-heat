@@ -197,11 +197,11 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
     Kept.Add(Shard); Kept.Add(Flake);
     struct FKind { UStaticMesh* Mesh; FLinearColor Tint; float Rough, Metal; int32 Room; float HalfThick, Bounce, Grip; };
     const FKind Kinds[PoolCount] = {
-        { Chip,  FLinearColor(.50f, .66f, .64f), .07f, .45f, 170, .55f, .38f, .62f },        // the windows crumble into little cubes
+        { Chip,  FLinearColor(.50f, .66f, .64f), .21f, .30f, 170, .55f, .38f, .62f },        // the windows crumble into little cubes; smoother ones would flash like lamps
         { Shard, FLinearColor(.028f, .029f, .031f), .52f, 0.f, 46, 2.6f, .30f, .52f },
         { Chip,  FLinearColor(.50f, .49f, .47f), .27f, 1.f, 44, .55f, .40f, .60f },
-        { Chip,  FLinearColor(.42f, .010f, .008f), .12f, .1f, 44, .55f, .36f, .58f },
-        { Chip,  FLinearColor(.60f, .20f, .012f), .12f, .1f, 26, .55f, .36f, .58f },
+        { Chip,  FLinearColor(.42f, .010f, .008f), .2f, .1f, 44, .55f, .36f, .58f },
+        { Chip,  FLinearColor(.60f, .20f, .012f), .2f, .1f, 26, .55f, .36f, .58f },
         { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f },
         { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f } };
     for (int32 I = 0; I < PoolCount; ++I)

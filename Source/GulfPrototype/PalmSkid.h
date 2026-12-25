@@ -12,7 +12,7 @@ class UWorld;
  */
 struct FPalmSkid
 {
-    /** When an engine starts: what it needs is loaded then and not in the middle of the first bend. */
+    /** With the first car of a map, and when he starts an engine: what it needs is loaded then and not in the middle of the first bend. */
     static void Ready(UWorld* World);
 
     /** Once a frame for a wheel that slides. Ground: where it touches the road. Slip: 0 to 1. */

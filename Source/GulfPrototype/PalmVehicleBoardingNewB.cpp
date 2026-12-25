@@ -1338,7 +1338,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     const auto Street = [&](double X, double Y) { const FVector2D P = Go(X, Y); return FVector(P.X, P.Y, S.bTouch ? FMath::Clamp(FloorAt(P, FloorStance), FloorStance - 22.f, FloorStance + 22.f) + Raised + AnkleUp : Rest); };
     const auto Way = [&](double X, double Y, double Z, double Ahead) { const FVector2D P = Go(X, Y); return FVector(P.X + Ahead * Body->Ahead, P.Y - Ahead * Body->Rise, Z); };
     const double Wide = GPalmBoardBodies != 0 ? 14. : 0.;                   // the last foot comes in that much further round the hip
-    const float Late = S.bTouch && S.bRun && !S.bOut ? .14f : 0.f;          // who comes running stops first and reaches then
+    const float Late = S.bTouch && S.bRun && !S.bOut ? .30f : 0.f;          // who comes running stops first and reaches then
     S.Tug = S.bTouch && !S.bOut ? .16f + Late : 0.f;
     const auto Beat = [Shift, &S](float Time) { return Shift + NbW(Time) + (Time > NbArrive ? S.Tug : 0.f); };
 #define NB_KEY(Track, Time, Value) (Track).Add(Beat(Time), (Value))
@@ -1370,7 +1370,12 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         S.Foot[Leg].First1 = S.Foot[Leg].Pieces[0].T1;
     }
     S.Holds[0].On += Late;
-    S.ReachFrom += Late;
+    if (Late > 0.f)
+    {
+        S.ReachFrom = S.ApproachDur - .06f;
+        S.GripLean.K[0].T = S.ReachFrom;
+        S.GripLean.K[1].T = S.Holds[0].On;
+    }
     S.DoorFrom = Beat(NbDoorStart2);
     if (S.bTouch && S.bOut)
     {

@@ -29,7 +29,7 @@ TAutoConsoleVariable<int32> CVarWide(TEXT("palm.Shots.Wide"), 1, TEXT("1 = now a
 
 TAutoConsoleVariable<int32> CVarCalm(TEXT("palm.Shots.Calm"), 1, TEXT("1 = no cut to a poor picture that would be over in a second; in a bend a place is judged by where he will be round it; and what comes for a moment before a camera far off does not pull it to him. 0 = any picture will do."));
 
-TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden. 0 = as it was: up to a second, and from the start."));
+TAutoConsoleVariable<float> CVarHidden(TEXT("palm.Shots.Hidden"), .35f, TEXT("So many seconds somebody may stand or walk before him until there is another picture, and none begins with him hidden, not by his own back either when two talk. 0 = as it was: up to a second, and from the start."));
 
 constexpr int32 Samples = 5;            // along the way of the camera; each is looked at for the view of him and for room
 constexpr float CutsMost = 8.6f;        // what a place can have on top of its promise: the five, the street behind him and the luck
@@ -435,7 +435,7 @@ void PalmShots::FRig::Hands(const FSubject& Him)
     Unseen = Tight = Sunk = 0.;
     Blocked = 0;
     Its.LookFrom = Its.LookTo = FVector::ZeroVector;
-    if (Its.Car != PalmCarRig::EMove::None) { Its.Car = PalmCarRig::EMove::None; Its.FovFrom = Its.FovTo = Fov; }
+    if (Its.Car != PalmCarRig::EMove::None) { Say(TEXT("hands")); Its.Car = PalmCarRig::EMove::None; Its.FovFrom = Its.FovTo = Fov; }
     if (Its.bWorld) return;
     // It went along with him; from here on it stands and looks after him.
     Its.bWorld = true;

@@ -23,8 +23,9 @@ namespace PalmPaint
     void Iris(EEye Kind, TArray<FColor>& Dots);
 
     constexpr int32 LashSize = 1024;
-    /** Lashes and brows. Red: where there is a hair. Two rows of them, their roots below, as the strips of both lie on their picture. */
-    void Lash(TArray<FColor>& Dots);
+    /** Lashes and brows. Red: where there is a hair. Two rows of them, their roots below, as the strips of both lie on their picture.
+        bFine: hairs as thin as hairs, each strip with those that belong on it. Else every strip is nearly closed, also the hundred narrow ones for the loose hairs over the nose: the two brows grow together. */
+    void Lash(TArray<FColor>& Dots, bool bFine = false);
 
     /** Takes the painted clouds out of a picture of light cloth, for they look like dirt. Broad ones go, the pale spots of a finger's width, too; seams, deep folds and threads stay.
         Keep: how much of the broad ones is left, 0 to 1. */

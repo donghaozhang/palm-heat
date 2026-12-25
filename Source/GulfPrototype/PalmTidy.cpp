@@ -22,6 +22,8 @@ namespace
 TAutoConsoleVariable<int32> CVarTidy(TEXT("palm.Tidy"), 1, TEXT("1 = memory is cleaned up while nothing moves in the picture, and not in a chase. 0 = once a minute, whatever happens, as the engine does it."));
 TAutoConsoleVariable<float> CVarTidyLeast(TEXT("palm.Tidy.Least"), 12.f, TEXT("How many milliseconds the last clean-up has to have taken for its moment to be chosen."));
 TAutoConsoleVariable<int32> CVarTidyChecks(TEXT("palm.Tidy.Checks"), 0, TEXT("1 = before every clean-up the engine also checks its own books, as it does in every program that is not the finished one; the picture waits for that too. 0 = it only cleans up, as in the finished program."));
+// A walk down the street was swept once a minute, one frame of double length each time. He stops often enough on a walk, and a frame is missed less then.
+TAutoConsoleVariable<float> CVarTidyPace(TEXT("palm.Tidy.Pace"), 100.f, TEXT("From how many centimetres a second on he counts as busy, so that the clean-up waits for him to stop, four minutes at most. 700 = only when he runs or drives, as before."));
 
 constexpr double EarlyFrom = 30.;           // seconds since the last one: from then on a good moment is taken
 constexpr double HeldFrom = 45.;            // from then on the engine might begin on its own, once in 61 s
@@ -58,7 +60,7 @@ bool IsBusy(const UWorld& World, const APalmController* Controller)
 {
     const APawn* const Pawn = Controller ? Controller->GetPawn() : nullptr;
     const AGulfCharacter* const Hero = Controller ? Controller->GetHero() : nullptr;
-    return PalmCity::QuietFor(&World) < 15. || PalmCity::Now(&World).bFilmed || (Hero && Hero->GetWantedLevel() > 0) || (Pawn && Pawn->GetVelocity().SizeSquared() > FMath::Square(700.));
+    return PalmCity::QuietFor(&World) < 15. || PalmCity::Now(&World).bFilmed || (Hero && Hero->GetWantedLevel() > 0) || (Pawn && Pawn->GetVelocity().SizeSquared() > FMath::Square(CVarTidyPace.GetValueOnGameThread()));
 }
 
 void FollowChecks()

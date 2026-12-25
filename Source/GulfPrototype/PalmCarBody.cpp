@@ -735,6 +735,7 @@ void UPalmCarBody::Tick(float)
         const auto Late = [Now] { return FPlatformTime::Seconds() - Now > .012; };
         for (int32 I = 0; GBody && I < Shapes.Num(); ++I) if (!Shapes[I]) { Shape(I / 3, I % 3); if (Late()) return; }
         for (int32 I = 0; GShape && I < KitCount; ++I) if (!KitShapes[I]) { KitShape(I); if (Late()) return; }
+        for (int32 I = 0; GBody && Paint && bStamped && I < PlateShapes.Num(); ++I) if (!PlateShapes[I]) { PlateShape(I / 2, I % 2 != 0); if (Late()) return; }
         for (int32 I = 0; GBody && Paint && bStamped && I < Pictures.Num(); ++I) if (!Pictures[I]) { Picture(I); if (Late()) return; }
     }
 

@@ -410,7 +410,8 @@ struct FHand
         if (Steps < 1 || R < -.01f || R > On.Long + .01f || Out > FPalmWallStretch::Reach) return false;
         const float To = FMath::Clamp(R / On.Long, 0.f, 1.f) * Steps, Off = Out / FPalmWallStretch::Reach;
         const int32 I = FMath::Min(Steps - 1, FMath::FloorToInt32(To));
-        const FVector2f A = On.Ground[I], B = On.Ground[I + 1];
+        // Right on a measured place its neighbours are not asked: one of them may be unknown.
+        const FVector2f A = On.Ground[To - I > .999f ? I + 1 : I], B = On.Ground[To - I < .001f ? I : I + 1];
         if (A.X <= FPalmWallStretch::Nowhere || B.X <= FPalmWallStretch::Nowhere) return false;
         Up = FMath::Lerp(FMath::Lerp(A.X, A.Y, Off), FMath::Lerp(B.X, B.Y, Off), To - I) + Lift;
         return true;
@@ -421,15 +422,17 @@ struct FHand
     void Dust(float From, float To)
     {
         const FVector2f Size = PalmWallArt::Size(EPalmWall::Dust, 0);
-        const float Step = On.Long / (On.Ground.Num() - 1);
-        // Where it ends before the wall does it thins out.
-        const auto Wide = [&](float R) { return Size.Y * FMath::Min3(1.f, From > 0.f ? (R - From) / 45.f : 1.f, To < On.Long ? (To - R) / 45.f : 1.f); };
+        // A clean wall has a clean pavement: there it is narrower.
+        const float Step = On.Long / (On.Ground.Num() - 1), Deep = Size.Y * FMath::Lerp(.5f, 1.f, FMath::Clamp(On.Dirt, 0.f, 1.f));
+        // Where it ends before the wall does it slides under that, and the last one sees of it is its loose outer rim.
+        constexpr float Slides = 70.f;
+        const auto Wide = [&](float R) { return Deep * FMath::Min3(1.f, From > 0.f ? (R - From) / Slides : 1.f, To < On.Long ? (To - R) / Slides : 1.f); };
         for (float R = From; R < To - .5f; )
         {
             // The place on the street says which picture lies there, and how far it has come.
             const float Came = (On.Along + R + .05f) / Size.X, Nth = FMath::FloorToFloat(Came);
             float End = FMath::Min3(To, (FMath::FloorToFloat((R + .05f) / Step) + 1.f) * Step, (Nth + 1.f) * Size.X - On.Along);
-            for (const float Cut : {From + 45.f, To - 45.f}) if (Cut > R + .5f && Cut < End) End = Cut;
+            for (const float Cut : {From + Slides, To - Slides}) if (Cut > R + .5f && Cut < End) End = Cut;
             End = FMath::Max(End, R + .1f);
             const FSheet Of = Sheet(EPalmWall::Dust, int32((uint32(int32(Nth)) * 2654435761u >> 16) % uint32(PalmWallArt::Num(EPalmWall::Dust))), FVector2f(), FVector2f(1.f, 1.f));
             const float Wa = FMath::Max(0.f, Wide(R)), Wb = FMath::Max(0.f, Wide(End));
@@ -438,7 +441,7 @@ struct FHand
             {
                 const float Xa = FMath::Clamp((On.Along + R) / Size.X - Nth, 0.f, 1.f), Xb = FMath::Clamp((On.Along + End) / Size.X - Nth, 0.f, 1.f);
                 const FVector3f Pa(R, A, 0.f), Pb(End, B, 0.f), Pc(End, C, Wb), Pd(R, D, Wa);
-                const FVector2f Ua = Uv(Of, Xa, 0.f), Ub = Uv(Of, Xb, 0.f), Uc = Uv(Of, Xb, Wb / Size.Y), Ud = Uv(Of, Xa, Wa / Size.Y);
+                const FVector2f Ua = Uv(Of, Xa, 1.f - Wa / Deep), Ub = Uv(Of, Xb, 1.f - Wb / Deep), Uc = Uv(Of, Xb, 1.f), Ud = Uv(Of, Xa, 1.f);
                 if (Wb < 1.f) Is.Flat.Add({{Pa, Pb, Pd}, {Ua, Ub, Ud}});
                 else if (Wa < 1.f) Is.Flat.Add({{Pa, Pb, Pc}, {Ua, Ub, Uc}});
                 else Quad(Is.Flat, Pa, Pb, Pc, Pd, Ua, Ub, Uc, Ud);

@@ -4,6 +4,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmRoadSpray.h"
 #include "PalmStreetWater.h"
+#include "PalmViews.h"
 
 #include "Async/Async.h"
 #include "Camera/PlayerCameraManager.h"
@@ -646,6 +647,10 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     Fallen += FallSpeed * DeltaTime;
     if (Fallen > 1.e7) Fallen = 0.;
     FarShare = FMath::FInterpConstantTo(FarShare, bSpare ? 0.f : 1.f, DeltaTime, .5f);
+    // The thick streaks of a downpour reach nine metres each way, and a film camera beside his picture drives twelve ahead of him and looks back. Hung round the middle between the two, the same rain falls before either lens.
+    PalmViews::FPicture Seen[2];
+    const bool bBoth = PalmViews::Of(World, Seen) > 1 && FVector::DistSquared(Seen[0].At, Seen[1].At) < FMath::Square(1300.);
+    const FVector Hangs = bBoth ? (Seen[0].At + Seen[1].At) * .5 : Camera;
     for (int32 I = 0; I < 2; ++I)
     {
         const double Scale = ScaleOf(Grain, I), Wide = TileWide * Scale, High = TileHigh * Scale;
@@ -656,7 +661,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         // The whole pattern falls and drifts; of its repeats those round the camera are shown.
         const double Drift = Fallen * Lean;
         const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };
-        Pieces[I]->SetWorldLocation(Grain > 0 ? Stand(I, Camera, bCut || Went <= 500. * DeltaTime) : FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
+        Pieces[I]->SetWorldLocation(Grain > 0 ? Stand(I, Hangs, !bBoth && (bCut || Went <= 500. * DeltaTime)) : FVector(Snap(Hangs.X, Drift, Wide), Snap(Hangs.Y, 0., Wide), Snap(Hangs.Z - 600. * Scale, -Fallen, High)));
     }
     MoveSplashes(World, Camera, Ahead, His, Glow * (Grain > 0 ? 1.6f : .8f) * (1.f - Inside), DeltaTime);
     MovePuddles(World, Camera, Wet, DeltaTime);

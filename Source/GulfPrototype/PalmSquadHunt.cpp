@@ -463,7 +463,7 @@ struct FPalmHunt
             {
                 const int32 N = D < 4 ? (IsOpen(I, D) ? Beside(I, D) : INDEX_NONE) : Slant(I, D - 4);
                 if (N == INDEX_NONE || !Cells[N].bIn) continue;
-                const float Cost = Costs[I] + float(FVector::Dist2D(Cells[I].At, Cells[N].At)) + 30.f * float(4 - FMath::CountBits(uint64(Cells[N].Open & 15)));       // rather not along the wall
+                const float Cost = Costs[I] + float(FVector::Dist2D(Cells[I].At, Cells[N].At)) + 30.f * float(4 - FMath::CountBits(uint32(Cells[N].Open & 15)));       // rather not along the wall
                 if (Cost >= Costs[N]) continue;
                 Costs[N] = Cost;
                 Back[N] = I;

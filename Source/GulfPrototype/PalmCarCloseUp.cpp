@@ -280,7 +280,7 @@ void UPalmCarCloseUp::PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8
     Follow(Each, true);
     Each.Wet = -1.f;
     Each.Wipes = -1;
-    Each.Shine = 0.f;
+    Each.Shine = -1.f;
     Each.Day = 0.f;
     if (const APalmVehicle* const V = Each.Car.Get(); V && !Said.Contains(V->GetBodyKey()))
     {
@@ -555,7 +555,14 @@ bool UPalmCarCloseUp::HangRoofs()
 // The lamp in the roof is there with the door, and dies away when that is shut. It shines on whoever gets in and on the seats, and out over the sill on the road.
 void UPalmCarCloseUp::Doors(float Dt)
 {
-    const float Want = FMath::Clamp(CVarCarDoorLight.GetValueOnGameThread(), 0.f, 4.f) * FMath::SmoothStep(.2f, .75f, PalmCity::Dark(GetWorld()));
+    const float Asked = FMath::Clamp(CVarCarDoorLight.GetValueOnGameThread(), 0.f, 4.f), Want = Asked * FMath::SmoothStep(.2f, .75f, PalmCity::Dark(GetWorld()));
+    if (Asked <= 0.f && Roofs)
+    {
+        Roofs->Destroy();
+        Roofs = nullptr;
+        Domes.Reset();
+        Spills.Reset();
+    }
     int32 Lit = 0, Fallen = 0;
     for (int32 I = 0; I < Cars.Num(); ++I)
     {
@@ -671,14 +678,16 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             // By day, too, whoever drives has them on: the glows outside (PalmMapBeachCarLamps.cpp) show it from afar, the bulbs from here on.
             const float Noon = Look.bDriven && bBurns ? FMath::Clamp(CVarCarLampDay.GetValueOnGameThread(), 0.f, 1.f) * (1.f - Off) : 0.f;
             const float Day = FMath::Abs(Noon - Each.Day) > .012f || Noon == 0.f ? FMath::FInterpConstantTo(Each.Day, Noon, DeltaSeconds, bFresh ? 14.f : .5f) : Each.Day;
-            const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright || Day != Each.Day || (bAfar && FMath::Abs(Each.Afar - Afar) > .01f);
+            // Brake lamps change three times as much with the distance as the others, and coming up behind one that brakes they would be seen to go down in steps.
+            const bool bShine = FMath::Abs(Each.Shine - Bright) > (Next[0] > 0.f ? .012f : .06f) * Bright || Day != Each.Day || (bAfar && FMath::Abs(Each.Afar - Afar) > .01f);
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)
                 {
                     if (Worn.What != IsLamp || !Worn.Now) continue;
                     // Brake lamps at their full strength are one flat red plate from behind the car. From near by they have a part of it, less after dark, when the tail lamps burn beside them: so their two bulbs still stand out.
                     for (int32 K = 0; K < 4; ++K)
-                        if (Next[K] != Each.Shows[K] || (bShine && (K == 0 || Next[K] > 0.f))) Worn.Now->SetScalarParameterValue(Names[K], Next[K] / Dazzle * (K ? 1.f : FMath::Lerp(Dark > .4f ? .32f : .5f, 1.f, Off)));
+                        if (Next[K] != Each.Shows[K] || (bShine && (K == 0 || Next[K] > 0.f)))
+                            Worn.Now->SetScalarParameterValue(Names[K], Next[K] / Dazzle * (K ? 1.f : FMath::Lerp(FMath::Lerp(.5f, .32f, FMath::SmoothStep(.25f, .55f, Dark)), 1.f, Off)));
                     if (bShine) Worn.Now->SetScalarParameterValue(NameShine, Bright);
                     if (bShine && bAfar)
                     {

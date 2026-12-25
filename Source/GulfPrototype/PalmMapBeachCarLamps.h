@@ -11,6 +11,7 @@ class UStaticMesh;
 class USpotLightComponent;
 class UStaticMeshComponent;
 struct FPalmLampSpot;
+struct FPalmLitCar;
 class ACharacter;
 class ULevel;
 class UPrimitiveComponent;
@@ -44,11 +45,14 @@ public:
     static void Prepare(UWorld& World);
     // The lamps that burn on the cars nearest to From, two or four of a car, those that face it.
     static void Shown(const UWorld& World, const FVector& From, int32 MaxCars, TArray<FPalmLampSpot>& Out);
+    // The cars within Reach of From whose lamps burn, the nearest first, whichever side of them one sees.
+    static void Lit(const UWorld& World, const FVector& From, double Reach, int32 MaxCars, TArray<FPalmLitCar>& Out);
 
 private:
     float Told = -1.f, LensShare = 1.f;
     float DipPart = 1.f;            // of the dipped beams' strength; kept while they go out, or their last moment would be at full strength
     float Share() const;            // of their night strength
+    TArray<int32, TInlineAllocator<64>> Nearest(const FVector& From, double Reach, int32 MaxCars) const;     // those that burn
     int32 ModeNow() const;
     struct FCar
     {
@@ -112,5 +116,12 @@ struct FPalmLampSpot
     float GroundZ = 0.f;
     bool bHead = false;             // white in front, red behind
     int32 Which = 0;                // of the car's four, to know it again
+    TWeakObjectPtr<APalmVehicle> Car;
+};
+
+struct FPalmLitCar
+{
+    FVector At[4];                  // its lamps: two in front, two behind
+    FVector Ahead = FVector::ForwardVector;
     TWeakObjectPtr<APalmVehicle> Car;
 };

@@ -18,7 +18,8 @@ enum EInk : int32
     // The same on all of them. A model turns the ones above into Scheme * PerScheme + ink.
     Schemes = 14, Common = Schemes * PerScheme,
     Concrete = Common, ConcreteDark, Tar, Gravel, Tile, TileDark, Iron, Steel, SteelDark, Galvanised, Rust, Wood, WoodDark, Plank, Glass, GlassBlue, Lit, LitCool, Bulb, Red, Leaf, LeafDark, LeafDry,
-    FlowerPink, FlowerRed, FlowerYellow, Pot, White, Cream, Blind, Rubber, Navy, Turquoise, Coral, Sun, TubePink, TubeGreen, TubeBlue, Inks
+    FlowerPink, FlowerRed, FlowerYellow, Pot, White, Cream, Blind, Rubber, Navy, Turquoise, Coral, Sun, TubePink, TubeGreen, TubeBlue,
+    RoomLamp, RoomTop, RoomWall, RoomLow, RoomCloth, Inks
 };
 /** How it is seen on a screen, 0 to 1. */
 FLinearColor Seen(int32 Ink);

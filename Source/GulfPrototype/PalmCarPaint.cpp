@@ -159,6 +159,7 @@ FPalmCarPaint::FSkin FPalmCarPaint::SkinOf(const APalmVehicle& V)
     }
     Skin.Age = V.ActorHasTag(NameNew) ? EAge::New : V.ActorHasTag(NameOld) ? EAge::Old : V.ActorHasTag(NameMiddling) ? EAge::Middling : EAge::Factory;
     Skin.bLoaded = V.ActorHasTag(NameLoaded);
+    Skin.bPlateAhead = V.Extras.ContainsByPredicate([](const UStaticMeshComponent* Each) { return Each && Each->GetFName() == TEXT("PlateFront"); });
     return Skin;
 }
 

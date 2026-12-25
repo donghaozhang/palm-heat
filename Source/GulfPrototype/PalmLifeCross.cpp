@@ -206,9 +206,16 @@ bool UPalmLife::SendOver(FMan& Man, int32 Which, int32 From, double Now)
     if (CVarBothWays.GetValueOnGameThread() != 0)
     {
         const FCrossing& Its = Crossings[Which];
-        const FVector Near = Its.Kerb[From], Far = Its.Kerb[1 - From], Aside = CrossRight((Far - Near).GetSafeNormal2D()) * KeepsRight;
+        const FVector Near = Its.Kerb[From], Far = Its.Kerb[1 - From], Right = CrossRight((Far - Near).GetSafeNormal2D());
+        double Beside = 0.;         // so far to his left goes another of his group: that one, too, stays on this side of the middle
+        for (const FPair& Each : Pairs) if (Each.Leads.Get() == Ped) Beside = FMath::Max(Beside, -double(Each.Out));
         FVector Floor;
-        if (Standable(Near + Aside, Near.Z - UpFromFloor, Floor, false) && Standable(Far + Aside, Far.Z - UpFromFloor, Floor, false) && IsFreeWay(GetWorld(), Near + Aside, Far + Aside, nullptr) && IsFreeWay(GetWorld(), Its.Before[From], Near + Aside, nullptr)) New.Keeps = KeepsRight;
+        for (const double Out : {KeepsRight + FMath::Min(Beside, 80.), KeepsRight})
+        {
+            const FVector Aside = Right * Out;
+            if (New.Keeps > 0.f || !Standable(Near + Aside, Near.Z - UpFromFloor, Floor, false) || !Standable(Far + Aside, Far.Z - UpFromFloor, Floor, false) || !IsFreeWay(GetWorld(), Near + Aside, Far + Aside, nullptr) || !IsFreeWay(GetWorld(), Its.Before[From], Near + Aside, nullptr)) continue;
+            New.Keeps = float(Out);
+        }
     }
     Man.Job = EJob::Crosses;
     Man.NotOver = Now + 110.;

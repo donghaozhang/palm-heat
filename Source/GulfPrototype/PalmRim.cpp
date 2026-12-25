@@ -23,7 +23,7 @@ TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his ca
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
-constexpr float RimReach[2] = { 1050.f, 1800.f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint
+constexpr float RimReach[2] = { 760.f, 1350.f }, RimGain[2] = { 1.3f, 1.2f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint. They reach no further than they must, or whoever walks behind him lights up
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
 
@@ -215,7 +215,11 @@ void UPalmRim::Tick(float DeltaSeconds)
     FVector Eye;
     FRotator Looking;
     float Fov = 80.f;
-    if (!Hero || !PalmBeachWalk::View(*PC, Eye, Looking, Fov)) return;
+    if (!Hero || !PalmBeachWalk::View(*PC, Eye, Looking, Fov))
+    {
+        for (UPointLightComponent* const Light : Lights) if (Light && Light->GetVisibleFlag()) Light->SetVisibility(false);
+        return;
+    }
     const APalmVehicle* const Drives = Cast<APalmVehicle>(PC->GetPawn());
     const bool bCar = Drives && Drives->GetVehicleKind() == EPalmVehicleKind::Car, bDrives = bCar || (Drives && Drives->GetVehicleKind() == EPalmVehicleKind::Bike);
 
@@ -304,7 +308,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
         if (Most > 0.f) Sum += Lamps * (Lamp / Most);
         const float Full = Strongest(Sum);
-        Goals[I].Shines = Full * Strength * Seen * Room;
+        Goals[I].Shines = Full * RimGain[bWheels] * Strength * Seen * Room;
         if (Full > 0.f) Goals[I].Colour = Sum * (1.f / Full);
     }
     // When the frames come late the weaker one goes.

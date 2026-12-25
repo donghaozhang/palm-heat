@@ -5,6 +5,7 @@
 
 class APalmVehicle;
 class ACharacter;
+class UStaticMeshComponent;
 class UWorld;
 
 struct FPalmBoardNewB
@@ -12,22 +13,34 @@ struct FPalmBoardNewB
 
     static int32 Mode();
 
+    // palm.Board.Kerb
+    static bool StepsOverKerb();
+
     static bool OwnsDoor(const APalmVehicle& Car, const ACharacter* Character);
 
     static bool Pose(APalmVehicle& Car, float IntoSeat);
 
     static bool Takes(const APalmVehicle& Car, const ACharacter* Who, float Side) { return Eligible(Car, Who, Side); }
 
-    // Out at the left door the way he got in, last key first. It moves the place where he ends, and Pose does the rest; false leaves all as it was.
+    // Out at the door the way he got in, last key first. It moves the place where he ends, and Pose does the rest; false leaves all as it was.
     static bool BeginOut(APalmVehicle& Car);
 
     // At the end of it: the leaf fell shut before, and was heard.
     static bool ShutOut(const APalmVehicle& Car);
 
+    // Of getting in at the right door: it fell shut, and was heard, before he moved across to the wheel.
+    static bool ShutIn(const APalmVehicle& Car);
+
+    // At the right door the leaf is heard when it moves, for there he is also under way in the seats.
+    static bool HearsDoor(const APalmVehicle& Car);
+
 private:
     static bool Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side);
     static bool Knows(const APalmVehicle& Car, const ACharacter* Who, float Side, bool bOut);
+    static const UStaticMeshComponent* DoorAt(const APalmVehicle& Car, float Side);
+    static FTransform LeafNow(const APalmVehicle& Car);         // the one he uses, as a door at the left
     static bool Plan(APalmVehicle& Car);
+    static void Slide(APalmVehicle& Car, float U);
     static void Apply(APalmVehicle& Car, float T);
     static void Tail(APalmVehicle& Car, float U);
     static void Fit(APalmVehicle& Car, bool bNew);

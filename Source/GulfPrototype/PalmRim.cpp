@@ -314,6 +314,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
     const APalmVehicle* const Drives = Cast<APalmVehicle>(PC->GetPawn());
     const bool bDrives = Drives && (Drives->GetVehicleKind() == EPalmVehicleKind::Car || Drives->GetVehicleKind() == EPalmVehicleKind::Bike);
+    if (bDrives) Drove = Drives;
 
     // The hour: nothing in broad daylight.
     const FPalmCityState& City = PalmCity::Now(World);
@@ -470,9 +471,11 @@ void UPalmRim::Tick(float DeltaSeconds)
     // The car behind him, which has nothing of these two, was a dark shape again: one more light over its side. It hangs between him and the car, so that he turns his back to it; where it finds the side of him that one sees, it is weaker.
     if (Wash)
     {
+        // In a film whichever stands by him. When he walks along a row of them himself they were not to light up one after the other: only the one he has driven.
+        const APalmVehicle* const Which = Next && (Filmed.IsValid() || Next == Drove.Get()) ? Next : nullptr;
         const APalmVehicle* Under = Washed.Get();
-        if (bCut || Sheen.Shines < .03f || !Under) Washed = Under = Next;
-        const bool bStays = Under && Under == Next && !bLeaves && Slow <= 2.f;
+        if (bCut || Sheen.Shines < .03f || !Under) Washed = Under = Which;
+        const bool bStays = Under && Under == Which && !bLeaves && Slow <= 2.f;
         float Goal = 0.f;
         if (Under)
         {

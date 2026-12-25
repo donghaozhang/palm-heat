@@ -337,7 +337,7 @@ bool PalmShots::Think(FPlan& Plan, const FSubject& Him, const FBefore& Before, i
                 if (!Plan.bCuts || !Him.Greens || (!Him.Greens->In(Eye, 35.) && Him.Greens->Hide(Eye, Sees) < 1.f)) continue;
                 if (Plan.By.IsEmpty()) Plan.By = TEXT("leaves");
             }
-            if (++Plan.Blocked > 1 || Plan.Sample == 2) Next();         // it must at least begin well
+            if (++Plan.Blocked > 1 || Plan.Sample == 2 || (Shot.Car == PalmCarRig::EMove::Side && Plan.Sample < 5)) Next();         // it must at least begin well
             continue;
         }
         --Rays;

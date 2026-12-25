@@ -1223,6 +1223,7 @@ int32 FillPicture(UWorld* World, const FVector& Him, const FVector& Eye, const F
     }
     OutFree = Free.Num();
     if (Free.IsEmpty()) return 0;
+    Need = FMath::Min(Need, FMath::Max(2, Free.Num() - 2));       // two are left over for the group that is to stand there, see UPalmLife::Front
     Free.Sort([](const FFree& A, const FFree& B) { return A.Worth > B.Worth; });
 
     struct FStart { const FBeat* Beat = nullptr; FVector At = FVector::ZeroVector; float Way = 1.f; double Cost = 1.e9; };

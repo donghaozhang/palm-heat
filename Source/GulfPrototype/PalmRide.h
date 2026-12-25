@@ -9,10 +9,10 @@ struct FPalmRideState;
  * The body of a car hangs on four springs. The nose dips on the brake and comes up past level when the car stands, the body leans out of a bend and swings back,
  * a kerb lifts one corner after the other. The wheels stay upright on the ground, roll up a kerb and turn as fast as each of them really rolls. How far and how
  * fast follows from the weight, the height and the build of the car (PalmRideSpring.h). The player's car nods as well when one hears it change up a gear.
- * The box of the car, which is what hits things, and where the car is and how fast it goes are not touched by any of it. Boats, bikes and helicopters neither.
+ * The springs do not touch the box of the car, which is what hits things, nor where it is and how fast it goes. Boats, bikes and helicopters have none.
  * Near by the tyres that slide leave rubber and smoke (PalmSkid.h).
  *   palm.Ride 0          the body turns with the car at once and never swings, as before
- *   palm.Ride.Slide 0    the hand brake spins the player's car on the spot, as before
+ *   palm.Ride.Slide 0    the hand brake spins the player's car on the spot, and who brakes to a stop backs up at once, as before
  *   palm.Ride.Bumps 0    streets as flat as a table
  *   palm.Ride.Thuds 0    a kerb and the landing after a jump make no sound, as before
  *   palm.Ride.Idle 0     a car that waits with its engine running stands like a picture, as before
@@ -23,6 +23,9 @@ struct FPalmRide
 
     /** Whoever drives this car catches it when the tail comes round. */
     static bool Catches(const APalmVehicle& Car);
+
+    /** What the pedal does. Who brakes to a stop and stays on the brake backs up, but only after the car has stood for a third of a second. */
+    static float Foot(APalmVehicle& Car, float Pedal, float Along, float Dt);
 
     /** Far off and on a flat street the ground under the wheels is looked for at every fourth step only. True: what the wheels stood on still counts. */
     static bool KnowsGround(APalmVehicle& Car);

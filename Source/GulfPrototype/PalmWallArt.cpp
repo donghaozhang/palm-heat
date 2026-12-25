@@ -334,7 +334,7 @@ void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part)
         return;
     }
     if (Kind == EPalmWall::Bill || Kind == EPalmWall::Flyer) PaperRelief(To, Cell, Seed, Kind == EPalmWall::Bill ? .34f : .3f);
-    else if (Kind == EPalmWall::Dust || (Kind == EPalmWall::Litter && I > 1)) RoughRelief(From, To, Cell, 2.f, I == 4 || I == 5 ? .5f : .1f);
+    else if (Kind == EPalmWall::Dust || (Kind == EPalmWall::Litter && I > 0)) RoughRelief(From, To, Cell, 2.f, I == 4 || I == 5 ? .5f : .1f);
     else if (Kind == EPalmWall::Patch || Kind == EPalmWall::Ghost) RoughRelief(From, To, Cell, Kind == EPalmWall::Patch ? 5.f : 2.5f, Kind == EPalmWall::Patch ? .1f : .2f);
     else if (Kind == EPalmWall::Foot) FlatRelief(To, Beyond(Cell), .05f);
     else FlatRelief(To, Cell, Kind == EPalmWall::Drip || Kind == EPalmWall::Crack ? .1f : Kind == EPalmWall::Buff || Kind == EPalmWall::Litter ? .3f : .55f);

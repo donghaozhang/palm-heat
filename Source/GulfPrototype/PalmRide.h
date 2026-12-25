@@ -32,6 +32,7 @@ struct FPalmRideStand
  *   palm.Ride.Idle 0     a car that waits with its engine running stands like a picture, as before
  *   palm.Ride.Rebound 0  the nose comes to rest after a stop as soon as it does on the road, as before
  *   palm.Ride.Weight 0   who gets in or out weighs nothing, as before
+ *   palm.Ride.Burn 0     a sports car that is held by the hand brake with the foot down just stands there, as before
  *   palm.Ride.Broad 0    a tyre is as thin as a knife to the road: running along a kerb it falls off it at every other frame, as before
  */
 struct FPalmRide
@@ -64,6 +65,9 @@ struct FPalmRide
     static bool Hushed(APalmVehicle& Car);
 
     static bool Settled(const APalmVehicle& Car);
+
+    /** How hard the rear wheels of a car spin on the spot, 0 to 1: the hand brake holds it and the driver has his foot down. The car itself does not move. */
+    static float Burns(const APalmVehicle& Car);
 
     /** How far the camera is from it, in cm, as a lens of eighty degrees would see it. */
     static float Away(const APalmVehicle& Car);

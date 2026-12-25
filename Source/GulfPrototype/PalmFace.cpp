@@ -65,7 +65,7 @@ EPalmMien FPalmExpression::Judge(const FCase& Case, double Now, float& OutMuch)
     {
         FVector From;
         const float Hurt = Hero->HurtShown(From);
-        if (Hurt > HurtWas + .12f) { Hurts = Now + .22 + .38 * Hurt; HurtMuch = FMath::Clamp(.55f + .6f * Hurt, 0.f, 1.f); }
+        if (Hurt > HurtWas + .12f) { Hurts = Now + .32 + .6 * Hurt; HurtMuch = FMath::Clamp(.55f + .6f * Hurt, 0.f, 1.f); }
         HurtWas = Hurt;
     }
     if (Now < Hurts) { OutMuch = HurtMuch; return EPalmMien::Pain; }

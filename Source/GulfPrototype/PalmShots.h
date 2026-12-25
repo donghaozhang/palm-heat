@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmCarRig.h"
 
 class AActor;
 class FPalmGreens;
@@ -38,6 +39,10 @@ struct FShot
     float Prior = 0.f;                      // how well it would follow the last picture, before anybody has looked whether there is room for it
     int32 Size = INDEX_NONE;                // PalmCut::SizeOf
     float Tells = 0.f;                      // how well the one who is after him is to be seen in it as well: 0 not at all, 1 as well as he should be
+    // One of the cameras for cars: that carries it, and From and To are where it would like to be.
+    PalmCarRig::EMove Car = PalmCarRig::EMove::None;
+    float Flank = 1.f, Likes = 0.f;         // 1 on his right, -1 on his left; so much rather than the others of its kind
+    int32 Which = 0;                        // of the pictures that move has
 };
 
 /** What is known of him in this frame. */
@@ -47,6 +52,7 @@ struct FSubject
     bool bCar = false;
     FVector At = FVector::ZeroVector, Going = FVector::ZeroVector;     // cm, cm a second
     double Yaw = 0., Turning = 0.;          // degrees, degrees a second
+    FVector Push = FVector::ZeroVector;     // cm a second, every second: his pedals, and the bend
     FVector Half = FVector(35., 35., 92.);
     double Drop = 92.;                      // how far below him the ground is
     bool bChased = false;
@@ -75,6 +81,7 @@ struct FBefore
     FVector Way = FVector::ZeroVector;      // from him to the last camera, flat
     double Side = 0.;                       // which side of his way it was on; 0 where it does not matter
     int32 Misses = 0;                       // so many times in a row there was no place at all
+    double Wish = 0., Left = 0.;            // asked for by name: from which side, 1 his right, -1 his left, 0 either; and for so many seconds more
     // For PalmCut only.
     FVector From = FVector::ZeroVector;     // as Way, with its height
     double Flow = 0.;                       // how he goes through that picture: 1 to the right, -1 to the left, 0 towards the camera or away from it
@@ -83,6 +90,7 @@ struct FBefore
     int32 Place = 0;                        // so many pictures this scene has had
     double Whole = 100.;                    // seconds since the whole place was to be seen
     bool bReacts = false;                   // something has happened: his face is next
+    int32 Cuts = 0, UsedAt[int32(EKind::Count)] = {};       // so many so far, and which of them was the last of each kind
 };
 
 struct FPlan
@@ -133,6 +141,8 @@ public:
     /** Seconds, all in all, in which something was between, and in which something right before the lens had much of the picture. */
     double Hidden() const { return Behind; }
     double Crowded() const { return Before; }
+    /** One of the cameras for cars writes to the log how it went. Why: what ended it, or nothing at its beginning. */
+    void Say(const TCHAR* Why) const { if (Its.Car != PalmCarRig::EMove::None && Frame > 0) Crane.Say(Its, Clock, Why); }
 
 private:
     FShot Its;
@@ -148,6 +158,7 @@ private:
     uint32 Close = 0;                       // the points of the picture with something right before the lens
     TWeakObjectPtr<const AActor> Fellow;    // in a picture of two: the other one, and where his heart is. It stays with him when the first one has turned to somebody else
     FVector FellowAt = FVector::ZeroVector, FellowOff = FVector::ZeroVector;
+    PalmCarRig::FCrane Crane;
 
     bool Sees(const FSubject& Him, const UWorld& World, const FCollisionQueryParams& Query, const FVector& Up, double In) const;
 };

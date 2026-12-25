@@ -221,7 +221,7 @@ bool UPalmWheels::Build()
             Skin->SetScalarParameterValue(TEXT("Tall"), Size.Tall);
             Skin->SetVectorParameterValue(TEXT("Where"), Where);
             Skin->SetVectorParameterValue(TEXT("Pads"), Pads);
-            Skin->SetVectorParameterValue(TEXT("Paint"), FLinearColor(.55f, .54f, .5f, Black1 || S == Cover ? 0.f : 1.f));
+            Skin->SetVectorParameterValue(TEXT("Paint"), FLinearColor(.40f, .39f, .36f, Black1 || S == Cover ? 0.f : 1.f));
             if (Black1) Skins.Add(Skin); else Skins.Insert(Skin, S);
         }
         ++Step;

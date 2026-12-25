@@ -1,0 +1,79 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmFrontShapes.h"
+#include "PalmTiny.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Tasks/Task.h"
+#include "PalmFrontage.generated.h"
+
+class AActor;
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class USpotLightComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+// The houses behind the hotels stand on ground floors that are only painted on: windows, doors and all lie in one plane with the wall. This builds that floor before it, see
+// PalmFrontShapes: piers, deep windows with rooms behind the glass, doors on steps, signs, awnings, pipes and boxes. Where the windows are is in the table of UPalmFarTown; what
+// already stands before a wall, the small shops above all, is left alone. palm.Frontage 0 takes it away, and the painted wall is there again.
+UCLASS()
+class GULFPROTOTYPE_API UPalmFrontage : public UTickableWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual bool DoesSupportWorldType(EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
+    virtual void Deinitialize() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual bool IsTickableWhenPaused() const override { return true; }     // it is put up behind the black picture, and the title page is a pause
+    virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmFrontage, STATGROUP_Tickables); }
+
+    /** The walls are as they will stay: whoever hangs something on them or looks where they are may do so now. */
+    bool IsSettled() const;
+
+private:
+    enum class EStage : uint8 { Waits, Looks, Asks, Shapes, Dyes, Builds, Stands, Nothing };
+    struct FStock;                                                  // what is made in the background
+    struct FKind { FName Mesh; int32 First = 0, Count = 0; };       // of house, and its rows in the table
+    struct FHouse { FTransform At; TWeakObjectPtr<UStaticMeshComponent> Part; int32 First = 0, Count = 0; };
+    struct FPlan { PalmFrontShapes::FWall Is; FTransform At; int32 House = 0; };
+    struct FThrow { TWeakObjectPtr<USpotLightComponent> Lamp; int32 At = INDEX_NONE; float Level = 0.f; };
+
+    void Clear();
+    bool Start();
+    bool Step();                    // true when it is done or has to wait
+    bool Look();                    // for the houses of the table; true when all have been looked at
+    void Ask(const FHouse& House);  // what its walls are like and what stands before them
+    void Choose();                  // which colours and which names, so that no two neighbours are alike
+    void Shape();                   // sends the walls to the background
+    bool Dye();                     // one picture or some paints a call; true when all are there
+    void Build(int32 I);
+    void Glaze();                   // all panes at once
+    void Shine(float Night);
+    void Throw(float DeltaSeconds, float Night, const FVector& Eye, const FVector& Ahead);
+    UMaterialInstanceDynamic* Paint(int32 Slot);
+    UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody);
+
+    UPROPERTY(Transient) TObjectPtr<AActor> Holder;
+    UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                      // pictures and shapes made here
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // solid, cut out, the glass, and the cards that shine
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;    // by slot, and last the cards
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Panes;    // one, or by room where the glass is the map's
+    TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
+    UE::Tasks::FTask Painting, Shaping;
+    TArray<FKind> Kinds;
+    TArray<FHouse> Houses;
+    TArray<FPlan> Plans;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Cards;
+    TArray<PalmFrontShapes::FLamp> Lamps;       // in the world
+    TArray<FThrow> Throws;
+    TArray<int32, TInlineAllocator<4>> Best;
+    FPalmBlack Black;
+    EStage Stage = EStage::Waits;
+    uint32 Seen = 0;                // which raising of UPalmWestEnd they leave room for
+    int32 LevelNow = 0, Next = 0, Waited = 0, Refused = 0, Held = 0;         // Held: places along the walls that something else stands before
+    float NightShown = -1.f, RainShown = -1.f, Bright = 1.f;
+    double ChooseAt = 0., Seconds = 0.;
+    bool bGlass = false, bFew = false;
+};

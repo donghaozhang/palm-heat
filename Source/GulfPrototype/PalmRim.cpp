@@ -39,6 +39,13 @@ float Strongest(const FLinearColor& Of) { return FMath::Max3(Of.R, Of.G, Of.B); 
 
 const UPalmRim* UPalmRim::Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmRim>() : nullptr; }
 
+bool UPalmRim::Where(FVector& At) const
+{
+    const AActor* const One = bHolds ? Stands.Get() : nullptr;
+    if (One) At = One->GetActorLocation();
+    return One != nullptr;
+}
+
 void UPalmRim::Forget(FMarks& Its)
 {
     for (const TWeakObjectPtr<UPrimitiveComponent>& Each : Its.Parts)
@@ -177,22 +184,28 @@ const APalmVehicle* UPalmRim::Beside(const UWorld& World, const AGulfCharacter& 
     return Best;
 }
 
-/** While a film camera shows somebody else and not him, that one is who the picture is about: the nearest to its middle. */
-const ACharacter* UPalmRim::InPicture(const UWorld& World, const AActor& Him, const FVector& Eye, const FRotator& Looking) const
+/** Whom a film camera's picture is about: who is next to its middle and large in it, he before the others, a man before a car. Nobody, when neither is near. */
+const AActor* UPalmRim::InPicture(const UWorld& World, const AActor& Him, const FVector& Eye, const FRotator& Looking, float Fov) const
 {
     const FVector Ahead = Looking.Vector();
-    const auto Off = [&](const AActor& One)
+    const double Open = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 150.) * .5));
+    const AActor* Best = nullptr;
+    double Least = 1.2;
+    const auto Try = [&](const AActor& One, double Reach, double Handicap)
     {
         const FVector Way = One.GetActorLocation() - Eye;
-        const double Far = Way.Size(), Along = FVector::DotProduct(Way, Ahead);
-        return Along < 40. || Far > 1500. ? 9. : (1. - Along / Far) * 12. + Far / 3000.;        // a picture is some 25 degrees to each side, which is 1.1 here
+        const double Along = FVector::DotProduct(Way, Ahead), Wide = Way.Size() * Open / .84;      // as far away as it looks: a long lens brings it near
+        if (One.IsHidden() || Along < 40. || Wide > Reach) return;
+        const double Beside = FMath::Max(0., Way.SizeSquared() - Along * Along) / FMath::Square(Along * Open);      // 0 in the middle of the picture, 1 at its edge
+        const double So = 1.3 * Beside + Wide / 3000. + Handicap - (Filmed.Get() == &One ? .25 : 0.);
+        if (So < Least) { Least = So; Best = &One; }
     };
-    if (!Him.IsHidden() && Off(Him) < 1.) return nullptr;
-    const ACharacter* Best = nullptr;
-    double Least = 1.2;
+    Try(Him, 3000., -.35);
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(&World))
-        if (const ACharacter* const One = Each.Get(); One && One != &Him && !One->IsHidden())
-            if (const double So = Off(*One); So < Least) { Least = So; Best = One; }
+        if (const ACharacter* const One = Each.Get(); One && One != &Him) Try(*One, 1500., 0.);
+    if (CVarRimCar.GetValueOnGameThread() != 0)
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(&World))
+            if (const APalmVehicle* const One = Each.Get(); One && One != &Him && One->GetVehicleKind() == EPalmVehicleKind::Car) Try(*One, 2600., .12);
     return Best;
 }
 
@@ -221,7 +234,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         return;
     }
     const APalmVehicle* const Drives = Cast<APalmVehicle>(PC->GetPawn());
-    const bool bCar = Drives && Drives->GetVehicleKind() == EPalmVehicleKind::Car, bDrives = bCar || (Drives && Drives->GetVehicleKind() == EPalmVehicleKind::Bike);
+    const bool bDrives = Drives && (Drives->GetVehicleKind() == EPalmVehicleKind::Car || Drives->GetVehicleKind() == EPalmVehicleKind::Bike);
 
     // The hour: nothing in broad daylight.
     const FPalmCityState& City = PalmCity::Now(World);
@@ -252,9 +265,22 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
     if (!Holder && (!bHour || !Make(*World))) return;
     const double Now = World->GetTimeSeconds();
+
+    // Whom the picture is about: him or what he drives, and in a film whom it shows. From one to another without a cut the lights go out here and come on there.
+    const AActor* Whom = bDrives ? static_cast<const AActor*>(Drives) : Hero;
+    if (const AActor* const Seen = PC->GetViewTarget(); Seen && Seen->IsA<ACameraActor>())
+    {
+        if (Now >= NextFace || bCut) { NextFace = Now + .3; Filmed = InPicture(*World, *Whom, Eye, Looking, Fov); }
+        if (Filmed.IsValid()) Whom = Filmed.Get();
+    }
+    else Filmed = nullptr;
+    const bool bLeaves = Stands.IsValid() && Stands.Get() != Whom && !bCut && Sides[0].Shines + Sides[1].Shines > .04f;
+    if (bLeaves) Whom = Stands.Get(); else Stands = Whom;
+    const APalmVehicle* const Rides = Cast<APalmVehicle>(Whom);
+
     if (Now >= NextLook || bCut)
     {
-        const APalmVehicle* const Own = CVarRimCar.GetValueOnGameThread() == 0 ? nullptr : bDrives ? Drives : Beside(*World, *Hero);
+        const APalmVehicle* const Own = CVarRimCar.GetValueOnGameThread() == 0 ? nullptr : Rides ? Rides : bDrives ? Drives : Beside(*World, *Hero);
         Car = Own;
         // At a cut nobody sees how it is done; else a few parts in a frame until all are told, and then a look twice a second: he may have put on another shirt.
         const int32 Told = Mark(His, Hero, bCut ? MAX_int32 : RimParts) + Mark(Cars, Own, bCut ? MAX_int32 : RimParts);
@@ -265,19 +291,11 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
 
     // Where they stand: behind him as the camera sees him, so that nothing but his edges and what looks up is lit.
-    const AActor* Whom = bDrives ? static_cast<const AActor*>(Drives) : Hero;
-    if (const AActor* const Seen = PC->GetViewTarget(); Seen && Seen->IsA<ACameraActor>())
-    {
-        if (Now >= NextFace || bCut) { NextFace = Now + .3; Filmed = InPicture(*World, *Whom, Eye, Looking); }
-        if (Filmed.IsValid()) Whom = Filmed.Get();
-    }
-    else Filmed = nullptr;
-    const bool bOther = Whom == Filmed.Get();
-    const FVector Half = bDrives && !bOther ? Drives->GetHullExtentOld() : FVector(30., 30., 90.), Centre = Whom->GetActorLocation();
-    const bool bRides = bDrives && !bOther;
-    Shape(bCar && bRides);
+    const bool bRides = Rides != nullptr;
+    const FVector Half = bRides ? Rides->GetHullExtentOld() : FVector(30., 30., 90.), Centre = Whom->GetActorLocation();
+    Shape(bRides && Rides->GetVehicleKind() == EPalmVehicleKind::Car);
     const FVector Way = Centre - Eye, View = Way.GetSafeNormal2D(.01, Looking.Vector().GetSafeNormal2D()), Right(-View.Y, View.X, 0.);
-    const FVector Nose = bRides ? Drives->GetActorForwardVector().GetSafeNormal2D() : View;
+    const FVector Nose = bRides ? Rides->GetActorForwardVector().GetSafeNormal2D() : View;
     const double Along = FMath::Abs(FVector::DotProduct(Nose, View)), Across = FMath::Abs(FVector::DotProduct(Nose, Right));
     const double Back = bRides ? Along * Half.X + Across * Half.Y + 230. : 200., Aside = bRides ? Across * Half.X * .55 + Along * Half.Y + 190. : 290., Over = bRides ? 270. : 190.;
 
@@ -315,13 +333,14 @@ void UPalmRim::Tick(float DeltaSeconds)
     Slow = FMath::Clamp(Slow + (City.Late > .2f ? DeltaSeconds : -.25f * DeltaSeconds), 0.f, 4.f);
     if (Goals[1 - Keeps].Shines > 1.5f * Goals[Keeps].Shines) Keeps = 1 - Keeps;
     if (Slow > 2.f) Goals[1 - Keeps].Shines = 0.f;
+    if (bLeaves) Goals[0].Shines = Goals[1].Shines = 0.f;
 
     for (int32 I = 0; I < 2; ++I)
     {
         UPointLightComponent* const Light = Lights[I];
         if (!Light) continue;
         FSide& Side = Sides[I];
-        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, 3.f);
+        Side.Shines = bCut ? Goals[I].Shines : FMath::FInterpTo(Side.Shines, Goals[I].Shines, DeltaSeconds, bLeaves ? 12.f : 3.f);
         Side.Colour = bCut || Side.Shines < .02f ? Goals[I].Colour : FMath::CInterpTo(Side.Colour, Goals[I].Colour, DeltaSeconds, 2.f);
         const bool bOn = Side.Shines > .01f;
         if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
@@ -347,7 +366,7 @@ FString UPalmRim::Status() const
     const auto Say = [this](int32 I) { return FString::Printf(TEXT("%.2f(%.2f,%.2f,%.2f)"), Sides[I].Shines, Sides[I].Colour.R, Sides[I].Colour.G, Sides[I].Colour.B); };
     float Lamps = 0.f;
     for (const FLinearColor& Each : Around) Lamps += Strongest(Each);
-    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Filmed.IsValid() ? TEXT("other") : TEXT("man"),
+    return FString::Printf(TEXT("t=%.0f who=%s dark=%.2f left=%s right=%s lamps=%.2f fill=%.2f his_parts=%d car_parts=%d lights=%d"), GetWorld()->GetTimeSeconds(), bWheels ? TEXT("car") : Cast<AGulfCharacter>(Stands.Get()) ? TEXT("man") : TEXT("other"),
         PalmCity::Dark(GetWorld()), *Say(0), *Say(1), Lamps, Fills, His.Parts.Num(), Cars.Parts.Num(), int32(Lights[0] && Lights[0]->GetVisibleFlag()) + int32(Lights[1] && Lights[1]->GetVisibleFlag()));
 }
 

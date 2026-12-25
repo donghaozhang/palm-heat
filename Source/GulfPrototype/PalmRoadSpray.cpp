@@ -116,9 +116,12 @@ void Mist(FSpots& Out, bool bNight)
         const double Side = Wheel & 1 ? 1. : -1.;
         for (int32 I = 0; I < (bFront ? 3 : 7); ++I)
         {
-            const FVector At((bFront ? Axle : -Axle) - 30. - 44. * I + Rng.FRandRange(-9.f, 9.f), Side * (Track + 4. * I + Rng.FRandRange(-7.f, 7.f)), 7. + 7.5 * I + Rng.FRandRange(-3.f, 5.f));
-            const float Bright = FMath::Min((bFront ? .56f : .72f) - .070f * I, bNight ? .50f : 1.f);      // from behind the whole row lies in one place: with the first ones brighter there was a lamp at the wheel
-            const double High = 17. + 9. * I, Long = 34. + 14. * I, Wide = 18. + 11. * I, Way = (I + Wheel) & 1 ? 1. : -1.;
+            FVector At((bFront ? Axle : -Axle) - 30. - 44. * I + Rng.FRandRange(-9.f, 9.f), Side * (Track + 4. * I + Rng.FRandRange(-7.f, 7.f)), 7. + 7.5 * I + Rng.FRandRange(-3.f, 5.f));
+            float Bright = FMath::Min((bFront ? .56f : .72f) - .070f * I, bNight ? .50f : 1.f);     // from behind the whole row lies in one place: with the first ones brighter there was a lamp at the wheel
+            double High = 17. + 9. * I;
+            const double Long = 34. + 14. * I, Wide = 18. + 11. * I, Way = (I + Wheel) & 1 ? 1. : -1.;
+            // The front wheels' water keeps under the sills. Higher up the cards went through the doors, and a grey patch with sharp edges blinked there each time the row was turned round.
+            if (bNight && bFront) { At.Z = 5.; High = 10. + I; Bright *= .8f; }
             const double One = FMath::DegreesToRadians(Way * (20. + 5. * ((I * 3 + Wheel * 2) % 7))), Two = FMath::DegreesToRadians(-Way * (32. + 5. * ((I * 2 + Wheel * 3 + 4) % 7)));
             Out.Spot(At, FVector(Long * FMath::Cos(One), Long * FMath::Sin(One), 3. * I), FVector(-6., 0., High), Bright, 8);
             Out.Spot(At - FVector(16., 0., 0.), FVector(Wide * FMath::Cos(Two), Wide * FMath::Sin(Two), 0.), FVector(-5., 0., High), Bright * .92f, 8, bNight && !bFront && I > 1 && I < 5);
@@ -417,7 +420,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             if (!Mist.bWanted) Mist = FMist();
             continue;
         }
-        if (FMath::Abs(Glow - Mist.GlowShown) > .04f * FMath::Max(Mist.GlowShown, 0.f)) 
+        if (FMath::Abs(Glow - Mist.GlowShown) > .04f * FMath::Max(Mist.GlowShown, 0.f))
         {
             Mist.GlowShown = Glow;
             Glows[I]->SetScalarParameterValue(TEXT("Glow"), Glow);

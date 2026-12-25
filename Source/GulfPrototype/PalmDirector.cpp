@@ -530,7 +530,7 @@ bool UPalmDirector::CutTo(APlayerController& PC)
     FRig Fresh;                             // the picture that runs goes on if this one is over before it has begun
     Fresh.Begin(Plan.Chosen, Him);
     if (bFilms) Fresh.After(Rig);
-    if (PalmCut::IsOn() && !Only.IsValid()) Fresh.Cuts();
+    if (PalmCut::IsOn() && (!Only.IsValid() || Plan.Chosen.Kind == EKind::Door)) Fresh.Cuts();          // by a door there are always two of them, he and the car, and the leaf hides nobody
     FVector At = FVector::ZeroVector;
     FRotator Way = FRotator::ZeroRotator;
     float Fov = 50.f;

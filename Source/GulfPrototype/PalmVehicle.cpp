@@ -905,7 +905,7 @@ void APalmVehicle::DriveRoad(float Dt)
         if (Wheel.Rest.X > 0.) ToePull += FMath::Sign(Wheel.Rest.Y) * Wheel.Damage;
     const float DamagePull = ToePull * .115f * FMath::Clamp(float(Road.Velocity.Size2D()) / 400.f, 0.f, 1.f);
     const float Along = FVector::DotProduct(Road.Velocity, Forward);
-    const float Pedal = WantsOutUntil < 0. ? Throttle : FMath::Abs(Along) > 60.f ? -FMath::Sign(Along) : 0.f;
+    const float Pedal = FPalmRide::Foot(*this, WantsOutUntil < 0. ? Throttle : FMath::Abs(Along) > 60.f ? -FMath::Sign(Along) : 0.f, Along, Dt);
     Road.bHeld = FPalmRide::Catches(*this);
 
     if (FPalmBeachCar::Street(GetWorld()))

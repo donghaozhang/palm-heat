@@ -1,0 +1,423 @@
+#include "PalmGaze.h"
+
+#include "GulfCharacter.h"
+#include "PalmCityState.h"
+#include "PalmMapBeachWk.h"
+#include "PalmMotion.h"
+#include "PalmPed.h"
+#include "PalmRoster.h"
+#include "PalmSkin.h"
+#include "PalmVehicle.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarPalmGaze(TEXT("palm.Gaze"), 1,
+    TEXT("1 = who is near the lens looks at things, blinks, and has lashes and brows. 0 = eyes that stare ahead, as before. At once."));
+TAutoConsoleVariable<int32> CVarPalmGazeMost(TEXT("palm.Gaze.Most"), 4, TEXT("How many people at once, the nearest."));
+TAutoConsoleVariable<int32> CVarPalmGazeHead(TEXT("palm.Gaze.Head"), 1, TEXT("1 = the head follows the eyes. 0 = the eyes alone."));
+
+// As if through the player's lens: a long one brings somebody nearer.
+constexpr float PalmGazeIn = 900.f, PalmGazeOut = 1080.f;
+constexpr float PalmGazeAside = .50f, PalmGazeUp = .30f, PalmGazeDown = .40f;       // as far as an eye turns with ease, radians
+
+UPalmMotionAnimInstance* PalmGazeBody(const ACharacter& Who) { return Who.GetMesh() ? Cast<UPalmMotionAnimInstance>(Who.GetMesh()->GetAnimInstance()) : nullptr; }
+FVector PalmGazeFace(const AActor& Who) { return Who.GetActorLocation() + FVector(0., 0., Cast<ACharacter>(&Who) ? 66. : 30.); }
+bool PalmGazeAlive(const ACharacter& Who)
+{
+    if (const APalmPed* const Ped = Cast<APalmPed>(&Who)) return Ped->IsAvailable();
+    const AGulfCharacter* const Hero = Cast<AGulfCharacter>(&Who);
+    return !Hero || !Hero->IsDead();
+}
+/** The hands and the eyes have work to do: the head is not ours. */
+bool PalmGazeBusy(const ACharacter& Who, const UPalmMotionAnimInstance& Its)
+{
+    const AGulfCharacter* const Hero = Cast<AGulfCharacter>(&Who);
+    return Its.bAims || (Hero && Hero->IsAiming());
+}
+}
+
+TStatId UPalmGaze::GetStatId() const
+{
+    RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmGaze, STATGROUP_Tickables);
+}
+
+void UPalmGaze::Deinitialize()
+{
+    Near.Reset();
+    Talks.Reset();
+    Super::Deinitialize();
+}
+
+void UPalmGaze::Talk(ACharacter* One, ACharacter* Other, float Seconds)
+{
+    UWorld* const World = One && Other ? One->GetWorld() : nullptr;
+    UPalmGaze* const Us = World ? World->GetSubsystem<UPalmGaze>() : nullptr;
+    if (!Us) return;
+    const double Now = World->GetTimeSeconds();
+    Us->Talks.RemoveAllSwap([One, Other, Now](const FPair& Each) { return Now > Each.Until || Each.One == One || Each.Other == One || Each.One == Other || Each.Other == Other; });
+    Us->Talks.Add({One, Other, Now + Seconds});
+    for (FEyes& Each : Us->Near) if (Each.Who == One || Each.Who == Other) Each.Until = 0.;     // at once
+}
+
+/** Takes somebody up. False when he is no figure of ours. */
+bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
+{
+    ACharacter* const Who = Cast<ACharacter>(Part.GetOwner());
+    USkeletalMeshComponent* const Leader = Who ? Who->GetMesh() : nullptr;
+    const USkeletalMesh* const Mesh = Part.GetSkeletalMeshAsset();
+    if (!Leader || !Mesh || !Leader->GetSkeletalMeshAsset()) return false;
+    static const FName Head(TEXT("head"));
+    const int32 Mine = Mesh->GetRefSkeleton().FindBoneIndex(Head), Moves = Leader->GetBoneIndex(Head);
+    if (Moves == INDEX_NONE || !Mesh->GetRefBasesInvMatrix().IsValidIndex(Mine)) return false;
+    FEyes Each;
+    Each.Who = Who;
+    Each.Part = &Part;
+    Each.Leader = Leader;
+    Each.Figure = Mesh;
+    Each.Rest = FMatrix(Mesh->GetRefBasesInvMatrix()[Mine]);
+    Each.Head = Moves;
+    const FVector4 At = UPalmSkin::EyeOf(Mesh->GetName().Contains(TEXT("Female_")));
+    Each.Middle = FVector(0., At.Y, At.Z);
+    Each.Has = UPalmSkin::Near(&Part, true);
+    const double Now = GetWorld()->GetTimeSeconds();
+    Each.NextBlink = Now + FMath::FRandRange(.3f, 3.f);
+    Each.NextCar = Now + FMath::FRandRange(0.f, 1.f);
+    Each.NextFolk = Now + FMath::FRandRange(.5f, 3.f);
+    if (const UPalmMotionAnimInstance* const Its = PalmGazeBody(*Who)) { Each.Told = Its->HeadYaw; Each.ToldPitch = Its->HeadPitch; Each.HeadYaw = Its->GazeYaw; Each.HeadPitch = Its->GazePitch; }
+    Near.Add(Each);
+    ++Met;
+    if (!bSaid)
+    {
+        bSaid = true;
+        UE_LOG(LogTemp, Display, TEXT("PALM_GAZE start %s has=%d (1 lids, 2 eyes, 4 lashes that move, 8 brows only)"), *Mesh->GetName(), Each.Has);
+    }
+    return true;
+}
+
+void UPalmGaze::Leave(FEyes& Each)
+{
+    Each.bLeaves = true;
+    if (USkeletalMeshComponent* const Part = Each.Part.Get())
+    {
+        UPalmSkin::Near(Part, false);
+        if (Each.Has)
+        {
+            Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(0., 0., 0., 0.));
+            Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(0., 0., 0., 0.));
+        }
+    }
+    Each.Has = 0;
+}
+
+/** Who is near the lens now. */
+void UPalmGaze::Choose(const FVector& Eye, const FRotator& Way, float Fov, double Now, bool bCut)
+{
+    struct FBid { USkeletalMeshComponent* Part; float Far; bool bHas; };
+    TArray<FBid, TInlineAllocator<16>> Bids;
+    TArray<USkeletalMeshComponent*> All;
+    UPalmSkin::Everybody(GetWorld(), All);
+    const float Half = FMath::DegreesToRadians(FMath::Clamp(Fov, 4.f, 130.f)) * .5f, Zoom = FMath::Tan(Half) / .839f, Edge = FMath::Cos(FMath::Min(Half * 1.15f + .12f, 1.5f));
+    const FVector Ahead = Way.Vector();
+    for (USkeletalMeshComponent* const Part : All)
+    {
+        const AActor* const Who = Part->GetOwner();
+        if (!Who || Who->IsHidden() || !Part->IsVisible() || Part->bHiddenInGame) continue;
+        const FVector To = Part->Bounds.Origin + FVector(0., 0., Part->Bounds.BoxExtent.Z * .75) - Eye;
+        const float Far = float(To.Size()), Like = Far * Zoom;
+        FEyes* const Mine = Near.FindByPredicate([Part](const FEyes& Each) { return Each.Part == Part && !Each.bLeaves; });
+        if (Like > (Mine ? PalmGazeOut : PalmGazeIn)) continue;
+        const bool bSeen = Far < 120.f || FVector::DotProduct(To, Ahead) > Far * Edge;
+        if (Mine) { if (bSeen) Mine->Unseen = 0.; else if (Mine->Unseen == 0.) Mine->Unseen = Now; }
+        if (!bSeen && (!Mine || bCut || Now > Mine->Unseen + 1.5)) continue;
+        Bids.Add({Part, Like - (Mine ? 90.f : 0.f) + (bSeen ? 0.f : 600.f), Mine != nullptr});
+    }
+    Bids.Sort([](const FBid& A, const FBid& B) { return A.Far < B.Far; });
+    const int32 Most = FMath::Clamp(CVarPalmGazeMost.GetValueOnGameThread(), 0, 12);
+    if (Bids.Num() > Most) Bids.SetNum(Most);
+    for (FEyes& Each : Near) if (!Each.bLeaves && !Bids.ContainsByPredicate([&Each](const FBid& Bid) { return Each.Part == Bid.Part; })) Leave(Each);
+    // New paints make the figure's picture anew on the graphics card, so there is one a time. After a cut nobody saw him before, and all come at once.
+    for (const FBid& Bid : Bids)
+    {
+        if (Bid.bHas) continue;
+        Near.RemoveAllSwap([&Bid](const FEyes& Each) { return Each.Part == Bid.Part; });       // he was just leaving
+        if (Meet(*Bid.Part) && !bCut) break;
+    }
+}
+
+/** What he looks at next. */
+void UPalmGaze::Think(FEyes& Each, double Now)
+{
+    ACharacter* const Who = Each.Who.Get();
+    const EAt Was = Each.At;
+    const auto Take = [&Each, Now, this, Was](EAt At, const AActor* Target, const FVector& There, float Seconds)
+    {
+        Each.At = At;
+        Each.Target = Target;
+        Each.There = There;
+        Each.Until = Now + Seconds;
+        Each.Since = Now;
+        Each.Jump = 0.f;
+        Each.FromYaw = Each.Yaw;
+        Each.FromPitch = Each.Pitch;
+        if (Was != At) ++Looks[int32(At)];
+    };
+    const FVector Face = PalmGazeFace(*Who);
+    const float Heading = float(Who->GetActorRotation().Yaw), Goes = float(Who->GetVelocity().Size2D());
+    const auto AsideOf = [&Face, Heading](const FVector& P) { return FMath::Abs(FMath::FindDeltaAngleDegrees(Heading, float((P - Face).Rotation().Yaw))); };
+
+    for (const FPair& Pair : Talks)
+    {
+        const ACharacter* const Other = Pair.One == Who ? Pair.Other.Get() : Pair.Other == Who ? Pair.One.Get() : nullptr;
+        if (!Other || Now > Pair.Until || AsideOf(Other->GetActorLocation()) > 115.f) continue;
+        // One looks at the other for some seconds, past him for one, and back.
+        if (Was == EAt::Talk && FMath::FRand() < .55f) { Take(EAt::Nothing, nullptr, FVector::ZeroVector, FMath::FRandRange(.5f, 1.1f)); Each.Aside = FMath::FRandRange(-16.f, 16.f); Each.Up = FMath::FRandRange(-12.f, 7.f); return; }
+        Take(EAt::Talk, Other, FVector::ZeroVector, FMath::Min(float(Pair.Until - Now), FMath::FRandRange(1.6f, 3.4f)));
+        return;
+    }
+    if (Now - BangAt < 1.6 && Each.Heard != BangAt && Now > BangAt + .16 && AsideOf(Bang) < 125.f)
+    {
+        Each.Heard = BangAt;
+        Take(EAt::Bang, nullptr, Bang, FMath::FRandRange(1.f, 2.2f));
+        Each.Blink = Each.Blink < 0.f ? 0.f : Each.Blink;       // and winces
+        return;
+    }
+    if (Now >= Each.NextCar)
+    {
+        Each.NextCar = Now + .3;
+        const AActor* Best = nullptr;
+        float Nearest = 1900.f;
+        for (const TWeakObjectPtr<APalmVehicle>& Ride : UPalmRoster::Cars(GetWorld()))
+        {
+            const APalmVehicle* const Car = Ride.Get();
+            if (!Car || Car->GetSpeedKmh() < 16.f) continue;
+            const float Far = float(FVector::Dist2D(Car->GetActorLocation(), Face)) * (30.f / FMath::Clamp(Car->GetSpeedKmh(), 16.f, 90.f));       // a fast one counts from further away
+            if (Far < Nearest && AsideOf(Car->GetActorLocation()) < 95.f) { Nearest = Far; Best = Car; }
+        }
+        if (Best)
+        {
+            Each.NextCar = Now + FMath::FRandRange(3.5f, 8.f);
+            Take(EAt::Car, Best, FVector::ZeroVector, FMath::FRandRange(.8f, 1.9f));
+            return;
+        }
+    }
+    if (Now >= Each.NextFolk)
+    {
+        Each.NextFolk = Now + .5;
+        const ACharacter* Best = nullptr;
+        float Nearest = 560.f;
+        for (const TWeakObjectPtr<ACharacter>& One : UPalmRoster::People(GetWorld()))
+        {
+            const ACharacter* const Other = One.Get();
+            if (!Other || Other == Who || Other->IsHidden()) continue;
+            const float Far = float(FVector::Dist(Other->GetActorLocation(), Who->GetActorLocation()));
+            if (Far < Nearest && AsideOf(Other->GetActorLocation()) < 72.f) { Nearest = Far; Best = Other; }
+        }
+        if (Best)
+        {
+            Each.NextFolk = Now + FMath::FRandRange(3.f, 7.f);
+            Take(EAt::Somebody, Best, FVector::ZeroVector, FMath::FRandRange(.9f, 2.3f));
+            return;
+        }
+    }
+    // Nothing much: somewhere before him, further aside the longer he stands. Who walks looks where he goes, and now and then at his feet.
+    Take(EAt::Nothing, nullptr, FVector::ZeroVector, Goes > 60.f ? FMath::FRandRange(.7f, 2.2f) : FMath::FRandRange(.8f, 3.2f));
+    const float Wide = Goes > 60.f ? 9.f : FMath::FRand() < .3f ? 27.f : 13.f;
+    Each.Aside = FMath::FRandRange(-Wide, Wide);
+    Each.Up = Goes > 60.f && FMath::FRand() < .25f ? FMath::FRandRange(-17.f, -9.f) : FMath::FRandRange(-6.f, 3.f);
+}
+
+/** His eyes, lids and head in this frame. False: he can be forgotten. */
+bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
+{
+    ACharacter* const Who = Each.Who.Get();
+    USkeletalMeshComponent* const Part = Each.Part.Get();
+    USkeletalMeshComponent* const Leader = Each.Leader.Get();
+    UPalmMotionAnimInstance* const Its = Who ? PalmGazeBody(*Who) : nullptr;
+    if (!Part || !Leader || !Its || Part->GetSkeletalMeshAsset() != Each.Figure.Get())
+    {
+        if (Its) Its->GazeYaw = Its->GazePitch = 0.f;
+        if (Part && !Each.bLeaves) Leave(Each);
+        return false;
+    }
+    if (Each.bLeaves)       // the head goes back to where the others want it, and then we let go of him
+    {
+        Each.HeadYaw = FMath::FInterpTo(Each.HeadYaw, 0.f, Dt, 5.f);
+        Each.HeadPitch = FMath::FInterpTo(Each.HeadPitch, 0.f, Dt, 5.f);
+        const bool bStill = FMath::Abs(Each.HeadYaw) + FMath::Abs(Each.HeadPitch) > .6f;
+        Its->GazeYaw = bStill ? Each.HeadYaw : 0.f;
+        Its->GazePitch = bStill ? Each.HeadPitch : 0.f;
+        return bStill;
+    }
+    const TArray<FTransform>& Bones = Leader->GetComponentSpaceTransforms();
+    if (!Bones.IsValidIndex(Each.Head)) return true;
+    const FMatrix Turned = Each.Rest * Bones[Each.Head].ToMatrixWithScale() * Part->GetComponentTransform().ToMatrixWithScale();
+    const float Big = float(Turned.GetScaleVector().X);
+    if (Big < .01f) return true;
+    const FQuat Turn = FQuat(Turned.RemoveTranslation().GetMatrixWithoutScale()).GetNormalized();
+    const FVector Middle = Turned.TransformPosition(Each.Middle);
+
+    const bool bAlive = PalmGazeAlive(*Who), bBusy = PalmGazeBusy(*Who, *Its);
+    Each.Gone = FMath::Clamp(Each.Gone + (bAlive ? -Dt * 3.f : Dt * 1.4f), 0.f, 1.f);
+
+    // Somebody else may be turning his head already (UPalmReact, UPalmFear, the police). It goes a part of the way in each frame, so how fast it goes tells how far it still has to: the eyes are there first.
+    if (Dt > .001f)
+    {
+        const float Keep = FMath::Exp(-Dt / .05f);
+        Each.Lead = FMath::Lerp(FMath::Clamp((Its->HeadYaw - Each.Told) / Dt / 5.5f, -30.f, 30.f), Each.Lead, Keep);
+        Each.LeadPitch = FMath::Lerp(FMath::Clamp((Its->HeadPitch - Each.ToldPitch) / Dt / 5.5f, -18.f, 18.f), Each.LeadPitch, Keep);
+        Each.Told = Its->HeadYaw;
+        Each.ToldPitch = Its->HeadPitch;
+    }
+    const bool bTold = FMath::Abs(Its->HeadYaw) + FMath::Abs(Its->HeadPitch) > 7.f || FMath::Abs(Each.Lead) > 5.f;
+
+    if (bAlive && Now >= Each.Until) Think(Each, Now);
+    const AActor* const Target = Each.Target.Get();
+    if (!Target && (Each.At == EAt::Talk || Each.At == EAt::Car || Each.At == EAt::Somebody)) Each.At = EAt::Nothing;
+
+    // Where that is, seen from his body and then from his head as it is held now: whatever the clip does with the head, the eyes stay on it.
+    const FRotator Body = Who->GetActorRotation();
+    FVector Way;
+    float Wants = 0.f, WantsUp = 0.f;       // degrees from where the body faces, to the right and up
+    if (Each.At == EAt::Nothing)
+    {
+        Way = FRotator(Each.Up + (bTold ? Its->HeadPitch + Each.LeadPitch : 0.f), Body.Yaw + Each.Aside + (bTold ? Its->HeadYaw + Each.Lead : 0.f), 0.f).Vector();
+        Wants = FMath::Abs(Each.Aside) > 6.f ? Each.Aside * .5f : 0.f;
+        WantsUp = Each.Up * .3f;
+    }
+    else
+    {
+        Way = ((Target ? PalmGazeFace(*Target) : Each.There) - Middle).GetSafeNormal(1.e-4, Body.Vector());
+        const FRotator To = Way.Rotation();
+        Wants = FMath::Clamp(float(FMath::FindDeltaAngleDegrees(Body.Yaw, To.Yaw)) * (Each.At == EAt::Somebody ? .55f : .78f), -62.f, 62.f);
+        WantsUp = float(FMath::Clamp(To.Pitch, -24., 20.)) * .6f;
+    }
+    if (!bAlive) { Way = Turn.RotateVector(FVector::YAxisVector); Wants = WantsUp = 0.f; }
+
+    // The head is late, and slower.
+    const float Share = !CVarPalmGazeHead.GetValueOnGameThread() || bBusy || bTold ? 0.f : float(Who->GetVelocity().Size2D()) > 420.f ? .35f : 1.f;
+    const bool bWaits = Now < Each.Since + (Each.At == EAt::Bang ? .06 : .17);
+    if (!bWaits || Share == 0.f)
+    {
+        FMath::CriticallyDampedSmoothing(Each.HeadYaw, Each.HeadYawBy, Wants * Share, 0.f, Dt, Each.At == EAt::Bang ? .20f : .34f);
+        FMath::CriticallyDampedSmoothing(Each.HeadPitch, Each.HeadPitchBy, WantsUp * Share, 0.f, Dt, .34f);
+    }
+    Its->GazeYaw = Each.HeadYaw;
+    Its->GazePitch = Each.HeadPitch;
+    if (!Each.Has) return true;
+
+    // An eye is never still: every half second it moves a little, and from one eye of who speaks to him to the other.
+    if (Now >= Each.NextDart)
+    {
+        const float Much = Each.At == EAt::Talk ? .040f : .016f;
+        Each.NextDart = Now + FMath::FRandRange(.25f, Each.At == EAt::Talk ? .8f : 1.1f);
+        Each.DartYaw = FMath::FRandRange(-Much, Much);
+        Each.DartPitch = FMath::FRandRange(-Much, Much) * .6f;
+    }
+    const FVector Local = Turn.UnrotateVector(Way);
+    const float GoalYaw = FMath::Clamp(float(FMath::Atan2(Local.X, FMath::Max(Local.Y, .05))) + Each.DartYaw, -PalmGazeAside, PalmGazeAside);
+    const float GoalPitch = FMath::Clamp(float(FMath::Atan2(Local.Z, FMath::Max(FVector2D(Local.X, Local.Y).Size(), .05))) + Each.DartPitch, -PalmGazeDown, PalmGazeUp);
+    const float Off = FMath::Max(FMath::Abs(GoalYaw - Each.Yaw), FMath::Abs(GoalPitch - Each.Pitch));
+    if (Each.Jump >= 1.f && Off > .055f) { Each.Jump = 0.f; Each.FromYaw = Each.Yaw; Each.FromPitch = Each.Pitch; }
+    if (Each.Jump <= 0.f)
+    {
+        Each.JumpFor = .028f + .075f * FMath::Min(Off, 1.f);
+        if (Off > .24f && Each.Blink < 0.f && FMath::FRand() < .6f) Each.Blink = 0.f;       // far aside the lids fall on the way
+    }
+    if (Each.Jump < 1.f)
+    {
+        Each.Jump = FMath::Min(1.f, FMath::Max(Each.Jump, 0.f) + Dt / Each.JumpFor);
+        const float S = Each.Jump * Each.Jump * (3.f - 2.f * Each.Jump);
+        Each.Yaw = FMath::Lerp(Each.FromYaw, GoalYaw, S);
+        Each.Pitch = FMath::Lerp(Each.FromPitch, GoalPitch, S);
+    }
+    else { Each.Yaw = GoalYaw; Each.Pitch = GoalPitch; }
+
+    // The lids: down in seven hundredths of a second, up in thirteen.
+    float Shut = 0.f;
+    if (bAlive && Each.Blink < 0.f && Now >= Each.NextBlink) Each.Blink = 0.f;
+    if (Each.Blink >= 0.f)
+    {
+        if (Each.Blink == 0.f) { ++Blinks; Each.NextBlink = Now + (FMath::FRand() < .14f ? FMath::FRandRange(.25f, .5f) : FMath::FRandRange(1.8f, 5.8f)); }
+        Each.Blink += Dt;
+        const float T = Each.Blink;
+        Shut = T < .07f ? FMath::SmoothStep(0.f, .07f, T) : T < .10f ? 1.f : 1.f - FMath::SmoothStep(.10f, .23f, T);
+        if (T >= .23f) Each.Blink = -1.f;
+    }
+    const float With = Each.Pitch < 0.f ? -Each.Pitch * .55f : -Each.Pitch * .30f;          // the upper lid lies on the ball and goes with it
+    const float Bright = 1.f - PalmCity::Dark(this);
+    const float Rest = FMath::Clamp(With + .05f * Bright - (Each.At == EAt::Bang ? .12f : 0.f), -.11f, .5f);
+    Shut = FMath::Max(FMath::Lerp(Rest, 1.f, FMath::Clamp(Shut, 0.f, 1.f)), Each.Gone * .93f);
+    const float Low = FMath::Clamp(.16f * Bright + (Each.At == EAt::Talk ? .14f : 0.f) + FMath::Max(0.f, -Each.Pitch) * .1f, 0.f, 1.f);
+
+    const double Long = FMath::Sqrt(Big);
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(Turn.X * Long, Turn.Y * Long, Turn.Z * Long, Turn.W * Long));
+    Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(Each.Yaw, Each.Pitch, Shut, Low));
+    return true;
+}
+
+void UPalmGaze::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    UWorld* const World = GetWorld();
+    if (!World) return;
+    if (!CVarPalmGaze.GetValueOnGameThread())
+    {
+        for (FEyes& Each : Near)
+        {
+            if (!Each.bLeaves) Leave(Each);
+            const ACharacter* const Who = Each.Who.Get();
+            if (UPalmMotionAnimInstance* const Its = Who ? PalmGazeBody(*Who) : nullptr) Its->GazeYaw = Its->GazePitch = 0.f;
+        }
+        Near.Reset();
+        return;
+    }
+    const double From = FPlatformTime::Seconds(), Now = World->GetTimeSeconds();
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    FVector Eye;
+    FRotator Way;
+    float Fov = 80.f;
+    if (!PC || !PalmBeachWalk::View(*PC, Eye, Way, Fov)) return;
+    PalmCity::Since(this, Seen, [this](const FPalmEvent& Event)
+    {
+        if (Event.Kind != EPalmEvent::Down && Event.Kind != EPalmEvent::Thrown && Event.At > BangAt + .8) { Bang = Event.Where; BangAt = Event.At; }
+    });
+    const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.);
+    LastEye = Eye;
+    if (bCut || Now >= NextChoice)
+    {
+        NextChoice = Now + .2;
+        Choose(Eye, Way, Fov, Now, bCut);
+        for (FEyes& Each : Near) if (USkeletalMeshComponent* const Part = Each.bLeaves ? nullptr : Each.Part.Get()) Each.Has = UPalmSkin::Near(Part, true);     // he may have been dressed anew
+    }
+    for (int32 I = Near.Num() - 1; I >= 0; --I) if (!Live(Near[I], Now, DeltaSeconds)) Near.RemoveAtSwap(I);
+
+    const double Ms = (FPlatformTime::Seconds() - From) * 1000.;
+    Spent += Ms;
+    Worst = FMath::Max(Worst, Ms);
+    ++Frames;
+}
+
+FString UPalmGaze::Status() const
+{
+    FString Who;
+    for (const FEyes& Each : Near) if (const USkeletalMesh* const Mesh = Each.Figure.Get()) Who += FString::Printf(TEXT(" %s:%d%s"), *Mesh->GetName().Right(10), Each.Has, Each.bLeaves ? TEXT("(leaves)") : TEXT(""));
+    return FString::Printf(TEXT("near=%d met=%d blinks=%d looks: talk=%d bang=%d car=%d somebody=%d ms=%.3f worst=%.2f who:%s"), Near.Num(), Met, Blinks,
+        Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Frames ? Spent / Frames : 0., Worst, *Who);
+}
+
+namespace
+{
+FAutoConsoleCommandWithWorldAndArgs CmdPalmGazeStatus(TEXT("palm.Gaze.Status"), TEXT("palm.Gaze.Status: one line, whose eyes are alive now, how often they blinked and what they looked at, and what it cost."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        if (const UPalmGaze* const Us = World ? World->GetSubsystem<UPalmGaze>() : nullptr) UE_LOG(LogTemp, Display, TEXT("PALM_GAZE status %s"), *Us->Status());
+    }));
+}

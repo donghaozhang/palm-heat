@@ -34,6 +34,9 @@ struct FPalmBoardNewB
     // At the right door the leaf is heard when it moves, for there he is also under way in the seats.
     static bool HearsDoor(const APalmVehicle& Car);
 
+    // Cut short by his death or because the game took him away. True: from here on the leaf falls shut by itself. The dead man's place is by the car where he was last seen, if there is room.
+    static bool BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPlace, bool& bOutPlaced);
+
 private:
     static bool Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side);
     static bool Knows(const APalmVehicle& Car, const ACharacter* Who, float Side, bool bOut);

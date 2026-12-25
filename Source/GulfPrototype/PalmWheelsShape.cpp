@@ -197,17 +197,20 @@ float Gap(const FCell& Cell, float R)
     return FMath::Max(FMath::DegreesToRadians(Cell.Degrees * .5f) - Bar / FMath::Max(R, 1.f), .004f);
 }
 /** How far below its middle the face lies near an edge: a quarter of a circle. T: 0 far from the edge, 1 at it. */
+constexpr float EdgeWide = .8f;         // cm
 float Falls(float Bevel, float T) { return Bevel * (1.f - FMath::Sqrt(FMath::Max(0.f, 1.f - T * T))); }
 /** How far out the brake disc stands: behind the spokes, with room for what holds it. */
 float DiscAt(EStyle Style) { const FFace& Face = Faces[Style]; return FMath::Min(-.6f, Front(Face, Sizes[Style].Brake * .8f) - Face.Deep - 5.2f); }
+/** And how far from the axle that goes. */
+float Reach(EStyle Style) { return FMath::Min(Sizes[Style].Brake + 2.6f, Faces[Style].To - 3.f); }
 
 void Openings(EStyle Style, bool bFine, FShape& Into)
 {
     const FFace& Face = Faces[Style];
     const FPaint& Paint = Paints[Style];
-    const int32 Na = !bFine ? 3 : Style == Cover ? 5 : 7, Nr = !bFine ? 3 : Style == Cover ? 5 : 7, Round = 2 * (Na + Nr);
-    TArray<float> Rings;
-    if (bFine) Rings = { 0.f, .45f, .74f, .86f, .95f, 1.f }; else Rings = { 0.f, .7f, 1.f };
+    const int32 Na = !bFine ? 3 : Style == Cover ? 6 : 10, Nr = !bFine ? 3 : Style == Cover ? 6 : 9, Round = 2 * (Na + Nr);
+    TArray<float> Rings;                // -1 lies on the border to the next one; the edge begins to fall away at 0, and 1 is in the opening
+    if (bFine) Rings = { -1.f, -.5f, 0.f, .45f, .72f, .91f, 1.f }; else Rings = { -1.f, 0.f, 1.f };
     float Middle = 0.f;
     for (int32 Time = 0; Time < Face.Times; ++Time)
         for (int32 K = 0; K < Face.Num; ++K)
@@ -234,12 +237,13 @@ void Openings(EStyle Style, bool bFine, FShape& Into)
             Sheet(Into, Round, 0, Rings.Num() - 1, Rings.Num(), 1.f, [&](int32 C, int32 R, FPoint& Is)
             {
                 const FVector2f B = Border(C), In = Edge(B, 1.f), Out(FMath::Lerp(Face.From, Face.To, .5f + .5f * B.Y), At + B.X * Half);
-                const float T = Rings[R], Far = FMath::Lerp(Out.X, In.X, T);
+                // Its edge is as broad here as in the picture of it, wherever the next one begins, and it leans as the whole face does there. From the points beside it the polish would crease where two meet.
+                const FVector3f Way = Turned(In.X, In.Y, 0.f) - Turned(Out.X, Out.Y, 0.f);
+                const float Length = FMath::Max(Way.Size(), .01f), Broad = FMath::Min(EdgeWide, .6f * Length), Ring = Rings[R], Part = Broad / Length, T = Ring < 0.f ? (1.f + Ring) * (1.f - Part) : 1.f - Part * (1.f - Ring);
+                const float Far = FMath::Lerp(Out.X, In.X, T), Turn = FMath::Lerp(Out.Y, In.Y, T), Lean = (Front(Face, Far + .1f) - Front(Face, Far - .1f)) / .2f, X = FMath::Clamp(Ring, 0.f, .985f);
                 Is = Dressed(Paint.Face, Spoke);
-                Is.P = Turned(Far, FMath::Lerp(Out.Y, In.Y, T), Front(Face, Far) - Falls(Face.Bevel, FMath::Max(0.f, (T - .5f) / .5f)));
-                if (R > 0) return;
-                const float Lean = (Front(Face, Far + .1f) - Front(Face, Far - .1f)) / .2f;             // shared with the next one: it has to lean the same way in both
-                Is.N = (Turned(-Lean, Out.Y, 1.f)).GetSafeNormal();
+                Is.P = Turned(Far, Turn, Front(Face, Far) - Falls(Face.Bevel, FMath::Max(Ring, 0.f)));
+                Is.N = (Turned(-Lean, Turn, 1.f) + Way * (Face.Bevel * X / FMath::Sqrt(1.f - X * X) / (Broad * Length))).GetSafeNormal();
             });
             Sheet(Into, Round, 0, 2, 3, 1.f, [&](int32 C, int32 R, FPoint& Is)
             {
@@ -269,6 +273,8 @@ constexpr float Pen = .092f;
 const FLetter Letters[] =
 {
     { 'A', .74f, 3, { .06f,.05f, .37f,.95f, .68f,.05f } }, { 'a', .74f, 2, { .18f,.32f, .56f,.32f } },
+    { 'B', .66f, 9, { .08f,.5f, .38f,.5f, .56f,.38f, .56f,.20f, .42f,.08f, .08f,.08f, .08f,.92f, .38f,.92f, .52f,.78f } }, { 'b', .66f, 3, { .52f,.78f, .52f,.62f, .38f,.5f } },
+    { 'C', .66f, 8, { .58f,.76f, .42f,.92f, .24f,.92f, .08f,.74f, .08f,.26f, .24f,.08f, .42f,.08f, .58f,.24f } },
     { 'D', .68f, 7, { .08f,.08f, .08f,.92f, .38f,.92f, .60f,.72f, .60f,.28f, .38f,.08f, .08f,.08f } },
     { 'E', .58f, 4, { .54f,.92f, .08f,.92f, .08f,.08f, .54f,.08f } }, { 'e', .58f, 2, { .08f,.5f, .46f,.5f } },
     { 'G', .70f, 9, { .60f,.76f, .44f,.92f, .26f,.92f, .08f,.74f, .08f,.26f, .26f,.08f, .62f,.08f, .62f,.46f, .38f,.46f } },
@@ -284,17 +290,31 @@ const FLetter Letters[] =
     { 'S', .64f, 10, { .54f,.78f, .40f,.92f, .24f,.92f, .08f,.77f, .08f,.62f, .54f,.40f, .54f,.24f, .40f,.08f, .22f,.08f, .06f,.22f } },
     { 'T', .62f, 2, { .02f,.92f, .60f,.92f } }, { 't', .62f, 2, { .31f,.92f, .31f,.05f } },
     { 'U', .66f, 6, { .08f,.95f, .08f,.26f, .24f,.08f, .42f,.08f, .58f,.26f, .58f,.95f } },
+    { 'V', .70f, 3, { .05f,.95f, .35f,.07f, .65f,.95f } },
+    { 'X', .68f, 2, { .06f,.95f, .62f,.05f } }, { 'x', .68f, 2, { .62f,.95f, .06f,.05f } },
     { 'W', .92f, 5, { .06f,.95f, .24f,.08f, .46f,.66f, .68f,.08f, .86f,.95f } },
     { '0', .62f, 9, { .24f,.08f, .38f,.08f, .54f,.26f, .54f,.74f, .38f,.92f, .24f,.92f, .08f,.74f, .08f,.26f, .24f,.08f } },
     { '1', .34f, 3, { .04f,.74f, .22f,.92f, .22f,.05f } },
     { '2', .60f, 6, { .08f,.76f, .24f,.92f, .40f,.92f, .54f,.76f, .08f,.08f, .56f,.08f } },
     { '3', .60f, 7, { .08f,.92f, .52f,.92f, .28f,.56f, .54f,.38f, .54f,.24f, .38f,.08f, .08f,.08f } },
+    { '4', .62f, 4, { .44f,.05f, .44f,.92f, .06f,.32f, .58f,.32f } },
     { '5', .60f, 8, { .52f,.92f, .10f,.92f, .10f,.56f, .38f,.56f, .54f,.40f, .54f,.24f, .38f,.08f, .08f,.08f } },
     { '6', .62f, 9, { .48f,.92f, .24f,.92f, .08f,.74f, .08f,.24f, .24f,.08f, .38f,.08f, .54f,.24f, .54f,.38f, .38f,.54f } }, { 6, .62f, 2, { .38f,.54f, .10f,.54f } },
     { '7', .58f, 3, { .06f,.92f, .54f,.92f, .20f,.05f } },
     { '8', .62f, 9, { .20f,.52f, .08f,.68f, .22f,.92f, .40f,.92f, .54f,.68f, .42f,.52f, .54f,.30f, .40f,.08f, .22f,.08f } }, { 8, .62f, 3, { .22f,.08f, .08f,.30f, .20f,.52f } }
 };
 bool Writes(char Is, char Word) { return Is == Word || Is == (Word <= '9' ? Word - '0' : Word + 32); }
+/** Where the strokes of a sign begin in the list; behind the end for one it does not have. A sign has one or two. */
+int32 Strokes(char Word)
+{
+    struct FBegins
+    {
+        uint8 At[128];
+        FBegins() { for (int32 I = 0; I < 128; ++I) { At[I] = uint8(UE_ARRAY_COUNT(Letters)); for (int32 K = 0; K < int32(UE_ARRAY_COUNT(Letters)); ++K) if (I > 32 && Letters[K].Is == I) { At[I] = uint8(K); break; } } }
+    };
+    static const FBegins Begins;
+    return Begins.At[uint8(Word) & 127];
+}
 
 /** From the ink of a word, in heights of a letter; X, Y from its lower left. */
 float FromInk(const char* Word, float X, float Y)
@@ -303,9 +323,9 @@ float FromInk(const char* Word, float X, float Y)
     for (; *Word; ++Word)
     {
         float Wide = .36f;
-        for (const FLetter& L : Letters)
+        for (int32 K = Strokes(*Word); K < int32(UE_ARRAY_COUNT(Letters)) && Writes(Letters[K].Is, *Word); ++K)
         {
-            if (!Writes(L.Is, *Word)) continue;
+            const FLetter& L = Letters[K];
             Wide = L.Wide;
             if (X < -.3f || X > Wide + .3f) continue;
             for (int32 I = 0; I + 1 < L.Num; ++I)
@@ -324,9 +344,8 @@ float Long(const char* Word)
     float Sum = -.16f;
     for (; *Word; ++Word)
     {
-        float Wide = .36f;
-        for (const FLetter& L : Letters) if (L.Is == *Word) Wide = L.Wide;
-        Sum += Wide + .16f;
+        const int32 K = Strokes(*Word);
+        Sum += (K < int32(UE_ARRAY_COUNT(Letters)) ? Letters[K].Wide : .36f) + .16f;
     }
     return Sum;
 }
@@ -347,6 +366,26 @@ float Blot(float X, float Y, int32 Again)
 }
 
 const FSize& SizeOf(EStyle Style) { return Sizes[FMath::Clamp(int32(Style), 0, int32(Styles) - 1)]; }
+
+void Behind(EStyle Style, FLinearColor& Where, FLinearColor& Pads)
+{
+    const FCoat& Coat = Paints[Style].Caliper;
+    Where = FLinearColor(DiscAt(Style), Sizes[Style].Brake, Reach(Style), 0.f);
+    Pads = FLinearColor(Coat.Colour.X, Coat.Colour.Y, Coat.Colour.Z, Coat.Metal);
+}
+
+void Ring(const TArray<FColor>& Dots, TArray<FColor>& Into)
+{
+    constexpr int32 Rows = 4;
+    Into.SetNumUninitialized(High * Rows);
+    for (int32 Y = 0; Y < High; ++Y)
+    {
+        uint32 R = 0, G = 0, B = 0, A = 0;
+        for (int32 X = 0; X < Wide; ++X) { const FColor& Dot = Dots[Y * Wide + X]; R += Dot.R; G += Dot.G; B += Dot.B; A += Dot.A; }
+        const FColor Is(uint8((R + Wide / 2) / Wide), uint8((G + Wide / 2) / Wide), uint8((B + Wide / 2) / Wide), uint8((A + Wide / 2) / Wide));
+        for (int32 K = 0; K < Rows; ++K) Into[K * High + Y] = Is;
+    }
+}
 
 void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
 {
@@ -412,9 +451,8 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
 void Caliper(EStyle Style, FShape& Into)
 {
     const FSize& S = Sizes[Style];
-    const FFace& Face = Faces[Style];
     const FPoint Like = Dressed(Paints[Style].Caliper, Plain);
-    const float Out = DiscAt(Style), Top = FMath::Min(S.Brake + 2.6f, Face.To - 3.f), Low = S.Brake - 5.6f, Near = Out + 3.5f, Far = Out - 5.4f;
+    const float Out = DiscAt(Style), Top = Reach(Style), Low = S.Brake - 5.6f, Near = Out + 3.5f, Far = Out - 5.4f;
     // Over the edge of the disc like a hand: its outer cheek, its back, its inner cheek. The cheeks get lower towards the ends.
     const float Line[][2] = { { Low, Near - .5f }, { Low + .5f, Near }, { Top - 1.5f, Near }, { Top - .4f, Near - .5f }, { Top, Near - 1.5f }, { Top, Far + 1.4f }, { Top - 1.f, Far }, { Low, Far } };
     constexpr int32 Cols = 14;
@@ -455,8 +493,13 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
     static const char* const Names[Styles] = { "TIDEGRIP GT", "MARLOWE", "SALTWIND", "MUDHOOK" };
     static const char* const Marks[Styles] = { "P225 60 R15", "P205 75 R15", "155 80 R13", "31 10 R15" };
     static const float Tallest[Styles] = { 3.1f, 1.7f, 1.6f, 4.2f };                                            // of a letter
+    // The small print every tyre has: too small to read from a car away, but without it the rubber looks poured.
+    static const char* const Small[3] = { "TUBELESS RADIAL  STEEL BELTED", "MAX LOAD 1477 LBS AT 35 PSI", "TREADWEAR 220  TRACTION A" };
+    static const float SmallAt[3] = { .16f, .5f, .84f };
     const float SideLong = (S.Tall - S.Rim) * 1.1f, Mid = .5f * (S.Rim + S.Tall), Name = Tallest[Style], Mark = Style == Rough ? 1.7f : 1.15f;
-    const float NameLong = Long(Names[Style]) * Name, MarkLong = Long(Marks[Style]) * Mark;
+    const float NameLong = Long(Names[Style]) * Name, MarkLong = Long(Marks[Style]) * Mark, Print = Style == Rough ? .78f : .56f, PrintFrom = SideLong * (Style == Steel ? .665f : .205f);
+    float PrintLong[3];
+    for (int32 K = 0; K < 3; ++K) PrintLong[K] = Long(Small[K]) * Print;
     for (int32 Y = 0; Y < 208; ++Y)
     {
         const float V = FMath::Clamp((Y + .5f - SideFrom) / (SideTo - SideFrom), 0.f, 1.f), Up = V * SideLong, R = FMath::Lerp(S.Rim, S.Tall, V);
@@ -474,10 +517,18 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             float Away = 9.f;
             if (Up > NameFrom - .3f && Up < NameFrom + Name + .3f) Away = FromInk(Names[Style], ((.27f - U) * Wide * Step + .5f * NameLong) / Name, (Up - NameFrom) / Name) * Name;
             if (Up > MarkFrom - .3f && Up < MarkFrom + Mark + .3f) Away = FMath::Min(Away, FromInk(Marks[Style], ((.77f - U) * Wide * Step + .5f * MarkLong) / Mark, (Up - MarkFrom) / Mark) * Mark);
-            const float Letter = 1.f - FMath::SmoothStep(-.05f, .05f, Away), Teeth = X % 16 < 8 ? 1.f : 0.f;
+            float Fine = 9.f;
+            if (Up > PrintFrom - .1f && Up < PrintFrom + Print + .1f)
+                for (int32 K = 0; K < 3; ++K)
+                {
+                    const float At = ((SmallAt[K] - U) * Wide * Step + .5f * PrintLong[K]) / Print;
+                    if (At > -.2f && At < PrintLong[K] / Print + .2f) Fine = FMath::Min(Fine, FromInk(Small[K], At, (Up - PrintFrom) / Print) * Print);
+                }
+            const float Letter = 1.f - FMath::SmoothStep(-.05f, .05f, Away), Teeth = X % 16 < 8 ? 1.f : 0.f, Script = 1.f - FMath::SmoothStep(-.03f, .035f, Fine);
+            const float Foot = FMath::SmoothStep(0.f, .03f, Away) * (1.f - FMath::SmoothStep(.05f, .2f, Away));                 // dirt lies along what stands out
             const float Cloud = Blot(U * 24.f, V * 3.f, 24) * .6f + Blot(U * 96.f, V * 12.f, 96) * .4f;
-            Tall[I] = Rings + .11f * Letter + .05f * Ribs * Teeth + .05f * Band + .012f * Grain(X, Y);
-            Tone[I] = (.80f + .42f * Cloud) * (1.f + .35f * Letter) * (1.f + .5f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.7f + .3f * FMath::SmoothStep(0.f, .1f, V));
+            Tall[I] = Rings + .11f * Letter + .05f * Script + .05f * Ribs * Teeth + .05f * Band + .012f * Grain(X, Y);
+            Tone[I] = (.80f + .42f * Cloud) * (1.f + .35f * Letter + .3f * Script - .28f * Foot + Ribs * (.24f * Teeth - .12f)) * (1.f + .5f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.7f + .3f * FMath::SmoothStep(0.f, .1f, V));
             const bool bName = U < .54f;
             Ink[I] = Style == Alloy || Style == Rough ? (bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f) * (.78f + .22f * Cloud) : Band * (.8f + .2f * Cloud);
         }
@@ -521,7 +572,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
         for (int32 X = 0; X < Wide; ++X)
         {
             const int32 I = Y * Wide + X;
-            float Angle = 360.f * X / Wide, Drop = 0.f, Is = R > Face.From ? 1.f : 0.f, Nut = 0.f;
+            float Angle = 360.f * X / Wide, Drop = 0.f, Is = 1.f, Nut = 0.f;            // nearer to the middle than the openings it is all metal
             Angle = FMath::Fmod(Angle, 360.f / Face.Times);
             for (int32 K = 0; K < Face.Num; ++K)
             {
@@ -531,7 +582,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
                 const float Far = FMath::Pow(FMath::Pow(FMath::Abs(Du), Cell.Power) + FMath::Pow(FMath::Abs(Dv), Cell.Power), 1.f / Cell.Power);
                 const float Edge = (Far - 1.f) * FMath::Min(Gap(Cell, R) * R, .5f * (Cell.Out - Cell.In));          // cm from the opening, near enough
                 Is *= FMath::SmoothStep(-.06f, .06f, Edge);
-                if (R > Face.From - .4f) Drop = Falls(Face.Bevel, FMath::Clamp(1.f - Edge / .8f, 0.f, .97f));
+                if (R > Face.From - .4f) Drop = Falls(Face.Bevel, FMath::Clamp(1.f - Edge / EdgeWide, 0.f, .97f));
                 break;
             }
             if (Face.Nuts)

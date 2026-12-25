@@ -28,6 +28,10 @@ namespace PalmGait
     void Told(float Back, float Fore, float Kept, float Gave);
     /** And which shoes it held to the ground in this picture: 1 the left one, 2 the right one. */
     void Held(int32 Shoes);
+    /** Whether he sets off just now, out of a stand, a stroll or a turn, and how much of the push he gives it: 0 to 1. Pace that a kerb, a stair, a bend or somebody he ran into took from him
+     *  he has back without one. The game thread says it, the worker asks. */
+    void SetsOff(float Share);
+    float SetsOff();
 
     /** What the shoes really do on the ground, whatever the switches say: a PALM_GAIT line after every walk. Game thread, once a frame, after his pose was asked for. */
     void Measure(const AGulfCharacter& Hero, float Dt);

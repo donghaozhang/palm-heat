@@ -5,6 +5,7 @@
 #include "PalmTiny.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -19,6 +20,9 @@ namespace
 TAutoConsoleVariable<int32> CVarCafe(TEXT("palm.CafeLights"), 1, TEXT("1 = bulbs under the open umbrellas and candles on the tables of the terraces. 0 = none."));
 TAutoConsoleVariable<int32> CVarCafePools(TEXT("palm.CafeLights.Pools"), 8, TEXT("Below how many of the nearest umbrellas a soft patch of light lies on the ground at night, 0 to 12. They are cards, not lamps."));
 TAutoConsoleVariable<float> CVarCafePool(TEXT("palm.CafeLights.Pool"), .14f, TEXT("How bright those patches are."));
+
+TAutoConsoleVariable<int32> CVarCafeCandles(TEXT("palm.CafeLights.Candles"), 1, TEXT("1 = a candle is a small flame in amber glass, and what a blast throws over goes dark at once. 0 = the whole glass shines white, and lights hang in the air for half a second."));
+TAutoConsoleVariable<int32> CVarCafeFaces(TEXT("palm.CafeLights.Faces"), 2, TEXT("How many of the nearest candles light the faces round their table, 0 to 4. Small lamps without shadows."));
 
 struct FPartRow { int32 Role; const TCHAR* Path; };
 // Role 30: an open umbrella with eight corners, 163 cm from its pole to a corner and 245 high there. Role 31: a table.
@@ -72,7 +76,7 @@ FPalmTiny RingShape()
 }
 
 // A glass with a light in it, standing on the origin.
-FPalmTiny CandleShape()
+FPalmTiny CandleShape(bool bFlame)
 {
     FPalmTiny Shape;
     Shape.Box(FVector(0., 0., 1.), FVector(4.6, 4.6, 1.), 0);
@@ -82,7 +86,14 @@ FPalmTiny CandleShape()
         Shape.Quad(P(I, 4.4, 9.), P(I + 1, 4.4, 9.), P(I + 1, 3.6, 2.), P(I, 3.6, 2.), 1);
         Shape.Tri(P(I, 4.4, 9.), P(I + 1, 4.4, 9.), FVector(0., 0., 7.5), 1);
     }
-    Drop(Shape, FVector(0., 0., 11.), 1.7, 1);
+    if (!bFlame) { Drop(Shape, FVector(0., 0., 11.), 1.7, 1); return Shape; }
+    // A flame is longer than it is thick.
+    for (int32 I = 0; I < 5; ++I)
+    {
+        const auto P = [](int32 S) { return FVector(FMath::Cos(UE_DOUBLE_TWO_PI * S / 5.) * .85, FMath::Sin(UE_DOUBLE_TWO_PI * S / 5.) * .85, 9.6); };
+        Shape.Tri(P(I), P(I + 1), FVector(0., 0., 12.9), 2);
+        Shape.Tri(P(I + 1), P(I), FVector(0., 0., 8.3), 2);
+    }
     return Shape;
 }
 }
@@ -119,7 +130,10 @@ void UPalmCafeLights::Clear()
     Ring = Candle = nullptr;
     Paints.Reset();
     Bulbs.Reset();
-    Flame = nullptr;
+    Flame = Glass = nullptr;
+    Gleams.Reset();
+    Tables.Reset();
+    HotUntil = TablesAt = 0.;
     for (FSpot& Spot : Spots) { Spot.Part = nullptr; Spot.Index = INDEX_NONE; Spot.bGone = false; }
     Shown = FlameShown = -1.f;
     Pools.Reset();
@@ -178,10 +192,16 @@ bool UPalmCafeLights::PutUp()
         for (const FLinearColor& Tint : Paint) Paints.Add(PalmTinyPaint(this, Tint, .5f));
         for (int32 I = 0; I < Tints * 2; ++I) Bulbs.Add(PalmTinyLight(this, FLinearColor::Black));
         Flame = PalmTinyLight(this, FLinearColor::Black);
+        Glass = PalmTinyLight(this, FLinearColor::Black);
+        bCandles = CVarCafeCandles.GetValueOnGameThread() != 0;
         return false;
     }
     if (!Ring) { Ring = RingShape().Make(this, {Paints[0], Bulbs[0], Bulbs[1]}); return !Ring; }
-    if (!Candle) { Candle = CandleShape().Make(this, {Paints[1], Flame}); return !Candle; }
+    if (!Candle)
+    {
+        Candle = bCandles ? CandleShape(true).Make(this, {Paints[1], Glass, Flame}) : CandleShape(false).Make(this, {Paints[1], Flame});
+        return !Candle;
+    }
 
     // All that stand in the block of the first that has no light yet.
     while (Next < Spots.Num() && (Spots[Next].Index != INDEX_NONE || !Spots[Next].On.IsValid() || !Spots[Next].On->GetStaticMesh())) ++Next;
@@ -228,10 +248,15 @@ bool UPalmCafeLights::PutUp()
 
 void UPalmCafeLights::Watch()
 {
-    for (int32 Left = FMath::Min(10, Spots.Num()); Left > 0; --Left)
+    // All of them take most of a second. Where something has just blown up nobody waits for that.
+    const double Now = GetWorld()->GetTimeSeconds();
+    PalmCity::Since(GetWorld(), Heard, [&](const FPalmEvent& Event) { if (Event.Kind == EPalmEvent::Blast || Event.Kind == EPalmEvent::Collapse) { HotAt = Event.Where; HotUntil = Now + 2.5; } });
+    const bool bHot = bCandles && Now < HotUntil;
+    for (int32 Left = bHot ? Spots.Num() : FMath::Min(10, Spots.Num()); Left > 0; --Left)
     {
         WatchNext = (WatchNext + 1) % Spots.Num();
         FSpot& Spot = Spots[WatchNext];
+        if (bHot && Left > 10 && FVector::DistSquared2D(Spot.At.GetLocation(), HotAt) > FMath::Square(1800.)) continue;
         if (Spot.Index == INDEX_NONE || Stands(Spot) != Spot.bGone) continue;
         // Knocked over, blown up or taken away; or the keeper of the small things has put it back.
         Spot.bGone = !Spot.bGone;
@@ -256,7 +281,8 @@ void UPalmCafeLights::Shine()
     if (Flame && FMath::Abs(Flicker - FlameShown) > .02f)
     {
         FlameShown = Flicker;
-        Flame->SetVectorParameterValue(TEXT("Glow"), FLinearColor(8.5f, 3.5f, .8f) * FMath::Max(Flicker, .03f));
+        Flame->SetVectorParameterValue(TEXT("Glow"), FLinearColor(8.5f, bCandles ? 4.3f : 3.5f, bCandles ? 1.2f : .8f) * FMath::Max(Flicker, .03f));
+        if (Glass) Glass->SetVectorParameterValue(TEXT("Glow"), FLinearColor(1.25f, .40f, .07f) * FMath::Max(Flicker, .03f));
     }
 }
 
@@ -350,6 +376,79 @@ void UPalmCafeLights::Light(float DeltaSeconds, double Now)
     }
 }
 
+// Who sits at a table by candle light has it on his face. Without a square law, or the cloth next to the glass would be a white patch.
+void UPalmCafeLights::Faces(float DeltaSeconds, double Now)
+{
+    const UWorld* const World = GetWorld();
+    const APlayerController* const PC = World->GetFirstPlayerController();
+    if (!PC || !PC->PlayerCameraManager) return;
+    const float Dark = UPalmMapStage::DayRaised(World) ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(.15f, .6f), FVector2f(0.f, 1.f), PalmCity::Dark(World));
+    if (Now >= TablesAt)
+    {
+        TablesAt = Now + .25;
+        Tables.Reset();
+        const int32 Many = Dark > 0.f ? FMath::Clamp(CVarCafeFaces.GetValueOnGameThread(), 0, 4) / (bFew ? 2 : 1) : 0;
+        const FVector Near = PC->PlayerCameraManager->GetCameraLocation() + PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() * 250.;
+        for (int32 Turn = 0; Turn < Many; ++Turn)
+        {
+            int32 First = INDEX_NONE;
+            double Off = FMath::Square(1300.);
+            for (int32 I = 0; I < Spots.Num(); ++I)
+            {
+                const FSpot& Spot = Spots[I];
+                if (!Spot.bTable || Spot.bGone || Spot.Index == INDEX_NONE || Tables.Contains(I)) continue;
+                double D = FVector::DistSquared(Spot.Hung.GetLocation(), Near);
+                if (!Gleams.ContainsByPredicate([I](const FGleam& G) { return G.Spot == I; })) D *= 1.4;
+                if (D < Off) { Off = D; First = I; }
+            }
+            if (First == INDEX_NONE) break;
+            Tables.Add(First);
+        }
+    }
+    if (Gleams.Num() < Tables.Num())
+    {
+        UPointLightComponent* const Lamp = NewObject<UPointLightComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Lamp);
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetupAttachment(Holder->GetRootComponent());
+        Lamp->bUseInverseSquaredFalloff = false;
+        Lamp->LightFalloffExponent = 2.4f;
+        Lamp->SetIntensity(0.f);
+        Lamp->SetLightColor(FLinearColor(1.f, .50f, .19f));
+        Lamp->SetAttenuationRadius(200.f);
+        Lamp->SetSpecularScale(.4f);
+        Lamp->SetCastShadows(false);
+        Lamp->SetVisibility(false);
+        Lamp->RegisterComponent();
+        Gleams.Add({Lamp});
+    }
+    for (FGleam& Each : Gleams)
+    {
+        UPointLightComponent* const Lamp = Each.Lamp.Get();
+        if (!Lamp) continue;
+        const bool bStays = Each.Spot != INDEX_NONE && Tables.Contains(Each.Spot) && !Spots[Each.Spot].bGone;
+        if (!bStays && Each.Level <= 0.f)
+        {
+            Each.Spot = INDEX_NONE;
+            for (const int32 Want : Tables)
+                if (!Spots[Want].bGone && !Gleams.ContainsByPredicate([Want](const FGleam& G) { return G.Spot == Want; })) { Each.Spot = Want; break; }
+            if (Each.Spot == INDEX_NONE) continue;
+            Lamp->SetWorldLocation(Spots[Each.Spot].Hung.GetLocation() + FVector(0., 0., 17.));
+            Lamp->SetVisibility(true);
+            Each.Level = .01f;
+            Each.Shown = -1.f;
+            continue;
+        }
+        Each.Level = Spots.IsValidIndex(Each.Spot) && Spots[Each.Spot].bGone ? 0.f : FMath::Clamp(Each.Level + (bStays ? 1.f : -1.f) * DeltaSeconds / .7f, 0.f, 1.f);
+        // It wavers with the flame.
+        const float Want = 2.3f * Each.Level * Dark * (FlameShown > 0.f ? FMath::Clamp(FlameShown, .7f, 1.1f) : 1.f);
+        if (FMath::Abs(Want - Each.Shown) > .02f) { Each.Shown = Want; Lamp->SetIntensity(Want); }
+        if (Each.Level > 0.f) continue;
+        Lamp->SetVisibility(false);
+        Each.Spot = INDEX_NONE;
+    }
+}
+
 void UPalmCafeLights::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -364,7 +463,7 @@ void UPalmCafeLights::Tick(float DeltaSeconds)
     if (Searches.Num()) { Look(Black.bNow ? MAX_int32 : 300); bUp = false; Next = 0; return; }
     if (!bMay || !Black.bGround || Spots.Num() == 0) return;
     const double Now = World->GetTimeSeconds();
-    if (Holder && !IsValid(Holder)) { Clear(); return; }
+    if (Holder && (!IsValid(Holder) || bCandles != (CVarCafeCandles.GetValueOnGameThread() != 0))) { Clear(); return; }
     if (!bUp)
     {
         if (!Black.bNow && Began < 0.) Began = Now;
@@ -373,11 +472,11 @@ void UPalmCafeLights::Tick(float DeltaSeconds)
         if (!bUp) return;
         int32 Rings = 0, Candles = 0;
         for (const FSpot& Spot : Spots) if (Spot.Index != INDEX_NONE) ++(Spot.bTable ? Candles : Rings);
-        UE_LOG(LogTemp, Display, TEXT("PALM_CAFELIGHTS umbrellas=%d candles=%d of=%d"), Rings, Candles, Spots.Num());
+        UE_LOG(LogTemp, Display, TEXT("PALM_CAFELIGHTS umbrellas=%d candles=%d of=%d flames=%d faces=%d"), Rings, Candles, Spots.Num(), bCandles ? 1 : 0, CVarCafeFaces.GetValueOnGameThread());
     }
     if (Black.bNow || World->IsPaused()) return;
     Watch();
-    if (IsValid(Holder)) Light(DeltaSeconds, Now);
+    if (IsValid(Holder)) { Light(DeltaSeconds, Now); Faces(DeltaSeconds, Now); }
     if (Now < ShineAt) return;
     ShineAt = Now + .08;
     Shine();

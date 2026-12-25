@@ -23,6 +23,9 @@ struct FPalmWallStretch
     float Bills = 1.f, Paint = 1.f, Dirt = 1.f;     // how much of each: 0 none, 1 a back street
     static constexpr float Reach = 150.f, Nowhere = -1.e5f;
     TArray<FVector2f> Ground;       // how high the pavement is at the wall and so far out from it, at even steps from the left end to the right one; or it is nowhere
+    static constexpr int32 Rows = 4;
+    static constexpr float Stride = 160.f;
+    TArray<float> Walk;             // and beyond that, where people walk: a row of such heights for every further stride. Empty where nobody has looked
     TArray<FVector2f> Doors;        // from here to there somebody sweeps it, or there is no wall that would hold the dust
     float Along = 0.f;              // where on its street the left end is: two walls in one line share what lies before them
     enum ECoat : uint8 { Bare, Worn, Plots };

@@ -18,7 +18,7 @@ struct FPalmSkinPiece
 {
     GENERATED_BODY()
     int32 Slot = 0;
-    uint8 Place = 0;            // of the face: 1 its skin, 2 an eye, 3 lashes and brows. 0 anything else
+    uint8 Place = 0;            // of the face: 1 its skin, 2 an eye, 3 lashes and brows, 4 the teeth. 0 anything else
     FString Key;                // of the paint for it, for those of the face
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Far;          // set while the face is near: what hangs there from further away
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Was;        // null: the figure's own. Kept here, for nobody else may hold it while ours hangs there
@@ -37,6 +37,7 @@ struct FPalmSkinBody
     bool bWoman = false;
     int32 Eye = 1;              // which colour
     int32 Lashes = INDEX_NONE;  // the place of the lashes and brows, which nobody sees otherwise
+    int32 Teeth = INDEX_NONE;   // and of what is in the mouth
     float Beard = 0.f;          // how blue the jaw is
     FLinearColor Brow = FLinearColor(.020f, .014f, .010f);
     double SharpUntil = 0.;     // so long its pictures were asked for in full
@@ -75,12 +76,12 @@ public:
     /** And on again, at once. */
     static void Fit(USkeletalMeshComponent* Body);
 
-    /** A face close to the lens gets more: lids that shut, eyes that turn, lashes and brows. What they do comes from the numbers Lids and up of the body's own data, which UPalmGaze writes.
-        Returns what it has of it now, added up: 1 lids, 2 eyes, 4 lashes and brows, 8 brows only, that stay where they are. */
+    /** A face close to the lens gets more: lids that shut, eyes that turn, lashes and brows, a mouth that opens. What they do comes from the numbers Lids and up of the body's own data, which UPalmGaze writes.
+        Returns what it has of it now, added up: 1 lids, 2 eyes, 4 lashes and brows, 8 brows only, that stay where they are, 16 a mouth. */
     static int32 Near(USkeletalMeshComponent* Body, bool bNear);
     /** Everybody who wears ours. */
     static void Everybody(const UWorld* World, TArray<USkeletalMeshComponent*>& Into);
-    static constexpr int32 Lids = 24;       // four numbers for how the head is turned, four for the eyes and the lids. Naught: nothing moves
+    static constexpr int32 Lids = 24;       // four numbers for how the head is turned, four for the eyes and the lids, one for how far the jaw is down. Naught: nothing moves
     /** Where the eyes of the figures are in the pose they were made in: the left one of his, and the thickness of the ball in W. All men have theirs at the same place, and all women. */
     static FVector4 EyeOf(bool bWoman);
 
@@ -121,6 +122,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineHair;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SoftHair;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineCloth;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInterface> FineMouth;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> PlainLash;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Irises;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> LashCover;

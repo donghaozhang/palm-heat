@@ -24,7 +24,7 @@ struct FPalmRideStand
  * a kerb lifts one corner after the other. The wheels stay upright on the ground, roll up a kerb and turn as fast as each of them really rolls. How far and how
  * fast follows from the weight, the height and the build of the car (PalmRideSpring.h). The player's car nods as well when one hears it change up a gear.
  * The springs do not touch the box of the car, which is what hits things, nor where it is and how fast it goes. Boats, bikes and helicopters have none.
- * Near by the tyres that slide leave rubber and smoke (PalmSkid.h).
+ * Near by the tyres that slide leave rubber and smoke, and those that roll over a beach throw up the sand (PalmSkid.h).
  *   palm.Ride 0          the body turns with the car at once and never swings, as before
  *   palm.Ride.Slide 0    the hand brake spins the player's car on the spot, and who brakes to a stop backs up at once, as before
  *   palm.Ride.Bumps 0    streets as flat as a table

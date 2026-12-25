@@ -79,6 +79,9 @@ FAutoConsoleVariableRef CVarPalmPoliceNearBar(TEXT("palm.PoliceNear.BarGain"), G
 FAutoConsoleVariableRef CVarPalmPoliceNearHead(TEXT("palm.PoliceNear.HeadGain"), GPalmPoliceNearHead, TEXT("POLICE-NEAR: times the ini's value of the body lamps' own scalar Lights."));
 FAutoConsoleVariableRef CVarPalmPoliceNearBarTest(TEXT("palm.PoliceNear.BarTest"), GPalmPoliceNearBarTest, TEXT("POLICE-NEAR, for a look only: 1 lights the bar of every Police Cruiser whether it answers a call or not."));
 
+int32 GPalmPoliceStrobe = 1;
+FAutoConsoleVariableRef CVarPalmPoliceStrobe(TEXT("palm.Police.Strobe"), GPalmPoliceStrobe, TEXT("0: at a police car's bar hangs one ball of light, red and blue in turn, and all cars change over together (as before). 1: two flashes on each side, small and bright at the lens with a faint haze around it, and every car keeps its own time"));
+
 int32 GPalmPoliceSwat = 0;
 FAutoConsoleVariableRef CVarPalmPoliceSwat(TEXT("palm.PoliceSwat"), GPalmPoliceSwat,
     TEXT("POLICE-SWAT (needs palm.PoliceNear 1): 1 = when his wanted level rises to 2 or more the parked Police SWAT Truck is put on a lane where his camera does not look, as the patrol car is, and chases him beside the patrol car; 0 = as before (default). Start switch -PalmPoliceSwat=1."));
@@ -366,8 +369,11 @@ struct FPalmPoliceNear::FBar
     TWeakObjectPtr<UMaterialInstanceDynamic> Glow[2];
     TWeakObjectPtr<UPointLightComponent> Light[2];
     TWeakObjectPtr<UAudioComponent> Wail;
-    float GlowOwn = 1.f, Deep = 1.f;
-    bool bMade = false, bLit = false, bWails = false;
+    TWeakObjectPtr<UStaticMeshComponent> Haze[2];   // the faint glow around a lens that flashes
+    TWeakObjectPtr<UMaterialInstanceDynamic> HazeGlow[2];
+    FVector Ends[2] = {FVector::ZeroVector, FVector::ZeroVector}, Lens[2] = {FVector::ZeroVector, FVector::ZeroVector};        // where a ball hangs, and where the lenses are
+    float GlowOwn = 1.f, Deep = 1.f, Shift = 0.f, Rate = 1.f;
+    bool bMade = false, bLit = false, bWails = false, bStrobe = false;
     double StoodSince = -1.;                        // before him, the siren out
     int32 Phase = -2;
     FString What;
@@ -2008,6 +2014,68 @@ float FPalmPoliceNear::SwatPace(APalmVehicle& V, const FVector& Next, float Turn
 
 static const FLinearColor BarTints[2] = {FLinearColor(1.f, .04f, .02f), FLinearColor(.05f, .22f, 1.f)};
 
+namespace
+{
+const FLinearColor StrobeTints[2] = {FLinearColor(1.f, .025f, .012f), FLinearColor(.03f, .15f, 1.f)};
+
+UStaticMeshComponent* PoliceGlowCard(APalmVehicle& V, USceneComponent* Parent, UStaticMesh* Plane, UMaterialInterface* Material, const FVector& At, const FLinearColor& Tint, TWeakObjectPtr<UMaterialInstanceDynamic>& OutGlow)
+{
+    UStaticMeshComponent* Card = NewObject<UStaticMeshComponent>(&V, NAME_None, RF_Transient);
+    Card->SetMobility(EComponentMobility::Movable);
+    Card->SetupAttachment(Parent);
+    Card->SetRelativeLocation(At);
+    Card->SetUsingAbsoluteRotation(true);
+    Card->SetUsingAbsoluteScale(true);
+    Card->SetStaticMesh(Plane);
+    Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Card->SetCastShadow(false);
+    Card->SetCanEverAffectNavigation(false);
+    Card->bAffectDistanceFieldLighting = false;
+    Card->bAffectDynamicIndirectLighting = false;
+    Card->SetVisibleInRayTracing(false);
+    UMaterialInstanceDynamic* Copy = UMaterialInstanceDynamic::Create(Material, Card);
+    Copy->SetVectorParameterValue(TEXT("Tint"), Tint);
+    for (int32 I = 0; I < FMath::Max(1, Card->GetNumMaterials()); ++I) Card->SetMaterial(I, Copy);
+    Card->SetVisibility(false);
+    Card->RegisterComponent();
+    OutGlow = Copy;
+    return Card;
+}
+
+// How bright a lens is when T of its side's turn has gone by, 0 to 1: up at once, a little while bright, out; and the same once more.
+float StrobeAt(double T)
+{
+    if (T < 0. || T >= 1.) return 0.f;
+    const double Since = T < .48 ? T : T - .48;
+    return Since < .26 ? 1.f : float(FMath::Exp((.26 - Since) / .07));
+}
+
+// The cards face the camera and lie along the bar: as wide as a lens and flat, narrower from the side, a little before the bar that they shine from.
+void StrobeCards(APalmVehicle& V, FPalmPoliceNear::FBar& Bar, const FVector& Cam, const float (&Shines)[2], float Lamp)
+{
+    const FVector Along = V.GetActorRightVector();
+    for (int32 K = 0; K < 2; ++K)
+    {
+        UStaticMeshComponent* const Card = Bar.Card[K].Get();
+        UStaticMeshComponent* const Haze = Bar.Haze[K].Get();
+        const USceneComponent* const Parent = Card ? Card->GetAttachParent() : nullptr;
+        if (!Parent) continue;
+        const FVector At = Parent->GetComponentTransform().TransformPosition(Bar.Lens[K]), Eye = (Cam - At).GetSafeNormal();
+        const double Away = FVector::Dist(Cam, At), Across = FVector::CrossProduct(Eye, Along).Size(), Grows = FMath::Clamp(Away / 3500., 1., 1.9);
+        const FRotator Faces = FRotationMatrix::MakeFromZX(Eye.IsNearlyZero() ? FVector::UpVector : Eye, Along).Rotator();
+        Card->SetWorldLocationAndRotation(At + Eye * FMath::Min(20., Away * .5), Faces);
+        Card->SetWorldScale3D(FVector((.34 + .58 * Across) * Grows, .31 * Grows, 1.));
+        if (UMaterialInstanceDynamic* const Glow = Bar.Glow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Lamp * Shines[K]);
+        Card->SetVisibility(true);
+        if (!Haze) continue;
+        Haze->SetWorldLocationAndRotation(At + Eye * FMath::Min(120., Away * .3), Faces);        // before the bonnet and the windscreen, or they cut it off
+        Haze->SetWorldScale3D(FVector(2.7, 1.9, 1.) * FMath::Min(Grows, 1.4));
+        if (UMaterialInstanceDynamic* const Glow = Bar.HazeGlow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Lamp * .05f * Shines[K]);
+        Haze->SetVisibility(true);
+    }
+}
+}
+
 void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
 {
     Bar.bMade = true;
@@ -2060,6 +2128,13 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
         Bar.What = TEXT("no-pack-siren roof-sides");
     }
     if (GSet.RedLeft == 0) Swap(Ends[0], Ends[1]);
+    // The truck wears a bar of its own above its windscreen, red on the left: there, and not at the edges of the roof.
+    const bool bTruck = !Siren && V.ModelId == TEXT("SwatTruck");
+    for (int32 K = 0; K < 2; ++K) { Bar.Ends[K] = Ends[K]; Bar.Lens[K] = bTruck ? FVector(69., K == 0 ? -31. : 31., 254.) : Ends[K]; }
+    // No two of them in step, and none for long.
+    const double Which = double(GPalmPoliceNearBars.Num());
+    Bar.Shift = float(FMath::Frac(Which * .618));
+    Bar.Rate = .95f + .1f * float(FMath::Frac(Which * .382));
 
     UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
     UMaterialInterface* GlowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
@@ -2068,26 +2143,8 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
     {
         if (Plane && GlowMaterial)
         {
-
-            UStaticMeshComponent* Card = NewObject<UStaticMeshComponent>(&V, NAME_None, RF_Transient);
-            Card->SetMobility(EComponentMobility::Movable);
-            Card->SetupAttachment(Parent);
-            Card->SetRelativeLocation(Ends[K]);
-            Card->SetUsingAbsoluteRotation(true);
-            Card->SetUsingAbsoluteScale(true);
-            Card->SetStaticMesh(Plane);
-            Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Card->SetCastShadow(false);
-            Card->SetCanEverAffectNavigation(false);
-            Card->bAffectDistanceFieldLighting = false;
-            Card->bAffectDynamicIndirectLighting = false;
-            Card->SetVisibleInRayTracing(false);
-            UMaterialInstanceDynamic* Copy = UMaterialInstanceDynamic::Create(GlowMaterial, Card);
-            Copy->SetVectorParameterValue(TEXT("Tint"), BarTints[K]);
-            for (int32 I = 0; I < FMath::Max(1, Card->GetNumMaterials()); ++I) Card->SetMaterial(I, Copy);
-            Card->SetVisibility(false);
-            Card->RegisterComponent();
-            Bar.Card[K] = Card; Bar.Glow[K] = Copy;
+            Bar.Card[K] = PoliceGlowCard(V, Parent, Plane, GlowMaterial, Ends[K], BarTints[K], Bar.Glow[K]);
+            if (GPalmPoliceStrobe != 0) Bar.Haze[K] = PoliceGlowCard(V, Parent, Plane, GlowMaterial, Bar.Lens[K], StrobeTints[K] * 12.f, Bar.HazeGlow[K]);
         }
         UPointLightComponent* Light = NewObject<UPointLightComponent>(&V, NAME_None, RF_Transient);
         Light->SetMobility(EComponentMobility::Movable);
@@ -2109,6 +2166,7 @@ void FPalmPoliceNear::MakeBar(APalmVehicle& V, FBar& Bar)
     UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR bar made unit=%s id=%s body=%s what=%s bar_materials=%d (scalar On, own %.2f) lamp_materials=%d (scalar Lights, own %.2f) cards=%d glow_own %.2f red_left=%d"),
         *V.GetName(), *V.ModelId, *V.GetBodyKey(), *Bar.What, Bar.Siren.Num(), Bar.SirenWas.Num() ? Bar.SirenWas[0] : -1.f, Bar.Head.Num(), Bar.HeadWas.Num() ? Bar.HeadWas[0] : -1.f,
         (Bar.Card[0].IsValid() ? 1 : 0) + (Bar.Card[1].IsValid() ? 1 : 0), Bar.GlowOwn, GSet.RedLeft);
+    UE_LOG(LogTemp, Display, TEXT("PALM_POLICENEAR strobe unit=%s on=%d own_bar=%d haze=%d shift=%.2f rate=%.3f"), *V.GetName(), GPalmPoliceStrobe, bTruck ? 1 : 0, (Bar.Haze[0].IsValid() ? 1 : 0) + (Bar.Haze[1].IsValid() ? 1 : 0), Bar.Shift, Bar.Rate);
 }
 
 // The siren goes with the lit bar. The cars are asked from here and not in their own tick: one that is blown up stops ticking with its bar lit.
@@ -2157,6 +2215,23 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
     const double Now = World->GetTimeSeconds();
 
     const int32 Phase = bLit ? (FMath::FloorToInt(Now * double(GSet.FlashHz) * 2.) & 1) : -1;
+    const bool bStrobe = GPalmPoliceStrobe != 0;
+    float Shines[2] = {0.f, 0.f};
+    if (bStrobe && bLit)
+    {
+        const double Turn = FMath::Frac(Now * double(GSet.FlashHz * Bar->Rate) + double(Bar->Shift)) * 2.;
+        Shines[0] = StrobeAt(Turn);
+        Shines[1] = StrobeAt(Turn - 1.);
+    }
+    if (bStrobe != Bar->bStrobe)
+    {
+        Bar->bStrobe = bStrobe;
+        for (int32 K = 0; K < 2; ++K)
+        {
+            if (UStaticMeshComponent* const Card = Bar->Card[K].Get()) Card->SetRelativeLocation(bStrobe ? Bar->Lens[K] : Bar->Ends[K]);
+            if (UPointLightComponent* const Light = Bar->Light[K].Get()) Light->SetRelativeLocation((bStrobe ? Bar->Lens[K] : Bar->Ends[K]) + FVector(0., 0., 30.));
+        }
+    }
     const APalmController* PC = Cast<APalmController>(World->GetFirstPlayerController());
     const int32 Day = FMath::Clamp(PC ? PC->GetLightPhase() : 1, 0, 2);
 
@@ -2194,16 +2269,29 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
             Bar->HeadThen.Add(Shows);
         }
     }
-    for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar : Bar->SirenWas[I]); }
+    for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar * (bStrobe ? .4f + .6f * FMath::Max(Shines[0], Shines[1]) : 1.f) : Bar->SirenWas[I]); }
     for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : bNight && Bar->HeadThen.IsValidIndex(I) ? Bar->HeadThen[I] : Bar->HeadWas[I]); }
     const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V.GetActorLocation() + FVector(0., 0., 1000.);
     // The material has a white heart of its own that goes by Glow alone: much tint and little glow, or red and blue are both a white ball.
     const float Deep = GPalmPoliceDim != 0 ? 12.f : 1.f;
-    for (int32 K = 0; K < 2 && Bar->Deep != Deep; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), BarTints[K] * Deep);
-    Bar->Deep = Deep;
+    const float Worn = bStrobe ? -12.f : Deep;       // less than nothing: the tints of the flashes
+    for (int32 K = 0; K < 2 && Bar->Deep != Worn; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), bStrobe ? StrobeTints[K] * 12.f : BarTints[K] * Deep);
+    Bar->Deep = Worn;
     const bool bThrows = ChaseShows(V, false);       // of many cars only the nearest ones throw light on the street
+    if (bStrobe && bLit) StrobeCards(V, *Bar, Cam, Shines, Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / 12.f);
     for (int32 K = 0; K < 2; ++K)
     {
+        if (UStaticMeshComponent* const Haze = Bar->Haze[K].Get(); Haze && !(bStrobe && bLit)) Haze->SetVisibility(false);
+        if (bStrobe && bLit)
+        {
+            // Half of the time it is dark, so it is brighter while it shines.
+            if (UPointLightComponent* const Light = Bar->Light[K].Get())
+            {
+                Light->SetVisibility(bThrows);
+                if (bThrows) Light->SetIntensity(HourLight * GPalmPoliceNearLight * 1.4f * Shines[K]);
+            }
+            continue;
+        }
         const bool bOn = Phase == K;
         if (UStaticMeshComponent* Card = Bar->Card[K].Get())
         {

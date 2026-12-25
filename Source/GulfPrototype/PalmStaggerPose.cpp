@@ -17,8 +17,8 @@ double StaggerAngle(const FVector& From, const FVector& To, const FVector& About
     return FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(From, To), About), FVector::DotProduct(From, To));
 }
 
-// Two bones and what hangs on them, so that the end comes to a place. Neither bone is wrung: the hinge turns with the plane they lie in.
-void StaggerBend(FTransform& Upper, FTransform& Lower, FTransform& End, const FVector& To, const FVector& Pole, const FVector& Front)
+// Two bones and what hangs on them, so that the end comes to a place. Neither bone is wrung: the hinge turns with the plane they lie in. The joint between them does not go under Above.
+void StaggerBend(FTransform& Upper, FTransform& Lower, FTransform& End, const FVector& To, const FVector& Pole, const FVector& Front, double Above)
 {
     const FVector Root = Upper.GetLocation(), OldUpper = Lower.GetLocation() - Root, OldLower = End.GetLocation() - Lower.GetLocation();
     const double Long = OldUpper.Size(), Short = OldLower.Size();
@@ -30,7 +30,15 @@ void StaggerBend(FTransform& Upper, FTransform& Lower, FTransform& End, const FV
     if (Out.IsNearlyZero()) Out = StaggerFlat(Front, Along).GetSafeNormal();
     if (Out.IsNearlyZero()) return;
     const double Cos = FMath::Clamp((Long * Long + Far * Far - Short * Short) / (2. * Long * Far), -1., 1.), Sin = FMath::Sqrt(FMath::Max(0., 1. - Cos * Cos));
-    const FVector Joint = Root + Along * (Long * Cos) + Out * (Long * Sin), Tip = Root + Along * Far;
+    const FVector Middle = Root + Along * (Long * Cos), Top = StaggerFlat(FVector::UpVector, Along);
+    if (const double High = Long * Sin * Top.Size(); High > .1 && Middle.Z + Out.Z * Long * Sin < Above)
+    {
+        // Round the line from root to end, on the side where it is, until it lies on the ground.
+        const FVector Up = Top.GetSafeNormal(), Aside = FVector::CrossProduct(Along, Up);
+        const double Rise = FMath::Clamp((Above - Middle.Z) / High, -1., 1.);
+        Out = Up * Rise + Aside * (FMath::Sqrt(1. - Rise * Rise) * (FVector::DotProduct(Out, Aside) < 0. ? -1. : 1.));
+    }
+    const FVector Joint = Middle + Out * (Long * Sin), Tip = Root + Along * Far;
     const FVector Hinge = FVector::CrossProduct(Out, Along).GetSafeNormal();
     FVector Was = FVector::CrossProduct(OldUpper, OldLower);
     if (Was.Size() < .1 * Long * Short) Was = FVector::CrossProduct(Front, OldUpper);
@@ -134,7 +142,7 @@ void FPalmPoseChange::Apply(const FPalmLimbs& L, TArray<FTransform>& Space) cons
                 const double Trust = FMath::SmoothStep(1.5, 5., Out.Size()) * (FVector::DotProduct(Out, Front) < 0. && Out.Size() < 5. ? 0. : 1.);
                 Out = Out.GetSafeNormal() * Trust + StaggerFlat(Front, Limb).GetSafeNormal() * (1. - Trust);
                 if (!E.Pole.IsNearlyZero()) Out = FMath::Lerp(Out, E.Pole.GetSafeNormal(), double(E.Much));
-                StaggerBend(T, Joint, End, FMath::Lerp(End.GetLocation(), E.To, double(E.Much)), Out, Front);
+                StaggerBend(T, Joint, End, FMath::Lerp(End.GetLocation(), E.To, double(E.Much)), Out, Front, E.Above);
                 if (E.SpinMuch > .001f) End.SetRotation(FQuat::Slerp(End.GetRotation(), E.Spin, E.SpinMuch).GetNormalized());
                 Held[Mid] = Joint; Held[Last] = End;
                 bHeld[Mid] = bHeld[Last] = true;
@@ -164,7 +172,7 @@ void PalmBlendPose(const FPalmLimbs& L, const TArray<FTransform>& From, TArray<F
     }
 }
 
-void FPalmReel::FSpring::Go(float Dt, double Stiff, double Damp, double Fades)
+void FPalmStaggerReel::FSpring::Go(float Dt, double Stiff, double Damp, double Fades)
 {
     if (Dt <= 0.f) return;
     Goal *= FMath::Exp(-Dt / Fades);
@@ -178,14 +186,14 @@ void FPalmReel::FSpring::Go(float Dt, double Stiff, double Damp, double Fades)
     }
 }
 
-void FPalmReel::Rest()
+void FPalmStaggerReel::Rest()
 {
     const float Keep = Shaky;
-    *this = FPalmReel();
+    *this = FPalmStaggerReel();
     Shaky = Keep;
 }
 
-void FPalmReel::Blow(const FPalmBlow& B, const FVector& SlideWay)
+void FPalmStaggerReel::Blow(const FPalmStaggerBlow& B, const FVector& SlideWay)
 {
     const double S = B.Power * (1. + .45 * Shaky);
     const FVector2D W(B.Way.X, B.Way.Y);
@@ -195,28 +203,28 @@ void FPalmReel::Blow(const FPalmBlow& B, const FVector& SlideWay)
     ArmsWay = W;
     switch (B.Part)
     {
-    case FPalmBlow::Head:
+    case FPalmStaggerBlow::Head:
         Nod.Goal += W * 34. * S;
         Tip.Goal += W * 23. * S;
         Twist.Goal += FVector2D(-W.X * 10., -W.X * 28.) * S;
         Down.Goal.X += 4.5 * S;
         Arms.Goal.X += .95 * S;
         break;
-    case FPalmBlow::Chest:
+    case FPalmStaggerBlow::Chest:
         Tip.Goal += W * (FMath::Abs(B.Point.X) > 12. ? 24. : 32.) * S;
         Twist.Goal += FVector2D(Turns, -.4 * Turns);
         Down.Goal.X += 5. * S;
         Arms.Goal.X += 1. * S;
         if (FMath::Abs(B.Point.X) > 12.) (B.Point.X > 0. ? Flung.Goal.X : Flung.Goal.Y) += 1.1 * S;
         break;
-    case FPalmBlow::Belly:
+    case FPalmStaggerBlow::Belly:
         // Over the fist, the seat goes back.
         Fold.Goal -= W * (W.Y > .3 ? 20. : 40.) * S;
         Hips.Goal += W * 9. * S;
         Down.Goal.X += 9. * S;
         Arms.Goal += FVector2D(W.Y > .3 ? 1. : .25, W.Y > .3 ? 0. : 1.) * S;
         break;
-    case FPalmBlow::Leg:
+    case FPalmStaggerBlow::Leg:
         Knee.Goal += (B.Point.X > 0. ? FVector2D(1., 0.) : FVector2D(0., 1.)) * S;
         Down.Goal.X += 17. * S;
         Tip.Goal += (FVector2D(B.Point.X > 0. ? 14. : -14., 0.) - W * 11.) * S;
@@ -232,7 +240,7 @@ void FPalmReel::Blow(const FPalmBlow& B, const FVector& SlideWay)
     if (Left.Size() > 110.) Left *= 110. / Left.Size();
 }
 
-void FPalmReel::Pose(const FPalmLimbs& L, const FTransform& Component, float Dt, bool bFree, float HoldsGun, TArray<FTransform>& Space, FVector& Carry)
+void FPalmStaggerReel::Pose(const FPalmLimbs& L, const FTransform& Component, float Dt, bool bFree, float HoldsGun, TArray<FTransform>& Space, FVector& Carry)
 {
     Carry = FVector::ZeroVector;
     if (bCalm || !L.bGood || Space.Num() < L.Parent.Num()) return;
@@ -399,7 +407,7 @@ void FPalmReel::Pose(const FPalmLimbs& L, const FTransform& Component, float Dt,
     {
         const float Keep = Shaky;
         const int32 Did = Steps;
-        *this = FPalmReel();
+        *this = FPalmStaggerReel();
         Shaky = Keep; Steps = Did;
     }
 }

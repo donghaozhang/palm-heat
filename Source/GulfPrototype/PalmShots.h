@@ -154,6 +154,7 @@ private:
     bool bPassing = false;                  // somebody drives by between them
     bool bCutting = false;
     double Behind = 0., Before = 0., Crowd = 0., Gliding = 0., More = 0.;
+    double Sunk = 0.;                       // seconds in which a low wall has hidden his wheels
     int32 Blocked = 0;                      // so many looks ahead in a row found something between
     uint32 Close = 0;                       // the points of the picture with something right before the lens
     TWeakObjectPtr<const AActor> Fellow;    // in a picture of two: the other one, and where his heart is. It stays with him when the first one has turned to somebody else

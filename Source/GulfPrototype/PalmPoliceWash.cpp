@@ -22,7 +22,7 @@ TAutoConsoleVariable<float> CVarPoliceThrow(TEXT("palm.Police.Throw"), 1.f, TEXT
 // One lamp of these shines at a time where there were three, and a car more has them for that.
 constexpr int32 ThrowMost = 3;
 constexpr double ThrowFull = 6000., ThrowFrom = 8500.;
-constexpr float ThrowLux = 6.f, ThrowReach = 2600.f, ThrowFalls = 4.f;      // five at five metres, four at eight, two at twelve, one at fifteen; a street lamp gives one or two below it
+constexpr float ThrowLux = 7.f, ThrowReach = 2600.f, ThrowFalls = 4.f;      // six at five metres, five at eight, three at twelve, one and a half at fifteen; a street lamp gives one or two below it
 const FLinearColor ThrowTints[2] = { FLinearColor(1.f, .03f, .015f), FLinearColor(.05f, .24f, 1.f) };
 constexpr float ThrowShares[2] = { 1.f, 1.35f };            // the eye takes so deep a blue for darker
 

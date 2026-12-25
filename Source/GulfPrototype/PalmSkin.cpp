@@ -520,7 +520,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .50f : .38f, .22f, Colour, .55f);
                     break;
                 }
-                Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .55f : .45f, .24f, Colour, .55f);
+                if (Lit && Hair == PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Specular"), .28f);
+                Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .58f : .45f, .24f, Colour, .55f);
                 break;
             }
             case EKind::Cloth:
@@ -646,6 +647,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         for (const TCHAR* const Name : { TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM") }) Made->SetTextureParameterValue(Name, PalmPictureOf(Piece.Ours, Name));
         Made->SetScalarParameterValue(TEXT("Specular"), .42f);
         Made->SetScalarParameterValue(TEXT("Beard"), Body.Beard);
+        Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard > .7f ? 1.f : 0.f);       // a full beard does not begin at a line: round it stand short hairs
         Made->SetScalarParameterValue(TEXT("Grease"), Body.bWoman ? .60f : .80f);
         PalmGiveEyes(*Made, Body.bWoman);
         const FPalmSkinPaint Like = Paints[*From];

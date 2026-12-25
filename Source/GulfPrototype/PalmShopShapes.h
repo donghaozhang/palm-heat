@@ -25,6 +25,8 @@ double Deck(int32 Trade);
 void Goods(FPalmModel& Into, const FShop& Shop);
 /** For the light of the street: solid and cut-out; what is a lamp by night is in the third. */
 void Front(FPalmModel& Into, const FShop& Shop);
+/** The edge that hangs from a sewn awning, which Front leaves out because the wind may lift it, and how high above the pavement and how long it is. False where a quarter has none. */
+bool Hem(FPalmModel& Into, int32 Quarter, double& Up, double& Long);
 void Outside(FPalmModel& Into, const FShop& Shop);
 /** On the bare wall between two shops, Wide from one to the other. */
 void Gap(FPalmModel& Into, int32 Quarter, double Wide, int32 Seed, bool bFine = true);

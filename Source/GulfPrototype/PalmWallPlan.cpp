@@ -359,6 +359,112 @@ struct FHand
         }
     }
 
+    // ---- the pavement before it, from a stream of its own as well
+
+    /** How high the ground is there; false where nobody knows. */
+    bool Under(float R, float Out, float& Up) const
+    {
+        const int32 Steps = On.Ground.Num() - 1;
+        if (Steps < 1 || R < -.01f || R > On.Long + .01f || Out > FPalmWallStretch::Reach) return false;
+        const float To = FMath::Clamp(R / On.Long, 0.f, 1.f) * Steps, Off = Out / FPalmWallStretch::Reach;
+        const int32 I = FMath::Min(Steps - 1, FMath::FloorToInt32(To));
+        const FVector2f A = On.Ground[I], B = On.Ground[I + 1];
+        if (A.X <= FPalmWallStretch::Nowhere || B.X <= FPalmWallStretch::Nowhere) return false;
+        Up = FMath::Lerp(FMath::Lerp(A.X, A.Y, Off), FMath::Lerp(B.X, B.Y, Off), To - I) + Lift;
+        return true;
+    }
+    static constexpr float Lift = .8f;          // off the ground, or its own unevenness would swallow it
+
+    /** What the wind has left at the foot of the wall, as long as there is one. */
+    void Dust(float From, float To)
+    {
+        const FVector2f Size = PalmWallArt::Size(EPalmWall::Dust, 0);
+        const float Step = On.Long / (On.Ground.Num() - 1);
+        // Where it ends before the wall does it thins out.
+        const auto Wide = [&](float R) { return Size.Y * FMath::Min3(1.f, From > 0.f ? (R - From) / 45.f : 1.f, To < On.Long ? (To - R) / 45.f : 1.f); };
+        for (float R = From; R < To - .5f; )
+        {
+            // The place on the street says which picture lies there, and how far it has come.
+            const float Came = (On.Along + R + .05f) / Size.X, Nth = FMath::FloorToFloat(Came);
+            float End = FMath::Min3(To, (FMath::FloorToFloat((R + .05f) / Step) + 1.f) * Step, (Nth + 1.f) * Size.X - On.Along);
+            for (const float Cut : {From + 45.f, To - 45.f}) if (Cut > R + .5f && Cut < End) End = Cut;
+            End = FMath::Max(End, R + .1f);
+            const FSheet Of = Sheet(EPalmWall::Dust, int32((uint32(int32(Nth)) * 2654435761u >> 16) % uint32(PalmWallArt::Num(EPalmWall::Dust))), FVector2f(), FVector2f(1.f, 1.f));
+            const float Wa = FMath::Max(0.f, Wide(R)), Wb = FMath::Max(0.f, Wide(End));
+            float A, B, C, D;
+            if (Under(R, 0.f, A) && Under(End, 0.f, B) && Under(End, Wb, C) && Under(R, Wa, D) && Wa + Wb > 1.f)
+            {
+                const float Xa = FMath::Clamp((On.Along + R) / Size.X - Nth, 0.f, 1.f), Xb = FMath::Clamp((On.Along + End) / Size.X - Nth, 0.f, 1.f);
+                const FVector3f Pa(R, A, 0.f), Pb(End, B, 0.f), Pc(End, C, Wb), Pd(R, D, Wa);
+                const FVector2f Ua = Uv(Of, Xa, 0.f), Ub = Uv(Of, Xb, 0.f), Uc = Uv(Of, Xb, Wb / Size.Y), Ud = Uv(Of, Xa, Wa / Size.Y);
+                if (Wb < 1.f) Is.Flat.Add({{Pa, Pb, Pd}, {Ua, Ub, Ud}});
+                else if (Wa < 1.f) Is.Flat.Add({{Pa, Pb, Pc}, {Ua, Ub, Uc}});
+                else Quad(Is.Flat, Pa, Pb, Pc, Pd, Ua, Ub, Uc, Ud);
+                ++Is.Dust;
+            }
+            R = End;
+        }
+    }
+    bool Drop(int32 Which, float R, float Out, float Scale, float Turn)
+    {
+        const FVector2f Half = PalmWallArt::Size(EPalmWall::Litter, Which) * Scale * .5f;
+        const FSheet Of = Sheet(EPalmWall::Litter, Which, FVector2f(R, -Out), Half, Turn);
+        for (const FVector2f& Door : On.Doors) if (R + Half.X > Door.X && R - Half.X < Door.Y) return false;
+        FVector3f P[4];
+        for (int32 K = 0; K < 4; ++K)
+        {
+            // Seen from above the wall is at the top of the sheet.
+            const FVector3f Its = At(Of, K == 1 || K == 2 ? 1.f : 0.f, K > 1 ? 1.f : 0.f);
+            float Up = 0.f;
+            if (-Its.Y < .3f || !Under(Its.X, -Its.Y, Up)) return false;
+            P[K] = FVector3f(Its.X, Up, -Its.Y);
+        }
+        Quad(Is.Flat, P[0], P[1], P[2], P[3], Uv(Of, 0.f, 0.f), Uv(Of, 1.f, 0.f), Uv(Of, 1.f, 1.f), Uv(Of, 0.f, 1.f));
+        ++Is.Litter;
+        return true;
+    }
+    void Pave()
+    {
+        // From door to door, as far as anybody knows the ground.
+        TArray<FVector2f> Runs, Ends = On.Doors;
+        Runs.Add(FVector2f(0.f, On.Long));
+        const int32 Steps = On.Ground.Num() - 1;
+        for (int32 I = 0; I < Steps; ++I)
+            if (On.Ground[I].X <= FPalmWallStretch::Nowhere || On.Ground[I + 1].X <= FPalmWallStretch::Nowhere)
+            {
+                const float From = I > 0 ? On.Long * I / Steps : -1.f, To = I + 1 < Steps ? On.Long * (I + 1) / Steps : On.Long + 1.f;
+                if (Ends.Num() > On.Doors.Num() && Ends.Last().Y >= From - .1f) Ends.Last().Y = To; else Ends.Add(FVector2f(From, To));
+            }
+        for (const FVector2f& Door : Ends)
+            for (int32 I = Runs.Num() - 1; I >= 0; --I)
+            {
+                const FVector2f Run = Runs[I];
+                if (Door.Y <= Run.X || Door.X >= Run.Y) continue;
+                Runs.RemoveAt(I);
+                if (Door.X - Run.X > 100.f) Runs.Add(FVector2f(Run.X, Door.X));
+                if (Run.Y - Door.Y > 100.f) Runs.Add(FVector2f(Door.Y, Run.Y));
+            }
+        for (const FVector2f& Run : Runs) Dust(Run.X, Run.Y);
+
+        const FRandomStream Own(On.Seed ^ 0x51ed270b);
+        // Under what was sprayed it has dripped.
+        for (const FPalmWallBox& Each : Is.Paints)
+            if (Each.R1 - Each.R0 > 150.f && Each.U1 - Each.U0 > 95.f && Each.U0 < 70.f)
+                for (float R = Each.R0 + 50.f; R < Each.R1 - 40.f; R += Own.FRandRange(120.f, 260.f))
+                    if (Own.FRand() < .7f) Drop(4 + Own.RandHelper(2), R, 40.f, 1.f, 0.f);
+        // And what people let fall: spilt drinks and gum anywhere, light things where the wind stops.
+        static const int32 Sorts[] = {6, 2, 0, 7, 3, 2, 6, 1, 7, 2, 6, 0, 3, 1};
+        int32 K = Own.RandHelper(UE_ARRAY_COUNT(Sorts));
+        for (float R = Own.FRandRange(80.f, 500.f); R < On.Long - 60.f; R += Own.FRandRange(190.f, 760.f) / FMath::Max(.45f, On.Dirt))
+        {
+            const int32 Which = Sorts[K++ % UE_ARRAY_COUNT(Sorts)];
+            const bool bLight = Which > 2;
+            if (Which == 3 && !On.bEdge) continue;      // no palm stands close to a house
+            const float Scale = bLight ? Own.FRandRange(.85f, 1.f) : Own.FRandRange(.7f, 1.05f), Turn = bLight ? Own.FRandRange(-.35f, .35f) : Own.FRandRange(-3.1f, 3.1f);
+            Drop(Which, R, bLight ? Own.FRandRange(58.f, 86.f) : Own.FRandRange(68.f, 92.f), Scale, Turn);
+        }
+    }
+
     // ---- what stands together; each gives back how much of the wall it took
 
     float Row() const { return On.High < 215.f ? FMath::Min(95.f, On.High * .5f + 4.f) : 118.f; }
@@ -542,6 +648,7 @@ FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
     }
     // The street's own mud comes last: it lies on everything.
     if (On.bFoot && On.Dirt > 0.f) H.Foot();
+    if (On.Ground.Num() > 1) H.Pave();
     return Is;
 }
 

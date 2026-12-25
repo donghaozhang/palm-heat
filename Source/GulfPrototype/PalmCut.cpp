@@ -669,6 +669,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             const bool bBack = FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Way) < -.3;
             Score += bBack ? (Before.Backs > 0 ? -7.f : -1.5f) : Before.Backs > 0 ? 2.f : 0.f;
             if (Shot.Size > 3) Score -= 2.f;
+            if (Shot.Kind == EKind::Shoulder) Score -= 4.f;         // at a run, and round a corner, it is a wall with half of him before it
             Shot.Seconds = FMath::Clamp(Shot.Seconds, 2.1f, 3.f);
         }
         Shot.Prior = Score;

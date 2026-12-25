@@ -37,6 +37,8 @@ public:
     /** stroll, car, drive, leave, trouble, away, rob, flee, fight, live, or an errand by its name: beach, sunset, cone, friend, sights, coins, music, fares, cruise, race. */
     void Do(const FString& What);
     /** What he has in mind, for a few seconds after he has thought of it, and for how long already. Null: nothing new. */
+    /** While he drives by himself: how far his line turns between there and there, cm before him, in degrees to the right. */
+    double Bends(double From, double To) const { return bDriving ? Drive.Bends(From, To) : 0.; }
     const TCHAR* GetThought(float& OutAge) const;
     static constexpr float ThoughtLasts = 3.5f;
 

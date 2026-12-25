@@ -144,6 +144,15 @@ void UPalmLife::Along(const APalmPed& Leads, double Now)
     if (Came) UE_LOG(LogTemp, Display, TEXT("PALM_LIFE %d is taken along with %d at=(%.0f,%.0f) t=%.1f"), Leads.GetRosterIndex(), Came, L.X, L.Y, Now);
 }
 
+// He went with shorter steps for the sake of the others. Alone he goes at his own pace again, which is otherwise given to him only when he turns round at the end of his way.
+void UPalmLife::OwnPace(FMan& Leads) const
+{
+    APalmPed* const Ped = Leads.Ped.Get();
+    if (!Ped || Leads.Job != EJob::None || !Ped->MayAsk()) return;
+    float& Most = Leads.SlowUntil > 0. ? Leads.Full : Ped->GetCharacterMovement()->MaxWalkSpeed;        // behind somebody slower: once he is past
+    Most = FMath::Max(Most, (135.f + Ped->GetRosterIndex() % 6 * 5.f) * UPalmMotionLibrary::ActivePlan().PedestrianPace * Ped->Pace);
+}
+
 // One group, sixteen times a second. False: it is no group any more.
 bool UPalmLife::Walk(FParty& Party, double Now)
 {
@@ -178,7 +187,7 @@ bool UPalmLife::Walk(FParty& Party, double Now)
     }
     if (bOver || Who.Num() < 2)
     {
-        if (First) First->Adds = EPalmPose::None;
+        if (First) { First->Adds = EPalmPose::None; OwnPace(*First); }
         return false;
     }
 

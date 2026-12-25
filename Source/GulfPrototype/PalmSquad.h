@@ -160,6 +160,8 @@ private:
         TArray<FVector> Route, Trail;           // the corners before him, and where he has just been
         double RouteAt = 0.;
         bool bGuess = false;                    // that way leads over ground nobody has looked at yet
+        TWeakObjectPtr<APalmPed> Past;          // somebody he squeezes past, and until when
+        double PastUntil = 0.;
 
         // He is afraid.
         FVector FleesFrom = FVector::ZeroVector;
@@ -277,6 +279,7 @@ private:
     int32 PickHide(const FMan& M, float Calm) const;
     void FindRoute(FMan& M, const FVector& To, double Now);
     double Along(FMan& M, float Pace, double Now);
+    FVector Slips(FMan& M, const FVector& To, double Now);
     void Carry(FMan& M, AGulfCharacter& Hero, int32 Pose);
     bool Witness(FMan& M, double Now);
     void Asking(FMan& M, AGulfCharacter& Hero, double Now);

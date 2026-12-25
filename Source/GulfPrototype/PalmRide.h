@@ -16,7 +16,7 @@ struct FPalmRideStand
     float Load = 1.f;                           // what it carries: 1 while the car just stands, 0 in the air, up to 2.4
     float Rate = 0.f;                           // how fast it turns, degrees a second, forwards
     float Brake = 0.f;                          // how hard the car brakes, in g
-    bool bDown = false;                         // there is something under it
+    bool bDown = false;                         // it touches something: not while the car has lifted it off or a kerb has thrown it up, for then it leaves nothing on the road either
 };
 
 /**
@@ -34,7 +34,7 @@ struct FPalmRideStand
  *   palm.Ride.Weight 0   who gets in or out weighs nothing, as before
  *   palm.Ride.Burn 0     a sports car that is held by the hand brake with the foot down just stands there, as before
  *   palm.Ride.Left 0     the front wheels of a car that nobody drives stand straight, as before
- *   palm.Ride.Heft 0     firm springs that answer at once, and wheels without a weight of their own, as before
+ *   palm.Ride.Heft 0     firm springs that answer at once, wheels without a weight of their own, and a car that runs into something is level again at once, as before
  *   palm.Ride.Broad 0    a tyre is as thin as a knife to the road: running along a kerb it falls off it at every other frame, as before
  */
 struct FPalmRide

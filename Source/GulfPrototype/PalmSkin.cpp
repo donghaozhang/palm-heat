@@ -1,5 +1,6 @@
 #include "PalmSkin.h"
 #include "PalmCityState.h"
+#include "PalmKit.h"
 #include "PalmMap.h"
 #include "PalmMapBeachWk.h"
 #include "PalmPaint.h"
@@ -500,6 +501,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Body.Brow = FLinearColor(FMath::Clamp(Tint.R * Thin, .007f, .16f), FMath::Clamp(Tint.G * Thin, .005f, .15f), FMath::Clamp(Tint.B * Thin, .004f, .14f));
                 const int32 How = bFine ? CVarPalmSkinHair.GetValueOnGameThread() : 0;
                 UMaterialInterface* const Lit = How >= 2 && FineHair ? FineHair.Get() : How >= 1 && SoftHair ? SoftHair.Get() : nullptr;
+                const float Cap = Lit && Hair != PalmPaint::HairBeard ? UPalmKit::HairEnds(Part) : 0.f;        // what is under it is not drawn
+                if (Cap > 0.f) Key += FString::Printf(TEXT("|%.1f"), Cap);
                 Ours = Paint(Key, Lit ? Lit : const_cast<UMaterialInterface*>(Named), bNew);
                 if (!Ours || !bNew) break;
                 Ours->SetTextureParameterValue(TEXT("ColorMap"), Shade[Hair]);
@@ -513,6 +516,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     Ours->SetScalarParameterValue(TEXT("Jaw"), 1.f);        // it goes with the chin when he speaks
                     Ours->SetScalarParameterValue(TEXT("Sway"), .15f);
                 }
+                if (Cap > 0.f) Ours->SetScalarParameterValue(TEXT("Cap"), Cap);
                 if (Lit && Lit == FineHair)
                 {
                     const bool bRootAbove = Hair == PalmPaint::HairFull || Hair == PalmPaint::HairLong || Hair == PalmPaint::HairBeard;

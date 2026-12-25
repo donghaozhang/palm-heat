@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCityState.h"
 #include "TwoBoneIK.h"
 
 namespace
@@ -25,7 +26,7 @@ TAutoConsoleVariable<int32> CVarPalmStepView(TEXT("palm.StepView"), 1,
 
 constexpr float FootUp = 46.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
 constexpr float FootSole = .4f;                        // the soles of the outfits reach that far under the plane of the clips
-constexpr int32 FootCrowdLines = 8, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
+constexpr int32 FootCrowdLines = 8, FootCrowdLinesLate = 2, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
 uint64 GFootFrame = 0;
 int32 GFootLeft = 0;
 
@@ -83,7 +84,7 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     bOn = Move->IsMovingOnGround() && (bNav || Move->CurrentFloor.IsWalkableFloor());
     if (!bOn) return;
     FloorZ = float(bNav ? World.GetLocation().Z - 2. : Move->CurrentFloor.HitResult.ImpactPoint.Z);
-    if (GFootFrame != GFrameCounter) { GFootFrame = GFrameCounter; GFootLeft = FootCrowdLines; }
+    if (GFootFrame != GFrameCounter) { GFootFrame = GFrameCounter; GFootLeft = PalmCity::Now(Scene).Late > .2f ? FootCrowdLinesLate : FootCrowdLines; }
 
     static const FName Balls[] = {TEXT("ball_l"), TEXT("ball_r")}, Ankles[] = {TEXT("foot_l"), TEXT("foot_r")};
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmFootGround), false, Owner);

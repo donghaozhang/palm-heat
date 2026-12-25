@@ -36,6 +36,7 @@ FVector GoalOf(const FShot& Shot, const FSubject& Him, const FVector& Base, doub
     const FVector Heart = Base + Him.Heart() - Him.At, P = FMath::Lerp(Shot.LookFrom, Shot.LookTo, Part);
     if (Shot.Mix > 0.f) return FMath::Lerp(Heart, Him.Mate, double(Shot.Mix));
     if (Shot.Ahead > 0.f) return Heart + FRotator(0., Yaw, 0.).Vector() * Shot.Ahead;
+    if (Shot.Kind == EKind::Path) return Shot.bWatches ? Heart : P;         // in the world
     return P.IsZero() ? Heart : Base + FRotator(0., Yaw, 0.).RotateVector(P);
 }
 
@@ -44,6 +45,31 @@ double FovOf(const FShot& Shot, const FSubject& Him, double Away)
     const double Fits = FMath::RadiansToDegrees(2. * FMath::Atan((Him.bCar ? 780. : 330.) * Shot.Fill / FMath::Max(100., Away)));
     return Shot.bFits ? FMath::Clamp(Fits, double(Shot.FovFrom), double(Shot.FovTo)) : (Shot.FovFrom + Shot.FovTo) * .5;
 }
+
+// The picture when it is so far through, and what of the world is in it.
+struct FSight
+{
+    FVector Eye, Looks, Right, Over;
+    double Across;                          // half of what it shows from side to side, for every cm of the way
+
+    FSight(const FShot& Shot, const FSubject& Him, const FVector& Base, double Yaw, double Part)
+    {
+        const FVector Goal = GoalOf(Shot, Him, Base, Yaw, Part);
+        Eye = EyeOf(Shot, Base, Yaw, Part);
+        Looks = (Goal - Eye).GetSafeNormal();
+        Right = Aside(Looks.GetSafeNormal2D());
+        Over = FVector::CrossProduct(Looks, Right);
+        Across = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovOf(Shot, Him, FVector::Dist(Eye, Goal)), 5., 120.)) * .5);
+    }
+
+    /** How far away that is; 0: it is not in the picture. */
+    double Far(const FVector& What) const
+    {
+        const FVector To = What - Eye;
+        const double Away = To | Looks;
+        return Away < 150. || FMath::Abs(To | Right) > Away * Across || FMath::Abs(To | Over) > Away * Across / 2.39 ? 0. : Away;
+    }
+};
 
 // What is to be in the picture round him, as a share of what the old ones showed: for the sizes 0 to 5.
 constexpr float FillWalks[] = {.3f, .45f, .64f, 1.f, 2.f, 3.4f}, FillDrives[] = {.36f, .46f, .64f, 1.f, 1.9f, 3.f};
@@ -103,22 +129,29 @@ struct FBook
 void Two(FBook& Book)
 {
     const FSubject& Him = Book.Him;
+    const FBefore& Before = Book.Before;
     const FVector He = Him.Heart(), Line = (Him.Mate - He).GetSafeNormal2D();
     if (Line.IsNearlyZero()) return;
     const double Between = FVector::Dist2D(He, Him.Mate), Head = Him.Mate.Z + 22., HisHead = Him.bCar ? He.Z + 15. : He.Z + 22.;
+    float Other = 0.f;                      // what it costs to go over to the other side of them
     const auto Put = [&](EKind Kind, const FVector& From, const FVector& To, double Z, double RiseTo, float FovFrom, float FovTo, float Blur, float Mix, int32 Size) -> FShot&
     {
         FShot& Shot = Book.Add(Kind, FVector(From.X, From.Y, Z), FVector(To.X, To.Y, RiseTo), FovFrom, FovTo, Blur, .28f, Size);
         Shot.bWorld = true;
         Shot.Mix = Mix;
+        Shot.Prior = -Other;
         return Shot;
     };
     const FVector Middle = (He + Him.Mate) * .5;
-    const bool bKnown = Book.Before.Hand != 0. && Book.Before.Misses == 0;
-    const double First = Book.Before.Hand != 0. ? Book.Before.Hand : FMath::RandBool() ? 1. : -1.;
+    // The first of them comes from the side on which the camera is already, if it is on one: whoever was on the left stays there.
+    const bool bKnown = Before.Hand != 0. && Before.Misses == 0, bSided = Before.Hand != 0. || FMath::Abs(Before.Flow) > .25;
+    const double First = Before.Hand != 0. ? Before.Hand : bSided ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
+    // Nobody is drawn who stands nearer to the lens than a metre and a third (APalmController::UpdateHiddenComponents), and without a shoulder it is no such picture.
+    const double Back = Him.With.IsValid() ? FMath::Max(0., FVector::DotProduct(Him.With->GetActorLocation() - Him.Mate, Line)) : 0.;
     for (const double Side : {First, -First})
     {
         if (bKnown && Side != First) break;
+        Other = bSided && Side != First ? 3.f : 0.f;
         const FVector Out = Aside(Line) * Side;
         // Both of them: from straight beside the line and from two places further round, for where there is a wall.
         const double Half = Between * .5 + 125., Away = FMath::Max(430., Half * 2.05);
@@ -131,7 +164,7 @@ void Two(FBook& Book)
         // Over his shoulder at the other one, and over that one's at him. Who sits in a car has no shoulder to look over.
         if (!Him.bCar) Put(EKind::Over, He - Line * 105. + Out * 34., He - Line * 98. + Out * 31., Head + 4., Head + 2., 34.f, 32.f, .006f, 1.f, 1);
         else Put(EKind::Over, He - Line * 60. + Out * 330., He - Line * 40. + Out * 310., Head + 8., Head + 4., 38.f, 35.f, .005f, 1.f, 1);
-        Put(EKind::Over, Him.Mate + Line * 110. + Out * 34., Him.Mate + Line * 102. + Out * 31., HisHead + 6., HisHead + 4., Him.bCar ? 44.f : 34.f, Him.bCar ? 41.f : 32.f, .006f, .01f, 1);
+        Put(EKind::Over, Him.Mate + Line * (Back + 146.) + Out * 52., Him.Mate + Line * (Back + 138.) + Out * 48., HisHead + 6., HisHead + 4., Him.bCar ? 44.f : 34.f, Him.bCar ? 41.f : 32.f, .006f, .01f, 1);
         // Each by himself, a little off the line.
         const double Near = 215.;
         const FVector FromHim = (-Line * .82 + Out * .57) * Near, FromMate = (Line * .82 + Out * .57) * Near;
@@ -141,14 +174,14 @@ void Two(FBook& Book)
     // Their order; after that by the place there is for them.
     struct FTurn { EKind Kind; bool bMate; };
     static constexpr FTurn Order[] = {{EKind::Both, false}, {EKind::Over, true}, {EKind::Over, false}, {EKind::Alone, true}, {EKind::Alone, false}, {EKind::Both, false}, {EKind::Alone, true}, {EKind::Over, false}};
-    const FTurn& Next = Order[Book.Before.Place % UE_ARRAY_COUNT(Order)];
+    const FTurn& Next = Order[Before.Place % UE_ARRAY_COUNT(Order)];
     for (FShot& Shot : Book.Plan.Tries)
     {
         const bool bMate = Shot.Mix > .75f, bBoth = Shot.Kind == EKind::Both;
         Shot.LookFrom = Shot.LookTo = Upwards(bBoth ? 6. : Him.bCar && !bMate ? 12. : Shot.Kind == EKind::Alone ? 23. : 18.);
         Shot.Seconds = PalmCut::Length(Shot.Size, FMath::Max(Him.Tense, .35f)) * FMath::FRandRange(.88f, 1.12f);
-        Shot.Prior = (Shot.Kind == Next.Kind && (bBoth || bMate == Next.bMate) ? 5.f : Shot.Kind == Next.Kind ? 1.5f : 0.f) - (Shot.Kind == Book.Before.Last ? 2.f : 0.f)
-            - (Book.Before.From.IsZero() ? 0.f : 3.f * float(FMath::Max(0., FVector::DotProduct((Shot.From - (bMate ? Him.Mate : He)).GetSafeNormal(), Book.Before.From) - .9) * 10.));
+        Shot.Prior += (Shot.Kind == Next.Kind && (bBoth || bMate == Next.bMate) ? 5.f : Shot.Kind == Next.Kind ? 1.5f : 0.f) - (Shot.Kind == Before.Last ? 2.f : 0.f)
+            - (Before.From.IsZero() ? 0.f : 3.f * float(FMath::Max(0., FVector::DotProduct((Shot.From - (bMate ? Him.Mate : He)).GetSafeNormal(), Before.From) - .9) * 10.));
     }
 }
 
@@ -242,20 +275,18 @@ float Tension(const UWorld& World, const FSubject& Him, int32 Stars)
 // The head of a lamp or the ground at its foot, and the near ones count more. He is to be seen himself where one is over him, and a car brings its own.
 float Lights(const FShot& Shot, const FSubject& Him, const FVector& Then, double Yaw, double* OutDown)
 {
-    const FVector Eye = EyeOf(Shot, Then, Yaw, .8), Goal = GoalOf(Shot, Him, Then, Yaw, .8), Looks = (Goal - Eye).GetSafeNormal();
-    if (OutDown) *OutDown = -Looks.Z;
+    const FSight Sight(Shot, Him, Then, Yaw, .8);
+    if (OutDown) *OutDown = -Sight.Looks.Z;
     if (!Him.Lamps) return 1.f;
-    const FVector Right = Aside(Looks.GetSafeNormal2D()), Over = FVector::CrossProduct(Looks, Right);
-    const double Across = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovOf(Shot, Him, FVector::Dist(Eye, Goal)), 5., 120.)) * .5), Floor = Him.At.Z - Him.Drop;
+    const double Floor = Him.At.Z - Him.Drop;
     double Seen = 0., Nearest = 1.e12;
     for (const FVector& Lamp : *Him.Lamps)
     {
         Nearest = FMath::Min(Nearest, FVector::DistSquared2D(Lamp, Then));
         for (const double Z : {Lamp.Z, Floor})
         {
-            const FVector To = FVector(Lamp.X, Lamp.Y, Z) - Eye;
-            const double Far = To | Looks;
-            if (Far < 150. || FMath::Abs(To | Right) > Far * Across || FMath::Abs(To | Over) > Far * Across / 2.39) continue;
+            const double Far = Sight.Far(FVector(Lamp.X, Lamp.Y, Z));
+            if (Far == 0.) continue;
             Seen += 1. / (1. + FMath::Square(Far / 5000.));
             break;
         }
@@ -321,7 +352,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     const double Speed = Him.Going.Size2D(), Low = 35. - Him.Drop;
     // On his right he goes to the right in the picture, and there the cameras stay for as long as he does not turn round or come straight at one of them.
     const double Hand = FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
-    const auto May = [&](EKind Kind) { return bNamed ? Kind == Only : Scene != EScene::Talks; };
+    const auto May = [&](EKind Kind) { return Allowed(Kind) && (bNamed ? Kind == Only : Scene != EScene::Talks); };
     const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight && !Him.Lamps ? 3 : 4); };
 
     if (bMoves && !bTurns && Scene != EScene::Boards)
@@ -339,6 +370,13 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Book.Stand(EKind::Kerb, Then, Way, FMath::FRandRange(900., 1500.), FMath::FRandRange(600., 1000.), Side, FMath::FRandRange(210., 300.), Broad(Wants), 14.f, .004f, .5f);
         if (May(EKind::Tele))
             Book.Stand(EKind::Tele, Then, Way, bCar ? FMath::FRandRange(5000., 8000.) : FMath::FRandRange(2200., 3500.), bCar ? 700. : 250., Hand, FMath::FRandRange(140., 240.), FMath::Clamp(Wants, 1, 2), 6.f, .008f, .35f);
+    }
+    if (May(EKind::Kerb) && Scene != EScene::Boards && bCar && !bMoves) for (int32 I = 0; I < 3; ++I)
+    {
+        // In a queue he goes nowhere: from the pavement beside him, the wide ones over the roofs of the others, and one from behind at what he waits for.
+        static constexpr double Away[] = {620., 800., 1050., 1500., 2300., 3000.};
+        const int32 Size = Broad(I < 2 ? Wants : Wants > 2 ? Wants - 1 : Wants + 1);
+        Book.Stand(EKind::Kerb, Then, Way, Away[Size] * FMath::FRandRange(.85, 1.15) * (I == 1 ? -1. : 1.), FMath::FRandRange(380., 800.), Hand, Size > 2 ? FMath::FRandRange(230., 310.) : FMath::FRandRange(70., 150.), Size, 11.f, .005f, .4f);
     }
     if (May(EKind::Side) && Scene != EScene::Boards && (bMoves || !bCar))
     {
@@ -438,7 +476,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         const int32 Off = Shot.Kind == EKind::Drone && Wants == 4 ? 0 : FMath::Abs(Shot.Size - Wants);      // from up there it is the place, too
         float Score = Off == 0 ? 3.f : Off == 1 ? .8f : -1.3f * (Off - 1);
         if (Before.Size != INDEX_NONE && Shot.Size == Before.Size) Score -= Shot.Size == Before.SizeBefore ? 7.f : 1.5f;       // three alike and nobody looks any more
-        if (!Before.From.IsZero() && FVector::DotProduct((Eye - Heart).GetSafeNormal(), Before.From) > .866) Score -= FMath::Abs(Shot.Size - Before.Size) < 2 ? 5.f : 1.f;       // thirty degrees at least, or it looks like a mistake; straight nearer to him is another thing
+        if (!Before.From.IsZero() && FVector::DotProduct((Eye - Heart).GetSafeNormal(), Before.From) > .866) Score -= FMath::Abs(Shot.Size - Before.Size) < 2 ? 7.f : 1.f;       // thirty degrees at least, or it looks like a mistake; straight nearer to him is another thing
         const double Flow = FlowOf(Soon, Eye, Heart);
         if (Before.Flow * Flow < -.06) Score -= 4.5f;                       // he would go the other way at once
         if (Shot.Kind == Before.Last) Score -= 3.5f;
@@ -453,7 +491,15 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             Score -= Dark * (1.f - Lit) * (4.f + 12.f * float(FMath::Max(0., Down - .18)));
         }
         if (!Him.Sun.IsZero()) Score += (Shot.Kind == EKind::Wide ? -1.5f : 2.f) * float(FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Him.Sun.GetSafeNormal2D()));
-        if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += bCar ? 2.f : 1.f;       // they are behind him, and there they are to be seen
+        if (Him.bChased && !Him.Hunter.IsZero())        // why he runs is to be seen: the nearest of them, too, and not as a dot. He keeps his distance until then
+        {
+            const FSight Sight(Shot, Him, Then, ThenYaw, .5);
+            const double Far = Sight.Far(Him.Hunter + Then - Him.At);
+            Shot.Tells = Far > 0. ? float(FMath::Min(1., 440. / (2. * Far * Sight.Across) / .11)) : 0.f;
+            Score += (bCar ? 3.f : 2.5f) * Shot.Tells;
+        }
+        else if (Him.bChased && (Shot.Kind == EKind::Nose || (Shot.Kind == EKind::Mount && Shot.LookFrom.X < 0.) || (Shot.Kind == EKind::Wide && Shot.From.X > 0.))) Score += bCar ? 2.f : 1.f;       // they are somewhere behind him
+        if (Shot.Kind == EKind::Wide && bCar && !bMoves) Score -= 1.5f;         // one roof among many: nobody finds him
         if (Mid.Z < Him.At.Z - Him.Drop + 260. && Shot.Kind != EKind::Mount && Shot.Kind != EKind::Trail && InLane(Mid)) Score -= bCar && !Shot.bWorld ? .8f : 2.5f;        // where the others drive somebody comes through the picture, or through the camera
         if (bTurns && Shot.Kind == EKind::Crane) Score += 2.f;
         if (Scene == EScene::Boards) Score -= 3.f;

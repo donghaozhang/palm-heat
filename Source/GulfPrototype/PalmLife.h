@@ -133,7 +133,7 @@ private:
         double Since = 0., NextWord = 0., Turns = 0.;       // when the song or the rest after it ends
         double KeptUntil = 0., NextCall = 0.;               // they ran away from it, and may come back until then
         uint32 Id = 0;
-        bool bPlays = false, bCheered = false, bSet = false;       // bSet: a film wants it there
+        bool bPlays = false, bCheered = false, bSet = false, bFront = false;       // bSet: a film wants it there; bFront: made for the picture, see Front
         FVector Radio = FVector::ZeroVector;    // on the ground at the wall, and which way it looks
         float RadioYaw = 0.f;
         FPalmHeld Box;                          // the open case of the guitar, or the radio
@@ -207,6 +207,8 @@ private:
         uint32 LeftScene = 0;                   // or the group, and his place in it
         int32 LeftPlace = INDEX_NONE;
         float Behind = 46.f;                    // the wall behind him
+        double PassUntil = 0., SlowUntil = 0.;  // he goes past somebody, on the side PassSide; or stays behind him with the speed Slow instead of Full
+        float PassSide = 0.f, Slow = 0.f, Full = 0.f;
         FVector Home = FVector::ZeroVector, Along = FVector::ForwardVector;     // of a musician who was moved
     };
     struct FGuest
@@ -255,6 +257,7 @@ private:
     void AddSeat(UStaticMeshComponent& Part, const FTransform& Where, int32 Kind);
     bool Check(FSeat& Seat) const;
     bool MayAppear(const FSeat& Seat) const;
+    double Wide() const { return FMath::Tan(FMath::Acos(FMath::Clamp(GazeEdge, .1, .9999))) / .84; }        // as Zoom, but of the picture that is about to be taken: Zoom is still the last one's in the frame of a cut
     bool InPicture(const FVector& At) const { return FVector::DotProduct((At - Eyes).GetSafeNormal2D(), Gaze) > GazeEdge && FVector::DistSquared2D(At, Eyes) > FMath::Square(350.); }      // walls do not count, nor who would fill it
     bool Stands(const FSeat& Seat) const;
     int32 Mates(int32 Seat) const;
@@ -266,7 +269,7 @@ private:
     TArray<FScene> Scenes;
     TArray<FPair> Pairs;
     double Blind = 1.e9;                    // from so far off nobody is seen to come or go
-    double NextScene = 0., NextPass = 0., NextRoom = 0., NextThin = 0., NextJog = 0., Zoom = 1., NextWall = 0.;
+    double NextScene = 0., NextPass = 0., NextRoom = 0., NextThin = 0., NextJog = 0., Zoom = 1., NextWall = 0., NextFront = 0.;
     uint32 SeenEvents = 0;
     int32 SceneNo = 0, Joined = 0, Ducked = 0;
     float Room = 1.f;                       // how many of the night's guests the frames allow
@@ -276,6 +279,8 @@ private:
     int32 CutFrames = 0;
     bool bCut = false;                      // the picture has just jumped to somewhere else: nobody has seen who was there
     FVector EyesWas = FVector::ZeroVector, Soon = FVector::ZeroVector;     // Soon: where he will be in some seconds, or where the camera beside him looks
+    FVector StillAt = FVector::ZeroVector, StillGaze = FVector::ForwardVector;      // the picture has not moved much from there since then
+    double StillSince = 0.;
     bool Hidden(const FVector& Body) const;
     int32 Wanted() const;
     void Weigh(double Now);
@@ -288,10 +293,12 @@ private:
     void Plant(APalmPed& Ped, float Yaw);
     void Enter(FMan& Man, FPlace& Place, bool bAtOnce, double Now);
     void Quit(APalmPed& Ped, bool bMoves);
-    bool Make(EScene Kind, const FVector& At, const FVector& Ahead, bool bForce, double Now);
+    bool Make(EScene Kind, const FVector& At, const FVector& Ahead, bool bForce, double Now, bool bFront = false);
+    bool Front(const FVector& At, const FVector& Ahead, bool bCovered, double Now);
+    bool BeforeLens(const FVector& Him, uint32 Dice, FVector& Out, FVector& OutWay) const;
     bool AtWall(const FVector& P, const FVector& Off, uint32 Dice, FScene& New) const;
     bool Suits(const FMan& Man, const FPlace& Place) const;
-    void Crowd(FScene& Scene, double Now);
+    void Crowd(FScene& Scene, double Now, bool bAnybody = true);
     void End(int32 Which);
     FPlace* OpenPlace(bool bForce);
     bool Join(bool bForce, double Now);

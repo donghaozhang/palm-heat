@@ -1154,7 +1154,7 @@ bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineA
 {
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     const FVector Here = PC->GetPawn()->GetActorLocation();
-    bFilmGoes = What == TEXT("pair") || What == TEXT("jog");
+    bFilmGoes = What == TEXT("pair") || What == TEXT("jog") || What == TEXT("bag");
     const bool bDoor = What == TEXT("door"), bTalk = What == TEXT("talk"), bMusic = What == TEXT("busker");
     if (bDoor || bTalk || bMusic)
     {
@@ -1229,6 +1229,17 @@ bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineA
             Who.Add(Best->With.Get());
             Subject = Best->Leads;
         }
+        return true;
+    }
+    if (What == TEXT("bag"))        // rather one who is on his way than one who stands
+    {
+        const FMan* Best = nullptr;
+        const auto Off = [&Here](const FMan& Man) { return FVector::DistSquared2D(Man.Ped->GetActorLocation(), Here) + (Man.Ped->Phase > 0.f ? 4.e6 : 0.); };
+        for (const FMan& Man : Men)
+            if (Man.Job == EJob::None && HasBag(Man) && Man.Ped->IsAvailable() && !Man.Ped->IsHidden() && (!Best || Off(Man) < Off(*Best))) Best = &Man;
+        if (!Best) return true;
+        Who.Add(Best->Ped.Get());
+        Subject = Best->Ped;
         return true;
     }
     if (What == TEXT("jog"))

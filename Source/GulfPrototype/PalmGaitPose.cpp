@@ -14,6 +14,7 @@ namespace
 // The lean. Degrees, cm/s2, seconds.
 constexpr float LeanMost = 17.f, LeanAt = 260.f, LeanQuiet = 40.f;      // as far as he leans, how soon, and what is no change of pace yet
 constexpr float LeanForward = .4f, LeanAcross = .85f, LeanAcrossFast = .25f;        // the clips of a start lean by themselves, and the sprint has a bank of its own
+constexpr float LeanSlow = .3f, LeanSlowFrom = 15.f, LeanSlowTo = 190.f; // who has nearly come to a stop is nearly upright again: this share of it, and the speeds between
 constexpr float LeanFastFrom = 290.f, LeanFastTo = 420.f;               // cm/s
 constexpr float LeanSpring = 12.f, LeanDamp = .58f;                     // it swings a little past upright when he has come to a stop
 constexpr float LeanBackAll = 19.f, LeanForeAll = 31.f;                 // with what the clip has itself
@@ -23,11 +24,11 @@ constexpr float ArmsFore = 17.f, ArmsOut = 13.f;                        // degre
 
 // The shoes. cm, cm/s, degrees, seconds.
 constexpr float PlantHigh = 2.6f, PlantRises = 40.f, PlantGoes = 120.f; // this low, this quiet: it has come down
-constexpr float FreeHigh = 3.4f, FreeRisesFrom = 2.f, FreeRises = 45.f; // the ball leaves the ground
+constexpr float FreeHigh = 3.f, FreeLowest = 1.9f, FreeRises = 45.f, FreeDrifts = 110.f; // the ball leaves the ground, or goes along just over it
 constexpr float FreeGoes = 240.f, FreeAfter = .05f;                     // or the clip has begun another stride with it
 constexpr float GoesPerSpeed = .3f;                                     // of both: a clip that has not come down to his pace yet pulls its shoes along
 constexpr float KeepMost = 22.f, TurnMost = 42.f;
-constexpr float KeepFades = .07f, TurnFades = .09f;
+constexpr float KeepFades = .07f, TurnFades = .09f, KeepLift = .3f, KeepLiftMost = 4.f;       // on its way back to the clip it comes off the ground
 constexpr float StepFrom = 5.5f, StepTurn = 13.f, StepAfter = .30f, StepTakes = .30f, StepLift = 4.2f;
 constexpr float ReachMost = 11.f, ReachShare = .99f;
 
@@ -85,7 +86,8 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     const FVector Fore = Owner->GetActorForwardVector().GetSafeNormal2D();
     const double Along = FVector::DotProduct(Change, Fore);
     const float Fast = FMath::SmoothStep(LeanFastFrom, LeanFastTo, Speed);
-    const FVector Pull = Fore * (Along * (Along > 0. ? LeanForward : 1.)) + (Change - Fore * Along) * FMath::Lerp(LeanAcross, LeanAcrossFast, Fast);
+    const float Upright = FMath::Lerp(LeanSlow, 1.f, FMath::SmoothStep(LeanSlowFrom, LeanSlowTo, Speed));
+    const FVector Pull = Fore * (Along * (Along > 0. ? LeanForward : Upright)) + (Change - Fore * Along) * FMath::Lerp(LeanAcross, LeanAcrossFast, Fast);
     const float Size = FMath::Max(0.f, float(Pull.Size()) - LeanQuiet);
     const FVector Way = Pull.GetSafeNormal() * double(LeanMost * (1.f - FMath::Exp(-Size / LeanAt)) * FMath::Clamp(Share, 0.f, 1.f));
     const FVector2D Goal(Way.X, Way.Y);
@@ -200,7 +202,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
             if (S.bDown)
             {
                 S.Off = Goes > FreeGoes + Allowed ? S.Off + Dt : 0.f;
-                if (S.Step < 0.f && (Low > FreeHigh || (Low > FreeRisesFrom && Rises > FreeRises) || S.Off > FreeAfter)) S.bDown = false;
+                if (S.Step < 0.f && (Low > FreeHigh || (Low > FreeLowest && (Rises > FreeRises || Goes > FreeDrifts + Allowed)) || S.Off > FreeAfter)) S.bDown = false;
             }
             else if (S.bSeen && Low < PlantHigh && FMath::Abs(Rises) < PlantRises && Goes < PlantGoes + Allowed)
             {
@@ -251,6 +253,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
             {
                 S.Keep *= double(FMath::Exp(-Dt / KeepFades));
                 S.Turn *= FMath::Exp(-Dt / TurnFades);
+                Lift = FMath::Min(KeepLiftMost, KeepLift * float(S.Keep.Size())) * (1.f - FMath::SmoothStep(3.f, 8.f, Low));
             }
             S.Was = Ground;
             S.High = Low;

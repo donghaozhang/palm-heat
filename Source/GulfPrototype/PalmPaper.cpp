@@ -138,13 +138,13 @@ UTexture2D* FPalmPaper::Finish()
     return Made;
 }
 
-UTexture2D* FPalmPaper::Texture(FIntPoint Size, TConstArrayView<TArray<FColor>> Mips)
+UTexture2D* FPalmPaper::Texture(FIntPoint Size, TConstArrayView<TArray<FColor>> Mips, bool bSlanting)
 {
     UTexture2D* const Texture = Mips.Num() ? UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8) : nullptr;
     if (!Texture || !Texture->GetPlatformData() || Texture->GetPlatformData()->Mips.Num() < 1) return nullptr;
     Texture->SRGB = true;
     Texture->NeverStream = true;
-    Texture->Filter = TextureFilter::TF_Trilinear;
+    Texture->Filter = bSlanting ? TextureFilter::TF_Default : TextureFilter::TF_Trilinear;
     Texture->AddressX = TextureAddress::TA_Clamp;
     Texture->AddressY = TextureAddress::TA_Clamp;
     for (int32 M = 0; M < Mips.Num(); ++M)

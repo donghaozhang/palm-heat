@@ -261,13 +261,16 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     if (!FMath::IsNearlyEqual(Light->Intensity, Shines, .004f)) Light->SetIntensity(Shines);
     // A light at the camera is a flash: it takes the shape out of him. So the further away he is, the further it goes to the side and up, some thirty degrees as he sees it.
     // And through a long lens, where he is a street away, it stands eight metres before him.
-    double Aside = 110., Over = 70.;
+    FVector To(110., 70., FaceReach);
     if (FVector At; Rim && Rim->Where(At))
     {
-        const double Far = FVector::Dist(At, Eye);
-        Eye += (At - Eye).GetSafeNormal() * FMath::Max(0., Far - 800.);
-        Aside = FMath::Clamp(.55 * Far, Aside, 300.);
-        Over = FMath::Clamp(.42 * Far, Over, 230.);
+        const double Far = FVector::Dist(At, Eye), Near = FMath::Min(Far, 800.);
+        Eye += (At - Eye).GetSafeNormal() * (Far - Near);
+        // Dark paint gets twice as much as a face, and those on the pavement behind the car were not to look caught by a flash: it ends soon behind the car.
+        if (bCar) To = FVector(220., 240., FMath::Min(double(FaceReach), FMath::Sqrt(Near * Near + 325. * 325.) + 600.));
+        else To = FVector(FMath::Clamp(.55 * Far, 110., 300.), FMath::Clamp(.42 * Far, 70., 230.), FaceReach);
     }
-    Light->SetWorldLocation(Eye + Looking.RotateVector(FVector(0., bCar ? -220. : -Aside, 0.)) + FVector(0., 0., bCar ? 240. : Over));
+    Arm = Fresh > 0.f || Arm.Z < 1. ? To : FMath::VInterpTo(Arm, To, DeltaSeconds, 5.f);       // from one to another without a cut it goes over there and does not jump
+    if (FMath::Abs(Light->AttenuationRadius - float(Arm.Z)) > 5.f) Light->SetAttenuationRadius(float(Arm.Z));
+    Light->SetWorldLocation(Eye + Looking.RotateVector(FVector(0., -Arm.X, 0.)) + FVector(0., 0., Arm.Y));
 }

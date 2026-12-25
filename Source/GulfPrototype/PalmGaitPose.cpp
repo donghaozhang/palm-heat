@@ -2,6 +2,7 @@
 #include "Animation/AnimNodeBase.h"
 #include "BoneContainer.h"
 #include "BonePose.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -68,6 +69,21 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
         Shoes[0] = Shoes[1] = FShoe();
         bHas = false;
     }
+    // On something that moves, a boat or the roof of a car, his shoes go along with it.
+    const UPrimitiveComponent* const Floor = Owner->GetMovementBase();
+    if (Floor && Under.Get() == Floor && !Floor->GetComponentTransform().Equals(UnderWas, .001))
+    {
+        const FTransform UnderNow = Floor->GetComponentTransform();
+        const float Round = float(FMath::FindDeltaAngleDegrees(UnderWas.Rotator().Yaw, UnderNow.Rotator().Yaw));
+        for (FShoe& S : Shoes)
+        {
+            S.Anchor = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(S.Anchor));
+            S.Was = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(S.Was));
+            S.Heading += Round;
+        }
+    }
+    Under = Floor;
+    if (Floor) UnderWas = Floor->GetComponentTransform();
     Place = World.GetLocation();
     Step += Dt;
     Stood = bStands && Speed < 5.f ? Stood + Dt : 0.f;

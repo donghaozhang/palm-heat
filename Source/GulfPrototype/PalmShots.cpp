@@ -517,6 +517,7 @@ const TCHAR* PalmShots::FRig::Carry(const FSubject& Him, float Step, FVector& Ou
     const bool bHeavy = Him.bCar && !Its.bWorld && Its.Kind != EKind::Mount && CVarWeight.GetValueOnGameThread() != 0;
     if (bHeavy)
     {
+        if (bFirst) Turns.V = float(Him.Turning);           // a cut in a bend: it is under way already
         Turns.X = FMath::Clamp(float(FMath::FindDeltaAngleDegrees(Him.Yaw, Yaw)), -60.f, 60.f);
         Yaw = Him.Yaw + Turns.To(0.f, 4.6f, Step, .8f);
     }
@@ -531,7 +532,8 @@ const TCHAR* PalmShots::FRig::Carry(const FSubject& Him, float Step, FVector& Ou
         // He leaps away from it, it runs up when he brakes, and in a bend it is carried outwards.
         const FVector Nose = FRotator(0., Him.Yaw, 0.).Vector(), Right(-Nose.Y, Nose.X, 0.);
         const float Pulls = float(FVector::DotProduct(Him.Push, Nose)) * .01f, Aside = float(FVector::DotProduct(Him.Push, Right)) * .01f;
-        const float Late = PalmDriveRig::Soft(Pulls * .26f, Pulls > 0.f ? 1.7f : 1.2f), Out = PalmDriveRig::Soft(Aside * .16f, .9f);
+        const float Most = .0025f * float(FVector::Dist2D(At, Heart));         // m: one that is close to him has less room for it
+        const float Late = PalmDriveRig::Soft(Pulls * .26f, FMath::Min(Most, Pulls > 0.f ? 1.7f : 1.2f)), Out = PalmDriveRig::Soft(Aside * .16f, FMath::Min(Most, .9f));
         if (bFirst) { Hangs.Set(Late); Sways.Set(Out); }
         else { Hangs.To(Late, 2.6f, Step, .75f); Sways.To(Out, 2.8f, Step, .8f); }
         At -= Nose * (Hangs.X * 100.) + Right * (Sways.X * 100.);

@@ -2,8 +2,10 @@
 #include "GulfCharacter.h"
 #include "PalmCityState.h"
 #include "PalmClips.h"
+#include "PalmDrivers.h"
 #include "PalmGuest.h"
 #include "PalmPed.h"
+#include "PalmPoliceFire.h"
 #include "PalmPoliceNear.h"
 #include "PalmRoster.h"
 #include "PalmSquad.h"
@@ -19,6 +21,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarPoliceCrew(TEXT("palm.PoliceCrew"), 1, TEXT("0: the patrol car stops straight in its lane and the officers come from behind it (as before)"));
 TAutoConsoleVariable<int32> CVarPoliceCrewBehind(TEXT("palm.PoliceCrew.Behind"), 1, TEXT("0: a patrol car held up behind the standing truck more than 29 m from him stops straight in its lane (as before). 1: it swings there too, up to 38 m"));
+
+TAutoConsoleVariable<int32> CVarPoliceCrewBack(TEXT("palm.PoliceCrew.Back"), 1, TEXT("0: when he drives off a police car goes after him and leaves the officers who got out of it in the street (as before). 1: they run back to its doors and get in first"));
 
 constexpr double Begins = 1900., Askew = 38., Releases = 4500.;
 constexpr float Opens = .28f, OnFeet = 1.15f;      // seconds after the hand is on the door
@@ -43,6 +47,9 @@ struct FOut
     double Since = 0.;
     FVector Stands = FVector::ZeroVector;
     bool bOut = false;                              // he is on his feet; the door stays open
+    enum EBack : uint8 { Stays, Runs, Turns, Sits, Left };
+    EBack Back = Stays;                             // and then he goes back to it, or it goes without him
+    double BackAt = 0., TurnsAt = 0.;
 };
 TArray<FOut> Outs;
 
@@ -74,6 +81,38 @@ int32 FPalmPoliceCrew::Busy()
 bool FPalmPoliceCrew::Brought(const APalmPed& Man)
 {
     return Outs.ContainsByPredicate([&Man](const FOut& O) { return O.bOut && O.Man.Get() == &Man; });
+}
+
+bool FPalmPoliceCrew::Waits(APalmVehicle& Car)
+{
+    if (!Car.bCrewOut || !On() || CVarPoliceCrewBack.GetValueOnGameThread() == 0) return false;
+    const APlayerController* const PC = Car.GetWorld()->GetFirstPlayerController();
+    const APalmVehicle* const His = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
+    // As long as he only sits there they stay where they are, and so does it.
+    const bool bGoes = His && (His->GetSpeedKmh() > 12.f || FVector::DistSquared2D(His->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(4500.));
+    const double Now = Car.GetWorld()->GetTimeSeconds();
+    bool bWaits = false;
+    for (FOut& O : Outs)
+    {
+        if (O.Car.Get() != &Car) continue;
+        if (O.bOut && O.Back == FOut::Stays && bGoes)
+        {
+            APalmPed* const Man = O.Man.Get();
+            const double Off = Man ? FVector::Dist2D(Man->GetActorLocation(), Car.GetActorLocation()) : 0.;
+            O.Back = Man && Man->IsAvailable() && !Man->IsHidden() && Off < 1500. ? FOut::Runs : FOut::Left;
+            O.BackAt = Now;
+            if (O.Back == FOut::Runs)
+            {
+                if (UPalmSquad* const Squad = UPalmSquad::Of(Car.GetWorld())) Squad->Leave(*Man);
+                FPalmPoliceFire::Away(*Man);
+                Man->bChasing = false;
+                Man->bAsked = true;
+            }
+            UE_LOG(LogTemp, Display, TEXT("PALM_CREW calls man=%d car=%s back=%d off=%.0f t=%.2f"), Man ? Man->GetRosterIndex() : -1, *Car.GetName(), O.Back == FOut::Runs ? 1 : 0, Off, Now);
+        }
+        bWaits |= O.Back != FOut::Left;
+    }
+    return bWaits;
 }
 
 void FPalmPoliceCrew::Go(APalmVehicle& Car)
@@ -185,6 +224,39 @@ bool FPalmPoliceCrew::GetOut(APalmVehicle& Car, APalmPed& Man, float Side)
 
 void FPalmPoliceCrew::Tick(UWorld& World, double Now)
 {
+    // Back to the door, round the car if it is between them, and in as he came out. False: that is over, and he sits in it if his stage says so.
+    const auto GoesBack = [&World, Now](FOut& O, APalmVehicle& Car)
+    {
+        APalmPed* const Man = O.Man.Get();
+        const double T = Now - O.BackAt;
+        if (O.Back == FOut::Sits)
+        {
+            O.Body.Pose(FMath::Clamp(float(T) / .7f, 0.f, 1.f));
+            if (T > .7) Car.SetDoorOpening(O.Side, FMath::Max(0.f, 1.f - float(T - .7) / .25f));
+            return T < .95;
+        }
+        const APlayerController* const PC = World.GetFirstPlayerController();
+        if (!Man || !Man->IsAvailable() || T < 0. || T > 4.5 || !PC || !Cast<APalmVehicle>(PC->GetPawn())) return false;
+        if (O.Back == FOut::Runs)
+        {
+            const FTransform Frame(Car.GetActorRotation(), Car.GetActorLocation());
+            const FVector Is = Frame.InverseTransformPosition(Man->GetActorLocation()), Half = Car.Hull->GetUnscaledBoxExtent();
+            const bool bRound = Is.Y * O.Side < Half.Y * .8;
+            const double End = Is.X < 0. ? -1. : 1., Edge = FMath::Abs(Is.X) < Half.X + 40. ? -1. : 1.;       // first past the end of it on his side, then over to the other
+            const FVector To = bRound ? Frame.TransformPosition(FVector(End * (Half.X + 90.), Edge * O.Side * (Half.Y + 90.), Is.Z)) : O.Stands;
+            if (UPalmDrivers::Lead(*Man, To, 480.f, bRound ? 50. : 75.) && !bRound) { O.Back = FOut::Turns; O.TurnsAt = Now; }
+            return true;
+        }
+        Man->SetActorRotation(FRotator(0., FMath::FixedTurn(Man->GetActorRotation().Yaw, Car.GetActorRotation().Yaw - O.Side * 68., 500. * World.GetDeltaSeconds()), 0.));
+        if (Now - O.TurnsAt < .22) return true;
+        UPalmDrivers* const Drivers = UPalmDrivers::Of(&World);
+        if (!Drivers || !O.Body.Make(Car, *Car.ModelRoot, Car.ModelId, *Man, O.Side < 0.f)) return false;
+        O.Body.Pose(0.f);
+        Drivers->Seated(*Man);              // he is on his beat again once nobody looks there
+        O.Back = FOut::Sits;
+        O.BackAt = Now;
+        return true;
+    };
     for (int32 I = Outs.Num() - 1; I >= 0; --I)
     {
         FOut& O = Outs[I];
@@ -199,7 +271,19 @@ void FPalmPoliceCrew::Tick(UWorld& World, double Now)
             if (Man) Man->bAsked = false;
             O.bOut = true;
         }
-        if (bLost || (O.bOut && (bTaken || Car->GetSpeedKmh() > 3.f || !Car->bResponding || !On())))
+        const bool bGoesBack = O.bOut && (O.Back == FOut::Runs || O.Back == FOut::Turns || O.Back == FOut::Sits);
+        bool bOver = bLost || (O.bOut && (bTaken || Car->GetSpeedKmh() > 3.f || !Car->bResponding || !On()));
+        if (bGoesBack && !bOver && !GoesBack(O, *Car))
+        {
+            bOver = true;
+            UE_LOG(LogTemp, Display, TEXT("PALM_CREW back man=%d car=%s door=%s sits=%d t=%.2f"), Man ? Man->GetRosterIndex() : -1, *Car->GetName(), O.Side < 0.f ? TEXT("left") : TEXT("right"), O.Back == FOut::Sits ? 1 : 0, Now);
+        }
+        if (bOver && bGoesBack)
+        {
+            O.Body.Gone();
+            if (Man && O.Back != FOut::Sits) UPalmDrivers::Keep(*Man, false);
+        }
+        if (bOver)
         {
             if (Car)
             {

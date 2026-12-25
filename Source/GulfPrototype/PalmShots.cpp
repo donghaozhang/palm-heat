@@ -513,10 +513,10 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
         At = Heart + (At - Heart) * Reach;
         if (bCutting && bSomebody && !bPassing && World.LineTraceSingleByChannel(Hit, At, Heart, ECC_Visibility, Query))        // who goes along between them all the time has his back in the picture
             if (const ACharacter* const Person = Cast<ACharacter>(Hit.GetActor())) bPassing = Drawn(*Person, At, Him.At);
-        Unseen = bPassing ? Unseen + Step : 0.;
+        Unseen = bPassing ? Unseen + Step * (Least > 0. && Him.bBoards && !bSomebody ? Least / .6 : 1.) : 0.;       // the roof of the car he gets into is none of those
         if (Tight > .4 && Its.Kind != EKind::Trail) Over = TEXT("wall");                        // the one behind him is there for the places where nothing else has room
         if (Unseen > (Long > 1200. && CVarCalm.GetValueOnGameThread() != 0 ? (Least > 0. ? .6 : 1.) : Least > 0. ? Least : .6) && Its.Kind != EKind::Trail) Over = TEXT("hidden");
-        if (Least > 0. && bFirst && bPassing && Long < 1200. && Its.Kind != EKind::Trail) Over = TEXT("hidden");       // a back is no beginning
+        if (Least > 0. && bFirst && bPassing && (bSomebody || !Him.bBoards) && Long < 1200. && Its.Kind != EKind::Trail) Over = TEXT("hidden");       // a back is no beginning
     }
     else
     {
@@ -527,8 +527,9 @@ const TCHAR* PalmShots::FRig::Tick(const FSubject& Him, float Step, FVector& Out
             const bool bPerson = Person != nullptr, bSolid = bHit && (!bPerson || (bCutting && Drawn(*Person, At, Him.At)));         // who walks by is soon gone, who stands there is not
             const bool bBlocked = bSolid || (bCutting && Him.Greens && Him.Greens->Hide(At, Goal) >= 1.f);
             bPassing = bSolid && (bPerson || Cast<APalmVehicle>(Hit.GetActor()));
-            Unseen = bBlocked ? Unseen + 3. * Step : 0.;
-            if (Least > 0. && bFirst && bBlocked) Over = TEXT("hidden");
+            const bool bHisCar = Least > 0. && Him.bBoards && bPassing && !bPerson;
+            Unseen = bBlocked ? Unseen + 3. * Step * (bHisCar ? Least / .8 : 1.) : 0.;
+            if (Least > 0. && bFirst && bBlocked && !bHisCar) Over = TEXT("hidden");
         }
         if (Least > 0. && Him.bCar && Its.Kind != EKind::Path && Frame % 6 == 3) Sunk = Sinks(World, Query, At, Him.At, Him) ? Sunk + 6. * Step : 0.;
         if (Sunk > .7) Over = TEXT("hidden");

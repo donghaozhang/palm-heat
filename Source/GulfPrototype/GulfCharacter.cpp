@@ -801,6 +801,7 @@ void AGulfCharacter::Greet()
             Motion.Gesture(TEXT("Wave"));
             Ped->Speak(this,true);
             UPalmGaze::Talk(this,Ped,5.f);
+            UPalmGaze::Say(this,.7f);
             UPalmGaze::Say(Ped,2.2f);
         }
 }

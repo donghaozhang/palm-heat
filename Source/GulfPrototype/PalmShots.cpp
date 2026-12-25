@@ -523,6 +523,14 @@ const TCHAR* PalmShots::FRig::Carry(const FSubject& Him, float Step, FVector& Ou
         Turns.X = FMath::Clamp(float(FMath::FindDeltaAngleDegrees(Him.Yaw, Yaw)), -60.f, 60.f);
         Yaw = Him.Yaw + Turns.To(0.f, 4.6f, Step, .8f);
     }
+    else if (!Him.bCar && !Its.bWorld && CVarWeight.GetValueOnGameThread() != 0)
+    {
+        // Who turns on his heel is not run round, or the whole street is swept through the picture: it stays on its side of him, and if he means it there is another picture.
+        const double Off = FMath::FindDeltaAngleDegrees(Yaw, Him.Yaw), Pace = Its.Kind == EKind::Trail ? 100. : FMath::Lerp(50., 6., FMath::SmoothStep(35., 80., FMath::Abs(Off)));
+        Yaw += FMath::Clamp(Off * Follow(.3), -Pace * Step, Pace * Step);
+        AboutFace = FMath::Abs(Off) > 80. && Its.Kind != EKind::Trail ? AboutFace + Step : 0.;
+        if (AboutFace > .9) Over = TEXT("passed");
+    }
     else Yaw += FMath::FindDeltaAngleDegrees(Yaw, Him.Yaw) * Follow(Its.Kind == EKind::Mount ? .05 : .3);
     High += (Him.At.Z - High) * Follow(.18);
     if (FMath::Abs(Him.At.Z - High) > 200.) High = Him.At.Z;

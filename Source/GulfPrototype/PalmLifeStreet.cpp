@@ -92,10 +92,10 @@ bool UPalmLife::Roofed(const FVector& Floor) const
 }
 
 // Room for one who stands there, off the road; Floor: how high the ground should be.
-bool UPalmLife::Standable(const FVector& At, double Floor, FVector& Out, bool bPeopleToo) const
+bool UPalmLife::Standable(const FVector& At, double Floor, FVector& Out, bool bPeopleToo, double Kerb) const
 {
     double Off = 1.e9;
-    if (PalmBeachTraffic::OnCarriageway(At.X, At.Y, &Off) || Off < 55.) return false;
+    if (PalmBeachTraffic::OnCarriageway(At.X, At.Y, &Off) || Off < Kerb) return false;
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLifeStand), false);
     FHitResult Hit;
     if (!GetWorld()->LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, Floor + 90.), FVector(At.X, At.Y, Floor - 60.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return false;

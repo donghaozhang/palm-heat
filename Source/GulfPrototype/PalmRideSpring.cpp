@@ -197,17 +197,17 @@ void FPalmRideBody::Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGro
     }
 
     // A big swing goes on, the last bit of it is held by what rubs in the springs: once up, once down, and it stands. Without that it would either stop dead or rock like a boat.
-    const float Hushed = FMath::Clamp(Hush, 0.f, 1.f);
+    const float Hushed = FMath::Clamp(Hush, 0.f, 1.f), Pace = 1.f + .45f * Hushed;          // who wants to get out does not wait longer than on firm springs
     const auto Held = [Hushed, &Tune](float Damping, float Off, float Rate, float Hz, float Big)
     {
         const float Far = FMath::Sqrt(FMath::Square(Off) + FMath::Square(Rate / (2.f * UE_PI * Hz))) / Big;
         return FMath::Lerp(FMath::Lerp(Tune.Settles, Damping, FMath::SmoothStep(0.f, 1.f, Far)), 1.f, Hushed);
     };
-    Swing(Dt, Tune.BounceHz, Held(Tune.Damping, Z - AimZ, Rise, Tune.BounceHz, 4.f), AimZ, RiseTo, StopRise, Z, Rise);
+    Swing(Dt, Tune.BounceHz * Pace, Held(Tune.Damping, Z - AimZ, Rise, Tune.BounceHz, 4.f), AimZ, RiseTo, StopRise, Z, Rise);
     // On the brake it goes down once and stays down, and only when the car stands it comes up and rocks.
     const float Brakes = .22f * FMath::Clamp(-PushAlong / .6f, 0.f, 1.f);
-    Swing(Dt, Tune.NodHz, Held(bStands ? Tune.Rebound : Tune.Damping + Brakes, Nod - AimNod, NodRate, Tune.NodHz, 2.2f), AimNod, NodTo, StopNod, Nod, NodRate);
-    Swing(Dt, Tune.LeanHz, Held(Tune.Damping, Lean - AimLean, LeanRate, Tune.LeanHz, 2.6f), AimLean, LeanTo, StopLean, Lean, LeanRate);
+    Swing(Dt, Tune.NodHz * Pace, Held(bStands ? Tune.Rebound : Tune.Damping + Brakes, Nod - AimNod, NodRate, Tune.NodHz, 2.2f), AimNod, NodTo, StopNod, Nod, NodRate);
+    Swing(Dt, Tune.LeanHz * Pace, Held(Tune.Damping, Lean - AimLean, LeanRate, Tune.LeanHz, 2.6f), AimLean, LeanTo, StopLean, Lean, LeanRate);
 
     // And never through the wheels, however hard it comes down.
     float Deepest = 0.f;

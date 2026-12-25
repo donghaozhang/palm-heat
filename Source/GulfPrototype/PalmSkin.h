@@ -95,8 +95,8 @@ public:
     /** Whose body it is: its owner's, or his who drives the car it sits in. */
     static ACharacter* Whose(const USkinnedMeshComponent* Body);
     static constexpr int32 Lids = 24;       // four numbers for how the head is turned, four for the eyes and the lids, one for how far the jaw is down, three for where the hair swings. Naught: nothing moves
-    /** Before them, twelve for the muscles of the face: Flesh, Brow, Mien. FPalmExpression says what they are, and UPalmGaze writes them too. */
-    static constexpr int32 Muscles = 12;
+    /** A body has room for thirty-six numbers, and all before Lids belong to its clothes (UPalmClothFolds). So the muscles of the face lie in the last eight bits of these twelve, Flesh with the head, Brow with the eyes, Mien with the jaw
+        (FPalmExpression says what they are, and UPalmGaze folds them in). A paint takes them apart where its Muscles is 1; to all others they are less than a hair's breadth. */
     /** Where the eyes of the figures are in the pose they were made in: the left one of his, and the thickness of the ball in W. All men have theirs at the same place, and all women. */
     static FVector4 EyeOf(bool bWoman);
 

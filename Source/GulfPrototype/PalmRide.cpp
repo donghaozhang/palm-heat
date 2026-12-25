@@ -474,7 +474,7 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
             S.Thrown = S.Falls = 0.f;
         }
     }
-    if (S.Shake > 0.f) { S.Body.NodRate -= 5.f * S.Shake; S.Body.LeanRate += 6.f * S.Shake; S.Shake = 0.f; S.bDrawnStill = false; }
+    if (S.Shake > 0.f) { S.Body.NodRate -= 5.f * S.Shake; S.Body.LeanRate += 6.f * S.Shake; S.Shake = 0.f; S.bDrawnStill = false; if (S.bHeft) S.Stood = 0.f; }
 
     // The box may hang on an edge or lie in a ditch where the wheels find nothing: the body stays with it.
     const auto Within = [](float& Now, float& Rate, float Middle)
@@ -770,6 +770,7 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
             S->Body.Rise -= 30.f * Gives * Much;
             S->Body.LeanRate += (S->bHeft ? 25.f : 21.f) * Gives * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
             S->Rocks = S->bHeft ? 1.8f : 1.2f;
+            if (S->bHeft) S->Stood = 0.f;           // it may have stood here for a minute, but it is moving again (see the end of Step)
             if ((Sat > .5f) != (S->Sat > .5f)) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE seat id=%s taken=%d box=%d"), *V.ModelId, Sat > .5f ? 1 : 0, S->bBox ? 1 : 0);
         }
         S->Sat = Sat; S->SatAt = Now;
@@ -833,6 +834,7 @@ void FPalmRide::Shut(APalmVehicle& V, FPalmRideState& S)
         const float Way = FMath::Abs(S.Body.LeanRate) > 4.f ? FMath::Sign(S.Body.LeanRate) : I == 0 ? 1.f : -1.f;
         S.Body.LeanRate += Way * (S.bSports ? 16.f : 9.f) * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .5f);
         S.Rocks = FMath::Max(S.Rocks, 1.2f);
+        S.Stood = 0.f;
         S.bDrawnStill = false;
         if (V.Driver || V.IsBoarding()) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE door id=%s side=%s lean_deg=%.2f"), *V.ModelId, I == 0 ? TEXT("left") : TEXT("right"), S.Body.Lean - S.Body.GroundLean);
     }

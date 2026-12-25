@@ -1277,6 +1277,10 @@ void UPalmLife::Tick(float DeltaSeconds)
     if (FVector::DistSquared(Eyes, StillAt) > FMath::Square(160.) || FVector::DotProduct(Gaze, StillGaze) < .97) { StillAt = Eyes; StillGaze = Gaze; StillSince = Now; }
     bCut = CutFrames > 0;
     if (bCut) --CutFrames;
+    static const IConsoleVariable* const Before = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Front"));
+    if (Watch.Jumps(*PC, DeltaSeconds) && Before && Before->GetInt() != 0) LensFrames = 2;
+    bNewLens = LensFrames > 0;
+    if (bNewLens) --LensFrames;
     const bool bPoses = CVarPose.GetValueOnGameThread() != 0;
     if (!bShopTried)       // without the shapes their hands stay empty, and that is all
     {
@@ -1303,7 +1307,7 @@ void UPalmLife::Tick(float DeltaSeconds)
     Weigh(Now);
     const int32 Want = bSeats ? Wanted() : 0;
     Thin(Want);
-    if (Now >= NextThought || bCovered || bCut)
+    if (Now >= NextThought || bCovered || bCut || bNewLens)
     {
         NextThought = Now + .0625;
         if (bCovered || Quarter == 3) MeetAll();

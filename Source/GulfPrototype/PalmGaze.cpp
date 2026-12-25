@@ -131,7 +131,7 @@ void UPalmGaze::Choose(const FVector& Eye, const FRotator& Way, float Fov, doubl
         const AActor* const Who = Part->GetOwner();
         if (!Who || Who->IsHidden() || !Part->IsVisible() || Part->bHiddenInGame) continue;
         const FVector To = Part->Bounds.Origin + FVector(0., 0., Part->Bounds.BoxExtent.Z * .75) - Eye;
-        const float Far = float(To.Size()), Like = Far * Zoom;
+        const float Far = float(To.Size()), Away = float(FVector::DotProduct(Who->GetActorForwardVector(), To)) > Far * .35f ? 1.45f : 1.f, Like = Far * Zoom * Away;       // who shows his back can wait
         FEyes* const Mine = Near.FindByPredicate([Part](const FEyes& Each) { return Each.Part == Part && !Each.bLeaves; });
         if (Like > (Mine ? PalmGazeOut : PalmGazeIn)) continue;
         const bool bSeen = Far < 120.f || FVector::DotProduct(To, Ahead) > Far * Edge;
@@ -140,7 +140,7 @@ void UPalmGaze::Choose(const FVector& Eye, const FRotator& Way, float Fov, doubl
         Bids.Add({Part, Like - (Mine ? 90.f : 0.f) + (bSeen ? 0.f : 600.f), Mine != nullptr});
     }
     Bids.Sort([](const FBid& A, const FBid& B) { return A.Far < B.Far; });
-    const int32 Most = FMath::Clamp(CVarPalmGazeMost.GetValueOnGameThread(), 0, 12);
+    const int32 Most = FMath::Min(FMath::Clamp(CVarPalmGazeMost.GetValueOnGameThread(), 0, 12), PalmCity::Now(this).Late > .2f ? 2 : 12);        // the frames are late: two are enough
     if (Bids.Num() > Most) Bids.SetNum(Most);
     for (FEyes& Each : Near) if (!Each.bLeaves && !Bids.ContainsByPredicate([&Each](const FBid& Bid) { return Each.Part == Bid.Part; })) Leave(Each);
     // New paints make the figure's picture anew on the graphics card, so there is one a time. After a cut nobody saw him before, and all come at once.

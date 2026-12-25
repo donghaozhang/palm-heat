@@ -502,11 +502,12 @@ struct FLookLive
 
     bool Step(UWorld& World, FReferenceDay& Day, TArray<FKeptVolume>& Volumes, const TCHAR* InFrom, const TCHAR* InTo, float InShare, const FPalmLookMods& Mods, float DeltaSeconds)
     {
-        if (const int32 Want = CVarCineLight.GetValueOnGameThread() != 0 ? 1 : 0; Want != Cine)
+        if (const int32 Want = (CVarCineLight.GetValueOnGameThread() != 0 ? 1 : 0) + (CVarEveningLight.GetValueOnGameThread() != 0 ? 2 : 0); Want != Cine)
         {
             if (Cine >= 0) Forget();
             Cine = Want;
-            UE_LOG(LogTemp, Display, TEXT("PALM_CINELIGHT on=%d"), Cine);
+            UE_LOG(LogTemp, Display, TEXT("PALM_CINELIGHT on=%d"), Cine & 1);
+            UE_LOG(LogTemp, Display, TEXT("PALM_EVENINGLIGHT on=%d"), Cine >> 1);
         }
         if (!Numbers(InFrom, Day) || !Numbers(InTo, Day)) return false;
         const FLookNumbers& A = *Read.Find(InFrom);

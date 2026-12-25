@@ -1693,8 +1693,9 @@ uint32 FPalmTrafficCar::LetsFirst(const FPalmTrafficCar& Me, const APalmVehicle&
             if (Left <= 0. || (Fast < 60. && Them.Still > 6.f) || Comes > Left / FMath::Max(Fast, 330.) + .2) continue;
             return Other.Car.id;
         }
-        if (Me.Now < C.Till || (Them.bWaiting && Fast < 60. && Them.Still > 1.5f)) continue;       // it is his turn, or it waits for somebody else
-        if (bDrives && Them.Now < Them.Crossing.Turn && O.Room < 500.f && (Me.Now >= C.Turn || Them.Crossing.Turn < C.Turn) && (double(C.Room) > Speed * Speed / 400. || Speed < 60.)) return Other.Car.id;
+        if (Me.Now < C.Till) continue;       // it is his turn
+        if (bDrives && Them.Now < Them.Crossing.Turn && O.Room < 500.f && (Me.Now >= C.Turn || Them.Crossing.Turn < C.Turn) && (double(C.Room) > Speed * Speed / 400. || Speed < 60.)) return Other.Car.id;      // it has waited long enough
+        if (Them.bWaiting && Fast < 60. && Them.Still > 1.5f) continue;       // it waits for somebody else
         if (bMyTurn && bDrives && double(O.Room) > Fast * Fast / 400. + 150.) continue;
         const int32 Mine2 = Rank(C), Theirs = Rank(O);
         if (Mine2 > Theirs) continue;
@@ -2606,6 +2607,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                         if (Other.Car.id != Me.Id && Other.Car.active && Other.Car.speedMs < .5f && FVector::DistSquared2D(PH::ToUE(Other.Car.position), PalmBeachTraffic::JunctionCentre(C.J)) < 900. * 900. && !(Other.Port.IsValid() && Other.Port->bTaken && Other.Port->Still < 4.f)) { C.bStands = true; break; }
                 if (bForesees && C.For == 0 && !C.bLights) C.For = FPalmTrafficCar::LetsFirst(Me, V, T);
                 if (C.For == 0 && C.Room < 500.f && Now > C.Till) { C.Till = Now + 2.f; if (C.Waited > 6.f) C.Turn = Now + 4.f; }
+                else if (C.For != 0 && !C.bFull && !C.bLights && C.Waited > 6.f + float(Me.Id % 4) && Now >= C.Turn) C.Turn = Now + 6.f;      // enough: whoever can still stop does
             }
             bLineWait = C.For != 0 && Now >= Me.GoesUntil && (!C.bFull || C.Waited < 12.f);
             bLineFull = bLineWait && C.bFull;

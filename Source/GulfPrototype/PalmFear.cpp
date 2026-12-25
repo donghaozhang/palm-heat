@@ -113,7 +113,7 @@ void UPalmFear::Let(FSoul& Soul, bool bToOthers)
         return;
     }
     // Who strolls has a new way from here; who has a stand or a terrace goes back to it.
-    if (const UPalmLife* const Life = UPalmLife::Of(GetWorld()); Life && (Ped.GetRole() == EPalmRole::Resident || Ped.GetRole() == EPalmRole::Beachgoer) && FVector::DistSquared2D(Ped.Home, P) > FMath::Square(1500.)) Life->Settle(Ped);
+    if (const UPalmLife* const Life = UPalmLife::Of(GetWorld()); Life && (Ped.GetRole() == EPalmRole::Resident || Ped.GetRole() == EPalmRole::Beachgoer || Ped.HalfWay > 0.f) && FVector::DistSquared2D(Ped.Home, P) > FMath::Square(1500.)) Life->Settle(Ped);
     Ped.NextStop();
     Ped.Phase = FMath::Min(Ped.Phase, .6f);
 }
@@ -287,7 +287,7 @@ bool UPalmFear::Chase(APalmPed& Ped, const FVector& From)
     if (Ped.bSits) return true;
     // From somebody or something beside him straight away first, and then along the street.
     const FVector P = Ped.GetActorLocation(), First = P + (P - From).GetSafeNormal2D() * 320.;
-    if (FVector::DistSquared2D(P, From) < FMath::Square(260.) && Free(Ped, First))
+    if (FVector::DistSquared2D(P, From) < FMath::Square(260.) && !PalmBeachTraffic::OnCarriageway(P.X, P.Y) && Free(Ped, First))
     {
         Soul.Goal = Ped.Goal = First;
         Soul.bRouted = true;
@@ -754,6 +754,29 @@ void UPalmFear::Route(FSoul& Soul, double Now)
     const double Here = FVector::Dist2D(P, Soul.From);
     const bool bProbes = Soul.bProbes;
     Soul.bProbes = false;
+    // On the road he runs off it by the shortest way, and not along it before the car.
+    if (!bProbes && PalmBeachTraffic::OnCarriageway(P.X, P.Y))
+    {
+        TArray<PalmBeachWalk::FStretch, TInlineAllocator<16>> Ways;
+        PalmBeachWalk::Stretches(P, 2600., Ways);
+        const PalmBeachWalk::FStretch* Best = nullptr;
+        double Least = 1.e9;
+        for (const PalmBeachWalk::FStretch& Way : Ways)
+        {
+            const double Passes = FMath::PointDistToSegment(FVector(Soul.From.X, Soul.From.Y, 0.), FVector(P.X, P.Y, 0.), FVector(Way.Near.X, Way.Near.Y, 0.));
+            const double Costs = Way.Away + (Here > 200. && Passes < FMath::Min(Here * .8, 300.) ? 1400. : 0.);
+            if (Costs >= Least || FMath::Abs(Way.Near.Z + FearHip - P.Z) > 250.) continue;
+            Least = Costs;
+            Best = &Way;
+        }
+        if (Best)
+        {
+            Soul.Goal = Best->Near + FVector(0., 0., FearHip) + (Best->Near - P).GetSafeNormal2D() * FMath::Min(Best->Half * .5, 60.);
+            Soul.bRouted = true;
+            Soul.Next = Now + FMath::Clamp(Best->Away / Soul.Speed, .6, 5.);
+            return;
+        }
+    }
     if (!bProbes)
     {
         struct FPlan { double Score; FVector Goal; bool bOn; };

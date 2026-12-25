@@ -5,6 +5,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmRoster.h"
 #include "PalmSound.h"
+#include "PalmThin.h"
 #include "PalmVehicle.h"
 #include "PHConv.h"
 #include "Camera/PlayerCameraManager.h"
@@ -22,6 +23,8 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarBirds(TEXT("palm.Birds"), 1, TEXT("1 = gulls circle on the beach side and pigeons sit on the pavement, and fly up from whoever runs at them and from a bang. 0 = no birds. -PalmBirds=0 does the same from the start."));
 TAutoConsoleVariable<int32> CVarRoost(TEXT("palm.Birds.Roost"), 1, TEXT("1 = the two flocks of gulls that circle leave for the sea in the rain, and one of them at night. 0 = they circle at any hour."));
+
+TAutoConsoleVariable<int32> CVarPlumage(TEXT("palm.Birds.Plumage"), 1, TEXT("1 = light comes through their wings and their bellies are pale, the gulls have fuller wings, and those far away are drawn a little larger, or they fall apart into dots. 0 = as before."));
 
 constexpr int32 Gulls = 14, Pigeons = 9, FlocksOfEach = 3;
 constexpr double PigeonsSeen = 5500.;           // farther from the camera they are not drawn
@@ -55,6 +58,18 @@ FPalmTiny GullWing(double Side)
     Shape.Quad(P(7., 0., 0.), P(9., 25., 3.5), P(-5., 25., 2.5), P(-8., 0., 0.), 1);
     Shape.Quad(P(9., 25., 3.5), P(1., 46., 2.), P(-7., 46., 1.5), P(-5., 25., 2.5), 1);
     Shape.Tri(P(1., 46., 2.), P(-10., 58., .5), P(-7., 46., 1.5), 2);
+    return Shape;
+}
+// The same span, but as deep as a gull's wing is, with the grey of its back, a white edge behind and a black tip.
+FPalmTiny GullWingFull(double Side)
+{
+    FPalmTiny Shape;
+    const auto P = [Side](double X, double Y, double Z) { return FVector(X, Y * Side, Z); };
+    Shape.Quad(P(9., 0., 0.), P(12., 25., 3.5), P(-3., 25., 2.8), P(-7., 0., 0.), 1);
+    Shape.Quad(P(-7., 0., 0.), P(-3., 25., 2.8), P(-9., 25., 2.2), P(-13., 0., 0.), 0);
+    Shape.Quad(P(12., 25., 3.5), P(4., 45., 2.2), P(-4., 45., 1.8), P(-3., 25., 2.8), 1);
+    Shape.Quad(P(-3., 25., 2.8), P(-4., 45., 1.8), P(-9., 43., 1.4), P(-9., 25., 2.2), 0);
+    Shape.Quad(P(4., 45., 2.2), P(-9., 60., .6), P(-12., 58., .4), P(-9., 43., 1.4), 2);
     return Shape;
 }
 FPalmTiny PigeonBody()
@@ -104,6 +119,7 @@ bool UPalmBirds::Build()
     if (!Holder)
     {
         Holder = PalmTinyHolder(*GetWorld());
+        bPlumage = CVarPlumage.GetValueOnGameThread() != 0;
         const FLinearColor Tints[8] = {
             {.72f, .72f, .70f}, {.33f, .36f, .40f}, {.025f, .025f, .03f}, {.75f, .30f, .03f},
             {.17f, .19f, .23f}, {.30f, .32f, .36f}, {.045f, .05f, .06f}, {.06f, .13f, .12f}};
@@ -115,10 +131,11 @@ bool UPalmBirds::Build()
     if (const int32 Which = Shapes.Num(); Which < 6)
     {
         const bool bGull = Which < 3;
-        const FPalmTiny Shape = Which == 0 ? GullBody() : Which == 1 ? GullWing(-1.) : Which == 2 ? GullWing(1.) : Which == 3 ? PigeonBody() : Which == 4 ? PigeonWing(-1.) : PigeonWing(1.);
+        const FPalmTiny Shape = Which == 0 ? GullBody() : Which == 1 ? (bPlumage ? GullWingFull(-1.) : GullWing(-1.)) : Which == 2 ? (bPlumage ? GullWingFull(1.) : GullWing(1.)) : Which == 3 ? PigeonBody() : Which == 4 ? PigeonWing(-1.) : PigeonWing(1.);
         UMaterialInterface* Slots[4];
         for (int32 I = 0; I < 4; ++I) Slots[I] = Paints[(bGull ? 0 : 4) + I];
-        Shapes.Add(Shape.Make(this, Slots));
+        // Nothing throws light up at them: with a body's own normals whatever flies over him is a black cut-out.
+        Shapes.Add(bPlumage ? PalmThin(this, Shape, Slots, Which % 3 ? 1.f : .64f) : Shape.Make(this, Slots));
         FEye View;
         Eye(View);
         // A pigeon on the ground needs its shadow, a gull up there does not.
@@ -138,7 +155,7 @@ bool UPalmBirds::Build()
         Flock.Birds.SetNum(Flock.bGull ? Gulls : Pigeons);
         for (FBird& Bird : Flock.Birds) Bird.Size = Dice.FRandRange(.9f, 1.12f);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_BIRDS start gulls=%d pigeons=%d ms=%.1f"), Gulls * FlocksOfEach, Pigeons * FlocksOfEach, BuildSeconds * 1000.);
+    UE_LOG(LogTemp, Display, TEXT("PALM_BIRDS start gulls=%d pigeons=%d ms=%.1f plumage=%d"), Gulls * FlocksOfEach, Pigeons * FlocksOfEach, BuildSeconds * 1000., bPlumage ? 1 : 0);
     return true;
 }
 
@@ -499,10 +516,12 @@ void UPalmBirds::Step(const FFlock& Flock, FBird& Bird, float Dt, double Now)
     Bird.Beat = FMath::Fmod(Bird.Beat + Rate * 2.f * UE_PI * Dt, 2.f * UE_PI);
 }
 
-void UPalmBirds::Put(const FFlock& Flock, const FBird& Bird, int32 Index)
+void UPalmBirds::Put(const FFlock& Flock, const FBird& Bird, int32 Index, const FVector& From)
 {
     const int32 First = Flock.bGull ? 0 : 3;
-    const FVector Scale(FMath::Max(.001f, Bird.Size * Bird.Grown));
+    // From fifty metres on a wing is thinner than a dot of the picture. At two hundred they are twice as large.
+    const float Large = bPlumage && Flock.bGull ? 1.f + FMath::Clamp(float(FVector::Dist(Bird.At, From) - 5000.) / 15000.f, 0.f, 1.f) : 1.f;
+    const FVector Scale(FMath::Max(.001f, Bird.Size * Bird.Grown * Large));
     const FQuat Turned = FRotator(Bird.Pitch, Bird.Yaw, Bird.Bank).Quaternion();
     // On the ground the belly is over the feet that nobody sees.
     const FVector At = Bird.At + FVector(0., 0., (Flock.bGull ? 7.5 : 6.) * Scale.X);
@@ -546,7 +565,7 @@ void UPalmBirds::Tick(float DeltaSeconds)
     }
     if (Black.bNow) for (int32 F = 0; F < Flocks.Num(); ++F) if (!Flocks[F].bHome) Flocks[F].LookAt = Now + .3 * F;       // one after the other, from when he can see them
     if (Black.bNow || World->IsPaused()) return;
-    if (!IsValid(Holder)) { Clear(); return; }
+    if (!IsValid(Holder) || bPlumage != (CVarPlumage.GetValueOnGameThread() != 0)) { Clear(); return; }
     FEye View;
     if (!Eye(View)) return;
 
@@ -571,7 +590,7 @@ void UPalmBirds::Tick(float DeltaSeconds)
             {
                 // Far away they only go on as they were every other frame.
                 if (bThink) Step(Flock, Bird, Far < 6000. ? Dt : FMath::Min(Dt * 2.f, .05f), Now);
-                Put(Flock, Bird, I);
+                Put(Flock, Bird, I, View.At);
             }
             else if (Flock.bShown) for (int32 Part = 0; Part < 3; ++Part) Swarms[Kind * 3 + Part].Park(I);
         }

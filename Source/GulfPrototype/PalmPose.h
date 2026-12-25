@@ -21,6 +21,8 @@ namespace PalmPose
 
     /** palm.Life.Grip: the right hand closes round what it holds, and the cups and the guitar are modelled. Any thread. */
     bool Grips();
+    /** palm.Life.Hands: arms, palms and the phone lie where they belong instead of inside of him. Any thread. */
+    bool Hands();
     /** The right hand in its own space, from the rest pose: the way of the fingers, the way to the thumb, and the root of the middle finger. False: no such bones. */
     struct FHandShape { FVector Fingers = FVector::ForwardVector, Thumb = FVector::UpVector, Root = FVector::ZeroVector; FVector Palm() const { return FVector::CrossProduct(Fingers, Thumb); } };
     bool Shape(const FVector& Index, const FVector& Middle, const FVector& Pinky, FHandShape& Out);

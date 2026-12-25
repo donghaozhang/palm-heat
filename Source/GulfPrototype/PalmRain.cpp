@@ -595,17 +595,25 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     Roofed = bCut ? RoofGoal : FMath::FInterpConstantTo(Roofed, RoofGoal, DeltaTime, 3.3f);
     Inside = bCut ? InsideGoal : FMath::FInterpConstantTo(Inside, InsideGoal, DeltaTime, 1.6f);
 
-    if (const int32 Now = WantedGrain(); Now != Grain)
+    // The wide streaks need the material that lets them go before the lens; and the longer that is, the farther off, or one of them is as broad as a finger.
+    const bool bWant = CVarRainSoft.GetValueOnGameThread() != 0, bCan = bWant && Softs.Num() == 2;
+    const int32 Now = bCan ? WantedGrain() : FMath::Min(WantedGrain(), 1);
+    const float Lens = Now < 2 ? 1.f : FMath::Clamp(.4663f / FMath::Tan(FMath::DegreesToRadians(.5f * FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 5.f, 140.f))), .6f, 2.2f);
+    const bool bOther = Now != Grain;
+    if (bOther)
     {
         Grain = Now;
         Shape(Grain);
         for (int32 I = 0; I < 3; ++I) Pieces[I]->SetStaticMesh(Shapes[Grain][I]);
-        for (int32 I = 0; I < Softs.Num(); ++I) Softs[I]->SetScalarParameterValue(TEXT("Near"), (Grain == 2 ? DenseRain : FineRain)[I].Whole);
     }
-    const bool bWant = CVarRainSoft.GetValueOnGameThread() != 0;
-    if (const bool bNow = bWant && Softs.Num() == 2; bNow != bSoft)
+    if (bOther || FMath::Abs(Lens - LensShown) > .04f)
     {
-        bSoft = bNow;
+        LensShown = Lens;
+        for (int32 I = 0; I < Softs.Num(); ++I) Softs[I]->SetScalarParameterValue(TEXT("Near"), Lens * (Grain == 2 ? DenseRain : FineRain)[I].Whole);
+    }
+    if (bCan != bSoft)
+    {
+        bSoft = bCan;
         for (int32 I = 0; I < 2; ++I) Pieces[I]->SetMaterial(0, bSoft ? Softs[I] : Glows[I]);
         UE_LOG(LogTemp, Display, TEXT("PALM_RAIN soft=%d"), bSoft ? 1 : 0);
     }

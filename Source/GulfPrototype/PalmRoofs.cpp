@@ -50,6 +50,7 @@ const FName Albedo(TEXT("Albedo Color"));
 constexpr float Lime = .78f;
 const FLinearColor Bare0(.600f, .575f, .540f);
 constexpr int32 Ahead = 10, SharesInTheDark = 3, ActorsAStep = 2500, GrainSide = 512;
+constexpr int32 AtOnce = 15000;         // so many triangles become a mesh in one step, at the most
 constexpr double ByARoad = 7000.;       // an added house whose middle is further off stays as it is
 
 // 0 by day, 1 when it is night enough for lamps.
@@ -142,7 +143,8 @@ struct UPalmRoofs::FStock
     struct FShop { FVector At = FVector::ZeroVector, Out = FVector::ZeroVector, Sign = FVector::ZeroVector; bool bSign = false; };
     struct FMade
     {
-        FPalmHouseCast Big, Fine;
+        FPalmHouseCast Big;
+        TArray<FPalmHouseCast> Fine;
         TArray<FBox> Solids;
         TArray<FPalmHouseDress::FBoard> Boards;
     };
@@ -198,7 +200,7 @@ struct UPalmRoofs::FStock
         FPalmHouseDress Dress;
         Dress.Make(Shapes[Sites[I].Shape], Orders[I]);
         Made[I].Big = FPalmHouseCast::Of(Dress.Big, bSquares);
-        if (!Orders[I].bFar) Made[I].Fine = FPalmHouseCast::Of(Dress.Fine, bSquares);
+        if (!Orders[I].bFar) Made[I].Fine = FPalmHouseCast::Parts(Dress.Fine, bSquares, AtOnce);
         Made[I].Solids = MoveTemp(Dress.Big.Solids);
         Made[I].Boards = MoveTemp(Dress.Boards);
     }
@@ -464,13 +466,15 @@ bool UPalmRoofs::Raise()
         for (const FPalmHouseDress::FBoard& Each : Made.Boards) Bare.Add({House.At.TransformPosition(Each.At), House.At.TransformVectorNoScale(Each.Out), Each.Wide * Size, Each.High * Size, Each.bUpright});
         House.bFine = true;
         PalmCity::Did(TEXT("house outline"));
-        if (Made.Fine.Tris > 0) return false;
+        if (Made.Fine.Num() > 0) return false;
     }
-    else if (Part)
+    else if (Part && Made.Fine.Num() > 0)
     {
-        if (UStaticMeshComponent* const Small = Put(Made.Fine.Mesh(this, Skin), House.At, FarWas, false)) Fines.Add(Small);
-        Fine += Made.Fine.Tris;
+        const FPalmHouseCast Its = Made.Fine.Pop();
+        if (UStaticMeshComponent* const Small = Put(Its.Mesh(this, Skin), House.At, FarWas, false)) Fines.Add(Small);
+        Fine += Its.Tris;
         PalmCity::Did(TEXT("house details"));
+        if (Made.Fine.Num() > 0) return false;
     }
     Made = FStock::FMade();
     ++Next;

@@ -163,6 +163,7 @@ public:
     bool bLeadStep = false;
     FVector LeadStep = FVector::ZeroVector;
     float HeadYaw = 0.f, HeadPitch = 0.f;       // where the head looks: degrees to the right of where the body faces, and up
+    float GazeYaw = 0.f, GazePitch = 0.f;       // the same again, from UPalmGaze: how far the head goes after the eyes. Added to it
     FPalmPoseAsk Pose;                          // what he does with himself that there is no clip for: UPalmLife says it
     bool bFeetLoop = false;
     bool bAims = false;                         // he stands with a gun up: palm.TurnSteps

@@ -61,6 +61,7 @@ private:
     TSharedPtr<PalmWaterPaint::FPicture, ESPMode::ThreadSafe> Painting;
     int32 PaintSlot = INDEX_NONE, NextCell = 0, Hung = 0, Fined = 0;
     float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
+    float Tone = 1.f;               // how bright the ground is under the water; 1: dark grey
     bool bOn = false, bMissing = false, bFull = false;
 
     struct FFaint { TWeakObjectPtr<UMaterialInstanceDynamic> Look; float Painted = 0.f, Shown = 0.f; };

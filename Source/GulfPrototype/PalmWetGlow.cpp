@@ -343,10 +343,10 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
                 Place->Tint = Flash ? Flash->Tint : Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
             }
             // So deep a red is dark for its strength, but no streak may outshine its lamp. Every time, for the switch may have been thrown since.
-            // Close by it is drawn out along the way to the eye, for there is little else of the lamp on the road there.
+            // Close by it is stronger, for there is little else of the lamp on the road there (PalmPoliceWash.cpp); wider than this it was a patch and no upright streak.
             const float Close = Flash ? 1.f - FMath::SmoothStep(700.f, 1700.f, float(FVector::Dist2D(Camera, Spot.At))) : 0.f;
-            Place->Wide = Flash ? FMath::Lerp(1.2f, 2.3f, Close) : 1.f;
-            Place->Strength = Flash ? FMath::Lerp(1.8f, 2.4f, Close) * Flash->Power : Spot.bHead ? (bReal ? 1.f : .85f) : bReal ? .8f : .5f;
+            Place->Wide = Flash ? FMath::Lerp(1.2f, 1.35f, Close) : 1.f;
+            Place->Strength = Flash ? FMath::Lerp(1.8f, 2.2f, Close) * Flash->Power : Spot.bHead ? (bReal ? 1.f : .85f) : bReal ? .8f : .5f;
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;
             if (!bLong) Place->Blocked = 0;

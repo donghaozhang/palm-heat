@@ -79,10 +79,12 @@ void UPalmTyres::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     UWorld* const World = GetWorld();
     if (!World || World->IsPaused() || DeltaSeconds <= 0.f) return;
+    // The picture and the cloud are made as soon as the world is there, dry or wet: they take one to two thousandths of a second, and in the first shower that would be felt.
+    const bool bReady = PalmTyre::GOn != 0 && PalmTyre::GWater != 0 && PalmTyre::Spray() > 0.f && Ready();
     const double Began = FPlatformTime::Seconds();
     const FPalmCityState& City = PalmCity::Now(World);
     const float Dt = FMath::Min(DeltaSeconds, .05f), Wet = FMath::SmoothStep(.12f, .62f, City.Wet);
-    const bool bOn = PalmTyre::GOn != 0, bWater = PalmTyre::GWater != 0 && Wet > 0.f && PalmTyre::Spray() > 0.f && Ready();
+    const bool bOn = PalmTyre::GOn != 0, bWater = bReady && Wet > 0.f;
     PalmTyre::bRuns = bWater;
     const APlayerController* const PC = World->GetFirstPlayerController();
     const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
@@ -135,11 +137,11 @@ void UPalmTyres::Tick(float DeltaSeconds)
     }
 
     const double Ms = (FPlatformTime::Seconds() - Began) * 1000.;
-    SumMs += Ms; MostMs = FMath::Max(MostMs, Ms);
+    SumMs += Ms; MostMs = FMath::Max(MostMs, Ms); MostBits = FMath::Max(MostBits, Water.Alive);
     if (++Frames >= 1800)
     {
-        UE_LOG(LogTemp, Display, TEXT("PALM_TYRE cost ms=%.3f most=%.2f wet=%.2f thrown=%d own=%d"), SumMs / Frames, MostMs, Wet, Water.Thrown, bOwn ? 1 : 0);
-        SumMs = MostMs = 0.; Frames = 0;
+        UE_LOG(LogTemp, Display, TEXT("PALM_TYRE cost ms=%.3f most=%.2f bits=%d wet=%.2f thrown=%d own=%d"), SumMs / Frames, MostMs, MostBits, Wet, Water.Thrown, bOwn ? 1 : 0);
+        SumMs = MostMs = 0.; Frames = 0; MostBits = 0;
     }
 }
 
@@ -247,6 +249,7 @@ bool UPalmTyres::Ready()
         return false;
     }
     if (!Paints->bDone) return false;
+    const double Began = FPlatformTime::Seconds();
     const TSharedPtr<FPalmTyrePicture> Done = MoveTemp(Paints);
     Paints.Reset();
     FIntPoint Size(Done->Cell * 8, Done->Cell * Done->Rows);
@@ -279,7 +282,7 @@ bool UPalmTyres::Ready()
     Many->SetVisibility(false);
     Many->RegisterComponent();
     Cloud = Many;
-    UE_LOG(LogTemp, Display, TEXT("PALM_TYRE water ready own=%d picture=%dx%d bits=%d"), bOwn ? 1 : 0, Done->Cell * 8, Done->Cell * Done->Rows, FPalmTyreWater::Most);
+    UE_LOG(LogTemp, Display, TEXT("PALM_TYRE water ready own=%d picture=%dx%d bits=%d ms=%.2f at=%.1f"), bOwn ? 1 : 0, Done->Cell * 8, Done->Cell * Done->Rows, FPalmTyreWater::Most, (FPlatformTime::Seconds() - Began) * 1000., GetWorld()->GetTimeSeconds());
     return true;
 }
 
@@ -296,22 +299,24 @@ void UPalmTyres::Draw(float Dark)
     // Drops catch every lamp of the street: at night they shine about as much as the rain does (UPalmRoadSpray). The smoke's material cannot do that.
     const float Shines = bOwn ? FMath::Lerp(.10f, .40f, Dark) : 0.f;
     FVector Rest = Eye;
-    for (int32 I = 0; I < At.Num(); ++I)
+    // Only those that fly, and those that did a frame ago. Now and then all of them, so that the ones at rest do not stay miles behind.
+    const int32 Used = ++Drawn % 64 == 0 ? At.Num() : FMath::Min(At.Num(), FMath::Max(Order.Num(), Before));
+    for (int32 I = 0; I < Used; ++I)
     {
         if (I >= Order.Num()) { At[I] = FTransform(FQuat::Identity, Rest, FVector(.001)); continue; }
         const FPalmTyreWater::FBit& B = Water.Bits[Order[I].Value];
         const double Size = B.Size * (1. + B.Grows * FMath::Sqrt(B.Age)) * .01;
         const FVector To = (Eye - B.At).GetSafeNormal();
         const bool bHaze = B.Look == FPalmTyreWater::Haze, bFoam = B.Look == FPalmTyreWater::Foam;
-        const float Comes = bFoam ? 1.f - B.Age * B.Age : bHaze ? 1.2f * FMath::Min(1.f, B.Age * 3.2f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .35f + B.Age * 9.f) * FMath::Min(1.f, (1.f - B.Age) * 3.2f);
+        const float Comes = bFoam ? 1.f - B.Age * B.Age : bHaze ? 1.2f * FMath::Min(1.f, B.Age * 3.2f) * (1.f - B.Age) : B.Look == FPalmTyreWater::Ring ? 1.f - B.Age : FMath::Min(1.f, .5f + B.Age * 9.f) * (1.f - FMath::SmoothStep(.22f, 1.f, B.Age));
         // The camera follows his car through all this: what hangs before the lens is left out, the haze from further off.
-        const float Room = float(FVector::Dist(Eye, B.At)), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(90.f, 400.f, Room), Is = B.Thick * Comes * Clear;
+        const float Room = float(FVector::Dist(Eye, B.At)), Clear = bHaze ? FMath::SmoothStep(140.f, 620.f, Room) : FMath::SmoothStep(55.f, 240.f, Room), Is = B.Thick * Comes * Clear;
         if (Is < .012f) { At[I] = FTransform(FQuat::Identity, B.At, FVector(.001)); continue; }        // nobody sees it, and it would still cost its place on the screen
         FQuat Lies;
         FVector Wide(Size, Size, 1.);
         const FVector Across = B.V - To * FVector::DotProduct(B.V, To);
         const double Goes = Across.Size();
-        if (bFoam) { Lies = FRotationMatrix::MakeFromXZ(B.V, FVector::UpVector).ToQuat(); Wide.X *= 4.2; }
+        if (bFoam) { Lies = FRotationMatrix::MakeFromXZ(B.V, FVector::UpVector).ToQuat(); Wide.X *= 7.; }
         else if (B.Look == FPalmTyreWater::Ring) Lies = FQuat(FVector::UpVector, B.Seed * UE_DOUBLE_TWO_PI);
         else if (bHaze)         // low banks that lie along the road, not balls
         {
@@ -322,19 +327,19 @@ void UPalmTyres::Draw(float Dark)
         else
         {
             Lies = FRotationMatrix::MakeFromZX(To, Across).ToQuat();
-            const double Long = 1. + FMath::Min(1.6, Goes * .0011);
+            const double Long = 1. + FMath::Min(1.6, Goes * .0011) + .8 * B.Age;          // the wind draws it out
             Wide = FVector(Size * Long, Size / FMath::Sqrt(Long), 1.);
         }
         At[I] = FTransform(Lies, B.At, Wide);
         Rest = B.At;
         // The lamps of the car light it only as long as it is close by. How much of its light is red goes along in fifteenths, in front of the point of the seed.
-        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) * (bHaze ? .5f : 1.f) : 0.f, Glows = Shines * (bHaze || bFoam ? .5f : 1.f) + FMath::Abs(Lamp);
+        const float Lamp = bOwn ? B.Lamp * FMath::Square(1.f - B.Age) * (bHaze ? .5f : 1.f) : 0.f, Glows = Shines * (bHaze ? .28f : bFoam ? .4f : 1.f) + FMath::Abs(Lamp);
         const float Seed = B.Seed + (Lamp < 0.f ? FMath::RoundToFloat(-15.f * Lamp / Glows) : 0.f);
         const float Data[4] = { Is, Glows, Seed, 32.f + (bFoam ? 1.5f + 5.4f * B.Age : B.Look * 8 + FMath::Min(B.Age, .99f) * 6.99f) - Seed * 32.f };
         Cloud->SetCustomData(I, MakeArrayView(Data, 4), false);
     }
     const bool bShow = !Order.IsEmpty();
     if (bShow != bShown) { bShown = bShow; Cloud->SetVisibility(bShow); }
-    if (bShow) Cloud->BatchUpdateInstancesTransforms(0, At, true, false, false);
+    if (bShow) { Cloud->BatchUpdateInstancesTransforms(0, TArrayView<const FTransform>(At.GetData(), Used), !Cloud->GetComponentTransform().Equals(FTransform::Identity, 0.), false, false); Before = Order.Num(); }
     if (bShow && !bSaid) { bSaid = true; UE_LOG(LogTemp, Display, TEXT("PALM_TYRE first water bits=%d own=%d"), Order.Num(), bOwn ? 1 : 0); }
 }

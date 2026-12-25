@@ -89,6 +89,7 @@ private:
     FDelegateHandle Added;
     FRandomStream Dice{41};
     double ThinkAt = 0., PanesAt = 0., SignsAt = -1., CheckAt = 0., Seconds = 0.;
+    float Sun = 0.f, RoundSun = -1.f;           // 1: he looks in from a sunny street; and what the rooms behind the round panes were painted for
     int32 SignActor = 0, PaneActor = 0, Looked = 0, HaloNext = 0, HaloWatch = 0;
     bool bOn = false, bSay = false, bWindows = true, bNeonOn = true, bCurtainAsked = false, bSignsSaid = false, bHalosPlanned = false, bHalosShown = true;
 };

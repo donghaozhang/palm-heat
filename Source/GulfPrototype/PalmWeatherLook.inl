@@ -172,7 +172,7 @@ struct FLookLive
     FLinearColor VeilRim = FLinearColor::Black, VeilHigh = FLinearColor::Black;
     TMap<int32, TSharedPtr<FStreamableHandle>> Pictures;        // of the dome, kept once they are here
     FVector CameraWas = FVector::ZeroVector, AheadWas = FVector::ForwardVector;
-    int32 Turns = 0, Swaps = 0, Rounds = 0, Dark = -1;
+    int32 Turns = 0, Swaps = 0, Rounds = 0, Dark = -1, Cine = -1;
     bool bLampsOneByOne = false;
     FPalmSkyPaint Paint;
 
@@ -502,6 +502,12 @@ struct FLookLive
 
     bool Step(UWorld& World, FReferenceDay& Day, TArray<FKeptVolume>& Volumes, const TCHAR* InFrom, const TCHAR* InTo, float InShare, const FPalmLookMods& Mods, float DeltaSeconds)
     {
+        if (const int32 Want = CVarCineLight.GetValueOnGameThread() != 0 ? 1 : 0; Want != Cine)
+        {
+            if (Cine >= 0) Forget();
+            Cine = Want;
+            UE_LOG(LogTemp, Display, TEXT("PALM_CINELIGHT on=%d"), Cine);
+        }
         if (!Numbers(InFrom, Day) || !Numbers(InTo, Day)) return false;
         const FLookNumbers& A = *Read.Find(InFrom);
         const FLookNumbers& B = *Read.Find(InTo);

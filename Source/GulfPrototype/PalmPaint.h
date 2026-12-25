@@ -15,4 +15,8 @@ namespace PalmPaint
     constexpr int32 EyeSize = 256;
     /** An eye as it looks out from under its lids: the white is grey and a little red in the corners, light gathers low in the iris. */
     void Eye(EEye Kind, TArray<FColor>& Dots);
+
+    /** Takes the painted clouds out of a picture of light cloth, for they look like dirt. Broad ones go, the pale spots of a finger's width, too; seams, deep folds and threads stay.
+        Keep: how much of the broad ones is left, 0 to 1. */
+    void Wash(TArray<FColor>& Dots, int32 W, int32 H, float Keep);
 }

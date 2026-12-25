@@ -578,7 +578,13 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     Ours->SetScalarParameterValue(TEXT("Weave"), Stuff->Weave);
                     if (bWool) Ours->SetVectorParameterValue(TEXT("Fuzz"), FLinearColor(.085f, .085f, .09f));
                 }
-                if (bFine && Colour == Shirt) Ours->SetScalarParameterValue(TEXT("AOStrength"), .55f);       // the shade painted for it is broad as well, and grey on white
+                if (bFine && Colour == Shirt)
+                {
+                    Ours->SetScalarParameterValue(TEXT("AOStrength"), .55f);       // the shade painted for it is broad as well, and grey on white
+                    // The crumples above his belt are in the other two pictures as well, and look at the ground: they were lit by the red pavement alone. There the cloth is pressed.
+                    Ours->SetVectorParameterValue(TEXT("PressAt"), FLinearColor(.33f, .69f, .915f));
+                    Ours->SetScalarParameterValue(TEXT("Press"), .85f);
+                }
                 Ours->SetTextureParameterValue(TEXT("BaseColor"), Colour);
                 Ours->SetTextureParameterValue(TEXT("Normal"), Normal);
                 Ours->SetTextureParameterValue(TEXT("ORM"), Surface);

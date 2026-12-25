@@ -1,6 +1,7 @@
 #include "PalmWetGlow.h"
 #include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
+#include "PalmStreetWater.h"
 #include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -317,6 +318,8 @@ void UPalmWetGlow::CheckOne(UWorld& World, const FVector& Camera, const AActor* 
 
 void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
 {
+    // Here, because the weather has just told the look how wet it is: a puddle that is to be faint must not be seen full for a frame.
+    if (UPalmStreetWater* const Water = World.GetSubsystem<UPalmStreetWater>()) Water->Parch(World, DeltaTime);
     const float Power = FMath::Max(CVarWetGlow.GetValueOnGameThread(), 0.f) * FMath::Clamp((Wet - .05f) / .6f, 0.f, 1.f) * FMath::Clamp((Dark - .15f) / .5f, 0.f, 1.f);
     const APlayerController* PC = World.GetFirstPlayerController();
     if (Power <= 0.f || Streaks.Num() == 0 || !PC || !PC->PlayerCameraManager) { Hide(); return; }

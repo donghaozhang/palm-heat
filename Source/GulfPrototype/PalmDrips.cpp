@@ -65,7 +65,7 @@ void UPalmDrips::Gather()
     {
         // As PalmShopShapes hangs them over the pavement, by quarter: how far out, how high, and at how many tiles, tongues or grooves.
         struct FRim { double Out, Up; int32 Places; };
-        const FRim Rims[PalmShopShapes::Quarters] = {{177., 304., 24}, {187., 315., 30}, {174., 292., 20}, {178., 288., 16}, {180., 308., 23}, {181., 306., 44}};
+        const FRim Rims[PalmShopShapes::Quarters] = {{177., 304., 24}, {187., 325., 30}, {174., 292., 20}, {178., 288., 16}, {180., 308., 23}, {181., 306., 44}};
         for (const FPalmShopSite& Site : West->Sites())
         {
             const FRim& Rim = Rims[(Site.Quarter % PalmShopShapes::Quarters + PalmShopShapes::Quarters) % PalmShopShapes::Quarters];

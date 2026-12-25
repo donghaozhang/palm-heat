@@ -46,8 +46,16 @@ private:
         int8 Open = -1;             // as it is shown now
         TWeakObjectPtr<UStaticMeshComponent> Front, Goods, Room, Pole;
     };
-    // What a shop throws on the pavement: a lamp for the nearest, a card that shines for the next ones.
-    struct FThrow { TWeakObjectPtr<USpotLightComponent> Lamp; TWeakObjectPtr<UStaticMeshComponent> Card; TWeakObjectPtr<UMaterialInstanceDynamic> Paint; int32 Shop = INDEX_NONE; float Level = 0.f; };
+    // What a shop throws on the pavement: a lamp for the nearest, a card that shines for the next ones. Stays: it is to go on shining where it is.
+    struct FThrow
+    {
+        TWeakObjectPtr<USpotLightComponent> Lamp;
+        TWeakObjectPtr<UStaticMeshComponent> Card;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Paint;
+        int32 Shop = INDEX_NONE;
+        float Level = 0.f;
+        bool bLamp = false, bStays = false;
+    };
 
     void Clear();
     bool Start();                       // reads where they stand, draws the words and sends the rest to the background

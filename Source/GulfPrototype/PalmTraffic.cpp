@@ -1867,7 +1867,8 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
     {
         // Something to pass at all? The one before him rolls, and well below what he would drive himself.
         const bool bDawdles = Me.BehindId != 0 && Me.BehindRoom < 1100.f + Me.BehindGoes && Me.BehindGoes > 110.f && double(Me.BehindGoes) < Free * .8 - 30. && FVector::DotProduct(V.GetActorForwardVector(), Dir) > .985;
-        P.Behind = bDawdles ? P.Behind + Gone : FMath::Max(0.f, P.Behind - Gone);
+        // The more slowly it goes, the sooner he has had enough of it.
+        P.Behind = bDawdles ? P.Behind + Gone * float(FMath::Clamp((Free - double(Me.BehindGoes)) / (Free * .3), 1., 2.6)) : FMath::Max(0.f, P.Behind - Gone);
         if (!bDawdles || P.Behind < Me.Mood.Bears || Now < P.Next || Me.bHeld || Now < Me.SirenUntil || Now < Me.LetsBy || Me.Plan.Step != PalmAhead::EStep::None || Now < Me.Plan.ShyUntil || T.WorldTime < V.CurbUntil || Now < Me.Plan.FootUntil) return;
     }
     const FVector2D Way(Dir), ToLeft(Dir.Y, -Dir.X), Own(V.Dimensions.X * .5, V.Dimensions.Y * .5);
@@ -1902,7 +1903,7 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
     const double Fast = FMath::Clamp(Free * 1.25, Slow.Goes + 620., FMath::Max(Slow.Goes + 620., 1420.));
     // By so much to the left as it takes; the centre line is 2.4 m from his own.
     const double Side = FMath::Max(double(P.Step == EPass::Beside ? P.Side : 0.f), FMath::Max(Slow.Span.Left, Keeps) + 45. + Own.Y);
-    const double More = P.Step == EPass::Beside ? 0. : 1100.;
+    const double More = P.Step == EPass::Beside ? 0. : 850.;
     const auto Clear = [&]
     {
         if (Side > 300. || Takes(Slow.Span, Slow.Goes, Own.X, Fast, Speed).Road + More * .5 > Straight) return false;

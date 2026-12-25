@@ -29,4 +29,7 @@ namespace PalmPaint
     /** Takes the painted clouds out of a picture of light cloth, for they look like dirt. Broad ones go, the pale spots of a finger's width, too; seams, deep folds and threads stay.
         Keep: how much of the broad ones is left, 0 to 1. */
     void Wash(TArray<FColor>& Dots, int32 W, int32 H, float Keep);
+
+    /** Takes dark spots out of light cloth, however deep, from Left to Right and from Top to the lower end of the picture, all of them 0 to 1. A shade of each stays, and all the threads. */
+    void Clean(TArray<FColor>& Dots, int32 W, int32 H, float Left, float Right, float Top);
 }

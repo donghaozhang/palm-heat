@@ -1,4 +1,5 @@
 #include "PalmBlastFx.h"
+#include "PalmCrashFx.h"
 #include "PalmMap.h"
 #include "PalmMapBeachLook.h"
 #include "PalmPuffs.h"
@@ -1048,6 +1049,9 @@ UFXSystemComponent* APalmBlastFxActor::Start(const FPalmBlastFxPiece& Piece, con
             }
         }
         if (bBrightBurst) ShapeBurst(Piece, *P);
+        // The sparks of the pack are white and violet nearly until they die, and for three seconds they hop about the street as glaring balls. See Begin.
+        if (SmokeSize(Effect) > 0.f && Pack->GetFName() == TEXT("P_Explosion_Big_B") && UPalmCrashFx::In(this))
+            for (const TCHAR* Name : { TEXT("sparks"), TEXT("sparks_l") }) P->SetEmitterEnable(Name, false);
         if (Piece.StopAfter > 0.f) Timed.Add({P, Age + Piece.StopAfter});
         if (!bAttach) Loose.Add(P);
         return P;
@@ -1110,6 +1114,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
     Chance.Initialize(7919 * (Stage ? Stage->Flights : 0) + 13);
     UPalmPuffs* const Puffs = SmokeSize(InEffect) > 0.f ? UPalmPuffs::In(this) : nullptr;
     if (Puffs) Puffs->Blast(GetActorLocation(), SmokeSize(InEffect));
+    if (UPalmCrashFx* const Crash = SmokeSize(InEffect) > 0.f ? UPalmCrashFx::In(this) : nullptr) Crash->Embers(GetActorLocation(), SmokeSize(InEffect), InGroundDrop);
     for (int32 I = 0; I < Settings->Pieces.Num(); ++I)
     {
         const FPalmBlastFxPiece& Piece = Settings->Pieces[I];

@@ -877,7 +877,12 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
             const bool bTaken = Truck->Driver || Truck->IsBoarding() || !Truck->bPatrolUnit;
             const bool bWreck = Wreck(*Truck);
             const bool bStuck = !bTaken && !bWreck && Stuck(Truck, Stood[0]);
-            if (bTaken || bWreck || bStuck || GPalmPoliceSwat == 0 || (Level <= 0 && !Truck->bResponding))
+            // It was on its way to a man on foot, and he has driven off with too few stars for it: it turns back, and is sent again when they are there.
+            static double EarlySince = 0.;
+            const bool bEarly = bLaw && Level > 0 && !bTaken && !bWreck && Cast<APalmVehicle>(Pawn) && ChaseHoldsTruck(*Pawn, Level) && !Truck->bCrewOut && !Truck->Walker.IsValid();
+            if (!bEarly || Now < EarlySince) EarlySince = Now;
+            const bool bBack = bEarly && Now - EarlySince > .5;
+            if (bTaken || bWreck || bStuck || bBack || GPalmPoliceSwat == 0 || (Level <= 0 && !Truck->bResponding))
             {
                 Truck->Road.TopSpeed = GPalmPoliceSwatTopWas; Truck->Road.MotorAcceleration = GPalmPoliceSwatMotorWas;
                 if (GPalmPoliceSwatBaseMotorWas > 0.f) Truck->BaseMotorAcceleration = GPalmPoliceSwatBaseMotorWas;
@@ -886,8 +891,9 @@ void FPalmPoliceNear::WorldTick(UWorld* World, ELevelTick, float)
                 if (bWreck || bStuck) Truck->Road.ResetMotion();
                 else if (bLaw && !bTaken) Leave(*Truck);
                 if (bStuck) { bSwatOpen = true; bSwatDone = false; SwatOpenedAt = OpenedAt = Now; }
+                else if (bBack) { bSwatOpen = true; bSwatDone = false; SwatOpenedAt = Now; }
                 UE_LOG(LogTemp, Display, TEXT("PALM_POLICESWAT released unit=%s why=%s at (%.0f,%.0f) top %.0f motor %.0f frame %llu t=%.3f"), *Truck->GetName(),
-                    bWreck ? TEXT("blown-up") : bTaken ? TEXT("taken") : bStuck ? TEXT("stuck") : GPalmPoliceSwat == 0 ? TEXT("switch-off") : TEXT("call-over"), Truck->GetActorLocation().X, Truck->GetActorLocation().Y,
+                    bWreck ? TEXT("blown-up") : bTaken ? TEXT("taken") : bStuck ? TEXT("stuck") : bBack ? TEXT("too-few-stars") : GPalmPoliceSwat == 0 ? TEXT("switch-off") : TEXT("call-over"), Truck->GetActorLocation().X, Truck->GetActorLocation().Y,
                     Truck->Road.TopSpeed, Truck->Road.MotorAcceleration, (unsigned long long)GFrameCounter, Now);
                 GPalmPoliceSwatUnit = nullptr;
             }

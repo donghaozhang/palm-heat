@@ -254,7 +254,7 @@ void APalmPed::Decide(float Step)
     const FVector P=GetActorLocation(), Target=Current->GetActorLocation();
     const float Dist=FVector::Dist2D(P,Target);
 
-    PalmPoseRate::Note(*this, Outfit, Dist, bSits, Motion.IsGesturing(), bChasing || bFollowing || FleeLeft > 0.f || ReplyState != EReplyState::None);
+    PalmPoseRate::Note(*this, Outfit, Dist, bSits, Motion.IsGesturing(), bChasing || bFollowing || (bScared ? Dist < 4500.f : FleeLeft > 0.f) || ReplyState != EReplyState::None);       // a whole street is afraid at once: not all of them in full
     FPalmCrowdPort::Detail(*this, Dist);
     if (bAsked || (bScared && !bChasing)) { LastPosition=P; return; }
     if (bTaken && FleeLeft <= 0.f && ReplyState == EReplyState::None && !bFollowing && !bChasing) { LastPosition=P; return; }

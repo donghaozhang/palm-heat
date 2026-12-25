@@ -526,7 +526,7 @@ void UPalmFear::Choose(FSoul& Soul, double Now)
     const bool bClose = Far < 1200., bNear = Far < 2600.;
     if (Ped.bSits)
     {
-        if (Luck < (bClose ? .14 : bNear ? .24 : .45)) Do(Soul, EDoes::Cowers, 3. + 4.5 * U, Now);
+        if (Soul.bPinned || Luck < (bClose ? .14 : bNear ? .24 : .45)) Do(Soul, EDoes::Cowers, 3. + 4.5 * U, Now);
         else Do(Soul, EDoes::Runs, 6.5 + 5. * U, Now);
         return;
     }
@@ -634,7 +634,7 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         Still(!Soul.bRises || Long > 1.);
         if (!bOver) break;
         if (Soul.bChooses) { Soul.bChooses = false; Choose(Soul, Now); }
-        else if (Soul.Then == EDoes::Calm || (Ped.bSits && Soul.Then != EDoes::Runs)) Let(Soul);
+        else if (Soul.Then == EDoes::Calm || (Ped.bSits && Soul.Then != EDoes::Runs)) { if (Ped.bSits || Ped.bTaken || !UPalmLife::Resumes() || !GoesBack(Soul, Now)) Let(Soul); }
         else if (Soul.Then != EDoes::Leaves || !GoesBack(Soul, Now)) Do(Soul, Soul.Then, 6. + 6. * Roll(Soul), Now);
         break;
 
@@ -652,11 +652,12 @@ void UPalmFear::Think(FSoul& Soul, double Now)
         if (Own() && !Ped.bSits && Long < 80. && Quiet < (Soul.bFlat ? 9. + 36. * FearLasts(Soul.Dice) : 4. + 15. * FearLasts(Soul.Dice))) { Soul.Until = Now + .7 + Roll(Soul); break; }       // one after the other
         if (Ped.bSits && Quiet > 6.)       // he looks round to it for a while; some get up now and want to be gone
         {
-            Soul.Then = Roll(Soul) < .25 ? EDoes::Runs : EDoes::Calm;
+            Soul.Then = Roll(Soul) < .25 && !Soul.bPinned ? EDoes::Runs : EDoes::Calm;
             Soul.bShock = false;
             Do(Soul, EDoes::Stares, 2. + 4. * Roll(Soul), Now);
             break;
         }
+        if (Ped.bSits && Soul.bPinned) { Soul.Until = Now + .8 + Roll(Soul); break; }
         if (Ped.bSits) { Do(Soul, EDoes::Runs, 6.5 + 5. * Roll(Soul), Now); break; }
         Soul.Then = Quiet < 7. ? EDoes::Runs : Roll(Soul) < .3 ? EDoes::Phones : Own() && Quiet > 12. && Roll(Soul) < .55 ? EDoes::Calm : EDoes::Leaves;      // up, and a look round first
         Soul.bShock = Roll(Soul) < .4;
@@ -693,7 +694,11 @@ void UPalmFear::Think(FSoul& Soul, double Now)
     case EDoes::Runs:
         if (Ped.bSits)      // UPalmLife gets him up; where there is no room for that it takes the wish away again, and he stays down on his chair
         {
-            if (Ped.FleeLeft <= 0.f) Do(Soul, EDoes::Cowers, 3.5 + 4. * Roll(Soul), Now);
+            if (Ped.FleeLeft <= 0.f)
+            {
+                Soul.bPinned = Own();
+                Do(Soul, EDoes::Cowers, 3.5 + 4. * Roll(Soul), Now);
+            }
             break;
         }
         if (Ped.bTaken) break;

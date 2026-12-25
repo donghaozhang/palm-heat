@@ -11,9 +11,16 @@ struct FPalmRideTune
     float Dive = 3.6f, Squat = 5.2f, Lean = 5.8f;               // degrees for one g: on the brake, pulling away, in a bend
     float Travel = 11.f;                                        // cm a wheel goes up into its arch before the rubber stops it
     float Middle = 0.f, HalfBase = 130.f, HalfTrack = 75.f;     // cm: the middle between the axles, and from there to the wheels
+    // What follows counts for the body that sways (FPalmRideBody::Sway).
+    float Settles = .5f;                                        // damping of the last degree: a big swing goes on, a small one is over at once
+    float Props = 0.f;                                          // the light side comes up by so much more than the heavy side goes down, 0 = as far
+    float Kick = 0.f;                                           // cm/s that a corner is thrown up with by a kerb taken at forty
 
     enum class EBuild : uint8 { Plain, Sports, Police, Heavy };
     static FPalmRideTune Of(EBuild Build, float MassKg, float Height, float TyreRadius, float FrontX, float RearX, float TrackHalf);
+
+    /** The same car, only so that one sees from across the street what it weighs: it swings slower and further, and each build in a way of its own. */
+    static FPalmRideTune Hefty(EBuild Build, float MassKg, float Height, float TyreRadius, float FrontX, float RearX, float TrackHalf);
 };
 
 /** What the tyres stand on, corner by corner: front left, front right, rear left, rear right. */
@@ -37,11 +44,20 @@ struct FPalmRideBody
     /** Along and Across: what the car is given to feel, cm/s2, forwards and to the right. Hush: 1 = it is to come to rest now. */
     void Step(float Dt, const FPalmRideTune& Tune, const FPalmRideGround& Ground, float Along, float Across, float Hush = 0.f);
 
+    /** The same for a heavy body on soft springs. The ground is what the wheels do by now (FPalmRideWheel::Hop), not the road itself. */
+    void Sway(float Dt, const FPalmRideTune& Tune, const FPalmRideGround& Ground, float Along, float Across, float Hush = 0.f);
+
+    /** One corner is thrown up, cm/s. */
+    void Throw(const FPalmRideTune& Tune, int32 Corner, float Up);
+
+    float Slam = 0.f;                                           // how fast a corner went into its rubber in this step, cm/s; 0 = none has just got there
+
     float CornerZ(const FPalmRideTune& Tune, int32 Corner) const;
     bool IsStill() const;
 
 private:
     void Plane(const FPalmRideTune& Tune, const FPalmRideGround& Ground, float& OutZ, float& OutNod, float& OutLean) const;
+    uint8 Rubs = 0;                                             // the corners that are in their rubber
 };
 
 /** One wheel: the ground it has come over and the ground it is about to meet. A tyre is round, so it climbs a kerb before its middle is there. */
@@ -53,8 +69,13 @@ struct FPalmRideWheel
     float Level = 0.f;                  // how high the ground is it came from; this goes along with a slope, but not with a kerb
     float Turn = 0.f, Rate = 0.f;       // degrees, and degrees a second
     float Leans = 0.f;                  // how far ahead of its middle the edge is that its tread leans on, cm; 0 = it stands on the ground under it
+    float Rides = 0.f, Rush = 0.f;      // how high it is by now: it has a weight of its own, and a kerb taken fast throws it into the air. cm, cm/s
 
-    void Forget() { Num = Last = 0; Leans = 0.f; bMet = bKnown = false; }
+    void Forget() { Num = Last = 0; Leans = 0.f; bMet = bKnown = bHops = false; }
+
+    /** Road: what it would stand on. Top: as high as there is room for it in its arch. Returns Rides. */
+    float Hop(float Dt, float Road, float Top);
+    bool Flies() const { return bHops && Rides > Floor + 1.f; }
 
     /** The ground is this high there. */
     void See(const FVector2D& Place, float Z);
@@ -71,6 +92,7 @@ private:
     FVector2D At[Most], Was = FVector2D::ZeroVector;        // Was: the hub one step ago
     float Height[Most] = {};
     float Slope = 0.f;                  // one step ago
+    float Floor = 0.f;                  // the road one step ago
     int32 Num = 0, Last = 0;
-    bool bMet = false, bKnown = false;
+    bool bMet = false, bKnown = false, bHops = false;
 };

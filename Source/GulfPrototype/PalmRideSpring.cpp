@@ -68,7 +68,7 @@ FPalmRideTune FPalmRideTune::Hefty(EBuild Build, float MassKg, float Height, flo
     // There is that much room in the arches: a pickup has more of it than it needs, over the small tyres of a hatchback it is hardly a hand.
     T.Travel = bSmall ? 9.2f : FMath::Clamp(TyreRadius * .36f, 9.f, 16.f) * (bHauls ? 1.2f : 1.f);
     T.Kick = Build == EBuild::Sports ? 100.f : Build == EBuild::Heavy ? 80.f : bHauls ? 185.f : 140.f;
-    T.Droop = Build == EBuild::Sports ? 12.5f : Build == EBuild::Heavy ? 19.5f : bHauls ? 20.f : bSmall ? 13.f : 14.f;            // as far as the tail comes up in the hardest stop
+    T.Droop = Build == EBuild::Sports ? 12.5f : Build == EBuild::Heavy ? 19.5f : bHauls ? 20.f : bSmall ? 15.5f : 14.f;          // as far as the tail comes up in the hardest stop
     return T;
 }
 

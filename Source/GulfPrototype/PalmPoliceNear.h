@@ -37,6 +37,8 @@ struct FPalmPoliceNear
     static float ClipPathClear(APalmVehicle& V, float Want, bool bCars, float Bend = 0.f);
     /** The way the lane goes that is nearest to this place, if it goes about as Heading does. False: no lane. */
     static bool LaneAlong(const FVector& Here, const FVector& Heading, FVector& Way);
+    /** So much of that lane still lies before this place, in centimetres, or less than nothing if there is none. Aside: so far to the right of its middle. */
+    static double LaneLeft(const FVector& Here, const FVector& Way, double* Aside = nullptr);
 
     // Round a car that does not move (PalmPoliceRound.cpp); palm.Police.Round 0: it waits behind it.
     static void Wish(const APalmVehicle& V, float Pace);                        // each frame: how fast it would go if nothing stood there

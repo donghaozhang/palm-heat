@@ -3,6 +3,7 @@
 #include "PalmPoliceWash.h"
 #include "PalmCityState.h"
 #include "PalmVehicle.h"
+#include "PalmViews.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
@@ -137,7 +138,7 @@ void FPalmPoliceWash::Shine(APalmVehicle& V, USceneComponent* Parent, const FVec
 
 float FPalmPoliceWash::Night(const UWorld* World)
 {
-    return World && CVarPoliceThrow.GetValueOnGameThread() > 0.f ? FMath::Clamp((PalmCity::Dark(World) - .15f) / .35f, 0.f, 1.f) : 0.f;
+    return World && CVarPoliceThrow.GetValueOnGameThread() > 0.f ? FMath::Clamp((PalmCity::Dark(World) - .15f) / .2f, 0.f, 1.f) : 0.f;      // whole at a quarter past seven, while there is still colour in the sky
 }
 
 // Half a turn for each side, with a dip in the middle: the double beat of such a bar, and yet the wall goes dark no more than three times a second.
@@ -170,15 +171,21 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
     FWash& W = WashOf(V);
     W.Frame = GFrameCounter;
     W.GroundZ = float(GroundZ);
-    W.Away = PC && PC->PlayerCameraManager ? FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), V.GetActorLocation()) : ThrowFrom;
+    // Seen from low down and close by, the mirror image of this lamp on a wet road was one white ball, fifty times as bright as a wall. There the streaks draw it (PalmWetGlow.cpp) and the lamp
+    // itself hardly shows; from farther off or higher up it is this that makes the road red and blue. Of two pictures in the window the one that needs it least decides.
+    W.Away = ThrowFrom;
+    float Mirrors = .6f;
+    PalmViews::FPicture Seen[2];
+    for (int32 I = World ? PalmViews::Of(*World, Seen) : 0; I-- > 0;)
+    {
+        const double Away = FVector::Dist(Seen[I].At, V.GetActorLocation());
+        W.Away = FMath::Min(W.Away, Away);
+        if (((V.GetActorLocation() - Seen[I].At) | Seen[I].Ahead) > 0.) Mirrors = FMath::Min(Mirrors, Away < 1500. && Seen[I].At.Z - GroundZ < 120. ? .04f : Away < 800. ? .15f : .6f);
+    }
     const bool bNear = bShines && Dusk > 0.f && WashNearer(W) < (PalmCity::Now(World).Late > .2f ? 2 : ThrowMost);
     W.Share = FMath::FInterpConstantTo(W.Share, bNear ? float(1. - FMath::SmoothStep(ThrowFull, ThrowFrom, W.Away)) : 0.f, World ? World->GetDeltaSeconds() : 0.f, 3.f);
     const bool bOn = W.Share > .01f;
     const FVector Along = (Lens[1] - Lens[0]).GetSafeNormal();
-    // Seen from low down and close by, the mirror image of this lamp on a wet road was one white ball, fifty times as bright as a wall. There the streaks draw it (PalmWetGlow.cpp) and the lamp
-    // itself hardly shows; from farther off or higher up it is this that makes the road red and blue.
-    const double EyeHigh = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation().Z - GroundZ : 200.;
-    const float Mirrors = W.Away < 1500. && EyeHigh < 120. ? .04f : W.Away < 800. ? .15f : .6f;
     for (int32 K = 0; K < 2; ++K)
     {
         W.Flash[K] = 0.f;

@@ -322,7 +322,7 @@ void FSite::Bar(double X, double Y, double Turn)
     Move(Was);
 }
 
-// The sign of the motel, without a word on it: three bright boards on a mast and a star that shines at night.
+// The sign of the motel: three bright boards on a mast, their words in lit tubes, and a star that shines at night.
 void FSite::Star(double X, double Y)
 {
     const FVector Was = Origin;
@@ -407,7 +407,6 @@ void FSite::Planter(double X, double Y, double Turn, double HalfLong, double Hal
     Move(Was);
 }
 
-// The deck with its hole, the rim, and what stands by the water. The water itself is a mesh of its own.
 // A ring of soft stuff, every other part of it white.
 void FSite::Ring(const FVector& Middle, const FVector& U, const FVector& V, double Wide, double R, int32 Parts, uint32 Hex)
 {
@@ -419,6 +418,7 @@ void FSite::Ring(const FVector& Middle, const FVector& U, const FVector& V, doub
     }
 }
 
+// The deck with its hole, the rim, and what stands by the water. The water itself is a mesh of its own.
 void FSite::Basin(double X, double Y)
 {
     Plan.Pool = FVector(X, Y, Water);
@@ -495,12 +495,13 @@ void FSite::Basin(double X, double Y)
     for (int32 I = 0; I < 5; ++I) L.Block(Bed + Across * (17.5 * (I - 2)), Along, Across, Up, FVector(76., 8.6, 6.5), Of(E::Plastic, I % 2 ? Chalk : 0xF9CF45), 5.);
     L.Block(Bed + Along * 88., Across, Along, Up, FVector(43., 15., 10.), Of(E::Plastic, 0xF9CF45), 7.);
 
-    // What one stands on: strips along the street, narrow ones by the water, each up to its edge, and the bottom of the pool. That lies as far under the water as in the other
-    // pools of the city (PalmMapBeachEdges.cpp): whoever has got in is out again with one jump.
-    constexpr double Water0 = 680., Knee = 60.;
+    // What one stands on: strips along the street, narrow ones by the water and at the round corners, each up to the edge, and the bottom of the pool. That lies as far under the
+    // water as in the other pools of the city (PalmMapBeachEdges.cpp): whoever has got in is out again with one jump.
+    constexpr double Shore = 680., Bow = HalfLong - Corner, Knee = 60.;
     for (double S = -HalfLong, Strip = 0.; S < HalfLong - 1.; S += Strip)
     {
-        Strip = FMath::Abs(S + 1.) < Water0 ? 40. : 115.;
+        const double At = FMath::Abs(S + 1.);
+        Strip = At < Shore ? Shore / 17. : At < Bow ? (Bow - Shore) / 4. : Corner / 6.;
         const double M = S + Strip * .5, Qx = FMath::Max(FMath::Abs(M) - HalfLong + Corner, 0.), Wide = HalfWide - Corner + FMath::Sqrt(FMath::Max(0., Corner * Corner - Qx * Qx));
         double Near = 0., Beyond = 0.;
         bool bWet = false;

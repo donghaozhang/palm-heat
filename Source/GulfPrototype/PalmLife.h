@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmMapBeachWk.h"
 #include "PalmPose.h"
 #include "PalmProp.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -8,7 +9,6 @@
 #include "PalmLife.generated.h"
 
 class ACameraActor;
-class APalmPed;
 class APalmPopulation;
 class APalmVehicle;
 class ULevel;
@@ -283,6 +283,9 @@ private:
     bool bFilmGoes = false;
     int32 CutFrames = 0;
     bool bCut = false;                      // the picture has just jumped to somewhere else: nobody has seen who was there
+    int32 LensFrames = 0;
+    bool bNewLens = false;                  // another film camera, be it only a few steps from the last: for those before the lens, and for who goes with somebody who was put into its picture
+    PalmBeachWalk::FCutWatch Watch;
     FVector EyesWas = FVector::ZeroVector, Soon = FVector::ZeroVector;     // Soon: where he will be in some seconds, or where the camera beside him looks
     FVector StillAt = FVector::ZeroVector, StillGaze = FVector::ForwardVector;      // the picture has not moved much from there since then
     double StillSince = 0.;

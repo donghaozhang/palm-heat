@@ -346,7 +346,7 @@ void FSite::Star(double X, double Y)
             Word(B.Text, Mid + FVector(0., (14.6 + B.R) * Side, 0.), U * Right, V, B.Wide, B.High, B.R, Of(E::Lamp, B.Tube));
             const int32 Many = FMath::RoundToInt32(B.HalfWide * 2. / 15.);
             for (int32 I = 0; I < Many; ++I)
-                for (const double Up : {-1., 1.}) F.Ball(Mid + U * (B.HalfWide * (2. * (I + .5) / Many - 1.)) + V * ((B.HalfHigh - 5.5) * Up) + FVector(0., 12. * Side, 0.), FVector(2.4, 2.4, 2.4), 6, 4, Of(E::Lamp, 0xFFE2A8));
+                for (const double Up : {-1., 1.}) L.Ball(Mid + U * (B.HalfWide * (2. * (I + .5) / Many - 1.)) + V * ((B.HalfHigh - 5.5) * Up) + FVector(0., 12. * Side, 0.), FVector(2.4, 2.4, 2.4), 6, 3, Of(E::Lamp, 0xFFE2A8));
         }
     }
     // A star on top, of deep colours: a pale one is a white blot at night.
@@ -535,7 +535,7 @@ void FSite::Mast(double X, double Y, double Turn, double High, int32 Heads, bool
     Move(Was);
 }
 
-// Pennants on a cord that hangs between two places.
+// Pennants on a cord that hangs between two places; large, for a whole row that comes out of nothing is seen from far.
 void FSite::Flags(const FVector& From, const FVector& To, double Sag)
 {
     const uint32 Hues[] = {Coral, Chalk, Lemon, Teal, Rose, Chalk, Sky};
@@ -543,12 +543,12 @@ void FSite::Flags(const FVector& From, const FVector& To, double Sag)
     const double Long = (To - From).Size();
     TArray<FVector> Way;
     for (int32 I = 0; I <= 14; ++I) Way.Add(Cord(I / 14.));
-    F.Tube(Way, .55, 4, Of(E::Plastic, Chalk));
+    L.Tube(Way, .55, 4, Of(E::Plastic, Chalk));
     const int32 Many = FMath::FloorToInt32(Long / 44.);
     for (int32 I = 1; I < Many; ++I)
     {
         const FVector A = Cord((I - .29) / Many), B = Cord((I + .29) / Many), Side = FVector(From.Y - To.Y, To.X - From.X, 0.).GetSafeNormal();
-        F.Leaf(A, B, (A + B) * .5 + Side * Luck.FRandRange(-9.f, 9.f) - FVector(0., 0., 33.), Of(E::Cloth, Hues[I % 7]));
+        L.Leaf(A, B, (A + B) * .5 + Side * Luck.FRandRange(-9.f, 9.f) - FVector(0., 0., 33.), Of(E::Cloth, Hues[I % 7]));
     }
 }
 

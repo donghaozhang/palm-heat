@@ -34,8 +34,8 @@ struct FPicture
     float HalfLong = 0.f, HalfWide = 0.f;
     int32 Owner = INDEX_NONE;           // rectangle * 3, one more for the walk on its right and two for the left; none for a patch
     bool bWalk = false, bFine = false;
-    FIntPoint Size = FIntPoint(4, 4);
-    TArray<TArray<uint8>> Mips;
+    FIntPoint Size = FIntPoint(4, 4), SheenSize = FIntPoint(4, 4);
+    TArray<TArray<uint8>> Mips, Sheen;  // the second, half as fine, says how rough the carriageway is there
     float Pools = 0.f, Took = 0.f;
     TAtomic<bool> bDone{false};
 };
@@ -232,6 +232,41 @@ void Pack(const TArray<uint8>& From, FIntPoint Size, TArray<uint8>& To)
         }
 }
 
+// Where water stands it is a mirror. The film over the grain of the asphalt is not quite one, and where it is thin, least.
+uint8 SheenOf(uint8 Deep)
+{
+    const float D = Deep / 255.f;
+    return uint8(255.f * FMath::Lerp(FMath::Lerp(1.f, .72f, FMath::Min(D / .17f, 1.f)), .28f, Between(.17f, .27f, D)) + .5f);
+}
+
+// Four by four places in eight bytes: how rough as red, no metal in the green, nothing shaded in the blue. The greater red comes first, so there are two more between them.
+void PackSheen(const TArray<uint8>& Deep, FIntPoint Size, TArray<uint8>& To)
+{
+    To.SetNumUninitialized(Size.X * Size.Y / 2);
+    uint8* Block = To.GetData();
+    for (int32 Y = 0; Y < Size.Y; Y += 4)
+        for (int32 X = 0; X < Size.X; X += 4, Block += 8)
+        {
+            int32 V[16], Most = 0, Least = 255;
+            for (int32 K = 0; K < 16; ++K)
+            {
+                V[K] = SheenOf(Deep[(Y + (K >> 2)) * Size.X + X + (K & 3)]);
+                Most = FMath::Max(Most, V[K]);
+                Least = FMath::Min(Least, V[K]);
+            }
+            const uint32 One = uint32((Most * 31 + 127) / 255) << 11 | 31u, Two = uint32((Least * 31 + 127) / 255) << 11 | 31u;
+            uint32 Picks = 0;
+            if (One > Two)
+                for (int32 K = 0; K < 16; ++K)
+                {
+                    const int32 Third = ((Most - V[K]) * 6 + Most - Least) / (2 * (Most - Least));
+                    Picks |= uint32(Third == 0 ? 0 : Third == 3 ? 1 : Third + 1) << (2 * K);
+                }
+            Block[0] = uint8(One); Block[1] = uint8(One >> 8); Block[2] = uint8(Two); Block[3] = uint8(Two >> 8);
+            for (int32 K = 0; K < 4; ++K) Block[4 + K] = uint8(Picks >> (8 * K));
+        }
+}
+
 void Paint(FPicture& Out)
 {
     const double Began = FPlatformTime::Seconds();
@@ -279,6 +314,9 @@ void Paint(FPicture& Out)
             }
         Now = MoveTemp(Small);
         Size = Half;
+        if (Out.bFine || Out.bWalk) continue;
+        if (Out.Sheen.Num() == 0) Out.SheenSize = Size;
+        PackSheen(Now, Size, Out.Sheen.AddDefaulted_GetRef());
     }
     Out.Took = float(FPlatformTime::Seconds() - Began);
 }
@@ -323,10 +361,14 @@ TAutoConsoleVariable<int32> CVarStreetWaterPools(TEXT("palm.Weather.StreetWater.
 TAutoConsoleVariable<float> CVarStreetWaterEvening(TEXT("palm.Weather.StreetWater.Evening"), .62f,
     TEXT("How far the map's own puddles have dried in the evening and the morning without rain, 0 to 1. Full, they mirror the bright sky in white clouds all over the road; 0 = full, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterDark(TEXT("palm.Weather.StreetWater.Dark"), 1,
-    TEXT("1 = under the water the ground is as dark as wet asphalt, and what one sees there are the lights in it. 0 = twice as bright, as before: under a warm lamp it looked like dry earth."), ECVF_Default);
+    TEXT("1 = asphalt gets black as soon as it is wet, and what one sees in it are the lights and the signs. 0 = it stays bright, as before: under a warm lamp it looked like dry earth."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
 constexpr float PoolDry = .2f, TrackDry = -.5f; // the opacity of a pool that has dried to a patch, most of the map's patches are painted with .3; and of a wet track of tyres
 const FLinearColor Stone(.85f, .92f, 1.f);      // on the picture's dark grey: wet stone, a little cold
+const FLinearColor Asphalt(.163f, .198f, .246f);        // the same, wet through: it drinks the light
+constexpr float Brick = .45f;                   // the walks keep more of their own
+// The road itself has no number for its colour, so the film has to be the wet of the asphalt, too: it covers the road this much sooner, but never more of it than this.
+constexpr float FilmSoon = 2.6f, FilmMost = 8.4f;
 }
 
 bool UPalmStreetWater::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -357,9 +399,12 @@ bool UPalmStreetWater::Begin(UWorld& World)
     Decals.Reset();
     Looks.Reset();
     Maps.Reset();
+    Sheens.Reset();
     Decals.SetNum(PalmWaterPaint::MaxStrips + PalmWaterPaint::MaxPatches);
     Looks.SetNum(Decals.Num());
     Maps.SetNum(Decals.Num());
+    Sheens.SetNum(PalmWaterPaint::MaxStrips);
+    OnWalk.Init(false, Decals.Num());
     Strips.Reset();
     Strips.SetNum(PalmWaterPaint::MaxStrips);
     Patches.Reset();
@@ -382,6 +427,7 @@ void UPalmStreetWater::Dry(const TCHAR* Why)
     Decals.Reset();
     Looks.Reset();
     Maps.Reset();
+    Sheens.Reset();
     Strips.Reset();
     Patches.Reset();
     Painting.Reset();
@@ -412,10 +458,23 @@ bool UPalmStreetWater::Lay(int32 Slot, int32 Order)
     Look->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
     Look->SetTextureParameterValue(TEXT("RMA"), Sleek);
     Look->SetTextureParameterValue(TEXT("Normal"), Level);
-    Look->SetVectorParameterValue(TEXT("Albedo Color"), Stone * Tone);
     Decals[Slot] = Decal;
     Looks[Slot] = Look;
+    Tint(Slot);
     return true;
+}
+
+// The colour of the ground under the water, and whether the picture of how smooth it is counts.
+void UPalmStreetWater::Tint(int32 Slot)
+{
+    UMaterialInstanceDynamic* const Look = Looks[Slot];
+    if (!Look) return;
+    Look->SetVectorParameterValue(TEXT("Albedo Color"), !bDark ? Stone : OnWalk[Slot] ? Stone * Brick : Asphalt);
+    if (!Strips.IsValidIndex(Slot)) return;
+    UTexture2D* const Sheen = bDark && !OnWalk[Slot] ? Sheens[Slot].Get() : nullptr;
+    Look->SetTextureParameterValue(TEXT("RMA"), Sheen ? Sheen : Sleek.Get());
+    Strips[Slot].Set = -2.f;
+    Strips[Slot].Rough = -1.f;
 }
 
 // A decal looks along its X; its picture runs from left to right along its Z and from top to bottom along its Y.
@@ -498,6 +557,9 @@ bool UPalmStreetWater::Collect()
         Maps[Slot] = PalmWaterPaint::Hang(Picture->Mips, Picture->Size, PF_DXT5, true);
         if (!Maps[Slot]) return true;
         Looks[Slot]->SetTextureParameterValue(TEXT("Base Color"), Maps[Slot]);
+        Sheens[Slot] = Picture->Sheen.Num() ? PalmWaterPaint::Hang(Picture->Sheen, Picture->SheenSize, PF_DXT1, false) : nullptr;
+        OnWalk[Slot] = Picture->bWalk;
+        Tint(Slot);
         Place(Slot, *Picture);
         Strips[Slot].bPainted = true;
         ++Hung;
@@ -524,6 +586,7 @@ bool UPalmStreetWater::Collect()
             [](uint8* Data, const FUpdateTextureRegion2D* Regions) { FMemory::Free(Data); delete Regions; });
     }
     Place(Slot, *Picture);
+    if (OnWalk[Slot] != Picture->bWalk) { OnWalk[Slot] = Picture->bWalk; Tint(Slot); }
     Looks[Slot]->SetTextureParameterValue(TEXT("Normal"), Slope ? Slope.Get() : Level.Get());
     Looks[Slot]->SetScalarParameterValue(TEXT("Normal Intensity"), Rings);
     Patches[Index].bPainted = true;
@@ -534,7 +597,9 @@ bool UPalmStreetWater::Collect()
 // The material's opacity is a * (1 + Opacity - a), a being the depth in the picture: minus one is nothing at all, and the deepest places fill first.
 void UPalmStreetWater::Pour(int32 Slot, float Show, float& Set, float& Rough)
 {
-    const float Goal = FMath::Lerp(-1.f, Amount, FMath::SmoothStep(0.f, 1.f, Show)), Gloss = FMath::Lerp(.075f, .03f, Calm);
+    const bool bFilm = bDark && Sheens.IsValidIndex(Slot) && Sheens[Slot];
+    const float Much = bFilm ? FMath::Min((Amount + 1.f) * FilmSoon, FMath::Max(FilmMost, Amount + 1.f)) - 1.f : Amount;
+    const float Goal = FMath::Lerp(-1.f, Much, FMath::SmoothStep(0.f, 1.f, Show)), Gloss = bFilm ? FMath::Lerp(.2f, .15f, Calm) : FMath::Lerp(.075f, .03f, Calm);
     UMaterialInstanceDynamic* const Look = Looks[Slot];
     if (FMath::Abs(Goal - Set) > .03f) { Set = Goal; Look->SetScalarParameterValue(TEXT("Opacity"), Goal); }
     if (FMath::Abs(Gloss - Rough) > .004f) { Rough = Gloss; Look->SetScalarParameterValue(TEXT("Roughness"), Gloss); }
@@ -633,10 +698,10 @@ void UPalmStreetWater::Step(UWorld& World, const FVector& Camera, const FVector&
     if (Rain <= 0.f && Wet <= 0.f && Amount <= -1.f) { Dry(TEXT("dry")); return; }
     if (!Begin(World)) return;
     bOn = true;
-    if (const float Now = CVarStreetWaterDark.GetValueOnGameThread() != 0 ? .45f : 1.f; Now != Tone)
+    if (const bool bNow = CVarStreetWaterDark.GetValueOnGameThread() != 0; bNow != bDark)
     {
-        Tone = Now;
-        for (UMaterialInstanceDynamic* const Look : Looks) if (Look) Look->SetVectorParameterValue(TEXT("Albedo Color"), Stone * Tone);
+        bDark = bNow;
+        for (int32 I = 0; I < Looks.Num(); ++I) Tint(I);
     }
     Calm = FMath::FInterpConstantTo(Calm, 1.f - FMath::Clamp(Rain, 0.f, 1.f), DeltaTime, .4f);
     if (Standing >= 1.f && !bFull) { bFull = true; UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER full %s"), *Status()); }

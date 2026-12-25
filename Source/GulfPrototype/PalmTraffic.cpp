@@ -147,7 +147,7 @@ FAutoConsoleVariableRef CVarPalmTrafficPullOver(TEXT("palm.Traffic.PullOver"), G
     TEXT("With palm.Traffic.Siren: 1 = for a police car with its siren on they pull over as far as there is room and stand until it is by, and nobody drives into a crossing that it comes to. 0 = they only keep to the right, as before."));
 int32 GPalmTrafficNear = 1;
 FAutoConsoleVariableRef CVarPalmTrafficNear(TEXT("palm.Traffic.Near"), GPalmTrafficNear,
-    TEXT("1 = every driver has a list of the cars round him, made anew three times a second, and feels for posts before his nose every third frame. 0 = he goes through all the cars of the town every frame, as before."));
+    TEXT("1 = every driver has a list of the cars round him, made anew three times a second, and feels for posts before his nose twenty times a second. 0 = he goes through all the cars of the town every frame, as before."));
 
 bool GPalmBeachPump = false;
 
@@ -267,6 +267,7 @@ struct FPalmTrafficCar
     float CornerPace = 450.f, CornerTill = -1.f;    // how fast he takes the corner before him, or the one he is in
     float FullFor = 0.f, NextDetour = 0.f;      // seconds he has stood because the street he wants into is full
     bool bPullsOver = false, bWasOver = false, bFelt = false;
+    float NextFeel = 0.f, NextTouch = 0.f;      // when he feels before his nose again, and when it is counted again whether two of them stand in each other
     float KerbWait = 0.f;                       // seconds he has stood there since it was by, for those who come up in the lane
     TArray<uint16> Near, Close;                 // places in the list of cars: those within a street's length of him, and those he could touch in a moment
     float NearTill = -1.f;
@@ -2231,7 +2232,9 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         Me.WasIn = Me.WayJunction;
         Me.HardFor = V.Throttle < -.7f && V.Speed > 300.f ? Me.HardFor + Dt : 0.f;
         if (Me.HardFor >= .12f && Me.HardFor - Dt < .12f) ++Me.HardStops;
-        if ((GFrameCounter + Me.Id) % 30 == 0)
+        if (Now >= Me.NextTouch)
+        {
+            Me.NextTouch = Now + .5f;
             for (const FPalmTrafficState::FCar& Other : T.Cars)
             {
                 const APalmVehicle* const X = Other.Vehicle.Get();
@@ -2244,6 +2247,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 };
                 if (!Apart(Mine2) && !Apart(FVector2D(-Mine2.Y, Mine2.X)) && !Apart(Its) && !Apart(FVector2D(-Its.Y, Its.X))) ++T.Touches;
             }
+        }
         const bool bForesees = bAhead && GPalmTrafficForesee != 0, bHazards = bAhead && GPalmTrafficHazard != 0;
         if (!bAhead || GPalmTrafficOvertake == 0 || Me.Phase != 0 || FVector::DistSquared2D(At, Me.At) > 1000. * 1000.) { Me.Pass = PalmManners::FPass(); Me.LetsBy = -1.f; }
         // The next crossing on this street: how he comes, how he leaves, and how far it is to the line.
@@ -2300,8 +2304,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         const float PillHalf = bPill ? (V.GroundOffset - 60.f) * .5f : 0.f;
         const FVector LookStart = bPill ? Start - FVector(0., 0., double(PillHalf)) : Start;
         const FCollisionShape LookShape = bPill ? FCollisionShape::MakeCapsule(32.f, PillHalf + 32.f) : FCollisionShape::MakeSphere(32.f);
-        // Cars and people he finds by plain geometry below: this is for posts and the like, and while there was none it will do every third time.
-        const bool bFeels = GPalmTrafficNear == 0 || Me.bFelt || Me.Phase != 0 || bPasses || bStruckBook || (GFrameCounter + Me.Id) % (FVector::DistSquared2D(At, T.Eye) < 6000. * 6000. ? 3 : 5) == 0;
+        // Cars and people he finds by plain geometry below: this is for posts and the like, and while there was none it will do twenty times a second.
+        // By his own clock and not by the number of the frame, for it is not said that he drives in every one of them.
+        const bool bFeels = GPalmTrafficNear == 0 || Me.bFelt || Me.Phase != 0 || bPasses || bStruckBook || Now >= Me.NextFeel;
+        if (bFeels) Me.NextFeel = Now + (FVector::DistSquared2D(At, T.Eye) < 6000. * 6000. ? .042f : .075f) + .003f * float(Me.Id % 4);
         for (int32 Look = 0; Look < (bFeels ? 3 : 0); ++Look)
         {
             bBlocked = World->SweepSingleByChannel(Obstacle, LookStart, LookStart + Nose * 340.f, FQuat::Identity, ECC_Pawn, LookShape, Query);

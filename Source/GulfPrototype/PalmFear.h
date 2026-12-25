@@ -12,6 +12,8 @@ class APalmPed;
 // with their hands over the head, or behind something that stands between them and it; some run into a house; some only stand there with a hand before the mouth, or
 // with both hands up. Who sees others run is afraid as well, so it goes on through the crowd like a wave. Far off they stop and look, walk away quickly or telephone.
 // When it is quiet again they get up, look round and catch their breath, see to who lies on the ground, and go back to their chairs.
+// Some look round first and some are gone already; who is close throws himself down; who hides has something between him and it, whatever stands there; one after the
+// other they dare to come out again, help up who still lies there, and walk back to where they were (palm.Fear.Own).
 // A car that drives up on the pavement is a danger as well, for everybody who is close to it.
 // palm.Fear 0: whoever is near a bang runs at once and straight away from it, as before.
 UCLASS()
@@ -59,6 +61,7 @@ private:
         EDoes Does = EDoes::Calm, Then = EDoes::Runs;
         uint8 Hop = 0, Stuck = 0;               // Hop: 0 he heard it himself, 1 he saw others run, 2 he saw those
         bool bRouted = false, bProbes = false, bThere = false, bShock = false, bLight = false, bLeads = false, bChooses = false, bSecond = false;       // bLight: he only looks up from what he does
+        bool bFlat = false, bRises = false;     // he lies flat on the ground while he cowers; and gets up from there
     };
     struct FCaught { TWeakObjectPtr<APalmPed> Ped; FVector From; float Loud; uint8 Hop; };
 
@@ -96,6 +99,10 @@ private:
     void Route(FSoul& Soul, double Now);
     bool Free(const APalmPed& Ped, const FVector& To, double* OutFree = nullptr);
     bool FindCover(FSoul& Soul);
+    bool Behind(FSoul& Soul);
+    bool CanLie(const FSoul& Soul);
+    bool WalksHome(const APalmPed& Ped) const;
+    static bool Own();
     void Spread(FSoul& Soul, double Now);
     void Care(double Now);
     void Over(double Now);

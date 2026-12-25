@@ -165,8 +165,8 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     const FPalmCityState& City = PalmCity::Now(World);
     const bool bDay = City.bWeather && City.Hour > 8.f && City.Hour < 16.f;
     const float Night = FMath::Clamp(CVarFaceNight.GetValueOnGameThread() * FaceNight[bNear], 0.f, 1.f);
-    // Alone in the dark he had none of it, and neither had his car. A car's side needs twice as much as a face, and already while the sun goes down: before a wall in the sun it is all shade.
-    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, FMath::Min(2.1f, 5.f * Rim->Fill())) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
+    // Alone in the dark he had none of it, and neither had his car.
+    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, Rim->CarFill()) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
     const float Aim = Share * (Rim ? Rim->Lift() : 1.f) * Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
     // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
     Shines = Fresh > 0.f || (bShown && Shines < .01f) ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);

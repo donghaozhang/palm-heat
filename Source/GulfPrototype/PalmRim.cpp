@@ -123,7 +123,7 @@ void UPalmRim::Off()
     for (int32 I = 0; I < 2; ++I) { Lights[I] = nullptr; Sides[I] = FSide(); }
     Fills = Lits = Idle = 0.f;
     Lifts = 1.f;
-    bHolds = false;
+    bHolds = bClose = false;
     Shaped = -1;
 }
 
@@ -391,6 +391,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     // How much of the picture he is. From inside the car, or with the eye at his ear, there is no edge to see.
     const double Far = Way.Size(), Wide = Far * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(double(Fov), 5., 170.) * .5));
     const bool bInside = Far < (bRides ? Half.X * .8 : 70.) || (bRides && FVector::DistSquared2D(Eye, Centre) < FMath::Square(Half.Y + 40.));
+    bClose = bRides && bInside;
     const float Seen = Whom->IsHidden() ? 0.f : bInside || FVector::DotProduct(Way, Looking.Vector()) < -100. ? 0.f : 1.f - FMath::SmoothStep(1900.f, 2900.f, float(Wide));
 
     if (Night > 0.f) Count(*World, Centre, bCut || FVector::DistSquared(Centre, Counted) > FMath::Square(3000.));

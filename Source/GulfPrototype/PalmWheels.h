@@ -6,6 +6,7 @@
 #include "PalmWheels.generated.h"
 
 class APalmVehicle;
+struct FPalmRoadDynamics;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
@@ -31,6 +32,10 @@ public:
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmWheels, STATGROUP_Tickables); }
 
     void Tell() const;
+
+    /** What a car is driven by, for the other parts that have to do with its tyres. Only cars and motorcycles have a road under them. */
+    static FPalmRoadDynamics& RoadOf(APalmVehicle& Car);
+    static const FPalmRoadDynamics& RoadOf(const APalmVehicle& Car);
 
 private:
     static constexpr int32 MostCars = 4;

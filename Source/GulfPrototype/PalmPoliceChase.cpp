@@ -103,16 +103,18 @@ struct FPalmPoliceNear::FChase
     void Tell(double Now);
     void Step(UWorld& World);
     void Block(UWorld& World, double Ahead);
+    void Tail(UWorld& World, double Behind);
     static double Behind(const APalmVehicle& V, double Most);
 };
 
 namespace { FPalmPoliceNear::FChase GPalmPoliceChase; }
 
 #if !UE_BUILD_SHIPPING
-static FAutoConsoleCommandWithWorldAndArgs CmdPalmChaseTry(TEXT("palm.Police.Chase.Try"), TEXT("palm.Police.Chase.Try block M: two police cars stand across his road, M metres ahead of him, at once and in plain sight"),
+static FAutoConsoleCommandWithWorldAndArgs CmdPalmChaseTry(TEXT("palm.Police.Chase.Try"), TEXT("palm.Police.Chase.Try block M: two police cars stand across his road, M metres ahead of him, at once and in plain sight. palm.Police.Chase.Try tail M: one is M metres behind him, as fast as he is"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (World && Args.Num() > 0 && Args[0] == TEXT("block")) GPalmPoliceChase.Block(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 10000.);
+        if (World && Args.Num() > 0 && Args[0] == TEXT("tail")) GPalmPoliceChase.Tail(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 1500.);
     }));
 #endif
 
@@ -768,6 +770,61 @@ void FPalmPoliceNear::FChase::Block(UWorld& World, double Ahead)
         Tune(Who[K]);
         UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try block id=%d at=(%.0f,%.0f) yaw=%.0f ahead=%.0f t=%.2f"), U.Id, Place.X, Place.Y, V.GetActorRotation().Yaw, Ahead, Now);
     }
+}
+
+void FPalmPoliceNear::FChase::Tail(UWorld& World, double Behind)
+{
+    const double Now = World.GetTimeSeconds(), Pace = Plan.Him.Goes.Size();
+    // One that waits to be sent for, then a new one, then whoever is farthest away.
+    int32 Who = -1;
+    for (int32 I = 0; I < Cars.Num() && Who < 0; ++I) if (Cars[I].bOwn && Cars[I].Car.IsValid() && Cars[I].Car->IsHidden()) Who = I;
+    if (Who < 0 && bRuns) if (APalmVehicle* const V = Make(World, World.GetFirstPlayerController())) Who = Add(*V, true);
+    if (Who < 0) for (int32 I = 0; I < Cars.Num(); ++I) if (Cars[I].bOwn && Cars[I].Car.IsValid() && (Who < 0 || Plan.Units[I].Gap > Plan.Units[Who].Gap)) Who = I;
+    if (!bRuns || Who < 0 || !Plan.Streets.Lanes.IsValidIndex(Plan.HisLane) || Pace < 300.)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try tail: not now runs=%d lane=%d cars=%d pace=%.0f t=%.2f"), bRuns ? 1 : 0, Plan.HisLane, Cars.Num(), Pace, Now);
+        return;
+    }
+    APalmVehicle& V = *Cars[Who].Car;
+    const FPalmChase::FLane& L = Plan.Streets.Lanes[Plan.HisLane];
+    const double His = (Plan.Him.At - L.A) | L.Way;
+    FPalmChase::FPlace Place;
+    Place.Way = L.Way;
+    Place.Part = FPalmChase::EPart::Tail;
+    Place.Lane = Plan.HisLane;
+    Place.Pace = Pace;
+    // A little farther back while something else is there.
+    bool bFree = false;
+    for (int32 K = 0; K < 7 && !bFree; ++K)
+    {
+        Place.Along = His - Behind - K * 250.;
+        Place.At = L.A + L.Way * Place.Along;
+        bFree = true;
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(&World))
+        {
+            const APalmVehicle* const W = Each.Get();
+            if (!W || W == &V || W->IsHidden()) continue;
+            const FVector2D To = FVector2D(W->GetActorLocation()) - Place.At;
+            bFree &= FMath::Abs(To.X * L.Way.Y - To.Y * L.Way.X) > 230. || FMath::Abs(To | L.Way) > 560.;
+        }
+    }
+    FVector At(Place.At.X, Place.At.Y, PalmMapBeach::RoadSurfaceZCm);
+    FHitResult Floor;
+    if (!bFree || !V.Surface(At, Floor) || FMath::Abs(Floor.ImpactPoint.Z - At.Z) > 60.)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try tail: no room free=%d at=(%.0f,%.0f) t=%.2f"), bFree ? 1 : 0, At.X, At.Y, Now);
+        return;
+    }
+    At.Z = Floor.ImpactPoint.Z + double(V.GroundOffset) + 2.;
+    Mend(V);
+    Set(V, At, FRotator(0., FVector(L.Way.X, L.Way.Y, 0.).Rotation().Yaw, 0.), Pace);
+    FPalmChase::FUnit& U = Plan.Units[Who];
+    Plan.Put(U, Place, Now);
+    U.ReadyAt = Now + 4.;
+    Cars[Who].OffSince = Cars[Who].OffAt = -1.;
+    Cars[Who].Said = FPalmChase::EPart::None;
+    Tune(Who);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try tail id=%d at=(%.0f,%.0f) behind=%.0f pace=%.0f t=%.2f"), U.Id, At.X, At.Y, His - Place.Along, Pace, Now);
 }
 
 // ---------------------------------------------------------------- what the rest of the police asks

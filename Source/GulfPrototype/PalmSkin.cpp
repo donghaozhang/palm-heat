@@ -5,10 +5,12 @@
 #include "PalmPaint.h"
 #include "PalmPicture.h"
 #include "PalmRoster.h"
+#include "PalmVehicle.h"
 #include "GulfCharacter.h"
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -41,8 +43,9 @@ TAutoConsoleVariable<float> CVarPalmSkinWet(TEXT("palm.Skin.Wet"), -1.f,
 
 TAutoConsoleVariable<int32> CVarPalmSkinFine(TEXT("palm.Skin.Fine"), 1,
     TEXT("1 = paints of our own for skin, hair and woven cloth, locks with soft pointed ends, a cleaner shirt. 0 = as before them. At once; the pictures take a moment."));
-TAutoConsoleVariable<int32> CVarPalmSkinHair(TEXT("palm.Skin.Hair"), 2,
-    TEXT("With palm.Skin.Fine: 2 = hair is lit as hair, 1 = as any other thing, but with soft edges, 0 = with the figure's own paint. For who gets new paint after the change (palm.Skin 0, then 1)."));
+// Lit as hair, dark locks give back more of the sky and of every lamp than the skin beside them: his beard was white at night.
+TAutoConsoleVariable<int32> CVarPalmSkinHair(TEXT("palm.Skin.Hair"), 1,
+    TEXT("With palm.Skin.Fine: 1 = hair is lit as any other thing, but with soft edges, 2 = as hair, 0 = with the figure's own paint. At once."));
 
 constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
@@ -84,6 +87,8 @@ FString PalmFigureOf(const FString& Mesh)
     At = Mesh.Find(TEXT("Male_"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
     return At != INDEX_NONE ? TEXT("M") + Mesh.Mid(At + 5) : FString();
 }
+
+USkeletalMesh* PalmFigureOn(const USkinnedMeshComponent& Part) { return Cast<USkeletalMesh>(Part.GetSkinnedAsset()); }
 
 UTexture* PalmPictureOf(const UMaterialInterface* From, const TCHAR* Name)
 {
@@ -346,10 +351,10 @@ void UPalmSkin::Send(FPalmSkinPaint& Each) const
 
 void UPalmSkin::Undo(FPalmSkinBody& Body)
 {
-    if (USkeletalMeshComponent* const Part = Body.Part.Get())
+    if (USkinnedMeshComponent* const Part = Body.Part.Get())
     {
         // On another figure what hung there before has no more business than ours: the places are numbered anew.
-        const bool bSame = Part->GetSkeletalMeshAsset() == Body.Figure.Get();
+        const bool bSame = PalmFigureOn(*Part) == Body.Figure.Get();
         for (const FPalmSkinPiece& Piece : Body.Pieces)
             if (Piece.Ours && Part->GetMaterial(Piece.Slot) == Piece.Ours) Part->SetMaterial(Piece.Slot, bSame ? Piece.Was.Get() : nullptr);
     }
@@ -358,18 +363,38 @@ void UPalmSkin::Undo(FPalmSkinBody& Body)
     Body.bDone = false;
 }
 
+/** The body in the car was given whatever he wore as he got in, ours with the rest, and nothing could change it there any more. It goes back to what he wears under ours, and is done like any other. */
+void UPalmSkin::Bare(FPalmSkinBody& Body)
+{
+    USkinnedMeshComponent* const Part = Body.Part.Get();
+    const ACharacter* const Driver = Body.Drives.Get();
+    if (!Part || !Driver) return;
+    const FPalmSkinBody* const His = Bodies.FindByPredicate([Driver](const FPalmSkinBody& Each) { return Each.Part.IsValid() && Each.Part->GetOwner() == Driver; });
+    const USkinnedMeshComponent* const Stands = His ? His->Part.Get() : nullptr;
+    const bool bSame = Stands && Stands->GetSkinnedAsset() == Part->GetSkinnedAsset();
+    for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+    {
+        const UMaterialInterface* const Is = Part->GetMaterial(Slot);
+        if (!Is || Is->GetOuter() != this) continue;
+        UMaterialInterface* Under = bSame && Stands->OverrideMaterials.IsValidIndex(Slot) ? Stands->OverrideMaterials[Slot].Get() : nullptr;
+        if (const FPalmSkinPiece* const Piece = bSame ? His->Pieces.FindByPredicate([Slot](const FPalmSkinPiece& Each) { return Each.Slot == Slot; }) : nullptr) Under = Piece->Was;
+        Part->SetMaterial(Slot, Under && Under->GetOuter() == this ? nullptr : Under);
+    }
+}
+
 void UPalmSkin::Do(FPalmSkinBody& Body)
 {
     Undo(Body);
+    if (Body.Drives.IsValid()) Bare(Body);
     Body.bDone = true;
-    USkeletalMeshComponent* const Part = Body.Part.Get();
-    USkeletalMesh* const Mesh = Part ? Part->GetSkeletalMeshAsset() : nullptr;
+    USkinnedMeshComponent* const Part = Body.Part.Get();
+    USkeletalMesh* const Mesh = Part ? PalmFigureOn(*Part) : nullptr;
     if (!Mesh) return;
     Body.Figure = Mesh;
     const FString Figure = PalmFigureOf(Mesh->GetName());
     if (Figure.IsEmpty()) return;
     const int32 Parts = CVarPalmSkinParts.GetValueOnGameThread();
-    const AActor* const Owner = Part->GetOwner();
+    const AActor* const Owner = Body.Drives.IsValid() ? Body.Drives.Get() : Part->GetOwner();
     const bool bHero = Owner && Owner->IsA<AGulfCharacter>();
     const uint32 Who = bHero ? 0 : FCrc::StrCrc32(*(Figure + (Owner ? Owner->GetName() : FString())));
 
@@ -535,7 +560,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 // white and even, that the figure's own eyes are made of: everybody has it.
                 if (!(Parts & 16)) break;
                 UMaterialInterface* Plain = nullptr;
-                for (const FSkeletalMaterial& Each : Part->GetSkeletalMeshAsset()->GetMaterials())
+                for (const FSkeletalMaterial& Each : Mesh->GetMaterials())
                     if (UMaterialInterface* const One = Each.MaterialInterface; One && One->GetName().Contains(TEXT("PrototypeEye"))) { Plain = One->GetMaterial(); break; }
                 if (!Plain) break;
                 Key = Id == PalmLensBrown ? TEXT("G|brown") : TEXT("G|black");
@@ -565,7 +590,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
 /** Has the programs for a near face built while nobody is near yet. The engine leaves a figure out of the picture for as long as one is missing. */
 void UPalmSkin::Preheat(const FPalmSkinBody& Body)
 {
-    USkeletalMeshComponent* const Part = Body.Part.Get();
+    USkinnedMeshComponent* const Part = Body.Part.Get();
     USkeletalMesh* const Mesh = Body.Figure.Get();
     if (!bFine || !FineFace || !Part || !Mesh || Warm.Contains(Mesh)) return;
     FPSOPrecacheParams Params;
@@ -666,7 +691,7 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
 /** Hangs over a face what it needs close to the lens, or takes it off again. What is there already stays. */
 int32 UPalmSkin::Face(FPalmSkinBody& Body, bool bNear)
 {
-    USkeletalMeshComponent* const Part = Body.Part.Get();
+    USkinnedMeshComponent* const Part = Body.Part.Get();
     if (!Part || !Body.bDone || (bNear && !IsWarm(Body))) return 0;
     int32 Has = 0, Hangs = 0;
     const int32 Lash = FineLash ? 4 : 8;
@@ -714,7 +739,7 @@ int32 UPalmSkin::Face(FPalmSkinBody& Body, bool bNear)
     return Has;
 }
 
-int32 UPalmSkin::Near(USkeletalMeshComponent* Body, bool bNear)
+int32 UPalmSkin::Near(USkinnedMeshComponent* Body, bool bNear)
 {
     const UWorld* const World = Body ? Body->GetWorld() : nullptr;
     UPalmSkin* const Us = World ? World->GetSubsystem<UPalmSkin>() : nullptr;
@@ -728,11 +753,19 @@ int32 UPalmSkin::Near(USkeletalMeshComponent* Body, bool bNear)
     return 0;
 }
 
-void UPalmSkin::Everybody(const UWorld* World, TArray<USkeletalMeshComponent*>& Into)
+void UPalmSkin::Everybody(const UWorld* World, TArray<USkinnedMeshComponent*>& Into)
 {
     Into.Reset();
     const UPalmSkin* const Us = World ? World->GetSubsystem<UPalmSkin>() : nullptr;
-    if (Us) for (const FPalmSkinBody& Each : Us->Bodies) if (USkeletalMeshComponent* const Part = Each.Part.Get(); Part && Each.bDone) Into.Add(Part);
+    if (Us) for (const FPalmSkinBody& Each : Us->Bodies) if (USkinnedMeshComponent* const Part = Each.Part.Get(); Part && Each.bDone) Into.Add(Part);
+}
+
+ACharacter* UPalmSkin::Whose(const USkinnedMeshComponent* Body)
+{
+    if (!Body) return nullptr;
+    if (ACharacter* const Owner = Cast<ACharacter>(Body->GetOwner())) return Owner;
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Body->GetOwner());
+    return Car ? Car->GetDriverCharacter() : nullptr;
 }
 
 FVector4 UPalmSkin::EyeOf(bool bWoman)
@@ -746,10 +779,10 @@ void UPalmSkin::Look()
 {
     UWorld* const World = GetWorld();
     Bodies.RemoveAllSwap([](const FPalmSkinBody& Each) { return !Each.Part.IsValid(); });
-    TSet<const USkeletalMeshComponent*> Known;
+    TSet<const USkinnedMeshComponent*> Known;
     for (FPalmSkinBody& Each : Bodies)
     {
-        const USkeletalMeshComponent* const Part = Each.Part.Get();
+        const USkinnedMeshComponent* const Part = Each.Part.Get();
         Known.Add(Part);
         // Somebody hung a paint of his own over one of ours: it is looked at anew, with his.
         if (Each.bDone && Each.Pieces.ContainsByPredicate([Part](const FPalmSkinPiece& Piece) { return Part->GetMaterial(Piece.Slot) != Piece.Ours; })) Undo(Each);
@@ -766,6 +799,26 @@ void UPalmSkin::Look()
         }
     };
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World)) if (const ACharacter* const Somebody = Each.Get()) Meet(Somebody);       // the player is among them
+    // While he drives he is hidden, and another body sits in the car for him.
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        AGulfCharacter* const Driver = Car ? Cast<AGulfCharacter>(Car->GetDriverCharacter()) : nullptr;
+        if (!Driver) continue;
+        TInlineComponentArray<UPoseableMeshComponent*> Seats(Car);
+        for (UPoseableMeshComponent* const Part : Seats)
+        {
+            if (Known.Contains(Part) || !Part->GetName().StartsWith(TEXT("SeatedDriver")) || !Part->GetSkinnedAsset()) continue;
+            FPalmSkinBody& New = Bodies.AddDefaulted_GetRef();
+            New.Part = Part;
+            New.Drives = Driver;
+            // He may have been near the lens as he got in: then his face is not to be another one for the first moment.
+            for (int32 Slot = 0; Slot < Part->GetNumMaterials() && FineFace; ++Slot)
+                if (const UMaterialInstanceDynamic* const Is = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot)); Is && Is->Parent == FineFace) New.bNear = true;
+            ++Sat;
+            UE_LOG(LogTemp, Display, TEXT("PALM_SKIN seated n=%d figure=%s near=%d"), Sat, *GetNameSafe(Part->GetSkinnedAsset()), New.bNear ? 1 : 0);
+        }
+    }
 }
 
 /** Whoever fills much of the picture gets his pictures in full, the nearest first, one of them in a frame. After a cut it took them seconds to come by themselves. */
@@ -788,7 +841,7 @@ void UPalmSkin::Sharpen()
     int32 Held = 0;
     for (FPalmSkinBody& Each : Bodies)
     {
-        const USkeletalMeshComponent* const Part = Each.bDone ? Each.Part.Get() : nullptr;
+        const USkinnedMeshComponent* const Part = Each.bDone ? Each.Part.Get() : nullptr;
         if (!Part) continue;
         if (Now < Each.SharpUntil) { ++Held; continue; }
         const FVector To = Part->Bounds.Origin - Eye;
@@ -823,8 +876,8 @@ FString UPalmSkin::Status() const
     int32 There = 0, Ready = 0, Pieces = 0, Cold = 0;
     for (const auto& Each : Warm) Cold += Each.Value.Left.ContainsByPredicate([](const FGraphEventRef& One) { return One && !One->IsComplete(); }) ? 1 : 0;
     for (const FPalmSkinBody& Each : Bodies) if (Each.Part.IsValid()) { ++There; Ready += Each.bDone; Pieces += Each.Pieces.Num(); }
-    return FString::Printf(TEXT("on=%d people=%d done=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f figures=%d cold=%d spent_ms=%.1f worst_ms=%.2f"),
-        bOn ? 1 : 0, There, Ready, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Warm.Num(), Cold, Spent, Worst);
+    return FString::Printf(TEXT("on=%d people=%d done=%d seated=%d pieces=%d paints=%d times_done=%d skin=%d eyes=%d hair=%d cloth=%d glasses=%d sharpened=%d soaked=%.2f figures=%d cold=%d spent_ms=%.1f worst_ms=%.2f"),
+        bOn ? 1 : 0, There, Ready, Sat, Pieces, Paints.Num(), Done, Kinds[int32(EKind::Skin)], Kinds[int32(EKind::Eye)], Kinds[int32(EKind::Hair)], Kinds[int32(EKind::Cloth)], Kinds[int32(EKind::Glass)], Sharpened, Soak, Warm.Num(), Cold, Spent, Worst);
 }
 
 void UPalmSkin::Tick(float DeltaSeconds)
@@ -861,16 +914,17 @@ void UPalmSkin::Tick(float DeltaSeconds)
     }
 
     const double From = FPlatformTime::Seconds();
-    static int32 Parts = 31;
-    const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread();
+    static int32 Parts = 31, Hairs = 1;
+    const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread() || Hairs != CVarPalmSkinHair.GetValueOnGameThread();
     if (bWant != bOn || bOther)
     {
         Parts = CVarPalmSkinParts.GetValueOnGameThread();
+        Hairs = CVarPalmSkinHair.GetValueOnGameThread();
         for (FPalmSkinBody& Each : Bodies) Undo(Each);
         Paints.Reset();
         ByKey.Reset();
         bOn = bWant;
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN switch %s parts=%d"), bOn ? TEXT("on") : TEXT("off"), Parts);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN switch %s parts=%d hair=%d"), bOn ? TEXT("on") : TEXT("off"), Parts, Hairs);
         if (bOther) return;
     }
     if (!bOn) return;
@@ -884,7 +938,7 @@ void UPalmSkin::Tick(float DeltaSeconds)
     }
     // Another figure at the same body: ours must not hang on it for a single picture.
     for (FPalmSkinBody& Each : Bodies)
-        if (const USkeletalMeshComponent* const Part = Each.bDone ? Each.Part.Get() : nullptr; Part && Part->GetSkeletalMeshAsset() != Each.Figure.Get()) Undo(Each);
+        if (const USkinnedMeshComponent* const Part = Each.bDone ? Each.Part.Get() : nullptr; Part && PalmFigureOn(*Part) != Each.Figure.Get()) Undo(Each);
     // Behind the black all of them, else one a frame.
     for (FPalmSkinBody& Each : Bodies)
     {

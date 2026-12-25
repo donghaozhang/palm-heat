@@ -45,6 +45,7 @@ TAutoConsoleVariable<int32> CVarFrontage(TEXT("palm.Frontage"), 1,
     TEXT("1 = the houses behind the hotels have ground floors with deep windows, doors on steps, signs, awnings and pipes. 0 = the painted walls of the map."));
 TAutoConsoleVariable<float> CVarFrontBright(TEXT("palm.Frontage.Glow"), 1.f, TEXT("How bright their rooms, signs and lamps are, times this."));
 TAutoConsoleVariable<int32> CVarFrontRooms(TEXT("palm.Frontage.Rooms"), 1, TEXT("1 = furnished rooms with lamps, shadows and a middle behind their glass. 0 = painted walls behind it, as before."));
+TAutoConsoleVariable<float> CVarFrontBreeze(TEXT("palm.Frontage.Breeze"), 1.f, TEXT("How far the wind lifts the hems of their awnings, 0 to 2; it blows harder when it rains. 0 = they hang still."));
 TAutoConsoleVariable<float> CVarFrontSoil(TEXT("palm.Frontage.Soil"), 1.f, TEXT("How much of what rain, rust and the street have left on them one sees, 0 to 1. 0 = as if they had been painted this morning."));
 TAutoConsoleVariable<int32> CVarFrontLights(TEXT("palm.Frontage.Lights"), 2, TEXT("How many of the nearest of their lamps light the wall and the pavement with a real light, without shadows, 0 to 4."));
 
@@ -183,7 +184,7 @@ struct UPalmFrontage::FStock
     FPalmLetters Letters;
     TArray<TArray<FColor>> Colour, Bumps, Shine, Boards, Rooms, Soil;     // whole and in smaller copies
     TArray<TArray<FColor>> Cubes[PalmFrontArt::Rooms];              // the rooms for the glass of the map
-    struct FPart { FTransform At; FPalmCast Far, Near, Cards, Dirt; TArray<FBox> Bodies; };
+    struct FPart { FTransform At; FPalmCast Far, Near, Cards, Dirt, Flaps; TArray<FBox> Bodies; };
     TArray<FPart> Parts;                                            // by house
     struct FGlass { FTransform At; PalmFrontShapes::FPane Is; };
     TArray<FGlass> Glass;
@@ -229,7 +230,7 @@ void UPalmFrontage::Clear()
     Plans.Reset();
     Cards.Reset();
     Soiled.Reset();
-    Soil = nullptr;
+    Soil = Hem = nullptr;
     Lamps.Reset();
     Rims.Reset();
     Throws.Reset();
@@ -238,6 +239,7 @@ void UPalmFrontage::Clear()
     LevelNow = Next = Waited = Refused = Held = Decides = Matched = 0;
     NightShown = RainShown = SoilShown = -1.f;
     WetShown = 0.f;
+    GustShown = -1.f;
     ChooseAt = Seconds = 0.;
 }
 
@@ -249,7 +251,7 @@ bool UPalmFrontage::Start()
             TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow")}) Base.Add(LoadObject<UMaterialInterface>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
         // Better still is the glass that looks into rooms of their real size.
         Base.Add(GPixelFormats[PF_DXT5].Supported ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmRoom.M_PalmRoom"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr);
-        Base.Add(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmStain.M_PalmStain"), nullptr, LOAD_NoWarn | LOAD_Quiet));
+        for (const TCHAR* const Path : {TEXT("/Game/PalmDetail/M_PalmStain.M_PalmStain"), TEXT("/Game/PalmDetail/M_PalmAwning.M_PalmAwning")}) Base.Add(LoadObject<UMaterialInterface>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
         // Without the glass of our own the rooms are looked up as in the far windows: deep, but without a glint on the pane or anybody behind it.
         for (const TCHAR* const Path : FrontRooms) if (Path && !Base[2]) Base[2] = LoadObject<UMaterialInterface>(nullptr, Path);
     }
@@ -600,7 +602,7 @@ void UPalmFrontage::Shape()
             FStock::FPart& Part = Into->Parts[Run];
             FShare& Its = Shares[Run];
             Part.At = All[Runs[Run].X].At;
-            FPalmModel Far, Near, Cards, Dirt;
+            FPalmModel Far, Near, Cards, Dirt, Flaps;
             for (int32 I = Runs[Run].X; I < Runs[Run].Y; ++I)
             {
                 const FPlan& Plan = All[I];
@@ -638,12 +640,14 @@ void UPalmFrontage::Shape()
                 FrontJoin(Near, Made.Near, To);
                 FrontJoin(Cards, Lit, To);
                 FrontJoin(Dirt, Made.Dirt, To);
+                FrontJoin(Flaps, Made.Flaps, To);
                 for (const FBox& Each : Made.Bodies) Part.Bodies.Add(Each.TransformBy(To));
             }
             Part.Far = FPalmCast::Of(Far);
             Part.Near = FPalmCast::Of(Near);
             Part.Cards = FPalmCast::Of(Cards);
             Part.Dirt = FPalmCast::Of(Dirt);
+            Part.Flaps = FPalmCast::Of(Flaps);
         }, FrontQuietly);
         for (int32 Run = 0; Run < Runs.Num(); ++Run)
         {
@@ -655,7 +659,7 @@ void UPalmFrontage::Shape()
             Into->Doors += Its.Doors;
             Into->Signs += Its.Signs;
             Into->Awnings += Its.Awnings;
-            Into->Tris += Into->Parts[Run].Far.Tris + Into->Parts[Run].Near.Tris;
+            Into->Tris += Into->Parts[Run].Far.Tris + Into->Parts[Run].Near.Tris + Into->Parts[Run].Flaps.Tris;
         }
         // One sheet of glass, a centimetre square, that every window stretches.
         FPalmModel Sheet;
@@ -675,9 +679,9 @@ void UPalmFrontage::Soak(UMaterialInstanceDynamic* Skin, float Wet)
     Skin->SetVectorParameterValue(TEXT("MaskMinimum"), FLinearColor(0.f, 0.f, 0.f, .36f * Wet));
 }
 
-UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot)
+UMaterialInstanceDynamic* UPalmFrontage::Paint(int32 Slot, UMaterialInterface* Of)
 {
-    UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Base[Slot == FPalmModel::Cut ? 1 : 0], this);
+    UMaterialInstanceDynamic* const Made = UMaterialInstanceDynamic::Create(Of ? Of : Base[Slot == FPalmModel::Cut ? 1 : 0].Get(), this);
     if (!Made || Kept.Num() < 4) return Made;
     const bool bLamp = Slot == FPalmModel::Lamp;
     UTexture* const Picture = Cast<UTexture>(Kept[bLamp ? 3 : 0]);
@@ -709,6 +713,7 @@ bool UPalmFrontage::Dye()
     case 3: Kept.Add(FPalmPaper::Texture(FIntPoint(PalmFrontArt::BoardWide, PalmFrontArt::BoardHigh), Stock->Boards, true)); Stock->Boards.Empty(); return false;
     case 4:
         for (int32 Slot = 0; Slot < FPalmModel::Slots; ++Slot) Skins.Add(Paint(Slot));
+        if (Base[6]) Hem = Paint(FPalmModel::Solid, Base[6]);
         Skins.Add(Base[3] ? UMaterialInstanceDynamic::Create(Base[3], this) : nullptr);
         if (Skins.Last()) Skins.Last()->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .70f, .40f) * 8.f);
         if (UTexture2D* const Stains = Base[5] && Stock->Soil.Num() ? FPalmPaper::Texture(FIntPoint(PalmFrontStains::Side, PalmFrontStains::Side), Stock->Soil, true) : nullptr)
@@ -781,6 +786,8 @@ void UPalmFrontage::Build(int32 I)
     Put(Part.Far.Mesh(this, By, Part.Bodies), Part.At, 30000.f, true, true);
     // A pipe or a box without its shadow looks as if it were painted on the wall, and there are but a few near enough at a time.
     Put(Part.Near.Mesh(this, By), Part.At, 4200.f, false, true);
+    // What moves by itself has no shadow, or those of the whole house would be drawn anew in every frame.
+    Put(Part.Flaps.Mesh(this, {Hem ? static_cast<UMaterialInterface*>(Hem) : By[0]}), Part.At, 16000.f, false, false);
     if (Skins[FPalmModel::Slots])
         if (UStaticMeshComponent* const Card = Put(Part.Cards.Mesh(this, {Skins[FPalmModel::Slots].Get()}), Part.At, 7000.f, false, false)) { Card->SetVisibility(false); Cards.Add(Card); }
     // It darkens the wall before anything that shines or runs down there is laid over it.
@@ -1015,8 +1022,8 @@ bool UPalmFrontage::Step()
         {
             int32 Whole = 0, Close = 0;
             for (const FPlan& Each : Plans) { Whole += Each.Is.bStreet ? 1 : 0; Close += Each.Is.Path < 150. ? 1 : 0; }
-            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d close=%d matched=%d tris=%d names_apart=%d soiled=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
-                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, NamesApart, Soiled.Num(), bFurnished ? TEXT("rooms") : bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
+            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d close=%d matched=%d tris=%d names_apart=%d soiled=%d hems=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
+                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, NamesApart, Soiled.Num(), Hem ? 1 : 0, bFurnished ? TEXT("rooms") : bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
                 Stock->Shaped * 1000., Seconds * 1000.);
         }
         // Thousands of small lists: the background throws them away.
@@ -1065,6 +1072,13 @@ void UPalmFrontage::Tick(float DeltaSeconds)
     {
         WetShown = Wet;
         for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Skins.IsValidIndex(Slot)) Soak(Skins[Slot], Wet);
+        Soak(Hem, Wet);
+    }
+    // There is always some wind from the sea, and with the rain it blows.
+    if (const float Gust = FMath::Clamp(CVarFrontBreeze.GetValueOnGameThread(), 0.f, 2.f) * FMath::Lerp(.35f, 1.f, FMath::Clamp(PalmCity::Now(World).Rain, 0.f, 1.f)); Hem && FMath::Abs(Gust - GustShown) > .02f)
+    {
+        GustShown = Gust;
+        Hem->SetScalarParameterValue(TEXT("Gust"), Gust);
     }
     if (const float Want = FMath::Clamp(CVarFrontSoil.GetValueOnGameThread(), 0.f, 1.f); Soil && Want != SoilShown)
     {

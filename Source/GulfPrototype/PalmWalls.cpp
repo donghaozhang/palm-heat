@@ -1409,12 +1409,16 @@ void UPalmWalls::Plan(FWall& Wall)
     const float Much = bVines ? FMath::Clamp(CVarWallsMuch.GetValueOnGameThread(), 0.f, 1.3f) : 0.f;
     Wall.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Wall.Made, On = Wall.On, Off, bApart = !bOnWall, Top = Wall.Top, Plane = Wall.Plane, Line, Much]() mutable
     {
-        const TArray<FPalmVine> Vines = FPalmVine::Of(On, Top, Line, Much);
+        // The large paintings stay in sight, and the one that has moved over for lack of room as well.
+        TArray<FPalmVine> Vines;
+        if (Much > 0.f) Vines = FPalmVine::Of(On, Top, Line, Much, FPalmWallPlan::Of(On).Large);
+        for (const FPalmVine& Each : Vines) On.Front.Add(Each.Box(Top));
+        const FPalmWallPlan Is = FPalmWallPlan::Of(On);
+        Vines.RemoveAll([&Is, Top](const FPalmVine& Vine) { return Is.Large.ContainsByPredicate([Its = Vine.Box(Top)](const FPalmWallBox& Each) { return Each.Meets(Its, 0.f); }); });
         TArray<FPalmVine::FCorner> Corners;
-        for (const FPalmVine& Each : Vines) { Each.Grow(Corners, On, Top); On.Front.Add(Each.Box(Top)); }
+        for (const FPalmVine& Each : Vines) Each.Grow(Corners, On, Top);
         Into->Vines = Cast(Corners, Plane);
         Into->Mounds = Vines.Num();
-        const FPalmWallPlan Is = FPalmWallPlan::Of(On);
         Into->Faults = Is.Faults(On);
         Into->Bills = Is.Bills + Is.Flyers;
         Into->Paints = Is.Pieces + Is.Tags;

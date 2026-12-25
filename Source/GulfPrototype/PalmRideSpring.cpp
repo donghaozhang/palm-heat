@@ -131,30 +131,24 @@ bool FPalmRideBody::IsStill() const
         FMath::Abs(Rise) < .8f && FMath::Abs(NodRate) < .3f && FMath::Abs(LeanRate) < .3f;
 }
 
-void FPalmRideWheel::Roll(float Cm)
+void FPalmRideWheel::See(const FVector2D& Place, float Z)
 {
-    Way += Cm;
-    if (FMath::Abs(Way) < 20000.f) return;
-    for (int32 I = 0; I < Num; ++I) At[I] -= Way;               // or a long drive wears the numbers out
-    Way = 0.f;
-}
-
-void FPalmRideWheel::See(float Ahead, float Z)
-{
-    const float Where = Way + Ahead;
     for (int32 I = 0; I < Num; ++I)         // the same place twice would soon push the edge out of its memory, and the slower it rolls the sooner
-        if (FMath::Abs(Where - At[I]) < 4.5f && FMath::Abs(Z - Height[I]) < 1.f) return;
+        if (FMath::Abs(Z - Height[I]) < 1.f && FVector2D::DistSquared(Place, At[I]) < 20.) return;
     Last = Num < Most ? Num++ : (Last + 1) % Most;
-    At[Last] = Where; Height[Last] = Z;
+    At[Last] = Place; Height[Last] = Z;
 }
 
-void FPalmRideWheel::Rest(float Radius, float Under)
+void FPalmRideWheel::Rest(const FVector2D& Hub, const FVector2D& Forward, float Radius, float Under)
 {
     Lift = Under;
     for (int32 I = 0; I < Num; ++I)
     {
-        const float Off = At[I] - Way, Step = Height[I] - Under;
-        if (FMath::Abs(Off) >= Radius || Step <= 0.f || Step > Climbs) continue;            // no tyre climbs higher than that
+        const float Step = Height[I] - Under;
+        if (Step <= 0.f || Step > Climbs) continue;             // no tyre climbs higher than that
+        const FVector2D To = At[I] - Hub;
+        const float Off = float(To | Forward), Beside = float(To ^ Forward);
+        if (FMath::Abs(Off) >= Radius || FMath::Abs(Beside) > .3f * Radius) continue;           // a tyre is about that broad: shoved off a kerb sideways it comes down
         Lift = FMath::Max(Lift, Height[I] + FMath::Sqrt(Radius * Radius - Off * Off) - Radius);
     }
 }

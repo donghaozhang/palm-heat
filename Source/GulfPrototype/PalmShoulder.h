@@ -11,8 +11,8 @@ class UStaticMeshComponent;
 struct FHitResult;
 struct FPalmBeachPropRow;
 
-// A chair is no wall. What a grown man can move of the things on a pavement gives way when he walks into it, and when anybody else does: at a walk it is pushed aside, at a run it
-// flies, a table is shoved a step and takes some of his pace. What it is thrown against comes loose as well, and it is heard when it lands.
+// A chair is no wall. What a grown man can move of the things on a pavement gives way when he walks into it: at a walk it is pushed aside, at a run it flies, a table is shoved a few steps
+// and takes some of his pace. So it does for anybody else who runs, or who gets no further. What it is thrown against comes loose as well, and it is heard when it lands.
 // UPalmBeachPropsKeeper knows the pieces with their weights and makes bodies of them, as it does for a car; UPalmWorldDebris lets them come to rest and puts them back when nobody
 // looks. This class only listens to what people run into: nothing is asked of the world from frame to frame.
 //   palm.Shoulder 0         as before: whatever stands there is a wall to everybody on foot

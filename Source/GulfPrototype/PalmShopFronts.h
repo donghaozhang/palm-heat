@@ -90,6 +90,7 @@ private:
     TArray<FVector2D> Hangs;            // by quarter: how high above the pavement such a hem hangs and how long it is
     TArray<FThrow> Throws;
     TArray<int32, TInlineAllocator<8>> Best;
+    int32 Close = 0;                    // how many of Best are there because they are near: only for them are the lamps
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     uint32 Seen = 0;                    // which raising of UPalmWestEnd these are for

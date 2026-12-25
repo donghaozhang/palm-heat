@@ -12,9 +12,11 @@
 #include "PalmVehicle.h"
 
 #include "Camera/CameraActor.h"
+#include "Components/MeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
 
 namespace
 {
@@ -38,6 +40,18 @@ FLinearColor SunEdge(float Up)
 }
 
 float Strongest(const FLinearColor& Of) { return FMath::Max3(Of.R, Of.G, Of.B); }
+
+/** How much of these lights its paint needs: dark blue all of it, white hardly any, for white is seen in the dark by itself and would look lit up. */
+float PaintNeeds(const APalmVehicle& Ride)
+{
+    TInlineComponentArray<UMeshComponent*> Parts(&Ride);
+    for (const UMeshComponent* const Part : Parts)
+        for (int32 Slot = 0, Many = Part->GetNumMaterials(); Slot < Many; ++Slot)
+            if (const UMaterialInterface* const Coat = Part->GetMaterial(Slot))
+                if (FLinearColor Paint; Coat->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Paint))
+                    return FMath::Lerp(1.f, .38f, FMath::SmoothStep(.06f, .5f, Paint.GetLuminance()));
+    return .7f;
+}
 }
 
 const UPalmRim* UPalmRim::Of(const UWorld* World) { return World ? World->GetSubsystem<UPalmRim>() : nullptr; }
@@ -314,6 +328,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     if (Now >= NextLook || bCut)
     {
         const APalmVehicle* const Own = CVarRimCar.GetValueOnGameThread() == 0 ? nullptr : Rides ? Rides : bDrives ? Drives : Beside(*World, *Hero);
+        if (Own && (Car.Get() != Own || bCut)) Needs = PaintNeeds(*Own);
         Car = Own;
         // At a cut nobody sees how it is done; else a few parts in a frame until all are told, and then a look twice a second: he may have put on another shirt.
         const int32 Told = Mark(His, Hero, bCut ? MAX_int32 : RimParts) + Mark(Cars, Own, bCut ? MAX_int32 : RimParts);
@@ -359,7 +374,7 @@ void UPalmRim::Tick(float DeltaSeconds)
         FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
         if (Most > 0.f) Sum += Lamps * (Lamp / Most);
         const float Full = Strongest(Sum);
-        Goals[I].Shines = (bWheels ? FMath::Min(Full * FMath::Lerp(CarGain[0], CarGain[1], Night), CarMost) : Full * RimGain) * Strength * Seen * Room;
+        Goals[I].Shines = (bWheels ? FMath::Min(Full * FMath::Lerp(CarGain[0], CarGain[1], Night), CarMost) * Needs : Full * RimGain) * Strength * Seen * Room;
         if (Full > 0.f) Goals[I].Colour = Sum * (1.f / Full);
     }
     // When the frames come late the weaker one goes.

@@ -138,6 +138,8 @@ private:
         FPalmHeld Held;
         EPalmPose Pose = EPalmPose::None;       // while he does not sit
         EPalmProp Carries = EPalmProp::None;    // on his way
+        EPalmProp Lost = EPalmProp::None;       // what he let go of in his fright: a minute later he has another, if nobody looks
+        double LostAt = 0.;
         EPalmPose Shown = EPalmPose::None;
         double ShownAt = 0., NotBefore = 0.;    // no chair before that
         uint32 Hash = 0;

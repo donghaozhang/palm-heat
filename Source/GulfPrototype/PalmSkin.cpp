@@ -206,6 +206,16 @@ const FPalmClothKind PalmClothKinds[] =
     { TEXT("hoodie"), 1.10f, 1.45f, .22f, .72f, .60f, .42f, .12f },
     { TEXT(""), 1.02f, 1.45f, .28f, .58f, .58f, .26f, .16f }                // cotton
 };
+// The town shoes hang on the same picture as the trousers above them, and were of wool. They are of leather. One knows them by how many triangles they have, town shoes, boots and light shoes.
+const FPalmClothKind PalmShoeKind = { TEXT(""), .62f, 1.15f, .50f, .40f, .84f, 0.f, 0.f };
+bool PalmShoeAt(const USkeletalMesh& Mesh, int32 Slot)
+{
+    const FSkeletalMeshRenderData* const Data = Mesh.GetResourceForRendering();
+    if (!Data || Data->LODRenderData.IsEmpty()) return false;
+    for (const FSkelMeshRenderSection& Each : Data->LODRenderData[0].RenderSections)
+        if (Each.MaterialIndex == Slot) return Each.NumTriangles == 7484 || Each.NumTriangles == 9374 || Each.NumTriangles == 7332;
+    return false;
+}
 // The two dark glasses of the roster by the number of their names: black and brown.
 constexpr uint32 PalmLensBlack = 0x76AE4DB6u, PalmLensBrown = 0x3173E9D4u;
 // Small hard things keep their own paint.
@@ -594,13 +604,15 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = bFine ? FLinearColor(1.15f, 1.19f, 1.23f) : FLinearColor(1.35f, 1.40f, 1.45f); }
                 // The black wool gave back half a part in a hundred: in the dark it was a hole in the picture, and no light behind him found an edge on it. Real wool gives back three, but beside
                 // his white shirt in the sun that was a pair of grey slacks. In between it is black by day and has a crease and an edge at night.
-                const bool bWool = bFine && Name.Contains(TEXT("pants_classic"));
+                const bool bShoe = PalmShoeAt(*Mesh, Slot), bWool = bFine && !bShoe && Name.Contains(TEXT("pants_classic"));
                 if (bWool) Tint *= 1.6f;
                 if (!Colour || !Normal || !Surface) break;
                 Key = FString::Printf(TEXT("C|%s|%s|%.3f,%.3f,%.3f"), *Named->GetPathName(), *Colour->GetName(), Tint.R, Tint.G, Tint.B);
                 const FPalmClothKind* Stuff = PalmClothKinds;
                 while (*Stuff->Word && !Name.Contains(Stuff->Word)) ++Stuff;
-                const bool bWoven = FineCloth && Stuff->Fuzz > 0.f;
+                if (bShoe) { Stuff = &PalmShoeKind; Key += TEXT("|shoe"); }
+                // All but shoes creases near the lens (UPalmClothFolds), and that is in the fine paint: leather and smooth shells hang on it too, only without any down.
+                const bool bWoven = FineCloth && !bShoe && !Name.Contains(TEXT("boots")) && !Name.Contains(TEXT("sneakers")) && !Name.Contains(TEXT("snikers"));
                 Ours = Paint(Key, bWoven ? FineCloth.Get() : ClothBase.Get(), bNew);
                 if (!Ours || !bNew) break;
                 if (bWoven)

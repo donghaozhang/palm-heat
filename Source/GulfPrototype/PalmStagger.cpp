@@ -86,7 +86,7 @@ struct UPalmStaggerWorld::FOne
     double LeanMost = 0., LeanOff = 0.;     // the head went this far, so many degrees beside the way of the blow
 
     // Down and up again.
-    bool bDown = false, bThud = false, bUp = false;
+    bool bDown = false, bThud = false, bUp = false, bThrown = false;
     FPalmTumble Tumble;
     EPalmLies Lies = EPalmLies::Back;
     FTransform Stage;                       // the floor of the fall, in the world: at his feet, along the way he falls
@@ -391,9 +391,11 @@ bool UPalmStaggerWorld::Down(ACharacter& Who, FOne& One, const FVector& Way, flo
     One.bDown = true; One.bThud = One.bUp = false;
     One.Sole = -1.f;
     One.T = One.Fades = One.Deep = 0.f; One.Joins = .16f + .0022f * float(FMath::Abs(Beside));      // the further he has to turn
-    One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
+    One.bThrown = Kind == EPalmHurt::Blast;
+    One.Drift = Way * (Kind == EPalmHurt::Punch ? 22. : One.bThrown ? FMath::GetMappedRangeValueClamped(FVector2f(230.f, 340.f), FVector2f(80.f, 185.f), Speed) :
+        FMath::GetMappedRangeValueClamped(FVector2f(260.f, 420.f), FVector2f(40.f, 150.f), Speed));
     One.DownAt = GetWorld()->GetTimeSeconds();
-    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.95f : FMath::FRandRange(.92f, 1.1f), Kind == EPalmHurt::Punch || Kind == EPalmHurt::Shot);
+    One.Tumble.Fall(One.Lies, Hero ? 0.f : FMath::FRandRange(.7f, 1.5f), Hero ? 1.95f : FMath::FRandRange(.92f, 1.1f), Kind == EPalmHurt::Punch || Kind == EPalmHurt::Shot, One.bThrown);
     One.Reel.Rest();
     One.Reel.Shaky = .5f;
     One.Carry = FVector::ZeroVector;
@@ -424,6 +426,7 @@ bool UPalmStaggerWorld::GetUp(ACharacter& Who, TArray<FTransform>&& Lay, bool bF
     One->Sole = -1.f;
     One->T = One->Fades = One->Deep = 0.f; One->Joins = .5f;
     One->Drift = One->Carry = FVector::ZeroVector;
+    One->bThrown = false;
     One->DownAt = GetWorld()->GetTimeSeconds();
     One->bTold = true;
     One->Reel.Rest();
@@ -452,7 +455,9 @@ bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
         }
         if (!One.Drift.IsNearlyZero(.5))
         {
-            const FVector Goes = One.Drift * (1. - FMath::Exp(-Dt / .16));
+            // Through the air he goes evenly and the ground stops him; any other blow is spent at once.
+            const double Flown = One.T - Dt, Lands = One.Tumble.Landed;
+            const FVector Goes = One.Drift * (One.bThrown && Flown < Lands ? FMath::Min(1., .85 * Dt / (Lands - .85 * Flown)) : 1. - FMath::Exp(-Dt / (One.bThrown ? .1 : .16)));
             One.Drift -= Goes;
             One.Stage.AddToTranslation(Goes);
         }
@@ -482,7 +487,7 @@ bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
         }
         // Behind the first moment nobody sees which way the capsule looks: it takes his new way, and he stands up into it.
         if (One.T > One.Joins + .04f)
-            Who.SetActorRotation(FRotator(0., Who.GetActorRotation().Yaw + FRotator::NormalizeAxis(One.Stage.Rotator().Yaw - Mesh->GetComponentRotation().Yaw), 0.), ETeleportType::TeleportPhysics);
+            Who.SetActorRotation(FRotator(0., Who.GetActorRotation().Yaw + FRotator::NormalizeAxis(One.Stage.Rotator().Yaw + One.Tumble.Faces - Mesh->GetComponentRotation().Yaw), 0.), ETeleportType::TeleportPhysics);
         StaggerKeep(*Mesh, Drawn);
         if (!One.bThud && One.T >= One.Tumble.Landed - .1f)
         {
@@ -502,7 +507,7 @@ bool UPalmStaggerWorld::Lie(ACharacter& Who, FOne& One, float Dt)
     const bool bGoes = Who.GetVelocity().SizeSquared2D() > FMath::Square(25.f) || Move->IsFalling();
     if (bGoes || One.T >= One.Tumble.Seconds() - .12f) One.Fades += Dt / (bGoes ? .24f : .22f);
     const FVector Root = One.Tumble.Root(One.T);
-    if (!bGoes && !(Root - Before).IsNearlyZero(.01)) Who.AddActorWorldOffset(Mesh->GetComponentQuat().RotateVector(Root - Before), true);
+    if (!bGoes && !(Root - Before).IsNearlyZero(.01)) Who.AddActorWorldOffset((Mesh->GetComponentQuat() * FQuat(FVector::UpVector, FMath::DegreesToRadians(-One.Tumble.Faces))).RotateVector(Root - Before), true);
     if (!bGoes) StaggerKeep(*Mesh, Drawn);
     if (One.Fades < 1.f) return true;
     One.bDown = false;
@@ -527,7 +532,7 @@ void UPalmStaggerWorld::Posed(FOne& One)
         const FTransform& Component = Mesh->GetComponentTransform();
         TArray<FTransform> Clip = Space;
         // On his feet the floor goes with him.
-        const FTransform Stage = One.bUp ? FTransform(-One.Tumble.Root(One.T)) : One.Stage.GetRelativeTransform(Component);
+        const FTransform Stage = One.bUp ? FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(One.Tumble.Faces)), One.Tumble.Root(One.T)).Inverse() : One.Stage.GetRelativeTransform(Component);
         One.Deep = FMath::Max(One.Deep, One.Tumble.Pose(*One.Limbs, Stage, One.T, Space));
         if (One.T < One.Joins && One.Was.Num() == Space.Num())
         {

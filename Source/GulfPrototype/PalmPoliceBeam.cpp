@@ -22,7 +22,7 @@ TAutoConsoleVariable<float> CVarPoliceBeamGlow(TEXT("palm.Police.Beam.Glow"), 1.
 
 constexpr int32 MostBeams = 2;
 constexpr double BeamSeen = 9000., BeamThrows = 3200., BeamOnHim = 4500.;       // from so far off one sees them; so far it shines; from so far off they keep it on him
-constexpr double BeamLux = 9., BeamLeast = 260., BeamMost = 1800.;              // so bright on whatever it falls on, if that is not too near or too far for it
+constexpr double BeamLux = 12., BeamLeast = 260., BeamMost = 3600.;              // so bright on whatever it falls on, if that is not too near or too far for it
 constexpr double BeamTurns = 75.;                                               // degrees a second, by hand
 
 struct FBeamLamp

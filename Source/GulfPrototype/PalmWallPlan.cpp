@@ -270,20 +270,33 @@ struct FHand
                 if (Run.Y - No.R1 > 8.f) Runs.Add(FVector2f(No.R1, Run.Y));
             }
         }
+        const FVector2f Size = PalmWallArt::Size(EPalmWall::Foot, 0);
+        const float High = FMath::Min(Size.Y * (.7f + .6f * On.Dirt), On.High);
         for (const FVector2f& Run : Runs)
         {
-            const float Tall = PalmWallArt::Size(EPalmWall::Foot, 0).Y;
-            for (float R = Run.X; R < Run.Y - 1.f; )
+            // Where it ends before the wall does, at a door, it sinks into the ground, and the last one sees of it is its faint upper rim.
+            constexpr float Sinks = 80.f;
+            const auto Up = [&](float R) { return High * FMath::Clamp(FMath::Min(Run.X > 0.f ? (R - Run.X) / Sinks : 1.f, Run.Y < On.Long ? (Run.Y - R) / Sinks : 1.f), .03f, 1.f); };
+            for (float From = Run.X; From < Run.Y - 1.f; From += Size.X)
             {
-                const float Wide = PalmWallArt::Size(EPalmWall::Foot, 0).X, End = FMath::Min(Run.Y, R + Wide), Share = (End - R) / Wide, High = FMath::Min(Tall * (.7f + .6f * On.Dirt), On.High);
-                const FSheet Of = Sheet(EPalmWall::Foot, Next(EPalmWall::Foot), FVector2f((R + End) * .5f, High * .5f), FVector2f((End - R) * .5f, High * .5f));
-                const auto Strip = [&](float Y0, float Y1, float Out) { Quad(Is.Flat, At(Of, 0.f, Y0, Out), At(Of, 1.f, Y0, Out), At(Of, 1.f, Y1, Out), At(Of, 0.f, Y1, Out), Uv(Of, 0.f, Y0), Uv(Of, Share, Y0), Uv(Of, Share, Y1), Uv(Of, 0.f, Y1)); };
-                // On its base, too, where it has one.
-                const float Break = 1.f - FMath::Min(On.Step / High, 1.f);
-                if (Break > 0.f) Strip(0.f, Break, 0.f);
-                if (Break < 1.f) Strip(Break, 1.f, 3.7f);
+                const float To = FMath::Min(Run.Y, From + Size.X);
+                const FSheet Of = Sheet(EPalmWall::Foot, Next(EPalmWall::Foot), FVector2f((From + To) * .5f, High * .5f), FVector2f((To - From) * .5f, High * .5f));
+                for (float R = From, End = To; R < To - .5f; R = End)
+                {
+                    End = To;
+                    for (const float Cut : {Run.X + Sinks, Run.Y - Sinks}) if (Cut > R + .5f && Cut < End) End = Cut;
+                    // On its base, too, where it has one.
+                    const float Ha = Up(R), Hb = Up(End), Xa = (R - From) / Size.X, Xb = (End - From) / Size.X;
+                    const auto Strip = [&](float La, float Lb, float Ua, float Ub, float Out)
+                    {
+                        if (Ua - La < .1f && Ub - Lb < .1f) return;
+                        Quad(Is.Flat, FVector3f(R, Ua, Out), FVector3f(End, Ub, Out), FVector3f(End, Lb, Out), FVector3f(R, La, Out), Uv(Of, Xa, (Ha - Ua) / High), Uv(Of, Xb, (Hb - Ub) / High), Uv(Of, Xb, (Hb - Lb) / High), Uv(Of, Xa, (Ha - La) / High));
+                    };
+                    const float Ba = FMath::Min(On.Step, Ha), Bb = FMath::Min(On.Step, Hb);
+                    Strip(Ba, Bb, Ha, Hb, 0.f);
+                    Strip(0.f, 0.f, Ba, Bb, 3.7f);
+                }
                 ++Is.Feet;
-                R = End;
             }
         }
     }

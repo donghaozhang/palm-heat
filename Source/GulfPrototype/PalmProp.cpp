@@ -5,12 +5,16 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 namespace
 {
+TAutoConsoleVariable<int32> CVarDrops(TEXT("palm.Life.Drops"), 1, TEXT("1 = who takes fright drops what he holds, and it lies there; who has read his newspaper folds it and walks on with it in his hand. 0 = it is gone from his hands at once, as before."));
+
 enum EShape : uint8 { Cube, Cylinder, Cone, Sphere, ShapeCount };
 enum EPaint : uint8 { White, Dark, Wafer, Newsprint, Ink, Grey, Black, Silver, Wood, Spruce, Pink, Mint, Vanilla, Red, Blue, Yellow, Green, PaintCount, Flavour = 100, Cloth };
 
@@ -236,6 +240,7 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
     const bool bGrips = PalmPose::Grips();
     if ((Want == Prop && bGrips == bFitted) || !Shop.IsOpen()) return;       // the switch counts for what he holds already, too
     bFitted = bGrips;
+    bDropped = false;
     Follow(Body, false);
     Prop = Want;
     InUse = 0;
@@ -290,15 +295,29 @@ void FPalmHeld::Give(const FPalmPropShop& Shop, ACharacter& Body, EPalmProp Want
     At = FTransform(FVector(0., 0., -1.e6));
 }
 
-void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
+bool FPalmHeld::Keeps() { return CVarDrops.GetValueOnGameThread() != 0; }
+
+void FPalmHeld::Follow(const ACharacter& Body, bool bShow, bool bPutBy)
 {
+    const bool bKeeps = Keeps();
+    const double Now = Body.GetWorld()->GetTimeSeconds();
     bShow = bShow && Prop != EPalmProp::None;
+    if (bDropped)
+    {
+        if (!bShow && bKeeps) { Fall(Now); return; }
+        bDropped = false;       // he picks it up
+        RaisedAt = Now;
+    }
     if (bShow != bShown)
     {
         bShown = bShow;
         for (int32 I = 0; I < InUse; ++I) if (UStaticMeshComponent* const Part = Parts[I].Get()) Part->SetVisibility(bShow);
+        Away = bKeeps && CanPutBy(Prop) ? 1.f : 0.f;       // he has it with him, and takes it up
+        RaisedAt = -1.e6;
     }
     if (!bShow) return;
+    const float Was = Away, Step = Body.GetWorld()->GetDeltaSeconds() / .42f;
+    Away = bKeeps && CanPutBy(Prop) ? FMath::Clamp(Away + (bPutBy ? Step : -Step), 0.f, 1.f) : 0.f;
 
     static const FName HandL(TEXT("hand_l")), HandR(TEXT("hand_r")), ForeL(TEXT("lowerarm_l")), ForeR(TEXT("lowerarm_r")), Waist(TEXT("spine_03"));
     const USkeletalMeshComponent* const Mesh = Body.GetMesh();
@@ -341,8 +360,34 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
         Goal.SetLocation(Palm(HandR, ForeR) + FVector(0., 0., Prop == EPalmProp::Tray ? 4. : 1.));
         break;
     }
-    if (Goal.GetLocation().Equals(At.GetLocation(), .12) && Goal.GetRotation().AngularDistance(At.GetRotation()) < .012) return;
+    if (Away > 0.f)
+    {
+        const FRotator Way(0., Yaw, 0.);
+        FTransform By;
+        if (Prop == EPalmProp::Paper)       // along his leg, the long side with the arm
+        {
+            const FVector Hangs = (Mesh->GetSocketLocation(HandR) - Mesh->GetSocketLocation(ForeR)).GetSafeNormal();
+            const FQuat Turn = FRotationMatrix::MakeFromZX(-Hangs, Way.Vector()).ToQuat();
+            By = FTransform(Turn, Palm(HandR, ForeR) + Hangs * 5. + Turn.GetAxisX() * 10.7);
+        }
+        else By = FTransform(FRotator(-10., Yaw, 0.), Mesh->GetSocketLocation(Waist) + Way.RotateVector(FVector(19., 0., -15.)));
+        const FTransform Uses = Goal;
+        Goal.Blend(Uses, By, FMath::SmoothStep(0.f, 1.f, Away));
+    }
+    if (Now < RaisedAt + .45 && Falls.Num())
+    {
+        const FTransform There = Goal;
+        Goal.Blend(Falls[0].To, There, float(FMath::SmoothStep(0., 1., (Now - RaisedAt) / .45)));
+    }
+    if (Away == Was && Goal.GetLocation().Equals(At.GetLocation(), .12) && Goal.GetRotation().AngularDistance(At.GetRotation()) < .012) return;
+    Place(Goal);
+}
+
+// All its parts, to where the thing is. The newspaper closes like a book: each half turns about the fold.
+void FPalmHeld::Place(const FTransform& Goal)
+{
     At = Goal;
+    const FVector Back(2.8, 0., 0.);
     int32 I = 0;
     for (const FPart& Its : AllParts)
     {
@@ -350,9 +395,88 @@ void FPalmHeld::Follow(const ACharacter& Body, bool bShow)
         if (UStaticMeshComponent* const Part = Parts.IsValidIndex(I) ? Parts[I].Get() : nullptr)
         {
             if (bModel) { Part->SetWorldLocationAndRotationNoPhysics(Goal.GetLocation(), Goal.GetRotation().Rotator()); break; }
-            Part->SetWorldLocationAndRotationNoPhysics(Goal.TransformPositionNoScale(FVector(Its.At)), (Goal.GetRotation() * FQuat(FRotator(Its.Turn))).Rotator());
+            FVector Off(Its.At);
+            FRotator Turn(Its.Turn);
+            if (Away > 0.f && Prop == EPalmProp::Paper)
+            {
+                const double Closes = 75. * FMath::SmoothStep(0.f, 1.f, Away) * (Its.At.Y < 0.f ? -1. : 1.);
+                Off = Back + (Off - Back).RotateAngleAxis(Closes, FVector::UpVector);
+                Turn.Yaw += Closes;
+            }
+            Part->SetWorldLocationAndRotationNoPhysics(Goal.TransformPositionNoScale(Off), (Goal.GetRotation() * FQuat(Turn)).Rotator());
         }
         ++I;
+    }
+}
+
+bool FPalmHeld::Drop(const ACharacter& Body)
+{
+    if (!bShown || bDropped || !Keeps() || Prop == EPalmProp::Phone || Prop == EPalmProp::Case || InUse == 0) return false;
+    bDropped = true;
+    bLies = false;
+    FellAt = Body.GetWorld()->GetTimeSeconds();
+    Falls.Reset();
+    const FVector Ahead = Body.GetActorForwardVector().GetSafeNormal2D(), Right(-Ahead.Y, Ahead.X, 0.);
+    const double Ground = Body.GetActorLocation().Z - Body.GetSimpleCollisionHalfHeight();
+    const bool bEach = Prop == EPalmProp::Tray;
+    for (int32 I = 0; I < (bEach ? InUse : 1); ++I)
+    {
+        const UStaticMeshComponent* const Part = bEach ? Parts[I].Get() : nullptr;
+        const EPalmProp What = bEach && I > 0 ? EPalmProp::Cup : Prop;
+        FFall& New = Falls.AddDefaulted_GetRef();
+        New.From = Part ? FTransform(Part->GetComponentQuat(), Part->GetComponentLocation()) : At;
+        const FVector P = New.From.GetLocation();
+        FVector To = P + Ahead * FMath::FRandRange(12., bEach ? 70. : 38.) + Right * FMath::FRandRange(-34., 34.);
+        FHitResult Hit;
+        const FVector Top(To.X, To.Y, P.Z + 4.);
+        if (Body.GetWorld()->LineTraceSingleByObjectType(Hit, Top, Top - FVector(0., 0., 330.), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(PalmPropDrop), false, &Body)) && !Hit.bStartPenetrating) To.Z = Hit.ImpactPoint.Z;
+        else To = FVector(P.X, P.Y, Ground);
+        // How each of them comes to lie: the paper with the first page up, a cup on its side, the ice cream upside down, the umbrella on its rim.
+        FRotator Rest(0., FMath::FRandRange(0., 360.), 0.);
+        double Over = 1.;
+        switch (What)
+        {
+        case EPalmProp::Paper:    (Away > .5f ? Rest.Roll : Rest.Pitch) = 90.; Over = 2.; break;
+        case EPalmProp::Cup:      Rest.Pitch = 90.; Over = 3.8; break;
+        case EPalmProp::Guitar:   Rest.Pitch = 90.; Over = 5.; break;
+        case EPalmProp::IceCream: Rest.Roll = 180.; Over = 10.; break;
+        case EPalmProp::Umbrella: Rest.Pitch = 52.; Over = 8.; break;
+        case EPalmProp::Camera:   Over = 4.; break;
+        default: break;
+        }
+        To.Z += Over;
+        New.To = FTransform(Rest, To);
+        const double High = FMath::Max(4., P.Z - To.Z);
+        New.Took = What == EPalmProp::Paper ? FMath::Max(.3, High / 105.) : FMath::Sqrt(High / 450.);
+    }
+    return true;
+}
+
+// The paper sails down, everything else falls as things do and jumps once.
+void FPalmHeld::Fall(double Now)
+{
+    if (bLies) return;
+    const double T = Now - FellAt;
+    bLies = true;
+    for (int32 I = 0; I < Falls.Num(); ++I)
+    {
+        const FFall& Its = Falls[I];
+        const bool bSails = Prop == EPalmProp::Paper;
+        const double U = FMath::Clamp(T / Its.Took, 0., 1.), Hops = (T - Its.Took) / .22;
+        const FVector From = Its.From.GetLocation(), To = Its.To.GetLocation();
+        FVector P = FMath::Lerp(From, To, U);
+        P.Z = FMath::Lerp(From.Z, To.Z, bSails ? U : U * U);
+        FQuat Turn = FQuat::Slerp(Its.From.GetRotation(), Its.To.GetRotation(), bSails ? FMath::SmoothStep(0., 1., U * 1.6) : U);
+        if (bSails)
+        {
+            const double Sways = FMath::Sin(T * 7.5) * (1. - U);
+            P += Its.To.GetUnitAxis(EAxis::Y) * (11. * Sways);
+            Turn = Turn * FQuat(FRotator(16. * Sways, 0., 24. * Sways));
+        }
+        else if (Hops > 0. && Hops < 1.) P.Z += (Prop == EPalmProp::Umbrella || Prop == EPalmProp::Guitar ? 6. : 14.) * Hops * (1. - Hops);
+        bLies &= U >= 1. && Hops >= 1.;
+        if (Falls.Num() == 1) Place(FTransform(Turn, P));
+        else if (UStaticMeshComponent* const Part = Parts.IsValidIndex(I) ? Parts[I].Get() : nullptr) Part->SetWorldLocationAndRotationNoPhysics(P, Turn.Rotator());
     }
 }
 
@@ -360,7 +484,8 @@ void FPalmHeld::Destroy()
 {
     for (const TWeakObjectPtr<UStaticMeshComponent>& Each : Parts) if (UStaticMeshComponent* const Part = Each.Get()) Part->DestroyComponent();
     Parts.Reset();
+    Falls.Reset();
     Prop = EPalmProp::None;
     InUse = 0;
-    bShown = false;
+    bShown = bDropped = false;
 }

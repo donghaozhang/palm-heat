@@ -357,14 +357,17 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
                 const FVector2D Wheel = FVector2D(At) + Way * (Mist.Half.X * .61) + Right * (Mist.Half.Y * (Side ? .82 : -.82));
                 const float Cover = Water->CoverAt(FVector(Wheel.X, Wheel.Y, Ground));
                 const bool bIn = Cover > .93f;
-                if (bIn && !Mist.bIn[Side] && !bBack)
+                const bool bHits = !Mist.bIn[Side];
+                Mist.NextSheet[Side] -= .09f;
+                if (bIn && !bBack && (bHits || (Mist.NextSheet[Side] <= 0.f && Speed > 420.f)))     // it runs into one, or goes on along a full gutter
                 {
+                    Mist.NextSheet[Side] = .17f;
                     const FVector Hit(Wheel.X, Wheel.Y, Ground);
-                    const float Strength = FMath::Clamp((Speed - 200.f) / 900.f, .25f, 1.f);
+                    const float Strength = FMath::Clamp((Speed - 200.f) / 900.f, .25f, 1.f) * (bHits ? 1.f : .75f);
                     Splash(false, Hit, Yaw, Side ? 1.f : -1.f, FVector(Way.X, Way.Y, 0.) * Speed * .35, Strength);
                     if (NextSound <= 0.f && FVector::DistSquared(Hit, Camera) < FMath::Square(3000.))
                     {
-                        NextSound = .22f;       // both wheels of an axle, and two cars side by side, are one splash
+                        NextSound = bHits ? .22f : .5f;     // both wheels of an axle, and two cars side by side, are one splash
                         UPalmSound::Play(&World, TEXT("impact_water"), Hit, .10f + .28f * Strength, FMath::FRandRange(.68f, .86f));
                     }
                 }
@@ -374,7 +377,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             Mist.Cover = Sum;
         }
         const double Room = FVector::Dist(Camera, FVector(At.X - Way.X * 340., At.Y - Way.Y * 340., Ground + 60.));       // his own car's must not hang before the camera behind it
-        const float Glow = Light * Power * 1.9f * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
+        const float Glow = Light * Power * 1.6f * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
         Pieces[I]->SetVisibility(Glow > .0008f);
         if (Glow <= .0008f)
         {

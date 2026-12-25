@@ -36,7 +36,7 @@ private:
     float KeyShines = 0.f, KeySide = -1.f;                  // how strong it is, and on which side of the camera it stands: -1 left, 1 right
     TArray<TWeakObjectPtr<UPrimitiveComponent>> Marked;     // told to mind this light
     TArray<TWeakObjectPtr<UPrimitiveComponent>> HeroMarked; // the player's, only while he is filmed
-    FVector EyeWas = FVector::ZeroVector;
+    FVector EyeWas = FVector::ZeroVector, Arm = FVector::ZeroVector;     // Arm: how far to the left of the camera and how far above it the light stands, and how far it reaches
     FRotator LookedWas = FRotator::ZeroRotator;
     double NextLook = 0.;
     float Shines = 0.f, Fresh = 0.f;

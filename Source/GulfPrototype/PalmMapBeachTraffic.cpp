@@ -262,6 +262,29 @@ double PalmBeachTraffic::Reach(int32 J)
     return J >= 0 && J < PalmMapBeach::JunctionCount ? double(PalmMapBeach::Junctions[J].reach) * 100. : 0.;
 }
 
+bool PalmBeachTraffic::IsMain(int32 J, const FVector2D& Way)
+{
+    if (J < 0 || J >= PalmMapBeach::JunctionCount) return false;
+    const auto GoesOn = [J](bool bAvenue)       // a lane comes in along it, and one leaves the same way
+    {
+        bool bIn[2] = {}, bOut[2] = {};
+        for (const PalmMapBeach::FLane& L : PalmMapBeach::Lanes)
+        {
+            const FVector2D Along(L.bz - L.az, L.bx - L.ax);
+            if ((FMath::Abs(Along.Y) > FMath::Abs(Along.X)) != bAvenue) continue;
+            const int32 Which = (bAvenue ? Along.Y : Along.X) > 0.;
+            if (L.junctionB == J) bIn[Which] = true;
+            if (L.junctionA == J) bOut[Which] = true;
+        }
+        return (bIn[0] && bOut[0]) || (bIn[1] && bOut[1]);
+    };
+    static int8 Known[PalmMapBeach::JunctionCount][2] = {};
+    const bool bAvenue = FMath::Abs(Way.Y) > FMath::Abs(Way.X);
+    int8& Is = Known[J][bAvenue];
+    if (Is == 0) Is = bAvenue ? (GoesOn(true) || !GoesOn(false) ? 1 : -1) : (GoesOn(false) && !GoesOn(true) ? 1 : -1);
+    return Is > 0;
+}
+
 double PalmBeachTraffic::KerbRoom(const FVector& At, const FVector& Way)
 {
     for (const PalmMapBeach::FLane& L : PalmMapBeach::Lanes)

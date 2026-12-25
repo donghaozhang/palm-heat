@@ -10,8 +10,9 @@ struct FPalmHouseShape;
 namespace PalmHouseWear
 {
 constexpr int32 Wide = 1024, High = 256;
-/** One picture for all shapes, one below the other, with all its smaller copies; Rows is how many have room in it. Red is for the walls that look along the X of the
-    shape, green for those that look the other way, blue and alpha the same for Y. Across it goes along the wall, from the low end of the box round the shape to the high
-    one, and down it goes from the top of that box to the ground. The middle grey is clean paint, darker is dirt, and lighter is where the sun has bleached it. */
+/** One picture for all shapes, one below the other, with all its smaller copies; Rows is how many have room in it, and the last of them is always clean paint, for a
+    house whose shape is not here. Red is for the walls that look along the X of the shape, green for those that look the other way, blue and alpha the same for Y.
+    Across it goes along the wall, from the low end of the box round the shape to the high one, and down it goes from the top of that box to the ground. The middle grey
+    is clean paint, darker is dirt, and lighter is where the sun has bleached it. */
 TArray<TArray<FColor>> Paint(const TArray<FPalmHouseShape>& Shapes, int32& Rows);
 }

@@ -46,12 +46,14 @@ constexpr int32 Glassy = 2;
 
 TConstArrayView<FCopy> CopiesOf(bool bNear) { return bNear ? TConstArrayView<FCopy>(BySize) : TConstArrayView<FCopy>(ByMetres); }
 
-/** From where to where a copy is drawn, in centimetres. Zoom: how much finer the lens shows it than the one those metres are meant for, in half doublings. */
-FVector2f Drawn(TConstArrayView<FCopy> Copies, int32 Copy, float Far, bool bOld, int32 Zoom)
+// From where to where a copy is drawn, in centimetres. Zoom: how much finer the lens shows it than the one those metres are meant for, in half doublings. Times: what the
+// renderer multiplies all of this by. Zoom knows the dots of the picture already, and at the quality for films, with twice the dots, everything is seen twice as far, too:
+// with both of them the thinnest wire was drawn to 48 metres instead of 24, and fell into dashes from 30 on.
+FVector2f Drawn(TConstArrayView<FCopy> Copies, int32 Copy, float Far, bool bOld, int32 Zoom, float Times)
 {
     if (bOld) return FVector2f(0.f, Far);
     // Through a wide lens only the wires near by need to be thicker: the large drops, which are for the distance, would be too large there.
-    const auto Till = [&](int32 I) { return Copies[I].Till * 100.f * FMath::Pow(2.f, .5f * (Copies[I].Till > 100.f ? FMath::Max(Zoom, 0) : Zoom)); };
+    const auto Till = [&](int32 I) { return Copies[I].Till * 100.f / Times * FMath::Pow(2.f, .5f * (Copies[I].Till > 100.f ? FMath::Max(Zoom, 0) : Zoom)); };
     return FVector2f(Copy > 0 ? Till(Copy - 1) : 0.f, Copy + 1 < Copies.Num() ? FMath::Min(Till(Copy), Far) : Far);
 }
 
@@ -394,7 +396,7 @@ void UPalmStreetStrings::Hang()
     if (!Part) return;
     if (Theme == Neon) { Part->SetMaterial(1, Glow[Copy * Glows + TubeA + Phase]); Part->SetMaterial(2, Glow[Copy * Glows + TubeB + Phase]); }
     FarNow = FarOf(bOld);
-    Range(*Part, Drawn(CopiesOf(bNear), Copy, FarNow, bOld, Zoom), FarNow);
+    Range(*Part, Drawn(CopiesOf(bNear), Copy, FarNow, bOld, Zoom, bNear ? FarTimes() : 1.f), FarNow);
     Part->AddInstances(At, false, true);
     Part->RegisterComponent();
     Parts.Add({Part, Copy, MoveTemp(Where)});
@@ -419,7 +421,7 @@ void UPalmStreetStrings::Regauge()
     for (const FPart& Each : Parts)
         if (UInstancedStaticMeshComponent* const Part = Each.Part.Get())
         {
-            Range(*Part, Drawn(CopiesOf(bNear), Each.Copy, FarNow, bOld, Zoom), FarNow);
+            Range(*Part, Drawn(CopiesOf(bNear), Each.Copy, FarNow, bOld, Zoom, bNear ? TimesNow : 1.f), FarNow);
             Part->MarkRenderStateDirty();       // the engine hands on the far end by itself, the near end not
         }
 }
@@ -435,7 +437,7 @@ void UPalmStreetStrings::Look(const FVector& Eye)
         UInstancedStaticMeshComponent* const Part = Each.Part.Get();
         if (!Part) continue;
         const bool bWas = Part->GetVisibleFlag();
-        const FVector2f Is = Drawn(CopiesOf(bNear), Each.Copy, FarNow, bOld, Zoom);
+        const FVector2f Is = Drawn(CopiesOf(bNear), Each.Copy, FarNow, bOld, Zoom, bNear ? TimesNow : 1.f);
         const double Room = bWas && !bOld ? 3000. : 2000., From = Is.X * TimesNow - Room, Till = Is.Y * TimesNow + Room;
         const bool bWant = Each.Where.ContainsByPredicate([&](const FVector& Where) { const double Off = bOld ? FVector::Dist2D(Where, Eye) : FVector::Dist(Where, Eye); return Off > From && Off < Till; });
         if (bWant != bWas && !bOld) Part->SetVisibility(bWant);
@@ -451,15 +453,16 @@ void UPalmStreetStrings::AfterCamera(UWorld* World, ELevelTick TickType, float D
     const APlayerController* const PC = World->GetFirstPlayerController();
     if (!PC || !PC->PlayerCameraManager) return;
     const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+    const float Times = FarTimes();
     if (bNear)
     {
         // After a cut they are what the new lens asks for. While one is turned, slowly, or he takes aim, a wire that grows would be seen: they change when they have to.
         const float Was = Fine;
         Fine = Finer(*PC->PlayerCameraManager);
         const int32 Is = FMath::Abs(Fine - Was) > .25f || FMath::Abs(Fine - Zoom) > 1.5f ? FMath::Clamp(FMath::RoundToInt32(Fine), -1, 8) : Zoom;
-        if (Is != Zoom) { Zoom = Is; Regauge(); }
+        if (Is != Zoom || Times != TimesNow) { Zoom = Is; TimesNow = Times; Regauge(); }
     }
-    if (FVector::DistSquared(Eye, Looked) < FMath::Square(300.) && FarTimes() == TimesNow) return;
+    if (FVector::DistSquared(Eye, Looked) < FMath::Square(300.) && Times == TimesNow) return;
     const uint32 Was = Seen;
     Look(Eye);
     if (Seen & ~Was) Shine(World->GetTimeSeconds());

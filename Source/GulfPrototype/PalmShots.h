@@ -33,6 +33,7 @@ struct FShot
     float Rest = 0.f;                       // so many seconds it stands at its beginning, before it goes
     bool bWorld = false, bFits = false;
     bool bWatches = false;                  // a way of its own, but it looks at him
+    bool bStays = false;                    // it is not cut for as long as he keeps still
     // For PalmCut only.
     float Fill = 1.f;                       // where bFits: so much of the place round him; less is nearer
     float Mix = 0.f;                        // so far it looks from him towards the other one of the two
@@ -62,6 +63,8 @@ struct FSubject
     FVector Mate = FVector::ZeroVector;     // the heart of that one
     bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
     bool bSetsOff = false;                  // he has just sat down in his car, and has not got away yet
+    bool bHides = false;                    // he has gone down in some corner while they look for him, and keeps still
+    double Head = 70.;                      // how far his head is above At, for that picture
     float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him
     FVector Hunter = FVector::ZeroVector;   // the nearest of those who are after him; zero: none of them is near
     FVector Meets = FVector::ZeroVector;    // where he is about to run into something and cannot help it any more; zero: he is not
@@ -93,6 +96,7 @@ struct FBefore
     double Whole = 100.;                    // seconds since the whole place was to be seen
     bool bReacts = false;                   // something has happened: his face is next
     int32 Backs = 0;                        // so many of the last ones in a row have shown him from behind
+    int32 Runs = 0, Feet = 0;               // since he has been running from them on foot: so many pictures, and so many of those by his feet
     int32 Cuts = 0, UsedAt[int32(EKind::Count)] = {};       // so many so far, and which of them was the last of each kind
 };
 

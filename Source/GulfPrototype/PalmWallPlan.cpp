@@ -406,14 +406,26 @@ struct FHand
     /** How high the ground is there; false where nobody knows. */
     bool Under(float R, float Out, float& Up) const
     {
-        const int32 Steps = On.Ground.Num() - 1;
-        if (Steps < 1 || R < -.01f || R > On.Long + .01f || Out > FPalmWallStretch::Reach) return false;
-        const float To = FMath::Clamp(R / On.Long, 0.f, 1.f) * Steps, Off = Out / FPalmWallStretch::Reach;
-        const int32 I = FMath::Min(Steps - 1, FMath::FloorToInt32(To));
+        constexpr int32 Rows = FPalmWallStretch::Rows;
+        const int32 Many = On.Ground.Num(), Steps = Many - 1;
+        if (Steps < 1 || R < -.01f || R > On.Long + .01f) return false;
+        // Its row: the first one begins at the wall and is as deep as anything lies there, the others are a stride each.
+        int32 Row = 0;
+        float Off = Out / FPalmWallStretch::Reach;
+        if (Off > 1.f)
+        {
+            Off = (Out - FPalmWallStretch::Reach) / FPalmWallStretch::Stride;
+            Row = 1 + FMath::FloorToInt32(Off);
+            Off -= Row - 1;
+            if (Row > Rows || On.Walk.Num() != Many * Rows) return false;
+        }
+        const auto High = [&](int32 Line, int32 I) { return Line == 0 ? On.Ground[I].X : Line == 1 ? On.Ground[I].Y : On.Walk[(Line - 2) * Many + I]; };
         // Right on a measured place its neighbours are not asked: one of them may be unknown.
-        const FVector2f A = On.Ground[To - I > .999f ? I + 1 : I], B = On.Ground[To - I < .001f ? I : I + 1];
-        if (A.X <= FPalmWallStretch::Nowhere || B.X <= FPalmWallStretch::Nowhere) return false;
-        Up = FMath::Lerp(FMath::Lerp(A.X, A.Y, Off), FMath::Lerp(B.X, B.Y, Off), To - I) + Lift;
+        const float To = FMath::Clamp(R / On.Long, 0.f, 1.f) * Steps;
+        const int32 I = FMath::Min(Steps - 1, FMath::FloorToInt32(To)), A = To - I > .999f ? I + 1 : I, B = To - I < .001f ? I : I + 1;
+        const float Its[4] = {High(Row, A), High(Row + 1, A), High(Row, B), High(Row + 1, B)};
+        for (const float Each : Its) if (Each <= FPalmWallStretch::Nowhere) return false;
+        Up = FMath::Lerp(FMath::Lerp(Its[0], Its[1], Off), FMath::Lerp(Its[2], Its[3], Off), To - I) + Lift;
         return true;
     }
     static constexpr float Lift = .8f;          // off the ground, or its own unevenness would swallow it
@@ -454,7 +466,7 @@ struct FHand
     {
         const FVector2f Half = PalmWallArt::Size(EPalmWall::Litter, Which) * Scale * .5f;
         const FSheet Of = Sheet(EPalmWall::Litter, Which, FVector2f(R, -Out), Half, Turn);
-        for (const FVector2f& Door : On.Doors) if (R + Half.X > Door.X && R - Half.X < Door.Y) return false;
+        if (Out < FPalmWallStretch::Reach) for (const FVector2f& Door : On.Doors) if (R + Half.X > Door.X && R - Half.X < Door.Y) return false;
         FVector3f P[4];
         for (int32 K = 0; K < 4; ++K)
         {
@@ -512,6 +524,15 @@ struct FHand
         if (On.bEdge)
             for (float R = Own.FRandRange(120.f, 900.f); R < On.Long - 90.f; R += Own.FRandRange(500.f, 1500.f))
                 Drop(3, R, Own.FRandRange(71.f, 81.f), Own.FRandRange(1.1f, 1.35f), Own.FRandRange(-.3f, .3f));
+        // Farther out they walk: gum trodden flat and what was spilt there stay for years, and the rest until the next wind.
+        static const int32 Trodden[] = {2, 0, 2, 1, 6, 2, 0, 2, 1, 3, 2, 0, 2, 1, 2};
+        if (On.Walk.Num())
+            for (float Out = FPalmWallStretch::Reach + 50.f; Out < FPalmWallStretch::Reach + FPalmWallStretch::Rows * FPalmWallStretch::Stride - 50.f; Out += 105.f)
+                for (float R = Own.FRandRange(60.f, 400.f); R < On.Long - 60.f; R += Own.FRandRange(130.f, 520.f) / FMath::Max(.5f, On.Dirt))
+                {
+                    const int32 Which = Trodden[Own.RandHelper(UE_ARRAY_COUNT(Trodden))];
+                    Drop(Which, R, Out + Own.FRandRange(-45.f, 45.f), Which < 2 ? Own.FRandRange(.9f, 1.9f) : Which == 2 ? Own.FRandRange(.9f, 1.5f) : Own.FRandRange(.8f, 1.2f), Own.FRandRange(-3.1f, 3.1f));
+                }
     }
 
     // ---- what stands together; each gives back how much of the wall it took

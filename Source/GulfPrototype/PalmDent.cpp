@@ -264,6 +264,7 @@ TSharedPtr<UPalmDents::FSource> UPalmDents::SourceOf(const FPalmCarMetal& Metal,
         if (bFits) { S->Copy.Reset(Copy); Read(S, *Lod); }
         else { S->bNone = true; S->bReady = true; }
     }));
+    if (!S->Coming) { S->bNone = true; S->bReady = true; }          // refused: nobody will be told
     return S;
 }
 

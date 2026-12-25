@@ -37,7 +37,7 @@ const FPaint Paints[] = {
 };
 static_assert(UE_ARRAY_COUNT(Paints) <= 32);
 
-const FName NameNew(TEXT("PaintNew")), NameMiddling(TEXT("PaintMiddling")), NameOld(TEXT("PaintOld"));       // on the car, for whoever paints it over
+const FName NameNew(TEXT("PaintNew")), NameMiddling(TEXT("PaintMiddling")), NameOld(TEXT("PaintOld")), NameLoaded(TEXT("PaintLoaded"));       // on the car, for whoever paints it over
 
 // The next of a row of dice that never throws the same twice in a row, from 0 to 1.
 float Dice(int32 Car, double Step, double From) { return float(FMath::Frac(From + double(Car) * Step)); }
@@ -139,7 +139,7 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
         return 1;
     };
     const float Load = Dice(Car, .4656985312, .6), Bar = Dice(Car, .8191725134, .2), Plate = Dice(Car, .1787217000, .9);
-    if ((bHigh && Load < .4f) || (bPickup && Load < .5f)) Luggage += Add(TEXT("Cargo"), 22000.f, true);
+    if ((bHigh && Load < .4f) || (bPickup && Load < .5f)) { Luggage += Add(TEXT("Cargo"), 22000.f, true); V.Tags.AddUnique(NameLoaded); }
     if ((bHigh || bPickup) && Bar < .3f) Bars += Add(TEXT("Bullbar"), 14000.f, false);
     if (Plate < .3f) Plates += Add(TEXT("PlateFront"), 5000.f, false);
 }
@@ -158,6 +158,7 @@ FPalmCarPaint::FSkin FPalmCarPaint::SkinOf(const APalmVehicle& V)
         Weight *= 1.73f;
     }
     Skin.Age = V.ActorHasTag(NameNew) ? EAge::New : V.ActorHasTag(NameOld) ? EAge::Old : V.ActorHasTag(NameMiddling) ? EAge::Middling : EAge::Factory;
+    Skin.bLoaded = V.ActorHasTag(NameLoaded);
     return Skin;
 }
 

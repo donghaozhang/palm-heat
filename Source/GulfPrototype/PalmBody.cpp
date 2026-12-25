@@ -22,7 +22,7 @@ TAutoConsoleVariable<int32> CVarPalmBody(TEXT("palm.Body"), 1,
 TAutoConsoleVariable<float> CVarPalmBodyMuch(TEXT("palm.Body.Much"), 1.f, TEXT("How much of the breath, the weight and the turning shoulders: 1 as it should be, 2 to see where it is."));
 
 TAutoConsoleVariable<float> CVarPalmBodyEase(TEXT("palm.Body.Ease"), 8.f,
-    TEXT("For so many seconds the player stands with nothing to do before he puts his hands on his hips, crosses his arms or puts one hand on the hip, by turns, until he moves. 0 = both arms hang, as before."));
+    TEXT("For so many seconds the player stands with nothing to do before he puts his hands on his hips or into his pockets, crosses his arms or puts one hand on the hip, by turns, until he moves. 0 = both arms hang, as before."));
 
 constexpr float BodyLeg = 85.5f;                    // the centimetres below are for a leg of that length
 constexpr float BodySway = 3.4f, BodyRoll = 3.8f;   // the hip goes aside, and its free side down (degrees)
@@ -85,7 +85,9 @@ void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter*
 
 FPalmPoseAsk& FPalmBody::Eases(const AGulfCharacter* Hero, FPalmPoseAsk& Asked, bool bLoops, float Dt)
 {
-    static constexpr EPalmPose Ways[] = {EPalmPose::Hips, EPalmPose::Crossed, EPalmPose::OneHip};
+    // Arms crossed and hands in the pockets only if they are well made (palm.Life.Hands): the lens stands right before him.
+    static constexpr EPalmPose Ways[] = {EPalmPose::Hips, EPalmPose::Crossed, EPalmPose::Pockets, EPalmPose::OneHip}, Few[] = {EPalmPose::Hips, EPalmPose::OneHip};
+    static const IConsoleVariable* const Hands = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Life.Hands"));
     const float After = CVarPalmBody.GetValueOnGameThread() != 0 ? CVarPalmBodyEase.GetValueOnGameThread() : 0.f;
     const UCharacterMovementComponent* const Move = Hero ? Hero->GetCharacterMovement() : nullptr;
     const FVector Was = EaseAt;
@@ -107,7 +109,8 @@ FPalmPoseAsk& FPalmBody::Eases(const AGulfCharacter* Hero, FPalmPoseAsk& Asked, 
     {
         // The metre he stands on says which way comes first, so that a scene filmed twice is the same twice.
         const int32 Metre = FMath::FloorToInt32(EaseAt.X * .01) + FMath::FloorToInt32(EaseAt.Y * .01);
-        Ease.Kind = Ways[(Metre + EaseWay++ + 300000) % UE_ARRAY_COUNT(Ways)];
+        const uint32 Turn = uint32(Metre + EaseWay++ + 300000);
+        Ease.Kind = Hands && Hands->GetInt() != 0 ? Ways[Turn % UE_ARRAY_COUNT(Ways)] : Few[Turn % UE_ARRAY_COUNT(Few)];
         Ease.Rush = .7f;            // he is in no hurry
         Still = 0.f;
         UE_LOG(LogTemp, Display, TEXT("PALM_BODY stands %s after=%.0f"), PalmPose::Name(Ease.Kind), After);

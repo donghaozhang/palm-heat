@@ -91,7 +91,7 @@ struct FSkids
     TArray<FTransform> At;
     FRandomStream Dice{29};
     int32 NextPuff = 0, Blown = 0;
-    double Metres = 0., Held = -100.;
+    double Metres = 0., Held = -100., Slid = -100.;     // Slid: when a wheel did last
     uint64 Took = 0;
     int32 Frames = 0, Asked = 0;                // Asked: palm.Ride.Smoke as it was when the smoke got its skin
     bool bMade = false, bRuns = false, bThick = false;
@@ -500,7 +500,8 @@ void Tick(TWeakObjectPtr<UWorld> In)
     if (bThick) bAny = Draw(*Cloud, Eye, Light);
     if (Cloud->IsVisible() != bAny) Cloud->SetVisibility(bAny);
     if (bAny) Cloud->BatchUpdateInstancesTransforms(0, Skids.At, true, false, false);
-    bAny |= Close(World->GetTimeSeconds(), PalmCity::Now(World).Rain);
+    const double Now = World->GetTimeSeconds();
+    bAny |= Close(Now, PalmCity::Now(World).Rain) || Now - Skids.Slid < .2;        // a tyre that has only begun to slide does not smoke yet
     if (bAny)
     {
         Skids.bRuns = true;
@@ -631,6 +632,7 @@ void Slide(const APawn& Car, int32 Corner, const FVector& Ground, const FVector&
         for (; Line.Owes >= 1.f; Line.Owes -= 1.f) Blow(Ground, Speed, Heat, City.Wet);
     }
     Skids.Took += FPlatformTime::Cycles64() - Began;
+    Skids.Slid = Now;
     Run(World);
 }
 }

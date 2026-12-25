@@ -1673,19 +1673,22 @@ void UPalmWalls::Plan(FWall& Wall)
     Wall.Is = FWall::Plans;
     // The houses are drawn a little coarser from afar, and the slats of a shutter as one even sheet: even its deepest fold lies before that.
     const float Off = Wall.bOpen ? 0.f : Wall.Plane + (Wall.bGarden ? .45f : Wall.bShutter ? 2.3f : Wall.bAlley ? .7f : 1.4f);
-    // Over a wall towards the road or the alley there may grow something, wherever that is; and what is glued on makes room for it.
+    // Over a wall towards the road or the alley there may grow something, where it hides no picture.
     const bool bVines = Blooms.Num() > 0 && Wall.bGarden && !Wall.bBack;
     const FVector Out = Wall.At.GetUnitAxis(EAxis::X);
     const int32 Line = FMath::RoundToInt32((At | Out) / 400.) * 7 + FMath::RoundToInt32(Out.Rotation().Yaw / 90.);
     const float Much = bVines ? FMath::Clamp(CVarWallsMuch.GetValueOnGameThread(), 0.f, 1.3f) : 0.f;
-    Wall.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Wall.Made, On = Wall.On, Off, bApart = !bOnWall, Top = Wall.Top, Plane = Wall.Plane, Line, Much]() mutable
+    Wall.Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Wall.Made, On = Wall.On, Off, bApart = !bOnWall, Top = Wall.Top, Plane = Wall.Plane, Line, Much]
     {
-        // The large paintings stay in sight, and the one that has moved over for lack of room as well.
-        TArray<FPalmVine> Vines;
-        if (Much > 0.f) Vines = FPalmVine::Of(On, Top, Line, Much, FPalmWallPlan::Of(On).Large);
-        for (const FPalmVine& Each : Vines) On.Front.Add(Each.Box(Top));
+        // The bills were there first, and none of them hangs elsewhere for what grows over them. The large paintings stay in sight, and of a bill all but its upper edge.
         const FPalmWallPlan Is = FPalmWallPlan::Of(On);
-        Vines.RemoveAll([&Is, Top](const FPalmVine& Vine) { return Is.Large.ContainsByPredicate([Its = Vine.Box(Top)](const FPalmWallBox& Each) { return Each.Meets(Its, 0.f); }); });
+        TArray<FPalmVine> Vines;
+        if (Much > 0.f)
+        {
+            TArray<FPalmWallBox> Clear = Is.Large;
+            for (const FPalmWallBox& Each : Is.Sheets) if (Each.R1 - Each.R0 > 50.f) Clear.Add({FMath::Lerp(Each.R0, Each.R1, .15f), Each.U0, FMath::Lerp(Each.R0, Each.R1, .85f), FMath::Lerp(Each.U0, Each.U1, .62f)});
+            Vines = FPalmVine::Of(On, Top, Line, Much, Clear);
+        }
         TArray<FPalmVine::FCorner> Corners;
         for (const FPalmVine& Each : Vines) Each.Grow(Corners, On, Top);
         Into->Vines = Cast(Corners, Plane);

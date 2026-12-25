@@ -18,8 +18,10 @@ class UTexture2D;
 // The walls of the back streets have been there for forty years and look like yesterday's. Here they get what time puts on a wall: heaps of bills glued one over the
 // other and ripped half down again, names and creatures from a spray can, mended plaster, black streaks under the sills, mud splashed up from the gutter. The program
 // paints it all, asks each wall with rays where it is free, and lays the pictures on it in one mesh for some thirty metres; windows, doors, shops, pipes and whatever
-// else stands before the wall stay clear. The same town every time. Garden walls and the houses behind the hotels only: the hotels keep theirs clean.
+// else stands before the wall stay clear. The same town every time. Garden walls and the houses behind the hotels only: the hotels keep theirs clean. A long garden wall
+// is no single colour, either: every eighteen metres or so somebody else has painted it, long ago, and it peels, and cracks along the blocks it is built of.
 //   palm.Walls 0        bare walls, as before, at once
+//   palm.Walls.Coat 0   bills and graffiti on walls of one colour
 //   palm.Walls.Check    counts what lies too deep, on a window, past the end of its wall or in the air: should all be 0
 UCLASS()
 class GULFPROTOTYPE_API UPalmWalls : public UTickableWorldSubsystem
@@ -35,7 +37,7 @@ public:
     void Check();
 
 private:
-    enum class EStage : uint8 { Waits, Paints, Dyes, Hangs };
+    enum class EStage : uint8 { Waits, Reads, Paints, Dyes, Hangs };
     enum class EHit : uint8 { Air, Wall, Other };
     struct FDepth { float Out = 0.f; UPrimitiveComponent* Its = nullptr; };         // where a ray met a surface that looks the right way
     struct FArt;            // the pictures, made in the background
@@ -45,6 +47,7 @@ private:
         enum EState : uint8 { Fresh, Plans, Hung, Bare };
         FTransform At;                              // its left end on the ground: out along +X, to the right for whoever looks at it along -Y
         FPalmWallStretch On;
+        TArray<float> Joints;                       // of a garden wall: where each of its pieces begins
         TWeakObjectPtr<UPrimitiveComponent> House;  // the house or the garden wall it belongs to
         TWeakObjectPtr<UPrimitiveComponent> Of;     // and what the rays find there: before an old house may stand a new ground floor
         FPalmWallStretch As;                        // what was known of it before the first ray,
@@ -55,18 +58,19 @@ private:
         float Plane = 0.f;                          // where the wall is along +X; the rays find out
         int32 Asked = INDEX_NONE;                   // the next cell to ask for; before the first the ground, the plane and the upper edge
         int32 Free = 0, Shut = 0, Air = 0;          // cells
-        TArray<uint8> Cells;
-        TArray<FPalmWallBox> Taken;                 // what they make together, and then its edges, found one by one
+        TArray<uint8> Cells;                        // 0 free, 1 something is before the wall, 2 there is no wall
+        TArray<FPalmWallBox> Taken, Holes;          // what the latter two and the last alone make together, and then their edges, found one by one
         TSharedPtr<FMade, ESPMode::ThreadSafe> Made;
         UE::Tasks::FTask Work;
         TWeakObjectPtr<UStaticMeshComponent> Flat, Loose;
         TArray<FPalmWallBox> Sheets;                // as they hang, for Check
         FIntVector Faults = FIntVector::ZeroValue;
-        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Tris = 0, Tries = 0;
+        int32 Bills = 0, Paints = 0, Rest = 0, Skipped = 0, Coats = 0, Cracks = 0, Tris = 0, Tries = 0;
     };
 
     void Clear();
-    bool Start();                       // draws the words and sends the rest to the background
+    bool Start();                       // looks whether the last game has kept the pictures
+    bool Draw();                        // draws the words and sends the rest to the background
     bool Dye();                         // one picture a call; true when all are there
     void FindHouses();
     void Watch(double Time);            // whether they have what others build before them and on them, and whether that is another than it was
@@ -81,6 +85,8 @@ private:
     void Upstairs(FWall& Wall);         // the sills over the ground floor: only those with bare wall under them
     void Plan(FWall& Wall);             // off to the background
     void Hang(FWall& Wall);
+    UMaterialInstanceDynamic* Soft(double Time);    // a paint that is not there yet, for what is hung while he looks on
+    void Come(double Time);             // and now it comes
     void Soak();                        // wet paper is dark and shines
     void Taste();                       // the first time a paint is drawn holds up the picture: behind the black one a crumb of each hangs before the camera
     void Report();
@@ -90,6 +96,9 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Pictures;               // the colours, which way it leans, how smooth it is
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // of the game: laid on a surface, cut out
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;   // on the wall, before it
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Softs;    // as the first of them, one for all that was hung within a quarter of a second
+    struct FSoft { double From = 0.; bool bThere = false; TArray<TWeakObjectPtr<UStaticMeshComponent>> Later; };
+    TArray<FSoft> Coming;               // one for each of these; what sticks out from the wall comes last
     TSharedPtr<FArt, ESPMode::ThreadSafe> Art;
     UE::Tasks::FTask Work;
     TArray<FWall> Walls;
@@ -102,6 +111,6 @@ private:
     int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;
     float Soaked = -1.f;
     double RushTill = 0., SoakAt = 0., SeekAt = 0., GardenAt = 0., StandAt = 0., OpenAt = 0., HangAt = 0., TellAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
-    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true;
+    bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true, bKept = false;
     uint32 Raised = 0;
 };

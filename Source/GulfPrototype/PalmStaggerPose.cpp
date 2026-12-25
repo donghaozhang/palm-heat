@@ -197,10 +197,13 @@ void FPalmStaggerReel::Blow(const FPalmStaggerBlow& B, const FVector& SlideWay)
 {
     const double S = B.Power * (1. + .45 * Shaky);
     const FVector2D W(B.Way.X, B.Way.Y);
-    const double Turns = FMath::Clamp((B.Point.X * W.Y - B.Point.Y * W.X) * 1.5, -30., 30.) * S;        // about the spine: a shoulder is taken along, the other comes forward
+    const double Turns = FMath::Clamp((B.Point.X * W.Y - B.Point.Y * W.X) * 1.8, -38., 38.) * S;        // about the spine: a shoulder is taken along, the other comes forward
+    const bool bAside = FMath::Abs(B.Point.X) > 12.;
     bCalm = false;
     Since = 0.f;
+    if (Arms.Now.X < .05 && Arms.Now.Y < .05) ArmsGo = W;
     ArmsWay = W;
+    if (B.bWound) Wound = B.Part == FPalmStaggerBlow::Leg ? (B.Point.X > 0. ? 2 : 3) : B.Part == FPalmStaggerBlow::Chest && bAside ? (B.Point.X > 0. ? 0 : 1) : W.Y < -.4 ? 4 : INDEX_NONE;
     switch (B.Part)
     {
     case FPalmStaggerBlow::Head:
@@ -211,11 +214,11 @@ void FPalmStaggerReel::Blow(const FPalmStaggerBlow& B, const FVector& SlideWay)
         Arms.Goal.X += .95 * S;
         break;
     case FPalmStaggerBlow::Chest:
-        Tip.Goal += W * (FMath::Abs(B.Point.X) > 12. ? 24. : 32.) * S;
+        Tip.Goal += W * (bAside ? 22. : 32.) * S;
         Twist.Goal += FVector2D(Turns, -.4 * Turns);
         Down.Goal.X += 5. * S;
         Arms.Goal.X += 1. * S;
-        if (FMath::Abs(B.Point.X) > 12.) (B.Point.X > 0. ? Flung.Goal.X : Flung.Goal.Y) += 1.1 * S;
+        if (bAside) (B.Point.X > 0. ? Flung.Goal.X : Flung.Goal.Y) += 1.2 * S;
         break;
     case FPalmStaggerBlow::Belly:
         // Over the fist, the seat goes back.
@@ -226,13 +229,15 @@ void FPalmStaggerReel::Blow(const FPalmStaggerBlow& B, const FVector& SlideWay)
         break;
     case FPalmStaggerBlow::Leg:
         Knee.Goal += (B.Point.X > 0. ? FVector2D(1., 0.) : FVector2D(0., 1.)) * S;
-        Down.Goal.X += 17. * S;
-        Tip.Goal += (FVector2D(B.Point.X > 0. ? 14. : -14., 0.) - W * 11.) * S;
-        Arms.Goal.X += 1. * S;
+        // Over the leg that gives, with the hand of that side.
+        Down.Goal.X += 19. * S;
+        Tip.Goal += (FVector2D(B.Point.X > 0. ? 19. : -19., 0.) - W * 8.) * S;
+        Fold.Goal += FVector2D(0., 17.) * S;
+        Arms.Goal.X += .8 * S;
         break;
     }
     const auto Cap = [](FVector2D& V, double Most) { if (V.Size() > Most) V *= Most / V.Size(); };
-    Cap(Nod.Goal, 44.); Cap(Tip.Goal, 42.); Cap(Fold.Goal, 52.); Cap(Hips.Goal, 16.); Cap(Twist.Goal, 38.); Cap(Down.Goal, 25.);
+    Cap(Nod.Goal, 44.); Cap(Tip.Goal, 42.); Cap(Fold.Goal, 52.); Cap(Hips.Goal, 16.); Cap(Twist.Goal, 44.); Cap(Down.Goal, 25.);
     Arms.Goal.X = FMath::Min(Arms.Goal.X, 1.25); Arms.Goal.Y = FMath::Min(Arms.Goal.Y, 1.2);
     Cap(Flung.Goal, 1.2);
     Knee.Goal.X = FMath::Min(Knee.Goal.X, 1.2); Knee.Goal.Y = FMath::Min(Knee.Goal.Y, 1.2);
@@ -247,15 +252,19 @@ void FPalmStaggerReel::Pose(const FPalmLimbs& L, const FTransform& Component, fl
     Clock += Dt;
     Since += Dt;
     // Down at once, back slowly: he has to get himself up again.
-    Tip.Go(Dt, 15., .72, .40);
+    const double Limps = Wound == 2 || Wound == 3 ? 1.6 : 1.;         // a leg that is hit does not carry him so soon
+    Tip.Go(Dt, 15., .72, .40 * Limps);
     Fold.Go(Dt, 14., .8, .55);
     Nod.Go(Dt, 22., .6, .20);
     Hips.Go(Dt, 13., .8, .35);
     Twist.Go(Dt, 15., .7, .34);
-    Down.Go(Dt, 12., .75, .46);
-    Knee.Go(Dt, 16., .8, .34);
+    Down.Go(Dt, 12., .75, .46 * Limps);
+    Knee.Go(Dt, 16., .8, .34 * Limps);
     Flung.Go(Dt, 17., .75, .30);
     Arms.Go(Dt, 10.5, .8, .5);
+    ArmsGo = FMath::Lerp(ArmsWay, ArmsGo, FMath::Exp(-Dt / .07));
+    const float Wants = Wound != INDEX_NONE && Since > .16f && Since < 1.5f ? 1.f : 0.f;
+    Grip = FMath::Lerp(Wants, Grip, FMath::Exp(-Dt / (Wants > Grip ? .10f : .24f)));
 
     // The way he goes: from a stand, fast, and out.
     if (Dt > 0.f)
@@ -291,15 +300,15 @@ void FPalmStaggerReel::Pose(const FPalmLimbs& L, const FTransform& Component, fl
     const double Out = FMath::Clamp(FMath::Max(Arms.Now.X, Shaky * .45), 0., 1.) * (1. - .7 * HoldsGun), Holds = FMath::Clamp(Arms.Now.Y, 0., 1.) * (1. - HoldsGun);
     for (int32 I = 0; I < 2; ++I)
     {
-        const double Sign = I ? -1. : 1., Away = -ArmsWay.X * Sign, Rows = Clock * 9.5 + I * 2.2;
-        FVector Upper(Sign * (.95 - .25 * FMath::Abs(ArmsWay.Y)), .10 + .55 * FMath::Abs(ArmsWay.Y) + .16 * FMath::Sin(Rows), -.38 + .42 * Away + .16 * FMath::Max(0., -ArmsWay.Y) + .20 * FMath::Cos(Rows));
+        const double Sign = I ? -1. : 1., Away = -ArmsGo.X * Sign, Rows = Clock * 9.5 + I * 2.2;
+        FVector Upper(Sign * (.95 - .25 * FMath::Abs(ArmsGo.Y)), .10 + .55 * FMath::Abs(ArmsGo.Y) + .16 * FMath::Sin(Rows), -.38 + .42 * Away + .16 * FMath::Max(0., -ArmsGo.Y) + .20 * FMath::Cos(Rows));
         FVector Lower = Upper * .75 + FVector(0., .55, .30 + .2 * Away);
         const FVector Belt = Space[L.At[FPalmLimbs::Spine2]].GetLocation();
         double Much = Out * FMath::Lerp(1., .72, FMath::Max(0., -Away));
         if (const double Torn = FMath::Clamp(I ? Flung.Now.Y : Flung.Now.X, 0., 1.); Torn > .01)
         {
             // Along with the shoulder, the forearm after it.
-            const FVector Along(ArmsWay.X + Sign * .35, ArmsWay.Y, -.25);
+            const FVector Along(ArmsGo.X + Sign * .35, ArmsGo.Y, -.25);
             Upper = FMath::Lerp(Upper.GetSafeNormal(), Along.GetSafeNormal(), Torn);
             Lower = FMath::Lerp(Lower.GetSafeNormal(), (Along * .5 + FVector(Sign * .5, 0., -.7)).GetSafeNormal(), Torn);
             Much = FMath::Max(Much, Torn * (1. - .4 * HoldsGun));
@@ -402,8 +411,27 @@ void FPalmStaggerReel::Pose(const FPalmLimbs& L, const FTransform& Component, fl
     }
     C.Apply(L, Space);
 
+    if (Grip > .02f && Wound != INDEX_NONE)
+    {
+        // The hand to where it hurts: across to the shoulder, on the thigh, on the chest. Not the one with the gun.
+        const int32 Side = Wound & 1, By = Wound < 2 ? 1 - Side : Wound < 4 ? Side : 0;
+        const double Sign = Side ? -1. : 1.;
+        const float Free = HoldsGun > .9f || (By == 1 && HoldsGun > .1f) ? 0.f : 1.f;
+        FPalmPoseChange Reach;
+        FPalmPoseChange::FEnd& Hand = Reach.Arm[By];
+        if (Wound < 2) { Hand.To = Space[L.At[FPalmLimbs::UpperL + Side]].GetLocation() + FVector(-Sign * 13., 11., -5.); Hand.Pole = FVector(-Sign * .45, .35, -1.); }
+        else if (Wound < 4)
+        {
+            Hand.To = FMath::Lerp(Space[L.At[FPalmLimbs::ThighL + Side]].GetLocation(), Space[L.At[FPalmLimbs::CalfL + Side]].GetLocation(), .3) + FVector(Sign * 8., 10., 4.);
+            Hand.Pole = FVector(Sign, -.5, 0.);
+        }
+        else { Hand.To = Space[L.At[FPalmLimbs::Spine5]].GetLocation() + FVector(4., 17., -4.); Hand.Pole = FVector(.7, .1, -1.); }
+        Hand.Much = Grip * .96f * Free;
+        if (Free > 0.f) Reach.Apply(L, Space);
+    }
+
     const bool bFeet = !bUp[0] && !bUp[1] && Feet[0].U < 0.f && Feet[1].U < 0.f && (FVector::Dist2D(Feet[0].At, Want[0]) < 3.6 && FVector::Dist2D(Feet[1].At, Want[1]) < 3.6);
-    if ((bFeet || Planted <= 0.f) && Since > .5f && Left.SizeSquared() < .25 && Back.Size() < .6 && Over.Size() < .6 && Nod.Now.Size() < .6 && Arms.Now.X < .02 && Arms.Now.Y < .02 && Down.Now.X < .4 && Shaky < .15f)
+    if ((bFeet || Planted <= 0.f) && Since > .5f && Left.SizeSquared() < .25 && Back.Size() < .6 && Over.Size() < .6 && Nod.Now.Size() < .6 && Arms.Now.X < .02 && Arms.Now.Y < .02 && Down.Now.X < .4 && Grip < .02f && Shaky < .15f)
     {
         const float Keep = Shaky;
         const int32 Did = Steps;

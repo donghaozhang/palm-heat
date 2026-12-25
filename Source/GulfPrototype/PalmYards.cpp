@@ -356,10 +356,12 @@ void UPalmYards::Park(int32 Which, const FTransform& At)
     UMaterialInterface* const Paint = LoadObject<UMaterialInterface>(nullptr, Is->Paint, nullptr, LOAD_NoWarn | LOAD_Quiet);
     const struct { const TCHAR* Name; FVector Offset; bool bPainted; } Pieces[] = {{TEXT("Cabin"), FVector::ZeroVector, true}, {TEXT("Door_L"), Is->LeftHinge, true}, {TEXT("Door_R"), Is->RightHinge, true},
         {TEXT("Wheel_FL"), Is->WheelFL, false}, {TEXT("Wheel_FR"), Is->WheelFR, false}, {TEXT("Wheel_RL"), Is->WheelRL, false}, {TEXT("Wheel_RR"), Is->WheelRR, false}};
+    constexpr float Turned[] = { -16.f, 3.f, 18.f, -11.f, 14.f };           // hardly anybody turns his front wheels straight when he has parked
     for (const auto& Piece : Pieces)
     {
+        const bool bFront = FCString::Strncmp(Piece.Name, TEXT("Wheel_F"), 7) == 0;
         UStaticMesh* const Mesh = LoadObject<UStaticMesh>(nullptr, *(Prefix + Piece.Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
-        UStaticMeshComponent* const Part = Put(Mesh, FTransform(FRotator(0., 180., 0.), Piece.Offset) * At, Piece.bPainted ? 0.f : WheelFar, Piece.bPainted);
+        UStaticMeshComponent* const Part = Put(Mesh, FTransform(FRotator(0., bFront ? 180. + Turned[Cars % UE_ARRAY_COUNT(Turned)] : 180., 0.), Piece.Offset) * At, Piece.bPainted ? 0.f : WheelFar, Piece.bPainted);
         if (!Part) return;
         Part->SetEvaluateWorldPositionOffset(false);
         for (int32 Slot = 0; Paint && Piece.bPainted && Slot < Part->GetNumMaterials(); ++Slot)

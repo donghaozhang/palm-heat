@@ -22,9 +22,9 @@ TAutoConsoleVariable<float> CVarPoliceThrow(TEXT("palm.Police.Throw"), 1.f, TEXT
 // One lamp of these shines at a time where there were three, and a car more has them for that.
 constexpr int32 ThrowMost = 3;
 constexpr double ThrowFull = 6000., ThrowFrom = 8500.;
-constexpr float ThrowLux = 7.f, ThrowReach = 2600.f, ThrowFalls = 4.f;      // six at five metres, five at eight, three at twelve, one and a half at fifteen; a street lamp gives one or two below it
+constexpr float ThrowLux = 8.f, ThrowReach = 2600.f, ThrowFalls = 6.f;      // six at five metres, four at eight, two at twelve, less than one at fifteen, so that a wall is deep in colour by the car and its own colour at the far end; a street lamp gives one or two below it
 const FLinearColor ThrowTints[2] = { FLinearColor(1.f, .03f, .015f), FLinearColor(.05f, .24f, 1.f) };
-constexpr float ThrowShares[2] = { 1.f, 1.35f };            // the eye takes so deep a blue for darker
+constexpr float ThrowShares[2] = { 1.f, 1.15f };            // the eye takes so deep a blue for darker
 
 constexpr int32 WashMost = 2;                               // only the nearest cars, for each beam costs a little
 constexpr double WashFull = 6500., WashFrom = 9000.;        // whole so near to the camera, and gone so far from it, in centimetres
@@ -140,6 +140,13 @@ float FPalmPoliceWash::Night(const UWorld* World)
     return World && CVarPoliceThrow.GetValueOnGameThread() > 0.f ? FMath::Clamp((PalmCity::Dark(World) - .15f) / .35f, 0.f, 1.f) : 0.f;
 }
 
+// Half a turn for each side, with a dip in the middle: the double beat of such a bar, and yet the wall goes dark no more than three times a second.
+float FPalmPoliceWash::Beat(double Turns, int32 Side)
+{
+    const double Phase = 2. * FMath::Frac(Turns - .5 * Side);
+    return Phase <= 0. || Phase >= 1. ? 0.f : float(FMath::Pow(FMath::Sin(UE_DOUBLE_PI * Phase), .45) * (1. - .45 * FMath::Exp(-FMath::Square((Phase - .5) / .09))));
+}
+
 void FPalmPoliceWash::Dress(UPointLightComponent& Lamp, int32 Side, bool bThrows, float RadiusWas, const FLinearColor& TintWas)
 {
     // Not with the square of the way: the roof under it would be white long before a wall across the street showed anything.
@@ -176,13 +183,12 @@ void FPalmPoliceWash::Throw(APalmVehicle& V, const TWeakObjectPtr<UPointLightCom
         W.Bar[K] = Lamp;
         if (Lamp->IsVisible() != bOn) Lamp->SetVisibility(bOn);
         if (!bOn) continue;
-        // The lens flashes twice, but the street swells and fades once: twice that often it was a flicker that hurt. While it shines the lamp goes from one side of the car to the other,
-        // as the mirror in such a bar throws it, so the light wanders over a face and over the wet road.
-        const double Way = UE_DOUBLE_TWO_PI * (Turns - .5 * K), Swing = FMath::Sin(Way);
-        const float Swell = Swing > .01 ? float(FMath::Pow(Swing, .6)) : 0.f;
+        // While it shines the lamp goes from one side of the car to the other, as the mirror in such a bar throws it, so the light wanders over a face and over the wet road.
+        const double Way = UE_DOUBLE_TWO_PI * (Turns - .5 * K);
+        const float Swell = Beat(Turns, K);
         Lamp->SetIntensity(ThrowLux * ThrowShares[K] * Gain * W.Share * Swell);      // at nothing the renderer leaves it out
         if (Swell > 0.f) Lamp->SetRelativeLocation(Lens[K] + Along * (70. * FMath::Cos(Way)) + FVector(0., 0., 70.));
-        W.Flash[K] = (.35f * Swell + .65f * Shines[K]) * W.Share * Gain;
+        W.Flash[K] = Swell * W.Share * Gain;
         if (const USceneComponent* const Parent = Lamp->GetAttachParent()) W.Lens[K] = Parent->GetComponentTransform().TransformPosition(Lens[K]);
     }
 

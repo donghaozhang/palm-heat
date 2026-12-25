@@ -14,6 +14,7 @@ class UMaterialInterface;
 class USpotLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 
 // The houses behind the hotels stand on ground floors that are only painted on: windows, doors and all lie in one plane with the wall. This builds that floor before it, see
 // PalmFrontShapes: piers, deep windows with rooms behind the glass, doors on steps, signs, awnings, pipes and boxes. Where the windows are is in the table of UPalmFarTown; what
@@ -37,6 +38,7 @@ public:
 private:
     enum class EStage : uint8 { Waits, Dyes, Looks, Asks, Shapes, Builds, Stands, Nothing };
     struct FStock;                                                  // what is made in the background
+    struct FSuite;                                                  // the furnished rooms, which are made once and then kept
     struct FKind { FName Mesh; int32 First = 0, Count = 0; };       // of house, and its rows in the table
     struct FHouse { FTransform At; TWeakObjectPtr<UStaticMeshComponent> Part; int32 First = 0, Count = 0; };
     struct FPlan { PalmFrontShapes::FWall Is; FTransform At; int32 House = 0; };
@@ -52,6 +54,8 @@ private:
     bool Dye();                     // one picture or some paints a call; true when all are there
     void Build(int32 I);
     void Glaze();                   // all panes at once
+    void Furnish();                 // sends for the rooms behind them
+    void Hang();                    // and puts them there as soon as they have come
     void Shine(float Night);
     void Throw(float DeltaSeconds, float Night, const FVector& Eye, const FVector& Ahead);
     UMaterialInstanceDynamic* Paint(int32 Slot);
@@ -62,8 +66,10 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Base;           // solid, cut out, the glass, and the cards that shine
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;    // by slot, and last the cards
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Panes;    // one, or by room where the glass is the map's
+    UPROPERTY(Transient) TObjectPtr<UTexture2D> Rooms;                          // furnished; stays when all else is taken away
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
-    UE::Tasks::FTask Painting, Shaping;
+    TSharedPtr<FSuite, ESPMode::ThreadSafe> Suite;
+    UE::Tasks::FTask Painting, Shaping, Furnishing;
     TArray<FKind> Kinds;
     TArray<FHouse> Houses;
     TArray<FPlan> Plans;
@@ -77,7 +83,7 @@ private:
     uint32 Seen = 0;                // which raising of UPalmWestEnd they leave room for
     int32 LevelNow = 0, Next = 0, Waited = 0, Refused = 0, Held = 0, Decides = 0, Matched = 0, NamesApart = 0;         // Held: places along the walls that something else stands before. Matched: houses that have a colour of their own.
                                                                                                                         // NamesApart: how many metres there are at least between two shops of one name
-    float NightShown = -1.f, RainShown = -1.f, Bright = 1.f;
+    float NightShown = -1.f, RainShown = -1.f, Bright = 1.f, Lights = 1.f;      // Lights: of the rooms, which go on when their pictures have come
     double ChooseAt = 0., Seconds = 0.;
-    bool bGlass = false, bFew = false;
+    bool bGlass = false, bFurnished = false, bWanted = true, bFew = false;     // bGlass: the glass is ours. bFurnished: and it looks into real rooms
 };

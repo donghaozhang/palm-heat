@@ -28,8 +28,10 @@ private:
     UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Light;
     TArray<TWeakObjectPtr<UPrimitiveComponent>> Marked;     // told to mind this light
     TArray<TWeakObjectPtr<UPrimitiveComponent>> HeroMarked; // the player's, only while he is filmed
+    FVector EyeWas = FVector::ZeroVector;
+    FRotator LookedWas = FRotator::ZeroRotator;
     double NextLook = 0.;
-    float Shines = 0.f;
+    float Shines = 0.f, Fresh = 0.f;
     bool bAnybody = false, bNear = false, bHero = false, bCar = false;
 
     void Off();

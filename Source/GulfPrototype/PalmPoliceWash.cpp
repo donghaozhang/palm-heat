@@ -15,7 +15,7 @@ TAutoConsoleVariable<float> CVarPoliceWash(TEXT("palm.Police.Wash"), 1.f, TEXT("
 
 constexpr int32 WashMost = 2;                               // only the nearest cars, for each beam costs a little
 constexpr double WashFull = 6500., WashFrom = 9000.;        // whole so near to the camera, and gone so far from it, in centimetres
-constexpr float WashLux = 7.f, WashReach = 2700.f;
+constexpr float WashLux = 6.f, WashReach = 2700.f;          // on a house at twelve metres three are left: a third as much as the searchlight throws there, and it is red and not white
 const FLinearColor WashTints[2] = { FLinearColor(1.f, .02f, .01f), FLinearColor(.02f, .13f, 1.f) };
 
 struct FWash

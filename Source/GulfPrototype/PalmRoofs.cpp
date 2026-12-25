@@ -227,12 +227,24 @@ void UPalmRoofs::Clear()
     bShown = true;
 }
 
+bool UPalmRoofs::IsDecided() const
+{
+    return Stage >= EStage::Builds || bFailed || CVarRoofs.GetValueOnGameThread() == 0 || CVarRoofsColour.GetValueOnGameThread() == 0;
+}
+
+int32 UPalmRoofs::SchemeOf(const UStaticMeshComponent* House) const
+{
+    if (!House || !bColour || !bShown || Stage < EStage::Builds) return INDEX_NONE;
+    const FHouse* const Its = Houses.FindByPredicate([House](const FHouse& Each) { return Each.Is.Get() == House; });
+    return Its ? Its->Scheme : INDEX_NONE;
+}
+
 bool UPalmRoofs::WallOf(const UStaticMeshComponent* House, FLinearColor& Seen) const
 {
-    if (!House || !bColour || !bShown || Stage < EStage::Builds) return false;
-    for (const FHouse& Each : Houses)
-        if (Each.Is.Get() == House) { Seen = PalmHouseInk::Seen(Each.Scheme * PalmHouseInk::PerScheme + PalmHouseInk::Wall); return true; }
-    return false;
+    const int32 Scheme = SchemeOf(House);
+    if (Scheme == INDEX_NONE) return false;
+    Seen = PalmHouseInk::Seen(Scheme * PalmHouseInk::PerScheme + PalmHouseInk::Wall);
+    return true;
 }
 
 bool UPalmRoofs::Look()

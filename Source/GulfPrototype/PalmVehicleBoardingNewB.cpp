@@ -1114,7 +1114,8 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     const bool bApproach = FromStance > (S.bOut && GPalmBoardKerb != 0 ? 74.f : 45.f) || (GPalmBoardBodies != 0 && !S.bOut && FMath::Abs(F0 - NbStanceFacing) >= 100.f);
 
     const float ChestAhead = float(FVector2D::DotProduct(FVector2D(Chest0 - P0), FVector2D(FMath::Cos(FMath::DegreesToRadians(F0)), FMath::Sin(FMath::DegreesToRadians(F0)))));
-    S.bSettle = bApproach && S.Neutral.Num() == Bones && (ChestAhead > 9.f || HandUp > 5.f);
+    S.bSettle = S.Neutral.Num() == Bones && ((S.bTouch && !S.bOut) || (bApproach && (ChestAhead > 9.f || HandUp > 5.f)));       // however he stood: the leaf passes his shoulder by a hand's breadth
+    S.SettleTo = .45f;
     float Shift = 0.f, FaceBase = 0.f, WayLength = 0.f;
     int32 Steps = 0;
     if (bApproach)

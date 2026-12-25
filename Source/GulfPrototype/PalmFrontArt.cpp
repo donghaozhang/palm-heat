@@ -581,7 +581,7 @@ void Square(int32 Which, FVector2f& A, FVector2f& B) { Corners(SquareCell(Round(
 
 int32 RoomOf(int32 Name)
 {
-    static const int32 Its[Names] = {1, 1, 6, 0, 8, 7, 9, 8, 8, 11, 7, 6, 10, 7, 11, 8, 6, 7, 6, 9, 11, 8, 1, 0, 6, 8, 10, 10};
+    static const int32 Its[Names] = {1, 1, 6, 0, 8, 7, 9, 8, 8, 11, 12, 6, 10, 7, 13, 12, 6, 7, 6, 14, 11, 8, 1, 0, 6, 8, 15, 10};
     return Its[Round(Name, Names)];
 }
 

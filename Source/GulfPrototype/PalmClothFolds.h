@@ -11,9 +11,9 @@ class USkeletalMesh;
 class USkinnedMeshComponent;
 
 // Clothes that move with who wears them. On the few people nearest to the lens the cloth is creased where a joint is bent, and smooth again when it is straight: in the crook of the arm, behind the
-// knee, before the hip, round the waist when he turns, from the armpit when the arm goes up. What hangs loose comes half a beat after him, and stirs in the wind: the hem of a shirt, the legs of his
-// trousers.
-// A shirt that is tucked in stays in his belt and hangs over it a little.
+// knee, before the hip, round the waist when he turns, from the armpit when the arm goes up. What hangs loose comes half a beat after him, and stirs in the wind: the hem of a shirt, its sleeves, the
+// legs of his trousers.
+// A shirt that is tucked in stays in his belt, and is full above it. Trousers with a crease ironed in keep it.
 // And every stuff is its own: denim has a slanting thread and is worn pale at the edges, a T-shirt is knitted, leather has a grain and shines on its creases.
 // There is no cloth to solve. A few angles a body are written here once a frame as numbers of its figure, and the paint of the cloth draws the folds from them (M_PalmCloth). Nobody's paint is
 // changed for it, but for what stuff it is: that is told once to the paints UPalmSkin made.
@@ -53,7 +53,7 @@ private:
         bool bWoman = false, bSits = false, bLeaves = false;
         int32 Bone[Bones];                                  // of the leader
         FQuat Hips = FQuat::Identity, Chest = FQuat::Identity;      // back from how the bone is turned in the pose the figure was made in
-        FHangs Hem, Leg[2];
+        FHangs Hem, Leg[2], Cuff[2];
         float On = 0.f;                                     // 0 none of it, 1 all
         float Said[8] = {};                                 // elbows, knees, thighs, turn, bend: for the line in the log
     };

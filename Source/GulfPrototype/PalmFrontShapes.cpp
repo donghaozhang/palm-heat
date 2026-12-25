@@ -159,7 +159,6 @@ void Drape(const FMason& Is, double R0, double R1, double U0, double U1, float V
         }
 }
 
-// Canvas on an iron frame: it hangs through a little, is as thick as cloth is, and has a hem of tongues, one to a stripe.
 // Close before what has grown old, a piece of that picture. A: its upper left corner; from there it goes to the right and down along Low. Past: where along the picture it begins,
 // V0 and V1: from which part of its height to which.
 void Soil(FPalmModel& On, const FVector& A, const FVector& Low, double Long, double Tall, EPalmStain Kind, double Past, double V0, double V1)
@@ -187,6 +186,7 @@ void Spill(FPalmModel& On, double At, double Up, double O, double Half, double L
     On.Quad(FVector(At - Half, Up, O), FVector(At + Half, Up, O), FVector(At + Half, Up - Is, O), FVector(At - Half, Up - Is, O), P, Q, FPalmModel::Solid);
 }
 
+// Canvas on an iron frame: it hangs through a little, is as thick as cloth is, and has a hem of tongues, one to a stripe.
 void Awning(const FMason& Is, FMade& Made, double R0, double R1, double Top, double From, double Reach, double Drop, EPalmSkin Cloth, EPalmInk Iron)
 {
     constexpr int32 Steps = 3;

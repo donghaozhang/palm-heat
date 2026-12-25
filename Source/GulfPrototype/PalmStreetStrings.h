@@ -14,7 +14,8 @@ class UStaticMesh;
 
 // What hangs over the streets behind the hotels, so that no two blocks look alike: bulbs in a zigzag, red and gold lanterns, coloured pennants, or neon arches
 // with a light that runs down the street. The blocks are the lanes of the table PalmMapBeach_Dress.inl; without rows nothing is done.
-// Every span is one copy of a mesh made here, so a whole street is a handful of parts. palm.Strings 0 takes them away.
+// Every span is one copy of a mesh made here, so a whole street is a handful of parts. Two more meshes of each kind are for further away, where wires, bulbs and tubes
+// are thinner than a dot of the picture. palm.Strings 0 takes all of it away, and palm.Strings.Far 0 only what is for further away.
 UCLASS()
 class GULFPROTOTYPE_API UPalmStreetStrings : public UTickableWorldSubsystem
 {
@@ -32,6 +33,7 @@ private:
     enum EGlow : uint8 { Bulb, Red, Gold, TubeA, TubeB = TubeA + 3, Glows = TubeB + 3 };
     struct FSpan { ETheme Theme = Bulbs; int32 Block = 0, Phase = 0; FTransform At; };      // over the middle of the road, its X along the street
     struct FLight { TWeakObjectPtr<UPointLightComponent> Part; int32 Span = INDEX_NONE; float Level = 0.f; };
+    struct FPart { TWeakObjectPtr<UInstancedStaticMeshComponent> Part; int32 Copy = 0; };
 
     void Clear();
     void Plan();
@@ -39,19 +41,23 @@ private:
     bool Shape();               // one mesh a call; true when all are made
     void Place();
     void Hang();
-    void Shine(double Now);
+    uint32 Sees(const FVector& Eye) const;      // which of the copies are near enough to be drawn, by bits
+    void Shine(double Now, uint32 Seen);
     void Lights(float DeltaSeconds, double Now);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Paints;
-    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glow;         // by EGlow
-    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;                    // by ETheme
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Glow;         // by copy and EGlow
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;                    // by copy and ETheme
     FPalmBlack Black;
     TArray<FSpan> Spans;
     TArray<FLight> Lit;
-    TArray<int32, TInlineAllocator<4>> Best;
-    float Shown[Glows] = {}, FarNow = 0.f;
+    TArray<FPart> Parts;
+    TArray<int32, TInlineAllocator<8>> Best;
+    TArray<float> Shown;        // by copy and EGlow, how bright
+    float FarNow = 0.f;
     EStage Stage = EStage::Waits;
     double Began = -1., ShineAt = 0., ChooseAt = 0., Seconds = 0.;
     int32 Next = 0, Refused = 0;
+    bool bOld = false;          // palm.Strings.Far is 0
 };

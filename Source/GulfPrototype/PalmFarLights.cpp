@@ -355,7 +355,8 @@ void UPalmFarLights::Show(const FVector& Eye)
     UE_LOG(LogTemp, Display, TEXT("PALM_FARLIGHTS lit dark=%.2f parts=%d of %d bright=%.2f wind_m=%.0f"), Dark, Shown, Parts.Num(), Bright, Wind / 100.f);
 }
 
-// The camera finds its place after everybody's tick, and ours does nothing while the picture fades in. Asked there, the palms would lack their lights for a picture after every cut.
+// The camera finds its place after everybody's tick, and ours does nothing while the picture fades in. Asked there, the palms would lack their lights for a picture after
+// every cut. The engine calls this in every frame but not in a pause; there Tick does.
 void UPalmFarLights::AfterCamera(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
     if (World != GetWorld() || Stage != EStage::Stands || !IsValid(Holder)) return;
@@ -372,6 +373,7 @@ void UPalmFarLights::Tick(float DeltaSeconds)
         if (Stage != EStage::Waits) Clear();
         return;
     }
+    if (World->IsPaused()) AfterCamera(World, LEVELTICK_All, 0.f);      // the title page is a pause
     if (Stage == EStage::Nothing || !PalmMap::Of(World).bPalms || !Black.Look(World)) return;
     if (Stage != EStage::Waits && !IsValid(Holder)) { Clear(); return; }
     if (Stage == EStage::Stands)

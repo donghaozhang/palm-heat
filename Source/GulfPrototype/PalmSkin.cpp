@@ -57,8 +57,8 @@ TAutoConsoleVariable<int32> CVarPalmSkinLeather(TEXT("palm.Skin.Leather"), 1,
 constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
 // The hair of the roster is made of strips, and each maker laid his strips out on the picture in his own way. Who has which at which place of his figure:
-// F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men and which of its six cuts. Braids are not among them and keep what they have.
-const TCHAR* const PalmHairOf = TEXT("F01 12F;F02 16T;F03 16F;F04 17T 18F;F05 13L;F07 14L;F08 14F 15F;F09 12F 14T;F10 13L;F11 13F 14F;F12 14T;F14 13L;F15 12T;F17 14L;F18 14F;")
+// F all of the height, T with the ends up, L with the ends down, B beards, M short hair of men. A number says which of eight cuts it is, for those that show where they begin. Braids are not among them and keep what they have.
+const TCHAR* const PalmHairOf = TEXT("F01 12F;F02 16T7;F03 16F;F04 17T7 18F;F05 13L;F07 14L;F08 14F8 15F;F09 12F 14T7;F10 13L;F11 13F8 14F;F12 14T7;F14 13L;F15 12T7;F17 14L;F18 14F;")
     TEXT("M01 12B;M02 14M1;M03 11B 12B;M04 12M2;M05 12M3;M06 12B;M07 14M4;M10 15M1;M11 13M5 14M6;M12 12M1 16B;M14 14M3;M16 13B;M17 12M1;M18 14B;M21 11M5 12M6;M22 15B;M23 12B;M24 18B;")
     TEXT("M26 13B 14B;M30 14B 17M3;M31 13B 15M4;M32 15M1;M33 13M2;M34 12B 13M1;M35 15M1;M37 11B 14M2;M39 13B 14M1;M40 13M2");
 
@@ -753,11 +753,11 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
             if (Body.Beard <= .7f && Body.Beard > .2f) Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard * (Body.Short < .5f ? .5f : .85f));
             Made->SetScalarParameterValue(TEXT("Reach"), Body.bWoman ? 0.f : Body.Beard > .7f ? 1.8f : 1.2f);
             Made->SetVectorParameterValue(TEXT("Crop"), Body.Crop);
-            // On the skin a little of it is seen beyond where the strips begin, and those begin elsewhere in every cut. The last two are of men who are bald on top.
-            static const float Front[] = { 0.f, -1.5f, -1.f, -.2f, 0.f, 9.f, 9.f }, Temple[] = { 0.f, 1.9f, 1.4f, 0.f, 1.2f, .6f, .6f };
+            // On the skin a little of it is seen beyond where the strips begin, and those begin elsewhere in every cut. Five and six are of men who are bald on top, seven and eight of women.
+            static const float Front[] = { 0.f, -1.5f, -1.f, -.2f, 0.f, 9.f, 9.f, -1.4f, 0.f }, Temple[] = { 0.f, 1.9f, 1.4f, 0.f, 1.2f, .6f, .6f, .9f, 0.f };
             Made->SetScalarParameterValue(TEXT("Temple"), Temple[Body.Cut]);
             // Where it begins in front, over how much it comes up, how high at the sides it is full, and the whiskers: all a little different from head to head.
-            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(.1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Front[Body.Cut] + Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
+            Made->SetVectorParameterValue(TEXT("Fade"), Body.bWoman ? FLinearColor(Front[Body.Cut] + .1f * Body.Arch, 1.3f, 3.f, -1.2f) : FLinearColor(Front[Body.Cut] + Body.Bare + .18f * Body.Arch - .2f, 1.9f + .15f * (Body.Arch % 3), 4.5f, .7f * (Body.Arch % 4) - .4f));
         }
         const FPalmSkinPaint Like = Paints[*From];
         Keep(Key, Made, Like.Rough, Like.Dry, Like.Soaked, Like.Tint, Like.Dark);

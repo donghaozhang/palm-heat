@@ -214,6 +214,7 @@ struct FPalmRideState
     PalmRide::FGears Gears;
     double Asked = -1.;                     // when he wanted to get out of it
     float Sat = 0.f, Rocks = 0.f;           // how much of him the seat carries, 0 to 1; how long the car still moves from it
+    float Aside = 0.f;                      // on which side he sits, -1 to 1
     double SatAt = -1.;                     // when that was
     bool bBox = false;                      // parked since the map began: it stands as its box does, for nobody has looked for the road under it yet
     uint8 Level = 2, Blind = 0;
@@ -740,7 +741,14 @@ float FPalmRide::Sits(const APalmVehicle& V)
     FTransform Seat = FTransform::Identity;
     for (int32 Bone = Body->GetRefSkeleton().FindBoneIndex(Pelvis); V.SeatedBones.IsValidIndex(Bone); Bone = Body->GetRefSkeleton().GetParentIndex(Bone)) Seat *= V.SeatedBones[Bone];
     const FVector Now = Man->GetRelativeTransform().TransformPosition(Man->GetBoneLocationByName(Pelvis, EBoneSpaces::ComponentSpace));
-    return 1.f - FMath::SmoothStep(4.f, 22.f, float(FVector::Dist(Now, (Seat * V.BoardingSeat).GetLocation())));
+    const FVector At = (Seat * V.BoardingSeat).GetLocation();
+    FPalmRideState* const S = V.Ride.Get();
+    if (!S || !S->bHeft) return 1.f - FMath::SmoothStep(4.f, 22.f, float(FVector::Dist(Now, At)));
+    // Through the other door he sits down over there and then moves across: the car carries him all the way.
+    const double Wide = FMath::Abs(At.Y);
+    const FVector On(At.X, FMath::Clamp(Now.Y, -Wide, Wide), At.Z);
+    S->Aside = FMath::Clamp(float(On.Y) / 36.f, -1.f, 1.f);
+    return 1.f - FMath::SmoothStep(4.f, 22.f, float(FVector::Dist(Now, On)));
 }
 
 bool FPalmRide::Calm(APalmVehicle& V, float Dt)
@@ -763,12 +771,15 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
     if (PalmRide::GWeight != 0)
     {
         const double Now = V.GetWorld()->GetTimeSeconds();
-        const float Sat = Sits(V), Gains = Now - S->SatAt < .5 ? Sat - S->Sat : 0.f, Much = Gains * FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .7f);
-        if (Gains != 0.f)
+        const bool bGoesOn = Now - S->SatAt < .5;
+        const float Was = S->Aside;
+        const float Sat = Sits(V), Gains = bGoesOn ? Sat - S->Sat : 0.f, Light = FMath::Pow(1450.f / FMath::Max(700.f, V.Road.MassKg), .7f), Much = Gains * Light;
+        const float Over = S->bHeft && bGoesOn ? Gains * S->Aside + .5f * Sat * (S->Aside - Was) : 0.f;           // to drop into a seat is more of a blow than to move over to the next one
+        if (Gains != 0.f || Over != 0.f)
         {
             const float Gives = !S->bHeft ? 1.f : S->bSports ? 2.1f : 1.3f;              // the quicker a spring answers, the more it takes to see it give
             S->Body.Rise -= 30.f * Gives * Much;
-            S->Body.LeanRate += (S->bHeft ? 25.f : 21.f) * Gives * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
+            S->Body.LeanRate += S->bHeft ? 25.f * Gives * Light * Over : 21.f * Much * FMath::Clamp(float(V.BoardingSeat.GetLocation().Y) / 36.f, -1.f, 1.f);
             S->Rocks = S->bHeft ? 1.8f : 1.2f;
             if (S->bHeft) S->Stood = 0.f;           // it may have stood here for a minute, but it is moving again (see the end of Step)
             if ((Sat > .5f) != (S->Sat > .5f)) UE_LOG(LogTemp, Display, TEXT("PALM_RIDE seat id=%s taken=%d box=%d"), *V.ModelId, Sat > .5f ? 1 : 0, S->bBox ? 1 : 0);

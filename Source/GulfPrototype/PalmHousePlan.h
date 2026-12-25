@@ -43,6 +43,7 @@ struct FPalmHouseOrder
 {
     struct FKeep { int32 Wall = 0; double R0 = 0., R1 = 0., Up = 0.; };     // somebody else's: nothing may stand out there below Up
     enum EManner : int32 { Deco, Tiled, Modern, Flats, Manners };
+    static constexpr double Fronts = 2400.;     // a wall with a road before it that is nearer than this is a front
 
     int32 Manner = Deco, Scheme = 0, Seed = 0;
     int32 Storeys = 0;                  // to put on the roof, back from the edge
@@ -66,11 +67,16 @@ struct FPalmHouseDress
     void Make(const FPalmHouseShape& Shape, const FPalmHouseOrder& Order);
 };
 
-/** Where one stands: its place and how it is turned, as the map has it. */
-struct FPalmHouseSite { int32 Shape = INDEX_NONE; FVector At = FVector::ZeroVector; double Yaw = 0.; };
+/** Where one stands: its place, how it is turned and how large it is, as the map has it. */
+struct FPalmHouseSite { int32 Shape = INDEX_NONE; FVector At = FVector::ZeroVector; double Yaw = 0., Size = 1.; };
 
 /** A straight piece of road: its middle, which way it runs, and its halves. */
-struct FPalmHouseRoad { double X = 0., Y = 0., Yaw = 0., HalfLong = 0., HalfWide = 0.; };
+struct FPalmHouseRoad
+{
+    double X = 0., Y = 0., Yaw = 0., HalfLong = 0., HalfWide = 0.;
+    /** How far that is from its edge, 0 on it. */
+    double Off(const FVector& At) const;
+};
 
 /** Gives every house its manner, colour, storeys and tower: a quarter has a manner of its own, two neighbours are never alike, and their roofs are not in one line.
     The same town every time. Room for a wall is measured between these houses only. */

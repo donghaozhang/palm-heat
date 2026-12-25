@@ -717,7 +717,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
             if (Tall < .36) Score -= 7.f * float(1. - Tall / .36);
             if (Before.Runs == 0) Score += Shot.Kind == EKind::Nose || Shot.Kind == EKind::Side ? 3.f : Shot.Kind == EKind::Kerb ? 0.f : -1.5f;        // how he sets off
             else if (Shot.Kind == EKind::Nose || Shot.Kind == EKind::Side) Score += 1.2f;
-            if (Shot.Kind == EKind::Low && !Shown(Him, Eye, Shot.Tells)) Score -= 12.f;
+            if (Shot.Kind == EKind::Low && (Before.Feet > 0 || !Shown(Him, Eye, Shot.Tells))) Score -= 12.f;
         }
         if (bFlees)
         {

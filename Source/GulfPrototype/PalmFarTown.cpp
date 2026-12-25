@@ -36,20 +36,22 @@ const FPaneRow Panes[] = {
 constexpr int32 AddedCount = UE_ARRAY_COUNT(Added) - 1, PaneCount = UE_ARRAY_COUNT(Panes) - 1;
 
 // What is behind a lit window. Room: which of the paint's four, or -1 for a drawn curtain with a lamp behind it, in that colour. Turn: how the room is turned.
-// Dusk: how dark it is when these are switched on. Till: the hour they go out, counted on after midnight. Share: how often one is taken.
+// Bright: of the window as a whole, about what a lit one near by has. Dusk: how dark it is when these are switched on. Till: the hour they go out, counted on after
+// midnight. Share: how often one is taken.
 struct FLitRow { int32 Room, Turn; FLinearColor Colour; float Bright, Dusk, Till; int32 Share; };
 const FLitRow LitRows[] = {
-    {0, 0, {0.f, 0.f, 0.f}, 1.9f, .08f, 25.6f, 5},
-    {1, 1, {0.f, 0.f, 0.f}, 1.4f, .17f, 24.6f, 5},
-    {2, 2, {0.f, 0.f, 0.f}, 2.2f, .11f, 48.f, 4},
-    {3, 3, {0.f, 0.f, 0.f}, 1.1f, .30f, 48.f, 4},
-    {1, 2, {0.f, 0.f, 0.f}, .8f, .45f, 26.5f, 3},
+    {0, 0, {0.f, 0.f, 0.f}, .65f, .08f, 25.6f, 5},
+    {1, 1, {0.f, 0.f, 0.f}, .55f, .17f, 24.6f, 5},
+    {2, 2, {0.f, 0.f, 0.f}, .50f, .11f, 48.f, 4},
+    {3, 3, {0.f, 0.f, 0.f}, .50f, .30f, 48.f, 4},
+    {1, 2, {0.f, 0.f, 0.f}, .32f, .45f, 26.5f, 3},
     {-1, 0, {1.f, .58f, .24f}, .9f, .21f, 48.f, 4},
     {-1, 0, {1.f, .34f, .40f}, .7f, .40f, 25.2f, 1},
     {-1, 0, {.40f, .62f, 1.f}, .75f, .35f, 27.f, 2}};
 constexpr int32 LitCount = UE_ARRAY_COUNT(LitRows), RoofLamps = LitCount;
 const FLinearColor Plain(1.f, .70f, .42f);      // for a room without the paint that has rooms
 const FName RoomNames[] = {TEXT("Interior TexCube"), TEXT("Param"), TEXT("Param_1"), TEXT("Param_2")};
+constexpr float RoomGain[] = {.9f, 5.1f, 17.f, 2.6f};       // the pictures of the rooms were taken in very different light: the first is twenty times as bright as the third
 
 // A window near by has bars; then it is plain; then it also stands further off the wall, which is drawn coarser out there and would swallow it. Each is taken over
 // by the next where the bars, and then the step away from the wall, are about a dot of the picture. Off, Till: centimetres off the wall, and up to where.
@@ -235,7 +237,7 @@ UMaterialInstanceDynamic* UPalmFarTown::Glow(int32 Which)
     UTexture* Picture = nullptr;
     if (Room->GetTextureParameterValue(RoomNames[Row.Room], Picture) && Picture)
         for (const FName& Name : RoomNames) Made->SetTextureParameterValue(Name, Picture);
-    Made->SetScalarParameterValue(Brightness, Row.Bright * Bright);
+    Made->SetScalarParameterValue(Brightness, Row.Bright * RoomGain[Row.Room] * Bright);
     return Made;
 }
 
@@ -245,7 +247,7 @@ void UPalmFarTown::Shine(int32 Which)
     if (!Paint || Which == RoofLamps) return;
     const FLitRow& Row = LitRows[Which];
     const float Value = Row.Bright * Bright * FMath::Lerp(Least, 1.f, Levels[Which]);
-    if (Row.Room >= 0 && Room) Paint->SetScalarParameterValue(Brightness, Value);
+    if (Row.Room >= 0 && Room) Paint->SetScalarParameterValue(Brightness, Value * RoomGain[Row.Room]);
     else Paint->SetVectorParameterValue(GlowName, (Row.Room < 0 ? Row.Colour : Plain) * Value);
 }
 

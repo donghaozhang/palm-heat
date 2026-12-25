@@ -901,7 +901,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
 {
     const FPalmRun2GameIn& G = Game;
     MeetMoved[0] = MeetMoved[1] = FVector::ZeroVector;
-    if (!GPalmRun2B || !bPlayer || (G.MeetArms <= 0.f && G.MeetT < 0.f && G.Hold <= 0.f))
+    if (!GPalmRun2B || !bPlayer || (G.MeetArms <= 0.f && G.MeetT < 0.f && G.Hold <= 0.f && G.MeetKeep <= 0.f && G.MeetStay <= 0.f))
     {
         MeetSerial = 0;
         return;
@@ -938,11 +938,13 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
 
     const float T = G.MeetT;
     const float Let = (1.f - FMath::SmoothStep(0.f, 1.f, G.MeetRel)) * (1.f - G.MeetOut);
-    const float WBody = (T < 0.f ? 0.f : FMath::SmoothStep(0.f, 1.f, (T + .5f * G.MeetBodyIn) / G.MeetBodyIn)) * Let;
+    const float WBody = (T < 0.f ? 0.f : FMath::SmoothStep(0.f, 1.f, (T + G.MeetAhead * G.MeetBodyIn) / G.MeetBodyIn)) * Let;
     const float WStand = WBody * FMath::SmoothStep(0.f, 1.f, G.MeetStand);
     const float WArms = FMath::Max(T < 0.f ? 0.f : 1.f, FMath::SmoothStep(0.f, 1.f, G.MeetArms)) * Let;
 
     const double Keep = G.Hold * G.HoldRock * (1. - WBody);
+    const float WLegs = FMath::Max(WStand, FMath::SmoothStep(0.f, 1.f, G.MeetStay)), WHand = FMath::SmoothStep(0.f, 1.f, G.MeetKeep);
+    const double LeansIn = 4.5 * WHand * (1. - WBody);
 
     const double Tt = FMath::Max(T, 0.f), End = G.MeetEnd;
 
@@ -985,10 +987,10 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
             Fin[I].AddToTranslation(-B.F * (double(G.HoldBack) * G.Hold * (1. - WStand)) - B.L * KeepShift);
             FinLocal[I] = Fin[I].GetRelativeTransform(AboveShown);
         }
-        if (Keep > 0. && (I == KSpine1 || I == KNeck1))
+        if ((Keep > 0. || LeansIn > 0.) && (I == KSpine1 || I == KNeck1))
         {
 
-            Fin[I].SetRotation((Run2Toward(B.L, B.U, I == KSpine1 ? KeepRoll : -.5 * KeepRoll) * Run2Toward(B.U, B.F, I == KSpine1 ? -Keep : .5 * Keep) * Fin[I].GetRotation()).GetNormalized());
+            Fin[I].SetRotation((Run2Toward(B.L, B.U, I == KSpine1 ? KeepRoll : -.5 * KeepRoll) * Run2Toward(B.U, B.F, I == KSpine1 ? LeansIn - Keep : .5 * (Keep - LeansIn)) * Fin[I].GetRotation()).GetNormalized());
             FinLocal[I] = Fin[I].GetRelativeTransform(Fin[I - 1]);
         }
     }
@@ -1000,7 +1002,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
         FinLocal[Clav] = ShownLocal[Clav];
         Fin[Clav] = FinLocal[Clav] * Fin[KSpine5];
         const bool bFree = G.Armed == 0 || (G.Armed == 1 && Side == 0);
-        const float W = bFree ? WArms : 0.f;
+        const float W = !bFree ? 0.f : Side == G.MeetKeepSide ? FMath::Max(WArms, WHand) : WArms * G.MeetOther;
         FTransform U0 = ShownLocal[Upper] * Fin[Clav], L0 = ShownLocal[Lower] * U0, H0 = ShownLocal[Hand] * L0;
         if (W > 0.f)
         {
@@ -1068,7 +1070,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
         To[Other] = B.Origin + B.F * FMath::Clamp(FVector::DotProduct(To[Lead] - B.Origin, B.F) - G.MeetStagger, -34., 6.) + B.L * ((Other == 0 ? 1. : -1.) * 1.05 * B.HipHalf) + B.U * B.AnkleH;
         for (int32 Side = 0; Side < 2; ++Side) MeetToW[Side] = MeshToWorld.TransformPosition(To[Side]);
     }
-    if (T < 0.f || MeetSerial != G.MeetSerial) MeetStepT = 0.f;
+    if ((T < 0.f && G.MeetStay <= 0.f) || MeetSerial != G.MeetSerial) MeetStepT = 0.f;
     else MeetStepT += Dt;
     const double StepK = MeetSerial != G.MeetSerial ? 0. : FMath::SmoothStep(0., 1., (double(MeetStepT) + .03) / G.MeetStep);
     for (int32 Side = 0; Side < 2; ++Side)
@@ -1076,7 +1078,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
         const int32 Thigh = Side == 0 ? KThighL : KThighR, Calf = Thigh + 1, Foot = Thigh + 2, Ball = Thigh + 3;
         const FVector OutDir = B.L * (Side == 0 ? 1. : -1.);
         FTransform T0 = ShownLocal[Thigh] * Fin[KPelvis], C0 = ShownLocal[Calf] * T0, F0 = ShownLocal[Foot] * C0;
-        const bool bPlaced = WStand > 0.f && MeetSerial == G.MeetSerial;
+        const bool bPlaced = WLegs > 0.f && MeetSerial == G.MeetSerial;
         if (bPlaced)
         {
             FVector Ankle = FMath::Lerp(MeshToWorld.InverseTransformPosition(MeetFromW[Side]), MeshToWorld.InverseTransformPosition(MeetToW[Side]), StepK);
@@ -1087,7 +1089,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
             AnimationCore::SolveTwoBoneIK(T0, C0, F0, Hip + B.F * 1000. + OutDir * 70., Ankle, false, 1., 1.);
             F0.SetRotation(FQuat::Slerp(Shown[Foot].GetRotation(), Ref[Foot].GetRotation(), StepK));
         }
-        const float W = bPlaced ? WStand : 0.f;
+        const float W = bPlaced ? WLegs : 0.f;
         FinLocal[Thigh].Blend(ShownLocal[Thigh], T0.GetRelativeTransform(Fin[KPelvis]), W);
         Fin[Thigh] = FinLocal[Thigh] * Fin[KPelvis];
         FinLocal[Calf].Blend(ShownLocal[Calf], C0.GetRelativeTransform(T0), W);

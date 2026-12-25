@@ -147,6 +147,7 @@ void PalmGiveEyes(UMaterialInstanceDynamic& Paint, bool bWoman)
 }
 
 constexpr uint32 PalmTeeth = 8350;         // so large are the teeth and the tongue, in one piece, in everybody
+constexpr uint32 PalmChin = 13114;         // and a beard on the chin alone
 
 /** The place of a part of so many triangles. Every figure has lashes and brows, under a paint that shows nothing; what else is under it are shells of another size. */
 int32 PalmPlaceOf(const USkeletalMesh& Mesh, uint32 Triangles)
@@ -405,6 +406,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
     static const float Jaws[] = { 0.f, .35f, .15f, .6f, .25f };
     Body.Beard = Body.bWoman ? 0.f : Jaws[(Who >> 8) % UE_ARRAY_COUNT(Jaws)];
     Body.Brow = FLinearColor(.020f, .014f, .010f);
+    Body.Short = PalmPlaceOf(*Mesh, PalmChin) == INDEX_NONE ? 1.f : .3f;
     Body.Lashes = PlainLash ? PalmPlaceOf(*Mesh, PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lashes) : INDEX_NONE;
     Body.Teeth = FineMouth && FineFace ? PalmPlaceOf(*Mesh, PalmTeeth) : INDEX_NONE;
     if (Body.Lashes != INDEX_NONE)
@@ -421,6 +423,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
             const int32 Folk = PalmSkinNamed(Name).Folk;
             Eye = Folk < 2 ? int32(Who >> 4) & 1 : Light[(Who >> 4) % UE_ARRAY_COUNT(Light)];
             if (Folk == 3) Body.Brow = FLinearColor(.150f, .140f, .130f);       // the old are grey
+            if (Folk == 0) Body.Short = FMath::Min(Body.Short, .35f);           // on dark skin they would be blacker than the beard, and its edge a bright line
             break;
         }
     Body.Eye = Eye;
@@ -525,6 +528,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                     break;
                 }
                 if (Lit && Hair == PalmPaint::HairBeard) Ours->SetScalarParameterValue(TEXT("Specular"), .28f);
+                else if (Lit) Ours->SetScalarParameterValue(TEXT("Round"), .5f);         // hair lies in locks, and lit like one ball some of them turn grey
                 Keep(Key, Ours, TEXT("Roughness"), Hair == PalmPaint::HairBeard ? .58f : .45f, .24f, Colour, .55f);
                 break;
             }
@@ -645,13 +649,13 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
     {
         const int32* const From = ByKey.Find(Piece.Key);
         if (!FineFace || !FineSkin || !From) return nullptr;
-        const FString Key = FString::Printf(TEXT("F|%s|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f));
+        const FString Key = FString::Printf(TEXT("F|%s|%d|%d"), *Piece.Key, FMath::RoundToInt(Body.Beard * 20.f), FMath::RoundToInt(Body.Short * 20.f));
         UMaterialInstanceDynamic* const Made = Paint(Key, FineFace, bNew);
         if (!Made || !bNew) return Made;
         for (const TCHAR* const Name : { TEXT("BaseColor"), TEXT("Normal"), TEXT("ORM") }) Made->SetTextureParameterValue(Name, PalmPictureOf(Piece.Ours, Name));
         Made->SetScalarParameterValue(TEXT("Specular"), .42f);
         Made->SetScalarParameterValue(TEXT("Beard"), Body.Beard);
-        Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard > .7f ? 1.f : 0.f);       // a full beard does not begin at a line: round it stand short hairs
+        Made->SetScalarParameterValue(TEXT("Stubble"), Body.Beard > .7f ? Body.Short : 0.f);        // a full beard does not begin at a line: round it stand short hairs
         Made->SetScalarParameterValue(TEXT("Grease"), Body.bWoman ? .60f : .80f);
         PalmGiveEyes(*Made, Body.bWoman);
         const FPalmSkinPaint Like = Paints[*From];

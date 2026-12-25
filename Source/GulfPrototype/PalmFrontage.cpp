@@ -4,6 +4,7 @@
 #include "PalmFrontArt.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
+#include "PalmMapBeachWk.h"
 #include "PalmPaper.h"
 #include "PalmWestEnd.h"
 // What is built above, where the program has it: the ground floor goes with the colour of the house.
@@ -415,6 +416,12 @@ void UPalmFrontage::Ask(const FHouse& House)
             if (World.LineTraceSingleByObjectType(Hit, At + Out * 130. + FVector(0., 0., 190.), At + Out * 130. - FVector(0., 0., 260.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) Ground = FMath::Min(Ground, Hit.ImpactPoint.Z - Foot.Z);
             if (bBody && World.LineTraceSingleByObjectType(Hit, At + Out * 108. + FVector(0., 0., 300.), At + Out * 108. + FVector(0., 0., 470.), FCollisionObjectQueryParams(ECC_WorldStatic), Query)) { ++Slabs; Eave = FMath::Min(Eave, Hit.ImpactPoint.Z - Foot.Z); }
         }
+        for (double R = Left; R <= End; R += 150.)
+        {
+            FVector Point, Way;
+            if (PalmBeachWalk::StripNear(From + Right * R, 240., Point, Way))
+                if (const double Away = (Point - From) | Out; Away > 30.) Is.Path = FMath::Min(Is.Path, Away);
+        }
         Is.Ground = Ground > 1.e8 ? 0. : Ground;
         Is.Eave = Slabs > 1 ? Eave : 0.;
         Taken.Sort([](const PalmFrontShapes::FHole& X, const PalmFrontShapes::FHole& Y) { return X.At - X.Wide * .5 < Y.At - Y.Wide * .5; });
@@ -805,10 +812,10 @@ bool UPalmFrontage::Step()
         Lamps = MoveTemp(Stock->Lamps);
         Rims = MoveTemp(Stock->Rims);
         {
-            int32 Whole = 0;
-            for (const FPlan& Each : Plans) Whole += Each.Is.bStreet ? 1 : 0;
-            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d matched=%d tris=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
-                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Matched, Stock->Tris, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
+            int32 Whole = 0, Close = 0;
+            for (const FPlan& Each : Plans) { Whole += Each.Is.bStreet ? 1 : 0; Close += Each.Is.Path < 150. ? 1 : 0; }
+            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d close=%d matched=%d tris=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
+                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
                 Stock->Shaped * 1000., Seconds * 1000.);
         }
         // Thousands of small lists: the background throws them away.

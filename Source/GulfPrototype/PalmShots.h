@@ -112,6 +112,8 @@ struct FPlan
     bool Worth() const;
 };
 
+/** palm.Shots.Weight. */
+bool IsHeavy();
 /** The pictures that suit him now, in no order. Why: what has just changed (turn, stop, go), or nothing. */
 void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, const TCHAR* Why, double Lead, EKind Only = EKind::Count);
 /** Tries them out with at most so many rays. True: it has done. */

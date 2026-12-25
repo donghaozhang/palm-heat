@@ -29,6 +29,7 @@ constexpr int32 MostOnlookers = 6;
 
 UPalmMotionAnimInstance* Body(const ACharacter& Who) { return Cast<UPalmMotionAnimInstance>(Who.GetMesh()->GetAnimInstance()); }
 bool IsStroller(const APalmPed& Ped) { return Ped.GetRole() == EPalmRole::Resident || Ped.GetRole() == EPalmRole::Beachgoer; }
+bool InTheRoad(const APalmPed& Ped) { return UPalmFear::IsOn() && PalmBeachTraffic::OnCarriageway(Ped.GetActorLocation().X, Ped.GetActorLocation().Y); }
 }
 
 void UPalmReact::LookAt(APalmPed& Ped, const AActor* At, const FVector& There, double Until)
@@ -47,6 +48,7 @@ void UPalmReact::Notice(APalmPed& Ped, const AActor* At, const FVector& There, f
 // Stands there for so long and faces it.
 void UPalmReact::Stop(APalmPed& Ped, float Seconds, const FVector& Facing, double Now, FName Sign)
 {
+    if (InTheRoad(Ped)) { LookAt(Ped, nullptr, Facing, Now + Seconds); return; }       // the cars wait for him there: he looks and walks on
     Ped.Phase = Seconds;
     Ped.ConsumeMovementInputVector();
     Ped.Faces = Facing;
@@ -434,7 +436,7 @@ void UPalmReact::Meet(const FVector& Near, double Now)
     if (Chats.Num() >= 3) return;
     TArray<APalmPed*, TInlineAllocator<48>> Free;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(GetWorld()))
-        if (APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && Ped->MayAsk() && IsStroller(*Ped) && FVector::DistSquared2D(Ped->GetActorLocation(), Near) < FMath::Square(6500.) && Now > Moods.FindOrAdd(Ped).ChatsAt &&
+        if (APalmPed* const Ped = Cast<APalmPed>(Each.Get()); Ped && Ped->MayAsk() && IsStroller(*Ped) && FVector::DistSquared2D(Ped->GetActorLocation(), Near) < FMath::Square(6500.) && Now > Moods.FindOrAdd(Ped).ChatsAt && !InTheRoad(*Ped) &&
             !Onlookers.ContainsByPredicate([Ped](const FOnlooker& O) { return O.Ped == Ped; }))
             Free.Add(Ped);
     for (int32 I = 0; I < Free.Num(); ++I)
@@ -473,8 +475,8 @@ void UPalmReact::Call(double Now)
         const double Far = From.Size2D();
         if (Far < 1300. || Far > 6500. || FMath::Abs(From.Z) > 400.) continue;
         const FVector Way = From.GetSafeNormal2D();
-        double Stand = 1050. + 80. * Came;
-        while (Stand < Far - 250. && PalmBeachTraffic::OnCarriageway(Sight.X + Way.X * Stand, Sight.Y + Way.Y * Stand)) Stand += 140.;
+        double Stand = 1050. + 80. * Came, Off = 1.e9;
+        while (Stand < Far - 250. && (PalmBeachTraffic::OnCarriageway(Sight.X + Way.X * Stand, Sight.Y + Way.Y * Stand, &Off) || (Fear && Off < 60.))) Stand += 140.;
         if (Stand > Far - 200.) continue;
         FVector Spot = Sight + Way * Stand;
         Spot.Z = P.Z;
@@ -510,7 +512,7 @@ void UPalmReact::Watch(double Now)
         }
         if (!Each.bThere)
         {
-            if (FVector::DistSquared2D(Ped->GetActorLocation(), Each.Spot) < FMath::Square(140.))
+            if (FVector::DistSquared2D(Ped->GetActorLocation(), Each.Spot) < FMath::Square(140.) && !InTheRoad(*Ped))
             {
                 const float Stays = FMath::FRandRange(9.f, 20.f);
                 Each.bThere = true;

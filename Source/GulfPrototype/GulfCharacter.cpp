@@ -790,7 +790,7 @@ void AGulfCharacter::Interact()
                 if (Health >= 100.f) { Feedback(TEXT("You're not hurt: keep your $5")); return; }
                 Cash -= 5; Health=FMath::Min(100.f,Health+15.f); Feedback(TEXT("Ice cream  −$5")); PalmAction::Sound(this,TEXT("cash")); return;
             }
-            Motion.Gesture(TEXT("Talk")); Ped->Speak(this,true); UPalmGaze::Talk(this,Ped,5.f); return;
+            Motion.Gesture(TEXT("Talk")); Ped->Speak(this,true); UPalmGaze::Talk(this,Ped,5.f); UPalmGaze::Say(Ped,2.2f); return;
         }
 }
 void AGulfCharacter::Greet()
@@ -801,12 +801,13 @@ void AGulfCharacter::Greet()
             Motion.Gesture(TEXT("Wave"));
             Ped->Speak(this,true);
             UPalmGaze::Talk(this,Ped,5.f);
+            UPalmGaze::Say(Ped,2.2f);
         }
 }
 void AGulfCharacter::Taunt()
 {
     if (!IsDead()) if (auto* Pop = APalmPopulation::Find(GetWorld()))
-        if (auto* Ped = Pop->Closest(GetActorLocation(), 500.f)) { Ped->Speak(this,false); UPalmGaze::Talk(this,Ped,2.f); }
+        if (auto* Ped = Pop->Closest(GetActorLocation(), 500.f)) { Ped->Speak(this,false); UPalmGaze::Talk(this,Ped,2.f); UPalmGaze::Say(this,1.3f); }
 }
 void AGulfCharacter::Melee()
 {

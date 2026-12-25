@@ -57,17 +57,17 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
             {
                 B->At = Back + Right * Any(-.8f, .8f) * T.Wide + Up * Any(12.f, 34.f);
                 B->V = T.Moves * Any(.2f, .44f) + Up * Any(30.f, 70.f + .08f * Speed) + Right * Speed * Any(-.03f, .05f) * T.Side;
-                B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.18f, .3f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
+                B->Size = Any(44.f, 72.f); B->Grows = 2.1f; B->Life = Any(.8f, 1.45f); B->Thick = Any(.16f, .28f) * FMath::Min(1.f, .3f + Fast); B->Look = Haze; B->Floor = float(T.At.Z);
             }
     }
     // Where a tyre has rolled, what it stirred up lies as foam until the water closes: two pale tracks behind the car. The front ones have their own only while the car goes aside or stands on its brakes.
     if (Speed > 260.f && T.Wet > .3f && Alive < Most * 3 / 5 && (!T.bFront || T.Loose > .35f || FMath::Abs(float(FVector::DotProduct(T.Moves, Right))) > .2f * Speed))
-        for (int32 I = Count(Speed / 50.f * Much, Dt); I > 0; --I)
+        for (int32 I = Count(Speed / 34.f * Much, Dt); I > 0; --I)
             if (FBit* const B = Free())
             {
-                B->At = T.At - T.Moves * Any(0.f, Dt) + Right * Any(-.1f, .1f) * T.Wide + Up * 2.;
+                B->At = T.At - T.Moves * (Any(0.f, Dt) + 45.f / Speed) + Right * Any(-.1f, .1f) * T.Wide + Up * 2.;
                 B->V = T.Moves;
-                B->Size = T.Wide * Any(1.9f, 2.4f); B->Grows = .3f; B->Life = Any(1.2f, 2.6f); B->Thick = Any(.5f, .85f) * T.Wet * (.4f + .6f * FMath::Min(1.f, Fast)); B->Look = Foam; B->Floor = float(T.At.Z);
+                B->Size = T.Wide * Any(1.9f, 2.4f); B->Grows = .3f; B->Life = Any(1.2f, 2.6f); B->Thick = Any(.42f, .72f) * T.Wet * (.4f + .6f * FMath::Min(1.f, Fast)); B->Look = Foam; B->Floor = float(T.At.Z);
             }
     if (Pool > 0.f && Speed > 160.f)
     {

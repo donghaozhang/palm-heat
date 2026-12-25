@@ -308,7 +308,7 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
         }
         if (bTaken)
         {
-            if (D.bQuarrels) D.bQuarrels = Car->bDeserted = false;
+            if (D.bQuarrels) { D.Calm(); Car->bDeserted = false; }
             const APawn* const Him = GetWorld()->GetFirstPlayerController()->GetPawn();
             if (!D.bStays && GetOut(D, -Car->DoorSide, Him ? Him->GetActorLocation() : Car->GetActorLocation(), TEXT("he takes the car"))) return true;
             D.bStays = true;
@@ -316,6 +316,14 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
         }
         if (D.bStays) return false;
         const bool bGun = D.Aimed > 0.f;
+        if (D.bGawks)
+        {
+            // Once it has stood at the kerb for a moment, and as soon as there is room for the door.
+            if (Car->GetSpeedKmh() > 1.5f) D.StoodAt = Now;
+            if (bGun || Now < D.AfraidUntil || Now > Car->CurbUntil) D.Calm();
+            else if (Now > D.StoodAt + .7 && !GetOut(D, -1.f, Car->GetActorLocation(), TEXT("an accident"))) D.StoodAt = Now;
+            return true;
+        }
         if (D.bQuarrels)
         {
             // Once it stands. If something worse comes, or it rolls on, there is no more talk of it. Until then their foot stays on the brake: to halt would not
@@ -439,6 +447,22 @@ void UPalmDrivers::Crashed(const APalmVehicle& Car, const APalmVehicle& His, flo
     }
 }
 
+bool UPalmDrivers::Gawk(const APalmVehicle& Car, const FVector& What)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (LeftBehind() >= MostLeft) return false;
+    for (FDriver& D : Drivers)
+    {
+        if (D.Car.Get() != &Car || D.Stage != EStage::Sits || D.bLaw || D.bStays || D.bQuarrels || !D.Body.IsThere() || Now < D.AfraidUntil) continue;
+        D.bQuarrels = D.bGawks = true;
+        D.Sight = What;
+        D.StoodAt = Now;
+        D.Dent = FVector(-Car.Dimensions.X * .5 - 80., 0., 0.);         // behind the tail of it, out of the way of the others
+        return true;
+    }
+    return false;
+}
+
 // Whoever got out because he ran into them: a look at the dent, a word or three with him, back to the door, in, and off.
 bool UPalmDrivers::Quarrel(FDriver& D, double Now)
 {
@@ -454,7 +478,7 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
         UE_LOG(LogPalmDrivers, Display, TEXT("PALM_DRIVERS quarrel over: %s, %s"), *Car.GetDisplayName(), Why);
         Release(D);
         D.Body.Gone();
-        D.bQuarrels = false;
+        D.Calm();
         if (!bTaken) Car.SetDoorOpening(D.Side, 0.f);
         D.Stage = EStage::Gone;
         return !bTaken;
@@ -467,7 +491,7 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
         if (bTaken && D.bOut) return Leave(TEXT("he takes the car"));
         if (bTaken)         // they sit in it, or nearly: like any driver whose car he takes
         {
-            D.bQuarrels = false;
+            D.Calm();
             D.Stage = EStage::Sits;
             return true;
         }
@@ -490,9 +514,13 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
         Car.SetDoorOpening(D.Side, 0.f);
         Car.PlayCue(TEXT("car_door_close"), .55f);
         Car.bDeserted = false;
-        Car.HaltUntil = Now + .6;
-        Car.HurryUntil = Now + 5.;
-        D.bQuarrels = false;
+        if (D.bGawks) Car.CurbUntil = Now + 1.2;        // no hurry: out from the kerb as anybody does, when nobody comes
+        else
+        {
+            Car.HaltUntil = Now + .6;
+            Car.HurryUntil = Now + 5.;
+        }
+        D.Calm();
         D.Aimed = 0.f;
         D.AfraidUntil = -1.;
         D.Stage = EStage::Sits;
@@ -501,7 +529,7 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
     }
 
     if (!Ped->IsAvailable() || Ped->FleeLeft > 0.f || Ped->Stamina < D.Health) return Leave(TEXT("they run"));
-    if (Hero->GetWantedLevel() > 0 || (Hero->IsAiming() && Hero->GetEquippedSlot() > 0 && FVector::DistSquared2D(Hero->GetActorLocation(), Ped->GetActorLocation()) < FMath::Square(GunReaches)))
+    if ((Hero->GetWantedLevel() > 0 && !D.bGawks) || (Hero->IsAiming() && Hero->GetEquippedSlot() > 0 && FVector::DistSquared2D(Hero->GetActorLocation(), Ped->GetActorLocation()) < FMath::Square(GunReaches)))
     {
         PalmAction::Sound(Ped, IsMan(*Ped) ? TEXT("ped_scream_m") : TEXT("ped_scream_f"), .45f);
         const FVector From = Him->GetActorLocation();
@@ -547,6 +575,28 @@ bool UPalmDrivers::Quarrel(FDriver& D, double Now)
     };
     const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
     const FVector Beside = Frame.TransformPosition(FVector(D.Dent.X, D.Side * (Car.Dimensions.Y * .5 + 85.), 0.));
+    if (D.Stage == EStage::Argues && D.bGawks)
+    {
+        // Round the corner to the tail of the car. There they stand and look, throw up their hands, and in the end wave on who slows down beside them.
+        if (D.NextWord <= 0.)
+        {
+            if (D.WalksUntil >= 0. && T < 4.f) { if (Walk(Beside, 190.f, 60.)) D.WalksUntil = -1.; return true; }
+            D.WalksUntil = -1.;
+            if (T < 7.f && !Walk(Frame.TransformPosition(D.Dent), 170.f, 55.)) return true;
+            D.NextWord = Now + 1.5;
+        }
+        TurnTo(D.Sight);
+        if (Now < D.NextWord) return true;
+        if (D.Words < 2 + int32(GetTypeHash(Car.GetFName()) % 2))
+        {
+            Ped->Motion.Gesture(++D.Words == 1 ? TEXT("Talk") : TEXT("Wave"));
+            D.NextWord = Now + 2.9;
+            return true;
+        }
+        D.Stage = EStage::Returns;
+        D.Since = Now;
+        return true;
+    }
     if (D.Stage == EStage::Argues)
     {
         const bool bHeLeaves = FVector::DistSquared2D(Him->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(2300.);

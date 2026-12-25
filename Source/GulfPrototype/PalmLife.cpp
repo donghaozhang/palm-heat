@@ -1122,7 +1122,7 @@ void UPalmLife::Show(double Now, bool bPoses)
         const FGuest* const Guest = Ped->bTaken ? GuestOf(Ped) : nullptr;
         EPalmPose Pose = Guest ? (Guest->OnChair(Now) ? Guest->Pose : EPalmPose::None) : Man.Pose;
         const bool bTells = Pose == EPalmPose::Chat || Pose == EPalmPose::Point;
-        if (!Guest && Pose != EPalmPose::Umbrella && Pose != EPalmPose::Push && !PalmPose::Frights(Pose) && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(PropsFrom + 300.) && HasBag(Man)) Pose = EPalmPose::Carry;
+        if (!Guest && Pose != EPalmPose::Umbrella && Pose != EPalmPose::Push && Pose != EPalmPose::Lean && !PalmPose::Frights(Pose) && FVector::DistSquared(Ped->GetActorLocation(), Eyes) < FMath::Square(PropsFrom + 300.) && HasBag(Man)) Pose = EPalmPose::Carry;
         const bool bStepsAside = Fear && (Pose == EPalmPose::Coffee || Pose == EPalmPose::Carry) && !Ped->bScared && Ped->FleeLeft <= .71f;       // out of the way of a car, and on: the cup stays in his hand
         if (!bPoses || !Ped->IsAvailable() || (!Guest && Man.Job != EJob::Ducks && Ped->FleeLeft > 0.f && !bStepsAside)) Pose = EPalmPose::None;       // who ducks stays down at the next shot, until Mind lets him run
         EPalmPose Frightened = EPalmPose::None;
@@ -1148,6 +1148,7 @@ void UPalmLife::Show(double Now, bool bPoses)
             Ask.Rush = Rush;
             Ask.bGesture = bGesture;
             Ask.bTells = bTells;
+            Ask.Behind = Man.Behind / Man.Scale;
             Ask.Seed = Man.Seed;
             if (Guest && Seats.IsValidIndex(Guest->Seat))
             {
@@ -1509,7 +1510,14 @@ void UPalmLife::Roll(double Now, float DeltaSeconds)
 
 static FAutoConsoleCommandWithWorldAndArgs GPalmLifeReport(TEXT("palm.Life.Report"), TEXT("One line: chairs, who sits, who holds something, and what it has cost a frame since the last report."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) { if (UPalmLife* const Life = UPalmLife::Of(World)) Life->Report(); }));
-static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|pair|jog|bag|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. Without a word, or off: his own camera again."),
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeWall(TEXT("palm.Life.Wall"), TEXT("palm.Life.Wall <x> <y>: for a film, at the wall nearest to there two lean, others stand before them, a radio is on the ground; for three minutes."),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+    {
+        UPalmLife* const Life = UPalmLife::Of(World);
+        const APlayerController* const PC = World ? World->GetFirstPlayerController() : nullptr;
+        if (Life && PC && PC->GetPawn() && Args.Num() > 1) Life->Hang(FVector(FCString::Atod(*Args[0]), FCString::Atod(*Args[1]), PC->GetPawn()->GetActorLocation().Z - 94.));
+    }));
+static FAutoConsoleCommandWithWorldAndArgs GPalmLifeFilm(TEXT("palm.Life.Film"), TEXT("palm.Life.Film cafe|bench|read|guitar|coffee|stand|tray|door|talk|busker|wall|pair|jog|bag|duck|enter: a camera before the nearest who do that. group|cross: some come past the camera there is, or over the road before it. Without a word, or off: his own camera again."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         UPalmLife* const Life = UPalmLife::Of(World);

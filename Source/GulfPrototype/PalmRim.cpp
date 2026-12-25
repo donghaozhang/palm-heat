@@ -23,7 +23,7 @@ TAutoConsoleVariable<int32> CVarRimCar(TEXT("palm.Rim.Car"), 1, TEXT("1 = his ca
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
-constexpr float RimReach[2] = { 1050.f, 1800.f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 45.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof
+constexpr float RimReach[2] = { 1050.f, 1800.f }, RimSize[2] = { 22.f, 30.f }, RimSoft[2] = { 90.f, 170.f }, RimLong[2] = { 0.f, 240.f };     // for a man and for a car: a softbox over its roof, for a small lamp would leave dots on the paint
 
 const FLinearColor MoonEdge(.5f, .7f, 1.f), DuskEdge(.72f, .68f, 1.f);
 
@@ -82,6 +82,7 @@ void UPalmRim::Off()
     Holder = nullptr;
     for (int32 I = 0; I < 2; ++I) { Lights[I] = nullptr; Sides[I] = FSide(); }
     Fills = Idle = 0.f;
+    Lifts = 1.f;
     bHolds = bShaped = false;
 }
 
@@ -290,8 +291,8 @@ void UPalmRim::Tick(float DeltaSeconds)
     for (int32 I = 0; I < 2; ++I)
     {
         const FVector Hand = I ? Right : -Right, From = (View * .55 + Hand * .83).GetSafeNormal();
-        const float Sun = Low * Clear * FMath::Lerp(.12f, 1.9f, Against) * (.5f + .5f * float(FVector::DotProduct(Hand, ToSun)));
-        const float Air = .2f * Low * (1.f - Night) + Night * (.34f + .16f * float(FVector::DotProduct(Hand, ToMoon)));
+        const float Sun = Low * Clear * FMath::Lerp(.15f, 2.5f, Against) * (.5f + .5f * float(FVector::DotProduct(Hand, ToSun)));
+        const float Air = .2f * Low * (1.f - Night) + Night * (.48f + .16f * float(FVector::DotProduct(Hand, ToMoon)));
         FLinearColor Lamps = FLinearColor::Black;
         for (int32 Wind = 0; Wind < Winds; ++Wind)
         {
@@ -299,7 +300,7 @@ void UPalmRim::Tick(float DeltaSeconds)
             const double Faces = FMath::Max(0., From.X * FMath::Cos(Angle) + From.Y * FMath::Sin(Angle));
             Lamps += Around[Wind] * float(Faces * Faces);
         }
-        const float Most = Strongest(Lamps), Lamp = Night * .95f * Most / (Most + .35f);
+        const float Most = Strongest(Lamps), Lamp = Night * .8f * Most / (Most + .35f);
         FLinearColor Sum = SunEdge(SunUp) * Sun + FMath::Lerp(DuskEdge, MoonEdge, Night) * Air;
         if (Most > 0.f) Sum += Lamps * (Lamp / Most);
         const float Full = Strongest(Sum);
@@ -326,6 +327,8 @@ void UPalmRim::Tick(float DeltaSeconds)
         const FVector Hand = I ? Right : -Right;
         Light->SetWorldLocationAndRotation(Centre + View * Back + Hand * Aside + FVector(0., 0., Over), FRotationMatrix::MakeFromZX(Hand, View).ToQuat());     // a long light lies across the picture
     }
+    // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
+    Lifts = FMath::Lerp(1.f, 1.75f, Night);
     Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max(Night, .6f * Low) * Seen * Room, DeltaSeconds, bCut ? 0.f : 3.f);
 
     if (Now >= NextLine)

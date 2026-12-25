@@ -421,6 +421,7 @@ struct FPalmPoliceNear::FBar
     FVector Ends[2] = {FVector::ZeroVector, FVector::ZeroVector}, Lens[2] = {FVector::ZeroVector, FVector::ZeroVector};        // where a ball hangs, and where the lenses are
     float GlowOwn = 1.f, Deep = 1.f, Shift = 0.f, Rate = 1.f;
     bool bMade = false, bLit = false, bWails = false, bStrobe = false;
+    bool bThrows = false;                           // its two lamps are made to light walls and people (PalmPoliceWash.cpp)
     double StoodSince = -1.;                        // before him, the siren out
     int32 Phase = -2;
     FString What;
@@ -2195,7 +2196,7 @@ float StrobeAt(double T)
 }
 
 // The cards face the camera and lie along the bar: as wide as a lens and flat, narrower from the side, a little before the bar that they shine from.
-void StrobeCards(APalmVehicle& V, FPalmPoliceNear::FBar& Bar, const FVector& Cam, const float (&Shines)[2], float Lamp)
+void StrobeCards(APalmVehicle& V, FPalmPoliceNear::FBar& Bar, const FVector& Cam, const float (&Shines)[2], float Lamp, float Hazy)
 {
     const FVector Along = V.GetActorRightVector();
     for (int32 K = 0; K < 2; ++K)
@@ -2214,7 +2215,7 @@ void StrobeCards(APalmVehicle& V, FPalmPoliceNear::FBar& Bar, const FVector& Cam
         if (!Haze) continue;
         Haze->SetWorldLocationAndRotation(At + Eye * FMath::Min(120., Away * .3), Faces);        // before the bonnet and the windscreen, or they cut it off
         Haze->SetWorldScale3D(FVector(2.7, 1.9, 1.) * FMath::Min(Grows, 1.4));
-        if (UMaterialInstanceDynamic* const Glow = Bar.HazeGlow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Lamp * .05f * Shines[K]);
+        if (UMaterialInstanceDynamic* const Glow = Bar.HazeGlow[K].Get()) Glow->SetScalarParameterValue(TEXT("Glow"), Hazy * Shines[K]);
         Haze->SetVisibility(true);
     }
 }
@@ -2383,10 +2384,13 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
 
     const int32 Phase = bLit ? (FMath::FloorToInt(Now * double(GSet.FlashHz) * 2.) & 1) : -1;
     const bool bStrobe = GPalmPoliceStrobe != 0;
+    // From dusk on the bar's own two lamps light walls and people, and all of it goes a little slower: what is seen on a whole wall is a flicker long before it is one at a lens.
+    const float Throws = bStrobe ? FPalmPoliceWash::Night(World) : 0.f;
+    const double Turns = Now * double(GSet.FlashHz * Bar->Rate * (Throws > 0.f ? .7f : 1.f)) + double(Bar->Shift);
     float Shines[2] = {0.f, 0.f};
     if (bStrobe && bLit)
     {
-        const double Turn = FMath::Frac(Now * double(GSet.FlashHz * Bar->Rate) + double(Bar->Shift)) * 2.;
+        const double Turn = FMath::Frac(Turns) * 2.;
         Shines[0] = StrobeAt(Turn);
         Shines[1] = StrobeAt(Turn - 1.);
     }
@@ -2436,25 +2440,44 @@ void FPalmPoliceNear::Lights(APalmVehicle& V)
             Bar->HeadThen.Add(Shows);
         }
     }
+    // The material of the bar burns sixty times as strong as this number, both lenses in a time of their own: at night they were one white ball. Then the two cards before them do the flashing.
+    if (Throws > 0.f) HourBar *= FMath::Pow(.004f, Throws);
     for (int32 I = 0; I < Bar->Siren.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Siren[I].Get()) M->SetScalarParameterValue(TEXT("On"), bLit ? HourBar * GPalmPoliceNearBar * (bStrobe ? .4f + .6f * FMath::Max(Shines[0], Shines[1]) : 1.f) : Bar->SirenWas[I]); }
     for (int32 I = 0; I < Bar->Head.Num(); ++I) { if (UMaterialInstanceDynamic* M = Bar->Head[I].Get()) M->SetScalarParameterValue(TEXT("Lights"), bLit ? HourHead * GPalmPoliceNearHead : bNight && Bar->HeadThen.IsValidIndex(I) ? Bar->HeadThen[I] : Bar->HeadWas[I]); }
     const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : V.GetActorLocation() + FVector(0., 0., 1000.);
     // The material has a white heart of its own that goes by Glow alone: much tint and little glow, or red and blue are both a white ball.
     const float Deep = GPalmPoliceDim != 0 ? 12.f : 1.f;
-    const float Worn = bStrobe ? -12.f : Deep;       // less than nothing: the tints of the flashes
-    for (int32 K = 0; K < 2 && Bar->Deep != Worn; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), bStrobe ? StrobeTints[K] * 12.f : BarTints[K] * Deep);
+    const float Worn = Throws > 0.f ? -40.f : bStrobe ? -12.f : Deep;       // less than nothing: the tints of the flashes
+    for (int32 K = 0; K < 2 && Bar->Deep != Worn; ++K) if (UMaterialInstanceDynamic* const Glow = Bar->Glow[K].Get()) Glow->SetVectorParameterValue(TEXT("Tint"), bStrobe ? StrobeTints[K] * -Worn : BarTints[K] * Deep);
     Bar->Deep = Worn;
     const bool bThrows = ChaseShows(V, false);       // of many cars only the nearest ones throw light on the street
     const UPointLightComponent* const First = Bar->Light[0].Get();
-    FPalmPoliceWash::Shine(V, First ? First->GetAttachParent() : nullptr, (Bar->Lens[0] + Bar->Lens[1]) * .5, bLit && bThrows, Now * double(GSet.FlashHz * Bar->Rate) + double(Bar->Shift));
-    if (bStrobe && bLit) StrobeCards(V, *Bar, Cam, Shines, Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / 12.f);
+    if (Bar->bThrows != (Throws > 0.f))
+    {
+        Bar->bThrows = Throws > 0.f;
+        FPalmPoliceWash::Shine(V, nullptr, FVector::ZeroVector, false, 0.);
+        for (int32 K = 0; K < 2; ++K)
+            if (UPointLightComponent* const Light = Bar->Light[K].Get())
+            {
+                FPalmPoliceWash::Dress(*Light, K, Bar->bThrows, GSet.LightRadius, BarTints[K]);
+                Light->SetRelativeLocation((bStrobe ? Bar->Lens[K] : Bar->Ends[K]) + FVector(0., 0., 30.));
+            }
+    }
+    if (Bar->bThrows) FPalmPoliceWash::Throw(V, Bar->Light, Bar->Lens, Shines, bLit && bThrows, Turns, V.GetActorLocation().Z - double(V.GroundOffset));
+    else FPalmPoliceWash::Shine(V, First ? First->GetAttachParent() : nullptr, (Bar->Lens[0] + Bar->Lens[1]) * .5, bLit && bThrows, Turns);
+    if (bStrobe && bLit)
+    {
+        // What is white about a glow is its own and goes by its strength alone: three times the tint and a third of the strength is the same red without the white.
+        const float Lamp = Bar->GlowOwn * HourLamp * GPalmPoliceNearLamp / 12.f;
+        StrobeCards(V, *Bar, Cam, Shines, Throws > 0.f ? Lamp * .3f * FMath::Pow(.15f, Throws) : Lamp, Lamp * .05f * (1.f - .4f * Throws));
+    }
     for (int32 K = 0; K < 2; ++K)
     {
         if (UStaticMeshComponent* const Haze = Bar->Haze[K].Get(); Haze && !(bStrobe && bLit)) Haze->SetVisibility(false);
         if (bStrobe && bLit)
         {
             // Half of the time it is dark, so it is brighter while it shines.
-            if (UPointLightComponent* const Light = Bar->Light[K].Get())
+            if (UPointLightComponent* const Light = Bar->Light[K].Get(); Light && !Bar->bThrows)
             {
                 Light->SetVisibility(bThrows);
                 if (bThrows) Light->SetIntensity(HourLight * GPalmPoliceNearLight * 1.4f * Shines[K]);

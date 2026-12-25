@@ -26,6 +26,8 @@
 #include "PalmWeaponWheel.h"
 #include "PalmWorldDamage.h"
 #include "PalmLoco2B.h"
+#include "PalmBody.h"
+#include "PalmGaze.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
@@ -485,6 +487,11 @@ void AGulfCharacter::PlayerJump()
         return;
     }
     if (bIsCrouched) UnCrouch();
+    if (FPalmBody::JumpsFromTheKnees() && GetCharacterMovement()->IsMovingOnGround())
+    {
+        if (JumpIn <= 0.f && JumpAsks == 0) JumpIn = GetVelocity().Size2D() > 250.f ? .055f : .11f;        // who runs has a knee bent already
+        return;
+    }
     Jump();
 }
 void AGulfCharacter::Landed(const FHitResult& Hit)
@@ -783,7 +790,7 @@ void AGulfCharacter::Interact()
                 if (Health >= 100.f) { Feedback(TEXT("You're not hurt: keep your $5")); return; }
                 Cash -= 5; Health=FMath::Min(100.f,Health+15.f); Feedback(TEXT("Ice cream  −$5")); PalmAction::Sound(this,TEXT("cash")); return;
             }
-            Motion.Gesture(TEXT("Talk")); Ped->Speak(this,true); return;
+            Motion.Gesture(TEXT("Talk")); Ped->Speak(this,true); UPalmGaze::Talk(this,Ped,5.f); return;
         }
 }
 void AGulfCharacter::Greet()
@@ -793,12 +800,13 @@ void AGulfCharacter::Greet()
         {
             Motion.Gesture(TEXT("Wave"));
             Ped->Speak(this,true);
+            UPalmGaze::Talk(this,Ped,5.f);
         }
 }
 void AGulfCharacter::Taunt()
 {
     if (!IsDead()) if (auto* Pop = APalmPopulation::Find(GetWorld()))
-        if (auto* Ped = Pop->Closest(GetActorLocation(), 500.f)) Ped->Speak(this,false);
+        if (auto* Ped = Pop->Closest(GetActorLocation(), 500.f)) { Ped->Speak(this,false); UPalmGaze::Talk(this,Ped,2.f); }
 }
 void AGulfCharacter::Melee()
 {
@@ -1518,6 +1526,7 @@ void AGulfCharacter::Tick(float Dt)
     Super::Tick(Dt);
     const double Now=GetWorld()->GetTimeSeconds();
     EaseAim(Dt);
+    if (IsDead() || !IsPlayerControlled()) { JumpIn = 0.f; JumpAsks = 0; }
     if (IsDead()) { EndBoardWalk(TEXT("dead")); ReleaseMotionCommand(); if (Now>=DeathEnds && IsPlayerControlled()) Respawn(false); return; }
     StarsGoDown();
     // Six seconds out of the fire and he gets his breath back, but only half of him: the rest is for the first-aid kits and the ice cream.
@@ -1528,6 +1537,13 @@ void AGulfCharacter::Tick(float Dt)
     UCharacterMovementComponent* Movement = GetCharacterMovement();
     const bool bGrounded = Movement->IsMovingOnGround();
     Movement->MaxAcceleration = bGrounded ? 900.f : 1100.f;
+    if (JumpIn > 0.f && (JumpIn -= Dt) <= 0.f) { JumpIn = 0.f; JumpAsks = 3; }
+    if (JumpAsks > 0)
+    {
+        --JumpAsks;
+        if (!bGrounded || bSwimming || bBailout || BoardPace != 0) JumpAsks = 0;
+        else Jump();
+    }
     PalmLoco2A::Momentum(*this, Dt);
     PalmRun2SeamB::Limit(*this, Dt);
     PalmRun2Game::Tick(*this, Dt);

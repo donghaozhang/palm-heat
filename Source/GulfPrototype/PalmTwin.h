@@ -19,6 +19,7 @@ public:
     virtual void AddCheats(bool bForce = false) override {}
     virtual void PlayerTick(float DeltaTime) override {}
     virtual void GetAudioListenerPosition(FVector& OutLocation, FVector& OutFrontDir, FVector& OutRightDir) const override;
+    virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
 };
 
 // One moment, twice in one window: on the left the player's own view with all that is drawn on it, on the right the film camera's, which the director leads while the

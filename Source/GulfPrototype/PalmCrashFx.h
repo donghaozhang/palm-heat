@@ -59,6 +59,8 @@ public:
     void Press(APalmVehicle& Car, USceneComponent* Model, const FVector& Size, const FVector& Way, float Deep);
     /** A flank slides along something: sparks for as long as it goes on. Called again with every step of it. */
     void Scrape(USceneComponent* Model, const FVector& At, const FVector& Normal, const FVector& Along, const FLinearColor& Paint);
+    /** The loose end of a bumper goes along the road: a thin scrape and some sparks for as long as one says so. */
+    void Drag(USceneComponent* Model, const FVector& At, const FVector& Along);
     /** A window falls out: crumbs from all over it. Out: away from the car; Motion: how the car goes. */
     void Pane(TConstArrayView<FVector> Spots, const FVector& Out, const FVector& Motion);
     /** What is broken in this car by now, 0 to 1. Its nose steams, its engine smokes. */
@@ -111,7 +113,7 @@ private:
         float Bounce = .3f, Grip = .5f;
     };
     struct FSpark { FVector X, V; float Life, Full, Floor; bool bBounced; float Wide = 1.f; };
-    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; TWeakObjectPtr<UAudioComponent> Voices[2]; void Hush(); };
+    struct FSlide { TWeakObjectPtr<USceneComponent> Model; FVector Local, Normal, Along; FLinearColor Paint; float Due = 0.f, Flakes = 0.f; double Until = 0.; bool bDrag = false; TWeakObjectPtr<UAudioComponent> Voices[2]; void Hush(); };
     struct FHurt
     {
         TWeakObjectPtr<AActor> Car;

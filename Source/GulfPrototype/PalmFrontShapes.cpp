@@ -10,18 +10,18 @@ constexpr double Proud = 3.5;           // how far the frames of the windows sta
 constexpr double Trim = 11.;            // and how wide they are
 enum ESide : int32 { ToLeft = 1, ToRight = 2, Above = 4, Below = 8, Round = 15 };
 
-struct FScheme { EPalmSkin Wall, Frame, Riser, Base, Cloth; EPalmInk Sash, Iron; EPalmPlate Door; EGlow Neon; };
+struct FScheme { EPalmSkin Wall, Frame, Riser, Base, Cloth; EPalmInk Sash, Iron; EPalmPlate Door; EGlow Neon; uint32 Seen; };        // Seen: about the colour of Wall
 const FScheme Schemes[Looks] = {
-    {EPalmSkin::Pink, EPalmSkin::White, EPalmSkin::TealTile, EPalmSkin::DarkCast, EPalmSkin::TealCloth, EPalmInk::White, EPalmInk::Steel, EPalmPlate::TealDoor, EGlow::Aqua},
-    {EPalmSkin::ShellStone, EPalmSkin::Cream, EPalmSkin::JetTile, EPalmSkin::DarkCast, EPalmSkin::GreenCloth, EPalmInk::Coal, EPalmInk::Coal, EPalmPlate::WalnutDoor, EGlow::Amber},
-    {EPalmSkin::Mint, EPalmSkin::White, EPalmSkin::CoralTile, EPalmSkin::Cast, EPalmSkin::RedCloth, EPalmInk::Cream, EPalmInk::Steel, EPalmPlate::SlatDoor, EGlow::Rose},
-    {EPalmSkin::MilkTile, EPalmSkin::Cast, EPalmSkin::NavyTile, EPalmSkin::DarkCast, EPalmSkin::NavyCloth, EPalmInk::Navy, EPalmInk::Chrome, EPalmPlate::JetDoor, EGlow::Aqua},
-    {EPalmSkin::Butter, EPalmSkin::White, EPalmSkin::TealTile, EPalmSkin::Cast, EPalmSkin::GoldCloth, EPalmInk::Teal, EPalmInk::Steel, EPalmPlate::TealDoor, EGlow::Ruby},
-    {EPalmSkin::PaleBrick, EPalmSkin::Cast, EPalmSkin::DarkCast, EPalmSkin::DarkCast, EPalmSkin::WineCloth, EPalmInk::Black, EPalmInk::Black, EPalmPlate::GateDoor, EGlow::Warm},
-    {EPalmSkin::Sky, EPalmSkin::White, EPalmSkin::GoldTile, EPalmSkin::Cast, EPalmSkin::NavyCloth, EPalmInk::White, EPalmInk::Steel, EPalmPlate::SlatDoor, EGlow::Rose},
-    {EPalmSkin::RoseStone, EPalmSkin::Cream, EPalmSkin::JetTile, EPalmSkin::DarkCast, EPalmSkin::WineCloth, EPalmInk::Walnut, EPalmInk::Slate, EPalmPlate::WalnutDoor, EGlow::Amber},
-    {EPalmSkin::Peach, EPalmSkin::Cream, EPalmSkin::TealTile, EPalmSkin::Cast, EPalmSkin::GreenCloth, EPalmInk::Forest, EPalmInk::Coal, EPalmPlate::GateDoor, EGlow::Aqua},
-    {EPalmSkin::Brick, EPalmSkin::ShellStone, EPalmSkin::DarkCast, EPalmSkin::DarkCast, EPalmSkin::RedCloth, EPalmInk::Bone, EPalmInk::Black, EPalmPlate::GateDoor, EGlow::Warm}};
+    {EPalmSkin::Pink, EPalmSkin::White, EPalmSkin::TealTile, EPalmSkin::DarkCast, EPalmSkin::TealCloth, EPalmInk::White, EPalmInk::Steel, EPalmPlate::TealDoor, EGlow::Aqua, 0xEBA9A6},
+    {EPalmSkin::ShellStone, EPalmSkin::Cream, EPalmSkin::JetTile, EPalmSkin::DarkCast, EPalmSkin::GreenCloth, EPalmInk::Coal, EPalmInk::Coal, EPalmPlate::WalnutDoor, EGlow::Amber, 0xD9C9A4},
+    {EPalmSkin::Mint, EPalmSkin::White, EPalmSkin::CoralTile, EPalmSkin::Cast, EPalmSkin::RedCloth, EPalmInk::Cream, EPalmInk::Steel, EPalmPlate::SlatDoor, EGlow::Rose, 0xA5D6C0},
+    {EPalmSkin::MilkTile, EPalmSkin::Cast, EPalmSkin::NavyTile, EPalmSkin::DarkCast, EPalmSkin::NavyCloth, EPalmInk::Navy, EPalmInk::Chrome, EPalmPlate::JetDoor, EGlow::Aqua, 0xE9E4D3},
+    {EPalmSkin::Butter, EPalmSkin::White, EPalmSkin::TealTile, EPalmSkin::Cast, EPalmSkin::GoldCloth, EPalmInk::Teal, EPalmInk::Steel, EPalmPlate::TealDoor, EGlow::Ruby, 0xF0CF7C},
+    {EPalmSkin::PaleBrick, EPalmSkin::Cast, EPalmSkin::DarkCast, EPalmSkin::DarkCast, EPalmSkin::WineCloth, EPalmInk::Black, EPalmInk::Black, EPalmPlate::GateDoor, EGlow::Warm, 0xDAD2C2},
+    {EPalmSkin::Sky, EPalmSkin::White, EPalmSkin::GoldTile, EPalmSkin::Cast, EPalmSkin::NavyCloth, EPalmInk::White, EPalmInk::Steel, EPalmPlate::SlatDoor, EGlow::Rose, 0x9CC8DA},
+    {EPalmSkin::RoseStone, EPalmSkin::Cream, EPalmSkin::JetTile, EPalmSkin::DarkCast, EPalmSkin::WineCloth, EPalmInk::Walnut, EPalmInk::Slate, EPalmPlate::WalnutDoor, EGlow::Amber, 0xD3A58C},
+    {EPalmSkin::Peach, EPalmSkin::Cream, EPalmSkin::TealTile, EPalmSkin::Cast, EPalmSkin::GreenCloth, EPalmInk::Forest, EPalmInk::Coal, EPalmPlate::GateDoor, EGlow::Aqua, 0xF0B486},
+    {EPalmSkin::Brick, EPalmSkin::ShellStone, EPalmSkin::DarkCast, EPalmSkin::DarkCast, EPalmSkin::RedCloth, EPalmInk::Bone, EPalmInk::Black, EPalmPlate::GateDoor, EGlow::Warm, 0xA4523A}};
 
 const FVector Right(1., 0., 0.), Down(0., -1., 0.), Out(0., 0., 1.);
 
@@ -287,6 +287,12 @@ void Furnish(const FMason& Is, FMade& Made, const FBare& Bare, double O, double 
         }
     }
 }
+}
+
+FLinearColor WallSeen(int32 Look)
+{
+    const uint32 Hex = Schemes[(Look % Looks + Looks) % Looks].Seen;
+    return FLinearColor((Hex >> 16 & 255) / 255.f, (Hex >> 8 & 255) / 255.f, (Hex & 255) / 255.f);
 }
 
 void Storey(const FWall& Wall, FMade& Made)

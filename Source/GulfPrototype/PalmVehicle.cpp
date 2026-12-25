@@ -867,8 +867,8 @@ void APalmVehicle::DriveRoad(float Dt)
         FHitResult Floor;
         bool bHit = bKnown;
         if (bKnown) { Floor.ImpactPoint = FVector(Hub.X, Hub.Y, Wheel.SupportPoint.Z); Floor.ImpactNormal = Wheel.SupportNormal; }
-        else bHit = GetWorld()->LineTraceSingleByObjectType(Floor, Hub + FVector(0, 0, 32.f),
-            Hub - FVector(0, 0, Radius + 42.f), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+        else bHit = FPalmRide::Broad(*this, int32(&Wheel - RoadWheels.GetData()), Hub, Radius, Query, Floor, GetWorld()->LineTraceSingleByObjectType(Floor, Hub + FVector(0, 0, 32.f),
+            Hub - FVector(0, 0, Radius + 42.f), FCollisionObjectQueryParams(ECC_WorldStatic), Query));
         float Offset = -15.f;
         Wheel.SupportNormal = FVector::ZeroVector;
         if (bHit && Floor.ImpactNormal.Z > .58f)

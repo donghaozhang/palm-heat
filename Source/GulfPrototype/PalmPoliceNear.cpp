@@ -20,6 +20,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -392,6 +393,7 @@ struct FPalmPoliceNear::FView
             const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
             if (Size.X > 0 && Size.Y > 0) Aspect = double(Size.X) / double(Size.Y);
         }
+        if (const ULocalPlayer* const Man = PC.GetLocalPlayer(); Man && Man->Size.X > 0. && Man->Size.Y > 0.) Aspect *= Man->Size.X / Man->Size.Y;       // the part of the window that is his: with palm.Twin 1 two cameras share it
         const double Half = FMath::DegreesToRadians(FMath::Clamp(double(V.Fov) * .5, 5., 80.));
         const double Margin = FMath::DegreesToRadians(double(GSet.ViewMargin));
         V.TanH = FMath::Tan(FMath::Min(Half + Margin, 1.5));

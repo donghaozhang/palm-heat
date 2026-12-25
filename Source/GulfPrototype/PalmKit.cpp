@@ -188,7 +188,27 @@ UStaticMesh* UPalmKit::Shape(int32 Row, EPiece Piece, bool bSwat)
     return Shapes.Add(Key, PalmKitBuild(this, Numbers, Paints));
 }
 
-void UPalmKit::Make(FPalmKitWearer& Who)
+/** Behind the black, some at a time: every shape an officer can need. All that is on one takes six milliseconds, and the first ones walk in when the picture is there. */
+void UPalmKit::Ahead()
+{
+    const double From = FPlatformTime::Seconds();
+    for (const bool bSwat : { false, true })
+        for (const FString& Figure : PalmPoliceLook::Figures(bSwat))
+        {
+            const int32 Row = PalmKitShape::RowOf(PalmKitFigure(Figure));
+            for (int32 P = 0; Row != INDEX_NONE && P < int32(bSwat ? EPiece::Left : EPiece::Num); ++P)
+            {
+                Shape(Row, EPiece(P), bSwat);
+                if (FPlatformTime::Seconds() - From > .010) { MakeMs += (FPlatformTime::Seconds() - From) * 1000.; return; }
+            }
+        }
+    MakeMs += (FPlatformTime::Seconds() - From) * 1000.;
+    bAhead = true;
+    UE_LOG(LogTemp, Display, TEXT("PALM_POLICELOOK kit ahead shapes=%d triangles=%d ms=%.0f"), Shapes.Num(), Triangles, MakeMs);
+}
+
+/** bAll: every piece at once. Otherwise one new shape in a picture. */
+void UPalmKit::Make(FPalmKitWearer& Who, bool bAll)
 {
     Who.bMade = true;
     USkeletalMeshComponent* const Outfit = Who.Outfit.Get();
@@ -205,14 +225,16 @@ void UPalmKit::Make(FPalmKitWearer& Who)
         return;
     }
     const double From = FPlatformTime::Seconds();
+    const int32 Had = Shapes.Num();
     static const FName Bones[int32(EPiece::Num)][3] =
     {
         { TEXT("head"), TEXT("head"), TEXT("head") }, { TEXT("spine_04"), TEXT("spine_05"), TEXT("spine_03") }, { TEXT("upperarm_twist_02_l"), TEXT("upperarm_twist_01_l"), TEXT("upperarm_l") },
         { TEXT("upperarm_twist_02_r"), TEXT("upperarm_twist_01_r"), TEXT("upperarm_r") }, { TEXT("pelvis"), TEXT("pelvis"), TEXT("pelvis") }
     };
-    for (int32 P = 0; P < int32(EPiece::Num); ++P)
+    const int32 Most = int32(Who.bSwat ? EPiece::Left : EPiece::Num);        // the others have all of it in the vest
+    for (; Who.Next < Most && (bAll || Shapes.Num() == Had); ++Who.Next)
     {
-        if (Who.bSwat && P >= int32(EPiece::Left)) continue;           // they have all of it in the vest
+        const int32 P = Who.Next;
         FName Bone;
         int32 At = INDEX_NONE;
         for (const FName& Try : Bones[P])
@@ -234,6 +256,7 @@ void UPalmKit::Make(FPalmKitWearer& Who)
         Part->SetCastShadow(P == int32(EPiece::Head) || P == int32(EPiece::Belt));
         Part->bAffectDistanceFieldLighting = false;
         Part->SetCullDistance(P == int32(EPiece::Head) ? PalmKitHeadFar : PalmKitFar);
+        Part->LightingChannels = Outfit->LightingChannels;
         Part->SetupAttachment(Mover, Bone);
         // The same step the skin takes: out of the space of the figure as it was made, into that of the bone.
         Part->SetRelativeTransform(FTransform(FMatrix(Mesh->GetRefBasesInvMatrix()[At])));
@@ -244,7 +267,10 @@ void UPalmKit::Make(FPalmKitWearer& Who)
     const double Ms = (FPlatformTime::Seconds() - From) * 1000.;
     MakeMs += Ms;
     Worst = FMath::Max(Worst, Ms);
-    UE_LOG(LogTemp, Display, TEXT("PALM_POLICELOOK kit who=%s figure=%s swat=%d parts=%d hats=%d ms=%.2f"), *Owner->GetName(), *PalmKitFigure(Mesh->GetName()), Who.bSwat ? 1 : 0, Who.Parts.Num(), Who.Hats.Num(), Ms);
+    Who.Ms += Ms;
+    Who.bMade = Who.Next >= Most;
+    if (!Who.bMade) return;
+    UE_LOG(LogTemp, Display, TEXT("PALM_POLICELOOK kit who=%s figure=%s swat=%d parts=%d hats=%d ms=%.2f"), *Owner->GetName(), *PalmKitFigure(Mesh->GetName()), Who.bSwat ? 1 : 0, Who.Parts.Num(), Who.Hats.Num(), Who.Ms);
 }
 
 /** With ours on, his own hat is not to be seen; without, it is. */
@@ -252,8 +278,8 @@ void UPalmKit::Show(FPalmKitWearer& Who, bool bOn)
 {
     USkeletalMeshComponent* const Outfit = Who.Outfit.Get();
     if (!Outfit || Who.Parts.IsEmpty()) return;
-    // Whoever hides the man, for he stands in the camera, hides his clothes only.
-    const bool bSeen = bOn && Outfit->IsVisible() && !Outfit->bHiddenInGame;
+    // Whoever hides the man, for he stands in the camera, hides his clothes only. And who cannot fall limp is laid down by turning his clothes, while the bones of the kit stay upright.
+    const bool bSeen = bOn && Outfit->IsVisible() && !Outfit->bHiddenInGame && Outfit->GetRelativeRotation().IsNearlyZero(1.f);
     if (Who.bSeen != bSeen)
     {
         Who.bSeen = bSeen;
@@ -298,8 +324,10 @@ FString UPalmKit::Status() const
 void UPalmKit::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (Wearers.IsEmpty()) return;
     const bool bOn = IsOn();
+    const bool bBlack = UPalmMapStage::Cover(GetWorld()) > .5f;
+    if (bOn && bBlack && !bAhead && Paint()) Ahead();
+    if (Wearers.IsEmpty()) return;
     if (bOn && !bDrawn) Draw();
     if (bOn && !Paint()) return;
     Wearers.RemoveAllSwap([](const FPalmKitWearer& Each) { return !Each.Outfit.IsValid(); });
@@ -315,13 +343,17 @@ void UPalmKit::Tick(float DeltaSeconds)
     bWasOn = bOn;
     bWasWoven = bWoven;
     // Behind the black everybody at once, else one a frame.
-    const bool bBlack = UPalmMapStage::Cover(GetWorld()) > .5f;
+    bool bBusy = false;
     for (FPalmKitWearer& Each : Wearers)
     {
-        const bool bMake = bOn && !Each.bMade;
-        if (bMake) Make(Each);
+        if (bOn && !Each.bMade)
+        {
+            if (bBusy) continue;
+            Make(Each, bBlack);
+            bBusy = !bBlack;
+            if (!Each.bMade) continue;
+        }
         Show(Each, bOn);
-        if (bMake && !bBlack) break;
     }
 }
 

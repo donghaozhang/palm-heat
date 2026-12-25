@@ -237,6 +237,22 @@ void Blow(FBook& Book, double Hand)
     }
 }
 
+// It has come to a stand. Low before its bonnet and to one side, slowly nearer: what the blow has made of it, and him behind the glass. Where its nose is in a wall, from beside that.
+void Wreck(FBook& Book, double Hand)
+{
+    const FSubject& Him = Book.Him;
+    struct FStand { double Ahead, Out, Tall; float Fov, Likes; };
+    static constexpr FStand Stands[] = {{205., 175., 100., 50.f, 1.8f}, {110., 265., 98., 50.f, 1.4f}, {10., 320., 104., 52.f, .8f}, {-90., 330., 116., 54.f, .2f}};
+    for (const double Side : {Hand, -Hand}) for (const FStand& Each : Stands)
+    {
+        const auto At = [&](double Share) { return FVector(Him.Half.X + Each.Ahead * Share, (Him.Half.Y + Each.Out * Share) * Side, Each.Tall - Him.Drop); };
+        FShot& Shot = Book.Add(EKind::Nose, At(1.), At(.66), Each.Fov, Each.Fov - 3.f, .003f, .35f, 1);
+        Shot.LookFrom = Shot.LookTo = FVector(Him.Half.X * .42, 0., 88. - Him.Drop);
+        Shot.Seconds = 2.1f;
+        Shot.Prior = 5.f + Each.Likes + (Side == Hand ? .5f : 0.f);
+    }
+}
+
 // Two and a half metres from the door, where somebody would stand who holds it for him: before it, or behind it. The open leaf ends beside him in that picture and
 // not before him. Further off from before the car and from behind it, along the side with the door, or over the bonnet from the other side. The camera stands there,
 // he comes to it or gets out, and when he drives off it looks after him.
@@ -440,6 +456,14 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         Plan.bReady = Plan.Tries.IsEmpty();
         return;
     }
+    if (Why && FCString::Strcmp(Why, TEXT("wreck")) == 0 && !bNamed)
+    {
+        Plan.Tries.Reset();
+        Wreck(Book, Hand);
+        Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });
+        return;
+    }
+    const bool bSetsOff = Him.bSetsOff && !bNamed && Beats(), bFlees = Scene == EScene::Chased && !bCar && !bNamed && Speed > 240. && Beats();
     const auto May = [&](EKind Kind) { return Allowed(Kind) && (bNamed ? Kind == Only : Scene != EScene::Talks); };
     const auto Broad = [&](int32 I) { return FMath::Clamp(I, 1, bNight && !Him.Lamps ? 3 : 4); };
 
@@ -509,6 +533,18 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         {
             Book.Add(EKind::Nose, FVector(420., 70. * Hand, 45.), FVector(320., 55. * Hand, 50.), 42.f, 40.f, .006f, .3f);
             Book.Add(EKind::Nose, FVector(690., 130. * Hand, 8.), FVector(560., 100. * Hand, 18.), 46.f, 44.f, .004f, .35f);
+        }
+    }
+    if (bFlees)
+    {
+        // His feet, from a hand above the wet street and before him; and where he will be in two seconds somebody waits for him, low, and he runs up to the lens and past it.
+        FShot& Feet = Book.Add(EKind::Low, FVector(165., 125. * Hand, Low - 15.), FVector(115., 105. * Hand, Low - 10.), 54.f, 50.f, .004f, .7f, 1);
+        Feet.LookFrom = Feet.LookTo = FVector(-10., 0., Low + 12.);
+        Feet.Likes = 2.f;
+        for (const double Side : {Hand, -Hand})
+        {
+            Book.Stand(EKind::Kerb, Then, Way, Speed * FMath::FRandRange(2., 2.7), FMath::FRandRange(60., 130.), Side, FMath::FRandRange(60., 110.), 2, 11.f, .006f, .6f);
+            Plan.Tries.Last().Likes = 1.6f;
         }
     }
     if (May(EKind::Mount) && bCar && Speed > 450.)
@@ -626,6 +662,15 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (bTurns && Shot.Kind == EKind::Crane) Score += 2.f;
         if (bTurns && bOfRig) Score += Shot.Car == PalmCarRig::EMove::Tail ? 1.8f : 1.f;       // they go into the bend before him
         if (Scene == EScene::Boards) Score -= 3.f;
+        // A car that sets off is a wheel that begins to throw water, or a pair of lamps: nothing from above, and nothing from far away.
+        if (bSetsOff) Score += Shot.Kind == EKind::Low ? (Shot.From.X < 0. ? 7.5f : 6.f) : Shot.Kind == EKind::Nose ? 5.5f : -7.f;
+        if (bFlees)
+        {
+            const bool bBack = FVector::DotProduct((Eye - Heart).GetSafeNormal2D(), Way) < -.3;
+            Score += bBack ? (Before.Backs > 0 ? -7.f : -1.5f) : Before.Backs > 0 ? 2.f : 0.f;
+            if (Shot.Size > 3) Score -= 2.f;
+            Shot.Seconds = FMath::Clamp(Shot.Seconds, 2.1f, 3.f);
+        }
         Shot.Prior = Score;
     }
     Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });

@@ -166,7 +166,7 @@ struct FPalmCrashLay : public FTickFunction
 
 void UPalmCrashFx::Lay(float Dt)
 {
-    if (Dt <= 0.f) return;
+    if (Dt <= 0.f || !UPalmDents::In(this)) return;           // with the old dents Cars() does it, late as it always was
     for (FHurt& H : HurtList) if (USceneComponent* const Model = H.Car.IsValid() ? H.Model.Get() : nullptr) Hop(H, *Model, Dt);
 }
 
@@ -1340,6 +1340,7 @@ void UPalmCrashFx::Cars(float Dt)
     const auto* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
     UPalmPuffs* Puffs = UPalmPuffs::In(this);
     const float Late = PalmCity::Now(this).Late;
+    const bool bLaid = UPalmDents::In(this) != nullptr;
     for (int32 I = HurtList.Num() - 1; I >= 0; --I)
     {
         FHurt& H = HurtList[I];
@@ -1353,6 +1354,7 @@ void UPalmCrashFx::Cars(float Dt)
         H.V = FMath::Lerp(H.V, Pace, FMath::Min(1.f, 12.f * Dt));
         H.Was = Here;
 
+        if (!bLaid) Hop(H, *Model, Dt);
         if (H.Age > 150.f && H.Burn <= 0.f && H.Pressed <= .1f) { Drop(I); continue; }
         if (Car->IsHidden()) continue;
         H.Burn = FMath::Max(0.f, H.Burn - Dt);

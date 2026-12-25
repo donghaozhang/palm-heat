@@ -367,8 +367,9 @@ constexpr float PoolDry = .2f, TrackDry = -.5f; // the opacity of a pool that ha
 const FLinearColor Stone(.85f, .92f, 1.f);      // on the picture's dark grey: wet stone, a little cold
 const FLinearColor Asphalt(.163f, .198f, .246f);        // the same, wet through: it drinks the light
 constexpr float Brick = .45f;                   // the walks keep more of their own
-// The road itself has no number for its colour, so the film has to be the wet of the asphalt, too: it covers the road this much sooner, but never more of it than this.
-constexpr float FilmSoon = 2.6f, FilmMost = 8.4f;
+// The road itself has no number for its colour, so the film has to be the wet of the asphalt, too: it covers the road this much sooner, for a shower turns it dark in
+// ten seconds, but never more of it than this, so that the thin places stay to be seen.
+constexpr float FilmSoon = 3.6f, FilmMost = 10.f;
 }
 
 bool UPalmStreetWater::DoesSupportWorldType(const EWorldType::Type WorldType) const

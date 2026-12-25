@@ -28,6 +28,9 @@ public:
 
     /** 0 to 1: how much water hangs in the air, so that a lamp shows its beam and wears a glow. Nothing on a dry night. */
     static float Damp(const UWorld* World);
+    /** The low mist of this moment, for its banks: how much of it, the colour, and the light of the sun in it. Nothing for most of the day. */
+    struct FMist { float Much = 0.f, Ring = 0.f; FLinearColor Fog = FLinearColor::Black, Sun = FLinearColor::Black; };
+    FMist Mist() const;
     FString Status() const;
 
 private:

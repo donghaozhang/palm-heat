@@ -65,6 +65,7 @@ constexpr FArcadeSlot Arsenal[] = {
     {TEXT("rpg"), TEXT("BULLHORN RPG"), 1, 1.2f, 70.f, 0.f, 0.f}};
 constexpr float Thresholds[] = {15,45,110,200,320};
 constexpr float ClearTimes[] = {0,12,20,30,40,50};
+TAutoConsoleVariable<int32> CVarStarSteps(TEXT("palm.Stars.Steps"), 1, TEXT("0: all the stars go out in the same moment (as before). 1: one after the other while he hides, the last one at the time at which all of them used to"));
 }
 
 void AGulfCharacter::SetupAnimationDriver(USkeletalMeshComponent* Leader)
@@ -1496,14 +1497,21 @@ void AGulfCharacter::AddPickup(FName Item)
 float AGulfCharacter::GetEscapeLeft() const
 {
     if (!bSearching || WantedLevel<=0) return -1.f;
-    return FMath::Max(0.f,ClearTimes[WantedLevel]-float(GetWorld()->GetTimeSeconds()-SeenAt));
+    return FMath::Max(0.f,ClearTimes[FMath::Max(WantedLevel,LostLevel)]-float(GetWorld()->GetTimeSeconds()-SeenAt));
 }
 void AGulfCharacter::StarsGoDown()
 {
     if (IsDead() || WantedLevel<=0) return;
     const double Now=GetWorld()->GetTimeSeconds();
     bSearching=Now-SeenAt>3.;
-    if (Now-SeenAt>ClearTimes[WantedLevel]) { Heat=0; WantedLevel=0; bSearching=false; Feedback(TEXT("You lost them")); }
+    if (!bSearching) LostLevel=WantedLevel;
+    const int32 From=FMath::Max(WantedLevel,LostLevel);
+    if (Now-SeenAt>ClearTimes[From]) { Heat=0; WantedLevel=LostLevel=0; bSearching=false; Feedback(TEXT("You lost them")); return; }
+    if (!bSearching || CVarStarSteps.GetValueOnGameThread()==0) return;
+    const int32 Left=FMath::Max(1,From-FMath::FloorToInt32((Now-SeenAt-3.)*From/(ClearTimes[From]-3.)));
+    if (Left>=WantedLevel) return;
+    UE_LOG(LogTemp,Display,TEXT("PALM_STARS down from=%d to=%d hidden=%.1f t=%.2f"),WantedLevel,Left,Now-SeenAt,Now);
+    WantedLevel=Left; Heat=Thresholds[Left-1];
 }
 void AGulfCharacter::Tick(float Dt)
 {

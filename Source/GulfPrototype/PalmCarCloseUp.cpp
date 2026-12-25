@@ -388,7 +388,12 @@ void UPalmCarCloseUp::Drive(FPalmCloseCar& Each, const FPalmCarLook& Look, float
     if (bTurns != Each.bTurns)
     {
         Each.bTurns = bTurns;
-        if (!Look.bDented) Body->SetEvaluateWorldPositionOffset(bTurns);        // a car with dents has it on for good
+        if (!Look.bDented)          // a car with dents has it on for good
+        {
+            // The shadow of a wheel that turns is seen by nobody: that of a car that waits at a light stays as it is, and is not drawn again in every frame.
+            Body->ShadowCacheInvalidationBehavior = bTurns ? EShadowCacheInvalidationBehavior::Rigid : EShadowCacheInvalidationBehavior::Auto;
+            Body->SetEvaluateWorldPositionOffset(bTurns);
+        }
     }
     const auto Write = [Dash](FName Name, float& Shown, float Value, float Step)
     {

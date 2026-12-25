@@ -275,8 +275,9 @@ void UPalmWetGlow::TakeCars(UWorld& World, const FVector& Camera, const FVector&
                 Place->Car = Spot.Car;
                 Place->Which = Spot.Which;
                 Place->Tint = Spot.bHead ? FLinearColor(1.f, .84f, .6f) : FLinearColor(1.f, .05f, .02f);
-                Place->Strength = Spot.bHead ? 1.f : bReal ? .8f : .5f;        // so deep a red is dark for its strength, but no streak may outshine its lamp
             }
+            // So deep a red is dark for its strength, but no streak may outshine its lamp. Every time, for the switch may have been thrown since.
+            Place->Strength = Spot.bHead ? (bReal ? 1.f : .85f) : bReal ? .8f : .5f;
             Place->At = Spot.At;
             Place->GroundZ = Place->FloorZ = Spot.GroundZ;
             if (!bLong) Place->Blocked = 0;

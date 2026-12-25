@@ -29,10 +29,11 @@ TAutoConsoleVariable<float> CVarStringDay(TEXT("palm.Strings.Day"), .2f, TEXT("T
 float FarOf(bool bOld) { return bOld ? 24000.f : FMath::Clamp(CVarStringFar.GetValueOnGameThread(), 50.f, 3000.f) * 100.f; }
 
 // From further away a wire, a tube and at last a bulb is thinner than a dot of the picture: the wires broke up into dashes at fifty metres, the arches at a hundred. So all of
-// it is made four times, wider and just so much fainter every time. Till: up to how many metres away, for the last one up to where they are seen at all. Tube, Drop, Post,
+// it is made five times, wider and just so much fainter every time. Every width is about one dot of the picture, as it is before it is scaled up, at the far end of its reach;
+// with one step less the wires over a street still fell into dashes from thirty metres on, others in every frame of a drive. Till: up to how many metres away, for the last one up to where they are seen at all. Tube, Drop, Post,
 // Wire: half as wide, in centimetres. TubeLight, DropLight: how bright, against those near by.
 struct FCopy { float Till; double Tube, Drop, Post, Wire; float TubeLight, DropLight; };
-constexpr FCopy Copies[] = {{45.f, 3., 6.5, 5., 1.4, 1.f, 1.f}, {110.f, 4.2, 6.5, 5., 2.5, .75f, 1.f}, {260.f, 8., 11., 8., 4.2, .43f, .50f}, {0.f, 20., 24., 0., 0., .17f, .115f}};
+constexpr FCopy Copies[] = {{28.f, 3., 6.5, 5., 1.4, 1.f, 1.f}, {60.f, 3.4, 6.5, 5., 2.8, .9f, 1.f}, {110.f, 4.6, 6.5, 5., 4.3, .68f, 1.f}, {260.f, 8., 11., 8., 6.4, .43f, .50f}, {0.f, 20., 24., 0., 0., .17f, .115f}};
 constexpr int32 CopyCount = UE_ARRAY_COUNT(Copies);
 
 /** From where to where a copy is drawn, in centimetres. */
@@ -213,7 +214,7 @@ bool UPalmStreetStrings::Shape()
     }
     const int32 Copy = Meshes.Num() / Themes;
     const FCopy& Of = Copies[Copy];
-    const bool bFine = Copy == 0 && !bOld, bFar = Copy > 1;
+    const bool bFine = Copy == 0 && !bOld, bFar = Of.Drop > 10.;
     const auto Paint = [this](int32 I) { return Paints[I].Get(); };
     const auto Light = [this, Copy](int32 I) { return static_cast<UMaterialInterface*>(Glow[Copy * Glows + I].Get()); };
     FPalmTiny Made;

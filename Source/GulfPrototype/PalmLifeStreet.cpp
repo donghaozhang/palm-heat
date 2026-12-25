@@ -33,6 +33,7 @@ TAutoConsoleVariable<int32> CVarNight(TEXT("palm.Life.Night"), 16, TEXT("How man
 TAutoConsoleVariable<int32> CVarByDay(TEXT("palm.Life.Day"), 4, TEXT("How many more guests there are by day, on top of palm.Life.Extra; they give way to those of palm.Life.Night as it gets dark. 0 = as before."));
 TAutoConsoleVariable<int32> CVarDoors(TEXT("palm.Life.Doors"), 1, TEXT("1 = small groups stand and talk before the doors of the hotels and on the pavement. 0 = none."));
 TAutoConsoleVariable<int32> CVarBusker(TEXT("palm.Life.Busker"), 1, TEXT("1 = one of the musicians plays where the player is, and people stop to listen. 0 = they stand at their old places."));
+TAutoConsoleVariable<int32> CVarWalls(TEXT("palm.Life.Walls"), 1, TEXT("1 = while it is dry some hang about at a wall with a radio on the ground: two lean on it, one of them with a foot up, the others stand before them and move to the music. 0 = nobody does, as before."));
 TAutoConsoleVariable<int32> CVarResume(TEXT("palm.Life.Resume"), 1, TEXT("1 = after a scare a group keeps its place for a while: the open case stays where it was, the musician comes back to it and plays on, and those who stood there come back, too. 0 = such a group is gone at once, as before."));
 TAutoConsoleVariable<int32> CVarWalks(TEXT("palm.Life.Walks"), 1, TEXT("1 = some walk in pairs, some jog by day, and those who meet let each other by. 0 = everybody for himself, straight on."));
 TAutoConsoleVariable<int32> CVarStances(TEXT("palm.Life.Stances"), 2, TEXT("1 = who stands and talks has his hands in his pockets, one on the hip or his arms crossed, and changes that now and then. 0 = most let both arms hang. 2 = as 1, and of those who listen to a musician no two beside each other stand alike."));
@@ -44,10 +45,18 @@ TAutoConsoleVariable<int32> CVarCheap(TEXT("palm.Life.Detail"), 1, TEXT("1 = peo
 
 constexpr double Waist = 94.;           // of somebody who stands, above the floor
 constexpr double Leaves = 11500.;       // a group so far away breaks up once nobody sees it
-constexpr int32 MostScenes = 5, MostPairs = 5;
+constexpr int32 MostScenes = 6, MostPairs = 5;
 
 FVector Toward(double Yaw) { return FRotator(0., Yaw, 0.).Vector(); }
 FVector Aside(const FVector& Way) { return FVector(-Way.Y, Way.X, 0.); }       // to the right of it
+FVector FromRoad(const FVector& P, const FVector& Way)       // the side of a pavement on which the houses are
+{
+    double Right = 1.e9, Left = 1.e9;
+    const FVector Side = Aside(Way);
+    PalmBeachTraffic::OnCarriageway(P.X + Side.X * 160., P.Y + Side.Y * 160., &Right);
+    PalmBeachTraffic::OnCarriageway(P.X - Side.X * 160., P.Y - Side.Y * 160., &Left);
+    return Right > Left ? Side : -Side;
+}
 bool IsEvening(const UObject* Of)
 {
     const FPalmCityState& City = PalmCity::Now(Of);
@@ -252,6 +261,91 @@ void UPalmLife::End(int32 Which)
     Scenes.RemoveAt(Which);
 }
 
+// Who leans has both hands free for it.
+bool UPalmLife::Suits(const FMan& Man, const FPlace& Place) const { return Place.Behind <= 0.f || (Man.Carries == EPalmProp::None && !HasBag(Man)); }
+
+// For the picture: all of its places at once, whoever may see it; but rather with those whom nobody sees just now.
+void UPalmLife::Crowd(FScene& Scene, double Now)
+{
+    for (FPlace& Place : Scene.Places)
+    {
+        FVector Floor;
+        if (Place.Ped.IsValid() || !Standable(Place.At, Place.At.Z, Floor)) continue;
+        FMan* Best = nullptr;
+        for (FMan& Man : Men)
+        {
+            if (!IsIdle(Man, Now) || !Suits(Man, Place)) continue;
+            const bool bUnseen = Hidden(Man.Ped->GetActorLocation());
+            if (!Best || bUnseen) Best = &Man;
+            if (bUnseen) break;
+        }
+        if (Best) Enter(*Best, Place, true, Now);
+    }
+}
+
+// A piece of wall beyond the pavement, higher than a man and even as far as they need it: no door, no window, no end of it. The radio stands between the two who lean there.
+bool UPalmLife::AtWall(const FVector& P, const FVector& Off, uint32 Dice, FScene& New) const
+{
+    const UWorld* const World = GetWorld();
+    const FCollisionObjectQueryParams Still(ECC_WorldStatic);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLifeWall), true);       // what one sees of it, not the plain body round it
+    FHitResult Hit;
+    const FVector From = P + FVector(0., 0., 120.);
+    if (!World->LineTraceSingleByObjectType(Hit, From, From + Off * 900., Still, Query) || Hit.bStartPenetrating || Hit.Distance < 240. || FMath::Abs(Hit.ImpactNormal.Z) > .06) return false;
+    const FVector Out = Hit.ImpactNormal.GetSafeNormal2D(), Along = Aside(Out), Foot(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, P.Z);
+    if (FVector::DotProduct(Out, -Off) < .9) return false;
+    for (const FDoor& Door : Doors) if (const UStaticMeshComponent* const Part = Door.Of.Get(); Part && FVector::DistSquared2D(Part->Bounds.Origin, Foot) < FMath::Square(280.)) return false;
+    for (const double Beside : {-125., -62., 0., 62., 125.})
+        for (const double Up : {26., 95., 172.})
+        {
+            const FVector Start = Foot + Along * Beside + Out * 60. + FVector(0., 0., Up);
+            if (!World->LineTraceSingleByObjectType(Hit, Start, Start - Out * 80., Still, Query) || Hit.bStartPenetrating || FMath::Abs(Hit.Distance - 60.) > 2.5) return false;
+        }
+    struct FSpot { double Beside, Out, Turn; bool bLeans; };
+    const double Way = Dice & 1 ? 1. : -1.;
+    const FSpot Spots[] = {{-60. * Way, 46., 0., true}, {66. * Way, 46., 0., true}, {24. * Way, 168., 180., false}, {-104. * Way, 132., 180. + 38. * Way, false}};
+    New.Places.Reset();
+    const float Faces = float(Out.Rotation().Yaw);
+    for (const FSpot& Its : Spots)
+    {
+        FPlace Place;
+        const bool bFits = Standable(Foot + Along * Its.Beside + Out * Its.Out, P.Z, Place.At) && !Roofed(Place.At);
+        if (!bFits && Its.bLeans) return false;
+        if (!bFits || (New.Places.Num() == 3 && Dice % 3 == 0)) continue;
+        Place.Yaw = float(FRotator::NormalizeAxis(Faces + Its.Turn));
+        if (Its.bLeans) Place.Behind = float(Its.Out);
+        New.Places.Add(Place);
+    }
+    if (New.Places.Num() < 3) return false;
+    New.At = Foot + Out * 80.;
+    New.Radio = FVector(Foot.X, Foot.Y, New.Places[0].At.Z) + Out * 9. + Along * (2. * Way);
+    New.RadioYaw = float(FRotator::NormalizeAxis(Along.Rotation().Yaw));
+    return true;
+}
+
+// For a film: such a group at the wall nearest to a place, there at once and for three minutes.
+void UPalmLife::Hang(const FVector& Where)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    FVector Near, Way;
+    if (PalmBeachWalk::StripNear(Where, 1500., Near, Way))
+        for (const double Along : {0., 250., -250., 500., -500., 750., -750., 1000., -1000.})
+        {
+            FScene New;
+            New.Kind = EScene::Wall;
+            New.Since = Now;
+            New.Id = uint32(++SceneNo);
+            New.bSet = true;
+            New.KeptUntil = Now + 180.;
+            if (!AtWall(Near + Way * Along, FromRoad(Near + Way * Along, Way), New.Id * 3 + 1, New)) continue;
+            FScene& Scene = Scenes.Add_GetRef(MoveTemp(New));
+            Crowd(Scene, Now);
+            UE_LOG(LogTemp, Display, TEXT("PALM_LIFE some hang about at a wall at=(%.0f,%.0f) places=%d, wanted at=(%.0f,%.0f) t=%.1f"), Scene.At.X, Scene.At.Y, Scene.Places.Num(), Where.X, Where.Y, Now);
+            return;
+        }
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE no wall to lean on within ten metres of (%.0f,%.0f)"), Where.X, Where.Y);
+}
+
 // A new place for a group, where nobody sees it come together.
 bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool bForce, double Now)
 {
@@ -344,16 +438,19 @@ bool UPalmLife::Make(EScene Kind, const FVector& At, const FVector& Ahead, bool 
         }
         if (!Plays) return false;
     }
-    for (int32 Try = 0; Try < (bForce ? 12 : bCut ? 2 : 3); ++Try)
+    for (int32 Try = 0; Try < (bForce ? Kind == EScene::Wall ? 60 : 12 : bCut ? 2 : 3); ++Try)
     {
         FVector P, Way;
         if (!PalmBeachWalk::StripPoint(Ahead, bForce ? 500. : 0., Kind == EScene::Music ? 5500. : 7000., HashCombineFast(Dice, GetTypeHash(Try)), P, Way)) return false;
         if (FVector::DistSquared2D(P, At) < FMath::Square(Least) || !IsAlone(P) || (!bForce && !bCut && !Hidden(P + FVector(0., 0., Waist)))) continue;
-        double Right = 1.e9, Left = 1.e9;
-        const FVector Side = Aside(Way);
-        PalmBeachTraffic::OnCarriageway(P.X + Side.X * 160., P.Y + Side.Y * 160., &Right);
-        PalmBeachTraffic::OnCarriageway(P.X - Side.X * 160., P.Y - Side.Y * 160., &Left);
-        const FVector Off = Right > Left ? Side : -Side;       // away from the road
+        const FVector Off = FromRoad(P, Way);
+        if (Kind == EScene::Wall)
+        {
+            if (!AtWall(P, Off, Dice, New) || (!bForce && !bCut && !Hidden(New.At + FVector(0., 0., Waist)))) continue;
+            UE_LOG(LogTemp, Display, TEXT("PALM_LIFE some hang about at a wall at=(%.0f,%.0f) places=%d t=%.1f"), New.At.X, New.At.Y, New.Places.Num(), Now);
+            Scenes.Add(MoveTemp(New));
+            return true;
+        }
         for (const double Out : {175., 130., 85.})
         {
             const FVector Middle = P + Off * Out;
@@ -429,12 +526,12 @@ bool UPalmLife::Join(bool bForce, double Now)
     FPlace* const Place = OpenPlace(bForce);
     if (!Place) return false;
     const bool bSeen = !bForce && !bCut && !Hidden(Place->At + FVector(0., 0., Waist)), bDark = PalmCity::IsNight(this);
-    const bool bGuests = Standing(true) < Invited * 6 / 10 + 1, bLocals = Standing(false) < (bDark ? 5 : 4);
+    const bool bGuests = Standing(true) < Invited * 6 / 10 + 1, bLocals = Standing(false) < (bDark ? 5 : 4) + (Scenes.ContainsByPredicate([](const FScene& Each) { return Each.Kind == EScene::Wall; }) ? 3 : 0);
     int32 Looked = 0;
     for (int32 N = 0; N < Men.Num() && Looked < (bCut ? 8 : 4); ++N)
     {
         FMan& Man = Men[(Turn + N) % Men.Num()];
-        if ((Man.bGuest ? !bGuests : !bLocals) || Man.bJogs || !IsIdle(Man, Now) || (bRains && !Place->bRoof && !HasUmbrella(Man))) continue;
+        if ((Man.bGuest ? !bGuests : !bLocals) || Man.bJogs || !IsIdle(Man, Now) || !Suits(Man, *Place) || (bRains && !Place->bRoof && !HasUmbrella(Man))) continue;
         APalmPed& Ped = *Man.Ped;
         const FVector P = Ped.GetActorLocation();
         if (!bSeen)
@@ -464,7 +561,7 @@ void UPalmLife::Direct(double Now)
     for (int32 S = Scenes.Num() - 1; S >= 0; --S)
     {
         const FVector Middle = Scenes[S].At;
-        const bool bMusic = Scenes[S].Kind == EScene::Music;
+        const bool bMusic = Scenes[S].Kind == EScene::Music, bWall = Scenes[S].Kind == EScene::Wall;
         int32 There = 0, Cups = 0;
         for (int32 I = 0; I < Scenes[S].Places.Num(); ++I)
         {
@@ -486,11 +583,16 @@ void UPalmLife::Direct(double Now)
                 Quit(*Ped, Ped->IsAvailable());
                 continue;
             }
-            if (Ped->ReplyState != APalmPed::EReplyState::None) { ++There; continue; }       // the player talks with him
+            if (Ped->ReplyState != APalmPed::EReplyState::None)       // the player talks with him
+            {
+                if (Place.Behind > 0.f) Man->Pose = EPalmPose::None;       // he turns to him, and stands up from the wall for that
+                ++There;
+                continue;
+            }
             if (Man->Job == EJob::Comes)
             {
                 const FVector Here = Ped->GetActorLocation();
-                const bool bExact = bMusic && I == 0;       // behind his open case, not in it
+                const bool bExact = (bMusic && I == 0) || Place.Behind > 0.f;       // behind his open case, not in it; or right before the wall
                 if (FVector::DistSquared2D(Here, Place.At) < FMath::Square(bExact ? 26. : 80.))
                 {
                     Plant(*Ped, Place.Yaw);
@@ -516,6 +618,17 @@ void UPalmLife::Direct(double Now)
             EPalmPose Else = Man->Carries != EPalmProp::None ? EPalmPose::Coffee : EPalmPose::None;
             if (bMusic && Else != EPalmPose::None && ++Cups > 1) Else = EPalmPose::None;        // who listens has other things to do with his hands; one with a cup is enough
             if (bRains && !Place.bRoof) Man->Pose = EPalmPose::Umbrella;
+            else if (Place.Behind > 0.f)
+            {
+                Man->Behind = Place.Behind + float(FVector::DotProduct(Ped->GetActorLocation() - Place.At, Toward(Place.Yaw)));
+                Man->Pose = bTurned ? EPalmPose::None : EPalmPose::Lean;
+                if (FVector::DistSquared(Middle, Eyes) < FMath::Square(5500.)) Scenes[S].Box.Stand(Shop, *Ped, Scenes[S].Radio, Scenes[S].RadioYaw);
+            }
+            else if (bWall && Else == EPalmPose::None)
+            {
+                static constexpr EPalmPose Moves[] = {EPalmPose::Sway, EPalmPose::Sway, EPalmPose::Clap, EPalmPose::OneHip, EPalmPose::Sway, EPalmPose::Pockets, EPalmPose::Sway, EPalmPose::Crossed};
+                Man->Pose = Moves[(uint32((Now + I * 7.) / 17.) + I * 3) % UE_ARRAY_COUNT(Moves)];
+            }
             else if (bMusic && I == 0) Man->Pose = Scenes[S].bPlays ? EPalmPose::Guitar : EPalmPose::None;
             else if (bMusic && !Scenes[S].bPlays && Now < Scenes[S].Turns - 9. + .3 * (I % 3)) Man->Pose = EPalmPose::Clap;
             else if (bMusic && Scenes[S].bPlays && Else == EPalmPose::None && CVarStances.GetValueOnGameThread() > 1)
@@ -544,10 +657,10 @@ void UPalmLife::Direct(double Now)
         FScene& Scene = Scenes[S];
         const double Away = FVector::DistSquared2D(Middle, Eyes);
         const bool bKept = bResumes && Now < Scene.KeptUntil, bAlone = bMusic && !Scene.Places[0].Ped.IsValid();
-        // The open case does not vanish before one's eyes, even if nobody comes back to it.
-        const bool bCase = bResumes && bAlone && !bRains && Scene.Box.IsShown() && Away < FMath::Square(4500.);
-        if (((There == 0 && !bKept && (Now > Scene.Since + 40. || Quiet < 10.)) || (bMusic && (bRains || (bAlone && !bKept)))) ? !bCase || Hidden(Scene.Box.Lies() + FVector(0., 0., 25.)) :
-            Away > FMath::Square(Leaves) && FVector::DistSquared2D(Middle, Soon) > FMath::Square(Leaves) && Hidden(Middle + FVector(0., 0., Waist)))
+        // The open case does not vanish before one's eyes, nor does the radio, even if nobody comes back to it.
+        const bool bCase = bResumes && (bWall ? There == 0 : bAlone && !bRains) && Scene.Box.IsShown() && Away < FMath::Square(4500.);
+        if (!(Scene.bSet && Now < Scene.KeptUntil) && (((There == 0 && !bKept && (Now > Scene.Since + 40. || Quiet < 10.)) || (bMusic && (bRains || (bAlone && !bKept)))) ? !bCase || Hidden(Scene.Box.Lies() + FVector(0., 0., 25.)) :
+            Away > FMath::Square(Leaves) && FVector::DistSquared2D(Middle, Soon) > FMath::Square(Leaves) && Hidden(Middle + FVector(0., 0., Waist))))
         {
             End(S);
             continue;
@@ -1028,7 +1141,8 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
 {
     const bool bDoors = CVarDoors.GetValueOnGameThread() != 0, bMusic = CVarBusker.GetValueOnGameThread() != 0, bWalks = CVarWalks.GetValueOnGameThread() != 0;
     Mind(Now);
-    for (int32 I = Scenes.Num() - 1; I >= 0; --I) if (Scenes[I].Kind == EScene::Music ? !bMusic : !bDoors) End(I);
+    const bool bWalls = CVarWalls.GetValueOnGameThread() != 0;
+    for (int32 I = Scenes.Num() - 1; I >= 0; --I) if (Scenes[I].Kind == EScene::Music ? !bMusic : Scenes[I].Kind == EScene::Wall ? !bWalls : !bDoors) End(I);
     if (!bMusic)
         for (FMan& Man : Men)
         {
@@ -1085,6 +1199,11 @@ void UPalmLife::Street(const FVector& At, const FVector& Ahead, bool bCovered, d
             const int32 WantDoors = !bDoors ? 0 : bDark ? 2 : bEvening ? 1 : 0;
             if (bMusic && Have(EScene::Music) < 1) bDid = Make(EScene::Music, At, Ahead, bCovered, Now);
             if (!bDid && Have(EScene::Door) < WantDoors) bDid = Make(EScene::Door, At, Ahead, bCovered, Now);
+            if (!bDid && bWalls && Have(EScene::Wall) < 1 && (bCovered || bCut || Now >= NextWall))
+            {
+                bDid = Make(EScene::Wall, At, Ahead, bCovered, Now);
+                NextWall = Now + 2.;        // not everywhere is there a wall for it
+            }
             if (!bDid && bDoors && Have(EScene::Talk) < 1 + (bDark && Have(EScene::Door) == 0)) bDid = Make(EScene::Talk, At, Ahead, bCovered, Now);
         }
         else if (bRains && bDoors && Shares() && (bCut ? Round == 0 : SceneNo % 3 != 1) && Have(EScene::Talk) < 2) bDid = Make(EScene::Talk, At, Ahead, bCovered, Now);
@@ -1127,7 +1246,7 @@ void UPalmLife::StreetOver()
 
 void UPalmLife::ReportStreet() const
 {
-    int32 Kinds[3] = {}, Jogs = 0, Far = 0, Good = 0, Close = 0, Ways = 0, Free = 0, Before = 0, Under = 0;
+    int32 Kinds[int32(EScene::Count)] = {}, Jogs = 0, Far = 0, Good = 0, Close = 0, Ways = 0, Free = 0, Before = 0, Under = 0;
     for (const FScene& Each : Scenes) ++Kinds[int32(Each.Kind)];
     for (const FMan& Each : Men)
     {
@@ -1146,8 +1265,8 @@ void UPalmLife::ReportStreet() const
     for (const FCrossing& Each : Crossings) Ready += Each.Known == 1;
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE together groups=%d of three or four=%d crossings=%d good=%d crossing=%d crossed=%d hurried=%d turned_back=%d under_roofs=%d went_under=%d"), Parties.Num(), Three, Crossings.Num(), Ready, Crossers.Num(), Crossed, Hurried, TurnedBack, Wets.Num(), WentUnder);
     UE_LOG(LogTemp, Display, TEXT("PALM_LIFE houses with_wings=%d looked_at_and_good=%d open_to_the_player=%d on_the_way=%d went_in=%d came_out=%d"), Entries.Num(), Ways, Free, Calls.Num(), WentIn, CameOut);
-    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE street doors=%d (good so far %d) groups door=%d talk=%d music=%d standing=%d of them guests=%d pairs=%d jog=%d ducked=%d joined=%d coarse=%d within_60m=%d in_the_picture=%d under_umbrellas=%d wanted=%d invited=%d room=%.2f dark=%.2f rain=%d"),
-        Doors.Num(), Good, Kinds[0], Kinds[1], Kinds[2], Standing(true) + Standing(false), Standing(true), Pairs.Num(), Jogs, Ducked, Joined, Far, Close, Before, Under, Wanted(), Invited, Room, PalmCity::Dark(this), bRains ? 1 : 0);
+    UE_LOG(LogTemp, Display, TEXT("PALM_LIFE street doors=%d (good so far %d) groups door=%d talk=%d music=%d wall=%d standing=%d of them guests=%d pairs=%d jog=%d ducked=%d joined=%d coarse=%d within_60m=%d in_the_picture=%d under_umbrellas=%d wanted=%d invited=%d room=%.2f dark=%.2f rain=%d"),
+        Doors.Num(), Good, Kinds[0], Kinds[1], Kinds[2], Kinds[3], Standing(true) + Standing(false), Standing(true), Pairs.Num(), Jogs, Ducked, Joined, Far, Close, Before, Under, Wanted(), Invited, Room, PalmCity::Dark(this), bRains ? 1 : 0);
 }
 
 bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineAllocator<8>>& Who, double Now)
@@ -1155,10 +1274,10 @@ bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineA
     const APlayerController* const PC = GetWorld()->GetFirstPlayerController();
     const FVector Here = PC->GetPawn()->GetActorLocation();
     bFilmGoes = What == TEXT("pair") || What == TEXT("jog") || What == TEXT("bag");
-    const bool bDoor = What == TEXT("door"), bTalk = What == TEXT("talk"), bMusic = What == TEXT("busker");
-    if (bDoor || bTalk || bMusic)
+    const bool bDoor = What == TEXT("door"), bTalk = What == TEXT("talk"), bMusic = What == TEXT("busker"), bWall = What == TEXT("wall");
+    if (bDoor || bTalk || bMusic || bWall)
     {
-        const EScene Kind = bDoor ? EScene::Door : bTalk ? EScene::Talk : EScene::Music;
+        const EScene Kind = bDoor ? EScene::Door : bTalk ? EScene::Talk : bWall ? EScene::Wall : EScene::Music;
         const auto Nearest = [this, Kind, &Here]
         {
             int32 Best = INDEX_NONE;
@@ -1174,17 +1293,7 @@ bool UPalmLife::FilmStreet(const FString& What, TArray<const APalmPed*, TInlineA
             for (int32 Try = 0; Try < 6 && Best == INDEX_NONE; ++Try) if (Make(Kind, Here, Here, true, Now)) Best = Nearest();
         }
         if (Best == INDEX_NONE) return true;
-        for (FPlace& Place : Scenes[Best].Places)
-        {
-            FVector Floor;
-            if (Place.Ped.IsValid() || !Standable(Place.At, Place.At.Z, Floor)) continue;
-            for (FMan& Man : Men)
-            {
-                if (!IsIdle(Man, Now)) continue;
-                Enter(Man, Place, true, Now);
-                break;
-            }
-        }
+        Crowd(Scenes[Best], Now);
         for (const FPlace& Place : Scenes[Best].Places)
             if (Place.Ped.IsValid() && Who.Num() < 8) Who.Add(Place.Ped.Get());
         return true;

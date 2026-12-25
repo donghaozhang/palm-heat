@@ -46,7 +46,7 @@ struct FPalmSkinBody
     float Short = 1.f;          // how much the short hairs round a full beard darken the skin
     FLinearColor Brow = FLinearColor(.020f, .014f, .010f);
     int32 Arch = 0;             // and which shape of them
-    int32 Cut = 0;              // which of the six cuts of the men, 0: another
+    int32 Cut = 0;              // which of the eight cuts of hair that show where they begin, 0: another
     float Bare = 0.f;           // so many centimetres higher than usual his hair begins in front
     FLinearColor Crop = FLinearColor(.028f, .021f, .016f, 0.f);         // the short hair on his head where the long one ends: its colour, and how much
     double SharpUntil = 0.;     // so long its pictures were asked for in full

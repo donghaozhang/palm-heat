@@ -8,7 +8,15 @@ class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture2D;
-namespace PalmWaterPaint { struct FPicture; }
+namespace PalmWaterPaint
+{
+struct FPicture;
+// For whoever else paints on roads.
+float Noise(float X, float Y, uint32 Seed);                             // smooth hills between about -1 and 1
+float Layers(float X, float Y, uint32 Seed, int32 Count);               // the same with finer and finer ones on them
+UTexture2D* Hang(const TArray<TArray<uint8>>& Mips, FIntPoint Size, EPixelFormat Format, bool bColour);
+UTexture2D* Plain(FColor Colour);
+}
 
 // The water that lies on the streets in the rain. Every street round the camera gets a picture of how deep it can stand at each place: a film that is thin where the
 // wheels run and uneven everywhere else, pools in the hollows, and along the kerbs a strip that swells and narrows. One number says how much water there is. It comes up

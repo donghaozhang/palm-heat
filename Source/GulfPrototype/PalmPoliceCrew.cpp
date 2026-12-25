@@ -1,5 +1,6 @@
 #include "PalmPoliceCrew.h"
 #include "GulfCharacter.h"
+#include "PalmBelief.h"
 #include "PalmCityState.h"
 #include "PalmClips.h"
 #include "PalmDrivers.h"
@@ -25,17 +26,25 @@ TAutoConsoleVariable<int32> CVarPoliceCrewBehind(TEXT("palm.PoliceCrew.Behind"),
 
 TAutoConsoleVariable<int32> CVarPoliceCrewBack(TEXT("palm.PoliceCrew.Back"), 1, TEXT("0: when he drives off a police car goes after him and leaves the officers who got out of it in the street (as before). 1: they run back to its doors and get in first"));
 
+TAutoConsoleVariable<int32> CVarPoliceCutoff(TEXT("palm.Police.Cutoff"), 1, TEXT("0: when he runs, the patrol car waits until he is 45 m away and then follows, empty (as before). 1: one of the two stays at the wheel, goes past him and slews to a stand across the street before him"));
+
 constexpr double Begins = 1900., Askew = 38., Releases = 4500.;
+constexpr double PassTop = 2200., PassSlews = 600., PassBefore = 3300.;        // cm/s past him, and when it begins to turn across; so far before him it means to do that
+constexpr float PassMotor = 900.f, PassBrake = 1300.f, PassGrip = 950.f;      // as the cars have that chase him while he drives
 constexpr float Opens = .28f, OnFeet = 1.15f;      // seconds after the hand is on the door
 
 struct FHalt
 {
-    enum EStage : uint8 { Comes, Swings, Stands };
+    enum EStage : uint8 { Comes, Swings, Stands, Passes };
     TWeakObjectPtr<APalmVehicle> Car;
     EStage Stage = Comes;
     FVector Way = FVector::ForwardVector, From = FVector::ZeroVector;
     double Since = 0., FarSince = -1.;
     bool bStays = false;
+    // Past him.
+    double RunsSince = -1., RunsAt = 0., Line = 0.;     // he runs since then, and did the last time then; Line: where it drives, to the right of its lane's middle
+    bool bBrakes = false, bCut = false, bTuned = false;
+    float MotorWas = 0.f, TopWas = 0.f, BrakeWas = 0.f, GripWas = 0.f;
 };
 FHalt Halt;                                         // there is one patrol car
 
@@ -69,14 +78,72 @@ bool TruckBefore(const APalmVehicle& Car, const FVector& Here, const FVector& Fw
     }
     return false;
 }
+
+bool Cutoff() { return CVarPoliceCutoff.GetValueOnGameThread() != 0 && FPalmBelief::On(); }
+
+// As far as they know he runs along the street, this way: so far ahead of the car, and so far to its right.
+bool RunsAlong(const APalmVehicle& Car, const FPalmBelief& B, const FVector& Way, double& Ahead, double& Aside)
+{
+    const FVector To = B.At - Car.GetActorLocation();
+    Ahead = To | Way;
+    Aside = Side2D(Way, To);
+    const double Pace = B.Goes.Size2D();
+    return (B.How == FPalmBelief::EHow::Sees || B.How == FPalmBelief::EHow::Reckons) && !B.bDrives && Pace > 250. && (B.Goes | Way) > Pace * .8 && FMath::Abs(Aside) < 1600. && FMath::Abs(To.Z) < 400.;
+}
+
+// Nobody is just getting out of it, and the one at the wheel has not.
+bool Manned(const APalmVehicle& Car)
+{
+    return !Outs.ContainsByPredicate([&Car](const FOut& O) { return O.Car.Get() == &Car && (!O.bOut || O.Side < 0.f); });
+}
 }
 
 bool FPalmPoliceCrew::On() { return CVarPoliceCrew.GetValueOnGameThread() != 0; }
+
+void FPalmPoliceCrew::Tune(APalmVehicle& Car)
+{
+    if (Halt.bTuned) return;
+    Halt.bTuned = true;
+    Halt.MotorWas = Car.BaseMotorAcceleration; Halt.TopWas = Car.Road.TopSpeed; Halt.BrakeWas = Car.Road.BrakeDeceleration; Halt.GripWas = Car.BaseTyreGrip;
+    Car.BaseMotorAcceleration = FMath::Max(Halt.MotorWas, PassMotor);
+    Car.Road.MotorAcceleration = Car.BaseMotorAcceleration * Car.GetPowerFactor();
+    Car.Road.TopSpeed = FMath::Max(Halt.TopWas, float(PassTop) * 1.2f);
+    Car.Road.BrakeDeceleration = FMath::Max(Halt.BrakeWas, PassBrake);
+    Car.BaseTyreGrip = FMath::Max(Halt.GripWas, PassGrip);
+    Car.Road.TyreGrip = Car.BaseTyreGrip * (1.f - .38f * Car.GetWheelDamage());
+}
+
+void FPalmPoliceCrew::Ease()
+{
+    if (APalmVehicle* const Car = Halt.bTuned ? Halt.Car.Get() : nullptr)
+    {
+        Car->BaseMotorAcceleration = Halt.MotorWas;
+        Car->Road.MotorAcceleration = Halt.MotorWas * Car->GetPowerFactor();
+        Car->Road.TopSpeed = Halt.TopWas;
+        Car->Road.BrakeDeceleration = Halt.BrakeWas;
+        Car->BaseTyreGrip = Halt.GripWas;
+        Car->Road.TyreGrip = Halt.GripWas * (1.f - .38f * Car->GetWheelDamage());
+    }
+    Halt.bTuned = false;
+}
+
+void FPalmPoliceCrew::Forget()
+{
+    Ease();
+    Halt = FHalt();
+}
 
 int32 FPalmPoliceCrew::Busy()
 {
     int32 Many = 0;
     for (const FOut& O : Outs) Many += !O.bOut;
+    return Many;
+}
+
+int32 FPalmPoliceCrew::Left(const APalmVehicle& Car)
+{
+    int32 Many = 0;
+    for (const FOut& O : Outs) Many += O.Car.Get() == &Car;
     return Many;
 }
 
@@ -91,11 +158,17 @@ bool FPalmPoliceCrew::Waits(APalmVehicle& Car)
     const APlayerController* const PC = Car.GetWorld()->GetFirstPlayerController();
     const APalmVehicle* const His = PC ? Cast<APalmVehicle>(PC->GetPawn()) : nullptr;
     // As long as he only sits there they stay where they are, and so does it.
-    const bool bGoes = His && (His->GetSpeedKmh() > 12.f || FVector::DistSquared2D(His->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(4500.));
+    bool bGoes = His && (His->GetSpeedKmh() > 12.f || FVector::DistSquared2D(His->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(4500.));
     // On foot and a good way off, as far as they know: it drives after him, and they go on without it. That is what the patrol car does.
     const APawn* const Him = PC ? PC->GetPawn() : nullptr;
     FVector Where = Car.GetActorLocation();
-    if (Him && !His) FPalmPoliceNear::Knows(*Him, Where);
+    if (FPalmBelief::On())
+    {
+        const FPalmBelief& B = FPalmBelief::Of(*Car.GetWorld());
+        bGoes = His && B.bDrives && (B.Goes.Size2D() > 333. || FVector::DistSquared2D(B.At, Car.GetActorLocation()) > FMath::Square(4500.));
+        if (Him && !B.bDrives) Where = B.At;
+    }
+    else if (Him && !His) FPalmPoliceNear::Knows(*Him, Where);
     const bool bFar = FVector::DistSquared2D(Where, Car.GetActorLocation()) > FMath::Square(Releases);
     const double Now = Car.GetWorld()->GetTimeSeconds();
     bool bWaits = false;
@@ -132,21 +205,123 @@ bool FPalmPoliceCrew::Waits(APalmVehicle& Car)
 
 void FPalmPoliceCrew::Go(APalmVehicle& Car)
 {
-    if (Halt.Car.Get() == &Car) Halt = FHalt();
+    if (Halt.Car.Get() == &Car) Forget();
 }
 
 bool FPalmPoliceCrew::Stays(const APalmVehicle& Car) { return Halt.bStays && Halt.Car.Get() == &Car; }
 
+bool FPalmPoliceCrew::Passes(const APalmVehicle& Car, double* Line)
+{
+    if (Halt.Stage != FHalt::Passes || Halt.Car.Get() != &Car) return false;
+    if (Line) *Line = Halt.Line;
+    return true;
+}
+
+bool FPalmPoliceCrew::Cuts(const APalmVehicle& Car) { return Halt.bCut && Halt.Stage == FHalt::Stands && Halt.Car.Get() == &Car; }
+
+bool FPalmPoliceCrew::AtWheel(const APalmVehicle& Car)
+{
+    if (!On() || !Cutoff() || Halt.Car.Get() != &Car || Halt.bCut) return false;
+    const FPalmBelief& B = FPalmBelief::Of(*Car.GetWorld());
+    // He does not run, or is behind it, where it could not follow him.
+    if (B.How == FPalmBelief::EHow::Nobody || B.bDrives || B.Stands > 15. || (!B.Lost() && ((B.At - Car.GetActorLocation()) | Halt.Way) < -600.)) return false;
+    // Nor while the other one lies in the street.
+    return !Outs.ContainsByPredicate([&Car](const FOut& O) { return O.Car.Get() == &Car && O.bOut && O.Side > 0.f && O.Man.IsValid() && !O.Man->IsAvailable(); });
+}
+
 float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
 {
     if (!On() || Car.ModelId != TEXT("PoliceCruiser")) { Go(Car); return Want; }
-    if (Halt.Car.Get() != &Car) { Halt = FHalt(); Halt.Car = &Car; }
+    if (Halt.Car.Get() != &Car) { Forget(); Halt.Car = &Car; }
     const double Now = Car.GetWorld()->GetTimeSeconds();
     const FVector Here = Car.GetActorLocation(), Fwd = Car.GetActorForwardVector().GetSafeNormal2D();
     const double Gap = FVector::Dist2D(Here, Him);
-    if (Now < Halt.Since) Halt = FHalt();
+    if (Now < Halt.Since) Forget();
     Halt.Car = &Car;
     Halt.bStays = false;
+    // Not into somebody who drives beside it or comes along there.
+    const auto Swings = [&Car, &Here, Now](const FVector& Way)
+    {
+        Halt.Way = Way;
+        Halt.From = Here;
+        Halt.Since = Now;
+        Halt.Stage = FHalt::Swings;
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
+        {
+            const APalmVehicle* const W = Each.Get();
+            if (!W || W == &Car || W->IsHidden() || W->Kind == EPalmVehicleKind::Boat || W->Kind == EPalmVehicleKind::Helicopter) continue;
+            const FVector To = W->GetActorLocation() - Here;
+            const double Ahead = To | Halt.Way, Aside = Side2D(Halt.Way, To), Comes = -(W->Road.Velocity | Halt.Way);
+            if (FMath::Abs(To.Z) < 300. && Aside > -560. && Aside < 60. && Ahead > -350. && Ahead < 950. + FMath::Max(0., Comes) * 1.6 && FMath::Abs(Ahead) + FMath::Abs(Aside) > 1.) { Halt.Stage = FHalt::Stands; break; }
+        }
+    };
+
+    if (Cutoff() && (Halt.Stage == FHalt::Comes || Halt.Stage == FHalt::Stands))
+    {
+        const FPalmBelief& B = FPalmBelief::Of(*Car.GetWorld());
+        FVector Way = Halt.Way;
+        double Ahead = 0., Aside = 0.;
+        // As far as it has to go past him the street should go on; and from the place where it stood askew it knows which way that is.
+        const bool bRuns = Manned(Car) && (Halt.Stage == FHalt::Stands || FPalmPoliceNear::LaneAlong(Here, Fwd, Way)) && RunsAlong(Car, B, Way, Ahead, Aside) && Ahead > -200. && Ahead < 7000.
+            && FPalmPoliceNear::LaneLeft(Here, Way) > Ahead + 4500.;
+        if (!bRuns) Halt.RunsSince = -1.;
+        else if (Halt.RunsSince < 0.) Halt.RunsSince = Now;
+        if (bRuns && Now - Halt.RunsSince > .35)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PALM_CUTOFF goes unit=%s at=(%.0f,%.0f) behind=%.0f aside=%.0f his=%.0f stood=%d t=%.2f"), *Car.GetName(), Here.X, Here.Y, Ahead, Aside, B.Goes.Size2D(), Halt.Stage == FHalt::Stands ? 1 : 0, Now);
+            Halt.Stage = FHalt::Passes;
+            Halt.Way = Way;
+            Halt.Since = Halt.RunsAt = Now;
+            Halt.Line = 0.;
+            Halt.bBrakes = Halt.bCut = false;
+            Tune(Car);
+        }
+    }
+    if (Halt.Stage == FHalt::Passes)
+    {
+        const FPalmBelief& B = FPalmBelief::Of(*Car.GetWorld());
+        FPalmPoliceNear::LaneAlong(Here, Fwd, Halt.Way);
+        double Ahead = 0., Aside = 0.;
+        if (RunsAlong(Car, B, Halt.Way, Ahead, Aside)) Halt.RunsAt = Now;
+        const FVector Half = Car.Hull->GetUnscaledBoxExtent();
+        const double Speed = FMath::Max(0., double(Car.Speed)), Slows = Car.Road.BrakeDeceleration * .75, His = FMath::Max(0., B.Goes | Halt.Way);
+        const double Then = -Ahead + (Speed * Speed - PassSlews * PassSlews) / (2. * Slows) - His * (Speed - PassSlews) / Slows;        // so far before him it will be when it is slow enough
+        double Mine = 0.;
+        const double Left = FPalmPoliceNear::LaneLeft(Here, Halt.Way, &Mine);
+        const bool bOver = Now - Halt.RunsAt > .8;
+        if (!Halt.bBrakes)
+        {
+            Halt.bBrakes = Then > PassBefore || (Ahead < -600. && Left < Speed * Speed / (2. * Slows) + 900.) || (bOver && Ahead < 600.);
+            if (!Halt.bBrakes && (bOver || Left < 0. || Now - Halt.Since > 14. || !Cutoff()))
+            {
+                // He stands, has turned off or is out of sight before it has caught up with him.
+                UE_LOG(LogTemp, Display, TEXT("PALM_CUTOFF gives up unit=%s at=(%.0f,%.0f) behind=%.0f after=%.1f t=%.2f"), *Car.GetName(), Here.X, Here.Y, Ahead, Now - Halt.Since, Now);
+                Forget();
+                Halt.Car = &Car;
+                return FMath::Min(Want, float(FMath::Max(Speed - 300., 0.)));
+            }
+        }
+        if (Halt.bBrakes)
+        {
+            Want = FMath::Min(Want, float(PassSlews));
+            if (Speed < PassSlews + 60.)
+            {
+                Swings(FVector(Halt.Way));
+                Halt.bCut = true;
+                UE_LOG(LogTemp, Display, TEXT("PALM_CUTOFF slews unit=%s at=(%.0f,%.0f) before=%.0f own=%.0f swings=%d after=%.1f t=%.2f"), *Car.GetName(), Here.X, Here.Y, -Ahead, Speed, Halt.Stage == FHalt::Swings ? 1 : 0, Now - Halt.RunsSince, Now);
+            }
+        }
+        if (Halt.Stage == FHalt::Passes)
+        {
+            // He runs in the road: past him on the side where there is more room; and never over him.
+            const double HisLine = Mine + Aside;
+            Halt.Line = FMath::Abs(HisLine) >= 330. || Ahead < -300. ? 0. : HisLine > -190. ? HisLine - 330. : HisLine + 330.;
+            const double Room = Ahead - Half.X - 60.;
+            if (Ahead > -Half.X && FMath::Abs(Aside) < Half.Y + 110.) Want = FMath::Min(Want, float(FMath::Sqrt(His * His + 2. * Slows * FMath::Max(0., Room - 400.))));
+            FPalmPoliceNear::Wish(Car, float(PassTop));
+            return Want;
+        }
+    }
 
     if (Halt.Stage == FHalt::Comes)
     {
@@ -162,39 +337,29 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
             FPalmPoliceNear::Wish(Car, 0.f);        // it means to stand here: nothing holds it up
             return 0.f;
         }
-        Halt.Way = Fwd;
-        FPalmPoliceNear::LaneAlong(Here, Fwd, Halt.Way);
-        Halt.From = Here;
-        Halt.Since = Now;
-        Halt.Stage = FHalt::Swings;
-        // Not into somebody who drives beside it or comes along there.
-        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(Car.GetWorld()))
-        {
-            const APalmVehicle* const W = Each.Get();
-            if (!W || W == &Car || W->IsHidden() || W->Kind == EPalmVehicleKind::Boat || W->Kind == EPalmVehicleKind::Helicopter) continue;
-            const FVector To = W->GetActorLocation() - Here;
-            const double Ahead = To | Halt.Way, Aside = Side2D(Halt.Way, To), Comes = -(W->Road.Velocity | Halt.Way);
-            if (FMath::Abs(To.Z) < 300. && Aside > -560. && Aside < 60. && Ahead > -350. && Ahead < 950. + FMath::Max(0., Comes) * 1.6 && FMath::Abs(Ahead) + FMath::Abs(Aside) > 1.) { Halt.Stage = FHalt::Stands; break; }
-        }
+        if (Cutoff() && Car.Speed > 900.f) return 0.f;          // it was on its way past him: not at that pace
+        FVector Way = Fwd;
+        FPalmPoliceNear::LaneAlong(Here, Fwd, Way);
+        Swings(Way);
         UE_LOG(LogTemp, Display, TEXT("PALM_CREW stops unit=%s at=(%.0f,%.0f) gap=%.0f own=%.0f swings=%d t=%.2f"), *Car.GetName(), Here.X, Here.Y, Gap, Car.Speed, Halt.Stage == FHalt::Swings ? 1 : 0, Now);
     }
     if (Halt.Stage == FHalt::Swings)
     {
         const double Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(Halt.Way.Rotation().Yaw, double(Car.GetActorRotation().Yaw)));
-        bool bEnds = Turned >= Askew - 5. || FVector::DistSquared2D(Here, Halt.From) > FMath::Square(700.) || Now - Halt.Since > 4. || Gap < 850.;
+        bool bEnds = Turned >= (Halt.bCut ? 40. : Askew - 5.) || FVector::DistSquared2D(Here, Halt.From) > FMath::Square(Halt.bCut ? 950. : 700.) || Now - Halt.Since > 4. || Gap < (Halt.bCut ? 500. : 850.);
         const UBoxComponent* const Hull = Car.Hull;
         const FVector Nose = Here + Fwd * (Hull->GetUnscaledBoxExtent().X + 20.);
         if (!bEnds)
         {
             FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPoliceCrewSwing), false, &Car);
             FHitResult Hit;
-            bEnds = Car.GetWorld()->SweepSingleByChannel(Hit, Nose, Nose + Fwd * 130., Fwd.ToOrientationQuat(), ECC_Pawn, FCollisionShape::MakeBox(FVector(15., Hull->GetUnscaledBoxExtent().Y, 35.)), Query);
+            bEnds = Car.GetWorld()->SweepSingleByChannel(Hit, Nose, Nose + Fwd * (Halt.bCut ? 260. : 130.), Fwd.ToOrientationQuat(), ECC_Pawn, FCollisionShape::MakeBox(FVector(15., Hull->GetUnscaledBoxExtent().Y, 35.)), Query);
         }
         if (!bEnds)
         {
             Car.Steering = -1.f;                    // to the middle of the road
             FPalmPoliceNear::Wish(Car, 0.f);
-            return 320.f;
+            return Halt.bCut ? float(PassSlews) : 320.f;
         }
         Halt.Stage = FHalt::Stands;
         UE_LOG(LogTemp, Display, TEXT("PALM_CREW parked unit=%s at=(%.0f,%.0f) yaw=%.0f gap=%.0f after=%.1f t=%.2f"), *Car.GetName(), Here.X, Here.Y, Turned, Gap, Now - Halt.Since, Now);
@@ -202,7 +367,8 @@ float FPalmPoliceCrew::Stand(APalmVehicle& Car, const FVector& Him, float Want)
     // It stays, wherever he goes, until he is a good way off.
     if (Gap < Releases) Halt.FarSince = -1.;
     else if (Halt.FarSince < 0.) Halt.FarSince = Now;
-    if (Halt.FarSince >= 0. && Now - Halt.FarSince > 1.5) { Halt = FHalt(); return Want; }
+    if (Halt.FarSince >= 0. && Now - Halt.FarSince > 1.5) { Forget(); return Want; }
+    if (Halt.bTuned && FMath::Abs(Car.Speed) < 30.f) Ease();
     Halt.bStays = true;
     Car.Steering = 0.f;
     FPalmPoliceNear::Wish(Car, 0.f);

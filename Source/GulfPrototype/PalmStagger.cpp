@@ -238,7 +238,7 @@ bool UPalmStaggerWorld::Hurt(ACharacter& Who, float Applied, const FDamageEvent*
     if (bBlast)
     {
         const FVector Origin = bEvent ? static_cast<const FRadialDamageEvent*>(Event)->Origin : Last.At, Off = Middle - Origin;
-        return Hit(Who, Middle + FVector(0., 0., 20.), Off.GetSafeNormal2D() * FMath::GetMappedRangeValueClamped(FVector2f(200.f, 600.f), FVector2f(330.f, 150.f), float(Off.Size())), Causer, EPalmHurt::Blast);
+        return Hit(Who, Middle + FVector(0., 0., 20.), Off.GetSafeNormal2D() * FMath::GetMappedRangeValueClamped(FVector2f(200.f, 700.f), FVector2f(340.f, 230.f), float(Off.Size())), Causer, EPalmHurt::Blast);
     }
     if (const APalmVehicle* Car = Cast<APalmVehicle>(Causer))
     {

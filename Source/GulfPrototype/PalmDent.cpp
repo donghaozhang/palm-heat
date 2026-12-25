@@ -978,6 +978,15 @@ void UPalmDents::Tick(float DeltaTime)
         }
         if (One.bWaits || (One.Built && One.Work.IsCompleted())) Wear(One, *Car);
         if (One.Stamp != One.Making && One.Far < (One.bShaped ? ShapeUntil : ShapeAt)) Make(One, *Car);
+        // The end of a bumper that hangs down goes along on the road.
+        const int32 Hangs = One.Bend.Drop[0] > .55f ? 0 : One.Bend.Drop[1] > .55f ? 1 : -1;
+        const double Pace = Hangs >= 0 && One.bShaped && One.Far < 4500.f ? Car->GetSignedSpeed() : 0.;
+        if (UPalmCrashFx* const Fx = FMath::Abs(Pace) > 260. ? UPalmCrashFx::In(this) : nullptr)
+        {
+            const FDentFrame& F = One.Bend.Frame;
+            const FVector3f End = One.Bend.Of(FVector3f(Hangs ? F.Tail + 8.f : F.Nose - 8.f, One.Bend.Loose[Hangs] * .84f * F.Half, F.Bumper[Hangs] + 1.f), Hangs ? Stern : Nose);
+            if (USceneComponent* const Model = UPalmCarWreck::MetalOf(*Car).Model) Fx->Drag(Model, Model->GetComponentTransform().TransformPosition(FVector(End.X, End.Y, 2.)), Car->GetActorForwardVector() * Pace);
+        }
     }
     const double Time = World->GetTimeSeconds();
     if (Time < NextLook) return;

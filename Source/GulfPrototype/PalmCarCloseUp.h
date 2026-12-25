@@ -10,6 +10,7 @@ class UMaterialInterface;
 class UPointLightComponent;
 class UPoseableMeshComponent;
 class UStaticMeshComponent;
+class UTexture;
 struct FPalmCarInside;
 struct FPalmCarLook;
 
@@ -62,8 +63,10 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmCarCloseUp, STATGROUP_Tickables); }
 
-    /** From UPalmCarSignals, every frame: what the lamps of this car show, 0 to 1. True: they show it themselves, and need no glow hung before them. */
+    /** From UPalmCarSignals, every frame: what the lamps of this car show, 0 to 1. True: they show it themselves. */
     bool Signal(const APalmVehicle& Car, float Stop, float Back, float Left, float Right);
+    /** How much of the glows that hang before the lamps of this car is wanted, 0 to 1: none from close by, where the lamps shine from within and a ball of light would hide their cells, all from afar. */
+    float Outside(const APalmVehicle& Car, const FVector& Eye) const;
     /** The material the slot came with, when the one for close by is on it now; else Seen. */
     UMaterialInterface* Under(const UStaticMeshComponent* Piece, int32 Slot, UMaterialInterface* Seen) const;
     void Tell() const;
@@ -71,16 +74,20 @@ public:
 private:
     UPROPERTY(Transient) TArray<FPalmCloseCar> Cars;        // those that wear it first, and those that have worn it lately
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> Skins;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> Pictures;             // of the lamps, six for each body
+    TArray<int8> Learnt;            // for each body: 1 its pictures are there, -1 it has none, 0 nobody has looked
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> Lamps;
     TArray<float, TInlineAllocator<4>> Shines;
     TSet<FString> Said;
     double LookAt = 0., WearAt = 0.;
     FVector EyeWas = FVector::ZeroVector;
+    float Lens = 1.f;               // how much larger it shows everything than one of ninety degrees
     uint8 Wants = 0;
     int32 Turn = 0;
 
     void Choose(const FVector& Eye, float Zoom, const APalmVehicle* His, bool bSpare);
+    bool Learn(int32 Row, const UStaticMeshComponent& Body);
     void PutOn(FPalmCloseCar& Each, const FPalmCarLook& Look, uint8 What);
     void TakeOff(FPalmCloseCar& Each, uint8 What);
     void Follow(FPalmCloseCar& Each, bool bAll);

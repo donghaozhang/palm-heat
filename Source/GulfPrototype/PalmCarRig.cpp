@@ -50,13 +50,15 @@ struct FStyle
 constexpr FStyle Styles[] = {
     {.1f, 5.f, 5.f, 1.f, 0.f, 0.f, 8.f, 0.f, 12.f, 40.f, 0.f, 0.f, 1.f},
     {.09f, 5.2f, 6.f, .72f, 30.f, 26.f, 8.f, .12f, 12.f, 36.f, 0.f, .3f, 1.2f},
-    {.4f, 2.1f, 2.4f, .72f, 185.f, 130.f, 5.5f, .27f, 17.f, 165.f, 90.f, .17f, .5f},
+    {.4f, 2.1f, 2.4f, .72f, 185.f, 105.f, 5.5f, .27f, 17.f, 165.f, 90.f, .17f, .5f},
     {.5f, 1.45f, 1.7f, .78f, 190.f, 170.f, 4.5f, 0.f, 24.f, 380.f, 165.f, .03f, .02f},
     {.26f, 2.3f, 2.4f, .75f, 150.f, 150.f, 6.5f, .15f, 18.f, 215.f, 75.f, .12f, .5f},
     {.1f, 5.f, 5.f, 1.f, 0.f, 0.f, 8.f, 0.f, 20.f, 100.f, 0.f, 0.f, 1.f}};
 static_assert(UE_ARRAY_COUNT(Styles) == int32(EMove::Count));
 
 constexpr float Soons[] = {.2f, .45f, .7f, 1.f};        // so far ahead it feels for room, one of them a frame
+constexpr double Steepest = .194;                       // the one beside him looks down on him by no more than this: from higher up there is nothing behind him but asphalt
+constexpr double Inmost = 560.;                         // cm: so near it goes to stay on this side of what is parked
 
 bool Drives(const APalmVehicle& Car) { return FMath::Abs(Car.GetSignedSpeed()) > 100.f; }
 bool IsBike(const APalmVehicle& Car) { return Car.GetVehicleKind() == EPalmVehicleKind::Bike; }
@@ -192,6 +194,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
     const auto Over = [&Him](double Z) { return Z - Him.Drop; };            // from his middle, for so much over the road
     const bool bBike = IsBike(*Car);
     const double Head = bBike ? 24. : 0.;           // a motorbike is small, and he sits on top of it: his head has to be in the picture
+    const float Night = FMath::Clamp(PalmCity::Dark(&World), 0.f, 1.f);     // the lens is wide open then, and the lamps behind him swim
     const float Room = bBike ? 7.f : 0.f;
     const auto Put = [&](EKind Kind, int32 Size, double Side, int32 Which, const FVector& From, const FVector& To, const FVector& LookFrom, const FVector& LookTo, float FovFrom, float FovTo, float Blur, float InHand, float Calm, float Quick, float Likes)
     {
@@ -216,7 +219,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             // By the front wheel, down the road; by the rear one, along the whole of its side; and from before the front one back at it. The lens stays level
             // with the road, so the car is seen to work on its springs.
             const double F = Stance.Front, R = Stance.Rear;
-            Put(EKind::Low, 0, Side, 0, FVector(F - 205., Flank + 66. * Side, Over(27.)), FVector(F - 112., Flank + 80. * Side, Over(35.)), FVector(F + 240., Flank * .9, Over(46.)), FVector(F + 420., Flank * .55, Over(54.)),
+            Put(EKind::Low, 0, Side, 0, FVector(F - 205., Flank + 66. * Side, Over(27.)), FVector(F - 130., Flank + 80. * Side, Over(35.)), FVector(F + 240., Flank * .9, Over(46.)), FVector(F + 400., Flank * .7, Over(54.)),
                 66.f, 60.f, .005f, .4f, 4.6f, 2.6f, bNamed ? 2.2f : .4f);
             Put(EKind::Low, 0, Side, 1, FVector(R - 190., Flank + 58. * Side, Over(26.)), FVector(R - 120., Flank + 74. * Side, Over(34.)), FVector(F + 60., Flank + 4. * Side, Over(48.)), FVector(F + 260., Flank * .8, Over(52.)),
                 62.f, 58.f, .005f, .4f, 4.4f, 2.6f, bNamed ? .6f : 0.f);
@@ -225,7 +228,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             break;
         }
         case EMove::Tail:
-            Put(EKind::Trail, 3, Side, 0, FVector(-H.X - 395., 122. * Side, Over(48.)), FVector(-H.X - 315., 80. * Side, Over(58.)), FVector(60., 0., Over(72. + Head)), FVector(200., 0., Over(78. + Head)), 50.f + Room, 62.f + Room, 0.f, .5f, 5.8f, 3.f, 0.f);
+            Put(EKind::Trail, 3, Side, 0, FVector(-H.X - 395., 122. * Side, Over(48.)), FVector(-H.X - 335., 80. * Side, Over(58.)), FVector(60., 0., Over(72. + Head)), FVector(200., 0., Over(78. + Head)), 50.f + Room, 62.f + Room, 0.f, .5f, 5.8f, 3.f, 0.f);
             break;
         case EMove::Side:
         {
@@ -238,27 +241,35 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             for (const double In : {.5, 1.1, 1.8, 2.6}) if (Away > 590.) Away = FMath::Min(Away, Reach(FMath::Max(200., Speed) * In));
             Away -= 70. + 80. * Between(800.f, 1300.f, float(Away));          // where there is room it keeps clear of doors, plants and signs along the wall
             if (Away < (bNamed ? 520. : 640.)) break;
-            const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / (Away - H.Y)))); };
-            const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));
-            // Where cars stand at the kerb it looks over their roofs from the beginning, or his wheels are never to be seen.
+            // Where cars stand at the kerb it goes along on this side of them. If that is too near, it looks over their roofs from the beginning, or his wheels are never to be seen.
             bool bOver = false;
+            double Inner = Away;
             for (const double On : {0., 900., 1800.})
             {
                 FHitResult Hit;
-                const FVector To = Lane + Way * On - FVector(0., 0., 124.);
-                const APalmVehicle* const Between = World.LineTraceSingleByChannel(Hit, To + Right * Side * Away + FVector(0., 0., 66.), To, ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
-                bOver |= Between && !Drives(*Between);
+                const FVector To = Lane + Way * On - FVector(0., 0., 124.), Out = To + Right * Side * Away + FVector(0., 0., 66.);
+                const auto Parked = [&](const FVector& A, const FVector& B)
+                {
+                    const APalmVehicle* const It = World.LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
+                    return It && !Drives(*It);
+                };
+                if (!Parked(Out, To)) continue;
+                bOver = true;
+                Inner = Parked(To, Out) ? FMath::Min(Inner, Hit.Distance - 45.) : 0.;
             }
+            if (bOver && Inner >= Inmost + 40.) { Away = Inner; bOver = false; }
+            const auto Lens = [&H, Away](double Fill) { return float(FMath::RadiansToDegrees(2. * FMath::Atan(H.X * Fill / (Away - H.Y)))); };
+            const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));
             for (const int32 High : {0, 1})
             {
                 const double Tall = (bOver ? 232. : 112.) + (bOver ? 60. : 96.) * High;
-                Put(EKind::Side, 1, Side, High, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(15., 0., Over(62. + Head)), FVector(10., 0., Over(66. + Head)), Lens(bBike ? 2.7 : 1.9), Lens(bBike ? 2.4 : 1.6),
-                    .005f, .16f, 5.8f, 3.f, Roomy + (High ? 0.f : .5f));
+                Put(EKind::Side, 1, Side, High, FVector(-150., Away * Side, Over(Tall)), FVector(170., (Away - 40.) * Side, Over(Tall - 8.)), FVector(15., 0., Over(102. + .4 * Head)), FVector(10., 0., Over(106. + .4 * Head)), Lens(bBike ? 2.7 : 1.9), Lens(bBike ? 2.4 : 1.6),
+                    .008f + .002f * Night, .16f, 5.8f, 3.f, Roomy + (High ? 0.f : .5f));      // he is below the middle: what he drives past is worth more than the road before him
             }
             break;
         }
         case EMove::Front:
-            Put(EKind::Nose, 2, Side, 0, FVector(H.X + 560., 185. * Side, Over(50.)), FVector(H.X + 420., 95. * Side, Over(66.)), FVector(H.X * .4, 0., Over(70. + Head)), FVector(H.X * .25, 0., Over(76. + Head)), 39.f + Room, 40.f + Room, .0045f, .35f, 5.2f, 2.8f, 0.f);
+            Put(EKind::Nose, 2, Side, 0, FVector(H.X + 560., 185. * Side, Over(50.)), FVector(H.X + 420., 95. * Side, Over(66.)), FVector(H.X * .4, 0., Over(70. + Head)), FVector(H.X * .25, 0., Over(76. + Head)), 39.f + Room, 40.f + Room, .0065f + .002f * Night, .35f, 5.2f, 2.8f, 0.f);
             break;
         case EMove::Pass:
         {
@@ -270,7 +281,7 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             const auto Stand = [&](const FVector& At, double Tall, int32 Which, float Likes)
             {
                 const FVector P(At.X, At.Y, Him.At.Z - Him.Drop + Tall);
-                Put(EKind::Tele, 4, Side, Which, P, P, FVector::ZeroVector, FVector::ZeroVector, 7.5f, 54.f, .0065f, .3f, float(Until) + 2.2f, float(Until) + 1.4f, Likes);
+                Put(EKind::Tele, 4, Side, Which, P, P, FVector::ZeroVector, FVector::ZeroVector, 7.5f, 54.f, .01f + .003f * Night, .3f, float(Until) + 2.2f, float(Until) + 1.4f, Likes);
                 Plan.Tries.Last().bWorld = true;
             };
             Stand(Beside + Right * Side * (H.Y + 205.), 44., 0, 1.1f);      // so near that the wind of it shakes the lens
@@ -369,7 +380,8 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     FVector Want = FMath::Lerp(Shot.From, Shot.To, P);
     Want.Y *= Swap;
     if (bTail || bFront) Want.Y = FMath::Lerp(Want.Y, -FMath::Sign(Bends) * (bTail ? 165. : 215.), double(Smooth(9.f, 30.f, FMath::Abs(Bends))));
-    if (bSide) Want.Y = FMath::Sign(Want.Y) * FMath::Max(420., FMath::Abs(Want.Y) - Nearer);
+    const double Planned = FMath::Abs(Want.Y);
+    if (bSide) Want.Y = FMath::Sign(Want.Y) * FMath::Max(420., Planned - Nearer);
 
     // Its weight: seen from the car it falls back as hard as the car leaps forward, and the spring pulls it after.
     const float Pulls = float(FMath::Clamp(Him.Push | Fore, -1250., 950.)), Pushes = float(FMath::Clamp(Him.Push | Right, -1100., 1100.));
@@ -446,13 +458,21 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
         const FVector Then = There(In, Across, Arm) + FVector(0., 0., bLow ? 14. : 0.);        // it will have come up the kerb by then
         Near[I] = FMath::Max(Rounds > 1 && Look <= Looks ? Near[I] : 0.f, float(1. - Free(World, Query, Arm, Then, Its.Ball + (bLow ? 0.f : 4.f), !bLow, true, Post, Widest)));
         if (Him.Greens && Him.Greens->In(Then, 10.)) Near[I] = FMath::Max(Near[I], bSide ? .25f : .4f);
+        // A car that stands between, or where the lens will be: past it on this side while that is a few steps and not too near, or up before it hides him.
+        const auto Avoids = [&](double Later)
+        {
+            FVector Door;
+            const FVector Lens = There(Later, Across, Door);
+            const bool bMet = World.LineTraceSingleByChannel(Hit, Door - FVector(0., 0., 50.), Lens, ECC_Visibility, Query) && Cast<APalmVehicle>(Hit.GetActor());
+            const double Inner = bMet ? FMath::Abs(Hold.Y) + Hit.Distance - 45. : 0.;
+            if (Inner < Inmost || FMath::Abs(Want.Y) - Inner > 380.) Shown = -1.f; else Nearer = FMath::Max(Nearer, float(Planned - Inner));
+        };
         if (bSide && I > 1)
         {
-            // A car that stands between: up before it hides him.
             FVector Door;
             const FVector Later = There(In + .5, Across, Door);
             const APalmVehicle* const Parked = World.LineTraceSingleByChannel(Hit, Later, Door - FVector(0., 0., 50.), ECC_Visibility, Query) ? Cast<APalmVehicle>(Hit.GetActor()) : nullptr;
-            if (Parked && !Drives(*Parked)) Shown = -1.f;
+            if (Parked && !Drives(*Parked)) Avoids(In + .5);
         }
         if (bSide && I > 0 && DodgeIn <= 0.f && Near[I] < .06f)
         {
@@ -463,7 +483,7 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
             {
                 const APalmVehicle* const Other = Cast<APalmVehicle>(Hit.GetActor());
                 if (!Other) Nearer += 125.f;
-                else if (!Drives(*Other)) Shown = -1.f;
+                else if (!Drives(*Other)) Avoids(In);
                 DodgeIn = .4f;
                 ++Dodges;
             }
@@ -521,13 +541,14 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
             return World.SweepSingleByChannel(Hit, At, At + Him.Going * .5 + FVector(0., 0., Up), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(24.f), Query) && !Cast<ACharacter>(Hit.GetActor());
         };
         Watch(bFirst ? Points : Cover ? 2 : 1);
+        const float Rise = !bSide ? Its.Rise : float(FMath::Clamp(64. + Steepest * FVector::Dist2D(Eye, Him.At) - Floor.X - Tall.X, 0., double(Its.Rise)));
         if (bFirst)
         {
             Shown = 2.f;
-            if (Out > 1 && !Roof(Eye + FVector(0., 0., Its.Rise), 0.) && Free(World, Query, From, Eye + FVector(0., 0., Its.Rise), Its.Ball, true, false, Post, Widest) > .95)
+            if (Out > 1 && !Roof(Eye + FVector(0., 0., Rise), 0.) && Free(World, Query, From, Eye + FVector(0., 0., Rise), Its.Ball, true, false, Post, Widest) > .95)
             {
-                Lift.Set(Its.Rise);         // then it begins up there
-                Eye.Z += Its.Rise;
+                Lift.Set(Rise);             // then it begins up there
+                Eye.Z += Rise;
                 Shown = 0.f;
                 Watch(Points);
             }
@@ -537,12 +558,14 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
             Unseen = Out > 2 ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
             Shown = Out > 1 ? 0.f : Shown + Dt;
             const bool bUp = Out > 1 || Shown < 0.f || (Lift.X > 4.f && Shown < 1.3f);
-            Lift.To(!bUp ? 0.f : Its.Rise - Lift.X > 8.f && Roof(Eye, Its.Rise - Lift.X) ? Lift.X : Its.Rise, bUp ? 3.6f : 1.1f, Dt);
+            Lift.To(!bUp ? 0.f : Rise - Lift.X > 8.f && Roof(Eye, Rise - Lift.X) ? FMath::Min(Lift.X, Rise) : Rise, bUp ? 3.6f : 1.1f, Dt);
         }
     }
 
-    // The head: it turns after him, is a little late, and looks into the bend.
-    const FVector Sees = FMath::Lerp(Shot.LookFrom, Shot.LookTo, P);
+    // The head: it turns after him, is a little late, and looks into the bend. When he brakes and comes near, the one behind him looks at the middle of his tail, or half of that would be out of the picture.
+    const double Gap = FMath::Max(60., FMath::Abs((Eye - Him.At) | Nose) - H.X);
+    FVector Sees = FMath::Lerp(Shot.LookFrom, Shot.LookTo, P);
+    if (bTail) Sees.X -= (Sees.X + H.X) * Smooth(330.f, 210.f, float(Gap));
     const FVector Middle(Him.At.X, Him.At.Y, Road.X + Him.Drop);
     const double Apart = FMath::Max(100., FVector::Dist2D(Eye, Him.At)), Meant = FMath::Max(100., FMath::Abs(FMath::Lerp(Shot.From.Y, Shot.To.Y, P)));
     const double Half = FMath::Tan(FMath::DegreesToRadians(FMath::Lerp(double(Shot.FovFrom), double(Shot.FovTo), P) * .5)) * Meant;       // of what the long one shows across, at the car
@@ -559,7 +582,7 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     Away = bLow ? FVector::Dist(Eye, Middle + Nose * (Shot.Which == 1 ? Stance.Rear : Stance.Front) + Wing * (H.Y * Flank) + FVector(0., 0., 36. - Him.Drop)) : FVector::Dist(Eye, Aims);
 
     // The lens. The long one keeps him as large as he is, however near it has to come; the one behind him opens as he puts his foot down.
-    const double Gap = FMath::Max(60., FMath::Abs((Eye - Him.At) | Nose) - H.X), Least = bTail || bFront ? FMath::RadiansToDegrees(2. * FMath::Atan(H.Y / (.6 * Gap))) : 0.;     // three fifths of the picture are his, never more
+    const double Least = bTail || bFront ? FMath::RadiansToDegrees(2. * FMath::Atan(H.Y / (.6 * Gap))) : 0.;     // three fifths of the picture are his, never more
     const double Fits = bSide ? FMath::RadiansToDegrees(2. * FMath::Atan(Half / Apart)) : bTail ? FMath::Lerp(Shot.FovFrom, Shot.FovTo, Rush) + 4.f * Soft(Pulls / 600.f, 1.f) * Weight + 14.f * Short.X
         : FMath::Lerp(double(Shot.FovFrom), double(Shot.FovTo), P) + (bLow ? 3.f * Rush : 10.f * Short.X);
     Draw(Zoom, FMath::Clamp(FMath::Max(Fits, Least), 8., 84.), bSide ? 5.f : 4.f);
@@ -580,7 +603,16 @@ const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const 
     Eye = Shot.From;
     const double Past = (Him.At - Eye) | Way;           // cm since he was beside it
     const bool bBike = IsBike(Car);
-    const FVector Goal = FVector(Him.At.X, Him.At.Y, Ground + (bBike ? 86. : 64.)) + Him.Going * (.05 * FMath::Clamp(-Past / 700., 0., 1.));      // a little before him while he comes
+    FVector Goal = FVector(Him.At.X, Him.At.Y, Ground + (bBike ? 86. : 64.)) + Him.Going * (.05 * FMath::Clamp(-Past / 700., 0., 1.));      // a little before him while he comes
+    // How much of him is to be seen from there, from side to side; in the end that is half of the picture.
+    const auto Broad = [&](const FVector& At)
+    {
+        const FVector Flat = (At - Eye).GetSafeNormal2D();
+        return FMath::Max(bBike ? 140. : 0., Him.Half.X * FMath::Abs(FVector::CrossProduct(Flat, Nose).Z) + Him.Half.Y * FMath::Abs(Flat | Nose));
+    };
+    const FVector Heart = Goal;
+    const double High = (bFirst ? Broad(Goal) / .52 : FVector::Dist(Eye, Goal) * FMath::Tan(FMath::DegreesToRadians(Fov * .5))) / 2.39;      // half of the picture from top to bottom, there where he is
+    if (!bBike) Goal.Z += FMath::Clamp(High - 78., 0., .3 * High);         // he is below the middle where there is room for that: the houses behind him are worth more than the road before him
     const FRotator To = (Goal - Eye).Rotation();
     Away = FMath::Max(60., FVector::Dist(Eye, Goal));
 
@@ -607,11 +639,13 @@ const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const 
         Aside = FMath::Max(Aside, float(FMath::Abs(Off)));
     }
 
-    // It opens as he comes and closes again behind him, by the share of the picture he has. In parts of itself, so that near and far it goes alike.
-    const FVector Flat = (Goal - Eye).GetSafeNormal2D();
-    const double Broad = FMath::Max(bBike ? 140. : 0., Him.Half.X * FMath::Abs(FVector::CrossProduct(Flat, Nose).Z) + Him.Half.Y * FMath::Abs(Flat | Nose));
-    const float Fits = FMath::Loge(FMath::Clamp(float(FMath::RadiansToDegrees(2. * FMath::Atan(Broad / .52 / Away))), Shot.FovFrom, Shot.FovTo));
-    if (bFirst) Zoom.Set(Fits); else Zoom.To(Fits, Fits > Zoom.X ? 5.f : 1.3f, Dt);
+    // It opens as he comes and closes again behind him, by the share of the picture he has. In parts of itself, so that near and far it goes alike. Whoever turns
+    // the ring sees him come: for what he will need in a moment, or his tail is cut off as he shoots past.
+    const auto Opens = [&](const FVector& At) { return 2. * FMath::Atan(Broad(At) / .52 / FMath::Max(60., FVector::Dist(Eye, At))); };
+    double Angle = Opens(Goal);
+    if (Past < 0.) for (const double In : {.14, .28}) Angle = FMath::Max(Angle, Opens(Goal + Him.Going * FMath::Min(In, -Past / FMath::Max(100., Speed))));
+    const float Fits = FMath::Loge(FMath::Clamp(float(FMath::RadiansToDegrees(Angle)), Shot.FovFrom, Shot.FovTo));
+    if (bFirst) Zoom.Set(Fits); else Zoom.To(Fits, Fits > Zoom.X ? 5.f : 1.9f, Dt);
     Fov = FMath::Exp(Zoom.X);
 
     // The wind of it.
@@ -624,14 +658,14 @@ const TCHAR* FCrane::Stands(const FSubject& Him, const APalmVehicle& Car, const 
     if (bFirst || Frame % 3 == 0)
     {
         FHitResult Hit;
-        const FVector Sees = Goal + FVector(0., 0., Point++ % 2 ? 50. : 0.);
+        const FVector Sees = Heart + FVector(0., 0., Point++ % 2 ? 50. : 0.);
         const bool bHit = World.LineTraceSingleByChannel(Hit, Eye, Sees, ECC_Visibility, But(Car)) && !Cast<ACharacter>(Hit.GetActor());
         Out = bHit || (Him.Greens && Him.Greens->Hide(Eye, Sees) >= 1.f) ? 3 : 0;
     }
     Unseen = Out ? Unseen + Dt : FMath::Max(0.f, Unseen - 2.f * Dt);
     if (bFirst) return Out ? TEXT("hidden") : nullptr;
     Shown = Speed < 150. && Past < -500. ? Shown + Dt : 0.f;
-    return Unseen > .3f ? TEXT("hidden") : Past > 5200. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
+    return Unseen > .3f ? TEXT("hidden") : Past > 4400. || Shown > 1.5f ? TEXT("passed") : Away > 12000. ? TEXT("far") : nullptr;
 }
 
 void FCrane::Say(const FShot& Shot, double Clock, const TCHAR* Why) const

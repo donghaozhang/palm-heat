@@ -446,7 +446,7 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     const FSays* const Line = Says.FindByPredicate([Who, Now](const FSays& Said) { return Said.Who == Who && Now < Said.Until; });
     const bool bSays = Line && bAlive && (Each.Has & 16) && CVarPalmGazeMouth.GetValueOnGameThread() != 0;
     Show(Each, bAlive, bSays, Each.At == EAt::Nothing ? (Car ? 3000.f : 700.f) : float(FVector::Dist(Target ? PalmGazeFace(*Target) : Each.There, Middle)), Now, Dt);
-    const FPalmFace& Face = Each.Face;
+    const FPalmExpression& Face = Each.Face;
 
     // The lids: down in seven hundredths of a second, up in thirteen.
     float Shut = 0.f;
@@ -523,17 +523,17 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
 {
     USkinnedMeshComponent* const Part = Each.Part.Get();
     const ACharacter* const Who = Each.Who.Get();
-    if (!FPalmFace::IsOn())
+    if (!FPalmExpression::IsOn())
     {
         if (!Each.bFace) return;
         for (int32 I = 0; I < 12; I += 4) Part->SetCustomPrimitiveDataVector4(UPalmSkin::Muscles + I, FVector4(0., 0., 0., 0.));
-        Each.Face = FPalmFace();
+        Each.Face = FPalmExpression();
         Each.bFace = false;
         return;
     }
     const uint64 From = FPlatformTime::Cycles64();
-    Each.Puff = Who->IsPlayerControlled() || Each.Car.IsValid() ? Puff : FPalmFace::Panting(Each.Puff, float(Who->GetVelocity().Size2D()), Dt);
-    FPalmFace::FCase Case;
+    Each.Puff = Who->IsPlayerControlled() || Each.Car.IsValid() ? Puff : FPalmExpression::Panting(Each.Puff, float(Who->GetVelocity().Size2D()), Dt);
+    FPalmExpression::FCase Case;
     Case.Who = Who;
     Case.Car = Each.Car.Get();
     Case.bAlive = bAlive;
@@ -555,7 +555,7 @@ void UPalmGaze::Show(FEyes& Each, bool bAlive, bool bSays, float Far, double Now
     ++Miens[int32(Each.Face.Is)];
     if (Now < Each.Wrote + .4) return;
     Each.Wrote = Now;
-    UE_LOG(LogTemp, Display, TEXT("PALM_FACE who=%s mien=%s was=%s near=%d puff=%.2f far=%.0f says=%d us=%.1f"), *Who->GetName(), FPalmFace::Name(Each.Face.Is), FPalmFace::Name(Was), Near.Num(), Each.Puff, Far, bSays ? 1 : 0,
+    UE_LOG(LogTemp, Display, TEXT("PALM_FACE who=%s mien=%s was=%s near=%d puff=%.2f far=%.0f says=%d us=%.1f"), *Who->GetName(), FPalmExpression::Name(Each.Face.Is), FPalmExpression::Name(Was), Near.Num(), Each.Puff, Far, bSays ? 1 : 0,
         FPlatformTime::ToMilliseconds64(FaceCycles) * 1000. / FaceSteps);
 }
 
@@ -626,7 +626,7 @@ void UPalmGaze::Tick(float DeltaSeconds)
     const bool bCut = FVector::DistSquared(Eye, LastEye) > FMath::Square(250.);
     LensBy = bCut || DeltaSeconds < .001f ? FVector::ZeroVector : FMath::Lerp((Eye - LastEye) / DeltaSeconds, LensBy, FMath::Exp(-DeltaSeconds / .12f));
     LastEye = Eye;
-    if (const APawn* const His = PC->GetPawn()) Puff = FPalmFace::Panting(Puff, Cast<ACharacter>(His) ? float(His->GetVelocity().Size2D()) : 0.f, DeltaSeconds);
+    if (const APawn* const His = PC->GetPawn()) Puff = FPalmExpression::Panting(Puff, Cast<ACharacter>(His) ? float(His->GetVelocity().Size2D()) : 0.f, DeltaSeconds);
     if (bCut || Now >= NextChoice)
     {
         NextChoice = Now + .2;
@@ -649,7 +649,7 @@ void UPalmGaze::Tick(float DeltaSeconds)
 FString UPalmGaze::Status() const
 {
     FString Who, Shown;
-    for (int32 I = 0; I < int32(EPalmMien::Num); ++I) if (Miens[I]) Shown += FString::Printf(TEXT(" %s=%d"), FPalmFace::Name(EPalmMien(I)), Miens[I]);
+    for (int32 I = 0; I < int32(EPalmMien::Num); ++I) if (Miens[I]) Shown += FString::Printf(TEXT(" %s=%d"), FPalmExpression::Name(EPalmMien(I)), Miens[I]);
     for (const FEyes& Each : Near) if (const USkeletalMesh* const Mesh = Each.Figure.Get()) Who += FString::Printf(TEXT(" %s:%d%s"), *Mesh->GetName().Right(10), Each.Has, Each.bLeaves ? TEXT("(leaves)") : TEXT(""));
     return FString::Printf(TEXT("near=%d met=%d blinks=%d said=%d looks: talk=%d bang=%d car=%d somebody=%d mirror=%d ms=%.3f worst=%.2f face_us=%.1f faces:%s who:%s"), Near.Num(), Met, Blinks, Said,
         Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Mirrors, Frames ? Spent / Frames : 0., Worst, FaceSteps ? FPlatformTime::ToMilliseconds64(FaceCycles) * 1000. / FaceSteps : 0., *Shown, *Who);

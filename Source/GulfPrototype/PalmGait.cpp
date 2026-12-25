@@ -159,7 +159,7 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
         }
         else if (S.bDown && S.Seconds >= MeasureLeast && S.Fastest > 40.f)
         {
-            FMeasuredSums& Of = M.Sums[S.Turned > 40.f ? Turns : !S.bKeys ? Stops : S.Fastest > 430.f ? Sprints : S.Fastest > 220.f ? Jogs : Walks];
+            FMeasuredSums& Of = M.Sums[S.Turned > 40.f ? Turns : !S.bKeys ? Stops : S.Fastest > 430.f ? Sprints : S.Fastest > 165.f ? Jogs : Walks];
             ++Of.Steps;
             Of.Sum += S.Far;
             Of.Most = FMath::Max(Of.Most, S.Far);

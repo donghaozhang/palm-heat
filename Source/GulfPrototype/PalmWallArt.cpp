@@ -8,7 +8,7 @@ namespace
 {
 typedef FVector2f V;
 
-constexpr int32 Bills = 24, Flyers = 8, Pieces = 6, Figures = 4, Tags = 8, Drips = 6, Patches = 4, Ghosts = 4, Feet = 3, Rags = 4, Coats = 8, Cracks = 4, Buffs = 4;
+constexpr int32 Bills = 24, Flyers = 8, Pieces = 6, Figures = 4, Tags = 8, Drips = 6, Patches = 4, Ghosts = 4, Feet = 3, Rags = 4, Coats = 8, Cracks = 4, Buffs = 4, Dusts = 2, Litters = 8;
 constexpr int32 Slices = 4;        // a coat is so large that four threads take a part of it each
 
 const TCHAR* const Said[] = {
@@ -63,6 +63,8 @@ FIntRect Whole(EPalmWall Kind, int32 I)
     case EPalmWall::Coat: return Grid(0, 4096, 2048, 704, 2, I);
     case EPalmWall::Crack: return Grid(0, 6912, 1024, 320, 4, I);
     case EPalmWall::Buff: return Grid(0, 7232, 1024, 320, 4, I);
+    case EPalmWall::Dust: return Grid(0, 7552, 2048, 256, 2, I);
+    case EPalmWall::Litter: return Grid(0, 7808, 512, 384, 8, I);
     case EPalmWall::Bleach: return FIntRect(3072, 3944, 3328, 4096);
     case EPalmWall::Grime: return FIntRect(3328, 3944, 3584, 4096);
     case EPalmWall::Blank: return FIntRect(3584, 3944, 3712, 4096);
@@ -209,7 +211,7 @@ EPalmWall PartOf(int32 Part, int32& I, int32& Slice)
     I = Part / Slices;
     if (I < Coats) return EPalmWall::Coat;
     I = Part - Coats * Slices;
-    for (const EPalmWall Kind : {EPalmWall::Bill, EPalmWall::Flyer, EPalmWall::Piece, EPalmWall::Figure, EPalmWall::Tag, EPalmWall::Drip, EPalmWall::Patch, EPalmWall::Ghost, EPalmWall::Foot, EPalmWall::Crack, EPalmWall::Buff})
+    for (const EPalmWall Kind : {EPalmWall::Bill, EPalmWall::Flyer, EPalmWall::Piece, EPalmWall::Figure, EPalmWall::Tag, EPalmWall::Drip, EPalmWall::Patch, EPalmWall::Ghost, EPalmWall::Foot, EPalmWall::Crack, EPalmWall::Buff, EPalmWall::Dust, EPalmWall::Litter})
     {
         if (I < Num(Kind)) return Kind;
         I -= Num(Kind);
@@ -236,6 +238,8 @@ int32 Num(EPalmWall Kind)
     case EPalmWall::Coat: return Coats;
     case EPalmWall::Crack: return Cracks;
     case EPalmWall::Buff: return Buffs;
+    case EPalmWall::Dust: return Dusts;
+    case EPalmWall::Litter: return Litters;
     default: return 1;
     }
 }
@@ -244,7 +248,7 @@ FIntRect At(EPalmWall Kind, int32 Index)
 {
     const FIntRect Is = Whole(Kind, Index);
     // What runs on from one piece to the next has no free strip at its ends.
-    const int32 X = Kind == EPalmWall::Foot || Kind == EPalmWall::Rag || Kind == EPalmWall::Shade || Kind == EPalmWall::Coat ? 0 : 3;
+    const int32 X = Kind == EPalmWall::Foot || Kind == EPalmWall::Rag || Kind == EPalmWall::Shade || Kind == EPalmWall::Coat || Kind == EPalmWall::Dust ? 0 : 3;
     return FIntRect(Is.Min.X + X, Is.Min.Y + 3, Is.Max.X - X, Is.Max.Y - 3);
 }
 
@@ -265,6 +269,8 @@ FVector2f Size(EPalmWall Kind, int32 Index)
     case EPalmWall::Coat: return FVector2f(800.f, 250.f);
     case EPalmWall::Crack: return FVector2f(320.f, 100.f);
     case EPalmWall::Buff: return FVector2f(300.f, 94.f);
+    case EPalmWall::Dust: return FVector2f(800.f, 100.f);
+    case EPalmWall::Litter: return FVector2f(100.f, 75.f);
     default: return FVector2f(100.f, 100.f);
     }
 }
@@ -272,7 +278,7 @@ FVector2f Size(EPalmWall Kind, int32 Index)
 TConstArrayView<const TCHAR*> Words() { return Said; }
 
 // The coats first, for they take the longest, then the bills one by one and the rest, and last the small pieces together.
-int32 Parts() { return Coats * Slices + Bills + Flyers + Pieces + Figures + Tags + Drips + Patches + Ghosts + Feet + Cracks + Buffs + 1; }
+int32 Parts() { return Coats * Slices + Bills + Flyers + Pieces + Figures + Tags + Drips + Patches + Ghosts + Feet + Cracks + Buffs + Dusts + Litters + 1; }
 
 void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
 {
@@ -294,6 +300,8 @@ void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
     case EPalmWall::Coat: PaintCoat(On, Cell, I, Slice, Slices); break;
     case EPalmWall::Crack: PaintCrack(On, Cell, I); break;
     case EPalmWall::Buff: { FBill P(On, Cell, Letters); PaintBuff(P, I); break; }
+    case EPalmWall::Dust: PaintDust(On, Cell, I); break;
+    case EPalmWall::Litter: PaintLitter(On, Cell, I); break;
     default:
         for (int32 K = 0; K < Rags; ++K) PaintRag(On, At(EPalmWall::Rag, K), K);
         for (const EPalmWall Each : {EPalmWall::Bleach, EPalmWall::Grime, EPalmWall::Blank, EPalmWall::Shade, EPalmWall::Tape}) PaintRest(On, Each);
@@ -317,7 +325,8 @@ void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part)
         return;
     }
     if (Kind == EPalmWall::Bill || Kind == EPalmWall::Flyer) PaperRelief(To, Cell, Seed, Kind == EPalmWall::Bill ? .34f : .3f);
+    else if (Kind == EPalmWall::Dust || (Kind == EPalmWall::Litter && I > 1)) RoughRelief(From, To, Cell, 2.f, I == 4 || I == 5 ? .5f : .1f);
     else if (Kind == EPalmWall::Patch || Kind == EPalmWall::Ghost) RoughRelief(From, To, Cell, Kind == EPalmWall::Patch ? 5.f : 2.5f, Kind == EPalmWall::Patch ? .1f : .2f);
-    else FlatRelief(To, Cell, Kind == EPalmWall::Foot ? .05f : Kind == EPalmWall::Drip || Kind == EPalmWall::Crack ? .1f : Kind == EPalmWall::Buff ? .3f : .55f);
+    else FlatRelief(To, Cell, Kind == EPalmWall::Foot ? .05f : Kind == EPalmWall::Drip || Kind == EPalmWall::Crack ? .1f : Kind == EPalmWall::Buff || Kind == EPalmWall::Litter ? .3f : .55f);
 }
 }

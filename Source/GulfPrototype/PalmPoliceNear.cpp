@@ -1322,6 +1322,15 @@ bool FPalmPoliceNear::LaneAlong(const FVector& Here, const FVector& Heading, FVe
     return true;
 }
 
+double FPalmPoliceNear::LaneLeft(const FVector& Here, const FVector& Way, double* Aside)
+{
+    const FVector2D Goes(Way.X, Way.Y);
+    double Along = 0., Side = 0.;
+    const int32 I = ClipPolice::GLive ? ClipPolice::NearestLane(Here, 900., 600., &Goes, Along, Side) : -1;
+    if (Aside) *Aside = Side;
+    return I < 0 ? -1. : ClipPolice::Lane(I).Len - Along;
+}
+
 bool FPalmPoliceNear::Rows() { return MayBack() && GPalmPoliceRow != 0; }
 
 bool FPalmPoliceNear::AtRed(const APalmVehicle& W)

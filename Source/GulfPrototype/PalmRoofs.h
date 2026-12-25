@@ -7,6 +7,7 @@
 #include "PalmRoofs.generated.h"
 
 class AActor;
+class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
@@ -15,7 +16,8 @@ class UStaticMeshComponent;
 // The houses of the back streets are a hundred and more of seven shapes, white boxes with their windows painted on. While the game starts this reads each shape, gives
 // every house a manner, a colour and a skyline of its own (PalmHousePlan.h), and puts up two meshes for it: a large one, which makes its outline and throws a shadow, and
 // a fine one with frames, rails and plants that is there only near by. It takes the houses whose windows are measured in PalmMapBeach_Far.inl, wherever the map has
-// them, and leaves room for the shops of UPalmWestEnd and the ground floors. palm.Roofs 0 hides all of it, and the walls are as white as they were.
+// them, and those of UPalmFarTown that stand by a road, and leaves room for the shops of UPalmWestEnd and the ground floors. palm.Roofs 0 hides all of it, and the
+// walls are as white as they were.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRoofs : public UTickableWorldSubsystem
 {
@@ -42,18 +44,31 @@ private:
     enum class EStage : uint8 { Waits, Looks, Reads, Plans, Builds, Stands };
     struct FStock;                                          // what is made in the background
     struct FKind { FName Mesh; int32 First = 0, Count = 0; };                   // rows of the table
-    struct FHouse { TWeakObjectPtr<UStaticMeshComponent> Is; int32 Kind = 0, Scheme = 0; bool bFine = false; };
+    struct FHouse
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Is;
+        int32 Kind = 0, Scheme = 0;
+        bool bFine = false;
+        FTransform At;
+        // One of the added ones is a copy among many, and all of these have one paint. We put a part of our own (Is) in its place, and its copy is shrunk to nothing.
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Many;
+        int32 Copy = INDEX_NONE;
+    };
     struct FDyed { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Slot = 0; };
 
     void Clear();
     bool Step();                        // the next one; true when it is done or has to wait
     bool Look();                        // for the houses, some actors a call
+    TArray<UInstancedStaticMeshComponent*> Added() const;       // the parts of the houses that are added
+    void Borrow();                      // those of them that stand by a road
+    void Swap(const FHouse& House, bool bOurs) const;
     void Read();                        // their shapes, what stands before them, and off with it to the background
     bool Raise();                       // one mesh
     void Show(bool bShow);
     void Dye(FHouse& House);            // the colour of its walls, over what they have now
     void Bleach();                      // as they were
     void Keep();                        // while they stand
+    float Reach() const;                // how far the fine parts are drawn now
     void Light();
     UMaterialInstanceDynamic* Paint();
     UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bLarge);

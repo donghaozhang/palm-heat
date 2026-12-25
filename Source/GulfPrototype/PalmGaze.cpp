@@ -21,6 +21,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarPalmGaze(TEXT("palm.Gaze"), 1,
     TEXT("1 = who is near the lens looks at things, blinks, and has lashes and brows. 0 = eyes that stare ahead, as before. At once."));
+TAutoConsoleVariable<int32> CVarPalmGazeMouth(TEXT("palm.Gaze.Mouth"), 1, TEXT("1 = who says something near the lens moves his mouth. 0 = he speaks with his lips shut. At once."));
 TAutoConsoleVariable<int32> CVarPalmGazeMost(TEXT("palm.Gaze.Most"), 4, TEXT("How many people at once, the nearest."));
 TAutoConsoleVariable<int32> CVarPalmGazeHead(TEXT("palm.Gaze.Head"), 1, TEXT("1 = the head follows the eyes. 0 = the eyes alone."));
 
@@ -53,6 +54,7 @@ void UPalmGaze::Deinitialize()
 {
     Near.Reset();
     Talks.Reset();
+    Says.Reset();
     Super::Deinitialize();
 }
 
@@ -65,6 +67,17 @@ void UPalmGaze::Talk(ACharacter* One, ACharacter* Other, float Seconds)
     Us->Talks.RemoveAllSwap([One, Other, Now](const FPair& Each) { return Now > Each.Until || Each.One == One || Each.Other == One || Each.One == Other || Each.Other == Other; });
     Us->Talks.Add({One, Other, Now + Seconds});
     for (FEyes& Each : Us->Near) if (Each.Who == One || Each.Who == Other) Each.Until = 0.;     // at once
+}
+
+void UPalmGaze::Say(ACharacter* Who, float Seconds)
+{
+    UWorld* const World = Who ? Who->GetWorld() : nullptr;
+    UPalmGaze* const Us = World ? World->GetSubsystem<UPalmGaze>() : nullptr;
+    if (!Us) return;
+    const double Now = World->GetTimeSeconds();
+    Us->Says.RemoveAllSwap([Who, Now](const FSays& Each) { return Now > Each.Until || Each.Who == Who || !Each.Who.IsValid(); });
+    Us->Says.Add({Who, Now + Seconds});
+    ++Us->Said;
 }
 
 /** Takes somebody up. False when he is no figure of ours. */
@@ -97,7 +110,7 @@ bool UPalmGaze::Meet(USkeletalMeshComponent& Part)
     if (!bSaid)
     {
         bSaid = true;
-        UE_LOG(LogTemp, Display, TEXT("PALM_GAZE start %s has=%d (1 lids, 2 eyes, 4 lashes that move, 8 brows only)"), *Mesh->GetName(), Each.Has);
+        UE_LOG(LogTemp, Display, TEXT("PALM_GAZE start %s has=%d (1 lids, 2 eyes, 4 lashes that move, 8 brows only, 16 a mouth)"), *Mesh->GetName(), Each.Has);
     }
     return true;
 }
@@ -112,6 +125,7 @@ void UPalmGaze::Leave(FEyes& Each)
         {
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(0., 0., 0., 0.));
             Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(0., 0., 0., 0.));
+            Part->SetCustomPrimitiveDataFloat(UPalmSkin::Lids + 8, 0.f);
         }
     }
     Each.Has = 0;
@@ -357,6 +371,22 @@ bool UPalmGaze::Live(FEyes& Each, double Now, float Dt)
     Shut = FMath::Max(FMath::Lerp(Rest, 1.f, FMath::Clamp(Shut, 0.f, 1.f)), Each.Gone * .93f);
     const float Low = FMath::Clamp(.16f * Bright + (Each.At == EAt::Talk ? .14f : 0.f) + FMath::Max(0.f, -Each.Pitch) * .1f, 0.f, 1.f);
 
+    // The jaw: down and up again with every syllable, never twice as far, and now and then the lips meet.
+    const FSays* const Line = Says.FindByPredicate([Who, Now](const FSays& Said) { return Said.Who == Who && Now < Said.Until; });
+    const bool bSays = Line && bAlive && (Each.Has & 16) && CVarPalmGazeMouth.GetValueOnGameThread() != 0;
+    if (bSays && Now >= Each.NextSound)
+    {
+        Each.NextSound = Now + FMath::FRandRange(.075f, .17f);
+        Each.OpenTo = Each.OpenTo > .03f && FMath::FRand() < .55f ? FMath::FRandRange(0.f, .012f) : FMath::FRandRange(.026f, .076f);
+    }
+    if (bSays || Each.Open > 0.f)
+    {
+        FMath::CriticallyDampedSmoothing(Each.Open, Each.OpenBy, bSays ? Each.OpenTo : 0.f, 0.f, Dt, .038f);
+        if (!bSays && Each.Open < .0008f) Each.Open = Each.OpenBy = Each.OpenTo = 0.f;
+        Each.Open = FMath::Clamp(Each.Open, 0.f, .09f);
+        Part->SetCustomPrimitiveDataFloat(UPalmSkin::Lids + 8, Each.Open);
+    }
+
     const double Long = FMath::Sqrt(Big);
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids, FVector4(Turn.X * Long, Turn.Y * Long, Turn.Z * Long, Turn.W * Long));
     Part->SetCustomPrimitiveDataVector4(UPalmSkin::Lids + 4, FVector4(Each.Yaw, Each.Pitch, Shut, Low));
@@ -409,7 +439,7 @@ FString UPalmGaze::Status() const
 {
     FString Who;
     for (const FEyes& Each : Near) if (const USkeletalMesh* const Mesh = Each.Figure.Get()) Who += FString::Printf(TEXT(" %s:%d%s"), *Mesh->GetName().Right(10), Each.Has, Each.bLeaves ? TEXT("(leaves)") : TEXT(""));
-    return FString::Printf(TEXT("near=%d met=%d blinks=%d looks: talk=%d bang=%d car=%d somebody=%d ms=%.3f worst=%.2f who:%s"), Near.Num(), Met, Blinks,
+    return FString::Printf(TEXT("near=%d met=%d blinks=%d said=%d looks: talk=%d bang=%d car=%d somebody=%d ms=%.3f worst=%.2f who:%s"), Near.Num(), Met, Blinks, Said,
         Looks[int32(EAt::Talk)], Looks[int32(EAt::Bang)], Looks[int32(EAt::Car)], Looks[int32(EAt::Somebody)], Frames ? Spent / Frames : 0., Worst, *Who);
 }
 

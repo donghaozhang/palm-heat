@@ -4,6 +4,7 @@
 #include "PalmController.h"
 #include "PalmMapBeachWk.h"
 #include "PalmPed.h"
+#include "PalmRim.h"
 #include "PalmRoster.h"
 #include "PalmTiny.h"
 
@@ -44,6 +45,21 @@ void UPalmFaceLight::MindHero(bool bMinds)
     }
 }
 
+void UPalmFaceLight::HandOver(TArray<TWeakObjectPtr<UPrimitiveComponent>>& To)
+{
+    To.Append(HeroMarked);
+    HeroMarked.Reset();
+    bHero = false;
+}
+
+void UPalmFaceLight::Shape(bool bForCar)
+{
+    bCar = bForCar;
+    Light->SetSpecularScale(bCar ? .7f : FaceShine[bNear]);
+    Light->SetSourceRadius(bCar ? 60.f : FaceSize[bNear]);
+    Light->SetSoftSourceRadius(bCar ? 220.f : 0.f);
+}
+
 void UPalmFaceLight::Off()
 {
     MindHero(false);
@@ -55,7 +71,7 @@ void UPalmFaceLight::Off()
     Holder = nullptr;
     Light = nullptr;
     Shines = 0.f;
-    bAnybody = false;
+    bAnybody = bCar = false;
 }
 
 void UPalmFaceLight::Tick(float DeltaSeconds)
@@ -101,17 +117,20 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
         UE_LOG(LogTemp, Display, TEXT("PALM_FACELIGHT on strength=%.2f near=%d"), Want, bNear ? 1 : 0);
     }
     if (!Light) return;
-    if (const bool bWant = CVarFaceNear.GetValueOnGameThread() != 0; bWant != bNear)
+    const UPalmRim* const Rim = UPalmRim::Of(World);
+    const bool bRim = Rim && Rim->HoldsHim(), bWheels = Rim && Rim->HoldsCar();
+    if (const bool bWant = CVarFaceNear.GetValueOnGameThread() != 0; bWant != bNear || bWheels != bCar)
     {
+        if (bWant != bNear) UE_LOG(LogTemp, Display, TEXT("PALM_FACELIGHT switch near=%d"), bWant ? 1 : 0);
         bNear = bWant;
-        Light->SetSpecularScale(FaceShine[bNear]);
-        Light->SetSourceRadius(FaceSize[bNear]);
-        UE_LOG(LogTemp, Display, TEXT("PALM_FACELIGHT switch near=%d"), bNear ? 1 : 0);
+        Shape(bWheels);
     }
     // At the very cut, not a quarter of a second after it.
     const AActor* const Seen = PC->GetViewTarget();
     const AGulfCharacter* const Hero = bNear && Seen && Seen->IsA<ACameraActor>() && Cast<APalmController>(PC) ? Cast<APalmController>(PC)->GetHero() : nullptr;
-    MindHero(Hero && !Hero->IsHidden() && FVector::DistSquared(Hero->GetActorLocation(), Eye) < FMath::Square(bHero ? FaceReach + 400. : FaceReach));
+    const bool bFilm = Hero && !Hero->IsHidden() && FVector::DistSquared(Hero->GetActorLocation(), Eye) < FMath::Square(bHero ? FaceReach + 400. : FaceReach);
+    MindHero(bFilm && !bRim);
+    const bool bShown = bHero || (bFilm && bRim);
 
     const double Now = World->GetTimeSeconds();
     if (Now >= NextLook)
@@ -140,12 +159,14 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     const FPalmCityState& City = PalmCity::Now(World);
     const bool bDay = City.bWeather && City.Hour > 8.f && City.Hour < 16.f;
     const float Night = FMath::Clamp(CVarFaceNight.GetValueOnGameThread() * FaceNight[bNear], 0.f, 1.f);
-    const float Aim = bAnybody || bHero ? Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World))) : 0.f;
+    // Alone in the dark he had none of it, and neither had his car.
+    const float Share = bCar ? FMath::Max(bAnybody ? 1.f : 0.f, 1.5f * Rim->Fill()) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
+    const float Aim = Share * Want * (bDay ? .4f : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
     // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
-    Shines = bHero && Shines < .01f ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
+    Shines = bShown && Shines < .01f ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, 2.5f);
     const bool bOn = Shines > .01f;
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;
     if (!FMath::IsNearlyEqual(Light->Intensity, Shines, .004f)) Light->SetIntensity(Shines);
-    Light->SetWorldLocation(Eye + Looking.RotateVector(FVector(0., -110., 0.)) + FVector(0., 0., 70.));
+    Light->SetWorldLocation(bCar ? Eye + Looking.RotateVector(FVector(0., -220., 0.)) + FVector(0., 0., 240.) : Eye + Looking.RotateVector(FVector(0., -110., 0.)) + FVector(0., 0., 70.));
 }

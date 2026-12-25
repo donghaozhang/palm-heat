@@ -559,7 +559,7 @@ void Tick(TWeakObjectPtr<UWorld> In)
     }
     Skids.Took += FPlatformTime::Cycles64() - Began; ++Skids.Frames;
     if (bAny) return;
-    UE_LOG(LogTemp, Display, TEXT("PALM_SKID slid strips=%d metres=%.1f puffs=%d frames=%d ms_per_frame=%.3f lanes=%d ruts=%d"), Skids.Pools[Rubbed].Count, Skids.Metres, Skids.Blown, Skids.Frames,
+    if (Skids.Blown + Skids.Pools[Rubbed].Count + Skids.Pools[Lane].Count + Skids.Pools[Rut].Count > 0) UE_LOG(LogTemp, Display, TEXT("PALM_SKID slid strips=%d metres=%.1f puffs=%d frames=%d ms_per_frame=%.3f lanes=%d ruts=%d"), Skids.Pools[Rubbed].Count, Skids.Metres, Skids.Blown, Skids.Frames,
         FPlatformTime::ToMilliseconds64(Skids.Took) / FMath::Max(1, Skids.Frames), Skids.Pools[Lane].Count, Skids.Pools[Rut].Count);
     for (FPool& Pool : Skids.Pools) Pool.Count = 0;
     Skids.Blown = Skids.Frames = 0; Skids.Metres = 0.; Skids.Took = 0;
@@ -606,7 +606,12 @@ void Dust(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& 
 
 FLine& LineOf(const APawn& Car, int32 Corner, EStrip Kind)
 {
-    if (Skids.Lines.Num() > 64) Skids.Lines.Reset();
+    if (Skids.Lines.Num() > 96)
+    {
+        // Only the wheels of cars that are gone. If all of them were forgotten, in a street full of wet cars none would ever get to lay a strip.
+        const double Now = Car.GetWorld()->GetTimeSeconds();
+        for (auto It = Skids.Lines.CreateIterator(); It; ++It) if (Now - It.Value().Seen > 1.) It.RemoveCurrent();
+    }
     FLine& Line = Skids.Lines.FindOrAdd((uint64(Car.GetUniqueID()) << 4) | uint64(Kind << 2) | uint64(Corner & 3));
     Line.Kind = Kind;
     return Line;

@@ -110,7 +110,7 @@ struct FGears
 /** A blow. The car stops dead and the lens, which has a weight, runs on towards it, stands there for a moment and goes back without haste. */
 struct FBlow
 {
-    static constexpr float In = .13f, Holds = .46f, Out = 1.25f, Jolt = .15f;
+    static constexpr float In = .17f, Holds = .46f, Out = 1.25f, Jolt = .15f;
     float Since = 100.f, Hard = 0.f, From = 0.f, Side = 0.f;
 
     /** InHard: 0 to 1. InSide: 1 where the blow comes from the right. */
@@ -124,7 +124,7 @@ struct FBlow
     /** 0 where it would like to be, 1 all the way up. */
     float Near() const
     {
-        if (Since < In) { const float T = 1.f - Since / In; return FMath::Lerp(From, Hard, 1.f - T * T * T); }
+        if (Since < In) return FMath::Lerp(From, Hard, Smooth(0.f, 1.f, Since / In));         // five frames of a film, and none of them a leap
         return Hard * (1.f - Smoother((Since - In - Holds) / Out));
     }
     /** One nod, down and up again, and it is over. */

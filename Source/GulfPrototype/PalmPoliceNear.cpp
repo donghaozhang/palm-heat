@@ -1350,7 +1350,7 @@ float FPalmPoliceNear::Careful(APalmVehicle& V, float Want)
     return Want;
 }
 
-float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
+float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars, float Bend)
 {
     if (bCars && !Swat(V)) Wish(V, Want);
     UWorld* World = V.GetWorld();
@@ -1372,8 +1372,9 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars)
         if (&Man == Pawn || &Man == Hero || Man.IsHidden()) continue;
         const FVector To = Man.GetActorLocation() - Here;
         if (FMath::Abs(To.Z) > 250.) continue;
-        const float Ahead = float(FVector::DotProduct(To, Fwd)) - float(Mine.X), Side = float(FVector::DotProduct(To, Right));
-        if (Ahead <= -60.f || Ahead > Reach) continue;
+        const float Ahead = float(FVector::DotProduct(To, Fwd)) - float(Mine.X), Along = Ahead + float(Mine.X), Turns = Bend * Along;
+        const float Side = float(FVector::DotProduct(To, Right)) - FMath::Clamp(.5f * Turns * Along, -450.f, 450.f);
+        if (Ahead <= -60.f || Ahead > Reach || FMath::Abs(Turns) > 1.f) continue;
         const float Secs = FMath::Min(Ahead / FMath::Max(Pace, 300.f), 1.6f);
         const float SideThen = Side + float(FVector::DotProduct(Man.GetVelocity(), Right)) * Secs;
         const float Wide = float(Mine.Y) + 80.f;

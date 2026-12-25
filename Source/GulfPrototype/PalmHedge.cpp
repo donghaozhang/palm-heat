@@ -245,6 +245,24 @@ UStaticMeshComponent* UPalmHedge::Piece(const UStaticMeshComponent& Like, AActor
 
 void UPalmHedge::Scatter(const FVector& Middle, const FVector& Way, double Pace, double Gap, double High, double Ground)
 {
+    Throw(Middle, Way, Pace, Gap, High, Ground, LeavesEach, false);
+}
+
+void UPalmHedge::Shed(const FVector& Foot, double High, double Wide, const FVector& Way, double Pace, int32 Count)
+{
+    if (CVarHedge.GetValueOnGameThread() != 0 && GetWorld()) Throw(Foot + FVector(0., 0., High * .5), Way, Pace, Wide, High, Foot.Z + 3., Count, true);
+}
+
+void UPalmHedge::Sweep(const FVector& At, double Round)
+{
+    bool bAny = false;
+    for (int32 I = 0; I < Leaves.Num(); ++I)
+        if (Leaves[I].bShed && Leaves[I].Size > 0.f && FVector::DistSquared2D(Leaves[I].At, At) < FMath::Square(Round)) { Leaves[I].Size = 0.f; Swarm.Park(I); bAny = true; }
+    if (bAny) Swarm.Flush();
+}
+
+void UPalmHedge::Throw(const FVector& Middle, const FVector& Way, double Pace, double Gap, double High, double Ground, int32 Count, bool bShed)
+{
     UWorld* const World = GetWorld();
     Ready();
     if (!LeafHolder && LeafShape)
@@ -255,9 +273,10 @@ void UPalmHedge::Scatter(const FVector& Middle, const FVector& Way, double Pace,
     if (Leaves.Num() == 0) return;
     const FVector Right(-Way.Y, Way.X, 0.);
     const double Go = FMath::Min(Pace, 2200.);
-    for (int32 I = 0; I < LeavesEach; ++I)
+    for (int32 I = 0; I < Count; ++I)
     {
         FLeaf& Leaf = Leaves[NextLeaf];
+        Leaf.bShed = bShed;
         const double Out = FMath::FRandRange(-1., 1.), Up = FMath::FRandRange(-.5, .6);
         Leaf.At = Middle + Right * (Out * Gap * .5) + FVector(0., 0., Up * High) + Way * FMath::FRandRange(-60., 90.);
         Leaf.V = Way * (Go * FMath::FRandRange(.15, 1.1)) + Right * (Out * Go * .28 + FMath::FRandRange(-90., 90.)) + FVector::UpVector * (FMath::FRandRange(60., 420.) + Go * .08);
@@ -344,10 +363,10 @@ void UPalmHedge::Grow(int32 I)
         }
     if (AActor* const Holder = One.Holder.Get()) Holder->Destroy();
     UE_LOG(LogPalmHedge, Display, TEXT("PALM_HEDGE grown after_s=%.0f at=%s"), GetWorld()->GetTimeSeconds() - One.Since, *One.At.ToCompactString());
-    // Those that still fall as well when it was the last one: nobody would bring them down.
+    // Those that still fall as well when it was the last one. What the bushes have shed is theirs.
     const bool bAll = Broken.Num() == 1;
     for (int32 L = 0; L < Leaves.Num(); ++L)
-        if (bAll || (Leaves[L].V.IsZero() && FVector::DistSquared2D(Leaves[L].At, One.At) < FMath::Square(1500.))) { Leaves[L].Size = 0.f; Swarm.Park(L); }
+        if (!Leaves[L].bShed && (bAll || (Leaves[L].V.IsZero() && FVector::DistSquared2D(Leaves[L].At, One.At) < FMath::Square(1500.)))) { Leaves[L].Size = 0.f; Swarm.Park(L); }
     Swarm.Flush();
     Broken.RemoveAt(I);
 }

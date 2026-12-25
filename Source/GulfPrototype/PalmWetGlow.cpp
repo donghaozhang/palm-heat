@@ -303,6 +303,7 @@ void UPalmWetGlow::TakeCars(UWorld& World, int32 Eye)
             const bool bHead = ((Camera - Car.At[0]) | Car.Ahead) > 0.;
             for (int32 Which = bHead ? 0 : 2, End = Which + 2; Which < End; ++Which)
             {
+                if (Car.Broken & (1 << Which)) continue;            // a crash has put it out
                 FPalmLampSpot& Spot = Spots.AddDefaulted_GetRef();
                 Spot.At = Car.At[Which];
                 Spot.bHead = bHead;

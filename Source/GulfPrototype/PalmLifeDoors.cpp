@@ -443,13 +443,17 @@ bool UPalmLife::NewCall(const FVector& At, const FVector& Ahead, double Now)
     const bool bOut = ++CallNo % 2 == 0, bRooms = CVarInside.GetValueOnGameThread() != 0;
     TArray<int32, TInlineAllocator<8>> Not;
     for (const FCall& Each : Calls) Not.Add(Each.Entry);
-    for (int32 Try = 0; Try < 2; ++Try)
+    int32 Tried = 0;
+    for (int32 Try = 0; Try < (bOut ? 6 : 2); ++Try)
     {
         const int32 Which = EntryNear(Ahead, 0., bOut ? 6500. : 8000., GetTypeHash(CallNo * 13 + Try), Not);
         if (Which == INDEX_NONE) return false;
         Not.Add(Which);
         FEntry& Entry = Entries[Which];
-        if (FVector::DistSquared2D(Entry.At, At) < FMath::Square(500.) || !Check(Entry) || (bOut && bRooms && Now < Entry.Again)) continue;
+        const bool bBehind = bOut && !PalmBeachWalk::InFront(GetWorld(), Entry.At + Entry.Out * 165.);       // in a street behind the houses nobody sees him come, and here he is missed
+        if (bOut && !bBehind) ++Tried;
+        if (Tried > 2) return false;
+        if (bBehind || FVector::DistSquared2D(Entry.At, At) < FMath::Square(500.) || !Check(Entry) || (bOut && bRooms && Now < Entry.Again)) continue;
         const FVector Goes = bOut ? Entry.Out : -Entry.Out, Lane = Entry.At + RightOf(Goes) * InLane, Before = Lane + Entry.Out * 165. + FVector(0., 0., DoorStand);
         // So far off the room behind the glass is dark enough. Nearer by he comes from a place in it that the street does not see, if there is one.
         int32 Starts = INDEX_NONE;
@@ -623,6 +627,11 @@ void UPalmLife::Visit(const FVector& At, const FVector& Ahead, double Now)
             TArray<int32, TInlineAllocator<8>> Not;
             for (const FCall& Each : Calls) if (&Each != &Call) Not.Add(Each.Entry);
             Which = EntryNear(Ahead, 0., 6500., GetTypeHash(++CallNo), Not);
+            for (int32 Try = 0; Which != INDEX_NONE && !PalmBeachWalk::InFront(GetWorld(), Entries[Which].At + Entries[Which].Out * 165.); ++Try)       // if all of them are behind the houses, the one he went in by
+            {
+                Not.Add(Which);
+                Which = Try < 4 ? EntryNear(Ahead, 0., 6500., GetTypeHash(CallNo), Not) : INDEX_NONE;
+            }
             if (Which != INDEX_NONE && Which != Call.Entry)
             {
                 FEntry& Other = Entries[Which];

@@ -58,7 +58,7 @@ struct FPalmBeachWatched
 TMap<uint32, FPalmBeachWatched> GPalmBeachWatch;
 double GPalmBeachNextSummary = 20.;
 int32 GPalmBeachKerbLines = 0;
-TSet<uint64> GPalmBeachTouching;
+TMap<uint64, double> GPalmBeachTouching;         // two that touch, and when they were last seen to
 int32 GPalmBeachTouchEpisodes = 0, GPalmBeachTouchFrames = 0, GPalmBeachTouchLines = 0;
 uint64 GPalmBeachTouchFrame = 0;
 
@@ -79,23 +79,24 @@ void PalmBeachTouches(double Clock)
 {
     if (GPalmBeachTouchFrame == GFrameCounter) return;
     GPalmBeachTouchFrame = GFrameCounter;
-    TSet<uint64> Now;
+    constexpr uint64 Fresh = 7;     // those far off are looked at only once in a few frames
     for (auto ItA = GPalmBeachWatch.CreateConstIterator(); ItA; ++ItA)
     {
         const FPalmBeachWatched& A = ItA.Value();
-        if (A.Frame + 2 < GFrameCounter || A.Frames < 10) continue;       // those far off are looked at every other frame
+        if (A.Frame + Fresh < GFrameCounter || A.Frames < 10) continue;
         auto ItB = ItA;
         for (++ItB; ItB; ++ItB)
         {
             const FPalmBeachWatched& B = ItB.Value();
-            if (B.Frame + 2 < GFrameCounter || B.Frames < 10) continue;
+            if (B.Frame + Fresh < GFrameCounter || B.Frames < 10) continue;
             if (FVector2D::DistSquared(A.At, B.At) > FMath::Square(A.Half.X + B.Half.X + A.Half.Y + B.Half.Y + 20.)) continue;
             if (!PalmBeachBoxesTouch(A, B, 3.)) continue;
             const uint64 Key = (uint64(FMath::Min(ItA.Key(), ItB.Key())) << 32) | uint64(FMath::Max(ItA.Key(), ItB.Key()));
-            Now.Add(Key);
             ++GPalmBeachTouchFrames;
-            if (!GPalmBeachTouching.Contains(Key))
+            if (double* const Last = GPalmBeachTouching.Find(Key)) *Last = Clock;
+            else
             {
+                GPalmBeachTouching.Add(Key, Clock);
                 ++GPalmBeachTouchEpisodes;
                 if (++GPalmBeachTouchLines <= 60)
                     UE_LOG(LogTemp, Warning, TEXT("PALM_TRAFFIC_BEACH touch car=%s number=%u other=%s other_number=%u t=%.1f at=(%.0f,%.0f) other_at=(%.0f,%.0f)"),
@@ -103,7 +104,8 @@ void PalmBeachTouches(double Clock)
             }
         }
     }
-    GPalmBeachTouching = MoveTemp(Now);
+    // Apart for a second, and the next touch is a new one: two that scrape along each other are one.
+    for (auto It = GPalmBeachTouching.CreateIterator(); It; ++It) if (FMath::Abs(Clock - It.Value()) > 1.) It.RemoveCurrent();
 }
 
 const std::array<ph::traffic::GraphLane, PalmMapBeach::LaneCount>& PalmBeachGraph()

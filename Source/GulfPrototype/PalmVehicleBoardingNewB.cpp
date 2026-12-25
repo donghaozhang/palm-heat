@@ -256,7 +256,7 @@ struct FNbState
 
     bool bTouch = false;
     FNbPalm Palms[4];
-    float ToeLate = 0.f;
+    float ToeLate = 0.f, Tug = 0.f, DoorFrom = 0.f;         // how long he pulls at the flap before the door gives, and when it does
     FTransform Hung = FTransform::Identity;     // how the body hung on its springs when the places on the street were measured
 
     FVector HeelOffset[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelAxis[2] = {FVector::RightVector, FVector::RightVector};
@@ -319,20 +319,20 @@ struct FNbBody
 };
 const FNbBody NbBodies[] = {
     {TEXT("pack:Muscle"), NbGripHandle, NbGripCorner, NbGripFrame, NbGripPull, 45.f, 121.5f, -5.f, .55f, 35.1f, -24.2f, 0.f, 0.f, 0.f, 0.f, 5.f, 38.f,
-        {FVector(118.5, 4.6, 23.6), FVector(129., 2.5, 31.), FVector(134., -26.2, 62.), FVector(69., -18.5, 13.1), FVector(122., .6, 27.)}},
+        {FVector(118.5, 3.4, 22.8), FVector(129., 2.5, 31.), FVector(134., -26.2, 62.), FVector(69., -18.5, 13.1), FVector(122., .6, 27.)}},
     {TEXT("pack:Sedan"), FVector(90., 2.4, 14.3), FVector(105., 1.5, 28.), FVector(107., -16., 48.), FVector(78., -15.5, -4.8), 57.f, 142.5f, 32.f, .89f, 27.f, -24.4f, 14.f, 0.f, 28.f, 6.f, 5.f, 28.f,
-        {FVector(86.5, 5.4, 12.9), FVector(102., 1.5, 23.), FVector(106.2, -17.8, 48.), FVector(72.5, -17.4, -.6), FVector(99., 1.6, 14.)}},
+        {FVector(86.5, 4.8, 12.7), FVector(102., 1.5, 23.), FVector(106.2, -17.8, 48.), FVector(72.5, -17.4, -.6), FVector(99., 1.6, 14.)}},
     {TEXT("pack:Hatchback"), FVector(92., 4.2, 9.2), FVector(108., 1.5, 26.), FVector(110.5, -13., 50.), FVector(78., -14., -7.), 55.f, 143.f, 7.5f, .69f, 22.f, -23.5f, 10.f, 0.f, 16.f, 6.f, 5.f, 26.f,
-        {FVector(88.5, 7.3, 7.5), FVector(105., 2., 23.), FVector(109.5, -14., 48.), FVector(69.5, -15.9, -3.4), FVector(101., 3., 14.)}},
+        {FVector(88.5, 6.3, 7.1), FVector(105., 2., 23.), FVector(109.5, -14., 48.), FVector(69.5, -15.9, -3.4), FVector(101., 3., 14.)}},
     {TEXT("pack:Pickup"), FVector(91., 6.7, 1.), FVector(104., 2., 22.), FVector(106.5, -8., 34.), FVector(78., -15.5, -4.7), 55.f, 181.f, 54.f, 1.f, 27.f, -18.f, 28.f, 10.f, 0.f, 0.f, 6.f, 18.f,
-        {FVector(85., 7.7, 0.), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}},
+        {FVector(85., 7.7, .1), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}},
     {TEXT("pack:SUV"), FVector(91., 6.7, 1.), FVector(104., 2., 22.), FVector(106.5, -8., 34.), FVector(78., -15.5, -4.7), 55.f, 181.f, 32.2f, 1.f, 27.f, -18.f, 28.f, 10.f, 0.f, 0.f, 6.f, 18.f,
-        {FVector(85., 7.7, 0.), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}}};
+        {FVector(85., 7.7, .1), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}}};
 
 // How the left hand lies there: which way the fingers go and the palm looks, on the leaf (from the hinge back, outward, up), and how far the three joints of a finger are bent.
 struct FNbGrasp { FVector Along, Looks; float Bent[3]; };
 const FNbGrasp NbGrasps[5] = {
-    {FVector(-.4, -.88, .2), FVector(0., 0., 1.), {12.f, 78.f, 45.f}},              // up behind the flap from below
+    {FVector(-.2, -.95, -.15), FVector(0., 0., 1.), {-4.f, 58.f, 8.f}},            // in below the flap and up behind it
     {FVector(-.84, .54, .1), FVector(-.54, -.84, 0.), {8.f, 14.f, 8.f}},            // along the skin, past the edge
     {FVector(.84, .5, .12), FVector(-.5, .84, 0.), {38.f, 66.f, 45.f}},             // round the upright from inside, thumb up
     {FVector(-.6, .75, -.25), FVector(-.2, -.25, -1.), {26.f, 74.f, 45.f}},         // over the grip, down between it and the panel
@@ -543,6 +543,18 @@ bool NbRigHand(const FReferenceSkeleton& Ref, int32 Hand, FNbHandRig& Out, FVect
     if (OutCurl.IsNearlyZero()) return false;
     Out = {RefAt(HandName).GetRotation(), Along, Palm, float(FVector::Dist(RefAt(NbFingerNames[Hand][3]).GetLocation(), Wrist))};
     return true;
+}
+
+// The thumb of the left hand, turned at its root until the tip points at a place.
+void NbThumb(UPoseableMeshComponent* Rider, const FVector& At, float Weight)
+{
+    constexpr auto Space = EBoneSpaces::ComponentSpace;
+    if (Weight < .01f || Rider->GetBoneIndex(TEXT("thumb_01_l")) == INDEX_NONE || Rider->GetBoneIndex(TEXT("thumb_03_l")) == INDEX_NONE) return;
+    FTransform Root = Rider->GetBoneTransformByName(TEXT("thumb_01_l"), Space);
+    const FVector Mid = Rider->GetBoneTransformByName(TEXT("thumb_02_l"), Space).GetLocation(), Last = Rider->GetBoneTransformByName(TEXT("thumb_03_l"), Space).GetLocation(), From = Root.GetLocation();
+    const FQuat Turn = FQuat::FindBetweenNormals((Last + (Last - Mid).GetSafeNormal() * 2.6 - From).GetSafeNormal(), (Rider->GetRelativeTransform().InverseTransformPosition(At) - From).GetSafeNormal());
+    Root.SetRotation((FQuat::Slerp(FQuat::Identity, Turn, FMath::Min(Weight, 1.f)) * Root.GetRotation()).GetNormalized());
+    Rider->SetBoneTransformByName(TEXT("thumb_01_l"), Root, Space);
 }
 
 FNbSat NbSatNow(UPoseableMeshComponent* Rider)
@@ -1324,16 +1336,19 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     const auto Street = [&](double X, double Y) { const FVector2D P = Go(X, Y); return FVector(P.X, P.Y, S.bTouch ? FMath::Clamp(FloorAt(P, FloorStance), FloorStance - 22.f, FloorStance + 22.f) + Raised + AnkleUp : Rest); };
     const auto Way = [&](double X, double Y, double Z, double Ahead) { const FVector2D P = Go(X, Y); return FVector(P.X + Ahead * Body->Ahead, P.Y - Ahead * Body->Rise, Z); };
     const double Wide = GPalmBoardBodies != 0 ? 14. : 0.;                   // the last foot comes in that much further round the hip
-#define NB_KEY(Track, Time, Value) (Track).Add(Shift + NbW(Time), (Value))
+    const float Late = S.bTouch && S.bRun && !S.bOut ? .14f : 0.f;          // who comes running stops first and reaches then
+    S.Tug = S.bTouch && !S.bOut ? .16f + Late : 0.f;
+    const auto Beat = [Shift, &S](float Time) { return Shift + NbW(Time) + (Time > NbArrive ? S.Tug : 0.f); };
+#define NB_KEY(Track, Time, Value) (Track).Add(Beat(Time), (Value))
 
-#define NB_SEAT(Time) { S.PelX.Add(Shift + NbW(Time), float(SeatPelvis.X)); S.PelY.Add(Shift + NbW(Time), float(SeatPelvis.Y)); S.PelZ.Add(Shift + NbW(Time), float(SeatPelvis.Z)); S.Face.Add(Shift + NbW(Time), FaceBase); }
-#define NB_PEL(Time, AtX, AtY, AtZ, F) { const FVector2D Hip = Go(AtX, AtY); S.PelX.Add(Shift + NbW(Time), float(Hip.X) + Body->Round * In.At(Time)); S.PelY.Add(Shift + NbW(Time), float(Hip.Y)); S.PelZ.Add(Shift + NbW(Time), float(HipAt(Time, AtZ))); S.Face.Add(Shift + NbW(Time), float(F) + FaceBase); }
-#define NB_DOOR(Time, Deg) S.Door.Add(Shift + NbW(Time), (Deg) * Body->Open / 45.f)
-#define NB_DUCK(Time, Deg) S.TiltY.Add(Shift + NbW(Time), (Deg) * Duck)
-#define NB_STEP(Leg, From, To, Point, LiftCm) { FNbPiece Pc; Pc.T0 = Shift + NbW(From); Pc.T1 = Shift + NbW(To); Pc.Lift = (LiftCm); Pc.Num = 1; Pc.P[0] = (Point); S.Foot[Leg].Pieces.Add(Pc); }
-#define NB_PATH3(Leg, From, To, Q1, Q2, Q3, Point) { FNbPiece Pc; Pc.T0 = Shift + NbW(From); Pc.T1 = Shift + NbW(To); Pc.Lift = 0.f; Pc.Num = 4; Pc.P[0] = (Q1); Pc.P[1] = (Q2); Pc.P[2] = (Q3); Pc.P[3] = (Point); S.Foot[Leg].Pieces.Add(Pc); }
-#define NB_TOE(Leg, Time, Deg) S.Foot[Leg].Yaw.Add(Shift + NbW(Time), (Deg))
-#define NB_HOLD(On, Off, Grip, Pole) S.Holds.Add(FNbHold{Shift + NbW(On), Shift + NbW(Off), (Grip), (Pole)})
+#define NB_SEAT(Time) { S.PelX.Add(Beat(Time), float(SeatPelvis.X)); S.PelY.Add(Beat(Time), float(SeatPelvis.Y)); S.PelZ.Add(Beat(Time), float(SeatPelvis.Z)); S.Face.Add(Beat(Time), FaceBase); }
+#define NB_PEL(Time, AtX, AtY, AtZ, F) { const FVector2D Hip = Go(AtX, AtY); S.PelX.Add(Beat(Time), float(Hip.X) + Body->Round * In.At(Time)); S.PelY.Add(Beat(Time), float(Hip.Y)); S.PelZ.Add(Beat(Time), float(HipAt(Time, AtZ))); S.Face.Add(Beat(Time), float(F) + FaceBase); }
+#define NB_DOOR(Time, Deg) S.Door.Add(Beat(Time), (Deg) * Body->Open / 45.f)
+#define NB_DUCK(Time, Deg) S.TiltY.Add(Beat(Time), (Deg) * Duck)
+#define NB_STEP(Leg, From, To, Point, LiftCm) { FNbPiece Pc; Pc.T0 = Beat(From); Pc.T1 = Beat(To); Pc.Lift = (LiftCm); Pc.Num = 1; Pc.P[0] = (Point); S.Foot[Leg].Pieces.Add(Pc); }
+#define NB_PATH3(Leg, From, To, Q1, Q2, Q3, Point) { FNbPiece Pc; Pc.T0 = Beat(From); Pc.T1 = Beat(To); Pc.Lift = 0.f; Pc.Num = 4; Pc.P[0] = (Q1); Pc.P[1] = (Q2); Pc.P[2] = (Q3); Pc.P[3] = (Point); S.Foot[Leg].Pieces.Add(Pc); }
+#define NB_TOE(Leg, Time, Deg) S.Foot[Leg].Yaw.Add(Beat(Time), (Deg))
+#define NB_HOLD(On, Off, Grip, Pole) S.Holds.Add(FNbHold{Beat(On), Beat(Off), (Grip), (Pole)})
 #define NB_KEYS
 #include "PalmVehicleBoardingNewB.inl"
 #undef NB_KEYS
@@ -1352,10 +1367,13 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         S.Foot[Leg].First0 = S.Foot[Leg].Pieces[0].T0;
         S.Foot[Leg].First1 = S.Foot[Leg].Pieces[0].T1;
     }
-    S.Duration = Shift + NbSeconds;
+    S.Holds[0].On += Late;
+    S.ReachFrom += Late;
+    S.DoorFrom = Beat(NbDoorStart2);
+    S.Duration = Beat(NbEnd2);
 
     Car.BoardingDuration = S.Duration + (S.bRight ? NbSlideSeconds : 0.f);
-    Car.ApproachFraction = FMath::Clamp(((Shift + NbW(NbDoorStart2)) / Car.BoardingDuration - .0333f) / .7533f, .05f, .9f);
+    Car.ApproachFraction = FMath::Clamp((S.DoorFrom / Car.BoardingDuration - .0333f) / .7533f, .05f, .9f);
     S.bPlanned = true;
     GNbTouch = FNbTouch();
     if (S.bRight)
@@ -1673,8 +1691,18 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     if (S.bTouch)
     {
         const FNbPalm &A = S.Palms[Left], &B = S.Palms[Next];
-        const FQuat Turned = LeafT.GetRotation() * FQuat::Slerp(NbFrame(A.Along, A.Looks), NbFrame(B.Along, B.Looks), Between);
-        Lay = {LeafT.TransformPosition(FMath::Lerp(A.On, B.On, Between) + Clear), Turned.GetAxisX(), Turned.GetAxisZ()};
+        FVector On = FMath::Lerp(A.On, B.On, Between) + Clear;
+        FQuat Turned = FQuat::Slerp(NbFrame(A.Along, A.Looks), NbFrame(B.Along, B.Looks), Between);
+        if (const float Lifts = S.Tug > 0.f ? NbRamp(T, H0.On + .04f, S.DoorFrom) * (1.f - NbRamp(T, S.DoorFrom + .06f, S.DoorFrom + .28f)) : 0.f; Lifts > .001f)
+        {
+            // The flap gives before the door does: the wrist comes up round the fingers behind it.
+            const FQuat Up(FVector::XAxisVector, FMath::DegreesToRadians(13.f * Lifts));
+            const FVector Round = S.Palms[0].On + S.Palms[0].Along * 5.;
+            On = Round + Up.RotateVector(On - Round);
+            Turned = Up * Turned;
+        }
+        Turned = LeafT.GetRotation() * Turned;
+        Lay = {LeafT.TransformPosition(On), Turned.GetAxisX(), Turned.GetAxisZ()};
         Grip = Lay.On - Lay.Along * S.HandRig[0].Reach * .9 - Lay.Looks * 3.2;         // the wrist
         if (Next == 3)      // with the leaf nearly shut there is no room for the elbow outside of him
             Pole = FMath::Lerp(Pole, NbElbowIn, 1.f - NbRamp(FMath::Abs(float(FRotator::NormalizeAxis(LeafT.Rotator().Yaw - 180.))), 4.f, 30.f)).GetSafeNormal();
@@ -1759,6 +1787,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
             }
         }
         Rider->MarkRefreshTransformDirty();
+        if (S.bTouch && !S.bOut && Left == 0) NbThumb(Rider, LeafT.TransformPosition(S.Palms[0].On + FVector(-5.5, -1.8, 2.)), Curl[0] * NbRamp(T, H0.On, H0.On + .1f) * (1.f - NbRamp(Between, 0.f, .5f)));       // on the flap from outside
     }
 
     for (int32 Leg = 0; Leg < 2; ++Leg)

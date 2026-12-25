@@ -52,6 +52,7 @@ enum class EPalmHunt : uint8
 //   palm.Squad.Search 0  whoever has lost him stands round the place where he was, and sees him on every side (PalmSquadSearch.cpp)
 //   palm.Squad.Sight 0   one look at the middle of him is enough, and what one has seen all of them know at once (PalmSquadSight.cpp)
 //   palm.Squad.Hunt 0    each searches for himself and only where he can go straight ahead (PalmSquadHunt.cpp)
+//   palm.Squad.Map 0     the map in the corner does not show which way they look (PalmSquadMap.cpp)
 //   palm.Squad.Rest 0    once they have given up all of them turn away in the same moment, the guns gone from their hands (PalmSquadRest.cpp)
 //   palm.Squad.Fear 0    neither grenades nor bullets impress them (PalmSquadFear.cpp)
 //   palm.Squad.Torch 0   no lamps in the dark (PalmSquadTorch.cpp)
@@ -94,6 +95,20 @@ public:
     static bool HuntOn();                       // palm.Squad.Hunt, and with it the search
     static bool RestOn();                       // palm.Squad.Rest
     static bool TorchOn();                      // palm.Squad.Torch
+
+    /** For the map in the corner, while they look for him: which way each of them looks and how far off he would know him, up to the next wall. */
+    struct FView
+    {
+        static constexpr int32 Beams = 7;
+        TWeakObjectPtr<const AActor> Who;       // on foot, or a patrol car
+        FVector2D At = FVector2D::ZeroVector;
+        float Yaw = 0.f, Wide = 60.f, Reach = 0.f, Sure = 0.f;      // Wide: degrees to each side; Sure: 0 to 1, that somebody is there
+        float Far[Beams] = {}, Free[Beams] = {};    // from left to right: as it is shown, and up to the wall as he looked last
+        bool bLooked = false;
+    };
+    /** Around and Wide: the ground on which they look for him by now. Shown: 0 to 1, it comes and goes. Nobody looks at walls for it unless somebody asks. */
+    const TArray<FView>& Views(FVector2D& Around, float& Wide, float& Shown) const;
+    static bool MapOn();                        // palm.Squad.Map
 
     /** For a look at it: so many of the police stand before him, sixteen to twenty-four metres off, and he has so many stars. */
     void Try(int32 Number, int32 Stars, bool bSwat);
@@ -203,6 +218,12 @@ private:
     TSharedPtr<FPalmHunt> Map;                  // the ground round the place where they lost him
     TArray<TWeakObjectPtr<APalmPed>> Asked;     // passers-by
     double PairsAt = 0., AskedAt = -100.;
+    TArray<FView> Sights;
+    FVector2D SightsFrom = FVector2D::ZeroVector;
+    double LostAt = 0., SightsAt = 0.;
+    mutable double SightsAsked = -100.;
+    float SightsWide = 0.f, SightsShown = 0.f;
+    int32 SightsNext = 0;
     TArray<FRest> Rests;
 
     FMan* Find(const APalmPed& Man);
@@ -234,6 +255,9 @@ private:
 
     int32 EyeOf(const APalmPed& Man);           // of Eyes
     bool Gaze(APalmPed& Man, AGulfCharacter& Hero, const FVector& Target);
+    static FVector EyesOf(const APalmPed& Man);  // which way he looks
+    double KnownFrom(const AGulfCharacter& Hero) const;
+    void Scan(float DeltaSeconds, double Now);
     float Catches(const FVector& From, const FVector& Ahead, const AGulfCharacter& Hero, const FVector& Target, double Wide, bool bKnows);
     bool Knows(const APalmPed& Man, double Now) const;
     bool Spots(const APalmPed& Man, double Now) const;

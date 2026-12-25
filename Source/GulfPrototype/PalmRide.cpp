@@ -194,6 +194,7 @@ struct FPalmRideState
     FVector At = FVector::ZeroVector, Speed = FVector::ZeroVector;      // after the last step
     float Hush = 0.f, Shake = 0.f, Idle = 0.f, Stood = 0.f;
     float Steer = 0.f;                      // how far the front wheels are drawn turned, radians
+    float Takes = 0.f;                      // for so long at most he turns them from where they were left, with no more haste than one has at the wheel
     float Air = 0.f, Fell = 0.f;            // how long no wheel has touched the ground, and how fast it fell
     float Shiver = .18f, ShiverHz = 8.2f;   // degrees to either side, while the engine runs and the car stands
     float Pause = 0.f;                      // how long it still stands before it backs up
@@ -510,7 +511,11 @@ void FPalmRide::Wheels(APalmVehicle& V)
     // While he gets in or out the front wheels stay as they were left. Then they go round to where he holds them, and do not jump there.
     // When nobody holds them it is the road that turns them straight, as fast as the car rolls.
     const bool bAlone = PalmRide::GLeft != 0 && !V.Driver && V.Route.IsEmpty() && !V.bPatrolUnit && !V.bResponding;
-    if (!V.IsBoarding()) S->Steer = FMath::FInterpConstantTo(S->Steer, V.Road.SteerAngle, Dt, bAlone ? FMath::Min(3.f, FMath::Abs(U) / 400.f) : 3.f);
+    if (!V.IsBoarding())
+    {
+        S->Steer = FMath::FInterpConstantTo(S->Steer, V.Road.SteerAngle, Dt, bAlone ? FMath::Min(3.f, FMath::Abs(U) / 400.f) : S->Takes > 0.f ? .55f : 3.f);
+        S->Takes = S->Steer == V.Road.SteerAngle ? 0.f : FMath::Max(0.f, S->Takes - Dt);
+    }
     float SinSteer, CosSteer;
     FMath::SinCos(&SinSteer, &CosSteer, V.Road.SteerAngle);
     for (int32 I = 0; I < 4; ++I)
@@ -747,7 +752,7 @@ void FPalmRide::Started(APalmVehicle& V)
 {
     if (!On(V)) return;
     FPalmRideState& S = Of(V);
-    S.Shake = 1.f; S.Gears = PalmRide::FGears();
+    S.Shake = 1.f; S.Gears = PalmRide::FGears(); S.Takes = PalmRide::GLeft != 0 ? 1.2f : 0.f;
     FPalmSkid::Ready(V.GetWorld());
 }
 

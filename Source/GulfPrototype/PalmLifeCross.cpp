@@ -318,7 +318,7 @@ void UPalmLife::Cross(const FVector& At, double Now)
         if (!Ped || Man.Job != EJob::None || Man.bServes || Man.bJogs || Now < Man.NotOver || Now < Man.NotBefore || !Ped->MayAsk() || Ped->GetRole() == EPalmRole::Beachgoer || (bRains && !HasUmbrella(Man)) || GuestOf(Ped)) continue;
         const FVector P = Ped->GetActorLocation();
         const bool bWalks = Ped->Phase <= 0.f && FVector::DistSquared2D(P, There) < FMath::Square(2400.) && FMath::Abs(P.Z - There.Z) < 60.;
-        if (!bWalks && !bUnseen) continue;
+        if (!bWalks && (!bUnseen || IsWantedHere(P, There))) continue;
         ++Looked;
         if (bWalks) { if (!IsOffRoad(P, There) || !IsFreeWay(GetWorld(), P, There, Ped)) continue; }
         else

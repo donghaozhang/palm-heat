@@ -930,9 +930,9 @@ void UPalmFrontage::Throw(float DeltaSeconds, float Night, const FVector& Eye, c
         {
             int32 First = INDEX_NONE;
             double Off = FMath::Square(2600.);
-            for (int32 I = 0; I < Lamps.Num(); ++I)
+            for (int32 I = 0; I < Lamps.Num() + Guests.Num(); ++I)
             {
-                double D = FVector::DistSquared(Lamps[I].At, Near);
+                double D = FVector::DistSquared(LampAt(I)->At, Near);
                 if (D >= Off || Best.Contains(I)) continue;
                 // One that is lit stays so until another is a good deal nearer.
                 if (!Throws.ContainsByPredicate([I](const FThrow& Each) { return Each.At == I; })) D *= 1.4;
@@ -974,14 +974,22 @@ void UPalmFrontage::Throw(float DeltaSeconds, float Night, const FVector& Eye, c
             for (const int32 I : Best) if (!Throws.ContainsByPredicate([I](const FThrow& Other) { return Other.At == I; })) { Each.At = I; break; }
             if (Each.At == INDEX_NONE) continue;
             // One under a roof shines down, one on the wall is lit from before it: what one sees of it is the wall.
-            const PalmFrontShapes::FLamp& To = Lamps[Each.At];
+            const PalmFrontShapes::FLamp& To = *LampAt(Each.At);
             Lamp->SetWorldLocationAndRotation(To.At + (To.bDown ? FVector::ZeroVector : FRotator(0., To.Yaw, 0.).Vector() * 26.), To.bDown ? FRotator(-86., To.Yaw, 0.) : FRotator(-24., To.Yaw + 180., 0.));
             Lamp->SetVisibility(true);
         }
-        if (!Lamps.IsValidIndex(Each.At)) continue;
+        const PalmFrontShapes::FLamp* const Is = LampAt(Each.At);
+        if (!Is)
+        {
+            // It was taken away while it was lit.
+            Each.At = INDEX_NONE;
+            Each.Level = 0.f;
+            Lamp->SetVisibility(false);
+            continue;
+        }
         Each.Level = FMath::Clamp(Each.Level + (Best.Contains(Each.At) ? 1.f : -1.f) * DeltaSeconds / .5f, 0.f, 1.f);
         // Not only while it comes or goes: one that was lit at dusk gets stronger as the night falls.
-        const float Want = (Lamps[Each.At].bDown ? 15.f : 5.f) * Each.Level * Night * Bright;
+        const float Want = (Is->bDown ? 15.f : 5.f) * Each.Level * Night * Bright;
         if (FMath::Abs(Want - Lamp->Intensity) > .05f) Lamp->SetIntensity(Want);
         if (Each.Level <= 0.f) { Lamp->SetVisibility(false); Each.At = INDEX_NONE; }
     }

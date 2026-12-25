@@ -63,7 +63,7 @@ const FPalmStuff PalmStuffs[] =
 // Shoes that hang on the same picture as trousers do, by how many triangles they have, and the height they end at. Nothing folds or swings below it.
 struct FPalmShoes { uint32 Triangles; float Top; };
 const FPalmShoes PalmShoes[] = { { 7484, 10.5f }, { 9374, 14.5f }, { 7332, 9.5f } };
-constexpr int32 PalmUnderKit = 256;             // told that badge and belt hang on it
+constexpr int32 PalmStiff = 256;                // told that something hangs over it
 constexpr uint32 PalmFullShirt = 16000;         // the shirt that goes on down inside the trousers has more triangles than this; the front that shows under a jacket has fewer
 
 FString PalmFoldsPicture(const UMaterialInstanceDynamic& Paint, const TCHAR* Slot)
@@ -147,19 +147,24 @@ bool UPalmClothFolds::Meet(USkinnedMeshComponent& Part, bool bCut)
 /** Tells the paints on him what stuff they are. A paint is told once, whoever wears it. */
 void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
 {
-    const bool bKit = UPalmKit::Wears(&Part);
+    // What is worn under a jacket has no room to swell or swing, no more than a shirt under badge and belt.
+    static const TCHAR* const Over[] = { TEXT("jacket"), TEXT("vest"), TEXT("coat"), TEXT("bomber"), TEXT("puff"), TEXT("winter") };
+    const auto IsOver = [](const FString& Name) { for (const TCHAR* const Word : Over) if (Name.Contains(Word)) return true; return false; };
+    bool bKit = UPalmKit::Wears(&Part), bJacket = false;
     const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Part.GetSkinnedAsset());
     const FSkeletalMeshRenderData* const Data = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+    if (Mesh) for (const FSkeletalMaterial& Each : Mesh->GetMaterials()) bJacket |= Each.MaterialInterface && IsOver(Each.MaterialInterface->GetName());
     for (int32 Slot = 0; Slot < Part.GetNumMaterials(); ++Slot)
     {
         UMaterialInstanceDynamic* const Paint = Cast<UMaterialInstanceDynamic>(Part.GetMaterial(Slot));
         if (!Paint || !Paint->GetMaterial() || Paint->GetMaterial()->GetFName() != PalmFoldsPaint) continue;
-        if (const int32* const Before = Told.Find(Paint); Before && ((*Before & PalmUnderKit) || !bKit)) continue;
+        if (const int32* const Before = Told.Find(Paint); Before && ((*Before & PalmStiff) || (!bKit && !bJacket))) continue;
         const FString Name = PalmFoldsPicture(*Paint, TEXT("Normal")) + TEXT(" ") + PalmFoldsPicture(*Paint, TEXT("BaseColor"));
         const FPalmStuff* Is = PalmStuffs;
         while (*Is->Word && !(Name.Contains(Is->Word) && (!*Is->Also || Name.Contains(Is->Also)))) ++Is;
-        const bool bStiff = bKit && !Is->bLegs;
-        Told.Add(Paint, int32(Is - PalmStuffs) | (bKit ? PalmUnderKit : 0));
+        const bool bStiff = !Is->bLegs && (bKit || (bJacket && !IsOver(Name)));
+        if (Told.Contains(Paint) && !bStiff) continue;
+        Told.Add(Paint, int32(Is - PalmStuffs) | (bStiff ? PalmStiff : 0));
         bool bTucked = false;
         float Shod = Name.Contains(TEXT("shorts")) ? 14.5f : 0.f;
         if (Data && !Data->LODRenderData.IsEmpty())
@@ -180,7 +185,7 @@ void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
         Paint->SetScalarParameterValue(TEXT("Knit"), bStuff ? Is->Knit : 0.f);
         Paint->SetScalarParameterValue(TEXT("Wear"), bStuff ? Is->Wear : 0.f);
         Paint->SetScalarParameterValue(TEXT("Grain"), bStuff ? Is->Grain : 0.f);
-        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f under_kit=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
+        UE_LOG(LogTemp, Display, TEXT("PALM_CLOTH stuff slot=%d row=%d crease=%.2f sharp=%.1f twill=%.2f knit=%.2f wear=%.2f grain=%.2f loose=%.2f tucked=%d shod=%.1f stiff=%d"), Slot, int32(Is - PalmStuffs), Is->Crease, Is->Sharp,
             Is->Twill, Is->Knit, Is->Wear, Is->Grain, Is->Loose, bTucked ? 1 : 0, Shod, bStiff ? 1 : 0);
     }
 }

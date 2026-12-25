@@ -42,16 +42,23 @@ const FPalmStuff PalmStuffs[] =
     { TEXT("sneakers"),      TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
     { TEXT("snikers"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
     { TEXT("t_boots"),       TEXT(""),        0.f, 1.4f, 0.f, 0.f, 0.f, 0.f, 0.f, true },
-    { TEXT("leather"),       TEXT(""),        .80f, 2.1f, 0.f, 0.f, .8f, 1.f, 0.f, false },
-    { TEXT("jeans"),         TEXT("jacket"),  .75f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f, false },
-    { TEXT("jeans"),         TEXT("vest"),    .65f, 1.9f, 1.f, 0.f, 1.f, 0.f, 0.f, false },
+    { TEXT("socks"),         TEXT(""),        0.f, 1.4f, 0.f, .8f, 0.f, 0.f, 0.f, true },
+    { TEXT("backpack"),      TEXT(""),        0.f, 1.4f, .40f, 0.f, 0.f, 0.f, 0.f, false },
+    { TEXT("leather"),       TEXT("coat"),    .80f, 2.1f, 0.f, 0.f, .8f, 1.f, .8f, false },         // long, and heavy
+    { TEXT("leather"),       TEXT(""),        .80f, 2.1f, 0.f, 0.f, .8f, 1.f, .35f, false },
+    { TEXT("jeans"),         TEXT("jacket"),  .75f, 1.9f, 1.f, 0.f, 1.f, 0.f, .2f, false },
+    { TEXT("jeans"),         TEXT("vest"),    .65f, 1.9f, 1.f, 0.f, 1.f, 0.f, .2f, false },
     { TEXT("jeans"),         TEXT("_f_"),     .85f, 1.9f, 1.f, 0.f, 1.f, 0.f, .3f, true },          // hers sit close
     { TEXT("jeans"),         TEXT(""),       1.35f, 1.8f, 1.f, 0.f, 1.f, 0.f, .7f, true },
     { TEXT("pants_classic"), TEXT(""),       1.90f, 1.2f, .45f, 0.f, 0.f, 0.f, 1.f, true },
     { TEXT("jacket_classic"), TEXT(""),       .75f, 1.1f, .45f, 0.f, 0.f, 0.f, .5f, false },
     { TEXT("cargo"),         TEXT(""),       1.60f, 1.6f, .60f, 0.f, .5f, 0.f, .8f, true },
     { TEXT("shorts"),        TEXT(""),       1.00f, 1.5f, .50f, 0.f, .3f, 0.f, .6f, true },
+    { TEXT("puff"),          TEXT(""),        .45f, 1.0f, 0.f, 0.f, 0.f, 0.f, .1f, false },         // full of down already
+    { TEXT("bomber"),        TEXT(""),        .85f, 1.3f, 0.f, 0.f, 0.f, 0.f, 0.f, false },         // elastic round the hips
+    { TEXT("winter"),        TEXT(""),        .60f, 1.1f, .30f, 0.f, 0.f, 0.f, .2f, false },
     { TEXT("hoodie"),        TEXT(""),       1.15f, 1.0f, 0.f, .80f, 0.f, 0.f, .5f, false },
+    { TEXT("sweater"),       TEXT(""),       1.05f, 1.0f, 0.f, 1.f, 0.f, 0.f, .4f, false },
     { TEXT("sport"),         TEXT(""),       1.30f, 1.1f, 0.f, .50f, 0.f, 0.f, .9f, true },
     { TEXT("tshirt"),        TEXT("tucked"),  .80f, 1.3f, 0.f, 1.f, 0.f, 0.f, 0.f, false },
     { TEXT("tshirt"),        TEXT(""),        .95f, 1.3f, 0.f, 1.f, 0.f, 0.f, 1.f, false },
@@ -148,7 +155,7 @@ bool UPalmClothFolds::Meet(USkinnedMeshComponent& Part, bool bCut)
 void UPalmClothFolds::Tell(USkinnedMeshComponent& Part)
 {
     // What is worn under a jacket has no room to swell or swing, no more than a shirt under badge and belt.
-    static const TCHAR* const Over[] = { TEXT("jacket"), TEXT("vest"), TEXT("coat"), TEXT("bomber"), TEXT("puff"), TEXT("winter") };
+    static const TCHAR* const Over[] = { TEXT("jacket"), TEXT("vest"), TEXT("coat"), TEXT("bomber"), TEXT("puff"), TEXT("winter"), TEXT("shirt_open"), TEXT("zipper") };
     const auto IsOver = [](const FString& Name) { for (const TCHAR* const Word : Over) if (Name.Contains(Word)) return true; return false; };
     bool bKit = UPalmKit::Wears(&Part), bJacket = false;
     const USkeletalMesh* const Mesh = Cast<USkeletalMesh>(Part.GetSkinnedAsset());

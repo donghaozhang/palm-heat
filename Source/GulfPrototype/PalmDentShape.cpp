@@ -35,7 +35,7 @@ FFace Meet(const FPalmDent& D, const FVector3f& P)
     const float Tall = 8.f + .7f * D.Deep, Over = FMath::Max(P.Z - D.High, D.Low - P.Z);
     F.A *= Over <= 0.f ? 1.f : FMath::Max(0.f, 1.f - Over / Tall);
     if (F.A <= 0.f) { F.Q = 0.f; return F; }
-    const float Round = D.Half < 45.f && Aside < 0.f ? .42f * D.Half * FMath::Square(F.W / D.Half) : 0.f;          // a post
+    const float Round = D.Half < 45.f ? FMath::Min(.42f * D.Half, .3f * D.Deep) * FMath::Square(FMath::Min(1.f, FMath::Abs(F.W) / D.Half)) : 0.f;          // a post
     F.Q = FMath::Max(0.f, D.Deep - Round) * F.A * (1.f + .13f * PalmDentShape::Noise(F.W / 21.f, P.Z / 25.f, Shift + 9.f));
     return F;
 }
@@ -270,7 +270,7 @@ float PalmDentShape::FBend::Most(const FVector3f& P, uint8 Slot) const
         }
         if (D.Kind == FPalmDent::Scrape)
         {
-            if (FMath::Abs(P.X - D.At.X) < D.Half + 24.f && (P.Y - D.At.Y) * D.In.Y < 22.f && P.Z > D.Low - 9.f && P.Z < D.High + 9.f) Long = FMath::Min(Long, 3.3f * Fine);
+            if (FMath::Abs(P.X - D.At.X) < D.Half + 24.f && (P.Y - D.At.Y) * D.In.Y < 22.f && P.Z > D.Low - 9.f && P.Z < D.High + 9.f) Long = FMath::Min(Long, 4.4f * Fine);
             continue;
         }
         const FVector3f R = P - D.At;
@@ -279,7 +279,7 @@ float PalmDentShape::FBend::Most(const FVector3f& P, uint8 Slot) const
         const float Zone = (D.Side < 2 ? 2.5f : 2.f) * D.Deep + 12.f;
         if (U > Zone) continue;
         // Short where it folds, longer where it only leans.
-        Long = FMath::Min(Long, FMath::Clamp(2.6f + .05f * FMath::Max(0.f, W) + .02f * FMath::Max(0.f, U), 2.6f, 6.f) * Fine);
+        Long = FMath::Min(Long, FMath::Clamp(3.1f + .05f * FMath::Max(0.f, W) + .02f * FMath::Max(0.f, U), 3.1f, 7.f) * Fine);
     }
     // The bonnet folds as a whole.
     if (Slot == Paint && P.X > Frame.Hinge - 4.f && P.X < Frame.Lip + 4.f && P.Z > Frame.Belt - 1.f && P.Z < Frame.Belt + 34.f && FMath::Max(Row(Lift, P.Y), Row(Back, P.Y)) > 1.f) Long = FMath::Min(Long, 5.f);

@@ -137,8 +137,9 @@ double UPalmSquad::KnownFrom(const AGulfCharacter& Hero) const
     const APawn* const Pawn = PC ? PC->GetPawn() : nullptr;
     const bool bOnFoot = Pawn == &Hero, bLow = bOnFoot && Hero.IsCrouched();
     if (!SightOn()) return 3500. * (bLow ? .5 : 1.) * (bOnFoot && PalmCity::IsNight(this) ? .75 : 1.);
+    if (!bOnFoot && KnownIn.Get() != Pawn) return 400.;
     const double Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0., Far = EyeReach(this, PalmCity::Dark(this), bLow);
-    const double Easy = !bOnFoot ? (KnownIn.Get() == Pawn ? 1. : .25) : (Speed < 40. ? .75 : Speed > 420. ? 1.6 : 1.) * (bCrowd ? .35 : 1.), Needs = EyeSure / 1.3;
+    const double Easy = !bOnFoot ? 1. : (Speed < 40. ? .75 : Speed > 420. ? 1.6 : 1.) * (bCrowd ? .35 : 1.), Needs = EyeSure / 1.3;
     return Easy <= Needs ? EyeClose * Easy / Needs : EyeClose + (Far - EyeClose) * (1. - FMath::Pow(Needs / Easy, 2. / 3.));
 }
 
@@ -179,7 +180,7 @@ float UPalmSquad::Catches(const FVector& From, const FVector& Ahead, const AGulf
         }
         if (bCrowd && Away > 350.) Out *= .35f;         // one of many
     }
-    else if (KnownIn.Get() != Pawn) Out *= Away < 1200. ? .25f : 0.f;       // nobody has seen him get into this one: they would have to look him in the face
+    else if (KnownIn.Get() != Pawn) Out *= .3f * float(FMath::Clamp((600. - Away) / 350., 0., 1.));      // nobody has seen him get into this one: one has to look in at its window
     // The smoke of what has just gone off.
     const double Now = GetWorld()->GetTimeSeconds();
     if (Out > .01f)

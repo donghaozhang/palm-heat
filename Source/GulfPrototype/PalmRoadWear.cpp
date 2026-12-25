@@ -201,7 +201,7 @@ void UPalmRoadWear::Collect()
         Decals[Slot] = Decal;
         if (!Looks[Slot]) return;
         Looks[Slot]->SetScalarParameterValue(TEXT("Opacity"), -1.f);
-        Looks[Slot]->SetScalarParameterValue(TEXT("Roughness"), .36f);
+        Looks[Slot]->SetScalarParameterValue(TEXT("Roughness"), .46f);
         Looks[Slot]->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
         Looks[Slot]->SetTextureParameterValue(TEXT("RMA"), Smooth);
         Looks[Slot]->SetTextureParameterValue(TEXT("Normal"), Level);

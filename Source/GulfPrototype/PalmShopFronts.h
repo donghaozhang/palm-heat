@@ -79,7 +79,7 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Rooms;    // by trade and open or not
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Windows;               // the goods by trade and on which hand the door is
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Shells;                // the fronts by shop
-    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Hems;                  // what hangs from the awnings, by quarter
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Hems;                  // what hangs from the awnings, by quarter and coat
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Cloth;            // which the wind lifts
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Pane;
     UPROPERTY(Transient) TObjectPtr<UStaticMesh> Pole;

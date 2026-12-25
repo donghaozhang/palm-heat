@@ -670,7 +670,7 @@ void UPalmCarCloseUp::Tick(float DeltaSeconds)
             const float Afar = Off * Ahead, Dazzle = bAfar ? 1.f : FMath::Pow(HeadDazzle[int32(Each.Inside - Insides)] / 1.6f, Afar * FMath::SmoothStep(.55f, .95f, Dark)), Bright = Shine * FMath::Lerp(1.f, 1.6f, Off) * Dazzle;
             // By day, too, whoever drives has them on: the glows outside (PalmMapBeachCarLamps.cpp) show it from afar, the bulbs from here on.
             const float Noon = Look.bDriven && bBurns ? FMath::Clamp(CVarCarLampDay.GetValueOnGameThread(), 0.f, 1.f) * (1.f - Off) : 0.f;
-            const float Day = FMath::Abs(Noon - Each.Day) > .012f || Noon == 0.f ? FMath::FInterpConstantTo(Each.Day, Noon, DeltaSeconds, .5f) : Each.Day;
+            const float Day = FMath::Abs(Noon - Each.Day) > .012f || Noon == 0.f ? FMath::FInterpConstantTo(Each.Day, Noon, DeltaSeconds, bFresh ? 14.f : .5f) : Each.Day;
             const bool bShine = FMath::Abs(Each.Shine - Bright) > .06f * Bright || Day != Each.Day || (bAfar && FMath::Abs(Each.Afar - Afar) > .01f);
             if (bChange || bShine)
                 for (const FPalmWornSlot& Worn : Each.Worn)

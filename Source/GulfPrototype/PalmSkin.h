@@ -58,7 +58,8 @@ struct FPalmSkinPaint
     float Dry = 1.f, Soaked = 1.f;
     FLinearColor Tint = FLinearColor::White;
     float Dark = 1.f;           // how much of the colour is left when it is soaked
-    int32 Shown = -1;           // the step of the wetness it was last given
+    float Shine = -1.f, Dim = -1.f;     // how much it shines by day and at night. Less than 0: as its material has it
+    int32 Shown = -1;           // the step of the wetness, and of the night, it was last given
 };
 
 // People as they look from near: skin that shines where skin does and is as light as skin is, eyes that lie in the shadow of their lids, hair made of hairs, cloth
@@ -113,7 +114,7 @@ private:
     void Keep(const FString& Key, UMaterialInstanceDynamic* Made, FName Rough, float Dry, float Soaked, const FLinearColor& Tint, float Dark);
     void Send(FPalmSkinPaint& Each) const;
     bool Hang();
-    int32 Step() const { return FMath::RoundToInt(Soak * 16.f); }
+    int32 Step(const FPalmSkinPaint& Each) const { return FMath::RoundToInt(Soak * 16.f) + (Each.Shine >= 0.f ? 32 * FMath::RoundToInt(Night * 8.f) : 0); }
 
     UPROPERTY(Transient) TArray<FPalmSkinBody> Bodies;
     UPROPERTY(Transient) TArray<FPalmSkinPaint> Paints;
@@ -144,6 +145,7 @@ private:
     int32 Hung = 0;
     int32 Cursor = 0;
     float Soak = 0.f;           // 0 to 1, how wet everybody is
+    float Night = 0.f;          // 0 by day, 1 at night
     double NextLook = 0.;
     double Spent = 0., Worst = 0.;
     bool bAsked = false, bReady = false, bOn = false, bSaid = false, bFine = false;

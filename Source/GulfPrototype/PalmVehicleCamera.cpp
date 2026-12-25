@@ -335,7 +335,7 @@ struct FRide
     static constexpr float Soon[Looks] = { .15f, .3f, .5f, .8f };
     float Near[Looks] = {};
     int32 Next = 0;
-    PalmDriveRig::FSpring Short;
+    PalmDriveRig::FSpring Short, Rise, Hop;
     float Clear = 0.f, Still = 0.f, LiftGoal = 0.f, YawWas = 0.f, YawRate = 0.f;
     int32 LiftIn = 0;
     bool bTight = true;
@@ -854,7 +854,8 @@ void Chase(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLo
 }
 
 // How long a boom there is room for from At towards Dir. With Passed a post, a trunk or a sign is let past and counted, unless the lens would stand in it.
-float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, int32* Passed)
+// The top of a wall that only brushes the ball from below does not stop it: Over says how many degrees higher it is clear of that.
+float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, int32* Passed, float* Over = nullptr)
 {
     if (!F.World || Want <= 0.05f) { return Want; }
     constexpr float Gap = 0.12f, Thick = 0.8f;
@@ -862,9 +863,11 @@ float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, i
     Params.AddIgnoredActor(F.Actor);
     if (F.Driver) { Params.AddIgnoredActor(F.Driver); }
     // 18 cm: the corners of what a wide lens sees nearest to it.
-    const FCollisionShape Ball = FCollisionShape::MakeSphere(FMath::Clamp(GetDefault<UPalmDriveCamSettings>()->ProbeRadius, 18.f, 60.f));
+    const float Wide = FMath::Clamp(GetDefault<UPalmDriveCamSettings>()->ProbeRadius, 18.f, 60.f);
+    FCollisionShape Ball = FCollisionShape::MakeSphere(Wide);
     const FVector Start = At * 100.0, End = (At + Dir * static_cast<double>(Want)) * 100.0;
     float From = 0.f, Met = Want;
+    bool bBrushed = false;
     for (int32 Try = 0; Try < 6; ++Try)
     {
         FHitResult Hit;
@@ -879,11 +882,36 @@ float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, i
         }
         Met = From + Hit.Distance * 0.01f;
         Hit.Distance = Met * 100.f;
+        const float Under = static_cast<float>(At.Z + Dir.Z * Met - Hit.ImpactPoint.Z * 0.01);
+        if (!bBrushed && Under > 0.08f && Met > 1.f)
+        {
+            bBrushed = true;
+            if (Over) { *Over = FMath::RadiansToDegrees((Wide * 0.01f + 0.03f - Under) / Met); }
+            Ball = FCollisionShape::MakeSphere(7.f);
+            From = Met;
+            continue;
+        }
         if (!Passed || Met > Want - Thick || !ThinThing(F, Hit, Start, End, Ball, Params)) { return Met - Gap; }
         ++*Passed;
         From = Met + Thick;
     }
     return Met - Gap;
+}
+
+// That boom, but no longer than that the car is to be seen from this part of its height up, and not its roof alone over the top of a wall or a hedge.
+float Seen(const FFacts& F, const FVector& At, const FVector& Dir, float Free, float Part = 0.4f)
+{
+    const FVector Lens = (At + Dir * static_cast<double>(Free)) * 100.0, In = F.Frame.InverseTransformPosition(Lens);
+    const double L = F.Length * 50.0, W = F.Width * 50.0, Out = Dir.SizeSquared2D();
+    const FVector Low = F.Frame.TransformPosition(FVector(FMath::Clamp(In.X, -L, L), FMath::Clamp(In.Y, -W, W), F.Height * Part * 100.0 - F.Under * 100.0));
+    if (!F.World || Out < 0.05 || FVector::DistSquared(Low, Lens) < 3600.0) { return Free; }
+    FCollisionQueryParams Params(FName(TEXT("PalmDriveRideSeen")), false, F.Actor);
+    if (F.Driver) { Params.AddIgnoredActor(F.Driver); }
+    FHitResult Hit;
+    if (!F.World->LineTraceSingleByChannel(Hit, Low, Lens, ECC_Camera, Params) || Hit.bStartPenetrating) { return Free; }
+    if (ThinThing(F, Hit, Low, Lens, FCollisionShape::MakeSphere(12.f), Params)) { return Free; }
+    const FVector Stop = Hit.ImpactPoint * 0.01 - At;
+    return FMath::Clamp(static_cast<float>((Stop.X * Dir.X + Stop.Y * Dir.Y) / Out) - 0.35f, 0.f, Free);
 }
 
 // How much higher the lens has to be to pass over the car itself and not through it, as it may on its way round a van. Nothing a step beside it.
@@ -1116,25 +1144,38 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
 
     // Room for it. First over the car if there is none behind, as when it stands with its tail to a wall; driving on, the boom is only shorter.
     S.Wanted = Now.Len;
-    int32 Posts = 0;
-    int32* const Past = Set->PassThin != 0 ? &Posts : nullptr;
+    int32 Posts = 0, Aside = 0;
+    int32* const Past = Set->PassThin != 0 ? &Aside : nullptr;
+    int32* const Count = Past ? &Posts : nullptr;
     const float Need = FMath::Min(Now.Len - 0.05f, FMath::Max(2.5f, F.Length * 0.5f + FMath::Clamp(Set->WallTailRoom - 0.4f, 0.f, 4.f)));
     const float Lowest = R.bIn || R.Out > 0.f ? -80.f : -12.f;           // on foot he may have looked up at the sky
     const auto Arm = [&Now, Lowest](float Lift) { return -FRotator(-FMath::Clamp(Now.Rise + Lift, Lowest, 80.f), Now.Yaw, 0.f).Vector(); };
-    if (Set->WallLift == 0 || S.bLookingBack || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
+    // Lifted, it is no longer than that the lens is a quarter of it over where it would be: the street, and not the roof from above.
+    const auto Most = [&Now](float Lift)
+    {
+        const float Up = FMath::Sin(FMath::DegreesToRadians(Now.Rise + Lift)), Level = FMath::Max(0.f, FMath::Sin(FMath::DegreesToRadians(Now.Rise)));
+        return Lift < 0.1f || Up < 0.05f ? Now.Len : Now.Len * FMath::Min(1.f, (Level + 0.25f) / Up);
+    };
+    if (Set->WallLift == 0 || S.bLookingBack || C.Speed > 11.f || (!R.bTight && S.WallLift < 0.5f)) { R.LiftGoal = 0.f; R.LiftIn = 0; }
     else if (--R.LiftIn <= 0)
     {
         R.LiftIn = 4;
-        float Best = Room(F, Now.At, Arm(0.f), Now.Len, Past);
+        const float Open = Room(F, Now.At, Arm(0.f), Now.Len, Past), All = Now.Len - 0.05f;
+        const bool bOver = Open > All;              // the lens is over the wall already, but there may be little of the car to be seen
+        float Best = Seen(F, Now.At, Arm(0.f), Open), Half = 0.f;
         R.LiftGoal = 0.f;
-        if (Best < Need + (S.WallLift > 1.f ? 0.6f : 0.f) && Best < Now.Len - 0.05f)
+        if (Best < (bOver ? All : FMath::Min(All, Need + (S.WallLift > 1.f ? 0.6f : 0.f))))
         {
-            for (float Lift = 10.f; Lift < 41.f; Lift += 10.f)
+            for (float Lift = 7.f; Lift < (bOver ? 22.f : 36.f); Lift += 7.f)
             {
-                const float Got = Room(F, Now.At, Arm(Lift), Now.Len, Past);
-                if (Got > Best + 0.05f) { Best = Got; R.LiftGoal = Lift; }
-                if (Got >= Need) { break; }
+                const FVector Up = Arm(Lift);
+                const float Full = Room(F, Now.At, Up, Most(Lift), Past), Got = Seen(F, Now.At, Up, Full);
+                if (bOver && Full < Most(Lift) - 0.05f) { break; }
+                if (bOver || Got > Best + 0.05f) { Best = Got; R.LiftGoal = Lift; }
+                if (Got >= (bOver ? Full - 0.05f : Need)) { Half = 0.f; break; }
+                if (bOver && Half < 1.f && Seen(F, Now.At, Up, Full, 0.65f) > Full - 0.05f) { Half = Lift; }
             }
+            if (Half > 0.f) { R.LiftGoal = Half; }
         }
     }
     const float LiftTo = R.LiftGoal * Drives * (1.f - PalmDriveRig::Between(4.f, 11.f, C.Speed));
@@ -1145,7 +1186,16 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     const float Swing = FMath::FindDeltaAngleDegrees(R.YawWas, Now.Yaw) / FMath::Max(Dt, 0.004f);
     R.YawRate = bNew || S.bCut ? 0.f : FMath::Lerp(R.YawRate, FMath::Clamp(Swing, -240.f, 240.f), Damp(14.f, Dt));
     R.YawWas = Now.Yaw;
-    const FVector Back = Arm(S.WallLift);
+    // Over the top of a wall or a crest that it would only brush it rides up a little, and down again when there is nothing just below.
+    const float Lower = bNew || S.bCut ? 0.f : FMath::Max(0.f, R.Hop.X - 0.6f);
+    float Over = 0.f, Straight = Room(F, Now.At, Arm(S.WallLift + Lower), Now.Len, Count, &Over);
+    const float Hop = FMath::Min(5.f * Drives, Over > 0.f ? Lower + Over : Straight > Now.Len - 0.05f ? Lower : R.Hop.X);
+    if (bNew || S.bCut) { R.Hop.Set(Hop); }
+    else if (Hop > 0.f || R.Hop.X > 0.01f) { R.Hop.To(Hop, 11.f, Dt); }
+    else { R.Hop.Set(0.f); }
+    const FVector Back = Arm(S.WallLift + FMath::Max(0.f, R.Hop.X));
+    if (R.Hop.X > 0.f) { Posts = 0; Straight = Room(F, Now.At, Back, Now.Len, Count); }
+    Straight = FMath::Max(0.35f, Straight);
     int32 Looks = C.Speed < 0.3f && FMath::Abs(R.YawRate) < 3.f ? 0 : PalmCity::Now(F.World).Late > 0.2f ? 1 : 2;
     if (Looks == 0) { for (float& Near : R.Near) { Near = 0.f; } }
     for (; Looks > 0; --Looks)
@@ -1163,16 +1213,17 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         const FVector Then = FRotator(0.f, FMath::Clamp(R.YawRate * T, -45.f, 45.f), 0.f).RotateVector(Back);
         R.Near[I] = Now.Len - Room(F, Now.At + Way, Then, Now.Len, Past);
     }
-    Posts = 0;
-    const float Straight = FMath::Max(0.35f, Room(F, Now.At, Back, Now.Len, Past));
-    R.bTight = Straight < Now.Len - 0.05f;
-    float Give = Now.Len - Straight;
+    // Short of a wall it does not go out again over the top of it, only to look at a roof. Standing, that asks for a lift as well.
+    const float Tall = Most(S.WallLift), Reach = FMath::Min(Straight, Tall);
+    const float Shown = !S.bLookingBack && (R.Short.X > 0.3f || S.WallLift > 0.5f || C.Speed < 2.f) ? Seen(F, Now.At, Back, Reach) : Reach;
+    R.bTight = Shown < Tall - 0.05f;
+    float Give = FMath::Max(Now.Len - Reach, FMath::Min(Now.Len - Shown, R.Short.X));
     // A post that stays before the lens while the car stands: past it, without haste.
     R.Still = Posts > 0 && C.Speed < 0.5f ? R.Still + Dt : 0.f;
     if (R.Still > 0.8f) { Give = FMath::Max(Give, FMath::Min((R.Still - 0.8f) * 2.5f, Now.Len - FMath::Max(1.f, Room(F, Now.At, Back, Now.Len, nullptr)))); }
     if (Posts > 0) { ++S.Even.Passed; }
     for (int32 I = 0; I < FRide::Looks; ++I) { Give = FMath::Max(Give, FMath::Min(R.Near[I], Now.Len - 1.f) - 3.f * FMath::Max(0.f, FRide::Soon[I] - 0.15f)); }
-    if (bNew || S.bCut) { R.Short.Set(FMath::Max(0.f, Now.Len - Straight)); R.Clear = 0.f; }
+    if (bNew || S.bCut) { R.Short.Set(FMath::Max(0.f, Now.Len - Reach)); R.Clear = 0.f; }
     else if (Give > R.Short.X - 0.02f) { R.Clear = 0.f; R.Short.To(FMath::Max(0.f, Give), 18.f, Dt); }
     else
     {
@@ -1228,7 +1279,13 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         CamPos = FVector(Centre.X, Centre.Y, GroundZ + F.Height + 0.28f) - Fwd * static_cast<double>(FMath::Max(0.f, F.Length * 0.5f - 1.f));
         Rot = FRotator(-FMath::Clamp(7.f + 0.6f * S.FreePitch, -20.f, 40.f), Now.Yaw, 0.f).Quaternion();
     }
+    // The top of a wall under the lens is there in one frame and gone in the next: up to 20 cm of that it may take its time.
+    const double Level = CamPos.Z;
     KeepOverGround(F, S.FocusZ, S.P.MinOverSea, CamPos);
+    const float Rise = static_cast<float>(CamPos.Z - Level);
+    if (bNew || S.bCut) { R.Rise.Set(Rise); }
+    else { R.Rise.To(Rise, 12.f, Dt); }
+    CamPos.Z = Level + static_cast<double>(FMath::Max3(0.f, R.Rise.X, Rise - 0.2f));
 
     const float Tilt = S.bRearView ? 0.f : EdgeTilt(F, S, CamPos, Centre, Fwd, GroundZ, Rot) * Drives;
     S.FrameTilt = S.bCut || !S.bInitTilt ? Tilt : FMath::Lerp(S.FrameTilt, Tilt, Damp(6.f, Dt));

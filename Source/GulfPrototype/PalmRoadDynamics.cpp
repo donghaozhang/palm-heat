@@ -260,7 +260,10 @@ void FPalmRoadDynamics::StepTyres(float Dt, const FVector& Forward, const FVecto
     // Off the gas the car comes round behind its front wheels again; with the foot down it hangs there.
     const float Lets = Wet * (1.f - Handbrake) * (1.f - FMath::Min(1.f, FMath::Abs(Steering) * 1.5f)) * (1.f - FMath::SmoothStep(.62f, .85f, FMath::Abs(Beta)));      // nobody turns the wheel: it wants to go straight
     const float Comes = Wet * Slide * (1.f - Handbrake) * (1.f - .75f * FMath::Max(0.f, Power)) * (1.f - FMath::SmoothStep(.62f, .85f, FMath::Abs(Beta))) * 7.f * Beta + Lets * 7.f * Beta;
-    YawRate += ((FrontAxle * FrontForce * CosSteer - RearAxle * RearForce + Pull) / YawInertia + Comes - (.55f + Hold + 3.4f * Lets) * YawRate) * Dt;
+    // The hand brake throws the car round on a wet road as well as on a dry one: there is less to hold the nose, but also less to hold the tail. What differs is how far it goes on like that.
+    const float Throws = bHeld ? 1.4f * Wet * Handbrake * Steering * FMath::SmoothStep(300.f, 900.f, Speed) : 0.f;
+    const float Stays = Wet * Handbrake * 1.5f * (1.f - FMath::SmoothStep(250.f, 1000.f, float(Velocity.Size2D())));       // and it does not turn on the spot when it has all but stopped
+    YawRate += ((FrontAxle * FrontForce * CosSteer - RearAxle * RearForce + Pull) / YawInertia + Comes + Throws - (.55f + Hold + 3.4f * Lets + Stays) * YawRate) * Dt;
     YawRate = FMath::Clamp(YawRate, -2.5f, 2.5f);
     if (Velocity.SizeSquared2D() < 5.f * 5.f && FMath::IsNearlyZero(DesiredPower) && FMath::Abs(Grade) < .02f)
     {

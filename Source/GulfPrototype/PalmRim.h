@@ -33,7 +33,7 @@ public:
     /** How much of the light at the camera he, or the car he drives, gets in his own view, where nobody else may be near: 0 to 1. */
     float Fill() const { return Fills; }
     /** The same for a car: its side needs twice as much as a face does, and already while the sun goes down, for before a wall in the sun it is all shade. White paint needs less. */
-    float CarFill() const { return Needs * FMath::Min(2.1f, 5.f * Fills); }
+    float CarFill() const { return Needs * FMath::Min(2.4f, 5.8f * Fills); }
     /** So many times brighter that light is now, for everybody: 1 by day and without this. */
     float Lift() const { return Lifts; }
     /** How much the lamps in the street give him from where the camera stands, 0 to 1: a face in the light of a shop window needs no lamp of its own. */

@@ -1057,7 +1057,11 @@ FPalmChase::FAsk FPalmChase::Asks(FUnit& U, double Now)
 double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
 {
     // Everything near as it lies along the way: S on, D aside, and what it does of both in a second.
-    struct FNear { double S = 0., D = 0., Goes = 0., Slips = 0., Long = 0., Wide = 0.; };
+    struct FNear
+    {
+        double S = 0., D = 0., Goes = 0., Slips = 0., Long = 0., Wide = 0., Aims = 0., Late = 0.;      // Late more than nothing: one of ours, and that is how it gets to where it aims
+        double Then(double T) const { return Late > 0. ? D + (Aims - D) * (1. - FMath::Exp(-FMath::Max(0., T - .15) / Late)) : D + Slips * T; }
+    };
     TArray<FNear, TInlineAllocator<24>> Near;
     FVector2D Where, Way;
     L.At(U.S, Where, Way);
@@ -1067,7 +1071,8 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
     double Long = 0., Wide = 0.;
     Reaches(U.Half, U.Way, Way, Long, Wide);
     Wide = FMath::Min(Wide, U.Half.Y + 70.);
-    const auto Adds = [&](const FVector2D& At, const FVector2D& Its, const FVector2D& Moves, const FVector2D& Half, double Room)
+    const auto LateAt = [](double Pace) { return FMath::Clamp(.48 * Pace + 330., 430., 1500.) / FMath::Max(Pace, 300.) * 1.1; };
+    const auto Adds = [&](const FVector2D& At, const FVector2D& Its, const FVector2D& Moves, const FVector2D& Half, double Room, const FUnit* Mate = nullptr)
     {
         if (FVector2D::DistSquared(At, U.At) > FMath::Square(Far + 1200.)) return;
         FNear N;
@@ -1079,10 +1084,14 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
         Reaches(Half, Its, Along, N.Long, N.Wide);
         N.Long += Long + 40.;
         N.Wide += Wide + Room;
+        // Where one of ours means to be is known: it does not slide on for ever because it changes over now.
+        if (Mate && &L == &HisLine && Mate->bOn && (Mate->Part == EPart::Tail || Mate->Part == EPart::Flank || Mate->Part == EPart::Front) && Mate->About == FUnit::None) { N.Aims = Mate->Held; N.Late = LateAt(FMath::Max(N.Goes, 0.)); }
+        // One that is turning round needs the whole circle.
+        if (Mate && Mate->About != FUnit::None) { N.Long = FMath::Max(N.Long, U.Half.X + Half.X + 70.); N.Wide = FMath::Max(N.Wide, U.Half.Y + Half.X + 50.); }
         Near.Add(N);
     };
     for (const FThing& T : Things)
-        if (T.Id != U.Id) Adds(T.At, T.Way, T.Goes, T.Half, T.Kind == FThing::Man ? 80. : T.Kind == FThing::Police ? 45. : 40.);
+        if (T.Id != U.Id) Adds(T.At, T.Way, T.Goes, T.Half, T.Kind == FThing::Man ? 80. : T.Kind == FThing::Police ? 45. : 40., T.Kind == FThing::Police ? Units.FindByPredicate([&T](const FUnit& W) { return W.Id == T.Id && W.bHere; }) : nullptr);
     if (!Ask.bTouch) Adds(Him.At, Him.Way, Him.bLost ? FVector2D::ZeroVector : Him.Goes, Him.Half, Him.bDrives ? Ask.HisRoom : 120.);
     // Where the road is about to be shut, as if it were already.
     for (const FUnit& W : Units)
@@ -1106,7 +1115,7 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
         Aside = FMath::Clamp(Aside, Low, High);
         double Most = Never, Cost = .006 * FMath::Abs(Aside - FMath::Clamp(Ask.Aside, Low, High)) + .004 * FMath::Abs(Aside - U.Held);
         // It gets there as the steering does it: quickly at first, and the last of it slowly.
-        const double Over = Aside - U.D, Late = FMath::Clamp(.48 * Runs + 330., 430., 1500.) / FMath::Max(Runs, 300.) * 1.1;
+        const double Over = Aside - U.D, Late = LateAt(Runs);
         const auto At = [&](double T) { return U.D + Over * (1. - FMath::Exp(-FMath::Max(0., T - .15) / Late)); };
         for (const FNear& N : Near)
         {
@@ -1125,13 +1134,13 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
             for (int32 K = 0; K <= 4 && Hits < 0.; ++K)
             {
                 const double T = FMath::Lerp(From, To, K / 4.);
-                if (FMath::Abs(At(T) - N.D - N.Slips * T) < N.Wide) Hits = T;
+                if (FMath::Abs(At(T) - N.Then(T)) < N.Wide) Hits = T;
             }
             if (Hits < 0.) continue;
             if (bBeside)
             {
                 // It is next to this one already: keep off it, and drop back if it leans over.
-                const double Off = U.D - N.D, Then = At(.8) - N.D - N.Slips * .8;
+                const double Off = U.D - N.D, Then = At(.8) - N.Then(.8);
                 if (FMath::Abs(Then) >= FMath::Abs(Off) && Then * Off > 0.) continue;
                 Cost += 9.;
                 if (Gap > -.2 * N.Long) Most = FMath::Min(Most, FMath::Max(0., N.Goes - 150.));
@@ -1230,14 +1239,23 @@ bool FPalmChase::GoesAbout(FUnit& U, double Off, double Now)
             const FVector2D Lane = Streets.Lanes[U.AboutLane].Way;
             U.Wheel = FMath::Clamp(Between(U.Way, (Lane | U.Way) > 0. ? Lane : Lane * -1.) / 20., -.5, .5);
         }
+        // It rolls blind otherwise: as fast as it can still stop behind whoever is before it.
+        double Stops = Never;
+        for (const FThing& T : Things)
+        {
+            const FVector2D Off2 = T.At - U.At;
+            const double On = Off2 | U.Way;
+            if (T.Id == U.Id || On < 0. || On > 5000. || FMath::Abs(U.Way ^ Off2) > U.Half.Y + T.Half.Y + 70.) continue;
+            Stops = FMath::Min(Stops, FMath::Max(0., T.Goes | U.Way) + FMath::Sqrt(2. * U.Brakes * .55 * FMath::Max(0., On - U.Half.X - T.Half.X - 150.)));
+        }
         if (bWaits || OneComes(U))      // nor before the bonnet of one of their own
         {
-            U.Pace = bQuick ? 1500. : 380.;
+            U.Pace = FMath::Min(bQuick ? 1500. : 380., Stops);
             U.AboutAt = U.AboutFor = Now;
             break;
         }
         // With the hand brake if it is quick enough and nobody is in the way, otherwise it stops for it.
-        U.Pace = Fast > 1000. ? FMath::Clamp(Fast, 1250., 1750.) : 0.;
+        U.Pace = Fast > 1000. ? FMath::Min(FMath::Clamp(Fast, 1250., 1750.), Stops) : 0.;
         if (bQuick && bFree && Fast < 1900.) Then(FUnit::Slides);
         else if (Fast < 420.) Then(FUnit::Arcs);
         else if (bQuick && In > .7) U.Pace = 0.;

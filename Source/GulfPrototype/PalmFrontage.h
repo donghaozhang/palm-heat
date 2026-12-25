@@ -38,6 +38,8 @@ public:
     UMaterialInterface* Skin(int32 Slot) const;
     /** Makes a skin that wears one of the painted sheets as dark and as smooth as walls are in the rain. Wet: 0 to 1. */
     static void Soak(UMaterialInstanceDynamic* Skin, float Wet);
+    /** How hard the wind pulls at what hangs from an awning just now, for a skin made of M_PalmAwning. */
+    static float Gust(const UWorld* World);
 
 private:
     enum class EStage : uint8 { Waits, Dyes, Looks, Asks, Shapes, Builds, Stands, Nothing };

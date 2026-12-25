@@ -8,6 +8,7 @@
 #include "PalmPed.h"
 #include "PalmReact.h"
 #include "PalmRoster.h"
+#include "PalmStagger.h"
 #include "PalmVehicle.h"
 
 #include "Components/BoxComponent.h"
@@ -1247,6 +1248,13 @@ void UPalmFear::Tick(float DeltaSeconds)
         {
             if (Ped->bScared) Ped->FleeLeft = Ped->Swerve = 0.f;
             Drop(I);
+            continue;
+        }
+        // Who reels or lies there has no time to be afraid: it waits for him, and nobody takes him for one who runs against a wall.
+        if (PalmStagger::Holds(*Ped))
+        {
+            for (double* const When : {&Soul.Since, &Soul.Until, &Soul.Next, &Soul.Thinks, &Soul.Seeks}) *When += DeltaSeconds;
+            Soul.Checks = 0.;
             continue;
         }
         if (Soul.Does != EDoes::Calm && Now >= Soul.Thinks)

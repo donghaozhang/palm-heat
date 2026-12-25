@@ -25,7 +25,7 @@ TAutoConsoleVariable<int32> CVarShopFronts(TEXT("palm.ShopFronts"), 1, TEXT("1 =
 TAutoConsoleVariable<int32> CVarShopFine(TEXT("palm.ShopFronts.Fine"), 1, TEXT("1 = their awnings are sewn cloth on iron frames, their doors have bars and hinges, and the wall between two of them is clad, over the windows that are painted on it. 0 = as before."));
 TAutoConsoleVariable<float> CVarShopGlow(TEXT("palm.ShopFronts.Glow"), 1.f, TEXT("How bright it is in the windows of the small shops."));
 TAutoConsoleVariable<int32> CVarShopLights(TEXT("palm.ShopFronts.Lights"), 2, TEXT("How many of the nearest open shops light the pavement at night with a real lamp, without shadows, 0 to 4."));
-TAutoConsoleVariable<int32> CVarShopPools(TEXT("palm.ShopFronts.Pools"), 5, TEXT("Before how many more of them a card shines on the pavement instead, 0 to 8."));
+TAutoConsoleVariable<int32> CVarShopPools(TEXT("palm.ShopFronts.Pools"), 9, TEXT("Before how many more of them, of those one sees down the street, a card shines on the pavement instead, 0 to 12. With palm.ShopFronts.Fine 0 it is the nearest, and no more than 5."));
 
 constexpr int32 RoomWide = 256, RoomMips = 5;
 const TCHAR* const PaintPaths[] = {TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"), TEXT("/Game/PalmHeat/World/Materials/M_Palm_Masked.M_Palm_Masked")};
@@ -440,20 +440,29 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
     const double Now = World->GetTimeSeconds();
     // Where the frames come late half of them do, until it is well again.
     bFew = PalmCity::Now(World).Late > (bFew ? .08f : .2f);
-    const int32 Real = FMath::Clamp(CVarShopLights.GetValueOnGameThread(), 0, 4) / (bFew ? 2 : 1), Cards = FMath::Clamp(CVarShopPools.GetValueOnGameThread(), 0, 8) / (bFew ? 2 : 1);
+    const int32 Real = FMath::Clamp(CVarShopLights.GetValueOnGameThread(), 0, 4) / (bFew ? 2 : 1), Cards = FMath::Clamp(CVarShopPools.GetValueOnGameThread(), 0, bFine ? 12 : 5) / (bFew ? 2 : 1);
     if (Now >= ChooseAt)
     {
         ChooseAt = Now + .3;
         Best.Reset();
         const FVector Near = Eye + Ahead * 900.;
+        const APlayerController* const PC = World->GetFirstPlayerController();
+        const double Wide = PC && PC->PlayerCameraManager ? FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 10.f, 140.f) * .5)) : 1.;
         for (int32 Many = Dark > 0.f ? Real + Cards : 0; Many > 0; --Many)
         {
+            // The lamps are for who walks there. A card is for who looks down the street: through a long lens none of the nearest is in the picture.
+            const bool bSeen = bFine && Best.Num() > Real;
             int32 First = INDEX_NONE;
-            double Off = FMath::Square(5500.);
+            double Off = FMath::Square(bSeen ? 11000. : 5500.);
             for (int32 I = 0; I < Shops.Num(); ++I)
             {
                 if (Shops[I].Open != 1 || Best.Contains(I)) continue;
-                double D = FVector::DistSquared2D(Shops[I].At.GetLocation(), Near);
+                double D = FVector::DistSquared2D(Shops[I].At.GetLocation(), bSeen ? Eye : Near);
+                if (bSeen)
+                {
+                    const FVector Way = Shops[I].At.GetLocation() - Eye;
+                    if (const double Along = Way.X * Ahead.X + Way.Y * Ahead.Y; Along < 0. || FMath::Abs(Way.X * Ahead.Y - Way.Y * Ahead.X) > Along * Wide + 500.) D *= 9.;
+                }
                 // One that is lit stays so until another is a good deal nearer.
                 if (!Throws.ContainsByPredicate([I](const FThrow& T) { return T.Shop == I; })) D *= 1.35;
                 if (D < Off) { Off = D; First = I; }
@@ -485,7 +494,7 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
             Lamp->SetInnerConeAngle(38.f);
             Lamp->SetOuterConeAngle(74.f);
             Lamp->SetSourceRadius(40.f);
-            Lamp->SetSpecularScale(.35f);
+            Lamp->SetSpecularScale(bFine ? FMath::Lerp(.35f, 1.f, WetShown) : .35f);
             Lamp->SetCastShadows(false);
             Lamp->MaxDrawDistance = 7000.f;
             Lamp->MaxDistanceFadeRange = 1500.f;
@@ -497,7 +506,7 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
         {
             UStaticMesh* const Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
             UMaterialInterface* const Shine = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"));
-            UStaticMeshComponent* const Card = Plane && Shine ? Put(Plane, FTransform::Identity, 7000.f, false) : nullptr;
+            UStaticMeshComponent* const Card = Plane && Shine ? Put(Plane, FTransform::Identity, bFine ? 12000.f : 7000.f, false) : nullptr;
             UMaterialInstanceDynamic* const Dyed = Card ? UMaterialInstanceDynamic::Create(Shine, this) : nullptr;
             if (Dyed) { Kept.Add(Dyed); Card->SetMaterial(0, Dyed); Card->SetVisibility(false); New.Card = Card; New.Paint = Dyed; }
         }
@@ -550,8 +559,9 @@ void UPalmShopFronts::Throw(float DeltaSeconds, const FVector& Eye, const FVecto
             const float Was = Each.Level;
             Each.Level = FMath::Clamp(Each.Level + (Each.bStays && Shops[Each.Shop].Open == 1 ? 1.f : -1.f) * DeltaSeconds / .6f, 0.f, 1.f);
             if (Each.Level == Was && FMath::Abs(Dark - Shown) < .01f) continue;
-            if (Lamp) Lamp->SetIntensity(34.f * Each.Level * Dark * Glow);
-            else if (UMaterialInstanceDynamic* const Dyed = Each.Paint.Get()) Dyed->SetScalarParameterValue(TEXT("Glow"), .11f * Each.Level * Dark * Glow / 8.f);
+            // Wet slabs throw back more of it.
+            if (Lamp) { Lamp->SetIntensity(34.f * Each.Level * Dark * Glow); if (bFine) Lamp->SetSpecularScale(FMath::Lerp(.35f, 1.f, WetShown)); }
+            else if (UMaterialInstanceDynamic* const Dyed = Each.Paint.Get()) Dyed->SetScalarParameterValue(TEXT("Glow"), (bFine ? FMath::Lerp(.14f, .24f, WetShown) : .11f) * Each.Level * Dark * Glow / 8.f);
             if (Each.Level > 0.f) continue;
             if (Lamp) Lamp->SetVisibility(false); else Card->SetVisibility(false);
             Each.Shop = INDEX_NONE;
@@ -640,6 +650,7 @@ void UPalmShopFronts::Tick(float DeltaSeconds)
         WetShown = Wet;
         for (const int32 Slot : {int32(FPalmModel::Solid), int32(FPalmModel::Cut)}) if (Street.IsValidIndex(Slot)) UPalmFrontage::Soak(Street[Slot], Wet);
         UPalmFrontage::Soak(Cloth, Wet);
+        Shown = -1.f;
     }
     if (const float Pull = UPalmFrontage::Gust(World); Cloth && FMath::Abs(Pull - GustShown) > .02f)
     {

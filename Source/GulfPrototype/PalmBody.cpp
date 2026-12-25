@@ -21,6 +21,9 @@ TAutoConsoleVariable<int32> CVarPalmBody(TEXT("palm.Body"), 1,
     TEXT("1: people near the lens breathe, shift their weight, move their fingers, turn their shoulders as they walk, bend their knees before a jump and after it, and keep their hands out of their thighs. 0: the clips alone, as before. At once."));
 TAutoConsoleVariable<float> CVarPalmBodyMuch(TEXT("palm.Body.Much"), 1.f, TEXT("How much of the breath, the weight and the turning shoulders: 1 as it should be, 2 to see where it is."));
 
+TAutoConsoleVariable<float> CVarPalmBodyEase(TEXT("palm.Body.Ease"), 8.f,
+    TEXT("For so many seconds the player stands with nothing to do before he puts his hands on his hips, crosses his arms or puts one hand on the hip, by turns, until he moves. 0 = both arms hang, as before."));
+
 constexpr float BodyLeg = 85.5f;                    // the centimetres below are for a leg of that length
 constexpr float BodySway = 3.4f, BodyRoll = 3.8f;   // the hip goes aside, and its free side down (degrees)
 constexpr float BodySquat = 15.f;                   // before a jump
@@ -78,6 +81,41 @@ void FPalmBody::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter*
     bSits = PalmPose::Sits(Pose.Kind) || PalmPose::Frights(Pose.Kind);
     bStands = bGround && Speed < 12.f && !Owner->bIsCrouched && !bAimed && !bSits && !bBends;
     Puff = FMath::Clamp(Puff + (Speed > 430.f ? Dt / 7.f : Speed > 250.f ? Dt / 40.f : -Dt / 14.f), 0.f, 1.f);
+}
+
+FPalmPoseAsk& FPalmBody::Eases(const AGulfCharacter* Hero, FPalmPoseAsk& Asked, bool bLoops, float Dt)
+{
+    static constexpr EPalmPose Ways[] = {EPalmPose::Hips, EPalmPose::Crossed, EPalmPose::OneHip};
+    const float After = CVarPalmBody.GetValueOnGameThread() != 0 ? CVarPalmBodyEase.GetValueOnGameThread() : 0.f;
+    const UCharacterMovementComponent* const Move = Hero ? Hero->GetCharacterMovement() : nullptr;
+    const FVector Was = EaseAt;
+    if (Move) EaseAt = Hero->GetActorLocation();
+    // Both hands free, on dry ground, nobody after him and no key pressed; and who has been put somewhere else has only just come there.
+    const bool bNothing = After > 0.f && Move && Asked.Kind == EPalmPose::None && bLoops && Hero->IsPlayerControlled() && !Hero->IsDead() && !Hero->IsHidden() && Move->IsMovingOnGround()
+        && Hero->GetVelocity().SizeSquared2D() < 64. && Move->GetCurrentAcceleration().IsNearlyZero(1.) && FVector::DistSquared2D(Was, EaseAt) < 900. && !Hero->bIsCrouched && !Hero->IsAboutToJump()
+        && Hero->GetEquippedSlot() == 0 && !Hero->IsGrenadeInHand() && !Hero->IsAiming() && !Hero->IsWeaponWheelOpen() && !Hero->IsFirstPerson() && !Hero->IsBoardWalking() && !Hero->IsSwimmingNow()
+        && Hero->GetWantedLevel() == 0;
+    if (!bNothing)
+    {
+        Still = 0.f;
+        Ease.Kind = EPalmPose::None;
+        return Asked;
+    }
+    Still += Dt;
+    if (Ease.Kind == EPalmPose::None && Still > After)
+    {
+        Ease.Kind = Ways[EaseWay++ % UE_ARRAY_COUNT(Ways)];
+        Ease.Rush = .7f;            // he is in no hurry
+        Still = 0.f;
+        UE_LOG(LogTemp, Display, TEXT("PALM_BODY stands %s after=%.0f"), PalmPose::Name(Ease.Kind), After);
+    }
+    else if (Ease.Kind != EPalmPose::None && Still > 14.f + 3.f * (EaseWay % 3))
+    {
+        // The arms down for some seconds, and then another way.
+        Ease.Kind = EPalmPose::None;
+        Still = FMath::Max(0.f, After - 5.f);
+    }
+    return Ease;
 }
 
 void FPalmBody::FindBones(const FBoneContainer& Bones)

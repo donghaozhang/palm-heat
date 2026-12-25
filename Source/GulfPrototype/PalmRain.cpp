@@ -225,16 +225,24 @@ void UPalmRain::Shape(bool bThin)
     Shapes[bThin] = {Near, Fall(900, 20.f, 36.f, .30, 110.)};
     Shapes[bThin].Add(Make([&](TFunctionRef<void(const FVector&, const FVector&, const FVector&)> Strip)
     {
-        for (int32 I = 0; I < 380; ++I)
+        // A drop throws up a few thin jets round the place it hits, that lean outward, and beads over them; below is the low edge of the water it pushed aside.
+        for (int32 I = 0; I < 440; ++I)
         {
-            const double Yaw = Rng.FRandRange(0.f, UE_PI), Size = Rng.FRandRange(1.8f, 3.6f);
-            const FVector At(Rng.FRandRange(-.5f, .5f) * SplashWide, Rng.FRandRange(-.5f, .5f) * SplashWide, .5), Way(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.);
-            Strip(At, Way * Size * 1.25, FVector(0., 0., .5));
-            Strip(At + FVector(0., 0., Size * .28), Way * Size * .42, FVector(0., 0., Size * .42));
-            for (int32 K = 0; K < 3; ++K)       // and what jumps out of it, each its own way
+            const double Turn = Rng.FRandRange(0.f, UE_PI), Size = Rng.FRandRange(1.5f, 3.3f);
+            const FVector At(Rng.FRandRange(-.5f, .5f) * SplashWide, Rng.FRandRange(-.5f, .5f) * SplashWide, .5);
+            for (int32 Plane = 0; Plane < 2; ++Plane)       // crosswise: from no side is it a flat picture
             {
-                const double Aside = Rng.FRandRange(-1.1f, 1.1f), Up = Rng.FRandRange(.55f, 1.5f) * (1.25 - .5 * FMath::Abs(Aside));
-                Strip(At + Way * (Aside * Size) + FVector(0., 0., Up * Size), Way * Rng.FRandRange(.22f, .36f), (FVector(0., 0., 1.) + Way * Aside * .7) * Rng.FRandRange(.4f, .95f));
+                const FVector Way(FMath::Cos(Turn + Plane * UE_DOUBLE_HALF_PI), FMath::Sin(Turn + Plane * UE_DOUBLE_HALF_PI), 0.);
+                Strip(At + Way * Size * Rng.FRandRange(-.15f, .15f), Way * Size * Rng.FRandRange(.5f, .85f), FVector(0., 0., Rng.FRandRange(.16f, .26f)));
+                const int32 Jets = 3 - Plane;
+                for (int32 K = 0; K < Jets; ++K)
+                {
+                    const double Aside = (K - .5 * (Jets - 1)) * .55 + Rng.FRandRange(-.2f, .2f), Long = Size * Rng.FRandRange(.45f, 1.05f) * (1. - .25 * FMath::Abs(Aside));
+                    const FVector Axis = (FVector::UpVector + Way * Aside * 1.2).GetSafeNormal();
+                    Strip(At + Way * Aside * Size * .55 + Axis * Long * .5, Way * Size * Rng.FRandRange(.055f, .1f), Axis * Long * .6);
+                }
+                const double Aside = Rng.FRandRange(-1.f, 1.f);
+                Strip(At + Way * Aside * Size * 1.1 + FVector(0., 0., Size * Rng.FRandRange(.9f, 1.9f)), Way * Rng.FRandRange(.12f, .2f), (FVector::UpVector + Way * Aside * .7) * Rng.FRandRange(.2f, .5f));
             }
         }
     }));
@@ -583,7 +591,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         const auto Snap = [](double Where, double Moved, double Length) { return Where - Wrap(Where - Moved, Length); };
         Pieces[I]->SetWorldLocation(bFine ? Stand(I, Camera, bCut || Went <= 500. * DeltaTime) : FVector(Snap(Camera.X, Drift, Wide), Snap(Camera.Y, 0., Wide), Snap(Camera.Z - 600. * Scale, -Fallen, High)));
     }
-    MoveSplashes(World, Camera, Ahead, His, Glow * (bFine ? 1.15f : .8f) * (1.f - Inside), DeltaTime);
+    MoveSplashes(World, Camera, Ahead, His, Glow * (bFine ? 1.6f : .8f) * (1.f - Inside), DeltaTime);
     MovePuddles(World, Camera, Wet, DeltaTime);
     MoveRings(World, Camera, Rain, DeltaTime);
 }

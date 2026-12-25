@@ -62,6 +62,7 @@ struct FPalmPoliceFireState
     FVector LooksAt = FVector::ZeroVector;
     double LooksUntil = 0.;
     float HeadYaw = 0.f, HeadPitch = 0.f;
+    bool bBodyLast = false;                         // his body is posed after he has turned his head
     TWeakObjectPtr<UAnimSequence> Goes[8], Loads;   // the walk and the jog with a raised gun: ahead, right, left, back. PalmPreload and UPalmSquad keep them
 };
 
@@ -409,7 +410,11 @@ void FPalmPoliceFire::PutAway(APalmPed& P, float After)
 void FPalmPoliceFire::Glance(APalmPed& P, const FVector& At, float Seconds)
 {
     if (!P.Fire) P.Fire = MakeShared<FPalmPoliceFireState>();
-    P.Fire->LooksAt = At;
-    P.Fire->LooksUntil = P.GetWorld()->GetTimeSeconds() + Seconds;
+    FPalmPoliceFireState& S = *P.Fire;
+    // At the end of each frame UPalmReact turns the heads of all who stand near by. Were he posed before his own turn, one would see that head and never his.
+    if (!S.bBodyLast) { S.bBodyLast = true; P.GetMesh()->AddTickPrerequisiteActor(&P); }
+    S.LooksAt = At;
+    S.LooksUntil = P.GetWorld()->GetTimeSeconds() + Seconds;
 }
 float FPalmPoliceFire::HeadTurn(const APalmPed& P) { return P.Fire ? P.Fire->HeadYaw : 0.f; }
+float FPalmPoliceFire::HeadTilt(const APalmPed& P) { return P.Fire ? P.Fire->HeadPitch : 0.f; }

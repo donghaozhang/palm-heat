@@ -87,6 +87,12 @@ bool FPalmDriverFit::Seat(UPoseableMeshComponent& Rider, const FString& Body, do
     Rider.SetRelativeLocation(Rider.GetRelativeLocation() + FVector(Place->Fore, 0., Place->Up));
     Knees = Place->Knees;
     Rider.MarkRefreshTransformDirty();
+    static uint32 Told = 0;         // one line for each body
+    if (const uint32 Bit = 1u << (Place - DriverPlaces); !(Told & Bit))
+    {
+        Told |= Bit;
+        UE_LOG(LogTemp, Display, TEXT("PALM_DRIVERFIT body=%s fore=%.1f up=%.1f lean=%.1f knees=%.2f"), Place->Body, Place->Fore, Place->Up, Place->Lean, Place->Knees);
+    }
     return true;
 }
 

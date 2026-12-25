@@ -15,7 +15,8 @@ class UStaticMeshComponent;
 //   Shade   Every leaf that sways makes the shadow it throws be drawn anew in every frame: 1.1 ms, by the sun as by the moon. Now only shadows that fall near
 //           the camera do that, whichever palm throws them. Farther away the leaves sway and their shadows stand still.
 //   Wind    Beyond some distance the palms and hedges stand still (UPalmMapBeachPalms), but the engine went on drawing them the way it draws what moves, with
-//           the place of every leaf now and a frame ago. What stands still as a whole is now told to it as something that stands.
+//           the place of every leaf now and a frame ago. What stands still as a whole is now told to it as something that stands. Off: the engine keeps the
+//           pictures of shadows when that changes, so a long evening shadow near the camera is missing or double until its place is drawn anew.
 //   Steps   Palms, hedges and cars go over to their coarser forms at two thirds of the usual distance: .5 ms. Leaves fade from one form to the next; a car
 //           does not, but its second form, now taken 12 m away, still has more triangles there than the picture has points.
 UCLASS()

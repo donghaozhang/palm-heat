@@ -38,6 +38,8 @@ public:
     UMaterialInterface* Skin(int32 Slot) const;
     /** Makes a skin that wears one of the painted sheets as dark and as smooth as walls are in the rain. Wet: 0 to 1. */
     static void Soak(UMaterialInstanceDynamic* Skin, float Wet);
+    /** Lamps that others put up and that may throw light like those of the houses, of which only the nearest do. None: they are gone again. */
+    void Join(TConstArrayView<PalmFrontShapes::FLamp> More) { if (More.Num()) Guests.Append(More.GetData(), More.Num()); else Guests.Reset(); }
     /** How hard the wind pulls at what hangs from an awning just now, for a skin made of M_PalmAwning. */
     static float Gust(const UWorld* World);
 
@@ -63,6 +65,7 @@ private:
     void Furnish();                 // sends for the rooms behind them
     void Hang();                    // and puts them there as soon as they have come
     void Shine(float Night);
+    const PalmFrontShapes::FLamp* LampAt(int32 I) const { return Lamps.IsValidIndex(I) ? &Lamps[I] : Guests.IsValidIndex(I - Lamps.Num()) ? &Guests[I - Lamps.Num()] : nullptr; }
     void Throw(float DeltaSeconds, float Night, const FVector& Eye, const FVector& Ahead);
     UMaterialInstanceDynamic* Paint(int32 Slot, UMaterialInterface* Of = nullptr);
     UStaticMeshComponent* Put(UStaticMesh* Mesh, const FTransform& At, float Far, bool bBody, bool bShadow);
@@ -82,7 +85,7 @@ private:
     TArray<FHouse> Houses;
     TArray<FPlan> Plans;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Cards, Soiled;
-    TArray<PalmFrontShapes::FLamp> Lamps;       // in the world
+    TArray<PalmFrontShapes::FLamp> Lamps, Guests;       // in the world: its own, and those that others put up
     TArray<PalmFrontShapes::FEdge> Rims;
     TArray<FThrow> Throws;
     TArray<int32, TInlineAllocator<4>> Best;

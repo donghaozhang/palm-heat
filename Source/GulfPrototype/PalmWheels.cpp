@@ -31,6 +31,7 @@ constexpr float NearBy = 1500.f, FarOff = 1900.f, SeesGrip = 850.f;         // c
 constexpr float Fades = .25f;                                               // seconds
 constexpr float SeesLugs = 650.f;                                           // cm: farther off no wheel has any
 constexpr float Hottest = .45f;                                             // of what the material can: a dull red
+constexpr float Blurs = .22f, Clears = .18f;                                // of a spoke and its gap, in one frame: from there on it is a disc of all of them, and back to spokes
 constexpr float CoarseBelow = .14f;                                         // of the height of the picture, some seven metres off: there a third of the triangles will do
 
 FAutoConsoleCommandWithWorldAndArgs CmdStatus(TEXT("palm.Wheels.Status"), TEXT("One line in the log: which cars have the fine wheels now."),
@@ -137,9 +138,10 @@ UStaticMeshComponent* Part(AActor* Box, UStaticMesh* Mesh, UMaterialInterface* S
 struct UPalmWheels::FMade
 {
     TSharedPtr<FMeshDescription> Fine[PalmWheelsShape::Styles], Coarse[PalmWheelsShape::Styles], Smooth[PalmWheelsShape::Styles], Grip[PalmWheelsShape::Styles];
-    PalmPicture::FSizes Pictures[PalmWheelsShape::Styles];
-    int32 Triangles = 0;
-    float Ms = 0.f;
+    PalmPicture::FSizes Pictures[PalmWheelsShape::Styles], Rings[PalmWheelsShape::Styles];
+    int32 Triangles[PalmWheelsShape::Styles] = {};
+    double Began = 0., Ended = 0.;
+    TAtomic<int32> Left{ PalmWheelsShape::Styles };
     TAtomic<bool> bDone{ false };
 };
 
@@ -147,17 +149,16 @@ void UPalmWheels::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);
     Made = MakeShared<FMade>();
-    UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Made]()
-    {
-        const double From = FPlatformTime::Seconds();
-        for (int32 S = 0; S < PalmWheelsShape::Styles; ++S)
+    Made->Began = FPlatformTime::Seconds();
+    for (int32 S = 0; S < PalmWheelsShape::Styles; ++S)         // side by side: at the start of a map everybody wants the background
+        UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Made, S]()
         {
             const PalmWheelsShape::EStyle Style = PalmWheelsShape::EStyle(S);
             PalmWheelsShape::FShape Fine, Coarse, Grip;
             PalmWheelsShape::Wheel(Style, true, Fine);
             PalmWheelsShape::Wheel(Style, false, Coarse);
             PalmWheelsShape::Caliper(Style, Grip);
-            Into->Triangles += Fine.Corners.Num() / 3;
+            Into->Triangles[S] = Fine.Corners.Num() / 3;
             Into->Fine[S] = PalmWheels::Describe(Fine);
             Into->Coarse[S] = PalmWheels::Describe(Coarse);
             Into->Grip[S] = PalmWheels::Describe(Grip);
@@ -167,13 +168,16 @@ void UPalmWheels::OnWorldBeginPlay(UWorld& InWorld)
                 PalmWheelsShape::Wheel(Style, true, Smooth, false);
                 Into->Smooth[S] = PalmWheels::Describe(Smooth);
             }
-            TArray<FColor> Dots;
+            TArray<FColor> Dots, Round;
             PalmWheelsShape::Picture(Style, Dots);
+            PalmWheelsShape::Ring(Dots, Round);
+            const int32 Rows = Round.Num() / PalmWheelsShape::High;
+            PalmPicture::Shrink(MoveTemp(Round), PalmWheelsShape::High, Rows, PalmPicture::EUse::Data, Into->Rings[S]);
             PalmPicture::Shrink(MoveTemp(Dots), PalmWheelsShape::Wide, PalmWheelsShape::High, PalmPicture::EUse::Data, Into->Pictures[S]);
-        }
-        Into->Ms = float((FPlatformTime::Seconds() - From) * 1000.);
-        Into->bDone = true;
-    }, LowLevelTasks::ETaskPriority::BackgroundNormal);
+            if (Into->Left.DecrementExchange() > 1) return;
+            Into->Ended = FPlatformTime::Seconds();
+            Into->bDone = true;
+        }, LowLevelTasks::ETaskPriority::BackgroundNormal);
 }
 
 void UPalmWheels::Deinitialize()
@@ -203,15 +207,20 @@ bool UPalmWheels::Build()
         const int32 S = Step;
         const FSize& Size = SizeOf(EStyle(S));
         UTexture2D* const Picture = PalmPicture::Make(Made->Pictures[S]);
-        Made->Pictures[S] = PalmPicture::FSizes();
-        if (!Picture) { bFailed = true; return true; }
-        Pictures.Add(Picture);
+        UTexture2D* const Ring = PalmPicture::Make(Made->Rings[S], false);
+        Made->Pictures[S] = PalmPicture::FSizes(); Made->Rings[S] = PalmPicture::FSizes();
+        if (!Picture || !Ring) { bFailed = true; return true; }
+        Pictures.Add(Picture); Pictures.Add(Ring);
+        FLinearColor Where, Pads;
+        Behind(EStyle(S), Where, Pads);
         for (int32 Black1 = 0; Black1 < 2; ++Black1)
         {
             UMaterialInstanceDynamic* const Skin = UMaterialInstanceDynamic::Create(Base, this);
             Skin->SetTextureParameterValue(TEXT("Picture"), Picture);
+            Skin->SetTextureParameterValue(TEXT("Ring"), Ring);
             Skin->SetScalarParameterValue(TEXT("Tall"), Size.Tall);
-            Skin->SetScalarParameterValue(TEXT("Pitch"), Size.Pitch);
+            Skin->SetVectorParameterValue(TEXT("Where"), Where);
+            Skin->SetVectorParameterValue(TEXT("Pads"), Pads);
             Skin->SetVectorParameterValue(TEXT("Paint"), FLinearColor(.55f, .54f, .5f, Black1 || S == Cover ? 0.f : 1.f));
             if (Black1) Skins.Add(Skin); else Skins.Insert(Skin, S);
         }
@@ -244,8 +253,10 @@ bool UPalmWheels::Build()
         }
         return false;
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WHEELS start map=%s on=%d styles=%d triangles=%d made_ms=%.0f cars=%d near_m=%.0f"), *GetWorld()->GetMapName(), PalmWheels::CVarOn.GetValueOnGameThread(), int32(Styles),
-        Made->Triangles, Made->Ms, MostCars, PalmWheels::NearBy * .01f);
+    int32 Triangles = 0;
+    for (const int32 Each : Made->Triangles) Triangles += Each;
+    UE_LOG(LogTemp, Display, TEXT("PALM_WHEELS start map=%s on=%d styles=%d triangles=%d made_ms=%.0f up_ms=%.1f up_most_ms=%.1f disc=1 cars=%d near_m=%.0f"), *GetWorld()->GetMapName(), PalmWheels::CVarOn.GetValueOnGameThread(), int32(Styles),
+        Triangles, (Made->Ended - Made->Began) * 1000., UpMs, UpMost, MostCars, PalmWheels::NearBy * .01f);
     Made.Reset();
     bReady = true;
     return true;
@@ -339,7 +350,8 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         const FQuat Straight = FRotationMatrix::MakeFromYX(Out, Ahead).ToQuat();
         const float Turns = FMath::Abs(Is.Rate) * Frame / 360.f, Blind = FMath::SmoothStep(.035f, .08f, Turns);         // in one frame; 1: all of it has run together, all the way round
         W.Angle = FMath::Fmod(W.Angle + Is.Rate * (1.f - Blind) * Dt, 360.f);
-        New->SetWorldLocationAndRotation(Hub, Straight * FRotator(bRight ? -W.Angle : W.Angle, 0.f, 0.f).Quaternion());
+        W.bDisc = Turns > Size.Pitch * (W.bDisc ? PalmWheels::Clears : PalmWheels::Blurs);
+        const FQuat Spin = FRotator(bRight ? -W.Angle : W.Angle, 0.f, 0.f).Quaternion(), Lies = Straight * Spin;
         if (Entry.Style == PalmWheelsShape::Rough)      // once half a lug goes by in a frame, they would seem to run backwards
         {
             const bool bSmooth = Entry.Away < PalmWheels::SeesLugs && Turns > (W.bSmooth ? .010f : .014f);
@@ -347,15 +359,27 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         }
 
         W.Heat = FMath::Min(PalmWheels::Hottest, W.Heat * FMath::Exp(-Dt / 5.f) + Is.Brake * Fast * Dt / (bFront ? 80.f : 130.f));
-        float Data[8] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Lerp(Turns, .5f, Blind), FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet };
-        New->SetCustomPrimitiveDataFloatArray(0, MakeArrayView(Data));
+        const FVector Holds = Spin.UnrotateVector(FVector(-1., 0., 0.));        // where the caliper is, for the disc, on which it is only a picture
+        float Data[12] = { float(Is.Up.X), float(Is.Up.Y), float(Is.Up.Z), Down, FMath::Lerp(Turns, .5f, Blind), FMath::Clamp(Entry.Hidden, 0.f, 1.f), W.Heat < .02f ? 0.f : W.Heat, Wet,
+            float(Holds.X), float(Holds.Z), W.bDisc ? 1.f : 0.f, 0.f };
+        // A wheel that stands says nothing: whatever is moved, if only by a hair, has its shadow drawn anew in every frame.
+        bool bSame = W.bTold && New->GetVisibleFlag() && FVector::DistSquared(Hub, W.At) < 1.e-4 && Lies.Equals(W.Lies, 1.e-5);
+        for (int32 K = 0; K < int32(UE_ARRAY_COUNT(Data)) && bSame; ++K) bSame = K == 5 ? Data[K] == W.Told[K] : FMath::Abs(Data[K] - W.Told[K]) < (K == 3 ? .01f : 2.e-4f);
+        if (!bSame)
+        {
+            New->SetWorldLocationAndRotation(Hub, Lies);
+            New->SetCustomPrimitiveDataFloatArray(0, MakeArrayView(Data));
+            W.At = Hub; W.Lies = Lies; W.bTold = true;
+            FMemory::Memcpy(W.Told, Data, sizeof(Data));
+        }
         if (!New->GetVisibleFlag()) { New->ResetSceneVelocity(); New->SetVisibility(true); }
         // A light that is told to shine on the car's own wheel (UPalmRim marks the car the picture is about) shines on this one, too.
         if (const FLightingChannels& Told = Old->LightingChannels; Told.bChannel2 != New->LightingChannels.bChannel2)
             for (UStaticMeshComponent* const One : { New, Grip }) One->SetLightingChannels(Told.bChannel0, Told.bChannel1, Told.bChannel2);
 
-        if (Grip->GetVisibleFlag() != bGrips) { Grip->ResetSceneVelocity(); Grip->SetVisibility(bGrips); }
-        if (!bGrips) continue;
+        const bool bGrip = bGrips && !W.bDisc, bShown = Grip->GetVisibleFlag();
+        if (bShown != bGrip) { Grip->ResetSceneVelocity(); Grip->SetVisibility(bGrip); }
+        if (!bGrip || (bSame && bShown)) continue;
         Grip->SetWorldLocationAndRotation(Hub, Straight);          // behind the axle on either side
         Data[3] = 1000.f; Data[4] = 0.f;
         Grip->SetCustomPrimitiveDataFloatArray(0, MakeArrayView(Data));
@@ -442,7 +466,14 @@ void UPalmWheels::Tick(float DeltaSeconds)
     if (!bReady)
     {
         if (!Black.Look(World)) return;
-        Black.Build([this]() { return Build(); });
+        Black.Build([this]()
+        {
+            const double Then = FPlatformTime::Seconds();
+            const bool bAll = Build();
+            const float Took = float((FPlatformTime::Seconds() - Then) * 1000.);
+            UpMs += Took; UpMost = FMath::Max(UpMost, Took);
+            return bAll;
+        });
         if (!bReady) return;
     }
     const APlayerController* const PC = World->GetFirstPlayerController();

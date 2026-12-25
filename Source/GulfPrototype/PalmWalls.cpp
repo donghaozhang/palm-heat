@@ -6,6 +6,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmModel.h"
 #include "PalmPaper.h"
+#include "PalmWallBusy.h"
 #include "PalmWallKeep.h"
 #include "PalmWallPack.h"
 #include "PalmWestEnd.h"
@@ -1043,6 +1044,14 @@ void UPalmWalls::Plan(FWall& Wall)
 {
     const FVector At = Wall.At.GetLocation();
     Wall.On.Seed = int32((uint32(FMath::RoundToInt32(At.X * .05)) * 73856093u ^ uint32(FMath::RoundToInt32(At.Y * .05)) * 19349663u ^ uint32(FMath::RoundToInt32(Wall.At.Rotator().Yaw)) * 83492791u) & 0x3fffffffu);
+    // What others have screwed to it and no ray has met.
+    Wall.On.Front.Reset();
+    for (const FBox& Each : FPalmWallBusy::In(GetWorld()))
+    {
+        const FBox Its = Each.InverseTransformBy(Wall.At);
+        const FPalmWallBox Box{float(-Its.Max.Y), float(Its.Min.Z), float(-Its.Min.Y), float(Its.Max.Z)};
+        if (Its.Max.X > Wall.Plane + 1. && Its.Min.X < Wall.Plane + 40. && Box.R1 > 0.f && Box.R0 < Wall.On.Long && Box.U0 < Wall.On.High) Wall.On.Front.Add(Box);
+    }
     Wall.Made = MakeShared<FMade, ESPMode::ThreadSafe>();
     Wall.Is = FWall::Plans;
     // The houses are drawn a little coarser from afar.
@@ -1224,8 +1233,8 @@ void UPalmWalls::Report()
         const FStreet& S = Streets[I];
         if (S.Walls) UE_LOG(LogTemp, Display, TEXT("PALM_WALLS street=%s walls=%d metres=%.0f bills=%d graffiti=%d dirt=%d no_room=%d taken_cells=%d bare=%d"), *S.Name.ToString(), S.Walls, S.Metres, S.Bills, S.Paints, S.Rest, S.Skipped, S.Shut, S.Bare);
     }
-    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
-        Sum.Walls, Alley, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
+    UE_LOG(LogTemp, Display, TEXT("PALM_WALLS done walls=%d alley=%d metres=%.0f coats=%d cracks=%d gaps=%d dust=%d litter=%d softly=%d bills=%d graffiti=%d dirt=%d no_room=%d bare=%d blind=%d later=%d screwed_on=%d tris=%d rays=%d survey_ms=%.1f slowest_mesh_ms=%.2f too_deep=%d on_windows=%d past_the_end=%d"),
+        Sum.Walls, Alley, Sum.Metres, Sum.Coats, Sum.Cracks, Sum.Gaps, Sum.Dust, Sum.Litter, Softs.Num(), Sum.Bills, Sum.Paints, Sum.Rest, Sum.Skipped, Sum.Bare, Blind, Fresh, FPalmWallBusy::In(GetWorld()).Num(), Tris, Rays, Seconds * 1000., Slowest * 1000., Faults.X, Faults.Y, Faults.Z);
 }
 
 void UPalmWalls::Check()

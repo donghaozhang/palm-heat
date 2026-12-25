@@ -235,6 +235,7 @@ struct FHand
         if (!Free(Box, 4.f)) { ++Is.Left; return false; }
         Lay(Of);
         Is.Paints.Add(Box);
+        if (Kind == EPalmWall::Piece || Kind == EPalmWall::Figure) Is.Large.Add(Box);
         ++(Kind == EPalmWall::Tag ? Is.Tags : Kind == EPalmWall::Patch || Kind == EPalmWall::Buff ? Is.Patches : Kind == EPalmWall::Ghost ? Is.Ghosts : Is.Pieces);
         return true;
     }

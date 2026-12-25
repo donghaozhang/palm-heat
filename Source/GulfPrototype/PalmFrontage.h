@@ -75,7 +75,8 @@ private:
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     uint32 Seen = 0;                // which raising of UPalmWestEnd they leave room for
-    int32 LevelNow = 0, Next = 0, Waited = 0, Refused = 0, Held = 0, Decides = 0, Matched = 0;         // Held: places along the walls that something else stands before. Matched: houses that have a colour of their own
+    int32 LevelNow = 0, Next = 0, Waited = 0, Refused = 0, Held = 0, Decides = 0, Matched = 0, NamesApart = 0;         // Held: places along the walls that something else stands before. Matched: houses that have a colour of their own.
+                                                                                                                        // NamesApart: how many metres there are at least between two shops of one name
     float NightShown = -1.f, RainShown = -1.f, Bright = 1.f;
     double ChooseAt = 0., Seconds = 0.;
     bool bGlass = false, bFew = false;

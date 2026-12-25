@@ -125,7 +125,8 @@ const FPalmClothKind PalmClothKinds[] =
     { TEXT("sport"), .80f, 1.35f, .40f, .48f, .68f },
     { TEXT("jeans"), 1.04f, 1.55f, .28f, .62f, .56f },
     { TEXT("cargo"), 1.04f, 1.45f, .28f, .62f, .58f },
-    { TEXT("classic"), .96f, 1.45f, .34f, .56f, .60f },
+    { TEXT("pants_classic"), 1.12f, 1.15f, .18f, .62f, .62f },  // black wool: with the shine of any smooth thing it looked like rubber
+    { TEXT("classic"), 1.06f, 1.35f, .24f, .56f, .60f },
     { TEXT("hoodie"), 1.10f, 1.45f, .22f, .72f, .60f },
     { TEXT(""), 1.02f, 1.45f, .28f, .58f, .58f }                // cotton
 };
@@ -416,6 +417,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Ours->SetTextureParameterValue(TEXT("ORM"), Surface);
                 Ours->SetScalarParameterValue(TEXT("NormalStrength"), Stuff->Slope);
                 Ours->SetScalarParameterValue(TEXT("Specular"), Stuff->Shine);
+                if (Name.Contains(TEXT("Shirt_Classic"))) Ours->SetScalarParameterValue(TEXT("MetallicScale"), 0.f);        // its picture says that a tenth of the cotton is metal
                 Keep(Key, Ours, TEXT("RoughnessScale"), Stuff->Rough, Stuff->SoakedRough, Tint, Stuff->SoakedDark);
                 break;
             }

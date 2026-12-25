@@ -26,12 +26,13 @@ struct FSite
     double Deep(double S) const { return Lot.Deep(S); }
     void Move(const FVector& To, double Turn = 0.) { Origin = To; Yaw = Turn; L.Move(To, Turn); F.Move(To, Turn); }
     void Home() { Move(FVector::ZeroVector); }
-    // The next thing stops a body: in its own ways, as it stands now.
-    void Solid(const FVector& Middle, const FVector& Half, double Turn = 0.)
+    FVector Place(const FVector& P) const
     {
         const double A = Yaw * UE_DOUBLE_PI / 180., C = FMath::Cos(A), S = FMath::Sin(A);
-        Plan.Solids.Add({Origin + FVector(Middle.X * C - Middle.Y * S, Middle.X * S + Middle.Y * C, Middle.Z), Half, Yaw + Turn});
+        return Origin + FVector(P.X * C - P.Y * S, P.X * S + P.Y * C, P.Z);
     }
+    // The next thing stops a body: in its own ways, as it stands now.
+    void Solid(const FVector& Middle, const FVector& Half, double Turn = 0.) { Plan.Solids.Add({Place(Middle), Half, Yaw + Turn}); }
     void Plant(double X, double Y, double Z, double High, bool bPalm = false) { Plan.Plants.Add({FVector(X, Y, Z), Luck.FRandRange(0.f, 360.f), High, bPalm}); }
 
     void Kerb(double S0, double S1, double D = 0., uint32 Hex = Stone);
@@ -46,7 +47,7 @@ struct FSite
     void Bollard(double X, double Y);
     void Planter(double X, double Y, double Turn, double HalfLong, double HalfWide, uint32 Hex);
     void Basin(double X, double Y);
-    void Mast(double X, double Y, double Turn, double High, int32 Heads);
+    void Mast(double X, double Y, double Turn, double High, int32 Heads, bool bLit = true);
     void Wire(const FVector2D& From, const FVector2D& To, double High);
     void Goal(double X, double Y, double Turn);
     void Bench(double X, double Y, double Turn);
@@ -266,7 +267,7 @@ void FSite::Bar(double X, double Y, double Turn)
     for (const double At : {-90., 0., 90.}) F.Ball(FVector(At, -60., 196.), FVector(8., 8., 9.), 10, 7, Of(E::Lamp, 0xFFD9A0));
     Solid(FVector(0., -56., 55.), FVector(W + 14., 30., 55.));
     Solid(FVector(0., 84., 80.), FVector(W, 14., 80.));
-    Plan.Glows.Add(Origin + FVector(0., 0., 190.));
+    Plan.Lights.Add({Place(FVector(0., -10., 186.)), Place(FVector(0., -10., 186.)), 0xFFBE78, 20., 640.});
     Move(Was);
 }
 
@@ -445,7 +446,7 @@ void FSite::Basin(double X, double Y)
 }
 
 // A lamp on a mast; its heads look along its own first way.
-void FSite::Mast(double X, double Y, double Turn, double High, int32 Heads)
+void FSite::Mast(double X, double Y, double Turn, double High, int32 Heads, bool bLit)
 {
     const FVector Was = Origin;
     Move(FVector(X, Y, Ground), Turn);
@@ -465,7 +466,7 @@ void FSite::Mast(double X, double Y, double Turn, double High, int32 Heads)
         L.Quad(Low - U * 28. + V * 13., Low + U * 28. + V * 13., Low + U * 28. - V * 13., Low - U * 28. - V * 13., Of(E::Lamp, 0xFFE9C4));
     }
     Solid(FVector(0., 0., 150.), FVector(12., 12., 150.));
-    Plan.Glows.Add(Origin + FVector(0., 0., High - 30.));
+    if (bLit) Plan.Lights.Add({Place(FVector(Heads == 1 ? 118. : 20., 0., High - 10.)), Place(FVector(Heads == 1 ? 130. : 640., 0., 0.)), 0xFFE9C4, Heads == 1 ? 260. : 480., 2200.});
     Move(Was);
 }
 
@@ -930,7 +931,7 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             Site.Plant(S1 - 230., 2150., Ground, 420., true);
             Site.Plant(S0 + 160., 960., Ground, 450., true);
             for (int32 I = 0; I < 16; ++I) { const double At = FMath::Lerp(S0 + 80., S1 - 60., (I + .5) / 16.); Site.Plant(At, Lot.Deep(At) - 58., Ground, Site.Luck.FRandRange(90.f, 150.f)); }
-            Glows.Add(FVector(X, D, 120.));
+            Lights.Add({FVector(X, D + 40., 150.), FVector(X, D + 40., 150.), 0x40E4DC, 90., 1500.});
         }
         else if (Y == 1)
         {
@@ -1005,7 +1006,7 @@ void FPalmYardPlan::Make(const FPalmYardLot& Lot)
             Site.Bench(X + 760., 190., 180.);
             Site.Bin(X + 560., D + Hw + 150., 0x2E7A5C);
             Site.Mast(S0 + 120., D + Hw + 210., -48., 760., 2);
-            Site.Mast(S1 - 130., D + Hw + 90., -132., 760., 2);
+            Site.Mast(S1 - 130., D + Hw + 90., -132., 760., 2, false);
             L.Ball(FVector(X + 330., D - 260., Z + 13.5), FVector(12.2, 12.2, 12.2), 14, 10, Of(E::Plastic, 0xE07A33));
             for (int32 I = 0; I < 7; ++I) { const double At = FMath::Lerp(S0 + 300., S1 - 900., (I + .5) / 7.); Site.Plant(At, Lot.Deep(At) - 62., Ground, Site.Luck.FRandRange(110.f, 170.f)); }
             Site.Plant(S0 + 230., Lot.Deep(S0 + 230.) - 330., Ground, 620., true);

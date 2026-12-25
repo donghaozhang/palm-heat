@@ -49,6 +49,9 @@ TAutoConsoleVariable<int32> CVarPalmSkinFine(TEXT("palm.Skin.Fine"), 1,
 TAutoConsoleVariable<int32> CVarPalmSkinHair(TEXT("palm.Skin.Hair"), 1,
     TEXT("With palm.Skin.Fine: 1 = hair is lit as any other thing, but with soft edges, 2 = as hair, 0 = with the figure's own paint. At once."));
 
+TAutoConsoleVariable<int32> CVarPalmSkinBrow(TEXT("palm.Skin.Brow"), 1,
+    TEXT("With palm.Skin.Fine, close to the lens: 1 = brows of single hairs, thinner to the ends, with skin between the two, and not the same on everybody. 0 = as closed as before, right across the nose. At once."));
+
 constexpr int32 PalmSkinHairs = PalmPaint::HairKinds, PalmSkinEyes = PalmPaint::EyeKinds;
 
 // The hair of the roster is made of strips, and each maker laid his strips out on the picture in his own way. Who has which at which place of his figure:
@@ -147,6 +150,30 @@ void PalmGiveEyes(UMaterialInstanceDynamic& Paint, bool bWoman)
     Paint.SetVectorParameterValue(TEXT("Lips"), Is.Lips);
 }
 
+// The brows of six men and of six women. Shape: how high the arch stands, how much higher the inner ends lie, how far the outer ones come down, all in centimetres, and how much narrower they are.
+// Sown: the ends thin out, how thin the whole of it is, how thin along the edges, and which hairs are missing.
+struct FPalmBrow { FLinearColor Shape, Sown; };
+constexpr int32 PalmArches = 6;
+const FPalmBrow PalmBrows[2][PalmArches] =
+{
+    {
+        { FLinearColor(.22f, -.06f, .12f, .12f), FLinearColor(1.f, .06f, .5f, 1.f) },
+        { FLinearColor(.02f, .10f, .22f, -.10f), FLinearColor(1.f, 0.f, .25f, 2.f) },       // straight, and close over the eyes
+        { FLinearColor(.40f, -.14f, .20f, .28f), FLinearColor(1.f, .10f, .6f, 3.f) },
+        { FLinearColor(.12f, .16f, .34f, .20f), FLinearColor(1.f, .24f, .7f, 4.f) },        // falling, and thin
+        { FLinearColor(.30f, .04f, -.02f, -.06f), FLinearColor(1.f, 0.f, .35f, 5.f) },
+        { FLinearColor(.16f, -.16f, .05f, .34f), FLinearColor(1.f, .16f, .5f, 6.f) }
+    },
+    {
+        { FLinearColor(.14f, -.04f, .10f, .24f), FLinearColor(1.f, .06f, .6f, 1.f) },
+        { FLinearColor(-.06f, .10f, .04f, .10f), FLinearColor(1.f, .04f, .4f, 2.f) },
+        { FLinearColor(.28f, -.10f, .24f, .40f), FLinearColor(1.f, .12f, .6f, 3.f) },
+        { FLinearColor(.06f, .04f, .28f, .32f), FLinearColor(1.f, .20f, .7f, 4.f) },
+        { FLinearColor(.18f, .06f, -.04f, .05f), FLinearColor(1.f, 0.f, .4f, 5.f) },
+        { FLinearColor(.02f, -.10f, .16f, .45f), FLinearColor(1.f, .10f, .5f, 6.f) }
+    }
+};
+
 constexpr uint32 PalmTeeth = 8350;         // so large are the teeth and the tongue, in one piece, in everybody
 constexpr uint32 PalmChin = 13114;         // and a beard on the chin alone
 
@@ -187,7 +214,7 @@ const TCHAR* const PalmNotCloth[] = { TEXT("glasses"), TEXT("headphones"), TEXT(
 
 struct UPalmSkin::FRead
 {
-    PalmPicture::FSizes Cover[PalmSkinHairs], Shade[PalmSkinHairs], Slope, Eyes[PalmSkinEyes], Shirt, Irises[PalmSkinEyes], Lash;
+    PalmPicture::FSizes Cover[PalmSkinHairs], Shade[PalmSkinHairs], Slope, Eyes[PalmSkinEyes], Shirt, Irises[PalmSkinEyes], Lash, Brows;
     double Ms = 0.;
 };
 
@@ -261,6 +288,8 @@ void UPalmSkin::Ask()
         {
             PalmPaint::Lash(Dots);
             PalmPicture::Shrink(MoveTemp(Dots), PalmPaint::LashSize, PalmPaint::LashSize, PalmPicture::EUse::Cover, Into->Lash);
+            PalmPaint::Lash(Dots, true);
+            PalmPicture::Shrink(MoveTemp(Dots), PalmPaint::LashSize, PalmPaint::LashSize, PalmPicture::EUse::Cover, Into->Brows, .32f);
         }
         // The player's shirt comes from a file, and without its smaller pictures: from a few steps away its threads crawl.
         int32 W = 0, H = 0;
@@ -310,14 +339,15 @@ bool UPalmSkin::Hang()
     else if (K == PalmSkinHairs * 2 + PalmSkinEyes + 1) Shirt = PalmPicture::Make(Got->Shirt);
     else if (More < PalmSkinEyes) Irises[More] = Got->Irises[More].Mips.Num() ? PalmPicture::Make(Got->Irises[More], false) : nullptr;
     else if (More == PalmSkinEyes) LashCover = Got->Lash.Mips.Num() ? PalmPicture::Make(Got->Lash) : nullptr;
+    else if (More == PalmSkinEyes + 1) BrowCover = Got->Brows.Mips.Num() ? PalmPicture::Make(Got->Brows) : nullptr;
     else
     {
         int32 Pictures = Slope ? 1 : 0;
         for (const TArray<TObjectPtr<UTexture2D>>* const Some : { &Cover, &Shade, &Eyes }) for (const TObjectPtr<UTexture2D>& Each : *Some) Pictures += Each ? 1 : 0;
         UE_LOG(LogTemp, Display, TEXT("PALM_SKIN ready pictures=%d of %d shirt=%d drawn_ms=%.0f (beside the game) bases: skin=%d eye=%d cloth=%d"),
             Pictures, PalmSkinHairs * 2 + PalmSkinEyes + 1, Shirt ? 1 : 0, Got->Ms, SkinBase ? 1 : 0, EyeBase ? 1 : 0, ClothBase ? 1 : 0);
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d rim=%d cloth=%d mouth=%d irises=%d lashes=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
-            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, bRim ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN fine=%d ours: skin=%d face=%d eye=%d lash=%d hair=%d soft=%d rim=%d cloth=%d mouth=%d irises=%d lashes=%d brows=%d"), bFine ? 1 : 0, FineSkin ? 1 : 0, FineFace ? 1 : 0, FineEye ? 1 : 0,
+            FineLash ? 1 : 0, FineHair ? 1 : 0, SoftHair ? 1 : 0, bRim ? 1 : 0, FineCloth ? 1 : 0, FineMouth ? 1 : 0, Irises[0] ? 1 : 0, LashCover ? 1 : 0, BrowCover ? 1 : 0);
         Got.Reset();
         return true;
     }
@@ -412,6 +442,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
     static const float Jaws[] = { 0.f, .35f, .15f, .6f, .25f };
     Body.Beard = Body.bWoman ? 0.f : Jaws[(Who >> 8) % UE_ARRAY_COUNT(Jaws)];
     Body.Brow = FLinearColor(.020f, .014f, .010f);
+    Body.Arch = (Who >> 13) % PalmArches;
     Body.Short = PalmPlaceOf(*Mesh, PalmChin) == INDEX_NONE ? 1.f : .3f;
     Body.Lashes = PlainLash ? PalmPlaceOf(*Mesh, PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lashes) : INDEX_NONE;
     Body.Teeth = FineMouth && FineFace ? PalmPlaceOf(*Mesh, PalmTeeth) : INDEX_NONE;
@@ -715,10 +746,17 @@ UMaterialInstanceDynamic* UPalmSkin::NearPaint(const FPalmSkinBody& Body, const 
         return Made;
     }
     if (!LashCover || (!FineLash && !PlainLash)) return nullptr;
-    const FString Key = FString::Printf(TEXT("L|%d|%s"), Body.bWoman ? 1 : 0, *Body.Brow.ToFColor(true).ToHex());
+    const bool bOwn = BrowCover && FineLash && CVarPalmSkinBrow.GetValueOnGameThread();
+    const FString Key = FString::Printf(TEXT("L|%d|%s|%d"), Body.bWoman ? 1 : 0, *Body.Brow.ToFColor(true).ToHex(), bOwn ? Body.Arch : -1);
     UMaterialInstanceDynamic* const Made = Paint(Key, FineLash ? FineLash.Get() : PlainLash.Get(), bNew);
     if (!Made || !bNew) return Made;
-    Made->SetTextureParameterValue(TEXT("OpacityMap"), LashCover);
+    Made->SetTextureParameterValue(TEXT("OpacityMap"), bOwn ? BrowCover : LashCover);
+    if (bOwn)
+    {
+        const FPalmBrow& Is = PalmBrows[Body.bWoman ? 1 : 0][Body.Arch];
+        Made->SetVectorParameterValue(TEXT("Shape"), Is.Shape);
+        Made->SetVectorParameterValue(TEXT("Sown"), Is.Sown);
+    }
     if (FineLash)
     {
         Made->SetVectorParameterValue(TEXT("Lash"), PalmSkinEyesOf[Body.bWoman ? 1 : 0].Lash);
@@ -957,17 +995,18 @@ void UPalmSkin::Tick(float DeltaSeconds)
     }
 
     const double From = FPlatformTime::Seconds();
-    static int32 Parts = 31, Hairs = 1;
-    const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread() || Hairs != CVarPalmSkinHair.GetValueOnGameThread();
+    static int32 Parts = 31, Hairs = 1, Brows = 1;
+    const bool bOther = Parts != CVarPalmSkinParts.GetValueOnGameThread() || Hairs != CVarPalmSkinHair.GetValueOnGameThread() || Brows != CVarPalmSkinBrow.GetValueOnGameThread();
     if (bWant != bOn || bOther)
     {
         Parts = CVarPalmSkinParts.GetValueOnGameThread();
         Hairs = CVarPalmSkinHair.GetValueOnGameThread();
+        Brows = CVarPalmSkinBrow.GetValueOnGameThread();
         for (FPalmSkinBody& Each : Bodies) Undo(Each);
         Paints.Reset();
         ByKey.Reset();
         bOn = bWant;
-        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN switch %s parts=%d hair=%d"), bOn ? TEXT("on") : TEXT("off"), Parts, Hairs);
+        UE_LOG(LogTemp, Display, TEXT("PALM_SKIN switch %s parts=%d hair=%d brow=%d"), bOn ? TEXT("on") : TEXT("off"), Parts, Hairs, Brows);
         if (bOther) return;
     }
     if (!bOn) return;

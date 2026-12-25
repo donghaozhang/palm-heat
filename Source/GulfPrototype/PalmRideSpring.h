@@ -45,7 +45,7 @@ private:
 /** One wheel: the ground it has come over and the ground it is about to meet. A tyre is round, so it climbs a kerb before its middle is there. */
 struct FPalmRideWheel
 {
-    static constexpr int32 Most = 16;
+    static constexpr int32 Most = 24;   // enough for the wheel of a bus, from where its tread touches a kerb ahead to where it lets go of it behind
 
     float Lift = 0.f;                   // the height it rests at: the ground under it, or the edge its tread leans on
     float Turn = 0.f, Rate = 0.f;       // degrees, and degrees a second

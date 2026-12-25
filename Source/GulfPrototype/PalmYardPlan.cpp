@@ -693,7 +693,10 @@ void FSite::Booth(double X, double Y)
     constexpr double H = 62.;
     L.Box(FVector(0., 0., 4.), FVector(H + 16., H + 16., 8.), Of(E::Plaster, Stone, .7f), 2.);
     L.Box(FVector(0., 0., 58.), FVector(H, H, 48.), Of(E::Plaster, Peach, .7f), 2.);
-    L.Box(FVector(0., 0., 156.), FVector(H - 5., H - 5., 52.), Of(E::Lamp, 0x130E08), .5);       // panes; somebody left a small light on
+    // Panes with the sky in them, blinds half down, and along the sill the light that somebody left on.
+    L.Box(FVector(0., 0., 156.), FVector(H - 5., H - 5., 52.), Of(E::Plastic, 0x4C6C78), .5);
+    L.Box(FVector(0., 0., 114.), FVector(H - 4.6, H - 4.6, 3.), Of(E::Lamp, 0x4A2E12), .3);
+    for (int32 I = 0; I < 7; ++I) L.Box(FVector(0., 0., 204. - 6.5 * I), FVector(H - 4.2, H - 4.2, 2.1), Of(E::Plastic, 0xEDE3CC, .82f), .3);
     for (const double Sx : {-1., 1.}) for (const double Sy : {-1., 1.}) L.Box(FVector((H - 4.) * Sx, (H - 4.) * Sy, 156.), FVector(5., 5., 52.), Of(E::Enamel, Chalk), 1.2);
     L.Box(FVector(0., 0., 108.), FVector(H + 3., H + 3., 3.), Of(E::Enamel, Chalk), 1.2);
     L.Box(FVector(0., 0., 216.), FVector(H + 26., H + 26., 9.), Of(E::Enamel, Teal), 2.5);

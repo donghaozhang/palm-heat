@@ -3,6 +3,7 @@
 #include "PalmDirector.h"
 #include "PalmMap.h"
 #include "PalmShots.h"
+#include "AudioDevice.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -31,6 +32,13 @@ void APalmTwinEye::GetAudioListenerPosition(FVector& OutLocation, FVector& OutFr
     const APlayerController* const First = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (First && First != this) First->GetAudioListenerPosition(OutLocation, OutFrontDir, OutRightDir);
     else Super::GetAudioListenerPosition(OutLocation, OutFrontDir, OutRightDir);
+}
+
+// Who stands right before this lens is left out of the picture, as he is out of the player's.
+void APalmTwinEye::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
+{
+    APlayerController* const First = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (First && First != this) First->UpdateHiddenComponents(ViewLocation, HiddenComponents);
 }
 
 APlayerController* UPalmTwin::Eye(const UWorld* World)
@@ -100,6 +108,9 @@ void UPalmTwin::End(const TCHAR* Why)
     Second = nullptr;
     if (Game && One && Game->GetLocalPlayers().Contains(One)) Game->RemoveLocalPlayer(One);
     Split(false);
+    // The engine takes no ear away again. His would stay where it was last, and what goes on there would be heard from anywhere: it goes where it is never the nearest.
+    if (UWorld* const World = GetWorld(); !World->bIsTearingDown)
+        if (FAudioDeviceHandle Sound = World->GetAudioDevice()) Sound->SetListener(World, 1, FTransform(FVector(0., 0., -1.e8)), 0.f);
     UE_LOG(LogPalmTwin, Display, TEXT("PALM_TWIN off why=%s frames=%llu"), Why, GFrameCounter - Began);
 }
 

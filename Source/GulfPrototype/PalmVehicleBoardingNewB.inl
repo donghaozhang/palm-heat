@@ -44,20 +44,20 @@ NB_DOOR(2.06f, 45.f); NB_DOOR(2.17f, 38.5f); NB_DOOR(2.28f, 24.5f); NB_DOOR(2.36
 
 if (!bApproach)
 {
-    NB_STEP(0, 0.02f, 0.22f, Street(NbStanceLeft.X, NbStanceLeft.Y), 6.f);
+    NB_TREAD(0, 0.02f, 0.22f, NbStanceLeft.X, NbStanceLeft.Y, NbStanceToeLeft, 6.f);
     NB_TOE(0, 0.02f, Yaw0[0]); NB_TOE(0, 0.22f, NbStanceToeLeft);
 }
-NB_STEP(0, 1.02f, 1.28f, Street(-42., -114.), 7.f);
+NB_TREAD(0, 1.02f, 1.28f, -42., -114., 35.f, 7.f);
 NB_PATH3(0, 1.88f, 2.16f, Way(-20. + Wide, -100., OverSill, 0.), Way(12. + Wide, -78., OverSill, 0.), Way(34., -60., OnFloor, 0.), SeatAnkle[0]);
 NB_TOE(0, 1.02f, NbStanceToeLeft); NB_TOE(0, 1.28f, 35.f);
 S.Foot[0].In0 = Beat(1.88f); S.Foot[0].In1 = Beat(2.12f);
 
 if (!bApproach)
 {
-    NB_STEP(1, 0.22f, 0.50f, Street(NbStanceRight.X, NbStanceRight.Y), 6.f);
+    NB_TREAD(1, 0.22f, 0.50f, NbStanceRight.X, NbStanceRight.Y, NbStanceToeRight, 6.f);
     NB_TOE(1, 0.22f, Yaw0[1]); NB_TOE(1, 0.50f, NbStanceToeRight);
 }
-NB_STEP(1, 0.74f, 1.00f, Street(-72., -114.), 7.f);
+NB_TREAD(1, 0.74f, 1.00f, -72., -114., 45.f, 7.f);
 NB_PATH3(1, 1.28f, 1.86f, Way(-38., -99., OverSill, 1.), Way(0., -74., OverSill, .6), Way(24., -52., OnFloor, .3), Way(36., -42., SeatAnkle[1].Z, 0.));
 NB_STEP(1, 2.10f, 2.36f, SeatAnkle[1], 2.5f);
 NB_TOE(1, 0.74f, NbStanceToeRight); NB_TOE(1, 1.00f, 45.f);

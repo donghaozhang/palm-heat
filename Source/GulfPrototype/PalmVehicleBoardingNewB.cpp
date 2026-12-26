@@ -395,18 +395,19 @@ struct FNbBody
     float Fore, Round;                          // where the pillar is close behind the seat he leans ahead by Fore degrees, his hip Round further ahead, until head and shoulders are past it
     float Lift, Bow;                            // from the one front seat to the other: so high over what is between them, and bent ahead so far
     FVector Touch[5];                           // the roots of his fingers: before the flap of the handle, behind it at the edge, up the window frame, over the grip inside, and on the skin where he pushes it shut
+    FVector Off;                                // from that last one, for the hand that turned on its palm there: up off the handle, and out by what its fingers went into the skin
 };
 const FNbBody NbBodies[] = {
     {TEXT("pack:Muscle"), NbGripHandle, NbGripCorner, NbGripFrame, NbGripPull, 45.f, 121.5f, -5.f, .55f, 35.1f, -24.2f, 0.f, 0.f, 0.f, 0.f, 5.f, 38.f,
-        {FVector(118.5, 3.4, 22.8), FVector(129., 2.5, 31.), FVector(134., -26.2, 62.), FVector(69., -18.5, 13.1), FVector(122., .6, 27.)}},
+        {FVector(118.5, 3.4, 22.8), FVector(129., 2.5, 31.), FVector(134., -26.2, 62.), FVector(69., -18.5, 13.1), FVector(122., .6, 27.)}, FVector(0., .6, 1.)},
     {TEXT("pack:Sedan"), FVector(90., 2.4, 14.3), FVector(105., 1.5, 28.), FVector(107., -16., 48.), FVector(78., -15.5, -4.8), 57.f, 142.5f, 32.f, .89f, 27.f, -24.4f, 14.f, 0.f, 28.f, 6.f, 5.f, 28.f,
-        {FVector(86.5, 4.8, 12.7), FVector(102., 1.5, 23.), FVector(106.2, -17.8, 48.), FVector(72.5, -17.4, -.6), FVector(99., 1.6, 14.)}},
+        {FVector(86.5, 4.8, 12.7), FVector(102., 1.5, 23.), FVector(106.2, -17.8, 48.), FVector(72.5, -17.4, -.6), FVector(99., 1.6, 14.)}, FVector(0., .6, 4.)},
     {TEXT("pack:Hatchback"), FVector(92., 4.2, 9.2), FVector(108., 1.5, 26.), FVector(110.5, -13., 50.), FVector(78., -14., -7.), 55.f, 143.f, 7.5f, .69f, 22.f, -23.5f, 10.f, 0.f, 16.f, 6.f, 5.f, 26.f,
-        {FVector(88.5, 6.3, 7.1), FVector(105., 2., 23.), FVector(109.5, -14., 48.), FVector(69.5, -15.9, -3.4), FVector(101., 3., 14.)}},
+        {FVector(88.5, 6.3, 7.1), FVector(105., 2., 23.), FVector(109.5, -14., 48.), FVector(69.5, -15.9, -3.4), FVector(101., 3., 14.)}, FVector(0., .6, 3.)},
     {TEXT("pack:Pickup"), FVector(91., 6.7, 1.), FVector(104., 2., 22.), FVector(106.5, -8., 34.), FVector(78., -15.5, -4.7), 55.f, 181.f, 54.f, 1.f, 27.f, -18.f, 28.f, 10.f, 0.f, 0.f, 6.f, 18.f,
-        {FVector(85., 7.7, .1), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}},
+        {FVector(85., 7.7, .1), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}, FVector(0., 0., 0.)},
     {TEXT("pack:SUV"), FVector(91., 6.7, 1.), FVector(104., 2., 22.), FVector(106.5, -8., 34.), FVector(78., -15.5, -4.7), 55.f, 181.f, 32.2f, 1.f, 27.f, -18.f, 28.f, 10.f, 0.f, 0.f, 6.f, 18.f,
-        {FVector(85., 7.7, .1), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}}};
+        {FVector(85., 7.7, .1), FVector(103., 0., 22.), FVector(105.6, -10.4, 34.), FVector(70.5, -17.5, -.8), FVector(98., 1.8, 13.)}, FVector(0., 0., 0.)}};
 
 // How the left hand lies there: which way the fingers go and the palm looks, on the leaf (from the hinge back, outward, up), and how far the three joints of a finger are bent.
 struct FNbGrasp { FVector Along, Looks; float Bent[3]; };
@@ -1551,6 +1552,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         const int32 Way = NbGraspAt(I, S.bOut);
         S.Palms[I] = {Way == 5 ? FVector(Body->Touch[2].X + .6, -4.5, Body->Touch[1].Z) : Body->Touch[Way], NbGrasps[Way].Along, NbGrasps[Way].Looks};
     }
+    if (S.bOut && GPalmBoardWrist != 0) S.Palms[0].On += Body->Off;
     float FloorStance = FloorAt(Stance, 0.f);
     const float FloorSill = FloorAt(LastStep, 0.f);
 

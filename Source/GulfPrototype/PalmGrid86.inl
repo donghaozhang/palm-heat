@@ -58,7 +58,11 @@ void Print(PalmPicture::FSizes* Out)
                     // Give the upper panel its own portrait and the sill a racing stripe.
                     const bool Split = I == 1 && !Hood;
                     const float PrintV = Split ? V / .70f : V;
-                    const float A = Hood ? .521f + .235f * U : .5f + .496f * U;
+                    // Keep the Brisa face proportional within the shallow upper panel.
+                    // Bias the Pico print away from the pull handle on the driver side.
+                    const float Face = Split ? U * (1.f + .29f * (1.f - U * U))
+                        : I == 2 && Mid == F.Left ? U + .093f * (1.f - U * U) : U;
+                    const float A = Hood ? .521f + .235f * U : .5f + .496f * Face;
                     const int32 SX = FMath::Clamp(int32(A * W), 0, W - 1);
                     const int32 SY = FMath::Clamp(int32((I + .012f + FMath::Min(PrintV,1.f) * .976f) * H / Count), 0, H - 1);
                     FColor Dot = Ink[SY * W + SX];

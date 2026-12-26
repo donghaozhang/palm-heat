@@ -1207,8 +1207,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     bBrake = bDescend = false;
     Road.ResetMotion();
     const float ApproachSeconds = (!PackRow && LowCockpit(ModelId)) ? FMath::Max(.52f, ApproachLength / 156.f) : HasBoardingLegs() ? FMath::Max(.57f, ApproachLength / 158.f) : FMath::Max(.22f, ApproachLength / 235.f);
-    const bool Low = !PackRow && LowCockpit(ModelId);
-    float TransferSeconds = Low ? 1.68f : 1.04f;
+    float TransferSeconds = !PackRow && LowCockpit(ModelId) ? 1.68f : 1.04f;
     if (HasBoardingLegs())
     {
         PlanFootsteps();
@@ -1991,10 +1990,11 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     }
     const float OpenReach = Ramp(Approach, .42f, .96f) * (1.f - Ramp(SeatPhase, .04f, .55f));
     const float CloseReach = .80f * Ramp(SeatPhase, .48f, .68f) * (1.f - Ramp(SeatPhase, .81f, .98f));
-    // Release the outside pull before passing the door, then reach only
-    // for the inner armrest once the elbow is inside the cockpit.
-    const float Reach = Low ? FMath::Max(OpenReach * (1.f - Ramp(SeatPhase, .03f, .23f)),
-        .52f * Ramp(SeatPhase, .69f, .78f) * (1.f - Ramp(SeatPhase, .87f, .99f))) : FMath::Max(OpenReach, CloseReach);
+    // The Scythe has a narrow cutout and a powered latch. Keep the hand
+    // on the wheel as the panel comes home, clear of the outside skin.
+    const bool PowerLatch = Low && ModelId == TEXT("Scythe");
+    const float InnerPull = PowerLatch ? 0.f : .52f * Ramp(SeatPhase, .69f, .78f) * (1.f - Ramp(SeatPhase, .87f, .99f));
+    const float Reach = Low ? FMath::Max(OpenReach * (1.f - Ramp(SeatPhase, .03f, .23f)), InnerPull) : FMath::Max(OpenReach, CloseReach);
     if (Reach > .001f)
     {
         const auto* Seat = FindSeat(ModelId);
@@ -2367,7 +2367,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         IntoSeat = (GExit.Slide == 3 ? GExit.StepInto : GExit.CutInto) * (1.f - Blend);
         Progress = Blend;
     }
-    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && BoardingDoorFraction(IntoSeat) > .035f)
+    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && ((!PackRow && LowCockpit(ModelId)) ? BoardingDoorFraction(IntoSeat) : DoorAngleFraction(IntoSeat, ApproachFraction)) > .035f)
     {
         PlayCue(TEXT("car_door_open"), .65f);
         bPlayedDoorOpen = true;

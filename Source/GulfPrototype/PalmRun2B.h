@@ -50,7 +50,8 @@ private:
     FShoe Shoes[2];
 
     float PlantT = -1.f, PlantW = 0.f;
-    double PlantP0 = 0.;
+    double PlantP0 = 0., PlantGone = 0.;
+    float HipGives = 0.f, HipGivesRate = 0.f, PlantAim[2] = { 0.f, 0.f };
     int32 PlantSide = -1;
     bool bPlantDone = false, bPlantFar = false, bPlantNew = false, bPlantLetGo = false;
 

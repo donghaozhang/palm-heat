@@ -2039,6 +2039,36 @@ void FPalmBoardNewB::Tail(APalmVehicle& Car, float U)
     Rider->RefreshBoneTransforms();
 }
 
+void FPalmBoardNewB::Stoop(APalmVehicle& Car)
+{
+    UPoseableMeshComponent* const Rider = Car.Rider;
+    const USkeletalMesh* const Mesh = Rider ? Cast<USkeletalMesh>(Rider->GetSkinnedAsset()) : nullptr;
+    const FNbBody* const Body = NbBodyOf(Car.PackRow);
+    const UStaticMeshComponent* const Leaf = DoorAt(Car, Car.DoorSide);
+    if (GPalmBoardNew != 2 || GPalmBoardTouch == 0 || Car.Kind != EPalmVehicleKind::Car || !Mesh || !Body || !Leaf || !Leaf->GetStaticMesh() || Car.SeatedBones.Num() != Mesh->GetRefSkeleton().GetNum()) return;
+    const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+    const auto Now = [Rider](FName Name) { return Rider->GetBoneTransformByName(Name, EBoneSpaces::ComponentSpace) * Rider->GetRelativeTransform(); };
+    const FVector Head = Now(TEXT("head")).GetLocation();
+    const double Under = FMath::Max(double(Body->RoofZ) - 1.5 - NbCrown - FMath::Max(0., Head.X - Body->RoofX) * Body->RoofSlope, NbBoneIn(Ref, Car.SeatedBones, TEXT("head"), Car.BoardingSeat).GetLocation().Z);
+    const FVector Hinge = Leaf->GetRelativeLocation();
+    const double Rear = Hinge.X - Leaf->GetStaticMesh()->GetBoundingBox().Max.X - 20.;
+    const double Clear = FMath::Max(0., FMath::Max3(FMath::Abs(Head.Y) - FMath::Abs(Hinge.Y) + 6., Rear - Head.X, Head.X - Hinge.X - 10.));         // he rises again as his head comes clear of the doorway
+    const double Lower = FMath::Min(Head.Z - Under - Clear * (1. + Clear / 30.), 24.);
+    FNbLegRig Rig[2];
+    if (Lower < .05 || !NbRigLeg(Ref, 0, Rig[0]) || !NbRigLeg(Ref, 1, Rig[1])) return;
+    FTransform Root = Rider->GetRelativeTransform(), Shoe[2];
+    FVector Aim[2];
+    for (int32 Leg = 0; Leg < 2; ++Leg)
+    {
+        Shoe[Leg] = Now(NbLegNames[Leg][2]);
+        Aim[Leg] = (Now(NbLegNames[Leg][1]).GetLocation() - (Now(NbLegNames[Leg][0]).GetLocation() + Shoe[Leg].GetLocation()) * .5 + Root.TransformVectorNoScale(FVector::YAxisVector)).GetSafeNormal();
+    }
+    Root.AddToTranslation(FVector(0., 0., -Lower));
+    Rider->SetRelativeTransform(Root);
+    for (int32 Leg = 0; Leg < 2; ++Leg) NbLeg(Rider, Rig[Leg], Leg, Shoe[Leg], Aim[Leg], 1.f);
+    Rider->RefreshBoneTransforms();
+}
+
 // The other hand on the frame from inside, by somebody who gets out with his back to the car: flat against it, the fingers up and over.
 static const FNbGrasp NbGraspOver = {FVector(.25, .35, .9), FVector(0., 1., -.35), {-12.f, -24.f, -14.f}};
 static bool NbBackToCar(const FTransform& Door, float Side) { return Door.TransformVectorNoScale(FVector::YAxisVector).Y * Side > .5; }

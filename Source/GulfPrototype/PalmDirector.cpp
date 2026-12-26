@@ -382,6 +382,26 @@ static bool Climbs(const APalmVehicle& Car, FVector& OutHead, double& OutYaw)
     return true;
 }
 
+// The door he is about to get out by is in that picture, and so is he when he stands before it: on this side of the car, near enough, and with nothing between.
+static bool ShowsDoor(const APalmVehicle& Car, const FSubject& Him, EKind Kind, const FVector& Eye, const FRotator& Way, float Fov)
+{
+    if (Kind == EKind::Door) return true;
+    if (Kind == EKind::Low || Kind == EKind::Mount) return false;           // a wheel
+    double Flank = -1.;
+    const FVector Door = PalmCut::DoorFor(Car, Him, &Flank), Steps = Door + FRotator(0., Car.GetActorRotation().Yaw, 0.).RotateVector(FVector(0., Flank * 45., 0.));
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmDirector), false, Car.GetDriverCharacter());
+    int32 Seen = 0;
+    for (const double Tall : {150., 100., 45.})
+    {
+        const FVector P(Steps.X, Steps.Y, Him.At.Z - Him.Drop + Tall), To = Way.UnrotateVector(P - Eye);
+        const double Broad = To.X * FMath::Tan(FMath::DegreesToRadians(Fov * .5));
+        if (To.X < 80. || Broad > 800. || FMath::Abs(To.Y) > Broad * .96 || FMath::Abs(To.Z) > Broad * .5625) continue;
+        FHitResult Hit;
+        Seen += !Car.GetWorld()->LineTraceSingleByChannel(Hit, Eye, P, ECC_Visibility, Query);
+    }
+    return Seen > 1;
+}
+
 bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
 {
     FVector P = Who.GetActorLocation();
@@ -687,7 +707,8 @@ void UPalmDirector::Tick(float DeltaTime)
         FRotator Way = FRotator::ZeroRotator;
         float Fov = 50.f;
         const TCHAR* Over = Rig.Tick(Him, Step, At, Way, Fov);
-        if (!Over && bEdit && PalmShots::Beats() && Moment.Kind == EPalmEvent::Crash && Him.bCar && Rig.Age() > 1.5 && Him.Going.Size2D() < 140.) Over = TEXT("time");       // the blow has been seen: what it has done is the next picture
+        if (!Over && bEdit && PalmShots::Beats() && Moment.Kind == EPalmEvent::Crash && Him.bCar && Him.Going.Size2D() < 140.)
+            if (const APalmVehicle* const Ride = Cast<APalmVehicle>(Pawn); Rig.Age() > 1.5 || (Ride && Ride->IsBoarding())) Over = TEXT("time");       // the blow has been seen: what it has done is the next picture, or how he gets out
         if (Over || (!bThere && Rig.Shot().bWatches))
         {
             if (!bEdit || !bThere || !((bBySelf && Asked.IsValid()) || bRides || bIdle || bTwin)) return Home(*PC, Over ? Over : TEXT("moved"), 2.);
@@ -930,6 +951,7 @@ void UPalmDirector::Knows(bool bBySelf, int32 Stars, float Step)
     if (bIn) ThroughAt = Clock;
     if (bIn != bThrough) UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT door %s kind=%s age=%.1f named=%d"), bIn ? TEXT("opens") : TEXT("shut"), PalmShots::Name(Rig.Shot().Kind), Rig.Age(), Only.IsValid() ? 1 : 0);
     if (bIn != bThrough && Rig.Shot().Kind == EKind::Door) Rig.Eases();
+    if (bIn != bThrough) GetsOut = bIn && Him.bCar ? 1 : 0;
     bThrough = bIn;
     Him.bTalks = Its && bTold && Beat.bTalks && !Him.bBoards && FVector::DistSquared2D(Him.At, Mate) < FMath::Square(900.);
     Him.bLooks = bTold && Beat.bLooks;
@@ -1140,6 +1162,8 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         if (const double Since = GetWorld()->GetTimeSeconds() - Its.BlowAt; Its.Blows != Blows && Its.BlowKmh > 26.f && Since < 4.) HitAt = Clock - Since;
         Blows = Its.Blows;
     }
+    if (!Ride || MovesFor > 1.2) Him.bWrecked = false;
+    else if (HitAt > 0. && Clock > HitAt + .4 && Him.Going.Size2D() < 140.) Him.bWrecked = true;
     if (!Ride || Clock > HitAt + 6.) HitAt = -1.;
     if (bThrough) bFresh = true;
     else if (!Ride || MovesFor > 2.6 || Clock > ThroughAt + 14.) bFresh = false;
@@ -1183,6 +1207,22 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         }
         else
         {
+            // Whoever gets out is seen to do so. From a wheel, or over the roof from the other side, he is not, and that picture is over at once, however short it was; one that shows the door
+            // goes on until he is out.
+            if (bBeats && GetsOut == 1 && Ride)
+            {
+                GetsOut = ShowsDoor(*Ride, Him, Rig.Shot().Kind, At, Way, Fov) ? 2 : 3;
+                UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT out kind=%s age=%.1f shows=%d"), PalmShots::Name(Rig.Shot().Kind), Rig.Age(), GetsOut == 2 ? 1 : 0);
+                Why = nullptr;
+                Plan = FPlan();
+                Failed = 0;
+                if (GetsOut == 2) Rig.Holds(1.6);
+                else
+                {
+                    Why = TEXT("out");
+                    return AskNext(PC, Why, .05, Now);
+                }
+            }
             // He has got away from them, sits down in some corner and holds his breath: his face, and that picture stays for as long as he does.
             const bool bStays = Rig.Shot().bStays, bCovered = bStays && IsWhy(Over, TEXT("hidden")) && Rig.Age() > 2.5;
             AwayFor = bStays && FVector::DotProduct(FRotator(0., Him.Yaw, 0.).Vector(), (At - Him.At).GetSafeNormal2D()) < -.1 ? AwayFor + Step : 0.;
@@ -1230,7 +1270,7 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
             }
             if (Over && Spoilt(Over) && Rig.Age() < (bBeats ? 1.4 : .8) && !IsWhy(Over, TEXT("gone")) && !IsWhy(Over, TEXT("left"))) Over = nullptr;       // two cuts in half a second are worse than a mast
             if (IsWhy(Over, TEXT("time")) && Before.bReacts) Over = TEXT("react");
-            if (!Over) Over = Changes(Now, Step);
+            if (!Over && GetsOut != 2) Over = Changes(Now, Step);
             // He is on his feet and they are after him: which way he runs is known in a moment, and only then is there a picture of it.
             if (bBeats && !Why && (IsWhy(Over, TEXT("time")) || IsWhy(Over, TEXT("react")) || IsWhy(Over, TEXT("chase"))) && Now == EScene::Chased && !Him.bCar && Before.Runs == 0
                 && (Him.Going.Size2D() < 240. || FMath::Abs(Him.Turning) > 140.) && (Rig.Age() < 4.5 || Clock < ThroughAt + 2.5))
@@ -1266,8 +1306,8 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         return;
     }
     if (!Why) return;
-    const bool bWreck = IsWhy(Why, TEXT("wreck")) || IsWhy(Why, TEXT("hides"));
-    if (bWreck && !Plan.Found())
+    const bool bWreck = IsWhy(Why, TEXT("wreck")) || IsWhy(Why, TEXT("hides")) || IsWhy(Why, TEXT("out"));
+    if (bWreck && !Plan.Found() && !IsWhy(Why, TEXT("out")))           // whoever gets out is seen at least from behind his car
     {
         UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT none tried=%d why=%s by=%s"), Plan.Tries.Num(), Why, Plan.By.IsEmpty() ? TEXT("-") : *Plan.By);
         if (IsWhy(Why, TEXT("hides")) && !Rig.Shot().bStays) { bHid = false; StillFor = 0.; }          // and once more in a moment

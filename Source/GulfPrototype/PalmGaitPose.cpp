@@ -65,8 +65,9 @@ constexpr float LiftRate = 130.f;                                       // cm/s
 constexpr float SwingLow = 1.5f, SwingSlow = 20.f, SwingFast = 70.f;   // cm over the ground, for one that goes along it so fast
 constexpr float HopMost = 8.f, HopEven = 5.f, HopAt = 13.f, HopSoon = .05f;           // cm, cm, cm, seconds: the further it goes the higher, or it might as well slide. Less in a pace that he keeps
 constexpr float HopWalks = 200.f, HopJogs = 330.f;                       // cm/s of the shoe: as high as that only when it is quick
-constexpr float HopSlow = .15f, HopFast = .7f, HopTop = 60.f, HopRuns = 400.f, HopFlies = 550.f;    // of its top pace: down with it as it slows down; cm/s, no top pace below that; and cm/s of his own, a run has strides enough
-constexpr float HopTakes = .15f, HopFar = 4.f, HopDown = 80.f, HopRests = 1.f;       // seconds a shoe is in the air that goes further than that; cm/s it is put down where it stands; cm, and then he can stand on it
+constexpr float HopSlow = .3f, HopFast = .9f, HopTop = 60.f, HopRuns = 400.f, HopFlies = 550.f;    // of its top pace: down with it as it slows down; cm/s, no top pace below that; and cm/s of his own, a run has strides enough
+constexpr float HopTakes = .15f, HopFar = 4.f, HopDown = 80.f, HopRests = 1.f;       // seconds a shoe is in the air that goes further than that; cm/s it comes down at most; cm, and then he can stand on it
+constexpr float HopLow = 1.f, HopOwn = 2.5f;                            // cm. A clip that has the shoe so high itself brings it down as well: what is added is gone before that has it so low again
 constexpr float HopFrom = 7.f, HopFull = 14.f;                          // cm off the clip when it was let go
 constexpr float UnevenFrom = 300.f, UnevenTakes = .4f;                  // cm/s2, seconds. A clip that he goes evenly in lifts its shoes well enough
 constexpr float LiftFrom = 1.5f, LiftTo = 6.5f;                         // cm: the higher the clip has its lowest place, the less it needs
@@ -388,7 +389,7 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
                 S.bDown = false;
                 S.bGone = bPast;
                 S.Anchor = S.Left = Shown(I, AtBall);
-                S.Air = S.Top = 0.f;
+                S.Air = S.Top = S.Peak = 0.f;
                 S.Hops = FMath::SmoothStep(HopFrom, HopFull, float(S.Keep.Size()));
                 S.Loose = Low < FreeLowest && S.Pivot != AtHeel ? 0.f : 1.f;
                 Stance += (FMath::Clamp(S.Held, .1f, .6f) - Stance) * .35f;
@@ -436,7 +437,7 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
     {
         FShoe& S = Shoes[Goes];
         S.From = S.Left = Shown(Goes, AtBall);
-        S.Air = S.Top = 0.f;
+        S.Air = S.Top = S.Peak = 0.f;
         S.Hops = 1.f;
         S.TurnFrom = Soles[Goes].Points + S.Turn;
         S.bDown = S.bOut = false;
@@ -489,8 +490,12 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
         {
             const float Quick = S.bSeen ? float(Flat(There - S.SpotShown[AtBall]).Size()) / Dt : 0.f, Went = float(Flat(There - S.Left).Size()) + Quick * HopSoon;
             S.Top = FMath::Max3(S.Top, Quick, HopTop);
-            const float Hop = FMath::Min(HopMost * (1.f - FMath::Exp(-Went / HopAt)), FMath::Lerp(HopEven, HopMost, Uneven * FMath::Lerp(.3f, 1.f, FMath::SmoothStep(HopWalks, HopJogs, S.Top)))) * FMath::SmoothStep(HopSlow, HopFast, Quick / S.Top) * Hops;
-            High = FMath::Max(High, Hop - FMath::Max(Least, Clear));
+            S.Peak = FMath::Max(S.Peak, Least);
+            const float Hop = FMath::Min(HopMost * (1.f - FMath::Exp(-Went / HopAt)), FMath::Lerp(HopEven, HopMost, Uneven * FMath::Lerp(.3f, 1.f, FMath::SmoothStep(HopWalks, HopJogs, S.Top)))) * Hops;
+            // Along the ground in the clip: down as it slows down. Up and down in the clip: a little more of the same.
+            const float Along = Hop * FMath::SmoothStep(HopSlow, HopFast, Quick / S.Top) - FMath::Max(Least, Clear);
+            const float More = (FMath::Min(Hop, HopEven) - S.Peak) * FMath::Clamp((Least - HopLow) / FMath::Max(S.Peak - HopLow, .1f), 0.f, 1.f);
+            High = FMath::Max(High, FMath::Lerp(FMath::Max(0.f, Along), FMath::Max(0.f, More), FMath::SmoothStep(HopLow, HopOwn, S.Peak)));
         }
         const bool bSoon = Hops > 0.f && S.Air < HopTakes && Shoes[1 - I].bDown && S.Keep.SizeSquared() > FMath::Square(HopFar);        // one step, not three little ones
         S.bGone &= !bUp[I] && !bNear;
@@ -509,7 +514,7 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
         }
         // A blend of two clips may have it under the ground. How high one stands is not said here, but one that swings does so over it.
         S.Sunk += ((S.bDown ? 0.f : FMath::Max(0.f, Clear - Least)) - S.Sunk) * GaitEase(Dt, S.bDown ? .05f : .01f);
-        S.Lift += FMath::Clamp(High - S.Lift, (S.bDown ? -HopDown : -LiftRate) * Dt, LiftRate * Dt);
+        S.Lift += FMath::Clamp(High - S.Lift, -HopDown * Dt, LiftRate * Dt);
         for (int32 Spot = 0; Spot < Spots; ++Spot)
         {
             S.SpotWas[Spot] = Sole.At[Spot];

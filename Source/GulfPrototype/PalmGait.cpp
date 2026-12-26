@@ -1,13 +1,18 @@
 #include "PalmGait.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GulfCharacter.h"
 #include "HAL/IConsoleManager.h"
+#include "PalmCarSignals.h"
 #include "PalmCityState.h"
 #include "PalmMotion.h"
 #include "PalmPuffs.h"
 #include "PalmStagger.h"
+#include "PalmVehicle.h"
 #include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmGait, Log, All);
@@ -88,6 +93,7 @@ struct FMeasuredShoe
     bool bSeen = false, bDown = false, bKeys = true, bReels = false;
     float Went = -1.f, WentKept = 0.f, WentLow = 0.f;      // seconds after it came down, and what the grip had of it then
     int32 Seen = 0, Held = 0, WentState = 0;
+    double Came = -1., Stood = -1.;                         // of palm.Gait.Shown alone: the first and the last picture of this step, in seconds of the world
 };
 struct FMeasuredSums { int32 Steps = 0; float Sum = 0.f, Most = 0.f; };
 struct FMeasured
@@ -103,7 +109,8 @@ struct FMeasured
     float HeldAll = 0.f, MarchAll = 0.f, StoppedAfter = 0.f, StoppedMost = 0.f;
     float Speed = 0.f, Slows = 0.f, Fast = 0.f;     // cm/s, cm/s2, and the pace he had a moment ago
     int32 Blocks = 0, Dusts = 0;
-    bool bHas = false;
+    double Time = 0.;                               // of the last picture, in seconds of the world
+    bool bHas = false, bThis = false;               // the latter: what was measured last was the pose of that picture, and not of the one before
 };
 FMeasured GMeasured;
 
@@ -181,6 +188,101 @@ void Say(FMeasured& M)
     M.HeldAll = M.MarchAll = M.StoppedMost = M.Since = 0.f;
     M.Blocks = M.Dusts = 0;
 }
+
+// ---- palm.Gait.Shown: what is drawn, a line a picture, for whoever measures it from outside. While it is 0 nothing listens.
+void ShownTurned(IConsoleVariable* Variable);
+TAutoConsoleVariable<int32> CVarShown(TEXT("palm.Gait.Shown"), 0,
+    TEXT("1: a line PALM_SHOWN for every picture, with his bones as they are drawn in it, the ground under his shoes and what the grip and the measure say of them, and a line PALM_GAIT count for every step. 0: none, and nothing listens."),
+    FConsoleVariableDelegate::CreateStatic(&ShownTurned));
+constexpr double ShownHeel = 5.5, ShownUp = 45., ShownDown = 120.;       // cm: the heel behind the ankle, and from where to where the ground is looked for
+bool GShows = false;
+FDelegateHandle GShownTick;
+TWeakObjectPtr<const APalmVehicle> GShownCar;
+
+/** All of a picture is done, the pose, the capsule and the car: this is what gets drawn. */
+void Shown(UWorld* World, ELevelTick, float Dt)
+{
+    const FMeasured& M = GMeasured;
+    const AGulfCharacter* const Hero = M.Hero.Get();
+    if (!World || !Hero || Hero->GetWorld() != World || Dt <= 0.f) return;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmGaitShown), false, Hero);
+    const USkinnedMeshComponent* Mesh = nullptr;
+    float Speed = float(Hero->GetVelocity().Size2D());
+    const bool bRides = Hero->IsHidden();
+    if (!bRides)
+    {
+        static const FName Outfit(TEXT("Outfit"));
+        Mesh = Hero->GetMesh();
+        for (const USceneComponent* const Part : Hero->GetMesh()->GetAttachChildren())
+            if (const USkinnedMeshComponent* const Clothes = Cast<USkinnedMeshComponent>(Part); Clothes && Clothes->GetFName() == Outfit && Clothes->GetSkinnedAsset()) Mesh = Clothes;
+    }
+    else
+    {
+        if (!GShownCar.IsValid() || GShownCar->GetDriverCharacter() != Hero)
+        {
+            GShownCar = nullptr;
+            for (TActorIterator<APalmVehicle> It(World); It && !GShownCar.IsValid(); ++It)
+                if (It->GetDriverCharacter() == Hero) GShownCar = *It;
+        }
+        if (const APalmVehicle* const Car = GShownCar.Get())
+        {
+            const FPalmCarLook Look = UPalmCarSignals::LookOf(*Car);
+            Mesh = Look.Rider;
+            Speed = FMath::Abs(Look.Speed);
+            Query.AddIgnoredActor(Car);
+        }
+    }
+    if (!Mesh) return;
+
+    static const TCHAR* const Wholes[6] = {TEXT("foot_l"), TEXT("ball_l"), TEXT("foot_r"), TEXT("ball_r"), TEXT("pelvis"), TEXT("head")};
+    static const TCHAR* const Places[6] = {TEXT("calf_l"), TEXT("calf_r"), TEXT("lowerarm_l"), TEXT("lowerarm_r"), TEXT("hand_l"), TEXT("hand_r")};
+    FString Text;
+    FVector Shoes[4];
+    for (int32 I = 0; I < 6; ++I)
+    {
+        const FTransform Bone = Mesh->GetSocketTransform(Wholes[I], RTS_World);
+        const FVector At = Bone.GetLocation();
+        const FQuat Q = Bone.GetRotation();
+        Text += FString::Printf(TEXT(" %s=%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%.5f"), Wholes[I], At.X, At.Y, At.Z, Q.X, Q.Y, Q.Z, Q.W);
+        if (I < 4) Shoes[I] = At;
+    }
+    for (const TCHAR* const Name : Places)
+    {
+        const FVector At = Mesh->GetSocketTransform(Name, RTS_World).GetLocation();
+        Text += FString::Printf(TEXT(" %s=%.3f,%.3f,%.3f"), Name, At.X, At.Y, At.Z);
+    }
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const FVector At = Shoes[I] + (I % 2 == 0 ? (Shoes[I] - Shoes[I + 1]).GetSafeNormal2D() * ShownHeel : FVector::ZeroVector);
+        FHitResult Hit;
+        const bool bHit = World->LineTraceSingleByChannel(Hit, At + FVector(0., 0., ShownUp), At - FVector(0., 0., ShownDown), ECC_Pawn, Query) && !Hit.bStartPenetrating;
+        Text += I == 0 ? TEXT(" floor=") : TEXT(",");
+        Text += bHit ? FString::Printf(TEXT("%.3f"), Hit.ImpactPoint.Z) : FString(TEXT("nan"));
+    }
+    const UCharacterMovementComponent* const Move = Hero->GetCharacterMovement();
+    UE_LOG(LogPalmGait, Display, TEXT("PALM_SHOWN f=%llu t=%.4f dt=%.4f who=%s%s speed=%.1f keys=%d lock=%d/%d new=%d/%d crude=%d/%d of=%d kept=%.1f/%.1f"), uint64(GFrameCounter), World->GetTimeSeconds(), Dt,
+        bRides ? TEXT("rider") : TEXT("hero"), *Text, Speed, Move && !Move->GetCurrentAcceleration().IsNearlyZero() ? 1 : 0, GHeldShoes[0].State.load(), GHeldShoes[1].State.load(), M.Shoes[0].bDown ? 1 : 0, M.Shoes[1].bDown ? 1 : 0,
+        M.Crude[0].bDown ? 1 : 0, M.Crude[1].bDown ? 1 : 0, M.bThis ? 0 : 1, GHeldShoes[0].Kept.load(), GHeldShoes[1].Kept.load());
+}
+
+void ShownTurned(IConsoleVariable* Variable)
+{
+    const bool bShows = Variable && Variable->GetInt() != 0;
+    if (bShows == GShows) return;
+    GShows = bShows;
+    if (GShows) GShownTick = FWorldDelegates::OnWorldPostActorTick.AddStatic(&Shown);
+    else FWorldDelegates::OnWorldPostActorTick.Remove(GShownTick);
+    GShownTick = GShows ? GShownTick : FDelegateHandle();
+}
+
+/** Of palm.Gait.Shown: when a step began and ended, and a line for it, however little it slid. Of: the picture this pose belongs to. */
+void Note(const TCHAR* Which, int32 I, FMeasuredShoe& S, int32 Did, double Of)
+{
+    if (Did == 1) S.Came = Of;
+    if (S.bDown) S.Stood = Of;
+    else if (Did == 2)
+        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT count %s %s %s from=%.4f to=%.4f far=%.2f"), Which, I == 0 ? TEXT("left") : TEXT("right"), MeasuredNames[Kind(S)], S.Came, S.Stood, S.Far);
+}
 }
 
 bool PalmGait::On() { return CVarGait.GetValueOnGameThread() != 0; }
@@ -250,7 +352,10 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
     // It used to be the last one's in any case, and then a shoe seemed to slide by as much as he goes in a picture, now and then: 6 cm of a sprint, 11 when they come late. Crude counts like that still.
     const FTransform Then = M.World;
     M.World = Mesh->GetComponentTransform();
-    const FAsked& Pose = Mesh->GetBoneTransformRevisionNumber() != GAsked.Before ? GAsked.Now : GAsked.Last;
+    M.bThis = Mesh->GetBoneTransformRevisionNumber() != GAsked.Before;
+    const FAsked& Pose = M.bThis ? GAsked.Now : GAsked.Last;
+    const double Time = Hero.GetWorld()->GetTimeSeconds(), Of = M.bThis ? Time : M.Time;
+    M.Time = Time;
     const float Between = float(Pose.At - M.Shown);
     M.Shown = Pose.At;
     const FVector Here = Hero.GetActorLocation(), Step = Here - M.Place;
@@ -275,26 +380,30 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
     {
         FMeasuredShoe& S = M.Shoes[I];
         const FVector Bone = Mesh->GetSocketTransform(Balls[I], RTS_Component).GetLocation();
-        if (FMeasuredShoe& C = M.Crude[I]; Follow(C, I, Then.TransformPosition(Bone), Then.GetLocation().Z, Dt, MeasureCrept, Speed, FMath::Abs(Turned), bKeys, false) == 2) Count(M.CrudeSums[Kind(C)], C.Far);
+        FMeasuredShoe& C = M.Crude[I];
+        const int32 DidC = Follow(C, I, Then.TransformPosition(Bone), Then.GetLocation().Z, Dt, MeasureCrept, Speed, FMath::Abs(Turned), bKeys, false);
+        if (DidC == 2) Count(M.CrudeSums[Kind(C)], C.Far);
+        if (GShows) Note(TEXT("crude"), I, C, DidC, Of);
         if (bShows)
         {
             const FVector At = Pose.World.TransformPosition(Bone);
             const double Ground = Pose.World.GetLocation().Z;
             if (Between > .15f) S = FMeasuredShoe();
             const int32 Did = Follow(S, I, At, Ground, Between, MeasureCreeps, Speed, M.Turning, bKeys, bReels);
+            if (GShows) Note(TEXT("new"), I, S, Did, Of);
             if (Did == 1 && M.Fast > DustPace && (M.Slows > DustSlows || FMath::Abs(Turned) / Dt > DustRate) && PalmGait::Weight() && CVarDust.GetValueOnGameThread() != 0
                 && Raise(Hero, FVector(At.X, At.Y, Ground), Step.SizeSquared2D() > 1. ? Step.GetSafeNormal2D() : Hero.GetActorForwardVector(), FMath::Clamp(M.Fast / 690.f, .5f, 1.f))) ++M.Dusts;
             if (Did == 2)
             {
-                const EMeasured Of = Kind(S);
-                Count(M.Sums[Of], S.Far);
+                const EMeasured Went = Kind(S);
+                Count(M.Sums[Went], S.Far);
                 const int32 Log = CVarGaitLog.GetValueOnGameThread();
                 if (Log != 0 && S.Far > (Log > 1 ? 2.f : 4.f))
                 {
                     static const TCHAR* const States[3] = {TEXT("let it go"), TEXT("held it"), TEXT("took it along")};
                     const UPalmMotionAnimInstance* const Anim = Cast<UPalmMotionAnimInstance>(Mesh->GetAnimInstance());
                     UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT step %s of a %s: %.2f s on the ground, moved %.1f cm from %.2f s on, the grip had it in %d of %d pictures (%s, %.0f cm/s), then it %s %.1f cm off the clip, %.1f cm high, at t=%.2f"), I == 0 ? TEXT("left") : TEXT("right"),
-                        MeasuredNames[Of], S.Seconds, S.Far, S.Went, S.Held, S.Seen, Anim ? *Anim->LeadRole.ToString() : TEXT("-"), Speed, States[FMath::Clamp(S.WentState, 0, 2)], S.WentKept, S.WentLow, Hero.GetWorld()->GetTimeSeconds());
+                        MeasuredNames[Went], S.Seconds, S.Far, S.Went, S.Held, S.Seen, Anim ? *Anim->LeadRole.ToString() : TEXT("-"), Speed, States[FMath::Clamp(S.WentState, 0, 2)], S.WentKept, S.WentLow, Hero.GetWorld()->GetTimeSeconds());
                 }
             }
         }

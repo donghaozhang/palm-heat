@@ -265,6 +265,17 @@ void Offer(FPlan& Plan, EMove Move, const FSubject& Him, const FBefore& Before, 
             const float Roomy = 1.4f * Between(700.f, 1700.f, float(Away));
             const double Tallest = 64. + Steepest * Away;
             if (bOver && Tallest < 205. && !bNamed) break;          // too near to see over them and keep the houses: the other side of him, or another picture
+            // A low parallel dolly for the three club cars. Start at the rear
+            // quarter, settle level with the printed doors. Never try to look
+            // through parked cars. Keep the normal elevated options and all
+            // of the side rig's visibility tests and spring travel.
+            if (!bOver && Stands == 0 && !Him.bChased && Car->ActorHasTag(TEXT("Grid86")))
+            {
+                Put(EKind::Side, 1, Side, 2,
+                    FVector(-H.X * .92, Away * Side, Over(78.)), FVector(H.X * .46, (Away - 38.) * Side, Over(56.)),
+                    FVector(-24., .42 * Flank, Over(69.)), FVector(26., .5 * Flank, Over(66.)),
+                    Lens(1.51), Lens(1.22), .0035f + .0015f * Night, .09f, 5.4f, 3.6f, Roomy + 1.85f);
+            }
             for (const int32 High : {0, 1})
             {
                 const double Tall = FMath::Min((bOver ? 232. : 112.) + (bOver ? 60. : 96.) * High, Tallest);

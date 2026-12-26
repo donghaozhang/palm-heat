@@ -5,23 +5,29 @@
 class ACharacter;
 class USkeletalMeshComponent;
 struct FBoneContainer;
+struct FPalmFootPlan;
 struct FPoseContext;
 
 // Every shoe stands on what is under it: on a slope, across a kerb, on a stair. The layers before this one keep a shoe from sliding, and know one plane, the one under the capsule. Here each
 // shoe gets a height and a tilt of its own, the hip goes down as far as the lower leg needs, and the body keeps its height where the capsule jumps up or down a step from one frame to the next.
-// palm.FootGround 0: nothing of it.
+// palm.FootGround 0: nothing of it. palm.FootGround.Rests: a shoe that stands rests on what is under its heel, its ball and its tip, neither over it nor in it.
 struct FPalmFootGround
 {
-    /** Game thread, before the pose is worked out: the ground under both shoes. Three lines a frame at most, and none while he stands. */
+    /** Game thread, before the pose is worked out: the ground under both shoes. Three or four lines a frame, and none while he stands. */
     void TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, float Dt);
 
-    /** Worker, after all that moves the feet along the ground. */
-    void Evaluate(FPoseContext& Output);
+    /** Worker, after all that moves the feet along the ground. Plan: which shoes are held there, if the layer before this one knows. It moves none of them across the ground. */
+    void Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan = nullptr);
 
     /** By how much it moved the ankles against the hip. The searches for the next stride want those of the clip. */
     FVector Moved[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    /** How far the lowest place of each sole is over the ground in this picture, in cm: so far the next layer may let a shoe down. */
+    float Clear[2] = {0.f, 0.f};
+    /** The ground under each of them, which way it faces, in the space of the mesh. */
+    FVector Lies[2] = {FVector::UpVector, FVector::UpVector};
 
 private:
+    enum { Heel, Middle, Tread, Tip, Places };        // under a sole, from behind
     struct FShoe
     {
         FVector Ball = FVector::ZeroVector, Ankle = FVector::ZeroVector;      // in the world, as last shown
@@ -40,11 +46,29 @@ private:
         bool bLands = false;             // it swings and comes down: what is under the heel counts now, not what is ahead
         void Learn(const FVector& At, float Z) { Known[KnownNum++ % 8] = FVector(At.X, At.Y, Z); }
         bool Knows(const FVector& At, double Within, float& OutZ) const;
+
+        FVector Flat[Places], Felt[Places];                     // in the world: where those places are if the shoe does not tilt, and where the lines for them went down, with the ground there
+        bool bFelt[Places] = {false, false, false, false};
+        bool bTouches = false;           // the leg has reached the ground since the shoe came down
+        int32 EdgeEnd = INDEX_NONE;      // the last place, from the end that is there, on the higher side of an edge
+        float EdgeIn = 0.f, EdgeOut = 1.f;                      // between that place and the next one the edge is somewhere from here to there
+        FVector EdgeFor = FVector::ZeroVector;
+        float Rests = 0.f;               // 1: it touches the ground with its lowest place, 0: it is as high over it as in the clip
+        float Put = 0.f;                 // the height in the world to which the floor of the clip is brought for it
+        float Still = 0.f;               // seconds it has not moved, for the log
+        double Climbs(const FVector& Way) const { return -(Way.X * Normal.X + Way.Y * Normal.Y) / FMath::Max(.3, Normal.Z); }        // the slope under the ball, on that way
+        float GroundAt(const FVector& At, int32 Place) const;
     };
-    struct FSums { float Seconds = 0.f, Hover = 0.f, HoverMost = 0.f, DigMost = 0.f, Slide = 0.f, SlideSeconds = 0.f, Low = 0.f, High = 0.f; int32 Count = 0, Lines = 0, Short = 0; };
+    struct FSums
+    {
+        float Seconds = 0.f, Hover = 0.f, HoverMost = 0.f, DigMost = 0.f, Slide = 0.f, SlideSeconds = 0.f, Low = 0.f, High = 0.f;
+        float RestGap = 0.f, RestDig = 0.f;
+        int32 Count = 0, Lines = 0, Short = 0, Rest = 0, RestOff = 0;
+    };
 
     void FindBones(const FBoneContainer& Bones);
     void Report(const ACharacter& Owner, bool bShown);
+    void Settle(int32 Side, float Holds, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn);
 
     FShoe Shoes[2];
     FTransform World = FTransform::Identity;
@@ -52,9 +76,9 @@ private:
     float FloorZ = 0.f, LastPlane = 0.f;
     float Step = 0.f;
     float Blend = 0.f;
-    float HipZ = 0.f, HipRate = 0.f, Reach = 0.f;
+    float HipZ = 0.f, HipRate = 0.f, Reach = 0.f, ReachRate = 0.f;
     float LookIn = 0.f;
-    bool bNear = false, bOn = false, bShow = false, bHas = false, bPlayer = false;
+    bool bNear = false, bOn = false, bShow = false, bHas = false, bPlayer = false, bRests = false;
     FSums Sums;
 
     uint16 Serial = 0;

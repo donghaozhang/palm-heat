@@ -52,6 +52,7 @@ private:
         FVector Flat[Places], Felt[Places];                     // in the world: where those places are if the shoe does not tilt, and where the lines for them went down, with the ground there
         bool bFelt[Places] = {false, false, false, false};
         bool bHeld = false;              // the layer before this one holds it there
+        float Freed = 0.f;               // seconds left for which it is off the ground, since that layer let it go
         float HeldWas = 0.f;
         bool bTouches = false;           // the leg has reached the ground since the shoe came down
         int32 EdgeEnd = INDEX_NONE;      // the last place, from the end that is there, on the higher side of an edge

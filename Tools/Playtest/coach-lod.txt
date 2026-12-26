@@ -1,0 +1,184 @@
+# Each lock-off checks the close, street and automatically selected mesh in that order.
+# Use a fresh CityBeachStrip session. See Tools/Vehicles/README.md for capture options.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+tap F1
+go 40 7500 76 0
+wait 11
+run palm.Wheels.Status
+run palm.Coach.Pods 1
+run palm.Coach.Trace 1
+wait 1.15
+view 245 7670 94 -4 39 46
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film scythe-front-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film scythe-front-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film scythe-front-auto
+wait .47
+film
+view
+view 322 8557 92 -4 -49 47
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film scythe-tail-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film scythe-tail-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film scythe-tail-auto
+wait .47
+film
+view
+view -489 7976 182 -5 5 77
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film scythe-street-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film scythe-street-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film scythe-street-auto
+wait .47
+film
+view
+view 245 8770 94 -4 39 46
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film meteora-front-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film meteora-front-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film meteora-front-auto
+wait .47
+film
+view
+view 322 9657 92 -4 -49 47
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film meteora-tail-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film meteora-tail-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film meteora-tail-auto
+wait .47
+film
+view
+view -489 9076 182 -5 5 77
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film meteora-street-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film meteora-street-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film meteora-street-auto
+wait .47
+film
+view
+view 245 9870 94 -4 39 46
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film vespera-front-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film vespera-front-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film vespera-front-auto
+wait .47
+film
+view
+view 322 10757 92 -4 -49 47
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film vespera-tail-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film vespera-tail-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film vespera-tail-auto
+wait .47
+film
+view
+view -489 10176 182 -5 5 77
+wait .63
+run palm.Coach.LOD 1
+wait .51
+film vespera-street-max
+wait .47
+film
+run palm.Coach.LOD 2
+wait .51
+film vespera-street-far
+wait .47
+film
+run palm.Coach.LOD 0
+wait .51
+film vespera-street-auto
+wait .47
+film
+view
+run palm.CarBody.Status
+wait .5

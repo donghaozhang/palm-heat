@@ -1752,23 +1752,56 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
     GBoardHold.bAttached = Driver->GetAttachParentActor() == this && Driver->GetRootComponent() != nullptr;
     GBoardHold.At = GBoardHold.bAttached ? Driver->GetRootComponent()->GetRelativeLocation() : FVector::ZeroVector;
 
-    const FVector DoorAt = Plan.bFarPlace ? Plan.DoorPoint : ExitCapsule;
     const FTransform Model = ModelRoot->GetComponentTransform();
     const float Yaw = GetActorRotation().Yaw;
-    BoardingDoor = (StandingOnActor * FTransform(FRotator(0, Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
-    BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
-    ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
-    ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
-    BoardingDuration = 1.22f;
-    ApproachFraction = .19f;
-    if (HasBoardingLegs())
+    const auto LayOut = [&]
     {
-        PlanFootsteps();
-        const float Across = FMath::Abs(BoardingSeat.GetLocation().Y - BoardingDoor.GetLocation().Y);
-        BoardingDuration = 1.61f + FMath::Clamp((Across - 100.f) / 260.f, 0.f, .46f);
-        ApproachFraction = .48f / BoardingDuration;
+        const FVector DoorAt = GExit.bFarPlace ? GExit.DoorPoint : ExitCapsule;
+        BoardingDoor = (StandingOnActor * FTransform(FRotator(0, Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
+        BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
+        ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
+        ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
+        BoardingDuration = 1.22f;
+        ApproachFraction = .19f;
+        if (HasBoardingLegs())
+        {
+            PlanFootsteps();
+            const float Across = FMath::Abs(BoardingSeat.GetLocation().Y - BoardingDoor.GetLocation().Y);
+            BoardingDuration = 1.61f + FMath::Clamp((Across - 100.f) / 260.f, 0.f, .46f);
+            ApproachFraction = .48f / BoardingDuration;
+        }
+    };
+    LayOut();
+    bool bByTheDoor = Plan.Why == 0 && FPalmBoardNewB::BeginOut(*this);
+    if (!bByTheDoor && FPalmBoardNewB::TriesBothDoors())
+    {
+        // Among cars that have stopped all round his: either door does, his own first, before he gets out the old way.
+        const FVector WasPlace = ExitCapsule;
+        const float WasSide = DoorSide, Own = Seat->Pelvis.Y > 0 ? 1.f : -1.f;
+        const float DoorX = Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X) - 12.f;
+        for (const float Side : {Own, -Own})
+        {
+            FHitResult Ground;
+            const FVector Point = Model.TransformPosition(FVector(DoorX, Side * (Dimensions.Y * .5f + Driver->GetCapsuleComponent()->GetScaledCapsuleRadius() + 18.f), 0.));
+            if (bByTheDoor || (Plan.Why == 0 && Side == WasSide) || !Surface(Point, Ground)) continue;
+            GExit = FExitAlwaysState();
+            GExit.Car = this;
+            GExit.Began = Plan.Began;
+            DoorSide = Side;
+            ExitCapsule = FVector(Point.X, Point.Y, Ground.ImpactPoint.Z + Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f);
+            LayOut();
+            bByTheDoor = FPalmBoardNewB::BeginOut(*this);
+        }
+        if (!bByTheDoor)
+        {
+            GExit = Plan;
+            DoorSide = WasSide;
+            ExitCapsule = WasPlace;
+            LayOut();
+        }
+        else UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT2 id=%s side=%s was=%s why=%d"), *ModelId, DoorSide > 0.f ? TEXT("R") : TEXT("L"), WasSide > 0.f ? TEXT("R") : TEXT("L"), Plan.Why);
     }
-    if (Plan.Why == 0 && FPalmBoardNewB::BeginOut(*this)) GExit.DoorPoint = ExitCapsule;
+    if (bByTheDoor) GExit.DoorPoint = ExitCapsule;
     BoardingController = PC;
     BoardingPhase = EBoardingPhase::Exit;
     BoardingTime = 0.f;

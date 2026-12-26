@@ -47,7 +47,8 @@ constexpr float StaysHigh = 5.5f, StaysRises = 15.f, StaysGoes = 45.f;  // or it
 constexpr float LiftHigh = 4.5f, LiftRises = 6.f;                       // it goes up: this high, or over FreeHigh and still rising
 constexpr float FarMost = 14.f, FarTurn = 38.f, FarUtmost = 30.f;       // off the clip: from here on it goes after him as soon as the other shoe has him, and from the last on in any case
 constexpr float BearsAfter = .03f;                                      // the other one has him
-constexpr float GoTakes = .20f, GoLift = 5.f, GoAhead = .10f;           // the step it does then, and so far ahead of the way the clip drifts
+constexpr float GoTakes = .22f, GoLift = 5.f, GoAhead = .10f;           // the step it does then, and so far ahead of the way the clip drifts
+constexpr float GoRises = .18f;                                         // for that share of it the shoe only comes up. Before it is off the ground it goes nowhere
 constexpr float SwingTakes = .055f, SwingRate = 100.f;                  // in the air the rest of it goes, beginning with the pace the shoe has on the ground
 constexpr float AimMost = 12.f;                                         // it comes down so far before the clip that the clip has passed it at half the step
 constexpr float LiftRate = 130.f;                                       // cm/s
@@ -359,7 +360,7 @@ void FPalmGaitPose::Hold(const FVector (&Ground)[2], const float (&Points)[2], c
         if (S.Step >= 0.f)
         {
             S.Step += Dt;
-            const float Part = FMath::Clamp(S.Step / (bStill ? StepTakes : GoTakes), 0.f, 1.f), On = FMath::SmoothStep(0.f, 1.f, Part);
+            const float Part = FMath::Clamp(S.Step / (bStill ? StepTakes : GoTakes), 0.f, 1.f), On = FMath::SmoothStep(GoRises, 1.f, Part);
             const FVector To = Ground[I] + Lasts * double(GoAhead), At = FMath::Lerp(S.From, To, double(On)), Want(At.X - Ground[I].X, At.Y - Ground[I].Y, 0.);
             S.Rate = ((Want - S.Keep) / Dt).GetClampedToMaxSize(SwingRate);
             S.Keep = Want;

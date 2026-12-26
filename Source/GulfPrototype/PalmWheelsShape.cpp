@@ -232,9 +232,10 @@ float DiscAt(EStyle Style) { const FFace& Face = Faces[Style]; return FMath::Min
 float Reach(EStyle Style) { return FMath::Min(Sizes[Style].Brake + 2.6f, Faces[Style].To - 3.f); }
 
 // Match the openings, bevels and the texture used when the spokes blur. Zero slope at the hub and lip.
-float Sweep(const FFace& Face, float R)
+float Sweep(EStyle Style, float R)
 {
-    return Face.Times == 5 && Face.Num == 1 && Face.To > 23.f
+    const FFace& Face = Faces[Style];
+    return Style == SweptFive
         ? .27f * FMath::SmoothStep(Face.From, Face.To, R) : 0.f;
 }
 
@@ -274,7 +275,7 @@ void Openings(EStyle Style, bool bFine, FShape& Into)
                 // Its edge is as broad here as in the picture of it, wherever the next one begins, and it leans as the whole face does there. From the points beside it the polish would crease where two meet.
                 const FVector3f Way = Turned(In.X, In.Y, 0.f) - Turned(Out.X, Out.Y, 0.f);
                 const float Length = FMath::Max(Way.Size(), .01f), Broad = FMath::Min(EdgeWide, .6f * Length), Ring = Rings[R], Part = Broad / Length, T = Ring < 0.f ? (1.f + Ring) * (1.f - Part) : 1.f - Part * (1.f - Ring);
-                const float Far = FMath::Lerp(Out.X, In.X, T), Turn = FMath::Lerp(Out.Y, In.Y, T) + Sweep(Face, Far), Lean = (Front(Face, Far + .1f) - Front(Face, Far - .1f)) / .2f, X = FMath::Clamp(Ring, 0.f, .985f);
+                const float Far = FMath::Lerp(Out.X, In.X, T), Turn = FMath::Lerp(Out.Y, In.Y, T) + Sweep(Style, Far), Lean = (Front(Face, Far + .1f) - Front(Face, Far - .1f)) / .2f, X = FMath::Clamp(Ring, 0.f, .985f);
                 Is = Dressed(Paint.Face, Spoke);
                 Is.Uv = OnFace(Far, Turn, Face.To);             // for its dust and its rings; the material leaves out how it leans there, that is in the shape already
                 Is.P = Turned(Far, Turn, Front(Face, Far) - Falls(Face.Bevel, FMath::Max(Ring, 0.f)));
@@ -284,7 +285,7 @@ void Openings(EStyle Style, bool bFine, FShape& Into)
             {
                 const FVector2f B = Border(C), Top = Edge(B, 1.f), In = Edge(B, 1.f - .035f * R);
                 Is = Dressed(Paint.Pocket, Spoke);
-                Is.P = Turned(In.X, In.Y + Sweep(Face, In.X), Front(Face, Top.X) - Face.Bevel - (Face.Deep - Face.Bevel) * R * .5f);
+                Is.P = Turned(In.X, In.Y + Sweep(Style, In.X), Front(Face, Top.X) - Face.Bevel - (Face.Deep - Face.Bevel) * R * .5f);
             });
         }
 }
@@ -472,7 +473,7 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
     // The valve stands between an opening and the lip: rubber, with a cap of metal.
     if (bFine)
     {
-        const float At = Style == Alloy ? Tau * (58.5f / 360.f) : Tau * .5f / Face.Times, R = .5f * (Face.Cells[Face.Num - 1].Out + Face.To) + (Style == Rough ? .1f : 0.f), On = Front(Face, R) - .2f;
+        const float At = Style == Alloy ? Tau * (58.5f / 360.f) : Style == CentreLock ? Tau * (50.f / 360.f) : Style == PhoneDial ? Tau * (2.35f / 24.f) : Tau * .5f / Face.Times, R = .5f * (Face.Cells[Face.Num - 1].Out + Face.To) + (Style == Rough ? .1f : 0.f), On = Front(Face, R) - .2f;
         Stud(Into, R, At, On, .42f, 1.1f, 8, Dressed(Rubber, Spoke));
         FCoat Brass = Paint.Nut; Brass.Colour = Brass.Colour * .7f;
         Stud(Into, R, At, On + 1.0f, .30f, 1.2f, 8, Dressed(Brass, Spoke));
@@ -485,7 +486,7 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
         Lathe(Into, { FVector2f(C, Foot), FVector2f(C, Foot + T * .78f), FVector2f(C, Foot + T * .78f), FVector2f(C * .93f, Foot + T * .93f), FVector2f(C * .8f, Foot + T), FVector2f(C * .74f, Foot + T), FVector2f(C * .74f, Foot + T), FVector2f(C * .7f, Foot + T * .92f),
             FVector2f(0.f, Foot + T * .95f) }, bFine ? 32 : 20, FVector2f(40.f, 60.f), Dressed(Paint.Cap, Plain), Face.To);
 
-    if (Style > Rough && !Face.Nuts)
+    if (Style == CentreLock)
     {
         // A retaining ring and six flats around a dark open bore, concentric with the spindle.
         Lathe(Into, { { C + .38f, Foot - .25f }, { C + .38f, Foot + .55f }, { C, Foot + .64f } },
@@ -494,11 +495,11 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
             { 2.45f, Foot + 2.45f }, { 2.23f, Foot + 2.26f }, { 2.23f, Foot + 1.12f } },
             6, FVector2f(3.f, 50.f), Dressed(Paint.Nut, Plain));
     }
-    if (bFine && Style > Rough && Face.To < 21.f)
+    if (bFine && Style == PhoneDial)
     {
         // Twenty-four fasteners bedded in the step. Leave the valve clear.
         for (int32 I = 0; I < 24; ++I)
-            Stud(Into, 19.24f, Tau * (I + .9f) / 24.f, Front(Face, 19.24f) - .13f, .41f, .52f, 6, Dressed(Paint.Nut, Spoke));
+            Stud(Into, 19.24f, Tau * (I + .85f) / 24.f, Front(Face, 19.24f) - .13f, .41f, .52f, 6, Dressed(Paint.Nut, Spoke));
     }
 
     // The same face once more as a picture, a hair before it, for when it turns too fast for the eye.
@@ -575,7 +576,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
     static const float Tallest[] = { 3.1f, 1.7f, 1.6f, 4.2f, 1.8f, 1.53f, 1.59f };                                            // of a letter
     static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Marks) == UE_ARRAY_COUNT(Sizes)
         && UE_ARRAY_COUNT(Tallest) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Faces) == UE_ARRAY_COUNT(Sizes)
-        && UE_ARRAY_COUNT(Paints) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Sizes) >= int32(Styles));
+        && UE_ARRAY_COUNT(Paints) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Sizes) == int32(Styles));
     // The small print every tyre has: too small to read from a car away, but without it the rubber looks poured.
     static const char* const Small[3] = { "TUBELESS RADIAL  STEEL BELTED", "MAX LOAD 1477 LBS AT 35 PSI", "TREADWEAR 220  TRACTION A" };
     static const float SmallAt[3] = { .16f, .5f, .84f };
@@ -671,7 +672,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
         for (int32 X = 0; X < Wide; ++X)
         {
             const int32 I = Y * Wide + X;
-            float Angle = 360.f * X / Wide - FMath::RadiansToDegrees(Sweep(Face, R)), Drop = 0.f, Is = 1.f, Nut = 0.f, Shut = 9.f, NutFar = 9.f;         // nearer to the middle than the openings it is all metal
+            float Angle = 360.f * X / Wide - FMath::RadiansToDegrees(Sweep(Style, R)), Drop = 0.f, Is = 1.f, Nut = 0.f, Shut = 9.f, NutFar = 9.f;         // nearer to the middle than the openings it is all metal
             if (Angle < 0.f) Angle += 360.f;
             Angle = FMath::Fmod(Angle, 360.f / Face.Times);
             for (int32 K = 0; K < Face.Num; ++K)

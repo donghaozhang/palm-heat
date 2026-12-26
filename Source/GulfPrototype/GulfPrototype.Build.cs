@@ -7,6 +7,7 @@ public class GulfPrototype : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/*.png", StagedFileType.NonUFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/*.phc", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Art/PalmDetail/*.png", StagedFileType.NonUFS);
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
         PrivateDependencyModuleNames.AddRange(new[] { "SlateCore", "AnimGraphRuntime", "AnimationCore", "ImageCore" });

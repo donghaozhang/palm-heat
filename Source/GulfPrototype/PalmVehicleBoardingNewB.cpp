@@ -873,7 +873,7 @@ bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
     }
     Fit(Car, true);
     if (GPalmBoardNewTrace != 0 && !GNb.bRight) Measure(Car, FMath::Min(T, GNb.Duration), TEXT("new"));
-    if (T >= GNb.Duration + (GNb.bRight ? NbSlideSeconds : 0.f) - 1.e-4f) GNb = FNbState();
+    if (IntoSeat >= 1.f) GNb = FNbState();         // on the frame that seats him and no sooner, or the next one would plan all of it anew
     return true;
 }
 

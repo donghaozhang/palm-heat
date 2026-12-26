@@ -1,5 +1,6 @@
 #include "PalmCarWreck.h"
 #include "PalmCrashFx.h"
+#include "PalmDent.h"
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 #include "Async/ParallelFor.h"
@@ -45,9 +46,11 @@ void UPalmCarWreck::Prepare(APalmVehicle& Car)
     Ready->Car = &Car;
     if (!Car.Body || !Car.LeftDoor || !Car.RightDoor || FString(Car.GetBodyKey()) != TEXT("pack:Muscle")) return;
     TArray<FSource> From;
-    for (UStaticMeshComponent* Part : { Car.Body.Get(), Car.LeftDoor.Get(), Car.RightDoor.Get() })
+    UStaticMeshComponent* const Pieces[] = { Car.Body.Get(), Car.LeftDoor.Get(), Car.RightDoor.Get() };
+    for (int32 I = 0; I < 3; ++I)
     {
-        UStaticMesh* Mesh = Part->GetStaticMesh();
+        UStaticMeshComponent* const Part = Pieces[I];
+        UStaticMesh* Mesh = UPalmDents::AsBuilt(Car, I);        // he may have dented it before he sat in another car
         if (!Mesh || !Mesh->GetRenderData() || Mesh->GetRenderData()->LODResources.Num() == 0) continue;
         Kept.AddUnique(Mesh);    // the car shows its own bent copies later on, and Make still reads this one's materials
         FSource& In = From.AddDefaulted_GetRef();
@@ -75,7 +78,14 @@ void UPalmCarWreck::Read(const FSource& In, FPart* Parts)
     const auto& Tan = Lod.VertexBuffers.StaticMeshVertexBuffer;
     const auto& Col = Lod.VertexBuffers.ColorVertexBuffer;
     const int32 Count = int32(Pos.GetNumVertices()), Uvs = FMath::Clamp(int32(Tan.GetNumTexCoords()), 1, 4);
-    if (Count == 0 || !Pos.GetVertexData()) { UE_LOG(LogTemp, Warning, TEXT("PALM_WRECK no vertices, side=%d"), In.Side); return; }
+    // What the renderer alone needs is no longer in memory: a mesh made while the game runs keeps its corners and not its triangles.
+    int32 Ends = 0;
+    for (const FStaticMeshSection& S : Lod.Sections) Ends = FMath::Max(Ends, int32(S.FirstIndex + S.NumTriangles * 3));
+    if (Count == 0 || !Pos.GetVertexData() || !Tan.GetTangentData() || !Tan.GetTexCoordData() || Ends == 0 || Index.Num() < Ends)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("PALM_WRECK cannot be read, side=%d corners=%d triangles=%d of %d"), In.Side, Count, Index.Num() / 3, Ends / 3);
+        return;
+    }
     const FVector Offset = In.Offset;
     TArray<FVert> All;
     All.SetNum(Count);
@@ -89,7 +99,7 @@ void UPalmCarWreck::Read(const FSource& In, FPart* Parts)
         V.P = FVector(-P.X, -P.Y, P.Z) + Offset; V.N = FVector(-N.X, -N.Y, N.Z); V.T = FVector(-T.X, -T.Y, T.Z);
         V.Sign = Tan.VertexTangentZ(I).W < 0.f ? -1.f : 1.f;
         for (int32 K = 0; K < Uvs; ++K) V.Uv[K] = Tan.GetVertexUV(I, K);
-        if (Col.GetNumVertices() == uint32(Count)) V.C = FVector4f(FLinearColor(Col.VertexColor(I)));
+        if (Col.GetNumVertices() == uint32(Count) && Col.GetVertexData()) V.C = FVector4f(FLinearColor(Col.VertexColor(I)));
         const FIntVector Key(FMath::RoundToInt32(P.X * 50.), FMath::RoundToInt32(P.Y * 50.), FMath::RoundToInt32(P.Z * 50.));
         Up[I] = Same.FindOrAdd(Key, I);
     }

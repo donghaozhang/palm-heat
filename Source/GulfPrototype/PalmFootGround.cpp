@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "PalmCityState.h"
+#include "PalmFootPlan.h"
 #include "PalmGait.h"
 #include "PalmRun2Game.h"
 #include "TwoBoneIK.h"
@@ -22,6 +23,9 @@ namespace
 TAutoConsoleVariable<int32> CVarPalmFootGround(TEXT("palm.FootGround"), 2,
     TEXT("Every shoe has the height and the tilt of the ground under it, and the hip goes down as far as the lower leg needs. 0: both shoes on the one plane under the capsule, two centimetres above the road, as before. ")
     TEXT("1: the player. 2 (default): and who walks or stands within twelve metres of the camera."));
+TAutoConsoleVariable<int32> CVarPalmFootRests(TEXT("palm.FootGround.Rests"), 1,
+    TEXT("1 = a shoe of the player that stands touches the ground with its heel, its ball or its tip, whichever is first, and a sole has the slope already when it comes down. 2: and those of the people near him. ")
+    TEXT("0 = they go by the ground under the ball alone, as before."));
 TAutoConsoleVariable<int32> CVarPalmFootGroundLog(TEXT("palm.FootGround.Log"), 1,
     TEXT("1: a line PALM_FEET for every four seconds the player is on his feet, with how far the shoes that stand were off the ground or in it and how fast they slid. 2: also with palm.FootGround 0, to compare."));
 
@@ -46,6 +50,11 @@ bool FootLitter(const FHitResult& Hit)
     const double Wide = FMath::Max(Size.X, Size.Y);
     return Wide < LitterSmall || (Size.Z < LitterHigh && Wide < LitterWide);
 }
+
+constexpr double FootEdge = 2.5;                       // cm off the slope the ball stands on: more is an edge, less is paving
+constexpr double FootLeans = .53;                      // a sole that lies over an edge goes down or up so steeply, and no steeper: 28 degrees
+constexpr double FootBarely = 2.5;                     // cm of a heel on a kerb that do not count: it stands before it
+constexpr float FootRises = 520.f, FootFalls = 460.f;  // cm/s by which the ground may take a shoe up or let it down, besides what the clip does
 uint64 GFootFrame = 0;
 int32 GFootLeft = 0;
 
@@ -73,6 +82,29 @@ bool FPalmFootGround::FShoe::Knows(const FVector& At, double Within, float& OutZ
     return bFound;
 }
 
+/** The ground under a place of the sole: what the nearest line found, or the slope the ball stands on. */
+float FPalmFootGround::FShoe::GroundAt(const FVector& At, int32 Place) const
+{
+    const float Slope = Under + float(Climbs(At - Asked));
+    if (Place == Tread) return Slope;
+    double Best = 25.;
+    float Z = Slope;
+    if (bFelt[Place])
+        if (const double Far = FVector::DistSquared2D(Felt[Place], At); Far < Best)
+        {
+            Best = Far;
+            Z = float(Felt[Place].Z + Climbs(At - Felt[Place]));
+        }
+    if (Place == Middle) return Z;
+    for (int32 I = 0; I < FMath::Min(KnownNum, 8); ++I)        // a shoe that comes to a stop is not where it was expected
+        if (const double Far = FVector::DistSquared2D(Known[I], At); Far < Best - .01)
+        {
+            Best = Far;
+            Z = float(Known[I].Z + Climbs(At - Known[I]));
+        }
+    return Z;
+}
+
 void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter* Owner, float Dt)
 {
     const UCharacterMovementComponent* Move = Owner ? Owner->GetCharacterMovement() : nullptr;
@@ -87,6 +119,7 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
         LookIn = .3f;
     }
     bShow = Mode > 0 && (bPlayer || (Mode > 1 && bNear));
+    bRests = CVarPalmFootRests.GetValueOnGameThread() > (bPlayer ? 0 : 1);
     const bool bMeasure = bPlayer && CVarPalmFootGroundLog.GetValueOnGameThread() > (Mode > 0 ? 0 : 1);
     if (!bShow && !bMeasure && Blend <= 0.f)
     {
@@ -118,7 +151,7 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     const bool bPickSteps = PalmGait::On(), bWallBase = bPickSteps && bPlayer && PalmRun2Game::AtThing(*Owner) != 0;
     const UPrimitiveComponent* const FloorThing = Move->CurrentFloor.HitResult.GetComponent();
     const bool bTurn = bPlayer || (GFrameCounter + Owner->GetUniqueID()) % FootCrowdTurn == 0;
-    const auto Line = [&](FShoe& S, const FVector& At, float& OutZ, FVector* OutNormal)
+    const auto Line = [&](FShoe& S, const FVector& At, float& OutZ, FVector* OutNormal, bool bLearns = true)
     {
         FHitResult Hit;
         const double Z = World.GetLocation().Z;
@@ -130,7 +163,7 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
         if (bPickSteps && Up > 1.f && Hit.GetComponent() != FloorThing && ((bWallBase && Up < FootWallBase) || (Up < LitterHigh && FootLitter(Hit)))) bHit = false;
         OutZ = bHit ? float(Hit.ImpactPoint.Z) : FloorZ;
         if (OutNormal) *OutNormal = bHit ? Hit.ImpactNormal : FVector::UpVector;
-        S.Learn(At, OutZ);
+        if (bLearns) S.Learn(At, OutZ);
     };
     for (int32 I = 0; I < 2; ++I)
     {
@@ -153,14 +186,51 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
             S.Asked = At;
             S.Age = 0.f;
             S.bAsked = true;
+            for (bool& bFelt : S.bFelt) bFelt = false;
+        }
+        // Under both ends of a shoe that is down or nearly so, and under its middle if there is an edge between heel and ball.
+        if (bPlayer && (bRests || bMeasure) && S.bSeen && (S.Load > .3f || S.bLands || S.High < 9.f))
+            for (const int32 Place : {int32(Heel), int32(Tip), int32(Middle)})
+            {
+                const FVector There = S.Flat[Place] + S.Goes * Dt;
+                if (S.bFelt[Place] && FVector::DistSquared2D(There, S.Felt[Place]) < FMath::Square(1.5)) continue;
+                if (Place == Middle && (!S.bFelt[Heel] || FMath::Abs(S.Felt[Heel].Z - S.Under - S.Climbs(S.Felt[Heel] - S.Asked)) < FootEdge)) { S.bFelt[Middle] = false; continue; }
+                float Z = 0.f;
+                Line(S, There, Z, nullptr, bRests);
+                S.Felt[Place] = FVector(There.X, There.Y, Z);
+                S.bFelt[Place] = true;
+            }
+        // One end of it is on the higher side of an edge: where that is under the sole, by halves, a line a picture until it is known to a centimetre.
+        if (bPlayer && bRests && S.bSeen && (S.Rests > .2f || S.bLands))
+        {
+            const auto Off = [&S](int32 Place) { return S.bFelt[Place] ? S.Felt[Place].Z - S.Under - S.Climbs(S.Felt[Place] - S.Asked) : 0.; };
+            const int32 End = Off(Middle) > FootEdge ? int32(Middle) : Off(Heel) > FootEdge ? int32(Heel) : Off(Tip) > FootEdge ? int32(Tip) : int32(INDEX_NONE);
+            if (End != S.EdgeEnd || FVector::DistSquared2D(S.Flat[Heel], S.EdgeFor) > FMath::Square(1.5))
+            {
+                S.EdgeEnd = End;
+                S.EdgeFor = S.Flat[Heel];
+                S.EdgeIn = 0.f;
+                S.EdgeOut = 1.f;
+            }
+            const FVector From = End == INDEX_NONE ? FVector::ZeroVector : S.Flat[End], To = End == Heel ? S.Flat[Middle] : S.Flat[Tread];
+            if (End != INDEX_NONE && (S.EdgeOut - S.EdgeIn) * FVector::Dist2D(From, To) > 1.2)
+            {
+                const float Half = (S.EdgeIn + S.EdgeOut) * .5f;
+                const FVector There = FMath::Lerp(From, To, double(Half));
+                float Z = 0.f;
+                Line(S, There, Z, nullptr, false);
+                (Z - S.Under - S.Climbs(There - S.Asked) > Off(End) * .5 ? S.EdgeIn : S.EdgeOut) = Half;
+            }
         }
         // The other end of the shoe if it stands, where it is going if it swings. Every other frame.
         if (bPlayer && ((GFrameCounter + I) & 1) == 0 && S.bNext) continue;
         const bool bAhead = S.Load < .5f && !S.bLands;
+        if (bRests && bPlayer && !bAhead) { S.bNext = false; continue; }
         FVector Way = bAhead ? S.Goes : S.Ankle - S.Ball;
         Way.Z = 0.;
         const double Far = bAhead ? FMath::Clamp(Way.Size() * .085, 9., 34.) : 4.;
-        const FVector There = (bAhead ? At : S.Ankle) + Way.GetSafeNormal() * Far;
+        const bool bHeelFirst = bRests && bPlayer && S.bSeen && FVector::DotProduct(Way, S.Ankle - S.Ball) > 0. && S.Goes.SizeSquared2D() < FMath::Square(150.);        // a small step back
+        const FVector There = (bHeelFirst ? S.Flat[Heel] : bAhead ? At : S.Ankle) + Way.GetSafeNormal() * Far;
         if (S.bNext && S.bAhead == bAhead && FVector::DistSquared2D(There, S.AskedNext) < FMath::Square(2.5)) continue;
         Line(S, There, S.Next, nullptr);
         S.AskedNext = There;
@@ -173,8 +243,10 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
 void FPalmFootGround::Report(const ACharacter& Owner, bool bShown)
 {
     const float N = FMath::Max(1, Sums.Count);
-    UE_LOG(LogTemp, Display, TEXT("PALM_FEET on=%d s=%.1f speed=%.0f gap_mean=%.2f gap_most=%.2f dig_most=%.2f slide=%.1f hip=%.1f/%.1f lines=%.2f short=%d"), bShown ? 1 : 0, Sums.Seconds, Owner.GetVelocity().Size2D(),
-        Sums.Hover / N, Sums.HoverMost, Sums.DigMost, Sums.SlideSeconds > 0.f ? Sums.Slide / Sums.SlideSeconds : 0.f, Sums.Low, Sums.High, float(Sums.Lines) / N * 2.f, Sums.Short);
+    // rest_: of the shoes that did not move, by heel, ball and tip, the same whatever the switches say. off: pictures in which one was more than a centimetre over the ground or half of one in it.
+    UE_LOG(LogTemp, Display, TEXT("PALM_FEET on=%d s=%.1f speed=%.0f gap_mean=%.2f gap_most=%.2f dig_most=%.2f slide=%.1f hip=%.1f/%.1f lines=%.2f short=%d rest_gap=%.2f rest_dig=%.2f rest_off=%d/%d rests=%d"), bShown ? 1 : 0, Sums.Seconds, Owner.GetVelocity().Size2D(),
+        Sums.Hover / N, Sums.HoverMost, Sums.DigMost, Sums.SlideSeconds > 0.f ? Sums.Slide / Sums.SlideSeconds : 0.f, Sums.Low, Sums.High, float(Sums.Lines) / N * 2.f, Sums.Short,
+        Sums.RestGap, Sums.RestDig, Sums.RestOff, Sums.Rest, bRests ? 1 : 0);
     Sums = FSums();
 }
 
@@ -215,7 +287,77 @@ void FPalmFootGround::FindBones(const FBoneContainer& Bones)
     }
 }
 
-void FPalmFootGround::Evaluate(FPoseContext& Output)
+/** palm.FootGround.Rests: where the floor of the clip goes for this shoe, and how the sole lies on it. Holds: whether the layer before this one holds it there. */
+void FPalmFootGround::Settle(int32 Side, float Holds, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn)
+{
+    FShoe& S = Shoes[Side];
+    FVector At[Places];
+    double Floor[Places];
+    for (int32 I = 0; I < Places; ++I)
+    {
+        At[I] = World.TransformPosition(Sole[I]);
+        Floor[I] = S.GroundAt(At[I], I);
+    }
+    const auto Off = [&](int32 I) { return Floor[I] - Floor[Tread] - S.Climbs(At[I] - At[Tread]); };        // an end that is off the slope under the ball is across an edge
+    const double Behind = Off(Heel), Before = Off(Tip);
+    if (!S.bFelt[Middle] && Behind > FootEdge) Floor[Middle] = Floor[Tread] + S.Climbs(At[Middle] - At[Tread]);
+
+    // How the sole lies. The heel alone on the higher side: it leans down over the edge until the clip takes the heel off. The tip alone: it leans up against it. The middle or the ball there: level.
+    const FVector Fore = (At[Tip] - At[Heel]).GetSafeNormal2D();
+    double Climbs = S.Climbs(Fore);
+    if (Behind > FootEdge && Off(Middle) < FootEdge)
+    {
+        const double Down = (Floor[Tip] - Floor[Heel]) / FMath::Max(8., FVector::Dist2D(At[Tip], At[Heel]) - FVector::Dist2D(At[Middle], At[Heel]) * (S.EdgeEnd == Heel ? S.EdgeIn : 0.f));
+        Climbs = FMath::Lerp(Climbs, Down, 1. - FMath::SmoothStep(1.5, 6., (Sole[Heel].Z - Sole[Tread].Z) * Scale));
+    }
+    else if (Before > FootEdge && Behind > -FootEdge) Climbs = (Floor[Tip] - Floor[Heel]) / FMath::Max(8., FVector::Dist2D(At[Tip], At[Heel]));
+    Climbs = FMath::Clamp(Climbs, -FootLeans, FootLeans);
+    const FVector Left(-Fore.Y, Fore.X, 0.);
+    const double Across = FMath::Clamp(S.Climbs(Left), -FootLeans, FootLeans), Near = 1. - FMath::SmoothStep(8., 24., double(S.High));
+    const FVector Way = Fore.IsZero() ? S.Normal : (FVector::UpVector - (Fore * Climbs + Left * Across) * Near).GetSafeNormal();
+    const float Wants = FMath::Max(Holds * (1.f - FMath::SmoothStep(2.2f, 4.2f, S.High)), (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D()))));
+    if (!bHas) { S.Tilt = Way; S.Rests = Wants; }
+    else if (Dt > 0.f)
+    {
+        S.Tilt = FMath::Lerp(S.Tilt, Way, double(FootEase(Dt, .045f))).GetSafeNormal();
+        S.Rests += (Wants - S.Rests) * FootEase(Dt, Wants > S.Rests ? .030f : .045f);
+    }
+    Turn = FQuat::FindBetweenNormals(FVector::UpVector, World.InverseTransformVectorNoScale(S.Tilt).GetSafeNormal());
+
+    // The floor of the clip at least so high that no place of the sole is in the ground: with it there the shoe touches.
+    double Touches = -1.e9, Lowest = 1.e9;
+    const auto Touch = [&](const FVector& Place, double On)
+    {
+        const double High = (Toe + Turn.RotateVector(Place - Toe)).Z * Scale;
+        Touches = FMath::Max(Touches, On - High);
+        Lowest = FMath::Min(Lowest, High);
+    };
+    for (int32 I = 0; I < Places; ++I) Touch(Sole[I], Floor[I]);
+    if (S.EdgeEnd != INDEX_NONE && Off(S.EdgeEnd) > FootEdge)
+    {
+        const int32 End = S.EdgeEnd, Next = End == Heel ? int32(Middle) : int32(Tread);
+        const FVector On = FMath::Lerp(At[End], At[Next], double(S.EdgeIn));
+        Touch(FMath::Lerp(Sole[End], Sole[Next], double(S.EdgeIn)), Floor[End] + S.Climbs(On - At[End]));
+    }
+
+    float Goal = float(Floor[Tread]);
+    if (S.bNext && S.bAhead && S.Load < .5f && S.Next - S.Under - S.Climbs(S.AskedNext - S.Asked) > 3.) Goal = S.Next;        // it must be over the kerb before it gets there
+    Goal = FMath::Lerp(Goal, float(Touches + FMath::Max(0., Lowest)), S.Rests);
+    const float Slides = float(S.Climbs(S.Goes)) * Dt;        // up a slope it climbs as it goes
+    if (!bHas) S.Soft = Goal;
+    else if (Dt > 0.f)
+    {
+        S.Soft += Slides;
+        S.Soft += (Goal - S.Soft) * FootEase(Dt, Goal > S.Soft ? .040f : FMath::Lerp(.065f, .035f, S.Load));
+    }
+    double Put = FMath::Lerp(double(S.Soft), Touches, double(S.Rests));
+    if (S.bLands) Put = FMath::Min(Put, Touches + 1.6 * S.High + .3);        // it is there when the clip is, however far down that may be
+    Put = FMath::Max(Put, Touches);
+    if (bHas && Dt > 0.f) Put = FMath::Clamp(Put, double(S.Put + Slides - FootFalls * Dt), double(S.Put + Slides + FootRises * Dt));
+    S.Put = float(Put);
+}
+
+void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
 {
     const float Dt = Step;
     Step = 0.f;
@@ -237,12 +379,17 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
     {
         const float Rise = float(Plane) - LastPlane;
         HipZ += Rise;
-        for (FShoe& S : Shoes) { S.Soft += Rise; S.Under += Rise; S.Next += Rise; S.KnownNum = 0; }
+        for (FShoe& S : Shoes)
+        {
+            S.Soft += Rise; S.Under += Rise; S.Next += Rise; S.Put += Rise; S.KnownNum = 0;
+            for (bool& bFelt : S.bFelt) bFelt = false;
+        }
     }
     LastPlane = float(Plane);
 
     FTransform Upper[2], Knee[2], Ankle[2];
-    FVector Toe[2];
+    FVector Toe[2], Sole[2][Places], Flat[2][Places];        // Flat: from the ball, as the clip has it, without the tilt. The lines go by that, so that no tilt changes what it comes from
+    FQuat Turn[2];
     float Low[2];
     for (int32 I = 0; I < 2; ++I)
     {
@@ -261,6 +408,16 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
             S.High = High;
         }
         S.Load = (1.f - FMath::SmoothStep(3.f, 11.f, High)) * (1.f - FMath::SmoothStep(70.f, 150.f, float(S.Goes.Size2D())));
+        Sole[I][Heel] = Ankle[I].TransformPosition(HeelIn[I]);
+        Sole[I][Tread] = Ankle[I].TransformPosition(TreadIn[I]);
+        Sole[I][Middle] = (Sole[I][Heel] + Sole[I][Tread]) * .5;
+        Sole[I][Tip] = Toes.TransformPosition(TipIn[I]);
+        for (int32 Place = 0; Place < Places; ++Place) Flat[I][Place] = Sole[I][Place] - Toe[I];
+        if (bRests)
+        {
+            Settle(I, Plan && Plan->bOn ? Plan->Shoes[I].Holds : 0.f, Sole[I], Toe[I], Plane, Scale, bMoves ? Dt : 0.f, Turn[I]);
+            continue;
+        }
 
         // By how much a place is above the slope the ball stands on: more than a few centimetres is an edge.
         const auto Above = [&S](const FVector& At, float Z)
@@ -292,6 +449,8 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
             S.Tilt = FMath::Lerp(S.Tilt, Way, double(FootEase(Dt, .06f))).GetSafeNormal();
         }
         S.Soft = FMath::Max(S.Soft, Least - High);        // whatever it is on its way to, neither end of it goes through the road
+        S.Put = S.Soft;
+        S.Rests = S.Load;
     }
 
     // The hip goes by the lower shoe as long as that one carries, and by the higher one once it swings.
@@ -306,7 +465,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
         FVector Slope = Under.Tilt * double(Under.Load) + Over.Tilt * double(Over.Load) + FVector(0., 0., .001);
         Slope = Slope.GetSafeNormal();
         const float Climb = float(-(Velocity.X * Slope.X + Velocity.Y * Slope.Y) / FMath::Max(.3, Slope.Z));
-        if (!bHas) { HipZ = Want; HipRate = Climb; Reach = 0.f; }
+        if (!bHas) { HipZ = Want; HipRate = Climb; Reach = ReachRate = 0.f; }
         else if (bMoves) FMath::CriticallyDampedSmoothing(HipZ, HipRate, Want, Climb, FMath::Min(Dt, .1f), FMath::GetMappedRangeValueClamped(FVector2f(150.f, 520.f), FVector2f(.12f, .075f), float(Velocity.Size2D())));
         HipZ = FMath::Clamp(HipZ, float(Plane) - 54.f, float(Plane) + 26.f);
         bHas = true;
@@ -316,28 +475,42 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
     for (int32 I = 0; I < 2; ++I)
     {
         // The clips themselves leave a planted sole a little in the floor or over it: that goes too, as long as it stands.
-        const double Own = Low[I] < 0.f ? -Low[I] : -FMath::Min(Low[I], 2.5f) * (1.f - FMath::SmoothStep(1.5f, 5.f, Low[I])) * Shoes[I].Load;
-        Goals[I] = Toe[I] + FVector(0., 0., ((Shoes[I].Soft - Plane) / Scale + FootSole + Own) * Blend);
+        const double Own = bRests ? 0. : Low[I] < 0.f ? -Low[I] : -FMath::Min(Low[I], 2.5f) * (1.f - FMath::SmoothStep(1.5f, 5.f, Low[I])) * Shoes[I].Load;
+        Goals[I] = Toe[I] + FVector(0., 0., (((bRests ? Shoes[I].Put : Shoes[I].Soft) - Plane) / Scale + FootSole + Own) * Blend);
     }
     double Down = ((HipZ - Plane) / Scale + FootSole) * Blend;
-    FQuat Turn[2];
     FVector Target[2];
-    double Most[2], Extra = 0.;
+    double Most[2], Full[2], Extra = 0., Needs = 0., Must = 0.;
     for (int32 I = 0; I < 2; ++I)
     {
         const FShoe& S = Shoes[I];
-        FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, World.InverseTransformVectorNoScale(S.Tilt).GetSafeNormal());
-        const double Angle = Tilt.GetAngle(), May = FMath::Min(Angle, FMath::DegreesToRadians(28.)) * S.Load * Blend;
-        Turn[I] = Angle > 1.e-4 ? FQuat::Slerp(FQuat::Identity, Tilt, May / Angle) : FQuat::Identity;
+        if (bRests) Turn[I] = FQuat::Slerp(FQuat::Identity, Turn[I], double(Blend));
+        else
+        {
+            FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, World.InverseTransformVectorNoScale(S.Tilt).GetSafeNormal());
+            const double Angle = Tilt.GetAngle(), May = FMath::Min(Angle, FMath::DegreesToRadians(28.)) * S.Load * Blend;
+            Turn[I] = Angle > 1.e-4 ? FQuat::Slerp(FQuat::Identity, Tilt, May / Angle) : FQuat::Identity;
+        }
         Target[I] = Goals[I] - Turn[I].RotateVector(Toe[I] - Ankle[I].GetLocation());        // the ball stays where it is, the ankle goes round it
         const FVector Joint = Upper[I].GetLocation();
         const double Whole = FVector::Dist(Joint, Knee[I].GetLocation()) + FVector::Dist(Knee[I].GetLocation(), Ankle[I].GetLocation());
         Most[I] = FMath::Max(FVector::Dist(Joint, Ankle[I].GetLocation()), .985 * Whole);
-        const double Flat = FVector::DistSquared2D(Joint, Target[I]), Stands = FMath::Sqrt(FMath::Max(0., Most[I] * Most[I] - Flat));
+        const double Wide = FVector::DistSquared2D(Joint, Target[I]), Stands = FMath::Sqrt(FMath::Max(0., Most[I] * Most[I] - Wide));
         Extra = FMath::Max(Extra, (Joint.Z + Down - Target[I].Z - Stands) * S.Load);
+        // The hip is on its way down before the shoe is there, and does not come up for a small step.
+        const float Takes = FMath::Max((1.f - FMath::SmoothStep(6.f, 14.f, S.High)) * (1.f - FMath::SmoothStep(110.f, 240.f, float(S.Goes.Size2D()))), S.bLands ? 1.f - FMath::SmoothStep(5.f, 14.f, S.High) : 0.f);
+        Needs = FMath::Max(Needs, (Joint.Z + Down - Target[I].Z - Stands) * Takes);
+        Full[I] = .998 * Whole;
+        if (S.bTouches && S.Rests > .5f) Must = FMath::Max(Must, Joint.Z + Down - Target[I].Z - FMath::Sqrt(FMath::Max(0., Full[I] * Full[I] - Wide)));
     }
     Extra = FMath::Min(Extra, 14.) * Blend;
-    if (bMoves) Reach += FMath::Min((float(Extra) - Reach) * FootEase(Dt, Extra > Reach ? .035f : .11f), Dt * (110.f + .3f * float(Velocity.Size2D())));
+    if (bRests)
+    {
+        Needs = FMath::Min(Needs, 16.) * Blend;
+        if (bMoves) FMath::CriticallyDampedSmoothing(Reach, ReachRate, float(Needs), 0.f, FMath::Min(Dt, .1f), Needs > Reach ? .035f : .10f);
+        Reach = FMath::Clamp(Reach, float(FMath::Min(Must, 20.) * Blend), 20.f);        // once a shoe is down it stays down
+    }
+    else if (bMoves) Reach += FMath::Min((float(Extra) - Reach) * FootEase(Dt, Extra > Reach ? .035f : .11f), Dt * (110.f + .3f * float(Velocity.Size2D())));
     Down -= Reach;
 
     if (Blend > 0.f)
@@ -356,7 +529,16 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
             const FVector Joint = Upper[I].GetLocation(), Now = Ankle[I].GetLocation();
             FVector Way = Target[I] - Joint;
             const double Long = Way.Size();
-            if (Long > Most[I]) { Way *= Most[I] / Long; ++Sums.Short; }
+            bool bThere = true;
+            if (Long > Most[I])
+            {
+                ++Sums.Short;
+                const double Wide = Way.SizeSquared2D(), Can = bRests ? FMath::Lerp(Most[I], FMath::Max(Most[I], Full[I]), double(Shoes[I].Rests)) : Most[I];
+                bThere = Long < Can + .3;
+                if (!bRests || Wide > Can * Can * .8) Way *= FMath::Min(1., Can / Long);
+                else Way.Z = FMath::Max(Way.Z, -FMath::Sqrt(Can * Can - Wide));        // it hangs over its place, and goes nowhere else
+            }
+            Shoes[I].bTouches = Shoes[I].Rests > .5f && (bThere || Shoes[I].bTouches);
             // The knee keeps its side. Nearly straight, it has none of its own, and goes where the thigh faces.
             const FVector Limb = (Now - Joint).GetSafeNormal();
             FVector Bend = Knee[I].GetLocation() - (Joint + Now) * .5;
@@ -376,6 +558,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
             Moved[I] = Ankle[I].GetLocation() - Was - Shift;
             Low[I] += float(Ankle[I].GetLocation().Z - Was.Z);
             Toe[I] = Ankle[I].GetLocation() + Turn[I].RotateVector(Toe[I] - Was);
+            for (FVector& Place : Sole[I]) Place = Ankle[I].GetLocation() + Turn[I].RotateVector(Place - Was);
         }
         Output.Pose[HipBone] = Hip.GetRelativeTransform(Base);
     }
@@ -385,6 +568,15 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
     {
         FShoe& S = Shoes[I];
         const FVector Now = World.TransformPosition(Toe[I]);
+        Clear[I] = 1000.f;
+        Lies[I] = World.InverseTransformVectorNoScale(S.Normal).GetSafeNormal();
+        for (int32 Place = 0; Place < Places; ++Place)
+        {
+            const FVector There = World.TransformPosition(Sole[I][Place]);
+            Clear[I] = FMath::Min(Clear[I], float(There.Z) - S.GroundAt(There, Place) - (Blend > .5f ? FootSole * float(Scale) : 0.f));
+            S.Flat[Place] = World.TransformPosition(Toe[I] + Flat[I][Place]);
+        }
+        S.Flat[Heel] += (S.Flat[Tread] - S.Flat[Heel]).GetSafeNormal2D() * FootBarely;
         if (bMoves) S.Goes = S.bSeen && Dt < .1f ? ((Now - S.Ball) / Dt).GetClampedToMaxSize(1600.) : FVector::ZeroVector;
         if (bPlayer && bMoves && S.Load > .95f)
         {
@@ -397,6 +589,14 @@ void FPalmFootGround::Evaluate(FPoseContext& Output)
                 ++Sums.Count;
             }
             if (S.bSeen && Gap < 3.f) { Sums.Slide += float(S.Goes.Size2D()) * Dt; Sums.SlideSeconds += Dt; }
+        }
+        S.Still = S.bSeen && bMoves && S.Load > .5f && S.Goes.SizeSquared() < FMath::Square(35.) ? S.Still + Dt : bMoves ? 0.f : S.Still;
+        if (bPlayer && bMoves && S.Still > .05f)
+        {
+            Sums.RestGap = FMath::Max(Sums.RestGap, Clear[I]);
+            Sums.RestDig = FMath::Max(Sums.RestDig, -Clear[I]);
+            Sums.RestOff += Clear[I] > 1.f || Clear[I] < -.5f ? 1 : 0;
+            ++Sums.Rest;
         }
         S.Ball = Now;
         S.Ankle = World.TransformPosition(Ankle[I].GetLocation());

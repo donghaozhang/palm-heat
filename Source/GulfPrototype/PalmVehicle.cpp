@@ -8,6 +8,7 @@
 #include "PalmPoliceNear.h"
 #include "PalmRide.h"
 #include "PalmSound.h"
+#include "PalmStagger.h"
 #include "PalmTurns.h"
 #include "PalmVehicleCabin.h"
 #include "PalmWorldDamage.h"
@@ -1145,7 +1146,7 @@ void APalmVehicle::Knock(ACharacter& Person, const FHitResult& Hit, const FVecto
     {
         const FVector Push = -Normal * FMath::Min(Closing, 900.f) + Side * 240.f;
         if (Damage > 0.f) Person.LaunchCharacter(Push + FVector(0, 0, 150.f), true, true);
-        else Legs->Velocity = Push;
+        else if (!PalmStagger::Hit(&Person, There - FVector(0., 0., 45.) - Side * 18., (Side - Normal * .6f).GetSafeNormal2D() * (70.f + Closing * .2f), this, EPalmHurt::Car)) Legs->Velocity = Push;      // touched, not hurt: he steps out of its way
         if (Ped) Ped->Alarm(There - Side * 200.f);
     }
     const float Kmh = GetSpeedKmh();

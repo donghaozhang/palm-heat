@@ -59,6 +59,8 @@ private:
         float EdgeIn = 0.f, EdgeOut = 1.f;                      // between that place and the next one the edge is somewhere from here to there
         FVector EdgeFor = FVector::ZeroVector;
         float Rests = 0.f;               // 1: it touches the ground with its lowest place, 0: it is as high over it as in the clip
+        float Leaves = 0.f;              // 1: it has gone over the edge it stood on, and carries nobody any more
+        bool bLeaves = false;
         float Put = 0.f;                 // the height in the world to which the floor of the clip is brought for it
         float Comes = 0.f;               // the ground in the world on which it will stand once it is down
         float Still = 0.f;               // seconds it has not moved, for the log

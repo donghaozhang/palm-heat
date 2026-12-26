@@ -25,6 +25,8 @@ struct FPalmFootGround
     float Clear[2] = {0.f, 0.f};
     /** The ground under each of them, which way it faces, in the space of the mesh. */
     FVector Lies[2] = {FVector::UpVector, FVector::UpVector};
+    /** Game thread, before TakeInputs: something else has just put him down, a car as he got out. His shoes are on the ground already, so there is no fading in: all of it from the first picture on. */
+    bool bPutDown = false;
 
 private:
     enum { Heel, Middle, Tread, Tip, Places };        // under a sole, from behind

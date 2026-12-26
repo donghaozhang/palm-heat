@@ -160,6 +160,10 @@ float Ramp(float X, float From, float To)
 {
     return FMath::SmoothStep(0.f, 1.f, FMath::Clamp((X-From)/(To-From), 0.f, 1.f));
 }
+bool LowCockpit(const FString& Id)
+{
+    return Id == TEXT("Scythe") || Id == TEXT("Meteora") || Id == TEXT("Vespera");
+}
 float DoorAngleFraction(float IntoSeat, float ApproachFraction)
 {
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
@@ -1202,8 +1206,9 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     Speed = VerticalSpeed = Throttle = Steering = 0.f;
     bBrake = bDescend = false;
     Road.ResetMotion();
-    const float ApproachSeconds = HasBoardingLegs() ? FMath::Max(.57f, ApproachLength / 158.f) : FMath::Max(.22f, ApproachLength / 235.f);
-    float TransferSeconds = 1.04f;
+    const float ApproachSeconds = (!PackRow && LowCockpit(ModelId)) ? FMath::Max(.52f, ApproachLength / 156.f) : HasBoardingLegs() ? FMath::Max(.57f, ApproachLength / 158.f) : FMath::Max(.22f, ApproachLength / 235.f);
+    const bool Low = !PackRow && LowCockpit(ModelId);
+    float TransferSeconds = Low ? 1.68f : 1.04f;
     if (HasBoardingLegs())
     {
         PlanFootsteps();
@@ -1232,7 +1237,13 @@ bool APalmVehicle::IsBoardWalkEnabled() { return GPalmBoardWalk != 0; }
 
 float APalmVehicle::BoardingDoorFraction(float IntoSeat) const
 {
-    const float Today = DoorAngleFraction(IntoSeat, ApproachFraction);
+    float Today = DoorAngleFraction(IntoSeat, ApproachFraction);
+    if (!PackRow && LowCockpit(ModelId))
+    {
+        const float Phase = (IntoSeat - ApproachFraction) / (1.f - ApproachFraction);
+        Today = Ramp(IntoSeat, ApproachFraction * .56f, ApproachFraction + (1.f - ApproachFraction) * .16f)
+            * (1.f - Ramp(Phase, .77f, 1.f));
+    }
     if (DoorPreOpen <= 0.f || BoardingPhase != EBoardingPhase::Enter) return Today;
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
     return FMath::Max(Today, DoorPreOpen * (1.f - Ramp(SeatPhase, .69f, 1.f)));
@@ -1770,8 +1781,9 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
         ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
         ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
-        BoardingDuration = 1.22f;
-        ApproachFraction = .19f;
+        const bool Low = !PackRow && LowCockpit(ModelId);
+        BoardingDuration = Low ? 2.16f : 1.22f;
+        ApproachFraction = Low ? .24f : .19f;
         if (HasBoardingLegs())
         {
             PlanFootsteps();
@@ -1891,6 +1903,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         PosePalmettoBoarding(IntoSeat);
         return;
     }
+    const bool Low = !PackRow && LowCockpit(ModelId);
     const float Approach = Ramp(IntoSeat, 0.f, ApproachFraction);
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
     SetDoorOpening(DoorSide, BoardingDoorFraction(IntoSeat));
@@ -1927,6 +1940,15 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             Remaining -= Segment;
         }
     }
+    else if (Low)
+    {
+        // Pass behind the swing of the leading edge. Fold into the seat
+        // outside the roof line, then slide the hips across the threshold.
+        const float Across = Ramp(SeatPhase, .18f, .85f);
+        Root = Mix(BoardingDoor, BoardingSeat, Across);
+        const float Tuck = Ramp(SeatPhase, .04f, .42f) * (1.f - Ramp(SeatPhase, .53f, .89f));
+        Root.AddToTranslation(FVector(-15.f * Tuck, DoorSide * 5.f * Tuck, -6.f * Tuck));
+    }
     else
     {
         FTransform Sill = Mix(BoardingDoor, BoardingSeat, .49f);
@@ -1936,9 +1958,11 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     }
     Rider->SetRelativeTransform(Root);
     const bool bEntryOnLeft = DoorSide < 0.f;
-    const float FarLeg = Ramp(SeatPhase, .01f, .62f), NearLeg = Ramp(SeatPhase, .35f, .95f);
-    const float FarArm = Ramp(SeatPhase, .18f, .83f), NearArm = Ramp(SeatPhase, .27f, .99f);
-    const float Weights[] = {Ramp(SeatPhase, .05f, .96f), bEntryOnLeft ? NearLeg : FarLeg, bEntryOnLeft ? FarLeg : NearLeg,
+    const float FarLeg = Low ? Ramp(SeatPhase, .10f, .58f) : Ramp(SeatPhase, .01f, .62f);
+    const float NearLeg = Low ? Ramp(SeatPhase, .33f, .79f) : Ramp(SeatPhase, .35f, .95f);
+    const float FarArm = Low ? Ramp(SeatPhase, .06f, .55f) : Ramp(SeatPhase, .18f, .83f);
+    const float NearArm = Low ? Ramp(SeatPhase, .14f, .62f) : Ramp(SeatPhase, .27f, .99f);
+    const float Weights[] = {Low ? Ramp(SeatPhase, .07f, .66f) : Ramp(SeatPhase, .05f, .96f), bEntryOnLeft ? NearLeg : FarLeg, bEntryOnLeft ? FarLeg : NearLeg,
         bEntryOnLeft ? NearArm : FarArm, bEntryOnLeft ? FarArm : NearArm};
     for (int32 Index = 0; Index < StandingBones.Num(); ++Index)
         Rider->BoneSpaceTransforms[Index].Blend(StandingBones[Index], SeatedBones[Index], Weights[BoardingLimbs[Index]]);
@@ -1959,17 +1983,30 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         Twist(TEXT("calf_l"), FVector::XAxisVector, -FMath::Max(0.f, Swing) * 22.f);
         Twist(TEXT("calf_r"), FVector::XAxisVector, -FMath::Max(0.f, -Swing) * 22.f);
     }
-    const float Duck = FMath::Sin(SeatPhase * PI);
-    if (Duck > .001f) Twist(TEXT("spine_01"), FVector::XAxisVector, -Duck * 15.f);
+    const float Duck = Low ? Ramp(SeatPhase, .04f, .37f) * (1.f - Ramp(SeatPhase, .61f, .89f)) : FMath::Sin(SeatPhase * PI);
+    if (Duck > .001f)
+    {
+        Twist(TEXT("spine_01"), FVector::XAxisVector, -Duck * (Low ? 23.f : 15.f));
+        if (Low) Twist(TEXT("neck_01"), FVector::XAxisVector, -Duck * 10.f);
+    }
     const float OpenReach = Ramp(Approach, .42f, .96f) * (1.f - Ramp(SeatPhase, .04f, .55f));
     const float CloseReach = .80f * Ramp(SeatPhase, .48f, .68f) * (1.f - Ramp(SeatPhase, .81f, .98f));
-    const float Reach = FMath::Max(OpenReach, CloseReach);
+    // Release the outside pull before passing the door, then reach only
+    // for the inner armrest once the elbow is inside the cockpit.
+    const float Reach = Low ? FMath::Max(OpenReach * (1.f - Ramp(SeatPhase, .03f, .23f)),
+        .52f * Ramp(SeatPhase, .69f, .78f) * (1.f - Ramp(SeatPhase, .87f, .99f))) : FMath::Max(OpenReach, CloseReach);
     if (Reach > .001f)
     {
         const auto* Seat = FindSeat(ModelId);
         const FName Hand = bEntryOnLeft ? TEXT("hand_l") : TEXT("hand_r");
         const FVector HandNow = Root.TransformPosition(Rider->GetBoneTransformByName(Hand, EBoneSpaces::ComponentSpace).GetLocation());
         FVector Handle(Seat->Pelvis.X + 6.f, DoorSide * Dimensions.Y * .5f, Seat->Pelvis.Z + 37.f);
+        if (Low)
+        {
+            Handle.Z = Dimensions.Z * .56f;
+            Handle.X -= 13.f;
+            if (SeatPhase > .5f) Handle.Y -= DoorSide * 15.f;
+        }
         if (const auto* Door = bEntryOnLeft ? LeftDoor.Get() : RightDoor.Get())
         {
             const FVector Hinge = Door->GetRelativeLocation();
@@ -2330,7 +2367,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         IntoSeat = (GExit.Slide == 3 ? GExit.StepInto : GExit.CutInto) * (1.f - Blend);
         Progress = Blend;
     }
-    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && DoorAngleFraction(IntoSeat, ApproachFraction) > .035f)
+    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && BoardingDoorFraction(IntoSeat) > .035f)
     {
         PlayCue(TEXT("car_door_open"), .65f);
         bPlayedDoorOpen = true;

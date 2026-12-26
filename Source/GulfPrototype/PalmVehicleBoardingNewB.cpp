@@ -44,8 +44,11 @@ static FAutoConsoleVariableRef CVarPalmBoardTouch(TEXT("palm.Board.Touch"), GPal
     TEXT("0: the wrist stops short of the place and the soles hover, as before."));
 static int32 GPalmBoardTilt = 1;
 static FAutoConsoleVariableRef CVarPalmBoardTilt(TEXT("palm.Board.Tilt"), GPalmBoardTilt,
-    TEXT("1: with palm.Board.Touch 1 a car that stands crooked, on a slope or with wheels on a kerb, by up to fifteen degrees, has the same way in and out as on level ground. On the street he stands upright, each shoe flat on the ground that is there, and goes over into the lean of the car on his way through the door. Getting out he ends with his soles on the ground. 2: on level ground, too, the elbow at the window frame points where it does on a slope. ")
+    TEXT("1: with palm.Board.Touch 1 a car that stands crooked, on a slope or with wheels on a kerb, by up to fifteen degrees, has the same way in and out as on level ground. On the street he stands upright, each shoe flat on the ground that is there, and goes over into the lean of the car on his way through the door. Getting out he ends with his soles on the ground. ")
     TEXT("0: from three degrees on it is the plain blend, and he ends four centimetres above the ground, as before."));
+static int32 GPalmBoardElbow = 1;
+static FAutoConsoleVariableRef CVarPalmBoardElbow(TEXT("palm.Board.Elbow"), GPalmBoardElbow,
+    TEXT("1: while his hand is on the window frame the elbow stays behind and below the shoulder. 0: it points out and down, and at the low sports car it is thrown from behind him to before him within two frames, as before."));
 static int32 GPalmBoardFit = 1;
 static FAutoConsoleVariableRef CVarPalmBoardFit(TEXT("palm.Board.Fit"), GPalmBoardFit,
     TEXT("1: one line PALM_BOARD_FIT for every getting in and out at a left door: how deep the leaf went into the figure and where, what was left under the roof and over the sill, how far the hand was off the door, by how many degrees the car stood crooked, and how far the shoes that stood were over the ground there, most and least. 0: none."));
@@ -1262,6 +1265,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     // A shoe on the street lies flat on the ground under it, and no nearer to the car than beside its sill. Where the heel would be up on a kerb and the ball beside it, it goes a little aside, to where all of it
     // has the same ground.
     struct FTread { float Floor; FVector On, Lies, Ankle; };
+    constexpr float NbThing = 30.f;         // what is so much higher or lower than the ground about is a bench or a wall, and no step
     const auto Tread = [&](const FVector2D& Want, float Toe, float Guess)
     {
         const FVector2D Points(FMath::Cos(FMath::DegreesToRadians(Toe)), FMath::Sin(FMath::DegreesToRadians(Toe)));
@@ -1270,23 +1274,27 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             if (FMath::Abs(Point.X) < Car.Dimensions.X * .5) Point.Y -= FMath::Max(0., S.Street.Put(FVector(Point.X, Point.Y, Guess)).Y + FMath::Abs(Hinge.Y) + 14.);
             return Point;
         };
-        const auto Edge = [&](const FVector2D& Point, const FGround& G, float& OutTop)        // how far the ground under heel, ball and tip is off the slope the middle lies on
+        const auto Edge = [&](const FVector2D& Point, const FGround& G, float* OutTop)        // how far the ground under heel, ball and tip is off the slope the middle lies on
         {
             double Most = 0.;
-            OutTop = G.High;
+            if (OutTop) *OutTop = G.High;
             for (const FVector2D& Of : {FVector2D(-8., 0.), FVector2D(14., 5.), FVector2D(14., -5.), FVector2D(23., 3.), FVector2D(23., -3.)})
             {
                 const FVector2D There = Point + Points * Of.X + FVector2D(-Points.Y, Points.X) * Of.Y;
                 const float High = FloorAt(There, G.High);
+                if (Most > 3. && !OutTop) break;
+                if (FMath::Abs(High - G.High) > NbThing) { Most = 99.; continue; }          // he does not stand there, nor on top of it
                 Most = FMath::Max(Most, FMath::Abs(High - NbLevel - FVector::DotProduct(G.At - FVector(There.X, There.Y, NbLevel), G.Lies) / FVector::DotProduct(S.Street.Up, G.Lies)));
-                OutTop = FMath::Max(OutTop, High);
+                if (OutTop) *OutTop = FMath::Max(*OutTop, High);
             }
             return Most;
         };
         FVector2D Point = Beside(Want);
         FGround G = GroundAt(Point, Guess);
+        const bool bThing = FMath::Abs(G.High - Guess) > NbThing;
+        if (bThing) G = FGround{Guess, S.Street.Put(FVector(Point.X, Point.Y, Guess)), S.Street.Up};
         float Top;
-        if (Edge(Point, G, Top) > 3.)
+        if (Edge(Point, G, &Top) > 3. || bThing)
         {
             bool bFound = false;
             for (int32 I = 0; !bFound && I < 32; ++I)
@@ -1294,8 +1302,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
                 const double Round = I * UE_DOUBLE_PI / 4., Far = 6. + 4. * (I / 8);
                 const FVector2D Try = Beside(Point + FVector2D(FMath::Cos(Round), FMath::Sin(Round)) * Far);
                 const FGround There = GroundAt(Try, Guess);
-                float Unused;
-                if (Edge(Try, There, Unused) > 3.) continue;
+                if (FMath::Abs(There.High - Guess) > NbThing || Edge(Try, There, nullptr) > 3.) continue;
                 Point = Try;
                 G = There;
                 bFound = true;
@@ -1360,16 +1367,14 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             const FVector Sole = S.Street.Key(NbStride(From, Pc, U)) - FVector(0., 0., Raised + AnkleUp);
             const double Yaw = FMath::DegreesToRadians(double(Was + Turns * U));
             double Top = -1.e9;
-            for (const double Along : {-9., 8., 24.}) Top = FMath::Max(Top, double(FloorAt(FVector2D(Sole) + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * Along, float(Sole.Z))));
+            for (const double Along : {8., -9., 24.})
+            {
+                const float High = FloorAt(FVector2D(Sole) + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * Along, float(Sole.Z));
+                if (FMath::Abs(High - Down.Floor) < NbThing) Top = FMath::Max(Top, double(High));
+            }
             return Top - Sole.Z;
         };
-        const auto Under = [&]()
-        {
-            double Most = -1.e9;
-            for (int32 I = 1; I < 8; ++I) Most = FMath::Max(Most, Asks(I * .125));
-            return Most;
-        };
-        if (Under() <= -.5) return Down.Floor;
+        if (FMath::Max3(Asks(.15), Asks(.5), Asks(.85)) <= -1.5) return Down.Floor;         // nothing in the way
         const double Climb = Tall(Down.Ankle - From);
         Pc.Climb = float(FMath::Abs(Climb) > .01 ? Climb : .01);
         for (int32 I = 1; I < 8; ++I) Pc.Lift = FMath::Min(26.f, Pc.Lift + FMath::Max(0.f, float((Asks(I * .125) + 1.5) / FMath::Sin(I * .125 * UE_DOUBLE_PI))));
@@ -1634,9 +1639,9 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         S.Holds[0].Off -= Sooner;
         S.Holds[1].On -= Sooner;
     }
-    S.Odd = !S.Street.bOn ? 0.f : GPalmBoardTilt > 1 ? 1.f : FMath::Max(NbRamp(float(NbLeans(S.Street.Up.Z)), .6f, 3.f), NbRamp(FMath::Abs(FloorStance), 2.f, 8.f));
+    S.Odd = !S.Street.bOn ? 0.f : FMath::Max(NbRamp(float(NbLeans(S.Street.Up.Z)), .6f, 3.f), NbRamp(FMath::Abs(FloorStance), 2.f, 8.f));
     // The arm that holds the window frame comes to point the way its elbow should go, and beside a car that leans the elbow would jump over to the other side of it. There it stays behind him.
-    if (S.Street.bOn) S.Holds[2].Pole = FMath::Lerp(S.Holds[2].Pole, FVector(-.83, -.25, -.5), double(S.Odd));
+    if (GPalmBoardElbow != 0 && S.bTouch) S.Holds[2].Pole = FVector(-.83, -.25, -.5);
     for (int32 Leg = 0; Leg < 2; ++Leg)
     {
         if (!S.bOut) S.Foot[Leg].Lies0 = S.Foot[Leg].Pieces[0].Lies;

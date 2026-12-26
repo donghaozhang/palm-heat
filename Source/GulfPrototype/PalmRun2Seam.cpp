@@ -182,6 +182,8 @@ void FPalmRun2SeamEase::Evaluate(FPoseContext& Output, const UAnimSequenceBase* 
     const uint16 Now = Bones.GetSerialNumber();
     if (!bResolved || Now != Serial)
     {
+        const bool bSame = bResolved && Asset == Bones.GetAsset() && PalmPoseKeeps(SeenAt);
+        Asset = Bones.GetAsset();
         static const FName Names[Tracked] = {TEXT("pelvis"), TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05"),
             TEXT("neck_01"), TEXT("neck_02"), TEXT("head")};
         bUsable = true;
@@ -197,8 +199,9 @@ void FPalmRun2SeamEase::Evaluate(FPoseContext& Output, const UAnimSequenceBase* 
         }
         Serial = Now;
         bResolved = true;
-        bHave = bActive = false;
+        if (!bSame || !bUsable) bHave = bActive = false;
     }
+    SeenAt = GFrameCounter;
     if (!bUsable) return;
 
     FQuat In[Tracked];

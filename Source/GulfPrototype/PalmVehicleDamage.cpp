@@ -440,9 +440,15 @@ void APalmVehicle::UpdateDamageMaterials()
             if (!Original || !Original->GetMaterial()) continue;
             bool bGlass = false;
             UMaterialInstanceDynamic* MID = nullptr;
-            if (PackRow)
+            // Native clearcoat already implements the four damage dishes. Keep
+            // its seam texture and the instance that also receives the rain.
+            if (!PackRow && Original->GetMaterial()->GetFName() == TEXT("M_PalmCarPaint"))
             {
-
+                MID = Cast<UMaterialInstanceDynamic>(Original);
+                if (!MID) continue;
+            }
+            else if (PackRow)
+            {
                 MID = Cast<UMaterialInstanceDynamic>(Original);
                 if (!MID)
                 {
@@ -520,6 +526,25 @@ void APalmVehicle::UpdateDamageMaterials()
                 MID->SetVectorParameterValue(Centres[I],FLinearColor(LocalCentre.X,LocalCentre.Y,LocalCentre.Z,Radius));
                 MID->SetVectorParameterValue(Pushes[I],FLinearColor(LocalOffset.X,LocalOffset.Y,LocalOffset.Z,Level));
             }
+            // The trim was built in this piece's local frame. Door opening
+            // must not rotate the dent a second time. Never include the light
+            // guides or the other components attached to a wheel or the body.
+            if (!PackRow && Which < 3 && Slot == 0 && !bGlass)
+                for (USceneComponent* Child : Piece->GetAttachChildren())
+                {
+                    if (!Child || !Child->ComponentHasTag(TEXT("CoachTrim"))) continue;
+                    UStaticMeshComponent* Added = Cast<UStaticMeshComponent>(Child);
+                    UMaterialInstanceDynamic* Trim = Added ? Cast<UMaterialInstanceDynamic>(Added->GetMaterial(0)) : nullptr;
+                    if (!Trim) continue;
+                    for (int32 I = 0; I < 4; ++I)
+                    {
+                        FLinearColor Centre, Push;
+                        if (MID->GetVectorParameterValue(FHashedMaterialParameterInfo(Centres[I]), Centre))
+                            Trim->SetVectorParameterValue(Centres[I], Centre);
+                        if (MID->GetVectorParameterValue(FHashedMaterialParameterInfo(Pushes[I]), Push))
+                            Trim->SetVectorParameterValue(Pushes[I], Push);
+                    }
+                }
             if (PackRow && !bGlass) MID->SetScalarParameterValue(StruckName, bShaped ? 1.f : 0.f);        // where the paint is gone is in the colours of the vertices
         }
         if (bInstall && GCarSkin)

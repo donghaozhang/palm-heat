@@ -235,8 +235,6 @@ class Part:
 
     def finish(self):
         verts = np.vstack(self.vertices)
-        if self.cursor > 65535:
-            raise ValueError("split detail batch, more than 65535 vertices")
         # 0.01 cm positions, signed normal, perceptual colour, roughness and metallic.
         if np.max(abs(verts[:, :3])) >= 300.0 or not np.all(np.isfinite(verts)):
             raise ValueError("invalid detail coordinates")
@@ -246,16 +244,35 @@ class Part:
         c[:, :3] = np.sqrt(c[:, :3])
         c = np.rint(c * 255).astype("u1")
         v = np.column_stack([p.view("u1").reshape(-1, 6), n.view("u1").reshape(-1, 6), c])
-        arrays = []
+        # Join closed rings only when every packed attribute is identical.
+        # Keep material sections independent, preserve triangle order and
+        # assign indices in source order for locality. Test the 16-bit limit
+        # before narrowing any index, after removing unused and repeated rows.
+        keys = np.ascontiguousarray(v).view("V17").ravel()
+        rows, arrays, total = [], [], 0
         for batch in self.indices:
-            idx = np.vstack(batch) if batch else np.empty((0, 3), int)
-            assert ((idx >= 0) & (idx < len(p))).all()
+            if not batch:
+                arrays.append(np.empty((0, 3), "<u2"))
+                continue
+            idx = np.vstack(batch)
+            if (idx < 0).any() or (idx >= len(p)).any():
+                raise ValueError("detail triangle outside batch")
             a, b, c2 = np.moveaxis(p[idx].astype("f8"), 1, 0)
-            ok = np.linalg.norm(np.cross(b - a, c2 - a), axis=-1) > 2.0
-            arrays.append(idx[ok].astype("<u2"))
+            valid = np.linalg.norm(np.cross(b - a, c2 - a), axis=-1) > 2.0
+            used, corners = np.unique(idx[valid].ravel(), return_inverse=True)
+            _, first, groups = np.unique(keys[used], return_index=True, return_inverse=True)
+            order = np.argsort(first)
+            end = total + len(order)
+            if end > 65535:
+                raise ValueError("split detail batch, more than 65535 vertices")
+            remap = np.empty(len(order), "<u2")
+            remap[order] = np.arange(total, end)
+            arrays.append(remap[groups[corners]].reshape(-1, 3))
+            rows.append(v[used[first[order]]])
+            total = end
         return (
-            struct.pack("<III", len(p), *(len(x) * 3 for x in arrays))
-            + v.tobytes()
+            struct.pack("<III", total, *(x.size for x in arrays))
+            + b"".join(r.tobytes() for r in rows)
             + b"".join(a.tobytes() for a in arrays)
         )
 

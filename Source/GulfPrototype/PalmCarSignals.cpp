@@ -483,7 +483,9 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         Entry.Rise = FMath::FInterpTo(Entry.Rise, Entry.RiseTo, DeltaSeconds, 6.f);
         const double Off2 = FVector::DistSquared(V->GetActorLocation(), Eye);
         const bool bThrows = Road > .02f && Off2 < PoolNearby * PoolNearby && FMath::Abs(Entry.Rise) < 130.f && V->GetActorUpVector().Z > .9;
-        Entry.Beam = FMath::FInterpConstantTo(Entry.Beam, bLit && bThrows && !Entry.bOwnBeam ? 1.f : 0.f, DeltaSeconds, 2.5f);
+        static const FName FoldedPods(TEXT("PalmPodsFolded"));
+        const bool bEmit = bLit && bThrows && !Entry.bOwnBeam && !V->ActorHasTag(FoldedPods);
+        Entry.Beam = FMath::FInterpConstantTo(Entry.Beam, bEmit ? 1.f : 0.f, DeltaSeconds, 2.5f);
         if (bThrows && Entry.Beam > .02f && DeadAhead != 3 && PoolsIn < (bSpare ? MostPools / 2 : MostPools))
             Lay(Pools, PoolsIn, *V, Entry.Front - 90., Entry.Middle + ToGood(DeadAhead), Entry.Rise, 1200. * Entry.Beam, (DeadAhead ? 300. : 500.) * FMath::Sqrt(Entry.Beam));
         if (bThrows && bLit && Entry.bBrakes && DeadBehind != 3 && Off2 < 5000. * 5000.)
@@ -507,7 +509,9 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const bool bWithin = Close && Close->Signal(*V, Entry.bBrakes ? 1.f : 0.f, Entry.bBacks ? 1.f : 0.f, bBlinks && Entry.Turn != 1 ? 1.f : 0.f, bBlinks && Entry.Turn != -1 ? 1.f : 0.f);
         const float Outside = bWithin ? Close->Outside(*V, Eye) : 1.f;
         // Close by one sees the lamps of the others shine themselves; a glow there would be a white ball on their paint. It grows with the distance.
-        const float Grown = Outside * (V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2))));
+        static const FName Integrated(TEXT("PalmIntegratedOptics"));
+        const float BrakeHalo = V->ActorHasTag(Integrated) ? FMath::SmoothStep(820.f, 1980.f, float(FMath::Sqrt(Off2))) : 1.f;
+        const float Grown = BrakeHalo * Outside * (V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2))));
         if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})
                 if (!(DeadBehind & (Side > 0.f ? 2 : 1)) && (!bBlinks || (Entry.Turn != 2 && Entry.Turn != int32(Side))))         // beside the red glow nobody would see the yellow one

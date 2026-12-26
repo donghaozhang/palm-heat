@@ -139,9 +139,11 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
         for (FShoe& Shoe : Shoes) Shoe = FShoe();
     }
     const bool bNav = Move->MovementMode == MOVE_NavWalking;
-    bOn = Move->IsMovingOnGround() && (bNav || Move->CurrentFloor.IsWalkableFloor());
+    const bool bFloor = !bNav && Move->CurrentFloor.IsWalkableFloor();
+    bPutDown &= bRests && Move->IsMovingOnGround();
+    bOn = Move->IsMovingOnGround() && (bNav || bFloor || bPutDown);        // the first picture after a car may come before he knows his floor
     if (!bOn) return;
-    FloorZ = float(bNav ? World.GetLocation().Z - 2. : Move->CurrentFloor.HitResult.ImpactPoint.Z);
+    FloorZ = float(bFloor ? Move->CurrentFloor.HitResult.ImpactPoint.Z : World.GetLocation().Z - 2.);
     if (GFootFrame != GFrameCounter) { GFootFrame = GFrameCounter; GFootLeft = PalmCity::Now(Scene).Late > .2f ? FootCrowdLinesLate : FootCrowdLines; }
 
     static const FName Balls[] = {TEXT("ball_l"), TEXT("ball_r")}, Ankles[] = {TEXT("foot_l"), TEXT("foot_r")};
@@ -172,6 +174,11 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
         {
             S.Ball = Mesh->GetSocketLocation(Balls[I]);
             S.Ankle = Mesh->GetSocketLocation(Ankles[I]);
+            if (bRests)
+            {
+                S.Goes = FVector::ZeroVector;
+                S.EdgeEnd = INDEX_NONE;
+            }
         }
         const FVector At = S.Ball + S.Goes * Dt;
         S.Age += Dt;
@@ -365,6 +372,13 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
     if (!bOn && Blend <= 0.f) { bHas = false; Shoes[0].bSeen = Shoes[1].bSeen = false; return; }
     const bool bKnown = Shoes[0].bAsked && Shoes[1].bAsked;        // the people in the street wait for their turn: until then there is nothing to go by
     Blend = FMath::Clamp(Blend + (bOn && bShow && bKnown ? Dt / .12f : -Dt / .10f), 0.f, 1.f);
+    const bool bAnew = bPutDown && bOn && bShow && bKnown;
+    bPutDown &= !bKnown;
+    if (bAnew)
+    {
+        Blend = 1.f;
+        bHas = Shoes[0].bSeen = Shoes[1].bSeen = false;
+    }
     if (!bShow && !bOn) return;
     const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
     if (!bBones || Serial != Bones.GetSerialNumber()) FindBones(Bones);
@@ -515,7 +529,8 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
     if (bRests)
     {
         Needs = FMath::Min(Needs, 16.) * Blend;
-        if (bMoves) FMath::CriticallyDampedSmoothing(Reach, ReachRate, float(Needs), 0.f, FMath::Min(Dt, .1f), Needs > Reach ? .035f : .10f);
+        if (bAnew) Reach = float(Needs);
+        else if (bMoves) FMath::CriticallyDampedSmoothing(Reach, ReachRate, float(Needs), 0.f, FMath::Min(Dt, .1f), Needs > Reach ? .035f : .10f);
         Reach = FMath::Clamp(Reach, float(FMath::Min(Must, 20.) * Blend), 20.f);        // once a shoe is down it stays down
     }
     else if (bMoves) Reach += FMath::Min((float(Extra) - Reach) * FootEase(Dt, Extra > Reach ? .035f : .11f), Dt * (110.f + .3f * float(Velocity.Size2D())));

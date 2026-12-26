@@ -33,6 +33,7 @@ TAutoConsoleVariable<int32> CVarPalmStepView(TEXT("palm.StepView"), 1,
     TEXT("The camera takes a fifth of a second over a kerb, a stair or a crouch. 0: it jumps up and down with the capsule in one frame, as before."));
 
 constexpr float FootUp = 40.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
+constexpr float FootDrops = .5f;                        // seconds his capsule has to come down to where he was put
 constexpr float FootSole = .4f;                        // the soles of the outfits reach that far under the plane of the clips
 constexpr int32 FootCrowdLines = 8, FootCrowdLinesLate = 2, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
 constexpr float FootWallBase = 24.f;                   // while he pushes against a wall: so high its foot may be, and it is still no step
@@ -144,8 +145,13 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     }
     const bool bNav = Move->MovementMode == MOVE_NavWalking;
     const bool bFloor = !bNav && Move->CurrentFloor.IsWalkableFloor();
-    bPutDown &= bRests && Move->IsMovingOnGround();
-    bOn = Move->IsMovingOnGround() && (bNav || bFloor || bPutDown);        // the first picture after a car may come before he knows his floor
+    // Whoever puts him down, a car say, has his shoes on the ground and his capsule maybe a hand higher, beside a car that stands on a slope: it comes down after them, he does not go up to it.
+    const bool bWalks = Move->IsMovingOnGround();
+    bPutDown &= bRests && bWalks;
+    if (bPutDown) Drops = FootDrops;
+    else if (!bRests || Velocity.Z > 30. || (bWalks && (bNav || bFloor) && Dt > 0.f)) Drops = 0.f;
+    else Drops = FMath::Max(0.f, Drops - Dt);
+    bOn = bWalks ? bNav || bFloor || bPutDown || Drops > 0.f : Drops > 0.f && Move->IsFalling();        // the first picture after a car may come before he knows his floor
     if (!bOn) return;
     FloorZ = float(bFloor ? Move->CurrentFloor.HitResult.ImpactPoint.Z : World.GetLocation().Z - 2.);
     if (GFootFrame != GFrameCounter) { GFootFrame = GFrameCounter; GFootLeft = PalmCity::Now(Scene).Late > .2f ? FootCrowdLinesLate : FootCrowdLines; }

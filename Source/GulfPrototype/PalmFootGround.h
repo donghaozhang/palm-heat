@@ -49,6 +49,8 @@ private:
 
         FVector Flat[Places], Felt[Places];                     // in the world: where those places are if the shoe does not tilt, and where the lines for them went down, with the ground there
         bool bFelt[Places] = {false, false, false, false};
+        bool bHeld = false;              // the layer before this one holds it there
+        float HeldWas = 0.f;
         bool bTouches = false;           // the leg has reached the ground since the shoe came down
         int32 EdgeEnd = INDEX_NONE;      // the last place, from the end that is there, on the higher side of an edge
         float EdgeIn = 0.f, EdgeOut = 1.f;                      // between that place and the next one the edge is somewhere from here to there
@@ -68,7 +70,7 @@ private:
 
     void FindBones(const FBoneContainer& Bones);
     void Report(const ACharacter& Owner, bool bShown);
-    void Settle(int32 Side, float Holds, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn);
+    void Settle(int32 Side, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn);
 
     FShoe Shoes[2];
     FTransform World = FTransform::Identity;

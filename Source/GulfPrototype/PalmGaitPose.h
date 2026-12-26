@@ -43,6 +43,8 @@ private:
         FVector Rate = FVector::ZeroVector;      // cm/s that Keep changes
         float Held = 0.f;                        // seconds since it came down
         float Lift = 0.f;                        // cm over the clip, on its way through the air
+        float Sunk = 0.f;                        // cm the clip has it under the ground there
+        float Loose = 1.f;                       // seconds since it was let go
         float Peel = 0.f;                        // degrees the heel is off the ground, round the ball
         bool bOut = false;                       // the leg did not reach it any more
     };

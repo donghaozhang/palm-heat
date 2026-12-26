@@ -17,6 +17,8 @@
 //   run stat unit                a console command
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
 //   go X Y Z yaw                 put the player there
+//   ramp X Y Z yaw 8 [900 600]   a board that rises by so many degrees that way, its low edge at that place, so long and so wide in cm, for what the town has no
+//                                slope for. A last word names a material for it. "ramp" alone takes them all away
 //   ped 900                      put the nearest free pedestrian so many centimetres ahead of the player, or of the car, face to face;
 //                                "ped 900 officer" and "ped 900 swat" want one of the police
 //   fresh                        a healthy player on foot without stars, and the car of the start back in its place
@@ -42,10 +44,13 @@
 #include "AudioMixerBlueprintLibrary.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "DynamicRHI.h"
 #include "DynamicResolutionState.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -207,16 +212,43 @@ private:
     struct FStick { FKey Key; float Far; double Until; };
     TArray<FStick> Sticks;
     FString Recording, Filming;
+    TArray<TWeakObjectPtr<AActor>> Ramps;
 
     FString Measuring;
     TArray<double> Frames;
     double Game = 0., Render = 0., Rhi = 0., Gpu = 0., Draws = 0., Triangles = 0., Sharp = 0., LeastSharp = 0.;
     TArray<FString> Results;
 
+    // A wedge out of one cube: its upper face starts at the place and rises, the rest of it is under that face down to the ground.
+    void Ramp(const FPlayStep& Step, UWorld& World)
+    {
+        if (Step.Args.Num() < 5)
+        {
+            for (const TWeakObjectPtr<AActor>& Old : Ramps) if (Old.IsValid()) Old->Destroy();
+            Ramps.Reset();
+            return;
+        }
+        UStaticMesh* const Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+        const double Slope = FMath::Clamp(double(Step.Number(4)), 0., 60.), Long = FMath::Max(10., double(Step.Number(5, 900.))), Wide = FMath::Max(10., double(Step.Number(6, 600.)));
+        const double Thick = Long * FMath::Tan(FMath::DegreesToRadians(Slope)) + 30.;
+        const FRotator Lies(Slope, Step.Number(3), 0.);
+        const FVector Edge(Step.Number(0), Step.Number(1), Step.Number(2));
+        AStaticMeshActor* const Made = Cube ? World.SpawnActor<AStaticMeshActor>(Edge + Lies.RotateVector(FVector(Long * .5, 0., -Thick * .5)), Lies) : nullptr;
+        if (!Made) { UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST ramp: line %d could not be built"), Step.Line); return; }
+        Made->SetMobility(EComponentMobility::Movable);
+        UStaticMeshComponent* const Mesh = Made->GetStaticMeshComponent();
+        Mesh->SetStaticMesh(Cube);
+        Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+        if (Step.Args.IsValidIndex(7)) if (UMaterialInterface* const Coat = LoadObject<UMaterialInterface>(nullptr, *Step.Args[7])) Mesh->SetMaterial(0, Coat);
+        Made->SetActorScale3D(FVector(Long, Wide, Thick) / 100.);
+        Ramps.Add(Made);
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST ramp of %.1f degrees, %.0f by %.0f cm, top at %.0f"), Slope, Long, Wide, Edge.Z + Long * FMath::Sin(FMath::DegreesToRadians(Slope)));
+    }
+
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -342,6 +374,7 @@ private:
             SettleBegan = Busy = Now;
             SettleUntil = Now + Step.Number(0, 600.);
         }
+        else if (Step.What == TEXT("ramp")) Ramp(Step, World);
         else if (Step.What == TEXT("ped")) BringPed(Step, World, PC);
         else if (Step.What == TEXT("fresh out"))
         {

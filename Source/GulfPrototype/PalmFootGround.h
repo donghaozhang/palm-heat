@@ -83,7 +83,7 @@ private:
     FVector Velocity = FVector::ZeroVector;
     float FloorZ = 0.f, LastPlane = 0.f;
     float Step = 0.f;
-    float Blend = 0.f, Drops = 0.f;
+    float Blend = 0.f, Drops = 0.f, Fresh = 0.f, Stood = 0.f;
     float HipZ = 0.f, HipRate = 0.f, Reach = 0.f, ReachRate = 0.f;
     double HipAt = 0., HipGoes = 0.;            // the height in the world to which the floor of the clip is brought for the hip, and how fast that goes up or down
     double HipTop = 0.;                         // how high the legs let it

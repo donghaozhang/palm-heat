@@ -212,6 +212,7 @@ UPoseableMeshComponent* SitDown(AActor& Car, USceneComponent& Root, USkeletalMes
     Car.AddInstanceComponent(Body);
     Body->SetupAttachment(&Root);
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->bReceivesDecals = false;          // sand and dirt lie on the ground and not on his shoes, as on the one whose looks these are
     Body->RegisterComponent();
     Body->SetSkinnedAssetAndUpdate(Source.GetSkeletalMeshAsset());
     for(int32 Slot=0;Slot<Source.GetNumMaterials();++Slot) Body->SetMaterial(Slot,Source.GetMaterial(Slot));

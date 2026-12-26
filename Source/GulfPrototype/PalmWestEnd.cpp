@@ -5,6 +5,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmShopFronts.h"
 #include "PalmTiny.h"
+#include "PalmWetGlow.h"
 #include "PHConv.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -759,6 +760,11 @@ bool UPalmWestEnd::Signs()
     Part->SetRelativeLocation(Middle);
     Part->SetCullDistance(bLong ? 70000.f : 26000.f);
     Part->RegisterComponent();
+    // The wet road draws their colours: a board is read from the street, a tall sign from both of its ends.
+    for (const FSign& Sign : SignsAt)
+        if (Cell(Sign.At.GetLocation()) == C)
+            UPalmWetGlow::Sign(Part, Sign.At.TransformPosition(Sign.bBlade ? FVector((BladeIn + BladeOut) * .5, 0., 165.) : FVector::ZeroVector), Sign.bBlade ? FVector::ZeroVector : Sign.At.GetUnitAxis(EAxis::X),
+                Sign.At.GetUnitAxis(Sign.bBlade ? EAxis::Z : EAxis::Y), Sign.bBlade ? 110. : 290., Names[Sign.Words].Ink);
     return true;
 }
 

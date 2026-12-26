@@ -1636,7 +1636,8 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
                 Under[Leg] = Tall(Stood[Leg].On) + (GPalmBoardHandover != 0 ? Tall(F.Rot0.RotateVector(F.BallLocal) - Ball) : 0.);
                 if (GPalmBoardFlat == 0 || !S.bTouch) continue;
                 F.Rot0 = FQuat::FindBetweenNormals(S.Street.Up, Stood[Leg].Lies) * S.Street.Tip * F.Flat(Yaw0[Leg]);
-                F.Start = Stood[Leg].Ankle;
+                F.Start = Stood[Leg].Ankle + Stood[Leg].Lies * .15;         // a quarter of a centimetre under the sole, where his own shoe is in the next picture
+                if (const int32 Toes = Rider->GetBoneIndex(Leg == 0 ? TEXT("ball_l") : TEXT("ball_r")); S.Stand.IsValidIndex(Toes)) S.Stand[Toes].SetRotation(Ref.GetRefBonePose()[Toes].GetRotation());
             }
             P0.Z += FMath::Min(Under[0], Under[1]) + Raised - Tall(Start.GetLocation());
             for (int32 Leg = 0; Leg < 2; ++Leg)

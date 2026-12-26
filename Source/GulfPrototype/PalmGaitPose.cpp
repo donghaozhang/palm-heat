@@ -45,8 +45,8 @@ constexpr float ReachMost = 11.f, ReachShare = .99f;
 constexpr float LandHigh = 3.f, LandRises = 40.f, LandGoes = 125.f;     // it has come down
 constexpr float StaysHigh = 5.5f, StaysRises = 15.f, StaysGoes = 45.f;  // or it stands on its toes
 constexpr float LiftHigh = 4.5f, LiftRises = 6.f;                       // it goes up: this high, or over FreeHigh and still rising
-constexpr float HeelBack = 5.5f, TipFore = 7.f, TipSide = 3.f, SoleHigh = 1.5f;        // the heel behind the ankle, the big toe before the ball and beside it, and how high the ball is in a flat shoe
-constexpr float HeelToes = 1.f, HeelLands = 1.2f, HeelLeaves = 2.2f, HeelRises = 30.f, HeelPeels = 4.f;     // the toes are up by that; the heel has come down, and goes up; not one that the lock itself has off the ground
+constexpr float HeelBack = 5.5f, HeelWide = 3.f, TipFore = 7.f, TipSide = 3.f, SoleHigh = 1.5f;        // the heel behind the ankle and half its width, the big toe before the ball and beside it, and how high the ball is in a flat shoe
+constexpr float HeelToes = 1.f, HeelLands = 1.2f, HeelGoes = 190.f, HeelLeaves = 2.2f, HeelRises = 30.f, HeelPeels = 4.f;     // the toes are up by that; the heel has come down, however far a clip that he only half stops in still takes it, and goes up; not one that the lock itself has off the ground
 constexpr float TipBall = .3f, TipLeaves = .6f, TipLands = 40.f;         // the ball is off the ground by that; the tip has left it; and cm/s, faster and it goes on through the air
 constexpr float ToesFrom = 3.f, ToesLess = 2.f, PeelLifts = .3f;         // the heel is up by that, and he stands on his toes; cm to the degree
 constexpr float LandNear = 6.f;                                         // neither on the heel nor on the tip while it is still that far from the clip
@@ -63,6 +63,12 @@ constexpr float AimMost = 12.f;                                         // it co
 constexpr float OutAhead = .034f;                                       // the leg will be out by then: up with the shoe while there is still time for it
 constexpr float LiftRate = 130.f;                                       // cm/s
 constexpr float SwingLow = 1.5f, SwingSlow = 20.f, SwingFast = 70.f;   // cm over the ground, for one that goes along it so fast
+constexpr float HopMost = 8.f, HopEven = 5.f, HopAt = 13.f, HopSoon = .05f;           // cm, cm, cm, seconds: the further it goes the higher, or it might as well slide. Less in a pace that he keeps
+constexpr float HopWalks = 200.f, HopJogs = 330.f;                       // cm/s of the shoe: as high as that only when it is quick
+constexpr float HopSlow = .15f, HopFast = .7f, HopTop = 60.f, HopRuns = 400.f, HopFlies = 550.f;    // of its top pace: down with it as it slows down; cm/s, no top pace below that; and cm/s of his own, a run has strides enough
+constexpr float HopTakes = .15f, HopFar = 4.f, HopDown = 80.f, HopRests = 1.f;       // seconds a shoe is in the air that goes further than that; cm/s it is put down where it stands; cm, and then he can stand on it
+constexpr float HopFrom = 7.f, HopFull = 14.f;                          // cm off the clip when it was let go
+constexpr float UnevenFrom = 300.f, UnevenTakes = .4f;                  // cm/s2, seconds. A clip that he goes evenly in lifts its shoes well enough
 constexpr float LiftFrom = 1.5f, LiftTo = 6.5f;                         // cm: the higher the clip has its lowest place, the less it needs
 constexpr float LooseWaits = .034f;                                     // let go while the clip still has it on the ground: it comes up first here too
 constexpr float HipMost = 7.f, HipShare = .5f, LegMost = .965f;         // the hip gives that share of what a leg lacks, the heel the rest. No leg gets straighter than that by what is done here: the ground may lie lower than the clip has it
@@ -105,7 +111,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     if (bLock && bGrips && bPlant && Fresh(Shoes[0]) && Fresh(Shoes[1])) Grip = 1.f;        // nothing to blend in: who comes down from a jump stands at once
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
-        Amount = Grip = Step = Stood = Rested = Swing = Whirl = Pace = Drives = Calm = Rough = 0.f;
+        Amount = Grip = Step = Stood = Rested = Swing = Whirl = Pace = Drives = Calm = Rough = Uneven = 0.f;
         Lean = LeanRate = FVector2D::ZeroVector;
         Change = FVector::ZeroVector;
         bHas = bStill = bSets = bStops = bTurns = false;
@@ -135,7 +141,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
         const float Round = float(FMath::FindDeltaAngleDegrees(UnderWas.Rotator().Yaw, UnderNow.Rotator().Yaw));
         for (FShoe& S : Shoes)
         {
-            for (FVector* const At : {&S.Anchor, &S.Was, &S.Spot, &S.SpotWas[AtBall], &S.SpotWas[AtHeel], &S.SpotWas[AtTip], &S.SpotShown[AtBall], &S.SpotShown[AtHeel], &S.SpotShown[AtTip]}) *At = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(*At));
+            for (FVector* const At : {&S.Anchor, &S.Was, &S.Spot, &S.Left, &S.SpotWas[AtBall], &S.SpotWas[AtHeel], &S.SpotWas[AtTip], &S.SpotShown[AtBall], &S.SpotShown[AtHeel], &S.SpotShown[AtTip]}) *At = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(*At));
             S.Heading += Round;
         }
     }
@@ -164,6 +170,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     bHas = true;
     bTurns = Rate > TurnsFrom;
     bStops = Pace > StopsFrom && Move->GetCurrentAcceleration().IsNearlyZero();
+    Uneven = bTurns || bStops || Change.SizeSquared() > FMath::Square(UnevenFrom) ? 1.f : FMath::Max(0.f, Uneven - Dt / UnevenTakes);
 
     const FVector Fore = Owner->GetActorForwardVector().GetSafeNormal2D();
     const double Along = FVector::DotProduct(Change, Fore);
@@ -234,6 +241,7 @@ void FPalmGaitPose::FindBones(const FBoneContainer& Bones)
         const FVector In = FVector(-Way.Y, Way.X, 0.) * (FVector::DotProduct(FVector(-Way.Y, Way.X, 0.), FVector(B.X, B.Y, 0.)) > 0. ? -1. : 1.);        // the side of the other shoe
         TipIn[I] = InToes.InverseTransformPosition(FVector(B.X, B.Y, 0.) + Way * double(TipFore) + In * double(TipSide));
         ToesFore[I] = InToes.InverseTransformVectorNoScale(Way);
+        HeelSide[I] = InFoot.InverseTransformVectorNoScale(In * double(HeelWide));
     }
 }
 
@@ -352,17 +360,17 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
         const bool bStays = S.bSeen && Low < StaysHigh && FMath::Abs(Up) < StaysRises && Quick < StaysGoes;       // on its toes maybe, but it stands
         S.Off = bFore[AtBall] && Quick > FreeGoes + Allowed ? S.Off + Dt : 0.f;
         bUp[I] = !bStays && (Low > LiftHigh || (Low > FreeHigh && Up > LiftRises) || (Low > FreeLowest && (Up > FreeRises || (Up > FreeLifts && Quick > FreeDrifts + Allowed))) || S.Off > FreeAfter);
-        bOn[I][AtBall] = bStays || (S.bSeen && !bUp[I] && Low < LandHigh && FMath::Abs(Up) < LandRises && (!bFore[AtBall] || Quick < LandGoes + Allowed));
+        bOn[I][AtBall] = bStays || (S.bSeen && !bUp[I] && Low < LandHigh && (FMath::Abs(Up) < LandRises || (Up < 0.f && Low < SoleHigh + Touches)) && (!bFore[AtBall] || Quick < LandGoes + Allowed));
         // One that comes down heel first stands on it already while its toes are still up, and so does one he comes round on. And one that goes stands on its tip to the last.
         const bool bHeel = S.bDown && S.Pivot == AtHeel, bFlies = !S.bDown;
-        bOn[I][AtHeel] = S.bSeen && Low - Sole.Low[AtHeel] > SoleHigh + HeelToes && Sole.Low[AtHeel] < (bHeel ? HeelLeaves : HeelLands) && Rises[AtHeel] < HeelRises && (bHeel || !bFore[AtHeel] || Goes[AtHeel] < LandGoes + Allowed)
+        bOn[I][AtHeel] = S.bSeen && Low - Sole.Low[AtHeel] > SoleHigh + HeelToes && Sole.Low[AtHeel] < (bHeel ? HeelLeaves : HeelLands) && Rises[AtHeel] < HeelRises && (bHeel || !bFore[AtHeel] || Goes[AtHeel] < HeelGoes + Allowed)
             && S.Peel < HeelPeels && !(bHeel && S.bOut);
         bOn[I][AtTip] = S.bSeen && Low - Sole.Low[AtTip] > SoleHigh + TipBall && Sole.Low[AtTip] < (bFlies ? Touches : TipLeaves) && (!bFore[AtTip] || Goes[AtTip] < (bFlies ? TipLands : LandGoes) + Allowed);
         Fast[I] = Goes[Sole.Low[AtHeel] < FMath::Min(Sole.Low[AtTip], Low - SoleHigh) ? AtHeel : Sole.Low[AtTip] < Low - SoleHigh ? AtTip : AtBall];
         if (S.bDown)
         {
             const FVector Kept = S.Keep;
-            S.Held += Dt;
+            if (S.Lift + S.Sunk < HopRests) S.Held += Dt;
             if (S.Pivot != AtHeel)
             {
                 S.Turn = FMath::Clamp(FMath::FindDeltaAngleDegrees(Sole.Points, S.Heading), -TurnMost, TurnMost);
@@ -379,7 +387,9 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
             {
                 S.bDown = false;
                 S.bGone = bPast;
-                S.Anchor = Shown(I, AtBall);
+                S.Anchor = S.Left = Shown(I, AtBall);
+                S.Air = S.Top = 0.f;
+                S.Hops = FMath::SmoothStep(HopFrom, HopFull, float(S.Keep.Size()));
                 S.Loose = Low < FreeLowest && S.Pivot != AtHeel ? 0.f : 1.f;
                 Stance += (FMath::Clamp(S.Held, .1f, .6f) - Stance) * .35f;
             }
@@ -425,7 +435,9 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
     if (Goes != INDEX_NONE)
     {
         FShoe& S = Shoes[Goes];
-        S.From = Shown(Goes, AtBall);
+        S.From = S.Left = Shown(Goes, AtBall);
+        S.Air = S.Top = 0.f;
+        S.Hops = 1.f;
         S.TurnFrom = Soles[Goes].Points + S.Turn;
         S.bDown = S.bOut = false;
         S.Step = 0.f;
@@ -439,6 +451,7 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
         const float Least = FMath::Min3(Sole.Low[AtBall] - SoleHigh, Sole.Low[AtHeel], Sole.Low[AtTip]);        // its lowest place
         FVector Aim = FVector::ZeroVector;
         float High = 0.f;
+        S.Air += Dt;
         if (S.Step >= 0.f && bUp[I]) S.Step = -1.f;        // the clip takes it along
         if (S.Step >= 0.f)
         {
@@ -470,8 +483,18 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
             High = FMath::Min(KeepLiftMost, KeepLift * float((S.Keep - Aim).Size())) * (1.f - FMath::SmoothStep(LiftFrom, LiftTo, Least));
         }
         const bool bNear = (S.Keep - Aim).SizeSquared() < FMath::Square(LandNear);
+        const FVector There = Shown(I, AtBall);
+        const float Clear = SwingLow * FMath::SmoothStep(SwingSlow, SwingFast, Fast[I]), Hops = FMath::Max(Uneven, S.Hops) * (1.f - FMath::SmoothStep(HopRuns, HopFlies, float(Last.Size())));
+        if (!S.bDown)
+        {
+            const float Quick = S.bSeen ? float(Flat(There - S.SpotShown[AtBall]).Size()) / Dt : 0.f, Went = float(Flat(There - S.Left).Size()) + Quick * HopSoon;
+            S.Top = FMath::Max3(S.Top, Quick, HopTop);
+            const float Hop = FMath::Min(HopMost * (1.f - FMath::Exp(-Went / HopAt)), FMath::Lerp(HopEven, HopMost, Uneven * FMath::Lerp(.3f, 1.f, FMath::SmoothStep(HopWalks, HopJogs, S.Top)))) * FMath::SmoothStep(HopSlow, HopFast, Quick / S.Top) * Hops;
+            High = FMath::Max(High, Hop - FMath::Max(Least, Clear));
+        }
+        const bool bSoon = Hops > 0.f && S.Air < HopTakes && Shoes[1 - I].bDown && S.Keep.SizeSquared() > FMath::Square(HopFar);        // one step, not three little ones
         S.bGone &= !bUp[I] && !bNear;
-        if (!S.bDown && S.Step < 0.f && !S.bGone)
+        if (!S.bDown && S.Step < 0.f && !S.bGone && !bSoon)
         {
             const int32 On = bOn[I][AtBall] ? int32(AtBall) : !bNear ? int32(INDEX_NONE) : bOn[I][AtHeel] ? int32(AtHeel) : bOn[I][AtTip] ? int32(AtTip) : int32(INDEX_NONE);
             if (On != INDEX_NONE)
@@ -485,9 +508,8 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
             }
         }
         // A blend of two clips may have it under the ground. How high one stands is not said here, but one that swings does so over it.
-        const float Clear = SwingLow * FMath::SmoothStep(SwingSlow, SwingFast, Fast[I]);
         S.Sunk += ((S.bDown ? 0.f : FMath::Max(0.f, Clear - Least)) - S.Sunk) * GaitEase(Dt, S.bDown ? .05f : .01f);
-        S.Lift += FMath::Clamp(High - S.Lift, -LiftRate * Dt, LiftRate * Dt);
+        S.Lift += FMath::Clamp(High - S.Lift, (S.bDown ? -HopDown : -LiftRate) * Dt, LiftRate * Dt);
         for (int32 Spot = 0; Spot < Spots; ++Spot)
         {
             S.SpotWas[Spot] = Sole.At[Spot];
@@ -512,7 +534,7 @@ void FPalmGaitPose::Tell(const FVector (&Ground)[2], const float (&Points)[2], c
     {
         const FShoe& S = Shoes[I];
         FPalmFootPlan::FShoe& Out = Plan.Shoes[I];
-        const bool bHolds = Plan.bOn && S.bDown;
+        const bool bHolds = Plan.bOn && S.bDown && S.Lift + S.Sunk < HopRests;
         Out.Holds = FMath::Min(Grip, FMath::Clamp(Out.Holds + (bHolds ? Dt / TakesHold : -Dt / LetsGo), 0.f, 1.f));
         At[I] = Ground[I] + S.Keep * double(Grip);
         Out.Ball = At[I];
@@ -594,6 +616,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
             Soles[I].At[Spot] = World.TransformPosition(Places[Spot]);
             Soles[I].Low[Spot] = float(Places[Spot].Z * Scale);
         }
+        Soles[I].Low[AtHeel] -= float(FMath::Abs(Ankle[I].TransformVectorNoScale(HeelSide[I]).Z) * Scale);        // it comes down on an edge
         const FVector Toes = World.TransformVectorNoScale(Of(Ball[I]).TransformVectorNoScale(ToesFore[I]));        // not the way from the ankle: who pushes off has that nearly upright, and it points anywhere
         Soles[I].Points = float(FMath::RadiansToDegrees(FMath::Atan2(Toes.Y, Toes.X)));
     }

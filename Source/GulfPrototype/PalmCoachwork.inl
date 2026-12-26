@@ -19,9 +19,9 @@ struct FFinish
 };
 
 const FFinish Finishes[] = {
-    { TEXT("Scythe"),  {.196f,.471f,.022f,0.f}, .24f, .083f, 86.f, 125.52f, -138.33f },
-    { TEXT("Meteora"), {.631f,.281f,.025f,0.f}, .43f, .092f, 84.f, 121.54f, -135.32f },
-    { TEXT("Vespera"), {.643f,.643f,.61f,0.f}, .19f, .111f, 83.f, 113.78f, -135.60f }
+    { TEXT("Scythe"),  {.179f,.432f,.021f,0.f}, .29f, .081f, 86.f, 125.52f, -138.33f },
+    { TEXT("Meteora"), {.662f,.327f,.037f,0.f}, .48f, .079f, 84.f, 121.54f, -135.32f },
+    { TEXT("Vespera"), {.697f,.706f,.697f,0.f}, .205f, .096f, 83.f, 113.78f, -135.60f }
 };
 constexpr int32 Count = UE_ARRAY_COUNT(Finishes);
 
@@ -60,7 +60,7 @@ struct FKit
             uint32 Verts, A, B;
             File << Verts << A << B;
             if (Verts > 65535 || Verts < 3 || A == 0 || A > 393216 || B > 393216 || A % 3 || B % 3
-                || (K < 3 ? B != 0 : B == 0) || 17 * Verts + 2 * (A + B) > File.TotalSize() - File.Tell()) return false;
+                || (K == 3 && B == 0) || 17 * Verts + 2 * (A + B) > File.TotalSize() - File.Tell()) return false;
             PalmCarShapes::FPart& Part = Parts[K];
             Part.Corners.Reserve(Verts);
             for (uint32 I = 0; I < Verts; ++I)
@@ -84,6 +84,7 @@ struct FKit
                     File << Value;
                     if (Value >= Verts) return false;
                     Id = Value;
+                    if (K < 3 && Slot == 1) Part.Corners[Value].Ink.A = 0.f;
                 }
             }
         }
@@ -94,20 +95,21 @@ struct FKit
 
     bool Upload(UObject* Outer, const FPalmCarLook& Look, UMaterialInterface* Trim, UMaterialInterface* Glow)
     {
-        if (Meshes[0].IsValid()) return true;
+        if (Meshes[3].IsValid()) return true;
         Seams.Reset(PalmCarSkin::Hang(Gaps, PalmCarShapes::SeamsWide, PalmCarShapes::SeamsHigh, TA_Clamp));
         if (!Seams.IsValid()) return false;
-        int32 Tris = 0;
+        int32 Tris = 0, Draws = 0;
         for (int32 K = 0; K < 4; ++K)
         {
             const FVector Pivot = Look.Pieces[K == 3 ? 0 : K]->GetRelativeLocation();
             UMaterialInterface* Base = K == 3 ? Glow : Trim;
             Meshes[K].Reset(PalmCarSkin::Mould(Outer, Parts[K], Pivot, Base, Base));
             if (!Meshes[K].IsValid()) return false;
+            Draws += Parts[K].Tris[1].IsEmpty() ? 1 : 2;
             Tris += (Parts[K].Tris[0].Num() + Parts[K].Tris[1].Num()) / 3;
             Parts[K] = PalmCarShapes::FPart();
         }
-        UE_LOG(LogTemp, Display, TEXT("PALM_COACH mesh=%s tris=%d draws=5"), *Look.Pieces[0]->GetStaticMesh()->GetName(), Tris);
+        UE_LOG(LogTemp, Display, TEXT("PALM_COACH mesh=%s tris=%d draws=%d"), *Look.Pieces[0]->GetStaticMesh()->GetName(), Tris, Draws);
         return true;
     }
 };
@@ -119,7 +121,8 @@ struct FCar
     TWeakObjectPtr<UMaterialInstanceDynamic> Trim[3], Enamel[3], Head, Tail;
     TStrongObjectPtr<UMaterialInterface> Factory[3];
     int32 Index = 0;
-    float Rain = -1.f, Night = -1.f, Road = -1.f, Stop = -1.f;
+    int32 PaintSlot[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
+    float Rain = -1.f, Night = -1.f, Reflection = -1.f, Road = -1.f, Stop = -1.f;
     bool bApplied = false;
 
     void Finish(FKit& Kit, UTexture2D* Noise, UMaterialInterface* Paint, UMaterialInterface* Small, UMaterialInterface* Glow)
@@ -138,9 +141,17 @@ struct FCar
             Add->ComponentTags.AddUnique(TEXT("CoachTrim"));
             Add->SetCachedMaxDrawDistance(K == 0 ? 5200.f : 4200.f);
             Hardware[K] = Add;
-            UMaterialInterface* const Base = Piece.GetMaterial(0);
-            Factory[K].Reset(Base);
-            if (Base && !Look.bDented && Base->GetName().Contains(TEXT("_Paint")))
+            // Glass is the first slot of a door. Find its paint in the authored
+            // material list and remember the actual slot for subsequent toggles.
+            for (int32 Slot = 0; Slot < Piece.GetNumMaterials(); ++Slot)
+            {
+                UMaterialInterface* const Source = Piece.GetMaterial(Slot);
+                if (!Source || !Source->GetName().EndsWith(TEXT("_Paint"))) continue;
+                PaintSlot[K] = Slot;
+                Factory[K].Reset(Source);
+                break;
+            }
+            if (PaintSlot[K] != INDEX_NONE && !Look.bDented)
             {
                 UMaterialInstanceDynamic* const Coat = UMaterialInstanceDynamic::Create(Paint, &Piece);
                 Coat->SetVectorParameterValue(TEXT("Car Paint Color"), F.Colour);
@@ -154,7 +165,8 @@ struct FCar
                 Coat->SetTextureParameterValue(TEXT("Noise"), Noise);
                 Coat->SetTextureParameterValue(TEXT("Seams"), Kit.Seams.Get());
                 Enamel[K] = Coat;
-                Piece.SetMaterial(0, Coat);
+                Piece.SetMaterial(PaintSlot[K], Coat);
+                Add->SetMaterial(1, Coat);
             }
         }
         UMaterialInstanceDynamic* const White = UMaterialInstanceDynamic::Create(Glow, Look.Pieces[0]);
@@ -180,10 +192,14 @@ struct FCar
             if (UStaticMeshComponent* Piece = Look.Pieces[K]; Piece && !Look.bDented && Enamel[K].IsValid())
             {
                 UMaterialInterface* const Wanted = bPaint ? Enamel[K].Get() : Factory[K].Get();
-                UMaterialInterface* const Current = Piece->GetMaterial(0);
-                if (Current != Wanted && (Current == Enamel[K].Get() || Current == Factory[K].Get())) Piece->SetMaterial(0, Wanted);
+                UMaterialInterface* const Current = Piece->GetMaterial(PaintSlot[K]);
+                if (Current != Wanted && (Current == Enamel[K].Get() || Current == Factory[K].Get()))
+                {
+                    Piece->SetMaterial(PaintSlot[K], Wanted);
+                    if (UStaticMeshComponent* Add = Hardware[K].Get()) Add->SetMaterial(1, Wanted);
+                }
             }
-            if (Wet != Rain || Dark != Night)
+            if (Wet != Rain || Dark != Night || Sky != Reflection)
             {
                 const FLinearColor Wear(.049f, .0f, Wet, Sky);
                 if (Trim[K].IsValid()) Trim[K]->SetVectorParameterValue(TEXT("Wear"), Wear);
@@ -196,6 +212,7 @@ struct FCar
         }
         Rain = Wet;
         Night = Dark;
+        Reflection = Sky;
         // Additive light guides cannot follow a heavily folded bumper. Keep the actual lens, which can.
         const bool bLive = bDetail && Look.bDriven && V.GetBodyDamage() < .12f;
         for (int32 K = 0; K < 4; ++K)

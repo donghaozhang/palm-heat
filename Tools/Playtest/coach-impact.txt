@@ -1,0 +1,53 @@
+# Scythe. Test a low-speed impact with a parked vehicle. Reverse to inspect the nose.
+# Use a fresh CityBeachStrip session. See Tools/Vehicles/README.md for capture options.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+tap F1
+go 511 8092 77 0
+wait 9
+go 511 8092 77 0
+wait 1.5
+run palm.Coach.Trace 1
+run palm.Map.CarCrash.Trace 1
+tap F
+until seated 12
+wait 1.29
+run palm.Weather.Set 17.33
+run palm.Wheels.Status
+run palm.Weather.Set 17.82
+run palm.Shots.Car low 5.5 left hero
+wait .76
+film scythe-tap
+wait .48
+axis Gamepad_LeftY .96 1.96
+wait 2.84
+film
+view
+wait .24
+film scythe-reverse
+axis Gamepad_LeftY -1.0 1.24
+wait 1.39
+axis Gamepad_LeftY .74 .52
+wait 1.76
+film
+view
+wait .44
+run palm.CarBody.Status
+run palm.CarSignals.Status
+run palm.Wheels.Status
+run palm.Shots.Car front 6.3 left hero
+wait .87
+film scythe-repair
+wait 3.24
+film
+view
+wait .69

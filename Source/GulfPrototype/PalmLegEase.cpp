@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "PalmFootGround.h"
 #include "PalmFootPlan.h"
+#include "PalmStagger.h"
 #include "TwoBoneIK.h"
 
 namespace
@@ -37,7 +38,7 @@ void FPalmLegEase::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharact
     World = Mesh->GetComponentTransform();
     if (FVector::DistSquared(Was, World.GetLocation()) > FMath::Square(120. + 1500. * FMath::Min(Dt, .2f))) bHas = false;        // put somewhere else
     Step += Dt;
-    bOn = bLegs && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && !Owner->bIsCrouched;
+    bOn = bLegs && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && !Owner->bIsCrouched && !PalmStagger::Holds(*Owner);        // who reels or lies there sees to his legs himself
     if (Sums.Seconds >= 4.f)
     {
         UE_CLOG(CVarPalmLegEaseLog.GetValueOnGameThread() > 0, LogTemp, Display, TEXT("PALM_LEGS on=%d s=%.1f speed=%.0f knee_step=%.1f->%.1f knee_turn=%.1f->%.1f snaps=%d->%d hip=%.1f hip_most=%.1f trail=%.1f"),

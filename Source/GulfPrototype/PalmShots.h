@@ -63,6 +63,7 @@ struct FSubject
     FVector Mate = FVector::ZeroVector;     // the heart of that one
     bool bTalks = false, bBoards = false, bLooks = false;       // the two have something to say to each other; he gets in or out; he stands and looks at something
     bool bSetsOff = false;                  // he has just sat down in his car, and has not got away yet
+    bool bWrecked = false;                  // a blow has stopped his car, and he still sits in it
     bool bHides = false;                    // he has gone down in some corner while they look for him, and keeps still
     double Head = 70.;                      // how far his head is above At, for that picture
     float Tense = 0.f;                      // 0 a quiet walk, 1 all of them are after him

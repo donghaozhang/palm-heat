@@ -1,6 +1,7 @@
 #include "PalmMapBeachOursSigns.h"
 
 #include "PalmMap.h"
+#include "PalmWetGlow.h"
 
 #include "Application/SlateApplicationBase.h"
 #include "CanvasItem.h"
@@ -1103,6 +1104,7 @@ bool UPalmMapBeachOursSigns::BuildRow(FSignRow& Row, int32 RowIndex)
             Textures.Add(Texture);
             Materials.Add(Material);
             Planes.Add(Plane);
+            if (bTube && !Row.bBlank) UPalmWetGlow::Sign(Plane, Centre, Nw, bVertical ? Upw : Rw, (bVertical ? BoxH : BoxW) * .5, Main);       // the wet road draws its colour
             ++Row.PlaneCount;
         }
         FString Folder, Label;

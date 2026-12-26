@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class AGulfCharacter;
+class USkeletalMeshComponent;
 struct FPalmLead;
 
 // How the player's weight goes into the ground, over the clips and the running model. palm.Gait 0: nothing of it. Every part has a switch of its own besides.
@@ -24,10 +25,14 @@ namespace PalmGait
     /** palm.Gait.Weight, palm.Gait.Plant: the lean of his body and the grip of his shoes, PalmGaitPose. */
     bool Weight();
     bool Plant();
+    /** palm.Gait.Lock: a shoe on the ground is never dragged along. */
+    bool Lock();
     /** From the worker: degrees back and forward, cm a shoe is held beside its clip, cm the hip gave. For the log. */
     void Told(float Back, float Fore, float Kept, float Gave);
-    /** And which shoes it held to the ground in this picture: 1 the left one, 2 the right one. */
-    void Held(int32 Shoes);
+    /** And what it does with a shoe in this picture. State: 0 the clip has it, 1 it is held to the ground, 2 it does a step of its own. Kept, Low: cm beside the clip, and how high the clip has it. */
+    void Held(int32 Shoe, int32 State, float Kept, float Low);
+    /** Game thread, from the tick of his mesh: the pose that is asked for now belongs to where he stands now. */
+    void Asked(const USkeletalMeshComponent& Mesh, float Dt);
     /** Whether he sets off just now, out of a stand, a stroll or a turn, and how much of the push he gives it: 0 to 1. Pace that a kerb, a stair, a bend or somebody he ran into took from him
      *  he has back without one. The game thread says it, the worker asks. */
     void SetsOff(float Share);

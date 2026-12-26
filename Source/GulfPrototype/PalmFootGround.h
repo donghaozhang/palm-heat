@@ -98,6 +98,7 @@ private:
     double HipTop = 0.;                         // how high the legs let it
     bool bHipTop = false;
     float LookIn = 0.f;
+    bool bTold = false;         // the layer before says which shoes stand: one it does not name is still on its way, however low and slow the clip has it
     bool bNear = false, bOn = false, bShow = false, bHas = false, bPlayer = false, bRests = false;
     FSums Sums;
 

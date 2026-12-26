@@ -52,14 +52,35 @@ void Print(PalmPicture::FSizes* Out)
                 {
                     const float V = ((Y + .5f) / Size - T) / Height;
                     // Enamel chevrons breaking through the vinyl, and a thin key line.
-                    const float Edge = FMath::Abs(U + (V - .5f) * (Hood ? .06f : .13f));
+                    const float Edge = Hood ? FMath::Abs(U) + .154f * V : FMath::Abs(U + (V - .5f) * .16f);
                     if (Edge > .996f || V < 0.f || V > 1.f) continue;
+                    // The Brisa has a factory rub rail at 59% of the door.
+                    // Give the upper panel its own portrait and the sill a racing stripe.
+                    const bool Split = I == 1 && !Hood;
+                    const float PrintV = Split ? V / .70f : V;
                     const float A = Hood ? .521f + .235f * U : .5f + .496f * U;
                     const int32 SX = FMath::Clamp(int32(A * W), 0, W - 1);
-                    const int32 SY = FMath::Clamp(int32((I + .012f + V * .976f) * H / Count), 0, H - 1);
+                    const int32 SY = FMath::Clamp(int32((I + .012f + FMath::Min(PrintV,1.f) * .976f) * H / Count), 0, H - 1);
                     FColor Dot = Ink[SY * W + SX];
                     if (Edge > .949f && Edge < .962f) Dot = FColor(247,240,211);
                     Dot.A = (Edge > .968f && Edge < .982f) || (V > .952f && V < .972f) ? 0 : 249;
+                    const FColor Accent = I == 0 ? FColor(31,213,202) : I == 1 ? FColor(254,192,84) : FColor(240,211,58);
+                    if (Split && PrintV > 1.f)
+                    {
+                        if (V < .758f || V > .961f) continue;
+                        Dot = V > .923f ? Accent : V < .78f ? FColor(238,222,181) : FColor(27,17,28);
+                        if (V > .79f && V < .91f && FMath::Abs(U) > .49f && FMath::Frac((U + 2.f + V * .21f) * 16.f) < .48f)
+                            Dot = FColor(199,32,22);
+                    }
+                    if (Hood)
+                    {
+                        // Twin swept pinlines. Round the nose of the central print
+                        // away from the headlamp shoulders and the hood louvres.
+                        const float Border = FMath::Max(Edge, V + .19f * Edge * Edge);
+                        if (Border > .985f || (Border > .83f && Border < .865f) || (Border > .90f && Border < .969f)) continue;
+                        if (Border > .969f || (Border > .81f && Border < .83f)) Dot = FColor(238,232,208);
+                        else if (Border >= .865f) Dot = Accent;
+                    }
                     Sheet[Y * Size + X] = Dot;
                 }
             }

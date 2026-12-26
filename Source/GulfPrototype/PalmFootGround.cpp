@@ -34,6 +34,7 @@ TAutoConsoleVariable<int32> CVarPalmStepView(TEXT("palm.StepView"), 1,
 
 constexpr float FootUp = 40.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
 constexpr float FootDrops = .5f;                        // seconds his capsule has to come down to where he was put
+constexpr float FootFresh = .4f;                        // seconds the pose he is handed over in is still in what comes in here
 constexpr float FootSole = .4f;                        // the soles of the outfits reach that far under the plane of the clips
 constexpr int32 FootCrowdLines = 8, FootCrowdLinesLate = 2, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
 constexpr float FootWallBase = 24.f;                   // while he pushes against a wall: so high its foot may be, and it is still no step
@@ -150,6 +151,7 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     // Whoever puts him down, a car say, has his shoes on the ground and his capsule maybe a hand higher, beside a car that stands on a slope: it comes down after them, he does not go up to it.
     const bool bWalks = Move->IsMovingOnGround();
     bPutDown &= bRests && bWalks;
+    Fresh = bPutDown ? FootFresh : FMath::Max(0.f, Fresh - Dt);
     if (bPutDown) Drops = FootDrops;
     else if (!bRests || Velocity.Z > 30. || (bWalks && (bNav || bFloor) && Dt > 0.f)) Drops = 0.f;
     else Drops = FMath::Max(0.f, Drops - Dt);
@@ -409,6 +411,26 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
     FCSPose<FCompactPose> Space;
     Space.InitPose(Output.Pose);
     const FCompactPoseBoneIndex HipBone(Pelvis);
+    // Who was put down stands, whatever the pose he is handed over in says. If both shoes of that are over its own floor, all of it comes down: they would be shown in the air as soon as time passes.
+    double Floats = 0.;
+    if (Fresh > 0.f && bShow)
+    {
+        Floats = 1.e9;
+        for (int32 I = 0; I < 2; ++I)
+        {
+            const FTransform Shoe = Space.GetComponentSpaceTransform(FCompactPoseBoneIndex(Foot[I])), Toes = Space.GetComponentSpaceTransform(FCompactPoseBoneIndex(Ball[I]));
+            Floats = FMath::Min(Floats, FMath::Min3(Shoe.TransformPosition(HeelIn[I]).Z, Shoe.TransformPosition(TreadIn[I]).Z, Toes.TransformPosition(TipIn[I]).Z));
+        }
+        Floats = FMath::Max(0., Floats) * (1. - FMath::SmoothStep(60., 160., Velocity.Size2D()));        // at a run both are in the air by right
+        if (Floats > 0.)
+        {
+            FTransform Hip = Space.GetComponentSpaceTransform(HipBone);
+            Hip.AddToTranslation(FVector(0., 0., -Floats));
+            const FCompactPoseBoneIndex Root = Bones.GetParentBoneIndex(HipBone);
+            Output.Pose[HipBone] = Hip.GetRelativeTransform(Root.IsValid() ? Space.GetComponentSpaceTransform(Root) : FTransform::Identity);
+            Space.InitPose(Output.Pose);
+        }
+    }
     const double Plane = World.GetLocation().Z, Scale = FMath::Max(.2, World.GetScale3D().Z);
     const bool bMoves = Dt > UE_SMALL_NUMBER;
     if (!bOn && bHas)        // off the ground: what was put on fades where it is, it does not hold him down
@@ -443,6 +465,11 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
             S.bLands = High < 7.f && High < S.High - .02f && FVector::DotProduct(S.Ball - World.GetLocation(), Velocity.GetSafeNormal2D()) > 14.;
             S.High = High;
         }
+        else if (bAnew)
+        {
+            S.bLands = false;
+            S.High = High;
+        }
         S.Load = (1.f - FMath::SmoothStep(3.f, 11.f, High)) * (1.f - FMath::SmoothStep(70.f, 150.f, float(S.Goes.Size2D())));
         Sole[I][Heel] = Ankle[I].TransformPosition(HeelIn[I]);
         Sole[I][Tread] = Ankle[I].TransformPosition(TreadIn[I]);
@@ -457,6 +484,12 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
                 const bool bWas = S.bHeld;
                 S.bHeld = Holds >= .999f || Holds > S.HeldWas + .001f;        // on its way to nought it leaves the ground already, slowly at first
                 S.Freed = S.bHeld || S.bLands || !Plan || !Plan->bOn ? 0.f : bWas || Holds > 0.f ? FootFreed : FMath::Max(0.f, S.Freed - Dt);
+                S.HeldWas = Holds;
+            }
+            else if (bAnew)
+            {
+                S.bHeld = Holds >= .999f;
+                S.Freed = 0.f;
                 S.HeldWas = Holds;
             }
             Settle(I, Sole[I], Toe[I], Plane, Scale, bMoves ? Dt : 0.f, Turn[I]);
@@ -529,7 +562,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
     }
     double Down = ((HipZ - Plane) / Scale + FootSole) * Blend;
     FVector Target[2];
-    double Most[2], Full[2], Extra = 0., Needs = 0., Room = 1.e9;        // Room: cm the hip may go up before a leg that stands is straight
+    double Most[2], Full[2], Extra = 0., Needs = 0., Free = 1.e9, Room = 1.e9;        // Room: cm the hip may go up before a leg that stands is straight. Free: the same, before he is known to stand
     const float Rooted = 1.f - FMath::SmoothStep(40.f, 120.f, float(Velocity.Size2D()));        // he stands: a shoe that is let go comes down beside its place, and the hip waits for it
     const float Jogs = bRests ? FMath::SmoothStep(130.f, 200.f, float(Velocity.Size2D())) : 0.f, Close = FMath::Lerp(6.f, .2f, Jogs), Far = FMath::Lerp(14.f, 2.5f, Jogs);        // who walks reaches down with his leg, at a jog he comes down on it
     for (int32 I = 0; I < 2; ++I)
@@ -555,6 +588,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
         Needs = FMath::Max(Needs, (Joint.Z + Down - Target[I].Z - Stands) * Takes);
         Full[I] = .998 * Whole;
         if (!bRests) continue;
+        if (S.Rests > .5f) Free = FMath::Min(Free, FMath::Sqrt(FMath::Max(0., Full[I] * Full[I] - Wide)) - (Joint.Z + Down - Target[I].Z));
         if (S.bSeen && !S.bHeld)        // over lower ground and before him: the hip starts before the shoe is on its way down
         {
             const double Before = FVector::DotProduct(World.TransformPosition(Toe[I]) - World.GetLocation(), Velocity.GetSafeNormal2D());
@@ -587,6 +621,8 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
         HipTop = Top;
         bHipTop = bTop;
         Down = ((HipAt - Plane) / Scale + FootSole) * Blend;
+        if (bAnew) Stood = float(FMath::Clamp(FMath::Min(Floats, Free), 0., 8.));        // he was put down with his hip that much higher than he stands: as far as his legs let it, it stays and comes down slowly
+        if (Fresh > 0.f) Down += FMath::Min(double(Stood), FMath::Max(0., Free)) * FMath::SmoothStep(0.f, FootFresh, Fresh);
     }
     else
     {

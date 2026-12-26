@@ -3,7 +3,7 @@
 void FPalmRoadDynamics::Configure(const FString& Id, bool Bike, const FVector& Size)
 {
     const bool Heavy = Size.X > 600.f || Size.Z > 240.f;
-    const bool Sports = Id == TEXT("Ronin") || Id == TEXT("VantaGT") || Id == TEXT("ThresherGT") || Id == TEXT("Scythe");
+    const bool Sports = Id == TEXT("Ronin") || Id == TEXT("VantaGT") || Id == TEXT("ThresherGT");
     bPalmettoPrototype = Id == TEXT("Palmetto");
     if (bPalmettoPrototype)
     {
@@ -35,6 +35,23 @@ void FPalmRoadDynamics::Configure(const FString& Id, bool Bike, const FVector& S
         BrakeDeceleration = 755.f;
         TyreGrip = 730.f;
         SteeringLock = 38.f;
+    }
+    else if (Id == TEXT("Meteora") || Id == TEXT("Scythe") || Id == TEXT("Vespera"))
+    {
+        // Street gearing, in cm/s. Preserve the engine's high-speed steering
+        // falloff and wet grip curve. The lightest chassis changes direction
+        // fastest, the long-legged Vespera trades launch for top end.
+        const bool Sprint = Id == TEXT("Scythe");
+        const bool Touring = Id == TEXT("Vespera");
+        MotorAcceleration = Sprint ? 918.f : Touring ? 774.f : 855.f;
+        TopSpeed = Sprint ? 5140.f : Touring ? 5560.f : 5350.f;
+        BrakeDeceleration = Sprint ? 1290.f : Touring ? 1160.f : 1220.f;
+        TyreGrip = Sprint ? 1190.f : Touring ? 1100.f : 1150.f;
+        FrontDriveShare = Sprint ? .07f : Touring ? .16f : .32f;
+        SteeringLock = Sprint ? 34.f : Touring ? 30.f : 32.f;
+        RideFrequency = Sprint ? 13.6f : Touring ? 11.7f : 12.8f;
+        RollCompliance = Sprint ? .00265f : Touring ? .0036f : .0031f;
+        PitchCompliance = Sprint ? .0022f : Touring ? .0031f : .0026f;
     }
     else if (Sports)
     {

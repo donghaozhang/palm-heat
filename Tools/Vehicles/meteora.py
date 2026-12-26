@@ -423,9 +423,11 @@ def fit(car):
     # Follow the tumblehome into the glass. The side and plan seam maps
     # meet at the shoulder. Stop at that junction to avoid a second stroke.
     car.line(3, [(-38.42, 70.34), (-38.39, 75.9), (-38.2, 81.3), (-37.9, 85.85)])
-    car.line(0, [(-92, 44), (-84, 60), (-75, 69), (-59, 72), (-39, 71)])
+    # Meet the folded arch just above axle height. Leave no free end
+    # below the fuel cap, or gap at the back of the door.
+    car.line(0, [(-98.25, 41.5), (-89.4, 55.7), (-77.0, 68.7), (-61.2, 72.0), (-37.6, 71.25)])
     car.line(0, [(-217.0, 55), (-205, 55), (-183.0, 55), (-171.6, 53.3)])
-    car.line(0, [(159.45, 52.0), (174, 46.4), (189, 44.3), (200, 43.2), (211, 42.65)])
+    car.line(0, [(156.15, 52.45), (174, 46.4), (189, 44.3), (200, 43.2), (211, 42.65)])
     car.line(3, [(212, 0), (209, 28), (200, 43), (179, 50), (142, 54), (103, 59), (87, 62)])
     car.line(3, [(102, 57), (119, 36), (123, 14), (123, 0)])
     car.line(3, [(-193, 0), (-191, 33), (-183, 52), (-151, 56), (-95, 52), (-60, 45), (-50, 37)])
@@ -558,8 +560,8 @@ def fit(car):
     for y in (-18.0, -8.0, 8.0, 18.0):
         strip(b, rear, [(y, 17.61), (y, 26.5), (y, 34.28)], EDGE, 0.64, 1.14, base)
     for s, door, side in flanks(car):
-        flange(b, side, 121.54, 36.38, 16, 156, SEAL, -0.38, 1.93)
-        flange(b, side, -135.31, 36.38, 15, 159, SEAL, -0.53, 1.93)
+        flange(b, side, 121.54, 36.38, 16, 156, SEAL, -0.38, 1.93, (15.2, 14.6, 12.65))
+        flange(b, side, -135.31, 36.38, 15, 159, SEAL, -0.53, 1.93, (14.2, 23.0, 0.0))
         # The return of the scoop remains on the body when the door opens.
         # Its leading edge is behind x=-38.1 even with the door fully open.
         blade = sample_path(

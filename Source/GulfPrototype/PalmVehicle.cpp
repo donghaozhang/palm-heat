@@ -58,10 +58,10 @@ namespace
 {
 // A car against somebody on foot, in cm/s. Below HurtFrom he is only pushed out of the way; at FellsAt one blow takes all a passer-by has.
 constexpr float HurtFrom = 333.f, FellsAt = 1250.f;
-// On a slope a car that stands stays where it is while somebody gets in or out and while nobody is in it. His foot is off the brake then, and it used to run away downhill from under him.
+// On a slope a car that stands stays where it is with the hand brake on, while somebody gets in or out, and while nobody is in it. It used to run away downhill from under him.
 int32 GBoardHold = 1;
 FAutoConsoleVariableRef CVarPalmBoardHold(TEXT("palm.Board.Hold"), GBoardHold,
-    TEXT("1 = a car that stands on a slope does not roll off while somebody gets in or out, or when nobody is in it. 0 = as before."));
+    TEXT("1 = a car that stands on a slope does not roll off with the hand brake on, while somebody gets in or out, or when nobody is in it. 0 = as before."));
 constexpr float HoldsUnder = 40.f;        // cm/s: faster than that it is still on its way
 // A driver of the traffic still waits behind somebody he touches slower than this; the player's car never gets stuck on a person.
 constexpr float TouchOnly = 120.f;
@@ -916,7 +916,7 @@ void APalmVehicle::DriveRoad(float Dt)
     const float Along = FVector::DotProduct(Road.Velocity, Forward);
     const float Pedal = FPalmRide::Foot(*this, WantsOutUntil < 0. ? Throttle : FMath::Abs(Along) > 60.f ? -FMath::Sign(Along) : 0.f, Along, Dt);
     Road.bHeld = FPalmRide::Catches(*this);
-    const bool bHolds = GBoardHold != 0 && (IsBoarding() || (!Driver && Route.IsEmpty() && !bPatrolUnit)) && Road.Velocity.SizeSquared2D() < FMath::Square(HoldsUnder);
+    const bool bHolds = GBoardHold != 0 && (bBrake || IsBoarding() || (!Driver && Route.IsEmpty() && !bPatrolUnit)) && Road.Velocity.SizeSquared2D() < FMath::Square(HoldsUnder);
     const float Downhill = bHolds ? 0.f : Grade;
 
     if (FPalmBeachCar::Street(GetWorld()))

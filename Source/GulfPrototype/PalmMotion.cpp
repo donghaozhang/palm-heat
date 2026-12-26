@@ -1639,6 +1639,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             const float Share = (!bLeads || Motion->LeadRole == RoleStop ? 1.f : Motion->LeadRole == RoleStart ? .5f : .3f) * (Motion->bAims ? .35f : 1.f);       // the gun stays on what he aims at
             Player.Gait.TakeInputs(Mesh, Owner, Motion->bLocomotionCycle || Motion->bStand || bLeads, Motion->bStand && !bLeads, Motion->bArmed || (Hero && Hero->GetEquippedSlot() != 0), Share, Dt);
         }
+        Player.Ground.bPutDown |= Motion->bFootReset;        // a car, or whatever had him, leaves him with both soles on the ground
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
         Player.Knees.TakeInputs(Mesh, Owner, Motion->bLocomotionCycle || Motion->bStand || !Motion->LeadRole.IsNone(), Dt);
         Player.Body.TakeInputs(Mesh, Owner, Asked, Motion->bAims, Motion->bArmed, Dt);

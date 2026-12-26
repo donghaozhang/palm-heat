@@ -260,25 +260,18 @@ UTexture2D* Hang(PalmCarShapes::FLevels& Levels, int32 Wide, int32 High, Texture
     return Map;
 }
 
-/** A mesh in the space of the piece of the car it is put on, which looks backwards. bWorn: what has the colour of the car knows how far its paint has gone, and has it in place of an ink. */
-UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVector& At, UMaterialInterface* Small, UMaterialInterface* Coat, bool bWorn = false)
+/** Both levels use exactly the same material slots and panel-local paint coordinates. */
+static void FillDetailLevel(UStaticMesh* Mesh, int32 Level, const PalmCarShapes::FPart& Part, const FVector& At,
+                            UMaterialInterface* Small, UMaterialInterface* Coat, bool bWorn, FBox& Box)
 {
     const int32 Count = Part.Corners.Num();
-    if (Count == 0) return nullptr;
-    UStaticMesh* const Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
-    Mesh->NeverStream = Mesh->bDoFastBuild = true;
-    Mesh->bSupportRayTracing = false;
-    Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
-    FStaticMeshRenderData& Data = *Mesh->GetRenderData();
-    Data.AllocateLODResources(1);
-    FStaticMeshLODResources& Lod = Data.LODResources[0];
+    FStaticMeshLODResources& Lod = Mesh->GetRenderData()->LODResources[Level];
     FPositionVertexBuffer& Pos = Lod.VertexBuffers.PositionVertexBuffer;
     FStaticMeshVertexBuffer& Tan = Lod.VertexBuffers.StaticMeshVertexBuffer;
     FColorVertexBuffer& Col = Lod.VertexBuffers.ColorVertexBuffer;
     Tan.SetUseFullPrecisionUVs(true); Tan.SetUseHighPrecisionTangentBasis(true);
     Pos.Init(Count); Tan.Init(Count, 1); Col.Init(Count);
     Lod.bHasColorVertexData = true;
-    FBox Box(ForceInit);
     for (int32 I = 0; I < Count; ++I)
     {
         const PalmCarShapes::FPart::FCorner& C = Part.Corners[I];
@@ -296,10 +289,10 @@ UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVect
     Index.Reserve(Part.Tris[0].Num() + Part.Tris[1].Num());
     for (int32 S = 0; S < 2; ++S)
     {
-        Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(S == 0 ? Small : Coat, FName(S == 0 ? TEXT("Small") : TEXT("Coat")))).UVChannelData = FMeshUVChannelInfo(100.f);
+        if (Level == 0) Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(S == 0 ? Small : Coat, FName(S == 0 ? TEXT("Small") : TEXT("Coat")))).UVChannelData = FMeshUVChannelInfo(100.f);
         if (Part.Tris[S].Num() == 0) continue;
 #if WITH_EDITOR
-        Mesh->GetSectionInfoMap().Set(0, Lod.Sections.Num(), FMeshSectionInfo(S));      // InitResources puts these over what is set below
+        Mesh->GetSectionInfoMap().Set(Level, Lod.Sections.Num(), FMeshSectionInfo(S));      // InitResources puts these over what is set below
 #endif
         FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
         Section.MaterialIndex = S;
@@ -309,6 +302,30 @@ UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVect
         Index.Append(Part.Tris[S]);
     }
     Lod.IndexBuffer.SetIndices(Index, EIndexBufferStride::AutoDetect);
+}
+
+/** A mesh in the space of the piece of the car it is put on, which looks backwards. bWorn: what has the colour of the car knows how far its paint has gone, and has it in place of an ink. */
+UStaticMesh* Mould(UObject* Outer, const PalmCarShapes::FPart& Part, const FVector& At, UMaterialInterface* Small, UMaterialInterface* Coat, bool bWorn = false,
+                   const PalmCarShapes::FPart* Street = nullptr)
+{
+    const int32 Count = Part.Corners.Num();
+    if (Count == 0) return nullptr;
+    UStaticMesh* const Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
+    Mesh->NeverStream = Mesh->bDoFastBuild = true;
+    Mesh->bSupportRayTracing = false;
+    Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+    FStaticMeshRenderData& Data = *Mesh->GetRenderData();
+    const bool bTwoLevels = Street && !Street->Corners.IsEmpty();
+    Data.AllocateLODResources(bTwoLevels ? 2 : 1);
+    FBox Box(ForceInit);
+    FillDetailLevel(Mesh, 0, Part, At, Small, Coat, bWorn, Box);
+    if (bTwoLevels)
+    {
+        FillDetailLevel(Mesh, 1, *Street, At, Small, Coat, bWorn, Box);
+        // Screen size, not physical distance: a narrow cinema lens can
+        // still resolve the original rail spacing from across the street.
+        Data.ScreenSize[1].Default = .20f;
+    }
     Data.Bounds = FBoxSphereBounds(Box);
     Data.ScreenSize[0].Default = 1.f;
     Mesh->InitResources();

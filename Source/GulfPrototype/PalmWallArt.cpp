@@ -1,4 +1,5 @@
 #include "PalmWallArt.h"
+#include "PalmPicture.h"
 
 #include "Math/RandomStream.h"
 
@@ -266,7 +267,7 @@ FVector2f Size(EPalmWall Kind, int32 Index)
     case EPalmWall::Bill: return FVector2f(100.f, 138.f);
     case EPalmWall::Flyer: return FVector2f(38.f, 53.f);
     case EPalmWall::Piece: return FVector2f(330.f, 113.f);
-    case EPalmWall::Figure: return FVector2f(112.f, 154.f);
+    case EPalmWall::Figure: return FVector2f(I == 0 || I == 2 ? 150.f : 112.f, 154.f);
     case EPalmWall::Tag: return FVector2f(120.f, 45.f);
     case EPalmWall::Drip: return FVector2f(70.f, 200.f);
     case EPalmWall::Patch: return FVector2f(150.f, 108.f);
@@ -289,6 +290,43 @@ int32 Parts() { return Coats * Slices + Bills + Flyers + Pieces + Figures + Tags
 
 FIntRect Beyond(const FIntRect& Cell) { return FIntRect(Cell.Min.X - Spare, Cell.Min.Y, Cell.Max.X + Spare, Cell.Max.Y); }
 
+// Work on the same atlas as the old brush drawings, before relief, grime,
+// lighting and the wall cache. Empty ink leaves the plaster visible.
+static bool Spray86(FPalmPicture& On, const FIntRect& Cell, int32 Motif, bool Wide)
+{
+    struct FSheet
+    {
+        TArray<FColor> Px;
+        int32 W = 0, H = 0;
+        FSheet() { PalmPicture::Read(TEXT("Spray86"), Px, W, H); }
+    };
+    static const FSheet Art;
+    if (Art.W < 8 || Art.H < 8 || Art.Px.Num() != Art.W * Art.H) return false;
+    const int32 W = Art.W / 2, H = Art.H / 2;
+    for (int32 Y = Cell.Min.Y; Y < Cell.Max.Y; ++Y)
+    {
+        const float V = (Y - Cell.Min.Y + .5f) / Cell.Height();
+        const int32 SY = H * (Motif / 2) + 1 + int32(V * (H - 2));
+        for (int32 X = Cell.Min.X; X < Cell.Max.X; ++X)
+        {
+            const float U = (X - Cell.Min.X + .5f) / Cell.Width();
+            // Diagonal overlap of the portrait and the lettering on a long wall.
+            const float Cut = .398f + (.5f - V) * .105f;
+            const bool Words = Wide && U >= Cut;
+            const float S = Wide ? (Words ? (U - Cut) / (1.f - Cut) : U / Cut) : U;
+            const int32 SX = (Words ? W : 0) + 1 + int32(S * (W - 2));
+            FColor Ink = Art.Px[SY * Art.W + SX];
+            const float Grain = FPalmBrush::Noise(X * .065f, Y * .065f, 4981u);
+            const float Edge = FMath::Min(FMath::Min(U, 1.f - U) * (Wide ? 2.f : 1.f), FMath::Min(V, 1.f - V));
+            const float Mist = FMath::Clamp((Edge + Grain * .056f - .012f) * 14.f, 0.f, 1.f);
+            const float Strength = FMath::Clamp((float(FMath::Max3(Ink.R, Ink.G, Ink.B)) - 25.f) / 100.f, .0f, 1.f);
+            Ink.A = uint8(Mist * (.53f + .47f * Strength) * 244.f);
+            On.Px[Y * On.Wide + X] = Ink;
+        }
+    }
+    return true;
+}
+
 void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
 {
     if (On.Wide != Side || On.High != Tall || On.Px.Num() != Side * Tall) return;
@@ -299,8 +337,10 @@ void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
     {
     case EPalmWall::Bill: { FBill P(On, Cell, Letters); PaintBill(P, I); Age(On, Cell, BillSeed + I, .55f + .5f * FPalmBrush::Noise(I * 3.3f, .5f, 2u), .55f + .5f * FPalmBrush::Noise(I * 5.7f, .5f, 3u)); break; }
     case EPalmWall::Flyer: { FBill P(On, Cell, Letters); PaintFlyer(P, I); Age(On, Cell, FlyerSeed + I, .6f, .3f); break; }
-    case EPalmWall::Piece: { FBill P(On, Cell, Letters); PaintPiece(P, I); Worn(On, Cell, .42f, 240u + I); break; }
-    case EPalmWall::Figure: { FBill P(On, Cell, Letters); PaintFigure(P, I); Worn(On, Cell, .38f, 260u + I); break; }
+    case EPalmWall::Piece: { FBill P(On, Cell, Letters); if ((I != 0 && I != 3) || !Spray86(On, Cell, I == 0 ? 0 : 2, true)) PaintPiece(P, I);
+        Worn(On, Cell, .42f, 240u + I); break; }
+    case EPalmWall::Figure: { FBill P(On, Cell, Letters); if ((I != 0 && I != 2) || !Spray86(On, Cell, I, false)) PaintFigure(P, I);
+        Worn(On, Cell, .38f, 260u + I); break; }
     case EPalmWall::Tag: { FBill P(On, Cell, Letters); PaintTag(P, I); Worn(On, Cell, .3f, 280u + I); break; }
     case EPalmWall::Drip: PaintDrip(On, Cell, I); break;
     case EPalmWall::Patch: PaintPatch(On, Cell, I); break;

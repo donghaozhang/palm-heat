@@ -29,13 +29,14 @@ public:
 
 private:
     static constexpr int32 Most = 8, Kept = 12;        // pictures up at once; and pictures there are, so that a cut back to where the camera was finds its street
-    struct FPiece { int32 Road = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f; bool bPainted = false, bWanted = false; };
+    struct FPiece { int32 Road = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f; bool bPainted = false, bWanted = false; TArray<FVector3f> Iron; };
 
     bool Begin(UWorld& World);
     void FindLines(UWorld& World);      // which roads the map has painted lines on
     void Choose(const FVector& Camera, bool bLate);
     void Start(int32 Slot, int32 Road);
     void Collect();
+    void Detail(const FVector& Camera);
     void Clear(const TCHAR* Why);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -45,6 +46,10 @@ private:
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Smooth;
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Level;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> Base;
+    // Two shared iron textures. Only the closest drains and covers get relief.
+    UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Metal;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> MetalLooks;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> IronMaps;
     TArray<FPiece> Pieces;
     TArray<bool> Lined, Driven;         // one for each road: the map has painted lines on it; a lane runs along it
     TSharedPtr<PalmWearPaint::FJob, ESPMode::ThreadSafe> Painting;

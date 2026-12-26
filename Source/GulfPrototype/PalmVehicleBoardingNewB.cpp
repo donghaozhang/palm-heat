@@ -670,6 +670,7 @@ void FPalmBoardNewB::WorldTick(UWorld* World, ELevelTick Type, float DeltaSecond
 int32 FPalmBoardNewB::Mode() { return GPalmBoardNew; }
 
 bool FPalmBoardNewB::StepsOverKerb() { return GPalmBoardKerb != 0; }
+bool FPalmBoardNewB::TriesBothDoors() { return GPalmBoardTouch != 0; }
 
 bool FPalmBoardNewB::Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side)
 {
@@ -865,13 +866,13 @@ bool FPalmBoardNewB::BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPla
 }
 
 // Something is there that does not step aside when it is asked to.
-static bool NbWalled(const APalmVehicle& Car, const ACharacter& Who, const FVector& At)
+static bool NbWalled(const APalmVehicle& Car, const ACharacter& Who, const FVector& At, float Slim = 0.f)
 {
     const UCapsuleComponent* const Capsule = Who.GetCapsuleComponent();
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBoardOutWalled), false, &Car);
     Query.AddIgnoredActor(&Who);
     TArray<FOverlapResult> Found;
-    Car.GetWorld()->OverlapMultiByChannel(Found, At, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Query);
+    Car.GetWorld()->OverlapMultiByChannel(Found, At, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() - Slim, Capsule->GetScaledCapsuleHalfHeight()), Query);
     return Found.ContainsByPredicate([](const FOverlapResult& Each) { return Each.bBlockingHit && !(Each.GetActor() && Each.GetActor()->IsA<ACharacter>()); });
 }
 
@@ -918,11 +919,11 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     const FTransform Model = Car.ModelRoot->GetComponentTransform();
     const UStaticMeshComponent* Door = DoorAt(Car, Car.DoorSide);
     const FBox Box = Door->GetStaticMesh()->GetBoundingBox();
-    FVector Place = Model.TransformPosition(FVector(NbStance.X + NbEdge(*Body, LeafNow(Car).GetLocation(), Car.DoorSide > 0.f ? FPalmDoorSide::Leaf(Box) : Box).X,
-        Model.InverseTransformPosition(Car.ExitCapsule).Y, 0.));
+    const FVector2D Edge = NbEdge(*Body, LeafNow(Car).GetLocation(), Car.DoorSide > 0.f ? FPalmDoorSide::Leaf(Box) : Box);
+    FVector Place = Model.TransformPosition(FVector(NbStance.X + Edge.X, Model.InverseTransformPosition(Car.ExitCapsule).Y, 0.));
     const float Half = Car.Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const FVector Outward = Model.TransformVectorNoScale(FVector(0., Car.DoorSide > 0.f ? 1. : -1., 0.));
-    bool bPlace = false, bAmong = false;
+    bool bPlace = false, bAmong = false, bClose = false;
     const int32 Tries = GPalmBoardKerb != 0 ? 11 : 1;       // further out by 6 cm each, and at last where he is without a look at the kerb
     for (int32 Turn = 0; !bPlace && Turn < (GPalmBoardTouch != 0 ? 2 : 1) * Tries; ++Turn)      // the second time round somebody may stand there: he is asked aside meanwhile
     {
@@ -940,7 +941,27 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
         bPlace = true;
         bAmong = Turn >= Tries;
     }
+    // Another car has stopped right beside his, often at an angle. If his body has room where he shuts the door, he ends closer to his own car, or a step ahead of that place or behind it.
+    const auto Stands = [&Car, Half](FVector& At, float Slim)
+    {
+        FHitResult Floor;
+        if (!Car.Surface(At, Floor) || Floor.ImpactNormal.Z < .65f || FMath::Abs(Floor.ImpactPoint.Z - At.Z) > 32.f) return false;
+        At.Z = Floor.ImpactPoint.Z + Half + 4.f;
+        return !NbWalled(Car, *Car.Driver, At, Slim);
+    };
+    FVector Stance = Model.TransformPosition(FVector(NbStance.X + Edge.X, (NbStance.Y + Edge.Y) * (Car.DoorSide > 0.f ? -1. : 1.), 0.));
+    if (!bPlace && GPalmBoardTouch != 0 && Stands(Stance, 12.f))
+        for (const float Along : {0.f, 12.f, -12.f, 24.f, -24.f, 36.f, -36.f, 48.f, -48.f, 60.f})
+            for (const float Closer : {0.f, 6.f, 11.f, 16.f})
+            {
+                FVector Try = Place + Model.TransformVectorNoScale(FVector(Along, 0., 0.)) - Outward * Closer;
+                if (bPlace || !Stands(Try, 0.f)) continue;
+                bAmong = !Car.DoorIsClear(Car.Driver, Try);
+                Stance = Try;
+                bPlace = bClose = true;
+            }
     if (!bPlace) return Not(TEXT("place"));
+    if (bClose) Place = Stance;
 
     // Not back into the stride he got in with.
     const TArray<FTransform> Keep = Rider->BoneSpaceTransforms, Stood = Car.StandingBones;
@@ -978,8 +999,8 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     Rider->RefreshBoneTransforms();
     Car.ExitCapsule = Place;
     Car.BoardingDuration = NbOutLast + (GNb.Duration + (GNb.bRight ? 0.f : NbTailSeconds) - NbOutLast) / NbOutPace + (GNb.bRight ? NbSlideOutSeconds : 0.f);
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s body=%s s=%.2f stood=%d place=%.1f,%.1f,%.1f side=%s among=%d"), *Car.ModelId, Body->Key, Car.BoardingDuration, bStood ? 1 : 0, Place.X, Place.Y, Place.Z,
-        GNb.bRight ? TEXT("R") : TEXT("L"), bAmong ? 1 : 0);
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT id=%s body=%s s=%.2f stood=%d place=%.1f,%.1f,%.1f side=%s among=%d close=%d"), *Car.ModelId, Body->Key, Car.BoardingDuration, bStood ? 1 : 0, Place.X, Place.Y, Place.Z,
+        GNb.bRight ? TEXT("R") : TEXT("L"), bAmong ? 1 : 0, bClose ? 1 : 0);
     return true;
 }
 

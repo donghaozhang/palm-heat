@@ -1,0 +1,59 @@
+# Vespera. Enter and exit twice. Both cameras stay on the actuators.
+# Use a fresh CityBeachStrip session. See Tools/Vehicles/README.md for capture options.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 18.6
+tap F1
+go 511 10292 77 0
+wait 9
+go 511 10292 77 0
+wait 1.5
+run palm.Coach.Trace 1
+view 344 9860 88 -4 46 50
+run palm.Board.StandCam 344 9860 88 -4 46 50
+wait 1.37
+film ignition-three
+wait .68
+tap F
+until seated 12
+wait 1.79
+film
+wait .5
+film lightsout-three
+wait .45
+tap F
+until out 12
+wait 1.89
+film
+run palm.Board.StandCam off
+view
+wait .6
+go 511 10292 77 0
+wait 1.64
+view 726 9798 75 -3 90 40
+run palm.Board.StandCam 726 9798 75 -3 90 40
+wait 1.37
+film ignition-face
+wait .68
+tap F
+until seated 12
+wait 1.79
+film
+wait .5
+film lightsout-face
+wait .45
+tap F
+until out 12
+wait 1.89
+film
+run palm.Board.StandCam off
+view
+wait .6

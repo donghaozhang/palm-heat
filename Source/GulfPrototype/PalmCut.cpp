@@ -7,6 +7,7 @@
 #include "Algo/StableSort.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmCut, Log, All);
@@ -315,6 +316,41 @@ void Door(FBook& Book)
         if (FMath::PointDistToSegment(Lens, FVector(Him.At.X, Him.At.Y, 0.), FVector(Leaf.X, Leaf.Y, 0.)) < 95.) Shot.Prior -= 4.f;
     }
 }
+
+// He gets out, and the picture that was on did not show it: from the side of that door, from far enough for the leaf and for all of him, and rather from beside him than along the car, where the
+// leaf stands before his legs. Other cars may stand close by: along the gap between them, or over their roofs.
+void Out(FBook& Book)
+{
+    const FSubject& Him = Book.Him;
+    const APalmVehicle* const Car = Cast<APalmVehicle>(Him.Who.Get());
+    if (!Car) return;
+    const FTransform Frame(FRotator(0., Car->GetActorRotation().Yaw, 0.), Car->GetActorLocation());
+    double Flank = -1.;
+    const FVector Sill = Frame.InverseTransformPosition(DoorFor(*Car, Him, &Flank));
+    const double Floor = Him.At.Z - Him.Drop, Steps = FMath::Abs(Sill.Y) + 45.;
+    FVector Knees = Frame.TransformPosition(FVector(Sill.X - 5., Flank * Steps, 0.));
+    Knees.Z = Floor + 42.;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmDirector), false, Car);
+    Query.AddIgnoredActor(Car->GetDriverCharacter());
+    // Degrees: 0 before the car, 90 straight out of the door, 180 behind the car.
+    struct FRound { double Degrees, Away; float Likes; };
+    static constexpr FRound Rounds[] = {{82., 350., 3.f}, {112., 350., 2.7f}, {58., 370., 2.5f}, {136., 380., 1.9f}, {38., 420., 1.7f}, {22., 470., 1.2f}, {155., 440., 1.1f}, {10., 520., .8f}, {168., 500., .6f}};
+    for (const double Tall : {116., 196., 250.}) for (const FRound& Each : Rounds)
+    {
+        const double Round = FMath::DegreesToRadians(Each.Degrees);
+        FVector Eye = Frame.TransformPosition(FVector(Sill.X - 5. + Each.Away * FMath::Cos(Round), Flank * (Steps + Each.Away * FMath::Sin(Round)), 0.));
+        Eye.Z = Floor + Tall;
+        FHitResult Hit;
+        const bool bAll = Each.Degrees > 50. && !Car->GetWorld()->LineTraceSingleByChannel(Hit, Eye, Knees, ECC_Visibility, Query);
+        const float Fov = float(FMath::RadiansToDegrees(2. * FMath::Atan(212. / FMath::Sqrt(FMath::Square(Each.Away) + FMath::Square(Tall - 100.)))));
+        FShot& Shot = Book.Add(EKind::Door, Eye, Eye, Fov, Fov - 2.f, .003f, .4f, 2);
+        Shot.bWorld = true;
+        Shot.Mix = Him.Mate.IsZero() ? 0.f : .85f;
+        Shot.LookFrom = Shot.LookTo = Him.Mate.IsZero() ? FVector(Sill.X, Flank * Steps, 30.) : Upwards(-32.);
+        Shot.Seconds = 3.f;
+        Shot.Prior = 5.f + Each.Likes + (bAll ? 2.2f : 0.f) - (Tall > 200. ? 1.6f : Tall > 120. ? .8f : 0.f) - (Driven(*Car, Eye) ? 6.f : 0.f);
+    }
+}
 }
 using namespace Room;
 
@@ -479,7 +515,11 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     const FVector Way = Him.Faces().RotateAngleAxis(FMath::FindDeltaAngleDegrees(Him.Yaw, ThenYaw), FVector::UpVector);
     const double Speed = Him.Going.Size2D(), Low = 35. - Him.Drop;
     // On his right he goes to the right in the picture, and there the cameras stay for as long as he does not turn round or come straight at one of them.
-    const double Hand = bNamed && Before.Wish != 0. ? Before.Wish : FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
+    // A blow has stopped him and he sits there: whatever shows him is on his own side of the car.
+    double HisSide = 0.;
+    if (const APalmVehicle* const Wreck = Him.bWrecked && bCar && !bNamed && !bMoves && Scene != EScene::Boards && Beats() ? Cast<APalmVehicle>(Him.Who.Get()) : nullptr) DoorFor(*Wreck, Him, &HisSide);
+    const bool bSits = HisSide != 0.;
+    const double Hand = bSits ? HisSide : bNamed && Before.Wish != 0. ? Before.Wish : FMath::Abs(Before.Flow) > .25 ? FMath::Sign(Before.Flow) : FMath::RandBool() ? 1. : -1.;
     if (Why && FCString::Strcmp(Why, TEXT("crash")) == 0 && !bNamed)
     {
         if (!Him.Meets.IsZero()) Blow(Book, Hand);
@@ -491,6 +531,13 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
     {
         Plan.Tries.Reset();
         Wreck(Book, Hand);
+        Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });
+        return;
+    }
+    if (Why && FCString::Strcmp(Why, TEXT("out")) == 0 && !bNamed && bCar)
+    {
+        Plan.Tries.Reset();
+        Out(Book);
         Algo::StableSortBy(Plan.Tries, [](const FShot& Shot) { return -Shot.Prior; });
         return;
     }
@@ -675,7 +722,7 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (Before.Size != INDEX_NONE && Shot.Size == Before.Size) Score -= Shot.Size == Before.SizeBefore ? 7.f : 1.5f;       // three alike and nobody looks any more
         if (!Before.From.IsZero() && FVector::DotProduct((Eye - Heart).GetSafeNormal(), Before.From) > .866) Score -= FMath::Abs(Shot.Size - Before.Size) < 2 ? 7.f : 1.f;       // thirty degrees at least, or it looks like a mistake; straight nearer to him is another thing
         const double Flow = FlowOf(Soon, Eye, Heart);
-        if (Before.Flow * Flow < -.06) Score -= 4.5f + (bCar && PalmShots::IsHeavy() ? 5.f * float(FMath::Min(1., -Before.Flow * Flow / .3)) : 0.f);       // he would go the other way at once
+        if (Before.Flow * Flow < -.06 && !bSits) Score -= 4.5f + (bCar && PalmShots::IsHeavy() ? 5.f * float(FMath::Min(1., -Before.Flow * Flow / .3)) : 0.f);       // he would go the other way at once
         if (Shot.Kind == Before.Last) Score -= 3.5f;
         else if (Shot.Kind == Before.Earlier) Score -= 1.5f;
         if (bOfRig) Score += Shot.Likes + FMath::Min(2.1f, .35f * (Before.Cuts - Before.UsedAt[int32(Shot.Kind)]));       // the one that has not been seen for longest
@@ -709,6 +756,13 @@ void Offer(FPlan& Plan, const FSubject& Him, const FBefore& Before, EScene Scene
         if (Scene == EScene::Boards) Score -= 3.f;
         // A car that sets off is a wheel that begins to throw water, or a pair of lamps: nothing from above, and nothing from far away.
         if (bSetsOff) Score += Shot.Kind == EKind::Low ? (Shot.From.X < 0. ? 7.5f : 6.f) : Shot.Kind == EKind::Nose ? 5.5f : -7.f;
+        if (bSits)
+        {
+            // From a wheel nobody sees him, and the next moment he will open that door.
+            const double Beside = FRotator(0., ThenYaw, 0.).UnrotateVector(Eye - Then).Y * HisSide;
+            Score += Shot.Kind == EKind::Low || Shot.Kind == EKind::Mount ? -14.f : Shot.Kind == EKind::Nose || Shot.Kind == EKind::Push ? 1.5f : Shot.Kind == EKind::Crane || Shot.Kind == EKind::Wide ? -2.f : 0.f;
+            Score += Beside > 60. ? 2.5f : Beside < -60. ? -2.5f : 0.f;
+        }
         if (bOnFoot)
         {
             // As high as his shoulder, and he a third of the picture at least: from the roofs he who runs for his life is a dot at the lower edge.

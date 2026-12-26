@@ -51,6 +51,8 @@ constexpr float TipBall = .3f, TipLeaves = .6f, TipLands = 40.f;         // the 
 constexpr float ToesFrom = 3.f, ToesLess = 2.f, PeelLifts = .3f;         // the heel is up by that, and he stands on his toes; cm to the degree
 constexpr float LandNear = 6.f;                                         // neither on the heel nor on the tip while it is still that far from the clip
 constexpr float Touches = .4f;                                          // a sole this high is on the ground
+constexpr float RestFrom = 11.f, RestTurn = 28.f;                       // who stands: so far from where the hip has settled over both of them a shoe goes to its place in the clip. Less is a stance like another
+constexpr float SettleMost = 7.f, SettleTakes = .12f, RestRate = 20.f;  // so far the hip goes over his shoes then, and deg/s, faster and he turns
 constexpr float FarMost = 14.f, FarTurn = 38.f, FarUtmost = 30.f;       // off the clip: from here on it goes after him as soon as the other shoe has him, and from the last on in any case
 constexpr float BearsAfter = .03f;                                      // the other one has him
 constexpr float GoTakes = .22f, GoLift = 5.f, GoAhead = .10f;           // the step it does then, and so far ahead of the way the clip drifts
@@ -99,7 +101,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     if (bLock && bFeet && bPlant && Fresh(Shoes[0]) && Fresh(Shoes[1])) Grip = 1.f;        // nothing to blend in: who comes down from a jump stands at once
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
-        Amount = Grip = Step = Stood = Swing = Whirl = Pace = Drives = Calm = Rough = 0.f;
+        Amount = Grip = Step = Stood = Rested = Swing = Whirl = Pace = Drives = Calm = Rough = 0.f;
         Lean = LeanRate = FVector2D::ZeroVector;
         Change = FVector::ZeroVector;
         bHas = bStill = bSets = bStops = bTurns = false;
@@ -118,6 +120,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     if (bHas && FVector::DistSquared(Place, World.GetLocation()) > FMath::Square(120. + 1500. * FMath::Min(Dt, .2f)))        // put somewhere else
     {
         Shoes[0] = Shoes[1] = FShoe();
+        Settled = SettleRate = FVector::ZeroVector;
         bHas = false;
     }
     // On something that moves, a boat or the roof of a car, his shoes go along with it.
@@ -150,6 +153,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     Last = Now;
     const float Yaw = float(Owner->GetActorRotation().Yaw), Rate = bHas && Dt > .001f ? FMath::Abs(FMath::FindDeltaAngleDegrees(YawWas, Yaw)) / Dt : 0.f;
     YawWas = Yaw;
+    Rested = Speed < 5.f && Rate < RestRate ? Rested + Dt : 0.f;
     Pace = FMath::Max(Speed, Pace - 700.f * Dt);        // he has nearly stopped when he comes round: what counts is how he came
     const float Whirls = FMath::SmoothStep(WhirlFrom, WhirlFull, Rate) * FMath::SmoothStep(WhirlSlow, WhirlFast, Pace);
     Whirl += (Whirls - Whirl) * GaitEase(Dt, Whirls > Whirl ? .05f : .17f);
@@ -394,6 +398,12 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
     else DriftLong *= double(FMath::Exp(-Dt / .3f));
     const FVector Lasts = DriftLong * FMath::Clamp(FVector::DotProduct(Drift, DriftLong) / FMath::Max(1., DriftLong.SizeSquared()), 0., 1.);
 
+    // He stands: where the two came down is as good a stance as that of the clip, and his weight goes to between them.
+    const FVector Between = Rested > StepAfter ? ((Shoes[0].Keep + Shoes[1].Keep) * .5).GetClampedToMaxSize(SettleMost) : FVector::ZeroVector, BetweenPull = SettleRate + (Settled - Between) / double(SettleTakes);
+    const double SettleLeft = FMath::Exp(-Dt / SettleTakes);
+    Settled = Between + (Settled - Between + BetweenPull * double(Dt)) * SettleLeft;
+    SettleRate = (SettleRate - BetweenPull * double(Dt / SettleTakes)) * SettleLeft;
+
     // The one that is too far off goes, as soon as the other one has him.
     int32 Goes = INDEX_NONE;
     float Worst = 1.f;
@@ -402,7 +412,8 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
         const FShoe& S = Shoes[I];
         const FShoe& Other = Shoes[1 - I];
         if (!S.bDown) continue;
-        const float Far = float(S.Keep.Size()), Wide = FMath::Abs(S.Turn), Miss = bStill ? FMath::Max(Far / StepFrom, Wide / StepTurn) : FMath::Max(Far / FarMost, Wide / FarTurn);
+        const float Far = float(S.Keep.Size()), Wide = FMath::Abs(S.Turn), Off = float((S.Keep - Between).Size()), Rest = FMath::Sqrt(FMath::Square(Off / RestFrom) + FMath::Square(Wide / RestTurn));
+        const float Miss = !bStill ? FMath::Max(Off / FarMost, Wide / FarTurn) : Rest > 1.f ? Rest + Far : 0.f;        // of two that stand too far apart the one that is out of place
         if (Miss <= Worst || !((Other.bDown && Other.Held > BearsAfter) || Far > FarUtmost || S.bOut)) continue;
         Worst = Miss;
         Goes = I;
@@ -522,6 +533,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
     if (Amount <= 0.f && Grip <= 0.f)
     {
         Shoes[0] = Shoes[1] = FShoe();
+        Settled = SettleRate = FVector::ZeroVector;
         Plan = FPalmFootPlan();
         Reach = 0.f;
         return;
@@ -583,6 +595,8 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
     }
     if (bLock && bMoves) Hold(Soles, Dt);
     else if (bMoves) Drag(Ground, Points, Low, Lift, Dt);
+    const FVector Settles = bLock ? World.InverseTransformVector(Settled * double(Grip)) : FVector::ZeroVector;
+    HipNow.AddToTranslation(Settles);
     for (int32 I = 0; I < 2; ++I)
     {
         const FShoe& S = Shoes[I];
@@ -711,7 +725,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
         Set(Body[ArmL + I], Above, Out * Before);
     }
     if (bMoves) Tell(Ground, Points, World.TransformPosition(HipNow.GetLocation()), Dt);
-    Plan.HipGave = FVector(0., 0., -Reach);
+    Plan.HipGave = Settles - FVector(0., 0., Reach);
     for (int32 I = 0; I < 2; ++I) PalmGait::Held(I, Shoes[I].Step >= 0.f ? 2 : Shoes[I].bDown ? 1 : 0, float(Shoes[I].Keep.Size()), Low[I]);
     PalmGait::Told(float(Angle) * (Way.Y < 0. ? 1.f : 0.f), float(Angle) * (Way.Y < 0. ? 0.f : 1.f), Kept, Reach);
 }

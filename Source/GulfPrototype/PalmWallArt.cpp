@@ -376,6 +376,26 @@ void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part)
     if (Kind == EPalmWall::Bill || Kind == EPalmWall::Flyer) PaperRelief(To, Cell, Seed, Kind == EPalmWall::Bill ? .34f : .3f);
     else if (Kind == EPalmWall::Dust || (Kind == EPalmWall::Litter && I > 0)) RoughRelief(From, To, Cell, 2.f, I == 4 || I == 5 ? .5f : .1f);
     else if (Kind == EPalmWall::Patch || Kind == EPalmWall::Ghost) RoughRelief(From, To, Cell, Kind == EPalmWall::Patch ? 5.f : 2.5f, Kind == EPalmWall::Patch ? .1f : .2f);
+    else if (Kind == EPalmWall::Piece || Kind == EPalmWall::Figure || Kind == EPalmWall::Tag)
+    {
+        // Aerosol is thin. It follows the pores in the plaster rather than
+        // embossing the outlines of the illustration like raised lettering.
+        const auto Plaster = [Seed](int32 X, int32 Y)
+        {
+            const float Pore = FPalmBrush::Noise(.61f * X, .61f * Y, Seed + 9u);
+            return .074f * Pore + .085f * FPalmBrush::Noise(.18f * X, .23f * Y, Seed)
+                - .096f * FMath::SmoothStep(.56f, .88f, Pore);
+        };
+        for (int32 Y = Cell.Min.Y / 2; Y < (Cell.Max.Y + 1) / 2; ++Y)
+            for (int32 X = Cell.Min.X / 2; X < (Cell.Max.X + 1) / 2; ++X)
+            {
+                const float Here = Plaster(X, Y);
+                const float Film = From.Px[2 * Y * From.Wide + 2 * X].A / 255.f;
+                const float Grain = FPalmBrush::Noise(X * .046f, Y * .032f, 723u);
+                To.Px[Y * To.Wide + X] = Leaning(Plaster(X + 1, Y) - Here, Plaster(X, Y + 1) - Here,
+                    .105f + Film * (.205f + .084f * Grain));
+            }
+    }
     else if (Kind == EPalmWall::Foot) FlatRelief(To, Beyond(Cell), .05f);
     else FlatRelief(To, Cell, Kind == EPalmWall::Drip || Kind == EPalmWall::Crack ? .1f : Kind == EPalmWall::Buff || Kind == EPalmWall::Litter ? .3f : .55f);
 }

@@ -78,7 +78,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
         bHas = false;
     }
     // On something that moves, a boat or the roof of a car, his shoes go along with it.
-    const UPrimitiveComponent* const Floor = Owner->GetMovementBase();
+    const UPrimitiveComponent* const Floor = Cast<UPrimitiveComponent>(Owner->GetMovementBaseObject());
     if (Floor && Under.Get() == Floor && !Floor->GetComponentTransform().Equals(UnderWas, .001))
     {
         const FTransform UnderNow = Floor->GetComponentTransform();

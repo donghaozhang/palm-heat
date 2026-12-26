@@ -54,6 +54,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/ConstructorHelpers.h"
 #include "PalmLoco2A.h"
+#include "PalmStagger.h"
 
 namespace
 {
@@ -825,7 +826,7 @@ void AGulfCharacter::Taunt()
 void AGulfCharacter::Melee()
 {
     if (FPalmMelee::Enabled()) { FPalmMelee::Swing(*this, Motion); return; }
-    if (IsDead() || GetWorld()->GetTimeSeconds()<NextFire) return;
+    if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     NextFire=GetWorld()->GetTimeSeconds()+.65f;
     if (auto* Pop = APalmPopulation::Find(GetWorld())) if (auto* Ped = Pop->Closest(GetActorLocation(),205.f))
     {
@@ -835,7 +836,7 @@ void AGulfCharacter::Melee()
 }
 void AGulfCharacter::ThrowGrenade()
 {
-    if (IsDead() || GetWorld()->GetTimeSeconds()<NextFire) return;
+    if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     if (Grenades<=0) { Feedback(TEXT("No grenades"),1.6f); return; }
     if (!FacesShot()) { ShotWaits=2; return; }
     --Grenades;
@@ -1297,7 +1298,7 @@ void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 void AGulfCharacter::FireOnce()
 {
     const double Now=GetWorld()->GetTimeSeconds();
-    if (!GetController() || IsDead() || bHolstered || ReloadEnds>0. || Now<NextFire) return;
+    if (!GetController() || IsDead() || PalmStagger::IsDown(*this) || bHolstered || ReloadEnds>0. || Now<NextFire) return;
     if (Clips[Slot]<=0)
     {
         Reload();

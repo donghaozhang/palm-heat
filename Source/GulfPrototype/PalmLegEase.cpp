@@ -25,6 +25,7 @@ constexpr double LegsTurns = 330.;                       // degrees a second a k
 constexpr double LegsGive = 6., LegsTrail = 14.;         // cm: the hip, the shoe
 constexpr double LegsTrails = 620.;                      // cm/s by which the shoe is taken out of its way
 constexpr float LegsHip = .035f;                         // seconds the hip takes to go up or down for the knees
+constexpr float LegsLands = .6f;                         // seconds from when he is on the ground again: he goes down into his knees, whichever clip has him
 
 double LegsLength(double Upper, double Lower, double Bend) { return FMath::Sqrt(FMath::Max(1., Upper * Upper + Lower * Lower + 2. * Upper * Lower * FMath::Cos(FMath::DegreesToRadians(Bend)))); }
 }
@@ -38,7 +39,9 @@ void FPalmLegEase::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharact
     World = Mesh->GetComponentTransform();
     if (FVector::DistSquared(Was, World.GetLocation()) > FMath::Square(120. + 1500. * FMath::Min(Dt, .2f))) bHas = false;        // put somewhere else
     Step += Dt;
-    bOn = bLegs && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && !Owner->bIsCrouched && !PalmStagger::Holds(*Owner);        // who reels or lies there sees to his legs himself
+    bAir = Move->IsFalling();
+    Fell = bAir ? LegsLands : FMath::Max(0.f, Fell - Dt);
+    bOn = (bAir || ((bLegs || Fell > 0.f) && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor())) && !Owner->bIsCrouched && !PalmStagger::Holds(*Owner);        // who reels or lies there sees to his legs himself
     if (Sums.Seconds >= 4.f)
     {
         UE_CLOG(CVarPalmLegEaseLog.GetValueOnGameThread() > 0, LogTemp, Display, TEXT("PALM_LEGS on=%d s=%.1f speed=%.0f knee_step=%.1f->%.1f knee_turn=%.1f->%.1f snaps=%d->%d hip=%.1f hip_most=%.1f trail=%.1f"),
@@ -143,7 +146,7 @@ void FPalmLegEase::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan, con
             bHeld[I] = Holds >= .999f || Holds > HeldWas[I] + .001f;        // on its way to nought it is off the ground already
             HeldWas[I] = Holds;
         }
-        Held[I] = bHeld[I] ? 1. : (1. - FMath::SmoothStep(40., 110., Goes)) * (Ground ? 1. - FMath::SmoothStep(.6, 2.5, double(Ground->Clear[I])) : 1.);
+        Held[I] = bAir ? 0. : bHeld[I] ? 1. : (1. - FMath::SmoothStep(40., 110., Goes)) * (Ground ? 1. - FMath::SmoothStep(.6, 2.5, double(Ground->Clear[I])) : 1.);
         AnkleWas[I] = At;
     }
 
@@ -215,7 +218,7 @@ void FPalmLegEase::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan, con
                 else
                 {
                     // Longer than it wants to be: it stays behind, along the ground or a little nearer to it, as far as there is room.
-                    const double Room = Ground ? FMath::Max(0., double(Ground->Clear[I]) - .3) : 0., Drop = FMath::Min(Room, -Way.Z * (Now / Reach - 1.));
+                    const double Room = bAir ? LegsTrail : Ground ? FMath::Max(0., double(Ground->Clear[I]) - .3) : 0., Drop = FMath::Min(Room, -Way.Z * (Now / Reach - 1.));
                     const FVector Lower = Way - FVector(0., 0., Drop), Faces = Ground ? Ground->Lies[I] : FVector::UpVector;
                     FVector Dir = Lower.GetSafeNormal2D();
                     Dir = (Dir - FVector::UpVector * (FVector::DotProduct(Dir, Faces) / FMath::Max(.3, Faces.Z))).GetSafeNormal();

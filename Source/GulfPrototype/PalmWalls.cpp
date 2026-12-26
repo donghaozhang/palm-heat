@@ -456,6 +456,7 @@ struct UPalmWalls::FSprout
 
 struct UPalmWalls::FMade
 {
+    int32 Refits = 0;
     FPalmCast Flat, Loose, Vines;
     int32 Mounds = 0;
     TArray<FPalmWallBox> Sheets;
@@ -1803,6 +1804,31 @@ void UPalmWalls::Hang(FWall& Wall)
 {
     const double From = FPlatformTime::Seconds();
     FMade& Made = *Wall.Made;
+    // Cell sampling can miss a shallow recess between rays. Test the actual
+    // paper corners before handing the mesh to the renderer. Re-plan only this
+    // wall, with unsupported areas reserved, and cap work on rough facades.
+    if (!Wall.bOpen && !Wall.bGarden && !Wall.bShutter && Made.Refits < 2 && Wall.Of.IsValid())
+    {
+        const int32 BeforeCount = Wall.On.Not.Num();
+        for (const FPalmWallBox& Box : Made.Sheets)
+        {
+            for (const FVector2f Point : {FVector2f(.5f,.5f), FVector2f(.06f,.06f), FVector2f(.94f,.06f), FVector2f(.06f,.94f), FVector2f(.94f,.94f)})
+            {
+                FDepth Met;
+                const float R = FMath::Lerp(Box.R0, Box.R1, Point.X), U = FMath::Lerp(Box.U0, Box.U1, Point.Y);
+                const EHit Hit = Ask(Wall, R, U, Wall.Plane + Before, Wall.Plane - 14.f, Met);
+                if (Hit != EHit::Air && Met.Out >= Wall.Plane - 1.f) continue;
+                Wall.On.Not.Add({R - 12.f, U - 12.f, R + 12.f, U + 12.f});
+            }
+        }
+        if (Wall.On.Not.Num() != BeforeCount)
+        {
+            const int32 Attempt = Made.Refits + 1;
+            Plan(Wall);
+            Wall.Made->Refits = Attempt;
+            return;
+        }
+    }
     UMaterialInstanceDynamic* const Paint = !bOnWall ? Paints[1].Get() : IsWatched(Wall) ? Soft(From) : Paints[0].Get();
     Wall.Flat = Put(Made.Flat.Mesh(Holder, {Paint}), Wall.At, Wall.bOpen ? 16000.f : Wall.bAlley ? 20000.f : Wall.bBack ? 30000.f : Wall.bGarden ? 45000.f : 12000.f);
     if (Paints[1]) Wall.Loose = Put(Made.Loose.Mesh(Holder, {nullptr, Paints[1].Get()}), Wall.At, 3500.f);

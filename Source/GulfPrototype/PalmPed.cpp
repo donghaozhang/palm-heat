@@ -385,5 +385,10 @@ void APalmPed::Tick(float Dt)
     if (!FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
     if (GetActorLocation().Z<-1700.f) { SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics); NextStop(); }
     if (Phase<=0.f && FVector::DistSquared2D(GetActorLocation(),Goal)>FMath::Square(bChasing?StopsAt:60.f))
-        AddMovementInput((Goal-GetActorLocation()).GetSafeNormal2D().RotateAngleAxis(Swerve,FVector::UpVector),1.f,true);
+    {
+        const FVector Ask=(Goal-GetActorLocation()).GetSafeNormal2D().RotateAngleAxis(Swerve,FVector::UpVector);
+        const FVector Way=bChasing?Ask:Gait.Past(*this,Ask,FVector::Dist2D(GetActorLocation(),Goal),Dt);        // round what is in his way
+        if (!Way.IsZero()) AddMovementInput(Way,1.f,true);
+        if (Gait.GivesUp() && !bTaken && !bScared && !bFollowing && FleeLeft<=0.f && ReplyState==EReplyState::None) NextStop();
+    }
 }

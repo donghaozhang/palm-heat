@@ -1222,7 +1222,9 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     ViewPitch = -10.f;
     Boom->SetRelativeRotation(FRotator(ViewPitch, ViewYaw, 0));
     PC->SetViewTargetWithBlend(this, .24f);
+    FPalmBoardNewB::Drawn(*this, *Source);
     PoseBoarding(0.f);
+    if (!bFromTop) FPalmBoardNewB::TookOver(*this);
     return true;
 }
 
@@ -1758,6 +1760,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
     GBoardHold.bAttached = Driver->GetAttachParentActor() == this && Driver->GetRootComponent() != nullptr;
     GBoardHold.At = GBoardHold.bAttached ? Driver->GetRootComponent()->GetRelativeLocation() : FVector::ZeroVector;
 
+    FPalmBoardNewB::Stands(*this);
     const FTransform Model = ModelRoot->GetComponentTransform();
     const float Yaw = GetActorRotation().Yaw;
     const auto LayOut = [&]
@@ -2304,6 +2307,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
     const bool Enter = BoardingPhase == EBoardingPhase::Enter;
     const bool Return = BoardingPhase == EBoardingPhase::ReturnToSeat;
     float IntoSeat = (Enter || Return) ? Progress : 1.f - Progress;
+    if (Rider && BoardingPhase == EBoardingPhase::Exit) FPalmBoardNewB::Drawn(*this, *Rider);
 
     const bool bSolidExit = bExitAlways && GExit.Why == 2;
     if (bSolidExit && GExit.Where == 1 && !GExit.bFloorMoved)
@@ -2597,6 +2601,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         Character->EnableInput(PC);
         PC->SetControlRotation(FRotator(-9.f, GetActorRotation().Yaw, 0));
         if (auto* Hero = Cast<AGulfCharacter>(Character)) Hero->OnVehicleExit();
+        FPalmBoardNewB::HandOver(*this, *Character);
         PC->SetViewTarget(this);
 
         if (bHoldView) PC->SetViewTargetWithBlend(Character, .22f, VTBlend_Linear, 0.f, true);

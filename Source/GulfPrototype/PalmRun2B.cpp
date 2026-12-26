@@ -116,6 +116,10 @@ FAutoConsoleVariableRef CVarPalmRun2BEarly(TEXT("palm.Run2B.Early"), GRun2Early,
     TEXT("RUN2 sprint b: 1 = the run's pose is written right after the node's own blend (before its history, the foot support and the holds), 0 = last. Start: [PalmRun2B] Early=, -PalmRun2BEarly=."));
 float GRun2BlendIn = .22f, GRun2BlendOut = .16f, GRun2GaitMix = .30f, GRun2HeelBehind = 6.5f, GRun2MaxReach = .985f, GRun2PlantSlack = 15.f;
 int32 GRun2HandOverPlant = 1;
+int32 GRun2Smooth = 1;
+constexpr float GRun2PlantRuns = 3.2f;        // strides a second, at most, to get to that step and through the end of it
+FAutoConsoleVariableRef CVarPalmRun2BSmooth(TEXT("palm.Run2B.Smooth"), GRun2Smooth,
+    TEXT("1 = the hip gives for a leg that carries him and not for one that is about to leave the ground, and the foot he plants in a hard turn goes there and leaves it without a jump. 0 = as before."));
 bool GRun2Read = false;
 
 void Run2Read()
@@ -282,7 +286,7 @@ struct FRun2Foot
     double Pitch = 0., SwingT = 0.;
 };
 
-FRun2Foot Run2FootAt(const FRun2Body& B, const FRun2Set& Set, double Stride, int32 Side, double P, const FVector* Plant, const FVector* SwingFrom)
+FRun2Foot Run2FootAt(const FRun2Body& B, const FRun2Set& Set, double Stride, int32 Side, double P, const FVector* Plant, const FVector* SwingFrom, const FVector* SwingTo = nullptr)
 {
     const double Track = (Side == 0 ? 1. : -1.) * Set.TrackWidth * B.HipHalf;
     const double Ahead = Set.AheadShare * Set.Duty * Stride;
@@ -299,7 +303,7 @@ FRun2Foot Run2FootAt(const FRun2Body& B, const FRun2Set& Set, double Stride, int
     }
     const double T = (P - Set.Duty) / (1. - Set.Duty);
     const FVector From = SwingFrom ? *SwingFrom : B.Origin + B.F * (Ahead - Set.Duty * Stride) + B.L * Track;
-    const FVector To = B.Origin + B.F * Ahead + B.L * Track;
+    const FVector To = SwingTo ? *SwingTo : B.Origin + B.F * Ahead + B.L * Track;
     FQuat Unused;
     const FVector A0 = Run2AnkleFrom(B, From, -Set.ToeOff, Unused) - B.Origin;
     const FVector A1 = Run2AnkleFrom(B, To, Set.HeelStrike, Unused) - B.Origin;
@@ -558,7 +562,7 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
             {
                 if (Game.Turn >= Game.PlantFrom && Speed <= Game.PlantUnder)
                 {
-                    if (Pin >= Set.Duty) Adv = FMath::Min(1. - Pin + 1.e-3, FMath::Max(Adv, double(Game.PlantHurry) * Dt));
+                    if (Pin >= Set.Duty) Adv = FMath::Min(1. - Pin + 1.e-3, FMath::Max(Adv, double(GRun2Smooth ? FMath::Min(Game.PlantHurry, GRun2PlantRuns) : Game.PlantHurry) * Dt));
                     if (FMath::Frac(Pin + Adv) < Set.Duty) { PlantT = 0.f; PlantSide = Inner; bPlantNew = Pin >= Set.Duty; bPlantFar = false; PlantP0 = FMath::Frac(Pin + Adv); }
                 }
             }
@@ -566,7 +570,10 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
             {
                 PlantT += Dt;
                 Adv = double(Dt) * FMath::Max(Set.Duty - PlantP0, .05) / FMath::Max(Game.PlantMost, .05f);
-                if (PlantSide != Inner || Game.Turn < .6f * Game.PlantFrom || PlantT > Game.PlantMost || bPlantFar || Pin >= Set.Duty)
+                if (GRun2Smooth) Adv = FMath::Clamp(PlantGone * Set.Duty - Pin + 1.e-3, Adv, FMath::Max(Adv, double(GRun2PlantRuns) * Dt));        // as far as the hip has gone past the foot, so far the step has gone: the heel is up when he leaves it
+                const bool bEnds = PlantSide != Inner || Game.Turn < .6f * Game.PlantFrom || PlantT > Game.PlantMost || bPlantFar;
+                if (GRun2Smooth && bEnds && Pin < Set.Duty) Adv = FMath::Min(Set.Duty - Pin + 1.e-3, FMath::Max(Adv, double(GRun2PlantRuns) * Dt));        // he does not jump to the end of the step, he runs through it
+                else if (bEnds || Pin >= Set.Duty)
                 {
                     Adv = FMath::Max(Set.Duty - Pin, 0.) + 1.e-3;
                     UE_LOG(LogTemp, Display, TEXT("PALM_RUN2GAME3 PLANT the inner foot (%s) is let go after %.2f s (%s)"), PlantSide == 0 ? TEXT("left") : TEXT("right"), PlantT,
@@ -579,6 +586,11 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
         Strides += Adv;
     }
     if (bComesIn) { PlantT = -1.f; bPlantDone = false; bPlantNew = false; bPlantLetGo = false; }
+    for (int32 Side = 0; Side < 2; ++Side)        // on its way to where he will plant it
+    {
+        const bool bAims = GRun2Smooth && !bPlantDone && Game.Turn >= Game.PlantFrom && Speed <= Game.PlantUnder && (Side == 0 ? Game.TurnPlant < 0.f : Game.TurnPlant > 0.f);
+        PlantAim[Side] = bComesIn ? 0.f : FMath::FInterpConstantTo(PlantAim[Side], bAims ? 1.f : 0.f, Dt, 1.f / .08f);
+    }
     PlantW = FMath::FInterpConstantTo(PlantW, PlantT >= 0.f ? 1.f : 0.f, Dt, 1.f / .08f);
     if (bComesIn)
         UE_LOG(LogTemp, Display, TEXT("PALM_RUN2B comes in gait=%d phase=%.3f speed=%.0f stride=%.1f fast=%.2f hip_h=%.1f thigh=%.1f calf=%.1f ankle_h=%.1f ball_h=%.1f ball_ahead=%.1f"),
@@ -604,12 +616,14 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
         const double P = FMath::Frac(Phase + (Side == 0 ? 0. : .5));
         const double Track = (Side == 0 ? 1. : -1.) * Set.TrackWidth * B.HipHalf;
         const FVector Model = B.Origin + B.F * (Set.AheadShare * Set.Duty * Stride - P * Stride) + B.L * Track;
+        const FVector Inside = B.Origin + B.F * double(Game.PlantAhead) + B.L * ((Side == 0 ? 1. : -1.) * Game.PlantIn * Game.Turn);
+        const FVector Lands = GRun2Smooth ? FMath::Lerp(B.Origin + B.F * (Set.AheadShare * Set.Duty * Stride) + B.L * Track, Inside, double(PlantAim[Side])) : Inside;        // where he plants it
         if (P < Set.Duty)
         {
             const bool bHeld = PlantT >= 0.f && PlantSide == Side;
             if (!Shoe.bPlanted)
             {
-                Shoe.PlantWorld = MeshToWorld.TransformPosition(bHeld ? B.Origin + B.F * double(Game.PlantAhead) + B.L * ((Side == 0 ? 1. : -1.) * Game.PlantIn * Game.Turn) : Model);
+                Shoe.PlantWorld = MeshToWorld.TransformPosition(bHeld ? Lands : Model);
                 Shoe.bPlanted = true;
                 if (bHeld) UE_LOG(LogTemp, Display, TEXT("PALM_RUN2GAME3 PLANT the inner foot (%s) comes down %.0f cm to the inside at regime %.2f, speed %.0f"), Side == 0 ? TEXT("left") : TEXT("right"), Game.PlantIn * Game.Turn, Game.Turn, Speed);
             }
@@ -617,7 +631,13 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
             Plant.Z = B.Origin.Z;
 
             Plant = Model + (Plant - Model).GetClampedToMaxSize(bHeld ? 400. : GRun2PlantSlack);
-            if (bHeld) bPlantFar = FVector::Dist2D(Plant, B.Origin + B.L * ((Side == 0 ? 1. : -1.) * B.HipHalf)) > Game.PlantReach;
+            if (bHeld)
+            {
+                const FVector Off = B.Origin + B.L * ((Side == 0 ? 1. : -1.) * B.HipHalf) - Plant;
+                const double Behind = FVector::DotProduct(Off, B.F), Beside = FVector::DotProduct(Off, B.L), Can = FMath::Sqrt(FMath::Max(100., FMath::Square(.85 * Game.PlantReach) - Beside * Beside));
+                bPlantFar = Off.Size2D() > Game.PlantReach;
+                PlantGone = FMath::Clamp((Behind + Game.PlantAhead) / (Can + Game.PlantAhead), 0., 1.);
+            }
             Feet[Side] = Run2FootAt(B, LegSet[Side], Stride, Side, P, &Plant, nullptr);
             Shoe.SwingFrom = Plant;
             Shoe.bSwingKnown = false;
@@ -634,7 +654,7 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
                 Shoe.bPlanted = false;
                 Shoe.bSwingKnown = true;
             }
-            Feet[Side] = Run2FootAt(B, LegSet[Side], Stride, Side, P, nullptr, Shoe.bSwingKnown ? &Shoe.SwingFrom : nullptr);
+            Feet[Side] = Run2FootAt(B, LegSet[Side], Stride, Side, P, nullptr, Shoe.bSwingKnown ? &Shoe.SwingFrom : nullptr, GRun2Smooth && PlantAim[Side] > 0.f ? &Lands : nullptr);
         }
     }
 
@@ -702,9 +722,17 @@ void FPalmRun2B::Evaluate(FPoseContext& Output, float Dt)
             const FVector Hip = (Local[Thigh] * Now[KPelvis]).GetLocation();
             const FVector To = Feet[Side].Ankle - Hip;
             const double Flat = FVector(To.X, To.Y, 0.).Size();
-            if (To.Size() > Reach && Flat < Reach) Lower = FMath::Max(Lower, -To.Z - FMath::Sqrt(Reach * Reach - Flat * Flat));
+            const double Leaves = GRun2Smooth ? 1. - FMath::SmoothStep(.5, .85, FMath::Frac(Phase + (Side == 0 ? 0. : .5)) / Set.Duty) : 1.;        // a shoe about to leave the ground goes with the leg
+            if (To.Size() > Reach && Flat < Reach) Lower = FMath::Max(Lower, (-To.Z - FMath::Sqrt(Reach * Reach - Flat * Flat)) * Leaves);
         }
-        Now[KPelvis].AddToTranslation(-B.U * FMath::Min(Lower, 10. + Game.PlantDrop * PlantW));
+        Lower = FMath::Min(Lower, 10. + Game.PlantDrop * PlantW);
+        if (bComesIn || !GRun2Smooth) { HipGives = float(Lower); HipGivesRate = 0.f; }
+        else
+        {
+            FMath::CriticallyDampedSmoothing(HipGives, HipGivesRate, float(Lower), 0.f, Dt, Lower > HipGives ? .03f : .06f);
+            Lower = HipGives;
+        }
+        Now[KPelvis].AddToTranslation(-B.U * Lower);
         if (PlantW > 0.f && PlantSide >= 0 && Feet[PlantSide].bStance)
             Now[KPelvis].AddToTranslation(FVector::VectorPlaneProject(Feet[PlantSide].Ankle - Now[KPelvis].GetLocation(), B.U) * (.2 * PlantW));
     }

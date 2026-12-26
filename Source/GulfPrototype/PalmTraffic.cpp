@@ -1299,7 +1299,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
     const float Now = Me.Now;
     const bool bNear = FVector::DistSquared2D(At, T.Eye) < 15000. * 15000.;
     const FVector2D Way(Dir), ToLeft(Dir.Y, -Dir.X), Own(V.Dimensions.X * .5, V.Dimensions.Y * .5);
-    const double Speed = FMath::Max(0., double(V.Speed)), Straight = FVector::DotProduct(V.GetActorForwardVector(), Dir), Slow = FMath::Max(300., double(V.Road.BrakeDeceleration) * .55);
+    const double Speed = FMath::Max(0., double(V.Speed)), Straight = FVector::DotProduct(V.GetActorForwardVector(), Dir), Slow = FMath::Max(300., double(V.Road.BrakeDeceleration * V.Road.StopShare()) * .55);
     const bool bPasses = P.Step == EStep::Passes, bWaits = P.Step == EStep::Waits;
     P.NextLook = Now + (bNear ? .1f : .3f);
     P.FootUntil = -1.f;
@@ -2713,7 +2713,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             bYieldsIn = bHazards && P.Step == PalmAhead::EStep::Returns && Now < Me.YieldsIn && Me.YieldsFor < 9.f;
             Me.YieldsFor = bYieldsIn ? Me.YieldsFor + (FMath::Abs(V.Speed) < 30.f ? Dt : 0.f) : FMath::Max(0.f, Me.YieldsFor - Dt);
             if (bYieldsIn) AheadPace = FMath::Min(AheadPace, Me.YieldPace);
-            const double Slow = bForesees ? double(Mood.Brake) * 1.25 : FMath::Max(300., double(V.Road.BrakeDeceleration) * .55), Front = V.Dimensions.X * .5;
+            const double Slow = (bForesees ? double(Mood.Brake) * 1.25 : FMath::Max(300., double(V.Road.BrakeDeceleration) * .55)) * V.Road.StopShare(), Front = V.Dimensions.X * .5;
             const bool bStandsNow = FMath::Abs(V.Speed) < 60.f, bWaits = P.Step == PalmAhead::EStep::Waits;
             const auto RoomBehind = [&]
             {
@@ -3250,7 +3250,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             bool bAtEdge = false;       // who sets it is before the edge of his car at most, and not before his nose
             if (bGap && Me.Phase == 0)
             {
-                const double Slow = bForesees ? double(Mood.Brake) * 1.15 : FMath::Max(300., double(V.Road.BrakeDeceleration) * .55);
+                const double Slow = (bForesees ? double(Mood.Brake) * 1.15 : FMath::Max(300., double(V.Road.BrakeDeceleration) * .55)) * V.Road.StopShare();       // sooner in the rain
                 const double Gap2 = double(Mood.Gap) + (bForesees ? 95. : 0.);        // between the bodies as they are drawn it is less
                 Me.BehindId = 0;
                 const FVector Mine2 = V.Hull->GetUnscaledBoxExtent();

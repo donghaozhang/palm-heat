@@ -669,7 +669,8 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 Ours = Paint(Key, Plain, bNew);
                 if (!Ours || !bNew) break;
                 if (!bSky) Ours->SetScalarParameterValue(TEXT("Metallic"), 1.f);
-                Keep(Key, Ours, TEXT("Roughness"), .07f, .05f, bSky ? (bBrown ? FLinearColor(.075f, .050f, .036f) : FLinearColor(.045f, .043f, .041f)) : bBrown ? FLinearColor(.200f, .135f, .100f) : FLinearColor(.125f, .120f, .115f), 1.f);
+                // Its sky is painted. As a mirror it only showed the film light that stands beside the camera, and that lay on the glass like a white sticker: so it is dull, and gives back little.
+                Keep(Key, Ours, TEXT("Roughness"), bSky ? .26f : .07f, bSky ? .22f : .05f, bSky ? (bBrown ? FLinearColor(.027f, .018f, .013f) : FLinearColor(.016f, .0153f, .0146f)) : bBrown ? FLinearColor(.200f, .135f, .100f) : FLinearColor(.125f, .120f, .115f), 1.f);
                 break;
             }
             default: break;

@@ -273,7 +273,12 @@ int32 UPalmWheels::StyleOf(const APalmVehicle& V)
     using namespace PalmWheelsShape;
     if (V.Kind != EPalmVehicleKind::Car || V.RoadWheels.Num() != 4) return INDEX_NONE;
     if (!V.PackRow || !V.PackRow->Body)
-        return (V.ModelId == TEXT("Scythe") || V.ModelId == TEXT("Meteora") || V.ModelId == TEXT("Vespera")) ? int32(Alloy) : INDEX_NONE;
+    {
+        if (V.ModelId == TEXT("Scythe")) return CentreLock;
+        if (V.ModelId == TEXT("Meteora")) return SweptFive;
+        if (V.ModelId == TEXT("Vespera")) return PhoneDial;
+        return INDEX_NONE;
+    }
     const FStringView Body(V.PackRow->Body);
     const int32 Is = Body.EndsWith(TEXT("Muscle")) ? Alloy : Body.EndsWith(TEXT("Sedan")) ? Steel : Body.EndsWith(TEXT("Hatchback")) ? Cover : Body.EndsWith(TEXT("Pickup")) || Body.EndsWith(TEXT("SUV")) ? Rough : INDEX_NONE;
     if (Is == INDEX_NONE) return Is;
@@ -311,7 +316,11 @@ void UPalmWheels::Begin(FCar& Entry, APalmVehicle& V, bool bCut)
             // Reusing a pool slot must also restore unit scale for the next car.
             const auto& Nominal = PalmWheelsShape::SizeOf(PalmWheelsShape::EStyle(Entry.Style));
             const double Radius = V.PackRow ? 1. : Wheel.Rest.Z / Nominal.Tall;
-            const double Width = V.PackRow ? 1. : (Wheel.Rest.X > 0. ? 12.2 : 14.35) / Nominal.Half;
+            // Keep the shoulder just inside the wing when the suspension compresses.
+            const double Half = Entry.Style == PalmWheelsShape::PhoneDial ? (Wheel.Rest.X > 0. ? 12.6 : 14.1)
+                : Entry.Style == PalmWheelsShape::CentreLock ? (Wheel.Rest.X > 0. ? 13.2 : 15.2)
+                : (Wheel.Rest.X > 0. ? 12.65 : 14.35);
+            const double Width = V.PackRow ? 1. : Half / Nominal.Half;
             New->SetWorldScale3D(FVector(Radius, Width, Radius));
         }
     }

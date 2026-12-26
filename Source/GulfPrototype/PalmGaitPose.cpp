@@ -364,7 +364,8 @@ void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
         bOn[I][AtBall] = bStays || (S.bSeen && !bUp[I] && Low < LandHigh && (FMath::Abs(Up) < LandRises || (Up < 0.f && Low < SoleHigh + Touches)) && (!bFore[AtBall] || Quick < LandGoes + Allowed));
         // One that comes down heel first stands on it already while its toes are still up, and so does one he comes round on. And one that goes stands on its tip to the last.
         const bool bHeel = S.bDown && S.Pivot == AtHeel, bFlies = !S.bDown;
-        bOn[I][AtHeel] = S.bSeen && Low - Sole.Low[AtHeel] > SoleHigh + HeelToes && Sole.Low[AtHeel] < (bHeel ? HeelLeaves : HeelLands) && Rises[AtHeel] < HeelRises && (bHeel || !bFore[AtHeel] || Goes[AtHeel] < HeelGoes + Allowed)
+        const bool bSlaps = bHeel && Up < 0.f && Sole.Low[AtHeel] < HeelLeaves;        // its toes come down: the heel has it until they are there, however fast that goes
+        bOn[I][AtHeel] = S.bSeen && (bSlaps || (Low - Sole.Low[AtHeel] > SoleHigh + HeelToes && Sole.Low[AtHeel] < (bHeel ? HeelLeaves : HeelLands) && Rises[AtHeel] < HeelRises && (bHeel || !bFore[AtHeel] || Goes[AtHeel] < HeelGoes + Allowed)))
             && S.Peel < HeelPeels && !(bHeel && S.bOut);
         bOn[I][AtTip] = S.bSeen && Low - Sole.Low[AtTip] > SoleHigh + TipBall && Sole.Low[AtTip] < (bFlies ? Touches : TipLeaves) && (!bFore[AtTip] || Goes[AtTip] < (bFlies ? TipLands : LandGoes) + Allowed);
         Fast[I] = Goes[Sole.Low[AtHeel] < FMath::Min(Sole.Low[AtTip], Low - SoleHigh) ? AtHeel : Sole.Low[AtTip] < Low - SoleHigh ? AtTip : AtBall];

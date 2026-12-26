@@ -1,4 +1,6 @@
 #include "PalmCarRig.h"
+#include "PalmCarSignals.h"
+#include "Components/SceneComponent.h"
 #include "PalmAuto.h"
 #include "PalmCityState.h"
 #include "PalmGreens.h"
@@ -160,6 +162,82 @@ FVector Held(EMove Move, const FVector& Half, double Long, double Flank)
     case EMove::Tail: return FVector(-Half.X * .5, 0., 82.);
     case EMove::Front: return FVector(Half.X * .5, 0., 82.);
     default: return FVector(0., Flank * Half.Y * .5, 96.);
+    }
+}
+
+// The near edge of the wing can enter the letterbox just as the brakes
+// load the front springs. Frame the swept volume, not the current flap:
+// a short brake tap must not make the lens pulse. Only the framing of
+// this car's tail shot changes. Keep the collision-tested eye and roll.
+void FrameBrake(const APalmVehicle& Car, const FVector& Eye, FRotator& Aim, float& Lens)
+{
+    static const FName Optics(TEXT("PalmIntegratedOptics"));
+    if (!Car.ActorHasTag(Optics) || Car.GetBodyKey() != TEXT("old:Scythe")) return;
+    const FPalmCarLook Look = UPalmCarSignals::LookOf(Car);
+    if (!Look.Root) return;
+
+    // The flap spans X -236.27 .. -213.89, Y +/-81.28 and tops out at
+    // Z 122.96 cm in the body frame. Include the rear undertray and both
+    // contact patches, which stay on the road as the shell pitches.
+    const FTransform& Shell = Look.Root->GetComponentTransform();
+    // PalmVehicle sets the box 19 cm above the ground. Keep the
+    // nominal tyre contact line independent of the sprung body.
+    const double Drop = Car.GetHullExtentOld().Z + 19.;
+    const FQuat Way = Aim.Quaternion();
+    FVector Rays[8];
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const double Side = I ? 1. : -1.;
+        Rays[4 * I] = Shell.TransformPosition(FVector(-237., Side * 82., 124.)) - Eye;
+        Rays[4 * I + 1] = Shell.TransformPosition(FVector(-213., Side * 82., 124.)) - Eye;
+        Rays[4 * I + 2] = Shell.TransformPosition(FVector(-218., Side * 89., 9.)) - Eye;
+        Rays[4 * I + 3] = Car.GetActorTransform().TransformPosition(
+            FVector(-138.33, Side * 92., -Drop)) - Eye;
+    }
+
+    // Keep the ends of the wing in the middle 89% of a 2.39:1 gate.
+    // Leave the existing pan alone and ease in only near a frame edge.
+    constexpr double SafeHeight = .89 / 2.39;
+    const double Base = FMath::Tan(FMath::DegreesToRadians(.5 * Lens));
+    double Top = 0., Bottom = 0.;
+    for (const FVector& Ray : Rays)
+    {
+        const FVector P = Way.UnrotateVector(Ray);
+        if (P.X < 50.) return;
+        Top = FMath::Max(Top, P.Z / P.X);
+        Bottom = FMath::Min(Bottom, P.Z / P.X);
+    }
+    if (Base <= 0.) return;
+    const double Need = FMath::Max(Top, -Bottom) / SafeHeight;
+    const double Blend = FMath::SmoothStep(.84 * Base, 1.11 * Base, Need);
+    const double Reframe = .5 * FMath::RadiansToDegrees(FMath::Atan(Top) + FMath::Atan(Bottom));
+    FRotator Protected = Aim;
+    Protected.Pitch += Blend * FMath::Clamp(Reframe, -3.5, 3.5);
+
+    const FQuat Final = Protected.Quaternion();
+    double Fit = 0.;
+    for (const FVector& Ray : Rays)
+    {
+        const FVector P = Final.UnrotateVector(Ray);
+        if (P.X < 1.) return;
+        Fit = FMath::Max(Fit, FMath::Max(FMath::Abs(P.Y) / .9, FMath::Abs(P.Z) / SafeHeight) / P.X);
+    }
+    // A rounded knee on the wider of the two fields avoids a hard change
+    // of zoom rate as the camera runs up behind the car.
+    Aim = Protected;
+    const double Band = .065 * Base;
+    const double D = Fit - Base;
+    const float Previous = Lens;
+    if (D > -Band)
+    {
+        const double Widen = D >= Band ? D : FMath::Square(D + Band) / (4. * Band);
+        Lens = float(FMath::Min(84., 2. * FMath::RadiansToDegrees(FMath::Atan(Base + Widen))));
+    }
+    static const IConsoleVariable* const Trace = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.Coach.Trace"));
+    if (Trace && Trace->GetInt() != 0)
+    {
+        UE_LOG(LogPalmCarRig, Display, TEXT("PALM_RIG wing base=%.2f lens=%.2f before=%.3f framed=%.3f"),
+            Previous, Lens, Need / Base, Fit / FMath::Tan(FMath::DegreesToRadians(.5 * Lens)));
     }
 }
 
@@ -663,6 +741,8 @@ const TCHAR* FCrane::Goes(const FSubject& Him, const APalmVehicle& Car, const UW
     Draw(Lean, FMath::Clamp(Pushes * .01f * Its.Leans * Weight, -3.2f, 3.2f), 4.5f);
     const float T = float(FMath::Fmod(World.GetTimeSeconds(), 4096.)), Much = Its.Buzz * Rush * Rush * FMath::Clamp(Fov / 50.f, .15f, 1.3f);
     OutWay = FRotator(Tilt.X + (Noise(T * 13.f + 3.1f) + .15f * Bump.X) * Much, FMath::UnwindDegrees(Yaw + Pan.X + Noise(T * 11.f + 57.3f) * .7f * Much), Lean.X + Noise(T * 9.f + 91.7f) * .8f * Much);
+
+    if (bTail) FrameBrake(Car, Eye, OutWay, Fov);
 
     if (bFirst) return Out > 2 ? TEXT("hidden") : bWalled || Short.X > (bLow ? .2f : .34f) || (bSide && Apart < 500.) ? TEXT("wall") : nullptr;
     Tight = Short.X > (bLow ? .33f : .62f) || (bSide && Apart < 420.) ? Tight + Dt : 0.f;

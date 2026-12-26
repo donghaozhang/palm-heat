@@ -375,13 +375,13 @@ inline void AddBadge(FPart& Part, double Side)
 }
 
 /** Everything on one piece of a car. Side 0: the body with all that does not open; -1 the left front door, 1 the right one. */
-inline void Fill(const FBody& Body, int32 Side, FPart& Part)
+inline void Fill(const FBody& Body, int32 Side, FPart& Part, bool bRubStrip = true)
 {
     for (const double Each : { -1., 1. })
     {
         if (Side != 0 && Each != double(Side)) continue;
         for (const FGrip& Grip : Grips) if (Grip.Car == Body.Car && Grip.bDoor == (Side != 0)) AddGrip(Part, Grip, Each);
-        for (const FStrip& Strip : Strips) if (Strip.Car == Body.Car) AddStrip(Part, Strip, Each, Side != 0);
+        if (bRubStrip) for (const FStrip& Strip : Strips) if (Strip.Car == Body.Car) AddStrip(Part, Strip, Each, Side != 0);
         if (Side != 0) continue;
         for (const FArch& Arch : Arches) if (Arch.Car == Body.Car) AddArch(Part, Arch, Arch.Rear ? Body.Rear : Body.Front, Each);
         if (Body.Car == Muscle)

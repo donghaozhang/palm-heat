@@ -55,6 +55,7 @@ constexpr double FootEdge = 2.5;                       // cm off the slope the b
 constexpr double FootLeans = .53;                      // a sole that lies over an edge goes down or up so steeply, and no steeper: 28 degrees
 constexpr double FootBarely = 2.5;                     // cm of a heel on a kerb that do not count: it stands before it
 constexpr float FootRises = 520.f, FootFalls = 460.f;  // cm/s by which the ground may take a shoe up or let it down, besides what the clip does
+constexpr float FootFreed = .35f;                       // seconds: a shoe that is let go is off the ground for as long, unless it comes down before
 uint64 GFootFrame = 0;
 int32 GFootLeft = 0;
 
@@ -322,7 +323,7 @@ void FPalmFootGround::Settle(int32 Side, const FVector* Sole, const FVector& Toe
     const FVector Left(-Fore.Y, Fore.X, 0.);
     const double Across = FMath::Clamp(S.Climbs(Left), -FootLeans, FootLeans), Near = 1. - FMath::SmoothStep(8., 24., double(S.High));
     const FVector Way = Fore.IsZero() ? S.Normal : (FVector::UpVector - (Fore * Climbs + Left * Across) * Near).GetSafeNormal();
-    const float Wants = FMath::Max(S.bHeld ? 1.f - FMath::SmoothStep(2.2f, 4.2f, S.High) : 0.f, (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D()))));
+    const float Wants = S.Freed > 0.f ? 0.f : FMath::Max(S.bHeld ? 1.f - FMath::SmoothStep(2.2f, 4.2f, S.High) : 0.f, (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D()))));
     if (!bHas) { S.Tilt = Way; S.Rests = Wants; }
     else if (Dt > 0.f)
     {
@@ -432,7 +433,9 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
             const float Holds = Plan && Plan->bOn ? Plan->Shoes[I].Holds : 0.f;
             if (bMoves)
             {
-                S.bHeld = Holds >= .999f || Holds > S.HeldWas + .001f;        // on its way to nought it is off the ground already
+                const bool bWas = S.bHeld;
+                S.bHeld = Holds >= .999f || Holds > S.HeldWas + .001f;        // on its way to nought it leaves the ground already, slowly at first
+                S.Freed = S.bHeld || S.bLands || !Plan || !Plan->bOn ? 0.f : bWas || Holds > 0.f ? FootFreed : FMath::Max(0.f, S.Freed - Dt);
                 S.HeldWas = Holds;
             }
             Settle(I, Sole[I], Toe[I], Plane, Scale, bMoves ? Dt : 0.f, Turn[I]);
@@ -501,6 +504,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
     double Down = ((HipZ - Plane) / Scale + FootSole) * Blend;
     FVector Target[2];
     double Most[2], Full[2], Extra = 0., Needs = 0., Must = 0.;
+    const float Rooted = 1.f - FMath::SmoothStep(40.f, 120.f, float(Velocity.Size2D()));        // he stands: a shoe that is let go comes down beside its place, and the hip waits for it
     for (int32 I = 0; I < 2; ++I)
     {
         const FShoe& S = Shoes[I];
@@ -519,7 +523,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
         Extra = FMath::Max(Extra, (Joint.Z + Down - Target[I].Z - Stands) * S.Load);
         // The hip is on its way down before the shoe is there, and does not come up for a small step.
         const double Goes = S.bSeen && bMoves ? FVector::Dist2D(World.TransformPosition(Toe[I]), S.Ball) / Dt : 0.;
-        const float Stays = S.bHeld ? 1.f : 1.f - float(FMath::SmoothStep(110., 240., Goes));        // one that is off in this picture pulls nobody down any more
+        const float Stays = S.bHeld ? 1.f : (1.f - float(FMath::SmoothStep(110., 240., Goes))) * (S.Freed > 0.f ? Rooted : 1.f);        // one that is off in this picture pulls nobody down any more
         const float Takes = FMath::Max((1.f - FMath::SmoothStep(6.f, 14.f, S.High)) * Stays, S.bLands ? 1.f - FMath::SmoothStep(5.f, 14.f, S.High) : 0.f);
         Needs = FMath::Max(Needs, (Joint.Z + Down - Target[I].Z - Stands) * Takes);
         Full[I] = .998 * Whole;
@@ -561,7 +565,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
                 if (!bRests || Wide > Can * Can * .8) Way *= FMath::Min(1., Can / Long);
                 else Way.Z = FMath::Max(Way.Z, -FMath::Sqrt(Can * Can - Wide));        // it hangs over its place, and goes nowhere else
             }
-            Shoes[I].bTouches = Shoes[I].Rests > .5f && (bThere || Shoes[I].bTouches);
+            Shoes[I].bTouches = Shoes[I].Rests > .5f && Shoes[I].Freed <= 0.f && (bThere || Shoes[I].bTouches);
             // The knee keeps its side. Nearly straight, it has none of its own, and goes where the thigh faces.
             const FVector Limb = (Now - Joint).GetSafeNormal();
             FVector Bend = Knee[I].GetLocation() - (Joint + Now) * .5;

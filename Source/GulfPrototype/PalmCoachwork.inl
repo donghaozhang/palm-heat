@@ -11,29 +11,43 @@
 
 namespace PalmCoachwork
 {
+// A fixed lamp tray is useful for checking panel clearances in the workshop.
+// Normal play uses the ignition and the actual brake/vehicle speed signals.
+TAutoConsoleVariable<int32> ServicePods(TEXT("palm.Coach.Pods"), 0,
+    TEXT("1 holds the Vespera lamps open for inspection. 0 follows the ignition."));
+TAutoConsoleVariable<int32> TraceMotion(TEXT("palm.Coach.Trace"), 0,
+    TEXT("Report hinge travel, brake light and power transitions on the three custom cars."));
+const FName Folded(TEXT("PalmPodsFolded"));
+
+enum class EMotion : uint8 { AirBrake, Fixed, Lamps };
+
 struct FFinish
 {
     const TCHAR* Model;
     FLinearColor Colour;
     float Flake, Gloss, Half, Front, Rear;
+    EMotion Motion;
+    FVector Hinge;
 };
 
 const FFinish Finishes[] = {
-    { TEXT("Scythe"),  {.179f,.432f,.021f,0.f}, .29f, .081f, 86.f, 125.52f, -138.33f },
-    { TEXT("Meteora"), {.662f,.327f,.037f,0.f}, .48f, .079f, 84.f, 121.54f, -135.32f },
-    { TEXT("Vespera"), {.697f,.706f,.697f,0.f}, .205f, .096f, 83.f, 113.78f, -135.60f }
+    { TEXT("Scythe"),  {.179f,.432f,.021f,0.f}, .29f, .081f, 86.f, 125.52f, -138.33f, EMotion::AirBrake, {-215., 0., 105.7} },
+    { TEXT("Meteora"), {.662f,.327f,.037f,0.f}, .48f, .079f, 84.f, 121.54f, -135.32f, EMotion::Fixed, FVector::ZeroVector },
+    { TEXT("Vespera"), {.697f,.706f,.697f,0.f}, .205f, .096f, 83.f, 113.78f, -135.60f, EMotion::Lamps, {153., 0., 65.36} }
 };
 constexpr int32 Count = UE_ARRAY_COUNT(Finishes);
 
 struct FKit
 {
     PalmCarShapes::FLevels Gaps;
-    PalmCarShapes::FPart Parts[4];  // coachwork, left door, right door, light pipes
-    TStrongObjectPtr<UStaticMesh> Meshes[4];
+    PalmCarShapes::FPart Parts[5];  // body, two doors, light pipes, optional hinged assembly
+    TStrongObjectPtr<UStaticMesh> Meshes[5];
+    int32 PartCount = 4;
     TStrongObjectPtr<UTexture2D> Seams;
     bool bValid = false;
 
-    // PHK1. A corrupt, truncated or mismatched set must leave the stock shell playable.
+    // PHK2 adds the actuated assembly after the four PHK1 sections.
+    // A corrupt, truncated or mismatched set must leave the stock shell playable.
     bool Read(int32 Index)
     {
         TArray<uint8> Data;
@@ -43,7 +57,9 @@ struct FKit
         FMemoryReader File(Data, true);
         uint32 Magic, Model, Check, Words;
         File << Magic << Model << Check << Words;
-        if (Magic != 0x314b4850u || Model != uint32(Index) || Check != FCrc::MemCrc32(Data.GetData() + 12, Data.Num() - 12)
+        if (Magic == 0x324b4850u && Finishes[Index].Motion != EMotion::Fixed) PartCount = 5;
+        else if (Magic != 0x314b4850u) return false;
+        if (Model != uint32(Index) || Check != FCrc::MemCrc32(Data.GetData() + 12, Data.Num() - 12)
             || Words > 8192 || 2 * Words > File.TotalSize() - File.Tell()) return false;
         TArray<int16> Paths;
         Paths.SetNumUninitialized(Words);
@@ -54,7 +70,7 @@ struct FKit
             I += 2 + 2 * Paths[I + 1];
             if (I > Paths.Num()) return false;
         }
-        for (int32 K = 0; K < 4; ++K)
+        for (int32 K = 0; K < PartCount; ++K)
         {
             if (File.TotalSize() - File.Tell() < 12) return false;
             uint32 Verts, A, B;
@@ -84,7 +100,7 @@ struct FKit
                     File << Value;
                     if (Value >= Verts) return false;
                     Id = Value;
-                    if (K < 3 && Slot == 1) Part.Corners[Value].Ink.A = 0.f;
+                    if (K != 3 && Slot == 1) Part.Corners[Value].Ink.A = 0.f;
                 }
             }
         }
@@ -95,13 +111,13 @@ struct FKit
 
     bool Upload(UObject* Outer, const FPalmCarLook& Look, UMaterialInterface* Trim, UMaterialInterface* Glow)
     {
-        if (Meshes[3].IsValid()) return true;
+        if (Meshes[PartCount - 1].IsValid()) return true;
         Seams.Reset(PalmCarSkin::Hang(Gaps, PalmCarShapes::SeamsWide, PalmCarShapes::SeamsHigh, TA_Clamp));
         if (!Seams.IsValid()) return false;
         int32 Tris = 0, Draws = 0;
-        for (int32 K = 0; K < 4; ++K)
+        for (int32 K = 0; K < PartCount; ++K)
         {
-            const FVector Pivot = Look.Pieces[K == 3 ? 0 : K]->GetRelativeLocation();
+            const FVector Pivot = Look.Pieces[K >= 3 ? 0 : K]->GetRelativeLocation();
             UMaterialInterface* Base = K == 3 ? Glow : Trim;
             Meshes[K].Reset(PalmCarSkin::Mould(Outer, Parts[K], Pivot, Base, Base));
             if (!Meshes[K].IsValid()) return false;
@@ -117,7 +133,10 @@ struct FKit
 struct FCar
 {
     TWeakObjectPtr<APalmVehicle> Car;
-    TWeakObjectPtr<UStaticMeshComponent> Hardware[4];
+    TWeakObjectPtr<UStaticMeshComponent> Hardware[5];
+    FVector LocalHinge = FVector::ZeroVector;
+    float Travel = -1.f, Hold = 0.f;
+    int32 LastTrace = INDEX_NONE;
     TWeakObjectPtr<UMaterialInstanceDynamic> Trim[3], Enamel[3], Head, Tail;
     TStrongObjectPtr<UMaterialInterface> Factory[3];
     int32 Index = 0;
@@ -178,10 +197,54 @@ struct FCar
         Hardware[3] = PalmCarSkin::Fix(*Look.Pieces[0], Kit.Meshes[3].Get(), White, Ruby, false, false);
         Hardware[3]->SetCachedMaxDrawDistance(6200.f);
         UE_LOG(LogTemp, Display, TEXT("PALM_COACH fitted=%s lacquer=%d doors=2"), F.Model, int32(Enamel[0].IsValid()) + int32(Enamel[1].IsValid()) + int32(Enamel[2].IsValid()));
+        if (Kit.PartCount == 5)
+        {
+            UStaticMeshComponent& Body = *Look.Pieces[0];
+            UMaterialInterface* Top = Enamel[0].IsValid() ? Enamel[0].Get() : Trim[0].Get();
+            Hardware[4] = PalmCarSkin::Fix(Body, Kit.Meshes[4].Get(), Trim[0].Get(), Top, true, true);
+            Hardware[4]->SetCachedMaxDrawDistance(5200.f);
+            // Mould reverses local X and Y. The assembly's vertices stay in the
+            // panel frame for identical paint projection and crash displacement.
+            LocalHinge = (F.Hinge - Body.GetRelativeLocation()) * FVector(-1., -1., 1.);
+        }
         bApplied = true;
     }
 
-    void Update(float Wet, float Dark, float Sky, const UPalmCarSignals* Signals)
+    bool Articulate(APalmVehicle& V, bool bDetail, bool bLive, bool bBrake, float Dt)
+    {
+        UStaticMeshComponent* Moving = Hardware[4].Get();
+        if (!Moving) return true;
+        const bool bPods = Finishes[Index].Motion == EMotion::Lamps;
+        const bool bVisible = bDetail && V.GetBodyDamage() < .32f;
+        if (Moving->IsVisible() != bVisible) Moving->SetVisibility(bVisible);
+        const float Speed = V.GetSpeedKmh();
+        // Hold briefly on release, then lower smoothly. The aero surface is
+        // cosmetic and never feeds forces or braking changes back into the car.
+        Hold = bBrake && Speed > 32.f ? .32f : FMath::Max(0.f, Hold - Dt);
+        const float Cruise = .26f * FMath::SmoothStep(72.f, 134.f, Speed);
+        const float Target = bPods ? (bLive || ServicePods.GetValueOnGameThread() ? 1.f : 0.f)
+                                   : bLive ? (Hold > 0.f ? 1.f : Cruise) : 0.f;
+        const float Rate = bPods ? 1.68f : (Target > Travel ? 3.8f : 1.92f);
+        const float Next = Travel < 0.f ? Target : FMath::FInterpConstantTo(Travel, Target, Dt, Rate);
+        if (Next != Travel)
+        {
+            Travel = Next;
+            const float Ease = FMath::SmoothStep(0.f, 1.f, Travel);
+            const FRotator Rotation(bPods ? 19.7f * (1.f - Ease) : 32.f * Ease, 0., 0.);
+            Moving->SetRelativeLocationAndRotation(LocalHinge - Rotation.RotateVector(LocalHinge), Rotation);
+        }
+        // The emitter is fixed to the precise fully-open lens. In transit
+        // its beam and halo must be dark, while rear lights still operate.
+        const bool bStowed = bPods && bVisible && Travel < .995f;
+        if (bPods && bStowed != V.ActorHasTag(Folded))
+        {
+            if (bStowed) V.Tags.AddUnique(Folded);
+            else V.Tags.Remove(Folded);
+        }
+        return !bStowed;
+    }
+
+    void Update(float Wet, float Dark, float Sky, const UPalmCarSignals* Signals, float Dt)
     {
         APalmVehicle& V = *Car.Get();
         const FPalmCarLook Look = UPalmCarSignals::LookOf(V);
@@ -197,6 +260,7 @@ struct FCar
                 {
                     Piece->SetMaterial(PaintSlot[K], Wanted);
                     if (UStaticMeshComponent* Add = Hardware[K].Get()) Add->SetMaterial(1, Wanted);
+                    if (K == 0 && Hardware[4].IsValid()) Hardware[4]->SetMaterial(1, Wanted);
                 }
             }
             if (Wet != Rain || Dark != Night || Sky != Reflection)
@@ -218,9 +282,22 @@ struct FCar
         for (int32 K = 0; K < 4; ++K)
             if (UStaticMeshComponent* Part = Hardware[K].Get(); Part && Part->IsVisible() != (K < 3 ? bDetail : bLive))
                 Part->SetVisibility(K < 3 ? bDetail : bLive);
+        const bool bBrake = bLive && Signals && Signals->ShowsBrake(V);
+        const bool bReady = Articulate(V, bDetail, bLive, bBrake, Dt);
+        if (TraceMotion.GetValueOnGameThread())
+        {
+            const int32 Step = FMath::FloorToInt(Travel * 4.f);
+            const int32 State = (Step + 4) * 8 + (bLive ? 4 : 0) + (bBrake ? 2 : 0) + (bReady ? 1 : 0);
+            if (State != LastTrace)
+            {
+                UE_LOG(LogTemp, Display, TEXT("PALM_COACH act=%s speed=%.1f live=%d brake=%d travel=%.3f head=%d"),
+                    Finishes[Index].Model, V.GetSpeedKmh(), int32(bLive), int32(bBrake), Travel, int32(bLive && bReady));
+                LastTrace = State;
+            }
+        }
         if (!bLive) return;
-        const bool bBrake = Signals && Signals->ShowsBrake(V);
-        const float Front = .34f + Dark * .88f, Back = bBrake ? 2.28f : .14f + Dark * .38f;
+        const float Front = bReady ? .34f + Dark * .88f : 0.f;
+        const float Back = bBrake ? 2.28f : .14f + Dark * .38f;
         if (Front != Road && Head.IsValid()) Head->SetScalarParameterValue(TEXT("Glow"), Road = Front);
         if (Back != Stop && Tail.IsValid()) Tail->SetScalarParameterValue(TEXT("Glow"), Stop = Back);
     }
@@ -280,7 +357,7 @@ struct FShop
                 One.Finish(Kit, Noise, Paint, Trim, Glow.Get());
                 --Budget;
             }
-            One.Update(Wet, Dark, Sky, Signals);
+            One.Update(Wet, Dark, Sky, Signals, World.GetDeltaSeconds());
         }
     }
 };

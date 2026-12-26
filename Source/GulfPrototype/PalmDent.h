@@ -73,6 +73,8 @@ public:
     static uint8 Dark(const APalmVehicle& Car);
     /** As it was built. */
     static void Mend(APalmVehicle& Car);
+    /** The mesh that a piece was built with (0 the body, 1 and 2 the doors), whatever it wears by now: the bent ones keep no triangles in memory for anybody to read. */
+    static class UStaticMesh* AsBuilt(const APalmVehicle& Car, int32 Piece);
     /** Where a place on the car is by now, in the space of its model. */
     static FVector Now(const APalmVehicle& Car, const FVector& Place);
     /** How far the last blow on that side has pushed its metal in, cm. Below 0: nothing known of it. */

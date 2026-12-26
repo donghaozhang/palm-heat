@@ -118,18 +118,15 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
     for (const FBeachCar& Row : GCars)
         if (Row.Role == 2 && FMath::Abs(FMath::Abs(FMath::FindDeltaAngleDegrees(Row.Heading, GCars[0].Heading)) - 180.f) < 1.f)
         { Across = &Row; break; }
-    if (Across && ParkedLimit > 0 && !FParse::Param(FCommandLine::Get(), TEXT("NoGrid86")))
+    if (Across && ParkedLimit > Parked)
     {
-        const TCHAR* Club[] = { TEXT("ThresherGT"), TEXT("Brisa"), TEXT("Pico") };
         const FRotator Rot(0., Across->Heading, 0.);
         const FVector Along = Rot.Vector();
         const FVector Origin(Across->X, Across->Y, Across->Base);
-        int32 Added = 0;
-        for (const FBeachCar& Row : GCars)
+        int32 Extra = 0;
+        auto PlaceCar = [&](const TCHAR* Id, const FVector& Spot, float Steering, bool bSuper)
         {
-            if (Added >= UE_ARRAY_COUNT(Club) || Added + Parked >= ParkedLimit) break;
-            if (Row.Role == 3 || FMath::Abs(FMath::FindDeltaAngleDegrees(Row.Heading, GCars[0].Heading)) > 1.f) continue;
-            const FVector Spot = Origin + Along * FVector::DotProduct(FVector(Row.X, Row.Y, Row.Base) - Origin, Along);
+            if (Extra + Parked >= ParkedLimit) return false;
             const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmMeetFloor), false);
             FHitResult Road;
             auto AtRoad = [&](const FVector& P, double Z)
@@ -137,20 +134,42 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                 return World->LineTraceSingleByObjectType(Road, P + FVector(0,0,100), P - FVector(0,0,100), Static, Query)
                     && Road.ImpactNormal.Z > .985 && FMath::Abs(Road.ImpactPoint.Z - Z) < 5.;
             };
-            if (!AtRoad(Spot, Origin.Z)) continue;
+            if (!AtRoad(Spot, Origin.Z)) return false;
             const FVector Base = Road.ImpactPoint;
             bool Clear = true;
             for (const int32 End : {-1, 1}) for (const int32 Side : {-1, 1})
                 Clear &= AtRoad(Base + Rot.RotateVector(FVector(End * 165., Side * 78., 0)), Base.Z);
             if (!Clear || World->OverlapBlockingTestByChannel(Base + FVector(0,0,95), Rot.Quaternion(), ECC_Pawn,
-                FCollisionShape::MakeBox(FVector(260., 105., 80.)), Query)) continue;
-            if (APalmVehicle* const V = Make(Club[Added], float(Base.X), float(Base.Y), float(Base.Z), Across->Heading))
+                FCollisionShape::MakeBox(FVector(260., 105., 80.)), Query)) return false;
+            APalmVehicle* const V = Make(Id, float(Base.X), float(Base.Y), float(Base.Z), Across->Heading);
+            if (!V) return false;
+            V->Tags.AddUnique(TEXT("Grid86"));
+            if (bSuper) V->Tags.AddUnique(TEXT("Apex"));
+            FPalmRide::Leave(*V, Steering);
+            UE_LOG(LogTemp, Display, TEXT("PALM_GRID86 parked=%s at=%.0f,%.0f,%.0f super=%d"), Id, Base.X, Base.Y, Base.Z, bSuper);
+            ++Extra;
+            return true;
+        };
+        if (!FParse::Param(FCommandLine::Get(), TEXT("NoGrid86")))
+        {
+            const TCHAR* Club[] = { TEXT("ThresherGT"), TEXT("Brisa"), TEXT("Pico") };
+            int32 Added = 0;
+            for (const FBeachCar& Row : GCars)
             {
-                V->Tags.AddUnique(TEXT("Grid86"));
-                FPalmRide::Leave(*V, Added == 0 ? -12.f : Added == 1 ? 7.f : -4.f);
-                UE_LOG(LogTemp, Display, TEXT("PALM_GRID86 parked=%s at=%.0f,%.0f,%.0f"), Club[Added], Base.X, Base.Y, Base.Z);
-                ++Added;
+                if (Added >= UE_ARRAY_COUNT(Club) || Extra + Parked >= ParkedLimit) break;
+                if (Row.Role == 3 || FMath::Abs(FMath::FindDeltaAngleDegrees(Row.Heading, GCars[0].Heading)) > 1.f) continue;
+                const FVector Spot = Origin + Along * FVector::DotProduct(FVector(Row.X, Row.Y, Row.Base) - Origin, Along);
+                if (PlaceCar(Club[Added], Spot, Added == 0 ? -12.f : Added == 1 ? 7.f : -4.f, false)) ++Added;
             }
+        }
+        // The rest of the meet is behind the SUV, out of the moving lane.
+        // Skip a blocked or sloping bay instead of moving a parked car.
+        if (!FParse::Param(FCommandLine::Get(), TEXT("NoApex")))
+        {
+            const TCHAR* Exotics[] = { TEXT("Scythe"), TEXT("Meteora"), TEXT("Vespera") };
+            int32 Next = 0;
+            for (int32 Bay = 1; Bay <= 5 && Next < 3 && Extra + Parked < ParkedLimit; ++Bay)
+                if (PlaceCar(Exotics[Next], Origin - Along * (Bay * 1100.), Next == 0 ? 8.f : Next == 1 ? -10.f : 4.f, true)) ++Next;
         }
     }
     const FPalmMapRecord& Map = PalmMap::Of(World);

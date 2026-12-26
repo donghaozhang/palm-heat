@@ -60,6 +60,7 @@ private:
         FVector EdgeFor = FVector::ZeroVector;
         float Rests = 0.f;               // 1: it touches the ground with its lowest place, 0: it is as high over it as in the clip
         float Put = 0.f;                 // the height in the world to which the floor of the clip is brought for it
+        float Comes = 0.f;               // the ground in the world on which it will stand once it is down
         float Still = 0.f;               // seconds it has not moved, for the log
         double Climbs(const FVector& Way) const { return -(Way.X * Normal.X + Way.Y * Normal.Y) / FMath::Max(.3, Normal.Z); }        // the slope under the ball, on that way
         float GroundAt(const FVector& At, int32 Place) const;
@@ -82,6 +83,9 @@ private:
     float Step = 0.f;
     float Blend = 0.f;
     float HipZ = 0.f, HipRate = 0.f, Reach = 0.f, ReachRate = 0.f;
+    double HipAt = 0., HipGoes = 0.;            // the height in the world to which the floor of the clip is brought for the hip, and how fast that goes up or down
+    double HipAimed = 0., HipTop = 0.;          // where it was to be in the last picture, and how high the legs let it
+    bool bHipTop = false;
     float LookIn = 0.f;
     bool bNear = false, bOn = false, bShow = false, bHas = false, bPlayer = false, bRests = false;
     FSums Sums;

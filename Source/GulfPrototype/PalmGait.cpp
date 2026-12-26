@@ -2,6 +2,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -13,7 +14,9 @@
 #include "PalmPuffs.h"
 #include "PalmStagger.h"
 #include "PalmVehicle.h"
+#include "ReferenceSkeleton.h"
 #include <atomic>
+#include <limits>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmGait, Log, All);
 
@@ -40,8 +43,14 @@ void More(std::atomic<float>& Most, float Value) { if (Value > Most.load(std::me
 
 TAutoConsoleVariable<int32> CVarDust(TEXT("palm.Gait.Dust"), 1,
     TEXT("A shoe that stops him out of a run or turns him round raises a little dust, where the ground is dry. 0: none."));
+void DrawnTurned(IConsoleVariable* Variable);
 TAutoConsoleVariable<int32> CVarGaitLog(TEXT("palm.Gait.Log"), 0,
-    TEXT("1: a line PALM_GAIT step for every shoe that moves more than four centimetres while it bears weight, with when it began to, in how many pictures the grip had it and what it did with it then. 2: more than two."));
+    TEXT("1: a line PALM_GAIT step for every shoe that moves more than four centimetres while it bears weight, with when it began to, in how many pictures the grip had it and what it did with it then, and a line PALM_GAIT sole for every sole that is dragged as far over the ground, as it is drawn. 2: more than two."),
+    FConsoleVariableDelegate::CreateStatic(&DrawnTurned));
+TAutoConsoleVariable<int32> CVarShown(TEXT("palm.Gait.Shown"), 0,
+    TEXT("1: a line PALM_SHOWN for every picture, with his bones as they are drawn in it, the ground under his shoes and what the grip and the measure say of them, and a line PALM_GAIT count and PALM_GAIT sole for every step. 0: none, and nothing listens."),
+    FConsoleVariableDelegate::CreateStatic(&DrawnTurned));
+bool GShows = false;
 struct { std::atomic<int32> State{0}; std::atomic<float> Kept{0.f}, Low{0.f}; } GHeldShoes[2];
 std::atomic<float> GSetsOff{0.f};
 constexpr float DustSlows = 520.f, DustRate = 170.f, DustPace = 330.f, DustWet = .25f, DustLate = .8f;       // cm/s2, deg/s, cm/s he came with, how wet the ground may be, and how many of the pictures may come late
@@ -158,13 +167,130 @@ int32 Follow(FMeasuredShoe& S, int32 I, const FVector& At, double Ground, float 
     return bWas ? 0 : 1;
 }
 
-EMeasured Kind(const FMeasuredShoe& S) { return S.bReels ? Reels : S.Turned > 40.f ? Turns : !S.bKeys ? Stops : S.Fastest > 430.f ? Sprints : S.Fastest > 165.f ? Jogs : Walks; }
+template <typename FStep> EMeasured Kind(const FStep& S) { return S.bReels ? Reels : S.Turned > 40.f ? Turns : !S.bKeys ? Stops : S.Fastest > 430.f ? Sprints : S.Fastest > 165.f ? Jogs : Walks; }
 
 void Count(FMeasuredSums& Of, float Far)
 {
     ++Of.Steps;
     Of.Sum += Far;
     Of.Most = FMath::Max(Of.Most, Far);
+}
+
+// ---- the soles as they are drawn, with palm.Gait.Log or palm.Gait.Shown
+// The measure above goes by the ball of a shoe that already bears him. This one goes by eight places of the sole and the ground under them, whatever the shoe does: it sees one that still runs on when it touches, one that has only its heel or its
+// tip on the ground, one that shifts while he hardly moves, and the two he stands on in the end.
+struct FSolePlace { double Fore, In, Up; bool bToes; };
+constexpr FSolePlace SolePlaces[] = {{-6.5, -.5, -.2, false}, {-3.5, 3.5, -.2, false}, {-1.5, -4.5, -.2, false}, {-2., 4.5, -.2, false}, {-.5, -6.5, -.2, false}, {4.5, 4., -.2, true}, {5.5, -5.5, -.1, true}, {8.5, 0., 1.3, true}};        // cm, of a shoe that stands: the first three from the ankle, the others from the ball
+constexpr int32 SoleNum = UE_ARRAY_COUNT(SolePlaces), SoleHeels = 3, SoleTips = 5;
+constexpr double SoleRests = .46, SoleStep = 3.;                // cm: so high it is drawn over the ground while he stands on it, and what is no slope between heel and ball, but an edge
+constexpr double SoleNears[2] = {.3, 1.};                       // so far over that a place still counts as on the ground: what is sure, and what the eye takes for it
+constexpr float SoleStill = 15.f, SoleHip = 30.f;               // cm/s: it has come to rest, and he goes somewhere
+constexpr float SoleFar = 4.f, SoleMore = .5f;                  // cm: far, and what is worth another step of a shoe that was counted when he had stopped
+
+struct FSole
+{
+    FVector At[SoleNum];
+    double Gap[SoleNum];
+};
+struct FSoleStep
+{
+    float Far = 0.f, Lands = 0.f, Leaves = 0.f, Heel = 0.f, Tip = 0.f;        // cm along the ground: in all, before it had come to rest, since it last had, and with nothing but its heel or its tip there
+    float Fastest = 0.f, Turned = 0.f;
+    int32 Seen = 0, Still = 0;
+    double From = 0., To = 0.;
+    bool bOn = false, bRested = false, bKeys = true, bReels = false, bTold = false;
+};
+struct FSoleSums { int32 Steps = 0, Over = 0; float Sum = 0.f, Most = 0.f; };
+
+/** One picture more of one shoe. True: it has come off, and Over is what there was. */
+bool FollowSole(FSoleStep& S, const FSole& Now, const FSole& Last, double Near, bool bSwings, float Dt, double Time, FSoleStep& Over)
+{
+    bool bOn = false, bHeel = false, bBall = false, bTip = false;
+    double Least = 1.e9;
+    for (int32 I = 0; I < SoleNum; ++I)
+    {
+        if (Now.Gap[I] > Near) continue;
+        bOn = true;
+        if (Last.Gap[I] > Near) continue;
+        Least = FMath::Min(Least, FVector::Dist2D(Now.At[I], Last.At[I]));        // one that turns on a place of its own does not slide
+        (I < SoleHeels ? bHeel : I < SoleTips ? bBall : bTip) = true;
+    }
+    if (S.bOn && !bOn)
+    {
+        Over = S;
+        S = FSoleStep();
+        return Over.Seen > 0 && (!Over.bTold || Over.Far > SoleMore);
+    }
+    if (!bOn) return false;
+    if (!S.bOn)
+    {
+        S = FSoleStep();
+        S.bOn = true;
+        S.From = Time;
+    }
+    else
+    {
+        const float Went = bHeel || bBall || bTip ? float(Least) : 0.f;
+        ++S.Seen;
+        S.Still = Went < SoleStill * Dt ? S.Still + 1 : 0;
+        if (!bSwings)
+        {
+            S.Far += Went;
+            S.Leaves += Went;
+            if (!S.bRested) S.Lands += Went;
+            if (!bBall && !bTip) S.Heel += Went;
+            if (!bBall && !bHeel) S.Tip += Went;
+        }
+        if (S.Still > 1)
+        {
+            S.bRested = true;
+            S.Leaves = 0.f;
+        }
+    }
+    S.To = Time;
+    return false;
+}
+
+struct
+{
+    FSole Soles[2], Last[2];
+    FSoleStep Steps[2][2];                          // by shoe and by how near
+    FSoleSums Sums[2][MeasuredNum];
+    FVector In[2][SoleNum];                         // in the space of the foot and of the toes
+    TWeakObjectPtr<const USkinnedAsset> Asset;
+    FVector Hip = FVector::ZeroVector, Feet[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    double Time = 0.;
+    float Yaw = 0.f;
+    bool bHas = false;
+} GSoles;
+
+void CountSole(int32 Side, int32 Near, const FSoleStep& S)
+{
+    const EMeasured Went = Kind(S);
+    FSoleSums& Of = GSoles.Sums[Near][Went];
+    ++Of.Steps;
+    Of.Over += S.Far > SoleFar ? 1 : 0;
+    Of.Sum += S.Far;
+    Of.Most = FMath::Max(Of.Most, S.Far);
+    const int32 Log = CVarGaitLog.GetValueOnGameThread();
+    if (GShows || (Log != 0 && S.Far > (Log > 1 ? .5f * SoleFar : SoleFar)))
+        UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT sole %s %s near=%.1f from=%.4f to=%.4f far=%.2f lands=%.2f leaves=%.2f heel=%.2f tip=%.2f"), Side == 0 ? TEXT("left") : TEXT("right"), MeasuredNames[Went], SoleNears[Near], S.From, S.To, S.Far, S.Lands, S.bRested ? S.Leaves : 0.f, S.Heel, S.Tip);
+}
+
+/** He has stopped, and the shoes he stands on do not come off for as long as he stays: they count now. */
+void SettleSoles()
+{
+    for (int32 Side = 0; Side < 2; ++Side)
+        for (int32 Near = 0; Near < 2; ++Near)
+        {
+            FSoleStep& S = GSoles.Steps[Side][Near];
+            if (!S.bOn || S.Seen == 0 || (S.bTold && S.Far <= SoleMore)) continue;
+            CountSole(Side, Near, S);
+            const double Time = S.To;
+            S = FSoleStep();
+            S.bOn = S.bRested = S.bTold = true;
+            S.From = S.To = Time;
+        }
 }
 
 void Say(FMeasured& M)
@@ -179,6 +305,17 @@ void Say(FMeasured& M)
         if (S.Steps > 0) Text += FString::Printf(TEXT(" %s %d steps slide %.1f most %.1f |"), MeasuredNames[I], S.Steps, S.Sum / S.Steps, S.Most);
         if (C.Steps > 0) Crude += FString::Printf(TEXT(" %s=%d/%.1f/%.1f"), MeasuredNames[I], C.Steps, C.Sum / C.Steps, C.Most);
     }
+    // sole and near: the soles as they are drawn, what is on the ground for sure and what is within a centimetre of it, steps/mean/most/over four centimetres.
+    for (int32 Near = 0; Near < 2; ++Near)
+        for (int32 I = 0, Any = 0; I < MeasuredNum; ++I)
+        {
+            FSoleSums& S = GSoles.Sums[Near][I];
+            if (S.Steps == 0) continue;
+            if (Any++ == 0) Crude += Near == 0 ? TEXT(" | sole") : TEXT(" | near");
+            Crude += FString::Printf(TEXT(" %s:%d/%.2f/%.1f/%d"), MeasuredNames[I], S.Steps, S.Sum / S.Steps, S.Most, S.Over);
+            Steps += S.Steps;
+            S = FSoleSums();
+        }
     // crude: the same steps as this line counted them up to now, steps/mean/most.
     if (Steps > 0 || M.Blocks > 0)
         UE_LOG(LogPalmGait, Display, TEXT("PALM_GAIT%s blocked %d times %.1f s, feet went on for %.2f s in all, %.2f s at most (cm a shoe moves over the ground while it bears weight) lean back %.0f fore %.0f deg, kept %.0f gave %.0f cm, dust %d times, on=%d blocked=%d stop=%d weight=%d plant=%d lock=%d crude%s"),
@@ -189,18 +326,96 @@ void Say(FMeasured& M)
     M.Blocks = M.Dusts = 0;
 }
 
-// ---- palm.Gait.Shown: what is drawn, a line a picture, for whoever measures it from outside. While it is 0 nothing listens.
-void ShownTurned(IConsoleVariable* Variable);
-TAutoConsoleVariable<int32> CVarShown(TEXT("palm.Gait.Shown"), 0,
-    TEXT("1: a line PALM_SHOWN for every picture, with his bones as they are drawn in it, the ground under his shoes and what the grip and the measure say of them, and a line PALM_GAIT count for every step. 0: none, and nothing listens."),
-    FConsoleVariableDelegate::CreateStatic(&ShownTurned));
-constexpr double ShownHeel = 5.5, ShownUp = 45., ShownDown = 120.;       // cm: the heel behind the ankle, and from where to where the ground is looked for
-bool GShows = false;
-FDelegateHandle GShownTick;
-TWeakObjectPtr<const APalmVehicle> GShownCar;
+// ---- what is drawn, when all of a picture is done. While palm.Gait.Shown and palm.Gait.Log are 0 nothing listens.
+constexpr double DrawnHeel = 5.5, DrawnUp = 45., DrawnDown = 120.;       // cm: the heel behind the ankle, and from where to where the ground is looked for
+FDelegateHandle GDrawnTick;
+TWeakObjectPtr<const APalmVehicle> GDrawnCar;
 
-/** All of a picture is done, the pose, the capsule and the car: this is what gets drawn. */
-void Shown(UWorld* World, ELevelTick, float Dt)
+/** Where the places of the sole are in the space of the foot and of the toes, from the pose the mesh was made in. */
+bool FindSoles(const USkinnedMeshComponent& Mesh)
+{
+    const USkinnedAsset* const Asset = Mesh.GetSkinnedAsset();
+    if (!Asset) return false;
+    if (GSoles.Asset.Get() == Asset) return true;
+    const FReferenceSkeleton& Bones = Asset->GetRefSkeleton();
+    const auto At = [&Bones](int32 Bone)
+    {
+        FTransform T = Bones.GetRefBonePose()[Bone];
+        for (int32 Up = Bones.GetParentIndex(Bone); Up != INDEX_NONE; Up = Bones.GetParentIndex(Up)) T *= Bones.GetRefBonePose()[Up];
+        return T;
+    };
+    static const FName Feet[2] = {TEXT("foot_l"), TEXT("foot_r")}, Balls[2] = {TEXT("ball_l"), TEXT("ball_r")};
+    FTransform Foot[2], Ball[2];
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const int32 F = Bones.FindBoneIndex(Feet[Side]), B = Bones.FindBoneIndex(Balls[Side]);
+        if (F == INDEX_NONE || B == INDEX_NONE) return false;
+        Foot[Side] = At(F);
+        Ball[Side] = At(B);
+    }
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const FVector A = Foot[Side].GetLocation(), B = Ball[Side].GetLocation(), Fore = (B - A).GetSafeNormal2D();
+        FVector In(-Fore.Y, Fore.X, 0.);
+        if (FVector::DotProduct(In, Foot[1 - Side].GetLocation() - A) < 0.) In *= -1.;
+        for (int32 I = 0; I < SoleNum; ++I)
+        {
+            const FSolePlace& Place = SolePlaces[I];
+            const FVector From = I < SoleHeels ? A : B, There(FVector(From.X, From.Y, Place.Up) + Fore * Place.Fore + In * Place.In);
+            GSoles.In[Side][I] = (Place.bToes ? Ball : Foot)[Side].InverseTransformPosition(There);
+        }
+    }
+    GSoles.Asset = Asset;
+    return true;
+}
+
+/** Floor: under the heel and the ball of each shoe. */
+void MeasureSoles(const AGulfCharacter& Hero, const FTransform (&Feet)[2], const FTransform (&Balls)[2], const FVector& Hip, const double (&Floor)[4], float Speed, bool bKeys, float Dt, double Time)
+{
+    auto& All = GSoles;
+    const float Yaw = float(Hero.GetActorRotation().Yaw), Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(All.Yaw, Yaw));
+    const FVector Went = Hip - All.Hip;
+    const bool bCut = !All.bHas || Dt > .2f || Time - All.Time > .2 || Went.Size2D() > FMath::Max(60., 2.5 * Speed * Dt), bReels = PalmStagger::Holds(Hero);
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const FVector Foot = Feet[Side].GetLocation(), Ball = Balls[Side].GetLocation(), Back = (Foot - Ball).GetSafeNormal2D(), Heel = Foot + Back * DrawnHeel, Along(Ball.X - Heel.X, Ball.Y - Heel.Y, 0.);
+        const double A = FMath::IsNaN(Floor[2 * Side]) ? Floor[2 * Side + 1] : Floor[2 * Side], B = FMath::IsNaN(Floor[2 * Side + 1]) ? A : Floor[2 * Side + 1];
+        FSole& Now = All.Soles[Side];
+        for (int32 I = 0; I < SoleNum; ++I)
+        {
+            Now.At[I] = (SolePlaces[I].bToes ? Balls : Feet)[Side].TransformPosition(All.In[Side][I]);
+            const double Share = FVector::DotProduct(Now.At[I] - Heel, Along) / FMath::Max(1., Along.SizeSquared()), Ground = FMath::Abs(A - B) < SoleStep ? A + (B - A) * Share : Share < .5 ? A : B;
+            Now.Gap[I] = FMath::IsNaN(A) ? 100. : Now.At[I].Z - Ground - SoleRests;
+        }
+        const FVector Goes = Foot - All.Feet[Side];
+        const bool bSwings = Went.Size2D() > SoleHip * Dt && FVector::DotProduct(Goes, Went.GetSafeNormal2D()) > Went.Size2D();        // it overtakes him: in the air, however low
+        for (int32 Near = 0; Near < 2; ++Near)
+        {
+            FSoleStep& S = All.Steps[Side][Near];
+            FSoleStep Over;
+            if (bCut)
+            {
+                if (S.bOn && S.Seen > 0 && (!S.bTold || S.Far > SoleMore)) CountSole(Side, Near, S);
+                S = FSoleStep();
+                All.Last[Side] = Now;
+            }
+            if (FollowSole(S, Now, All.Last[Side], SoleNears[Near], bSwings, Dt, Time, Over)) CountSole(Side, Near, Over);
+            S.Fastest = FMath::Max(S.Fastest, Speed);
+            S.Turned += bCut ? 0.f : Turned;
+            S.bKeys &= bKeys || S.bTold;        // what comes after he had stopped is no stop any more
+            S.bReels |= bReels;
+        }
+        All.Last[Side] = Now;
+        All.Feet[Side] = Foot;
+    }
+    All.Hip = Hip;
+    All.Yaw = Yaw;
+    All.Time = Time;
+    All.bHas = true;
+}
+
+/** The pose, the capsule and the car are where they will be in this picture. */
+void Drawn(UWorld* World, ELevelTick, float Dt)
 {
     const FMeasured& M = GMeasured;
     const AGulfCharacter* const Hero = M.Hero.Get();
@@ -218,13 +433,15 @@ void Shown(UWorld* World, ELevelTick, float Dt)
     }
     else
     {
-        if (!GShownCar.IsValid() || GShownCar->GetDriverCharacter() != Hero)
+        GSoles.bHas = false;
+        if (!GShows) return;
+        if (!GDrawnCar.IsValid() || GDrawnCar->GetDriverCharacter() != Hero)
         {
-            GShownCar = nullptr;
-            for (TActorIterator<APalmVehicle> It(World); It && !GShownCar.IsValid(); ++It)
-                if (It->GetDriverCharacter() == Hero) GShownCar = *It;
+            GDrawnCar = nullptr;
+            for (TActorIterator<APalmVehicle> It(World); It && !GDrawnCar.IsValid(); ++It)
+                if (It->GetDriverCharacter() == Hero) GDrawnCar = *It;
         }
-        if (const APalmVehicle* const Car = GShownCar.Get())
+        if (const APalmVehicle* const Car = GDrawnCar.Get())
         {
             const FPalmCarLook Look = UPalmCarSignals::LookOf(*Car);
             Mesh = Look.Rider;
@@ -235,16 +452,32 @@ void Shown(UWorld* World, ELevelTick, float Dt)
     if (!Mesh) return;
 
     static const TCHAR* const Wholes[6] = {TEXT("foot_l"), TEXT("ball_l"), TEXT("foot_r"), TEXT("ball_r"), TEXT("pelvis"), TEXT("head")};
+    FTransform Bones[6];
+    for (int32 I = 0; I < 6; ++I) Bones[I] = Mesh->GetSocketTransform(Wholes[I], RTS_World);
+    double Floor[4];
+    for (int32 I = 0; I < 4; ++I)
+    {
+        const FVector Bone = Bones[I].GetLocation(), At = Bone + (I % 2 == 0 ? (Bone - Bones[I + 1].GetLocation()).GetSafeNormal2D() * DrawnHeel : FVector::ZeroVector);
+        FHitResult Hit;
+        const bool bHit = World->LineTraceSingleByChannel(Hit, At + FVector(0., 0., DrawnUp), At - FVector(0., 0., DrawnDown), ECC_Pawn, Query) && !Hit.bStartPenetrating;
+        Floor[I] = bHit ? Hit.ImpactPoint.Z : std::numeric_limits<double>::quiet_NaN();
+    }
+    const UCharacterMovementComponent* const Move = Hero->GetCharacterMovement();
+    const bool bKeys = Move && !Move->GetCurrentAcceleration().IsNearlyZero();
+    if (!bRides && FindSoles(*Mesh))
+    {
+        const FTransform Feet[2] = {Bones[0], Bones[2]}, Balls[2] = {Bones[1], Bones[3]};
+        MeasureSoles(*Hero, Feet, Balls, Bones[4].GetLocation(), Floor, Speed, bKeys, Dt, World->GetTimeSeconds());
+    }
+    if (!GShows) return;
+
     static const TCHAR* const Places[6] = {TEXT("calf_l"), TEXT("calf_r"), TEXT("lowerarm_l"), TEXT("lowerarm_r"), TEXT("hand_l"), TEXT("hand_r")};
     FString Text;
-    FVector Shoes[4];
     for (int32 I = 0; I < 6; ++I)
     {
-        const FTransform Bone = Mesh->GetSocketTransform(Wholes[I], RTS_World);
-        const FVector At = Bone.GetLocation();
-        const FQuat Q = Bone.GetRotation();
+        const FVector At = Bones[I].GetLocation();
+        const FQuat Q = Bones[I].GetRotation();
         Text += FString::Printf(TEXT(" %s=%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%.5f"), Wholes[I], At.X, At.Y, At.Z, Q.X, Q.Y, Q.Z, Q.W);
-        if (I < 4) Shoes[I] = At;
     }
     for (const TCHAR* const Name : Places)
     {
@@ -253,26 +486,26 @@ void Shown(UWorld* World, ELevelTick, float Dt)
     }
     for (int32 I = 0; I < 4; ++I)
     {
-        const FVector At = Shoes[I] + (I % 2 == 0 ? (Shoes[I] - Shoes[I + 1]).GetSafeNormal2D() * ShownHeel : FVector::ZeroVector);
-        FHitResult Hit;
-        const bool bHit = World->LineTraceSingleByChannel(Hit, At + FVector(0., 0., ShownUp), At - FVector(0., 0., ShownDown), ECC_Pawn, Query) && !Hit.bStartPenetrating;
         Text += I == 0 ? TEXT(" floor=") : TEXT(",");
-        Text += bHit ? FString::Printf(TEXT("%.3f"), Hit.ImpactPoint.Z) : FString(TEXT("nan"));
+        Text += FMath::IsNaN(Floor[I]) ? FString(TEXT("nan")) : FString::Printf(TEXT("%.3f"), Floor[I]);
     }
-    const UCharacterMovementComponent* const Move = Hero->GetCharacterMovement();
     UE_LOG(LogPalmGait, Display, TEXT("PALM_SHOWN f=%llu t=%.4f dt=%.4f who=%s%s speed=%.1f keys=%d lock=%d/%d new=%d/%d crude=%d/%d of=%d kept=%.1f/%.1f"), uint64(GFrameCounter), World->GetTimeSeconds(), Dt,
-        bRides ? TEXT("rider") : TEXT("hero"), *Text, Speed, Move && !Move->GetCurrentAcceleration().IsNearlyZero() ? 1 : 0, GHeldShoes[0].State.load(), GHeldShoes[1].State.load(), M.Shoes[0].bDown ? 1 : 0, M.Shoes[1].bDown ? 1 : 0,
+        bRides ? TEXT("rider") : TEXT("hero"), *Text, Speed, bKeys ? 1 : 0, GHeldShoes[0].State.load(), GHeldShoes[1].State.load(), M.Shoes[0].bDown ? 1 : 0, M.Shoes[1].bDown ? 1 : 0,
         M.Crude[0].bDown ? 1 : 0, M.Crude[1].bDown ? 1 : 0, M.bThis ? 0 : 1, GHeldShoes[0].Kept.load(), GHeldShoes[1].Kept.load());
 }
 
-void ShownTurned(IConsoleVariable* Variable)
+void DrawnTurned(IConsoleVariable*)
 {
-    const bool bShows = Variable && Variable->GetInt() != 0;
-    if (bShows == GShows) return;
-    GShows = bShows;
-    if (GShows) GShownTick = FWorldDelegates::OnWorldPostActorTick.AddStatic(&Shown);
-    else FWorldDelegates::OnWorldPostActorTick.Remove(GShownTick);
-    GShownTick = GShows ? GShownTick : FDelegateHandle();
+    GShows = CVarShown.GetValueOnGameThread() != 0;
+    const bool bWants = GShows || CVarGaitLog.GetValueOnGameThread() != 0;
+    if (bWants == GDrawnTick.IsValid()) return;
+    if (bWants) GDrawnTick = FWorldDelegates::OnWorldPostActorTick.AddStatic(&Drawn);
+    else
+    {
+        FWorldDelegates::OnWorldPostActorTick.Remove(GDrawnTick);
+        GDrawnTick.Reset();
+        GSoles.bHas = false;
+    }
 }
 
 /** Of palm.Gait.Shown: when a step began and ended, and a line for it, however little it slid. Of: the picture this pose belongs to. */
@@ -427,5 +660,7 @@ void PalmGait::Measure(const AGulfCharacter& Hero, float Dt)
     }
     M.Quiet = Speed < 8.f && !bKeys ? M.Quiet + Dt : 0.f;
     M.Since += Dt;
-    if ((M.Quiet > .7f && M.Quiet - Dt <= .7f) || M.Since > 15.f) Say(M);
+    const bool bStopped = M.Quiet > .7f && M.Quiet - Dt <= .7f;
+    if (bStopped) SettleSoles();
+    if (bStopped || M.Since > 15.f) Say(M);
 }

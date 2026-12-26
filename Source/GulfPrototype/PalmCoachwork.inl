@@ -17,6 +17,8 @@ TAutoConsoleVariable<int32> ServicePods(TEXT("palm.Coach.Pods"), 0,
     TEXT("1 holds the Vespera lamps open for inspection. 0 follows the ignition."));
 TAutoConsoleVariable<int32> TraceMotion(TEXT("palm.Coach.Trace"), 0,
     TEXT("Report hinge travel, brake light and power transitions on the three custom cars."));
+TAutoConsoleVariable<int32> DetailLevel(TEXT("palm.Coach.LOD"), 0,
+    TEXT("Fixed coachwork only. 0: choose by screen size, 1: close detail, 2: street detail."));
 const FName Folded(TEXT("PalmPodsFolded"));
 const FName Integrated(TEXT("PalmIntegratedOptics"));
 
@@ -42,12 +44,15 @@ struct FKit
 {
     PalmCarShapes::FLevels Gaps;
     PalmCarShapes::FPart Parts[5];  // body, two doors, light pipes, optional hinged assembly
+    PalmCarShapes::FPart Street;
     TStrongObjectPtr<UStaticMesh> Meshes[5];
     int32 PartCount = 4;
     TStrongObjectPtr<UTexture2D> Seams;
     bool bValid = false;
 
     // PHK2 adds the actuated assembly after the four PHK1 sections.
+    // PHK3 stores an extra lower-detail body after all near parts. The
+    // model determines whether there is a moving assembly before it.
     // A corrupt, truncated or mismatched set must leave the stock shell playable.
     bool Read(int32 Index)
     {
@@ -58,8 +63,10 @@ struct FKit
         FMemoryReader File(Data, true);
         uint32 Magic, Model, Check, Words;
         File << Magic << Model << Check << Words;
-        if (Magic == 0x324b4850u && Finishes[Index].Motion != EMotion::Fixed) PartCount = 5;
-        else if (Magic != 0x314b4850u) return false;
+        const bool bStreet = Magic == 0x334b4850u;
+        const bool bMoves = Finishes[Index].Motion != EMotion::Fixed;
+        if (!bStreet && Magic != (bMoves ? 0x324b4850u : 0x314b4850u)) return false;
+        PartCount = bMoves ? 5 : 4;
         if (Model != uint32(Index) || Check != FCrc::MemCrc32(Data.GetData() + 12, Data.Num() - 12)
             || Words > 8192 || 2 * Words > File.TotalSize() - File.Tell()) return false;
         TArray<int16> Paths;
@@ -71,14 +78,17 @@ struct FKit
             I += 2 + 2 * Paths[I + 1];
             if (I > Paths.Num()) return false;
         }
-        for (int32 K = 0; K < PartCount; ++K)
+        for (int32 K = 0; K < PartCount + int32(bStreet); ++K)
         {
             if (File.TotalSize() - File.Tell() < 12) return false;
             uint32 Verts, A, B;
             File << Verts << A << B;
             if (Verts > 65535 || Verts < 3 || A == 0 || A > 393216 || B > 393216 || A % 3 || B % 3
                 || (K == 3 && B == 0) || 17 * Verts + 2 * (A + B) > File.TotalSize() - File.Tell()) return false;
-            PalmCarShapes::FPart& Part = Parts[K];
+            if (K == PartCount && (Verts > uint32(Parts[0].Corners.Num()) ||
+                (B == 0) != Parts[0].Tris[1].IsEmpty() ||
+                A + B >= uint32(Parts[0].Tris[0].Num() + Parts[0].Tris[1].Num()))) return false;
+            PalmCarShapes::FPart& Part = K == PartCount ? Street : Parts[K];
             Part.Corners.Reserve(Verts);
             for (uint32 I = 0; I < Verts; ++I)
             {
@@ -115,18 +125,22 @@ struct FKit
         if (Meshes[PartCount - 1].IsValid()) return true;
         Seams.Reset(PalmCarSkin::Hang(Gaps, PalmCarShapes::SeamsWide, PalmCarShapes::SeamsHigh, TA_Clamp));
         if (!Seams.IsValid()) return false;
+        const int32 FarSaving = Street.Corners.IsEmpty() ? 0 :
+            (Parts[0].Tris[0].Num() + Parts[0].Tris[1].Num() - Street.Tris[0].Num() - Street.Tris[1].Num()) / 3;
         int32 Tris = 0, Draws = 0;
         for (int32 K = 0; K < PartCount; ++K)
         {
             const FVector Pivot = Look.Pieces[K >= 3 ? 0 : K]->GetRelativeLocation();
             UMaterialInterface* Base = K == 3 ? Glow : Trim;
-            Meshes[K].Reset(PalmCarSkin::Mould(Outer, Parts[K], Pivot, Base, Base));
+            Meshes[K].Reset(PalmCarSkin::Mould(Outer, Parts[K], Pivot, Base, Base, false, K == 0 ? &Street : nullptr));
             if (!Meshes[K].IsValid()) return false;
             Draws += Parts[K].Tris[1].IsEmpty() ? 1 : 2;
             Tris += (Parts[K].Tris[0].Num() + Parts[K].Tris[1].Num()) / 3;
             Parts[K] = PalmCarShapes::FPart();
         }
-        UE_LOG(LogTemp, Display, TEXT("PALM_COACH mesh=%s tris=%d draws=%d"), *Look.Pieces[0]->GetStaticMesh()->GetName(), Tris, Draws);
+        Street = PalmCarShapes::FPart();
+        UE_LOG(LogTemp, Display, TEXT("PALM_COACH mesh=%s tris=%d draws=%d street_tris=%d levels=%d"),
+            *Look.Pieces[0]->GetStaticMesh()->GetName(), Tris, Draws, Tris - FarSaving, FarSaving > 0 ? 2 : 1);
         return true;
     }
 };
@@ -253,6 +267,11 @@ struct FCar
     {
         APalmVehicle& V = *Car.Get();
         const FPalmCarLook Look = UPalmCarSignals::LookOf(V);
+        if (UStaticMeshComponent* Panel = Hardware[0].Get())
+        {
+            const int32 Choice = FMath::Clamp(DetailLevel.GetValueOnGameThread(), 0, 2);
+            if (Panel->GetForcedLodModel() != Choice) Panel->SetForcedLodModel(Choice);
+        }
         const bool bPaint = PalmCarSkin::GCoat != 0;
         const bool bDetail = PalmCarSkin::GBody != 0 && PalmCarSkin::GShape != 0;
         for (int32 K = 0; K < 3; ++K)

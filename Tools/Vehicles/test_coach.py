@@ -7,7 +7,7 @@ import zlib
 
 import numpy as np
 
-from bake import Surface
+from bake import ALLOY, Part, Surface
 from coach import LAYOUT, MODELS, verify
 from distance_mesh import stations
 from coachpanels import fair_envelope
@@ -37,6 +37,39 @@ def pieces(data):
 
 
 class Parts(unittest.TestCase):
+    def test_folding_repeated_corners_has_no_16_bit_wrap(self):
+        # A grid can cross 65k during construction. Its closed rails may
+        # still pack into a small mesh, provided all attributes agree.
+        p = Part()
+        q = np.array([[[0.0, 0.0, 1.0], [0.0, 1.0, 1.0]], [[1.0, 0.0, 1.0], [1.0, 1.0, 1.0]]])
+        p.grid(np.tile(q, (16385, 1, 1)), ALLOY, [0, 0, 1], normals=[0, 0, 1])
+        p.grid(q, ALLOY, [0, 0, -1], normals=[0, 0, -1])
+        p.grid(q, ALLOY, [0, 0, 1], slot=1, normals=[0, 0, 1])
+        self.assertGreater(p.cursor, 65535)
+        vertices, (main, trim) = pieces(bytes(16) + p.finish())[0]
+        self.assertEqual(len(vertices), 12)
+        self.assertTrue(set(main).isdisjoint(trim))
+        self.assertTrue((vertices["normal"][main[-6:], 2] < 0).all())
+        self.assertTrue((vertices["normal"][trim, 2] > 0).all())
+
+        # The same count of distinct, live vertices has to fail safely.
+        p = Part()
+        x, y = np.meshgrid(np.arange(256), np.arange(256))
+        p.grid(np.stack([x, y, 0 * x], axis=2), ALLOY, [0, 0, 1])
+        with self.assertRaisesRegex(ValueError, "65535"):
+            p.finish()
+
+    def test_indices_keep_shading_boundaries(self):
+        for car in MODELS:
+            for vertices, sections in pieces((RESOURCES / (car + ".phc")).read_bytes()):
+                seen = set()
+                for idx in sections:
+                    used = np.unique(idx)
+                    self.assertTrue(seen.isdisjoint(used))
+                    self.assertEqual(len(used), len(np.unique(vertices[used])))
+                    seen.update(used)
+                self.assertEqual(len(seen), len(vertices))
+
     def test_street_uses_only_original_vertices(self):
         for car in MODELS:
             data = (RESOURCES / (car + ".phc")).read_bytes()
@@ -58,6 +91,21 @@ class Parts(unittest.TestCase):
             old[:4] = b"PHK3"
             with self.assertRaisesRegex(ValueError, "missing street"):
                 verify(repaired(old), car)
+
+    def test_air_brake_leaves_the_fixed_fences_clear(self):
+        verts, slots = pieces((RESOURCES / "Scythe.phc").read_bytes())[4]
+        ys = verts["position"][:, 1].astype(float) * 0.01
+        lo, hi = (
+            np.minimum.reduce(ys[slots[0].reshape(-1, 3)], axis=1),
+            np.maximum.reduce(ys[slots[0].reshape(-1, 3)], axis=1),
+        )
+        # All pitches share the Y coordinate. A triangle crossing a slot
+        # is invalid even if all its vertices are outside the slot.
+        for s in (-1.0, 1.0):
+            start, end = sorted([s * 38.6, s * 43.54])
+            self.assertFalse(np.any((lo < end) & (hi > start)))
+        for a, b in [(-81.4, -44.0), (-38.1, 38.1), (44.0, 81.4)]:
+            self.assertGreater(np.sum((lo >= a) & (hi <= b)), 100)
 
     def test_travel_of_lids_and_brake(self):
         # A pitch in the model's reversed assembly frame. Neither movement
@@ -107,14 +155,17 @@ class Parts(unittest.TestCase):
         self.assertGreater(fair[1, 1], 3.8)
 
     def test_fitted_parts(self):
-        # Body, both hinged doors and the two guides, plus enamel or moving panel.
-        for car, sections in zip(MODELS, [7, 6, 8]):
+        # Each door with an enamel return needs a second section which
+        # must share the original door's paint and impact displacement.
+        for car, sections in zip(MODELS, [9, 6, 10]):
             with self.subTest(car=car):
                 data = (RESOURCES / (car + ".phc")).read_bytes()
                 v, triangles, draws = verify(data, car)
                 self.assertGreater(v, 0)
                 self.assertGreater(triangles, 0)
                 self.assertEqual(draws, sections)
+                for _, (_, enamel) in pieces(data)[1:3]:
+                    self.assertEqual(bool(len(enamel)), car in ("Vespera", "Scythe"))
 
     def test_fail_closed(self):
         car = MODELS[0]

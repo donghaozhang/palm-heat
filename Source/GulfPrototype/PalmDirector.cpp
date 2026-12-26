@@ -406,14 +406,14 @@ static bool ShowsDoor(const APalmVehicle& Car, const FSubject& Him, EKind Kind, 
 static bool Enters(const APalmVehicle& Car, const FVector& P, const FVector& Goes, double In, double Wider)
 {
     const FVector Hull = Car.GetHullExtentOld(), Half = Hull * (.5 / .43);         // that one is a little less than the car
-    const double Middle = Hull.Z + 19., Tall = Middle / .48;                        // above the road
+    const double Middle = Hull.Z + 19., Tall = Middle / .48, Roof = Tall - 14.;     // above the road. A camera that goes along beside him may glide close over the roofs of a row of parked ones
     const FTransform& Frame = Car.GetActorTransform();
     const FVector From = Frame.InverseTransformPositionNoScale(P) + FVector(0., 0., Middle), To = From + Frame.InverseTransformVectorNoScale(Goes - Car.GetActorForwardVector() * (Car.GetSignedSpeed() * In));
     const auto Through = [&](double Rear, double Front, double Top)
     {
         return FMath::LineBoxIntersection(FBox(FVector(-Rear - Wider, -Half.Y - Wider, 0.), FVector(Front + Wider, Half.Y + Wider, Top)), From, To, To - From);
     };
-    return Through(Half.X, Half.X, Tall < 200. ? Tall * .64 : Tall) || Through(Half.X * (Tall < 165. ? .6 : 1.), Half.X * .4, Tall);        // over a bonnet and a boot there is room for a lens
+    return Through(Half.X, Half.X, Tall < 200. ? Tall * .64 : Roof) || Through(Half.X * (Tall < 165. ? .6 : 1.), Half.X * .4, Roof);        // over a bonnet and a boot there is room for a lens
 }
 
 // The other car in whose body that place is, or will be: all there is to be seen from in there is dark, or a blur.
@@ -1220,7 +1220,7 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         if (bBeats && Ride && !Ride->IsBoarding() && !IsWhy(Why, TEXT("swallowed")))
         {
             const FVector Nose = FRotator(0., Him.Yaw, 0.).Vector(), Off = At - Him.At, Moved = At - Was;
-            const bool bBefore = bNose && !Rig.Shot().bWorld && (Off | Nose) > Him.Half.X && FMath::Abs(Off.Y * Nose.X - Off.X * Nose.Y) < Him.Half.Y + 150.;
+            const bool bBefore = bNose && !Rig.Shot().bWorld && FMath::IsWithin(Off | Nose, Him.Half.X, Him.Half.X + 800.) && FMath::Abs(Off.Y * Nose.X - Off.X * Nose.Y) < Him.Half.Y + 150.;
             const APalmVehicle* const Other = Swallows(*Ride, At, Moved.SizeSquared() < FMath::Square(400.) ? Moved : FVector::ZeroVector, GetWorld()->GetDeltaSeconds(), -5.);
             if (Other || bBefore)
             {
@@ -1232,8 +1232,11 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
                 const bool bHits = bBefore || Room < FMath::Min(500., Closes * .45);
                 UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT swallowed kind=%s by=%s blow=%d hits_in=%.2f kmh=%.0f m=%.1f age=%.1f named=%d"), PalmShots::Name(Rig.Shot().Kind),
                     Other ? *Other->GetName() : TEXT("-"), bBefore ? 1 : 0, bHits ? Room / Closes : -1., Speed * .036, Off.Size() * .01, Rig.Age(), bOnly ? 1 : 0);
-                Only = nullptr;
-                if (bOnly && (!Twin.IsValid() || Ride != PC.GetPawn())) return Home(PC, TEXT("swallowed"), 3.);          // his own view, or the one from behind him that is always there
+                if (!bOnly || bHits || OnlyEnds - Clock < 1.2)          // or else the same from another place, for what is left of the time
+                {
+                    Only = nullptr;
+                    if (bOnly && (!Twin.IsValid() || Ride != PC.GetPawn())) return Home(PC, TEXT("swallowed"), 3.);      // his own view, or the one from behind him that is always there
+                }
                 if (bHits) Him.Meets = Him.At + Goes * (Speed * Room / Closes + Him.Half.X);
                 Why = TEXT("swallowed");
                 Failed = 0;

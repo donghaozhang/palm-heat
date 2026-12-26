@@ -293,6 +293,16 @@ void UPalmDents::Mend(APalmVehicle& Car)
     S->Cars.RemoveAt(I);
 }
 
+UStaticMesh* UPalmDents::AsBuilt(const APalmVehicle& Car, int32 Piece)
+{
+    const int32 I = FMath::Clamp(Piece, 0, 2);
+    const UStaticMeshComponent* const Part = UPalmCarWreck::MetalOf(Car).Pieces[I];
+    UStaticMesh* const Worn = Part ? Part->GetStaticMesh() : nullptr;
+    const UPalmDents* const S = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmDents>() : nullptr;         // with palm.Dents 0 as well: they are taken off in the next frame only
+    const FOne* const One = S && Worn && Worn->GetOuter() == S ? S->Of(Car) : nullptr;
+    return One && One->From[I] && One->From[I]->Mesh ? One->From[I]->Mesh.Get() : Worn;
+}
+
 // Reading a mesh takes some ten milliseconds, so it is done beside the game as soon as a car with that body comes near.
 TSharedPtr<UPalmDents::FSource> UPalmDents::SourceOf(const FPalmCarMetal& Metal, int32 Piece)
 {

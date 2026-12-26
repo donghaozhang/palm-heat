@@ -42,23 +42,25 @@ constexpr int32 SeamsWide = 1024, SeamsHigh = 512, NoiseSize = 256;
  * How near the next seam is: 255 on it, 0 at five centimetres, so that the material draws a sharp line whatever the distance. Red the car from the left, green from above,
  * blue its front and its tail beside each other, alpha from the right. The material looks up the place of the paint in it.
  */
-inline void DrawSeams(int32 Car, FLevels& Levels)
+inline void DrawSeamPaths(TConstArrayView<int16> Paths, FLevels& Levels)
 {
     constexpr float Reach = 5.f;
     TArray<FColor>& Dots = Levels.AddDefaulted_GetRef();
     Dots.Init(FColor(0, 0, 0, 0), SeamsWide * SeamsHigh);
     int32 Points = 0;
-    for (int32 At = SeamsFrom[Car]; At < SeamsFrom[Car + 1]; At += 2 + 2 * Points)
+    for (int32 At = 0; At < Paths.Num(); At += 2 + 2 * Points)
     {
-        const int32 Kind = SeamLines[At];
-        Points = SeamLines[At + 1];
+        if (Paths.Num() - At < 2) break;
+        const int32 Kind = Paths[At];
+        Points = Paths[At + 1];
+        if (Points < 2 || Points > (Paths.Num() - At - 2) / 2) break;
         for (int32 Side = 0; Side < 2; ++Side)
         {
             if ((Kind == 1 && Side == 1) || (Kind == 2 && Side == 0)) continue;
             const float Flip = Side ? -1.f : 1.f, StepX = (Kind <= 3 ? 560.f : 400.f) / SeamsWide, StepY = 200.f / SeamsHigh;
             const auto Place = [&](int32 I)
             {
-                const float A = SeamLines[At + 2 + 2 * I] * .1f, B = SeamLines[At + 3 + 2 * I] * .1f;
+                const float A = Paths[At + 2 + 2 * I] * .1f, B = Paths[At + 3 + 2 * I] * .1f;
                 return Kind <= 2 ? FVector2f(A + 280.f, 200.f - B) : Kind == 3 ? FVector2f(A + 280.f, B * Flip + 100.f) : FVector2f(A * Flip + (Kind == 5 ? 300.f : 100.f), 200.f - B);
             };
             for (int32 I = 0; I + 1 < Points; ++I)
@@ -81,6 +83,11 @@ inline void DrawSeams(int32 Car, FLevels& Levels)
         }
     }
     Halve(Levels, SeamsWide, SeamsHigh);
+}
+
+inline void DrawSeams(int32 Car, FLevels& Levels)
+{
+    DrawSeamPaths(MakeArrayView(SeamLines + SeamsFrom[Car], SeamsFrom[Car + 1] - SeamsFrom[Car]), Levels);
 }
 
 inline float Speck(int32 X, int32 Y, int32 Seed)

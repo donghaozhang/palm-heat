@@ -60,6 +60,9 @@ static FAutoConsoleVariableRef CVarPalmBoardLevel(TEXT("palm.Board.Level"), GPal
 static int32 GPalmBoardFlat = 1;
 static FAutoConsoleVariableRef CVarPalmBoardFlat(TEXT("palm.Board.Flat"), GPalmBoardFlat,
     TEXT("1: getting out, the shoes he ends on lie flat on the ground there. 0: as they are in his standing clip, the right one a centimetre up and two degrees askew."));
+static int32 GPalmBoardMeet = 1;
+static FAutoConsoleVariableRef CVarPalmBoardMeet(TEXT("palm.Board.Meet"), GPalmBoardMeet,
+    TEXT("1: getting in, the figure takes him over with bones as long as his were in the picture before, and has its own length a quarter of a second later. 0: its own at once: hip, head and shoes jump by up to two centimetres, the shoe he runs on by ten."));
 static int32 GPalmBoardWay = 1;
 static FAutoConsoleVariableRef CVarPalmBoardWay(TEXT("palm.Board.Way"), GPalmBoardWay,
     TEXT("1: every step on the way to the door stands on the ground that is there, however much higher or lower than beside the car. 0: more than thirty centimetres off he walks at the height of the ground beside the car, through a slope or above it."));
@@ -316,6 +319,8 @@ struct FNbState
     float SettleFrom = 0.f, SettleTo = 0.f;
     FNbLegRig Rig[2];
     float Straight[2] = {.98f, .98f};           // how straight his legs are where he stands, of their whole length
+    float HisFemur[2] = {0.f, 0.f}, HisShin[2] = {0.f, 0.f};         // he is moved by bones that are not as long as the figure's own
+    bool bFlies[2] = {false, false};            // the shoe that is in the air when he starts
     float ArmLen = 55.f, UpperArm = 28.f;
 
     struct FHeel { float Deg = 0.f; FVector Axis = FVector::RightVector, Offset = FVector::ZeroVector; };
@@ -1457,7 +1462,11 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     for (int32 Leg = 0; Leg < 2; ++Leg)
     {
         if (!NbRigLeg(Ref, Leg, S.Rig[Leg])) return false;
-        if (GPalmBoardHandover != 0) S.Straight[Leg] = FMath::Clamp(float((S.Street.Put(P0) + Hips[Leg] - A0[Leg]).Size()) / (S.Rig[Leg].Femur + S.Rig[Leg].Shin), .98f, .9985f);
+        const bool bHis = GPalmBoardMeet != 0 && !S.bOut;
+        S.bFlies[Leg] = bHis && A0[Leg].Z - A0[1 - Leg].Z > 6.;
+        S.HisFemur[Leg] = bHis ? float(S.Stood[Rider->GetBoneIndex(NbLegNames[Leg][1])].GetTranslation().Size()) : S.Rig[Leg].Femur;
+        S.HisShin[Leg] = bHis ? float(S.Stood[Rider->GetBoneIndex(NbLegNames[Leg][2])].GetTranslation().Size()) : S.Rig[Leg].Shin;
+        if (GPalmBoardHandover != 0) S.Straight[Leg] = FMath::Clamp(float((S.Street.Put(P0) + Hips[Leg] - A0[Leg]).Size()) / (S.HisFemur[Leg] + S.HisShin[Leg]), .98f, .9985f);
         S.Foot[Leg].RefRot = RefAt(NbLegNames[Leg][2]).GetRotation();
         Yaw0[Leg] = float((S.Street.Tip.Inverse() * S.Foot[Leg].Rot0 * S.Foot[Leg].RefRot.Inverse()).Rotator().Yaw) + 90.f;
         S.Foot[Leg].Yaw0 = Yaw0[Leg];
@@ -2046,6 +2055,16 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     const float Settle = S.bSettle ? .85f * NbRamp(T, S.SettleFrom, S.SettleTo) : 0.f;
 
     const float ArmsPlain = S.bApproach && S.Neutral.Num() == Bones ? NbRamp(T, 0.f, .24f) : 0.f;
+    // It takes him over with his bones as long as they were in the picture before, and grows into its own in a quarter of a second; but the front of a shoe only while that is in the air.
+    const bool bGrows = GPalmBoardMeet != 0 && !S.bOut && !bEnd;
+    const float His = bGrows ? 1.f - NbRamp(T, 0.f, .25f) : 0.f;
+    const int32 Fronts[2] = {bGrows ? Rider->GetBoneIndex(TEXT("ball_l")) : INDEX_NONE, bGrows ? Rider->GetBoneIndex(TEXT("ball_r")) : INDEX_NONE};
+    const FNbLegRig Grown[2] = {S.Rig[0], S.Rig[1]};
+    for (int32 Leg = 0; Leg < 2 && His > 0.f; ++Leg)
+    {
+        S.Rig[Leg].Femur = FMath::Lerp(Grown[Leg].Femur, S.HisFemur[Leg], His);
+        S.Rig[Leg].Shin = FMath::Lerp(Grown[Leg].Shin, S.HisShin[Leg], His);
+    }
     for (int32 Index = 0; Index < Bones; ++Index)
     {
         const int32 Group = FMath::Min<int32>(Car.BoardingLimbs[Index], 4);
@@ -2054,6 +2073,8 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         FTransform Stand = Stood;
         if (Group >= 3) { if (ArmsPlain > 0.f) Stand.Blend(Stood, S.Neutral[Index], ArmsPlain); }
         else if (Settle > 0.f && Group == 0) Stand.Blend(Stood, S.Neutral[Index], Settle);
+        const FNbFoot* const Shod = Index == Fronts[0] ? &S.Foot[0] : Index == Fronts[1] ? &S.Foot[1] : nullptr;
+        if (const float Long = Shod ? 1.f - NbRamp(T, Shod->First0, Shod->First1) : His; Long > 0.f) Stand.SetTranslation(FMath::Lerp(Stand.GetTranslation(), S.Stood[Index].GetTranslation(), Long));
         Rider->BoneSpaceTransforms[Index].Blend(Stand, S.Seated[Index], FMath::Clamp(W[Group], 0.f, 1.f));
     }
     Rider->MarkRefreshTransformDirty();
@@ -2148,7 +2169,12 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         if (S.bOut && Moves >= 0.f)
             for (int32 I = 0; I < S.Heels[Leg].Num(); ++I)
                 if (F.Pieces[I].T0 == Moves) { S.HeelDeg[Leg] = S.Heels[Leg][I].Deg; S.HeelAxis[Leg] = S.Heels[Leg][I].Axis; S.HeelOffset[Leg] = S.Heels[Leg][I].Offset; }
-        if (bStreet && Moves < 0.f)
+        if (bStreet && Moves < 0.f && S.bFlies[Leg] && T <= F.First0)
+        {
+            Ankle = Hip + (Ankle - Hip).GetClampedToMaxSize(MaxReach);          // it comes along, and has no heel to lift
+            S.HeelDeg[Leg] = 0.f;
+        }
+        else if (bStreet && Moves < 0.f)
         {
             float Deg = 0.f;
             const FVector Arm = -Street.RotateVector(F.BallLocal);
@@ -2614,6 +2640,8 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         }
     }
 
+    S.Rig[0] = Grown[0];
+    S.Rig[1] = Grown[1];
     if (S.bRight)
     {
         S.Halves.Turn(Rider->BoneSpaceTransforms, Rider->BoneSpaceTransforms);

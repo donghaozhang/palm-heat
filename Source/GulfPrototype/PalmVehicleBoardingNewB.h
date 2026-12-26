@@ -17,6 +17,9 @@ struct FPalmBoardNewB
     // palm.Board.Kerb
     static bool StepsOverKerb();
 
+    // palm.Board.Touch: getting out he takes the other door when there is no room for him at this one
+    static bool TriesBothDoors();
+
     static bool OwnsDoor(const APalmVehicle& Car, const ACharacter* Character);
 
     static bool Pose(APalmVehicle& Car, float IntoSeat);

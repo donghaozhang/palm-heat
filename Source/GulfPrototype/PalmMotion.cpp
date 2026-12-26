@@ -44,6 +44,11 @@ FAutoConsoleVariableRef CVarPalmMotionLead(TEXT("palm.MotionLead"), GPalmMotionL
     TEXT("Draft of the pack's transitions: 0 = no clip leads the capsule (starts, stops and turns as before the draft), ")
     TEXT("-1 or 1 = the leading clips of the motion plan in force are used."));
 
+int32 GPalmMotionKeeps = 1;
+FAutoConsoleVariableRef CVarPalmMotionKeeps(TEXT("palm.Motion.Keeps"), GPalmMotionKeeps,
+    TEXT("1 = when his bones are counted anew while he moves (another level of detail of the same mesh), the blend between two clips, the sprint and the shoes ")
+    TEXT("that stand go on. 0 = all of it is forgotten in that picture, as before: his arms and his trunk jump."));
+
 int32 GPalmFootWave = 1;
 FAutoConsoleVariableRef CVarPalmFootWave(TEXT("palm.FootWave"), GPalmFootWave,
     TEXT("Feet: 0 = none of the corrections of animation wave 1 (palm.FootSameFrame, palm.FootHold..., palm.FootLift, palm.FootPlantIncoming), ")
@@ -1104,6 +1109,8 @@ FString UPalmMotionLibrary::CyclePlan()
 
 bool UPalmMotionLibrary::LeadsOn() { return GPalmMotionLead != 0; }
 
+bool PalmPoseKeeps(uint64 SeenAt) { return GPalmMotionKeeps && GFrameCounter <= SeenAt + 8; }
+
 bool UPalmMotionLibrary::PlanHasLeads()
 {
     const UPalmMotionLibrary* Library = GetDefault<UPalmMotionLibrary>();
@@ -1340,6 +1347,44 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         HistoryStep = 0.f;
     }
 
+    // The same mesh with its bones counted anew (another level of detail): what is remembered of each bone goes with it, and nothing he is in the middle of breaks off.
+    bool Renumber(const FCompactPose& Clip)
+    {
+        const FBoneContainer& Bones = Clip.GetBoneContainer();
+        const TArray<FBoneIndexType>& Now = Bones.GetBoneIndicesArray();
+        if (!PalmPoseKeeps(SeenAt) || Latest.IsEmpty() || Latest.Num() != BoneList.Num() || BoneAsset != Bones.GetAsset()) return false;
+        if (bRun2Player && (PendingDuration > 0.f || Elapsed < Duration || Run2.Weight > 0.f))
+            UE_LOG(LogTemp, Display, TEXT("PALM_MOTION_KEEPS bones %d -> %d: a blend at %.2f of %.2f s goes on, the next one %.2f s, sprint %.2f"),
+                BoneList.Num(), Now.Num(), FMath::Min(Elapsed, Duration), Duration, PendingDuration, Run2.Weight);
+        if (Now == BoneList) return true;
+        TArray<int32> Was;
+        Was.Reserve(Now.Num());
+        for (const FBoneIndexType Each : Now) Was.Add(BoneList.IndexOfByKey(Each));
+        const auto Poses = [this, &Was, &Clip](TArray<FTransform>& Each)
+        {
+            if (Each.Num() != BoneList.Num()) { Each.Reset(); return; }
+            TArray<FTransform> New;
+            New.Reserve(Was.Num());
+            for (int32 I = 0; I < Was.Num(); ++I) New.Add(Was[I] != INDEX_NONE ? Each[Was[I]] : Clip[FCompactPoseBoneIndex(I)]);
+            Each = MoveTemp(New);
+        };
+        const auto Rates = [this, &Was](TArray<FVector>& Each)
+        {
+            if (Each.Num() != BoneList.Num()) { Each.Reset(); return; }
+            TArray<FVector> New;
+            New.Reserve(Was.Num());
+            for (const int32 I : Was) New.Add(I != INDEX_NONE ? Each[I] : FVector::ZeroVector);
+            Each = MoveTemp(New);
+        };
+        Poses(Latest);
+        Poses(Previous);
+        Poses(Source);
+        Rates(LinearVelocity);
+        Rates(AngularVelocity);
+        if (Source.IsEmpty() || LinearVelocity.IsEmpty() || AngularVelocity.IsEmpty()) Duration = 0.f;
+        return true;
+    }
+
     void Evaluate_AnyThread(FPoseContext& Output) override
     {
         FAnimNode_SequencePlayer_Standalone::Evaluate_AnyThread(Output);
@@ -1354,12 +1399,19 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
 
         const uint16 Serial = Output.Pose.GetBoneContainer().GetSerialNumber();
         const int32 Count = Output.Pose.GetNumBones();
-        if (Serial != BoneSerial || Latest.Num() != Count)
+        const bool bCounted = Serial != BoneSerial || Latest.Num() != Count;
+        if (bCounted && !Renumber(Output.Pose))
         {
             ResetDynamics(ETeleportType::ResetPhysics);
-            BoneSerial = Serial;
         }
         else if ((Holds.Repair & 2) && Holds.Jumped(Dt)) ResetFeet();
+        if (bCounted)
+        {
+            BoneSerial = Serial;
+            BoneList = Output.Pose.GetBoneContainer().GetBoneIndicesArray();
+            BoneAsset = Output.Pose.GetBoneContainer().GetAsset();
+        }
+        SeenAt = GFrameCounter;
 
         bool bIncomingKnown = false;
         Holds.bRaw = false;
@@ -1566,6 +1618,9 @@ private:
     const UAnimSequenceBase* RawOf = nullptr;
     bool bRawMirror = false;
     uint16 BoneSerial = 0;
+    TArray<FBoneIndexType> BoneList;        // the bones of the mesh that Latest and the others are counted by
+    const UObject* BoneAsset = nullptr;     // whose they are; only compared
+    uint64 SeenAt = 0;
     float Duration = 0.f, Elapsed = 0.f, HistoryStep = 0.f;
 };
 

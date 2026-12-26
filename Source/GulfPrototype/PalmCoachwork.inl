@@ -18,6 +18,7 @@ TAutoConsoleVariable<int32> ServicePods(TEXT("palm.Coach.Pods"), 0,
 TAutoConsoleVariable<int32> TraceMotion(TEXT("palm.Coach.Trace"), 0,
     TEXT("Report hinge travel, brake light and power transitions on the three custom cars."));
 const FName Folded(TEXT("PalmPodsFolded"));
+const FName Integrated(TEXT("PalmIntegratedOptics"));
 
 enum class EMotion : uint8 { AirBrake, Fixed, Lamps };
 
@@ -137,6 +138,7 @@ struct FCar
     FVector LocalHinge = FVector::ZeroVector;
     float Travel = -1.f, Hold = 0.f;
     int32 LastTrace = INDEX_NONE;
+    float LastDent = 0.f;
     TWeakObjectPtr<UMaterialInstanceDynamic> Trim[3], Enamel[3], Head, Tail;
     TStrongObjectPtr<UMaterialInterface> Factory[3];
     int32 Index = 0;
@@ -282,10 +284,41 @@ struct FCar
         for (int32 K = 0; K < 4; ++K)
             if (UStaticMeshComponent* Part = Hardware[K].Get(); Part && Part->IsVisible() != (K < 3 ? bDetail : bLive))
                 Part->SetVisibility(K < 3 ? bDetail : bLive);
+        // The two independent legacy halo passes can now hand off to the
+        // actual illuminated surface up close. Unpowered and damaged cars
+        // retain the fallback behaviour, as do builds without these parts.
+        if (bLive != V.ActorHasTag(Integrated))
+        {
+            if (bLive) V.Tags.AddUnique(Integrated);
+            else V.Tags.Remove(Integrated);
+        }
         const bool bBrake = bLive && Signals && Signals->ShowsBrake(V);
         const bool bReady = Articulate(V, bDetail, bLive, bBrake, Dt);
         if (TraceMotion.GetValueOnGameThread())
         {
+            const float Damage = V.GetBodyDamage();
+            if (!FMath::IsNearlyEqual(Damage, LastDent, .001f))
+            {
+                LastDent = Damage;
+                int32 Checked = 0, Same = 0, Active = 0;
+                for (int32 K = 0; K < 3; ++K)
+                {
+                    if (!Trim[K].IsValid() || !Enamel[K].IsValid()) continue;
+                    for (int32 I = 0; I < 4; ++I)
+                    {
+                        const FHashedMaterialParameterInfo C(FName(*FString::Printf(TEXT("CrashC%d"), I)));
+                        const FHashedMaterialParameterInfo D(FName(*FString::Printf(TEXT("CrashD%d"), I)));
+                        FLinearColor PC, PD, TC, TD;
+                        if (!Enamel[K]->GetVectorParameterValue(C, PC) || !Enamel[K]->GetVectorParameterValue(D, PD) ||
+                            !Trim[K]->GetVectorParameterValue(C, TC) || !Trim[K]->GetVectorParameterValue(D, TD)) continue;
+                        ++Checked;
+                        if (PD.A > 0.f && PC.A > 0.f) ++Active;
+                        if (PC.Equals(TC) && PD.Equals(TD)) ++Same;
+                    }
+                }
+                UE_LOG(LogTemp, Display, TEXT("PALM_COACH impact=%s damage=%.3f dented=%d active=%d matched=%d/%d"),
+                    Finishes[Index].Model, Damage, int32(Look.bDented), Active, Same, Checked);
+            }
             const int32 Step = FMath::FloorToInt(Travel * 4.f);
             const int32 State = (Step + 4) * 8 + (bLive ? 4 : 0) + (bBrake ? 2 : 0) + (bReady ? 1 : 0);
             if (State != LastTrace)
@@ -297,7 +330,7 @@ struct FCar
         }
         if (!bLive) return;
         const float Front = bReady ? .34f + Dark * .88f : 0.f;
-        const float Back = bBrake ? 2.28f : .14f + Dark * .38f;
+        const float Back = bBrake ? 1.57f : .14f + Dark * .34f;
         if (Front != Road && Head.IsValid()) Head->SetScalarParameterValue(TEXT("Glow"), Road = Front);
         if (Back != Stop && Tail.IsValid()) Tail->SetScalarParameterValue(TEXT("Glow"), Stop = Back);
     }

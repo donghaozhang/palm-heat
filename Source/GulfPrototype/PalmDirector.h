@@ -136,6 +136,7 @@ private:
     const APalmVehicle* Boards() const;
     bool bThrough = false;                              // he was in that door a frame ago
     double ThroughAt = -100.;                           // when he was last
+    int32 GetsOut = 0;                                  // 1: the door has just been opened from within; 2: what runs shows it, and goes on until he is out; 3: it did not, and something else has been asked for
     /** A police car that is under way or close by, or an officer on his feet. */
     const AActor* Hunter() const;
     /** One frame of the film. */

@@ -297,7 +297,7 @@ struct FNbState
         return Sum / 5.f;
     }
     FVector SeatHand[2] = {FVector::ZeroVector, FVector::ZeroVector};
-    FVector SeatAim[2] = {FVector::ForwardVector, FVector::ForwardVector};
+    FVector SeatAim[2] = {FVector::ForwardVector, FVector::ForwardVector}, StoodAim[2] = {FVector::ZeroVector, FVector::ZeroVector};      // where his knees point: seated, and as he stood, in his own space
 
     TArray<FTransform> Neutral;
     bool bSettle = false;
@@ -1198,21 +1198,21 @@ void FPalmBoardNewB::Stands(APalmVehicle& Car)
     UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_STANCE id=%s own=%d clip=%s hip=%.1f was=%.1f"), *Car.ModelId, bOwn ? 1 : 0, Motion ? *GetNameSafe(Motion->ActiveSequence) : TEXT("-"), Now.Z, Was.Z);
 }
 
-// Hip, head and both shoes in one picture, in the world, and which way his hips face.
-struct FNbSeen { TWeakObjectPtr<const APalmVehicle> Car; FVector At[4]; float Faces = 0.f; };
+// Hip, head, both shoes and both hands in one picture, in the world, which way his hips face, and where he was going.
+struct FNbSeen { TWeakObjectPtr<const APalmVehicle> Car; FVector At[6], Goes = FVector::ZeroVector; float Faces = 0.f; };
 static FNbSeen GNbSeen;
 static FNbSeen NbSees(const USkinnedMeshComponent& Body)
 {
-    static const FName Names[] = {TEXT("pelvis"), TEXT("head"), TEXT("foot_l"), TEXT("foot_r")};
+    static const FName Names[] = {TEXT("pelvis"), TEXT("head"), TEXT("foot_l"), TEXT("foot_r"), TEXT("hand_l"), TEXT("hand_r")};
     FNbSeen Out;
-    for (int32 I = 0; I < 4; ++I) Out.At[I] = Body.GetSocketTransform(Names[I]).GetLocation();
+    for (int32 I = 0; I < 6; ++I) Out.At[I] = Body.GetSocketTransform(Names[I]).GetLocation();
     Out.Faces = float((Body.GetSocketTransform(TEXT("thigh_r")).GetLocation() - Body.GetSocketTransform(TEXT("thigh_l")).GetLocation()).Rotation().Yaw);
     return Out;
 }
 struct FNbHop
 {
-    float By[4], Turn;
-    FNbHop(const FNbSeen& A, const FNbSeen& B) : Turn(FMath::Abs(FMath::FindDeltaAngleDegrees(A.Faces, B.Faces))) { for (int32 I = 0; I < 4; ++I) By[I] = float(FVector::Dist(A.At[I], B.At[I])); }
+    float By[6], Turn;
+    FNbHop(const FNbSeen& A, const FNbSeen& B) : Turn(FMath::Abs(FMath::FindDeltaAngleDegrees(A.Faces, B.Faces))) { for (int32 I = 0; I < 6; ++I) By[I] = float(FVector::Dist(A.At[I], B.At[I])); }
     float Most() const { return FMath::Max(FMath::Max(By[0], By[1]), FMath::Max(By[2], By[3])); }
 };
 
@@ -1220,14 +1220,21 @@ void FPalmBoardNewB::Drawn(const APalmVehicle& Car, const USkinnedMeshComponent&
 {
     GNbSeen = NbSees(Body);
     GNbSeen.Car = &Car;
+    if (Body.GetOwner() != &Car) GNbSeen.Goes = Body.GetOwner()->GetVelocity();
 }
 
 void FPalmBoardNewB::TookOver(const APalmVehicle& Car)
 {
     if (GNbSeen.Car.Get() != &Car || !Car.Rider) return;
+    const FNbSeen From = GNbSeen;
+    GNbSeen = FNbSeen();
+    FNbSeen Then = From;         // a step on at the pace he came with; the shoe he stands on stays where it is
+    for (FVector& At : Then.At) At += From.Goes * Car.GetWorld()->GetDeltaSeconds();
     Car.Rider->RefreshBoneTransforms();
-    const FNbHop Hop(GNbSeen, NbSees(*Car.Rider));
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=0 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f"), *Car.ModelId, Hop.By[0], Hop.By[1], Hop.By[2], Hop.By[3], Hop.Turn);
+    const FNbSeen Now = NbSees(*Car.Rider);
+    const FNbHop Hop(Then, Now), Still(From, Now);
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=0 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f hands=%.1f/%.1f speed=%.0f"), *Car.ModelId, Hop.By[0], Hop.By[1], FMath::Min(Hop.By[2], Still.By[2]), FMath::Min(Hop.By[3], Still.By[3]),
+        Hop.Turn, Hop.By[4], Hop.By[5], From.Goes.Size2D());
 }
 
 void FPalmBoardNewB::HandOver(APalmVehicle& Car, ACharacter& Who)
@@ -1341,7 +1348,7 @@ void FPalmBoardNewB::HandOver(APalmVehicle& Car, ACharacter& Who)
         }
     }
     // own: how far his own stance is from it, which he goes over in the next third of a second.
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=1 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f rounds=%d own=%.1f/%.1f/%.1f/%.1f:%.1f"), *Car.ModelId, Left.By[0], Left.By[1], Left.By[2], Left.By[3], Left.Turn, Rounds,
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=1 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f hands=%.1f/%.1f rounds=%d own=%.1f/%.1f/%.1f/%.1f:%.1f"), *Car.ModelId, Left.By[0], Left.By[1], Left.By[2], Left.By[3], Left.Turn, Left.By[4], Left.By[5], Rounds,
         Own.By[0], Own.By[1], Own.By[2], Own.By[3], Own.Turn);
 }
 
@@ -1401,6 +1408,8 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         S.Foot[Leg].Rot0 = Ankle.GetRotation();
         if (bBalls) S.Foot[Leg].BallLocal = Ankle.InverseTransformPosition(At(Leg == 0 ? TEXT("ball_l") : TEXT("ball_r"), Start).GetLocation());
         Yaw0[Leg] = 0.f;
+        const FVector Hip = At(NbLegNames[Leg][0], FTransform::Identity).GetLocation(), Off = FVector::VectorPlaneProject(At(NbLegNames[Leg][1], FTransform::Identity).GetLocation() - Hip, (At(NbLegNames[Leg][2], FTransform::Identity).GetLocation() - Hip).GetSafeNormal());
+        S.StoodAim[Leg] = GPalmBoardHandover != 0 && Off.SizeSquared() > 1. ? Off.GetSafeNormal() : FVector::ZeroVector;
     }
     S.ArmLen = float(FVector::Dist(At(TEXT("upperarm_l"), Start).GetLocation(), At(TEXT("lowerarm_l"), Start).GetLocation())
         + FVector::Dist(At(TEXT("lowerarm_l"), Start).GetLocation(), At(TEXT("hand_l"), Start).GetLocation()));
@@ -2196,7 +2205,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     }
 
     {
-        const float Fade = 1.f - NbRamp(T, S.SwingOff - .24f, S.SwingOff);
+        const float Fade = (1.f - NbRamp(T, S.SwingOff - .24f, S.SwingOff)) * (GPalmBoardHandover != 0 ? NbRamp(T, 0.f, .24f) : 1.f);         // out of the arms he came with, not on top of them
         if (Fade > .001f)
         {
             const float Sep = float(FVector::DotProduct(Shoe[1].GetLocation() - Shoe[0].GetLocation(), Fwd));
@@ -2439,6 +2448,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         const FNbFoot& F = S.Foot[Leg];
         FVector Aim = FMath::Lerp(OnStreet, InCar, F.In1 > F.In0 ? NbRamp(T, F.In0, F.In0 + (F.In1 - F.In0) * .8f) : 0.f).GetSafeNormal();
         Aim = FMath::Lerp(Aim, S.SeatAim[Leg], NbRamp(T, S.Duration - .36f, S.Duration - .06f)).GetSafeNormal();
+        if (!S.StoodAim[Leg].IsZero()) Aim = FMath::Lerp(RootRot.RotateVector(S.StoodAim[Leg]), Aim, NbRamp(T, 0.f, .3f)).GetSafeNormal();
         if (Room)
         {
             // Round the line from his hip to the ankle, as far as the knee has to go to be off the inside of the leaf.

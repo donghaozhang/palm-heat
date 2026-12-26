@@ -287,8 +287,8 @@ void FPalmFootGround::FindBones(const FBoneContainer& Bones)
     }
 }
 
-/** palm.FootGround.Rests: where the floor of the clip goes for this shoe, and how the sole lies on it. Holds: whether the layer before this one holds it there. */
-void FPalmFootGround::Settle(int32 Side, float Holds, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn)
+/** palm.FootGround.Rests: where the floor of the clip goes for this shoe, and how the sole lies on it. */
+void FPalmFootGround::Settle(int32 Side, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn)
 {
     FShoe& S = Shoes[Side];
     FVector At[Places];
@@ -315,7 +315,7 @@ void FPalmFootGround::Settle(int32 Side, float Holds, const FVector* Sole, const
     const FVector Left(-Fore.Y, Fore.X, 0.);
     const double Across = FMath::Clamp(S.Climbs(Left), -FootLeans, FootLeans), Near = 1. - FMath::SmoothStep(8., 24., double(S.High));
     const FVector Way = Fore.IsZero() ? S.Normal : (FVector::UpVector - (Fore * Climbs + Left * Across) * Near).GetSafeNormal();
-    const float Wants = FMath::Max(Holds * (1.f - FMath::SmoothStep(2.2f, 4.2f, S.High)), (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D()))));
+    const float Wants = FMath::Max(S.bHeld ? 1.f - FMath::SmoothStep(2.2f, 4.2f, S.High) : 0.f, (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D()))));
     if (!bHas) { S.Tilt = Way; S.Rests = Wants; }
     else if (Dt > 0.f)
     {
@@ -415,7 +415,13 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
         for (int32 Place = 0; Place < Places; ++Place) Flat[I][Place] = Sole[I][Place] - Toe[I];
         if (bRests)
         {
-            Settle(I, Plan && Plan->bOn ? Plan->Shoes[I].Holds : 0.f, Sole[I], Toe[I], Plane, Scale, bMoves ? Dt : 0.f, Turn[I]);
+            const float Holds = Plan && Plan->bOn ? Plan->Shoes[I].Holds : 0.f;
+            if (bMoves)
+            {
+                S.bHeld = Holds >= .999f || Holds > S.HeldWas + .001f;        // on its way to nought it is off the ground already
+                S.HeldWas = Holds;
+            }
+            Settle(I, Sole[I], Toe[I], Plane, Scale, bMoves ? Dt : 0.f, Turn[I]);
             continue;
         }
 
@@ -499,7 +505,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
         Extra = FMath::Max(Extra, (Joint.Z + Down - Target[I].Z - Stands) * S.Load);
         // The hip is on its way down before the shoe is there, and does not come up for a small step.
         const double Goes = S.bSeen && bMoves ? FVector::Dist2D(World.TransformPosition(Toe[I]), S.Ball) / Dt : 0.;
-        const float Stays = Plan && Plan->bOn && Plan->Shoes[I].Holds > .5f ? 1.f : 1.f - float(FMath::SmoothStep(110., 240., Goes));        // one that is off in this picture pulls nobody down any more
+        const float Stays = S.bHeld ? 1.f : 1.f - float(FMath::SmoothStep(110., 240., Goes));        // one that is off in this picture pulls nobody down any more
         const float Takes = FMath::Max((1.f - FMath::SmoothStep(6.f, 14.f, S.High)) * Stays, S.bLands ? 1.f - FMath::SmoothStep(5.f, 14.f, S.High) : 0.f);
         Needs = FMath::Max(Needs, (Joint.Z + Down - Target[I].Z - Stands) * Takes);
         Full[I] = .998 * Whole;

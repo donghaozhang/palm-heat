@@ -39,26 +39,35 @@ LIME = (0.151, 0.392, 0.022, 0.215, 0.21)
 
 
 def rear_wing(car):
-    # Fixed beam carries two bearings. The blade rotates about the transverse
-    # line x=-215, z=105.7; its lower skin clears the old trailing edge.
-    b = car.body
-    m = car.moving
-    for side in [-1, 1]:
-        for y in [42.0, 78.0]:
+    """Three synchronous blades, separated by the fixed longitudinal fins.
+
+    The carrier is one rigid part. All three sections rotate about the
+    transverse line X=-215, Z=105.7. Leaving two full slots prevents the
+    moving skin crossing a fin at intermediate pitches.
+    """
+    b, m = car.body, car.moving
+    for side in (-1.0, 1.0):
+        for y, width, reach in [(41.0, 2.43, 3.41), (83.13, 1.33, 2.17)]:
             at = [-215.0, side * y, 105.7]
+            axis = [0.0, side, 0.0]
             b.turned(
-                at, [0.0, side, 0.0], [(-2.56, 1.24), (2.57, 1.24), (2.78, 0.98), (2.78, 0.008)], CARBON, 16
+                at,
+                axis,
+                [(-width, 1.14), (width, 1.14), (width + 0.14, 0.96), (width + 0.14, 0.02)],
+                CARBON,
+                16,
             )
-            b.turned(at, [0.0, side, 0.0], [(2.72, 0.63), (2.93, 0.63), (3.02, 0.016)], EDGE, 12)
-            # Thin vertical bracket seated in the existing main plane.
+            b.turned(at, axis, [(-reach, 0.41), (reach, 0.41), (reach + 0.04, 0.016)], EDGE, 12)
+            # Bracket and bearing stay fixed. Only the short axle tips meet
+            # the radiused leading edge of the corresponding flap.
             points = [
-                [-211.0, 101.4],
-                [-212.0, 104.12],
-                [-214.25, 106.01],
-                [-216.0, 105.88],
-                [-218.1, 101.4],
-                [-218.0, 99.64],
-                [-211.0, 99.6],
+                (-211.0, 101.4),
+                (-212.0, 104.12),
+                (-214.25, 106.01),
+                (-216.0, 105.88),
+                (-218.1, 101.4),
+                (-218.0, 99.64),
+                (-211.0, 99.6),
             ]
             x, z = np.array(points + [points[0]]).T
             a = vec(x, side * (y + 0.92), z)
@@ -66,13 +75,26 @@ def rear_wing(car):
             b.cap(a, SATIN, [0, side, 0])
             b.cap(c, SATIN, [0, -side, 0])
             b.grid([a, c], CARBON, a - a.mean(0))
-    y = np.linspace(-82.0, 82.0, 39)
-    sweep = 0.00062 * y * y
-
-    def edge(x, z):
-        return vec(x + sweep * (x + 215.0) / (-21.0), y, z - 0.000054 * y * y)
-
-    # Rounded nose, concave underside, knife edge and two flush index marks.
+        # New cap on each fin. Keep the near-vertical returns out of the
+        # projected area of the blades for the entire 32-degree stroke.
+        x = np.array([-221.1, -219.5, -215.1, -202.0, -199.3, -195.6, -190.15])
+        height = np.array([112.41, 112.79, 113.07, 113.23, 113.11, 111.94, 109.18])
+        shape = [
+            (38.98, -5.12),
+            (39.11, -0.75),
+            (39.58, -0.16),
+            (40.21, 0.0),
+            (41.61, 0.0),
+            (42.34, -0.18),
+            (42.87, -0.88),
+            (43.02, -4.9),
+        ]
+        cap = np.stack([vec(x, side * y, height + lift) for y, lift in shape])
+        b.grid(cap, CARBON, cap - vec(x, side * 40.98, height - 2.8))
+        b.tube(cap[3], 0.145, LIME, 6)
+        for j, sign in [(0, -1), (-1, 1)]:
+            b.cap(np.vstack([cap[:, j], cap[0, j]]), SATIN, [sign, 0.0, 0.25])
+    # Rounded nose, concave underside, knife edge and twin index marks.
     ring = [
         (-214.12, 105.7),
         (-214.21, 106.5),
@@ -88,18 +110,32 @@ def rear_wing(car):
         (-215.0, 104.91),
         (-214.12, 105.7),
     ]
-    pts = np.stack([edge(x, z) for x, z in ring])
-    m.grid(pts, CARBON, pts - pts[:-1].mean(0))
-    for i in [0, -1]:
-        m.cap(pts[:, i], EDGE, [0, np.sign(y[i]), 0.0])
-    m.tube(pts[6], 0.27, LIME, 7, up=(0.0, 0.0, 1.0))
-    for d in [-1, 1]:
-        for mark in [62.0, 64.4]:
-            a = pts[3:7, 19]
-            factor = mark / 82.0
-            c = a + (pts[3:7, -1] - a) * factor
-            c[:, 1] *= d
-            m.grid([c + [0, -0.44, 0.07], c + [0, 0.44, 0.07]], LIME, [0, 0, 1])
+
+    def edge(x, z, y):
+        return vec(x + 0.00062 * y * y * (x + 215.0) / (-21.0), y, z + 0.000041 * y * y)
+
+    for left, right, n in [(-81.25, -44.1, 13), (-38.0, 38.0, 23), (44.1, 81.25, 13)]:
+        y = np.linspace(left, right, n)
+        pts = np.stack([edge(x, z, y) for x, z in ring])
+        # Recheck the fixed wing on every refit. Verify midpoints too,
+        # since a thin fence can pass between two successive stations.
+        a, b1 = pts[:-1, :-1], pts[1:, 1:]
+        check = np.vstack([pts.reshape(-1, 3), ((a + b1) * 0.5).reshape(-1, 3)])
+        dx, yy, dz = (check - [-215.0, 0.0, 105.7]).T
+        theta = np.deg2rad(np.arange(33.0))[:, None]
+        x0 = -215.0 + dx * np.cos(theta) + dz * np.sin(theta)
+        z0 = 105.7 - dx * np.sin(theta) + dz * np.cos(theta)
+        base = car.views["top"].at(x0, np.broadcast_to(yy, x0.shape), 92.0, 130.0)
+        if np.min(z0 - base) < 0.4:
+            raise ValueError("moving air brake too close to the fixed wing")
+        m.grid(pts, CARBON, pts - pts[:-1].mean(0))
+        for j, d in [(0, -1), (-1, 1)]:
+            m.cap(pts[:, j], EDGE, [0, d, 0])
+        m.tube(pts[6], 0.27, LIME, 7)
+        if left * right > 0:
+            for mark in [62.0, 64.4]:
+                c = np.stack([edge(x, z, np.sign(right) * mark) for x, z in ring[3:7]])
+                m.grid([c + [0, -0.44, 0.07], c + [0, 0.44, 0.07]], LIME, [0, 0, 1])
 
 
 def canopy(car):
@@ -139,22 +175,25 @@ def canopy(car):
             b,
             top,
             [
-                (-92.0, 43.0, 45.2),
-                (-74.0, 43.0, 48.7),
-                (-54.0, 44.9, 53.3),
-                (-38.0, 43.0, 56.0),
-                (-29.0, 42.0, 58.6),
-                (-21.7, 40.0, 62.2),
+                (-123.1, 34.3, 37.98),
+                (-114.0, 35.62, 42.48),
+                (-100.0, 37.79, 45.83),
+                (-89.0, 39.49, 47.91),
+                (-74.0, 40.1, 50.7),
+                (-54.0, 41.9, 54.1),
+                (-38.0, 43.0, 56.65),
+                (-29.0, 42.0, 59.89),
+                (-21.7, 40.0, 62.8),
                 (-15.6, 38.5, 63.1),
                 (-11.4, 37.3, 60.2),
             ],
             CARBON,
             side=s,
-            span=17,
-            lift=0.45,
+            span=14,
+            lift=0.56,
             beneath=2.3,
-            limits=(74.0, 112.0),
-            pitch=1.35,
+            limits=(68.0, 112.0),
+            pitch=1.81,
         )
         b.tube(shoulder[:, -1], 0.23, SEAL, 6)
         formed(
@@ -176,18 +215,42 @@ def canopy(car):
             span=10,
             limits=(88, 114),
         )
+        # Close the incision behind the mirror foot on the moving panel.
+        # Fit the scuttle at the top of the door, avoiding the glass.
+        formed(
+            door,
+            top,
+            [
+                (-6.7, 74.41, 76.2),
+                (-1.7, 72.23, 80.77),
+                (10.34, 70.3, 81.96),
+                (29.1, 69.34, 82.23),
+                (38.62, 69.67, 81.95),
+                (47.8, 70.18, 80.36),
+                (53.68, 72.0, 76.28),
+            ],
+            LIME,
+            side=s,
+            slot=1,
+            limits=(57, 81),
+            pitch=1.42,
+            span=10,
+            lift=0.27,
+            beneath=1.28,
+            rounds=15,
+        )
         # A small sail reinforces the mirror mounting. It is attached to
         # the hinged door rather than the body or the wheel housing.
         pad = formed(
             door,
             side,
             [
-                (37.2, 63.2, 64.8),
-                (39.3, 61.5, 65.9),
-                (44.3, 61.4, 67.9),
-                (47.5, 62.4, 68.27),
-                (49.8, 65.0, 68.3),
-                (50.6, 67.0, 68.1),
+                (38.3, 63.42, 64.3),
+                (40.0, 62.56, 65.01),
+                (43.8, 61.86, 66.49),
+                (46.6, 62.9, 67.02),
+                (48.34, 65.41, 67.43),
+                (49.67, 66.93, 67.6),
             ],
             CARBON,
             pitch=0.93,
@@ -239,7 +302,134 @@ def canopy(car):
         b.tube(bank[-4, 4:-2] + side.normal * 0.11, 0.16, LIME, 6, up=side.normal)
 
 
+def bridgework(car):
+    b = car.body
+    top = car.views["top"]
+    # The roof glazing channel follows the hem of the windscreen, including
+    # its radiused corners. Keep the contact patch of the screen itself.
+    rail = formed(
+        b,
+        top,
+        [
+            (-51.0, 25.0, 32.0),
+            (-48.4, 31.0, 42.2),
+            (-44.0, 39.0, 47.7),
+            (-39.0, 45.15, 52.6),
+            (-32.0, 48.2, 54.6),
+            (-17.0, 51.2, 55.94),
+            (0.0, 51.67, 56.11),
+            (17.0, 51.2, 55.94),
+            (32.0, 48.2, 54.6),
+            (39.0, 45.15, 52.6),
+            (44.0, 39.0, 47.7),
+            (48.4, 31.0, 42.2),
+            (51.0, 25.0, 32.0),
+        ],
+        SEAL,
+        cross=True,
+        span=4,
+        lift=0.36,
+        beneath=1.17,
+        limits=(81.0, 112.0),
+        pitch=2.4,
+    )
+    b.tube(rail[:, 0], 0.148, SATIN, 5)
+    # Cap the centre rib with a narrow section of continuous carbon.
+    crest = formed(
+        b,
+        top,
+        [
+            (-127.54, -2.03, 2.03),
+            (-117.79, -3.8, 3.8),
+            (-79.27, -4.13, 4.13),
+            (-50.0, -3.66, 3.66),
+            (-28.0, -3.11, 3.11),
+            (-15.88, -2.34, 2.34),
+        ],
+        CARBON,
+        limits=(72.0, 119.0),
+        span=10,
+        pitch=2.3,
+        lift=0.41,
+        beneath=1.13,
+        rounds=3,
+    )
+    b.tube(crest[:, 5], 0.145, SATIN, 5)
+    # Sweep the centre spine all the way to the twin hot pipes. Restrict
+    # the section search to the deck under the main plane and flap.
+    spine = formed(
+        b,
+        top,
+        [
+            (-201.62, -9.22, 9.22),
+            (-197.0, -17.4, 17.4),
+            (-188.0, -24.5, 24.5),
+            (-175.0, -28.0, 28.0),
+            (-152.0, -33.5, 33.5),
+            (-134.0, -35.9, 35.9),
+            (-118.0, -37.17, 37.17),
+        ],
+        CARBON,
+        limits=(56.0, 90.0),
+        span=22,
+        pitch=2.11,
+        lift=0.54,
+        beneath=2.27,
+        rounds=4,
+    )
+    for s in [-1, 1]:
+        b.tube(spine[:, 0 if s < 0 else -1], 0.28, SATIN, 5)
+        # A removable shield covers an old inlaid lamp on the fixed wing.
+        # Its return runs underneath the brake flap, clear of the hinge.
+        formed(
+            b,
+            top,
+            [
+                (41.61, -211.7, -198.27),
+                (45.03, -212.65, -197.79),
+                (58.42, -212.7, -196.32),
+                (71.6, -211.0, -194.35),
+                (78.63, -209.62, -193.68),
+                (82.23, -208.14, -192.92),
+                (85.27, -207.32, -193.09),
+            ],
+            CARBON,
+            limits=(96.01, 103.32),
+            span=10,
+            pitch=1.8,
+            side=s,
+            cross=True,
+            lift=0.46,
+            beneath=1.54,
+            rounds=6,
+        )
+        # Mirror the sides, but keep each tray just outside the wing uprights.
+        formed(
+            b,
+            top,
+            [
+                (-201.0, 61.9, 70.2),
+                (-194.0, 57.1, 78.7),
+                (-187.0, 55.92, 82.95),
+                (-172.0, 58.2, 83.25),
+                (-155.0, 61.6, 82.27),
+                (-135.0, 66.6, 81.75),
+                (-121.0, 70.6, 80.45),
+                (-111.0, 74.61, 76.83),
+            ],
+            CARBON,
+            limits=(60.0, 87.0),
+            span=9,
+            pitch=2.4,
+            side=s,
+            lift=0.54,
+            beneath=3.4,
+            rounds=3,
+        )
+
+
 def fit(car):
+    bridgework(car)
     canopy(car)
     rear_wing(car)
     b = car.body

@@ -57,6 +57,9 @@ static FAutoConsoleVariableRef CVarPalmBoardWrist(TEXT("palm.Board.Wrist"), GPal
 static int32 GPalmBoardLevel = 1;
 static FAutoConsoleVariableRef CVarPalmBoardLevel(TEXT("palm.Board.Level"), GPalmBoardLevel,
     TEXT("1: getting out, once his hand lets go of the shut door he straightens up from there, and a heel that was up comes down along with the step. 0: he bends and sinks after the door while he walks away from it and shoots up at the end, and the hip drops by five centimetres in the picture a heel leaves the ground, as before."));
+static int32 GPalmBoardFlat = 1;
+static FAutoConsoleVariableRef CVarPalmBoardFlat(TEXT("palm.Board.Flat"), GPalmBoardFlat,
+    TEXT("1: getting out, the shoes he ends on lie flat on the ground there. 0: as they are in his standing clip, the right one a centimetre up and two degrees askew."));
 static int32 GPalmBoardRoom = 1;
 static FAutoConsoleVariableRef CVarPalmBoardRoom(TEXT("palm.Board.Room"), GPalmBoardRoom,
     TEXT("1: head and shoulders give way to the edge of the leaf where it swings past them, and the knees turn away from the inside of it. 0: they go into it by up to three centimetres, as before."));
@@ -1624,6 +1627,9 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
                 const FVector Ball = F.Rot0.RotateVector(F.BallLocal);
                 F.Rot0 = FQuat::FindBetweenNormals(S.Street.Up, Stood[Leg].Lies) * F.Rot0;
                 Under[Leg] = Tall(Stood[Leg].On) + (GPalmBoardHandover != 0 ? Tall(F.Rot0.RotateVector(F.BallLocal) - Ball) : 0.);
+                if (GPalmBoardFlat == 0 || !S.bTouch) continue;
+                F.Rot0 = FQuat::FindBetweenNormals(S.Street.Up, Stood[Leg].Lies) * S.Street.Tip * F.Flat(Yaw0[Leg]);
+                F.Start = Stood[Leg].Ankle;
             }
             P0.Z += FMath::Min(Under[0], Under[1]) + Raised - Tall(Start.GetLocation());
             for (int32 Leg = 0; Leg < 2; ++Leg)

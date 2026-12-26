@@ -376,7 +376,7 @@ void FPalmFootGround::Settle(int32 Side, const FVector* Sole, const FTransform& 
     const FVector Left(-Fore.Y, Fore.X, 0.);
     const double Across = FMath::Clamp(S.Climbs(Left), -FootLeans, FootLeans), Near = 1. - FMath::SmoothStep(8., 24., double(S.High));
     const FVector Way = Fore.IsZero() ? S.Normal : (FVector::UpVector - (Fore * Climbs + Left * Across) * Near).GetSafeNormal();
-    const float Wants = S.bHeld ? 1.f : S.Freed > 0.f ? 0.f : (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D())));        // on its toes it stands as well
+    const float Wants = S.bHeld ? 1.f : bTold || S.Freed > 0.f ? 0.f : (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D())));        // on its toes it stands as well
     if (!bHas) { S.Tilt = Way; S.Rests = Wants; }
     else if (Dt > 0.f)
     {
@@ -554,6 +554,7 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
                 S.Freed = 0.f;
                 S.HeldWas = Holds;
             }
+            bTold = Plan && Plan->bOn && Fresh <= 0.f;        // who was only just put down stands
             Settle(I, Sole[I], Ankle[I], InToes, Plane, Scale, bMoves ? Dt : 0.f, Turn[I], Curl[I]);
             continue;
         }

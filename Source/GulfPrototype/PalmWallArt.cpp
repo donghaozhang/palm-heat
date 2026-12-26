@@ -267,7 +267,7 @@ FVector2f Size(EPalmWall Kind, int32 Index)
     case EPalmWall::Bill: return FVector2f(100.f, 138.f);
     case EPalmWall::Flyer: return FVector2f(38.f, 53.f);
     case EPalmWall::Piece: return FVector2f(330.f, 113.f);
-    case EPalmWall::Figure: return FVector2f(I == 0 || I == 2 ? 150.f : 112.f, 154.f);
+    case EPalmWall::Figure: return FVector2f(Index == 0 || Index == 2 ? 150.f : 112.f, 154.f);
     case EPalmWall::Tag: return FVector2f(120.f, 45.f);
     case EPalmWall::Drip: return FVector2f(70.f, 200.f);
     case EPalmWall::Patch: return FVector2f(150.f, 108.f);

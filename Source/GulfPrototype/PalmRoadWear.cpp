@@ -77,6 +77,7 @@ bool UPalmRoadWear::Begin(UWorld& World)
         UE_LOG(LogTemp, Warning, TEXT("PALM_ROADWEAR nothing to paint with: the roads stay clean"));
         return false;
     }
+    Metal.Reset(); MetalLooks.Reset(); IronMaps.Reset();
     Decals.Reset(); Decals.SetNum(Kept);
     Looks.Reset(); Looks.SetNum(Kept);
     Maps.Reset(); Maps.SetNum(Kept);
@@ -127,6 +128,7 @@ void UPalmRoadWear::Clear(const TCHAR* Why)
 {
     if (!bOn) return;
     bOn = false;
+    for (UDecalComponent* Part : Metal) if (IsValid(Part)) Part->SetVisibility(false);
     for (UDecalComponent* const Decal : Decals) if (IsValid(Decal)) Decal->SetVisibility(false);
     UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR off: %s, hung=%d"), Why, Hung);
 }
@@ -174,6 +176,7 @@ void UPalmRoadWear::Start(int32 Slot, int32 Road)
     Job->HalfLong = R.halfLength;
     Job->HalfWide = R.halfWidth;
     Job->Road = Road;
+    Job->bNeedIron = IronMaps.IsEmpty();
     Job->bLines = !Lined[Road];
     Job->Size = FIntPoint(FMath::Clamp(int32(FMath::RoundUpToPowerOfTwo(uint32(R.halfLength * 2.f / 8.f))), 512, 4096), 512);
     Painting = Job;
@@ -218,10 +221,71 @@ void UPalmRoadWear::Collect()
     const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Job->Road];
     Decals[Slot]->SetWorldLocationAndRotation(FVector(R.X, R.Y, double(PalmMapBeach::RoadSurfaceZCm) - Under), FRotator(-90., R.yawDeg, 0.));
     Decals[Slot]->SetRelativeScale3D(FVector(Across / 10., R.halfWidth / 100., R.halfLength / 100.));
+    Pieces[Slot].Iron = MoveTemp(Job->IronAt);
+    if (Job->bNeedIron)
+        for (const auto& Source : Job->IronSizes) IronMaps.Add(PalmPicture::Make(Source, false));
     Pieces[Slot].bPainted = true;
     ++Hung;
     PalmCity::Did(TEXT("road wear"));
     UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR hung=%d road=%d lines=%d size=%dx%d took=%.2f away=%.0fm"), Hung, Job->Road, Job->bLines ? 1 : 0, Job->Size.X, Job->Size.Y, Job->Took, Pieces[Slot].Away / 100.f);
+}
+
+// Far away the street atlas is enough. Share a small pool for close
+// inserts across all roads and keep it between the asphalt and puddles.
+void UPalmRoadWear::Detail(const FVector& Camera)
+{
+    if (IronMaps.Num() != 4) return;
+    struct FInsert { FVector At; float Yaw, Fade; int32 Kind; double Distance; };
+    TArray<FInsert,TInlineAllocator<24>> NearEye;
+    for (const FPiece& Piece : Pieces)
+    {
+        if (!Piece.bPainted || Piece.Show < .1f || Piece.Away > 4600.f) continue;
+        const auto& R = PalmMapBeach::RoadRects[Piece.Road];
+        const FRotator Turn(0.,R.yawDeg,0.);
+        const FVector Center(R.X,R.Y,double(PalmMapBeach::RoadSurfaceZCm) - Under);
+        for (const FVector3f& Mark : Piece.Iron)
+        {
+            const FVector At = Center + Turn.RotateVector(FVector(Mark.X,Mark.Y,0.));
+            const double Distance = FVector::DistSquared(At,Camera);
+            if (Distance < 4600.*4600.) NearEye.Add({At,float(R.yawDeg),Piece.Show,int32(Mark.Z),Distance});
+        }
+    }
+    NearEye.Sort([](const FInsert& A, const FInsert& B) { return A.Distance < B.Distance; });
+    const int32 Count = FMath::Min(12,NearEye.Num());
+    while (Metal.Num() < Count)
+    {
+        UDecalComponent* Part = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetupAttachment(Holder->GetRootComponent());
+        Part->DecalSize = FVector(10.,100.,100.);
+        Part->SetFadeScreenSize(0.f);
+        Part->SetSortOrder(-11);
+        Part->SetDecalMaterial(Base);
+        Part->SetVisibility(false);
+        Part->RegisterComponent();
+        Metal.Add(Part);
+        MetalLooks.Add(Part->CreateDynamicMaterialInstance());
+    }
+    for (int32 I = 0; I < Metal.Num(); ++I)
+    {
+        UDecalComponent* Part = Metal[I];
+        UMaterialInstanceDynamic* Look = MetalLooks[I];
+        if (!Look || I >= Count) { Part->SetVisibility(false); continue; }
+        const FInsert& Item = NearEye[I];
+        const int32 K = Item.Kind * 2;
+        if (!IronMaps[K] || !IronMaps[K+1]) { Part->SetVisibility(false); continue; }
+        Part->SetWorldLocationAndRotation(Item.At,FRotator(-90.,Item.Yaw,0.));
+        Part->SetRelativeScale3D(Item.Kind ? FVector(Across / 10.,.48,.48) : FVector(Across / 10.,.3,.6));
+        const float Fade = Item.Fade * (1.f - FMath::SmoothStep(2700.f,4600.f,float(FMath::Sqrt(Item.Distance))));
+        Look->SetScalarParameterValue(TEXT("Opacity"),2.f * Fade - 1.f);
+        Look->SetScalarParameterValue(TEXT("Roughness"),FMath::Lerp(.65f,.36f,WetShown));
+        Look->SetScalarParameterValue(TEXT("Normal Intensity"),.78f);
+        Look->SetTextureParameterValue(TEXT("RMA"),Smooth);
+        Look->SetTextureParameterValue(TEXT("Normal"),IronMaps[K+1]);
+        Look->SetTextureParameterValue(TEXT("Base Color"),IronMaps[K]);
+        Look->SetVectorParameterValue(TEXT("Albedo Color"),Tone(WetShown,PalmCity::Dark(this)));
+        Part->SetVisibility(true);
+    }
 }
 
 void UPalmRoadWear::Tick(float DeltaSeconds)
@@ -238,6 +302,7 @@ void UPalmRoadWear::Tick(float DeltaSeconds)
     if (NextChoice <= 0.f || Black.bNow)
     {
         NextChoice = .3f;
+        Detail(PC->PlayerCameraManager->GetCameraLocation());
         Choose(PC->PlayerCameraManager->GetCameraLocation(), PalmCity::Now(World).Late > .2f && !Black.bNow);
         for (UMaterialInstanceDynamic* const Look : Looks) if (Look) Look->SetVectorParameterValue(TEXT("Albedo Color"), Tone(WetShown, PalmCity::Dark(World)));
     }
@@ -261,5 +326,5 @@ FString UPalmRoadWear::Status() const
 {
     int32 Up = 0, Lines = 0;
     for (const FPiece& Piece : Pieces) if (Piece.bPainted && Piece.Show > 0.f) { ++Up; Lines += !Lined[Piece.Road] ? 1 : 0; }
-    return FString::Printf(TEXT("on=%d up=%d with_lines=%d hung=%d painting=%d"), bOn ? 1 : 0, Up, Lines, Hung, Painting ? 1 : 0);
+    return FString::Printf(TEXT("on=%d up=%d with_lines=%d hung=%d painting=%d metal_pool=%d"), bOn ? 1 : 0, Up, Lines, Hung, Painting ? 1 : 0, Metal.Num());
 }

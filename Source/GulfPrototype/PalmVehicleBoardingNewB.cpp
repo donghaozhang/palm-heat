@@ -320,6 +320,7 @@ struct FNbState
     FNbLegRig Rig[2];
     float Straight[2] = {.98f, .98f};           // how straight his legs are where he stands, of their whole length
     float HisFemur[2] = {0.f, 0.f}, HisShin[2] = {0.f, 0.f};         // he is moved by bones that are not as long as the figure's own
+    float Owed[2] = {0.f, 0.f}, OwedAt[2] = {0.f, 0.f}, Sinks[2] = {0.f, 0.f};            // by how much the hip is down for a shoe that stands, when that was, and how fast it goes
     bool bFlies[2] = {false, false};            // the shoe that is in the air when he starts
     float ArmLen = 55.f, UpperArm = 28.f;
 
@@ -1742,7 +1743,12 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         if (GPalmBoardBodies != 0 && !bRun) N = FMath::Max(N, 2);           // one long step leaves the other shoe out of reach, and the hip goes down for it
         const FVector2D Ahead = (S.Way[1] - S.Way[0]).GetSafeNormal();
         const bool bInAir = FMath::Abs(A0[0].Z - A0[1].Z) > 6.;
-        if (bInAir && ((N - 1) % 2 == 0 ? 0 : 1) != (A0[0].Z > A0[1].Z ? 0 : 1))
+        // The shoe in the air goes first. With both of them down it is the one that is behind: his body is past it already, and it would hold the hip down for as long as the other one takes.
+        const double Leads = FVector2D::DotProduct(FVector2D(A0[0] - A0[1]), Ahead);
+        const double Faces = FMath::Cos(FMath::DegreesToRadians(double(F0))) * Ahead.X + FMath::Sin(FMath::DegreesToRadians(double(F0))) * Ahead.Y;
+        const bool bEven = GPalmBoardLevel != 0 && S.Street.bOn;
+        const bool bBehind = bEven && !bRun && !bInAir && Pace > 60.f && Faces > .5 && FMath::Abs(Leads) > 15. && WayLength / float(N + 1) > 25.f;          // not where one more makes them tiny
+        if ((bInAir || bBehind) && ((N - 1) % 2 == 0 ? 0 : 1) != ((bInAir ? A0[0].Z > A0[1].Z : Leads < 0.) ? 0 : 1))
         {
             if (bRun && N > 1 && WayLength / float(N - 1) <= 150.f) --N; else ++N;
         }
@@ -1791,6 +1797,12 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             Landed[Leg] = Pc.T1;
         };
 
+        const auto Reaches = [&](int32 Leg, float Short)          // how far the hip can go past the shoe he came on
+        {
+            const float Below = float(P0.Z - A0[Leg].Z) - 3.f, Long = float(NbLegMost(S.Rig[Leg]));
+            return FMath::Max(12.f, FMath::Sqrt(FMath::Max(0.f, Long * Long - Below * Below)) - Short);
+        };
+
         const float LastDown = Dur - .06f;
         for (int32 K = 1; K <= N; ++K)
         {
@@ -1804,9 +1816,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
                 Spot = K == N ? WayLength : FMath::Min(S.Along(Down) + FMath::Min(.2f * Travel, 26.f), WayLength - 6.f);
 
                 const float Quick = NbRamp(PaceAt(When(Place[Leg] + 47.f)), 350.f, 550.f);
-                // The shoe he came on is up on its toes already: it leaves before the leg is at its end, and not only when the hip is past it by as much as at a flat one.
-                const float Below = float(P0.Z - A0[Leg].Z) - 3.f, Long = float(NbLegMost(S.Rig[Leg]));
-                const float Far = K == 2 && GPalmBoardLevel != 0 ? FMath::Max(12.f, FMath::Sqrt(FMath::Max(0.f, Long * Long - Below * Below)) - 16.f) : 1.e3f;
+                const float Far = K == 2 && bEven ? Reaches(Leg, 16.f) : 1.e3f;          // the shoe he came on is up on its toes already, and leaves before the leg is at its end
                 Up = K == 1 ? .02f : FMath::Min(When(FMath::Min(Place[Leg] + 55.f - 15.f * Quick, Place[Leg] + Far)), Landed[1 - Leg] + .01f);
                 if (Quick > .5f) S.FlightTo = FMath::Max(S.FlightTo, Down);
             }
@@ -1814,6 +1824,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             {
                 Spot = K == N ? WayLength : StepLen * float(K);
                 Up = K == 1 ? .02f : Landed[1 - Leg] + .01f;
+                if (K == 2 && bEven && Pace > 190.f) Up = FMath::Min(Up, When(Place[Leg] + Reaches(Leg, 0.f)));          // out of a trot the shoe behind does not wait for the other one to land
                 Down = When(Spot - .3f * StepLen);
                 if (K == N) Down = FMath::Min(Down, LastDown);
             }
@@ -2269,28 +2280,34 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         Shoe[Leg] = FTransform(Rot, Ankle);
         S.Ask[Leg] = Ankle;
         S.bStands[Leg] = Moves < 0.f && !S.bAir[Leg];
-        if (!bPace && (Moves < 0.f || (GPalmBoardBodies != 0 && bStreet)))
+        const bool bIn = GPalmBoardLevel != 0 && !S.bOut && S.Street.bOn;
+        if (!bPace && (Moves < 0.f || (GPalmBoardBodies != 0 && (bStreet || (bIn && F.Piece(T))))))
         {
+            if (T < S.OwedAt[Leg]) S.Owed[Leg] = S.Sinks[Leg] = S.OwedAt[Leg] = 0.f;          // the plan is tried out at late moments first: from the top nothing is owed
             const auto Short = [&](const FVector& On)
             {
                 const double Above = FVector::DotProduct(Hip - On, Upright);
                 const float Vertical = float(FMath::Sqrt(FMath::Max(0., double(MaxReach) * MaxReach - (Hip - On - Upright * Above).SizeSquared())));
                 return FMath::Min(float(Above) - Vertical, 24.f);
             };
-            FVector On = Ankle;
-            float Bears = 1.f;
-            if (Moves >= 0.f)
+            if (Moves < 0.f)
+            {
+                const float Now = Short(Ankle), Since = T - S.OwedAt[Leg];
+                S.Sinks[Leg] = Since > .001f && Since < .1f ? FMath::Clamp((FMath::Max(0.f, Now) - FMath::Max(0.f, S.Owed[Leg])) / Since, 0.f, 1000.f) : 0.f;
+                S.OwedAt[Leg] = T;
+                Lower = FMath::Max(Lower, S.Owed[Leg] = Now);
+            }
+            else
             {
                 // The hip comes up from the shoe that leaves and goes down to the one that lands over a moment, not in the frame it happens.
                 const FNbPiece& Step = *F.Piece(T);
                 const bool bNever = S.bFlies[Leg] && Step.T0 <= F.First0;          // it was in the air when he came: he has not stood on it, and does not go down for it
-                const float Leaves = bNever ? 0.f : 1.f - NbRamp(T, Step.T0, Step.T0 + .16f), Lands = NbRamp(T, Step.T1 - .12f, Step.T1);
-                Bears = FMath::Max(Leaves, Lands);
-                On = Sunk(F, Leaves >= Lands ? F.At(Step.T0) + S.HeelOffset[Leg] : Step.P[Step.Num - 1]) + (Leaves >= Lands ? FVector::ZeroVector : Tiptoe);
-                if (GPalmBoardLevel != 0 && !S.bOut && S.Street.bOn)          // on a short step both at once, and from the one to the other without a jump
-                    Lower = FMath::Max(Lower, Leaves >= Lands ? Lands * Short(Sunk(F, Step.P[Step.Num - 1])) : Leaves * Short(Sunk(F, F.At(Step.T0) + S.HeelOffset[Leg])));
+                const float Leaves = bNever ? 0.f : 1.f - NbRamp(T, Step.T0, Step.T0 + .16f), Lands = bStreet ? NbRamp(T, Step.T1 - .12f, Step.T1) : 0.f;
+                const FVector There = Sunk(F, Step.P[Step.Num - 1]) + Tiptoe;
+                // Getting in it is up by what it was down for the shoe when that left, and by the bit it still sinks on: the place itself is further behind him with every frame. On a short step both at once.
+                if (bIn) Lower = FMath::Max3(Lower, Leaves * FMath::Min(S.Owed[Leg] + S.Sinks[Leg] * .035f * (1.f - FMath::Exp((S.OwedAt[Leg] - T) / .035f)), 24.f), Lands * Short(There));
+                else Lower = FMath::Max(Lower, Leaves >= Lands ? Leaves * Short(Sunk(F, F.At(Step.T0) + S.HeelOffset[Leg])) : Lands * Short(There));
             }
-            Lower = FMath::Max(Lower, Bears * Short(On));
         }
     }
     S.Drop = FMath::Clamp(Lower, 0.f, 24.f) * LegWeight;

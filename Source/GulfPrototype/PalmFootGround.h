@@ -4,6 +4,7 @@
 
 class ACharacter;
 class USkeletalMeshComponent;
+class USkinnedAsset;
 struct FBoneContainer;
 struct FPalmFootPlan;
 struct FPoseContext;
@@ -52,6 +53,7 @@ private:
         FVector Flat[Places], Felt[Places];                     // in the world: where those places are if the shoe does not tilt, and where the lines for them went down, with the ground there
         bool bFelt[Places] = {false, false, false, false};
         bool bHeld = false;              // the layer before this one holds it there
+        float Lies = 0.f;                // 1: he stands about, and the whole sole is flat on the ground
         float Freed = 0.f;               // seconds left for which it is off the ground, since that layer let it go
         float HeldWas = 0.f;
         bool bTouches = false;           // the leg has reached the ground since the shoe came down
@@ -67,6 +69,12 @@ private:
         double Climbs(const FVector& Way) const { return -(Way.X * Normal.X + Way.Y * Normal.Y) / FMath::Max(.3, Normal.Z); }        // the slope under the ball, on that way
         float GroundAt(const FVector& At, int32 Place) const;
     };
+    struct FSole
+    {
+        FVector Heel = FVector::ZeroVector, Tread = FVector::ZeroVector, Tip = FVector::ZeroVector;        // three places under it: the first two in the space of the foot, the tip in that of the toes
+        FVector Up = FVector::UpVector, TipUp = FVector::UpVector;                                         // what is up there when it is flat on the ground
+        void Find(const FTransform& InFoot, const FTransform& InToes);
+    };
     struct FSums
     {
         float Seconds = 0.f, Hover = 0.f, HoverMost = 0.f, DigMost = 0.f, Slide = 0.f, SlideSeconds = 0.f, Low = 0.f, High = 0.f;
@@ -75,8 +83,9 @@ private:
     };
 
     void FindBones(const FBoneContainer& Bones);
+    void FindWorn(const USkeletalMeshComponent& Mesh);
     void Report(const ACharacter& Owner, bool bShown);
-    void Settle(int32 Side, const FVector* Sole, const FVector& Toe, double Plane, double Scale, float Dt, FQuat& Turn);
+    void Settle(int32 Side, const FVector* Sole, const FTransform& InFoot, const FTransform& InToes, double Plane, double Scale, float Dt, FQuat& Turn, FQuat& Curl);
 
     FShoe Shoes[2];
     FTransform World = FTransform::Identity;
@@ -95,7 +104,9 @@ private:
     uint16 Serial = 0;
     bool bBones = false;
     int32 Pelvis = INDEX_NONE, Thigh[2] = {INDEX_NONE, INDEX_NONE}, Calf[2] = {INDEX_NONE, INDEX_NONE}, Foot[2] = {INDEX_NONE, INDEX_NONE}, Ball[2] = {INDEX_NONE, INDEX_NONE};
-    FVector HeelIn[2], TreadIn[2], TipIn[2];        // three places under the sole: the first two in the space of the foot, the tip in that of the toes
+    FSole Soles[2], Worn[2];                    // Worn: those of what he is seen in. That hangs on a mesh nobody sees, and its feet are longer
+    TWeakObjectPtr<const USkinnedAsset> Wears;
+    bool bWorn = false;
     FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector};
 };
 

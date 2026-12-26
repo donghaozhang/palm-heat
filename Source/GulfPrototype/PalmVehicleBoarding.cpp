@@ -2326,9 +2326,8 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         bPlayedDoorOpen = true;
     }
 
-    if (!FPalmBoardNewB::Pose(*this, IntoSeat))
-
-    PoseBoarding(IntoSeat);
+    const bool bOldWay = !FPalmBoardNewB::Pose(*this, IntoSeat);
+    if (bOldWay) PoseBoarding(IntoSeat);
     if (bSolidExit)
     {
         const FTransform Final = (StandingOnActor * FTransform(FRotator(0, GetActorRotation().Yaw, 0), ExitCapsule)).GetRelativeTransform(Probe.Model);
@@ -2433,6 +2432,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
             if (Leaf && FMath::Abs(FRotator::NormalizeAxis(Leaf->GetRelativeRotation().Yaw - 180.f)) > 66.f * GExit.DoorMax + .01f) SetDoorOpening(DoorSide, GExit.DoorMax);
         }
     }
+    if (bOldWay && BoardingPhase == EBoardingPhase::Exit && GExit.Where == 0) FPalmBoardNewB::Stoop(*this);
     if (GPalmBoardWalkTrace != 0 && Enter)
     {
 

@@ -86,12 +86,27 @@ struct FPalmCarBent
     UE::Tasks::FTask Work;
 };
 
+// The GT and hatch receive shaved mouldings. The sedan's rub rail is
+// part of its base asset, not one of our bolt-on trim pieces.
+namespace PalmCarSkin
+{
+constexpr int32 Smooth[] = { PalmCarShapes::Muscle, PalmCarShapes::Hatchback };
+constexpr int32 ShapeCount = PalmCarShapes::CarCount + UE_ARRAY_COUNT(Smooth);
+int32 TrimIndex(int32 Kind, int32 Plate)
+{
+    if (Plate >= PalmCarShapes::FirstClub && Plate < PalmCarShapes::NumbersOfOthers)
+        for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Smooth)); ++I)
+            if (Smooth[I] == Kind) return PalmCarShapes::CarCount + I;
+    return Kind;
+}
+}
+
 struct UPalmCarBody::FReady
 {
     PalmPicture::FSizes Prints[PalmGrid86::Count];
     TStrongObjectPtr<UTexture2D> Vinyl[PalmGrid86::Count];
     PalmCarShapes::FLevels Noise, Seams[Kinds];
-    PalmCarShapes::FPart Parts[Kinds][3], Kits[PalmCarSkin::KitCount];
+    PalmCarShapes::FPart Parts[PalmCarSkin::ShapeCount][3], Kits[PalmCarSkin::KitCount];
     PalmCarShapes::FLevels Plates[PalmCarShapes::NumberCount];
     PalmCarShapes::FPart Holders[Kinds][2];
     double Ms = 0.;
@@ -359,7 +374,7 @@ void UPalmCarBody::Begin()
     using namespace PalmCarSkin;
     bBegun = true;
     Maps.SetNum(Kinds);
-    Shapes.SetNum(Kinds * 3);
+    Shapes.SetNum(PalmCarSkin::ShapeCount * 3);
     KitShapes.SetNum(KitCount);
     PlateShapes.SetNum(Kinds * 2);
     Pictures.SetNum(PalmCarShapes::NumberCount);
@@ -379,6 +394,9 @@ void UPalmCarBody::Begin()
         {
             PalmCarShapes::DrawSeams(Body.Car, Into->Seams[Body.Car]);
             for (int32 Side = 0; Side < 3; ++Side) PalmCarShapes::Fill(Body, Side == 0 ? 0 : Side == 1 ? -1 : 1, Into->Parts[Body.Car][Side]);
+            const int32 Club = PalmCarSkin::TrimIndex(Body.Car, PalmCarShapes::FirstClub);
+            if (Club != Body.Car)
+                for (int32 Side = 0; Side < 3; ++Side) PalmCarShapes::Fill(Body, Side == 0 ? 0 : Side == 1 ? -1 : 1, Into->Parts[Club][Side], false);
             for (int32 K = 0; K < PalmCarSkin::KitCount; ++K) if (PalmCarSkin::Kits[K].Kind == Body.Car) PalmCarShapes::FillKit(Body, PalmCarSkin::Kits[K].What, Into->Kits[K]);
         }
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
@@ -400,7 +418,8 @@ UStaticMesh* UPalmCarBody::Shape(int32 Kind, int32 Side)
 {
     TObjectPtr<UStaticMesh>& Mesh = Shapes[Kind * 3 + Side];
     if (Mesh || !Ready) return Mesh;
-    const FPalmPackRow* const Row = PalmVehicleCabin::FindPackRow(PalmCarSkin::Models[Kind]);
+    const int32 Base = Kind < Kinds ? Kind : PalmCarSkin::Smooth[Kind - Kinds];
+    const FPalmPackRow* const Row = PalmVehicleCabin::FindPackRow(PalmCarSkin::Models[Base]);
     const FVector At = !Row || Side == 0 ? FVector::ZeroVector : Side == 1 ? Row->LeftHinge : Row->RightHinge;
     Mesh = PalmCarSkin::Mould(this, Ready->Parts[Kind][Side], At, Trim, Paint);
     return Mesh;
@@ -617,7 +636,7 @@ bool UPalmCarBody::Bolt(FOne& One, int32 Which)
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(*Car);
     const bool bKit = Which == 3;
     UStaticMeshComponent* const Piece = Skin.Pieces[Which % 3];
-    UStaticMesh* const Mesh = !Piece ? nullptr : bKit ? KitShape(One.Kit) : Shape(One.Kind, Which);
+    UStaticMesh* const Mesh = !Piece ? nullptr : bKit ? KitShape(One.Kit) : Shape(PalmCarSkin::TrimIndex(One.Kind, One.Number), Which);
     UMaterialInterface* Coat = Mesh ? PaintOn(*Piece, Paint) : nullptr;
     UMaterialInstanceDynamic* const Small = Coat ? UMaterialInstanceDynamic::Create(Trim, Piece) : nullptr;
     if (!Small) return false;
@@ -657,13 +676,13 @@ void UPalmCarBody::Follow(FOne& One, bool bDented)
         return;
     }
     UStaticMesh* Mesh = nullptr;
-    if (Shape == 0) Mesh = Which == 3 ? KitShape(One.Kit) : this->Shape(One.Kind, Which);
+    if (Shape == 0) Mesh = Which == 3 ? KitShape(One.Kit) : this->Shape(PalmCarSkin::TrimIndex(One.Kind, One.Number), Which);
     else if (!One.Bent || One.Bent->Shape != Shape)
     {
         if (One.Bent && !One.Bent->Work.IsCompleted()) return;
         const TSharedPtr<FPalmCarBent> New = MakeShared<FPalmCarBent>();
         New->Shape = Shape;
-        New->Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [New, Bend = UPalmDents::BendOf(Car), From = Ready, Kind = One.Kind, Kit = One.Kit]
+        New->Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [New, Bend = UPalmDents::BendOf(Car), From = Ready, Kind = PalmCarSkin::TrimIndex(One.Kind, One.Number), Kit = One.Kit]
         {
             for (int32 I = 0; Bend && I < 4; ++I) if (I < 3 || Kit != INDEX_NONE) PalmCarSkin::Fold(I < 3 ? From->Parts[Kind][I] : From->Kits[Kit], *Bend, New->Parts[I]);
         });

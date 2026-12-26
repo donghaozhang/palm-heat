@@ -30,7 +30,8 @@ def verify(data, model):
     magic, kind, checksum, words = struct.unpack_from("<4sIII", data)
     moving = model in ("Scythe", "Vespera")
     expected = b"PHK2" if moving else b"PHK1"
-    require(magic == expected and MODELS.index(model) == kind, "wrong model or version")
+    street = magic == b"PHK3"
+    require((street or magic == expected) and MODELS.index(model) == kind, "wrong model or version")
     require(zlib.crc32(data[12:]) == checksum, "checksum mismatch")
     require(words <= 8192 and 16 + 2 * words <= len(data), "seam length")
     seams = np.frombuffer(data, "<i2", words, 16)
@@ -42,7 +43,10 @@ def verify(data, model):
         require(0 <= plane <= 5 and n >= 2 and cursor <= len(seams), "bad seam")
     at = 16 + 2 * words
     total = draws = vertices = 0
-    for part, label in enumerate(PIECES + (("actuator",) if moving else ())):
+    parts = PIECES + (("actuator",) if moving else ())
+    if street:
+        parts += ("street",)
+    for part, label in enumerate(parts):
         require(at + 12 <= len(data), f"missing {label}")
         count, a, b = struct.unpack_from("<III", data, at)
         at += 12
@@ -74,7 +78,7 @@ def verify(data, model):
                 len(np.intersect1d(tri[: a // 3], tri[a // 3 :])) == 0,
                 f"{label}: two finishes on one vertex",
             )
-        if part == 4:
+        if label == "actuator":
             require(np.min(p[:, 1]) < 0 < np.max(p[:, 1]), "missing half of moving assembly")
             if model == "Vespera":
                 require(
@@ -85,9 +89,16 @@ def verify(data, model):
         if part == 3:
             for idx in [tri[: a // 3], tri[a // 3 :]]:
                 require(np.min(p[idx, 1]) < 0 < np.max(p[idx, 1]), "light missing on one side")
-        total += (a + b) // 3
-        draws += 1 + int(b > 0)
-        vertices += count
+        if label == "body":
+            original = count, a, b
+        if label == "street":
+            v0, a0, b0 = original
+            require(count <= v0 and a + b < a0 + b0 and bool(b0) == bool(b), "street mesh contract")
+        else:
+            # The driver submits one level at a time. Report the close view.
+            total += (a + b) // 3
+            draws += 1 + int(b > 0)
+            vertices += count
         at = end
     require(at == len(data), "trailing data")
     return vertices, total, draws
@@ -95,6 +106,7 @@ def verify(data, model):
 
 def fit(folder, model):
     from bake import Car
+    from distance_mesh import Body
 
     with np.load(folder / (model + ".npz"), allow_pickle=False) as ref:
         vertices = ref["vertices"]
@@ -114,8 +126,9 @@ def fit(folder, model):
             "expected car coordinates in cm",
         )
         car = Car(vertices, indices)
+    car.body = Body()
     importlib.import_module(model.lower()).fit(car)
-    return car.encode(MODELS.index(model))
+    return car.body.append_to(car.encode(MODELS.index(model)))
 
 
 def main():

@@ -22,7 +22,8 @@ constexpr double LegsBears = 400., LegsSwings = 540.;    // degrees a second a k
 constexpr double LegsMost = 1150.;                       // and all in all
 constexpr double LegsTurns = 330.;                       // degrees a second a knee may turn about its leg besides the clip
 constexpr double LegsGive = 6., LegsTrail = 14.;         // cm: the hip, the shoe
-constexpr double LegsHip = 80., LegsTrails = 620.;       // cm/s by which the hip may be taken up or down for the knees, and the shoe out of its way
+constexpr double LegsTrails = 620.;                      // cm/s by which the shoe is taken out of its way
+constexpr float LegsHip = .035f;                         // seconds the hip takes to go up or down for the knees
 
 double LegsLength(double Upper, double Lower, double Bend) { return FMath::Sqrt(FMath::Max(1., Upper * Upper + Lower * Lower + 2. * Upper * Lower * FMath::Cos(FMath::DegreesToRadians(Bend)))); }
 }
@@ -135,7 +136,13 @@ void FPalmLegEase::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan, con
         // Whether it is held where it is, or is on the ground and stays there.
         const FVector At = World.TransformPosition(Ankle[I].GetLocation());
         const double Goes = bHas && bMoves ? FVector::Dist(At, AnkleWas[I]) / Dt : 0.;
-        Held[I] = FMath::Max(Plan && Plan->bOn ? FMath::SmoothStep(.5, .95, double(Plan->Shoes[I].Holds)) : 0., (1. - FMath::SmoothStep(40., 110., Goes)) * (Ground ? 1. - FMath::SmoothStep(.6, 2.5, double(Ground->Clear[I])) : 1.));
+        const float Holds = Plan && Plan->bOn ? Plan->Shoes[I].Holds : 0.f;
+        if (bMoves)
+        {
+            bHeld[I] = Holds >= .999f || Holds > HeldWas[I] + .001f;        // on its way to nought it is off the ground already
+            HeldWas[I] = Holds;
+        }
+        Held[I] = bHeld[I] ? 1. : (1. - FMath::SmoothStep(40., 110., Goes)) * (Ground ? 1. - FMath::SmoothStep(.6, 2.5, double(Ground->Clear[I])) : 1.);
         AnkleWas[I] = At;
     }
 
@@ -161,7 +168,7 @@ void FPalmLegEase::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan, con
             if (bWatched && bWasWatched && bGoesOn) Clips[I] = Clip[I].Bend - ClipWas[I].Bend;
             if (Soft < Share) Needs = FMath::Max(Needs, -Height(I, Least[I]) * Held[I]);
         }
-        if (!bHas) { Give = GiveRate = 0.f; HipWas = 0.; Trails[0] = Trails[1] = FVector::ZeroVector; }
+        if (!bHas) { Give = GiveRate = HipNow = HipRate = 0.f; Trails[0] = Trails[1] = FVector::ZeroVector; }
         else if (bMoves) FMath::CriticallyDampedSmoothing(Give, GiveRate, float(FMath::Min(Needs, LegsGive)), 0.f, FMath::Min(Dt, .1f), Needs > Give ? .045f : .10f);
         Hip = -FMath::Clamp(double(Give), 0., LegsGive);
 
@@ -183,10 +190,11 @@ void FPalmLegEase::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan, con
                 High = FMath::Min(High, Height(I, FMath::Max(May[I][0], 0.)));
             }
             Hip = Low <= High ? FMath::Clamp(Hip, Low, High) : FMath::Min(Hip, Low);
-            Hip = FMath::Clamp(Hip, HipWas - LegsHip * Dt, HipWas + LegsHip * Dt);
+            FMath::CriticallyDampedSmoothing(HipNow, HipRate, float(Hip), 0.f, Dt, LegsHip);
+            Hip = HipNow;
             for (int32 I = 0; I < 2; ++I) if (Held[I] > .5) Hip = FMath::Min(Hip, Height(I, .8));        // whatever the knees want, no shoe that stands is pulled off its place
         }
-        HipWas = Hip;
+        HipNow = float(Hip);
         Hip *= Blend;
 
         for (int32 I = 0; I < 2; ++I)
@@ -265,8 +273,7 @@ void FPalmLegEase::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan, con
     }
     else
     {
-        Give = GiveRate = 0.f;
-        HipWas = 0.;
+        Give = GiveRate = HipNow = HipRate = 0.f;
         Trails[0] = Trails[1] = FVector::ZeroVector;
     }
 

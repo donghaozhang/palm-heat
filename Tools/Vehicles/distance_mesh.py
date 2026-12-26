@@ -13,7 +13,7 @@ import numpy as np
 from bake import Part
 
 
-def stations(q, tolerance=0.34):
+def stations(q, tolerance=0.19):
     """Keep a section wherever a rail would move more than tolerance in cm.
 
     Use the worst rail across the entire patch. All columns thus join matching

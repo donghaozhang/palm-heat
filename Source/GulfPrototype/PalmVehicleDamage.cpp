@@ -433,6 +433,7 @@ void APalmVehicle::UpdateDamageMaterials()
         const bool bDents = PackRow && UPalmDents::Dishes(*this, Which, Dishes);
         FPalmDish Stars[4];
         const bool bStars = PackRow && UPalmDents::Stars(*this, Which, Stars);
+        bool bTrimDone = PackRow != nullptr || Which >= 3;
         TMap<UMaterialInterface*, UMaterialInstanceDynamic*> Reuse;
         for (int32 Slot=0; Slot<Piece->GetNumMaterials(); ++Slot)
         {
@@ -529,7 +530,11 @@ void APalmVehicle::UpdateDamageMaterials()
             // The trim was built in this piece's local frame. Door opening
             // must not rotate the dent a second time. Never include the light
             // guides or the other components attached to a wheel or the body.
-            if (!PackRow && Which < 3 && Slot == 0 && !bGlass)
+            // Glass leads on both doors. Copy once from the first opaque
+            // surface that actually received the four vehicle-space pushes.
+            if (!bTrimDone && !bGlass)
+            {
+                bTrimDone = true;
                 for (USceneComponent* Child : Piece->GetAttachChildren())
                 {
                     if (!Child || !Child->ComponentHasTag(TEXT("CoachTrim"))) continue;
@@ -545,6 +550,7 @@ void APalmVehicle::UpdateDamageMaterials()
                             Trim->SetVectorParameterValue(Pushes[I], Push);
                     }
                 }
+            }
             if (PackRow && !bGlass) MID->SetScalarParameterValue(StruckName, bShaped ? 1.f : 0.f);        // where the paint is gone is in the colours of the vertices
         }
         if (bInstall && GCarSkin)

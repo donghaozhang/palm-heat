@@ -6,7 +6,12 @@
 // the wheel is the middle of everything, in centimetres. All of it can be done in the background.
 namespace PalmWheelsShape
 {
-    enum EStyle : int32 { Alloy, Steel, Cover, Rough, Styles };         // five twin spokes; a pressed disc under a chrome cap; a plastic cover; eight broad spokes and a coarse tread
+    enum EStyle : int32
+    {
+        Alloy, Steel, Cover, Rough,                 // the shared fleet
+        CentreLock, SweptFive, PhoneDial,            // Scythe, Meteora, Vespera
+        Styles
+    };
     /** What the material does with a piece of it. */
     enum ERole : int32 { Tyre, Spoke, Smear, Plain, Disc };
 

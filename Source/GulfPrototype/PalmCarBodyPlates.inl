@@ -7,9 +7,10 @@ const FNumber Numbers[] = {
     { TEXT("HEAT 86"), 0 },                                 // his
     { TEXT("CITY 417"), 2 }, { TEXT("CITY 452"), 2 },       // the police
     { TEXT("CAB 207"), 1 }, { TEXT("CAB 318"), 1 },
+    { TEXT("WAV 07"), 0 }, { TEXT("HAWK 23"), 1 }, { TEXT("STAR 88"), 0 },       // club cars
     { TEXT("KTR 47B"), 0 }, { TEXT("BZN 82J"), 1 }, { TEXT("LMV 15K"), 0 }, { TEXT("DWP 63R"), 0 }, { TEXT("HJX 29C"), 1 }, { TEXT("RQN 74T"), 0 }, { TEXT("VKB 58M"), 0 },
 };
-constexpr int32 NumberCount = UE_ARRAY_COUNT(Numbers), NumbersOfOthers = 5, PlateWide = 512, PlateHigh = 256;
+constexpr int32 NumberCount = UE_ARRAY_COUNT(Numbers), FirstClub = 5, NumbersOfOthers = FirstClub + 3, PlateWide = 512, PlateHigh = 256;
 
 /** A letter as strokes on a grid of four by six from its upper left corner: two digits are a point, a space lifts the pen. */
 inline const char* Strokes(TCHAR Letter)

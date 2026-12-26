@@ -924,19 +924,20 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     const float Half = Car.Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const FVector Outward = Model.TransformVectorNoScale(FVector(0., Car.DoorSide > 0.f ? 1. : -1., 0.));
     bool bPlace = false, bAmong = false, bClose = false;
+    int32 NoFloor = 0, Uneven = 0, Barred = 0;
     const int32 Tries = GPalmBoardKerb != 0 ? 11 : 1;       // further out by 6 cm each, and at last where he is without a look at the kerb
     for (int32 Turn = 0; !bPlace && Turn < (GPalmBoardTouch != 0 ? 2 : 1) * Tries; ++Turn)      // the second time round somebody may stand there: he is asked aside meanwhile
     {
         const int32 I = Turn % Tries;
         FVector Try = Place + Outward * (I < 10 ? 6. * I : 0.);
         FHitResult Floor, Beside;
-        if (!Car.Surface(Try, Floor) || Floor.ImpactNormal.Z < .65f || FMath::Abs(Floor.ImpactPoint.Z - Try.Z) > (GPalmBoardKerb != 0 ? 32.f : 20.f)) continue;
+        if (!Car.Surface(Try, Floor) || Floor.ImpactNormal.Z < .65f || FMath::Abs(Floor.ImpactPoint.Z - Try.Z) > (GPalmBoardKerb != 0 ? 32.f : 20.f)) { ++NoFloor; continue; }
         bool bLevel = true;         // not with one foot on the kerb and the other beside it
         if (GPalmBoardKerb != 0 && I < 10)
             for (const float Foot : {-18.f, 18.f}) bLevel &= Car.Surface(Try + Outward * Foot, Beside) && FMath::Abs(Beside.ImpactPoint.Z - Floor.ImpactPoint.Z) < 4.f;
-        if (!bLevel) continue;
+        if (!bLevel) { ++Uneven; continue; }
         Try.Z = Floor.ImpactPoint.Z + Half + 4.f;
-        if (Turn < Tries ? !Car.DoorIsClear(Car.Driver, Try) : NbWalled(Car, *Car.Driver, Try)) continue;
+        if (Turn < Tries ? !Car.DoorIsClear(Car.Driver, Try) : NbWalled(Car, *Car.Driver, Try)) { ++Barred; continue; }
         Place = Try;
         bPlace = true;
         bAmong = Turn >= Tries;
@@ -960,6 +961,8 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
                 Stance = Try;
                 bPlace = bClose = true;
             }
+    if (!bPlace || bClose)
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT3 id=%s side=%s no_floor=%d uneven=%d barred=%d close=%d"), *Car.ModelId, Car.DoorSide > 0.f ? TEXT("R") : TEXT("L"), NoFloor, Uneven, Barred, bClose ? 1 : 0);
     if (!bPlace) return Not(TEXT("place"));
     if (bClose) Place = Stance;
 

@@ -49,6 +49,9 @@ static FAutoConsoleVariableRef CVarPalmBoardTilt(TEXT("palm.Board.Tilt"), GPalmB
 static int32 GPalmBoardElbow = 1;
 static FAutoConsoleVariableRef CVarPalmBoardElbow(TEXT("palm.Board.Elbow"), GPalmBoardElbow,
     TEXT("1: while his hand is on the window frame the elbow stays behind and below the shoulder. 0: it points out and down, and at the low sports car it is thrown from behind him to before him within two frames, as before."));
+static int32 GPalmBoardRoom = 1;
+static FAutoConsoleVariableRef CVarPalmBoardRoom(TEXT("palm.Board.Room"), GPalmBoardRoom,
+    TEXT("1: head and shoulders give way to the edge of the leaf where it swings past them, and the knees turn away from the inside of it. 0: they go into it by up to three centimetres, as before."));
 static int32 GPalmBoardFit = 1;
 static FAutoConsoleVariableRef CVarPalmBoardFit(TEXT("palm.Board.Fit"), GPalmBoardFit,
     TEXT("1: one line PALM_BOARD_FIT for every getting in and out at a left door: how deep the leaf went into the figure and where, what was left under the roof and over the sill, how far the hand was off the door, by how many degrees the car stood crooked, and how far the shoes that stood were over the ground there, most and least. 0: none."));
@@ -407,6 +410,16 @@ const FNbBody* NbBodyOf(const FPalmPackRow* Row)
         for (const FNbBody& Body : NbBodies)
             if (FCString::Strcmp(Row->Body, Body.Key) == 0) return &Body;
     return nullptr;
+}
+
+// How deep a ball at L, on the leaf, is in the metal, less than nothing if it is clear, and which way is out. Below the belt that is the panel, above it the thin frame that leans in.
+double NbInLeaf(const FNbBody& Body, const FBox& Box, const FVector& L, double Radius, FVector* OutWay = nullptr)
+{
+    const bool bFrame = L.Z > Body.Belt;
+    const double Middle = bFrame ? -3. + (Body.FrameIn + 3.) * FMath::Clamp((L.Z - Body.Belt) / FMath::Max(1., Box.Max.Z - Body.Belt), 0., 1.) : -6., Half = bFrame ? 2.5 : 8.;
+    const FVector Near(FMath::Clamp(L.X, Box.Min.X, Box.Max.X), FMath::Clamp(L.Y, Middle - Half, Middle + Half), FMath::Clamp(L.Z, Box.Min.Z, Box.Max.Z)), Off = L - Near;
+    if (OutWay) *OutWay = Off.IsNearlyZero() ? FVector(0., L.Y < Middle ? -1. : 1., 0.) : Off.GetSafeNormal();
+    return Radius - Off.Size();
 }
 
 // From the Muscle's door to this one, for what moves with the rear edge of the leaf.
@@ -2069,6 +2082,42 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         S.Lean = Lean * LeanWeight;
         if (S.Lean > .01f) TurnSpine(FQuat(Axis, FMath::DegreesToRadians(S.Lean)));
     }
+    const float Nod = S.Nod.At(T);
+    if (Nod > .05f)
+    {
+        const FQuat Down = RootRot.Inverse() * FQuat(Right, FMath::DegreesToRadians(Nod * .5f)) * RootRot;
+        for (const TCHAR* Name : {TEXT("neck_01"), TEXT("head")})
+        {
+            if (Rider->GetBoneIndex(Name) == INDEX_NONE) continue;
+            FTransform Bone = Rider->GetBoneTransformByName(Name, Space);
+            Bone.SetRotation((Down * Bone.GetRotation()).GetNormalized());
+            Rider->SetBoneTransformByName(Name, Bone, Space);
+        }
+    }
+
+    // The rear edge of the leaf swings close by him. Where there is no room for his head or a shoulder he moves out of its way, a little.
+    const FNbBody* const Room = GPalmBoardRoom != 0 ? NbBodyOf(Car.PackRow) : nullptr;
+    if (Room)
+    {
+        const struct { FVector At; double Radius; } Balls[] = {{Model(TEXT("head")) + FVector(0., 0., 6.), 10.}, {Model(TEXT("upperarm_l")), 6.}, {Model(TEXT("upperarm_r")), 6.}};
+        FVector Aside = FVector::ZeroVector;
+        for (int32 Pass = 0; Pass < 3; ++Pass)
+            for (const auto& Ball : Balls)
+            {
+                FVector Way;
+                const double Deep = NbInLeaf(*Room, S.Leaf, LeafT.InverseTransformPosition(Ball.At + Aside), Ball.Radius, &Way) + .2;
+                if (Deep <= 0.) continue;
+                Way = FVector::VectorPlaneProject(LeafT.TransformVectorNoScale(Way), Upright);         // on his feet, not up
+                if (const double Level = Way.Size(); Level > .4) Aside += Way * (Deep / (Level * Level));
+            }
+        Aside = Aside.GetClampedToMaxSize(5.) * (1.f - NbRamp(T, S.Duration - .5f, S.Duration - .2f));
+        if (!Aside.IsNearlyZero())
+        {
+            Pelvis += Aside;
+            SetRoot();
+        }
+    }
+
     if (S.bTouch && ArmWeight > .001f)
     {
         const FNbHandRig& Rig = S.HandRig[0];
@@ -2134,6 +2183,27 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         const FNbFoot& F = S.Foot[Leg];
         FVector Aim = FMath::Lerp(OnStreet, InCar, F.In1 > F.In0 ? NbRamp(T, F.In0, F.In0 + (F.In1 - F.In0) * .8f) : 0.f).GetSafeNormal();
         Aim = FMath::Lerp(Aim, S.SeatAim[Leg], NbRamp(T, S.Duration - .36f, S.Duration - .06f)).GetSafeNormal();
+        if (Room)
+        {
+            // Round the line from his hip to the ankle, as far as the knee has to go to be off the inside of the leaf.
+            const FVector Hip = Model(NbLegNames[Leg][0]), Ray = Shoe[Leg].GetLocation() - Hip, Down = Ray.GetSafeNormal();
+            const double Femur = S.Rig[Leg].Femur, Shin = S.Rig[Leg].Shin, Reach = FMath::Clamp(Ray.Size(), NbLegSpan(Femur, Shin, 146.), NbLegMost(S.Rig[Leg])), Along = (Femur * Femur + Reach * Reach - Shin * Shin) / (2. * Reach);
+            const FVector Bend = FVector::VectorPlaneProject(Aim, Down).GetSafeNormal() * FMath::Sqrt(FMath::Max(0., Femur * Femur - Along * Along));
+            const auto Turned = [&Down](double Deg, const FVector& V) { return FQuat(Down, FMath::DegreesToRadians(Deg)).RotateVector(V); };
+            const auto Deep = [&](double Deg, FVector* OutWay) { return NbInLeaf(*Room, S.Leaf, LeafT.InverseTransformPosition(Hip + Down * Along + Turned(Deg, Bend)), 6., OutWay) + .2; };
+            FVector Way;
+            if (Deep(0., &Way) > 0.)
+            {
+                const double Sense = FVector::DotProduct(FVector::CrossProduct(Down, Bend), LeafT.TransformVectorNoScale(Way)) < 0. ? -1. : 1.;
+                double Lo = 0., Hi = 40.;
+                for (int32 Step = 0; Step < 10; ++Step)
+                {
+                    const double Mid = .5 * (Lo + Hi);
+                    if (Deep(Sense * Mid, nullptr) > 0.) Lo = Mid; else Hi = Mid;
+                }
+                Aim = Turned(Sense * Hi, Aim);
+            }
+        }
         NbLeg(Rider, S.Rig[Leg], Leg, Shoe[Leg], Aim, LegWeight);
         if (const FName Toes = Leg == 0 ? TEXT("ball_l") : TEXT("ball_r"); S.Street.bOn && Bent[Leg] > .01f && Rider->GetBoneIndex(Toes) != INDEX_NONE)
         {
@@ -2162,18 +2232,6 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         }
     }
 
-    const float Nod = S.Nod.At(T);
-    if (Nod > .05f)
-    {
-        const FQuat Down = RootRot.Inverse() * FQuat(Right, FMath::DegreesToRadians(Nod * .5f)) * RootRot;
-        for (const TCHAR* Name : {TEXT("neck_01"), TEXT("head")})
-        {
-            if (Rider->GetBoneIndex(Name) == INDEX_NONE) continue;
-            FTransform Bone = Rider->GetBoneTransformByName(Name, Space);
-            Bone.SetRotation((Down * Bone.GetRotation()).GetNormalized());
-            Rider->SetBoneTransformByName(Name, Bone, Space);
-        }
-    }
     if (S.bRight)
     {
         S.Halves.Turn(Rider->BoneSpaceTransforms, Rider->BoneSpaceTransforms);
@@ -2458,11 +2516,8 @@ void FPalmBoardNewB::Fit(APalmVehicle& Car, bool bNew)
     for (const FBall& Ball : Balls)
     {
         const FVector L = LeafT.InverseTransformPosition(Ball.At);
-        const bool bFrame = L.Z > Body->Belt;
-        if (Open < 2.f && !bFrame) continue;        // shut, it is a wall of the cabin like the others
-        const double Middle = bFrame ? -3. + (Body->FrameIn + 3.) * FMath::Clamp((L.Z - Body->Belt) / FMath::Max(1., Box.Max.Z - Body->Belt), 0., 1.) : -6.;
-        const double Half = bFrame ? 2.5 : 8., Z = FMath::Max3(Box.Min.Z - L.Z, 0., L.Z - Box.Max.Z), X = FMath::Max3(Box.Min.X - L.X, 0., L.X - Box.Max.X), Y = FMath::Max(0., FMath::Abs(L.Y - Middle) - Half);
-        const float Deep = Ball.Radius - float(FMath::Sqrt(X * X + Y * Y + Z * Z));
+        if (Open < 2.f && L.Z <= Body->Belt) continue;        // shut, it is a wall of the cabin like the others
+        const float Deep = float(NbInLeaf(*Body, Box, L, Ball.Radius));
         if (Deep > Worst.Leaf) { Worst.Leaf = Deep; Worst.Where = Ball.Name; Worst.LeafAt = Open; }
     }
     const FVector Hinge = LeafT.GetLocation();

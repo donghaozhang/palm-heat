@@ -28,6 +28,15 @@ struct FPalmGaitPose
     FPalmFootPlan Plan;
 
 private:
+    enum { AtBall, AtHeel, AtTip, Spots };
+    /** A sole as the layers before this one have it: the three places in the world, how high each of them is, and which way it points. The ball is a bone, and that one is higher than its sole. */
+    struct FSole
+    {
+        FVector At[Spots] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};
+        float Low[Spots] = {0.f, 0.f, 0.f};
+        float Points = 0.f;
+    };
+
     struct FShoe
     {
         FVector Was = FVector::ZeroVector;       // the ball in the world, as the layers before this one had it
@@ -46,12 +55,17 @@ private:
         float Sunk = 0.f;                        // cm the clip has it under the ground there
         float Loose = 1.f;                       // seconds since it was let go
         float Peel = 0.f;                        // degrees the heel is off the ground, round the ball
-        bool bOut = false;                       // the leg did not reach it any more
+        int32 Pivot = AtBall;                    // what it stands on and turns round: the heel while the toes are up, the tip when the rest has left the ground
+        FVector Spot = FVector::ZeroVector;      // where that stands
+        FVector SpotWas[Spots] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector}, SpotShown[Spots] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};       // in the last picture: as the clip had them, and as they were shown
+        float LowWas[Spots] = {0.f, 0.f, 0.f};
+        float Out = 0.f;                         // cm, how long the leg would have to be with the heel up all the way
+        bool bOut = false, bGone = false;        // it does not reach that far any more, or will not in a moment; and so it went, and the clip has not taken it up yet
     };
 
     void FindBones(const FBoneContainer& Bones);
     void Drag(const FVector (&Ground)[2], const float (&Points)[2], const float (&Low)[2], float (&Lift)[2], float Dt);
-    void Hold(const FVector (&Ground)[2], const float (&Points)[2], const float (&Low)[2], float Dt);
+    void Hold(const FSole (&Soles)[2], float Dt);
     void Tell(const FVector (&Ground)[2], const float (&Points)[2], const FVector& Hip, float Dt);
 
     FShoe Shoes[2];
@@ -74,5 +88,5 @@ private:
     enum { Hip, Back1, Back2, Back3, Neck, Head, ArmL, ArmR, Count };
     int32 Body[Count] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
     int32 Thigh[2] = {INDEX_NONE, INDEX_NONE}, Calf[2] = {INDEX_NONE, INDEX_NONE}, Foot[2] = {INDEX_NONE, INDEX_NONE}, Ball[2] = {INDEX_NONE, INDEX_NONE}, Elbow[2] = {INDEX_NONE, INDEX_NONE};
-    FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelIn[2] = {FVector::ZeroVector, FVector::ZeroVector}, TipIn[2] = {FVector::ZeroVector, FVector::ZeroVector}, ToesFore[2] = {FVector::ZeroVector, FVector::ZeroVector};        // then both ends of the sole, in the space of the foot and of the toes, and the way those point
 };

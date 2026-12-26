@@ -495,6 +495,16 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
             { 2.45f, Foot + 2.45f }, { 2.23f, Foot + 2.26f }, { 2.23f, Foot + 1.12f } },
             6, FVector2f(3.f, 50.f), Dressed(Paint.Nut, Plain));
     }
+    if (bFine && (Style == SweptFive || Style == PhoneDial))
+    {
+        // Raised crest: polished bezel, dark enamel and a small setting sun.
+        Lathe(Into, { { C * .89f, Foot + T * .90f }, { C * .86f, Foot + T + .13f },
+            { C * .74f, Foot + T + .15f }, { C * .71f, Foot + T * .90f } },
+            32, FVector2f(1.f, 24.f), Dressed(Paint.Lip, Plain));
+        Stud(Into, 0.f, 0.f, Foot + T * .91f, C * .33f, .19f, 16, Dressed(Paint.Nut, Plain));
+        for (int32 I = 0; I < 8; ++I)
+            Stud(Into, C * .52f, Tau * I / 8.f, Foot + T * .9f, C * .079f, .18f, 5, Dressed(Paint.Lip, Plain));
+    }
     if (bFine && Style == PhoneDial)
     {
         // Twenty-four fasteners bedded in the step. Leave the valve clear.
@@ -555,6 +565,24 @@ void Caliper(EStyle Style, FShape& Into)
             Is.P = Turned(R ? Top - .5f : Low + 1.9f, Angle, Y);
         });
     }
+    if (Style == CentreLock || Style == SweptFive)
+    {
+        // Stepped pressure housings on the fixed cheek. Keep the top of the
+        // caps below the inside face of the spokes even at the smallest radius.
+        const FPoint Dark = Dressed(Paints[Style].Pocket, Plain);
+        const FPoint Bright = Dressed(Paints[Style].Nut, Plain);
+        const float Middle = .5f * (Low + Top) - .64f;
+        for (int32 I = -1; I <= 1; ++I)
+        {
+            const float A = .5f * Tau + .303f * I;
+            Stud(Into, Middle, A, Near - .38f, 2.27f, .76f, 16, Dark);
+            Stud(Into, Middle, A, Near + .08f, 1.92f, .42f, 16, Like);
+            Stud(Into, Middle, A, Near + .36f, .50f, .21f, 6, Bright);
+        }
+        for (const float Side : { -1.f, 1.f })
+            Stud(Into, Top - 1.89f, .5f * Tau + .167f * Side, Near - .12f, .51f, .52f, 6, Bright);
+        return;
+    }
     // The pistons show as two round bosses, and a bolt sits between them.
     for (const float Side : { -1.f, 1.f }) Stud(Into, .5f * (Low + Top) - .2f, .5f * Tau + Side * .26f, Near - .1f, 2.0f, .75f, 16, Like);
     FPoint Bolt = Like; Bolt.Colour = Root({ { .4f, .4f, .4f }, 1.f, .3f });
@@ -573,7 +601,7 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
     // The side of the tyre. What is written on it stands out of it, and reads from the outside with its feet towards the rim.
     static const char* const Names[] = { "TIDEGRIP GT", "MARLOWE", "SALTWIND", "MUDHOOK", "APEX R", "STRADA", "VELOCE" };
     static const char* const Marks[] = { "P225 60 R15", "P205 75 R15", "155 80 R13", "31 10 R15", "SPORT  R20", "RADIAL  R20", "GT  R17" };
-    static const float Tallest[] = { 3.1f, 1.7f, 1.6f, 4.2f, 1.8f, 1.53f, 1.59f };                                            // of a letter
+    static const float Tallest[] = { 3.1f, 1.7f, 1.6f, 4.2f, 2.25f, 2.05f, 2.22f };                                            // of a letter
     static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Marks) == UE_ARRAY_COUNT(Sizes)
         && UE_ARRAY_COUNT(Tallest) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Faces) == UE_ARRAY_COUNT(Sizes)
         && UE_ARRAY_COUNT(Paints) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Sizes) == int32(Styles));
@@ -630,7 +658,11 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             Tall[I] -= .041f * Scrape * Teeth;
             Tone[I] += .62f * Scrape;
             const bool bName = U < .54f;
-            Ink[I] = Style == Alloy || Style == Rough ? (bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f) * (.78f + .22f * Cloud) : Band * (.8f + .2f * Cloud);
+            // On the low-profile tyres just the raised casting catches wax.
+            // The old white race lettering stays on the rest of the fleet.
+            const float NameStrength = Style == PhoneDial ? .132f : Style == CentreLock ? .16f : Style == SweptFive ? .097f : 1.f;
+            const float Raised = bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f;
+            Ink[I] = Style == Steel || Style == Cover ? Band * (.8f + .2f * Cloud) : Raised * (.78f + .22f * Cloud) * NameStrength;
         }
     }
 

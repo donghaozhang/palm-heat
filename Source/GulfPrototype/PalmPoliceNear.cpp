@@ -1470,7 +1470,7 @@ float FPalmPoliceNear::ClipPathClear(APalmVehicle& V, float Want, bool bCars, fl
     const AGulfCharacter* Hero = PalmPC ? PalmPC->GetHero() : nullptr;
     const FVector Here = V.GetActorLocation(), Fwd = V.GetActorForwardVector().GetSafeNormal2D(), Right(-Fwd.Y, Fwd.X, 0.);
     const FVector Mine = V.Hull->GetUnscaledBoxExtent();
-    const float Pace = FMath::Max(0.f, V.Speed), Brake = FMath::Max(V.Road.BrakeDeceleration, 600.f) * .8f;
+    const float Pace = FMath::Max(0.f, V.Speed), Brake = FMath::Max(V.Road.BrakeDeceleration, 600.f) * .8f * V.Road.StopShare();       // on a wet road it needs longer
     const float Reach = Pace * Pace / (2.f * Brake) + Pace * .3f + 900.f;
     float Out = Want;
     const AActor* What = nullptr;
@@ -1705,7 +1705,7 @@ float FPalmPoliceNear::Pursuit(APalmVehicle& V, const FVector& Next, float Turn,
         Want = FMath::Clamp(HisPace + (Gap - (HoldMin + HoldMax) * .5f) * GSet.HoldGain, 0.f, Top);
         if (Gap < HoldMin) Want = FMath::Min(Want, FMath::Max(0.f, HisPace - 400.f));
     }
-    else Want = FMath::Min(Want, FMath::Sqrt(2.f * GSet.CornerBrake * ToNext + FMath::Square(330.f)));
+    else Want = FMath::Min(Want, FMath::Sqrt(2.f * GSet.CornerBrake * V.Road.StopShare() * ToNext + FMath::Square(330.f)));
     Want *= TurnShare;
 
     if (!bSwat && GPalmPoliceSwat != 0)

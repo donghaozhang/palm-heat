@@ -498,10 +498,12 @@ void FPalmFootGround::Evaluate(FPoseContext& Output, const FPalmFootPlan* Plan)
         const double Wide = FVector::DistSquared2D(Joint, Target[I]), Stands = FMath::Sqrt(FMath::Max(0., Most[I] * Most[I] - Wide));
         Extra = FMath::Max(Extra, (Joint.Z + Down - Target[I].Z - Stands) * S.Load);
         // The hip is on its way down before the shoe is there, and does not come up for a small step.
-        const float Takes = FMath::Max((1.f - FMath::SmoothStep(6.f, 14.f, S.High)) * (1.f - FMath::SmoothStep(110.f, 240.f, float(S.Goes.Size2D()))), S.bLands ? 1.f - FMath::SmoothStep(5.f, 14.f, S.High) : 0.f);
+        const double Goes = S.bSeen && bMoves ? FVector::Dist2D(World.TransformPosition(Toe[I]), S.Ball) / Dt : 0.;
+        const float Stays = Plan && Plan->bOn && Plan->Shoes[I].Holds > .5f ? 1.f : 1.f - float(FMath::SmoothStep(110., 240., Goes));        // one that is off in this picture pulls nobody down any more
+        const float Takes = FMath::Max((1.f - FMath::SmoothStep(6.f, 14.f, S.High)) * Stays, S.bLands ? 1.f - FMath::SmoothStep(5.f, 14.f, S.High) : 0.f);
         Needs = FMath::Max(Needs, (Joint.Z + Down - Target[I].Z - Stands) * Takes);
         Full[I] = .998 * Whole;
-        if (S.bTouches && S.Rests > .5f) Must = FMath::Max(Must, Joint.Z + Down - Target[I].Z - FMath::Sqrt(FMath::Max(0., Full[I] * Full[I] - Wide)));
+        if (S.bTouches && S.Rests > .5f && Stays > .5f) Must = FMath::Max(Must, Joint.Z + Down - Target[I].Z - FMath::Sqrt(FMath::Max(0., Full[I] * Full[I] - Wide)));
     }
     Extra = FMath::Min(Extra, 14.) * Blend;
     if (bRests)

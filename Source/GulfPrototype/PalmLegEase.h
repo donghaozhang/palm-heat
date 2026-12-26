@@ -45,11 +45,11 @@ private:
     static double Turned(const FKnee& From, const FKnee& To);
 
     FTransform World = FTransform::Identity;
-    float Step = 0.f, Blend = 0.f;
+    float Step = 0.f, Blend = 0.f, Fell = 0.f;
     float Give = 0.f, GiveRate = 0.f;           // cm the hip is down so that no leg that carries is quite straight
     float HipNow = 0.f, HipRate = 0.f;          // cm it is up or down all in all
     FVector Trails[2] = {FVector::ZeroVector, FVector::ZeroVector};        // cm a shoe in the air was off its way
-    bool bMine = false, bOn = false, bHas = false, bWatched = false, bWasWatched = false;
+    bool bMine = false, bOn = false, bAir = false, bHas = false, bWatched = false, bWasWatched = false;
     FKnee Clip[2], ClipWas[2], Shown[2], CameIn[2];
     double ClipLong[2] = {1., 1.};              // of the whole leg, how long it is in the clip
     bool bHeld[2] = {false, false};             // the layer before holds the shoe there

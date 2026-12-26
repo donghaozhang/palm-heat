@@ -10,6 +10,11 @@ TAutoConsoleVariable<int32> CVarLampPlaces(TEXT("palm.LampPlaces"), 1,
 
 // The middle of what shines, weighed by the pictures of the lit lamps on each body. A body with two head lamps a side has the outer one here: only that one burns.
 const FPalmLampPlaces GLampPlaces[] = {
+    // The three swept noses sit well behind the bumper. Anchor the coronas to
+    // an actual outer projector and the brake flash to the raised rear lens.
+    {TEXT("old:Scythe"),  {184.7, 74.1, 60.7}, {-211.8, 81., 69.5}, {180.3, 83.5, 59.6}, {-206.8, 80., 64.3}},
+    {TEXT("old:Meteora"), {185.2, 65.6, 65.1}, {-221.1, 68.8, 63.7}, {173., 81., 66.8}, {-209., 80.2, 61.5}},
+    {TEXT("old:Vespera"), {192., 59.3, 60.5}, {-221.7, 61.3, 57.6}, {220., 65., 34.6}, {-221., 80.7, 57.5}},
     {TEXT("pack:Sedan"), {214., 55., 71.5}, {-218., 63.5, 84.5}, {223., 62., 54.}, {-215., 81., 79.5}},
     {TEXT("pack:Muscle"), {209., 61., 62.}, {-225., 47., 77.5}, {230., 57., 50.}, {-225., 66.5, 77.5}},
     {TEXT("pack:Pickup"), {265., 62.5, 97.}, {-270., 89.5, 107.}, {259., 87., 96.5}, {-269., 90.5, 93.5}},

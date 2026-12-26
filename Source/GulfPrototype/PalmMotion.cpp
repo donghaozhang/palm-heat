@@ -23,6 +23,7 @@
 #include "PalmLoco2A.h"
 #include "PalmCrouchPose.h"
 #include "PalmFootGround.h"
+#include "PalmLegEase.h"
 #include "PalmTurnSteps.h"
 #include "PalmBody.h"
 #include "PalmGaze.h"
@@ -1286,6 +1287,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     FPalmGaitPose Gait;
     FPalmBody Body;
     FPalmFootGround Ground;
+    FPalmLegEase Knees;
 
     FGroundSupport Plain;
     FVector SearchBy[2] = {FVector::ZeroVector, FVector::ZeroVector};
@@ -1495,8 +1497,10 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (bRun2Player) Run2.Meet(Output, Dt);
         Lean2B.Evaluate(Output);
         Turns.Evaluate(Output);
+        Knees.Watch(Output);
         Gait.Evaluate(Output);
-        Ground.Evaluate(Output);
+        Ground.Evaluate(Output, &Gait.Plan);
+        Knees.Evaluate(Output, &Gait.Plan, &Ground);
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
         Pose.Evaluate(Output);
         Body.Evaluate(Output);
@@ -1636,6 +1640,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             Player.Gait.TakeInputs(Mesh, Owner, Motion->bLocomotionCycle || Motion->bStand || bLeads, Motion->bStand && !bLeads, Motion->bArmed || (Hero && Hero->GetEquippedSlot() != 0), Share, Dt);
         }
         Player.Ground.TakeInputs(Mesh, Owner, Dt);
+        Player.Knees.TakeInputs(Mesh, Owner, Motion->bLocomotionCycle || Motion->bStand || !Motion->LeadRole.IsNone(), Dt);
         Player.Body.TakeInputs(Mesh, Owner, Asked, Motion->bAims, Motion->bArmed, Dt);
         if (Holds.bGround && Holds.Wave)
         {
@@ -1669,6 +1674,8 @@ struct FPalmMotionProxy : FAnimInstanceProxy
             Ankles[1] -= Player.Gait.Moved[1];
             Ankles[0] -= Player.Ground.Moved[0];
             Ankles[1] -= Player.Ground.Moved[1];
+            Ankles[0] -= Player.Knees.Moved[0];
+            Ankles[1] -= Player.Knees.Moved[1];
             Ankles[0] -= Player.Turns.Moved[0];
             Ankles[1] -= Player.Turns.Moved[1];
             Ankles[0] -= Player.Body.Moved[0];

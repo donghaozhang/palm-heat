@@ -6,6 +6,9 @@ class UAnimSequenceBase;
 struct FAnimInstanceProxy;
 struct FPoseContext;
 
+// palm.Motion.Keeps: his bones were counted anew (another level of detail of the same mesh) while he is drawn, last in the frame SeenAt: what a layer remembers goes on.
+bool PalmPoseKeeps(uint64 SeenAt);
+
 struct FPalmRun2Seam
 {
 
@@ -29,5 +32,7 @@ private:
     const UAnimSequenceBase* LastSequence = nullptr;
     float Age = 0.f, Duration = 0.f;
     uint16 Serial = 0;
+    const UObject* Asset = nullptr;
+    uint64 SeenAt = 0;
     bool bResolved = false, bUsable = false, bHave = false, bLastOurs = false, bLastSet = false, bActive = false;
 };

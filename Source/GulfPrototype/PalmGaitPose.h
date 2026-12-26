@@ -54,6 +54,10 @@ private:
         float Lift = 0.f;                        // cm over the clip, on its way through the air
         float Sunk = 0.f;                        // cm the clip has it under the ground there
         float Loose = 1.f;                       // seconds since it was let go
+        float Air = 1.f;                         // seconds since it left the ground
+        FVector Left = FVector::ZeroVector;      // where the ball did
+        float Hops = 0.f;                        // 1: it was so far off the clip then that this is no stride like the last
+        float Top = 0.f;                         // cm/s, the fastest it has gone since
         float Peel = 0.f;                        // degrees the heel is off the ground, round the ball
         int32 Pivot = AtBall;                    // what it stands on and turns round: the heel while the toes are up, the tip when the rest has left the ground
         FVector Spot = FVector::ZeroVector;      // where that stands
@@ -83,6 +87,7 @@ private:
     float Stance = .3f;                                                                                   // seconds a shoe stands for one step, of late
     FVector Settled = FVector::ZeroVector, SettleRate = FVector::ZeroVector;                              // cm and cm/s in the world: the hip of a man who stands goes over his shoes, wherever they came down
     float Landed = 10.f;                                                                                  // seconds since he was last in the air
+    float Uneven = 0.f;                                                                                   // 1: he gains or loses pace, or comes round, or has just done so
     float Rested = 0.f;                                                                                   // seconds he has neither gone nor turned, whatever the clip does
     bool bLock = false, bStops = false, bTurns = false;
 
@@ -91,5 +96,5 @@ private:
     enum { Hip, Back1, Back2, Back3, Neck, Head, ArmL, ArmR, Count };
     int32 Body[Count] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
     int32 Thigh[2] = {INDEX_NONE, INDEX_NONE}, Calf[2] = {INDEX_NONE, INDEX_NONE}, Foot[2] = {INDEX_NONE, INDEX_NONE}, Ball[2] = {INDEX_NONE, INDEX_NONE}, Elbow[2] = {INDEX_NONE, INDEX_NONE};
-    FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelIn[2] = {FVector::ZeroVector, FVector::ZeroVector}, TipIn[2] = {FVector::ZeroVector, FVector::ZeroVector}, ToesFore[2] = {FVector::ZeroVector, FVector::ZeroVector};        // then both ends of the sole, in the space of the foot and of the toes, and the way those point
+    FVector ThighFront[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelIn[2] = {FVector::ZeroVector, FVector::ZeroVector}, TipIn[2] = {FVector::ZeroVector, FVector::ZeroVector}, ToesFore[2] = {FVector::ZeroVector, FVector::ZeroVector}, HeelSide[2] = {FVector::ZeroVector, FVector::ZeroVector};        // then both ends of the sole, in the space of the foot and of the toes, and the way those point
 };

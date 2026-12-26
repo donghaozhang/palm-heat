@@ -1,0 +1,46 @@
+# Overhead cameras for the rear decks and transparent engine cover.
+# Run with the same settings as coach-showcase.txt.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+tap F1
+go 65 8837 76 0
+wait 11
+run palm.Wheels.Status
+run palm.Shots.Path 5.65 from=422,8415,236 to=712,8510,346 look=726,8199,73 look2=726,8212,77 fov=49-47 hand=.014 rest=.62
+wait .8
+film cowl
+wait 4.03
+film
+view
+wait .3
+run palm.Shots.Path 5.65 from=604,9488,314 to=848,9454,266 look=726,9304,78 look2=726,9319,73 fov=42-44 hand=.014 rest=.62
+wait .8
+film glass
+wait 4.03
+film
+view
+wait .3
+run palm.Shots.Path 5.65 from=709,9444,240 to=739,9377,256 look=726,9319,76 look2=726,9315,74 fov=39-45 hand=.014 rest=.62
+wait .8
+film engine
+wait 4.03
+film
+view
+wait .3
+run palm.Shots.Path 5.65 from=441,10591,242 to=750,10737,252 look=726,10368,74 look2=726,10401,68 fov=52-47 hand=.014 rest=.62
+wait .8
+film blades
+wait 4.03
+film
+view
+wait .3
+wait .65

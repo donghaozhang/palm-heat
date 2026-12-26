@@ -1,5 +1,6 @@
 #include "PalmRun2B.h"
 #include "PalmRun2SeamB.h"
+#include "PalmRun2Seam.h"
 #include "PalmRun2Game.h"
 #include "PalmMotion.h"
 #include "TwoBoneIK.h"
@@ -392,7 +393,11 @@ void FPalmRun2B::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharacter
 
 bool FPalmRun2B::Resolve(const FBoneContainer& Bones)
 {
+    const uint64 Seen = SeenAt;
+    SeenAt = GFrameCounter;
     if (bResolved && Serial == Bones.GetSerialNumber()) return bBones;
+    const bool bSame = bResolved && Asset == Bones.GetAsset() && PalmPoseKeeps(Seen);
+    Asset = Bones.GetAsset();
     bResolved = true;
     Serial = Bones.GetSerialNumber();
     bBones = true;
@@ -414,7 +419,7 @@ bool FPalmRun2B::Resolve(const FBoneContainer& Bones)
                 Finger[Side][F][J] = Index != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index)).GetInt() : INDEX_NONE;
             }
     if (!bBones) UE_LOG(LogTemp, Warning, TEXT("PALM_RUN2B the skeleton is not the leader's (a bone is missing or hangs elsewhere): the layer stays off for it"));
-    Reset();
+    if (!bSame || !bBones) Reset();
     return bBones;
 }
 
@@ -932,6 +937,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
     if (!GPalmRun2B || !bPlayer || (G.MeetArms <= 0.f && G.MeetT < 0.f && G.Hold <= 0.f && G.MeetKeep <= 0.f && G.MeetStay <= 0.f))
     {
         MeetSerial = 0;
+        MeetOther = -1.f;
         return;
     }
     const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
@@ -966,6 +972,9 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
 
     const float T = G.MeetT;
     const float Let = (1.f - FMath::SmoothStep(0.f, 1.f, G.MeetRel)) * (1.f - G.MeetOut);
+    // Who came slowly keeps one hand at the wall: the other one goes down, it is not simply gone.
+    MeetOther = MeetOther > G.MeetOther && PalmPoseKeeps(GFrameCounter) ? FMath::Max(G.MeetOther, MeetOther - Dt / .25f) : G.MeetOther;
+    const float Second = FMath::SmoothStep(0.f, 1.f, MeetOther);
     const float WBody = (T < 0.f ? 0.f : FMath::SmoothStep(0.f, 1.f, (T + G.MeetAhead * G.MeetBodyIn) / G.MeetBodyIn)) * Let;
     const float WStand = WBody * FMath::SmoothStep(0.f, 1.f, G.MeetStand);
     const float WArms = FMath::Max(T < 0.f ? 0.f : 1.f, FMath::SmoothStep(0.f, 1.f, G.MeetArms)) * Let;
@@ -1046,7 +1055,7 @@ void FPalmRun2B::Meet(FPoseContext& Output, float Dt)
         FinLocal[Clav] = ShownLocal[Clav];
         Fin[Clav] = FinLocal[Clav] * Fin[KSpine5];
         const bool bFree = G.Armed == 0 || (G.Armed == 1 && Side == 0);
-        const float W = !bFree ? 0.f : Side == G.MeetKeepSide ? FMath::Max(WArms, WHand) : FMath::Max(WArms * G.MeetOther, WHand * G.MeetKeepLow);
+        const float W = !bFree ? 0.f : Side == G.MeetKeepSide ? FMath::Max(WArms, WHand) : FMath::Max(WArms * Second, WHand * G.MeetKeepLow);
         FTransform U0 = ShownLocal[Upper] * Fin[Clav], L0 = ShownLocal[Lower] * U0, H0 = ShownLocal[Hand] * L0;
         if (W > 0.f)
         {

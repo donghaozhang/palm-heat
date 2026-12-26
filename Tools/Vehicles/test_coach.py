@@ -139,6 +139,46 @@ class Parts(unittest.TestCase):
                     self.assertGreater((q[blade, 2] - p[blade, 2]).min(), 7.0)
                     self.assertGreater(q[blade, 2].max(), 120.0)
 
+    def test_arch_returns_clear_the_steering_envelope(self):
+        # Measured wheel datums and half-widths in cm. Steering a tyre
+        # about its hub keeps even the sharp outer corners in this sphere.
+        # The inner shield can fold back only beyond the inboard shoulder.
+        from bake import SEAL
+        from distance_mesh import Body
+        from fittings import flange
+
+        for x, z, track, half, back in [
+            (121.54, 36.38, 81.48, 12.65, 14.6),
+            (-135.31, 36.38, 83.175, 14.35, 23.0),
+            (113.78, 33.22, 76.397, 12.60, 18.3),
+            (-135.60, 33.22, 81.63, 14.10, 27.1),
+        ]:
+            steer = half if x > 0 else 0.0
+            limit = np.hypot(z, steer)
+            side_limit = limit if x > 0 else half
+            # A synthetic slab stops the check from depending on cooked
+            # assets. Include the far triangles after simplifying the arc.
+            plane = np.array([[x - 72, 95, 0], [x + 72, 95, 0], [x + 72, 95, 95], [x - 72, 95, 95]])
+            view = Surface(plane[[[0, 1, 2], [2, 3, 0]]], "right")
+            body = Body()
+            flange(body, view, x, z, 0, 180, SEAL, feet=(18.5, back, steer))
+            for shell in (body, body.far):
+                v, idx = pieces(bytes(16) + shell.finish())[0]
+                p = v["position"].astype(float) * 0.01
+                self.assertLessEqual(p[:, 2].min(), 18.51)
+                q = p[np.concatenate(idx).reshape(-1, 3)]
+                outer = np.max(q[:, :, 1], axis=1) > track - side_limit
+                self.assertTrue(np.any(~outer), "missing inner shield")
+                # Closest point to the hub on every projected edge. Merely
+                # checking the vertices misses a chord crossing the tyre.
+                a = q[outer][:, :, [0, 2]] - [x, z]
+                b = np.roll(a, -1, axis=1)
+                cross = a[:, :, 0] * b[:, :, 1] - a[:, :, 1] * b[:, :, 0]
+                self.assertFalse(np.any((cross > 0).all(1) | (cross < 0).all(1)))
+                e = b - a
+                t = np.clip(-(a * e).sum(2) / np.maximum(1e-12, (e * e).sum(2)), 0, 1)
+                self.assertGreater(np.linalg.norm(a + e * t[:, :, None], axis=2).min(), limit)
+
     def test_station_errors_and_closed_rails(self):
         x = np.linspace(0.0, 10.0, 31)
         a = np.stack([x, x * 0.0, x * 0.2], axis=-1)

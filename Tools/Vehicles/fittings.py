@@ -280,23 +280,38 @@ def louvres(part, view, points, pitch, number, width, depth=None, lift=1.1, ink=
         strip(part, view, line + [0, width * 0.30], EDGE, width * 0.19, lift + 0.19, depth)
 
 
-def flange(part, view, x, z, begin, end, paint, offset=0.0, thick=2.75):
+def flange(part, view, x, z, begin, end, paint, offset=0.0, thick=2.75, feet=None):
     """Roll the arch from the shoulder down into a continuous inner shadow.
     The silhouette recedes rapidly above the tyre. Fit over the entire lip
     rather than sampling the inboard wheel well at a fixed offset.
     """
     t = np.radians(np.linspace(begin, end, 89))
-    dx, dz = np.cos(t), np.sin(t)
-    f = smooth(np.minimum(np.arange(len(t)), np.arange(len(t))[::-1]) / 6.0)
+    drop, clear = 0.0, 0.0
     # Axle height is the rolling radius. Keep a little space over the rubber.
     ri = z + (1.24 if z > 34 else 1.08)
+    if feet is not None:
+        # Continue tangentially below the axle until each return reaches
+        # its bumper or sill. Keep the same number of samples on the metal.
+        low, high, steer_half = feet
+        t = np.r_[np.zeros(9), np.linspace(0.0, np.pi, 69), np.full(9, np.pi)]
+        u = np.arange(1, 10) / 9.0
+        drop = np.r_[u[::-1] * (z - low), np.zeros(69), u * (z - high)]
+        # Even the square outer corner of a steered tyre must clear the
+        # edge. The rear wheels track straight. Flare the lower tips away.
+        corner = np.hypot(z, steer_half) + 0.31
+        clear = max(0.0, corner - ri) + 1.13 * (drop / 21.0) ** 2
+    dx, dz = np.cos(t), np.sin(t)
+    f = smooth(np.minimum(np.arange(len(t)), np.arange(len(t))[::-1]) / 6.0)
 
     def uv(distance):
-        return vec(x + dx * (ri + distance), z + dz * (ri + distance))
+        return vec(x + dx * (ri + clear + distance), z + dz * (ri + clear + distance) - drop)
 
     q = uv(np.linspace(-0.61, 5.65, 29)[:, None])
-    h = view.at(q[..., 0], q[..., 1], lo=81.0, hi=105.0).max(0)
-    ok = h > 82.0
+    # A low nose turns in below the lamps. An upper-fender width here
+    # would leave a painted tooth hanging below the original bumper.
+    minimum = 64.0 if feet is not None else 81.0
+    h = view.at(q[..., 0], q[..., 1], lo=minimum, hi=105.0).max(0)
+    ok = h > minimum + 1.0
     if ok.sum() < 8:
         return
     h = np.interp(np.arange(len(h)), np.flatnonzero(ok), h[ok])
@@ -306,6 +321,9 @@ def flange(part, view, x, z, begin, end, paint, offset=0.0, thick=2.75):
 
     h = np.maximum(fair(fair(h)), h - 0.29) + 0.48
     h += 0.24 * offset - 0.61 * (1.0 - f)
+    if feet is not None:
+        # Both ends curl back into the skin as the panel meets the sill.
+        h -= 1.38 * (1.0 - f) ** 2
 
     # Separate folding, painted rolled metal and inner rubber return.
     def station(dr, dd):
@@ -339,6 +357,18 @@ def flange(part, view, x, z, begin, end, paint, offset=0.0, thick=2.75):
     ]
     part.grid(rim, ALLOY, view.normal, 1)
     part.tube(lip[3], 0.106, SATIN, 5, up=view.normal)
+    if feet is not None:
+        # A dark splash shield returns into the well. Turn the shield
+        # inboard of the swept tyre before folding it back toward the hub.
+        inside = 36.0 if steer_half else 58.0
+        for sign in (1, -1):
+            edge = lip[0][::sign][:12]
+            inner = edge.copy()
+            inner[:, 1] = inside * view.sign
+            skirt = inner.copy()
+            skirt[:, 0] = x + sign * (z - 14.0)
+            part.grid([edge, inner], DEEP, [-sign, 0.0, -0.1])
+            part.grid([inner, skirt], DEEP, view.normal)
 
 
 class Slope:

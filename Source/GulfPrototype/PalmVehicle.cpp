@@ -50,6 +50,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
@@ -147,6 +148,27 @@ const TCHAR* SwitchSource() { return Switch()==1 ? TEXT("commandline") : Switch(
 const FPalmPackRow* FindPackRow(const FString& Id)
 {
     if (UseOldCars() || RetiredPackRows().Contains(Id)) return nullptr;
+    // Resolve the shell, seat anchors and hinge pivots together. All three
+    // otherwise resolve to the same front-engine muscle car. Some lightweight
+    // cooks only contain the shared fleet, so retain their original setup.
+    if (Id == TEXT("Meteora") || Id == TEXT("Scythe") || Id == TEXT("Vespera"))
+    {
+        static const TSet<FString> Available = []
+        {
+            TSet<FString> Found;
+            if (!FParse::Param(FCommandLine::Get(), TEXT("PalmStockSupers")))
+                for (const FString& Name : { FString(TEXT("Meteora")), FString(TEXT("Scythe")), FString(TEXT("Vespera")) })
+                {
+                    const FString Prefix = TEXT("/Game/PalmVehicles/") + Name + TEXT("/SM_") + Name;
+                    bool Complete = true;
+                    for (const TCHAR* Part : { TEXT("_Cabin"), TEXT("_Door_L"), TEXT("_Door_R"), TEXT("_Wheel_FL"), TEXT("_Wheel_FR"), TEXT("_Wheel_RL"), TEXT("_Wheel_RR") })
+                        if (!FPackageName::DoesPackageExist(Prefix + Part)) { Complete = false; break; }
+                    if (Complete) Found.Add(Name);
+                }
+            return Found;
+        }();
+        if (Available.Contains(Id)) return nullptr;
+    }
     return PackRows().FindByPredicate([&Id](const FPalmPackRow& Row){return Id==Row.Id;});
 }
 const FPalmSeatRow* FindPackSeat(const FString& Id)
@@ -397,11 +419,11 @@ void APalmVehicle::LogConfiguration(int32 PartsExpected) const
     const TCHAR* KindNames[]={TEXT("Car"),TEXT("Bike"),TEXT("Boat"),TEXT("Helicopter")};
 
     const TCHAR* Class=!IsRoadVehicle() ? TEXT("none") : Road.bPalmettoPrototype ? TEXT("palmetto") :
-        Kind==EPalmVehicleKind::Bike ? TEXT("bike") : Road.TopSpeed==1900.f ? TEXT("heavy") : Road.TopSpeed==3450.f ? TEXT("sports") : TEXT("standard");
+        Kind==EPalmVehicleKind::Bike ? TEXT("bike") : Road.TopSpeed==1900.f ? TEXT("heavy") : Road.TopSpeed > 3450.f ? TEXT("super") : Road.TopSpeed==3450.f ? TEXT("sports") : TEXT("standard");
     const FString BodyKey=GetBodyKey();
     const FVector Extent=Hull->GetUnscaledBoxExtent();
     UE_LOG(LogTemp,Display,TEXT("PALM_FLEET_VEHICLE id=%s body=%s mode=%s kind=%s class=%s meshes=%d/%d doors=%d wheels=%d lods=%s dims=(%.9g,%.9g,%.9g) tyre=%.9g groundoffset=%.9g hull=(%.9g,%.9g,%.9g) boom=%.9g boomz=%.9g drawnwheels=%s drawnwheelbase=%.9g axles=%.9g/%.9g paint=%s extras=%d cabin=%s"),
-        *ModelId,*BodyKey,PalmVehicleCabin::UseOldCars() ? TEXT("old") : TEXT("pack"),KindNames[int32(Kind)],Class,Found,Expected,
+        *ModelId,*BodyKey,PackRow ? TEXT("pack") : TEXT("native"),KindNames[int32(Kind)],Class,Found,Expected,
         bDoors ? 2 : 0,RoadWheels.Num(),*PieceLods,Dimensions.X,Dimensions.Y,Dimensions.Z,WheelRadius,GroundOffset,Extent.X,Extent.Y,Extent.Z,
         Boom->TargetArmLength,Boom->SocketOffset.Z,*Wheels,GeometricWheelbase,Road.FrontAxle,Road.RearAxle,
         PackRow ? PackRow->Paint : TEXT("-"),Extras.Num(),CabinRow->Body);

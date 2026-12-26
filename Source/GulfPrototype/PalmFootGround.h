@@ -37,8 +37,8 @@ private:
         FVector Goes = FVector::ZeroVector;                                   // cm/s
         FVector Asked = FVector::ZeroVector, AskedNext = FVector::ZeroVector; // where the lines went down
         float Age = 0.f;                 // of the line under the ball, in seconds
-        FVector Known[8];                // the last places a line went down, with the ground there: what the heel comes over, the toes have asked already
-        int32 KnownNum = 0;
+        FVector Known[16];               // the last places a line went down, with the ground there: what the heel comes over, the toes have asked already
+        int32 KnownNum = 0, KnownMost = 8;        // how many of them it keeps: 16 with palm.FootGround.Rests
         bool bSeen = false, bAsked = false, bNext = false, bAhead = false;    // bNext: there is a second line, before a shoe that swings (bAhead) or under the heel of one that stands
         float Under = 0.f, Next = 0.f;   // the ground there, in the world
         FVector Normal = FVector::UpVector;
@@ -47,7 +47,7 @@ private:
         float Load = 1.f;                // 1: it stands, 0: it swings
         float High = 0.f;                // how far the clip holds it off its floor
         bool bLands = false;             // it swings and comes down: what is under the heel counts now, not what is ahead
-        void Learn(const FVector& At, float Z) { Known[KnownNum++ % 8] = FVector(At.X, At.Y, Z); }
+        void Learn(const FVector& At, float Z) { Known[KnownNum++ % KnownMost] = FVector(At.X, At.Y, Z); }
         bool Knows(const FVector& At, double Within, float& OutZ) const;
 
         FVector Flat[Places], Felt[Places];                     // in the world: where those places are if the shoe does not tilt, and where the lines for them went down, with the ground there

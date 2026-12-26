@@ -38,6 +38,9 @@ public:
 
     static FPalmCarLook LookOf(const APalmVehicle& Car);
 
+    /** The held brake signal used by the traffic lamps, including a quick jab at the pedal. */
+    bool ShowsBrake(const APalmVehicle& Car) const;
+
     /** One line in the log: how many cars it minds and what they show. */
     void Tell() const;
 

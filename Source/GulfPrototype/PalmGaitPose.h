@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmFootPlan.h"
 
 class ACharacter;
 class UPrimitiveComponent;
@@ -11,6 +12,7 @@ struct FPoseContext;
 // The weight of the player's body and the grip of his shoes, on top of whatever clip or formula moves his legs. The body leans the way his pace changes: back when he brakes, with the knees giving
 // way and the arms going out, a little forward when he sets off, into a bend when he runs one. A shoe that has come down stays where it is, ball and heading, until its heel takes it off the
 // ground, however the capsule goes; what the leg cannot reach any more the hip gives. palm.Gait.Weight 0 and palm.Gait.Plant 0: nothing of it.
+// With palm.Gait.Lock no shoe is dragged along either: past the hip the heel comes up round the ball, and then the other shoe takes him and this one goes after it with a step of its own.
 struct FPalmGaitPose
 {
     /** Game thread. bLegs: he walks, sets off, stops, turns or stands. Share: how much of the lean the clip does not have itself. bStands: nothing but the idle. */
@@ -21,6 +23,9 @@ struct FPalmGaitPose
 
     /** By how much it moved the ankles against the hip. The searches for the next stride want those of the clip. */
     FVector Moved[2] = {FVector::ZeroVector, FVector::ZeroVector};
+
+    /** What palm.Gait.Lock has of his shoes in this picture, for the layers after it. */
+    FPalmFootPlan Plan;
 
 private:
     struct FShoe
@@ -34,9 +39,18 @@ private:
         float Step = -1.f;                       // seconds of the small step that brings it back under him, once he stands
         float Off = 0.f;                         // seconds the clip has been pulling it along the ground
         bool bDown = false, bSeen = false;
+        // Of the lock alone.
+        FVector Rate = FVector::ZeroVector;      // cm/s that Keep changes
+        float Held = 0.f;                        // seconds since it came down
+        float Lift = 0.f;                        // cm over the clip, on its way through the air
+        float Peel = 0.f;                        // degrees the heel is off the ground, round the ball
+        bool bOut = false;                       // the leg did not reach it any more
     };
 
     void FindBones(const FBoneContainer& Bones);
+    void Drag(const FVector (&Ground)[2], const float (&Points)[2], const float (&Low)[2], float (&Lift)[2], float Dt);
+    void Hold(const FVector (&Ground)[2], const float (&Points)[2], const float (&Low)[2], float Dt);
+    void Tell(const FVector (&Ground)[2], const float (&Points)[2], const FVector& Hip, float Dt);
 
     FShoe Shoes[2];
     FTransform World = FTransform::Identity;
@@ -49,6 +63,9 @@ private:
     float Whirl = 0.f, Drives = 0.f, Pace = 0.f, YawWas = 0.f;                                                          // 1: he turns round at a run; the speed he came with; degrees
     float Calm = 0.f, Rough = 0.f;                                                                        // seconds he has gained no pace, and seconds left since the last kerb or stair
     bool bHas = false, bWeight = false, bPlant = false, bStill = false, bFree = false, bSets = false;     // the last: he sets off
+    FVector Drift = FVector::ZeroVector, DriftLong = FVector::ZeroVector;                                 // cm/s that the clip takes a standing shoe along, now and over a step
+    float Stance = .3f;                                                                                   // seconds a shoe stands for one step, of late
+    bool bLock = false, bStops = false, bTurns = false;
 
     uint16 Serial = 0;
     bool bBones = false;

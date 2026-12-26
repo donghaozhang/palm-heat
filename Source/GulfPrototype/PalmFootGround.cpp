@@ -82,8 +82,8 @@ bool FPalmFootGround::FShoe::Knows(const FVector& At, double Within, float& OutZ
 {
     double Best = Within * Within;
     bool bFound = false;
-    for (int32 I = 0; I < FMath::Min(KnownNum, 8); ++I)
-        if (const double Far = FVector::DistSquared2D(Known[I], At); Far < Best)
+    for (int32 I = 0; I < FMath::Min(KnownNum, KnownMost); ++I)
+        if (const double Far = FVector::DistSquared2D(Known[I], At); Far < Best && (KnownNum - 1 - I) % KnownMost < 8)
         {
             Best = Far;
             OutZ = float(Known[I].Z);
@@ -108,8 +108,19 @@ float FPalmFootGround::FShoe::GroundAt(const FVector& At, int32 Place) const
         Z = On;
     };
     if (bOwn) Take(Felt[Place]);
-    if (Place == Middle || (bOwn ? FVector::Dist2D(Felt[Place], At) : FVector::Dist2D(Asked, At)) < FootSure) return Z;
-    for (int32 I = 0; I < FMath::Min(KnownNum, 8); ++I) Take(Known[I]);
+    double Near = FVector::Dist2D(bOwn ? Felt[Place] : Asked, At);
+    if (Place == Middle || Near < FootSure) return Z;
+    const auto Old = [this](int32 I) { return (KnownNum - 1 - I) % KnownMost >= 8; };
+    const int32 Num = FMath::Min(KnownNum, KnownMost);
+    for (int32 I = 0; I < Num; ++I)
+        if (!Old(I))
+        {
+            Take(Known[I]);
+            Near = FMath::Min(Near, FVector::Dist2D(Known[I], At));
+        }
+    if (Near > FootDoubt)        // it stopped where only the lines of the picture before the last had been
+        for (int32 I = 0; I < Num; ++I)
+            if (Old(I)) Take(Known[I]);
     return Z;
 }
 
@@ -185,6 +196,11 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     for (int32 I = 0; I < 2; ++I)
     {
         FShoe& S = Shoes[I];
+        if (const int32 Most = bRests ? 16 : 8; S.KnownMost != Most)
+        {
+            S.KnownMost = Most;
+            S.KnownNum = 0;
+        }
         if (!S.bSeen)
         {
             S.Ball = Mesh->GetSocketLocation(Balls[I]);

@@ -6,6 +6,7 @@
 class APalmVehicle;
 class ACharacter;
 class UPoseableMeshComponent;
+class USkinnedMeshComponent;
 class UStaticMeshComponent;
 class UWorld;
 
@@ -31,6 +32,14 @@ struct FPalmBoardNewB
 
     // The old way out, when there was no room for this one at either door or the car stands crooked: his knees bend until his head is under the edge of the roof.
     static void Stoop(APalmVehicle& Car);
+
+    // palm.Board.Handover: as he gets out he takes, out of sight, the stance in which he stands there afterwards, and the figure ends in that one, not in what he was doing when he got in.
+    static void Stands(APalmVehicle& Car);
+    // In place of the figure he himself, in the pose it had last, and from there over into his own. Then the line PALM_BOARD_SEAM: how far his hip, his head and his shoes went from the last picture to this one.
+    static void HandOver(APalmVehicle& Car, ACharacter& Who);
+    // Where they are in the picture that is on the screen now, and the same line for the way in.
+    static void Drawn(const APalmVehicle& Car, const USkinnedMeshComponent& Body);
+    static void TookOver(const APalmVehicle& Car);
 
     // At the end of it: the leaf fell shut before, and was heard.
     static bool ShutOut(const APalmVehicle& Car);

@@ -51,6 +51,9 @@ static FAutoConsoleVariableRef CVarPalmBoardTilt(TEXT("palm.Board.Tilt"), GPalmB
 static int32 GPalmBoardElbow = 1;
 static FAutoConsoleVariableRef CVarPalmBoardElbow(TEXT("palm.Board.Elbow"), GPalmBoardElbow,
     TEXT("1: while his hand is on the window frame the elbow stays behind and below the shoulder. 0: it points out and down, and at the low sports car it is thrown from behind him to before him within two frames, as before."));
+static int32 GPalmBoardWrist = 1;
+static FAutoConsoleVariableRef CVarPalmBoardWrist(TEXT("palm.Board.Wrist"), GPalmBoardWrist,
+    TEXT("1: getting out, the hand on the door turns on its palm until his wrist is bent no further than a wrist goes, and takes a few pictures to come round the edge. 0: as it was"), ECVF_Default);
 static int32 GPalmBoardRoom = 1;
 static FAutoConsoleVariableRef CVarPalmBoardRoom(TEXT("palm.Board.Room"), GPalmBoardRoom,
     TEXT("1: head and shoulders give way to the edge of the leaf where it swings past them, and the knees turn away from the inside of it. 0: they go into it by up to three centimetres, as before."));
@@ -304,7 +307,7 @@ struct FNbState
     float SettleFrom = 0.f, SettleTo = 0.f;
     FNbLegRig Rig[2];
     float Straight[2] = {.98f, .98f};           // how straight his legs are where he stands, of their whole length
-    float ArmLen = 55.f;
+    float ArmLen = 55.f, UpperArm = 28.f;
 
     struct FHeel { float Deg = 0.f; FVector Axis = FVector::RightVector, Offset = FVector::ZeroVector; };
     TArray<FHeel, TInlineAllocator<8>> Heels[2];            // on the way out: how far each heel is up where its step began, which the keys reach last
@@ -1411,6 +1414,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         const FVector Hip = At(NbLegNames[Leg][0], FTransform::Identity).GetLocation(), Off = FVector::VectorPlaneProject(At(NbLegNames[Leg][1], FTransform::Identity).GetLocation() - Hip, (At(NbLegNames[Leg][2], FTransform::Identity).GetLocation() - Hip).GetSafeNormal());
         S.StoodAim[Leg] = GPalmBoardHandover != 0 && Off.SizeSquared() > 1. ? Off.GetSafeNormal() : FVector::ZeroVector;
     }
+    S.UpperArm = float(FVector::Dist(At(TEXT("upperarm_l"), Start).GetLocation(), At(TEXT("lowerarm_l"), Start).GetLocation()));
     S.ArmLen = float(FVector::Dist(At(TEXT("upperarm_l"), Start).GetLocation(), At(TEXT("lowerarm_l"), Start).GetLocation())
         + FVector::Dist(At(TEXT("lowerarm_l"), Start).GetLocation(), At(TEXT("hand_l"), Start).GetLocation()));
     const float Trunk = float(FVector::Dist(At(TEXT("pelvis"), Start).GetLocation(), At(TEXT("head"), Start).GetLocation()));
@@ -1940,6 +1944,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     {
         // Played backwards: the leaf waits for the hand to come down its rear edge from the frame, is drawn in by it, and pushed shut with the palm.
         S.Holds[2].On = Beat(1.20f); S.Holds[1].Off = Beat(1.03f); S.Holds[1].On = Beat(.86f); S.Holds[0].Off = Beat(.71f);
+        if (GPalmBoardWrist != 0) { S.Holds[1].On = Beat(.93f); S.Holds[0].Off = Beat(.62f); }        // from the edge onto the skin in four or five pictures, not in one
         S.Door = FNbTrack();
         for (const FNbKey& Leaf : {FNbKey{0.f, 0.f}, FNbKey{NbDoorStart2, 0.f}, FNbKey{.54f, 6.5f}, FNbKey{.72f, 23.f}, FNbKey{.84f, 31.5f}, FNbKey{.94f, 39.f}, FNbKey{1.02f, 43.5f}, FNbKey{1.10f, 45.f},
             FNbKey{2.06f, 45.f}, FNbKey{2.17f, 38.5f}, FNbKey{2.28f, 24.5f}, FNbKey{2.36f, 10.5f}, FNbKey{NbEnd2, 0.f}, FNbKey{NbEnd2 + .08f, -15.5f}}) S.Door.Add(Leaf.T > 0.f ? Beat(Leaf.T) : 0.f, Leaf.V * Body->Open / 45.f);
@@ -2290,7 +2295,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         Clear = FVector(0., -7., 0.) * FMath::Sin(Go * PI);
     }
     else { Grip = LeafT.TransformPosition(H2.Grip); Pole = H2.Pole; S.Hold = 3; Left = Next = 3; }
-    FNbPalm Lay;
+    FNbPalm Lay, Laid;
     if (S.bTouch)
     {
         const FNbPalm &A = S.Palms[Left], &B = S.Palms[Next];
@@ -2307,10 +2312,39 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         Turned = LeafT.GetRotation() * Turned;
         Lay = {LeafT.TransformPosition(On), Turned.GetAxisX(), Turned.GetAxisZ()};
         Grip = Lay.On - Lay.Along * S.HandRig[0].Reach * .9 - Lay.Looks * 3.2;         // the wrist
+        Laid = Lay;
         if (Next == 3)      // with the leaf nearly shut there is no room for the elbow outside of him
             Pole = FMath::Lerp(Pole, NbElbowIn, 1.f - NbRamp(FMath::Abs(float(FRotator::NormalizeAxis(LeafT.Rotator().Yaw - 180.))), 4.f, 30.f)).GetSafeNormal();
     }
 
+    // Fingers and forearm go the same way or the wrist is bent. Further than it goes it does not bend: there the hand turns on its palm. Where the elbow is depends on the wrist, so it takes a few rounds.
+    const float Turns = GPalmBoardWrist != 0 && S.bTouch && S.bOut ? Next < 2 ? 1.f : Left < 2 ? 1.f - Between : 0.f : 0.f;
+    const auto Eases = [&](const FVector& Shoulder)
+    {
+        if (Turns <= .001f) return;
+        const double Most = FMath::DegreesToRadians(60.), Whole = S.ArmLen, Upper = S.UpperArm;
+        const FVector Across = FVector::CrossProduct(Laid.Looks, Laid.Along);
+        double By = 0.;
+        for (int32 Round = 0; Round < 6; ++Round)
+        {
+            const FVector Along = Laid.Along * FMath::Cos(By) + Across * FMath::Sin(By), Wrist = Laid.On - Along * S.HandRig[0].Reach * .9 - Laid.Looks * 3.2, Dir = (Wrist - Shoulder).GetSafeNormal();
+            const double Far = FMath::Clamp(FVector::Dist(Wrist, Shoulder), FMath::Abs(2. * Upper - Whole) + .01, Whole - .01), Up = (Upper * Upper + Far * Far - FMath::Square(Whole - Upper)) / (2. * Far);
+            const FVector Fore = (Dir * (Far - Up) - FVector::VectorPlaneProject(Pole, Dir).GetSafeNormal() * FMath::Sqrt(FMath::Max(0., Upper * Upper - Up * Up))).GetSafeNormal();
+            const double Fa = FVector::DotProduct(Fore, Laid.Along), Fb = FVector::DotProduct(Fore, Across), To = FMath::Atan2(Fb, Fa);
+            // As little as it can and as far as it must: what a degree more of the one is worth against the other.
+            const auto Costs = [&](double Turn) { return .04 * Turn * Turn + FMath::Square(FMath::Max(0., FMath::Acos(FMath::Clamp(Fa * FMath::Cos(Turn) + Fb * FMath::Sin(Turn), -1., 1.)) - Most)); };
+            double Lo = 0., Hi = To;
+            for (int32 Step = 0; Step < 14; ++Step)
+            {
+                const double A = FMath::Lerp(Lo, Hi, 1. / 3.), B = FMath::Lerp(Lo, Hi, 2. / 3.);
+                if (Costs(A) < Costs(B)) Hi = B; else Lo = A;
+            }
+            By = FMath::Lerp(By, .5 * (Lo + Hi), Round == 0 ? 1. : .7);
+        }
+        Lay.Along = Laid.Along * FMath::Cos(By * Turns) + Across * FMath::Sin(By * Turns);
+        Grip = Lay.On - Lay.Along * S.HandRig[0].Reach * .9 - Lay.Looks * 3.2;
+    };
+    Eases(Model(TEXT("upperarm_l")));
     const float LeanWeight = S.GripLean.At(T);
     if (LeanWeight > .001f && ArmWeight > .001f && bOnDoor)
     {
@@ -2323,6 +2357,13 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
             return float(FVector::Dist(At, Grip)) - (S.bTouch ? 0.f : 8.f) - S.ArmLen * .955f;
         };
         float Lean = 0.f;
+        if (Turns > .001f)
+            for (int32 Round = 0; Round < 3; ++Round)       // bent over to the hand the arm comes from elsewhere, and the hand turns again
+            {
+                float Lo = 0.f, Hi = Short(0.f) > 0.f ? 39.f : 0.f;
+                for (int32 Step = 0; Step < 10 && Hi > 0.f; ++Step) { const float Mid = .5f * (Lo + Hi); if (Short(Mid) > 0.f) Lo = Mid; else Hi = Mid; }
+                Eases(Pivot + FQuat(Axis, FMath::DegreesToRadians(Hi * LeanWeight)).RotateVector(Shoulder - Pivot));
+            }
         if (!Axis.IsNearlyZero() && Short(0.f) > 0.f)
         {
             const float Most = S.bTouch ? 39.f : 33.f;
@@ -2386,6 +2427,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     if (S.bTouch && ArmWeight > .001f)
     {
         const FNbHandRig& Rig = S.HandRig[0];
+        Eases(Model(TEXT("upperarm_l")));
         NbHand(Rider, Rig, 0, Lay.On, Lay.Along, Lay.Looks, Pole, ArmWeight);
         const FTransform Hand = Rider->GetBoneTransformByName(TEXT("hand_l"), Space) * Rider->GetRelativeTransform();
         const FQuat Moved = Hand.GetRotation() * Rig.Rest.Inverse();

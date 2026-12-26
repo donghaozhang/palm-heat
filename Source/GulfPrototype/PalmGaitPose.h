@@ -58,6 +58,7 @@ private:
         FVector Left = FVector::ZeroVector;      // where the ball did
         float Hops = 0.f;                        // 1: it was so far off the clip then that this is no stride like the last
         float Top = 0.f;                         // cm/s, the fastest it has gone since
+        float Peak = 0.f;                        // cm, the highest the clip has had it since
         float Peel = 0.f;                        // degrees the heel is off the ground, round the ball
         int32 Pivot = AtBall;                    // what it stands on and turns round: the heel while the toes are up, the tip when the rest has left the ground
         FVector Spot = FVector::ZeroVector;      // where that stands

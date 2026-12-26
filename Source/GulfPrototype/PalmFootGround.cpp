@@ -323,7 +323,7 @@ void FPalmFootGround::Settle(int32 Side, const FVector* Sole, const FVector& Toe
     const FVector Left(-Fore.Y, Fore.X, 0.);
     const double Across = FMath::Clamp(S.Climbs(Left), -FootLeans, FootLeans), Near = 1. - FMath::SmoothStep(8., 24., double(S.High));
     const FVector Way = Fore.IsZero() ? S.Normal : (FVector::UpVector - (Fore * Climbs + Left * Across) * Near).GetSafeNormal();
-    const float Wants = S.Freed > 0.f ? 0.f : FMath::Max(S.bHeld ? 1.f - FMath::SmoothStep(2.2f, 4.2f, S.High) : 0.f, (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D()))));
+    const float Wants = S.bHeld ? 1.f : S.Freed > 0.f ? 0.f : (1.f - FMath::SmoothStep(1.4f, 3.4f, S.High)) * (1.f - FMath::SmoothStep(45.f, 110.f, float(S.Goes.Size2D())));        // on its toes it stands as well
     if (!bHas) { S.Tilt = Way; S.Rests = Wants; }
     else if (Dt > 0.f)
     {

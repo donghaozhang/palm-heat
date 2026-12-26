@@ -224,7 +224,10 @@ struct FCar
         // cosmetic and never feeds forces or braking changes back into the car.
         Hold = bBrake && Speed > 32.f ? .32f : FMath::Max(0.f, Hold - Dt);
         const float Cruise = .26f * FMath::SmoothStep(72.f, 134.f, Speed);
-        const float Target = bPods ? (bLive || ServicePods.GetValueOnGameThread() ? 1.f : 0.f)
+        // Possession starts while the driver is still reaching for the handle.
+        // Only deploy the trays once seated, and begin stowing on exit.
+        const bool bIgnition = bLive && !V.IsBoarding();
+        const float Target = bPods ? (bIgnition || ServicePods.GetValueOnGameThread() ? 1.f : 0.f)
                                    : bLive ? (Hold > 0.f ? 1.f : Cruise) : 0.f;
         const float Rate = bPods ? 1.68f : (Target > Travel ? 3.8f : 1.92f);
         const float Next = Travel < 0.f ? Target : FMath::FInterpConstantTo(Travel, Target, Dt, Rate);
@@ -319,12 +322,12 @@ struct FCar
                 UE_LOG(LogTemp, Display, TEXT("PALM_COACH impact=%s damage=%.3f dented=%d active=%d matched=%d/%d"),
                     Finishes[Index].Model, Damage, int32(Look.bDented), Active, Same, Checked);
             }
-            const int32 Step = FMath::FloorToInt(Travel * 4.f);
+            const int32 Step = Travel == 0.f ? -1 : FMath::FloorToInt(Travel * 4.f);
             const int32 State = (Step + 4) * 8 + (bLive ? 4 : 0) + (bBrake ? 2 : 0) + (bReady ? 1 : 0);
             if (State != LastTrace)
             {
-                UE_LOG(LogTemp, Display, TEXT("PALM_COACH act=%s speed=%.1f live=%d brake=%d travel=%.3f head=%d"),
-                    Finishes[Index].Model, V.GetSpeedKmh(), int32(bLive), int32(bBrake), Travel, int32(bLive && bReady));
+                UE_LOG(LogTemp, Display, TEXT("PALM_COACH act=%s speed=%.1f live=%d brake=%d travel=%.3f head=%d boarding=%d"),
+                    Finishes[Index].Model, V.GetSpeedKmh(), int32(bLive), int32(bBrake), Travel, int32(bLive && bReady), int32(Look.bBoards));
                 LastTrace = State;
             }
         }

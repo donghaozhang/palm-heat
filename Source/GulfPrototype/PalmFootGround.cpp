@@ -57,6 +57,7 @@ constexpr double FootEdge = 2.5;                       // cm off the slope the b
 constexpr double FootStep = 5.;                        // cm: from here an edge is a step, and no sole leans over it
 constexpr double FootLeans = .53;                      // a sole lies on nothing steeper: 28 degrees
 constexpr double FootRolls = 3., FootGone = 6.;        // cm the heel is up in the clip: from here a shoe that stands over an edge goes over it, and then it carries nobody any more
+constexpr double FootSure = 1.6, FootDoubt = 3.;         // cm from a line: that near it holds, and so much further off one that found higher ground still counts for more
 constexpr double FootBarely = 2.5;                     // cm of a heel on a kerb that do not count: it stands before it
 constexpr float FootRises = 520.f, FootFalls = 460.f;  // cm/s by which the ground may take a shoe up or let it down, besides what the clip does
 constexpr float FootLifts = 200.f, FootSettles = 150.f; // the same for one that hardly moves: it does not hop up an edge or drop off it
@@ -91,26 +92,24 @@ bool FPalmFootGround::FShoe::Knows(const FVector& At, double Within, float& OutZ
     return bFound;
 }
 
-/** The ground under a place of the sole: what the nearest line found, or the slope the ball stands on. */
+/** The ground under a place of the sole: what the nearest line found, or the slope the ball stands on. The lines went to where the shoe was expected, and one that comes down stops short of that: with an edge in between it is still on the higher side, until a line says otherwise. */
 float FPalmFootGround::FShoe::GroundAt(const FVector& At, int32 Place) const
 {
     const float Slope = Under + float(Climbs(At - Asked));
-    if (Place == Tread) return Slope;
-    double Best = 25.;
+    const bool bOwn = Place != Tread && bFelt[Place];
+    double Best = Place == Middle ? 5. : FMath::Min(FVector::Dist2D(Asked, At), 14.);
     float Z = Slope;
-    if (bFelt[Place])
-        if (const double Far = FVector::DistSquared2D(Felt[Place], At); Far < Best)
-        {
-            Best = Far;
-            Z = float(Felt[Place].Z + Climbs(At - Felt[Place]));
-        }
-    if (Place == Middle) return Z;
-    for (int32 I = 0; I < FMath::Min(KnownNum, 8); ++I)        // a shoe that comes to a stop is not where it was expected
-        if (const double Far = FVector::DistSquared2D(Known[I], At); Far < Best - .01)
-        {
-            Best = Far;
-            Z = float(Known[I].Z + Climbs(At - Known[I]));
-        }
+    const auto Take = [&](const FVector& Was)
+    {
+        const float On = float(Was.Z + Climbs(At - Was));
+        const double Far = FVector::Dist2D(Was, At) + (On > Slope + FootEdge ? -FootDoubt : On < Slope - FootEdge ? FootDoubt : 0.);
+        if (Far >= Best - .01) return;
+        Best = Far;
+        Z = On;
+    };
+    if (bOwn) Take(Felt[Place]);
+    if (Place == Middle || (bOwn ? FVector::Dist2D(Felt[Place], At) : FVector::Dist2D(Asked, At)) < FootSure) return Z;
+    for (int32 I = 0; I < FMath::Min(KnownNum, 8); ++I) Take(Known[I]);
     return Z;
 }
 

@@ -1187,6 +1187,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     GBoardHold.bEnter = true;
     GBoardHold.bAttached = false;
     bDriverTickWasEnabled = Character->IsActorTickEnabled();
+    FPalmBoardNewB::Drawn(*this, *Source);
     Character->GetCharacterMovement()->StopMovementImmediately();
     Character->GetCharacterMovement()->DisableMovement();
     Character->DisableInput(PC);
@@ -1222,9 +1223,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     ViewPitch = -10.f;
     Boom->SetRelativeRotation(FRotator(ViewPitch, ViewYaw, 0));
     PC->SetViewTargetWithBlend(this, .24f);
-    FPalmBoardNewB::Drawn(*this, *Source);
     PoseBoarding(0.f);
-    if (!bFromTop) FPalmBoardNewB::TookOver(*this);
     return true;
 }
 
@@ -2338,6 +2337,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
 
     const bool bOldWay = !FPalmBoardNewB::Pose(*this, IntoSeat);
     if (bOldWay) PoseBoarding(IntoSeat);
+    if (Enter) FPalmBoardNewB::TookOver(*this);         // the first picture of the figure: one step on already
     if (bSolidExit)
     {
         const FTransform Final = (StandingOnActor * FTransform(FRotator(0, GetActorRotation().Yaw, 0), ExitCapsule)).GetRelativeTransform(Probe.Model);

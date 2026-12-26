@@ -101,8 +101,11 @@ int32 TrimIndex(int32 Kind, int32 Plate)
 }
 }
 
+namespace PalmCoachwork { struct FShop; }
+
 struct UPalmCarBody::FReady
 {
+    TSharedPtr<PalmCoachwork::FShop> Studio;
     PalmPicture::FSizes Prints[PalmGrid86::Count];
     TStrongObjectPtr<UTexture2D> Vinyl[PalmGrid86::Count];
     PalmCarShapes::FLevels Noise, Seams[Kinds];
@@ -369,6 +372,8 @@ void Fold(const PalmCarShapes::FPart& From, const PalmDentShape::FBend& Bend, Pa
 }
 }
 
+#include "PalmCoachwork.inl"
+
 void UPalmCarBody::Begin()
 {
     using namespace PalmCarSkin;
@@ -382,12 +387,14 @@ void UPalmCarBody::Begin()
     Trim = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmCarTrim.M_PalmCarTrim"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     UE_LOG(LogTemp, Display, TEXT("PALM_CARBODY start coat=%d parts=%d shape=%d paint=%s trim=%s"), GCoat, GBody, GShape, Paint ? TEXT("new") : TEXT("old"), Trim ? TEXT("new") : TEXT("none"));
     Ready = MakeShared<FReady>();
+    Ready->Studio = MakeShared<PalmCoachwork::FShop>();
     TArray<PalmCarShapes::FBody> Bodies;
     for (int32 K = 0; K < Kinds; ++K)
         if (const FPalmPackRow* const Row = PalmVehicleCabin::FindPackRow(Models[K])) Bodies.Add({ K, Row->WheelFR, Row->WheelRR, Row->RightHinge });
     Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Ready, Bodies = MoveTemp(Bodies)]
     {
         const double From = FPlatformTime::Seconds();
+        Into->Studio->Read();
         PalmGrid86::Print(Into->Prints);
         PalmCarShapes::DrawNoise(Into->Noise);
         for (const PalmCarShapes::FBody& Body : Bodies)
@@ -449,7 +456,7 @@ UTexture2D* UPalmCarBody::Picture(int32 Number)
 void UPalmCarBody::Meet(APalmVehicle& Car)
 {
     const FPalmCarPaint::FSkin Skin = FPalmCarPaint::SkinOf(Car);
-    if (!Skin.Row || !Skin.Pieces[0]) return;
+    if (!Skin.Row || !Skin.Pieces[0]) { Ready->Studio->Meet(Car); return; }
     const int32 Kind = [&Skin] { for (int32 K = 0; K < Kinds; ++K) if (FCString::Strcmp(Skin.Row->Body, PalmCarSkin::BodyKeys[K]) == 0) return K; return int32(INDEX_NONE); }();
     if (Kind == INDEX_NONE) return;
     FOne& One = Cars.AddDefaulted_GetRef();
@@ -901,7 +908,7 @@ void UPalmCarBody::Tick(float)
     for (int32 Steps = 0; Met < All.Num() && Steps < 16; ++Met, ++Steps)
         if (APalmVehicle* const Car = All[Met].Get(); Car && !Cars.ContainsByPredicate([Car](const FOne& One) { return One.Car.Get() == Car; })) Meet(*Car);
     if (Cars.RemoveAll([](const FOne& One) { return !One.Car.IsValid(); }) > 0) { Near.Reset(); NextLook = 0.; }      // it holds numbers of the list
-    if (Cars.IsEmpty() || !bMay) return;
+    if (!bMay || (Cars.IsEmpty() && Ready->Studio->Fleet.IsEmpty())) return;
 
     if (!Noise)
     {
@@ -912,6 +919,8 @@ void UPalmCarBody::Tick(float)
     const float Wet = FMath::RoundToFloat(FMath::Clamp(FMath::Max(City.Rain * 1.4f, City.Wet * .8f), 0.f, 1.f) * 16.f) / 16.f;
     Dull = FMath::RoundToFloat(City.Darkness * 8.f) / 8.f * GNight;
     Sky = (1.f - FMath::RoundToFloat(City.Darkness * 8.f) / 8.f) * GCoatSky;
+    Ready->Studio->Tick(*World, this, Noise.Get(), Paint.Get(), Trim.Get(), Wet, FMath::RoundToFloat(City.Darkness * 16.f) / 16.f, Sky, Black.bNow);
+    if (Cars.IsEmpty()) return;
     // Behind the black picture as many as there is time for, later one a frame.
     if (bCoat)
     {

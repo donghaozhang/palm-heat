@@ -1,3 +1,4 @@
+#include "PalmPicture.h"
 // The picture of one straight piece of road: what years of wheels, rain and repairs leave on it. Included by PalmRoadWear.cpp only. Everything is in centimetres
 // along the piece and across it, from its middle; the picture runs along from left to right.
 namespace PalmWearPaint
@@ -12,6 +13,9 @@ struct FJob
     bool bLines = false;            // the map has painted no lines here
     FIntPoint Size = FIntPoint(4, 4);
     TArray<TArray<uint8>> Mips;
+    TArray<FVector3f> IronAt;
+    bool bNeedIron = false;
+    PalmPicture::FSizes IronSizes[4];
     float Took = 0.f;
     TAtomic<bool> bDone{false};
 };
@@ -99,6 +103,64 @@ void Years(FCanvas& Canvas)
             const float Side = Job.HalfWide - FMath::Abs(W);
             Canvas.Dab(I, Soot, Street[U] * FMath::Clamp(.42f * FMath::Exp(-Side / 34.f) * (1.f + .9f * Broad + .5f * Fine), 0.f, .6f));
         }
+}
+
+// Close-up cast iron. Derive tangent slopes from the very same relief as
+// the colour so the slot rims catch moving headlights. Units are centimetres.
+void CastIron(bool bRound, PalmPicture::FSizes* Out)
+{
+    constexpr int32 W = 512;
+    const int32 H = bRound ? W : W / 2;
+    const float Step = (bRound ? 96.f : 120.f) / W;
+    TArray<FColor> Ink, Normals;
+    TArray<float> Height;
+    Ink.SetNumUninitialized(W * H);
+    Normals.SetNumUninitialized(W * H);
+    Height.SetNumUninitialized(W * H);
+    auto Repeat = [](float A, float Gap) { return FMath::Abs(A - Gap * FMath::RoundToFloat(A / Gap)); };
+    FRandomStream Noise(3343);
+    for (int32 Y = 0; Y < H; ++Y)
+    for (int32 X = 0; X < W; ++X)
+    {
+        const float U = (X + .5f - W / 2) * Step, V = (Y + .5f - H / 2) * Step;
+        const float A = FMath::Abs(U), B = FMath::Abs(V), D = FMath::Sqrt(U * U + V * V);
+        const float Edge = bRound ? 39.f - D : FMath::Min(53.f - A, 27.f - B);
+        const float Gap = FMath::Abs(Edge - 4.f);
+        const float Rust = Rise(.12f,.77f,Hill(U / 4.f, V / 5.f, 14) + .27f * Hill(U, V, 9) + .43f * (1.f - Rise(0.f,4.f,Gap)));
+        float Z = -.33f * (1.f - Rise(.36f,1.04f,Gap));
+        float Shade = 56.f + 6.f * Hill(U / 3.f,V / 3.f, 13);
+        if (bRound)
+        {
+            // Raised double diamond tread, a turned ring and two lifting sockets.
+            const float Bars = FMath::Min(Repeat(U+V,5.f),Repeat(U-V,5.f));
+            const float Rib = (1.f - Rise(.22f,.88f,Bars)) * (1.f - Rise(29.f,30.f,D));
+            Z += .18f * Rib + .18f * (1.f - Rise(.18f,.65f,FMath::Abs(D-31.f)));
+            Shade += 15.f * Rib;
+            const float Key = FMath::Max(FMath::Abs(A - 24.f) - 1.6f, B - 3.f);
+            if (Key < .7f) Z = -.66f * (1.f - Rise(0.f,.7f,Key));
+        }
+        else
+        {
+            const float Hole = FMath::Max(Repeat(U,7.f) - 2.28f, FMath::Max(B-20.f,1.2f-B));
+            if (A < 45.f) Z -= .68f * (1.f - Rise(-.4f,.53f,Hole));
+            const float Bolt = FMath::Sqrt(FMath::Square(A - 46.5f) + FMath::Square(B - 18.f));
+            if (Bolt < 1.7f) Z = .28f * (1.f - Rise(1.f,1.7f,Bolt));
+        }
+        Z -= .34f * (1.f - Rise(-.9f,.5f,Edge));
+        const float Pits = Noise.FRand() - .5f;
+        Shade = FMath::Clamp(Shade + 92.f * Z + 18.f * Pits,6.f,130.f);
+        const int32 I = Y * W + X;
+        Height[I] = Z + Pits * .037f;
+        Ink[I] = FColor(uint8(Shade * (1.f+.45f*Rust)),uint8(Shade*.97f),uint8(Shade*(.98f-.34f*Rust)),uint8(250.f*Rise(-2.f,-.45f,Edge)));
+    }
+    for (int32 I = 0; I < W*H; ++I)
+    {
+        const FVector3f N = (I < W || I >= W*(H-1) || I%W == 0 || I%W == W-1) ? FVector3f(0.f,0.f,1.f) :
+            FVector3f(Height[I-1]-Height[I+1],Height[I-W]-Height[I+W],Step*2.f).GetSafeNormal();
+        Normals[I] = FColor(uint8(128.f + 127.f*N.X),uint8(128.f + 127.f*N.Y),uint8(128.f + 127.f*N.Z));
+    }
+    PalmPicture::Shrink(MoveTemp(Ink),W,H,PalmPicture::EUse::Colour,Out[0]);
+    PalmPicture::Shrink(MoveTemp(Normals),W,H,PalmPicture::EUse::Data,Out[1]);
 }
 
 void Paint(FJob& Job)
@@ -219,6 +281,7 @@ void Paint(FJob& Job)
         for (float L = From + Service.FRandRange(320.f, 1450.f); L < To - 180.f; L += Service.FRandRange(1850.f, 3150.f))
         {
             if (!Free(L - 110.f) || !Free(L + 110.f)) continue;
+            Job.IronAt.Emplace(L, W, 0.f);
             // Silt collects just uphill of a storm drain. The rust is in the
             // recess, with a brighter edge where traffic clips the iron.
             Canvas.Each(L - 164.f, L + 164.f, W - 46.f, W + 46.f, Soot, [&](float X, float Y)
@@ -242,6 +305,7 @@ void Paint(FJob& Job)
         const FRun& Lane = Job.Runs[Service.RandRange(0, Job.Runs.Num() - 1)];
         if (L < Lane.From + 190.f || L > Lane.To - 190.f) continue;
         const float W = Lane.Wide + Service.FRandRange(-36.f, 36.f);
+        Job.IronAt.Emplace(L, W, 1.f);
         // Saw-cut and re-sealed asphalt, recessed ring, cast channels and two keyways.
         const auto Ring = [&](float Radius, float Width, const FVector3f& Colour, float Cover)
         {
@@ -331,6 +395,7 @@ void Paint(FJob& Job)
         Now = MoveTemp(Small);
         Size = Half;
     }
+    if (Job.bNeedIron) { CastIron(false, Job.IronSizes); CastIron(true, Job.IronSizes + 2); }
     Job.Took = float(FPlatformTime::Seconds() - Began);
 }
 }

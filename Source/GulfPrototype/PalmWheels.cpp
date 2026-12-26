@@ -271,7 +271,9 @@ bool UPalmWheels::Build()
 int32 UPalmWheels::StyleOf(const APalmVehicle& V)
 {
     using namespace PalmWheelsShape;
-    if (V.Kind != EPalmVehicleKind::Car || !V.PackRow || !V.PackRow->Body || V.RoadWheels.Num() != 4) return INDEX_NONE;
+    if (V.Kind != EPalmVehicleKind::Car || V.RoadWheels.Num() != 4) return INDEX_NONE;
+    if (!V.PackRow || !V.PackRow->Body)
+        return (V.ModelId == TEXT("Scythe") || V.ModelId == TEXT("Meteora") || V.ModelId == TEXT("Vespera")) ? int32(Alloy) : INDEX_NONE;
     const FStringView Body(V.PackRow->Body);
     const int32 Is = Body.EndsWith(TEXT("Muscle")) ? Alloy : Body.EndsWith(TEXT("Sedan")) ? Steel : Body.EndsWith(TEXT("Hatchback")) ? Cover : Body.EndsWith(TEXT("Pickup")) || Body.EndsWith(TEXT("SUV")) ? Rough : INDEX_NONE;
     if (Is == INDEX_NONE) return Is;
@@ -306,6 +308,11 @@ void UPalmWheels::Begin(FCar& Entry, APalmVehicle& V, bool bCut)
             New->SetForcedLodModel(0);
             New->SetStaticMesh(New == Rolling[Entry.Set * 4 + I] ? Shapes[Entry.Style] : Grips[Entry.Style]);
             New->SetMaterial(0, Skin);
+            // Reusing a pool slot must also restore unit scale for the next car.
+            const auto& Nominal = PalmWheelsShape::SizeOf(PalmWheelsShape::EStyle(Entry.Style));
+            const double Radius = V.PackRow ? 1. : Wheel.Rest.Z / Nominal.Tall;
+            const double Width = V.PackRow ? 1. : (Wheel.Rest.X > 0. ? 12.2 : 14.35) / Nominal.Half;
+            New->SetWorldScale3D(FVector(Radius, Width, Radius));
         }
     }
     Entry.Hidden = bCut ? 0.f : 1.f;
@@ -339,11 +346,12 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         UStaticMeshComponent* const Grip = Held[Entry.Set * 4 + I];
         FPalmRideStand Is;
         if (!New || !Grip || !Old || Old->GetMaterial(0) != W.Skin.Get() || !FPalmRide::Stands(*V, I, Is)) return false;
+        const float Radius = V->PackRow ? Size.Tall : float(V->RoadWheels[I].Rest.Z);
         if (const FPalmRoadDynamics::FTyres& Tyres = V->Road.Tyres; Tyres.bOn)       // locked it stands, though the car goes on; and one that spins is ahead of it
         {
             const int32 Axle = V->RoadWheels[I].Rest.X > 0. ? 0 : 1;
             const float Along = float(FVector::DotProduct(V->Road.Velocity, Ahead)), Slips = FMath::Clamp(FMath::Max(Tyres.Loose[Axle] * 4.f, FMath::Abs(Tyres.Rolls[Axle] - Along) / 150.f - .4f), 0.f, 1.f);
-            if (V->Road.Handbrake < .35f || FMath::Abs(Along) > 60.f) Is.Rate = FMath::Lerp(Is.Rate, FMath::RadiansToDegrees(Tyres.Rolls[Axle] / FMath::Max(20.f, Size.Tall)), Slips);
+            if (V->Road.Handbrake < .35f || FMath::Abs(Along) > 60.f) Is.Rate = FMath::Lerp(Is.Rate, FMath::RadiansToDegrees(Tyres.Rolls[Axle] / FMath::Max(20.f, Radius)), Slips);
         }
         if (!Is.bDown && W.bFloor && FVector::DistSquared(Is.Hub, W.Hub) < 4.) { Is.bDown = true; Is.Load = 1.f; Is.Where = W.Floor; Is.Up = W.Up; }
 
@@ -352,7 +360,7 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         FVector Hub = Is.Hub;
         if (Is.bDown)
         {
-            const float Now = float(FVector::DotProduct(Is.Hub - Is.Where, Is.Up)), Gap = Now - Size.Tall;
+            const float Now = float(FVector::DotProduct(Is.Hub - Is.Where, Is.Up)), Gap = Now - Radius;
             const float Shift = Gap * (1.f - FMath::SmoothStep(3.f, 6.f, FMath::Abs(Gap))) + Size.Sag * Is.Load;
             Hub -= Is.Up * Shift;
             Down = Now - Shift;

@@ -2193,6 +2193,13 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
                 }
                 Deg = Hi;
             }
+            if (GPalmBoardLevel != 0 && !S.bOut && S.Street.bOn && Deg > 0.f)
+            {
+                // He has just come down on the whole shoe, his hip low for it. The hip goes up as it comes over the shoe, not in the frame after: the heel takes its time.
+                float Down = 0.f;
+                for (const FNbPiece& Pc : F.Pieces) if (Pc.T1 <= T) Down = Pc.T1;
+                if (Down > S.FlightTo) Deg *= NbRamp(T, Down, Down + .16f);
+            }
             S.HeelDeg[Leg] = Deg;
             S.HeelAxis[Leg] = Axis;
             S.HeelOffset[Leg] = Lifted(Deg) - Ankle;
@@ -2261,19 +2268,26 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
         S.bStands[Leg] = Moves < 0.f && !S.bAir[Leg];
         if (!bPace && (Moves < 0.f || (GPalmBoardBodies != 0 && bStreet)))
         {
+            const auto Short = [&](const FVector& On)
+            {
+                const double Above = FVector::DotProduct(Hip - On, Upright);
+                const float Vertical = float(FMath::Sqrt(FMath::Max(0., double(MaxReach) * MaxReach - (Hip - On - Upright * Above).SizeSquared())));
+                return FMath::Min(float(Above) - Vertical, 24.f);
+            };
             FVector On = Ankle;
             float Bears = 1.f;
             if (Moves >= 0.f)
             {
                 // The hip comes up from the shoe that leaves and goes down to the one that lands over a moment, not in the frame it happens.
                 const FNbPiece& Step = *F.Piece(T);
-                const float Leaves = 1.f - NbRamp(T, Step.T0, Step.T0 + .16f), Lands = NbRamp(T, Step.T1 - .12f, Step.T1);
+                const bool bNever = S.bFlies[Leg] && Step.T0 <= F.First0;          // it was in the air when he came: he has not stood on it, and does not go down for it
+                const float Leaves = bNever ? 0.f : 1.f - NbRamp(T, Step.T0, Step.T0 + .16f), Lands = NbRamp(T, Step.T1 - .12f, Step.T1);
                 Bears = FMath::Max(Leaves, Lands);
                 On = Sunk(F, Leaves >= Lands ? F.At(Step.T0) + S.HeelOffset[Leg] : Step.P[Step.Num - 1]) + (Leaves >= Lands ? FVector::ZeroVector : Tiptoe);
+                if (GPalmBoardLevel != 0 && !S.bOut && S.Street.bOn)          // on a short step both at once, and from the one to the other without a jump
+                    Lower = FMath::Max(Lower, Leaves >= Lands ? Lands * Short(Sunk(F, Step.P[Step.Num - 1])) : Leaves * Short(Sunk(F, F.At(Step.T0) + S.HeelOffset[Leg])));
             }
-            const double Above = FVector::DotProduct(Hip - On, Upright);
-            const float Vertical = float(FMath::Sqrt(FMath::Max(0., double(MaxReach) * MaxReach - (Hip - On - Upright * Above).SizeSquared())));
-            Lower = FMath::Max(Lower, Bears * FMath::Min(float(Above) - Vertical, 24.f));
+            Lower = FMath::Max(Lower, Bears * Short(On));
         }
     }
     S.Drop = FMath::Clamp(Lower, 0.f, 24.f) * LegWeight;

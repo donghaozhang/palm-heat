@@ -604,7 +604,10 @@ void FPalmRide::Wheels(APalmVehicle& V)
         if (bFront) Goes = Goes * CosSteer + (Aside + V.Road.YawRate * float(Wheel.Rest.X)) * SinSteer;
         const float Rolls = FMath::RadiansToDegrees(Goes / S->Radius[I]);
         const float Rate = bFront ? Rolls : S->Burn > 0.f ? FMath::Max(Rolls, 2400.f * S->Burn) : V.Road.Handbrake > .35f ? 0.f : Rolls;
-        W.Rate = FMath::FInterpConstantTo(W.Rate, Rate, Dt, 9500.f);
+        // A wheel that is locked stands though the car goes on, and one that spins is ahead of it.
+        const auto& Tyres = V.Road.Tyres;
+        const float Slips = !Tyres.bOn || S->Burn > 0.f ? 0.f : FMath::Clamp(FMath::Max(Tyres.Loose[bFront ? 0 : 1] * 4.f, FMath::Abs(Tyres.Rolls[bFront ? 0 : 1] - U) / 150.f - .4f), 0.f, 1.f);
+        W.Rate = FMath::FInterpConstantTo(W.Rate, FMath::Lerp(Rate, FMath::RadiansToDegrees(Tyres.Rolls[bFront ? 0 : 1] / S->Radius[I]), Slips), Dt, FMath::Lerp(9500.f, 26000.f, Slips));
         W.Turn = FMath::Fmod(W.Turn + W.Rate * Dt, 360.f);
 
         const float Side = FMath::Sign(float(Wheel.Rest.Y));
@@ -688,7 +691,8 @@ void FPalmRide::Rub(const APalmVehicle& V, FPalmRideState& S, float Dt)
     const float Fast = float(R.Velocity.Size2D()), U = float(FVector::DotProduct(R.Velocity, V.GetActorForwardVector()));
     // As the tyres squeal (PalmCarSound), so they smoke: the rear ones under the hand brake and when the tail comes round, the front ones in a hard stop.
     // The traffic stops hard at many a light, so of its cars only the one that stands on the brake for its life.
-    S.bLocked = R.LongAcceleration * FMath::Sign(U) < (V.Driver ? -700.f : -880.f) && Fast > (S.bLocked ? 300.f : 900.f);
+    // On a wet road nobody slows down that hard: there the wheels themselves say that they stand.
+    S.bLocked = R.Tyres.Loose[0] > .5f ? Fast > 120.f : R.LongAcceleration * FMath::Sign(U) < (V.Driver ? -700.f : -880.f) && Fast > (S.bLocked ? 300.f : 900.f);
     const float Aside = FMath::Abs(float(FVector::DotProduct(R.Velocity, V.GetActorRightVector())) - R.YawRate * R.RearAxle);
     float Rear = Fast < 250.f ? 0.f : FMath::Max(FMath::Clamp((Aside - 220.f) / 450.f, 0.f, 1.f), R.Handbrake > .5f ? .8f : 0.f);
     // The whole cloud belongs to a real slide. Who drives off or stops in a hurry leaves a wisp, or the street would be white all day.

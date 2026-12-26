@@ -448,6 +448,7 @@ void UPalmCarBody::Meet(APalmVehicle& Car)
     const int32 Edition = PalmGrid86::Index(Car, Skin.Row->Id);
     if (Edition != INDEX_NONE)
     {
+        One.Number = PalmCarShapes::FirstClub + Edition;
         for (int32 K = 0; K < PalmCarSkin::KitCount; ++K)
             if (Model == PalmCarSkin::Kits[K].Model) One.Kit = K;
         if (!Ready->Vinyl[Edition].Get() && !Ready->Prints[Edition].Mips.IsEmpty())

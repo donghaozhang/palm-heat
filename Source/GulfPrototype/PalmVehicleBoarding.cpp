@@ -1110,8 +1110,14 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
             const FVector A = Model.TransformPosition(ApproachPoints[Index - 1]) + CapsuleOffset;
             const FVector B = Model.TransformPosition(ApproachPoints[Index]) + CapsuleOffset;
             FHitResult Obstacle;
-            if (GetWorld()->SweepSingleByChannel(Obstacle, A + FVector(0,0,5), B + FVector(0,0,5),
-                FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius * .85f, Half - 4.f), ApproachQuery))
+            const auto Blocked = [&](double FromZ, double ToZ)
+            {
+                return GetWorld()->SweepSingleByChannel(Obstacle, FVector(A.X, A.Y, FromZ + 5.), FVector(B.X, B.Y, ToZ + 5.),
+                    FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius * .85f, Half - 4.f), ApproachQuery);
+            };
+            // The straight line down from a kerb goes through the edge of it. He steps over that: level with the upper end there is nothing in his way.
+            const double Upper = FMath::Max(A.Z, B.Z), Steps = FMath::Abs(A.Z - B.Z);
+            if (Blocked(A.Z, B.Z) && (!FPalmBoardNewB::StepsOverKerb() || Steps < 3. || Steps > 35. || Blocked(Upper, Upper)))
             {
                 if (Stops.IsEmpty()) Stops = GetNameSafe(Obstacle.GetActor());
                 return false;

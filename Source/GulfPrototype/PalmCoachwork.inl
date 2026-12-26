@@ -1,0 +1,270 @@
+// Hardware for the three independent shells, in centimetres in the vehicle frame.
+// The car-body worker reads the profiles and bakes the gaps. Only the upload and
+// the material instances belong to the game thread. See Tools/Vehicles.
+#include "PalmCarSignals.h"
+#include "Misc/Crc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/MemoryReader.h"
+
+namespace PalmCoachwork
+{
+struct FFinish
+{
+    const TCHAR* Model;
+    FLinearColor Colour;
+    float Flake, Gloss, Half, Front, Rear;
+};
+
+const FFinish Finishes[] = {
+    { TEXT("Scythe"),  {.196f,.471f,.022f,0.f}, .24f, .083f, 86.f, 125.52f, -138.33f },
+    { TEXT("Meteora"), {.631f,.281f,.025f,0.f}, .43f, .092f, 84.f, 121.54f, -135.32f },
+    { TEXT("Vespera"), {.643f,.643f,.61f,0.f}, .19f, .111f, 83.f, 113.78f, -135.60f }
+};
+constexpr int32 Count = UE_ARRAY_COUNT(Finishes);
+
+struct FKit
+{
+    PalmCarShapes::FLevels Gaps;
+    PalmCarShapes::FPart Parts[4];  // coachwork, left door, right door, light pipes
+    TStrongObjectPtr<UStaticMesh> Meshes[4];
+    TStrongObjectPtr<UTexture2D> Seams;
+    bool bValid = false;
+
+    // PHK1. A corrupt, truncated or mismatched set must leave the stock shell playable.
+    bool Read(int32 Index)
+    {
+        TArray<uint8> Data;
+        const FString Path = FPaths::ProjectDir() / TEXT("Resources/PalmDetail") / FString(Finishes[Index].Model) + TEXT(".phc");
+        if (!FPaths::FileExists(Path) || !FFileHelper::LoadFileToArray(Data, *Path)
+            || Data.Num() < 16 || Data.Num() > 8 * 1024 * 1024) return false;
+        FMemoryReader File(Data, true);
+        uint32 Magic, Model, Check, Words;
+        File << Magic << Model << Check << Words;
+        if (Magic != 0x314b4850u || Model != uint32(Index) || Check != FCrc::MemCrc32(Data.GetData() + 12, Data.Num() - 12)
+            || Words > 8192 || 2 * Words > File.TotalSize() - File.Tell()) return false;
+        TArray<int16> Paths;
+        Paths.SetNumUninitialized(Words);
+        for (int16& Word : Paths) File << Word;
+        for (int32 I = 0; I < Paths.Num();)
+        {
+            if (I + 2 > Paths.Num() || Paths[I] < 0 || Paths[I] > 5 || Paths[I + 1] < 2) return false;
+            I += 2 + 2 * Paths[I + 1];
+            if (I > Paths.Num()) return false;
+        }
+        for (int32 K = 0; K < 4; ++K)
+        {
+            if (File.TotalSize() - File.Tell() < 12) return false;
+            uint32 Verts, A, B;
+            File << Verts << A << B;
+            if (Verts > 65535 || Verts < 3 || A == 0 || A > 393216 || B > 393216 || A % 3 || B % 3
+                || (K < 3 ? B != 0 : B == 0) || 17 * Verts + 2 * (A + B) > File.TotalSize() - File.Tell()) return false;
+            PalmCarShapes::FPart& Part = Parts[K];
+            Part.Corners.Reserve(Verts);
+            for (uint32 I = 0; I < Verts; ++I)
+            {
+                int16 X, Y, Z, U, V, W;
+                uint8 R, G, Blue, Rough, Metal;
+                File << X << Y << Z << U << V << W << R << G << Blue << Rough << Metal;
+                const FVector Normal(U / 32767., V / 32767., W / 32767.);
+                if (FMath::Abs(Normal.SizeSquared() - 1.) > .01 || FMath::Abs(int32(X)) > 26000
+                    || FMath::Abs(int32(Y)) > 13000 || Z < -100 || Z > 15000) return false;
+                const FLinearColor Ink(FMath::Square(R / 255.f), FMath::Square(G / 255.f), FMath::Square(Blue / 255.f), 1.f);
+                Part.Corners.Add({ FVector(X * .01, Y * .01, Z * .01), Normal, Ink, Rough / 255.f, Metal / 255.f });
+            }
+            for (int32 Slot = 0; Slot < 2; ++Slot)
+            {
+                TArray<uint32>& Tris = Part.Tris[Slot];
+                Tris.SetNumUninitialized(Slot == 0 ? A : B);
+                for (uint32& Id : Tris)
+                {
+                    uint16 Value;
+                    File << Value;
+                    if (Value >= Verts) return false;
+                    Id = Value;
+                }
+            }
+        }
+        if (File.IsError() || File.Tell() != File.TotalSize()) return false;
+        PalmCarShapes::DrawSeamPaths(Paths, Gaps);
+        return true;
+    }
+
+    bool Upload(UObject* Outer, const FPalmCarLook& Look, UMaterialInterface* Trim, UMaterialInterface* Glow)
+    {
+        if (Meshes[0].IsValid()) return true;
+        Seams.Reset(PalmCarSkin::Hang(Gaps, PalmCarShapes::SeamsWide, PalmCarShapes::SeamsHigh, TA_Clamp));
+        if (!Seams.IsValid()) return false;
+        int32 Tris = 0;
+        for (int32 K = 0; K < 4; ++K)
+        {
+            const FVector Pivot = Look.Pieces[K == 3 ? 0 : K]->GetRelativeLocation();
+            UMaterialInterface* Base = K == 3 ? Glow : Trim;
+            Meshes[K].Reset(PalmCarSkin::Mould(Outer, Parts[K], Pivot, Base, Base));
+            if (!Meshes[K].IsValid()) return false;
+            Tris += (Parts[K].Tris[0].Num() + Parts[K].Tris[1].Num()) / 3;
+            Parts[K] = PalmCarShapes::FPart();
+        }
+        UE_LOG(LogTemp, Display, TEXT("PALM_COACH mesh=%s tris=%d draws=5"), *Look.Pieces[0]->GetStaticMesh()->GetName(), Tris);
+        return true;
+    }
+};
+
+struct FCar
+{
+    TWeakObjectPtr<APalmVehicle> Car;
+    TWeakObjectPtr<UStaticMeshComponent> Hardware[4];
+    TWeakObjectPtr<UMaterialInstanceDynamic> Trim[3], Enamel[3], Head, Tail;
+    TStrongObjectPtr<UMaterialInterface> Factory[3];
+    int32 Index = 0;
+    float Rain = -1.f, Night = -1.f, Road = -1.f, Stop = -1.f;
+    bool bApplied = false;
+
+    void Finish(FKit& Kit, UTexture2D* Noise, UMaterialInterface* Paint, UMaterialInterface* Small, UMaterialInterface* Glow)
+    {
+        APalmVehicle& V = *Car.Get();
+        const FPalmCarLook Look = UPalmCarSignals::LookOf(V);
+        const FFinish& F = Finishes[Index];
+        for (int32 K = 0; K < 3; ++K)
+        {
+            UStaticMeshComponent& Piece = *Look.Pieces[K];
+            const FVector At = Piece.GetRelativeLocation();
+            UMaterialInstanceDynamic* const TrimMID = UMaterialInstanceDynamic::Create(Small, &Piece);
+            TrimMID->SetVectorParameterValue(TEXT("Piece"), FLinearColor(0.f, 0.f, At.Z, 0.f));
+            Trim[K] = TrimMID;
+            UStaticMeshComponent* const Add = PalmCarSkin::Fix(Piece, Kit.Meshes[K].Get(), TrimMID, TrimMID, true, true);
+            Add->ComponentTags.AddUnique(TEXT("CoachTrim"));
+            Add->SetCachedMaxDrawDistance(K == 0 ? 5200.f : 4200.f);
+            Hardware[K] = Add;
+            UMaterialInterface* const Base = Piece.GetMaterial(0);
+            Factory[K].Reset(Base);
+            if (Base && !Look.bDented && Base->GetName().Contains(TEXT("_Paint")))
+            {
+                UMaterialInstanceDynamic* const Coat = UMaterialInstanceDynamic::Create(Paint, &Piece);
+                Coat->SetVectorParameterValue(TEXT("Car Paint Color"), F.Colour);
+                Coat->SetScalarParameterValue(TEXT("Car Paint Metallic"), F.Flake);
+                Coat->SetScalarParameterValue(TEXT("Orange Peel Strength"), .19f);
+                Coat->SetScalarParameterValue(TEXT("Final Flake Brightness"), .35f);
+                Coat->SetScalarParameterValue(TEXT("Show Decal"), 0.f);
+                Coat->SetScalarParameterValue(TEXT("Seam Dark"), .96f);
+                Coat->SetVectorParameterValue(TEXT("Piece"), FLinearColor(At.X, At.Y, At.Z, .13f + Index * .19f));
+                Coat->SetVectorParameterValue(TEXT("Shape"), FLinearColor(F.Half, F.Front, F.Rear, 0.f));
+                Coat->SetTextureParameterValue(TEXT("Noise"), Noise);
+                Coat->SetTextureParameterValue(TEXT("Seams"), Kit.Seams.Get());
+                Enamel[K] = Coat;
+                Piece.SetMaterial(0, Coat);
+            }
+        }
+        UMaterialInstanceDynamic* const White = UMaterialInstanceDynamic::Create(Glow, Look.Pieces[0]);
+        UMaterialInstanceDynamic* const Ruby = UMaterialInstanceDynamic::Create(Glow, Look.Pieces[0]);
+        White->SetVectorParameterValue(TEXT("Tint"), Index == 2 ? FLinearColor(3.9f,3.33f,2.39f) : FLinearColor(3.5f,4.1f,4.6f));
+        Ruby->SetVectorParameterValue(TEXT("Tint"), FLinearColor(12.f,.023f,.005f));
+        Head = White;
+        Tail = Ruby;
+        Hardware[3] = PalmCarSkin::Fix(*Look.Pieces[0], Kit.Meshes[3].Get(), White, Ruby, false, false);
+        Hardware[3]->SetCachedMaxDrawDistance(6200.f);
+        UE_LOG(LogTemp, Display, TEXT("PALM_COACH fitted=%s lacquer=%d doors=2"), F.Model, int32(Enamel[0].IsValid()) + int32(Enamel[1].IsValid()) + int32(Enamel[2].IsValid()));
+        bApplied = true;
+    }
+
+    void Update(float Wet, float Dark, float Sky, const UPalmCarSignals* Signals)
+    {
+        APalmVehicle& V = *Car.Get();
+        const FPalmCarLook Look = UPalmCarSignals::LookOf(V);
+        const bool bPaint = PalmCarSkin::GCoat != 0;
+        const bool bDetail = PalmCarSkin::GBody != 0 && PalmCarSkin::GShape != 0;
+        for (int32 K = 0; K < 3; ++K)
+        {
+            if (UStaticMeshComponent* Piece = Look.Pieces[K]; Piece && !Look.bDented && Enamel[K].IsValid())
+            {
+                UMaterialInterface* const Wanted = bPaint ? Enamel[K].Get() : Factory[K].Get();
+                UMaterialInterface* const Current = Piece->GetMaterial(0);
+                if (Current != Wanted && (Current == Enamel[K].Get() || Current == Factory[K].Get())) Piece->SetMaterial(0, Wanted);
+            }
+            if (Wet != Rain || Dark != Night)
+            {
+                const FLinearColor Wear(.049f, .0f, Wet, Sky);
+                if (Trim[K].IsValid()) Trim[K]->SetVectorParameterValue(TEXT("Wear"), Wear);
+                if (UMaterialInstanceDynamic* const Coat = Enamel[K].Get())
+                {
+                    Coat->SetVectorParameterValue(TEXT("Wear"), Wear);
+                    Coat->SetScalarParameterValue(TEXT("Clear Coat Top Roughness"), Finishes[Index].Gloss + .045f * Dark);
+                }
+            }
+        }
+        Rain = Wet;
+        Night = Dark;
+        // Additive light guides cannot follow a heavily folded bumper. Keep the actual lens, which can.
+        const bool bLive = bDetail && Look.bDriven && V.GetBodyDamage() < .12f;
+        for (int32 K = 0; K < 4; ++K)
+            if (UStaticMeshComponent* Part = Hardware[K].Get(); Part && Part->IsVisible() != (K < 3 ? bDetail : bLive))
+                Part->SetVisibility(K < 3 ? bDetail : bLive);
+        if (!bLive) return;
+        const bool bBrake = Signals && Signals->ShowsBrake(V);
+        const float Front = .34f + Dark * .88f, Back = bBrake ? 2.28f : .14f + Dark * .38f;
+        if (Front != Road && Head.IsValid()) Head->SetScalarParameterValue(TEXT("Glow"), Road = Front);
+        if (Back != Stop && Tail.IsValid()) Tail->SetScalarParameterValue(TEXT("Glow"), Stop = Back);
+    }
+};
+
+struct FShop
+{
+    FKit Kits[Count];
+    TArray<FCar> Fleet;
+    TStrongObjectPtr<UMaterialInterface> Glow;
+
+    void Read()
+    {
+        if (FParse::Param(FCommandLine::Get(), TEXT("PalmFactorySupers"))) return;
+        for (int32 I = 0; I < Count; ++I)
+        {
+            Kits[I].bValid = Kits[I].Read(I);
+            UE_LOG(LogTemp, Display, TEXT("PALM_COACH load=%s ok=%d"), Finishes[I].Model, Kits[I].bValid);
+        }
+    }
+
+    void Meet(APalmVehicle& Car)
+    {
+        const FString Key = Car.GetBodyKey();
+        for (int32 I = 0; I < Count; ++I)
+        {
+            if (!Kits[I].bValid || Key != FString(TEXT("old:")) + Finishes[I].Model) continue;
+            if (Fleet.ContainsByPredicate([&Car](const FCar& Entry) { return Entry.Car.Get() == &Car; })) return;
+            const FPalmCarLook Look = UPalmCarSignals::LookOf(Car);
+            if (!Look.Pieces[0] || !Look.Pieces[0]->GetStaticMesh() || !Look.Pieces[1] || !Look.Pieces[2] || Look.bDented) return;
+            FCar& Entry = Fleet.AddDefaulted_GetRef();
+            Entry.Car = &Car;
+            Entry.Index = I;
+            return;
+        }
+    }
+
+    void Tick(UWorld& World, UObject* Outer, UTexture2D* Noise, UMaterialInterface* Paint, UMaterialInterface* Trim,
+              float Wet, float Dark, float Sky, bool bLoading)
+    {
+        Fleet.RemoveAllSwap([](const FCar& Entry) { return !Entry.Car.IsValid(); });
+        if (!Trim || !Paint || !Noise || Fleet.IsEmpty()) return;
+        if (!Glow.IsValid()) Glow.Reset(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"), nullptr, LOAD_NoWarn | LOAD_Quiet));
+        if (!Glow.IsValid()) return;
+        const UPalmCarSignals* Signals = World.GetSubsystem<UPalmCarSignals>();
+        int32 Budget = bLoading ? Count : 1;
+        for (FCar& One : Fleet)
+        {
+            FKit& Kit = Kits[One.Index];
+            if (!Kit.bValid) continue;
+            if (!One.bApplied)
+            {
+                if (Budget <= 0) continue;
+                const FPalmCarLook Look = UPalmCarSignals::LookOf(*One.Car);
+                if (!Look.Pieces[0] || !Look.Pieces[1] || !Look.Pieces[2] || Look.bDented) continue;
+                if (!Kit.Upload(Outer, Look, Trim, Glow.Get())) { Kit.bValid = false; continue; }
+                One.Finish(Kit, Noise, Paint, Trim, Glow.Get());
+                --Budget;
+            }
+            One.Update(Wet, Dark, Sky, Signals);
+        }
+    }
+};
+}

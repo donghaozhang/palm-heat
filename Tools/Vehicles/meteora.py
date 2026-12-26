@@ -2,6 +2,7 @@
 
 import numpy as np
 from bake import (
+    arc_basis,
     AMBER,
     ALLOY,
     BLOOD,
@@ -20,6 +21,7 @@ from bake import (
     sample_path,
     vec,
 )
+from coachpanels import formed
 from fittings import (
     Slope,
     light_box,
@@ -41,28 +43,287 @@ from fittings import (
 HONEY = (0.54, 0.247, 0.029, 0.181, 0.38)
 
 
+def glazed_lid(car):
+    # Inner bead against the glass, outside lip against the buttress. The
+    # reveal grows from a shallow channel at the tail to an upright wall
+    # next to the cabin. Both rails stay continuous around the front corners.
+    half = np.array(
+        [
+            (-183.1, 34.4, 86.74, -185.4, 39.33, 88.2),
+            (-181.8, 43.56, 82.6, -182.0, 46.12, 87.90),
+            (-177.92, 43.76, 77.91, -178.1, 51.49, 87.99),
+            (-171.8, 45.82, 78.5, -172.53, 56.64, 87.34),
+            (-164.0, 47.81, 79.91, -163.99, 55.84, 84.41),
+            (-157.8, 48.07, 80.77, -157.8, 54.73, 84.44),
+            (-149.0, 48.45, 82.64, -149.0, 54.74, 86.73),
+            (-140.1, 48.22, 87.56, -140.1, 54.09, 89.72),
+            (-123.2, 47.57, 88.18, -123.2, 53.65, 94.64),
+            (-104.0, 46.79, 87.99, -104.0, 52.42, 99.9),
+            (-89.0, 45.65, 87.51, -89.0, 50.76, 103.83),
+            (-75.0, 43.08, 87.09, -75.0, 47.57, 106.99),
+            (-65.5, 40.14, 86.76, -65.5, 45.86, 109.14),
+            (-59.62, 36.81, 86.1, -58.65, 43.13, 110.65),
+            (-55.66, 33.25, 85.77, -53.17, 40.48, 112.27),
+            (-54.22, 25.74, 85.63, -49.79, 35.91, 113.65),
+            (-54.0, 14.44, 85.44, -48.21, 24.43, 114.61),
+            (-54.0, 0.0, 85.51, -48.14, 0.0, 115.39),
+        ]
+    )
+    route = sample_path(np.vstack((half, half[-2::-1] * [1, -1, 1, 1, -1, 1])), 3.62)
+    low, high = route[:, :3], route[:, 3:]
+    normal = vec(-np.gradient(high[:, 1]), np.gradient(high[:, 0]), 0.0)
+    normal /= np.maximum(0.001, np.linalg.norm(normal, axis=1)[:, None])
+    # The exterior of this U is toward positive X at the firewall.
+    inset = np.interp(high[:, 0], [-176.0, -156.0, -105.0, -85.0, -48.0], [0.46, 0.67, 1.15, 1.76, 2.02])[
+        :, None
+    ]
+    rise = np.interp(
+        high[:, 0], [-180.0, -157.0, -122.0, -87.0, -69.0, -48.0], [0.28, 0.45, 0.64, 0.77, 0.77, 0.48]
+    )
+    crown = high + vec(0, 0, rise)
+    inside = crown - normal * (1.31 + inset)
+    outer = crown + normal * 0.48
+    step = low + normal * 0.28 + [0, 0, 0.31]
+    b = car.body
+    # Extend the reveal below the glass to screen the cabin and close
+    # oblique sightlines between the wheel tub and each support.
+    skirt = low - [0, 0, 29.37]
+    b.grid([skirt, low + [0, 0, -1.44], low, step], SEAL, -normal + [0, 0, 0.16])
+    # A recessed wall also closes the far end under the extractor.
+    y = np.linspace(-52.0, 52.0, 16)
+    b.grid([vec(-174.26, y, z) for z in (42.32, 80.55)], SEAL, [1.0, 0.0, 0.0])
+    b.grid([step, inside, crown], CARBON, -normal + [0, 0, 0.51])
+    # Close the return all the way to the deep corner of the folded hem.
+    b.grid([crown, outer, outer - [0.0, 0.0, 6.32]], SEAL, normal + [0, 0, 0.32])
+    b.tube(crown, 0.195, SATIN, 5)
+    # Wrap the return in plan where the glass meets the outer blade.
+    for side in (-1, 1):
+        formed(
+            b,
+            car.views["top"],
+            [
+                (-184.3, 38.8, 44.6),
+                (-181.2, 38.7, 49.73),
+                (-177.2, 40.1, 52.68),
+                (-172.8, 42.8, 57.77),
+                (-169.0, 44.1, 56.94),
+                (-165.62, 46.77, 53.56),
+                (-161.4, 48.04, 51.59),
+            ],
+            SEAL,
+            side=side,
+            limits=(75.0, 94.0),
+            lift=0.57,
+            beneath=3.0,
+            span=6,
+            pitch=2.51,
+            rounds=16,
+        )
+    # Roll the inside edge of the louvre frame into the side seals.
+    # Seen through the glass, this is also the last wall of the bay.
+    y = np.linspace(-49.95, 49.95, 29)
+    arch = np.minimum(1.0, np.abs(y / 42.39) ** 3)
+    line = vec(-175.51 + 0.77 * arch, y, 87.54 + 0.54 * arch)
+    b.grid(
+        [line - [0.0, 0.0, 12.02], line, line + [-6.26, 0.0, 0.53], line + [-6.26, 0.0, -3.28]],
+        CARBON,
+        np.array([[1.0, 0.0, 0.0], [0.55, 0.0, 1.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.11]])[:, None, :],
+    )
+    # Finish the roof of the air passage below the fixed aero lip. Recess
+    # the bottom of this panel behind the central brake-light strip.
+    y = np.linspace(-48.3, 48.3, 33)
+
+    def row(x, z):
+        return vec(x + 0.00113 * y * y, y, z - 0.00017 * y * y)
+
+    back = [
+        row(x, z)
+        for x, z in [(-215.5, 76.39), (-216.65, 79.51), (-215.6, 82.78), (-216.74, 85.28), (-217.6, 86.97)]
+    ]
+    b.grid(back, DEEP, [-1.0, 0.0, -0.29])
+    b.tube(back[2], 0.32, SATIN, 6)
+    for k in range(3, 31, 3):
+        r = np.array([q[k] for q in back[:4]])
+        b.grid(
+            [r, r + [-2.48, 0, 0], r + [-2.48, 0.52, 0], r + [0, 0.52, 0]],
+            SATIN,
+            np.array([[0, -1.0, 0], [-1.0, -0.76, 0], [-1.0, 0.76, 0], [0, 1.0, 0]])[:, None, :],
+        )
+
+
+def engine_bay(car):
+    """A mid-mounted V10 under the original, unbroken glass panel.
+
+    Coordinates are centimetres in the chassis frame. The firewall is
+    behind the seat backs. Keep the edge of the tray inside the wheel tubs.
+    """
+    b = car.body
+    start = len(b.vertices)
+    plenum = (0.54, 0.019, 0.009, 0.27, 0.38)
+    mill = (0.55, 0.55, 0.49, 0.29, 0.68)
+    copper = (0.59, 0.229, 0.051, 0.26, 0.61)
+
+    def housing(x0, x1, y, z, width, height, ink):
+        d = min(1.78, width * 0.27, (x1 - x0) * 0.19)
+        bridge(
+            b,
+            [
+                [x0, y, z, 0.86 * width, 0.74 * height],
+                [x0 + d, y, z, width, height],
+                [x1 - d, y, z, width, height],
+                [x1, y, z, 0.86 * width, 0.74 * height],
+            ],
+            ink,
+            n=16,
+            power=0.40,
+        )
+
+    # Undertray, bulkheads and a tapered block. Deep sides close the view
+    # through the quarter glass without reaching either seat back.
+    housing(-171.5, -58.9, 0, 41.3, 46.25, 4.72, DEEP)
+    for x, top in [(-169.1, 77.2), (-61.44, 81.22)]:
+        z = (top + 39.0) * 0.5
+        housing(x - 2.38, x + 2.38, 0, z, 46.2, top - z, CARBON)
+    housing(-152.56, -78.04, 0, 54.11, 31.26, 9.4, SATIN)
+    housing(-155.9, -72.76, 0, 71.77, 11.6, 7.4, CARBON)
+    housing(-148.11, -80.1, 0, 78.7, 7.42, 1.35, EDGE)
+    housing(-147.9, -80.44, 0, 79.82, 5.22, 0.86, SEAL)
+    for y in (-3.16, 3.16):
+        b.tube([[-144, y, 80.66], [-84.4, y, 80.66]], 0.40, copper, 6)
+
+    for s in (-1.0, 1.0):
+        # Two red cast covers with machined lands. Each bank carries five
+        # individual bent intake runners and five plug wells.
+        housing(-155.7, -73.6, s * 39.56, 58.44, 6.98, 9.10, SEAL)
+        housing(-151.76, -76.76, s * 29.21, 64.16, 8.95, 6.38, CARBON)
+        housing(-150.11, -77.92, s * 29.21, 69.72, 8.56, 3.71, plenum)
+        for j in (25.5, 32.9, 34.55):
+            b.tube([[-147.72, s * j, 73.28], [-80.31, s * j, 73.28]], 0.38, mill, 6)
+        for j in range(5):
+            x = -140.40 + j * 13.15 + 1.20 * s
+            arc = curve(
+                [
+                    [x + 1.33, s * 7.7, 74.03],
+                    [x + 1.3, s * 12.1, 75.41],
+                    [x, s * 16.04, 74.45],
+                    [x - 1.27, s * 19.08, 70.43],
+                    [x - 1.46, s * 20.74, 61.81],
+                ],
+                3,
+            )
+            b.tube(arc, 3.82, mill, 10, up=(1.0, 0.0, 0.0))
+            b.tube(arc[1:5], 4.19, SATIN, 10, up=(1.0, 0.0, 0.0))
+            b.tube(arc[8:10], 4.18, copper, 10, up=(1.0, 0.0, 0.0))
+            stud = [x, s * 29.12, 73.21]
+            b.turned(
+                stud, [0.0, 0.0, 1.0], [(-0.89, 2.36), (0.15, 2.32), (0.4, 1.88), (0.4, 0.15)], SEAL, 10
+            )
+            b.turned(stud, [0.0, 0.0, 1.0], [(0.18, 1.4), (0.6, 1.28), (0.76, 0.012)], EDGE, 6)
+            # Feed hose on the outboard side of each cover.
+            b.tube(
+                [[x, 40.6 * s, 65.5], [x + 1.07, 38.3 * s, 67.86], [x + 1.62, 35.69 * s, 67.72]],
+                1.67,
+                SATIN,
+                8,
+                up=(1.0, 0.0, 0.0),
+            )
+        housing(-159.07, -144.74, s * 31.12, 59.27, 11.24, 6.53, CARBON)
+        b.turned(
+            [-157.95, 31.4 * s, 64.7],
+            [0, 0, 1],
+            [(-2.1, 5.1), (2.44, 5.1), (3.06, 4.6), (3.06, 0.02)],
+            EDGE,
+            14,
+        )
+        b.turned(
+            [-157.95, 31.4 * s, 67.51], [0, 0, 1], [(-0.4, 3.75), (0.66, 3.63), (0.81, 0.02)], SATIN, 12
+        )
+        # Two triangulated stays bolt straight to the crossmember at the
+        # cabin end. They sit under the glass and above the outer ducts.
+        p = [[-67.3, s * 5.8, 79.21], [-72.64, s * 16.32, 78.5], [-89.2, s * 43.55, 76.56]]
+        b.tube(p, 1.92, ALLOY, 10)
+        b.tube(p[1:], 1.99, CHROME, 10)
+        for x, y, z in [p[0], p[-1]]:
+            b.turned(
+                [x, y, z],
+                [0.0, 0.0, 1.0],
+                [(-13.86, 3.3), (0.56, 3.3), (1.06, 2.75), (1.06, 0.04)],
+                SATIN,
+                12,
+            )
+            b.turned([x, y, z], [0.0, 0.0, 1.0], [(0.7, 1.61), (1.3, 1.61), (1.7, 0.05)], mill, 6)
+        for j in range(3):
+            u = -121.5 + j * 5.83
+            b.tube([[u, 0, 80.6], [u + 2.71, s * 2.72, 80.66]], 0.52, copper, 6)
+
+    # Reject a refit onto a closed or shallower bay before writing a kit.
+    x, y, z = np.vstack(b.vertices[start:])[:, :3].T
+    if np.min(car.views["top"].at(x, y, lo=72.0, hi=127.0) - z) < 2.0:
+        raise ValueError("engine bay requires 2 cm clearance under the glass")
+    # The trailing edge of the glazed hatch ends in a recessed extractor.
+    # Wrap it above the crossmember, leaving the spoiler tunnel open.
+    top = car.views["top"]
+    edge = formed(
+        b,
+        top,
+        [
+            (-55.14, -198.51, -194.42),
+            (-51.73, -203.31, -185.73),
+            (-43.35, -205.04, -178.3),
+            (-24, -205.8, -177.9),
+            (0, -206.51, -178.6),
+            (24, -205.8, -177.9),
+            (43.35, -205.04, -178.3),
+            (51.73, -203.31, -185.73),
+            (55.14, -198.51, -194.42),
+        ],
+        CARBON,
+        cross=True,
+        span=12,
+        pitch=1.92,
+        limits=(74.0, 95.0),
+        beneath=2.73,
+        lift=0.58,
+        rounds=11,
+    )
+    b.tube(edge[:, -1], 0.39, SEAL, 7)
+    for i in [3, 6, 9]:
+        rail = edge[5:-5, i] + [0.0, 0.0, 0.38]
+        b.tube(rail, 0.88, SATIN, 7)
+        b.tube(rail + [0.47, 0.0, 0.67], 0.18, EDGE, 5)
+
+
 def coach_trim(car):
     b = car.body
     top, side, rear = [car.views[n] for n in ("top", "left", "rear")]
 
-    # On the driver's flank the flush circular filler turns away sharply
-    # at the shoulder. Fit each concentric return to the quarter itself.
-    def ring(profile, paint):
-        loop = oval(46)
-        layers = []
-        for radius, step in profile:
-            uv = loop * [radius, 0.91 * radius] + [-77.5, 78.9]
-            layers.append(side.skin(uv, step))
-        b.grid(layers, paint, side.normal)
-
-    ring([(7.32, -0.8), (7.31, 0.22), (7.14, 0.44), (5.63, 0.37), (5.56, 0.09)], SEAL)
-    ring([(7.0, 0.42), (6.76, 0.64), (5.96, 0.67), (5.8, 0.35)], ALLOY)
-    ring([(5.7, 0.3), (5.59, 0.62), (5.36, 0.74), (4.82, 0.75), (1.0, 0.74), (0.08, 0.74)], SATIN)
+    # An inclined circular filler on a fitted seat. The bolt circle and
+    # locking bar are machined in one plane. Drape only the outer seal.
+    centre = np.array([-81.3, -94.96, 76.3])
+    u, v, w = arc_basis([0.055, -1.0, 0.254])
+    arc = oval(40)
+    rim = centre + 6.53 * (arc[:, :1] * u + arc[:, 1:] * v)
+    base = side.skin(rim[:, [0, 2]], -0.53)
+    b.grid([base, rim, rim + 0.26 * w], SEAL, rim - centre)
+    b.turned(centre, w, [(0.19, 6.54), (0.37, 6.42), (0.38, 5.13), (0.16, 5.02), (0.16, 0.02)], SEAL, 40)
+    b.turned(centre, w, [(0.31, 6.32), (0.48, 6.18), (0.50, 5.41), (0.37, 5.19)], ALLOY, 40)
+    b.turned(centre, w, [(0.1, 5.07), (0.53, 5.06), (0.61, 4.68), (0.62, 0.025)], SATIN, 40)
     for i in range(6):
         a = 2.0 * np.pi * (i + 0.5) / 6.0
-        o = side.skin(vec(-77.5 + 6.39 * np.cos(a), 78.9 + 5.81 * np.sin(a)), 0.68)
-        b.turned(o, [0.0, -1.0, 0.28], [(-0.29, 0.26), (0.09, 0.26), (0.14, 0.2), (0.14, 0.01)], DEEP, 6)
-    strip(b, side, [(-81.0, 78.9), (-77.0, 78.8), (-74.0, 78.9)], ALLOY, 1.17, 0.99, pitch=0.43)
+        o = centre + 5.79 * (np.cos(a) * u + np.sin(a) * v) + 0.51 * w
+        b.turned(o, w, [(-0.22, 0.236), (0.085, 0.236), (0.13, 0.167), (0.13, 0.009)], DEEP, 6)
+    b.tube(
+        [
+            centre + 0.42 * w - 3.42 * u,
+            centre + 0.88 * w - 3.19 * u,
+            centre + 0.965 * w + 3.19 * u,
+            centre + 0.43 * w + 3.42 * u,
+        ],
+        0.45,
+        ALLOY,
+        8,
+        up=v,
+    )
 
     # A thin swept return on the end of the painted spoiler, with an
     # uninterrupted top skin and a satin underside visible from behind.
@@ -137,6 +398,8 @@ def coach_trim(car):
 
 
 def fit(car):
+    glazed_lid(car)
+    engine_bay(car)
     coach_trim(car)
     b = car.body
     nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
@@ -157,7 +420,9 @@ def fit(car):
             (76.6, 78),
         ],
     )
-    car.line(3, [(-38.0, 74), (-37, 81), (-36, 90)])
+    # Follow the tumblehome into the glass. The side and plan seam maps
+    # meet at the shoulder. Stop at that junction to avoid a second stroke.
+    car.line(3, [(-38.42, 70.34), (-38.39, 75.9), (-38.2, 81.3), (-37.9, 85.85)])
     car.line(0, [(-92, 44), (-84, 60), (-75, 69), (-59, 72), (-39, 71)])
     car.line(0, [(-217.0, 55), (-205, 55), (-183.0, 55), (-171.6, 53.3)])
     car.line(0, [(159.45, 52.0), (174, 46.4), (189, 44.3), (200, 43.2), (211, 42.65)])

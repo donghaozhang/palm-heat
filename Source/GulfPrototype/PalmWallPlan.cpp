@@ -877,8 +877,8 @@ FPalmWallPlan FPalmWallPlan::Of(const FPalmWallStretch& On)
         Odds[Heaps] = Room > 330.f ? On.Bills * .6f : 0.f;
         Odds[Few] = Room > 124.f && Room <= 330.f ? On.Bills * 1.1f : 0.f;
         Odds[Notes] = On.Bills * (Room > 330.f ? .4f : .7f);
-        Odds[Long] = Room > 360.f && H.Murals < On.Bigs ? On.Paint * .85f : 0.f;
-        Odds[Tall] = Room > 150.f && H.Creatures < On.Bigs ? On.Paint * .55f : 0.f;
+        Odds[Long] = Room > 360.f && H.Murals < On.Bigs ? On.Paint * 1.14f : 0.f;
+        Odds[Tall] = Room > 150.f && H.Creatures < On.Bigs ? On.Paint * .81f : 0.f;
         Odds[Names] = On.Paint * (Room > 330.f ? .3f : .8f);
         // Never the same twice running, if there is anything else.
         float All = 0.f;

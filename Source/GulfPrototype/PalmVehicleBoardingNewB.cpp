@@ -60,6 +60,9 @@ static FAutoConsoleVariableRef CVarPalmBoardLevel(TEXT("palm.Board.Level"), GPal
 static int32 GPalmBoardFlat = 1;
 static FAutoConsoleVariableRef CVarPalmBoardFlat(TEXT("palm.Board.Flat"), GPalmBoardFlat,
     TEXT("1: getting out, the shoes he ends on lie flat on the ground there. 0: as they are in his standing clip, the right one a centimetre up and two degrees askew."));
+static int32 GPalmBoardWay = 1;
+static FAutoConsoleVariableRef CVarPalmBoardWay(TEXT("palm.Board.Way"), GPalmBoardWay,
+    TEXT("1: every step on the way to the door stands on the ground that is there, however much higher or lower than beside the car. 0: more than thirty centimetres off he walks at the height of the ground beside the car, through a slope or above it."));
 static int32 GPalmBoardRoom = 1;
 static FAutoConsoleVariableRef CVarPalmBoardRoom(TEXT("palm.Board.Room"), GPalmBoardRoom,
     TEXT("1: head and shoulders give way to the edge of the leaf where it swings past them, and the knees turn away from the inside of it. 0: they go into it by up to three centimetres, as before."));
@@ -1644,6 +1647,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     }
     const float Rest = FloorStance + Raised + AnkleUp;
     const float Z0 = FloorStance + Raised + PelvisUp;
+    float Near = FloorStance;           // how high the ground is thereabouts
     // One step on the street, from where the shoe is by then. It clears what is on its way: the lift is as high as the edge of a kerb asks for.
     const auto SetDown = [&](int32 Leg, FNbPiece& Pc, const FVector2D& Point, float Toe, float LiftCm)
     {
@@ -1656,7 +1660,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             Pc.P[0] = FVector(Point.X, Point.Y, Floor + Raised + AnkleUp);
             return Floor;
         }
-        const FTread Down = Tread(Point, Toe, FloorStance);
+        const FTread Down = Tread(Point, Toe, Near);
         Pc.P[0] = Down.Ankle;
         Pc.Lies = Down.Lies;
         Pc.Rise = S.Street.Up;
@@ -1738,13 +1742,34 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         S.PelZ.Add(0.f, float(P0.Z));
 
         const auto PaceAt = [&S](float Tm) { return (S.Along(Tm + .01f) - S.Along(Tm - .01f)) / .02f; };
-        const auto StepTo = [&](int32 Leg, float From, float To, const FVector2D& Point, float ToeYaw, float LiftCm, float FoldBy)
+        // On a slope the ground changes by a metre on the way. It is asked for every quarter of a metre, each time from what it was there before.
+        constexpr float NbEvery = 25.f;
+        TArray<float> Floors;
+        if (GPalmBoardWay != 0 && S.Street.bOn)
+            for (float D = 0.f, Floor = FloorStart; ; D += NbEvery)
+            {
+                FVector2D Dir;
+                const float High = FloorAt(S.WayPoint(D, Dir), Floor);
+                if (FMath::Abs(High - Floor) < NbThing) Floor = High;
+                Floors.Add(Floor);
+                if (D >= WayLength) break;
+            }
+        const auto FloorBy = [&](float D)
         {
+            const float At = FMath::Clamp(D / NbEvery, 0.f, float(FMath::Max(0, Floors.Num() - 1)));
+            const int32 I = FMath::FloorToInt(At);
+            return Floors.Num() == 0 ? FloorStance : FMath::Lerp(Floors[I], Floors[FMath::Min(I + 1, Floors.Num() - 1)], At - I);
+        };
+
+        const auto StepTo = [&](int32 Leg, float From, float To, const FVector2D& Point, float ToeYaw, float LiftCm, float FoldBy, float Thereabouts)
+        {
+            Near = Thereabouts;
             FNbPiece Pc;
             Pc.T0 = FMath::Max(From, Free[Leg]);
             Pc.T1 = FMath::Max(To, Pc.T0 + .14f);
             Pc.Fold = FoldBy;
             const float Floor = SetDown(Leg, Pc, Point, ToeYaw, LiftCm);
+            Near = FloorStance;
             S.Foot[Leg].Pieces.Add(Pc);
             if (Pc.T1 < Dur - .02f && Pc.T1 > S.PelZ.K.Last().T + .05f) S.PelZ.Add(Pc.T1, Floor + Raised + PelvisUp - 2.5f);
             S.Foot[Leg].Yaw.Add(Pc.T0, YawNow[Leg]);
@@ -1780,7 +1805,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             const float LiftNow = bRun ? FMath::Clamp(Lift * (Spot - Place[Leg]) / 150.f, 5.f, Lift) : Lift;
 
             const float FoldNow = bRun ? .42f * NbRamp(PaceAt(.5f * (FMath::Max(Up, Free[Leg]) + Down)), 250.f, 600.f) : 0.f;
-            if (K == N) StepTo(0, Up, Down, StanceLeft, NbStanceToeLeft, LiftNow, FoldNow);
+            if (K == N) StepTo(0, Up, Down, StanceLeft, NbStanceToeLeft, LiftNow, FoldNow, FloorStance);
             else
             {
                 FVector2D Dir;
@@ -1789,14 +1814,14 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
 
                 const float Turned = K == N - 1 ? .5f : K == N - 2 ? .18f : 0.f;
                 if (Turned > 0.f) ToeYaw += Turned * float(FMath::FindDeltaAngleDegrees(double(ToeYaw), double(Leg == 0 ? NbStanceToeLeft : NbStanceToeRight)));
-                StepTo(Leg, Up, Down, On + FVector2D(-Dir.Y, Dir.X) * (Leg == 0 ? -9.f : 9.f), ToeYaw, LiftNow, FoldNow);
+                StepTo(Leg, Up, Down, On + FVector2D(-Dir.Y, Dir.X) * (Leg == 0 ? -9.f : 9.f), ToeYaw, LiftNow, FoldNow, FloorBy(Spot));
             }
             Place[Leg] = Spot;
         }
 
         {
             const float Up = bRun ? FMath::Min(When(Place[1] + 55.f), Landed[0] + .01f) : Landed[0] + .01f;
-            StepTo(1, Up, FMath::Max(Up, Free[1]) + .18f, StanceRight, NbStanceToeRight, 5.f, 0.f);
+            StepTo(1, Up, FMath::Max(Up, Free[1]) + .18f, StanceRight, NbStanceToeRight, 5.f, 0.f, FloorStance);
         }
 
         if (bRun)

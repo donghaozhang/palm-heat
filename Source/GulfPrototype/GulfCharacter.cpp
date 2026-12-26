@@ -38,6 +38,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -72,6 +73,7 @@ constexpr float ClearTimes[] = {0,12,20,30,40,50}, LongClearTimes[] = {0,20,45,6
 TAutoConsoleVariable<int32> CVarStarsLong(TEXT("palm.Stars.Long"), 1, TEXT("0: nobody looks for him any more after 12 to 50 seconds, by the number of stars (as before). 1: after 20 to 90, so that they get round to the passages and the cars before they give up"));
 float ClearTime(int32 Stars) { return (CVarStarsLong.GetValueOnGameThread()!=0?LongClearTimes:ClearTimes)[FMath::Clamp(Stars,0,int32(UE_ARRAY_COUNT(ClearTimes))-1)]; }
 TAutoConsoleVariable<int32> CVarStarSteps(TEXT("palm.Stars.Steps"), 1, TEXT("0: all the stars go out in the same moment (as before). 1: one after the other while he hides, the last one at the time at which all of them used to"));
+TAutoConsoleVariable<int32> CVarRideLimp(TEXT("palm.RideEnd.Limp"), 1, TEXT("0: he who dies in a car or at its door lies beside it in the next picture, stiff (as before). 1: he goes limp where he is put down and falls"));
 }
 
 void AGulfCharacter::SetupAnimationDriver(USkeletalMeshComponent* Leader)
@@ -544,6 +546,13 @@ void AGulfCharacter::OnVehicleExit()
 
     Motion.Displaced();
     ReleaseMotionCommand();
+
+    // Shot at the wheel or with one leg out of the door: nobody saw him then, and his limbs were not let go of. Here he stands in the street again.
+    if (IsDead() && CVarRideLimp.GetValueOnGameThread()!=0 && FPalmMelee::HeroDown(*this,0.f,FDamageEvent(),nullptr))
+    {
+        Outfit->SetRelativeRotation(FRotator::ZeroRotator);
+        UE_LOG(LogTemp,Display,TEXT("PALM_RIDEEND limp at=%.0f,%.0f,%.0f"),GetActorLocation().X,GetActorLocation().Y,GetActorLocation().Z);
+    }
 }
 void AGulfCharacter::OpenParachute()
 {

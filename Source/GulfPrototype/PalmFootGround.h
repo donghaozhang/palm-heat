@@ -86,7 +86,7 @@ private:
     float Blend = 0.f, Drops = 0.f;
     float HipZ = 0.f, HipRate = 0.f, Reach = 0.f, ReachRate = 0.f;
     double HipAt = 0., HipGoes = 0.;            // the height in the world to which the floor of the clip is brought for the hip, and how fast that goes up or down
-    double HipAimed = 0., HipTop = 0.;          // where it was to be in the last picture, and how high the legs let it
+    double HipTop = 0.;                         // how high the legs let it
     bool bHipTop = false;
     float LookIn = 0.f;
     bool bNear = false, bOn = false, bShow = false, bHas = false, bPlayer = false, bRests = false;

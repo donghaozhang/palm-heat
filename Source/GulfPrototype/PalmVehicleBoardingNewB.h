@@ -29,6 +29,9 @@ struct FPalmBoardNewB
     // Out at the door the way he got in, last key first. It moves the place where he ends, and Pose does the rest; false leaves all as it was.
     static bool BeginOut(APalmVehicle& Car);
 
+    // The old way out, when there was no room for this one at either door or the car stands crooked: his knees bend until his head is under the edge of the roof.
+    static void Stoop(APalmVehicle& Car);
+
     // At the end of it: the leaf fell shut before, and was heard.
     static bool ShutOut(const APalmVehicle& Car);
 

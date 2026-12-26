@@ -32,7 +32,7 @@ private:
     FTransform MeshToWorld = FTransform::Identity;
     FPalmRun2GameIn Game;
     int32 MeetSerial = 0;
-    float MeetStepT = 0.f;
+    float MeetStepT = 0.f, MeetOther = -1.f;        // the second hand as far as it is up now, -1: nothing was met
     FVector MeetFromW[2] = { FVector::ZeroVector, FVector::ZeroVector }, MeetToW[2] = { FVector::ZeroVector, FVector::ZeroVector };
 
     float Mix = 0.f;
@@ -59,6 +59,8 @@ private:
     int32 Bone[BoneCount] = {};
     int32 Finger[2][4][3] = {};
     uint16 Serial = 0;
+    const UObject* Asset = nullptr;
+    uint64 SeenAt = 0;
     bool bResolved = false, bBones = false;
 };
 

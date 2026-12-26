@@ -47,11 +47,13 @@ private:
     FTransform World = FTransform::Identity;
     float Step = 0.f, Blend = 0.f;
     float Give = 0.f, GiveRate = 0.f;           // cm the hip is down so that no leg that carries is quite straight
-    double HipWas = 0.;                         // cm it was up or down all in all
+    float HipNow = 0.f, HipRate = 0.f;          // cm it is up or down all in all
     FVector Trails[2] = {FVector::ZeroVector, FVector::ZeroVector};        // cm a shoe in the air was off its way
     bool bMine = false, bOn = false, bHas = false, bWatched = false, bWasWatched = false;
     FKnee Clip[2], ClipWas[2], Shown[2], CameIn[2];
     double ClipLong[2] = {1., 1.};              // of the whole leg, how long it is in the clip
+    bool bHeld[2] = {false, false};             // the layer before holds the shoe there
+    float HeldWas[2] = {0.f, 0.f};
     FVector AnkleWas[2] = {FVector::ZeroVector, FVector::ZeroVector};      // in the world
     FSums Sums;
 

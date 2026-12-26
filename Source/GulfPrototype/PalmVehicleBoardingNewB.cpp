@@ -1804,7 +1804,10 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
                 Spot = K == N ? WayLength : FMath::Min(S.Along(Down) + FMath::Min(.2f * Travel, 26.f), WayLength - 6.f);
 
                 const float Quick = NbRamp(PaceAt(When(Place[Leg] + 47.f)), 350.f, 550.f);
-                Up = K == 1 ? .02f : FMath::Min(When(Place[Leg] + 55.f - 15.f * Quick), Landed[1 - Leg] + .01f);
+                // The shoe he came on is up on its toes already: it leaves before the leg is at its end, and not only when the hip is past it by as much as at a flat one.
+                const float Below = float(P0.Z - A0[Leg].Z) - 3.f, Long = float(NbLegMost(S.Rig[Leg]));
+                const float Far = K == 2 && GPalmBoardLevel != 0 ? FMath::Max(12.f, FMath::Sqrt(FMath::Max(0.f, Long * Long - Below * Below)) - 16.f) : 1.e3f;
+                Up = K == 1 ? .02f : FMath::Min(When(FMath::Min(Place[Leg] + 55.f - 15.f * Quick, Place[Leg] + Far)), Landed[1 - Leg] + .01f);
                 if (Quick > .5f) S.FlightTo = FMath::Max(S.FlightTo, Down);
             }
             else

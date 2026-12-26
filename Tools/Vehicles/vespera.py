@@ -41,7 +41,7 @@ def pod(car, s):
     # Form a gently crowned metal lid, rolled leading edge and tapered side
     # cheeks right down into the bonnet. Each cell has its own recessed seat.
     b = car.moving
-    t = np.linspace(-1.0, 1.0, 31)
+    t = np.linspace(-1.0, 1.0, 45)
     top = car.views["top"]
 
     # Fit the outer skin in its *closed* position and apply the inverse
@@ -59,7 +59,12 @@ def pod(car, s):
             65.36 + d * (u - 153.0) + c * (z + gap - 65.36),
         )
 
-    brow = [lid(x, 16.03 + 0.019 * (x - 153.0), 0.249) for x in np.linspace(153.17, 187.92, 15)]
+    # Refine the compound curvature, then lift just the rolled lip by
+    # 1.5 mm. Its visible edge must clear the crease at full closure.
+    brow = [
+        lid(x, 16.03 + 0.019 * (x - 153.0), 0.25 + 0.15 * np.exp((x - 187.92) / 2.0))
+        for x in np.linspace(153.17, 187.92, 25)
+    ]
     front = brow[-1]
     brow.extend([front + [0.22, 0.0, -0.18], front + [0.25, 0.0, -0.61], front + [-0.34, 0.0, -0.95]])
 
@@ -114,7 +119,7 @@ def quarter(car):
             side=s,
             span=28,
             lift=0.55,
-            beneath=6.0,
+            beneath=8.0,
             bead=0.32,
             datum=web,
             pitch=1.23,
@@ -127,7 +132,7 @@ def quarter(car):
             v = y + 0.026 * np.abs(x + 66.0)
             h = web(x, s * v)
             r = vec(x, v * s, h)
-            back = vec(0.0, -1.51 * s, 1.42 - 0.15 * j)
+            back = vec(0.0, -1.51 * s, 1.59 - 0.085 * j)
             edge = vec(0.0, 0.39 * s, 1.41)
             points = [
                 r + back - [0.0, 0.0, 1.4],
@@ -228,7 +233,225 @@ def quarter(car):
         b.tube(wrap[:, 0], 0.245, SEAL, 6)
 
 
+def waist(car):
+    # The inner scraper follows the moving window. The padded rear corner
+    # stays on the pillar and clears the path of the frameless glass.
+    b, top = car.body, car.views["top"]
+    for s, door, side in flanks(car):
+        sash = formed(
+            door,
+            side,
+            [
+                (-31.48, 82.8, 85.9),
+                (-29.44, 81.56, 85.74),
+                (-19.4, 81.19, 85.02),
+                (-5.0, 80.7, 84.51),
+                (23.0, 80.2, 84.41),
+                (40.0, 80.18, 84.95),
+                (52.7, 80.21, 84.24),
+                (57.4, 80.38, 83.49),
+                (60.0, 80.75, 83.11),
+                (62.12, 81.27, 82.8),
+                (63.78, 81.84, 82.09),
+            ],
+            SEAL,
+            lift=0.71,
+            beneath=1.85,
+            span=6,
+            limits=(67.0, 88.0),
+            rounds=9,
+            pitch=1.22,
+        )
+        door.tube(sash[:, 0], 0.255, SATIN, 7, up=side.normal)
+        door.tube(sash[:, 1] + 0.17 * side.normal, 0.138, EDGE, 5, up=side.normal)
+        formed(
+            b,
+            side,
+            [
+                (82.35, -38.61, -33.1),
+                (84.16, -39.1, -32.48),
+                (90.3, -38.56, -32.69),
+                (98.0, -35.77, -32.36),
+                (101.21, -33.8, -30.65),
+                (102.88, -31.3, -28.2),
+            ],
+            SEAL,
+            cross=True,
+            span=5,
+            limits=(48.0, 87.0),
+            pitch=1.14,
+            lift=0.52,
+            beneath=1.39,
+        )
+        # Return the fender into the screen base. The steering shroud
+        # touches the cutout under the left pillar. Bridge the opening on
+        # the fixed panel, stopping short of the moving door at X=65.
+        formed(
+            b,
+            top,
+            [
+                (65.8, 76.38, 79.77),
+                (66.44, 74.5, 83.5),
+                (69.0, 73.08, 84.61),
+                (73.1, 72.4, 84.85),
+                (77.93, 72.68, 84.39),
+                (82.6, 74.15, 82.05),
+                (84.24, 76.0, 79.17),
+            ],
+            PEARL,
+            side=s,
+            span=12,
+            pitch=0.65,
+            slot=1,
+            lift=0.245,
+            beneath=1.46,
+            rounds=22,
+            limits=(70.0, 87.4),
+        )
+        # A folded door-top ledge sits over the old lower lip of the
+        # glass. Keep its outside edge below the moving weatherstrip.
+        formed(
+            door,
+            top,
+            [
+                (-31.49, 78.58, 81.78),
+                (-30.07, 77.89, 86.5),
+                (-16.47, 76.43, 86.0),
+                (3.33, 75.69, 84.32),
+                (28.0, 74.0, 83.6),
+                (39.14, 73.53, 82.6),
+                (50.9, 73.16, 81.53),
+                (58.4, 73.0, 80.16),
+                (63.27, 74.67, 77.14),
+            ],
+            PEARL,
+            side=s,
+            slot=1,
+            span=10,
+            pitch=1.27,
+            lift=0.235,
+            limits=(69.0, 87.7),
+            rounds=10,
+            beneath=1.26,
+        )
+        # Flush mirror gusset with a smaller supporting foot than the glass.
+        formed(
+            door,
+            side,
+            [
+                (44.22, 71.54, 72.81),
+                (46.95, 69.46, 74.53),
+                (50.3, 69.84, 75.4),
+                (53.17, 72.17, 75.61),
+                (55.71, 74.91, 75.57),
+            ],
+            SEAL,
+            lift=0.46,
+            beneath=1.29,
+            span=5,
+            limits=(71.0, 90.0),
+        )
+        # A thin painted bolster under the main side opening closes the
+        # corners cut into the original pressing behind the grille frame.
+        formed(
+            b,
+            side,
+            [
+                (-89.68, 42.46, 58.6),
+                (-87.28, 40.31, 61.87),
+                (-78.0, 39.55, 62.13),
+                (-52.0, 39.4, 62.32),
+                (-35.24, 39.88, 62.14),
+                (-33.1, 41.12, 60.71),
+            ],
+            PEARL,
+            lift=0.15,
+            beneath=2.8,
+            span=10,
+            slot=1,
+            pitch=1.57,
+            datum=lambda x, z: 93.39 - 0.049 * (x + 35.0) - 0.0061 * (z - 54.0) ** 2,
+        )
+        # A fixed seal along the roof rail runs into the leading pillar.
+        # The window itself remains attached to the frameless door.
+        formed(
+            b,
+            side,
+            [
+                (-34.22, 99.36, 101.29),
+                (-31.81, 101.5, 103.64),
+                (-25.02, 102.01, 104.18),
+                (-7.0, 102.1, 104.06),
+                (7.0, 101.72, 103.83),
+                (15.0, 101.03, 103.37),
+                (20.0, 99.66, 102.31),
+                (26.73, 97.2, 100.71),
+                (32.0, 95.44, 98.49),
+                (43.5, 90.57, 93.94),
+                (53.36, 86.34, 89.35),
+                (61.3, 83.1, 85.12),
+            ],
+            SEAL,
+            limits=(52, 77),
+            span=5,
+            pitch=1.28,
+            lift=0.37,
+            beneath=1.57,
+            rounds=6,
+        )
+    # Continue the windscreen gasket smoothly across the top of the roof.
+    lip = formed(
+        b,
+        top,
+        [
+            (-57.7, 27.66, 31.55),
+            (-52.16, 27.13, 30.84),
+            (-44.3, 28.29, 31.74),
+            (-25.77, 29.1, 32.55),
+            (0.0, 29.51, 32.67),
+            (25.77, 29.1, 32.55),
+            (44.3, 28.29, 31.74),
+            (52.16, 27.13, 30.84),
+            (57.7, 27.66, 31.55),
+        ],
+        SEAL,
+        cross=True,
+        span=4,
+        pitch=1.4,
+        limits=(94, 112),
+        lift=0.29,
+        beneath=1.53,
+    )
+    b.tube(lip[:, 0], 0.13, SATIN, 5)
+    # A continuous recessed intake at the foot of the wiper. A separate
+    # seal across the bonnet avoids notches from the original wiper recess.
+    lip = formed(
+        b,
+        top,
+        [
+            (-60.7, 107.32, 109.16),
+            (-52.0, 106.42, 111.2),
+            (-28.0, 106.2, 112.6),
+            (-15.0, 106.37, 113.34),
+            (0.0, 106.66, 113.36),
+            (15.0, 106.37, 113.34),
+            (28.0, 106.2, 112.6),
+            (52.0, 106.42, 111.2),
+            (60.7, 107.32, 109.16),
+        ],
+        SEAL,
+        lift=0.29,
+        beneath=4.15,
+        span=4,
+        cross=True,
+        pitch=2.3,
+        datum=lambda x, y: 80.25 - 0.00012 * y * y - 0.097 * (x - 107.5),
+    )
+    b.tube(lip[:, -1], 0.195, SATIN, 6)
+
+
 def fit(car):
+    waist(car)
     quarter(car)
     b = car.body
     nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
@@ -248,7 +471,6 @@ def fit(car):
             (63.4, 82.5),
         ],
     )
-    car.line(0, [(86.0, 61.7), (79, 72.8), (65.0, 77.8), (54.0, 78.4)])
     car.line(
         0,
         [
@@ -369,30 +591,40 @@ def fit(car):
         # clipped lower corner leaves room for the front wheel opening.
         wedge = sample_path(
             [
-                (66.19, 57.5),
-                (69.91, 55.7),
-                (79.43, 55.33),
-                (87.01, 64.3),
-                (88.3, 70.6),
-                (84.53, 72.0),
-                (67.6, 72.16),
-                (66.13, 69.01),
+                (65.89, 54.2),
+                (67.0, 51.7),
+                (76.43, 51.1),
+                (83.34, 54.61),
+                (86.76, 61.25),
+                (90.08, 68.44),
+                (90.57, 71.9),
+                (87.61, 73.7),
+                (68.11, 74.26),
+                (65.93, 72.48),
             ],
-            1.06,
+            1.32,
             True,
         )
 
         def extractor(x, z):
-            return 88.6 - 0.08 * (x - 68.0) - 0.021 * (z - 61.0) + 0.0032 * (x - 76.0) ** 2
+            return 88.69 - 0.023 * (x - 68.0) - 0.029 * (z - 61.0) - 0.0022 * (z - 61.0) ** 2
 
-        panel(b, side, wedge, PEARL, 0.16, extractor, 6, slot=1)
-        ring = side.xyz(*wedge.T, extractor(*wedge.T) + 0.16)
-        b.grid([ring - 4.0 * side.normal, ring], PEARL, ring - ring.mean(0), 1)
-        for j in range(4):
-            z = 58.65 + j * 3.35
-            slit = [(68.12, z), (74.54, z), (80.41 + j * 1.79, z)]
-            strip(b, side, slit, SEAL, 1.45, 0.69, extractor)
-            strip(b, side, np.asarray(slit) + [0, -0.85], ALLOY, 0.28, 0.91, extractor)
+        panel(b, side, wedge, PEARL, 0.18, extractor, 7, slot=1)
+        ring = side.xyz(*wedge.T, extractor(*wedge.T) + 0.18)
+        b.grid([ring - 5.3 * side.normal, ring], PEARL, ring - ring.mean(0), 1)
+        for j in range(5):
+            z = 54.4 + j * 3.93
+            uv = oval(24, 0.58) * [4.33 + j * 1.22, 1.01] + [73.35 + 1.18 * j, z]
+            panel(b, side, uv, SEAL, 0.53, extractor, 3)
+            strip(
+                b,
+                side,
+                [(69.64, z - 0.79), (73.61 + j, z - 0.94), (77.33 + j * 2.22, z - 0.81)],
+                ALLOY,
+                0.30,
+                0.75,
+                extractor,
+            )
 
         def aft(x, z):
             return 87.58 + 0.155 * (x + 218.0) - 0.001 * (x + 195.0) ** 2 - 0.013 * (z - 59.0)

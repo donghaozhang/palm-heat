@@ -950,6 +950,19 @@ static bool NbWalled(const APalmVehicle& Car, const ACharacter& Who, const FVect
     return Found.ContainsByPredicate([](const FOverlapResult& Each) { return Each.bBlockingHit && !(Each.GetActor() && Each.GetActor()->IsA<ACharacter>()); });
 }
 
+// The edge of a kerb reaches into his capsule. He stands so much higher then, the round end of it on that edge.
+static bool NbPerches(const APalmVehicle& Car, const ACharacter& Who, FVector& At)
+{
+    const UCapsuleComponent* const Capsule = Who.GetCapsuleComponent();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmBoardOutPerches), false, &Car);
+    Query.AddIgnoredActor(&Who);
+    FHitResult Edge;
+    if (!Car.GetWorld()->SweepSingleByChannel(Edge, At + FVector(0., 0., 26.), At - FVector(0., 0., 6.), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Query)
+        || Edge.bStartPenetrating || Edge.ImpactNormal.Z < .65) return false;
+    At.Z = Edge.Location.Z + 2.15;
+    return true;
+}
+
 bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
 {
     GNb = FNbState();
@@ -1021,7 +1034,8 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
             }
         if (!bLevel) { ++Uneven; continue; }
         Try.Z = Floor.ImpactPoint.Z + Half + 4.f;
-        if (Turn < Tries ? !Car.DoorIsClear(Car.Driver, Try) : NbWalled(Car, *Car.Driver, Try)) { ++Barred; continue; }
+        const auto Free = [&] { return Turn < Tries ? Car.DoorIsClear(Car.Driver, Try) : !NbWalled(Car, *Car.Driver, Try); };
+        if (!Free() && !(Street.bOn && NbPerches(Car, *Car.Driver, Try) && Free())) { ++Barred; continue; }
         Place = Try;
         bPlace = true;
         bAmong = Turn >= Tries;
@@ -1050,7 +1064,10 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     if (!bPlace) return Not(TEXT("place"));
     if (bClose) Place = Stance;
     if (FHitResult Floor; Street.bOn && Car.Surface(Place - FVector(0., 0., Half + 4.), Floor) && Floor.ImpactNormal.Z > .65)      // as high as he stands when he walks on from there
+    {
         Place.Z = Floor.ImpactPoint.Z + Half + 2.15 + Car.Driver->GetCapsuleComponent()->GetScaledCapsuleRadius() * (1. / Floor.ImpactNormal.Z - 1.);
+        if (FVector On = Place; NbPerches(Car, *Car.Driver, On) && On.Z > Place.Z + .5) Place.Z = On.Z;
+    }
 
     // Not back into the stride he got in with.
     const TArray<FTransform> Keep = Rider->BoneSpaceTransforms, Stood = Car.StandingBones;

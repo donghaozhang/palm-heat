@@ -45,13 +45,22 @@ constexpr float ReachMost = 11.f, ReachShare = .99f;
 constexpr float LandHigh = 3.f, LandRises = 40.f, LandGoes = 125.f;     // it has come down
 constexpr float StaysHigh = 5.5f, StaysRises = 15.f, StaysGoes = 45.f;  // or it stands on its toes
 constexpr float LiftHigh = 4.5f, LiftRises = 6.f;                       // it goes up: this high, or over FreeHigh and still rising
+constexpr float HeelBack = 5.5f, TipFore = 7.f, TipSide = 3.f, SoleHigh = 1.5f;        // the heel behind the ankle, the big toe before the ball and beside it, and how high the ball is in a flat shoe
+constexpr float HeelToes = 1.f, HeelLands = 1.2f, HeelLeaves = 2.2f, HeelRises = 30.f, HeelPeels = 4.f;     // the toes are up by that; the heel has come down, and goes up; not one that the lock itself has off the ground
+constexpr float TipBall = .3f, TipLeaves = .6f, TipLands = 40.f;         // the ball is off the ground by that; the tip has left it; and cm/s, faster and it goes on through the air
+constexpr float ToesFrom = 3.f, ToesLess = 2.f, PeelLifts = .3f;         // the heel is up by that, and he stands on his toes; cm to the degree
+constexpr float LandNear = 6.f;                                         // neither on the heel nor on the tip while it is still that far from the clip
+constexpr float Touches = .4f;                                          // a sole this high is on the ground
 constexpr float FarMost = 14.f, FarTurn = 38.f, FarUtmost = 30.f;       // off the clip: from here on it goes after him as soon as the other shoe has him, and from the last on in any case
 constexpr float BearsAfter = .03f;                                      // the other one has him
 constexpr float GoTakes = .22f, GoLift = 5.f, GoAhead = .10f;           // the step it does then, and so far ahead of the way the clip drifts
-constexpr float GoRises = .18f;                                         // for that share of it the shoe only comes up. Before it is off the ground it goes nowhere
+constexpr float GoRises = .18f, GoLands = .85f;                         // before that share of it the shoe only comes up, and after it only goes down. On the ground it goes nowhere
 constexpr float SwingTakes = .055f, SwingRate = 100.f;                  // in the air the rest of it goes, beginning with the pace the shoe has on the ground
 constexpr float AimMost = 12.f;                                         // it comes down so far before the clip that the clip has passed it at half the step
-constexpr float LiftRate = 130.f, SwingLow = 0.f;                       // cm/s, cm
+constexpr float OutAhead = .034f;                                       // the leg will be out by then: up with the shoe while there is still time for it
+constexpr float LiftRate = 130.f;                                       // cm/s
+constexpr float SwingLow = 1.5f, SwingSlow = 20.f, SwingFast = 70.f;   // cm over the ground, for one that goes along it so fast
+constexpr float LiftFrom = 1.5f, LiftTo = 6.5f;                         // cm: the higher the clip has its lowest place, the less it needs
 constexpr float LooseWaits = .034f;                                     // let go while the clip still has it on the ground: it comes up first here too
 constexpr float HipMost = 7.f, HipShare = .5f, LegMost = .965f;         // the hip gives that share of what a leg lacks, the heel the rest. No leg gets straighter than that by what is done here: the ground may lie lower than the clip has it
 constexpr float PeelMost = 55.f, PeelFlat = 26.f, PeelComes = 700.f, PeelBack = 420.f;        // degrees the heel comes up, the slope from the ball to the ankle of a flat shoe, and deg/s up and down
@@ -59,6 +68,13 @@ constexpr float TurnsFrom = 120.f, StopsFrom = 30.f;                    // deg/s
 constexpr float TakesHold = .05f, LetsGo = .10f, LoadTakes = .05f;      // of FPalmFootPlan
 
 float GaitEase(float Dt, float Seconds) { return 1.f - FMath::Exp(-Dt / Seconds); }
+
+FTransform GaitRest(const FBoneContainer& Bones, FCompactPoseBoneIndex Bone)
+{
+    FTransform At = Bones.GetRefPoseTransform(Bone);
+    for (FCompactPoseBoneIndex Up = Bones.GetParentBoneIndex(Bone); Up.IsValid(); Up = Bones.GetParentBoneIndex(Up)) At = At * Bones.GetRefPoseTransform(Up);
+    return At;
+}
 
 FVector GaitFront(const FBoneContainer& Bones, FCompactPoseBoneIndex Thigh)
 {
@@ -79,6 +95,8 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     const bool bFeet = bMine && bLegs && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && !Owner->bIsCrouched && !(bLock && PalmStagger::Holds(*Owner));        // who reels sees to his feet himself
     Amount = FMath::Clamp(Amount + (bFeet && bWeight ? Dt / .15f : -Dt / .12f), 0.f, 1.f);
     Grip = FMath::Clamp(Grip + (bFeet && bPlant ? Dt / .08f : -Dt / .10f), 0.f, 1.f);
+    const auto Fresh = [](const FShoe& S) { return S.Keep.SizeSquared() < .25 && FMath::Abs(S.Turn) < 1.f && S.Step < 0.f; };
+    if (bLock && bFeet && bPlant && Fresh(Shoes[0]) && Fresh(Shoes[1])) Grip = 1.f;        // nothing to blend in: who comes down from a jump stands at once
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
         Amount = Grip = Step = Stood = Swing = Whirl = Pace = Drives = Calm = Rough = 0.f;
@@ -110,8 +128,7 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
         const float Round = float(FMath::FindDeltaAngleDegrees(UnderWas.Rotator().Yaw, UnderNow.Rotator().Yaw));
         for (FShoe& S : Shoes)
         {
-            S.Anchor = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(S.Anchor));
-            S.Was = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(S.Was));
+            for (FVector* const At : {&S.Anchor, &S.Was, &S.Spot, &S.SpotWas[AtBall], &S.SpotWas[AtHeel], &S.SpotWas[AtTip], &S.SpotShown[AtBall], &S.SpotShown[AtHeel], &S.SpotShown[AtTip]}) *At = UnderNow.TransformPosition(UnderWas.InverseTransformPosition(*At));
             S.Heading += Round;
         }
     }
@@ -200,7 +217,15 @@ void FPalmGaitPose::FindBones(const FBoneContainer& Bones)
         Ball[I] = Find(Legs[3][I]);
         Elbow[I] = Find(Elbows[I]);
         bBones &= Elbow[I] != INDEX_NONE && Thigh[I] != INDEX_NONE && Calf[I] != INDEX_NONE && Foot[I] != INDEX_NONE && Ball[I] != INDEX_NONE;
-        if (bBones) ThighFront[I] = GaitFront(Bones, FCompactPoseBoneIndex(Thigh[I]));
+        if (!bBones) continue;
+        ThighFront[I] = GaitFront(Bones, FCompactPoseBoneIndex(Thigh[I]));
+        const FTransform InFoot = GaitRest(Bones, FCompactPoseBoneIndex(Foot[I]));
+        const FTransform InToes = GaitRest(Bones, FCompactPoseBoneIndex(Ball[I]));
+        const FVector A = InFoot.GetLocation(), B = InToes.GetLocation(), Way = (B - A).GetSafeNormal2D();
+        HeelIn[I] = InFoot.InverseTransformPosition(FVector(A.X, A.Y, 0.) - Way * double(HeelBack));
+        const FVector In = FVector(-Way.Y, Way.X, 0.) * (FVector::DotProduct(FVector(-Way.Y, Way.X, 0.), FVector(B.X, B.Y, 0.)) > 0. ? -1. : 1.);        // the side of the other shoe
+        TipIn[I] = InToes.InverseTransformPosition(FVector(B.X, B.Y, 0.) + Way * double(TipFore) + In * double(TipSide));
+        ToesFore[I] = InToes.InverseTransformVectorNoScale(Way);
     }
 }
 
@@ -282,44 +307,81 @@ void FPalmGaitPose::Drag(const FVector (&Ground)[2], const float (&Points)[2], c
     }
 }
 
-/** The lock. A shoe on the ground does not move; it only turns on its ball. It goes when the clip lifts it, or with a step of its own when it is too far off and the other one has him. */
-void FPalmGaitPose::Hold(const FVector (&Ground)[2], const float (&Points)[2], const float (&Low)[2], float Dt)
+/** The lock. A shoe on the ground does not move; it only turns on what it stands on, the heel, the ball or the tip. It goes when the clip lifts it, or with a step of its own when it is too far off and the other one has him. */
+void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
 {
     const float Allowed = GoesPerSpeed * float(Last.Size());
     const FVector Course = Last.GetSafeNormal();
     FVector Drifts = FVector::ZeroVector;
-    bool bUp[2], bLands[2];
+    bool bUp[2], bOn[2][Spots];
+    float Fast[2];
     int32 Stand = 0;
+    const auto Flat = [](const FVector& V) { return FVector(V.X, V.Y, 0.); };
+    const auto Shown = [&](int32 I, int32 Spot) { return Soles[I].At[AtBall] + Shoes[I].Keep + FQuat(FVector::UpVector, FMath::DegreesToRadians(double(Shoes[I].Turn))).RotateVector(Soles[I].At[Spot] - Soles[I].At[AtBall]); };
+    const auto Stands = [&](int32 I, int32 Spot, const FVector& At)
+    {
+        FShoe& S = Shoes[I];
+        S.bDown = true;
+        S.Pivot = Spot;
+        S.Spot = At;
+        S.Heading = Soles[I].Points + S.Turn;
+    };
     for (int32 I = 0; I < 2; ++I)
     {
         FShoe& S = Shoes[I];
-        const FVector Runs = S.bSeen ? FVector((Ground[I].X - S.Was.X) / Dt, (Ground[I].Y - S.Was.Y) / Dt, 0.) : FVector::ZeroVector;
-        const float Rises = S.bSeen ? (Low[I] - S.High) / Dt : 0.f, Goes = float(Runs.Size());
-        const bool bFore = FVector::DotProduct(Runs, Course) >= 0.;        // else the clip only takes it back faster than he goes, and it stands
-        const bool bStays = S.bSeen && Low[I] < StaysHigh && FMath::Abs(Rises) < StaysRises && Goes < StaysGoes;       // on its toes maybe, but it stands
-        S.Off = bFore && Goes > FreeGoes + Allowed ? S.Off + Dt : 0.f;
-        bUp[I] = !bStays && (Low[I] > LiftHigh || (Low[I] > FreeHigh && Rises > LiftRises) || (Low[I] > FreeLowest && (Rises > FreeRises || (Rises > FreeLifts && Goes > FreeDrifts + Allowed))) || S.Off > FreeAfter);
-        bLands[I] = bStays || (S.bSeen && !bUp[I] && Low[I] < LandHigh && FMath::Abs(Rises) < LandRises && (!bFore || Goes < LandGoes + Allowed));
-        if (bLands[I] || (S.bDown && !bUp[I]))
+        const FSole& Sole = Soles[I];
+        FVector Runs[Spots];
+        float Rises[Spots], Goes[Spots];
+        bool bFore[Spots];        // else the clip only takes it back faster than he goes, and it stands
+        for (int32 Spot = 0; Spot < Spots; ++Spot)
         {
-            Drifts += Runs;
+            Runs[Spot] = S.bSeen ? Flat(Sole.At[Spot] - S.SpotWas[Spot]) / Dt : FVector::ZeroVector;
+            Rises[Spot] = S.bSeen ? (Sole.Low[Spot] - S.LowWas[Spot]) / Dt : 0.f;
+            Goes[Spot] = float(Runs[Spot].Size());
+            bFore[Spot] = FVector::DotProduct(Runs[Spot], Course) >= 0.;
+        }
+        const float Low = Sole.Low[AtBall], Up = Rises[AtBall], Quick = Goes[AtBall];
+        const bool bStays = S.bSeen && Low < StaysHigh && FMath::Abs(Up) < StaysRises && Quick < StaysGoes;       // on its toes maybe, but it stands
+        S.Off = bFore[AtBall] && Quick > FreeGoes + Allowed ? S.Off + Dt : 0.f;
+        bUp[I] = !bStays && (Low > LiftHigh || (Low > FreeHigh && Up > LiftRises) || (Low > FreeLowest && (Up > FreeRises || (Up > FreeLifts && Quick > FreeDrifts + Allowed))) || S.Off > FreeAfter);
+        bOn[I][AtBall] = bStays || (S.bSeen && !bUp[I] && Low < LandHigh && FMath::Abs(Up) < LandRises && (!bFore[AtBall] || Quick < LandGoes + Allowed));
+        // One that comes down heel first stands on it already while its toes are still up, and so does one he comes round on. And one that goes stands on its tip to the last.
+        const bool bHeel = S.bDown && S.Pivot == AtHeel, bFlies = !S.bDown;
+        bOn[I][AtHeel] = S.bSeen && Low - Sole.Low[AtHeel] > SoleHigh + HeelToes && Sole.Low[AtHeel] < (bHeel ? HeelLeaves : HeelLands) && Rises[AtHeel] < HeelRises && (bHeel || !bFore[AtHeel] || Goes[AtHeel] < LandGoes + Allowed)
+            && S.Peel < HeelPeels && !(bHeel && S.bOut);
+        bOn[I][AtTip] = S.bSeen && Low - Sole.Low[AtTip] > SoleHigh + TipBall && Sole.Low[AtTip] < (bFlies ? Touches : TipLeaves) && (!bFore[AtTip] || Goes[AtTip] < (bFlies ? TipLands : LandGoes) + Allowed);
+        Fast[I] = Goes[Sole.Low[AtHeel] < FMath::Min(Sole.Low[AtTip], Low - SoleHigh) ? AtHeel : Sole.Low[AtTip] < Low - SoleHigh ? AtTip : AtBall];
+        if (S.bDown)
+        {
+            const FVector Kept = S.Keep;
+            S.Held += Dt;
+            if (S.Pivot != AtHeel)
+            {
+                S.Turn = FMath::Clamp(FMath::FindDeltaAngleDegrees(Sole.Points, S.Heading), -TurnMost, TurnMost);
+                S.Heading = Sole.Points + S.Turn;
+            }
+            else S.Turn *= FMath::Exp(-Dt / TurnFades);
+            S.Keep = FVector::ZeroVector;
+            S.Keep = Flat(S.Spot - Shown(I, S.Pivot));
+            S.Rate = ((S.Keep - Kept) / Dt).GetClampedToMaxSize(SwingRate);
+            const bool bToes = Sole.Low[AtHeel] - (Low - SoleHigh) + S.Peel * PeelLifts > (S.Pivot == AtTip ? ToesLess : ToesFrom);
+            const int32 Next = (S.Pivot != AtHeel ? !bUp[I] : bOn[I][AtBall]) ? (bToes ? int32(AtTip) : int32(AtBall)) : bOn[I][AtHeel] ? int32(AtHeel) : bOn[I][AtTip] ? int32(AtTip) : int32(INDEX_NONE);
+            const bool bPast = S.bOut && S.Pivot == AtTip;        // the leg is out: up with it, not along the ground
+            if (Next == INDEX_NONE || bPast)
+            {
+                S.bDown = false;
+                S.bGone = bPast;
+                S.Anchor = Shown(I, AtBall);
+                S.Loose = Low < FreeLowest && S.Pivot != AtHeel ? 0.f : 1.f;
+                Stance += (FMath::Clamp(S.Held, .1f, .6f) - Stance) * .35f;
+            }
+            else if (Next != S.Pivot) Stands(I, Next, Shown(I, Next));
+        }
+        if (S.bDown || bOn[I][AtBall])
+        {
+            Drifts += Runs[S.bDown ? S.Pivot : int32(AtBall)];
             ++Stand;
         }
-        S.Was = Ground[I];
-        S.High = Low[I];
-        S.bSeen = true;
-        if (!S.bDown) continue;
-        const FVector Want(S.Anchor.X - Ground[I].X, S.Anchor.Y - Ground[I].Y, 0.);
-        S.Rate = ((Want - S.Keep) / Dt).GetClampedToMaxSize(SwingRate);
-        S.Keep = Want;
-        S.Held += Dt;
-        const float Wide = FMath::FindDeltaAngleDegrees(Points[I], S.Heading);
-        S.Turn = FMath::Clamp(Wide, -TurnMost, TurnMost);
-        S.Heading = Points[I] + S.Turn;
-        if (!bUp[I]) continue;
-        S.bDown = false;
-        S.Loose = Low[I] < FreeLowest ? 0.f : 1.f;
-        Stance += (FMath::Clamp(S.Held, .1f, .6f) - Stance) * .35f;
     }
 
     // How the clip and the ground part company, if it goes on like that: along a wall, or in a bend.
@@ -348,55 +410,78 @@ void FPalmGaitPose::Hold(const FVector (&Ground)[2], const float (&Points)[2], c
     if (Goes != INDEX_NONE)
     {
         FShoe& S = Shoes[Goes];
+        S.From = Shown(Goes, AtBall);
+        S.TurnFrom = Soles[Goes].Points + S.Turn;
         S.bDown = S.bOut = false;
         S.Step = 0.f;
-        S.From = S.Anchor;
-        S.TurnFrom = S.Heading;
     }
 
     for (int32 I = 0; I < 2; ++I)
     {
         FShoe& S = Shoes[I];
+        const FSole& Sole = Soles[I];
+        const FVector Ground = Sole.At[AtBall];
+        const float Least = FMath::Min3(Sole.Low[AtBall] - SoleHigh, Sole.Low[AtHeel], Sole.Low[AtTip]);        // its lowest place
+        FVector Aim = FVector::ZeroVector;
         float High = 0.f;
         if (S.Step >= 0.f && bUp[I]) S.Step = -1.f;        // the clip takes it along
         if (S.Step >= 0.f)
         {
             S.Step += Dt;
-            const float Part = FMath::Clamp(S.Step / (bStill ? StepTakes : GoTakes), 0.f, 1.f), On = FMath::SmoothStep(GoRises, 1.f, Part);
-            const FVector To = Ground[I] + Lasts * double(GoAhead), At = FMath::Lerp(S.From, To, double(On)), Want(At.X - Ground[I].X, At.Y - Ground[I].Y, 0.);
+            const float Part = FMath::Clamp(S.Step / (bStill ? StepTakes : GoTakes), 0.f, 1.f), On = FMath::SmoothStep(GoRises, GoLands, Part);
+            const FVector To = Ground + Lasts * double(GoAhead), Want = Flat(FMath::Lerp(S.From, To, double(On)) - Ground);
             S.Rate = ((Want - S.Keep) / Dt).GetClampedToMaxSize(SwingRate);
             S.Keep = Want;
-            S.Turn = FMath::Clamp(FMath::FindDeltaAngleDegrees(Points[I], S.TurnFrom), -90.f, 90.f) * (1.f - On);
+            S.Turn = FMath::Clamp(FMath::FindDeltaAngleDegrees(Sole.Points, S.TurnFrom), -90.f, 90.f) * (1.f - On);
             High = (bStill ? StepLift : GoLift) * FMath::Sin(PI * Part);
             if (Part >= 1.f)
             {
                 S.Step = -1.f;
-                bLands[I] = true;
+                bOn[I][AtBall] = true;
             }
         }
         else if (!S.bDown)
         {
-            const FVector Aim = (Lasts * double(.5f * Stance)).GetClampedToMaxSize(AimMost), Off = S.Keep - Aim, Pull = S.Rate + Off / double(SwingTakes);
+            Aim = (Lasts * double(.5f * Stance)).GetClampedToMaxSize(AimMost);
+            const FVector Off = S.Keep - Aim, Pull = S.Rate + Off / double(SwingTakes);
             const double Left = FMath::Exp(-Dt / SwingTakes);
-            if ((S.Loose += Dt) < LooseWaits) S.Keep = FVector(S.Anchor.X - Ground[I].X, S.Anchor.Y - Ground[I].Y, 0.);
+            if ((S.Loose += Dt) < LooseWaits) S.Keep = Flat(S.Anchor - Ground);
             else
             {
                 S.Keep = Aim + (Off + Pull * double(Dt)) * Left;
                 S.Rate = (S.Rate - Pull * double(Dt / SwingTakes)) * Left;
                 S.Turn *= FMath::Exp(-Dt / TurnFades);
             }
-            High = FMath::Min(KeepLiftMost, KeepLift * float((S.Keep - Aim).Size())) * (1.f - FMath::SmoothStep(3.f, 8.f, Low[I]));
+            High = FMath::Min(KeepLiftMost, KeepLift * float((S.Keep - Aim).Size())) * (1.f - FMath::SmoothStep(LiftFrom, LiftTo, Least));
         }
-        if (!S.bDown && S.Step < 0.f && bLands[I])
+        const bool bNear = (S.Keep - Aim).SizeSquared() < FMath::Square(LandNear);
+        S.bGone &= !bUp[I] && !bNear;
+        if (!S.bDown && S.Step < 0.f && !S.bGone)
         {
-            S.bDown = true;
-            S.Anchor = Ground[I] + S.Keep;
-            S.Heading = Points[I] + S.Turn;
-            S.Held = High = 0.f;
+            const int32 On = bOn[I][AtBall] ? int32(AtBall) : !bNear ? int32(INDEX_NONE) : bOn[I][AtHeel] ? int32(AtHeel) : bOn[I][AtTip] ? int32(AtTip) : int32(INDEX_NONE);
+            if (On != INDEX_NONE)
+            {
+                // It came down some time between the last picture and this one, and that is where it stands.
+                const float Over = On == AtBall ? SoleHigh : 0.f, Was = S.LowWas[On] - Over, Is = Sole.Low[On] - Over;
+                const FVector At = Shown(I, On);
+                Stands(I, On, FMath::Lerp(At, S.SpotShown[On], double(Was <= Touches ? 1.f : Is >= Touches ? 0.f : (Touches - Is) / (Was - Is))));
+                S.Keep += Flat(S.Spot - At);
+                S.Held = High = 0.f;
+            }
         }
         // A blend of two clips may have it under the ground. How high one stands is not said here, but one that swings does so over it.
-        S.Sunk += ((S.bDown ? 0.f : FMath::Max(0.f, SwingLow - Low[I])) - S.Sunk) * GaitEase(Dt, S.bDown ? .05f : .02f);
+        const float Clear = SwingLow * FMath::SmoothStep(SwingSlow, SwingFast, Fast[I]);
+        S.Sunk += ((S.bDown ? 0.f : FMath::Max(0.f, Clear - Least)) - S.Sunk) * GaitEase(Dt, S.bDown ? .05f : .01f);
         S.Lift += FMath::Clamp(High - S.Lift, -LiftRate * Dt, LiftRate * Dt);
+        for (int32 Spot = 0; Spot < Spots; ++Spot)
+        {
+            S.SpotWas[Spot] = Sole.At[Spot];
+            S.SpotShown[Spot] = Shown(I, Spot);
+            S.LowWas[Spot] = Sole.Low[Spot];
+        }
+        S.Was = Ground;
+        S.High = Sole.Low[AtBall];
+        S.bSeen = true;
     }
 }
 
@@ -475,6 +560,7 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
     FTransform Upper[2], Knee[2], Ankle[2];
     FVector Toe[2], Target[2], Ground[2];
     FQuat Twist[2];
+    FSole Soles[2];
     float Points[2], Low[2], Lift[2] = {0.f, 0.f}, Kept = 0.f;
     for (int32 I = 0; I < 2; ++I)
     {
@@ -486,8 +572,16 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
         const FVector Sole = World.TransformVectorNoScale(Toe[I] - Ankle[I].GetLocation());
         Points[I] = float(FMath::RadiansToDegrees(FMath::Atan2(Sole.Y, Sole.X)));
         Low[I] = float(Toe[I].Z * Scale);
+        const FVector Places[Spots] = {Toe[I], Ankle[I].TransformPosition(HeelIn[I]), Of(Ball[I]).TransformPosition(TipIn[I])};
+        for (int32 Spot = 0; Spot < Spots; ++Spot)
+        {
+            Soles[I].At[Spot] = World.TransformPosition(Places[Spot]);
+            Soles[I].Low[Spot] = float(Places[Spot].Z * Scale);
+        }
+        const FVector Toes = World.TransformVectorNoScale(Of(Ball[I]).TransformVectorNoScale(ToesFore[I]));        // not the way from the ankle: who pushes off has that nearly upright, and it points anywhere
+        Soles[I].Points = float(FMath::RadiansToDegrees(FMath::Atan2(Toes.Y, Toes.X)));
     }
-    if (bLock && bMoves) Hold(Ground, Points, Low, Dt);
+    if (bLock && bMoves) Hold(Soles, Dt);
     else if (bMoves) Drag(Ground, Points, Low, Lift, Dt);
     for (int32 I = 0; I < 2; ++I)
     {
@@ -525,15 +619,17 @@ void FPalmGaitPose::Evaluate(FPoseContext& Output)
         const auto Far = [&](double Degrees) { return FVector::Dist(Joint, At + FQuat(Round, FMath::DegreesToRadians(Degrees)).RotateVector(Arm)); };
         const double Over = Far(0.) - Own;        // the longer the leg would have to be than in the clip, the higher the heel, long before the knee is straight
         double Needs = 0.;
-        S.bOut = false;
-        if (S.bDown && Over > 0.)
+        S.bOut = S.bDown && S.Pivot == AtHeel && Over > Spare;
+        if (S.bDown && S.Pivot != AtHeel && Over > 0.)
         {
             const double Up = FMath::RadiansToDegrees(FMath::Atan2(Arm.Z, FMath::Max(.1, Arm.Size2D()))) - PeelFlat;        // the heel is up in the clip already
             const double Most = Own + (Spare > .01 ? Spare * (1. - FMath::Exp(-Over / Spare)) : 0.), Limit = FMath::Clamp(PeelMost - FMath::Max(0., Up), 0., double(S.Peel + PeelComes * Dt));
             double Less = 0., More = Limit;
             for (int32 Try = 0; Try < 12; ++Try) (Far(.5 * (Less + More)) > Most ? Less : More) = .5 * (Less + More);
             Needs = More;
-            S.bOut = Far(Limit) > Own + Spare;
+            const double Out = Far(FMath::Clamp(PeelMost - FMath::Max(0., Up), 0., double(PeelMost)));
+            S.bOut = Out + (S.Held > Dt ? FMath::Max(0., Out - double(S.Out)) / Dt * double(OutAhead) : 0.) > Own + Spare;
+            S.Out = float(Out);
         }
         S.Peel = FMath::Max(float(Needs), S.Peel - PeelBack * Dt);
         if (S.Peel > 0.f)

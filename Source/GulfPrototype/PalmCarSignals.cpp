@@ -70,6 +70,14 @@ FPalmCarLook UPalmCarSignals::LookOf(const APalmVehicle& V)
     return Look;
 }
 
+bool UPalmCarSignals::ShowsBrake(const APalmVehicle& Car) const
+{
+    if (!CVarSignals.GetValueOnGameThread()) return false;
+    for (const FCar& Entry : Near)
+        if (Entry.Car.Get() == &Car) return Entry.bBrakes;
+    return false;
+}
+
 void UPalmCarSignals::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);

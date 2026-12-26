@@ -51,6 +51,7 @@ constexpr float TipBall = .3f, TipLeaves = .6f, TipLands = 40.f;         // the 
 constexpr float ToesFrom = 3.f, ToesLess = 2.f, PeelLifts = .3f;         // the heel is up by that, and he stands on his toes; cm to the degree
 constexpr float LandNear = 6.f;                                         // neither on the heel nor on the tip while it is still that far from the clip
 constexpr float Touches = .4f;                                          // a sole this high is on the ground
+constexpr float LandsFor = .9f, LandsWith = 400.f;                      // seconds, the clip of a landing is over by then; and cm/s, faster and he runs on without one
 constexpr float RestFrom = 11.f, RestTurn = 28.f;                       // who stands: so far from where the hip has settled over both of them a shoe goes to its place in the clip. Less is a stance like another
 constexpr float SettleMost = 7.f, SettleTakes = .12f, RestRate = 20.f;  // so far the hip goes over his shoes then, and deg/s, faster and he turns
 constexpr float FarMost = 14.f, FarTurn = 38.f, FarUtmost = 30.f;       // off the clip: from here on it goes after him as soon as the other shoe has him, and from the last on in any case
@@ -94,11 +95,14 @@ void FPalmGaitPose::TakeInputs(const USkeletalMeshComponent* Mesh, const ACharac
     bPlant = bMine && PalmGait::Plant();
     bLock = PalmGait::Lock();
     if (bMine) PalmGait::Asked(*Mesh, Dt);
-    const bool bFeet = bMine && bLegs && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && !Owner->bIsCrouched && !(bLock && PalmStagger::Holds(*Owner));        // who reels sees to his feet himself
+    const bool bFloor = bMine && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && !Owner->bIsCrouched && !(bLock && PalmStagger::Holds(*Owner)), bFeet = bFloor && bLegs;        // who reels sees to his feet himself
+    // He stands on what he has come down on from the first picture, though the clip of a landing is none of those: he may be off again before it is over, and then his shoes stay and he goes.
+    Landed = bMine && Move->IsFalling() ? 0.f : bLegs && Landed > 0.f ? LandsFor : Landed + Dt;
+    const bool bGrips = bFeet || (bLock && bFloor && Landed < LandsFor);
     Amount = FMath::Clamp(Amount + (bFeet && bWeight ? Dt / .15f : -Dt / .12f), 0.f, 1.f);
-    Grip = FMath::Clamp(Grip + (bFeet && bPlant ? Dt / .08f : -Dt / .10f), 0.f, 1.f);
+    Grip = FMath::Clamp(Grip + (bGrips && bPlant ? Dt / .08f : -Dt / .10f), 0.f, 1.f);
     const auto Fresh = [](const FShoe& S) { return S.Keep.SizeSquared() < .25 && FMath::Abs(S.Turn) < 1.f && S.Step < 0.f; };
-    if (bLock && bFeet && bPlant && Fresh(Shoes[0]) && Fresh(Shoes[1])) Grip = 1.f;        // nothing to blend in: who comes down from a jump stands at once
+    if (bLock && bGrips && bPlant && Fresh(Shoes[0]) && Fresh(Shoes[1])) Grip = 1.f;        // nothing to blend in: who comes down from a jump stands at once
     if (!bMine || (Amount <= 0.f && Grip <= 0.f))
     {
         Amount = Grip = Step = Stood = Rested = Swing = Whirl = Pace = Drives = Calm = Rough = 0.f;
@@ -314,7 +318,7 @@ void FPalmGaitPose::Drag(const FVector (&Ground)[2], const float (&Points)[2], c
 /** The lock. A shoe on the ground does not move; it only turns on what it stands on, the heel, the ball or the tip. It goes when the clip lifts it, or with a step of its own when it is too far off and the other one has him. */
 void FPalmGaitPose::Hold(const FSole (&Soles)[2], float Dt)
 {
-    const float Allowed = GoesPerSpeed * float(Last.Size());
+    const float Allowed = Landed < LandsFor ? LandsWith : GoesPerSpeed * float(Last.Size());        // he comes down on both, however fast he goes
     const FVector Course = Last.GetSafeNormal();
     FVector Drifts = FVector::ZeroVector;
     bool bUp[2], bOn[2][Spots];

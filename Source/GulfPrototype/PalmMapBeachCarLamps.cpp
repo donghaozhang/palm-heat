@@ -650,7 +650,11 @@ void UPalmCarLamps::Tick(float DeltaTime)
         const double Moves = bBroke ? ToWhole(Car.Broken, Car.Side) - ToWhole(Car.BrokenWas, Car.Side) : 0.;
         Car.BrokenWas = Car.Broken;
         const float Left = LeftOver(Car.Broken);
-        Car.BeamGain = FMath::FInterpConstantTo(Car.BeamGain, Car.bLit && Car.bWantBeam ? 1.f : 0.f, DeltaTime, 2.5f);
+        // A retractable headlight must clear the bonnet before its light
+        // reaches the road. The rear lights remain independent throughout.
+        static const FName FoldedPods(TEXT("PalmPodsFolded"));
+        const bool bOpen = Car.bLit && Car.Vehicle.IsValid() && !Car.Vehicle->ActorHasTag(FoldedPods);
+        Car.BeamGain = FMath::FInterpConstantTo(Car.BeamGain, bOpen && Car.bWantBeam ? 1.f : 0.f, DeltaTime, 2.5f);
         if (USpotLightComponent* const Dip = Car.Dip.Get(); Dip && bBroke)
         {
             Dip->SetRelativeLocation(Dip->GetRelativeLocation() + FVector(0., Moves, 0.));
@@ -684,7 +688,7 @@ void UPalmCarLamps::Tick(float DeltaTime)
             const FVector To = PalmViews::EyeOn(Seen, Views, At, K < 2 ? Ahead : -Ahead, Cam) - At;
             const float Away = float(To.Size());
             const float Facing = Away > 1.f ? float(FVector::DotProduct(To / double(Away), K < 2 ? Ahead : -Ahead)) : 0.f;
-            const bool bShow = Value > 0.f && Facing > .04f && Away < CardFar && !(Car.Broken & (1 << K));
+            const bool bShow = (K >= 2 || bOpen) && Value > 0.f && Facing > .04f && Away < CardFar && !(Car.Broken & (1 << K));
             Card->SetVisibility(bShow);
             if (!bShow) continue;
             const float Size = (K < 2 ? HeadSize : TailSize) * FMath::Clamp(Away / GrowFrom, 1.f, GrowMax);
@@ -747,7 +751,8 @@ void UPalmCarLamps::Tick(float DeltaTime)
         bool bMoving = false;
         for (FCar& Car : Cars)
         {
-            const float Target = Car.bLit && Car.bWantDip ? 1.f : 0.f;
+            const float Target = Car.bLit && Car.bWantDip && Car.Vehicle.IsValid()
+                && !Car.Vehicle->ActorHasTag(TEXT("PalmPodsFolded")) ? 1.f : 0.f;
             if (Target > 0.f && !Car.bDipMade) MakeDip(*Car.Vehicle, Car);
             USpotLightComponent* Dip = Car.Dip.Get();
             if (!Dip) continue;

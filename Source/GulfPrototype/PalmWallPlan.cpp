@@ -125,6 +125,12 @@ struct FHand
         const FSheet Of = Sheet(Kind, Index, FVector2f(R, U), Size * .5f, Turn);
         const FPalmWallBox Box = Around(Of);
         if (!Free(Box)) { ++Is.Left; return false; }
+        // Old paper can overlap a painted edge, but leave the main subject legible.
+        for (const FPalmWallBox& Art : Is.Large)
+        {
+            const float Margin = (Art.R1 - Art.R0) * .095f;
+            if (Box.Meets(Art) && Box.R1 > Art.R0 + Margin && Box.R0 < Art.R1 - Margin) return false;
+        }
         if (Deep(Box) > 1) return false;
 
         // Between these two lines, from the left to the right, the paper is still there.
@@ -676,8 +682,8 @@ struct FHand
         if (!Paint(EPalmWall::Piece, Which, R + Wide * .5f + 4.f, Middle(Scale), Scale, 0.f)) return 90.f;
         ++Murals;
         if (Rng.FRand() < .6f) Paint(EPalmWall::Tag, Next(EPalmWall::Tag), R + Wide + Rng.FRandRange(48.f, 70.f), Rng.FRandRange(60.f, FMath::Min(150.f, On.High - 32.f)), Rng.FRandRange(.6f, .9f), Rng.FRandRange(-.08f, .14f));
-        // Somebody does not care for it.
-        if (Rng.FRand() < .45f) Bill(EPalmWall::Flyer, Next(EPalmWall::Flyer), R + Wide * Rng.FRandRange(.1f, .9f), Rng.FRandRange(95.f, FMath::Min(150.f, On.High - 34.f)), 1.f, Rng.FRandRange(-.06f, .06f), .2f, Whole, false);
+        // Leave pasted notices on the trailing margin.
+        if (Rng.FRand() < .45f) Bill(EPalmWall::Flyer, Next(EPalmWall::Flyer), R + Wide + Rng.FRandRange(7.f, 20.f), Rng.FRandRange(95.f, FMath::Min(150.f, On.High - 34.f)), 1.f, Rng.FRandRange(-.06f, .06f), .2f, Whole, false);
         return Wide + 45.f;
     }
     float Creature(float R)

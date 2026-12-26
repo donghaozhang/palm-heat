@@ -24,6 +24,7 @@
 #include "StaticMeshResources.h"
 #include "TextureResource.h"
 
+#include "PalmGrid86.inl"
 #include "PalmCarBodyShapes.inl"
 #include "PalmCarBodyKits.inl"
 #include "PalmCarBodyPlates.inl"
@@ -87,6 +88,8 @@ struct FPalmCarBent
 
 struct UPalmCarBody::FReady
 {
+    PalmPicture::FSizes Prints[PalmGrid86::Count];
+    TStrongObjectPtr<UTexture2D> Vinyl[PalmGrid86::Count];
     PalmCarShapes::FLevels Noise, Seams[Kinds];
     PalmCarShapes::FPart Parts[Kinds][3], Kits[PalmCarSkin::KitCount];
     PalmCarShapes::FLevels Plates[PalmCarShapes::NumberCount];
@@ -370,6 +373,7 @@ void UPalmCarBody::Begin()
     Work = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Into = Ready, Bodies = MoveTemp(Bodies)]
     {
         const double From = FPlatformTime::Seconds();
+        PalmGrid86::Print(Into->Prints);
         PalmCarShapes::DrawNoise(Into->Noise);
         for (const PalmCarShapes::FBody& Body : Bodies)
         {
@@ -441,6 +445,21 @@ void UPalmCarBody::Meet(APalmVehicle& Car)
     if (!Skin.bLoaded)
         for (int32 K = 0; K < PalmCarSkin::KitCount; ++K)
             if (Model == PalmCarSkin::Kits[K].Model && FMath::Frac(.17 + Cars.Num() * .5698402910) < PalmCarSkin::Kits[K].Share) One.Kit = K;
+    const int32 Edition = PalmGrid86::Index(Car, Skin.Row->Id);
+    if (Edition != INDEX_NONE)
+    {
+        for (int32 K = 0; K < PalmCarSkin::KitCount; ++K)
+            if (Model == PalmCarSkin::Kits[K].Model) One.Kit = K;
+        if (!Ready->Vinyl[Edition].Get() && !Ready->Prints[Edition].Mips.IsEmpty())
+        {
+            Ready->Vinyl[Edition].Reset(PalmPicture::Make(Ready->Prints[Edition]));
+            Ready->Prints[Edition] = PalmPicture::FSizes();
+        }
+        UE_LOG(LogTemp, Display, TEXT("PALM_GRID86 model=%s vinyl=%d kit=%d"), Skin.Row->Id, Ready->Vinyl[Edition].Get() != nullptr, One.Kit);
+        One.Dust = .08f;
+        One.Gloss = .053f;
+        return;
+    }
     // The mirrored street is a blur from a roughness of .12 on, so that even an old car still shows a horizon; below .05 nothing smooths it any more, and the edge of a sign falls into steps. See palm.CarCoat.Night, too.
     if (Skin.Age == FPalmCarPaint::EAge::New) { One.Dust = .06f + .10f * Luck; One.Gloss = .05f; }
     else if (Skin.Age == FPalmCarPaint::EAge::Old) { One.Dust = .48f + .32f * Luck; One.Sun = .35f + .40f * One.Seed; One.Gloss = .085f + .03f * Luck; }
@@ -471,7 +490,9 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
     One.Dull = Dull;
     One.Sky = Sky;
     const float Luck = float(FMath::Frac(One.Seed * 12.55));
-    const FBand* const Band = One.bOwn ? nullptr : Algo::FindByPredicate(Bands, [&Skin, Luck](const FBand& Each) { return Luck < Each.Share && FCString::Strcmp(Each.Model, Skin.Row->Id) == 0; });
+    const int32 Edition = PalmGrid86::Index(*Car, Skin.Row->Id);
+    UTexture2D* const Vinyl = Edition != INDEX_NONE && !One.bBurnt ? Ready->Vinyl[Edition].Get() : nullptr;
+    const FBand* const Band = One.bOwn || Vinyl ? nullptr : Algo::FindByPredicate(Bands, [&Skin, Luck](const FBand& Each) { return Luck < Each.Share && FCString::Strcmp(Each.Model, Skin.Row->Id) == 0; });
     FLinearColor Body(ForceInit);
     for (int32 Side = 0; Side < 3; ++Side)
     {
@@ -496,6 +517,7 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                 if (FLinearColor Tint; Worn->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Tint))
                 {
                     if (Soot > 0.f) Tint = Clean;
+                    if (Vinyl) Tint = PalmGrid86::Series[Edition].Enamel;
                     Mine->SetVectorParameterValue(TEXT("Car Paint Color"), Tint);
                     if (Side == 0) Body = Tint;
                     if (Band && Tint.Equals(Body, .01f))        // a door from another car has none
@@ -514,7 +536,13 @@ void UPalmCarBody::Wear(FOne& One, float Wet)
                     if (Paint && Skin.Age == FPalmCarPaint::EAge::Factory && !One.bOwn && High > .3f && (High > .6f || Low < .8f * High)) Metal = FMath::Min(Metal, .08f);
                     Mine->SetScalarParameterValue(TEXT("Car Paint Metallic"), Metal);
                 }
-                if (float Shown; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Show Decal")), Shown) && Shown > .5f)
+                if (Vinyl)
+                {
+                    Mine->SetTextureParameterValue(TEXT("Decal"), Vinyl);
+                    Mine->SetScalarParameterValue(TEXT("Show Decal"), 1.f);
+                    Mine->SetScalarParameterValue(TEXT("Car Paint Metallic"), .12f);
+                }
+                else if (float Shown; Worn->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Show Decal")), Shown) && Shown > .5f)
                 {
                     UTexture* Sign = nullptr;
                     if (Worn->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Decal")), Sign) && Sign) { Mine->SetTextureParameterValue(TEXT("Decal"), Sign); Mine->SetScalarParameterValue(TEXT("Show Decal"), 1.f); }

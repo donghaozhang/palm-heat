@@ -38,6 +38,11 @@ The source in this repository is newer than the 1.0.1 downloads. What follows is
 - **Police.** Officers come from several sides, take cover, call to each other and search when they lose you.
 - **The city at night.** Lit and dark windows, moving neon, strings of lights, search lights, boats, and music at the doors.
 - **Blasts.** A white-hot fireball, black smoke with sparks in it, and flames that burn on for a while. People and officers who are hurt by one but not killed are thrown to the ground.
+- **Hands and feet.** A shoe stays where it was put down. He leans back to stop, takes real steps to turn, and puts a hand on the wall or the car that is in his way. He gets in by the nearest door, left or right, with his hand on the handle, and steps over the sill.
+- **Blows and falls.** A blow pushes a man from the side it comes from. He staggers, catches himself or goes down, and gets up over his hands. Passers-by do the same, and shout.
+- **How cars drive.** The nose dives under the brakes, the body leans in the bends, and the wheels climb a kerb one by one. On a wet road the grip goes, spray follows the wheels, and tracks stay behind.
+- **What a crash leaves.** What was hit is what is dented: a nose round a tree, a flank along a wall. Glass cracks before it breaks, and each knock is heard when it is seen.
+- **Faces and clothes.** Brows, eyes, teeth and beards that stand a close look, a face for pain, fear and strain, and leather, wool and cotton that look like themselves.
 - **Picture quality.** Three levels in the settings: Saver, Balanced and Sharp. The sharpness follows the frame times. A Mac begins with Balanced, which allows up to 60 fps; other computers draw the full picture until you choose a level.
 
 ## Controls

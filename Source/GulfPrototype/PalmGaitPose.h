@@ -81,6 +81,8 @@ private:
     bool bHas = false, bWeight = false, bPlant = false, bStill = false, bFree = false, bSets = false;     // the last: he sets off
     FVector Drift = FVector::ZeroVector, DriftLong = FVector::ZeroVector;                                 // cm/s that the clip takes a standing shoe along, now and over a step
     float Stance = .3f;                                                                                   // seconds a shoe stands for one step, of late
+    FVector Settled = FVector::ZeroVector, SettleRate = FVector::ZeroVector;                              // cm and cm/s in the world: the hip of a man who stands goes over his shoes, wherever they came down
+    float Rested = 0.f;                                                                                   // seconds he has neither gone nor turned, whatever the clip does
     bool bLock = false, bStops = false, bTurns = false;
 
     uint16 Serial = 0;

@@ -582,6 +582,12 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             const float Cloud = Blot(U * 24.f, V * 3.f, 24) * .5f + Blot(U * 160.f, V * 3.f, 160) * .5f;                       // and runs down in streaks
             Tall[I] = Rings + .11f * Letter + .06f * Script + .07f * Bar - .03f * Groove + .05f * Ribs * Teeth + .05f * Band + .010f * Grain(X, Y);
             Tone[I] = (.84f + .30f * Cloud) * (1.f + .35f * Letter + .5f * Script + .28f * Bar - .62f * Foot - .42f * Groove + Ribs * (.4f * Teeth - .2f)) * (1.f + .35f * FMath::SmoothStep(.7f, 1.f, V) * Cloud) * (.6f + .4f * FMath::SmoothStep(0.f, .07f, V)) * (1.f + 2.2f * Rings);
+            // A rubbed stripe at the shoulder. A kerb flattens the ribs
+            // in a short arc and leaves pale grit only on the high spots.
+            const float Scrape = FMath::SmoothStep(.54f, .88f, Blot(U * 7.f, 2.f + float(Style), 7))
+                * Zone(.76f, .94f) * (.2f + .8f * Grain(X / 4, Y));
+            Tall[I] -= .041f * Scrape * Teeth;
+            Tone[I] += .62f * Scrape;
             const bool bName = U < .54f;
             Ink[I] = Style == Alloy || Style == Rough ? (bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f) * (.78f + .22f * Cloud) : Band * (.8f + .2f * Cloud);
         }
@@ -651,6 +657,15 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             float Clean = 1.f - .30f * FMath::Exp(-FMath::Max(Shut, 0.f) / .55f) - .30f * Cloud * (1.f - FMath::SmoothStep(Face.To * .3f, Face.To * .95f, R));
             if (Face.Nuts) Clean *= .62f + .38f * FMath::SmoothStep(1.f, 1.8f, NutFar);
             Tall[I] = -Drop; Tone[I] = FMath::Lerp(Cuts * Clean, .8f, Nut); Ink[I] = FMath::Max(Is, Nut);
+            // Interrupted scores on the outer turned edge, polished metal
+            // on the light side of the cut, dark inside. Leave hub and nuts alone.
+            if (R > Face.To - .83f && Style != Steel)
+            {
+                const float Nick = FMath::SmoothStep(.61f, .83f, Blot(11.f * X / Wide, 3.f + float(Style), 11))
+                    * Grain(X / 6, Y / 2) * FMath::SmoothStep(Face.To - .83f, Face.To - .2f, R);
+                Tall[I] -= .035f * Nick;
+                Tone[I] *= 1.f + .48f * Nick;
+            }
             if (Style != Steel && R < Face.Cap * .72f)
             {
                 // A sun with twelve rays stands on the cap.

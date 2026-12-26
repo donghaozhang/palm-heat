@@ -56,7 +56,7 @@ bool IsPatrol(const APalmVehicle& Car) { return Car.GetDisplayName().Contains(TE
 /** The picture that runs is no good any more. */
 bool Spoilt(const TCHAR* Why)
 {
-    for (const TCHAR* const Each : {TEXT("gone"), TEXT("wall"), TEXT("hidden"), TEXT("ahead"), TEXT("near"), TEXT("passed"), TEXT("far"), TEXT("left")}) if (IsWhy(Why, Each)) return true;
+    for (const TCHAR* const Each : {TEXT("gone"), TEXT("wall"), TEXT("hidden"), TEXT("ahead"), TEXT("near"), TEXT("passed"), TEXT("far"), TEXT("left"), TEXT("swallowed")}) if (IsWhy(Why, Each)) return true;
     return false;
 }
 
@@ -400,6 +400,31 @@ static bool ShowsDoor(const APalmVehicle& Car, const FSubject& Him, EKind Kind, 
         Seen += !Car.GetWorld()->LineTraceSingleByChannel(Hit, Eye, P, ECC_Visibility, Query);
     }
     return Seen > 1;
+}
+
+// That point goes so far in so many seconds: is it in the body of the car by then, or in it now? Wider: as if the car were so many cm bigger on every side.
+static bool Enters(const APalmVehicle& Car, const FVector& P, const FVector& Goes, double In, double Wider)
+{
+    const FVector Hull = Car.GetHullExtentOld(), Half = Hull * (.5 / .43);         // that one is a little less than the car
+    const double Middle = Hull.Z + 19., Tall = Middle / .48;                        // above the road
+    const FTransform& Frame = Car.GetActorTransform();
+    const FVector From = Frame.InverseTransformPositionNoScale(P) + FVector(0., 0., Middle), To = From + Frame.InverseTransformVectorNoScale(Goes - Car.GetActorForwardVector() * (Car.GetSignedSpeed() * In));
+    const auto Through = [&](double Rear, double Front, double Top)
+    {
+        return FMath::LineBoxIntersection(FBox(FVector(-Rear - Wider, -Half.Y - Wider, 0.), FVector(Front + Wider, Half.Y + Wider, Top)), From, To, To - From);
+    };
+    return Through(Half.X, Half.X, Tall < 200. ? Tall * .64 : Tall) || Through(Half.X * (Tall < 165. ? .6 : 1.), Half.X * .4, Tall);        // over a bonnet and a boot there is room for a lens
+}
+
+// The other car in whose body that place is, or will be: all there is to be seen from in there is dark, or a blur.
+static const APalmVehicle* Swallows(const APalmVehicle& His, const FVector& P, const FVector& Goes, double In, double Wider)
+{
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(His.GetWorld()))
+    {
+        const APalmVehicle* const Car = Each.Get();
+        if (Car && Car != &His && !Car->IsHidden() && Car->GetVehicleKind() == EPalmVehicleKind::Car && FVector::DistSquared(Car->GetActorLocation(), P) < FMath::Square(3000.) && Enters(*Car, P, Goes, In, Wider)) return Car;
+    }
+    return nullptr;
 }
 
 bool UPalmDirector::Watch(const AActor& Who, bool bCar, float WorldStep)
@@ -1156,10 +1181,11 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
     const EScene Now = PalmCut::SceneOf(Him, StillFor);
     const bool bBeats = PalmShots::Beats();
     const APalmVehicle* const Ride = Him.bCar ? Cast<APalmVehicle>(Him.Who.Get()) : nullptr;
+    bool bNose = false;                     // it has just run into something, hard, with its nose
     if (Ride)
     {
         const FPalmCarStance Its = FPalmCarStance::Of(*Ride);
-        if (const double Since = GetWorld()->GetTimeSeconds() - Its.BlowAt; Its.Blows != Blows && Its.BlowKmh > 26.f && Since < 4.) HitAt = Clock - Since;
+        if (const double Since = GetWorld()->GetTimeSeconds() - Its.BlowAt; Its.Blows != Blows && Its.BlowKmh > 26.f && Since < 4.) { HitAt = Clock - Since; bNose = Its.bBlowNose && Since < .2; }
         Blows = Its.Blows;
     }
     if (!Ride || MovesFor > 1.2) Him.bWrecked = false;
@@ -1186,8 +1212,64 @@ void UPalmDirector::Edit(APlayerController& PC, float Step)
         FVector At = FVector::ZeroVector;
         FRotator Way = FRotator::ZeroRotator;
         float Fov = 50.f;
+        const FVector Was = ShownAt;
         const TCHAR* Over = Rig.Tick(Him, Step, At, Way, Fov);
         Show(At, Way, Fov, false);
+        // The body of another car is round the lens, or will be in the next frame, or he has just run his nose into something and the lens was before it: dark, or a blur, until that is noticed
+        // and another place is found. So there is another picture in this very frame, also instead of one that was asked for by name: the blow from beside that place, or from behind him.
+        if (bBeats && Ride && !Ride->IsBoarding() && !IsWhy(Why, TEXT("swallowed")))
+        {
+            const FVector Nose = FRotator(0., Him.Yaw, 0.).Vector(), Off = At - Him.At, Moved = At - Was;
+            const bool bBefore = bNose && !Rig.Shot().bWorld && (Off | Nose) > Him.Half.X && FMath::Abs(Off.Y * Nose.X - Off.X * Nose.Y) < Him.Half.Y + 150.;
+            const APalmVehicle* const Other = Swallows(*Ride, At, Moved.SizeSquared() < FMath::Square(400.) ? Moved : FVector::ZeroVector, GetWorld()->GetDeltaSeconds(), -5.);
+            if (Other || bBefore)
+            {
+                // Is that the one he runs into? So much room is left before his nose.
+                const FVector Goes = bBefore ? Nose : Him.Faces();
+                const double Wide = Him.Half.Y * .8, Speed = Him.Going.Size2D(), Closes = Other ? FMath::Max(1., Speed - Other->GetSignedSpeed() * (Other->GetActorForwardVector() | Goes)) : 1.;
+                double Room = 0.;
+                while (!bBefore && Room < 500. && !Enters(*Other, Him.At + Goes * (Him.Half.X - Wide + Room), FVector::ZeroVector, 0., Wide)) Room += 25.;
+                const bool bHits = bBefore || Room < FMath::Min(500., Closes * .45);
+                UE_LOG(LogPalmDirector, Display, TEXT("PALM_SHOT swallowed kind=%s by=%s blow=%d hits_in=%.2f kmh=%.0f m=%.1f age=%.1f named=%d"), PalmShots::Name(Rig.Shot().Kind),
+                    Other ? *Other->GetName() : TEXT("-"), bBefore ? 1 : 0, bHits ? Room / Closes : -1., Speed * .036, Off.Size() * .01, Rig.Age(), bOnly ? 1 : 0);
+                Only = nullptr;
+                if (bOnly && (!Twin.IsValid() || Ride != PC.GetPawn())) return Home(PC, TEXT("swallowed"), 3.);          // his own view, or the one from behind him that is always there
+                if (bHits) Him.Meets = Him.At + Goes * (Speed * Room / Closes + Him.Half.X);
+                Why = TEXT("swallowed");
+                Failed = 0;
+                AskNext(PC, bHits ? TEXT("crash") : Why, 0., Now);
+                const auto Dark = [&](const FShot& Shot)
+                {
+                    const FVector P = Shot.bWorld ? Shot.From : Him.At + FRotator(0., Him.Yaw, 0.).RotateVector(Shot.From);
+                    return Swallows(*Ride, P, Shot.bWorld ? FVector::ZeroVector : Him.Going * .4, .4, 15.) != nullptr;
+                };
+                const auto Takes = [&]
+                {
+                    if (!CutTo(PC)) return false;
+                    if (bHits) MeetsAt = Clock;                                 // no other picture of the same blow
+                    if (bDue && Moment.Kind == EPalmEvent::Crash) { bDue = false; LastMoment = Clock; }
+                    return true;
+                };
+                Plan.Tries.RemoveAll(Dark);
+                Think(Plan, Him, Before, 600);
+                if (Plan.Found() && Takes()) return;
+                if (Plan.SpareIs > -50.f)
+                {
+                    Plan.Chosen = Plan.Spare;
+                    Plan.Best = Plan.SpareIs;
+                    if (Takes()) return;
+                }
+                Plan.Chosen = PalmCut::Trail(Him);
+                Plan.Best = 0.f;
+                for (int32 Hand = 0; Hand < 2; ++Hand)
+                {
+                    if (!Dark(Plan.Chosen) && Takes()) return;
+                    Plan.Chosen.From.Y *= -1.;
+                    Plan.Chosen.To.Y *= -1.;
+                }
+                return AskNext(PC, Why, .05, Now);                              // no room anywhere: the first there is, as after any other picture that is spoilt
+            }
+        }
         if (bOnly)
         {
             if (!Over && !Why) return;

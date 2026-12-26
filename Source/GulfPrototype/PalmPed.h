@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "PalmGaitPeds.h"
 #include "PalmMotion.h"
 #include "PalmPortSeams.h"
 #include "PalmPed.generated.h"
@@ -72,6 +73,7 @@ private:
     bool bScared = false;           // UPalmFear tells him what to do
     int32 FearSlot = INDEX_NONE;    // his place in its list
     float Swerve = 0.f;             // degrees he keeps beside the straight way to Goal, to let somebody by
+    FPalmGaitPed Gait;              // what he does about something in his way: palm.Gait.Peds
     float Pace = 1.f;               // of his walk, times the usual one
     float HalfWay = 0.f;            // so far to each side of Home he walks; 0: as far as his role does
     void Decide(float Step);

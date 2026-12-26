@@ -1,0 +1,91 @@
+# Controlled static orbits. Service mode holds the white lamp pods up for photographs.
+# Use a fresh CityBeachStrip session. See Tools/Vehicles/README.md for capture options.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+run palm.Coach.Pods 1
+tap F1
+go 38 7519 77 0
+wait 11
+run palm.Shots.Path 6.05 from=482,7431,71 to=46,7830,125 look=726,8047,53 look2=726,8077,54 fov=38-44 hand=.022 rest=.62
+wait .78
+film scythe-lead
+wait 4.45
+film
+view
+wait .16
+run palm.Shots.Path 4.96 from=134,7875,61 to=85,8322,79 look=726,8082,53 look2=726,8116,55 fov=46-44 hand=.022 rest=.62
+wait .78
+film scythe-profile
+wait 3.36
+film
+view
+wait .16
+run palm.Shots.Path 5.48 from=202,8603,79 to=683,8724,66 look=726,8131,53 look2=726,8217,56 fov=43-33 hand=.022 rest=.62
+wait .78
+film scythe-finish
+wait 3.88
+film
+view
+wait .16
+run palm.Shots.Path 6.05 from=482,8531,71 to=46,8930,125 look=726,9147,53 look2=726,9177,54 fov=38-44 hand=.022 rest=.62
+wait .78
+film meteora-lead
+wait 4.45
+film
+view
+wait .16
+run palm.Shots.Path 4.96 from=134,8975,61 to=85,9422,79 look=726,9182,53 look2=726,9216,55 fov=46-44 hand=.022 rest=.62
+wait .78
+film meteora-profile
+wait 3.36
+film
+view
+wait .16
+run palm.Shots.Path 5.48 from=202,9703,79 to=683,9824,66 look=726,9231,53 look2=726,9317,56 fov=43-33 hand=.022 rest=.62
+wait .78
+film meteora-finish
+wait 3.88
+film
+view
+wait .16
+run palm.Shots.Path 6.05 from=482,9631,71 to=46,10030,125 look=726,10247,53 look2=726,10277,54 fov=38-44 hand=.022 rest=.62
+wait .78
+film vespera-lead
+wait 4.45
+film
+view
+wait .16
+run palm.Shots.Path 4.96 from=134,10075,61 to=85,10522,79 look=726,10282,53 look2=726,10316,55 fov=46-44 hand=.022 rest=.62
+wait .78
+film vespera-profile
+wait 3.36
+film
+view
+wait .16
+run palm.Shots.Path 5.48 from=202,10803,79 to=683,10924,66 look=726,10331,53 look2=726,10417,56 fov=43-33 hand=.022 rest=.62
+wait .78
+film vespera-finish
+wait 3.88
+film
+view
+wait .16
+run palm.Weather.Set 18.54
+run palm.Weather.Rain 1
+wait 9
+run palm.Shots.Path 5.20 from=567,7506,56 to=123,7754,76 look=726,8030,52 look2=726,8068,53 fov=38-47 hand=.022 rest=.62
+wait .78
+film rain
+wait 3.6
+film
+view
+wait .16
+wait .75

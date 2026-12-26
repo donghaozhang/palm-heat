@@ -208,6 +208,59 @@ void Paint(FJob& Job)
         }
     }
 
+    // Work in the street's coordinates, not a repeating tile. Keep the old
+    // stream intact so the repairs and skid marks stay where they were.
+    FRandomStream Service(18437 + Job.Seed * 307 + Job.Road * 19);
+    const FVector3f Iron(.037f, .036f, .034f), Lip(.108f, .098f, .082f), Rust(.063f, .033f, .019f);
+    const auto Solid = [](float, float) { return .94f; };
+    for (const float Bank : {-1.f, 1.f})
+    {
+        const float W = (Job.HalfWide - 39.f) * Bank;
+        for (float L = From + Service.FRandRange(320.f, 1450.f); L < To - 180.f; L += Service.FRandRange(1850.f, 3150.f))
+        {
+            if (!Free(L - 110.f) || !Free(L + 110.f)) continue;
+            // Silt collects just uphill of a storm drain. The rust is in the
+            // recess, with a brighter edge where traffic clips the iron.
+            Canvas.Each(L - 164.f, L + 164.f, W - 46.f, W + 46.f, Soot, [&](float X, float Y)
+            {
+                const float Along = 1.f - Rise(30.f, 164.f, FMath::Abs(X - L));
+                return Along * Rise(-45.f, 23.f, (Y - W) * Bank) * (.56f + .31f * Hill(X / 23.f, Y / 9.f, 31));
+            });
+            Canvas.Stroke(L - 53.f, W, L + 53.f, W, 28.f, Tar, Solid);
+            Canvas.Stroke(L - 47.f, W, L + 47.f, W, 23.f, Rust, Solid);
+            Canvas.Stroke(L - 44.f, W, L + 44.f, W, 20.f, Iron, Solid);
+            for (int32 K = -2; K <= 2; ++K)
+            {
+                const float X = L + K * 17.f;
+                Canvas.Stroke(X, W - 16.f, X, W + 16.f, 4.8f, FVector3f(.003f), Solid);
+            }
+            Canvas.Stroke(L - 44.f, W - 20.f * Bank, L + 44.f, W - 20.f * Bank, 1.7f, Lip, Even);
+        }
+    }
+    for (float L = From + Service.FRandRange(560.f, 2430.f); L < To - 280.f; L += Service.FRandRange(3650.f, 6880.f))
+    {
+        const FRun& Lane = Job.Runs[Service.RandRange(0, Job.Runs.Num() - 1)];
+        if (L < Lane.From + 190.f || L > Lane.To - 190.f) continue;
+        const float W = Lane.Wide + Service.FRandRange(-36.f, 36.f);
+        // Saw-cut and re-sealed asphalt, recessed ring, cast channels and two keyways.
+        const auto Ring = [&](float Radius, float Width, const FVector3f& Colour, float Cover)
+        {
+            Canvas.Each(L - 62.f, L + 62.f, W - 62.f, W + 62.f, Colour, [&](float X, float Y)
+            {
+                const float D = FMath::Sqrt(FMath::Square(X - L) + FMath::Square(Y - W));
+                return Cover * (1.f - Rise(Width - 2.f, Width + 2.f, FMath::Abs(D - Radius)));
+            });
+        };
+        Ring(26.f, 26.f, Fresh, .78f);
+        Ring(46.f, 2.8f, Tar, .86f);
+        Ring(19.f, 19.f, Iron, .93f);
+        Ring(34.f, 3.6f, Tar, .95f);
+        Ring(29.f, 1.9f, Lip, .61f);
+        for (int32 K = -1; K <= 1; ++K)
+            Canvas.Stroke(L - 18.f, W + K * 12.f - 4.f, L + 18.f, W + K * 12.f + 4.f, 2.2f, Tar, Even);
+        for (float Off : {-22.f, 22.f}) Canvas.Stroke(L + Off, W - 5.f, L + Off, W + 5.f, 3.f, Tar, Solid);
+    }
+
     // Four by four points in sixteen bytes. The cover first, eight steps between the most and the least; then two colours and two between them.
     // The material shows a cover of a as a * (2 - a), so what is written here is the a that comes out right.
     FIntPoint Size = Job.Size;

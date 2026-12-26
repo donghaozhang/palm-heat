@@ -5,6 +5,7 @@
 #include "PalmPed.h"
 #include "PalmPortSeams.h"
 #include "PalmRoster.h"
+#include "PalmTyre.h"
 #include "PalmVehicle.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
@@ -16,6 +17,9 @@ namespace
 {
 constexpr double Bit = 150.;                // between two points of the line, cm
 constexpr double Calm = 330., Hard = 620.;  // how he brakes, cm/s²
+
+/** On a wet road the tyres have less to give: he brakes sooner and takes the bends slower. */
+double InRain(const UWorld* World, double Asks) { return Asks * FMath::Lerp(1., .74, double(UPalmTyres::Wet(World))); }
 constexpr double Reaches = 13000.;          // so much of the line is always laid ahead
 constexpr double Fastest = 2600.;           // when he races, cm/s: he still has to see far enough to stop
 constexpr double LeftBend = 800.;           // how wide he turns left in a crossing
@@ -314,7 +318,7 @@ void FPalmAutoDrive::FindStop()
 void FPalmAutoDrive::Measure(bool bHaste)
 {
     const bool bQuick = !bHaste && bRaces;
-    const double Grip = bHaste ? 560. : bQuick ? 430. : 300., Slow = bHaste || bQuick ? Hard : Calm;
+    const double Grip = InRain(HisWorld, bHaste ? 560. : bQuick ? 430. : 300.), Slow = InRain(HisWorld, bHaste || bQuick ? Hard : Calm);
     for (int32 I = Here; I < Way.Num(); ++I)
     {
         double V = double(PalmMapBeach::Lanes[Of[I]].speedLimit) * 100. * (bHaste ? 1.7 : bQuick ? 2.3 : 1.25);
@@ -705,7 +709,7 @@ double FPalmAutoDrive::ToRed(const APalmVehicle& Car, double Speed)
     const PalmLights::ELight Light = LightFor(HisWorld, S.On);
     // A row takes a moment to get going after the light has changed; not the whole green, though, or far back in it he would never see that it is stuck.
     bLight = Light != PalmLights::ELight::Green || LightFor(HisWorld, S.On, -FMath::Min(6., 2. + FMath::Max(0., Room) / 700.)) == PalmLights::ELight::Red;
-    const double Stops = Speed * Speed / (2. * (bRaces ? Hard : 380.));
+    const double Stops = Speed * Speed / (2. * InRain(HisWorld, bRaces ? Hard : 380.));
     if (Light == PalmLights::ELight::Green || (!bWas && Stops > FMath::Max(0., Room) + (Light == PalmLights::ELight::Red ? 250. : 0.))) return UE_BIG_NUMBER;        // too late to stop for it
     bAtRed = true;
     return FMath::Max(0., Room - 20.);
@@ -847,7 +851,7 @@ FVector2D FPalmAutoDrive::Step(const APalmVehicle& Car, float DeltaSeconds, bool
         }
 
     // How fast.
-    const double Slow = bHaste || bRaces ? Hard : Calm;
+    const double Slow = InRain(HisWorld, bHaste || bRaces ? Hard : Calm);
     double Want = Pace[Here] * (Passing.IsValid() ? 1.2 : 1.);
     if (bRaces && !bHaste) Want = FMath::Min(Want, Fastest);
     if (StopFar >= 0.) Want = FMath::Min(Want, FMath::Sqrt(2. * Slow * FMath::Max(0., StopFar - Far[Here] - 40.)));

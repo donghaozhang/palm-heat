@@ -154,7 +154,7 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
     const double Began = FPlatformTime::Seconds();
     UStaticMesh* Meshes[Count] = {};
     auto Mobile = MakeShared<FPalmMantisParts>();
-    if (!Holder.GetRootComponent() || !Build(&Holder,Meshes,Mobile.Get()))
+    if (!Holder.GetRootComponent() || !Build(&Holder,Meshes,&Mobile.Get()))
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_RIFT unavailable; armory and practice bag remain active"));
         return {};

@@ -41,7 +41,7 @@ private:
         FVector There = FVector::ZeroVector;    // or the place
         double Until = 0., Next = 0.;
         float Yaw = 0.f, Pitch = 0.f, Aimed = 0.f;
-        double MindsAt = 0., WavesAt = 0., ChatsAt = 0., DodgesAt = 0., StaresAt = 0.;
+        double MindsAt = 0., WavesAt = 0., ChatsAt = 0., DodgesAt = 0., TracksAt = 0., StaresAt = 0.;
         FName Sign;                             // with his hands, once he stands
         double SignAt = 0.;
     };

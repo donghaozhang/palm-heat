@@ -201,9 +201,13 @@ struct FFitout
                 break;
             case PalmArmory::Vest: Peg(-13.,20.); Peg(13.,20.); break;
             }
-            M.Box({C.X-85.,C.Y+16.,-741.},{10,11,4},Ink::Navy);
+            // The last bay is narrower. Its badge used to share the post at
+            // X=-29, obscuring G and Z from both the door and the counter.
+            const double KeyX = C.X - (I >= PalmArmory::Grenade ? 63. : 85.);
+            M.Box({KeyX,C.Y+16.,-741.},{10,11,4},Ink::Navy);
+            M.Box({KeyX,C.Y+5.5,-736.5},{10,.5,.6},Ink::Brass);
             const TCHAR* Keys[]={TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4"),TEXT("5"),TEXT("6"),TEXT("G"),TEXT("Z")};
-            TideNeon::Sign(M,Keys[I],{C.X-85.,C.Y+16.,-735.},14.,Ink::Cream,true,.056);
+            TideNeon::Sign(M,Keys[I],{KeyX,C.Y+16.,-735.},14.,Ink::Cream,true,.056);
         }
         // Cash desk with recessed fronts, brushed-metal kick and drawer pulls.
         Solid({-268,48,-601},{393,48,46},Ink::Walnut);
@@ -238,7 +242,15 @@ struct FFitout
         M.Origin={-476.,0.,-347.}; M.Yaw=90.;
         M.Box({0,110,0},{27,5,20},Ink::Steel);
         M.Box({0,121,11},{24,9,9},Ink::Coal);
-        Band({0,124,21},{18,3,1.1},Ink::Mint);
+        // Recessed customer display, status LED, till drawer and receipt slot.
+        M.Box({0,123,20.5},{20,5,.65},Ink::Navy);
+        TideNeon::Sign(M,TEXT("OPEN"),{0,123,21.6},5.7,Ink::Mint,true,.058);
+        Band({16.8,123,21.5},{.92,.7,.4},Ink::Mint);
+        M.Box({0,110,20.6},{24,3.6,.8},Ink::Coal);
+        M.Box({0,110,21.6},{7.5,.64,.5},Ink::Brass);
+        M.Box({-13,130.6,11},{7,.66,2.4},Ink::Slate);
+        M.Box({-13,134.5,11},{5.6,3.5,.36},Ink::Bone);
+        for (int32 I=0; I<3; ++I) M.Box({-13,133.+I*1.5,11.43},{4.-I*.55,.19,.11},Ink::Slate);
         for (int32 C=0; C<7; ++C)
             for (int32 J=0; J<3; ++J) M.Box({-15.+C*5.,116.,-15.+J*5.},{1.9,1,1.9},C==6 ? Ink::Orange : Ink::Bone);
         M.Box({-79.,106.,0.},{22,.9,14},Ink::Bone);
@@ -247,9 +259,11 @@ struct FFitout
         M.Origin=FVector::ZeroVector; M.Yaw=0.;
         // Dark timber slats break up the interior side wall.
         for (int32 I=0; I<37; ++I) M.Box({-686.,156.,-25.-I*20.},{5.,150,4.},Ink::Wood);
-        M.Box({-677.,145.,-323.},{8.,70.,115.},Ink::Teal);
-        M.Origin={-665.,145.,-323.}; M.Yaw=90.;
-        TideNeon::Sign(M,TEXT("SUPPLY"),{0,0,0},31.,Ink::Cold);
+        M.Box({-677.,211.,-323.},{8.,37.,115.},Ink::Teal);
+        M.Origin={-665.,211.,-323.}; M.Yaw=90.;
+        for (const double H : {-32.,32.})
+            M.Box({0,H,-2.},{113.,.96,2.4},Ink::Brass);
+        TideNeon::Sign(M,TEXT("SUPPLY"),{0,0,0},30.,Ink::Cold);
         M.Origin=FVector::ZeroVector; M.Yaw=0.;
     }
     void Gallery()

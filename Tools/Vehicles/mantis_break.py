@@ -8,7 +8,7 @@ space between the actual skirt, deck, turret and the severed track links.
 import numpy as np
 
 from mantis_metal import (
-    AXLE, BOTH, CABLE, CHAIN, COAL, COPPER, DAWN, FIRE, GUM, INK, NUT,
+    AXLE, BOTH, CABLE, CHAIN, COAL, COPPER, FIRE, GUM, INK, NUT,
     RIM, SHADE, SHEAR, UP, WELD, X, Y, Steel, sample, tint, unit,
 )
 
@@ -81,17 +81,31 @@ class Break:
         burn = face + v*(1.+.98*b)
         peel = face + v*(.34+.66*b) + n*(.22+.4*curl)
         torn = face - v*(.35+curl) + n*(.52+.86*curl)
-        g.band(scored, burn, tint(WELD, .53), n)
+        # The oxide zone tapers to a dusting, with occasional folded
+        # splinters where the face has peeled further back than the core.
+        wide = scored+v*(.23+1.79*wave+.31*b)
+        soot = np.broadcast_to(tint(WELD, .43), (count, 5)).copy()
+        soot[:, :3] *= rng.uniform(.41, 1.41, (count, 1))
+        g.band(wide, scored, soot, n)
+        g.band(scored, burn, tint(AXLE, .52), n)
+        for j in range(2, count-1, 5):
+            p = lip[j]+n*.68
+            u = unit(lip[j+1]-lip[j-1])
+            r = p + v*rng.uniform(.8, 2.4)
+            t = p - v*rng.uniform(1.4, 3.3) + n*rng.uniform(.2, 2.3)
+            g.poly([r+u*.52, r-u*1.4, t], RIM, n)
+            g.poly([r+u*.52, t, r-n*2.], CHAIN, -v)
+            g.poly([r-u*1.4, r-n*2., t], WELD, -v)
         g.band(burn, peel, AXLE, n)
         g.band(peel, torn, RIM, n-v*.45)
 
         def rim(f, nick=0.):
             return lip-n*(depth*f) + v*(nick + rng.uniform(-.62, .62, (count, 1)))
 
-        stages = [torn, rim(.14), rim(.24, .35), rim(.42, .95), rim(.52, .67),
+        stages = [torn, rim(.16), rim(.25, .35), rim(.42, .95), rim(.51, .67),
                   rim(.81, 1.38), rim(1., 2.3)]
         for i, colour in enumerate((SHEAR, CHAIN, RIM, WELD, NUT, AXLE)):
-            scale = rng.uniform(.51, 1.16, (count, 1))
+            scale = rng.uniform(.34, 1.22, (count, 1))
             p = np.broadcast_to(colour, (count, 5)).copy()
             p[:, :3] *= scale
             g.band(stages[i], stages[i+1], p, -v)
@@ -116,10 +130,10 @@ class Break:
         # Fine tears have a wider soot bed and a branch that peters out.
         for j in range(4, count-2, 13):
             length = rng.uniform(10., 24.)
-            t = np.array([0., .23, .33, .56, .68, .95, 1.])
+            t = np.array([0., .21, .29, .45, .48, .62, .66, .81, .84, .95, 1.])
             across = unit(lip[j+1]-lip[j-1])
             across = unit(across-v*(across@v))
-            bend = rng.uniform(-2.1, 2.1, len(t)) + rng.uniform(-5., 5.)*t
+            bend = rng.uniform(-1.3, 1.3, len(t)) + rng.uniform(-4.5, 4.5)*t
             bend[0] = 0.
             path = face[j]+v*(1.3+t[:, None]*length)+across*bend[:, None]+n*.23
             base = path-across*((1.-t[:, None])*.83)
@@ -162,7 +176,7 @@ class Break:
     def insides(self):
         """Deep negative space between exposed ribs, conduits and a broken loom."""
         g, v = self.open, self.into
-        for h, w, half in ((77., 99., 39.), (124., 149., 19.), (188., 102., 35.)):
+        for h, w, half in ((77., 99., 39.), (119., 132., 15.), (188., 89., 32.)):
             g.card(v*26.+UP*h, Y*w, UP*half, COAL, -v)
             for y in np.arange(-w+4., w, 29.):
                 g.block(v*21.+UP*h+Y*y, (5., 1.3, half), tint(CHAIN, .64))
@@ -190,7 +204,6 @@ class Break:
                 g.hose([p+v*24., p+v*11., p+v*5.+n*6., a], .83, CABLE if i%2 else INK, 6)
                 for j in BOTH:
                     g.hose([a, a-v*1.4+n*j*.55, a-v*2.6+n*j-UP*2.], .23, COPPER, 5)
-            for z in (84., 112., 139.):
+            for z in (84., 106., 126.):
                 g.plate(v*12.+n*146.+UP*z, n, UP, -v, (6.1, 9.3, 2.), 2., .5, SHADE)
                 g.pin(v*10.+n*146.+UP*z, -v, 2.15, 2., NUT)
-            g.card(v*19.+n*135.+UP*149., n*12., UP*1.2, DAWN, -v)

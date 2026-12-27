@@ -29,6 +29,7 @@
 //                                begins there, or after so many seconds
 //   until seated 12              the next step begins once he sits at the wheel ("out": once he stands beside the car; "still": once what he moves has
 //                                stopped), or after so many seconds
+//   until handle 18              wait for a real officer to hold the driver door, as seen on the pressure gauge
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
 //   film drive                   a film of the window from here on; "film" alone ends it and writes <folder>/drive.mp4. Silent with -nosound
@@ -64,6 +65,7 @@
 #include "PalmAction.h"
 #include "PalmClips.h"
 #include "PalmPed.h"
+#include "PalmPoliceDoor.h"
 #include "PalmPopulation.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
@@ -298,7 +300,7 @@ private:
             if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
             if (Step.What == TEXT("drive") && Step.Args.Num() < 3) return Wrong(Step, TEXT("want X, Y and how fast"));
             if (Step.What == TEXT("ram") && !Step.Args.Num()) return Wrong(Step, TEXT("want how fast"));
-            if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still")))) return Wrong(Step, TEXT("until seated, out or still"));
+            if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still") && Step.Args[0] != TEXT("handle")))) return Wrong(Step, TEXT("until seated, out, still or handle"));
             Steps.Add(MoveTemp(Step));
         }
         return !Depth || Wrong(FPlayStep(), TEXT("a repeat without its end"));
@@ -502,7 +504,24 @@ private:
     {
         const APawn* const Pawn = PC.GetPawn();
         const APalmVehicle* const Car = Cast<APalmVehicle>(Pawn);
-        const bool bCome = Awaited == TEXT("seated") ? Car && !Car->IsBoarding() : Awaited == TEXT("out") ? Pawn && !Car : Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
+        bool bCome = false;
+        if (Awaited == TEXT("handle"))
+        {
+            // Never move an officer to the car or alter the countdown. A
+            // short brush alone is not enough to start the next input.
+            if (Car) for (const auto& Who : UPalmRoster::People(Car->GetWorld()))
+            {
+                const auto* Officer = Cast<APalmPed>(Who.Get());
+                if (Officer && !Officer->IsHidden() && FPalmPoliceDoor::Pressure(*Officer, *Car) >= .15f)
+                {
+                    bCome = true;
+                    break;
+                }
+            }
+        }
+        else if (Awaited == TEXT("seated")) bCome = Car && !Car->IsBoarding();
+        else if (Awaited == TEXT("out")) bCome = Pawn && !Car;
+        else bCome = Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
         if (!bCome && Now < AwaitUntil) return;
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST until line=%d %s %s after=%.2f"), AwaitLine, *Awaited, bCome ? TEXT("there") : TEXT("late"), Now - AwaitBegan);
         Awaited.Reset();

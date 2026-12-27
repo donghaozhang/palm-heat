@@ -16,20 +16,18 @@ from mantis_metal import (
 def stencil(g, origin, u, v, n, scale=1., colour=BONE):
     # The two breaks in the zero are intentional paint-mask bridges.
     shapes = [
-        [(-11,1), (-11,7), (-8,10), (-4,10), (-4,7), (-6,7), (-7,6), (-7,1)],
-        [(-3,10), (-1,10), (1,8), (1,1), (-2,1), (-2,6), (-3,7)],
-        [(-11,-1), (-7,-1), (-7,-6), (-6,-7), (-4,-7), (-4,-10), (-8,-10), (-11,-7)],
-        [(-3,-10), (-1,-10), (1,-8), (1,-1), (-2,-1), (-2,-6), (-3,-7)],
+        [(-11,1), (-11,7), (-7,7), (-7,1)],
+        [(-11,7), (-8,10), (-5.5,10), (-5.5,7)],
+        [(-4.5,10), (-2,10), (1,7), (-4.5,7)],
+        [(1,7), (1,1), (-3,1), (-3,7)],
+    ]
+    shapes += [[(a, -b) for a,b in face] for face in shapes]
+    shapes += [
         [(3,10), (15,10), (15,7), (3,7)],
         [(11,6), (15,6), (8,-10), (4,-10)],
     ]
-    for j, poly in enumerate(shapes):
-        pts = [origin + (u*a+v*b)*scale for a,b in poly]
-        if j in (0, 2):
-            g.poly([pts[k] for k in (0, 1, 6, 7)], colour, n)
-            g.poly([pts[k] for k in (1, 2, 3, 4, 5, 6)], colour, n)
-        else:
-            g.poly(pts, colour, n)
+    for poly in shapes:
+        g.poly([origin + (u*a+v*b)*scale for a,b in poly], colour, n)
 
 
 def hatch(g, c, large):
@@ -122,16 +120,16 @@ def cheeks(cut, s):
     n, u = Y*s, cut.into
     rng = np.random.default_rng(107+5*cut.sign+s)
     if cut.sign<0:
-        loc = -X*67.+UP*188.+n*126.
-        g.plate(loc, X, UP, n, (44., 15.8, 2.45), 3.2, .81, MOSS, SHADE)
+        loc = -X*61.+UP*186.+n*126.
+        g.plate(loc, X, UP, n, (38., 14.7, 2.45), 3.2, .81, MOSS, SHADE)
         # Mirror the writing frame, never the characters themselves.
         stencil(g, loc+n*2.66-X*s*3., X*s, UP, n, 1.21)
         for i in BOTH:
             for j in BOTH:
-                g.pin(loc+X*i*39.+UP*j*11.+n*2.5, n, 1.19, .94, NUT)
-        scuff(g,loc+n*2.79,X,UP,n,41.,14.,rng)
+                g.pin(loc+X*i*34.+UP*j*10.+n*2.5, n, 1.19, .94, NUT)
+        scuff(g,loc+n*2.79,X,UP,n,35.,12.,rng)
         for i in range(3):
-            g.card(loc+n*2.76+X*s*(18.+4.33*i), X*1.2, UP*9.-X*s*3., DAWN, n)
+            g.card(loc+n*2.76+X*s*(19.5+4.33*i), X*1.2, UP*9.-X*s*3., DAWN, n)
     else:
         # Two stacked angular skirts cover the sloping cheek.
         loc = X*59.+n*125.+UP*187.

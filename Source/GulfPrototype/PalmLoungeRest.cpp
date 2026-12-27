@@ -40,8 +40,9 @@ void Sample(const AGulfCharacter& Who, const FTransform& Seat, float At, float P
         At,Phase,int32(Up),*Points);
 }
 
-constexpr double Step = 68.;        // both ankles forward of the front of the cushion
-constexpr double Settle = 25.;      // hip 6 cm further back
+constexpr double Step = 66.;        // both ankles forward of the front of the cushion
+constexpr double Settle = 11.;      // hip 6 cm further back: the shirt reaches the backrest
+constexpr double Ankle = 8.75;      // of a flat sole, above the floor
 constexpr double Cushion = 43.2;    // loaded height, measured from the underside of the base
 
 bool Clear(const AGulfCharacter& Who, const UPrimitiveComponent* Seat, const FVector& From, const FVector& To)
@@ -111,9 +112,23 @@ bool FPalmLoungeRest::Sit(AGulfCharacter& Who)
         return true;
     }
     Chair = Part;
-    Align = FMath::Clamp(float(.31 + .002*FMath::Abs(Turn) + .003*FVector::Dist2D(Meet,Start)),.44f,.93f);
-    Time = Look = Tilt = 0.f;
-    bUp = bReleased = bStill = false;
+    Align = FMath::Clamp(float(.31 + .0026*FMath::Abs(Turn) + .003*FVector::Dist2D(Meet,Start)),.44f,.93f);
+    Time = Look = Tilt = Relax = Lead = Stuck = 0.f;
+    bUp = bReleased = bStill = bAsked = bOut = false;
+    Last = Start;
+    // Step off from the feet he stands on, not from a template.
+    const USkeletalMeshComponent* Rig = Who.GetMesh();
+    const auto Foot = [&](const TCHAR* Bone, double Side)
+    {
+        const FVector World = Rig->GetBoneLocation(FName(Bone));
+        FVector Out = Who.GetActorTransform().InverseTransformPosition(World);
+        if (FVector2D(Out).SizeSquared()>FMath::Square(52.)) Out = FVector(0.,12.*Side,0.);
+        Out.Z = FMath::Clamp(World.Z-Seat.GetLocation().Z+.22,PalmChair::Ankle,32.);
+        return Out;
+    };
+    HomeLeft = Foot(TEXT("foot_l"),-1.);
+    HomeRight = Foot(TEXT("foot_r"),1.);
+    HomeHip = float(Rig->GetComponentTransform().InverseTransformPosition(Rig->GetBoneLocation(TEXT("pelvis"))).Z);
     bHidden = Who.bHolstered;
     bFirst = Who.bFirstPerson;
     Who.EndFire();
@@ -142,7 +157,23 @@ bool FPalmLoungeRest::Sit(AGulfCharacter& Who)
 
 void FPalmLoungeRest::Stand()
 {
-    if (Time>.14f) bUp = true;
+    if (Time>.14f) Rise();
+    else if (Active()) bAsked = true;
+}
+
+void FPalmLoungeRest::Rise()
+{
+    if (bUp) return;
+    bUp = true;
+    // The turn towards the chair is over: neither his place nor his feet depend
+    // on where he came from any more. He gets up and walks off the way he faces
+    // instead of spinning round to the chair again.
+    if (Time>=Align)
+    {
+        StartYaw = float(Seat.Rotator().Yaw);
+        Turn = 0.f;
+        bOut = true;
+    }
 }
 
 void FPalmLoungeRest::Move(float Value)
@@ -160,11 +191,23 @@ void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
         return;
     }
     PalmChair::Sample(Who,Seat,Time,FMath::Max(0.f,(Time-Align)/Lower),bUp);
-    if (Who.WantedLevel) bUp = true;
+    // Somebody has put him elsewhere: let go of the chair and leave him there.
+    if (FVector::DistSquared(Who.GetActorLocation(),Last)>FMath::Square(100.))
+    {
+        Start = Who.GetActorLocation();
+        Abort(Who);
+        return;
+    }
+    if (Who.WantedLevel || (bAsked && Time>.14f)) Rise();
     if (Time>=Align+Lower) bReleased = true;
-    Time = FMath::Clamp(Time + FMath::Clamp(Dt,0.f,.08f)*(bUp?-1.16f:1.f),0.f,Align+Lower);
-    const float Phase = FMath::Min(Time/Align,1.f);
-    const float Dip = FMath::Max(0.f,(Time-Align)/Lower);
+    const float Before = Time, Step = FMath::Clamp(Dt,0.f,.08f);
+    // He sits down upright, then lets himself back. To get up his back leaves
+    // the leather first.
+    if (bUp) Relax = FMath::Max(0.f,Relax-Step/.45f);
+    else if (Time-Align>Lower*.7f) Relax = FMath::Min(1.f,Relax+Step);
+    const float Pace = bUp ? -1.08f*(1.f-.75f*FMath::SmoothStep(.3f,.9f,Relax)) : 1.f;
+    Time = FMath::Clamp(Time+Step*Pace,0.f,Align+Lower);
+    float Phase = 0.f, Dip = 0.f;
     const auto Position = [&](double T)
     {
         return FMath::Lerp(Start,Stance(),FMath::SmoothStep(0.,1.,T));
@@ -173,15 +216,33 @@ void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
     {
         return FRotator(0.,StartYaw+Turn*FMath::SmoothStep(0.,1.,T),0.);
     };
-    const FVector To = Position(Phase)-Seat.GetUnitAxis(EAxis::X)*
-        ((PalmChair::Step-PalmChair::Settle)*FMath::SmoothStep(0.f,1.f,Dip));
+    FVector To;
+    const auto Work = [&]
+    {
+        Phase = FMath::Min(Time/Align,1.f);
+        Dip = FMath::Max(0.f,(Time-Align)/Lower);
+        To = Position(Phase)-Seat.GetUnitAxis(EAxis::X)*
+            ((PalmChair::Step-PalmChair::Settle)*FMath::SmoothStep(0.f,1.f,Dip/.92f));
+    };
+    Work();
+    const FVector Was = Who.GetActorLocation();
+    const FRotator Faced = Who.GetActorRotation();
     FHitResult Hit;
     Who.SetActorLocationAndRotation(To,Facing(Phase),true,&Hit);
     if (Hit.bBlockingHit || FVector::DistSquared(Who.GetActorLocation(),To)>1.)
     {
-        Abort(Who);
-        return;
+        // Somebody is in the way. Going down he comes up again. Coming up he
+        // gives them a second, then looks for another way out, and in the end
+        // the chair lets go of him in any case: it never keeps the controls.
+        Who.SetActorLocationAndRotation(Was,Faced,false);
+        Time = Before;
+        FVector From, Way;
+        if (!bUp) Rise();
+        else if ((Stuck+=Step)>1.1f && (Stuck>2.6f || Exit(Who,From,Way))) { Abort(Who); return; }
+        Work();
     }
+    else Stuck = 0.f;
+    Last = Who.GetActorLocation();
     Who.Motion.Update(Who,Dt);
     auto* Body = Who.GetMesh();
     auto* Anim = Cast<UPalmMotionAnimInstance>(Body->GetAnimInstance());
@@ -189,36 +250,62 @@ void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
     const FTransform& Mesh = Body->GetComponentTransform();
     const double Deck = Seat.GetLocation().Z-.22;
     FPalmPoseAsk& Pose = Anim->Pose;
+    // A foot caught in mid-stride comes down; and he is set back on the feet
+    // of the idle that runs now, which need not be the one he left.
+    for (FVector* Home : {&HomeLeft,&HomeRight})
+    {
+        Home->Z = FMath::FInterpConstantTo(Home->Z,FMath::Min(Home->Z,11.),double(Step),70.);
+        if (!bUp || !Pose.bClipFeet) continue;
+        const FVector Clip = Body->GetRelativeTransform().TransformPosition(FVector(Home==&HomeLeft?Pose.ClipLeft:Pose.ClipRight));
+        if (FVector2D(Clip).SizeSquared()>FMath::Square(52.)) continue;
+        const FVector2D Now = FMath::Vector2DInterpConstantTo(FVector2D(*Home),FVector2D(Clip),Step,Dip>0.f?32.f:8.f);
+        Home->X = Now.X;
+        Home->Y = Now.Y;
+    }
     Pose = {};
     Pose.Kind = EPalmPose::Sit;
     Pose.ChairPhase = Dip;
     Pose.Seed = .57f;
+    Pose.ChairRelax = Relax;
+    Pose.ChairHip = HomeHip;
+    // The longer the way in this time, the lower he goes: a planted foot stays in reach.
+    Pose.ChairBob = float(8.+.2*FVector::Dist2D(Start,Stance()))*Phase*(1.f-Phase);
+    const double Ahead = FMath::SmoothStep(0.,1.,double(Phase)+(bUp?-.14:.14))-FMath::SmoothStep(0.,1.,double(Phase));
+    Lead = FMath::FInterpTo(Lead,float(FMath::Clamp(Ahead*Turn,-26.,26.)),Step,11.f);
+    Pose.ChairLead = Lead;
     Pose.SeatZ = float((Seat.GetLocation().Z+PalmChair::Cushion-Mesh.GetLocation().Z)/Mesh.GetScale3D().Z);
     // A large turn has four footfalls. Between two steps the ankle stays at
     // the previous landing site in world space, even as the root turns.
     const int32 Steps = FMath::Abs(Turn)>84.f?4:2;
-    const auto Foot = [&](double Side)
+    // The sole keeps its heading, too, until it is lifted.
+    const auto Foot = [&](double Side, float& Turned)
     {
-        const int32 First = Turn*Side>=0.f?0:1;
+        const int32 First = (Turn>=0.f)==(Side>0.)?0:1;
+        const FVector& Home = Side>0.?HomeRight:HomeLeft;
         const auto Place = [&](double T)
         {
-            FVector There = Position(T)+Facing(T).RotateVector(FVector(0.,12.*Side,0.));
-            There.Z = Deck + 10.45*Mesh.GetScale3D().Z;
+            const bool Off = T<=0.;
+            FVector There = Position(T)+Facing(T).RotateVector(Off?FVector(Home.X,Home.Y,0.):FVector(0.,12.*Side,0.));
+            There.Z = Deck + (Off?Home.Z:PalmChair::Ankle*Mesh.GetScale3D().Z);
             return There;
         };
         FVector There = Place(0.);
+        double Heading = 0.;        // of the turn, in degrees
         for (int32 I=First; I<Steps; I+=2)
         {
             if (Phase*Steps<=I) break;
             const double Within = FMath::Clamp(double(Phase*Steps-I),0.,1.);
             const double T = I>=Steps-2?1.:FMath::Min((I+1.5)/Steps,1.);
-            There = FMath::Lerp(There,Place(T),FMath::SmoothStep(0.,1.,Within));
+            const double Swing = FMath::SmoothStep(0.,1.,Within);
+            There = FMath::Lerp(There,Place(T),Swing);
+            Heading = FMath::Lerp(Heading,double(Turn)*FMath::SmoothStep(0.,1.,T),Swing);
             There.Z += 5.8*FMath::Sin(UE_DOUBLE_PI*Within);
         }
+        Turned = float(Heading-double(Turn)*FMath::SmoothStep(0.,1.,double(Phase)));
         return FVector3f(Mesh.InverseTransformPosition(There));
     };
-    Pose.StepLeft = Foot(-1.);
-    Pose.StepRight = Foot(1.);
+    Pose.StepLeft = Foot(-1.,Pose.StepTurnLeft);
+    Pose.StepRight = Foot(1.,Pose.StepTurnRight);
     if (!bStill && Time>=Align+Lower)
     {
         bStill = true;
@@ -226,6 +313,24 @@ void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
             *To.ToCompactString(),Pose.SeatZ,Deck,Who.GetEquippedSlot());
     }
     if (bUp && Time<=0.f) Leave(Who,false);
+}
+
+bool FPalmLoungeRest::Exit(const AGulfCharacter& Who, FVector& From, FVector& Out) const
+{
+    // The original mark is occupied only rarely. Check a fan of exits
+    // with the same capsule and never teleport through a new blocker.
+    // Half up he is close to whoever stands there: from the cushion there
+    // may still be a way past them.
+    const FVector Seated = Stance()-Seat.GetUnitAxis(EAxis::X)*(PalmChair::Step-PalmChair::Settle);
+    for (const FVector& Where : {Who.GetActorLocation(),Seated})
+        for (double Side : {0.,-32.,32.,-58.,58.})
+        {
+            Out = Side==0.?Start:Seat.TransformPosition(FVector(101.,Side,0.));
+            Out.Z = Start.Z;
+            From = Where;
+            if (PalmChair::Clear(Who,Chair.Get(),Where,Out) && PalmChair::Clear(Who,nullptr,Out,Out)) return true;
+        }
+    return false;
 }
 
 void FPalmLoungeRest::Abort(AGulfCharacter& Who)
@@ -242,24 +347,20 @@ void FPalmLoungeRest::Leave(AGulfCharacter& Who, bool bAbort)
     }
     auto* Capsule = Who.GetCapsuleComponent();
     auto* Part = Chair.Get();
-    if (bAbort && FVector::DistSquared2D(Who.GetActorLocation(),Start)<FMath::Square(175.))
+    FVector From, Way;
+    if (bAbort && FVector::DistSquared2D(Who.GetActorLocation(),Start)<FMath::Square(175.) && Exit(Who,From,Way))
     {
-        // The original mark is occupied only rarely. Check a fan of exits
-        // with the same capsule and never teleport through a new blocker.
-        for (double Side : {0.,-32.,32.,-58.,58.})
-        {
-            FVector Exit = Side==0.?Start:Seat.TransformPosition(FVector(101.,Side,0.));
-            Exit.Z = Start.Z;
-            if (!PalmChair::Clear(Who,Part,Who.GetActorLocation(),Exit) || !PalmChair::Clear(Who,nullptr,Exit,Exit)) continue;
-            Who.SetActorLocation(Exit,true);
-            break;
-        }
+        Who.SetActorLocation(From,false);
+        Who.SetActorLocation(Way,true);
     }
     if (Part) Capsule->IgnoreComponentWhenMoving(Part,false);
     Chair.Reset();
     Time = -1.f;
     Who.bHolstered = bHidden;
     Who.bFirstPerson = bFirst;
+    // Through his own eyes he goes on looking the way he got up, not back at the chair.
+    if (bFirst && bOut && !bAbort && Who.GetController())
+        Who.GetController()->SetControlRotation(FRotator(0.,Seat.Rotator().Yaw,0.));
     Who.NextPromptAt = 0.;
     Who.NextInteractAt = Who.GetWorld()->GetTimeSeconds()+.22;
     if (Who.GetCharacterMovement()->MovementMode==MOVE_None)

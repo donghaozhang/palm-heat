@@ -303,6 +303,17 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
 {
     Dt = FMath::Clamp(Dt, 0.f, .25f);
     const FHow& Its = How[int32(Ask.Kind)];
+    if (Ask.Kind == EPalmPose::Sit && Ask.ChairPhase >= 0.f)
+    {
+        Age = Now.ChairPhase >= 0.f ? Age + Dt : 0.f;
+        Now = Ask;
+        Weight = FMath::Min(1.f, Ask.ChairPhase);
+        Arms = Holder = Change = 1.f;
+        Tells = 0.f;
+        Lean = Its.Lean;
+        Nod = Its.Nod;
+        return;
+    }
     if (Ask.bAtOnce)
     {
         Ask.bAtOnce = false;
@@ -356,7 +367,8 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
 
 void FPalmPoseLayer::Evaluate(FPoseContext& Output)
 {
-    if (Weight <= .001f || Now.Kind == EPalmPose::None) return;
+    const bool bChair = Now.Kind == EPalmPose::Sit && Now.ChairPhase >= 0.f;
+    if ((!bChair && Weight <= .001f) || Now.Kind == EPalmPose::None) return;
     static_assert(Parts == PartCount);
     const FBoneContainer& Required = Output.Pose.GetBoneContainer();
     if (!bLooked || Serial != Required.GetSerialNumber())
@@ -766,6 +778,19 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         FTransform& Local = Output.Pose[W.At(I)];
         const FTransform Will = Local;
         Local.Blend(Was[I], Will, Alpha);
+    }
+    if (bChair)
+    {
+        // Blend the torso first. Interpolating the leg rotations alone draws
+        // an arc through the floor. Replant the feet after the pelvis moves.
+        const double Bow = 4. * Whole * (1. - Whole);
+        W.Tilt(Spine1, -16. * Bow);
+        W.Tilt(Spine3, -8. * Bow);
+        W.Tilt(Neck, 11. * Bow);
+        W.Reach(LegL, FVector(Now.StepLeft), FVector(.25, 1., .3));
+        W.Reach(LegR, FVector(Now.StepRight), FVector(-.25, 1., .3));
+        W.Face(FootL, Soles[0]);
+        W.Face(FootR, Soles[1]);
     }
     if ((bHolds || bPoints) && ForRight < .999f)
         for (int32 F = 0; F < 4; ++F)

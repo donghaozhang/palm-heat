@@ -178,6 +178,29 @@ struct FDetailHUD
         if (Car || !Hero->InputEnabled() || Gun == 6 || (!Gun && !Hero->IsGrenadeInHand())) return;     // 6 has its own
         const float Opacity = (bAim ? 1.f : .6f) * Clear;
         if (Opacity <= 0.f) return;
+        // If the camera sees over a car but the actual barrel cannot,
+        // replace the cross with a slashed ring. This is a sight check,
+        // never a prompt to score a hit through the obstacle.
+        if (bAim && Gun > 0 && Gun <= 5 && Hero->BarrelCovered())
+        {
+            constexpr int32 Sides = 16;
+            for (int32 Layer = 0; Layer < 2; ++Layer)
+            {
+                const float Thick = Layer ? 5.f : 10.f;
+                const uint32 Tint = Layer ? 0xffbd58 : 0x180e06;
+                const float Power = (Layer ? .98f : .73f) * Opacity;
+                FVector2D Prev(1920. + 22., 1080.);
+                for (int32 I = 1; I <= Sides; ++I)
+                {
+                    const double Angle = I * (2. * UE_DOUBLE_PI / Sides);
+                    const FVector2D Next(1920. + 22. * FMath::Cos(Angle), 1080. + 22. * FMath::Sin(Angle));
+                    Line(Prev.X, Prev.Y, Next.X, Next.Y, Thick, Tint, Power);
+                    Prev = Next;
+                }
+                Line(1904.f,1096.f,1936.f,1064.f,Thick,Tint,Power);
+            }
+            return;
+        }
         // In whole pixels: at other sizes one line would come out thicker than the next.
         auto Pixels = [this](float Size) { return FMath::Max(1, FMath::RoundToInt(Size * Scale)); };
         // Anchor the centre. The outer strokes respond only to a live round.
@@ -194,6 +217,19 @@ struct FDetailHUD
         Bar(X + Thick + Gap, Y, Long, Thick);
         Bar(X, Y - Gap - Long, Thick, Long);
         Bar(X, Y + Thick + Gap, Thick, Long);
+        const float Confirm = Hero->ContactPulse();
+        if (Confirm > .01f)
+        {
+            const float Inner = 14.f + 6.f * (1.f - Confirm), Outer = Inner + 17.f;
+            const float Power = Confirm * Clear;
+            for (float Dx : {-1.f,1.f}) for (float Dy : {-1.f,1.f})
+            {
+                const float A = 1920.f + Dx * Inner, B = 1080.f + Dy * Inner;
+                const float U = 1920.f + Dx * Outer, V = 1080.f + Dy * Outer;
+                Line(A,B,U,V,9.f,0x09181f,.71f * Power);
+                Line(A,B,U,V,4.6f,0xfff0bf,Power);
+            }
+        }
     }
 
     /** What just happened, else what F does here. In a car only while it stands: on the way the words would be in front of it all the time. */

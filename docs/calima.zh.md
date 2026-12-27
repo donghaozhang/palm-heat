@@ -4,6 +4,25 @@
 
 在海滨地图带 `-PalmPlay -PalmCalimaStart` 启动会落在这辆车驾驶门旁。按 F 上车，W 加速，A、D 转向，空格制动。停稳再按 F 下车。使用 `-NoCalima` 可在同一版本移除新增车辆。使用 `-PalmLoungeStart` 可直接到武器店内面向临窗家具。
 
+## 游戏内复验
+
+以海滨地图和 Mac 完整画质运行，使用 `-PalmPlay -PalmLang=zh -FixedSeed -UseFixedTimeStep -FPS=30 -DP=MacFull -PalmClips=1 -PalmClipHud=2 -PalmTrafficCount=0`。每条脚本单独启动游戏，保留同名目录里的日志和画面。镜头回放关闭普通车流，保留原有街边车会。手动游玩时可省略测试参数。
+
+|目录|操作脚本|额外开关|主要检查|
+|---|---|---|---|
+|calima|[calima.txt](../Tools/Playtest/calima.txt)|`-PalmCalimaStart`|上车、七个路标、制动、下车|
+|driveway|[calima-bay.txt](../Tools/Playtest/calima-bay.txt)|默认|街边展示、驾驶舱、夜景|
+|emptyBay|与 driveway 相同|`-NoCalima`|移除该车，核对其余车位|
+|shower|[calima-rain.txt](../Tools/Playtest/calima-rain.txt)|`-PalmCalimaStart`|实际下雨、启动车灯、穿过七个路标、制动|
+
+```sh
+python3 Tools/Playtest/check_ride.py "$SUITE/calima/game.log" \
+    --compare "$SUITE/driveway/game.log" "$SUITE/emptyBay/game.log" \
+    --rain "$SUITE/shower/game.log"
+```
+
+验证器核对实际游戏日志。车型和材质的观感、上下车过程中的身体遮挡仍需看录像。
+
 ## 车型和素材
 
 Car Concept 由 Eric Chadwick 制作，© 2024 Darmstadt Graphics Group GmbH。原始模型和贴图按 [CC BY 4.0 国际许可](https://creativecommons.org/licenses/by/4.0/) 提供。参见[作品介绍](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept)和[许可范围](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/main/Models/CarConcept/LICENSE.md)。

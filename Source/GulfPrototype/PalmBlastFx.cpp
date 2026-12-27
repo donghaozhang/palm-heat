@@ -1147,6 +1147,23 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
     UPalmBlastFx* Stage = GetWorld()->GetSubsystem<UPalmBlastFx>();
     const UPalmBlastFxSettings* Settings = GetDefault<UPalmBlastFxSettings>();
 
+    // A muzzle seen over the shooter's shoulder can span the whole sight picture.
+    // Budget the pulse by its angular size. Keep the original flash at street distances.
+    const bool bHeavyMuzzle = Effects.Contains(FName(TEXT("MuzzleBig")));
+    const bool bMuzzle = bHeavyMuzzle || Effects.Contains(FName(TEXT("Muzzle")));
+    float FlashSize = 1.f;
+    if (bMuzzle)
+    {
+        if (const APlayerCameraManager* Lens = UGameplayStatics::GetPlayerCameraManager(this, 0))
+        {
+            const float Range = float(FVector::Distance(Lens->GetCameraLocation(), LastAt));
+            const float Width = Range * 2.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Lens->GetFOVAngle(), 30.f, 115.f) * .5f));
+            FlashSize = FMath::Clamp(Width * (bHeavyMuzzle ? .053f / 90.f : .037f / 55.f), .075f, 1.f);
+        }
+    }
+    const float CloseFlash = 1.f - FMath::SmoothStep(.26f, 1.f, FlashSize);
+    const float FlashTime = 1.f - .40f * CloseFlash;
+
     Kind = KindOfEffect(InEffect);
     bBrightBurst = Kind == KindBurst && FPalmBeachLook::IsReferenceDay(GetWorld());
     if (Kind == KindBurst && bNearCamera) Kind = KindNear;
@@ -1176,7 +1193,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         const float Near = Settings->LightFar > 0.f && CameraAway >= 0.f && CameraAway < Settings->LightFar
             ? FMath::Clamp(FMath::Square(CameraAway / Settings->LightFar), FMath::Clamp(Three(Settings->NearLight), 0.f, 1.f), 1.f) : 1.f;
         const float Lighting = bBrightBurst ? (Effect == NameRocketBurst ? .6f : .25f) : 1.f;
-        const float Peak = UPalmBlastFx::LightPeak(Row, Share) * Near * Lighting;
+        const float Peak = UPalmBlastFx::LightPeak(Row, Share) * Near * Lighting * (1.f - .72f * CloseFlash);
         if (Peak <= 0.f) continue;
         UPointLightComponent* Light = NewObject<UPointLightComponent>(this, NAME_None, RF_Transient);
         Light->SetMobility(EComponentMobility::Movable);
@@ -1186,7 +1203,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         Light->SetRelativeLocation(BackNow > 0.f || LiftNow != 0.f ? Row.Offset + LightBack * BackNow + FVector(0., 0., LiftNow) : Row.Offset);
         Light->SetIntensityUnits(ELightUnits::Candelas);
         Light->SetUseInverseSquaredFalloff(true);
-        Light->SetAttenuationRadius(Row.Radius);
+        Light->SetAttenuationRadius(Row.Radius * (1.f - .52f * CloseFlash));
         Light->SetSourceRadius(Row.Source);
         Light->SetLightColor(Row.Color);
         Light->SetCastShadows(false);
@@ -1200,7 +1217,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         }
         Light->SetIntensity(Row.Rise > 0.f ? 0.f : Peak);
         Light->RegisterComponent();
-        Lit.Add({Light, Peak, Row.Rise, Row.Hold, Row.Fall, Row.Effect == NameFlight});
+        Lit.Add({Light, Peak, Row.Rise, Row.Hold * FlashTime, Row.Fall * FlashTime, Row.Effect == NameFlight});
     }
     for (const FPalmBlastFxGlint& Row : Settings->Glints)
     {
@@ -1224,7 +1241,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         const bool bBurstRow = Row.Effect == NameRocketBurst || Row.Effect == NameGrenadeBurst;
         const float NearSize = bBurstRow && Settings->GlintFar > 0.f && CameraAway >= 0.f && CameraAway < Settings->GlintFar
             ? FMath::Clamp(CameraAway / Settings->GlintFar, FMath::Clamp(Settings->GlintNear, .01f, 1.f), 1.f) : 1.f;
-        const float Across = FMath::Max(1.f, float(Shape->GetBounds().BoxExtent.GetMax()) * 2.f) / NearSize;
+        const float Across = FMath::Max(1.f, float(Shape->GetBounds().BoxExtent.GetMax()) * 2.f) / (NearSize * FlashSize);
         const bool bRide = Row.Effect == NameFlight;
         Mesh->SetWorldScale3D(FVector(bRide || Row.Rise <= 0.f ? Row.Size / Across : .001f));
         UMaterialInstanceDynamic* Copy = UMaterialInstanceDynamic::Create(Material, Mesh);
@@ -1233,6 +1250,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
             float Own = 1.f;
             Material->GetScalarParameterValue(FMaterialParameterInfo(Row.Scalar), Own);
             if (bBrightBurst) Own *= Effect == NameRocketBurst ? .25f : .03f;
+            if (bMuzzle) Own *= 1.f - CloseFlash * (Row.Scalar == FName(TEXT("Glow")) ? .86f : .51f);
 
             Copy->SetScalarParameterValue(Row.Scalar, Own * (Row.Sunset > 0.f ? Gain3(Row.Day, Row.Sunset, Row.Night, Stage->DayShare())
                 : UPalmBlastFx::Candelas(Row.Day, Row.Night, Stage->DayShare())));
@@ -1240,7 +1258,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         if (!Row.Scalar2.IsNone()) Copy->SetScalarParameterValue(Row.Scalar2, Row.Value2);
         for (int32 I = 0; I < FMath::Max(1, Mesh->GetNumMaterials()); ++I) Mesh->SetMaterial(I, Copy);
         Mesh->RegisterComponent();
-        Glinting.Add({Mesh, Row.Size / Across, Row.Rise, Row.Hold, Row.Fall, Row.bFaceCamera, bRide});
+        Glinting.Add({Mesh, Row.Size / Across, Row.Rise, Row.Hold * FlashTime, Row.Fall * FlashTime, Row.bFaceCamera, bRide});
     }
 }
 

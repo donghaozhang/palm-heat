@@ -161,9 +161,19 @@ bool APalmMantisPawn::FindExit(FVector& At, FRotator& Facing) const
         const FVector Lip = Foot + Level.RotateVector(Offset.GetSafeNormal2D() * 145.) + FVector(0.,0.,134.);
         if (GetWorld()->SweepTestByChannel(Lip, At+FVector(0.,0.,21.), FQuat::Identity, ECC_Pawn,
             FCollisionShape::MakeSphere(24.f), Test)) return false;
-        Facing = FRotator(0., (Foot-At).Rotation().Yaw, 0.);
+        // At the usual dismount he looks square across the track from
+        // slightly left of the joint. Keep the cut visible above his right
+        // shoulder, even after the chassis has been turned round.
+        const bool Alongside = FMath::Abs(Offset.Y) >= 265. && FMath::Abs(Offset.X) <= 90.;
+        const double Look = Alongside ? Heading - FMath::Sign(Offset.Y) * 90. :
+            (Foot-At).Rotation().Yaw;
+        Facing = FRotator(0., FMath::UnwindDegrees(Look), 0.);
         return true;
     };
+    // Same lateral relation to the seam as the original bag practice
+    // stance. A wall or an occupied landing spot still vetoes this side.
+    for (double Side : {1.,-1.})
+        if (Fits(FVector(-84.*Side,286.*Side,0.))) return true;
     for (double Pad : {269., 319., 366.})
         for (double Side : {1.,-1.})
             for (double X : {0.,-130.,139.,-233.,225.})

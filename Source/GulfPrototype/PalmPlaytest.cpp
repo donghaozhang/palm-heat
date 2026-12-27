@@ -37,6 +37,7 @@
 //   film drive                   a film of the window from here on; "film" alone ends it and writes <folder>/drive.mp4. Silent with -nosound
 //   early                        as the first step: the script does not wait for the curtain, to see the opening itself
 //   say text                     a line for the log
+//   frontage 0 39800             dump visible mesh bounds and pedestrian sight lines along the avenue to the test folder
 //   repeat 3 ... end             the steps between them, three times
 #include "GulfCharacter.h"
 #include "PalmMap.h"
@@ -64,6 +65,7 @@
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
 #include "PalmAction.h"
 #include "PalmClips.h"
 #include "PalmPed.h"
@@ -255,7 +257,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp"), TEXT("frontage") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -321,8 +323,45 @@ private:
         return false;
     }
 
+    void SurveyStreet(UWorld& World, double Low, double High) const
+    {
+        // Only on an explicit development playtest command. No camera,
+        // actor, material, hit response or asset changes.
+        FString Bounds = TEXT("actor\tmesh\tcx\tcy\tcz\tsx\tsy\tsz\tx\ty\tz\tyaw\tmaterial\n");
+        for (TActorIterator<AActor> It(&World); It; ++It)
+        {
+            if (It->IsHidden()) continue;
+            TInlineComponentArray<UStaticMeshComponent*> Parts;
+            It->GetComponents(Parts);
+            for (const auto* Part : Parts)
+            {
+                if (!Part || !Part->IsVisible() || !Part->GetStaticMesh()) continue;
+                const FVector C = Part->Bounds.Origin, E = Part->Bounds.BoxExtent, P = Part->GetComponentLocation();
+                if (C.X+E.X < -5000. || C.X-E.X > 6500. || C.Y+E.Y < Low || C.Y-E.Y > High ||
+                    C.Z-E.Z > 1750. || C.Z+E.Z < -15. || E.GetMax() < 18.) continue;
+                Bounds += FString::Printf(TEXT("%s\t%s\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%s\n"),
+                    *It->GetName(),*Part->GetStaticMesh()->GetName(),C.X,C.Y,C.Z,E.X,E.Y,E.Z,P.X,P.Y,P.Z,
+                    Part->GetComponentRotation().Yaw,*GetNameSafe(Part->GetMaterial(0)));
+            }
+        }
+        FString Rays = TEXT("y\tz\tx\tactor\tcomponent\n");
+        const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmStreetSurvey),true);
+        for (double Y=Low; Y<=FMath::Min(High,Low+50000.); Y+=30.)
+            for (double Z : {65.,150.,245.,320.,465.,820.})
+            {
+                FHitResult Hit;
+                if (!World.LineTraceSingleByChannel(Hit,FVector(625.,Y,Z),FVector(5600.,Y,Z),ECC_Visibility,Params)) continue;
+                Rays += FString::Printf(TEXT("%.0f\t%.0f\t%.1f\t%s\t%s\n"),Y,Z,Hit.ImpactPoint.X,
+                    *GetNameSafe(Hit.GetActor()),*GetNameSafe(Hit.GetComponent()));
+            }
+        const bool Saved = FFileHelper::SaveStringToFile(Bounds,*(Folder / TEXT("frontage.tsv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+            && FFileHelper::SaveStringToFile(Rays,*(Folder / TEXT("street-rays.tsv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        UE_LOG(LogPalmPlaytest,Display,TEXT("PALM_PLAYTEST frontage saved=%d"),int32(Saved));
+    }
+
     void Do(const FPlayStep& Step, UWorld& World, APlayerController& PC, double Now)
     {
+        if (Step.What == TEXT("frontage")) { SurveyStreet(World,Step.Number(0),Step.Number(1,40000.)); return; }
         const bool bDown = Step.What == TEXT("down");
         if (bDown || Step.What == TEXT("up"))
         {

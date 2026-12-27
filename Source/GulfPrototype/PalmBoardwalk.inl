@@ -250,6 +250,8 @@ void WalkFascia(FMade& Made, const PalmBoardwalk::FLease& Lot, double Half, cons
     ++Made.Signs;
 }
 
+#include "PalmBoardwalkUpper.inl"
+
 void WalkShop(const FWall& Wall, FMade& Made)
 {
     using I = EPalmInk;
@@ -259,6 +261,7 @@ void WalkShop(const FWall& Wall, FMade& Made)
     const auto& Finish = Schemes[Lot.Look];
     const double W = Lot.Width * .5;
     Made.Far.bInside = Made.Near.bInside = false;
+    GuestFloors(Wall.Boardwalk,Made);
     if (Lot.Fit == EFit::Lobby || Lot.Fit == EFit::Arcade) { WalkPorch(Made, Lot, W); return; }
     if (Lot.Fit == EFit::Band || Lot.Fit == EFit::Patio) { WalkFascia(Made, Lot, W, Finish); return; }
 

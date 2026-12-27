@@ -1,6 +1,7 @@
 #include "PalmPoliceFire.h"
 #include "GulfCharacter.h"
 #include "PalmBelief.h"
+#include "PalmCrashFx.h"
 #include "PalmAction.h"
 #include "PalmImpactFeedback.h"
 #include "PalmPed.h"
@@ -100,9 +101,12 @@ void Shoot(APalmPed& P, FPalmPoliceFireState& S, AGulfCharacter& Hero)
 
     FCollisionQueryParams Between(SCENE_QUERY_STAT(PalmPoliceFireBetween), false, &P);
     Between.AddIgnoredActor(&Hero);
-    if (const AActor* const Past = S.bTold ? S.Told.Past.Get() : nullptr) Between.AddIgnoredActor(Past);
+    // A peek is permission to try a shot, never to fire through that car.
+    // The lean, the target and the door may have moved since the order.
     FHitResult Hit;
-    const bool bCovered = World->LineTraceSingleByChannel(Hit, From, Chest, ECC_Visibility, Between);
+    const FVector Shoulder = P.GetActorLocation() + FVector(0., 0., 44.);
+    const bool bPinned = World->LineTraceSingleByChannel(Hit, Shoulder, From, ECC_Visibility, Between);
+    const bool bCovered = bPinned || World->LineTraceSingleByChannel(Hit, From, Chest, ECC_Visibility, Between);
     float Chance = bCovered ? 0.f : FMath::GetMappedRangeValueClamped(FVector2f(800.f, Reach), FVector2f(.55f, .15f), Distance);
     Chance *= FMath::GetMappedRangeValueClamped(FVector2f(150.f, 600.f), FVector2f(1.f, .55f), float(Hero.GetVelocity().Size2D()));
     if (S.bTold) Chance *= S.Told.Chance;
@@ -110,29 +114,39 @@ void Shoot(APalmPed& P, FPalmPoliceFireState& S, AGulfCharacter& Hero)
     FPalmBelief::Note(*World, TEXT("shot"), P.GetRosterIndex());
 
     FVector Way = (Chest - From).GetSafeNormal();
+    FVector Stop = bCovered ? FVector(Hit.ImpactPoint) : Chest;
+    bool bImpact = bCovered;
     if (!bHit && !bCovered)
     {
         // Past him, on one side or over his shoulder.
         const FVector Side = FVector::CrossProduct(Way, FVector::UpVector).GetSafeNormal() * (FMath::RandBool() ? 1. : -1.);
         const FVector Past = Chest + Side * FMath::FRandRange(45., 120.) + FVector(0., 0., FMath::FRandRange(-35., 70.));
         Way = (Past - From).GetSafeNormal();
-        UPalmSound::Play(&Hero, TEXT("bullet_whiz"), Past, .55f);
+        Stop = From + Way * 8000.;
+        bImpact = World->LineTraceSingleByChannel(Hit, From, Stop, ECC_Visibility, Between);
+        if (bImpact) Stop = Hit.ImpactPoint;
+        if (!bImpact || Hit.Distance > FVector::Dist(From, Past) - 45.)
+            UPalmSound::Play(&Hero, TEXT("bullet_whiz"), Past, .55f);
     }
-    PalmAction::Effect(&P, TEXT("Muzzle"), From, Way, .2f);
+    if (!bPinned)
+    {
+        PalmAction::Effect(&P, TEXT("Muzzle"), From, Way, .2f);
+        if (auto* FX = UPalmCrashFx::In(&P))
+            FX->Round(P, From, Stop, Arm.Burst > 1 ? 2 : 0, Arm.Burst == 1 || S.Rounds % 2 == 0);
+    }
     UPalmSound::Play(&P, Arm.Sound, From, .55f);
     bool bHurts = true;
 #if !UE_BUILD_SHIPPING
     bHurts = CVarHarmless.GetValueOnGameThread() == 0;
 #endif
     if (bHit) { if (bHurts) UGameplayStatics::ApplyDamage(&Hero, Arm.Damage, nullptr, &P, nullptr); }
-    else if (auto* Feels = World->GetSubsystem<UPalmImpactFeedback>())
+    else if (bImpact && !Cast<ACharacter>(Hit.GetActor()))
     {
-        // It ends in a wall, a car or the road, never in one of the people who run about: that would be his doing.
-        FCollisionObjectQueryParams Things(ECC_WorldStatic);
-        Things.AddObjectTypesToQuery(ECC_WorldDynamic);
-        Things.AddObjectTypesToQuery(ECC_Vehicle);
-        Things.AddObjectTypesToQuery(ECC_PhysicsBody);
-        if (World->LineTraceSingleByObjectType(Hit, From, From + Way * 8000., Things, Between)) Feels->Bullet(From, Way, &Hit, true);
+        if (auto* Feels = World->GetSubsystem<UPalmImpactFeedback>())
+        {
+            const FVector Start = bPinned ? Shoulder : From;
+            Feels->Bullet(Start, (Stop - Start).GetSafeNormal(), &Hit, true);
+        }
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_COPSHOT officer=%d gun=%s dist=%.0f chance=%.2f covered=%d hit=%d health=%.0f t=%.2f"), P.GetRosterIndex(), Arm.Gun,
         Distance, Chance, bCovered ? 1 : 0, bHit ? 1 : 0, Hero.GetHealth(), World->GetTimeSeconds());

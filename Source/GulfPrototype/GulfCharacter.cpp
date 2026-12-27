@@ -994,6 +994,7 @@ void AGulfCharacter::SelectSlot(int32 Index)
     }
     StowBean();
     if (Slot!=Index || bHolstered || bGrenadeHand) PalmAction::Sound(this,TEXT("weapon_switch"),.5f);
+    if (Slot!=Index || bHolstered || bGrenadeHand) { EndFire(); ShotWaits=0; }
     Slot=Index; bHolstered=false; bGrenadeHand=false; ReloadEnds=0.; RefitEquipment();
 
     if (Slot==5 && Clips[5]<=0 && FPalmWeaponWheel::Enabled()) Reload();
@@ -1420,6 +1421,7 @@ void AGulfCharacter::Reload()
 {
     if (ShopRow != INDEX_NONE) return;
     if (IsDead() || bHolstered || ReloadEnds>0. || Clips[Slot]>=Arsenal[Slot].Capacity || Reserves[Slot]<=0) return;
+    BurstClock.Reset();
     ReloadEnds=GetWorld()->GetTimeSeconds()+1.25f;
     Feedback(TEXT("Reloading"),1.25f);
     if (Slot==5) return;
@@ -1438,9 +1440,10 @@ void AGulfCharacter::StartFire()
         CloseWeaponWheel(TEXT("released"),true);
     }
     if (IsBeanInHand()) { Melee(); return; }
+    if (!bFiring) BurstClock.Reset();
     if (!bWheel && !IsDead()) { bFiring=true; if (bGrenadeHand) ThrowGrenade(); else if(bHolstered) Melee(); else FireOnce(); }
 }
-void AGulfCharacter::EndFire() { bFiring=false; }
+void AGulfCharacter::EndFire() { bFiring=false; BurstClock.Reset(); }
 void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 {
     Super::CalcCamera(DeltaTime, View);
@@ -1462,8 +1465,13 @@ void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 void AGulfCharacter::FireOnce()
 {
     const double Now=GetWorld()->GetTimeSeconds();
-    if (!GetController() || IsDead() || PalmStagger::IsDown(*this) || bHolstered || ReloadEnds>0. || Now<NextFire) return;
-    if (ShopRow != INDEX_NONE || !PalmArmory::Has(OwnedArms, Slot)) return;
+    if (!GetController() || IsDead() || PalmStagger::IsDown(*this) || bHolstered || ReloadEnds>0.
+        || ShopRow != INDEX_NONE || !PalmArmory::Has(OwnedArms, Slot))
+    {
+        BurstClock.Reset();
+        return;
+    }
+    if (!BurstClock.Ready(Now, Slot, NextFire)) return;
     FPalmArmory* Range = FPalmArmory::Find(GetWorld());
     const bool bPractice = Range && Range->Practice(GetActorLocation(), GetControlRotation().Vector(), Slot);
     if (Range && Range->InShowroom(GetActorLocation()) && !bPractice)
@@ -1481,9 +1489,10 @@ void AGulfCharacter::FireOnce()
         PalmAction::Sound(this,TEXT("dry_fire"),.6f);
         return;
     }
-    if (!FacesShot()) { ShotWaits=1; return; }
+    if (!FacesShot()) { BurstClock.Reset(); ShotWaits=1; return; }
     --Clips[Slot];
     NextFire=Now+Arsenal[Slot].Cooldown;
+    if (bFiring) BurstClock.Fired(Now, Slot, Arsenal[Slot].Cooldown);
     if (Slot == 5) LauncherFireTime = Now;
     FPalmWeaponCarry::Fired(*this);
     FPalmWeaponFit::Fired(*this);
@@ -1677,7 +1686,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
     CloseParachute();
     Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0; HurtAt=-10;
     StowBean();
-    Health=100; Armor=0; bSwimming=false; bChute=false; bFiring=false; bHolstered=true;
+    Health=100; Armor=0; bSwimming=false; bChute=false; EndFire(); NextFire=0.; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;
     UnCrouch(); EndAim(); UpdateSpeed(); RefitEquipment();
@@ -1776,7 +1785,7 @@ void AGulfCharacter::Tick(float Dt)
     StarsGoDown();
     // Six seconds out of the fire and he gets his breath back, but only half of him: the rest is for the first-aid kits and the ice cream.
     if (Health<50.f && Now>=HurtAt+6.) Health=FMath::Min(50.f,Health+6.f*Dt);
-    if (!IsPlayerControlled()) { bFiring=false; ReleaseMotionCommand(); return; }
+    if (!IsPlayerControlled()) { EndFire(); ReleaseMotionCommand(); return; }
     if (SpeedPlan != UPalmMotionLibrary::ActivePlanIndex()) UpdateSpeed();
     UpdateWater();
     UCharacterMovementComponent* Movement = GetCharacterMovement();
@@ -1839,6 +1848,6 @@ void AGulfCharacter::Tick(float Dt)
         Clips[Slot]+=Count; Reserves[Slot]-=Count; ReloadEnds=0.;
     }
     if (const uint8 Waited=ShotWaits) { ShotWaits=0; if (Waited==2) ThrowGrenade(); else FireOnce(); }
-    else if (bFiring && (Slot==2 || Slot==3)) FireOnce();
+    else if (bFiring && FPalmBurstClock::Automatic(Slot)) FireOnce();
     if (bHipFire && Now>HipUntil) { bHipFire=false; UpdateView(); UpdateSpeed(); }
 }

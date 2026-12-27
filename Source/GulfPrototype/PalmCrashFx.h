@@ -79,6 +79,8 @@ public:
     /** What a blast throws out in place of the sparks of the pack, which are white and violet nearly until they die: hot metal, yellow at first and red at
         the end. Size as for UPalmPuffs::Blast. Drop: how high it is above the ground, less than 0 when that is not known. */
     void Embers(const FVector& At, float Size, float Drop);
+    /** Short, depth-tested marks along confirmed lines. No damage or aim changes. */
+    void Round(const class ACharacter& Shooter, const FVector& From, const FVector& Stop, int32 Gun, bool bTrace);
     /** A directional shower from a short tear, sharing the crash pool and its global limit. */
     void Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor);
 
@@ -89,7 +91,7 @@ public:
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }
 
 private:
-    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Leaf, Paint0, Paint1, Paint2, Paint3, Crumb, PoolCount };
+    enum EPool : uint8 { Glass, Plastic, Steel, Red, Amber, Leaf, Paint0, Paint1, Paint2, Paint3, Crumb, Brass, PoolCount };
     struct FChip
     {
         FVector X = FVector::ZeroVector, V = FVector::ZeroVector, Axis = FVector::UpVector, Scale = FVector::OneVector;
@@ -204,6 +206,9 @@ private:
 
     FPool Pools[PoolCount];
     TArray<FSpark> Fires;
+    struct FStreak { FVector From, Way; float Distance; float Age = 0.f; };
+    TArray<FStreak, TInlineAllocator<16>> Streaks;
+    FRandomStream Ejection{30431};
     TArray<FSlide> SlideList;
     TArray<FHurt> HurtList;
     TArray<FMarked> MarkedList;

@@ -1,4 +1,6 @@
 #include "PalmWeaponFit.h"
+#include "PalmPierArms.h"
+#include "PalmArmoryStock.h"
 #include "GulfCharacter.h"
 #include "PalmAction.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -349,7 +351,30 @@ bool FPalmWeaponFit::Refit(AGulfCharacter& Hero, const TCHAR* SlotId)
     if (!On || bFirst || bNothing) { WfForget(Comp); return false; }
     const FString Id = bGrenade ? FString(TEXT("grenade")) : FString(SlotId);
     const FWfRow* Row = GWfRows.Find(Id);
-    UStaticMesh* Mesh = Row && Row->Len > 0.f ? PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_")) + Id))) : nullptr;
+    FWfRow Profile;
+    UStaticMesh* Mesh = nullptr;
+    if (!bGrenade && Hero.Slot>=PalmArmory::Classics && PalmArmory::IsSlot(Hero.Slot))
+    {
+        Mesh = PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_")) + Id)));
+        const FWfRow* Parent = GWfRows.Find(FString(PalmPierArms::ClassId(Hero.Slot)));
+        if (Mesh && Parent)
+        {
+            // New props have their own authored origin. Borrow the body
+            // pose, then compute the actual end along that sight line.
+            const FBoxSphereBounds Box = Mesh->GetBounds();
+            constexpr double Centre[] = {6.75,6.4,7.16,7.,6.72};
+            static_assert(UE_ARRAY_COUNT(Centre)==PalmArmory::Guns-PalmArmory::Classics);
+            Profile = *Parent;
+            Profile.Len = float(2.*Box.BoxExtent.Y);
+            Profile.Pivot = 1.f;
+            Profile.GripSide = 0.f;
+            Profile.BoreDown = float((Box.Origin.Z+Box.BoxExtent.Z-Centre[Hero.Slot-PalmArmory::Classics])/
+                FMath::Max(1.,Box.BoxExtent.Z*2.));
+            Row = &Profile;
+        }
+        else Mesh = nullptr;
+    }
+    else if (Row && Row->Len>0.f) Mesh = PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_")) + Id)));
     USkeletalMeshComponent* Body = Hero.GetMesh();
     if (!Mesh || !Body) { WfForget(Comp); return false; }
     Comp->SetStaticMesh(Mesh);

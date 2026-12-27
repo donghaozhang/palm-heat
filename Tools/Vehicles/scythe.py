@@ -38,7 +38,7 @@ from fittings import (
 LIME = (0.151, 0.392, 0.022, 0.215, 0.21)
 
 
-def rear_wing(car):
+def rear_wing(car, accent):
     """Three synchronous blades, separated by the fixed longitudinal fins.
 
     The carrier is one rigid part. All three sections rotate about the
@@ -91,7 +91,7 @@ def rear_wing(car):
         ]
         cap = np.stack([vec(x, side * y, height + lift) for y, lift in shape])
         b.grid(cap, CARBON, cap - vec(x, side * 40.98, height - 2.8))
-        b.tube(cap[3], 0.145, LIME, 6)
+        b.tube(cap[3], 0.145, accent, 6)
         for j, sign in [(0, -1), (-1, 1)]:
             b.cap(np.vstack([cap[:, j], cap[0, j]]), SATIN, [sign, 0.0, 0.25])
     # Rounded nose, concave underside, knife edge and twin index marks.
@@ -131,14 +131,14 @@ def rear_wing(car):
         m.grid(pts, CARBON, pts - pts[:-1].mean(0))
         for j, d in [(0, -1), (-1, 1)]:
             m.cap(pts[:, j], EDGE, [0, d, 0])
-        m.tube(pts[6], 0.27, LIME, 7)
+        m.tube(pts[6], 0.27, accent, 7)
         if left * right > 0:
             for mark in [62.0, 64.4]:
                 c = np.stack([edge(x, z, np.sign(right) * mark) for x, z in ring[3:7]])
-                m.grid([c + [0, -0.44, 0.07], c + [0, 0.44, 0.07]], LIME, [0, 0, 1])
+                m.grid([c + [0, -0.44, 0.07], c + [0, 0.44, 0.07]], accent, [0, 0, 1])
 
 
-def canopy(car):
+def canopy(car, accent):
     """Carry the rear canopy into the tail with a pair of unbroken carbon rails."""
     b = car.body
     top = car.views["top"]
@@ -229,7 +229,7 @@ def canopy(car):
                 (47.8, 70.18, 80.36),
                 (53.68, 72.0, 76.28),
             ],
-            LIME,
+            accent,
             side=s,
             slot=1,
             limits=(57, 81),
@@ -299,7 +299,7 @@ def canopy(car):
             edge = side.xyz(x, z, h + 0.92)
             rib(b, edge + 0.56 * side.normal, 1.36 * side.normal, [0, 0, 1.46], SEAL, EDGE)
         # A slender highlight where the heat shield turns under the wing.
-        b.tube(bank[-4, 4:-2] + side.normal * 0.11, 0.16, LIME, 6, up=side.normal)
+        b.tube(bank[-4, 4:-2] + side.normal * 0.11, 0.16, accent, 6, up=side.normal)
 
 
 def bridgework(car):
@@ -431,8 +431,8 @@ def bridgework(car):
 def chassis(car, accent=LIME):
     """Re-use the door, glass and sill datums without prescribing a bumper or side treatment."""
     bridgework(car)
-    canopy(car)
-    rear_wing(car)
+    canopy(car, accent)
+    rear_wing(car, accent)
     car.line(
         0,
         [

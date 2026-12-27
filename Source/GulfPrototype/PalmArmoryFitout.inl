@@ -198,11 +198,33 @@ struct FFitout
             M.Box({R,75,-551},{12,1,2.5},Ink::Brass);
             M.Box({R,35,-551},{19,1,2.5},Ink::Navy);
         }
-        M.Box({-550,110,-586},{27,5,20},Ink::Steel);
-        M.Box({-550,121,-597},{24,9,9},Ink::Coal);
-        Band({-550,124,-587},{18,3,1.1},Ink::Mint);
+        // A recessed service return along the left wall keeps the clerk out
+        // of every inspection camera and the aisle to the practice bays.
+        Solid({-480,48,-371},{36,48,183},Ink::Walnut);
+        Solid({-600,48,-226},{84,48,38},Ink::Teal);
+        M.Box({-480,99,-371},{42,4,183},Ink::Coal);
+        M.Box({-480,104,-371},{41,1.15,183},Ink::Wood);
+        M.Box({-601,99,-226},{79,4,44},Ink::Coal);
+        M.Box({-601,104,-226},{80,1.15,43},Ink::Wood);
+        Band({-440.,91.,-371.},{2,1.4,181},Ink::Warm);
+        Band({-562.,91.,-185.},{122,1.4,2},Ink::Warm);
+        for (int32 I=0; I<6; ++I)
+        {
+            const double D = -220. - I*60.;
+            M.Box({-443.,54,D},{1.5,32,28},Ink::Teal);
+            M.Box({-440.,75,D},{2.5,1,12},Ink::Brass);
+            M.Box({-440.,35,D},{2.5,1,19},Ink::Navy);
+        }
+        M.Origin={-476.,0.,-347.}; M.Yaw=90.;
+        M.Box({0,110,0},{27,5,20},Ink::Steel);
+        M.Box({0,121,11},{24,9,9},Ink::Coal);
+        Band({0,124,21},{18,3,1.1},Ink::Mint);
         for (int32 C=0; C<7; ++C)
-            for (int32 J=0; J<3; ++J) M.Box({-566.+C*5.,116.,-583.+J*5.},{1.9,1,1.9},C==6 ? Ink::Orange : Ink::Bone);
+            for (int32 J=0; J<3; ++J) M.Box({-15.+C*5.,116.,-15.+J*5.},{1.9,1,1.9},C==6 ? Ink::Orange : Ink::Bone);
+        M.Box({-79.,106.,0.},{22,.9,14},Ink::Bone);
+        M.Box({-79.,107.,-8.},{17,.3,2},Ink::Teal);
+        for (int32 I=0; I<3; ++I) M.Box({-78.,107.,-2.+I*5.},{15,.3,.55},Ink::Slate);
+        M.Origin=FVector::ZeroVector; M.Yaw=0.;
         // Dark timber slats break up the interior side wall.
         for (int32 I=0; I<37; ++I) M.Box({-686.,156.,-25.-I*20.},{5.,150,4.},Ink::Wood);
         M.Box({-677.,145.,-323.},{8.,70.,115.},Ink::Teal);

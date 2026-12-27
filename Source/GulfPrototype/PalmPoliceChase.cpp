@@ -379,8 +379,9 @@ bool FPalmPoliceNear::FChase::Put(UWorld& World, const APlayerController& PC, in
     Cars[I].Said = FPalmChase::EPart::None;
     Tune(I);
     PalmCity::Did(TEXT("police car put"));
-    UE_LOG(LogTemp, Display, TEXT("PALM_CHASE put id=%d unit=%s as=%s at=(%.0f,%.0f) lane=%d due=%.1f his_due=%.1f dist=%.0f him=(%.0f,%.0f) pace=%.0f again=%d was=(%.0f,%.0f) t=%.2f"), U.Id, *V.GetName(), FPalmChase::Say(Place.Part),
-        At.X, At.Y, Place.Lane, Place.Due, FMath::Min(Plan.HisSoon, 99.), FVector2D::Distance(Place.At, Plan.Him.At), Plan.Him.At.X, Plan.Him.At.Y, Plan.Him.Goes.Size(), bAgain ? 1 : 0, From.X, From.Y, Now);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CHASE put id=%d unit=%s as=%s at=(%.0f,%.0f) lane=%d due=%.1f his_due=%.1f dist=%.0f him=(%.0f,%.0f) pace=%.0f again=%d was=(%.0f,%.0f) t=%.2f cross=%d target_due=%.3f margin=%.3f"), U.Id, *V.GetName(), FPalmChase::Say(Place.Part),
+        At.X, At.Y, Place.Lane, Place.Due, FMath::Min(Plan.HisSoon, 99.), FVector2D::Distance(Place.At, Plan.Him.At), Plan.Him.At.X, Plan.Him.At.Y, Plan.Him.Goes.Size(), bAgain ? 1 : 0, From.X, From.Y, Now,
+        Plan.BlockCross, Plan.TimeToBlock(Now), Plan.TimeToBlock(Now) - Place.Due);
     return true;
 }
 

@@ -2,6 +2,7 @@
 #include "InputKeyEventArgs.h"
 #include "GulfCharacter.h"
 #include "PalmArmory.h"
+#include "PalmCoastMission.h"
 #include "PalmMap.h"
 
 #include "PalmMapBeachMM.h"
@@ -120,6 +121,9 @@ void APalmController::BeginPlay()
     ApplyLight();
     FPalmWeaponWheel::Enabled();
     const bool bStartInWorld = FParse::Param(FCommandLine::Get(),TEXT("PalmPlay"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("PalmPursuitStart"))
+        && !FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart")))
+        CoastRun = MakeShared<FPalmCoastMission>();
     SetScreen(bStartInWorld ? EPalmScreen::Playing : EPalmScreen::Title);
 }
 
@@ -408,6 +412,8 @@ void APalmController::PlayerTick(float DeltaTime)
         SetScreen(EPalmScreen::Pause);
         return;
     }
+    if (CoastRun && !IsPaused() && (CoastRun->Ready() || UPalmMapStage::Cover(this)<=0.f))
+        CoastRun->Tick(*this,DeltaTime);
     AudioClock+=DeltaTime;
     if(AudioClock>=0.16f){UpdateAudio(AudioClock);AudioClock=0;}
 }

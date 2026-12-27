@@ -582,6 +582,16 @@ void APalmVehicle::SpawnFleet(UWorld* World)
     FPalmPoliceNear::FleetSpawned(World);
 }
 
+bool APalmVehicle::ClearBoardApproach(const ACharacter* Walker) const
+{
+    if (!Walker || !GetWorld()) return false;
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmEscapeBoard),false,Walker);
+    Q.AddIgnoredActor(this);
+    const FVector Door = GetActorLocation() + FVector(0.,0.,24.);
+    return !GetWorld()->SweepTestByChannel(Walker->GetActorLocation(),Door,FQuat::Identity,ECC_Pawn,
+        FCollisionShape::MakeSphere(8.f),Q);
+}
+
 APalmVehicle* APalmVehicle::FindNearest(const ACharacter* C,float MaxDistance)
 {
     if (!C || !C->GetWorld()) return nullptr;
@@ -605,14 +615,8 @@ APalmVehicle* APalmVehicle::FindNearest(const ACharacter* C,float MaxDistance)
         // wall or another car. BeginCarEntry still plans the walk and checks
         // the door, occupants and ground exactly as in free roam.
         if(V==Marked && Dist<MaxDistance && !V->IsBoarding() && !V->IsHidden() &&
-            V->GetActorEnableCollision() && !V->IsInTraffic() && V->GetSpeedKmh()<=2.8f)
-        {
-            FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmEscapeBoard),false,C);
-            Q.AddIgnoredActor(V);
-            const FVector Door = V->GetActorLocation() + FVector(0.,0.,24.);
-            if (!C->GetWorld()->SweepTestByChannel(Position,Door,FQuat::Identity,ECC_Pawn,
-                FCollisionShape::MakeSphere(8.f),Q)) return V;
-        }
+            V->GetActorEnableCollision() && !V->IsInTraffic() && V->GetSpeedKmh()<=2.8f &&
+            V->ClearBoardApproach(C)) return V;
         if(Dist<Nearest){Nearest=Dist;Best=V;}
     }
     return Best;

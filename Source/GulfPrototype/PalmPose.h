@@ -45,6 +45,16 @@ struct FPalmPoseAsk
     float ChairPhase = -1.f;
     FVector3f StepLeft = FVector3f::ZeroVector;
     FVector3f StepRight = FVector3f::ZeroVector;
+    float StepTurnLeft = 0.f;       // degrees each sole is turned from the way he faces: a planted foot does not spin with him
+    float StepTurnRight = 0.f;
+    float ChairHip = 0.f;           // how high his pelvis was when he set off, in the component's space; 0: as in the clip
+    float ChairBob = 0.f;           // so far down between two steps
+    float ChairLead = 0.f;          // degrees the head and shoulders look ahead of a turn
+    float ChairRelax = 0.f;         // 0 upright on the cushion, 1 against the backrest
+    // Written back by the layer: where the clip alone has his ankles.
+    FVector3f ClipLeft = FVector3f::ZeroVector;
+    FVector3f ClipRight = FVector3f::ZeroVector;
+    bool bClipFeet = false;
 };
 
 // A member of the player of the clips. Take is called on the game thread before the pose is worked out, Evaluate on a worker.
@@ -54,6 +64,7 @@ struct FPalmPoseLayer
     void Evaluate(FPoseContext& Output);
 
 private:
+    void EvaluateChair(FPoseContext& Output);
     static constexpr int32 Parts = 18;
     FPalmPoseAsk Now;
     float Weight = 0.f, Arms = 1.f, Holder = 1.f, Age = 0.f, Lean = 0.f, Nod = 0.f, Tells = 0.f;       // Holder: how much of the right arm is ours, which holds on to an umbrella, a cup or a tray while the left one is the clip's. Tells: he talks with his hands on a chair, or with the one that carries no bag
@@ -63,4 +74,9 @@ private:
     PalmPose::FHandShape RightHand, LeftHand;
     uint16 Serial = 0;
     bool bLooked = false, bWhole = false, bFingers = false, bPalms = false;
+    // The lounge chair. The clip's hip floats while the ground layer is off:
+    // the first picture measures by how much.
+    FVector3f ClipFeet[2] = {FVector3f::ZeroVector, FVector3f::ZeroVector};
+    float ChairDrop = 0.f;
+    bool bChairFirst = false, bClipFeet = false;
 };

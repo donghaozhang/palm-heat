@@ -1,0 +1,73 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 58
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 15.67
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Cabs 0
+run palm.Fare 0
+wait 11.6
+go 425 10350 90 180
+wait .88
+view -93 10702 153 -8 -137 64
+wait 1.14
+shot front
+film pass
+wait .5
+rail -288 10965 87 -3 -112 53 4.8
+wait 2.41
+shot turn
+wait 2.94
+shot bonnet
+film
+wait .5
+view -58 9973 126 -7 144 57
+wait 1.
+shot tail
+film corner
+wait .5
+rail -299 9686 78 -1 111 51 5.1
+wait 5.66
+shot hatch
+film
+wait .5
+view -202 10429 62 -8 -179 43
+wait .83
+shot rim
+view -253 10336 92 -6 172 39
+wait .86
+shot glass
+view -489 9859 28 -5 101 47
+wait .87
+shot plate
+view -557 10294 75 -8 74 84
+wait .82
+shot cockpit
+view -470 10275 87 -12 122 74
+wait .77
+shot wheel
+view -396 10185 117 -12 144 51
+wait .83
+shot quarter
+view 17 10271 98 -5 177 72
+wait .81
+shot side
+run palm.Weather.Set 20.83
+wait 5.6
+view -72 10796 101 -5 -133 53
+wait 1.2
+shot neon
+film evening
+wait .46
+rail -330 11003 87 -4 -108 49 4.8
+wait 5.4
+shot city
+film
+wait .5
+view
+wait .5

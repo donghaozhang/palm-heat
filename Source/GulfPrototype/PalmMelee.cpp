@@ -15,6 +15,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -689,7 +690,35 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
         if (bThing && (!Walker || ThingHit.Distance<=WalkerHit.Distance))
         {
             Walker=nullptr;
-            if (Shop->BumpPad(Hero,ThingHit,Now))
+            // The broad phase protects the player from striking through
+            // cover. Its 12 cm sweep and the square blocker around the round
+            // bag cannot decide a score. Test the wrist-to-tip segment against
+            // the current, possibly tilted cylinder before awarding a hit.
+            if (const auto* Bag=Shop->Pad.Get(); Bag && ThingHit.GetComponent()==Bag)
+            {
+                const FTransform Hand=Hero.GetMesh()->GetSocketTransform(TEXT("hand_r"));
+                const FVector Wrist=Hand.TransformPosition(FVector(-8.5,2.6,-.3));
+                const FVector Axis=Held->TipAxis(Wrist,Forward,Hero.GetActorRightVector());
+                const FVector Tip=Wrist+Axis*(FPalmBeanGrip::Links*FPalmBeanGrip::Link);
+                const FTransform& Pose=Bag->GetComponentTransform();
+                const FVector A=Pose.InverseTransformPosition(Wrist);
+                const FVector D=Pose.InverseTransformPosition(Tip)-A;
+                double Low=0.,High=1.;
+                if (FMath::Abs(D.Z)>1.e-4)
+                {
+                    const double U=(32.-A.Z)/D.Z,V=(135.-A.Z)/D.Z;
+                    Low=FMath::Max(0.,FMath::Min(U,V));
+                    High=FMath::Min(1.,FMath::Max(U,V));
+                }
+                else if (A.Z<32. || A.Z>135.) Low=2.;
+                const double Along=Low<=High ? FMath::Clamp(-(A.X*D.X+A.Y*D.Y)/
+                    FMath::Max(1.e-6,D.SizeSquared2D()),Low,High) : 0.;
+                const double Gap=(A+D*Along).Size2D()-27.2;
+                // Only the spread of the stems is outside the centreline.
+                bThing=Low<=High && Gap<=2.8;
+                UE_LOG(LogPalmMelee,Log,TEXT("PALM_BEAN pad_check n=%d gap=%.2f accepted=%d"),Swings,Gap,int32(bThing));
+            }
+            if (bThing && Shop->BumpPad(Hero,ThingHit,Now))
             {
                 ++Props;
                 UPalmMeleeJolt::Shake(Hero.GetController(),.28f,.13f,.6f);

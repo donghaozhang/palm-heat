@@ -12,6 +12,7 @@ from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
 import numpy as np
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_calima import decode, require
 

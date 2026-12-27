@@ -31,6 +31,7 @@
 #include "PalmRangeSurface.inl"
 #include "PalmRangeBays.inl"
 #include "PalmRangePaper.inl"
+#include "PalmRangeMotor.inl"
 #include "PalmRangeMotion.inl"
 
 namespace TideShop
@@ -138,6 +139,29 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Shop->StandPad(Holder,Skins,Lawn.ImpactPoint);
     Shop->Exhibit = FPalmRiftTank::Raise(Holder);
     Shop->Staff(Holder);
+    // Two batched lenses for all the stalls. Both states are legible by
+    // position at the divider, even in monochrome or with the HUD off.
+    for (int32 State=0; State<2; ++State)
+    {
+        FPalmModel Lenses;
+        const Ink Tint=State?Ink::Coral:Ink::Mint;
+        for (int32 I=0; I<4; ++I)
+        {
+            const double R=Booth-223.5+149.*I;
+            Lenses.Box({R,State?180.:187.,-607.94},{2.25,1.16,.14},Tint,1.22f,FPalmModel::Lamp);
+            if (I==3) break;
+            const double Mid=R+74.5;
+            Lenses.Box({Mid+56.,103.92,-685.},{3.7,.21,.45},Tint,1.09f,FPalmModel::Lamp);
+            for (double D : {-657.,-1393.})
+            {
+                const double Height=D>-800.?242.:228.;
+                Lenses.Box({Mid-19.,Height,D+3.94},{1.27,8.58,.18},Tint,1.38f,FPalmModel::Lamp);
+            }
+        }
+        auto* LampFace=Place(Holder,FPalmCast::Of(Lenses).Mesh(&Holder,Skins),FramePose,false,3930.f);
+        if (LampFace) LampFace->SetVisibility(State==0);
+        Shop->RangeLamps[State]=LampFace;
+    }
     UStaticMesh* Card=Backing(Holder,Skins);
     UStaticMesh* Print=PrintSheet(Holder);
     UStaticMesh* Shape=Tear(Holder,Skins);

@@ -230,6 +230,9 @@ const TCHAR* FPalmArmory::Title(int32 Row)
 void AGulfCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    // His movement lets go of his own turn and of his body's at the same moment, and which came first was left to chance. Now and
+    // then the body was posed before he had moved: for one frame the legs were those of the last, and planted shoes slipped 3 cm.
+    GetMesh()->AddTickPrerequisiteActor(this);
     // Keep sandbox saves and other maps intact. Apply a light start only
     // once, after there is a real counter where the player can buy equipment.
     bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"))

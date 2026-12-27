@@ -2090,7 +2090,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     {
         const double Curb=BoardingDoor.GetLocation().Z-CalimaTransfer::Tread+
             CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
-        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.);     // else he came from the roof
+        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.,BoardingDoor,StandingBones);     // else he came from the roof
     }
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace)

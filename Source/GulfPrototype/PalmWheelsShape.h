@@ -10,6 +10,7 @@ namespace PalmWheelsShape
     {
         Alloy, Steel, Cover, Rough,                 // the shared fleet
         CentreLock, SweptFive, PhoneDial,            // Scythe, Meteora, Vespera
+        EnduranceTen, SprintSix, SlottedDisc,       // Solano, Cinder, Sable
         Styles
     };
     /** What the material does with a piece of it. */

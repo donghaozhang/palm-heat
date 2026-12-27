@@ -167,6 +167,7 @@ def bundle(p, n, uv, tri, maps, limit=60000):
     p, n, uv = p[used], n[used], uv[used]
     expect(len(p) < limit and tri.size <= 300000, f'too large: {len(p)} points, {len(tri)} triangles')
     v = surface(p, n, uv, tri)
+    expect(np.abs(np.linalg.norm(v[:, 3:6], axis=1) - 1).max() < 1.e-3, 'normals')      # the game turns the whole file away for one of them
     expect(np.isfinite(v).all() and np.abs(np.linalg.norm(v[:, 6:9], axis=1) - 1).max() < 1.e-3, 'tangents')
     payload = struct.pack('<5I', len(v), tri.size, *map(len, maps)) + v.tobytes() + tri.tobytes() + b''.join(maps)
     return struct.pack('<4sI', b'PHM1', zlib.crc32(payload)) + payload, len(tri), p.min(0).round(1), p.max(0).round(1)
@@ -508,7 +509,7 @@ def leaves():
         uv = np.dstack(np.broadcast_arrays(.4 + c[None] * .385, (.98 - fine * .96)[:, None]))
         m.grid(p, uv, back=True)
     turn = np.linspace(0, 2 * np.pi, 25)
-    r = np.linspace(0, 13.7, 4)[:, None]
+    r = np.linspace(.05, 13.7, 4)[:, None]          # not from nought: a ring without a size has no side to face
     soil = np.dstack((foot[0] + r * np.cos(turn), np.full((4, 25), 30.4) + .5 * np.cos(turn * 5) * (r / 14.), foot[2] + r * np.sin(turn)))
     m.grid(soil, np.dstack(np.broadcast_arrays(.94 + r / 14. * .045 * np.cos(turn), .82 + r / 14. * .15 * np.sin(turn))), flip=True)
     s = 512

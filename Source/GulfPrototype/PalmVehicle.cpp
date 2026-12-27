@@ -1,5 +1,6 @@
 #include "PalmVehicle.h"
 #include "PalmCarGrenade.h"
+#include "PalmCoachLine.h"
 #include "PalmCarSound.h"
 #include "PalmCarWreck.h"
 #include "PalmWantedNow.h"
@@ -225,12 +226,15 @@ APalmVehicle::APalmVehicle()
     Engine->bAutoActivate=false;
 }
 
-bool APalmVehicle::Configure(const FString& Id)
+bool APalmVehicle::Configure(const FString& Requested)
 {
+    const PalmCoachLine::FVariant* Special = PalmCoachLine::Identify(Requested);
+    const FString Id = Special ? FString(Special->Body) : Requested;
     const FModelDescription* Model=VehicleCatalog().FindByPredicate([&Id](const auto& Item){return Item.Id==Id;});
     if (!Model) return false;
     ModelId=Model->Id;
-    DisplayName=Model->DisplayName;
+    DisplayName = Special ? FString(Special->Badge) : Model->DisplayName;
+    if (Special) Tags.AddUnique(FName(Special->Kit));
     Kind=Model->Kind;
     Dimensions=Model->Dimensions;
     if (Kind == EPalmVehicleKind::Car) Hull->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
@@ -312,6 +316,15 @@ bool APalmVehicle::Configure(const FString& Id)
     }
 
     if (IsRoadVehicle()) Road.Configure(Id, Kind == EPalmVehicleKind::Bike, Model->Dimensions);
+    if (Special)
+    {
+        Road.MotorAcceleration = Special->Motor;
+        Road.TopSpeed = Special->Limit;
+        Road.BrakeDeceleration = Special->Stop;
+        Road.TyreGrip = Special->Grip;
+        UE_LOG(LogTemp, Display, TEXT("PALM_SPECIAL kit=%s body=%s badge=%s motor=%.0f limit=%.0f brake=%.0f grip=%.0f"),
+            Special->Kit, *ModelId, *DisplayName, Road.MotorAcceleration, Road.TopSpeed, Road.BrakeDeceleration, Road.TyreGrip);
+    }
     if (Kind == EPalmVehicleKind::Bike) ModelRoot->SetRelativeRotation(FRotator(0, 0, StandLean));
     BaseMotorAcceleration = Road.MotorAcceleration;
     BaseTyreGrip = Road.TyreGrip;

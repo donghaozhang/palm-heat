@@ -582,13 +582,13 @@ void APalmVehicle::SpawnFleet(UWorld* World)
     FPalmPoliceNear::FleetSpawned(World);
 }
 
-bool APalmVehicle::ClearBoardApproach(const ACharacter* Walker) const
+bool APalmVehicle::ClearBoardApproach(const ACharacter* ApproachingHero) const
 {
-    if (!Walker || !GetWorld()) return false;
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmEscapeBoard),false,Walker);
+    if (!ApproachingHero || !GetWorld()) return false;
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmEscapeBoard),false,ApproachingHero);
     Q.AddIgnoredActor(this);
     const FVector Door = GetActorLocation() + FVector(0.,0.,24.);
-    return !GetWorld()->SweepTestByChannel(Walker->GetActorLocation(),Door,FQuat::Identity,ECC_Pawn,
+    return !GetWorld()->SweepTestByChannel(ApproachingHero->GetActorLocation(),Door,FQuat::Identity,ECC_Pawn,
         FCollisionShape::MakeSphere(8.f),Q);
 }
 

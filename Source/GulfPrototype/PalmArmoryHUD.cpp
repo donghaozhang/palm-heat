@@ -32,13 +32,17 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     const int32 Current = Hero.ShopRow;
     if (Current == INDEX_NONE && PC && PC->ShowsOverlay() && !Hero.IsWeaponWheelOpen()
         && Hero.CanHoldWheel() && Shop->Exhibit && Shop->Exhibit->InReach(Hero.GetActorLocation())
-        && !Shop->Exhibit->Busy() && HasBean(Hero.OwnedArms))
+        && !Shop->Exhibit->Busy() && (Shop->Exhibit->CanDrive() || HasBean(Hero.OwnedArms)))
     {
         const bool Reset = Shop->Exhibit->CanRestore();
+        const bool Drive = Shop->Exhibit->CanDrive();
         const TCHAR* Guide = Zh ? TEXT("按 N 拿出豆橛子") : TEXT("N   Equip the yardlong");
+        if (Drive) Guide = HasBean(Hero.OwnedArms)
+            ? (Zh ? TEXT("F  驾驶坦克      N  豆橛子") : TEXT("F   Drive      N   Yardlong"))
+            : (Zh ? TEXT("F  驾驶坦克") : TEXT("F   Drive Mantis 07"));
         if (Hero.IsBeanInHand())
         {
-            if (Reset) Guide = Zh ? TEXT("F   复位试验台") : TEXT("F   Reset exhibit");
+            if (Reset) Guide = Zh ? TEXT("F   复原坦克") : TEXT("F   Reset exhibit");
             else
             {
                 // One hint trace only while the practice prompt is visible.
@@ -49,7 +53,11 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
                     Chest+Hero.GetActorForwardVector()*285.,ECC_Visibility,
                     FCollisionQueryParams(SCENE_QUERY_STAT(PalmRiftHint),false,&Hero))
                     && Shop->Exhibit->Owns(Hit.GetComponent());
-                if (!Aimed) Guide = Zh ? TEXT("转身对准车体") : TEXT("Face the hull");
+                if (Drive && Aimed && Hit.Distance<=192.f)
+                    Guide = Zh ? TEXT("F  驾驶坦克      左键  挥击") : TEXT("F   Drive      LMB   Strike");
+                else if (Drive)
+                    Guide = Zh ? TEXT("F  驾驶坦克     靠近并对准车身挥击") : TEXT("F   Drive     Face hull to strike");
+                else if (!Aimed) Guide = Zh ? TEXT("转身对准车体") : TEXT("Face the hull");
                 else if (Hit.Distance>192.f) Guide = Zh ? TEXT("再靠近车身一点") : TEXT("Step closer to the hull");
                 else Guide = Zh ? TEXT("按左键挥击坦克") : TEXT("LMB   Strike the hull");
             }

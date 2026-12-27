@@ -1,0 +1,175 @@
+# Same marks, camera, time, and steering in a second run with -PalmTideReference.
+# One capture per car part, maintain a separate output folder for each run.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+tap F1
+go 75 6380 77 90
+wait 10
+run palm.Wheels.Status
+run palm.Coach.Trace 1
+view -80 6220 184 -6 110 68
+wait 1.1
+shot row
+wait .27
+view
+view -51 5726 710 -16 88 70
+wait 1.1
+shot six
+wait .27
+view
+view -47 7430 94 -4 -141 46
+wait 1.17
+film solano-nose
+wait .78
+film
+view
+view 82 7000 74 -2 -180 47
+wait 1.17
+film solano-side
+wait .78
+film
+view
+view -124 6543 92 -4 131 47
+wait 1.17
+film solano-rear
+wait .78
+film
+view
+view -273 7402 307 -31 -132 58
+wait 1.17
+film solano-above
+wait .78
+film
+view
+view -505 6510 68 -2 94 48
+wait 1.17
+film solano-tail
+wait .78
+film
+view
+view -157 7218 53 -2 -161 34
+wait 1.17
+film solano-wheel
+wait .78
+film
+view
+view -173 7031 98 -5 -174 42
+wait 1.17
+film solano-door
+wait .78
+film
+view
+view -390 7480 61 -1 -116 48
+wait 1.17
+film solano-face
+wait .78
+film
+view
+view -47 8530 94 -4 -141 46
+wait 1.17
+film cinder-nose
+wait .78
+film
+view
+view 82 8100 74 -2 -180 47
+wait 1.17
+film cinder-side
+wait .78
+film
+view
+view -124 7643 92 -4 131 47
+wait 1.17
+film cinder-rear
+wait .78
+film
+view
+view -273 8502 307 -31 -132 58
+wait 1.17
+film cinder-above
+wait .78
+film
+view
+view -505 7610 68 -2 94 48
+wait 1.17
+film cinder-tail
+wait .78
+film
+view
+view -157 8318 53 -2 -161 34
+wait 1.17
+film cinder-wheel
+wait .78
+film
+view
+view -173 8131 98 -5 -174 42
+wait 1.17
+film cinder-door
+wait .78
+film
+view
+view -390 8580 61 -1 -116 48
+wait 1.17
+film cinder-face
+wait .78
+film
+view
+view -47 9630 94 -4 -141 46
+wait 1.17
+film sable-nose
+wait .78
+film
+view
+view 82 9200 74 -2 -180 47
+wait 1.17
+film sable-side
+wait .78
+film
+view
+view -124 8743 92 -4 131 47
+wait 1.17
+film sable-rear
+wait .78
+film
+view
+view -273 9602 307 -31 -132 58
+wait 1.17
+film sable-above
+wait .78
+film
+view
+view -505 8710 68 -2 94 48
+wait 1.17
+film sable-tail
+wait .78
+film
+view
+view -157 9418 53 -2 -161 34
+wait 1.17
+film sable-wheel
+wait .78
+film
+view
+view -173 9231 98 -5 -174 42
+wait 1.17
+film sable-door
+wait .78
+film
+view
+view -390 9680 61 -1 -116 48
+wait 1.17
+film sable-face
+wait .78
+film
+view
+run palm.Wheels.Status
+run palm.CarBody.Status
+wait .23

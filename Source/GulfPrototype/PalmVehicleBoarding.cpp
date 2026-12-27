@@ -225,6 +225,8 @@ void PlaceLimb(UPoseableMeshComponent* Rider, FName Upper, FName Lower, FName Ti
         Rider->MarkRefreshTransformDirty();
     }
 }
+#include "PalmCalimaTransfer.inl"
+
 /** The looks of somebody as a body of its own in a car, with the hip on that place and the trunk as far back as the seat leans. */
 UPoseableMeshComponent* SitDown(AActor& Car, USceneComponent& Root, USkeletalMeshComponent& Source, const FVector& Pelvis, float Lean, const TCHAR* Name)
 {
@@ -2070,6 +2072,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         PlaceLimb(Rider, bEntryOnLeft ? TEXT("upperarm_l") : TEXT("upperarm_r"), bEntryOnLeft ? TEXT("lowerarm_l") : TEXT("lowerarm_r"),
             Hand, FMath::Lerp(HandNow, Handle, Reach), FVector(-.5f, DoorSide, -.18f));
     }
+    if (Lift) CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase);
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace)
     {

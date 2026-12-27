@@ -126,6 +126,50 @@ void ReleaseWalker(FPalmFightState& S, UCharacterMovementComponent& Move)
     Move.GroundFriction = S.SavedGroundFriction;
 }
 
+// Stop on the outward part of the authored right-hand arc. If the player
+// crowds a surface, moving to a full punch before turning back would bury
+// the wrist in it. Use the same root lock as the regular contact sampler.
+float BundleContact(const UAnimSequence& Clip, float From, float At, double Room)
+{
+    const USkeleton* Skeleton = Clip.GetSkeleton();
+    if (!Skeleton || At <= From) return At;
+    const FReferenceSkeleton& Bones = Skeleton->GetReferenceSkeleton();
+    const int32 Hand = Bones.FindBoneIndex(TEXT("hand_r"));
+    if (Hand == INDEX_NONE) return At;
+    auto ReachAt = [&](float Time)
+    {
+        FTransform Pose = FTransform::Identity;
+        for (int32 I=Hand; I!=INDEX_NONE; I=Bones.GetParentIndex(I))
+        {
+            FTransform Local;
+            if (Bones.GetParentIndex(I)==INDEX_NONE) Local=Bones.GetRefBonePose()[I];
+            else Clip.GetBoneTransform(Local, FSkeletonPoseBoneIndex(I), FAnimExtractContext(double(Time)), false);
+            Pose=Pose*Local;
+        }
+        return Pose.TransformPosition(FVector(-8.5,2.6,-.3)).Y;
+    };
+    if (ReachAt(At)<=Room) return At;
+    // Search back from the extension, so an initial frame or a wind-up
+    // that also crosses the limit cannot be mistaken for the strike.
+    float Later=At;
+    for (int32 I=1; I<=32; ++I)
+    {
+        float Earlier=FMath::Lerp(At,From,float(I)/32.f);
+        if (ReachAt(Earlier)<=Room)
+        {
+            for (int32 J=0; J<6; ++J)
+            {
+                const float Middle=(Earlier+Later)*.5f;
+                if (ReachAt(Middle)>Room) Later=Middle;
+                else Earlier=Middle;
+            }
+            return Earlier;
+        }
+        Later=Earlier;
+    }
+    return From+(At-From)*.5f;
+}
+
 void MeasureMeleeContact(const UAnimSequence& Clip, float From, float End, float& OutContact, FName& OutBy, float& OutReach, float& OutHeight)
 {
     static const FName Limbs[] = {TEXT("hand_r"), TEXT("hand_l"), TEXT("foot_r"), TEXT("foot_l")};
@@ -418,6 +462,8 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     Spec.Carry = Set->CarrySeconds;
 
     float StepApart = -1.f;
+    FVector Face=FVector::ZeroVector;
+    bool bFoundFace=false;
     if (Bunch)
     {
         Spec.Windup = FPalmBeanGrip::Windup;
@@ -426,6 +472,32 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
         Spec.Back = 0.f;
         Spec.Recover = FMath::Clamp((Punch.End-Punch.Contact)/FPalmBeanGrip::Recovery,.5f,3.f);
         Spec.Step = FMath::Min(.41f,Punch.Step);
+
+        // Sense real clearance before committing the step. The final damage
+        // test still runs at contact and checks current positions and cover.
+        const FVector Chest=Hero.GetActorLocation()+FVector(0.,0.,Set->ChestHeight);
+        const FVector Ahead=Hero.GetActorForwardVector().GetSafeNormal2D();
+        const FCollisionQueryParams Probe(SCENE_QUERY_STAT(PalmBundleRoom),false,&Hero);
+        FHitResult Wall;
+        if (World->SweepSingleByChannel(Wall,Chest,Chest+Ahead*(Set->Range+FPalmBeanGrip::Reach+8.),
+            FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(9.f),Probe) && !Wall.bStartPenetrating)
+        {
+            Face=Wall.ImpactPoint;
+            StepApart=FMath::Max(0.f,float((Face-Chest)|Ahead));
+            bFoundFace=true;
+            Spec.Step *= FMath::SmoothStep(151.f,197.f,StepApart);
+            const float Room=StepApart-53.f-Spec.Step*Punch.StepIn;
+            Spec.Contact=BundleContact(*Spec.Clip,Punch.From,Punch.Contact,FMath::Max(2.f,Room));
+            if (Spec.Contact < Punch.Contact-.0001f)
+            {
+                // Return from this pose. Never play through the obstructed
+                // segment of the animation when the player is close.
+                Spec.Back=FPalmBeanGrip::Recovery;
+                Spec.Step=0.f;
+            }
+            UE_LOG(LogPalmMelee,Log,TEXT("PALM_BEAN room=%.1f step=%.3f stop=%.3f back=%.3f"),
+                StepApart,Spec.Step,Spec.Contact,Spec.Back);
+        }
     }
     else if (Punch.StepIn > 1.f)
     {
@@ -441,7 +513,7 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     LastSwingAt = Now;
     bBeanStrike = Bunch.IsValid();
     PendingBunch = Bunch;
-    if (Bunch) Bunch->Swing(Now);
+    if (Bunch) Bunch->Swing(Now,Face,bFoundFace);
     NextSwingAt = Now + (Bunch ? FPalmBeanGrip::Cooldown : Set->Cooldown);
     Striker = &Hero;
     StrikerMotion = &Motion;
@@ -453,7 +525,7 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     else MeleeSound(this, TEXT("punch_swing"), At + FVector(0., 0., Set->ChestHeight), Set->SwingVolume);
     UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE swing n=%d clip=%s combo=%d frame=%llu game_s=%.3f hero=%.1f,%.1f,%.1f yaw=%.1f speed=%.0f contact_clip_s=%.3f windup_s=%.3f step=%.2f in_front_cm=%.0f"),
         Swings, *Spec.Clip->GetName(), Combo, (unsigned long long)GFrameCounter, Now, At.X, At.Y, At.Z, Hero.GetActorRotation().Yaw,
-        Hero.GetVelocity().Size2D(), Punch.Contact, Spec.Windup, Spec.Step, StepApart);
+        Hero.GetVelocity().Size2D(), Spec.Contact, Spec.Windup, Spec.Step, StepApart);
 }
 
 bool UPalmMeleeWorld::Drop(AGulfCharacter& Hero, const FVector& Thrown, const FVector& Chest)
@@ -540,13 +612,14 @@ APalmPed* UPalmMeleeWorld::Sweep(AGulfCharacter& Hero, float Range, FHitResult& 
     const FVector Chest = Hero.GetActorLocation() + FVector(0., 0., Set->ChestHeight);
     FVector From = Chest - Forward * Set->ChestBack, To = From + Forward * Range;
     float Radius = Set->Radius;
-    if (Hero.IsBeanInHand())
+    if (const auto Bunch=Hero.HeldBunch())
     {
         // Start at the chest, not beyond the wall at the hand socket. Only
         // the currently extended wrist and the actual bundle length add reach.
         const FTransform Hand=Hero.GetMesh()->GetSocketTransform(TEXT("hand_r"));
         const FVector Wrist=Hand.TransformPosition(FVector(-8.5,2.6,-.3));
-        const FVector Tip=Wrist + Forward*(FPalmBeanGrip::Link*FPalmBeanGrip::Links-2.) - Hero.GetActorRightVector()*10.;
+        const FVector Axis=Bunch->TipAxis(Wrist,Forward,Hero.GetActorRightVector());
+        const FVector Tip=Wrist + Axis*(FPalmBeanGrip::Link*FPalmBeanGrip::Links-2.);
         From=Chest;
         To=Chest+(Tip-Chest).GetClampedToMaxSize(Range+FPalmBeanGrip::Reach);
         Radius=12.f;

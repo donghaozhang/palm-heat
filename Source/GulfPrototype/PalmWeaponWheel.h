@@ -51,6 +51,7 @@ struct FPalmWheelView
 {
     static constexpr int32 Sectors = 8;
     bool bOpen = false;
+    bool bAnnex = false;
     float Alpha = 0.f;
     int32 Highlight = 0, InHand = 0;
     FVector2D Pointer = FVector2D::ZeroVector;

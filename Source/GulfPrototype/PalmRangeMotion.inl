@@ -8,6 +8,7 @@ void FPalmArmory::CallPaper(double Now)
         RenewPaper(Now,false);
         return;
     }
+    DrivePaper(false);
     if (const auto* At=Target[1].Get())
         UPalmSound::Play(At,TEXT("impact_metal"),At->GetComponentLocation(),.29f,.71f,UPalmSound::Passing);
     UE_LOG(LogTemp,Display,TEXT("PALM_BAYS collect t=%.3f shots=%d hits=%d marks=%d total=%d"),
@@ -22,8 +23,11 @@ void FPalmArmory::RenewPaper(double Now,bool bAutomatic)
     {
         if (auto* Marks=Punctures[I].Get()) Marks->ClearInstances();
         Holes[I]=0;
+        Groups[I].Clear();
+        Patterns[I]={};
         Touched[I]=-1.;
     }
+    DrivePaper(true);
     ScoreTotal=Attempts=Hits=LastPoints=0;
     LastShot=-10.;
     if (const auto* At=Target[1].Get())
@@ -45,8 +49,8 @@ int32 FPalmArmory::Mark(const FHitResult& Contact,double Now)
         auto* Marks=Punctures[I].Get();
         if (Marks && FMath::Abs(P.Y)<=40. && FMath::Abs(P.Z)<=46.)
         {
-            constexpr int32 Limit=48;
-            const int32 Hole=Holes[I]++%Limit;
+            ++Holes[I];
+            const int32 Hole=Groups[I].Place(-P.Y,P.Z);
             const double Scale=.72+.059*((Hole*7+I)%8);
             const FTransform Tear(FRotator(0.,0.,(Hole*137+I*49)%360),
                 FVector(TideShop::PaperFace+.16+Hole*.002,P.Y,P.Z),FVector(Scale));
@@ -75,6 +79,17 @@ void FPalmArmory::TrackPaper(double Now)
             RenewPaper(Now,true);
         if (Old!=Feed.Phase && (Feed.Phase==EFeed::AtBench || Feed.Live()))
         {
+            HaltPaper();
+            if (!Feed.Live())
+            {
+                for (int32 I=0; I<3; ++I)
+                {
+                    Patterns[I]=Groups[I].Read();
+                    const auto& Reading=Patterns[I];
+                    UE_LOG(LogTemp,Display,TEXT("PALM_BAYS group lane=%d count=%d across=%.2f up=%.2f span=%.2f"),
+                        I+1,Reading.Count,Reading.Across,Reading.Up,Reading.Span);
+                }
+            }
             const double X=Feed.Live()?PlateDepth:Dock;
             const FVector At=Frame.TransformPosition(Local(Booth,Bull+HangerHeight,X));
             if (Center)

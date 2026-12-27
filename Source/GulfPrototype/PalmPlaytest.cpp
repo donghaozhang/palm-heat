@@ -29,6 +29,8 @@
 //                                begins there, or after so many seconds
 //   until seated 12              the next step begins once he sits at the wheel ("out": once he stands beside the car; "still": once what he moves has
 //                                stopped), or after so many seconds
+//   until odometer 9 25.9        wait for the same vehicle to move 25.9 m from here, up to nine seconds
+//   until cuff 12                wait for a real stationary foot hold to reach a quarter of the meter
 //   until handle 18              wait for a real officer to hold the driver door, as seen on the pressure gauge
 //   record drive                 keep what is heard from here on; "record" alone ends it and writes <folder>/drive.wav. Run with
 //                                -NonRealtimeAudio instead of -nosound: the sound goes into the file, none comes out of the speakers
@@ -208,6 +210,9 @@ private:
     int32 DriveLine = 0;
     bool bRam = false;          // not to a place: into a police car
     double RamFast = 0.;        // the fastest he was on the way there
+    FVector AwaitOrigin = FVector::ZeroVector;
+    TWeakObjectPtr<APalmVehicle> AwaitCar;
+    double AwaitRange = 0.;
     FString Awaited;            // what the next step waits for
     double AwaitBegan = 0., AwaitUntil = 0.;
     int32 AwaitLine = 0;
@@ -300,7 +305,11 @@ private:
             if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
             if (Step.What == TEXT("drive") && Step.Args.Num() < 3) return Wrong(Step, TEXT("want X, Y and how fast"));
             if (Step.What == TEXT("ram") && !Step.Args.Num()) return Wrong(Step, TEXT("want how fast"));
-            if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still") && Step.Args[0] != TEXT("handle")))) return Wrong(Step, TEXT("until seated, out, still or handle"));
+            if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still") && Step.Args[0] != TEXT("handle") &&
+                Step.Args[0] != TEXT("odometer") && Step.Args[0] != TEXT("cuff")))) return Wrong(Step, TEXT("until seated, out, still, handle, cuff or odometer"));
+            if (Step.What == TEXT("until") && Step.Args[0] == TEXT("odometer") &&
+                (Step.Args.Num() != 3 || Step.Number(1,0.) <= 0. || Step.Number(2,0.) <= 0.))
+                return Wrong(Step, TEXT("until odometer <seconds> <metres>"));
             Steps.Add(MoveTemp(Step));
         }
         return !Depth || Wrong(FPlayStep(), TEXT("a repeat without its end"));
@@ -426,6 +435,12 @@ private:
         else if (Step.What == TEXT("until"))
         {
             Awaited = Step.Args[0];
+            if (Awaited == TEXT("odometer"))
+            {
+                AwaitCar = Cast<APalmVehicle>(PC.GetPawn());
+                AwaitOrigin = AwaitCar.IsValid() ? AwaitCar->GetActorLocation() : FVector::ZeroVector;
+                AwaitRange = Step.Number(2,0.) * 100.;
+            }
             AwaitBegan = Now;
             AwaitUntil = Now + Step.Number(1, 12.);
             AwaitLine = Step.Line;
@@ -505,7 +520,23 @@ private:
         const APawn* const Pawn = PC.GetPawn();
         const APalmVehicle* const Car = Cast<APalmVehicle>(Pawn);
         bool bCome = false;
-        if (Awaited == TEXT("handle"))
+        if (Awaited == TEXT("odometer"))
+        {
+            bCome = Car && Car == AwaitCar.Get() && FVector::DistSquared2D(Car->GetActorLocation(),AwaitOrigin) >= AwaitRange * AwaitRange;
+        }
+        else if (Awaited == TEXT("cuff"))
+        {
+            if (Pawn && !Car) for (const auto& Who : UPalmRoster::People(Pawn->GetWorld()))
+            {
+                const auto* Officer = Cast<APalmPed>(Who.Get());
+                if (Officer && !Officer->IsHidden() && Officer->ArrestPressure(Pawn->GetWorld()->GetTimeSeconds()) >= .25f)
+                {
+                    bCome = true;
+                    break;
+                }
+            }
+        }
+        else if (Awaited == TEXT("handle"))
         {
             // Never move an officer to the car or alter the countdown. A
             // short brush alone is not enough to start the next input.

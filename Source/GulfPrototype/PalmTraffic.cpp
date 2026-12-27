@@ -3,6 +3,8 @@
 #include "PalmCityState.h"
 #include "PalmDrivers.h"
 #include "PalmVehicle.h"
+#include "PalmMantisPawn.h"
+#include "PalmCrossingRoom.h"
 #include "PalmPed.h"
 #include "GulfCharacter.h"
 #include "Algo/MinElement.h"
@@ -3352,6 +3354,39 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 if (bStandsStill && Now < Me.StartsAt) TargetSpeed = 0.f;
             }
 
+            // The crawler's nose can reach this lane before the ordinary
+            // lead-car ray sees it. Give it enough space to finish a turn.
+            // This is a lower speed ceiling, never a steering or position edit.
+            if (Me.Phase==0 && TargetSpeed>0.f && V.Hull)
+            {
+                const APlayerController* TrackPilot=World->GetFirstPlayerController();
+                const auto* Tracked=TrackPilot ? Cast<APalmMantisPawn>(TrackPilot->GetPawn()) : nullptr;
+                if (Tracked && FVector::DistSquared2D(Tracked->GetActorLocation(),At)<FMath::Square(6000.))
+                {
+                    const FVector OffsetToTracks=Tracked->GetActorLocation()-At;
+                    if (FMath::Abs(OffsetToTracks.Z)<250.)
+                    {
+                        const FVector Approach=Tracked->GetActorForwardVector()*Tracked->TrackApproach();
+                        const FVector BodyHalf=V.Hull->GetScaledBoxExtent();
+                        const FVector AcrossRoad=V.GetActorRightVector();
+                        const double ClearToTurn=FPalmCrossingRoom::Reserve(OffsetToTracks|Nose,OffsetToTracks|AcrossRoad,
+                            Approach|Nose,Approach|AcrossRoad,BodyHalf.X,BodyHalf.Y,V.Speed);
+                        if (ClearToTurn>=0.)
+                        {
+                            const float LimitForTracks=ClearToTurn<45. ? 0.f :
+                                float(PalmManners::RollsUp(ClearToTurn-40.,double(Mood.Brake)*.94));
+                            if (LimitForTracks<TargetSpeed)
+                            {
+                                TargetSpeed=LimitForTracks;
+                                Me.Why=TEXT("Tracks");
+                                if ((GFrameCounter+Me.Id)%30==0)
+                                    UE_LOG(LogTemp,Display,TEXT("PALM_TRAFFIC_TRACKS car=%u gap=%.1f pace=%.1f cap=%.1f t=%.2f"),
+                                        Me.Id,ClearToTurn,V.Speed,TargetSpeed,Now);
+                            }
+                        }
+                    }
+                }
+            }
             const float Was = V.Throttle, Wants = FMath::Clamp((TargetSpeed - V.Speed) / 180.f, -1.f, T.WorldTime < V.HurryUntil ? 1.f : Me.Pass.Step == PalmManners::EPass::Beside ? FMath::Max(Mood.Foot, .9f) : Mood.Foot);
             // The foot goes from the one pedal to the other, and does not stamp unless it must.
             V.Throttle = bForesees && Wants > -.6f && Me.Phase == 0 ? FMath::FInterpConstantTo(FMath::Clamp(Was, -1.f, 1.f), Wants, Dt, 3.4f) : Wants;

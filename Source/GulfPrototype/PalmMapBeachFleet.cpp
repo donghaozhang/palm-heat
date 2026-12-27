@@ -161,7 +161,15 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                 if (Added >= UE_ARRAY_COUNT(Club) || Extra + Parked >= ParkedLimit) break;
                 if (Row.Role == 3 || FMath::Abs(FMath::FindDeltaAngleDegrees(Row.Heading, GCars[0].Heading)) > 1.f) continue;
                 const FVector Spot = Origin + Along * FVector::DotProduct(FVector(Row.X, Row.Y, Row.Base) - Origin, Along);
-                if (PlaceCar(Club[Added], Spot, Added == 0 ? -12.f : Added == 1 ? 7.f : -4.f, false)) ++Added;
+                // The first kerb bay used to close the only exit from the
+                // display. Keep the GT in the next free space beyond the row,
+                // leaving a full track width and clearance for a turning tube.
+                FVector BaySpot = Spot;
+                if (FMath::Abs(Spot.Y-5160.)<510. &&
+                    !FParse::Param(FCommandLine::Get(), TEXT("NoMantis")) &&
+                    !FParse::Param(FCommandLine::Get(), TEXT("NoTideArms")))
+                    BaySpot = Origin - Along * 4400.;
+                if (PlaceCar(Club[Added], BaySpot, Added == 0 ? -12.f : Added == 1 ? 7.f : -4.f, false)) ++Added;
             }
         }
         // The rest of the meet is behind the SUV, out of the moving lane.

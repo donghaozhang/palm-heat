@@ -1153,8 +1153,8 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
         if (FHitResult Floor; ModelId==TEXT("Calima") && Surface(ExitCapsule-FVector(0.,0.,Half),Floor))
         {
             const auto Joint=[Source](const TCHAR* Name) { return Source->GetSocketTransform(Name,RTS_Component).GetLocation(); };
-            const double Ground=CalimaTransfer::Underfoot(BoardingDoor*Model,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
-            CalimaTransfer::Stand(BoardingDoor,Model,Ground,FMath::Min(Joint(TEXT("ball_l")).Z,Joint(TEXT("ball_r")).Z));
+            CalimaTransfer::Raise[0][0]=CalimaTransfer::Raise[0][1]=0.;        // he begins just as he stands
+            CalimaTransfer::Settle(BoardingDoor,Model,1,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
             ApproachLength -= FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
             ApproachPoints.Last()=BoardingDoor.GetLocation();
             ApproachLength += FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
@@ -1832,14 +1832,14 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
             Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
         {
             const FReferenceSkeleton& Ref=Rider->GetSkinnedAsset()->GetRefSkeleton();
-            const double Low=CalimaTransfer::LowShoe(Ref,StandingBones);
-            const double Up=GExit.bFarPlace ? 60. : 12., Down=GExit.bFarPlace ? 60. : GExit.Where==0 ? 40. : 12.;       // a far landing has a height of its own
             const auto Joint=[&](const TCHAR* Name) { return CalimaTransfer::Held(Ref,StandingBones,Name).GetLocation(); };
-            for (FTransform* Stance : {&BoardingDoor,&BoardingStart})
+            for (int Spot=0; Spot<2; ++Spot)
             {
-                const double Ground=GExit.Where!=0 || GExit.bFarPlace ? double(Floor.ImpactPoint.Z) :
-                    CalimaTransfer::Underfoot(*Stance*Model,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
-                CalimaTransfer::Stand(*Stance,Model,Ground,Low,Up,Down);
+                FTransform& Stance=Spot ? BoardingDoor : BoardingStart;
+                CalimaTransfer::Raise[Spot][0]=CalimaTransfer::Raise[Spot][1]=0.;
+                if (GExit.Where==0 && !GExit.bFarPlace)
+                    CalimaTransfer::Settle(Stance,Model,Spot,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
+                else CalimaTransfer::Stand(Stance,Model,Floor.ImpactPoint.Z,CalimaTransfer::LowShoe(Ref,StandingBones),GExit.bFarPlace ? 60. : 12.);     // a far landing has a height of its own
             }
         }
         ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
@@ -2103,7 +2103,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     {
         const double Curb=BoardingDoor.GetLocation().Z-CalimaTransfer::Tread+
             CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
-        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.,BoardingDoor,StandingBones);     // else he came from the roof
+        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.,ApproachLength<=80.f,BoardingDoor,StandingBones);     // else he came from the roof
     }
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace)

@@ -1,6 +1,7 @@
 // Reuse the existing city atlas. One mesh for the architecture instead of an
 // actor per grille, light strip, drawer, screw or letter. X here is right,
 // Y is height and Z is out towards the street (FPalmModel::Put).
+#include "PalmPegRest.h"
 namespace TideShop
 {
 using Ink = EPalmInk;
@@ -315,12 +316,22 @@ struct FFitout
             const FVector Item=Rack(K+PalmArmory::Annex);
             const double X=-Item.Z-373., H=Item.Y;
             const double Rest=K==4 || K==5 ? 14. : K==1 ? 21. : 33.;
+            const int32 Row=K+PalmArmory::Annex;
+            const int32 Slot=Row==PalmArmory::Blade?PalmArmory::Guns:PalmArmory::SlotOf(Row);
+            TArray<FVector2f> Outline;
+            PalmPierArms::Profile(Slot,Outline);
             for (double Side : {-1.,1.})
             {
                 const double R=X+Side*Rest;
-                M.Box({R,H-7.,6.},{2.,2.6,1.6},Ink::Steel);
-                M.Pipe({R,H-7.,6.},{R,H-7.,39.},.72,Ink::Coal,1.f,9);
-                M.Pipe({R,H-7.,39.},{R,H-4.,39.},.79,Ink::Brass,1.f,8);
+                const auto Seat=PalmPegRest::Measure(Outline.GetData(),Outline.Num(),PalmPegRest::Width[K],Side*Rest);
+                const double At=H-(Seat.Valid()?Seat.Depth:7.);
+                M.Box({R,At,6.},{2.,2.6,1.6},Ink::Steel);
+                M.Pipe({R,At,6.},{R,At,43.},.72,Ink::Coal,1.f,9);
+                M.Pipe({R,At,22.},{R,At,43.},PalmPegRest::Pad,Ink::Black,1.16f,12);
+                M.Pipe({R,At,43.},{R,At+2.91,43.},.79,Ink::Brass,1.f,8);
+                M.Blob({R,At+2.92,43.},{.81,.46,.81},7,4,Ink::Brass);
+                UE_LOG(LogTemp,Display,TEXT("PALM_BAYS seat row=%d side=%.0f fit=%d down=%.3f"),
+                    Row,Side,int32(Seat.Valid()),H-At);
             }
             const FVector Label(X-77.,H+15.,10.);
             M.Box(Label,{10.,11.,3.},Ink::Teal);

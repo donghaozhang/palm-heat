@@ -180,6 +180,38 @@ int32 Take(PalmCabin::FPiece& From, PalmCabin::FPiece& To, double Size, FPick Pi
 }
 }
 
+namespace
+{
+FIntVector Spot(const FVector3f& P) { return FIntVector(FMath::RoundToInt(P.X * 50.f), FMath::RoundToInt(P.Y * 50.f), FMath::RoundToInt(P.Z * 50.f)); }
+
+// The points of whatever hangs together with nothing outside of a box, at every distance. That is how the wipers are told from the frame of the screen behind them.
+TSet<FIntVector> Loose(const PalmCabin::FPiece& Piece, const FBox3f& Box)
+{
+    TSet<FIntVector> Found;
+    for (const TArray<uint16>& Each : Piece.Indices)
+    {
+        TMap<FIntVector, int32> Number;
+        TArray<int32> Up, Of;
+        const auto Top = [&Up](int32 N) { while (Up[N] != N) N = Up[N] = Up[Up[N]]; return N; };
+        Of.Reserve(Each.Num());
+        for (const uint16 K : Each)
+        {
+            const FIntVector At = Spot(Place(Piece.Corners[K]));
+            const int32* const Old = Number.Find(At);
+            const int32 New = Old ? *Old : Up.Num();
+            if (!Old) { Up.Add(New); Number.Add(At, New); }
+            Of.Add(New);
+        }
+        for (int32 K = 0; K + 2 < Of.Num(); K += 3)
+            for (int32 I = 1; I < 3; ++I) { const int32 A = Top(Of[K]), B = Top(Of[K + I]); Up[A] = B; }
+        TBitArray<> Out(false, Up.Num());
+        for (const TPair<FIntVector, int32>& Point : Number) if (!Box.IsInsideOrOn(FVector3f(Point.Key) / 50.f)) Out[Top(Point.Value)] = true;
+        for (const TPair<FIntVector, int32>& Point : Number) if (!Out[Top(Point.Value)]) Found.Add(Point.Key);
+    }
+    return Found;
+}
+}
+
 bool PalmCabin::Wants(const FVector& Pivot)
 {
     if (Pivot.IsNearlyZero(.01))
@@ -241,11 +273,13 @@ bool PalmCabin::Fit(TArray<FPiece>& Pieces, const FVector& Pivot)
             const float Low = FMath::Min3(P[0].X, P[1].X, P[2].X), High = FMath::Max3(P[0].X, P[1].X, P[2].X);
             return Low > 74.f || High < -170.f;         // the deck over the engine, and two small pieces in the nose
         });
-        Split(Structure, Weave, WeaveSize, [](const FVector3f (&P)[3], const FVector3f&)
+        const int32 Whole = Find(Structure);
+        const TSet<FIntVector> Wipers = Whole == INDEX_NONE ? TSet<FIntVector>() : Loose(Pieces[Whole], FBox3f(FVector3f(-136.f, -84.f, 95.f), FVector3f(-84.f, 84.f, 107.f)));
+        Split(Structure, Weave, WeaveSize, [&Wipers](const FVector3f (&P)[3], const FVector3f&)
         {
             for (const FVector3f& At : P)
                 if (At.X < -150.f || At.X > 92.f || FMath::Abs(At.Y) > 84.f || At.Z < 8.f || At.Z > 134.f) return false;
-            return true;
+            return !Wipers.Contains(Spot(P[0]));
         });
         Again(Jamb, HideSize, Jamb);
     }
@@ -310,7 +344,8 @@ void PalmCabin::Dress(UObject* Owner, TArrayView<UMaterialInterface*> Materials)
     Skin(Jamb, HideCol, HideNor, HideArm, 1.f, 1.f, FLinearColor(.055f, .050f, .049f));
     Skin(Cloth, QuiltCol, QuiltNor, QuiltArm, .2525f, .29f, FLinearColor::White);
     Skin(Carpet, CarpetCol, CarpetNor, CarpetArm, .374f, .281f, FLinearColor(.105f, .098f, .096f));
-    Skin(Weave, CarbonCol, CarbonNor, CarbonArm, 1.f, 1.f, FLinearColor(.36f, .37f, .40f));
+    // Sixteen tows to a picture: laid this close, each is under two millimetres wide.
+    Skin(Weave, CarbonCol, CarbonNor, CarbonArm, 2.2f, 2.2f, FLinearColor(.36f, .37f, .40f));
     Skin(Sheet, KitCol, KitNor, KitArm, 1.f, 1.f, FLinearColor::White, KitGlow, 1.7f);
     // The picture of the instruments replaces the one it came with, on the same outline. Its glass has no grain.
     Skin(Screen, DashGlow, INDEX_NONE, INDEX_NONE, 1.f, 1.f, FLinearColor(.12f, .12f, .12f), DashGlow, 2.6f);

@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "PalmArmoryStock.h"
 #include "PalmRangeFeed.h"
+#include "PalmRangeGroup.h"
 
 class AActor;
 class AGulfCharacter;
 class AGulfHUD;
 class UMaterialInterface;
 class UAnimSequence;
+class UAudioComponent;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
@@ -87,6 +89,12 @@ struct FPalmArmory
     TWeakObjectPtr<UStaticMeshComponent> Trucks[3];
     TWeakObjectPtr<UInstancedStaticMeshComponent> Punctures[3];
     int32 Holes[3] = {};
+    FPalmRangeGroup Groups[3];
+    FPalmRangeGroup::FSummary Patterns[3];
+    TWeakObjectPtr<UStaticMeshComponent> RangeLamps[2];
+    TWeakObjectPtr<UAudioComponent> FeedMotor;
+    void DrivePaper(bool bReturning);
+    void HaltPaper();
     double Touched[3] = {-1.,-1.,-1.};
     double LastShot = -10.;
     int32 ScoreTotal = 0;

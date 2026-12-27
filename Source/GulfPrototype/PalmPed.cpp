@@ -211,6 +211,7 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
     { float Ported=0.f; if (FPalmFightPort::TakeDamage(*this,Damage,Event,Source,Causer,Ported)) return Ported; }
     if (Damage<=0 || !IsAvailable()) return 0.f;
     const float Applied=Super::TakeDamage(Damage,Event,Source,Causer);
+    if (Applied>0.f && IsOfficer()) { Restraint.Reset(); ReachUntil=-1.; }
     Stamina=FMath::Max(0.f,Stamina-Applied);
     AGulfCharacter* Hero=Player.Get();
     if (Hero && ((Source && Source->IsPlayerController()) || Causer==Hero || (Causer && Causer->GetOwner()==Hero)))
@@ -252,8 +253,49 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
     return Applied;
 }
 
+void APalmPed::CheckHold()
+{
+    // Awareness is sampled on the AI cadence. The actual hand-to-torso
+    // test must stay clear every frame, including the officer's own cover.
+    const double Now=GetWorld()->GetTimeSeconds();
+    AGulfCharacter* Hero=Player.Get();
+    bool Reach=bChasing && !bAtCar && Now<=ReachUntil && Hero && Hero->IsPlayerControlled() &&
+        Hero->GetWantedLevel()>0 && !Hero->IsDead() && !IsHidden() && !IsCrouched();
+    double Gap=0.;
+    if (Reach)
+    {
+        const FVector From=GetActorLocation(), To=Hero->GetActorLocation();
+        Gap=FVector::Dist(From,To);
+        Reach=Gap<=145. && FMath::Abs(From.Z-To.Z)<=70.;
+        if (Reach)
+        {
+            FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmCuffReach),false,this);
+            Q.AddIgnoredActor(Hero);
+            const FVector A=From+FVector(0.,0.,28.), B=To+FVector(0.,0.,22.);
+            const FCollisionShape Hand=FCollisionShape::MakeSphere(12.f);
+            Reach=!GetWorld()->SweepTestByChannel(A,B,FQuat::Identity,ECC_Pawn,Hand,Q)
+                && !GetWorld()->SweepTestByChannel(A,B,FQuat::Identity,ECC_Visibility,Hand,Q);
+        }
+    }
+    const double Before=Restraint.Since;
+    const bool WasHolding=Before>=0. && !Restraint.Running;
+    const auto Result=Restraint.Sample(Now,Reach,Reach?Hero->GetVelocity().Size2D():0.);
+    const bool Holding=Restraint.Since>=0. && !Restraint.Running;
+    if (Holding!=WasHolding || Result!=FPalmRestraint::EResult::None)
+    {
+        const TCHAR* Action=Result==FPalmRestraint::EResult::Arrest?TEXT("taken"):
+            Result==FPalmRestraint::EResult::Bump?TEXT("bump"):Holding?TEXT("begin"):TEXT("release");
+        UE_LOG(LogTemp,Display,TEXT("PALM_CUFF %s officer=%d gap=%.1f held=%.3f t=%.3f"),Action,Index,Gap,
+            WasHolding?Now-Before:0.,Now);
+    }
+    if (Result==FPalmRestraint::EResult::Arrest) Hero->Arrest();
+    else if (Result==FPalmRestraint::EResult::Bump)
+        UGameplayStatics::ApplyDamage(Hero,Role==EPalmRole::Swat?14.f:8.f,nullptr,this,nullptr);
+}
+
 void APalmPed::Decide(float Step)
 {
+    ReachUntil=-1.;
     if (FPalmFightPort::Decide(*this, Step)) return;
     AGulfCharacter* Hero=Player.Get();
     const auto* PC=GetWorld()->GetFirstPlayerController();
@@ -292,17 +334,7 @@ void APalmPed::Decide(float Step)
             {
                 bSees=true;
                 Hero->WitnessedByPolice(); Goal=Target;
-                if (Current==Hero && Dist<162.f)
-                {
-                    Contact+=Step;
-                    if (Contact>1.3f && Hero->GetVelocity().Size2D()<175.f) { Hero->Arrest(); Contact=0.f; }
-                    else if (Contact>2.1f)
-                    {
-                        UGameplayStatics::ApplyDamage(Hero,Role==EPalmRole::Swat?14.f:8.f,nullptr,this,nullptr);
-                        Contact=0.f;
-                    }
-                }
-                else if (Current==Hero) Contact=0.f;
+                if (Current==Hero && Dist<420.f) ReachUntil=GetWorld()->GetTimeSeconds()+.52;
             }
         }
         const bool bHasPlace=FPalmPoliceDoor::Decide(*this,*Hero,PC->GetPawn(),Step,bSees,Goal);      // he sits in a car that stands
@@ -350,10 +382,11 @@ void APalmPed::Tick(float Dt)
 {
     Super::Tick(Dt);
     if (Index==INDEX_NONE) return;
-    if (!IsAvailable()) FPalmPoliceFire::Away(*this);
-    if (FPalmFightPort::Tick(*this, Dt)) return;
+    if (!IsAvailable()) { Restraint.Reset(); ReachUntil=-1.; FPalmPoliceFire::Away(*this); }
+    if (FPalmFightPort::Tick(*this, Dt)) { Restraint.Reset(); ReachUntil=-1.; return; }
     if (IsAvailable() && PalmStagger::Holds(*this))      // hit a moment ago: he has enough to do with his feet, and runs when he has them again
     {
+        Restraint.Reset(); ReachUntil=-1.;
         ConsumeMovementInputVector();
         GetCharacterMovement()->Velocity=FVector(0.,0.,GetCharacterMovement()->Velocity.Z);
         const bool bDown=PalmStagger::IsDown(*this);
@@ -381,6 +414,7 @@ void APalmPed::Tick(float Dt)
     }
     ThinkTimer-=Dt;
     if (ThinkTimer<=0.f) { ThinkTimer=.37f; Decide(.37f); }
+    if (IsOfficer()) CheckHold();
     TurnToSpeaker(Dt);
     if (!FPalmPoliceFire::Tick(*this, Dt)) Motion.Update(*this, Dt);
     if (GetActorLocation().Z<-1700.f) { SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics); NextStop(); }

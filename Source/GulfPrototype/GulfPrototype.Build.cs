@@ -8,6 +8,7 @@ public class GulfPrototype : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/*.png", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Coast/*.jpg", StagedFileType.NonUFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Arcade/*.phm", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/*.phc", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/*.phr", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Art/PalmDetail/*.png", StagedFileType.NonUFS);

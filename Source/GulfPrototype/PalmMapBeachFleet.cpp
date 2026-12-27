@@ -2,6 +2,7 @@
 
 #include "PalmMap.h"
 #include "PalmCoachLine.h"
+#include "PalmCalima.h"
 #include "PalmRide.h"
 #include "PalmVehicle.h"
 #include "Components/PrimitiveComponent.h"
@@ -66,9 +67,15 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
 {
     if (!World || PalmMap::Of(World).FleetTable != 1) return false;
 
+    const bool bCalima = !FParse::Param(FCommandLine::Get(), TEXT("NoGrid86"))
+        && !FParse::Param(FCommandLine::Get(), TEXT("NoTideCars"))
+        && !FParse::Param(FCommandLine::Get(), TEXT("PalmFactorySupers"))
+        && !FParse::Param(FCommandLine::Get(), TEXT("PalmStockSupers"))
+        && PalmCalima::Available();
     int32 ParkedLimit = MAX_int32;
     const bool bLimited = FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachParked="), ParkedLimit);
     ParkedLimit = FMath::Max(ParkedLimit, 0);
+    if (bCalima && ParkedLimit>0) PalmCalima::Prepare();
     int32 Rows = 0, Made = 0, Failed = 0, His = 0, ByStart = 0, Parked = 0, Skipped = 0, Traced = 0, Kept = 0, Blocked = 0;
     double WorstBase = 0.;
     const FCollisionObjectQueryParams Static(ECC_WorldStatic);
@@ -205,6 +212,14 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                         if (PlaceCar(Id, Spot, Option.SteeringAtRest, true, true)) break;
                     }
                 }
+            }
+            if (bCalima)
+            {
+                // Pick a real turnout beyond the other six exotics, outside the tank exit.
+                const FVector Side = Origin + FVector::VectorPlaneProject(
+                    FVector(GCars[0].X,GCars[0].Y,GCars[0].Base)-Origin,Along);
+                for (int32 Bay=3; Bay<=7 && Extra+Parked<ParkedLimit; ++Bay)
+                    if (PlaceCar(TEXT("Calima"),Side-Along*(1100.*Bay),0.f,true,true)) break;
             }
             // In Breakaway the original parked row ends well before the
             // first 260 m. Leave options on both verges, including a car

@@ -38,6 +38,7 @@ void FPalmArmory::Browse(AGulfCharacter& Hero, int32 Row)
     Hero.ReceiptUntil = 0.;
     if (bNew)
     {
+        Hero.StowBean();
         Hero.EndAim();
         Hero.bFiring = false;
         Hero.ShotWaits = 0;
@@ -72,7 +73,8 @@ void FPalmArmory::Accept(AGulfCharacter& Hero)
     switch (Q.Deal)
     {
     case EDeal::Full:
-        Hero.Receipt = Zh ? TEXT("库存已满，未扣款") : TEXT("At capacity. No charge.");
+        if (Row==Bean) Hero.Receipt = Zh ? TEXT("已有豆橛子，未扣款") : TEXT("Already owned. No charge.");
+        else Hero.Receipt = Zh ? TEXT("库存已满，未扣款") : TEXT("At capacity. No charge.");
         Action = TEXT("full");
         break;
     case EDeal::Short:
@@ -106,7 +108,8 @@ void FPalmArmory::Leave(AGulfCharacter& Hero, bool bEquip)
     Hero.ShopRow = INDEX_NONE;
     Hero.ReceiptUntil = 0.;
     Hero.NextPromptAt = 0.;
-    if (bTake && PalmArmory::IsGun(Row)) Hero.SelectSlot(Row);
+    if (bTake && Row==PalmArmory::Bean && PalmArmory::HasBean(Hero.OwnedArms)) Hero.ToggleBean();
+    else if (bTake && PalmArmory::IsGun(Row)) Hero.SelectSlot(Row);
     else if (bTake && Row == PalmArmory::Grenade && Hero.Grenades > 0) Hero.TakeFromWheel(7);
     if (Hero.GetWorld())
         UE_LOG(LogTemp, Display, TEXT("PALM_STORE close row=%d equipped=%d clip=%d reserve=%d cash=%d mask=%u"),

@@ -19,6 +19,32 @@ constexpr double Height[] = { 38., 84., 117., 147., 188., 222. };
 constexpr double Offset[] = { 154., 164., 166., 138., 127., 102. };
 static_assert(UE_ARRAY_COUNT(When) == PalmRiftKit::Bands);
 constexpr double Release = .313;
+
+// One pool of reflected light follows the metal. Both forks emit light on
+// their own, so a new burst on the lower track cannot steal the highlight
+// from the fork that is climbing the turret.
+static FVector Reflection(const FVector& Base, const FVector& Touch, double Side, double Age, double Delay)
+{
+    auto At = [&](int32 I) { return Base+FVector(-Side*Offset[I],0.,Height[I]); };
+    constexpr double Seat = .034;
+    if (Age<Seat)
+    {
+        // From a nose or tail hit run around the corner, never through
+        // the solid hull. Keep the first frame at the actual stem tip.
+        const FVector Middle = At(2), Corner(Middle.X,Touch.Y,Touch.Z);
+        const double Across = (Corner-Touch).Size(), Along = (Middle-Corner).Size();
+        const double Distance = FMath::Clamp((Age+Delay)/(Seat+Delay),0.,1.)*(Across+Along);
+        if (Distance<Across) return FMath::Lerp(Touch,Corner,Distance/Across);
+        return FMath::Lerp(Corner,Middle,(Distance-Across)/FMath::Max(Along,.001));
+    }
+    for (int32 I=3; I<PalmRiftKit::Bands; ++I)
+    {
+        if (Age>=When[I]) continue;
+        const double Begin = I==3 ? Seat : When[I-1];
+        return FMath::Lerp(At(I-1),At(I),(Age-Begin)/(When[I]-Begin));
+    }
+    return At(PalmRiftKit::Bands-1);
+}
 }
 
 void FPalmRiftTank::Cue(UWorld& World, int32 Band)
@@ -36,10 +62,11 @@ void FPalmRiftTank::Cue(UWorld& World, int32 Band)
         const FVector Normal(-Side,0.,0.);
         if (Fx)
         {
+            const int32 Count = Side==Facing && (Band!=2 || Delay>.06) ? 10 : 6;
             for (double Fan : {-1.,1.})
             {
                 const FVector Way = (Normal*.64+FVector(0.,Fan,Band<2 ? .15 : .85)).GetSafeNormal();
-                Fx->Sparks(At,Way,385.f+Band*53.f,142.f,Side==Facing ? 10 : 6,float(Origin.Z));
+                Fx->Sparks(At,Way,385.f+Band*53.f,142.f,Count,float(Origin.Z));
             }
         }
         if (!Puffs) continue;
@@ -70,7 +97,6 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
 {
     const float Night = PalmCity::Dark(&World);
     double Bright = 0.;
-    FVector Leading = Contact;
     for (int32 I=0; I<PalmRiftKit::Bands; ++I)
     {
         const double T = Age-PalmRift::When[I];
@@ -94,11 +120,7 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
             const FLinearColor Steel(float(104.*White+27.*Red),float(46.*White+2.5*Red),float(9.*White+.21*Red));
             Skin->SetVectorParameterValue(TEXT("Glow"),Steel*FMath::Lerp(1.f,.075f,Night));
         }
-        if (White>Bright)
-        {
-            Bright = White;
-            Leading = Dock.GetLocation()+FVector(-Facing*PalmRift::Offset[I],0.,PalmRift::Height[I]);
-        }
+        Bright = FMath::Max(Bright,White);
     }
     if (auto* Light = Flash.Get())
     {
@@ -106,11 +128,12 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
         const bool Show = Peak>.015;
         if (Show)
         {
-            // Let the seam do the glowing. A narrow grazing spill leaves
-            // the player's hand, stamped stripes and track teeth readable.
-            Light->SetWorldLocation(Leading+FVector(-Facing*28.,0.,11.));
+            const FVector Leading = PalmRift::Reflection(Dock.GetLocation(),Contact,Facing,Age,Delay);
+            Light->SetWorldLocation(Leading+FVector(-Facing*28.,0.,6.));
             const double Day = 1.-double(Night);
-            Light->SetIntensity(float(Peak*FMath::Lerp(.34,31.,Day*Day)));
+            // The seam is emissive. Limit the reflected spill to preserve
+            // the first hairline, the green stems and the painted stripes.
+            Light->SetIntensity(float(Peak*FMath::Lerp(.16,5.8,Day*Day)));
         }
         if (Light->GetVisibleFlag()!=Show) Light->SetVisibility(Show);
     }
@@ -246,7 +269,7 @@ void FPalmRiftTank::Tick(double Now)
     if (Beat(1,-Delay))
     {
         if (auto* Fx = UPalmCrashFx::In(World))
-            Fx->Sparks(Contact,FVector(-.72*Facing,.32,.61),540.f,179.f,28,float(Dock.GetLocation().Z));
+            Fx->Sparks(Contact,FVector(-.72*Facing,.32,.61),540.f,179.f,18,float(Dock.GetLocation().Z));
     }
     if (Beat(2,.068)) UPalmSound::Play(World,TEXT("metal_crunch"),Mid,.61f,1.19f);
     // At low rates the last front and the release can share a frame.

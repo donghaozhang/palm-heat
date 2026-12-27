@@ -115,6 +115,10 @@ void FPalmCoastMission::Tick(APalmController& PC, float Dt)
         const double Cost = To.Size2D() + (V->IsResponding() ? 220. : 0.) - (V==Ride.Get() ? 320. : 0.);
         if (Cost < Best) { Pick = V; Best = Cost; }
     }
+    if (Pick && Ride.Get()!=Pick)
+        UE_LOG(LogTemp,Display,TEXT("PALM_COAST getaway=%s at=%s distance_m=%.1f t=%.3f"),
+            *Pick->GetDisplayName(), *Pick->GetActorLocation().ToCompactString(),
+            (Pick->GetActorLocation()-At).Size2D()*.01, Now);
     Ride = Pick;
 }
 

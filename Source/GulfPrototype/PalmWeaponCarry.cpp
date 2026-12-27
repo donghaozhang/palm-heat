@@ -1,4 +1,5 @@
 #include "PalmWeaponCarry.h"
+#include "PalmPierArms.h"
 #include "GulfCharacter.h"
 #include "PalmCrouchPose.h"
 #include "PalmWeaponFit.h"
@@ -137,7 +138,6 @@ namespace
     double GCarryDrawnAt[6] = {-1., -1., -1., -1., -1., -1.};
     uint32 GCarryLoweringSeen = 0;
     bool GCarryHasFrom = false;
-    const TCHAR* const GCarryIds[] = {TEXT("pistol"), TEXT("revolver"), TEXT("smg"), TEXT("rifle"), TEXT("shotgun"), TEXT("rpg")};
     const FName GCarryHandR(TEXT("hand_r")), GCarryHandL(TEXT("hand_l"));
 
     bool CarryVector(const FString& Text, FVector& Out)
@@ -394,7 +394,7 @@ namespace
         const UStaticMesh* Mesh = Item && Item->IsVisible() ? Item->GetStaticMesh() : nullptr;
         if (Mesh && (Hero.GetEquippedSlot() > 0 || Hero.IsGrenadeInHand()))
         {
-            Weapon = Hero.IsGrenadeInHand() ? FString(TEXT("grenade")) : FString(GCarryIds[FMath::Clamp(Hero.GetEquippedSlot() - 1, 0, 5)]);
+            Weapon = Hero.IsGrenadeInHand() ? FString(TEXT("grenade")) : FString(PalmPierArms::ClassId(Hero.GetEquippedSlot() - 1));
             const FTransform InBody = Item->GetComponentTransform().GetRelativeTransform(Body.GetComponentTransform());
             const FBoxSphereBounds Box = Mesh->GetBounds();
             const FVector Muzzle = InBody.TransformPosition(Box.Origin - FVector(0., Box.BoxExtent.Y, 0.));
@@ -511,7 +511,7 @@ bool FPalmWeaponCarry::Tick(AGulfCharacter& Hero, float Dt, bool bSprinting, boo
     FString Id = GCarry.Id, Row = GCarry.Row;
     if (bArmed)
     {
-        Id = bGrenade ? FString(TEXT("grenade")) : FString(GCarryIds[FMath::Clamp(Slot - 1, 0, 5)]);
+        Id = bGrenade ? FString(TEXT("grenade")) : FString(PalmPierArms::ClassId(Slot - 1));
         const FString Class(CarryClass(Id));
         Row = bSprint && GCarryRows.Contains(FString(TEXT("sprint-")) + Class) ? FString(TEXT("sprint-")) + Class : Class;
         if (Hero.bIsCrouched && !bGrenade && FPalmCrouchPose::On() && GCarryRows.Contains(FString(TEXT("crouch-")) + Class)) Row = FString(TEXT("crouch-")) + Class;

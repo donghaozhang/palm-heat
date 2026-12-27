@@ -1,11 +1,13 @@
 #pragma once
 
+#include "PalmArmoryStock.h"
+
 // Only a continuous automatic burst can carry fractional frame time. Keep
 // the ordinary cooldown anchored to the last real shot for every other use
 // (a new click, a different weapon, or an action such as a melee swing).
 struct FPalmBurstClock
 {
-    static constexpr bool Automatic(int Slot) { return Slot == 2 || Slot == 3; }
+    static constexpr bool Automatic(int Slot) { return Slot == 2 || Slot == 3 || Slot == PalmArmory::Support; }
     void Reset() { Weapon = -1; }
 
     bool Ready(double Now, int Slot, double CooldownEnd) const

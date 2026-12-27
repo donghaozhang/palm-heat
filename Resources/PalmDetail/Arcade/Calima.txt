@@ -1,0 +1,16 @@
+PALM HEAT    /    CALIMA R
+
+Car Concept
+Model and textures by Eric Chadwick
+© 2024 Darmstadt Graphics Group GmbH
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+Licensed under Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Adapted for Palm Heat. Modified proportions and cockpit clearance, realigned steering
+and wheel pivots, changed surface finishes and lighting, generated mesh levels of
+detail, removed the original marks and lettering, and designed a Palm Heat number plate.
+No endorsement is implied. Trademarks and logos are excluded from the source licence.
+
+Calima R 的原始几何和贴图来自上述模型。游戏版调整了车身比例和驾驶舱净空，
+重设门轴和车轮，重新配色和布置灯光，制作远近模型，并换用游戏自制车牌。

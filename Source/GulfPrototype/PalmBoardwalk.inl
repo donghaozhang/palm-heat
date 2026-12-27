@@ -3,6 +3,91 @@
 // weather, shadow/culling distances, wetness, sun clock and lamp budget.
 namespace
 {
+// Keep jackets in the recessed display. A few books turn to face the
+// pavement, a pile breaks the rows, and the fascia hides the shelf edge.
+void WalkBookcase(const FMason& F, const FMason& Detail, double A, double B, double Sill, int32 Index)
+{
+    using I = EPalmInk;
+    using K = EPalmSkin;
+    constexpr I Cloth[] = {I::Navy, I::Walnut, I::Wine, I::Slate, I::BottleGreen, I::Tan,
+        I::Brick, I::Forest, I::Brown, I::Teal, I::Sand, I::Olive, I::Terra, I::Bone};
+    FPalmModel& Ink = Detail.M;
+    // All foil and paper marks are just the visible face, on the same
+    // material as the spine. No component, instance or decal per volume.
+    auto Stamp = [&Ink](double X, double U, double O, double W, double H, I Tone, float Value = .66f)
+    {
+        Ink.Quad({X - W*.5, U + H*.5, O}, {X + W*.5, U + H*.5, O},
+            {X + W*.5, U - H*.5, O}, {X - W*.5, U - H*.5, O}, Tone, Value);
+    };
+    FRandomStream Books(11942 + 175 * Index);
+    for (int32 Row = 0; Row < 3; ++Row)
+    {
+        const double U = Sill + 7. + 38. * Row;
+        F.Slab(A + 5., B - 5., U - 4., U, 6., 25., K::Walnut, .55);
+        Stamp((A+B)*.5, U-1.1, 25.17, B-A-11., .34, I::Brass, .74f);
+        const double Focus = FMath::Lerp(A, B, (Index+Row)%2 == 0 ? .32 : .69);
+        const bool Pile = (Index + Row) % 3 == 1;
+        bool Window = false;
+        for (double X = A + 6.; X < B - 10.;)
+        {
+            if (!Window && X > Focus - 10. && X + 27. < B - 6.)
+            {
+                Window = true;
+                if (Pile)
+                {
+                    double Top = U;
+                    const int32 Count = 4 + Row;
+                    for (int32 N = 0; N < Count; ++N)
+                    {
+                        const double Span = 20. - N * .7 + Books.FRandRange(0.f, 3.f);
+                        const double H = Books.FRandRange(2.3f, 4.1f);
+                        const double Mid = X + 12.6 + Books.FRandRange(-1.f, 1.f);
+                        const double O = Books.FRandRange(19.f, 23.f);
+                        Ink.Box({Mid, Top + H*.5, O-7.}, {Span*.5, H*.5, 7.}, Cloth[Books.RandRange(0, 13)], .64f);
+                        Stamp(Mid, Top + H*.5, O+.11, Span-1.2, H-1., N%2 ? I::Tan : I::Bone, .51f);
+                        Top += H;
+                    }
+                    X += 25.3;
+                }
+                else
+                {
+                    const double Mid = X+9.6;
+                    const bool Cool = (Index+Row)%3 == 0;
+                    Ink.Box({Mid,U+13.,14.}, {8.9,13.,2.2}, Cool ? I::Navy : I::Wine, .7f);
+                    Stamp(Mid,U+19.,16.34,13.4,1.6,I::Bone);
+                    Stamp(Mid,U+22.,16.34,8.5,.9,I::Brass);
+                    Stamp(Mid,U+10.,16.34,13.4,11.,Cool ? I::Teal : I::Brick);
+                    Stamp(Mid,U+2.3,16.34,5.3,.68,I::Cream);
+                    const double X0=Mid+(Cool?-2.:2.);
+                    for (int32 J=-2; J<=2; ++J)
+                        Stamp(X0,U+11.2+J,16.47, FMath::Sqrt(6.25 - J*J)*2.,1.,I::Gold);
+                    Stamp(Mid,U+6.1,16.47,13.4,3.2,Cool ? I::Navy : I::Brown);
+                    X += 19.5;
+                }
+                const double Card = X - (Pile ? 10.5 : 9.8);
+                Stamp(Card,U-2.,25.43,9.8,2.65,I::Bone,.86f);
+                Stamp(Card,U-2.,25.57,5.6,.72,I::Coal);
+                continue;
+            }
+            const int32 Shade = Books.RandRange(0, 13);
+            const I Foil = Shade==5 || Shade==10 || Shade==13 ? I::Walnut : (Shade%2 ? I::Brass : I::Bone);
+            const double Width = Books.FRandRange(2.6f, 5.5f);
+            const double H = Books.FRandRange(17.f, 30.f);
+            const double Peak = Books.FRandRange(17.6f, 22.4f);
+            const double Mid = X + Width*.5;
+            Ink.Box({Mid, U + H*.5, Peak-6.2}, {Width*.48, H*.5, 6.2},
+                Cloth[Shade], Books.FRandRange(.42f, .82f));
+            Stamp(Mid, U+H-3.7, Peak+.09, Width*.72, .83, Foil, .55f);
+            if (Books.FRand() < .74f)
+                Stamp(Mid, U+H-5.45, Peak+.09, Width*.62, .57, Foil, .53f);
+            if (Width > 4.3)
+                Stamp(Mid, U+H*.41, Peak+.09, .77, H*.28, Foil, .53f);
+            Stamp(Mid, U+1.9, Peak+.09, Width*.89, .72, Foil);
+            X += Width + Books.FRandRange(.05f,.42f);
+        }
+    }
+}
+
 void WalkPanes(FMade& Made, const PalmBoardwalk::FLease& Lot, double A, double B,
     double Sill, double Head, bool bDoor, int32 Index)
 {
@@ -49,26 +134,16 @@ void WalkPanes(FMade& Made, const PalmBoardwalk::FLease& Lot, double A, double B
         F.Bar(X - 1.1, X + 1.1, Transom + 2., Head - 3., 4., 13., Edge, .5);
     F.Slab(A - 5., B + 5., Sill - 10., Sill - 3., 2., 32., K::ShellStone, 1.3);
     Detail.Bar(A - 3., B + 3., Sill - 10., Sill - 8.5, 31., 33., I::Brass, .35);
+    // Water catches on the sill corners. A little salt scale dries on the
+    // surround while runoff continues down the narrower tiled plinth.
+    for (double X : {A+7., B-7.})
+    {
+        const int32 Seed = 11*Lot.Name + 7*Index + int32(X>A+8.);
+        Spill(Made.Dirt, X, Sill-10., 25.81, 10., Sill-23., EPalmStain::Drip, Seed);
+    }
     // Open shelving in front of the pane has a different parallax from
     // the room behind it. The pieces stay within the reveal of the sill.
-    if (bBook)
-    {
-        FRandomStream Books(815 + Index);
-        for (int32 Row = 0; Row < 3; ++Row)
-        {
-            const double U = Sill + 7. + 38. * Row;
-            F.Bar(A + 5., B - 5., U - 4., U, 6., 25., I::Walnut);
-            constexpr I Jackets[] = {I::Teal,I::Bone,I::Navy,I::Wine,I::Gold,I::Mint,I::Brick,I::Walnut};
-            for (double X = A + 9.; X < B - 15.;)
-            {
-                const double Wide = Books.FRandRange(3.8f, 8.2f);
-                const double High = Books.FRandRange(17.f, 30.f);
-                Detail.M.Box({X, U + High * .5, 15.}, {Wide * .46, High * .5, 7. + Books.FRand()}, Jackets[Books.RandRange(0, 7)]);
-                if (Books.FRand() < .43f) Detail.M.Box({X, U + 4., 23.1}, {Wide * .4, .65, .25}, I::Bone);
-                X += Wide + .55;
-            }
-        }
-    }
+    if (bBook) WalkBookcase(F, Detail, A, B, Sill, Index);
     else if (Lot.Name == 2 || Lot.Name == 5)
     {
         F.Bar(A + 4., B - 4., Sill, Sill + 5., 3., 24., I::Wood);
@@ -251,6 +326,13 @@ void WalkShop(const FWall& Wall, FMade& Made)
         F.Slab(X - 19., X + 19., -3., Head + 6., -25., 29., bBook ? K::PaleBrick : Finish.Frame, 1.4);
         F.Slab(X - 19., X + 19., -3., 27., 26., 33., Finish.Base, .85);
         const bool bPipe = Sign * Hand < 0. && Lot.Name % 2 == 0;
+        Soil(Made.Dirt, {X-17., 27., 33.47}, Down, 34., 27., EPalmStain::Splash,
+            50.*Lot.Name+(Sign>0. ? 198. : 0.), .59, 1.);
+        if (bPipe)
+        {
+            Spill(Made.Dirt, X, 103., 29.52, 16., 75., EPalmStain::Damp, Lot.Name + 17);
+            Spill(Made.Dirt, X-5., 46., 29.67, 11., 18., EPalmStain::Crack, Lot.Name + 8);
+        }
         if (bPipe)
         {
             F.M.Pipe({X, 23., 34.}, {X, 235., 34.}, 4.25, I::Steel, .84f, 8);

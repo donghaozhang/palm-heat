@@ -1116,6 +1116,9 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     {
         const FRotator ToCabin(0, GetActorRotation().Yaw - DoorSide * 68.f, 0);
         BoardingDoor = (StandingOnActor * FTransform(ToCabin, ExitCapsule)).GetRelativeTransform(Model);
+        if (FHitResult Floor; ModelId==TEXT("Calima") && Surface(ExitCapsule-FVector(0.,0.,Half),Floor))
+            CalimaTransfer::Stand(BoardingDoor,Model,Floor.ImpactPoint.Z,
+                FMath::Min(Source->GetSocketTransform(TEXT("ball_l"),RTS_Component).GetLocation().Z,Source->GetSocketTransform(TEXT("ball_r"),RTS_Component).GetLocation().Z));
         ApproachPoints.Reset();
         ApproachPoints.Add(BoardingStart.GetLocation());
         const FVector Last = BoardingDoor.GetLocation();
@@ -1817,6 +1820,13 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         const FVector DoorAt = GExit.bFarPlace ? GExit.DoorPoint : ExitCapsule;
         BoardingDoor = (StandingOnActor * FTransform(FRotator(0, Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
         BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
+        if (FHitResult Floor; ModelId==TEXT("Calima") && Rider && Rider->GetSkinnedAsset() &&
+            Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
+        {
+            const double Low=CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
+            CalimaTransfer::Stand(BoardingDoor,Model,Floor.ImpactPoint.Z,Low);
+            CalimaTransfer::Stand(BoardingStart,Model,Floor.ImpactPoint.Z,Low);
+        }
         ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
         ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
         const bool Low = !PackRow && LowCockpit(ModelId);
@@ -1946,6 +1956,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     const bool Lift = ModelId==TEXT("Calima");
     const float Approach = Ramp(IntoSeat, 0.f, ApproachFraction);
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
+    const bool Steps = Lift && SeatPhase<=0.f && ApproachFraction>0.f && ApproachLength<=80.f;
     float Opening=BoardingDoorFraction(IntoSeat);
     if (Lift && BoardingPhase==EBoardingPhase::Exit) Opening=FMath::Min(Opening,GExit.DoorMax);
     SetDoorOpening(DoorSide,Opening);
@@ -2030,7 +2041,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         T.SetRotation(FQuat(Axis, FMath::DegreesToRadians(Degrees)) * T.GetRotation());
         Rider->SetBoneTransformByName(Bone, T, EBoneSpaces::ComponentSpace);
     };
-    if (Approach > 0.f && Approach < 1.f && ApproachLength > 15.f)
+    if (!Steps && Approach > 0.f && Approach < 1.f && ApproachLength > 15.f)
     {
         const float Swing = FMath::Sin(Approach * ApproachLength * PI / 55.f) * FMath::Sin(Approach * PI);
         Twist(TEXT("thigh_l"), FVector::XAxisVector, Swing * 20.f);
@@ -2072,7 +2083,13 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         PlaceLimb(Rider, bEntryOnLeft ? TEXT("upperarm_l") : TEXT("upperarm_r"), bEntryOnLeft ? TEXT("lowerarm_l") : TEXT("lowerarm_r"),
             Hand, FMath::Lerp(HandNow, Handle, Reach), FVector(-.5f, DoorSide, -.18f));
     }
-    if (Lift) CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase);
+    if (Steps) CalimaTransfer::Shuffle(Rider.Get(),Root,BoardingStart,BoardingDoor,DoorSide,IntoSeat/ApproachFraction);
+    else if (Lift)
+    {
+        const double Curb=BoardingDoor.GetLocation().Z-CalimaTransfer::Tread+
+            CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
+        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,Curb);
+    }
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace)
     {
@@ -2560,7 +2577,8 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
             if (Leaf && FMath::Abs(FRotator::NormalizeAxis(Leaf->GetRelativeRotation().Yaw - 180.f)) > 66.f * GExit.DoorMax + .01f) SetDoorOpening(DoorSide, GExit.DoorMax);
         }
     }
-    if (bOldWay && BoardingPhase == EBoardingPhase::Exit && GExit.Where == 0) FPalmBoardNewB::Stoop(*this);
+    // The coupe has a head path of its own, measured under its roof rail.
+    if (bOldWay && BoardingPhase == EBoardingPhase::Exit && GExit.Where == 0 && ModelId!=TEXT("Calima")) FPalmBoardNewB::Stoop(*this);
     if (GPalmBoardWalkTrace != 0 && Enter)
     {
 

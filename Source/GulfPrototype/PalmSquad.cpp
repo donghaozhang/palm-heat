@@ -632,6 +632,78 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
     }
 }
 
+// A clear sight line over a roof is not a walkable route. Only the
+// designated arresting officer needs these short, capsule-width tests.
+// They use the squad's last sighting and never relocate either character.
+namespace PalmArrestWalk
+{
+bool Approach(const APalmPed& Man, const AGulfCharacter& Player, const FVector& Last,
+              FVector& Next, bool& Around, int32& Probes)
+{
+    const FVector Here = Man.GetActorLocation();
+    const double Gap = FVector::Dist2D(Here,Last);
+    if (Gap > 920. || FMath::Abs(Here.Z-Last.Z) > 68.) return false;
+    UWorld* World = Man.GetWorld();
+    if (!World) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmArrestWalk),false,&Man);
+    Query.AddIgnoredActor(&Player);
+    const double Radius = Man.GetCapsuleComponent()->GetScaledCapsuleRadius();
+    const FCollisionShape Body = FCollisionShape::MakeCapsule(float(FMath::Max(15.,Radius-1.5)),70.f);
+    const FVector Lift(0.,0.,12.);
+    auto Clear = [&](const FVector& A,const FVector& B,FHitResult& Block)
+    {
+        ++Probes;
+        return !World->SweepSingleByChannel(Block,A+Lift,B+Lift,FQuat::Identity,ECC_Pawn,Body,Query);
+    };
+    FHitResult Hit;
+    Next = Last;
+    Around = false;
+    if (Clear(Here,Last,Hit)) return true;
+    const auto* Car = Cast<APalmVehicle>(Hit.GetActor());
+    const auto* CarBox = Car ? Cast<UBoxComponent>(Car->GetRootComponent()) : nullptr;
+    if (!CarBox) return false;
+
+    const FVector Centre = CarBox->GetComponentLocation();
+    const FVector Forward = CarBox->GetForwardVector().GetSafeNormal2D();
+    const FVector Side(-Forward.Y,Forward.X,0.);
+    const FVector Size = CarBox->GetScaledBoxExtent();
+    // Visit a corner rather than stopping an arm's length short of it.
+    // Each segment is tested against the actual second row of traffic.
+    double Best = MAX_dbl;
+    for (double Extra : {26.,10.})
+    {
+        const FVector L = Forward*(Size.X+Radius+Extra);
+        const FVector W = Side*(Size.Y+Radius+Extra);
+        FVector Points[] = {Centre+L+W,Centre+L-W,Centre-L-W,Centre-L+W};
+        bool Reach[4]{}, Finish[4]{};
+        for (int32 K=0; K<4; ++K)
+        {
+            auto& Corner = Points[K];
+            Corner.Z = Here.Z;
+            Reach[K] = FVector::DistSquared2D(Here,Corner)>FMath::Square(9.) && Clear(Here,Corner,Hit);
+            Finish[K] = Clear(Corner,Last,Hit);
+        }
+        for (int32 I=0; I<4; ++I)
+        {
+            if (!Reach[I]) continue;
+            const double First = FVector::Dist2D(Here,Points[I]);
+            for (int32 Shift : {0,1,3})
+            {
+                const int32 J = (I+Shift)%4;
+                if (!Finish[J]) continue;
+                const double Cost = First+FVector::Dist2D(Points[I],Points[J])+FVector::Dist2D(Points[J],Last);
+                if (Cost>=Best || (J!=I && !Clear(Points[I],Points[J],Hit))) continue;
+                Best = Cost;
+                Next = Points[I];
+                Around = true;
+            }
+        }
+        if (Around) break;
+    }
+    return Around;
+}
+}
+
 void UPalmSquad::Step(FMan& M, AGulfCharacter& Hero, double Now)
 {
     APalmPed& P = *M.Ped;
@@ -669,7 +741,28 @@ void UPalmSquad::Step(FMan& M, AGulfCharacter& Hero, double Now)
     {
         Set(M, EPalmDuty::Arrest, Now);
         if (!bGuns) return;                             // with one star as it always was: APalmPed runs to him
-        Go(M, Him, 115.f, StepOf(P), Now);
+        bool Around = false;
+        int32 Probes = 0;
+        const FVector LastOrder = P.Goal;
+        FVector NextStep = Him;
+        const bool Short = PalmArrestWalk::Approach(P, Hero, Him, NextStep, Around, Probes);
+        Sweeps += Probes;
+        if (Short)
+        {
+            P.Phase = 0.f;
+            P.Goal = NextStep;
+            P.StopsAt = Around ? 9.f : 99.f;
+            const double Room = FMath::Max(0., FVector::Dist2D(Here, NextStep) - P.StopsAt);
+            P.GetCharacterMovement()->MaxWalkSpeed = FMath::Min(StepOf(P), float(92.+2.*Room));
+            if (!Around) Aside(M, NextStep);
+        }
+        else Go(M, Him, 115.f, StepOf(P), Now);
+        if (Probes && (!LastOrder.Equals(P.Goal, 20.) || Now-M.Since<.2))
+        {
+            UE_LOG(LogTemp,Display,TEXT("PALM_REACH who=%d at=(%.0f,%.0f) goal=(%.0f,%.0f) gap=%.0f sees=%d path=%s queries=%d t=%.2f"),
+                P.GetRosterIndex(),Here.X,Here.Y,P.Goal.X,P.Goal.Y,FVector::Dist2D(Here,Him),int32(M.bSees),
+                Around?TEXT("corner"):Short?TEXT("direct"):TEXT("street"),Probes,Now);
+        }
         Tell(M, Hero, FPalmPoliceOrder::Walk);
         return;
     }

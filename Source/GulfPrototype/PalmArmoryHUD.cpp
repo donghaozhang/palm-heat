@@ -4,6 +4,7 @@
 #include "GulfHUD.h"
 #include "PalmController.h"
 #include "PalmText.h"
+#include "PalmRiftTank.h"
 #include "Engine/World.h"
 
 namespace
@@ -27,6 +28,21 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     const double Now = Hero.GetWorld()->GetTimeSeconds();
     const float S = FMath::Min(W / 1430.f, H / 935.f);
     const int32 Current = Hero.ShopRow;
+    if (Current == INDEX_NONE && PC && PC->ShowsOverlay() && !Hero.IsWeaponWheelOpen()
+        && Hero.CanHoldWheel() && Shop->Exhibit && Shop->Exhibit->InReach(Hero.GetActorLocation())
+        && !Shop->Exhibit->Busy() && HasBean(Hero.OwnedArms))
+    {
+        const bool Reset = Shop->Exhibit->CanRestore();
+        const TCHAR* Guide = !Hero.IsBeanInHand()
+            ? (Zh ? TEXT("按 N 拿出豆橛子") : TEXT("N   Equip the yardlong"))
+            : Reset ? (Zh ? TEXT("F   复位试验台") : TEXT("F   Reset exhibit"))
+                    : (Zh ? TEXT("靠近车身   ·   左键挥击") : TEXT("Approach the hull   /   LMB to swing"));
+        Hud.DrawRect(TideInk(0x0b1719,.88f),W*.5f-206*S,33*S,412*S,43*S);
+        Hud.DrawRect(TideInk(0xff713c),W*.5f-206*S,33*S,4*S,43*S);
+        Hud.Label(TEXT("07"),W*.5f-173*S,42*S,1.04f*S,TideInk(0x7df7d0),true);
+        Hud.Label(Guide,W*.5f+20*S,42*S,.93f*S,TideInk(0xfff3d9),true);
+        return false;
+    }
     if (Current == INDEX_NONE && (!PC || !PC->ShowsOverlay() || Hero.IsWeaponWheelOpen() || !Shop->OnLine(Hero.GetActorLocation())))
         return false;
 

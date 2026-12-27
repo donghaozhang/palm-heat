@@ -1,6 +1,7 @@
 #include "PalmNearCam.h"
 #include "GulfCharacter.h"
 #include "PalmVehicle.h"
+#include "PalmStreetSight.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -114,11 +115,24 @@ namespace
     void CarBoxes(UWorld& World, const FVector& Near, float Reach, FPalmCarBoxes& Out, const TMap<FObjectKey, FPalmCarRest>* Standing,
         const TMap<FObjectKey, FPalmCarRest>* Seen = nullptr, const FVector& HeroVel = FVector::ZeroVector, float Ahead = 0.f)
     {
+        bool bChecked = false, bHeadroom = false;
         for (TActorIterator<APalmVehicle> It(&World); It; ++It)
         {
             const APalmVehicle* V = *It;
             const UBoxComponent* Hull = V ? Cast<UBoxComponent>(V->GetRootComponent()) : nullptr;
             if (!Hull || V->IsHidden() || FVector::DistSquared(V->GetActorLocation(), Near) > FMath::Square(double(Reach))) continue;
+            // Road cars already have a roof-aware view in CalcCamera. Feeding
+            // the same box into this arm first hides the character before
+            // that view can move. Keep the old solver in confined interiors.
+            if (FPalmStreetSight::Covers(*V))
+            {
+                if (!bChecked)
+                {
+                    bHeadroom = !World.LineTraceTestByChannel(Near, Near+FVector(0.,0.,215.), ECC_Camera);
+                    bChecked = true;
+                }
+                if (bHeadroom) continue;
+            }
             if (Standing)
             {
                 const FPalmCarRest* Known = Standing->Find(FObjectKey(V));

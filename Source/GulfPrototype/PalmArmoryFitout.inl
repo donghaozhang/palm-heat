@@ -13,6 +13,11 @@ constexpr double Bull = 158.;
 FVector Local(double R, double Up, double Out) { return FVector(Out,-R,Up); }
 FVector Rack(int32 Row)
 {
+    if (Row>=PalmArmory::Annex)
+    {
+        const int32 Bay=Row-PalmArmory::Annex;
+        return FVector(-642.,Bay<3?235.:166.,-181.-192.*(Bay%3));
+    }
     if (Row == PalmArmory::Bean) return FVector(-198.,122.,-608.);
     if (Row == PalmArmory::Vest) return FVector(60.,157.,-706.);
     if (Row == PalmArmory::Grenade) return FVector(60.,225.,-712.);
@@ -291,11 +296,36 @@ struct FFitout
         M.Origin=FVector::ZeroVector; M.Yaw=0.;
         // Dark timber slats break up the interior side wall.
         for (int32 I=0; I<37; ++I) M.Box({-686.,156.,-25.-I*20.},{5.,150,4.},Ink::Wood);
-        M.Box({-677.,211.,-323.},{8.,37.,115.},Ink::Teal);
-        M.Origin={-665.,211.,-323.}; M.Yaw=90.;
-        for (const double H : {-32.,32.})
-            M.Box({0,H,-2.},{113.,.96,2.4},Ink::Brass);
-        TideNeon::Sign(M,TEXT("SUPPLY"),{0,0,0},30.,Ink::Cold);
+        // The return wall is a separate bay, using the existing gap
+        // behind the register. No stock intersects the clerk's aisle.
+        M.Origin={-675.,0.,-373.}; M.Yaw=90.;
+        M.Box({0,203,-1.},{302.,104.,4.},Ink::Navy);
+        M.Tiles(-292.,125.,292.,268.,3.45,PalmShopArt::Pegs,116.);
+        for (const double H : {127.,200.,270.})
+        {
+            M.Box({0.,H,10.},{298.,1.74,8.},Ink::Walnut);
+            Band({0.,H-1.7,18.},{294.,.77,.74},Ink::Warm);
+        }
+        TideNeon::Sign(M,TEXT("PIER   /   02"),{0.,288.,6.},19.,Ink::Mint);
+        for (double X : {-293.,-96.,96.,293.})
+            M.Box({X,200.,6.},{1.65,72.,2.8},Ink::Brass);
+        const TCHAR* Signs[]={TEXT("7"),TEXT("8"),TEXT("9"),TEXT("0"),TEXT("-"),TEXT("J")};
+        for (int32 K=0;K<6;++K)
+        {
+            const FVector Item=Rack(K+PalmArmory::Annex);
+            const double X=-Item.Z-373., H=Item.Y;
+            const double Rest=K==4 || K==5 ? 14. : K==1 ? 21. : 33.;
+            for (double Side : {-1.,1.})
+            {
+                const double R=X+Side*Rest;
+                M.Box({R,H-7.,6.},{2.,2.6,1.6},Ink::Steel);
+                M.Pipe({R,H-7.,6.},{R,H-7.,39.},.72,Ink::Coal,1.f,9);
+                M.Pipe({R,H-7.,39.},{R,H-4.,39.},.79,Ink::Brass,1.f,8);
+            }
+            const FVector Label(X-77.,H+15.,10.);
+            M.Box(Label,{10.,11.,3.},Ink::Teal);
+            TideNeon::Sign(M,Signs[K],Label+FVector(0.,0.,3.7),13.,Ink::Cream,true,.057);
+        }
         M.Origin=FVector::ZeroVector; M.Yaw=0.;
     }
     void Gallery()

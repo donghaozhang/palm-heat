@@ -1381,15 +1381,15 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         if (Slow > 0.f && S.Dist > Nearest)
         {
             const float LensZ = float(Now.At.Z + Back.Z * S.Dist);
-            float Roof = -1.e6f;
+            float TrafficTop = -1.e6f;
             const float Probe = S.Dist + (bArch ? 1.15f : 0.f);
-            const float Free = BodyFree(F, Now.At, Back, Probe, LensZ, false, bArch ? &Roof : nullptr);
-            const bool bVehicle = Roof > -1.e5f;
-            if (Free < S.Dist && (!bVehicle || LensZ < Roof + .30f))
+            const float Free = BodyFree(F, Now.At, Back, Probe, LensZ, false, bArch ? &TrafficTop : nullptr);
+            const bool bVehicle = TrafficTop > -1.e5f;
+            if (Free < S.Dist && (!bVehicle || LensZ < TrafficTop + .30f))
                 Pull = (S.Dist - FMath::Max(Nearest, Free - .3f)) * Slow * Drives;
             if (bVehicle && Free > .5f && Free < Probe)
             {
-                const float Angle = FMath::RadiansToDegrees(FMath::Atan2(Roof + .38f - float(Now.At.Z), float(Free * Back.Size2D())));
+                const float Angle = FMath::RadiansToDegrees(FMath::Atan2(TrafficTop + .38f - float(Now.At.Z), float(Free * Back.Size2D())));
                 const float Extra = Angle - float(FMath::RadiansToDegrees(FMath::Asin(Back.Z)));
                 const float Approach = 1.f - PalmDriveRig::Smooth(S.Dist, Probe, Free);
                 WantUp = FMath::Clamp(Extra, 0.f, 19.f) * Slow * Drives * Approach;

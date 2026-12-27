@@ -392,7 +392,15 @@ void FPalmPoliceNear::FChase::Bring(UWorld& World, const APlayerController& PC, 
     for (int32 I = 0; I < Cars.Num(); ++I)
     {
         if (!Out(I)) continue;
-        if (Cars[I].bOwn) { ++Own; if (Far < 0 || Plan.Units[I].Gap > Plan.Units[Far].Gap) Far = I; }
+        if (Cars[I].bOwn)
+        {
+            ++Own;
+            // When the frame budget or the heat drops, retire a spare
+            // trailing car before dissolving a roadblock in view.
+            const auto& U = Plan.Units[I];
+            if (Far < 0 || (U.AtCrossing() != Plan.Units[Far].AtCrossing()
+                ? !U.AtCrossing() : U.Gap > Plan.Units[Far].Gap)) Far = I;
+        }
         else { ++Others; bTruck |= Plan.Units[I].bHeavy; }
     }
     int32 Most = 0;
@@ -436,11 +444,10 @@ void FPalmPoliceNear::FChase::Bring(UWorld& World, const APlayerController& PC, 
             for (int32 I = 0; I < Cars.Num(); ++I)
             {
                 const FPalmChase::FUnit& U = Plan.Units[I];
-                if (!Out(I) || !(U.bFar || U.bStuck) || Now < U.ReadyAt || Cars[I].Car->bCrewOut || Cars[I].Car->Walker.IsValid()) continue;
+                if (!Out(I) || !U.Available(Now) || Cars[I].Car->bCrewOut || Cars[I].Car->Walker.IsValid()) continue;
                 const double Away = FVector2D::Distance(U.At, Plan.Him.At);
                 if (Away > Least) { Least = Away; Who = I; }
             }
-            if (Who >= 0 && SeenAt(World, PC, *Cars[Who].Car, Cars[Who].Car->GetActorLocation(), float(Cars[Who].Car->GetActorRotation().Yaw))) Who = -1;
         }
         if (Who >= 0)
         {
@@ -450,9 +457,31 @@ void FPalmPoliceNear::FChase::Bring(UWorld& World, const APlayerController& PC, 
     }
     if (Spot >= Spots.Num()) return;
     const int32 Who = Plan.Units.IndexOfByPredicate([this](const FPalmChase::FUnit& U) { return U.Id == SpotsFor; });
-    if (Who < 0 || !Cars[Who].Car.IsValid()) { Spots.Reset(); return; }
+    if (Who < 0 || !Cars[Who].Car.IsValid() || !Plan.Units[Who].Available(Now))
+    {
+        Spots.Reset();
+        return;
+    }
+    // Candidates persist for several frames. A look behind or a turn
+    // can reveal the original vehicle, even if it was hidden when queued.
+    const APalmVehicle* Source = Cars[Who].Car.Get();
+    if (!Source->IsHidden() && (!Out(Who) || Source->Driver || Source->IsBoarding() ||
+        Source->bCrewOut || Source->Walker.IsValid() ||
+        FVector2D::DistSquared(Plan.Units[Who].At, Plan.Him.At) < FMath::Square(6500.) ||
+        SeenAt(World,PC,*Source,Source->GetActorLocation(),float(Source->GetActorRotation().Yaw))))
+    {
+        Spots.Reset();
+        return;
+    }
     for (int32 Tries = 0; Tries < 2 && Spot < Spots.Num(); ++Tries, ++Spot)
-        if (Put(World, PC, Who, Spots[Spot], Now)) { Spots.Reset(); Spot = 0; SpotsAt = Now + .2; break; }
+    {
+        const FPalmChase::FPlace& Candidate = Spots[Spot];
+        if (Candidate.Part == FPalmChase::EPart::Block && Candidate.Cross != Plan.BlockCross) continue;
+        if (Candidate.Part == FPalmChase::EPart::Cut && Candidate.Cross != Plan.HisCross) continue;
+        if ((Candidate.Part == FPalmChase::EPart::Cut || Candidate.Part == FPalmChase::EPart::Block) &&
+            (!Plan.Him.bDrives || Plan.Him.bLost)) continue;
+        if (Put(World, PC, Who, Candidate, Now)) { Spots.Reset(); Spot = 0; SpotsAt = Now + .2; break; }
+    }
 }
 
 void FPalmPoliceNear::FChase::Clear(UWorld& World, const APlayerController* PC, double Now)

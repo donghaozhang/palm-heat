@@ -66,6 +66,12 @@ bool PalmTesterKey(const FInputKeyEventArgs& Params, const APawn* Pawn)
     static const TSet<FKey> Keys = {EKeys::B, EKeys::O, EKeys::U, EKeys::J, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero,
         EKeys::Hyphen, EKeys::Equals};
     if (bTesting || Params.Event == IE_Released) return false;
+    // These physical keys are also watched by old art preview tools.
+    // Keep them out of raw player input. Route just the press to stock
+    // selection when on foot, leaving -PalmDevKeys and driving alone.
+    if (Pawn && Keys.Contains(Params.Key) && Params.Event == IE_Pressed)
+        if (auto* PC=Cast<APalmController>(Pawn->GetController()); PC && PC->GetScreen()==EPalmScreen::Playing)
+            if (auto* Hero=PC->GetHero(); Hero && Hero==Pawn) Hero->UseAnnexKey(Params.Key);
     return Keys.Contains(Params.Key) || (Params.Key == EKeys::H && !Cast<APalmVehicle>(Pawn));      // in a car H is the horn
 }
 

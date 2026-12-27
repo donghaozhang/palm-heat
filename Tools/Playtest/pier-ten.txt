@@ -1,0 +1,261 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 14.35
+go 3727 4156 207 0
+wait .88
+wait 10.8
+tap V
+wait .45
+film cards
+go 3727 4156 207 0
+wait .88
+tap One
+wait 0.64
+shot restOne
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimOne
+wait .25
+tap LeftMouseButton
+wait .11
+shot fireOne
+wait .41
+shot cardOne
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadOne
+wait 1.45
+shot loadedOne
+go 3727 4305 207 0
+wait .88
+tap Two
+wait 0.64
+shot restTwo
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimTwo
+wait .25
+tap LeftMouseButton
+wait .11
+shot fireTwo
+wait .41
+shot cardTwo
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadTwo
+wait 1.45
+shot loadedTwo
+go 3727 4454 207 0
+wait .88
+tap Three
+wait 0.64
+shot restThree
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimThree
+wait .25
+down LeftMouseButton
+wait .16
+shot fireThree
+wait .19
+up LeftMouseButton
+wait .41
+shot cardThree
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadThree
+wait 1.45
+shot loadedThree
+go 3727 4156 207 0
+wait .88
+tap Four
+wait 0.64
+shot restFour
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimFour
+wait .25
+down LeftMouseButton
+wait .16
+shot fireFour
+wait .19
+up LeftMouseButton
+wait .41
+shot cardFour
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadFour
+wait 1.45
+shot loadedFour
+go 3727 4305 207 0
+wait .88
+tap Five
+wait 0.64
+shot restFive
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimFive
+wait .25
+tap LeftMouseButton
+wait .11
+shot fireFive
+wait .41
+shot cardFive
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadFive
+wait 1.45
+shot loadedFive
+go 3727 4156 207 0
+wait .88
+tap Seven
+wait 0.64
+shot restSeven
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimSeven
+wait .25
+tap LeftMouseButton
+wait .11
+shot fireSeven
+wait .41
+shot cardSeven
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadSeven
+wait 1.45
+shot loadedSeven
+go 3727 4305 207 0
+wait .88
+tap Eight
+wait 0.64
+shot restEight
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimEight
+wait .25
+tap LeftMouseButton
+wait .11
+shot fireEight
+wait .41
+shot cardEight
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadEight
+wait 1.45
+shot loadedEight
+go 3727 4454 207 0
+wait .88
+tap Nine
+wait 0.64
+shot restNine
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimNine
+wait .25
+tap LeftMouseButton
+wait .14
+shot fireNine
+wait .26
+tap LeftMouseButton
+wait .41
+shot cardNine
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadNine
+wait 1.45
+shot loadedNine
+go 3727 4156 207 0
+wait .88
+tap Zero
+wait 0.64
+shot restZero
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimZero
+wait .25
+down LeftMouseButton
+wait .16
+shot fireZero
+wait 1.36
+up LeftMouseButton
+wait .41
+shot cardZero
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadZero
+wait 2.53
+shot loadedZero
+go 3727 4305 207 0
+wait .88
+tap Hyphen
+wait 0.64
+shot restHyphen
+wait .25
+down RightMouseButton
+wait 0.68
+shot aimHyphen
+wait .25
+tap LeftMouseButton
+wait .11
+shot fireHyphen
+wait .41
+shot cardHyphen
+wait .28
+up RightMouseButton
+wait .71
+tap R
+wait .42
+shot reloadHyphen
+wait 1.45
+shot loadedHyphen
+film
+wait .65

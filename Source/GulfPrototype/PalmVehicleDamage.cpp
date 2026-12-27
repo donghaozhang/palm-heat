@@ -443,10 +443,11 @@ void APalmVehicle::UpdateDamageMaterials()
             UMaterialInstanceDynamic* MID = nullptr;
             // Native clearcoat already implements the four damage dishes. Keep
             // its seam texture and the instance that also receives the rain.
-            if (!PackRow && Original->GetMaterial()->GetFName() == TEXT("M_PalmCarPaint"))
+            if (!PackRow && (Original->GetMaterial()->GetFName() == TEXT("M_PalmCarPaint") || Original->GetMaterial()->GetFName() == TEXT("M_PalmGlazing")))
             {
                 MID = Cast<UMaterialInstanceDynamic>(Original);
                 if (!MID) continue;
+                bGlass = IsTranslucentBlendMode(MID->GetBlendMode());
             }
             else if (PackRow)
             {

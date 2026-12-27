@@ -127,6 +127,18 @@ struct FPalmChase
         bool bFar = false;              // of no use where it is: too far off, or one of too many behind him
         bool bStuck = false;            // it has tried everything
 
+        // Road distance to a target on a different street can be many
+        // blocks even when our bumper is already at the junction. Stay on
+        // that assignment until it is released by ShareOut / PlanBlock.
+        bool AtCrossing() const
+        {
+            return bHere && (Part == EPart::Cut || (Part == EPart::Block && !bLets));
+        }
+        bool Available(double Now) const
+        {
+            return Now >= ReadyAt && (!bHere || (!AtCrossing() && (bFar || bStuck)));
+        }
+
         enum EPush : uint8 { Comes, Beside, Swings, Shoves, Drops };
         EPush Push = Comes;
         double PushAt = 0., PushNext = 0.;
@@ -238,5 +250,6 @@ private:
     struct FWas { double At = -1.e9, Aside = 0.; } Was[32];
     int32 WasAt = 0;
     double HisQuick = 1300., HisGains = 0., HisLast = 0., SeenAt = -1.;      // how fast he is, all in all, and how much faster he gets
+    double BlockDue = 0.;   // absolute time the suspect is expected at the chosen junction
     double BlockAt = -100., BlockAside = 0., BoxedAt = -1., BoxedSaid = -100.;
 };

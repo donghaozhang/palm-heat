@@ -1,0 +1,131 @@
+# Palm Heat. -PalmStarterKit required. Cross the threshold on foot, shop, test the range and leave.
+# Validate the completed game log with Tools/Playtest/check_club.py checkout game.log
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 35
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 15.2
+go 2300 3725 209 0
+wait .62
+wait 9
+wait 0.35
+tap M
+wait 0.35
+wait 0.4
+shot map
+wait .32
+tap M
+wait 0.35
+wait 0.4
+shot approach
+wait .32
+film shopping
+drive 3645 3725 14 9
+wait 1.0
+shot doorway
+wait .32
+tap F
+wait 0.35
+wait 0.4
+shot browse
+wait .32
+tap Four
+wait 0.79
+wait 0.4
+shot invoice
+wait .32
+tap E
+wait 0.35
+wait 0.4
+shot bought
+wait .32
+tap E
+wait 0.35
+wait 0.4
+shot ammo
+wait .32
+tap Six
+wait 0.35
+tap E
+wait 0.35
+wait 0.4
+shot short
+wait .32
+tap Z
+wait 0.35
+tap E
+wait 0.35
+wait 0.4
+shot vest
+wait .32
+tap Four
+wait 0.79
+tap F
+wait 0.35
+wait 0.4
+shot equipped
+wait .32
+tap LeftMouseButton
+wait 0.35
+tap G
+wait 0.35
+wait 0.4
+shot closed
+wait .32
+film
+wait .35
+go 3440 4310 209 0
+wait .62
+tap V
+wait 0.35
+go 3727 4305 209 0
+wait .62
+tap RightMouseButton
+wait 0.66
+wait 0.4
+shot crosshair
+wait .32
+film shooting
+wait .4
+tap LeftMouseButton
+wait 0.35
+wait 0.18
+shot down
+wait .32
+wait 1.1
+tap LeftMouseButton
+wait 1.6
+tap R
+wait 2.1
+film
+tap V
+wait 0.35
+go 3570 3600 209 0
+wait .62
+tap F
+wait 0.35
+tap Three
+wait 0.35
+tap M
+wait 0.35
+tap M
+wait 0.35
+tap E
+wait 0.35
+wait 0.4
+shot nocheckout
+wait .32
+tap F
+wait 0.35
+drive 2310 3725 10 10
+wait .72
+tap E
+wait 0.4
+shot outside
+wait .32

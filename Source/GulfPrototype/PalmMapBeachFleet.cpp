@@ -227,7 +227,9 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                 };
                 ParkClose(TEXT("Scythe"), 27650., -5.f, true, true);
                 ParkClose(TEXT("Cabana"), 26500., 7.f, false, false);
-                ParkClose(TEXT("GladesXL"), 29600., 3.f, true, false);
+                // Keep the first 38 metres off the green coupe's nose
+                // clear of parked metal. Moving traffic still owns the road.
+                ParkClose(TEXT("GladesXL"), 31000., 3.f, false, false);
                 UE_LOG(LogTemp,Display,TEXT("PALM_COAST bays=%d"),Extra-CountBefore);
             }
         }

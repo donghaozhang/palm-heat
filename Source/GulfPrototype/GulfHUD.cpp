@@ -38,6 +38,7 @@
 #include "PalmHotelNew.h"
 #include "PalmHotelLobby.h"
 #include "PalmMapBeach_MiniMap.inl"
+#include "PalmArmory.h"
 #include "PalmDetailHUD.inl"
 
 bool PalmClipWheelOnly(){int32 V=0;static const int32 Asked=FParse::Value(FCommandLine::Get(),TEXT("-PalmClipHud="),V)?V:0;return Asked==2;}
@@ -277,6 +278,7 @@ void AGulfHUD::DrawHUD()
         Label(TEXT("OUT COLD"),W*.5f,H*.42f,5*S,Coral,true);
         return;
     }
+    if (FPalmArmory::Draw(*this, *Hero, W, H)) return;
     if(!PC->ShowsOverlay() || PalmClipWheelOnly()){ WeaponWheel(W,H,WheelScale); return; }
     if(const UPalmAuto* const Auto=UPalmAuto::Of(GetWorld())){
         const float Age=Auto->Since();       // a few seconds only: afterwards it would be in every film

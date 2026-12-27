@@ -1,4 +1,6 @@
 #include "PalmWeaponWheel.h"
+#include "PalmPierArms.h"
+#include "PalmArmoryStock.h"
 #include "GulfCharacter.h"
 #include "GulfHUD.h"
 #include "PalmAction.h"
@@ -304,10 +306,10 @@ struct FPalmWheelArt
     int32 TabSize = 0;
     UTexture2D* Wedge[8] = {};
     FIntRect WedgeBox[8];
-    UTexture2D* Icon[8] = {};
-    FIntPoint IconSize[8];
-    UTexture2D* IconHot[8] = {};
-    FIntPoint IconHotSize[8];
+    UTexture2D* Icon[15] = {};
+    FIntPoint IconSize[15];
+    UTexture2D* IconHot[15] = {};
+    FIntPoint IconHotSize[15];
     UTexture2D* Dot = nullptr;
     int32 DotSize = 0;
     UTexture2D* Reticle = nullptr;
@@ -386,49 +388,11 @@ void FistCoverage(int32 Size, TArray<float>& Out)
     }
 }
 
-bool MeshCoverage(UStaticMesh* Mesh, const FString& Turns, int32 MaxW, int32 MaxH, TArray<float>& Out, FIntPoint& Size)
+template<typename TIndices>
+bool ProjectMask(const TArray<FVector2f>& Flat, const TIndices& Indices, const FBox2f& Area,
+    int32 MaxW,int32 MaxH,TArray<float>& Out,FIntPoint& Size)
 {
-    if (!Mesh) return false;
-#if WITH_EDITOR
-    if (Mesh->IsCompiling())
-    {
-        UStaticMesh* One[] = {Mesh};
-        FStaticMeshCompilingManager::Get().FinishCompilation(One);
-    }
-#endif
-    const FStaticMeshRenderData* Data = Mesh->GetRenderData();
-    if (!Data || Data->LODResources.Num() == 0) return false;
-    const FStaticMeshLODResources& LOD = Data->LODResources[0];
-    const FPositionVertexBuffer& Positions = LOD.VertexBuffers.PositionVertexBuffer;
-
-    if (FPlatformProperties::RequiresCookedData() && (!Positions.GetAllowCPUAccess() || !LOD.IndexBuffer.GetAllowCPUAccess())) return false;
-    const int32 Points = Positions.GetNumVertices();
-    const FIndexArrayView Indices = LOD.IndexBuffer.GetArrayView();
-    if (Points < 3 || Indices.Num() < 3) return false;
-    FBox3f Box(ForceInit);
-    for (int32 I = 0; I < Points; ++I) Box += Positions.VertexPosition(I);
-    const FVector3f Extent = Box.GetSize();
-    int32 Order[3] = {0, 1, 2};
-    Algo::Sort(Order, [&Extent](int32 A, int32 B) { return Extent[A] > Extent[B]; });
-    const int32 AxisU = Order[0], AxisV = Order[1];
-
-    float M00 = 1, M01 = 0, M10 = 0, M11 = 1;
-    for (const TCHAR Letter : Turns)
-    {
-        if (Letter == 'X') { M00 = -M00; M01 = -M01; }
-        else if (Letter == 'Y') { M10 = -M10; M11 = -M11; }
-        else if (Letter == 'R') { const float A = M00, B = M01; M00 = -M10; M01 = -M11; M10 = A; M11 = B; }
-    }
-    TArray<FVector2f> Flat;
-    Flat.SetNumUninitialized(Points);
-    FBox2f Area(ForceInit);
-    for (int32 I = 0; I < Points; ++I)
-    {
-        const FVector3f P = Positions.VertexPosition(I);
-        const float U = P[AxisU], V = -P[AxisV];
-        Flat[I] = FVector2f(M00 * U + M01 * V, M10 * U + M11 * V);
-        Area += Flat[I];
-    }
+    const int32 Points = Flat.Num();
     const FVector2f Span = Area.GetSize();
     if (Span.X < KINDA_SMALL_NUMBER || Span.Y < KINDA_SMALL_NUMBER) return false;
     const float Fit = FMath::Min((MaxW - 2) / Span.X, (MaxH - 2) / Span.Y);
@@ -472,6 +436,63 @@ bool MeshCoverage(UStaticMesh* Mesh, const FString& Turns, int32 MaxW, int32 Max
         Filled += Sum > 0 ? 1 : 0;
     }
     return Filled > 8;
+}
+
+bool AnnexCoverage(int32 Slot,int32 MaxW,int32 MaxH,TArray<float>& Out,FIntPoint& Size)
+{
+    TArray<FVector2f> Flat;
+    if (!PalmPierArms::Profile(Slot,Flat)) return false;
+    FBox2f Area(ForceInit);
+    TArray<uint32> Indices;
+    Indices.Reserve(Flat.Num());
+    for (int32 K=0;K<Flat.Num();++K) { Area += Flat[K]; Indices.Add(uint32(K)); }
+    return ProjectMask(Flat,Indices,Area,MaxW,MaxH,Out,Size);
+}
+
+bool MeshCoverage(UStaticMesh* Mesh, const FString& Turns, int32 MaxW, int32 MaxH, TArray<float>& Out, FIntPoint& Size)
+{
+    if (!Mesh) return false;
+#if WITH_EDITOR
+    if (Mesh->IsCompiling())
+    {
+        UStaticMesh* One[] = {Mesh};
+        FStaticMeshCompilingManager::Get().FinishCompilation(One);
+    }
+#endif
+    const FStaticMeshRenderData* Data = Mesh->GetRenderData();
+    if (!Data || Data->LODResources.Num() == 0) return false;
+    const FStaticMeshLODResources& LOD = Data->LODResources[0];
+    const FPositionVertexBuffer& Positions = LOD.VertexBuffers.PositionVertexBuffer;
+
+    if (FPlatformProperties::RequiresCookedData() && (!Positions.GetAllowCPUAccess() || !LOD.IndexBuffer.GetAllowCPUAccess())) return false;
+    const int32 Points = Positions.GetNumVertices();
+    const FIndexArrayView Indices = LOD.IndexBuffer.GetArrayView();
+    if (Points < 3 || Indices.Num() < 3) return false;
+    FBox3f Box(ForceInit);
+    for (int32 I = 0; I < Points; ++I) Box += Positions.VertexPosition(I);
+    const FVector3f Extent = Box.GetSize();
+    int32 Order[3] = {0, 1, 2};
+    Algo::Sort(Order, [&Extent](int32 A, int32 B) { return Extent[A] > Extent[B]; });
+    const int32 AxisU = Order[0], AxisV = Order[1];
+
+    float M00 = 1, M01 = 0, M10 = 0, M11 = 1;
+    for (const TCHAR Letter : Turns)
+    {
+        if (Letter == 'X') { M00 = -M00; M01 = -M01; }
+        else if (Letter == 'Y') { M10 = -M10; M11 = -M11; }
+        else if (Letter == 'R') { const float A = M00, B = M01; M00 = -M10; M01 = -M11; M10 = A; M11 = B; }
+    }
+    TArray<FVector2f> Flat;
+    Flat.SetNumUninitialized(Points);
+    FBox2f Area(ForceInit);
+    for (int32 I = 0; I < Points; ++I)
+    {
+        const FVector3f P = Positions.VertexPosition(I);
+        const float U = P[AxisU], V = -P[AxisV];
+        Flat[I] = FVector2f(M00 * U + M01 * V, M10 * U + M11 * V);
+        Area += Flat[I];
+    }
+    return ProjectMask(Flat,Indices,Area,MaxW,MaxH,Out,Size);
 }
 
 FString TurnsFor(const TCHAR* Id)
@@ -648,21 +669,22 @@ void AGulfHUD::PrepareWheelArt(float S)
             Sizes[0] = FIntPoint(Size, Size);
             WheelTextures.Add(Icons[0]);
         }
-        for (int32 K = 1; K < 8; ++K)
+        for (int32 K = 1; K < 15; ++K)
         {
             TArray<float> Shape;
             FIntPoint Size(0, 0);
             const bool bGrenade = K == 7;
-            UStaticMesh* Mesh = PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_")) + IconIds[K])));
+            UStaticMesh* Mesh = K<8 ? PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_")) + IconIds[K]))) : nullptr;
             const int32 BoxW = bGrenade ? FMath::RoundToInt(56.f * Z) : K >= 3 ? LongW : IconW;
-            if (MeshCoverage(Mesh, TurnsFor(IconIds[K]), BoxW, IconH, Shape, Size))
+            if (K<8 ? MeshCoverage(Mesh, TurnsFor(IconIds[K]), BoxW, IconH, Shape, Size) :
+                AnnexCoverage(PalmArmory::Classics+K-8,BoxW,IconH,Shape,Size))
             {
                 Icons[K] = MaskTexture(Size.X, Size.Y, Shape);
                 Sizes[K] = Size;
                 WheelTextures.Add(Icons[K]);
                 Made += Pass == 0 ? 1 : 0;
             }
-            else if (Pass == 0) UE_LOG(LogPalmWheel, Warning, TEXT("PALM_WHEEL art: no silhouette of W_%s (mesh %s)"), IconIds[K], Mesh ? TEXT("loaded") : TEXT("missing"));
+            else if (Pass == 0) UE_LOG(LogPalmWheel, Warning, TEXT("PALM_WHEEL art: no silhouette of W_%s (mesh %s)"), K<8?IconIds[K]:TEXT("ANNEX"), Mesh ? TEXT("loaded") : TEXT("missing"));
         }
     }
     {
@@ -700,8 +722,20 @@ void AGulfHUD::PrepareWheelArt(float S)
         WheelTextures.Add(Art.Reticle);
         WheelTextures.Add(Art.ReticleHalo);
     }
-    UE_LOG(LogPalmWheel, Log, TEXT("PALM_WHEEL art scale=%.3f ring=%dpx silhouettes=%d of 7 textures=%d made in %.1f ms"), S, Side, Made,
+    UE_LOG(LogPalmWheel, Log, TEXT("PALM_WHEEL art scale=%.3f ring=%dpx silhouettes=%d of 14 textures=%d made in %.1f ms"), S, Side, Made,
         WheelTextures.Num(), (FPlatformTime::Seconds() - Began) * 1000.);
+}
+
+bool AGulfHUD::DrawRackIcon(int32 Sector, float X, float Y, float W, float H)
+{
+    if (!Canvas || Sector<1 || Sector>7 || !WheelArt.IsValid()) return false;
+    const int32 K=Sector+7;
+    UTexture2D* Shape=WheelArt->IconHot[K];
+    const FIntPoint Size=WheelArt->IconHotSize[K];
+    if (!Shape || Size.X<1 || Size.Y<1) return false;
+    const float Fit=FMath::Min(W/Size.X,H/Size.Y);
+    DrawMask(Canvas,Shape,X+(W-Size.X*Fit)*.5f,Y+(H-Size.Y*Fit)*.5f,Size.X*Fit,Size.Y*Fit,FLinearColor::White);
+    return true;
 }
 
 bool AGulfHUD::WeaponWheel(float W, float H, float S)
@@ -738,10 +772,11 @@ bool AGulfHUD::WeaponWheel(float W, float H, float S)
         const float At = Middle + (bHot ? Art.Pop * .5f : 0.f);
         const FVector2D Center(Cx + Dir.X * At, Cy + Dir.Y * At);
         FLinearColor Tint = bHot ? FLinearColor(.03f, .045f, .06f, Item.bEmpty ? .42f : 1.f) : FLinearColor(WCream.R, WCream.G, WCream.B, Item.bEmpty ? .24f : .95f);
-        UTexture2D* Shape = bHot && Art.IconHot[K] ? Art.IconHot[K] : Art.Icon[K];
+        const int32 SeenIcon = View.bAnnex && K>0 ? K+7 : K;
+        UTexture2D* Shape = bHot && Art.IconHot[SeenIcon] ? Art.IconHot[SeenIcon] : Art.Icon[SeenIcon];
         if (Shape)
         {
-            const FIntPoint Size = Shape == Art.Icon[K] ? Art.IconSize[K] : Art.IconHotSize[K];
+            const FIntPoint Size = Shape == Art.Icon[SeenIcon] ? Art.IconSize[SeenIcon] : Art.IconHotSize[SeenIcon];
             DrawMask(Canvas, Shape, FMath::RoundToFloat(Center.X - Size.X * .5f), FMath::RoundToFloat(Center.Y - Size.Y * .5f), Size.X, Size.Y, Faded(Tint, A));
         }
         else WheelText(Canvas, Item.Name, Center.X, Center.Y, 12.f * S, Faded(Tint, A), false, 96.f * S);
@@ -764,6 +799,10 @@ bool AGulfHUD::WeaponWheel(float W, float H, float S)
         }
     }
 
+    WheelText(Canvas,View.bAnnex ? TEXT("X    /    02") : TEXT("TAB    /    01"),
+        Cx,Cy-70.f*S,13.5f*S,Faded(WMint,A),false);
+    WheelText(Canvas,View.bAnnex ? TEXT("TAB    1   2   3   4   5   6   G") : TEXT("X    7   8   9   0   -   J   N"),
+        Cx,Cy+(Art.Outer+45.f*S),16.f*S,Faded(WCream,A),false);
     const FPalmWheelItem& Hot = View.Items[Hl];
     const float Wide = Art.Disc * 2.f - 34.f * S;
     WheelText(Canvas, Hot.Name, Cx, Cy - (Hot.Count.IsEmpty() ? 16.f : 30.f) * S, 27.f * S, Faded(WCream, A), true, Wide * .93f);

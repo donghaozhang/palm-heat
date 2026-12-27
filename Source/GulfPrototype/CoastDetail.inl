@@ -4,7 +4,7 @@
         if (!Task || !Task->Ready() || Clear < .15f || Hero->IsWeaponWheelOpen() || PalmClipLook()) return;
         using EPhase = FPalmCoastRun::EPhase;
         const auto& Run = Task->State;
-        if (Run.Finished() && Run.Age>6.5) return;
+        if (Run.Finished() && Run.Age>10. && Task->RetryHold()<=0.f) return;
         const bool Zh = PalmText::Chinese();
         const bool Active = Run.Phase!=EPhase::Start && !Run.Finished();
         const uint32 Accent = Run.Phase==EPhase::Caught ? 0xff6b57 :
@@ -38,5 +38,5 @@
         const FVector2D Side(-Dir.Y,Dir.X), Mid(1830.,257.);
         Rect(1770,211,300,92,0x07151d,.75f*Clear);
         Tri(Mid+Dir*29.,Mid-Dir*15.+Side*15.,Mid-Dir*15.-Side*15.,Accent,Clear);
-        Text(FString::Printf(TEXT("%d m"),FMath::Max(1,FMath::RoundToInt(To.Size2D()*.01))),1884,231,42,0xffffff,Clear);
+        Text(FString::Printf(TEXT("%d m"),FMath::Max(1,FMath::RoundToInt32(To.Size2D()*.01))),1884,231,42,0xffffff,Clear);
     }

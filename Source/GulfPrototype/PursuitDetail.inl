@@ -2,9 +2,23 @@
 // relative to the car even with the reverse view held. No route spoilers.
 void DrawPursuit()
 {
-    if (!Car || !Stars || Clear < .1f || bScenario || Car->IsBoarding() || Hero->IsSearching()
-        || Car->GetVehicleKind() != EPalmVehicleKind::Car || Hero->IsDead()) return;
+    if (!Stars || Clear < .1f || bScenario || !Hero || Hero->IsDead()) return;
     const bool Zh = PalmText::Chinese();
+    if (!Car)
+    {
+        float Held = 0.f;
+        for (const auto& Officer : Officers)
+            if (Officer.IsValid() && !Officer->IsHidden())
+                Held = FMath::Max(Held, Officer->ArrestPressure(Now));
+        if (Held > 0.f)
+        {
+            Notice(Zh ? TEXT("警员正在抓你   ·   按住 Shift 移动挣脱") : TEXT("BEING CUFFED   /   SHIFT + MOVE TO BREAK FREE"), 1686, 40, Clear);
+            Rect(1630, 1748, 580, 10, 0x111522, .90f * Clear);
+            Rect(1630, 1748, 580.f * Held, 10, Held > .65f ? 0xff4457 : 0xffc26a, Clear);
+        }
+        return;
+    }
+    if (Car->IsBoarding() || Hero->IsSearching() || Car->GetVehicleKind() != EPalmVehicleKind::Car) return;
     const FVector Centre = Car->GetActorLocation();
     const FRotator Frame(0., Car->GetActorRotation().Yaw, 0.);
     const float Speed = Car->GetSpeedKmh();

@@ -36,7 +36,7 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Visual;
     UPROPERTY() TObjectPtr<UProjectileMovementComponent> Motion;
     bool bBounce = false, bFinished = false;
-    float Remaining = 1.8f;
+    float Remaining = 1.8f, LastKnock = -10.f;
     TArray<TWeakObjectPtr<AActor>> Passed;
     void Burst(const FHitResult* On = nullptr);
 };

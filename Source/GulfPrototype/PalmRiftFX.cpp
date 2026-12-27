@@ -1,0 +1,217 @@
+#include "PalmRiftTank.h"
+
+#include "PalmCityState.h"
+#include "PalmCrashFx.h"
+#include "PalmPuffs.h"
+#include "PalmSound.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace PalmRift
+{
+// Seconds after the pressure wave reaches the middle. Two crack fronts
+// run in opposite directions, rather than flashing the silhouette at once.
+constexpr double When[] = { .184, .074, 0., .103, .202, .303 };
+constexpr double Height[] = { 38., 84., 117., 147., 188., 222. };
+constexpr double Offset[] = { 154., 164., 166., 138., 127., 102. };
+static_assert(UE_ARRAY_COUNT(When) == PalmRiftKit::Bands);
+constexpr double Release = .313;
+}
+
+void FPalmRiftTank::Cue(UWorld& World, int32 Band)
+{
+    const double Rise = PalmRift::Height[Band];
+    const double Width = PalmRift::Offset[Band];
+    auto* Fx = UPalmCrashFx::In(&World);
+    auto* Puffs = UPalmPuffs::In(&World);
+    const FVector Origin = Dock.GetLocation();
+    const int32 Cloud = Puffs ? Puffs->NewCloud() : 0;
+    FRandomStream Toss(4221+Band);
+    for (double Side : {Facing,-Facing})
+    {
+        const FVector At = Origin+FVector(-Side*Width,0.,Rise);
+        const FVector Normal(-Side,0.,0.);
+        if (Fx)
+        {
+            for (double Fan : {-1.,1.})
+            {
+                const FVector Way = (Normal*.64+FVector(0.,Fan,Band<2 ? .15 : .85)).GetSafeNormal();
+                Fx->Sparks(At,Way,385.f+Band*53.f,142.f,Side==Facing ? 10 : 6,float(Origin.Z));
+            }
+        }
+        if (!Puffs) continue;
+        for (int32 I=0; I<(Band==0 ? 7 : 3); ++I)
+        {
+            FPalmPuff P;
+            const bool Low = Band==0;
+            P.Cloud = Cloud;
+            P.At = At+FVector(-Side*5.,Toss.FRandRange(-13.f,13.f),Low ? -29. : 0.);
+            P.V = Normal*Toss.FRandRange(15.f,79.f)+FVector(0.,Toss.FRandRange(-130.f,130.f),
+                Low ? 8. : Toss.FRandRange(25.f,86.f));
+            P.Width = Low ? 36.f : 21.f;
+            P.Grow = Low ? 75.f : 48.f;
+            P.Aspect = Low ? .48f : 1.f;
+            P.Life = Toss.FRandRange(.65f,1.5f);
+            P.Opacity = Low ? .23f : .155f;
+            P.Dark = Low ? .025f : .41f;
+            P.DarkTo = .095f;
+            P.Rise = Low ? 9.f : 53.f;
+            P.Drag = Low ? 2.6f : 1.75f;
+            P.Floor = float(Origin.Z);
+            Puffs->Add(P);
+        }
+    }
+}
+
+void FPalmRiftTank::Heat(UWorld& World, double Age)
+{
+    const float Night = PalmCity::Dark(&World);
+    double Bright = 0.;
+    FVector Leading = Contact;
+    for (int32 I=0; I<PalmRiftKit::Bands; ++I)
+    {
+        const double T = Age-PalmRift::When[I];
+        if (T<0.) continue;
+        if (!(Hot & (1<<I)))
+        {
+            Hot |= 1<<I;
+            Cue(World,I);
+        }
+        const bool Live = T<1.37;
+        for (int32 L=0; L<2; ++L)
+        {
+            auto* Part = Parts[PalmRiftKit::Heat+2*I+L].Get();
+            if (Part && Part->GetVisibleFlag()!=Live) Part->SetVisibility(Live);
+        }
+        if (!Live) continue;
+        const double White = FMath::Exp(-8.9*T);
+        const double Red = FMath::Exp(-3.1*T)*(1.-FMath::SmoothStep(.89,1.37,T));
+        if (auto* Skin = Edge[I].Get())
+        {
+            const FLinearColor Steel(float(152.*White+28.*Red),float(66.*White+3.9*Red),float(13.*White+.42*Red));
+            Skin->SetVectorParameterValue(TEXT("Glow"),Steel*FMath::Lerp(1.f,.075f,Night));
+        }
+        if (White>Bright)
+        {
+            Bright = White;
+            Leading = Dock.GetLocation()+FVector(-Facing*PalmRift::Offset[I],0.,PalmRift::Height[I]);
+        }
+    }
+    if (auto* Light = Flash.Get())
+    {
+        const double Peak = FMath::Max(Bright,FMath::Exp(-19.*(Age+Delay)));
+        const bool Show = Peak>.015;
+        if (Show)
+        {
+            Light->SetWorldLocation(Leading+FVector(-Facing*34.,0.,17.));
+            Light->SetIntensity(float(Peak*FMath::Lerp(780.,3.8,double(Night))));
+        }
+        if (Light->GetVisibleFlag()!=Show) Light->SetVisibility(Show);
+    }
+}
+
+void FPalmRiftTank::Quiet()
+{
+    if (Flash.IsValid()) Flash->SetVisibility(false);
+    for (int32 I=PalmRiftKit::Heat; I<PalmRiftKit::Count; ++I)
+        if (auto* Part = Parts[I].Get()) Part->SetVisibility(false);
+}
+
+void FPalmRiftTank::Debris(double Age)
+{
+    UInstancedStaticMeshComponent* Pool = Flakes.Get();
+    if (!Pool || Age<.08) return;
+    TArray<FTransform> Transforms;
+    const int32 Count = Pool->GetInstanceCount();
+    Transforms.Reserve(Count);
+    FRandomStream Throw(7107);
+    // Sample the ballistic arcs at absolute world time. The first bounce
+    // loses horizontal speed as well as height, even with skipped frames.
+    for (int32 I=0; I<Count; ++I)
+    {
+        const double Side = I%3==2 ? -Facing : Facing;
+        const double T = Age-Throw.FRandRange(.09f,.39f);
+        const double Size = Throw.FRandRange(.36f,1.28f);
+        const double H = Throw.FRandRange(87.f,183.f);
+        const double V = Throw.FRandRange(29.f,200.f);
+        const double X = Throw.FRandRange(21.f,76.f);
+        const double Y = Throw.FRandRange(-202.f,202.f);
+        const double Spin = Throw.FRandRange(-21.f,21.f);
+        const double Yaw = Throw.FRandRange(-3.14f,3.14f);
+        if (T<0.)
+        {
+            Transforms.Emplace(FQuat::Identity,Dock.GetLocation(),FVector(.001));
+            continue;
+        }
+        const double G = 980.;
+        const double Speed = FMath::Sqrt(V*V+2.*G*H);
+        const double Land = (Speed+V)/G;
+        const double Bounce = Speed*.26;
+        const double DT = FMath::Clamp(T-Land,0.,2.*Bounce/G);
+        const double Along = FMath::Min(T,Land)+.42*DT;
+        const double Z = T<Land ? H+T*(V-.5*G*T) : DT*(Bounce-.5*G*DT);
+        const double Turn = Spin*Along*(1.-FMath::SmoothStep(Land,Land+2.*Bounce/G,T));
+        const FQuat Attitude = FQuat(FVector::UpVector,Yaw+.31*Spin*Along)*FQuat(FVector::RightVector,Turn);
+        const FVector P = Dock.GetLocation()+FVector(-Side*(165.+X*Along),Y*Along,Z+Size*.95);
+        Transforms.Emplace(Attitude,P,FVector(Size));
+    }
+    Pool->BatchUpdateInstancesTransforms(0,Transforms,true,false,true);
+    if (!Pool->GetVisibleFlag()) Pool->SetVisibility(true);
+}
+
+void FPalmRiftTank::Tick(double Now)
+{
+    if (!Busy() || !Foundation()) return;
+    auto* World = Foundation()->GetWorld();
+    if (!World) return;
+    const double Age = Now-Start-Delay;
+    const double T = Age-PalmRift::Release;
+    const FVector Mid = Dock.GetLocation()+FVector(0.,0.,118.);
+    auto Beat = [&](int32 Bit,double At)
+    {
+        if (Age<At || (Beats & Bit)) return false;
+        Beats |= Bit;
+        return true;
+    };
+    if (Beat(1,-Delay))
+    {
+        if (auto* Fx = UPalmCrashFx::In(World))
+            Fx->Sparks(Contact,FVector(-.72*Facing,.32,.61),540.f,179.f,28,float(Dock.GetLocation().Z));
+    }
+    if (Beat(2,.068)) UPalmSound::Play(World,TEXT("metal_crunch"),Mid,.61f,1.19f);
+    if (Beat(4,PalmRift::Release))
+    {
+        UPalmSound::Play(World,TEXT("car_crash_heavy"),Mid,.69f,.69f);
+        for (int32 I=0; I<2; ++I)
+            if (auto* Part = Parts[PalmRiftKit::TearAft+I].Get()) Part->SetVisibility(true);
+        UE_LOG(LogTemp,Display,TEXT("PALM_RIFT release dt=%.3f bands=%d"),Now-Start,Hot);
+    }
+    if (Beat(8,.828)) UPalmSound::Play(World,TEXT("impact_metal"),Mid-FVector(0.,18.,60.),.46f,.58f);
+    if (Beat(16,1.055)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-FVector(156.*Facing,34.,106.),.27f,.74f);
+    if (Beat(32,1.288)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-FVector(180.*Facing,-37.,110.),.19f,1.13f);
+
+    Heat(*World,Age);
+    Debris(Age);
+    if (T>=0.)
+    {
+        for (int32 I=0; I<2; ++I)
+        {
+            const double U = FMath::Max(0.,T-(I ? .018 : 0.));
+            const double Open = FMath::SmoothStep(0.,I ? .478 : .422,U);
+            const double Kick = FMath::Sin(13.*U)*FMath::Exp(-5.2*U);
+            const double Lift = FMath::Abs(FMath::Sin(6.5*U))*FMath::Exp(-3.1*U);
+            Bank(I,Travel[I]*(Open+.115*Kick),.048*Lift);
+        }
+    }
+    if (Age>=2.16)
+    {
+        Quiet();
+        for (int32 I=0; I<2; ++I) Bank(I,Travel[I],0.);
+        bResting = true;
+        UE_LOG(LogTemp,Display,TEXT("PALM_RIFT settled dt=%.3f ends=%.1f,%.1f gap=%.1f bands=%d cues=%d"),
+            Now-Start,Travel[0],Travel[1],Travel[0]+Travel[1],Hot,Beats);
+    }
+}

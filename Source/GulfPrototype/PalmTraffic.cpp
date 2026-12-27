@@ -34,6 +34,7 @@ THIRD_PARTY_INCLUDES_END
 #include "PalmMapBeachCar.h"
 #include "PalmRoster.h"
 #include "PalmTemper.h"
+#include "PalmTrackBerth.h"
 #include "PalmTrafficAhead.h"
 #include "PalmTrafficManners.h"
 #include "PalmVehicleCabin.h"
@@ -1312,6 +1313,8 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
     float NarrowStood = 0.f;
     uint32 NarrowId = 0, Lets = 0, BackFor = 0;
     double BackBy = 0.;
+    double TracksEdge = 0., TracksOff = 0., TracksComes = 0., TracksAt = 0.;        // the near side of a crawler that comes at him, how far it is, and what his flank has to it
+    bool bTracks = false;
     for (const FPalmTrafficState::FCar& Each : FPalmTrafficNear(T, Me))
     {
         const APalmVehicle* const X = Each.Vehicle.Get();
@@ -1370,6 +1373,20 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             Shy = FMath::Max(Shy, FMath::Clamp(130. - Clear, 0., 60.));
             if (Between < 2600.) ShyPace = FMath::Min(ShyPace, Clear < 15. && Between > 0. ? StopsIn(Between - 350., Slow) : Clear < 60. ? 330. : 560.);
         }
+        else if (X->IsTracked() && O.Span.Right + O.Span.Left > -120. && !bPasses && Straight > .84 && Between < 8500. && (Between > 0. || Now < P.ShyUntil) && O.Span.Meets(0., Own.Y + 20.))
+        {
+            // A crawler, and it is wider than its half of the street. He goes by what its driver asks of it, so he has begun before it has got up speed, and he
+            // rolls until his tail is in as well: one that stops halfway over stands across its way.
+            const auto* const Tank = Cast<APalmMantisPawn>(X);
+            const double Comes = FMath::Min(O.Goes, Tank ? FVector2D::DotProduct(Its, Way) * double(Tank->TrackApproach()) : 0.);
+            const double Meets = Between / FMath::Max(1., Speed - Comes);
+            if (Comes > -150. || Meets > 5.) continue;
+            Shy = FMath::Max(Shy, FMath::Clamp(Own.Y + 80. - O.Span.Right, 60., 260.));
+            bTracks = true;
+            TracksEdge = O.Span.Right; TracksComes = -Comes; TracksAt = Between;
+            TracksOff = O.Span.Right - FPalmTrackBerth::Flank(Beside, Straight, FVector2D::DotProduct(FVector2D(V.GetActorForwardVector()), ToLeft), Own.X, Own.Y);
+            P.bHorn |= O.bHis && Meets < 3.;
+        }
         else if (!X->IsInTraffic() && O.Goes < -250. && Straight > .9 && !bPasses && Between < 8500. && (Between > 0. || Now < P.ShyUntil) && O.Span.Meets(0., Own.Y + 20.))
         {
             // It comes at him on his own side of the street: over to the right until it is by, as far as there is street. He must roll for that, so he stops only at the last.
@@ -1410,6 +1427,20 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
         Shy = FMath::Min(Shy, Kerb > 0. ? FMath::Max(0., Kerb - Own.Y - 40.) : 60.);
         for (const FOther& O : Others)        // the parked cars at the kerb
             if (FMath::Abs(O.Goes) < 60. && O.Span.Left < -Own.Y && O.Span.To > -Own.X && O.Span.From < Own.X + 2500.) Shy = FMath::Min(Shy, FMath::Max(0., -O.Span.Left - Own.Y - 25.));
+        bool bFits = false;
+        if (bTracks)
+        {
+            Shy = FPalmTrackBerth::Berth(TracksEdge, Shy, Own.Y);
+            // Out past somebody, or on his way to the kerb, he does not go over for it yet: then he stops for it as he always did.
+            const bool bOutYet = Me.Pass.Step == PalmManners::EPass::Beside || (Me.Pass.Step == PalmManners::EPass::Back && Me.Pass.bOut);
+            bFits = !bOutYet && Me.Phase == 0 && T.WorldTime >= V.CurbUntil && FPalmTrackBerth::Fits(TracksEdge, Shy, Own.Y);
+            ShyPace = FMath::Min(ShyPace, bFits ? FPalmTrackBerth::Pace(TracksAt, TracksComes, Beside + Shy, TracksOff)
+                : TracksEdge - Beside - Own.Y > 20. ? 560. : TracksAt < FMath::Max(1., Speed + TracksComes) ? 0. : 500.);
+            if (!P.bTracks || Now > P.ShyUntil)
+                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH car=%s number=%u beside=%.0f shy=%.0f edge=%.0f gap=%.0f ahead=%.0f kmh=%.1f pace=%.0f fits=%d t=%.2f at=(%.0f,%.0f)"),
+                    *Me.Name, Me.Id, Beside, Shy, TracksEdge, TracksOff, TracksAt, Speed * .036, ShyPace, int32(bFits), Now, At.X, At.Y);
+        }
+        P.bTracks = bTracks; P.bFits = bFits;
         if (Now > P.ShyUntil && bNear) ++Me.MadeRoom;
         P.Shy = float(Shy); P.ShyPace = float(ShyPace); P.ShyUntil = Now + .5f;
     }
@@ -2424,9 +2455,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         }
         const bool bPasses = Me.Plan.Step == PalmAhead::EStep::Passes && Me.Phase == 0;
         const bool bDodges = bAhead && !bPasses && Me.Phase == 0 && Now < Me.Plan.ShyUntil && Me.Plan.Shy > 80.f;       // somebody comes at him on the wrong side of the street
+        const bool bBerths = bAhead && !bPasses && Me.Phase == 0 && Now < Me.Plan.ShyUntil && Me.Plan.bTracks && Me.Plan.bFits;     // and it is a crawler, with room for both
         // Round something he steers shorter than along the street: from a standstill he has seven metres to get out.
         const double RoomToIt = bPasses ? FVector2D::DotProduct(Me.Plan.Near - FVector2D(At), FVector2D(Dir)) - V.Dimensions.X * .5 : 0.;
-        const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : bDodges ? FMath::Clamp(double(V.Speed) * .5 + 200., 380., 700.)
+        const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : bBerths ? FPalmTrackBerth::Aim(double(V.Speed)) : bDodges ? FMath::Clamp(double(V.Speed) * .5 + 200., 380., 700.)
             : Me.Gawk >= FPalmTrafficCar::EGawk::Stops ? FMath::Clamp(double(V.Speed) * .6 + 170., 320., 700.)
             : Me.Pass.Step == PalmManners::EPass::Beside ? FMath::Clamp(double(V.Speed) * .7 + 200., 420., 700.) : 700.;
         const FVector Aim = Behind + Dir * FMath::Clamp(Along + Farther, 0., Length) + Left * double(Me.Aside);
@@ -3178,7 +3210,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             const bool bBeside = Me.Pass.Step == PalmManners::EPass::Beside || (Me.Pass.Step == PalmManners::EPass::Back && Me.Pass.bOut);
             Me.AsideTarget = Me.Phase == 2 ? 310.f : bCurb && ToCurb < 2300. ? -V.CurbAside : bLooksFirst ? Me.Aside : bPasses ? Me.Plan.Side : bYieldsIn ? Me.Out : bCreep ? CreepAside : bBeside ? Me.Pass.Side : bShy ? -Me.Plan.Shy : Now < Me.SirenUntil ? -Me.SirenAside : Now < Me.LetsBy ? -Me.RightRoom : 0.f;
             // Out round something: as briskly as the room before it asks for.
-            const float Brisk = !bPasses ? (bAhead && (Me.Plan.Step == PalmAhead::EStep::Returns || Me.Gawk >= EGawk::Stops) ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
+            const float Brisk = !bPasses ? (bAhead && (Me.Plan.Step == PalmAhead::EStep::Returns || Me.Gawk >= EGawk::Stops) ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bBerths ? float(FPalmTrackBerth::Rate(double(V.Speed))) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
             const bool bCalmly = bAhead && !bPasses && !bShy && Me.Phase == 0 && (Me.Pass.Step != PalmManners::EPass::None || Now < Me.LetsBy);
             Me.Aside = FMath::FInterpConstantTo(Me.Aside, Me.AsideTarget, Dt, !bCalmly ? Brisk : Me.Pass.Step == PalmManners::EPass::Beside ? 210.f : 120.f);
 
@@ -3357,7 +3389,9 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             // The crawler's nose can reach this lane before the ordinary
             // lead-car ray sees it. Give it enough space to finish a turn.
             // This is a lower speed ceiling, never a steering or position edit.
-            if (Me.Phase==0 && TargetSpeed>0.f && V.Hull)
+            // One that comes along the street is no cross traffic: askew on his way over
+            // he would take it for that, and stand with his tail out.
+            if (Me.Phase==0 && TargetSpeed>0.f && V.Hull && !bBerths)
             {
                 const APlayerController* TrackPilot=World->GetFirstPlayerController();
                 const auto* Tracked=TrackPilot ? Cast<APalmMantisPawn>(TrackPilot->GetPawn()) : nullptr;

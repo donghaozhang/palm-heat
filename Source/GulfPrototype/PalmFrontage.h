@@ -83,6 +83,7 @@ private:
     UE::Tasks::FTask Painting, Shaping, Furnishing;
     TArray<FKind> Kinds;
     TArray<FHouse> Houses;
+    uint32 WalkFound = 0; // backing walls encountered in the usual level scan
     TArray<FPlan> Plans;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Cards, Soiled;
     TArray<PalmFrontShapes::FLamp> Lamps, Guests;       // in the world: its own, and those that others put up

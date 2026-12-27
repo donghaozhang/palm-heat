@@ -7,6 +7,7 @@
 #include "PalmText.h"
 #include "PalmRiftTank.h"
 #include "CollisionQueryParams.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 
@@ -115,6 +116,31 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
             const int32 Sec=FMath::Max(0,FMath::CeilToInt(Shop->Feed.Dwell-(Now-Shop->Feed.Since)));
             Print(Zh?FString::Printf(TEXT("验靶      退格  换纸送回       %d 秒后自动送回"),Sec):
                 FString::Printf(TEXT("INSPECT    BKSP  FRESH SHEET    AUTO RETURN  %ds"),Sec),18,48,.86f,Mint);
+            // Read the sheet in view. Measure the physical, displayed holes,
+            // including zero-point marks, rather than the centre of the HUD.
+            int32 Lane=INDEX_NONE;
+            double Best=.73;
+            const FVector Facing=Hero.GetControlRotation().Vector();
+            for (int32 I=0; I<3; ++I)
+            {
+                const auto* Plate=Shop->Target[I].Get();
+                if (!Plate) continue;
+                const FVector Ray=Plate->GetComponentLocation()-Hero.GetPawnViewLocation();
+                const double Weight=FVector::DotProduct(Facing,Ray.GetSafeNormal());
+                if (Weight<=Best) continue;
+                Lane=I;
+                Best=Weight;
+            }
+            if (Lane!=INDEX_NONE)
+            {
+                const auto& Group=Shop->Patterns[Lane];
+                Block(0,87,472,37,Panel);
+                Block(0,87,4,37,Mint);
+                const FString Span=Group.Count>1 ? FString::Printf(TEXT("%.1f cm"),Group.Span):TEXT("--");
+                Print(Zh?FString::Printf(TEXT("%02d 道     可见弹孔 %d     最远间距  %s"),Lane+1,Group.Count,*Span):
+                    FString::Printf(TEXT("LANE %02d     %d MARKS     SPAN  %s"),Lane+1,Group.Count,*Span),
+                    18,94,.82f,White);
+            }
         }
         else
         {

@@ -39,6 +39,7 @@
 #include "PalmHotelLobby.h"
 #include "PalmMapBeach_MiniMap.inl"
 #include "PalmArmory.h"
+#include "PalmToss.h"
 #include "PalmDetailHUD.inl"
 
 bool PalmClipWheelOnly(){int32 V=0;static const int32 Asked=FParse::Value(FCommandLine::Get(),TEXT("-PalmClipHud="),V)?V:0;return Asked==2;}
@@ -336,6 +337,6 @@ void AGulfHUD::DrawHUD()
     if(bClip && !Hero->IsAiming() && !Hero->IsWeaponWheelOpen()){}
     else
     if(!LauncherReticle(W,H,S) && Hero->IsAiming()){ DrawLine(W*.5f-5,H*.5f,W*.5f+5,H*.5f,Cream,1);DrawLine(W*.5f,H*.5f-5,W*.5f,H*.5f+5,Cream,1); }
-    if(Hero->IsWeaponWheelOpen())Label(TEXT("1–6   ·   Select gear"),W*.5f,H*.60f,1.15f*S,Cream,true);
+    if(Hero->IsWeaponWheelOpen())Label(TEXT("Tab   /   X     ·     Select gear"),W*.5f,H*.60f,1.15f*S,Cream,true);
     WeaponWheel(W,H,S);
 }

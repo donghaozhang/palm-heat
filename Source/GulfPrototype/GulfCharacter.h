@@ -11,7 +11,6 @@
 #include "GulfCharacter.generated.h"
 
 class UCameraComponent;
-class UAnimInstance;
 class UCharacterMovementComponent;
 class UAnimSequence;
 class USkeletalMesh;

@@ -40,6 +40,17 @@ def check_pose(row, contact, plant, first_person):
     target = point(contact)
     require(math.dist(tip, target) < 10., (tip, target))
 
+    # Damage and display use different sphere sizes. Check the display
+    # sweep separately, especially where the front rail folds around.
+    require("face" in plant and "inward" in plant, "missing display plane")
+    face = tuple(map(float, plant["face"].split(",")))
+    inward = tuple(map(float, plant["inward"].split(",")))
+    require(len(face) == len(inward) == 3, "missing display plane")
+    require(abs(math.hypot(*inward) - 1.) < .00001, inward)
+    require(abs(math.dist(tip, face) - float(plant["tip_cm"])) < .012, (tip, face))
+    require(sum((a-b)*n for a, b, n in zip(face, tip, inward)) > 0., "tip past the presentation plane")
+    return face
+
 
 def validate(log, mode, asset):
     for issue in ("PALM_PLAYTEST wrong", "PALM_CLIPS lost", ": Error:", "Fatal error",
@@ -48,6 +59,8 @@ def validate(log, mode, asset):
     done = re.findall(r"PALM_PLAYTEST done, step (\d+) of (\d+)", log)
     require(len(done) == 1 and done[0][0] == done[0][1], "playtest was incomplete")
     require(log.count("PALM_RIFT built=20 ") == 1, "missing or duplicate tank")
+    dock = next(row for row in log.splitlines() if "PALM_RIFT built=20 " in row)
+    dock_y = float(events(dock, "PALM_RIFT built=20 ")[0]["Y"].rstrip(","))
     require("PALM_STORE start light=1 mask=1 cash=120" in log, "expected a fresh light start")
     require("PALM_STORE built stock=9 targets=3" in log, "incomplete shop")
     magic, count, stored = struct.unpack_from("<4sII", asset)
@@ -88,9 +101,11 @@ def validate(log, mode, asset):
             require(tick(line) == tick(match), "load and contact are on different game ticks")
             plant = events(line, "PALM_BEAN plant ")[0]
         if match and "PALM_BEAN pose " in line:
-            check_pose(line, match, plant, not practice and stroke == 10)
+            face = check_pose(line, match, plant, not practice and stroke == 10)
             if not practice and stroke == 7:
                 require(float(plant["shelf"]) > .8, "nose pose did not sense the overhanging plate")
+                # The lower slab ends at 300 cm. The projecting handle should take this stroke.
+                require(306.9 <= face[1] - dock_y <= 311.7, "tip passed through the front recovery handle")
             match = plant = None
         if "PALM_RIFT " not in line:
             continue

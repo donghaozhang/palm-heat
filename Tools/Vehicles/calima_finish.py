@@ -12,22 +12,22 @@ FINISHES = {
     3:  ('2f3033', .03, .48),
     4:  ('20202a', .02, .76),
     5:  ('a7aaaf', .76, .31),
-    6:  ('ca7744', .03, .48),
+    6:  ('b66134', .04, .44),
     7:  ('312928', .01, .51),
     8:  ('8fdbef', .09, .27),
     9:  ('ece6ce', .19, .37),
     10: ('303441', .62, .26),
-    11: ('e53d23', .58, .21),
+    11: ('dc4e29', .58, .22),
     12: ('ff7d1d', .08, .24),
     13: ('dd1222', .10, .20),
     14: ('d3f3ff', .16, .20),
     15: ('cacfdc', .87, .09),
     16: ('da3721', .42, .34),
-    17: ('adacaa', .76, .46),
+    17: ('e3e1da', .76, .36),
     18: ('292726', .04, .59),
     19: ('222225', .03, .69),
     20: ('dac8aa', .82, .21),
-    21: ('343642', .66, .31),
+    21: ('464956', .75, .27),
     28: ('34282e', .04, .56),
 }
 TEXTURED = (3, 4, 6, 7, 8, 9, 17, 19)
@@ -62,7 +62,7 @@ def maps(car):
     shade = np.clip((.32+.68*x)**.52, 0., 1.)[None, :, None]
     ramp = np.tile(np.rint(shade*255), (16, 1, 3)).astype('u1')
     y = np.linspace(0., 1., 256)[:, None, None]
-    dark, light = np.array([126, 15, 16]), np.array([254, 78, 34])
+    dark, light = np.array([110, 19, 16]), np.array([244, 94, 41])
     body = (dark+(light-dark)*np.clip(y*1.19, 0, 1))*shade
     # Narrow return below the doors follows the same heights on the body and both doors.
     body[(y[:, 0, 0] > .177) & (y[:, 0, 0] < .192)] = [253, 184, 112]
@@ -72,24 +72,32 @@ def maps(car):
     yield 2, np.full((8, 8, 3), 255, dtype='u1')
     yield 3, car.texture(6)
     yield 4, plate()
-    yield 5, car.texture(9)
-    for slot, image in ((6, 4), (7, 5), (8, 12)):
+    # Texture indices 9 and 10 in the GLB sample images 8 (base)
+    # and 9 (tangent-space grooves) respectively.
+    yield 5, car.texture(8)
+    for slot, image in ((6, 4), (7, 5), (8, 12), (9, 9)):
         yield slot, car.texture(image)
 
 
 def material(m):
     tint = [1., 1., 1.] if m in (9, 11) else list((rgb(m)/255.)**2.2)
     albedo = {11:1, 8:3, 9:4, 17:5}.get(m, 2 if m in TEXTURED or m in LIGHTS else 0)
-    normal = {3:6, 4:7, 6:6, 7:6, 19:8}.get(m, 255)
+    normal = {3:6, 4:6, 6:6, 7:7, 17:9, 19:8}.get(m, 255)
     return albedo, normal, (*tint, *FINISHES[m][1:], *LIGHTS.get(m, (0., 0., 0.)))
 
 
 def coords(m, uv, shade, xyz):
     if m in TEXTURED:
+        if m == 17:
+            return uv*[20., 10.]
         if m == 19:
             return uv*[1., 4.] + [0., 1.5]
-        if m in (3, 6, 7):
-            return uv*[96., 192.]
+        if m in (3, 6):
+            return uv*[200., 400.]
+        if m == 7:
+            return uv*[100., 100.]
+        if m == 4:
+            return uv*[2., 3.]
         if m == 9:
             return np.clip((uv-[.05, -.04])/[.9, 1.08], .01, .99)
         return uv

@@ -1,4 +1,5 @@
 #include "PalmArmory.h"
+#include "PalmPierArms.h"
 
 #include "GulfCharacter.h"
 #include "GulfHUD.h"
@@ -104,7 +105,7 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
             194,8,1.3f,White);
         if (Now - Shop->LastShot < 1.2)
             Print(Shop->LastPoints ? FString::Printf(TEXT("+%02d"), Shop->LastPoints) : FString(TEXT("MISS")), 426,7,1.25f,Pop,true);
-        Print(Zh ? TEXT("1–5  选枪     右键  瞄准     左键  试射     R  换弹") : TEXT("1–5  SELECT    RMB  AIM    LMB  FIRE    R  RELOAD"), 22,48,.87f,Muted);
+        Print(Zh ? TEXT("Tab / X  选枪     右键  瞄准     左键  试射     R  换弹") : TEXT("TAB / X   SELECT    RMB  AIM    LMB  FIRE    R  RELOAD"), 22,48,.87f,Muted);
         return false;
     }
     if (Current < 0 || Current >= Rows) return false;
@@ -114,7 +115,9 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     Block(0,0,506,5,Pop);
     Reticle(48,55,23);
     Print(Brand,90,25,1.47f,White);
-    Print(Zh ? TEXT("武器店与靶场    /    装备补给") : TEXT("ARMORY    /    RANGE SUPPLIES"),92,73,.8f,Muted);
+    const bool AnnexPage=Current>=Annex;
+    Print(AnnexPage ? (Zh?TEXT("02    /    侧墙展柜     7  8  9  0  -  J"):TEXT("02    /    SIDE RACK     7  8  9  0  -  J")) :
+        (Zh?TEXT("01    /    主柜     按 7 看侧墙展柜"):TEXT("01    /    MAIN RACK    7  FOR MORE")),92,73,.8f,Muted);
     Print(FString::Printf(TEXT("$%d"), Hero.Cash),430,32,1.52f,Mint,true);
     Block(22,117,462,1,TideInk(0x3f5356));
     Print(Zh ? TEXT("键位") : TEXT("KEY"),48,131,.78f,Muted,true);
@@ -122,11 +125,13 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     Print(Zh ? TEXT("现有") : TEXT("HELD"),319,131,.78f,Muted,true);
     Print(Zh ? TEXT("售价") : TEXT("COST"),443,131,.78f,Muted,true);
     FTill Till{Hero.OwnedArms, Hero.Cash, Hero.Clips, Hero.Reserves, Hero.Grenades, Hero.Armor};
-    for (int32 I=0; I<Rows; ++I)
+    const int32 FirstRow=AnnexPage?Annex:0;
+    const int32 LastRow=AnnexPage?Rows:Annex;
+    for (int32 I=FirstRow; I<LastRow; ++I)
     {
-        const float Top = 163.f + I*47.f;
+        const float Top = 163.f + (I-FirstRow)*47.f;
         const bool bHere = I == Current;
-        const bool Locked = I==Bean ? !HasBean(Hero.OwnedArms) : IsGun(I) && !Has(Hero.OwnedArms, I);
+        const bool Locked = (IsHand(I) || IsGun(I)) && !Owned(Hero.OwnedArms,I);
         const FQuote Bill = Quote(I, Hero.OwnedArms, Till.Count(I), Hero.Cash);
         if (bHere)
         {
@@ -148,42 +153,64 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
         }
         else
         {
-            const FString Key = IsGun(I) ? FString::FromInt(I+1) : I == Vest ? TEXT("Z") : TEXT("G");
+            const FString Key = IsGun(I) ? PalmPierArms::Key(SlotOf(I)) : I == Vest ? TEXT("Z") : I==Blade ? TEXT("J") : TEXT("G");
             Print(Key,48,Top+8,1.02f,KeyColor,true);
         }
-        Print(Title(I),91,Top+8,1.04f,bHere ? Mint : White);
+        Print(Title(I),91,Top+8,.97f,bHere ? Mint : White);
         const FString Count = Locked ? FString(Zh ? TEXT("未购入") : TEXT("NEW"))
-            : I==Bean ? FString(Zh ? TEXT("已拥有") : TEXT("OWNED"))
-            : IsGun(I) ? FString::Printf(TEXT("%d / %d"), Hero.Clips[I], Hero.Reserves[I])
+            : IsHand(I) ? FString(Zh ? TEXT("已拥有") : TEXT("OWNED"))
+            : IsGun(I) ? FString::Printf(TEXT("%d / %d"), Hero.Clips[SlotOf(I)], Hero.Reserves[SlotOf(I)])
             : FString::Printf(TEXT("%d / %d"), Till.Count(I), Stock[I].Limit);
         Print(Count,319,Top+9,.94f,Locked ? Pop : Muted,true);
-        Print(I==Bean && !Locked ? FString(TEXT("—"))
+        Print(IsHand(I) && !Locked ? FString(TEXT("—"))
             : Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("已满") : TEXT("FULL")) : FString::Printf(TEXT("$%d"),Bill.Dollars),
             443,Top+8,1.07f,Bill.Deal == EDeal::Short ? Pop : White,true);
     }
+    if (AnnexPage)
+    {
+        const TCHAR* NotesZh[]={
+            TEXT("8 发    /    右键放大视野，适合远处单发"),
+            TEXT("21 发    /    轻点一下，连续打出三发"),
+            TEXT("2 发    /    散布更宽，两次开火后换弹"),
+            TEXT("60 发    /    长按连射，松开后散布收紧"),
+            TEXT("15 发    /    枪声较轻，附近仍有人能听见"),
+            TEXT("近战    /    右手挥刀，换武器中断挥击")};
+        const TCHAR* NotesEn[]={
+            TEXT("8    /    Precision zoom    RMB"),
+            TEXT("21    /    Three rounds per tap"),
+            TEXT("2    /    Wide spread    Fast second shot"),
+            TEXT("60    /    Let go to tighten spread"),
+            TEXT("15    /    Quiet    Still audible nearby"),
+            TEXT("Melee    /    Switch weapons to cancel")};
+        static_assert(UE_ARRAY_COUNT(NotesZh)==Rows-Annex && UE_ARRAY_COUNT(NotesEn)==Rows-Annex);
+        Block(23,466,461,107,TideInk(0x142c30));
+        Print(Zh?NotesZh[Current-Annex]:NotesEn[Current-Annex],37,480,.93f,White);
+        Print(Zh?TEXT("按 1 返回主柜    G 手雷    Z 护甲    N 豆橛子"):TEXT("1  MAIN    G  GRENADES    Z  VEST    N  YARDLONG"),37,529,.78f,Muted);
+    }
     const FQuote Bill = Quote(Current, Hero.OwnedArms, Till.Count(Current), Hero.Cash);
-    const bool NewGun = IsGun(Current) && !Has(Hero.OwnedArms, Current);
+    const bool NewGun = IsGun(Current) && !Owned(Hero.OwnedArms, Current);
     const TCHAR* Unit = Current == Vest ? (Zh ? TEXT("护甲") : TEXT("armor"))
         : Current == Grenade ? (Zh ? TEXT("手雷") : TEXT("grenade")) : (Zh ? TEXT("备用弹药") : TEXT("reserve"));
-    const FString Detail = Current==Bean ? FString(Zh ? TEXT("近战   ·   不耗弹药   ·   N 取用") : TEXT("Melee   /   Reusable   /   N to draw"))
+    const FString Detail = Current==Blade ? FString(Zh?TEXT("近战   ·   左键挥击   ·   J 取用"):TEXT("Melee    /    LMB slash    /    J draw"))
+        : Current==Bean ? FString(Zh ? TEXT("近战   ·   不耗弹药   ·   N 取用") : TEXT("Melee   /   Reusable   /   N to draw"))
         : NewGun
         ? FString::Printf(TEXT("%s  %d + %d"), Zh ? TEXT("新枪含弹药") : TEXT("New weapon incl."), Bill.Loaded, Bill.Added)
         : Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("库存已满") : TEXT("At capacity"))
         : FString::Printf(TEXT("%s  +%d"), Unit, Bill.Added);
     Print(Now < Hero.ReceiptUntil ? Hero.Receipt : Detail,28,604,1.05f,Mint);
     Block(22,649,462,1,TideInk(0x3f5356));
-    const FString Buy = Current==Bean && HasBean(Hero.OwnedArms) ? FString(Zh ? TEXT("已拥有") : TEXT("OWNED"))
+    const FString Buy = IsHand(Current) && Owned(Hero.OwnedArms,Current) ? FString(Zh ? TEXT("已拥有") : TEXT("OWNED"))
         : Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("已满") : TEXT("FULL"))
         : FString::Printf(TEXT("E   %s  $%d"), Zh ? TEXT("购买") : TEXT("BUY"), Bill.Dollars);
     Block(23,674,199,54,Bill.Accepted() ? Pop : TideInk(0x364842));
     Print(Buy,122,686,1.04f,Bill.Accepted() ? Black : White,true);
-    const bool CanEquip = Has(Hero.OwnedArms, Current) || (Current == Grenade && Hero.Grenades)
-        || (Current==Bean && HasBean(Hero.OwnedArms));
+    const bool CanEquip = Owned(Hero.OwnedArms,Current) || (Current == Grenade && Hero.Grenades);
     Print(CanEquip ? (Zh ? TEXT("F   装备并退出") : TEXT("F   EQUIP & EXIT")) : (Zh ? TEXT("F   离开") : TEXT("F   EXIT")), 351,685,1.11f,White,true);
     const TCHAR* Practice = Shop->Exhibit
         ? (Zh ? TEXT("店外试打     红沙袋和 07 号坦克     Q  离开") : TEXT("BAG + MANTIS 07 OUTSIDE     Q  EXIT"))
         : (Zh ? TEXT("店外红沙袋试打     左键  挥打     Q  离开") : TEXT("RED BAG OUTSIDE    LMB  SWING    Q  EXIT"));
-    Print(Current==Bean ? Practice
+    Print(Current==Grenade ? (Zh?TEXT("G 快投    Tab 选手雷    右键预览轨迹    Q 离开"):TEXT("G  QUICK THROW    TAB  SELECT    RMB  PREVIEW"))
+        : Current==Bean ? Practice
         : (Zh ? TEXT("滚轮或键位选择     Q  离开     已有枪械只补弹") : TEXT("SCROLL OR KEYS    Q  EXIT    OWNED GUNS REFILL")),27,755,.86f,Muted);
     return true;
 }

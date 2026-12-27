@@ -43,6 +43,25 @@ Car Concept 由 Eric Chadwick 制作，© 2024 Darmstadt Graphics Group GmbH。�
 blender -b --factory-startup --disable-autoexec --python-exit-code 2 -P Tools/Vehicles/check_clearance.py -- Resources/PalmDetail/Arcade/Calima.phv
 ```
 
+## 车漆、玻璃、轮子和车尾
+
+|开关（造车时读）|1（默认）|0|
+|---|---|---|
+|`palm.Calima.Coat`|外壳和黑色饰件用 `M_PalmCarPaint`：底色、闪片、清漆三层，车尾和后保险杠有板缝，会沾灰、挂水|原来的平涂|
+|`palm.Calima.Glass`|车窗用 `M_PalmGlazing`：正面看得进座舱，斜着看映街景|原来的深色玻璃|
+|`palm.Calima.Wheels`|轮辐上清漆，切边和刹车盘是裸金属，卡钳红漆，胎壁比胎面稍亮|原来的数值|
+|`palm.Calima.Tail`|贯穿灯带、百叶、四出排气、扩散器鳍片、车名和侧反光片|光车尾|
+
+`M_PalmCarPaint` 按车上的位置算，不用 UV 和顶点色。每块（车身、两扇门、四个卡钳）各用一份材质，因为位置、凹陷和灰尘按这一块的坐标存。灰尘图和板缝图由 `PalmCalimaSkin.inl` 在后台线程画好。碰撞的凹陷最深收到 5 厘米，免得外壳陷到内衬后面。
+
+车尾的零件是原创，按 PHV 里的外壳算出来，沿着车尾曲面贴合，存在 `CalimaTail.pht`。改了车身要重新生成：
+
+```sh
+python3 Tools/Vehicles/calima_tail.py Resources/PalmDetail/Arcade/Calima.phv Resources/PalmDetail/Arcade/CalimaTail.pht
+```
+
+原来的材质编号和十二个部件都没有变，车尾只新增 22（排气管）、23（车名）、24（鳍片）三个编号。灯带并进 13 号，跟着刹车灯一起亮。
+
 ## 复现
 
 运行时只读项目内的 PHV 文件。校验用 Python 3 和 NumPy。重新从原作生成文件还需要 Pillow 和 [meshoptimizer 0.25](https://github.com/zeux/meshoptimizer/releases/tag/v0.25) 的本地库。离线库只用于生成模型，不链接进游戏。以下命令从仓库根目录执行，WORK 设为自选的外置盘工作目录。

@@ -119,6 +119,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     auto* Shell = Place(Holder,Finished.Mesh(&Holder,Skins,Room.Blockers),FramePose,true,0.f);
     if (!Shell) return {};
 
+    Shop->Staff(Holder);
     UStaticMesh* Card = Paper(Holder,Skins);
     for (int32 I=0; I<3; ++I)
     {
@@ -184,6 +185,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     const FLinearColor Warm(1.f,.79f,.57f), Cool(.62f,.86f,1.f);
     for (double R : {-465.,-92.})
         Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,104.f,585.f);
+    Lamp(Holder,FramePose,Local(-354.,265.,-241.),Local(-592.,147.,-368.),Warm,104.f,443.f);
     Lamp(Holder,FramePose,Local(Booth,283.,-1114.),Local(Booth,Bull,PlateDepth),Cool,155.f,578.f);
     Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
 
@@ -274,6 +276,7 @@ void FPalmArmory::Score(const FHitResult* Contact, int32 Slot, double Now)
 }
 void FPalmArmory::Tick(double Now)
 {
+    Attend(Now);
     for (int32 I=0; I<3; ++I)
     {
         if (DownUntil[I] <= 0.) continue;

@@ -126,7 +126,10 @@ void Shoot(APalmPed& P, FPalmPoliceFireState& S, AGulfCharacter& Hero)
         bImpact = World->LineTraceSingleByChannel(Hit, From, Stop, ECC_Visibility, Between);
         if (bImpact) Stop = Hit.ImpactPoint;
         if (!bImpact || Hit.Distance > FVector::Dist(From, Past) - 45.)
+        {
             UPalmSound::Play(&Hero, TEXT("bullet_whiz"), Past, .55f);
+            Hero.NoticeRound(From, false);
+        }
     }
     if (!bPinned)
     {
@@ -139,7 +142,14 @@ void Shoot(APalmPed& P, FPalmPoliceFireState& S, AGulfCharacter& Hero)
 #if !UE_BUILD_SHIPPING
     bHurts = CVarHarmless.GetValueOnGameThread() == 0;
 #endif
-    if (bHit) { if (bHurts) UGameplayStatics::ApplyDamage(&Hero, Arm.Damage, nullptr, &P, nullptr); }
+    if (bHit)
+    {
+        if (bHurts)
+        {
+            Hero.NoticeRound(From, true);
+            UGameplayStatics::ApplyDamage(&Hero, Arm.Damage, nullptr, &P, nullptr);
+        }
+    }
     else if (bImpact && !Cast<ACharacter>(Hit.GetActor()))
     {
         if (auto* Feels = World->GetSubsystem<UPalmImpactFeedback>())

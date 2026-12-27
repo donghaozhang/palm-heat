@@ -16,6 +16,12 @@ def scoop(
     def ring(scale, d):
         return place(view, mid + scale * (loop - mid), d, datum)
 
+    # Wide skirts may pass over a wheel even though the visible lip
+    # misses it. Let their inner edge follow a per-position stop.
+    if callable(reach):
+        reach = reach(*(mid + 0.98 * (loop - mid)).T)
+        if np.any(reach <= 0.0):
+            raise ValueError("intake return turned inside out")
     lower = ring(0.98, -reach)
     high = ring(1.0, lip * 0.72)
     b.grid(

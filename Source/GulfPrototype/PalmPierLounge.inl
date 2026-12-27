@@ -1,32 +1,193 @@
 // A waiting area in the two metres between the sea-facing picture window
 // and the beginning of the firing line. Poses are relative to the same
 // ground sample and timber frame as the storefront.
+#include "Components/DecalComponent.h"
+#include "HAL/IConsoleManager.h"
+
 namespace TideShop
 {
+static TAutoConsoleVariable<int32> CVarPierDress(TEXT("palm.PierDress"),1,
+    TEXT("0: flat paint around the two seats of the pier shop (as before). 1: slatted timber, boards, plaster, a glossy floor, a rug, curtains and plants. Read once, when the shop is built. The switch -NoPierDress does the same as 0"));
+
+// What Tools/Interiors/lounge.py lays around the seats. All of it stands
+// against a wall or lies flat, and none of it stops a body or a bullet.
+struct FPierDress
+{
+    enum EPiece : int32 { Wood, Panel, Plaster, Floor, Rug, Linen, Leaves, Fern, Extinguisher, Camera, Pieces };
+    TFuture<TSharedPtr<PalmFurniture::FKit>> Kits[Pieces];
+    TSharedPtr<PalmFurniture::FKit> Ready[Pieces];
+    double Begun = 0.;
+
+    void Begin()
+    {
+        if (CVarPierDress.GetValueOnGameThread()==0 || FParse::Param(FCommandLine::Get(),TEXT("NoPierDress"))) return;
+        Begun=FPlatformTime::Seconds();
+        const TCHAR* const Names[]={TEXT("LoungeWood"),TEXT("LoungePanel"),TEXT("LoungePlaster"),TEXT("LoungeFloor"),TEXT("LoungeRug"),
+            TEXT("LoungeLinen"),TEXT("LoungeLeaves"),TEXT("LoungeFern"),TEXT("LoungeExtinguisher"),TEXT("LoungeCamera")};
+        static_assert(UE_ARRAY_COUNT(Names)==Pieces);
+        for (int32 I=0;I<Pieces;++I) Kits[I]=PalmFurniture::Start(Names[I]);
+    }
+    void Wait()
+    {
+        for (int32 I=0;I<Pieces;++I) if (Kits[I].IsValid()) Ready[I]=Kits[I].Get();
+    }
+    bool Has(EPiece Piece) const { return Ready[Piece].IsValid(); }
+
+    // Books and the standing lamp. Same frame as the shop fittings.
+    static void Small(FPalmModel& M)
+    {
+        M.bInside=false;
+        const Ink Cloth[]={Ink::Wine,Ink::Navy,Ink::Bone,Ink::Forest,Ink::Tan,Ink::Navy,Ink::Brick,Ink::Slate,Ink::Bone,Ink::Wine,Ink::Olive,Ink::Navy};
+        double R=454.;
+        for (int32 I=0;I<UE_ARRAY_COUNT(Cloth);++I)
+        {
+            const double W=1.35+.27*((I*5)%4), H=9.6+.7*((I*7)%5), D=7.3+.45*((I*3)%4);
+            R+=W;
+            M.Box({R,25.1+H,-39.6},{W,H,D},Cloth[I]);
+            M.Box({R,25.1+H*1.68,-39.6-D},{W*.86,.5,.12},Ink::Gold);
+            R+=W+.1;
+        }
+        M.Origin={497.,0.,-39.8};
+        const Ink Cover[]={Ink::Navy,Ink::Coral,Ink::Bone};
+        for (int32 I=0;I<3;++I)
+        {
+            M.Yaw=-7.+I*9.;
+            M.Box({0.,65.9+I*1.9,0.},{11.-I*.8,.93,7.8-I*.4},Cover[I]);
+            M.Box({.25,65.9+I*1.9,-.3},{10.9-I*.8,.68,7.75-I*.4},Ink::Cream);
+        }
+        M.Origin=FVector::ZeroVector; M.Yaw=0.;
+        const FVector Foot(669.,.45,-290.);
+        const FVector2f Base[]={{0.f,0.f},{11.5f,0.f},{11.9f,.7f},{11.5f,1.5f},{4.f,2.2f},{1.4f,4.2f},{0.f,4.2f}};
+        M.Lathe(Foot,Base,32,Ink::Brass,1.f,.7f);
+        M.Pipe(Foot+FVector(0.,3.,0.),Foot+FVector(0.,150.,0.),.85,Ink::Brass,1.f,12);
+        M.Pipe(Foot+FVector(0.,137.,0.),Foot+FVector(0.,141.,0.),2.1,Ink::Brass,1.f,14);
+        const FVector2f Shade[]={{16.8f,133.f},{15.4f,143.f},{13.9f,154.f}};
+        M.Lathe(Foot,Shade,36,Ink::Warm,.74f,0.f,FPalmModel::Lamp);
+        const FVector2f Low[]={{16.7f,132.3f},{17.1f,132.4f},{17.1f,133.6f},{16.7f,133.7f}};
+        const FVector2f High[]={{13.8f,153.4f},{14.2f,153.5f},{14.2f,154.7f},{13.7f,154.8f}};
+        M.Lathe(Foot,Low,36,Ink::Brass);
+        M.Lathe(Foot,High,36,Ink::Brass);
+        // Curtain rails with turned ends, in front of the window band.
+        for (const double C : {324.,657.5})
+        {
+            M.Pipe({C-33.,321.5,-34.4},{C+(C>400.?30.:33.),321.5,-34.4},1.1,Ink::Brass,1.f,12);
+            M.Blob({C-34.,321.5,-34.4},{2.,2.,2.},12,7,Ink::Brass,1.f,.6f);
+        }
+    }
+
+    void Install(AActor& Holder,const FTransform& Frame,TConstArrayView<UMaterialInterface*> Skins,TConstArrayView<FTransform> Stands)
+    {
+        if (Begun<=0.) return;
+        int32 Count=0, Tris=0;
+        auto Put=[&](EPiece Piece,const FTransform& Pose,bool bShadow,float Range)->UStaticMeshComponent*
+        {
+            if (!Has(Piece)) return nullptr;
+            static_assert(Pieces<=32);
+            UStaticMesh*& Shape=Shapes[Piece];
+            if (!Shape) Shape=Ready[Piece]->Make(&Holder,{});
+            auto* Part=Place(Holder,Shape,Pose*Frame,false,Range);
+            if (!Part) return nullptr;
+            Part->SetCastShadow(bShadow);
+            Part->ComponentTags.Add(FName(TEXT("PalmPierDress")));
+            ++Count;
+            Tris+=Ready[Piece]->Geometry.Tris;
+            return Part;
+        };
+        Put(Wood,FTransform::Identity,true,3420.f);
+        Put(Panel,FTransform::Identity,false,3420.f);
+        Put(Plaster,FTransform::Identity,false,3420.f);
+        auto* const Slab=Put(Floor,FTransform::Identity,false,4400.f);
+        auto* const Pile=Put(Rug,FTransform::Identity,false,3420.f);
+        Put(Linen,FTransform::Identity,true,3420.f);
+        Put(Leaves,FTransform::Identity,true,2830.f);
+        // One small plant twice, turned, fills the pot on the console.
+        for (int32 I=0;I<2;++I)
+            Put(Fern,FTransform(FRotator(0.,I*128.+20.,0.),Local(527.,76.6-I*.7,-39.6),FVector(I?1.02:1.26)),false,1500.f);
+        Put(Extinguisher,FTransform(FRotator(0.,180.,0.),Local(62.,.45,-46.)),false,1900.f);
+        // Hung from the ceiling by its own bracket, upside down.
+        Put(Camera,FTransform(FRotator(0.,135.,180.),Local(652.,327.2,-84.)),false,1900.f);
+        FPalmModel Detail;
+        Small(Detail);
+        const auto Cast=FPalmCast::Of(Detail);
+        if (Place(Holder,Cast.Mesh(&Holder,Skins),Frame,false,2830.f)) { ++Count; Tris+=Cast.Tris; }
+        // The standing lamp only warms the corner. No shadow of its own.
+        Lamp(Holder,Frame,Local(669.,132.,-290.),Local(640.,0.,-272.),FLinearColor(1.f,.70f,.44f),13.f,236.f);
+
+        // Soft darkness where things meet the floor, with the patch of the cars.
+        int32 Soft=0;
+        UMaterialInterface* const Paint=(Slab || Pile) && FPackageName::DoesPackageExist(TEXT("/Game/PalmDetail/M_PalmContact"))
+            ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmDetail/M_PalmContact.M_PalmContact")) : nullptr;
+        if (Paint)
+        {
+            if (Slab) Slab->SetReceivesDecals(true);
+            if (Pile) Pile->SetReceivesDecals(true);
+            auto Under=[&](const FTransform& Stand,double Long,double Wide,double Along,double Across,double Deep)
+            {
+                auto* Skin=UMaterialInstanceDynamic::Create(Paint,&Holder);
+                auto* Patch=NewObject<UDecalComponent>(&Holder,NAME_None,RF_Transient);
+                if (!Skin || !Patch) return;
+                const auto Say=[Skin](const TCHAR* Name,double Value) { Skin->SetScalarParameterValue(Name,float(Value)); };
+                Say(TEXT("Car"),1.); Say(TEXT("Deep"),Deep);
+                Say(TEXT("EdgeAlong"),Along); Say(TEXT("EdgeAcross"),Across);
+                Say(TEXT("TyreAlong"),0.); Say(TEXT("TyreAcross"),0.);
+                Say(TEXT("TyreLong"),.3); Say(TEXT("TyreWide"),.3);
+                Holder.AddInstanceComponent(Patch);
+                Patch->SetMobility(EComponentMobility::Movable);
+                Patch->SetupAttachment(Holder.GetRootComponent());
+                Patch->DecalSize=FVector(5.,100.,100.);
+                Patch->SortOrder=2;
+                Patch->SetDecalMaterial(Skin);
+                const FTransform Flat(FRotationMatrix::MakeFromXY(-FVector::UpVector,FVector::ForwardVector).ToQuat(),FVector::ZeroVector,FVector(1.,Long/100.,Wide/100.));
+                Patch->SetRelativeTransform((Flat*Stand*Frame).GetRelativeTransform(Holder.GetActorTransform()));
+                Patch->RegisterComponent();
+                ++Soft;
+            };
+            for (int32 I=0;I<Stands.Num();++I)
+                if (I<2) Under(Stands[I],62.,58.,.42,.42,.62);
+                else Under(Stands[I],46.,102.,.5,.7,.42);
+            Under(FTransform(Local(496.,.5,-38.)),22.,60.,.4,.74,.6);
+            Under(FTransform(Local(669.5,.5,-53.)),24.,24.,.42,.42,.72);
+            Under(FTransform(Local(669.,.5,-290.)),19.,19.,.4,.4,.55);
+            Under(FTransform(Local(687.,.5,-165.)),17.,140.,.1,.93,.5);
+            Under(FTransform(Local(349.,.5,-26.)),17.,325.,.1,.96,.5);
+        }
+        UE_LOG(LogTemp,Display,TEXT("PALM_PIER_DRESS pieces=%d of 12 tris=%d contacts=%d wood=%d floor=%d rug=%d ms=%.0f"),
+            Count,Tris,Soft,int32(Has(Wood)),int32(Has(Floor)),int32(Has(Rug)),(FPlatformTime::Seconds()-Begun)*1000.);
+    }
+
+private:
+    UStaticMesh* Shapes[Pieces]{};     // held by the parts that show them
+};
+
 struct FLounge
 {
     static constexpr double Tea = 410., Mid = -144.;
     static constexpr double Floor = .22;
     TFuture<TSharedPtr<PalmFurniture::FKit>> Chair, Table;
+    FPierDress Dress;
 
     void Begin()
     {
         if (FParse::Param(FCommandLine::Get(),TEXT("NoPierLounge"))) return;
         Chair = PalmFurniture::Start(TEXT("Marina"));
         Table = PalmFurniture::Start(TEXT("Inlet"));
+        Dress.Begin();
     }
 
-    static void Dressing(FPalmModel& M)
+    static void Dressing(FPalmModel& M, bool bSlats)
     {
         M.bInside = false;
         M.Origin={686.,0.,-166.};
         M.Yaw=-90.;
         // Timber reveal. Each paper print is recessed under the brass edge.
-        M.Box({0.,183.,0.},{130.,62.,1.65},Ink::Teal,.72f);
+        // With the slats before it, the board is only the dark between them.
+        if (bSlats) M.Box({0.,175.,-1.},{130.,71.,1.6},Ink::Coal,.6f);
+        else M.Box({0.,183.,0.},{130.,62.,1.65},Ink::Teal,.72f);
+        if (!bSlats)
         for (double H : {122.,244.})
             M.Box({0.,H,2.1},{130.,.75,1.2},Ink::Brass);
         for (double X : {-129.,129.})
-            M.Box({X,183.,2.2},{.75,60.5,1.2},Ink::Brass);
+            if (!bSlats) M.Box({X,183.,2.2},{.75,60.5,1.2},Ink::Brass);
         for (int32 K=0;K<3;++K)
         {
             const double X=(K-1)*76.;
@@ -116,9 +277,11 @@ struct FLounge
         // The two seats reuse one mesh and one set of mip chains. Both look
         // towards the same table. The deep end stays short of the line at -313.
         int32 Count=0;
+        TArray<FTransform> Stands;
         auto Item=[&](UStaticMesh* Shape,double R,double D,double Angle)
         {
             const FTransform Pose(FRotator(0.,Angle,0.),Local(R,Floor,D));
+            Stands.Add(Pose);
             if (auto* Part=Place(Holder,Shape,Pose*Frame,true,3420.f))
             {
                 Part->CanCharacterStepUpOn=ECB_No;
@@ -131,13 +294,15 @@ struct FLounge
         Item(A,600.,-229.,83.);
         Item(B,Tea,Mid,90.);
         FPalmModel Detail;
-        Dressing(Detail);
+        Dress.Wait();
+        Dressing(Detail,Dress.Has(FPierDress::Wood));
         const auto Art=FPalmCast::Of(Detail);
         const auto* Installed=Place(Holder,Art.Mesh(&Holder,Skins),Frame,false,2830.f);
         // Move the hotspot off the centre print. Let the legs and chair bases
         // shadow the floor at night, without turning on shadows for every lane.
         Lamp(Holder,Frame,Local(550.,284.,-166.),Local(600.,95.,-167.),
             FLinearColor(1.f,.73f,.51f),26.f,402.f,true);
+        Dress.Install(Holder,Frame,Skins,Stands);
         UE_LOG(LogTemp,Display,TEXT("PALM_LOUNGE installed=%d art=%d chair=%d table=%d details=%d maps=6 mip=11 floor=%.2f"),
             Count,int32(Installed!=nullptr),Seat->Geometry.Tris,Desk->Geometry.Tris,Art.Tris,Frame.GetLocation().Z+Floor);
     }

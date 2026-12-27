@@ -40,6 +40,11 @@ struct FPalmPoseAsk
     float Behind = 46.f;            // the wall he leans on, so far behind the middle of him
     float Seed = 0.f;               // 0 to 1, so that no two do the same at the same moment
     float Rush = 1.f;               // so many times faster than usual he takes it up
+    // Optional player sit. The same clock moves the capsule and bends the
+    // legs. Steps are ankle targets in the skeleton's component space.
+    float ChairPhase = -1.f;
+    FVector3f StepLeft = FVector3f::ZeroVector;
+    FVector3f StepRight = FVector3f::ZeroVector;
 };
 
 // A member of the player of the clips. Take is called on the game thread before the pose is worked out, Evaluate on a worker.

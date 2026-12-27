@@ -1,5 +1,25 @@
     void DrawAmmo()
     {
+        if (Hero->IsBeanInHand())
+        {
+            // This is reusable melee gear. Keep the actual gun's magazine
+            // out of the picture while the player is carrying the bunch.
+            Text(Hero->GetWeaponLabel(),3743,1845,36,0xd9ffac,.99f,2);
+            for (int32 I=0; I<4; ++I)
+            {
+                const float Y=1954.f+I*12.f;
+                const float End=3544.f-I*13.f;
+                const uint32 Colour=I%2 ? 0xa1e369 : 0xcaf780;
+                Line(3254,Y-12,3421,Y,9,Colour);
+                Line(3421,Y,End,Y+I*9.f,9,Colour);
+                Line(End,Y+I*9.f,End+33,Y+I*9.f+16,6,Colour);
+            }
+            Line(3304,1932,3299,1995,14,0xff6258);
+            Line(3311,1955,3330,1930,9,0xff6258);
+            Text(PalmText::Chinese() ? TEXT("近战") : TEXT("MELEE"),3743,1931,54,0xffffff,1.f,2);
+            Text(PalmText::Chinese() ? TEXT("左键  挥打     N  收起") : TEXT("LMB  SWING    N  STOW"),3743,2042,30,0xffffff,.88f,2);
+            return;
+        }
         const int32 Slot = Hero->GetEquippedSlot();
         if (!Slot && !Hero->IsGrenadeInHand()) return;
         Text(Hero->GetWeaponLabel().ToUpper(), 3743, 1845, 31, 0xffffff, .94f, 2);

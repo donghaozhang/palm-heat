@@ -149,11 +149,20 @@ void APalmArcadeProjectile::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other
     bool bSelfMoved, FVector Location, FVector Normal, FVector Impulse, const FHitResult& Hit)
 {
     Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, Location, Normal, Impulse, Hit);
-    if (bBounce && Other!=GetOwner() && !bFinished && Motion->Velocity.SizeSquared()>FMath::Square(320.f))
+    if (bBounce && Other!=GetOwner() && !bFinished)
     {
-        PalmAction::Sound(this,TEXT("shell_drop"),.3f);
-        UE_LOG(LogTemp,Display,TEXT("PALM_TOSS bounce at=%s t=%.3f"),
-            *GetActorLocation().ToCompactString(),GetWorld()->GetTimeSeconds());
+        // A fast scrape on the pavement may generate several contacts per
+        // physics step. Only the speed across the surface drives the sound.
+        const double Across=FMath::Abs(FVector::DotProduct(Motion->Velocity,Hit.ImpactNormal));
+        const float Now=GetWorld()->GetTimeSeconds();
+        if (Now-LastKnock>=.095f && Across>62.)
+        {
+            LastKnock=Now;
+            const float Gain=FMath::Clamp(float(Across/880.),.06f,.32f);
+            PalmAction::Sound(this,TEXT("shell_drop"),Gain);
+            UE_LOG(LogTemp,Display,TEXT("PALM_TOSS bounce at=%s t=%.3f contact=%.1f gain=%.3f"),
+                *GetActorLocation().ToCompactString(),Now,Across,Gain);
+        }
     }
     if (!bBounce && Other != GetOwner() && !Passed.Contains(Other)) Burst(&Hit);
 }

@@ -1,0 +1,63 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 14.35
+go 2728 4461 192 0
+wait 11.25
+tap J
+wait .92
+film knife
+shot ready
+wait .74
+tap LeftMouseButton
+wait .13
+shot extend
+wait .17
+shot sharp
+wait .95
+shot free
+tap Z
+wait .19
+shot beat
+wait 1.21
+tap V
+wait 1.1
+shot fps
+tap LeftMouseButton
+wait .126
+shot slash
+wait .76
+tap V
+wait .81
+tap Q
+wait .62
+shot empty
+film
+go -80 16850 103 90
+wait 1.5
+tap J
+wait .86
+ped 90 swat
+wait 0.01
+tap LeftMouseButton
+wait .23
+shot target
+wait 1.1
+tap LeftMouseButton
+wait .043
+tap One
+wait .43
+shot cancel
+wait .87
+wait .65

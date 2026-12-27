@@ -19,7 +19,10 @@ const FSize Sizes[] =
     // A staggered road set uses its own effective diameter, not the saloon's rolling radius.
     { 36.00f, 12.20f, 26.15f, 1.f / 12.f, 1.10f, 18.9f },
     { 36.375f, 12.20f, 25.90f, 1.f / 5.f, 1.22f, 18.3f },
-    { 33.225f, 12.20f, 22.65f, 1.f / 5.f, 1.32f, 15.3f }
+    { 33.225f, 12.20f, 22.65f, 1.f / 5.f, 1.32f, 15.3f },
+    { 36.375f, 12.20f, 25.90f, 1.f / 10.f, 1.22f, 18.3f },
+    { 36.00f, 12.20f, 26.15f, 1.f / 6.f, 1.10f, 18.9f },
+    { 33.225f, 12.20f, 22.65f, 1.f / 18.f, 1.32f, 15.3f }
 };
 
 struct FCoat { FVector3f Colour; float Metal, Rough; };
@@ -37,7 +40,13 @@ const FPaint Paints[] =
     // Graphite with a diamond cut shoulder, light mag wheels and two-piece champagne wheels.
     { { { .125f, .144f, .173f }, .88f, .30f }, { { .024f, .029f, .037f }, .65f, .41f }, { { .44f, .48f, .52f }, .95f, .24f }, { { .064f, .071f, .083f }, .70f, .37f }, { { .024f, .026f, .038f }, .81f, .26f }, { { .65f, .41f, .13f }, .89f, .25f }, { { .49f, .69f, .025f }, .12f, .27f } },
     { { { .55f, .54f, .50f }, .91f, .32f }, { { .12f, .112f, .10f }, .76f, .44f }, { { .63f, .63f, .61f }, .91f, .24f }, { { .084f, .075f, .066f }, .65f, .42f }, { { .078f, .054f, .03f }, .62f, .28f }, { { .53f, .50f, .47f }, .94f, .26f }, { { .65f, .018f, .012f }, .14f, .28f } },
-    { { { .46f, .28f, .122f }, .83f, .37f }, { { .11f, .062f, .033f }, .67f, .47f }, { { .70f, .68f, .61f }, .94f, .24f }, { { .132f, .112f, .081f }, .70f, .44f }, { { .028f, .025f, .02f }, .40f, .31f }, { { .50f, .47f, .43f }, .94f, .25f }, { { .157f, .133f, .119f }, .42f, .34f } }
+    { { { .46f, .28f, .122f }, .83f, .37f }, { { .11f, .062f, .033f }, .67f, .47f }, { { .70f, .68f, .61f }, .94f, .24f }, { { .132f, .112f, .081f }, .70f, .44f }, { { .028f, .025f, .02f }, .40f, .31f }, { { .50f, .47f, .43f }, .94f, .25f }, { { .157f, .133f, .119f }, .42f, .34f } },
+    // Pearl white magnesium, deep blue centre nut and orange brake.
+    { { { 0.746f, 0.71f, 0.626f }, 0.7f, 0.32f }, { { 0.12f, 0.115f, 0.113f }, 0.74f, 0.43f }, { { 0.65f, 0.67f, 0.69f }, 0.92f, 0.225f }, { { 0.084f, 0.082f, 0.078f }, 0.7f, 0.35f }, { { 0.044f, 0.071f, 0.137f }, 0.82f, 0.26f }, { { 0.021f, 0.134f, 0.565f }, 0.75f, 0.23f }, { { 0.842f, 0.107f, 0.006f }, 0.16f, 0.27f } },
+    // Satin bronze six-spoke face around a dark centre and yellow caliper.
+    { { { 0.484f, 0.267f, 0.106f }, 0.89f, 0.34f }, { { 0.079f, 0.039f, 0.022f }, 0.74f, 0.4f }, { { 0.568f, 0.363f, 0.194f }, 0.91f, 0.224f }, { { 0.075f, 0.058f, 0.046f }, 0.74f, 0.38f }, { { 0.018f, 0.017f, 0.024f }, 0.84f, 0.26f }, { { 0.674f, 0.63f, 0.561f }, 0.9f, 0.229f }, { { 0.858f, 0.462f, 0.018f }, 0.12f, 0.26f } },
+    // Turned aluminium turbine face, recessed dark pockets, violet hub.
+    { { { 0.46f, 0.466f, 0.5f }, 0.89f, 0.334f }, { { 0.042f, 0.035f, 0.051f }, 0.63f, 0.39f }, { { 0.715f, 0.718f, 0.733f }, 0.966f, 0.24f }, { { 0.09f, 0.084f, 0.102f }, 0.76f, 0.45f }, { { 0.178f, 0.02f, 0.327f }, 0.65f, 0.25f }, { { 0.618f, 0.532f, 0.393f }, 0.91f, 0.23f }, { { 0.276f, 0.024f, 0.113f }, 0.16f, 0.298f } }
 };
 
 /** An opening in the face of the rim and its share of the round. Bar: half of the spoke beside it, near the middle and near the rim. Power: 2 is an ellipse, more a box with round corners. */
@@ -65,7 +74,19 @@ const FFace Faces[] =
     // Five outward-swept blades with room behind the face for the red calliper.
     { 5, 1, { { 72.f, 8.1f, 22.3f, 2.82f, 2.5f, 1.76f } }, 7.2f, 23.83f, 3.1f, .55f, 6, { 0.f, 4.8f, 7.2f, 5.25f, 11.f, 6.6f, 16.5f, 9.2f, 21.f, 10.3f, 23.83f, 10.1f }, 5, 5.2f, .96f, 1.4f, 3.5f, 1.6f },
     // Recessed phone dial with a separately machined lip.
-    { 5, 1, { { 72.f, 8.1f, 17.9f, 2.f, 3.66f, 4.32f } }, 7.05f, 20.65f, 2.8f, .65f, 7, { 0.f, 4.2f, 7.05f, 4.7f, 10.5f, 6.1f, 14.f, 6.55f, 17.f, 6.30f, 19.4f, 6.0f, 20.65f, 6.65f }, 5, 5.15f, .93f, 1.35f, 3.25f, 1.15f }
+    { 5, 1, { { 72.f, 8.1f, 17.9f, 2.f, 3.66f, 4.32f } }, 7.05f, 20.65f, 2.8f, .65f, 7, { 0.f, 4.2f, 7.05f, 4.7f, 10.5f, 6.1f, 14.f, 6.55f, 17.f, 6.30f, 19.4f, 6.0f, 20.65f, 6.65f }, 5, 5.15f, .93f, 1.35f, 3.25f, 1.15f },
+    // The locknut and caliper still have room behind the straight race spokes.
+    { 10, 1, { { 36.f, 6.7f, 22.5f, 3.1f, 1.04f, .99f } }, 5.7f, 23.83f, 2.8f, .33f, 7,
+        { 0.f, 4.82f, 5.7f, 5.4f, 9.f, 6.3f, 13.5f, 8.15f, 18.f, 9.6f, 22.f, 10.25f, 23.83f, 10.1f },
+        0, 0.f, 0.f, 0.f, 4.35f, 1.3f },
+    // Six flared roots transition into narrow shoulders.
+    { 6, 1, { { 60.f, 8.32f, 22.87f, 3.55f, 2.34f, 1.7f } }, 7.35f, 24.15f, 3.05f, .48f, 6,
+        { 0.f, 4.88f, 7.35f, 5.46f, 11.f, 6.89f, 16.5f, 9.1f, 21.f, 10.1f, 24.15f, 10.1f },
+        6, 5.35f, .9f, 1.38f, 3.15f, 1.4f },
+    // Short turbine slots sit outside the raised centre of the eighties disc.
+    { 18, 1, { { 20.f, 12.55f, 17.96f, 3.47f, .92f, .94f } }, 10.8f, 20.65f, 2.52f, .32f, 7,
+        { 0.f, 4.4f, 6.f, 5.4f, 10.8f, 7.42f, 13.1f, 7.68f, 17.f, 7.75f, 19.4f, 7.2f, 20.65f, 7.69f },
+        5, 5.39f, .94f, 1.32f, 3.55f, 1.36f }
 };
 
 /** Through all the knots, without corners. */
@@ -235,8 +256,8 @@ float Reach(EStyle Style) { return FMath::Min(Sizes[Style].Brake + 2.6f, Faces[S
 float Sweep(EStyle Style, float R)
 {
     const FFace& Face = Faces[Style];
-    return Style == SweptFive
-        ? .27f * FMath::SmoothStep(Face.From, Face.To, R) : 0.f;
+    const float Twist = Style == SweptFive ? .27f : Style == SprintSix ? -.147f : Style == SlottedDisc ? .119f : 0.f;
+    return Twist * FMath::SmoothStep(Face.From, Face.To, R);
 }
 
 void Openings(EStyle Style, bool bFine, FShape& Into)
@@ -486,7 +507,7 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
         Lathe(Into, { FVector2f(C, Foot), FVector2f(C, Foot + T * .78f), FVector2f(C, Foot + T * .78f), FVector2f(C * .93f, Foot + T * .93f), FVector2f(C * .8f, Foot + T), FVector2f(C * .74f, Foot + T), FVector2f(C * .74f, Foot + T), FVector2f(C * .7f, Foot + T * .92f),
             FVector2f(0.f, Foot + T * .95f) }, bFine ? 32 : 20, FVector2f(40.f, 60.f), Dressed(Paint.Cap, Plain), Face.To);
 
-    if (Style == CentreLock)
+    if (Style == CentreLock || Style == EnduranceTen)
     {
         // A retaining ring and six flats around a dark open bore, concentric with the spindle.
         Lathe(Into, { { C + .38f, Foot - .25f }, { C + .38f, Foot + .55f }, { C, Foot + .64f } },
@@ -495,7 +516,7 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
             { 2.45f, Foot + 2.45f }, { 2.23f, Foot + 2.26f }, { 2.23f, Foot + 1.12f } },
             6, FVector2f(3.f, 50.f), Dressed(Paint.Nut, Plain));
     }
-    if (bFine && (Style == SweptFive || Style == PhoneDial))
+    if (bFine && (Style == SweptFive || Style == PhoneDial || Style == SprintSix || Style == SlottedDisc))
     {
         // Raised crest: polished bezel, dark enamel and a small setting sun.
         Lathe(Into, { { C * .89f, Foot + T * .90f }, { C * .86f, Foot + T + .13f },
@@ -565,7 +586,7 @@ void Caliper(EStyle Style, FShape& Into)
             Is.P = Turned(R ? Top - .5f : Low + 1.9f, Angle, Y);
         });
     }
-    if (Style == CentreLock || Style == SweptFive)
+    if (Style == CentreLock || Style == SweptFive || Style == SprintSix || Style == EnduranceTen)
     {
         // Stepped pressure housings on the fixed cheek. Keep the top of the
         // caps below the inside face of the spokes even at the smallest radius.
@@ -599,9 +620,9 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
     Along.Init(1.f, High); Down.Init(1.f, High);
 
     // The side of the tyre. What is written on it stands out of it, and reads from the outside with its feet towards the rim.
-    static const char* const Names[] = { "TIDEGRIP GT", "MARLOWE", "SALTWIND", "MUDHOOK", "APEX R", "STRADA", "VELOCE" };
-    static const char* const Marks[] = { "P225 60 R15", "P205 75 R15", "155 80 R13", "31 10 R15", "SPORT  R20", "RADIAL  R20", "GT  R17" };
-    static const float Tallest[] = { 3.1f, 1.7f, 1.6f, 4.2f, 2.25f, 2.05f, 2.22f };                                            // of a letter
+    static const char* const Names[] = { "TIDEGRIP GT", "MARLOWE", "SALTWIND", "MUDHOOK", "APEX R", "STRADA", "VELOCE", "TIDELINE", "FLARE R", "NEON GT" };
+    static const char* const Marks[] = { "P225 60 R15", "P205 75 R15", "155 80 R13", "31 10 R15", "SPORT  R20", "RADIAL  R20", "GT  R17", "LM  R20", "SPORT  R20", "GT  R17" };
+    static const float Tallest[] = { 3.1f, 1.7f, 1.6f, 4.2f, 2.25f, 2.05f, 2.22f, 2.08f, 2.13f, 2.06f };                                            // of a letter
     static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Marks) == UE_ARRAY_COUNT(Sizes)
         && UE_ARRAY_COUNT(Tallest) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Faces) == UE_ARRAY_COUNT(Sizes)
         && UE_ARRAY_COUNT(Paints) == UE_ARRAY_COUNT(Sizes) && UE_ARRAY_COUNT(Sizes) == int32(Styles));
@@ -660,7 +681,8 @@ void Picture(EStyle Style, TArray<FColor>& Dots)
             const bool bName = U < .54f;
             // On the low-profile tyres just the raised casting catches wax.
             // The old white race lettering stays on the rest of the fleet.
-            const float NameStrength = Style == PhoneDial ? .132f : Style == CentreLock ? .16f : Style == SweptFive ? .097f : 1.f;
+            const float NameStrength = Style == PhoneDial ? .132f : Style == CentreLock ? .16f : Style == SweptFive ? .097f
+                : Style == EnduranceTen ? .35f : Style == SprintSix ? .17f : Style == SlottedDisc ? .113f : 1.f;
             const float Raised = bName ? Letter * FMath::SmoothStep(-.02f, .1f, -Away + .06f) : 0.f;
             Ink[I] = Style == Steel || Style == Cover ? Band * (.8f + .2f * Cloud) : Raised * (.78f + .22f * Cloud) * NameStrength;
         }

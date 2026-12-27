@@ -75,19 +75,49 @@ def sweep(pieces, shell, lod):
     return count, contacts, first
 
 
-def doors(pieces, shell, lod):
-    # With the short link unseated, both doors must clear the body for the
-    # entire opening arc. The closed seal itself intentionally touches.
+def smooth(first, last, t):
+    u = max(0., min(1., (t-first)/(last-first)))
+    return u*u*(3.-2.*u)
+
+
+def hinge(side, t):
+    # Match PalmCalimaLift::Swing, in cm. Packed vertices have already
+    # been reversed across X and Y in surface().
+    unseat = smooth(0., .102, t)
+    yaw = -side*4.1*smooth(0., .043, t)*(1.-smooth(.103, .259, t))
+    pitch = 77.*smooth(.286, 1., t)
+    forward = 2.6*unseat + 19.*smooth(.083, .335, t)
+    return rotate('Y', pitch) @ rotate('Z', yaw), [0., side*forward, .8*smooth(0., .076, t)]
+
+
+def doors(pieces, lod):
+    # The original closed seal has a small interference fit. Start checks
+    # once the pin has extended one cm. Include wheels, tyre and brake
+    # hardware in their normal parked positions for each side.
     samples = 0
     for k, side in ((1, -1), (2, 1)):
-        pivot, points, triangles = surface(pieces[k], lod)
-        released = pivot + [0., side*2., .8]
-        for half in range(4, 133):
-            angle = half/2
-            xyz = points @ rotate('Z', -angle*side).T + released
-            hits = shell.overlap(tree(xyz, triangles))
-            require(not hits, f'Door {k}, LOD {lod} touches at {angle} degrees')
+        body, triangles = [], []
+        first = 0
+        for which in ((0,3,5,8,10) if side<0 else (0,4,6,9,11)):
+            pivot, pts, cells = surface(pieces[which], lod)
+            body.append(pts+pivot)
+            triangles.extend((np.asarray(cells)+first).tolist())
+            first += len(pts)
+        shell = tree(np.vstack(body),triangles)
+        pivot, pts, cells = surface(pieces[k],lod)
+        reach = 1000.
+        for step in range(18,401):
+            rotation, offset = hinge(side, step/400.)
+            require(abs(offset[1]) >= 1., "Pin still seated")
+            xyz = pts @ rotation.T + pivot + offset
+            require(not shell.overlap(tree(xyz, cells)), f'Door {k} LOD {lod} touches at {step}/400')
+            require(np.abs(xyz[:,1]).max() < 133., 'Door outside the parking space')
+            # Nearest sampled vertex to the standing mark, no claim about a moving mesh.
+            leg = xyz[(xyz[:,2]>0.) & (xyz[:,2]<190.)]
+            reach = min(reach, np.linalg.norm(leg[:,:2] - [-40.,side*171.8],axis=1).min())
             samples += 1
+        require(reach >= 42., f'Door too close to standing mark: {reach:.2f} cm')
+        print(f'distance={lod} door={k} nearest_vertex={reach:.2f} cm')
     return samples
 
 
@@ -97,7 +127,7 @@ def check(filename):
     for lod in (0, 1, 2):
         center, points, triangles = surface(pieces[0], lod)
         shell = tree(points + center, triangles)
-        opened += doors(pieces, shell, lod)
+        opened += doors(pieces, lod)
         # Test the tyre topology actually packed at each distance.
         count, bad, first = sweep(pieces, shell, lod)
         print(f'distance={lod} poses={count} contacts={bad} first={first}', flush=True)
@@ -105,7 +135,7 @@ def check(filename):
         failed += bad
         total += count
     require(total == 11664 and failed == 0, f'{failed} contacts for {total} wheel poses')
-    require(opened == 774, 'Incomplete door sweep')
+    require(opened == 2298, 'Incomplete door sweep')
     print(f'Calima travel verified for {total} wheel and {opened} door poses')
 
 

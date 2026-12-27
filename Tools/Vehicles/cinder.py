@@ -365,7 +365,7 @@ def fit(car):
     scythe.chassis(car, COPPER)
     b = car.body
     for s, door, side in flanks(car):
-        flange(b, side, 125.52, 36, 17, 159, CARBON, 0.25, 2.4)
+        flange(b, side, 125.52, 36, 17, 159, CARBON, 0.25, 2.4, (14.6, 15.2, 13.2))
         flange(b, side, -138.33, 36, 8, 169, CARBON, 0.35, 2.75)
 
         def shoulder_intake(x, y):

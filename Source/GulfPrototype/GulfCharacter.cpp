@@ -5,6 +5,7 @@
 #include "Misc/Paths.h"
 #include "PalmWantedNow.h"
 #include "PalmArmory.h"
+#include "PalmBean.h"
 #include "PalmText.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -194,6 +195,7 @@ AGulfCharacter::AGulfCharacter()
 const TCHAR* FPalmArmory::Title(int32 Row)
 {
     if (PalmArmory::IsGun(Row)) return Arsenal[Row].Display;
+    if (Row == PalmArmory::Bean) return PalmText::Chinese() ? TEXT("豆橛子") : TEXT("YARDLONG");
     if (Row == PalmArmory::Grenade) return PalmText::Chinese() ? TEXT("手雷") : TEXT("GRENADES");
     return PalmText::Chinese() ? TEXT("防弹衣") : TEXT("BODY ARMOR");
 }
@@ -305,6 +307,7 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::T, IE_Pressed, this, &AGulfCharacter::Greet);
     Input->BindKey(EKeys::Y, IE_Pressed, this, &AGulfCharacter::Taunt);
     Input->BindKey(EKeys::Z, IE_Pressed, this, &AGulfCharacter::Melee);
+    Input->BindKey(EKeys::N, IE_Pressed, this, &AGulfCharacter::ToggleBean);
     Input->BindKey(EKeys::G, IE_Pressed, this, &AGulfCharacter::ThrowGrenade);
     Input->BindKey(EKeys::Q, IE_Pressed, this, &AGulfCharacter::Holster);
     Release(EKeys::Q, &AGulfCharacter::ReleaseHolsterKey);
@@ -546,6 +549,7 @@ float AGulfCharacter::Clearance() const
 void AGulfCharacter::ArmParachute(FVector ExitVelocity)
 {
     if (IsDead() || bBailout) return;
+    StowBean();
     bBailout=true;
     bHolstered=true; bGrenadeHand=false;
     bFiring=false;
@@ -628,7 +632,7 @@ void AGulfCharacter::UpdateWater()
         if (!bSwimming && Water.Depth >= Water.SwimDepth)
         {
 
-            CloseParachute(); bSwimming=true; bHolstered=true; bGrenadeHand=false; bFiring=false; EndAim();
+            StowBean(); CloseParachute(); bSwimming=true; bHolstered=true; bGrenadeHand=false; bFiring=false; EndAim();
             Move->SetMovementMode(MOVE_Flying);
             Move->Velocity.Z = 0.f;
             if (Water.bSplash) PalmAction::Sound(this,TEXT("splash_big"),.60f);
@@ -656,7 +660,7 @@ void AGulfCharacter::UpdateWater()
     const bool Offshore = PalmMap::Of(GetWorld()).bSeaRule && (P.Y>100.f*APalmController::Coast(P.X/100.f) || P.Y < -17600.f || FMath::Abs(P.X)>24000.f);
     if (!bSwimming && Offshore && P.Z < -8.f)
     {
-        CloseParachute(); bSwimming=true; bHolstered=true; bGrenadeHand=false; bFiring=false; EndAim();
+        StowBean(); CloseParachute(); bSwimming=true; bHolstered=true; bGrenadeHand=false; bFiring=false; EndAim();
         GetCharacterMovement()->SetMovementMode(MOVE_Flying);
         GetCharacterMovement()->StopMovementImmediately();
         PalmAction::Sound(this,TEXT("splash_big"),.60f);
@@ -685,7 +689,7 @@ void AGulfCharacter::BeginAim()
         bBoardAimHeld = false;
     }
 
-    if (!IsDead()) { bAiming=true; if (!bGrenadeHand) bHolstered=false; RefitEquipment(); UpdateView(); UpdateSpeed(); }
+    if (!IsDead()) { bAiming=true; if (!bGrenadeHand && !IsBeanInHand()) bHolstered=false; RefitEquipment(); UpdateView(); UpdateSpeed(); }
 }
 void AGulfCharacter::EndAim() { bAiming=false; UpdateView(); UpdateSpeed(); }
 void AGulfCharacter::ReleaseAim()
@@ -782,7 +786,11 @@ const TCHAR* AGulfCharacter::GetPrompt() const
     if (bStill && To.SizeSquared2D() < FMath::Square(190.) && (To.GetSafeNormal2D() | GetActorForwardVector()) > .5) Prompt = TEXT("F  ·  Talk");
     return Prompt;
 }
-FString AGulfCharacter::GetWeaponLabel() const { return bGrenadeHand ? TEXT("Grenades") : bHolstered ? TEXT("Unarmed") : FString(Arsenal[Slot].Display); }
+FString AGulfCharacter::GetWeaponLabel() const
+{
+    if (IsBeanInHand()) return FPalmArmory::Title(PalmArmory::Bean);
+    return bGrenadeHand ? TEXT("Grenades") : bHolstered ? TEXT("Unarmed") : FString(Arsenal[Slot].Display);
+}
 bool AGulfCharacter::Board(APalmVehicle& Car)
 {
     if (!Car.TryEnter(this)) return false;
@@ -815,7 +823,7 @@ void AGulfCharacter::PurchaseStock()
 void AGulfCharacter::Interact()
 {
     if (ShopRow != INDEX_NONE) { FPalmArmory::Leave(*this, true); return; }
-    if (FPalmArmory::CanTrade(*this)) { FPalmArmory::Browse(*this, Slot); return; }
+    if (FPalmArmory::CanTrade(*this)) { FPalmArmory::Browse(*this, IsBeanInHand() ? PalmArmory::Bean : Slot); return; }
     if (IsDead() || GetWorld()->GetTimeSeconds()<NextInteractAt) return;
     if (BoardCar.IsValid()) return;
     if (bBailout)
@@ -825,6 +833,7 @@ void AGulfCharacter::Interact()
     }
     if (auto* Vehicle = APalmVehicle::FindNearest(this))
     {
+        StowBean();
         if (Board(*Vehicle)) return;
         WantsCarUntil = GetWorld()->GetTimeSeconds() + 2.5;
         UE_LOG(LogTemp, Display, TEXT("PALM_DOOR waits car=%s kmh=%.1f ground=%d"), *Vehicle->GetDisplayName(), Vehicle->GetSpeedKmh(), GetCharacterMovement()->IsMovingOnGround() ? 1 : 0);
@@ -865,10 +874,59 @@ void AGulfCharacter::Taunt()
         if (Ped) { Ped->Speak(this,false); UPalmGaze::Talk(this,Ped,2.f); UPalmGaze::Say(this,1.3f); }
     }
 }
+void AGulfCharacter::StowBean()
+{
+    if (!BeanGrip) return;
+    BeanGrip->Store();
+    BeanGrip.Reset();
+    bFiring=false;
+    ShotWaits=0;
+    EndAim();
+    UE_LOG(LogTemp,Display,TEXT("PALM_BEAN stowed cash=%d mask=%u"),Cash,OwnedArms);
+}
+
+void AGulfCharacter::ToggleBean()
+{
+    if (ShopRow!=INDEX_NONE) { FPalmArmory::Browse(*this,PalmArmory::Bean); return; }
+    if (BeanGrip) { StowBean(); return; }
+    const auto* Shop=FPalmArmory::Find(GetWorld());
+    if (!Shop || !CanHoldWheel() || bWheel || IsWheelOpen() || PalmStagger::IsDown(*this)) return;
+    if (!PalmArmory::HasBean(OwnedArms))
+    {
+        Feedback(FString(PalmText::Chinese() ? TEXT("豆橛子  ·  请到 ") : TEXT("Yardlong  /  ")) + FPalmArmory::Brand,1.8f);
+        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN locked cash=%d mask=%u"),Cash,OwnedArms);
+        return;
+    }
+    BeanGrip=FPalmBeanGrip::Take(*this,*Camera,Shop->Produce);
+    if (!BeanGrip) return;
+    bHolstered=true;
+    bGrenadeHand=false;
+    bFiring=false;
+    bHipFire=false;
+    ShotWaits=0;
+    ReloadEnds=0.;
+    EndAim();
+    PalmAction::Sound(this,TEXT("weapon_switch"),.32f);
+    Feedback(PalmText::Chinese() ? TEXT("豆橛子   ·   左键挥打   ·   店外红沙袋试用")
+        : TEXT("Yardlong   /   LMB swing   /   Red practice bag outside"),2.5f);
+    UE_LOG(LogTemp,Display,TEXT("PALM_BEAN equipped links=%d cash=%d mask=%u clip=%d reserve=%d"),
+        FPalmBeanGrip::Links,Cash,OwnedArms,Clips[Slot],Reserves[Slot]);
+}
+
 void AGulfCharacter::Melee()
 {
     if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, PalmArmory::Vest); return; }
-    if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation())) return;
+    if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation()))
+    {
+        if (IsBeanInHand()) Feedback(PalmText::Chinese() ? TEXT("请到店外的红沙袋试用") : TEXT("Try the red bag outside"),1.5f);
+        return;
+    }
+    if (IsBeanInHand())
+    {
+        if (CanHoldWheel() && !bWheel && !IsWheelOpen() && !PalmStagger::IsDown(*this))
+            FPalmMelee::Swing(*this,Motion);
+        return;
+    }
     if (FPalmMelee::Enabled()) { FPalmMelee::Swing(*this, Motion); return; }
     if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     NextFire=GetWorld()->GetTimeSeconds()+.65f;
@@ -888,6 +946,7 @@ void AGulfCharacter::ThrowGrenade()
     }
     if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     if (Grenades<=0) { Feedback(TEXT("No grenades"),1.6f); return; }
+    StowBean();
     if (!FacesShot()) { ShotWaits=2; return; }
     --Grenades;
     NextFire=GetWorld()->GetTimeSeconds()+.8f;
@@ -919,6 +978,7 @@ void AGulfCharacter::SelectSlot(int32 Index)
         Feedback(FString(PalmText::Chinese() ? TEXT("尚未购入  ·  请到 ") : TEXT("Available at ")) + FPalmArmory::Brand, 1.6f);
         return;
     }
+    StowBean();
     if (Slot!=Index || bHolstered || bGrenadeHand) PalmAction::Sound(this,TEXT("weapon_switch"),.5f);
     Slot=Index; bHolstered=false; bGrenadeHand=false; ReloadEnds=0.; RefitEquipment();
 
@@ -931,6 +991,7 @@ void AGulfCharacter::Holster()
     if (bHolsterKeyDown) return;
     bHolsterKeyDown=true;
     PalmAction::Sound(this,TEXT("weapon_switch"),.4f);
+    if (IsBeanInHand()) { StowBean(); return; }
     if (bGrenadeHand) { bGrenadeHand=false; bFiring=false; RefitEquipment(); return; }
     bHolstered=!bHolstered; bFiring=false; ReloadEnds=0.;
     if (bHolstered) EndAim();
@@ -1002,6 +1063,7 @@ void AGulfCharacter::CloseWeaponWheel(const TCHAR* Why, bool bTake)
 }
 void AGulfCharacter::TakeFromWheel(int32 Sector)
 {
+    if (Sector==0 && IsBeanInHand()) { StowBean(); return; }
     if (Sector==InHandSector()) return;
     if (Sector==0)
     {
@@ -1011,6 +1073,7 @@ void AGulfCharacter::TakeFromWheel(int32 Sector)
     else if (Sector==7)
     {
         if (Grenades<=0) { Feedback(TEXT("No grenades"),1.6f); return; }
+        StowBean();
         bGrenadeHand=true; bHolstered=true; bFiring=false; ReloadEnds=0.;
         RefitEquipment();
     }
@@ -1360,6 +1423,7 @@ void AGulfCharacter::StartFire()
         if (FPalmWeaponWheel::Fix()&1) Wheel->AddMouse(WheelAxis(GetController(),EKeys::MouseX),WheelAxis(GetController(),EKeys::MouseY));
         CloseWeaponWheel(TEXT("released"),true);
     }
+    if (IsBeanInHand()) { Melee(); return; }
     if (!bWheel && !IsDead()) { bFiring=true; if (bGrenadeHand) ThrowGrenade(); else if(bHolstered) Melee(); else FireOnce(); }
 }
 void AGulfCharacter::EndFire() { bFiring=false; }
@@ -1544,6 +1608,7 @@ float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AControl
     Health=FMath::Max(0.f,Health-Applied+Absorbed);
     if (IsDead())
     {
+        StowBean();
         CloseParachute();
         bFiring=false; EndAim(); bWheel=false;
         CloseWeaponWheel(TEXT("dead"));
@@ -1597,6 +1662,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
     Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0; HurtAt=-10;
+    StowBean();
     Health=100; Armor=0; bSwimming=false; bChute=false; bFiring=false; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;
@@ -1660,6 +1726,8 @@ void AGulfCharacter::Tick(float Dt)
         if (Slot || bGrenadeHand) SelectSlot(0);
         UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
     }
+    if (BeanGrip && (!IsPlayerControlled() || IsDead() || bBailout || bSwimming || BoardCar.IsValid() || BoardPace!=0))
+        StowBean();
     if (ShopRow != INDEX_NONE && !FPalmArmory::CanTrade(*this)) FPalmArmory::Leave(*this, false);
     EaseAim(Dt);
     if (IsDead() || !IsPlayerControlled()) { JumpIn = 0.f; JumpAsks = 0; }

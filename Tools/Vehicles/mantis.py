@@ -20,6 +20,7 @@ from mantis_metal import (
     AXLE, BOTH, CHAIN, COAL, DAWN, GUM, INK, NUT, UP, X, Y, Steel, tint,
 )
 from mantis_treads import running_gear
+from mantis_trim import livery
 
 ASSET = Path(__file__).resolve().parents[2] / "Resources/PalmDetail/Mantis07.phr"
 STONE = (.218, .212, .188, .79, .035)
@@ -84,6 +85,7 @@ def parts(near):
         hull(cut)
         crown(cut)
         running_gear(cut)
+        livery(cut)
         if near:
             cut.insides()
         halves.append(cut)

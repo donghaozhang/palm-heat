@@ -61,7 +61,23 @@ void AGulfCharacter::FitFirstPerson()
         const FRotator Turn(-1.3*Hip+Kick*Weight*(Short?7.7:5.8)+Loading*14.5-Seat*1.55,
             90.-Hip*(Short?6.1:7.8)+Sway*Rest*.68-Loading*9.,
             -Hip*4.18-Loading*27.+Kick*2.);
-        Equipment->SetRelativeTransform(FTransform(Turn,At,FVector(Scale)));
+        FQuat Orientation=Turn.Quaternion();
+        if (const auto* Gallery=FPalmArmory::Find(GetWorld());
+            Gallery && !Gallery->Feed.Live() && Gallery->OnLine(GetActorLocation()))
+        {
+            // Let the item and the gloved grip hinge together out of the way
+            // of the print. The movement ends exactly at the live interlock.
+            using EFeed=FPalmRangeFeed::EPhase;
+            const auto& Feed=Gallery->Feed;
+            const double Elapsed=Now-Feed.Since;
+            const double Low=Feed.Phase==EFeed::Collect?FMath::SmoothStep(0.,.4,Elapsed):
+                Feed.Phase==EFeed::Return?1.-FMath::SmoothStep(Feed.Travel-.5,Feed.Travel,Elapsed):1.;
+            const FVector Pivot(19.,9.,-14.);
+            const FQuat Down=FRotator(-16.*Low,6.*Low,-7.*Low).Quaternion();
+            At=Pivot+Down.RotateVector(At-Pivot)+FVector(-1.,2.4,-4.7)*Low;
+            Orientation=Down*Orientation;
+        }
+        Equipment->SetRelativeTransform(FTransform(Orientation,At,FVector(Scale)));
     }
     ViewGrip->SetRelativeLocationAndRotation(Equipment->GetRelativeLocation(),Equipment->GetRelativeRotation());
 }

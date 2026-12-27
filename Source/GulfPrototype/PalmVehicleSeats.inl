@@ -1,5 +1,5 @@
         {TEXT("Calima"), FVector(40.2,0,30.6), FVector(74.2,-14.6,71), FVector(74.2,14.6,71),
-            FVector(111,-9,21.6), FVector(111,9,21.6), 24.f, -1.f, true},
+            FVector(111,-9,21.6), FVector(111,9,21.6), -40.f, -1.f, true},
         {TEXT("Ambulance"), FVector(138,-50,110), FVector(180,-70,140), FVector(180,-30,140), FVector(187,-64,86), FVector(187,-36,86)},
         {TEXT("BoxTruck"), FVector(180,-52,150), FVector(222,-72,180), FVector(222,-32,180), FVector(229,-66,126), FVector(229,-38,126)},
         {TEXT("Brisa"), FVector(-9,-35,46), FVector(33,-55,76), FVector(33,-15,76), FVector(40,-49,22), FVector(40,-21,22)},

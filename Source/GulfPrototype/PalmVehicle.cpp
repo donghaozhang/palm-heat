@@ -524,7 +524,24 @@ bool APalmVehicle::ConfigureDoors(const FString& MeshPrefix)
 void APalmVehicle::SetDoorOpening(float Side, float Fraction)
 {
     if (auto* Door = Side < 0.f ? LeftDoor.Get() : RightDoor.Get())
-        Door->SetRelativeRotation(FRotator(0, 180.f - Side * 66.f * FMath::Clamp(Fraction, 0.f, 1.f), 0));
+    {
+        const float Degrees = 66.f * FMath::Clamp(Fraction, 0.f, 1.f);
+        const FRotator Swing(0, 180.f - Side * Degrees, 0);
+        if (ActorHasTag(TEXT("Calima")))
+        {
+            // A short two-link hinge unseats the seal and raises the lower
+            // edge 8 mm before the long door clears the sill. Recover the
+            // closed pivot from the last pose even on an interrupted exit.
+            const auto Offset = [Side](double Yaw)
+            {
+                const double Angle = FMath::Abs(FRotator::NormalizeAxis(Yaw - 180.));
+                return FVector(0., 2. * Side, .8) * FMath::SmoothStep(0., 2., Angle);
+            };
+            const FVector Hinge = Door->GetRelativeLocation() - Offset(Door->GetRelativeRotation().Yaw);
+            Door->SetRelativeLocationAndRotation(Hinge + Offset(Swing.Yaw), Swing);
+        }
+        else Door->SetRelativeRotation(Swing);
+    }
     FPalmRide::Door(*this, Side, Fraction);
 }
 
@@ -1359,13 +1376,6 @@ void APalmVehicle::Animate(float Dt)
         FMath::RInterpTo(ModelRoot->GetRelativeRotation(), BodyAttitude, Dt, 5.f));
     UPalmCarWreck::After(*this, Dt);
     if (bSprung) FPalmRide::Wheels(*this);
-    if (ActorHasTag(TEXT("Calima")))
-    {
-        const bool bSlowing=bBrake || (Speed>120.f && Throttle<-.1f);
-        PalmCalima::Drive(Body,Parts,Extras,Road.SteerAngle,bSlowing,Driver!=nullptr);
-        if (Rider && Driver && !IsBoarding() && FPalmDriverFit::On())
-            FPalmDriverFit::Steer(*Rider,GetBodyKey(),Road.SteerAngle*3.2f);
-    }
     FTransform Frame = ModelRoot->GetComponentTransform();
     if (Kind == EPalmVehicleKind::Bike)
     {
@@ -1394,6 +1404,13 @@ void APalmVehicle::Animate(float Dt)
             const FQuat Bent = FRotator(0, Side * Wheel.Damage * 4.f, Side * Wheel.Damage * 10.f).Quaternion();
             Parts[Wheel.Part]->SetRelativeRotation(Bent * Parts[Wheel.Part]->GetRelativeRotation().Quaternion());
         }
+    }
+    if (ActorHasTag(TEXT("Calima")))
+    {
+        const bool bSlowing=bBrake || (Speed>120.f && Throttle<-.1f);
+        PalmCalima::Drive(Body,Parts,Extras,Road.SteerAngle,bSlowing,Driver!=nullptr);
+        if (Rider && Driver && !IsBoarding() && FPalmDriverFit::On())
+            FPalmDriverFit::Steer(*Rider,GetBodyKey(),Road.SteerAngle*3.2f);
     }
     if(Driver)
     {

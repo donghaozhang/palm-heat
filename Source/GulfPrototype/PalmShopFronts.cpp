@@ -1,4 +1,5 @@
 #include "PalmShopFronts.h"
+#include "PalmArmory.h"
 
 #include "PalmCityState.h"
 #include "PalmFrontage.h"
@@ -150,6 +151,7 @@ void UPalmShopFronts::Deinitialize()
 
 void UPalmShopFronts::Clear()
 {
+    Counter.Reset();
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
     Kept.Reset();
@@ -639,6 +641,8 @@ bool UPalmShopFronts::Raise()
         for (const FShopAt& Shop : Shops) { ++Kinds[Shop.Is.Quarter % PalmShopShapes::Quarters]; Shut += Shop.Is.bShut ? 1 : 0; Bare += Shop.Gap > 0.f ? 1 : 0; }
         UE_LOG(LogTemp, Display, TEXT("PALM_SHOPFRONTS done shops=%d shut=%d gaps=%d quarters=%d/%d/%d/%d/%d/%d tris=%d hems=%d paint_ms=%.0f build_ms=%.0f"), Shops.Num(), Shut, Bare,
             Kinds[0], Kinds[1], Kinds[2], Kinds[3], Kinds[4], Kinds[5], Tris, Cloth ? 1 : 0, Took * 1000., Seconds * 1000.);
+        if (PalmMap::Of(GetWorld()).bBeachMaps && Street.Num() >= FPalmModel::Slots)
+            Counter = FPalmArmory::Raise(*Holder, {Street[0].Get(), Street[1].Get(), Street[2].Get()});
         Stage = EStage::Stands;
         break;
     }
@@ -667,6 +671,7 @@ void UPalmShopFronts::Tick(float DeltaSeconds)
     const APlayerController* const PC = World->GetFirstPlayerController();
     if (Black.bNow || World->IsPaused() || !PC || !PC->PlayerCameraManager) return;
     if (const float Want = FMath::Clamp(CVarShopGlow.GetValueOnGameThread(), 0.f, 4.f); Want != Glow) { Glow = Want; Light(); }
+    if (Counter) Counter->Tick(World->GetTimeSeconds());
     Hours();
     if (const float Wet = bFine ? FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f) : 0.f; FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
     {

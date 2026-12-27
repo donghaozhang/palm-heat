@@ -34,12 +34,12 @@ struct FPierDress
     bool Has(EPiece Piece) const { return Ready[Piece].IsValid(); }
 
     // Books and the standing lamp. Same frame as the shop fittings.
-    static void Small(FPalmModel& M)
+    static void Small(FPalmModel& M,bool bShelf)
     {
         M.bInside=false;
         const Ink Cloth[]={Ink::Wine,Ink::Navy,Ink::Bone,Ink::Forest,Ink::Tan,Ink::Navy,Ink::Brick,Ink::Slate,Ink::Bone,Ink::Wine,Ink::Olive,Ink::Navy};
         double R=454.;
-        for (int32 I=0;I<UE_ARRAY_COUNT(Cloth);++I)
+        for (int32 I=0;bShelf && I<UE_ARRAY_COUNT(Cloth);++I)
         {
             const double W=1.35+.27*((I*5)%4), H=9.6+.7*((I*7)%5), D=7.3+.45*((I*3)%4);
             R+=W;
@@ -49,7 +49,7 @@ struct FPierDress
         }
         M.Origin={497.,0.,-39.8};
         const Ink Cover[]={Ink::Navy,Ink::Coral,Ink::Bone};
-        for (int32 I=0;I<3;++I)
+        for (int32 I=0;bShelf && I<3;++I)
         {
             M.Yaw=-7.+I*9.;
             M.Box({0.,65.9+I*1.9,0.},{11.-I*.8,.93,7.8-I*.4},Cover[I]);
@@ -99,15 +99,15 @@ struct FPierDress
         auto* const Slab=Put(Floor,FTransform::Identity,false,4400.f);
         auto* const Pile=Put(Rug,FTransform::Identity,false,3420.f);
         Put(Linen,FTransform::Identity,true,3420.f);
-        Put(Leaves,FTransform::Identity,true,2830.f);
+        if (Has(Plaster)) Put(Leaves,FTransform::Identity,true,2830.f);          // it grows out of the pot, which is with the plaster
         // One small plant twice, turned, fills the pot on the console.
-        for (int32 I=0;I<2;++I)
+        for (int32 I=0;I<2 && Has(Wood) && Has(Plaster);++I)
             Put(Fern,FTransform(FRotator(0.,I*128.+20.,0.),Local(527.,76.6-I*.7,-39.6),FVector(I?1.02:1.26)),false,1500.f);
         Put(Extinguisher,FTransform(FRotator(0.,180.,0.),Local(62.,.45,-46.)),false,1900.f);
         // Hung from the ceiling by its own bracket, upside down.
         Put(Camera,FTransform(FRotator(0.,135.,180.),Local(652.,327.2,-84.)),false,1900.f);
         FPalmModel Detail;
-        Small(Detail);
+        Small(Detail,Has(Wood));
         const auto Cast=FPalmCast::Of(Detail);
         if (Place(Holder,Cast.Mesh(&Holder,Skins),Frame,false,2830.f)) { ++Count; Tris+=Cast.Tris; }
         // The standing lamp only warms the corner. No shadow of its own.
@@ -145,10 +145,10 @@ struct FPierDress
             for (int32 I=0;I<Stands.Num();++I)
                 if (I<2) Under(Stands[I],62.,58.,.42,.42,.62);
                 else Under(Stands[I],46.,102.,.5,.7,.42);
-            Under(FTransform(Local(496.,.5,-38.)),22.,60.,.4,.74,.6);
-            Under(FTransform(Local(669.5,.5,-53.)),24.,24.,.42,.42,.72);
+            if (Has(Wood)) Under(FTransform(Local(496.,.5,-38.)),22.,60.,.4,.74,.6);
+            if (Has(Plaster)) Under(FTransform(Local(669.5,.5,-53.)),24.,24.,.42,.42,.72);
             Under(FTransform(Local(669.,.5,-290.)),19.,19.,.4,.4,.55);
-            Under(FTransform(Local(687.,.5,-165.)),17.,140.,.1,.93,.5);
+            Under(FTransform(Local(687.,.5,-165.)),140.,17.,.93,.1,.5);
             Under(FTransform(Local(349.,.5,-26.)),17.,325.,.1,.96,.5);
         }
         UE_LOG(LogTemp,Display,TEXT("PALM_PIER_DRESS pieces=%d of 12 tris=%d contacts=%d wood=%d floor=%d rug=%d ms=%.0f"),

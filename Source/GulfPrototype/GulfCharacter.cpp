@@ -227,7 +227,8 @@ void AGulfCharacter::BeginPlay()
     // Keep sandbox saves and other maps intact. Apply a light start only
     // once, after there is a real counter where the player can buy equipment.
     bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"))
-        || FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"))
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmRangeStart"));
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
     for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
     if (!StartingAppearance.IsNull())
@@ -2158,7 +2159,8 @@ void AGulfCharacter::Tick(float Dt)
             // A separate, opt-in practice entry. Normal starts still buy
             // the bundle over the counter. Never force a swing or a reset.
             const bool Demo = Store->Exhibit && FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
-            if (!Demo || CanHoldWheel())
+            const bool Visit=!Demo && FParse::Param(FCommandLine::Get(),TEXT("PalmRangeStart"));
+            if ((!Demo && !Visit) || CanHoldWheel())
             {
                 bStarterPending = false;
                 if (FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit")))
@@ -2168,6 +2170,24 @@ void AGulfCharacter::Tick(float Dt)
                     for (int32 I = 1; I < PalmArmory::Guns; ++I) Clips[I] = Reserves[I] = 0;
                     if (Slot || bGrenadeHand) SelectSlot(0);
                     UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
+                }
+                if (Visit && Store->Target[1].IsValid())
+                {
+                    // Offset from the real centre lane. The surveyed deck
+                    // height is set by the tenant when its floor is fitted.
+                    const double Across=Store->Frame.InverseTransformPosition(
+                        Store->Target[1]->GetComponentLocation()).Y;
+                    const FVector Start=Store->Frame.TransformPosition(FVector(-567.,Across,134.));
+                    const FRotator Facing=Store->Frame.TransformVectorNoScale(-FVector::ForwardVector).Rotation();
+                    if (TeleportTo(Start,Facing))
+                    {
+                        GetCharacterMovement()->StopMovementImmediately();
+                        GetController()->SetControlRotation(Facing);
+                        bFirstPerson=true;
+                        SelectSlot(0);
+                        UE_LOG(LogTemp,Display,TEXT("PALM_BAYS visit lane=2 online=%d first=%d cash=%d"),
+                            int32(Store->OnLine(GetActorLocation())),int32(bFirstPerson),Cash);
+                    }
                 }
                 if (Demo)
                 {

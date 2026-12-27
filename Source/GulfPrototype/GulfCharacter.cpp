@@ -288,6 +288,7 @@ bool AGulfCharacter::ApplyPreset(int32 Index)
 
 void AGulfCharacter::CyclePreset(int32 Dir)
 {
+    if (LoungeRest.Active()) return;
     const int32 Start = PresetIndex == INDEX_NONE ? (Dir > 0 ? -1 : 0) : PresetIndex;
     for (int32 N = 0; N < Presets.Num(); ++N)
     {
@@ -365,6 +366,7 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 
 void AGulfCharacter::MoveForward(float V)
 {
+    if (LoungeRest.Active()) { LoungeRest.Move(V); return; }
     GlideForward=V;
 
     if (BoardCar.IsValid() && !BoardWalkKey(V, BoardHeld.X, BoardUpSince.X))
@@ -377,6 +379,7 @@ void AGulfCharacter::MoveForward(float V)
 }
 void AGulfCharacter::MoveRight(float V)
 {
+    if (LoungeRest.Active()) { LoungeRest.Move(V); return; }
     GlideTurn=V;
     if (BoardCar.IsValid() && !BoardWalkKey(V, BoardHeld.Y, BoardUpSince.Y))
     {
@@ -486,21 +489,23 @@ static float WheelAxis(const AController* Pilot, const FKey& Axis)
 }
 void AGulfCharacter::Turn(float V)
 {
+    if (LoungeRest.Active()) { LoungeRest.Look = FMath::Clamp(LoungeRest.Look + V, -52.f, 52.f); return; }
     if (IsWheelOpen()) { Wheel->AddMouse(WheelAxis(GetController(),EKeys::MouseX),0.f); return; }
     if (Wheel.IsValid() && Wheel->ClosedFrame==GFrameCounter) return;
     if (!bWheel && FMath::Abs(V)<=75.f) AddControllerYawInput(V);
 }
 void AGulfCharacter::LookUp(float V)
 {
+    if (LoungeRest.Active()) { LoungeRest.Tilt = FMath::Clamp(LoungeRest.Tilt + V, -26.f, 20.f); return; }
     if (IsWheelOpen()) { Wheel->AddMouse(0.f,WheelAxis(GetController(),EKeys::MouseY)); return; }
     if (Wheel.IsValid() && Wheel->ClosedFrame==GFrameCounter) return;
     if (!bWheel && FMath::Abs(V)<=75.f) AddControllerPitchInput(-V);
 }
-void AGulfCharacter::StartSprint() { bSprinting=true; UpdateSpeed(); }
+void AGulfCharacter::StartSprint() { if (LoungeRest.Active()) return; bSprinting=true; UpdateSpeed(); }
 void AGulfCharacter::EndSprint() { bSprinting=false; UpdateSpeed(); }
-void AGulfCharacter::StartWalk() { bWalking=true; UpdateSpeed(); }
+void AGulfCharacter::StartWalk() { if (LoungeRest.Active()) return; bWalking=true; UpdateSpeed(); }
 void AGulfCharacter::EndWalk() { bWalking=false; UpdateSpeed(); }
-void AGulfCharacter::ToggleCrouch() { if (!IsDead() && !bSwimming) { if (bIsCrouched) UnCrouch(); else { PalmRun2Game::CrouchAsked(*this); Crouch(); } } }
+void AGulfCharacter::ToggleCrouch() { if (LoungeRest.Active()) return; if (!IsDead() && !bSwimming) { if (bIsCrouched) UnCrouch(); else { PalmRun2Game::CrouchAsked(*this); Crouch(); } } }
 void AGulfCharacter::UpdateSpeed()
 {
 
@@ -515,6 +520,7 @@ void AGulfCharacter::UpdateSpeed()
 }
 void AGulfCharacter::PlayerJump()
 {
+    if (LoungeRest.Active()) { LoungeRest.Stand(); return; }
     if (IsDead()) return;
     if (bBailout)
     {
@@ -710,6 +716,7 @@ void AGulfCharacter::UpdateWater()
 }
 void AGulfCharacter::BeginAim()
 {
+    if (LoungeRest.Active()) return;
     if (ShopRow != INDEX_NONE) return;
 
     const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.;
@@ -729,7 +736,7 @@ void AGulfCharacter::ReleaseAim()
     if (bBoardAimHeld) { if (BoardAimUpSince < 0. && GetWorld()) BoardAimUpSince = GetWorld()->GetTimeSeconds(); return; }
     EndAim();
 }
-void AGulfCharacter::ToggleCamera() { bFirstPerson=!bFirstPerson; UpdateView(); }
+void AGulfCharacter::ToggleCamera() { if (LoungeRest.Active()) return; bFirstPerson=!bFirstPerson; UpdateView(); }
 void AGulfCharacter::PlaceCamera()
 {
     // Out of AimView and never out of the arm itself: what keeps the camera clear of walls moves the arm as well, and takes what it did not write for the new length.
@@ -797,6 +804,7 @@ const TCHAR* AGulfCharacter::GetPrompt() const
     if (Now < NextPromptAt) return Prompt;
     NextPromptAt = Now + .12;
     Prompt = TEXT("");
+    if (LoungeRest.Active()) return Prompt = PalmText::Chinese() ? TEXT("F  ·  起身") : TEXT("F  ·  Stand");
     if (IsDead() || !InputEnabled() || BoardCar.IsValid() || !GetCharacterMovement()->IsMovingOnGround()) return Prompt;
     if (FPalmArmory::CanTrade(*this))
     {
@@ -805,6 +813,7 @@ const TCHAR* AGulfCharacter::GetPrompt() const
     }
     if (const auto* Shop = FPalmArmory::Find(GetWorld()); Shop && Shop->Exhibit && Shop->Exhibit->CanDrive()
         && Shop->Exhibit->InReach(GetActorLocation())) return Prompt; // the 07 strip also describes the swing
+    if (FPalmLoungeRest::Nearby(*this)) return Prompt = PalmText::Chinese() ? TEXT("F  ·  坐下") : TEXT("F  ·  Sit");
     if (APalmVehicle::FindNearest(this)) return Prompt = TEXT("F  ·  Get in");
     const APalmPopulation* Pop = APalmPopulation::Find(GetWorld());
     const APalmPed* Ped = Pop ? Pop->Closest(GetActorLocation(), 320.f) : nullptr;
@@ -858,11 +867,13 @@ void AGulfCharacter::PurchaseStock()
 }
 void AGulfCharacter::Interact()
 {
+    if (LoungeRest.Active()) { LoungeRest.Stand(); return; }
     if (ShopRow != INDEX_NONE) { FPalmArmory::Leave(*this, true); return; }
     if (FPalmArmory::CanTrade(*this)) { FPalmArmory::Browse(*this, bBlade ? PalmArmory::Blade : IsBeanInHand() ? PalmArmory::Bean :
         bGrenadeHand ? PalmArmory::Grenade : PalmArmory::RowFor(Slot)); return; }
     if (FPalmArmory::RestoreExhibit(*this)) return;
     if (IsDead() || GetWorld()->GetTimeSeconds()<NextInteractAt) return;
+    if (LoungeRest.Sit(*this)) return;
     if (BoardCar.IsValid()) return;
     if (bBailout)
     {
@@ -908,6 +919,7 @@ void AGulfCharacter::Interact()
 }
 void AGulfCharacter::Greet()
 {
+    if (LoungeRest.Active()) return;
     if (!IsDead()) if (auto* Pop = APalmPopulation::Find(GetWorld()))
     {
         APalmPed* Ped = UPalmGaze::Meant(*this, 500.f);
@@ -924,6 +936,7 @@ void AGulfCharacter::Greet()
 }
 void AGulfCharacter::Taunt()
 {
+    if (LoungeRest.Active()) return;
     if (!IsDead()) if (auto* Pop = APalmPopulation::Find(GetWorld()))
     {
         APalmPed* Ped = UPalmGaze::Meant(*this, 500.f);
@@ -933,6 +946,7 @@ void AGulfCharacter::Taunt()
 }
 void AGulfCharacter::UseAnnexKey(const FKey& Key)
 {
+    if (LoungeRest.Active()) return;
     if (!CanHoldWheel()) return;
     if (Key==EKeys::J)
     {
@@ -948,6 +962,7 @@ void AGulfCharacter::UseAnnexKey(const FKey& Key)
 
 void AGulfCharacter::ToggleBlade()
 {
+    if (LoungeRest.Active()) return;
     if (ShopRow!=INDEX_NONE) { FPalmArmory::Browse(*this,PalmArmory::Blade); return; }
     if (bBlade) { StowBlade(); return; }
     if (!CanHoldWheel() || bWheel || IsWheelOpen() || PalmStagger::IsDown(*this)) return;
@@ -1024,6 +1039,7 @@ void AGulfCharacter::StowHandTools()
 
 void AGulfCharacter::ToggleBean()
 {
+    if (LoungeRest.Active()) return;
     if (IsWheelOpen()) { bAnnex=true; Wheel->Jump(7); return; }
     if (ShopRow!=INDEX_NONE) { FPalmArmory::Browse(*this,PalmArmory::Bean); return; }
     if (BeanGrip) { StowHandTools(); return; }
@@ -1062,6 +1078,7 @@ void AGulfCharacter::ToggleBean()
 
 void AGulfCharacter::Melee()
 {
+    if (LoungeRest.Active()) return;
     if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, PalmArmory::Vest); return; }
     if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation()))
     {
@@ -1091,6 +1108,7 @@ void AGulfCharacter::Melee()
 }
 void AGulfCharacter::ThrowGrenade()
 {
+    if (LoungeRest.Active()) return;
     // In the wheel, G is a selection, never a live throw. Dedicated
     // keys and mouse sectors share the release/commit path.
     if (IsWheelOpen()) { bAnnex=false; Wheel->Jump(7); return; }
@@ -1173,6 +1191,7 @@ void AGulfCharacter::TickToss(double Now)
 
 void AGulfCharacter::GrenadeAtWheel()
 {
+    if (LoungeRest.Active()) return;
     if (IsDead() || Grenades<=0) return;
     --Grenades;
     PalmAction::Sound(this,TEXT("grenade_throw"));
@@ -1185,6 +1204,7 @@ void AGulfCharacter::GrenadeAtWheel()
 }
 void AGulfCharacter::SelectSlot(int32 Index)
 {
+    if (LoungeRest.Active()) return;
     if (IsDead() || Index<0 || Index>=UE_ARRAY_COUNT(Arsenal)) return;
     if (!PalmArmory::Has(OwnedArms, Index))
     {
@@ -1203,6 +1223,7 @@ void AGulfCharacter::SelectSlot(int32 Index)
 void AGulfCharacter::ReleaseHolsterKey() { bHolsterKeyDown=false; }
 void AGulfCharacter::Holster()
 {
+    if (LoungeRest.Active()) return;
     if (ShopRow != INDEX_NONE) { FPalmArmory::Leave(*this, false); return; }
     if (bHolsterKeyDown) return;
     bHolsterKeyDown=true;
@@ -1215,7 +1236,7 @@ void AGulfCharacter::Holster()
     RefitEquipment();
 }
 
-void AGulfCharacter::WheelOn() { if (ShopRow != INDEX_NONE) return; if (FPalmWeaponWheel::Enabled()) { OpenWheel(); return; } if (!IsDead()) bWheel=true; }
+void AGulfCharacter::WheelOn() { if (LoungeRest.Active()) return; if (ShopRow != INDEX_NONE) return; if (FPalmWeaponWheel::Enabled()) { OpenWheel(); return; } if (!IsDead()) bWheel=true; }
 void AGulfCharacter::WheelOff() { bWheel=false; WheelKeyUp(); }
 void AGulfCharacter::NextWeapon()
 {
@@ -1240,6 +1261,7 @@ int32 AGulfCharacter::InHandSector() const
 
 bool AGulfCharacter::CanHoldWheel() const
 {
+    if (LoungeRest.Active()) return false;
     const UWorld* World=GetWorld();
     const APalmController* Screens=Cast<APalmController>(GetController());
     if ((World && World->IsPaused()) || (Screens && Screens->GetScreen()!=EPalmScreen::Playing)) return false;
@@ -1711,6 +1733,7 @@ void AGulfCharacter::SoundLater(FTimerHandle& When,FName Name,float Volume,float
 }
 void AGulfCharacter::Reload()
 {
+    if (LoungeRest.Active()) return;
     if (ShopRow != INDEX_NONE) return;
     if (IsDead() || bHolstered || ReloadEnds>0. || Clips[Slot]>=Arsenal[Slot].Capacity || Reserves[Slot]<=0) return;
     BurstClock.Reset();
@@ -1724,6 +1747,7 @@ void AGulfCharacter::Reload()
 
 void AGulfCharacter::StartFire()
 {
+    if (LoungeRest.Active()) return;
     if (ShopRow != INDEX_NONE) return;
 
     if (IsWheelOpen())
@@ -1741,6 +1765,7 @@ void AGulfCharacter::EndFire() { bFiring=false; BurstClock.Reset(); }
 
 void AGulfCharacter::CallRange()
 {
+    if (LoungeRest.Active()) return;
     if (!IsPlayerControlled() || IsDead() || IsWeaponWheelOpen() || ShopRow!=INDEX_NONE ||
         bSwimming || bBailout || BoardCar.IsValid() || BoardPace!=0) return;
     auto* Gallery=FPalmArmory::Find(GetWorld());
@@ -1753,6 +1778,7 @@ void AGulfCharacter::CallRange()
 void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 {
     Super::CalcCamera(DeltaTime, View);
+    if (LoungeRest.Active()) { LoungeRest.Frame(*this,View); return; }
     if (ShopRow != INDEX_NONE)
     {
         if (const FPalmArmory* Shop = FPalmArmory::Find(GetWorld()))
@@ -2048,6 +2074,7 @@ float AGulfCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AControl
 {
     if (IsDead() || Damage<=0) return 0.f;
     const float Applied=Super::TakeDamage(Damage,Event,Source,Causer);
+    if (Applied>0.f && LoungeRest.Active()) LoungeRest.Abort(*this);
     const float Absorbed=FMath::Min(Armor,Applied); Armor-=Absorbed;
     Health=FMath::Max(0.f,Health-Applied+Absorbed);
     if (IsDead())
@@ -2114,6 +2141,7 @@ void AGulfCharacter::Arrest()
 }
 void AGulfCharacter::Respawn(bool bAtPolice)
 {
+    if (LoungeRest.Active()) LoungeRest.Abort(*this);
     ++RestartCount;
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
@@ -2181,6 +2209,11 @@ void AGulfCharacter::StarsGoDown()
 void AGulfCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
+    if (LoungeRest.Active())
+    {
+        LoungeRest.Tick(*this,Dt);
+        return;
+    }
     const double Now=GetWorld()->GetTimeSeconds();
     if (bStarterPending && IsPlayerControlled())
     {
@@ -2213,9 +2246,19 @@ void AGulfCharacter::Tick(float Dt)
                     {
                         GetCharacterMovement()->StopMovementImmediately();
                         GetController()->SetControlRotation(FRotator(-10.,Face.Yaw,0.));
+                        // This entrance is for the seats, not the live lane.
+                        // Keep the loadout and start with both hands free.
                         bFirstPerson=true;
-                        SelectSlot(0);
-                        UE_LOG(LogTemp,Display,TEXT("PALM_LOUNGE visit at=%s first=1"),*GetActorLocation().ToString());
+                        StowHandTools();
+                        EndFire();
+                        Slot=0;
+                        bGrenadeHand=false;
+                        bHolstered=true;
+                        ReloadEnds=0.;
+                        EndAim();
+                        Arrival = EPalmFirstStop::Window;
+                        UE_LOG(LogTemp,Display,TEXT("PALM_LOUNGE visit at=%s first=1 stowed=%d"),
+                            *GetActorLocation().ToString(),int32(GetEquippedSlot()==0));
                     }
                 }
                 if (Garage)
@@ -2233,6 +2276,7 @@ void AGulfCharacter::Tick(float Dt)
                             GetCharacterMovement()->StopMovementImmediately();
                             GetController()->SetControlRotation(Face);
                             bFirstPerson=false;
+                            Arrival = EPalmFirstStop::Garage;
                             bAtDoor=true;
                         }
                         break;
@@ -2253,6 +2297,7 @@ void AGulfCharacter::Tick(float Dt)
                         GetController()->SetControlRotation(Facing);
                         bFirstPerson=true;
                         SelectSlot(0);
+                        Arrival = EPalmFirstStop::Range;
                         UE_LOG(LogTemp,Display,TEXT("PALM_BAYS visit lane=2 online=%d first=%d cash=%d"),
                             int32(Store->OnLine(GetActorLocation())),int32(bFirstPerson),Cash);
                     }
@@ -2268,6 +2313,7 @@ void AGulfCharacter::Tick(float Dt)
                         GetController()->SetControlRotation(Face);
                         OwnedArms |= PalmArmory::BeanBit;
                         if (!BeanGrip) ToggleBean();
+                        Arrival = EPalmFirstStop::Exhibit;
                         UE_LOG(LogTemp,Display,TEXT("PALM_RIFT practice at=%s equipped=%d cash=%d"),
                             *GetActorLocation().ToCompactString(),int32(BeanGrip.IsValid()),Cash);
                     }

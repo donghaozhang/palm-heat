@@ -314,7 +314,8 @@ void AGulfHUD::DrawHUD()
     const bool bClip=PalmClipHud();
     Label(Hero->GetWeaponLabel(),B+12*S,Top+7*S,.88f*S,Mint);
 
-    Label(Hero->IsGrenadeInHand() ? FString::Printf(TEXT("× %d     $%d"),Hero->GetGrenades(),Hero->GetCash()) :
+    Label(Hero->IsBeanInHand() ? FString::Printf(TEXT("%s     $%d"),PalmText::Chinese()?TEXT("近战"):TEXT("MELEE"),Hero->GetCash()) :
+        Hero->IsGrenadeInHand() ? FString::Printf(TEXT("× %d     $%d"),Hero->GetGrenades(),Hero->GetCash()) :
         FString::Printf(TEXT("%d / %d     $%d"),Hero->GetAmmo(),Hero->GetReserveAmmo(),Hero->GetCash()),B+117*S,Top+7*S,.84f*S,Cream);
     DrawRect(FLinearColor(.12f,.16f,.14f,1),B+12*S,Top+34*S,PW-24*S,5*S);
     DrawRect(Mint,B+12*S,Top+34*S,(PW-24*S)*FMath::Clamp(Hero->GetHealth()/100.f,0.f,1.f),5*S);

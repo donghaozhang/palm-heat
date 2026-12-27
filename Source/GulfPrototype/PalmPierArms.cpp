@@ -556,10 +556,11 @@ const TCHAR* Key(int32 Slot)
 }
 const TCHAR* Label(int32 Slot, bool Chinese)
 {
-    constexpr const TCHAR* ZH[] = {TEXT("隼式手枪"),TEXT("主教左轮"),TEXT("珊瑚冲锋枪"),TEXT("浩劫步枪"),TEXT("蛮牛霰弹枪"),
-        TEXT("火箭筒"),TEXT("燕鸥精确步枪"),TEXT("棕榈三连发"),TEXT("双帆双管霰弹枪"),TEXT("防波堤轻机枪"),TEXT("暮色消音手枪")};
+    constexpr const TCHAR* ZH[] = {TEXT("红隼 9 手枪"),TEXT("主教 .357 左轮"),TEXT("珊瑚冲锋枪"),TEXT("浩劫步枪"),TEXT("蛮力 12 霰弹枪"),
+        TEXT("号角火箭筒"),TEXT("燕鸥精确步枪"),TEXT("棕榈三连发"),TEXT("双帆双管霰弹枪"),TEXT("防波堤轻机枪"),TEXT("暮色消音手枪")};
     constexpr const TCHAR* EN[] = {TEXT("KESTREL 9"),TEXT("BISHOP .357"),TEXT("CORAL SMG"),TEXT("HAVOC AR"),TEXT("BRUTE 12"),
         TEXT("BULLHORN RPG"),TEXT("TERN 8"),TEXT("PALMA B3"),TEXT("TWIN SAIL"),TEXT("BREAKER 60"),TEXT("DUSK 15")};
+    static_assert(UE_ARRAY_COUNT(ZH)==PalmArmory::Guns && UE_ARRAY_COUNT(EN)==PalmArmory::Guns);
     return PalmArmory::IsSlot(Slot) ? (Chinese ? ZH[Slot] : EN[Slot]) : TEXT("");
 }
 const TCHAR* MeshId(int32 Slot) { return Slot>=0 && Slot<=Edge ? Titles[Slot] : TEXT(""); }

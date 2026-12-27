@@ -1,5 +1,6 @@
 // Texture handling for the three-lane range. Included from PalmArmory.cpp.
-// Project-local image and the cooked city material are the only inputs.
+// Keep the old atlas as a per-surface fallback on light or older installs.
+#include "PalmCoastSurface.h"
 namespace PalmRangeSurface
 {
 constexpr int32 Side = 1024;
@@ -32,6 +33,53 @@ UMaterialInstanceDynamic* Skin(UObject* Owner,UTexture2D* Albedo,UTexture2D* Nor
     if (Normal) Mat->SetTextureParameterValue(TEXT("Normals"),Normal);
     if (Mask) Mat->SetTextureParameterValue(TEXT("SurfaceMask"),Mask);
     return Mat;
+}
+
+// The old and new materials share the same atlas, cut lines and mip chain.
+// Colour is mixed in byte space here, as in the rest of this CPU painter.
+bool Scanned(EFace Face, TArray<FColor>& Ink, TArray<FColor>& Bumps, TArray<FColor>& Mask)
+{
+    using namespace PalmCoastSurface;
+    static_assert(Tile * 2 == Input);
+    const bool Wood = Face == Walnut;
+    FMaps Maps;
+    if (!(Wood ? Maps.Read(TEXT("fine_grained_wood"), TEXT("col")) : Maps.Read(TEXT("garage_floor"))))
+        return false;
+
+    const int32 Origin = Wood ? Tile*Side + Tile : 0;
+    for (int32 V=0; V<Tile; ++V)
+        for (int32 U=0; U<Tile; ++U)
+        {
+            // Turn the grain along the edge of the counter. A quarter turn
+            // also changes the basis of the tangent-space normal.
+            const int32 X = Wood ? Input-2-V*2 : U*2, Y = Wood ? U*2 : V*2;
+            const FVector3f C = FMaps::Mean(Maps.Colour,X,Y);
+            const FVector3f N = FMaps::Mean(Maps.Normal,X,Y);
+            const FVector3f A = FMaps::Mean(Maps.Arm,X,Y);
+            const int32 I = Origin + V*Side + U;
+            const FColor Old = Ink[I];
+            if (Wood)
+            {
+                // The older finish shows through the worn varnish, not
+                // through the freshly cut end grain of other materials.
+                Ink[I] = FColor(Byte(C.X*1.36f + .26f*Old.R), Byte(C.Y*1.22f + .24f*Old.G),
+                    Byte(C.Z*1.13f + .24f*Old.B),255);
+                Bumps[I] = PackNormal((N.Y-127.5f)*2.1f, (127.5f-N.X)*2.1f, N.Z-127.5f);
+                Mask[I] = Response(A, 53.f, .71f);
+            }
+            else
+            {
+                // Desaturate the warm floor under the blue shop lights.
+                const float Grey = (C.X + C.Y*2.f + C.Z)*.25f;
+                const float Slab = (Grey-107.f)*1.22f + 86.f;
+                Ink[I] = FColor(Byte(Slab + .18f*(C.X-Grey) + Old.R*.13f),
+                    Byte(Slab + .18f*(C.Y-Grey) + Old.G*.13f),
+                    Byte(Slab + .18f*(C.Z-Grey) + Old.B*.13f),255);
+                Bumps[I] = PackNormal((N.X-127.5f)*1.63f, (N.Y-127.5f)*1.63f, N.Z-127.5f);
+                Mask[I] = Response(A, -17.f, .80f);
+            }
+        }
+    return true;
 }
 
 UMaterialInstanceDynamic* Finish(UObject* Owner)
@@ -95,6 +143,11 @@ UMaterialInstanceDynamic* Finish(UObject* Owner)
                 Mask[At]=FColor(Steel[Part],uint8(238.f+Patina*.65f),0,uint8(FMath::Clamp(Gloss[Part]+Patina,4.f,210.f)));
             }
     }
+    const double ScanStart=FPlatformTime::Seconds();
+    const bool FloorReady=Scanned(Concrete,Base,Bumps,Mask);
+    const bool BenchReady=Scanned(Walnut,Base,Bumps,Mask);
+    UE_LOG(LogTemp,Display,TEXT("PALM_COAST_SCAN floor=%d bench=%d ms=%.1f"),
+        int32(FloorReady),int32(BenchReady),(FPlatformTime::Seconds()-ScanStart)*1000.);
     UTexture2D* Ink=Texture(MoveTemp(Base),Side,Side,PalmPicture::EUse::Colour);
     UTexture2D* Relief=Texture(MoveTemp(Bumps),Side,Side,PalmPicture::EUse::Data);
     UTexture2D* Shine=Texture(MoveTemp(Mask),Side,Side,PalmPicture::EUse::Data);

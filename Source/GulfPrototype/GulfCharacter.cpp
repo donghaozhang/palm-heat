@@ -909,7 +909,14 @@ void AGulfCharacter::ToggleBean()
     ReloadEnds=0.;
     EndAim();
     PalmAction::Sound(this,TEXT("weapon_switch"),.32f);
-    Feedback(PalmText::Chinese() ? TEXT("豆橛子   ·   左键挥打   ·   店外红沙袋试用")
+    if (Shop->Exhibit)
+    {
+        const bool Inside = Shop->InShowroom(GetActorLocation());
+        Feedback(PalmText::Chinese()
+            ? (Inside ? TEXT("豆橛子   ·   出门左转找 07 号坦克") : TEXT("豆橛子   ·   左键挥击   ·   N 收起"))
+            : (Inside ? TEXT("Yardlong   /   Turn left outside for Mantis 07") : TEXT("Yardlong   /   LMB swing   /   N stow")),2.5f);
+    }
+    else Feedback(PalmText::Chinese() ? TEXT("豆橛子   ·   左键挥打   ·   店外红沙袋试用")
         : TEXT("Yardlong   /   LMB swing   /   Red practice bag outside"),2.5f);
     UE_LOG(LogTemp,Display,TEXT("PALM_BEAN equipped links=%d cash=%d mask=%u clip=%d reserve=%d"),
         FPalmBeanGrip::Links,Cash,OwnedArms,Clips[Slot],Reserves[Slot]);
@@ -920,7 +927,12 @@ void AGulfCharacter::Melee()
     if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, PalmArmory::Vest); return; }
     if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation()))
     {
-        if (IsBeanInHand()) Feedback(PalmText::Chinese() ? TEXT("请到店外的红沙袋试用") : TEXT("Try the red bag outside"),1.5f);
+        if (IsBeanInHand())
+        {
+            if (Store->Exhibit)
+                Feedback(PalmText::Chinese() ? TEXT("请到店外试打红沙袋或 07 号坦克") : TEXT("Try the bag or Mantis 07 outside"),1.5f);
+            else Feedback(PalmText::Chinese() ? TEXT("请到店外的红沙袋试用") : TEXT("Try the red bag outside"),1.5f);
+        }
         return;
     }
     if (IsBeanInHand())

@@ -61,6 +61,24 @@ struct FDrive
         return {.5 * (Was + Speed) * Dt, .5 * (Spin + YawRate) * Dt};
     }
 
+    // The automatic alignment must keep turning below the joystick dead
+    // zone. Otherwise the last half degree can swallow a held forward key.
+    FStep LeaveStand(double RemainingDegrees, double Dt, bool& Aligning)
+    {
+        if (!std::isfinite(RemainingDegrees) || !std::isfinite(Dt) || Dt<=0.) return {};
+        const double Angle = RemainingDegrees*Pi/180.;
+        const double Demand = std::copysign(std::clamp(std::abs(RemainingDegrees)/14.,.12,1.),
+            RemainingDegrees);
+        FStep Step = Advance({0.,Demand,false},Dt);
+        if (std::abs(RemainingDegrees)<=.05 || std::abs(Step.Turn)>=std::abs(Angle))
+        {
+            Step.Turn = Angle;
+            Block(false,true);
+            Aligning = false;
+        }
+        return Step;
+    }
+
     void Accept(FStep Motion)
     {
         LeftRun += Motion.Side(-1);

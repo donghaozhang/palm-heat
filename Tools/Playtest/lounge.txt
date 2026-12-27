@@ -1,0 +1,87 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 56
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 15.67
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+wait 10.72
+go 3192 3727 208 0
+wait 1.5
+view 3530 4004 230 -9 65 65
+wait 1.1
+shot cafeWide
+film arrive
+wait .36
+rail 3411 4164 185 -3 71 59 4.6
+wait .52
+shot cafeInside
+film
+wait .5
+view 3303 4071 201 -8 85 61
+wait .84
+shot salon
+film salon
+wait .45
+rail 3248 4120 157 -1 101 65 4.6
+wait .42
+shot coffee
+film
+wait .5
+view 3347 4334 169 -7 58 53
+wait 1.05
+shot skin
+view 3270 4351 129 -15 -122 52
+wait .86
+shot paper
+view 3521 4163 152 -11 129 49
+wait .84
+shot tea
+view 3400 4131 104 7 63 58
+wait .81
+shot floor
+view 3272 3991 215 -7 94 64
+wait .81
+shot across
+view 3347 4120 299 -38 85 70
+wait .84
+shot clearance
+view 3410 3980 214 -3 77 61
+wait .74
+go 3645 4375 186 180
+wait 1.17
+view 3451 4085 292 -24 67 69
+wait .82
+shot startWalk
+film walk
+wait .39
+drive 3150 4375 10 3.4
+wait .36
+shot byGlass
+drive 3710 4375 10 3.4
+wait .83
+shot passed
+film
+wait .4
+go 3436 4192 200 42
+wait .68
+view
+wait .66
+shot shoulder
+run palm.Weather.Set 21.25
+wait 5.4
+view 3303 4071 201 -8 85 61
+wait 1.2
+shot night
+film night
+wait .46
+rail 3206 4060 177 -1 105 69 5.
+wait .65
+shot windowLight
+film
+wait .5

@@ -1,5 +1,13 @@
     void DrawAmmo()
     {
+        if (Hero->IsBladeInHand())
+        {
+            Text(Hero->GetWeaponLabel(),3743,1845,36,0xf4d69f,.99f,2);
+            Hud->DrawRackIcon(6,Origin.X+3230.f*Scale,Origin.Y+1916.f*Scale,310.f*Scale,106.f*Scale);
+            Text(PalmText::Chinese()?TEXT("近战"):TEXT("MELEE"),3743,1931,54,0xffffff,1.f,2);
+            Text(PalmText::Chinese()?TEXT("左键  挥刀     J  收起"):TEXT("LMB  SLASH    J  STOW"),3743,2042,30,0xffffff,.88f,2);
+            return;
+        }
         if (Hero->IsBeanInHand())
         {
             // This is reusable melee gear. Keep the actual gun's magazine
@@ -27,6 +35,7 @@
         {
             Sprite(TEXT("dashthrow"), 3498, 1951, 96, 108);
             Text(FString::FromInt(Hero->GetGrenades()), 3743, 1949, 112, 0xffffff, 1.f, 2);
+            Text(PalmText::Chinese()?TEXT("右键  查看落点     左键  投掷"):TEXT("RMB  ARC    LMB  THROW"),3743,2064,29,0xffd09a,.92f,2);
             return;
         }
         const int32 Ammo = Hero->GetAmmo();
@@ -34,13 +43,22 @@
         const FString Icon = FString::Printf(TEXT("dashgun%d"), Slot);
         const float ExtraSpace = Reserve >= 100 ? 84.f : Reserve >= 10 ? 42.f : 0.f;
         const float IconX = 3034.f - ExtraSpace - (Ammo >= 10 ? 72.f : 0.f);
-        Sprite(*Icon, IconX, 1916, 472, 142);
+        if (Slot<=PalmArmory::Classics) Sprite(*Icon, IconX, 1916, 472, 142);
+        else
+        {
+            Hud->DrawRackIcon(Slot-PalmArmory::Classics,Origin.X+IconX*Scale,Origin.Y+1916.f*Scale,435.f*Scale,124.f*Scale);
+            if (Slot==PalmArmory::Support+1 && Hero->CurrentBloom()>.06f)
+            {
+                Rect(IconX+26,2083,404,6,0x161622,.65f);
+                Rect(IconX+26,2083,404*Hero->CurrentBloom(),6,0xff946a);
+            }
+        }
         Text(FString::FromInt(Ammo), 3671.f - ExtraSpace, 1949, 112, Ammo ? 0xffffff : 0xff657f, 1.f, 2);
         Text(FString::Printf(TEXT("/%d"), Reserve), 3743, 2013, 48, 0xffffff, .75f, 2);
         const double Ends = Hero->GetReloadEnds();
         if (Ends > Now)
         {
-            const float Loaded = FMath::Clamp(1.f - float(Ends - Now) / 1.25f, 0.f, 1.f);
+            const float Loaded = FMath::Clamp(1.f - float(Ends - Now) / Hero->CurrentReloadSpan(), 0.f, 1.f);
             Rect(IconX + 26, 2052, 412, 10, 0x161622, .72f);
             Rect(IconX + 26, 2052, 412.f * Loaded, 10, 0xffe426);
         }

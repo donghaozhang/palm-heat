@@ -2,6 +2,22 @@
 #include "PalmWorldDamage.h"
 #include "Engine/DamageEvents.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarInstancesQuick(TEXT("palm.Instances.Quick"), 1,
+    TEXT("1 = the links of the crawler's tracks, chips off a wall and the dust of a falling house only hand their new places to the renderer. 0 = each of these parts is built anew in every frame it moves, as before."));
+
+bool PalmInstancesAnew()
+{
+    const bool bQuick = CVarInstancesQuick.GetValueOnGameThread() != 0;
+    static int32 Said = -1;
+    if (Said != int32(bQuick))
+    {
+        Said = int32(bQuick);
+        UE_LOG(LogTemp, Display, TEXT("PALM_INSTANCES quick=%d users=tracks,chips,dust"), Said);
+    }
+    return !bQuick;
+}
 
 APalmWorldInstances::APalmWorldInstances()
 {

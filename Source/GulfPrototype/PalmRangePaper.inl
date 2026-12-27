@@ -9,7 +9,7 @@ constexpr double Dock = -805.;
 UStaticMesh* PrintSheet(AActor& Holder)
 {
     constexpr int32 N=512;
-    const FColor Stock(225,218,193), Charcoal(38,41,39), Orange(192,61,32);
+    const FColor Stock(217,208,186), Charcoal(38,41,39), Orange(192,61,32);
     TArray<FColor> Fibres;
     Fibres.SetNumUninitialized(N*N);
     FRandomStream Grain(3965);
@@ -40,9 +40,17 @@ UStaticMesh* PrintSheet(AActor& Holder)
             if (U<-41. && U>-44. && R>9. && R<29. && ((X*71)%31)<14) Dot=Charcoal;
             if (U<-41. && U>-44. && R<-21. && R>-29.) Dot=Orange;
             const double Fold=U+.016*R+.1*FMath::Sin(.2*R);
-            const int32 V=Roller+Grain.RandRange(-10,10)
-                -(A>39. || B>45.?12:0) + (FMath::Abs(Fold)<.33 ? (Fold<0. ? -11 : 7) : 0);
-            Fibres[Y*N+X]=FColor(Dot.R+V,Dot.G+V,Dot.B+V);
+            // The edge is worn where it sits in the clip. A narrow paper
+            // fold catches the light, with small ripples towards the edges.
+            const double Crease=R-.038*U+.29*FMath::Sin(.23*U);
+            const double Edge=FMath::Max(0.,FMath::Max(A-36.,B-42.));
+            const double Lip=FMath::Max(0.,1.-FMath::Abs(A-32.)*.21)*FMath::Max(0.,U-40.);
+            const int32 V=Roller+Grain.RandRange(-9,9)-int32(Edge*2.7+Lip*6.)
+                + (FMath::Abs(Fold)<.43 ? (Fold<0. ? -12 : 8) : 0)
+                + (FMath::Abs(Crease)<.53 ? (Crease<0. ? 6 : -9) : 0)
+                + int32(Edge*.98*FMath::Sin(.49*R+.29*U));
+            auto Dye=[V](int32 Value){return uint8(FMath::Clamp(Value+V,0,255));};
+            Fibres[Y*N+X]=FColor(Dye(Dot.R),Dye(Dot.G),Dye(Dot.B));
         }
     }
     // Use the very same stroke alphabet as the lettering at the door.
@@ -78,8 +86,8 @@ UStaticMesh* PrintSheet(AActor& Holder)
             }
         }
     };
-    Label(TEXT("PIER  /  03"),0.,42.7,2.4,Charcoal);
-    Label(TEXT("PALM  HEAT    036"),-7.,-42.4,1.98,Charcoal);
+    Label(TEXT("PALM  PIER"),0.,42.7,2.4,Charcoal);
+    Label(TEXT("SERIES  036"),-6.,-42.4,1.98,Charcoal);
     for (double Sign : {-1.,1.})
     {
         for (double Band : {5.,11.5,18.5,25.5,32.5})

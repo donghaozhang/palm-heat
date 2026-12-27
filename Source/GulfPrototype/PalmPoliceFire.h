@@ -20,7 +20,6 @@ struct FPalmPoliceOrder
     bool bFire = false;                         // he may shoot, once he stands and has aimed
     float Chance = 1.f;                         // of a hit, times the usual one
     FVector At = FVector::ZeroVector;           // where they think he is, for as long as this officer does not see him
-    TWeakObjectPtr<const AActor> Past;          // the car he leans out from behind: it does not stop his own bullets
 };
 
 /**

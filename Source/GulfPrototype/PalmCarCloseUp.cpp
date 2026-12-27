@@ -4,6 +4,7 @@
 #include "PalmCarGrenade.h"
 #include "PalmCarSignals.h"
 #include "PalmCityState.h"
+#include "PalmDoorAjar.h"
 #include "PalmDriverFit.h"
 #include "PalmMap.h"
 #include "PalmMapBeachWk.h"
@@ -109,7 +110,7 @@ void Draw(UStaticMeshComponent& Piece)
 }
 
 /** How far a door stands open, 0 to 1. */
-float Ajar(const UStaticMeshComponent* Leaf) { return Leaf ? FMath::Min(1.f, float(FMath::Abs(FRotator::NormalizeAxis(Leaf->GetRelativeRotation().Yaw - 180.))) / 66.f) : 0.f; }
+float Ajar(const UStaticMeshComponent* Leaf) { return Leaf ? FMath::Min(1.f, PalmDoorAjar::Of(*Leaf)) : 0.f; }
 bool Stands(const FPalmCarLook& Look) { return Ajar(Look.Pieces[1]) > .05f || Ajar(Look.Pieces[2]) > .05f; }
 
 /** Lamps for the picture alone: a light without shadows, as bright in the picture wherever he plays. */

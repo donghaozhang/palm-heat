@@ -120,6 +120,15 @@ void APalmMantisPawn::Bump(const FHitResult& Hit, double Pace)
     const UStaticMesh* Mesh = Surface ? Surface->GetStaticMesh() : nullptr;
     UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS stop by=%s part=%s at=%s hit=%s speed=%.1f yaw=%.2f t=%.2f mesh=%s item=%d"),
         *GetNameSafe(Hit.GetActor()), *LastObstruction, *Foot.ToCompactString(), *Hit.ImpactPoint.ToCompactString(), Pace, Heading, Now, *GetNameSafe(Mesh), Hit.Item);
+    if (const auto* Touched=Cast<APalmVehicle>(Hit.GetActor()))
+    {
+        const FVector Trace=Hit.TraceStart-Foot;
+        UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS body model=%s traffic=%d patrol=%d seized=%d board=%d walker=%d kg=%.0f trace=%s normal=%s gap=%s v=%s"),
+            *Touched->ModelId,int32(Touched->IsInTraffic()),int32(Touched->bPatrolUnit),int32(Touched->IsTracked()),
+            int32(Touched->IsBoarding()),int32(Touched->IsBoardWalkTarget()),Touched->Road.MassKg,*Trace.ToCompactString(),
+            *Hit.ImpactNormal.ToCompactString(),*(Touched->GetActorLocation()-Foot).ToCompactString(),
+            *Touched->Road.Velocity.ToCompactString());
+    }
     if (Pace < 122. || !Hit.bBlockingHit) return;
     UPalmSound::Play(this,TEXT("car_crash_heavy"),Hit.ImpactPoint,float(FMath::Clamp(Pace*.0008,.15,.78)),.73f);
     if (auto* Sparks = UPalmCrashFx::In(this))
@@ -166,21 +175,48 @@ void APalmMantisPawn::Motor(float Dt)
         const FVector Gap = Other->Hull->GetComponentLocation()-Foot;
         const double Along = FVector::DotProduct(Gap,Way);
         if (Along<245.) return false;
-        const FVector Reported = Touch.ImpactNormal.GetSafeNormal2D();
-        // Overlap queries sometimes return a vertical normal. In that
-        // case use the leading face, only for nose or tail contacts.
-        const FVector Normal = Reported.IsNearlyZero() ? -Way : Reported;
-        if (FVector::DotProduct(Normal,Way)>-.14) return false;
         const FVector A = Touch.ImpactPoint-(Foot+Grade.Quaternion().GetUpVector()*Belly);
         const FVector B = Touch.ImpactPoint-Other->GetActorLocation();
-        if (A.SizeSquared2D()>405.*405. || B.SizeSquared2D()>FMath::Square(Other->Hull->GetScaledBoxExtent().Size2D()+45.))
+        const FVector Size=Other->Hull->GetScaledBoxExtent();
+        if (A.SizeSquared2D()>405.*405. || B.SizeSquared2D()>FMath::Square(Size.Size2D()+45.))
             return false;
+
+        // Room tests the target pose with a vertical sweep. At the very
+        // corner its shortest separation can point sideways even when a
+        // full track step has reached the oncoming bumper. Estimate the
+        // bevel normal from their common width, never from camera or lane.
+        const FVector Lateral(-Way.Y,Way.X,0.);
+        const double Offset=FVector::DotProduct(Gap,Lateral);
+        const FQuat Orientation=Other->Hull->GetComponentQuat();
+        const double Width=FMath::Abs(FVector::DotProduct(Orientation.GetForwardVector(),Lateral))*Size.X+
+            FMath::Abs(FVector::DotProduct(Orientation.GetRightVector(),Lateral))*Size.Y+
+            FMath::Abs(FVector::DotProduct(Orientation.GetUpVector(),Lateral))*Size.Z;
+        const double Band=166.+Width-FMath::Abs(Offset);
+        const double End=FVector::DotProduct(A,Way);
+        const double Edge=FVector::DotProduct(A,Lateral)*FMath::Sign(Offset);
+        const bool Clip=End>267. && Edge>117. && Band>=-4. && Band<56.;
+        FVector Normal=Touch.ImpactNormal.GetSafeNormal2D();
+        if (Clip)
+        {
+            const double Weight=FMath::SmoothStep(0.,1.,FMath::Clamp(Band/56.,0.,1.));
+            const double Nose=.41+.59*Weight;
+            Normal=-Way*Nose-Lateral*(FMath::Sign(Offset)*FMath::Sqrt(FMath::Max(0.,1.-Nose*Nose)));
+        }
+        else if (Normal.IsNearlyZero() && End>285.) Normal=-Way;
+        if (FVector::DotProduct(Normal,Way)>-.14) return false;
         const FVector Before = Other->Road.Velocity;
         Road.Velocity = Pace*Front;
         Road.YawRate = float(Transmission.YawRate);
         Road.ResolveVehicleImpact(Other->Road,Normal,A,B);
         const FVector Delta = Other->Road.Velocity-Before;
-        if (Delta.SizeSquared2D()<.01) return false;
+        if (Delta.SizeSquared2D()<.01)
+        {
+            // On the first frame of separation, leave a moving car time
+            // to clear the corner. Room must still pass on the next step.
+            if (!Clip || FVector::DotProduct(Before-Road.Velocity,Normal)>=0.) return false;
+            Waiting=Other;
+            return true;
+        }
         const double Keeps = FMath::Clamp(FVector::DotProduct(Road.Velocity,Way),0.,FMath::Abs(Pace));
         Transmission.Speed = FMath::Sign(Pace)*Keeps;
         Transmission.YawRate += FMath::Clamp(double(Road.YawRate)-Transmission.YawRate,-.095,.095);
@@ -188,9 +224,9 @@ void APalmMantisPawn::Motor(float Dt)
         Other->SetActorTickEnabled(true);
         Waiting = Other;
         if (GetWorld()->GetTimeSeconds()-LastImpact>=.75)
-            UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS contact car=%s model=%s speed=%.2f retained=%.2f car_delta=%.2f lever=%.1f mass=%.0f metres=%.2f"),
+            UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS contact car=%s model=%s speed=%.2f retained=%.2f car_delta=%.2f lever=%.1f mass=%.0f metres=%.2f corner=%d common=%.1f normal=%s"),
                 *Other->GetName(),*Other->ModelId,Pace,Transmission.Speed,Delta.Size2D(),B.Size2D(),
-                Other->Road.MassKg,Driven*.01);
+                Other->Road.MassKg,Driven*.01,int32(Clip),Band,*Normal.ToCompactString());
         return true;
     };
     bool Settled = false;

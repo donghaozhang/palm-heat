@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "PalmMotion.h"
 #include "PalmBurstClock.h"
+#include "PalmVolley.h"
 #include "PalmIncoming.h"
 #include "PalmStreetSight.h"
 #include "GulfCharacter.generated.h"
@@ -18,6 +19,7 @@ class USpringArmComponent;
 class UStaticMeshComponent;
 class USceneComponent;
 class APalmVehicle;
+struct FKey;
 struct FPalmWeaponWheel;
 struct FPalmBeanGrip;
 struct FPalmWheelView;
@@ -87,7 +89,7 @@ public:
     UFUNCTION(BlueprintPure) bool IsBoardWalking() const { return BoardCar.IsValid(); }
 
     bool IsAimHeld() const;
-    UFUNCTION(BlueprintPure) bool IsWeaponWheelOpen() const { return bWheel; }
+    UFUNCTION(BlueprintPure) bool IsWeaponWheelOpen() const { return bWheel || IsWheelOpen(); }
     UFUNCTION(BlueprintPure) FString GetWeaponLabel() const;
     UFUNCTION(BlueprintPure) int32 GetEquippedSlot() const { return bHolstered ? 0 : Slot + 1; }
     UFUNCTION(BlueprintPure) int32 GetAmmo() const { return Clips[Slot]; }
@@ -101,6 +103,13 @@ public:
     UFUNCTION(BlueprintPure) int32 GetGrenades() const { return Grenades; }
     void GrenadeAtWheel();
     bool IsGrenadeInHand() const { return bGrenadeHand; }
+    bool IsBladeInHand() const { return bBlade; }
+    void UseAnnexKey(const FKey& Key);
+    uint32 BladeGrip() const { return bBlade ? GripSerial : 0; }
+    FVector BladeTip() const;
+    void PlayKnifeSwing(float Windup);
+    float CurrentReloadSpan() const { return FPalmVolley::Reload(Slot); }
+    float CurrentBloom() const;
     bool IsBeanInHand() const { return BeanGrip.IsValid(); }
     TSharedPtr<FPalmBeanGrip> HeldBunch() const { return BeanGrip; }
     void GetWheelView(FPalmWheelView& Out) const;
@@ -142,12 +151,13 @@ private:
     void ApplyMotionCommand();
     void ReleaseMotionCommand();
     void ForeseeMotion();
-    int32 Clips[6] = {12, 6, 24, 30, 5, 1};
-    int32 Reserves[6] = {72, 30, 120, 120, 30, 5};
+    int32 Clips[PalmArmory::Guns] = {12,6,24,30,5,1,8,21,2,60,15};
+    int32 Reserves[PalmArmory::Guns] = {72,30,120,120,30,5,32,84,24,120,60};
     float Health = 100.f, Armor = 0.f, Heat = 0.f;
     FVector LastKnownPosition = FVector::ZeroVector;
     double SeenAt = -1000., NextFire = 0., ReloadEnds = 0., DeathEnds = 0., HintEnds = 0.;
     FPalmBurstClock BurstClock;
+    FPalmVolley Volley;
     FPalmStreetSight StreetSight;
     FPalmIncoming Incoming;
     uint32 RoundsFired = 0, RestartCount = 0;
@@ -202,10 +212,17 @@ private:
     void StartSprint(); void EndSprint(); void StartWalk(); void EndWalk(); void ToggleCrouch();
     void PlayerJump(); void BeginAim(); void EndAim(); void ReleaseAim(); void ToggleCamera(); void UpdateView(); void EaseAim(float Dt); void PlaceCamera(); void UpdateSpeed();
     // One wallet and one inventory for purchases, pickups, the weapon wheel and combat.
-    unsigned OwnedArms = 0x3f;
+    unsigned OwnedArms = PalmArmory::All | PalmArmory::BladeBit;
+    bool bBlade = false, bAnnex = false;
+    void ToggleBlade();
+    uint32 GripSerial = 0;
+    double BladeStart = -10.;
+    float BladeBeat = .17f;
+    void StowBlade();
+    void BladeView(double Now);
     TSharedPtr<FPalmBeanGrip> BeanGrip;
     void ToggleBean();
-    void StowBean();
+    void StowHandTools();
     int32 ShopRow = INDEX_NONE;
     double ReceiptUntil = 0.;
     FString Receipt;
@@ -217,7 +234,7 @@ private:
 
     TSharedPtr<FPalmWeaponWheel> Wheel;
     bool bGrenadeHand = false, bWheelGrade = false;
-    void WheelOnSecond(); void WheelOffSecond(); void OpenWheel(); void WheelKeyUp(); void DigitKey(int32 Index);
+    void WheelOnSecond(); void WheelOffSecond(); void OpenWheel(bool Annex = false); void WheelKeyUp(); void DigitKey(int32 Index);
     void TakeFromWheel(int32 Sector); void GradeOff();
     int32 InHandSector() const; bool IsWheelOpen() const; bool CanHoldWheel() const;
     bool LauncherLine(FVector& From, FVector& Way, FVector& Aim, bool& bFromView, TArray<AActor*>* Through = nullptr) const;

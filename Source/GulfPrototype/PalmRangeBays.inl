@@ -204,8 +204,9 @@ struct FGallery
             for (double U : {21.,91.,146.,201.,222.})
                 M.Blob({R,U,-610.},{.79,.79,.37},7,4,Ink::Steel);
             M.Box({R,181.,-610.},{5.6,12.,1.53},Ink::Coal);
-            Shop.Band({R,187.,-608.26},{2.42,1.42,.24},Ink::Mint);
-            Shop.Band({R,180.,-608.26},{2.42,1.42,.24},Ink::Gold);
+            // Unlit recesses, with only the active lens illuminated by the switch.
+            M.Box({R,187.,-608.26},{2.64,1.62,.24},Ink::Teal,.38f);
+            M.Box({R,180.,-608.26},{2.64,1.62,.24},Ink::Coral,.26f);
         }
         for (int32 I=0; I<3; ++I)
         {
@@ -227,7 +228,7 @@ struct FGallery
             for (double N : {-1.,1.})
                 M.Pipe({R+56.,102.9,-696.+4.5*N},{R+56.,104.1,-696.+4.5*N},2.71,
                     N<0.?Ink::Teal:Ink::Coral,1.1f,12);
-            Shop.Band({R+56.,103.41,-685.},{4.,.4,.54},Ink::Mint);
+            M.Box({R+56.,103.41,-685.},{4.,.4,.54},Ink::Slate,.42f);
             // Clipped tally card, pencil, and a tray with rows of brass.
             M.Box({R-32.,96.2,-691.},{10.,.24,12.},Ink::Bone,.9f);
             M.Box({R-32.,96.57,-701.},{3.,.19,1.},Ink::Ash,.8f);
@@ -248,7 +249,7 @@ struct FGallery
                 const double Height=D>-800.?242.:228.;
                 M.Box({R,Height,D},{24.,11.2,3.},Ink::Black);
                 M.Box({R,Height,D+3.},{21.,9.8,.5},Ink::Slate);
-                M.Box({R-19.,Height,D+3.6},{1.4,9.1,.18},Ink::Orange);
+                M.Box({R-19.,Height,D+3.6},{1.4,9.1,.18},Ink::Coal);
                 TideNeon::Sign(M,Labels[I],{R,Height,D+4.26},12.4,Ink::Warm,true,.099);
                 for (double Side : {-1.,1.}) M.Box({R+Side*15.,Height+16.,D},{.83,6.54,1.},Ink::Steel);
             }

@@ -41,6 +41,9 @@ void PutOnSkin(UStaticMeshComponent& Piece, int32 Slot, UMaterialInstanceDynamic
 FLinearColor PaintOf(const UStaticMeshComponent* Body)
 {
     FLinearColor Paint(.22f, .22f, .22f);
+    // The black trim of the Calima comes before its shell.
+    if (const int32 Shell = Body ? Body->GetMaterialIndex(TEXT("Calima_11")) : INDEX_NONE; Shell != INDEX_NONE)
+        if (const UMaterialInterface* Skin = Body->GetMaterial(Shell); Skin && Skin->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Paint)) return Paint;
     for (int32 Slot = 0; Body && Slot < Body->GetNumMaterials(); ++Slot)
         if (const UMaterialInterface* Skin = Body->GetMaterial(Slot); Skin && Skin->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Car Paint Color")), Paint)) break;
     return Paint;
@@ -523,6 +526,7 @@ void APalmVehicle::UpdateDamageMaterials()
                     if (bStar && Webs > 0.f) Offset = Stars[I].Push;            // no push: the plane that the web lies in
                 }
                 else if (bShaped) Offset = FVector::ZeroVector;          // the metal is bent already
+                if (!bGlass && !PackRow && ModelId == TEXT("Calima")) Offset = Offset.GetClampedToMaxSize(5.);      // the liner under its skin does not bend
                 const FVector LocalCentre = Bind.InverseTransformPosition(Centre);
                 const FVector LocalOffset = Bind.InverseTransformVectorNoScale(Offset);
                 MID->SetVectorParameterValue(Centres[I],FLinearColor(LocalCentre.X,LocalCentre.Y,LocalCentre.Z,Radius));

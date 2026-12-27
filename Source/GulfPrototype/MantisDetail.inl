@@ -35,26 +35,45 @@
             const float Fill = FMath::Clamp(Energy*20.f-I,0.f,1.f);
             if (Fill>0.f) Rect(3339+I*18.3f,2010,14*Fill,12,Accent);
         }
-        if (Now-BoardAt<8. || (Unit.GetSpeedKmh()<1.8f && !Unit.Zooming() && Stars==0))
+        if (Unit.BrakingToPark())
+            Notice(Zh ? TEXT("安全停车中   ·   F 取消") : TEXT("Parking   /   F to cancel"), 302, 40, .95f);
+        else if (!Unit.LookingBack() && !Unit.Zooming() &&
+            (Now-BoardAt<4.5 || (Unit.GetSpeedKmh()<1.8f && Stars==0)))
         {
             Notice(Zh ? TEXT("W / S  前后    A / D  转向    右键  瞄准    左键  开炮    V  回正    F  停车下车") :
-                TEXT("W / S  Drive    A / D  Turn    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),1764,38,.95f);
+                TEXT("W / S  Drive    A / D  Turn    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),282,38,.95f);
         }
         if (Unit.LookingBack() || Unit.BrakingToPark()) return;
         FVector2D Pixel;
-        if (!PC->ProjectWorldLocationToScreen(Unit.SightPoint(),Pixel)) return;
+        const FVector AimContact = Unit.SightPoint();
+        if (!PC->ProjectWorldLocationToScreen(AimContact,Pixel)) return;
         const float U = (Pixel.X-Origin.X)/Scale, V = (Pixel.Y-Origin.Y)/Scale;
         if (U<70.f || U>3770.f || V<80.f || V>2080.f) return;
-        const float Radius = 26.f+13.f*(1.f-Energy);
+        const float Radius = (Unit.Zooming() ? 32.f : 26.f)+13.f*(1.f-Energy);
         const auto Stroke = [&](float L, float T, float R, float B)
         {
-            Line(U+L,V+T,U+R,V+B,8,0x071418,.72f);
-            Line(U+L,V+T,U+R,V+B,4,Accent,.93f);
+            Line(U+L,V+T,U+R,V+B,11,0x071418,.84f);
+            Line(U+L,V+T,U+R,V+B,5,Accent,.98f);
         };
         for (float Side : {-1.f,1.f})
         {
             Stroke(Side*Radius,0.,Side*(Radius+32.f),0.);
             Stroke(0.,Side*Radius,0.,Side*(Radius+18.f));
+        }
+        if (Unit.Zooming() && U>320 && U<3520 && V>268 && V<1840)
+        {
+            // Show the distance to the projected contact point. Keep
+            // the centre clear for the flash and the reload indication.
+            const int32 Metres = FMath::RoundToInt32((AimContact-Unit.GetActorLocation()).Size()*.01);
+            for (float Side : {-1.f,1.f})
+            {
+                Stroke(Side*124,0.,Side*184,0.);
+                Stroke(Side*124,-10.,Side*124,10.);
+                Stroke(Side*178,-6.,Side*178,6.);
+            }
+            Rect(U-90,V+106,180,49,0x071418,.74f);
+            Text(Metres>100 ? TEXT("100+ m") : FString::Printf(TEXT("%d m"),Metres),U,V+113,33,White,.97f,1);
+            if (Energy<.999f) Rect(U-90,V+155,180*Energy,5,Accent);
         }
         Rect(U-5,V-5,10,10,0x071418,.75f);
         Rect(U-3,V-3,6,6,White);

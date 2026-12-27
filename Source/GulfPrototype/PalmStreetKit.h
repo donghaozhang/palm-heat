@@ -74,6 +74,14 @@ private:
     TFuture<void> Reading;
     TArray<FRun> Runs;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Awnings;
+    /** What the colours of the houses, which are paints of their own already, said of the relief before we turned it. */
+    struct FTheirs
+    {
+        float Layer = 0.f, Detail = 0.f;
+        TWeakObjectPtr<UTexture> Relief;
+        bool bCloth = false, bRound = false;    // the cloth of something round as well, whose picture lies another way
+    };
+    TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FTheirs> Theirs;
     TArray<FFelt> Low, High;                    // along the avenue: at the foot of what stands first, and above it
     TArray<TArray<FTransform>> Places;          // by shape
     TArray<FVector> Sets;                       // where a group stands

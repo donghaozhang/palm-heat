@@ -104,6 +104,11 @@ public:
     void GrenadeAtWheel();
     bool IsGrenadeInHand() const { return bGrenadeHand; }
     bool IsBladeInHand() const { return bBlade; }
+    bool CanYieldToPolice(double Now) const
+    {
+        return bHolstered && !bGrenadeHand && !bBlade && !IsBeanInHand() && !bFiring && !bAiming &&
+            !bSwimming && !bChute && !IsDead() && Now - LastThreat >= 3.;
+    }
     void UseAnnexKey(const FKey& Key);
     uint32 BladeGrip() const { return bBlade ? GripSerial : 0; }
     FVector BladeTip() const;
@@ -162,6 +167,7 @@ private:
     FPalmIncoming Incoming;
     uint32 RoundsFired = 0, RestartCount = 0;
     double ShotAt = -1., ConfirmedAt = -10.;
+    double LastThreat = -10.;
     int32 ConfirmedSlot = INDEX_NONE;
     int32 ShotSlot = -1;
     double LauncherFireTime = -1.;

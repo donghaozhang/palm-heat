@@ -33,6 +33,16 @@ public:
     bool LookingBack() const { return bRear; }
     FVector SightPoint() const;
     float Traverse() const { return float(Azimuth); }
+    // Approximate distance along the ground in the next second for a
+    // pedestrian deciding when to step aside. Do not change actual speed.
+    float TrackApproach() const
+    {
+        const float Rolling = GetSignedSpeed();
+        if (bBrake || bParking || bPresenting || FMath::Abs(Throttle)<.1f || Rolling*Throttle<0.f)
+            return Rolling;
+        const float Gain = Throttle > 0.f ? 225.f : 160.f;
+        return FMath::Clamp(Rolling + Gain*Throttle, -float(PalmCrawler::Reverse), float(PalmCrawler::Top));
+    }
     bool CanShoot() const { return !bParking && !bRear && !bPresenting && Charge() >= .9999f; }
     FString Status() const;
 

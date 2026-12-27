@@ -67,6 +67,9 @@ double Apart(const FTaxi& C, double X, double Y)
 }
 
 struct FEnd { double Least = 1.e9, When = 0., Right = 0., X = 0., Y = 0., Askew = 0., Speed = 0.; };     // the last four: at 32.00
+// A red light: where the middle of the taxi is with its nose at the line. Knows: it reckons with that, and rolls on over the line as far as it takes.
+double Stop = -1.e9, Over = 0.;
+bool Knows = true;
 FEnd Run(bool Berths, double Y0, double Back)
 {
     FTaxi C;
@@ -95,14 +98,18 @@ FEnd Run(bool Berths, double Y0, double Back)
             }
         }
         const bool Goes = T < Till;
-        Aside = Towards(Aside, T < Back ? 229. : Goes ? -Shy : 0., (!Goes ? 120. : Berths ? FPalmTrackBerth::Rate(Speed) : std::clamp(Shy * 2., 160., 420.)) / 30.);
-        const double Aim = !Goes ? 700. : Berths ? FPalmTrackBerth::Aim(Speed) : std::clamp(Speed * .5 + 200., 380., 700.);
-        const double Turn = std::remainder(std::atan2(-Aim, Line - Aside - C.X) - C.H, 2. * Pi) * 180. / Pi, Target = std::min(Goes ? Pace : 1.e6, 1295.);
+        const double ToLine = C.Y - Stop, Clear = Edge - FPalmTrackBerth::Flank(Beside, -std::sin(C.H), std::cos(C.H), L, W);
+        const double Room = ToLine + (Goes && Berths && Knows ? FPalmTrackBerth::Past(Clear, ToLine) : 0.), Seen = Knows ? Room : 1.e9;
+        Aside = Towards(Aside, T < Back ? 229. : Goes ? -Shy : 0., (!Goes ? 120. : Berths ? FPalmTrackBerth::Rate(Speed, -Shy - Aside, Seen) : std::clamp(Shy * 2., 160., 420.)) / 30.);
+        const double Aim = !Goes ? 700. : Berths ? FPalmTrackBerth::Aim(Speed, Seen) : std::clamp(Speed * .5 + 200., 380., 700.);
+        const double Turn = std::remainder(std::atan2(-Aim, Line - Aside - C.X) - C.H, 2. * Pi) * 180. / Pi, Light = Room < 30. ? 0. : Room < 160. ? std::min(std::sqrt(500. * (Room - 20.)), 45. + (Room - 20.) * 1.35) : std::sqrt(500. * (Room - 20.));
+        const double Target = std::min({Goes ? Pace : 1.e6, 1295., Light});
         const double Wants = std::clamp((Target - Speed) / 180., -1., .95);
         Throttle = Target <= 0. && Speed < 8. ? 0. : Wants > -.6 ? Towards(Throttle, Wants, 3.4 / 30.) : Wants;
         for (int I = 0; I < 4; ++I) C.Step(1. / 120., Throttle, std::clamp(Turn / 35., -1., 1.));
         if (T < 32.001) { Out.X = C.X; Out.Y = C.Y; Out.Askew = C.H * 180. / Pi + 90.; Out.Speed = C.Speed(); }
         const double Gap = Apart(C, X, Y);
+        if (Gap > 0.) Over = std::max(Over, Stop - C.Y);
         if (Out.Least > 0. && Gap <= 0.) Out.When = T;
         Out.Least = std::min(Out.Least, Gap);
         Out.Right = std::max(Out.Right, C.X + W * -std::sin(C.H) + L * std::abs(std::cos(C.H)));
@@ -135,5 +142,20 @@ int main()
         }
     std::printf("%d like it: %d touched as it was; now %.0f cm to the crawler at the least, right side at %.0f of 214\n", All, Before, Worst, Out);
     assert(Before > All / 2 && Worst > 30. && Out < 214.);
+    // The same at a red light, as it was logged another day: 1094 cm to the line were not enough to come over from the other side of the street.
+    Stop = 1163.; Knows = false;
+    const FEnd Stood = Run(true, 3207., 28.2);
+    std::printf("at a red light, as it was: stands %.0f cm to the left, %.1f degrees askew, %.0f cm\n", Line - Stood.X, Stood.Askew, Stood.Least);
+    assert(Line - Stood.X > 25. && Stood.Askew > 8. && Stood.Speed < 5. && Stood.Least < 0.);
+    Knows = true; Worst = 1.e9; Out = 0.;
+    for (double Longer = -250.; Longer <= 900.; Longer += 50.)
+        for (double Back = 28.; Back < 28.9; Back += .15)
+        {
+            Stop = 1163. - Longer;
+            const FEnd Now = Run(true, 3207., Back);
+            Worst = std::min(Worst, Now.Least); Out = std::max(Out, Now.Right);
+        }
+    std::printf("now %.0f cm to the crawler at the least, right side at %.0f of 214, at the most %.0f cm over the line\n", Worst, Out, Over);
+    assert(Worst > 30. && Out < 214. && Over < 600.);
     std::puts("The taxi has its tail in before the crawler is there");
 }

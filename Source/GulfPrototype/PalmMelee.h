@@ -153,6 +153,7 @@ private:
     FPalmMotionDriver* StrikerMotion = nullptr;
     bool bWaiting = false;
     bool bBeanStrike = false;
+    uint32 BladeSerial = 0;
     TWeakPtr<FPalmBeanGrip> PendingBunch;
     int32 SeenContacts = 0, Combo = 0;
     double NextSwingAt = 0., LastSwingAt = -1000.;

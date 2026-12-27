@@ -79,6 +79,8 @@ public:
     /** What a blast throws out in place of the sparks of the pack, which are white and violet nearly until they die: hot metal, yellow at first and red at
         the end. Size as for UPalmPuffs::Blast. Drop: how high it is above the ground, less than 0 when that is not known. */
     void Embers(const FVector& At, float Size, float Drop);
+    /** A directional shower from a short tear, sharing the crash pool and its global limit. */
+    void Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor);
 
     virtual void OnWorldBeginPlay(UWorld& InWorld) override;
     virtual void Deinitialize() override;
@@ -171,7 +173,6 @@ private:
 
     FPool* PaintPool(const FLinearColor& Tint);
     void Throw(FPool& Pool, const FThrow& From, int32 Count, float SizeLow, float SizeHigh, float Spread, float Lift, const FVector& Shape);
-    void Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor);
     void Shed(const UPrimitiveComponent& Palm, const FThrow& Hit, int32 Count);
     void Glint(const FVector& At, float Bright);
     void Flicker(float Dt);

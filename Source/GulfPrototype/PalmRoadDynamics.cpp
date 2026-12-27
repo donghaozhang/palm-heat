@@ -36,6 +36,19 @@ void FPalmRoadDynamics::Configure(const FString& Id, bool Bike, const FVector& S
         TyreGrip = 730.f;
         SteeringLock = 38.f;
     }
+    else if (Id == TEXT("Calima"))
+    {
+        // Long wheelbase and rear-biased drive. Leave normal wet grip and the speed-sensitive lock on.
+        MotorAcceleration = 897.f;
+        TopSpeed = 5480.f;
+        BrakeDeceleration = 1270.f;
+        TyreGrip = 1190.f;
+        FrontDriveShare = .23f;
+        SteeringLock = 29.f;
+        RideFrequency = 12.7f;
+        RollCompliance = .0029f;
+        PitchCompliance = .00255f;
+    }
     else if (Id == TEXT("Meteora") || Id == TEXT("Scythe") || Id == TEXT("Vespera"))
     {
         // Street gearing, in cm/s. Preserve the engine's high-speed steering

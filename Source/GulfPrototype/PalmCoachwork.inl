@@ -2,6 +2,7 @@
 // The car-body worker reads the profiles and bakes the gaps. Only the upload and
 // the material instances belong to the game thread. See Tools/Vehicles.
 #include "PalmCarSignals.h"
+#include "PalmCoachLine.h"
 #include "Misc/Crc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -36,7 +37,10 @@ struct FFinish
 const FFinish Finishes[] = {
     { TEXT("Scythe"),  {.179f,.432f,.021f,0.f}, .29f, .081f, 86.f, 125.52f, -138.33f, EMotion::AirBrake, {-215., 0., 105.7} },
     { TEXT("Meteora"), {.662f,.327f,.037f,0.f}, .48f, .079f, 84.f, 121.54f, -135.32f, EMotion::Fixed, FVector::ZeroVector },
-    { TEXT("Vespera"), {.697f,.706f,.697f,0.f}, .205f, .096f, 83.f, 113.78f, -135.60f, EMotion::Lamps, {153., 0., 65.36} }
+    { TEXT("Vespera"), {.697f,.706f,.697f,0.f}, .205f, .096f, 83.f, 113.78f, -135.60f, EMotion::Lamps, {153., 0., 65.36} },
+    { TEXT("Solano"),  {.009f,.116f,.617f,0.f}, .465f, .077f, 84.f, 121.54f, -135.32f, EMotion::Fixed, FVector::ZeroVector },
+    { TEXT("Cinder"),  {.593f,.018f,.006f,0.f}, .295f, .078f, 86.f, 125.52f, -138.33f, EMotion::AirBrake, {-215., 0., 105.7} },
+    { TEXT("Sable"),   {.255f,.022f,.429f,0.f}, .42f, .087f, 83.f, 113.78f, -135.60f, EMotion::Fixed, FVector::ZeroVector }
 };
 constexpr int32 Count = UE_ARRAY_COUNT(Finishes);
 
@@ -206,7 +210,7 @@ struct FCar
         }
         UMaterialInstanceDynamic* const White = UMaterialInstanceDynamic::Create(Glow, Look.Pieces[0]);
         UMaterialInstanceDynamic* const Ruby = UMaterialInstanceDynamic::Create(Glow, Look.Pieces[0]);
-        White->SetVectorParameterValue(TEXT("Tint"), Index == 2 ? FLinearColor(3.9f,3.33f,2.39f) : FLinearColor(3.5f,4.1f,4.6f));
+        White->SetVectorParameterValue(TEXT("Tint"), (Index == 2 || Index == 5) ? FLinearColor(3.9f,3.33f,2.39f) : FLinearColor(3.5f,4.1f,4.6f));
         Ruby->SetVectorParameterValue(TEXT("Tint"), FLinearColor(12.f,.023f,.005f));
         Head = White;
         Tail = Ruby;
@@ -376,7 +380,18 @@ struct FShop
 
     void Meet(APalmVehicle& Car)
     {
-        const FString Key = Car.GetBodyKey();
+        FString Key = Car.GetBodyKey();
+        if (Key.StartsWith(TEXT("old:")))
+        {
+            for (const PalmCoachLine::FVariant& Option : PalmCoachLine::Specials)
+            {
+                if (Key == FString(TEXT("old:")) + Option.Body && Car.ActorHasTag(FName(Option.Kit)))
+                {
+                    Key = FString(TEXT("old:")) + Option.Kit;
+                    break;
+                }
+            }
+        }
         for (int32 I = 0; I < Count; ++I)
         {
             if (!Kits[I].bValid || Key != FString(TEXT("old:")) + Finishes[I].Model) continue;

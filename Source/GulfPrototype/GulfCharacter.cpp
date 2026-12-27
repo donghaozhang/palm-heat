@@ -1053,6 +1053,7 @@ void AGulfCharacter::Melee()
         }
         return;
     }
+    LastThreat=GetWorld()->GetTimeSeconds();
     if (IsBeanInHand() || bBlade)
     {
         if (CanHoldWheel() && !bWheel && !IsWheelOpen() && !PalmStagger::IsDown(*this))
@@ -1094,6 +1095,7 @@ void AGulfCharacter::ThrowGrenade()
     PalmAction::Sound(this,TEXT("grenade_throw"));
     const int32 WasLevel=WantedLevel; const float WasHeat=Heat; WantedNowShot(PalmWantedNow::Least(true));
     ReportCrime(18.f);
+    LastThreat=GetWorld()->GetTimeSeconds();
     WantedNowSaid(TEXT("grenade"),WasLevel,WasHeat);
     if (bGrenadeHand && Grenades<=0) { bGrenadeHand=false; RefitEquipment(); }
 }
@@ -1106,6 +1108,7 @@ void AGulfCharacter::GrenadeAtWheel()
     const int32 WasLevel=WantedLevel; const float WasHeat=Heat;
     if (const int32 Least=PalmWantedNow::Least(true)) ReportCrime(Thresholds[FMath::Min(Least,int32(UE_ARRAY_COUNT(Thresholds)))-1]-Heat);
     ReportCrime(18.f);
+    LastThreat=GetWorld()->GetTimeSeconds();
     WantedNowSaid(TEXT("grenade"),WasLevel,WasHeat);
     if (bGrenadeHand && Grenades<=0) { bGrenadeHand=false; RefitEquipment(); }
 }
@@ -1866,6 +1869,7 @@ void AGulfCharacter::FireOnce()
         if (Pop->Closest(GetActorLocation(),Hushed?1050.f:4600.f)) ReportCrime(6.f);
         if (!Hushed) Pop->BroadcastAlarm(GetActorLocation());
     }
+    LastThreat=GetWorld()->GetTimeSeconds();
     WantedNowSaid(Arsenal[Slot].Id,WasLevel,WasHeat);
 
     if (Slot==5 && Clips[5]<=0 && FPalmWeaponWheel::Enabled()) Reload();
@@ -1987,6 +1991,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
     ConfirmedSlot = INDEX_NONE;
     ConfirmedAt = -10.;
     StowHandTools();
+    LastThreat=-10.;
     Health=100; Armor=0; bSwimming=false; bChute=false; EndFire(); NextFire=0.; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;
     CloseWeaponWheel(TEXT("respawn")); bGrenadeHand=false;

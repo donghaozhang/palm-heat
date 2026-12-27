@@ -34,9 +34,21 @@ private:
     bool bFirst = false;
     bool bHidden = false;
     bool bStill = false;
+    bool bAsked = false;            // up again, pressed in the first instant
+    bool bOut = false;              // he rises facing away from the chair
+    // Where he really stood: ankles from the capsule (Z from the floor) and pelvis.
+    FVector HomeLeft = FVector::ZeroVector;
+    FVector HomeRight = FVector::ZeroVector;
+    FVector Last = FVector::ZeroVector;
+    float HomeHip = 0.f;
+    float Relax = 0.f;
+    float Lead = 0.f;
+    float Stuck = 0.f;
 
-    static constexpr float Lower = .79f;
+    static constexpr float Lower = .95f;
     FVector Stance() const;
+    void Rise();
+    bool Exit(const AGulfCharacter& Who, FVector& From, FVector& Out) const;
     void Leave(AGulfCharacter& Who, bool bAbort);
     friend class AGulfCharacter;
 };

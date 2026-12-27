@@ -93,9 +93,23 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
             Block(16,Top,4,44,Mint);
         }
         else if (I & 1) Block(16,Top,474,44,TideInk(0x20302e,.42f));
-        const FString Key = IsGun(I) ? FString::FromInt(I+1) : I == Vest ? TEXT("Z") : I == Bean ? TEXT("N") : TEXT("G");
         Block(32,Top+7,32,30,bHere ? Mint : TideInk(0x314143));
-        Print(Key,48,Top+8,1.02f,bHere ? Black : White,true);
+        const FLinearColor KeyColor = bHere ? Black : White;
+        if (I == Bean)
+        {
+            // Match the stitched key on the bag. Passing a lone N through
+            // the label dictionary gives the Chinese compass direction.
+            const float L=X+43.5f*S, R=X+52.5f*S;
+            const float A=Y+(Top+14.f)*S, B=Y+(Top+30.f)*S;
+            Hud.DrawLine(L,B,L,A,KeyColor,2.65f*S);
+            Hud.DrawLine(L,A+.6f*S,R,B-.6f*S,KeyColor,2.65f*S);
+            Hud.DrawLine(R,B,R,A,KeyColor,2.65f*S);
+        }
+        else
+        {
+            const FString Key = IsGun(I) ? FString::FromInt(I+1) : I == Vest ? TEXT("Z") : TEXT("G");
+            Print(Key,48,Top+8,1.02f,KeyColor,true);
+        }
         Print(Title(I),91,Top+8,1.04f,bHere ? Mint : White);
         const FString Count = Locked ? FString(Zh ? TEXT("未购入") : TEXT("NEW"))
             : I==Bean ? FString(Zh ? TEXT("已拥有") : TEXT("OWNED"))

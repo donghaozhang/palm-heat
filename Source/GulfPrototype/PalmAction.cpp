@@ -1,4 +1,6 @@
 #include "PalmAction.h"
+#include "PalmPierArms.h"
+#include "PalmToss.h"
 #include "PalmBlastFx.h"
 #include "PalmCityState.h"
 #include "PalmClips.h"
@@ -37,6 +39,7 @@ FVector PalmAction::Floor(UWorld* World, FVector Position, float Lift, const AAc
 UStaticMesh* PalmAction::EquipmentMesh(FName ID)
 {
     const FString Name = ID.ToString();
+    if (UStaticMesh* Commission = PalmPierArms::Find(Name)) return Commission;
     const FString Path = TEXT("/Game/PalmHeat/Equipment/") + Name;
     return FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name)) : nullptr;
 }
@@ -81,7 +84,7 @@ APalmArcadeProjectile::APalmArcadeProjectile()
     PrimaryActorTick.bCanEverTick = true;
     Sphere = CreateDefaultSubobject<USphereComponent>(TEXT("ArcadeCollision"));
     SetRootComponent(Sphere);
-    Sphere->InitSphereRadius(8.f);
+    Sphere->InitSphereRadius(FPalmToss::Radius);
     Sphere->SetCollisionProfileName(TEXT("BlockAllDynamic"));
     Sphere->SetGenerateOverlapEvents(false);
     Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Visual"));
@@ -104,12 +107,20 @@ void APalmArcadeProjectile::Launch(AGulfCharacter* Hero, const FVector& Location
     auto* P = Hero->GetWorld()->SpawnActor<APalmArcadeProjectile>(Location, Direction.Rotation(), Params);
     if (!P) return;
     P->bBounce = bLob;
+    if (bLob)
+    {
+        P->Motion->bForceSubStepping = true;
+        P->Motion->MaxSimulationTimeStep = .016f;
+        P->Motion->MaxSimulationIterations = 10;
+        UE_LOG(LogTemp,Display,TEXT("PALM_TOSS launch at=%s left=%d t=%.3f"),
+            *Location.ToCompactString(),Hero->GetGrenades(),Hero->GetWorld()->GetTimeSeconds());
+    }
     P->Sphere->IgnoreActorWhenMoving(Hero, true);
     P->Motion->bShouldBounce = bLob;
     P->Motion->Bounciness = .35f;
     P->Motion->ProjectileGravityScale = bLob ? 1.f : 0.f;
-    P->Motion->Velocity = Direction * (bLob ? 1250.f : 3300.f) + FVector(0, 0, bLob ? 340.f : 0.f);
-    P->Remaining = bLob ? 1.8f : 3.f;
+    P->Motion->Velocity = bLob ? FPalmToss::Velocity(Direction) : Direction * 3300.;
+    P->Remaining = bLob ? FPalmToss::Lifetime : 3.f;
 
     if (Through) for (AActor* Walker : *Through) if (Walker && Walker != Hero)
     {
@@ -138,6 +149,12 @@ void APalmArcadeProjectile::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other
     bool bSelfMoved, FVector Location, FVector Normal, FVector Impulse, const FHitResult& Hit)
 {
     Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, Location, Normal, Impulse, Hit);
+    if (bBounce && Other!=GetOwner() && !bFinished && Motion->Velocity.SizeSquared()>FMath::Square(320.f))
+    {
+        PalmAction::Sound(this,TEXT("shell_drop"),.3f);
+        UE_LOG(LogTemp,Display,TEXT("PALM_TOSS bounce at=%s t=%.3f"),
+            *GetActorLocation().ToCompactString(),GetWorld()->GetTimeSeconds());
+    }
     if (!bBounce && Other != GetOwner() && !Passed.Contains(Other)) Burst(&Hit);
 }
 
@@ -145,6 +162,8 @@ void APalmArcadeProjectile::Burst(const FHitResult* On)
 {
     if (bFinished) return;
     bFinished = true;
+    if (bBounce) UE_LOG(LogTemp,Display,TEXT("PALM_TOSS burst at=%s t=%.3f"),
+        *GetActorLocation().ToCompactString(),GetWorld()->GetTimeSeconds());
     if (UPalmPackBlast::Enabled(this)) UPalmPackBlast::Blast(this, GetActorLocation(), 620.f, true);
     PalmAction::BlastDamage(GetWorld(), GetActorLocation(), {this}, this, GetInstigatorController());
     if (auto* Feedback = GetWorld()->GetSubsystem<UPalmImpactFeedback>()) Feedback->Blast(GetActorLocation(), On);

@@ -26,7 +26,8 @@ struct FPalmBeanGrip
     static bool Display(AActor& Owner, TConstArrayView<UMaterialInterface*> Skins, const FTransform& Root, FParts& Rack);
     static TSharedPtr<FPalmBeanGrip> Take(AGulfCharacter& Hero, USceneComponent& Camera, const FParts& Rack);
     void Store();
-    void Swing(double Now);
+    void Swing(double Now, const FVector& AimPoint, bool bHasSurface);
+    FVector TipAxis(FVector Wrist, FVector Forward, FVector Right) const;
     double SwingAt = -100.;
 
 private:
@@ -34,6 +35,8 @@ private:
     TWeakObjectPtr<USceneComponent> View;
     FParts Parts;
     FDelegateHandle AfterTick;
+    FVector Surface = FVector::ZeroVector;
+    bool bGuided = false;
     FVector LastWrist = FVector::ZeroVector;
     FVector Drift = FVector::ZeroVector;
     bool bFresh = true, bFirst = false;

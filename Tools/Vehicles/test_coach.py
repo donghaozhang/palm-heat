@@ -242,6 +242,63 @@ class Parts(unittest.TestCase):
                 else:
                     self.assertEqual(len(body), 5, "fixed lamps should not carry a pop-up assembly")
 
+    def test_full_club_panels_clear_swept_tyres(self):
+        # The returns of a new inlet can intersect a turned wheel even
+        # when its opening and the arch itself are well clear. Work on ALL
+        # triangles of the installed panels at neutral suspension height.
+        # Centres are in PalmVehicleData.inl. Half widths are in PalmWheels.cpp.
+        hubs = {
+            "Solano": [(121.541, 81.480, 36.375, 12.65), (-135.315, 83.175, 36.375, 14.35)],
+            "Cinder": [(125.523, 82.574, 36.0, 13.2), (-138.331, 84.034, 36.0, 15.2)],
+            "Sable": [(113.779, 76.397, 33.225, 12.6), (-135.602, 81.630, 33.225, 14.1)],
+        }
+
+        def distance(triangles, plane=False):
+            # First project the hub onto each line segment. Endpoints
+            # cover vertices. A projection inside a face takes precedence.
+            a = triangles[:, :, [0, 2]] if plane else triangles
+            b = np.roll(a, -1, axis=1)
+            edge = b - a
+
+            def dot(x, y):
+                return np.einsum("...i,...i->...", x, y)
+
+            t = np.clip(-dot(a, edge) / np.maximum(1e-14, dot(edge, edge)), 0, 1)
+            nearest = a + t[:, :, None] * edge
+            d = dot(nearest, nearest).min(1)
+            if plane:
+                sides = a[:, :, 0] * b[:, :, 1] - a[:, :, 1] * b[:, :, 0]
+                d[(sides > 0).all(1) | (sides < 0).all(1)] = 0.0
+            else:
+                normal = np.cross(edge[:, 0], edge[:, 1])
+                nn = dot(normal, normal)
+                inside = (dot(np.cross(a, b), normal[:, None, :]) >= 0).all(1) & (nn > 1e-14)
+                d[inside] = dot(normal[inside], a[inside, 0]) ** 2 / nn[inside]
+            return np.sqrt(d)
+
+        for name, wheels in hubs.items():
+            kit = pieces((RESOURCES / (name + ".phc")).read_bytes())
+            for lod in (0, -1):
+                v, sections = kit[lod]
+                tri = v["position"][np.concatenate(sections).reshape(-1, 3)].astype(float) * 0.01
+                for x, y, radius, half in wheels:
+                    for side in (-1, 1):
+                        with self.subTest(name=name, lod=lod, axle=x, side=side):
+                            q = tri - [x, y * side, radius]
+                            sphere = np.hypot(radius, half)
+                            bound = np.maximum(q.min(1), -q.max(1)).clip(min=0.0)
+                            p = q[np.linalg.norm(bound, axis=1) <= sphere + 5.0]
+                            self.assertGreater(len(p), 0)
+                            if x > 0:
+                                # All steering angles fit inside this sphere.
+                                gap = distance(p) - sphere
+                            else:
+                                # A rear wheel tracks straight. Prove separation
+                                # either across the axle or in the radial plane.
+                                lateral = np.maximum(p[:, :, 1].min(1), -p[:, :, 1].max(1)) - half
+                                gap = np.maximum(lateral, distance(p, True) - radius)
+                            self.assertGreater(gap.min(), 0.1, "less than 1 mm between kit and tread")
+
     def test_fail_closed(self):
         car = MODELS[0]
         data = (RESOURCES / (car + ".phc")).read_bytes()

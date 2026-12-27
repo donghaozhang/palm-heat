@@ -1,0 +1,50 @@
+# Palm Heat. Use -PalmStarterKit. Leave $2 at the till and check a failed purchase and a failed draw.
+# Validate the completed game log with Tools/Playtest/check_club.py poor game.log
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 14.35
+go 3540 3725 205 0
+wait 10
+tap F
+wait 0.47
+tap Six
+wait 0.47
+tap E
+wait 0.47
+tap Z
+wait 0.47
+tap E
+wait 0.47
+tap N
+wait 0.82
+shot short-quote
+wait 0.33
+tap E
+wait 0.92
+shot short-nocharge
+wait 0.33
+tap F
+wait 0.81
+tap N
+wait 0.73
+shot still-locked
+wait 0.33
+tap Six
+wait 1.33
+shot sixth
+wait 0.33
+tap Q
+wait 0.47
+wait 0.73

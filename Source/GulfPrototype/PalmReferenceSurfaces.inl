@@ -1,4 +1,5 @@
 #include "PalmCarWreck.h"
+#include "PalmRoadDetail.h"
 #include "PalmVehicle.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
@@ -87,7 +88,7 @@ struct FDetailGround
         else MID->SetScalarParameterValue(TEXT("Vertex Roughness Multiply"), RoadRoughness);
         if (bWalk)
         {
-            MID->SetScalarParameterValue(TEXT("Normal Intensity"), WalkNormal);
+            MID->SetScalarParameterValue(TEXT("Normal Intensity"), WalkNormal * UPalmRoadDetail::Joints());
             MID->SetScalarParameterValue(TEXT("Detail Normal Intensity"), WalkNormal);
         }
         return MID;

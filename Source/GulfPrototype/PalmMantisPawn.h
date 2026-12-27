@@ -1,0 +1,88 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmVehicle.h"
+#include "PalmCrawler.h"
+#include "PalmMantisPawn.generated.h"
+
+struct FPalmMantisParts;
+struct FPalmRiftTank;
+class AGulfCharacter;
+class UInstancedStaticMeshComponent;
+
+// Temporary driving state for the one Mantis at the armory. Possession goes
+// through the existing road pawn, so traffic, the police and the minimap see
+// the player's actual vehicle. Its original fracture rig takes over on exit.
+UCLASS(Transient, NotPlaceable)
+class GULFPROTOTYPE_API APalmMantisPawn final : public APalmVehicle
+{
+    GENERATED_BODY()
+public:
+    static bool Board(AGulfCharacter& Player, const TSharedPtr<FPalmRiftTank>& Exhibit);
+    virtual void SetupPlayerInputComponent(UInputComponent* In) override;
+    virtual void Tick(float Dt) override;
+    virtual FVector GetVelocity() const override;
+    virtual void CalcCamera(float Dt, FMinimalViewInfo& View) override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual bool TryExit() override;
+    virtual bool IsTracked() const override { return true; }
+    virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* By, AActor* Causer) override;
+    float Charge() const;
+    bool BrakingToPark() const { return bParking; }
+    bool Zooming() const { return bScope && !bRear; }
+    bool LookingBack() const { return bRear; }
+    FVector SightPoint() const;
+    float Traverse() const { return float(Azimuth); }
+    bool CanShoot() const { return !bParking && !bRear && !bPresenting && Charge() >= .9999f; }
+    FString Status() const;
+
+private:
+    TSharedPtr<FPalmRiftTank> Stand;
+    PalmCrawler::FDrive Transmission;
+    static constexpr double Belly = 112.;
+    FVector Foot = FVector::ZeroVector;
+    FRotator Grade = FRotator::ZeroRotator;
+    double Heading = 0.;
+    double Azimuth = 0., SightYaw = 0., Elevation = 0., SightPitch = 0.;
+    double FiredAt = -30., LastReport = -30., LastImpact = -30., LastWarn = -30.;
+    double Driven = 0., DustAt = 0., RefusedUntil = 0.;
+    float LensReach = -1.f, LensFov = 68.f, WeightPitch = 0.f, WeightRoll = 0.f;
+    bool bParking = false, bRear = false, bScope = false, bPresenting = false;
+    bool bBlocked = false, bLeaving = false;
+    int32 Impacts = 0;
+    FString LastObstruction;
+    TWeakObjectPtr<USceneComponent> Turret, Barrel, Carriage;
+    TWeakObjectPtr<UStaticMeshComponent> RoadWheels07[16];
+    TWeakObjectPtr<UInstancedStaticMeshComponent> ShoePads, ShoeRibs, ShoePins;
+    TWeakObjectPtr<UAudioComponent> Bass, Growl, Tracks;
+    TArray<FTransform> PadTransforms, RibTransforms, PinTransforms;
+    double LeftAnim = -4., RightAnim = -4.;
+    FRandomStream Plume{70417};
+
+    bool Assemble(const FPalmMantisParts& Kit);
+    void Animate(float Dt);
+    void RollTracks();
+    void Wake(float Dt);
+    bool Ground(const FVector& Probe, float Up, float Down, FHitResult& Hit) const;
+    bool Support(const FVector& At, double Yaw, FVector& Point, FRotator& Attitude) const;
+    bool Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit) const;
+    bool MoveOne(PalmCrawler::FStep Step, double Dt, FHitResult& Obstacle);
+    void Bump(const FHitResult& Hit, double Pace);
+    void Motor(float Dt);
+    void Sync();
+    void Park();
+    bool FindExit(FVector& At, FRotator& Facing) const;
+    FVector TubeEnd(FVector& Way) const;
+    void Fire();
+    void Pedal(float Value);
+    void TurnTrack(float Value);
+    void LookSide(float Value);
+    void LookHigh(float Value);
+    void BrakeOn();
+    void BrakeOff();
+    void AimOn();
+    void AimOff();
+    void BackOn();
+    void BackOff();
+    void Align();
+};

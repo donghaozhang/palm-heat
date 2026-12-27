@@ -2,9 +2,11 @@
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
 #include "PalmAction.h"
+#include "PalmArmory.h"
 #include "PalmCrowd.h"
 #include "PalmFare.h"
 #include "PalmPed.h"
+#include "PalmRiftTank.h"
 #include "PalmText.h"
 #include "PalmWeaponWheel.h"
 #include "PalmSpriteAtlas.inl"
@@ -214,7 +216,14 @@ struct FDetailHUD
         const float Shown = Clear * FMath::Clamp(FMath::Min(Turn, (Age < 10. ? 10. : 12.) - Turn) * 2., 0., 1.);
         if (Shown <= 0.f) return;
         if (Age < 10.) Notice(TEXT("W A S D  ·  Walk     SHIFT  ·  Run     ESC  ·  Menu"), 1716, 36, Shown);
-        else if (Own.IsValid()) Notice(TEXT("The purple car is yours: walk up and press F"), 1716, 36, Shown);
+        else if (Own.IsValid())
+        {
+            // In reach of the exhibit, F is reserved for resetting the two halves.
+            // Keep the usual first-run timer so walking away can reveal the car tip.
+            const FPalmArmory* Shop = FPalmArmory::Find(Hero->GetWorld());
+            if (Shop && Shop->Exhibit && Shop->Exhibit->InReach(Hero->GetActorLocation())) return;
+            Notice(TEXT("The purple car is yours: walk up and press F"), 1716, 36, Shown);
+        }
     }
 
     /** Somebody wants a lift, or sits beside him: a mark over them or over the place, and at the top where to, the time and the money. */

@@ -5,6 +5,7 @@
 #include "PalmController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "PalmShopFronts.h"
+#include "PalmRiftTank.h"
 #include "PalmStagger.h"
 #include "PalmText.h"
 #include "Components/StaticMeshComponent.h"
@@ -21,6 +22,20 @@ FPalmArmory* FPalmArmory::Find(const UWorld* World)
 {
     const UPalmShopFronts* Fronts = World ? World->GetSubsystem<UPalmShopFronts>() : nullptr;
     return Fronts ? Fronts->Armory() : nullptr;
+}
+
+bool FPalmArmory::RestoreExhibit(AGulfCharacter& Hero)
+{
+    if (!Hero.IsBeanInHand() || !Hero.CanHoldWheel() || Hero.IsWheelOpen()
+        || !Hero.GetCharacterMovement()->IsMovingOnGround() || PalmStagger::IsDown(Hero)) return false;
+    FPalmArmory* Shop = Find(Hero.GetWorld());
+    if (!Shop || !Shop->Exhibit || !Shop->Exhibit->CanRestore()
+        || !Shop->Exhibit->InReach(Hero.GetActorLocation())) return false;
+    const bool Restored = Shop->Exhibit->Restore(Hero);
+    Hero.Feedback(Restored
+        ? (PalmText::Chinese() ? TEXT("试验台   ·   已复位") : TEXT("Mantis 07   /   Restored"))
+        : (PalmText::Chinese() ? TEXT("请退出裂缝，再按 F") : TEXT("Clear the opening and press F")),1.1f);
+    return true;
 }
 
 bool FPalmArmory::CanTrade(const AGulfCharacter& Hero)

@@ -1529,6 +1529,7 @@ void AGulfCharacter::FireOnce()
     }
     if (!FacesShot()) { BurstClock.Reset(); ShotWaits=1; return; }
     --Clips[Slot];
+    ++RoundsFired;
     NextFire=Now+Arsenal[Slot].Cooldown;
     if (bFiring) BurstClock.Fired(Now, Slot, Arsenal[Slot].Cooldown);
     if (Slot == 5) LauncherFireTime = Now;
@@ -1754,6 +1755,7 @@ void AGulfCharacter::Arrest()
 }
 void AGulfCharacter::Respawn(bool bAtPolice)
 {
+    ++RestartCount;
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
     Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0; HurtAt=-10;

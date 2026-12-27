@@ -95,6 +95,23 @@ static void Blockers(UStaticMesh& Mesh, int32 Index)
     if (Side>0.)
     {
         Segment(294.,319.,115.,100.,130.);
+
+        // The two recovery handles project past the lower glacis. Follow
+        // each return and the folded grip, leaving air under the arch.
+        // Mirror the 53/72 cm mounts and the 17 cm reach in prow().
+        for (double Sign : {-1.,1.})
+        {
+            auto Bar = [Body,Sign](double A,double B,double Inner,double Outer)
+            {
+                FKBoxElem& K = Body->AggGeom.BoxElems.Emplace_GetRef(
+                    float(B-A),float(Outer-Inner),6.28f);
+                K.Center = FVector(-.5*(A+B),Sign*.5*(Inner+Outer),89.);
+            };
+            Bar(291.,307.1,49.4,56.6);
+            Bar(291.,307.1,68.4,75.6);
+            Bar(303.5,310.2,51.1,73.9);
+            Bar(307.,311.6,54.1,70.9);
+        }
         Segment(128.,188.,31.,164.,209.);
         Segment(183.,487.,12.,179.,205.);
         Segment(480.,557.,16.,191.,219.);

@@ -4,6 +4,8 @@
 #include "PalmSound.h"
 #include "Camera/CameraTypes.h"
 #include "LandscapeProxy.h"
+#include "CollisionQueryParams.h"
+#include "Engine/HitResult.h"
 #include "PalmModel.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -96,20 +98,30 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     const double Started = FPlatformTime::Seconds();
     const FVector Address(3160.,3880.,0.);
     double Top = -1000., Bottom = 1000.;
-    for (double X : {0., 310., 744., 1110., 1390.})
-        for (double Y : {-666., -305., 0., 280., 660.})
+    // The paved walk crosses a low ridge. Do not discard samples over
+    // 45 cm: that was precisely the band of land coming through the tile.
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(TideArmsGround), true, &Holder);
+    const FCollisionObjectQueryParams Static(ECC_WorldStatic);
+    for (int32 X = -600; X <= 1450; X += 50)
+        for (int32 Y = -700; Y <= 700; Y += 50)
         {
-            if (X > 760. && Y < 140.) continue;
-            const FVector Floor = PalmAction::Floor(Holder.GetWorld(), Address + FVector(X, Y, 0), 0.f, &Holder);
-            if (FMath::Abs(Floor.Z) < 45.)
-            {
-                Top = FMath::Max(Top, Floor.Z);
-                Bottom = FMath::Min(Bottom, Floor.Z);
-            }
+            if (X > 800 && Y < 125) continue;
+            if (X < 0 && FMath::Abs(Y - Door) > 210.) continue;
+            const FVector At = Address + FVector(X, Y, 0.);
+            FHitResult Hit;
+            if (!Holder.GetWorld()->LineTraceSingleByObjectType(Hit, At + FVector(0,0,135),
+                At - FVector(0,0,100), Static, Query) || Hit.bStartPenetrating || Hit.ImpactNormal.Z < .70) continue;
+            const double Z = Hit.ImpactPoint.Z;
+            if (Z < -50. || Z > 90.) continue;
+            Top = FMath::Max(Top, Z);
+            Bottom = FMath::Min(Bottom, Z);
         }
     if (Top < -50.) return {};
     auto Shop = MakeShared<FPalmArmory>();
-    const FTransform FramePose(FRotator(0.,180.,0.),Address+FVector(0.,0.,Top+9.));
+    // At a distance the streamed heightfield sometimes only has its low
+    // resolution proxy. Keep clearance over the lawn at this address.
+    const double Deck = FMath::Max(59., Top) + 14.;
+    const FTransform FramePose(FRotator(0.,180.,0.),Address+FVector(0.,0.,Deck));
     Shop->Frame = FramePose;
     FFitout Room;
     Room.Exterior();
@@ -147,7 +159,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     };
     Paving(Shell, {-21.,-743.,-200.}, {807.,743.,500.});
     Paving(Shop->Target[0].Get(), {745.,113.,-200.}, {1491.,740.,500.});
-    Paving(Shop->Target[1].Get(), {-625.,-351.,-200.}, {25.,41.,500.});
+    Paving(Shop->Target[1].Get(), {-817.,-351.,-200.}, {25.,41.,500.});
 
     // Use the meshes in the player's hands. These are display objects, never pickup actors.
     auto Mount = [&](const TCHAR* Id, FVector P, double Size, double Angle=0.)
@@ -228,9 +240,8 @@ bool FPalmArmory::AtCounter(const FVector& Location) const
 }
 bool FPalmArmory::InShowroom(const FVector& Location) const
 {
-    const FVector P = Frame.InverseTransformPosition(Location);
-    return P.X < 22. && P.X > -1480. && FMath::Abs(P.Y) < 725. && P.Z > -3. && P.Z < 350.
-        && (P.X > -785. || P.Y < -128.);
+    const double Height = Location.Z - Frame.GetLocation().Z;
+    return Height > -3. && Height < 350. && BeneathRoof(Location);
 }
 bool FPalmArmory::OnLine(const FVector& Location) const
 {

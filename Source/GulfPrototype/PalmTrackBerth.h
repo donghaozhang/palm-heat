@@ -8,6 +8,7 @@
 struct FPalmTrackBerth
 {
     static constexpr double Spare = 30.;        // between the belt and his flank
+    static constexpr double PastSlope = 2.4;    // cm on for each cm to the side
     static constexpr double Least = 12.;        // with less than that at the kerb he does not try
 
     static double Clamp(double V, double A, double B) { return V < A ? A : V > B ? B : V; }
@@ -35,4 +36,18 @@ struct FPalmTrackBerth
     // How fast the line he aims for goes over, and how far on he aims: he never points his nose at the parked cars.
     static double Rate(double Speed) { return Clamp((Speed > 300. ? Speed : 300.) * .26, 78., 300.); }
     static double Aim(double Speed) { return Clamp(Speed * .45 + 170., 520., 700.); }
+    // The same with a red light Room cm before him: he must be over by then, for one that stands brings nothing in any more.
+    static double Rate(double Speed, double Off, double Room)
+    {
+        const double Calm = Rate(Speed), Needs = 3. * (Speed > 150. ? Speed : 150.) * (Off < 0. ? -Off : Off) / (Room > 120. ? Room : 120.);
+        return Needs > Calm ? Needs : Calm;
+    }
+    static double Aim(double Speed, double Room)
+    {
+        const double Calm = Aim(Speed), Near = Room * .3 + 60.;
+        return Clamp(Near < Calm ? Near : Calm, 400., 700.);
+    }
+    // Where even that is too short he rolls on over the line, as far as it takes and at the most so far, and waits there for his green.
+    // Clear: from his flank to its near side. Room: cm to the line, less than nothing behind it.
+    static double Past(double Clear, double Room) { return Clear < 20. ? Clamp((20. - Clear) * PastSlope - Room, 0., 600.) : 0.; }
 };

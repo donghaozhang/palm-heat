@@ -155,7 +155,11 @@ struct FPress
     bool Fit(const FVector& To, const FVector& In, const FVector& Lift)
     {
         const double D = To.Size();
-        if (D<47. || D>Pieces*Span+4.) return false;
+        // The grab rail sits up to 12 cm ahead of the lower plate. Let
+        // the loaded tips gather a little more underneath that ledge,
+        // without relaxing the approach test on ordinary panels.
+        const double Shortest = Lift.Z<0. ? 37. : 47.;
+        if (D<Shortest || D>Pieces*Span+4.) return false;
         const FVector Along=To/D;
         const double Approach=Along|In;
         if (Approach<.20) return false;
@@ -405,7 +409,7 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
             FHitResult Lip;
             if (World->LineTraceSingleByChannel(Lip,Above-Inward*48.,Above-Inward*2.,
                 ECC_Visibility,Query) && Shop->Exhibit->Owns(Lip.GetComponent()))
-                Under=FMath::SmoothStep(2.,13.,(Above-Lip.ImpactPoint)|Inward);
+                Under=FMath::SmoothStep(2.,7.,(Above-Lip.ImpactPoint)|Inward);
             const FVector Lift=FMath::Lerp(Up*.80-Right*.60,-Up*.42-Right*.91,Under);
             Press.Plant(SurfaceHit.ImpactPoint-Wrist,Inward,Lift,Brace);
         }
@@ -515,8 +519,15 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
         Pivot+=Axis*Travel;
     }
     if (ContactFrame && Press.Weight>0.)
-        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN plant load=%.4f gap=%.3f tip_cm=%.3f links=%d shelf=%.2f"),
-               Press.Weight,SkinGap,FVector::Dist(Pivot,SurfaceHit.ImpactPoint),Visible,Under);
+    {
+        // Record the actual posing plane. At the corner of a handle
+        // a wider presentation sweep can land on a different face
+        // from the narrower damage sweep.
+        const FVector& At=SurfaceHit.ImpactPoint;
+        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN plant load=%.4f gap=%.3f tip_cm=%.3f links=%d shelf=%.4f face=%.4f,%.4f,%.4f inward=%.6f,%.6f,%.6f"),
+               Press.Weight,SkinGap,FVector::Dist(Pivot,At),Visible,Under,
+               At.X,At.Y,At.Z,Inward.X,Inward.Y,Inward.Z);
+    }
     if (ContactFrame)
         UE_LOG(LogTemp,Display,TEXT("PALM_BEAN pose links=%d first=%d plane=%d curve=%.2f wrist=%s tip=%s"),
             Visible,int32(First),int32(bSurface),Curve,*Wrist.ToCompactString(),*Pivot.ToCompactString());

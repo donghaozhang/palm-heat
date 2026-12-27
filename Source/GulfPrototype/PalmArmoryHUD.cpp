@@ -5,6 +5,8 @@
 #include "PalmController.h"
 #include "PalmText.h"
 #include "PalmRiftTank.h"
+#include "CollisionQueryParams.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 
 namespace
@@ -33,10 +35,25 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
         && !Shop->Exhibit->Busy() && HasBean(Hero.OwnedArms))
     {
         const bool Reset = Shop->Exhibit->CanRestore();
-        const TCHAR* Guide = !Hero.IsBeanInHand()
-            ? (Zh ? TEXT("按 N 拿出豆橛子") : TEXT("N   Equip the yardlong"))
-            : Reset ? (Zh ? TEXT("F   复位试验台") : TEXT("F   Reset exhibit"))
-                    : (Zh ? TEXT("靠近车身   ·   左键挥击") : TEXT("Approach the hull   /   LMB to swing"));
+        const TCHAR* Guide = Zh ? TEXT("按 N 拿出豆橛子") : TEXT("N   Equip the yardlong");
+        if (Hero.IsBeanInHand())
+        {
+            if (Reset) Guide = Zh ? TEXT("F   复位试验台") : TEXT("F   Reset exhibit");
+            else
+            {
+                // One hint trace only while the practice prompt is visible.
+                // It never deals damage. The stem sweep decides every hit.
+                const FVector Chest = Hero.GetActorLocation()+FVector(0.,0.,33.);
+                FHitResult Hit;
+                const bool Aimed = Hero.GetWorld()->LineTraceSingleByChannel(Hit,Chest,
+                    Chest+Hero.GetActorForwardVector()*285.,ECC_Visibility,
+                    FCollisionQueryParams(SCENE_QUERY_STAT(PalmRiftHint),false,&Hero))
+                    && Shop->Exhibit->Owns(Hit.GetComponent());
+                if (!Aimed) Guide = Zh ? TEXT("转身对准车体") : TEXT("Face the hull");
+                else if (Hit.Distance>192.f) Guide = Zh ? TEXT("再靠近车身一点") : TEXT("Step closer to the hull");
+                else Guide = Zh ? TEXT("按左键挥击坦克") : TEXT("LMB   Strike the hull");
+            }
+        }
         Hud.DrawRect(TideInk(0x0b1719,.88f),W*.5f-206*S,33*S,412*S,43*S);
         Hud.DrawRect(TideInk(0xff713c),W*.5f-206*S,33*S,4*S,43*S);
         Hud.Label(TEXT("07"),W*.5f-173*S,42*S,1.04f*S,TideInk(0x7df7d0),true);
@@ -155,7 +172,10 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     const bool CanEquip = Has(Hero.OwnedArms, Current) || (Current == Grenade && Hero.Grenades)
         || (Current==Bean && HasBean(Hero.OwnedArms));
     Print(CanEquip ? (Zh ? TEXT("F   装备并退出") : TEXT("F   EQUIP & EXIT")) : (Zh ? TEXT("F   离开") : TEXT("F   EXIT")), 351,685,1.11f,White,true);
-    Print(Current==Bean ? (Zh ? TEXT("店外红沙袋试打     左键  挥打     Q  离开") : TEXT("RED BAG OUTSIDE    LMB  SWING    Q  EXIT"))
+    const TCHAR* Practice = Shop->Exhibit
+        ? (Zh ? TEXT("店外试打     红沙袋和 07 号坦克     Q  离开") : TEXT("BAG + MANTIS 07 OUTSIDE     Q  EXIT"))
+        : (Zh ? TEXT("店外红沙袋试打     左键  挥打     Q  离开") : TEXT("RED BAG OUTSIDE    LMB  SWING    Q  EXIT"));
+    Print(Current==Bean ? Practice
         : (Zh ? TEXT("滚轮或键位选择     Q  离开     已有枪械只补弹") : TEXT("SCROLL OR KEYS    Q  EXIT    OWNED GUNS REFILL")),27,755,.86f,Muted);
     return true;
 }

@@ -428,12 +428,11 @@ def bridgework(car):
         )
 
 
-def fit(car):
+def chassis(car, accent=LIME):
+    """Re-use the door, glass and sill datums without prescribing a bumper or side treatment."""
     bridgework(car)
     canopy(car)
     rear_wing(car)
-    b = car.body
-    nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
     car.line(
         0,
         [
@@ -483,10 +482,15 @@ def fit(car):
             (65, 97.8, 14.9),
             (85, 98.9, 16),
         ],
-        LIME,
+        accent,
         2.25,
     )
 
+
+def fit(car):
+    chassis(car)
+    b = car.body
+    nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
     for s, door, side in flanks(car):
         flange(b, side, 125.52, 36, 17, 159, CARBON, 0.25, 2.4)
         flange(b, side, -138.33, 36, 8, 169, CARBON, 0.35, 2.75)

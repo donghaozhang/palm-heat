@@ -53,7 +53,7 @@ void FPalmArmory::Browse(AGulfCharacter& Hero, int32 Row)
     Hero.ReceiptUntil = 0.;
     if (bNew)
     {
-        Hero.StowBean();
+        Hero.StowHandTools();
         Hero.EndAim();
         Hero.bFiring = false;
         Hero.ShotWaits = 0;
@@ -88,7 +88,7 @@ void FPalmArmory::Accept(AGulfCharacter& Hero)
     switch (Q.Deal)
     {
     case EDeal::Full:
-        if (Row==Bean) Hero.Receipt = Zh ? TEXT("已有豆橛子，未扣款") : TEXT("Already owned. No charge.");
+        if (IsHand(Row)) Hero.Receipt = Zh ? TEXT("已经拥有，未扣款") : TEXT("Already owned. No charge.");
         else Hero.Receipt = Zh ? TEXT("库存已满，未扣款") : TEXT("At capacity. No charge.");
         Action = TEXT("full");
         break;
@@ -109,7 +109,7 @@ void FPalmArmory::Accept(AGulfCharacter& Hero)
     Hero.ReceiptUntil = Hero.GetWorld()->GetTimeSeconds() + 2.1;
     PalmAction::Sound(&Hero, Q.Accepted() ? TEXT("cash") : TEXT("dry_fire"), .56f);
     UE_LOG(LogTemp, Display, TEXT("PALM_STORE sale=%s row=%d before=%d paid=%d balance=%d stock=%d clip=%d mask=%u"),
-        Action, Row, Was, Was - Hero.Cash, Hero.Cash, Sale.Count(Row), IsGun(Row) ? Hero.Clips[Row] : 0, Hero.OwnedArms);
+        Action, Row, Was, Was - Hero.Cash, Hero.Cash, Sale.Count(Row), IsGun(Row) ? Hero.Clips[SlotOf(Row)] : 0, Hero.OwnedArms);
 }
 
 void FPalmArmory::Leave(AGulfCharacter& Hero, bool bEquip)
@@ -124,8 +124,13 @@ void FPalmArmory::Leave(AGulfCharacter& Hero, bool bEquip)
     Hero.ReceiptUntil = 0.;
     Hero.NextPromptAt = 0.;
     if (bTake && Row==PalmArmory::Bean && PalmArmory::HasBean(Hero.OwnedArms)) Hero.ToggleBean();
-    else if (bTake && PalmArmory::IsGun(Row)) Hero.SelectSlot(Row);
-    else if (bTake && Row == PalmArmory::Grenade && Hero.Grenades > 0) Hero.TakeFromWheel(7);
+    else if (bTake && Row==PalmArmory::Blade && PalmArmory::HasBlade(Hero.OwnedArms)) Hero.ToggleBlade();
+    else if (bTake && PalmArmory::IsGun(Row)) Hero.SelectSlot(PalmArmory::SlotOf(Row));
+    else if (bTake && Row == PalmArmory::Grenade && Hero.Grenades > 0)
+    {
+        Hero.bAnnex=false;
+        Hero.TakeFromWheel(7);
+    }
     if (Hero.GetWorld())
         UE_LOG(LogTemp, Display, TEXT("PALM_STORE close row=%d equipped=%d clip=%d reserve=%d cash=%d mask=%u"),
             Row, Hero.GetEquippedSlot(), Hero.GetAmmo(), Hero.GetReserveAmmo(), Hero.Cash, Hero.OwnedArms);

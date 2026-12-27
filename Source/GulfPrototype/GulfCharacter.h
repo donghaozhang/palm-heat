@@ -110,6 +110,12 @@ public:
         return bHolstered && !bGrenadeHand && !bBlade && !IsBeanInHand() && !bFiring && !bAiming &&
             !bSwimming && !bChute && !IsDead() && Now - LastThreat >= 3.;
     }
+    bool StrainingToMove() const
+    {
+        return bSprinting && !bAiming && !bWheel && !bSwimming && !bChute && !bBailout &&
+            !IsBoardWalking() && GetLastMovementInputVector().SizeSquared2D()>.16;
+    }
+    void FrameArrest(const FVector& At,double Now) { StreetSight.Holding(At,Now); }
     void UseAnnexKey(const FKey& Key);
     uint32 BladeGrip() const { return bBlade ? GripSerial : 0; }
     FVector BladeTip() const;

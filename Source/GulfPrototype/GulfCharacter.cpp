@@ -1741,6 +1741,17 @@ void AGulfCharacter::Wince(float Applied,const AActor* Causer)
     UE_LOG(LogTemp,Display,TEXT("PALM_HURT by=%s took=%.0f health=%.0f armor=%.0f deep=%.2f side=%.1f"),
         *GetNameSafe(Causer),Applied,Health,Armor,HurtDeep,Side);
 }
+void AGulfCharacter::NoticeRound(const FVector& MuzzleAt, bool bContact)
+{
+    if (IsDead() || !IsPlayerControlled()) return;
+    const FVector Relative = MuzzleAt - GetActorLocation();
+    const double AtTime = GetWorld()->GetTimeSeconds();
+    Incoming.Mark(AtTime, Relative.X, Relative.Y, bContact);
+#if !UE_BUILD_SHIPPING
+    UE_LOG(LogTemp, Display, TEXT("PALM_BEARING hit=%d yaw=%.1f t=%.3f"),
+        bContact ? 1 : 0, Relative.Rotation().Yaw, AtTime);
+#endif
+}
 float AGulfCharacter::HurtShown(FVector& From) const
 {
     From=HurtFrom;
@@ -1759,6 +1770,7 @@ void AGulfCharacter::Respawn(bool bAtPolice)
     EndBoardWalk(TEXT("respawn"));
     CloseParachute();
     Heat=0; WantedLevel=0; bSearching=false; DeathEnds=0; ReloadEnds=0; WantsCarUntil=0; HipUntil=0; ShotWaits=0; HurtAt=-10;
+    Incoming = {};
     StowBean();
     Health=100; Armor=0; bSwimming=false; bChute=false; EndFire(); NextFire=0.; bHolstered=true;
     bSprinting=false; bWalking=false; bHolsterKeyDown=false; bWheel=false;

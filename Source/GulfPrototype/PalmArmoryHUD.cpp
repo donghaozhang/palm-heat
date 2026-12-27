@@ -58,7 +58,7 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
         Y = 30*S;
         Block(0,0,472,85,Panel);
         Block(0,0,4,85,Pop);
-        Print(TEXT("TIDE   /   RANGE"),22,9,1.16f,Mint);
+        Print(Brand,18,11,.83f,Mint);
         Print(FString::Printf(TEXT("%03d     %s %d / %d"), Shop->ScoreTotal, Zh ? TEXT("命中") : TEXT("HIT"), Shop->Hits, Shop->Attempts),
             194,8,1.3f,White);
         if (Now - Shop->LastShot < 1.2)
@@ -72,8 +72,8 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     Block(0,0,506,812,Panel);
     Block(0,0,506,5,Pop);
     Reticle(48,55,23);
-    Print(TEXT("TIDE  ARMS"),90,20,2.05f,White);
-    Print(Zh ? TEXT("海滨武器店    /    装备与补给") : TEXT("OCEAN DRIVE    /    SUPPLY"),92,74,.8f,Muted);
+    Print(Brand,90,25,1.47f,White);
+    Print(Zh ? TEXT("武器店与靶场    /    装备补给") : TEXT("ARMORY    /    RANGE SUPPLIES"),92,73,.8f,Muted);
     Print(FString::Printf(TEXT("$%d"), Hero.Cash),430,32,1.52f,Mint,true);
     Block(22,117,462,1,TideInk(0x3f5356));
     Print(Zh ? TEXT("键位") : TEXT("KEY"),48,131,.78f,Muted,true);

@@ -386,7 +386,8 @@ def transom(car):
             (-73.0, 18.0),
         ],
         skirt,
-        reach=37.0,
+        # Stop aft of the rear tread even at the outer corners.
+        reach=lambda y, z: np.minimum(37.0, skirt(y, z) - 174.7),
         lip=2.1,
         pitch=3.1,
     )

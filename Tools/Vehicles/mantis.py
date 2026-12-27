@@ -15,6 +15,7 @@ from coach import LAYOUT, require
 from mantis_body import hull
 from mantis_break import Break
 from mantis_crown import crown
+from mantis_finish import bake_finish
 from mantis_metal import (
     AXLE, BOTH, CHAIN, COAL, DAWN, GUM, INK, NUT, UP, X, Y, Steel, tint,
 )
@@ -103,7 +104,10 @@ def bake():
         chunks += [a.lines[i], b.lines[i]]
     chunks += [c.skin, d.skin, c.track, d.track]
     data = b"".join(t.finish() for t in chunks)
-    return struct.pack("<4sII", b"PHR1", len(chunks), zlib.crc32(data)) + data
+    buf = bytearray(struct.pack("<4sII", b"PHR1", len(chunks), zlib.crc32(data)) + data)
+    bake_finish(unpack(buf))
+    struct.pack_into("<I", buf, 8, zlib.crc32(buf[12:]))
+    return bytes(buf)
 
 
 def unpack(data):

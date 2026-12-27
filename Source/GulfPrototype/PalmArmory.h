@@ -84,6 +84,7 @@ struct FPalmArmory
     TArray<FWeakObjectPtr> TurfOwners;
     double FocusStart = 0.;
     FPalmRangeFeed Feed;
+    TWeakObjectPtr<UStaticMeshComponent> Trucks[3];
     TWeakObjectPtr<UInstancedStaticMeshComponent> Punctures[3];
     int32 Holes[3] = {};
     double Touched[3] = {-1.,-1.,-1.};

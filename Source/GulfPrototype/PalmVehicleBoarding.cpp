@@ -1117,9 +1117,6 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     {
         const FRotator ToCabin(0, GetActorRotation().Yaw - DoorSide * 68.f, 0);
         BoardingDoor = (StandingOnActor * FTransform(ToCabin, ExitCapsule)).GetRelativeTransform(Model);
-        if (FHitResult Floor; ModelId==TEXT("Calima") && Surface(ExitCapsule-FVector(0.,0.,Half),Floor))
-            CalimaTransfer::Stand(BoardingDoor,Model,Floor.ImpactPoint.Z,
-                FMath::Min(Source->GetSocketTransform(TEXT("ball_l"),RTS_Component).GetLocation().Z,Source->GetSocketTransform(TEXT("ball_r"),RTS_Component).GetLocation().Z));
         ApproachPoints.Reset();
         ApproachPoints.Add(BoardingStart.GetLocation());
         const FVector Last = BoardingDoor.GetLocation();
@@ -1151,6 +1148,16 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
                 return false;
             }
             ApproachLength += FVector::Dist(ApproachPoints[Index - 1], ApproachPoints[Index]);
+        }
+        // The way is clear for his capsule. The figure itself stands on its shoes there.
+        if (FHitResult Floor; ModelId==TEXT("Calima") && Surface(ExitCapsule-FVector(0.,0.,Half),Floor))
+        {
+            const auto Joint=[Source](const TCHAR* Name) { return Source->GetSocketTransform(Name,RTS_Component).GetLocation(); };
+            const double Ground=CalimaTransfer::Underfoot(BoardingDoor*Model,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
+            CalimaTransfer::Stand(BoardingDoor,Model,Ground,FMath::Min(Joint(TEXT("ball_l")).Z,Joint(TEXT("ball_r")).Z));
+            ApproachLength -= FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
+            ApproachPoints.Last()=BoardingDoor.GetLocation();
+            ApproachLength += FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
         }
         return true;
     };
@@ -1824,10 +1831,16 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         if (FHitResult Floor; ModelId==TEXT("Calima") && Rider && Rider->GetSkinnedAsset() &&
             Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
         {
-            const double Low=CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
-            const double Most=GExit.bFarPlace ? 60. : 12.;       // a far landing has a height of its own
-            CalimaTransfer::Stand(BoardingDoor,Model,Floor.ImpactPoint.Z,Low,Most);
-            CalimaTransfer::Stand(BoardingStart,Model,Floor.ImpactPoint.Z,Low,Most);
+            const FReferenceSkeleton& Ref=Rider->GetSkinnedAsset()->GetRefSkeleton();
+            const double Low=CalimaTransfer::LowShoe(Ref,StandingBones);
+            const double Up=GExit.bFarPlace ? 60. : 12., Down=GExit.bFarPlace ? 60. : GExit.Where==0 ? 40. : 12.;       // a far landing has a height of its own
+            const auto Joint=[&](const TCHAR* Name) { return CalimaTransfer::Held(Ref,StandingBones,Name).GetLocation(); };
+            for (FTransform* Stance : {&BoardingDoor,&BoardingStart})
+            {
+                const double Ground=GExit.Where!=0 || GExit.bFarPlace ? double(Floor.ImpactPoint.Z) :
+                    CalimaTransfer::Underfoot(*Stance*Model,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
+                CalimaTransfer::Stand(*Stance,Model,Ground,Low,Up,Down);
+            }
         }
         ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
         ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
@@ -1973,7 +1986,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             if (Remaining <= Segment || Index == ApproachPoints.Num() - 1)
             {
                 Root.SetLocation(FMath::Lerp(A, B, FMath::Clamp(Remaining / FMath::Max(Segment, .001), 0., 1.)));
-                if (Segment > 8. && ApproachLength > 40.f)
+                if (!Steps && Segment > 8. && ApproachLength > 40.f)       // two steps to the side need no turn: his shoes would not follow it
                 {
                     FVector Heading = (B - A).GetSafeNormal2D();
                     if (Index + 1 < ApproachPoints.Num())
@@ -2477,7 +2490,9 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
     if (Enter) FPalmBoardNewB::TookOver(*this);         // the first picture of the figure: one step on already
     if (bSolidExit)
     {
-        const FTransform Final = (StandingOnActor * FTransform(FRotator(0, GetActorRotation().Yaw, 0), ExitCapsule)).GetRelativeTransform(Probe.Model);
+        // The coupe's exit ends on his shoes, a little under where the capsule would hold him.
+        const FTransform Final = ModelId==TEXT("Calima") && GExit.Where==0 && !GExit.bFarPlace ? BoardingStart :
+            (StandingOnActor * FTransform(FRotator(0, GetActorRotation().Yaw, 0), ExitCapsule)).GetRelativeTransform(Probe.Model);
 
         const auto LowerSole = [this]()
         {

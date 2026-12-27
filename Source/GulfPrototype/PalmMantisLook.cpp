@@ -1,6 +1,7 @@
 #include "PalmMantisPawn.h"
 #include "PalmMantisParts.h"
 #include "PalmPuffs.h"
+#include "PalmWorldInstances.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -124,9 +125,9 @@ void APalmMantisPawn::RollTracks()
             PinTransforms.Emplace(Across,Centre+FVector(Link.TX*Pitch*.415,Sign*24.1,Link.TZ*Pitch*.415),FVector(.055,.055,.031));
         }
     }
-    if (ShoePads.IsValid()) ShoePads->BatchUpdateInstancesTransforms(0,PadTransforms,false,true,false);
-    if (ShoeRibs.IsValid()) ShoeRibs->BatchUpdateInstancesTransforms(0,RibTransforms,false,true,false);
-    if (ShoePins.IsValid()) ShoePins->BatchUpdateInstancesTransforms(0,PinTransforms,false,true,false);
+    if (ShoePads.IsValid()) ShoePads->BatchUpdateInstancesTransforms(0,PadTransforms,false,PalmInstancesAnew(),false);
+    if (ShoeRibs.IsValid()) ShoeRibs->BatchUpdateInstancesTransforms(0,RibTransforms,false,PalmInstancesAnew(),false);
+    if (ShoePins.IsValid()) ShoePins->BatchUpdateInstancesTransforms(0,PinTransforms,false,PalmInstancesAnew(),false);
 }
 
 void APalmMantisPawn::Animate(float Dt)

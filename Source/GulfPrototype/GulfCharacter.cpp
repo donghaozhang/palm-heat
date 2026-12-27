@@ -1005,6 +1005,7 @@ void AGulfCharacter::StowHandTools()
 
 void AGulfCharacter::ToggleBean()
 {
+    if (IsWheelOpen()) { bAnnex=true; Wheel->Jump(7); return; }
     if (ShopRow!=INDEX_NONE) { FPalmArmory::Browse(*this,PalmArmory::Bean); return; }
     if (BeanGrip) { StowHandTools(); return; }
     const auto* Shop=FPalmArmory::Find(GetWorld());
@@ -1071,6 +1072,9 @@ void AGulfCharacter::Melee()
 }
 void AGulfCharacter::ThrowGrenade()
 {
+    // In the wheel, G is a selection, never a live throw. Dedicated
+    // keys and mouse sectors share the release/commit path.
+    if (IsWheelOpen()) { bAnnex=false; Wheel->Jump(7); return; }
     if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, PalmArmory::Grenade); return; }
     if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation()))
     {
@@ -1236,6 +1240,7 @@ void AGulfCharacter::TakeFromWheel(int32 Sector)
     {
         bHolstered=true; bGrenadeHand=false; bFiring=false; ReloadEnds=0.;
         EndAim();
+        RefitEquipment();
     }
     else if (Sector==7)
     {
@@ -1243,6 +1248,8 @@ void AGulfCharacter::TakeFromWheel(int32 Sector)
         StowHandTools();
         bGrenadeHand=true; bHolstered=true; bFiring=false; ReloadEnds=0.;
         RefitEquipment();
+        UE_LOG(LogTemp,Display,TEXT("PALM_TOSS selected left=%d mesh=%d t=%.3f"),
+            Grenades,int32(Equipment->GetStaticMesh()!=nullptr),GetWorld()->GetTimeSeconds());
     }
     else SelectSlot(Sector-1);
 }
@@ -1337,7 +1344,7 @@ void AGulfCharacter::GetWheelView(FPalmWheelView& Out) const
         }
         else
         {
-            Out.Items[7].Name=TEXT("Grenades");
+            Out.Items[7].Name=PalmText::Chinese()?TEXT("手榴弹"):TEXT("Grenades");
             Out.Items[7].Key=TEXT("G");
             Out.Items[7].Count=FString::Printf(TEXT("× %d"),Grenades);
             Out.Items[7].bEmpty=Grenades<=0;

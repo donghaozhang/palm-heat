@@ -5,6 +5,7 @@
 #include "PalmGaitPeds.h"
 #include "PalmMotion.h"
 #include "PalmPortSeams.h"
+#include "PalmRestraint.h"
 #include "PalmPed.generated.h"
 
 class AGulfCharacter;
@@ -29,6 +30,7 @@ public:
     UFUNCTION(BlueprintPure) int32 GetRosterIndex() const { return Index; }
     UFUNCTION(BlueprintPure) EPalmRole GetRole() const { return Role; }
     bool IsOfficer() const { return Role == EPalmRole::Officer || Role == EPalmRole::Swat; }
+    float ArrestPressure(double Now) const { return bChasing && !bAtCar && IsAvailable() ? Restraint.Pressure(Now) : 0.f; }
     bool IsAvailable() const { return Stamina > 0.f; }
     /** Free to wave for a lift: on his feet, in sight, with nothing else on his mind. */
     bool MayAsk() const { return IsAvailable() && !bAsked && !bFollowing && FleeLeft <= 0.f && ReplyState == EReplyState::None && !IsHidden() && (Role == EPalmRole::Resident || Role == EPalmRole::Beachgoer) && !bTaken && !bScared; }
@@ -76,6 +78,9 @@ private:
     FPalmGaitPed Gait;              // what he does about something in his way: palm.Gait.Peds
     float Pace = 1.f;               // of his walk, times the usual one
     float HalfWay = 0.f;            // so far to each side of Home he walks; 0: as far as his role does
+    FPalmRestraint Restraint;
+    double ReachUntil = -1.;
+    void CheckHold();
     void Decide(float Step);
     void NextStop();
     void TurnToSpeaker(float DeltaSeconds);

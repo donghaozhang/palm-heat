@@ -37,10 +37,17 @@ struct FFitout
     {
         M.bInside = false;
         // Continuous slab, broad walk from the existing promenade and a shallow threshold.
-        Solid({0,-27,-390},{722,27,400},Ink::Steel);
-        Solid({Booth,-27,-1120},{295,27,350},Ink::Steel);
-        Solid({Door,-28,81},{214,26,72},Ink::Ash);
-        Solid({Door,-33,377},{167,27,224},Ink::Bone);
+        Solid({0,-60,-390},{722,60,400},Ink::Steel);
+        Solid({Booth,-60,-1120},{295,60,350},Ink::Steel);
+        Solid({Door,-56,81},{214,54,72},Ink::Ash);
+        Solid({Door,-57,377},{167,51,224},Ink::Bone);
+        for (int32 Step = 0; Step < 3; ++Step)
+        {
+            const double H = -19. - Step * 13., D = 632. + Step * 62.;
+            Solid({Door,H-45.,D},{167.,45.,31.},Ink::Ash);
+            M.Floor(Door-166.,D-30.,Door+166.,D+30.,H+.28,PalmShopArt::Terrazzo,154.);
+            M.Box({Door,H+.49,D+27.},{166.,.32,2.},Ink::Brass);
+        }
         M.Floor(Door-165,154,Door+165,598,-5.7,PalmShopArt::Terrazzo,160.);
         M.Floor(Door-213,11,Door+213,151,-1.7,PalmShopArt::Terrazzo,155.);
         for (double Side : {-1.,1.})

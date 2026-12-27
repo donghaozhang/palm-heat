@@ -1,12 +1,44 @@
 """Check a completed in-game Mantis practice or armory-mantis controller run."""
 
 import argparse
+import math
 from pathlib import Path
 import re
 import struct
 import zlib
 
 from check_club import events, require
+
+
+def tick(line):
+    stamp = re.search(r"\]\[\s*(\d+)\]", line)
+    require(stamp is not None, line)
+    return int(stamp[1])
+
+
+def check_pose(row, contact, plant, first_person):
+    # In first person the view model is relative to the lens and the body is
+    # hidden. Never evaluate those preview coordinates as world-space stems.
+    require(tick(row) == tick(contact), "pose and contact are on different game ticks")
+    pose = events(row, "PALM_BEAN pose ")[0]
+    require(pose["first"] == str(int(first_person)) and pose["links"] == "8", row)
+    if first_person:
+        require(plant is None, "camera rig unexpectedly loaded against the plate")
+        return
+    require(plant and pose["plane"] == "1", "missing loaded pose")
+    require(plant["links"] == "8" and .99 <= float(plant["load"]) <= 1., plant)
+    require(1.5 <= float(plant["gap"]) < 10. and 0. <= float(plant["tip_cm"]) < 10., plant)
+
+    def point(text):
+        values = tuple(map(float, re.findall(r"[XYZ]=(-?[\d.]+)", text)))
+        require(len(values) == 3, text)
+        return values
+
+    # Compare the independently recorded cast and actual posed endpoint,
+    # rather than treating a successful hit test as proof of a visual hit.
+    tip = point(row.split(" tip=", 1)[1])
+    target = point(contact)
+    require(math.dist(tip, target) < 10., (tip, target))
 
 
 def validate(log, mode, asset):
@@ -46,10 +78,20 @@ def validate(log, mode, asset):
     order = []
     state = "ready"
     stroke = probe = start = None
+    match = plant = None
     for line in log.splitlines():
         if "PALM_BEAN contact " in line:
             stroke = int(events(line, "PALM_BEAN contact ")[0]["n"])
             probe = None
+        if match and "PALM_BEAN plant " in line:
+            require(plant is None, "duplicate load sample")
+            require(tick(line) == tick(match), "load and contact are on different game ticks")
+            plant = events(line, "PALM_BEAN plant ")[0]
+        if match and "PALM_BEAN pose " in line:
+            check_pose(line, match, plant, not practice and stroke == 10)
+            if not practice and stroke == 7:
+                require(float(plant["shelf"]) > .8, "nose pose did not sense the overhanging plate")
+            match = plant = None
         if "PALM_RIFT " not in line:
             continue
         event = line.split("PALM_RIFT ", 1)[1].split()[0]
@@ -66,8 +108,10 @@ def validate(log, mode, asset):
                 require(p["facing"] == "-1", "opposite flank was not tested")
             if not practice and stroke in (7, 8):
                 require(lead > .12, "no wave travel from the end")
+            match, plant = line, None
             state = "struck"
         elif event == "release":
+            require(match is None, "missing hand pose before release")
             require(state == "struck" and p["bands"] == "63", line)
             require(.311 <= float(p["dt"]) - lead <= .359, line)
             state = "moving"

@@ -1,0 +1,249 @@
+#include "PalmArmory.h"
+
+#include "PalmAction.h"
+#include "PalmModel.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "PalmArmorySigns.inl"
+#include "PalmArmoryFitout.inl"
+
+namespace TideShop
+{
+UStaticMeshComponent* Place(AActor& Holder, UStaticMesh* Shape, const FTransform& Pose, bool bBlocks, float Range)
+{
+    if (!Shape) return nullptr;
+    UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(&Holder, NAME_None, RF_Transient);
+    Holder.AddInstanceComponent(Part);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetupAttachment(Holder.GetRootComponent());
+    Part->SetStaticMesh(Shape);
+    Part->SetRelativeTransform(Pose.GetRelativeTransform(Holder.GetActorTransform()));
+    if (bBlocks) Part->SetCollisionProfileName(TEXT("BlockAll"));
+    else Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetReceivesDecals(false);
+    Part->SetCastShadow(bBlocks);
+    Part->SetVisibleInRayTracing(false);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    if (Range > 0) Part->SetCachedMaxDrawDistance(Range);
+    Part->RegisterComponent();
+    return Part;
+}
+
+void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FVector& To,
+          FLinearColor Tint, float Candela, float Radius)
+{
+    USpotLightComponent* Light = NewObject<USpotLightComponent>(&Holder, NAME_None, RF_Transient);
+    Holder.AddInstanceComponent(Light);
+    Light->SetMobility(EComponentMobility::Movable);
+    Light->SetupAttachment(Holder.GetRootComponent());
+    Light->SetIntensityUnits(ELightUnits::Candelas);
+    Light->SetIntensity(Candela);
+    Light->SetLightColor(Tint);
+    Light->SetAttenuationRadius(Radius);
+    Light->SetInnerConeAngle(38.f);
+    Light->SetOuterConeAngle(67.f);
+    Light->SetSourceRadius(17.f);
+    Light->SetSpecularScale(.57f);
+    Light->SetCastShadows(false);
+    Light->MaxDrawDistance = 4650.f;
+    Light->MaxDistanceFadeRange = 1250.f;
+    const FTransform Pose(Frame.TransformVectorNoScale(To-From).Rotation(), Frame.TransformPosition(From));
+    Light->SetRelativeTransform(Pose.GetRelativeTransform(Holder.GetActorTransform()));
+    Light->RegisterComponent();
+}
+
+UStaticMesh* Paper(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
+{
+    FPalmModel Card;
+    Card.bInside = false;
+    Card.Box({0,0,0},{43,49,2.5},Ink::Bone);
+    Card.Box({0,0,3},{41,47,.55},Ink::Cream);
+    for (int32 K=0; K<5; ++K)
+    {
+        const double R = 36. - 7.*K, X = 3.75 + .09*K;
+        const auto At = [&](int32 J) {
+            const double A = J*(UE_DOUBLE_TWO_PI/48.);
+            return FVector(R * FMath::Cos(A), R * FMath::Sin(A), X);
+        };
+        const auto Tone = K == 4 ? Ink::Orange : (K&1) ? Ink::White : Ink::Navy;
+        for (int32 J=0; J<48; ++J)
+            Card.Tri({0.,0.,X},At(J+1),At(J),Tone,1.16f);
+    }
+    TideNeon::Circle(Card,{0,0,4.5},7.6,.65,Ink::Coral,true);
+    return FPalmCast::Of(Card).Mesh(&Holder, Skins, {FBox::BuildAABB(FVector(1,0,0),FVector(4,43,49))});
+}
+}
+
+TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
+{
+    using namespace TideShop;
+    if (FParse::Param(FCommandLine::Get(), TEXT("NoTideArms"))) return {};
+    // This strip is clear of the pedestrian path, café tables and palm trunks.
+    // Build a level slab just above the highest corner of the lawn.
+    const double Started = FPlatformTime::Seconds();
+    const FVector Address(3160.,3880.,0.);
+    double Top = -1000., Bottom = 1000.;
+    for (double X : {0., 310., 744., 1110., 1390.})
+        for (double Y : {-666., -305., 0., 280., 660.})
+        {
+            if (X > 760. && Y < 140.) continue;
+            const FVector Floor = PalmAction::Floor(Holder.GetWorld(), Address + FVector(X, Y, 0), 0.f, &Holder);
+            if (FMath::Abs(Floor.Z) < 45.)
+            {
+                Top = FMath::Max(Top, Floor.Z);
+                Bottom = FMath::Min(Bottom, Floor.Z);
+            }
+        }
+    if (Top < -50.) return {};
+    auto Shop = MakeShared<FPalmArmory>();
+    const FTransform FramePose(FRotator(0.,180.,0.),Address+FVector(0.,0.,Top+9.));
+    Shop->Frame = FramePose;
+    FFitout Room;
+    Room.Exterior();
+    Room.SalesFloor();
+    Room.Gallery();
+    const FPalmCast Finished = FPalmCast::Of(Room.M);
+    auto* Shell = Place(Holder,Finished.Mesh(&Holder,Skins,Room.Blockers),FramePose,true,0.f);
+    if (!Shell) return {};
+
+    UStaticMesh* Card = Paper(Holder,Skins);
+    for (int32 I=0; I<3; ++I)
+    {
+        const FVector C = Local(Booth+(I-1)*149.,Bull,PlateDepth);
+        auto* Plate = Place(Holder,Card,FTransform(C)*FramePose,true,3900.f);
+        if (Plate)
+        {
+            Plate->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+            Plate->SetCollisionResponseToAllChannels(ECR_Ignore);
+            Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+            Plate->SetCastShadow(false);
+        }
+        Shop->Target[I] = Plate;
+    }
+
+    // Use the meshes in the player's hands. These are display objects, never pickup actors.
+    auto Mount = [&](const TCHAR* Id, FVector P, double Size, double Angle=0.)
+    {
+        UStaticMesh* Model = PalmAction::EquipmentMesh(FName(Id));
+        if (!Model) return false;
+        const FBoxSphereBounds Bounds=Model->GetBounds();
+        const double Factor = Size / FMath::Max(.01,Bounds.BoxExtent.GetMax()*2.);
+        const FQuat Spin = FRotator(0.,Angle,0.).Quaternion();
+        const FVector Center=Local(P.X,P.Y,P.Z)-Spin.RotateVector(Bounds.Origin*Factor);
+        const FTransform Asset(Spin,Center,FVector(Factor));
+        return Place(Holder,Model,Asset*FramePose,false,2880.f) != nullptr;
+    };
+    const TCHAR* Names[] = {TEXT("W_pistol"),TEXT("W_revolver"),TEXT("W_smg"),TEXT("W_rifle"),
+        TEXT("W_shotgun"),TEXT("W_rpg"),TEXT("W_grenade"),TEXT("PK_vest")};
+    const double Lengths[] = {32.,36.,72.,93.,108.,133.,16.,49.};
+    static_assert(UE_ARRAY_COUNT(Names) == PalmArmory::Rows && UE_ARRAY_COUNT(Lengths) == PalmArmory::Rows);
+    FPalmModel Stripe;
+    Stripe.Box({0,0,0},{42,1.5,1.6},Ink::Mint,1.26f,FPalmModel::Lamp);
+    UStaticMesh* Highlight = FPalmCast::Of(Stripe).Mesh(&Holder, Skins);
+    int32 Stocked = 0;
+    for (int32 I=0; I<PalmArmory::Rows; ++I)
+    {
+        const FVector P=Rack(I);
+        Stocked += int32(Mount(Names[I],P,Lengths[I],I == PalmArmory::Vest ? 90. : 0.));
+        auto* Cue = Place(Holder,Highlight,FTransform(Local(P.X,P.Y-27.,-713.))*FramePose,false,2200.f);
+        if (Cue) Cue->SetVisibility(false);
+        Shop->Signal[I] = Cue;
+    }
+    for (double R : {-1.,1.}) Mount(TEXT("W_grenade"),{60.+R*28.,225.,-712.},16.);
+    for (double R : {-451.,-398.,-345.,-41.,12.,65.})
+        Mount(TEXT("PK_ammo"),{R,116.,-589.},37.,90.);
+    for (double R : {-241.,-198.,-155.})
+        Mount(TEXT("PK_rounds"),{R,109.,-572.},28.,0.);
+    const FLinearColor Warm(1.f,.79f,.57f), Cool(.62f,.86f,1.f);
+    for (double R : {-465.,-92.})
+        Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,155.f,585.f);
+    Lamp(Holder,FramePose,Local(Booth,283.,-1114.),Local(Booth,Bull,PlateDepth),Cool,155.f,578.f);
+    Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
+
+    UE_LOG(LogTemp,Display,TEXT("PALM_STORE built stock=%d targets=%d blockers=%d tris=%d top=%.1f low=%.1f floor=%.1f entry=%s ms=%.1f"),
+        Stocked, int32(Shop->Target[0].IsValid()) + int32(Shop->Target[1].IsValid()) + int32(Shop->Target[2].IsValid()),
+        Room.Blockers.Num(),Finished.Tris,Top,Bottom,FramePose.GetLocation().Z,*Shop->Entrance().ToCompactString(),
+        (FPlatformTime::Seconds()-Started)*1000.);
+    return Shop;
+}
+
+FVector FPalmArmory::Entrance() const { return Frame.TransformPosition(TideShop::Local(TideShop::Door,0.,0.)); }
+bool FPalmArmory::AtCounter(const FVector& Location) const
+{
+    const FVector P = Frame.InverseTransformPosition(Location);
+    return P.X > -550. && P.X < -322. && P.Y > -121. && P.Y < 647. && P.Z > 23. && P.Z < 162.;
+}
+bool FPalmArmory::InShowroom(const FVector& Location) const
+{
+    const FVector P = Frame.InverseTransformPosition(Location);
+    return P.X < 22. && P.X > -1480. && FMath::Abs(P.Y) < 725. && P.Z > -3. && P.Z < 350.
+        && (P.X > -785. || P.Y < -128.);
+}
+bool FPalmArmory::OnLine(const FVector& Location) const
+{
+    const FVector P = Frame.InverseTransformPosition(Location);
+    return P.X >= -658. && P.X <= -313. && FMath::Abs(P.Y + TideShop::Booth) <= 252.
+        && P.Z > 22. && P.Z < 154.;
+}
+bool FPalmArmory::Practice(const FVector& Location, const FVector& Direction, int32 Slot) const
+{
+    if (Slot < 0 || Slot >= 5 || !OnLine(Location)) return false;
+    const FVector P = Frame.InverseTransformPosition(Location);
+    const FVector V = Frame.InverseTransformVectorNoScale(Direction);
+    if (V.X > -.84) return false;
+    const FVector At = P + V * ((TideShop::PlateDepth - P.X) / V.X);
+    return FMath::Abs(At.Y + TideShop::Booth) < 225. && At.Z > -10. && At.Z < 226.;
+}
+
+void FPalmArmory::Score(const FHitResult* Contact, int32 Slot, double Now)
+{
+    int32 Found = -1;
+    LastShot = Now;
+    ++Attempts;
+    LastPoints = 0;
+    for (int32 I=0; Contact && I<3; ++I)
+    {
+        UStaticMeshComponent* Plate = Target[I].Get();
+        if (!Plate || Plate != Contact->GetComponent() || DownUntil[I] > Now) continue;
+        const FVector At = Plate->GetComponentTransform().InverseTransformPosition(Contact->ImpactPoint);
+        const double R = FMath::Sqrt(At.Y*At.Y + At.Z*At.Z);
+        if (R > 36.) break;
+        LastPoints = R <= 8. ? 10 : R <= 15. ? 8 : R <= 22. ? 6 : R <= 29. ? 4 : 2;
+        ScoreTotal += LastPoints;
+        ++Hits;
+        Found = I;
+        DownUntil[I] = Now + 1.32;
+        Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+        PalmAction::Sound(Plate->GetOwner(),TEXT("pickup"),.35f);
+        break;
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_STORE range row=%d target=%d points=%d hits=%d attempts=%d total=%d"),
+        Slot,Found,LastPoints,Hits,Attempts,ScoreTotal);
+}
+void FPalmArmory::Tick(double Now)
+{
+    for (int32 I=0; I<3; ++I)
+    {
+        if (DownUntil[I] <= 0.) continue;
+        UStaticMeshComponent* Plate = Target[I].Get();
+        if (!Plate) continue;
+        const double Left = DownUntil[I]-Now;
+        const double Lower = FMath::SmoothStep(0.,.25,FMath::Min(Left,1.32-Left));
+        Plate->SetWorldLocation(Frame.TransformPosition(TideShop::Local(TideShop::Booth+(I-1)*149.,TideShop::Bull-136.*Lower,TideShop::PlateDepth)));
+        if (Left <= 0.)
+        {
+            DownUntil[I] = 0.;
+            Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+        }
+    }
+}

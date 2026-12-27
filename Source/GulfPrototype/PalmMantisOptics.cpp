@@ -1,11 +1,13 @@
 #include "PalmMantisPawn.h"
 #include "GulfCharacter.h"
 #include "PalmAction.h"
+#include "PalmRiftTank.h"
 #include "PalmSound.h"
 #include "PalmText.h"
 
 #include "Camera/CameraTypes.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 
 namespace PalmMantisOptics
@@ -96,8 +98,14 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     const bool Scope = Zooming();
     const FVector Anchor = Foot+FVector(0.,0.,288.);
     const float TargetFov = Scope ? 37.f : float(70.+Pace*5.);
-    float Want = Scope ? 155.f : float(1120.+Pace*99.);
-    const double Lift = Scope ? 30. : 285.;
+    // The palm over the display has an open trunk collider.
+    // Start below its low fronds. Gradually recover height and distance
+    // as the tracks leave the plinth, in either direction.
+    const auto* Pad = Stand ? Stand->Foundation() : nullptr;
+    const double Canopy = (Pad && !Scope && !bRear)
+        ? 1. - FMath::SmoothStep(65.,745.,FVector::Dist2D(Foot,Pad->GetComponentLocation())) : 0.;
+    float Want = Scope ? 155.f : float(1120.+Pace*99.-Canopy*153.);
+    const double Lift = Scope ? 30. : 285.-Canopy*174.;
     const FVector Away = -FRotator(0.,Yaw,0.).Vector() + FVector::UpVector*(Lift/Want);
     const FVector Delta = Want*Away;
     FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmTreadView),false,this);
@@ -118,7 +126,7 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     // When a wall shortens the boom move the composition towards the sight.
     const double Space = FMath::SmoothStep(175.,745.,double(LensReach));
     const double Pitch = bRear ? -16.5*Space : (Scope ? Elevation+1.2 :
-        FMath::Lerp(Elevation+1.6,-16.4 + FMath::Clamp((Elevation+3.8)*.60,-4.3,13.),Space));
+        FMath::Lerp(Elevation+1.6,-16.4 + Canopy*2.7 + FMath::Clamp((Elevation+3.8)*.60,-4.3,13.),Space));
     View.Rotation = FRotator(Pitch+Kick*(Scope ? 2.4 : .95),Yaw,.22*Kick);
     View.FOV = LensFov;
     View.bConstrainAspectRatio = false;

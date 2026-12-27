@@ -16,10 +16,12 @@ struct FPalmCoastMission
     APalmVehicle* GetRide() const;
     FPalmCoastRun State;
     bool Ready() const { return bHere; }
+    float RetryHold() const { return RetrySeconds / 1.15f; }
 private:
     TWeakObjectPtr<APalmVehicle> Ride;
     FVector Was = FVector::ZeroVector;
     double CheckAt = -1.;
     uint32 Fired = 0, Life = 0;
-    bool bHere = false, bCalled = false;
+    float RetrySeconds = 0.f, SearchLeft = -1.f;
+    bool bHere = false, bCalled = false, bMayRetry = false;
 };

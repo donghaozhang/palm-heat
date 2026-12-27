@@ -1,6 +1,7 @@
 #include "PalmController.h"
 #include "InputKeyEventArgs.h"
 #include "GulfCharacter.h"
+#include "PalmArmory.h"
 #include "PalmMap.h"
 
 #include "PalmMapBeachMM.h"
@@ -152,7 +153,11 @@ void APalmController::SetScreen(EPalmScreen Next)
 
     if (Next==EPalmScreen::Map && !PalmMap::Of(GetWorld()).bIslandMaps && !PalmMapBeachMM::On(this)) return;
 
-    if (Next!=EPalmScreen::Playing) if (AGulfCharacter* Hero=GetHero()) Hero->CloseWeaponWheel(TEXT("screen"));
+    if (Next!=EPalmScreen::Playing) if (AGulfCharacter* Hero=GetHero())
+    {
+        FPalmArmory::Leave(*Hero, false);
+        Hero->CloseWeaponWheel(TEXT("screen"));
+    }
     Screen=Next;
     ScreenAt=FPlatformTime::Seconds();
     if (Next==EPalmScreen::Playing) PalmClips::Begin();

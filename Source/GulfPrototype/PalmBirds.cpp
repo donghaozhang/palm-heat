@@ -1,6 +1,7 @@
 #include "PalmBirds.h"
 
 #include "PalmCityState.h"
+#include "PalmArmory.h"
 #include "PalmMap.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmRoster.h"
@@ -356,6 +357,14 @@ void UPalmBirds::Keep(FFlock& Flock, const FEye& Eye, double Now)
 {
     if (Now < Flock.LookAt) return;
     Flock.LookAt = Now + Dice.FRandRange(.4f, .7f);
+    // Landing tests start below the roofline. Allow space for the whole
+    // flock, including the spread of its outermost birds and a short run-up.
+    const auto* Shop = Flock.bLands ? FPalmArmory::Find(GetWorld()) : nullptr;
+    const auto Sheltered = [&](const FVector& Point)
+    {
+        return Shop && Shop->BeneathRoof(Point, Flock.bGull ? 795. : 517.);
+    };
+    if (Flock.bHome && Sheltered(Flock.Middle)) Flock.bHome = false;
     const FVector& At = Flock.bHome ? Flock.Middle : Eye.At;
     const double Far = FVector::Dist2D(At, Eye.At);
     const bool bBehind = ((At - Eye.At) | Flat(Eye.Ahead)) < 0.;
@@ -383,7 +392,7 @@ void UPalmBirds::Keep(FFlock& Flock, const FEye& Eye, double Now)
     if (bLost && Flock.bHome)
         for (const FBird& Bird : Flock.Birds) if (FVector::DistSquared(Bird.At, Eye.At) < FMath::Square(Flock.bGull ? 11000. : PigeonsSeen) && Seen(Eye, Bird.At, 100.)) return;
     FVector Middle, Above;
-    if (!Find(Flock, Eye, Middle, Above)) return;
+    if (!Find(Flock, Eye, Middle, Above) || Sheltered(Middle)) return;
     if (bLost) { Settle(Flock, Middle, Above, false); return; }
     // They come down again, one after the other.
     Flock.Middle = Middle;

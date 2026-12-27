@@ -70,6 +70,36 @@ struct FEnd { double Least = 1.e9, When = 0., Right = 0., X = 0., Y = 0., Askew 
 // A red light: where the middle of the taxi is with its nose at the line. Knows: it reckons with that, and rolls on over the line as far as it takes.
 double Stop = -1.e9, Over = 0.;
 bool Knows = true;
+// Somebody parked at the kerb: where his near end is. Strip: who goes over looks at the strip he goes over, and not only at the one before his nose.
+double Kerb = -1.e9;
+bool Strip = true;
+constexpr double ParkedL = 226., ParkedW = 100., ParkedX = Line + Parked + W + 25. + ParkedW;
+
+// How far before the taxi's nose P is in the strip its body covers with the wheel as it stands, a copy of what the drivers of the streets look at.
+double Strikes(const FTaxi& C, double Px, double Py)
+{
+    const double Tx = Px - C.X, Ty = Py - C.Y, Fx = std::cos(C.H), Fy = std::sin(C.H), X = Tx * Fx + Ty * Fy + 125.45, Y = -Tx * Fy + Ty * Fx;
+    const double Curve = std::tan(C.Wheel) / 258.22, NoseAt = 125.45 + L, Half = W + 8.;
+    if (std::abs(Curve) < 2.e-5) return std::abs(Y) <= Half ? X - NoseAt : -1.e9;
+    const double Radius = 1. / std::abs(Curve), Dy = Radius - (Curve > 0. ? Y : -Y), Rho2 = X * X + Dy * Dy, Inner = std::max(1., Radius - Half);
+    if (Rho2 < Inner * Inner || Rho2 > (Radius + Half) * (Radius + Half) + NoseAt * NoseAt) return -1.e9;
+    const double Edge = Rho2 <= Inner * Inner + NoseAt * NoseAt ? std::atan2(std::sqrt(std::max(0., Rho2 - Inner * Inner)), Inner) : std::atan2(NoseAt, std::sqrt(std::max(0., Rho2 - NoseAt * NoseAt)));
+    return (std::atan2(X, Dy) - Edge) * std::sqrt(Rho2);
+}
+// What he drives for the one at the kerb.
+double Behind(const FTaxi& C, bool Goes, double Shy)
+{
+    if (Kerb < -1.e8) return 1.e9;
+    const double Tx = ParkedX - C.X, Ty = Kerb - ParkedL - C.Y, Fx = std::cos(C.H), Fy = std::sin(C.H), On = Tx * Fx + Ty * Fy, Side = std::abs(-Tx * Fy + Ty * Fx);
+    const double Same = std::abs(Fy), Askew = std::abs(Fx), Wide = ParkedW * Same + ParkedL * Askew, Deep = ParkedL * Same + ParkedW * Askew;
+    double Pace = 1.e9;
+    if (On > 0. && Side <= W + Wide + 15. && !(Goes && Strip && !FPalmTrackBerth::Crosses(Line - ParkedX - ParkedW, Line - ParkedX + ParkedW, Line - C.X, Shy, W)))
+        Pace = std::sqrt(528. * std::max(0., On - L - Deep - 250.));
+    for (int I = 0; I <= 10; ++I)
+        for (const double Gap : {Strikes(C, ParkedX - ParkedW, Kerb - ParkedL * I * .2), Strikes(C, ParkedX - ParkedW + ParkedW * I * .2, Kerb)})
+            if (Gap >= -60. && Gap <= 352.) Pace = 0.;
+    return Pace;
+}
 FEnd Run(bool Berths, double Y0, double Back)
 {
     FTaxi C;
@@ -103,7 +133,7 @@ FEnd Run(bool Berths, double Y0, double Back)
         Aside = Towards(Aside, T < Back ? 229. : Goes ? -Shy : 0., (!Goes ? 120. : Berths ? FPalmTrackBerth::Rate(Speed, -Shy - Aside, Seen) : std::clamp(Shy * 2., 160., 420.)) / 30.);
         const double Aim = !Goes ? 700. : Berths ? FPalmTrackBerth::Aim(Speed, Seen) : std::clamp(Speed * .5 + 200., 380., 700.);
         const double Turn = std::remainder(std::atan2(-Aim, Line - Aside - C.X) - C.H, 2. * Pi) * 180. / Pi, Light = Room < 30. ? 0. : Room < 160. ? std::min(std::sqrt(500. * (Room - 20.)), 45. + (Room - 20.) * 1.35) : std::sqrt(500. * (Room - 20.));
-        const double Target = std::min({Goes ? Pace : 1.e6, 1295., Light});
+        const double Target = std::min({Goes ? Pace : 1.e6, 1295., Light, Behind(C, Goes && Berths, Shy)});
         const double Wants = std::clamp((Target - Speed) / 180., -1., .95);
         Throttle = Target <= 0. && Speed < 8. ? 0. : Wants > -.6 ? Towards(Throttle, Wants, 3.4 / 30.) : Wants;
         for (int I = 0; I < 4; ++I) C.Step(1. / 120., Throttle, std::clamp(Turn / 35., -1., 1.));
@@ -157,5 +187,23 @@ int main()
         }
     std::printf("now %.0f cm to the crawler at the least, right side at %.0f of 214, at the most %.0f cm over the line\n", Worst, Out, Over);
     assert(Worst > 30. && Out < 214. && Over < 600.);
+    // The same with somebody parked at the kerb and a green light, as it was logged a third time: with his nose turned to the kerb he took that one for the car
+    // before him, and stood behind it with his tail out.
+    Stop = -1.e9; Kerb = 722.; Strip = false;
+    const FEnd Late = Run(true, 3220., 28.13), Soon = Run(true, 3242., 27.9);
+    std::printf("behind the parked car, as it was: stands %.0f cm to the left at %.0f, and %.0f cm at %.0f; %.0f and %.0f cm to the crawler\n", Line - Late.X, Late.Y, Line - Soon.X, Soon.Y, Late.Least, Soon.Least);
+    assert(Late.Speed < 5. && Soon.Speed < 5. && Late.Least < 0. && Soon.Least < 0.);
+    Strip = true; Worst = 1.e9; Out = 0.; All = 0;
+    for (Kerb = -600.; Kerb <= 2900.; Kerb += 50.)
+        for (double Back = 27.7; Back < 28.65; Back += .1)
+        {
+            const FEnd Now = Run(true, 3220., Back);
+            Worst = std::min(Worst, Now.Least); Out = std::max(Out, Now.Right); ++All;
+        }
+    std::printf("%d like it: now %.0f cm to the crawler at the least, right side at %.0f of 214\n", All, Worst, Out);
+    assert(Worst > 30. && Out < 214.);
+    // One that stands in the lane is still before him, and one that he is just coming round to is, too.
+    assert(F::Crosses(-90., 90., 220., 91., W) && F::Crosses(-90., 90., 0., 91., W) && F::Crosses(-190., 10., 100., 91., W));
+    assert(!F::Crosses(-405., -205., 220., 91., W) && !F::Crosses(-405., -205., -91., 91., W) && F::Crosses(-380., -180., -91., 91., W));
     std::puts("The taxi has its tail in before the crawler is there");
 }

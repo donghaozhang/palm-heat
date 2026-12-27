@@ -14,10 +14,18 @@ void AGulfCharacter::FitFirstPerson()
     {
         const FBoxSphereBounds Box=Item->GetBounds();
         const double Size=8.68/FMath::Max(1.,Box.BoxExtent.GetMax()*2.);
-        const FRotator Turn(3.,81.,8.);
-        const FVector Palm(32.,12.+Sway,-9.63+Lift);
+        const double Age=Lob.Age(Now);
+        const double Wind=FMath::SmoothStep(0.,FPalmLobClock::Wind,Age)*
+            (1.-FMath::SmoothStep(FPalmLobClock::Wind,FPalmLobClock::LetGo,Age));
+        const double Cast=FMath::SmoothStep(FPalmLobClock::Wind,FPalmLobClock::LetGo,Age)*
+            (1.-FMath::SmoothStep(FPalmLobClock::LetGo,FPalmLobClock::Follow,Age));
+        const double Follow=FMath::SmoothStep(FPalmLobClock::LetGo,FPalmLobClock::Follow,Age)*
+            (1.-FMath::SmoothStep(FPalmLobClock::Follow,FPalmLobClock::Catch,Age));
+        const FRotator Turn(3.+16.*Wind-15.*Cast,81.+7.*Wind-22.*Cast,8.-23.*Wind+18.*Cast);
+        const FVector Palm(32.-10.*Wind+24.*Cast,12.+Sway+8.*Wind-8.*Cast,
+            -9.63+Lift+12.*Wind+8.*Cast-22.*Follow);
         Equipment->SetRelativeTransform(FTransform(Turn,Palm-Turn.RotateVector(Box.Origin*Size),FVector(Size)));
-        ViewGrip->SetRelativeLocationAndRotation(Palm,FRotator(3.,81.,8.));
+        ViewGrip->SetRelativeLocationAndRotation(Palm,Turn);
         return;
     }
     else

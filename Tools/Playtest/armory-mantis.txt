@@ -1,0 +1,162 @@
+# Play in a fresh world with -PalmStarterKit at 30 fps. Validate with check_mantis.py controls game.log.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 14.58
+# Buy a single bundle, then try unarmed, a miss, facing away and cancelling mid-swing.
+go 3535 3725 201 0
+wait 9.7
+tap F
+wait 0.77
+tap N
+wait 0.79
+tap E
+wait 0.83
+tap F
+wait 0.73
+go 3136 5160 247 0
+wait 1.54
+tap N
+wait 0.63
+tap Z
+wait 1.7
+shot fist
+wait .32
+tap N
+wait 0.97
+go 2988 5160 247 0
+wait 1.54
+tap LeftMouseButton
+wait 0.4
+shot out-of-range
+wait .32
+wait 1.94
+go 3125 5160 247 180
+wait 1.54
+tap LeftMouseButton
+wait 0.4
+shot other-way
+wait .32
+wait 1.94
+go 3132 5160 247 0
+wait 1.54
+tap LeftMouseButton
+wait 0.04
+tap N
+wait 1.35
+shot abort
+wait .32
+tap N
+wait 0.66
+# Break once. A second hit must not respawn the two halves.
+go 3128 5095 247 24
+wait 1.54
+shot ready
+wait .32
+tap LeftMouseButton
+wait 0.4
+shot first
+wait .32
+wait 2.23
+shot after
+wait .32
+tap LeftMouseButton
+wait 1.39
+shot repeat
+wait .32
+go 3135 5114 222 17
+wait 0.95
+tap F
+wait 1.31
+shot again
+wait .32
+# Opposite flank, nose, tail, glancing attack and a first-person hit.
+go 3744 5160 247 180
+wait 1.54
+tap LeftMouseButton
+wait 0.4
+shot opposite-contact
+wait .32
+wait 2.38
+shot opposite-landed
+wait .32
+go 3135 5114 222 17
+wait 0.95
+tap F
+wait 1.31
+go 3440 5610 247 -90
+wait 1.54
+tap LeftMouseButton
+wait 0.4
+shot nose-contact
+wait .32
+wait 2.38
+shot nose-landed
+wait .32
+go 3135 5114 222 17
+wait 0.95
+tap F
+wait 1.31
+go 3440 4716 247 90
+wait 1.54
+tap LeftMouseButton
+wait 0.4
+shot stern-contact
+wait .32
+wait 2.38
+shot stern-landed
+wait .32
+go 3135 5114 222 17
+wait 0.95
+tap F
+wait 1.31
+go 3128 5379 247 -38
+wait 1.54
+tap Z
+wait 0.4
+shot oblique-contact
+wait .32
+wait 2.38
+shot oblique-landed
+wait .32
+go 3135 5114 222 17
+wait 0.95
+tap F
+wait 1.31
+go 3134 5145 247 0
+wait 1.54
+tap V
+wait 0.82
+tap LeftMouseButton
+wait 0.4
+shot first-person
+wait .32
+wait 2.22
+shot inside
+wait .32
+tap V
+wait 0.65
+go 3135 5114 222 17
+wait 0.95
+tap F
+wait 1.31
+# The original bag is still a separate target.
+go 2692 4461 187 0
+wait 1.54
+tap LeftMouseButton
+wait 0.4
+shot bag
+wait .32
+wait 1.94
+shot same-pad
+wait .32

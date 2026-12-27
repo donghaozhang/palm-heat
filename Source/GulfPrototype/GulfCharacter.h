@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "PalmMotion.h"
 #include "PalmBurstClock.h"
+#include "PalmIncoming.h"
 #include "PalmStreetSight.h"
 #include "GulfCharacter.generated.h"
 
@@ -59,6 +60,8 @@ public:
     UFUNCTION(BlueprintPure) float GetHealth() const { return Health; }
     /** How strongly the rim of the picture shows the last blow, 1 to 0, and which way it came from (nothing: from no one side). */
     float HurtShown(FVector& From) const;
+    void NoticeRound(const FVector& MuzzleAt, bool bContact);
+    const FPalmIncoming& IncomingRounds() const { return Incoming; }
     UFUNCTION(BlueprintPure) float GetArmor() const { return Armor; }
     UFUNCTION(BlueprintPure) int32 GetCash() const { return Cash; }
     UFUNCTION(BlueprintPure) int32 GetWantedLevel() const { return WantedLevel; }
@@ -144,6 +147,7 @@ private:
     double SeenAt = -1000., NextFire = 0., ReloadEnds = 0., DeathEnds = 0., HintEnds = 0.;
     FPalmBurstClock BurstClock;
     FPalmStreetSight StreetSight;
+    FPalmIncoming Incoming;
     uint32 RoundsFired = 0, RestartCount = 0;
     double ShotAt = -1.;
     int32 ShotSlot = -1;

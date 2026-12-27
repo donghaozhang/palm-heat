@@ -11,7 +11,35 @@ int main()
     static_assert(Has(All, 5) && !Has(All, 6) && !Has(All, -1));
     static_assert(Cycle(1, 0, 1) == 0 && Cycle(17, 0, -1) == 4 && Cycle(17, 4, 1) == 0);
     int Cases = 0;
-    for (int Row = 0; Row < Rows; ++Row)
+    static_assert(!HasBean(All) && !Has(All | BeanBit, Bean) && Rows == 9);
+    // Every initial gun combination, including a starter with only the pistol.
+    // Both reasons for refusal must leave all other balances exactly intact.
+    for (unsigned Start = 0; Start <= All; ++Start)
+    for (int Money = 0; Money <= 120; ++Money)
+    {
+        unsigned Owned = Start;
+        int Clip[Guns] = {7,4,2,1,3,1}, Reserve[Guns] = {11,12,13,14,15,16};
+        constexpr int Original[] = {7,4,2,1,3,1};
+        int Cash = Money, Bombs = 4;
+        float Shield = 31.5f;
+        FTill Till{Owned, Cash, Clip, Reserve, Bombs, Shield};
+        const bool Affordable = Money >= 8;
+        const FQuote First = Till.Buy(Bean);
+        assert(First.Deal == (Affordable ? EDeal::Acquire : EDeal::Short));
+        assert(First.Dollars == 8 && !First.Added && !First.Loaded);
+        assert(Till.Buy(Bean).Deal == (Affordable ? EDeal::Full : EDeal::Short));
+        assert(Till.Count(Bean) == int(Affordable));
+        assert(Owned == (Affordable ? Start | BeanBit : Start));
+        assert(Cash == Money - (Affordable ? 8 : 0) && Bombs == 4 && Shield == 31.5f);
+        for (int J = 0; J < Guns; ++J)
+        {
+            assert(Clip[J] == Original[J] && Reserve[J] == 11 + J);
+            assert(Cycle(Owned, J, 1) == Cycle(Start, J, 1));
+            assert(Cycle(Owned, J, -1) == Cycle(Start, J, -1));
+        }
+        ++Cases;
+    }
+    for (int Row = 0; Row < Bean; ++Row)
     {
         const FItem& S = Stock[Row];
         for (int Have = 0; Have <= S.Limit + 5; ++Have)

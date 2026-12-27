@@ -116,6 +116,42 @@ struct FProp
             M.Pipe(Point(N),Point(N+1),.36,Colour,1.f,7,Alloy);
         }
     }
+    // Recessed panels with a short bright bevel, a pair of fasteners and
+    // a broken witness mark. Only the two visible sides are tessellated.
+    void Panel(double X, double Y, double Z, double W, double H, I Paint, I Mark)
+    {
+        for (double Sign : {-1.,1.})
+        {
+            const double Rise = .16;
+            M.Box({X,Y,Sign*Z},{W,H,.11},I::Black,.87f,Polymer);
+            M.Box({X,Y,Sign*(Z+Rise)},{W-.17,H-.16,.083},Paint,1.f,Alloy);
+            M.Box({X,Y+H-.21,Sign*(Z+.25)},{W-.23,.055,.035},I::Steel,.87f,Alloy);
+            M.Box({X+.13,Y+.1,Sign*(Z+.27)},{W*.42,.13,.043},Mark,.9f,Polymer);
+            M.Box({X+.06,Y-.29,Sign*(Z+.27)},{W*.27,.065,.043},I::Ash,.93f,Polymer);
+        }
+        Pin(X-W+.72,Y,Z+.23,.22);
+        Pin(X+W-.72,Y,Z+.23,.22);
+    }
+    void Flute(double X, double Y, double Z, int32 N, double Gap, double Height, I Trim)
+    {
+        for (double Sign : {-1.,1.}) for (int32 J=0; J<N; ++J)
+        {
+            const double C = X + J*Gap;
+            M.Box({C,Y,Z*Sign},{.295*Gap,Height,.088},I::Black,.89f,Polymer);
+            M.Box({C,Y-Height+.08,(Z+.08)*Sign},{.29*Gap,.078,.056},Trim,.94f,Alloy);
+            M.Box({C-.25*Gap,Y+.01,(Z+.08)*Sign},{.054*Gap,Height-.04,.058},I::Coal,1.09f,Alloy);
+        }
+    }
+    void Controls(double X, double Y, double Z)
+    {
+        for (double Sign : {-1.,1.})
+        {
+            M.Box({X-1.5,Y+.44,Sign*Z},{2.21,.14,.086},I::Steel,.91f,Alloy);
+            M.Pipe({X,Y,Sign*(Z+.27)}, {X-1.5,Y-.56,Sign*(Z+.27)}, .23,I::Coal,1.08f,8,Alloy);
+            M.Box({X-.76,Y+.43,Sign*(Z+.095)},{.24,.13,.04},I::Coral,1.f,Polymer);
+        }
+        Pin(X,Y,Z,.57);
+    }
     void Shoulder(double L,I Shade)
     {
         Rail(L,-4.,5.2,4.1,2.48,Shade,0.,Polymer,1.2,.55);
@@ -123,6 +159,12 @@ struct FProp
         Rail(L+3.,L+15.,9.,.82,2.05,I::Black,0.,Polymer);
         for (int32 N=0;N<5;++N) M.Box({L-.76,2.+N,0.},{.86,.22,2.7},I::Slate);
         Pin(L+4.,4.,2.55);
+        for (double Side : {-1.,1.})
+        {
+            M.Pipe({L+2.,2.54,2.46*Side},{L+9.2,3.46,2.1*Side},.28,I::Coal,.97f,8);
+            M.Box({L+5.6,6.2,2.46*Side},{2.72,.18,.13},I::Steel);
+            M.Box({L+5.04,5.46,2.44*Side},{1.69,.12,.13},I::Coal);
+        }
     }
 
     void Tern()
@@ -147,29 +189,57 @@ struct FProp
         Roll(21.,21.2,13.,2.63,I::Teal,0.,Glass);
         for (double X : {-6.,3.,15.,18.}) Roll(X,X+.48,13.,X<0.?2.65:X<10.?2.1:3.13,I::Brass);
         Rail(4.,7.3,15.1,1.56,1.65,I::Slate);
-        Stripe(6.,6.2,2.69,I::Gold,5.4);
+        Panel(7.,6.2,2.76,6.37,1.47,I::Coal,I::Brass);
+        Controls(-2.,3.85,2.73);
+        Flute(9.,-.2,2.15,3,1.75,2.64,I::Ash);
+        Rail(17.,43.,4.09,.61,1.7,I::Slate,0.,Alloy,.24,.72);
+        Rib(21.,3.66,1.82,9,I::Coal,2.13);
+        for (double X : {0.,9.68}) Roll(X,X+.82,13.,2.26,I::Slate);
+        for (double X : {43.1,46.7,57.8}) Roll(X,X+.68,6.75,1.24,I::Black);
+        for (double Sign : {-1.,1.})
+        {
+            M.Pipe({9.,7.08,Sign*2.8},{6.,6.83,Sign*4.1},.37,I::Steel,.96f,8,Alloy);
+            M.Blob({6.,6.83,Sign*4.1},{.79,.71,.72},10,5,I::Coal);
+        }
         Pin(-5.,5.4,2.69);
     }
     void Palma()
     {
-        Handle(I::Teal,I::Coral);
-        Rail(-19.,22.,5.24,4.25,3.26,I::Teal,0.,Polymer,.27,.84);
-        Rail(-20.5,-18.9,4.31,5.14,3.57,I::Coal,0.,Polymer);
-        Rail(-17.,-8.,-1.,5.,2.27,I::Slate);
+        Handle(I::Coal,I::Coral);
+        // The exposed front and stepped stock break up the broad side
+        // silhouette. Paint remains on the cheeks, not on the whole body.
+        Rail(-19.4,1.,5.05,4.05,3.18,I::Slate,0.,Polymer,.9,.82);
+        Rail(-20.5,-19.,4.66,4.91,3.39,I::Black,0.,Polymer);
+        Rail(-18.8,-4.5,8.14,1.31,2.65,I::Teal,0.,Polymer,.55,.85);
+        Rail(-17.6,-9.8,-.74,4.87,2.17,I::Black,0.,Polymer,-.12,.92);
+        Rail(-18.1,-9.36,-5.2,.62,2.29,I::Slate);
+        Flute(-16.43,-2.22,2.19,4,1.76,1.44,I::Steel);
+        Rail(-1.,13.,5.32,3.35,3.05,I::Teal,0.,Polymer,.62,.94);
+        Rail(9.,19.,6.22,2.59,2.87,I::Coal,0.,Alloy,.37,.92);
+        Rail(11.9,17.3,.16,4.22,2.04,I::Slate,0.,Polymer,.65,.82);
+        Rail(12.1,16.42,-3.85,.57,2.07,I::Black,0.,Polymer);
+        M.Pipe({1.,-4.,0.},{14.,-3.,0.},.59,I::Coal,1.f,10,Alloy);
         for (double Sign : {-1.,1.})
-            for (int32 N=0;N<4;++N)
-                M.Box({-15.+1.61*N,-2.,Sign*2.3},{.28,3.2,.15},I::Black);
-        Rail(12.,19.,.14,4.9,2.,I::Black,0.,Polymer,1.);
-        M.Pipe({1.,-4.,0.},{14.,-3.,0.},.67,I::Slate,1.f,8,Alloy);
-        Rail(-13.,19.,9.4,1.,2.3,I::Black);
-        Rib(-10.,10.66,1.8,15,I::Slate);
-        Ring(4.,13.22,2.1,I::Black);
-        Rail(1.,7.,11.39,.52,1.96,I::Coal);
-        Roll(21.,27.,6.4,1.35,I::Steel);
+        {
+            M.Box({14.4,-.75,Sign*1.94},{.81,2.68,.11},I::Black);
+            M.Box({-10.34,6.05,Sign*3.04},{6.84,.18,.17},I::Coal);
+            M.Box({-11.42,3.02,Sign*3.15},{3.84,.13,.14},I::Teal);
+        }
+        Controls(-3.72,4.61,3.05);
+        Flute(10.9,6.27,2.98,5,1.54,1.1,I::Steel);
+        Flute(-17.6,4.53,3.23,4,1.56,.71,I::Teal);
+        Panel(3.89,5.81,3.15,4.36,1.4,I::Coal,I::Coral);
+        Rail(-12.7,18.7,9.16,.69,2.34,I::Black);
+        Rib(-10.,10.,1.75,15,I::Slate);
+        Ring(4.,12.91,2.1,I::Black);
+        Rail(1.,7.,10.89,.51,1.96,I::Coal);
+        Roll(18.4,26.7,6.4,1.3,I::Steel);
+        for (double X : {19.,20.4,21.8}) Roll(X,X+.56,6.4,1.62,I::Black);
         Roll(24.,27.5,6.4,1.93,I::Coal);
+        Roll(24.06,24.45,6.4,2.04,I::Brass);
         End(27.55,6.4,2.);
-        Stripe(-6.,5.89,3.19,I::Coral,7.3);
-        for (double X : {-16.,6.,15.}) Pin(X,6.1,3.25-.013*(X+16.));
+        Pin(-9.,4.9,3.21,.39);
+        Pin(9.53,5.82,3.04,.34);
     }
     void Twins()
     {
@@ -186,7 +256,27 @@ struct FProp
         }
         Rail(9.,40.9,8.47,.34,.46,I::Coal);
         M.Blob({40.,9.1,0.},{.43,.54,.42},8,6,I::Coral,1.12f,.3f,Alloy);
-        Stripe(5.,5.6,3.4,I::Brass,3.2);
+        // The centre casting and its paired inlays separate the walnut
+        // stock from the twin barrels, even on a small display.
+        Rail(-17.,-4.,3.21,1.5,2.43,I::Wood,0.,Polymer,1.71,.7);
+        Rail(-16.,-9.,6.65,.68,1.82,I::Brown,0.,Polymer,1.2,.78);
+        Rail(11.,26.,2.,1.36,2.54,I::Brown,0.,Polymer,.33,.74);
+        for (double Sign : {-1.,1.})
+        {
+            for (int32 K=0; K<12; ++K)
+                M.Pipe({15.7+K*1.29,2.07,3.44*Sign},{17.06+K*1.29,4.62,3.44*Sign},
+                    .16,I::Brown,.88f,6,Polymer);
+            for (int32 N=0; N<2; ++N)
+            {
+                const double X = -.3+10.2*N;
+                M.Box({X,5.5,Sign*3.44},{.28,2.23,.087},I::Brass,.97f,Alloy);
+            }
+            M.Box({4.83,7.06,Sign*3.44},{3.99,.14,.093},I::Walnut);
+            M.Box({4.83,3.67,Sign*3.44},{3.99,.14,.093},I::Walnut);
+        }
+        Panel(4.9,5.45,3.51,3.7,1.14,I::Walnut,I::Brass);
+        Roll(32.,32.57,7.15,1.81,I::Steel,1.68);
+        Roll(32.,32.57,7.15,1.81,I::Steel,-1.68);
         Pin(.1,4.6,3.36,.62);
         Pin(10.,4.6,3.36,.72);
     }
@@ -216,7 +306,20 @@ struct FProp
         Rib(-5.,11.39,2.,12,I::Coal);
         Ring(2.,14.1,2.39,I::Slate);
         Rail(-1.,5.,12.,.66,2.4,I::Black);
-        Stripe(5.,6.44,3.31,I::Orange,5.16);
+        Panel(5.57,6.46,3.42,5.5,1.88,I::Coal,I::Orange);
+        Controls(-2.02,4.7,3.37);
+        Flute(14.1,6.57,3.43,5,1.98,1.55,I::Steel);
+        // Heat shield, twin stowed struts and a squared carry loop.
+        for (double Sign : {-1.,1.})
+        {
+            M.Pipe({43.7,4.73,Sign*3.28},{28.56,2.17,Sign*3.32},.53,I::Slate,.96f,10,Alloy);
+            M.Pipe({44.27,4.1,Sign*3.23},{44.02,7.66,Sign*3.37},.42,I::Steel,1.f,8,Alloy);
+            M.Box({28.56,2.17,Sign*3.32},{.68,.94,.77},I::Coal,.97f,Polymer);
+            M.Pipe({11.32,-1.,Sign*5.49},{11.32,-8.3,Sign*5.49},.23,I::Tan,1.f,7,Polymer);
+            M.Pipe({22.53,-1.,Sign*5.39},{22.53,-8.3,Sign*5.39},.23,I::Tan,1.f,7,Polymer);
+        }
+        for (double X : {15.,24.}) M.Pipe({X,10.,0.},{X,14.61,0.},.69,I::Slate,1.f,9,Alloy);
+        Rail(14.3,24.7,14.57,.79,1.11,I::Black,0.,Polymer);
         for (double X : {-5.,3.,23.}) Pin(X,4.6,3.34);
     }
     void Dusk()
@@ -232,7 +335,11 @@ struct FProp
         Roll(16.5,31.8,6.72,1.94,I::Coal);
         for (double X : {17.,19.,30.7}) Roll(X,X+.41,6.72,2.,X==19.?I::Brass:I::Slate);
         End(31.8,6.72,1.96);
-        Stripe(8.,6.53,1.93,I::Brass,3.8);
+        Stripe(7.1,6.49,1.93,I::Brass,2.34);
+        Controls(1.8,4.46,1.73);
+        Flute(11.34,6.53,1.95,4,1.04,.76,I::Slate);
+        for (int32 N=0; N<5; ++N) Roll(20.73+N*1.82,21.05+N*1.82,6.72,2.05,I::Slate);
+        Rail(7.,14.,2.29,.46,1.15,I::Black);
     }
     void Marlin()
     {
@@ -255,6 +362,8 @@ struct FProp
         }
     }
 };
+
+#include "PalmPierFinish.inl"
 
 UMaterialInstanceDynamic* Paint(UTexture2D* Ramp, int32 Coat)
 {
@@ -292,22 +401,14 @@ UStaticMesh* Build(int32 Which)
 {
     FProp Kit;
     if (!Model(Kit,Which)) return nullptr;
-    const FIntRect Swatches = PalmShopArt::Cell(EPalmPic::Inks);
-    const int32 W = Swatches.Max.X, H = Swatches.Max.Y;
-    for (auto& Tri : Kit.M.Faces)
-        for (int32 K=0;K<3;++K)
-        {
-            Tri.P[K].Z-=140.f;
-            Tri.Uv[K].X*=float(PalmShopArt::Side)/W;
-            Tri.Uv[K].Y*=float(PalmShopArt::Side)/H;
-        }
+    constexpr int32 W = Finish::Width, H = Finish::Height;
+    for (auto& Tri : Kit.M.Faces) Finish::Unwrap(Tri);
     static TWeakObjectPtr<UTexture2D> Ink;
     static TWeakObjectPtr<UMaterialInstanceDynamic> Surface[3];
     if (!Ink.IsValid())
     {
         FPalmPicture Sheet;
-        Sheet.Start(W,H);
-        PalmShopArt::Inks(Sheet);
+        Finish::Make(Sheet);
         UTexture2D* Tex = UTexture2D::CreateTransient(W,H,PF_B8G8R8A8);
         if (!Tex || !Tex->GetPlatformData()) return nullptr;
         auto& Pixels=Tex->GetPlatformData()->Mips[0].BulkData;
@@ -396,7 +497,7 @@ double SightHeight(int32 Slot)
     switch (Slot)
     {
         case PalmArmory::Marksman: return 16.45;
-        case PalmArmory::Triple: return 13.22;
+        case PalmArmory::Triple: return 12.91;
         case PalmArmory::Twin: return 9.75;
         case PalmArmory::Support: return 14.1;
         default: return 9.65;

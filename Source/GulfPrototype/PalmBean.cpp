@@ -387,6 +387,7 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
     const double Ratio=FMath::Clamp(Span/(Length*Cosine),.0,1.);
     const FVector Down=FVector::VectorPlaneProject(-Up+Right*.24,Inward).GetSafeNormal();
     PalmPods::FPress Press;
+    double Under=0.;
     const bool ContactFrame=Since>=Windup-.0001 && Since<Windup+Dt-.0001;
     // Only brace a guided third-person swing against the exhibit. Keep
     // ordinary props, the practice bag and the first-person rig independent.
@@ -396,7 +397,17 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
         if (Shop && Shop->Exhibit && Shop->Exhibit->Owns(SurfaceHit.GetComponent()))
         {
             const double Brace=FMath::SmoothStep(.205,.293,Since)-FMath::SmoothStep(.348,.469,Since);
-            Press.Plant(SurfaceHit.ImpactPoint-Wrist,Inward,Up*.80-Right*.60,Brace);
+            // If the plate sits under a shelf (the lower nose under the
+            // glacis), a high arc would meet the lip before reaching the
+            // target. Sense the overhang in front of the original aim
+            // point and flex sideways beneath it instead.
+            const FVector Above=Surface+Up*20.;
+            FHitResult Lip;
+            if (World->LineTraceSingleByChannel(Lip,Above-Inward*48.,Above-Inward*2.,
+                ECC_Visibility,Query) && Shop->Exhibit->Owns(Lip.GetComponent()))
+                Under=FMath::SmoothStep(2.,13.,(Above-Lip.ImpactPoint)|Inward);
+            const FVector Lift=FMath::Lerp(Up*.80-Right*.60,-Up*.42-Right*.91,Under);
+            Press.Plant(SurfaceHit.ImpactPoint-Wrist,Inward,Lift,Brace);
         }
     }
     double SkinGap=1000.;
@@ -504,8 +515,8 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
         Pivot+=Axis*Travel;
     }
     if (ContactFrame && Press.Weight>0.)
-        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN plant load=%.4f gap=%.3f tip_cm=%.3f links=%d"),
-               Press.Weight,SkinGap,FVector::Dist(Pivot,SurfaceHit.ImpactPoint),Visible);
+        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN plant load=%.4f gap=%.3f tip_cm=%.3f links=%d shelf=%.2f"),
+               Press.Weight,SkinGap,FVector::Dist(Pivot,SurfaceHit.ImpactPoint),Visible,Under);
     if (ContactFrame)
         UE_LOG(LogTemp,Display,TEXT("PALM_BEAN pose links=%d first=%d plane=%d curve=%.2f wrist=%s tip=%s"),
             Visible,int32(First),int32(bSurface),Curve,*Wrist.ToCompactString(),*Pivot.ToCompactString());

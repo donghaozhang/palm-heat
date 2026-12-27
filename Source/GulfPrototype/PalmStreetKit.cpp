@@ -236,6 +236,12 @@ void UPalmStreetKit::Deepen(float Much)
     for (const auto& Each : Deeper)
         for (const TCHAR* const Name : {TEXT("Normal Intensity Layer 1"), TEXT("Detail Normal Intensity")})
             if (float Was = 0.f; Each.Key && Each.Value && Each.Key->GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Was)) Each.Value->SetScalarParameterValue(Name, Was * Much);
+    for (const auto& Each : Theirs)
+        if (UMaterialInstanceDynamic* const Own = Each.Key.Get(); Own && !Each.Value.bCloth)
+        {
+            Own->SetScalarParameterValue(TEXT("Normal Intensity Layer 1"), Each.Value.Layer * Much);
+            Own->SetScalarParameterValue(TEXT("Detail Normal Intensity"), Each.Value.Detail * Much);
+        }
 }
 
 namespace
@@ -270,12 +276,27 @@ bool UPalmStreetKit::Grain()
                 UMaterialInterface* const Was = Part->GetMaterial(Slot);
                 float Deep = 0.f;
                 UTexture* Relief = nullptr;
-                // Whatever is painted with layers of plaster knows this number. What somebody has made a paint of his own of is left alone.
+                // Whatever is painted with layers of plaster knows this number.
                 if (!Was) continue;
                 if (UMaterialInstanceDynamic* const Own = Cast<UMaterialInstanceDynamic>(Was))
                 {
                     // Ours, from the last time.
-                    if (Deeper.FindKey(Own)) { ++Plastered; bAwning |= Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WindIntensity")), Deep); }
+                    if (Deeper.FindKey(Own)) { ++Plastered; bAwning |= Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WindIntensity")), Deep); continue; }
+                    // The houses wear paints of their own by now, for their colours. Those stay, and are told of the relief.
+                    FTheirs* Held = Theirs.Find(Own);
+                    if (!Held)
+                    {
+                        FTheirs New;
+                        New.bCloth = Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WindIntensity")), Deep) && Was->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("FabricMask")), Relief)
+                            && Was->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Normal")), Relief);
+                        if (New.bCloth) New.Relief = Relief;
+                        else if (!Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Normal Intensity Layer 1")), New.Layer) || New.Layer <= 0.f) continue;
+                        else Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Detail Normal Intensity")), New.Detail);
+                        Held = &Theirs.Add(Own, New);
+                    }
+                    if (!Held->bCloth) ++Plastered;
+                    else if (!Long(Part)) Held->bRound = true;
+                    else if (Folds) { ++Plastered; bAwning = true; }
                     continue;
                 }
                 TObjectPtr<UMaterialInstanceDynamic>* Made = Deeper.Find(Was);
@@ -304,6 +325,9 @@ void UPalmStreetKit::Drape(bool bOurs)
     for (const auto& Each : Deeper)
         if (UTexture* Was = nullptr; Each.Key && Each.Value && Each.Key->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("FabricMask")), Was) && Each.Key->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Normal")), Was))
             Each.Value->SetTextureParameterValue(TEXT("Normal"), bOurs && Folds ? Folds.Get() : Was);
+    for (const auto& Each : Theirs)
+        if (UMaterialInstanceDynamic* const Own = Each.Key.Get(); Own && Each.Value.bCloth && !Each.Value.bRound && Each.Value.Relief.IsValid())
+            Own->SetTextureParameterValue(TEXT("Normal"), bOurs && Folds ? Folds.Get() : Each.Value.Relief.Get());
 }
 
 bool UPalmStreetKit::Ray(FHitResult& Hit, const FVector& A, const FVector& B) const
@@ -780,10 +804,11 @@ bool UPalmStreetKit::Step()
     case EStage::Builds:
     {
         if (!Build()) return false;
-        int32 Many = 0, Tris = 0, Kinds = 0;
+        int32 Many = 0, Tris = 0, Kinds = 0, Cloths = 0, Round = 0;
+        for (const auto& Each : Theirs) { Cloths += Each.Value.bCloth; Round += Each.Value.bCloth && Each.Value.bRound; }
         for (int32 K = 0; K < Shapes; ++K) { Many += Places[K].Num(); Kinds += Places[K].Num() > 0; if (Stock->Casts.IsValidIndex(K)) Tris += Places[K].Num() * Stock->Casts[K].Tris; }
-        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT groups=%d props=%d shapes=%d skipped=%d prop_tris=%d walls=%d wall_parts=%d prints=%d plaster_parts=%d plaster_paints=%d awnings=%d files=%d/%d/%d stains=%d ms=%.0f"),
-            Sets.Num(), Many, Kinds, Skipped, Tris, Runs.Num(), Stock->Order.Num(), Printed, Plastered, Deeper.Num(), Awnings.Num(), Stock->bProps ? 1 : 0, Stock->bPrint ? 1 : 0, Stock->bFolds ? 1 : 0,
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT groups=%d props=%d shapes=%d skipped=%d prop_tris=%d walls=%d wall_parts=%d prints=%d plaster_parts=%d plaster_paints=%d awnings=%d cloths=%d round=%d files=%d/%d/%d stains=%d ms=%.0f"),
+            Sets.Num(), Many, Kinds, Skipped, Tris, Runs.Num(), Stock->Order.Num(), Printed, Plastered, Deeper.Num() + Theirs.Num(), Awnings.Num(), Cloths, Round, Stock->bProps ? 1 : 0, Stock->bPrint ? 1 : 0, Stock->bFolds ? 1 : 0,
             World.GetSubsystem<UPalmFrontage>() && World.GetSubsystem<UPalmFrontage>()->Grime() ? 1 : 0, Seconds * 1000.);
         for (const FVector& Each : Sets) UE_LOG(LogTemp, Verbose, TEXT("PALM_STREET_KIT_AT %.0f %.0f %.0f"), Each.X, Each.Y, Each.Z);
         Stock.Reset();

@@ -143,6 +143,56 @@ void APalmMantisPawn::Motor(float Dt)
     const double StepDt = double(Dt)/Steps;
     bBlocked = false;
     if (FMath::Abs(Steering)>.18f || Throttle<-.1f || bBrake || bParking) bPresenting = false;
+    // Cars and the crawler are kinematic. Transfer momentum into the
+    // existing road simulation, then wait for its own swept move. Advancing
+    // the tracks into a car before it moves can trap a bumper inside the hull.
+    APalmVehicle* Waiting = nullptr;
+    const auto ShareImpact = [&](const FHitResult& Touch, const PalmCrawler::FStep& Step)
+    {
+        APalmVehicle* Other = Cast<APalmVehicle>(Touch.GetActor());
+        if (!Other || !Touch.bBlockingHit || FMath::Abs(Step.Travel)<.0001 ||
+            !Other->Hull || Touch.GetComponent()!=Other->Hull || !Other->IsInTraffic() ||
+            Other->IsTracked() || Other->bPatrolUnit || Other->IsBoarding() || Other->IsBoardWalkTarget() ||
+            Other->Road.MassKg<520.f || Other->Road.MassKg>3950.f) return false;
+        // Reject the upper box and barrel. A scrape from a traversing gun
+        // can stop traverse but must never launch a passing vehicle.
+        const FVector Across = Touch.TraceStart-Foot;
+        if (Across.Z<65. || Across.Z>124. || Across.SizeSquared2D()>100.*100.) return false;
+        if (Waiting) return Waiting==Other;
+        const double Pace = Transmission.Speed;
+        if (FMath::Abs(Pace)<75. || bParking || bPresenting) return false;
+        const FVector Front = FRotator(0.,Heading,0.).Vector();
+        const FVector Way = Front * FMath::Sign(Step.Travel);
+        const FVector Gap = Other->Hull->GetComponentLocation()-Foot;
+        const double Along = FVector::DotProduct(Gap,Way);
+        if (Along<245.) return false;
+        const FVector Reported = Touch.ImpactNormal.GetSafeNormal2D();
+        // Overlap queries sometimes return a vertical normal. In that
+        // case use the leading face, only for nose or tail contacts.
+        const FVector Normal = Reported.IsNearlyZero() ? -Way : Reported;
+        if (FVector::DotProduct(Normal,Way)>-.14) return false;
+        const FVector A = Touch.ImpactPoint-(Foot+Grade.Quaternion().GetUpVector()*Belly);
+        const FVector B = Touch.ImpactPoint-Other->GetActorLocation();
+        if (A.SizeSquared2D()>405.*405. || B.SizeSquared2D()>FMath::Square(Other->Hull->GetScaledBoxExtent().Size2D()+45.))
+            return false;
+        const FVector Before = Other->Road.Velocity;
+        Road.Velocity = Pace*Front;
+        Road.YawRate = float(Transmission.YawRate);
+        Road.ResolveVehicleImpact(Other->Road,Normal,A,B);
+        const FVector Delta = Other->Road.Velocity-Before;
+        if (Delta.SizeSquared2D()<.01) return false;
+        const double Keeps = FMath::Clamp(FVector::DotProduct(Road.Velocity,Way),0.,FMath::Abs(Pace));
+        Transmission.Speed = FMath::Sign(Pace)*Keeps;
+        Transmission.YawRate += FMath::Clamp(double(Road.YawRate)-Transmission.YawRate,-.095,.095);
+        Other->Road.ApplyChassisImpulse(Delta,Other->GetActorForwardVector(),Other->GetActorRightVector());
+        Other->SetActorTickEnabled(true);
+        Waiting = Other;
+        if (GetWorld()->GetTimeSeconds()-LastImpact>=.75)
+            UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS contact car=%s model=%s speed=%.2f retained=%.2f car_delta=%.2f lever=%.1f mass=%.0f metres=%.2f"),
+                *Other->GetName(),*Other->ModelId,Pace,Transmission.Speed,Delta.Size2D(),B.Size2D(),
+                Other->Road.MassKg,Driven*.01);
+        return true;
+    };
     bool Settled = false;
     for (int32 I=0; I<Steps; ++I)
     {
@@ -164,7 +214,8 @@ void APalmMantisPawn::Motor(float Dt)
                     KeptTurn = MoveOne({0., Step.Turn}, StepDt, Other);
                     if (!KeptTurn) KeptDrive = MoveOne({Step.Travel, 0.}, StepDt, Other);
                 }
-                Transmission.Block(!KeptDrive, !KeptTurn);
+                const bool Yielding = !KeptDrive && ShareImpact(Obstacle,Step);
+                Transmission.Block(!KeptDrive && !Yielding, !KeptTurn && !Yielding);
                 if (Travels || Turns)
                 {
                     bBlocked = true;

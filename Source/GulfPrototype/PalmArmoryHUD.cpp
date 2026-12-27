@@ -113,8 +113,8 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
         else if (State==EFeed::AtBench)
         {
             const int32 Sec=FMath::Max(0,FMath::CeilToInt(Shop->Feed.Dwell-(Now-Shop->Feed.Since)));
-            Print(FString::Printf(Zh?TEXT("验靶      退格  换纸送回       %d 秒后自动送回"):
-                TEXT("INSPECT    BKSP  FRESH SHEET    AUTO RETURN  %ds"),Sec),18,48,.86f,Mint);
+            Print(Zh?FString::Printf(TEXT("验靶      退格  换纸送回       %d 秒后自动送回"),Sec):
+                FString::Printf(TEXT("INSPECT    BKSP  FRESH SHEET    AUTO RETURN  %ds"),Sec),18,48,.86f,Mint);
         }
         else
         {

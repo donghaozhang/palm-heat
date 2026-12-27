@@ -100,6 +100,8 @@ TAutoConsoleVariable<int32> CVarOverWall(TEXT("palm.DriveCam.OverWall"), 1,
     TEXT("With palm.DriveCam.Ride 1: 1 = turned to the side of the car the lens also minds what is lower than its boom, a hedge, a garden wall, parked cars: it rises until the ")
     TEXT("doors and the wheels are to be seen over it, and comes nearer where that is not enough. 0 = only what stops the boom counts, as it was."),
     ECVF_Default);
+TAutoConsoleVariable<int32> CVarOverTraffic(TEXT("palm.DriveCam.OverTraffic"), 1,
+    TEXT("Preserve the follow distance by looking over nearby traffic, when the raised boom has room."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarHeavy(TEXT("palm.ChaseCam"), 1,
     TEXT("With palm.DriveCam.Ride 1: 1 = the lens behind a car is as heavy as a real one. The car leaps away from it and it catches up, under the brakes it runs up to the bumper, ")
     TEXT("in a bend it looks in first and comes round late, a blow stops it close to the car for a moment, and it goes round what is in its way before it comes nearer. 0 = as it was before."),
@@ -356,6 +358,8 @@ struct FRide
     PalmDriveRig::FSpring Short, Rise, Hop;
     float Clear = 0.f, Still = 0.f, LiftGoal = 0.f, YawWas = 0.f, YawRate = 0.f, Stays = 0.f;
     int32 LiftIn = 0;
+    float TrafficRise = 0.f, TrafficRate = 0.f, RoofGoal = 0.f, RoofHold = 0.f;
+    double LastRoofLog = -100.;
     bool bTight = true;
 
     PalmDriveRig::FDodge Dodge;                 // palm.ChaseCam: round what stands behind the car
@@ -522,7 +526,7 @@ void Row(APalmVehicle& Car, bool bShow, bool bNewNow)
 #endif
 }
 
-float BodyFree(const FFacts& F, const FVector& FocusM, const FVector& BackDir, float LengthM, float LensZ, bool bCarsOnly = false)
+float BodyFree(const FFacts& F, const FVector& FocusM, const FVector& BackDir, float LengthM, float LensZ, bool bCarsOnly = false, float* VehicleRoof = nullptr)
 {
     FVector Flat(BackDir.X, BackDir.Y, 0.0);
     const float Level = static_cast<float>(Flat.Size());
@@ -542,6 +546,11 @@ float BodyFree(const FFacts& F, const FVector& FocusM, const FVector& BackDir, f
     {
 
         Top = (Bottom - 0.19f) + ((Top - Bottom) * 0.5f + 0.19f) / 0.48f;
+        if (VehicleRoof)
+        {
+            *VehicleRoof = Top;
+            return FMath::Min(LengthM, Hit.Distance * .01f / Level);
+        }
     }
     if (LensZ > Top + 0.3f) { return LengthM; }
     return FMath::Min(LengthM, Hit.Distance * 0.01f / Level);
@@ -1355,22 +1364,81 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     }
     else { S.bRearView = false; }
 
-    // Nor inside a van or somebody who stands behind it.
-    float Pull = 0.f;
+    // A cruiser on the bumper used to take several metres off a five-metre
+    // boom. Try an arc of the same radius over its roof before coming closer.
+    // Probe an extra metre while braking so the camera can lead the contact.
+    const bool bArch = CVarOverTraffic.GetValueOnGameThread() != 0 && Set->BodyGuard != 0
+        && !R.bIn && R.Out <= 0.f && !S.bLookingBack && F.Kind <= EKind::Truck;
+    if (!bArch || bNew || S.bCut)
+    {
+        R.TrafficRise = R.TrafficRate = R.RoofGoal = R.RoofHold = 0.f;
+    }
+    float Pull = 0.f, WantUp = 0.f;
+    FVector LensArm = Back;
     if (Set->BodyGuard != 0 && !S.bLookingBack)
     {
         const float Slow = 1.f - PalmDriveRig::Between(10.f, 30.f, C.Speed * 3.6f), Nearest = FMath::Max(1.f, F.Length * 0.5f + 0.6f);
         if (Slow > 0.f && S.Dist > Nearest)
         {
-            const float Free = BodyFree(F, Now.At, Back, S.Dist, static_cast<float>(Now.At.Z + Back.Z * S.Dist));
-            if (Free < S.Dist) { Pull = (S.Dist - FMath::Max(Nearest, Free - 0.3f)) * Slow * Drives; }
+            const float LensZ = float(Now.At.Z + Back.Z * S.Dist);
+            float Roof = -1.e6f;
+            const float Probe = S.Dist + (bArch ? 1.15f : 0.f);
+            const float Free = BodyFree(F, Now.At, Back, Probe, LensZ, false, bArch ? &Roof : nullptr);
+            const bool bVehicle = Roof > -1.e5f;
+            if (Free < S.Dist && (!bVehicle || LensZ < Roof + .30f))
+                Pull = (S.Dist - FMath::Max(Nearest, Free - .3f)) * Slow * Drives;
+            if (bVehicle && Free > .5f && Free < Probe)
+            {
+                const float Angle = FMath::RadiansToDegrees(FMath::Atan2(Roof + .38f - float(Now.At.Z), float(Free * Back.Size2D())));
+                const float Extra = Angle - float(FMath::RadiansToDegrees(FMath::Asin(Back.Z)));
+                const float Approach = 1.f - PalmDriveRig::Smooth(S.Dist, Probe, Free);
+                WantUp = FMath::Clamp(Extra, 0.f, 19.f) * Slow * Drives * Approach;
+            }
         }
+    }
+    if (bArch)
+    {
+        if (WantUp >= R.RoofGoal) { R.RoofGoal = WantUp; R.RoofHold = .21f; }
+        else if ((R.RoofHold -= Dt) <= 0.f) { R.RoofGoal = WantUp; }
+        R.TrafficRise = SmoothDamp(R.TrafficRise, R.RoofGoal, R.TrafficRate,
+            R.RoofGoal > R.TrafficRise ? .115f : .43f, Dt);
+        if (R.TrafficRise > .03f || WantUp > .03f)
+        {
+            const float UpBy = S.WallLift + FMath::Max(0.f, R.Hop.X);
+            const auto Fits = [&](float Add)
+            {
+                const FVector Trial = Arm(UpBy + Add);
+                return Room(F, Now.At, Trial, S.Dist, nullptr) >= S.Dist - .01f
+                    && Seen(F, Now.At, Trial, S.Dist, .55f) >= S.Dist - .03f;
+            };
+            if (Fits(R.TrafficRise))
+            {
+                LensArm = Arm(UpBy + R.TrafficRise);
+                const float OldPull = Pull;
+                if (Pull > 0.f && (WantUp <= R.TrafficRise || Fits(WantUp)))
+                {
+                    // Guard the lens itself during a sudden cut-in. Once it
+                    // clears the roof, let the remainder of the arc play out.
+                    const float Free = BodyFree(F, Now.At, LensArm, S.Dist, float(Now.At.Z + LensArm.Z * S.Dist));
+                    if (Free >= S.Dist - .02f) Pull = 0.f;
+                }
+                const double Clock = F.World ? F.World->GetTimeSeconds() : 0.;
+                if (OldPull - Pull > .25f && Clock - R.LastRoofLog >= .35)
+                {
+                    R.LastRoofLog = Clock;
+                    UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_OVERTRAFFIC id=%s kmh=%.1f lift_deg=%.2f saved_m=%.2f t=%.2f"),
+                        *F.Id, F.Kmh, R.TrafficRise, OldPull - Pull, Clock);
+                }
+            }
+            else R.TrafficRise = R.TrafficRate = 0.f;
+        }
+        else R.TrafficRise = 0.f;
     }
     S.GuardPull = SmoothDamp(S.GuardPull, FMath::Max(0.f, Pull), S.GuardVel, Pull > S.GuardPull ? 0.2f : 0.6f, Dt);
 
     S.FocusZ = static_cast<float>(Now.At.Z); S.ChaseYaw = R.Rig.Yaw;
-    FVector CamPos = Now.At + Back * static_cast<double>(FMath::Max(0.35f, S.Dist - S.GuardPull));
-    float Down = S.WallLift * 0.9f;
+    FVector CamPos = Now.At + LensArm * static_cast<double>(FMath::Max(0.35f, S.Dist - S.GuardPull));
+    float Down = S.WallLift * 0.9f + R.TrafficRise * .85f;
     if (R.bIn || R.Out > 0.f)
     {
         const float Way = R.bIn ? 10.f * R.InT / R.InFor : 1.4f * (1.f - R.Out), Rise = OverRoof(F, CamPos) * PalmDriveRig::Smooth(0.f, 1.f, Way);     // up at once, down early
@@ -1881,7 +1949,7 @@ void View(const FFacts& F, FPalmDriveCamState& S, float Dt, FMinimalViewInfo& Ou
         GLast.VFov = bWant ? VFov : 0.f; GLast.HFov = Fov;
         GLast.OffTail = FMath::FindDeltaAngleDegrees(YawOf(F.Fwd), static_cast<float>(Out.Rotation.Yaw));
         GLast.FreeYaw = bHoodNow ? S.HoodYaw : S.FreeYaw; GLast.FreePitch = bHoodNow ? S.HoodPitch : S.FreePitch; GLast.Roll = bWant && !bHoodNow ? S.Roll : 0.f; GLast.Blend = A; GLast.Dt = Dt;
-        GLast.Lift = bWant && !bHoodNow ? S.WallLift : 0.f; GLast.Pull = bWant && !bHoodNow ? S.GuardPull : 0.f; GLast.Tilt = bWant && !bHoodNow ? S.FrameTilt : 0.f;
+        GLast.Lift = bWant && !bHoodNow ? S.WallLift + (bRide ? S.Ride.TrafficRise : 0.f) : 0.f; GLast.Pull = bWant && !bHoodNow ? S.GuardPull : 0.f; GLast.Tilt = bWant && !bHoodNow ? S.FrameTilt : 0.f;
         GLast.Lens = ViewNow >= 1 ? S.HoodLens : FVector::ZeroVector; GLast.Held = ViewNow >= 1 ? S.HoodHeld : 0.f;
     }
     if (bWant && (CVarTrace.GetValueOnGameThread() != 0 || WorldNow - S.LastLog >= 1.0 || WorldNow < S.LastLog))

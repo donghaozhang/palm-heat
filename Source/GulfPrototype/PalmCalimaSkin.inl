@@ -11,7 +11,6 @@ TAutoConsoleVariable<int32> CVarTail(TEXT("palm.Calima.Tail"),1,
     TEXT("1: light blade, louvres, tail pipes, diffuser blades and name on the tail of the Calima. 0: a bare tail. Read when its files are."));
 
 constexpr int32 Shell=11, Gloss=10, Pane=1, Pipe=22, Chrome=23, Blade=24;
-constexpr float DeepestDent=5.f;        // the liner under the skin does not bend
 
 UMaterialInterface* Cooked(const TCHAR* Name)
 {
@@ -141,44 +140,40 @@ UMaterialInstanceDynamic* Glaze(UMaterialInterface* Clear, UObject* Owner, float
     return Glass;
 }
 
-/** Rain, daylight and the depth of the dents, for whatever of the car is lacquered or glazed. Only writes when something is new. */
+/** Rain and daylight for whatever of the car is lacquered or glazed, also where only one of the two is new. Writes when something has changed. */
 void Weather(UStaticMeshComponent* Body)
 {
-    const int32 Slot=Body->GetMaterialIndex(Label(Shell));
-    const auto* Coat=Slot==INDEX_NONE ? nullptr : Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
     const UWorld* World=Body->GetWorld();
-    static const FName Paint(TEXT("M_PalmCarPaint")), Clear(TEXT("M_PalmGlazing")), Wear(TEXT("Wear"));
-    static const FName Pushes[]={TEXT("CrashD0"),TEXT("CrashD1"),TEXT("CrashD2"),TEXT("CrashD3")};
-    if (!Coat || !World || !Coat->GetMaterial() || Coat->GetMaterial()->GetFName()!=Paint) return;
-    const auto Deep=[](const FLinearColor& Push) { return FVector3f(Push.R,Push.G,Push.B).SizeSquared()>FMath::Square(DeepestDent+.01f); };
-    bool bDeep=false;
-    for (const FName& Name : Pushes)
-        if (FLinearColor Push; Coat->GetVectorParameterValue(FHashedMaterialParameterInfo(Name),Push)) bDeep|=Deep(Push);
+    static const FName Paint(TEXT("M_PalmCarPaint")), Clear(TEXT("M_PalmGlazing")), Wear(TEXT("Wear")), Rain(TEXT("Wet"));
+    if (!World) return;
     const FPalmCityState& City=PalmCity::Now(World);
     const auto Step=[](float V) { return FMath::RoundToFloat(FMath::Clamp(V,0.f,1.f)*16.f)/16.f; };
     const float Wet=Step(FMath::Max(City.Rain*1.4f,City.Wet*.8f)), Sky=1.f-Step(City.Darkness);
-    FLinearColor Old(0.f,0.f,0.f,0.f);
-    Coat->GetVectorParameterValue(FHashedMaterialParameterInfo(Wear),Old);
-    if (!bDeep && Old.B==Wet && Old.A==Sky) return;
+    const int32 Slot=Body->GetMaterialIndex(Label(Shell));
+    const auto* Coat=Slot==INDEX_NONE ? nullptr : Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
+    if (Coat && Coat->GetMaterial() && Coat->GetMaterial()->GetFName()==Paint)
+    {
+        FLinearColor Old(0.f,0.f,0.f,0.f);
+        Coat->GetVectorParameterValue(FHashedMaterialParameterInfo(Wear),Old);
+        if (Old.B==Wet && Old.A==Sky) return;          // the others were told with the shell
+    }
     const auto Refresh=[&](UStaticMeshComponent* Piece)
     {
         for (int32 I=0; Piece && I<Piece->GetNumMaterials(); ++I)
         {
             auto* Mine=Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(I));
             const FName Master=Mine && Mine->GetMaterial() ? Mine->GetMaterial()->GetFName() : NAME_None;
-            if (Master==Clear) Mine->SetScalarParameterValue(TEXT("Wet"),Wet);
+            if (Master==Clear)
+            {
+                float Was=-1.f;
+                Mine->GetScalarParameterValue(FHashedMaterialParameterInfo(Rain),Was);
+                if (Was!=Wet) Mine->SetScalarParameterValue(Rain,Wet);
+            }
             if (Master!=Paint) continue;
             FLinearColor V(0.f,0.f,0.f,0.f);
             Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(Wear),V);
-            V.B=V.R>0.f ? Wet : 0.f;          // nothing beads on a wheel that turns
-            V.A=Sky;
-            Mine->SetVectorParameterValue(Wear,V);
-            for (const FName& Name : Pushes)
-                if (FLinearColor Push; Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(Name),Push) && Deep(Push))
-                {
-                    const float Less=DeepestDent/FVector3f(Push.R,Push.G,Push.B).Size();
-                    Mine->SetVectorParameterValue(Name,FLinearColor(Push.R*Less,Push.G*Less,Push.B*Less,Push.A));
-                }
+            const FLinearColor New(V.R,V.G,V.R>0.f ? Wet : 0.f,Sky);          // nothing beads on a wheel that turns
+            if (New!=V) Mine->SetVectorParameterValue(Wear,New);
         }
     };
     Refresh(Body);

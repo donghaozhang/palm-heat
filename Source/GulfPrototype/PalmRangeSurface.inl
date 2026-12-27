@@ -42,7 +42,7 @@ UMaterialInstanceDynamic* Finish(UObject* Owner)
     const bool bHave=PalmPicture::Read(TEXT("PierRange"),File,W,H) && W>=256 && H>=256;
     if (!bHave) UE_LOG(LogTemp,Warning,TEXT("PALM_BAYS missing PierRange.png; using fallback colours"));
     constexpr uint8 Steel[] = {0,0,138,0}, Gloss[] = {62,18,129,85};
-    constexpr float Gain[] = {.22f,.31f,.138f,.086f};
+    constexpr float Gain[] = {.20f,.18f,.138f,.086f};
     const FColor Ground[]={FColor(103,104,108),FColor(38,40,43),FColor(68,70,73),FColor(133,89,61)};
     Base.SetNumUninitialized(Side*Side);
     Bumps.SetNumUninitialized(Side*Side);
@@ -58,6 +58,23 @@ UMaterialInstanceDynamic* Finish(UObject* Owner)
                 const int32 SourceX=(Part%2)*(W/2)+6+X*(W/2-12)/Tile;
                 const int32 Index=(Y+Top)*Side+Left+X;
                 FColor Dot=bHave?File[SourceY*W+SourceX]:Ground[Part];
+                // The crumb flecks in new rubber are much paler than the
+                // aggregate. Tone them back under service wear, before mip
+                // filtering so distant panels do not twinkle white.
+                if (Part==Rubber)
+                {
+                    auto Press=[](int32 Channel)
+                    {
+                        return uint8(Channel<51 ? 4+Channel*7/8 : 48+(Channel-51)*21/100);
+                    };
+                    Dot=FColor(Press(Dot.R),Press(Dot.G),Press(Dot.B));
+                }
+                if (Part==Concrete || Part==Plate)
+                {
+                    // Keep the floor neutral under the cold task lights.
+                    Dot.R=uint8(FMath::Min(255,int32(Dot.R)*107/100));
+                    Dot.B=uint8(int32(Dot.B)*91/100);
+                }
                 Dot.A=255;
                 Base[Index]=Dot;
             }

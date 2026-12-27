@@ -167,12 +167,17 @@ struct FProp
         }
     }
 
-    void Tern()
+    void TernCarrier()
+    {
+        Rail(8.,14.,-.8,4.65,2.11,I::Black,0.,Polymer);
+        Flute(9.,-.2,2.15,3,1.75,2.64,I::Ash);
+    }
+    void Tern(bool IncludeBox=true)
     {
         Handle(I::Forest,I::Brass);
         Shoulder(-29.,I::Olive);
         Rail(-8.,28.,5.5,3.78,2.67,I::Slate);
-        Rail(8.,14.,-.8,4.65,2.11,I::Black,0.,Polymer);
+        if (IncludeBox) TernCarrier();
         Rail(17.,44.,6.4,3.08,2.94,I::Olive,0.,Polymer,0.,.78);
         for (double Sign : {-1.,1.})
             for (int32 K=0;K<8;++K)
@@ -232,7 +237,6 @@ struct FProp
         M.Blob({4.4,Axis,4.68},{1.33,1.33,.13},16,4,I::Slate,.94f,.31f,Alloy);
         Panel(7.,6.2,2.76,6.37,1.47,I::Coal,I::Brass);
         Controls(-2.,3.85,2.73);
-        Flute(9.,-.2,2.15,3,1.75,2.64,I::Ash);
         Rail(17.,43.,4.09,.61,1.7,I::Slate,0.,Alloy,.24,.72);
         Rib(21.,3.66,1.82,9,I::Coal,2.13);
         for (double X : {43.1,46.7,57.8}) Roll(X,X+.68,6.75,1.24,I::Black);
@@ -243,7 +247,13 @@ struct FProp
         }
         Pin(-5.,5.4,2.69);
     }
-    void Palma()
+    void PalmaCarrier()
+    {
+        Rail(-17.6,-9.8,-.74,4.87,2.17,I::Black,0.,Polymer,-.12,.92);
+        Rail(-18.1,-9.36,-5.2,.62,2.29,I::Slate);
+        Flute(-16.43,-2.22,2.19,4,1.76,1.44,I::Steel);
+    }
+    void Palma(bool IncludeBox=true)
     {
         Handle(I::Coal,I::Coral);
         // The exposed front and stepped stock break up the broad side
@@ -251,9 +261,7 @@ struct FProp
         Rail(-19.4,1.,5.05,4.05,3.18,I::Slate,0.,Polymer,.9,.82);
         Rail(-20.5,-19.,4.66,4.91,3.39,I::Black,0.,Polymer);
         Rail(-18.8,-4.5,8.14,1.31,2.65,I::Teal,0.,Polymer,.55,.85);
-        Rail(-17.6,-9.8,-.74,4.87,2.17,I::Black,0.,Polymer,-.12,.92);
-        Rail(-18.1,-9.36,-5.2,.62,2.29,I::Slate);
-        Flute(-16.43,-2.22,2.19,4,1.76,1.44,I::Steel);
+        if (IncludeBox) PalmaCarrier();
         Rail(-1.,13.,5.32,3.35,3.05,I::Teal,0.,Polymer,.62,.94);
         Rail(9.,19.,6.22,2.59,2.87,I::Coal,0.,Alloy,.37,.92);
         Rail(11.9,17.3,.16,4.22,2.04,I::Slate,0.,Polymer,.65,.82);
@@ -320,12 +328,8 @@ struct FProp
         Pin(.1,4.6,3.36,.62);
         Pin(10.,4.6,3.36,.72);
     }
-    void Breaker()
+    void BreakerCarrier()
     {
-        Handle(I::Coal,I::Orange);
-        Shoulder(-26.,I::Sand);
-        Rail(-8.,26.,5.9,4.54,3.28,I::Slate);
-        Rail(-5.,24.,10.,1.26,3.45,I::Sand,0.,Polymer);
         Rail(9.3,24.,-4.6,6.75,5.4,I::Olive,0.,Polymer,-.7,.98);
         for (double Side : {-1.,1.})
         {
@@ -333,6 +337,19 @@ struct FProp
             for (int32 N=0;N<4;++N) M.Box({13.7+N*2.,-5.,Side*5.68},{.37,3.18,.16},I::Olive);
             M.Box({17.,-1.15,Side*5.59},{4.8,.43,.23},I::Orange);
         }
+        for (double Sign : {-1.,1.})
+        {
+            M.Pipe({11.32,-1.,Sign*5.49},{11.32,-8.3,Sign*5.49},.23,I::Tan,1.f,7,Polymer);
+            M.Pipe({22.53,-1.,Sign*5.39},{22.53,-8.3,Sign*5.39},.23,I::Tan,1.f,7,Polymer);
+        }
+    }
+    void Breaker(bool IncludeBox=true)
+    {
+        Handle(I::Coal,I::Orange);
+        Shoulder(-26.,I::Sand);
+        Rail(-8.,26.,5.9,4.54,3.28,I::Slate);
+        Rail(-5.,24.,10.,1.26,3.45,I::Sand,0.,Polymer);
+        if (IncludeBox) BreakerCarrier();
         Rail(24.,49.,6.56,3.14,3.31,I::Sand,0.,Polymer);
         Rib(24.,9.84,2.95,15,I::Coal);
         Rib(26.,3.31,2.64,11,I::Slate);
@@ -355,8 +372,6 @@ struct FProp
             M.Pipe({43.7,4.73,Sign*3.28},{28.56,2.17,Sign*3.32},.53,I::Slate,.96f,10,Alloy);
             M.Pipe({44.27,4.1,Sign*3.23},{44.02,7.66,Sign*3.37},.42,I::Steel,1.f,8,Alloy);
             M.Box({28.56,2.17,Sign*3.32},{.68,.94,.77},I::Coal,.97f,Polymer);
-            M.Pipe({11.32,-1.,Sign*5.49},{11.32,-8.3,Sign*5.49},.23,I::Tan,1.f,7,Polymer);
-            M.Pipe({22.53,-1.,Sign*5.39},{22.53,-8.3,Sign*5.39},.23,I::Tan,1.f,7,Polymer);
         }
         for (double X : {15.,24.}) M.Pipe({X,10.,0.},{X,14.61,0.},.69,I::Slate,1.f,9,Alloy);
         Rail(14.3,24.7,14.57,.79,1.11,I::Black,0.,Polymer);
@@ -441,7 +456,26 @@ bool Model(FProp& Kit, int32 Which)
 UStaticMesh* Build(int32 Which)
 {
     FProp Kit;
-    if (Which>Edge && Which<=LobHand) Gloves(Kit.M,Which);
+    // First-person bodies and carriers use the identical coordinates
+    // and paint as the solid display versions. Never draw both together.
+    if (Which>Edge && Which<=CradleHand) Gloves(Kit.M,Which);
+    else if (Which==TernBody) Kit.Tern(false);
+    else if (Which==PalmaBody) Kit.Palma(false);
+    else if (Which==BreakerBody) Kit.Breaker(false);
+    else if (Which==TernBox) Kit.TernCarrier();
+    else if (Which==PalmaBox) Kit.PalmaCarrier();
+    else if (Which==BreakerBox) Kit.BreakerCarrier();
+    else if (Which==ShortBox)
+    {
+        Kit.Rail(-2.81,.99,-1.68,4.7,1.15,I::Slate,0.,Alloy);
+        Kit.Rail(-3.02,1.18,-6.52,.24,1.46,I::Coal,0.,Polymer);
+        for (double Sign : {-1.,1.})
+        {
+            Kit.M.Box({-.94,.08,Sign*1.16},{1.41,.19,.059},I::Brass);
+            for (int K=0;K<4;++K)
+                Kit.M.Box({-.64,-1.1-K*1.11,Sign*1.18},{.22,.24,.036},I::Coal);
+        }
+    }
     else if (!Model(Kit,Which)) return nullptr;
     constexpr int32 W = Finish::Width, H = Finish::Height;
     for (auto& Tri : Kit.M.Faces) Finish::Unwrap(Tri);
@@ -502,11 +536,11 @@ bool Profile(int32 Slot, TArray<FVector2f>& Outline)
 
 UStaticMesh* Find(const FString& Asset)
 {
-    static TWeakObjectPtr<UStaticMesh> Saved[LobHand+1];
+    static TWeakObjectPtr<UStaticMesh> Saved[ShortBox+1];
     const int32 Skip = Asset.StartsWith(TEXT("W_")) ? 2 : Asset.StartsWith(TEXT("FP_")) ? 3 : 0;
     if (!Skip) return nullptr;
     const FString Id = Asset.Mid(Skip);
-    for (int32 K=PalmArmory::Classics;K<=LobHand;++K)
+    for (int32 K=PalmArmory::Classics;K<=ShortBox;++K)
         if (Id.Equals(K<=Edge?Titles[K]:Fits[K-Handgun],ESearchCase::IgnoreCase))
         {
             if (!Saved[K].IsValid()) Saved[K]=Build(K);

@@ -2,6 +2,8 @@
 
 #include "GulfCharacter.h"
 #include "PalmModel.h"
+#include "PalmArmory.h"
+#include "PalmRiftTank.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Camera/CameraComponent.h"
@@ -113,6 +115,110 @@ void Ties(FPalmModel& M)
     }
 }
 
+// The six tips spread beyond the nominal centreline. Keep a small cloud of
+// just the unique positions used by the rack. No world objects or mesh reads
+// on the render thread. The rack and the swing are both built on the game thread.
+constexpr int32 Pieces = FPalmBeanGrip::Links;
+static TArray<FVector3f> Shell[Pieces];
+
+static void Remember(int32 I, const FPalmModel& Model)
+{
+    if (!Shell[I].IsEmpty()) return;
+    TSet<FVector3f> Found;
+    for (const FPalmFace& Face : Model.Faces)
+        for (const FVector3f& V : Face.P) Found.Add(V);
+    Shell[I]=Found.Array();
+}
+
+static double Reach(int32 I, const FQuat& Rotation, double Scale, const FVector& In)
+{
+    FVector Local = Rotation.UnrotateVector(In);
+    Local.Z *= Scale;
+    double Most = -100.;
+    for (const auto& V : Shell[I]) Most=FMath::Max(Most,Local|FVector(V));
+    return Most;
+}
+
+// An inextensible bunch buckles between the fist and a rigid plate. A
+// circular arc with equal turns has chord L*sin(N*a/2)/sin(a/2). Solve
+// for the turn, keeping the cross-section parallel during the bend. A
+// small amount of longitudinal compression handles a very short reach.
+struct FPress
+{
+    FQuat Turn[Pieces];
+    double Weight = 0., Length = Span;
+    static double Chord(double Step)
+    {
+        return Step<1.e-7 ? Pieces*Span : Span*FMath::Sin(Pieces*.5*Step)/FMath::Sin(.5*Step);
+    }
+
+    bool Fit(const FVector& To, const FVector& In, const FVector& Lift)
+    {
+        const double D = To.Size();
+        if (D<47. || D>Pieces*Span+4.) return false;
+        const FVector Along=To/D;
+        const double Approach=Along|In;
+        if (Approach<.20) return false;
+        double Lo=0., Hi=.429;
+        for (int32 K=0; K<17; ++K)
+        {
+            const double M=(Lo+Hi)*.5;
+            if (Chord(M)>D) Lo=M;
+            else Hi=M;
+        }
+        const double Step=(Lo+Hi)*.5;
+        Length=Span*FMath::Min(1.,D/Chord(Step));
+        FVector Bow=FVector::VectorPlaneProject(Lift,Along).GetSafeNormal();
+        if (Bow.IsNearlyZero()) return false;
+        // At an oblique hit keep the last link pointing into the plane.
+        // The tip can slide along the armour but never curl back from inside.
+        const double Limit=.90*Approach/FMath::Max(.001,FMath::Tan(.5*(Pieces-1)*Step));
+        if ((Bow|In)>Limit)
+        {
+            const FVector Side=FVector::VectorPlaneProject(In,Along);
+            const double W=Side.Size();
+            if (W<.0001) return false;
+            const FVector U=Side/W;
+            FVector V=FVector::CrossProduct(Along,U);
+            if ((V|Bow)<0.) V=-V;
+            const double T=FMath::Clamp(Limit/W,0.,1.);
+            Bow=U*T+V*FMath::Sqrt(1.-T*T);
+        }
+        for (int32 I=0; I<Pieces; ++I)
+        {
+            const double A=(.5*(Pieces-1)-I)*Step;
+            const double C=FMath::Cos(A), S=FMath::Sin(A);
+            Turn[I]=FRotationMatrix::MakeFromZX(Along*C+Bow*S,Along*S-Bow*C).ToQuat();
+        }
+        return true;
+    }
+
+    void Plant(const FVector& To, const FVector& In, const FVector& Lift, double Blend)
+    {
+        // Account for the splayed ends and knot on the actual cooked shape.
+        // The broad-phase box is 1 cm inside the centre skirt. Leave a skin
+        // for its paint and keep the original per-link sweeps for other props.
+        double Pad=2.40;
+        const double Depth=To|In;
+        for (int32 Pass=0; Pass<5; ++Pass)
+        {
+            if (!Fit(To-In*Pad,In,Lift)) return;
+            double End=0., Gap=Depth;
+            for (int32 I=0; I<Pieces; ++I)
+            {
+                Gap=FMath::Min(Gap,Depth-End-Reach(I,Turn[I],Length/Span,In));
+                End+=Length*(Turn[I].GetAxisZ()|In);
+            }
+            if (Gap>=1.60)
+            {
+                Weight=Blend;
+                return;
+            }
+            Pad+=1.87-Gap;
+        }
+    }
+};
+
 UStaticMeshComponent* Part(AActor& Owner, UStaticMesh& Mesh, bool bMoving, const FTransform& Pose)
 {
     auto* P = NewObject<UStaticMeshComponent>(&Owner, NAME_None, RF_Transient);
@@ -160,6 +266,7 @@ bool FPalmBeanGrip::Display(AActor& Owner, TConstArrayView<UMaterialInterface*> 
         M.bInside = false;
         for (const auto& Pod : PalmPods::Crop) PalmPods::PodPiece(M,Pod,I*Link);
         if (I==0) PalmPods::Ties(M);
+        PalmPods::Remember(I,M);
         UStaticMesh* Mesh=FPalmCast::Of(M).Mesh(&Owner,Skins);
         if (!Mesh) { PalmPods::Remove(Rack); return false; }
         const FTransform Pose=FTransform(FVector(0.,0.,I*Link))*Root;
@@ -279,6 +386,20 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
     const double Cosine=FMath::Max(.01,Forecast|Inward);
     const double Ratio=FMath::Clamp(Span/(Length*Cosine),.0,1.);
     const FVector Down=FVector::VectorPlaneProject(-Up+Right*.24,Inward).GetSafeNormal();
+    PalmPods::FPress Press;
+    const bool ContactFrame=Since>=Windup-.0001 && Since<Windup+Dt-.0001;
+    // Only brace a guided third-person swing against the exhibit. Keep
+    // ordinary props, the practice bag and the first-person rig independent.
+    if (bSurface && bGuided && Since>.205 && Since<.469)
+    {
+        const FPalmArmory* Shop=FPalmArmory::Find(World);
+        if (Shop && Shop->Exhibit && Shop->Exhibit->Owns(SurfaceHit.GetComponent()))
+        {
+            const double Brace=FMath::SmoothStep(.205,.293,Since)-FMath::SmoothStep(.348,.469,Since);
+            Press.Plant(SurfaceHit.ImpactPoint-Wrist,Inward,Up*.80-Right*.60,Brace);
+        }
+    }
+    double SkinGap=1000.;
     int32 Visible=0;
     double Curve=0.;
     for (int32 I=0; I<Links; ++I)
@@ -327,9 +448,27 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
         }
         Previous=Axis;
         double Travel=Link*Scale;
+        double Radius=(3.55+End*.65)*Scale;
+        FVector Radial=First ? -Up : -Up+Right*.35;
+        if (Press.Weight>0.)
+        {
+            const FQuat Loose=FRotationMatrix::MakeFromZX(Axis,Radial).ToQuat();
+            const FQuat Loaded=FQuat::Slerp(Loose,Press.Turn[I],Press.Weight);
+            Axis=Loaded.GetAxisZ();
+            Radial=Loaded.GetAxisX();
+            Travel=FMath::Lerp(Travel,Press.Length,Press.Weight);
+            // At full load the vertex test has already kept this section
+            // outside the plate. Trim just its probe to the distance left
+            // to that plane. A second obstruction still stops the swing.
+            if (Press.Weight>=.99999)
+            {
+                const double Room=((SurfaceHit.ImpactPoint-Pivot)|Inward)-FMath::Max(0.,(Axis|Inward)*Travel);
+                Radius=FMath::Clamp(Room-.15,.5,Radius);
+            }
+        }
         FHitResult Block;
         if (World->SweepSingleByChannel(Block,Pivot,Pivot+Axis*Travel,FQuat::Identity,ECC_Visibility,
-            FCollisionShape::MakeSphere(float((3.55+End*.65)*Scale)),Query))
+            FCollisionShape::MakeSphere(float(Radius)),Query))
         {
             // At an edge or a second obstacle the forecast may become
             // invalid. Try a tangent once, then clip only the blocked part.
@@ -352,15 +491,22 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
             ++Visible;
             // X is the broad face of the bundle. The knot faces the camera
             // in first person and faces out when worn on the right hand.
-            const FVector Radial=First ? -Up : -Up+Right*.35;
             FQuat Rotation=FRotationMatrix::MakeFromZX(Axis,Radial).ToQuat();
+            if (ContactFrame && Press.Weight>0.)
+            {
+                const double Room=(SurfaceHit.ImpactPoint-Pivot)|Inward;
+                SkinGap=FMath::Min(SkinGap,Room-PalmPods::Reach(I,Rotation,Travel/Link,Inward));
+            }
             Part->SetWorldTransform(FTransform(Rotation,Pivot,FVector(Scale,Scale,Travel/Link)),
                                     false,nullptr,ETeleportType::TeleportPhysics);
         }
         Part->SetVisibility(Show);
         Pivot+=Axis*Travel;
     }
-    if (Since>=Windup-.0001 && Since<Windup+Dt-.0001)
+    if (ContactFrame && Press.Weight>0.)
+        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN plant load=%.4f gap=%.3f tip_cm=%.3f links=%d"),
+               Press.Weight,SkinGap,FVector::Dist(Pivot,SurfaceHit.ImpactPoint),Visible);
+    if (ContactFrame)
         UE_LOG(LogTemp,Display,TEXT("PALM_BEAN pose links=%d first=%d plane=%d curve=%.2f wrist=%s tip=%s"),
             Visible,int32(First),int32(bSurface),Curve,*Wrist.ToCompactString(),*Pivot.ToCompactString());
 }

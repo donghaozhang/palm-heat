@@ -502,11 +502,35 @@ void UPalmCrashFx::Round(const ACharacter& Shooter, const FVector& From, const F
     if (bTrace && Span > 315.f && Streaks.Num() < 16)
         Streaks.Add({From, Way, FMath::Min(Span - 9.f, 4200.f)});
 
+    // A brief wisp remains after the bright frame. Keep it tied to the
+    // muzzle in world space and out of the camera, never beyond a hit.
+    const auto* Lens = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    const double Range = Lens ? FVector::Distance(From,Lens->GetCameraLocation()) : 1.e6;
+    if (Range > 140. && Range < 2400. && Span > 85.)
+        if (UPalmPuffs* Smoke = UPalmPuffs::In(this))
+        {
+            const bool Large = Gun==1 || Gun==4;
+            const float Size = FMath::Min(float(Range)*.041f, Large ? 22.f : 14.f);
+            FPalmPuff Cloud;
+            Cloud.At = From+Way*7.;
+            Cloud.V = Way*(Large ? 136. : 81.)+FVector(0.,0.,46.);
+            Cloud.Cloud = Smoke->NewCloud();
+            Cloud.Delay = .025f;
+            Cloud.Width = Size;
+            Cloud.Grow = Size*4.7f;
+            Cloud.Life = Large ? .39f : .24f;
+            Cloud.Opacity = Large ? .14f : .078f;
+            Cloud.Dark = .24f;
+            Cloud.DarkTo = .015f;
+            Cloud.Drag = 5.6f;
+            Cloud.Rise = 39.f;
+            Smoke->Add(Cloud);
+        }
+
     // The revolver retains its brass. The pump has a separate sound cycle.
     FPool& Pool = Pools[Brass];
     if (Gun == 1 || Gun == 4 || Pool.Chips.IsEmpty() || !Pool.Part.IsValid()) return;
-    const auto* Lens = UGameplayStatics::GetPlayerCameraManager(this, 0);
-    if (!Lens || FVector::DistSquared(From, Lens->GetCameraLocation()) > FMath::Square(1450.)) return;
+    if (Range > 1450.) return;
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Way).GetSafeNormal();
     const FVector At = From - Way * (Gun == 3 ? 41. : Gun == 2 ? 22. : 12.) + Side * 4.;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCaseDrop), false, &Shooter);

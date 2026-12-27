@@ -3354,6 +3354,12 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                         const double Same2 = FVector::DotProduct(W->GetActorForwardVector(), Dir), Wide2 = Its.Y * FMath::Abs(Same2) + Its.X * FMath::Sqrt(FMath::Max(0., 1. - Same2 * Same2));
                         if (Other.Car.id == Me.Plan.What || FMath::Abs(FVector::DotProduct(To, Left) + double(Beside) * 100. - double(Me.Plan.Side)) > Mine2.Y + Wide2 + 10.) continue;
                     }
+                    if (bBerths && GPalmTrafficBerthGoesIn != 0)
+                    {
+                        // On his way over for a crawler his nose points at the kerb, and he goes past who is parked there.
+                        const PalmAhead::FSpan Span = PalmAhead::SpanOf(FVector2D(To), FVector2D(W->GetActorForwardVector()), FVector2D(W->Dimensions.X * .5, W->Dimensions.Y * .5), FVector2D(Dir), double(Beside) * 100.);
+                        if (!FPalmTrackBerth::Crosses(Span.Right, Span.Left, double(Beside) * 100., double(Me.Plan.Shy), V.Dimensions.Y * .5)) continue;
+                    }
                     const double Goes = FMath::Max(0., FVector::DotProduct(W->Road.Velocity, Nose));
                     // So much more than when both stand as he drives in most of a second, by his temper: he follows, and does not ride up and brake.
                     // The one he pulls out to pass: he picks up speed while he moves over, and not when he is over.

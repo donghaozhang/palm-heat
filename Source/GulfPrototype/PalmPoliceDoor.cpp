@@ -71,7 +71,7 @@ bool FPalmPoliceDoor::Decide(APalmPed& P, AGulfCharacter& Hero, APawn* Current, 
     if (!Car) { P.RoundCar = 0.f; return false; }   // on foot: his patience belongs to the arrest
     const bool bRoad = Car->GetVehicleKind() == EPalmVehicleKind::Car || Car->GetVehicleKind() == EPalmVehicleKind::Bike;
     const double Away2D = FVector::Dist2D(P.GetActorLocation(), Car->GetActorLocation());
-    if (CVarPoliceDoor.GetValueOnGameThread() == 0 || !bRoad || Car->GetSpeedKmh() > Rolls || !(bSees || bWas) || Away2D > Ring)
+    if (Car->IsTracked() || CVarPoliceDoor.GetValueOnGameThread() == 0 || !bRoad || Car->GetSpeedKmh() > Rolls || !(bSees || bWas) || Away2D > Ring)
     {
         P.Contact = P.RoundCar = 0.f;
         return false;

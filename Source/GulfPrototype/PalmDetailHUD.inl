@@ -487,6 +487,22 @@ struct FDetailHUD
         Hero->GetWheelView(Wheel);
         Clear = 1.f - Wheel.Alpha;
         if (!PalmClipLook()) { DrawHurt(); DrawIncoming(); }
+        // A clear first-person sight picture in practice. Keep ammunition,
+        // reload prompts and player feedback. Any injury, pursuit, wheel or
+        // turn away from the line immediately restores the street layout.
+        if (!Car && !Stars && !bScenario && Hero->IsFirstPerson() && !Hero->IsWeaponWheelOpen()
+            && Hero->GetHealth()>=99.99f && !Hero->IsDead())
+        {
+            const FPalmArmory* Gallery=FPalmArmory::Find(Hero->GetWorld());
+            if (Gallery && Gallery->OnLine(Hero->GetActorLocation()) &&
+                Gallery->Frame.InverseTransformVectorNoScale(Hero->GetControlRotation().Vector()).X<-.73)
+            {
+                DrawDash();
+                if (!PalmClipLook()) DrawHint();
+                if (Gallery->Feed.Live()) DrawCrosshair();
+                return;
+            }
+        }
         DrawPlayer();
         DrawMap();
         DrawCoast();

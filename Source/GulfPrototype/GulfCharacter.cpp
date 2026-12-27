@@ -161,6 +161,14 @@ AGulfCharacter::AGulfCharacter()
     Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
     Camera->SetupAttachment(Arm, USpringArmComponent::SocketName);
     Camera->FieldOfView = 78.f;
+    ViewGrip=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ViewGrip"));
+    ViewGrip->SetupAttachment(Camera);
+    ViewGrip->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    ViewGrip->SetGenerateOverlapEvents(false);
+    ViewGrip->SetCanEverAffectNavigation(false);
+    ViewGrip->SetOnlyOwnerSee(true);
+    ViewGrip->SetCastShadow(false);
+    ViewGrip->SetReceivesDecals(false);
     Canopy = CreateDefaultSubobject<USceneComponent>(TEXT("Parachute"));
     Canopy->SetupAttachment(GetRootComponent());
     Canopy->SetVisibility(false);
@@ -987,8 +995,8 @@ void AGulfCharacter::BladeView(double Now)
     const double T=Now-BladeStart;
     const double Hit=FMath::SmoothStep(0.,double(BladeBeat),T)*(1.-FMath::SmoothStep(double(BladeBeat)+.025,double(BladeBeat)+.31,T));
     const double Lag=FMath::Sin(UE_DOUBLE_PI*FMath::Clamp(T/(BladeBeat+.3),0.,1.));
-    Equipment->SetRelativeLocationAndRotation(FVector(36.+18.*Hit,14.-18.*Hit,-12.+3.*Lag),
-        FRotator(23.-19.*Hit,67.-24.*Hit,-13.-24.*Lag));
+    Equipment->SetRelativeLocationAndRotation(FVector(31.+17.*Hit,14.-17.*Hit,-10.+2.7*Lag),
+        FRotator(4.+10.*Hit,54.-12.*Hit,24.-26.*Lag));
 }
 
 void AGulfCharacter::StowHandTools()
@@ -1445,8 +1453,11 @@ bool AGulfCharacter::LauncherLine(FVector& From, FVector& Way, FVector& Aim, boo
     Way=Length>5. && FVector::DotProduct(To,Dir)>0. ? To/Length : Dir;
     return true;
 }
+#include "PalmFirstPerson.inl"
+
 void AGulfCharacter::RefitEquipment()
 {
+    if (ViewGrip->GetStaticMesh()) ViewGrip->SetStaticMesh(nullptr);
     if (FPalmWeaponFit::Refit(*this,Arsenal[Slot].Id)) return;
     const bool First=bFirstPerson && !bBailout;
     if (bBlade && !bSwimming && !bBailout)
@@ -1456,7 +1467,8 @@ void AGulfCharacter::RefitEquipment()
         {
             Equipment->AttachToComponent(Camera,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
             Equipment->SetRelativeScale3D(FVector::OneVector);
-            BladeView(GetWorld()->GetTimeSeconds());
+            ViewGrip->SetStaticMesh(PalmPierArms::Find(TEXT("W_grip_edge")));
+            FitFirstPerson();
         }
         else
         {
@@ -1476,8 +1488,8 @@ void AGulfCharacter::RefitEquipment()
         {
 
             Equipment->AttachToComponent(Camera,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-            Equipment->SetRelativeLocationAndRotation(FVector(52,17,-17),FRotator(0,87,0));
-            Equipment->SetRelativeScale3D(FVector(7.5f/Size));
+            ViewGrip->SetStaticMesh(PalmPierArms::Find(TEXT("W_grip_lob")));
+            FitFirstPerson();
         }
         else
         {
@@ -1488,24 +1500,19 @@ void AGulfCharacter::RefitEquipment()
         return;
     }
     UStaticMesh* Mesh=bHolstered || bSwimming || bBailout ? nullptr :
-        PalmAction::EquipmentMesh(FName(*(FString(First?TEXT("FP_"):TEXT("W_"))+Arsenal[Slot].Id)));
+        PalmAction::EquipmentMesh(FName(*(FString(TEXT("W_"))+Arsenal[Slot].Id)));
     Equipment->SetStaticMesh(Mesh);
     if (!Mesh) return;
     if (First)
     {
 
-        const FVector Hip[]={{41,8.5,-11.8},{41,8.5,-11.8},{31,9,-17.5},{30,10,-19},{38,11,-15},{25,14,-20}};
-        const FVector Aim[]={{50,0,-8},{50,0,-8.2},{30,0,-12.7},{27,0,-13.4},{33,0,-6.2},{22,7,-19}};
         Equipment->AttachToComponent(Camera,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-        if (Slot>=PalmArmory::Classics)
-        {
-            const double Ahead=PalmArmory::Sidearm(Slot)?39.:42.;
-            const double Height=PalmPierArms::SightHeight(Slot);
-            Equipment->SetRelativeLocationAndRotation(bAiming?FVector(Ahead,0.,-Height-.45):
-                FVector(Ahead-3.,10.,-Height-6.3),FRotator(0.,bAiming?90.:87.,0.));
-        }
-        else Equipment->SetRelativeLocationAndRotation(bAiming?Aim[Slot]:Hip[Slot],FRotator(0,bAiming?90:87,0));
-        Equipment->SetRelativeScale3D(FVector::OneVector);
+        ViewGrip->SetStaticMesh(PalmPierArms::Find(PalmArmory::Sidearm(Slot)?TEXT("W_grip_short"):TEXT("W_grip_long")));
+        FitFirstPerson();
+        const FBoxSphereBounds Bounds=Mesh->GetBounds();
+        UE_LOG(LogTemp,Display,TEXT("PALM_HAND slot=%d item=%s center=%s half=%s scale=%.3f grip=%d"),
+            Slot,*Mesh->GetName(),*Bounds.Origin.ToCompactString(),*Bounds.BoxExtent.ToCompactString(),
+            Equipment->GetRelativeScale3D().X,ViewGrip->GetStaticMesh()?1:0);
     }
     else
     {
@@ -2119,10 +2126,11 @@ void AGulfCharacter::Tick(float Dt)
     if ((BeanGrip || bBlade) && (!IsPlayerControlled() || IsDead() || bBailout || bSwimming || BoardCar.IsValid() || BoardPace!=0))
         StowHandTools();
     if (ShopRow != INDEX_NONE && !FPalmArmory::CanTrade(*this)) FPalmArmory::Leave(*this, false);
-    if (bBlade && bFirstPerson) BladeView(Now);
     if (!IsPlayerControlled() || IsDead() || bBailout || bSwimming || BoardCar.IsValid() || BoardPace!=0)
         Volley.Cancel();
     EaseAim(Dt);
+    if (bFirstPerson && !bBailout && !bSwimming && Equipment->GetAttachParent()==Camera)
+        FitFirstPerson();
     if (IsDead() || !IsPlayerControlled()) { JumpIn = 0.f; JumpAsks = 0; }
     if (IsDead()) { EndBoardWalk(TEXT("dead")); ReleaseMotionCommand(); if (Now>=DeathEnds && IsPlayerControlled()) Respawn(false); return; }
     StarsGoDown();

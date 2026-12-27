@@ -43,6 +43,8 @@ public:
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& View) override;
     virtual void FaceRotation(FRotator View, float DeltaTime = 0.f) override;
     float ShotBloom() const;
+    bool BarrelCovered() const;
+    float ContactPulse() const;
     double GetLauncherFireTime() const { return LauncherFireTime; }
     double GetReloadEnds() const { return ReloadEnds; }
     virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* Source, AActor* Causer) override;
@@ -149,7 +151,8 @@ private:
     FPalmStreetSight StreetSight;
     FPalmIncoming Incoming;
     uint32 RoundsFired = 0, RestartCount = 0;
-    double ShotAt = -1.;
+    double ShotAt = -1., ConfirmedAt = -10.;
+    int32 ConfirmedSlot = INDEX_NONE;
     int32 ShotSlot = -1;
     double LauncherFireTime = -1.;
     double NextInteractAt = 0.;

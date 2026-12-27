@@ -1064,7 +1064,7 @@ void FPalmTrafficCar::Gather(UWorld& World, FPalmTrafficState& T)
         if (PalmTrafficSeen(World, From, 400.)) continue;
         int32 Lane = INDEX_NONE; FVector Place = From; float PlayerM = 0.f;
         if (!PutOnLaneBeach(*V, Me, T, World, 70.f, Lane, Place, PlayerM, Within, bEmpty ? &Toward : nullptr)) continue;
-        Me.StartAt = Place; Me.bFar = false; Me.Still = 0.f; Me.SleepsUntil = 0.f; Me.bHeld = false;
+        Me.StartAt = Place; Me.bFar = false; Me.Still = 0.f; Me.SleepsUntil = 0.f; Me.bHeld = false; Me.PastLine = 0.f;
         ++T.Gathered;
         return;
     }
@@ -2366,7 +2366,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
     {
         V.Throttle = V.Speed > 15.f ? -.6f : V.Speed < -15.f ? .6f : 0.f;
         V.Steering = 0.f;
-        Me.Why = TEXT("Deserted"); Me.At = V.GetActorLocation(); Me.Kmh = V.Speed * .036f; Me.Phase = 0; Me.BlockedFor = 0.f; Me.bHeld = false;
+        Me.Why = TEXT("Deserted"); Me.At = V.GetActorLocation(); Me.Kmh = V.Speed * .036f; Me.Phase = 0; Me.BlockedFor = 0.f; Me.bHeld = false; Me.PastLine = 0.f;
         T.FrameCycles += FPlatformTime::Cycles64() - Began;
         return true;
     }
@@ -2744,7 +2744,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     Me.LineAhead = float(Room);
                     // Only just over the line, and he has not got away while it was amber: now the others have their green, and he waits for his next one.
                     const bool bLate = bAhead && bRed && Room > -200. - double(Me.PastLine) && FMath::Abs(V.Speed) < 30.f && PalmLights::LightAt(PalmLights::FPlan(), T.WorldTime - 3., 0., FVector2D(Dir)) == PalmLights::ELight::Red;
-                    if (Room < (bWas ? -150. - double(Me.PastLine) : -20.) && !bLate) break;
+                    if (Room < (bWas || Me.PastLine > 0.f ? -150. - double(Me.PastLine) : -20.) && !bLate) break;
                     // At the amber who is over the line in a moment drives on, the others stop, and stay with that: asked anew all the way up to the line, one who has
                     // begun to roll out finds himself too near it at last, and drives over it just before the red.
                     const double Late = FMath::Max(FMath::Square(double(V.Speed)) / 700., bAhead ? double(V.Speed) * 1.3 : 0.);
@@ -2756,7 +2756,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     break;
                 }
             Me.HeldRoom = Me.bHeld ? float(LightRoom) : 1.e6f;
-            if (!Me.bHeld) Me.PastLine = 0.f;
+            if (!Me.bHeld && Me.Phase != 1) Me.PastLine = 0.f;      // backing a little over the line he still waits for his green
             if (Me.bHeld) Me.SleepsUntil = 0.f;
             else if (bWas && Mood.Wakes > 0.f && FMath::Abs(V.Speed) < 30.f) Me.SleepsUntil = Now + Mood.Wakes;
         }

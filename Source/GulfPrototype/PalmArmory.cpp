@@ -61,7 +61,7 @@ UStaticMeshComponent* Place(AActor& Holder, UStaticMesh* Shape, const FTransform
 }
 
 void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FVector& To,
-          FLinearColor Tint, float Candela, float Radius)
+          FLinearColor Tint, float Candela, float Radius, bool bFurnitureShadows = false)
 {
     USpotLightComponent* Light = NewObject<USpotLightComponent>(&Holder, NAME_None, RF_Transient);
     Holder.AddInstanceComponent(Light);
@@ -75,7 +75,12 @@ void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FV
     Light->SetOuterConeAngle(67.f);
     Light->SetSourceRadius(17.f);
     Light->SetSpecularScale(.57f);
-    Light->SetCastShadows(false);
+    Light->SetCastShadows(bFurnitureShadows);
+    if (bFurnitureShadows)
+    {
+        Light->ShadowResolutionScale=.5f;
+        Light->SetShadowBias(.32f);
+    }
     Light->MaxDrawDistance = 4650.f;
     Light->MaxDistanceFadeRange = 1250.f;
     const FTransform Pose(Frame.TransformVectorNoScale(To-From).Rotation(), Frame.TransformPosition(From));

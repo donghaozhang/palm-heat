@@ -390,6 +390,7 @@ void Fold(const PalmCarShapes::FPart& From, const PalmDentShape::FBend& Bend, Pa
 }
 
 #include "PalmCoachwork.inl"
+#include "PalmRiftCast.inl"
 
 void UPalmCarBody::Begin()
 {

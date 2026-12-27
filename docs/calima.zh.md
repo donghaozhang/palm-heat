@@ -10,7 +10,19 @@ Car Concept 由 Eric Chadwick 制作，© 2024 Darmstadt Graphics Group GmbH。�
 
 游戏版改变车身比例与车顶净空，重新调校轮轴、门轴与驾驶位，重做漆面、灯光、轮胎侧面和车牌，删除原标记。原商标和标志不属于上述授权范围，游戏不表示得到原作者或组织背书。随程序保留 [Calima.txt](../Resources/PalmDetail/Arcade/Calima.txt)。这是单独授权的车型，未包含 Fab 原始包。
 
-左右车门、方向盘、四个车轮、四个刹车卡钳和车身共 12 件。车轮随悬架运动，卡钳仅跟随转角和轮心位置。中置驾驶位单独标定。三档距离分别为 213,223、49,954、10,646 个三角面。调整版本应同时复查车身、车门及车轮的切换距离。
+左右车门、方向盘、四个车轮、四个刹车卡钳和车身共 12 件。车轮随悬架运动，卡钳仅跟随转角和轮心位置。中置驾驶位单独标定。三档距离分别为 213,223、52,207、12,868 个三角面。调整版本应同时复查车身、车门及车轮的切换距离。
+
+## 轮拱、门轴与灯位
+
+车轮转到 29 度时，前轮胎肩也需要给车身留出空间。转换器抬高前后轮拱，保留胎面、轮拱边缘、门槛和铰链附近的关键顶点。车身俯仰和侧倾时，车轮仍沿地面滚动。常用悬架的压缩上限为 7.54 厘米，向下最多 9 厘米。备用悬架按另一套公式限位。两种设置只作用于 Calima。
+
+开门时，铰链先向外让开 2 厘米、上提 8 毫米，随后转到 66 度。灯晕与刹车信号对齐车灯的实际几何位置。刹车盘底色和凹纹分别采样。车漆使用独立的平滑法线，避免借用室内材料的默认纹路。
+
+在 Blender 5.1 的后台模式下，用同一份 PHV 数据检查三个距离档的网格。`blender` 为本机 Blender 可执行文件。脚本按车辆的弹簧和轮心坐标计算俯仰、侧倾、转向、轮胎自转和悬架行程，检查 11,664 个轮位和 774 个门位。门板从密封条脱开后的 2 度开始采样，每次半度。此检查不包括撞击后的变形或驾驶员姿势。
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 2 -P Tools/Vehicles/check_clearance.py -- Resources/PalmDetail/Arcade/Calima.phv
+```
 
 ## 复现
 
@@ -36,4 +48,4 @@ python3 Tools/Vehicles/calima.py "$WORK/CarConcept.glb" "$WORK/meshopt/libchoice
 |文件|SHA-256|
 |---|---|
 |CarConcept.glb|`c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b`|
-|Calima.phv|`18a9cd77e5a78aa5f73f6d0e0b67a8bd1db41d0b8c14036d8f837d30ce3922fb`|
+|Calima.phv|`cec2eb27519acd8c9d10eb07a4630c43630d8f60e5852d353313e27d21bac33e`|

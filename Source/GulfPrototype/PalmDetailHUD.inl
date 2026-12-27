@@ -177,7 +177,9 @@ struct FDetailHUD
         if (Opacity <= 0.f) return;
         // In whole pixels: at other sizes one line would come out thicker than the next.
         auto Pixels = [this](float Size) { return FMath::Max(1, FMath::RoundToInt(Size * Scale)); };
-        const int32 Thick = Pixels(4), Long = Pixels(16), Gap = Pixels(bAim ? 12 : 22), Rim = Pixels(2);
+        // Anchor the centre. The outer strokes respond only to a live round.
+        const float Recoil = Hero->ShotBloom();
+        const int32 Thick = Pixels(4), Long = Pixels(16), Gap = Pixels((bAim ? 12.f : 22.f) + Recoil), Rim = Pixels(2);
         const int32 X = FMath::RoundToInt(Origin.X + 1920. * Scale - Thick * .5), Y = FMath::RoundToInt(Origin.Y + 1080. * Scale - Thick * .5);
         auto Bar = [&](int32 AtX, int32 AtY, int32 W, int32 H)
         {

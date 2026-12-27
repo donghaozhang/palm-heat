@@ -36,6 +36,7 @@
 #include "PalmVehicle.h"
 #include "PalmWeaponFit.h"
 #include "PalmShotLine.h"
+#include "PalmStrayThread.h"
 #include "PalmWeaponWheel.h"
 #include "PalmWorldDamage.h"
 #include "PalmLoco2B.h"
@@ -253,6 +254,7 @@ bool AGulfCharacter::FitOutfit(USkeletalMeshComponent* Leader, USkeletalMeshComp
 {
     USkeletalMesh* Mesh = Preset.Asset.LoadSynchronous();
     if (!Mesh) return false;
+    if (const int32 Tied = PalmStrayThread::Tie(*Mesh)) UE_LOG(LogTemp,Display,TEXT("PALM_THREAD tied mesh=%s pieces=%d"),*Mesh->GetName(),Tied);
     Leader->SetVisibility(false, false);
     // The leader is never drawn, so its level of detail says nothing: what is seen chooses its own by its size on the screen.
     Visible->bIgnoreLeaderPoseComponentLOD = true;

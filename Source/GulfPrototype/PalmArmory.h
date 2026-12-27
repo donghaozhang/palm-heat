@@ -9,6 +9,7 @@ class AGulfHUD;
 class UMaterialInterface;
 class UStaticMeshComponent;
 class UWorld;
+struct FMinimalViewInfo;
 
 // One permanent tenant of the beach strip. It shares the shopfront atlas,
 // loading curtain and lifetime of the street. All coordinates are cm.
@@ -18,7 +19,9 @@ struct FPalmArmory
     static TSharedPtr<FPalmArmory> Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins);
     static const TCHAR* Title(int32 Row);
 
+    ~FPalmArmory();
     FVector Entrance() const;
+    void Inspect(int32 Row, double Now, FMinimalViewInfo& View) const;
     bool AtCounter(const FVector& Location) const;
     bool InShowroom(const FVector& Location) const;
     bool OnLine(const FVector& Location) const;
@@ -38,6 +41,8 @@ struct FPalmArmory
     FTransform Frame = FTransform::Identity;
     TWeakObjectPtr<UStaticMeshComponent> Target[3];
     TWeakObjectPtr<UStaticMeshComponent> Signal[PalmArmory::Rows];
+    TArray<FWeakObjectPtr> TurfOwners;
+    double FocusStart = 0.;
     double DownUntil[3] = {};
     double LastShot = -10.;
     int32 ScoreTotal = 0;

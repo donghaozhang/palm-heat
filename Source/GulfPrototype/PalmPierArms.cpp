@@ -1,0 +1,405 @@
+#include "PalmPierArms.h"
+#include "PalmArmoryStock.h"
+#include "PalmModel.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "UObject/Package.h"
+
+namespace PalmPierArms
+{
+namespace
+{
+using V = FVector;
+using I = EPalmInk;
+enum ECoat : int32 { Polymer, Alloy, Glass };
+
+const TCHAR* const Titles[] = { TEXT("pistol"), TEXT("revolver"), TEXT("smg"), TEXT("rifle"), TEXT("shotgun"),
+    TEXT("rpg"), TEXT("tern"), TEXT("palma"), TEXT("twins"), TEXT("breaker"), TEXT("dusk"), TEXT("marlin") };
+constexpr int32 Edge = PalmArmory::Guns;
+static_assert(UE_ARRAY_COUNT(Titles) == Edge + 1);
+
+// The entire display is drawn in local model space with the palm at
+// the origin. Long axis -Y, upright Z, as in the original carry poses.
+// Material IDs split satin paint, brushed highlights and dark lenses.
+struct FProp
+{
+    FPalmModel M;
+    FProp() { M.bInside = false; M.Origin.Y = 140.; }
+
+    // A chamfered extrusion along the silhouette. Bevels pick up moving
+    // sun and street lamps at angles where a plain box disappears.
+    void Rail(double L, double R, double H, double Up, double D, I Colour, double Out = 0.,
+              int32 Surface = Alloy, double Rise = 0., double EndScale = 1.)
+    {
+        constexpr double Bevel = .67;
+        const V Loop[] = {{0.,1.,Bevel},{0.,Bevel,1.},{0.,-Bevel,1.},{0.,-1.,Bevel},
+            {0.,-1.,-Bevel},{0.,-Bevel,-1.},{0.,Bevel,-1.},{0.,1.,-Bevel}};
+        const auto At = [&](int32 N, bool End)
+        {
+            const V Delta = Loop[N%8] * (End ? EndScale : 1.);
+            return V(End ? R : L,H+Delta.Y*Up+(End?Rise:0.),Out+Delta.Z*D);
+        };
+        for (int32 N=0; N<8; ++N)
+        {
+            const V A=At(N,false), B=At(N,true), C=At(N+1,true), E=At(N+1,false);
+            M.Quad(A,B,C,E,Colour,N%2?.98f:1.08f,Surface);
+            M.Tri({L,H,Out},A,E,Colour,.92f,Surface);
+            M.Tri({R,H+Rise,Out},C,B,Colour,1.03f,Surface);
+        }
+    }
+    void Roll(double L,double R,double H,double Radius,I Paint,double Out=0.,int32 Surface=Alloy)
+    {
+        const V A(L,H,Out), B(R,H,Out);
+        M.Pipe(A,B,Radius,Paint,1.f,16,Surface);
+        for (int32 N=0;N<16;++N)
+        {
+            const auto Rim=[&](int32 K)
+            {
+                const double Angle=K*UE_DOUBLE_TWO_PI/16.;
+                return V(0.,Radius*FMath::Cos(Angle),Radius*FMath::Sin(Angle));
+            };
+            M.Tri(A,A+Rim(N),A+Rim(N+1),Paint,.93f,Surface);
+            M.Tri(B,B+Rim(N+1),B+Rim(N),Paint,1.f,Surface);
+        }
+    }
+    void End(double R,double H,double Rad,double Out=0.)
+    {
+        Roll(R-.85,R,H,Rad,I::Steel,Out);
+        Roll(R,R+.09,H,Rad*.69,I::Black,Out,Polymer);
+    }
+    void Pin(double X,double H,double D,double Rad=.30)
+    {
+        for (double Side : {-1.,1.})
+        {
+            M.Pipe({X,H,D*Side},{X,H,(D+.18)*Side},Rad,I::Chrome,.96f,8,Alloy);
+            M.Box({X,H,(D+.2)*Side},{Rad*.72,Rad*.22,.036},I::Coal,.95f,Polymer);
+        }
+    }
+    void Handle(I Shade,I Accent)
+    {
+        Rail(-3.,2.2,-.4,6.2,1.82,Shade,0.,Polymer,1.15,.86);
+        for (int32 N=0;N<8;++N)
+            for (double Side : {-1.,1.})
+                M.Box({-.3,-4.24+N*.81,Side*1.79},{1.61,.17,.085},N==0?Accent:I::Coal,1.04f,Polymer);
+        Rail(-3.3,1.3,-6.44,.57,2.,I::Black,0.,Polymer);
+        M.Pipe({1.,-2.5,0.},{8.,-2.,0.},.38,I::Coal,1.f,8,Alloy);
+        M.Pipe({8.,-2.,0.},{9.2,3.4,0.},.38,I::Coal,1.f,8,Alloy);
+        M.Pipe({4.8,3.1,0.},{3.7,.16,0.},.33,Accent,1.f,8,Alloy);
+        Pin(-1.,2.,1.83);
+    }
+    void Rib(double X,double H,double D,int32 Count,I C,double Step=1.58)
+    {
+        for (int32 N=0;N<Count;++N)
+            M.Box({X+Step*N,H,0.},{Step*.31,.35,D},C,1.03f,Alloy);
+    }
+    void Stripe(double X,double H,double D,I Shade,double Size)
+    {
+        for (double Side : {-1.,1.})
+        {
+            M.Box({X,H,Side*D},{Size,.47,.061},Shade,1.11f,Polymer);
+            M.Box({X-Size-1.3,H,Side*D},{.63,.47,.062},I::Cream,.96f,Polymer);
+            for (int32 N=0;N<4;++N)
+                M.Box({X-Size+1.+.7*N,H-1.09,Side*D},{.14,.26,.063},I::Ash,1.f,Alloy);
+        }
+    }
+    void Ring(double X,double H,double R,I Colour)
+    {
+        for (int32 N=0;N<16;++N)
+        {
+            const auto Point=[&](int32 K)
+            {
+                const double A=UE_DOUBLE_TWO_PI*K/16.;
+                return V(X,H+R*FMath::Sin(A),R*FMath::Cos(A));
+            };
+            M.Pipe(Point(N),Point(N+1),.36,Colour,1.f,7,Alloy);
+        }
+    }
+    void Shoulder(double L,I Shade)
+    {
+        Rail(L,-4.,5.2,4.1,2.48,Shade,0.,Polymer,1.2,.55);
+        Rail(L-1.5,L,4.3,5.2,2.62,I::Coal,0.,Polymer);
+        Rail(L+3.,L+15.,9.,.82,2.05,I::Black,0.,Polymer);
+        for (int32 N=0;N<5;++N) M.Box({L-.76,2.+N,0.},{.86,.22,2.7},I::Slate);
+        Pin(L+4.,4.,2.55);
+    }
+
+    void Tern()
+    {
+        Handle(I::Forest,I::Brass);
+        Shoulder(-29.,I::Olive);
+        Rail(-8.,28.,5.5,3.78,2.67,I::Slate);
+        Rail(8.,14.,-.8,4.65,2.11,I::Black,0.,Polymer);
+        Rail(17.,44.,6.4,3.08,2.94,I::Olive,0.,Polymer,0.,.78);
+        for (double Sign : {-1.,1.})
+            for (int32 K=0;K<8;++K)
+                M.Box({22.+K*2.7,6.9,Sign*(2.86-K*.068)},{.81,.62,.087},I::Black);
+        Roll(42.,64.,6.75,1.08,I::Steel);
+        Roll(59.,65.,6.75,1.61,I::Coal);
+        End(65.1,6.75,1.72);
+        Rib(-6.,9.49,1.83,13,I::Coal);
+        for (double X : {0.,10.}) Rail(X-1.,X+1.,11.,2.1,1.7,I::Black);
+        Roll(-7.,18.,13.,1.97,I::Coal);
+        Roll(-9.,-4.,13.,2.59,I::Slate);
+        Roll(-9.16,-9.,13.,2.13,I::BottleBlue,0.,Glass);
+        Roll(12.,21.,13.,3.06,I::Coal);
+        Roll(21.,21.2,13.,2.63,I::Teal,0.,Glass);
+        for (double X : {-6.,3.,15.,18.}) Roll(X,X+.48,13.,X<0.?2.65:X<10.?2.1:3.13,I::Brass);
+        Rail(4.,7.3,15.1,1.56,1.65,I::Slate);
+        Stripe(6.,6.2,2.69,I::Gold,5.4);
+        Pin(-5.,5.4,2.69);
+    }
+    void Palma()
+    {
+        Handle(I::Teal,I::Coral);
+        Rail(-19.,22.,5.24,4.25,3.26,I::Teal,0.,Polymer,.27,.84);
+        Rail(-20.5,-18.9,4.31,5.14,3.57,I::Coal,0.,Polymer);
+        Rail(-17.,-8.,-1.,5.,2.27,I::Slate);
+        for (double Sign : {-1.,1.})
+            for (int32 N=0;N<4;++N)
+                M.Box({-15.+1.61*N,-2.,Sign*2.3},{.28,3.2,.15},I::Black);
+        Rail(12.,19.,.14,4.9,2.,I::Black,0.,Polymer,1.);
+        M.Pipe({1.,-4.,0.},{14.,-3.,0.},.67,I::Slate,1.f,8,Alloy);
+        Rail(-13.,19.,9.4,1.,2.3,I::Black);
+        Rib(-10.,10.66,1.8,15,I::Slate);
+        Ring(4.,13.22,2.1,I::Black);
+        Rail(1.,7.,11.39,.52,1.96,I::Coal);
+        Roll(21.,27.,6.4,1.35,I::Steel);
+        Roll(24.,27.5,6.4,1.93,I::Coal);
+        End(27.55,6.4,2.);
+        Stripe(-6.,5.89,3.19,I::Coral,7.3);
+        for (double X : {-16.,6.,15.}) Pin(X,6.1,3.25-.013*(X+16.));
+    }
+    void Twins()
+    {
+        Handle(I::Walnut,I::Brass);
+        Rail(-18.,-1.,3.26,3.1,2.38,I::Walnut,0.,Polymer,2.1,.81);
+        Rail(-19.,-18.,3.26,3.34,2.46,I::Brass);
+        Rail(-4.,12.,5.45,3.4,3.37,I::Steel);
+        Rail(11.,34.,3.4,2.27,3.45,I::Walnut,0.,Polymer);
+        for (double Sign : {-1.,1.})
+        {
+            Roll(10.,41.,7.16,1.64,I::Slate,Sign*1.68);
+            End(41.1,7.16,1.72,Sign*1.68);
+            M.Box({22.,4.,3.46*Sign},{8.,.21,.09},I::Brass,1.1f,Alloy);
+        }
+        Rail(9.,40.9,8.47,.34,.46,I::Coal);
+        M.Blob({40.,9.1,0.},{.43,.54,.42},8,6,I::Coral,1.12f,.3f,Alloy);
+        Stripe(5.,5.6,3.4,I::Brass,3.2);
+        Pin(.1,4.6,3.36,.62);
+        Pin(10.,4.6,3.36,.72);
+    }
+    void Breaker()
+    {
+        Handle(I::Coal,I::Orange);
+        Shoulder(-26.,I::Sand);
+        Rail(-8.,26.,5.9,4.54,3.28,I::Slate);
+        Rail(-5.,24.,10.,1.26,3.45,I::Sand,0.,Polymer);
+        Rail(9.3,24.,-4.6,6.75,5.4,I::Olive,0.,Polymer,-.7,.98);
+        for (double Side : {-1.,1.})
+        {
+            M.Box({17.,-5.,Side*5.44},{4.66,3.57,.18},I::Forest);
+            for (int32 N=0;N<4;++N) M.Box({13.7+N*2.,-5.,Side*5.68},{.37,3.18,.16},I::Olive);
+            M.Box({17.,-1.15,Side*5.59},{4.8,.43,.23},I::Orange);
+        }
+        Rail(24.,49.,6.56,3.14,3.31,I::Sand,0.,Polymer);
+        Rib(24.,9.84,2.95,15,I::Coal);
+        Rib(26.,3.31,2.64,11,I::Slate);
+        for (double Side : {-1.,1.})
+            for (int32 N=0;N<7;++N)
+                M.Box({27.7+N*2.79,6.95,Side*3.32},{.88,.94,.08},I::Coal);
+        Roll(48.,69.,7.,1.87,I::Slate);
+        for (int32 N=0;N<6;++N) Roll(49.+N*1.6,49.79+N*1.6,7.,2.17,I::Black);
+        Roll(64.,70.,7.,2.22,I::Coal);
+        End(70.,7.,2.29);
+        Rib(-5.,11.39,2.,12,I::Coal);
+        Ring(2.,14.1,2.39,I::Slate);
+        Rail(-1.,5.,12.,.66,2.4,I::Black);
+        Stripe(5.,6.44,3.31,I::Orange,5.16);
+        for (double X : {-5.,3.,23.}) Pin(X,4.6,3.34);
+    }
+    void Dusk()
+    {
+        Handle(I::Navy,I::Gold);
+        Rail(-3.,15.,4.13,1.73,1.64,I::Coal,0.,Polymer);
+        Rail(-4.,16.,6.55,1.56,1.91,I::Navy);
+        Rail(-3.,-.68,8.26,.46,1.6,I::Slate);
+        M.Box({15.,8.35,0.},{.61,.57,.19},I::Mint,1.15f);
+        for (double Sign : {-1.,1.}) for (int32 N=0;N<5;++N)
+            M.Box({-2.4+.68*N,6.67,Sign*1.93},{.16,.97,.059},I::Slate,1.f,Alloy);
+        Roll(14.,17.,6.72,1.12,I::Brass);
+        Roll(16.5,31.8,6.72,1.94,I::Coal);
+        for (double X : {17.,19.,30.7}) Roll(X,X+.41,6.72,2.,X==19.?I::Brass:I::Slate);
+        End(31.8,6.72,1.96);
+        Stripe(8.,6.53,1.93,I::Brass,3.8);
+    }
+    void Marlin()
+    {
+        Roll(-6.1,5.6,0.,1.88,I::Walnut);
+        for (int32 N=0;N<9;++N) Roll(-5.+N*1.13,-4.71+N*1.13,0.,1.95,I::Coal);
+        Roll(-6.6,-5.92,0.,2.05,I::Brass);
+        Rail(5.25,6.61,0.,3.15,1.37,I::Brass);
+        for (const double Sign : {-1.,1.})
+        {
+            const V Back(6.6,1.57,0.), Neck(16.4,1.43,0.), Tip(25.1,.41,0.);
+            const V Heel(6.6,-1.84,0.), Mid(17.37,-1.46,0.), EdgeA(6.6,-.46,Sign*.31), EdgeB(18.,-.36,Sign*.27);
+            const auto Facet=[&](V A,V B,V C,I Tone)
+            {
+                if (Sign>0.) M.Tri(A,B,C,Tone,1.12f,Alloy);
+                else M.Tri(C,B,A,Tone,1.12f,Alloy);
+            };
+            Facet(Back,Neck,EdgeA,I::Slate); Facet(Neck,EdgeB,EdgeA,I::Steel);
+            Facet(Neck,Tip,EdgeB,I::Steel); Facet(EdgeA,EdgeB,Heel,I::Chrome);
+            Facet(Heel,EdgeB,Mid,I::Chrome); Facet(Mid,EdgeB,Tip,I::Chrome);
+        }
+    }
+};
+
+UMaterialInstanceDynamic* Paint(UTexture2D* Ramp, int32 Coat)
+{
+    auto* Base = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"));
+    if (!Base || !Ramp) return nullptr;
+    auto* Mat = UMaterialInstanceDynamic::Create(Base,GetTransientPackage());
+    if (!Mat) return nullptr;
+    Mat->SetTextureParameterValue(TEXT("Albedo"),Ramp);
+    Mat->SetVectorParameterValue(TEXT("Tint"),FLinearColor::White);
+    Mat->SetVectorParameterValue(TEXT("Glow"),FLinearColor::Black);
+    Mat->SetVectorParameterValue(TEXT("UVScale"),FLinearColor(1.f,1.f,0.f,0.f));
+    Mat->SetVectorParameterValue(TEXT("UVOffset"),FLinearColor::Black);
+    Mat->SetScalarParameterValue(TEXT("Roughness"),Coat==Glass?.14f:Coat==Alloy?.34f:.65f);
+    Mat->SetScalarParameterValue(TEXT("Metallic"),Coat==Alloy?.66f:Coat==Glass?.2f:.04f);
+    Mat->SetScalarParameterValue(TEXT("Opacity"),1.f);
+    Mat->SetScalarParameterValue(TEXT("UseSurfaceMask"),0.f);
+    return Mat;
+}
+
+bool Model(FProp& Kit, int32 Which)
+{
+    switch (Which)
+    {
+        case PalmArmory::Marksman: Kit.Tern(); break;
+        case PalmArmory::Triple: Kit.Palma(); break;
+        case PalmArmory::Twin: Kit.Twins(); break;
+        case PalmArmory::Support: Kit.Breaker(); break;
+        case PalmArmory::Hush: Kit.Dusk(); break;
+        case Edge: Kit.Marlin(); break;
+        default: return false;
+    }
+    return true;
+}
+UStaticMesh* Build(int32 Which)
+{
+    FProp Kit;
+    if (!Model(Kit,Which)) return nullptr;
+    const FIntRect Swatches = PalmShopArt::Cell(EPalmPic::Inks);
+    const int32 W = Swatches.Max.X, H = Swatches.Max.Y;
+    for (auto& Tri : Kit.M.Faces)
+        for (int32 K=0;K<3;++K)
+        {
+            Tri.P[K].Z-=140.f;
+            Tri.Uv[K].X*=float(PalmShopArt::Side)/W;
+            Tri.Uv[K].Y*=float(PalmShopArt::Side)/H;
+        }
+    static TWeakObjectPtr<UTexture2D> Ink;
+    static TWeakObjectPtr<UMaterialInstanceDynamic> Surface[3];
+    if (!Ink.IsValid())
+    {
+        FPalmPicture Sheet;
+        Sheet.Start(W,H);
+        PalmShopArt::Inks(Sheet);
+        UTexture2D* Tex = UTexture2D::CreateTransient(W,H,PF_B8G8R8A8);
+        if (!Tex || !Tex->GetPlatformData()) return nullptr;
+        auto& Pixels=Tex->GetPlatformData()->Mips[0].BulkData;
+        void* Dest=Pixels.Lock(LOCK_READ_WRITE);
+        FMemory::Memcpy(Dest,Sheet.Px.GetData(),Sheet.Px.Num()*sizeof(FColor));
+        Pixels.Unlock();
+        Tex->SRGB=true;
+        Tex->Filter=TF_Bilinear;
+        Tex->NeverStream=true;
+        Tex->UpdateResource();
+        Ink=Tex;
+    }
+    TArray<UMaterialInterface*> Coats;
+    for (int32 K=0;K<3;++K)
+    {
+        if (!Surface[K].IsValid()) Surface[K]=Paint(Ink.Get(),K);
+        if (!Surface[K].IsValid()) return nullptr;
+        Coats.Add(Surface[K].Get());
+    }
+    auto* Result=FPalmCast::Of(Kit.M).Mesh(GetTransientPackage(),Coats);
+    UE_LOG(LogTemp,Display,TEXT("PALM_PROP id=%s triangles=%d built=%d"),Titles[Which],Kit.M.Faces.Num(),int32(Result!=nullptr));
+    return Result;
+}
+}
+
+bool Profile(int32 Slot, TArray<FVector2f>& Outline)
+{
+    // Project source triangles, since a cooked render buffer may no
+    // longer be CPU-readable. The same mesh goes on the wall and in hand.
+    FProp Part;
+    if (Slot==Edge+1)
+    {
+        for (int32 K=0;K<6;++K)
+        {
+            const double Y=(K-2.5)*3.8;
+            Part.M.Pipe({-29.,Y*.36,0.},{-9.,Y*.66,0.},1.29,I::Leaf);
+            Part.M.Pipe({-9.,Y*.66,0.},{16.,Y,0.},1.33,I::Leaf);
+            Part.M.Pipe({16.,Y,0.},{28.+K,Y-2.6,0.},1.24,I::Leaf);
+        }
+        Part.M.Box({-17.,0.,0.},{2.7,8.,1.},I::Brick);
+    }
+    else if (!Model(Part,Slot)) return false;
+    Outline.Reserve(Part.M.Faces.Num()*3);
+    for (const auto& Tri : Part.M.Faces)
+        for (const auto& P : Tri.P) Outline.Add(FVector2f(-P.Y,140.f-P.Z));
+    return Outline.Num()>0;
+}
+
+UStaticMesh* Find(const FString& Asset)
+{
+    static TWeakObjectPtr<UStaticMesh> Saved[Edge+1];
+    const int32 Skip = Asset.StartsWith(TEXT("W_")) ? 2 : Asset.StartsWith(TEXT("FP_")) ? 3 : 0;
+    if (!Skip) return nullptr;
+    const FString Id = Asset.Mid(Skip);
+    for (int32 K=PalmArmory::Classics;K<=Edge;++K)
+        if (Id.Equals(Titles[K],ESearchCase::IgnoreCase))
+        {
+            if (!Saved[K].IsValid()) Saved[K]=Build(K);
+            return Saved[K].Get();
+        }
+    return nullptr;
+}
+const TCHAR* Key(int32 Slot)
+{
+    constexpr const TCHAR* Keys[] = {TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4"),TEXT("5"),TEXT("6"),
+        TEXT("7"),TEXT("8"),TEXT("9"),TEXT("0"),TEXT("-")};
+    return PalmArmory::IsSlot(Slot) ? Keys[Slot] : TEXT("");
+}
+const TCHAR* Label(int32 Slot, bool Chinese)
+{
+    constexpr const TCHAR* ZH[] = {TEXT("隼式手枪"),TEXT("主教左轮"),TEXT("珊瑚冲锋枪"),TEXT("浩劫步枪"),TEXT("蛮牛霰弹枪"),
+        TEXT("火箭筒"),TEXT("燕鸥精确步枪"),TEXT("棕榈三连发"),TEXT("双帆双管霰弹枪"),TEXT("防波堤轻机枪"),TEXT("暮色消音手枪")};
+    constexpr const TCHAR* EN[] = {TEXT("KESTREL 9"),TEXT("BISHOP .357"),TEXT("CORAL SMG"),TEXT("HAVOC AR"),TEXT("BRUTE 12"),
+        TEXT("BULLHORN RPG"),TEXT("TERN 8"),TEXT("PALMA B3"),TEXT("TWIN SAIL"),TEXT("BREAKER 60"),TEXT("DUSK 15")};
+    return PalmArmory::IsSlot(Slot) ? (Chinese ? ZH[Slot] : EN[Slot]) : TEXT("");
+}
+const TCHAR* MeshId(int32 Slot) { return Slot>=0 && Slot<=Edge ? Titles[Slot] : TEXT(""); }
+const TCHAR* ClassId(int32 Slot)
+{
+    return Slot==PalmArmory::Marksman || Slot==PalmArmory::Support ? TEXT("rifle") :
+        Slot==PalmArmory::Triple ? TEXT("smg") : Slot==PalmArmory::Twin ? TEXT("shotgun") :
+        Slot==PalmArmory::Hush ? TEXT("pistol") : MeshId(Slot);
+}
+double SightHeight(int32 Slot)
+{
+    switch (Slot)
+    {
+        case PalmArmory::Marksman: return 16.45;
+        case PalmArmory::Triple: return 13.22;
+        case PalmArmory::Twin: return 9.75;
+        case PalmArmory::Support: return 14.1;
+        default: return 9.65;
+    }
+}
+}

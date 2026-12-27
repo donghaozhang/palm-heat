@@ -165,6 +165,11 @@ namespace
         GWfHeld.RemoveAll([Comp](const FWfHeld& Held) { return Held.Comp.Get() == Comp || !Held.Comp.IsValid(); });
     }
 
+    // Both views use the same end of the same mesh. Local height is in
+    // centimetres for the five commissioned side-rack models.
+    constexpr double PierBore[] = {6.75,6.4,7.16,7.,6.72};
+    static_assert(UE_ARRAY_COUNT(PierBore)==PalmArmory::Guns-PalmArmory::Classics);
+
     void WfSolve(FWfHeld& Held, const FWfRow& Row, const UStaticMesh& Mesh)
     {
         const FBoxSphereBounds Box = Mesh.GetBounds();
@@ -362,13 +367,11 @@ bool FPalmWeaponFit::Refit(AGulfCharacter& Hero, const TCHAR* SlotId)
             // New props have their own authored origin. Borrow the body
             // pose, then compute the actual end along that sight line.
             const FBoxSphereBounds Box = Mesh->GetBounds();
-            constexpr double Centre[] = {6.75,6.4,7.16,7.,6.72};
-            static_assert(UE_ARRAY_COUNT(Centre)==PalmArmory::Guns-PalmArmory::Classics);
             Profile = *Parent;
             Profile.Len = float(2.*Box.BoxExtent.Y);
             Profile.Pivot = 1.f;
             Profile.GripSide = 0.f;
-            Profile.BoreDown = float((Box.Origin.Z+Box.BoxExtent.Z-Centre[Hero.Slot-PalmArmory::Classics])/
+            Profile.BoreDown = float((Box.Origin.Z+Box.BoxExtent.Z-PierBore[Hero.Slot-PalmArmory::Classics])/
                 FMath::Max(1.,Box.BoxExtent.Z*2.));
             Row = &Profile;
         }
@@ -433,7 +436,29 @@ bool FPalmWeaponFit::InHand(UStaticMeshComponent& Gun, USkeletalMeshComponent& B
 
 bool FPalmWeaponFit::MuzzlePoint(const AGulfCharacter& Hero, FVector& Out)
 {
-    const FWfHeld* Held = Value() ? WfFind(Hero.Equipment) : nullptr;
+    if (!Value()) return false;
+    // A camera-attached weapon intentionally has no third-person hand
+    // record. Returning the shoulder here previously lost brass, tracers,
+    // flash and the shoulder-to-muzzle obstruction check in the first view.
+    if (Hero.IsFirstPerson() && !Hero.bBailout && !Hero.bHolstered && !Hero.bGrenadeHand &&
+        PalmArmory::RangeSafe(Hero.Slot))
+    {
+        const UStaticMeshComponent* Item=Hero.Equipment;
+        const UStaticMesh* Visual=Item && Item->IsVisible()?Item->GetStaticMesh():nullptr;
+        if (!Visual) return false;
+        const auto Box=Visual->GetBounds();
+        double Height=0.;
+        if (Hero.Slot<PalmArmory::Classics)
+        {
+            const FWfRow* Row=GWfRows.Find(FString(PalmPierArms::MeshId(Hero.Slot)));
+            if (!Row) return false;
+            Height=Box.Origin.Z+Box.BoxExtent.Z*(1.-2.*Row->BoreDown);
+        }
+        else Height=PierBore[Hero.Slot-PalmArmory::Classics];
+        Out=Item->GetComponentTransform().TransformPosition(FVector(Box.Origin.X,Box.Origin.Y-Box.BoxExtent.Y,Height));
+        return true;
+    }
+    const FWfHeld* Held = WfFind(Hero.Equipment);
     const UStaticMeshComponent* Comp = Held ? Held->Comp.Get() : nullptr;
     if (!Comp || !Comp->IsVisible()) return false;
     Out = Comp->GetComponentTransform().TransformPosition(Held->Muzzle);

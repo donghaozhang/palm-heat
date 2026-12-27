@@ -1363,6 +1363,14 @@ void AGulfCharacter::EndFire() { bFiring=false; }
 void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 {
     Super::CalcCamera(DeltaTime, View);
+    if (ShopRow != INDEX_NONE)
+    {
+        if (const FPalmArmory* Shop = FPalmArmory::Find(GetWorld()))
+        {
+            Shop->Inspect(ShopRow, GetWorld()->GetTimeSeconds(), View);
+            return;
+        }
+    }
     FPalmStepView::Apply(*this, DeltaTime, View.Location);
     if (LauncherFireTime < 0. || GetEquippedSlot() != 6) return;
     const double T = GetWorld()->GetTimeSeconds() - LauncherFireTime;

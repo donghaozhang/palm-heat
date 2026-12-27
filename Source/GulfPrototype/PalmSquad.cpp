@@ -290,7 +290,6 @@ void UPalmSquad::Tell(FMan& M, AGulfCharacter& Hero, int32 Pose)
     Order.bFire = M.bMayFire;
     Order.Chance = Pose == FPalmPoliceOrder::Walk ? .5f : 1.f;
     Order.At = Him;
-    if (M.Duty == EPalmDuty::Peek) Order.Past = M.Cover.Behind;
     if (M.Duty == EPalmDuty::Search && SearchOn()) Order.At = M.LooksAt;
     else if (M.Duty == EPalmDuty::Search && M.bThere)       // he looks round, away from the others
     {
@@ -426,7 +425,14 @@ bool UPalmSquad::Steps(FMan& M, AGulfCharacter& Hero, double Now)
     APalmPed& P = *M.Ped;
     const FVector Here = P.GetActorLocation();
     if (M.StoodSince <= 0. || Now < M.StoodSince || FVector::DistSquared2D(Here, M.StoodAt) > FMath::Square(110.)) { M.StoodAt = Here; M.StoodSince = Now; M.StepsTo = 0.f; return false; }
-    if (CVarSquadSteps.GetValueOnGameThread() == 0 || bGivesUp || M.bAsks || Now < M.StepsAt || (Now < M.Until && !M.bRough) || Now - M.StoodSince < 5. + 1.3 * (P.GetRosterIndex() % 4)
+    // One officer may change angle when blocked, or on seeing a reload.
+    // He still needs a safe path and another officer watching the street.
+    const bool Obstructed = M.ObstructedAt>=0. && Now-M.ObstructedAt>.48;
+    const bool Change = M.bSees && Now-M.SawAt<.28 && Hero.GetReloadEnds()-Now>.36
+        && !Hero.IsSearching() && Hero.GetWantedLevel()>=3 && Men.Num()>1 && !M.bMayFire;
+    const bool Shift = (Obstructed || Change) && Now>=ShiftAfter && IsHeld(&M,Now);
+    const double Delay = Shift ? .65 : 5. + 1.3*(P.GetRosterIndex()%4);
+    if (CVarSquadSteps.GetValueOnGameThread() == 0 || bGivesUp || M.bAsks || Now < M.StepsAt || (Now < M.Until && !M.bRough && !Shift) || Now - M.StoodSince < Delay
         || FPalmPoliceFire::IsReloading(P) || !MayMove(M, Hero, Now)) return false;
     M.StepsAt = Now + .5;
     const double Away = FVector::Dist2D(Here, Him);
@@ -437,7 +443,8 @@ bool UPalmSquad::Steps(FMan& M, AGulfCharacter& Hero, double Now)
         M.StepsTo = FMath::Abs(Lacks) > 20. ? (Lacks > 0. ? 1.f : -1.f) : FMath::RandBool() ? 1.f : -1.f;
     }
     else M.StepsTo = -M.StepsTo;                        // that way there was no room
-    const double Aside = FMath::FRandRange(190., 290.), Nearer = Away > 1300. ? 320. : Away < Nearest ? -90. : 0.;
+    const double Aside = Shift ? FMath::FRandRange(236.,341.) : FMath::FRandRange(190.,290.);
+    const double Nearer = Away > 1300. ? (Shift ? 195. : 320.) : Away < Nearest ? -90. : 0.;
     FVector Place = Him + Turned((Here - Him).GetSafeNormal2D(), M.StepsTo * FMath::RadiansToDegrees(Aside / Away)) * (Away - Nearer);
     UWorld* const World = GetWorld();
     for (const FMan& Other : Men)
@@ -452,8 +459,17 @@ bool UPalmSquad::Steps(FMan& M, AGulfCharacter& Hero, double Now)
     Query.AddIgnoredActor(&Hero);
     const FVector Up(0., 0., 97.);                      // over a kerb
     FHitResult Hit;
-    if (World->SweepSingleByObjectType(Hit, FVector(Here.X, Here.Y, Feet) + Up, FVector(Place.X, Place.Y, Ground) + Up, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(28.f, 50.f), Query)) return false;
-    if (World->LineTraceSingleByChannel(Hit, FVector(Place.X, Place.Y, Ground + 138.), Him + FVector(0., 0., 40.), ECC_Visibility, Query) && !Cast<ACharacter>(Hit.GetActor())) return false;
+    if (World->SweepSingleByChannel(Hit,FVector(Here.X,Here.Y,Feet)+Up,FVector(Place.X,Place.Y,Ground)+Up,
+        FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(32.f,73.f),Query)) return false;
+    if (World->LineTraceSingleByChannel(Hit,FVector(Place.X,Place.Y,Ground+135.),Him+FVector(0.,0.,30.),ECC_Visibility,Query)) return false;
+    if (Shift)
+    {
+        ShiftAfter = Now+1.14;
+        M.ObstructedAt = -1.;
+        M.bMayFire = false;
+        UE_LOG(LogTemp,Display,TEXT("PALM_SQUAD shift man=%d why=%s at=(%.0f,%.0f) to=(%.0f,%.0f) t=%.2f"),
+            P.GetRosterIndex(),Obstructed ? TEXT("blocked") : TEXT("reload"),Here.X,Here.Y,Place.X,Place.Y,Now);
+    }
     M.Cover = FPalmCover();
     M.Spot = FVector(Place.X, Place.Y, Here.Z);
     M.HimAt = Him;
@@ -596,6 +612,15 @@ void UPalmSquad::Fight(FMan& M, AGulfCharacter& Hero, double Now)
         Tell(M, Hero, FPalmPoliceOrder::Aim);
         if (bGivesUp) return;
         const bool bEmpty = FPalmPoliceFire::Rounds(P) <= 0;
+        if (M.ObstructedAt>=0. && Now-M.ObstructedAt>.85 && MayMove(M,Hero,Now))
+        {
+            M.Refused = M.Cover.Duck;
+            M.RefusedUntil = Now+5.;
+            M.AskAt = 0.;
+            Stand(M,.15,Now);
+            Ask(M,Now);
+            return;
+        }
         if (!bEmpty && Now < M.Until) return;
         // Nothing to see from here, or he has gone elsewhere: another place. Else down again.
         const bool bPoor = !bEmpty && (Now - M.SawAt > 1.5 || Away > Far || FVector::DistSquared2D(Him, M.HimAt) > FMath::Square(900.)
@@ -744,10 +769,34 @@ void UPalmSquad::Plan(const AGulfCharacter& Hero, double Now)
 void UPalmSquad::Turns(const AGulfCharacter& Hero, double Now)
 {
     const int32 Level = Hero.GetWantedLevel();
+    // Eye-height awareness and a clear firing line are separate tests.
+    // A hood or a colleague can block the gun even during a valid peek.
+    // Keep the impact on a suddenly closed gap, then offer another angle.
+    for (FMan& M : Men)
+    {
+        if (!M.Ped.IsValid() || !bGuns || bGivesUp || Hero.IsSearching() || !Hero.IsPlayerControlled() ||
+            !M.bThere || (M.Duty!=EPalmDuty::Hold && M.Duty!=EPalmDuty::Peek) || Now-M.SawAt>.8)
+        {
+            M.ObstructedAt = -1.;
+            continue;
+        }
+        if (Now < M.MuzzleTestAt) continue;
+        M.MuzzleTestAt = Now + .19;
+        FVector Muzzle;
+        if (!FPalmPoliceFire::Muzzle(*M.Ped,Muzzle)) { M.ObstructedAt = -1.; continue; }
+        FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmSquadFiringLane),false,M.Ped.Get());
+        Q.AddIgnoredActor(&Hero);
+        const FVector Shoulder = M.Ped->GetActorLocation()+FVector(0.,0.,44.);
+        const bool Shut = GetWorld()->LineTraceTestByChannel(Shoulder,Muzzle,ECC_Visibility,Q)
+            || GetWorld()->LineTraceTestByChannel(Muzzle,Him+FVector(0.,0.,30.),ECC_Visibility,Q);
+        if (!Shut) M.ObstructedAt = -1.;
+        else if (M.ObstructedAt<0.) M.ObstructedAt = Now;
+    }
     const auto Fit = [&](const FMan& M, bool bAlsoWalks)
     {
         const bool bStands = (M.Duty == EPalmDuty::Hold || M.Duty == EPalmDuty::Peek) && M.bThere;
         const bool bWalks = bAlsoWalks && M.Duty == EPalmDuty::Move && M.Ped->GetRole() == EPalmRole::Swat;
+        if (M.ObstructedAt>=0. && Now-M.ObstructedAt>.34) return false;
         return (bStands || bWalks) && !M.bShy && Now - M.SawAt < .8 && FPalmPoliceFire::Rounds(*M.Ped) > 0 && !FPalmPoliceFire::IsReloading(*M.Ped);
     };
     int32 Room = !bGuns || bGivesUp || Now < HoldFireUntil || Hero.IsSearching() ? 0 : Level >= 4 ? 3 : Level == 3 ? 2 : 1;

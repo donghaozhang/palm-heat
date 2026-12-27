@@ -14,6 +14,7 @@ class UPhysicsAsset;
 struct FDamageEvent;
 struct FHitResult;
 struct FPalmMotionDriver;
+struct FPalmBeanGrip;
 
 struct FPalmMelee
 {
@@ -137,6 +138,7 @@ private:
         float From = 0.f, Contact = 0.f, End = 0.f, Step = 1.f;
         float Reach = 0.f;
         float StepIn = 0.f;
+        bool bRightHand = false;
     };
     UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> Clips;
     UPROPERTY(Transient) TObjectPtr<UPhysicsAsset> Limbs;           // read before the first one falls
@@ -150,6 +152,8 @@ private:
     TWeakObjectPtr<AGulfCharacter> Striker;
     FPalmMotionDriver* StrikerMotion = nullptr;
     bool bWaiting = false;
+    bool bBeanStrike = false;
+    TWeakPtr<FPalmBeanGrip> PendingBunch;
     int32 SeenContacts = 0, Combo = 0;
     double NextSwingAt = 0., LastSwingAt = -1000.;
     int32 Swings = 0, Contacts = 0, Hits = 0, Misses = 0, Blocked = 0, Props = 0;

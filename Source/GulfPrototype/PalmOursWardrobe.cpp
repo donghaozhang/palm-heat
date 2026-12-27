@@ -4,6 +4,7 @@
 #include "PalmSkin.h"
 #include "PalmWeave.h"
 #include "PalmController.h"
+#include "PalmStrayThread.h"
 #include "GulfCharacter.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -452,6 +453,7 @@ bool UPalmOursWardrobe::Bring(FWalker& W, bool bMayWait, bool bAgain)
         }
         if (!Mesh) { W.bLate = true; return false; }
         Undress(W);
+        PalmStrayThread::Tie(*Mesh);
         Outfit->SetSkeletalMeshAsset(Mesh);
         Outfit->SetLeaderPoseComponent(Ped->GetMesh(), true);
         W.Figure = ShortName(Mesh->GetName());

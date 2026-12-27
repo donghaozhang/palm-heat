@@ -4,7 +4,9 @@
 #include "PalmModel.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -194,9 +196,21 @@ void FPalmBeanGrip::Store()
     View.Reset();
 }
 
-void FPalmBeanGrip::Swing(double Now)
+void FPalmBeanGrip::Swing(double Now, const FVector& AimPoint, bool bHasSurface)
 {
     SwingAt=Now;
+    Surface=AimPoint;
+    bGuided=bHasSurface;
+}
+
+FVector FPalmBeanGrip::TipAxis(FVector Wrist, FVector Forward, FVector Right) const
+{
+    if (bGuided)
+    {
+        const FVector Direction=(Surface-Wrist).GetSafeNormal();
+        if ((Forward|Direction)>.16) return Direction;
+    }
+    return (Forward-Right*.12).GetSafeNormal();
 }
 
 void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
@@ -222,9 +236,21 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
     const double Scale=First ? .55 : 1.;
     const double Extend=FMath::SmoothStep(.105,.30,Since)-FMath::SmoothStep(.36,.67,Since);
     const FTransform Hand=Body->GetSocketTransform(TEXT("hand_r"));
-    const FVector Wrist=First ? Lens->GetComponentLocation() + Forward*(34.+16.*Extend)
-            + Right*(15.-11.*Extend) + Up*(-13.+8.*Extend)
-        : Hand.TransformPosition(FVector(-8.5,2.6,-.3));
+    FVector Wrist=Hand.TransformPosition(FVector(-8.5,2.6,-.3));
+    if (First)
+    {
+        // The first-person outfit is hidden. Keep the grip crossing the
+        // bottom edge, including at full extension and on wider displays.
+        int32 W=0,H=0;
+        if (const auto* Player=Cast<APlayerController>(Hero->GetController()))
+            Player->GetViewportSize(W,H);
+        const auto* Eye=Cast<UCameraComponent>(Lens);
+        const double Half=FMath::DegreesToRadians(Eye ? Eye->FieldOfView*.5 : 39.);
+        const double Slope=FMath::Tan(Half)*(W>0 && H>0 ? double(H)/W : 9./16.);
+        const double Depth=33.+11.*Extend;
+        Wrist=Lens->GetComponentLocation()+Forward*Depth
+            +Right*(15.-5.*Extend)-Up*(Depth*Slope+1.9);
+    }
     const double Dt=FMath::Clamp(double(DeltaSeconds),.001,.08);
     if (bFresh || First!=bFirst || FVector::DistSquared(LastWrist,Wrist)>FMath::Square(65.))
         Drift=FVector::ZeroVector;
@@ -239,8 +265,22 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
     FVector Pivot=Wrist;
     FVector Previous=Forward;
     bool bFree=true;
-    // An impulse travels outwards along the bundle. Keep the grip rigid,
-    // let the free ends droop and rebound. Stop the visible chain at walls.
+    // Predict the contact plane before posing the links. A flexible bunch
+    // sweeps down that plane instead of losing its ends inside the bag.
+    const double Aim=First ? 0. : FMath::SmoothStep(.175,.296,Since)-FMath::SmoothStep(.351,.544,Since);
+    const FVector StrikeAxis=TipAxis(Wrist,Forward,Right);
+    const FVector Forecast=FMath::Lerp((Forward+.40*Right-.14*Up).GetSafeNormal(),StrikeAxis,Aim).GetSafeNormal();
+    FHitResult SurfaceHit;
+    constexpr double Length=Link*Links;
+    const bool bSurface=!First && World->SweepSingleByChannel(SurfaceHit,Wrist,Wrist+Forecast*Length,
+        FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(3.9f),Query) && !SurfaceHit.bStartPenetrating;
+    const FVector Inward=bSurface ? -SurfaceHit.ImpactNormal : FVector::ZeroVector;
+    const double Span=bSurface ? FMath::Max(.0,((SurfaceHit.ImpactPoint-Wrist)|Inward)-5.) : Length;
+    const double Cosine=FMath::Max(.01,Forecast|Inward);
+    const double Ratio=FMath::Clamp(Span/(Length*Cosine),.0,1.);
+    const FVector Down=FVector::VectorPlaneProject(-Up+Right*.24,Inward).GetSafeNormal();
+    int32 Visible=0;
+    double Curve=0.;
     for (int32 I=0; I<Links; ++I)
     {
         UStaticMeshComponent* Part=Parts[I].Get();
@@ -254,31 +294,62 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
         const double Settle=FMath::SmoothStep(.325,.663,T);
         const double Tail=FMath::Max(T-.304,0.);
         const double Spring=FMath::Sin(23.*Tail)*FMath::Exp(-7.9*Tail);
-        const double Yaw=(First ? -9. : 23.)*(1.-Raise+Settle) + 52.*(Raise-Snap)
-            - 11.*(Snap-Settle) - 13.*Spring + Sway*End;
-        const double Droop=First ? 19.-20.*End : 12.-39.*End;
-        const double Pitch=(Droop+Sway)*(1.-Raise+Settle)+46.*(Raise-Snap)
-            + 3.*(Snap-Settle) - (13.+End*11.)*Spring;
+        const double Yaw=(First ? -10. : 23.)*(1.-Raise+Settle) + (First?24.:52.)*(Raise-Snap)
+            - (First?16.:11.)*(Snap-Settle) - 13.*Spring + Sway*End;
+        const double Droop=First ? 37.-20.*End : 12.-39.*End;
+        const double Pitch=(Droop+Sway)*(1.-Raise+Settle)+(First?61.:46.)*(Raise-Snap)
+            + (First?31.:3.)*(Snap-Settle) - (13.+End*11.)*Spring;
         const double A=FMath::DegreesToRadians(Yaw), E=FMath::DegreesToRadians(Pitch);
         FVector Axis=(Forward*FMath::Cos(A)+Right*FMath::Sin(A))*FMath::Cos(E)+Up*FMath::Sin(E);
         Axis=(Axis-Drift*(End*.00061*(1.-Extend))).GetSafeNormal();
+        if (Aim>0.) Axis=FMath::Lerp(Axis,StrikeAxis,Aim*(1.-.065*End)).GetSafeNormal();
+        if (bSurface && Ratio<1. && Cosine>.14)
+        {
+            // Distribute the remaining normal travel over a quarter-circle
+            // arc. The cosine weights sum to Links, preserving contour length.
+            const double HalfArc=UE_DOUBLE_PI*.5;
+            const double Weight=2.*Links*FMath::Sin(HalfArc/(2.*Links))*FMath::Cos((I+.5)*HalfArc/Links);
+            const double Bias=FMath::Min(1.,(1.-Ratio)*2.65);
+            const double Cap=FMath::Clamp(Ratio*Cosine*FMath::Lerp(1.,Weight,Bias),.0,1.);
+            if ((Axis|Inward)>Cap)
+            {
+                const FVector Slide=FVector::VectorPlaneProject(Axis,Inward);
+                const FVector Tangent=(Slide+Down*FMath::Max(.15,Cosine*Cosine)).GetSafeNormal();
+                Axis=(Inward*Cap+Tangent*FMath::Sqrt(1.-Cap*Cap)).GetSafeNormal();
+                Curve+=1.-Cap;
+            }
+        }
         if (I>0)
         {
             const double Angle=FMath::Acos(FMath::Clamp(Previous|Axis,-1.,1.));
-            if (Angle>.133) Axis=FMath::Lerp(Previous,Axis,.133/Angle).GetSafeNormal();
+            const double MaxTurn=bSurface?.24:.133;
+            if (Angle>MaxTurn) Axis=FMath::Lerp(Previous,Axis,MaxTurn/Angle).GetSafeNormal();
         }
         Previous=Axis;
         double Travel=Link*Scale;
         FHitResult Block;
         if (World->SweepSingleByChannel(Block,Pivot,Pivot+Axis*Travel,FQuat::Identity,ECC_Visibility,
-            FCollisionShape::MakeSphere(float((4.6+End*5.8)*Scale)),Query))
+            FCollisionShape::MakeSphere(float((3.55+End*.65)*Scale)),Query))
         {
-            Travel=FMath::Max(0.,double(Block.Distance)-.55);
-            bFree=false;
+            // At an edge or a second obstacle the forecast may become
+            // invalid. Try a tangent once, then clip only the blocked part.
+            const FVector Normal=Block.ImpactNormal;
+            const FVector Slide=(FVector::VectorPlaneProject(Axis,Normal)+Normal*.12-Up*.31).GetSafeNormal();
+            FHitResult Follow;
+            if (I>0 && !Block.bStartPenetrating && (Slide|Axis)>.52 &&
+                !World->SweepSingleByChannel(Follow,Pivot,Pivot+Slide*Travel,FQuat::Identity,ECC_Visibility,
+                    FCollisionShape::MakeSphere(float(3.5*Scale)),Query))
+                Axis=Previous=Slide;
+            else
+            {
+                Travel=FMath::Max(0.,double(Block.Distance)-.25);
+                bFree=false;
+            }
         }
         const bool Show=Travel>=.8;
         if (Show)
         {
+            ++Visible;
             // X is the broad face of the bundle. The knot faces the camera
             // in first person and faces out when worn on the right hand.
             const FVector Radial=First ? -Up : -Up+Right*.35;
@@ -289,4 +360,7 @@ void FPalmBeanGrip::Pose(UWorld* World, ELevelTick TickType, float DeltaSeconds)
         Part->SetVisibility(Show);
         Pivot+=Axis*Travel;
     }
+    if (Since>=Windup-.0001 && Since<Windup+Dt-.0001)
+        UE_LOG(LogTemp,Display,TEXT("PALM_BEAN pose links=%d first=%d plane=%d curve=%.2f wrist=%s tip=%s"),
+            Visible,int32(First),int32(bSurface),Curve,*Wrist.ToCompactString(),*Pivot.ToCompactString());
 }

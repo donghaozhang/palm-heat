@@ -165,6 +165,70 @@ void FPalmRiftTank::Debris(double Age)
     if (!Pool->GetVisibleFlag()) Pool->SetVisibility(true);
 }
 
+void FPalmRiftTank::Flex(UWorld& World, double T)
+{
+    using namespace PalmRiftLoom;
+    auto* Rubber = Sleeves.Get();
+    auto* Wire = Copper.Get();
+    if (!Rubber || !Wire) return;
+    const int32 Mask = Loom.Advance(T,Travel);
+    Broken |= Mask;
+    const FVector Origin = Dock.GetLocation();
+    TArray<FTransform> Lengths, Strands;
+    Lengths.Reserve(Rubber->GetInstanceCount());
+    Strands.Reserve(Wire->GetInstanceCount());
+    auto Tube = [](const FVector& A, const FVector& B, double Width)
+    {
+        const FVector D = B-A;
+        return FTransform(FQuat::FindBetweenNormals(FVector::UpVector,D.GetSafeNormal()),(A+B)*.5,
+                          FVector(Width,Width,D.Size()+.32*Width)*.01);
+    };
+    for (int32 I=0; I<Pairs; ++I)
+    {
+        const auto& Spec = Runs[I];
+        const auto& Loop = Loom.Loops[I];
+        for (double Side : {-1.,1.})
+        {
+            auto Position = [&](PalmRiftLoom::FPoint P)
+            {
+                return Origin+FVector(Side*Spec.Depth,P.Y,P.Z);
+            };
+            if (Mask&(1<<I))
+            {
+                if (auto* Fx = UPalmCrashFx::In(&World))
+                    Fx->Sparks(Position(Loop.BreakAt),FVector(.85*Side,.46*Side,.24),
+                               262.f,84.f,9,float(Origin.Z));
+            }
+            for (const FLine& Lead : Loop.Line)
+            {
+                for (int32 J=1; J<=Links; ++J)
+                    Lengths.Add(Tube(Position(Lead.Now[J-1]),Position(Lead.Now[J]),Spec.Diameter));
+                for (double Bias : {-1.,1.})
+                {
+                    if (!Loop.Snapped)
+                    {
+                        Strands.Emplace(FQuat::Identity,Origin,FVector(.001));
+                        continue;
+                    }
+                    const FVector Tip = Position(Lead.Now[Links]);
+                    const FVector Tangent = (Tip-Position(Lead.Now[Links-1])).GetSafeNormal();
+                    const FVector Core = Tip+Tangent*(2.31+Bias*.57)+FVector(Bias*.81,0.,-.41);
+                    Strands.Add(Tube(Tip,Core,.44));
+                }
+            }
+        }
+    }
+    Rubber->BatchUpdateInstancesTransforms(0,Lengths,true,false,true);
+    if (!Rubber->GetVisibleFlag()) Rubber->SetVisibility(true);
+    if (Broken)
+    {
+        Wire->BatchUpdateInstancesTransforms(0,Strands,true,false,true);
+        if (!Wire->GetVisibleFlag()) Wire->SetVisibility(true);
+    }
+    if (Mask)
+        UE_LOG(LogTemp,Display,TEXT("PALM_RIFT cables dt=%.3f snapped=%d total=%d"),T,Mask,Broken);
+}
+
 void FPalmRiftTank::Tick(double Now)
 {
     if (!Busy() || !Foundation()) return;
@@ -203,12 +267,10 @@ void FPalmRiftTank::Tick(double Now)
     {
         for (int32 I=0; I<2; ++I)
         {
-            const double U = FMath::Max(0.,T-(I ? .018 : 0.));
-            const double Open = FMath::SmoothStep(0.,I ? .478 : .422,U);
-            const double Kick = FMath::Sin(13.*U)*FMath::Exp(-5.2*U);
-            const double Lift = FMath::Abs(FMath::Sin(6.5*U))*FMath::Exp(-3.1*U);
-            Bank(I,Travel[I]*(Open+.115*Kick),.048*Lift);
+            const auto Pose = PalmRiftLoom::Hinge(I,T,Travel[I]);
+            Bank(I,Pose.Out,Pose.Angle);
         }
+        Flex(*World,T);
     }
     if (Age>=2.16)
     {

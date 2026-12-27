@@ -28,6 +28,7 @@ class GULFPROTOTYPE_API APalmVehicle : public APawn
 public:
     APalmVehicle();
     static void SpawnFleet(UWorld* World);
+    bool ClearBoardApproach(const ACharacter* Walker) const;
     static APalmVehicle* FindNearest(const ACharacter* Character, float MaxDistance = 475.f);
     UFUNCTION(BlueprintCallable, Category="Palm Heat|Vehicles")
     bool TryEnter(ACharacter* Character);

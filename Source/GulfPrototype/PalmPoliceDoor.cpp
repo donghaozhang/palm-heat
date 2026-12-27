@@ -22,7 +22,7 @@ TAutoConsoleVariable<int32> CVarPoliceDoor(TEXT("palm.PoliceDoor"), 2, TEXT("0: 
 constexpr double Ring = 1400.;          // from here on each of them has a place of his own at the car, in centimetres
 constexpr float Rolls = 9.f;            // km/h: faster than this it is on its way, and they run after it
 constexpr float Stops = 2.6f;           // km/h: slower than this he can be made to get out
-constexpr float Waits = 1.8f;           // seconds at his door; the first .37 of them have gone when he shouts
+constexpr float Waits = 2.25f;          // time after the first warning, not including the previous AI tick
 constexpr float Tries = 5.f;            // seconds to get to the door, then he shouts from where he is
 constexpr double AtHisPlace = 80.;
 
@@ -139,6 +139,20 @@ bool FPalmPoliceDoor::Decide(APalmPed& P, AGulfCharacter& Hero, APawn* Current, 
     FPalmPoliceFire::Cover(P, Hero, bThere && Mine != 0);
     if (Mine != 0 || !bThere || !bStill) { P.Contact = 0.f; return true; }
 
+    // A detour timer must never let someone reach through an adjacent
+    // van or a garden wall. Keep the order to surround, but restart the
+    // countdown if the route to the actual door has closed.
+    const FVector Hand = P.GetActorLocation() + FVector(0., 0., 33.);
+    const FVector Handle = Door + FVector(0., 0., 32.);
+    FCollisionQueryParams Reach(SCENE_QUERY_STAT(PalmPoliceHandle), false, &P);
+    Reach.AddIgnoredActor(Car);
+    Reach.AddIgnoredActor(&Hero);
+    if (FVector::DistSquared2D(Hand, Handle) > FMath::Square(315.) ||
+        P.GetWorld()->LineTraceTestByChannel(Hand, Handle, ECC_Visibility, Reach))
+    {
+        P.Contact = 0.f;
+        return true;
+    }
     if (const double Now = P.GetWorld()->GetTimeSeconds(); P.Contact <= 0.f && Now > P.QuietUntil)
     {
         P.QuietUntil = Now + 5.;        // not again each time the car rolls a little
@@ -147,13 +161,21 @@ bool FPalmPoliceDoor::Decide(APalmPed& P, AGulfCharacter& Hero, APawn* Current, 
         P.Motion.Gesture(TEXT("Talk"));
         UE_LOG(LogPalmPoliceDoor, Display, TEXT("PALM_COPDOOR officer=%d at the door of %s, %d of them t=%.2f"), P.GetRosterIndex(), *Car->GetDisplayName(), Men.Num(), Now);
     }
-    P.Contact += Step;
+    P.Contact = P.Contact <= 0.f ? .001f : P.Contact + Step;
     if (P.Contact < Waits) return true;
     const bool bOut = Car->TryExit();
     P.Contact = bOut ? 0.f : .01f;                  // no room for the door: he tries again, and does not shout again
     UE_LOG(LogPalmPoliceDoor, Display, TEXT("PALM_COPDOOR officer=%d opens the door of %s: %s t=%.2f"), P.GetRosterIndex(), *Car->GetDisplayName(), bOut ? TEXT("out") : TEXT("it does not open"), P.GetWorld()->GetTimeSeconds());
     if (bOut) PalmClips::Mark(TEXT("pulled-out"), 5.f);
     return true;
+}
+
+float FPalmPoliceDoor::Pressure(const APalmPed& P, const APalmVehicle& Car)
+{
+    if (!P.bAtCar || P.CarPlace != 0 || !P.IsAvailable() || !P.IsOfficer() || !P.bChasing
+        || Car.IsBoarding() || Car.GetSpeedKmh() > Rolls || P.GetSquaredDistanceTo(&Car) > Ring * Ring)
+        return -1.f;
+    return FMath::Clamp(P.Contact / Waits, 0.f, 1.f);
 }
 
 void FPalmPoliceDoor::Away(APalmPed& P)

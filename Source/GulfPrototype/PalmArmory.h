@@ -1,0 +1,47 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PalmArmoryStock.h"
+
+class AActor;
+class AGulfCharacter;
+class AGulfHUD;
+class UMaterialInterface;
+class UStaticMeshComponent;
+class UWorld;
+
+// One permanent tenant of the beach strip. It shares the shopfront atlas,
+// loading curtain and lifetime of the street. All coordinates are cm.
+struct FPalmArmory
+{
+    static FPalmArmory* Find(const UWorld* World);
+    static TSharedPtr<FPalmArmory> Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins);
+    static const TCHAR* Title(int32 Row);
+
+    FVector Entrance() const;
+    bool AtCounter(const FVector& Location) const;
+    bool InShowroom(const FVector& Location) const;
+    bool OnLine(const FVector& Location) const;
+    bool Practice(const FVector& Location, const FVector& Direction, int32 Slot) const;
+    void Score(const FHitResult* Contact, int32 Slot, double Now);
+    void Tick(double Now);
+
+    // Selling and drawing use the same live quote. Walking away never purchases.
+    static bool CanTrade(const AGulfCharacter& Hero);
+    static void Browse(AGulfCharacter& Hero, int32 Row);
+    static void Accept(AGulfCharacter& Hero);
+    static void Leave(AGulfCharacter& Hero, bool bEquip);
+    static bool Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H);
+
+    // In the local frame +X points out of the door and -Y runs to the right
+    // when facing the facade. No screen-space coordinates enter the hit test.
+    FTransform Frame = FTransform::Identity;
+    TWeakObjectPtr<UStaticMeshComponent> Target[3];
+    TWeakObjectPtr<UStaticMeshComponent> Signal[PalmArmory::Rows];
+    double DownUntil[3] = {};
+    double LastShot = -10.;
+    int32 ScoreTotal = 0;
+    int32 Attempts = 0;
+    int32 Hits = 0;
+    int32 LastPoints = 0;
+};

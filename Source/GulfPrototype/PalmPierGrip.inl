@@ -2,8 +2,15 @@
 // leather gloves stays in centimetres even when an imported prop is rescaled.
 // Coordinates match FProp (along the barrel, up, player's right).
 constexpr int32 Handgun=Edge+1, Longarm=Edge+2, KnifeHand=Edge+3, LobHand=Edge+4;
-const TCHAR* const Fits[]={TEXT("grip_short"),TEXT("grip_long"),TEXT("grip_edge"),TEXT("grip_lob")};
-static_assert(UE_ARRAY_COUNT(Fits)==LobHand-Edge);
+constexpr int32 SupportHand=LobHand+1, BraceHand=LobHand+2, CradleHand=LobHand+3;
+constexpr int32 TernBody=CradleHand+1, PalmaBody=CradleHand+2, BreakerBody=CradleHand+3;
+constexpr int32 TernBox=BreakerBody+1, PalmaBox=BreakerBody+2, BreakerBox=BreakerBody+3;
+constexpr int32 ShortBox=BreakerBox+1;
+const TCHAR* const Fits[]={TEXT("grip_short"),TEXT("grip_long"),TEXT("grip_edge"),TEXT("grip_lob"),
+    TEXT("grip_support"),TEXT("grip_brace"),TEXT("grip_cradle"),
+    TEXT("view_tern"),TEXT("view_palma"),TEXT("view_breaker"),
+    TEXT("load_tern"),TEXT("load_palma"),TEXT("load_breaker"),TEXT("load_short")};
+static_assert(UE_ARRAY_COUNT(Fits)==ShortBox-Edge);
 
 void Gloves(FPalmModel& M,int32 Mode)
 {
@@ -51,6 +58,36 @@ void Gloves(FPalmModel& M,int32 Mode)
         M.Blob(C,V(Size*.83),9,5,I::Black,1.04f);
         Taper(FMath::Lerp(A,B,.62),FMath::Lerp(A,B,.72),Size,Size*.99,I::Black,1.f,9);
     };
+    if (Mode>=SupportHand && Mode<=CradleHand)
+    {
+        // The contact patch is at the origin. The outer cuff has a
+        // separate seam and a double row of bright leather stitches.
+        const bool Close=Mode==BraceHand;
+        const bool Wide=Mode==CradleHand;
+        const double Width=Close?2.83:Wide?4.29:3.52;
+        const V Wrist(-3.47,-2.38,-3.39);
+        const V Axis=V(-.88,-.34,-.49).GetSafeNormal();
+        Sleeve(Wrist,Axis);
+        M.Blob(Wrist,{4.32,3.03,2.86},14,7,I::Coal,.85f);
+        M.Blob({.13,-1.87,-.73},{4.61,2.14,Width+.58},15,7,I::Coal);
+        M.Blob({-.14,-2.37,-3.28},{3.83,1.76,1.63},14,6,I::Slate,.82f);
+        M.Blob({-2.2,-.2,-3.99},{2.88,2.24,1.57},14,6,I::Coal);
+        Digit({-2.97,.32,-4.12},{-.27,2.84,-4.26},{3.42,3.48,-3.84},1.15,I::Slate);
+        for (int32 K=0; K<4; ++K)
+        {
+            const double X=3.65-2.05*K;
+            const double Tip=Close?2.65:3.89;
+            Digit({X,-1.58,.12},{X,-.83,Width-.38},{X-.39,Tip-K*.21,Width-.41},
+                  1.11-.045*K,I::Coal);
+            M.Pipe({X,-2.76,-3.97},{X+.36,-2.34,-4.26},.074,I::Ash,.96f,5);
+        }
+        for (int32 K=0; K<8; ++K)
+        {
+            const V A=Wrist+Axis*(2.35+.48*K)+V(1.48,-.26,-3.09);
+            M.Pipe(A,A+Axis*.27,.057,I::Tan,.92f,5);
+        }
+        return;
+    }
     const bool Blade=Mode==KnifeHand;
     const bool Ball=Mode==LobHand;
     const V Root=Blade?V(-3.1,-3.46,3.23):Ball?V(-4.28,-3.35,3.1):V(-4.81,-3.45,2.17);

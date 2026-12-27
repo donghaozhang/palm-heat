@@ -258,6 +258,64 @@ struct FDetailHUD
 #include "PlayerDetail.inl"
 #include "DashDetail.inl"
 
+    // Compass slivers sit clear of the reticle. Positive world yaw turns to
+    // screen right. Re-project a sound's original bearing as the player turns.
+    void DrawIncoming()
+    {
+        if (Car || Clear < .2f || Hero->IsDead() || Hero->IsWeaponWheelOpen() ||
+            !Target->DefaultTexture || !PC->PlayerCameraManager) return;
+        const double ViewYaw = FMath::DegreesToRadians(PC->PlayerCameraManager->GetCameraRotation().Yaw);
+        const FVector2D Centre = Origin + FVector2D(1920., 1080.) * Scale;
+        TArray<FCanvasUVTri> Strips;
+        for (const auto& Arc : Hero->IncomingRounds().Arcs)
+        {
+            const float Alpha = Arc.Opacity(Now) * Clear;
+            if (Alpha <= .01f) continue;
+            constexpr int32 Steps = 10;
+            if (Strips.IsEmpty()) Strips.Reserve(3 * Steps * 4);
+            const double Delta = Arc.Bearing - ViewYaw;
+            const double Radius = (236. + 19. * FMath::Max(0., 1. - (Now - Arc.At) * 7.)) * Scale;
+            const double Sweep = Arc.Contact ? .276 : .196;
+            const double Thickness = Arc.Contact ? 8.5 : 6.;
+            const uint32 Tint = Arc.Contact ? 0xff5143 : 0xffcc62;
+            FVector2D Unit[Steps + 1];
+            for (int32 I = 0; I <= Steps; ++I)
+            {
+                const double Radians = Delta + (2. * I / Steps - 1.) * Sweep;
+                Unit[I] = FVector2D(FMath::Sin(Radians), -FMath::Cos(Radians));
+            }
+            for (int32 Layer = 0; Layer < 2; ++Layer)
+            {
+                const FLinearColor Colour = Layer ? Ink(Tint, Alpha) : Ink(0x180f15, .68f * Alpha);
+                auto AddFace = [&](FVector2D A, FVector2D B, FVector2D C)
+                {
+                    FCanvasUVTri& Face = Strips.AddDefaulted_GetRef();
+                    Face.V0_Pos = A; Face.V1_Pos = B; Face.V2_Pos = C;
+                    Face.V0_Color = Face.V1_Color = Face.V2_Color = Colour;
+                };
+                FVector2D PrevIn = Centre, PrevOut = Centre;
+                for (int32 I = 0; I <= Steps; ++I)
+                {
+                    const double U = 2. * I / Steps - 1.;
+                    const double Half = (Thickness * (1. - .86 * U * U) + (Layer ? 0. : 3.5)) * Scale;
+                    const FVector2D Inside = Centre + Unit[I] * (Radius - Half);
+                    const FVector2D Outside = Centre + Unit[I] * (Radius + Half);
+                    if (I > 0)
+                    {
+                        AddFace(PrevIn, PrevOut, Outside);
+                        AddFace(PrevIn, Outside, Inside);
+                    }
+                    PrevIn = Inside;
+                    PrevOut = Outside;
+                }
+            }
+        }
+        if (Strips.IsEmpty()) return;
+        FCanvasTriangleItem Item(Strips, Target->DefaultTexture->GetResource());
+        Item.BlendMode = SE_BLEND_Translucent;
+        Target->DrawItem(Item);
+    }
+
     /** The rim of the picture glows red on the side a blow came from, and faintly all round while he is nearly down. */
     void DrawHurt()
     {
@@ -342,7 +400,7 @@ struct FDetailHUD
         FPalmWheelView Wheel;
         Hero->GetWheelView(Wheel);
         Clear = 1.f - Wheel.Alpha;
-        if (!PalmClipLook()) DrawHurt();
+        if (!PalmClipLook()) { DrawHurt(); DrawIncoming(); }
         DrawPlayer();
         DrawMap();
         DrawCoast();

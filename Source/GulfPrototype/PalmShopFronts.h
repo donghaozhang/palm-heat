@@ -32,6 +32,7 @@ public:
 
     /** Whether they are to stand and can: then UPalmWestEnd leaves out the pieces of the map that were its windows, doors and awnings. */
     bool IsWanted();
+    struct FPalmArmory* Armory() const { return Counter.Get(); }
 
 private:
     enum class EStage : uint8 { Waits, Paints, Dyes, Casts, Builds, Stands };
@@ -58,6 +59,7 @@ private:
     };
 
     void Clear();
+    TSharedPtr<struct FPalmArmory> Counter;
     bool Start();                       // reads where they stand, draws the words and sends the rest to the background
     bool Raise();                       // the next step; true when it is done or has to wait
     bool Dye();                         // one picture or some paints a call; true when all are there

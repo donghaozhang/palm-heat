@@ -46,3 +46,25 @@ python3 Tools/Playtest/check_lounge.py "$RUN_ROOT"
 桌椅的开关对照各走一趟往返。碰撞脚本先正常走两次，再故意穿过桌边和靠窗的座椅，各退开一次。后两次撞向家具会出现 `late`，只有停在物件外缘且能退出才算通过。检查椅子时按椅垫法线测距离，其朝向偏了 7 度，角色可能沿边滑动。
 
 首次在 Mac 完整画质下复测，加载 3 件家具，角色中心停在桌边和椅垫外各 38.10 厘米处，与 38 厘米碰撞半径相符。过道往返分别用时 2.30 秒和 2.33 秒。禁用等候区后相同。此结果只覆盖上述路线和场景。
+
+## 临窗区的陈设
+
+皮椅、茶几的位置、朝向和碰撞没有改动。四周加了木格栅背景墙、绿色护墙板、灰泥墙面、带铜条的水磨石地面、手织地毯、亚麻窗帘、窗角绿植、窄边桌（蕨类、花瓶、书）、落地灯、灭火器和监控探头。它们靠墙或平铺，都不带碰撞；落地灯只有一盏小范围、不投影的灯。椅脚、桌脚和墙根的接触暗影沿用汽车脚下那张贴花。
+
+开关：控制台变量 `palm.PierDress`（默认 1，建店时读一次），或启动参数 `-NoPierDress`，回到只有桌椅的样子。`-NoPierLounge` 照旧撤掉整个等候区。缺哪个 PHM 文件就少哪一件，其余照常。日志行 `PALM_PIER_DRESS` 写明装上几件。
+
+|游戏文件|来源|
+|---|---|
+|LoungeFern.phm|[Fern 02](https://polyhaven.com/a/fern_02)，沿叶片轮廓裁成实体网格|
+|LoungeExtinguisher.phm|[Korean Fire Extinguisher 01](https://polyhaven.com/a/korean_fire_extinguisher_01)|
+|LoungeCamera.phm|[Security Camera 01](https://polyhaven.com/a/security_camera_01)|
+|LoungeWood.phm、LoungePanel.phm|几何自制；木纹来自仓库已有的 fine_grained_wood|
+|LoungePlaster.phm|几何自制；灰泥的起伏和明暗来自仓库已有的 preconcrete_wall_001|
+|LoungeRug.phm、LoungeLinen.phm|几何与花纹自制；织纹来自 [Rough Linen](https://polyhaven.com/a/rough_linen)|
+|LoungeFloor.phm、LoungeLeaves.phm|几何与贴图全部由脚本生成|
+
+以上外部素材都来自 Poly Haven，按 [CC0](https://polyhaven.com/license) 使用。输入文件的 SHA-256 在 [lounge-sources.json](../Tools/Interiors/lounge-sources.json)。重建需要 Python 3、NumPy 和 Pillow，不联网：
+
+```sh
+python3 Tools/Interiors/lounge.py --surfaces Resources/PalmDetail/Coast --haven "$WORK/models" --scans "$WORK/textures" --out Resources/PalmDetail/Arcade
+```

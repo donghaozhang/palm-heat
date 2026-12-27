@@ -1,0 +1,125 @@
+#include "PalmArmory.h"
+
+#include "GulfCharacter.h"
+#include "GulfHUD.h"
+#include "PalmController.h"
+#include "PalmText.h"
+#include "Engine/World.h"
+
+namespace
+{
+FLinearColor TideInk(uint32 Hex, float Alpha = 1.f)
+{
+    FLinearColor C = FLinearColor::FromSRGBColor(FColor(Hex >> 16, (Hex >> 8) & 255, Hex & 255));
+    C.A = Alpha;
+    return C;
+}
+}
+
+// The world stays visible. The clips on the wall and the item in the list use the same item index.
+bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
+{
+    using namespace PalmArmory;
+    FPalmArmory* Shop = Find(Hero.GetWorld());
+    if (!Shop || !Hero.IsPlayerControlled()) return false;
+    const bool Zh = PalmText::Chinese();
+    const auto* PC = Cast<APalmController>(Hero.GetController());
+    const double Now = Hero.GetWorld()->GetTimeSeconds();
+    const float S = FMath::Min(W / 1430.f, H / 935.f);
+    const int32 Current = Hero.ShopRow;
+    if (Current == INDEX_NONE && (!PC || !PC->ShowsOverlay() || Hero.IsWeaponWheelOpen() || !Shop->OnLine(Hero.GetActorLocation())))
+        return false;
+
+    const FLinearColor White = TideInk(0xfff3d9), Muted = TideInk(0xbbccc9), Pop = TideInk(0xff713c);
+    const FLinearColor Mint = TideInk(0x7df7d0), Panel = TideInk(0x0b1719, .965f), Black = TideInk(0x0b1719);
+    float X = 48 * S, Y = (H - 812 * S) * .5f;
+    auto Block = [&](float Left, float Up, float Wide, float High, const FLinearColor& Color)
+    {
+        Hud.DrawRect(Color, X + Left*S, Y + Up*S, Wide*S, High*S);
+    };
+    auto Print = [&](const FString& Text, float Left, float Up, float Size, const FLinearColor& Color, bool Center = false)
+    {
+        Hud.Label(Text, X + Left*S, Y + Up*S, Size*S, Color, Center);
+    };
+    auto Reticle = [&](float Left, float Up, float Radius)
+    {
+        for (int32 I = 0; I < 36; ++I)
+        {
+            const float A = float(I) * (UE_TWO_PI / 36.f), B = float(I + 1) * (UE_TWO_PI / 36.f);
+            for (const float R : {Radius, Radius*.56f})
+                Hud.DrawLine(X+(Left+FMath::Cos(A)*R)*S, Y+(Up+FMath::Sin(A)*R)*S,
+                    X+(Left+FMath::Cos(B)*R)*S, Y+(Up+FMath::Sin(B)*R)*S, Pop, 2.25f*S);
+        }
+        Block(Left-3,Up-3,6,6,Pop);
+    };
+    if (Current == INDEX_NONE)
+    {
+        X = (W - 472*S)*.5f;
+        Y = 30*S;
+        Block(0,0,472,85,Panel);
+        Block(0,0,4,85,Pop);
+        Print(TEXT("TIDE   /   RANGE"),22,9,1.16f,Mint);
+        Print(FString::Printf(TEXT("%03d     %s %d / %d"), Shop->ScoreTotal, Zh ? TEXT("命中") : TEXT("HIT"), Shop->Hits, Shop->Attempts),
+            194,8,1.3f,White);
+        if (Now - Shop->LastShot < 1.2)
+            Print(Shop->LastPoints ? FString::Printf(TEXT("+%02d"), Shop->LastPoints) : FString(TEXT("MISS")), 426,7,1.25f,Pop,true);
+        Print(Zh ? TEXT("1–5  选枪     右键  瞄准     左键  试射     R  换弹") : TEXT("1–5  SELECT    RMB  AIM    LMB  FIRE    R  RELOAD"), 22,48,.87f,Muted);
+        return false;
+    }
+    if (Current < 0 || Current >= Rows) return false;
+
+    Block(5,10,506,812,TideInk(0x020a0d,.35f));
+    Block(0,0,506,812,Panel);
+    Block(0,0,506,5,Pop);
+    Reticle(48,55,23);
+    Print(TEXT("TIDE  ARMS"),90,20,2.05f,White);
+    Print(Zh ? TEXT("海滨武器店    /    装备与补给") : TEXT("OCEAN DRIVE    /    SUPPLY"),92,74,.8f,Muted);
+    Print(FString::Printf(TEXT("$%d"), Hero.Cash),430,32,1.52f,Mint,true);
+    Block(22,117,462,1,TideInk(0x3f5356));
+    Print(Zh ? TEXT("键位") : TEXT("KEY"),48,131,.78f,Muted,true);
+    Print(Zh ? TEXT("装备") : TEXT("INVENTORY"),91,131,.78f,Muted);
+    Print(Zh ? TEXT("现有") : TEXT("HELD"),319,131,.78f,Muted,true);
+    Print(Zh ? TEXT("售价") : TEXT("COST"),443,131,.78f,Muted,true);
+    FTill Till{Hero.OwnedArms, Hero.Cash, Hero.Clips, Hero.Reserves, Hero.Grenades, Hero.Armor};
+    for (int32 I=0; I<Rows; ++I)
+    {
+        const float Top = 163.f + I*53.f;
+        const bool bHere = I == Current;
+        const bool Locked = IsGun(I) && !Has(Hero.OwnedArms, I);
+        const FQuote Bill = Quote(I, Hero.OwnedArms, Till.Count(I), Hero.Cash);
+        if (bHere)
+        {
+            Block(16,Top,474,50,TideInk(0x16433d));
+            Block(16,Top,4,50,Mint);
+        }
+        else if (I & 1) Block(16,Top,474,50,TideInk(0x20302e,.42f));
+        const FString Key = IsGun(I) ? FString::FromInt(I+1) : I == Vest ? TEXT("Z") : TEXT("G");
+        Block(32,Top+10,32,30,bHere ? Mint : TideInk(0x314143));
+        Print(Key,48,Top+11,1.02f,bHere ? Black : White,true);
+        Print(Title(I),91,Top+11,1.04f,bHere ? Mint : White);
+        const FString Count = Locked ? FString(Zh ? TEXT("未购入") : TEXT("NEW"))
+            : IsGun(I) ? FString::Printf(TEXT("%d / %d"), Hero.Clips[I], Hero.Reserves[I])
+            : FString::Printf(TEXT("%d / %d"), Till.Count(I), Stock[I].Limit);
+        Print(Count,319,Top+12,.94f,Locked ? Pop : Muted,true);
+        Print(Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("已满") : TEXT("FULL")) : FString::Printf(TEXT("$%d"),Bill.Dollars),
+            443,Top+11,1.07f,Bill.Deal == EDeal::Short ? Pop : White,true);
+    }
+    const FQuote Bill = Quote(Current, Hero.OwnedArms, Till.Count(Current), Hero.Cash);
+    const bool NewGun = IsGun(Current) && !Has(Hero.OwnedArms, Current);
+    const TCHAR* Unit = Current == Vest ? (Zh ? TEXT("护甲") : TEXT("armor"))
+        : Current == Grenade ? (Zh ? TEXT("手雷") : TEXT("grenade")) : (Zh ? TEXT("备用弹药") : TEXT("reserve"));
+    const FString Detail = NewGun
+        ? FString::Printf(TEXT("%s  %d + %d"), Zh ? TEXT("新枪含弹药") : TEXT("New weapon incl."), Bill.Loaded, Bill.Added)
+        : Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("库存已满") : TEXT("At capacity"))
+        : FString::Printf(TEXT("%s  +%d"), Unit, Bill.Added);
+    Print(Now < Hero.ReceiptUntil ? Hero.Receipt : Detail,28,604,1.05f,Mint);
+    Block(22,649,462,1,TideInk(0x3f5356));
+    const FString Buy = Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("已满") : TEXT("FULL"))
+        : FString::Printf(TEXT("E   %s  $%d"), Zh ? TEXT("购买") : TEXT("BUY"), Bill.Dollars);
+    Block(23,674,199,54,Bill.Accepted() ? Pop : TideInk(0x364842));
+    Print(Buy,122,686,1.04f,Bill.Accepted() ? Black : White,true);
+    const bool CanEquip = Has(Hero.OwnedArms, Current) || (Current == Grenade && Hero.Grenades);
+    Print(CanEquip ? (Zh ? TEXT("F   装备并退出") : TEXT("F   EQUIP & EXIT")) : (Zh ? TEXT("F   离开") : TEXT("F   EXIT")), 351,685,1.11f,White,true);
+    Print(Zh ? TEXT("滚轮或键位选择     Q  离开     已有武器只补弹") : TEXT("SCROLL OR KEYS    Q  EXIT    OWNED = AMMO ONLY"),27,755,.86f,Muted);
+    return true;
+}

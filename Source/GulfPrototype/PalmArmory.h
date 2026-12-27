@@ -26,6 +26,12 @@ struct FPalmArmory
     void Inspect(int32 Row, double Now, FMinimalViewInfo& View) const;
     bool AtCounter(const FVector& Location) const;
     bool InShowroom(const FVector& Location) const;
+    bool BeneathRoof(const FVector& Location, double Margin = 0.) const
+    {
+        const FVector P = Frame.InverseTransformPosition(Location);
+        return P.X < 22. + Margin && P.X > -1480. - Margin && FMath::Abs(P.Y) < 725. + Margin
+            && (P.X > -785. - Margin || P.Y < -128. + Margin);
+    }
     bool OnLine(const FVector& Location) const;
     bool Practice(const FVector& Location, const FVector& Direction, int32 Slot) const;
     void Score(const FHitResult* Contact, int32 Slot, double Now);

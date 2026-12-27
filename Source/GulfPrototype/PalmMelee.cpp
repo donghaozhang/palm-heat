@@ -1,5 +1,7 @@
 #include "PalmMelee.h"
 #include "PalmAction.h"
+#include "PalmArmory.h"
+#include "PalmBean.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmRagdoll.h"
@@ -361,6 +363,7 @@ void UPalmMeleeWorld::Load()
         const FTransform First = Clip->ExtractRootTrackTransform(FAnimExtractContext(double(Punch.From)), nullptr);
         const FTransform AtContact = Clip->ExtractRootTrackTransform(FAnimExtractContext(double(Punch.Contact)), nullptr);
         const FTransform Last = Clip->ExtractRootTrackTransform(FAnimExtractContext(double(Punch.End)), nullptr);
+        Punch.bRightHand = By == FName(TEXT("hand_r"));
         Punch.Reach = Reach;
         Punch.StepIn = float((AtContact.GetTranslation() - First.GetTranslation()).Size2D());
         FString Track;
@@ -392,7 +395,13 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     Load();
     if (Clips.IsEmpty()) return;
     const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
-    const int32 Next = Now - LastSwingAt <= Set->ComboSeconds ? (Combo + 1) % Clips.Num() : 0;
+    const auto Bunch = Hero.HeldBunch();
+    // The ordinary combo includes a left jab and a kick. Only a measured
+    // right-hand contact can carry the pod tips through the aim line.
+    const int32 Next = Bunch
+        ? Punches.IndexOfByPredicate([](const FPunch& P) { return P.bRightHand; })
+        : (Now - LastSwingAt <= Set->ComboSeconds ? (Combo + 1) % Clips.Num() : 0);
+    if (Next==INDEX_NONE) return;
     const FPunch& Punch = Punches[Next];
     FPalmMeleeStrike Spec;
     Spec.Clip = Clips[Next];
@@ -409,7 +418,16 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     Spec.Carry = Set->CarrySeconds;
 
     float StepApart = -1.f;
-    if (Punch.StepIn > 1.f)
+    if (Bunch)
+    {
+        Spec.Windup = FPalmBeanGrip::Windup;
+        Spec.Hold = .065f;
+        Spec.End = Punch.End;
+        Spec.Back = 0.f;
+        Spec.Recover = FMath::Clamp((Punch.End-Punch.Contact)/FPalmBeanGrip::Recovery,.5f,3.f);
+        Spec.Step = FMath::Min(.41f,Punch.Step);
+    }
+    else if (Punch.StepIn > 1.f)
     {
         FHitResult WalkerHit, ThingHit;
         bool bThing = false;
@@ -421,17 +439,21 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     if (!Motion.BeginStrike(Spec, Hero)) return;
     Combo = Next;
     LastSwingAt = Now;
-    NextSwingAt = Now + Set->Cooldown;
+    bBeanStrike = Bunch.IsValid();
+    PendingBunch = Bunch;
+    if (Bunch) Bunch->Swing(Now);
+    NextSwingAt = Now + (Bunch ? FPalmBeanGrip::Cooldown : Set->Cooldown);
     Striker = &Hero;
     StrikerMotion = &Motion;
     SeenContacts = Motion.StrikeContacts();
     bWaiting = true;
     ++Swings;
     const FVector At = Hero.GetActorLocation();
-    MeleeSound(this, TEXT("punch_swing"), At + FVector(0., 0., Set->ChestHeight), Set->SwingVolume);
+    if (Bunch) UPalmSound::Play(this,TEXT("punch_swing"),At+FVector(0.,0.,Set->ChestHeight),.68f,1.22f);
+    else MeleeSound(this, TEXT("punch_swing"), At + FVector(0., 0., Set->ChestHeight), Set->SwingVolume);
     UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE swing n=%d clip=%s combo=%d frame=%llu game_s=%.3f hero=%.1f,%.1f,%.1f yaw=%.1f speed=%.0f contact_clip_s=%.3f windup_s=%.3f step=%.2f in_front_cm=%.0f"),
         Swings, *Spec.Clip->GetName(), Combo, (unsigned long long)GFrameCounter, Now, At.X, At.Y, At.Z, Hero.GetActorRotation().Yaw,
-        Hero.GetVelocity().Size2D(), Punch.Contact, Set->WindupSeconds, Spec.Step, StepApart);
+        Hero.GetVelocity().Size2D(), Punch.Contact, Spec.Windup, Spec.Step, StepApart);
 }
 
 bool UPalmMeleeWorld::Drop(AGulfCharacter& Hero, const FVector& Thrown, const FVector& Chest)
@@ -516,12 +538,24 @@ APalmPed* UPalmMeleeWorld::Sweep(AGulfCharacter& Hero, float Range, FHitResult& 
     bThing = false;
     if (!World || Forward.IsNearlyZero()) return nullptr;
     const FVector Chest = Hero.GetActorLocation() + FVector(0., 0., Set->ChestHeight);
-    const FVector From = Chest - Forward * Set->ChestBack, To = From + Forward * Range;
+    FVector From = Chest - Forward * Set->ChestBack, To = From + Forward * Range;
+    float Radius = Set->Radius;
+    if (Hero.IsBeanInHand())
+    {
+        // Start at the chest, not beyond the wall at the hand socket. Only
+        // the currently extended wrist and the actual bundle length add reach.
+        const FTransform Hand=Hero.GetMesh()->GetSocketTransform(TEXT("hand_r"));
+        const FVector Wrist=Hand.TransformPosition(FVector(-8.5,2.6,-.3));
+        const FVector Tip=Wrist + Forward*(FPalmBeanGrip::Link*FPalmBeanGrip::Links-2.) - Hero.GetActorRightVector()*10.;
+        From=Chest;
+        To=Chest+(Tip-Chest).GetClampedToMaxSize(Range+FPalmBeanGrip::Reach);
+        Radius=12.f;
+    }
     FCollisionObjectQueryParams Kinds;
     for (ECollisionChannel Kind : {ECC_WorldStatic, ECC_WorldDynamic, ECC_Pawn, ECC_PhysicsBody, ECC_Vehicle, ECC_Destructible}) Kinds.AddObjectTypesToQuery(Kind);
     FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmPunch), false, &Hero);
     TArray<FHitResult> Found;
-    World->SweepMultiByObjectType(Found, From, To, FQuat::Identity, Kinds, FCollisionShape::MakeSphere(Set->Radius), Params);
+    World->SweepMultiByObjectType(Found, From, To, FQuat::Identity, Kinds, FCollisionShape::MakeSphere(Radius), Params);
     Found.Sort([](const FHitResult& A, const FHitResult& B) { return A.Distance < B.Distance; });
     APalmPed* Walker = nullptr;
     for (const FHitResult& Hit : Found)
@@ -553,6 +587,16 @@ APalmPed* UPalmMeleeWorld::Sweep(AGulfCharacter& Hero, float Range, FHitResult& 
 void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
 {
     UWorld* World = GetWorld();
+    const auto Held=Hero.HeldBunch();
+    // Changing gear, entering a vehicle or losing control cancels this
+    // contact. A newly drawn bundle cannot finish the old one's strike.
+    if (bBeanStrike && (!Held || Held!=PendingBunch.Pin() || Hero.IsDead() || Hero.IsBoardWalking()
+        || Hero.IsSwimmingNow() || !Hero.IsPlayerControlled() || PalmStagger::IsDown(Hero)))
+    {
+        UE_LOG(LogPalmMelee,Log,TEXT("PALM_BEAN cancelled n=%d"),Swings);
+        return;
+    }
+    if (!bBeanStrike && Held) return;
     const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
     const FVector Forward = Hero.GetActorForwardVector().GetSafeNormal2D();
     if (!World || Forward.IsNearlyZero()) return;
@@ -562,6 +606,24 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
     float Angle = 0.f, Apart = 0.f;
     APalmPed* Walker = Sweep(Hero, Set->Range, WalkerHit, ThingHit, bThing, Angle, Apart);
     const double Now = World->GetTimeSeconds();
+    const float Impact = bBeanStrike ? FPalmBeanGrip::Damage : Set->Damage;
+    if (bBeanStrike)
+    {
+        FPalmArmory* Shop=FPalmArmory::Find(World);
+        if (!Shop || Shop->InShowroom(Hero.GetActorLocation())) return;
+        UE_LOG(LogPalmMelee,Log,TEXT("PALM_BEAN contact n=%d dt=%.3f reach=%.0f"),
+            Swings,Now-LastSwingAt,bThing ? ThingHit.Distance : -1.f);
+        if (bThing && (!Walker || ThingHit.Distance<=WalkerHit.Distance))
+        {
+            Walker=nullptr;
+            if (Shop->BumpPad(Hero,ThingHit,Now))
+            {
+                ++Props;
+                UPalmMeleeJolt::Shake(Hero.GetController(),.28f,.13f,.6f);
+                return;
+            }
+        }
+    }
     if (Walker)
     {
 
@@ -588,14 +650,14 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
         GMeleePunch.Hero = &Hero;
         GMeleePunch.Direction = Forward;
 
-        const float Applied = UGameplayStatics::ApplyDamage(Walker, Set->Damage, Hero.GetController(), &Hero, nullptr);
+        const float Applied = UGameplayStatics::ApplyDamage(Walker, Impact, Hero.GetController(), &Hero, nullptr);
         GMeleePunch = FMeleePunchNow();
         UE_LOG(LogPalmMelee, Log, TEXT("PALM_MELEE hit n=%d walker=%s roster=%d apart_cm=%.0f off_deg=%.1f applied=%.1f frame=%llu game_s=%.3f after_press_s=%.3f wanted=%d->%d"),
             Swings, *Walker->GetName(), Walker->GetRosterIndex(), Apart, Angle, Applied, (unsigned long long)GFrameCounter, Now, Now - LastSwingAt,
             LevelBefore, Hero.GetWantedLevel());
         return;
     }
-    if (bThing && FPalmWorldDamage::TryPointDamage(ThingHit, Forward, Set->Damage, &Hero))
+    if (bThing && FPalmWorldDamage::TryPointDamage(ThingHit, Forward, Impact, &Hero))
     {
         ++Props;
         MeleeSound(this, TEXT("punch_hit"), ThingHit.ImpactPoint, Set->HitVolume * .8f);

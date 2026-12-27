@@ -129,6 +129,7 @@ private:
         double RefusedUntil = 0., WentAt = 0.;
         double Since = 0., Until = 0.;          // of this duty; not before then does he think of another
         double SawAt = -100., AskAt = 0., FiredAt = -100., WayAt = 0.;
+        double MuzzleTestAt = 0., ObstructedAt = -1.;
         FVector WayTo = FVector::ZeroVector, Way = FVector::ZeroVector;     // where to in the end, and the next corner on the way
         float Bearing = 0.f;                    // degrees from Axis: his side
         float Exposed = 0.f;                    // seconds the player has looked at him behind his cover
@@ -204,6 +205,7 @@ private:
 
     FVector Him = FVector::ZeroVector;          // where they think he is
     FVector Axis = FVector::ForwardVector, AxisAt = FVector::ZeroVector;    // from him to the middle of them, and where he was then
+    double ShiftAfter = 0.;    // stagger changes of firing position
     double PlannedAt = -100., ThinkAt = 0., StepAt = 0., TurnsAt = 0., SeenAt = -100., HoldFireUntil = 0., NagAt = 0., ToldAt = 0., CostAt = 0., JoinedAt = -100.;
     int32 PlannedFor = 0, Next = 0, Sweeps = 0, LevelWas = 0;
     float Quiet = 0.f;                          // seconds he has been standing there without a gun

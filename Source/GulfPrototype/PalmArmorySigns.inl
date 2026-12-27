@@ -34,6 +34,7 @@ const char* Path(TCHAR Letter)
         case '7': return "096920";
         case '8': return "1050616455150809195968665515040110";
         case '9': return "6059681909055566";
+        case 'Z': return "09690060";
         case '/': return "0069";
         default: return "";
     }

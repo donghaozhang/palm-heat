@@ -18,21 +18,23 @@ struct FKit
     {
         FImage File;
         if (!FImageUtils::DecompressImage(Source, Count, File) ||
-            File.SizeX != 1024 || File.SizeY != 1024 || File.NumSlices != 1) return false;
+            File.SizeX != File.SizeY || (File.SizeX != 1024 && File.SizeX != 512) || File.NumSlices != 1) return false;
+        // Small things carry half-size maps: a quarter of the memory.
+        const int32 Side = File.SizeX;
         if (File.Format != ERawImageFormat::BGRA8)
             File.ChangeFormat(ERawImageFormat::BGRA8, File.GammaSpace);
-        if (File.Format != ERawImageFormat::BGRA8 || File.AsBGRA8().Num() != 1024*1024) return false;
+        if (File.Format != ERawImageFormat::BGRA8 || File.AsBGRA8().Num() != Side*Side) return false;
         TArray<FColor> Dots;
-        Dots.Append(File.AsBGRA8().GetData(), 1024*1024);
+        Dots.Append(File.AsBGRA8().GetData(), Side*Side);
         // V increases down the image. glTF normals point up in green.
         if (Channel == 1)
             for (FColor& C : Dots) C.G = 255-C.G;
         // ARM to the city's metal / occlusion / unused / gloss convention.
         if (Channel == 2)
             for (FColor& C : Dots) C = FColor(C.B,C.R,0,255-C.G);
-        PalmPicture::Shrink(MoveTemp(Dots),1024,1024,
+        PalmPicture::Shrink(MoveTemp(Dots),Side,Side,
             Channel ? PalmPicture::EUse::Data : PalmPicture::EUse::Colour, Chain[Channel]);
-        return Chain[Channel].Mips.Num() == 11;
+        return Chain[Channel].Mips.Num() == (Side == 1024 ? 11 : 10);
     }
 
     bool Open(const TCHAR* Name)

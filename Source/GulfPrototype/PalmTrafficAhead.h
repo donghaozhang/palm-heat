@@ -64,6 +64,7 @@ struct FPlan
     bool bFootMan = false, bFootLies = false;   // it is a person who does not walk; and he lies there, for whom no horn is any use
     float FootStood = 0.f;                      // seconds he has stood for him and has no way round, as at a corner
     float Shy = 0.f, ShyPace = 1.e6f, ShyUntil = -1.f;      // somebody comes at him who needs a part of his lane: so far he keeps to the right, and no faster
+    float TracksClear = 1.e6f;                 // from his flank to its near side, at the last look: less than nothing while he is in its way
     bool bTracks = false, bFits = false;        // it is a crawler: over in one go, and no stop with the tail still out; and there is room for both
     bool bHorn = false;                 // and he lets him know
     float LetsTill = -1.f, NextLet = 0.f;       // he stops for one who has waited long behind something on the other side, till then; and not again before that

@@ -8,8 +8,8 @@
 #include "PalmVolley.h"
 #include "PalmIncoming.h"
 #include "PalmStreetSight.h"
+#include "PalmLoungeRest.h"
 #include "GulfCharacter.generated.h"
-
 class UCameraComponent;
 class UCharacterMovementComponent;
 class UAnimSequence;
@@ -38,7 +38,11 @@ class GULFPROTOTYPE_API AGulfCharacter : public ACharacter
     GENERATED_BODY()
     friend struct FPalmWeaponFit;
     friend struct FPalmArmory;
+    friend struct FPalmLoungeRest;
 public:
+    // Set only after the chosen entrance succeeds. Keep default help if
+    // an optional vehicle is missing and the player starts at the beach.
+    enum class EPalmFirstStop : uint8 { Beach, Garage, Window, Range, Exhibit };
     AGulfCharacter();
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     virtual void Tick(float DeltaSeconds) override;
@@ -97,6 +101,8 @@ public:
     int32 GetRockets() const { return Clips[5] + Reserves[5]; }
     UFUNCTION(BlueprintPure) FString GetInteractionHint() const;
     const TCHAR* GetPrompt() const;
+    EPalmFirstStop FirstStop() const { return Arrival; }
+    bool InLoungeSeat() const { return LoungeRest.Active(); }
     UFUNCTION(BlueprintCallable) void ReportCrime(float Amount);
 
     UFUNCTION(BlueprintPure) FString GetWeaponWheelState() const;
@@ -175,6 +181,8 @@ private:
     FPalmLobClock Lob;
     FPalmVolley Volley;
     FPalmStreetSight StreetSight;
+    FPalmLoungeRest LoungeRest;
+    EPalmFirstStop Arrival = EPalmFirstStop::Beach;
     FPalmIncoming Incoming;
     uint32 RoundsFired = 0, RestartCount = 0;
     double ShotAt = -1., ConfirmedAt = -10.;

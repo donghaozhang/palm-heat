@@ -1,3 +1,9 @@
+    {TEXT("Calima"), TEXT("Calima R"), EPalmVehicleKind::Car, FVector(464.54, 213.6, 135.98), 40.93f, 1465.0f, {
+        {TEXT("Wheel_FL"), FVector(132.954, -92.184, 40.934)},
+        {TEXT("Wheel_FR"), FVector(132.771, 92.296, 40.934)},
+        {TEXT("Wheel_RL"), FVector(-165.499, -92.848, 40.934)},
+        {TEXT("Wheel_RR"), FVector(-165.499, 92.771, 40.934)},
+    }},
     {TEXT("Ambulance"), TEXT("Island Rescue Ambulance"), EPalmVehicleKind::Car, FVector(640.000, 245.000, 275.000), 41.18f, 4500.0f, {
         {TEXT("Wheel_FL"), FVector(240.586, -88.968, 41.180)},
         {TEXT("Wheel_FR"), FVector(240.586, 88.968, 41.180)},

@@ -128,7 +128,7 @@ struct FFitout
             M.Box({I*152.,277,93},{45,3,12},Ink::Slate);
             Band({I*152.,273,93},{43,1,10},Ink::Warm);
         }
-        TideNeon::Sign(M,TEXT("TIDE ARMS"),{0,353,38},70.,Ink::Warm);
+        TideNeon::ShopName(M,{0,353,38},76.);
         for (const double Side : {-1.,1.})
         {
             const double C = Side*506.;
@@ -168,7 +168,7 @@ struct FFitout
         }
         M.Tiles(-684.,70.,125.,312.,-751.,PalmShopArt::Pegs,120.);
         M.Box({-277,292,-744},{400,25,5},Ink::Navy);
-        TideNeon::Sign(M,TEXT("TIDE ARMS"),{-281,290,-730},34.,Ink::Warm);
+        TideNeon::ShopName(M,{-277,291,-730},38.);
         for (double X : {-670.,-460.,-246.,-29.,123.})
             M.Box({X,177,-738},{3,93,9},Ink::Walnut);
         for (double Up : {118.,188.,262.})

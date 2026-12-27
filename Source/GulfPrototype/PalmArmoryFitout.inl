@@ -179,18 +179,31 @@ struct FFitout
         for (int32 I=0; I<8; ++I)
         {
             const FVector C=Rack(I);
-            if (I<6)
+            // The six silhouettes have different balance points. Rubber
+            // sleeves sit under the display meshes, clear of the sight line.
+            auto Peg = [&](double R, double Up)
             {
-                const double Reach=I<2 ? 14. : 33.;
-                for (const double Side : {-1.,1.})
-                {
-                    M.Box({C.X+Side*Reach,C.Y-7.,-735.},{1.8,1.8,16.},Ink::Brass);
-                    M.Box({C.X+Side*Reach,C.Y-5.,-719.},{2,4,1.6},Ink::Brass);
-                }
+                const double X = C.X + R, Y = C.Y + Up;
+                M.Box({X,Y,-746.},{1.9,2.3,2.8},Ink::Brass);
+                M.Pipe({X,Y,-744.},{X,Y,-714.},.85,Ink::Coal,1.f,7);
+                M.Box({X,Y+.54,-714.},{.93,1.37,.87},Ink::Brass);
+            };
+            switch (I)
+            {
+            case 0: Peg(-9.,-12.3); Peg(10.,3.4); break;
+            case 1: Peg(-13.,-10.8); Peg(10.,3.0); break;
+            case 2: Peg(-32.,-3.3); Peg(24.,2.9); break;
+            case 3: Peg(-35.,-2.4); Peg(23.,2.7); break;
+            case 4: Peg(-39.,-5.2); Peg(30.,1.7); break;
+            case 5: Peg(-31.,-.9); Peg(28.,-.7); break;
+            case PalmArmory::Grenade:
+                for (double X : {-28.,0.,28.}) Peg(X,6.);
+                break;
+            case PalmArmory::Vest: Peg(-13.,20.); Peg(13.,20.); break;
             }
-            M.Box({C.X-70.,C.Y+13.,-741.},{11,12,4},Ink::Navy);
+            M.Box({C.X-85.,C.Y+16.,-741.},{10,11,4},Ink::Navy);
             const TCHAR* Keys[]={TEXT("1"),TEXT("2"),TEXT("3"),TEXT("4"),TEXT("5"),TEXT("6"),TEXT("G"),TEXT("Z")};
-            TideNeon::Sign(M,Keys[I],{C.X-70.,C.Y+13.,-735.},14.,Ink::Cream,true,.056);
+            TideNeon::Sign(M,Keys[I],{C.X-85.,C.Y+16.,-735.},14.,Ink::Cream,true,.056);
         }
         // Cash desk with recessed fronts, brushed-metal kick and drawer pulls.
         Solid({-268,48,-601},{393,48,46},Ink::Walnut);

@@ -68,6 +68,123 @@ void Sign(FPalmModel& M, const TCHAR* Text, const FVector& Center, double Height
     }
 }
 
+// Original single-stroke shop lettering. Plot each glyph in its own
+// 100-unit square, viewed from outside, with the origin at its upper left.
+// One break in the name separates two independent neon circuits.
+void ShopName(FPalmModel& M, const FVector& Center, double Height)
+{
+    constexpr double Advance = 116., Gap = 53.;
+    constexpr double Width = 8. * Advance - (Advance - 100.) + Gap;
+    const double Scale = Height / 100.;
+    double Left = -.5 * Width;
+    Ink Colour = Ink::Warm;
+    for (const TCHAR* Word = FPalmArmory::Brand; *Word; ++Word)
+    {
+        if (*Word == TEXT(' '))
+        {
+            Left += Gap;
+            Colour = Ink::Mint;
+            continue;
+        }
+        const auto Stroke = [&](std::initializer_list<FVector2D> Line)
+        {
+            FVector Start = FVector::ZeroVector;
+            bool First = true;
+            for (const FVector2D& P : Line)
+            {
+                const FVector End = Center + FVector((Left + P.X)*Scale, (50. - P.Y)*Scale, 0.);
+                if (!First)
+                {
+                    const FVector Join = (End - Start).GetSafeNormal() * (2.34*Scale);
+                    const FVector Back(0., 0., 6.*Scale);
+                    if (Height > 50.)
+                        M.Pipe(Start-Join-Back,End+Join-Back,4.3*Scale,Ink::Coal,.65f,5);
+                    M.Pipe(Start-Join,End+Join,3.14*Scale,Colour,1.07f,7,FPalmModel::Lamp);
+                }
+                Start = End;
+                First = false;
+            }
+        };
+
+        switch (*Word)
+        {
+        case TEXT('幻'):
+            Stroke({{33,5},{19,30},{8,43},{36,40}});
+            Stroke({{47,23},{25,57},{7,81},{47,74}});
+            Stroke({{39,59},{52,88}});
+            Stroke({{52,15},{94,15},{92,65},{89,87},{84,92},{68,90}});
+            break;
+        case TEXT('想'):
+            Stroke({{6,18},{46,18}});
+            Stroke({{28,4},{28,56}});
+            Stroke({{27,20},{17,35},{5,46}});
+            Stroke({{29,24},{45,39}});
+            Stroke({{56,7},{56,55}});
+            Stroke({{56,7},{91,7},{91,55}});
+            for (const double Y : {22.,37.,52.}) Stroke({{56,Y},{91,Y}});
+            Stroke({{15,68},{11,81},{5,89}});
+            Stroke({{31,65},{31,84},{35,91},{66,91},{72,88},{74,79}});
+            Stroke({{46,60},{59,73}});
+            Stroke({{81,64},{94,82}});
+            break;
+        case TEXT('起'):
+            Stroke({{9,20},{48,20}});
+            Stroke({{29,4},{29,39}});
+            Stroke({{5,39},{51,39}});
+            Stroke({{31,39},{31,77}});
+            Stroke({{31,57},{49,57}});
+            Stroke({{15,51},{13,71},{5,93}});
+            Stroke({{13,65},{25,77},{40,85},{56,89},{94,89}});
+            Stroke({{58,10},{89,10},{89,43}});
+            Stroke({{59,39},{89,39}});
+            Stroke({{59,39},{59,66},{63,72},{87,72},{92,67},{93,58}});
+            break;
+        case TEXT('点'):
+            Stroke({{46,4},{46,39}});
+            Stroke({{47,19},{88,19}});
+            Stroke({{18,39},{83,39},{83,66},{18,66},{18,39}});
+            Stroke({{17,77},{7,93}});
+            Stroke({{36,78},{40,92}});
+            Stroke({{57,77},{64,92}});
+            Stroke({{79,76},{92,92}});
+            break;
+        case TEXT('自'):
+            Stroke({{46,4},{36,19}});
+            Stroke({{17,19},{17,94}});
+            Stroke({{17,19},{84,19},{84,94}});
+            for (const double Y : {42.,65.,89.}) Stroke({{17,Y},{84,Y}});
+            break;
+        case TEXT('由'):
+            Stroke({{12,26},{12,94}});
+            Stroke({{12,26},{88,26},{88,94}});
+            Stroke({{50,4},{50,89}});
+            Stroke({{12,57},{88,57}});
+            Stroke({{12,89},{88,89}});
+            break;
+        case TEXT('之'):
+            Stroke({{41,5},{55,19}});
+            Stroke({{13,32},{84,32},{66,50},{42,67},{30,73}});
+            Stroke({{5,92},{19,75},{27,70},{37,75},{50,84},{65,89},{94,89}});
+            break;
+        case TEXT('路'):
+            Stroke({{8,10},{38,10},{38,37},{8,37},{8,10}});
+            Stroke({{26,37},{26,79}});
+            Stroke({{26,57},{40,57}});
+            Stroke({{10,51},{10,84}});
+            Stroke({{5,88},{41,76}});
+            Stroke({{64,4},{55,21},{46,32}});
+            Stroke({{59,14},{89,14},{81,30},{68,44},{46,56}});
+            Stroke({{54,25},{67,40},{82,49},{96,53}});
+            Stroke({{53,61},{53,94}});
+            Stroke({{53,61},{89,61},{89,94}});
+            Stroke({{53,90},{89,90}});
+            break;
+        default: break;
+        }
+        Left += Advance;
+    }
+}
+
 void Circle(FPalmModel& M, const FVector& C, double Radius, double Wire, Ink Colour, bool bLit)
 {
     const auto At = [&](int32 I) {

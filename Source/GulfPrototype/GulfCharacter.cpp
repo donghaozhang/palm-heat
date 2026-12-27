@@ -824,6 +824,7 @@ void AGulfCharacter::Interact()
 {
     if (ShopRow != INDEX_NONE) { FPalmArmory::Leave(*this, true); return; }
     if (FPalmArmory::CanTrade(*this)) { FPalmArmory::Browse(*this, IsBeanInHand() ? PalmArmory::Bean : Slot); return; }
+    if (FPalmArmory::RestoreExhibit(*this)) return;
     if (IsDead() || GetWorld()->GetTimeSeconds()<NextInteractAt) return;
     if (BoardCar.IsValid()) return;
     if (bBailout)

@@ -39,7 +39,7 @@ struct FLounge
                 M.Box({X,180.+38.38*A,4.92},{27.7,.61,.75},Ink::Brass);
             }
         }
-        // The narrow lamp rail and the wall share one pooled point of light.
+        // One wide, soft cone keeps the rail and both seats in the same pool of light.
         TideNeon::Sign(M,TEXT("PIER  CLUB"),{0.,231.,2.6},10.,Ink::Warm,true,.052);
         M.Box({0.,253.,3.},{121.,1.9,4.},Ink::Walnut);
         for (const double X : {-76.,0.,76.})
@@ -132,8 +132,10 @@ struct FLounge
         Dressing(Detail);
         const auto Art=FPalmCast::Of(Detail);
         const auto* Installed=Place(Holder,Art.Mesh(&Holder,Skins),Frame,false,2830.f);
-        Lamp(Holder,Frame,Local(620.,249.,-166.),Local(608.,118.,-167.),
-            FLinearColor(1.f,.76f,.51f),76.f,336.f);
+        // Move the hotspot off the centre print. Let the legs and chair bases
+        // shadow the floor at night, without turning on shadows for every lane.
+        Lamp(Holder,Frame,Local(550.,284.,-166.),Local(600.,95.,-167.),
+            FLinearColor(1.f,.73f,.51f),26.f,402.f,true);
         UE_LOG(LogTemp,Display,TEXT("PALM_LOUNGE installed=%d art=%d chair=%d table=%d details=%d maps=6 mip=11 floor=%.2f"),
             Count,int32(Installed!=nullptr),Seat->Geometry.Tris,Desk->Geometry.Tris,Art.Tris,Frame.GetLocation().Z+Floor);
     }

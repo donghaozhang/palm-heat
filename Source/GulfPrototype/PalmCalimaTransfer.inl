@@ -69,8 +69,8 @@ static const FKey LeadTurn[]{
 static const FKey Trail[]{
     {0.,{-29.,180.,9.1}}, {0.36,{-29.,180.,9.1}}, {0.4,{-28.9,179.5,9.9}},
     {0.44,{-28.5,178.2,11.9}}, {0.48,{-27.,175.4,15.}}, {0.515,{-26.4,173.5,16.2}},
-    {0.57,{-4.,138.,35.}}, {0.625,{21.,97.,42.}}, {0.69,{51.,67.,39.}},
-    {0.74,{76.,48.,39.}}, {0.806,{100.,17.,29.}}, {0.88,{111.,9.,21.6}}};
+    {0.57,{-2.,140.,33.}}, {0.625,{25.,104.,39.}}, {0.69,{58.,74.,38.}},
+    {0.74,{82.,47.,37.5}}, {0.806,{102.,16.,28.5}}, {0.88,{111.,9.,21.6}}};
 static const FKey TrailTurn[]{
     {0.,{-0.495,-0.98,0.}}, {0.36,{-0.495,-0.98,0.}}, {0.45,{-0.85,-0.92,0.}},
     {0.515,{-1.75,-0.8,0.}}, {0.57,{-1.2,-0.45,0.}}, {0.64,{-0.35,-0.12,0.}},
@@ -104,10 +104,10 @@ double LowShoe(const FReferenceSkeleton& Ref, const TArray<FTransform>& Pose)
 
 // Rest the figure on its shoes at the door, not on its root. The root
 // was up to five centimetres high, and he fell that far at the handover.
-void Stand(FTransform& Stance, const FTransform& Model, double Ground, double Low)
+void Stand(FTransform& Stance, const FTransform& Model, double Ground, double Low, double Most=12.)
 {
     const double Off=Ground+Tread-Low-(Stance*Model).GetLocation().Z;
-    if (FMath::Abs(Off)<12.) Stance.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0.,0.,Off)));
+    if (FMath::Abs(Off)<Most) Stance.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0.,0.,Off)));
 }
 
 // The walk ends a short way from the mark. Cover that in two steps, the
@@ -223,9 +223,15 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
     for (int Arm=0; Arm<2; ++Arm)
     {
         const bool Outside=(Arm==0)==Left;
-        const FVector Wrist=Outdoors(Outside ? Path(Brace,Phase,Side) : Path(Inner,Phase,Side),98.,166.);
-        PlaceLimb(Rider,Arm?TEXT("upperarm_r"):TEXT("upperarm_l"),Arm?TEXT("lowerarm_r"):TEXT("lowerarm_l"),
-            Arm?TEXT("hand_r"):TEXT("hand_l"),Wrist,FVector(-1.,Side*(Outside ? .46 : -.45),-.65),Weight);
+        const FName Upper=Arm ? TEXT("upperarm_r") : TEXT("upperarm_l"), Fore=Arm ? TEXT("lowerarm_r") : TEXT("lowerarm_l"),
+            Hand=Arm ? TEXT("hand_r") : TEXT("hand_l");
+        if (Rider->GetBoneIndex(Upper)==INDEX_NONE || Rider->GetBoneIndex(Fore)==INDEX_NONE || Rider->GetBoneIndex(Hand)==INDEX_NONE) continue;
+        // Never ask for more than the arm has. The elbow snapped straight.
+        const FVector Shoulder=Point(Upper), Elbow=Point(Fore);
+        const FVector Ask=Outdoors(Outside ? Path(Brace,Phase,Side) : Path(Inner,Phase,Side),98.,166.)-Shoulder;
+        const double Reach=.95*(FVector::Distance(Shoulder,Elbow)+FVector::Distance(Elbow,Point(Hand)));
+        PlaceLimb(Rider,Upper,Fore,Hand,Shoulder+Ask.GetClampedToMaxSize(Reach),
+            FVector(-1.,Side*(Outside ? .46 : -.45),-.65),Weight);
     }
 }
 }

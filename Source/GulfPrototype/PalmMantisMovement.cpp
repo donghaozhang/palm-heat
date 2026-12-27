@@ -58,7 +58,7 @@ bool APalmMantisPawn::Support(const FVector& At, double Yaw, FVector& Point, FRo
     return true;
 }
 
-bool APalmMantisPawn::Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit) const
+bool APalmMantisPawn::Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit, bool TurretOnly) const
 {
     const FQuat Tilt = Attitude.Quaternion();
     const FQuat Ring = Tilt*FRotator(0.,TraverseDeg,0.).Quaternion();
@@ -70,7 +70,10 @@ bool APalmMantisPawn::Room(const FVector& Point, const FRotator& Attitude, doubl
         return GetWorld()->SweepSingleByChannel(Hit, At, At+FVector(0.,0.,.1), Turn, ECC_Pawn,
             FCollisionShape::MakeBox(Half), Q);
     };
-    if (Blocked(Point+Tilt.GetUpVector()*97., Tilt, FVector(307.,166.,61.))) return false;
+    // A bumper can come to rest against the stationary skirt. Levelling
+    // for dismount moves only the upper assembly. Still sweep the turret
+    // and the entire barrel and recheck the hull on every actual step.
+    if (!TurretOnly && Blocked(Point+Tilt.GetUpVector()*97., Tilt, FVector(307.,166.,61.))) return false;
     if (Blocked(Point+Ring.RotateVector(FVector(-15.,0.,198.)), Ring, FVector(167.,125.,48.))) return false;
     // The tube protrudes beyond the front and can also catch a wall to
     // the side, even when the hull has plenty of room to turn.
@@ -177,7 +180,7 @@ void APalmMantisPawn::Motor(float Dt)
         if (FMath::Abs(Sweep)>.00001 || FMath::Abs(NewPitch-Elevation)>.00001)
         {
             FHitResult Touch;
-            if (Room(Foot,Grade,NewYaw,NewPitch,Touch))
+            if (Room(Foot,Grade,NewYaw,NewPitch,Touch,true))
             {
                 Azimuth = NewYaw;
                 Elevation = NewPitch;
@@ -192,6 +195,8 @@ void APalmMantisPawn::Motor(float Dt)
                 {
                     bParking = false;
                     RefusedUntil = GetWorld()->GetTimeSeconds()+2.;
+                UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS park=turret_blocked by=%s"),
+                    *GetNameSafe(Touch.GetActor()));
                 }
             }
         }

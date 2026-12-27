@@ -2,6 +2,7 @@
 
 #include "PalmAction.h"
 #include "PalmBean.h"
+#include "PalmRiftTank.h"
 #include "Math/RotationMatrix.h"
 #include "PalmSound.h"
 #include "Camera/CameraTypes.h"
@@ -140,6 +141,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     if (Holder.GetWorld()->LineTraceSingleByObjectType(Lawn,PadPoint+FVector(0,0,135),
         PadPoint-FVector(0,0,110),Static,Query) && !Lawn.bStartPenetrating && Lawn.ImpactNormal.Z>.72)
         Shop->StandPad(Holder,Skins,Lawn.ImpactPoint);
+    Shop->Exhibit = FPalmRiftTank::Raise(Holder);
     Shop->Staff(Holder);
     UStaticMesh* Card = Paper(Holder,Skins);
     for (int32 I=0; I<3; ++I)
@@ -166,6 +168,8 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Shop->TurfOwners.Add(Key);
         ALandscapeProxy::AddExclusionBox(Key, FBox(Address + Low, Address + High));
     };
+    if (Shop->Exhibit)
+        Paving(Shop->Exhibit->Foundation(), {-10.,855.,-200.}, {570.,1705.,500.});
     Paving(Shell, {-21.,-743.,-200.}, {807.,743.,500.});
     Paving(Shop->Target[0].Get(), {745.,113.,-200.}, {1491.,740.,500.});
     Paving(Shop->Target[1].Get(), {-817.,-351.,-200.}, {25.,41.,500.});
@@ -319,6 +323,7 @@ void FPalmArmory::Tick(double Now)
 {
     Attend(Now);
     EasePad(Now);
+    if (Exhibit && Exhibit->Busy()) Exhibit->Tick(Now);
     for (int32 I=0; I<3; ++I)
     {
         if (DownUntil[I] <= 0.) continue;

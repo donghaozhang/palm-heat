@@ -151,6 +151,8 @@ private:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Equipment;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewGrip;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewSupport;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewCarrier;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Canopy;
     UPROPERTY() TMap<int32,TObjectPtr<UAnimSequence>> EquipmentPoses;
     UAnimSequence* ReloadClip(bool bPistol);

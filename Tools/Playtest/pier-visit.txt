@@ -1,0 +1,57 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 56
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 15.67
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+wait 10.72
+wait 1.7
+wait .45
+shot idle
+down RightMouseButton
+wait .78
+shot aimed
+tap LeftMouseButton
+wait .12
+shot first
+wait .43
+mouse -4 4 .22
+wait .19
+tap LeftMouseButton
+wait .59
+mouse 9 -4 .22
+wait .24
+tap LeftMouseButton
+wait .74
+shot scored
+up RightMouseButton
+wait .43
+tap BackSpace
+wait .6
+shot ride
+tap LeftMouseButton
+wait 1.62
+shot inspect
+tap LeftMouseButton
+wait .38
+shot paused
+wait 1.07
+tap BackSpace
+wait .65
+shot return
+wait 1.93
+shot reset
+down RightMouseButton
+wait .6
+tap LeftMouseButton
+wait .42
+shot again
+up RightMouseButton
+wait 1.27
+wait .75

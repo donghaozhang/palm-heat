@@ -205,7 +205,8 @@ void AGulfCharacter::BeginPlay()
     Super::BeginPlay();
     // Keep sandbox saves and other maps intact. Apply a light start only
     // once, after there is a real counter where the player can buy equipment.
-    bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"));
+    bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"))
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
     for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
     if (!StartingAppearance.IsNull())
@@ -1718,14 +1719,39 @@ void AGulfCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
     const double Now=GetWorld()->GetTimeSeconds();
-    if (bStarterPending && IsPlayerControlled() && FPalmArmory::Find(GetWorld()))
+    if (bStarterPending && IsPlayerControlled())
     {
-        bStarterPending = false;
-        OwnedArms = 1;
-        Grenades = 0;
-        for (int32 I = 1; I < PalmArmory::Guns; ++I) Clips[I] = Reserves[I] = 0;
-        if (Slot || bGrenadeHand) SelectSlot(0);
-        UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
+        if (const auto* Store = FPalmArmory::Find(GetWorld()))
+        {
+            // A separate, opt-in practice entry. Normal starts still buy
+            // the bundle over the counter. Never force a swing or a reset.
+            const bool Demo = Store->Exhibit && FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
+            if (!Demo || CanHoldWheel())
+            {
+                bStarterPending = false;
+                if (FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit")))
+                {
+                    OwnedArms = 1;
+                    Grenades = 0;
+                    for (int32 I = 1; I < PalmArmory::Guns; ++I) Clips[I] = Reserves[I] = 0;
+                    if (Slot || bGrenadeHand) SelectSlot(0);
+                    UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
+                }
+                if (Demo)
+                {
+                    const FRotator Face(0.,-35.,0.);
+                    if (TeleportTo(FVector(3131.,5250.,212.), Face))
+                    {
+                        GetCharacterMovement()->StopMovementImmediately();
+                        GetController()->SetControlRotation(Face);
+                        OwnedArms |= PalmArmory::BeanBit;
+                        if (!BeanGrip) ToggleBean();
+                        UE_LOG(LogTemp,Display,TEXT("PALM_RIFT practice at=%s equipped=%d cash=%d"),
+                            *GetActorLocation().ToCompactString(),int32(BeanGrip.IsValid()),Cash);
+                    }
+                }
+            }
+        }
     }
     if (BeanGrip && (!IsPlayerControlled() || IsDead() || bBailout || bSwimming || BoardCar.IsValid() || BoardPace!=0))
         StowBean();

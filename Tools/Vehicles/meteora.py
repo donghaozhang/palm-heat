@@ -397,12 +397,11 @@ def coach_trim(car):
     pipe(b, top, oval(16) * [0.68, 0.68] + [198.0, 0.0], HONEY, 0.78, 0.79)
 
 
-def fit(car):
+def chassis(car, caps=HONEY):
+    """Re-use the door, glass and sill datums without prescribing a bumper or side treatment."""
     glazed_lid(car)
     engine_bay(car)
     coach_trim(car)
-    b = car.body
-    nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
     car.line(
         0,
         [
@@ -434,7 +433,7 @@ def fit(car):
     car.line(3, [(-196, 82), (-188, 70), (-176, 64), (-152, 62), (-124, 61)])
     car.line(4, [(0, 43.1), (19, 42.8), (39, 42.1), (55, 41.9), (72, 43), (88, 45)])
     car.line(5, [(0, 54), (26, 54), (53, 54), (74, 54), (86, 54)])
-    mirrors(car, (58.0, 89.2, 74.2, 52.0, 102.6, 87.9, 10.1, 5.1, 10.6, 0.92), HONEY)
+    mirrors(car, (58.0, 89.2, 74.2, 52.0, 102.6, 87.9, 10.1, 5.1, 10.6, 0.92), caps)
     handles(car, -24.0, 70.65, 7.0, ALLOY, 0.18)
     glass(
         car,
@@ -473,6 +472,11 @@ def fit(car):
         3.1,
     )
 
+
+def fit(car):
+    chassis(car)
+    b = car.body
+    nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
     # The front registration sits off the bumper. A thin supporting bar
     # stops the front plate floating in front of the radiator.
     bridge(b, [[206.0, 0, 22.1, 14.0, 3.0], [216.0, 0, 21.2, 14.0, 3.2], [223.5, 0, 20.9, 15.3, 3.6]], SEAL)

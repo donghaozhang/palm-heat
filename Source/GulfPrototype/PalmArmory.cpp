@@ -1,6 +1,7 @@
 #include "PalmArmory.h"
 
 #include "PalmAction.h"
+#include "PalmSound.h"
 #include "PalmModel.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -224,7 +225,8 @@ void FPalmArmory::Score(const FHitResult* Contact, int32 Slot, double Now)
         Found = I;
         DownUntil[I] = Now + 1.32;
         Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
-        PalmAction::Sound(Plate->GetOwner(),TEXT("pickup"),.35f);
+        // The holder also owns the city shopfronts. Localise this cue at the plate, not the city origin.
+        UPalmSound::Play(Plate, TEXT("pickup"), Contact->ImpactPoint, .42f, 1.12f, UPalmSound::Passing);
         break;
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_STORE range row=%d target=%d points=%d hits=%d attempts=%d total=%d"),

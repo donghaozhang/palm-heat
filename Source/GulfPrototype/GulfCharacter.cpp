@@ -10,6 +10,7 @@
 #include "PalmBean.h"
 #include "PalmPierArms.h"
 #include "PalmToss.h"
+#include "PalmSound.h"
 #include "PalmText.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -1923,8 +1924,9 @@ void AGulfCharacter::FireOnce()
         }
         if (bCaught)
             UE_LOG(LogTemp, Display, TEXT("PALM_COVER gun=%s barrel=%d at_cm=%.1f"), Gun.Id, Line.Jammed ? 1 : 0, FVector::Dist(FirstEnd, GetActorLocation()));
-        UE_LOG(LogTemp,Display,TEXT("PALM_SHOT gun=%s pellets=%d struck=%d ground=%d first=%s"),Gun.Id,Gun.Pellets,Struck.Num(),int32(Ground),
-            Struck.Num() ? *GetNameSafe(Struck[0].Hit.GetActor()) : TEXT("-"));
+        UE_LOG(LogTemp,Display,TEXT("PALM_SHOT gun=%s pellets=%d struck=%d ground=%d first=%s fitted=%d jam=%d pov=%d"),
+            Gun.Id,Gun.Pellets,Struck.Num(),int32(Ground),Struck.Num()?*GetNameSafe(Struck[0].Hit.GetActor()):TEXT("-"),
+            int32(Line.Fitted),int32(Line.Jammed),int32(bFirstPerson));
     }
     const bool Hushed=Slot==PalmArmory::Hush;
     const float Volume=Hushed?.21f:Slot==PalmArmory::Support?.58f:.7f;
@@ -1941,7 +1943,19 @@ void AGulfCharacter::FireOnce()
         const bool bPump=Slot==4;
         FTimerHandle Pump;
         if (bPump) SoundLater(Pump,TEXT("shotgun_pump"),.5f,.33f);
-        if (!Hushed) SoundLater(ShotTail,TEXT("shot_tail"),.35f,.12f);         // started again by every shot: only the last of a burst rolls away
+        // Keep the open street's trailing report outside. In a booth the
+        // first short reflection comes from the far baffle of this lane.
+        if (!Hushed && bPractice)
+        {
+            const FVector From=Range->Frame.InverseTransformPosition(GetActorLocation());
+            const FVector Wall=Range->Frame.TransformPosition(FVector(-1395.,From.Y,181.));
+            const float Delay=float(FMath::Clamp(FVector::Distance(GetActorLocation(),Wall)*2./34300.,.033,.08));
+            GetWorldTimerManager().SetTimer(ShotTail,FTimerDelegate::CreateWeakLambda(this,[this,Wall]
+            {
+                UPalmSound::Play(this,TEXT("shot_tail"),Wall,.21f,1.25f,UPalmSound::Passing);
+            }),Delay,false);
+        }
+        else if (!Hushed) SoundLater(ShotTail,TEXT("shot_tail"),.35f,.12f);
         // The revolver keeps its shells. In a burst not every one is heard.
         if (Slot!=1 && Slot!=PalmArmory::Twin && !GetWorldTimerManager().IsTimerActive(ShellDrop)) SoundLater(ShellDrop,TEXT("shell_drop"),.25f,bPump ? .85f : .4f);
     }

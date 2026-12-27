@@ -55,6 +55,80 @@ constexpr float DullBurnt[] = { .04f, .8f, .85f, .9f, 0.f };
 
 FTransform ChipHidden(const FVector& At) { return FTransform(FQuat::Identity, At, FVector(.001)); }
 
+static UStaticMesh* StreetMesh(UObject* Outer, UMaterialInterface* Skin, const TArray<FVector3f>& P,
+    const TArray<FVector3f>& N, const TArray<FVector2f>& Uv, TArray<uint32>& Index)
+{
+    UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
+    Mesh->NeverStream = Mesh->bDoFastBuild = true;
+    Mesh->bSupportRayTracing = false;
+    Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+    FStaticMeshRenderData& Data = *Mesh->GetRenderData();
+    Data.AllocateLODResources(1);
+    FStaticMeshLODResources& Lod = Data.LODResources[0];
+    Lod.VertexBuffers.PositionVertexBuffer.Init(P.Num());
+    Lod.VertexBuffers.StaticMeshVertexBuffer.Init(P.Num(), 1);
+    Lod.VertexBuffers.ColorVertexBuffer.Init(P.Num());
+    Lod.bHasColorVertexData = true;
+    FBox Box(ForceInit);
+    for (int32 I = 0; I < P.Num(); ++I)
+    {
+        Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(I) = P[I];
+        const FVector3f Tx = FVector3f::CrossProduct(FMath::Abs(N[I].Y) < .9f ? FVector3f::RightVector : FVector3f::ForwardVector, N[I]).GetSafeNormal();
+        Lod.VertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(I, Tx, FVector3f::CrossProduct(N[I], Tx), N[I]);
+        Lod.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(I, 0, Uv[I]);
+        Lod.VertexBuffers.ColorVertexBuffer.VertexColor(I) = FColor::White;
+        Box += FVector(P[I]);
+    }
+    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Skin, TEXT("Torn"))).UVChannelData = FMeshUVChannelInfo(1.f);
+#if WITH_EDITOR
+    Mesh->GetSectionInfoMap().Set(0, 0, FMeshSectionInfo(0));
+#endif
+    FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
+    Section.MaterialIndex = 0;
+    Section.FirstIndex = 0; Section.NumTriangles = Index.Num() / 3;
+    Section.MinVertexIndex = 0; Section.MaxVertexIndex = P.Num() - 1;
+    Section.bEnableCollision = false; Section.bCastShadow = true;
+    Lod.IndexBuffer.SetIndices(Index, EIndexBufferStride::AutoDetect);
+    Data.Bounds = FBoxSphereBounds(Box);
+    Data.ScreenSize[0].Default = 1.f;
+    Mesh->InitResources();
+    Mesh->CalculateExtendedBounds();
+    return Mesh;
+}
+
+// Only one small lathe mesh is shared by every ejected case. Roll it
+// around X, so the existing debris solver can lay it down on its side.
+static UStaticMesh* EjectedCase(UObject* Outer, UMaterialInterface* Skin)
+{
+    constexpr int32 Count = 12;
+    const FVector2f Profile[] = { {-1.7f, .001f}, {-1.7f, .6f}, {-1.52f, .6f}, {-1.47f, .49f},
+        {-1.34f, .49f}, {-1.27f, .56f}, {1.63f, .53f}, {1.68f, .46f}, {1.42f, .44f}, {1.42f, .001f} };
+    TArray<FVector3f> P, N;
+    TArray<FVector2f> Uv;
+    TArray<uint32> Indices;
+    for (int32 K = 1; K < int32(UE_ARRAY_COUNT(Profile)); ++K)
+    {
+        const FVector2f Edge = Profile[K] - Profile[K-1];
+        const int32 First = P.Num();
+        for (int32 J = 0; J <= Count; ++J)
+        {
+            const float Radians = 2.f * UE_PI * J / Count;
+            const float Y = FMath::Cos(Radians), Z = FMath::Sin(Radians);
+            for (int32 D = 0; D <= 1; ++D)
+            {
+                const FVector2f Point = Profile[K-1+D];
+                P.Emplace(Point.X, Point.Y * Y, Point.Y * Z);
+                N.Add(FVector3f(-Edge.Y, Edge.X * Y, Edge.X * Z).GetSafeNormal());
+                Uv.Emplace(float(J)/Count, float(D));
+            }
+            if (J == Count) break;
+            const uint32 A = First + J * 2;
+            Indices.Append({A, A+1, A+2, A+2, A+1, A+3, A+2, A+1, A, A+3, A+1, A+2});
+        }
+    }
+    return StreetMesh(Outer, Skin, P, N, Uv, Indices);
+}
+
 /** A torn piece of a panel with ragged edges, bowed as the bumper was that it comes from. The buffers are filled by hand: the packaged game cannot
     build a mesh from a description. Every triangle is there both ways round, so nothing depends on which way is the front. */
 UStaticMesh* TornPiece(UObject* Outer, UMaterialInterface* Skin, int32 Seed, double Long, double Wide, double Bow, double Thick)
@@ -112,42 +186,7 @@ UStaticMesh* TornPiece(UObject* Outer, UMaterialInterface* Skin, int32 Seed, dou
         Face(First, First + 1, First + 2); Face(First, First + 2, First + 3);
     }
 
-    UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
-    Mesh->NeverStream = Mesh->bDoFastBuild = true;
-    Mesh->bSupportRayTracing = false;
-    Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
-    FStaticMeshRenderData& Data = *Mesh->GetRenderData();
-    Data.AllocateLODResources(1);
-    FStaticMeshLODResources& Lod = Data.LODResources[0];
-    Lod.VertexBuffers.PositionVertexBuffer.Init(P.Num());
-    Lod.VertexBuffers.StaticMeshVertexBuffer.Init(P.Num(), 1);
-    Lod.VertexBuffers.ColorVertexBuffer.Init(P.Num());
-    Lod.bHasColorVertexData = true;
-    FBox Box(ForceInit);
-    for (int32 I = 0; I < P.Num(); ++I)
-    {
-        Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(I) = P[I];
-        const FVector3f Tx = FVector3f::CrossProduct(FMath::Abs(N[I].Y) < .9f ? FVector3f::RightVector : FVector3f::ForwardVector, N[I]).GetSafeNormal();
-        Lod.VertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(I, Tx, FVector3f::CrossProduct(N[I], Tx), N[I]);
-        Lod.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(I, 0, Uv[I]);
-        Lod.VertexBuffers.ColorVertexBuffer.VertexColor(I) = FColor::White;
-        Box += FVector(P[I]);
-    }
-    Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Skin, TEXT("Torn"))).UVChannelData = FMeshUVChannelInfo(1.f);
-#if WITH_EDITOR
-    Mesh->GetSectionInfoMap().Set(0, 0, FMeshSectionInfo(0));
-#endif
-    FStaticMeshSection& Section = Lod.Sections.AddDefaulted_GetRef();
-    Section.MaterialIndex = 0;
-    Section.FirstIndex = 0; Section.NumTriangles = Index.Num() / 3;
-    Section.MinVertexIndex = 0; Section.MaxVertexIndex = P.Num() - 1;
-    Section.bEnableCollision = false; Section.bCastShadow = true;
-    Lod.IndexBuffer.SetIndices(Index, EIndexBufferStride::AutoDetect);
-    Data.Bounds = FBoxSphereBounds(Box);
-    Data.ScreenSize[0].Default = 1.f;
-    Mesh->InitResources();
-    Mesh->CalculateExtendedBounds();
-    return Mesh;
+    return StreetMesh(Outer, Skin, P, N, Uv, Index);
 }
 }
 
@@ -224,7 +263,8 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
     UStaticMesh* Shard = TornPiece(this, Hard, 71, 30., 11., 4.6, .9);
     UStaticMesh* Flake = TornPiece(this, Hard, 29, 11., 7.5, 1.1, .22);
     UStaticMesh* Frond = TornPiece(this, Hard, 53, 46., 5., 3., .3);
-    Kept.Add(Shard); Kept.Add(Flake); Kept.Add(Frond);
+    UStaticMesh* Case = EjectedCase(this, Hard);
+    Kept.Add(Shard); Kept.Add(Flake); Kept.Add(Frond); Kept.Add(Case);
     struct FKind { UStaticMesh* Mesh; FLinearColor Tint; float Rough, Metal; int32 Room; float HalfThick, Bounce, Grip; };
     const FKind Kinds[PoolCount] = {
         { Chip,  FLinearColor(.50f, .66f, .64f), .21f, .30f, 170, .55f, .38f, .62f },        // the windows crumble into little cubes; smoother ones would flash like lamps
@@ -235,7 +275,8 @@ void UPalmCrashFx::OnWorldBeginPlay(UWorld& World)
         { Frond, FLinearColor(.21f, .135f, .055f), .82f, 0.f, 52, 1.4f, .12f, .30f },
         { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f },
         { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f }, { Flake, FLinearColor(.2f, .2f, .2f), .30f, .25f, 46, .6f, .18f, .40f },
-        { Chip,  FLinearColor(.50f, .66f, .64f), .21f, .30f, 420, .55f, .38f, .62f } };     // whole windows: two of them, and what lies there of the last ones
+        { Chip,  FLinearColor(.50f, .66f, .64f), .21f, .30f, 420, .55f, .38f, .62f },     // whole windows: two of them, and what lies there of the last ones
+        { Case, FLinearColor(.79f, .41f, .113f), .255f, .84f, 44, .58f, .34f, .61f } };
     for (int32 I = 0; I < PoolCount; ++I)
     {
         const FKind& K = Kinds[I];
@@ -450,6 +491,52 @@ void UPalmCrashFx::Flicker(float Dt)
     const bool bShow = Now > .01f;
     if (bShow) Light->SetIntensity(Now);
     if (bShow != Light->GetVisibleFlag()) Light->SetVisibility(bShow);
+}
+
+void UPalmCrashFx::Round(const ACharacter& Shooter, const FVector& From, const FVector& Stop, int32 Gun, bool bTrace)
+{
+    const FVector Travel = Stop - From;
+    const float Span = float(Travel.Size());
+    if (Span < 1.f || Gun < 0 || Gun > 4) return;
+    const FVector Way = Travel / Span;
+    if (bTrace && Span > 315.f && Streaks.Num() < 16)
+        Streaks.Add({From, Way, FMath::Min(Span - 9.f, 4200.f)});
+
+    // The revolver retains its brass. The pump has a separate sound cycle.
+    FPool& Pool = Pools[Brass];
+    if (Gun == 1 || Gun == 4 || Pool.Chips.IsEmpty() || !Pool.Part.IsValid()) return;
+    const auto* Lens = UGameplayStatics::GetPlayerCameraManager(this, 0);
+    if (!Lens || FVector::DistSquared(From, Lens->GetCameraLocation()) > FMath::Square(1450.)) return;
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Way).GetSafeNormal();
+    const FVector At = From - Way * (Gun == 3 ? 41. : Gun == 2 ? 22. : 12.) + Side * 4.;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCaseDrop), false, &Shooter);
+    FHitResult Ground;
+    if (!GetWorld()->LineTraceSingleByObjectType(Ground, At + Side * 91., At + Side * 91. - FVector(0.,0.,380.),
+        FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return;
+    if (Ground.ImpactPoint.Z >= At.Z - 14.) return;
+    FChip& Piece = Pool.Chips[Pool.Next];
+    Pool.Next = (Pool.Next + 1) % Pool.Chips.Num();
+    Piece = FChip();
+    Piece.State = 1;
+    Piece.Born = GetWorld()->GetTimeSeconds();
+    Piece.X = At;
+    Piece.Q = Way.ToOrientationQuat();
+    Piece.Spin = Ejection.FRandRange(15.f, 31.f);
+    Piece.Axis = Ejection.VRand();
+    Piece.V = Side * Ejection.FRandRange(125.f, 233.f) - Way * Ejection.FRandRange(28.f, 91.f)
+        + FVector(0., 0., Ejection.FRandRange(76.f, 158.f)) + Shooter.GetVelocity() * .75;
+    Piece.Floor = float(Ground.ImpactPoint.Z);
+    Piece.Scale = FVector(Gun == 3 ? 1.40 : .86, 1., 1.);
+    // Clip a sideways throw against nearby cover, including the vehicle beside him.
+    FHitResult Wall;
+    if (GetWorld()->LineTraceSingleByChannel(Wall, At, At + Piece.V * .65, ECC_Visibility, Query))
+    {
+        Piece.Face = Wall.ImpactPoint;
+        Piece.Out = Wall.ImpactNormal;
+        Piece.Wall = 210.f;
+    }
+    ++Pool.Flying;
+    Pool.Used = Piece.Born + 1.;
 }
 
 void UPalmCrashFx::Sparks(const FVector& At, const FVector& Way, float Pace, float Spread, int32 Count, float Floor)
@@ -941,9 +1028,9 @@ void UPalmCrashFx::MoveChips(float Dt)
 void UPalmCrashFx::MoveSparks(float Dt)
 {
     UInstancedStaticMeshComponent *HotPart = Hot.Get(), *CoolPart = Cool.Get(), *DyingPart = Dying.Get();
-    if (!HotPart || !CoolPart || !DyingPart || (Fires.Num() == 0 && HotShown + CoolShown + DyingShown == 0)) return;
+    if (!HotPart || !CoolPart || !DyingPart || (Fires.Num() == 0 && Streaks.IsEmpty() && HotShown + CoolShown + DyingShown == 0)) return;
     const bool bAirs = UPalmDents::In(this) != nullptr;
-    if (Fires.Num())
+    if (Fires.Num() || !Streaks.IsEmpty())
     {
         // The city by the beach is lit in small numbers, the other maps as bright as the world is.
         const UPalmBlastFx* Blast = GetWorld()->GetSubsystem<UPalmBlastFx>();
@@ -960,6 +1047,25 @@ void UPalmCrashFx::MoveSparks(float Dt)
     const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
     const double Pixel = 2. * FMath::Tan(FMath::DegreesToRadians(.5 * (Cam ? Cam->GetFOVAngle() : 80.))) / 1920.;
     TArray<FTransform> Shows[3];
+    // A short moving reflection, clipped at both ends of the real shot.
+    // One to three rendered frames. No second actor or line through walls.
+    for (int32 I = Streaks.Num() - 1; I >= 0; --I)
+    {
+        FStreak& Z = Streaks[I];
+        const float Duration = FMath::Clamp(Z.Distance / 35600.f, .026f, .065f);
+        const float Phase = FMath::Clamp((Z.Age + .008f) / Duration, 0.f, 1.f);
+        const float Front = FMath::Lerp(122.f, Z.Distance, Phase);
+        const float Tail = FMath::Max(66.f, Front - FMath::Min(244.f, Z.Distance * .29f));
+        const FVector Mid = Z.From + Z.Way * (.5 * (Front + Tail));
+        const double Away = FVector::Dist(Mid, Eye);
+        if (Away > 108. && Front > Tail && Away < 6300.)
+        {
+            const double Thin = FMath::Clamp(Away * Pixel * 1.19, .46, 2.6);
+            Shows[1].Emplace(Z.Way.ToOrientationQuat(), Mid, FVector(Front - Tail, Thin, Thin) / 100.);
+        }
+        Z.Age += Dt;
+        if (Z.Age >= Duration) Streaks.RemoveAtSwap(I, EAllowShrinking::No);
+    }
     for (int32 I = Fires.Num() - 1; I >= 0; --I)
     {
         FSpark& S = Fires[I];
@@ -1582,12 +1688,12 @@ void UPalmCrashFx::Tick(float Dt)
     }
     if (!GCrashFx)
     {
-        if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0 && Jets.Num() == 0 && MarkedList.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
+        if (HurtList.Num() == 0 && SlideList.Num() == 0 && Fires.Num() == 0 && Streaks.IsEmpty() && Jets.Num() == 0 && MarkedList.Num() == 0) { bool bAny = false; for (const FPool& P : Pools) bAny |= P.Part.IsValid() && P.Part->GetVisibleFlag(); if (!bAny) return; }
         while (HurtList.Num()) Drop(HurtList.Num() - 1);
         while (Jets.Num()) StandUp(Jets.Num() - 1);
         for (const FMarked& M : MarkedList) M.Clean();
         for (FSlide& Each : SlideList) Each.Hush();
-        SlideList.Reset(); Fires.Reset(); MarkedList.Reset();
+        SlideList.Reset(); Fires.Reset(); Streaks.Reset(); MarkedList.Reset();
         Lit = 0.f;
         for (FPool& Pool : Pools) { for (FChip& C : Pool.Chips) C.State = 0; Pool.bStale = true; }
         for (const auto& Puddle : Puddles) if (Puddle.IsValid()) Puddle->DestroyComponent();

@@ -831,12 +831,18 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
     if (FPalmBelief::On()) if (const FPalmBelief& B = FPalmBelief::Of(*GetWorld()); B.How != FPalmBelief::EHow::Nobody) Him = B.At;
     Plan(Hero, Now);
 
-    // He has put his gun away and stands still: they stop shooting and one of them comes to take him.
-    const bool bMild = Hero.IsPlayerControlled() && FPalmSquadTalk::On() && bGuns && Level < 4 && !bSearching && Now - SeenAt < 1. && Hero.GetEquippedSlot() == 0 && !Hero.IsGrenadeInHand() && Hero.GetVelocity().Size2D() < 200.;
+    // The four-star arrival used to rule out an arrest entirely. Require
+    // a full stop at high heat. Keep the three-second cooling-off period
+    // even if the player puts the gun away immediately after a shot. This
+    // decision is visual and must still work when dialogue is disabled.
+    const bool bHigh = Level >= 4;
+    const bool bMild = Hero.IsPlayerControlled() && bGuns && !bSearching && Now-SeenAt < .8 &&
+        Hero.CanYieldToPolice(Now) && Hero.GetVelocity().Size() < (bHigh ? 42. : 166.);
+    if (bMild) HoldFireUntil = FMath::Max(HoldFireUntil, Now + .28);
     Quiet = bMild ? Quiet + Beat : 0.f;
     const bool bWas = bGivesUp;
-    bGivesUp = Quiet > 1.2f;
-    if (bWas && !bGivesUp) HoldFireUntil = Now + .7;
+    bGivesUp = Quiet >= (bHigh ? 1.4f : 1.2f);
+    if (bWas && !bGivesUp) HoldFireUntil = Now + (Hero.CanYieldToPolice(Now) ? .7 : .16);
     if (bWas != bGivesUp) UE_LOG(LogTemp, Display, TEXT("PALM_SQUAD gives_up=%d t=%.2f"), bGivesUp ? 1 : 0, Now);
 
     if (bGivesUp || !bGuns)
@@ -847,7 +853,8 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
         double Least = MAX_dbl;
         for (const FMan& M : Men)
         {
-            const double Away = FVector::Dist2D(M.Ped->GetActorLocation(), Him) - (M.Ped.Get() == Old ? 200. : 0.);
+            const double Blind = bGivesUp && (!M.bSees || Now-M.SawAt > .65) ? 480. : 0.;
+            const double Away = FVector::Dist2D(M.Ped->GetActorLocation(), Him) + Blind - (M.Ped.Get() == Old ? 200. : 0.);
             if (Away < Least) { Least = Away; Best = M.Ped.Get(); }
         }
         Taker = Best;
@@ -855,7 +862,7 @@ void UPalmSquad::Think(AGulfCharacter& Hero, double Now)
     else Taker = nullptr;
     Turns(Hero, Now);
 
-    if (bGivesUp && !bWas && Taker.IsValid()) Talk.Say(*Taker, Hero, EPalmLine::HandsUp);
+    if (bGivesUp && !bWas && Taker.IsValid() && FPalmSquadTalk::On()) Talk.Say(*Taker, Hero, EPalmLine::HandsUp);
     if (bSearching != bSearched)
     {
         bSearched = bSearching;

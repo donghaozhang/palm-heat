@@ -110,6 +110,24 @@ def compare(on, off):
     print(f'control verified · {len(right)} other cars in identical bays')
 
 
+def rain(log):
+    fleet(log, True)
+    for flag in ['PALM_WEATHER phase=dusk', 'PALM_WEATHER sky=raining ',
+                 'PALM_RAIN start', 'PALM_CALIMA visit door=1 ', 'PALM_DRIVERIDE in id=Calima ']:
+        expect(flag in log, flag)
+    expect(re.search(r'PALM_SIGNALS_CAR start .*?body=old:Calima .*?lens=1\b', log), 'light mounts')
+    until = re.findall(r'PALM_PLAYTEST until line=\d+ (\w+) (there|late)', log)
+    expect(until == [('seated','there'),('still','there')], 'boarding and braking')
+    route = re.findall(r'PALM_PLAYTEST drive line=\d+ (there|late) .*?kmh=(\d+)', log)
+    expect(len(route)==7 and all(gate=='there' for gate,_ in route)
+           and int(route[-1][1]) >= 80, 'rain route or speed')
+    stops = re.findall(r'PALM_RIDE stop id=Calima from_kmh=(\d+) .*?dive_deg=(-?[\d.]+)'
+                       r'.*?at_rest_after_s=([\d.]+)',log)
+    expect(len(stops)==1 and int(stops[0][0])>=75 and abs(float(stops[0][1]))<3.5 and
+           float(stops[0][2])<2., 'rain stop')
+    print(f'Rain · 7 gates · stop from {stops[0][0]} km/h · dive {stops[0][1]}° · recovery {stops[0][2]} s')
+
+
 def read(f):
     return f.read_text(encoding='utf-8', errors='replace')
 
@@ -118,7 +136,10 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('drive', type=Path)
     cli.add_argument('--compare', type=Path, nargs=2, metavar=('WITH','WITHOUT'))
+    cli.add_argument('--rain', type=Path, help='additional wet road playtest log')
     args = cli.parse_args()
     drive(read(args.drive))
     if args.compare:
         compare(*map(read,args.compare))
+    if args.rain:
+        rain(read(args.rain))

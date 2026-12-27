@@ -8,6 +8,7 @@
 #include "PalmPed.h"
 #include "PalmPoliceDoor.h"
 #include "PalmMantisPawn.h"
+#include "PalmCoastMission.h"
 #include "PalmRiftTank.h"
 #include "PalmText.h"
 #include "PalmWeaponWheel.h"
@@ -202,7 +203,7 @@ struct FDetailHUD
         if (Say.IsEmpty() && !Car) Say = Hero->GetPrompt();
         if (Say.IsEmpty() && Car && !Car->IsBoarding() && Car->GetSpeedKmh() < 2.8f) Say = TEXT("F  ·  Exit");
         if (!Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
-        if (bWelcome) Welcome();
+        if (bWelcome && !PC->GetCoastRun()) Welcome();
     }
 
     /** How to walk, and that a car waits: once, the very first time, and no longer than it takes him to find the car. */
@@ -298,6 +299,7 @@ struct FDetailHUD
     }
 #include "PursuitDetail.inl"
 #include "MantisDetail.inl"
+#include "CoastDetail.inl"
 
     void Draw(AGulfHUD& Owner, UCanvas& Canvas, APalmController& Controller)
     {
@@ -343,6 +345,7 @@ struct FDetailHUD
         if (!PalmClipLook()) DrawHurt();
         DrawPlayer();
         DrawMap();
+        DrawCoast();
         if (const auto* Tank = Cast<APalmMantisPawn>(Car))
         {
             DrawMantis(*Tank);

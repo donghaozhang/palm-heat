@@ -1,3 +1,4 @@
+#include "PalmDoorAjar.h"
 #include "PalmVehicleBoardingNewB.h"
 #include "PalmDoorSide.h"
 #include "PalmMotion.h"
@@ -383,7 +384,7 @@ void NbLetsGo(const FNbState& S, const FTransform& LeafT)
 struct FNbFalls { TWeakObjectPtr<APalmVehicle> Car; float Side = -1.f, From = 0.f, T = 0.f, Set = 0.f; };
 FNbFalls GNbFalls;
 
-float NbAjar(const UStaticMeshComponent& Door) { return FMath::Abs(float(FRotator::NormalizeAxis(Door.GetRelativeRotation().Yaw - 180.))) / 66.f; }        // as SetDoorOpening has it
+float NbAjar(const UStaticMeshComponent& Door) { return PalmDoorAjar::Of(Door); }        // as SetDoorOpening has it
 
 struct FNbTouch { float Miss[4] = {0.f, 0.f, 0.f, 0.f}, Sole[2] = {0.f, 0.f}, Slip = 0.f, Over = -99.f, Under = 99.f; };         // of one getting in or out, the worst of it
 FNbTouch GNbTouch;

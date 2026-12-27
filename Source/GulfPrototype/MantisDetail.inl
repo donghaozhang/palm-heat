@@ -38,7 +38,7 @@
         if (Now-BoardAt<8. || (Unit.GetSpeedKmh()<1.8f && !Unit.Zooming() && Stars==0))
         {
             Notice(Zh ? TEXT("W / S  前后    A / D  转向    右键  瞄准    左键  开炮    V  回正    F  停车下车") :
-                TEXT("W / S  Drive    A / D  Turn    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),2000,38,.95f);
+                TEXT("W / S  Drive    A / D  Turn    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),1764,38,.95f);
         }
         if (Unit.LookingBack() || Unit.BrakingToPark()) return;
         FVector2D Pixel;

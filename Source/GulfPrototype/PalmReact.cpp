@@ -6,6 +6,7 @@
 #include "PalmLife.h"
 #include "PalmMapBeachTraffic.h"
 #include "PalmMapBeachWk.h"
+#include "PalmMantisPawn.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmPopulation.h"
@@ -291,8 +292,12 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
         const APalmVehicle* const Car = Each.Get();
         if (!Car || Car->GetVehicleKind() == EPalmVehicleKind::Boat || Car->GetVehicleKind() == EPalmVehicleKind::Helicopter) continue;
         const FVector P = Car->GetActorLocation();
-        const double Goes = Car->GetSignedSpeed();
-        if (FMath::Abs(Goes) < (Car->IsInTraffic() ? 1000. : 250.) || FVector::DistSquared2D(P, Near) > FMath::Square(9000.)) continue;
+        // From rest a crawler can meet a walker before the ordinary
+        // 9 km/h car trigger, especially in reverse. Use expected travel
+        // only for this decision. The hull must still stop at a person.
+        const auto* Tank = Car->IsTracked() ? Cast<APalmMantisPawn>(Car) : nullptr;
+        const double Goes = Tank ? Tank->TrackApproach() : Car->GetSignedSpeed();
+        if (FMath::Abs(Goes) < (Tank ? 65. : Car->IsInTraffic() ? 1000. : 250.) || FVector::DistSquared2D(P, Near) > FMath::Square(9000.)) continue;
         const UBoxComponent* const Box = Cast<UBoxComponent>(Car->GetRootComponent());
         const FVector Half = Box ? Box->GetScaledBoxExtent() : Car->GetHullExtentOld();
         Coming.Add({Car, FVector2D(P), FVector2D(Car->GetActorForwardVector() * FMath::Sign(Goes)).GetSafeNormal(), FVector2D(Half), FMath::Abs(Goes), P.Z});
@@ -312,7 +317,15 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
             {
                 const FVector2D To = FVector2D(P) - Car.Place, Right(-Car.Way.Y, Car.Way.X);
                 const double On = FVector2D::DotProduct(To, Car.Way) - Car.Half.X, Off = FVector2D::DotProduct(To, Right), Wide = Car.Half.Y + (Ped->bAsked ? 10. : 75.);       // who waves for a lift lets the car come close
-                if (On < -80. || On > Car.Goes * Sees || FMath::Abs(Off) > Wide || FMath::Abs(P.Z - Car.Z) > 220.) continue;
+                const bool Crawler = Car.Car->IsTracked();
+                const double Warn = Crawler ? FMath::Max(190.,Car.Goes * FMath::Max(Sees,.86)) : Car.Goes * Sees;
+                if (On < -80. || On > Warn || FMath::Abs(Off) > Wide || FMath::Abs(P.Z - Car.Z) > 220.) continue;
+                if (Crawler)
+                {
+                    FCollisionQueryParams Sense(SCENE_QUERY_STAT(PalmTracksAhead),false,Ped);
+                    Sense.AddIgnoredActor(Car.Car);
+                    if (GetWorld()->LineTraceTestByChannel(P,Car.Car->GetActorLocation(),ECC_Visibility,Sense)) continue;
+                }
 
                 // The side he is nearer to; from the middle, off the road.
                 double Side = Off < 0. ? -1. : 1.;
@@ -327,7 +340,13 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
                 const auto IsWall = [&](const FVector& End)
                 {
                     FHitResult Hit;
-                    const FCollisionQueryParams Query(NAME_None, false, Ped);
+                    FCollisionQueryParams Query(NAME_None, false, Ped);
+                    if (Crawler)
+                    {
+                        Query.AddIgnoredActor(Car.Car);
+                        return GetWorld()->SweepTestByChannel(P,End,FQuat::Identity,ECC_Pawn,
+                            FCollisionShape::MakeCapsule(30.f,45.f),Query);
+                    }
                     return GetWorld()->SweepSingleByObjectType(Hit, P, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(30.f, 45.f), Query);
                 };
                 if (IsWall(Goal(Side)))

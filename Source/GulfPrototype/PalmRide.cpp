@@ -267,6 +267,23 @@ void FPalmRide::Fit(const APalmVehicle& V, FPalmRideState& S)
     const float Track = .25f * float(FMath::Abs(W[0].Rest.Y) + FMath::Abs(W[1].Rest.Y) + FMath::Abs(W[2].Rest.Y) + FMath::Abs(W[3].Rest.Y));
     S.bHeft = PalmRide::GHeft != 0;
     S.Tune = (S.bHeft ? &FPalmRideTune::Hefty : &FPalmRideTune::Of)(S.Build, V.Road.MassKg, float(V.Dimensions.Z), S.Radius[0], Front, Rear, Track);
+    if (V.ActorHasTag(TEXT("Calima")))
+    {
+        // The tyre crown has 8.5 cm of verified travel, including brake dive
+        // and steering lock. Let the bump stops lift the shell, not the hub.
+        // The simpler ride path has a different droop formula. Bound
+        // both to 9 cm even on full steering lock (1.7 * 4.1 + 2).
+        S.Tune.Travel = S.bHeft ? 6.4f : 4.1f;
+        S.Tune.Droop = 9.f;
+        S.Tune.BounceHz = 2.08f;
+        S.Tune.NodHz = 2.02f;
+        S.Tune.LeanHz = 2.36f;
+        S.Tune.Damping = .52f;
+        S.Tune.Rebound = .39f;
+        S.Tune.Dive = 1.44f;
+        S.Tune.Squat = 2.32f;
+        S.Tune.Lean = 2.08f;
+    }
     // What sticks out far ahead of the front axle goes down with it, and what sticks out behind when it pulls away: either end of a bus would scrape along the road.
     if (S.bHeft)
     {

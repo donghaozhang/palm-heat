@@ -75,7 +75,7 @@ private:
     void Wake(float Dt);
     bool Ground(const FVector& Probe, float Up, float Down, FHitResult& Hit) const;
     bool Support(const FVector& At, double Yaw, FVector& Point, FRotator& Attitude) const;
-    bool Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit) const;
+    bool Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit, bool TurretOnly = false) const;
     bool MoveOne(PalmCrawler::FStep Step, double Dt, FHitResult& Obstacle);
     void Bump(const FHitResult& Hit, double Pace);
     void Motor(float Dt);

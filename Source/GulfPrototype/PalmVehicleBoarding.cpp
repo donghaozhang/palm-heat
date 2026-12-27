@@ -167,6 +167,7 @@ bool LowCockpit(const FString& Id)
 }
 // Reserve the raised panel's volume when choosing doors. A low awning
 // over the left sill may still leave a usable way in through the right.
+// The lower box starts above an ordinary kerb: the panel clears that.
 bool LiftRoom(const APalmVehicle& Car, const ACharacter* Person, const FTransform& Model, float Side)
 {
     FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmLiftRoom),false,&Car);
@@ -177,7 +178,7 @@ bool LiftRoom(const APalmVehicle& Car, const ACharacter* Person, const FTransfor
         return !Car.GetWorld()->OverlapBlockingTestByChannel(Model.TransformPosition(Spot),Model.GetRotation(),
             ECC_Pawn,FCollisionShape::MakeBox(Extent),Q);
     };
-    return Open({22.,Side*102.,202.},{125.,34.,70.}) && Open({-7.,Side*122.,75.},{95.,14.,61.});
+    return Open({22.,Side*102.,202.},{125.,34.,70.}) && Open({-7.,Side*122.,78.},{95.,14.,58.});
 }
 
 float DoorAngleFraction(float IntoSeat, float ApproachFraction)
@@ -1824,8 +1825,9 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
             Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
         {
             const double Low=CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
-            CalimaTransfer::Stand(BoardingDoor,Model,Floor.ImpactPoint.Z,Low);
-            CalimaTransfer::Stand(BoardingStart,Model,Floor.ImpactPoint.Z,Low);
+            const double Most=GExit.bFarPlace ? 60. : 12.;       // a far landing has a height of its own
+            CalimaTransfer::Stand(BoardingDoor,Model,Floor.ImpactPoint.Z,Low,Most);
+            CalimaTransfer::Stand(BoardingStart,Model,Floor.ImpactPoint.Z,Low,Most);
         }
         ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
         ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
@@ -2088,7 +2090,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     {
         const double Curb=BoardingDoor.GetLocation().Z-CalimaTransfer::Tread+
             CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
-        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,Curb);
+        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.);     // else he came from the roof
     }
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace)
@@ -2761,7 +2763,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         Road.ResetMotion();
         SetEngine(false);
         SetActorTickEnabled(false);
-        if (!FPalmBoardNewB::ShutOut(*this)) PlayCue(TEXT("car_door_close"));
+        if (!FPalmBoardNewB::ShutOut(*this) && !bLiftCut) PlayCue(TEXT("car_door_close"));       // no door was opened for the cut
     }
     return true;
 }

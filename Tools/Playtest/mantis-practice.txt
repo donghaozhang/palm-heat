@@ -1,0 +1,41 @@
+# Launch with -PalmMantisStart -PalmStarterKit. Validate with check_mantis.py practice game.log.
+# No teleport or automatic weapon selection in this script. Only the two real buttons.
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 14.58
+wait 11.1
+shot ready
+wait .32
+tap LeftMouseButton
+wait 0.35
+shot strike
+wait .32
+wait .1
+shot crack
+wait .32
+wait 2.27
+shot gap
+wait .32
+tap F
+wait 1.27
+shot restored
+wait .32
+tap LeftMouseButton
+wait 3.3
+shot twice
+wait .32
+tap F
+wait 1.42
+shot clear
+wait .32

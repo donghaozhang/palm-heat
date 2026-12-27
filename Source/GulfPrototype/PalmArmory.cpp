@@ -22,6 +22,16 @@
 #include "Misc/Parse.h"
 #include "PalmArmorySigns.inl"
 #include "PalmArmoryFitout.inl"
+#include "PalmPicture.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
+#include "PalmRangeSurface.inl"
+#include "PalmRangeBays.inl"
+#include "PalmRangePaper.inl"
+#include "PalmRangeMotion.inl"
 
 namespace TideShop
 {
@@ -71,26 +81,6 @@ void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FV
     Light->RegisterComponent();
 }
 
-UStaticMesh* Paper(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
-{
-    FPalmModel Card;
-    Card.bInside = false;
-    Card.Box({0,0,0},{43,49,2.5},Ink::Bone);
-    Card.Box({0,0,3},{41,47,.55},Ink::Cream);
-    for (int32 K=0; K<5; ++K)
-    {
-        const double R = 36. - 7.*K, X = 3.75 + .09*K;
-        const auto At = [&](int32 J) {
-            const double A = J*(UE_DOUBLE_TWO_PI/48.);
-            return FVector(R * FMath::Cos(A), R * FMath::Sin(A), X);
-        };
-        const auto Tone = K == 4 ? Ink::Orange : (K&1) ? Ink::White : Ink::Navy;
-        for (int32 J=0; J<48; ++J)
-            Card.Tri({0.,0.,X},At(J+1),At(J),Tone,.93f);
-    }
-    TideNeon::Circle(Card,{0,0,4.5},7.6,.65,Ink::Coral,true);
-    return FPalmCast::Of(Card).Mesh(&Holder, Skins, {FBox::BuildAABB(FVector(1,0,0),FVector(4,43,49))});
-}
 }
 
 TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
@@ -130,10 +120,14 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     FFitout Room;
     Room.Exterior();
     Room.SalesFloor();
-    Room.Gallery();
+    PalmRangeSurface::FCladding Veneer;
+    FGallery{Room,Veneer,Room.M}.Build();
     const FPalmCast Finished = FPalmCast::Of(Room.M);
     auto* Shell = Place(Holder,Finished.Mesh(&Holder,Skins,Room.Blockers),FramePose,true,0.f);
     if (!Shell) return {};
+    const FPalmCast Lining=FPalmCast::Of(Veneer.M);
+    TArray<UMaterialInterface*> Coats{PalmRangeSurface::Finish(&Holder)};
+    auto* Panels=Place(Holder,Lining.Mesh(&Holder,Coats),FramePose,false,4400.f);
 
     // Right of the steps, off the through path. This stand has its own
     // ground contact so it never uses the higher interior floor as a datum.
@@ -144,7 +138,11 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Shop->StandPad(Holder,Skins,Lawn.ImpactPoint);
     Shop->Exhibit = FPalmRiftTank::Raise(Holder);
     Shop->Staff(Holder);
-    UStaticMesh* Card = Paper(Holder,Skins);
+    UStaticMesh* Card=Backing(Holder,Skins);
+    UStaticMesh* Print=PrintSheet(Holder);
+    UStaticMesh* Shape=Tear(Holder,Skins);
+    UStaticMesh* Carrier=Trolley(Holder,Skins);
+    int32 Operational=0;
     for (int32 I=0; I<3; ++I)
     {
         const FVector C = Local(Booth+(I-1)*149.,Bull,PlateDepth);
@@ -155,10 +153,17 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
             Plate->SetCollisionResponseToAllChannels(ECR_Ignore);
             Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
             Plate->SetCastShadow(false);
+            auto* Sheet=Place(Holder,Print,FTransform(C)*FramePose,false,3900.f);
+            if (Sheet) Sheet->AttachToComponent(Plate,FAttachmentTransformRules::KeepWorldTransform);
+            Shop->Trucks[I]=Place(Holder,Carrier,FTransform(C)*FramePose,false,3900.f);
+            Shop->Punctures[I]=Perforations(Holder,*Plate,Shape);
+            if (Sheet && Shop->Trucks[I].IsValid() && Shop->Punctures[I].IsValid()) ++Operational;
         }
         Shop->Target[I] = Plate;
     }
 
+    UE_LOG(LogTemp,Display,TEXT("PALM_BAYS built lanes=%d clad=%d tris=%d"),
+        Operational,Panels?1:0,Lining.Tris);
     // The lawn's generated blades exceed the step height. Keep the three
     // footprints separate so the grass beside the door and behind the counter
     // survives. Rebuilding the shop must also release the old exclusion keys.
@@ -236,7 +241,10 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     Lamp(Holder,FramePose,Local(-354.,265.,-241.),Local(-592.,147.,-368.),Warm,104.f,443.f);
     for (double D : {-184.,-374.,-565.})
         Lamp(Holder,FramePose,Local(-499.,299.,D),Local(-657.,187.,D),Warm,56.f,388.f);
-    Lamp(Holder,FramePose,Local(Booth,287.,-1055.),Local(Booth,Bull,PlateDepth),Cool,59.f,578.f);
+    for (double R : {Booth-149.,Booth,Booth+149.})
+        Lamp(Holder,FramePose,Local(R,267.,-1178.),Local(R,Bull,PlateDepth),Cool,38.f,308.f);
+    for (double R : {Booth-101.,Booth+101.})
+        Lamp(Holder,FramePose,Local(R,252.,-535.),Local(R,126.,-754.),Warm,46.f,359.f);
     Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
 
     UE_LOG(LogTemp,Display,TEXT("PALM_STORE built stock=%d targets=%d blockers=%d tris=%d top=%.1f low=%.1f floor=%.1f entry=%s ms=%.1f"),
@@ -312,7 +320,7 @@ bool FPalmArmory::OnLine(const FVector& Location) const
 }
 bool FPalmArmory::Practice(const FVector& Location, const FVector& Direction, int32 Slot) const
 {
-    if (!PalmArmory::RangeSafe(Slot) || !OnLine(Location)) return false;
+    if (!Feed.Live() || !PalmArmory::RangeSafe(Slot) || !OnLine(Location)) return false;
     const FVector P = Frame.InverseTransformPosition(Location);
     const FVector V = Frame.InverseTransformVectorNoScale(Direction);
     if (V.X > -.84) return false;
@@ -329,18 +337,15 @@ void FPalmArmory::Score(const FHitResult* Contact, int32 Slot, double Now)
     for (int32 I=0; Contact && I<3; ++I)
     {
         UStaticMeshComponent* Plate = Target[I].Get();
-        if (!Plate || Plate != Contact->GetComponent() || DownUntil[I] > Now) continue;
+        if (!Plate || Plate != Contact->GetComponent()) continue;
         const FVector At = Plate->GetComponentTransform().InverseTransformPosition(Contact->ImpactPoint);
         const double R = FMath::Sqrt(At.Y*At.Y + At.Z*At.Z);
-        if (R > 36.) break;
-        LastPoints = R <= 8. ? 10 : R <= 15. ? 8 : R <= 22. ? 6 : R <= 29. ? 4 : 2;
+        LastPoints=FPalmRangeFeed::Points(R);
+        UPalmSound::Play(Plate,TEXT("impact_wood"),Contact->ImpactPoint,.27f,1.27f,UPalmSound::Passing);
+        if (LastPoints==0) break;
         ScoreTotal += LastPoints;
         ++Hits;
         Found = I;
-        DownUntil[I] = Now + 1.32;
-        Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
-        // The holder also owns the city shopfronts. Localise this cue at the plate, not the city origin.
-        UPalmSound::Play(Plate, TEXT("pickup"), Contact->ImpactPoint, .42f, 1.12f, UPalmSound::Passing);
         break;
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_STORE range row=%d target=%d points=%d hits=%d attempts=%d total=%d"),
@@ -351,18 +356,5 @@ void FPalmArmory::Tick(double Now)
     Attend(Now);
     EasePad(Now);
     if (Exhibit && Exhibit->Busy()) Exhibit->Tick(Now);
-    for (int32 I=0; I<3; ++I)
-    {
-        if (DownUntil[I] <= 0.) continue;
-        UStaticMeshComponent* Plate = Target[I].Get();
-        if (!Plate) continue;
-        const double Left = DownUntil[I]-Now;
-        const double Lower = FMath::SmoothStep(0.,.25,FMath::Min(Left,1.32-Left));
-        Plate->SetWorldLocation(Frame.TransformPosition(TideShop::Local(TideShop::Booth+(I-1)*149.,TideShop::Bull-136.*Lower,TideShop::PlateDepth)));
-        if (Left <= 0.)
-        {
-            DownUntil[I] = 0.;
-            Plate->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
-        }
-    }
+    TrackPaper(Now);
 }

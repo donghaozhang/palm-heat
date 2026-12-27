@@ -239,11 +239,10 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         }
         else if (I>=PalmArmory::Annex)
         {
-            constexpr double Span[] = {116.,76.,91.,119.,52.,59.};
-            static_assert(UE_ARRAY_COUNT(Span)==PalmArmory::Rows-PalmArmory::Annex);
+            static_assert(UE_ARRAY_COUNT(PalmPegRest::Width)==PalmArmory::Rows-PalmArmory::Annex);
             const int32 Slot=I==PalmArmory::Blade?PalmArmory::Guns:PalmArmory::SlotOf(I);
             const FString Name=FString(TEXT("W_"))+PalmPierArms::MeshId(Slot);
-            Stocked += int32(Mount(*Name,P,Span[I-PalmArmory::Annex],90.));
+            Stocked += int32(Mount(*Name,P,PalmPegRest::Width[I-PalmArmory::Annex],90.));
             Marker=Local(P.X+3.,P.Y-24.5,P.Z);
         }
         else Stocked += int32(Mount(Names[I],P,Lengths[I],I == PalmArmory::Vest ? 90. : 0.));

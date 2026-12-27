@@ -8,7 +8,7 @@
 |座椅中间|深色织物，菱形绗缝，铜色线|
 |仪表台、门板、方向盘外圈|黑色细纹皮革|
 |门槛与立柱内侧、车门内侧骨架|深色细纹皮革，按实际尺寸重新铺贴|
-|座舱骨架、方向盘辐条|斜纹碳纤|
+|座舱骨架、方向盘辐条|斜纹碳纤，每股不到两毫米宽；雨刷和骨架用同一种材质，按位置认出来，不铺编织纹|
 |地板|地毯，上面有带棱脚垫|
 |仪表屏|自绘的转速弧、车速、油量、水温等画面，静态|
 |小部件|两侧出风口、开关面板、门板扬声器网、门板与侧板灯带、踏板防滑片|
@@ -31,3 +31,11 @@ python3 Tools/Vehicles/cabin_kit.py Resources/PalmDetail/Arcade/Calima.phv Resou
 ```
 
 需要 Python 3、NumPy 和 Pillow。车身外形改动后要重跑第二条。
+
+第一条要的文件，左边是脚本找的名字，右边是 Poly Haven 上的图：
+
+| 文件夹 | 脚本要的文件名 | 来源 |
+|---|---|---|
+| `$ARMCHAIR_TEXTURES` | `Armchair_01_diff_1k.jpg`、`Armchair_01_arm_1k.jpg`、`Armchair_01_nor_gl_1k.jpg` | ArmChair_01，1K，下载时就是这个名字 |
+| `$FABRICS` | `T_denim_fabric_04_NormalDX.jpg`、`T_denim_fabric_04_Roughness.jpg` | denim_fabric_04，DirectX 法线图和粗糙度图，改成左边的名字 |
+| `$FABRICS` | `T_rough_linen_NormalDX.jpg` | rough_linen，DirectX 法线图，改成左边的名字 |

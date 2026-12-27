@@ -1021,7 +1021,7 @@ void FPalmBeachLook::Wet(UWorld& World, float Share, bool bGround)
         if (bRoad) Ours->SetScalarParameterValue(TEXT("Vertex Roughness Multiply"), G.RoadRoughness * FMath::Lerp(1.f, .3f, Walk));
         else
         {
-            Ours->SetScalarParameterValue(TEXT("Normal Intensity"), G.WalkNormal * FMath::Lerp(1.f, .5f, Walk));
+            Ours->SetScalarParameterValue(TEXT("Normal Intensity"), G.WalkNormal * UPalmRoadDetail::Joints() * FMath::Lerp(1.f, .5f, Walk));
             Ours->SetScalarParameterValue(TEXT("Detail Normal Intensity"), G.WalkNormal * FMath::Lerp(1.f, .5f, Walk));
         }
     }

@@ -68,7 +68,9 @@ void FPalmArmory::Staff(AActor& Holder)
     };
 
     USkeletalMeshComponent* Rig = Body(Holder.GetRootComponent());
-    const FVector Feet = Frame.TransformPosition(FVector(-368., 592., 1.2));
+    // Stand on the service side of the return, between bays 2 and 3.
+    // That keeps the lower displays visible even in the greeting pose.
+    const FVector Feet = Frame.TransformPosition(FVector(-456., 580., 1.2));
     const FTransform Pose(FRotator(0., ClerkYaw - 90., 0.), Feet);
     Rig->SetRelativeTransform(Pose.GetRelativeTransform(Holder.GetActorTransform()));
     Rig->SetSkeletalMeshAsset(Base);

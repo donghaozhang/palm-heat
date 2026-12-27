@@ -25,16 +25,18 @@ python3 Tools/Interiors/pier.py "$WORK/inputs" "$WORK/rebuilt" --check
 
 ## 接入与检查
 
+在海滨地图带 `-PalmPlay -PalmLoungeStart` 启动会直接从店里开局。按 V 切换人称。
+
 将 `Resources/PalmDetail/Arcade` 中的两个 PHM 文件随程序一起部署。缺失文件或数据损坏会跳过整组摆设。使用 `-NoPierLounge` 可从相同版本临时撤掉等候区，便于同镜头比较。
 
 ## 游戏内复验
 
-选择同一街区、相同分辨率和固定 30 Hz 重放。分别在独立文件夹中运行以下操作脚本。保留 `play59` 的 `run.json`、`game.log`、图片，以及同名的脚本文本。
+海滨地图使用 `-PalmPlay -PalmLang=zh -FixedSeed -UseFixedTimeStep -FPS=30 -DP=MacFull -PalmClips=1`，以 1920 × 1080 和固定 30 Hz 重放。分别在独立文件夹中运行以下操作脚本。保留 `play59` 的 `run.json`、`game.log`、图片，以及同名的脚本文本。
 
 |文件夹|脚本|附加参数|
 |---|---|---|
-|lounge|[lounge.txt](../Tools/Playtest/lounge.txt)|默认|
-|baseline|与 lounge 同一份| `-NoPierLounge` |
+|lounge|[lounge.txt](../Tools/Playtest/lounge.txt)|`-PalmClipHud=2`|
+|baseline|与 lounge 同一份|`-PalmClipHud=2 -NoPierLounge`|
 |cross|[cross.txt](../Tools/Playtest/cross.txt)|默认|
 
 ```sh

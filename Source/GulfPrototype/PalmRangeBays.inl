@@ -1,6 +1,7 @@
 // Included after PalmArmoryFitout.inl. The whole gallery contributes
 // to the store shell plus one material section for the worn surfaces.
 // Local coordinates are (across, up, towards the player), in centimetres.
+#include "PalmRangeKit.inl"
 namespace TideShop
 {
 struct FGallery
@@ -229,21 +230,7 @@ struct FGallery
                 M.Pipe({R+56.,102.9,-696.+4.5*N},{R+56.,104.1,-696.+4.5*N},2.71,
                     N<0.?Ink::Teal:Ink::Coral,1.1f,12);
             M.Box({R+56.,103.41,-685.},{4.,.4,.54},Ink::Slate,.42f);
-            // Clipped tally card, pencil, and a tray with rows of brass.
-            M.Box({R-32.,96.2,-691.},{10.,.24,12.},Ink::Bone,.9f);
-            M.Box({R-32.,96.57,-701.},{3.,.19,1.},Ink::Ash,.8f);
-            for (int32 J=0; J<6; ++J)
-                M.Box({R-32.,96.49,-698.+J*3.1},{7.11,.046,.079},Ink::Slate);
-            M.Pipe({R-36.,96.95,-683.},{R-21.,96.96,-696.},.33,Ink::Gold,.89f,7);
-            M.Box({R+34.,97.4,-705.},{10.,1.48,6.8},Ink::Forest,.91f);
-            M.Box({R+34.,99.,-705.},{9.44,.21,6.2},Ink::Black,.66f);
-            for (int32 J=0; J<11; ++J)
-            {
-                const double X=R+26.+2.34*(J%7);
-                const double D=-708.+3.9*(J/7);
-                M.Pipe({X,99.,D},{X,101.71,D},.71,Ink::Brass,.86f,7);
-                M.Blob({X,101.64,D},{.69,.15,.69},7,3,Ink::Gold,.96f);
-            }
+            FRangeKit{M}.Arrange(I,R);
             for (double D : {-657.,-1393.})
             {
                 const double Height=D>-800.?242.:228.;

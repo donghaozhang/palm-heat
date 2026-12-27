@@ -92,10 +92,11 @@ struct FLounge
         }
         // The seat, armrests and sloping headrest get their own heights.
         // Do not create a chest-high invisible box over the sitter's knees.
+        // Marina uses the shortened post and flatter seat pan from pier.py.
         TArray<FBox> SeatParts{
-            FBox(FVector{-37.,-35.,0.},FVector{33.,35.,6.}), FBox(FVector{-14.,-11.,5.},FVector{7.,11.,36.}),
-            FBox(FVector{-17.,-34.,35.},FVector{50.,34.,55.}), FBox(FVector{-37.,-36.,53.},FVector{-14.,36.,81.}),
-            FBox(FVector{-52.,-34.,78.},FVector{-28.,34.,100.}), FBox(FVector{-62.,-30.,99.},FVector{-42.,30.,115.})};
+            FBox(FVector{-37.,-35.,0.},FVector{33.,35.,6.}), FBox(FVector{-14.,-11.,5.},FVector{7.,11.,31.}),
+            FBox(FVector{-17.,-34.,29.},FVector{50.,34.,44.}), FBox(FVector{-37.,-36.,47.6},FVector{-14.,36.,75.6}),
+            FBox(FVector{-52.,-34.,72.6},FVector{-28.,34.,94.6}), FBox(FVector{-62.,-30.,93.6},FVector{-42.,30.,109.6})};
         TArray<FBox> Wood{FBox(FVector{-32.,-89.,52.4},FVector{32.,89.,54.89})};
         Wood.Add(FBox::BuildAABB({0.,0.,10.5},{2.9,81.,1.6}));
         for (double Side : {-1.,1.})
@@ -105,7 +106,7 @@ struct FLounge
             Wood.Add(FBox::BuildAABB({25.6*Side,0.,46.6},{1.6,80.,5.8}));
             Wood.Add(FBox::BuildAABB({0.,82.5*Side,46.6},{23.,1.65,5.8}));
             Wood.Add(FBox::BuildAABB({0.,82.5*Side,11.1},{23.,2.6,4.2}));
-            SeatParts.Add(FBox::BuildAABB({6.,43.*Side,63.},{28.,6.1,7.3}));
+            SeatParts.Add(FBox::BuildAABB({6.,43.*Side,56.},{28.,6.1,7.9}));
             for (double End : {-1.,1.})
                 Wood.Add(FBox::BuildAABB({25.*Side,82.*End,26.2},{3.45,4.,26.2}));
         }

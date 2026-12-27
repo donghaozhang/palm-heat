@@ -1,0 +1,153 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 56
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 15.15
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+wait 10.72
+view
+go -370 2750 120 0
+wait .5
+view -429 2950 215 4 180 55
+wait 1.17
+shot diner
+view
+go -370 5250 120 0
+wait .5
+view -488 5450 208 3 169 56
+wait 1.17
+shot mural
+view
+go -370 11570 120 0
+wait .5
+view -287 11770 246 5 169 64
+wait 1.17
+shot palm
+view
+go -370 25500 120 0
+wait .5
+view -240 25700 203 2 181 48
+wait 1.17
+shot strip
+view
+go -370 26500 120 0
+wait .5
+view -491 26700 189 2 155 58
+wait 1.17
+shot reef
+view
+go -370 30200 120 0
+wait .5
+view -519 30400 201 6 183 53
+wait 1.17
+shot panes
+view
+go -370 30630 120 0
+wait .5
+view -462 30830 198 4 148 69
+wait 1.17
+shot corner
+view
+go -370 31867 120 0
+wait .5
+view -450 32067 232 3 186 57
+wait 1.17
+shot gardens
+view
+go -370 32229 120 0
+wait .5
+view -490 32429 186 3 178 60
+wait 1.17
+shot bar
+view
+go -370 33529 120 0
+wait .5
+view 84 33729 158 3 170 64
+wait 1.17
+shot exchange
+view
+go -370 33425 120 0
+wait .5
+view -437 33625 134 4 176 50
+wait 1.17
+shot foyer
+view
+go -370 34048 120 0
+wait .5
+view -265 34248 144 2 180 53
+wait 1.17
+shot breakfast
+view
+go -370 34963 120 0
+wait .5
+view -193 35163 159 2 199 59
+wait 1.17
+shot windows
+view
+go -370 35494 120 0
+wait .5
+view -457 35694 152 2 180 50
+wait 1.17
+shot letter
+view
+go -370 35860 120 0
+wait .5
+view -504 36060 151 3 179 54
+wait 1.17
+shot kiosk
+view
+go -370 36444 120 0
+wait .5
+view -422 36644 154 4 231 60
+wait 1.17
+shot direction
+view
+go -370 36960 120 0
+wait .5
+view -354 37160 170 4 179 66
+wait 1.17
+shot halls
+view
+go -370 36454 120 0
+wait .5
+view -691 36654 156 3 148 60
+wait 1.17
+shot gallery
+view
+go -370 37792 120 0
+wait .5
+view -663 37992 167 4 185 61
+wait 1.17
+shot marble
+view
+go -370 34049 120 0
+wait .5
+view -815 34249 145 4 168 67
+wait 1.17
+shot close
+view
+go -370 35380 120 0
+wait .5
+view -747 35580 91 -2 227 56
+wait 1.17
+shot plinth
+view
+go -370 33660 120 0
+wait .5
+view -718 33860 153 8 109 53
+wait 1.17
+shot side
+view
+go -370 32600 120 0
+wait .5
+view -437 32800 153 3 147 65
+wait 1.17
+shot return
+view
+wait .45

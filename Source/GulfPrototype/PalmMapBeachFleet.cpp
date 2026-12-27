@@ -182,6 +182,10 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                 const FVector Home(GCars[0].X, GCars[0].Y, GCars[0].Base);
                 const FVector Start = Origin + Along * FVector::DotProduct(Home - Origin, Along);
                 const FVector ReturnRow = Origin + Home - Start;
+                // Repeat the exact same bays and steering with the underlying cars for A/B footage.
+                FString Replay;
+                const bool bReference = FParse::Param(FCommandLine::Get(), TEXT("PalmTideReference"))
+                    && FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytest="), Replay) && !Replay.IsEmpty();
                 int32 BayIndex = 0;
                 for (const PalmCoachLine::FVariant& Option : PalmCoachLine::Specials)
                 {
@@ -189,7 +193,8 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                     while (BayIndex < 6 && Extra + Parked < ParkedLimit)
                     {
                         const FVector Spot = ReturnRow - Along * (BayIndex++ * 1100.);
-                        if (PlaceCar(Option.Kit, Spot, Option.SteeringAtRest, true, true)) break;
+                        const TCHAR* const Id = bReference ? Option.Body : Option.Kit;
+                        if (PlaceCar(Id, Spot, Option.SteeringAtRest, true, true)) break;
                     }
                 }
             }

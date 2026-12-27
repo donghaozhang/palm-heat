@@ -4,6 +4,10 @@
 #include "Engine/Texture2D.h"
 #include "Misc/Paths.h"
 #include "PalmWantedNow.h"
+#include "PalmArmory.h"
+#include "PalmText.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "PalmAction.h"
 #include "PalmClips.h"
 #include "PalmCrouchPose.h"
@@ -68,6 +72,12 @@ constexpr FArcadeSlot Arsenal[] = {
     {TEXT("rifle"), TEXT("HAVOC AR"), 30, .15f, 26.f, .38f, .10f},
     {TEXT("shotgun"), TEXT("BRUTE 12"), 5, .78f, 13.f, 1.6f, .20f, 8},
     {TEXT("rpg"), TEXT("BULLHORN RPG"), 1, 1.2f, 70.f, 0.f, 0.f}};
+static_assert(UE_ARRAY_COUNT(Arsenal) == PalmArmory::Guns);
+static_assert([]{
+    for (int32 I = 0; I < PalmArmory::Guns; ++I)
+        if (Arsenal[I].Capacity != PalmArmory::Stock[I].Pack) return false;
+    return true;
+}(), "A refill must match the magazine used by FireOnce");
 constexpr float Thresholds[] = {15,45,110,200,320};
 constexpr float ClearTimes[] = {0,12,20,30,40,50}, LongClearTimes[] = {0,20,45,62,75,90};
 TAutoConsoleVariable<int32> CVarStarsLong(TEXT("palm.Stars.Long"), 1, TEXT("0: nobody looks for him any more after 12 to 50 seconds, by the number of stars (as before). 1: after 20 to 90, so that they get round to the passages and the cars before they give up"));
@@ -181,9 +191,19 @@ AGulfCharacter::AGulfCharacter()
     }
 }
 
+const TCHAR* FPalmArmory::Title(int32 Row)
+{
+    if (PalmArmory::IsGun(Row)) return Arsenal[Row].Display;
+    if (Row == PalmArmory::Grenade) return PalmText::Chinese() ? TEXT("手雷") : TEXT("GRENADES");
+    return PalmText::Chinese() ? TEXT("防弹衣") : TEXT("BODY ARMOR");
+}
+
 void AGulfCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    // Keep sandbox saves and other maps intact. Apply a light start only
+    // once, after there is a real counter where the player can buy equipment.
+    bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"));
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
     for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
     if (!StartingAppearance.IsNull())
@@ -281,6 +301,7 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::LeftBracket, IE_Pressed, this, &AGulfCharacter::PreviousPreset);
     Input->BindKey(EKeys::RightBracket, IE_Pressed, this, &AGulfCharacter::NextPreset);
     Input->BindKey(EKeys::F, IE_Pressed, this, &AGulfCharacter::Interact);
+    Input->BindKey(EKeys::E, IE_Pressed, this, &AGulfCharacter::PurchaseStock).bConsumeInput = false;
     Input->BindKey(EKeys::T, IE_Pressed, this, &AGulfCharacter::Greet);
     Input->BindKey(EKeys::Y, IE_Pressed, this, &AGulfCharacter::Taunt);
     Input->BindKey(EKeys::Z, IE_Pressed, this, &AGulfCharacter::Melee);
@@ -654,6 +675,7 @@ void AGulfCharacter::UpdateWater()
 }
 void AGulfCharacter::BeginAim()
 {
+    if (ShopRow != INDEX_NONE) return;
 
     const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.;
     AimPressedAt = Now;
@@ -740,6 +762,8 @@ const TCHAR* AGulfCharacter::GetPrompt() const
     NextPromptAt = Now + .12;
     Prompt = TEXT("");
     if (IsDead() || !InputEnabled() || BoardCar.IsValid() || !GetCharacterMovement()->IsMovingOnGround()) return Prompt;
+    if (FPalmArmory::CanTrade(*this))
+        return Prompt = PalmText::Chinese() ? TEXT("F  ·  武器商店") : TEXT("F  ·  Browse arms");
     if (APalmVehicle::FindNearest(this)) return Prompt = TEXT("F  ·  Get in");
     const APalmPopulation* Pop = APalmPopulation::Find(GetWorld());
     const APalmPed* Ped = Pop ? Pop->Closest(GetActorLocation(), 320.f) : nullptr;
@@ -781,8 +805,14 @@ void AGulfCharacter::WaitForDoor()
     WantsCarUntil = 0.;
     if (Car) Feedback(TEXT("The door is blocked"));
 }
+void AGulfCharacter::PurchaseStock()
+{
+    if (ShopRow != INDEX_NONE) FPalmArmory::Accept(*this);
+}
 void AGulfCharacter::Interact()
 {
+    if (ShopRow != INDEX_NONE) { FPalmArmory::Leave(*this, true); return; }
+    if (FPalmArmory::CanTrade(*this)) { FPalmArmory::Browse(*this, Slot); return; }
     if (IsDead() || GetWorld()->GetTimeSeconds()<NextInteractAt) return;
     if (BoardCar.IsValid()) return;
     if (bBailout)
@@ -834,6 +864,8 @@ void AGulfCharacter::Taunt()
 }
 void AGulfCharacter::Melee()
 {
+    if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, PalmArmory::Vest); return; }
+    if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation())) return;
     if (FPalmMelee::Enabled()) { FPalmMelee::Swing(*this, Motion); return; }
     if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     NextFire=GetWorld()->GetTimeSeconds()+.65f;
@@ -845,6 +877,12 @@ void AGulfCharacter::Melee()
 }
 void AGulfCharacter::ThrowGrenade()
 {
+    if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, PalmArmory::Grenade); return; }
+    if (const auto* Store = FPalmArmory::Find(GetWorld()); Store && Store->InShowroom(GetActorLocation()))
+    {
+        Feedback(PalmText::Chinese() ? TEXT("店内禁止投掷") : TEXT("No throws indoors"));
+        return;
+    }
     if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     if (Grenades<=0) { Feedback(TEXT("No grenades"),1.6f); return; }
     if (!FacesShot()) { ShotWaits=2; return; }
@@ -873,6 +911,11 @@ void AGulfCharacter::GrenadeAtWheel()
 void AGulfCharacter::SelectSlot(int32 Index)
 {
     if (IsDead() || Index<0 || Index>=UE_ARRAY_COUNT(Arsenal)) return;
+    if (!PalmArmory::Has(OwnedArms, Index))
+    {
+        Feedback(PalmText::Chinese() ? TEXT("尚未购入  ·  请到武器店") : TEXT("Available at TIDE ARMS"), 1.6f);
+        return;
+    }
     if (Slot!=Index || bHolstered || bGrenadeHand) PalmAction::Sound(this,TEXT("weapon_switch"),.5f);
     Slot=Index; bHolstered=false; bGrenadeHand=false; ReloadEnds=0.; RefitEquipment();
 
@@ -881,6 +924,7 @@ void AGulfCharacter::SelectSlot(int32 Index)
 void AGulfCharacter::ReleaseHolsterKey() { bHolsterKeyDown=false; }
 void AGulfCharacter::Holster()
 {
+    if (ShopRow != INDEX_NONE) { FPalmArmory::Leave(*this, false); return; }
     if (bHolsterKeyDown) return;
     bHolsterKeyDown=true;
     PalmAction::Sound(this,TEXT("weapon_switch"),.4f);
@@ -890,10 +934,20 @@ void AGulfCharacter::Holster()
     RefitEquipment();
 }
 
-void AGulfCharacter::WheelOn() { if (FPalmWeaponWheel::Enabled()) { OpenWheel(); return; } if (!IsDead()) bWheel=true; }
+void AGulfCharacter::WheelOn() { if (ShopRow != INDEX_NONE) return; if (FPalmWeaponWheel::Enabled()) { OpenWheel(); return; } if (!IsDead()) bWheel=true; }
 void AGulfCharacter::WheelOff() { bWheel=false; WheelKeyUp(); }
-void AGulfCharacter::NextWeapon() { if (IsWheelOpen()) { Wheel->Step(1); return; } SelectSlot((Slot+1)%6); }
-void AGulfCharacter::PreviousWeapon() { if (IsWheelOpen()) { Wheel->Step(-1); return; } SelectSlot((Slot+5)%6); }
+void AGulfCharacter::NextWeapon()
+{
+    if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, ShopRow - 1); return; }
+    if (IsWheelOpen()) { Wheel->Step(1); return; }
+    SelectSlot(PalmArmory::Cycle(OwnedArms, Slot, 1));
+}
+void AGulfCharacter::PreviousWeapon()
+{
+    if (ShopRow != INDEX_NONE) { FPalmArmory::Browse(*this, ShopRow + 1); return; }
+    if (IsWheelOpen()) { Wheel->Step(-1); return; }
+    SelectSlot(PalmArmory::Cycle(OwnedArms, Slot, -1));
+}
 
 bool AGulfCharacter::IsWheelOpen() const { return Wheel.IsValid() && Wheel->bOpen; }
 int32 AGulfCharacter::InHandSector() const { return bGrenadeHand ? 7 : bHolstered ? 0 : Slot+1; }
@@ -909,7 +963,7 @@ void AGulfCharacter::OpenWheel()
 {
 
     if (IsWheelOpen() && Wheel->bRelease) CloseWeaponWheel(TEXT("released"),true);
-    if (IsWheelOpen() || !CanHoldWheel()) return;
+    if (ShopRow != INDEX_NONE || IsWheelOpen() || !CanHoldWheel()) return;
     if (!Wheel.IsValid()) Wheel=MakeShared<FPalmWeaponWheel>();
     bFiring=false;
     Wheel->Open(GetWorld(),InHandSector());
@@ -924,7 +978,12 @@ void AGulfCharacter::WheelKeyUp()
 }
 void AGulfCharacter::WheelOnSecond() { if (FPalmWeaponWheel::Enabled()) OpenWheel(); }
 void AGulfCharacter::WheelOffSecond() { WheelKeyUp(); }
-void AGulfCharacter::DigitKey(int32 Index) { if (IsWheelOpen()) Wheel->Jump(Index+1); else SelectSlot(Index); }
+void AGulfCharacter::DigitKey(int32 Index)
+{
+    if (ShopRow != INDEX_NONE) FPalmArmory::Browse(*this, Index);
+    else if (IsWheelOpen()) Wheel->Jump(Index+1);
+    else SelectSlot(Index);
+}
 void AGulfCharacter::CloseWeaponWheel(const TCHAR* Why, bool bTake)
 {
     if (!Wheel.IsValid()) return;
@@ -1021,6 +1080,11 @@ void AGulfCharacter::GetWheelView(FPalmWheelView& Out) const
             Item.Count=FString::Printf(TEXT("%d / %d"),Clips[I],Reserves[I]);
             Item.Key=FString::FromInt(I+1);
             Item.bEmpty=Clips[I]+Reserves[I]<=0;
+            if (!PalmArmory::Has(OwnedArms, I))
+            {
+                Item.bEmpty = true;
+                Item.Count = PalmText::Chinese() ? TEXT("未购入") : TEXT("LOCKED");
+            }
         }
         Out.Items[7].Name=TEXT("Grenades");
         Out.Items[7].Count=FString::Printf(TEXT("× %d"),Grenades);
@@ -1274,6 +1338,7 @@ void AGulfCharacter::SoundLater(FTimerHandle& When,FName Name,float Volume,float
 }
 void AGulfCharacter::Reload()
 {
+    if (ShopRow != INDEX_NONE) return;
     if (IsDead() || bHolstered || ReloadEnds>0. || Clips[Slot]>=Arsenal[Slot].Capacity || Reserves[Slot]<=0) return;
     ReloadEnds=GetWorld()->GetTimeSeconds()+1.25f;
     Feedback(TEXT("Reloading"),1.25f);
@@ -1284,6 +1349,7 @@ void AGulfCharacter::Reload()
 
 void AGulfCharacter::StartFire()
 {
+    if (ShopRow != INDEX_NONE) return;
 
     if (IsWheelOpen())
     {
@@ -1308,6 +1374,15 @@ void AGulfCharacter::FireOnce()
 {
     const double Now=GetWorld()->GetTimeSeconds();
     if (!GetController() || IsDead() || PalmStagger::IsDown(*this) || bHolstered || ReloadEnds>0. || Now<NextFire) return;
+    if (ShopRow != INDEX_NONE || !PalmArmory::Has(OwnedArms, Slot)) return;
+    FPalmArmory* Range = FPalmArmory::Find(GetWorld());
+    const bool bPractice = Range && Range->Practice(GetActorLocation(), GetControlRotation().Vector(), Slot);
+    if (Range && Range->InShowroom(GetActorLocation()) && !bPractice)
+    {
+        bFiring = false;
+        Feedback(PalmText::Chinese() ? TEXT("请到射击线内对准靶纸  ·  仅限 1–5") : TEXT("Face the targets from the firing line  /  1-5"), 1.6f);
+        return;
+    }
     if (Clips[Slot]<=0)
     {
         Reload();
@@ -1368,7 +1443,17 @@ void AGulfCharacter::FireOnce()
             });
             if (Same) ++Same->Pellets; else Struck.Add({Hit,1});
         }
-        for (const FStruck& One : Struck)
+        if (bPractice)
+        {
+            // Use the normal trace, spread, recoil, ammo and feedback. The
+            // range records one attempt per trigger, never one per pellet.
+            const FHitResult* Contact = nullptr;
+            for (const FStruck& One : Struck)
+                for (const auto& Plate : Range->Target)
+                    if (Plate.IsValid() && Plate.Get() == One.Hit.GetComponent() && !Contact) Contact = &One.Hit;
+            Range->Score(Contact, Slot, Now);
+        }
+        else for (const FStruck& One : Struck)
         {
             const float Amount=Gun.Impact*One.Pellets;
             if (!FPalmWorldDamage::TryPointDamage(One.Hit,Dir,Amount,this))
@@ -1390,6 +1475,7 @@ void AGulfCharacter::FireOnce()
         // The revolver keeps its shells. In a burst not every one is heard.
         if (Slot!=1 && !GetWorldTimerManager().IsTimerActive(ShellDrop)) SoundLater(ShellDrop,TEXT("shell_drop"),.25f,bPump ? .85f : .4f);
     }
+    if (bPractice) return;
     const int32 WasLevel=WantedLevel; const float WasHeat=Heat; WantedNowShot(PalmWantedNow::Least(Slot==5));
     if (auto* Pop=APalmPopulation::Find(GetWorld()))
     {
@@ -1523,7 +1609,12 @@ void AGulfCharacter::AddPickup(FName Item)
     if (Item==TEXT("medkit")) { Health=FMath::Min(100.f,Health+45); Feedback(TEXT("First-aid kit")); }
     else if (Item==TEXT("vest")) { Armor=FMath::Min(100.f,Armor+50); Feedback(TEXT("Armor +50")); }
     else if (Item==TEXT("cash")) { Cash+=25; Feedback(TEXT("+$25")); }
-    else { for(int32& Reserve:Reserves) Reserve+=8; ++Grenades; Feedback(TEXT("Ammo restocked")); }
+    else
+    {
+        for (int32 I=0; I<PalmArmory::Guns; ++I) if (PalmArmory::Has(OwnedArms, I)) Reserves[I]+=8;
+        ++Grenades;
+        Feedback(TEXT("Ammo restocked"));
+    }
     PalmAction::Sound(this,Item==TEXT("cash")?TEXT("cash"):TEXT("pickup"),.7f);
 }
 float AGulfCharacter::GetEscapeLeft() const
@@ -1549,6 +1640,16 @@ void AGulfCharacter::Tick(float Dt)
 {
     Super::Tick(Dt);
     const double Now=GetWorld()->GetTimeSeconds();
+    if (bStarterPending && IsPlayerControlled() && FPalmArmory::Find(GetWorld()))
+    {
+        bStarterPending = false;
+        OwnedArms = 1;
+        Grenades = 0;
+        for (int32 I = 1; I < PalmArmory::Guns; ++I) Clips[I] = Reserves[I] = 0;
+        if (Slot || bGrenadeHand) SelectSlot(0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
+    }
+    if (ShopRow != INDEX_NONE && !FPalmArmory::CanTrade(*this)) FPalmArmory::Leave(*this, false);
     EaseAim(Dt);
     if (IsDead() || !IsPlayerControlled()) { JumpIn = 0.f; JumpAsks = 0; }
     if (IsDead()) { EndBoardWalk(TEXT("dead")); ReleaseMotionCommand(); if (Now>=DeathEnds && IsPlayerControlled()) Respawn(false); return; }

@@ -379,7 +379,7 @@ float APalmVehicle::TakeDamage(float Amount, const FDamageEvent& Event, AControl
     for (UStaticMeshComponent* Extra : Extras) Pieces.Add(Extra);
     for (UStaticMeshComponent* Piece : Pieces) if (Piece) Fx->Char(*this, *Piece, .1f + .82f * Caught);
     const bool bEmpty = !Driver && !IsBoarding() && !IsInTraffic() && !bPatrolUnit;
-    if (bEmpty && Caught > .8f)
+    if (bEmpty && Caught > .8f && ModelId != TEXT("Calima"))        // a lifting door that is a little open hangs beside the car
     {
         const bool bFromLeft = ModelRoot->GetComponentTransform().InverseTransformPosition(Hit.ImpactPoint).Y < 0.;
         SetDoorOpening(-1.f, bFromLeft ? .1f : .16f + .3f * Caught);

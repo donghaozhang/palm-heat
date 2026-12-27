@@ -58,6 +58,12 @@ void AGulfCharacter::FitFirstPerson()
             Hand*Hip+Rest*Sway+Loading*3.8,
             -Height-.63-HipDrop*Hip+Rest*Lift+Kick*Weight*.7+Loading*1.3-Seat*.87);
         if (Slot==5) At+=FVector(0.,6.5,-3.);
+        if (Slot==PalmArmory::Marksman)
+        {
+            // Centre the eye on the hollow optic when seated. Keep the
+            // cheek off the eyepiece during the lift, reload and recoil.
+            At.Z+=Slide*(Height+.63-14.96);
+        }
         const FRotator Turn(-1.3*Hip+Kick*Weight*(Short?7.7:5.8)+Loading*14.5-Seat*1.55,
             90.-Hip*(Short?6.1:7.8)+Sway*Rest*.68-Loading*9.,
             -Hip*4.18-Loading*27.+Kick*2.);

@@ -5,6 +5,7 @@
 #include "PalmController.generated.h"
 
 class AGulfCharacter;
+struct FPalmCoastMission;
 class APalmVehicle;
 class UAudioComponent;
 class USoundBase;
@@ -34,6 +35,7 @@ public:
     }
     EPalmScreen GetScreen() const { return Screen; }
     AGulfCharacter* GetHero() const;
+    const FPalmCoastMission* GetCoastRun() const { return CoastRun.Get(); }
     FString District() const;
     FString Street() const;
     int32 GetLightPhase() const { return LightPhase; }
@@ -52,6 +54,7 @@ public:
     bool ShowsOverlay() const { return bOverlay; }
     static float Coast(float North);
 private:
+    TSharedPtr<FPalmCoastMission> CoastRun;
     EPalmScreen Screen = EPalmScreen::Title;
     UPROPERTY() TObjectPtr<UAudioComponent> Ambience;
     UPROPERTY() TObjectPtr<UAudioComponent> AmbienceBefore;     // still dies away while the next one comes up

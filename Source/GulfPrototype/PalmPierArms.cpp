@@ -181,20 +181,60 @@ struct FProp
         Roll(59.,65.,6.75,1.61,I::Coal);
         End(65.1,6.75,1.72);
         Rib(-6.,9.49,1.83,13,I::Coal);
-        for (double X : {0.,10.}) Rail(X-1.,X+1.,11.,2.1,1.7,I::Black);
-        Roll(-7.,18.,13.,1.97,I::Coal);
-        Roll(-9.,-4.,13.,2.59,I::Slate);
-        Roll(-9.16,-9.,13.,2.13,I::BottleBlue,0.,Glass);
-        Roll(12.,21.,13.,3.06,I::Coal);
-        Roll(21.,21.2,13.,2.63,I::Teal,0.,Glass);
-        for (double X : {-6.,3.,15.,18.}) Roll(X,X+.48,13.,X<0.?2.65:X<10.?2.1:3.13,I::Brass);
-        Rail(4.,7.3,15.1,1.56,1.65,I::Slate);
+        // One open, tapered tube for all views. No opaque end caps over
+        // the lens. The interior flares away from the eye and the feet end
+        // below the opening, so the world is visible through the optic.
+        constexpr double Axis=14.96;
+        for (double X : {0.,10.}) Rail(X-1.,X+1.,10.59,1.28,1.7,I::Black);
+        struct FProfile { double Along, Rad; I Ink; int32 Face; };
+        const FProfile Section[]={
+            {-10.8,3.05,I::Black,Polymer},{-10.4,3.35,I::Coal,Polymer},
+            {-9.7,3.35,I::Slate,Polymer},{-9.5,3.18,I::Coal,Polymer},
+            {-7.6,3.18,I::Brass,Alloy},{-7.27,3.18,I::Black,Polymer},
+            {-6.98,3.09,I::Slate,Alloy},{-2.6,3.09,I::Coal,Alloy},
+            {-1.68,3.12,I::Black,Polymer},{-.83,3.43,I::Slate,Alloy},
+            {.82,3.43,I::Coal,Alloy},{1.08,3.2,I::Coal,Alloy},
+            {8.96,3.68,I::Black,Polymer},{9.27,4.02,I::Slate,Alloy},
+            {10.78,4.02,I::Black,Polymer},{11.02,3.91,I::Coal,Alloy},
+            {17.82,4.68,I::Brass,Alloy},{18.27,4.68,I::Slate,Alloy},
+            {20.81,4.68,I::Black,Polymer},{21.14,4.48,I::Coal,Polymer},
+            {21.14,4.08,I::Teal,Glass},{20.68,3.98,I::Black,Polymer},
+            {10.06,3.28,I::Black,Polymer},{.19,2.69,I::Black,Polymer},
+            {-6.83,2.29,I::BottleBlue,Glass},{-7.15,2.28,I::Black,Polymer},
+            {-8.98,2.28,I::Teal,Glass},{-9.42,2.34,I::Slate,Alloy},
+            {-9.49,2.42,I::Black,Polymer},{-10.8,2.5,I::Black,Polymer}
+        };
+        constexpr int32 Edges=48;
+        const auto Ring=[&](int32 N, double X, double Rad)
+        {
+            const double Phase=UE_DOUBLE_TWO_PI*N/Edges;
+            return V(X,Axis+Rad*FMath::Cos(Phase),Rad*FMath::Sin(Phase));
+        };
+        for (int32 K=0; K<int32(UE_ARRAY_COUNT(Section)); ++K)
+        {
+            const auto& A=Section[K];
+            const auto& B=Section[(K+1)%UE_ARRAY_COUNT(Section)];
+            for (int32 N=0; N<Edges; ++N)
+            {
+                M.Quad(Ring(N,A.Along,A.Rad),Ring(N,B.Along,B.Rad),
+                    Ring(N+1,B.Along,B.Rad),Ring(N+1,A.Along,A.Rad),A.Ink,K>20?.62f:1.f,A.Face);
+            }
+        }
+        for (int32 N=0; N<Edges; ++N)
+        {
+            const auto RibTint=N%12==0 ? I::Ash : I::Coal;
+            M.Pipe(Ring(N,-9.33,3.22),Ring(N,-7.78,3.22),.107,RibTint,1.f,5,Polymer);
+        }
+        M.Pipe({4.4,Axis+3.1,0.},{4.4,Axis+4.57,0.},1.32,I::Slate,1.f,18,Alloy);
+        M.Pipe({4.4,Axis+4.49,0.},{4.4,Axis+4.64,0.},1.37,I::Coal,1.f,18,Polymer);
+        M.Pipe({4.4,Axis,3.1},{4.4,Axis,4.67},1.36,I::Coal,1.f,18,Alloy);
+        M.Blob({4.4,Axis+4.63,0.},{1.36,.14,1.36},18,4,I::Coal,.87f,.22f,Polymer);
+        M.Blob({4.4,Axis,4.68},{1.33,1.33,.13},16,4,I::Slate,.94f,.31f,Alloy);
         Panel(7.,6.2,2.76,6.37,1.47,I::Coal,I::Brass);
         Controls(-2.,3.85,2.73);
         Flute(9.,-.2,2.15,3,1.75,2.64,I::Ash);
         Rail(17.,43.,4.09,.61,1.7,I::Slate,0.,Alloy,.24,.72);
         Rib(21.,3.66,1.82,9,I::Coal,2.13);
-        for (double X : {0.,9.68}) Roll(X,X+.82,13.,2.26,I::Slate);
         for (double X : {43.1,46.7,57.8}) Roll(X,X+.68,6.75,1.24,I::Black);
         for (double Sign : {-1.,1.})
         {

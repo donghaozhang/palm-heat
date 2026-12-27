@@ -4,6 +4,7 @@
 #include "GulfHUD.h"
 #include "PalmAction.h"
 #include "PalmArmory.h"
+#include "PalmCoachLine.h"
 #include "PalmText.h"
 #include "PalmController.h"
 #include "PalmFare.h"
@@ -317,6 +318,84 @@ void DrawMark(UCanvas* Canvas, const FVector2D& At, double Half, double Rim, con
     DrawTris(Canvas, Tris);
 }
 
+// The six cars and the store are less than a block apart. Resolve the
+// special cars from live actors, including one that became the player's car.
+struct FTideGuide
+{
+    static constexpr int32 Count = UE_ARRAY_COUNT(PalmCoachLine::Specials);
+    const APalmVehicle* Cars[Count]{};
+
+    void Note(const APalmVehicle& Car)
+    {
+        if (!Car.ActorHasTag(TEXT("Apex"))) return;
+        for (int32 I = 0; I < Count; ++I)
+            if (Car.ActorHasTag(FName(PalmCoachLine::Specials[I].Kit))) Cars[I] = &Car;
+    }
+
+    void Draw(AGulfHUD& Hud, UCanvas* Canvas, float Space, float Left, float Top, float Side,
+        const FPalmArmory* Store, const APawn* Player) const
+    {
+        // No extra pass for narrow screens, old maps or a disabled store.
+        if (!Store || !Player || Space < Side * .32f) return;
+        const float Scale = FMath::Min(Side * .46f, Space * .87f) / 266.f;
+        const float X = Left + (Space - 266.f * Scale) * .5f;
+        const float Y = Top + (Side - 485.f * Scale) * .5f;
+        const bool Zh = PalmText::Chinese();
+        const FVector Here = Player->GetActorLocation(), Gate = Store->Entrance();
+        const FLinearColor White(.97f,.97f,.94f), Hint(.54f,.69f,.71f), Orange(1.f,.18f,.045f);
+        const FLinearColor Tints[] = {{.07f,.49f,1.f},{1.f,.09f,.055f},{.80f,.19f,1.f}};
+        static_assert(UE_ARRAY_COUNT(Tints) == Count);
+
+        auto Rect = [&](float L, float T, float Width, float Height, FLinearColor Colour)
+        {
+            Hud.DrawRect(Colour,X+L*Scale,Y+T*Scale,Width*Scale,Height*Scale);
+        };
+        auto Text = [&](const FString& Value, float L, float T, float Size, FLinearColor Colour, bool Center = false)
+        {
+            Hud.Label(Value,X+L*Scale,Y+T*Scale,Size*Scale,Colour,Center);
+        };
+        Rect(0,0,266,485,Ink);
+        Rect(0,0,266,3,Orange);
+        Text(Zh ? TEXT("海滨街区") : TEXT("BEACH STRIP"),14,11,1.12f,White);
+        Text(Zh ? TEXT("局部地图") : TEXT("CLOSE UP"),219,15,.77f,Hint,true);
+
+        const FVector Focus = Gate + FVector(-1600.,2560.,0.);
+        const FView V = MakeView(X+10*Scale,Y+48*Scale,246*Scale,B::MapEast(Focus),B::MapNorth(Focus),94.f);
+        FDrawn Extra;
+        DrawTable(Hud,Canvas,V,B::ShowBig,Extra);
+        const auto Point = [&](const FVector& P)
+        {
+            return FVector2D(V.PX(B::MapEast(P)),V.PY(B::MapNorth(P)));
+        };
+        const auto Inside = [&](const FVector2D& P)
+        {
+            return P.X > V.X0+8*Scale && P.X < V.X1-8*Scale && P.Y > V.Y0+8*Scale && P.Y < V.Y1-8*Scale;
+        };
+        const auto Entry = [&](const FVector& P, FLinearColor Colour, const TCHAR* Title, int32 Index)
+        {
+            const FVector2D Mark = Point(P);
+            if (Inside(Mark)) DrawMark(Canvas,Mark,7.*Scale,1.9*Scale,Colour,Index == 0);
+            const float Row = 313.f + 35.f * Index;
+            DrawMark(Canvas,FVector2D(X+21.f*Scale,Y+(Row+10.f)*Scale),5.6*Scale,0.,Colour,Index == 0);
+            Text(Title,38,Row,Index ? .94f : .79f,White);
+            const int32 Metres = FMath::RoundToInt(FVector::Dist2D(P,Here)/100.);
+            Text(FString::Printf(TEXT("%d m"),Metres),220,Row,.96f,Hint,true);
+        };
+        Entry(Gate,Orange,FPalmArmory::Brand,0);
+        int32 Listed = 1;
+        for (int32 I = 0; I < Count; ++I)
+            if (Cars[I]) Entry(Cars[I]->GetActorLocation(),Tints[I],PalmCoachLine::Specials[I].Badge,Listed++);
+        const FVector2D Me = Point(Here);
+        if (Inside(Me))
+        {
+            const FVector Aim = Player->GetActorForwardVector();
+            DrawArrow(Canvas,Me,FVector2D(B::DirEast(Aim),-B::DirNorth(Aim)),6.6f*Scale,1.65f*Scale);
+        }
+        Rect(13,451,240,1,FLinearColor(.08f,.13f,.17f));
+        Text(Zh ? TEXT("距你所在位置的直线距离") : TEXT("STRAIGHT-LINE DISTANCE"),13,458,.74f,Hint);
+    }
+};
+
 const APawn* PawnOf(AGulfHUD& Hud)
 {
     const APlayerController* PC = Hud.GetOwningPlayerController();
@@ -484,11 +563,14 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         return FVector2D(FMath::Clamp(V.PX(B::MapEast(P)), V.X0 + 6, V.X1 - 6), FMath::Clamp(V.PY(B::MapNorth(P)), V.Y0 + 6, V.Y1 - 6));
     };
 
+    FTideGuide Guide;
     int32 Cars = 0, Cops = 0, Items = 0;
     TArray<FVector2D, TInlineAllocator<16>> Patrols;
     for (TActorIterator<APalmVehicle> It(World); It; ++It)
     {
-        if (It->IsHidden() || *It == Own) continue;
+        if (It->IsHidden()) continue;
+        Guide.Note(**It);
+        if (*It == Own) continue;
         const FVector P = It->GetActorLocation();
         const int32 X = V.PX(B::MapEast(P)), Y = V.PY(B::MapNorth(P));
         if (X <= V.X0 + 2 || X >= V.X1 - 2 || Y <= V.Y0 + 2 || Y >= V.Y1 - 2) continue;
@@ -549,16 +631,16 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     {
         const float LX = V.X0 - 170 * S;
         float LY = V.Y0 + 20 * S;
-        const auto Row = [&](const TCHAR* Word, TFunctionRef<void(const FVector2D&)> Draw)
+        const auto Row = [&](const TCHAR* Word, TFunctionRef<void(const FVector2D&)> Draw, float Scale = 1.1f)
         {
             Draw(FVector2D(LX, LY));
-            Hud.Label(Word, LX + 22 * S, LY - 14 * S, 1.1f * S, Cream);
+            Hud.Label(Word, LX + 22 * S, LY - 12.7f * Scale * S, Scale * S, Cream);
             LY += 34 * S;
         };
         Row(TEXT("You"), [&](const FVector2D& P) { DrawArrow(Canvas, P, FVector2D(0., -1.), 8.f * S, 2.f * S); });
         if (bOwn) Row(TEXT("Your car"), OwnCar);
         if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"), Lift);
-        if (Store) Row(PalmText::Chinese() ? TEXT("武器店与靶场") : TEXT("Tide Arms"), Armory);
+        if (Store) Row(FPalmArmory::Brand, Armory, .75f);
         Row(TEXT("Clinic"), Clinic);
         Row(TEXT("Police station"), Station);
         Row(TEXT("Police car"), Patrol);
@@ -568,6 +650,7 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         Row(TEXT("Money"), [&](const FVector2D& P) { Item(P, TEXT("cash")); });
         Row(TEXT("Ammo"), [&](const FVector2D& P) { Item(P, TEXT("ammo")); });
     }
+    Guide.Draw(Hud, Canvas, W - V.X1, V.X1, Top, Size, Store, Pawn);
     Hud.Label(TEXT("M   /   CLOSE MAP"), W * .5f, Top + Size + 12 * S, S, Cream, true);
     if (Saying())
     {

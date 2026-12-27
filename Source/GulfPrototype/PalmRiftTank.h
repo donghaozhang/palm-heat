@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PalmRiftKit.h"
+#include "PalmRiftLoom.h"
 
 class AActor;
 class AGulfCharacter;
@@ -34,6 +35,9 @@ private:
     TWeakObjectPtr<UMaterialInstanceDynamic> Edge[PalmRiftKit::Bands];
     TWeakObjectPtr<UInstancedStaticMeshComponent> Flakes;
     TWeakObjectPtr<UPointLightComponent> Flash;
+    TWeakObjectPtr<UInstancedStaticMeshComponent> Sleeves, Copper;
+    PalmRiftLoom::FLoom Loom;
+    int32 Broken = 0;
     FTransform Dock = FTransform::Identity;
     FVector Contact = FVector::ZeroVector;
     double Start = -1., Delay = 0., Facing = 1.;
@@ -45,5 +49,6 @@ private:
     void Cue(UWorld& World, int32 Band);
     void Heat(UWorld& World, double Age);
     void Debris(double Age);
+    void Flex(UWorld& World, double T);
     void Quiet();
 };

@@ -1001,6 +1001,7 @@ void AGulfCharacter::BladeView(double Now)
 
 void AGulfCharacter::StowHandTools()
 {
+    DropToss();
     Volley.Cancel();
     StowBlade();
     if (!BeanGrip) return;
@@ -1090,7 +1091,8 @@ void AGulfCharacter::ThrowGrenade()
         Feedback(PalmText::Chinese() ? TEXT("店内禁止投掷") : TEXT("No throws indoors"));
         return;
     }
-    if (IsDead() || PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
+    if (Lob.Active() || IsDead() || bSwimming || bBailout || !IsPlayerControlled() ||
+        PalmStagger::IsDown(*this) || GetWorld()->GetTimeSeconds()<NextFire) return;
     if (Grenades<=0) { Feedback(TEXT("No grenades"),1.6f); return; }
     StowHandTools();
     if (!FacesShot()) { ShotWaits=2; return; }
@@ -1102,15 +1104,62 @@ void AGulfCharacter::ThrowGrenade()
         return;
     }
     EndFire();
+    Volley.Cancel();
+    ShotWaits=0;
+    const double Now=GetWorld()->GetTimeSeconds();
+    if (!Lob.Begin(Now,!bGrenadeHand)) return;
+    if (Lob.Quick)
+    {
+        bGrenadeHand=true;
+        RefitEquipment();
+    }
+    UE_LOG(LogTemp,Display,TEXT("PALM_TOSS wind t=%.3f quick=%d left=%d"),Now,int32(Lob.Quick),Grenades);
+}
+
+void AGulfCharacter::DropToss()
+{
+    if (!Lob.Active()) return;
+    const bool bRestore=Lob.Quick || Grenades<=0;
+    if (!Lob.Released)
+        UE_LOG(LogTemp,Display,TEXT("PALM_TOSS cancel t=%.3f left=%d"),GetWorld()->GetTimeSeconds(),Grenades);
+    if (Lob.Released) Equipment->SetHiddenInGame(false);
+    Lob.Reset();
+    if (bRestore && bGrenadeHand) { bGrenadeHand=false; RefitEquipment(); }
+}
+
+void AGulfCharacter::TickToss(double Now)
+{
+    if (!Lob.Active()) return;
+    const bool bClear=bGrenadeHand && IsPlayerControlled() && !IsDead() && !bSwimming && !bBailout &&
+        !BoardCar.IsValid() && BoardPace==0 && !IsWeaponWheelOpen() && ShopRow==INDEX_NONE &&
+        !PalmStagger::IsDown(*this) && (Grenades>0 || Lob.Released);
+    using EStep=FPalmLobClock::EStep;
+    const EStep Step=Lob.Advance(Now,bClear);
+    if (Step==EStep::None) return;
+    if (Step!=EStep::Release) { DropToss(); return; }
+
+    // Re-evaluate the actor's current position and facing on the release
+    // frame. Turning behind a wall cannot resurrect the earlier clear path.
+    const FPalmToss Toss(*this);
+    const auto* Store=FPalmArmory::Find(GetWorld());
+    if (!Toss.Clear || (Store && Store->InShowroom(GetActorLocation())))
+    {
+        Lob.Released=false;
+        UE_LOG(LogTemp,Display,TEXT("PALM_TOSS blocked left=%d phase=release"),Grenades);
+        Feedback(PalmText::Chinese()?TEXT("投掷受阻   ·   离开掩体再扔"):TEXT("Move clear before throwing"),1.3f);
+        DropToss();
+        return;
+    }
+    EndFire();
+    Equipment->SetHiddenInGame(true);
     --Grenades;
-    NextFire=GetWorld()->GetTimeSeconds()+.8f;
+    NextFire=Now+.8;
     APalmArcadeProjectile::Launch(this,Toss.Start,Toss.Way,true);
     PalmAction::Sound(this,TEXT("grenade_throw"));
     const int32 WasLevel=WantedLevel; const float WasHeat=Heat; WantedNowShot(PalmWantedNow::Least(true));
     ReportCrime(18.f);
     LastThreat=GetWorld()->GetTimeSeconds();
     WantedNowSaid(TEXT("grenade"),WasLevel,WasHeat);
-    if (bGrenadeHand && Grenades<=0) { bGrenadeHand=false; RefitEquipment(); }
 }
 
 void AGulfCharacter::GrenadeAtWheel()
@@ -1151,7 +1200,7 @@ void AGulfCharacter::Holster()
     PalmAction::Sound(this,TEXT("weapon_switch"),.4f);
     Volley.Cancel();
     if (IsBeanInHand() || bBlade) { StowHandTools(); return; }
-    if (bGrenadeHand) { bGrenadeHand=false; bFiring=false; RefitEquipment(); return; }
+    if (bGrenadeHand) { DropToss(); bGrenadeHand=false; bFiring=false; RefitEquipment(); return; }
     bHolstered=!bHolstered; bFiring=false; ReloadEnds=0.;
     if (bHolstered) EndAim();
     RefitEquipment();
@@ -1307,7 +1356,7 @@ void AGulfCharacter::TickWeaponWheel()
         Camera->PostProcessBlendWeight=Alpha;
     }
     else GradeOff();
-    if (bGrenadeHand && (Grenades<=0 || !FPalmWeaponWheel::Enabled())) { bGrenadeHand=false; RefitEquipment(); }
+    if (bGrenadeHand && !Lob.Active() && (Grenades<=0 || !FPalmWeaponWheel::Enabled())) { bGrenadeHand=false; RefitEquipment(); }
 }
 void AGulfCharacter::GetWheelView(FPalmWheelView& Out) const
 {
@@ -1457,6 +1506,7 @@ bool AGulfCharacter::LauncherLine(FVector& From, FVector& Way, FVector& Aim, boo
 
 void AGulfCharacter::RefitEquipment()
 {
+    if (Lob.Released) Equipment->SetHiddenInGame(true);
     if (ViewGrip->GetStaticMesh()) ViewGrip->SetStaticMesh(nullptr);
     if (FPalmWeaponFit::Refit(*this,Arsenal[Slot].Id)) return;
     const bool First=bFirstPerson && !bBailout;
@@ -2128,6 +2178,7 @@ void AGulfCharacter::Tick(float Dt)
     if (ShopRow != INDEX_NONE && !FPalmArmory::CanTrade(*this)) FPalmArmory::Leave(*this, false);
     if (!IsPlayerControlled() || IsDead() || bBailout || bSwimming || BoardCar.IsValid() || BoardPace!=0)
         Volley.Cancel();
+    TickToss(Now);
     EaseAim(Dt);
     if (bFirstPerson && !bBailout && !bSwimming && Equipment->GetAttachParent()==Camera)
         FitFirstPerson();

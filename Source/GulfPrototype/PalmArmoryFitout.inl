@@ -13,6 +13,7 @@ constexpr double Bull = 158.;
 FVector Local(double R, double Up, double Out) { return FVector(Out,-R,Up); }
 FVector Rack(int32 Row)
 {
+    if (Row == PalmArmory::Bean) return FVector(-198.,122.,-608.);
     if (Row == PalmArmory::Vest) return FVector(60.,157.,-706.);
     if (Row == PalmArmory::Grenade) return FVector(60.,225.,-712.);
     // Longest items stand alone with clear space around the muzzle.
@@ -176,7 +177,7 @@ struct FFitout
             M.Box({-275,Up,-734},{400,2.4,17},Ink::Wood);
             Band({-275,Up-3,-717},{397,.75,.75},Ink::Warm);
         }
-        for (int32 I=0; I<8; ++I)
+        for (int32 I=0; I<=PalmArmory::Vest; ++I)
         {
             const FVector C=Rack(I);
             // The six silhouettes have different balance points. Rubber
@@ -222,6 +223,19 @@ struct FFitout
             M.Box({R,75,-551},{12,1,2.5},Ink::Brass);
             M.Box({R,35,-551},{19,1,2.5},Ink::Navy);
         }
+        // The produce has its own felt-lined counter tray, clear of the
+        // firearm row and viewed from above when selected.
+        const FVector Tray=Rack(PalmArmory::Bean);
+        M.Box({Tray.X,108.,Tray.Z},{70.,2.5,28.},Ink::Wood);
+        M.Box({Tray.X,111.,Tray.Z},{68.,.52,26.},Ink::Navy);
+        for (double Side : {-1.,1.})
+        {
+            M.Box({Tray.X+Side*69.,113.,Tray.Z},{1.5,4.,28.},Ink::Brass);
+            M.Box({Tray.X,113.,Tray.Z+27.*Side},{69.,4.,1.},Ink::Walnut);
+            M.Box({Tray.X+Side*27.,114.,Tray.Z},{2.9,2.75,16.},Ink::Slate);
+        }
+        M.Box({Tray.X-56.,120.,Tray.Z+27.},{9.,10.,2.},Ink::Teal);
+        TideNeon::Sign(M,TEXT("N"),{Tray.X-56.,120.,Tray.Z+29.5},13.,Ink::Cream,true,.058);
         // A recessed service return along the left wall keeps the clerk out
         // of every inspection camera and the aisle to the practice bays.
         Solid({-480,48,-371},{36,48,183},Ink::Walnut);

@@ -80,7 +80,7 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
             Hot |= 1<<I;
             Cue(World,I);
         }
-        const bool Live = T<1.37;
+        const bool Live = T<1.71;
         for (int32 L=0; L<2; ++L)
         {
             auto* Part = Parts[PalmRiftKit::Heat+2*I+L].Get();
@@ -88,10 +88,10 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
         }
         if (!Live) continue;
         const double White = FMath::Exp(-8.9*T);
-        const double Red = FMath::Exp(-3.1*T)*(1.-FMath::SmoothStep(.89,1.37,T));
+        const double Red = FMath::Exp(-2.44*T)*(1.-FMath::SmoothStep(1.05,1.71,T));
         if (auto* Skin = Edge[I].Get())
         {
-            const FLinearColor Steel(float(152.*White+28.*Red),float(66.*White+3.9*Red),float(13.*White+.42*Red));
+            const FLinearColor Steel(float(104.*White+27.*Red),float(46.*White+2.5*Red),float(9.*White+.21*Red));
             Skin->SetVectorParameterValue(TEXT("Glow"),Steel*FMath::Lerp(1.f,.075f,Night));
         }
         if (White>Bright)
@@ -106,8 +106,11 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
         const bool Show = Peak>.015;
         if (Show)
         {
-            Light->SetWorldLocation(Leading+FVector(-Facing*34.,0.,17.));
-            Light->SetIntensity(float(Peak*FMath::Lerp(780.,3.8,double(Night))));
+            // Let the seam do the glowing. A narrow grazing spill leaves
+            // the player's hand, stamped stripes and track teeth readable.
+            Light->SetWorldLocation(Leading+FVector(-Facing*28.,0.,11.));
+            const double Day = 1.-double(Night);
+            Light->SetIntensity(float(Peak*FMath::Lerp(.34,31.,Day*Day)));
         }
         if (Light->GetVisibleFlag()!=Show) Light->SetVisibility(Show);
     }
@@ -182,6 +185,8 @@ void FPalmRiftTank::Tick(double Now)
             Fx->Sparks(Contact,FVector(-.72*Facing,.32,.61),540.f,179.f,28,float(Dock.GetLocation().Z));
     }
     if (Beat(2,.068)) UPalmSound::Play(World,TEXT("metal_crunch"),Mid,.61f,1.19f);
+    // At low rates the last front and the release can share a frame.
+    Heat(*World,Age);
     if (Beat(4,PalmRift::Release))
     {
         UPalmSound::Play(World,TEXT("car_crash_heavy"),Mid,.69f,.69f);
@@ -193,7 +198,6 @@ void FPalmRiftTank::Tick(double Now)
     if (Beat(16,1.055)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-FVector(156.*Facing,34.,106.),.27f,.74f);
     if (Beat(32,1.288)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-FVector(180.*Facing,-37.,110.),.19f,1.13f);
 
-    Heat(*World,Age);
     Debris(Age);
     if (T>=0.)
     {

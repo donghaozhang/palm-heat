@@ -98,6 +98,7 @@ void WalkPorch(FMade& Made, const PalmBoardwalk::FLease& Lot, double Half)
     const double W = bWide ? 179. : 148.;
     // No solid panel across the void below. The original vestibule,
     // ceiling, side returns and recessed doors remain open down to the step.
+    Made.Bodies.Emplace(FVector(-19., -Half, 330.), FVector(18., Half, 395.));
     F.Slab(-Half, Half, 331., 392., -20., 11., bWide ? K::RoseStone : K::ShellStone, 2.);
     F.Bar(-Half, Half, 330., 336., 8., 17., I::Brass);
     F.Bar(-Half, Half, 389., 395., 8., 17., I::Brass);
@@ -139,10 +140,23 @@ void WalkPorch(FMade& Made, const PalmBoardwalk::FLease& Lot, double Half)
     }
 }
 
+// Small steps follow the slope. A solid box to ground level would
+// prevent walking under the fabric and would stop rays in empty air.
+void CanvasBounds(FMade& Made, double Half, double Low, double Front, double Reach, double Drop)
+{
+    for (int32 I = 0; I < 6; ++I)
+    {
+        const double A = I / 6., B = (I+1.) / 6.;
+        Made.Bodies.Emplace(FVector(Front + A*Reach, -Half, Low - B*Drop - 2.6),
+            FVector(Front + B*Reach, Half, Low - A*Drop + .65));
+    }
+}
+
 void WalkFascia(FMade& Made, const PalmBoardwalk::FLease& Lot, double Half, const FScheme& Finish)
 {
     const FMason F{Made.Far};
     const bool bShade = Lot.Fit == PalmBoardwalk::EFit::Patio;
+    Made.Bodies.Emplace(FVector(-19., -Half, 323.), FVector(21., Half, 382.));
     F.Slab(-Half, Half, 325., 382., -20., 13., Finish.Frame, 2.2);
     F.Board(0., 355., 174., 21.75, 12., 22., Lot.Name, Finish.Iron, false);
     F.Bar(-Half, Half, 323., 327., 6., 25., EPalmInk::Brass, .8);
@@ -154,6 +168,7 @@ void WalkFascia(FMade& Made, const PalmBoardwalk::FLease& Lot, double Half, cons
     }
     if (bShade)
     {
+        CanvasBounds(Made, Half - 16., 317., -8., 116., 41.);
         Awning(F, Made, -Half + 16., Half - 16., 317., -8., 116., 41., Finish.Cloth, Finish.Iron);
         ++Made.Awnings;
     }
@@ -197,12 +212,14 @@ void WalkShop(const FWall& Wall, FMade& Made)
     ++Made.Signs;
     if (bAwning)
     {
+        CanvasBounds(Made, W - 14., 261., 28., bGarden ? 84. : 119., 29.);
         Awning(F, Made, -W + 14., W - 14., 261., 28., bGarden ? 84. : 119., 29., Finish.Cloth, Finish.Iron);
         ++Made.Awnings;
     }
     else
     {
         const double Edge = bKiosk ? 77. : 106.;
+        Made.Bodies.Emplace(FVector(28., -W + 5., 252.), FVector(Edge, W - 5., 261.));
         F.Slab(-W + 5., W - 5., 252., 261., 25., Edge, bKiosk ? K::Walnut : K::Flutes, 1.);
         F.Shine(-W + 9., W - 9., 254., 256., Edge, Edge + 1.4, Finish.Neon);
         for (double X : {-W + 65., W - 65.})

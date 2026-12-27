@@ -21,4 +21,6 @@ void Prepare();
 bool Assemble(UObject* Owner, FPackage& Out);
 void Drive(UStaticMeshComponent* Body, TConstArrayView<TObjectPtr<UStaticMeshComponent>> Wheel,
            TConstArrayView<TObjectPtr<UStaticMeshComponent>> Detail, float Steer, bool bStop, bool bRunning);
+/** Rain and daylight for one that is parked: it does not tick, so nobody drives it. */
+void Refresh(UStaticMeshComponent* Body);
 }

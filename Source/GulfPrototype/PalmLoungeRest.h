@@ -30,7 +30,8 @@ private:
     float Look = 0.f;
     float Tilt = 0.f;
     bool bUp = false;
-    bool bReleased = false;
+    bool bReleased = false;     // no key to walk with has been down for a moment since he sat down
+    bool bHeld = false;
     bool bFirst = false;
     bool bHidden = false;
     bool bStill = false;

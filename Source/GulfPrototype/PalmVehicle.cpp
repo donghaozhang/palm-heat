@@ -12,6 +12,8 @@
 #include "PalmStagger.h"
 #include "PalmTurns.h"
 #include "PalmVehicleCabin.h"
+#include "PalmCalima.h"
+#include "PalmDriverFit.h"
 #include "PalmWorldDamage.h"
 #include "PalmHullFit.h"
 
@@ -255,7 +257,44 @@ bool APalmVehicle::Configure(const FString& Requested)
     if (PackRow && !PalmVehicleCabin::FindPackSeat(Id))
         UE_LOG(LogTemp,Error,TEXT("PALM_FLEET_ERROR id=%s what=pack-seat-row-missing body=%s"),*Id,PackRow->Body);
     const FString Prefix=TEXT("/Game/PalmVehicles/")+Id+TEXT("/SM_")+Id;
-    if (!PackRow && !ConfigureDoors(Prefix))
+    const bool bCalima=Id==TEXT("Calima");
+    if (bCalima)
+    {
+        PalmCalima::FPackage Kit;
+        if (!PalmCalima::Assemble(this,Kit) || Model->Parts.Num()!=4) return false;
+        const auto Attach=[this,&Kit](FName Name,int32 K)
+        {
+            auto* Piece=NewObject<UStaticMeshComponent>(this,Name);
+            AddInstanceComponent(Piece);
+            Piece->SetupAttachment(ModelRoot);
+            Piece->SetMobility(EComponentMobility::Movable);
+            Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Piece->SetGenerateOverlapEvents(false);
+            Piece->SetStaticMesh(Kit.Mesh[K]);
+            Piece->SetRelativeLocationAndRotation(Kit.Hinge[K],FRotator(0,180,0));
+            Piece->RegisterComponent();
+            return Piece;
+        };
+        Body->SetStaticMesh(Kit.Mesh[0]);
+        LeftDoor=Attach(TEXT("Door_L"),1);
+        RightDoor=Attach(TEXT("Door_R"),2);
+        for (int32 K=0; K<4; ++K)
+        {
+            const FPartDescription& Wheel=Model->Parts[K];
+            if (!Kit.Hinge[K+3].Equals(Wheel.Offset,.1)) return false;
+            Parts.Add(Attach(Wheel.Name,K+3));
+            PartNames.Add(Wheel.Name);
+            RoadWheels.Add({Wheel.Offset,Parts.Num()-1});
+            if (Wheel.Offset.X>0.) Road.FrontAxle=Wheel.Offset.X;
+            else Road.RearAxle=-Wheel.Offset.X;
+        }
+        Extras.Add(Attach(TEXT("CalimaSteering"),7));
+        for (int32 K=0; K<4; ++K)
+            Extras.Add(Attach(FName(*FString::Printf(TEXT("CalimaCalliper_%d"),K)),K+8));
+        Tags.AddUnique(TEXT("Calima"));
+        PalmCalima::Drive(Body,Parts,Extras,0.f,false,false);
+    }
+    else if (!PackRow && !ConfigureDoors(Prefix))
     {
         UStaticMesh* Mesh=LoadObject<UStaticMesh>(nullptr,*Prefix);
         if (!Mesh)
@@ -273,7 +312,7 @@ bool APalmVehicle::Configure(const FString& Requested)
     HullExtentOld=FVector(Dimensions.X*.43f,Dimensions.Y*.43f,FMath::Max(12.f,GroundOffset-SkinClearance));
     Hull->SetBoxExtent(FPalmHullFit::Extent(*this));
     ModelRoot->SetRelativeLocation(FVector(0,0,-GroundOffset));
-    for(const FPartDescription& Part:Model->Parts)
+    if (!bCalima) for(const FPartDescription& Part:Model->Parts)
     {
         if (PackRow)
         {
@@ -1320,6 +1359,13 @@ void APalmVehicle::Animate(float Dt)
         FMath::RInterpTo(ModelRoot->GetRelativeRotation(), BodyAttitude, Dt, 5.f));
     UPalmCarWreck::After(*this, Dt);
     if (bSprung) FPalmRide::Wheels(*this);
+    if (ActorHasTag(TEXT("Calima")))
+    {
+        const bool bSlowing=bBrake || (Speed>120.f && Throttle<-.1f);
+        PalmCalima::Drive(Body,Parts,Extras,Road.SteerAngle,bSlowing,Driver!=nullptr);
+        if (Rider && Driver && !IsBoarding() && FPalmDriverFit::On())
+            FPalmDriverFit::Steer(*Rider,GetBodyKey(),Road.SteerAngle*3.2f);
+    }
     FTransform Frame = ModelRoot->GetComponentTransform();
     if (Kind == EPalmVehicleKind::Bike)
     {

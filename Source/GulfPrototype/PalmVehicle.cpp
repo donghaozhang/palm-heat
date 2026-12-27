@@ -31,6 +31,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "GulfCharacter.h"
 #include "PalmController.h"
+#include "PalmCoastMission.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
@@ -586,6 +587,9 @@ APalmVehicle* APalmVehicle::FindNearest(const ACharacter* C,float MaxDistance)
     if (!C || !C->GetWorld()) return nullptr;
     APalmVehicle* Best=nullptr;
     float Nearest=MaxDistance;
+    const auto* PlayerPC = Cast<APalmController>(C->GetController());
+    const auto* Run = PlayerPC ? PlayerPC->GetCoastRun() : nullptr;
+    const auto* Marked = Run && Run->State.Phase == FPalmCoastRun::EPhase::Switch ? Run->GetRide() : nullptr;
     for(TActorIterator<APalmVehicle> It(C->GetWorld());It;++It)
     {
         auto* V=*It;
@@ -596,6 +600,19 @@ APalmVehicle* APalmVehicle::FindNearest(const ACharacter* C,float MaxDistance)
         if(FMath::Abs(Local.Z)>400.f) continue;
         const FVector Extent=V->Hull->GetUnscaledBoxExtent();
         const float Dist=FVector2D(FMath::Max(FMath::Abs(Local.X)-Extent.X,0.),FMath::Max(FMath::Abs(Local.Y)-Extent.Y,0.)).Size();
+        // The hand-off marker is advisory outside interaction range. Prefer
+        // its door only when visible on foot, without reaching through a
+        // wall or another car. BeginCarEntry still plans the walk and checks
+        // the door, occupants and ground exactly as in free roam.
+        if(V==Marked && Dist<MaxDistance && !V->IsBoarding() && !V->IsHidden() &&
+            V->GetActorEnableCollision() && !V->IsInTraffic() && V->GetSpeedKmh()<=2.8f)
+        {
+            FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmEscapeBoard),false,C);
+            Q.AddIgnoredActor(V);
+            const FVector Door = V->GetActorLocation() + FVector(0.,0.,24.);
+            if (!C->GetWorld()->SweepTestByChannel(Position,Door,FQuat::Identity,ECC_Pawn,
+                FCollisionShape::MakeSphere(8.f),Q)) return V;
+        }
         if(Dist<Nearest){Nearest=Dist;Best=V;}
     }
     return Best;

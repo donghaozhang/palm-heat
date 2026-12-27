@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "PalmMotion.h"
 #include "PalmBurstClock.h"
+#include "PalmLobClock.h"
 #include "PalmVolley.h"
 #include "PalmIncoming.h"
 #include "PalmStreetSight.h"
@@ -103,6 +104,7 @@ public:
     UFUNCTION(BlueprintPure) int32 GetGrenades() const { return Grenades; }
     void GrenadeAtWheel();
     bool IsGrenadeInHand() const { return bGrenadeHand; }
+    double TossAge(double Now) const { return Lob.Age(Now); }
     bool IsBladeInHand() const { return bBlade; }
     bool CanYieldToPolice(double Now) const
     {
@@ -163,6 +165,7 @@ private:
     FVector LastKnownPosition = FVector::ZeroVector;
     double SeenAt = -1000., NextFire = 0., ReloadEnds = 0., DeathEnds = 0., HintEnds = 0.;
     FPalmBurstClock BurstClock;
+    FPalmLobClock Lob;
     FPalmVolley Volley;
     FPalmStreetSight StreetSight;
     FPalmIncoming Incoming;
@@ -236,6 +239,7 @@ private:
     bool bStarterPending = false;
     void PurchaseStock();
     void Interact(); void Greet(); void Taunt(); void Melee(); void ThrowGrenade();
+    void TickToss(double Now); void DropToss();
     void StartFire(); void EndFire(); void FireOnce(); void Reload(); void Holster(); void ReleaseHolsterKey();
     void WheelOn(); void WheelOff(); void NextWeapon(); void PreviousWeapon(); void SelectSlot(int32 Index);
 

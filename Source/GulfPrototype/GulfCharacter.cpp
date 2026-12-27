@@ -763,7 +763,10 @@ const TCHAR* AGulfCharacter::GetPrompt() const
     Prompt = TEXT("");
     if (IsDead() || !InputEnabled() || BoardCar.IsValid() || !GetCharacterMovement()->IsMovingOnGround()) return Prompt;
     if (FPalmArmory::CanTrade(*this))
-        return Prompt = PalmText::Chinese() ? TEXT("F  ·  武器商店") : TEXT("F  ·  Browse arms");
+    {
+        static const FString Counter = FString(TEXT("F  ·  ")) + FPalmArmory::Brand;
+        return Prompt = *Counter;
+    }
     if (APalmVehicle::FindNearest(this)) return Prompt = TEXT("F  ·  Get in");
     const APalmPopulation* Pop = APalmPopulation::Find(GetWorld());
     const APalmPed* Ped = Pop ? Pop->Closest(GetActorLocation(), 320.f) : nullptr;
@@ -913,7 +916,7 @@ void AGulfCharacter::SelectSlot(int32 Index)
     if (IsDead() || Index<0 || Index>=UE_ARRAY_COUNT(Arsenal)) return;
     if (!PalmArmory::Has(OwnedArms, Index))
     {
-        Feedback(PalmText::Chinese() ? TEXT("尚未购入  ·  请到武器店") : TEXT("Available at TIDE ARMS"), 1.6f);
+        Feedback(FString(PalmText::Chinese() ? TEXT("尚未购入  ·  请到 ") : TEXT("Available at ")) + FPalmArmory::Brand, 1.6f);
         return;
     }
     if (Slot!=Index || bHolstered || bGrenadeHand) PalmAction::Sound(this,TEXT("weapon_switch"),.5f);

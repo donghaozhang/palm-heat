@@ -181,7 +181,47 @@ struct FDetailHUD
         // If the camera sees over a car but the actual barrel cannot,
         // replace the cross with a slashed ring. This is a sight check,
         // never a prompt to score a hit through the obstacle.
-        if (bAim && Gun > 0 && Gun <= 5 && Hero->BarrelCovered())
+        if (bAim && Hero->IsGrenadeInHand())
+        {
+            const FPalmToss Toss(*Hero);
+            TArray<FVector,TInlineAllocator<48>> Dots;
+            const bool Contact=Toss.Preview(*Hero,Dots);
+            if (!Toss.Clear)
+            {
+                Notice(PalmText::Chinese()?TEXT("前方有遮挡，离开掩体再投掷"):TEXT("MOVE CLEAR TO THROW"),1480,37,Clear);
+                return;
+            }
+            FVector Previous=FVector::ZeroVector;
+            for (int32 I=0;I<Dots.Num();++I)
+            {
+                const FVector Screen=Hud->Project(Dots[I]);
+                const FVector P((Screen.X-Origin.X)/Scale,(Screen.Y-Origin.Y)/Scale,Screen.Z);
+                if (P.Z>0. && P.X>40. && P.X<3800. && P.Y>40. && P.Y<2120.)
+                {
+                    if (Previous.Z>0. && I%2!=0 && FVector::DistSquared2D(P,Previous)<FMath::Square(420.))
+                    {
+                        Line(Previous.X,Previous.Y,P.X,P.Y,9,0x141011,.58f*Opacity);
+                        Line(Previous.X,Previous.Y,P.X,P.Y,4,0xffd18a,.97f*Opacity);
+                    }
+                    if (I==Dots.Num()-1)
+                    {
+                        const uint32 Tone=Contact?0xffc274:0xefefe4;
+                        for (int32 K=0;K<28;++K)
+                        {
+                            const double A=K*UE_DOUBLE_TWO_PI/28., B=(K+1)*UE_DOUBLE_TWO_PI/28.;
+                            Line(P.X+20.*FMath::Cos(A),P.Y+20.*FMath::Sin(A),
+                                P.X+20.*FMath::Cos(B),P.Y+20.*FMath::Sin(B),5,Tone,Opacity);
+                        }
+                        const bool Zh=PalmText::Chinese();
+                        Text(Contact?(Zh?TEXT("首次碰撞"):TEXT("FIRST CONTACT")):
+                            (Zh?TEXT("空中"):TEXT("AIR")),P.X,P.Y+38,28,Tone,.93f,1);
+                    }
+                }
+                Previous=P;
+            }
+            return;
+        }
+        if (bAim && Gun > 0 && Hero->BarrelCovered())
         {
             constexpr int32 Sides = 16;
             for (int32 Layer = 0; Layer < 2; ++Layer)
@@ -204,7 +244,17 @@ struct FDetailHUD
         // In whole pixels: at other sizes one line would come out thicker than the next.
         auto Pixels = [this](float Size) { return FMath::Max(1, FMath::RoundToInt(Size * Scale)); };
         // Anchor the centre. The outer strokes respond only to a live round.
-        const float Recoil = Hero->ShotBloom();
+        const float Recoil = Hero->ShotBloom()+Hero->CurrentBloom()*34.f+
+            (Gun==PalmArmory::Twin+1?14.f:0.f);
+        if (bAim && Gun==PalmArmory::Marksman+1)
+        {
+            for (int32 K : {-3,-2,-1,1,2,3})
+            {
+                const float D=K*36.f, H=FMath::Abs(K)==3?13.f:7.f;
+                Line(1920.f+D,1080.f-H,1920.f+D,1080.f+H,4,0x120f0c,.8f*Opacity);
+                Line(1920.f+D,1080.f-H,1920.f+D,1080.f+H,2,0xffecd0,.92f*Opacity);
+            }
+        }
         const int32 Thick = Pixels(4), Long = Pixels(16), Gap = Pixels((bAim ? 12.f : 22.f) + Recoil), Rim = Pixels(2);
         const int32 X = FMath::RoundToInt(Origin.X + 1920. * Scale - Thick * .5), Y = FMath::RoundToInt(Origin.Y + 1080. * Scale - Thick * .5);
         auto Bar = [&](int32 AtX, int32 AtY, int32 W, int32 H)

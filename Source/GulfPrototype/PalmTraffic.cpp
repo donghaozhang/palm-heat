@@ -1313,7 +1313,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
     float NarrowStood = 0.f;
     uint32 NarrowId = 0, Lets = 0, BackFor = 0;
     double BackBy = 0.;
-    double TracksEdge = 0., TracksOff = 0., TracksComes = 0., TracksAt = 0.;        // the near side of a crawler that comes at him, how far it is, and what his flank has to it
+    double TracksEdge = 0., TracksOff = 0., TracksComes = 0., TracksAt = 0., TracksDrift = 0.;        // the near side of a crawler that comes at him, how far it is, what his flank has to it, and how fast it comes over to his side
     bool bTracks = false;
     for (const FPalmTrafficState::FCar& Each : FPalmTrafficNear(T, Me))
     {
@@ -1380,9 +1380,12 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             const auto* const Tank = Cast<APalmMantisPawn>(X);
             const double Comes = FMath::Min(O.Goes, Tank ? FVector2D::DotProduct(Its, Way) * double(Tank->TrackApproach()) : 0.);
             const double Meets = Between / FMath::Max(1., Speed - Comes);
-            if (Comes > -150. || Meets > 5.) continue;
+            // Once he is going over, and there is room, he goes through with it, also if the crawler stops: he would only pull in again right before it.
+            const bool bKeeps = P.bTracks && P.bFits && Now < P.ShyUntil && Comes < 60.;
+            if ((Comes > -150. && !bKeeps) || Meets > 5.) continue;
             Shy = FMath::Max(Shy, FMath::Clamp(Own.Y + 80. - O.Span.Right, 60., 260.));
             bTracks = true;
+            TracksDrift = Tank ? -FVector2D::DotProduct(Its, ToLeft) * double(Tank->TrackApproach()) : 0.;
             TracksEdge = O.Span.Right; TracksComes = -Comes; TracksAt = Between;
             TracksOff = O.Span.Right - FPalmTrackBerth::Flank(Beside, Straight, FVector2D::DotProduct(FVector2D(V.GetActorForwardVector()), ToLeft), Own.X, Own.Y);
             P.bHorn |= O.bHis && Meets < 3.;
@@ -1433,8 +1436,10 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             Shy = FPalmTrackBerth::Berth(TracksEdge, Shy, Own.Y);
             // Out past somebody, or on his way to the kerb, he does not go over for it yet: then he stops for it as he always did.
             const bool bOutYet = Me.Pass.Step == PalmManners::EPass::Beside || (Me.Pass.Step == PalmManners::EPass::Back && Me.Pass.bOut);
-            bFits = !bOutYet && Me.Phase == 0 && T.WorldTime >= V.CurbUntil && FPalmTrackBerth::Fits(TracksEdge, Shy, Own.Y);
-            ShyPace = FMath::Min(ShyPace, bFits ? FPalmTrackBerth::Pace(TracksAt, TracksComes, Beside + Shy, TracksOff)
+            // One that comes slantwise takes the room away as he looks at it. He holds back for that, unless it is upon him already.
+            const bool bStays = TracksDrift < 110. || (P.bTracks && P.bFits && Now < P.ShyUntil && TracksAt < 1.2 * FMath::Max(1., Speed + TracksComes));
+            bFits = !bOutYet && bStays && Me.Phase == 0 && T.WorldTime >= V.CurbUntil && FPalmTrackBerth::Fits(TracksEdge, Shy, Own.Y);
+            ShyPace = FMath::Min(ShyPace, bFits ? FMath::Min(FPalmTrackBerth::Pace(TracksAt, TracksComes, Beside + Shy, TracksOff), TracksComes < 150. ? 560. : 1000.)
                 : TracksEdge - Beside - Own.Y > 20. ? 560. : TracksAt < FMath::Max(1., Speed + TracksComes) ? 0. : 500.);
             if (!P.bTracks || Now > P.ShyUntil)
                 UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH car=%s number=%u beside=%.0f shy=%.0f edge=%.0f gap=%.0f ahead=%.0f kmh=%.1f pace=%.0f fits=%d t=%.2f at=(%.0f,%.0f)"),

@@ -253,13 +253,48 @@ float APalmPed::TakeDamage(float Damage,const FDamageEvent& Event,AController* S
     return Applied;
 }
 
+void APalmPed::LoseGrip(const AGulfCharacter& Hero,double Now)
+{
+    // Clearing a hold does not warp the pawn or disable either capsule.
+    // Look for a free shoulder beside the player's intended path. The
+    // ordinary walking solver still checks steps, slope and moving cars.
+    const FVector At=GetActorLocation();
+    const FVector Away=(At-Hero.GetActorLocation()).GetSafeNormal2D();
+    const FVector Want=Hero.GetLastMovementInputVector().GetSafeNormal2D();
+    const FVector Side=FVector::CrossProduct(FVector::UpVector,Want);
+    const auto* Body=GetCapsuleComponent();
+    const FCollisionShape Size=FCollisionShape::MakeCapsule(
+        Body->GetScaledCapsuleRadius(),Body->GetScaledCapsuleHalfHeight()-3.f);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmLoseGrip),false,this);
+    Sidestep=FVector::ZeroVector;
+    double Best=0.;
+    for (const FVector& Test : {Away*.55+Side,Away*.55-Side,Away})
+    {
+        const FVector Dir=Test.GetSafeNormal2D();
+        if (Dir.IsNearlyZero() || FVector::DotProduct(Dir,Away)<.05) continue;
+        FHitResult Wall;
+        const double Clear=GetWorld()->SweepSingleByChannel(Wall,At,At+Dir*151.,FQuat::Identity,
+            ECC_Pawn,Size,Query) ? Wall.Distance : 151.;
+        if (Clear<24.) continue;
+        const double Value=Clear*(.57+.43*FMath::Abs(FVector::DotProduct(Dir,Side)));
+        if (Value>Best) { Best=Value; Sidestep=Dir; }
+    }
+    RecoverGripAt=Now+1.32;
+    ReachUntil=-1.;
+    ThinkTimer=.05f;
+    FPalmPoliceFire::Away(*this);
+    if (!Sidestep.IsNearlyZero() && GetCharacterMovement()->IsMovingOnGround())
+        GetCharacterMovement()->AddImpulse(Sidestep*157.,true);
+    UE_LOG(LogTemp,Display,TEXT("PALM_CUFF evade officer=%d side=%s t=%.3f"),Index,*Sidestep.ToCompactString(),Now);
+}
+
 void APalmPed::CheckHold()
 {
     // Awareness is sampled on the AI cadence. The actual hand-to-torso
     // test must stay clear every frame, including the officer's own cover.
     const double Now=GetWorld()->GetTimeSeconds();
     AGulfCharacter* Hero=Player.Get();
-    bool Reach=bChasing && !bAtCar && Now<=ReachUntil && Hero && Hero->IsPlayerControlled() &&
+    bool Reach=bChasing && !bAtCar && Now>=RecoverGripAt && Now<=ReachUntil && Hero && Hero->IsPlayerControlled() &&
         Hero->GetWantedLevel()>0 && !Hero->IsDead() && !IsHidden() && !IsCrouched();
     double Gap=0.;
     if (Reach)
@@ -279,8 +314,11 @@ void APalmPed::CheckHold()
     }
     const double Before=Restraint.Since;
     const bool WasHolding=Before>=0. && !Restraint.Running;
-    const auto Result=Restraint.Sample(Now,Reach,Reach?Hero->GetVelocity().Size2D():0.);
+    const auto Result=Restraint.Sample(Now,Reach,Reach?Hero->GetVelocity().Size2D():0.,
+        Reach && Hero->StrainingToMove());
     const bool Holding=Restraint.Since>=0. && !Restraint.Running;
+    if (Holding) Hero->FrameArrest(GetActorLocation(),Now);
+    if (Result==FPalmRestraint::EResult::Break && Hero) LoseGrip(*Hero,Now);
     if (Holding!=WasHolding || Result!=FPalmRestraint::EResult::None)
     {
         const TCHAR* Action=Result==FPalmRestraint::EResult::Arrest?TEXT("taken"):
@@ -410,6 +448,13 @@ void APalmPed::Tick(float Dt)
             GetCharacterMovement()->SetMovementMode(MOVE_Walking);
             Stamina=100.f; FleeLeft=0; NextStop();
         }
+        return;
+    }
+    if (IsOfficer() && RecoverGripAt-GetWorld()->GetTimeSeconds()>.77)
+    {
+        ConsumeMovementInputVector();
+        if (!Sidestep.IsNearlyZero()) AddMovementInput(Sidestep,1.f,true);
+        Motion.Update(*this,Dt);
         return;
     }
     ThinkTimer-=Dt;

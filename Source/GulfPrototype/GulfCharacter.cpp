@@ -163,13 +163,18 @@ AGulfCharacter::AGulfCharacter()
     Camera->SetupAttachment(Arm, USpringArmComponent::SocketName);
     Camera->FieldOfView = 78.f;
     ViewGrip=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ViewGrip"));
-    ViewGrip->SetupAttachment(Camera);
-    ViewGrip->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    ViewGrip->SetGenerateOverlapEvents(false);
-    ViewGrip->SetCanEverAffectNavigation(false);
-    ViewGrip->SetOnlyOwnerSee(true);
-    ViewGrip->SetCastShadow(false);
-    ViewGrip->SetReceivesDecals(false);
+    ViewSupport=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ViewSupport"));
+    ViewCarrier=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ViewCarrier"));
+    for (UStaticMeshComponent* Piece : {ViewGrip.Get(),ViewSupport.Get(),ViewCarrier.Get()})
+    {
+        Piece->SetupAttachment(Camera);
+        Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Piece->SetGenerateOverlapEvents(false);
+        Piece->SetCanEverAffectNavigation(false);
+        Piece->SetOnlyOwnerSee(true);
+        Piece->SetCastShadow(false);
+        Piece->SetReceivesDecals(false);
+    }
     Canopy = CreateDefaultSubobject<USceneComponent>(TEXT("Parachute"));
     Canopy->SetupAttachment(GetRootComponent());
     Canopy->SetVisibility(false);
@@ -1509,7 +1514,8 @@ bool AGulfCharacter::LauncherLine(FVector& From, FVector& Way, FVector& Aim, boo
 void AGulfCharacter::RefitEquipment()
 {
     if (Lob.Released) Equipment->SetHiddenInGame(true);
-    if (ViewGrip->GetStaticMesh()) ViewGrip->SetStaticMesh(nullptr);
+    for (UStaticMeshComponent* Piece : {ViewGrip.Get(),ViewSupport.Get(),ViewCarrier.Get()})
+        if (Piece->GetStaticMesh()) Piece->SetStaticMesh(nullptr);
     if (FPalmWeaponFit::Refit(*this,Arsenal[Slot].Id)) return;
     const bool First=bFirstPerson && !bBailout;
     if (bBlade && !bSwimming && !bBailout)
@@ -1559,12 +1565,34 @@ void AGulfCharacter::RefitEquipment()
     {
 
         Equipment->AttachToComponent(Camera,FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-        ViewGrip->SetStaticMesh(PalmPierArms::Find(PalmArmory::Sidearm(Slot)?TEXT("W_grip_short"):TEXT("W_grip_long")));
+        const bool Short=PalmArmory::Sidearm(Slot);
+        if (PalmArmory::RangeSafe(Slot))
+        {
+            ViewSupport->SetStaticMesh(PalmPierArms::Find(Short?TEXT("W_grip_brace"):
+                Slot==PalmArmory::Support?TEXT("W_grip_cradle"):TEXT("W_grip_support")));
+            if (ViewSupport->GetStaticMesh() && FPalmLoadPose::Split(Slot))
+            {
+                const FString Id=Arsenal[Slot].Id;
+                UStaticMesh* Body=PalmPierArms::Find(FString(TEXT("W_view_"))+Id);
+                UStaticMesh* Part=PalmPierArms::Find(FString(TEXT("W_load_"))+Id);
+                if (Body && Part)
+                {
+                    Mesh=Body;
+                    Equipment->SetStaticMesh(Body);
+                    ViewCarrier->SetStaticMesh(Part);
+                }
+            }
+            else if (Short && Slot!=1 && ViewSupport->GetStaticMesh())
+                ViewCarrier->SetStaticMesh(PalmPierArms::Find(TEXT("W_load_short")));
+        }
+        ViewGrip->SetStaticMesh(PalmPierArms::Find(Short || ViewSupport->GetStaticMesh()?
+            TEXT("W_grip_short"):TEXT("W_grip_long")));
         FitFirstPerson();
         const FBoxSphereBounds Bounds=Mesh->GetBounds();
-        UE_LOG(LogTemp,Display,TEXT("PALM_HAND slot=%d item=%s center=%s half=%s scale=%.3f grip=%d"),
+        UE_LOG(LogTemp,Display,TEXT("PALM_HAND slot=%d item=%s center=%s half=%s scale=%.3f grip=%d support=%d carrier=%d"),
             Slot,*Mesh->GetName(),*Bounds.Origin.ToCompactString(),*Bounds.BoxExtent.ToCompactString(),
-            Equipment->GetRelativeScale3D().X,ViewGrip->GetStaticMesh()?1:0);
+            Equipment->GetRelativeScale3D().X,ViewGrip->GetStaticMesh()?1:0,
+            int32(ViewSupport->GetStaticMesh()!=nullptr),int32(ViewCarrier->GetStaticMesh()!=nullptr));
     }
     else
     {

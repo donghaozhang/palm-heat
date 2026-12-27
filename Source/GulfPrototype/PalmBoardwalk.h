@@ -40,6 +40,46 @@ inline constexpr FLease Row[] = {
 };
 inline constexpr int Count = int(sizeof(Row) / sizeof(Row[0]));
 
+// Survey of the east-facing hotel windows on this side of the avenue.
+// These are world positions. The glazing at the blue hotel steps in by
+// 40 cm per floor, independently of the ground-floor arcade or lobby.
+struct FUpper
+{
+    int Tenant, X, Y, Z, Width, Height;
+};
+inline constexpr FUpper Rooms[] = {
+    {5,-1232,30883,708,214,163}, {6,-1232,31283,708,214,163},
+    {6,-1232,31683,708,214,163}, {7,-1232,32083,708,214,163},
+    {5,-1232,30883,1058,214,163}, {6,-1232,31283,1058,214,163},
+    {6,-1232,31683,1058,214,163}, {7,-1232,32083,1058,214,163},
+    {8,-1078,33870,618,383,183}, {10,-1078,35170,618,383,183},
+    {12,-1078,36270,618,383,183}, {14,-1078,37570,618,383,183},
+    {9,-1118,34370,968,383,183}, {11,-1118,35670,968,383,183},
+    {13,-1118,36770,968,383,183}, {15,-1118,38070,968,383,183},
+    {8,-1158,33670,1318,383,183}, {10,-1158,34870,1318,383,183},
+    {12,-1158,36070,1318,383,183}, {14,-1158,37470,1318,383,183}
+};
+inline constexpr int RoomCount=int(sizeof(Rooms)/sizeof(Rooms[0]));
+constexpr bool FloorsFit()
+{
+    for (int I=0; I<RoomCount; ++I)
+    {
+        const FUpper& A=Rooms[I];
+        if (A.Tenant<0 || A.Tenant>=Count || A.Width<90 || A.Height<85) return false;
+        const FLease& Ground=Row[A.Tenant];
+        if (A.Z-A.Height/2<Ground.Z+385 || A.X<Ground.X-35 || A.X>Ground.X+130) return false;
+        if (A.Y<Ground.Y-Ground.Width/2-28 || A.Y>Ground.Y+Ground.Width/2+28) return false;
+        for (int J=0; J<I; ++J)
+        {
+            const FUpper& B=Rooms[J];
+            if ((A.Z-B.Z)*2>=A.Height+B.Height+16 || (B.Z-A.Z)*2>=A.Height+B.Height+16) continue;
+            if ((A.Y-B.Y)*2<A.Width+B.Width+32 && (B.Y-A.Y)*2<A.Width+B.Width+32) return false;
+        }
+    }
+    return true;
+}
+static_assert(FloorsFit(), "Check the upper rooms against their original floor, glass and tenant");
+
 constexpr bool FramesFit()
 {
     for (int I = 0; I < Count; ++I)

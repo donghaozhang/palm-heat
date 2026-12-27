@@ -105,7 +105,26 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
             194,8,1.3f,White);
         if (Now - Shop->LastShot < 1.2)
             Print(Shop->LastPoints ? FString::Printf(TEXT("+%02d"), Shop->LastPoints) : FString(TEXT("MISS")), 426,7,1.25f,Pop,true);
-        Print(Zh ? TEXT("Tab / X  选枪     右键  瞄准     左键  试射     R  换弹") : TEXT("TAB / X   SELECT    RMB  AIM    LMB  FIRE    R  RELOAD"), 22,48,.87f,Muted);
+        using EFeed=FPalmRangeFeed::EPhase;
+        const auto State=Shop->Feed.Phase;
+        if (State==EFeed::Ready)
+            Print(Zh?TEXT("Tab / X  选枪    右键  瞄准    左键  试射    退格  收靶"):
+                TEXT("TAB / X  SELECT    RMB  AIM    LMB  FIRE    BKSP  RECALL"),18,48,.83f,Muted);
+        else if (State==EFeed::AtBench)
+        {
+            const int32 Sec=FMath::Max(0,FMath::CeilToInt(Shop->Feed.Dwell-(Now-Shop->Feed.Since)));
+            Print(FString::Printf(Zh?TEXT("验靶      退格  换纸送回       %d 秒后自动送回"):
+                TEXT("INSPECT    BKSP  FRESH SHEET    AUTO RETURN  %ds"),Sec),18,48,.86f,Mint);
+        }
+        else
+        {
+            const bool bIn=State==EFeed::Collect;
+            const float Part=float(Shop->Feed.Position(Now));
+            Print(bIn?(Zh?TEXT("收靶中    暂停射击"):TEXT("RECALLING    HOLD FIRE")):
+                (Zh?TEXT("送回中    暂停射击"):TEXT("RETURNING    HOLD FIRE")),18,48,.85f,Pop);
+            Block(257,58,193,4,TideInk(0x3d494b));
+            Block(257,58,193*(bIn?Part:1.f-Part),4,Mint);
+        }
         return false;
     }
     if (Current < 0 || Current >= Rows) return false;

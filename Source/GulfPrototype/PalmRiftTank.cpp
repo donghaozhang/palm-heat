@@ -14,9 +14,49 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "UObject/UObjectIterator.h"
 
 namespace PalmRift
 {
+// Low planting in the strip where the third-person camera passes. Keep
+// the original roots, indices, wind and collision. Never remove instances
+// from the map or change the beds in a game without this exhibit.
+static int32 Tend(UWorld* World, FVector At)
+{
+    const FBox Aisle(At+FVector(-1080.,-465.,-130.),At+FVector(-374.,381.,193.));
+    int32 Cut = 0;
+    for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It)
+    {
+        auto* Group = *It;
+        if (!IsValid(Group) || Group->GetWorld()!=World || !Group->IsRegistered()
+            || !Group->Bounds.GetBox().Intersect(Aisle)) continue;
+        const UStaticMesh* Plant = Group->GetStaticMesh();
+        if (!Plant || !Plant->GetName().Contains(TEXT("Shrub"))) continue;
+        const FBox Bounds = Plant->GetBoundingBox();
+        bool Changed = false;
+        for (int32 I=0; I<Group->GetInstanceCount(); ++I)
+        {
+            FTransform Root;
+            if (!Group->GetInstanceTransform(I,Root,true)) continue;
+            const FBox Crown = Bounds.TransformBy(Root);
+            if (!Crown.Intersect(Aisle) || Crown.Max.Z<At.Z+8.) continue;
+            const double Limit = FMath::Clamp(At.Z+6.-Root.GetLocation().Z,36.,67.);
+            const double Height = Crown.Max.Z-Root.GetLocation().Z;
+            if (Height<=Limit) continue;
+            const double Ratio = Limit/Height;
+            const double Spread = FMath::Sqrt(Ratio);
+            Root.SetScale3D(Root.GetScale3D()*FVector(Spread,Spread,Ratio));
+            if (Group->UpdateInstanceTransform(I,Root,true,false,true))
+            {
+                Changed = true;
+                ++Cut;
+            }
+        }
+        if (Changed) Group->MarkRenderStateDirty();
+    }
+    return Cut;
+}
+
 // In the model X runs from tail to nose, Y towards the sidewalk.
 // The trim uploader reverses both horizontal axes in the mesh.
 static void Blockers(UStaticMesh& Mesh, int32 Index)
@@ -148,11 +188,13 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
     Beam->SetLightColor(FLinearColor(1.f,.29f,.065f));
     Beam->SetCastShadows(false);
     Beam->SetIntensityUnits(ELightUnits::Candelas);
-    Beam->SetAttenuationRadius(245.f);
+    Beam->SetAttenuationRadius(151.f);
     Beam->SetSourceRadius(14.f);
     Beam->SetVisibility(false);
     Beam->RegisterComponent();
     Tank->Flash = Beam;
+    const int32 Low = PalmRift::Tend(Holder.GetWorld(),Tank->Dock.GetLocation());
+    UE_LOG(LogTemp,Display,TEXT("PALM_RIFT aisle plants=%d"),Low);
     UE_LOG(LogTemp,Display,TEXT("PALM_RIFT built=%d dock=%s chips=%d ms=%.1f"),Count,
         *Tank->Dock.GetLocation().ToCompactString(),int32(Tank->Flakes.IsValid()),(FPlatformTime::Seconds()-Began)*1000.);
     return Tank;

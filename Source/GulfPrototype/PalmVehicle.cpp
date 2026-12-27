@@ -286,6 +286,7 @@ bool APalmVehicle::Configure(const FString& Requested)
             const FPartDescription& Wheel=Model->Parts[K];
             if (!Kit.Hinge[K+3].Equals(Wheel.Offset,.1)) return false;
             Parts.Add(Attach(Wheel.Name,K+3));
+            Parts.Last()->SetReceivesDecals(false);     // what lies on the road stays there
             PartNames.Add(Wheel.Name);
             RoadWheels.Add({Wheel.Offset,Parts.Num()-1});
             if (Wheel.Offset.X>0.) Road.FrontAxle=Wheel.Offset.X;
@@ -352,6 +353,7 @@ bool APalmVehicle::Configure(const FString& Requested)
         PartNames.Add(Part.Name);
         if (IsRoadVehicle() && Part.Name.ToString().StartsWith(TEXT("Wheel_")))
         {
+            Component->SetReceivesDecals(false);
             RoadWheels.Add({Part.Offset, Parts.Num() - 1});
             if (Part.Offset.X > 0.) Road.FrontAxle = Part.Offset.X;
             else Road.RearAxle = -Part.Offset.X;
@@ -430,6 +432,7 @@ bool APalmVehicle::ConfigurePackBody()
     for (const FDrawnWheel& Wheel : Wheels)
     {
         Parts.Add(AddPiece(FName(Wheel.Name),Wheel.Mesh,Wheel.Offset));
+        Parts.Last()->SetReceivesDecals(false);
         PartNames.Add(FName(Wheel.Name));
         RoadWheels.Add({Wheel.Offset, Parts.Num() - 1});
     }

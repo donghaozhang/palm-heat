@@ -80,6 +80,9 @@ private:
     float HalfWay = 0.f;            // so far to each side of Home he walks; 0: as far as his role does
     FPalmRestraint Restraint;
     double ReachUntil = -1.;
+    double RecoverGripAt=-1.;
+    FVector Sidestep=FVector::ZeroVector;
+    void LoseGrip(const AGulfCharacter& Hero,double Now);
     void CheckHold();
     void Decide(float Step);
     void NextStop();

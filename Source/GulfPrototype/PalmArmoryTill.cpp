@@ -3,12 +3,19 @@
 #include "GulfCharacter.h"
 #include "PalmAction.h"
 #include "PalmController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "PalmShopFronts.h"
 #include "PalmStagger.h"
 #include "PalmText.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+
+static void CutToRack(const AGulfCharacter& Hero)
+{
+    if (const auto* Controller = Cast<APlayerController>(Hero.GetController()))
+        if (Controller->PlayerCameraManager) Controller->PlayerCameraManager->SetGameCameraCutThisFrame();
+}
 
 FPalmArmory* FPalmArmory::Find(const UWorld* World)
 {
@@ -42,6 +49,8 @@ void FPalmArmory::Browse(AGulfCharacter& Hero, int32 Row)
         Hero.RefitEquipment();
     }
     FPalmArmory* Shop = Find(Hero.GetWorld());
+    Shop->FocusStart = Hero.GetWorld()->GetTimeSeconds();
+    CutToRack(Hero);
     for (int32 I = 0; I < PalmArmory::Rows; ++I)
         if (auto* Card = Shop->Signal[I].Get()) Card->SetVisibility(I == Hero.ShopRow);
     PalmAction::Sound(&Hero, TEXT("weapon_switch"), bNew ? .42f : .18f);
@@ -93,6 +102,7 @@ void FPalmArmory::Leave(AGulfCharacter& Hero, bool bEquip)
     const bool bTake = bEquip && CanTrade(Hero);
     if (FPalmArmory* Shop = Find(Hero.GetWorld()))
         for (auto& Indicator : Shop->Signal) if (auto* Card = Indicator.Get()) Card->SetVisibility(false);
+    CutToRack(Hero);
     Hero.ShopRow = INDEX_NONE;
     Hero.ReceiptUntil = 0.;
     Hero.NextPromptAt = 0.;

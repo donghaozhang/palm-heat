@@ -1,0 +1,200 @@
+# Palm Heat. -PalmStarterKit. Measure extension, close clearance and a genuine miss from ten distances.
+# Validate the completed game log with Tools/Playtest/check_club.py reach game.log
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 15.23
+go 3555 3725 201 0
+wait 8.6
+tap F
+wait 0.77
+tap N
+wait 0.79
+tap E
+wait 0.83
+tap F
+wait 0.73
+tap F1
+wait 0.52
+run r.MotionBlur.Amount 0.10
+go 2692 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring151
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch151
+wait 0.15
+shot follow151
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2660 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring183
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch183
+wait 0.15
+shot follow183
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2644 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring199
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch199
+wait 0.15
+shot follow199
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2635 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring208
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch208
+wait 0.15
+shot follow208
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2628 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring215
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch215
+wait 0.15
+shot follow215
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2615 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring228
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch228
+wait 0.15
+shot follow228
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2602 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring241
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch241
+wait 0.15
+shot follow241
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2715 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring128
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch128
+wait 0.15
+shot follow128
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2743 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring100
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch100
+wait 0.15
+shot follow100
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18
+go 2762 4461 187 0
+wait 1.22
+view 2727 4781 168 -2 -86 65
+wait 0.59
+film spring81
+wait 0.35
+tap LeftMouseButton
+wait 0.19
+shot touch81
+wait 0.15
+shot follow81
+wait 0.7
+wait 0.42
+film
+wait 0.28
+view
+wait 0.18

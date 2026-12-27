@@ -70,6 +70,37 @@ def surface(p, n, uv, tri):
     return np.column_stack((p, n, t, hand, uv)).astype('<f4')
 
 
+def marina(p):
+    """Shorter post and a flatter seat pan. Preserve the chrome base, tall
+    back, UV islands and width. All positions are in centimetres.
+    """
+    x, _, z = p.T
+    # Compress the pedestal above the outer tips of the feet.
+    post = np.clip((z - 6.)/20., 0., 1.)
+    post = post*post*(3.-2.*post)
+    # Decrease the rise toward the front edge. Start gradually just
+    # behind the thigh so the upholstery retains its stitched profile.
+    start = np.maximum(0., x - 9.)
+    front = np.where(start < 10., start*start*.05, start-5.)
+    seat = np.clip((z-15.)/21., 0., 1.)
+    seat = seat*seat*(3.-2.*seat)
+    return z - 5.4*post - .255*front*seat
+
+
+def fit_chair(p, n):
+    # Push authored normals through the inverse transpose of the local
+    # deformation. Surface() below rebuilds the tangent basis from the UVs.
+    gradient = np.stack([(marina(p + v) - marina(p - v))/.002
+                         for v in np.eye(3)*.001], axis=1)
+    expect(gradient[:, 2].min() > .4, 'chair height fold')
+    adjusted = n.copy()
+    adjusted[:, 2] /= gradient[:, 2]
+    adjusted[:, :2] -= gradient[:, :2]*adjusted[:, 2:3]
+    p[:, 2] = marina(p)
+    expect(p[:, 2].min() == 0 and 111.4 < p[:, 2].max() < 111.6, 'chair datum')
+    return unit(adjusted)
+
+
 def pack(folder, key):
     root = (folder / key).resolve(strict=True)
 
@@ -91,6 +122,8 @@ def pack(folder, key):
     p = to_unreal(p) * 100.
     p[:, 2] -= p[:, 2].min()
     n = unit(to_unreal(n))
+    if key == "mid_century_lounge_chair":
+        n = fit_chair(p, n)
     tri = field(data, blob, prim['indices']).reshape((-1, 3))
     expect(tri.max() < len(p), 'out-of-range index')
     a, b, c = tri.T

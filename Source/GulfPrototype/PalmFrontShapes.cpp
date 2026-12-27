@@ -1,6 +1,7 @@
 #include "PalmFrontShapes.h"
 
 #include "PalmFrontStains.h"
+#include "PalmBoardwalk.h"
 
 namespace PalmFrontShapes
 {
@@ -337,8 +338,11 @@ FLinearColor WallSeen(int32 Look)
     return FLinearColor((Hex >> 16 & 255) / 255.f, (Hex >> 8 & 255) / 255.f, (Hex & 255) / 255.f);
 }
 
+#include "PalmBoardwalk.inl"
+
 void Storey(const FWall& Wall, FMade& Made)
 {
+    if (Wall.Boardwalk >= 0 && Wall.Boardwalk < PalmBoardwalk::Count) { WalkShop(Wall, Made); return; }
     FRandomStream Dice(int32(Wall.Seed & 0x7fffffffu));
     for (int32 K = 0; K < 3; ++K) Dice.FRand();     // its first numbers are alike for seeds that are
     const FScheme& Look = Schemes[Wall.Look % Looks];

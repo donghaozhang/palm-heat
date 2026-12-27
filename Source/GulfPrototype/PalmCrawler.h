@@ -11,6 +11,10 @@ namespace PalmCrawler
 {
 inline constexpr double Pi = 3.141592653589793;
 inline constexpr double HalfGauge = 130.;
+// From the shop pad, the curb cut is just south of straight across.
+// At the planter end this gives the outside shoe about half a metre
+// of clearance. Apply it to the initial swivel only, never while driving.
+inline constexpr double ExitHeading = 183.28;
 inline constexpr double Top = 1230.;
 inline constexpr double Reverse = 515.;
 inline constexpr int Shoes = 90;

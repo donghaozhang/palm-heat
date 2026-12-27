@@ -29,6 +29,28 @@ int main()
     const auto Benchmark = Run(240);
     for (int Hz : {24, 30, 47, 60, 90, 120, 144, 240})
     {
+        // Hold W from the first tick. The display alignment must finish
+        // with no second input, even starting where the stick used to stall.
+        for (double Start : {87.1,90.,92.9,.573,-.573, .01,0.})
+        {
+            bool Aligning = true;
+            FDrive Tank;
+            double Remaining = Start, T = 0.;
+            const int Steps = (Hz+89)/Hz;
+            const double Dt = 1./(Hz*Steps);
+            while (T<3.8)
+            {
+                const auto Motion = Aligning ? Tank.LeaveStand(Remaining,Dt,Aligning)
+                                             : Tank.Advance({1.,0.,false},Dt);
+                Tank.Accept(Motion);
+                Remaining -= Motion.Turn*180./Pi;
+                T += Dt;
+                if (!Aligning) assert(Close(Remaining,0.,1.e-7));
+                if (T>2.65) assert(!Aligning && Tank.Speed>0.);
+            }
+            assert(!Aligning && Tank.Speed>400. && Close(Tank.YawRate,0.));
+            assert(Close(Tank.LeftRun-Tank.RightRun,2.*HalfGauge*Start*Pi/180.,.001));
+        }
         const auto Test = Run(Hz);
         assert(Close(Test.LeftRun, Benchmark.LeftRun, 5.));
     }
@@ -66,5 +88,5 @@ int main()
         assert(Close(P.X,Wrapped.X) && Close(P.Z,Wrapped.Z));
         assert(P.Z >= 3.99 && P.Z <= 89.01 && std::abs(P.X) <= 291.01);
     }
-    std::printf("drive + reverse + brake, 8 rates, blocked motion, pivot and 20001 belt samples OK; pitch %.2f cm\n",Pitch());
+    std::printf("drive + reverse + brake, 56 stand departures, 8 rates, blocked motion, pivot and 20001 belt samples OK; pitch %.2f cm\n",Pitch());
 }

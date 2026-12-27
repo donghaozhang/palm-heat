@@ -82,7 +82,7 @@ UStaticMesh* Paper(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
         };
         const auto Tone = K == 4 ? Ink::Orange : (K&1) ? Ink::White : Ink::Navy;
         for (int32 J=0; J<48; ++J)
-            Card.Tri({0.,0.,X},At(J+1),At(J),Tone,1.16f);
+            Card.Tri({0.,0.,X},At(J+1),At(J),Tone,.93f);
     }
     TideNeon::Circle(Card,{0,0,4.5},7.6,.65,Ink::Coral,true);
     return FPalmCast::Of(Card).Mesh(&Holder, Skins, {FBox::BuildAABB(FVector(1,0,0),FVector(4,43,49))});
@@ -195,10 +195,12 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     for (double R : {-241.,-198.,-155.})
         Mount(TEXT("PK_rounds"),{R,109.,-572.},28.,0.);
     const FLinearColor Warm(1.f,.79f,.57f), Cool(.62f,.86f,1.f);
+    // Night exposure makes the paper and perforated board several stops
+    // brighter than the pavement. Keep the rings and silhouettes legible.
     for (double R : {-465.,-92.})
-        Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,104.f,585.f);
+        Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,68.f,585.f);
     Lamp(Holder,FramePose,Local(-354.,265.,-241.),Local(-592.,147.,-368.),Warm,104.f,443.f);
-    Lamp(Holder,FramePose,Local(Booth,283.,-1114.),Local(Booth,Bull,PlateDepth),Cool,155.f,578.f);
+    Lamp(Holder,FramePose,Local(Booth,287.,-1055.),Local(Booth,Bull,PlateDepth),Cool,59.f,578.f);
     Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
 
     UE_LOG(LogTemp,Display,TEXT("PALM_STORE built stock=%d targets=%d blockers=%d tris=%d top=%.1f low=%.1f floor=%.1f entry=%s ms=%.1f"),

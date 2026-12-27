@@ -313,6 +313,7 @@ void AGulfCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::C, IE_Pressed, this, &AGulfCharacter::ToggleCrouch);
     Input->BindKey(EKeys::LeftControl, IE_Pressed, this, &AGulfCharacter::ToggleCrouch);
     Input->BindKey(EKeys::V, IE_Pressed, this, &AGulfCharacter::ToggleCamera);
+    Input->BindKey(EKeys::BackSpace, IE_Pressed, this, &AGulfCharacter::CallRange);
     Input->BindKey(EKeys::LeftBracket, IE_Pressed, this, &AGulfCharacter::PreviousPreset);
     Input->BindKey(EKeys::RightBracket, IE_Pressed, this, &AGulfCharacter::NextPreset);
     Input->BindKey(EKeys::F, IE_Pressed, this, &AGulfCharacter::Interact);
@@ -1648,6 +1649,18 @@ void AGulfCharacter::StartFire()
     if (!bWheel && !IsDead()) { bFiring=true; if (bGrenadeHand) ThrowGrenade(); else if(bHolstered) Melee(); else FireOnce(); }
 }
 void AGulfCharacter::EndFire() { bFiring=false; BurstClock.Reset(); }
+
+void AGulfCharacter::CallRange()
+{
+    if (!IsPlayerControlled() || IsDead() || IsWeaponWheelOpen() || ShopRow!=INDEX_NONE ||
+        bSwimming || bBailout || BoardCar.IsValid() || BoardPace!=0) return;
+    auto* Gallery=FPalmArmory::Find(GetWorld());
+    if (!Gallery || !Gallery->OnLine(GetActorLocation())) return;
+    EndFire();
+    Volley.Cancel();
+    ShotWaits=0;
+    Gallery->CallPaper(GetWorld()->GetTimeSeconds());
+}
 void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
 {
     Super::CalcCamera(DeltaTime, View);
@@ -1724,7 +1737,12 @@ void AGulfCharacter::FireOnce()
     {
         bFiring = false;
         Volley.Cancel();
-        Feedback(PalmText::Chinese() ? TEXT("请站在射击线内对准靶纸   ·   禁用爆炸物") : TEXT("Face the targets from the line   /   No explosives"), 1.6f);
+        if (!Range->Feed.Live())
+        {
+            UE_LOG(LogTemp,Display,TEXT("PALM_BAYS hold t=%.3f slot=%d rounds=%d"),Now,Slot,Clips[Slot]);
+            Feedback(PalmText::Chinese()?TEXT("请等靶纸就位"):TEXT("Wait for the fresh sheet"),.88f);
+        }
+        else Feedback(PalmText::Chinese() ? TEXT("请站在射击线内对准靶纸   ·   禁用爆炸物") : TEXT("Face the targets from the line   /   No explosives"), 1.6f);
         return;
     }
     if (Clips[Slot]<=0)
@@ -1780,6 +1798,8 @@ void AGulfCharacter::FireOnce()
         struct FStruck { FHitResult Hit; int32 Pellets; };
         TArray<FStruck,TInlineAllocator<8>> Struck;
         EPalmGround Ground=EPalmGround::None;
+        int32 BestRing=-1;
+        FHitResult OnPaper;
         for (int32 I=0; I<Gun.Pellets; ++I)
         {
             const float Cone=Slot==PalmArmory::Twin ? 3.65f : Gun.Pellets>1 ? 2.2f :
@@ -1795,6 +1815,11 @@ void AGulfCharacter::FireOnce()
             const EPalmGround Its=Feels ? Feels->Bullet(From,Path,bHit ? &Hit : nullptr,I<2) : EPalmGround::None;
             if (I==0) Ground=Its;
             if (!bHit) continue;
+            if (bPractice)
+            {
+                const int32 Ring=Range->Mark(Hit,Now);
+                if (Ring>BestRing) { BestRing=Ring; OnPaper=Hit; }
+            }
             FStruck* Same=Struck.FindByPredicate([&Hit](const FStruck& Other)
             {
                 return Other.Hit.GetActor()==Hit.GetActor() && (Cast<APawn>(Hit.GetActor()) || (Other.Hit.GetComponent()==Hit.GetComponent() && Other.Hit.Item==Hit.Item));
@@ -1804,11 +1829,8 @@ void AGulfCharacter::FireOnce()
         if (bPractice)
         {
             // Use the normal trace, spread, recoil, ammo and feedback. The
-            // range records one attempt per trigger, never one per pellet.
-            const FHitResult* Contact = nullptr;
-            for (const FStruck& One : Struck)
-                for (const auto& Plate : Range->Target)
-                    if (Plate.IsValid() && Plate.Get() == One.Hit.GetComponent() && !Contact) Contact = &One.Hit;
+            // range scores the best ring once per discharge, never per pellet.
+            const FHitResult* Contact = BestRing>=0 ? &OnPaper : nullptr;
             Range->Score(Contact, Slot, Now);
             if (Contact) ++Contacts;
         }

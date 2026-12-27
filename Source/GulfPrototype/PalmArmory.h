@@ -13,6 +13,7 @@ class UStaticMeshComponent;
 class UWorld;
 struct FMinimalViewInfo;
 struct FHitResult;
+struct FPalmRiftTank;
 
 // One permanent tenant of the beach strip. It shares the shopfront atlas,
 // loading curtain and lifetime of the street. All coordinates are cm.
@@ -64,6 +65,8 @@ struct FPalmArmory
     void StandPad(AActor& Owner, TConstArrayView<UMaterialInterface*> Skins, FVector At);
     bool BumpPad(AGulfCharacter& Hero, const FHitResult& Hit, double Now);
     void EasePad(double Now);
+    TSharedPtr<FPalmRiftTank> Exhibit;
+    static bool RestoreExhibit(AGulfCharacter& Hero);
     TWeakObjectPtr<UStaticMeshComponent> Pad;
     FTransform PadRest = FTransform::Identity;
     FVector PadAxis = FVector::RightVector;

@@ -1,0 +1,73 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 62
+run palm.Weather.Clock 0
+run palm.Weather.Set 19.38
+run palm.Weather.Rain 1
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+run palm.Cabs 0
+wait 13.4
+view -268 10656 79 -6 -133 56
+wait .84
+shot mist
+film door
+wait .42
+tap F
+wait .91
+shot open
+until seated 10
+wait 1.2
+shot ignition
+film
+wait .55
+view -316 10036 46 -3 133 67
+wait 1.24
+shot exhaust
+film ignition
+wait .6
+rail -370 9856 114 -8 111 61 3.7
+wait 4.16
+shot lamp
+film
+wait .55
+view -243 10478 45 -6 -167 39
+wait 1.12
+shot brakes
+film rim
+wait .72
+drive -261 11530 23 6
+wait .28
+film
+wait .68
+view 348 14423 59 -2 -122 76
+wait .75
+film rollby
+drive -82 12640 30 5
+drive -55 15100 45 5
+shot pass
+drive -48 17100 57 4.9
+film
+wait .56
+view
+wait .5
+film chase
+drive -40 23000 81 9
+down C
+drive -53 25800 86 4
+shot blue
+up C
+drive -65 29600 89 6
+shot red
+down SpaceBar
+until still 7
+wait .64
+shot done
+up SpaceBar
+wait .35
+film
+wait .77

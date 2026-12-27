@@ -1,0 +1,223 @@
+# Palm Heat. Full loadout. Visit all eight displays, test five allowed weapons, one miss and one shoulder hit.
+# Validate the completed game log with Tools/Playtest/check_club.py inventory game.log
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+go 2475 3725 210 0
+wait 9
+drive 3650 3725 14 9
+wait .77
+shot welcome
+wait .34
+tap F
+wait 0.98
+tap One
+wait 0.76
+shot stock1
+wait .34
+tap E
+wait 0.38
+tap Two
+wait 0.76
+shot stock2
+wait .34
+tap E
+wait 0.38
+tap Three
+wait 0.76
+shot stock3
+wait .34
+tap E
+wait 0.38
+tap Four
+wait 0.76
+shot stock4
+wait .34
+tap E
+wait 0.38
+tap Five
+wait 0.76
+shot stock5
+wait .34
+tap E
+wait 0.38
+tap Six
+wait 0.76
+shot stock6
+wait .34
+tap E
+wait 0.38
+tap G
+wait 0.76
+shot stock7
+wait .34
+tap E
+wait 0.38
+tap Z
+wait 0.76
+shot stock8
+wait .34
+tap E
+wait 0.38
+tap E
+wait 0.43
+tap E
+wait 0.43
+shot full
+wait .34
+tap Q
+wait 0.43
+tap Six
+wait 0.43
+tap LeftMouseButton
+wait 0.43
+tap G
+wait 0.43
+shot hold
+wait .34
+drive 3380 3725 16 6
+wait .32
+drive 3407 4305 16 6
+wait .4
+drive 3730 4305 13 6
+wait .49
+shot arrive
+wait .34
+tap V
+wait 0.43
+go 3727 4156 207 0
+wait .87
+tap One
+wait 0.61
+down RightMouseButton
+wait .64
+shot aim1
+wait .34
+tap LeftMouseButton
+wait 0.35
+shot card1
+wait .34
+up RightMouseButton
+wait .85
+go 3727 4305 207 0
+wait .87
+tap Two
+wait 0.61
+down RightMouseButton
+wait .64
+shot aim2
+wait .34
+tap LeftMouseButton
+wait 0.35
+shot card2
+wait .34
+up RightMouseButton
+wait .85
+go 3727 4454 207 0
+wait .87
+tap Three
+wait 0.61
+down RightMouseButton
+wait .64
+shot aim3
+wait .34
+tap LeftMouseButton
+wait 0.35
+shot card3
+wait .34
+up RightMouseButton
+wait .85
+go 3727 4156 207 0
+wait .87
+tap Four
+wait 0.61
+down RightMouseButton
+wait .64
+shot aim4
+wait .34
+tap LeftMouseButton
+wait 0.35
+shot card4
+wait .34
+up RightMouseButton
+wait .85
+go 3727 4305 207 0
+wait .87
+tap Five
+wait 0.61
+down RightMouseButton
+wait .64
+shot aim5
+wait .34
+tap LeftMouseButton
+wait 0.35
+shot card5
+wait .34
+up RightMouseButton
+wait .85
+go 3727 4380 207 0
+wait .87
+tap One
+wait 0.43
+tap LeftMouseButton
+wait 0.36
+shot gap
+wait .34
+tap Six
+wait 0.43
+tap LeftMouseButton
+wait 0.43
+shot rangehold
+wait .34
+tap G
+wait 0.43
+shot throwhold
+wait .34
+tap One
+wait 0.43
+go 3727 4305 207 180
+wait .87
+tap LeftMouseButton
+wait 0.43
+shot wrongway
+wait .34
+go 3727 4264 207 0
+wait .87
+tap V
+wait 0.43
+tap Four
+wait 0.43
+down RightMouseButton
+wait .79
+tap LeftMouseButton
+wait .35
+shot overarm
+wait .34
+up RightMouseButton
+wait 1.4
+tap R
+wait 2.52
+shot afterreload
+wait .34
+go 3550 3710 207 0
+wait .87
+tap F
+wait 0.43
+shot bill
+wait .34
+tap Q
+wait 0.43
+go 3480 3725 207 180
+wait .87
+drive 2410 3725 15 8
+wait .67
+shot outside
+wait .34

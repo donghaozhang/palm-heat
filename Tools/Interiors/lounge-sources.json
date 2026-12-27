@@ -1,0 +1,119 @@
+{
+ "license": "CC0, https://polyhaven.com/license",
+ "inputs": {
+  "haven/fern_02/fern_02.bin": {
+   "size": 176176,
+   "sha256": "fe1abb762bcbbc7ad9e86925c8080437a62add257d9280e9142fdc85c226e64c"
+  },
+  "haven/fern_02/fern_02_2k.gltf": {
+   "size": 6899,
+   "sha256": "50540d37531f93fd693d5340d5b3095c9d6d2834fa05c74bea797d54f290cb6a"
+  },
+  "haven/fern_02/textures/fern_02_alpha_2k.png": {
+   "size": 230089,
+   "sha256": "f51eb9b8f9f4b25a882f8fe12d1ef53ba69448bac7e71396ec1f05b684e9ea75"
+  },
+  "haven/fern_02/textures/fern_02_arm_2k.jpg": {
+   "size": 850856,
+   "sha256": "1eaf9bd29e2d83a77ca5d89bdddebcd9216b8b4ba244644580fe5b89bbe713f1"
+  },
+  "haven/fern_02/textures/fern_02_diff_2k.jpg": {
+   "size": 993703,
+   "sha256": "9ee18172170728050871772e2cd6d8d37b52f9138e61b49b04486623f9caf84b"
+  },
+  "haven/fern_02/textures/fern_02_nor_gl_2k.jpg": {
+   "size": 1365615,
+   "sha256": "dfe1ac4a428d21f7c134411500177d66b8dd800c8fec6f0040c50f44414a777b"
+  },
+  "haven/korean_fire_extinguisher_01/korean_fire_extinguisher_01.bin": {
+   "size": 279480,
+   "sha256": "a460dd65b63477bb641196d77393258af0c8a6e2a64728156cb45d92658c86bd"
+  },
+  "haven/korean_fire_extinguisher_01/korean_fire_extinguisher_01_2k.gltf": {
+   "size": 7450,
+   "sha256": "d12176b2979cd8028f84d4068c8049b5e6a47e4d9379f3cb2908fa615c5c6900"
+  },
+  "haven/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_body_arm_2k.jpg": {
+   "size": 720892,
+   "sha256": "2f5387154f4985ae8103825f05acd1a9c43e3307642f3b74b26db8932346e34c"
+  },
+  "haven/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_body_diff_2k.jpg": {
+   "size": 404041,
+   "sha256": "7e06bcb002addaa30c8fea0e4432f3855d77a5348d7cc41791bd10b44cd511f4"
+  },
+  "haven/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_body_nor_gl_2k.jpg": {
+   "size": 317767,
+   "sha256": "6fdb28b9bfd83f530f1abaa0ac0e6401a98466d74f20bca0fabf47ba2d2b75f4"
+  },
+  "haven/security_camera_01/security_camera_01.bin": {
+   "size": 386836,
+   "sha256": "c43dd3576213c169d1b3a9968788c0da2d14073e59c7d2503bc230c05042bb21"
+  },
+  "haven/security_camera_01/security_camera_01_2k.gltf": {
+   "size": 4743,
+   "sha256": "55969c17c3f700480b7cc93165a2668060b5e4d00476ab53464fdcc3bb719db1"
+  },
+  "haven/security_camera_01/textures/security_camera_01_arm_2k.jpg": {
+   "size": 1807993,
+   "sha256": "666909428a2cf5ebc209a56078852862ca7717747321f4d486193db854277383"
+  },
+  "haven/security_camera_01/textures/security_camera_01_diff_2k.jpg": {
+   "size": 1913417,
+   "sha256": "9e87e4b75983636cebb4e98ea74a96f09f5a4cb9a2460385ec0e9a056a42ad6e"
+  },
+  "haven/security_camera_01/textures/security_camera_01_nor_gl_2k.jpg": {
+   "size": 952350,
+   "sha256": "ba0720b10eac5cb1d7e5ff332d472b6ec8c31e40da5f2003d8e48a42e748555d"
+  },
+  "scans/T_rough_linen_NormalDX.jpg": {
+   "size": 3784169,
+   "sha256": "88ff1e7c4c5fb4a36f23d72c7a665173f6492114376d4414ab534f70f3e6ce9a"
+  },
+  "scans/T_rough_linen_Roughness.jpg": {
+   "size": 4655974,
+   "sha256": "48400d48fa203882bf5d984d5beb2f95edb1550309924601c018f2c4f3f80731"
+  }
+ },
+ "bundles": {
+  "LoungeCamera.phm": {
+   "size": 819668,
+   "sha256": "3d5204d461ef370b5c008a63534aefeaa9493a95e8711b0e36ec275e85538ba6"
+  },
+  "LoungeExtinguisher.phm": {
+   "size": 677578,
+   "sha256": "06ec6a4da6878119386fb2e1eaa02823357c57e7ffa20511f7585172e3e64821"
+  },
+  "LoungeFern.phm": {
+   "size": 1312884,
+   "sha256": "6ebde7e2114d2325ce8ad88099514ae3c6cf10af018dc969b437657b40ace051"
+  },
+  "LoungeFloor.phm": {
+   "size": 468529,
+   "sha256": "5310b6cd257a2a8860a894e42ba47a7644e93b359a69f6ab0cbd651162a72ade"
+  },
+  "LoungeLeaves.phm": {
+   "size": 624153,
+   "sha256": "66a0ca8f7a817b166352f0ad4b5f91a184bbefcf08f0a30ce03996cce4b2d463"
+  },
+  "LoungeLinen.phm": {
+   "size": 576623,
+   "sha256": "60920b84fb5af21875b3dcc37a27a3be0c451fe78d7621fae4f2a91498fd792f"
+  },
+  "LoungePanel.phm": {
+   "size": 148317,
+   "sha256": "a8e4169e486a51ed21cbe78a99fb5978fb91d24237e0bbfe6f2aa0cc29cddf95"
+  },
+  "LoungePlaster.phm": {
+   "size": 682183,
+   "sha256": "772e6b0d20c39bb06a580dadd9c100b1c04712d154b88071ab1b9131213f953e"
+  },
+  "LoungeRug.phm": {
+   "size": 1349135,
+   "sha256": "1d1d005aeb67097d4d43a2dc8ad630edb84311be25516de156d880d0a91f5893"
+  },
+  "LoungeWood.phm": {
+   "size": 828169,
+   "sha256": "af2d4169d84ec3a2ad6aca9608d4795ac42355509ab1b61031749fe3e727acf7"
+  }
+ }
+}

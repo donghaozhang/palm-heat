@@ -444,7 +444,8 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
     const auto Bunch = Hero.HeldBunch();
     // The ordinary combo includes a left jab and a kick. Only a measured
     // right-hand contact can carry the pod tips through the aim line.
-    const int32 Next = Bunch
+    const bool Knife = Hero.IsBladeInHand();
+    const int32 Next = Bunch || Knife
         ? Punches.IndexOfByPredicate([](const FPunch& P) { return P.bRightHand; })
         : (Now - LastSwingAt <= Set->ComboSeconds ? (Combo + 1) % Clips.Num() : 0);
     if (Next==INDEX_NONE) return;
@@ -510,13 +511,27 @@ void UPalmMeleeWorld::Swing(AGulfCharacter& Hero, FPalmMotionDriver& Motion)
             Spec.Step = Punch.Step * FMath::Clamp((StepApart - Punch.Reach - Set->ContactGap) / Punch.StepIn, 0.f, 1.f);
         else StepApart = -1.f;
     }
+    if (Knife)
+    {
+        Spec.Windup = .17f;
+        Spec.Step = FMath::Min(Spec.Step,.36f);
+        Spec.Hold = .035f;
+        Spec.Recover = 1.35f;
+        Spec.Carry = .03f;
+    }
     if (!Motion.BeginStrike(Spec, Hero)) return;
+    BladeSerial = Hero.BladeGrip();
+    if (Knife)
+    {
+        Hero.PlayKnifeSwing(Spec.Windup);
+        UE_LOG(LogPalmMelee,Display,TEXT("PALM_BLADE swing serial=%u t=%.3f"),BladeSerial,Now);
+    }
     Combo = Next;
     LastSwingAt = Now;
     bBeanStrike = Bunch.IsValid();
     PendingBunch = Bunch;
     if (Bunch) Bunch->Swing(Now,Face,bFoundFace);
-    NextSwingAt = Now + (Bunch ? FPalmBeanGrip::Cooldown : Set->Cooldown);
+    NextSwingAt = Now + (Bunch ? FPalmBeanGrip::Cooldown : Knife ? .53f : Set->Cooldown);
     Striker = &Hero;
     StrikerMotion = &Motion;
     SeenContacts = Motion.StrikeContacts();
@@ -614,7 +629,17 @@ APalmPed* UPalmMeleeWorld::Sweep(AGulfCharacter& Hero, float Range, FHitResult& 
     const FVector Chest = Hero.GetActorLocation() + FVector(0., 0., Set->ChestHeight);
     FVector From = Chest - Forward * Set->ChestBack, To = From + Forward * Range;
     float Radius = Set->Radius;
-    if (const auto Bunch=Hero.HeldBunch())
+    if (Hero.IsBladeInHand())
+    {
+        // Stop at the actual right wrist extension. A new grip invalidates
+        // the pending strike. Using the chest as the start also catches
+        // thin cover that a fast-moving wrist might have crossed.
+        From=Chest;
+        To=Chest+(Hero.BladeTip()-Chest).GetClampedToMaxSize(Range+26.);
+        if (FVector::DotProduct(To-From,Forward)<15.) return nullptr;
+        Radius=11.f;
+    }
+    else if (const auto Bunch=Hero.HeldBunch())
     {
         // Start at the chest, not beyond the wall at the hand socket. Only
         // the currently extended wrist and the actual bundle length add reach.
@@ -672,6 +697,12 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
         return;
     }
     if (!bBeanStrike && Held) return;
+    if (Hero.BladeGrip()!=BladeSerial || (BladeSerial && (Hero.IsDead() || !Hero.IsPlayerControlled() ||
+        Hero.IsBoardWalking() || Hero.IsSwimmingNow() || PalmStagger::IsDown(Hero))))
+    {
+        UE_LOG(LogPalmMelee,Display,TEXT("PALM_BLADE cancelled serial=%u"),BladeSerial);
+        return;
+    }
     const UPalmMeleeSettings* Set = GetDefault<UPalmMeleeSettings>();
     const FVector Forward = Hero.GetActorForwardVector().GetSafeNormal2D();
     if (!World || Forward.IsNearlyZero()) return;
@@ -681,7 +712,22 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
     float Angle = 0.f, Apart = 0.f;
     APalmPed* Walker = Sweep(Hero, Set->Range, WalkerHit, ThingHit, bThing, Angle, Apart);
     const double Now = World->GetTimeSeconds();
-    const float Impact = bBeanStrike ? FPalmBeanGrip::Damage : Set->Damage;
+    const float Impact = bBeanStrike ? FPalmBeanGrip::Damage : BladeSerial ? 46.f : Set->Damage;
+    if (BladeSerial)
+    {
+        if (Walker && bThing && ThingHit.Distance<=WalkerHit.Distance) Walker=nullptr;
+        UE_LOG(LogPalmMelee,Display,TEXT("PALM_BLADE contact serial=%u hit=%d solid=%d after=%.3f tip=%s"),
+            BladeSerial,int32(Walker!=nullptr),int32(bThing),Now-LastSwingAt,*Hero.BladeTip().ToCompactString());
+        if (bThing && !Walker)
+        {
+            if (auto* Pad=FPalmArmory::Find(World); Pad && Pad->BumpPad(Hero,ThingHit,Now))
+            {
+                ++Props;
+                UPalmMeleeJolt::Shake(Hero.GetController(),.23f,.12f,.53f);
+                return;
+            }
+        }
+    }
     if (bBeanStrike)
     {
         FPalmArmory* Shop=FPalmArmory::Find(World);

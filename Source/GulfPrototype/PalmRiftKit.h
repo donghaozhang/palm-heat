@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UStaticMesh;
+struct FPalmMantisParts;
 
 // Mantis 07 is drawn by the same vertex-colour/roughness/metallic path as
 // our vehicle trim. Two matched halves, two independent track runs, then
@@ -17,5 +18,5 @@ enum : int32
 
 // On the game thread. The caller immediately assigns these temporary
 // references to the components on Owner. No partial kit on failure.
-bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count]);
+bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count], FPalmMantisParts* Mobile = nullptr);
 }

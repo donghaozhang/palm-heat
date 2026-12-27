@@ -1281,6 +1281,8 @@ void UPalmMotionLibrary::LoadFamily(FName Family, const FPalmMotionPlan& Plan, c
     }
 }
 
+#include "PalmLobPose.inl"
+
 struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
 {
     float PendingDuration = 0.f;
@@ -1317,6 +1319,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
     bool bMirror = false;
     FPalmMirror Mirror;
     bool bRun2Player = false;
+    FPalmLobPose Toss;
     double LauncherAge = -1.;
     float HeadYaw = 0.f, HeadPitch = 0.f;
     FPalmRun2SeamEase Seam2;
@@ -1556,6 +1559,7 @@ struct FPalmSequencePlayer : FAnimNode_SequencePlayer_Standalone
         if (LauncherAge >= 0. && LauncherAge < .44) KickLauncher(Output);
         Pose.Evaluate(Output);
         Body.Evaluate(Output);
+        Toss.Evaluate(Output);
         if (FMath::Abs(HeadYaw) + FMath::Abs(HeadPitch) > .5f) TurnHead(Output);
     }
 
@@ -1657,6 +1661,7 @@ struct FPalmMotionProxy : FAnimInstanceProxy
         Player.HeadPitch = FMath::Clamp(Motion->HeadPitch + Motion->GazePitch, FMath::Min(-30.f, Motion->HeadPitch), FMath::Max(28.f, Motion->HeadPitch));
         FPalmPoseAsk& Asked = Player.Body.Eases(Hero, Motion->Pose, Motion->bLooping, Dt);
         Player.Pose.Take(Asked, Dt);
+        Player.Toss.Take(Hero);
         Player.LauncherAge = Hero && Hero->GetEquippedSlot() == 6 && Hero->GetLauncherFireTime() >= 0.
             ? Hero->GetWorld()->GetTimeSeconds() - Hero->GetLauncherFireTime() : -1.;
         auto& Support = Player.Support;

@@ -143,6 +143,7 @@ private:
     UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Equipment;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ViewGrip;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Canopy;
     UPROPERTY() TMap<int32,TObjectPtr<UAnimSequence>> EquipmentPoses;
     UAnimSequence* ReloadClip(bool bPistol);
@@ -244,6 +245,8 @@ private:
     void TakeFromWheel(int32 Sector); void GradeOff();
     int32 InHandSector() const; bool IsWheelOpen() const; bool CanHoldWheel() const;
     bool LauncherLine(FVector& From, FVector& Way, FVector& Aim, bool& bFromView, TArray<AActor*>* Through = nullptr) const;
+    void CallRange();
+    void FitFirstPerson();
     void RefitEquipment(); void UpdateWater(); void Respawn(bool bAtPolice);
     void UpdateEquipmentPose(float Dt);
     void OpenParachute(); void CloseParachute(); void UpdateParachute(float Dt);

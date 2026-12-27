@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "PalmMotion.h"
+#include "PalmBurstClock.h"
 #include "GulfCharacter.generated.h"
 
 class UCameraComponent;
@@ -135,6 +136,7 @@ private:
     float Health = 100.f, Armor = 0.f, Heat = 0.f;
     FVector LastKnownPosition = FVector::ZeroVector;
     double SeenAt = -1000., NextFire = 0., ReloadEnds = 0., DeathEnds = 0., HintEnds = 0.;
+    FPalmBurstClock BurstClock;
     double LauncherFireTime = -1.;
     double NextInteractAt = 0.;
     double WantsCarUntil = 0., NextDoorTry = 0.;    // F was pressed at a car while somebody stood where he has to

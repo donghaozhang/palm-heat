@@ -328,40 +328,5 @@ struct FFitout
         }
         M.Origin=FVector::ZeroVector; M.Yaw=0.;
     }
-    void Gallery()
-    {
-        Solid({Booth,44,-694},{266,44,23},Ink::Navy);
-        M.Box({Booth,91,-694},{267,3,30},Ink::Wood);
-        Band({Booth,82,-669},{263,1.3,1},Ink::Coral);
-        M.Box({Booth,.77,-484},{257,.53,175},Ink::Slate);
-        for (double R : {178.,672.}) M.Box({R,1.5,-483},{2.5,.4,168},Ink::Gold);
-        for (double X : {-638.,-317.}) M.Box({Booth,1.5,X},{248,.4,3},Ink::Gold);
-        M.Floor(163,-1443,687,-781,.24,PalmShopArt::Grille,154.);
-        M.Box({Booth,285,-453},{264,28,5},Ink::Navy);
-        M.Box({Booth,316,-453},{270,5,8},Ink::Teal);
-        TideNeon::Sign(M,TEXT("RANGE"),{Booth,284,-441},34.,Ink::Mint);
-        for (int32 I=0; I<4; ++I)
-        {
-            const double D=-661.-I*222.;
-            M.Box({Booth,313,D},{267,12,9},Ink::Coal);
-            Band({Booth,299,D},{230,1.6,3.5},Ink::Cold);
-        }
-        for (int32 I=0; I<22; ++I)
-        {
-            const double D=-489.-I*44.;
-            for (const double R : {168.,680.}) M.Box({R,163,D},{7.,154.,18.},I%3 ? Ink::Slate : Ink::Steel);
-            M.Box({Booth,320,D},{250,6,14},Ink::Slate);
-        }
-        for (int32 I=0; I<3; ++I)
-        {
-            const double R=Booth+(I-1)*149.;
-            M.Box({R,155,-1441},{68,150,4},Ink::Slate,.48f);
-            M.Box({R,147,-1366},{4,146,4},Ink::Steel);
-            M.Box({R,44,-1321},{55,44,11},Ink::Coal);
-            M.Box({R,63,-1309},{54,2,1},Ink::Teal);
-            const TCHAR* Labels[]={TEXT("01"),TEXT("02"),TEXT("03")};
-            TideNeon::Sign(M,Labels[I],{R,37,-1305},23.,Ink::Warm);
-        }
-    }
 };
 }

@@ -141,14 +141,9 @@ void APalmMantisPawn::Motor(float Dt)
     for (int32 I=0; I<Steps; ++I)
     {
         const double Remains = FMath::FindDeltaAngleDegrees(Heading,180.);
-        const double Course = bPresenting ? FMath::Clamp(Remains/14.,0.,1.) : Steering;
-        PalmCrawler::FStep Step = Transmission.Advance({bPresenting ? 0. : Throttle, Course, bBrake || bParking},StepDt);
-        if (bPresenting && (Remains < .28 || FMath::RadiansToDegrees(Step.Turn) >= Remains))
-        {
-            Step.Turn = FMath::DegreesToRadians(Remains);
-            Transmission.Block(false,true);
-            bPresenting = false;
-        }
+        const PalmCrawler::FStep Step = bPresenting
+            ? Transmission.LeaveStand(Remains,StepDt,bPresenting)
+            : Transmission.Advance({Throttle,Steering,bBrake || bParking},StepDt);
         const bool Travels = FMath::Abs(Step.Travel)>.0001, Turns = FMath::Abs(Step.Turn)>.000001;
         FHitResult Obstacle;
         if (Travels || Turns || !Settled)

@@ -7,6 +7,8 @@ class AActor;
 class AGulfCharacter;
 class AGulfHUD;
 class UMaterialInterface;
+class UAnimSequence;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UWorld;
 struct FMinimalViewInfo;
@@ -28,6 +30,16 @@ struct FPalmArmory
     bool Practice(const FVector& Location, const FVector& Direction, int32 Slot) const;
     void Score(const FHitResult* Contact, int32 Slot, double Now);
     void Tick(double Now);
+
+    // The attendant uses a resident outfit and motion clips without joining
+    // the pedestrian pool or acquiring unrelated street dialogue.
+    void Staff(AActor& Holder);
+    void Attend(double Now);
+    TWeakObjectPtr<USkeletalMeshComponent> Clerk;
+    TWeakObjectPtr<UAnimSequence> Stand, Greet, Talk;
+    double GestureUntil = 0.;
+    double WelcomeAfter = 0.;
+    bool bServed = false;
 
     // Selling and drawing use the same live quote. Walking away never purchases.
     static bool CanTrade(const AGulfCharacter& Hero);

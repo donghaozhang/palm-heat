@@ -15,13 +15,14 @@ void GuestFloors(int32 Lease,FMade& Made)
         const double L=X-.5*Bay.Width, R=X+.5*Bay.Width;
         const double Low=Y-.5*Bay.Height, High=Y+.5*Bay.Height;
         const bool Suite=Bay.Width>300;
+        const bool Standard=Lease>=8 && !Suite;
         FRandomStream Curtain(1093+J*1311);
         const int32 Room=2+(J*7+J/2)%4;
-        const I TrimInk=Suite?I::Bone:I::Cream;
-        const I Rim=Suite?I::Slate:I::Walnut;
-        const bool Lit=Room!=5 && Curtain.FRand()>.23f;
-        const bool Slats=(J%5)==1 || (J%7)==3;
-        const double Shade=Slats?Curtain.FRandRange(.18f,.46f):0.;
+        const I TrimInk=Suite?I::Bone:(Standard?I::Ash:I::Cream);
+        const I Rim=Suite?I::Slate:(Standard?I::Steel:I::Walnut);
+        const bool Lit=Room!=5 && Curtain.FRand()>(Standard?.63f:.23f);
+        const bool Slats=Standard ? (J%3)!=2 : ((J%5)==1 || (J%7)==3);
+        const double Shade=Slats ? (Standard ? Curtain.FRandRange(.12f,.86f) : Curtain.FRandRange(.18f,.46f)) : 0.;
         const float Veil=Slats?0.f:float(1+(J*5)%6)+Curtain.FRandRange(.038f,.31f);
         Made.Panes.Add({X,Y,double(Bay.Width),double(Bay.Height),Room,Lit,0.f,Veil,Suite?68.f:101.f,O});
         ++Made.Windows;
@@ -32,7 +33,7 @@ void GuestFloors(int32 Lease,FMade& Made)
         Frame.Bar(L-5.,R+5.,High-.5,High+5.,O-7.,O+4.25,TrimInk);
         Frame.Bar(L-5.,R+5.,Low-.5,Low+3.75,O,O+4.,Rim);
         Frame.Bar(L,R,High-30.2,High-26.,O+.2,O+4.5,Rim);
-        const int32 Bays=Suite?4:2;
+        const int32 Bays=Suite?4:(Standard && Bay.Width>250?3:2);
         for (int32 M=0; M<=Bays; ++M)
         {
             const double P=L+(R-L)*M/Bays;
@@ -48,6 +49,25 @@ void GuestFloors(int32 Lease,FMade& Made)
             const double H=Shade*Bay.Height;
             Frame.Face({L+2.,High-1.,O+1.25},Right,Down,Bay.Width-4.,H,K::Blind,23.*J,18.);
             Frame.Bar(L+2.,R-2.,High-H-3.,High-H,O+1.26,O+3.23,I::Bone,.51);
+        }
+        if (Standard)
+        {
+            // Recessed sash with a low safety bar rather than another balcony.
+            // The handle and its shadow stay in front of the pane and behind
+            // the outer return. Leave the top row free of projecting rails.
+            if (J%4!=1)
+            {
+                const double Stop=Low+18.+(J%3)*6.;
+                Frame.Bar(L+2.,R-2.,Stop,Stop+2.4,O+6.7,O+9.6,I::Steel,.62);
+                for (const double P : {L+5.,R-5.})
+                    Detail.Bar(P-1.8,P+1.8,Stop-1.2,Stop+3.4,O+3.,O+9.7,I::Slate);
+            }
+            if (J%5==2 && Bay.Z<1200)
+            {
+                Frame.Bar(L+3.,R-3.,High-6.,High-3.,O+3.4,O+16.4,I::Cream,.91);
+                Frame.Bar(L+3.,R-3.,High-8.,High-5.9,O+14.8,O+16.4,I::Teal,.68);
+            }
+            continue;
         }
         if (Suite)
         {

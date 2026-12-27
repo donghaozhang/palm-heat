@@ -1751,8 +1751,10 @@ void AGulfCharacter::Tick(float Dt)
                 }
                 if (Demo)
                 {
-                    const FRotator Face(0.,-35.,0.);
-                    if (TeleportTo(FVector(3131.,5250.,212.), Face))
+                    // The follow camera sees both ends of the track here.
+                    // His shoulders stay clear of the slit after the swing.
+                    const FRotator Face(0.,1.,0.);
+                    if (TeleportTo(FVector(3128.,5076.,212.), Face))
                     {
                         GetCharacterMovement()->StopMovementImmediately();
                         GetController()->SetControlRotation(Face);

@@ -65,6 +65,10 @@ public:
     UFUNCTION(BlueprintPure) bool IsSearching() const { return bSearching; }
     float GetEscapeLeft() const;        // seconds he still has to stay out of sight; below zero while he is seen or not wanted
     UFUNCTION(BlueprintPure) FVector GetLastKnownPosition() const { return LastKnownPosition; }
+    // Monotone counters for optional challenges. A miss counts as firing,
+    // a dry trigger does not. Arrest and death both end an escape attempt.
+    uint32 GetRoundsFired() const { return RoundsFired; }
+    uint32 GetRestarts() const { return RestartCount; }
     UFUNCTION(BlueprintPure) bool IsDead() const { return Health <= 0.f; }
     UFUNCTION(BlueprintPure) bool IsAiming() const { return bAiming; }
     bool IsReloading() const { return ReloadEnds > 0.; }
@@ -140,6 +144,7 @@ private:
     double SeenAt = -1000., NextFire = 0., ReloadEnds = 0., DeathEnds = 0., HintEnds = 0.;
     FPalmBurstClock BurstClock;
     FPalmStreetSight StreetSight;
+    uint32 RoundsFired = 0, RestartCount = 0;
     double ShotAt = -1.;
     int32 ShotSlot = -1;
     double LauncherFireTime = -1.;

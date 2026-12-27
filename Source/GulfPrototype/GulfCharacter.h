@@ -31,6 +31,7 @@ class GULFPROTOTYPE_API AGulfCharacter : public ACharacter
 {
     GENERATED_BODY()
     friend struct FPalmWeaponFit;
+    friend struct FPalmArmory;
 public:
     AGulfCharacter();
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
@@ -178,6 +179,13 @@ private:
     void LookUp(float Value);
     void StartSprint(); void EndSprint(); void StartWalk(); void EndWalk(); void ToggleCrouch();
     void PlayerJump(); void BeginAim(); void EndAim(); void ReleaseAim(); void ToggleCamera(); void UpdateView(); void EaseAim(float Dt); void PlaceCamera(); void UpdateSpeed();
+    // One wallet and one inventory for purchases, pickups, the weapon wheel and combat.
+    unsigned OwnedArms = 0x3f;
+    int32 ShopRow = INDEX_NONE;
+    double ReceiptUntil = 0.;
+    FString Receipt;
+    bool bStarterPending = false;
+    void PurchaseStock();
     void Interact(); void Greet(); void Taunt(); void Melee(); void ThrowGrenade();
     void StartFire(); void EndFire(); void FireOnce(); void Reload(); void Holster(); void ReleaseHolsterKey();
     void WheelOn(); void WheelOff(); void NextWeapon(); void PreviousWeapon(); void SelectSlot(int32 Index);

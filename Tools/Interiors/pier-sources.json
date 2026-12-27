@@ -1,0 +1,86 @@
+{
+  "WoodenTable_01": {
+    "asset": "WoodenTable_01",
+    "attribution": {
+      "Ethan Place": "All"
+    },
+    "bundle": "Inlet.phm",
+    "license": "https://polyhaven.com/license",
+    "mm": [
+      1799.6479272842407,
+      657.1746468544006,
+      548.8492709302584
+    ],
+    "parts": {
+      "WoodenTable_01.bin": {
+        "sha256": "1083a3442969d27e18e6a7a454bc164407439e3908bf8f17f5fb24d58cd0172e",
+        "size": 42064,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/WoodenTable_01/WoodenTable_01.bin"
+      },
+      "WoodenTable_01_1k.gltf": {
+        "sha256": "413804e054055c397b4cfbd0916027097d2a20853b165b533007a46d131e1d17",
+        "size": 2688,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/WoodenTable_01/WoodenTable_01_1k.gltf"
+      },
+      "textures/WoodenTable_01_arm_1k.jpg": {
+        "sha256": "ad876f814215006d35f74670d4fc14a9f6eab386a9307764521449464a1cd6ef",
+        "size": 198099,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenTable_01/WoodenTable_01_arm_1k.jpg"
+      },
+      "textures/WoodenTable_01_diff_1k.jpg": {
+        "sha256": "9535de577ad6b64deb68457af14240dd9b6d82143da0b6d2bf337660ebd855f3",
+        "size": 160147,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenTable_01/WoodenTable_01_diff_1k.jpg"
+      },
+      "textures/WoodenTable_01_nor_gl_1k.jpg": {
+        "sha256": "330655534ea1fc7c7387b5d2ba5ca3231711a9fa680b980933a3a9c82cdb1c67",
+        "size": 151350,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenTable_01/WoodenTable_01_nor_gl_1k.jpg"
+      }
+    },
+    "sha256": "e7ce764e39ec837027d6f7bb1055c606cff4839c9d585c78c7bf939683102515",
+    "site": "https://polyhaven.com/a/WoodenTable_01"
+  },
+  "mid_century_lounge_chair": {
+    "asset": "mid_century_lounge_chair",
+    "attribution": {
+      "Kuutti Siitonen": "All"
+    },
+    "bundle": "Marina.phm",
+    "license": "https://polyhaven.com/license",
+    "mm": [
+      1008.6143612861633,
+      1190.310776233673,
+      1169.0847246776136
+    ],
+    "parts": {
+      "mid_century_lounge_chair.bin": {
+        "sha256": "26346cdc548ad74b1b6db5734c8c231c3c740656b012de2cc3bbc2b3b975200c",
+        "size": 171384,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/mid_century_lounge_chair/mid_century_lounge_chair.bin"
+      },
+      "mid_century_lounge_chair_1k.gltf": {
+        "sha256": "47c5769ee4dfa350e2506a6a76d8ef58a1e1060344acda35c503ddff46645d26",
+        "size": 2884,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/mid_century_lounge_chair/mid_century_lounge_chair_1k.gltf"
+      },
+      "textures/mid_century_lounge_chair_arm_1k.jpg": {
+        "sha256": "9fa5fa4af5306576a3a27886767feec5431f41d94df9119f2ccced8f0b024f1a",
+        "size": 636493,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_arm_1k.jpg"
+      },
+      "textures/mid_century_lounge_chair_diff_1k.jpg": {
+        "sha256": "ae1f80e964426b49f70b402403c444a655bdaa363d8d43fee5b57fcb3b492c54",
+        "size": 627298,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_diff_1k.jpg"
+      },
+      "textures/mid_century_lounge_chair_nor_gl_1k.jpg": {
+        "sha256": "4bb4b325e4478f5d9063e4e061cf34bc6ccc3067abda608c1548c4a367f50397",
+        "size": 648960,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_nor_gl_1k.jpg"
+      }
+    },
+    "sha256": "03cc1dffe9be33c5aaeec98416012c8c40fcf477121bb8fa4f287d9e8f3b85df",
+    "site": "https://polyhaven.com/a/mid_century_lounge_chair"
+  }
+}

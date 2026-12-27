@@ -109,17 +109,17 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
         const bool Blocks = I<=Fore;
         if (Blocks) PalmRift::Blockers(*Meshes[I],I);
         int32 Half = 0;
-        if (I >= Heat)
+        if (I >= PalmRiftKit::Heat)
         {
-            const int32 Band = (I-Heat)/2;
-            Half = (I-Heat)%2;
+            const int32 Band = (I-PalmRiftKit::Heat)/2;
+            Half = (I-PalmRiftKit::Heat)%2;
             if (!Tank->Edge[Band].IsValid())
                 Tank->Edge[Band] = UMaterialInstanceDynamic::Create(Meshes[I]->GetMaterial(0),&Holder);
         }
         else if (!Blocks) Half = (I-WheelsAft)%2;
         USceneComponent* Parent = Blocks ? Holder.GetRootComponent() : Tank->Parts[Aft+Half].Get();
-        PalmRift::Mount(Holder,Parent,Tank->Dock,*Piece,*Meshes[I],Blocks,I<=WheelsFore,I<Heat);
-        if (I>=Heat) Piece->SetMaterial(0,Tank->Edge[(I-Heat)/2].Get());
+        PalmRift::Mount(Holder,Parent,Tank->Dock,*Piece,*Meshes[I],Blocks,I<=WheelsFore,I<PalmRiftKit::Heat);
+        if (I>=PalmRiftKit::Heat) Piece->SetMaterial(0,Tank->Edge[(I-PalmRiftKit::Heat)/2].Get());
         Tank->Parts[I] = Piece;
     }
 
@@ -147,6 +147,7 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
     Beam->SetupAttachment(Holder.GetRootComponent());
     Beam->SetLightColor(FLinearColor(1.f,.29f,.065f));
     Beam->SetCastShadows(false);
+    Beam->SetIntensityUnits(ELightUnits::Candelas);
     Beam->SetAttenuationRadius(245.f);
     Beam->SetSourceRadius(14.f);
     Beam->SetVisibility(false);

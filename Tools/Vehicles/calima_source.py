@@ -46,6 +46,33 @@ def coach(p):
     return xyz, derivative
 
 
+def fairing(xyz):
+    """Make vertical clearance inside the two wheel wells. All dimensions are cm."""
+    x,y,z = xyz.T
+
+    def ramp(u):
+        t = np.clip(u, 0., 1.)
+        return t*t*(3.-2.*t)
+
+    strength = 0.
+    for axle, high in [(132.86, 6.4), (-165.50, 5.0)]:
+        strength += high*ramp((88.-abs(x-axle))/54.)
+    return strength*ramp((abs(y)-32.)/35.)*ramp((z-9.)/42.)*ramp((133.-z)/36.)
+
+
+def arch(xyz, n, t):
+    # For f(p) = p + Z*h(p), transform the normal by the inverse transpose
+    # and the tangent by the Jacobian. The determinant is 1+dh/dz.
+    grad = np.stack([(fairing(xyz+d)-fairing(xyz-d))/.02 for d in np.eye(3)*.01], axis=1)
+    det = 1.+grad[:, 2]
+    if np.any(det < .42):
+        raise ValueError('Overlapping arch surface')
+    n = unit(n - grad * (n[:, 2]/det)[:, None])
+    t[:, 2] += (t*grad).sum(axis=1)
+    t = unit(t - n*(t*n).sum(axis=1, keepdims=True))
+    xyz[:, 2] += fairing(xyz)
+    return xyz, n, t
+
 def part(i):
     if 50 <= i < 80:
         return 1 if i >= 65 else 2
@@ -86,6 +113,7 @@ class Concept:
         self.centers = np.array(centers)
         self.origins = np.zeros((12, 3))
         self.origins[1:7] = coach(self.centers)[0]
+        self.origins[1:3, 2] += fairing(self.origins[1:3])
         self.origins[7] = coach(np.array([[95.85, -.04, 63.37]]))[0][0]
         self.origins[8:] = self.origins[3:7]
         self.occlusion = self.texture(2)[:, :, 0]/255.
@@ -148,6 +176,8 @@ class Concept:
                 else:
                     tan = unit(np.cross(np.where((abs(normal[:, 2]) < .9)[:, None],
                                                  [0, 0, 1.], [0, 1., 0]), normal))
+                if k < 3:
+                    xyz, normal, tan = arch(xyz, normal, tan)
                 uv = attr.get('TEXCOORD_0', np.zeros((len(p), 2)))
                 shade = self.shade(attr['TEXCOORD_1']) if 'TEXCOORD_1' in attr else np.ones(len(p))
                 yield i, k, surface['material'], xyz-self.origins[k], normal, tan, sign, uv, shade, idx

@@ -12,6 +12,7 @@
 #include "PalmAction.h"
 #include "PalmClips.h"
 #include "PalmCrouchPose.h"
+#include "PalmCrashFx.h"
 #include "PalmFootGround.h"
 #include "PalmImpactFeedback.h"
 #include "PalmMap.h"
@@ -1456,10 +1457,24 @@ void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
         }
     }
     FPalmStepView::Apply(*this, DeltaTime, View.Location);
+    if (!bFirstPerson && !bChute && GetController() && !IsDead())
+        StreetSight.Resolve(*this, View, DeltaTime, bAiming);
+    else StreetSight.Reset();
     if (LauncherFireTime < 0. || GetEquippedSlot() != 6) return;
     const double T = GetWorld()->GetTimeSeconds() - LauncherFireTime;
     const double Kick = FMath::SmoothStep(0., .085, T) * (1. - FMath::SmoothStep(.10, .34, T));
     View.Rotation.Pitch += .70 * Kick;
+}
+
+float AGulfCharacter::ShotBloom() const
+{
+    if (ShotAt < 0. || ShotSlot != Slot || bHolstered || bGrenadeHand || Slot >= 5 || !GetWorld()) return 0.f;
+    const double Age = GetWorld()->GetTimeSeconds() - ShotAt;
+    if (Age < 0.) return 0.f;
+    const FArcadeSlot& Firearm = Arsenal[Slot];
+    const float Life = Firearm.KickTime + .046f;
+    const float Impulse = FMath::Clamp(9.f + Firearm.Kick * 10.f, 8.f, 24.f);
+    return Impulse * FMath::Square(FMath::Clamp(1.f - float(Age) / Life, 0.f, 1.f));
 }
 
 void AGulfCharacter::FireOnce()
@@ -1519,9 +1534,21 @@ void AGulfCharacter::FireOnce()
     else
     {
         const FArcadeSlot& Gun=Arsenal[Slot];
+        ShotAt = Now;
+        ShotSlot = Slot;
         // From where he stands on, not from the lens: who is between the two is not in the picture either (APalmController::UpdateHiddenComponents).
         if (!bFirstPerson) Start+=Dir*FMath::Max(0.,FVector::DotProduct(GetActorLocation()-Start,Dir));
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmArcadeShot),false,this);
+        // Find the reticle's target, then see what the actual barrel can reach.
+        // When pressed into cover even the visible muzzle may be beyond it.
+        const FVector Shoulder = GetActorLocation() + FVector(0., 0., bIsCrouched ? 24. : 43.);
+        FVector Muzzle = Shoulder;
+        const bool bMuzzle = FPalmWeaponFit::MuzzlePoint(*this, Muzzle) && FVector::DistSquared(Muzzle, Shoulder) < 190.*190.;
+        if (!bMuzzle) Muzzle = Shoulder;
+        FHitResult Jam;
+        const bool bJammed = bMuzzle && GetWorld()->LineTraceSingleByChannel(Jam, Shoulder, Muzzle, ECC_Visibility, Params);
+        bool bCaught = bJammed;
+        FVector FirstEnd = Muzzle;
         auto* Feels=GetWorld()->GetSubsystem<UPalmImpactFeedback>();
         // All pellets that strike the same thing are one blow: one cry, one dent, one crime.
         struct FStruck { FHitResult Hit; int32 Pellets; };
@@ -1531,8 +1558,24 @@ void AGulfCharacter::FireOnce()
         {
             const FVector Way=Gun.Pellets>1 ? FMath::VRandCone(Dir,FMath::DegreesToRadians(2.2f)) : Dir;
             FHitResult Hit;
-            const bool bHit=GetWorld()->LineTraceSingleByChannel(Hit,Start,Start+Way*11500.f,ECC_Visibility,Params);
-            const EPalmGround Its=Feels ? Feels->Bullet(Start,Way,bHit ? &Hit : nullptr,I<2) : EPalmGround::None;
+            bool bHit=GetWorld()->LineTraceSingleByChannel(Hit,Start,Start+Way*11500.f,ECC_Visibility,Params);
+            const FVector At = bHit ? FVector(Hit.ImpactPoint) : Start + Way * 11500.;
+            const FVector From = bJammed ? Shoulder : Muzzle;
+            if (bJammed) { Hit = Jam; bHit = true; }
+            else if (FVector::DotProduct(At - From, Way) > 0.)
+            {
+                FHitResult Earlier;
+                if (GetWorld()->LineTraceSingleByChannel(Earlier, From, At, ECC_Visibility, Params))
+                {
+                    bCaught |= !bHit || Earlier.GetComponent() != Hit.GetComponent();
+                    Hit = Earlier;
+                    bHit = true;
+                }
+            }
+            const FVector End = bHit ? FVector(Hit.ImpactPoint) : At;
+            const FVector Path = (End - From).GetSafeNormal(UE_SMALL_NUMBER, Way);
+            if (I == 0) FirstEnd = End;
+            const EPalmGround Its=Feels ? Feels->Bullet(From,Path,bHit ? &Hit : nullptr,I<2) : EPalmGround::None;
             if (I==0) Ground=Its;
             if (!bHit) continue;
             FStruck* Same=Struck.FindByPredicate([&Hit](const FStruck& Other)
@@ -1557,8 +1600,14 @@ void AGulfCharacter::FireOnce()
             if (!FPalmWorldDamage::TryPointDamage(One.Hit,Dir,Amount,this))
                 UGameplayStatics::ApplyPointDamage(One.Hit.GetActor(),Amount,Dir,One.Hit,GetController(),this,nullptr);
         }
-        FVector Muzzle;
-        if (FPalmWeaponFit::MuzzlePoint(*this,Muzzle)) PalmAction::Effect(this,Slot==1 || Slot==4 ? TEXT("MuzzleBig") : TEXT("Muzzle"),Muzzle,Dir,.2f);
+        if (bMuzzle && !bJammed && FVector::DotProduct(FirstEnd - Muzzle, Dir) > 0.)
+        {
+            PalmAction::Effect(this, Slot==1 || Slot==4 ? TEXT("MuzzleBig") : TEXT("Muzzle"), Muzzle, Dir, .2f);
+            if (auto* FX = UPalmCrashFx::In(this))
+                FX->Round(*this, Muzzle, FirstEnd, Slot, Slot == 4 || !FPalmBurstClock::Automatic(Slot) || Clips[Slot] % 3 == 2);
+        }
+        if (bCaught)
+            UE_LOG(LogTemp, Display, TEXT("PALM_COVER gun=%s barrel=%d at_cm=%.1f"), Gun.Id, bJammed ? 1 : 0, FVector::Dist(FirstEnd, Shoulder));
         UE_LOG(LogTemp,Display,TEXT("PALM_SHOT gun=%s pellets=%d struck=%d ground=%d first=%s"),Gun.Id,Gun.Pellets,Struck.Num(),int32(Ground),
             Struck.Num() ? *GetNameSafe(Struck[0].Hit.GetActor()) : TEXT("-"));
     }

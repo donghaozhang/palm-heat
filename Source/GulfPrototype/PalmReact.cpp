@@ -7,6 +7,7 @@
 #include "PalmMapBeachTraffic.h"
 #include "PalmMapBeachWk.h"
 #include "PalmMantisPawn.h"
+#include "PalmTrackYield.h"
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmPopulation.h"
@@ -309,34 +310,52 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
             APalmPed* const Ped = Cast<APalmPed>(Each.Get());
             if (!Ped || Ped->IsHidden() || !Ped->IsAvailable()) continue;
             FMood& Mood = Moods.FindOrAdd(Ped);
-            if (Now < Mood.DodgesAt) continue;
             const FVector P = Ped->GetActorLocation();
             const int32 Who = Ped->GetRosterIndex();
             const double Sees = Who % 5 == 3 ? .35 : .95 + .08 * (Who % 4);        // seconds before it is there
             for (const FComing& Car : Coming)
             {
                 const FVector2D To = FVector2D(P) - Car.Place, Right(-Car.Way.Y, Car.Way.X);
-                const double On = FVector2D::DotProduct(To, Car.Way) - Car.Half.X, Off = FVector2D::DotProduct(To, Right), Wide = Car.Half.Y + (Ped->bAsked ? 10. : 75.);       // who waves for a lift lets the car come close
+                const double On = FVector2D::DotProduct(To, Car.Way) - Car.Half.X;
+                const double Off = FVector2D::DotProduct(To, Right);
                 const bool Crawler = Car.Car->IsTracked();
-                const double Warn = Crawler ? FMath::Max(190.,Car.Goes * FMath::Max(Sees,.86)) : Car.Goes * Sees;
-                if (On < -80. || On > Warn || FMath::Abs(Off) > Wide || FMath::Abs(P.Z - Car.Z) > 220.) continue;
+                if (Now < (Crawler ? Mood.TracksAt : Mood.DodgesAt) || FMath::Abs(P.Z - Car.Z) > 220.) continue;
+                const double Wide = Car.Half.Y + (Crawler ? 82. : Ped->bAsked ? 10. : 75.);
+                double Across = 0.;
                 if (Crawler)
                 {
+                    const FVector2D Walk(Ped->GetVelocity());
+                    Across = FVector2D::DotProduct(Walk,Right);
+                    if (!FPalmTrackYield::Risk(On,Off,Car.Half.X*2.,Car.Half.Y,Car.Goes,
+                        FVector2D::DotProduct(Walk,Car.Way),Across)) continue;
+                    // Other walkers can hear the engine too. Walls and
+                    // intervening vehicles still block this local reaction.
                     FCollisionQueryParams Sense(SCENE_QUERY_STAT(PalmTracksAhead),false,Ped);
                     Sense.AddIgnoredActor(Car.Car);
-                    if (GetWorld()->LineTraceTestByChannel(P,Car.Car->GetActorLocation(),ECC_Visibility,Sense)) continue;
+                    FHitResult Screen;
+                    int32 Skipped = 0;
+                    while (GetWorld()->LineTraceSingleByChannel(Screen,P,Car.Car->GetActorLocation(),ECC_Visibility,Sense)
+                        && Cast<APalmPed>(Screen.GetActor()) && Skipped++ < 5)
+                        Sense.AddIgnoredActor(Screen.GetActor());
+                    if (Screen.bBlockingHit) continue;
                 }
+                else if (On < -80. || On > Car.Goes * Sees || FMath::Abs(Off) > Wide) continue;
 
                 // The side he is nearer to; from the middle, off the road.
                 double Side = Off < 0. ? -1. : 1.;
-                if (FMath::Abs(Off) < 35.)
+                if (Crawler && FMath::Abs(Off)<40. && FMath::Abs(Across)>48.) Side = FMath::Sign(Across);
+                else if (FMath::Abs(Off) < 35.)
                 {
                     double Left = 0., Other = 0.;
                     PalmBeachTraffic::OnCarriageway(P.X - Right.X * 260., P.Y - Right.Y * 260., &Left);
                     PalmBeachTraffic::OnCarriageway(P.X + Right.X * 260., P.Y + Right.Y * 260., &Other);
                     if (Left != Other) Side = Other > Left ? 1. : -1.;
                 }
-                const auto Goal = [&](double Which) { return P + FVector(Right, 0.) * (Which * (Wide + 70.) - Off) + FVector(Car.Way, 0.) * 40.; };
+                const double Edge = Crawler ? FMath::Max(Wide+115.,FMath::Abs(Off)+85.) : Wide+70.;
+                const auto Goal = [&](double Which, double Forward = 40.)
+                {
+                    return P + FVector(Right, 0.) * (Which * Edge - Off) + FVector(Car.Way, 0.) * Forward;
+                };
                 const auto IsWall = [&](const FVector& End)
                 {
                     FHitResult Hit;
@@ -349,10 +368,23 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
                     }
                     return GetWorld()->SweepSingleByObjectType(Hit, P, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(30.f, 45.f), Query);
                 };
-                if (IsWall(Goal(Side)))
+                FVector Destination = Goal(Side);
+                if (IsWall(Destination))
                 {
-                    if (FMath::Abs(Off) > Car.Half.Y + 36. || IsWall(Goal(-Side))) continue;       // it misses him where he is, or there is no room at all
-                    Side = -Side;
+                    if (Crawler && !IsWall(Goal(Side,155.))) Destination = Goal(Side,155.);
+                    else if (Crawler && !IsWall(Goal(Side,-95.))) Destination = Goal(Side,-95.);
+                    else if (Crawler && FMath::Abs(Off)<Wide &&
+                        !IsWall(P+FVector(Right,0.)*(Side*Wide-Off)))
+                        Destination = P+FVector(Right,0.)*(Side*Wide-Off);
+                    else if (FMath::Abs(Off) <= Car.Half.Y + 36. && !IsWall(Goal(-Side))) Destination = Goal(-Side);
+                    else continue;
+                }
+                if (Crawler)
+                {
+                    Mood.TracksAt = Now + .36;
+                    Ped->Swerve = 0.f;
+                    UE_LOG(LogPalmReact,Display,TEXT("PALM_TRACKYIELD who=%d ahead=%.1f side=%.1f across=%.1f t=%.3f"),
+                        Who,On,Off,Across,Now);
                 }
                 Mood.DodgesAt = Now + 2.2;
                 Mood.Sign = NAME_None;
@@ -363,11 +395,13 @@ void UPalmReact::Dodge(AGulfCharacter& Hero, const FVector& Near, double Now)
                 Ped->FleeLeft = FMath::Max(Ped->FleeLeft, .7f);
                 Ped->ThinkTimer = Ped->bChasing ? 1.14f : .74f;      // UPalmSquad has him back from .4 on
                 Ped->LastPosition = P;
-                Ped->Goal = bRuns ? P + (Goal(Side) - P).GetSafeNormal2D() * FMath::Min(Ped->FleeLeft * 500., 3500.) : Goal(Side);
+                Ped->Goal = bRuns && !Crawler ? P + (Destination - P).GetSafeNormal2D() * FMath::Min(Ped->FleeLeft * 500., 3500.) : Destination;
                 if (Ped->IsCrouched()) Ped->UnCrouch();         // an officer behind his cover: crouched he would only creep
                 UCharacterMovementComponent* const Legs = Ped->GetCharacterMovement();
                 Legs->MaxWalkSpeed = 500.f;
-                if (Legs->IsMovingOnGround()) Legs->Velocity = (Ped->Goal - P).GetSafeNormal2D() * 330.;
+                const FVector Away = (Ped->Goal - P).GetSafeNormal2D();
+                if (Legs->IsMovingOnGround() && (!Crawler || FVector::DotProduct(Legs->Velocity,Away)<330.))
+                    Legs->Velocity = Away * 330.;
                 ++Went;
                 if (Car.Goes > 1100. && Went < 3 && !Ped->IsOfficer()) Ped->Scream(.05f + .2f * Went);
                 if (Car.Car->GetDriverCharacter() == &Hero && Now > WordAt) { WordAt = Now + 5.; Words.Add({Ped, Car.Car, Now + 1.7}); }

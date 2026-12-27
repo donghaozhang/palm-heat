@@ -1,0 +1,96 @@
+"""Check a completed in-game Mantis practice or armory-mantis controller run."""
+
+import argparse
+from pathlib import Path
+import re
+import struct
+import zlib
+
+from check_club import events, require
+
+
+def validate(log, mode, asset):
+    for issue in ("PALM_PLAYTEST wrong", "PALM_CLIPS lost", ": Error:", "Fatal error",
+                  "Ensure condition failed", "Assertion failed"):
+        require(issue not in log, issue)
+    done = re.findall(r"PALM_PLAYTEST done, step (\d+) of (\d+)", log)
+    require(len(done) == 1 and done[0][0] == done[0][1], "playtest was incomplete")
+    require(log.count("PALM_RIFT built=20 ") == 1, "missing or duplicate tank")
+    require("PALM_STORE start light=1 mask=1 cash=120" in log, "expected a fresh light start")
+    require("PALM_STORE built stock=9 targets=3" in log, "incomplete shop")
+    magic, count, stored = struct.unpack_from("<4sII", asset)
+    require((magic, count, stored) == (b"PHR1", 24, zlib.crc32(asset[12:])), "asset mismatch")
+    require(f"PALM_RIFT model=Mantis07 crc={stored:08x}" in log, "wrong revision of the tank")
+
+    practice = mode == "practice"
+    sales = events(log, "PALM_STORE sale=")
+    entries = events(log, "PALM_RIFT practice ")
+    if practice:
+        require(not sales and len(entries) == 1, "no checkout in practice")
+        require(entries[0]["equipped"] == "1" and entries[0]["cash"] == "120", "practice loadout")
+    else:
+        require(not entries and len(sales) == 1, "only a normal purchase should grant the bundle")
+        require("PALM_STORE sale=acquire row=8 before=120 paid=8 balance=112" in log, sales)
+        require(log.count("PALM_BEAN pad_hit=") == 1, "separate red stand missing")
+        require("PALM_BEAN pose links=8 first=1" in log, "first person not exercised")
+        require("PALM_BEAN cancelled n=3" in log, "stow during attack")
+        require(log.count("PALM_RIFT probe=1 first=0") == 1, "repeat on an open hull")
+        swings = events(log, "PALM_BEAN contact ")
+        require([int(s["n"]) for s in swings[:3]] == [1, 2, 4] and
+                all(s["reach"] == "-1" for s in swings[:2]), "missed or cancelled swing counted")
+
+    # Cross-check order, the actual contact number, propagation delay, and
+    # both ends' displacement. A duplicate fracture followed by a missing
+    # one would pass an event count alone.
+    expected = [1, 2] if practice else [4, 6, 7, 8, 9, 10]
+    order = []
+    state = "ready"
+    stroke = probe = start = None
+    for line in log.splitlines():
+        if "PALM_BEAN contact " in line:
+            stroke = int(events(line, "PALM_BEAN contact ")[0]["n"])
+            probe = None
+        if "PALM_RIFT " not in line:
+            continue
+        event = line.split("PALM_RIFT ", 1)[1].split()[0]
+        p = events(line, "PALM_RIFT ")[0]
+        if event == "probe=1" and p["first"] == "1":
+            require(state == "ready" and 0 <= float(p["travel"]) <= 88.1, line)
+            probe = stroke
+        elif event == "contact":
+            require(state == "ready" and probe == stroke and stroke is not None, line)
+            order.append(stroke)
+            start, lead = float(p["t"]), float(p["lead"])
+            require(0 <= lead <= .155, line)
+            if not practice and stroke == 6:
+                require(p["facing"] == "-1", "opposite flank was not tested")
+            if not practice and stroke in (7, 8):
+                require(lead > .12, "no wave travel from the end")
+            state = "struck"
+        elif event == "release":
+            require(state == "struck" and p["bands"] == "63", line)
+            require(.311 <= float(p["dt"]) - lead <= .359, line)
+            state = "moving"
+        elif event == "settled":
+            require(state == "moving" and p["bands"] == p["cues"] == "63", line)
+            require(2.158 <= float(p["dt"]) - lead <= 2.21, line)
+            ends = tuple(float(x) for x in p["ends"].split(","))
+            travel = {7: (43., 0.), 8: (0., 43.)}.get(stroke, (19., 24.))
+            require(ends == travel and sum(ends) == float(p["gap"]) == 43., line)
+            state = "open"
+        elif event == "restored":
+            require(state == "open" and float(p["t"]) >= start + 2.15, line)
+            state = "ready"
+            stroke = probe = None
+    require(state == "ready" and order == expected, ("wrong hits or missing resets", state, order))
+    print(f"{mode} OK, contacts {order}, {len(order)} releases and resets, asset {stored:08x}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["controls", "practice"])
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--asset", type=Path,
+                        default=Path(__file__).resolve().parents[2] / "Resources/PalmDetail/Mantis07.phr")
+    args = parser.parse_args()
+    validate(args.log.read_text(errors="replace"), args.mode, args.asset.read_bytes())

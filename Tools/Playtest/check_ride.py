@@ -33,7 +33,9 @@ def fleet(log, active):
                'PALM_FLEET_VEHICLE id=Calima ' not in log, 'empty bay contains added car')
         return bays
     expect(log.count('PALM_CALIMA ready parts=12 ') == 1, 'car was not prepared exactly once')
-    expect('faces=213223,52207,12868 ' in log, 'unexpected LOD revision')
+    # With the tail that is built for it, or, with palm.Calima.Tail 0 or without its file, the model alone.
+    faces = '219931,58915,17664' if re.search(r'PALM_CALIMA_SKIN .*\btail=1', log) else '213223,52207,12868'
+    expect(f'faces={faces} ' in log, 'unexpected LOD revision')
     expect('Calima' in bays and bays['Calima'][3] == 1, 'missing Calima R')
     x, y, z, _ = bays['Calima']
     expect(abs(z + 18) <= 2, 'bay wrong height')

@@ -143,7 +143,7 @@ void APalmMantisPawn::Motor(float Dt)
     bool Settled = false;
     for (int32 I=0; I<Steps; ++I)
     {
-        const double Remains = FMath::FindDeltaAngleDegrees(Heading,180.);
+        const double Remains = FMath::FindDeltaAngleDegrees(Heading,PalmCrawler::ExitHeading);
         const PalmCrawler::FStep Step = bPresenting
             ? Transmission.LeaveStand(Remains,StepDt,bPresenting)
             : Transmission.Advance({Throttle,Steering,bBrake || bParking},StepDt);

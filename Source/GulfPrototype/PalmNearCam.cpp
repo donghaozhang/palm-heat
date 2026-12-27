@@ -112,7 +112,7 @@ namespace
     float GPalmAheadKeep = 0.f;
     typedef TArray<FPalmCarBox, TInlineAllocator<8>> FPalmCarBoxes;
 
-    void CarBoxes(UWorld& World, const FVector& Near, float Reach, FPalmCarBoxes& Out, const TMap<FObjectKey, FPalmCarRest>* Standing,
+    void CarBoxes(UWorld& World, const AActor* Subject, const FVector& Near, float Reach, FPalmCarBoxes& Out, const TMap<FObjectKey, FPalmCarRest>* Standing,
         const TMap<FObjectKey, FPalmCarRest>* Seen = nullptr, const FVector& HeroVel = FVector::ZeroVector, float Ahead = 0.f)
     {
         bool bChecked = false, bHeadroom = false;
@@ -128,7 +128,14 @@ namespace
             {
                 if (!bChecked)
                 {
-                    bHeadroom = !World.LineTraceTestByChannel(Near, Near+FVector(0.,0.,215.), ECC_Camera);
+                    // Only an actual ceiling should force the bonnet camera
+                    // back into the spring. The pivot can start inside the
+                    // walker's own capsule or the edge of an open car door.
+                    FHitResult Roof;
+                    bHeadroom = !World.LineTraceSingleByObjectType(Roof,
+                        Near + FVector(0.,0.,46.), Near + FVector(0.,0.,215.),
+                        FCollisionObjectQueryParams(ECC_WorldStatic),
+                        FCollisionQueryParams(SCENE_QUERY_STAT(PalmNearCamRoof),false,Subject));
                     bChecked = true;
                 }
                 if (bHeadroom) continue;
@@ -561,8 +568,8 @@ void UPalmNearCam::Tick(float DeltaTime)
         if (CVarPalmNearCamCars.GetValueOnGameThread() != 0 && !bBoarding)
         {
 
-            if (bSmoothRule) CarBoxes(*World, Root, S.CarReach, Cars, (SmoothRule >= 2 || !bRestRule) ? nullptr : &Rest, &Rest, H->GetVelocity(), FMath::Max(0.f, S.SmoothAhead));
-            else CarBoxes(*World, Root, S.CarReach, Cars, bRestRule ? &Rest : nullptr);
+            if (bSmoothRule) CarBoxes(*World, H, Root, S.CarReach, Cars, (SmoothRule >= 2 || !bRestRule) ? nullptr : &Rest, &Rest, H->GetVelocity(), FMath::Max(0.f, S.SmoothAhead));
+            else CarBoxes(*World, H, Root, S.CarReach, Cars, bRestRule ? &Rest : nullptr);
         }
         CarsNear = Cars.Num();
         const bool bPosts = CVarPalmNearCamPosts.GetValueOnGameThread() != 0, bGlide = bPosts || CVarPalmNearCamGlide.GetValueOnGameThread() != 0;

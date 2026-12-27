@@ -227,15 +227,33 @@ struct FFitout
         // firearm row and viewed from above when selected.
         const FVector Tray=Rack(PalmArmory::Bean);
         M.Box({Tray.X,108.,Tray.Z},{70.,2.5,28.},Ink::Wood);
-        M.Box({Tray.X,111.,Tray.Z},{68.,.52,26.},Ink::Navy);
+        M.Box({Tray.X,111.,Tray.Z},{68.,.52,26.},Ink::Coal);
+        // Inlaid brass, a stitched rim and two cloth saddles under the pods.
+        // The key is inset from the left edge so the buy menu cannot crop it.
         for (double Side : {-1.,1.})
         {
             M.Box({Tray.X+Side*69.,113.,Tray.Z},{1.5,4.,28.},Ink::Brass);
             M.Box({Tray.X,113.,Tray.Z+27.*Side},{69.,4.,1.},Ink::Walnut);
-            M.Box({Tray.X+Side*27.,114.,Tray.Z},{2.9,2.75,16.},Ink::Slate);
+            M.Box({Tray.X,117.1,Tray.Z+27.*Side},{68.,.12,.29},Ink::Brass,1.28f);
+            M.Box({Tray.X+Side*61.,111.61,Tray.Z},{.18,.08,20.},Ink::Brass,.69f);
+            for (int32 I=-19; I<=19; ++I)
+                M.Box({Tray.X+3.1*I,111.61,Tray.Z+Side*19.9},{.94,.08,.19},Ink::Brass,.74f);
+            for (double End : {-1.,1.})
+                M.Blob({Tray.X+Side*69.,117.,Tray.Z+End*22.8},{.91,.38,.91},8,3,Ink::Gold);
+            const double R=Tray.X+Side*27.;
+            const double H=Side<0. ? 118. : 119.;
+            M.Box({R,114.,Tray.Z},{3.1,2.65,15.4},Ink::Walnut);
+            M.Box({R,H-1.28,Tray.Z},{2.96,1.28,15.2},Ink::Wine);
+            for (double End : {-1.,1.})
+            {
+                M.Box({R,H-.15,Tray.Z+End*14.4},{3.13,1.37,1.13},Ink::Brass);
+                M.Box({R,H-.04,Tray.Z+End*14.4},{2.42,1.48,.63},Ink::Walnut);
+            }
         }
-        M.Box({Tray.X-56.,120.,Tray.Z+27.},{9.,10.,2.},Ink::Teal);
-        TideNeon::Sign(M,TEXT("N"),{Tray.X-56.,120.,Tray.Z+29.5},13.,Ink::Cream,true,.058);
+        const FVector Key(Tray.X-38.,120.,Tray.Z+27.);
+        M.Box(Key,{9.1,10.,2.},Ink::Brass);
+        M.Box(Key+FVector(0.,0.,2.1),{8.43,9.34,.35},Ink::Teal);
+        TideNeon::Sign(M,TEXT("N"),Key+FVector(0.,0.,3.15),12.,Ink::Cream,true,.058);
         // A recessed service return along the left wall keeps the clerk out
         // of every inspection camera and the aisle to the practice bays.
         Solid({-480,48,-371},{36,48,183},Ink::Walnut);

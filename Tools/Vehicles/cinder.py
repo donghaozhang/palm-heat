@@ -147,7 +147,7 @@ def dam(car):
                 ]
             ],
             cheeks,
-            reach=42.0,
+            reach=lambda y, z: np.minimum(42.0, cheeks(y, z) - 165.8),
             pitch=2.77,
             lip=2.33,
             slot=1,
@@ -188,10 +188,17 @@ def dam(car):
 
         # The extractor ramps bridge a hole in the side of the old headlight
         # bucket. The rails follow the fender; the throat below is closed.
+        def arch(x, y):
+            # Bound both shoulders at full lock by the outer corner sphere
+            # plus a margin for rounding and chords in the street mesh.
+            cross = (x - 125.523) ** 2 + (abs(y) - 82.574) ** 2
+            return 36.0 + np.sqrt(np.maximum(0.0, 38.85**2 - cross))
+
         def shoulder(x, y):
             back = 74.89 - 0.139 * (x - 101.0) - 0.00212 * (x - 104.0) ** 2 + 0.099 * (abs(y) - 56.0)
             seam = 71.67 - 0.15 * (x - 130.0) - 0.0009 * (x - 130.0) ** 2 - 0.16 * (abs(y) - 42.0)
-            return np.maximum(back, seam - 0.225 * np.maximum(0.0, 134.0 - x))
+            profile = np.maximum(back, seam - 0.225 * np.maximum(0.0, 134.0 - x))
+            return np.maximum(profile, arch(x, y) + 0.87)
 
         scoop(
             b,
@@ -213,7 +220,7 @@ def dam(car):
                 ]
             ],
             shoulder,
-            reach=13.5,
+            reach=lambda x, y: np.minimum(13.5, shoulder(x, y) - arch(x, y)),
             pitch=3.09,
             lip=2.1,
             slot=1,

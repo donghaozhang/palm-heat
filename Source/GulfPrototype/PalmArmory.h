@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PalmArmoryStock.h"
+#include "PalmRangeFeed.h"
 
 class AActor;
 class AGulfCharacter;
@@ -10,6 +11,7 @@ class UMaterialInterface;
 class UAnimSequence;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class UWorld;
 struct FMinimalViewInfo;
 struct FHitResult;
@@ -37,6 +39,10 @@ struct FPalmArmory
     }
     bool OnLine(const FVector& Location) const;
     bool Practice(const FVector& Location, const FVector& Direction, int32 Slot) const;
+    void CallPaper(double Now);
+    void TrackPaper(double Now);
+    void RenewPaper(double Now, bool bAutomatic);
+    int32 Mark(const FHitResult& Contact, double Now);
     void Score(const FHitResult* Contact, int32 Slot, double Now);
     void Tick(double Now);
 
@@ -77,7 +83,10 @@ struct FPalmArmory
     TWeakObjectPtr<UStaticMeshComponent> Signal[PalmArmory::Rows];
     TArray<FWeakObjectPtr> TurfOwners;
     double FocusStart = 0.;
-    double DownUntil[3] = {};
+    FPalmRangeFeed Feed;
+    TWeakObjectPtr<UInstancedStaticMeshComponent> Punctures[3];
+    int32 Holes[3] = {};
+    double Touched[3] = {-1.,-1.,-1.};
     double LastShot = -10.;
     int32 ScoreTotal = 0;
     int32 Attempts = 0;

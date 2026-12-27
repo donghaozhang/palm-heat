@@ -1,4 +1,5 @@
 #include "PalmCarBody.h"
+#include "PalmCalima.h"
 #include "PalmCarPaint.h"
 #include "PalmCarWreck.h"
 #include "PalmCityState.h"
@@ -907,6 +908,10 @@ void UPalmCarBody::Tick(float)
 {
     using namespace PalmCarSkin;
     UWorld* const World = GetWorld();
+    // Parked, the Calima does not tick, and the rain and the hours go on.
+    if (World && GFrameCounter % 8 == 0)
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
+            if (const APalmVehicle* const Car = Each.Get(); Car && Car->ActorHasTag(TEXT("Calima"))) PalmCalima::Refresh(UPalmCarSignals::LookOf(*Car).Pieces[0]);
     if (!World || (!bBegun && !GCoat && !GBody && !GShape)) return;
     const bool bMay = Black.Look(World);
     if (!bBegun) Begin();

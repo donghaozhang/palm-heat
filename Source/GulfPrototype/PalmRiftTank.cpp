@@ -1,4 +1,5 @@
 #include "PalmRiftTank.h"
+#include "PalmMantisParts.h"
 
 #include "GulfCharacter.h"
 #include "PalmSound.h"
@@ -152,12 +153,14 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
     if (FParse::Param(FCommandLine::Get(), TEXT("NoMantis"))) return {};
     const double Began = FPlatformTime::Seconds();
     UStaticMesh* Meshes[Count] = {};
-    if (!Holder.GetRootComponent() || !Build(&Holder,Meshes))
+    auto Mobile = MakeShared<FPalmMantisParts>();
+    if (!Holder.GetRootComponent() || !Build(&Holder,Meshes,Mobile.Get()))
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_RIFT unavailable; armory and practice bag remain active"));
         return {};
     }
     auto Tank = MakeShared<FPalmRiftTank>();
+    if (Mobile->Ready()) Tank->Moving = MoveTemp(Mobile);
     Tank->Dock = FTransform(FRotator(0.,-90.,0.),FVector(3440.,5160.,91.));
     for (int32 I=0; I<Count; ++I)
     {
@@ -242,6 +245,23 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
     return Tank;
 }
 
+void FPalmRiftTank::Parked(bool Visible, const FTransform& At)
+{
+    // The plinth remains a solid part of the street. Only the vehicle
+    // travels, and no hidden shell is left blocking the old display bay.
+    bOnRoad = !Visible;
+    Dock = At;
+    for (const int32 Half : {0,1})
+    {
+        auto* Hull = Parts[PalmRiftKit::Aft+Half].Get();
+        if (!Hull) continue;
+        if (Visible) Bank(Half, 0., 0.);
+        Hull->SetCollisionEnabled(Visible ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+        Hull->SetVisibility(Visible);
+        if (auto* Wheel = Parts[PalmRiftKit::WheelsAft+Half].Get()) Wheel->SetVisibility(Visible);
+    }
+}
+
 bool FPalmRiftTank::Owns(const UPrimitiveComponent* Candidate) const
 {
     return Candidate && (Candidate == Parts[PalmRiftKit::Aft].Get() || Candidate == Parts[PalmRiftKit::Fore].Get());
@@ -249,7 +269,8 @@ bool FPalmRiftTank::Owns(const UPrimitiveComponent* Candidate) const
 
 bool FPalmRiftTank::InReach(const FVector& At) const
 {
-    const FVector P = At-Dock.GetLocation();
+    if (bOnRoad) return false;
+    const FVector P = Relative(At);
     const double X = FMath::Max(0.,FMath::Abs(P.X)-165.);
     const double Y = FMath::Max(0.,FMath::Abs(P.Y)-295.);
     return P.Z > 10. && P.Z < 158. && X*X+Y*Y < 232.*232.;
@@ -274,11 +295,11 @@ bool FPalmRiftTank::Strike(AGulfCharacter& Hero, const FVector& Wrist, const FVe
     Loom.Reset();
     Broken = 0;
     Contact = Stem.ImpactPoint;
-    Facing = Hero.GetActorLocation().X <= Dock.GetLocation().X ? 1. : -1.;
-    Delay = FMath::Min(.155,FMath::Abs(Contact.Y-Dock.GetLocation().Y)/1960.);
+    Facing = Relative(Hero.GetActorLocation()).X <= 0. ? 1. : -1.;
+    Delay = FMath::Min(.155,FMath::Abs(Relative(Contact).Y)/1960.);
     // Do not drive the end nearest a person into them. The opposite
     // half carries more of the travel if someone hit the nose or tail.
-    const FVector P = Hero.GetActorLocation()-Dock.GetLocation();
+    const FVector P = Relative(Hero.GetActorLocation());
     Travel[0] = 19.;
     Travel[1] = 24.;
     if (FMath::Abs(P.Y)>285.)
@@ -303,7 +324,8 @@ void FPalmRiftTank::Bank(int32 Half, double Out, double Angle)
     const FQuat Lift(FVector::ForwardVector,-Sign*Angle);
     const FVector Pivot(0.,Sign*248.,0.);
     const FVector Offset = Pivot - Lift.RotateVector(Pivot) + FVector(0.,Sign*Out,0.);
-    Part->SetWorldTransform(FTransform(Lift*Dock.GetRotation(),Dock.GetLocation()+Offset),
+    const FQuat Tilt = Basis()*Lift*Basis().Inverse();
+    Part->SetWorldTransform(FTransform(Tilt*Dock.GetRotation(),Place(Offset)),
                             false,nullptr,ETeleportType::TeleportPhysics);
 }
 
@@ -315,8 +337,8 @@ bool FPalmRiftTank::Restore(AGulfCharacter& Hero)
     FCollisionObjectQueryParams Bodies;
     Bodies.AddObjectTypesToQuery(ECC_Pawn);
     Bodies.AddObjectTypesToQuery(ECC_Vehicle);
-    if (Hero.GetWorld()->OverlapAnyTestByObjectType(Dock.GetLocation()+FVector(0.,0.,127.),
-        FQuat::Identity,Bodies,FCollisionShape::MakeBox(FVector(166.,49.,127.)),
+    if (Hero.GetWorld()->OverlapAnyTestByObjectType(Place(FVector(0.,0.,127.)),
+        Basis(),Bodies,FCollisionShape::MakeBox(FVector(166.,49.,127.)),
         FCollisionQueryParams(SCENE_QUERY_STAT(PalmRiftClose),false,Foundation()->GetOwner()))) return false;
     Quiet();
     if (Flakes.IsValid()) Flakes->SetVisibility(false);
@@ -330,7 +352,7 @@ bool FPalmRiftTank::Restore(AGulfCharacter& Hero)
     Hot = Beats = 0;
     Start = -1.;
     bResting = false;
-    UPalmSound::Play(&Hero,TEXT("weapon_switch"),Dock.GetLocation()+FVector(0.,0.,137.),.55f,.76f);
+    UPalmSound::Play(&Hero,TEXT("weapon_switch"),Place(FVector(0.,0.,137.)),.55f,.76f);
     UE_LOG(LogTemp,Display,TEXT("PALM_RIFT restored t=%.3f"),Hero.GetWorld()->GetTimeSeconds());
     return true;
 }

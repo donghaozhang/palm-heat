@@ -296,7 +296,7 @@ struct FDetailHUD
     void Welcome()
     {
         const double Age = Now - StartAt, Turn = Age < 10. ? Age : Age - 10.;
-        if (Car || Age > 22.)
+        if (Car || Age > 22. || Hero->InLoungeSeat())
         {
             bWelcome = false;
             GConfig->SetBool(TEXT("PalmHeat.Interface"), TEXT("Welcomed"), true, GGameUserSettingsIni);
@@ -306,6 +306,38 @@ struct FDetailHUD
         }
         const float Shown = Clear * FMath::Clamp(FMath::Min(Turn, (Age < 10. ? 10. : 12.) - Turn) * 2., 0., 1.);
         if (Shown <= 0.f) return;
+        // Use the actual arrival, not a command-line flag or the map's
+        // unrelated starter car. Keep the lower line for local F actions.
+        using EPalmFirstStop = AGulfCharacter::EPalmFirstStop;
+        if (Hero->FirstStop()!=EPalmFirstStop::Beach)
+        {
+            const bool Zh = PalmText::Chinese();
+            const bool First = Age < 10.;
+            const TCHAR* Guide = nullptr;
+            switch (Hero->FirstStop())
+            {
+            case EPalmFirstStop::Garage:
+                Guide = First ? (Zh ? TEXT("赤铜超跑  ·  靠近车门按 F 上车") : TEXT("Calima R  ·  Press F at either door"))
+                              : (Zh ? TEXT("W 加速   ·   A D 转向   ·   空格刹车") : TEXT("W  Accelerate    A D  Steer    SPACE  Brake"));
+                break;
+            case EPalmFirstStop::Window:
+                Guide = First ? (Zh ? TEXT("临窗等候区  ·  按 V 切换视角") : TEXT("Window lounge  ·  V changes the view"))
+                              : (Zh ? TEXT("走到皮椅正前方，按 F 坐下") : TEXT("Press F in front of a chair to sit"));
+                if (FParse::Param(FCommandLine::Get(),TEXT("NoPierLounge"))) return;
+                break;
+            case EPalmFirstStop::Range:
+                Guide = First ? (Zh ? TEXT("右键瞄准   ·   左键射击   ·   R 换弹") : TEXT("Right click  Aim    Left click  Fire    R  Reload"))
+                              : (Zh ? TEXT("退格键收靶  ·  再按一次换纸") : TEXT("BACKSPACE returns the target  ·  Press again for fresh paper"));
+                break;
+            case EPalmFirstStop::Exhibit:
+                Guide = First ? (Zh ? TEXT("坦克试驾  ·  靠近履带按 F 驾驶") : TEXT("Mantis 07  ·  Press F beside the tracks to drive"))
+                              : (Zh ? TEXT("手持豆橛子时，左键挥击") : TEXT("Left click to swing the bean vine while it is equipped"));
+                break;
+            default: break;
+            }
+            if (Guide) Notice(Guide,1716,36,Shown);
+            return;
+        }
         if (Age < 10.) Notice(TEXT("W A S D  ·  Walk     SHIFT  ·  Run     ESC  ·  Menu"), 1716, 36, Shown);
         else if (Own.IsValid())
         {

@@ -32,7 +32,7 @@ constexpr int32 GrainAt = 0, MarkAt = 1, KerbAt = 5, VergeAt = 7;
 constexpr int32 Room[] = {4, 38, 34, 16};               // decals for each part
 constexpr int32 Order[] = {-14, -13, -9, -8};           // the wear of the road has -12, the map's puddles -10, the water of the rain more than any of these
 constexpr double Reach[] = {5400., 4600., 5600., 5000.}, Full[] = {0., 2900., 3800., 3300.};
-constexpr double GrainTile = 300., MarkCell = 900., MarkLong = 256., MarkWide = 128.;
+constexpr double GrainTile = 200., MarkCell = 900., MarkLong = 256., MarkWide = 128.;
 // As road.py has them: the picture of a kerb looks down and so much toward the pavement, and runs from behind the stone to a hand beyond the gutter.
 constexpr double KerbTilt = 35., KerbFrom = -2., KerbWide = 68., VergeWide = 100.;
 constexpr float Deep = 1.65f;                           // the joints of the pavement
@@ -72,6 +72,8 @@ FAutoConsoleCommandWithWorldAndArgs CmdRoadDetailStatus(TEXT("palm.RoadDetail.St
         UE_LOG(LogTemp, Display, TEXT("PALM_ROADDETAIL status %s"), Detail ? *Detail->Status() : TEXT("none"));
     }));
 }
+
+float UPalmRoadDetail::Joints() { return CVarRoadDetail.GetValueOnGameThread() != 0 && (CVarRoadDetailParts.GetValueOnGameThread() & 16) != 0 ? Deep : 1.f; }
 
 bool UPalmRoadDetail::Begin(UWorld& World)
 {
@@ -155,11 +157,13 @@ void UPalmRoadDetail::FindStones(UWorld& World)
     const auto Note = [&](const FTransform& Where, const FBox& Box)
     {
         const FVector Up = Where.TransformVectorNoScale(FVector::UpVector);
-        if (Up.Z < .995 || (Where.GetScale3D().GetAbs() - FVector::OneVector).GetMax() > .02) return;
+        // Some are shorter or longer than they were made; their decal is as long as they are.
+        const FVector Size = Where.GetScale3D().GetAbs();
+        if (Up.Z < .995 || FMath::Abs(Size.Y - 1.) > .02 || FMath::Abs(Size.Z - 1.) > .02 || Size.X < .2 || Size.X > 1.5) return;
         FStone Stone;
         Stone.At = Where.TransformPosition(FVector(Box.Min.X * .5, 0., 0.));
         Stone.Road = Where.TransformVector(FVector(0., -1., 0.)).GetSafeNormal2D();
-        Stone.Half = float(-Box.Min.X * .5);
+        Stone.Half = float(-Box.Min.X * .5 * Size.X);
         Stone.Back = float(Box.Max.Y);
         bool bThere = false;
         Seen.Add(FIntVector(Stone.At / 40.), &bThere);

@@ -7,6 +7,7 @@
 #include "PalmFare.h"
 #include "PalmPed.h"
 #include "PalmPoliceDoor.h"
+#include "PalmMantisPawn.h"
 #include "PalmRiftTank.h"
 #include "PalmText.h"
 #include "PalmWeaponWheel.h"
@@ -296,6 +297,7 @@ struct FDetailHUD
         Target->DrawItem(Item);
     }
 #include "PursuitDetail.inl"
+#include "MantisDetail.inl"
 
     void Draw(AGulfHUD& Owner, UCanvas& Canvas, APalmController& Controller)
     {
@@ -341,6 +343,12 @@ struct FDetailHUD
         if (!PalmClipLook()) DrawHurt();
         DrawPlayer();
         DrawMap();
+        if (const auto* Tank = Cast<APalmMantisPawn>(Car))
+        {
+            DrawMantis(*Tank);
+            if (!PalmClipLook()) DrawPursuit();
+            return;
+        }
         if (!Hero->IsWeaponWheelOpen()) DrawDash();
         if (!PalmClipLook()) { DrawFare(); DrawHint(); DrawPursuit(); }
         DrawCrosshair();

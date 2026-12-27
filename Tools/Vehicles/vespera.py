@@ -450,11 +450,10 @@ def waist(car):
     b.tube(lip[:, -1], 0.195, SATIN, 6)
 
 
-def fit(car):
+def chassis(car):
+    """Re-use the door, glass and sill datums without prescribing a bumper or side treatment."""
     waist(car)
     quarter(car)
-    b = car.body
-    nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
     car.line(
         0,
         [
@@ -529,6 +528,12 @@ def fit(car):
         ALLOY,
         2.7,
     )
+
+
+def fit(car):
+    chassis(car)
+    b = car.body
+    nose, rear, top = [car.views[n] for n in ("nose", "rear", "top")]
     # Recessed engine opening. Each slat has its own underside, blade and rolled edge.
     line = oval(64, 0.17) * [47.2, 34.15] + [-130.0, 0.0]
     panel(b, top, line, DEEP, 0.53, steps=10)

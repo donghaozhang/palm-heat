@@ -29,6 +29,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "PalmRangeSurface.inl"
+#include "PalmFurniture.inl"
 #include "PalmRangeBays.inl"
 #include "PalmRangePaper.inl"
 #include "PalmRangeMotor.inl"
@@ -84,6 +85,8 @@ void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FV
 
 }
 
+#include "PalmPierLounge.inl"
+
 TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
 {
     using namespace TideShop;
@@ -118,6 +121,8 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     const double Deck = FMath::Max(59., Top) + 14.;
     const FTransform FramePose(FRotator(0.,180.,0.),Address+FVector(0.,0.,Deck));
     Shop->Frame = FramePose;
+    FLounge Lounge;
+    Lounge.Begin();
     FFitout Room;
     Room.Exterior();
     Room.SalesFloor();
@@ -270,6 +275,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Lamp(Holder,FramePose,Local(R,252.,-535.),Local(R,126.,-754.),Warm,46.f,359.f);
     Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
 
+    Lounge.Install(Holder,FramePose,Skins);
     UE_LOG(LogTemp,Display,TEXT("PALM_STORE built stock=%d targets=%d blockers=%d tris=%d top=%.1f low=%.1f floor=%.1f entry=%s ms=%.1f"),
         Stocked, int32(Shop->Target[0].IsValid()) + int32(Shop->Target[1].IsValid()) + int32(Shop->Target[2].IsValid()),
         Room.Blockers.Num(),Finished.Tris,Top,Bottom,FramePose.GetLocation().Z,*Shop->Entrance().ToCompactString(),

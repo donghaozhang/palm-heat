@@ -1,0 +1,156 @@
+# Palm Heat. Use -PalmStarterKit. Buy and draw the bunch, test rapid input, three pad swings, a miss, a cancellation and first person.
+# Validate the completed game log with Tools/Playtest/check_club.py bundle game.log
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 36
+run palm.Auto.Trouble 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Cabs 0
+run palm.Fare 0
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.7
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Life.Walls 0
+run palm.Weather.Set 14.35
+go 2370 3725 199 0
+wait 10
+tap N
+wait 0.53
+shot before
+wait 0.33
+drive 3645 3725 14 8
+wait 0.73
+shot shelf
+wait 0.33
+tap F
+wait 0.87
+shot open
+wait 0.33
+tap N
+wait 1.21
+shot special
+wait 0.33
+tap E
+wait 0.93
+shot paid
+wait 0.33
+tap E
+wait 0.86
+shot repeat
+wait 0.33
+tap F
+wait 0.76
+shot held
+wait 0.33
+tap LeftMouseButton
+wait 0.39
+shot indoor
+wait 0.33
+wait 1.15
+tap One
+wait 1.04
+shot pistol
+wait 0.33
+tap N
+wait 1.1
+shot returned
+wait 0.33
+tap Q
+wait 0.78
+shot stowed
+wait 0.33
+tap N
+wait 0.91
+shot ready
+wait 0.33
+tap F
+wait 0.81
+shot revisit
+wait 0.33
+tap F
+wait 0.92
+shot reclaim
+wait 0.33
+go 3492 3725 207 180
+wait 1.01
+drive 2390 3725 14 8
+wait 1.12
+shot outside
+wait 0.33
+go 2692 4461 187 0
+wait 1.22
+shot pad
+wait 0.33
+film practice
+wait 0.63
+tap LeftMouseButton
+wait .07
+tap LeftMouseButton
+wait .19
+shot touch
+wait .6
+tap LeftMouseButton
+wait 0.52
+shot rebound
+wait 0.33
+wait 0.76
+shot home
+wait 0.33
+wait 0.36
+tap Z
+wait 0.57
+shot second
+wait 0.33
+wait 1.07
+film
+wait 0.28
+go 2530 4461 187 0
+wait 1.22
+shot too-far
+wait 0.33
+tap LeftMouseButton
+wait 0.47
+shot miss
+wait 0.33
+wait 0.78
+go 2692 4461 187 0
+wait 1.22
+tap LeftMouseButton
+wait 0.04
+tap Q
+wait 0.78
+shot cancel
+wait 0.33
+tap N
+wait 0.9
+go 2692 4461 187 0
+wait 1.22
+tap V
+wait 0.81
+shot fp
+wait 0.33
+tap LeftMouseButton
+wait 0.28
+shot fpswing
+wait 0.33
+wait 1.37
+tap V
+wait 0.67
+tap One
+wait 0.9
+shot intact
+wait 0.33
+go 3540 3725 205 0
+wait 1.38
+tap F
+wait 0.9
+tap N
+wait 0.81
+shot receipt
+wait 0.33
+tap Q
+wait 0.47
+wait 0.45

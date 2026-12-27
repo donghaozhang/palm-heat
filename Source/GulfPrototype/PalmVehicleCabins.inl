@@ -1,5 +1,7 @@
         {TEXT("old:Palmetto"), 27.7f, 9.f, {62.f, 75.f}, {89.f, 106.f}, {85.f, 106.f}, true},
 
+        {TEXT("old:Calima"), 13.6f, 5.4f, {77.f, 91.f}, {106.f, 121.f}, {101.f, 119.f}, true},
+
         {TEXT("pack:Sedan"), 32.0f, 9.2f, {58.0f, 71.0f}, {93.0f, 110.0f}, {89.0f, 110.0f}, true},
 
         {TEXT("pack:Hatchback"), 30.06f, 5.14f, {65.0f, 78.0f}, {93.0f, 110.0f}, {89.0f, 110.0f}, true},

@@ -1,0 +1,210 @@
+#include "PalmMantisPawn.h"
+#include "PalmCrashFx.h"
+#include "PalmRiftTank.h"
+#include "PalmSound.h"
+
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+
+bool APalmMantisPawn::Ground(const FVector& Probe, float Up, float Down, FHitResult& Hit) const
+{
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmTreadFloor),false,this);
+    if (Driver) Query.AddIgnoredActor(Driver);
+    const FVector A = Probe+FVector(0.,0.,Up), B = Probe-FVector(0.,0.,Down);
+    bool Found = GetWorld()->LineTraceSingleByObjectType(Hit,A,B,FCollisionObjectQueryParams(ECC_WorldStatic),Query)
+        && !Hit.bStartPenetrating;
+    // The stepped display plinth is movable, never mistake passing cars or
+    // people for a support surface. The shop and the stand have one owner.
+    if (UStaticMeshComponent* Deck = Stand ? Stand->Foundation() : nullptr;
+        Deck && FVector::DistSquared2D(Probe,Deck->GetComponentLocation()) < 560.*560.)
+    {
+        FHitResult Top;
+        if (Deck->LineTraceComponent(Top,A,B,Query) && !Top.bStartPenetrating &&
+            (!Found || Top.ImpactPoint.Z>Hit.ImpactPoint.Z)) { Hit = Top; Found = true; }
+    }
+    return Found;
+}
+
+bool APalmMantisPawn::Support(const FVector& At, double Yaw, FVector& Point, FRotator& Attitude) const
+{
+    // Six contact patches, three on each run. Fit the longitudinal and
+    // transverse slope, then keep the full track above the highest residual.
+    const FRotator Level(0.,Yaw,0.);
+    double H[6] = {};
+    for (int32 I=0; I<6; ++I)
+    {
+        const FVector Corner((I/2-1)*212., I%2 ? 130. : -130., 0.);
+        FHitResult Floor;
+        if (!Ground(At+Level.RotateVector(Corner), 84.f, 162.f, Floor) || Floor.ImpactNormal.Z < .65) return false;
+        H[I] = Floor.ImpactPoint.Z;
+        if (H[I] > At.Z+43. || H[I] < At.Z-111.) return false;
+    }
+    const double Slope = (H[4]+H[5]-H[0]-H[1])/(4.*212.);
+    const double Bank = (H[1]+H[3]+H[5]-H[0]-H[2]-H[4])/(6.*130.);
+    if (FMath::Abs(Slope)>.254 || FMath::Abs(Bank)>.243) return false;
+    double Top = -1.e9, Bottom = 1.e9;
+    for (int32 I=0; I<6; ++I)
+    {
+        const double BaseZ = H[I] - (I/2-1)*212.*Slope - (I%2 ? 130. : -130.)*Bank;
+        Top = FMath::Max(Top,BaseZ);
+        Bottom = FMath::Min(Bottom,BaseZ);
+    }
+    if (Top-Bottom > 74.) return false;
+    Point = FVector(At.X,At.Y,Top+.75);
+    Attitude = FRotator(FMath::RadiansToDegrees(FMath::Atan(Slope)),Yaw,-FMath::RadiansToDegrees(FMath::Atan(Bank)));
+    return true;
+}
+
+bool APalmMantisPawn::Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit) const
+{
+    const FQuat Tilt = Attitude.Quaternion();
+    const FQuat Ring = Tilt*FRotator(0.,TraverseDeg,0.).Quaternion();
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmTreadRoom),false,this);
+    if (Driver) Q.AddIgnoredActor(Driver);
+    if (Stand && Stand->Foundation()) Q.AddIgnoredComponent(Stand->Foundation());
+    const auto Blocked = [&](const FVector& At, const FQuat& Turn, const FVector& Half)
+    {
+        return GetWorld()->SweepSingleByChannel(Hit, At, At+FVector(0.,0.,.1), Turn, ECC_Pawn,
+            FCollisionShape::MakeBox(Half), Q);
+    };
+    if (Blocked(Point+Tilt.GetUpVector()*97., Tilt, FVector(307.,166.,61.))) return false;
+    if (Blocked(Point+Ring.RotateVector(FVector(-15.,0.,198.)), Ring, FVector(167.,125.,48.))) return false;
+    // The tube protrudes beyond the front and can also catch a wall to
+    // the side, even when the hull has plenty of room to turn.
+    const FVector Pivot = Point+Ring.RotateVector(FVector(149.,0.,185.));
+    const FVector Dir = Ring.RotateVector(FRotator(PitchDeg + 3.205,0.,0.).Vector());
+    return !GetWorld()->SweepSingleByChannel(Hit,Pivot,Pivot+Dir*408.,FQuat::Identity,ECC_Pawn,FCollisionShape::MakeSphere(17.f),Q);
+}
+
+bool APalmMantisPawn::MoveOne(PalmCrawler::FStep Step, double Dt, FHitResult& Obstacle)
+{
+    const double Angle = FMath::RadiansToDegrees(Step.Turn);
+    const double Yaw = FMath::UnwindDegrees(Heading + Angle);
+    const FVector Next = Foot + FRotator(0., Heading + Angle*.5,0.).Vector()*Step.Travel;
+    FVector Supported;
+    FRotator Tilt;
+    if (!Support(Next,Yaw,Supported,Tilt)) return false;
+    // Damp small changes of grade across the kerb. Uphill the lift cannot
+    // lag behind the support plane. Downhill limit the drop per second.
+    const double Blend = 1.-FMath::Exp(-Dt*16.);
+    const double Pitch = FMath::Lerp(Grade.Pitch,Tilt.Pitch,Blend);
+    const double Roll = FMath::Lerp(Grade.Roll,Tilt.Roll,Blend);
+    Supported.Z += 212.*FMath::Abs(FMath::DegreesToRadians(Tilt.Pitch-Pitch))
+        + 130.*FMath::Abs(FMath::DegreesToRadians(Tilt.Roll-Roll));
+    Supported.Z = FMath::Max(Supported.Z,Foot.Z - 245.*Dt);
+    Tilt.Pitch = Pitch;
+    Tilt.Roll = Roll;
+    if (!Room(Supported,Tilt,Azimuth,Elevation,Obstacle)) return false;
+    Grade = Tilt;
+    Heading = Yaw;
+    Foot = Supported;
+    Transmission.Accept(Step);
+    Driven += FMath::Abs(Step.Travel);
+    return true;
+}
+
+void APalmMantisPawn::Bump(const FHitResult& Hit, double Pace)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now-LastImpact < .75) return;
+    LastImpact = Now;
+    LastObstruction = Hit.bBlockingHit ? GetNameSafe(Hit.GetComponent()) : TEXT("surface");
+    ++Impacts;
+    UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS stop by=%s part=%s at=%s hit=%s speed=%.1f yaw=%.2f t=%.2f"),
+        *GetNameSafe(Hit.GetActor()), *LastObstruction, *Foot.ToCompactString(), *Hit.ImpactPoint.ToCompactString(), Pace, Heading, Now);
+    if (Pace < 122. || !Hit.bBlockingHit) return;
+    UPalmSound::Play(this,TEXT("car_crash_heavy"),Hit.ImpactPoint,float(FMath::Clamp(Pace*.0008,.15,.78)),.73f);
+    if (auto* Sparks = UPalmCrashFx::In(this))
+        Sparks->Sparks(Hit.ImpactPoint,(-GetActorForwardVector() + FVector::UpVector)*.71,
+            float(Pace*.32),156.f,FMath::Clamp(FMath::RoundToInt(Pace*.017),3,19),float(Foot.Z));
+}
+
+void APalmMantisPawn::Sync()
+{
+    const FQuat Q = Grade.Quaternion();
+    SetActorLocationAndRotation(Foot + Q.GetUpVector()*Belly,Q,false,nullptr,ETeleportType::None);
+    Speed = float(Transmission.Speed);
+    Road.Velocity = Q.GetForwardVector()*Transmission.Speed;
+    Road.YawRate = float(Transmission.YawRate);
+    Hull->ComponentVelocity = Road.Velocity;
+}
+
+void APalmMantisPawn::Motor(float Dt)
+{
+    const int32 Steps = FMath::Clamp(FMath::CeilToInt(Dt*90.f),1,14);
+    const double StepDt = double(Dt)/Steps;
+    bBlocked = false;
+    if (FMath::Abs(Steering)>.18f || Throttle<-.1f || bBrake || bParking) bPresenting = false;
+    bool Settled = false;
+    for (int32 I=0; I<Steps; ++I)
+    {
+        const double Remains = FMath::FindDeltaAngleDegrees(Heading,180.);
+        const double Course = bPresenting ? FMath::Clamp(Remains/14.,0.,1.) : Steering;
+        PalmCrawler::FStep Step = Transmission.Advance({bPresenting ? 0. : Throttle, Course, bBrake || bParking},StepDt);
+        if (bPresenting && (Remains < .28 || FMath::RadiansToDegrees(Step.Turn) >= Remains))
+        {
+            Step.Turn = FMath::DegreesToRadians(Remains);
+            Transmission.Block(false,true);
+            bPresenting = false;
+        }
+        const bool Travels = FMath::Abs(Step.Travel)>.0001, Turns = FMath::Abs(Step.Turn)>.000001;
+        FHitResult Obstacle;
+        if (Travels || Turns || !Settled)
+        {
+            if (!MoveOne(Step, StepDt, Obstacle))
+            {
+                const double Pace = FMath::Abs(Transmission.Speed);
+                bool KeptTurn = false, KeptDrive = false;
+                if (Travels && Turns)
+                {
+                    FHitResult Other;
+                    KeptTurn = MoveOne({0., Step.Turn}, StepDt, Other);
+                    if (!KeptTurn) KeptDrive = MoveOne({Step.Travel, 0.}, StepDt, Other);
+                }
+                Transmission.Block(!KeptDrive, !KeptTurn);
+                if (Travels || Turns)
+                {
+                    bBlocked = true;
+                    bPresenting = false;
+                    Bump(Obstacle, Pace);
+                }
+            }
+            Settled = true;
+        }
+        const double Sweep = FMath::Clamp(FMath::FindDeltaAngleDegrees(Azimuth,SightYaw),-84.*StepDt,84.*StepDt);
+        const double NewYaw = FMath::UnwindDegrees(Azimuth+Sweep);
+        const double NewPitch = PalmCrawler::FDrive::Towards(Elevation,SightPitch,37.*StepDt);
+        if (FMath::Abs(Sweep)>.00001 || FMath::Abs(NewPitch-Elevation)>.00001)
+        {
+            FHitResult Touch;
+            if (Room(Foot,Grade,NewYaw,NewPitch,Touch))
+            {
+                Azimuth = NewYaw;
+                Elevation = NewPitch;
+            }
+            else
+            {
+                SightYaw = Azimuth;
+                SightPitch = Elevation;
+                bBlocked = true;
+                Bump(Touch,0.);
+                if (bParking)
+                {
+                    bParking = false;
+                    RefusedUntil = GetWorld()->GetTimeSeconds()+2.;
+                }
+            }
+        }
+    }
+    Sync();
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now-LastReport>=.37)
+    {
+        LastReport = Now;
+        UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS foot=(%.1f,%.1f,%.1f) yaw=%.1f grade=%.1f,%.1f kmh=%.2f turn=%.3f gun=%.1f,%.1f run=%.1f,%.1f metres=%.2f gas=%.2f hand=%.2f brake=%d blocked=%d t=%.2f"),
+            Foot.X,Foot.Y,Foot.Z,Heading,Grade.Pitch,Grade.Roll,Speed*.036,Transmission.YawRate,
+            Azimuth,Elevation,Transmission.LeftRun,Transmission.RightRun,Driven*.01,Throttle,Steering,int32(bBrake || bParking),int32(bBlocked),Now);
+    }
+}

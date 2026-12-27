@@ -42,7 +42,7 @@ void Sample(const AGulfCharacter& Who, const FTransform& Seat, float At, float P
 
 constexpr double Step = 68.;        // both ankles forward of the front of the cushion
 constexpr double Settle = 25.;      // hip 6 cm further back
-constexpr double Cushion = 49.4;    // loaded height, measured from the underside of the base
+constexpr double Cushion = 43.2;    // loaded height, measured from the underside of the base
 
 bool Clear(const AGulfCharacter& Who, const UPrimitiveComponent* Seat, const FVector& From, const FVector& To)
 {
@@ -203,7 +203,7 @@ void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
         const auto Place = [&](double T)
         {
             FVector There = Position(T)+Facing(T).RotateVector(FVector(0.,12.*Side,0.));
-            There.Z = Deck + 9.*Mesh.GetScale3D().Z;
+            There.Z = Deck + 10.45*Mesh.GetScale3D().Z;
             return There;
         };
         FVector There = Place(0.);

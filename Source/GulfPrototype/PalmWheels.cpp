@@ -274,9 +274,9 @@ int32 UPalmWheels::StyleOf(const APalmVehicle& V)
     if (V.Kind != EPalmVehicleKind::Car || V.RoadWheels.Num() != 4) return INDEX_NONE;
     if (!V.PackRow || !V.PackRow->Body)
     {
-        if (V.ModelId == TEXT("Scythe")) return CentreLock;
-        if (V.ModelId == TEXT("Meteora")) return SweptFive;
-        if (V.ModelId == TEXT("Vespera")) return PhoneDial;
+        if (V.ModelId == TEXT("Scythe")) return V.ActorHasTag(TEXT("Cinder")) ? SprintSix : CentreLock;
+        if (V.ModelId == TEXT("Meteora")) return V.ActorHasTag(TEXT("Solano")) ? EnduranceTen : SweptFive;
+        if (V.ModelId == TEXT("Vespera")) return V.ActorHasTag(TEXT("Sable")) ? SlottedDisc : PhoneDial;
         return INDEX_NONE;
     }
     const FStringView Body(V.PackRow->Body);
@@ -317,8 +317,8 @@ void UPalmWheels::Begin(FCar& Entry, APalmVehicle& V, bool bCut)
             const auto& Nominal = PalmWheelsShape::SizeOf(PalmWheelsShape::EStyle(Entry.Style));
             const double Radius = V.PackRow ? 1. : Wheel.Rest.Z / Nominal.Tall;
             // Keep the shoulder just inside the wing when the suspension compresses.
-            const double Half = Entry.Style == PalmWheelsShape::PhoneDial ? (Wheel.Rest.X > 0. ? 12.6 : 14.1)
-                : Entry.Style == PalmWheelsShape::CentreLock ? (Wheel.Rest.X > 0. ? 13.2 : 15.2)
+            const double Half = V.ModelId == TEXT("Vespera") ? (Wheel.Rest.X > 0. ? 12.6 : 14.1)
+                : V.ModelId == TEXT("Scythe") ? (Wheel.Rest.X > 0. ? 13.2 : 15.2)
                 : (Wheel.Rest.X > 0. ? 12.65 : 14.35);
             const double Width = V.PackRow ? 1. : Half / Nominal.Half;
             New->SetWorldScale3D(FVector(Radius, Width, Radius));

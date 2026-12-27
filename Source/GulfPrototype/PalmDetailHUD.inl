@@ -6,6 +6,7 @@
 #include "PalmCrowd.h"
 #include "PalmFare.h"
 #include "PalmPed.h"
+#include "PalmPoliceDoor.h"
 #include "PalmRiftTank.h"
 #include "PalmText.h"
 #include "PalmWeaponWheel.h"
@@ -294,6 +295,8 @@ struct FDetailHUD
         Item.BlendMode = SE_BLEND_Translucent;
         Target->DrawItem(Item);
     }
+#include "PursuitDetail.inl"
+
     void Draw(AGulfHUD& Owner, UCanvas& Canvas, APalmController& Controller)
     {
         Hud = &Owner;
@@ -339,7 +342,7 @@ struct FDetailHUD
         DrawPlayer();
         DrawMap();
         if (!Hero->IsWeaponWheelOpen()) DrawDash();
-        if (!PalmClipLook()) { DrawFare(); DrawHint(); }
+        if (!PalmClipLook()) { DrawFare(); DrawHint(); DrawPursuit(); }
         DrawCrosshair();
     }
 };

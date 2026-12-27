@@ -1,4 +1,5 @@
 #include "PalmHotelNewDust.h"
+#include "PalmWorldInstances.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -239,7 +240,7 @@ void FPalmHotelDust::Tick(float Dt, const FVector& CameraAt, float FloorZ, const
     const FTransform Hidden = ParkDust(Transforms[0].GetLocation());
     for (int32 I = Live; I < Capacity; ++I) Transforms[I] = Hidden;
     for (int32 I = Live; I < Previous; ++I) Part->SetCustomDataValue(I, 0, 0.f, false);
-    Part->BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
+    Part->BatchUpdateInstancesTransforms(0, Transforms, true, PalmInstancesAnew(), true);
     Part->UpdateBounds();
     if ((Live == 0) != (Previous == 0)) Part->SetVisibility(Live > 0);
 }

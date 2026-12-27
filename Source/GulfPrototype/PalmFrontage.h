@@ -36,6 +36,8 @@ public:
     const TArray<PalmFrontShapes::FEdge>& Edges() const { return Rims; }
     /** The paint for a slot of a shape that is made of the same sheet, or with FPalmModel::Slots that of the cards that shine at night; null while there is none. It follows the hour. */
     UMaterialInterface* Skin(int32 Slot) const;
+    /** What rain and feet leave on a wall, for quads that lie on the picture of PalmFrontStains; null while there is none. */
+    UMaterialInstanceDynamic* Grime() const { return Soil; }
     /** Makes a skin that wears one of the painted sheets as dark and as smooth as walls are in the rain. Wet: 0 to 1. */
     static void Soak(UMaterialInstanceDynamic* Skin, float Wet);
     /** Lamps that others put up and that may throw light like those of the houses, of which only the nearest do. None: they are gone again. */

@@ -24,6 +24,7 @@ struct FWall
     int32 Look = 0;             // which colours
     bool bStreet = false;       // it looks at the street and gets a storey of its own; the others keep their wall, and only the windows are built
     bool bBusy = false;         // more shops than flats
+    int32 Boardwalk = INDEX_NONE; // bespoke promenade unit, or the regular house below
     bool bVeils = false;        // the glass has no curtains of its own, see FPane: then they are made of cloth, here
 };
 

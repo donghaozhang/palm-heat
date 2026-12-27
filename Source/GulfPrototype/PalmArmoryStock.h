@@ -7,7 +7,12 @@ namespace PalmArmory
     constexpr int Guns = 6;
     constexpr int Grenade = Guns;
     constexpr int Vest = Grenade + 1;
-    constexpr int Rows = Vest + 1;
+    // Bunches occupy a distinct ownership bit. They must never index the gun
+    // arrays or the six-sector ammunition cycle, including on a light start.
+    constexpr int Bean = Vest + 1;
+    constexpr int Rows = Bean + 1;
+    constexpr unsigned BeanBit = 1u << Bean;
+    constexpr bool HasBean(unsigned Mask) { return (Mask & BeanBit) != 0; }
     constexpr unsigned All = (1u << Guns) - 1u;
 
     struct FItem
@@ -23,7 +28,7 @@ namespace PalmArmory
     constexpr FItem Stock[Rows] = {
         {20, 12,  4, 180}, {32,  6,  5,  90}, {54, 24,  7, 240},
         {76, 30,  9, 270}, {48,  5,  6,  60}, {98,  1, 18,   9},
-        { 0,  1, 10,  10}, { 0, 50, 20, 100}
+        { 0,  1, 10,  10}, { 0, 50, 20, 100}, {8, 1, 0, 1}
     };
 
     constexpr bool IsGun(int Row) { return Row >= 0 && Row < Guns; }
@@ -54,6 +59,11 @@ namespace PalmArmory
     {
         if (Row < 0 || Row >= Rows || Have < 0 || Cash < 0) return {};
         const FItem& Item = Stock[Row];
+        if (Row == Bean)
+        {
+            if (HasBean(Mask)) return {EDeal::Full};
+            return {Cash < Item.Price ? EDeal::Short : EDeal::Acquire, Item.Price};
+        }
         if (IsGun(Row) && !Has(Mask, Row))
             return {Cash < Item.Price ? EDeal::Short : EDeal::Acquire, Item.Price, 2 * Item.Pack, Item.Pack};
         if (Have >= Item.Limit) return {EDeal::Full};
@@ -78,6 +88,7 @@ namespace PalmArmory
             if (IsGun(Row)) return Reserve[Row];
             if (Row == Grenade) return Grenades;
             if (Row == Vest) return int(Armor);
+            if (Row == Bean) return HasBean(Mask) ? 1 : 0;
             return -1;
         }
 
@@ -85,7 +96,8 @@ namespace PalmArmory
         {
             const FQuote Q = Quote(Row, Mask, Count(Row), Cash);
             if (!Q.Accepted()) return Q;
-            if (Q.Deal == EDeal::Acquire)
+            if (Row == Bean) Mask |= BeanBit;
+            else if (Q.Deal == EDeal::Acquire)
             {
                 Mask |= 1u << Row;
                 Clips[Row] = Q.Loaded;

@@ -1,12 +1,17 @@
 #include "PalmCalima.h"
 
+#include "PalmCityState.h"
+#include "PalmCabinDress.h"
 #include "PalmPicture.h"
 
 #include "Async/Async.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
 #include "Misc/CommandLine.h"
@@ -28,7 +33,10 @@ namespace
 constexpr int32 Pictures = 10, Finishes = 23, MaxSlots = 29, Depths = 3;
 constexpr int64 PackedLimit = 12 * 1024 * 1024, RawLimit = 20 * 1024 * 1024;
 FString Path() { return FPaths::ProjectDir()/TEXT("Resources/PalmDetail/Arcade/Calima.phv"); }
+FString TailPath() { return FPaths::ProjectDir()/TEXT("Resources/PalmDetail/Arcade/CalimaTail.pht"); }
 FName Label(int32 Index) { return FName(*FString::Printf(TEXT("Calima_%02d"),Index)); }
+
+#include "PalmCalimaSkin.inl"
 
 struct FFinish
 {
@@ -44,6 +52,49 @@ struct FSection
     TArray<FPoint> Corners;
     TArray<uint16> Indices[Depths];
 };
+
+/** Hardware of our own for the body, from Tools/Vehicles/calima_tail.py. Without a sound file the tail stays bare. */
+bool ReadTail(TArray<FSection>& Out)
+{
+    TArray<uint8> Zip, Raw;
+    const int64 Bytes=IFileManager::Get().FileSize(*TailPath());
+    if (Bytes<12 || Bytes>1024*1024 || !FFileHelper::LoadFileToArray(Zip,*TailPath()) || Zip.Num()!=Bytes) return false;
+    FMemoryReader Header(Zip);
+    uint32 Magic=0, Length=0, CRC=0, Count=0;
+    Header << Magic << Length << CRC;
+    if (Magic!=0x31544850u || Length<64 || Length>4*1024*1024) return false;
+    Raw.SetNumUninitialized(Length);
+    if (!FCompression::UncompressMemory(NAME_Zlib,Raw.GetData(),Length,Zip.GetData()+12,Zip.Num()-12) ||
+        FCrc::MemCrc32(Raw.GetData(),Length)!=CRC) return false;
+    FMemoryReader In(Raw);
+    In << Count;
+    if (!Count || Count>8) return false;
+    TArray<FSection> Read;
+    Read.SetNum(Count);
+    for (FSection& S : Read)
+    {
+        uint32 Size=0, Use[Depths]{};
+        In << S.Finish << Size;
+        for (auto& N : Use) In << N;
+        if (In.IsError() || S.Finish>Blade || Size<3 || Size>20000 || Use[0]>120000 || Use[0]%3 ||
+            In.Tell()+int64(Size)*48+int64(Use[0])*2>Length) return false;
+        S.Corners.SetNumUninitialized(Size);
+        In.Serialize(S.Corners.GetData(),sizeof(FSection::FPoint)*Size);
+        for (const auto& Pt : S.Corners) for (float F : Pt.X) if (!FMath::IsFinite(F) || FMath::Abs(F)>500.f) return false;
+        TArray<uint16> All;
+        All.SetNumUninitialized(Use[0]);
+        In.Serialize(All.GetData(),Use[0]*sizeof(uint16));
+        for (uint16 I : All) if (I>=Size) return false;
+        for (int32 L=0; L<Depths; ++L)
+        {
+            if (!Use[L] || Use[L]%3 || Use[L]>Use[0]) return false;
+            S.Indices[L]=TArray<uint16>(All.GetData(),int32(Use[L]));
+        }
+    }
+    if (In.IsError() || In.Tell()!=Length) return false;
+    Out=MoveTemp(Read);
+    return true;
+}
 
 struct FPart
 {
@@ -106,7 +157,7 @@ struct FPart
         }
     }
 
-    bool Read(FMemoryReader& In, int32& Points, int32* Faces)
+    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More)
     {
         float X=0, Y=0, Z=0;
         uint32 Count=0;
@@ -148,6 +199,19 @@ struct FPart
                 }
             }
         }
+        for (FSection& S : More)
+        {
+            Points+=S.Corners.Num();
+            for (int32 L=0; L<Depths; ++L) Faces[L]+=S.Indices[L].Num()/3;
+            FSection* Same=Groups.FindByPredicate([&S](const FSection& G) { return G.Finish==S.Finish; });
+            if (!Same) { Slots.Add(S.Finish); Groups.Add(MoveTemp(S)); continue; }
+            const int32 First=Same->Corners.Num();
+            if (First+S.Corners.Num()>65535) return false;
+            Same->Corners.Append(S.Corners);
+            for (int32 L=0; L<Depths; ++L)
+                for (uint16 I : S.Indices[L]) Same->Indices[L].Add(uint16(First+I));
+        }
+        PalmCabin::Regroup(Groups,Slots,Pivot);
         for (int32 L=0; L<Depths; ++L) Describe(Groups,L);
         return true;
     }
@@ -191,8 +255,9 @@ struct FKit
     FPart Pieces[Parts];
     FFinish Finish[MaxSlots];
     int32 ImageCount = 0;
-    PalmPicture::FSizes Images[Pictures], Neutral;
+    PalmPicture::FSizes Images[Pictures], Neutral, Dust, Gaps;
     int32 Points=0, Faces[Depths]{};
+    bool bWantsTail=false, bTail=false;
 
     bool Read()
     {
@@ -250,8 +315,12 @@ struct FKit
             F.Metal=V[3]; F.Rough=V[4];
             F.Glow=FLinearColor(V[5],V[6],V[7],1.f);
         }
-        for (FPart& Piece : Pieces)
-            if (!Piece.Read(In,Points,Faces)) return false;
+        TArray<FSection> Tail;
+        bTail=bWantsTail && ReadTail(Tail);
+        for (int32 K=0; K<Parts; ++K)
+            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>())) return false;
+        DrawDust(Dust);
+        DrawGaps(Gaps);
         return !In.IsError() && In.Tell()==Length && Faces[0]>Faces[1] && Faces[1]>Faces[2];
     }
 };
@@ -269,9 +338,10 @@ void Prepare()
 {
     check(IsInGameThread());
     if (Pending.IsValid() || !Available()) return;
-    Pending=Async(EAsyncExecution::ThreadPool,[]() -> TSharedPtr<FKit>
+    Pending=Async(EAsyncExecution::ThreadPool,[bTail=CVarTail.GetValueOnGameThread()!=0]() -> TSharedPtr<FKit>
     {
         TSharedPtr<FKit> Data=MakeShared<FKit>();
+        Data->bWantsTail=bTail;
         return Data->Read() ? Data : nullptr;
     });
 }
@@ -293,6 +363,36 @@ bool Assemble(UObject* Owner, FPackage& Out)
     auto* Solid=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"));
     auto* Glass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmVehicles/Materials/MI_A1_Glass.MI_A1_Glass"));
     if (!Solid || !Glass) return false;
+    // The materials are cooked on the traffic's account. An older cook without them keeps the plain looks.
+    UMaterialInterface* const Paint=Cooked(TEXT("M_PalmCarPaint"));
+    UMaterialInterface* const Coat=CVarCoat.GetValueOnGameThread()!=0 ? Paint : nullptr;
+    UMaterialInterface* const Clear=CVarGlass.GetValueOnGameThread()!=0 ? Cooked(TEXT("M_PalmGlazing")) : nullptr;
+    const bool bWheels=CVarWheels.GetValueOnGameThread()!=0;
+    UTexture2D* const Dust=Paint ? PalmPicture::Make(Data->Dust) : nullptr;
+    UTexture2D* const Gaps=Coat ? PalmPicture::Make(Data->Gaps,false) : nullptr;
+    if (Data->bTail)
+    {
+        const auto Metal=[&](int32 I, const FLinearColor& Colour, float Rough)
+        {
+            FFinish& F=Data->Finish[I];
+            F.Picture=2; F.Colour=Colour; F.Glow=FLinearColor::Black; F.Metal=1.f; F.Rough=Rough;
+        };
+        Metal(Pipe,{.62f,.59f,.55f,1.f},.17f);
+        Metal(Chrome,{.78f,.78f,.80f,1.f},.10f);
+        Metal(Blade,{.20f,.205f,.22f,1.f},.30f);
+    }
+    if (bWheels)
+    {
+        const auto Set=[&](int32 I, const FLinearColor& Colour, float Metal, float Rough)
+        {
+            FFinish& F=Data->Finish[I];
+            F.Colour=Colour; F.Metal=Metal; F.Rough=Rough;
+        };
+        Set(17,{.66f,.66f,.68f,1.f},1.f,.27f);         // the disc
+        Set(18,{.027f,.026f,.026f,1.f},0.f,.62f);      // the wall of the tyre has a little sheen, its tread none
+        Set(19,{.018f,.018f,.019f,1.f},0.f,.88f);
+        Set(20,{.80f,.75f,.65f,1.f},1.f,.16f);         // cut edges of the spokes
+    }
     UMaterialInterface* Materials[MaxSlots]{};
     for (int32 I=0; I<MaxSlots; ++I)
     {
@@ -315,14 +415,30 @@ bool Assemble(UObject* Owner, FPackage& Out)
         Material->SetVectorParameterValue(TEXT("UVOffset"),FLinearColor::Black);
         Materials[I]=Material;
     }
+    int32 Fresh=0;
+    PalmCabin::Dress(Owner,Materials);
     for (int32 K=0; K<Parts; ++K)
     {
         const FPart& Piece=Data->Pieces[K];
         Out.Hinge[K]=Piece.Pivot;
-        if (!(Out.Mesh[K]=Piece.Make(Owner,Materials))) return false;
+        // Dents and dust are kept in the frame of a piece, so none shares its lacquer with another.
+        UMaterialInterface* Worn[MaxSlots];
+        FMemory::Memcpy(Worn,Materials,sizeof(Worn));
+        const auto Lay=[&](int32 I, UMaterialInterface* New) { if (New && Piece.Slots.Contains(I)) { Worn[I]=New; ++Fresh; } };
+        if (K<3 && Coat)
+        {
+            Lay(Shell,Spray(Coat,Owner,Copper,Piece.Pivot,Dust,Gaps));
+            Lay(Gloss,Spray(Coat,Owner,Black,Piece.Pivot,Dust,nullptr));
+        }
+        if (K<3 && Clear) Lay(Pane,Glaze(Clear,Owner,K==0 ? 0.f : K==1 ? -1.f : 1.f));
+        if (K>=3 && K<7 && bWheels && Paint) Lay(21,Spray(Paint,Owner,Spoke,FVector::ZeroVector,Dust,nullptr));
+        if (K>=8 && bWheels && Paint) Lay(16,Spray(Paint,Owner,Caliper,FVector::ZeroVector,Dust,nullptr));
+        if (!(Out.Mesh[K]=Piece.Make(Owner,Worn))) return false;
     }
     UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA ready parts=%d vertices=%d faces=%d,%d,%d wait_ms=%.1f"),
            Parts,Data->Points,Data->Faces[0],Data->Faces[1],Data->Faces[2],(FPlatformTime::Seconds()-Begin)*1000.);
+    UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA_SKIN coat=%d glass=%d wheels=%d tail=%d surfaces=%d"),
+           Coat ? 1 : 0,Clear ? 1 : 0,bWheels ? 1 : 0,Data->bTail ? 1 : 0,Fresh);
     return true;
 }
 
@@ -354,5 +470,6 @@ void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComp
     Light(13,bStop ? FLinearColor(4.5f,.031f,.008f) :
         (bRunning ? FLinearColor(.53f,.006f,.003f) : FLinearColor(.08f,.001f,.001f)));
     Light(14,bRunning ? FLinearColor(1.8f,2.25f,2.74f) : FLinearColor(.16f,.2f,.23f));
+    Weather(Body);
 }
 }

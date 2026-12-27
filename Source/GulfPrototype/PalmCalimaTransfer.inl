@@ -41,21 +41,40 @@ static const FKey Hips[]{
     {0.38,{-23.,134.,60.}}, {0.49,{-11.,101.,51.}}, {0.56,{0.,78.,49.}},
     {0.67,{30.5,43.,43.5}}, {0.73,{37.5,25.,40.3}}, {0.795,{39.,8.,40.}},
     {0.88,{40.2,0.,39.6}}};
+// From the lowest spine joint to the head. Lean into the opening first,
+// then back into the shape of the seat. Never pass through upright.
 static const FKey Spine[]{
-    {0.,{3.,-2.,56.}}, {0.16,{5.,-9.,56.}}, {0.25,{0.,-11.,57.}},
-    {0.355,{-15.,-9.,56.}}, {0.45,{-29.,-3.,50.}}, {0.54,{-33.,1.,48.}},
-    {0.6,{-32.,0.,48.}}, {0.7,{-24.,0.,50.}}, {0.79,{-23.,0.,54.}},
+    {0.,{3.,-2.,56.}}, {0.16,{5.,-9.,56.}}, {0.25,{1.,-14.,56.}},
+    {0.355,{-11.,-17.,54.}}, {0.45,{-22.,-16.,50.}}, {0.54,{-29.,-6.,48.5}},
+    {0.6,{-30.,-1.,48.}}, {0.7,{-24.,0.,50.}}, {0.79,{-23.,0.,54.}},
     {0.88,{-21.,0.,56.}}};
+// Shoes. An ankle path, then the slope of the sole from ankle to ball
+// (rise over run) with its heading in radians, negative toward the car.
+// The leading shoe crosses the sill, stands on the cabin floor while the
+// hips travel over it, then goes to the pedals.
 static const FKey Lead[]{
-    {0.,{-52.,172.,10.}}, {0.11,{-52.,172.,10.}}, {0.21,{-45.,147.,20.}},
-    {0.315,{-23.,112.,39.}}, {0.415,{3.,80.,45.}}, {0.505,{24.,52.,41.}},
-    {0.61,{52.,26.,40.}}, {0.69,{85.,0.,36.}}, {0.78,{106.,-7.,23.}},
-    {0.88,{111.,-9.,21.6}}};
+    {0.,{-52.,172.,9.1}}, {0.1,{-52.,172.,9.1}}, {0.125,{-51.2,170.8,11.5}},
+    {0.15,{-50.2,169.,13.8}}, {0.21,{-45.,145.,28.}}, {0.27,{-33.,122.,40.}},
+    {0.325,{-14.,101.,45.}}, {0.38,{8.,82.,44.}}, {0.43,{27.,67.,34.}},
+    {0.475,{40.,59.,19.8}}, {0.585,{40.,59.,19.8}}, {0.625,{47.,49.,27.}},
+    {0.665,{63.,30.,37.}}, {0.71,{87.,7.,37.}}, {0.765,{103.,-5.,28.5}},
+    {0.82,{110.,-9.,22.}}, {0.88,{111.,-9.,21.6}}};
+static const FKey LeadTurn[]{
+    {0.,{-0.495,-0.98,0.}}, {0.1,{-0.495,-0.98,0.}}, {0.16,{-1.1,-0.96,0.}},
+    {0.23,{-0.75,-0.85,0.}}, {0.33,{-0.2,-0.55,0.}}, {0.42,{-0.15,-0.3,0.}},
+    {0.475,{-0.495,-0.22,0.}}, {0.585,{-0.495,-0.22,0.}}, {0.63,{-0.6,-0.15,0.}},
+    {0.7,{0.05,0.,0.}}, {0.8,{0.29,0.,0.}}, {0.88,{0.29,0.,0.}}};
+// The other ball of the foot holds its print on the pavement, heel up,
+// until the leading shoe is down.
 static const FKey Trail[]{
-    {0.,{-29.,180.,10.}}, {0.24,{-29.,180.,10.}}, {0.37,{-16.,175.,10.}},
-    {0.47,{3.,157.,11.}}, {0.55,{14.,128.,19.}}, {0.625,{21.,97.,40.}},
-    {0.69,{51.,67.,39.}}, {0.74,{76.,48.,39.}}, {0.806,{100.,17.,29.}},
-    {0.88,{111.,9.,21.6}}};
+    {0.,{-29.,180.,9.1}}, {0.36,{-29.,180.,9.1}}, {0.4,{-28.9,179.5,9.9}},
+    {0.44,{-28.5,178.2,11.9}}, {0.48,{-27.,175.4,15.}}, {0.515,{-26.4,173.5,16.2}},
+    {0.57,{-4.,138.,35.}}, {0.625,{21.,97.,42.}}, {0.69,{51.,67.,39.}},
+    {0.74,{76.,48.,39.}}, {0.806,{100.,17.,29.}}, {0.88,{111.,9.,21.6}}};
+static const FKey TrailTurn[]{
+    {0.,{-0.495,-0.98,0.}}, {0.36,{-0.495,-0.98,0.}}, {0.45,{-0.85,-0.92,0.}},
+    {0.515,{-1.75,-0.8,0.}}, {0.57,{-1.2,-0.45,0.}}, {0.64,{-0.35,-0.12,0.}},
+    {0.7,{0.05,0.,0.}}, {0.88,{0.1,0.,0.}}};
 static const FKey Brace[]{
     {0.,{-26.,177.,98.}}, {0.22,{-27.,173.,83.}}, {0.34,{-24.,157.,68.}},
     {0.45,{-23.,132.,59.}}, {0.54,{-15.,116.,53.}}, {0.61,{-10.,93.,51.}},
@@ -64,14 +83,88 @@ static const FKey Inner[]{
     {0.,{-55.,164.,98.}}, {0.22,{-53.,145.,83.}}, {0.34,{-40.,111.,74.}},
     {0.43,{-22.,83.,68.}}, {0.545,{19.,51.,64.}}, {0.64,{47.,30.,63.}},
     {0.77,{63.,2.,67.}}, {0.88,{70.,-19.5,71.}}};
+constexpr double Level=-.495;
 
-void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phase)
+// The balls of the feet are this far over the ground in level shoes.
+constexpr double Tread=1.7;
+
+// The lower ball of the foot in the space of the figure. The pose is held
+// bone by bone in the space of each parent.
+double LowShoe(const FReferenceSkeleton& Ref, const TArray<FTransform>& Pose)
+{
+    double Low=1.e9;
+    for (const TCHAR* Toe : {TEXT("ball_l"),TEXT("ball_r")})
+    {
+        FTransform At=FTransform::Identity;
+        for (int32 I=Ref.FindBoneIndex(Toe); Pose.IsValidIndex(I); I=Ref.GetParentIndex(I)) At=At*Pose[I];
+        Low=FMath::Min(Low,At.GetLocation().Z);
+    }
+    return Low;
+}
+
+// Rest the figure on its shoes at the door, not on its root. The root
+// was up to five centimetres high, and he fell that far at the handover.
+void Stand(FTransform& Stance, const FTransform& Model, double Ground, double Low)
+{
+    const double Off=Ground+Tread-Low-(Stance*Model).GetLocation().Z;
+    if (FMath::Abs(Off)<12.) Stance.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0.,0.,Off)));
+}
+
+// The walk ends a short way from the mark. Cover that in two steps, the
+// outside shoe first. The other keeps its print and lifts only its heel
+// before it leaves, so neither of them glides.
+void Shuffle(UPoseableMeshComponent* Rider, FTransform& Root, const FTransform& From, const FTransform& To,
+    float Side, float Time)
+{
+    constexpr auto Space=EBoneSpaces::ComponentSpace;
+    for (const TCHAR* Joint : {TEXT("foot_l"),TEXT("foot_r"),TEXT("ball_l"),TEXT("ball_r")})
+    {
+        if (Rider->GetBoneIndex(Joint)==INDEX_NONE) return;
+    }
+    const double Far=FMath::Min(1.,FVector::Dist2D(From.GetLocation(),To.GetLocation())/60.);
+    Root.AddToTranslation(FVector(0.,0.,-6.5*Far*FMath::Sin(Ramp(Time,0.f,1.f)*PI)));
+    Rider->SetRelativeTransform(Root);
+    const FVector Front=Root.TransformVectorNoScale(FVector::YAxisVector);
+    const FQuat Into=Root.GetRotation().Inverse();
+    for (int Leg=0; Leg<2; ++Leg)
+    {
+        const FName Heel=Leg ? TEXT("foot_r") : TEXT("foot_l"), Toe=Leg ? TEXT("ball_r") : TEXT("ball_l");
+        const FTransform Foot=Rider->GetBoneTransformByName(Heel,Space), Ball=Rider->GetBoneTransformByName(Toe,Space);
+        const FTransform A=Foot*From, B=Foot*To, BallA=Ball*From, BallB=Ball*To;
+        const bool Outside=(Leg==0)==(Side<0.f);
+        const float Off=Outside ? .06f : .46f;
+        const double Step=Ramp(Time,Off,Off+.48f), Gap=FVector::Distance(BallA.GetLocation(),BallB.GetLocation());
+        const FQuat Flat=FQuat::Slerp(A.GetRotation(),B.GetRotation(),Step);
+        const FVector Sole=Flat.RotateVector(A.GetRotation().UnrotateVector(BallA.GetLocation()-A.GetLocation()));
+        const double Peel=.7*FMath::Min(1.,Gap/60.)*Ramp(Time,FMath::Max(Off-.26f,0.f),Off+.05f)*(1.f-Ramp(Time,Off,Off+.36f));
+        const FQuat Tilt(FVector::CrossProduct(FVector::UpVector,Sole).GetSafeNormal(),Peel);
+        FVector Print=FMath::Lerp(BallA.GetLocation(),BallB.GetLocation(),Step);
+        Print.Z+=FMath::Min(8.,.34*Gap)*FMath::Sin(Step*PI);
+        PlaceLimb(Rider,Leg?TEXT("thigh_r"):TEXT("thigh_l"),Leg?TEXT("calf_r"):TEXT("calf_l"),Heel,
+            Print-Tilt.RotateVector(Sole),Front);
+        FTransform Shoe=Rider->GetBoneTransformByName(Heel,Space);
+        Shoe.SetRotation((Into*Tilt*Flat).GetNormalized());
+        Rider->SetBoneTransformByName(Heel,Shoe,Space);
+        FTransform Tip=Rider->GetBoneTransformByName(Toe,Space);
+        Tip.SetRotation((Into*FQuat::Slerp(BallA.GetRotation(),BallB.GetRotation(),Step)).GetNormalized());
+        Rider->SetBoneTransformByName(Toe,Tip,Space);
+    }
+}
+
+// Curb is the height of the pavement at the door over the road under the
+// tyres. Whatever is still outside the car stands on that.
+void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phase, double Curb=0.)
 {
     const float Weight=Ramp(Phase,0.f,.16f)*(1.f-Ramp(Phase,.82f,.94f));
     if (Weight<=.0001f) return;
     constexpr auto Space=EBoneSpaces::ComponentSpace;
     auto Bone=[&](FName Name) { return Rider->GetBoneTransformByName(Name,EBoneSpaces::ComponentSpace); };
     auto Point=[&](FName Name) { return Root.TransformPosition(Bone(Name).GetLocation()); };
+    const auto Outdoors=[Curb](FVector P, double Near, double Far)
+    {
+        P.Z+=Curb*FMath::SmoothStep(Near,Far,FMath::Abs(P.Y));
+        return P;
+    };
     const bool Left=Side<0.f;
     for (const TCHAR* Joint : {TEXT("pelvis"),TEXT("spine_01"),TEXT("head"),
                               TEXT("foot_l"),TEXT("foot_r"),TEXT("ball_l"),TEXT("ball_r")})
@@ -81,7 +174,7 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
 
     // Rotate to the road before dropping below the roof rail. Translate
     // the whole rig, never the bones of the arms or legs individually.
-    Root.AddToTranslation((Path(Hips,Phase,Side)-Point(TEXT("pelvis")))*Weight);
+    Root.AddToTranslation((Outdoors(Path(Hips,Phase,Side),98.,166.)-Point(TEXT("pelvis")))*Weight);
     Rider->SetRelativeTransform(Root);
     FTransform Lumbar=Bone(TEXT("spine_01"));
     const FVector Neck=Point(TEXT("head"))-Root.TransformPosition(Lumbar.GetLocation());
@@ -92,7 +185,6 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
     Lumbar.SetRotation((Bow*Lumbar.GetRotation()).GetNormalized());
     Rider->SetBoneTransformByName(TEXT("spine_01"),Lumbar,Space);
 
-    // Fold and turn the leading leg while the near shoe bears weight.
     // Keep the near knee below the raised latch, then turn it toward
     // the steering column only after the heel is over the sill.
     for (int Leg=0; Leg<2; ++Leg)
@@ -100,23 +192,30 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         const bool Outside=(Leg==0)==Left;
         const FName Heel=Leg ? TEXT("foot_r") : TEXT("foot_l");
         const FName Toe=Leg ? TEXT("ball_r") : TEXT("ball_l");
-        const FQuat Initial=Bone(Heel).GetRotation();
+        const FQuat Initial=Bone(Heel).GetRotation(), Tip=Bone(Toe).GetRotation();
         const FVector Front=(Bone(Toe).GetLocation()-Bone(Heel).GetLocation()).GetSafeNormal();
         const double Pass=Outside ? Ramp(Phase,.52f,.613f)*(1.f-Ramp(Phase,.65f,.735f)) : 0.;
         const FVector Pole(1.,Side*((Outside ? .34 : -.34)-.33*Pass),.42+.36*Pass);
-        const FVector Target=Outside ? Path(Trail,Phase,Side) : Path(Lead,Phase,Side);
+        const FVector Target=Outdoors(Outside ? Path(Trail,Phase,Side) : Path(Lead,Phase,Side),92.,150.);
         PlaceLimb(Rider,Leg?TEXT("thigh_r"):TEXT("thigh_l"),Leg?TEXT("calf_r"):TEXT("calf_l"),Heel,
             Target,Pole,Weight);
 
-        const double Slope=Outside ? FMath::Lerp(-.44,.10,double(Ramp(Phase,.45f,.665f))) :
-            FMath::Lerp(-.44,.29,double(Ramp(Phase,.21f,.55f)));
-        const double Angle=-.98*(1.-Ramp(Phase,.09f,.44f));
-        const FVector FootGoal(FMath::Cos(Angle),Side*FMath::Sin(Angle),Slope);
-        const FVector InRig=Root.InverseTransformVectorNoScale(FootGoal).GetSafeNormal();
+        const FVector Turn=Outside ? Path(TrailTurn,Phase,Side) : Path(LeadTurn,Phase,Side);
+        const auto Sole=[&](double Slope, const FQuat& From)
+        {
+            const FVector Goal(FMath::Cos(Turn.Y),FMath::Sin(Turn.Y),Slope);
+            return (FQuat::FindBetweenNormals(Front,Root.InverseTransformVectorNoScale(Goal).GetSafeNormal())*From).GetNormalized();
+        };
         FTransform Foot=Bone(Heel);
-        const FQuat Flat=FQuat::FindBetweenNormals(Front,InRig)*Initial;
-        Foot.SetRotation(FQuat::Slerp(Initial,Flat,Weight).GetNormalized());
+        Foot.SetRotation(FQuat::Slerp(Initial,Sole(Turn.X,Initial),Weight).GetNormalized());
         Rider->SetBoneTransformByName(Heel,Foot,Space);
+        if (Turn.X<Level)
+        {
+            // The heel is up. The toes stay flat and bend at the ball.
+            FTransform Ball=Bone(Toe);
+            Ball.SetRotation(FQuat::Slerp(Ball.GetRotation(),Sole(Level,Tip),Weight).GetNormalized());
+            Rider->SetBoneTransformByName(Toe,Ball,Space);
+        }
     }
 
     // Keep the outside elbow behind the moving door. The inside arm
@@ -124,7 +223,7 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
     for (int Arm=0; Arm<2; ++Arm)
     {
         const bool Outside=(Arm==0)==Left;
-        const FVector Wrist=Outside ? Path(Brace,Phase,Side) : Path(Inner,Phase,Side);
+        const FVector Wrist=Outdoors(Outside ? Path(Brace,Phase,Side) : Path(Inner,Phase,Side),98.,166.);
         PlaceLimb(Rider,Arm?TEXT("upperarm_r"):TEXT("upperarm_l"),Arm?TEXT("lowerarm_r"):TEXT("lowerarm_l"),
             Arm?TEXT("hand_r"):TEXT("hand_l"),Wrist,FVector(-1.,Side*(Outside ? .46 : -.45),-.65),Weight);
     }

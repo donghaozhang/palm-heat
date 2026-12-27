@@ -25,7 +25,7 @@ namespace PalmCalima
 {
 namespace
 {
-constexpr int32 Pictures = 9, Finishes = 23, MaxSlots = 29, Depths = 3;
+constexpr int32 Pictures = 10, Finishes = 23, MaxSlots = 29, Depths = 3;
 constexpr int64 PackedLimit = 12 * 1024 * 1024, RawLimit = 20 * 1024 * 1024;
 FString Path() { return FPaths::ProjectDir()/TEXT("Resources/PalmDetail/Arcade/Calima.phv"); }
 FName Label(int32 Index) { return FName(*FString::Printf(TEXT("Calima_%02d"),Index)); }
@@ -190,7 +190,8 @@ struct FKit
 {
     FPart Pieces[Parts];
     FFinish Finish[MaxSlots];
-    PalmPicture::FSizes Images[Pictures];
+    int32 ImageCount = 0;
+    PalmPicture::FSizes Images[Pictures], Neutral;
     int32 Points=0, Faces[Depths]{};
 
     bool Read()
@@ -209,8 +210,15 @@ struct FKit
         In.Seek(384); // Embedded attribution travels with the mesh.
         uint32 Pics=0, Mats=0, PiecesInFile=0;
         In << Pics << Mats << PiecesInFile;
-        if (Pics!=Pictures || Mats!=Finishes || PiecesInFile!=Parts) return false;
-        for (int32 J=0; J<Pictures; ++J)
+        if ((Pics!=9 && Pics!=Pictures) || Mats!=Finishes || PiecesInFile!=Parts) return false;
+        ImageCount=int32(Pics);
+        // Explicitly override the world material's default grain on all painted
+        // panels and machined edges. Height/AO UVs otherwise stretch it along
+        // the full length of the door at grazing angles.
+        TArray<FColor> Plane;
+        Plane.Init(FColor(128,128,255,255),16);
+        PalmPicture::Shrink(MoveTemp(Plane),4,4,PalmPicture::EUse::Data,Neutral);
+        for (int32 J=0; J<ImageCount; ++J)
         {
             uint32 I=0,W=0,H=0;
             In << I << W << H;
@@ -237,7 +245,7 @@ struct FKit
                 In << A;
                 if (!FMath::IsFinite(A) || A<0.f || A>2.f) return false;
             }
-            if (In.IsError() || F.Picture>=6 || (F.Bump!=255 && (F.Bump<6 || F.Bump>=Pictures))) return false;
+            if (In.IsError() || F.Picture>=6 || (F.Bump!=255 && (F.Bump<6 || F.Bump>=Pics))) return false;
             F.Colour=FLinearColor(V[0],V[1],V[2],1.f);
             F.Metal=V[3]; F.Rough=V[4];
             F.Glow=FLinearColor(V[5],V[6],V[7],1.f);
@@ -278,7 +286,9 @@ bool Assemble(UObject* Owner, FPackage& Out)
     Pending=FWork{};
     if (!Data) return false;
     UTexture2D* Tex[Pictures]{};
-    for (int32 I=0; I<Pictures; ++I)
+    auto* Neutral=PalmPicture::Make(Data->Neutral);
+    if (!Neutral) return false;
+    for (int32 I=0; I<Data->ImageCount; ++I)
         if (!(Tex[I]=PalmPicture::Make(Data->Images[I]))) return false;
     auto* Solid=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"));
     auto* Glass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmVehicles/Materials/MI_A1_Glass.MI_A1_Glass"));
@@ -291,8 +301,10 @@ bool Assemble(UObject* Owner, FPackage& Out)
         if (I==1) { Materials[I]=Glass; continue; }
         auto* Material=UMaterialInstanceDynamic::Create(Solid,Owner);
         if (!Material) return false;
-        Material->SetTextureParameterValue(TEXT("Albedo"),Tex[F.Picture]);
-        if (F.Bump!=255) Material->SetTextureParameterValue(TEXT("Normals"),Tex[F.Bump]);
+        // The 9-map preview packed the rotor's normal in the colour channel.
+        const uint32 Albedo=(I==17 && Data->ImageCount==9) ? 2u : F.Picture;
+        Material->SetTextureParameterValue(TEXT("Albedo"),Tex[Albedo]);
+        Material->SetTextureParameterValue(TEXT("Normals"),F.Bump==255 ? Neutral : Tex[F.Bump]);
         Material->SetScalarParameterValue(TEXT("Metallic"),F.Metal);
         Material->SetScalarParameterValue(TEXT("Roughness"),F.Rough);
         Material->SetScalarParameterValue(TEXT("UseSurfaceMask"),0.f);
@@ -323,8 +335,15 @@ void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComp
     const float Angle=FMath::Clamp(Steer*3.2f,-1.95f,1.95f);
     Detail[0]->SetRelativeRotation(FQuat(FVector(.9238795325,0.,-.3826834324),-double(Angle))*Rest);
     for (int32 K=0; K<4; ++K)
-        Detail[K+1]->SetRelativeLocationAndRotation(Wheel[K]->GetRelativeLocation(),
-            FQuat(FVector::UpVector,K<2 ? Steer : 0.f)*Rest);
+    {
+        // The ride can hold a parked steering angle and lean independently
+        // from the wheels. Read the actual axle after the suspension step.
+        // A spin about that axle must never rotate the brake hardware.
+        const FQuat Orientation=Wheel[K]->GetRelativeRotation().Quaternion();
+        const FVector Axle=-Orientation.GetRightVector();
+        const FQuat Carrier=FQuat::FindBetweenNormals(FVector::RightVector,Axle);
+        Detail[K+1]->SetRelativeLocationAndRotation(Wheel[K]->GetRelativeLocation(),Carrier*Rest);
+    }
     const auto Light=[Body](int32 Index,const FLinearColor& Signal)
     {
         const int32 Slot=Body->GetMaterialIndex(Label(Index));

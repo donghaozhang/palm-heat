@@ -19,6 +19,8 @@ struct FPalmTrackBerth
     }
     // Edge: the near side of the crawler. Shy: so far to the right there is street.
     static bool Fits(double Edge, double Shy, double HalfWidth) { return Edge + Shy - HalfWidth >= Least; }
+    // He stands in its way, or his tail does, and there is street left to his right. In his own lane he waits for one that still comes slantwise.
+    static bool GoesIn(double Clear, double Beside, double Shy, bool Stays) { return Clear < Least && Beside + Shy > 15. && (Stays || Beside > 40.); }
     // Going over briskly he swings out a hand's breadth too far: that much less, if there is room to spare.
     static double Berth(double Edge, double Shy, double HalfWidth) { return Shy > 8. && Fits(Edge, Shy - 8., HalfWidth) ? Shy - 8. : Shy; }
 

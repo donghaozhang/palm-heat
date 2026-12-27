@@ -1,5 +1,6 @@
 // Included beside PalmCoachwork, where the vehicle trim uploader is defined.
 #include "PalmRiftKit.h"
+#include "PalmMantisCast.inl"
 #include "HAL/FileManager.h"
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
@@ -44,7 +45,7 @@ static bool ReadPanel(FMemoryReader& In, PalmCarShapes::FPart& Panel)
     return !In.IsError();
 }
 
-bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count])
+bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count], FPalmMantisParts* Mobile)
 {
     check(IsInGameThread());
     const FString Path = FPaths::ProjectDir() / TEXT("Resources/PalmDetail/Mantis07.phr");
@@ -81,6 +82,11 @@ bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count])
             Close += Panels[I].Tris[0].Num() / 3;
             Far += (Street ? *Street : Panels[I]).Tris[0].Num() / 3;
         }
+    }
+    if (Mobile)
+    {
+        const bool Ready = PalmMantisCast::Articulate(Owner, Panels+Aft, Panels+Count, Check, Metal, *Mobile);
+        UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS rig=%d meshes=%d wheels=16"), int32(Ready), int32(FPalmMantisParts::Count));
     }
     for (int32 I = 0; I < Count; ++I) Parts[I] = Meshes[I];
     UE_LOG(LogTemp, Display, TEXT("PALM_RIFT model=Mantis07 crc=%08x intact=%d street=%d"), Check, Close, Far);

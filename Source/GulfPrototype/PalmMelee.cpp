@@ -5,6 +5,7 @@
 #include "PalmMotion.h"
 #include "PalmPed.h"
 #include "PalmRagdoll.h"
+#include "PalmRiftTank.h"
 #include "PalmSound.h"
 #include "PalmStagger.h"
 #include "PalmVehicle.h"
@@ -690,6 +691,20 @@ void UPalmMeleeWorld::Land(AGulfCharacter& Hero)
         if (bThing && (!Walker || ThingHit.Distance<=WalkerHit.Distance))
         {
             Walker=nullptr;
+            if (Shop->Exhibit && Shop->Exhibit->Owns(ThingHit.GetComponent()))
+            {
+                const FTransform Hand=Hero.GetMesh()->GetSocketTransform(TEXT("hand_r"));
+                const FVector Wrist=Hand.TransformPosition(FVector(-8.5,2.6,-.3));
+                const FVector Axis=Held->TipAxis(Wrist,Forward,Hero.GetActorRightVector());
+                const FVector Tip=Wrist+Axis*(FPalmBeanGrip::Links*FPalmBeanGrip::Link);
+                const bool Fresh=!Shop->Exhibit->Busy() && !Shop->Exhibit->CanRestore();
+                if (Shop->Exhibit->Strike(Hero,Wrist,Tip,Now))
+                {
+                    ++Props;
+                    UPalmMeleeJolt::Shake(Hero.GetController(),Fresh ? .64f : .21f,Fresh ? .19f : .10f,.41f);
+                }
+                return;
+            }
             // The broad phase protects the player from striking through
             // cover. Its 12 cm sweep and the square blocker around the round
             // bag cannot decide a score. Test the wrist-to-tip segment against

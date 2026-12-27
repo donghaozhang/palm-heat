@@ -35,7 +35,7 @@ def decode(car):
 
     require(b'CC BY 4.0' in body[:384] and b'Eric Chadwick' in body[:384], 'Credit missing')
     maps, surfaces, parts = take('3I')
-    require((maps, surfaces, parts) == (9, 23, 12), 'Unexpected counts')
+    require(maps in (9, 10) and (surfaces, parts) == (23, 12), 'Unexpected counts')
     images = {}
     for _ in range(maps):
         i, w, h = take('3I')
@@ -71,7 +71,12 @@ def decode(car):
 
 
 def check(car):
-    pieces, _, _ = decode(car)
+    pieces, materials, images = decode(car)
+    if len(images) == 10:
+        require(materials[17][:2] == (5, 9), 'Wrong disc maps')
+        base, detail = images[5], images[9]
+        require(np.array_equal(base[:, :, 0], base[:, :, 2]), 'Disc albedo is not grey')
+        require(np.mean(detail[:, :, 2]) > 220, 'Disc normal data missing')
     totals = np.zeros(3, int)
     for k, (origin, slots) in enumerate(pieces):
         if k < 3:

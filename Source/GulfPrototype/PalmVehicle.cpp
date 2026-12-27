@@ -58,6 +58,7 @@
 #include "Misc/Parse.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "PalmCalimaLift.inl"
 
 namespace
 {
@@ -278,6 +279,8 @@ bool APalmVehicle::Configure(const FString& Requested)
         Body->SetStaticMesh(Kit.Mesh[0]);
         LeftDoor=Attach(TEXT("Door_L"),1);
         RightDoor=Attach(TEXT("Door_R"),2);
+        if (!PalmCalimaLift::Install(*this,*LeftDoor,-1.f) ||
+            !PalmCalimaLift::Install(*this,*RightDoor,1.f)) return false;
         for (int32 K=0; K<4; ++K)
         {
             const FPartDescription& Wheel=Model->Parts[K];
@@ -528,18 +531,7 @@ void APalmVehicle::SetDoorOpening(float Side, float Fraction)
         const float Degrees = 66.f * FMath::Clamp(Fraction, 0.f, 1.f);
         const FRotator Swing(0, 180.f - Side * Degrees, 0);
         if (ActorHasTag(TEXT("Calima")))
-        {
-            // A short two-link hinge unseats the seal and raises the lower
-            // edge 8 mm before the long door clears the sill. Recover the
-            // closed pivot from the last pose even on an interrupted exit.
-            const auto Offset = [Side](double Yaw)
-            {
-                const double Angle = FMath::Abs(FRotator::NormalizeAxis(Yaw - 180.));
-                return FVector(0., 2. * Side, .8) * FMath::SmoothStep(0., 2., Angle);
-            };
-            const FVector Hinge = Door->GetRelativeLocation() - Offset(Door->GetRelativeRotation().Yaw);
-            Door->SetRelativeLocationAndRotation(Hinge + Offset(Swing.Yaw), Swing);
-        }
+            PalmCalimaLift::Swing(*Door,Side,FMath::Clamp(Fraction,0.f,1.f));
         else Door->SetRelativeRotation(Swing);
     }
     FPalmRide::Door(*this, Side, Fraction);

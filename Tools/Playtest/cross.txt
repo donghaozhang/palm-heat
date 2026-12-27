@@ -1,0 +1,43 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 56
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 15.67
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+wait 10.72
+go 3645 4375 186 180
+wait 1.3
+view 3449 4043 292 -22 67 69
+film cross
+wait .58
+drive 3150 4375 10 3.4
+wait .31
+shot toSea
+drive 3710 4375 10 3.4
+wait .5
+shot toBay
+film
+wait .5
+go 3305 3990 186 90
+wait .82
+view 3490 4012 297 -20 56 67
+wait .63
+drive 3305 4400 10 2.1
+wait .45
+shot tableStop
+drive 3305 3970 10 3
+wait .3
+go 3282 4375 186 90
+wait .84
+drive 3282 4536 10 1.6
+wait .44
+shot chairStop
+drive 3660 4375 10 4
+wait .6
+shot return

@@ -54,7 +54,7 @@ def stream(car, levels):
                 used += len(v)
             vt = np.concatenate(vertices).astype('<f4')
             idx = np.concatenate(indices).astype('<u4')
-            lods = levels.build(vt, idx, m in finish.TEXTURED)
+            lods = levels.build(vt, idx, m in finish.TEXTURED, k, m)
             counts = np.array([len(a) for a in lods])
             totals += counts//3
             if len(vt) > 65535 or counts.min() == 0 or counts.max() != counts[0]:

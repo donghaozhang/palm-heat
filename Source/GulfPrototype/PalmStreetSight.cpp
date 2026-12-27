@@ -26,8 +26,8 @@ void FPalmStreetSight::Resolve(const ACharacter& Player, FMinimalViewInfo& View,
     UWorld* World = Player.GetWorld();
     const FVector Centre = Player.GetActorLocation();
     const FVector Pivot = Centre + FVector(0., 0., 56.);
-    const FVector Behind = View.Location - Pivot;
-    const float Range = float(Behind.Size2D());
+    FVector Behind = View.Location - Pivot;
+    float Range = float(Behind.Size2D());
     if (!World || Range < 55.f || Range > 450.f || CVarStreetSight.GetValueOnGameThread() == 0)
     {
         Reset();
@@ -37,6 +37,42 @@ void FPalmStreetSight::Resolve(const ACharacter& Player, FMinimalViewInfo& View,
     const float Step = Frame == GFrameCounter ? 0.f : FMath::Clamp(Dt, 0.f, .1f);
     Frame = GFrameCounter;
     Previous = Centre;
+
+    // At a stopped door the hero can entirely hide the officer. Move
+    // around the pair on the free shoulder, retaining normal controller
+    // rotation and respecting the same spring-arm and roof tests below.
+    const double Now=World->GetTimeSeconds();
+    const FVector To=Officer-Centre;
+    const bool Recent=Now-HeldAt>=0. && Now-HeldAt<.14 && To.SizeSquared2D()<FMath::Square(160.);
+    const bool InLine=FMath::Abs(To.GetSafeNormal2D() | Behind.GetSafeNormal2D())>.64;
+    if (bAim) SideView=0.f;
+    else SideView=FMath::FInterpConstantTo(SideView,(Recent && InLine)?1.f:0.f,Step,Recent?2.76f:1.74f);
+    if (SideView>.002f)
+    {
+        const double Mix=FMath::SmoothStep(0.,1.,double(SideView));
+        const FVector Sight=View.Location+View.Rotation.Vector()*427.;
+        const FVector Pair=Pivot+To.GetClampedToMaxSize(142.)*.43-FVector(0.,0.,11.);
+        const double Orbit=FMath::Lerp(double(Range),267.,Mix);
+        const FVector Offset=Behind.GetSafeNormal2D().RotateAngleAxis(-59.*Mix,FVector::UpVector)*Orbit;
+        const FVector Try=Pivot+Offset+FVector(0.,0.,FMath::Lerp(Behind.Z,107.,Mix));
+        FCollisionQueryParams Test(SCENE_QUERY_STAT(PalmCuffCamera),false,&Player);
+        FHitResult Hit;
+        const bool Blocked=World->SweepSingleByChannel(Hit,Pivot,Try,FQuat::Identity,ECC_Camera,
+            FCollisionShape::MakeSphere(15.f),Test);
+        if (!Blocked || (!Hit.bStartPenetrating && Hit.Distance>=132.))
+        {
+            View.Location=Blocked?Hit.Location:Try;
+            Behind=View.Location-Pivot;
+            Range=FMath::Max(1.f,float(Behind.Size2D()));
+            View.Rotation=(FMath::Lerp(Sight,Pair,Mix)-View.Location).Rotation();
+            if (Recent && Mix>.80 && Now-ReportedAt>.78)
+            {
+                ReportedAt=Now;
+                UE_LOG(LogTemp,Display,TEXT("PALM_CUFF view side=%.2f reach=%.1f block=%d t=%.3f"),
+                    Mix,Range,Blocked?1:0,Now);
+            }
+        }
+    }
 
     // Vehicle roots are low boxes. Sweep at waist height even while looking down,
     // then check the roof against the actual line from the shoulder to the lens.

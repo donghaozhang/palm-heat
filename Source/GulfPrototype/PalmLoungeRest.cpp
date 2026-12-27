@@ -114,7 +114,7 @@ bool FPalmLoungeRest::Sit(AGulfCharacter& Who)
     Chair = Part;
     Align = FMath::Clamp(float(.31 + .0026*FMath::Abs(Turn) + .003*FVector::Dist2D(Meet,Start)),.44f,.93f);
     Time = Look = Tilt = Relax = Lead = Stuck = 0.f;
-    bUp = bReleased = bStill = bAsked = bOut = false;
+    bUp = bReleased = bHeld = bStill = bAsked = bOut = false;
     Last = Start;
     // Step off from the feet he stands on, not from a template.
     const USkeletalMeshComponent* Rig = Who.GetMesh();
@@ -178,8 +178,10 @@ void FPalmLoungeRest::Rise()
 
 void FPalmLoungeRest::Move(float Value)
 {
-    // Don't immediately stand up if the key used to approach is still held.
-    if (bReleased && FMath::Abs(Value)>.22f) Stand();
+    if (FMath::Abs(Value)<=.22f) return;
+    // The key he came with may still be down. It has to come up once.
+    bHeld = true;
+    if (bReleased && Time>=Align+Lower) Stand();
 }
 
 void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
@@ -199,7 +201,8 @@ void FPalmLoungeRest::Tick(AGulfCharacter& Who, float Dt)
         return;
     }
     if (Who.WantedLevel || (bAsked && Time>.14f)) Rise();
-    if (Time>=Align+Lower) bReleased = true;
+    if (!bHeld) bReleased = true;
+    bHeld = false;
     const float Before = Time, Step = FMath::Clamp(Dt,0.f,.08f);
     // He sits down upright, then lets himself back. To get up his back leaves
     // the leather first.

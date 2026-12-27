@@ -8,7 +8,7 @@ constexpr double Dock = -805.;
 
 UStaticMesh* PrintSheet(AActor& Holder)
 {
-    constexpr int32 N=512;
+    constexpr int32 N=1024;
     const FColor Stock(217,208,186), Charcoal(38,41,39), Orange(192,61,32);
     TArray<FColor> Fibres;
     Fibres.SetNumUninitialized(N*N);
@@ -74,8 +74,8 @@ UStaticMesh* PrintSheet(AActor& Holder)
                     {
                         const FVector2D V=A+(B-A)*(double(J)/Count);
                         const int32 X=int32(N*(.5+V.X/82.)), Y=int32(N*(.5-V.Y/94.));
-                        for (int32 K=0; K<2; ++K)
-                            for (int32 L=0; L<2; ++L)
+                        for (int32 K=-1; K<3; ++K)
+                            for (int32 L=-1; L<3; ++L)
                                 if (X+K>=0 && X+K<N && Y+L>=0 && Y+L<N)
                                     Fibres[(Y+L)*N+X+K]=Dye;
                     }
@@ -152,21 +152,27 @@ UStaticMesh* Tear(AActor& Holder,TConstArrayView<UMaterialInterface*> Skins)
 {
     FPalmModel Chip;
     Chip.bInside=false;
-    constexpr int32 Frays=19;
-    FVector Fold[Frays],Inside[Frays];
+    constexpr int32 Frays=23;
+    FVector Fold[Frays],Inside[Frays],Lip[Frays];
     FRandomStream Ragged(675);
     for (int32 I=0; I<Frays; ++I)
     {
         const double Angle=-I*UE_DOUBLE_TWO_PI/Frays;
         const FVector Axis(FMath::Cos(Angle),FMath::Sin(Angle),0.);
-        Fold[I]=Axis*Ragged.FRandRange(1.08f,1.85f)+FVector(0.,0.,Ragged.FRandRange(.02f,.24f));
-        Inside[I]=Axis*Ragged.FRandRange(.62f,1.02f);
+        // A punched core, a raised fibre lip and occasional longer splits.
+        // Keep a continuous light edge over the very dark printed rings.
+        const float Radius=Ragged.FRandRange(.65f,.87f);
+        Inside[I]=Axis*Radius+FVector(0.,0.,.08);
+        Lip[I]=Axis*(Radius+Ragged.FRandRange(.23f,.42f))+FVector(0.,0.,Ragged.FRandRange(.17f,.32f));
+        const double Fray=I%5==1 ? 1.94 : Ragged.FRandRange(1.29f,1.49f);
+        Fold[I]=Axis*Fray+FVector(0.,0.,Ragged.FRandRange(.01f,.065f));
     }
     for (int32 I=0; I<Frays; ++I)
     {
         const int32 J=(I+1)%Frays;
         Chip.Tri(FVector::ZeroVector,Inside[I],Inside[J],Ink::Black,.4f);
-        Chip.Quad(Inside[I],Fold[I],Fold[J],Inside[J],I%4?Ink::Bone:Ink::Tan,I%2?.95f:.66f);
+        Chip.Quad(Inside[I],Lip[I],Lip[J],Inside[J],Ink::Cream,I%3?1.19f:.87f);
+        Chip.Quad(Lip[I],Fold[I],Fold[J],Lip[J],I%5?Ink::Bone:Ink::Tan,I%3?.92f:.62f);
     }
     return FPalmCast::Of(Chip).Mesh(&Holder,Skins);
 }

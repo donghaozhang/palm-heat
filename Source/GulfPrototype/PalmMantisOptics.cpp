@@ -77,12 +77,12 @@ FString APalmMantisPawn::Status() const
 {
     const bool Zh = PalmText::Chinese();
     const double Now = GetWorld()->GetTimeSeconds();
-    if (Now<RefusedUntil) return Zh ? TEXT("没有下车空间，挪一下车") : TEXT("Move to make room to exit");
-    if (bParking) return Zh ? TEXT("停车中   F 取消") : TEXT("Parking   F to cancel");
-    if (bPresenting) return Zh ? TEXT("原地转向   A / D 接管") : TEXT("Pivoting   A / D to steer");
-    if (Now-LastWarn < .9) return Zh ? TEXT("炮口受阻") : TEXT("Muzzle obstructed");
-    if (bBlocked) return Zh ? TEXT("前路受阻，调整方向") : TEXT("Blocked   Change direction");
-    if (bRear) return Zh ? TEXT("后视") : TEXT("Rear view");
+    if (Now<RefusedUntil) return Zh ? TEXT("下车受阻") : TEXT("No exit");
+    if (bParking) return Zh ? TEXT("停车中") : TEXT("Parking");
+    if (bPresenting) return Zh ? TEXT("转向中") : TEXT("Turning");
+    if (Now-LastWarn < .9) return Zh ? TEXT("炮口受阻") : TEXT("Blocked");
+    if (bBlocked) return Zh ? TEXT("前路受阻") : TEXT("Blocked");
+    if (bRear) return Zh ? TEXT("后视") : TEXT("Rear");
     if (Charge()<.9999f) return Zh ? TEXT("装填中") : TEXT("Cycling");
     return Zh ? TEXT("就绪") : TEXT("Ready");
 }
@@ -95,8 +95,8 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     const double Yaw = Heading+(bRear ? 180. : Azimuth);
     const bool Scope = Zooming();
     const FVector Anchor = Foot+FVector(0.,0.,288.);
-    const float TargetFov = Scope ? 37.f : float(67.+Pace*6.);
-    float Want = Scope ? 155.f : float(983.+Pace*107.);
+    const float TargetFov = Scope ? 37.f : float(70.+Pace*5.);
+    float Want = Scope ? 155.f : float(1120.+Pace*99.);
     const double Lift = Scope ? 30. : 285.;
     const FVector Away = -FRotator(0.,Yaw,0.).Vector() + FVector::UpVector*(Lift/Want);
     const FVector Delta = Want*Away;
@@ -114,8 +114,11 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     LensReach = LensReach<0.f || Want<LensReach ? Want : FMath::FInterpTo(LensReach,Want,Dt,Scope ? 12.f : 4.3f);
     LensFov = FMath::FInterpTo(LensFov,TargetFov,Dt,11.f);
     View.Location = Anchor + Away*LensReach;
-    const double Pitch = bRear ? -14.3 : (Scope ? Elevation+1.2 :
-        -13.6 + FMath::Clamp((Elevation+3.8)*.50,-3.9,10.));
+    // Keep the track shoes above the lower HUD when following the hull.
+    // When a wall shortens the boom move the composition towards the sight.
+    const double Space = FMath::SmoothStep(175.,745.,double(LensReach));
+    const double Pitch = bRear ? -16.5*Space : (Scope ? Elevation+1.2 :
+        FMath::Lerp(Elevation+1.6,-16.4 + FMath::Clamp((Elevation+3.8)*.60,-4.3,13.),Space));
     View.Rotation = FRotator(Pitch+Kick*(Scope ? 2.4 : .95),Yaw,.22*Kick);
     View.FOV = LensFov;
     View.bConstrainAspectRatio = false;

@@ -1158,11 +1158,11 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         {
             const float Range = float(FVector::Distance(Lens->GetCameraLocation(), LastAt));
             const float Width = Range * 2.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Lens->GetFOVAngle(), 30.f, 115.f) * .5f));
-            FlashSize = FMath::Clamp(Width * (bHeavyMuzzle ? .053f / 90.f : .037f / 55.f), .075f, 1.f);
+            FlashSize = FMath::Clamp(Width * (bHeavyMuzzle ? .072f / 90.f : .054f / 55.f), .088f, 1.f);
         }
     }
     const float CloseFlash = 1.f - FMath::SmoothStep(.26f, 1.f, FlashSize);
-    const float FlashTime = 1.f - .40f * CloseFlash;
+    const float FlashTime = 1.f - .34f * CloseFlash;
 
     Kind = KindOfEffect(InEffect);
     bBrightBurst = Kind == KindBurst && FPalmBeachLook::IsReferenceDay(GetWorld());
@@ -1193,7 +1193,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
         const float Near = Settings->LightFar > 0.f && CameraAway >= 0.f && CameraAway < Settings->LightFar
             ? FMath::Clamp(FMath::Square(CameraAway / Settings->LightFar), FMath::Clamp(Three(Settings->NearLight), 0.f, 1.f), 1.f) : 1.f;
         const float Lighting = bBrightBurst ? (Effect == NameRocketBurst ? .6f : .25f) : 1.f;
-        const float Peak = UPalmBlastFx::LightPeak(Row, Share) * Near * Lighting * (1.f - .72f * CloseFlash);
+        const float Peak = UPalmBlastFx::LightPeak(Row, Share) * Near * Lighting * (1.f - .61f * CloseFlash);
         if (Peak <= 0.f) continue;
         UPointLightComponent* Light = NewObject<UPointLightComponent>(this, NAME_None, RF_Transient);
         Light->SetMobility(EComponentMobility::Movable);
@@ -1250,7 +1250,7 @@ void APalmBlastFxActor::Begin(FName InEffect, const TArray<FName>& Effects, floa
             float Own = 1.f;
             Material->GetScalarParameterValue(FMaterialParameterInfo(Row.Scalar), Own);
             if (bBrightBurst) Own *= Effect == NameRocketBurst ? .25f : .03f;
-            if (bMuzzle) Own *= 1.f - CloseFlash * (Row.Scalar == FName(TEXT("Glow")) ? .86f : .51f);
+            if (bMuzzle) Own *= 1.f - CloseFlash * (Row.Scalar == FName(TEXT("Glow")) ? .63f : .39f);
 
             Copy->SetScalarParameterValue(Row.Scalar, Own * (Row.Sunset > 0.f ? Gain3(Row.Day, Row.Sunset, Row.Night, Stage->DayShare())
                 : UPalmBlastFx::Candelas(Row.Day, Row.Night, Stage->DayShare())));

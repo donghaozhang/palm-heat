@@ -122,6 +122,7 @@ struct FLounge
             {
                 Part->CanCharacterStepUpOn=ECB_No;
                 Part->ComponentTags.Add(FName(TEXT("PalmLounge")));
+                if (Shape==A) Part->ComponentTags.Add(FName(TEXT("PalmLoungeSeat")));
                 ++Count;
             }
         };

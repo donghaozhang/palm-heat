@@ -15,6 +15,7 @@
 //   shot street                  a picture: <folder>/street.png; "shotui street" also has what lies over the game's own drawing, as the opening picture does
 //   measure driving 5            frame times over so many seconds, for the log and <folder>/results.json
 //   run stat unit                a console command
+//   rail X Y Z pitch yaw fov sec move the fixed camera during play, shortest turn, stop before a camera blocker
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
 //   go X Y Z yaw                 put the player there
 //   ramp X Y Z yaw 8 [900 600]   a board that rises by so many degrees that way, its low edge at that place, so long and so wide in cm, for what the town has no
@@ -172,6 +173,7 @@ public:
 
         if (!Measuring.IsEmpty()) Note(Real - LastFrame);
         LastFrame = Real;
+        if (Dolly.Seconds > 0.) TrackCamera(*World, Now);
         if (MouseLeft > 0.) MoveMouse(*PC, FApp::GetDeltaTime());
         if (DriveUntil > 0.) Steer(*PC, Now);
         if (!Awaited.IsEmpty()) Await(*PC, Now);
@@ -205,6 +207,42 @@ private:
     double MouseLeft = 0.;      // seconds
     FVector2D Mouse = FVector2D::ZeroVector;
     TWeakObjectPtr<ACameraActor> Fixed;
+    struct FCameraMove
+    {
+        double Start = 0., Seconds = 0.;
+        FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
+        FQuat First = FQuat::Identity, Last = FQuat::Identity;
+        float Wide = 90.f, Tight = 90.f;
+    } Dolly;
+
+    // A test camera only. Does not steer, possess, hide actors, slow the
+    // game down or consume any input. Its start clock is the playtest clock.
+    void TrackCamera(UWorld& World, double Now)
+    {
+        ACameraActor* Lens = Fixed.Get();
+        if (!Lens) { Dolly.Seconds = 0.; return; }
+        const double Alpha = FMath::Clamp((Now-Dolly.Start) / Dolly.Seconds, 0., 1.);
+        // Short acceleration / braking ramps with constant travel between.
+        constexpr double Feather = .16;
+        const double T = (Alpha < Feather ? .5 * Alpha * Alpha / Feather :
+            Alpha > 1.-Feather ? 1.-Feather-.5 * (1.-Alpha)*(1.-Alpha)/Feather : Alpha-.5*Feather) / (1.-Feather);
+        const FVector NextPoint = FMath::Lerp(Dolly.From,Dolly.To,T);
+        FHitResult Hit;
+        if (World.SweepSingleByChannel(Hit,Lens->GetActorLocation(),NextPoint,FQuat::Identity,
+            ECC_Camera,FCollisionShape::MakeSphere(4.f),FCollisionQueryParams(SCENE_QUERY_STAT(PalmRail),false,Lens)))
+        {
+            UE_LOG(LogPalmPlaytest,Display,TEXT("PALM_PLAYTEST rail blocked fraction=%.3f by=%s"),Alpha,*GetNameSafe(Hit.GetActor()));
+            Dolly.Seconds = 0.;
+            return;
+        }
+        Lens->SetActorLocationAndRotation(NextPoint,FQuat::Slerp(Dolly.First,Dolly.Last,T));
+        Lens->GetCameraComponent()->SetFieldOfView(FMath::Lerp(Dolly.Wide,Dolly.Tight,float(T)));
+        if (Alpha >= 1.)
+        {
+            UE_LOG(LogPalmPlaytest,Display,TEXT("PALM_PLAYTEST rail complete seconds=%.2f"),Dolly.Seconds);
+            Dolly.Seconds = 0.;
+        }
+    }
     TWeakObjectPtr<APalmVehicle> FirstCar;
     FTransform FirstPlace;
     FVector2D DriveTo = FVector2D::ZeroVector, DriveFrom = FVector2D::ZeroVector;
@@ -257,7 +295,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp"), TEXT("frontage") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp"), TEXT("frontage"), TEXT("rail") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -305,6 +343,9 @@ private:
                 for (const FString& Key : Step.Args)
                     if (!FKey(*Key).IsValid()) return Wrong(Step, *(TEXT("no key ") + Key));
             if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
+            if (Step.What == TEXT("rail") && (Step.Args.Num()!=7 || Step.Number(6) <= 0. ||
+                Step.Number(5) < 15. || Step.Number(5) > 125.))
+                return Wrong(Step, TEXT("want X Y Z pitch yaw FOV and a positive move duration"));
             if (Step.What == TEXT("drive") && Step.Args.Num() < 3) return Wrong(Step, TEXT("want X, Y and how fast"));
             if (Step.What == TEXT("ram") && !Step.Args.Num()) return Wrong(Step, TEXT("want how fast"));
             if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still") && Step.Args[0] != TEXT("handle") &&
@@ -399,8 +440,27 @@ private:
                 Wrong(Step, TEXT("the console does not know this command"));
             }
         }
+        else if (Step.What == TEXT("rail"))
+        {
+            ACameraActor* Lens = Fixed.Get();
+            if (!Lens || PC.GetViewTarget() != Lens || Dolly.Seconds > 0.)
+            {
+                bGood = false;
+                Wrong(Step,TEXT("rail needs an idle fixed view"));
+                return;
+            }
+            Dolly.From = Lens->GetActorLocation();
+            Dolly.To = FVector(Step.Number(0),Step.Number(1),Step.Number(2));
+            Dolly.First = Lens->GetActorQuat();
+            Dolly.Last = FRotator(Step.Number(3),Step.Number(4),0.).Quaternion();
+            Dolly.Wide = Lens->GetCameraComponent()->FieldOfView;
+            Dolly.Tight = float(Step.Number(5));
+            Dolly.Start = Now;
+            Dolly.Seconds = Step.Number(6);
+        }
         else if (Step.What == TEXT("view"))
         {
+            Dolly.Seconds = 0.;
             if (Fixed.IsValid()) Fixed->Destroy();
             if (Step.Args.Num() < 5) PC.SetViewTarget(PC.GetPawn());
             else if (ACameraActor* Camera = World.SpawnActor<ACameraActor>(FVector(Step.Number(0), Step.Number(1), Step.Number(2)),

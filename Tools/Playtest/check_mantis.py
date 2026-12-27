@@ -71,8 +71,18 @@ def validate(log, mode, asset):
             require(state == "struck" and p["bands"] == "63", line)
             require(.311 <= float(p["dt"]) - lead <= .359, line)
             state = "moving"
+            snapped, snap_time = 0, 0.
+        elif event == "cables":
+            require(state == "moving", line)
+            fired, stamp = int(p["snapped"]), float(p["dt"])
+            require(0 < fired <= 7 and not fired & snapped, "duplicate cable burst")
+            snapped |= fired
+            require(snapped == int(p["total"]) and snapped in (1, 3, 7), line)
+            require(.13 <= stamp <= .44 and snap_time < stamp, line)
+            snap_time = stamp
         elif event == "settled":
             require(state == "moving" and p["bands"] == p["cues"] == "63", line)
+            require(snapped == 7, "not every lead broke before the hull came to rest")
             require(2.158 <= float(p["dt"]) - lead <= 2.21, line)
             ends = tuple(float(x) for x in p["ends"].split(","))
             travel = {7: (43., 0.), 8: (0., 43.)}.get(stroke, (19., 24.))
@@ -83,7 +93,7 @@ def validate(log, mode, asset):
             state = "ready"
             stroke = probe = None
     require(state == "ready" and order == expected, ("wrong hits or missing resets", state, order))
-    print(f"{mode} OK, contacts {order}, {len(order)} releases and resets, asset {stored:08x}")
+    print(f"{mode} OK, contacts {order}, {len(order)} releases and resets, {3*len(order)} cable pairs, asset {stored:08x}")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
 #include "GulfCharacter.h"
 #include "GulfHUD.h"
 #include "PalmAction.h"
+#include "PalmArmory.h"
+#include "PalmText.h"
 #include "PalmController.h"
 #include "PalmFare.h"
 #include "PalmMap.h"
@@ -418,6 +420,13 @@ void PalmMapBeachMM::DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, 
     FDrawn Drawn;
     Hud.DrawRect(Dark, V.X0 - 4 * S, V.Y0 - 4 * S, (V.X1 - V.X0) + 8 * S, (V.Y1 - V.Y0) + 8 * S);
     DrawTable(Hud, Canvas, V, V.K >= .3f ? B::ShowBig : B::ShowMini, Drawn);
+    if (const auto* Store = FPalmArmory::Find(Hud.GetWorld()))
+    {
+        const FVector Door = Store->Entrance();
+        const FVector2D P(V.PX(B::MapEast(Door)), V.PY(B::MapNorth(Door)));
+        if (P.X >= V.X0 + 5 && P.X <= V.X1 - 5 && P.Y >= V.Y0 + 5 && P.Y <= V.Y1 - 5)
+            DrawMark(Canvas, P, 5. * S, 1.2 * S, FLinearColor(1.f,.16f,.05f,1.f), true);
+    }
     FVector2D Mark(FMath::Clamp(V.PX(E), V.X0 + 5, V.X1 - 5), FMath::Clamp(V.PY(N), V.Y0 + 5, V.Y1 - 5));
     if (Pawn) DrawArrow(Canvas, Mark, FVector2D(B::DirEast(Facing), -B::DirNorth(Facing)), 6.f * S, 1.6f * S);
     const FString Name = PalmMapBeachMM::PlaceNameHere(Hud.GetWorld(), At);
@@ -499,6 +508,14 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         ++Names;
     }
     const FPalmMapRecord& Places = PalmMap::Of(World);
+    const FPalmArmory* Store = FPalmArmory::Find(World);
+    const auto Armory = [&](const FVector2D& P)
+    {
+        DrawMark(Canvas, P, 11. * S, 0., FLinearColor(.03f,.05f,.08f), true);
+        DrawMark(Canvas, P, 9. * S, 2.5 * S, FLinearColor(1.f,.16f,.05f), true);
+        DrawMark(Canvas, P, 2. * S, 0., White, false);
+    };
+    if (Store) Armory(Spot(Store->Entrance()));
     Clinic(Spot(Places.Clinic));
     Station(Spot(Places.Police));
     FVector Asked = FVector::ZeroVector;
@@ -541,6 +558,7 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         Row(TEXT("You"), [&](const FVector2D& P) { DrawArrow(Canvas, P, FVector2D(0., -1.), 8.f * S, 2.f * S); });
         if (bOwn) Row(TEXT("Your car"), OwnCar);
         if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"), Lift);
+        if (Store) Row(PalmText::Chinese() ? TEXT("武器店与靶场") : TEXT("Tide Arms"), Armory);
         Row(TEXT("Clinic"), Clinic);
         Row(TEXT("Police station"), Station);
         Row(TEXT("Police car"), Patrol);

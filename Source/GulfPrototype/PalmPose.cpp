@@ -305,8 +305,12 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     const FHow& Its = How[int32(Ask.Kind)];
     if (Ask.Kind == EPalmPose::Sit && Ask.ChairPhase >= 0.f)
     {
-        Age = Now.ChairPhase >= 0.f ? Age + Dt : 0.f;
+        if (Now.ChairPhase < 0.f || Now.Kind != EPalmPose::Sit) { Age = 0.f; bChairFirst = true; bClipFeet = false; }
+        else Age += Dt;
         Now = Ask;
+        Ask.ClipLeft = ClipFeet[0];
+        Ask.ClipRight = ClipFeet[1];
+        Ask.bClipFeet = bClipFeet;
         Weight = FMath::Min(1.f, Ask.ChairPhase);
         Arms = Holder = Change = 1.f;
         Tells = 0.f;
@@ -365,6 +369,102 @@ void FPalmPoseLayer::Take(FPalmPoseAsk& Ask, float Dt)
     Age += Dt;
 }
 
+// The player and the lounge chair, from the first step to the backrest. The
+// clip underneath still breathes; its shifts of weight must not twist a pelvis
+// that rests on a cushion. Measured on the Marina chair with the outfit's mesh.
+void FPalmPoseLayer::EvaluateChair(FPoseContext& Output)
+{
+    FWork W{Output.Pose, Output.Pose.GetBoneContainer(), Bones};
+    const auto MoveHip = [&W](const FVector& To)
+    {
+        const FCompactPoseBoneIndex Up = W.Required.GetParentBoneIndex(W.At(Pelvis));
+        W.Pose[W.At(Pelvis)].SetTranslation(Up.IsValid() ? W.InMesh(Up).InverseTransformPosition(To) : To);
+    };
+    const auto Smooth = [](double X) { return FMath::SmoothStep(0., 1., X); };
+
+    ClipFeet[0] = FVector3f(W.Place(FootL));
+    ClipFeet[1] = FVector3f(W.Place(FootR));
+    bClipFeet = true;
+    FVector Hip = W.Place(Pelvis);
+    if (bChairFirst)
+    {
+        ChairDrop = Now.ChairHip > 1.f ? FMath::Clamp(float(Hip.Z) - Now.ChairHip, -4.f, 9.f) : 0.f;
+        bChairFirst = false;
+    }
+    Hip.Z -= ChairDrop + Now.ChairBob;
+    MoveHip(Hip);
+
+    static constexpr int32 Trunk[] = {Pelvis, Spine1, Spine3, Neck, Head};
+    FTransform Was[UE_ARRAY_COUNT(Trunk)];
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Trunk); ++I) Was[I] = W.Pose[W.At(Trunk[I])];
+    const FQuat Soles[2] = {W.InMesh(W.At(FootL)).GetRotation(), W.InMesh(W.At(FootR)).GetRotation()};
+    const double Dip = FMath::Clamp(double(Now.ChairPhase), 0., 1.), Down = Smooth(Dip / .92), Rests = Smooth(Now.ChairRelax);
+
+    // Where he ends up: square to the chair, and then back against it.
+    MoveHip(FVector(0., -6., Now.SeatZ + 9.));
+    W.Turn(Pelvis, FQuat::FindBetweenVectors(W.Place(LegL) - W.Place(LegR), FVector::XAxisVector));
+    W.Tilt(Pelvis, 22. * Rests);
+    W.Tilt(Spine1, 8. * Rests);
+    W.Tilt(Spine3, 6. * Rests);
+    W.Turn(Spine3, FQuat::FindBetweenVectors(W.Place(ArmL) - W.Place(ArmR), FVector::XAxisVector));
+    W.Tilt(Neck, -10. * Rests);
+    W.Tilt(Head, -10. * Rests);
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Trunk); ++I)
+    {
+        FTransform& Local = W.Pose[W.At(Trunk[I])];
+        const FTransform Will = Local;
+        Local.Blend(Was[I], Will, float(Down));
+    }
+    // The weight stays over the feet until the cushion takes it.
+    const double Over = Smooth(Dip / .9), Bow = 4. * Over * (1. - Over);
+    if (Bow > .001)
+    {
+        W.Tilt(Pelvis, -10. * Bow);
+        W.Tilt(Spine1, -11. * Bow);
+        W.Tilt(Spine3, -6. * Bow);
+        W.Tilt(Neck, 9. * Bow);
+        W.Tilt(Head, 6. * Bow);
+    }
+    const auto About = [](double Degrees) { return FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Degrees)); };
+    if (FMath::Abs(Now.ChairLead) > .05f)
+    {
+        W.Turn(Spine3, About(Now.ChairLead * .45));
+        W.Turn(Head, About(Now.ChairLead * .55));
+    }
+
+    // Both ankles are where the steps have put them, whatever the pelvis does.
+    const FVector3f* const Ankles[2] = {&Now.StepLeft, &Now.StepRight};
+    const float Turns[2] = {Now.StepTurnLeft, Now.StepTurnRight};
+    for (int32 S = 0; S < 2; ++S)
+    {
+        const double Side = S ? -1. : 1.;
+        const FVector Knee = About(Turns[S] * .5).RotateVector(FVector(Side * FMath::Lerp(.25, .1, Down), 1., .3));
+        W.Reach(S ? LegR : LegL, FVector(*Ankles[S]), Knee);
+        W.Face(S ? FootR : FootL, About(Turns[S]) * Soles[S]);
+    }
+
+    // The palms come down onto the thighs from above. The wrist is higher than
+    // the knuckles, so nothing of the hand has to go through the trousers.
+    const double Lay = Smooth((Dip - .15) / .6);
+    if (Lay <= 0.) return;
+    for (int32 S = 0; S < 2; ++S)
+    {
+        const double Side = S ? -1. : 1.;
+        const int32 Arm = S ? ArmR : ArmL, Fore = Arm + 1, Wrist = Arm + 2;
+        const FVector Thigh = W.Place(S ? LegR : LegL), Shin = W.Place(S ? ShinR : ShinL);
+        const FVector Along = (Shin - Thigh).GetSafeNormal(), Above = FVector::VectorPlaneProject(FVector::ZAxisVector, Along).GetSafeNormal();
+        const FVector Hand = W.Place(Wrist), Goal = FMath::Lerp(Thigh, Shin, .45) + Above * 14.7 + FVector(Side, 0., 0.);
+        const double Arc = 4. * Lay * (1. - Lay);
+        const FVector Natural = (W.Place(Fore) - (W.Place(Arm) + Hand) * .5).GetSafeNormal();
+        W.Reach(Arm, FMath::Lerp(Hand, Goal, Lay) + FVector(Side * 6., 0., 10.) * Arc, FMath::Lerp(Natural, FVector(Side, -.4, -.6), Lay));
+        if (!bPalms) continue;
+        const PalmPose::FHandShape& Its = S ? RightHand : LeftHand;
+        const FVector Points = Along + FVector(-.2 * Side, 0., 0.) + Above * .1, Thumb = FVector(-Side, -.2, 0.) - Above * .15;
+        const FQuat Will = FRotationMatrix::MakeFromXZ(Points, Thumb).ToQuat() * FRotationMatrix::MakeFromXZ(Its.Fingers, Its.Thumb).ToQuat().Inverse();
+        W.Face(Wrist, FQuat::Slerp(W.InMesh(W.At(Wrist)).GetRotation(), Will, Lay));
+    }
+}
+
 void FPalmPoseLayer::Evaluate(FPoseContext& Output)
 {
     const bool bChair = Now.Kind == EPalmPose::Sit && Now.ChairPhase >= 0.f;
@@ -415,6 +515,7 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         bPalms = bPalms && PalmPose::Shape(Roots[0], Roots[1], Roots[2], LeftHand);
     }
     if (!bWhole) return;
+    if (bChair) { EvaluateChair(Output); return; }
 
     FWork W{Output.Pose, Required, Bones};
     FTransform Was[Parts];
@@ -778,19 +879,6 @@ void FPalmPoseLayer::Evaluate(FPoseContext& Output)
         FTransform& Local = Output.Pose[W.At(I)];
         const FTransform Will = Local;
         Local.Blend(Was[I], Will, Alpha);
-    }
-    if (bChair)
-    {
-        // Blend the torso first. Interpolating the leg rotations alone draws
-        // an arc through the floor. Replant the feet after the pelvis moves.
-        const double Bow = 4. * Whole * (1. - Whole);
-        W.Tilt(Spine1, -16. * Bow);
-        W.Tilt(Spine3, -8. * Bow);
-        W.Tilt(Neck, 11. * Bow);
-        W.Reach(LegL, FVector(Now.StepLeft), FVector(.25, 1., .3));
-        W.Reach(LegR, FVector(Now.StepRight), FVector(-.25, 1., .3));
-        W.Face(FootL, Soles[0]);
-        W.Face(FootR, Soles[1]);
     }
     if ((bHolds || bPoints) && ForRight < .999f)
         for (int32 F = 0; F < 4; ++F)

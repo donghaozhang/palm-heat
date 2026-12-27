@@ -180,6 +180,31 @@ TSharedPtr<FPalmRiftTank> FPalmRiftTank::Raise(AActor& Holder)
         Hidden.Init(FTransform(FQuat::Identity,FVector::ZeroVector,FVector(.001)),24);
         Pool->AddInstances(Hidden,false,false);
         Tank->Flakes = Pool;
+
+        // The prepared cylinders already used in street props provide
+        // insulation and the fine conductors visible only after a snap.
+        auto* Tube = LoadObject<UStaticMesh>(nullptr,
+            TEXT("/Engine/BasicShapes/Cylinder.Cylinder"),nullptr,LOAD_NoWarn | LOAD_Quiet);
+        if (Tube)
+        {
+            auto MakeRun = [&](int32 Many, FLinearColor Colour, float Metal, float Rough)
+            {
+                auto* Group = NewObject<UInstancedStaticMeshComponent>(&Holder, NAME_None, RF_Transient);
+                auto* Coat = UMaterialInstanceDynamic::Create(Shard,Group);
+                Coat->SetVectorParameterValue(TEXT("Tint"),Colour);
+                Coat->SetScalarParameterValue(TEXT("Metallic"),Metal);
+                Coat->SetScalarParameterValue(TEXT("Roughness"),Rough);
+                Group->SetMaterial(0,Coat);
+                PalmRift::Mount(Holder,Holder.GetRootComponent(),Tank->Dock,*Group,*Tube,false,false,false);
+                TArray<FTransform> Pack;
+                Pack.Init(FTransform(FQuat::Identity,FVector::ZeroVector,FVector(.001)),Many);
+                Group->AddInstances(Pack,false,false);
+                return Group;
+            };
+            constexpr int32 Ends = 4*PalmRiftLoom::Pairs;
+            Tank->Sleeves = MakeRun(Ends*PalmRiftLoom::Links,FLinearColor(.087f,.036f,.019f),.19f,.51f);
+            Tank->Copper = MakeRun(Ends*2,FLinearColor(.88f,.32f,.089f),.76f,.29f);
+        }
     }
     auto* Beam = NewObject<UPointLightComponent>(&Holder, NAME_None, RF_Transient);
     Holder.AddInstanceComponent(Beam);
@@ -229,6 +254,8 @@ bool FPalmRiftTank::Strike(AGulfCharacter& Hero, const FVector& Wrist, const FVe
     UPalmSound::Play(&Hero,TEXT("impact_metal"),Stem.ImpactPoint,.66f,.80f);
     if (Start >= 0.) return true;
     Start = Now;
+    Loom.Reset();
+    Broken = 0;
     Contact = Stem.ImpactPoint;
     Facing = Hero.GetActorLocation().X <= Dock.GetLocation().X ? 1. : -1.;
     Delay = FMath::Min(.155,FMath::Abs(Contact.Y-Dock.GetLocation().Y)/1960.);
@@ -276,6 +303,8 @@ bool FPalmRiftTank::Restore(AGulfCharacter& Hero)
         FCollisionQueryParams(SCENE_QUERY_STAT(PalmRiftClose),false,Foundation()->GetOwner()))) return false;
     Quiet();
     if (Flakes.IsValid()) Flakes->SetVisibility(false);
+    if (Sleeves.IsValid()) Sleeves->SetVisibility(false);
+    if (Copper.IsValid()) Copper->SetVisibility(false);
     for (int32 Half=0; Half<2; ++Half)
     {
         if (auto* Tear = Parts[PalmRiftKit::TearAft+Half].Get()) Tear->SetVisibility(false);

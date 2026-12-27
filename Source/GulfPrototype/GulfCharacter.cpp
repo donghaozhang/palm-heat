@@ -234,7 +234,8 @@ void AGulfCharacter::BeginPlay()
     bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"))
         || FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"))
         || FParse::Param(FCommandLine::Get(), TEXT("PalmRangeStart"))
-        || FParse::Param(FCommandLine::Get(), TEXT("PalmCalimaStart"));
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmCalimaStart"))
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmLoungeStart"));
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
     for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
     if (!StartingAppearance.IsNull())
@@ -2190,7 +2191,8 @@ void AGulfCharacter::Tick(float Dt)
             const bool Demo = Store->Exhibit && FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
             const bool Visit=!Demo && FParse::Param(FCommandLine::Get(),TEXT("PalmRangeStart"));
             const bool Garage=!Demo && !Visit && FParse::Param(FCommandLine::Get(),TEXT("PalmCalimaStart"));
-            if ((!Demo && !Visit && !Garage) || CanHoldWheel())
+            const bool Lounge=!Demo && !Visit && !Garage && FParse::Param(FCommandLine::Get(),TEXT("PalmLoungeStart"));
+            if ((!Demo && !Visit && !Garage && !Lounge) || CanHoldWheel())
             {
                 bStarterPending = false;
                 if (FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit")))
@@ -2200,6 +2202,21 @@ void AGulfCharacter::Tick(float Dt)
                     for (int32 I = 1; I < PalmArmory::Guns; ++I) Clips[I] = Reserves[I] = 0;
                     if (Slot || bGrenadeHand) SelectSlot(0);
                     UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
+                }
+                if (Lounge)
+                {
+                    // In the clear strip between the counter and practice bays. Use
+                    // the surveyed shop floor rather than a street or absolute Z.
+                    const FVector Start=Store->Frame.TransformPosition(FVector(-143.,-148.,111.));
+                    const FRotator Face=Store->Frame.TransformVectorNoScale(FVector(-.035,-1.,0.)).Rotation();
+                    if (TeleportTo(Start,Face))
+                    {
+                        GetCharacterMovement()->StopMovementImmediately();
+                        GetController()->SetControlRotation(FRotator(-10.,Face.Yaw,0.));
+                        bFirstPerson=true;
+                        SelectSlot(0);
+                        UE_LOG(LogTemp,Display,TEXT("PALM_LOUNGE visit at=%s first=1"),*GetActorLocation().ToString());
+                    }
                 }
                 if (Garage)
                 {

@@ -26,12 +26,16 @@ static FDrive Run(int Hz)
 
 int main()
 {
+    const double Heading = (ExitHeading-180.)*Pi/180.;
+    const auto CentreAt = [Heading](double X) { return 5160. - (3440. - X)*std::tan(Heading); };
+    assert(CentreAt(1915.) + 166./std::cos(Heading) + 45. < 5295.);
+    assert(CentreAt(726.) - 166./std::cos(Heading) > 4296.+300.);
     const auto Benchmark = Run(240);
     for (int Hz : {24, 30, 47, 60, 90, 120, 144, 240})
     {
         // Hold W from the first tick. The display alignment must finish
         // with no second input, even starting where the stick used to stall.
-        for (double Start : {87.1,90.,92.9,.573,-.573, .01,0.})
+        for (double Start : {87.1,90.,92.9,ExitHeading-90.,.573,-.573, .01,0.})
         {
             bool Aligning = true;
             FDrive Tank;
@@ -88,5 +92,5 @@ int main()
         assert(Close(P.X,Wrapped.X) && Close(P.Z,Wrapped.Z));
         assert(P.Z >= 3.99 && P.Z <= 89.01 && std::abs(P.X) <= 291.01);
     }
-    std::printf("drive + reverse + brake, 56 stand departures, 8 rates, blocked motion, pivot and 20001 belt samples OK; pitch %.2f cm\n",Pitch());
+    std::printf("drive + reverse + brake, 64 stand departures, 8 rates, blocked motion, pivot and 20001 belt samples OK; pitch %.2f cm\n",Pitch());
 }

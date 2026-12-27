@@ -258,7 +258,7 @@ void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
     // The camera is just over the counter, outside the player's walkable
     // area. Both the key cap and the selected weapon remain real meshes.
     const FVector Item = TideShop::Rack(Row);
-    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 213., 228.,173.,205.,228.,160.,165.};
+    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 213., 222.,159.,190.,224.,126.,136.};
     static_assert(UE_ARRAY_COUNT(Widths) == PalmArmory::Rows);
     const double Push = FMath::SmoothStep(0., .36, Now - FocusStart);
     const double Wide = Widths[Row] * (1.05 - Push * .05);
@@ -273,10 +273,16 @@ void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
     }
     if (Row>=PalmArmory::Annex)
     {
-        const FVector Eye=TideShop::Local(Item.X+148.,Item.Y+1.5,Item.Z+Wide*.167);
-        View.Location=Frame.TransformPosition(Eye);
-        View.Rotation=Frame.TransformVectorNoScale(FVector::RightVector).Rotation();
-        View.FOV=float(2.*FMath::RadiansToDegrees(FMath::Atan(.5*Wide/148.)));
+        // A shallow angle reveals the receiver bevels, sights and grip
+        // panels. Leave the left third free for prices on a 16:9 screen.
+        const double Distance = 132.;
+        const double Lift = Row == PalmArmory::Blade ? 17. : 13.;
+        const FVector Centre = TideShop::Local(Item.X, Item.Y+1.5, Item.Z+Wide*.161);
+        const FVector Eye = Centre + TideShop::Local(Distance, Lift, 31.);
+        const FVector Look = Centre - Eye;
+        View.Location = Frame.TransformPosition(Eye);
+        View.Rotation = Frame.TransformVectorNoScale(Look).Rotation();
+        View.FOV = float(2.*FMath::RadiansToDegrees(FMath::Atan(.5*Wide/Look.Size())));
         return;
     }
     const double Forward = -549.;

@@ -6,6 +6,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 
 bool APalmMantisPawn::Ground(const FVector& Probe, float Up, float Down, FHitResult& Hit) const
@@ -112,8 +113,10 @@ void APalmMantisPawn::Bump(const FHitResult& Hit, double Pace)
     LastImpact = Now;
     LastObstruction = Hit.bBlockingHit ? GetNameSafe(Hit.GetComponent()) : TEXT("surface");
     ++Impacts;
-    UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS stop by=%s part=%s at=%s hit=%s speed=%.1f yaw=%.2f t=%.2f"),
-        *GetNameSafe(Hit.GetActor()), *LastObstruction, *Foot.ToCompactString(), *Hit.ImpactPoint.ToCompactString(), Pace, Heading, Now);
+    const auto* Surface = Cast<UStaticMeshComponent>(Hit.GetComponent());
+    const UStaticMesh* Mesh = Surface ? Surface->GetStaticMesh() : nullptr;
+    UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS stop by=%s part=%s at=%s hit=%s speed=%.1f yaw=%.2f t=%.2f mesh=%s item=%d"),
+        *GetNameSafe(Hit.GetActor()), *LastObstruction, *Foot.ToCompactString(), *Hit.ImpactPoint.ToCompactString(), Pace, Heading, Now, *GetNameSafe(Mesh), Hit.Item);
     if (Pace < 122. || !Hit.bBlockingHit) return;
     UPalmSound::Play(this,TEXT("car_crash_heavy"),Hit.ImpactPoint,float(FMath::Clamp(Pace*.0008,.15,.78)),.73f);
     if (auto* Sparks = UPalmCrashFx::In(this))

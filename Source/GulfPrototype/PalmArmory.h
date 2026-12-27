@@ -17,6 +17,7 @@ struct FMinimalViewInfo;
 // loading curtain and lifetime of the street. All coordinates are cm.
 struct FPalmArmory
 {
+    inline static constexpr TCHAR Brand[] = TEXT("幻想起点 自由之路");
     static FPalmArmory* Find(const UWorld* World);
     static TSharedPtr<FPalmArmory> Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins);
     static const TCHAR* Title(int32 Row);

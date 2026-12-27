@@ -224,14 +224,14 @@ void DrawMap()
         if (const auto* Store = FPalmArmory::Find(Pawn->GetWorld()))
         {
             bool bVisible = false;
-            const FVector2D Pin = Held(Store->Entrance(), bVisible);
+            const FVector2D DoorPin = Held(Store->Entrance(), bVisible);
             if (bVisible)
             {
-                for (const int32 Radius : {30, 24, 16, 6})
+                for (const int32 DotSize : {30, 24, 16, 6})
                 {
-                    const double R = double(Radius);
-                    const uint32 Tint = Radius == 6 ? 0xfff3dd : Radius == 24 ? 0xff592d : 0x10131b;
-                    Fill(Pin - FVector2D(0,R), Pin + FVector2D(R,0), Pin + FVector2D(0,R), Pin - FVector2D(R,0), Tint, 1.f);
+                    const double R = double(DotSize);
+                    const uint32 Tint = DotSize == 6 ? 0xfff3dd : DotSize == 24 ? 0xff592d : 0x10131b;
+                    Fill(DoorPin - FVector2D(0,R), DoorPin + FVector2D(R,0), DoorPin + FVector2D(0,R), DoorPin - FVector2D(R,0), Tint, 1.f);
                 }
             }
         }

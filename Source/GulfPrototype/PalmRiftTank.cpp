@@ -19,20 +19,26 @@
 
 namespace PalmRift
 {
-// Low planting in the strip where the third-person camera passes. Keep
-// the original roots, indices, wind and collision. Never remove instances
-// from the map or change the beds in a game without this exhibit.
+// Trim the camera aisle and open a strip across the two flower beds
+// between the pad and the pavement. Keep instance IDs, collision and
+// neighbouring plants intact. No change to the map without the exhibit.
 static int32 Tend(UWorld* World, FVector At)
 {
     const FBox Aisle(At+FVector(-1080.,-465.,-130.),At+FVector(-374.,381.,193.));
-    int32 Cut = 0;
+    const FBox Drive(At+FVector(-2340.,-232.,-176.),At+FVector(-294.,232.,145.));
+    const FBox Garden = Drive + Aisle;
+    int32 Cut = 0, Cleared = 0;
     for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It)
     {
         auto* Group = *It;
         if (!IsValid(Group) || Group->GetWorld()!=World || !Group->IsRegistered()
-            || !Group->Bounds.GetBox().Intersect(Aisle)) continue;
+            || !Group->Bounds.GetBox().Intersect(Garden)) continue;
         const UStaticMesh* Plant = Group->GetStaticMesh();
-        if (!Plant || !Plant->GetName().Contains(TEXT("Shrub"))) continue;
+        if (!Plant) continue;
+        const bool Shrub = Plant->GetName().Contains(TEXT("Shrub"));
+        const bool Bed = Shrub || Plant->GetPathName().Contains(TEXT("/Foliage/"))
+            || Group->GetClass()->GetName().Contains(TEXT("FoliageInstanced"));
+        if (!Bed) continue;
         const FBox Bounds = Plant->GetBoundingBox();
         bool Changed = false;
         for (int32 I=0; I<Group->GetInstanceCount(); ++I)
@@ -40,7 +46,20 @@ static int32 Tend(UWorld* World, FVector At)
             FTransform Root;
             if (!Group->GetInstanceTransform(I,Root,true)) continue;
             const FBox Crown = Bounds.TransformBy(Root);
-            if (!Crown.Intersect(Aisle) || Crown.Max.Z<At.Z+8.) continue;
+            // Small decorative boulders here are also foliage instances.
+            // Set them below grade together with their collision proxies,
+            // leaving the palms, posts, structures and pedestrians solid.
+            if (Crown.Intersect(Drive) && Crown.GetSize().Z < 325. && Crown.GetSize().Size2D() < 560.)
+            {
+                Root.AddToTranslation(FVector(0.,0.,FMath::Min(-12.,At.Z-210.-Crown.Max.Z)));
+                if (Group->UpdateInstanceTransform(I,Root,true,false,true))
+                {
+                    Changed = true;
+                    ++Cleared;
+                }
+                continue;
+            }
+            if (!Shrub || !Crown.Intersect(Aisle) || Crown.Max.Z<At.Z+8.) continue;
             const double Limit = FMath::Clamp(At.Z+6.-Root.GetLocation().Z,36.,67.);
             const double Height = Crown.Max.Z-Root.GetLocation().Z;
             if (Height<=Limit) continue;
@@ -55,6 +74,7 @@ static int32 Tend(UWorld* World, FVector At)
         }
         if (Changed) Group->MarkRenderStateDirty();
     }
+    UE_LOG(LogTemp,Display,TEXT("PALM_MANTIS aisle plants=%d recesses=%d width_cm=464"),Cut,Cleared);
     return Cut;
 }
 

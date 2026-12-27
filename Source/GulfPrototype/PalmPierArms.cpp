@@ -364,6 +364,7 @@ struct FProp
 };
 
 #include "PalmPierFinish.inl"
+#include "PalmPierGrip.inl"
 
 UMaterialInstanceDynamic* Paint(UTexture2D* Ramp, int32 Coat)
 {
@@ -400,7 +401,8 @@ bool Model(FProp& Kit, int32 Which)
 UStaticMesh* Build(int32 Which)
 {
     FProp Kit;
-    if (!Model(Kit,Which)) return nullptr;
+    if (Which>Edge && Which<=LobHand) Gloves(Kit.M,Which);
+    else if (!Model(Kit,Which)) return nullptr;
     constexpr int32 W = Finish::Width, H = Finish::Height;
     for (auto& Tri : Kit.M.Faces) Finish::Unwrap(Tri);
     static TWeakObjectPtr<UTexture2D> Ink;
@@ -429,7 +431,8 @@ UStaticMesh* Build(int32 Which)
         Coats.Add(Surface[K].Get());
     }
     auto* Result=FPalmCast::Of(Kit.M).Mesh(GetTransientPackage(),Coats);
-    UE_LOG(LogTemp,Display,TEXT("PALM_PROP id=%s triangles=%d built=%d"),Titles[Which],Kit.M.Faces.Num(),int32(Result!=nullptr));
+    UE_LOG(LogTemp,Display,TEXT("PALM_PROP id=%s triangles=%d built=%d"),
+        Which<=Edge?Titles[Which]:Fits[Which-Handgun],Kit.M.Faces.Num(),int32(Result!=nullptr));
     return Result;
 }
 }
@@ -459,12 +462,12 @@ bool Profile(int32 Slot, TArray<FVector2f>& Outline)
 
 UStaticMesh* Find(const FString& Asset)
 {
-    static TWeakObjectPtr<UStaticMesh> Saved[Edge+1];
+    static TWeakObjectPtr<UStaticMesh> Saved[LobHand+1];
     const int32 Skip = Asset.StartsWith(TEXT("W_")) ? 2 : Asset.StartsWith(TEXT("FP_")) ? 3 : 0;
     if (!Skip) return nullptr;
     const FString Id = Asset.Mid(Skip);
-    for (int32 K=PalmArmory::Classics;K<=Edge;++K)
-        if (Id.Equals(Titles[K],ESearchCase::IgnoreCase))
+    for (int32 K=PalmArmory::Classics;K<=LobHand;++K)
+        if (Id.Equals(K<=Edge?Titles[K]:Fits[K-Handgun],ESearchCase::IgnoreCase))
         {
             if (!Saved[K].IsValid()) Saved[K]=Build(K);
             return Saved[K].Get();

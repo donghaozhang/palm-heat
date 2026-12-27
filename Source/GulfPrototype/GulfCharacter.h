@@ -16,6 +16,7 @@ class UStaticMeshComponent;
 class USceneComponent;
 class APalmVehicle;
 struct FPalmWeaponWheel;
+struct FPalmBeanGrip;
 struct FPalmWheelView;
 
 USTRUCT()
@@ -88,6 +89,8 @@ public:
     UFUNCTION(BlueprintPure) int32 GetGrenades() const { return Grenades; }
     void GrenadeAtWheel();
     bool IsGrenadeInHand() const { return bGrenadeHand; }
+    bool IsBeanInHand() const { return BeanGrip.IsValid(); }
+    TSharedPtr<FPalmBeanGrip> HeldBunch() const { return BeanGrip; }
     void GetWheelView(FPalmWheelView& Out) const;
     void CloseWeaponWheel(const TCHAR* Why, bool bTake = false);
     void TickWeaponWheel();
@@ -181,6 +184,9 @@ private:
     void PlayerJump(); void BeginAim(); void EndAim(); void ReleaseAim(); void ToggleCamera(); void UpdateView(); void EaseAim(float Dt); void PlaceCamera(); void UpdateSpeed();
     // One wallet and one inventory for purchases, pickups, the weapon wheel and combat.
     unsigned OwnedArms = 0x3f;
+    TSharedPtr<FPalmBeanGrip> BeanGrip;
+    void ToggleBean();
+    void StowBean();
     int32 ShopRow = INDEX_NONE;
     double ReceiptUntil = 0.;
     FString Receipt;

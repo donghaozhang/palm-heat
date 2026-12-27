@@ -198,6 +198,30 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                     }
                 }
             }
+            // In Breakaway the original parked row ends well before the
+            // first 260 m. Leave options on both verges, including a car
+            // pointing back towards the club. Never spawn a vehicle in
+            // response to a gunshot, and never reserve an empty bay.
+            if (FParse::Param(FCommandLine::Get(), TEXT("PalmPursuitStart"))
+                && !FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart")))
+            {
+                const FVector StartBay(GCars[0].X, GCars[0].Y, GCars[0].Base);
+                const FVector Outbound = Origin + FVector::VectorPlaneProject(StartBay-Origin, Along);
+                const int32 CountBefore = Extra;
+                auto ParkClose = [&](const TCHAR* Name, double Ahead, float Wheel, bool bOut, bool Exotic)
+                {
+                    const FVector Where = (bOut ? Outbound : Origin) - Along * Ahead;
+                    for (double Shift : {0., 335., -350., 688., -705.})
+                    {
+                        if (Extra + Parked >= ParkedLimit) return;
+                        if (PlaceCar(Name,Where+Along*Shift,Wheel,Exotic,bOut)) return;
+                    }
+                };
+                ParkClose(TEXT("Scythe"), 27650., -5.f, true, true);
+                ParkClose(TEXT("Cabana"), 26500., 7.f, false, false);
+                ParkClose(TEXT("GladesXL"), 29600., 3.f, true, false);
+                UE_LOG(LogTemp,Display,TEXT("PALM_COAST bays=%d"),Extra-CountBefore);
+            }
         }
     }
     const FPalmMapRecord& Map = PalmMap::Of(World);

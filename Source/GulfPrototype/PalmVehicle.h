@@ -32,7 +32,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Palm Heat|Vehicles")
     bool TryEnter(ACharacter* Character);
     UFUNCTION(BlueprintCallable, Category="Palm Heat|Vehicles")
-    bool TryExit();
+    virtual bool TryExit();
+    virtual bool IsTracked() const { return false; }
     UFUNCTION(BlueprintPure, Category="Palm Heat|Vehicles")
     EPalmVehicleKind GetVehicleKind() const { return Kind; }
     UFUNCTION(BlueprintPure, Category="Palm Heat|Vehicles")
@@ -92,6 +93,7 @@ public:
 
 private:
     friend class UPalmCarGrenade;
+    friend class APalmMantisPawn;
     void GrenadePressed();
     friend class UPalmCarWreck;
     friend class UPalmCarSound;

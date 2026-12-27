@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UWorld;
 struct FMinimalViewInfo;
+struct FHitResult;
 
 // One permanent tenant of the beach strip. It shares the shopfront atlas,
 // loading curtain and lifetime of the street. All coordinates are cm.
@@ -58,6 +59,17 @@ struct FPalmArmory
     // In the local frame +X points out of the door and -Y runs to the right
     // when facing the facade. No screen-space coordinates enter the hit test.
     FTransform Frame = FTransform::Identity;
+    // A fresh bundle on the counter doubles as the source for the moving rig.
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Produce;
+    void StandPad(AActor& Owner, TConstArrayView<UMaterialInterface*> Skins, FVector At);
+    bool BumpPad(AGulfCharacter& Hero, const FHitResult& Hit, double Now);
+    void EasePad(double Now);
+    TWeakObjectPtr<UStaticMeshComponent> Pad;
+    FTransform PadRest = FTransform::Identity;
+    FVector PadAxis = FVector::RightVector;
+    double Tapped = -1.;
+    int32 PadHits = 0;
+
     TWeakObjectPtr<UStaticMeshComponent> Target[3];
     TWeakObjectPtr<UStaticMeshComponent> Signal[PalmArmory::Rows];
     TArray<FWeakObjectPtr> TurfOwners;

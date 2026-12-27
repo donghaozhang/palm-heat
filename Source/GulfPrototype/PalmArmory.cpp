@@ -1,6 +1,8 @@
 #include "PalmArmory.h"
 
 #include "PalmAction.h"
+#include "PalmBean.h"
+#include "Math/RotationMatrix.h"
 #include "PalmSound.h"
 #include "Camera/CameraTypes.h"
 #include "LandscapeProxy.h"
@@ -131,6 +133,13 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     auto* Shell = Place(Holder,Finished.Mesh(&Holder,Skins,Room.Blockers),FramePose,true,0.f);
     if (!Shell) return {};
 
+    // Right of the steps, off the through path. This stand has its own
+    // ground contact so it never uses the higher interior floor as a datum.
+    const FVector PadPoint=Address+FVector(-317.,581.,0.);
+    FHitResult Lawn;
+    if (Holder.GetWorld()->LineTraceSingleByObjectType(Lawn,PadPoint+FVector(0,0,135),
+        PadPoint-FVector(0,0,110),Static,Query) && !Lawn.bStartPenetrating && Lawn.ImpactNormal.Z>.72)
+        Shop->StandPad(Holder,Skins,Lawn.ImpactPoint);
     Shop->Staff(Holder);
     UStaticMesh* Card = Paper(Holder,Skins);
     for (int32 I=0; I<3; ++I)
@@ -176,7 +185,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     const TCHAR* Names[] = {TEXT("W_pistol"),TEXT("W_revolver"),TEXT("W_smg"),TEXT("W_rifle"),
         TEXT("W_shotgun"),TEXT("W_rpg"),TEXT("W_grenade"),TEXT("PK_vest")};
     const double Lengths[] = {32.,36.,72.,93.,108.,133.,16.,49.};
-    static_assert(UE_ARRAY_COUNT(Names) == PalmArmory::Rows && UE_ARRAY_COUNT(Lengths) == PalmArmory::Rows);
+    static_assert(UE_ARRAY_COUNT(Names) == PalmArmory::Bean && UE_ARRAY_COUNT(Lengths) == PalmArmory::Bean);
     FPalmModel Stripe;
     Stripe.Box({0,0,0},{42,1.5,1.6},Ink::Mint,1.26f,FPalmModel::Lamp);
     UStaticMesh* Highlight = FPalmCast::Of(Stripe).Mesh(&Holder, Skins);
@@ -184,16 +193,26 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     for (int32 I=0; I<PalmArmory::Rows; ++I)
     {
         const FVector P=Rack(I);
-        Stocked += int32(Mount(Names[I],P,Lengths[I],I == PalmArmory::Vest ? 90. : 0.));
-        auto* Cue = Place(Holder,Highlight,FTransform(Local(P.X,P.Y-27.,-713.))*FramePose,false,2200.f);
+        FVector Marker=Local(P.X,P.Y-27.,-713.);
+        if (I == PalmArmory::Bean)
+        {
+            // Local +Z points along the bundle. Leave room for the short
+            // stems before the binding and the splayed tips after it.
+            const FQuat Tilt=FRotationMatrix::MakeFromZX(FVector(0.,-1.,.025),FVector(.94,0.,.34)).ToQuat();
+            const FTransform Root(Tilt,Local(P.X-36.,P.Y-1.,P.Z));
+            Stocked += int32(FPalmBeanGrip::Display(Holder,Skins,Root*FramePose,Shop->Produce));
+            Marker=Local(P.X,112.5,P.Z+28.8);
+        }
+        else Stocked += int32(Mount(Names[I],P,Lengths[I],I == PalmArmory::Vest ? 90. : 0.));
+        auto* Cue = Place(Holder,Highlight,FTransform(Marker)*FramePose,false,2200.f);
         if (Cue) Cue->SetVisibility(false);
         Shop->Signal[I] = Cue;
     }
     for (double R : {-1.,1.}) Mount(TEXT("W_grenade"),{60.+R*28.,225.,-712.},16.);
     for (double R : {-451.,-398.,-345.,-41.,12.,65.})
         Mount(TEXT("PK_ammo"),{R,116.,-589.},37.,90.);
-    for (double R : {-241.,-198.,-155.})
-        Mount(TEXT("PK_rounds"),{R,109.,-572.},28.,0.);
+    for (double R : {-302.,-97.})
+        Mount(TEXT("PK_rounds"),{R,109.,-581.},26.,0.);
     const FLinearColor Warm(1.f,.79f,.57f), Cool(.62f,.86f,1.f);
     // Night exposure makes the paper and perforated board several stops
     // brighter than the pavement. Keep the rings and silhouettes legible.
@@ -222,10 +241,19 @@ void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
     // The camera is just over the counter, outside the player's walkable
     // area. Both the key cap and the selected weapon remain real meshes.
     const FVector Item = TideShop::Rack(Row);
-    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173.};
+    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 190.};
     static_assert(UE_ARRAY_COUNT(Widths) == PalmArmory::Rows);
     const double Push = FMath::SmoothStep(0., .36, Now - FocusStart);
     const double Wide = Widths[Row] * (1.05 - Push * .05);
+    if (Row == PalmArmory::Bean)
+    {
+        const FVector Eye=TideShop::Local(Item.X-Wide*.167,Item.Y+58.,-536.);
+        const FVector Look=TideShop::Local(0.,-58.,Item.Z+536.);
+        View.Location=Frame.TransformPosition(Eye);
+        View.Rotation=Frame.TransformVectorNoScale(Look).Rotation();
+        View.FOV=float(2.*FMath::RadiansToDegrees(FMath::Atan(.5*Wide/Look.Size())));
+        return;
+    }
     const double Forward = -549.;
     const double Distance = Forward - Item.Z;
     const double Centre = Item.X - Wide * .167;
@@ -290,6 +318,7 @@ void FPalmArmory::Score(const FHitResult* Contact, int32 Slot, double Now)
 void FPalmArmory::Tick(double Now)
 {
     Attend(Now);
+    EasePad(Now);
     for (int32 I=0; I<3; ++I)
     {
         if (DownUntil[I] <= 0.) continue;

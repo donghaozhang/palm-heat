@@ -649,7 +649,7 @@ void UPalmFrontage::Shape()
                 Its.Signs += Made.Signs;
                 Its.Awnings += Made.Awnings;
                 for (const PalmFrontShapes::FPane& Each : Made.Panes)
-                    Its.Glass.Add({FTransform(Plan.At.GetRotation(), Plan.At.TransformPosition(FVector(PalmFrontShapes::Glazed, -Each.At, Each.Up)), FVector(1., Each.Wide, Each.High)), Each});
+                    Its.Glass.Add({FTransform(Plan.At.GetRotation(), Plan.At.TransformPosition(FVector(Each.Face, -Each.At, Each.Up)), FVector(1., Each.Wide, Each.High)), Each});
                 FPalmModel Lit;
                 for (const PalmFrontShapes::FLamp& Each : Made.Lamps)
                 {
@@ -1100,10 +1100,19 @@ bool UPalmFrontage::Step()
         Lamps = MoveTemp(Stock->Lamps);
         Rims = MoveTemp(Stock->Rims);
         {
-            int32 Whole = 0, Close = 0;
-            for (const FPlan& Each : Plans) { Whole += Each.Is.bStreet ? 1 : 0; Close += Each.Is.Path < 150. ? 1 : 0; }
+            int32 Whole = 0, Close = 0, Tenants = 0, Upper = 0;
+            for (const FPlan& Each : Plans)
+            {
+                Whole += Each.Is.bStreet ? 1 : 0;
+                Close += Each.Is.Path < 150. ? 1 : 0;
+                Tenants += Each.Is.Boardwalk != INDEX_NONE ? 1 : 0;
+            }
+            for (const auto& Pane : Stock->Glass)
+                if (Pane.Is.Face!=PalmFrontShapes::Glazed) ++Upper;
+            UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE street_units=%d upper_rooms=%d regular=%d"),
+                Tenants,Upper,Stock->Parts.Num()-Tenants);
             UE_LOG(LogTemp, Display, TEXT("PALM_FRONTAGE done houses=%d of=%d walls=%d street=%d windows=%d doors=%d signs=%d awnings=%d panes=%d lamps=%d refused=%d held=%d close=%d matched=%d tris=%d names_apart=%d soiled=%d hems=%d glass=%s paint_ms=%.0f shape_ms=%.0f build_ms=%.0f"), Stock->Parts.Num(),
-                Houses.Num(), Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, NamesApart, Soiled.Num(), Hem ? 1 : 0, bFurnished ? TEXT("rooms") : bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
+                Houses.Num()+Tenants, Plans.Num(), Whole, Stock->Windows, Stock->Doors, Stock->Signs, Stock->Awnings, Stock->Glass.Num(), Lamps.Num(), Refused, Held, Close, Matched, Stock->Tris, NamesApart, Soiled.Num(), Hem ? 1 : 0, bFurnished ? TEXT("rooms") : bGlass ? TEXT("new") : TEXT("old"), Stock->Painted * 1000.,
                 Stock->Shaped * 1000., Seconds * 1000.);
         }
         // Thousands of small lists: the background throws them away.

@@ -1,4 +1,5 @@
 #include "PalmCrashFx.h"
+#include "PalmArmoryStock.h"
 
 #include "PalmBlastFx.h"
 #include "PalmCarWreck.h"
@@ -497,7 +498,7 @@ void UPalmCrashFx::Round(const ACharacter& Shooter, const FVector& From, const F
 {
     const FVector Travel = Stop - From;
     const float Span = float(Travel.Size());
-    if (Span < 1.f || Gun < 0 || Gun > 4) return;
+    if (Span < 1.f || !PalmArmory::RangeSafe(Gun)) return;
     const FVector Way = Travel / Span;
     if (bTrace && Span > 315.f && Streaks.Num() < 16)
         Streaks.Add({From, Way, FMath::Min(Span - 9.f, 4200.f)});
@@ -506,10 +507,10 @@ void UPalmCrashFx::Round(const ACharacter& Shooter, const FVector& From, const F
     // muzzle in world space and out of the camera, never beyond a hit.
     const auto* Lens = UGameplayStatics::GetPlayerCameraManager(this, 0);
     const double Range = Lens ? FVector::Distance(From,Lens->GetCameraLocation()) : 1.e6;
-    if (Range > 140. && Range < 2400. && Span > 85.)
+    if (Gun!=PalmArmory::Hush && Range > 140. && Range < 2400. && Span > 85.)
         if (UPalmPuffs* Smoke = UPalmPuffs::In(this))
         {
-            const bool Large = Gun==1 || Gun==4;
+            const bool Large = Gun==1 || PalmArmory::Shells(Gun) || PalmArmory::Precision(Gun);
             const float Size = FMath::Min(float(Range)*.041f, Large ? 22.f : 14.f);
             FPalmPuff Cloud;
             Cloud.At = From+Way*7.;
@@ -529,10 +530,12 @@ void UPalmCrashFx::Round(const ACharacter& Shooter, const FVector& From, const F
 
     // The revolver retains its brass. The pump has a separate sound cycle.
     FPool& Pool = Pools[Brass];
-    if (Gun == 1 || Gun == 4 || Pool.Chips.IsEmpty() || !Pool.Part.IsValid()) return;
+    if (Gun == 1 || PalmArmory::Shells(Gun) || Pool.Chips.IsEmpty() || !Pool.Part.IsValid()) return;
     if (Range > 1450.) return;
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Way).GetSafeNormal();
-    const FVector At = From - Way * (Gun == 3 ? 41. : Gun == 2 ? 22. : 12.) + Side * 4.;
+    const double Rear=Gun==PalmArmory::Support || Gun==PalmArmory::Marksman ? 51. :
+        Gun==3 ? 41. : Gun==2 || Gun==PalmArmory::Triple ? 22. : Gun==PalmArmory::Hush ? 26. : 12.;
+    const FVector At = From - Way * Rear + Side * 4.;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmCaseDrop), false, &Shooter);
     FHitResult Ground;
     if (!GetWorld()->LineTraceSingleByObjectType(Ground, At + Side * 91., At + Side * 91. - FVector(0.,0.,380.),

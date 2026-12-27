@@ -233,7 +233,8 @@ void AGulfCharacter::BeginPlay()
     // once, after there is a real counter where the player can buy equipment.
     bStarterPending = FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit"))
         || FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"))
-        || FParse::Param(FCommandLine::Get(), TEXT("PalmRangeStart"));
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmRangeStart"))
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmCalimaStart"));
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
     for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
     if (!StartingAppearance.IsNull())
@@ -2188,7 +2189,8 @@ void AGulfCharacter::Tick(float Dt)
             // the bundle over the counter. Never force a swing or a reset.
             const bool Demo = Store->Exhibit && FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
             const bool Visit=!Demo && FParse::Param(FCommandLine::Get(),TEXT("PalmRangeStart"));
-            if ((!Demo && !Visit) || CanHoldWheel())
+            const bool Garage=!Demo && !Visit && FParse::Param(FCommandLine::Get(),TEXT("PalmCalimaStart"));
+            if ((!Demo && !Visit && !Garage) || CanHoldWheel())
             {
                 bStarterPending = false;
                 if (FParse::Param(FCommandLine::Get(), TEXT("PalmStarterKit")))
@@ -2198,6 +2200,27 @@ void AGulfCharacter::Tick(float Dt)
                     for (int32 I = 1; I < PalmArmory::Guns; ++I) Clips[I] = Reserves[I] = 0;
                     if (Slot || bGrenadeHand) SelectSlot(0);
                     UE_LOG(LogTemp, Display, TEXT("PALM_STORE start light=1 mask=%u cash=%d"), OwnedArms, Cash);
+                }
+                if (Garage)
+                {
+                    bool bAtDoor=false;
+                    for (TActorIterator<APalmVehicle> It(GetWorld()); It; ++It)
+                    {
+                        if (!It->ActorHasTag(TEXT("Calima"))) continue;
+                        const FVector Door=It->DriversDoor();
+                        const FVector Out=-It->GetActorRightVector();
+                        const FRotator Face=(-Out).Rotation();
+                        const FVector Here=Door+Out*86.+FVector::UpVector*(GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+7.f);
+                        if (TeleportTo(Here,Face))
+                        {
+                            GetCharacterMovement()->StopMovementImmediately();
+                            GetController()->SetControlRotation(Face);
+                            bFirstPerson=false;
+                            bAtDoor=true;
+                        }
+                        break;
+                    }
+                    UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA visit door=%d at=%s"),int32(bAtDoor),*GetActorLocation().ToString());
                 }
                 if (Visit && Store->Target[1].IsValid())
                 {

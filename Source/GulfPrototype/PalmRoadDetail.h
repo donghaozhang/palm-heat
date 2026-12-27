@@ -27,6 +27,7 @@ public:
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPalmRoadDetail, STATGROUP_Tickables); }
 
     FString Status() const;
+    static float Joints();                      // how much deeper the joints of the pavement are, for whoever paints it anew
 
 private:
     enum EPart { Grain, Marks, Kerbs, Verges, Parts };

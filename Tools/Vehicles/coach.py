@@ -14,7 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
-MODELS = ("Scythe", "Meteora", "Vespera")
+# IDs are serialized. Append new models without moving the original three.
+SHELLS = {"Solano": "Meteora", "Cinder": "Scythe", "Sable": "Vespera"}
+MODELS = ("Scythe", "Meteora", "Vespera", *SHELLS)
 PIECES = ("body", "driver", "passenger", "light guides")
 LAYOUT = np.dtype([("position", "<i2", 3), ("normal", "<i2", 3), ("surface", "u1", 5)])
 
@@ -28,7 +30,7 @@ def verify(data, model):
     """Check byte ranges, transforms, section assignments and triangles after quantization."""
     require(16 <= len(data) <= 8 * 1024 * 1024, "file size")
     magic, kind, checksum, words = struct.unpack_from("<4sIII", data)
-    moving = model in ("Scythe", "Vespera")
+    moving = model in ("Scythe", "Vespera", "Cinder")
     expected = b"PHK2" if moving else b"PHK1"
     street = magic == b"PHK3"
     require((street or magic == expected) and MODELS.index(model) == kind, "wrong model or version")
@@ -108,7 +110,7 @@ def fit(folder, model):
     from bake import Car
     from distance_mesh import Body
 
-    with np.load(folder / (model + ".npz"), allow_pickle=False) as ref:
+    with np.load(folder / (SHELLS.get(model, model) + ".npz"), allow_pickle=False) as ref:
         vertices = ref["vertices"]
         indices = ref["triangles"]
         require(
@@ -141,7 +143,7 @@ def main():
     parser.add_argument("--model", choices=MODELS, action="append")
     args = parser.parse_args()
     if args.action == "fit" and args.reference is None:
-        parser.error("fit requires --reference with a measured .npz per car")
+        parser.error("fit requires --reference with measured Scythe, Meteora and Vespera .npz shells")
     for model in args.model or MODELS:
         dst = args.out / (model + ".phc")
         data = fit(args.reference, model) if args.action == "fit" else dst.read_bytes()

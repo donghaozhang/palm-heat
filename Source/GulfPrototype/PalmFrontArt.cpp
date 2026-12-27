@@ -1,6 +1,7 @@
 #include "PalmFrontArt.h"
 
 #include "PalmShopArt.h"
+#include "PalmCoastSurface.h"
 #include "Async/ParallelFor.h"
 
 namespace PalmFrontArt
@@ -587,6 +588,8 @@ int32 RoomOf(int32 Name)
 
 TConstArrayView<const TCHAR*> Words() { return AllWords; }
 
+#include "PalmShopCoats.inl"
+
 void Paint(FSheets& Into, const FPalmLetters& Letters)
 {
     constexpr EParallelForFlags Quietly = EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced;
@@ -650,6 +653,7 @@ void Paint(FSheets& Into, const FPalmLetters& Letters)
                 if (Nx != 0.f || Ny != 0.f) Into.Bumps.Px[At] = FColor(uint8(128.f + 127.f * Nx * Long), uint8(128.f + 127.f * Ny * Long), uint8(128.f + 127.f * Long), 255);
             }
     }, Quietly);
+    ScannedFronts(Into);
 }
 
 namespace

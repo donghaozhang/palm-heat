@@ -201,7 +201,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
             const FQuat Tilt=FRotationMatrix::MakeFromZX(FVector(0.,-1.,.025),FVector(.94,0.,.34)).ToQuat();
             const FTransform Root(Tilt,Local(P.X-36.,P.Y-1.,P.Z));
             Stocked += int32(FPalmBeanGrip::Display(Holder,Skins,Root*FramePose,Shop->Produce));
-            Marker=Local(P.X,112.5,P.Z+28.8);
+            Marker=Local(P.X+17.,112.5,P.Z+28.8);
         }
         else Stocked += int32(Mount(Names[I],P,Lengths[I],I == PalmArmory::Vest ? 90. : 0.));
         auto* Cue = Place(Holder,Highlight,FTransform(Marker)*FramePose,false,2200.f);
@@ -241,14 +241,14 @@ void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
     // The camera is just over the counter, outside the player's walkable
     // area. Both the key cap and the selected weapon remain real meshes.
     const FVector Item = TideShop::Rack(Row);
-    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 190.};
+    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 213.};
     static_assert(UE_ARRAY_COUNT(Widths) == PalmArmory::Rows);
     const double Push = FMath::SmoothStep(0., .36, Now - FocusStart);
     const double Wide = Widths[Row] * (1.05 - Push * .05);
     if (Row == PalmArmory::Bean)
     {
-        const FVector Eye=TideShop::Local(Item.X-Wide*.167,Item.Y+58.,-536.);
-        const FVector Look=TideShop::Local(0.,-58.,Item.Z+536.);
+        const FVector Eye=TideShop::Local(Item.X-Wide*.177,Item.Y+67.,-527.);
+        const FVector Look=TideShop::Local(0.,-67.,Item.Z+527.);
         View.Location=Frame.TransformPosition(Eye);
         View.Rotation=Frame.TransformVectorNoScale(Look).Rotation();
         View.FOV=float(2.*FMath::RadiansToDegrees(FMath::Atan(.5*Wide/Look.Size())));

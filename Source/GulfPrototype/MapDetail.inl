@@ -220,6 +220,21 @@ void DrawMap()
                 Fill(Q - FVector2D(0,Half), Q + FVector2D(Half,0), Q + FVector2D(0,Half), Q - FVector2D(Half,0), bRim ? 0x10131b : RGB, bRim ? .9f : 1.f);
             }
         }
+        // Use the same coral target as the map legend, at the door, never through the player arrow.
+        if (const auto* Store = FPalmArmory::Find(Pawn->GetWorld()))
+        {
+            bool bVisible = false;
+            const FVector2D Pin = Held(Store->Entrance(), bVisible);
+            if (bVisible)
+            {
+                for (const int32 Radius : {30, 24, 16, 6})
+                {
+                    const double R = double(Radius);
+                    const uint32 Tint = Radius == 6 ? 0xfff3dd : Radius == 24 ? 0xff592d : 0x10131b;
+                    Fill(Pin - FVector2D(0,R), Pin + FVector2D(R,0), Pin + FVector2D(0,R), Pin - FVector2D(R,0), Tint, 1.f);
+                }
+            }
+        }
         // Who waves for a lift, or where somebody wants to go.
         FVector Asked;
         bool bPerson = false, bOnMap = false;

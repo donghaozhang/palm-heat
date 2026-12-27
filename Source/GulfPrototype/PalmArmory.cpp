@@ -2,6 +2,8 @@
 
 #include "PalmAction.h"
 #include "PalmSound.h"
+#include "Camera/CameraTypes.h"
+#include "LandscapeProxy.h"
 #include "PalmModel.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -132,6 +134,20 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Shop->Target[I] = Plate;
     }
 
+    // The lawn's generated blades exceed the step height. Keep the three
+    // footprints separate so the grass beside the door and behind the counter
+    // survives. Rebuilding the shop must also release the old exclusion keys.
+    auto Paving = [&](UObject* Owner, const FVector& Low, const FVector& High)
+    {
+        if (!Owner) return;
+        const FWeakObjectPtr Key(Owner);
+        Shop->TurfOwners.Add(Key);
+        ALandscapeProxy::AddExclusionBox(Key, FBox(Address + Low, Address + High));
+    };
+    Paving(Shell, {-21.,-743.,-200.}, {807.,743.,500.});
+    Paving(Shop->Target[0].Get(), {745.,113.,-200.}, {1491.,740.,500.});
+    Paving(Shop->Target[1].Get(), {-625.,-351.,-200.}, {25.,41.,500.});
+
     // Use the meshes in the player's hands. These are display objects, never pickup actors.
     auto Mount = [&](const TCHAR* Id, FVector P, double Size, double Angle=0.)
     {
@@ -167,7 +183,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Mount(TEXT("PK_rounds"),{R,109.,-572.},28.,0.);
     const FLinearColor Warm(1.f,.79f,.57f), Cool(.62f,.86f,1.f);
     for (double R : {-465.,-92.})
-        Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,155.f,585.f);
+        Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,104.f,585.f);
     Lamp(Holder,FramePose,Local(Booth,283.,-1114.),Local(Booth,Bull,PlateDepth),Cool,155.f,578.f);
     Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
 
@@ -176,6 +192,30 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Room.Blockers.Num(),Finished.Tris,Top,Bottom,FramePose.GetLocation().Z,*Shop->Entrance().ToCompactString(),
         (FPlatformTime::Seconds()-Started)*1000.);
     return Shop;
+}
+
+FPalmArmory::~FPalmArmory()
+{
+    for (const FWeakObjectPtr& Key : TurfOwners)
+        ALandscapeProxy::RemoveExclusionBox(Key);
+}
+
+void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
+{
+    if (Row < 0 || Row >= PalmArmory::Rows) return;
+    // The camera is just over the counter, outside the player's walkable
+    // area. Both the key cap and the selected weapon remain real meshes.
+    const FVector Item = TideShop::Rack(Row);
+    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173.};
+    static_assert(UE_ARRAY_COUNT(Widths) == PalmArmory::Rows);
+    const double Push = FMath::SmoothStep(0., .36, Now - FocusStart);
+    const double Wide = Widths[Row] * (1.05 - Push * .05);
+    const double Forward = -549.;
+    const double Distance = Forward - Item.Z;
+    const double Centre = Item.X - Wide * .167;
+    View.Location = Frame.TransformPosition(TideShop::Local(Centre, Item.Y + 1.5, Forward));
+    View.Rotation = Frame.TransformVectorNoScale(-FVector::ForwardVector).Rotation();
+    View.FOV = float(2. * FMath::RadiansToDegrees(FMath::Atan(.5 * Wide / Distance)));
 }
 
 FVector FPalmArmory::Entrance() const { return Frame.TransformPosition(TideShop::Local(TideShop::Door,0.,0.)); }

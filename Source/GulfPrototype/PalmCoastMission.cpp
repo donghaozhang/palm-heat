@@ -141,7 +141,11 @@ void FPalmCoastMission::Tick(APalmController& PC, float Dt)
         const FVector To = V->GetActorLocation()-At;
         if (FMath::Abs(To.Z)>255.) continue;
         const double Cost = To.Size2D() + (V->IsResponding() ? 220. : 0.) - (V==Ride.Get() ? 320. : 0.);
-        if (Cost < Best) { Pick = V; Best = Cost; }
+        // Never call the player to a nearby door through the abandoned
+        // car. Further away, let the marker guide a walk up the block.
+        if (Cost >= Best || (To.SizeSquared2D()<FMath::Square(1550.) && !V->ClearBoardApproach(Hero))) continue;
+        Pick = V;
+        Best = Cost;
     }
     if (Pick && Ride.Get()!=Pick)
         UE_LOG(LogTemp,Display,TEXT("PALM_COAST getaway=%s at=%s distance_m=%.1f t=%.3f"),
@@ -172,7 +176,7 @@ FString FPalmCoastMission::Prompt(bool Zh, const APalmVehicle* Current) const
     case E::Switch:
         if (Current && Identity(Current)!=State.Left) return Zh ? TEXT("按 W 驶离现场") : TEXT("W   Pull away");
         if (Current) return Zh ? TEXT("需要换车，按 F 下车") : TEXT("F   Leave this car for a different one");
-        return Zh ? TEXT("找另一辆车，按 F 上车") : TEXT("F   Take a different vehicle");
+        return Zh ? TEXT("走近另一辆车的车门，按 F 上车") : TEXT("Approach another car door   F to get in");
     case E::Escape:
         if (State.Free < State.Roll)
         {

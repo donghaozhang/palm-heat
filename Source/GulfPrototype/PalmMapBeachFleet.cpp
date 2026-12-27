@@ -1,6 +1,7 @@
 #include "PalmMapBeachFleet.h"
 
 #include "PalmMap.h"
+#include "PalmCoachLine.h"
 #include "PalmRide.h"
 #include "PalmVehicle.h"
 #include "Components/PrimitiveComponent.h"
@@ -124,8 +125,9 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
         const FVector Along = Rot.Vector();
         const FVector Origin(Across->X, Across->Y, Across->Base);
         int32 Extra = 0;
-        auto PlaceCar = [&](const TCHAR* Id, const FVector& Spot, float Steering, bool bSuper)
+        auto PlaceCar = [&](const TCHAR* Id, const FVector& Spot, float Steering, bool bSuper, bool bReturnSide = false)
         {
+            const FRotator BayRotation(0., bReturnSide ? GCars[0].Heading : Across->Heading, 0.);
             if (Extra + Parked >= ParkedLimit) return false;
             const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmMeetFloor), false);
             FHitResult Road;
@@ -138,10 +140,10 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
             const FVector Base = Road.ImpactPoint;
             bool Clear = true;
             for (const int32 End : {-1, 1}) for (const int32 Side : {-1, 1})
-                Clear &= AtRoad(Base + Rot.RotateVector(FVector(End * 165., Side * 78., 0)), Base.Z);
-            if (!Clear || World->OverlapBlockingTestByChannel(Base + FVector(0,0,95), Rot.Quaternion(), ECC_Pawn,
+                Clear &= AtRoad(Base + BayRotation.RotateVector(FVector(End * 165., Side * 78., 0)), Base.Z);
+            if (!Clear || World->OverlapBlockingTestByChannel(Base + FVector(0,0,95), BayRotation.Quaternion(), ECC_Pawn,
                 FCollisionShape::MakeBox(FVector(260., 105., 80.)), Query)) return false;
-            APalmVehicle* const V = Make(Id, float(Base.X), float(Base.Y), float(Base.Z), Across->Heading);
+            APalmVehicle* const V = Make(Id, float(Base.X), float(Base.Y), float(Base.Z), float(BayRotation.Yaw));
             if (!V) return false;
             V->Tags.AddUnique(TEXT("Grid86"));
             if (bSuper) V->Tags.AddUnique(TEXT("Apex"));
@@ -170,6 +172,27 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
             int32 Next = 0;
             for (int32 Bay = 1; Bay <= 5 && Next < 3 && Extra + Parked < ParkedLimit; ++Bay)
                 if (PlaceCar(Exotics[Next], Origin - Along * (Bay * 1100.), Next == 0 ? 8.f : Next == 1 ? -10.f : 4.f, true)) ++Next;
+
+            if (!FParse::Param(FCommandLine::Get(), TEXT("NoTideCars"))
+                && !FParse::Param(FCommandLine::Get(), TEXT("PalmFactorySupers"))
+                && !FParse::Param(FCommandLine::Get(), TEXT("PalmStockSupers")))
+            {
+                // Parallel to the starter car, opposite the original row. Check a full
+                // footprint for every car and leave blocked or out-of-budget spaces empty.
+                const FVector Home(GCars[0].X, GCars[0].Y, GCars[0].Base);
+                const FVector Start = Origin + Along * FVector::DotProduct(Home - Origin, Along);
+                const FVector ReturnRow = Origin + Home - Start;
+                int32 BayIndex = 0;
+                for (const PalmCoachLine::FVariant& Option : PalmCoachLine::Specials)
+                {
+                    if (!PalmCoachLine::HasKit(Option)) continue;
+                    while (BayIndex < 6 && Extra + Parked < ParkedLimit)
+                    {
+                        const FVector Spot = ReturnRow - Along * (BayIndex++ * 1100.);
+                        if (PlaceCar(Option.Kit, Spot, Option.SteeringAtRest, true, true)) break;
+                    }
+                }
+            }
         }
     }
     const FPalmMapRecord& Map = PalmMap::Of(World);

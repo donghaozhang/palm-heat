@@ -1,4 +1,8 @@
 #include "PalmFrontage.h"
+#include "PalmBoardwalk.h"
+#include "Engine/StaticMeshActor.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 #include "PalmCityState.h"
 #include "PalmFrontArt.h"
@@ -236,6 +240,7 @@ void UPalmFrontage::Clear()
     Painting = Shaping = UE::Tasks::FTask();
     Kinds.Reset();
     Houses.Reset();
+    WalkFound = 0;
     Plans.Reset();
     Cards.Reset();
     Soiled.Reset();
@@ -343,7 +348,28 @@ bool UPalmFrontage::Look()
         for (UStaticMeshComponent* const Part : Parts)
         {
             const UStaticMesh* const Mesh = Part && Part->IsVisible() && !Part->IsA<UInstancedStaticMeshComponent>() ? Part->GetStaticMesh() : nullptr;
-            if (!Mesh || Mesh->GetBounds().BoxExtent.Z < 350.) continue;
+            if (!Mesh) continue;
+            // The coastal hotels are made of separate wall panels. Match
+            // their built-in returns during the existing one-off walk. Avoid
+            // binding to map package names, generated trims or moving cars.
+            const FVector Centre = Part->Bounds.Origin;
+            if (Centre.X < -1070. && Centre.X > -1980. && Centre.Z < 530. &&
+                Centre.Y > 2400. && Centre.Y < 38600. && Actor->IsA<AStaticMeshActor>())
+            {
+                const FVector E = Part->Bounds.BoxExtent;
+                static_assert(PalmBoardwalk::Count <= 32);
+                if (E.X < 118. && E.Y > 37. && E.Z > 34.)
+                for (int32 K = 0; K < PalmBoardwalk::Count; ++K)
+                {
+                    if (WalkFound & (1u << K)) continue;
+                    const auto& Spot = PalmBoardwalk::Row[K];
+                    const double Gap = Spot.X - Centre.X - E.X;
+                    if (Gap >= 2. && Gap <= 54. && FMath::Abs(Centre.Y - Spot.Y) < Spot.Width * .5 &&
+                        Centre.Z - E.Z <= Spot.Z + 338 && Centre.Z + E.Z >= Spot.Z + 315)
+                        WalkFound |= (1u << K);
+                }
+            }
+            if (Mesh->GetBounds().BoxExtent.Z < 350.) continue;
             if (const FKind* const Kind = Kinds.FindByPredicate([Name = Mesh->GetFName()](const FKind& Each) { return Each.Mesh == Name; })) Houses.Add({Part->GetComponentTransform(), Part, Kind->First, Kind->Count});
         }
     }
@@ -1040,6 +1066,26 @@ bool UPalmFrontage::Step()
         if (Next < Houses.Num()) { Ask(Houses[Next++]); break; }
         if (!FrontColoursKnown(*GetWorld()) && ++Decides < 300) return true;
         Choose();
+        // The new storefronts share the existing PBR sheets and parallax
+        // windows. Group by unit for culling, not by pane or piece of trim.
+        if (WalkFound && !FParse::Param(FCommandLine::Get(), TEXT("PalmNoBoardwalk")))
+        {
+            const int32 Before = Plans.Num();
+            for (int32 K = 0; K < PalmBoardwalk::Count; ++K)
+            {
+                if (!(WalkFound & (1u << K))) continue;
+                const auto& Spot = PalmBoardwalk::Row[K];
+                FPlan& Block = Plans.AddDefaulted_GetRef();
+                Block.At = FTransform(FVector(Spot.X, Spot.Y, Spot.Z));
+                Block.House = Houses.Num() + K;
+                Block.Is.bStreet = true;
+                Block.Is.Look = Spot.Look;
+                Block.Is.Left = -.5 * Spot.Width;
+                Block.Is.Right = .5 * Spot.Width;
+                Block.Is.Boardwalk = K;
+            }
+            UE_LOG(LogTemp, Display, TEXT("PALM_BOARDWALK units=%d mask=%u"), Plans.Num()-Before, WalkFound);
+        }
         Shape();
         Stage = EStage::Shapes;
         break;

@@ -5,6 +5,7 @@
 #include "PalmVehicle.h"
 
 #include "Engine/World.h"
+#include "InputCoreTypes.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 namespace PalmEscape
@@ -81,6 +82,33 @@ void FPalmCoastMission::Tick(APalmController& PC, float Dt)
     S.Metres = FVector::Dist2D(Was,At)*.01;
     Was = At;
 
+    // Another run can start in any part of the city. Never warp a player
+    // back, repair their ride, remove heat, or refill their inventory.
+    if (State.Finished())
+    {
+        const bool Released = !PC.IsInputKeyDown(EKeys::I);
+        const bool ReadyNow = PC.GetScreen()==EPalmScreen::Playing && !S.Entering &&
+            !Hero->IsDead() && !Hero->IsWeaponWheelOpen() && Hero->GetWantedLevel()==0 &&
+            (S.Foot || (S.Vehicle && S.Kmh<2.));
+        if (!ReadyNow) bMayRetry = false;
+        else if (Released) bMayRetry = true;
+        RetrySeconds = ReadyNow && bMayRetry && !Released
+            ? FMath::Min(1.15f,RetrySeconds + FMath::Min(.1f,Dt)) : 0.f;
+        if (RetrySeconds >= 1.15f)
+        {
+            State = FPalmCoastRun();
+            RetrySeconds = 0.f;
+            bCalled = bMayRetry = false;
+            Life = Hero->GetRestarts();
+            Ride.Reset();
+            CheckAt = -1.;
+            UE_LOG(LogTemp, Display, TEXT("PALM_COAST phase=start retry=1 at=%s t=%.3f"),
+                *At.ToCompactString(), Now);
+            return;
+        }
+    }
+    SearchLeft = Hero->GetEscapeLeft();
+
     // Only the initial dispatch is requested. Subsequent sight loss, star
     // changes and any officer on foot come from the city's own simulation.
     if (!bCalled && !S.Caught && S.Vehicle && !S.Entering && S.Kmh>=12. && State.Phase==E::Start)
@@ -139,8 +167,8 @@ FString FPalmCoastMission::Prompt(bool Zh, const APalmVehicle* Current) const
         return Zh ? TEXT("找掩体停车，按 F 下车") : TEXT("Stop near cover   F to exit");
     case E::Cover:
         if (Current) return Zh ? TEXT("按 F 下车，守住街角") : TEXT("F   Exit and hold the street");
-        return Zh ? FString::Printf(TEXT("反击 %d / 3 发   或坚守 %d 秒"),FMath::Min(3,int32(State.Responses)),FMath::CeilToInt(State.CoverTime-State.Exposed)) :
-            FString::Printf(TEXT("Fire %d / 3   or hold %d s"),FMath::Min(3,int32(State.Responses)),FMath::CeilToInt(State.CoverTime-State.Exposed));
+        return Zh ? FString::Printf(TEXT("反击 %d / 3 发   或坚守 %d 秒"),FMath::Min(3,int32(State.Responses)),FMath::CeilToInt32(State.CoverTime-State.Exposed)) :
+            FString::Printf(TEXT("Fire %d / 3   or hold %d s"),FMath::Min(3,int32(State.Responses)),FMath::CeilToInt32(State.CoverTime-State.Exposed));
     case E::Switch:
         if (Current && Identity(Current)!=State.Left) return Zh ? TEXT("按 W 驶离现场") : TEXT("W   Pull away");
         if (Current) return Zh ? TEXT("需要换车，按 F 下车") : TEXT("F   Leave this car for a different one");
@@ -152,10 +180,16 @@ FString FPalmCoastMission::Prompt(bool Zh, const APalmVehicle* Current) const
             return Zh ? FString::Printf(TEXT("驶离现场   %d / 38 米"),int32(State.Free)) :
                 FString::Printf(TEXT("Get clear   %d / 38 m"),int32(State.Free));
         }
+        if (SearchLeft>=0.f)
+            return Zh ? FString::Printf(TEXT("避开视线   还需 %d 秒"),FMath::CeilToInt(SearchLeft)) :
+                FString::Printf(TEXT("Stay unseen   %d s"),FMath::CeilToInt(SearchLeft));
         return Zh ? TEXT("甩开警车，避开视线直到消星") : TEXT("Break sight and lose your stars");
     case E::Caught:
+        if (bMayRetry) return Zh ? TEXT("突围失败   长按 I 原地再来") : TEXT("Stopped   Hold I to retry");
         return Zh ? TEXT("突围失败   已回到自由模式") : TEXT("Run failed   Free roam");
     default:
+        if (bMayRetry && State.Age>=3.)
+            return Zh ? TEXT("突围成功   长按 I 原地再来") : TEXT("Escaped   Hold I to retry");
         return Zh ? FString::Printf(TEXT("突围成功   用时 %.1f 秒"),State.Clock) :
             FString::Printf(TEXT("Escaped   %.1f s"),State.Clock);
     }
@@ -163,6 +197,7 @@ FString FPalmCoastMission::Prompt(bool Zh, const APalmVehicle* Current) const
 
 float FPalmCoastMission::Progress() const
 {
+    if (RetrySeconds>0.f) return RetryHold();
     using namespace PalmEscape;
     switch (State.Phase)
     {

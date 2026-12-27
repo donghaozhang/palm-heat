@@ -1,4 +1,4 @@
-# Palm Heat. Full loadout. Visit all eight displays, test five allowed weapons, one miss and one shoulder hit.
+# Palm Heat. Full loadout. Visit the eight conventional displays, test five allowed weapons, one miss and one shoulder hit.
 # Validate the completed game log with Tools/Playtest/check_club.py inventory game.log
 settle 600
 run palm.Clips.Rate 30

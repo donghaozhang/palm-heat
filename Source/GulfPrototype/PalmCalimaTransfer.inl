@@ -39,15 +39,15 @@ FVector Path(const FKey (&Keys)[N], double T, double Side)
 static const FKey Hips[]{
     {0.,{-39.,172.,99.}}, {0.14,{-38.,169.,91.}}, {0.27,{-32.,157.,77.}},
     {0.38,{-23.,134.,60.}}, {0.49,{-11.,101.,51.2}}, {0.56,{0.,78.,49.7}},
-    {0.67,{30.5,43.,44.}}, {0.73,{37.5,25.,40.3}}, {0.795,{39.,8.,40.}},
-    {0.88,{40.2,0.,39.6}}};
+    {0.62,{13.2,58.3,46.8}}, {0.67,{30.5,45.,42.7}}, {0.7,{36.8,33.9,41.6}},
+    {0.73,{39.4,22.1,40.4}}, {0.795,{40.3,6.8,39.7}}, {0.88,{40.2,0.,39.6}}};
 // From the lowest spine joint to the head. Lean into the opening first,
 // then back into the shape of the seat. Never pass through upright.
 static const FKey Spine[]{
     {0.,{3.,-2.,56.}}, {0.16,{5.,-9.,56.}}, {0.25,{1.,-14.,56.}},
     {0.355,{-11.,-17.,54.}}, {0.45,{-22.,-16.,50.}}, {0.54,{-29.,-6.,48.5}},
-    {0.6,{-30.,-1.,48.}}, {0.7,{-24.,0.,50.}}, {0.79,{-23.,0.,54.}},
-    {0.88,{-21.,0.,56.}}};
+    {0.6,{-30.1,-1.1,48.}}, {0.65,{-26.5,2.,49.9}}, {0.7,{-22.2,2.6,52.3}},
+    {0.745,{-22.9,0.2,52.7}}, {0.79,{-23.1,-0.2,54.}}, {0.88,{-21.,0.,56.}}};
 // Shoes. An ankle path, then the slope of the sole from ankle to ball
 // (rise over run) with its heading in radians, negative toward the car.
 // The leading shoe crosses the sill, stands on the cabin floor while the
@@ -55,34 +55,39 @@ static const FKey Spine[]{
 static const FKey Lead[]{
     {0.,{-52.,172.,9.1}}, {0.1,{-52.,172.,9.1}}, {0.125,{-51.2,170.8,11.5}},
     {0.15,{-50.2,169.,13.8}}, {0.21,{-45.,145.,28.}}, {0.27,{-33.,122.,40.}},
-    {0.325,{-14.,101.,45.}}, {0.38,{8.,82.,44.}}, {0.43,{27.,67.,34.}},
-    {0.475,{40.,59.,19.8}}, {0.585,{40.,59.,19.8}}, {0.625,{47.,49.,27.}},
-    {0.665,{63.,30.,37.}}, {0.71,{87.,7.,37.}}, {0.765,{103.,-5.,28.5}},
-    {0.82,{110.,-9.,22.}}, {0.88,{111.,-9.,21.6}}};
+    {0.325,{-14.,101.,45.}}, {0.38,{7.1,82.6,43.1}}, {0.405,{19.2,73.9,40.3}},
+    {0.43,{29.8,63.6,38.}}, {0.475,{40.,59.,19.8}}, {0.585,{40.,59.,19.8}},
+    {0.625,{46.7,51.7,35.1}}, {0.665,{61.4,29.9,35.}}, {0.69,{78.2,15.2,40.4}},
+    {0.71,{90.9,9.1,41.1}}, {0.74,{97.2,0.,34.}}, {0.765,{102.9,-5.,29.3}},
+    {0.82,{110.5,-9.1,23.8}}, {0.88,{111.,-9.,21.6}}};
 static const FKey LeadTurn[]{
     {0.,{-0.495,-0.98,0.}}, {0.1,{-0.495,-0.98,0.}}, {0.16,{-1.1,-0.96,0.}},
-    {0.23,{-0.75,-0.85,0.}}, {0.33,{-0.2,-0.55,0.}}, {0.42,{-0.15,-0.3,0.}},
-    {0.475,{-0.495,-0.22,0.}}, {0.585,{-0.495,-0.22,0.}}, {0.63,{-0.6,-0.15,0.}},
-    {0.7,{0.05,0.,0.}}, {0.8,{0.29,0.,0.}}, {0.88,{0.29,0.,0.}}};
+    {0.23,{-0.75,-0.85,0.}}, {0.33,{-0.2,-0.547,0.}}, {0.38,{-0.081,-0.421,0.}},
+    {0.42,{-0.399,-0.346,0.}}, {0.475,{-0.495,-0.22,0.}}, {0.585,{-0.495,-0.22,0.}},
+    {0.63,{-0.528,-0.149,0.}}, {0.67,{-0.167,-0.006,0.}}, {0.7,{-0.198,0.129,0.}},
+    {0.75,{0.214,0.116,0.}}, {0.8,{0.454,0.01,0.}}, {0.88,{0.29,0.,0.}}};
 // The other ball of the foot holds its print on the pavement, heel up,
 // until the leading shoe is down.
 static const FKey Trail[]{
     {0.,{-29.,180.,9.1}}, {0.36,{-29.,180.,9.1}}, {0.4,{-28.9,179.5,9.9}},
-    {0.44,{-28.5,178.2,11.9}}, {0.48,{-27.,175.4,15.}}, {0.515,{-26.4,173.5,16.2}},
-    {0.57,{-2.,140.,33.}}, {0.625,{24.,104.,40.5}}, {0.69,{53.5,71.,40.}},
-    {0.74,{80.,46.,38.}}, {0.806,{102.,16.,28.5}}, {0.88,{111.,9.,21.6}}};
+    {0.44,{-28.5,178.2,11.9}}, {0.48,{-27.2,175.3,15.}}, {0.515,{-26.4,173.5,16.2}},
+    {0.57,{-10.,145.3,24.5}}, {0.6,{5.6,125.,34.1}}, {0.625,{21.1,108.3,39.5}},
+    {0.65,{32.1,93.5,42.6}}, {0.67,{39.,79.3,41.4}}, {0.69,{51.3,69.7,42.}},
+    {0.715,{65.4,56.4,40.1}}, {0.74,{77.3,45.3,39.5}}, {0.77,{90.3,32.1,35.3}},
+    {0.806,{102.3,16.3,28.1}}, {0.88,{111.,9.,21.6}}};
 static const FKey TrailTurn[]{
     {0.,{-0.495,-0.98,0.}}, {0.36,{-0.495,-0.98,0.}}, {0.45,{-0.85,-0.92,0.}},
-    {0.515,{-1.75,-0.8,0.}}, {0.57,{-1.2,-0.45,0.}}, {0.64,{-0.35,-0.12,0.}},
-    {0.7,{0.05,0.,0.}}, {0.88,{0.1,0.,0.}}};
+    {0.515,{-1.75,-0.8,0.}}, {0.57,{-0.94,-0.666,0.}}, {0.61,{-0.897,-0.323,0.}},
+    {0.64,{-0.45,-0.143,0.}}, {0.67,{0.076,-0.228,0.}}, {0.7,{0.229,-0.077,0.}},
+    {0.75,{0.169,-0.073,0.}}, {0.88,{0.1,0.,0.}}};
 static const FKey Brace[]{
     {0.,{-26.,177.,98.}}, {0.22,{-27.,173.,83.}}, {0.34,{-24.,157.,68.}},
     {0.45,{-23.,132.,59.}}, {0.54,{-15.,116.,53.}}, {0.61,{-10.,93.,51.}},
     {0.7,{26.,66.,54.}}, {0.795,{57.,34.,61.}}, {0.88,{70.,19.5,71.}}};
 static const FKey Inner[]{
     {0.,{-55.,164.,98.}}, {0.22,{-53.,145.,83.}}, {0.34,{-40.,111.,74.}},
-    {0.43,{-22.,83.,68.}}, {0.545,{19.,51.,64.}}, {0.64,{47.,30.,63.}},
-    {0.77,{63.,2.,67.}}, {0.88,{70.,-19.5,71.}}};
+    {0.43,{-22.,83.,68.}}, {0.545,{18.8,51.,64.}}, {0.64,{49.3,30.7,62.9}},
+    {0.7,{63.4,18.,65.}}, {0.77,{62.4,1.9,67.}}, {0.88,{70.,-19.5,71.}}};
 constexpr double Level=-.495;
 
 // The balls of the feet are this far over the ground in level shoes.
@@ -114,12 +119,28 @@ FVector Along(const FVector& Turn)
     return FVector(FMath::Cos(Turn.Y),FMath::Sin(Turn.Y),Turn.X).GetSafeNormal();
 }
 
+// The highest ground under his shoes at that place. By the edge of a kerb
+// the capsule stands on the kerb while his feet are down on the road.
+template <typename FJoint, typename FLook>
+double Underfoot(const FTransform& Place, double Middle, const FJoint& Joint, const FLook& Look)
+{
+    double High=-UE_BIG_NUMBER;
+    for (const TCHAR* Name : {TEXT("foot_l"),TEXT("foot_r"),TEXT("ball_l"),TEXT("ball_r")})
+    {
+        FVector At=Place.TransformPosition(Joint(Name));
+        At.Z=Middle;
+        FHitResult Floor;
+        if (Look(At,Floor) && Floor.ImpactNormal.Z>.65f && FMath::Abs(Floor.ImpactPoint.Z-Middle)<40.) High=FMath::Max(High,double(Floor.ImpactPoint.Z));
+    }
+    return High>-UE_BIG_NUMBER ? High : Middle;
+}
+
 // Rest the figure on its shoes at the door, not on its root. The root
 // was up to five centimetres high, and he fell that far at the handover.
-void Stand(FTransform& Stance, const FTransform& Model, double Ground, double Low, double Most=12.)
+void Stand(FTransform& Stance, const FTransform& Model, double Ground, double Low, double Up=12., double Down=40.)
 {
     const double Off=Ground+Tread-Low-(Stance*Model).GetLocation().Z;
-    if (FMath::Abs(Off)<Most) Stance.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0.,0.,Off)));
+    if (Off<Up && Off>-Down) Stance.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0.,0.,Off)));
 }
 
 // The walk ends a short way from the mark. Cover that in two steps, the
@@ -229,7 +250,8 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         // until the shoe is in the air; only there it joins the tables.
         const FTransform HeelAt=Held(Ref,Standing,Heel)*Door, BallAt=Held(Ref,Standing,Toe)*Door;
         const FVector Stood=BallAt.GetLocation()-HeelAt.GetLocation(), Off=BallAt.GetLocation()-First;
-        const bool Near=Off.SizeSquared2D()<FMath::Square(35.) && FMath::Abs(Off.Z)<12.;
+        // A shoe that was still in the air is no print to stand on.
+        const bool Near=Off.SizeSquared2D()<FMath::Square(35.) && Off.Z<3. && Off.Z>-12.;
         const double Keep=!Near ? 0. : 1.-(Outside ? Ramp(Phase,.515f,.615f) : Ramp(Phase,.15f,.28f));
         const float Firm=Near ? Hold : Weight;
         Turn.X+=Keep*(Stood.Z/FMath::Max(1.,Stood.Size2D())-Began.X);

@@ -10,11 +10,13 @@
         const uint32 Accent = Run.Phase==EPhase::Caught ? 0xff6b57 :
             Run.Phase==EPhase::Cover || Run.Phase==EPhase::Leave ? 0xffbc74 : 0x78eccd;
         const float Pulse = 1.f+float(FMath::Exp(-Run.Age*4.))*.20f;
-        constexpr float X = 1360.f, Y = 81.f, W = 1120.f;
+        constexpr float X = 1220.f, Y = 81.f, W = 1400.f;
         Rect(X,Y,W,115,0x07151d,.80f*Clear);
         Rect(X,Y,7*Pulse,115,Accent,Clear);
-        Text(Zh ? TEXT("海滨突围") : TEXT("BREAKAWAY"),X+35,Y+36,37,Accent,Clear);
-        Text(Task->Prompt(Zh,Car),X+(Zh ? 244 : 290),Y+36,Zh ? 39 : 34,0xfff9e9,Clear);
+        Text(Zh ? TEXT("海滨突围") : TEXT("BREAKAWAY"),X+32,Y+36,35,Accent,Clear);
+        const float Rule = Zh ? 264.f : 320.f;
+        Rect(X+Rule,Y+29,3.f,57,Accent,.58f*Clear);
+        Text(Task->Prompt(Zh,Car),X+Rule+31.f,Y+36,Zh ? 37 : 31,0xfff9e9,Clear);
         if (Active)
         {
             const int32 Seconds = int32(Run.Clock);

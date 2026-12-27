@@ -5,6 +5,8 @@
 #include "Misc/Paths.h"
 #include "PalmWantedNow.h"
 #include "PalmArmory.h"
+#include "PalmRiftTank.h"
+#include "PalmMantisPawn.h"
 #include "PalmBean.h"
 #include "PalmText.h"
 #include "Misc/CommandLine.h"
@@ -773,6 +775,8 @@ const TCHAR* AGulfCharacter::GetPrompt() const
         static const FString Counter = FString(TEXT("F  ·  ")) + FPalmArmory::Brand;
         return Prompt = *Counter;
     }
+    if (const auto* Shop = FPalmArmory::Find(GetWorld()); Shop && Shop->Exhibit && Shop->Exhibit->CanDrive()
+        && Shop->Exhibit->InReach(GetActorLocation())) return Prompt; // the 07 strip also describes the swing
     if (APalmVehicle::FindNearest(this)) return Prompt = TEXT("F  ·  Get in");
     const APalmPopulation* Pop = APalmPopulation::Find(GetWorld());
     const APalmPed* Ped = Pop ? Pop->Closest(GetActorLocation(), 320.f) : nullptr;
@@ -833,6 +837,25 @@ void AGulfCharacter::Interact()
     {
         if (bChute && OpeningTime>=.65f) CloseParachute();
         return;
+    }
+    if (const auto* Shop = FPalmArmory::Find(GetWorld()); Shop && Shop->Exhibit && Shop->Exhibit->CanDrive()
+        && Shop->Exhibit->InReach(GetActorLocation()) && CanHoldWheel() && !bWheel && !IsWheelOpen()
+        && !PalmStagger::IsDown(*this))
+    {
+        if (APalmMantisPawn::Board(*this,Shop->Exhibit))
+        {
+            WantsCarUntil = HipUntil = HintEnds = ReloadEnds = 0.;
+            ShotWaits = 0;
+            CloseWeaponWheel(TEXT("mantis"));
+            EndFire(); EndAim(); EndSprint(); EndWalk(); ReleaseHolsterKey(); StowBean();
+            StreetSight.Reset();
+            return;
+        }
+        if (!APalmVehicle::FindNearest(this))
+        {
+            Feedback(PalmText::Chinese() ? TEXT("请从坦克旁的空地上车") : TEXT("Approach from the open side"),1.1f);
+            return;
+        }
     }
     if (auto* Vehicle = APalmVehicle::FindNearest(this))
     {

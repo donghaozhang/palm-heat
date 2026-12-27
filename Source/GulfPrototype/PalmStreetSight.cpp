@@ -25,7 +25,7 @@ void FPalmStreetSight::Resolve(const ACharacter& Player, FMinimalViewInfo& View,
 {
     UWorld* World = Player.GetWorld();
     const FVector Centre = Player.GetActorLocation();
-    const FVector Pivot = Centre + FVector(0., 0., 43.);
+    const FVector Pivot = Centre + FVector(0., 0., 56.);
     const FVector Behind = View.Location - Pivot;
     const float Range = float(Behind.Size2D());
     if (!World || Range < 55.f || Range > 450.f || CVarStreetSight.GetValueOnGameThread() == 0)
@@ -52,36 +52,40 @@ void FPalmStreetSight::Resolve(const ACharacter& Player, FMinimalViewInfo& View,
         const APalmVehicle* Car = Cast<APalmVehicle>(One.GetActor());
         if (!Car || Car->IsHidden() || !Covers(*Car)) continue;
         const double Offset = Car->GetHullExtentOld().Z + 19.;
-        const double Roof = Car->GetActorLocation().Z + Offset * (1. / .48 - 1.) + 20.;
+        const double Roof = Car->GetActorLocation().Z + Offset * (1. / .48 - 1.) + 12.;
         // A sphere sweep meets the bumper before the centreline, and the
         // windscreen is set back still further. Avoid a singular pitch at
         // contact. At a door we have less distance than over the bonnet.
         const double Axial = FMath::Abs(Car->GetActorForwardVector() | (Flat / Range));
-        const float Dist = FMath::Clamp(float(One.Distance + 28. + 45.*Axial), 1.f, Range);
+        const float Dist = FMath::Clamp(float(One.Distance + 26. + .40 * Car->GetHullExtentOld().X * Axial * Axial), 1.f, Range);
         const float Need = float(FMath::Max(Roof - View.Location.Z, (Roof - Pivot.Z) * Range / Dist - Behind.Z));
         if (Need < 1.f) continue;
         Clear = FMath::Min(Clear, FMath::Max(0.f, float(One.Distance) - 14.f));
-        Above = FMath::Max(Above, float(Roof - Pivot.Z) + 35.f);
+        Above = FMath::Max(Above, float(Roof - Pivot.Z) + 24.f);
         Want = FMath::Max(Want, Need);
     }
 
-    const float Limit = bAim ? 93.f : 158.f;
+    const float Limit = bAim ? 102.f : 133.f;
     float Reach = Range;
     if (Want > Limit)
     {
         // Keep the camera outside the head capsule. Minimise translation in
         // aim and preserve the shoulder offset as the lens comes forward.
-        Reach = FMath::Min(Range, FMath::Max(bAim ? 164.f : 174.f, Range * Limit / Want));
+        Reach = FMath::Min(Range, FMath::Max(bAim ? Range : 230.f, Range * Limit / Want));
         Want = FMath::Max(Limit, Above - float(Behind.Z) * Reach / Range);
     }
     Pull = FMath::Max(Range - Reach, Pull * FMath::Exp(-Step * 9.f));
     Lift = FMath::Max(Want, Lift * FMath::Exp(-Step * 8.f));
     if (Lift < .25f && Pull < .25f) return;
 
-    const float Part = FMath::Clamp(1.f - Pull / Range, FMath::Min(1.f, 150.f / Range), 1.f);
+    const float Part = FMath::Clamp(1.f - Pull / Range, FMath::Min(1.f, 211.f / Range), 1.f);
     const FVector Side = FRotationMatrix(FRotator(0.,View.Rotation.Yaw,0.)).GetUnitAxis(EAxis::Y);
-    const FVector Aim = View.Location + View.Rotation.Vector() * (bAim ? 940. : 542.);
+    const FVector Aim = View.Location + View.Rotation.Vector() * (bAim ? 685. : 562.);
     FVector Candidate = Pivot + Behind * Part + Side * ((Behind | Side) * (1.f - Part)) + FVector(0., 0., Lift);
+    // Keep the near shoulder in shot when firing over a high bonnet.
+    // Sweep the extended arm as well, so an adjacent wall still wins.
+    if (bAim)
+        Candidate -= FRotator(0., View.Rotation.Yaw, 0.).Vector() * FMath::Clamp((Lift - 30.f)*.78f,0.f,60.f);
     FHitResult Stop;
     if (World->SweepSingleByChannel(Stop, Pivot, Candidate, FQuat::Identity, ECC_Camera,
         FCollisionShape::MakeSphere(13.f), Query))

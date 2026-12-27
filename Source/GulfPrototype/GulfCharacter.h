@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "PalmMotion.h"
 #include "PalmBurstClock.h"
+#include "PalmStreetSight.h"
 #include "GulfCharacter.generated.h"
 
 class UCameraComponent;
@@ -40,6 +41,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& View) override;
     virtual void FaceRotation(FRotator View, float DeltaTime = 0.f) override;
+    float ShotBloom() const;
     double GetLauncherFireTime() const { return LauncherFireTime; }
     double GetReloadEnds() const { return ReloadEnds; }
     virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* Source, AActor* Causer) override;
@@ -137,6 +139,9 @@ private:
     FVector LastKnownPosition = FVector::ZeroVector;
     double SeenAt = -1000., NextFire = 0., ReloadEnds = 0., DeathEnds = 0., HintEnds = 0.;
     FPalmBurstClock BurstClock;
+    FPalmStreetSight StreetSight;
+    double ShotAt = -1.;
+    int32 ShotSlot = -1;
     double LauncherFireTime = -1.;
     double NextInteractAt = 0.;
     double WantsCarUntil = 0., NextDoorTry = 0.;    // F was pressed at a car while somebody stood where he has to

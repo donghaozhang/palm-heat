@@ -22,6 +22,13 @@ struct FPalmTrackBerth
     static bool Fits(double Edge, double Shy, double HalfWidth) { return Edge + Shy - HalfWidth >= Least; }
     // He stands in its way, or his tail does, and there is street left to his right. In his own lane he waits for one that still comes slantwise.
     static bool GoesIn(double Clear, double Beside, double Shy, bool Stays) { return Clear < Least && Beside + Shy > 15. && (Stays || Beside > 40.); }
+    // What reaches from Right to Left is in his way only if it stands in the strip between where he is and where he goes. Askew on his way over he
+    // points past who is parked at the kerb: one that stopped for that stood across the street, with his tail out.
+    static bool Crosses(double Right, double Left, double Beside, double Shy, double HalfWidth)
+    {
+        const double Low = Beside < -Shy ? Beside : -Shy, High = Beside > -Shy ? Beside : -Shy;
+        return Left > Low - HalfWidth - 10. && Right < High + HalfWidth + 10.;
+    }
     // Going over briskly he swings out a hand's breadth too far: that much less, if there is room to spare.
     static double Berth(double Edge, double Shy, double HalfWidth) { return Shy > 8. && Fits(Edge, Shy - 8., HalfWidth) ? Shy - 8. : Shy; }
 

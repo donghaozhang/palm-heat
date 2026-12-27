@@ -472,4 +472,6 @@ void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComp
     Light(14,bRunning ? FLinearColor(1.8f,2.25f,2.74f) : FLinearColor(.16f,.2f,.23f));
     Weather(Body);
 }
+
+void Refresh(UStaticMeshComponent* Body) { if (Body) Weather(Body); }
 }

@@ -1,0 +1,75 @@
+settle 600
+run palm.Clips.Rate 30
+run palm.Clips.Megabits 58
+run palm.Weather.Clock 0
+run palm.Weather.Rain 0
+run palm.Weather.Set 16.25
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+run palm.Auto.Trouble 0
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Cabs 0
+run palm.Fare 0
+wait 11.6
+shot greeting
+view -110 10641 178 -12 -138 59
+wait 1.6
+shot parked
+film enter
+wait .35
+tap F
+wait .43
+shot handle
+wait .64
+shot sill
+wait .42
+shot settle
+until seated 10
+wait .64
+shot driver
+film
+wait .56
+view -325 10466 124 -10 -144 46
+wait .92
+shot cabin
+view -476 10326 76 -11 169 84
+wait .71
+shot hands
+view -485 10392 83 -16 -126 78
+wait .78
+shot face
+view -517 10635 96 -5 -91 36
+wait .86
+shot windshield
+view -232 10068 48 -6 162 49
+wait .8
+shot hub
+view
+wait .86
+film route
+shot chase
+drive -218 11470 24 6
+drive -118 12800 39 5.8
+drive -75 14900 57 5.5
+shot run
+drive -75 17600 76 6
+down C
+drive -60 19900 81 4
+shot nose
+up C
+drive -45 24700 94 7
+shot pulled
+drive -77 27600 67 6
+down SpaceBar
+until still 6
+wait .48
+shot braked
+up SpaceBar
+wait .27
+tap F
+until out 9
+wait 1.1
+shot left
+film
+wait .7

@@ -13,6 +13,7 @@ public:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void DrawHUD() override;
+    bool DrawRackIcon(int32 Sector, float X, float Y, float W, float H);
     void Label(const FString& Value,float X,float Y,float Scale,FLinearColor Color,bool Center=false);
 private:
     /** The picture over the first curtain: the engine's own start shows the same one. */

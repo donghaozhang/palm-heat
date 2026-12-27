@@ -7,6 +7,7 @@
 #include "PalmMapBeachCar.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
+#include "PalmWorldInstances.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DecalComponent.h"
@@ -176,7 +177,7 @@ void APalmImpactFragments::Tick(float Dt)
         const float Fade = FMath::Clamp((Chip.Life - Age) / .24f, 0.f, 1.f);
         Transforms[I] = FTransform(Chip.Rotation, Chip.Offset, Chip.Scale * Fade);
     }
-    Meshes->BatchUpdateInstancesTransforms(0, Transforms, false, true, true);
+    Meshes->BatchUpdateInstancesTransforms(0, Transforms, false, PalmInstancesAnew(), true);
 }
 
 void UPalmImpactFeedback::OnWorldBeginPlay(UWorld& InWorld)

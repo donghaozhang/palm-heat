@@ -2,6 +2,7 @@
 
 #include "PalmAction.h"
 #include "PalmBean.h"
+#include "PalmPierArms.h"
 #include "PalmRiftTank.h"
 #include "Math/RotationMatrix.h"
 #include "PalmSound.h"
@@ -207,8 +208,18 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
             Stocked += int32(FPalmBeanGrip::Display(Holder,Skins,Root*FramePose,Shop->Produce));
             Marker=Local(P.X+17.,112.5,P.Z+28.8);
         }
+        else if (I>=PalmArmory::Annex)
+        {
+            constexpr double Span[] = {116.,76.,91.,119.,52.,59.};
+            static_assert(UE_ARRAY_COUNT(Span)==PalmArmory::Rows-PalmArmory::Annex);
+            const int32 Slot=I==PalmArmory::Blade?PalmArmory::Guns:PalmArmory::SlotOf(I);
+            const FString Name=FString(TEXT("W_"))+PalmPierArms::MeshId(Slot);
+            Stocked += int32(Mount(*Name,P,Span[I-PalmArmory::Annex],90.));
+            Marker=Local(P.X+3.,P.Y-24.5,P.Z);
+        }
         else Stocked += int32(Mount(Names[I],P,Lengths[I],I == PalmArmory::Vest ? 90. : 0.));
-        auto* Cue = Place(Holder,Highlight,FTransform(Marker)*FramePose,false,2200.f);
+        const FRotator Heading(0.,I>=PalmArmory::Annex?90.:0.,0.);
+        auto* Cue = Place(Holder,Highlight,FTransform(Heading,Marker)*FramePose,false,2200.f);
         if (Cue) Cue->SetVisibility(false);
         Shop->Signal[I] = Cue;
     }
@@ -223,6 +234,8 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     for (double R : {-465.,-92.})
         Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,68.f,585.f);
     Lamp(Holder,FramePose,Local(-354.,265.,-241.),Local(-592.,147.,-368.),Warm,104.f,443.f);
+    for (double D : {-184.,-374.,-565.})
+        Lamp(Holder,FramePose,Local(-499.,299.,D),Local(-657.,187.,D),Warm,56.f,388.f);
     Lamp(Holder,FramePose,Local(Booth,287.,-1055.),Local(Booth,Bull,PlateDepth),Cool,59.f,578.f);
     Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
 
@@ -245,7 +258,7 @@ void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
     // The camera is just over the counter, outside the player's walkable
     // area. Both the key cap and the selected weapon remain real meshes.
     const FVector Item = TideShop::Rack(Row);
-    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 213.};
+    const double Widths[] = {126., 133., 168., 193., 208., 239., 148., 173., 213., 228.,173.,205.,228.,160.,165.};
     static_assert(UE_ARRAY_COUNT(Widths) == PalmArmory::Rows);
     const double Push = FMath::SmoothStep(0., .36, Now - FocusStart);
     const double Wide = Widths[Row] * (1.05 - Push * .05);
@@ -256,6 +269,14 @@ void FPalmArmory::Inspect(int32 Row, double Now, FMinimalViewInfo& View) const
         View.Location=Frame.TransformPosition(Eye);
         View.Rotation=Frame.TransformVectorNoScale(Look).Rotation();
         View.FOV=float(2.*FMath::RadiansToDegrees(FMath::Atan(.5*Wide/Look.Size())));
+        return;
+    }
+    if (Row>=PalmArmory::Annex)
+    {
+        const FVector Eye=TideShop::Local(Item.X+148.,Item.Y+1.5,Item.Z+Wide*.167);
+        View.Location=Frame.TransformPosition(Eye);
+        View.Rotation=Frame.TransformVectorNoScale(FVector::RightVector).Rotation();
+        View.FOV=float(2.*FMath::RadiansToDegrees(FMath::Atan(.5*Wide/148.)));
         return;
     }
     const double Forward = -549.;
@@ -285,7 +306,7 @@ bool FPalmArmory::OnLine(const FVector& Location) const
 }
 bool FPalmArmory::Practice(const FVector& Location, const FVector& Direction, int32 Slot) const
 {
-    if (Slot < 0 || Slot >= 5 || !OnLine(Location)) return false;
+    if (!PalmArmory::RangeSafe(Slot) || !OnLine(Location)) return false;
     const FVector P = Frame.InverseTransformPosition(Location);
     const FVector V = Frame.InverseTransformVectorNoScale(Direction);
     if (V.X > -.84) return false;
@@ -317,7 +338,7 @@ void FPalmArmory::Score(const FHitResult* Contact, int32 Slot, double Now)
         break;
     }
     UE_LOG(LogTemp, Display, TEXT("PALM_STORE range row=%d target=%d points=%d hits=%d attempts=%d total=%d"),
-        Slot,Found,LastPoints,Hits,Attempts,ScoreTotal);
+        PalmArmory::RowFor(Slot),Found,LastPoints,Hits,Attempts,ScoreTotal);
 }
 void FPalmArmory::Tick(double Now)
 {

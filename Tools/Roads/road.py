@@ -120,27 +120,30 @@ def like(img, mean, contrast=1.):
 
 
 def grain():
-    """Three metres of road, it goes on over its edges: stones the wheels have bared, holes where some are gone, hair cracks."""
-    n, cm = 1024, 300 / 1024
+    """Two metres of road, it goes on over its edges: stones the wheels have bared, holes where some are gone, hair cracks."""
+    global rng
+    kept, rng = rng, np.random.default_rng(200)
+    n, cm = 1024, 200 / 1024
     p = Paint(n, n, ROAD)
     bald = noise(n, n, 5, 4, 5)
-    for count, chance, size in ((150, .30, .40), (240, .30, .42)):
+    for count, chance, size in ((170, .24, .40), (280, .27, .43)):
         f1, _, who = cells(n, n, count, count, .4 * noise(n, n, 40, 40, 2))
         lot = rng.random(count * count)[who]
-        tone = rng.normal(1., .28, count * count)[who]
+        tone = rng.normal(1., .30, count * count)[who]
         hue = ROCKS.reshape(-1, 3)[rng.integers(0, 1024 * 1024, count * count)][who]
-        hue = hue / hue.mean(2, keepdims=True).clip(.02)
-        there = lot < chance * np.clip(.75 + .75 * bald, .12, 1.5)
-        cap = there * step(size, size * .55, f1)
-        p.dab(hue * np.clip(.235 * tone, .09, .42)[..., None], cap * .74)
-        p.h += cap * .16
-        gone = (lot > 1 - .17 * np.clip(.8 + .6 * bald, .2, 1.5)) * step(size, size * .5, f1)
-        p.dab((.028, .026, .025), gone * .78)
-        p.h -= gone * .22
-    _, edge, _ = cells(n, n, 6, 5, .35 * noise(n, n, 9, 9, 4), .35 * noise(n, n, 9, 9, 4))
-    hair = step(.030, .008, edge) * step(.1, .7, noise(n, n, 6, 6, 3))
-    p.dab(TAR, hair * .5)
-    p.h -= hair * .35
+        hue = 1 + (hue / hue.mean(2, keepdims=True).clip(.02) - 1) * .6
+        there = lot < chance * np.clip(.92 + .4 * bald, .45, 1.35)
+        cap = there * step(size, size * .5, f1)
+        p.dab(hue * np.clip(.19 * tone, .08, .32)[..., None], cap * .70)
+        p.h += cap * .11
+        gone = (lot > 1 - .15 * np.clip(.92 + .35 * bald, .4, 1.3)) * step(size, size * .5, f1)
+        p.dab((.030, .028, .027), gone * .70)
+        p.h -= gone * .16
+    _, edge, _ = cells(n, n, 4, 3, .35 * noise(n, n, 9, 9, 4), .35 * noise(n, n, 9, 9, 4))
+    hair = step(.022, .006, edge) * step(.15, .75, noise(n, n, 6, 6, 3))
+    p.dab(TAR, hair * .30)
+    p.h -= hair * .22
+    rng = kept
     p.save('Road_Grain', (cm, cm), quality=80)
 
 

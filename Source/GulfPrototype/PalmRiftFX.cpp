@@ -58,7 +58,7 @@ void FPalmRiftTank::Cue(UWorld& World, int32 Band)
     FRandomStream Toss(4221+Band);
     for (double Side : {Facing,-Facing})
     {
-        const FVector At = Origin+FVector(-Side*Width,0.,Rise);
+        const FVector At = Place(FVector(-Side*Width,0.,Rise));
         const FVector Normal(-Side,0.,0.);
         if (Fx)
         {
@@ -66,7 +66,7 @@ void FPalmRiftTank::Cue(UWorld& World, int32 Band)
             for (double Fan : {-1.,1.})
             {
                 const FVector Way = (Normal*.64+FVector(0.,Fan,Band<2 ? .15 : .85)).GetSafeNormal();
-                Fx->Sparks(At,Way,385.f+Band*53.f,142.f,Count,float(Origin.Z));
+                Fx->Sparks(At,Axis(Way),385.f+Band*53.f,142.f,Count,float(Origin.Z));
             }
         }
         if (!Puffs) continue;
@@ -75,9 +75,9 @@ void FPalmRiftTank::Cue(UWorld& World, int32 Band)
             FPalmPuff P;
             const bool Low = Band==0;
             P.Cloud = Cloud;
-            P.At = At+FVector(-Side*5.,Toss.FRandRange(-13.f,13.f),Low ? -29. : 0.);
-            P.V = Normal*Toss.FRandRange(15.f,79.f)+FVector(0.,Toss.FRandRange(-130.f,130.f),
-                Low ? 8. : Toss.FRandRange(25.f,86.f));
+            P.At = At+Axis(FVector(-Side*5.,Toss.FRandRange(-13.f,13.f),Low ? -29. : 0.));
+            P.V = Axis(Normal*Toss.FRandRange(15.f,79.f)+FVector(0.,Toss.FRandRange(-130.f,130.f),
+                Low ? 8. : Toss.FRandRange(25.f,86.f)));
             P.Width = Low ? 36.f : 21.f;
             P.Grow = Low ? 75.f : 48.f;
             P.Aspect = Low ? .48f : 1.f;
@@ -128,8 +128,8 @@ void FPalmRiftTank::Heat(UWorld& World, double Age)
         const bool Show = Peak>.015;
         if (Show)
         {
-            const FVector Leading = PalmRift::Reflection(Dock.GetLocation(),Contact,Facing,Age,Delay);
-            Light->SetWorldLocation(Leading+FVector(-Facing*28.,0.,6.));
+            const FVector Leading = PalmRift::Reflection(FVector::ZeroVector,Relative(Contact),Facing,Age,Delay);
+            Light->SetWorldLocation(Place(Leading+FVector(-Facing*28.,0.,6.)));
             const double Day = 1.-double(Night);
             // The seam is emissive. Limit the reflected spill to preserve
             // the first hairline, the green stems and the painted stripes.
@@ -181,8 +181,8 @@ void FPalmRiftTank::Debris(double Age)
         const double Z = T<Land ? H+T*(V-.5*G*T) : DT*(Bounce-.5*G*DT);
         const double Turn = Spin*Along*(1.-FMath::SmoothStep(Land,Land+2.*Bounce/G,T));
         const FQuat Attitude = FQuat(FVector::UpVector,Yaw+.31*Spin*Along)*FQuat(FVector::RightVector,Turn);
-        const FVector P = Dock.GetLocation()+FVector(-Side*(165.+X*Along),Y*Along,Z+Size*.95);
-        Transforms.Emplace(Attitude,P,FVector(Size));
+        const FVector P = Place(FVector(-Side*(165.+X*Along),Y*Along,Z+Size*.95));
+        Transforms.Emplace(Basis()*Attitude,P,FVector(Size));
     }
     Pool->BatchUpdateInstancesTransforms(0,Transforms,true,false,true);
     if (!Pool->GetVisibleFlag()) Pool->SetVisibility(true);
@@ -214,12 +214,12 @@ void FPalmRiftTank::Flex(UWorld& World, double T)
         {
             auto Position = [&](PalmRiftLoom::FPoint P)
             {
-                return Origin+FVector(Side*Spec.Depth,P.Y,P.Z);
+                return Place(FVector(Side*Spec.Depth,P.Y,P.Z));
             };
             if (Mask&(1<<I))
             {
                 if (auto* Fx = UPalmCrashFx::In(&World))
-                    Fx->Sparks(Position(Loop.BreakAt),FVector(.85*Side,.46*Side,.24),
+                    Fx->Sparks(Position(Loop.BreakAt),Axis(FVector(.85*Side,.46*Side,.24)),
                                262.f,84.f,9,float(Origin.Z));
             }
             for (const FLine& Lead : Loop.Line)
@@ -235,7 +235,7 @@ void FPalmRiftTank::Flex(UWorld& World, double T)
                     }
                     const FVector Tip = Position(Lead.Now[Links]);
                     const FVector Tangent = (Tip-Position(Lead.Now[Links-1])).GetSafeNormal();
-                    const FVector Core = Tip+Tangent*(2.31+Bias*.57)+FVector(Bias*.81,0.,-.41);
+                    const FVector Core = Tip+Tangent*(2.31+Bias*.57)+Axis(FVector(Bias*.81,0.,-.41));
                     Strands.Add(Tube(Tip,Core,.44));
                 }
             }
@@ -259,7 +259,7 @@ void FPalmRiftTank::Tick(double Now)
     if (!World) return;
     const double Age = Now-Start-Delay;
     const double T = Age-PalmRift::Release;
-    const FVector Mid = Dock.GetLocation()+FVector(0.,0.,118.);
+    const FVector Mid = Place(FVector(0.,0.,118.));
     auto Beat = [&](int32 Bit,double At)
     {
         if (Age<At || (Beats & Bit)) return false;
@@ -269,7 +269,7 @@ void FPalmRiftTank::Tick(double Now)
     if (Beat(1,-Delay))
     {
         if (auto* Fx = UPalmCrashFx::In(World))
-            Fx->Sparks(Contact,FVector(-.72*Facing,.32,.61),540.f,179.f,18,float(Dock.GetLocation().Z));
+            Fx->Sparks(Contact,Axis(FVector(-.72*Facing,.32,.61)),540.f,179.f,18,float(Dock.GetLocation().Z));
     }
     if (Beat(2,.068)) UPalmSound::Play(World,TEXT("metal_crunch"),Mid,.61f,1.19f);
     // At low rates the last front and the release can share a frame.
@@ -281,9 +281,9 @@ void FPalmRiftTank::Tick(double Now)
             if (auto* Part = Parts[PalmRiftKit::TearAft+I].Get()) Part->SetVisibility(true);
         UE_LOG(LogTemp,Display,TEXT("PALM_RIFT release dt=%.3f bands=%d"),Now-Start,Hot);
     }
-    if (Beat(8,.828)) UPalmSound::Play(World,TEXT("impact_metal"),Mid-FVector(0.,18.,60.),.46f,.58f);
-    if (Beat(16,1.055)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-FVector(156.*Facing,34.,106.),.27f,.74f);
-    if (Beat(32,1.288)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-FVector(180.*Facing,-37.,110.),.19f,1.13f);
+    if (Beat(8,.828)) UPalmSound::Play(World,TEXT("impact_metal"),Mid-Axis(FVector(0.,18.,60.)),.46f,.58f);
+    if (Beat(16,1.055)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-Axis(FVector(156.*Facing,34.,106.)),.27f,.74f);
+    if (Beat(32,1.288)) UPalmSound::Play(World,TEXT("shell_drop"),Mid-Axis(FVector(180.*Facing,-37.,110.)),.19f,1.13f);
 
     Debris(Age);
     if (T>=0.)

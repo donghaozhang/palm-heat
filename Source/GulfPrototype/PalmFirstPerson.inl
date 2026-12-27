@@ -1,3 +1,5 @@
+#include "PalmLoadPose.h"
+
 // View presentation only. Damage, door checks, muzzle obstruction and
 // projectile paths keep using the game's authoritative shot/toss queries.
 void AGulfCharacter::FitFirstPerson()
@@ -49,14 +51,14 @@ void AGulfCharacter::FitFirstPerson()
             (1.-FMath::Exp(-Age*76.))*FMath::Exp(-Age*13.)*FMath::Cos(Age*11.):0.;
         const double Weight=PalmArmory::Shells(Slot)?1.42:Slot==PalmArmory::Support?.69:1.;
         const double Progress=ReloadEnds>Now?1.-(ReloadEnds-Now)/FMath::Max(.01,double(CurrentReloadSpan())):0.;
-        const double Loading=FMath::SmoothStep(0.,.25,Progress)*(1.-FMath::SmoothStep(.72,1.,Progress));
-        const double Seat=Loading*FMath::Sin(Progress*UE_DOUBLE_PI*3.);
+        const FPalmLoadPose Pose=FPalmLoadPose::At(Slot,Progress);
+        const double Load=Slot==5?0.:Pose.Present;
         const double HipDrop=Short?4.26:4.83;
         const double Hand=Short?10.4:12.74;
         const double Rest=Hip*.93+.07;
-        FVector At(Ahead-2.8*Hip-3.2*Kick*Weight-2.*Loading,
-            Hand*Hip+Rest*Sway+Loading*3.8,
-            -Height-.63-HipDrop*Hip+Rest*Lift+Kick*Weight*.7+Loading*1.3-Seat*.87);
+        FVector At(Ahead-2.8*Hip-3.2*Kick*Weight,
+            Hand*Hip+Rest*Sway,
+            -Height-.63-HipDrop*Hip+Rest*Lift+Kick*Weight*.7);
         if (Slot==5) At+=FVector(0.,6.5,-3.);
         if (Slot==PalmArmory::Marksman)
         {
@@ -64,10 +66,25 @@ void AGulfCharacter::FitFirstPerson()
             // cheek off the eyepiece during the lift, reload and recoil.
             At.Z+=Slide*(Height+.63-14.96);
         }
-        const FRotator Turn(-1.3*Hip+Kick*Weight*(Short?7.7:5.8)+Loading*14.5-Seat*1.55,
-            90.-Hip*(Short?6.1:7.8)+Sway*Rest*.68-Loading*9.,
-            -Hip*4.18-Loading*27.+Kick*2.);
+        const FRotator Turn(-1.3*Hip+Kick*Weight*(Short?7.7:5.8),
+            90.-Hip*(Short?6.1:7.8)+Sway*Rest*.68,
+            -Hip*4.18+Kick*2.);
         FQuat Orientation=Turn.Quaternion();
+        if (Load>0.)
+        {
+            // Work across the lens so that the stock travels outboard,
+            // away from the eye. Leave the gameplay muzzle query alone.
+            const bool Aft=Slot==PalmArmory::Triple;
+            const double Tap=Pose.Thump;
+            const FVector Show(Ahead+(Aft?7.:1.)+Tap*1.27,
+                (Short?6.84:Aft?2.3:8.5)+Sway-1.2*Pose.Lock,
+                (Short?-5.6:Aft?-4.62:-6.24)+Lift+Tap*1.14-Pose.Withdraw*.85);
+            At=FMath::Lerp(At,Show,Load);
+            const FRotator Side(-14.-5.*Pose.Withdraw+Tap*2.7,
+                (Short?46.:Aft?58.:51.)+5.*Pose.Lock,
+                (Short?11.6:Aft?2.1:7.86)+Tap*2.74-Pose.Lock*4.3);
+            Orientation=FQuat::Slerp(Orientation,Side.Quaternion(),Load);
+        }
         if (const auto* Gallery=FPalmArmory::Find(GetWorld());
             Gallery && !Gallery->Feed.Live() && Gallery->OnLine(GetActorLocation()))
         {
@@ -84,6 +101,25 @@ void AGulfCharacter::FitFirstPerson()
             Orientation=Down*Orientation;
         }
         Equipment->SetRelativeTransform(FTransform(Orientation,At,FVector(Scale)));
+        if (ViewSupport && ViewSupport->GetStaticMesh())
+        {
+            const FVector Offset(Pose.Side,-Pose.Along,Pose.Up);
+            // Rotate around the palm. Keep the sleeve headed towards the
+            // player's left elbow while the receiver swings underneath it.
+            const auto Cuff=FRotator(-1.,87.,-1.4).Quaternion();
+            const FQuat Grip=FQuat::Slerp(Orientation,Cuff,Load*.79);
+            ViewSupport->SetRelativeLocationAndRotation(At+Orientation.RotateVector(Offset),Grip);
+            if (ViewCarrier && ViewCarrier->GetStaticMesh())
+            {
+                const FPalmLoadPose Home=FPalmLoadPose::At(Slot,.68);
+                const FVector Root(Home.Side,-Home.Along,Home.Up);
+                const FVector Shift=Pose.Withdraw>0.?Offset-Root:FVector::ZeroVector;
+                // A pistol magazine is wholly inside the opaque grip at
+                // rest. Long-arm magazines stay visible when seated.
+                ViewCarrier->SetHiddenInGame(Short && Pose.Withdraw<=0.);
+                ViewCarrier->SetRelativeLocationAndRotation(At+Orientation.RotateVector(Shift),Orientation);
+            }
+        }
     }
     ViewGrip->SetRelativeLocationAndRotation(Equipment->GetRelativeLocation(),Equipment->GetRelativeRotation());
 }

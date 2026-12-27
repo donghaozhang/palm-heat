@@ -212,6 +212,7 @@ struct FPalmChase
     FLine HisLine;                      // the lanes he came by, his own, and those he will most likely take
     int32 HisCross = -1;                // the next crossing before him, how far its middle is, and how soon he will be there
     double HisFar = 0., HisSoon = 0.;
+    double TimeToBlock(double Now) const { return BlockCross < 0 ? -1. : BlockDue-Now; }
     int32 BlockCross = -1;              // where they shut the road, if they do
 
 private:

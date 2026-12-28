@@ -62,7 +62,7 @@ def validate(log, mode, asset):
     dock = next(row for row in log.splitlines() if "PALM_RIFT built=20 " in row)
     dock_y = float(events(dock, "PALM_RIFT built=20 ")[0]["Y"].rstrip(","))
     require("PALM_STORE start light=1 mask=1 cash=120" in log, "expected a fresh light start")
-    require("PALM_STORE built stock=9 targets=3" in log, "incomplete shop")
+    require("PALM_STORE built stock=15 targets=3" in log, "incomplete shop")
     magic, count, stored = struct.unpack_from("<4sII", asset)
     require((magic, count, stored) == (b"PHR1", 24, zlib.crc32(asset[12:])), "asset mismatch")
     require(f"PALM_RIFT model=Mantis07 crc={stored:08x}" in log, "wrong revision of the tank")

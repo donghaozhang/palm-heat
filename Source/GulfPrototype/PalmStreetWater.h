@@ -41,7 +41,7 @@ public:
     FString Status() const;
 
 private:
-    struct FStrip { int32 Owner = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bWanted = false, bLines = false; };    // the last: its water is thin over the road's lines
+    struct FStrip { int32 Owner = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bWanted = false, bLines = false, bLayers = false; };    // the last two: its water is thin over the road's lines; it is a mirror only where it stands
     struct FPatch { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Show = 0.f, Set = -2.f, Rough = -1.f; bool bPainted = false, bLeaves = false; };
 
     bool Begin(UWorld& World);
@@ -77,7 +77,8 @@ private:
     TSharedPtr<PalmWaterPaint::FPicture, ESPMode::ThreadSafe> Painting;
     int32 PaintSlot = INDEX_NONE, NextCell = 0, Hung = 0, Fined = 0;
     float Standing = 0.f, Amount = -1.f, Calm = 1.f, Rings = 0.f, NextChoice = 0.f;
-    bool bOn = false, bMissing = false, bFull = false, bDark = false;
+    bool bOn = false, bMissing = false, bFull = false, bDark = false, bLayers = false, bSaidLayers = false;
+    float Layered = 1.f;            // how rough the film of the layers is to be painted for what it is to look like
 
     TArray<FPool> Pools;
     float NextGather = 0.f;

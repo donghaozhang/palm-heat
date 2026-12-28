@@ -52,16 +52,18 @@ private:
     void Shadows(float Metres);
     /** The Calima R was made with steps of its own and wears its finest form, 240,000 triangles, up to 26 m away, twice as far as the other cars. Now it takes the second,
      *  a quarter of them, at 17 m. There 95 of 100 points one can see of it are off by less than .35 points of a picture of 1080 lines, 99 by less than .7; a few of its
-     *  black trim by 3. Sooner: how many times nearer than it was made to; 1: as it was made. A car that has come since is found within a second. */
-    void Calimas(float Sooner);
+     *  black trim by 3. Sooner: how many times nearer than it was made to; 1: as it was made. A car that has come since is found within a second.
+     *  Its third form is not fit to be seen: the coat has lost faces, two fifths of the orange from behind, a third from ahead, and five pairs of spokes have become five
+     *  blades. At 65 m that is a patch of black that comes and goes. Later: how many times farther away it takes that one; the second is a quarter of the finest as it is. */
+    void Calimas(float Sooner, float Later);
 
     TArray<FLeaf> Leaves;
-    TMap<TWeakObjectPtr<UStaticMesh>, float> Made;      // pieces of a Calima, and the size in the picture at which each was made to take its second form
+    TMap<TWeakObjectPtr<UStaticMesh>, FVector2f> Made;  // pieces of a Calima, and the sizes in the picture at which each was made to take its second and its third form
     TArray<TWeakObjectPtr<ULevel>> Fresh;
     TWeakObjectPtr<UGameViewportClient> Window;
     FDelegateHandle Added, Drawn;
     FVector3f Asked = FVector3f(-1.f);      // people, shade and wind, as they were a frame ago
-    float AskedSteps = -1.f, AskedCalima = 1.f;
+    float AskedSteps = -1.f, AskedCalima = 1.f, AskedLast = 1.f;
     static constexpr int32 AsFound = MAX_int32;
     int32 Doubled = AsFound;                // how many doublings of its size the engine lets the pictures of shadows sway in
     float Wider = 0.f;                      // and how many doublings it takes them wider for the lens and the dots of this frame

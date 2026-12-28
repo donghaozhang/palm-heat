@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "PalmVehicle.h"
 #include "PalmCrawler.h"
+#include "PalmMantisBoom.h"
 #include "PalmMantisPawn.generated.h"
 
 struct FPalmMantisParts;
@@ -56,6 +57,8 @@ private:
     double Azimuth = 0., SightYaw = 0., Elevation = 0., SightPitch = 0.;
     double FiredAt = -30., LastReport = -30., LastImpact = -30., LastWarn = -30.;
     double Driven = 0., DustAt = 0., RefusedUntil = 0.;
+    FPalmMantisBoom Trail;      // palm.Mantis.Boom
+    struct FLensWatch { FVector Eye = FVector::ZeroVector; float Reach = -1.f, Pitch = 0.f, Pull = 0.f, Bob = 0.f, Nod = 0.f; double Said = -30.; int32 Leaps = 0; bool bScope = false, bTold = false; } Watch;
     float LensReach = -1.f, LensFov = 68.f, WeightPitch = 0.f, WeightRoll = 0.f;
     bool bParking = false, bRear = false, bScope = false, bPresenting = false;
     bool bBlocked = false, bLeaving = false;
@@ -95,4 +98,5 @@ private:
     void BackOn();
     void BackOff();
     void Align();
+    void WatchLens(float Dt, const FVector& Lens, float Want, float Lift, float Pitch);
 };

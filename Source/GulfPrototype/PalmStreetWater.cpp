@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
 #include "TextureResource.h"
 #include "UObject/UObjectIterator.h"
@@ -393,6 +394,8 @@ TAutoConsoleVariable<int32> CVarStreetWaterEvening(TEXT("palm.Weather.StreetWate
 TAutoConsoleVariable<int32> CVarStreetWaterDark(TEXT("palm.Weather.StreetWater.Dark"), 1,
     TEXT("1 = asphalt gets black as soon as it is wet, and what one sees in it are the lights and the signs. 0 = it stays bright, as before: under a warm lamp it looked like dry earth."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarStreetWaterFine(TEXT("palm.Weather.StreetWater.Fine"), 16, TEXT("How many of the pools next to the camera are painted finer and have rings, 0 to 16."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarStreetWaterRecall(TEXT("palm.Weather.StreetWater.Recall"), 1,
+    TEXT("1 = where no fine patch of water is worth its while is remembered. 0 = the same places are worked out again in every frame, as before; the picture is the same."));
 TAutoConsoleVariable<int32> CVarWetLayers(TEXT("palm.Wet.Layers"), 1,
     TEXT("1 = a wet road is a mirror only where water stands; the film on the asphalt blurs and draws out what it mirrors and lets the stones through, and the crown and the tracks are duller. 0 = as before: all of it is one mirror. Only while it is wet."), ECVF_Default);
 TAutoConsoleVariable<float> CVarWetLayersRough(TEXT("palm.Wet.Layers.Rough"), 1.f, TEXT("How much the film on the asphalt blurs, times this; 0.6 = clearer, 1.4 = duller."), ECVF_Default);
@@ -689,7 +692,18 @@ void UPalmStreetWater::MovePatches(const FVector& Camera, const FVector& Ahead, 
         }
         Pour(Strips.Num() + I, Patch.Show, Patch.Set, Patch.Rough);
     }
+    if (const bool bWant = CVarStreetWaterRecall.GetValueOnGameThread() != 0; bWant != bRecalls)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREETWATER_RECALL was=%d frames=%lld asked=%lld spared=%lld us_a_frame=%.2f"), bRecalls ? 1 : 0, Looked, Asked, Spared, Looked ? AskedFor * 1.e6 / Looked : 0.);
+        bRecalls = bWant;
+        Shallow.Reset();
+        Asked = Spared = Looked = 0;
+        AskedFor = 0.;
+    }
     if (Painting || Most == 0 || Amount < .8f) return;
+    ++Looked;
+    const double From = FPlatformTime::Seconds();
+    ON_SCOPE_EXIT { AskedFor += FPlatformTime::Seconds() - From; };
     constexpr int32 Wide = 17;
     const FVector2f Way = FVector2f(FVector2D(Ahead)).GetSafeNormal() * 600.f;
     const FIntPoint Centre(FMath::FloorToInt32((Eye.X + Way.X) / PatchCell), FMath::FloorToInt32((Eye.Y + Way.Y) / PatchCell));
@@ -701,13 +715,16 @@ void UPalmStreetWater::MovePatches(const FVector& Camera, const FVector& Ahead, 
         const float Away = FVector2f::Distance(At, Eye);
         if (Away > 1800.f || (Free == INDEX_NONE && Away > Farthest - 400.f)) continue;
         if (Patches.ContainsByPredicate([&Cell](const FPatch& Patch) { return Patch.Cell == Cell; })) continue;
+        if (bRecalls && Shallow.Contains(Cell)) { ++Spared; continue; }
+        ++Asked;
+        const auto Pass = [this, &Cell]() { if (!bRecalls) return; if (Shallow.Num() >= 4096) Shallow.Reset(); Shallow.Add(Cell); };
         const FSite Site = Round(At, FVector2f(1.f, 0.f), PatchHalf, PatchHalf);
-        if (Site.Rects.Num() == 0) continue;
+        if (Site.Rects.Num() == 0) { Pass(); continue; }
         const bool bWalk = Clear(Site, At.X, At.Y, nullptr) > 0.f;
         int32 Deep = 0;
         for (const FVector2f& Off : {FVector2f(0.f, 0.f), FVector2f(55.f, 55.f), FVector2f(-55.f, 55.f), FVector2f(55.f, -55.f), FVector2f(-55.f, -55.f)})
             Deep += (bWalk ? Walk(Site, At.X + Off.X, At.Y + Off.Y, INDEX_NONE) : Road(Site, At.X + Off.X, At.Y + Off.Y, INDEX_NONE)) > Pool;
-        if (Deep < 2) continue;
+        if (Deep < 2) { Pass(); continue; }
         if (Free == INDEX_NONE) { if (Last != INDEX_NONE) Patches[Last].bLeaves = true; return; }
         if (!Lay(Strips.Num() + Free, 5)) return;
         Patches[Free] = FPatch();

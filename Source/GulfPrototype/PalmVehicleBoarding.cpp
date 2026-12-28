@@ -1155,6 +1155,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
             const auto Joint=[Source](const TCHAR* Name) { return Source->GetSocketTransform(Name,RTS_Component).GetLocation(); };
             CalimaTransfer::Raise[0][0]=CalimaTransfer::Raise[0][1]=0.;        // he begins just as he stands
             CalimaTransfer::Settle(BoardingDoor,Model,1,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
+            CalimaTransfer::Underfoot(Model,DoorSide,Floor.ImpactPoint.Z,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
             ApproachLength -= FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
             ApproachPoints.Last()=BoardingDoor.GetLocation();
             ApproachLength += FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
@@ -1833,6 +1834,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         {
             const FReferenceSkeleton& Ref=Rider->GetSkinnedAsset()->GetRefSkeleton();
             const auto Joint=[&](const TCHAR* Name) { return CalimaTransfer::Held(Ref,StandingBones,Name).GetLocation(); };
+            CalimaTransfer::Underfoot(Model,DoorSide,Floor.ImpactPoint.Z,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
             for (int Spot=0; Spot<2; ++Spot)
             {
                 FTransform& Stance=Spot ? BoardingDoor : BoardingStart;

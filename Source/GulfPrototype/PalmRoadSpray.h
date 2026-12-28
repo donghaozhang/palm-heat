@@ -12,7 +12,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 // What is thrown up on a wet street: a low mist behind every wheel that thickens with the speed, a sheet of water to the side where one runs through a pool, and a
-// little crown round his shoe where the player steps into one. Six cars at most, the nearest that move, eight sheets, three crowns; three shapes for all, made at the start.
+// little crown round his shoe where the player steps into one. While the tyres throw their own water (UPalmTyres) the sheets are left out, and the mist is drawn only for cars further off. Six cars at most, the nearest that move, eight sheets, three crowns; three shapes for all, made at the start.
 UCLASS()
 class GULFPROTOTYPE_API UPalmRoadSpray : public UWorldSubsystem
 {

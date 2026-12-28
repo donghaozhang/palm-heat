@@ -50,6 +50,9 @@ bool ShadowShop(int32 Shape)
 // What stands on the ground and may not stand in something of the map.
 bool StandsShop(int32 Shape) { return Shape == Shop::BackBarA || Shape == Shop::BackBarB || Shape == Shop::FlowerShelf || Shape == Shop::BreadRack || Shape == Shop::BarberStation || ShadowShop(Shape); }
 
+// What lies on one of those, or shines in it.
+bool RestsShop(int32 Shape) { return Shape == Shop::BackGlow || (Shape >= Shop::Espresso && Shape <= Shop::Till) || Shape == Shop::BarberGlow || Shape == Shop::PoleGlow; }
+
 bool OpenShop(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, bool bMask, PalmPicture::FSizes& Out)
 {
     FImage Image;
@@ -312,6 +315,14 @@ void UPalmShopDepth::Plan()
             if (!Free(Is)) { bTaken = true; ++Blocked; }
         }
         const bool bRough = Blocked * 5 > Stand * 2;
+        // Nothing stays in the air where what carries it is left out.
+        if (bSeven)
+            for (int32 I = 0; I < Taken.Num(); ++I)
+            {
+                if (!StandsShop(Puts[I].Shape) || !(Gone.Contains(I) || (Taken[I] && !bRough))) continue;
+                const FBox Under = Stock->Sizes[Puts[I].Shape].TransformBy(Pose(Puts[I])).ExpandBy(4.);
+                for (int32 K = 0; K < Taken.Num(); ++K) if (RestsShop(Puts[K].Shape) && Under.IsInsideXY(FVector(Puts[K].X, Puts[K].Y, 0.))) Gone.Add(K);
+            }
         for (int32 I = 0; I < Taken.Num(); ++I)
             if (Gone.Contains(I) || (Taken[I] && !bRough)) ++Skipped; else Places[Puts[I].Shape].Add(Pose(Puts[I]) * Frame);
         // Doors that belong to this front, however far they stand open.
@@ -320,9 +331,9 @@ void UPalmShopDepth::Plan()
                 if (FMath::Abs(Leaf.At.GetLocation().X - Each.Is.X) < 40. && Leaf.At.GetLocation().Y > Each.Is.Y0 && Leaf.At.GetLocation().Y < Each.Is.Y1) Hang(Leaf);
         ++Shops;
         ++ByKind[Each.Kind];
-        UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_DEPTH_AT kind=%d y=%.0f wide=%.0f deep=%.0f left=%.0f right=%.0f tall=%.0f door=%d gap=%.0f wings=%d walls=%d puts=%d stand=%d blocked=%d ours=%d sides=%d keep=%d"), Each.Kind, Frame.GetLocation().Y, Each.Room.Half * 2., Each.Room.Deep,
+        UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_DEPTH_AT kind=%d y=%.0f wide=%.0f deep=%.0f left=%.0f right=%.0f tall=%.0f door=%d gap=%.0f wings=%d walls=%d puts=%d stand=%d blocked=%d ours=%d sides=%d keep=%d seats=%d"), Each.Kind, Frame.GetLocation().Y, Each.Room.Half * 2., Each.Room.Deep,
             Each.Room.Left, Each.Room.Right, Each.Room.Tall, Each.Room.bDoor ? 1 : 0, Each.Room.Gap, int32(Each.Room.Wings.size()), int32(Each.Room.Walls.size()), int32(Puts.size()), Stand, Blocked,
-            int32(Each.Room.bOwnLeft) + int32(Each.Room.bOwnRight), int32(Each.Room.Sides.size()), int32(Each.Room.Keep.size()));
+            int32(Each.Room.bOwnLeft) + int32(Each.Room.bOwnRight), int32(Each.Room.Sides.size()), int32(Each.Room.Keep.size()), Each.Seats);
     }
 }
 

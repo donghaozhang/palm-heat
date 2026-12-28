@@ -74,6 +74,7 @@ private:
     void Dye(float Wet);
     void Deepen(float Much);
     void Drape(bool bOurs);                     // the relief of the cloth, or that of the map again
+    void Rest(const UWorld& World);             // which shapes are near enough to be drawn at all
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                  // pictures and shapes
@@ -111,16 +112,19 @@ private:
     TArray<FFelt> Low, High;                    // along the avenue: at the foot of what stands first, and above it
     TArray<TArray<FTransform>> Places;          // by shape
     TArray<FVector> Sets;                       // where a group stands
+    /** All of one shape along the avenue, the room they take, and from how far away none of them is drawn. */
+    struct FShelf { TWeakObjectPtr<UInstancedStaticMeshComponent> Part; FBox Box = FBox(ForceInit); float Far = 0.f; };
+    TArray<FShelf> Shelves;
     struct FPasted { FVector At = FVector::ZeroVector, Out = FVector::ZeroVector; double Half = 0.; int32 Sort = 0, Is = 0; };
     TArray<FPasted> Pasted, WouldBe;            // what hangs, and what would have by the rule before this one
     struct FStood { FVector At = FVector::ZeroVector, Half = FVector::ZeroVector; float Yaw = 0.f; };
     TArray<FStood> Stood;
-    int32 Why[Wrongs] = {}, Before[Wrongs] = {}, Moved = 0, Asked = 0, Scars = 0, ScarsOff = 0, Holes = 0, Nudged = 0, InWall = 0, InOther = 0, Boards = 0, ClothTris = 0;
+    int32 Why[Wrongs] = {}, Before[Wrongs] = {}, Moved = 0, Asked = 0, Scars = 0, ScarsOff = 0, Holes = 0, Nudged = 0, InWall = 0, InOther = 0, Boards = 0, ClothTris = 0, ClothFar = 0, Resting = 0;
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     int32 LevelNow = 0, Next = 0, Waited = 0, Skipped = 0, Printed = 0, Plastered = 0;
     float WetShown = -1.f, DeepShown = 1.f;
-    bool bClothShown = true, bCanopyShown = true;
+    bool bClothShown = true, bCanopyShown = true, bCanopyFar = true;
     uint32 Ticked = 0;
     double Seconds = 0.;
 };

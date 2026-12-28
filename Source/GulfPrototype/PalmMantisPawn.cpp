@@ -118,8 +118,8 @@ void APalmMantisPawn::BrakeOn() { bBrake = true; bPresenting = false; }
 void APalmMantisPawn::BrakeOff() { bBrake = false; }
 void APalmMantisPawn::AimOn() { bScope = true; }
 void APalmMantisPawn::AimOff() { bScope = false; }
-void APalmMantisPawn::BackOn() { bRear = true; LensReach = -1.f; }
-void APalmMantisPawn::BackOff() { bRear = false; LensReach = -1.f; }
+void APalmMantisPawn::BackOn() { bRear = true; LensReach = -1.f; Trail.Cut(); }
+void APalmMantisPawn::BackOff() { bRear = false; LensReach = -1.f; Trail.Cut(); }
 void APalmMantisPawn::Align() { SightYaw = 0.; SightPitch = bParking ? 0. : -3.85; }
 void APalmMantisPawn::LookSide(float V)
 {

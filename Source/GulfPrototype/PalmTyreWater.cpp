@@ -121,19 +121,20 @@ void FPalmTyreWater::ThrowDeep(const FTyre& T, float Dt)
     const FVector Back = T.At - T.Ahead * 20.;
 
     // Mist: it leaves the tread low down, keeps to the outside of the wheel and trails along the flank of the tail. The faster, the longer it hangs and the higher it stands. Under the
-    // car it stays low: higher up it would show through the doors.
-    for (int32 I = Count(Is.Mist * (T.bFront ? 12.f : 38.f) * Much, Dt); I > 0; --I)
+    // car it stays low: higher up it would show through the doors. At sixty on a wet road it has to be seen from behind the car as well; what a faster tyre lifts is thick enough as it is.
+    const float Low = T.bFront ? 0.f : 1.f - FMath::SmoothStep(.5f, 1.3f, Is.Mist);
+    for (int32 I = Count(Is.Mist * (T.bFront ? 12.f : 38.f + 40.f * Low) * Much, Dt); I > 0; --I)
         if (FBit* const B = Free())
         {
             const float High = T.bFront ? 0.f : Is.High;
             B->At = Back - T.Ahead * Any(0.f, 26.f) + Out * Any(-.3f, .9f) * T.Wide + Up * Any(5.f, 13.f + 12.f * High);
             B->V = T.Moves * Any(.2f, .46f) + Up * (Any(8.f, 26.f) + Speed * Any(.01f, .055f) * High) + Out * Speed * Any(-.005f, .05f);
-            B->Size = Any(26.f, 44.f) * (T.bFront ? .7f : 1.f + .35f * Is.Long); B->Grows = T.bFront ? 1.2f : 1.7f + .9f * Is.Long;
-            B->Life = Any(.55f, .85f) * (.75f + .85f * Is.Long); B->Thick = Any(.13f, .24f) * (.42f + .62f * FMath::Min(1.3f, Is.Mist)); B->Look = Haze; B->Floor = float(T.At.Z);
+            B->Size = Any(26.f, 44.f) * (T.bFront ? .7f : 1.f + .35f * Is.Long) * (1.f + .5f * Low); B->Grows = T.bFront ? 1.2f : 1.7f + .9f * Is.Long;
+            B->Life = Any(.55f, .85f) * (.75f + .85f * Is.Long) * (1.f + .2f * Low); B->Thick = Any(.13f, .24f) * (1.f + .35f * Low) * (.42f + .62f * FMath::Min(1.3f, Is.Mist)); B->Look = Haze; B->Floor = float(T.At.Z);
             B->Way = FVector3f(T.Moves.GetSafeNormal2D()); B->Trail = .55f + .75f * Is.Long; B->Stands = High;
         }
     // The coarse drops among it fall back behind the wheel.
-    for (int32 I = Count(Is.Mist * (T.bFront ? 8.f : 18.f) * Much, Dt); I > 0; --I)
+    for (int32 I = Count(Is.Mist * (T.bFront ? 8.f : 18.f + 26.f * Low) * Much, Dt); I > 0; --I)
         if (FBit* const B = Free())
         {
             B->At = Back + Right * Any(-.5f, .5f) * T.Wide + Up * Any(3.f, 12.f);

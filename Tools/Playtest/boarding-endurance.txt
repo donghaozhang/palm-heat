@@ -1,6 +1,8 @@
 # Five rounds of trouble round the getting in and out: punches, blasts, a chase, a road block, a storm. Nothing is filmed; read the log with
 #   python3 Tools/Playtest/check_boarding.py game.log --script Tools/Playtest/boarding-endurance.txt
 # Both halves take the car of the start, which "fresh" puts back in its place: an arrest in one round leaves the next one a car to get into.
+# Whatever he drives at the end of a half is left in an empty bay. Put into the place of that car, or of any other, the two would stand one on
+# top of the other, and neither has a door that opens.
 settle 600
 run palm.Auto.Trouble 0
 run palm.Auto.Say 0
@@ -52,7 +54,7 @@ until out 8
 wait .6
 tap F
 until seated 14
-go -480 4330 62 90
+go -480 2646 62 90
 wait .8
 tap F
 until out 8
@@ -81,7 +83,7 @@ run palm.Stagger.Try hero shot front thigh_r 6
 wait 2.2
 tap F
 until seated 14
-go -480 5366 62 90
+go -480 7596 62 90
 wait .8
 tap F
 until out 8

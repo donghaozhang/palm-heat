@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 // How a driver of the traffic gets out of the way of a crawler that comes at
 // him over the centre line. Distances are cm to the left of his own line,
 // speeds cm/s. A car that has begun to move over still stands askew, with its
@@ -28,6 +30,26 @@ struct FPalmTrackBerth
     {
         const double Low = Beside < -Shy ? Beside : -Shy, High = Beside > -Shy ? Beside : -Shy;
         return Left > Low - HalfWidth - 10. && Right < High + HalfWidth + 10.;
+    }
+    // To the right of his own line there is street up to the kerb there, less his half width and a little.
+    static double Room(double Kerb, double HalfWidth) { return Kerb > HalfWidth + 40. ? Kerb - HalfWidth - 40. : 0.; }
+    // In a crossing nobody knows the kerb (0). It runs on from the street behind him to the one beyond, and the nearer of both counts: one who kept to what he had a moment
+    // ago took the corner of a narrower street with him. With a street on one side only he keeps to what he had, and to no more than there is beyond.
+    static bool Between(double Behind, double Beyond) { return Behind > 0. && Beyond > 0.; }
+    static double Room(double Behind, double Beyond, double HalfWidth, double Had)
+    {
+        if (Between(Behind, Beyond)) return Room(Behind < Beyond ? Behind : Beyond, HalfWidth);
+        return Beyond > 0. && Room(Beyond, HalfWidth) < Had ? Room(Beyond, HalfWidth) : Had;
+    }
+    // It fills his lane: as far over as there is street he still has it before him. Rolling on brings him nothing then, and he brakes evenly on his way over, so
+    // that he stands when it is there. The speed from which he can: it goes on coming while he brakes.
+    // One that is on its way back to its own side is so much farther over by the time they meet. For less than two hands' breadths he does not stop, for he may just get by,
+    // and standing askew he would not; but once he has made up his mind he sticks to it a little longer.
+    static bool Full(double Edge, double Shy, double HalfWidth, double Drift, double Meets, bool Was) { return Edge - (Drift < 0. ? Drift * Meets : 0.) + Shy - HalfWidth < (Was ? -15. : -25.); }
+    static double Stands(double Ahead, double Closes)
+    {
+        const double Left = Ahead - 250., Slow = 300., V = Left > 0. ? std::sqrt(Closes * Closes + 2. * Slow * Left) - Closes : 0.;
+        return V > 30. ? V : 0.;
     }
     // Going over briskly he swings out a hand's breadth too far: that much less, if there is room to spare.
     static double Berth(double Edge, double Shy, double HalfWidth) { return Shy > 8. && Fits(Edge, Shy - 8., HalfWidth) ? Shy - 8. : Shy; }

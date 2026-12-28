@@ -27,8 +27,9 @@ void Sort(TArray<FBoard>&& All, TArray<FCanopy>& Into);
 /** In the measure of the world, from Origin on. Paints: one section for each, in this order. Far: the same cloth for a distance, a fifth of the triangles between points that
     are picked from the first, and nowhere much more than a centimetre beside it. */
 FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArrayView<UMaterialInterface*> Paints, FPalmCast* Far = nullptr);
-/** One mesh of both. The second is drawn from where what it is off is less than a point of a picture 1080 lines high, through any lens of up to 90 degrees; the near end of a
-    long canopy counts.
+constexpr double FarOff = 1.2;         // so many centimetres is the second at the most beside the first, along the hem
+/** One mesh of both, for anything that is to be plainer from afar. The second is drawn from where Off, how many centimetres it is beside the first at the most, is less than a point
+    of a picture 1080 lines high, through any lens of up to 90 degrees; the near end of a long thing counts.
     Whoever asks for it keeps it in a UPROPERTY; null when there is nothing in it. */
-UStaticMesh* Mesh(UObject* Outer, const FPalmCast& Near, const FPalmCast& Far, TConstArrayView<UMaterialInterface*> Paints);
+UStaticMesh* Mesh(UObject* Outer, const FPalmCast& Near, const FPalmCast& Far, TConstArrayView<UMaterialInterface*> Paints, double Off = FarOff);
 }

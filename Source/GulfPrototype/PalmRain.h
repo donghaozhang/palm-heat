@@ -32,6 +32,8 @@ public:
     FString Status() const;
 
 private:
+    using FPut = TFunctionRef<void(const FVector (&Corners)[4], const FVector2f (&Spot)[4])>;
+    UStaticMesh* Sew(TFunctionRef<void(FPut)> Fill);
     UStaticMesh* Make(TFunctionRef<void(TFunctionRef<void(const FVector&, const FVector&, const FVector&)>)> Fill);
     UStaticMeshComponent* Place(UStaticMesh* Mesh, const FLinearColor& Tint);
     void Shape(int32 Kind);
@@ -43,6 +45,15 @@ private:
     void MoveRings(UWorld& World, const FVector& Camera, float Rain, float DeltaTime);
     void DropRings();
     void PaintPictures();
+    void Spin();                                            // the meshes and the parts of the finer rain
+    UStaticMesh* Threads(int32 Layer);
+    UStaticMesh* HaloMesh(int32 Size);
+    UStaticMesh* DripMesh(int32 Phase);
+    void MoveThreads(const FVector& Hangs, float Glow, float Lens, float DeltaTime);
+    void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead, float Dark);
+    void MoveHalos(float Rain, float Dark, float DeltaTime);
+    bool Ground(UWorld& World, const FVector& Camera, const FVector& Way, TConstArrayView<double> Offs, const AActor* His, FVector& Out) const;
+    void MoveDrips(UWorld& World, const FVector& Camera, const FVector& Ahead, const AActor* His, float Glow, float DeltaTime);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> Meshes;
@@ -52,6 +63,10 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Rings;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GlowMaterial;
+
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Fine;         // the three layers, then the halos, then the drops on the ground
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FineLooks;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> HaloShapes;
 
     TArray<UStaticMesh*> Shapes[3];             // near, far, splashes: the thick ones, the fine ones, those of a downpour; Meshes keeps them alive
     struct FPuddle { FIntPoint Cell = FIntPoint(MAX_int32, 0); float Share = 0.f; bool bStreet = false; TWeakObjectPtr<UMaterialInstanceDynamic> Look; };
@@ -73,4 +88,24 @@ private:
     bool bSoft = false;
     bool bStreets = false;                      // the streets have their own water: no puddles strewn on them, and smaller rings
     float FarShare = 1.f, LensShown = 1.f;
+
+    // Since then the rain is finer (palm.Rain.Fine, palm.Rain.Splash; 0 = the pieces of before). Three layers of threads as thin as a point of the picture: a few faint ones
+    // before the lens, many behind them, a veil far off. Each hangs in a frame of its own that leans with the gusts. By themselves they are all but dark at night; round the
+    // lamps near the camera there is a little rain in the colour of the lamp. A drop on the ground is a speck for a twentieth of a second and then a ring that opens; far off
+    // only glints are left.
+    static constexpr int32 Layers = 3, MaxHalos = 10, Phases = 4, Drips = Phases + 1, Halo0 = Layers, Drip0 = Layers + MaxHalos;
+    // Rain round a lamp: the same few drops again and again, turned another way each time they are through.
+    struct FHalo { TWeakObjectPtr<class ULocalLightComponent> Lamp; FVector At = FVector::ZeroVector; FLinearColor Tint = FLinearColor::Black; float Reach = 0.f, Share = 0.f, Shown = -1.f; int32 Size = INDEX_NONE; bool bWanted = false; double Yaw = 0., Gone = 0.; };
+    struct FFound { double Away = 0.; TWeakObjectPtr<ULocalLightComponent> Lamp; };
+    TArray<FHalo> Halos;
+    TArray<FFound> Found;
+    TMap<TWeakObjectPtr<ULocalLightComponent>, bool> Skies;     // whether it rains round a lamp
+    FVector Eyes[Layers] = {}, HungAt = FVector::ZeroVector, DripAt[2] = {};    // where the camera is in the frame of each layer
+    FTransform Falls[Phases];
+    FLinearColor Shine = FLinearColor::Black, ShineNow = FLinearColor::Black, ShineShown = FLinearColor::Black;   // what the lamps give the rain round the camera
+    float DripShare[2] = {}, ThreadShown[Layers] = {}, FineLens = 0.f, NextDrip = 0.f;
+    double Blows = 0.;
+    FQuat Leans = FQuat::Identity;
+    int32 LampAt = 0, Quads = 0;
+    bool bFine = false, bDrips = false, bDripGround[2] = {};
 };

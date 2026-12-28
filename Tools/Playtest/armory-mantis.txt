@@ -70,6 +70,9 @@ wait .32
 wait 2.23
 shot after
 wait .32
+# Where he struck there is a gap now, and by how he breathes the stem goes through it. So he steps beside it.
+go 3128 5055 247 24
+wait 1.54
 tap LeftMouseButton
 wait 1.39
 shot repeat

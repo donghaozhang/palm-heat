@@ -281,6 +281,59 @@ inline std::vector<FRim> Rims(const std::vector<FVec>& P, const std::vector<int>
     return Is;
 }
 
+/** The circle that a bend is a part of. Out: from its middle to the middle of the bend. */
+struct FBow
+{
+    FVec Middle, Out;
+    double Radius = 0.;
+    /** A place on it: so far to the right along the circle, so high, so far out from it. */
+    FVec To(double R, double Z, double O) const { const double A = R / Radius; const FVec Way = Out * std::cos(A) + (Out ^ Up) * std::sin(A); return {Middle.X + Way.X * (Radius + O), Middle.Y + Way.Y * (Radius + O), Z}; }
+};
+
+/** Finds it. False when what bends is no part of a circle. */
+inline bool Bow(const FRim& Rim, FBow& Is)
+{
+    std::vector<FVec> On;
+    for (size_t K = 1; K < Rim.Sides(); ++K) if ((Rim.Looks[K - 1] | Rim.Looks[K]) > .9) On.push_back(Rim.At[K]);
+    if (On.size() < 6 || Rim.Bend < 40.) return false;
+    // The least squares of X * X + Y * Y = A * X + B * Y + C, from the first of them.
+    const FVec O = On[0];
+    double M[3][4] = {};
+    for (const FVec& Each : On)
+    {
+        const double V[3] = {Each.X - O.X, Each.Y - O.Y, 1.}, Q = V[0] * V[0] + V[1] * V[1];
+        for (int I = 0; I < 3; ++I) { for (int K = 0; K < 3; ++K) M[I][K] += V[I] * V[K]; M[I][3] += V[I] * Q; }
+    }
+    for (int I = 0; I < 3; ++I)
+    {
+        int Best = I;
+        for (int K = I + 1; K < 3; ++K) if (std::abs(M[K][I]) > std::abs(M[Best][I])) Best = K;
+        if (std::abs(M[Best][I]) < 1.e-6) return false;
+        for (int K = 0; K < 4; ++K) std::swap(M[I][K], M[Best][K]);
+        for (int J = 0; J < 3; ++J) if (J != I) { const double F = M[J][I] / M[I][I]; for (int K = I; K < 4; ++K) M[J][K] -= F * M[I][K]; }
+    }
+    const double A = M[0][3] / M[0][0] * .5, B = M[1][3] / M[1][1] * .5, C = M[2][3] / M[2][2];
+    Is.Middle = {O.X + A, O.Y + B, O.Z};
+    Is.Radius = std::sqrt(std::max(0., C + A * A + B * B));
+    FVec Way;
+    for (const FVec& Each : On) { const FVec To = Each - Is.Middle; if (std::abs(To.Size() - Is.Radius) > .5) return false; Way = Way + To; }
+    Is.Out = Way.Unit();
+    return Is.Radius > 60. && Is.Radius < 2000. && Way.Size() > 1.;
+}
+
+/** The same wall laid flat, so that Holes reads its openings: how far it stands out from the circle along X, and how far to the left it is along Y. */
+inline std::vector<FVec> Unroll(const std::vector<FVec>& P, const FBow& Is)
+{
+    std::vector<FVec> Flat;
+    Flat.reserve(P.size());
+    for (const FVec& Each : P)
+    {
+        const FVec To = Each - Is.Middle;
+        Flat.push_back({std::sqrt(To.X * To.X + To.Y * To.Y) - Is.Radius, -std::atan2(To | (Is.Out ^ Up), To | Is.Out) * Is.Radius, Each.Z});
+    }
+    return Flat;
+}
+
 /** The outline of an upright post, seen from above, counter-clockwise. Share: how far up it is cut, half way unless said. Empty when it is no post. */
 inline std::vector<FVec> Section(const std::vector<FVec>& P, const std::vector<int>& Tris, double Share = .53)
 {
@@ -391,6 +444,54 @@ struct FSpot
     FVec To(double R, double U, double O) const { return At + Right * R + Up * U + Out * O; }
 };
 
+/** Lays what was drawn on a flat wall round a bend. On that wall X is out, Y to the left and Z up, from At, which stands on the circle. It is cut into short bits along the wall, or it would go straight through the bend. */
+inline void Roll(FShape& On, const FShape& Flat, const FSpot& At, double Radius)
+{
+    const double Step = std::sqrt(Radius);              // no bit of it is off the circle by more than an eighth of a cm
+    const auto Between = [](const FShape::FCorner& A, const FShape::FCorner& B, double T)
+    {
+        FShape::FCorner C;
+        C.P = A.P + (B.P - A.P) * T; C.N = A.N + (B.N - A.N) * T; C.T = A.T + (B.T - A.T) * T;
+        C.U = A.U + (B.U - A.U) * T; C.V = A.V + (B.V - A.V) * T;
+        return C;
+    };
+    const auto Round = [&](FShape::FCorner C)
+    {
+        const double A = -C.P.Y / Radius;
+        const FVec Out = At.Out * std::cos(A) + At.Right * std::sin(A), Right = At.Right * std::cos(A) - At.Out * std::sin(A);
+        const auto Turn = [&](const FVec& V) { return Out * V.X - Right * V.Y + Up * V.Z; };
+        C.P = At.At - At.Out * Radius + Out * (Radius + C.P.X) + Up * C.P.Z;
+        C.N = Turn(C.N).Unit(); C.T = Turn(C.T).Unit();
+        return C;
+    };
+    std::vector<FShape::FCorner> Is, Cut;
+    for (size_t I = 0; I + 2 < Flat.Corners.size(); I += 3)
+    {
+        const double Y[] = {Flat.Corners[I].P.Y, Flat.Corners[I + 1].P.Y, Flat.Corners[I + 2].P.Y};
+        const int First = int(std::floor(std::min({Y[0], Y[1], Y[2]}) / Step + 1.e-6)), Last = std::max(First, int(std::ceil(std::max({Y[0], Y[1], Y[2]}) / Step - 1.e-6)) - 1);
+        for (int S = First; S <= Last; ++S)
+        {
+            Is.assign(Flat.Corners.begin() + long(I), Flat.Corners.begin() + long(I) + 3);
+            for (const double Hand : {1., -1.})
+            {
+                // What lies on this side of the cut stays.
+                const double Edge = (Hand > 0. ? S : S + 1) * Step;
+                if ((Hand > 0. && S == First) || (Hand < 0. && S == Last)) continue;
+                Cut.clear();
+                for (size_t K = 0; K < Is.size(); ++K)
+                {
+                    const FShape::FCorner &A = Is[K], &B = Is[(K + 1) % Is.size()];
+                    const double Da = (A.P.Y - Edge) * Hand, Db = (B.P.Y - Edge) * Hand;
+                    if (Da >= 0.) Cut.push_back(A);
+                    if ((Da > 0. && Db < 0.) || (Da < 0. && Db > 0.)) Cut.push_back(Between(A, B, Da / (Da - Db)));
+                }
+                Is.swap(Cut);
+            }
+            for (size_t K = 2; K < Is.size(); ++K) On.Tri(Round(Is[0]), Round(Is[K - 1]), Round(Is[K]));
+        }
+    }
+}
+
 struct FCasing
 {
     double W = 100., H = 100.;              // of the opening. At is the middle of its foot
@@ -461,11 +562,51 @@ inline void Casing(FShape& On, const FSpot& Is, const FCasing& How)
     }
 }
 
-/** Round a round pane. At: its middle on the wall. Pane: how large it is, Ring: how large the flat ring is that the map has round it. Glass: how far out it lies. */
-inline void Porthole(FShape& On, const FSpot& Is, double Pane, double Ring, double Glass, double Past)
+/** What makes an opening look as deep as it is, where no sun casts a shadow: its sides behind the moulding get darker inwards, its frame is dark along its edges, most of all under its head, and so is the wall under its sill.
+    It lies on the lower half of the dust's picture, from .53, the darkest, to .97, where there is nothing. Deep: how far behind the wall the frame stands. */
+inline void Shade(FShape& On, const FSpot& Is, const FCasing& How, double Deep, bool bUnder)
+{
+    constexpr double Least = .97;
+    const double Hw = How.W * .5, S = How.Size;
+    const auto Panel = [&](const FVec& Looks, const FVec& A, double Va, const FVec& B, double Vb, const FVec& C, double Vc, const FVec& D, double Vd)
+    {
+        const auto Corner = [&](const FVec& P, double V) { FShape::FCorner K; K.P = Is.To(P.X, P.Y, P.Z); K.N = Is.Right * Looks.X + Up * Looks.Y + Is.Out * Looks.Z; K.T = Is.Right; K.U = (P.X + P.Y) / Sheet; K.V = V; return K; };
+        On.Quad(Corner(A, Va), Corner(B, Vb), Corner(C, Vc), Corner(D, Vd));
+    };
+    // To the right, up, out.
+    if (Deep > How.Deep + 2.5)
+    {
+        const double A = -How.Deep + .3, B = -Deep + .6;
+        Panel({1., 0., 0.}, {-Hw + .4, 0., A}, .82, {-Hw + .4, How.H, A}, .78, {-Hw + .4, How.H, B}, .57, {-Hw + .4, 0., B}, .62);
+        Panel({-1., 0., 0.}, {Hw - .4, 0., A}, .82, {Hw - .4, How.H, A}, .78, {Hw - .4, How.H, B}, .57, {Hw - .4, 0., B}, .62);
+        Panel({0., -1., 0.}, {-Hw, How.H - .4, A}, .74, {Hw, How.H - .4, A}, .74, {Hw, How.H - .4, B}, .54, {-Hw, How.H - .4, B}, .54);
+    }
+    if (Deep > 3.)
+    {
+        const double Much = std::min(1.2, .45 + Deep / 28.), Top = std::min(std::max(How.H * .13, 7.), 20.) * Much, Side = std::min(std::max(How.W * .08, 4.), 12.) * Much, O = -Deep + .7, H = How.H;
+        Panel({0., 0., 1.}, {-Hw, H, O}, .55, {Hw, H, O}, .55, {Hw - Side, H - Top, O}, Least, {-Hw + Side, H - Top, O}, Least);
+        Panel({0., 0., 1.}, {-Hw, 0., O}, .7, {-Hw, H, O}, .58, {-Hw + Side, H - Top, O}, Least, {-Hw + Side, 0., O}, Least);
+        Panel({0., 0., 1.}, {Hw, 0., O}, .7, {Hw, H, O}, .58, {Hw - Side, H - Top, O}, Least, {Hw - Side, 0., O}, Least);
+    }
+    // Beside the moulding, a hand's breadth that lifts it off the wall.
+    const double Band = 12.2 * S;
+    for (const double Hand : {-1., 1.}) if (Hand < 0. ? How.bLeft : How.bRight)
+        Panel({0., 0., 1.}, {Hand * (Hw + Band), 0., .7}, .74, {Hand * (Hw + Band), How.H + Band, .7}, .74, {Hand * (Hw + Band + 5.), How.H + Band, .7}, Least, {Hand * (Hw + Band + 5.), 0., .7}, Least);
+    if (How.bSill && bUnder)
+    {
+        const double L = -(How.bLeft ? Hw + Band + 3. : Hw), R = How.bRight ? Hw + Band + 3. : Hw, A = -7.8, B = -25.;
+        const double Vl = How.bLeft ? Least : .56, Vr = How.bRight ? Least : .56;
+        Panel({0., 0., 1.}, {L + 9., A, .7}, .56, {R - 9., A, .7}, .56, {R - 13., B, .7}, Least, {L + 13., B, .7}, Least);
+        Panel({0., 0., 1.}, {L, A, .7}, Vl, {L + 9., A, .7}, .56, {L + 13., B, .7}, Least, {L, B, .7}, Least);
+        Panel({0., 0., 1.}, {R, A, .7}, Vr, {R - 9., A, .7}, .56, {R - 13., B, .7}, Least, {R, B, .7}, Least);
+    }
+}
+
+/** Round a round pane. At: its middle on the wall. Pane: how large it is, Ring: how large the flat ring is that the map has round it. Glass: how far out it lies. Stand: how far the ring stands out before it. */
+inline void Porthole(FShape& On, const FSpot& Is, double Pane, double Ring, double Glass, double Past, double Stand = 8.5)
 {
     const int Sides = Ring > 90. ? 72 : Ring > 70. ? 60 : 48;
-    const double S = std::min(1., (Ring - Pane) / 20. + .1), R = Ring - Pane, F = Glass + 8.5 * (.6 + .4 * S);
+    const double S = std::min(1., (Ring - Pane) / 20. + .1), R = Ring - Pane, F = std::max(Glass + Stand * (.6 + .4 * S), 8.3);
     const std::vector<FKnot> Line = {{-1.6, Glass - 1.}, {-1.6, F - 1.6}, {-1., F, true}, {.8, F + 1.2, true}, {2.6, F + 1.5}, {R * .52, F + 1.5}, {R * .52 + 1.2, F + .3, true}, {R * .52 + 1.6, F - 2.4}, {R * .52 + 3.2, F - 3.6}, {R * .86, F - 3.6}, {R * .86 + 1.4, F - 4.8, true},
         {R + 1.6, 3.4, true}, {R + 2.2, 1.8}, {R + 2.2, -.8}};
     std::vector<FStation> Way;
@@ -481,6 +622,30 @@ inline void Porthole(FShape& On, const FSpot& Is, double Pane, double Ring, doub
         Way.push_back(At);
     }
     Sweep(On, Way, Line, 8. + std::fmod(Past * .31, 60.));
+}
+
+/** The shadow of that ring: on the pane inside it, widest under its head, and on the wall round it, widest below. */
+inline void PortholeShade(FShape& On, const FSpot& Is, double Pane, double Ring, double Glass)
+{
+    constexpr int Sides = 40;
+    const auto Corner = [&](int I, double R, double O, double V)
+    {
+        const double A = 2. * 3.14159265358979 * I / Sides;
+        const FVec Way = Is.Right * std::sin(A) + Up * std::cos(A);
+        FShape::FCorner C;
+        C.P = Is.At + Way * R + Is.Out * O; C.N = Is.Out; C.T = Is.Right; C.U = double(I) / Sides; C.V = V;
+        return C;
+    };
+    const auto Top = [](int I) { return std::cos(2. * 3.14159265358979 * I / Sides); };
+    const double Wide = std::min(Pane * .2, 13.);
+    for (int I = 0; I < Sides; ++I)
+    {
+        const int K = I + 1;
+        const auto In = [&](int J) { return Pane - Wide * (.62 + .38 * Top(J)); };
+        On.Quad(Corner(I, Pane - .5, Glass + .5, .63 - .08 * Top(I)), Corner(K, Pane - .5, Glass + .5, .63 - .08 * Top(K)), Corner(K, In(K), Glass + .5, .97), Corner(I, In(I), Glass + .5, .97));
+        const auto Off = [&](int J) { return Ring + 1.8 + 6.5 - 3.5 * Top(J); };
+        On.Quad(Corner(I, Ring + 1.8, .7, .68 + .08 * Top(I)), Corner(K, Ring + 1.8, .7, .68 + .08 * Top(K)), Corner(K, Off(K), .7, .97), Corner(I, Off(I), .7, .97));
+    }
 }
 
 /** Along the foot of a wall. Way: where it stands on the ground, from its left end to the right, each with the way the wall looks there. High and Proud in cm. */
@@ -534,8 +699,7 @@ inline void SkirtingRound(FShape& On, const std::vector<FVec>& Way, const std::v
 {
     if (Way.size() < 2 || Sides.empty()) return;
     const std::vector<FKnot> Line = {{-3., Proud}, {High - 2.2, Proud}, {High - 1.2, Proud - .35, true}, {High - .4, Proud - 1.1, true}, {High + .5, -.6}};
-    // A low one shows the lower part of the picture, so that the splashes on it are as large as on a high one.
-    Follow(On, Way, Sides, Line, Past, Sheet * .742, Sheet * (.742 - .227 * std::min(1., (High + 3.) / 31.)), bRing);
+    Follow(On, Way, Sides, Line, Past, Sheet * .742, Sheet * .515, bRing);
     if (bRing) return;
     double Long = 0.;
     for (size_t I = 1; I < Way.size(); ++I) Long += (Way[I] - Way[I - 1]).Size();

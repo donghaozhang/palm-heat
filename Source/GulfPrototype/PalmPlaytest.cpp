@@ -40,6 +40,8 @@
 //   say text                     a line for the log
 //   frontage 0 39800             dump visible mesh bounds and pedestrian sight lines along the avenue to the test folder
 //   repeat 3 ... end             the steps between them, three times
+// For whoever reads the log afterwards: each press of F, each "go" and "fresh" and each end of an "until" also says how he stood then (PALM_PLAYTEST key, go,
+// fresh, state). Tools/Playtest/check_boarding.py tells an arrest in the middle of a step from a step that failed with these lines. They change nothing.
 #include "GulfCharacter.h"
 #include "PalmMap.h"
 
@@ -73,6 +75,7 @@
 #include "PalmPoliceDoor.h"
 #include "PalmPopulation.h"
 #include "PalmRoster.h"
+#include "PalmStagger.h"
 #include "PalmVehicle.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -406,6 +409,7 @@ private:
         const bool bDown = Step.What == TEXT("down");
         if (bDown || Step.What == TEXT("up"))
         {
+            if (bDown && Step.Args.Contains(TEXT("F"))) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST key line=%d F %s"), Step.Line, *Standing(PC));
             for (const FString& Key : Step.Args)
                 PC.InputKey(FInputKeyEventArgs::CreateSimulated(FKey(*Key), bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
         }
@@ -476,6 +480,9 @@ private:
         else if (Step.What == TEXT("go"))
         {
             const FRotator Facing(0., Step.Number(3), 0.);
+            if (const APawn* Pawn = PC.GetPawn())       // after an arrest it is he who goes and not his car: the next round looks for it here in vain
+                UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST go line=%d moves=%s to=%.0f,%.0f,%.0f %s"), Step.Line, Cast<APalmVehicle>(Pawn) ? TEXT("car") : TEXT("him"),
+                    Step.Number(0), Step.Number(1), Step.Number(2), *Standing(PC));
             if (APawn* Pawn = PC.GetPawn()) Pawn->TeleportTo(FVector(Step.Number(0), Step.Number(1), Step.Number(2)), Facing);
             PC.SetControlRotation(Facing);
         }
@@ -501,13 +508,16 @@ private:
             if (auto* Hero = Cast<AGulfCharacter>(PC.GetPawn()))
                 while (Hero->GetGrenades() < 3) Hero->AddPickup(TEXT("ammo"));
             // Knocked out here and let out of the clinic: the game's own way back, so nothing in here has to know what a new life resets.
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST fresh line=%d knocks him out on purpose %s"), Step.Line, *Standing(PC));
             UGameplayStatics::ApplyDamage(PC.GetPawn(), 1.e6f, nullptr, nullptr, nullptr);
             Until = Now + 5.5;
         }
         else if (Step.What == TEXT("fresh car"))
         {
-            if (FirstCar.IsValid() && !FirstCar->GetDriverCharacter() && !FirstCar->IsBoarding())
-                FirstCar->SetActorTransform(FirstPlace, false, nullptr, ETeleportType::TeleportPhysics);
+            const bool bBack = FirstCar.IsValid() && !FirstCar->GetDriverCharacter() && !FirstCar->IsBoarding();
+            if (bBack) FirstCar->SetActorTransform(FirstPlace, false, nullptr, ETeleportType::TeleportPhysics);
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST fresh line=%d first_car=%s back=%d %s"), Step.Line,
+                FirstCar.IsValid() ? *FirstCar->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : TEXT("none"), bBack ? 1 : 0, *Standing(PC));
         }
         else if (Step.What == TEXT("axis")) Sticks.Add({ FKey(*Step.Args[0]), float(Step.Number(1)), Now + Step.Number(2) });
         else if (Step.What == TEXT("drive"))
@@ -595,6 +605,7 @@ private:
             Until = Now;
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST drive line=%d %s after=%.2f at=%s kmh=%.0f"), DriveLine, bThere ? TEXT("there") : TEXT("late"), Now - DriveBegan,
                 Pawn ? *Pawn->GetActorLocation().ToCompactString() : TEXT("-"), Car ? Car->GetSpeedKmh() : 0.f);
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST state line=%d drive %s %s"), DriveLine, bThere ? TEXT("there") : TEXT("late"), *Standing(PC));
             return;
         }
         const double To = FMath::RadiansToDegrees(FMath::Atan2(Left.Y, Left.X));
@@ -611,6 +622,37 @@ private:
         const double Want = DrivePace * FMath::GetMappedRangeValueClamped(FVector2D(12., 60.), FVector2D(1., .5), FMath::Abs(Off));
         Push(EKeys::Gamepad_LeftX, FMath::Clamp((Off + .25 * Turning) / 20., -1., 1.));
         Push(EKeys::Gamepad_LeftY, Fast < Want ? FMath::Clamp((Want - Fast) / 10., .15, 1.) : Fast > Want + 8. ? -FMath::Clamp((Fast - Want) / 25., .2, 1.) : 0.);
+    }
+
+    /** How he stands at this moment: why a key or a wait may have come to nothing. It only looks. */
+    static FString Standing(const APlayerController& PC)
+    {
+        const APawn* const Pawn = PC.GetPawn();
+        UWorld* const World = PC.GetWorld();
+        if (!Pawn || !World) return TEXT("pawn=none");
+        const double Now = World->GetTimeSeconds();
+        const auto* const Car = Cast<APalmVehicle>(Pawn);
+        const auto* const Hero = Cast<AGulfCharacter>(Car ? Car->GetDriverCharacter() : Pawn);
+        // On his way in he is still the pawn: the car that has him for its driver says so.
+        FString Boards = Car && Car->IsBoarding() ? Car->GetDisplayName() : FString();
+        float Cuff = 0.f;
+        if (!Car)
+        {
+            for (const auto& Each : UPalmRoster::Cars(World))
+                if (const APalmVehicle* V = Each.Get(); V && V->IsBoarding() && V->GetDriverCharacter() == Pawn) Boards = V->GetDisplayName();
+            for (const auto& Who : UPalmRoster::People(World))
+                if (const auto* Officer = Cast<APalmPed>(Who.Get()); Officer && !Officer->IsHidden()) Cuff = FMath::Max(Cuff, Officer->ArrestPressure(Now));
+        }
+        // "reach": the car F would take. "near": the nearest one that would do within thirty metres, and how far off its middle is.
+        const APalmVehicle* const Reach = Hero && !Car ? APalmVehicle::FindNearest(Hero) : nullptr;
+        const APalmVehicle* const Near = Reach ? Reach : Hero && !Car ? APalmVehicle::FindNearest(Hero, 3000.f) : nullptr;
+        const FVector At = Pawn->GetActorLocation();
+        return FString::Printf(TEXT("car=%s boards=%s walks_to_it=%d reach=%s near=%s near_m=%.1f dead=%d down=%d unsteady=%.2f cuff=%.2f wanted=%d restarts=%u at=%.0f,%.0f,%.0f t=%.3f"),
+            Car ? *Car->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : TEXT("-"), Boards.IsEmpty() ? TEXT("-") : *Boards.Replace(TEXT(" "), TEXT("_")),
+            Hero && Hero->IsBoardWalking() ? 1 : 0, Reach ? *Reach->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : TEXT("-"),
+            Near ? *Near->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : TEXT("-"), Near ? FVector::Dist2D(Near->GetActorLocation(), At) * .01 : -1.,
+            Hero && Hero->IsDead() ? 1 : 0, Hero && PalmStagger::IsDown(*Hero) ? 1 : 0, Hero ? PalmStagger::Unsteady(*Hero) : 0.f, Cuff,
+            Hero ? Hero->GetWantedLevel() : 0, Hero ? Hero->GetRestarts() : 0u, At.X, At.Y, At.Z, Now);
     }
 
     /** What the script waits for has come, or it is too late for it: the next step's turn. */
@@ -654,6 +696,7 @@ private:
         else bCome = Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
         if (!bCome && Now < AwaitUntil) return;
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST until line=%d %s %s after=%.2f"), AwaitLine, *Awaited, bCome ? TEXT("there") : TEXT("late"), Now - AwaitBegan);
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST state line=%d %s %s %s"), AwaitLine, *Awaited, bCome ? TEXT("there") : TEXT("late"), *Standing(PC));
         Awaited.Reset();
         Until = Now;
     }

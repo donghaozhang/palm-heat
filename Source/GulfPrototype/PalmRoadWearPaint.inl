@@ -5,8 +5,18 @@ namespace PalmWearPaint
 {
 // A lane: where it lies and from where to where, the way the cars go on it, and whether they wait at the end of it.
 struct FRun { float Wide = 0.f, From = 0.f, To = 0.f, Way = 1.f; bool bStops = false; float End() const { return Way > 0.f ? To : From; } };
+enum class EFor : uint8 { Street, Tile, Lid };
 struct FJob
 {
+    EFor For = EFor::Street;        // a whole piece of road; ten metres of it for whoever stands there, seams only; one cover
+    int32 Which = 0;                // added up: 1 tracks of our own, 2 seams that break off and run over, 4 covers of which none is like the other
+    uint32 Key = 0;
+    float Left = 0.f, Long = 0.f;   // where along the piece the picture begins and how much of it there is
+    TArray<FLid> Lids;
+    int32 Seams = 0;
+    float Metres = 0.f;
+    bool bEmpty = false;
+    PalmPicture::FSizes Sheen, Relief;
     TArray<FRun> Runs;
     float HalfLong = 0.f, HalfWide = 0.f;
     int32 Road = 0, Seed = 0;       // the seed comes with the lane: a street of several pieces goes on over the joints
@@ -30,7 +40,7 @@ struct FCanvas
     TArray<FVector4f> At;
     float StepL, StepW;
 
-    explicit FCanvas(const FJob& InJob) : Job(InJob), StepL(2.f * InJob.HalfLong / InJob.Size.X), StepW(2.f * InJob.HalfWide / InJob.Size.Y) { At.SetNumZeroed(Job.Size.X * Job.Size.Y); }
+    explicit FCanvas(const FJob& InJob) : Job(InJob), StepL(InJob.Long / InJob.Size.X), StepW(2.f * InJob.HalfWide / InJob.Size.Y) { At.SetNumZeroed(Job.Size.X * Job.Size.Y); }
     void Dab(int32 I, const FVector3f& C, float A)
     {
         FVector4f& P = At[I];
@@ -39,11 +49,11 @@ struct FCanvas
     }
     template <typename FCover> void Each(float L0, float L1, float W0, float W1, const FVector3f& C, FCover&& Cover)
     {
-        const int32 U0 = FMath::Max(FMath::FloorToInt32((L0 + Job.HalfLong) / StepL) - 1, 0), U1 = FMath::Min(FMath::FloorToInt32((L1 + Job.HalfLong) / StepL) + 1, Job.Size.X - 1);
+        const int32 U0 = FMath::Max(FMath::FloorToInt32((L0 - Job.Left) / StepL) - 1, 0), U1 = FMath::Min(FMath::FloorToInt32((L1 - Job.Left) / StepL) + 1, Job.Size.X - 1);
         const int32 V0 = FMath::Max(FMath::FloorToInt32((W0 + Job.HalfWide) / StepW) - 1, 0), V1 = FMath::Min(FMath::FloorToInt32((W1 + Job.HalfWide) / StepW) + 1, Job.Size.Y - 1);
         for (int32 V = V0; V <= V1; ++V)
             for (int32 U = U0; U <= U1; ++U)
-                if (const float A = Cover((U + .5f) * StepL - Job.HalfLong, (V + .5f) * StepW - Job.HalfWide); A > .004f) Dab(V * Job.Size.X + U, C, FMath::Min(A, 1.f));
+                if (const float A = Cover((U + .5f) * StepL + Job.Left, (V + .5f) * StepW - Job.HalfWide); A > .004f) Dab(V * Job.Size.X + U, C, FMath::Min(A, 1.f));
     }
     // A stroke; a line thinner than a point of the picture gets fainter instead of ragged. It ends square, so that pieces of a bent one do not lie on each other.
     template <typename FShade> void Stroke(float La, float Wa, float Lb, float Wb, float Half, const FVector3f& C, FShade&& Shade)
@@ -57,14 +67,35 @@ struct FCanvas
             return In > 0.f ? In * Thin * Shade(L, W) : 0.f;
         });
     }
+    // A seam that men have filled with hot tar: nowhere quite as wide as a hand further on, gone where it has come loose, run over to one side where there was too much of it.
+    // Before is how far along the seam this piece of it begins, so that a bent one is one seam.
+    void Seal(float La, float Wa, float Lb, float Wb, float Half, float Own, float Before = 0.f)
+    {
+        const float Dl = Lb - La, Dw = Wb - Wa, Far = FMath::Max(FMath::Sqrt(Dl * Dl + Dw * Dw), .01f), Soft = (FMath::Abs(Dw) * StepL + FMath::Abs(Dl) * StepW) / Far;
+        const float Pad = 3.3f * Half + Soft, Way = FMath::Frac(Own * .37f) < .5f ? -1.f : 1.f;
+        Each(FMath::Min(La, Lb) - Pad, FMath::Max(La, Lb) + Pad, FMath::Min(Wa, Wb) - Pad, FMath::Max(Wa, Wb) + Pad, Tar, [&](float L, float W)
+        {
+            const float T = ((L - La) * Dl + (W - Wa) * Dw) / Far, Off = ((L - La) * Dw - (W - Wa) * Dl) / Far, S = Before + T;
+            if (T < 0.f || T >= Far || FMath::Abs(Off) > Pad) return 0.f;
+            const float Loose = FMath::SmoothStep(.26f, .55f, PalmWaterPaint::Noise(S / 105.f, Own, 71) + .3f * PalmWaterPaint::Noise(S / 11.f, Own + Off / 7.f, 72));
+            const float Ran = Off * Way > 0.f ? 1.7f * Half * FMath::SmoothStep(.22f, .7f, PalmWaterPaint::Noise(S / 37.f, Own, 73)) : 0.f;
+            const float Wide = Half * (1.f + .34f * PalmWaterPaint::Noise(S / 29.f, Own, 35) + .16f * PalmWaterPaint::Noise(S / 6.f, Own + Off / 8.f, 36)) + Ran, Is = FMath::Max(Wide, Soft * .5f);
+            return FMath::Clamp(.5f + (Is - FMath::Abs(Off)) / Soft, 0.f, 1.f) * (Wide / Is) * .93f * (1.f - .95f * Loose);
+        });
+    }
 };
 
 float Hill(float X, float Y, uint32 Seed) { return PalmWaterPaint::Noise(X, Y, Seed); }
 float Hills(float X, float Y, uint32 Seed, int32 Count) { return PalmWaterPaint::Layers(X, Y, Seed, Count); }
 float Rise(float From, float To, float X) { return FMath::SmoothStep(From, To, X); }
 
+// What the wheels of one lane have done to the road at one place along it. Left and right have each their own width and depth, both of them wander, and here and there the
+// twin wheels of lorries have worn a second, fainter pair outside.
+struct FWays { float Middle = 0.f, Half = 0.f, Wide[2] = {}, Deep[2] = {}, Lorry = 0.f, Drip = 0.f, Spread = 0.f; };
+const FVector3f Rolled(.0235f, .0230f, .0228f);
+
 // The tracks the wheels have polished, the dark strip between them where engines drip, soot along the kerb.
-void Years(FCanvas& Canvas)
+void Years(FCanvas& Canvas, FJob& Out)
 {
     const FJob& Job = Canvas.Job;
     // On is for each lane, one column after the other. Tracks go on over a crossing, fainter, to its middle, where those of the next piece begin. Street is the most of the
@@ -82,6 +113,38 @@ void Years(FCanvas& Canvas)
             On[K * Job.Size.X + U] = FMath::Max(Is, .6f * Over);
             Street[U] = FMath::Max(Street[U], Is);
         }
+    const bool bRolled = (Job.Which & 1) != 0;
+    const FIntPoint Coarse(FMath::Max(Job.Size.X / 4, 1), FMath::Max(Job.Size.Y / 2, 1));
+    TArray<FWays> Ways;
+    TArray<float> Shine;        // how smooth: a point of it is four of the picture along and two across
+    if (bRolled)
+    {
+        Ways.SetNum(Job.Runs.Num() * Job.Size.X);
+        Shine.SetNumZeroed(Coarse.X * Coarse.Y);
+        for (int32 K = 0; K < Job.Runs.Num(); ++K)
+        {
+            const FRun& R = Job.Runs[K];
+            Out.Metres += (R.To - R.From) / 100.f;
+            for (int32 U = 0; U < Job.Size.X; ++U)
+            {
+                const float L = (U + .5f) * Canvas.StepL - Job.HalfLong, S = L - Start, Own = K * 3.7f + Job.Seed * 1.9f;
+                // Heavier where cars brake and stand before a crossing, and a little where they set off again behind one.
+                const float Wait = R.bStops ? FMath::Exp(-FMath::Abs(L - R.End()) / 1100.f) : 0.f, Go = FMath::Exp(-FMath::Abs(L - (R.Way > 0.f ? R.From : R.To)) / 800.f);
+                FWays& X = Ways[K * Job.Size.X + U];
+                X.Middle = R.Wide + 13.f * Hill(S / 1100.f, Own, 13) + 6.f * Hill(S / 390.f, Own, 53);
+                X.Half = 80.f + 5.f * Hill(S / 1700.f, Own, 55);
+                for (int32 Side = 0; Side < 2; ++Side)
+                {
+                    const float Mine = Own + 31.f * Side;
+                    X.Wide[Side] = (20.f + 4.f * Wait) * (1.f + .45f * Hill(S / 830.f, Mine, 57));
+                    X.Deep[Side] = FMath::Max(.50f + .28f * Hill(S / 640.f, Mine, 59) + .14f * Hill(S / 170.f, Mine, 60), .10f) * (1.f + .70f * Wait + .35f * Go);
+                }
+                X.Lorry = .24f * Rise(0.f, .55f, Hill(S / 2100.f, Own, 61));
+                X.Drip = FMath::Max(.50f + .28f * Hills(S / 560.f, Own, 19, 2) + .30f * Wait, .12f);
+                X.Spread = 29.f + 9.f * Hill(S / 700.f, Own, 63);
+            }
+        }
+    }
     for (int32 V = 0; V < Job.Size.Y; ++V)
         for (int32 U = 0; U < Job.Size.X; ++U)
         {
@@ -89,7 +152,19 @@ void Years(FCanvas& Canvas)
             const int32 I = V * Job.Size.X + U;
             const float Fine = Hills(S / 40.f, W / 24.f, 5 + Job.Seed, 2), Broad = Hills(S / 420.f, W / 260.f, 9 + Job.Seed, 2);
             Canvas.Dab(I, Soot, .16f * Street[U] * Rise(.05f, .7f, Broad + .3f * Fine));
-            for (int32 K = 0; K < Job.Runs.Num(); ++K)
+            for (int32 K = 0; bRolled && K < Job.Runs.Num(); ++K)
+            {
+                const FWays& X = Ways[K * Job.Size.X + U];
+                const float Here = On[K * Job.Size.X + U], Off = W - X.Middle, Out1 = FMath::Abs(Off) - X.Half;
+                if (Here <= .01f || Out1 > 100.f) continue;
+                const int32 Side = Off > 0.f ? 1 : 0;       // the outer flank is the softer one
+                const float Track = (FMath::Exp(-FMath::Square(Out1 / (X.Wide[Side] * (Out1 > 0.f ? 1.35f : 1.f)))) * X.Deep[Side] + X.Lorry * FMath::Exp(-FMath::Square((Out1 - 29.f) / 13.f))) * (1.f + .55f * Fine);
+                const float Drip = FMath::Exp(-FMath::Square(Off / X.Spread)) * X.Drip * (1.f + .8f * Fine);
+                if (Track > .01f) Canvas.Dab(I, Rolled, FMath::Clamp(Track, 0.f, .78f) * Here);
+                if (Drip > .01f) Canvas.Dab(I, Oil, FMath::Clamp(Drip, 0.f, .85f) * Here);
+                Shine[FMath::Min(V / 2, Coarse.Y - 1) * Coarse.X + FMath::Min(U / 4, Coarse.X - 1)] += .125f * Here * FMath::Clamp(1.05f * Track + .3f * Drip, 0.f, 1.f);
+            }
+            for (int32 K = 0; !bRolled && K < Job.Runs.Num(); ++K)
             {
                 const FRun& R = Job.Runs[K];
                 const float Here = On[K * Job.Size.X + U], Own = K * 3.7f + Job.Seed * 1.9f, Off = W - R.Wide - 13.f * Hill(S / 1100.f, Own, 13);
@@ -103,6 +178,134 @@ void Years(FCanvas& Canvas)
             const float Side = Job.HalfWide - FMath::Abs(W);
             Canvas.Dab(I, Soot, Street[U] * FMath::Clamp(.42f * FMath::Exp(-Side / 34.f) * (1.f + .9f * Broad + .5f * Fine), 0.f, .6f));
         }
+    if (!bRolled) return;
+    // Only the tracks are smoother than the rest, and not by much: more, and whoever looks along the road into the low sun sees two white bands.
+    TArray<FColor> Dots;
+    Dots.SetNumUninitialized(Shine.Num());
+    for (int32 I = 0; I < Shine.Num(); ++I) Dots[I] = FColor(uint8(FMath::Clamp(255.f * (1.f - .40f * Shine[I]), 0.f, 255.f)), 0, 255);
+    PalmPicture::Shrink(MoveTemp(Dots), Coarse.X, Coarse.Y, PalmPicture::EUse::Data, Out.Sheen);
+    // Where cars park along the kerb: now and then the faint pair of somebody who has turned in.
+    FRandomStream Turns(5519 + Job.Seed * 131 + Job.Road * 17);
+    for (const FRun& R : Job.Runs)
+    {
+        const float Bay = (R.Wide < 0.f ? -1.f : 1.f) * (Job.HalfWide - 125.f), Wide = Bay - R.Wide;
+        if (FMath::Abs(Wide) < 190.f || FMath::Abs(Wide) > 520.f || Bay * R.Wide <= 0.f) continue;
+        for (float L = R.From + 900.f; L < R.To - 1700.f; L += 660.f)
+        {
+            const bool bThere = Turns.FRand() < .22f;
+            const float Much = Turns.FRandRange(.07f, .19f), Length = Turns.FRandRange(620.f, 1250.f), Begin = L + Turns.FRandRange(0.f, 260.f);
+            if (!bThere) continue;
+            const auto At = [&](float S) { return R.Wide + Wide * Rise(0.f, 1.f, S / Length); };
+            for (const float Side : {-78.f, 78.f})
+                for (float S = 0.f; S < Length; S += 45.f)
+                    Canvas.Stroke(Begin + (R.Way > 0.f ? S : Length - S), At(S) + Side, Begin + (R.Way > 0.f ? S + 45.f : Length - S - 45.f), At(S + 45.f) + Side, 12.f, Rolled,
+                        [&](float X, float Y) { const float T = FMath::Clamp((X - Begin) / Length, 0.f, 1.f); return Much * Rise(0.f, .25f, T) * Rise(0.f, .25f, 1.f - T) * (1.f + .6f * Hill(X / 60.f, Y / 14.f, 67)); });
+        }
+    }
+}
+
+// The covers of the whole town at once, for no street knows what lies round the corner. One in forty to seventy metres, in a lane but beside its middle, so that the wheels run
+// over one side of it; clear of the crossings and the places before them where people walk over, of the kerb, of the lines in the middle and of the map's puddles; and none
+// nearer to another than thirty-eight metres. Of the five treads each gets the one whose next like it is farthest away.
+struct FStreet { int32 Road = 0, Seed = 0; TArray<FRun> Runs; TArray<FLid> Lids; };
+void PlanLids(TArray<FStreet>& Streets, const TArray<FVector3f>& Pools)
+{
+    struct FThere { float X, Y; int32 Kind; };
+    TArray<FThere> All;
+    const auto Apart = [](float X, float Y) { return FMath::Sqrt(X * X + Y * Y); };
+    for (FStreet& Street : Streets)
+    {
+        const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Street.Road];
+        const float Turn = R.yawDeg * (UE_PI / 180.f), C = FMath::Cos(Turn), S = FMath::Sin(Turn);
+        float From = R.halfLength, To = -R.halfLength, Sum[2] = {}, Middle = 0.f;
+        int32 Ways[2] = {};
+        for (const FRun& Run : Street.Runs)
+        {
+            From = FMath::Min(From, FMath::Max(Run.From, -R.halfLength));
+            To = FMath::Max(To, FMath::Min(Run.To, R.halfLength));
+            ++Ways[Run.Wide < 0.f ? 0 : 1];
+            Sum[Run.Wide < 0.f ? 0 : 1] += Run.Wide;
+        }
+        if (Ways[0] && Ways[1]) Middle = .5f * (Sum[0] / Ways[0] + Sum[1] / Ways[1]);
+        // In the mouth of another street, or on it.
+        const auto Crossed = [&](float X, float Y)
+        {
+            for (int32 I = 0; I < PalmMapBeach::RoadRectCount; ++I)
+            {
+                const PalmMapBeach::FRoadRect& Q = PalmMapBeach::RoadRects[I];
+                const float Way = Q.yawDeg * (UE_PI / 180.f), Dx = X - Q.X, Dy = Y - Q.Y, Room = FMath::Abs(FMath::Cos(Way - Turn)) > .9f ? 0.f : 700.f;
+                if (I != Street.Road && FMath::Abs(Dx * FMath::Cos(Way) + Dy * FMath::Sin(Way)) < Q.halfLength + Room && FMath::Abs(Dy * FMath::Cos(Way) - Dx * FMath::Sin(Way)) < Q.halfWidth + Room) return true;
+            }
+            return false;
+        };
+        FRandomStream Own(40129 + Street.Seed * 613 + Street.Road * 37);
+        for (float L = From + Own.FRandRange(900.f, 3000.f); L < To - 900.f;)
+        {
+            bool bThere = false;
+            for (int32 Try = 0; Try < 8 && !bThere; ++Try)
+            {
+                const FRun& Lane = Street.Runs[Own.RandHelper(Street.Runs.Num())];
+                const float Side = Own.FRand() < .5f ? -1.f : 1.f, Aside = Own.FRandRange(30.f, 66.f), Radius = Own.FRandRange(27.5f, 35.5f), W = Lane.Wide + Side * Aside;
+                const float X = R.X + L * C - W * S, Y = R.Y + L * S + W * C;
+                if (L < Lane.From + 700.f || L > Lane.To - 700.f || FMath::Abs(W) + Radius > R.halfWidth - 150.f || FMath::Abs(W - Middle) < Radius + 42.f || Crossed(X, Y)) continue;
+                if (All.ContainsByPredicate([&](const FThere& Next) { return Apart(Next.X - X, Next.Y - Y) < 3800.f; })) continue;
+                if (Pools.ContainsByPredicate([&](const FVector3f& Pool) { return Apart(Pool.X - X, Pool.Y - Y) < Pool.Z; })) continue;
+                int32 Kind = 0;
+                float Best = -1.f;
+                const int32 First = Own.RandHelper(5);
+                for (int32 K = 0; K < 5; ++K)
+                {
+                    float Next = 1.e9f;
+                    for (const FThere& Each : All) if (Each.Kind == (First + K) % 5) Next = FMath::Min(Next, Apart(Each.X - X, Each.Y - Y));
+                    if (Next > Best) { Best = Next; Kind = (First + K) % 5; }
+                }
+                All.Add({X, Y, Kind});
+                FLid& Lid = Street.Lids.AddDefaulted_GetRef();
+                Lid.L = L;
+                Lid.W = W;
+                Lid.Radius = Radius;
+                Lid.Turn = Own.FRandRange(0.f, 2.f * UE_PI);
+                Lid.Wheel = Side * (80.f - Aside);
+                Lid.bSquare = Own.FRand() < .58f;
+                Lid.Skirt = Radius + 6.f + Own.FRandRange(13.f, 30.f);
+                Lid.Lean = Own.FRandRange(-.07f, .07f);
+                Lid.Worn = Own.FRandRange(.45f, 1.f);
+                Lid.Kind = Kind;
+                Lid.Seed = Own.RandHelper(100000);
+                bThere = true;
+            }
+            L += bThere ? Own.FRandRange(4000.f, 7000.f) : 250.f;
+        }
+    }
+}
+
+// What is seen of a cover from down the street, and what men have left round it from near by: a square or a round of newer asphalt with its seam filled.
+void SetLid(FCanvas& Canvas, const FLid& Lid, bool bStreet)
+{
+    const float C = FMath::Cos(Lid.Lean), S = FMath::Sin(Lid.Lean), Own = Lid.Seed * .013f, Pad = 1.5f * Lid.Skirt, Half = 1.6f + .8f * FMath::Frac(Own * 7.1f);
+    const auto Is = [&](float X, float Y) { const float A = (X - Lid.L) * C + (Y - Lid.W) * S, B = (Y - Lid.W) * C - (X - Lid.L) * S; return Lid.bSquare ? FMath::Max(FMath::Abs(A), FMath::Abs(B)) : FMath::Sqrt(A * A + B * B); };
+    if (bStreet)
+        Canvas.Each(Lid.L - Pad, Lid.L + Pad, Lid.W - Pad, Lid.W + Pad, Fresh, [&](float X, float Y) { return FMath::Clamp(.5f + (Lid.Skirt - Is(X, Y)) / Canvas.StepL, 0.f, 1.f) * (.60f + .2f * Hills(X / 38.f, Y / 38.f, Lid.Seed, 2)); });
+    const int32 Sides = Lid.bSquare ? 4 : 22;
+    const float Out = Lid.bSquare ? Lid.Skirt * UE_SQRT_2 : Lid.Skirt, First = Lid.Lean + (Lid.bSquare ? UE_PI / 4.f : 0.f), Turn = 2.f * UE_PI / Sides, Long = 2.f * Out * FMath::Sin(.5f * Turn);
+    for (int32 K = 0; K < Sides; ++K)
+    {
+        const float A = First + K * Turn, B = A + Turn;
+        Canvas.Seal(Lid.L + Out * FMath::Cos(A), Lid.W + Out * FMath::Sin(A), Lid.L + Out * FMath::Cos(B), Lid.W + Out * FMath::Sin(B), Half, Own, K * Long);
+    }
+    if (!bStreet) return;
+    const auto Disc = [&](float Radius, const FVector3f& Colour, float Much, bool bWheels)
+    {
+        Canvas.Each(Lid.L - Radius - 9.f, Lid.L + Radius + 9.f, Lid.W - Radius - 9.f, Lid.W + Radius + 9.f, Colour, [&](float X, float Y)
+        {
+            const float D = FMath::Sqrt(FMath::Square(X - Lid.L) + FMath::Square(Y - Lid.W));
+            return Much * (1.f - Rise(Radius - 3.f, Radius + 3.f, D)) * (bWheels ? FMath::Exp(-FMath::Square((Y - Lid.W - Lid.Wheel) / 19.f)) : 1.f);
+        });
+    };
+    Disc(Lid.Radius + 7.f, Tar, .8f, false);
+    Disc(Lid.Radius + 4.f, FVector3f(.046f, .043f, .039f), .9f, false);
+    Disc(Lid.Radius + .5f, FVector3f(.026f, .025f, .024f), .85f, false);
+    Disc(Lid.Radius - 2.f, FVector3f(.135f, .128f, .118f), .42f * Lid.Worn, true);
 }
 
 // Close-up cast iron. Derive tangent slopes from the very same relief as
@@ -163,11 +366,178 @@ void CastIron(bool bRound, PalmPicture::FSizes* Out)
     PalmPicture::Shrink(MoveTemp(Normals),W,H,PalmPicture::EUse::Data,Out[1]);
 }
 
+// All the sizes of a picture, packed. False: there is nothing on it. True: green and blue follow the red as it was rounded. Each rounded by itself, dark greys got a purple cast.
+bool Pack(FIntPoint Size, TArray<FVector4f> Now, TArray<TArray<uint8>>& Mips, bool bTrue)
+{
+    bool bAny = false;
+    // Four by four points in sixteen bytes. The cover first, eight steps between the most and the least; then two colours and two between them.
+    // The material shows a cover of a as a * (2 - a), so what is written here is the a that comes out right.
+    const auto Root = [](float X) { return X <= .0031308f ? 12.92f * X : 1.055f * FMath::Pow(X, 1.f / 2.4f) - .055f; };
+    for (;;)
+    {
+        TArray<uint8>& Out = Mips.AddDefaulted_GetRef();
+        Out.SetNumUninitialized(Size.X * Size.Y);
+        uint8* Block = Out.GetData();
+        for (int32 Y = 0; Y < Size.Y; Y += 4)
+            for (int32 X = 0; X < Size.X; X += 4, Block += 16)
+            {
+                int32 A[16], Most = 0, Least = 255;
+                FVector3f C[16], Sum(.03f, .03f, .03f);
+                float Weight = 1.f;
+                for (int32 K = 0; K < 16; ++K)
+                {
+                    const FVector4f& P = Now[(Y + (K >> 2)) * Size.X + X + (K & 3)];
+                    A[K] = FMath::Clamp(FMath::RoundToInt32(255.f * (1.f - FMath::Sqrt(FMath::Max(1.f - P.W, 0.f)))), 0, 255);
+                    Most = FMath::Max(Most, A[K]);
+                    Least = FMath::Min(Least, A[K]);
+                    C[K] = P.W > .01f ? FVector3f(P.X, P.Y, P.Z) / P.W : FVector3f(-1.f, 0.f, 0.f);
+                    Sum = Sum + FVector3f(P.X, P.Y, P.Z) * 30.f;
+                    Weight += P.W * 30.f;
+                }
+                if (Most == 0) { FMemory::Memzero(Block, 16); continue; }
+                bAny = true;
+                const FVector3f Mean = Sum / Weight;
+                int32 Bright = 0, Dark = 0;
+                float High = -1.f, Low = 9.f;
+                const auto Luma = [](const FVector3f& V) { return .3f * V.X + .6f * V.Y + .1f * V.Z; };
+                for (int32 K = 0; K < 16; ++K)
+                {
+                    if (C[K].X < 0.f) C[K] = Mean;
+                    C[K] = FVector3f(Root(C[K].X), Root(C[K].Y), Root(C[K].Z));
+                    if (const float Is = Luma(C[K]); Is > High) { High = Is; Bright = K; }
+                    if (const float Is = Luma(C[K]); Is < Low) { Low = Is; Dark = K; }
+                }
+                const auto Short = [bTrue](const FVector3f& V)
+                {
+                    const float Red = FMath::RoundToFloat(FMath::Clamp(V.X, 0.f, 1.f) * 31.f), By = bTrue && Red > 0.f ? Red / (31.f * V.X) : 1.f;
+                    return uint16(FMath::RoundToInt32(Red) << 11 | FMath::RoundToInt32(FMath::Clamp(V.Y * By, 0.f, 1.f) * 63.f) << 5 | FMath::RoundToInt32(FMath::Clamp(V.Z * By, 0.f, 1.f) * 31.f));
+                };
+                const uint16 One = Short(C[Bright]), Two = Short(C[Dark]);
+                const FVector3f Span = C[Dark] - C[Bright];
+                const float Squared = FMath::Max(Span.X * Span.X + Span.Y * Span.Y + Span.Z * Span.Z, 1.e-9f);
+                uint64 Bits = 0;
+                uint32 Picks = 0;
+                for (int32 K = 0; K < 16; ++K)
+                {
+                    const int32 Down = Most > Least ? ((Most - A[K]) * 14 + Most - Least) / (2 * (Most - Least)) : 0;
+                    Bits |= uint64(Down == 0 ? 0 : Down == 7 ? 1 : Down + 1) << (3 * K);
+                    const FVector3f D = C[K] - C[Bright];
+                    const int32 Third = FMath::Clamp(FMath::RoundToInt32(3.f * (D.X * Span.X + D.Y * Span.Y + D.Z * Span.Z) / Squared), 0, 3);
+                    Picks |= uint32(Third == 0 ? 0 : Third == 3 ? 1 : Third + 1) << (2 * K);
+                }
+                Block[0] = uint8(Most);
+                Block[1] = uint8(Least);
+                for (int32 K = 0; K < 6; ++K) Block[2 + K] = uint8(Bits >> (8 * K));
+                Block[8] = uint8(One); Block[9] = uint8(One >> 8); Block[10] = uint8(Two); Block[11] = uint8(Two >> 8);
+                for (int32 K = 0; K < 4; ++K) Block[12 + K] = uint8(Picks >> (8 * K));
+            }
+        if (FMath::Min(Size.X, Size.Y) <= 4) break;
+        const FIntPoint Half(Size.X / 2, Size.Y / 2);
+        TArray<FVector4f> Small;
+        Small.SetNumUninitialized(Half.X * Half.Y);
+        for (int32 Y = 0; Y < Half.Y; ++Y)
+            for (int32 X = 0; X < Half.X; ++X)
+            {
+                const FVector4f* const P = &Now[Y * 2 * Size.X + X * 2];
+                Small[Y * Half.X + X] = (P[0] + P[1] + P[Size.X] + P[Size.X + 1]) * .25f;
+            }
+        Now = MoveTemp(Small);
+        Size = Half;
+    }
+    return bAny;
+}
+
+// One cover from near by. None is the twin of another: five kinds of tread turned any way, worn bright and smooth where the wheels of the lane run over it, brown and full of dirt
+// where they do not, a gap round it, the frame, and a crumbling joint to the asphalt. Colour, relief and shine come from the same heights. In centimetres.
+void CastLid(FJob& Job)
+{
+    constexpr int32 N = 512;
+    const FLid& Lid = Job.Lids[0];
+    const float Reach = Lid.Reach(), Step = 2.f * Reach / N, C = FMath::Cos(Lid.Turn), S = FMath::Sin(Lid.Turn), R = Lid.Radius;
+    const auto Repeat = [](float X, float Gap) { return FMath::Abs(X - Gap * FMath::RoundToFloat(X / Gap)); };
+    const auto Tread = [&](float A, float B, float D) -> float
+    {
+        if (Lid.Kind == 0)          // turned rings with studs between them
+        {
+            const float Ring = (FMath::FloorToFloat(D / 5.4f) + .5f) * 5.4f, Count = FMath::Max(FMath::RoundToFloat(Ring * 1.12f), 3.f);
+            const float Arc = Repeat(FMath::Atan2(B, A), 2.f * UE_PI / Count) * Ring;
+            return FMath::Max(1.f - Rise(.42f, .85f, Repeat(D, 5.4f)), 1.f - Rise(.85f, 1.35f, FMath::Sqrt(Arc * Arc + FMath::Square(D - Ring))));
+        }
+        if (Lid.Kind == 1) return 1.f - Rise(.25f, .80f, FMath::Min(Repeat(A + B, 5.6f), Repeat(A - B, 5.6f)));                 // diamonds
+        if (Lid.Kind == 2) return 1.f - Rise(1.10f, 1.55f, FMath::Max(Repeat(A, 4.3f), Repeat(B, 4.3f)));                      // squares
+        if (Lid.Kind == 3)          // eight fields, the bars of each across those of the next, round a plate in the middle
+        {
+            if (D < 7.5f) return D < 5.2f || D > 6.4f ? 1.f : 0.f;
+            const float Eighth = UE_PI / 4.f, Angle = FMath::Atan2(B, A), Field = FMath::FloorToFloat(Angle / Eighth), Way = (Field + .5f) * Eighth + (int32(Field) & 1 ? .25f : -.25f) * UE_PI;
+            const float Rim = Repeat(Angle, Eighth) * D;
+            return FMath::Max((1.f - Rise(.62f, 1.05f, Repeat(B * FMath::Cos(Way) - A * FMath::Sin(Way), 3.5f))) * Rise(.7f, 1.1f, Rim), 1.f - Rise(.2f, .5f, Rim));
+        }
+        const float Ca = Repeat(A, 7.6f), Cb = Repeat(B, 7.6f);                                                               // bars laid like a basket
+        const bool bTurn = ((FMath::RoundToInt32(A / 7.6f) + FMath::RoundToInt32(B / 7.6f)) & 1) != 0;
+        return (1.f - Rise(.50f, .85f, Repeat(bTurn ? Ca : Cb, 2.5f))) * (1.f - Rise(3.f, 3.4f, bTurn ? Cb : Ca));
+    };
+    TArray<FVector4f> Ink;
+    TArray<FColor> Relief, Shine;
+    TArray<float> Height;
+    Ink.SetNumZeroed(N * N);
+    Relief.SetNumUninitialized(N * N);
+    Shine.SetNumUninitialized(N * N);
+    Height.SetNumZeroed(N * N);
+    const auto To = [](const FVector3f& A, const FVector3f& B, float T) { return A + (B - A) * T; };
+    for (int32 Y = 0; Y < N; ++Y)
+        for (int32 X = 0; X < N; ++X)
+        {
+            const int32 I = Y * N + X;
+            const float U = (X + .5f - N / 2) * Step, V = (Y + .5f - N / 2) * Step, D = FMath::Sqrt(U * U + V * V), A = U * C + V * S, B = V * C - U * S;
+            const float Grit = Hills(U / .9f, V / .9f, Lid.Seed + 3, 2), Broad = Hills(U / 9.f, V / 9.f, Lid.Seed + 7, 3);
+            const float Out = D - (R + 5.f) - .8f * Hill(U / 5.f, V / 5.f, Lid.Seed + 11);       // over nothing: beyond the frame, in the joint
+            Shine[I] = FColor(255, 0, 255);
+            if (Out > 2.4f) continue;
+            const bool bLid = D < R;
+            const float Gap = 1.f - Rise(.32f, .70f, FMath::Abs(D - R));
+            float Up = bLid ? FMath::Max(Tread(A, B, D) * (1.f - Rise(R - 3.6f, R - 2.9f, D)), Rise(R - 2.6f, R - 2.1f, D)) : 1.f - .5f * Rise(R + 3.9f, R + 4.6f, D);
+            const float Hole = FMath::Max(FMath::Abs(FMath::Abs(A) - (R - 8.f)) - 2.1f, FMath::Abs(B) - 1.2f), Open = bLid ? 1.f - Rise(-.35f, .30f, Hole) : 0.f;
+            if (bLid && Hole < 1.6f) Up = FMath::Max(Up, 1.f - Rise(.9f, 1.6f, Hole));
+            Up *= 1.f - Open;
+            const float Wheel = FMath::Exp(-FMath::Square((V - Lid.Wheel) / 18.f)), Bright = FMath::Clamp(Up * Lid.Worn * (Wheel * (.95f + .35f * Broad) + .10f) + .10f * Up * Grit, 0.f, 1.f);
+            const float Brown = Rise(.05f, .75f, .30f + Broad + .35f * (1.f - Wheel)) * (1.f - .85f * Bright), Dirt = (1.f - Up) * Rise(-.5f, .5f, Broad + .35f * Grit) * (1.f - .4f * Wheel);
+            FVector3f Colour = To(FVector3f(.036f, .034f, .032f), FVector3f(.060f, .036f, .022f), .55f * Brown);
+            Colour = To(Colour, FVector3f(.040f, .034f, .027f), .65f * Dirt);
+            Colour = To(Colour, FVector3f(.19f, .185f, .175f), .80f * Bright) * (1.f + .22f * Grit);
+            const float Black = FMath::Max(FMath::Max(Gap * (.80f + .2f * Grit), Open), .55f * (1.f - Up) * (bLid ? .35f : 0.f));
+            Colour = To(Colour, FVector3f(.004f, .004f, .004f), FMath::Clamp(Black, 0.f, 1.f));
+            const float Joint = Rise(-.3f, .3f, Out);
+            Colour = To(Colour, Tar, Joint);
+            const float Much = .96f * (1.f - Rise(1.f, 2.4f, Out + .8f * Grit));
+            Ink[I] = FVector4f(Colour.X * Much, Colour.Y * Much, Colour.Z * Much, Much);
+            Height[I] = (.24f * Up - .75f * Gap - .8f * Open + .018f * Grit) * (1.f - Joint) - .25f * Joint * (1.f - Rise(1.2f, 2.4f, Out));
+            Shine[I] = FColor(uint8(255.f * (1.f - .50f * Bright * (1.f - Joint))), uint8(150.f * Bright * (1.f - Joint)), uint8(255.f * (1.f - .55f * FMath::Clamp(Black, 0.f, 1.f))));
+        }
+    for (int32 I = 0; I < N * N; ++I)
+    {
+        const FVector3f Way = I < N || I >= N * (N - 1) || I % N == 0 || I % N == N - 1 ? FVector3f(0.f, 0.f, 1.f) :
+            FVector3f(Height[I - 1] - Height[I + 1], Height[I - N] - Height[I + N], Step * 2.f).GetSafeNormal();
+        Relief[I] = FColor(uint8(128.f + 127.f * Way.X), uint8(128.f + 127.f * Way.Y), uint8(128.f + 127.f * Way.Z));
+    }
+    Job.Size = FIntPoint(N, N);
+    Pack(Job.Size, MoveTemp(Ink), Job.Mips, true);
+    PalmPicture::Shrink(MoveTemp(Relief), N, N, PalmPicture::EUse::Data, Job.Relief);
+    PalmPicture::Shrink(MoveTemp(Shine), N, N, PalmPicture::EUse::Data, Job.Sheen);
+}
+
 void Paint(FJob& Job)
 {
     const double Began = FPlatformTime::Seconds();
+    if (Job.For == EFor::Lid)
+    {
+        CastLid(Job);
+        Job.Took = float(FPlatformTime::Seconds() - Began);
+        return;
+    }
+    // The near picture of a few metres goes through the same numbers as that of the street, and so finds the same seams, but paints nothing else.
+    const bool bStreet = Job.For == EFor::Street, bSeams = (Job.Which & 2) != 0, bLids = (Job.Which & 4) != 0;
     FCanvas Canvas(Job);
-    Years(Canvas);
+    if (bStreet) Years(Canvas, Job);
     FRandomStream Rng(7321 + Job.Seed * 977);
     const auto Any = [&Rng](float From, float To) { return Rng.FRandRange(From, To); };
     const auto Even = [](float, float) { return .86f; };
@@ -192,13 +562,20 @@ void Paint(FJob& Job)
         const float Long = Any(60.f, 330.f), Half = Any(42.f, 115.f), W = Middle + (Rng.FRand() < .5f ? -1.f : 1.f) * Any(60.f + Half, 610.f - Half);
         if (!Free(L - Long - 100.f) || !Free(L + Long + 100.f)) continue;
         const uint32 Its = uint32(Rng.RandHelper(9999));
-        Canvas.Each(L - Long, L + Long, W - Half, W + Half, Fresh, [&](float X, float Y)
+        if (bStreet) Canvas.Each(L - Long, L + Long, W - Half, W + Half, Fresh, [&](float X, float Y)
         {
             const float In = FMath::Min(FMath::Clamp(.5f + (Long - FMath::Abs(X - L)) / Canvas.StepL, 0.f, 1.f), FMath::Clamp(.5f + (Half - FMath::Abs(Y - W)) / Canvas.StepW, 0.f, 1.f));
             return In * (.66f + .16f * Hills(X / 55.f, Y / 55.f, Its, 2));
         });
         const float Rim[5][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}, {-1.f, -1.f}};
-        for (int32 K = 0; K < 4; ++K) Canvas.Stroke(L + Rim[K][0] * Long, W + Rim[K][1] * Half, L + Rim[K + 1][0] * Long, W + Rim[K + 1][1] * Half, 2.8f, Tar, Even);
+        for (int32 K = 0; K < 4 && bSeams; ++K)
+        {
+            // The saw went a little beyond the corners.
+            const float Over = 4.f + 2.5f * ((Its >> K) & 3), Dl = .5f * (Rim[K + 1][0] - Rim[K][0]), Dw = .5f * (Rim[K + 1][1] - Rim[K][1]);
+            Canvas.Seal(L + Rim[K][0] * Long - Dl * Over, W + Rim[K][1] * Half - Dw * Over, L + Rim[K + 1][0] * Long + Dl * Over, W + Rim[K + 1][1] * Half + Dw * Over, 1.6f + .42f * ((Its >> (4 + K)) & 3), Its * .37f + K * 17.3f);
+            ++Job.Seams;
+        }
+        for (int32 K = 0; K < 4 && !bSeams && bStreet; ++K) Canvas.Stroke(L + Rim[K][0] * Long, W + Rim[K][1] * Half, L + Rim[K + 1][0] * Long, W + Rim[K + 1][1] * Half, 2.8f, Tar, Even);
     }
 
     // Cracks that were filled with tar: across the road where it shrinks in the winter, and along the seams between the lanes.
@@ -206,10 +583,15 @@ void Paint(FJob& Job)
     {
         const float Step = 26.f, Own = Any(0.f, 900.f);
         float Pl = L, Pw = W;
+        Job.Seams += bSeams ? 1 : 0;
         for (float S = Step; S <= Length; S += Step)
         {
             const float Sway = 26.f * Hill(S / 210.f, Own, 31) + 9.f * Hill(S / 62.f, Own, 33), Nl = L + Dl * S - Dw * Sway, Nw = W + Dw * S + Dl * Sway;
-            if (Free(Nl) && FMath::Abs(Nw) < Job.HalfWide - 12.f) Canvas.Stroke(Pl, Pw, Nl, Nw, Half * (1.f + .35f * Hill(S / 48.f, Own, 35)), Tar, Even);
+            if (Free(Nl) && FMath::Abs(Nw) < Job.HalfWide - 12.f)
+            {
+                if (bSeams) Canvas.Seal(Pl, Pw, Nl, Nw, Half * .62f, Own, S - Step);
+                else if (bStreet) Canvas.Stroke(Pl, Pw, Nl, Nw, Half * (1.f + .35f * Hill(S / 48.f, Own, 35)), Tar, Even);
+            }
             Pl = Nl;
             Pw = Nw;
         }
@@ -227,6 +609,14 @@ void Paint(FJob& Job)
             Seam(L, W, 1.f, 0.f, Length, Any(2.6f, 4.8f));
             L += Length + Any(500.f, 3600.f);
         }
+
+    if (bLids) for (const FLid& Lid : Job.Lids) SetLid(Canvas, Lid, bStreet);
+    if (!bStreet)
+    {
+        Job.bEmpty = !Pack(Job.Size, MoveTemp(Canvas.At), Job.Mips, true);
+        Job.Took = float(FPlatformTime::Seconds() - Began);
+        return;
+    }
 
     if (Job.bLines)
     {
@@ -300,7 +690,7 @@ void Paint(FJob& Job)
             Canvas.Stroke(L - 44.f, W - 20.f * Bank, L + 44.f, W - 20.f * Bank, 1.7f, Lip, Even);
         }
     }
-    for (float L = From + Service.FRandRange(560.f, 2430.f); L < To - 280.f; L += Service.FRandRange(3650.f, 6880.f))
+    for (float L = From + Service.FRandRange(560.f, 2430.f); !bLids && L < To - 280.f; L += Service.FRandRange(3650.f, 6880.f))
     {
         const FRun& Lane = Job.Runs[Service.RandRange(0, Job.Runs.Num() - 1)];
         if (L < Lane.From + 190.f || L > Lane.To - 190.f) continue;
@@ -325,76 +715,7 @@ void Paint(FJob& Job)
         for (float Off : {-22.f, 22.f}) Canvas.Stroke(L + Off, W - 5.f, L + Off, W + 5.f, 3.f, Tar, Solid);
     }
 
-    // Four by four points in sixteen bytes. The cover first, eight steps between the most and the least; then two colours and two between them.
-    // The material shows a cover of a as a * (2 - a), so what is written here is the a that comes out right.
-    FIntPoint Size = Job.Size;
-    TArray<FVector4f> Now = MoveTemp(Canvas.At);
-    const auto Root = [](float X) { return X <= .0031308f ? 12.92f * X : 1.055f * FMath::Pow(X, 1.f / 2.4f) - .055f; };
-    for (;;)
-    {
-        TArray<uint8>& Out = Job.Mips.AddDefaulted_GetRef();
-        Out.SetNumUninitialized(Size.X * Size.Y);
-        uint8* Block = Out.GetData();
-        for (int32 Y = 0; Y < Size.Y; Y += 4)
-            for (int32 X = 0; X < Size.X; X += 4, Block += 16)
-            {
-                int32 A[16], Most = 0, Least = 255;
-                FVector3f C[16], Sum(.03f, .03f, .03f);
-                float Weight = 1.f;
-                for (int32 K = 0; K < 16; ++K)
-                {
-                    const FVector4f& P = Now[(Y + (K >> 2)) * Size.X + X + (K & 3)];
-                    A[K] = FMath::Clamp(FMath::RoundToInt32(255.f * (1.f - FMath::Sqrt(FMath::Max(1.f - P.W, 0.f)))), 0, 255);
-                    Most = FMath::Max(Most, A[K]);
-                    Least = FMath::Min(Least, A[K]);
-                    C[K] = P.W > .01f ? FVector3f(P.X, P.Y, P.Z) / P.W : FVector3f(-1.f, 0.f, 0.f);
-                    Sum = Sum + FVector3f(P.X, P.Y, P.Z) * 30.f;
-                    Weight += P.W * 30.f;
-                }
-                const FVector3f Mean = Sum / Weight;
-                int32 Bright = 0, Dark = 0;
-                float High = -1.f, Low = 9.f;
-                const auto Luma = [](const FVector3f& V) { return .3f * V.X + .6f * V.Y + .1f * V.Z; };
-                for (int32 K = 0; K < 16; ++K)
-                {
-                    if (C[K].X < 0.f) C[K] = Mean;
-                    C[K] = FVector3f(Root(C[K].X), Root(C[K].Y), Root(C[K].Z));
-                    if (const float Is = Luma(C[K]); Is > High) { High = Is; Bright = K; }
-                    if (const float Is = Luma(C[K]); Is < Low) { Low = Is; Dark = K; }
-                }
-                const auto Short = [](const FVector3f& V) { return uint16(FMath::RoundToInt32(FMath::Clamp(V.X, 0.f, 1.f) * 31.f) << 11 | FMath::RoundToInt32(FMath::Clamp(V.Y, 0.f, 1.f) * 63.f) << 5 | FMath::RoundToInt32(FMath::Clamp(V.Z, 0.f, 1.f) * 31.f)); };
-                const uint16 One = Short(C[Bright]), Two = Short(C[Dark]);
-                const FVector3f Span = C[Dark] - C[Bright];
-                const float Squared = FMath::Max(Span.X * Span.X + Span.Y * Span.Y + Span.Z * Span.Z, 1.e-9f);
-                uint64 Bits = 0;
-                uint32 Picks = 0;
-                for (int32 K = 0; K < 16; ++K)
-                {
-                    const int32 Down = Most > Least ? ((Most - A[K]) * 14 + Most - Least) / (2 * (Most - Least)) : 0;
-                    Bits |= uint64(Down == 0 ? 0 : Down == 7 ? 1 : Down + 1) << (3 * K);
-                    const FVector3f D = C[K] - C[Bright];
-                    const int32 Third = FMath::Clamp(FMath::RoundToInt32(3.f * (D.X * Span.X + D.Y * Span.Y + D.Z * Span.Z) / Squared), 0, 3);
-                    Picks |= uint32(Third == 0 ? 0 : Third == 3 ? 1 : Third + 1) << (2 * K);
-                }
-                Block[0] = uint8(Most);
-                Block[1] = uint8(Least);
-                for (int32 K = 0; K < 6; ++K) Block[2 + K] = uint8(Bits >> (8 * K));
-                Block[8] = uint8(One); Block[9] = uint8(One >> 8); Block[10] = uint8(Two); Block[11] = uint8(Two >> 8);
-                for (int32 K = 0; K < 4; ++K) Block[12 + K] = uint8(Picks >> (8 * K));
-            }
-        if (FMath::Min(Size.X, Size.Y) <= 4) break;
-        const FIntPoint Half(Size.X / 2, Size.Y / 2);
-        TArray<FVector4f> Small;
-        Small.SetNumUninitialized(Half.X * Half.Y);
-        for (int32 Y = 0; Y < Half.Y; ++Y)
-            for (int32 X = 0; X < Half.X; ++X)
-            {
-                const FVector4f* const P = &Now[Y * 2 * Size.X + X * 2];
-                Small[Y * Half.X + X] = (P[0] + P[1] + P[Size.X] + P[Size.X + 1]) * .25f;
-            }
-        Now = MoveTemp(Small);
-        Size = Half;
-    }
+    Pack(Job.Size, MoveTemp(Canvas.At), Job.Mips, Job.Which != 0);
     if (Job.bNeedIron) { CastIron(false, Job.IronSizes); CastIron(true, Job.IronSizes + 2); }
     Job.Took = float(FPlatformTime::Seconds() - Began);
 }

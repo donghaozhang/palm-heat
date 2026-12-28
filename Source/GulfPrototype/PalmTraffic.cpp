@@ -181,6 +181,12 @@ FAutoConsoleVariableRef CVarPalmTrafficStruckLetGo(TEXT("palm.Map.Traffic.Struck
 int32 GPalmTrafficBerthGoesIn = 1;
 FAutoConsoleVariableRef CVarPalmTrafficBerthGoesIn(TEXT("palm.Map.Traffic.BerthGoesIn"), GPalmTrafficBerthGoesIn,
     TEXT("1: a driver who is already in the way of a crawler rolls on as far to the side as there is street, also where that is not quite enough, and stands only then. 0: he stands wherever he happens to be. Default 1."));
+int32 GPalmTrafficBerthBeyond = 1;
+FAutoConsoleVariableRef CVarPalmTrafficBerthBeyond(TEXT("palm.Map.Traffic.BerthBeyond"), GPalmTrafficBerthBeyond,
+    TEXT("1: who makes way for a crawler in a crossing, where nobody knows the kerb, goes by the kerbs of the street behind him and of the one beyond, and the nearer of both counts. 0: he keeps as far to the right as he was, also into a narrower street. Default 1."));
+int32 GPalmTrafficBerthStands = 1;
+FAutoConsoleVariableRef CVarPalmTrafficBerthStands(TEXT("palm.Map.Traffic.BerthStands"), GPalmTrafficBerthStands,
+    TEXT("1: where a crawler fills the lane of a driver, so that there is no room for both however far he goes over, he brakes on his way to the side and stands when it is there. 0: he drives on towards it. Default 1."));
 int32 GPalmTrafficBerthLog = 0;
 FAutoConsoleVariableRef CVarPalmTrafficBerthLog(TEXT("palm.Map.Traffic.BerthLog"), GPalmTrafficBerthLog,
     TEXT("1: whoever makes way for a crawler says at each look what room he sees, and ten times a second where he is, how fast he wants to go and what holds him. Default 0."));
@@ -1083,6 +1089,8 @@ void FPalmTrafficCar::Struck(UWorld& World, FPalmTrafficState& T)
 
         UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_STRUCK lets_go switch=%d berth_cm=%.0f (the hold ends hold_s after the blow whatever pushes; then its driver drives on or goes round with that berth) variables=palm.Map.Traffic.StruckLetGo,palm.Map.Traffic.StruckBerth"),
             GPalmTrafficStruckLetGo, GPalmTrafficStruckBerth);
+        UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH_RULES goes_in=%d beyond=%d stands=%d variables=palm.Map.Traffic.BerthGoesIn,palm.Map.Traffic.BerthBeyond,palm.Map.Traffic.BerthStands"),
+            GPalmTrafficBerthGoesIn, GPalmTrafficBerthBeyond, GPalmTrafficBerthStands);
 
     }
     const auto Take = [&](APalmVehicle& V, double BlowAt, float BlowKmh, const APalmVehicle& By) -> bool
@@ -1389,7 +1397,7 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             const double Comes = FMath::Min(O.Goes, Tank ? FVector2D::DotProduct(Its, Way) * double(Tank->TrackApproach()) : 0.);
             const double Meets = Between / FMath::Max(1., Speed - Comes);
             // Once he is going over, and there is room, he goes through with it, also if the crawler stops: he would only pull in again right before it.
-            const bool bKeeps = P.bTracks && P.bFits && Now < P.ShyUntil && Comes < 60.;
+            const bool bKeeps = P.bTracks && P.bFits && !P.bFull && Now < P.ShyUntil && Comes < 60.;
             if ((Comes > -150. && !bKeeps) || Meets > 5.) continue;
             Shy = FMath::Max(Shy, FMath::Clamp(Own.Y + 80. - O.Span.Right, 60., 260.));
             bTracks = true;
@@ -1437,11 +1445,20 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
         const double Kerb = PalmBeachTraffic::KerbRoom(At - FVector(ToLeft * Beside, 0.), Dir);
         // Where nobody knows the kerb he goes by what he knew a moment ago, or he would stop for a gap in the map with his tail out.
         const double Unknown = GPalmTrafficBerthGoesIn != 0 && bTracks && P.bTracks && Now < P.ShyUntil ? FMath::Max(60., double(P.Shy)) : 60.;
-        Shy = FMath::Min(Shy, Kerb > 0. ? FMath::Max(0., Kerb - Own.Y - 40.) : Unknown);
+        double Behind = 0., Beyond = 0.;       // the kerbs before and after the crossing he is in
+        if (Kerb <= 0. && bTracks && GPalmTrafficBerthBeyond != 0)
+            for (double Off = 400.; Off <= 3600. && !FPalmTrackBerth::Between(Behind, Beyond); Off += 400.)
+            {
+                const FVector OnLine = At - FVector(ToLeft * Beside, 0.);
+                if (Behind <= 0.) Behind = PalmBeachTraffic::KerbRoom(OnLine - Dir * Off, Dir);
+                if (Beyond <= 0.) Beyond = PalmBeachTraffic::KerbRoom(OnLine + Dir * Off, Dir);
+            }
+        const bool bKnows = Kerb > 0. || FPalmTrackBerth::Between(Behind, Beyond);
+        Shy = FMath::Min(Shy, Kerb > 0. ? FMath::Max(0., Kerb - Own.Y - 40.) : FPalmTrackBerth::Room(Behind, Beyond, Own.Y, Unknown));
         const double ShyByKerb = Shy;
         for (const FOther& O : Others)        // the parked cars at the kerb
             if (FMath::Abs(O.Goes) < 60. && O.Span.Left < -Own.Y && O.Span.To > -Own.X && O.Span.From < Own.X + 2500.) Shy = FMath::Min(Shy, FMath::Max(0., -O.Span.Left - Own.Y - 25.));
-        bool bFits = false;
+        bool bFits = false, bFills = false;
         if (bTracks)
         {
             Shy = FPalmTrackBerth::Berth(TracksEdge, Shy, Own.Y);
@@ -1453,17 +1470,19 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             bFits = bCan && bStays && FPalmTrackBerth::Fits(TracksEdge, Shy, Own.Y);
             // He is in its way as it is, and only rolling brings a car to the side.
             const bool bGoesIn = GPalmTrafficBerthGoesIn != 0 && !bFits && bCan && FPalmTrackBerth::GoesIn(TracksOff, Beside, Shy, bStays);
+            bFills = GPalmTrafficBerthStands != 0 && bKnows && FPalmTrackBerth::Full(TracksEdge, Shy, Own.Y, TracksDrift, FMath::Max(0., TracksAt) / FMath::Max(1., Speed + TracksComes), P.bFull && Now < P.ShyUntil);
             if (GPalmTrafficBerthLog != 0)
-                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH_SEES number=%u beside=%.0f shy=%.0f kerb=%.0f by_kerb=%.0f edge=%.0f off=%.0f drift=%.0f comes=%.0f ahead=%.0f speed=%.0f out=%d stays=%d fits=%d goes_in=%d t=%.2f y=%.0f"),
-                    Me.Id, Beside, Shy, Kerb, ShyByKerb, TracksEdge, TracksOff, TracksDrift, TracksComes, TracksAt, Speed, int32(bOutYet), int32(bStays), int32(bFits), int32(bGoesIn), Now, At.Y);
+                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH_SEES number=%u beside=%.0f shy=%.0f kerb=%.0f by_kerb=%.0f edge=%.0f off=%.0f drift=%.0f comes=%.0f ahead=%.0f speed=%.0f out=%d stays=%d fits=%d goes_in=%d t=%.2f y=%.0f behind=%.0f beyond=%.0f full=%d"),
+                    Me.Id, Beside, Shy, Kerb, ShyByKerb, TracksEdge, TracksOff, TracksDrift, TracksComes, TracksAt, Speed, int32(bOutYet), int32(bStays), int32(bFits), int32(bGoesIn), Now, At.Y, Behind, Beyond, int32(bFills));
             bFits |= bGoesIn;
             ShyPace = FMath::Min(ShyPace, bFits ? FMath::Min(FPalmTrackBerth::Pace(TracksAt, TracksComes, Beside + Shy, TracksOff), TracksComes < 150. ? 560. : 1000.)
                 : TracksEdge - Beside - Own.Y > 20. ? 560. : TracksAt < FMath::Max(1., Speed + TracksComes) ? 0. : 500.);
+            if (bFills) ShyPace = FMath::Min(ShyPace, FPalmTrackBerth::Stands(TracksAt, TracksComes));
             if (!P.bTracks || Now > P.ShyUntil)
-                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH car=%s number=%u beside=%.0f shy=%.0f edge=%.0f gap=%.0f ahead=%.0f kmh=%.1f pace=%.0f fits=%d t=%.2f at=(%.0f,%.0f)"),
-                    *Me.Name, Me.Id, Beside, Shy, TracksEdge, TracksOff, TracksAt, Speed * .036, ShyPace, int32(bFits), Now, At.X, At.Y);
+                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH car=%s number=%u beside=%.0f shy=%.0f edge=%.0f gap=%.0f ahead=%.0f kmh=%.1f pace=%.0f fits=%d t=%.2f at=(%.0f,%.0f) full=%d"),
+                    *Me.Name, Me.Id, Beside, Shy, TracksEdge, TracksOff, TracksAt, Speed * .036, ShyPace, int32(bFits), Now, At.X, At.Y, int32(bFills));
         }
-        P.bTracks = bTracks; P.bFits = bFits; P.TracksClear = bTracks ? float(TracksOff) : 1.e6f;
+        P.bTracks = bTracks; P.bFits = bFits; P.bFull = bFills; P.TracksClear = bTracks ? float(TracksOff) : 1.e6f;
         if (Now > P.ShyUntil && bNear) ++Me.MadeRoom;
         P.Shy = float(Shy); P.ShyPace = float(ShyPace); P.ShyUntil = Now + .5f;
     }
@@ -2727,7 +2746,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             Me.bHeld = false;
             Me.LightAhead = INDEX_NONE;
             // His tail is still in the way of a crawler: the line is not where he stops, but where he would like to.
-            const bool bRollsOn = GPalmTrafficBerthGoesIn != 0 && bBerths;
+            const bool bRollsOn = GPalmTrafficBerthGoesIn != 0 && bBerths && !Me.Plan.bFull;
             if (GPalmTrafficLights != 0 && PalmBeachTraffic::Active() && Me.Phase == 0 && T.WorldTime > V.HurryUntil && FVector::DotProduct(Nose, Dir) > .8)
                 for (int32 J = 0; J < ph::map::JunctionCount; ++J)
                 {

@@ -228,6 +228,7 @@ struct FPart
         UStaticMesh::FBuildMeshDescriptionsParams Build;
         Build.bMarkPackageDirty=false;
         Build.bFastBuild=true;
+        Build.bAllowCpuAccess=true;          // PalmPaintScar reads its triangles
         Build.bCommitMeshDescription=false;
         Build.bBuildSimpleCollision=false;
         TArray<const FMeshDescription*> Levels;

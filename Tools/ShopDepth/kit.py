@@ -319,7 +319,10 @@ def loaf(s, x, y, z, k, seed=0):
     if k == 0: lathe(s, (x, y, z), [(7, 0), (10, 3), (9.2, 6.6), (5.4, 9.4)], crust, 10); lathe(s, (x, y, z), [(5.4, 9.4), (0, 10.6)], ink(59), 10)
     if k == 1: box(s, (x, y, z+4.4), (11, 5.6, 4.4), crust, 1.8); box(s, (x, y, z+10.2), (11.6, 6.4, 3), crust, 2.6)
     if k == 2:                                       # upright in a basket
-        a, b = (r.random()-.5)*.22, (r.random()-.5)*.26; q = np.linspace(0, 1, 6); s0 = [(x+58*b*t, y+58*a*t, z+58*t) for t in q]; tube(s, s0, 3.3, crust, 7); [lathe(s, (x+58*b*t, y+58*a*t, z+58*t), [(3.5, -1.5), (3.55, 1.5)], ink(59), 7) for t in (.3, .5, .7, .9)]
+        with s.at(x, y, z, pitch=(r.random()-.5)*14, roll=(r.random()-.5)*16):
+            lathe(s, (0, 0, 0), [(1.4, 0), (3.1, 5), (3.5, 22), (3.3, 42), (2., 54), (0, 58)], crust, 8)
+            for h in (17, 27, 37, 46):               # where the knife went
+                with s.at(3.1-(h > 40)*.5, 0, h, roll=38): box(s, (0, 0, 0), (.35, 2.7, .75), ink(59), 0, only=('front', 'top', 'low'))
 def stand(s, front, top, body=dark): box(s, (0, 0, 20), (24, 72, 20), {'all': body, 'front': front}, .6); box(s, (0, 0, 41), (25, 73, 1.4), top, .5)
 @shape()
 def FloorDark(s): flat(s, WALNUT)

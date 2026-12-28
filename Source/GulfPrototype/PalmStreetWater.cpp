@@ -249,7 +249,7 @@ uint8 SheenOf(uint8 Deep)
 
 // The same in three layers, as shares of LayerRough: only where water stands is it a mirror. A film over the grain draws what it mirrors out and blurs it, and the crown of the
 // road and the tracks, where it is thinnest, are nearly dull.
-constexpr float LayerRough = .5f;
+constexpr float LayerRough = .22f;
 uint8 LayerOf(uint8 Deep)
 {
     const float D = Deep / 255.f;

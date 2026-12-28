@@ -31,18 +31,23 @@ TAutoConsoleVariable<int32> CVarTrim(TEXT("palm.FacadeTrim"), 1, TEXT("1 = windo
 TAutoConsoleVariable<int32> CVarTrimWindows(TEXT("palm.FacadeTrim.Windows"), 1, TEXT("1 = a moulded band and a sill round the openings of the walls. 0 = none."));
 TAutoConsoleVariable<int32> CVarTrimRound(TEXT("palm.FacadeTrim.Round"), 1, TEXT("1 = a deep ring round the round windows. 0 = none."));
 TAutoConsoleVariable<int32> CVarTrimPosts(TEXT("palm.FacadeTrim.Posts"), 1, TEXT("1 = the posts of the porches have a foot and a head. 0 = none."));
+TAutoConsoleVariable<int32> CVarTrimCurved(TEXT("palm.FacadeTrim.Curved"), 1, TEXT("1 = the skirting goes round bends and corners, too. 0 = flat walls only."));
+TAutoConsoleVariable<int32> CVarTrimLow(TEXT("palm.FacadeTrim.Low"), 1, TEXT("1 = the walls of terraces, ramps and lanes have a skirting, too. 0 = the houses only."));
+TAutoConsoleVariable<int32> CVarTrimSeam(TEXT("palm.FacadeTrim.Seam"), 1, TEXT("1 = a joint with dust and damp in it between those walls and the ground. 0 = none."));
 TAutoConsoleVariable<int32> CVarTrimFoot(TEXT("palm.FacadeTrim.Foot"), 1, TEXT("1 = a skirting along the foot of the walls, with damp, mud and lost paint on it. 0 = none."));
 
 // The same strip as in PalmStreetKit: from the pavement to the back of the first row.
 constexpr double AvenueFrom = 2500., AvenueTo = 38500., Pavement = -900., Deepest = -2750.;
 constexpr int32 Dots = 1024;
 constexpr double SkirtHigh = 28., SkirtProud = 2.8;
-constexpr int32 FootSlot = 0, TrimSlot = 1;
+constexpr double LowHigh = 15., LowProud = 2.4;         // of a wall that one can sit on
+constexpr int32 FootSlot = 0, TrimSlot = 1, DustSlot = 2, SlotCount = 3;
 
 int32 Asked()
 {
     if (!CVarTrim.GetValueOnGameThread()) return 0;
-    return 1 | (CVarTrimWindows.GetValueOnGameThread() ? 2 : 0) | (CVarTrimRound.GetValueOnGameThread() ? 4 : 0) | (CVarTrimPosts.GetValueOnGameThread() ? 8 : 0) | (CVarTrimFoot.GetValueOnGameThread() ? 16 : 0);
+    return 1 | (CVarTrimWindows.GetValueOnGameThread() ? 2 : 0) | (CVarTrimRound.GetValueOnGameThread() ? 4 : 0) | (CVarTrimPosts.GetValueOnGameThread() ? 8 : 0) | (CVarTrimFoot.GetValueOnGameThread() ? 16 : 0)
+        | (CVarTrimCurved.GetValueOnGameThread() ? 32 : 0) | (CVarTrimLow.GetValueOnGameThread() ? 64 : 0) | (CVarTrimSeam.GetValueOnGameThread() ? 128 : 0);
 }
 
 PalmFacade::FVec To(const FVector& V) { return {V.X, V.Y, V.Z}; }
@@ -61,6 +66,8 @@ bool Named(const UMaterialInterface* Paint, TConstArrayView<const TCHAR*> Words)
 }
 // The words PalmMapBeachOursPaint knows the walls and the mouldings of the houses by.
 const TCHAR* const WallWords[] = {TEXT("Stucco"), TEXT("CladdedWall"), TEXT("BlockBrick"), TEXT("Plaster_Out")};
+// The walls of terraces, ramps, lanes and gardens.
+const TCHAR* const LowWords[] = {TEXT("LandscapeTrim")};
 const TCHAR* const TrimWords[] = {TEXT("BuildingTrim"), TEXT("BuildingDeco"), TEXT("BuildingArch")};
 
 FLinearColor Colour(const UMaterialInterface* Paint)
@@ -125,7 +132,45 @@ float Drops(float U, float V, int32 Round, uint32 Seed, float Many)
     return Best;
 }
 
-struct FSheet { PalmPicture::FSizes Colour, Normal, Mask; bool bIs = false; };
+struct FSheet { PalmPicture::FSizes Colour, Normal, Mask, Dust; bool bIs = false; };
+
+// What gathers where a wall meets the ground. It only darkens what is behind it, and white is nothing: the upper half goes from nothing to the wall, the lower half from dark back to nothing.
+void PaintDust(FSheet& Into)
+{
+    constexpr int32 W = 1024, H = 256;
+    TArray<FColor> C;
+    C.SetNumUninitialized(W * H);
+    for (int32 Y = 0; Y < H; ++Y) for (int32 X = 0; X < W; ++X)
+    {
+        const float U = (X + .5f) / W, V = (Y + .5f) / H;
+        FVector3f Is(1.f);
+        if (V < .5f)
+        {
+            const float T = V * 2.f, Cm = (1.f - T) * float(PalmFacade::DustWide);        // how far from the wall
+            // Dust and sand lie in the corner, here more and there less, with an edge like a coast.
+            const float Reach = 3.f + 13.f * FMath::SmoothStep(.3f, .72f, Cloud(U, .37f, 7, 71)), Edge = Cm + 6.f * (Cloud(U, V * .4f, 26, 73) - .5f);
+            const float Lies = 1.f - FMath::SmoothStep(Reach * .35f, Reach, Edge);
+            Is *= FMath::Lerp(FVector3f(1.f), FVector3f(.66f, .59f, .5f), Lies * (.62f + .5f * Cloud(U, V * .25f, 60, 75)));
+            // Where the water stands longest it is darker.
+            const float Damp = FMath::SmoothStep(.5f, .66f, Cloud(U, .81f, 5, 77)) * (1.f - FMath::SmoothStep(4.f, 15.f, Cm + 5.f * (Cloud(U, V * .4f, 18, 79) - .5f)));
+            Is *= FMath::Lerp(FVector3f(1.f), FVector3f(.7f, .69f, .68f), Damp);
+            // The joint itself, as wide as a finger, filled here and there.
+            const float Joint = 1.f - FMath::SmoothStep(.7f + .7f * Noise(U, .5f, 120, 81), 1.5f + .9f * Noise(U, .2f, 90, 83), Cm);
+            Is *= FMath::Lerp(FVector3f(1.f), FVector3f(.3f, .28f, .25f), Joint * (.55f + .45f * FMath::SmoothStep(.25f, .5f, Cloud(U, .1f, 22, 85))));
+            // Crumbs.
+            Is *= 1.f - .5f * FMath::SmoothStep(0.f, .12f, Drops(U, V * .25f * float(PalmFacade::DustWide) / 21.f, 220, 87, .3f * (1.f - Cm / float(PalmFacade::DustWide)))) * Lies;
+            Is = FMath::Lerp(FVector3f(1.f), Is, FMath::SmoothStep(0.f, .16f, T));
+        }
+        else
+        {
+            const float T = FMath::Clamp((V - .53f) / .44f, 0.f, 1.f), Dark = FMath::Square(1.f - T);
+            Is = FMath::Lerp(FVector3f(1.f), FVector3f(.5f, .49f, .5f), Dark);
+        }
+        const FColor Out = FLinearColor(Is.X, Is.Y, Is.Z).ToFColor(true);
+        C[Y * W + X] = FColor(Out.R, Out.G, Out.B, 255);
+    }
+    PalmPicture::Shrink(MoveTemp(C), W, H, PalmPicture::EUse::Colour, Into.Dust);
+}
 
 // One picture for all of it. Its upper half is plaster, then comes the foot of a wall from its upper edge to the ground, and below that a sill. See PalmFacadeShape.h for who takes which.
 void PaintSheet(FSheet& Into)
@@ -196,11 +241,12 @@ void PaintSheet(FSheet& Into)
     PalmPicture::Shrink(MoveTemp(C), Dots, Dots, PalmPicture::EUse::Colour, Into.Colour);
     PalmPicture::Shrink(MoveTemp(N), Dots, Dots, PalmPicture::EUse::Data, Into.Normal);
     PalmPicture::Shrink(MoveTemp(M), Dots, Dots, PalmPicture::EUse::Data, Into.Mask);
+    PaintDust(Into);
     Into.bIs = true;
 }
 
-// Both parts of a house: 0 what stands on the ground, 1 its mouldings. Places are from Middle.
-FPalmCast Pour(const PalmFacade::FShape (&Of)[2], const FVector& Middle)
+// The parts of a house: 0 what stands on the ground, 1 its mouldings, 2 the dust before it. Places are from Middle.
+FPalmCast Pour(const PalmFacade::FShape (&Of)[SlotCount], const FVector& Middle)
 {
     FPalmCast Cast;
     FMeshDescription& Mesh = *(Cast.Shape = MakeShared<FMeshDescription>());
@@ -208,14 +254,15 @@ FPalmCast Pour(const PalmFacade::FShape (&Of)[2], const FVector& Middle)
     Has.Register();
     auto Uvs = Has.GetVertexInstanceUVs();
     Uvs.SetNumChannels(1);
-    const int32 Many = int32(Of[0].Corners.size() + Of[1].Corners.size());
+    int32 Many = 0;
+    for (const PalmFacade::FShape& Each : Of) Many += int32(Each.Corners.size());
     Mesh.ReserveNewVertices(Many); Mesh.ReserveNewVertexInstances(Many); Mesh.ReserveNewTriangles(Many / 3);
     auto Where = Has.GetVertexPositions();
     auto Normals = Has.GetVertexInstanceNormals();
     auto Tangents = Has.GetVertexInstanceTangents();
     auto Signs = Has.GetVertexInstanceBinormalSigns();
     auto Colours = Has.GetVertexInstanceColors();
-    for (int32 Slot = 0; Slot < 2; ++Slot)
+    for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
         const auto& All = Of[Slot].Corners;
         if (All.empty()) continue;
@@ -256,33 +303,47 @@ struct UPalmFacadeTrim::FWork
     FSheet Sheet;
     struct FPiece { TWeakObjectPtr<UStaticMeshComponent> Part; FTransform At; int32 Shape = 0; FLinearColor Colour; FHouse House; };
     /** What was read out of one shape of the map. */
-    struct FKind { TWeakObjectPtr<UStaticMesh> Mesh; bool bWall = false, bPost = false; std::vector<PalmFacade::FHole> Holes; std::vector<PalmFacade::FFoot> Feet; std::vector<PalmFacade::FVec> Outline; bool bFoot = true, bHead = true; };
+    struct FKind { TWeakObjectPtr<UStaticMesh> Mesh; bool bWall = false, bPost = false, bLow = false; std::vector<PalmFacade::FHole> Holes; std::vector<PalmFacade::FFoot> Feet; std::vector<PalmFacade::FRim> Rims; std::vector<PalmFacade::FVec> Outline; bool bFoot = true, bHead = true; };
     struct FOpen { FVector At, Right, Out; double W = 0., H = 0.; bool bGoesLeft = false, bGoesRight = false, bFoot = false, bGone = false; int32 Piece = 0; };
     struct FPostAt { TArray<FVector> Outline; double Low = 0., High = 0.; bool bFoot = true, bHead = true; FLinearColor Colour; FHouse House; bool bOurs = false; TWeakObjectPtr<UStaticMeshComponent> Part; int32 Owner = 0; };
     struct FFootAt { FVector A, B, Out; FLinearColor Colour; FHouse House; bool bOurs = false; TWeakObjectPtr<UStaticMeshComponent> Part; int32 Owner = 0; };
+    struct FRimAt { TArray<FVector> At, Looks; bool bRing = false, bLow = false, bAlone = false; FLinearColor Colour; FHouse House; TWeakObjectPtr<UStaticMeshComponent> Part; };
     struct FBlock { FTransform At; FVector Half; };
+    struct FGroup;
+    /** A stretch of skirting that has been felt, from left to right. Lies: whether there is level ground before a side, for the dust. */
+    struct FStretch
+    {
+        std::vector<PalmFacade::FVec> Way, Sides;
+        std::vector<uint8> Lies;
+        FGroup* Group = nullptr;
+        double High = SkirtHigh, Proud = SkirtProud, Past = 0.;
+        bool bRing = false, bOutLeft = false, bOutRight = false, bGone = false;     // bOut: the wall ends there with a corner
+    };
     struct FDisc { FVector At, Axis; double R = 0., Half = 0.; };
-    struct FGroup { FLinearColor Colour; FHouse House; FBox Box = FBox(ForceInit); PalmFacade::FShape Shape[2]; bool bOurs = false; };
+    struct FGroup { FLinearColor Colour; FHouse House; FBox Box = FBox(ForceInit); PalmFacade::FShape Shape[SlotCount]; bool bOurs = false, bLow = false; };
     TArray<FPiece> Pieces;
     TArray<FKind> Kinds;
     TMap<TWeakObjectPtr<UStaticMesh>, int32> KindOf;
     TArray<FOpen> Opens;
     TArray<FPostAt> Posts;
     TArray<FFootAt> Feet;
+    TArray<FRimAt> Rims;
+    TArray<FStretch> Stretches;
     TArray<FBlock> Blocks;                      // our own boxes
     TMultiMap<int32, int32> Near;               // which of them stand in a stretch of the avenue
     TArray<FDisc> Discs;
     TSet<int32> Taken;                          // what has got the foot of a post, and needs no skirting
     TArray<TUniquePtr<FGroup>> Groups;
-    int32 Asked = 0, Readable = 0, Windows = 0, Round = 0, PostsUp = 0, FeetUp = 0, Skipped = 0, Over = 0, Before = 0, Uneven = 0, Tris = 0;
-    double FootLong = 0.;
+    int32 Asked = 0, Readable = 0, Windows = 0, Round = 0, PostsUp = 0, FeetUp = 0, RimsUp = 0, BendsUp = 0, Skipped = 0, Over = 0, Before = 0, Uneven = 0, Tris = 0;
+    double FootLong = 0., RimLong = 0.;
+    UMaterialInterface* Dirt = nullptr;         // it is baked, and kept by Kept
 
-    FGroup& Of(const FLinearColor& Colour, const FHouse& House, const FVector& At, bool bOurs)
+    FGroup& Of(const FLinearColor& Colour, const FHouse& House, const FVector& At, bool bOurs, bool bLow = false)
     {
         for (const TUniquePtr<FGroup>& Each : Groups)
-            if (Each->bOurs == bOurs && Each->Colour.Equals(Colour, .012f) && Each->Box.ExpandBy(700.).IsInsideOrOn(At) && FMath::Max(Each->Box.Max.Y, At.Y) - FMath::Min(Each->Box.Min.Y, At.Y) < 6500.) { Each->Box += At; return *Each; }
+            if (Each->bOurs == bOurs && Each->bLow == bLow && Each->Colour.Equals(Colour, .012f) && Each->Box.ExpandBy(700.).IsInsideOrOn(At) && FMath::Max(Each->Box.Max.Y, At.Y) - FMath::Min(Each->Box.Min.Y, At.Y) < 6500.) { Each->Box += At; return *Each; }
         FGroup& Made = *Groups.Add_GetRef(MakeUnique<FGroup>());
-        Made.Colour = Colour; Made.House = House; Made.bOurs = bOurs; Made.Box += At;
+        Made.Colour = Colour; Made.House = House; Made.bOurs = bOurs; Made.bLow = bLow; Made.Box += At;
         return Made;
     }
 };
@@ -302,7 +363,7 @@ void UPalmFacadeTrim::Clear()
     Painting = TFuture<void>();
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
-    OnOurs.Reset(); Kept.Reset(); Skins.Reset(); Under.Reset(); Ours.Reset(); Work.Reset();
+    OnOurs.Reset(); Kept.Reset(); Skins.Reset(); Dust = nullptr; Under.Reset(); Ours.Reset(); Work.Reset();
     bHadOurs = false;
     Stage = EStage::Waits;
     Next = LevelNow = Waited = Parts = Ticks = 0;
@@ -412,16 +473,36 @@ bool UPalmFacadeTrim::Gather()
                 continue;
             }
             const FVector E = Mesh->GetBounds().BoxExtent;
-            if (E.Z < 60. || E.GetMax() > 900.) continue;
+            if (E.Z < 20. || E.GetMax() > 900.) continue;
             const UMaterialInterface* Wall = nullptr;
             const UMaterialInterface* Trim = nullptr;
-            int32 WallSlot = 0, TrimAt = 0;
+            const UMaterialInterface* Low = nullptr;
+            int32 WallSlot = 0, TrimAt = 0, LowSlot = 0;
             for (int32 K = 0; K < Part->GetNumMaterials(); ++K)
             {
                 const UMaterialInterface* const Paint = Part->GetMaterial(K);
                 if (!Wall && Named(Paint, WallWords)) { Wall = Paint; WallSlot = K; }
                 if (!Trim && Named(Paint, TrimWords)) { Trim = Paint; TrimAt = K; }
+                if (!Low && Named(Paint, LowWords)) { Low = Paint; LowSlot = K; }
             }
+            // A thin wall that stands by itself.
+            if (!Wall && Low && (W.Asked & 64) && E.Z <= 130.)
+            {
+                for (const FTransform& At : Places)
+                {
+                    if (!bIn(At.GetLocation()) || At.GetUnitAxis(EAxis::Z).Z < .999) continue;
+                    int32* Kind = W.KindOf.Find(Mesh);
+                    if (!Kind)
+                    {
+                        Kind = &W.KindOf.Add(Mesh, W.Kinds.Num());
+                        FWork::FKind& New = W.Kinds.AddDefaulted_GetRef();
+                        New.Mesh = Mesh; New.bLow = true;
+                    }
+                    W.Pieces.Add({Part, At, *Kind, Colour(Low), {Part, LowSlot}});
+                }
+                continue;
+            }
+            if (E.Z < 60.) continue;
             const bool bPost = E.X >= 11. && E.X <= 58. && E.Y >= 11. && E.Y <= 58. && E.Z >= 115.;
             if (!Wall && !(Trim && bPost)) continue;
             for (const FTransform& At : Places)
@@ -461,6 +542,21 @@ bool UPalmFacadeTrim::Read()
             Kind.bHead = !PalmFacade::Wider(Points, Tris, Kind.Outline, 1. - 9. / Size.Z);
         }
         if (Kind.bWall) Kind.Holes = PalmFacade::Holes(Points, Tris, &Kind.Feet);
+        if (Kind.bLow) Kind.Rims = PalmFacade::Rims(Points, Tris);
+        else if (Kind.bWall && (W.Asked & 32))
+        {
+            // The outer side of a round front is the one that stands out farthest; the other one looks into the room.
+            double Most = 0.;
+            for (PalmFacade::FRim& Rim : PalmFacade::Rims(Points, Tris)) if (Rim.Bend > 20. && Rim.Radius > 60.) { Most = FMath::Max(Most, Rim.Radius); Kind.Rims.push_back(MoveTemp(Rim)); }
+            std::erase_if(Kind.Rims, [Most](const PalmFacade::FRim& Rim) { return Rim.Radius < Most * .97; });
+            // The flat sides beside the bend go with it.
+            std::erase_if(Kind.Feet, [&Kind](const PalmFacade::FFoot& Foot)
+            {
+                const PalmFacade::FVec Mid = Foot.Axis == 0 ? PalmFacade::FVec{Foot.D, (Foot.U0 + Foot.U1) * .5, Foot.Z} : PalmFacade::FVec{(Foot.U0 + Foot.U1) * .5, Foot.D, Foot.Z}, Out = Foot.Axis == 0 ? PalmFacade::FVec{double(Foot.Side), 0., 0.} : PalmFacade::FVec{0., double(Foot.Side), 0.};
+                for (const PalmFacade::FRim& Rim : Kind.Rims) if (Rim.Has(Mid, Out)) return true;
+                return false;
+            });
+        }
         return false;
     }
     // Every piece says where its openings and its foot are.
@@ -496,6 +592,16 @@ bool UPalmFacadeTrim::Read()
             const FVector Out = Looks(Foot.Axis, Foot.Side);
             if (((B - A) | (Out ^ FVector::UpVector)) < 0.) Swap(A, B);
             W.Feet.Add({A, B, Out, Piece.Colour, Piece.House, false, Piece.Part, I});
+        }
+        for (const PalmFacade::FRim& Rim : Kind.Rims)
+        {
+            if (std::abs(Rim.Bend) > 12. && !(W.Asked & 32)) continue;
+            FWork::FRimAt& Is = W.Rims.AddDefaulted_GetRef();
+            for (const PalmFacade::FVec& P : Rim.At) Is.At.Add(Piece.At.TransformPosition(From(P)));
+            // Seen in a mirror, left and right change places.
+            if (Piece.At.GetDeterminant() < 0.) Algo::Reverse(Is.At);
+            for (size_t K = 0; K < Rim.Sides(); ++K) Is.Looks.Add((FVector::UpVector ^ (Is.At[int32((K + 1) % Rim.At.size())] - Is.At[int32(K)])).GetSafeNormal2D());
+            Is.bRing = Rim.bRing; Is.bLow = Kind.bLow && Kind.Mesh.IsValid() && Kind.Mesh->GetBounds().BoxExtent.Z * Piece.At.GetScale3D().Z < 45.; Is.bAlone = Kind.bLow; Is.Colour = Piece.Colour; Is.House = Piece.House; Is.Part = Piece.Part;
         }
     }
     return true;
@@ -648,22 +754,27 @@ void UPalmFacadeTrim::Foot(int32 I)
     const double Long = (Is.B - Is.A) | Right;
     if (Long < 20. || Long > 6000. || W.Taken.Contains(Is.Owner)) return;
     const int32 Steps = FMath::Max(1, FMath::RoundToInt32(Long / 34.));
-    std::vector<PalmFacade::FVec> Way, Out;
+    std::vector<PalmFacade::FVec> Way;
+    std::vector<uint8> Lies;
     FHitResult Hit;
     const auto Wall = [&](const FVector& On, double Up, double Deep) { return Ray(Hit, On + FVector::UpVector * Up + Is.Out * 42., On + FVector::UpVector * Up - Is.Out * Deep, false) ? (Hit.ImpactPoint - On) | Is.Out : -99.; };
     const auto Shut = [&]()
     {
         if (Way.size() >= 2 && (Way.back() - Way.front()).Size() >= 24.)
         {
-            // Round an outer corner the next one meets it.
             const FVector L = From(Way.front()), R = From(Way.back());
-            if (Wall(L - Right * 5., 14., 24.) < -90.) Way.front() = To(L - Right * (SkirtProud - .1));
-            if (Wall(R + Right * 5., 14., 24.) < -90.) Way.back() = To(R + Right * (SkirtProud - .1));
-            PalmFacade::Skirting(W.Of(Is.Colour, Is.House, L, Is.bOurs).Shape[FootSlot], Way, Out, SkirtHigh, SkirtProud, FMath::Fmod((L | Right) + 65536., 65536.));
+            FWork::FStretch& One = W.Stretches.AddDefaulted_GetRef();
+            One.Group = &W.Of(Is.Colour, Is.House, L, Is.bOurs);
+            // Round an outer corner the next one meets it.
+            One.bOutLeft = Wall(L - Right * 5., 14., 24.) < -90.;
+            One.bOutRight = Wall(R + Right * 5., 14., 24.) < -90.;
+            One.Past = FMath::Fmod((L | Right) + 65536., 65536.);
+            for (size_t K = 1; K < Way.size(); ++K) { One.Sides.push_back(To(Is.Out)); One.Lies.push_back(Lies[K - 1] && Lies[K]); }
+            One.Way = Way;
             if (!Is.bOurs) Under.AddUnique(Is.Part);
             ++W.FeetUp; W.FootLong += (R - L).Size() * .01;
         }
-        Way.clear(); Out.clear();
+        Way.clear(); Lies.clear();
     };
     for (int32 K = 0; K <= Steps; ++K)
     {
@@ -678,9 +789,169 @@ void UPalmFacadeTrim::Foot(int32 I)
         }
         if (!bGood) { Shut(); continue; }
         if (!Way.empty() && FMath::Abs(Ground - Way.back().Z) > 3.) Shut();
-        Way.push_back({On.X, On.Y, Ground}); Out.push_back(To(Is.Out));
+        Way.push_back({On.X, On.Y, Ground});
+        Lies.push_back(Level(Felt + Is.Out * 22., Ground));
     }
     Shut();
+}
+
+// Whether the ground goes on as high as that, so that dust can lie on it.
+bool UPalmFacadeTrim::Level(const FVector& At, double Ground) const
+{
+    FHitResult Hit;
+    return Work->Dirt && Ray(Hit, FVector(At.X, At.Y, Ground + 30.), FVector(At.X, At.Y, Ground - 9.), false) && FMath::Abs(Hit.ImpactPoint.Z - Ground) < .8;
+}
+
+// Along the foot of a wall that turns. Each of its sides has to have the wall and the ground where they are said to be; where that ends, at a door, a step or a box of flowers, it ends, and begins anew behind.
+void UPalmFacadeTrim::Rim(int32 I)
+{
+    FWork& W = *Work;
+    const FWork::FRimAt& Is = W.Rims[I];
+    const double High = Is.bLow ? LowHigh : SkirtHigh, Proud = Is.bLow ? LowProud : SkirtProud;
+    struct FBit { FVector A, B, Out; double Za = 0., Zb = 0.; bool bGood = false, bLies = false; };
+    TArray<FBit> Bits;
+    for (int32 K = 0; K < Is.Looks.Num(); ++K)
+    {
+        const FVector &A = Is.At[K], &B = Is.At[(K + 1) % Is.At.Num()];
+        const int32 Many = FMath::Clamp(FMath::RoundToInt32(FVector::Dist2D(A, B) / 45.), 1, 60);
+        for (int32 N = 0; N < Many; ++N) Bits.Add({FMath::Lerp(A, B, N / double(Many)), FMath::Lerp(A, B, (N + 1) / double(Many)), Is.Looks[K]});
+    }
+    FHitResult Hit;
+    const auto Feel = [&](const FVector& On, const FVector& Out, double& Ground)
+    {
+        if (!Ray(Hit, On + Out * 9. + FVector::UpVector * 60., On + Out * 9. - FVector::UpVector * 70., false) || Hit.ImpactNormal.Z < .9) return false;
+        Ground = Hit.ImpactPoint.Z;
+        // What is no higher than a step is one.
+        for (const double U : {7., High + 2., 34.})
+        {
+            if (U > 33. && !Is.bLow) break;
+            const FVector At(On.X, On.Y, Ground + U);
+            if (!Ray(Hit, At + Out * 42., At - Out * 4., false) || FMath::Abs((Hit.ImpactPoint - At) | Out) > 1.6) return false;
+        }
+        return true;
+    };
+    for (FBit& Bit : Bits)
+    {
+        const double Long = FVector::Dist2D(Bit.A, Bit.B), In = Long < 16. ? .5 : .12;
+        if (!Feel(FMath::Lerp(Bit.A, Bit.B, In), Bit.Out, Bit.Za)) continue;
+        Bit.Zb = Bit.Za;
+        if (In < .5)
+        {
+            // Up or down a ramp it goes along with it.
+            if (!Feel(FMath::Lerp(Bit.A, Bit.B, 1. - In), Bit.Out, Bit.Zb)) continue;
+            const double Rise = (Bit.Zb - Bit.Za) / (1. - 2. * In);
+            if (FMath::Abs(Rise) > .3 * Long) continue;
+            Bit.Za -= Rise * In; Bit.Zb += Rise * In;
+        }
+        Bit.bGood = true;
+        Bit.bLies = Level((Bit.A + Bit.B) * .5 + Bit.Out * 22., (Bit.Za + Bit.Zb) * .5);
+    }
+    const int32 Many = Bits.Num();
+    const auto On = [&](int32 K) { const FBit &A = Bits[(K + Many - 1) % Many], &B = Bits[K % Many]; return A.bGood && B.bGood && FMath::Abs(A.Zb - B.Za) < 1.6; };
+    int32 First = 0;
+    bool bRing = Is.bRing;
+    if (Is.bRing) for (int32 K = 0; K < Many; ++K) if (!On(K)) { First = K; bRing = false; break; }
+    for (int32 K = 0; K < Many;)
+    {
+        if (!Bits[(First + K) % Many].bGood) { ++K; continue; }
+        int32 Last = K;
+        while (Last + 1 < Many && On(First + Last + 1) && (Is.bRing || First + Last + 1 < Many)) ++Last;
+        double Long = 0.;
+        for (int32 N = K; N <= Last; ++N) Long += FVector::Dist2D(Bits[(First + N) % Many].A, Bits[(First + N) % Many].B);
+        if (Long >= 24.)
+        {
+            FWork::FStretch& One = W.Stretches.AddDefaulted_GetRef();
+            const FBit& From_ = Bits[(First + K) % Many];
+            One.Group = &W.Of(Is.Colour, Is.House, From_.A, false, Is.bAlone);
+            One.High = High; One.Proud = Proud; One.bRing = bRing;
+            One.Past = FMath::Fmod((From_.A | (From_.Out ^ FVector::UpVector)) + 65536., 65536.);
+            for (int32 N = K; N <= Last; ++N)
+            {
+                const FBit& Bit = Bits[(First + N) % Many];
+                const double Before = N > K || bRing ? (Bits[(First + N + Many - 1) % Many].Zb + Bit.Za) * .5 : Bit.Za;
+                One.Way.push_back({Bit.A.X, Bit.A.Y, Before});
+                One.Sides.push_back(To(Bit.Out)); One.Lies.push_back(Bit.bLies);
+                if (N == Last && !bRing) One.Way.push_back({Bit.B.X, Bit.B.Y, Bit.Zb});
+            }
+            Under.AddUnique(Is.Part);
+            ++W.RimsUp; W.RimLong += Long * .01;
+        }
+        K = Last + 1;
+    }
+}
+
+// One stretch goes on in the next piece of the wall, straight on, round a corner or into a bend: then they are one, with one picture along all of it.
+void UPalmFacadeTrim::Sew()
+{
+    TArray<FWork::FStretch>& All = Work->Stretches;
+    if (Work->Asked & 32)
+    {
+        TMultiMap<FIntPoint, int32> Starts;
+        const auto Cell = [](const PalmFacade::FVec& P) { return FIntPoint(FMath::FloorToInt32(P.X / 8.), FMath::FloorToInt32(P.Y / 8.)); };
+        for (int32 I = 0; I < All.Num(); ++I) if (!All[I].bRing) Starts.Add(Cell(All[I].Way.front()), I);
+        for (int32 I = 0; I < All.Num(); ++I)
+        {
+            for (bool bOn = !All[I].bRing && !All[I].bGone; bOn;)
+            {
+                bOn = false;
+                bool bRound = false;
+                FWork::FStretch& A = All[I];
+                const PalmFacade::FVec End = A.Way.back();
+                const FIntPoint At = Cell(End);
+                for (int32 Dx = -1; Dx <= 1 && !bOn && !bRound; ++Dx) for (int32 Dy = -1; Dy <= 1 && !bOn && !bRound; ++Dy) for (auto It = Starts.CreateConstKeyIterator(At + FIntPoint(Dx, Dy)); It; ++It)
+                {
+                    FWork::FStretch& B = All[It.Value()];
+                    if (B.bGone || B.Group != A.Group || B.High != A.High || (B.Way.front() - End).Size() > 1.3 || (A.Sides.back() | B.Sides.front()) < -.2) continue;
+                    if (&B == &A) { A.Way.pop_back(); A.bRing = bRound = true; break; }
+                    A.Way.insert(A.Way.end(), B.Way.begin() + 1, B.Way.end());
+                    A.Sides.insert(A.Sides.end(), B.Sides.begin(), B.Sides.end());
+                    A.Lies.insert(A.Lies.end(), B.Lies.begin(), B.Lies.end());
+                    A.bOutRight = B.bOutRight; B.bGone = true; bOn = true;
+                    break;
+                }
+            }
+        }
+    }
+    for (FWork::FStretch& Each : All)
+    {
+        if (Each.bGone) continue;
+        // Where it runs on straight and level there is nothing to be kept.
+        std::vector<PalmFacade::FVec> Way = {Each.Way[0]}, Sides;
+        std::vector<uint8> Lies;
+        for (size_t K = 0; K < Each.Sides.size(); ++K)
+        {
+            const PalmFacade::FVec& End = Each.Way[(K + 1) % Each.Way.size()];
+            const bool bLast = Each.bRing && K + 1 == Each.Sides.size();
+            if (!Sides.empty() && !bLast && (Sides.back() | Each.Sides[K]) > .99999 && Lies.back() == Each.Lies[K])
+            {
+                const PalmFacade::FVec& A = Way[Way.size() - 2];
+                const PalmFacade::FVec& B = Way.back();
+                const double Whole = (End - A).Size(), Part = (B - A).Size();
+                if (Whole > 1. && FMath::Abs(A.Z + (End.Z - A.Z) * Part / Whole - B.Z) < .15) { Way.back() = End; continue; }
+            }
+            Sides.push_back(Each.Sides[K]); Lies.push_back(Each.Lies[K]);
+            if (!bLast) Way.push_back(End);
+        }
+        double Turns = 0.;
+        for (size_t K = 1; K < Sides.size(); ++K) if (const double Same = Sides[K - 1] | Sides[K]; Same > .9 && Same < .99999) Turns += FMath::Acos(Same);
+        Work->BendsUp += Turns > .3;
+        // The dust first: it ends where the wall ends, not where the skirting does.
+        for (size_t K = 0; K < Sides.size() && Work->Dirt;)
+        {
+            if (!Lies[K]) { ++K; continue; }
+            size_t L = K;
+            while (L + 1 < Sides.size() && Lies[L + 1]) ++L;
+            const bool bWhole = Each.bRing && K == 0 && L + 1 == Sides.size();
+            std::vector<PalmFacade::FVec> Its(Way.begin() + long(K), Way.begin() + long(FMath::Min(L + 2, Way.size())));
+            if (!bWhole && Its.size() < L + 2 - K) Its.push_back(Way[0]);
+            PalmFacade::Dust(Each.Group->Shape[DustSlot], Its, std::vector<PalmFacade::FVec>(Sides.begin() + long(K), Sides.begin() + long(L + 1)), Each.Proud, Each.Past + double(K) * 41., bWhole);
+            K = L + 1;
+        }
+        if (Each.bOutLeft && !Each.bRing) Way.front() = Way.front() - (Sides.front() ^ PalmFacade::Up) * (Each.Proud - .1);
+        if (Each.bOutRight && !Each.bRing) Way.back() = Way.back() + (Sides.back() ^ PalmFacade::Up) * (Each.Proud - .1);
+        PalmFacade::SkirtingRound(Each.Group->Shape[FootSlot], Way, Sides, Each.High, Each.Proud, Each.Past, Each.bRing);
+    }
+    All.Reset();
 }
 
 bool UPalmFacadeTrim::Fit()
@@ -690,16 +961,21 @@ bool UPalmFacadeTrim::Fit()
     {
         if (W.Asked & 2) Join();
         if (W.Asked & 4) Rounds();
+        if (W.Asked & 128) W.Dirt = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmStain.M_PalmStain"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+        if (W.Dirt) Kept.Add(W.Dirt);
     }
-    const int32 Opens = W.Asked & 2 ? W.Opens.Num() : 0, Posts = W.Asked & 8 ? W.Posts.Num() : 0, Feet = W.Asked & 16 ? W.Feet.Num() : 0;
-    for (int32 Left = 10; Left > 0 && Next < Opens + Posts + Feet; --Left, ++Next)
+    const int32 Opens = W.Asked & 2 ? W.Opens.Num() : 0, Posts = W.Asked & 8 ? W.Posts.Num() : 0, Feet = W.Asked & 16 ? W.Feet.Num() : 0, Rims = W.Asked & 16 ? W.Rims.Num() : 0;
+    for (int32 Left = 10; Left > 0 && Next < Opens + Posts + Feet + Rims; --Left, ++Next)
     {
         if (Next < Opens) Window(Next);
         else if (Next < Opens + Posts) Post(Next - Opens);
-        else Foot(Next - Opens - Posts);
+        else if (Next < Opens + Posts + Feet) Foot(Next - Opens - Posts);
+        else { Rim(Next - Opens - Posts - Feet); Left -= 2; }
     }
     if (Next == 0) Next = 1;
-    return Next >= Opens + Posts + Feet;
+    if (Next < Opens + Posts + Feet + Rims) return false;
+    Sew();
+    return true;
 }
 
 bool UPalmFacadeTrim::Paints()
@@ -712,6 +988,12 @@ bool UPalmFacadeTrim::Paints()
     UTexture2D* const Mask = PalmPicture::Make(W.Sheet.Mask);
     if (!Colours || !Bumps || !Mask) return false;
     Kept.Add(Colours); Kept.Add(Bumps); Kept.Add(Mask);
+    if (UTexture2D* const Dusts = W.Dirt ? PalmPicture::Make(W.Sheet.Dust) : nullptr)
+    {
+        Dust = UMaterialInstanceDynamic::Create(W.Dirt, this);
+        Dust->SetTextureParameterValue(TEXT("Stains"), Dusts);
+        Kept.Add(Dusts); Kept.Add(Dust);
+    }
     const auto Made = [&](const FLinearColor& Tone, float Shade, const FHouse& House)
     {
         UMaterialInstanceDynamic* const Skin = UMaterialInstanceDynamic::Create(Base, this);
@@ -730,7 +1012,8 @@ bool UPalmFacadeTrim::Paints()
         Is.Is = Skin; Is.House = House; Is.Colour = Tone; Is.Shade = Shade;
     };
     Made(FLinearColor::White, 1.f, {});                                                                // 0: the mouldings of all houses
-    for (const TUniquePtr<FWork::FGroup>& Each : W.Groups) Made(Each->Colour, .84f, Each->House);           // then the foot of each
+    // Then the foot of each. The walls that stand alone have no colour: they are grey plaster by their picture.
+    for (const TUniquePtr<FWork::FGroup>& Each : W.Groups) Made(Each->Colour, Each->bLow ? .33f : .84f, Each->House);
 
     return true;
 }
@@ -748,7 +1031,7 @@ bool UPalmFacadeTrim::Build()
     const FVector Middle = Group.Box.GetCenter().GridSnap(1.);
     const FPalmCast Cast = Pour(Group.Shape, Middle);
     if (Cast.Tris == 0) return false;
-    UMaterialInterface* const By[] = {Skins[Next].Is.Get(), Skins[0].Is.Get()};
+    UMaterialInterface* const By[] = {Skins[Next].Is.Get(), Skins[0].Is.Get(), Dust ? static_cast<UMaterialInterface*>(Dust) : Skins[0].Is.Get()};
     UStaticMesh* const Mesh = Cast.Mesh(this, MakeArrayView(By));
     if (!Mesh) return false;
     Kept.Add(Mesh);
@@ -821,8 +1104,8 @@ bool UPalmFacadeTrim::Step()
         if (!Build()) return false;
         if (Stage == EStage::Nothing) { UE_LOG(LogTemp, Display, TEXT("PALM_FACADE_TRIM none why=no_paint")); Work.Reset(); return true; }
         const FWork& W = *Work;
-        UE_LOG(LogTemp, Display, TEXT("PALM_FACADE_TRIM houses=%d openings=%d round=%d posts=%d feet=%d foot_m=%.0f skipped=%d covered=%d blocked=%d uneven=%d pieces=%d shapes=%d of=%d of_openings=%d of_posts=%d of_feet=%d tris=%d asked=%d ms=%.0f"),
-            Parts, W.Windows, W.Round, W.PostsUp, W.FeetUp, W.FootLong, W.Skipped, W.Over, W.Before, W.Uneven, W.Pieces.Num(), W.Readable, W.Kinds.Num(), W.Opens.Num(), W.Posts.Num(), W.Feet.Num(), W.Tris, W.Asked, Seconds * 1000.);
+        UE_LOG(LogTemp, Display, TEXT("PALM_FACADE_TRIM houses=%d openings=%d round=%d posts=%d feet=%d foot_m=%.0f rims=%d rim_m=%.0f bends=%d dust=%d skipped=%d covered=%d blocked=%d uneven=%d pieces=%d shapes=%d of=%d of_openings=%d of_posts=%d of_feet=%d of_rims=%d tris=%d asked=%d ms=%.0f"),
+            Parts, W.Windows, W.Round, W.PostsUp, W.FeetUp, W.FootLong, W.RimsUp, W.RimLong, W.BendsUp, Dust ? 1 : 0, W.Skipped, W.Over, W.Before, W.Uneven, W.Pieces.Num(), W.Readable, W.Kinds.Num(), W.Opens.Num(), W.Posts.Num(), W.Feet.Num(), W.Rims.Num(), W.Tris, W.Asked, Seconds * 1000.);
         Colours(FMath::Clamp(PalmCity::Now(&World).Wet, 0.f, 1.f));
         const int32 Was = W.Asked;
         Work.Reset();

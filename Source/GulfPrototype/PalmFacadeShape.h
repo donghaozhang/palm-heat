@@ -149,6 +149,138 @@ inline std::vector<FHole> Holes(const std::vector<FVec>& P, const std::vector<in
     return Is;
 }
 
+/** A stretch of the foot of a wall seen from above: its corners from left to right as whoever stands before it sees them, and which way each side between two of them looks. */
+struct FRim
+{
+    std::vector<FVec> At, Looks;            // one look fewer than corners, or as many when it goes all round
+    bool bRing = false;
+    double Bend = 0.;                       // how far it turns in small steps, in degrees; above 0 round what stands out, below 0 round a hollow
+    double Radius = 0.;                     // of that bend
+    size_t Sides() const { return Looks.size(); }
+    const FVec& End(size_t K) const { return At[(K + 1) % At.size()]; }
+    /** Whether that place on a wall that looks that way is on one of its sides. */
+    bool Has(const FVec& P, const FVec& Out) const
+    {
+        for (size_t K = 0; K < Sides(); ++K)
+        {
+            const FVec To = End(K) - At[K], Off = P - At[K], Way = To.Unit();
+            const double Along = Off | Way;
+            if ((Looks[K] | Out) > .999 && std::abs(Off | Looks[K]) < .6 && Along > -.5 && Along < To.Size() + .5) return true;
+        }
+        return false;
+    }
+};
+constexpr double Degree = 3.14159265358979 / 180.;
+
+/** Cuts the upright faces of a piece High above its lowest point, and strings the cuts together. For whatever is not flat, and for low walls that are seen from both sides. */
+inline std::vector<FRim> Rims(const std::vector<FVec>& P, const std::vector<int>& Tris, double High = 8.)
+{
+    constexpr double Near = .2;
+    std::vector<FRim> Is;
+    if (P.empty() || Tris.size() < 12) return Is;
+    double Low = 1.e9;
+    for (const int I : Tris) Low = std::min(Low, P[I].Z);
+    const double Mid = Low + High + .37;
+    struct FCut { FVec A, B; bool bDone = false; };
+    std::vector<FCut> All;
+    for (size_t T = 0; T + 2 < Tris.size(); T += 3)
+    {
+        const FVec C[] = {P[Tris[T]], P[Tris[T + 1]], P[Tris[T + 2]]}, N = (C[1] - C[0]) ^ (C[2] - C[0]);
+        const double Size = N.Size();
+        if (Size < .01 || std::abs(N.Z) > .05 * Size) continue;
+        FVec Two[2];
+        int Many = 0;
+        for (int K = 0; K < 3 && Many < 2; ++K)
+        {
+            const FVec &A = C[K], &B = C[(K + 1) % 3];
+            if ((A.Z < Mid) != (B.Z < Mid)) Two[Many++] = A + (B - A) * ((Mid - A.Z) / (B.Z - A.Z));
+        }
+        if (Many < 2 || (Two[1] - Two[0]).Size() < .02) continue;
+        Two[0].Z = Two[1].Z = Low;
+        if (((Two[1] - Two[0]) | (N ^ Up)) < 0.) std::swap(Two[0], Two[1]);
+        All.push_back({Two[0], Two[1]});
+    }
+    if (All.size() < 2 || All.size() > 6000) return Is;
+    // Its faces look away from its middle, all in all, or the triangles are the other way round. That holds without its ends, too: where the next piece stands it has none.
+    FVec Middle;
+    double Whole = 0., Away = 0.;
+    for (const FCut& Each : All) { const double L = (Each.B - Each.A).Size(); Middle = Middle + (Each.A + Each.B) * (.5 * L); Whole += L; }
+    Middle = Middle * (1. / Whole);
+    for (const FCut& Each : All) Away += ((Each.A + Each.B) * .5 - Middle) | (Up ^ (Each.B - Each.A));
+    if (Away < 0.) for (FCut& Each : All) std::swap(Each.A, Each.B);
+    std::sort(All.begin(), All.end(), [](const FCut& A, const FCut& B) { return A.A.X < B.A.X; });
+    // The cut that goes on where one ends, straight on if there are two.
+    const auto After = [&](const FVec& End, const FVec& Way)
+    {
+        int Best = -1;
+        double Most = -2.;
+        for (auto It = std::lower_bound(All.begin(), All.end(), End.X - Near, [](const FCut& A, double X) { return A.A.X < X; }); It != All.end() && It->A.X <= End.X + Near; ++It)
+            if (const double Same = Way | (It->B - It->A).Unit(); !It->bDone && (It->A - End).Size() < Near && Same > Most) { Most = Same; Best = int(It - All.begin()); }
+        return Best;
+    };
+    std::vector<uint8_t> Led(All.size(), 0);
+    for (const FCut& Each : All) if (const int K = After(Each.B, (Each.B - Each.A).Unit()); K >= 0) Led[size_t(K)] = 1;
+    std::vector<std::vector<FVec>> Ways;
+    std::vector<bool> Rings;
+    for (const bool bLed : {false, true})
+        for (size_t First = 0; First < All.size(); ++First)
+        {
+            if (All[First].bDone || (!bLed && Led[First])) continue;
+            std::vector<FVec> Way = {All[First].A};
+            for (int K = int(First); K >= 0;)
+            {
+                All[size_t(K)].bDone = true;
+                const FVec Dir = (All[size_t(K)].B - All[size_t(K)].A).Unit();
+                Way.push_back(All[size_t(K)].B);
+                K = After(Way.back(), Dir);
+            }
+            const bool bRing = Way.size() > 3 && (Way.front() - Way.back()).Size() < Near;
+            if (bRing) Way.pop_back();
+            Ways.push_back(Way); Rings.push_back(bRing);
+        }
+    for (size_t W = 0; W < Ways.size(); ++W)
+    {
+        std::vector<FVec>& Way = Ways[W];
+        const bool bRing = Rings[W];
+        const auto Dir = [&](size_t K) { return (Way[(K + 1) % Way.size()] - Way[K]).Unit(); };
+        if (bRing)
+        {
+            // It begins at its sharpest corner.
+            size_t Best = 0;
+            double Least = 2.;
+            for (size_t K = 0; K < Way.size(); ++K) if (const double Same = Dir((K + Way.size() - 1) % Way.size()) | Dir(K); Same < Least) { Least = Same; Best = K; }
+            std::rotate(Way.begin(), Way.begin() + long(Best), Way.end());
+        }
+        // What lies on the line between its neighbours is no corner.
+        FRim Rim;
+        Rim.bRing = bRing;
+        std::vector<FVec> Kept = {Way[0]};
+        for (size_t K = 1; K < Way.size(); ++K)
+        {
+            const FVec Next = K + 1 < Way.size() ? Way[K + 1] : bRing ? Way[0] : Way[K];
+            if (K + 1 == Way.size() && !bRing) { Kept.push_back(Way[K]); break; }
+            const FVec In = (Way[K] - Kept.back()).Unit(), On = (Next - Way[K]).Unit();
+            if ((In | On) < .99996 && (Way[K] - Kept.back()).Size() > .3) Kept.push_back(Way[K]);
+        }
+        if (Kept.size() < 2) continue;
+        Rim.At = Kept;
+        const size_t Sides = bRing ? Kept.size() : Kept.size() - 1;
+        for (size_t K = 0; K < Sides; ++K) Rim.Looks.push_back(Up ^ (Kept[(K + 1) % Kept.size()] - Kept[K]).Unit());
+        double Long = 0.;
+        for (size_t K = 1; K < Sides; ++K)
+        {
+            const double Same = std::min(1., Rim.Looks[K - 1] | Rim.Looks[K]);
+            if (Same < .9) continue;        // a corner
+            const double Side = (Rim.Looks[K - 1] ^ Rim.Looks[K]).Z < 0. ? 1. : -1.;
+            Rim.Bend += Side * std::acos(Same) / Degree;
+            Long += (Kept[(K + 1) % Kept.size()] - Kept[K]).Size();
+        }
+        Rim.Radius = std::abs(Rim.Bend) > 1. ? Long / (std::abs(Rim.Bend) * Degree) : 0.;
+        Is.push_back(Rim);
+    }
+    return Is;
+}
+
 /** The outline of an upright post, seen from above, counter-clockwise. Share: how far up it is cut, half way unless said. Empty when it is no post. */
 inline std::vector<FVec> Section(const std::vector<FVec>& P, const std::vector<int>& Tris, double Share = .53)
 {
@@ -373,6 +505,87 @@ inline void Skirting(FShape& On, const std::vector<FVec>& Way, const std::vector
     const std::vector<FKnot> End = {{-3., -.6}, {-3., Proud}, {High - 2.2, Proud}, {High - .4, Proud - 1.1}, {High + .5, -.6}};
     if (bCapLeft) Cap(On, S.front(), End, Up ^ Looks.front(), Sheet * .7);
     if (bCapRight) Cap(On, S.back(), End, Looks.back() ^ Up, Sheet * .7);
+}
+
+/** Draws an outline along the foot of a wall that turns: its corners are cut to fit, and where it only bends the light goes round it. Sides: which way the wall looks between a place and the next. */
+inline void Follow(FShape& On, const std::vector<FVec>& Way, const std::vector<FVec>& Sides, const std::vector<FKnot>& Line, double Past, double V0, double V1, bool bRing = false)
+{
+    const size_t Many = Sides.size();
+    if (Way.size() < 2 || Many != (bRing ? Way.size() : Way.size() - 1)) return;
+    const auto Slant = [](const FVec& A, const FVec& B) { return (A + B) * (1. / std::max(.3, 1. + (A | B))); };
+    double Along = Past;
+    for (size_t I = 0; I < Many; ++I)
+    {
+        const bool bBefore = bRing || I > 0, bAfter = bRing || I + 1 < Many;
+        const FVec &Is = Sides[I], &Before = Sides[(I + Many - 1) % Many], &After = Sides[(I + 1) % Many];
+        FStation A, B;
+        A.At = Way[I]; B.At = Way[(I + 1) % Way.size()];
+        A.Across = A.LitAcross = B.Across = B.LitAcross = Up;
+        A.Out = bBefore ? Slant(Before, Is) : Is; B.Out = bAfter ? Slant(Is, After) : Is;
+        A.LitOut = bBefore && (Before | Is) > .9 ? (Before + Is).Unit() : Is;
+        B.LitOut = bAfter && (After | Is) > .9 ? (After + Is).Unit() : Is;
+        A.Along = Along; Along += (B.At - A.At).Size(); B.Along = Along;
+        Sweep(On, {A, B}, Line, V0, V1);
+    }
+}
+
+/** The same skirting round bends and corners. */
+inline void SkirtingRound(FShape& On, const std::vector<FVec>& Way, const std::vector<FVec>& Sides, double High, double Proud, double Past, bool bRing = false)
+{
+    if (Way.size() < 2 || Sides.empty()) return;
+    const std::vector<FKnot> Line = {{-3., Proud}, {High - 2.2, Proud}, {High - 1.2, Proud - .35, true}, {High - .4, Proud - 1.1, true}, {High + .5, -.6}};
+    // A low one shows the lower part of the picture, so that the splashes on it are as large as on a high one.
+    Follow(On, Way, Sides, Line, Past, Sheet * .742, Sheet * (.742 - .227 * std::min(1., (High + 3.) / 31.)), bRing);
+    if (bRing) return;
+    double Long = 0.;
+    for (size_t I = 1; I < Way.size(); ++I) Long += (Way[I] - Way[I - 1]).Size();
+    const std::vector<FKnot> End = {{-3., -.6}, {-3., Proud}, {High - 2.2, Proud}, {High - .4, Proud - 1.1}, {High + .5, -.6}};
+    FStation L, R;
+    L.At = Way.front(); R.At = Way.back();
+    L.Across = L.LitAcross = R.Across = R.LitAcross = Up;
+    L.Out = L.LitOut = Sides.front(); R.Out = R.LitOut = Sides.back();
+    L.Along = Past; R.Along = Past + Long;
+    Cap(On, L, End, Up ^ Sides.front(), Sheet * .7);
+    Cap(On, R, End, Sides.back() ^ Up, Sheet * .7);
+}
+
+constexpr double DustWide = 21.;            // how far the dirt reaches from the wall, in cm
+/** What lies in the corner between a wall and the ground: a flat strip on the ground with a picture of its own, V from 0 where there is nothing to .5 at the wall. It fades towards an end that is one. */
+inline void Dust(FShape& On, const std::vector<FVec>& Way, const std::vector<FVec>& Sides, double Proud, double Past, bool bRing = false, bool bFadeLeft = true, bool bFadeRight = true)
+{
+    const size_t Many = Sides.size();
+    if (Way.size() < 2 || Many != (bRing ? Way.size() : Way.size() - 1)) return;
+    const auto Slant = [](const FVec& A, const FVec& B) { return (A + B) * (1. / std::max(.3, 1. + (A | B))); };
+    double Long = 0.;
+    for (size_t I = 0; I < Many; ++I) Long += (Way[(I + 1) % Way.size()] - Way[I]).Size();
+    if (Long < 30.) return;
+    const double Fade = std::min(40., Long * .4);
+    double Along = 0.;
+    for (size_t I = 0; I < Many; ++I)
+    {
+        const FVec A = Way[I], B = Way[(I + 1) % Way.size()], &Is = Sides[I];
+        const FVec Oa = bRing || I > 0 ? Slant(Sides[(I + Many - 1) % Many], Is) : Is, Ob = bRing || I + 1 < Many ? Slant(Is, Sides[(I + 1) % Many]) : Is;
+        const double Step = (B - A).Size();
+        // It is cut where its fading begins and ends, so that the picture is not pulled askew.
+        std::vector<double> Cuts = {0., Step};
+        for (const double Each : {Fade - Along, Fade * .5 - Along, Long - Fade - Along, Long - Fade * .5 - Along}) if (Each > .5 && Each < Step - .5) Cuts.push_back(Each);
+        std::sort(Cuts.begin(), Cuts.end());
+        for (size_t K = 1; K < Cuts.size(); ++K)
+        {
+            const auto Corner = [&](double At, bool bWall)
+            {
+                const double T = Step > 0. ? At / Step : 0., Is_ = Along + At;
+                double Left = bRing || !bFadeLeft ? 1. : std::min(1., Is_ / Fade), Right = bRing || !bFadeRight ? 1. : std::min(1., (Long - Is_) / Fade);
+                FShape::FCorner C;
+                C.P = A + (B - A) * T + (Oa + (Ob - Oa) * T) * (bWall ? Proud - .3 : Proud + DustWide) + Up * (bWall ? .7 : .4);
+                C.N = Up; C.T = (B - A).Unit();
+                C.U = (Past + Is_) / Sheet; C.V = bWall ? .49 * std::max(0., std::min(Left, Right)) : 0.;
+                return C;
+            };
+            On.Quad(Corner(Cuts[K - 1], false), Corner(Cuts[K], false), Corner(Cuts[K], true), Corner(Cuts[K - 1], true));
+        }
+        Along += Step;
+    }
 }
 
 /** Round a post: the same outline along every side of it, with its corners cut to fit. Base: the height its outline is counted from. */

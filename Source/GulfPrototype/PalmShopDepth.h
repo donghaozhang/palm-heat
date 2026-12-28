@@ -14,7 +14,9 @@ class UStaticMeshComponent;
 // The shops along the promenade have glass, and behind it a white hall with nothing in it. This furnishes what one sees from the pavement: a floor, a far wall with something on
 // it, what stands before that, tables or racks, lamps, a show of goods right behind the pane; and it makes doors of the panes that have an opening: frames, plates, handles, hours.
 // Where the glass is and how far the hall goes is measured when the map has come. The walls, floors and lamps of the map stay, nothing here stops a body, and the way in stays
-// free. All of it is one bundle of shapes on one picture (Resources/PalmDetail/ShopDepth), each shape one instanced part. palm.ShopDepth 0 takes it all away.
+// free. There are seven kinds of shops, each with a floor, walls, a light and a window of its own, and never two of a kind side by side; those that look into one hall have a wall
+// between them. All of it is two bundles of shapes on one picture (Resources/PalmDetail/ShopDepth), each shape one instanced part.
+// palm.ShopDepth 0 takes it all away; palm.ShopDepth.Kinds 0 is as it was with three kinds.
 UCLASS()
 class GULFPROTOTYPE_API UPalmShopDepth : public UTickableWorldSubsystem
 {
@@ -41,18 +43,23 @@ private:
     bool Free(const FBox& Is) const;
     bool Build();                               // one shape a call
     void Shine();
+    UMaterialInterface* Wears(int32 Shape) const;
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                  // pictures and shapes
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Skin;         // of all things
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Lamp;         // of what shines
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Tube;         // of the signs in the windows
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DaySkin;      // of the shops that are lit as white as the day
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DayLamp;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RoseSkin;     // of the shop with the records
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     TFuture<void> Reading;
     TArray<TArray<FTransform>> Places;          // by shape
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     int32 LevelNow = 0, Next = 0, Waited = 0, Skipped = 0, Shops = 0, Fronts = 0, Bare = 0, Doors = 0, ByKind[PalmShopPlan::Kinds] = {};
-    float NightShown = -1.f;
+    bool bSeven = true;
+    float NightShown = -1.f, MuchShown = -1.f;
     double Seconds = 0.;
 };

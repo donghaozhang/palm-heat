@@ -35,6 +35,7 @@ TAutoConsoleVariable<int32> CVarRainDownpour(TEXT("palm.Weather.Downpour"), 1,
 TAutoConsoleVariable<int32> CVarRainThreads(TEXT("palm.Rain.Fine"), 1,
     TEXT("1 = rain in layers: a few faint threads before the lens, many thin ones behind them, a veil far off; at night it shows round the lamps, and it leans with the gusts. 0 = the long streaks from before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarRainLamps(TEXT("palm.Rain.Lamps"), 8, TEXT("Round how many lamps near the camera the rain is lit at night, 0 to 10; with palm.Rain.Fine only."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarRainRest(TEXT("palm.Rain.Rest"), 1, TEXT("1 = the rain round a lamp behind the camera is moved on in every eighth frame only. 0 = in every one, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarRainSplash(TEXT("palm.Rain.Splash"), 1,
     TEXT("1 = a drop on the ground is a speck that is gone at once, and a ring opens after it; far off only glints are left. 0 = the crowns from before."), ECVF_Default);
 
@@ -575,8 +576,16 @@ void UPalmRain::TakeLamps(UWorld& World, const FVector& Camera, const FVector& A
     }
 }
 
-void UPalmRain::MoveHalos(float Rain, float Dark, float DeltaTime)
+void UPalmRain::MoveHalos(const FVector& Camera, const FVector& Ahead, bool bAlone, float Rain, float Dark, float DeltaTime)
 {
+    if (const bool bWant = CVarRainRest.GetValueOnGameThread() != 0; bWant != bRests)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_RAIN_REST was=%d frames=%u moved=%lld left=%lld"), bRests ? 1 : 0, HaloTicks, HalosMoved, HalosLeft);
+        bRests = bWant;
+        HaloTicks = 0;
+        HalosMoved = HalosLeft = 0;
+    }
+    ++HaloTicks;
     const float Power = FMath::Max(CVarRainGlow.GetValueOnGameThread(), 0.f) * Rain * FMath::SmoothStep(.2f, .7f, Dark);
     for (int32 I = 0; I < Halos.Num(); ++I)
     {
@@ -593,6 +602,10 @@ void UPalmRain::MoveHalos(float Rain, float Dark, float DeltaTime)
             Halo.Gone = Wrap(Halo.Gone, HaloFall);
             Halo.Yaw = FMath::FRandRange(0.f, 360.f);
         }
+        // Behind his back it falls unseen, and only every eighth frame sees to it. Not while there are two pictures: the other one may look that way.
+        if (bRests && bAlone && Halo.bPlaced && ((HaloTicks + I) & 7u) != 0u && ((Halo.At - Camera) | Ahead) < -(Halo.Reach + HaloFall + HaloUnder + 100.)) { ++HalosLeft; continue; }
+        Halo.bPlaced = true;
+        ++HalosMoved;
         const double Size = Halo.Reach / HaloReach;
         Piece->SetWorldTransform(FTransform(Leans * FQuat(FRotator(0., Halo.Yaw, 0.)), Halo.At + Leans.RotateVector(FVector(0., 0., .5 * HaloFall - Halo.Gone)) - FVector(0., 0., HaloUnder), FVector(Size)));
     }
@@ -1014,7 +1027,8 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     FarShare = FMath::FInterpConstantTo(FarShare, bSpare ? 0.f : 1.f, DeltaTime, .5f);
     // The thick streaks of a downpour reach nine metres each way, and a film camera beside his picture drives twelve ahead of him and looks back. Hung round the middle between the two, the same rain falls before either lens.
     PalmViews::FPicture Seen[2];
-    const bool bBoth = PalmViews::Of(World, Seen) > 1 && FVector::DistSquared(Seen[0].At, Seen[1].At) < FMath::Square(1300.);
+    const int32 PicturesNow = PalmViews::Of(World, Seen);
+    const bool bBoth = PicturesNow > 1 && FVector::DistSquared(Seen[0].At, Seen[1].At) < FMath::Square(1300.);
     const FVector Hangs = bBoth ? (Seen[0].At + Seen[1].At) * .5 : Camera;
     const bool bFineNow = Fine.Num() > 0 && CVarRainThreads.GetValueOnGameThread() != 0, bDripsNow = Fine.Num() > 0 && CVarRainSplash.GetValueOnGameThread() != 0;
     if (bFineNow != bFine || bDripsNow != bDrips)
@@ -1032,7 +1046,7 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
         ShineNow += (Shine - ShineNow) * FMath::Min(1.f, 2.5f * DeltaTime);
         const float Wider = FMath::Clamp(.4663f / FMath::Tan(FMath::DegreesToRadians(.5f * FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 5.f, 140.f))), .6f, 2.2f);
         MoveThreads(Hangs, Glow * FMath::Lerp(1.f, .6f, FMath::SmoothStep(.3f, .8f, Dark)), Wider, DeltaTime);
-        MoveHalos(Rain, Dark, DeltaTime);
+        MoveHalos(Camera, Ahead, PicturesNow < 2, Rain, Dark, DeltaTime);
     }
     else ShineNow = FLinearColor::Black;
     if (bDrips) MoveDrips(World, Camera, Ahead, His, Glow * 1.6f * FMath::Lerp(1.f, .7f, FMath::SmoothStep(.3f, .8f, Dark)) * (1.f - Inside), DeltaTime);

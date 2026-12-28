@@ -3,11 +3,13 @@
 #include "PalmAuto.h"
 #include "PalmCarGrenade.h"
 #include "PalmCarWreck.h"
+#include "PalmBoomEase.h"
 #include "PalmCityState.h"
 #include "PalmDriveRig.h"
 #include "PalmVehicleCabin.h"
 
 #include "PalmMapBeachCrash.h"
+#include "PalmMapBeachPalms.h"
 #include "PalmTwin.h"
 
 #include "GulfCharacter.h"
@@ -18,6 +20,7 @@
 #include "CollisionShape.h"
 #include "Components/BoxComponent.h"
 #include "Components/InputComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -109,6 +112,20 @@ TAutoConsoleVariable<int32> CVarHeavy(TEXT("palm.ChaseCam"), 1,
 TAutoConsoleVariable<float> CVarHeavyMuch(TEXT("palm.ChaseCam.Weight"), 1.f,
     TEXT("With palm.ChaseCam 1: how heavy it is. 0.5 = half as much of it all, 1.5 = as in a film."),
     ECVF_Default);
+TAutoConsoleVariable<int32> CVarEase(TEXT("palm.ChaseCam.Ease"), 1,
+    TEXT("With palm.ChaseCam 1: 1 = what the lens sees coming a moment ahead brings it nearer little by little, as sure as it is and as soon as it has to be, a guess alone never nearer than behind the ")
+    TEXT("tail; it reckons with the front wheels as well, and behind a row of things it waits before it goes out again. 0 = a leap of up to four metres in a quarter of a second, as it was."),
+    ECVF_Default);
+TAutoConsoleVariable<int32> CVarThin(TEXT("palm.ChaseCam.Thin"), 1,
+    TEXT("1 = the trunk of a palm, a lamp post, a pole goes by between the lens and the car whatever stands beside it. 0 = only if there is room on both sides of it, as it was."),
+    ECVF_Default);
+TAutoConsoleVariable<int32> CVarTail(TEXT("palm.ChaseCam.Tail"), 1,
+    TEXT("With palm.ChaseCam 1: 1 = pressed right up to the car the lens goes over its boot and its wing, as far as there is room above. 0 = through them, as it was."),
+    ECVF_Default);
+TAutoConsoleVariable<int32> CVarBlow(TEXT("palm.ChaseCam.Blow"), 1,
+    TEXT("With palm.ChaseCam 1: 1 = a blow moves the lens as far and as long as it is hard: a knock half a second, a wall at sixty one and a half, and the next one does not come on top of it. ")
+    TEXT("0 = nearly two seconds for each, as it was."),
+    ECVF_Default);
 TAutoConsoleVariable<int32> CVarTrace(TEXT("palm.DriveCam.Trace"), 0,
     TEXT("1 = the log line PALM_DRIVECAM every frame instead of once a second (checks)."),
     ECVF_Default);
@@ -167,6 +184,7 @@ bool On()
         CVarFeel->Set(FMath::Clamp(Feel, 0.f, 2.f), bFeel ? ECVF_SetByCommandline : ECVF_SetByProjectSetting);
         UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVERIDE start ride=%d feel=%.2f from=%s"), CVarRide.GetValueOnGameThread(), CVarFeel.GetValueOnGameThread(),
             bRides || bFeel ? TEXT("command-line") : TEXT("config"));
+        UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_BOOM start ease=%d thin=%d tail=%d blow=%d"), CVarEase.GetValueOnGameThread(), CVarThin.GetValueOnGameThread(), CVarTail.GetValueOnGameThread(), CVarBlow.GetValueOnGameThread());
     }
     return CVarOn.GetValueOnGameThread() != 0;
 }
@@ -361,6 +379,12 @@ struct FRide
     float TrafficRise = 0.f, TrafficRate = 0.f, RoofGoal = 0.f, RoofHold = 0.f;
     double LastRoofLog = -100.;
     bool bTight = true;
+
+    // palm.ChaseCam.Ease, .Tail. By: what stops the boom there, for the log.
+    FPalmBoomEase Ease;
+    PalmDriveRig::FSpring Tail;
+    FName By[Looks + 1];
+    struct FSqueeze { FName By; float Soon = 0.f, Kmh = 0.f, For = 0.f, Most = 0.f, Deep = 0.f, DeepAt = 0.f; int32 Snaps = 0; bool bOn = false; } Squeeze;
 
     PalmDriveRig::FDodge Dodge;                 // palm.ChaseCam: round what stands behind the car
 
@@ -565,6 +589,23 @@ bool HasKeys(const UInputComponent* In)
     return false;
 }
 
+// A trunk or a post is one whatever stands beside it: by its own size, and not by the room around it.
+bool Slim(const FHitResult& Met)
+{
+    const UPrimitiveComponent* What = Met.GetComponent();
+    if (!What) { return false; }
+    if (What->IsA<UPalmTrunkShape>()) { return true; }
+    FBoxSphereBounds Is = What->Bounds;
+    if (const UInstancedStaticMeshComponent* Many = Cast<UInstancedStaticMeshComponent>(What))
+    {
+        FTransform At;
+        if (!Many->GetStaticMesh() || !Many->GetInstanceTransform(Met.Item, At, true)) { return false; }
+        Is = Many->GetStaticMesh()->GetBounds().TransformBy(At);
+    }
+    const double Wide = FMath::Max(Is.BoxExtent.X, Is.BoxExtent.Y);
+    return Wide < 30.0 && Is.BoxExtent.Z > 75.0;            // half of it, cm
+}
+
 bool ThinThing(const FFacts& F, const FHitResult& Met, const FVector& StartCm, const FVector& EndCm, const FCollisionShape& Sphere, const FCollisionQueryParams& Params)
 {
     const FVector Way = EndCm - StartCm;
@@ -573,6 +614,7 @@ bool ThinThing(const FFacts& F, const FHitResult& Met, const FVector& StartCm, c
     const FVector Dir = Way / Length;
     const FVector Side = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
     if (Side.IsNearlyZero()) { return false; }
+    if (CVarThin.GetValueOnGameThread() != 0 && Slim(Met)) { return true; }
     const double D0 = FMath::Max(0.0, static_cast<double>(Met.Distance) - 100.0), D1 = FMath::Min(Length, static_cast<double>(Met.Distance) + 100.0);
     for (int32 Turn = 0; Turn < 2; ++Turn)
     {
@@ -894,10 +936,20 @@ void Chase(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLo
     S.ChaseLoc = OutLocation; S.ChaseRot = OutRotation;
 }
 
+// What stopped the last boom that Room has felt for.
+FName GStops;
+FName NameOf(const FHitResult& Hit)
+{
+    const UPrimitiveComponent* What = Hit.GetComponent();
+    const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(What);
+    return Mesh && Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetFName() : What ? What->GetFName() : NAME_None;
+}
+
 // How long a boom there is room for from At towards Dir. With Passed a post, a trunk or a sign is let past and counted, unless the lens would stand in it.
 // The top of a wall that only brushes the ball from below does not stop it: Over says how many degrees higher it is clear of that.
 float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, int32* Passed, float* Over = nullptr)
 {
+    GStops = NAME_None;
     if (!F.World || Want <= 0.05f) { return Want; }
     constexpr float Gap = 0.12f, Thick = 0.8f;
     FCollisionQueryParams Params(FName(TEXT("PalmDriveRide")), false);
@@ -915,7 +967,7 @@ float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, i
         if (!F.World->SweepSingleByChannel(Hit, Start + Dir * (From * 100.0), End, FQuat::Identity, ECC_Camera, Ball, Params)) { return Want; }
         if (Hit.bStartPenetrating || Hit.Distance <= 0.f)
         {
-            if (From > 0.f) { return Met - Gap; }           // no post: it goes on
+            if (From > 0.f) { GStops = NameOf(Hit); return Met - Gap; }           // no post: it goes on
             const UPrimitiveComponent* Around = Hit.GetComponent();
             if (!Around) { return Want; }
             Params.AddIgnoredComponent(Around);
@@ -932,7 +984,7 @@ float Room(const FFacts& F, const FVector& At, const FVector& Dir, float Want, i
             From = Met;
             continue;
         }
-        if (!Passed || (Met > Want - Thick && !F.bLets) || !ThinThing(F, Hit, Start, End, Ball, Params)) { return Met - Gap; }
+        if (!Passed || (Met > Want - Thick && !F.bLets) || !ThinThing(F, Hit, Start, End, Ball, Params)) { GStops = NameOf(Hit); return Met - Gap; }
         ++*Passed;
         From = Met + Thick;
         if (From >= Want) { return Want; }
@@ -962,6 +1014,25 @@ float OverRoof(const FFacts& F, const FVector& Lens)
     const FVector In = F.Frame.InverseTransformPosition(Lens * 100.0) * 0.01;
     const float Beside = FMath::Max(FMath::Abs(static_cast<float>(In.X)) - F.Length * 0.5f, FMath::Abs(static_cast<float>(In.Y)) - F.Width * 0.5f);
     return FMath::Max(0.f, F.Height - F.Under + 0.3f - static_cast<float>(In.Z)) * (1.f - PalmDriveRig::Smooth(0.2f, 1.6f, Beside));
+}
+
+// How much higher a lens that is pressed up to the car has to be to look over its boot and a wing on it.
+float OverTail(const FFacts& F, const FVector& Lens)
+{
+    const FVector In = F.Frame.InverseTransformPosition(Lens * 100.0) * 0.01;
+    const float Beside = FMath::Max(FMath::Abs(static_cast<float>(In.X)) - F.Length * 0.5f, FMath::Abs(static_cast<float>(In.Y)) - F.Width * 0.5f);
+    return FMath::Max(0.f, F.Height - F.Under + 0.6f - static_cast<float>(In.Z)) * (1.f - PalmDriveRig::Smooth(0.3f, 0.95f, Beside));
+}
+
+// How much of that there is room for: not through an awning.
+float Headroom(const FFacts& F, const FVector& Lens, float Up)
+{
+    if (!F.World || Up < 0.005f) { return FMath::Max(0.f, Up); }
+    FCollisionQueryParams Params(FName(TEXT("PalmDriveRideTail")), false, F.Actor);
+    if (F.Driver) { Params.AddIgnoredActor(F.Driver); }
+    FHitResult Hit;
+    if (!F.World->SweepSingleByChannel(Hit, Lens * 100.0, (Lens + FVector(0.0, 0.0, Up)) * 100.0, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(16.f), Params)) { return Up; }
+    return Hit.bStartPenetrating ? 0.f : FMath::Max(0.f, Hit.Distance * 0.01f - 0.04f);
 }
 
 PalmDriveRig::FShape ShapeOf(const FFacts& F, const FProfile& P)
@@ -1083,9 +1154,19 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         if (bHeavy)         // from ahead it runs up to the car; from the side or from behind that is less
         {
             const bool bNose = F.CrAxis == 0 && F.CrSign > 0.f;
-            R.Rig.Blow.Hit(PalmDriveRig::Smooth(6.f, 52.f, F.CrKmh) * (bNose ? 1.f : 0.5f) * Feel * FMath::Min(1.f, A.Weight), F.CrAxis == 1 ? F.CrSign : 0.6f * FMath::Sign(F.CrLever));
+            R.Rig.Blow.bGraded = CVarBlow.GetValueOnGameThread() != 0;
+            R.Rig.Blow.Hit((R.Rig.Blow.bGraded ? PalmDriveRig::Smooth(9.f, 62.f, F.CrKmh) : PalmDriveRig::Smooth(6.f, 52.f, F.CrKmh)) * (bNose ? 1.f : 0.5f) * Feel * FMath::Min(1.f, A.Weight), F.CrAxis == 1 ? F.CrSign : 0.6f * FMath::Sign(F.CrLever));
         }
-        R.Kick[0].V += static_cast<float>(Face.X) * Hard; R.Kick[1].V += static_cast<float>(Face.Y) * Hard; R.Kick[2].V -= 0.2f * Hard;
+        if (bHeavy && R.Rig.Blow.bGraded)       // the harder of two blows, and not the sum of them; a scratch pushes nothing
+        {
+            const float Push = Hard * PalmDriveRig::Smooth(4.f, 30.f, F.CrKmh);
+            const auto Shove = [](float& V, float By) { V = V * By <= 0.f ? V + By : FMath::Abs(By) > FMath::Abs(V) ? By : V; };
+            Shove(R.Kick[0].V, static_cast<float>(Face.X) * Push); Shove(R.Kick[1].V, static_cast<float>(Face.Y) * Push); Shove(R.Kick[2].V, -0.2f * Push);
+        }
+        else
+        {
+            R.Kick[0].V += static_cast<float>(Face.X) * Hard; R.Kick[1].V += static_cast<float>(Face.Y) * Hard; R.Kick[2].V -= 0.2f * Hard;
+        }
         UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVERIDE blow id=%s into_kmh=%.1f face=%s push_ms=%.2f"), *F.Id, F.CrKmh, F.CrAxis == 0 ? (F.CrSign > 0.f ? TEXT("nose") : TEXT("tail")) : TEXT("flank"), Hard);
     }
     if (!R.bHeard) { R.bHeard = true; R.Heard = PalmCity::Now(F.World).Last; }
@@ -1098,7 +1179,8 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         const FVector Push = Way.GetSafeNormal() * static_cast<double>(3.2f * Close * Close * FMath::Clamp(Event.Power, 0.f, 2.f) * Feel);
         R.Kick[0].V += static_cast<float>(Push.X); R.Kick[1].V += static_cast<float>(Push.Y); R.Kick[2].V += FMath::Abs(static_cast<float>(Push.Z)) + 0.25f * static_cast<float>(Push.Size());
     });
-    for (PalmDriveRig::FSpring& Kick : R.Kick) { Kick.To(0.f, 11.f, Dt, 0.55f); Kick.X = FMath::Clamp(Kick.X, -0.4f, 0.4f); }
+    const float KickStop = bHeavy && R.Rig.Blow.bGraded && R.Rig.Blow.Since < 2.5f ? 0.8f : 0.55f;           // after a blow it comes to rest at once
+    for (PalmDriveRig::FSpring& Kick : R.Kick) { Kick.To(0.f, 11.f, Dt, KickStop); Kick.X = FMath::Clamp(Kick.X, -0.4f, 0.4f); }
 
     // The road under its wheels.
     if (F.bWheels && R.bWheels)
@@ -1155,7 +1237,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     if (bHeavy && !S.bLookingBack)
     {
         const PalmDriveRig::FBlow& Blow = R.Rig.Blow;
-        Now.Len -= Blow.Near() * FMath::Clamp(Now.Len - F.Length * 0.5f - 1.75f, 0.f, 1.7f);
+        Now.Len -= Blow.Near() * FMath::Clamp(Now.Len - F.Length * 0.5f - 1.75f, 0.f, Blow.bGraded ? 1.15f : 1.7f);
         const float Nods = Blow.Nods();
         Now.Pitch -= 1.9f * Nods; Now.Roll += 1.6f * Nods * Blow.Side;
     }
@@ -1307,13 +1389,17 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     const FVector Back = Arm(S.WallLift + FMath::Max(0.f, R.Hop.X));
     if (R.Hop.X > 0.f) { Posts = 0; Straight = Room(F, Now.At, Back, Now.Len, Count); }
     Straight = FMath::Max(0.35f, Straight);
+    const bool bEase = bHeavy && CVarEase.GetValueOnGameThread() != 0;
+    R.By[FRide::Looks] = GStops;
+    // The front wheels know of the bend before the car does, and the boom comes round after it.
+    const float Turning = bEase && C.Forward > 2.5f ? 0.55f * C.YawRate + 0.45f * FMath::Clamp(C.SteerRate, C.YawRate - 40.f, C.YawRate + 40.f) : C.YawRate;
     int32 Looks = C.Speed < 0.3f && FMath::Abs(R.YawRate) < 3.f ? 0 : PalmCity::Now(F.World).Late > 0.2f ? 1 : 2;
     if (Looks == 0) { for (float& Near : R.Near) { Near = 0.f; } }
     for (; Looks > 0; --Looks)
     {
         const int32 I = R.Next; R.Next = (R.Next + 1) % FRide::Looks;
         const float T = FRide::Soon[I];
-        FVector Way = FRotator(0.f, C.YawRate * T * 0.5f, 0.f).RotateVector(FVector(Vel.X, Vel.Y, 0.0)) * static_cast<double>(T);
+        FVector Way = FRotator(0.f, Turning * T * 0.5f, 0.f).RotateVector(FVector(Vel.X, Vel.Y, 0.0)) * static_cast<double>(T);
         if (const double Far = Way.Size(); Far > 0.5 && F.World)
         {
             FHitResult Hit;             // not through what it is about to hit
@@ -1321,8 +1407,10 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
             if (F.Driver) { Params.AddIgnoredActor(F.Driver); }
             if (F.World->LineTraceSingleByChannel(Hit, Now.At * 100.0, (Now.At + Way) * 100.0, ECC_Camera, Params)) { Way *= FMath::Max(0.0, Hit.Distance * 0.01 - 0.5) / Far; }
         }
-        const FVector Then = FRotator(0.f, FMath::Clamp(R.YawRate * T, -45.f, 45.f), 0.f).RotateVector(Back);
+        const float Round = bEase ? FMath::Clamp(Turning * T + (R.YawRate - Turning) * 0.45f * (1.f - FMath::Exp(-T / 0.45f)), -60.f, 60.f) : FMath::Clamp(R.YawRate * T, -45.f, 45.f);
+        const FVector Then = FRotator(0.f, Round, 0.f).RotateVector(Back);
         R.Near[I] = Now.Len - Room(F, Now.At + Way, Then, Now.Len, Past);
+        R.By[I] = GStops;
     }
     // Short of a wall it does not go out again over the top of it, only to look at a roof. Standing, that asks for a lift as well.
     const float Tall = Most(S.WallLift), Reach = FMath::Min(Straight, Tall);
@@ -1333,8 +1421,18 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     R.Still = Posts > 0 && C.Speed < 0.5f ? R.Still + Dt : 0.f;
     if (R.Still > 0.8f) { Give = FMath::Max(Give, FMath::Min((R.Still - 0.8f) * 2.5f, Now.Len - FMath::Max(1.f, Room(F, Now.At, Back, Now.Len, nullptr)))); }
     if (Posts > 0) { ++S.Even.Passed; }
+    const float ShortWas = R.Short.X, Sight = Give;
     for (int32 I = 0; I < FRide::Looks; ++I) { Give = FMath::Max(Give, FMath::Min(R.Near[I], Now.Len - 1.f) - 3.f * FMath::Max(0.f, FRide::Soon[I] - 0.15f)); }
-    if (bNew || S.bCut) { R.Short.Set(FMath::Max(0.f, Now.Len - Reach)); R.Clear = 0.f; }
+    if (bNew || S.bCut) { R.Short.Set(FMath::Max(0.f, Now.Len - Reach)); R.Ease.Set(R.Short.X); R.Clear = 0.f; }
+    else if (bEase)
+    {
+        float Needs[FRide::Looks];
+        for (int32 I = 0; I < FRide::Looks; ++I) { Needs[I] = FMath::Min(R.Near[I], Now.Len - 1.f); }
+        R.Ease.X = R.Short.X; R.Ease.V = R.Short.V;
+        R.Ease.Move(Sight, Needs, FRide::Soon, FRide::Looks, FMath::Max(0.f, Now.Len - F.Length * 0.5f - 0.6f), Dt);
+        R.Short.X = R.Ease.X; R.Short.V = R.Ease.V;
+        R.Clear = R.Ease.Clear;
+    }
     else if (Give > R.Short.X - 0.02f) { R.Clear = 0.f; R.Short.To(FMath::Max(0.f, Give), 18.f, Dt); }
     else
     {
@@ -1351,6 +1449,29 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     }
     if (R.Short.X > 0.1f) { ++S.Even.Held; }
     S.Dist = Now.Len - R.Short.X;
+    if (bHeavy)
+    {
+        // One line for each time it is pressed up to the car: by what, how far ahead it was seen, the largest step of one frame, and how long it takes to go out again.
+        FRide::FSqueeze& Q = R.Squeeze;
+        if (!Q.bOn && R.Short.X > 0.3f && !S.bCut)
+        {
+            Q = FRide::FSqueeze(); Q.bOn = true; Q.Kmh = F.Kmh;
+            float Asks = Sight; Q.By = R.By[FRide::Looks];
+            for (int32 I = 0; I < FRide::Looks; ++I) { if (R.Near[I] > Asks + 0.05f) { Asks = R.Near[I]; Q.By = R.By[I]; Q.Soon = FRide::Soon[I]; } }
+        }
+        if (Q.bOn)
+        {
+            Q.For += Dt; Q.Snaps += bPulled ? 1 : 0;
+            if (!S.bCut) { Q.Most = FMath::Max(Q.Most, FMath::Abs(R.Short.X - ShortWas)); }
+            if (R.Short.X > Q.Deep) { Q.Deep = R.Short.X; Q.DeepAt = Q.For; }
+            if (R.Short.X < 0.1f || S.bCut || Q.For > 20.f)
+            {
+                UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_BOOM id=%s kmh=%.0f by=%s ahead=%.2f deep_cm=%.0f step_cm=%.1f snaps=%d seconds=%.2f back_s=%.2f row=%.1f cut=%d ease=%d"),
+                    *F.Id, Q.Kmh, *Q.By.ToString(), Q.Soon, Q.Deep * 100.f, Q.Most * 100.f, Q.Snaps, Q.For, Q.For - Q.DeepAt, R.Ease.Row, S.bCut ? 1 : 0, bEase ? 1 : 0);
+                Q.bOn = false;
+            }
+        }
+    }
 
     // No place to look back from: from the tail itself.
     if (S.bLookingBack)
@@ -1444,6 +1565,18 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         const float Way = R.bIn ? 10.f * R.InT / R.InFor : 1.4f * (1.f - R.Out), Rise = OverRoof(F, CamPos) * PalmDriveRig::Smooth(0.f, 1.f, Way);     // up at once, down early
         CamPos.Z += Rise;
         Down += 0.8f * FMath::RadiansToDegrees(FMath::Atan2(Rise, FMath::Max(1.5f, S.Dist)));
+        R.Tail.Set(0.f);
+    }
+    else if (bHeavy && !S.bLookingBack && CVarTail.GetValueOnGameThread() != 0)
+    {
+        const float Up = OverTail(F, CamPos);
+        if (bNew || S.bCut) { R.Tail.Set(Up); }
+        else if (Up > 0.f || R.Tail.X > 0.005f) { R.Tail.To(Up, Up > R.Tail.X ? 14.f : 5.f, Dt); }
+        else { R.Tail.Set(0.f); }
+        const float Rise = Headroom(F, CamPos, FMath::Clamp(R.Tail.X, 0.f, 0.9f));
+        if (Rise < R.Tail.X) { R.Tail.X = Rise; R.Tail.V = FMath::Min(R.Tail.V, 0.f); }          // that is as high as the awning lets it
+        CamPos.Z += Rise;
+        Down += 0.7f * FMath::RadiansToDegrees(FMath::Atan2(Rise, FMath::Max(1.5f, S.Dist)));
     }
     if (bHeavy && Now.Aside != 0.f && !S.bLookingBack)
     {

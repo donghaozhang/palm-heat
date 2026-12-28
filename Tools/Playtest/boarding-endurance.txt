@@ -2,7 +2,7 @@
 #   python3 Tools/Playtest/check_boarding.py game.log --script Tools/Playtest/boarding-endurance.txt
 # Both halves take the car of the start, which "fresh" puts back in its place: an arrest in one round leaves the next one a car to get into.
 # Whatever he drives at the end of a half is left in an empty bay. Put into the place of that car, or of any other, the two would stand one on
-# top of the other, and neither has a door that opens.
+# top of the other, and neither has a door that opens. For the same reason he drives off from where the car stands: it may be one from the road.
 settle 600
 run palm.Auto.Trouble 0
 run palm.Auto.Say 0
@@ -38,8 +38,6 @@ run palm.Squad.Try 2 4
 wait .8
 tap F
 until seated 14
-go -560 5396 75 90
-wait .5
 drive -320 6300 45
 drive -70 8200 78
 run palm.Police.Chase.Try tail 13
@@ -68,8 +66,6 @@ wait 1
 run palm.Squad.Try 1 3
 tap F
 until seated 14
-go -560 5396 75 90
-wait .5
 down W
 wait 2.4
 go 942 -420 75 90

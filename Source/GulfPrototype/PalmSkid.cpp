@@ -705,6 +705,7 @@ void Roll(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& 
         Carries = FMath::Min(1.f, *Has * 1.15f);
     }
     const EStrip Kind = bSand ? Rut : Carries > 0.f ? Damp : Lane;
+    if (Kind == Lane && UPalmTyres::Track(Car, Corner, Ground, Normal, Speed, Dt)) return;         // the water of a street keeps tracks of its own (PalmTyreWake.h)
     if (!Make(World) || !Skids.Pools[Kind].Marks.Num()) return;
     const uint64 Began = FPlatformTime::Cycles64();
     const double Now = World->GetTimeSeconds();

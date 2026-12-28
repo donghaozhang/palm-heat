@@ -3,6 +3,7 @@
 #include "PalmCrashFx.h"
 #include "PalmDent.h"
 #include "PalmImpactFeedback.h"
+#include "PalmPaintScar.h"
 #include "PalmReact.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
@@ -357,6 +358,7 @@ float APalmVehicle::TakeDamage(float Amount, const FDamageEvent& Event, AControl
     if (Caught > 0.f) Force = FMath::Max(Force, FMath::Lerp(520.f, 1680.f, Caught));
     bBlastNow = Event.IsOfType(FRadialDamageEvent::ClassID);
     ShotNow = bBlastNow ? FVector::ZeroVector : FVector(static_cast<const FPointDamageEvent&>(Event).ShotDirection);
+    if (!bBlastNow) UPalmPaintScar::Struck(*this, Hit.ImpactPoint, ShotNow.IsNearlyZero() ? Inward : ShotNow);          // UPalmDents does not tell of shots
     DeformAt(Hit.ImpactPoint, Inward, Force, 0.f, Causer, Glass, true);
     bBlastNow = false;
     ShotNow = FVector::ZeroVector;
@@ -400,7 +402,11 @@ void APalmVehicle::UpdateDamageMaterials()
     if (!DamagedBodyMaterial || !DamagedGlassMaterial) return;
     bool bWhole = true;
     for (const FDamageZone& Zone : DamageZones) bWhole &= Zone.Crush <= 0.f && Zone.Glazing <= 0.f;
-    if (bWhole) UPalmDents::Mend(*this);            // whoever has put it right
+    if (bWhole)          // whoever has put it right
+    {
+        UPalmDents::Mend(*this);
+        UPalmPaintScar::Mend(*this);
+    }
     const bool bShaped = UPalmDents::Shaped(*this);
     static const FName Centres[] = {TEXT("CrashC0"),TEXT("CrashC1"),TEXT("CrashC2"),TEXT("CrashC3")};
     static const FName Pushes[] = {TEXT("CrashD0"),TEXT("CrashD1"),TEXT("CrashD2"),TEXT("CrashD3")};

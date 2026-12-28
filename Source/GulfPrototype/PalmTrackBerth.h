@@ -24,6 +24,18 @@ struct FPalmTrackBerth
     static bool Fits(double Edge, double Shy, double HalfWidth) { return Edge + Shy - HalfWidth >= Least; }
     // He stands in its way, or his tail does, and there is street left to his right. In his own lane he waits for one that still comes slantwise.
     static bool GoesIn(double Clear, double Beside, double Shy, bool Stays) { return Clear < Least && Beside + Shy > 15. && (Stays || Beside > 40.); }
+    // He is out beside somebody he passes when it turns up. Slowing down only keeps him out there, unless that one drives on before him. Short: so far he still has to get on,
+    // as against that one, until it is clear of his tail. Goes: its speed. Fast: his own on the way. If he is by and in again before they meet he goes through with it. It
+    // may have hardly set off when he sees it, and picks up all the while, to some 44 km/h.
+    static bool GetsBy(double Short, double Goes, double Fast, double Ahead, double Closes)
+    {
+        const double Gains = Fast - Goes;
+        if (Gains < 150.) return false;
+        const double Takes = (Short > 0. ? Short : 0.) / Gains + 1.6, Comes = Closes < 1230. ? Clamp(Closes + 150. * Takes, 0., 1230.) : Closes;
+        return Ahead > (Fast + Comes) * Takes;
+    }
+    // So much he leaves between that one's nose and his tail when he pulls in before a crawler: little if it stands or crawls, and as much as ever (380) if it keeps up with him.
+    static double Tail(double Goes) { return Clamp(1.1 * Goes - 330., 170., 380.); }
     // What reaches from Right to Left is in his way only if it stands in the strip between where he is and where he goes. Askew on his way over he
     // points past who is parked at the kerb: one that stopped for that stood across the street, with his tail out.
     static bool Crosses(double Right, double Left, double Beside, double Shy, double HalfWidth)

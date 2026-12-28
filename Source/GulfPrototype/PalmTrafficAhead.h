@@ -66,6 +66,7 @@ struct FPlan
     float Shy = 0.f, ShyPace = 1.e6f, ShyUntil = -1.f;      // somebody comes at him who needs a part of his lane: so far he keeps to the right, and no faster
     float TracksClear = 1.e6f;                 // from his flank to its near side, at the last look: less than nothing while he is in its way
     bool bTracks = false, bFits = false;        // it is a crawler: over in one go, and no stop with the tail still out; and there is room for both
+    bool bFull = false;                         // it fills his lane: he goes to the side, and stands when it is there
     bool bHorn = false;                 // and he lets him know
     float LetsTill = -1.f, NextLet = 0.f;       // he stops for one who has waited long behind something on the other side, till then; and not again before that
     float FullSince = -1.f;                     // or because he would only stand beside that place, in the way of those who want round it

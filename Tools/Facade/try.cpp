@@ -133,6 +133,52 @@ static void Thin(bool bTurned)
     Is(bAll, bTurned ? "a thin wall, its triangles turned: both sides look outwards" : "a thin wall without ends: both sides look outwards");
 }
 
+// A round front with one window in it, from A to B along it and from 80 to 260 high: it has to be found, and its moulding has to follow the bend.
+static void Bay(double Outer, double Inner, int Steps, int From, int Till, bool bTurned)
+{
+    std::vector<FVec> P; std::vector<int> T;
+    const auto Quad = [&](FVec A, FVec B, FVec C, FVec D) { const int N = int(P.size()); for (const FVec& E : {A, B, C, D}) P.push_back(E); for (const int I : {0, 1, 2, 0, 2, 3}) T.push_back(N + I); if (bTurned) for (size_t K = T.size() - 6; K < T.size(); K += 3) std::swap(T[K], T[K + 1]); };
+    const auto At = [&](double R, int K, double Z) { const double A = (20. + 90. * K / Steps) * Degree; return FVec{500. + R * std::cos(A), -300. + R * std::sin(A), Z}; };
+    for (int K = 0; K < Steps; ++K) for (const bool bOut : {true, false})
+    {
+        const double R = bOut ? Outer : Inner; const int A = bOut ? K : K + 1, B = bOut ? K + 1 : K;
+        const bool bOpen = K >= From && K < Till;
+        for (const auto& [Z0, Z1] : {std::pair{0., 80.}, std::pair{80., 260.}, std::pair{260., 340.}}) if (!bOpen || Z0 != 80.) Quad(At(R, A, Z0), At(R, B, Z0), At(R, B, Z1), At(R, A, Z1));
+    }
+    FBow Of; bool bIs = false;
+    for (const FRim& Each : Rims(P, T)) if (Each.Bend > 40.) bIs = Bow(Each, Of);
+    std::printf("  -- a round front of %.0f cm with a window%s\n", Outer, bTurned ? ", its triangles turned" : "");
+    Is(bIs && std::abs(Of.Radius - Outer) < .01 && (Of.Middle - FVec{500., -300., 0.}).Size() < .01, "its circle is found");
+    if (!bIs) return;
+    const std::vector<FHole> All = Holes(Unroll(P, Of), T);
+    const double Wide = Outer * 90. * (Till - From) / Steps * Degree;
+    Is(All.size() == 1 && std::abs(All[0].U1 - All[0].U0 - Wide) < .1 && std::abs(All[0].Z0 - 80.) < .1 && std::abs(All[0].Z1 - 260.) < .1 && All[0].Side == 1, "its window is found, as wide as it is along the bend");
+    if (All.size() != 1) return;
+    FCasing How;
+    How.W = Wide; How.H = 180.; How.bHood = true;
+    const FVec Foot = Of.To(-(All[0].U0 + All[0].U1) * .5, 80., 0.);
+    FVec Out = Foot - Of.Middle; Out.Z = 0.; Out = Out.Unit();
+    for (const bool bShade : {false, true})
+    {
+        FShape Flat, Round;
+        const FSpot Level{{0., 0., 0.}, {0., -1., 0.}, {1., 0., 0.}};
+        if (bShade) Shade(Flat, Level, How, 16., true); else Casing(Flat, Level, How);
+        Roll(Round, Flat, {Foot, Out ^ Up, Out}, Of.Radius);
+        double Low = 1.e9, High = -1.e9, Worst = 1., Free = 0., Area = 0., Was = 0.;
+        for (size_t I = 0; I < Round.Corners.size(); I += 3)
+        {
+            const FVec *A = &Round.Corners[I].P, *B = &Round.Corners[I + 1].P, *C = &Round.Corners[I + 2].P, N = (*C - *A) ^ (*B - *A);
+            Area += N.Size() * .5;
+            for (int K = 0; K < 3; ++K) { const FVec& E = Round.Corners[I + K].P; const double O = std::hypot(E.X - 500., E.Y + 300.) - Outer; Low = std::min(Low, O); High = std::max(High, O); if (N.Size() > .1) Worst = std::min(Worst, N.Unit() | Round.Corners[I + K].N); }
+            // Its longest edge may not leave the bend by more than a hair.
+            for (const auto& [E, F] : {std::pair{A, B}, std::pair{B, C}, std::pair{C, A}}) { const FVec M = (*E + *F) * .5; const double Ends = (std::hypot(E->X - 500., E->Y + 300.) + std::hypot(F->X - 500., F->Y + 300.)) * .5; Free = std::max(Free, Ends - std::hypot(M.X - 500., M.Y + 300.)); }
+        }
+        for (size_t I = 0; I < Flat.Corners.size(); I += 3) Was += ((Flat.Corners[I + 2].P - Flat.Corners[I].P) ^ (Flat.Corners[I + 1].P - Flat.Corners[I].P)).Size() * .5;
+        std::printf("     %s: %zu triangles, %zu when flat; %.1f to %.1f from the wall, off the bend by %.2f cm at most, area %.3f of the flat one\n", bShade ? "its shade" : "its moulding", Round.Tris(), Flat.Tris(), Low, High, Free, Area / Was);
+        Is(Low > (bShade ? -16.1 : -7.6) && High < 12.2 && Worst > .6 && Free < .4 && std::abs(Area / Was - 1.) < .05, bShade ? "its shade lies on the bend" : "its moulding lies on the bend, and nothing of it is lost by the cuts");
+    }
+}
+
 int main()
 {
     for (const double Low : {90., 0.})
@@ -151,8 +197,18 @@ int main()
     Look("the moulding of a window", Window, -How.Deep - .1, 12.1);
     Porthole(Round, {{0., 0., 300.}, Right, Out}, 95., 115., 9.5, 0.);
     Look("the ring of a round window", Round, -1., 20.);
+    FShape Slim, Dim, Ringed;
+    Porthole(Slim, {{0., 0., 300.}, Right, Out}, 95., 115., 9.5, 0., 2.2);
+    Look("the same, slim: it still stands before its pane", Slim, -1., 13.4);
+    PortholeShade(Ringed, {{0., 0., 300.}, Right, Out}, 95., 115., 9.5);
+    Look("its shadow, on the pane and on the wall", Ringed, .6, 10.1);
+    Shade(Dim, {{0., 0., 90.}, Right, Out}, How, 16., true);
+    Look("the shade in a window", Dim, -15.9, .8);
     Skirting(Foot, {Right * -100., Right * 100.}, {Out, Out}, 28., 2.8, 0.);
     Look("a skirting", Foot, -.7, 2.9);
+    Bay(450., 410., 32, 6, 26, false);
+    Bay(450., 410., 32, 6, 26, true);
+    Bay(300., 270., 24, 4, 12, false);
     Thin(false);
     Thin(true);
     Terrace(230., 200., 60., 24, false);

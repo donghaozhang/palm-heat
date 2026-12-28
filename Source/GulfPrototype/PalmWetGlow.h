@@ -58,6 +58,7 @@ private:
     void Dress(bool bNow, bool bAsk);
     bool WantsReal() const;
     void Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet);       // the sheet of the better kind
+    bool Behind(const FVector& Foot, double Yaw, const FVector2D& Size) const;                      // whether nothing of such a sheet can be in the picture
     void TakeCars(UWorld& World, int32 Eye);
     void TakeLamps(UWorld& World, int32 Eye);
     void TakeSigns(const UWorld& World, const FVector& Camera, const FVector& Ahead);
@@ -84,5 +85,8 @@ private:
     double EyeHalf[2] = {.4363, .4363};
     int32 EyesNow = 1, LampEye = 0;
     double Zoom = 1., Within = -1.;     // of the eye whose turn it is: how much nearer the lens brings things than one of 50 degrees; how far aside of its middle the picture ends, as a cosine
+    uint32 Ticks = 0;
+    int64 Laid = 0, Left = 0;           // sheets, since palm.Weather.WetGlow.Rest was last turned
+    bool bRests = true;
     bool bPrepared = false, bShown = false, bSaid = false, bSaidSigns = false, bSpare = false, bLong = false, bReal = false;
 };

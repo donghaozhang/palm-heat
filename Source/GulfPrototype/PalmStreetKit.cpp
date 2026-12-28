@@ -226,7 +226,8 @@ void UPalmStreetKit::Clear()
     Drape(false);
     Folds = nullptr;
     Stage = EStage::Waits;
-    LevelNow = Next = Waited = Skipped = Printed = Plastered = 0;
+    LevelNow = Next = Waited = Skipped = Printed = Plastered = Cut = 0;
+    Hung.Reset();
     WetShown = -1.f;
 }
 
@@ -296,7 +297,7 @@ bool UPalmStreetKit::Grain()
                     }
                     if (!Held->bCloth) ++Plastered;
                     else if (!Long(Part)) Held->bRound = true;
-                    else if (Folds) { ++Plastered; bAwning = true; }
+                    else if (Folds) { ++Plastered; bAwning = true; Hung.Add({Part, Own, Slot}); }
                     continue;
                 }
                 TObjectPtr<UMaterialInstanceDynamic>* Made = Deeper.Find(Was);
@@ -317,7 +318,32 @@ bool UPalmStreetKit::Grain()
             if (bAwning && !Part->IsA<UInstancedStaticMeshComponent>()) Awnings.Add(Part);
         }
     }
-    return LevelNow >= All.Num();
+    if (LevelNow < All.Num()) return false;
+    // A house paints its awnings and the round ones over its tables in one cloth. The folds are for the awnings: those get a piece of their own.
+    TMap<UMaterialInstanceDynamic*, UMaterialInstanceDynamic*> Pieces;
+    for (const FHung& Each : Hung)
+    {
+        UMaterialInstanceDynamic* const Own = Each.Cloth.Get();
+        UStaticMeshComponent* const Part = Each.Part.Get();
+        const FTheirs* const Held = Own ? Theirs.Find(Own) : nullptr;
+        if (!Held || !Held->bRound || !Part || Part->GetMaterial(Each.Slot) != Own) continue;
+        UMaterialInstanceDynamic*& Piece = Pieces.FindOrAdd(Own);
+        if (!Piece && Own->Parent)
+        {
+            Piece = UMaterialInstanceDynamic::Create(Own->Parent, this);
+            if (Piece) Piece->CopyInterpParameters(Own);
+        }
+        if (Piece) { Part->SetMaterial(Each.Slot, Piece); ++Cut; }
+    }
+    for (const auto& Each : Pieces)
+        if (Each.Value)
+        {
+            FTheirs New = Theirs.FindChecked(Each.Key);
+            New.bRound = false;
+            Theirs.Add(Each.Value, New);
+        }
+    Hung.Reset();
+    return true;
 }
 
 void UPalmStreetKit::Drape(bool bOurs)
@@ -807,8 +833,8 @@ bool UPalmStreetKit::Step()
         int32 Many = 0, Tris = 0, Kinds = 0, Cloths = 0, Round = 0;
         for (const auto& Each : Theirs) { Cloths += Each.Value.bCloth; Round += Each.Value.bCloth && Each.Value.bRound; }
         for (int32 K = 0; K < Shapes; ++K) { Many += Places[K].Num(); Kinds += Places[K].Num() > 0; if (Stock->Casts.IsValidIndex(K)) Tris += Places[K].Num() * Stock->Casts[K].Tris; }
-        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT groups=%d props=%d shapes=%d skipped=%d prop_tris=%d walls=%d wall_parts=%d prints=%d plaster_parts=%d plaster_paints=%d awnings=%d cloths=%d round=%d files=%d/%d/%d stains=%d ms=%.0f"),
-            Sets.Num(), Many, Kinds, Skipped, Tris, Runs.Num(), Stock->Order.Num(), Printed, Plastered, Deeper.Num() + Theirs.Num(), Awnings.Num(), Cloths, Round, Stock->bProps ? 1 : 0, Stock->bPrint ? 1 : 0, Stock->bFolds ? 1 : 0,
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT groups=%d props=%d shapes=%d skipped=%d prop_tris=%d walls=%d wall_parts=%d prints=%d plaster_parts=%d plaster_paints=%d awnings=%d cloths=%d round=%d cut=%d files=%d/%d/%d stains=%d ms=%.0f"),
+            Sets.Num(), Many, Kinds, Skipped, Tris, Runs.Num(), Stock->Order.Num(), Printed, Plastered, Deeper.Num() + Theirs.Num(), Awnings.Num(), Cloths, Round, Cut, Stock->bProps ? 1 : 0, Stock->bPrint ? 1 : 0, Stock->bFolds ? 1 : 0,
             World.GetSubsystem<UPalmFrontage>() && World.GetSubsystem<UPalmFrontage>()->Grime() ? 1 : 0, Seconds * 1000.);
         for (const FVector& Each : Sets) UE_LOG(LogTemp, Verbose, TEXT("PALM_STREET_KIT_AT %.0f %.0f %.0f"), Each.X, Each.Y, Each.Z);
         Stock.Reset();

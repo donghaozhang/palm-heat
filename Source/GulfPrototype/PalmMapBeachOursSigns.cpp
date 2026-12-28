@@ -617,6 +617,8 @@ void UPalmMapBeachOursSigns::Clear()
     for (UStaticMeshComponent* Plane : Planes)
         if (Plane) Plane->DestroyComponent();
     Planes.Reset();
+    Laid.Reset();
+    Covered.Reset();
     Materials.Reset();
     GSignTints.Reset();
     Textures.Reset();
@@ -646,7 +648,7 @@ void UPalmMapBeachOursSigns::Put(bool bOn, bool bPackToo, const TCHAR* Why)
 {
     bShown = bOn;
     for (UStaticMeshComponent* Plane : Planes)
-        if (Plane) Plane->SetVisibility(bOn, false);
+        if (Plane) Plane->SetVisibility(Seen(Plane), false);
     if (bPackToo)
     {
         const FKeys None;
@@ -657,6 +659,13 @@ void UPalmMapBeachOursSigns::Put(bool bOn, bool bPackToo, const TCHAR* Why)
     int32 Hidden = 0;
     for (const FSignRow& Row : Rows) Hidden += Row.bPackHidden ? 1 : 0;
     UE_LOG(LogTemp, Display, TEXT("PALM_OURS_SIGNS show on=%d style=%d(%s) planes=%d pack_models_hidden=%d why=%s"), bOn ? 1 : 0, Style, *StyleNameOf(Style), Planes.Num(), Hidden, Why);
+}
+
+void UPalmMapBeachOursSigns::Cover(UStaticMeshComponent* Plane, bool bCovered)
+{
+    if (!Plane) return;
+    if (bCovered) Covered.AddUnique(Plane); else Covered.Remove(Plane);
+    Plane->SetVisibility(Seen(Plane), false);
 }
 
 void UPalmMapBeachOursSigns::AskStyle(int32 NewStyle, const TCHAR* Why)
@@ -737,6 +746,8 @@ void UPalmMapBeachOursSigns::BuildAll(const TCHAR* Why)
                 if (Planes[P]) { Planes[P]->DestroyComponent(); Planes[P] = nullptr; }
             Row.FirstPlane = -1;
             Row.PlaneCount = 0;
+            Laid.RemoveAll([I](const FFace& Face) { return Face.Row == I; });
+            Covered.RemoveAll([](const TWeakObjectPtr<UStaticMeshComponent>& Each) { return !Each.IsValid(); });
             ++Anew;
         }
 
@@ -752,7 +763,7 @@ void UPalmMapBeachOursSigns::BuildAll(const TCHAR* Why)
     if (bOnlyMoved) UE_LOG(LogTemp, Display, TEXT("PALM_OURS_SIGNS asked by the shapes: only the rows whose carrier came, went or moved are lettered anew: %d of %d (the others keep their faces)"), Anew, Rows.Num());
 
     for (UStaticMeshComponent* Plane : Planes)
-        if (Plane) Plane->SetVisibility(bShown, false);
+        if (Plane) Plane->SetVisibility(Seen(Plane), false);
     PutPack(bShown && bPackWanted);
     bBuilt = true;
     ++Builds;
@@ -879,12 +890,12 @@ bool UPalmMapBeachOursSigns::BuildRow(FSignRow& Row, int32 RowIndex)
         FVector Upw = At.TransformVector(FVector::UpVector).GetSafeNormal();
         const FVector Rw = FVector::CrossProduct(Nw, Upw).GetSafeNormal();
         Upw = FVector::CrossProduct(Rw, Nw).GetSafeNormal();
-        double R0 = 1e30, R1 = -1e30, U0 = 1e30, U1 = -1e30, D1 = -1e30;
+        double R0 = 1e30, R1 = -1e30, U0 = 1e30, U1 = -1e30, D0 = 1e30, D1 = -1e30;
         for (int32 C = 0; C < 8; ++C)
         {
             const FVector Corner = At.TransformPosition(FVector(C & 1 ? Box.Max.X : Box.Min.X, C & 2 ? Box.Max.Y : Box.Min.Y, C & 4 ? Box.Max.Z : Box.Min.Z));
             const double R = FVector::DotProduct(Corner, Rw), U = FVector::DotProduct(Corner, Upw), D = FVector::DotProduct(Corner, Nw);
-            R0 = FMath::Min(R0, R); R1 = FMath::Max(R1, R); U0 = FMath::Min(U0, U); U1 = FMath::Max(U1, U); D1 = FMath::Max(D1, D);
+            R0 = FMath::Min(R0, R); R1 = FMath::Max(R1, R); U0 = FMath::Min(U0, U); U1 = FMath::Max(U1, U); D0 = FMath::Min(D0, D); D1 = FMath::Max(D1, D);
         }
         const float BoxW = float(R1 - R0), BoxH = float(U1 - U0);
         const float PlaneW = BoxW + 2.f * Pad, PlaneH = BoxH + 2.f * Pad;
@@ -1106,6 +1117,16 @@ bool UPalmMapBeachOursSigns::BuildRow(FSignRow& Row, int32 RowIndex)
             Planes.Add(Plane);
             if (bTube && !Row.bBlank) UPalmWetGlow::Sign(Plane, Centre, Nw, bVertical ? Upw : Rw, (bVertical ? BoxH : BoxW) * .5, Main);       // the wet road draws its colour
             ++Row.PlaneCount;
+            if (!Row.bBlank)
+            {
+                FFace& Is = Laid.AddDefaulted_GetRef();
+                Is.Id = Row.Id; Is.Words = Words;
+                Is.Middle = Centre - Nw * Out; Is.Right = Rw; Is.Up = Upw; Is.Out = Nw;
+                Is.Wide = BoxW; Is.High = BoxH; Is.Cap = Art.CapCm; Is.Share = WidthShare; Is.Back = D1 - D0;
+                Is.Colour = Main; Is.Ground = bBoard ? Main : Body; Is.Paint = Paint; Is.Glow = Glow; Is.PaintGlow = PaintGlow;
+                Is.bBoard = bBoard; Is.bUpright = bVertical; Is.Row = RowIndex; Is.Face = FaceIndex;
+                Is.Plane = Plane;
+            }
         }
         FString Folder, Label;
 #if WITH_EDITOR

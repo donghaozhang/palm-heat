@@ -3,7 +3,10 @@
 #include "Algo/Sort.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 namespace PalmStreetCanvas
 {
@@ -12,6 +15,11 @@ namespace
 constexpr float Slope = .86f, Hem = .89f;       // down the picture: where the slope ends, and from where on it hangs
 constexpr double Stand = 6.8;                    // how far the rafters hold it off the boards
 constexpr int32 Rows = 14, Round = 3, Hang = 5, Columns = 10;
+// Of those, what is enough from afar: every second one down the slope, the turn round the bar in one, and the end of what hangs, for that falls straight. To the side the points
+// where the tongues begin, end and are longest.
+constexpr int32 FarDown[] = {0, 2, 4, 6, 8, 10, 12, Rows, Rows + Round, Rows + Round + Hang}, FarAcross[] = {0, 1, 3, 5, 7, 9, Columns};
+static_assert(Rows == 14 && Columns == 10, "FarDown and FarAcross are picked from these");
+constexpr double FarOff = 1.2 * 960.;          // so many centimetres is it off at the most, along the hem; times half the width of the picture in points
 
 double Chance(int32 A, int32 B, uint32 Seed) { return ((HashCombine(HashCombine(GetTypeHash(A), GetTypeHash(B) * 31u), Seed) * 2654435761u) >> 8) / double(1 << 24); }
 double Soft(double X) { X = FMath::Clamp(X, 0., 1.); return X * X * (3. - 2. * X); }
@@ -50,6 +58,75 @@ struct FCloth
         if (V <= Hem) { const double T = (V - Slope) / (Hem - Slope); return End * FMath::Square(1. - T) + Turn * (2. * T * (1. - T)) + Top * (T * T); }
         const double T = (V - Hem) / (1. - Hem), Drop = 14.5 + 5.5 * FMath::Pow(FMath::Abs(FMath::Sin(UE_DOUBLE_PI * Y / Tongue)), .7);
         return Top - FVector(0., 0., Drop * T) + Out * (T * (1.1 * FMath::Sin(Y / 8.7 + 5. * Spots(Y / 70., 0., Seed + 4u)) + 2.4 * (Spots(Y / 38., 0., Seed + 5u) - .4)));
+    }
+};
+
+// A mesh on its way, with a section for each paint.
+struct FSeam
+{
+    FPalmCast Is;
+    TArray<FPolygonGroupID> Groups;
+    TVertexAttributesRef<FVector3f> Where;
+    TVertexInstanceAttributesRef<FVector3f> Normals, Tangents;
+    TVertexInstanceAttributesRef<float> Signs;
+    TVertexInstanceAttributesRef<FVector2f> Uvs;
+    TVertexInstanceAttributesRef<FVector4f> Colours;
+
+    explicit FSeam(int32 Paints)
+    {
+        Is.Shape = MakeShared<FMeshDescription>();
+        FStaticMeshAttributes Has(*Is.Shape);
+        Has.Register();
+        Has.GetVertexInstanceUVs().SetNumChannels(1);
+        Where = Has.GetVertexPositions();
+        Normals = Has.GetVertexInstanceNormals(); Tangents = Has.GetVertexInstanceTangents(); Signs = Has.GetVertexInstanceBinormalSigns();
+        Uvs = Has.GetVertexInstanceUVs(); Colours = Has.GetVertexInstanceColors();
+        for (int32 S = 0; S < Paints; ++S)
+        {
+            const FPolygonGroupID Made = Is.Shape->CreatePolygonGroup();
+            Has.GetPolygonGroupMaterialSlotNames()[Made] = FName(*FString::Printf(TEXT("S%d"), S));
+            Groups.Add(Made);
+            Is.Slots.Add(S);
+        }
+    }
+    FVertexInstanceID Point(const FVector3f& P, const FVector3f& N, const FVector3f& T, float Hand, const FVector2f& Uv)
+    {
+        const FVertexID Id = Is.Shape->CreateVertex();
+        Where[Id] = P;
+        const FVertexInstanceID V = Is.Shape->CreateVertexInstance(Id);
+        Normals[V] = N; Tangents[V] = T; Signs[V] = Hand; Colours[V] = FVector4f(1.f, 1.f, 1.f, 1.f);
+        Uvs.Set(V, 0, Uv);
+        return V;
+    }
+    FVertexInstanceID Like(const FSeam& Other, FVertexInstanceID V)
+    {
+        return Point(Other.Where[Other.Is.Shape->GetVertexInstanceVertex(V)], Other.Normals[V], Other.Tangents[V], Other.Signs[V], Other.Uvs.Get(V, 0));
+    }
+    void Tri(int32 Group, FVertexInstanceID A, FVertexInstanceID B, FVertexInstanceID C)
+    {
+        const FMeshDescription& Mesh = *Is.Shape;
+        const FVector3f Pa = Where[Mesh.GetVertexInstanceVertex(A)], Pb = Where[Mesh.GetVertexInstanceVertex(B)], Pc = Where[Mesh.GetVertexInstanceVertex(C)];
+        const FVector3f Face = FVector3f::CrossProduct(Pc - Pa, Pb - Pa);
+        if (Face.SizeSquared() < 1.e-6f) return;
+        const bool bTurn = FVector3f::DotProduct(Face, Normals[A]) < 0.f;
+        const FVertexInstanceID Three[] = {A, bTurn ? C : B, bTurn ? B : C};
+        Is.Shape->CreateTriangle(Groups[Group], MakeArrayView(Three));
+        ++Is.Tris;
+    }
+    /** A net of so many points to the side, each so many down. */
+    void Lay(int32 Group, TConstArrayView<FVertexInstanceID> Net, int32 Wide, int32 High)
+    {
+        for (int32 C = 0; C + 1 < Wide; ++C)
+            for (int32 K = 0; K + 1 < High; ++K)
+            {
+                const FVertexInstanceID A = Net[C * High + K], D = Net[(C + 1) * High + K], E = Net[(C + 1) * High + K + 1], F = Net[C * High + K + 1];
+                Tri(Group, A, D, E); Tri(Group, A, E, F);
+            }
+    }
+    /** What closes an end of the cloth: pairs of points from its head to its foot. */
+    void Close(int32 Group, TConstArrayView<FVertexInstanceID> Rim)
+    {
+        for (int32 K = 0; K + 3 < Rim.Num(); K += 2) { Tri(Group, Rim[K], Rim[K + 1], Rim[K + 3]); Tri(Group, Rim[K], Rim[K + 3], Rim[K + 2]); }
     }
 };
 }
@@ -105,10 +182,10 @@ void Sort(TArray<FBoard>&& All, TArray<FCanopy>& Into)
     }
 }
 
-FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArrayView<UMaterialInterface*> Paints)
+FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArrayView<UMaterialInterface*> Paints, FPalmCast* Far)
 {
-    FPalmCast Is;
-    if (Of.Boards.Num() == 0) return Is;
+    if (Far) *Far = FPalmCast();
+    if (Of.Boards.Num() == 0) return FPalmCast();
     const FBoard& First = Of.Boards[0];
     FCloth Cloth;
     Cloth.Down = First.Down; Cloth.Up = First.Up; Cloth.Out = First.Down.GetSafeNormal2D(); Cloth.Along = Cloth.Out ^ FVector::UpVector;
@@ -117,41 +194,7 @@ FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArray
     Cloth.Tongue = First.Wide / FMath::Max(1, FMath::RoundToInt32(First.Wide / 30.));
     Cloth.Head = First.Middle - Cloth.Down * (First.Long * .5) + Cloth.Up * (First.Thick * .5) - Cloth.Along * (First.Wide * .5) - Origin;
 
-    Is.Shape = MakeShared<FMeshDescription>();
-    FMeshDescription& Mesh = *Is.Shape;
-    FStaticMeshAttributes Has(Mesh);
-    Has.Register();
-    Has.GetVertexInstanceUVs().SetNumChannels(1);
-    auto Where = Has.GetVertexPositions();
-    auto Normals = Has.GetVertexInstanceNormals(); auto Tangents = Has.GetVertexInstanceTangents(); auto Signs = Has.GetVertexInstanceBinormalSigns();
-    auto Uvs = Has.GetVertexInstanceUVs(); auto Colours = Has.GetVertexInstanceColors();
-    TArray<FPolygonGroupID> Groups;
-    for (int32 S = 0; S < Paints.Num(); ++S)
-    {
-        const FPolygonGroupID Made = Mesh.CreatePolygonGroup();
-        Has.GetPolygonGroupMaterialSlotNames()[Made] = FName(*FString::Printf(TEXT("S%d"), S));
-        Groups.Add(Made);
-        Is.Slots.Add(S);
-    }
-    const auto Point = [&](const FVector& P, const FVector& N, const FVector& T, float Hand, const FVector2f& Uv)
-    {
-        const FVertexID Id = Mesh.CreateVertex();
-        Where[Id] = FVector3f(P);
-        const FVertexInstanceID V = Mesh.CreateVertexInstance(Id);
-        Normals[V] = FVector3f(N); Tangents[V] = FVector3f(T); Signs[V] = Hand; Colours[V] = FVector4f(1.f, 1.f, 1.f, 1.f);
-        Uvs.Set(V, 0, Uv);
-        return V;
-    };
-    const auto Tri = [&](FPolygonGroupID Group, FVertexInstanceID A, FVertexInstanceID B, FVertexInstanceID C)
-    {
-        const FVector3f Pa = Where[Mesh.GetVertexInstanceVertex(A)], Pb = Where[Mesh.GetVertexInstanceVertex(B)], Pc = Where[Mesh.GetVertexInstanceVertex(C)];
-        const FVector3f Face = FVector3f::CrossProduct(Pc - Pa, Pb - Pa);
-        if (Face.SizeSquared() < 1.e-6f) return;
-        const bool bTurn = FVector3f::DotProduct(Face, Normals[A]) < 0.f;
-        const FVertexInstanceID Three[] = {A, bTurn ? C : B, bTurn ? B : C};
-        Mesh.CreateTriangle(Group, MakeArrayView(Three));
-        ++Is.Tris;
-    };
+    FSeam Near(Paints.Num()), Rough(Far ? Paints.Num() : 0);
     TArray<float, TInlineAllocator<32>> Down;
     for (int32 K = 0; K <= Rows; ++K) Down.Add(Slope * K / Rows);
     for (int32 K = 1; K <= Round; ++K) Down.Add(FMath::Lerp(Slope, Hem, float(K) / Round));
@@ -159,11 +202,11 @@ FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArray
 
     double Y0 = 0.;
     int32 Was = INDEX_NONE;
-    TArray<FVertexInstanceID> Front, Back;
+    TArray<FVertexInstanceID> Front, Back, Some;
     for (int32 B = 0; B < Of.Boards.Num(); ++B)
     {
         const FBoard& Board = Of.Boards[B];
-        const FPolygonGroupID Group = Groups[FMath::Max(0, Paints.IndexOfByKey(Board.Paint))];
+        const int32 Group = FMath::Max(0, Paints.IndexOfByKey(Board.Paint));
         // Another width of cloth than its neighbour, one way round or the other.
         int32 Which = int32(Chance(B, 11, Seed) * Widths) % Widths;
         if (Which == Was) Which = (Which + 1) % Widths;
@@ -182,21 +225,23 @@ FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArray
                 FVector T = bFlip ? -Dy : Dy;
                 T = (T - N * (T | N)).GetSafeNormal();
                 const float Hand = ((N ^ T) | Dv) < 0. ? -1.f : 1.f;
-                Front.Add(Point(P, N, T, Hand, FVector2f(U, V)));
-                if (V >= Slope) Back.Add(Point(P - N * .35, -N, T, -Hand, FVector2f(U, V)));
+                Front.Add(Near.Point(FVector3f(P), FVector3f(N), FVector3f(T), Hand, FVector2f(U, V)));
+                if (V >= Slope) Back.Add(Near.Point(FVector3f(P - N * .35), FVector3f(-N), FVector3f(T), -Hand, FVector2f(U, V)));
             }
         }
-        const auto Lay = [&](const TArray<FVertexInstanceID>& Net, int32 High)
+        const int32 High = Down.Num(), Low = Back.Num() / (Columns + 1);
+        Near.Lay(Group, Front, Columns + 1, High);
+        Near.Lay(Group, Back, Columns + 1, Low);
+        if (Far)
         {
-            for (int32 C = 0; C < Columns; ++C)
-                for (int32 K = 0; K + 1 < High; ++K)
-                {
-                    const FVertexInstanceID A = Net[C * High + K], D = Net[(C + 1) * High + K], E = Net[(C + 1) * High + K + 1], F = Net[C * High + K + 1];
-                    Tri(Group, A, D, E); Tri(Group, A, E, F);
-                }
-        };
-        Lay(Front, Down.Num());
-        Lay(Back, Back.Num() / (Columns + 1));
+            const int32 LowDown[] = {0, Low - 1 - Hang, Low - 1};
+            Some.Reset();
+            for (const int32 C : FarAcross) for (const int32 K : FarDown) Some.Add(Rough.Like(Near, Front[C * High + K]));
+            Rough.Lay(Group, Some, UE_ARRAY_COUNT(FarAcross), UE_ARRAY_COUNT(FarDown));
+            Some.Reset();
+            for (const int32 C : FarAcross) for (const int32 K : LowDown) Some.Add(Rough.Like(Near, Back[C * Low + K]));
+            Rough.Lay(Group, Some, UE_ARRAY_COUNT(FarAcross), UE_ARRAY_COUNT(LowDown));
+        }
         // Both ends are closed down to the boards.
         for (const int32 End : {0, 1})
             if (End ? B == Of.Boards.Num() - 1 : B == 0)
@@ -208,14 +253,43 @@ FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArray
                 {
                     const double S = double(K) / Rows * Cloth.Long;
                     const float U = (Which + .5f) / Widths, V = Down[K];
-                    Rim.Add(Point(Cloth.At(Y, V), N, Cloth.Up, 1.f, FVector2f(U, V)));
-                    Rim.Add(Point(Cloth.Head + Cloth.Along * Y + Cloth.Down * S - Cloth.Up * .4, N, Cloth.Up, 1.f, FVector2f(U + .02f, V)));
+                    Rim.Add(Near.Point(FVector3f(Cloth.At(Y, V)), FVector3f(N), FVector3f(Cloth.Up), 1.f, FVector2f(U, V)));
+                    Rim.Add(Near.Point(FVector3f(Cloth.Head + Cloth.Along * Y + Cloth.Down * S - Cloth.Up * .4), FVector3f(N), FVector3f(Cloth.Up), 1.f, FVector2f(U + .02f, V)));
                 }
-                for (int32 K = 0; K < Rows; ++K) { Tri(Group, Rim[K * 2], Rim[K * 2 + 1], Rim[K * 2 + 3]); Tri(Group, Rim[K * 2], Rim[K * 2 + 3], Rim[K * 2 + 2]); }
+                Near.Close(Group, Rim);
+                if (!Far) continue;
+                Some.Reset();
+                for (const int32 K : FarDown) if (K <= Rows) { Some.Add(Rough.Like(Near, Rim[K * 2])); Some.Add(Rough.Like(Near, Rim[K * 2 + 1])); }
+                Rough.Close(Group, Some);
             }
         Y0 += Board.Wide;
     }
-    if (Is.Tris == 0) Is.Shape.Reset();
-    return Is;
+    if (Near.Is.Tris == 0) Near.Is.Shape.Reset();
+    else if (Far && Rough.Is.Tris > 0) *Far = MoveTemp(Rough.Is);
+    return MoveTemp(Near.Is);
+}
+
+UStaticMesh* Mesh(UObject* Outer, const FPalmCast& Near, const FPalmCast& Far, TConstArrayView<UMaterialInterface*> Paints)
+{
+    if (!Near.Shape.IsValid() || !Far.Shape.IsValid() || !Outer) return Near.Mesh(Outer, Paints);
+    UStaticMesh* const Made = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
+    Made->bSupportRayTracing = false;
+    Made->NeverStream = true;           // there is no file from which the finer one could be loaded again
+    for (const int32 S : Near.Slots)
+        Made->GetStaticMaterials().Add_GetRef(FStaticMaterial(Paints.IsValidIndex(S) && Paints[S] ? Paints[S] : UMaterial::GetDefaultMaterial(MD_Surface), FName(*FString::Printf(TEXT("S%d"), S)))).UVChannelData = FMeshUVChannelInfo(100.f);
+    UStaticMesh::FBuildMeshDescriptionsParams Build;
+    Build.bMarkPackageDirty = false; Build.bCommitMeshDescription = false; Build.bFastBuild = true; Build.bBuildSimpleCollision = false;
+    UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
+    Lod.bUseFullPrecisionUVs = true;
+    Build.PerLODOverrides.Add(Lod);
+    Build.PerLODOverrides.Add(Lod);
+    if (!Made->BuildFromMeshDescriptions({Near.Shape.Get(), Far.Shape.Get()}, Build) || !Made->GetRenderData() || Made->GetRenderData()->LODResources.Num() < 2) return Near.Mesh(Outer, Paints);
+    // How large it is in the picture, as the engine reckons it, is 16/9 R / (t D): R its half length, D from its middle, t the tangent of half the angle the picture is wide.
+    // The near end is off by less than a point from D = R + FarOff / t on, which comes to this for a wide lens, and a little farther off than need be for a long one.
+    FStaticMeshRenderData& Data = *Made->GetRenderData();
+    const float R = float(Data.Bounds.SphereRadius), At = R * 1.78f / (R + float(FarOff));
+    Data.ScreenSize[0].Default = FMath::Max(1.f, 2.f * At);
+    Data.ScreenSize[1].Default = At;
+    return Made;
 }
 }

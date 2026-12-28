@@ -19,7 +19,6 @@ constexpr int32 Rows = 14, Round = 3, Hang = 5, Columns = 10;
 // where the tongues begin, end and are longest.
 constexpr int32 FarDown[] = {0, 2, 4, 6, 8, 10, 12, Rows, Rows + Round, Rows + Round + Hang}, FarAcross[] = {0, 1, 3, 5, 7, 9, Columns};
 static_assert(Rows == 14 && Columns == 10, "FarDown and FarAcross are picked from these");
-constexpr double FarOff = 1.2 * 960.;          // so many centimetres is it off at the most, along the hem; times half the width of the picture in points
 
 double Chance(int32 A, int32 B, uint32 Seed) { return ((HashCombine(HashCombine(GetTypeHash(A), GetTypeHash(B) * 31u), Seed) * 2654435761u) >> 8) / double(1 << 24); }
 double Soft(double X) { X = FMath::Clamp(X, 0., 1.); return X * X * (3. - 2. * X); }
@@ -269,7 +268,7 @@ FPalmCast Sew(const FCanopy& Of, const FVector& Origin, uint32 Seed, TConstArray
     return MoveTemp(Near.Is);
 }
 
-UStaticMesh* Mesh(UObject* Outer, const FPalmCast& Near, const FPalmCast& Far, TConstArrayView<UMaterialInterface*> Paints)
+UStaticMesh* Mesh(UObject* Outer, const FPalmCast& Near, const FPalmCast& Far, TConstArrayView<UMaterialInterface*> Paints, double Off)
 {
     if (!Near.Shape.IsValid() || !Far.Shape.IsValid() || !Outer) return Near.Mesh(Outer, Paints);
     UStaticMesh* const Made = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
@@ -285,9 +284,10 @@ UStaticMesh* Mesh(UObject* Outer, const FPalmCast& Near, const FPalmCast& Far, T
     Build.PerLODOverrides.Add(Lod);
     if (!Made->BuildFromMeshDescriptions({Near.Shape.Get(), Far.Shape.Get()}, Build) || !Made->GetRenderData() || Made->GetRenderData()->LODResources.Num() < 2) return Near.Mesh(Outer, Paints);
     // How large it is in the picture, as the engine reckons it, is 16/9 R / (t D): R its half length, D from its middle, t the tangent of half the angle the picture is wide.
-    // The near end is off by less than a point from D = R + FarOff / t on, which comes to this for a wide lens, and a little farther off than need be for a long one.
+    // Half the picture is 960 points wide, so the near end is off by less than one of them from D = R + 960 Off / t on. That comes to this for a wide lens; for a long one it is a
+    // little farther off than need be.
     FStaticMeshRenderData& Data = *Made->GetRenderData();
-    const float R = float(Data.Bounds.SphereRadius), At = R * 1.78f / (R + float(FarOff));
+    const float R = float(Data.Bounds.SphereRadius), At = R * 1.78f / (R + 960.f * float(Off));
     Data.ScreenSize[0].Default = FMath::Max(1.f, 2.f * At);
     Data.ScreenSize[1].Default = At;
     return Made;

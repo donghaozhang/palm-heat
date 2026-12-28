@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace
 {
@@ -66,13 +67,22 @@ double Apart(const FTaxi& C, double X, double Y)
     return Most;
 }
 
-struct FEnd { double Least = 1.e9, When = 0., Right = 0., X = 0., Y = 0., Askew = 0., Speed = 0.; };     // the last four: at 32.00
+struct FEnd { double Least = 1.e9, When = 0., Right = 0., X = 0., Y = 0., Askew = 0., Speed = 0., Hits = 0., Corner = -1.e9; };     // X to Speed: at 32.00. Hits: his speed when they touch. Corner: so far beyond the kerb of the street after the crossing
 // A red light: where the middle of the taxi is with its nose at the line. Knows: it reckons with that, and rolls on over the line as far as it takes.
 double Stop = -1.e9, Over = 0.;
 bool Knows = true;
 // Somebody parked at the kerb: where his near end is. Strip: who goes over looks at the strip he goes over, and not only at the one before his nose.
 double Kerb = -1.e9;
 bool Strip = true;
+// The crawler so many cm farther over to his side than it was logged, up to where it fills his lane; where he starts beside his line, how fast, and till when all this is watched.
+// First: it is before him from so near on, for it has only just come over, or he round the corner. Stands: he knows when there is no room for both.
+// Halts: its driver stops it there.
+double In = 0., From = 229., Drives = 1300., Ends = 33.5, First = 1.e9, Halts = 1.e9;
+bool Stands = true;
+// A crossing, where nobody knows the kerb: where it begins for him, and the kerbs of the street before and after it. Both: he goes by the two of them.
+double Mouth = -1.e9, KerbNear = 0., KerbFar = 0.;
+bool Both = true;
+constexpr double Depth = 3000.;
 constexpr double ParkedL = 226., ParkedW = 100., ParkedX = Line + Parked + W + 25. + ParkedW;
 
 // How far before the taxi's nose P is in the strip its body covers with the wheel as it stands, a copy of what the drivers of the streets look at.
@@ -100,29 +110,64 @@ double Behind(const FTaxi& C, bool Goes, double Shy)
             if (Gap >= -60. && Gap <= 352.) Pace = 0.;
     return Pace;
 }
+// And what he drives for the crawler itself, if it is before his nose and not beside where he goes: as for anything that stands there.
+double Behind(const FTaxi& C, double X, double Y, bool Goes, double Shy)
+{
+    const double Tx = X - C.X, Ty = Y - C.Y, Fx = std::cos(C.H), Fy = std::sin(C.H), On = Tx * Fx + Ty * Fy, Side = std::abs(-Tx * Fy + Ty * Fx);
+    const double Same = std::abs(Fy), Askew = std::abs(Fx), Wide = TankW * Same + TankL * Askew, Deep = TankL * Same + TankW * Askew;
+    double Pace = 1.e9;
+    if (On > 0. && On < 5000. && Side <= W + Wide + 15. && !(Goes && Strip && !FPalmTrackBerth::Crosses(Line - X - TankW, Line - X + TankW, Line - C.X, Shy, W)))
+        Pace = std::max(150., std::sqrt(528. * std::max(0., On - L - Deep - 195.)));
+    for (int I = -10; I <= 10; ++I)
+    {
+        const double Gap = Strikes(C, X + TankW * I * .1, Y + TankL);
+        if (Gap >= -60. && Gap <= 352.) Pace = 0.;
+    }
+    return Pace;
+}
+// How far to the right there is street where he is. Had: what he kept to a moment ago.
+double Free(double Y, double Had)
+{
+    if (Mouth < -1.e8) return Parked;
+    if (Y > Mouth) return FPalmTrackBerth::Room(KerbNear, W);
+    if (Y < Mouth - Depth) return FPalmTrackBerth::Room(KerbFar, W);
+    return Both ? FPalmTrackBerth::Room(KerbNear, KerbFar, W, Had) : Had;
+}
 FEnd Run(bool Berths, double Y0, double Back)
 {
     FTaxi C;
-    C.X = Line - 229.; C.Y = Y0; C.Vy = -1300.;
+    C.X = Line - From; C.Y = Y0; C.Vy = -Drives;
     FEnd Out;
-    double Aside = 229., Throttle = 0., Shy = 0., Pace = 1.e6, Till = -1., Look = 27.5;
-    for (double T = 27.5; T < 33.5; T += 1. / 30.)
+    double Aside = From, Throttle = 0., Shy = 0., Pace = 1.e6, Till = -1., Look = 27.5;
+    bool Was = false;           // there was no room for both a moment ago
+    bool Goes2 = false;         // he is going over, and there is room: then he goes through with it, also if the crawler stops
+    for (double T = 27.5; T < Ends; T += 1. / 30.)
     {
         double X, Y, V;
         Tank(T, X, Y, V);
+        X += In;
+        const bool Halted = Y >= Halts;
+        if (Halted) { X += .0183 * (Y - Halts); Y = Halts; V = 0.; }
         const double Speed = C.Speed(), Beside = Line - C.X, Edge = Line - X - TankW - 314. * .0183, Ahead = C.Y - Y - 314. - L;
-        const double Comes = Berths && T >= 28.4 ? std::min(1230., V + 225.) : V, Meets = Ahead / std::max(1., Speed + Comes);
+        const double Comes = Halted ? 0. : Berths && T >= 28.4 ? std::min(1230., V + 225.) : V, Meets = Ahead / std::max(1., Speed + Comes);
         if (T >= Look)
         {
             Look = T + .1;
-            if (Comes > (Berths ? 150. : 250.) && Meets <= 5. && (Ahead > 0. || T < Till) && C.Y - Y + 314. > -L && Edge < W + 20.)
+            const bool Keeps = Halted && Goes2 && T < Till;
+            Goes2 = false;
+            if ((Keeps || (Comes > (Berths ? 150. : 250.) && Meets <= 5.)) && Ahead < First && (Ahead > 0. || T < Till) && C.Y - Y + 314. > -L && Edge < W + 20.)
             {
-                Shy = std::min(Parked, std::clamp(W + 80. - Edge, 60., 260.)); Till = T + .5;
+                Shy = std::min(Free(C.Y, T < Till ? std::max(60., Shy) : 60.), std::clamp(W + 80. - Edge, 60., 260.)); Till = T + .5;
                 if (Berths)
                 {
                     Shy = FPalmTrackBerth::Berth(Edge, Shy, W);
-                    assert(FPalmTrackBerth::Fits(Edge, Shy, W));
-                    Pace = FPalmTrackBerth::Pace(Ahead, Comes, Beside + Shy, Edge - FPalmTrackBerth::Flank(Beside, -std::sin(C.H), std::cos(C.H), L, W));
+                    const double Has = Edge - FPalmTrackBerth::Flank(Beside, -std::sin(C.H), std::cos(C.H), L, W);
+                    assert(In > 0. || FPalmTrackBerth::Fits(Edge, Shy, W));
+                    Pace = FPalmTrackBerth::Fits(Edge, Shy, W) || FPalmTrackBerth::GoesIn(Has, Beside, Shy, true) ? FPalmTrackBerth::Pace(Ahead, Comes, Beside + Shy, Has)
+                        : Edge - Beside - W > 20. ? 560. : Meets < 1. ? 0. : 500.;
+                    Goes2 = Pace > 0. && (FPalmTrackBerth::Fits(Edge, Shy, W) || FPalmTrackBerth::GoesIn(Has, Beside, Shy, true));
+                    if (Comes < 150.) Pace = std::min(Pace, 560.);
+                    if (Stands && (Was = FPalmTrackBerth::Full(Edge, Shy, W, -.0183 * V, std::max(0., Meets), Was))) { Pace = std::min(Pace, FPalmTrackBerth::Stands(Ahead, Comes)); Goes2 = false; }
                 }
                 else Pace = Edge - Beside - W > 20. ? 560. : Meets < 1. ? 0. : 500.;       // as it was
             }
@@ -130,17 +175,19 @@ FEnd Run(bool Berths, double Y0, double Back)
         const bool Goes = T < Till;
         const double ToLine = C.Y - Stop, Clear = Edge - FPalmTrackBerth::Flank(Beside, -std::sin(C.H), std::cos(C.H), L, W);
         const double Room = ToLine + (Goes && Berths && Knows ? FPalmTrackBerth::Past(Clear, ToLine) : 0.), Seen = Knows ? Room : 1.e9;
-        Aside = Towards(Aside, T < Back ? 229. : Goes ? -Shy : 0., (!Goes ? 120. : Berths ? FPalmTrackBerth::Rate(Speed, -Shy - Aside, Seen) : std::clamp(Shy * 2., 160., 420.)) / 30.);
+        Aside = Towards(Aside, T < Back ? From : Goes ? -Shy : 0., (!Goes ? 120. : Berths ? FPalmTrackBerth::Rate(Speed, -Shy - Aside, Seen) : std::clamp(Shy * 2., 160., 420.)) / 30.);
         const double Aim = !Goes ? 700. : Berths ? FPalmTrackBerth::Aim(Speed, Seen) : std::clamp(Speed * .5 + 200., 380., 700.);
         const double Turn = std::remainder(std::atan2(-Aim, Line - Aside - C.X) - C.H, 2. * Pi) * 180. / Pi, Light = Room < 30. ? 0. : Room < 160. ? std::min(std::sqrt(500. * (Room - 20.)), 45. + (Room - 20.) * 1.35) : std::sqrt(500. * (Room - 20.));
-        const double Target = std::min({Goes ? Pace : 1.e6, 1295., Light, Behind(C, Goes && Berths, Shy)});
+        const double Target = std::min({Goes ? Pace : 1.e6, Drives - 5., Light, Behind(C, Goes && Berths, Shy), In > 0. && Ahead < First ? Behind(C, X, Y, Goes && Berths, Shy) : 1.e9});
         const double Wants = std::clamp((Target - Speed) / 180., -1., .95);
         Throttle = Target <= 0. && Speed < 8. ? 0. : Wants > -.6 ? Towards(Throttle, Wants, 3.4 / 30.) : Wants;
         for (int I = 0; I < 4; ++I) C.Step(1. / 120., Throttle, std::clamp(Turn / 35., -1., 1.));
         if (T < 32.001) { Out.X = C.X; Out.Y = C.Y; Out.Askew = C.H * 180. / Pi + 90.; Out.Speed = C.Speed(); }
         const double Gap = Apart(C, X, Y);
         if (Gap > 0.) Over = std::max(Over, Stop - C.Y);
-        if (Out.Least > 0. && Gap <= 0.) Out.When = T;
+        if (Out.Least > 0. && Gap <= 0.) { Out.When = T; Out.Hits = C.Speed(); }
+        for (const double End : {L, -L})
+            if (Gap > 0. && Mouth > -1.e8 && C.Y + End * std::sin(C.H) - W * std::cos(C.H) < Mouth - Depth) Out.Corner = std::max(Out.Corner, C.X + End * std::cos(C.H) - W * std::sin(C.H) - Line - KerbFar);
         Out.Least = std::min(Out.Least, Gap);
         Out.Right = std::max(Out.Right, C.X + W * -std::sin(C.H) + L * std::abs(std::cos(C.H)));
     }
@@ -205,5 +252,50 @@ int main()
     // One that stands in the lane is still before him, and one that he is just coming round to is, too.
     assert(F::Crosses(-90., 90., 220., 91., W) && F::Crosses(-90., 90., 0., 91., W) && F::Crosses(-190., 10., 100., 91., W));
     assert(!F::Crosses(-405., -205., 220., 91., W) && !F::Crosses(-405., -205., -91., 91., W) && F::Crosses(-380., -180., -91., 91., W));
+    // A crossing, and the street beyond it is narrower. The crawler is far over on his side and its driver stops it before the crossing: he kept as far to the right as he was
+    // in the street before it, and took the corner with him.
+    Kerb = -1.e9; From = 0.; Drives = 760.; Ends = 40.; KerbNear = 600.; KerbFar = 250.;
+    double Corner[3] = {-1.e9, -1.e9, -1.e9};
+    int Took[3] = {};
+    All = 0;
+    for (In = 150.; In <= 240.; In += 10.)
+        for (Mouth = 5000.; Mouth <= 6250.; Mouth += 125., ++All)
+            for (const int Now : {0, 1, 2})       // as it was; with both kerbs; and he stands as well where there is no room beyond
+            {
+                Halts = Mouth - Depth - 1300.;
+                Both = Now > 0; Stands = Now > 1;
+                const FEnd End = Run(true, 9000., 0.);
+                Corner[Now] = std::max(Corner[Now], End.Corner); Took[Now] += End.Corner > 0.;
+            }
+    std::printf("%d crossings into a narrower street: %d took the corner with them, by up to %.0f cm; with both kerbs %d, and the nearest is %.0f cm from it\n", All, Took[0], Corner[0], Took[1], -Corner[1]);
+    assert(Took[0] > All / 2 && Corner[0] > 50. && Took[1] == 0 && Took[2] == 0);
+    Mouth = -1.e9; Halts = 1.e9;
+    // It fills his lane, and there is no room for both however far he goes over. Seen from afar he always stood when it was there; one that had it before him from forty
+    // metres or less on drove into it.
+    // Where it is a matter of two hands' breadths (150) he goes on as he did, and nobody who got by is touched now.
+    double Most[2] = {}, Sum[2] = {};
+    int Drove[2] = {}, Fresh = 0;
+    All = 0;
+    for (In = 150.; In <= 300.; In += 30.)
+        for (First = 1500.; First <= 8500.; First += 250.)
+            for (double Y0 = 9000.; Y0 <= 9600.; Y0 += 200.)
+            {
+                double Least[2];
+                for (const int Now : {0, 1})
+                {
+                    Stands = Now != 0;
+                    const FEnd End = Run(true, Y0, 0.);
+                    const double Hits = End.Least > 0. ? 0. : std::max(0., End.Hits);
+                    Least[Now] = End.Least;
+                    if (std::getenv("PH_BERTH_ALL")) std::printf("  in %.0f first %.0f from %.0f now %d: %.0f cm/s\n", In, First, Y0, Now, Hits);
+                    if (In > 150.) { Most[Now] = std::max(Most[Now], Hits); Sum[Now] += Hits; Drove[Now] += Hits > 100.; }
+                }
+                All += In > 150.; Fresh += Least[0] > 0. && Least[1] <= 0.;
+            }
+    std::printf("%d with no room for both: %d drove into it, at up to %.0f cm/s and %.0f on the average; now %d, at the most %.0f and %.0f on the average; %d touched that got by before\n", All, Drove[0], Most[0], Sum[0] / All, Drove[1], Most[1], Sum[1] / All, Fresh);
+    assert(Drove[0] > All / 4 && Drove[1] == 0 && Sum[1] < .2 * Sum[0] && Fresh == 0);
+    // Where there is room for both, or will be when they meet, that rule holds nobody up.
+    assert(!F::Full(16., 91., W, -5., 3., false) && !F::Full(-28., 100., W, 0., 1., false) && F::Full(-28., 100., W, 0., 1., true) && !F::Full(-28., 100., W, -23., 1., true) && F::Full(-160., 100., W, 0., 5., false));
+    assert(F::Room(500., 500., W, 60.) > 260. && F::Room(600., 250., W, 260.) < 125. && F::Room(0., 250., W, 260.) < 125. && F::Room(600., 0., W, 91.) == 91. && F::Room(0., 0., W, 91.) == 91.);
     std::puts("The taxi has its tail in before the crawler is there");
 }

@@ -12,7 +12,7 @@ HALF = {OPEN: .108, SOLID: .088}        # half a stroke
 WALL = {OPEN: .017, SOLID: .012}        # the lip of the channel; the bevel of the slab
 WIDE = {OPEN: 1., SOLID: .84}
 STEP = 1 / 176
-CELL, ACROSS, DOWN = 176, 6, 5          # of the picture
+CELL, ACROSS, DOWN = 128, 8, 4          # of the picture
 PAD = .06                               # round a letter in its cell
 SPAN = 1. + 2 * PAD
 

@@ -23,7 +23,11 @@ struct FPalmCrossingRoom
         else if (Span<90. && (Longitudinal>95. || Clearance>-95.)) return -1.;
         // Keep a pivot-sized gap, including the bumper of the waiting car.
         const double Room = Ahead-HalfLength-448.;
-        if (Room < -135. && Speed>150.) return -1.;
+        // Past his line he stays on the brake while that still halts him short
+        // of the hull. If it cannot, he drives on without lifting: half a stop
+        // and off again leaves a slow car right under its nose.
+        if (Speed>150. && (Clearance>0. || Room < -135.) &&
+            Speed*Speed > 1500.*(Room+240.)) return -1.;
         return Room>0.?Room:0.;
     }
 };

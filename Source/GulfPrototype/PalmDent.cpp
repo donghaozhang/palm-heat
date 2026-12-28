@@ -1,4 +1,5 @@
 #include "PalmDent.h"
+#include "PalmCarPane.h"
 #include "PalmCarWreck.h"
 #include "PalmCrashFx.h"
 #include "PalmSound.h"
@@ -285,6 +286,7 @@ void UPalmDents::Trim(const APalmVehicle& Car, int32 Piece, UMaterialInstanceDyn
 }
 void UPalmDents::Mend(APalmVehicle& Car)
 {
+    UPalmCarPane::Mend(Car);
     UPalmDents* const S = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmDents>() : nullptr;
     if (!S) return;
     const int32 I = S->Cars.IndexOfByPredicate([&Car](const TSharedPtr<FOne>& Each) { return Each->Car.Get() == &Car; });
@@ -506,6 +508,7 @@ void Feel(const APalmVehicle& Car, const FPalmCarMetal& Metal, const UPalmDents:
 bool UPalmDents::Take(APalmVehicle& Car, const FBlow& Blow)
 {
     const FPalmCarMetal Metal = UPalmCarWreck::MetalOf(Car);
+    if (!Metal.bBends) UPalmCarPane::Take(Car, Metal, Blow);            // its metal stays as it is, but the panes of the Calima crack where they were hit
     if (!Metal.Model || !Metal.Hull || !Metal.bBends || UPalmCarWreck::Reshaped(Car)) return false;
     FOne* One = Of(Car);
     if (!One)
@@ -737,10 +740,12 @@ bool UPalmDents::Strike(const FOne* One, const FPalmCarMetal& Metal, const FVect
 bool UPalmDents::OnGlass(const APalmVehicle& Car, const FVector& At, const FVector& Way)
 {
     UPalmDents* const S = In(&Car);
+    const FPalmCarMetal Metal = UPalmCarWreck::MetalOf(Car);
     FVector3f Place, Face;
     uint8 Kind = Other;
     int32 Pane = -1;
-    return S && S->Strike(S->Of(Car), UPalmCarWreck::MetalOf(Car), At, Way, Place, Face, Kind, Pane) && Pane >= 0;
+    if (S && !Metal.bBends) return UPalmCarPane::OnGlass(Car, Metal, At, Way);
+    return S && S->Strike(S->Of(Car), Metal, At, Way, Place, Face, Kind, Pane) && Pane >= 0;
 }
 
 // First the pane cracks from the place that is next to the blow; the next blow brings it down. A side window that is pushed in or hit very hard goes at once.

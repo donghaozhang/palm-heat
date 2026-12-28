@@ -12,7 +12,7 @@ class UMaterialInterface;
 class UStaticMeshComponent;
 
 // What gives the fronts of the promenade their depth: a moulded band and a sill round every window, a deep ring round the round ones, a foot and a head for the posts, and a
-// skirting along the foot of the walls with the damp, the mud and the lost paint of fifty years on it. The openings are read out of the triangles the walls stop a bullet with, so
+// skirting along the foot of the walls, round their bends and corners, too, with the damp, the mud and the lost paint of fifty years on it and dust in the joint before it. The openings are read out of the triangles the walls stop a bullet with, so
 // nothing here is a list of what the map has. An opening that is no clean rectangle, or that has something before it, stays as it is. None of it stops a body.
 // palm.FacadeTrim 0 takes it all away.
 UCLASS()
@@ -44,11 +44,15 @@ private:
     bool Window(int32 I);
     bool Post(int32 I);
     void Foot(int32 I);
+    void Rim(int32 I);                          // the same round bends and corners
+    void Sew();                                 // what goes on in the next piece is one, and all of it is drawn
+    bool Level(const FVector& At, double Ground) const;
     void Colours(float Wet);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
     UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Kept;                  // pictures, paints and shapes
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> OnOurs;   // stands on our own shapes, and goes with them
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Dust;         // what lies between the walls and the ground
     TSharedPtr<FWork, ESPMode::ThreadSafe> Work;
     TFuture<void> Painting;
     /** A wall of the house, and which of its paints is the plaster. It is asked anew every time: the houses may be painted over. */

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PalmTiny.h"
+#include "PalmStreetCanvas.h"
 #include "Async/Future.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmStreetKit.generated.h"
@@ -44,10 +45,12 @@ public:
         bool bSill = false, bPavement = false;  // bPavement: people walk before it
         FVector Right() const { return Out ^ FVector::UpVector; }
     };
+    /** Why something cannot hang there: no wall behind it, a step in it, another way it looks, another stuff, the same picture close by, something else that hangs there. */
+    enum EWrong : uint8 { Fine, NoWall, Uneven, Turned, Mixed, Twin, Crowded, Wrongs };
 
 private:
     struct FStock;                              // what is read and painted in the background
-    enum class EStage : uint8 { Waits, Paints, Grains, Feels, Dresses, Builds, Stands, Nothing };
+    enum class EStage : uint8 { Waits, Paints, Grains, Feels, Dresses, Sews, Builds, Stands, Nothing };
 
     void Clear();
     bool Step();                                // true when it is done or has to wait
@@ -61,6 +64,14 @@ private:
     bool Ray(FHitResult& Hit, const FVector& A, const FVector& B) const;
     FFelt Touch(const FVector& From, const FVector& Way, double Far, double Up) const;
     bool Free(const FVector& Ground, const FVector& Half, float Yaw) const;
+    /** Nine points of it have to lie on one face of one wall. Depth: how far that stands out from the line of the wall. */
+    EWrong Bare(const FRun& Run, double At, double Up, double HalfWide, double HalfHigh, double& Depth) const;
+    /** Finds a place near there and a picture that does not hang close by; false when there is none. */
+    bool Paste(const FRun& Run, double& At, double& Up, double HalfWide, double HalfHigh, int32 First, int32 Step, int32 Kinds, int32 Sort, int32& Is, double& Depth);
+    void Reach(const FRun& Run, double Up, TArray<FVector2D>& Into) const;      // from where to where the wall goes on at that height
+    bool Meets(const FVector& Ground, const FVector& Half, float Yaw) const;    // one of the things that stand already
+    bool Sew();                                 // one canopy a call
+    void Dye(float Wet);
     void Deepen(float Much);
     void Drape(bool bOurs);                     // the relief of the cloth, or that of the map again
 
@@ -69,6 +80,12 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Skin;         // of all props
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Bills;        // of all that is printed
     UPROPERTY(Transient) TObjectPtr<UTexture2D> Folds;                      // of canvas
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Canvases;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Dyed; // one for each paint of the boards below them
+    TArray<TWeakObjectPtr<UMaterialInterface>> DyedLike;
+    TArray<FLinearColor> DyedIn;
+    TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Racks;            // where the boards of a canopy may be
+    TArray<PalmStreetCanvas::FCanopy> Canopies;
     UPROPERTY(Transient) TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> Deeper;
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     TFuture<void> Reading;
@@ -77,7 +94,7 @@ private:
     /** What the colours of the houses, which are paints of their own already, said of the relief before we turned it. */
     struct FTheirs
     {
-        float Layer = 0.f, Detail = 0.f;
+        float Layer = 0.f, Detail = 0.f, Inner = 0.f, Outer = 0.f;      // the last two: how bright cloth is from the front and at a slant
         TWeakObjectPtr<UTexture> Relief;
         bool bCloth = false, bRound = false;    // the cloth of something round as well, whose picture lies another way
     };
@@ -94,9 +111,16 @@ private:
     TArray<FFelt> Low, High;                    // along the avenue: at the foot of what stands first, and above it
     TArray<TArray<FTransform>> Places;          // by shape
     TArray<FVector> Sets;                       // where a group stands
+    struct FPasted { FVector At = FVector::ZeroVector, Out = FVector::ZeroVector; double Half = 0.; int32 Sort = 0, Is = 0; };
+    TArray<FPasted> Pasted, WouldBe;            // what hangs, and what would have by the rule before this one
+    struct FStood { FVector At = FVector::ZeroVector, Half = FVector::ZeroVector; float Yaw = 0.f; };
+    TArray<FStood> Stood;
+    int32 Why[Wrongs] = {}, Before[Wrongs] = {}, Moved = 0, Asked = 0, Scars = 0, ScarsOff = 0, Holes = 0, Nudged = 0, InWall = 0, InOther = 0, Boards = 0, ClothTris = 0;
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
     int32 LevelNow = 0, Next = 0, Waited = 0, Skipped = 0, Printed = 0, Plastered = 0;
     float WetShown = -1.f, DeepShown = 1.f;
+    bool bClothShown = true, bCanopyShown = true;
+    uint32 Ticked = 0;
     double Seconds = 0.;
 };

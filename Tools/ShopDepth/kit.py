@@ -85,6 +85,11 @@ def tube(s, pts, r, skin, sides=8, closed=False):
         for e, sg in ((0, -1), (m-1, 1)): s.add(np.vstack((q[e], p[e])), np.tile(d[e]*sg, (sides+1, 1)), uvs(skin, np.full(sides+1, 3.), np.full(sides+1, 3.), 6, 6), [[k, (k+1) % sides, sides] for k in range(sides)])
 
 
+def lathe_x(s, at, line, skin, sides=16):
+    """What is round as seen from the street."""
+    with s.at(*at, pitch=-90): lathe(s, (0, 0, 0), line, skin, sides)
+
+
 ring = lambda r, z, n=24, x=0, y=0: [(x+r*math.cos(a), y+r*math.sin(a), z) for a in np.arange(n)*2*math.pi/n]
 def bottle(s, x, y, z, h, glass, cap, lab):
     r = h*.135; lathe(s, (x, y, z), [(r*.92, 0), (r, h*.02), (r, h*.56), (r*.86, h*.63), (r*.36, h*.76), (r*.34, h*.95)], glass, 10); lathe(s, (x, y, z), [(r*.42, h*.93), (r*.42, h), (0, h)], cap, 8)
@@ -291,6 +296,148 @@ def Shelves(s):
     face(s, (16.4, 5, 46), (0, -10, 0), (0, 0, -7), tag(1)); face(s, (16.4, 30, 86), (0, -10, 0), (0, 0, -7), tag(6))
 
 
+# ---- The shops of seven kinds.
+CHESS, CLAY, PLUM, SAGE, BISCUIT = 2, 6, 8, 12, 58
+sleeve = lambda i: rect(768+(i % 8)*128+1, 1409, 126, 126)
+stripes, gingham, prices = rect(1793, 961, 62, 190), rect(1857, 961, 62, 190), rect(1921, 961, 126, 190)
+flat = lambda s, k: face(s, (-50, 50, 0), (0, -100, 0), (100, 0, 0), k)
+wine, leaves = ink(10), (ink(60), ink(62), ink(61), ink(15), ink(14))
+blooms = (ink(8), ink(12), ink(23), ink(22), ink(33), ink(24), ink(13), ink(32))
+def bloom(s, x, y, z, r, k): lathe(s, (x, y, z), [(r*.25, 0), (r, r*.75), (r*.5, r*.95), (0, r*.5)], k, 6)
+def tuft(s, x, y, z, R, H, many, seed, skins=leaves, droop=0.):
+    """Leaves in a pot: each a bent blade that one sees from either side."""
+    r = np.random.default_rng(seed)
+    for k in range(many):
+        a = k*2.4+r.random()*.6; L, h, w = R*(.6+.5*r.random()), H*(.6+.5*r.random()), R*.16+1.1; side = np.array([-math.sin(a), math.cos(a), 0]); t = np.array([0., .4, .75, 1.]); c = np.column_stack((x+L*t*math.cos(a), y+L*t*math.sin(a), z+h*np.sin(t*2.)-droop*t*t)); wide = w*np.array([.35, 1., .8, .05]); up_ = np.array([-math.cos(a)*.5, -math.sin(a)*.5, .8])
+        q = np.vstack((c-side*wide[:, None], c+side*wide[:, None])); tr = [f for i in range(3) for f in ([i, i+4, i+5], [i, i+5, i+1])]; uv = uvs(skins[k % len(skins)], np.zeros(8), np.zeros(8), 1, 1); s.add(q, np.tile(up_, (8, 1)), uv, tr); s.add(q-up_*.12, np.tile(-up_, (8, 1)), uv, tr)
+def bunch(s, x, y, z, R, H, many, seed, k):
+    tuft(s, x, y, z, R*1.05, H*.72, 7, seed); r = np.random.default_rng(seed+99)
+    for i in range(many): a, q = i*2.4, math.sqrt((i+.5)/many); bloom(s, x+R*q*math.cos(a), y+R*q*math.sin(a), z+H*(1.02-.42*q*q)+r.random()*3, R*.25+r.random()*1.4, blooms[(k if r.random() < .8 else k+3) % 8])
+def pail(s, x, y, z, r, h, k): lathe(s, (x, y, z), [(r*.78, 0), (r, h), (r*.9, h), (0, h*.86)], k, 10)
+def loaf(s, x, y, z, k, seed=0):
+    r = np.random.default_rng(seed); crust = ink((3, 57, 58, 56)[seed % 4])
+    if k == 0: lathe(s, (x, y, z), [(7, 0), (10, 3), (9.2, 6.6), (5.4, 9.4)], crust, 10); lathe(s, (x, y, z), [(5.4, 9.4), (0, 10.6)], ink(59), 10)
+    if k == 1: box(s, (x, y, z+4.4), (11, 5.6, 4.4), crust, 1.8); box(s, (x, y, z+10.2), (11.6, 6.4, 3), crust, 2.6)
+    if k == 2:                                       # upright in a basket
+        a, b = (r.random()-.5)*.22, (r.random()-.5)*.26; q = np.linspace(0, 1, 6); s0 = [(x+58*b*t, y+58*a*t, z+58*t) for t in q]; tube(s, s0, 3.3, crust, 7); [lathe(s, (x+58*b*t, y+58*a*t, z+58*t), [(3.5, -1.5), (3.55, 1.5)], ink(59), 7) for t in (.3, .5, .7, .9)]
+def stand(s, front, top, body=dark): box(s, (0, 0, 20), (24, 72, 20), {'all': body, 'front': front}, .6); box(s, (0, 0, 41), (25, 73, 1.4), top, .5)
+@shape()
+def FloorDark(s): flat(s, WALNUT)
+@shape()
+def FloorClay(s): flat(s, CLAY)
+@shape()
+def FloorCream(s): flat(s, BISCUIT)
+@shape()
+def FloorChess(s): flat(s, CHESS)
+@shape()
+def WallPlum(s): up(s, PLUM)
+@shape()
+def WallSage(s): up(s, SAGE)
+@shape()
+def WallWhite(s): up(s, WHITE_TILE)
+@shape()
+def WallWine(s): up(s, wine); [box(s, (1, 0, z), (1.4, 50, h), wine, .5, only=('front', 'top', 'low')) for z, h in ((8, 8), (92, 3))]; box(s, (1.4, 0, 98), (2.4, 50, 2), brass, .6, only=('front', 'top', 'low')); [box(s, (.8, y, 52), (.9, 20, 30), wine, .6, only=('front', 'top', 'low', 'left', 'right')) for y in (-25, 25)]
+@shape()
+def CoverWall(s):
+    for j, z in enumerate((74, 112, 150, 188)):
+        box(s, (5, 0, z), (5, 98, .9), OAK, 0); box(s, (9.6, 0, z+1.6), (.5, 98, 1.8), OAK, 0)
+        for i, y in enumerate((81, 48.6, 16.2, -16.2, -48.6, -81)):
+            with s.at(7, y, z+1, pitch=7): box(s, (0, 0, 15.4), (.4, 15.2, 15.2), {'all': black, 'front': sleeve((i*3+j*5+(i*j) % 3) % 8)}, 0, only=('front', 'top', 'left', 'right'))
+@shape()
+def RecordBin(s):
+    box(s, (0, 0, 35), (27, 50, 29), {'all': WALNUT, 'front': OAK}, .6); box(s, (-3, 0, 3), (22, 46, 3), black, 0); [box(s, (27.4, y, 36), (.8, 15.4, 24), WALNUT, .4, only=('front', 'top', 'low', 'left', 'right')) for y in (-33, 0, 33)]
+    [box(s, (0, y, 77), (27, .9, 13), WALNUT, .3) for y in (-49, -16.6, 16.6, 49)]; box(s, (27.4, 0, 73), (.9, 50, 9), WALNUT, .3); box(s, (-27.4, 0, 78), (.9, 50, 14), WALNUT, .3)
+    for b, y in enumerate((-33, 0, 33)):
+        for k in range(10):
+            with s.at(-22+k*4.4, y, 65, pitch=13+(k*7+b*3) % 5): box(s, (0, 0, 15.2), (.45, 15, 15.2), {'all': ink((8, 17, 12, 21, 33, 31, 1, 22)[(k*3+b) % 8]), 'front': sleeve((k*5+b*3) % 8)}, 0, only=('front', 'top', 'back'))
+        with s.at(-4+b*6, y, 65, pitch=13): box(s, (0, 6-b*5, 33), (.5, 6, 4), cream, 0)
+@shape()
+def FlowerStand(s):
+    for x, z in ((26, 16), (0, 44), (-26, 72)): box(s, (x, 0, z-1.4), (14, 68, 1.4), OAK, .5); box(s, (x+13, 0, z/2-1), (.9, 68, z/2-1), ink(25), .3, only=('front', 'top'))
+    [box(s, (0, y, 20), (38, 1.2, 14), OAK, .3) for y in (-66, 66)]
+    for j, (x, z) in enumerate(((26, 16), (0, 44), (-26, 72))):
+        for i, y in enumerate((-50, -17, 17, 50)): k = i*3+j*2; pail(s, x, y, z, 11.4, 22, ink((46, 40, 47)[(i+j) % 3])); bunch(s, x, y, z+20, 15, 25+j*3, 10, k+j*17, k)
+    for i, y in ((1, -50), (3, 17)): face(s, (40.6, y+5, 12), (0, -10, 0), (0, 0, -9), tag(i))
+@shape()
+def FlowerShelf(s):
+    [box(s, (x, y, 110), (1.4, 1.4, 110), cream, .3) for x in (-15, 13) for y in (-48, 48)]
+    for j, z in enumerate((26, 72, 118, 164, 210)):
+        box(s, (-1, 0, z), (15.6, 50, 1.5), cream, .4); n = (3, 4, 3, 4, 3)[j]
+        for i in range(n):
+            y = -50+100*(i+.5)/n; q = (i*5+j*3) % 7; r = 8+(q % 3)*1.4; h = 13+(q % 2)*3; pail(s, 0, y, z+1.5, r, h, ink((32, 24, 58, 16, 33, 12, 57)[q]))
+            if (i+j) % 3 == 0: bunch(s, 0, y, z+h, 13, 15, 7, q+j*7+i, q+j)
+            else: tuft(s, 0, y, z+h, 17, 17, 9, q+j*5+i, droop=(26. if (i+j) % 3 == 1 and j > 1 else 4.))
+@shape()
+def HangPlant(s):
+    lathe(s, (0, 0, 0), [(0, -15), (9, -14), (15, -6), (16.4, 1), (14.6, 1), (0, -2)], ink(57), 12); tuft(s, 0, 0, 0, 30, 20, 16, 5, droop=52.); tuft(s, 0, 0, 0, 20, 24, 10, 6, droop=8.); [tube(s, [(15.5*math.cos(a), 15.5*math.sin(a), 0), (0, 0, 45)], .35, tan, 4) for a in (0, 2.09, 4.19)]
+@shape()
+def BreadRack(s):
+    box(s, (0, 0, 45), (19, 50, 45), OAK, .5); [box(s, (19.6, y, 46), (.9, 23.4, 36), WALNUT, .7) for y in (-24.6, 24.6)]; box(s, (1, 0, 92), (21, 50, 2), OAK, .6); face(s, (-18, 50, 240), (0, -100, 0), (0, 0, -146), WALNUT); [box(s, (-6, y, 166), (12, 1.3, 72), OAK, .3) for y in (-48.6, 48.6)]
+    for z in (138, 184, 230): box(s, (-5, 0, z), (13.5, 50, 1.6), OAK, .5)
+    [loaf(s, 2, -39+i*19.5, 94, 0, i) for i in range(5)]; [loaf(s, -5, -38+i*15.2, 139.6, 1, i+(i > 2)) for i in range(6)]
+    for i, y in enumerate((-30, 0, 30)): lathe(s, (-5, y, 185.6), [(9, 0), (12.6, 13), (11.4, 13), (0, 9)], CANE, 12); [loaf(s, -5+5.6*math.cos(a), y+5.6*math.sin(a), 193, 0 if i == 1 else 0, i+int(a)) for a in (0., 3.1)] if i == 1 else [loaf(s, -5+5*math.cos(a), y+5*math.sin(a), 187, 2, int(a*3)+i) for a in (0., 2.1, 4.2)]
+    for i, y in ((4, -20), (0, 20)): face(s, (22.4, y+5, 91), (0, -10, 0), (0, 0, -7), tag(i))
+@shape()
+def BarberStation(s):
+    box(s, (15, 0, 44), (15, 58, 40), wine, .8); [box(s, (30.4, y, 64-j*26), (.8, 26, 11), wine, .7) for y in (-28.6, 28.6) for j in range(2)]; [box(s, (32, y, 64-j*26), (.9, 6, .9), brass, .3) for y in (-28.6, 28.6) for j in range(2)]; box(s, (16, 0, 86), (17, 60, 2.2), MARBLE, .8)
+    box(s, (2, 0, 148), (2, 46, 50), brass, 1); face(s, (4.4, 42.5, 194.5), (0, -85, 0), (0, 0, -93), chrome)
+    g = (ink(17), ink(12), ink(8), ink(20), ink(3)); [bottle(s, 12+(i % 2)*7, -52+i*8.4, 88.2, 17+(i*5) % 9, g[i % 5], chrome, (4, 12, 15, 11, 3)[i % 5]) for i in range(5)]
+    lathe(s, (15, 20, 88.2), [(5, 0), (5, 15), (5.4, 15), (5.4, 17), (0, 17.6)], ink(20), 12); [tube(s, [(15+q, 20+q, 104), (15+q*2.4, 20+q*2.2, 113)], .5, black, 5) for q in (-1.4, 0, 1.4)]; [box(s, (14, 42, 90.4+k*4), (9, 11, 1.8), ink((24, 40, 24, 33)[k]), 1.2) for k in range(4)]
+@shape(True)
+def BarberGlow(s): [lathe(s, (6.4, y, z), [(0, -2.6), (2.3, -1.4), (2.7, .4), (1.7, 2.3), (0, 2.8)], ink(47), 8) for y, z in [(q, 201) for q in (-34, -11.5, 11.5, 34)]+[(q, z) for q in (-49, 49) for z in (112, 134, 156, 178)]]
+@shape()
+def BarberChair(s):
+    red = ink(9); lathe(s, (0, 0, 0), [(30, 0), (31, 2), (28, 4.4), (12, 7), (7.4, 11), (7.4, 42), (12, 46)], chrome, 20); box(s, (0, 0, 49), (24, 25, 3.4), chrome, 1.2); box(s, (1, 0, 57), (25, 25, 5.6), red, 3.2); box(s, (26.4, 0, 57), (.7, 23, 2), cream, .3)
+    with s.at(-23, 0, 62, pitch=11): box(s, (0, 0, 27), (5, 23.5, 27), red, 3.6); [box(s, (5.2, 0, z), (.5, 21, .7), wine, .2) for z in (18, 36)]; box(s, (-5.4, 0, 27), (.7, 21, 24), chrome, .3); [tube(s, [(-1, y, 52), (-1, y, 62)], .9, chrome, 6) for y in (-6, 6)]; box(s, (1, 0, 67), (4, 13, 6.4), red, 2.6)
+    for y in (-29, 29): tube(s, [(-20, y*.9, 50), (-19, y, 72), (18, y, 74), (22, y*.9, 52)], 1.5, chrome, 7); box(s, (0, y, 76.4), (18, 4, 2.6), red, 1.6)
+    [tube(s, [(22, y, 48), (38, y, 30), (45, y, 15)], 1.3, chrome, 6) for y in (-13, 13)]; box(s, (47, 0, 14), (7, 18, 1.2), chrome, .5)
+@shape(True)
+def PoleGlow(s): lathe(s, (0, 54, 0), [(8.6, 62), (8.6, 118)], stripes, 18, wrap=2.); lathe(s, (0, 54, 0), [(3, 125), (6.6, 128), (7.4, 133), (5, 138.4), (0, 140)], cream, 12)
+@shape(True)
+def Strip(s): box(s, (0, 0, 0), (5.4, 62, 2.4), ink(47), .5)
+@shape(True)
+def Groove(s): [tube(s, ring_, .95, k, 6, True) for ring_, k in (([(0, 40*math.cos(a), 40*math.sin(a)) for a in np.arange(30)*math.pi/15], ink(9)), ([(0, 29*math.cos(a), 29*math.sin(a)) for a in np.arange(26)*math.pi/13], ink(17)), ([(0, 10*math.cos(a), 10*math.sin(a)) for a in np.arange(16)*math.pi/8], ink(12)))]; tube(s, [(1.6, -44, 34), (1.6, -36, 6), (1.6, -21, -9)], .95, cream, 6)
+def board_(s, k, edge): box(s, (0, 0, 0), (2.6, 104, 53), edge, 1); face(s, (2.8, 100, 49), (0, -200, 0), (0, 0, -98), k)
+@shape()
+def SignRecords(s): board_(s, rect(769, 1153, 510, 254), black)
+@shape()
+def SignFlowers(s): board_(s, rect(1281, 1153, 510, 254), OAK)
+@shape()
+def SignBakery(s): board_(s, rect(1537, 1537, 510, 254), WALNUT)
+@shape()
+def SignBarber(s): board_(s, rect(1537, 1793, 510, 254), brass)
+@shape()
+def DeckRecords(s):
+    stand(s, PLUM, black, ink(22)); z = 42.4
+    for y in (-57, 57):                               # two boxes that sing
+        box(s, (-6, y, z+27), (14, 14.4, 27), WALNUT, .8); box(s, (8.2, y, z+27), (.5, 13, 25.4), black, .2)
+        for h, r in ((18, 10.4), (40, 5.6)): lathe_x(s, (8.6, y, z+h), [(r, 0), (r*.92, 1.4), (r*.72, .2), (r*.3, -1.2)], ink(30)); lathe_x(s, (8.6, y, z+h), [(r*.32, -.8), (0, 1.2)], ink(45)); lathe_x(s, (8.6, y, z+h), [(r*1.08, -.1), (r*1.04, 1.), (r*.94, 1.)], chrome)
+    box(s, (-2, -14, z+5), (17, 22, 5), OAK, 1.); lathe(s, (-2, -10, z+10), [(15.4, 0), (15.4, 1.6), (0, 1.8)], black, 26); [tube(s, ring(r, z+11.8, 26, -2, -10), .16, ink(30), 4, True) for r in (13, 10)]; lathe(s, (-2, -10, z+11.8), [(5, 0), (5, .3), (0, .3)], ink(8), 16); lathe(s, (9, -30, z+10), [(3, 0), (3, 4), (0, 4.4)], chrome, 12); tube(s, [(9, -30, z+13), (4, -24, z+13.4), (0, -17, z+12.6)], .5, chrome, 6)
+    box(s, (0, 27, z+9), (15, 1, 9), OAK, .3); box(s, (0, 41, z+9), (15, 1, 9), OAK, .3); [box(s, (x, 34, z+6), (1, 7, 6), OAK, .3) for x in (-14, 14)]
+    for k in range(5):
+        with s.at(-10+k*4.6, 26, z+1, pitch=12-k): box(s, (0, 6, 15.2), (.45, 14.6, 15.2), {'all': ink((8, 17, 12, 22, 33)[k]), 'front': sleeve(k+1)}, 0)
+@shape()
+def DeckFlowers(s):
+    stand(s, OAK, OAK, OAK); z = 42.4
+    for i, (x, y, r, h) in enumerate(((-6, -55, 12, 26), (10, -30, 9.6, 14), (-8, -8, 12, 30), (11, 16, 9.6, 13), (-6, 34, 12, 27), (9, 58, 10, 15))): pail(s, x, y, z, r, h, ink((46, 32, 40, 24, 47, 33)[i])); bunch(s, x, y, z+h-2, 17-(i % 2)*4, 27-(i % 2)*9, 13-(i % 2)*4, i*5+3, (0, 5, 2, 1, 3, 4)[i])
+    for i, y in ((4, -30), (14, 16)): face(s, (24.4, y+4.5, z+7), (0, -9, 0), (1.4, 0, -7), tag(i))
+@shape()
+def DeckBakery(s):
+    stand(s, WHITE_TILE, OAK, cream); z = 42.4; box(s, (3, 0, z+.4), (22.4, 70, .4), {'all': gingham}, .1); face(s, (25.6, 70, z+.6), (0, -140, 0), (0, 0, -15), gingham)
+    lathe(s, (-6, -52, z), [(12, 0), (15.4, 30), (14, 30), (0, 24)], CANE, 14); [loaf(s, -6+(3+k % 3*3.4)*math.cos(k*2.4), -52+(3+k % 3*3.4)*math.sin(k*2.4), z+4, 2, k) for k in range(7)]
+    lathe(s, (0, -14, z), [(8, 0), (8, 1), (2, 3), (2, 10), (18, 12), (18, 13), (0, 13)], cream, 22); [lathe(s, (0, -14, z), p, k, 22) for p, k in (([(15, 13), (15, 23), (14, 24), (0, 24)], ink(34)), ([(10.4, 24), (10.4, 33), (9.6, 34), (0, 34)], cream), ([(6, 34), (6, 41), (5.4, 42), (0, 42)], ink(34)))]; [lathe(s, (r*math.cos(a), -14+r*math.sin(a), h), [(0, 0), (1.7, 1), (1.5, 2.6), (0, 3.2)], ink(9), 6) for r, h, n in ((12.6, z+24, 8), (8, z+34, 6), (0, z+42, 1)) for a in np.arange(n)*2*math.pi/n]
+    lathe(s, (2, 24, z), [(14, 0), (18, 9), (16.6, 9), (0, 6)], CANE, 14); [loaf(s, 2+8.6*math.cos(a), 24+8.6*math.sin(a), z+5, 0, int(a*2)) for a in (0., 2.1, 4.2)]; loaf(s, 2, 24, z+13, 0, 2)
+    [loaf(s, -2, 48+i*13.4, z+1+(i % 2)*.1, 1, i) for i in range(2)]; loaf(s, -2, 54.6, z+14.6, 1, 2)
+    for i, y in ((7, -14), (4, 24), (0, 55)): face(s, (23, y+4.5, z+8), (0, -9, 0), (2, 0, -8), tag(i))
+@shape()
+def DeckBarber(s):
+    stand(s, wine, MARBLE, wine); z = 42.4; g = (ink(17), ink(12), ink(8), ink(20), ink(3), ink(33))
+    lathe(s, (0, 54, z), [(13, 0), (13, 2), (8, 4), (5, 7), (5, 13), (9.6, 15), (9.6, 19.6)], chrome, 18); lathe(s, (0, 54, z), [(9.6, 75.6), (9.8, 79), (5, 82), (3, 83)], chrome, 18); [tube(s, ring(9.3, q, 18, 0, 54), .7, brass, 5, True) for q in (z+19.8, z+75.4)]
+    for i in range(6): bottle(s, -8+(i % 2)*9, -60+i*8, z, 24+(i*7) % 8, g[i], (chrome, black)[i % 2], (4, 12, 15, 11, 3, 6)[i])
+    with s.at(-2, 4, z, pitch=12): box(s, (0, 0, 21), (1, 13.6, 20.6), brass, .4); face(s, (1.2, 12.8, 40.8), (0, -25.6, 0), (0, 0, -39.6), prices)
+    [box(s, (4, 29, z+2+k*4), (10, 8.4, 1.9), ink((24, 40, 24)[k]), 1.2) for k in range(3)]; lathe(s, (12, -16, z), [(4, 0), (5, 5), (4.4, 7), (0, 6)], cream, 12); tube(s, [(12, -16, z+6), (12, -13, z+13)], 1.1, WALNUT, 7)
+
+
 def finish(s):
     v = np.vstack(s.v); t = np.vstack(s.t); p, n, uv = v[:, :3], v[:, 3:6], v[:, 6:8]; a, b, c = t.T
     N = np.cross(p[c]-p[a], p[b]-p[a]); area = np.linalg.norm(N, axis=1); flip = np.sum(N*(n[a]+n[b]+n[c]), axis=1) < 0; t[flip] = t[flip][:, [0, 2, 1]]; t = t[area > 1e-7]; a, b, c = t.T
@@ -301,10 +448,13 @@ def finish(s):
     hand = np.where(np.sum(np.cross(n, tt)*bb, axis=1) < 0, -1., 1.); assert len(p) < 65536 and np.isfinite(p).all() and np.abs(p).max() < 400, s.name; return p, n, tt, hand, uv, t
 
 
+OLD = 45                                            # so many are in the first bundle; what came with the seven kinds is in the second
 if __name__ == '__main__':
-    body = struct.pack('<I', len(ALL)); s16 = lambda x: np.clip(np.round(x*32767.), -32767, 32767).astype('<i2').tobytes(); total = 0
-    for k, s in enumerate(ALL):
-        p, n, t, h, uv, tri = finish(s); total += len(tri); body += struct.pack('<II', len(p), tri.size)+p.astype('<f4').tobytes()+s16(np.column_stack((n, t, h)))+np.clip(np.round(uv*65535.), 0, 65535).astype('<u2').tobytes()+tri.astype('<u2').tobytes()
-        if len(sys.argv) > 2: np.savez(pathlib.Path(sys.argv[2])/('%02d.npz' % k), p=p, n=n, uv=uv, t=tri, lit=s.lit)
-        print(k, s.name, len(tri), 'LIT' if s.lit else '', np.round(p.min(0)).astype(int).tolist(), np.round(p.max(0)).astype(int).tolist())
-    OUT.mkdir(parents=True, exist_ok=True); (OUT/'Shop.phs').write_bytes(struct.pack('<4sI', b'PHS1', zlib.crc32(body))+body); print('tris', total, 'bytes', len(body)+8)
+    s16 = lambda x: np.clip(np.round(x*32767.), -32767, 32767).astype('<i2').tobytes(); OUT.mkdir(parents=True, exist_ok=True)
+    for name, first, last in (('Shop.phs', 0, OLD), ('Kinds.phs', OLD, len(ALL))):
+        body = struct.pack('<I', last-first); total = 0
+        for k, s in enumerate(ALL[first:last], first):
+            p, n, t, h, uv, tri = finish(s); total += len(tri); body += struct.pack('<II', len(p), tri.size)+p.astype('<f4').tobytes()+s16(np.column_stack((n, t, h)))+np.clip(np.round(uv*65535.), 0, 65535).astype('<u2').tobytes()+tri.astype('<u2').tobytes()
+            if len(sys.argv) > 2: np.savez(pathlib.Path(sys.argv[2])/('%02d.npz' % k), p=p, n=n, uv=uv, t=tri, lit=s.lit)
+            print(k, s.name, len(tri), 'LIT' if s.lit else '', np.round(p.min(0)).astype(int).tolist(), np.round(p.max(0)).astype(int).tolist())
+        (OUT/name).write_bytes(struct.pack('<4sI', b'PHS1', zlib.crc32(body))+body); print(name, 'tris', total, 'bytes', len(body)+8)

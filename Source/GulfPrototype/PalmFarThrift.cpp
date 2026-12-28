@@ -3,6 +3,7 @@
 #include "PalmEngineSetting.h"
 #include "PalmPed.h"
 #include "PalmQuality.h"
+#include "PalmVehicle.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -16,6 +17,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
+#include "StaticMeshResources.h"
 
 namespace
 {
@@ -32,6 +34,8 @@ TAutoConsoleVariable<int32> CVarFarWind(TEXT("palm.Far.Wind"), 0,
     ECVF_Default);
 TAutoConsoleVariable<float> CVarFarSteps(TEXT("palm.Far.Steps"), 1.5f,
     TEXT("How many times sooner palms, hedges and cars go over to their coarser forms: 1.5 = at two thirds of the usual distance. 0 = as before."), ECVF_Default);
+TAutoConsoleVariable<float> CVarFarCalima(TEXT("palm.Far.Calima"), 1.5f,
+    TEXT("How many times sooner than it was made to the Calima R takes its second form, on top of palm.Far.Steps: 1.5 = at 17 m through the usual lens instead of 26. 0 = as before. Followed while playing."), ECVF_Default);
 
 constexpr int32 Slices = 8;             // the leaves are looked at an eighth a frame
 constexpr int32 MostChanges = 4;        // a frame
@@ -97,6 +101,7 @@ void UPalmFarThrift::Deinitialize()
     Anew.Put(nullptr);
     Steps.Put(nullptr);
     Leaves.Empty();
+    Made.Empty();
     Fresh.Empty();
     Super::Deinitialize();
 }
@@ -183,6 +188,31 @@ void UPalmFarThrift::BeforePicture()
     Shadows(Asked.Y * (bLong ? 4.f : 1.f));
 }
 
+void UPalmFarThrift::Calimas(float Sooner)
+{
+    int32 Cars = 0, Pieces = 0;
+    for (TActorIterator<APalmVehicle> It(GetWorld()); It; ++It)
+    {
+        if (!It->ActorHasTag(TEXT("Calima"))) continue;
+        ++Cars;
+        It->ForEachComponent<UStaticMeshComponent>(false, [this, Sooner, &Pieces](UStaticMeshComponent* Part)
+        {
+            // Only what the car was made with: a body that was bent since has one form, and a wheel of somebody else has steps of its own.
+            UStaticMesh* const Mesh = Part->GetStaticMesh();
+            FStaticMeshRenderData* const Data = Mesh && Mesh->GetStaticMaterials().Num() > 0 && Mesh->GetStaticMaterials()[0].MaterialSlotName.ToString().StartsWith(TEXT("Calima_")) ? Mesh->GetRenderData() : nullptr;
+            if (!Data || Data->LODResources.Num() != 3) return;
+            float& Was = Made.FindOrAdd(Mesh, 0.f);
+            if (Was <= 0.f) Was = Data->ScreenSize[1].Default;
+            const float Want = Was * Sooner;
+            if (FMath::IsNearlyEqual(Data->ScreenSize[1].Default, Want, 1.e-5f)) return;
+            Data->ScreenSize[1].Default = Want;
+            Part->MarkRenderStateDirty();
+            ++Pieces;
+        });
+    }
+    if (Pieces > 0) UE_LOG(LogTemp, Display, TEXT("PALM_FAR_CALIMA sooner=%.2f cars=%d pieces=%d"), Sooner, Cars, Pieces);
+}
+
 void UPalmFarThrift::Shadows(float Metres)
 {
     const int32 Want = Metres > 0.f ? Doublings(Metres, Wider) : AsFound;
@@ -216,6 +246,14 @@ void UPalmFarThrift::Tick(float DeltaTime)
         AskedSteps = Sooner;
         Steps.Put(Sooner > 0.f ? *FString::SanitizeFloat(Sooner) : nullptr);
         NextWord = 1.f;
+    }
+    // A car that is made or fetched later comes with the steps it was made with.
+    const float Finer = bOn && CVarFarCalima.GetValueOnGameThread() > 0.f ? FMath::Clamp(CVarFarCalima.GetValueOnGameThread(), 1.f, 4.f) : 1.f;
+    if ((NextCar -= DeltaTime) <= 0.f || Finer != AskedCalima)
+    {
+        NextCar = 1.f;
+        if (Finer != 1.f || AskedCalima != 1.f) Calimas(Finer);
+        AskedCalima = Finer;
     }
     const FVector Eye = Camera->GetCameraLocation();
 

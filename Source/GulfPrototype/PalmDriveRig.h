@@ -113,19 +113,35 @@ struct FBlow
     static constexpr float In = .17f, Holds = .46f, Out = 1.25f, Jolt = .15f;
     float Since = 100.f, Hard = 0.f, From = 0.f, Side = 0.f;
 
+    // palm.ChaseCam.Blow: as long as it is hard. A knock is over in half a second, a wall at sixty in one and a half.
+    bool bGraded = false;
+    float InFor = In, HoldsFor = Holds, OutFor = Out, Tired = 0.f;
+
     /** InHard: 0 to 1. InSide: 1 where the blow comes from the right. */
     void Hit(float InHard, float InSide)
     {
+        if (bGraded)
+        {
+            // One blow is one move. While the lens is still up there only a clearly harder one counts, and soon after another it is worth less:
+            // a car that rattles along a wall does not sway the picture for seconds, and a scratch does not throw the lens back out.
+            const float Is = Near();
+            InHard *= 1.f - .5f * Tired;
+            if (InHard < .03f || InHard <= Is + .08f) return;
+            From = Is; Hard = InHard; Side = InSide; Since = 0.f; Tired = 1.f;
+            InFor = .2f + .08f * Hard; HoldsFor = .05f + .22f * Hard; OutFor = .4f + .6f * Hard;
+            return;
+        }
         if (InHard < .02f || (Since < .5f && InHard <= Hard)) return;
         From = Near();          // from where the last one has left it
         Hard = InHard; Side = InSide; Since = 0.f;
+        InFor = In; HoldsFor = Holds; OutFor = Out;
     }
-    void Move(float Dt) { Since += Dt; }
+    void Move(float Dt) { Since += Dt; Tired *= FMath::Exp(-Dt / 1.6f); }
     /** 0 where it would like to be, 1 all the way up. */
     float Near() const
     {
-        if (Since < In) return FMath::Lerp(From, Hard, Smooth(0.f, 1.f, Since / In));         // five frames of a film, and none of them a leap
-        return Hard * (1.f - Smoother((Since - In - Holds) / Out));
+        if (Since < InFor) return FMath::Lerp(From, Hard, Smooth(0.f, 1.f, Since / InFor));         // five frames of a film, and none of them a leap
+        return Hard * (1.f - Smoother((Since - InFor - HoldsFor) / OutFor));
     }
     /** One nod, down and up again, and it is over. */
     float Nods() const { return Since < Jolt ? Hard * FMath::Sin(Since / Jolt * 3.14159f) : 0.f; }
